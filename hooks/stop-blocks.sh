@@ -915,6 +915,30 @@ _handoff_armed() {
     return 1
 }
 
+# Set the deadline of a rotation whose Stop is about to pass: a nonce in the
+# rotation file, and a timer that writes wake/rotation-<nonce> once
+# CS_ROTATE_DEADLINE seconds are up, which the FileChanged branch above takes
+# for a /clear that never came. The timer is detached in a session of its own,
+# as the staged retire is, and holds none of this hook's streams, which Claude
+# Code would otherwise wait on. The nonce is on disk before the timer starts,
+# so later Stops, which find it there, start no second one. The tool failures
+# counted so far go with it: they are the rotation turn's, not the task's the
+# fresh conversation is about to work. Fails, with no timer started, when the
+# wake folder cannot be made or the nonce cannot be written.
+_rotation_set_deadline() {
+    local nonce
+    nonce=$(od -An -N8 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n')
+    [ "${#nonce}" -eq 16 ] || nonce=$(printf '%04x%04x%04x%04x' $((RANDOM % 65536)) $((RANDOM % 65536)) $((RANDOM % 65536)) $((RANDOM % 65536)))
+    cs_mkdir_inside "$QDIR/wake" || return 1
+    cs_write_atomic "$QROTATION_FILE" \
+        printf '%s\n%s\n%s\n' "$ROT_ID" "$nonce" "$(_num_or "$ROT_STOPS" 0)" || return 1
+    ROT_NONCE="$nonce"
+    rm -f "$QDIR/failures"
+    perl -e 'use POSIX qw(setsid); setsid(); sleep $ARGV[0]; open(my $wake, ">", $ARGV[1]) or exit 1; close $wake' \
+        -- "$(_num_or "${CS_ROTATE_DEADLINE:-}" 180)" "$QDIR/wake/rotation-$ROT_NONCE" \
+        > /dev/null 2>&1 < /dev/null &
+}
+
 # End a rotation that did not reach its /clear: the rotation file goes, a
 # handoff it armed is disarmed, as the task it names is about to be worked
 # here, cs.forced no longer names the rotation's conversation, and the current
@@ -1146,32 +1170,16 @@ $RUN_MODE$SCOPE"
                 # and the cs mod counts down to the /clear from there. The
                 # answer is given here, since nothing below may run: not the
                 # pop, and not the mail wake, whose block would keep the turn
-                # from completing. The first such Stop sets the deadline: a
-                # nonce in the rotation file, and a timer that writes
-                # wake/rotation-<nonce> once CS_ROTATE_DEADLINE seconds are up,
-                # which the FileChanged branch above takes for a /clear that
-                # never came. The timer is detached in a session of its own,
-                # as the staged retire is, and holds none of this hook's
-                # streams, which Claude Code would otherwise wait on. The
-                # nonce is on disk before the timer starts, so later Stops,
-                # which find it there, start no second one; a nonce that
-                # cannot be written leaves the deadline to the next Stop. The
-                # same Stop drops the tool failures counted so far: they are
-                # the rotation turn's, not the task's the fresh conversation
-                # is about to work.
-                if [ -z "$ROT_NONCE" ]; then
-                    rm -f "$QDIR/failures"
-                    ROT_NONCE=$(od -An -N8 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n')
-                    [ "${#ROT_NONCE}" -eq 16 ] || ROT_NONCE=$(printf '%04x%04x%04x%04x' $((RANDOM % 65536)) $((RANDOM % 65536)) $((RANDOM % 65536)) $((RANDOM % 65536)))
-                    if cs_mkdir_inside "$QDIR/wake" && cs_write_atomic "$QROTATION_FILE" \
-                        printf '%s\n%s\n%s\n' "$ROT_ID" "$ROT_NONCE" "$(_num_or "$ROT_STOPS" 0)"; then
-                        perl -e 'use POSIX qw(setsid); setsid(); sleep $ARGV[0]; open(my $wake, ">", $ARGV[1]) or exit 1; close $wake' \
-                            -- "$(_num_or "${CS_ROTATE_DEADLINE:-}" 180)" "$QDIR/wake/rotation-$ROT_NONCE" \
-                            > /dev/null 2>&1 < /dev/null &
-                    fi
+                # from completing. It passes only with the deadline on
+                # record, which the first such Stop sets and later ones find.
+                # A deadline that cannot be set gives the rotation up: a Stop
+                # let through without one would leave a /clear that never
+                # comes with nothing to wake the session.
+                if [ -n "$ROT_NONCE" ] || _rotation_set_deadline; then
+                    echo '{"decision": "approve"}'
+                    exit 0
                 fi
-                echo '{"decision": "approve"}'
-                exit 0
+                _rotation_give_up
             else
                 # No handoff armed: ask for it, twice. The third such Stop
                 # gives the rotation up, as does a count that cannot be
