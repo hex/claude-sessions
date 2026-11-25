@@ -648,7 +648,7 @@ _assert_logged() {  # record, message
 NEVER_DENIAL() {  # rule
     printf 'Denied by the unattended run'"'"'s guard: "%s" is on the run'"'"'s never list. Nobody is here to approve it, so leave it for the report in .cs/local/unattended/notes/parked.md. If the words are text in a message or a pattern, pass that text from a file instead.' "$1"
 }
-WH_DENIAL='Denied by the unattended run'"'"'s guard: a wh call leaves the sandbox only as one bare `wh <host> -- <command>`, with no redirect, chain or substitution. Write the steps to a script in the worktree and run `wh <host> -- bash <script>`.'
+WH_DENIAL='Denied by the unattended run'"'"'s guard: a wh call leaves the sandbox, so it runs only as one `wh <host> -- <command>` that a pattern under the brief'"'"'s ## Allowed commands matches, where a * stands for text with no quote, $, backslash, ; & | < > ( ) or line break. Write the steps to a script in the worktree and run `wh <host> -- bash <script>` if a pattern allows that; if none does, leave the job for the report in .cs/local/unattended/notes/parked.md.'
 UNLISTED_DENIAL='Denied by the unattended run'"'"'s guard: nobody is here to approve this, and no pattern under the brief'"'"'s ## Allowed commands matches it. Do it another way, or if it must run on a workhorse, write the steps to a script in the worktree and run `wh <host> -- bash <script>`.'
 VERDICT_DENIAL='Denied by the unattended run'"'"'s guard: only the verifier subagent writes notes/verdict.'
 TOO_LONG_DENIAL='Denied by the unattended run'"'"'s guard: the command is longer than 16384 characters, more than it checks in time. Put long content in a file with Write, and run that file.'
@@ -819,7 +819,6 @@ npm --registry https://registry.npmjs.org publish
 yarn npm publish
 /home/alice/.local/bin/cs base@feat -rm
 cs base@feat -msg hi
-wh eris -- bash -lc 'git push'
 PASSES
 }
 
@@ -1037,28 +1036,62 @@ test_guard_denies_a_command_too_long_to_check_in_time() {
     assert_eq "$TOO_LONG_DENIAL" "$(_pre_bash_within 5 "a;$long")" "past the cap, answered unread in 5 s" || return 1
 }
 
-# A wh call leaves the sandbox only as one bare call by name, so any other
-# shape is denied up front with the reroute; the bare call passes. A piece
-# whose first word is wh, by any path, is a wh call; wh behind another
-# program is not, and stays in the sandbox, where ssh fails.
-test_guard_wh_call_must_be_bare() {
+# A wh call leaves the sandbox (excludedCommands "wh *"), so the guard lets
+# it run only as one wh <host> -- <command> that an ## Allowed commands
+# pattern matches whole, each * standing for text with none of ' " ` $ \
+# ; & | < > ( ) or a line break. Each deny row below holds one of them where
+# the pattern has a *, and passes with it taken out. Any other wh call is
+# denied with a reroute that names the section: one no pattern matches, one
+# in a brief that lists none, and one of another shape. A piece whose
+# program is wh, by any path, is a wh call; wh behind another program is
+# not, and stays in the sandbox, where ssh fails.
+test_guard_wh_call_needs_an_allowed_pattern() {
     local c eris
     _guarded_run
-    for c in "wh eris -- make test > out.log" "wh eris -- make test 2>&1" "cd repo && wh eris -- make test" \
-        "wh eris -- make test; echo done" "wh eris -- make test | tail" 'wh eris -- echo $(date)' \
-        'wh eris -- echo `date`' "/home/alice/bin/wh eris -- make test" \
-        "wh eris -- make test &" "wh eris make test" "wh eris -- make test
-echo done"; do
-        assert_eq "$WH_DENIAL" "$(_pre_bash "$c")" "$c" || return 1
-    done
-    _assert_logged '{"event":"unattended_denied","hook":"PreToolUse","tool":"Bash","command":"wh eris -- make test\necho done","agent_id":"","rule":"wh: not bare"}' \
-        "the denial is logged" || return 1
-    eris=$(jq -r .tool_input.command "$FIXTURES/permission-request-bash.json")
-    assert_eq "$UNLISTED_DENIAL" "$(_perm_bash "$eris")" "the captured eris-shape command is denied with the reroute" || return 1
-    for c in "wh eris -- make test" "wh -- gtimeout 30m run_all" "  wh eris.example.com -- bash /home/alice/x/job.sh  " \
-        "wh eris -- bash -lc 'make test'" 'caffeinate -i $S/wh eris -- make test'; do
+    for c in "wh eris -- make test" "  wh eris.example.com -- bash /home/alice/x/job.sh  " \
+        "wh eris -- echo its" 'caffeinate -i $S/wh eris -- make test'; do
         assert_eq "pass" "$(_pre_bash "$c")" "$c passes" || return 1
     done
+    while IFS= read -r c; do
+        assert_eq "$WH_DENIAL" "$(_pre_bash "$c")" "$c" || return 1
+    done <<'DENIES'
+wh eris -- echo it's
+wh eris -- echo a"b
+wh eris -- echo a`b
+wh eris -- echo $HOME
+wh eris -- echo a\b
+wh eris -- make a;make b
+wh eris -- make test &
+wh eris -- make test | tail
+wh eris -- make test < in.txt
+wh eris -- make test > out.log
+wh eris -- make (test
+wh eris -- make test)
+wh eris -- make test 2>&1
+wh eris -- echo $(date)
+wh eris -- bash -lc 'make test'
+wh eris -- bash -lc 'git push'
+wh eris -- git -c "x.y=a\" b" push
+wh eris -- gh -R "a\" b" pr merge 5
+cd repo && wh eris -- make test
+/home/alice/bin/wh eris -- make test
+wh eris make test
+wh -- gtimeout 30m run_all
+DENIES
+    assert_eq "$WH_DENIAL" "$(_pre_bash $'wh eris -- make test\necho done')" "a line break" || return 1
+    _assert_logged '{"event":"unattended_denied","hook":"PreToolUse","tool":"Bash","command":"wh eris -- make test\necho done","agent_id":"","rule":"wh: not allowed"}' \
+        "the denial is logged" || return 1
+    assert_eq "$WH_DENIAL" "$(_perm_bash "wh eris -- make test > out.log")" "a prompt for the same call" || return 1
+    eris=$(jq -r .tool_input.command "$FIXTURES/permission-request-bash.json")
+    assert_eq "$UNLISTED_DENIAL" "$(_perm_bash "$eris")" "the captured eris-shape command is denied with the reroute" || return 1
+    awk '$0 == "- `npm test`" { print; print "- `wh -- gtimeout *`"; next } { print }' "$(RUN)/brief.md" > "$(RUN)/brief.cut" && mv "$(RUN)/brief.cut" "$(RUN)/brief.md"
+    assert_eq "pass" "$(_pre_bash "wh -- gtimeout 30m run_all")" "a call with no host, once a pattern names it" || return 1
+    awk '$0 == "- `wh * -- *`" { print "- `wh eris -- make *`"; next } { print }' "$(RUN)/brief.md" > "$(RUN)/brief.cut" && mv "$(RUN)/brief.cut" "$(RUN)/brief.md"
+    assert_eq "pass" "$(_pre_bash "wh eris -- make test")" "the narrower pattern's call" || return 1
+    assert_eq "$WH_DENIAL" "$(_pre_bash "wh other -- make test")" "a host the pattern does not name" || return 1
+    assert_eq "$WH_DENIAL" "$(_pre_bash "wh eris -- npm test")" "a command the pattern does not name" || return 1
+    awk '$0 == "## Allowed commands" { skip = 1; next } skip && /^## / { skip = 0 } !skip { print }' "$(RUN)/brief.md" > "$(RUN)/brief.cut" && mv "$(RUN)/brief.cut" "$(RUN)/brief.md"
+    assert_eq "$WH_DENIAL" "$(_pre_bash "wh eris -- make test")" "a brief with no ## Allowed commands" || return 1
 }
 
 # Nothing the run writes through Write or Edit lands in run/, whether the
@@ -1333,7 +1366,7 @@ run_test test_guard_never_list_by_command_text
 run_test test_guard_never_list_reads_only_first_words
 run_test test_guard_denies_a_command_too_long_to_check_in_time
 run_test test_guard_lets_a_command_name_a_program_it_does_not_run
-run_test test_guard_wh_call_must_be_bare
+run_test test_guard_wh_call_needs_an_allowed_pattern
 run_test test_guard_refuses_a_write_into_the_run_folder
 run_test test_guard_refuses_writes_outside_the_session
 run_test test_guard_refuses_a_path_that_is_not_absolute
