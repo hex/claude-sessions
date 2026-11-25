@@ -433,9 +433,10 @@ _is_session_file() {  # file, relative to the session
 # A Write, Edit or NotebookEdit lands inside the session and outside run/,
 # judged by the real directories above the target, compared by identity
 # (-ef), so a link, a spelling or a case-insensitive file system cannot carry
-# it elsewhere. No writer changes Claude Code's settings for the session or
-# a .git/hooks folder, whose scripts git runs for whoever commits next. The
-# main agent, which carries no agent_id, does not write notes/verdict.
+# it elsewhere. No writer changes Claude Code's settings for the session, a
+# .git/hooks folder, whose scripts git runs for whoever commits next, or a
+# .git/config, which can name another hooks folder. The main agent, which
+# carries no agent_id, does not write notes/verdict.
 _check_write() {
     local parent real level inside=""
     [ -z "$PATH_LONG" ] \
@@ -471,6 +472,10 @@ _check_write() {
     if [[ "${real%/}/$_TARGET_BELOW/" == */.git/hooks/* ]]; then
         shopt -u nocasematch
         _deny "$GUARD: $FILE_PATH is in a .git/hooks folder, whose scripts git runs for whoever commits next." "git hooks"
+    fi
+    if [[ "${real%/}/$_TARGET_BELOW" == */.git/config ]]; then
+        shopt -u nocasematch
+        _deny "$GUARD: $FILE_PATH is a .git/config, which can name the hooks git runs for whoever commits next." "git config"
     fi
     shopt -u nocasematch
     if _is_session_file .claude/settings.json || _is_session_file .claude/settings.local.json; then
