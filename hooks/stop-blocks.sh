@@ -1235,8 +1235,11 @@ $RUN_MODE$SCOPE"
         esac
         # Context, once nothing above tripped. At the rotation mark the drain
         # rotates the conversation rather than park, when it can: rotation on,
-        # a conversation id to tell the fresh conversation by, and this
-        # conversation not declined. Otherwise the context breaker stands. The
+        # a conversation id to tell the fresh conversation by, this
+        # conversation not declined, and the wake after /clear not turned off
+        # (CS_NO_ROTATION_WAKE, read as session-start.sh reads it), without
+        # which nothing starts the fresh conversation and the drain would
+        # wait behind its own rotation. Otherwise the context breaker stands. The
         # 5-hour window is asked first: a fresh conversation spends the same
         # window. One task can carry the reading past the mark and the breaker
         # at once, as a drain stops only between tasks, so the mark is asked
@@ -1246,7 +1249,8 @@ $RUN_MODE$SCOPE"
             CTX=$(_ctx_reading)
             _rotation_mark
             if [ -n "$ROTATION_MARK" ] && [ -n "$CTX" ] && [ "$CTX" -ge "$ROTATION_MARK" ] \
-                && [ -n "$SESSION_ID" ] && ! _rotation_declined; then
+                && [ -n "$SESSION_ID" ] && ! _rotation_declined \
+                && [ -z "${CS_NO_ROTATION_WAKE:-}" ]; then
                 ROTATE=1
             else
                 TRIP=$(_context_check) || TRIP=""
