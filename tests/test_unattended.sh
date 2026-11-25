@@ -1179,8 +1179,8 @@ BEFORE_WH
 # NODE_ENV=, TZ= and the like) and listed wrappers (env, time, nice, timeout,
 # gtimeout, stdbuf, nohup), and removes ' " and backslashes from the program
 # word, so each command below would leave the sandbox. The guard looks for
-# the word wh with quotes and backslashes removed and a backslash-newline
-# joined, so each is a wh call and, not being the bare form, is denied, under
+# the word wh as written and with quotes and backslashes removed and a
+# backslash-newline joined, so each is a wh call and, not being the bare form, is denied, under
 # PreToolUse and on a prompt alike.
 test_guard_wh_call_spelled_with_quotes_or_backslashes() {
     local c
