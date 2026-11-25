@@ -359,11 +359,12 @@ QFAILED_FILE="$QDIR/queue.failed"
 # its turn ends: whatever is first in the queue by then may be a task nobody
 # handed out (the handed-out one removed, or another accepted ahead of it).
 QCURRENT_FILE="$QDIR/queue.current"
-# Present while a drain rotates the conversation, three lines: the id of the
+# Present while a drain rotates the conversation, four lines: the id of the
 # conversation that started the rotation, the nonce of its deadline wake (empty
-# until a Stop has passed on an armed handoff), and how many Stops ended with
-# no handoff armed. queue.state reads draining throughout, so its readers need
-# not know a rotation from any other drain turn.
+# until a Stop has passed on an armed handoff), how many Stops ended with no
+# handoff armed, and the name of the handoff the last Stop to pass found armed
+# (empty until one has). queue.state reads draining throughout, so its readers
+# need not know a rotation from any other drain turn.
 QROTATION_FILE="$QDIR/rotation"
 # The conversations this drain may not rotate, one id to a line.
 QDECLINED_FILE="$QDIR/rotation-declined"
@@ -422,6 +423,11 @@ _rotation_declined() {
 _rotation_decline() {
     [ -n "$SESSION_ID" ] || return 0
     _rotation_declined || cs_append_inside "$QDECLINED_FILE" printf '%s\n' "$SESSION_ID" || true
+}
+
+# Write the rotation file whole, its four lines in order.
+_rotation_write() {  # conversation id, deadline nonce, Stops with no handoff armed, handoff name
+    cs_write_atomic "$QROTATION_FILE" printf '%s\n%s\n%s\n%s\n' "$1" "$2" "$3" "$4"
 }
 
 # Disarm whatever handoff is armed, at the two markers _handoff_armed reads.
@@ -898,9 +904,11 @@ _rotation_mark() {
 # out the deadline for a countdown that never starts. The vault's marker is
 # read before the plaintext one, and the first that can be read decides: its
 # whitespace dropped, it must be a plain name and name a handoff in its own
-# store whose frontmatter still says unconsumed.
+# store whose frontmatter still says unconsumed. That name is left in
+# HANDOFF_ARMED.
 _handoff_armed() {
     local pair marker store name
+    HANDOFF_ARMED=""
     command -v _cs_is_plain_name >/dev/null 2>&1 || return 1
     command -v _handoff_is_unconsumed >/dev/null 2>&1 || return 1
     for pair in "private/pending-handoff:private/handoffs" "local/pending-handoff:handoffs"; do
@@ -909,13 +917,55 @@ _handoff_armed() {
         [ -f "$marker" ] || continue
         name=$(LC_ALL=C tr -d '[:space:]' < "$marker" 2>/dev/null) || continue
         _cs_is_plain_name "$name" || return 1
-        [ -f "$store/$name" ] && _handoff_is_unconsumed "$store/$name"
+        [ -f "$store/$name" ] && _handoff_is_unconsumed "$store/$name" && HANDOFF_ARMED="$name"
         return
     done
     return 1
 }
 
-# Set the deadline of a rotation whose Stop is about to pass: a nonce in the
+# True when a handoff's frontmatter says SessionStart loaded it into this
+# conversation: status: consumed, and consumed_by with this conversation's id,
+# the two lines that hook writes as it loads one. Scoped to the frontmatter,
+# as _handoff_is_unconsumed is.
+_handoff_consumed_here() {  # handoff file
+    awk -v id="$SESSION_ID" '
+        NR==1 {
+            if ($0 != "---") { rc=1; closed=1; exit }
+            next
+        }
+        !closed && $0 == "---" { rc = (consumed && here ? 0 : 1); closed=1; exit }
+        !closed && $0 == "status: consumed" { consumed=1 }
+        !closed && $0 == "consumed_by: " id { here=1 }
+        END { if (!closed) rc=1; exit rc }
+    ' "$1" 2>/dev/null
+}
+
+# True when the /clear a rotation was waiting for came, asked of another
+# conversation's Stop: SessionStart loaded the rotation's handoff into this
+# conversation, which has therefore worked the current task. The handoff is
+# the one the rotation file names, in the store SessionStart consumes from.
+# A rotation no Stop of which passed names none; the handoff is then any in
+# the store this conversation consumed, which can only be one armed since the
+# rotation started, as the Stop that started it disarmed every other.
+_rotation_cleared() {
+    local store handoff
+    command -v cs_handoff_dir >/dev/null 2>&1 || return 1
+    command -v _cs_is_plain_name >/dev/null 2>&1 || return 1
+    store=$(cs_handoff_dir "$META_DIR") || return 1
+    if [ -n "$ROT_HANDOFF" ]; then
+        _cs_is_plain_name "$ROT_HANDOFF" || return 1
+        [ -f "$store/$ROT_HANDOFF" ] && _handoff_consumed_here "$store/$ROT_HANDOFF"
+        return
+    fi
+    for handoff in "$store"/*; do
+        if [ -f "$handoff" ] && _handoff_consumed_here "$handoff"; then return 0; fi
+    done
+    return 1
+}
+
+# Record a Stop about to pass on an armed handoff: that handoff's name in the
+# rotation file, which is how another conversation's Stop tells whether the
+# /clear loaded it, and, the first time, the deadline: a nonce in the
 # rotation file, and a timer that writes wake/rotation-<nonce> once
 # CS_ROTATE_DEADLINE seconds are up, which the FileChanged branch above takes
 # for a /clear that never came. The timer is detached in a session of its own,
@@ -924,14 +974,18 @@ _handoff_armed() {
 # so later Stops, which find it there, start no second one. The tool failures
 # counted so far go with it: they are the rotation turn's, not the task's the
 # fresh conversation is about to work. Fails, with no timer started, when the
-# wake folder cannot be made or the nonce cannot be written.
-_rotation_set_deadline() {
+# wake folder cannot be made or the rotation file cannot be written.
+_rotation_record_pass() {
     local nonce
+    if [ -n "$ROT_NONCE" ]; then
+        [ "$HANDOFF_ARMED" = "$ROT_HANDOFF" ] \
+            || _rotation_write "$ROT_ID" "$ROT_NONCE" "$(_num_or "$ROT_STOPS" 0)" "$HANDOFF_ARMED"
+        return
+    fi
     nonce=$(od -An -N8 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n')
     [ "${#nonce}" -eq 16 ] || nonce=$(printf '%04x%04x%04x%04x' $((RANDOM % 65536)) $((RANDOM % 65536)) $((RANDOM % 65536)) $((RANDOM % 65536)))
     cs_mkdir_inside "$QDIR/wake" || return 1
-    cs_write_atomic "$QROTATION_FILE" \
-        printf '%s\n%s\n%s\n' "$ROT_ID" "$nonce" "$(_num_or "$ROT_STOPS" 0)" || return 1
+    _rotation_write "$ROT_ID" "$nonce" "$(_num_or "$ROT_STOPS" 0)" "$HANDOFF_ARMED" || return 1
     ROT_NONCE="$nonce"
     rm -f "$QDIR/failures"
     perl -e 'use POSIX qw(setsid); setsid(); sleep $ARGV[0]; open(my $wake, ">", $ARGV[1]) or exit 1; close $wake' \
@@ -1145,23 +1199,26 @@ $RUN_MODE$SCOPE"
         # the pop: a Stop of the conversation that is rotating ends no task,
         # so nothing below may count it as one.
         if [ -f "$QROTATION_FILE" ]; then
-            ROT_ID=""; ROT_NONCE=""; ROT_STOPS=""
-            { IFS= read -r ROT_ID; IFS= read -r ROT_NONCE; IFS= read -r ROT_STOPS; } \
+            ROT_ID=""; ROT_NONCE=""; ROT_STOPS=""; ROT_HANDOFF=""
+            { IFS= read -r ROT_ID; IFS= read -r ROT_NONCE; IFS= read -r ROT_STOPS; IFS= read -r ROT_HANDOFF; } \
                 < "$QROTATION_FILE" 2>/dev/null || true
-            if [ -n "$SESSION_ID" ] && [ "$SESSION_ID" != "$ROT_ID" ] && [ -z "$ROT_NONCE" ]; then
-                # Another conversation, and no Stop passed on an armed
-                # handoff, so the /clear was not the rotation's: the person
-                # ran one, or the session was started again. No turn has
-                # worked the current task. This conversation did not fail to
-                # rotate, so it is not declined.
-                _rotation_hand_back
-            elif [ -n "$SESSION_ID" ] && [ "$SESSION_ID" != "$ROT_ID" ]; then
-                # Another conversation, after a Stop that passed: the /clear
-                # came, and this Stop ends the fresh conversation's first
-                # turn, which worked the current task. The rotation is over
-                # and the drain below pops that task; at or over the mark
-                # it then rotates this conversation as it would any other.
-                rm -f "$QROTATION_FILE"
+            if [ -n "$SESSION_ID" ] && [ "$SESSION_ID" != "$ROT_ID" ]; then
+                if _rotation_cleared; then
+                    # Another conversation, which SessionStart loaded the
+                    # rotation's handoff into: the /clear came, and this Stop
+                    # ends the fresh conversation's first turn, which worked
+                    # the current task. The rotation is over and the drain
+                    # below pops that task; at or over the mark it then
+                    # rotates this conversation as it would any other.
+                    rm -f "$QROTATION_FILE"
+                else
+                    # Another conversation that loaded no handoff of the
+                    # rotation's: the person ran a /clear with none armed, or
+                    # the session was started again. No turn has worked the
+                    # current task. This conversation did not fail to rotate,
+                    # so it is not declined.
+                    _rotation_hand_back
+                fi
             elif _qreported_failed; then
                 # The model says the rotation failed.
                 _rotation_give_up
@@ -1170,12 +1227,13 @@ $RUN_MODE$SCOPE"
                 # and the cs mod counts down to the /clear from there. The
                 # answer is given here, since nothing below may run: not the
                 # pop, and not the mail wake, whose block would keep the turn
-                # from completing. It passes only with the deadline on
-                # record, which the first such Stop sets and later ones find.
-                # A deadline that cannot be set gives the rotation up: a Stop
-                # let through without one would leave a /clear that never
-                # comes with nothing to wake the session.
-                if [ -n "$ROT_NONCE" ] || _rotation_set_deadline; then
+                # from completing. It passes only with the handoff's name and
+                # the deadline on record, which the first such Stop sets and
+                # later ones find. A Stop that cannot record them gives the
+                # rotation up: let through, it would leave a /clear that
+                # never comes with nothing to wake the session, and one that
+                # does with nothing to tell its conversation by.
+                if _rotation_record_pass; then
                     echo '{"decision": "approve"}'
                     exit 0
                 fi
@@ -1185,8 +1243,8 @@ $RUN_MODE$SCOPE"
                 # gives the rotation up, as does a count that cannot be
                 # written, which would otherwise ask for ever.
                 ROT_STOPS=$(_num_or "$ROT_STOPS" 0)
-                if [ "$ROT_STOPS" -lt 2 ] && cs_write_atomic "$QROTATION_FILE" \
-                    printf '%s\n%s\n%s\n' "$ROT_ID" "$ROT_NONCE" "$((ROT_STOPS + 1))"; then
+                if [ "$ROT_STOPS" -lt 2 ] \
+                    && _rotation_write "$ROT_ID" "$ROT_NONCE" "$((ROT_STOPS + 1))" "$ROT_HANDOFF"; then
                     _stop_block "cs task queue: the rotation is waiting for its handoff. Arm the handoff, the rotate skill's last step, then end your turn."
                 fi
                 _rotation_give_up
@@ -1327,7 +1385,7 @@ $RUN_MODE$SCOPE"
                 if cs_write_atomic "$LOCAL/cs.forced" printf '%s\n' "$SESSION_ID"; then
                     [ -z "$_first" ] || _qcurrent_write "$_first"
                     _handoff_disarm
-                    if cs_write_atomic "$QROTATION_FILE" printf '%s\n\n0\n' "$SESSION_ID"; then
+                    if _rotation_write "$SESSION_ID" "" 0 ""; then
                         _stop_block "cs task queue: context is at $CTX% (rotation mark $ROTATION_MARK%), so this conversation rotates before the next task ($NEWLEN remaining). Mark the previous native task completed. Run the rotate skill now; its handoff names this task as the one to continue, and carries the task text and the paragraphs after it as its next step. Do not start the task in this conversation.
 
 Task:
