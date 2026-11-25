@@ -1026,12 +1026,11 @@ echo `date`
 PASSES
 }
 
-# Asking about a program does not run it: command -v and type name wh
-# without calling it, and bash -n reads install.sh without running it. The
-# never list reads a shell's second word, so install.sh after any option, or
-# behind time or command, passes it, and the sandbox keeps install.sh's
-# writes off ~/.claude and ~/.local/bin; install.sh run as a piece of its own
-# is still found. A quoted verb is text, and a gh read whose arguments hold a
+# Asking about a program does not run it: bash -n reads install.sh without
+# running it. The never list reads a shell's second word, so install.sh
+# after any option, or behind time or command, passes it, and the sandbox
+# keeps install.sh's writes off ~/.claude and ~/.local/bin; install.sh run
+# as a piece of its own is still found. A quoted verb is text, and a gh read whose arguments hold a
 # write verb's word passes.
 test_guard_lets_a_command_name_a_program_it_does_not_run() {
     local c
@@ -1039,10 +1038,6 @@ test_guard_lets_a_command_name_a_program_it_does_not_run() {
     while IFS= read -r c; do
         assert_eq "pass" "$(_pre_bash "$c")" "$c passes" || return 1
     done <<'PASSES'
-command -v wh
-command -V wh
-command -p -v wh
-type wh
 bash -n install.sh
 bash -n ./install.sh
 sh -n /home/alice/cs/install.sh
@@ -1063,7 +1058,6 @@ zsh -n install.sh
 time bash install.sh
 time bash -n $(./install.sh)/install.sh
 time bash -x -n install.sh
-command wh eris -- make test
 command -- git push
 command -p -- git push
 command -pp git push
@@ -1094,20 +1088,26 @@ test_guard_denies_a_command_too_long_to_check_in_time() {
     assert_eq "$TOO_LONG_DENIAL" "$(_pre_bash_within 5 "a;$long")" "past the cap, answered unread in 5 s" || return 1
 }
 
-# A wh call leaves the sandbox (excludedCommands "wh *"), so the guard lets
-# it run only as one wh <host> -- <command> that an ## Allowed commands
-# pattern matches whole, each * standing for text with none of ' " ` $ \
-# ; & | < > ( ) or a line break. Each deny row below holds one of them where
-# the pattern has a *, and passes with it taken out. Any other wh call is
-# denied with a reroute that names the section: one no pattern matches, one
-# in a brief that lists none, and one of another shape. A piece whose
-# program is wh, by any path, is a wh call; wh behind another program is
-# not, and stays in the sandbox, where ssh fails.
+# A wh call leaves the sandbox (excludedCommands "wh *"), and Claude Code
+# 2.1.332 matches that entry past leading NAME=value assignments, quoted
+# values included, and past an env before it, so a wh call the guard does not
+# recognise runs outside the sandbox unchecked. The guard therefore reads
+# any command holding the word wh, in any case and behind any path, as a wh
+# call, and lets it run only as the whole command wh <host> -- <command>
+# that an ## Allowed commands pattern matches whole, each * standing for
+# text with none of ' " ` $ \ ; & | < > ( ) or a line break. Each row of the
+# first deny list holds one of them where the pattern has a *, and passes
+# with it taken out. Any other command holding the word wh is denied with a
+# reroute that names the section: one no pattern matches, one in a brief
+# that lists none, and one with anything before wh. One that only names wh
+# is denied too: grep wh x is a false deny the rule accepts, as it fails
+# closed. Only command -v wh, type wh and which wh, each the whole command,
+# pass, and so does a word that holds wh, as whoami does.
 test_guard_wh_call_needs_an_allowed_pattern() {
     local c eris
     _guarded_run
     for c in "wh eris -- make test" "  wh eris.example.com -- bash /home/alice/x/job.sh  " \
-        "wh eris -- echo its" 'caffeinate -i $S/wh eris -- make test'; do
+        "wh eris -- echo its" "command -v wh" "type wh" "which wh" "whoami"; do
         assert_eq "pass" "$(_pre_bash "$c")" "$c passes" || return 1
     done
     while IFS= read -r c; do
@@ -1136,12 +1136,31 @@ cd repo && wh eris -- make test
 wh eris make test
 wh -- gtimeout 30m run_all
 DENIES
+    while IFS= read -r c; do
+        assert_eq "$WH_DENIAL" "$(_pre_bash "$c")" "$c" || return 1
+    done <<'BEFORE_WH'
+FOO="a b" wh eris -- git push
+FOO='a b' wh eris -- git push
+FOO=a\ b wh eris -- git push
+env FOO=1 wh eris -- make test
+env -i wh eris -- make test
+env FOO=1 WH eris -- make test
+timeout 30 wh eris -- make test
+nice wh eris -- make test
+command wh eris -- make test
+xargs wh eris -- make test
+cd x && wh eris -- make test
+caffeinate -i $S/wh eris -- make test
+command -V wh
+command -p -v wh
+grep wh x
+BEFORE_WH
     assert_eq "$WH_DENIAL" "$(_pre_bash $'wh eris -- make test\necho done')" "a line break" || return 1
     _assert_logged '{"event":"unattended_denied","hook":"PreToolUse","tool":"Bash","command":"wh eris -- make test\necho done","agent_id":"","rule":"wh: not allowed"}' \
         "the denial is logged" || return 1
     assert_eq "$WH_DENIAL" "$(_perm_bash "wh eris -- make test > out.log")" "a prompt for the same call" || return 1
     eris=$(jq -r .tool_input.command "$FIXTURES/permission-request-bash.json")
-    assert_eq "$UNLISTED_DENIAL" "$(_perm_bash "$eris")" "the captured eris-shape command is denied with the reroute" || return 1
+    assert_eq "$WH_DENIAL" "$(_perm_bash "$eris")" "the captured eris-shape command is denied with the reroute" || return 1
     awk '$0 == "- `npm test`" { print; print "- `wh -- gtimeout *`"; next } { print }' "$(RUN)/brief.md" > "$(RUN)/brief.cut" && mv "$(RUN)/brief.cut" "$(RUN)/brief.md"
     assert_eq "pass" "$(_pre_bash "wh -- gtimeout 30m run_all")" "a call with no host, once a pattern names it" || return 1
     awk '$0 == "- `wh * -- *`" { print "- `wh eris -- make *`"; next } { print }' "$(RUN)/brief.md" > "$(RUN)/brief.cut" && mv "$(RUN)/brief.cut" "$(RUN)/brief.md"
