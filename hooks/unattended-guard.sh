@@ -46,7 +46,7 @@ WH_DENIAL="$GUARD: a wh call leaves the sandbox, so it runs only as one \`wh <ho
 UNLISTED_DENIAL="$GUARD: nobody is here to approve this, and no pattern under the brief's ## Allowed commands matches it. Do it another way, or if it must run on a workhorse, $REROUTE."
 VERDICT_DENIAL="$GUARD: only the verifier subagent writes notes/verdict."
 UNSANDBOXED_DENIAL="$GUARD: the run's commands stay in the sandbox, so it does not run one that asks for dangerouslyDisableSandbox. Run it without that, or leave the job for the report in .cs/local/unattended/notes/parked.md."
-EXCLUDED_UNREADABLE="$GUARD: it cannot read $RUN/excluded, the commands the user's Claude Code settings take out of the sandbox, so it lets no Bash command run."
+EXCLUDED_UNREADABLE="$GUARD: it cannot read $RUN/excluded, the commands Claude Code's settings take out of the sandbox, so it lets no Bash command run."
 
 _nl='
 '
@@ -147,11 +147,13 @@ PATH_LIMIT=4096
 # from the joined text alone. Read from Claude Code 2.1.332's
 # bundle, not measured: before it matches excludedCommands, it strips
 # safe-listed assignments (CI=, NODE_ENV=, TZ= and the like) and listed
-# wrappers (env, time, nice, timeout, gtimeout, stdbuf, nohup), and removes
+# wrappers (env, timeout, time, nice, stdbuf, nohup, command, command -p,
+# builtin, noglob, and gtimeout, gnice, gnohup, gstdbuf, gtime), and removes
 # quotes and backslashes from the program word, so CI=1 w''h leaves the
 # sandbox as wh does, and a wh call the guard did not see as one would run
 # there unchecked. EXCLUDED is the program of the first line of run/excluded
-# that lets the command out of the sandbox, by the same two texts and in any
+# that lets the command out of the sandbox, and EXCLUDED_FILE the settings
+# file the line names, by the same two texts and in any
 # case: a line for an entry the user's or the managed Claude Code settings
 # hold (_unattended_write_excluded in lib/52-unattended.sh). A prefix line
 # lets out a command holding its program as a whole word: its characters
@@ -185,7 +187,7 @@ PATH_LIMIT=4096
 # run/excluded is read whole beside the input; EXCLUDED_READ is set when it
 # is a file that could be read, and the Bash rules deny every command when
 # it is not.
-TOOL="" AGENT="" CMD="" FILE_PATH="" CMD_LONG="" NEVER="" WH_CALL="" EXCLUDED="" PATH_LONG="" EXCLUDED_BAD="" UNSANDBOXED="" _end=""
+TOOL="" AGENT="" CMD="" FILE_PATH="" CMD_LONG="" NEVER="" WH_CALL="" EXCLUDED="" EXCLUDED_FILE="" PATH_LONG="" EXCLUDED_BAD="" UNSANDBOXED="" _end=""
 EXCLUDED_WORDS="" EXCLUDED_READ=""
 if [ -f "$RUN/excluded" ] && EXCLUDED_WORDS=$(cat -- "$RUN/excluded" 2>/dev/null); then
     EXCLUDED_READ=1
@@ -236,7 +238,7 @@ record=$(printf '%s' "$input" | jq -j \
      (if .tool_name == "NotebookEdit" then .tool_input.notebook_path else .tool_input.file_path end)]
     | map(if . == null then "" elif type == "string" then . else error("not a string") end)
     | if any(.[]; index("\u0000") != null or index("\u001f") != null) then error("a separator in a field") else . end
-    | if (.[2] | length) > $limit then .[2] |= .[0:$limit] | . + ["long", "", "", ""]
+    | if (.[2] | length) > $limit then .[2] |= .[0:$limit] | . + ["long", "", "", "", ""]
       else (.[2] | pieces) as $pieces | .[2] as $c | (.[2] | unquoted) as $u
         | (if any($ex[]; .kind == "exact") then reduce ($c, $u | ends) as $e ({}; .[$e] = true) else {} end) as $ends
         | . + ["", ([$pieces[] | never][0] // ""),
@@ -244,12 +246,12 @@ record=$(printf '%s' "$input" | jq -j \
                (first($ex[] | select(.bad | not) | (.word | ascii_downcase) as $w
                       | select(if .kind == "exact" then $ends | has($w)
                                else (.word | whole_word) as $re | ($c | test($re; "i")) or ($u | test($re; "i")) end)
-                      | .word) // "")] end
+                      | [.word, .file]) // ["", ""])[]] end
     | if (.[3] | length) > $path_limit then .[3] |= .[0:$path_limit] | . + ["long"] else . + [""] end
     | . + [if any($ex[]; .bad) then "bad" else "" end, if $unsandboxed == false then "" else "unsandboxed" end]
     | join("\u001f") + "\u001fend"' 2>/dev/null) || record=""
 if [ -n "$record" ]; then
-    IFS=$'\037' read -r -d '' TOOL AGENT CMD FILE_PATH CMD_LONG NEVER WH_CALL EXCLUDED PATH_LONG EXCLUDED_BAD UNSANDBOXED _end <<< "$record" || true
+    IFS=$'\037' read -r -d '' TOOL AGENT CMD FILE_PATH CMD_LONG NEVER WH_CALL EXCLUDED EXCLUDED_FILE PATH_LONG EXCLUDED_BAD UNSANDBOXED _end <<< "$record" || true
 fi
 [ -z "$EXCLUDED_BAD" ] || EXCLUDED_READ=""
 [ "$_end" = "end$_nl" ] || _deny "$UNREADABLE" "unreadable input"
@@ -266,8 +268,8 @@ _never_message() {  # rule
     printf '%s: "%s" is on the run'"'"'s never list. Nobody is here to approve it, so leave it for the report in .cs/local/unattended/notes/parked.md. If the words are text in a message or a pattern, pass that text from a file instead.' "$GUARD" "$1"
 }
 
-_excluded_message() {  # word
-    printf '%s: "%s" is in sandbox.excludedCommands of the user'"'"'s Claude Code settings, so a command holding it would run outside the run'"'"'s sandbox. The run must not use it; leave the job for the report in .cs/local/unattended/notes/parked.md.' "$GUARD" "$1"
+_excluded_message() {  # word, settings file
+    printf '%s: "%s", in sandbox.excludedCommands of the Claude Code settings file %s, lets this command run outside the run'"'"'s sandbox. The run must not use it; leave the job for the report in .cs/local/unattended/notes/parked.md.' "$GUARD" "$1" "$2"
 }
 
 # Whether a * of an ## Allowed commands pattern may stand for <text>: it
@@ -373,7 +375,7 @@ _check_bash() {
                 ;;
         esac
     fi
-    [ -z "$EXCLUDED" ] || _deny "$(_excluded_message "$EXCLUDED")" "excluded: $EXCLUDED"
+    [ -z "$EXCLUDED" ] || _deny "$(_excluded_message "$EXCLUDED" "$EXCLUDED_FILE")" "excluded: $EXCLUDED"
 }
 
 # A prompt for a Bash command that passed the never list and the wh rule is
