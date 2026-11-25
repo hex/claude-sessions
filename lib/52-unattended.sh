@@ -192,14 +192,15 @@ _seed_is_unattended() {  # seed
 
 # Refuse an unattended run cs could not keep for <base>@<task>: a run folder
 # left for the name, whatever its state, which would hand the new run an old
-# one's files; an encrypted base or feature, since run/ sits outside the
+# one's files (the refusal names rm -rf of that folder alone, since a session
+# of the name may hold work cs -rm would delete); an encrypted base or feature, since run/ sits outside the
 # session, where the vault does not reach; and another run of the base that
 # is running, verifying, or staged and not opened yet.
 _unattended_spawn_precheck() {  # name
     local name="$1" base="${1%%@*}" run dir other seed
     run=$(_unattended_run_dir "$name")
     if [ -e "$run" ] || [ -L "$run" ]; then
-        error "cs -spawn --unattended: $name has a run folder left over at $run; remove it (cs -rm $name removes it with the session), then spawn again"
+        error "cs -spawn --unattended: $name has a run folder left over at $run; remove it with rm -rf $(_sq "$run"), then spawn again"
     fi
     for dir in "$base" "$name"; do
         ! _unattended_session_encrypted "$SESSIONS_ROOT/$dir" \
@@ -242,7 +243,7 @@ _unattended_launch_precheck() {  # name, session_dir
         || error "$1: the spawn seed starts an unattended run, and the session is encrypted; the run keeps its files outside the session, where the vault does not reach (seed kept)"
     run=$(_unattended_run_dir "$1")
     [ ! -e "$run/state" ] \
-        || error "$1: the spawn seed starts an unattended run, and $run already records one; remove that folder, then reopen (seed kept)"
+        || error "$1: the spawn seed starts an unattended run, and $run already records one; remove it with rm -rf $(_sq "$run"), then reopen (seed kept)"
 }
 
 # Write run/settings.json from run/brief.md: the guard on PreToolUse for the

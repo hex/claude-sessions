@@ -972,8 +972,9 @@ test_guard_answers_when_the_inbox_cannot_be_written() {
     [ -p "$inbox" ] || { echo "  the inbox is no longer the fifo"; return 1; }
 }
 
-# cs -rm takes the run's folder with the session, as the leftover-folder
-# refusal promises, and leaves another run's folder alone.
+# cs -rm takes the run's folder with the session, so a removed session leaves
+# no folder for cs -spawn --unattended to refuse, and leaves another run's
+# folder alone.
 test_removing_the_session_removes_its_run_folder() {
     local other="$CS_SESSIONS_ROOT/.unattended/base@other"
     _deploy_rail_files
