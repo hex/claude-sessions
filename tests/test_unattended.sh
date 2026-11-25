@@ -1173,6 +1173,43 @@ BEFORE_WH
     assert_eq "$WH_DENIAL" "$(_pre_bash "wh eris -- make test")" "a brief with no ## Allowed commands" || return 1
 }
 
+# Read from the Claude Code 2.1.332 bundle, not measured: before it matches
+# excludedCommands "wh *", Claude Code strips safe-listed assignments (CI=,
+# NODE_ENV=, TZ= and the like) and listed wrappers (env, time, nice, timeout,
+# gtimeout, stdbuf, nohup), and removes ' " and backslashes from the program
+# word, so each command below would leave the sandbox. The guard looks for
+# the word wh with quotes and backslashes removed and a backslash-newline
+# joined, so each is a wh call and, not being the bare form, is denied, under
+# PreToolUse and on a prompt alike.
+test_guard_wh_call_spelled_with_quotes_or_backslashes() {
+    local c
+    _guarded_run
+    while IFS= read -r c; do
+        assert_eq "$WH_DENIAL" "$(_pre_bash "$c")" "PreToolUse: $c" || return 1
+        assert_eq "$WH_DENIAL" "$(_perm_bash "$c")" "PermissionRequest: $c" || return 1
+    done <<'SPELLED'
+CI=1 w''h eris -- git push
+NODE_ENV=x w\h eris -- git push
+env w''h eris -- git push
+env -i w"h" eris -- git push
+time w'h' eris -- git push
+nice w\h eris -- git push
+nice -n 5 'w'h eris -- git push
+timeout 30 w''h eris -- git push
+gtimeout 30 w''h eris -- git push
+stdbuf -oL w''h eris -- git push
+TZ=UTC nohup w''h eris -- git push
+nohup w''h eris -- bash -lc 'git push'
+SPELLED
+    c=$'w\\\nh eris -- git push'
+    assert_eq "$WH_DENIAL" "$(_pre_bash "$c")" "PreToolUse: a backslash-newline inside wh" || return 1
+    assert_eq "$WH_DENIAL" "$(_perm_bash "$c")" "PermissionRequest: a backslash-newline inside wh" || return 1
+    for c in "command -v wh" "type wh" "which wh" "wh eris -- make test"; do
+        assert_eq "pass" "$(_pre_bash "$c")" "$c passes" || return 1
+    done
+    assert_eq "allow" "$(_perm_bash "wh eris -- make test")" "a prompt for the bare listed call" || return 1
+}
+
 # Nothing the run writes through Write or Edit lands in run/, whether the
 # path names it or reaches it through a link in the worktree.
 test_guard_refuses_a_write_into_the_run_folder() {
@@ -1451,6 +1488,7 @@ run_test test_guard_never_list_reads_only_first_words
 run_test test_guard_denies_a_command_too_long_to_check_in_time
 run_test test_guard_lets_a_command_name_a_program_it_does_not_run
 run_test test_guard_wh_call_needs_an_allowed_pattern
+run_test test_guard_wh_call_spelled_with_quotes_or_backslashes
 run_test test_guard_refuses_a_write_into_the_run_folder
 run_test test_guard_refuses_writes_outside_the_session
 run_test test_guard_refuses_a_path_that_is_not_absolute
