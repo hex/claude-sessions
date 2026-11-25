@@ -1380,7 +1380,28 @@ test_rotation_given_up_disarms_its_handoff() {
     assert_not_exists "$CLAUDE_SESSION_META_DIR/local/pending-handoff" "the plaintext marker is removed" || return 1
 }
 
+# A rotation given up after its current task was removed from the queue hands
+# nothing back, and the drain goes on with what is first. The tool failures
+# counted while the rotate skill ran are dropped all the same: they are not
+# that task's, and do not park the run.
+test_rotation_given_up_with_its_task_gone_drops_the_failures() {
+    _rot_session "r2g"
+    local q="$CLAUDE_SESSION_META_DIR/local" out
+    _rot_start "task one" "task two" "task three" || return 1
+    rm -f "$q/queue/0000000002-seed"
+    printf '5\n' > "$q/failures"
+    printf '20\n' > "$q/context-pct"
+    out=$(_rot_stop "$ROT_B") || return 1
+    assert_output_contains "$out" "cs task queue: next task (1 remaining)" "the drain goes on with the task now first" || return 1
+    assert_output_contains "$out" "task three" "that task is the third" || return 1
+    assert_output_not_contains "$out" "circuit breaker tripped" "the rotation turn's failures park nothing" || return 1
+    assert_not_exists "$q/rotation" "the rotation is over" || return 1
+    assert_eq "draining" "$(cat "$q/queue.state")" "the drain goes on" || return 1
+    assert_eq "task one" "$(cat "$q/queue.done")" "the removed task is not logged done" || return 1
+}
+
 run_test test_rotation_stops_without_a_handoff_decline_at_the_third
+run_test test_rotation_given_up_with_its_task_gone_drops_the_failures
 run_test test_rotation_failure_line_hands_the_task_out_again
 run_test test_rotation_given_up_disarms_its_handoff
 
