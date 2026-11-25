@@ -130,10 +130,12 @@ CMD_LIMIT=16384
 # path to a file can hold on the Mac; the path rules' time grows with it.
 PATH_LIMIT=4096
 
-# The input, as plain fields. The fields are joined on the unit separator and
-# the record ends in a NUL, so a field may hold a newline; a field that holds
-# either separator, or a value that is not a string, makes jq fail, and the
-# request is denied. "end" is last, so a jq that failed leaves it empty.
+# The input, read whole, as plain fields from one jq call. The fields are
+# joined on the unit separator, so a field may hold a newline; a field that
+# holds that separator or a NUL, which a command substitution drops, or a
+# value that is not a string, makes jq fail, and the request is denied.
+# "end" is last, and the here-string read adds a newline after it, so a jq
+# that failed leaves it short.
 # A command past CMD_LIMIT comes cut to it, with CMD_LONG set, and is read no
 # further. NEVER is the never-list item the command names, by the rules
 # below, or empty. WH_CALL is set when a piece of the command runs wh. A
@@ -151,7 +153,8 @@ PATH_LIMIT=4096
 # space), which keeps jq's time linear in the command: a split at a regular
 # expression grows with its square.
 TOOL="" AGENT="" CMD="" FILE_PATH="" CMD_LONG="" NEVER="" WH_CALL="" PATH_LONG="" _end=""
-IFS=$'\037' read -r -d '' TOOL AGENT CMD FILE_PATH CMD_LONG NEVER WH_CALL PATH_LONG _end < <(jq -j \
+input=$(cat)
+record=$(printf '%s' "$input" | jq -j \
     --argjson limit "$CMD_LIMIT" --argjson path_limit "$PATH_LIMIT" '
     def pieces:
         explode | map(if . == 38 or . == 124 or . == 10 then 59 elif . == 9 then 32 else . end) | implode
@@ -183,8 +186,11 @@ IFS=$'\037' read -r -d '' TOOL AGENT CMD FILE_PATH CMD_LONG NEVER WH_CALL PATH_L
       else (.[2] | pieces) as $pieces
         | . + ["", ([$pieces[] | never][0] // ""), (if any($pieces[]; .[0] == "wh") then "wh" else "" end)] end
     | if (.[3] | length) > $path_limit then .[3] |= .[0:$path_limit] | . + ["long"] else . + [""] end
-    | join("\u001f") + "\u001fend\u0000"' 2>/dev/null) || true
-[ "$_end" = end ] || _deny "$UNREADABLE" "unreadable input"
+    | join("\u001f") + "\u001fend"' 2>/dev/null) || record=""
+if [ -n "$record" ]; then
+    IFS=$'\037' read -r -d '' TOOL AGENT CMD FILE_PATH CMD_LONG NEVER WH_CALL PATH_LONG _end <<< "$record" || true
+fi
+[ "$_end" = "end$_nl" ] || _deny "$UNREADABLE" "unreadable input"
 [ -d "$RUN" ] && [ -d "$SESSION" ] \
     || _deny "$GUARD: the run's folder $RUN or its session $SESSION is gone." "run gone"
 
