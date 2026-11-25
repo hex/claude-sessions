@@ -139,10 +139,14 @@ PATH_LIMIT=4096
 # A command past CMD_LIMIT comes cut to it, with CMD_LONG set, and is read no
 # further. NEVER is the never-list item the command names, by the rules
 # below, or empty. WH_CALL is set when the command holds the word wh, in any
-# case and behind any path: Claude Code matches excludedCommands past leading
-# NAME=value assignments, quoted values included, and past an env, so a wh
-# call the guard did not see as one would leave the sandbox unchecked. A
-# path past PATH_LIMIT comes cut to it, with PATH_LONG set.
+# case and behind any path, once every ' " and backslash is removed and each
+# backslash-newline joined (unquoted). Read from Claude Code 2.1.332's
+# bundle, not measured: before it matches excludedCommands, it strips
+# safe-listed assignments (CI=, NODE_ENV=, TZ= and the like) and listed
+# wrappers (env, time, nice, timeout, gtimeout, stdbuf, nohup), and removes
+# quotes and backslashes from the program word, so CI=1 w''h leaves the
+# sandbox as wh does, and a wh call the guard did not see as one would run
+# there unchecked. A path past PATH_LIMIT comes cut to it, with PATH_LONG set.
 #
 # The never list: what the run must not do with nobody to approve it. The
 # sandbox refuses each item in the run's shell; this list refuses it first,
@@ -165,6 +169,11 @@ record=$(printf '%s' "$input" | jq -j \
            | (first(range(length) as $k | select(.[$k] | test("\\A[A-Za-z_][A-Za-z0-9_]*=") | not) | $k) // length) as $i
            | .[$i:$i + 3] | map(split("/") | last | .[0:64] | ascii_downcase)
            | select(length > 0)];
+    def unquoted:
+        explode | . as $c
+        | [range(length) as $k | $c[$k]
+           | select(. != 39 and . != 34 and . != 92 and (. != 10 or $k == 0 or $c[$k - 1] != 92))]
+        | implode;
     def gh_writes: "create", "merge", "close", "reopen", "edit", "delete", "delete-asset", "comment",
         "review", "ready", "lock", "unlock", "pin", "unpin", "transfer", "archive", "unarchive", "rename",
         "fork", "sync", "upload", "set", "add", "remove", "enable", "disable", "run", "rerun", "cancel",
@@ -187,7 +196,7 @@ record=$(printf '%s' "$input" | jq -j \
     | if any(.[]; index("\u0000") != null or index("\u001f") != null) then error("a separator in a field") else . end
     | if (.[2] | length) > $limit then .[2] |= .[0:$limit] | . + ["long", "", ""]
       else (.[2] | pieces) as $pieces
-        | . + ["", ([$pieces[] | never][0] // ""), (if .[2] | test("\\bwh\\b"; "i") then "wh" else "" end)] end
+        | . + ["", ([$pieces[] | never][0] // ""), (if .[2] | unquoted | test("\\bwh\\b"; "i") then "wh" else "" end)] end
     | if (.[3] | length) > $path_limit then .[3] |= .[0:$path_limit] | . + ["long"] else . + [""] end
     | join("\u001f") + "\u001fend"' 2>/dev/null) || record=""
 if [ -n "$record" ]; then
