@@ -1,7 +1,7 @@
 # Drain rotation fix
 
 Date: 2026-11-25
-Status: bug fix design, second draft, awaiting go. Split out of the unattended runs spec (`2026-11-25-unattended-runs-design.md`), which depends on it. This draft writes the drain's Stop hook as one state table, after a third Fable review found transitions the first draft left out. No reviewer has seen this design; its first box tests the premise it rests on.
+Status: built on `fix/drain-rotation` (head 2bb6b8fe), not merged. The hand test, the unit rows, the mod stand-down, Live 1, Live 2 and the gate below ran; three review rounds closed every should-fix.
 Grounding: three Fable reads of `mods/cs/hooks/register.tsx`, `hooks/stop-blocks.sh`, `skills/rotate/SKILL.md` and the Claude Code 2.1.332 bundle, and the hand test below (measured 2026-11-25, two runs).
 
 ## The bug
@@ -85,19 +85,19 @@ The kick wakes the fresh conversation on the handoff (today, `stop-blocks.sh:389
 
 ### One PR
 
-- [ ] Depends on: nothing
-- [ ] Files: `hooks/stop-blocks.sh`, `hooks/session-start.sh`, `mods/cs/hooks/register.tsx`, `mods/cs/test/register.test.ts`, `tests/test_queue_supervision.sh`, `tests/fixtures/`, `docs/hooks.md`, `CHANGELOG.md`
-- [ ] First: the hand test of "The premise, tested first". If the spawned window refuses the countdown, stop and bring the result to Alex before writing hook code.
-- [ ] Change: the `rotation` files, the rows D7, D8's new place, R1 to R5 and W1, the `cs.forced` write, the `wake/` folder in both watch lists, `CS_ROTATE_DEADLINE`, and the mod's stand-down.
-- [ ] Result: a three-item queue that crosses the mark after the first item rotates once and logs each item done exactly once.
-- [ ] Unit (a fake `claude` and real hooks, extending `tests/test_queue_supervision.sh`, with the inputs captured by the hand test):
+- [x] Depends on: nothing
+- [x] Files: `hooks/stop-blocks.sh`, `hooks/session-start.sh`, `mods/cs/hooks/register.tsx`, `mods/cs/test/register.test.ts`, `tests/test_queue_supervision.sh`, `tests/fixtures/`, `docs/hooks.md`, `CHANGELOG.md`
+- [x] First: the hand test of "The premise, tested first". If the spawned window refuses the countdown, stop and bring the result to Alex before writing hook code.
+- [x] Change: the `rotation` files, the rows D7, D8's new place, R1 to R5 and W1, the `cs.forced` write, the `wake/` folder in both watch lists, `CS_ROTATE_DEADLINE`, and the mod's stand-down.
+- [x] Result: a three-item queue that crosses the mark after the first item rotates once and logs each item done exactly once.
+- [x] Unit (a fake `claude` and real hooks, extending `tests/test_queue_supervision.sh`, with the inputs captured by the hand test):
   - D7 fires at the mark after the pop, and at 90% with rotation allowed; it does not fire with rotation off, `off`, `0`, or the conversation declined. D8 parks at 85% only then.
   - D2 wins over D7: a failure at the mark parks and does not rotate.
   - R1 with a new `session_id` pops the task the fresh conversation worked, once; a fresh conversation over the mark is not declined, and D7 fires for it.
   - R3 starts one timer for any number of Stops that pass; R4 and R5 decline after 3 Stops with no handoff.
   - W1 with a matching nonce and `session_id` resumes the drain, removes `pending-handoff` and declines the conversation; a stale nonce or another `session_id` does nothing.
   - `wake/` stays watched after a `cd`, and the folder exists before the first watch.
-- [ ] Mod unit (`register.test.ts`): with `queue.state` `draining` at the mark, no forced `/rotate` runs; with a handoff armed, the countdown starts.
-- [ ] Live 1: a real drain on haiku with the mod loaded. Set the mark above the context a fresh conversation starts at and below the context after one item. Pass: one handoff, one `/clear`, every item done once.
-- [ ] Live 2: the same with the mod's rotation refused (an unvetted session) and `CS_ROTATE_DEADLINE` at 30. Pass: the deadline wakes the session, the drain resumes, no second rotation is tried in that conversation.
-- [ ] Gate: `run_all`, `lint_shell`, bash 3.2, the mod's tests.
+- [x] Mod unit (`register.test.ts`): with `queue.state` `draining` at the mark, no forced `/rotate` runs; with a handoff armed, the countdown starts.
+- [x] Live 1: a real drain on haiku with the mod loaded. Set the mark above the context a fresh conversation starts at and below the context after one item. Pass: one handoff, one `/clear`, every item done once.
+- [x] Live 2: the same with the mod's rotation refused (an unvetted session) and `CS_ROTATE_DEADLINE` at 30. Pass: the deadline wakes the session, the drain resumes, no second rotation is tried in that conversation.
+- [x] Gate: `run_all`, `lint_shell`, bash 3.2, the mod's tests.
