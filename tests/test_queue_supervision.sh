@@ -792,4 +792,211 @@ run_test test_private_drain_hands_tasks_and_records_in_the_vault
 run_test test_private_drain_reads_context_from_local
 run_test test_private_digest_reads_the_vault_inbox
 run_test test_locked_vault_queue_hooks_write_nothing
+
+# --- Rotation at the context mark ---------------------------------------------
+# A drain rotates the conversation at CS_ROTATE_FORCE_CTX (80 unless set) rather
+# than park at the context breaker. The Stops below are inputs captured from
+# Claude Code (tests/fixtures/rotation), with the conversation id and the
+# session directory of the test written in.
+ROT_A="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+ROT_B="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+
+# A session whose rotation settings are the defaults, whatever the shell that
+# runs the suite exports.
+_rot_session() {  # name
+    _qs_session "$1"
+    unset CS_ROTATE_FORCE_CTX CS_ROTATE_DEADLINE
+}
+
+_rot_stop() {  # conversation id, [final message]
+    jq -c --arg id "$1" --arg dir "$CLAUDE_SESSION_DIR" --arg m "${2:-GAMMA}" \
+        '.session_id = $id | .cwd = $dir | .last_assistant_message = $m' \
+        "$SCRIPT_DIR/fixtures/rotation/stop-blocked-by-hook.json" | bash "$HOOKS_DIR/stop-blocks.sh"
+}
+
+# A draining queue whose first task is handed out, with the context reading
+# the next Stop will find.
+_rot_drain() {  # context percent, tasks...
+    local pct="$1"
+    shift
+    _arm_queue "$@"
+    _rot_stop "$ROT_A" >/dev/null || return 1
+    printf '%s\n' "$pct" > "$CLAUDE_SESSION_META_DIR/local/context-pct"
+}
+
+_rot_line() {  # line number of the rotation file
+    sed -n "$1p" "$CLAUDE_SESSION_META_DIR/local/rotation" 2>/dev/null
+}
+
+test_drain_rotates_at_the_mark() {
+    local pct out q
+    for pct in 80 90; do
+        _rot_session "rm$pct"
+        q="$CLAUDE_SESSION_META_DIR/local"
+        _rot_drain "$pct" "task one" "task two" "task three" || return 1
+        out=$(_rot_stop "$ROT_A") || return 1
+        assert_eq "block" "$(printf '%s' "$out" | jq -r '.decision')" "the Stop at $pct% is blocked" || return 1
+        assert_output_contains "$out" "Run the rotate skill now" "the block asks for the rotate skill at $pct%" || return 1
+        assert_output_contains "$out" "task two" "the block names the task to continue" || return 1
+        assert_output_not_contains "$out" "circuit breaker" "no breaker trips at $pct%" || return 1
+        assert_eq "task one" "$(cat "$q/queue.done")" "the task that ended is logged done" || return 1
+        assert_eq "0000000002-seed" "$(cat "$q/queue.current")" "the next task is the current one" || return 1
+        assert_eq "draining" "$(cat "$q/queue.state")" "a rotating drain stays draining" || return 1
+        assert_eq "$ROT_A" "$(cat "$q/cs.forced")" "cs.forced names the conversation" || return 1
+        assert_eq "$ROT_A" "$(_rot_line 1)" "the rotation file names the conversation" || return 1
+    done
+}
+
+test_drain_under_the_mark_hands_out_the_next_task() {
+    _rot_session "rmu"
+    _rot_drain 79 "task one" "task two" || return 1
+    local out
+    out=$(_rot_stop "$ROT_A") || return 1
+    assert_output_contains "$out" "next task (1 remaining)" "under the mark the drain goes on" || return 1
+    assert_not_exists "$CLAUDE_SESSION_META_DIR/local/rotation" "no rotation under the mark" || return 1
+    assert_not_exists "$CLAUDE_SESSION_META_DIR/local/cs.forced" "no cs.forced under the mark" || return 1
+}
+
+test_last_task_at_the_mark_finishes_the_drain() {
+    _rot_session "rml"
+    _rot_drain 90 "only task" || return 1
+    local out
+    out=$(_rot_stop "$ROT_A") || return 1
+    assert_output_contains "$out" "all tasks complete" "an emptied queue finishes, it does not rotate" || return 1
+    assert_eq "idle" "$(cat "$CLAUDE_SESSION_META_DIR/local/queue.state")" "the drain is over" || return 1
+    assert_not_exists "$CLAUDE_SESSION_META_DIR/local/rotation" "no rotation with nothing left" || return 1
+}
+
+# Off in every spelling the cs mod takes for off: the drain goes on between
+# the mark and the context breaker, and parks at the breaker.
+test_rotation_off_leaves_the_context_breaker() {
+    local v out
+    for v in off OFF Off 0 00; do
+        _rot_session "ro$v"
+        _rot_drain 84 "task one" "task two" || return 1
+        out=$(CS_ROTATE_FORCE_CTX="$v" _rot_stop "$ROT_A") || return 1
+        assert_output_contains "$out" "next task (1 remaining)" "rotation $v: 84% drains on" || return 1
+        assert_not_exists "$CLAUDE_SESSION_META_DIR/local/rotation" "rotation $v: no rotation at 84%" || return 1
+
+        _rot_session "rp$v"
+        _rot_drain 85 "task one" "task two" || return 1
+        out=$(CS_ROTATE_FORCE_CTX="$v" _rot_stop "$ROT_A") || return 1
+        assert_output_contains "$out" "circuit breaker tripped — context at 85 (threshold 85)" "rotation $v: 85% parks" || return 1
+        assert_eq "idle" "$(cat "$CLAUDE_SESSION_META_DIR/local/queue.state")" "rotation $v: parked" || return 1
+        assert_not_exists "$CLAUDE_SESSION_META_DIR/local/rotation" "rotation $v: no rotation at 85%" || return 1
+    done
+}
+
+test_declined_conversation_does_not_rotate() {
+    _rot_session "rd"
+    local q="$CLAUDE_SESSION_META_DIR/local" out
+    _rot_drain 84 "task one" "task two" "task three" || return 1
+    printf '%s\n' "$ROT_A" > "$q/rotation-declined"
+    out=$(_rot_stop "$ROT_A") || return 1
+    assert_output_contains "$out" "next task (2 remaining)" "a declined conversation drains on past the mark" || return 1
+    assert_not_exists "$q/rotation" "a declined conversation starts no rotation" || return 1
+    printf '90\n' > "$q/context-pct"
+    out=$(_rot_stop "$ROT_A") || return 1
+    assert_output_contains "$out" "circuit breaker tripped — context at 90 (threshold 85)" "a declined conversation parks at the breaker" || return 1
+    assert_eq "idle" "$(cat "$q/queue.state")" "parked" || return 1
+
+    # Another conversation's decline says nothing about this one.
+    _rot_session "rd2"
+    q="$CLAUDE_SESSION_META_DIR/local"
+    _rot_drain 84 "task one" "task two" || return 1
+    printf '%s\n' "$ROT_B" > "$q/rotation-declined"
+    out=$(_rot_stop "$ROT_A") || return 1
+    assert_output_contains "$out" "Run the rotate skill now" "only the listed conversation is declined" || return 1
+}
+
+# Each row: the setting, a context reading, and whether the drain rotates.
+# Outside 1 to 100, or not a number, the mark is 80.
+test_rotation_mark_values() {
+    local row v pct want out got n=0
+    for row in "70 70 yes" "70 69 no" "100 99 no" "banana 80 yes" "banana 79 no" \
+        "150 80 yes" "150 79 no" "-5 80 yes" " 60  60 yes" "060 60 yes" "060 59 no"; do
+        n=$((n + 1))
+        want="${row##* }"; row="${row% *}"; pct="${row##* }"; v="${row% *}"
+        _rot_session "rv$n"
+        _rot_drain "$pct" "task one" "task two" || return 1
+        out=$(CS_ROTATE_FORCE_CTX="$v" _rot_stop "$ROT_A") || return 1
+        got=no
+        [ ! -f "$CLAUDE_SESSION_META_DIR/local/rotation" ] || got=yes
+        assert_eq "$want" "$got" "CS_ROTATE_FORCE_CTX='$v' at $pct%" || return 1
+    done
+}
+
+# The mark comes from where the cs mod takes it: the environment pins it, and
+# a settings file fills it otherwise.
+test_rotation_mark_environment_pins_over_the_settings_file() {
+    _rot_session "rf"
+    local q="$CLAUDE_SESSION_META_DIR/local" out
+    printf 'CS_ROTATE_FORCE_CTX=60\n' > "$q/config"
+    _rot_drain 65 "task one" "task two" || return 1
+    out=$(_rot_stop "$ROT_A") || return 1
+    assert_eq "$ROT_A" "$(_rot_line 1)" "the session's settings file moves the mark to 60" || return 1
+
+    _rot_session "rf2"
+    q="$CLAUDE_SESSION_META_DIR/local"
+    printf 'CS_ROTATE_FORCE_CTX=60\n' > "$q/config"
+    _rot_drain 65 "task one" "task two" || return 1
+    out=$(CS_ROTATE_FORCE_CTX=70 _rot_stop "$ROT_A") || return 1
+    assert_output_contains "$out" "next task (1 remaining)" "the environment's 70 wins over the file's 60" || return 1
+    assert_not_exists "$q/rotation" "no rotation at 65% under a mark of 70" || return 1
+}
+
+test_five_hour_window_wins_over_rotation() {
+    _rot_session "r5"
+    local q="$CLAUDE_SESSION_META_DIR/local" out
+    _rot_drain 90 "task one" "task two" || return 1
+    printf 'five_hour_used_pct: 90\nstamped_at: %s\n' "$(date +%s)" > "$q/limits"
+    out=$(_rot_stop "$ROT_A") || return 1
+    assert_output_contains "$out" "circuit breaker tripped — five_hour at 90 (threshold 85)" "the five-hour window parks the run" || return 1
+    assert_eq "idle" "$(cat "$q/queue.state")" "parked" || return 1
+    assert_not_exists "$q/rotation" "no rotation into a spent window" || return 1
+}
+
+test_failure_at_the_mark_parks_and_does_not_rotate() {
+    _rot_session "rx"
+    local q="$CLAUDE_SESSION_META_DIR/local" out
+    _rot_drain 90 "task one" "task two" || return 1
+    printf '5\n' > "$q/failures"
+    out=$(_rot_stop "$ROT_A") || return 1
+    assert_output_contains "$out" "circuit breaker tripped — failures at 5 (threshold 5)" "tool failures park the run" || return 1
+    assert_eq "2" "$(_qlen)" "the failed task stays queued" || return 1
+    assert_not_exists "$q/rotation" "no rotation after tool failures" || return 1
+
+    _rot_session "rx2"
+    q="$CLAUDE_SESSION_META_DIR/local"
+    _rot_drain 90 "task one" "task two" || return 1
+    out=$(_rot_stop "$ROT_A" "cs-task-failed") || return 1
+    assert_output_contains "$out" "you reported the task as not completed" "the failure line parks the run" || return 1
+    assert_eq "idle" "$(cat "$q/queue.state")" "parked" || return 1
+    assert_eq "2" "$(_qlen)" "the failed task stays queued" || return 1
+    assert_not_exists "$q/rotation" "no rotation after a reported failure" || return 1
+}
+
+# A Stop that names no conversation cannot be told from the one after a /clear,
+# so it never rotates.
+test_stop_without_a_conversation_id_does_not_rotate() {
+    _rot_session "rn"
+    local q="$CLAUDE_SESSION_META_DIR/local" out
+    _arm_queue "task one" "task two" "task three"
+    _stop_turn >/dev/null || return 1
+    printf '82\n' > "$q/context-pct"
+    out=$(_stop_turn) || return 1
+    assert_output_contains "$out" "next task (2 remaining)" "no id: the drain goes on past the mark" || return 1
+    assert_not_exists "$q/rotation" "no id: no rotation" || return 1
+}
+
+run_test test_drain_rotates_at_the_mark
+run_test test_drain_under_the_mark_hands_out_the_next_task
+run_test test_last_task_at_the_mark_finishes_the_drain
+run_test test_rotation_off_leaves_the_context_breaker
+run_test test_declined_conversation_does_not_rotate
+run_test test_rotation_mark_values
+run_test test_rotation_mark_environment_pins_over_the_settings_file
+run_test test_five_hour_window_wins_over_rotation
+run_test test_failure_at_the_mark_parks_and_does_not_rotate
+run_test test_stop_without_a_conversation_id_does_not_rotate
 report_results
