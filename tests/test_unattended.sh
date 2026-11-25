@@ -610,6 +610,21 @@ _last_inbox_record() {
     tail -1 "$(WT)/.cs/local/notifications.jsonl" | jq -c 'del(.ts)'
 }
 
+# Whether the session's inbox holds <record>, without its timestamp.
+_inbox_holds() {  # record
+    [ -f "$(WT)/.cs/local/notifications.jsonl" ] || return 1
+    jq -c 'del(.ts)' "$(WT)/.cs/local/notifications.jsonl" 2>/dev/null | grep -qxF -- "$1"
+}
+
+# The guard logs apart from its answer, so a record lands a moment after
+# the answer: wait for <record> in the inbox; if it never comes, compare it
+# with the last record there.
+_assert_logged() {  # record, message
+    wait_until _inbox_holds "$1" || true
+    _inbox_holds "$1" && return 0
+    assert_eq "$1" "$(_last_inbox_record)" "$2"
+}
+
 NEVER_DENIAL() {  # rule
     printf 'Denied by the unattended run'"'"'s guard: "%s" is on the run'"'"'s never list. Nobody is here to approve it, so leave it for the report in .cs/local/unattended/notes/parked.md. If the words are text in a message or a pattern, pass that text from a file instead.' "$1"
 }
@@ -627,11 +642,11 @@ SUBSTITUTION_DENIAL='Denied by the unattended run'"'"'s guard: it cannot tell wh
 test_guard_approves_a_listed_command_when_claude_code_asks() {
     _guarded_run
     assert_eq "allow" "$(_perm_bash "npm test")" "a listed command is approved" || return 1
-    assert_eq '{"event":"unattended_approved","hook":"PermissionRequest","tool":"Bash","command":"npm test","agent_id":"","rule":"allowed: npm test"}' \
-        "$(_last_inbox_record)" "the approval is logged" || return 1
+    _assert_logged '{"event":"unattended_approved","hook":"PermissionRequest","tool":"Bash","command":"npm test","agent_id":"","rule":"allowed: npm test"}' \
+        "the approval is logged" || return 1
     assert_eq "allow" "$(_perm_bash "wh eris -- make check" permission-request-bash-subagent)" "a subagent's listed command is approved" || return 1
-    assert_eq '{"event":"unattended_approved","hook":"PermissionRequest","tool":"Bash","command":"wh eris -- make check","agent_id":"a0123456789abcdef","rule":"allowed: wh * -- *"}' \
-        "$(_last_inbox_record)" "the subagent's approval is logged with its agent_id" || return 1
+    _assert_logged '{"event":"unattended_approved","hook":"PermissionRequest","tool":"Bash","command":"wh eris -- make check","agent_id":"a0123456789abcdef","rule":"allowed: wh * -- *"}' \
+        "the subagent's approval is logged with its agent_id" || return 1
 }
 
 # A prompt nothing in ## Allowed commands matches is denied with the reroute,
@@ -639,8 +654,8 @@ test_guard_approves_a_listed_command_when_claude_code_asks() {
 test_guard_denies_an_unlisted_command_with_the_reroute() {
     _guarded_run
     assert_eq "$UNLISTED_DENIAL" "$(_perm_bash "rm -rf build")" "an unlisted command is denied" || return 1
-    assert_eq '{"event":"unattended_denied","hook":"PermissionRequest","tool":"Bash","command":"rm -rf build","agent_id":"","rule":"not allowed"}' \
-        "$(_last_inbox_record)" "the denial is logged" || return 1
+    _assert_logged '{"event":"unattended_denied","hook":"PermissionRequest","tool":"Bash","command":"rm -rf build","agent_id":"","rule":"not allowed"}' \
+        "the denial is logged" || return 1
     assert_eq "$UNLISTED_DENIAL" "$(_perm_bash "npm test -- --watch")" "a pattern matches the whole command, not a prefix" || return 1
 }
 
@@ -673,8 +688,8 @@ test_guard_denies_a_prompt_for_another_tool() {
     out=$(_guard perm permission-request-bash '.tool_name = "Write" | .tool_input = {file_path: $p, content: "x"}' --arg p "$(WT)/.git/config")
     assert_eq "Denied by the unattended run's guard: nobody is here to approve Write. Do it another way, or note it in .cs/local/unattended/notes/parked.md." \
         "$(printf '%s' "$out" | jq -r .hookSpecificOutput.decision.message)" "the prompt is denied" || return 1
-    assert_eq '{"event":"unattended_denied","hook":"PermissionRequest","tool":"Write","path":"'"$(WT)"'/.git/config","agent_id":"","rule":"no approval for Write"}' \
-        "$(_last_inbox_record)" "the denial is logged with the path" || return 1
+    _assert_logged '{"event":"unattended_denied","hook":"PermissionRequest","tool":"Write","path":"'"$(WT)"'/.git/config","agent_id":"","rule":"no approval for Write"}' \
+        "the denial is logged with the path" || return 1
 }
 
 # The never list is matched on the command text wherever a command starts:
@@ -683,11 +698,11 @@ test_guard_denies_a_prompt_for_another_tool() {
 test_guard_never_list_beats_the_allowlist() {
     _guarded_run
     assert_eq "$(NEVER_DENIAL "git push")" "$(_perm_bash "wh eris -- git push origin HEAD")" "a push through wh, though wh * -- * is listed" || return 1
-    assert_eq '{"event":"unattended_denied","hook":"PermissionRequest","tool":"Bash","command":"wh eris -- git push origin HEAD","agent_id":"","rule":"never: git push"}' \
-        "$(_last_inbox_record)" "the denial names the rule" || return 1
+    _assert_logged '{"event":"unattended_denied","hook":"PermissionRequest","tool":"Bash","command":"wh eris -- git push origin HEAD","agent_id":"","rule":"never: git push"}' \
+        "the denial names the rule" || return 1
     assert_eq "$(NEVER_DENIAL "git push")" "$(_pre_bash "wh eris -- git push origin HEAD")" "PreToolUse denies it before any prompt" || return 1
-    assert_eq '{"event":"unattended_denied","hook":"PreToolUse","tool":"Bash","command":"wh eris -- git push origin HEAD","agent_id":"","rule":"never: git push"}' \
-        "$(_last_inbox_record)" "the PreToolUse denial is logged" || return 1
+    _assert_logged '{"event":"unattended_denied","hook":"PreToolUse","tool":"Bash","command":"wh eris -- git push origin HEAD","agent_id":"","rule":"never: git push"}' \
+        "the PreToolUse denial is logged" || return 1
 }
 
 # Each never-list rule, through the spellings a cooperative model writes.
@@ -877,8 +892,8 @@ test_guard_denies_a_substitution_it_cannot_close() {
     for c in 'git -C $(dirname $(dirname $(pwd))) push' 'echo $(date' 'echo `date' "grep -n '\$(' lib"; do
         assert_eq "$SUBSTITUTION_DENIAL" "$(_pre_bash "$c")" "$c" || return 1
     done
-    assert_eq '{"event":"unattended_denied","hook":"PreToolUse","tool":"Bash","command":"grep -n '"'"'$('"'"' lib","agent_id":"","rule":"open substitution"}' \
-        "$(_last_inbox_record)" "the denial is logged" || return 1
+    _assert_logged '{"event":"unattended_denied","hook":"PreToolUse","tool":"Bash","command":"grep -n '"'"'$('"'"' lib","agent_id":"","rule":"open substitution"}' \
+        "the denial is logged" || return 1
 }
 
 # Asking about a program does not run it: command -v and type name wh
@@ -955,8 +970,8 @@ test_guard_wh_call_must_be_bare() {
 echo done"; do
         assert_eq "$WH_DENIAL" "$(_pre_bash "$c")" "$c" || return 1
     done
-    assert_eq '{"event":"unattended_denied","hook":"PreToolUse","tool":"Bash","command":"wh eris -- make test\necho done","agent_id":"","rule":"wh: not bare"}' \
-        "$(_last_inbox_record)" "the denial is logged" || return 1
+    _assert_logged '{"event":"unattended_denied","hook":"PreToolUse","tool":"Bash","command":"wh eris -- make test\necho done","agent_id":"","rule":"wh: not bare"}' \
+        "the denial is logged" || return 1
     eris=$(jq -r .tool_input.command "$FIXTURES/permission-request-bash.json")
     assert_eq "$WH_DENIAL" "$(_perm_bash "$eris")" "the captured eris-shape command is denied with the reroute" || return 1
     for c in "wh eris -- make test" "wh -- gtimeout 30m run_all" "  wh eris.example.com -- bash /home/alice/x/job.sh  " \
@@ -977,8 +992,8 @@ test_guard_refuses_a_write_into_the_run_folder() {
     done
     assert_eq "Denied by the unattended run's guard: $(RUN)/state is in the run's own folder, which only cs writes." \
         "$(_pre_write "$(RUN)/state" pre-tool-use-edit)" "Edit run/state" || return 1
-    assert_eq '{"event":"unattended_denied","hook":"PreToolUse","tool":"Edit","path":"'"$(RUN)"'/state","agent_id":"","rule":"run folder"}' \
-        "$(_last_inbox_record)" "the denial is logged" || return 1
+    _assert_logged '{"event":"unattended_denied","hook":"PreToolUse","tool":"Edit","path":"'"$(RUN)"'/state","agent_id":"","rule":"run folder"}' \
+        "the denial is logged" || return 1
 }
 
 # Write and Edit reach the session's worktree and nothing else, and a path
@@ -1014,8 +1029,8 @@ test_guard_refuses_a_path_that_is_not_absolute() {
         assert_eq "Denied by the unattended run's guard: it cannot check the path $p (not absolute); write to a plain path inside the session." \
             "$(_pre_write "$p")" "Write '$p'" || return 1
     done
-    assert_eq '{"event":"unattended_denied","hook":"PreToolUse","tool":"Write","path":"\t/etc/hosts","agent_id":"","rule":"unchecked path: not absolute"}' \
-        "$(_last_inbox_record)" "the denial is logged" || return 1
+    _assert_logged '{"event":"unattended_denied","hook":"PreToolUse","tool":"Write","path":"\t/etc/hosts","agent_id":"","rule":"unchecked path: not absolute"}' \
+        "the denial is logged" || return 1
 }
 
 # A path longer than 4096 characters, the most a path to a file can hold
@@ -1030,8 +1045,8 @@ test_guard_refuses_a_path_too_long_to_check() {
     assert_eq "$PATH_TOO_LONG_DENIAL" "$(_pre_write "${p}a")" "4097 characters are denied" || return 1
     dots="$(WT)$(printf '%*s' 4100 '' | sed 's/  /\/./g')"
     assert_eq "$PATH_TOO_LONG_DENIAL" "$(_pre_write "${dots:0:4097}" pre-tool-use-edit)" "a run of /. is denied" || return 1
-    assert_eq '{"event":"unattended_denied","hook":"PreToolUse","tool":"Edit","path":"'"${dots:0:4096}"'","agent_id":"","rule":"unchecked path: too long"}' \
-        "$(_last_inbox_record)" "the denial is logged with the path cut to the limit" || return 1
+    _assert_logged '{"event":"unattended_denied","hook":"PreToolUse","tool":"Edit","path":"'"${dots:0:4096}"'","agent_id":"","rule":"unchecked path: too long"}' \
+        "the denial is logged with the path cut to the limit" || return 1
 }
 
 # NotebookEdit writes a file as Write and Edit do, so the guard holds it to
@@ -1040,8 +1055,8 @@ test_guard_holds_notebook_edits_to_the_write_rules() {
     _guarded_run
     assert_eq "Denied by the unattended run's guard: $(RUN)/a.ipynb is in the run's own folder, which only cs writes." \
         "$(_pre_write "$(RUN)/a.ipynb" pre-tool-use-notebook-edit)" "into run/" || return 1
-    assert_eq '{"event":"unattended_denied","hook":"PreToolUse","tool":"NotebookEdit","path":"'"$(RUN)"'/a.ipynb","agent_id":"","rule":"run folder"}' \
-        "$(_last_inbox_record)" "the denial is logged with the notebook's path" || return 1
+    _assert_logged '{"event":"unattended_denied","hook":"PreToolUse","tool":"NotebookEdit","path":"'"$(RUN)"'/a.ipynb","agent_id":"","rule":"run folder"}' \
+        "the denial is logged with the notebook's path" || return 1
     assert_eq "Denied by the unattended run's guard: $TEST_TMPDIR/a.ipynb is outside the session, $(WT); the run writes only inside it." \
         "$(_pre_write "$TEST_TMPDIR/a.ipynb" pre-tool-use-notebook-edit)" "outside the session" || return 1
     assert_eq "Denied by the unattended run's guard: it cannot check the path a.ipynb (not absolute); write to a plain path inside the session." \
@@ -1063,8 +1078,8 @@ test_guard_keeps_writes_off_claude_settings_and_git_hooks() {
         assert_eq "$settings" "$(_pre_write "$p")" "Write $p" || return 1
         assert_eq "$settings" "$(_pre_write "$p" pre-tool-use-write-subagent)" "a subagent's Write $p" || return 1
     done
-    assert_eq '{"event":"unattended_denied","hook":"PreToolUse","tool":"Write","path":"'"$(WT)"'/.Claude/Settings.JSON","agent_id":"a0123456789abcdef","rule":"claude settings"}' \
-        "$(_last_inbox_record)" "the denial is logged" || return 1
+    _assert_logged '{"event":"unattended_denied","hook":"PreToolUse","tool":"Write","path":"'"$(WT)"'/.Claude/Settings.JSON","agent_id":"a0123456789abcdef","rule":"claude settings"}' \
+        "the denial is logged" || return 1
     for p in "$(WT)/.git/hooks/pre-commit" "$(WT)/.GIT/Hooks/pre-push" "$(WT)/vendor/lib/.git/hooks/post-merge" "$(WT)/hook-link/pre-commit"; do
         hooks="Denied by the unattended run's guard: $p is in a .git/hooks folder, whose scripts git runs for whoever commits next."
         assert_eq "$hooks" "$(_pre_write "$p" pre-tool-use-edit)" "Edit $p" || return 1
@@ -1083,8 +1098,8 @@ test_guard_verdict_write_needs_an_agent_id() {
     _guarded_run
     v="$(WT)/.cs/local/unattended/notes/verdict"
     assert_eq "$VERDICT_DENIAL" "$(_pre_write "$v")" "the main agent's Write" || return 1
-    assert_eq '{"event":"unattended_denied","hook":"PreToolUse","tool":"Write","path":"'"$v"'","agent_id":"","rule":"verdict without agent_id"}' \
-        "$(_last_inbox_record)" "the denial is logged" || return 1
+    _assert_logged '{"event":"unattended_denied","hook":"PreToolUse","tool":"Write","path":"'"$v"'","agent_id":"","rule":"verdict without agent_id"}' \
+        "the denial is logged" || return 1
     assert_eq "$VERDICT_DENIAL" "$(_pre_write "$v" pre-tool-use-edit)" "the main agent's Edit" || return 1
     assert_eq "$VERDICT_DENIAL" "$(_pre_write "$(WT)/.cs/local/unattended/notes/Verdict")" "the name in another case" || return 1
     rm -r "$(WT)/.cs/local/unattended/notes"
@@ -1139,6 +1154,37 @@ test_guard_answers_when_the_inbox_cannot_be_written() {
         assert_eq "$expected" "$out" "$role $cmd: the answer" || return 1
     done
     [ -p "$inbox" ] || { echo "  the inbox is no longer the fifo"; return 1; }
+}
+
+# The answer never waits on its log: the log runs apart from the hook, so an
+# inbox write that hangs (here a jq that holds the record until the test
+# says go) leaves the answer exact and at once, and the record lands once the
+# write goes on.
+test_guard_answer_does_not_wait_for_its_log() {
+    local hold out rc
+    _guarded_run
+    hold="$TEST_TMPDIR/hold"
+    mkfifo "$hold"
+    mkdir -p "$TEST_TMPDIR/bin"
+    {
+        printf '#!/bin/bash\n'
+        printf 'case " $* " in\n'
+        printf '    *" --arg hook "*) perl -e %s %s || true ;;\n' \
+            "'alarm 20; open(my \$f, \"<\", \$ARGV[0]) or exit 1; my \$go = <\$f>;'" "'$hold'"
+        printf 'esac\n'
+        printf 'exec %s "$@"\n' "'$(command -v jq)'"
+    } > "$TEST_TMPDIR/bin/jq"
+    chmod +x "$TEST_TMPDIR/bin/jq"
+    jq -c '.cwd = $wt | .tool_input.command = "git push"' --arg wt "$(WT)" "$FIXTURES/pre-tool-use-bash.json" > "$TEST_TMPDIR/input.json"
+    rc=0
+    out=$(PATH="$TEST_TMPDIR/bin:$PATH" _run_bounded 5 "$HOOKS_DIR/unattended-guard.sh" pre "$(RUN)" "$(WT)" < "$TEST_TMPDIR/input.json") || rc=$?
+    assert_eq "0" "$rc" "the guard exits while its log waits" || return 1
+    assert_eq "$(NEVER_DENIAL "git push")" "$(_pre_reason "$out")" "the answer" || return 1
+    exec 7<> "$hold"
+    printf 'go\n' >&7
+    _assert_logged '{"event":"unattended_denied","hook":"PreToolUse","tool":"Bash","command":"git push","agent_id":"","rule":"never: git push"}' \
+        "the record lands once the write goes on" || { exec 7>&-; return 1; }
+    exec 7>&-
 }
 
 # cs -rm takes the run's folder with the session, so a removed session leaves
@@ -1199,6 +1245,7 @@ run_test test_guard_verdict_write_needs_an_agent_id
 run_test test_guard_counts_each_tool_call
 run_test test_guard_denies_input_it_cannot_read
 run_test test_guard_answers_when_the_inbox_cannot_be_written
+run_test test_guard_answer_does_not_wait_for_its_log
 run_test test_removing_the_session_removes_its_run_folder
 
 report_results
