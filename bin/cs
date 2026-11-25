@@ -11791,10 +11791,14 @@ UNATTENDED_GOAL_ITEM='Work the goal in .cs/brief.md until every item under its #
 
 # Refuse to take an unattended seed for session <name> that this open could
 # not guard, before anything is written: the guard or the policy not
-# deployed, a guard that is not executable, an encrypted session, or a run
-# already recorded for the name.
-_unattended_launch_precheck() {  # name, session_dir
-    local run
+# deployed, a guard that is not executable, an encrypted session, a run
+# already recorded for the name, or a ## Sandbox item in the seed's brief
+# (from the line after <mark> in <claim>) that cs -spawn --unattended would
+# refuse. The seed stays staged as <seed>, so the remedy for a bad item is
+# to remove it and spawn again.
+_unattended_launch_precheck() {  # name, session_dir, claim, mark, seed
+    local run items item why fixed
+    fixed="(seed kept; remove it with rm $(_sq "$5"), then run cs -spawn --unattended again with it fixed)"
     [ -f "$HOOKS_DEPLOY_DIR/unattended-guard.sh" ] \
         || error "$1: the spawn seed starts an unattended run, and its guard is not deployed at $HOOKS_DEPLOY_DIR/unattended-guard.sh; run install.sh, then reopen (seed kept)"
     [ -x "$HOOKS_DEPLOY_DIR/unattended-guard.sh" ] \
@@ -11806,17 +11810,32 @@ _unattended_launch_precheck() {  # name, session_dir
     run=$(_unattended_run_dir "$1")
     [ ! -e "$run/state" ] \
         || error "$1: the spawn seed starts an unattended run, and $run already records one; remove it with rm -rf $(_sq "$run"), then reopen (seed kept)"
+    items=$(tail -n +"$(($4 + 1))" "$3" | cs_brief_items /dev/stdin Sandbox) \
+        || error "$1: could not read ## Sandbox from the spawn seed's brief (seed kept; re-open the session to retry)"
+    while IFS= read -r item; do
+        [ -n "$item" ] || continue
+        case "$(_unattended_sandbox_kind "$item")" in
+            host) ;;
+            folder)
+                ! why=$(_unattended_sandbox_folder_refusal "$item") \
+                    || error "the ## Sandbox folder '$item' in the seed's brief $why $fixed" ;;
+            *) error "the ## Sandbox item '$item' in the seed's brief is neither a host (example.com, *.example.com) nor a folder (/path, ~/path) $fixed" ;;
+        esac
+    done <<EOF
+$items
+EOF
 }
 
-# Write run/settings.json from run/brief.md: the guard on PreToolUse for the
-# tools that write (Bash, Write, Edit, NotebookEdit), on every
+# Write run/settings.json from run/brief.md, whose ## Sandbox items the
+# launch has checked (_unattended_launch_precheck): the guard on PreToolUse
+# for the tools that write (Bash, Write, Edit, NotebookEdit), on every
 # PermissionRequest and on every PostToolUse, each told its role, the run
 # folder and the session directory;
 # and the sandbox, which keeps the run's shell off GitHub and every host
 # ## Sandbox does not list, lets it write the folders ## Sandbox lists (~
 # expanded), and lets one bare `wh <host> -- <command>` call out.
 _unattended_write_settings() {  # run_dir, session_dir
-    local guard="$HOOKS_DEPLOY_DIR/unattended-guard.sh" items item why hosts="" folders=""
+    local guard="$HOOKS_DEPLOY_DIR/unattended-guard.sh" items item hosts="" folders=""
     items=$(cs_brief_items "$1/brief.md" Sandbox) || return 1
     while IFS= read -r item; do
         [ -n "$item" ] || continue
@@ -11824,12 +11843,10 @@ _unattended_write_settings() {  # run_dir, session_dir
             host) hosts="$hosts$item
 " ;;
             folder)
-                ! why=$(_unattended_sandbox_folder_refusal "$item") \
-                    || error "the ## Sandbox folder '$item' in the seed's brief $why (seed kept; re-run cs -spawn --unattended with it fixed)"
                 case "$item" in \~/*) item="$HOME/${item#\~/}" ;; esac
                 folders="$folders$item
 " ;;
-            *) error "the ## Sandbox item '$item' in the seed's brief is neither a host (example.com, *.example.com) nor a folder (/path, ~/path) (seed kept; re-run cs -spawn --unattended with it fixed)" ;;
+            *) error "the ## Sandbox item '$item' in $1/brief.md is neither a host nor a folder, though the launch checked it before writing" ;;
         esac
     done <<EOF
 $items
@@ -18321,7 +18338,7 @@ EOF
             if [ "$_unattended" = 1 ]; then
                 [ -n "$_mark" ] \
                     || error "Spawn seed $_seed starts an unattended run but carries no brief (seed kept; remove it or re-run cs -spawn --unattended, then re-open the session)"
-                _unattended_launch_precheck "$session_name" "$session_dir"
+                _unattended_launch_precheck "$session_name" "$session_dir" "$_claim" "$_mark" "$_seed"
             fi
             # The brief is written in before any task is queued, and a write
             # that fails stops the launch with the seed still staged, so the
