@@ -897,15 +897,13 @@ _handoff_armed() {
     return 1
 }
 
-# Give up a rotation that did not reach its /clear: this conversation is
-# declined, the rotation file goes, a handoff it armed is disarmed, as the
-# task it names is about to be worked here, and the current task, which no
-# turn has worked, is handed out again unpopped. Returns only when that
-# task's file is gone; the drain then goes on as it does for any handed-out
-# task removed mid-run.
-_rotation_give_up() {
+# End a rotation that did not reach its /clear: the rotation file goes, a
+# handoff it armed is disarmed, as the task it names is about to be worked
+# here, and the current task, which no turn has worked, is handed out again
+# unpopped. Returns only when that task's file is gone; the drain then goes on
+# as it does for any handed-out task removed mid-run.
+_rotation_hand_back() {
     local task
-    _rotation_decline
     _handoff_disarm
     rm -f "$QROTATION_FILE"
     [ -f "$QUEUE/$QCUR" ] || return 0
@@ -917,6 +915,13 @@ Task:
 $(_qtask_frame "$task")
 
 $RUN_MODE$SCOPE"
+}
+
+# Give up a rotation its own conversation could not complete: that
+# conversation is declined, and the rotation ends as above.
+_rotation_give_up() {
+    _rotation_decline
+    _rotation_hand_back
 }
 
 # True when the final assistant message carries the failure line as a whole
@@ -1098,12 +1103,20 @@ $RUN_MODE$SCOPE"
             ROT_ID=""; ROT_NONCE=""; ROT_STOPS=""
             { IFS= read -r ROT_ID; IFS= read -r ROT_NONCE; IFS= read -r ROT_STOPS; } \
                 < "$QROTATION_FILE" 2>/dev/null || true
-            if [ -n "$SESSION_ID" ] && [ "$SESSION_ID" != "$ROT_ID" ]; then
-                # Another conversation: the /clear came, and this Stop ends
-                # the fresh conversation's first turn, which worked the
-                # current task. The rotation is over and the drain below pops
-                # that task. A conversation that starts at or over the mark is
-                # declined first: rotating again cannot bring it under.
+            if [ -n "$SESSION_ID" ] && [ "$SESSION_ID" != "$ROT_ID" ] && [ -z "$ROT_NONCE" ]; then
+                # Another conversation, and no Stop passed on an armed
+                # handoff, so the /clear was not the rotation's: the person
+                # ran one, or the session was started again. No turn has
+                # worked the current task. This conversation did not fail to
+                # rotate, so it is not declined.
+                _rotation_hand_back
+            elif [ -n "$SESSION_ID" ] && [ "$SESSION_ID" != "$ROT_ID" ]; then
+                # Another conversation, after a Stop that passed: the /clear
+                # came, and this Stop ends the fresh conversation's first
+                # turn, which worked the current task. The rotation is over
+                # and the drain below pops that task. A conversation that
+                # starts at or over the mark is declined first: rotating
+                # again cannot bring it under.
                 rm -f "$QROTATION_FILE"
                 CTX=$(_ctx_reading)
                 _rotation_mark
