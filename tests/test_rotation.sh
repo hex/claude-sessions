@@ -1918,6 +1918,38 @@ test_consuming_a_handoff_leaves_a_tmp_sibling_alone_and_keeps_the_mode() {
     assert_eq "750" "$(_file_mode "$f")" "the handoff keeps its mode" || return 1
 }
 
+# A partial deployment can leave session-start.sh beside a cs-shared.sh that
+# has no _handoff_is_unconsumed, or beside none. Then no handoff counts as
+# unconsumed, so none loads, and the hook does not call a function it lacks.
+test_no_handoff_loads_without_the_librarys_unconsumed_check() {
+    local lib partial out err="$TEST_TMPDIR/partial-hook.err" f
+    for lib in outdated absent; do
+        _rot_hook_session "rot-partial-$lib"
+        _seed_handoff "$CLAUDE_SESSION_DIR" "2026-07-16-test.md" "unconsumed"
+        f="$CLAUDE_SESSION_META_DIR/handoffs/2026-07-16-test.md"
+        printf '%s\n' "2026-07-16-test.md" > "$CLAUDE_SESSION_META_DIR/local/pending-handoff"
+        partial="$TEST_TMPDIR/partial-hooks-$lib"
+        mkdir -p "$partial"
+        cp "$HOOKS_DIR"/*.sh "$partial/"
+        if [ "$lib" = outdated ]; then
+            awk '/^_handoff_is_unconsumed\(\) \{/ {skip=1} !skip {print} skip && /^}/ {skip=0}' \
+                "$HOOKS_DIR/cs-shared.sh" > "$partial/cs-shared.sh"
+            assert_eq "0" "$(grep -c '^_handoff_is_unconsumed()' "$partial/cs-shared.sh")" \
+                "fixture: the library lacks the check" || return 1
+            assert_eq "1" "$(grep -c '^cs_handoff_dir()' "$partial/cs-shared.sh")" \
+                "fixture: the library still finds the handoff store" || return 1
+        else
+            rm "$partial/cs-shared.sh"
+        fi
+        out=$(echo "{\"session_id\":\"$UUID_B\",\"cwd\":\"$CLAUDE_SESSION_DIR\",\"source\":\"clear\"}" \
+            | CS_NO_ROTATION_WAKE=1 bash "$partial/session-start.sh" 2>"$err") || return 1
+        assert_output_not_contains "$out" "Conversation Rotation" "$lib library: no rotation is injected" || return 1
+        assert_eq "status: unconsumed" "$(grep '^status:' "$f")" "$lib library: the handoff is left unconsumed" || return 1
+        assert_eq "0" "$(grep -c '_handoff_is_unconsumed' "$err")" \
+            "$lib library: the hook calls no function it lacks" || return 1
+    done
+}
+
 test_pending_handoff_is_consumed_and_injected() {
     _rot_hook_session "rot-consume"
     _seed_handoff "$CLAUDE_SESSION_DIR" "2026-07-16-test.md" "unconsumed"
@@ -2573,6 +2605,7 @@ test_body_quote_does_not_revive_a_discarded_handoff() {
 run_test test_pending_handoff_is_consumed_and_injected
 run_test test_a_failed_consumed_flip_keeps_the_marker_and_says_so
 run_test test_consuming_a_handoff_leaves_a_tmp_sibling_alone_and_keeps_the_mode
+run_test test_no_handoff_loads_without_the_librarys_unconsumed_check
 run_test test_rotation_preamble_wins_over_fresh_rebind_block
 run_test test_fresh_rebind_block_survives_without_handoff
 run_test test_stale_marker_is_removed_silently
