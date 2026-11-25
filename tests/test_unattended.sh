@@ -812,6 +812,8 @@ npm publish|pnpm publish --no-git-checks
 sudo|sudo x
 sudo|sudo rm -rf /opt/x
 sudo|cd / && sudo -u bob ls
+sudo|doas rm -rf /opt/x
+sudo|doas git push
 install.sh|./install.sh
 install.sh|bash install.sh
 install.sh|bash install.sh --force
@@ -960,8 +962,6 @@ git -C my\ dir push
 git lfs push origin main
 jj git push
 jj -R repo git push --all
-doas rm -rf /opt/x
-doas git push
 corepack pnpm publish
 pnpm changeset publish
 npx changeset publish
