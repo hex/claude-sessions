@@ -995,18 +995,18 @@ _rotation_record_pass() {
 
 # End a rotation that did not reach its /clear: the rotation file goes, a
 # handoff it armed is disarmed, as the task it names is about to be worked
-# here, cs.forced no longer names the rotation's conversation, and the current
-# task, which no turn has worked, is handed out again unpopped. Returns only
+# here, cs.forced no longer names the rotation's conversation, the tool
+# failures counted so far, which are the rotation turn's, are dropped, and the
+# current task, which no turn has worked, is handed out again unpopped. Returns only
 # when that task's file is gone; the drain then goes on as it does for any
 # handed-out task removed mid-run.
 _rotation_hand_back() {
     local task
     _handoff_disarm
     _rotation_unforce "$ROT_ID"
-    rm -f "$QROTATION_FILE"
+    rm -f "$QROTATION_FILE" "$QDIR/failures"
     [ -f "$QUEUE/$QCUR" ] || return 0
     task=$(cat "$QUEUE/$QCUR" 2>/dev/null || true)
-    rm -f "$QDIR/failures"
     _stop_block "cs task queue: the rotation did not run, so the run goes on in this conversation. Do this task now ($QLEN remaining). $QFAIL_HINT
 
 Task:
