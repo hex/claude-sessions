@@ -1,8 +1,8 @@
 # Unattended runs: a spawned feature session that works to a verified done
 
 Date: 2026-11-25
-Status: design, third draft, awaiting go
-Grounding: a 12-seat council (`.claude/council-cache/council-1795589915.md`), a Fable read of the Claude Code 2.1.332 bundle, seven rounds of live probes, and an independent Fable validation of the second draft that ran its own probes. The probe results and Alex's rulings are in the session narrative, entries of 2026-11-25.
+Status: design, third draft (probes P7 and P8 folded in), awaiting go
+Grounding: a 12-seat council (`.claude/council-cache/council-1795589915.md`), a Fable read of the Claude Code 2.1.332 bundle, eight rounds of live probes, and an independent Fable validation of the second draft that ran its own probes. The probe results and Alex's rulings are in the session narrative, entries of 2026-11-25.
 
 ## What it does
 
@@ -33,7 +33,8 @@ Measured on Claude Code 2.1.332 in isolated tmux servers, with `claude` started 
 | `permissions.denyInsteadOfPrompting` refuses the eris command before any `PermissionRequest` hook runs. | live (P4-A, P4-C) |
 | `--disallowedTools AskUserQuestion` removes the tool. Naming an MCP server prefix removes that server's tools, and only that server's: a second Slack server's tools stayed. | live (G; Fable) |
 | Sandbox network rules: `strictAllowlist: true` with `deniedDomains: ["github.com", "*.github.com"]` refuses GitHub and every unlisted host, and lets `allowedDomains` through. Without `deniedDomains`, GitHub stays reachable, because Alex's `WebFetch(domain:github.com)` permission joins the sandbox allowlist. Without `strictAllowlist`, an unlisted host raises a "Network request outside of sandbox" dialog that no hook sees. | live (P6, P7 under `bypassPermissions`; Fable under `auto`) |
-| `ssh` inside the sandbox fails to resolve hosts. `excludedCommands` takes a command out of the sandbox only for a bare call: `wh eris -- curl …` left it, while the same call after `X=$(…);` or before `; echo` stayed inside. | live (P6; Fable) |
+| `ssh` inside the sandbox fails: a host name does not resolve, and an IP gets "Operation not permitted". `excludedCommands: ["whx"]` takes a call out of the sandbox only for a bare call by name: `whx` reached the network and ssh; `/abs/path/whx`, `X=$(…); … && whx; echo`, and the same absolute call from a subagent stayed inside. | live (P6, P8; Fable) |
+| With the sandbox on and the working directory a linked worktree beside its base repo: `git commit` works, writes under the working directory work, and `mkdir ~/.cache/x` is refused with "Operation not permitted". | live (P8) |
 | `gh` with an empty `GH_CONFIG_DIR` still reads a token from the keyring through `gh auth token`. A push URL set through `GIT_CONFIG_COUNT` is bypassed by an explicit URL, a new remote, or `env -u`. | live (Fable 2b, 2c) |
 | A `PreToolUse` hook on `Bash|Write|Edit` fires for Code Mode's `$`, `write()` and `edit()`, and a subagent's `Write` carries `agent_id` where the main agent's does not. | live (Fable) |
 | A `Stop` hook that always blocks is overridden on the 9th consecutive block of turns with no tool call; any Stop hook's block counts. `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` raises the cap. | live (P3); the variable is read |
@@ -46,22 +47,22 @@ Measured on Claude Code 2.1.332 in isolated tmux servers, with `claude` started 
 
 ### The run's files
 
-The run keeps two directories under `$CS_FILES/unattended/` of the spawned session (`.cs/local/`, or `.cs/private/` in an encrypted session). Every hook write goes through `cs_write_atomic`.
+The run keeps two directories. Every hook write goes through `cs_write_atomic`.
 
-`run/` holds what decides the run. The guard refuses every `Write` and `Edit` into it, and every `Bash` command that names it, except the check script.
+`run/` holds what decides the run, at `$SESSIONS_ROOT/.unattended/<name>/`, outside the worktree. The sandbox refuses the run's shell any write outside the working directory (P8), and the guard refuses every `Write` and `Edit` into `run/`, so the model cannot change its own brief, state or checks. Only cs and its hooks, which run outside the sandbox, write there. PR 2 measures the refusal at this path.
 
 | File | Writer | Contents |
 |---|---|---|
-| `brief.md` | the launch | The frozen brief: the six feature headings plus `## Allowed commands`, `## Network` and `## Tasks` |
+| `brief.md` | the launch | The frozen brief: the six feature headings plus `## Allowed commands`, `## Sandbox` and `## Tasks` |
 | `settings.json` | the launch | The guard's hook entries and the sandbox block |
 | `state` | the Stop hook | `running`, `verifying`, `done` or `parked` |
 | `start-sha` | the launch | `HEAD` when the run began |
 | `stalls`, `blocks` | the Stop hook | No-progress Stops on the current item, and across the run |
 | `verify-rounds` | the Stop hook | A count, 0 to 3 |
-| `checks/` | the check script | One file per `Done when` command item: the command, its exit code, the output tail, and the sha of a clean tree |
+| `checks/` | the check script, started by the Stop hook | One file per `Done when` command item: the command, its exit code, the output tail, and the sha of a clean tree |
 | `facts.md` | the Stop hook | The facts report, written at every transition to `done` or `parked` |
 
-`notes/` holds what the model writes: `decisions.md` (question, options, choice, reason, reversible or not), `parked.md` (what, why, what unblocks it), `report.md`, and `verdict`. The guard refuses a `verdict` write that carries no `agent_id`.
+`notes/`, at `$CS_FILES/unattended/notes/` of the spawned session (`.cs/local/`), holds what the model writes: `decisions.md` (question, options, choice, reason, reversible or not), `parked.md` (what, why, what unblocks it), `report.md`, and `verdict`. The guard refuses a `verdict` write that carries no `agent_id`.
 
 Lifecycle and policy events go to the existing inbox, `notifications.jsonl`: `unattended_denied` (tool, command, `agent_id`), `unattended_approved`, `unattended_item_parked`, `unattended_verified` and `unattended_finished`. `cs -queue log` prints them.
 
@@ -87,28 +88,29 @@ A skill (`skills/unattended/SKILL.md`) runs in the base session while you are pr
 
 1. It drafts the brief with you. `## Done when` holds one item per line. An item is a command whose exit code decides it, or a statement the verifier checks by reading the repo. The skill pushes for command items, because cs runs those itself.
 2. It reads the session's task list with `TaskList`, shows every pending task, and asks with one multi-select `AskUserQuestion` which ones the run takes. The chosen tasks go into `## Tasks` with their ids.
-3. It proposes `## Allowed commands`, the patterns the guard may approve when Claude Code would otherwise prompt, and `## Network`, the hosts the run's shell may reach (package registries, the docs the goal needs). You confirm or edit both.
+3. It proposes `## Allowed commands`, the patterns the guard may approve when Claude Code would otherwise prompt, and `## Sandbox`: the hosts the run's shell may reach (package registries, the docs the goal needs) and the folders outside the worktree it may write (the package caches the repo's tools use, such as `~/.npm` or `~/.cargo`). You confirm or edit both.
 4. It runs `cs -spawn <base>@<task> --brief <file> --unattended` and says how to watch (`tmux attach -t cs`).
 
 ### 2. Spawn and launch
 
 `cs -spawn --unattended` requires `--brief` and a feature name, and refuses a brief with no `## Done when` items. It extends the existing feature-brief check (`_require_feature_brief`, `lib/52-spawn.sh`) and stores the brief in the spawn seed (`lib/52-spawn.sh:262-300`) with an unattended flag.
 
-The launch writes the run's files from the seed on first start (`lib/75-launch.sh:640-700`), queues one item for the goal and one per confirmed task, and records `state=running`. While `state` says `running` or `verifying`, every launch adds the flags and environment of the next section. Five sites start `claude`: `lib/75-launch.sh:1143`, `:1152`, `:1183`, `:1188` and `lib/40-state.sh:444`. They all take their arguments from one function, so a site cannot miss the rails. `CS_UNATTENDED` already has another meaning (`lib/52-spawn.sh:153`); the launch reads `run/state` and sets no variable of that name.
+The launch writes the run's files from the seed on first start (`lib/75-launch.sh:640-700`), queues one item for the goal and one per confirmed task, and records `state=running`. While `state` says `running` or `verifying`, every launch adds the flags and environment of the next section. Five sites start `claude`: `lib/75-launch.sh:1143`, `:1152`, `:1183`, `:1188` and `lib/40-state.sh:444`. PR 2 moves their arguments into one function, so a site cannot miss the rails. `CS_UNATTENDED` already has another meaning (`lib/52-spawn.sh:153`); the launch reads `run/state` and sets no variable of that name.
 
 ### 3. Rails
 
 | Rail | Stops | Holds until |
 |---|---|---|
 | `--permission-mode bypassPermissions` | Nothing; no command waits on a prompt except a safety check, and the guard answers every one | n/a |
-| Sandbox: `strictAllowlist`, `deniedDomains` for `github.com` and `*.github.com`, `allowedDomains` from `## Network`, `allowUnsandboxedCommands: false`, `failIfUnavailable` | `git push`, every `gh` call, webhooks and every host the brief does not list, from the run's shell, in the main agent and subagents | a bare excluded command, or a tool outside the shell: `WebFetch`, an MCP server |
-| `excludedCommands: ["wh"]` | Nothing; it lets a bare `wh` call reach the workhorses over ssh | the workhorse: a command run there has the host's network and credentials |
+| Sandbox network: `strictAllowlist`, `deniedDomains` for `github.com` and `*.github.com`, `allowedDomains` from `## Sandbox`, `allowUnsandboxedCommands: false`, `failIfUnavailable` | `git push`, every `gh` call, webhooks and every host the brief does not list, from the run's shell, in the main agent and subagents | a bare excluded command, or a tool outside the shell: `WebFetch`, an MCP server |
+| Sandbox filesystem: writes only in the working directory and the folders `## Sandbox` lists | Writes to `run/`, to the base session, and anywhere else in `HOME` | a listed folder |
+| `excludedCommands: ["wh"]` | Nothing; it lets a bare `wh <host> -- <command>` call, by name, reach the workhorses over ssh. Any other shape stays in the sandbox, where ssh fails | the workhorse: a command run there has the host's network and credentials |
 | `--strict-mcp-config` with no `--mcp-config` | Every MCP tool, Slack and Gmail included | unproven for plugin and claude.ai servers; PR 2 measures it |
 | `--disallowedTools AskUserQuestion` | Questions | n/a |
 | `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP=50` in the launch environment | Claude Code's override at 9, so cs's run breaker at 6 always fires first and writes the report | other Stop hooks block 44 more times than cs's |
-| `hooks/unattended-guard.sh` on `PreToolUse` (`Bash|Write|Edit`) | Writes into `run/`; a main-agent `verdict` write; writes outside the worktree and the session directory; the never list by command text (`git push`, `gh` write verbs, `npm publish`, `sudo`, `install.sh`, `cs -rm`, `cs -update`, `cs -msg` to anyone but the spawner), which also catches a push sent through `wh` | a command spelled to dodge the text match |
+| `hooks/unattended-guard.sh` on `PreToolUse` (`Bash|Write|Edit`) | Writes into `run/`; a main-agent `verdict` write; writes outside the worktree and the session directory; the never list by command text (`git push`, `gh` write verbs, `npm publish`, `sudo`, `install.sh`, `cs -rm`, `cs -update`, `cs -msg` to anyone but the spawner), which also catches a push sent through `wh`; a `wh` call that is not bare, denied with the reroute "write the steps to a script in the worktree and run `wh <host> -- bash <script>`" | a command spelled to dodge the text match |
 | The same guard on `PermissionRequest` (matcher `""`) | Every prompt: allow when it matches `## Allowed commands` and nothing on the never list, deny otherwise with a message that names the reroute | n/a under `bypassPermissions`: P1 and Fable saw every safety check reach it |
-| `--append-system-prompt-file hooks/unattended-policy.md` | The scoped rule waiver, the never list, the done marker, where decisions and parked items go | the model ignoring it; the rails above do not depend on it |
+| `--append-system-prompt-file hooks/unattended-policy.md` | The scoped rule waiver, the never list, the done marker, the bare-`wh` rule for workhorse jobs, where decisions and parked items go | the model ignoring it; the rails above do not depend on it |
 
 The guard reads `tool_input` with `jq` at the boundary and never `eval`s it. Every approval and denial is logged and listed in the report. `## Allowed commands` is Alex's authorization: `wh * -- *` approves anything on a workhorse.
 
@@ -118,7 +120,7 @@ The sandbox replaces two rails of the second draft. An empty `GH_CONFIG_DIR` lea
 
 Today a drain blocks every Stop while items remain, so `turn.complete` never fires, the mod never starts its forced rotation at 80% (`CS_ROTATE_FORCE_CTX`), and a long queue parks on the 85% context breaker instead of rotating.
 
-The fix is in `hooks/stop-blocks.sh`. When context is at or over `CS_ROTATE_FORCE_CTX`, or a handoff is armed, the drain lets the Stop pass and keeps the queue head. The mod then runs `/rotate`, whose turn writes and arms the handoff; that turn's Stop passes too; the mod runs `/clear`; the rotation kick (`*.kick`, the `FileChanged` branch at `stop-blocks.sh:389`) wakes the fresh conversation on the handoff. `queue.state` and `unattended/` survive `/clear`, so the fresh conversation's next Stop resumes the drain. The handoff carries the current item, so an unattended item that had no done marker yet goes on. The 85% breaker stays as the backstop.
+The fix is in `hooks/stop-blocks.sh`. When context is at or over `CS_ROTATE_FORCE_CTX`, or a handoff is armed, the drain lets the Stop pass and keeps the queue head, but only while a rotation follows: forced rotation is on and the mod is live, which the mod records at session start. Otherwise the drain blocks as today and the 85% breaker parks the queue; a Stop let through with nobody to rotate would end the drain in silence. The mod then runs `/rotate`, whose turn writes and arms the handoff; that turn's Stop passes too; the mod runs `/clear`; the rotation kick (`*.kick`, the `FileChanged` branch at `stop-blocks.sh:389`) wakes the fresh conversation on the handoff. `queue.state` and `unattended/` survive `/clear`, so the fresh conversation's next Stop resumes the drain. The handoff carries the current item, so an unattended item that had no done marker yet goes on. The 85% breaker stays as the backstop.
 
 ### 5. The drain's unattended branch: `hooks/stop-blocks.sh`
 
@@ -137,8 +139,8 @@ The run is the existing walk-away queue with a mode file. It keeps the drain's t
 A turn that waits on a workhorse job makes a tool call each time it checks, so waiting does not count as a stall; only a turn that answers in text alone does.
 
 **The verify stage.**
-1. The hook blocks once: commit the work, start `hooks/unattended-check.sh` in the background, and dispatch one verifier subagent. The verifier's prompt is `brief.md`'s `## Goal` and the statement items, with fixed instructions to change nothing and to write `notes/verdict`.
-2. The check script refuses a dirty tree. It runs each `Done when` command item from `run/brief.md` under `gtimeout` (30 minutes unless the item sets its own), inside the sandbox, and writes `run/checks/` with the sha. `run/checks/` is a watched path, so its last write fires `FileChanged` and the existing idle wake brings the session back.
+1. The hook blocks once: commit the work, and dispatch one verifier subagent. The verifier's prompt is `brief.md`'s `## Goal` and the statement items, with fixed instructions to change nothing and to write `notes/verdict`.
+2. On the next Stop with a clean tree, the hook starts `hooks/unattended-check.sh` detached. The hook runs outside the sandbox, so a check such as `wh -- gtimeout 30m run_all` reaches its workhorse. The script runs each `Done when` command item from `run/brief.md` under `gtimeout` (30 minutes unless the item sets its own) and writes `run/checks/` with the sha. `run/checks/` is a watched path, so its last write fires `FileChanged` and the existing idle wake brings the session back. A dirty tree at that Stop blocks with "commit first".
 3. While the script's pid file names a live process, or the verifier runs, the Stop passes and nothing is counted.
 4. On the Stop after both finish: every check at `HEAD` exited 0 and `verdict` says `PASS` at `HEAD`, so `state=done`. Otherwise each failed check and each gap line is queued as an item, `verify-rounds` +1, and `state=running`. The third failed round parks the run.
 
@@ -165,7 +167,8 @@ The mail carries the outcome and both paths. The base session's mail wake delive
 |---|---|---|
 | Item failures | 5 tool failures, or `cs-task-failed` | Park the item |
 | Item stalls | 3 Stops after text-only turns, `HEAD` and diff unchanged | Park the item |
-| Run blocks | 6 such Stops across items | Park the run |
+| Item length | 40 Stops on one item, with or without tool calls | Park the item; this stops a model that polls forever |
+| Run blocks | 6 text-only Stops across items | Park the run |
 | Verify rounds | 3rd failed round | Park the run |
 | Context | 85%, after rotation could not run | Park the run |
 | Five-hour window | 85% | Park the run |
@@ -177,6 +180,7 @@ The mail carries the outcome and both paths. The base session's mail wake delive
 - `denyInsteadOfPrompting`: it refuses the commands the guard exists to allow.
 - Rails on the workhorses: a bare `wh` call runs with the host's network and credentials, and only the guard's text match stands in front of a push sent there.
 - More than one unattended run from one base at a time.
+- Unattended runs of an encrypted session: `run/` sits outside the session, where the vault does not reach.
 - A status line or tab title for the run; those surfaces need consent.
 
 ## Delivery
@@ -197,10 +201,10 @@ Four PRs, landed in order, each branching from the one before. Each gate runs on
 
 - [ ] Depends on: PR 1
 - [ ] Files: `lib/52-spawn.sh`, `lib/75-launch.sh`, `lib/40-state.sh`, `hooks/unattended-guard.sh`, `hooks/unattended-policy.md`, `build.sh`, `install.sh.in`
-- [ ] Change: `cs -spawn --unattended` seeds the run; the launch writes its files and adds the rails at all five sites; the guard enforces `run/`, the never list and the allowlist.
+- [ ] Change: `cs -spawn --unattended` seeds the run; the launch writes its files and adds the rails through one argument function that all five sites call; the guard enforces `run/`, the bare-`wh` rule, the never list and the allowlist.
 - [ ] Result: a spawned run has no `AskUserQuestion` and no MCP tools; `curl https://github.com` and `git push` fail in the sandbox; an allowlisted eris-shape command runs from the main agent and from a subagent with no dialog; an unlisted prompt is denied; each is logged.
 - [ ] Unit: a suite driving `unattended-guard.sh` with raw `PermissionRequest` and `PreToolUse` inputs recaptured from Claude Code into `tests/fixtures/`: allow, deny, the never list over the allowlist, a `run/` write refused, a `verdict` write with and without `agent_id`.
-- [ ] Live: the probe kit in a spawned run. Pass: as Result, plus `--strict-mcp-config` leaves no plugin or claude.ai MCP tool, and `notifications.jsonl` holds every event.
+- [ ] Live: the probe kit in a spawned run, with a stand-in `wh` first on `PATH` that reports whether it reached the network. Pass: as Result; a bare `wh` call reaches the network and an eris-shape call is denied with the reroute; a shell write to `run/` and to `~/.cache` is refused; `--strict-mcp-config` leaves no plugin or claude.ai MCP tool; `notifications.jsonl` holds every event.
 - [ ] Perf: the guard's added time per `Bash` call, against a run without it. It fails past 100 ms at the median.
 - [ ] Gate: `run_all`, `lint_shell`, bash 3.2.
 
