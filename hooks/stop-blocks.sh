@@ -579,8 +579,8 @@ if [ "$HOOK_EVENT" = "FileChanged" ] && [ "${FC_PATH%/wake/rotation-*}" != "$FC_
     fi
     # The /clear never came. The conversation goes on with the current task,
     # which no turn has worked, and is not asked to rotate again. The handoff
-    # is disarmed, at the marker the launch disarms (_disarm_rotation_marker),
-    # so a /clear the person runs later does not resume a task by then done.
+    # is disarmed, at both markers, so a /clear the person runs later does not
+    # resume a task by then done.
     # A queue no longer draining, or a current task since removed, has
     # nothing to go on with: the rotation is cleared and nobody is woken.
     _wake_state=$(cat "$QSTATE_FILE" 2>/dev/null | tr -d '[:space:]' || true)
@@ -602,7 +602,8 @@ $(_qtask_frame "$_wake_task" || true)
 $RUN_MODE$SCOPE" >&2
     fi
     _rotation_decline
-    rm -f "$QROTATION_FILE" "$CS_FILES/pending-handoff" "$QDIR/wake/$_wake_name" 2>/dev/null || true
+    _handoff_disarm
+    rm -f "$QROTATION_FILE" "$QDIR/wake/$_wake_name" 2>/dev/null || true
     [ "$_wake_due" = 1 ] || exit 0
     exit 2
 fi
@@ -896,13 +897,16 @@ _handoff_armed() {
     return 1
 }
 
-# Give up a rotation that did not arm a handoff: this conversation is declined,
-# the rotation file goes, and the current task, which no turn has worked, is
-# handed out again unpopped. Returns only when that task's file is gone; the
-# drain then goes on as it does for any handed-out task removed mid-run.
+# Give up a rotation that did not reach its /clear: this conversation is
+# declined, the rotation file goes, a handoff it armed is disarmed, as the
+# task it names is about to be worked here, and the current task, which no
+# turn has worked, is handed out again unpopped. Returns only when that
+# task's file is gone; the drain then goes on as it does for any handed-out
+# task removed mid-run.
 _rotation_give_up() {
     local task
     _rotation_decline
+    _handoff_disarm
     rm -f "$QROTATION_FILE"
     [ -f "$QUEUE/$QCUR" ] || return 0
     task=$(cat "$QUEUE/$QCUR" 2>/dev/null || true)
