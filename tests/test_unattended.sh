@@ -795,6 +795,13 @@ npm publish|npx npm publish
 npm publish|npx -y npm publish
 npm publish|env -i npm publish
 git push|GIT PUSH
+git push|git -p push
+git push|$(true)git push
+git push|case x in a|b) git push;; esac
+git push|case x in (x) git push;; esac
+git push|case x in x ) git push;; esac
+git push|case "$x" in "a b") git push;; esac
+git push|case x in y) :;; x) git push;; esac
 git push|git -C $(pwd) push
 git push|git -C $(git rev-parse --show-toplevel) push origin HEAD
 git push|git -C `pwd` push
@@ -811,6 +818,7 @@ CASES
     for c in "git log --oneline push" 'git commit -m "push the fix"' "git -C repo status" "gh -R o/r pr view 5" \
         "gh run view 12" "npm test -- --grep publish" "env -i PATH=/usr/bin git status" \
         "find . -name '*.sh' -exec shellcheck {} +" "cs base -queue list" 'git -C $(pwd) status' \
+        "git --no-pager stash push" "git -p stash push -m wip" \
         'git log $(git merge-base HEAD main)..HEAD' 'echo "built at $(date)" > stamp' 'echo `date`'; do
         assert_eq "pass" "$(_pre_bash "$c")" "$c passes" || return 1
     done
@@ -838,13 +846,15 @@ test_guard_denies_a_substitution_it_cannot_close() {
 test_guard_lets_a_command_name_a_program_it_does_not_run() {
     local c
     _guarded_run
-    for c in "command -v wh" "command -V wh" "command -p -v wh" "type wh" "bash -n install.sh" "bash -n ./install.sh" "sh -n /home/alice/cs/install.sh"; do
+    for c in "command -v wh" "command -V wh" "command -p -v wh" "type wh" "bash -n install.sh" "bash -n ./install.sh" "sh -n /home/alice/cs/install.sh" \
+        "time bash -n install.sh" "cmp <(bash build.sh) install.sh" "diff <(./build.sh --stdout) install.sh"; do
         assert_eq "pass" "$(_pre_bash "$c")" "$c passes" || return 1
     done
     for c in "bash install.sh" "sh install.sh" "./install.sh" "/home/alice/cs/install.sh --force" "bash -x install.sh" \
         "bash --norc install.sh" "bash -n install.sh && ./install.sh" "bash -- install.sh" "sh -e -- install.sh" \
         "bash +x install.sh" "bash -o posix install.sh" "bash -in install.sh" "bash -n -i install.sh" "zsh -4 install.sh" \
-        "zsh -N install.sh" "zsh -n install.sh"; do
+        "zsh -N install.sh" "zsh -n install.sh" "time bash install.sh" "time bash -n install.sh; ./install.sh" \
+        'time bash -n $(./install.sh)/install.sh' "time bash -x -n install.sh"; do
         assert_eq "$(NEVER_DENIAL install.sh)" "$(_pre_bash "$c")" "$c" || return 1
     done
     for c in "command -v wh && wh eris -- make > x" "command wh eris -- make test"; do
