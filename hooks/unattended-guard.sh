@@ -244,9 +244,23 @@ _check_bash() {
     fi
 }
 
+# Whether <pattern> may approve <command> by the characters that chain
+# commands: each of ; & | a line break, a backquote and $( the command holds,
+# the pattern holds too, so a * cannot span a chain the brief did not write.
+_chain_in_pattern() {  # command, pattern
+    local ch
+    for ch in ';' '&' '|' "$_nl" '`' '$('; do
+        case "$1" in
+            *"$ch"*) case "$2" in *"$ch"*) ;; *) return 1 ;; esac ;;
+        esac
+    done
+    return 0
+}
+
 # A prompt for a Bash command that passed the never list and the wh rule is
 # approved when one ## Allowed commands pattern of the frozen brief matches
-# the whole command, trimmed; denied with the reroute otherwise.
+# the whole command, trimmed, and holds each chaining character the command
+# holds; denied with the reroute otherwise.
 _check_allowlist() {
     local cmd pattern patterns=""
     cmd="${CMD#"${CMD%%[![:space:]]*}"}"
@@ -256,6 +270,7 @@ _check_allowlist() {
     fi
     while IFS= read -r pattern; do
         [ -n "$pattern" ] || continue
+        _chain_in_pattern "$cmd" "$pattern" || continue
         # shellcheck disable=SC2053  # the pattern is a glob on purpose
         if [[ $cmd == $pattern ]]; then
             _allow "allowed: $pattern"
