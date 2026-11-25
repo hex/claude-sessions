@@ -492,6 +492,38 @@ test_launch_refuses_claude_settings_it_cannot_read() {
     done
 }
 
+# A managed sandbox.allowUnsandboxedCommands true overrides the false that
+# run/settings.json sets, so a command asking for dangerouslyDisableSandbox
+# would leave the sandbox: the open stops, naming the file, from
+# managed-settings.json or a drop-in, and claude never starts. The same
+# setting in the user's settings is overridden by the --settings file, and
+# the run starts.
+test_launch_refuses_managed_settings_that_let_commands_out() {
+    local out err managed dropin rails line
+    _deploy_rail_files
+    _claude_records_its_args
+    managed="$CS_CLAUDE_MANAGED_DIR/managed-settings.json"
+    dropin="$CS_CLAUDE_MANAGED_DIR/managed-settings.d/20-sandbox.json"
+    mkdir -p "$HOME/.claude" "$CS_CLAUDE_MANAGED_DIR/managed-settings.d"
+    printf '%s\n' '{"sandbox": {"allowUnsandboxedCommands": true}}' > "$HOME/.claude/settings.json"
+    printf '%s\n' '{"sandbox": {"allowUnsandboxedCommands": true}}' > "$managed"
+    out=$(_start_run) && { echo "  the first start went on under a managed allowUnsandboxedCommands true"; return 1; }
+    assert_eq "Error: base@feat: the unattended run is running, and Claude Code's managed settings file $managed sets sandbox.allowUnsandboxedCommands to true, which overrides the run's settings and lets a command leave the sandbox. Remove it, then reopen." \
+        "$(printf '%s\n' "$out" | tail -1)" "the first start names the managed file" || return 1
+    assert_eq "" "$(cat "$TEST_TMPDIR/claude-args" 2>/dev/null)" "claude never starts" || return 1
+    printf '%s\n' '{"sandbox": {"allowUnsandboxedCommands": false}}' > "$managed"
+    printf '%s\n' '{"sandbox": {"allowUnsandboxedCommands": true}}' > "$dropin"
+    err=$("$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on under a drop-in that sets it"; return 1; }
+    assert_eq "Error: base@feat: the unattended run is running, and Claude Code's managed settings file $dropin sets sandbox.allowUnsandboxedCommands to true, which overrides the run's settings and lets a command leave the sandbox. Remove it, then reopen." \
+        "$(printf '%s\n' "$err" | tail -1)" "a reopen names the drop-in" || return 1
+    assert_eq "" "$(cat "$TEST_TMPDIR/claude-args" 2>/dev/null)" "claude never starts under the drop-in" || return 1
+    rm "$dropin"
+    "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 || { echo "  the open failed with only the user's settings setting it"; return 1; }
+    rails=$(_rails)
+    line=$(head -1 "$TEST_TMPDIR/claude-args")
+    assert_eq "$rails" "${line:0:${#rails}}" "claude starts with the rails" || return 1
+}
+
 # Every start of the session while the run is running or verifying carries
 # the rails, whichever way claude starts: a resume, and the fresh
 # conversation a declined resume rebinds to. Once the run has ended, claude
@@ -803,6 +835,7 @@ EXCLUDED_DENIAL() {  # word
 EXCLUDED_UNREADABLE() {
     printf 'Denied by the unattended run'"'"'s guard: it cannot read %s/excluded, the commands the user'"'"'s Claude Code settings take out of the sandbox, so it lets no Bash command run.' "$(RUN)"
 }
+UNSANDBOXED_DENIAL='Denied by the unattended run'"'"'s guard: the run'"'"'s commands stay in the sandbox, so it does not run one that asks for dangerouslyDisableSandbox. Run it without that, or leave the job for the report in .cs/local/unattended/notes/parked.md.'
 TOO_LONG_DENIAL='Denied by the unattended run'"'"'s guard: the command is longer than 16384 characters, more than it checks in time. Put long content in a file with Write, and run that file.'
 PATH_TOO_LONG_DENIAL='Denied by the unattended run'"'"'s guard: it cannot check a path longer than 4096 characters; write to a plain path inside the session.'
 
@@ -1422,6 +1455,29 @@ test_guard_wh_rule_comes_before_the_excluded_rule() {
     assert_eq "$(EXCLUDED_DENIAL docker)" "$(_pre_bash "docker compose build")" "the same command in the run's shell" || return 1
 }
 
+# The run's commands stay in the sandbox: a Bash call that asks to leave it
+# (tool_input.dangerouslyDisableSandbox anything but false or absent; Claude
+# Code's schema reads a string as a boolean) is denied under PreToolUse and
+# on a prompt, a bare listed wh call included.
+test_guard_denies_a_command_that_asks_to_leave_the_sandbox() {
+    local v c out
+    _guarded_run
+    for v in true '"true"'; do
+        for c in "git status" "wh eris -- make test"; do
+            out=$(_guard pre pre-tool-use-bash ".cwd = \$wt | .tool_input.command = \$c | .tool_input.dangerouslyDisableSandbox = $v" \
+                --arg wt "$(WT)" --arg c "$c") || return 1
+            assert_eq "$UNSANDBOXED_DENIAL" "$(_pre_reason "$out")" "PreToolUse: $c with $v" || return 1
+            out=$(_guard perm permission-request-bash ".cwd = \$wt | .tool_input.command = \$c | .tool_input.dangerouslyDisableSandbox = $v" \
+                --arg wt "$(WT)" --arg c "$c") || return 1
+            assert_eq "$UNSANDBOXED_DENIAL" "$(_perm_reason "$out")" "PermissionRequest: $c with $v" || return 1
+        done
+    done
+    _assert_logged '{"event":"unattended_denied","hook":"PermissionRequest","tool":"Bash","command":"wh eris -- make test","agent_id":"","rule":"unsandboxed"}' \
+        "the denial is logged" || return 1
+    out=$(_guard pre pre-tool-use-bash '.cwd = $wt | .tool_input.command = "git status" | .tool_input.dangerouslyDisableSandbox = false' --arg wt "$(WT)") || return 1
+    assert_eq "pass" "$(_pre_reason "$out")" "dangerouslyDisableSandbox false" || return 1
+}
+
 # Without run/excluded, or with a line in it the guard cannot read, the
 # guard cannot tell which commands leave the sandbox, so it lets no Bash
 # command run, under PreToolUse and on a prompt; a Write is judged by the
@@ -1699,6 +1755,7 @@ run_test test_shipped_settings_hold_the_guard_and_the_sandbox
 run_test test_launch_writes_the_commands_claude_settings_exclude
 run_test test_launch_reads_the_managed_settings_too
 run_test test_launch_refuses_claude_settings_it_cannot_read
+run_test test_launch_refuses_managed_settings_that_let_commands_out
 run_test test_every_start_of_a_going_run_carries_the_rails
 run_test test_a_fresh_start_keeps_the_rails_whatever_the_local_state_names
 run_test test_a_going_run_missing_a_rail_file_does_not_start
@@ -1724,6 +1781,7 @@ run_test test_guard_wh_call_spelled_with_quotes_or_backslashes
 run_test test_guard_denies_a_command_holding_a_word_a_prefix_entry_excludes
 run_test test_guard_denies_a_command_ending_in_a_word_an_exact_entry_excludes
 run_test test_guard_wh_rule_comes_before_the_excluded_rule
+run_test test_guard_denies_a_command_that_asks_to_leave_the_sandbox
 run_test test_guard_denies_every_command_without_the_excluded_list
 run_test test_guard_refuses_a_write_into_the_run_folder
 run_test test_guard_refuses_writes_outside_the_session
