@@ -171,7 +171,7 @@ record=$(printf '%s' "$input" | jq -j \
         if .[0] == "git" and .[1] == "push" then "git push"
         elif .[0] == "gh" and (.[2] | IN(gh_writes)) then "gh write"
         elif (.[0] | IN("npm", "pnpm", "yarn", "bun")) and .[1] == "publish" then "npm publish"
-        elif .[0] == "sudo" then "sudo"
+        elif (.[0] | IN("sudo", "doas")) then "sudo"
         elif .[0] == "install.sh" then "install.sh"
         elif (.[0] | IN("bash", "sh", "zsh", "dash", "ksh", "source", ".")) and .[1] == "install.sh" then "install.sh"
         elif .[0] == "cs" and (.[1] | IN("-rm", "-remove")) then "cs -rm"
