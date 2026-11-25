@@ -11664,7 +11664,7 @@ _unattended_managed_dir() {
 # matches only as the whole command once it strips assignments and
 # wrappers, and prefix for any other, which the guard reads as letting out
 # every command holding the program (an entry of more words with no * lets
-# out less); the program, the entry's first word without a trailing :* (the
+# out only that whole command, which holds it); the program, the entry's first word without a trailing :* (the
 # permission-rule prefix form) or its directory; and the settings file it
 # came from. A program that comes with one kind from two files keeps the
 # first file's line. A missing file adds nothing. A file that is not JSON,

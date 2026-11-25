@@ -1324,8 +1324,9 @@ BEFORE_WH
 
 # Read from the Claude Code 2.1.332 bundle, not measured: before it matches
 # excludedCommands "wh *", Claude Code strips safe-listed assignments (CI=,
-# NODE_ENV=, TZ= and the like) and listed wrappers (env, time, nice, timeout,
-# gtimeout, stdbuf, nohup), and removes ' " and backslashes from the program
+# NODE_ENV=, TZ= and the like) and listed wrappers (env, timeout, time, nice,
+# stdbuf, nohup, command, command -p, builtin, noglob, and gtimeout, gnice,
+# gnohup, gstdbuf, gtime), and removes ' " and backslashes from the program
 # word, so each command below would leave the sandbox. The guard looks for
 # the word wh as written and with quotes and backslashes removed and a
 # backslash-newline joined, so each is a wh call and, not being the bare form, is denied, under
