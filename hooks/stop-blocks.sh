@@ -947,9 +947,10 @@ _handoff_consumed_here() {  # handoff file
 # conversation's Stop: SessionStart loaded the rotation's handoff into this
 # conversation, which has therefore worked the current task. The handoff is
 # the one the rotation file names, in the store SessionStart consumes from.
-# A rotation no Stop of which passed names none; the handoff is then any in
-# the store this conversation consumed, which can only be one armed since the
-# rotation started, as the Stop that started it disarmed every other.
+# A rotation no Stop of which passed names none; the handoff is then one in
+# the store this conversation consumed since the rotation began. SessionStart
+# rewrites the handoff it consumes, so one older than the rotation file was
+# consumed before it, by a conversation now resumed, and does not count.
 _rotation_cleared() {
     local store handoff
     command -v cs_handoff_dir >/dev/null 2>&1 || return 1
@@ -961,7 +962,9 @@ _rotation_cleared() {
         return
     fi
     for handoff in "$store"/*; do
-        if [ -f "$handoff" ] && _handoff_consumed_here "$handoff"; then return 0; fi
+        [ -f "$handoff" ] || continue
+        [ "$handoff" -ot "$QROTATION_FILE" ] && continue
+        _handoff_consumed_here "$handoff" && return 0
     done
     return 1
 }
