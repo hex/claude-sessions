@@ -149,13 +149,24 @@ PATH_LIMIT=4096
 # wrappers (env, time, nice, timeout, gtimeout, stdbuf, nohup), and removes
 # quotes and backslashes from the program word, so CI=1 w''h leaves the
 # sandbox as wh does, and a wh call the guard did not see as one would run
-# there unchecked. EXCLUDED is the first word of run/excluded the command
-# holds, by the same two texts and in any case, as a whole word: one the
-# user's or the managed Claude Code settings let out of the sandbox
-# (_unattended_write_excluded in lib/52-unattended.sh). Its characters are
+# there unchecked. EXCLUDED is the program of the first line of run/excluded
+# that lets the command out of the sandbox, by the same two texts and in any
+# case: a line for an entry the user's or the managed Claude Code settings
+# hold (_unattended_write_excluded in lib/52-unattended.sh). A prefix line
+# lets out a command holding its program as a whole word: its characters
 # matched as written, each ASCII punctuation mark escaped, and a whole word
-# is one with no letter, digit or _ on either side. A path past PATH_LIMIT
-# comes cut to it, with PATH_LONG set.
+# one with no letter, digit or _ on either side. An exact line lets out a
+# command only when, read from the 2.1.332 bundle and not measured, each
+# simple command in it comes to the program once Claude Code strips its
+# safe-listed assignments and wrappers, a lone safe-listed assignment (CI=1)
+# counting as one that does; each such simple command ends in the program,
+# so the guard takes it as letting out a command in which a word that ends
+# a piece, or comes before a word starting with #, is the program, without
+# its directory. Pieces are split at line breaks and ; & | ( ) < > ` { }, and
+# words at blanks, each at a single character, which keeps the time linear.
+# EXCLUDED_BAD is set when run/excluded holds a line that is not
+# "<exact|prefix> <program> <file>", and the Bash rules then deny every
+# command. A path past PATH_LIMIT comes cut to it, with PATH_LONG set.
 #
 # The never list: what the run must not do with nobody to approve it. The
 # sandbox refuses each item in the run's shell; this list refuses it first,
@@ -171,7 +182,7 @@ PATH_LIMIT=4096
 # run/excluded is read whole beside the input; EXCLUDED_READ is set when it
 # is a file that could be read, and the Bash rules deny every command when
 # it is not.
-TOOL="" AGENT="" CMD="" FILE_PATH="" CMD_LONG="" NEVER="" WH_CALL="" EXCLUDED="" PATH_LONG="" _end=""
+TOOL="" AGENT="" CMD="" FILE_PATH="" CMD_LONG="" NEVER="" WH_CALL="" EXCLUDED="" PATH_LONG="" EXCLUDED_BAD="" _end=""
 EXCLUDED_WORDS="" EXCLUDED_READ=""
 if [ -f "$RUN/excluded" ] && EXCLUDED_WORDS=$(cat -- "$RUN/excluded" 2>/dev/null); then
     EXCLUDED_READ=1
@@ -192,6 +203,14 @@ record=$(printf '%s' "$input" | jq -j \
         | implode;
     def whole_word:
         "(?<![A-Za-z0-9_])" + gsub("(?<c>[!-/:-@\\[-`{-~])"; "\\\(.c)") + "(?![A-Za-z0-9_])";
+    def exclusions:
+        [split("\n")[] | select(length > 0)
+         | capture("\\A(?<kind>exact|prefix) (?<word>[^ ]+) (?<file>.+)\\z") // {bad: true}];
+    def ends:
+        explode | map(if IN(59, 38, 124, 40, 41, 60, 62, 96, 123, 125) then 10 elif . == 9 or . == 13 then 32 else . end)
+        | implode | split("\n")[] | [split(" ")[] | select(length > 0)] | . as $w
+        | ($w[-1] // empty), $w[range(length - 1) as $i | select($w[$i + 1] | startswith("#")) | $i]
+        | (split("/") | last // "") | ascii_downcase;
     def gh_writes: "create", "merge", "close", "reopen", "edit", "delete", "delete-asset", "comment",
         "review", "ready", "lock", "unlock", "pin", "unpin", "transfer", "archive", "unarchive", "rename",
         "fork", "sync", "upload", "set", "add", "remove", "enable", "disable", "run", "rerun", "cancel",
@@ -208,21 +227,27 @@ record=$(printf '%s' "$input" | jq -j \
         elif .[0] == "cs" and .[1] == "-update" then "cs -update"
         elif .[0] == "cs" and .[1] == "-msg" then "cs -msg"
         else empty end;
-    [.tool_name, .agent_id, .tool_input.command,
+    ($excluded | exclusions) as $ex
+    | [.tool_name, .agent_id, .tool_input.command,
      (if .tool_name == "NotebookEdit" then .tool_input.notebook_path else .tool_input.file_path end)]
     | map(if . == null then "" elif type == "string" then . else error("not a string") end)
     | if any(.[]; index("\u0000") != null or index("\u001f") != null) then error("a separator in a field") else . end
     | if (.[2] | length) > $limit then .[2] |= .[0:$limit] | . + ["long", "", "", ""]
       else (.[2] | pieces) as $pieces | .[2] as $c | (.[2] | unquoted) as $u
+        | (if any($ex[]; .kind == "exact") then reduce ($c, $u | ends) as $e ({}; .[$e] = true) else {} end) as $ends
         | . + ["", ([$pieces[] | never][0] // ""),
                (if ($c | test("\\bwh\\b"; "i")) or ($u | test("\\bwh\\b"; "i")) then "wh" else "" end),
-               (first($excluded | split("\n")[] | select(length > 0)
-                      | . as $w | whole_word as $re | select(($c | test($re; "i")) or ($u | test($re; "i"))) | $w) // "")] end
+               (first($ex[] | select(.bad | not) | (.word | ascii_downcase) as $w
+                      | select(if .kind == "exact" then $ends | has($w)
+                               else (.word | whole_word) as $re | ($c | test($re; "i")) or ($u | test($re; "i")) end)
+                      | .word) // "")] end
     | if (.[3] | length) > $path_limit then .[3] |= .[0:$path_limit] | . + ["long"] else . + [""] end
+    | . + [if any($ex[]; .bad) then "bad" else "" end]
     | join("\u001f") + "\u001fend"' 2>/dev/null) || record=""
 if [ -n "$record" ]; then
-    IFS=$'\037' read -r -d '' TOOL AGENT CMD FILE_PATH CMD_LONG NEVER WH_CALL EXCLUDED PATH_LONG _end <<< "$record" || true
+    IFS=$'\037' read -r -d '' TOOL AGENT CMD FILE_PATH CMD_LONG NEVER WH_CALL EXCLUDED PATH_LONG EXCLUDED_BAD _end <<< "$record" || true
 fi
+[ -z "$EXCLUDED_BAD" ] || EXCLUDED_READ=""
 [ "$_end" = "end$_nl" ] || _deny "$UNREADABLE" "unreadable input"
 [ -d "$RUN" ] && [ -d "$SESSION" ] \
     || _deny "$GUARD: the run's folder $RUN or its session $SESSION is gone." "run gone"

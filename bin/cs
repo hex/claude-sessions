@@ -11651,28 +11651,35 @@ _unattended_managed_dir() {
     fi
 }
 
-# Write run/excluded for session <name>'s run, whose state is <state>: the
-# programs Claude Code lets out of the sandbox, one per line, sorted, once
-# each, wh left out, as the guard has its own rule for it. With the sandbox
-# on and allowUnsandboxedCommands false, as run/settings.json sets them,
+# Write run/excluded for session <name>'s run, whose state is <state>: one
+# line per command Claude Code lets out of the sandbox, sorted, once each,
+# wh left out, as the guard has its own rule for it. With the sandbox on and
+# allowUnsandboxedCommands false, as run/settings.json sets them,
 # sandbox.excludedCommands counts from the managed settings, the --settings
 # file and the user's settings (read from the 2.1.332 bundle, not measured);
 # cs puts only wh * in the --settings file, so it reads the other two, the
-# user's in the config folder claude starts on. An entry's program is its
-# first word, without a trailing :* (the permission-rule prefix form) or its
-# directory. A missing file adds nothing. A file that is not JSON, whose
-# excludedCommands is not a list of strings, or with an entry whose program
-# is empty or holds a * or a control character, stops the launch: cs could
-# not tell which commands leave the sandbox. Written at each start, so the
-# list follows the settings claude starts with.
+# user's in the config folder claude starts on. A line is
+#   <kind> <program> <file>
+# the kind exact for an entry of one word with no *, which Claude Code
+# matches only as the whole command once it strips assignments and
+# wrappers, and prefix for any other, which the guard reads as letting out
+# every command holding the program (an entry of more words with no * lets
+# out less); the program, the entry's first word without a trailing :* (the
+# permission-rule prefix form) or its directory; and the settings file it
+# came from. A program that comes with one kind from two files keeps the
+# first file's line. A missing file adds nothing. A file that is not JSON,
+# whose excludedCommands is not a list of strings, or with an entry whose
+# program is empty or holds a * or a control character, stops the launch:
+# cs could not tell which commands leave the sandbox. Written at each start,
+# so the list follows the settings claude starts with.
 _unattended_write_excluded() {  # name, state
-    local run managed file got words=""
+    local run managed file got lines=""
     run=$(_unattended_run_dir "$1")
     managed=$(_unattended_managed_dir)
     for file in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" "$managed/managed-settings.json" \
         "$managed/managed-settings.d/"*.json; do
         [ -e "$file" ] || [ -L "$file" ] || continue
-        got=$(jq -r -s '
+        got=$(jq -r -s --arg file "$file" '
             if length > 1 or any(.[]; type != "object") then error("not one settings object") else . end
             | (.[0] // {}).sandbox
             | if . == null then empty
@@ -11681,16 +11688,18 @@ _unattended_write_excluded() {  # name, state
             | if . == null then empty
               elif type == "array" and all(.[]; type == "string") then .[]
               else error("excludedCommands is not a list of strings") end
-            | [splits("\\s+") | select(length > 0)] | select(length > 0) | .[0]
-            | sub(":\\*$"; "") | (split("/") | last) // ""
+            | [splits("\\s+") | select(length > 0)] | select(length > 0)
+            | (if length == 1 and (.[0] | contains("*") | not) then "exact" else "prefix" end) as $kind
+            | .[0] | sub(":\\*$"; "") | (split("/") | last) // ""
             | if . == "" or test("[*[:cntrl:]]") then error("an entry with no plain program") else . end
-            | select(ascii_downcase != "wh")' "$file" 2>/dev/null) \
+            | select(ascii_downcase != "wh")
+            | "\($kind) \(.) \($file)"' "$file" 2>/dev/null) \
             || error "$1: the unattended run is $2, and Claude Code's settings file $file is not JSON cs can read, or its sandbox.excludedCommands is not a list of strings that each start with a program, so cs cannot tell which commands leave the run's sandbox. Fix the file, then reopen."
-        words="$words$got
+        lines="$lines$got
 "
     done
-    words=$(printf '%s' "$words" | awk 'NF' | LC_ALL=C sort -u)
-    cs_write_atomic "$run/excluded" printf '%s' "${words:+$words
+    lines=$(printf '%s' "$lines" | awk 'NF && !seen[$1 " " $2]++' | LC_ALL=C sort)
+    cs_write_atomic "$run/excluded" printf '%s' "${lines:+$lines
 }" \
         || error "$1: could not write $run/excluded, the commands the run's guard keeps in the sandbox, so its guard would deny every command. Fix it, then reopen."
 }
