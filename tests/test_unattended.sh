@@ -215,6 +215,24 @@ CASES
     _nothing_staged || { echo "  a refused spawn staged a seed"; return 1; }
 }
 
+# The launch reads the folders again from the seed it takes, so a seed that
+# names one cs -spawn would refuse starts nothing and stays staged.
+test_launch_refuses_a_seed_whose_sandbox_folder_cs_spawn_refuses() {
+    local seed="$CS_SESSIONS_ROOT/.spawn/base@feat.seed" err
+    _deploy_rail_files
+    _claude_records_its_args
+    create_test_session_with_git base > /dev/null
+    _unattended_brief "$TEST_TMPDIR/brief.md"
+    _spawn_unattended base@feat "$TEST_TMPDIR/brief.md" > /dev/null 2>&1 || { echo "  cs -spawn --unattended failed"; return 1; }
+    awk '$0 == "- ~/.npm" { print "- ~/.claude"; next } { print }' "$seed" > "$seed.cut" && mv "$seed.cut" "$seed"
+    err=$(CS_SPAWN_TOKEN="$(sed -n 1p "$seed")" "$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on"; return 1; }
+    assert_eq "Error: the ## Sandbox folder '~/.claude' in the seed's brief is $HOME/.claude, which the run's shell must not write; list a folder apart from it (seed kept; re-run cs -spawn --unattended with it fixed)" \
+        "$(printf '%s\n' "$err" | tail -1)" "the open names the folder" || return 1
+    assert_file_exists "$seed" "the seed stays staged" || return 1
+    assert_not_exists "$(RUN)/settings.json" "no settings written" || return 1
+    assert_not_exists "$TEST_TMPDIR/claude-args" "claude never starts" || return 1
+}
+
 # A run folder left for the name would hand its old state to the new run:
 # cs -spawn --unattended refuses it, whatever the state says.
 test_spawn_unattended_refuses_a_leftover_run_folder() {
@@ -755,6 +773,7 @@ run_test test_every_start_of_a_going_run_carries_the_rails
 run_test test_a_fresh_start_keeps_the_rails_whatever_the_local_state_names
 run_test test_a_going_run_missing_a_rail_file_does_not_start
 run_test test_an_unattended_seed_waits_for_the_guard_and_the_policy
+run_test test_launch_refuses_a_seed_whose_sandbox_folder_cs_spawn_refuses
 run_test test_remote_is_refused_while_the_run_is_going
 run_test test_guard_approves_a_listed_command_when_claude_code_asks
 run_test test_guard_denies_an_unlisted_command_with_the_reroute

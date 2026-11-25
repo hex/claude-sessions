@@ -95,13 +95,68 @@ _unattended_sandbox_kind() {  # item
     esac
 }
 
+# A path with its empty and . components dropped and the levels that exist
+# resolved through links (cd -P), so two spellings of one folder print alike
+# but for case; / prints empty. Fails when an existing level cannot be
+# entered.
+_unattended_physical_path() {  # absolute path
+    local seg p="" below="" real
+    local -a segs
+    IFS=/ read -r -a segs <<< "$1"
+    for seg in ${segs[@]+"${segs[@]}"}; do
+        case "$seg" in ''|.) ;; *) p="$p/$seg" ;; esac
+    done
+    while [ -n "$p" ] && [ ! -d "$p" ]; do
+        below="/${p##*/}$below"
+        p="${p%/*}"
+    done
+    real=$(cd -P -- "${p:-/}" 2>/dev/null && pwd -P) || return 1
+    printf '%s\n' "${real%/}$below"
+}
+
+# Why the run's shell may not write the ## Sandbox folder <item> (/path or
+# ~/path), printed; fails when it may. Only cs and Claude Code write the
+# sessions root (the run's own folder is there), the deployed hooks and
+# ~/.claude, so a folder that is one of them, holds one or lies inside one is
+# refused, compared through links and without regard to case (the Mac's file
+# system ignores it); and a .. component, whose meaning a link can change.
+_unattended_sandbox_folder_refusal() {  # item
+    local folder="$1" root f r
+    case "$folder" in \~/*) folder="$HOME/${folder#\~/}" ;; esac
+    case "/$folder/" in
+        */../*) printf 'has a .. component; name the folder without one\n'; return 0 ;;
+    esac
+    f=$(_unattended_physical_path "$folder") \
+        || { printf 'cannot be resolved; name a folder cs can enter\n'; return 0; }
+    for root in "$SESSIONS_ROOT" "$HOOKS_DEPLOY_DIR" "$HOME/.claude"; do
+        r=$(_unattended_physical_path "$root") || r="$root"
+        shopt -s nocasematch
+        if [[ "$f/" == "$r/" ]]; then
+            shopt -u nocasematch
+            printf "is %s, which the run's shell must not write; list a folder apart from it\n" "$root"
+            return 0
+        elif [[ "$r/" == "$f/"* ]]; then
+            shopt -u nocasematch
+            printf "holds %s, which the run's shell must not write; list a folder apart from it\n" "$root"
+            return 0
+        elif [[ "$f/" == "$r/"* ]]; then
+            shopt -u nocasematch
+            printf "lies inside %s, which the run's shell must not write; list a folder apart from it\n" "$root"
+            return 0
+        fi
+        shopt -u nocasematch
+    done
+    return 1
+}
+
 # Refuse an unattended brief no run could end or set up: one with no
-# ## Done when item, or a ## Sandbox item that is neither a host nor a folder.
+# ## Done when item, a ## Sandbox item that is neither a host nor a folder,
+# or a folder the run's shell must not write (_unattended_sandbox_folder_refusal).
 # Leaves in _CS_UNATTENDED_SUMMARY what the run reads from the brief, for the
 # spawn to say once every check has passed.
 _CS_UNATTENDED_SUMMARY=""
 _require_unattended_brief() {  # file, name
-    local brief="$1" name="$2" items item hosts=0 folders=0 task_count=0 allowed=0
+    local brief="$1" name="$2" items item why hosts=0 folders=0 task_count=0 allowed=0
     [ -n "$(cs_brief_section "$brief" "Done when")" ] \
         || error "cs -spawn --unattended: $brief has no item under ## Done when; an unattended run ends when its items hold, one per line"
     items=$(cs_brief_items "$brief" Sandbox)
@@ -109,7 +164,10 @@ _require_unattended_brief() {  # file, name
         [ -n "$item" ] || continue
         case "$(_unattended_sandbox_kind "$item")" in
             host) hosts=$((hosts + 1)) ;;
-            folder) folders=$((folders + 1)) ;;
+            folder)
+                ! why=$(_unattended_sandbox_folder_refusal "$item") \
+                    || error "cs -spawn --unattended: the ## Sandbox folder '$item' in $brief $why"
+                folders=$((folders + 1)) ;;
             *) error "cs -spawn --unattended: the ## Sandbox item '$item' in $brief is neither a host (example.com, *.example.com) nor a folder (/path, ~/path)" ;;
         esac
     done <<EOF
@@ -188,7 +246,7 @@ _unattended_launch_precheck() {  # name, session_dir
 # ## Sandbox does not list, lets it write the folders ## Sandbox lists (~
 # expanded), and lets one bare `wh <host> -- <command>` call out.
 _unattended_write_settings() {  # run_dir, session_dir
-    local guard="$HOOKS_DEPLOY_DIR/unattended-guard.sh" items item hosts="" folders=""
+    local guard="$HOOKS_DEPLOY_DIR/unattended-guard.sh" items item why hosts="" folders=""
     items=$(cs_brief_items "$1/brief.md" Sandbox) || return 1
     while IFS= read -r item; do
         [ -n "$item" ] || continue
@@ -196,6 +254,8 @@ _unattended_write_settings() {  # run_dir, session_dir
             host) hosts="$hosts$item
 " ;;
             folder)
+                ! why=$(_unattended_sandbox_folder_refusal "$item") \
+                    || error "the ## Sandbox folder '$item' in the seed's brief $why (seed kept; re-run cs -spawn --unattended with it fixed)"
                 case "$item" in \~/*) item="$HOME/${item#\~/}" ;; esac
                 folders="$folders$item
 " ;;
