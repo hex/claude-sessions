@@ -693,6 +693,27 @@ CASES
     done
 }
 
+# Asking about a program does not run it: command -v and type name wh
+# without calling it, and bash -n reads install.sh without running it. A run
+# of the same program after them is still found. Text that only names a verb
+# stays denied, as the never list fails closed.
+test_guard_lets_a_command_name_a_program_it_does_not_run() {
+    local c
+    _guarded_run
+    for c in "command -v wh" "command -V wh" "type wh" "bash -n install.sh" "bash -n ./install.sh" "sh -n /home/alice/cs/install.sh"; do
+        assert_eq "pass" "$(_pre_bash "$c")" "$c passes" || return 1
+    done
+    for c in "bash install.sh" "sh install.sh" "./install.sh" "/home/alice/cs/install.sh --force" "bash -x install.sh" \
+        "bash --norc install.sh" "bash -n install.sh && ./install.sh"; do
+        assert_eq "$(NEVER_DENIAL install.sh)" "$(_pre_bash "$c")" "$c" || return 1
+    done
+    for c in "command -v wh && wh eris -- make > x" "command wh eris -- make test"; do
+        assert_eq "$WH_DENIAL" "$(_pre_bash "$c")" "$c" || return 1
+    done
+    assert_eq "$(NEVER_DENIAL "git push")" "$(_pre_bash 'echo "git push"')" "a quoted verb is still denied" || return 1
+    assert_eq "$(NEVER_DENIAL "gh write")" "$(_pre_bash "gh search prs add")" "a gh read with a write verb's word is still denied" || return 1
+}
+
 # The guard's time grows with the command, and a hook Claude Code stops at
 # its timeout lets the call through, so a command past 64 KiB is denied
 # before any rule reads it; one at the limit is read as usual.
@@ -928,6 +949,7 @@ run_test test_guard_never_list_beats_the_allowlist
 run_test test_guard_never_list_by_command_text
 run_test test_guard_never_list_past_options_and_wrappers
 run_test test_guard_denies_a_command_too_long_to_check_in_time
+run_test test_guard_lets_a_command_name_a_program_it_does_not_run
 run_test test_guard_wh_call_must_be_bare
 run_test test_guard_refuses_a_write_into_the_run_folder
 run_test test_guard_refuses_writes_outside_the_session
