@@ -1558,7 +1558,7 @@ CS_PAYLOAD_SHA256=(
     "1eaad7ffaff943e06f5457c37298ad8ecf49ecde58a09ee39ad9793febd051cb  skills/finish/scripts/finish.sh"
     "a999b85473187e2d79fa94f8e3f5532a4510939114032f692e2e9003a155f40b  mods/cs/.claude-plugin/plugin.json"
     "529fd7aa9b22d012870c0a106899b65f6a37eac022c7ffb77898042038e03167  mods/cs/hooks/hooks.json"
-    "291172d39159527aa75e503aaa93f928c418bd732b55868487c5e71265e44533  mods/cs/hooks/register.tsx"
+    "3e1a556e756c0fdc07b9d0caf6944d5f09403f313a79ee75a852c0790cec438a  mods/cs/hooks/register.tsx"
     "dbea12f3c4290e7a36bfcad8350cc468d3d2851ce2d3434ee7be94426900131b  mods/cs/tips.json"
     "2f8d4b45beddd0b27b050f1c2eb08ebb25552b4dea5f33b9398318a2ef636985  mods/cs-update/.claude-plugin/plugin.json"
     "529fd7aa9b22d012870c0a106899b65f6a37eac022c7ffb77898042038e03167  mods/cs-update/hooks/hooks.json"
