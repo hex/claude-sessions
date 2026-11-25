@@ -1054,4 +1054,57 @@ task two" "$(cat "$q/queue.done")" "the task it worked is logged done before the
 
 run_test test_fresh_conversation_pops_the_task_it_worked_once
 run_test test_fresh_conversation_over_the_mark_is_declined
+
+# The rotating conversation ends a turn with no handoff armed: asked twice to
+# arm it, and at the third the rotation is given up and the current task
+# handed out again. Context is past the breaker throughout, and none of these
+# Stops parks or pops: they end no task.
+test_rotation_stops_without_a_handoff_decline_at_the_third() {
+    _rot_session "r4"
+    local q="$CLAUDE_SESSION_META_DIR/local" out n
+    _rot_start "task one" "task two" "task three" || return 1
+    printf '90\n' > "$q/context-pct"
+    for n in 1 2; do
+        out=$(_rot_stop "$ROT_A") || return 1
+        assert_eq "block" "$(printf '%s' "$out" | jq -r '.decision')" "unarmed Stop $n is blocked" || return 1
+        assert_output_contains "$out" "Arm the handoff" "unarmed Stop $n asks for the handoff" || return 1
+        assert_eq "$n" "$(_rot_line 3)" "unarmed Stop $n is counted" || return 1
+        assert_eq "$ROT_A" "$(_rot_line 1)" "the rotation still names the conversation" || return 1
+        assert_eq "draining" "$(cat "$q/queue.state")" "unarmed Stop $n parks nothing" || return 1
+        assert_eq "2" "$(_qlen)" "unarmed Stop $n pops nothing" || return 1
+    done
+    out=$(_rot_stop "$ROT_A") || return 1
+    assert_output_contains "$out" "cs task queue: the rotation did not run" "the third unarmed Stop gives the rotation up" || return 1
+    assert_output_contains "$out" "task two" "the current task is handed out again" || return 1
+    assert_not_exists "$q/rotation" "the rotation is over" || return 1
+    assert_eq "$ROT_A" "$(cat "$q/rotation-declined")" "the conversation is declined" || return 1
+    assert_eq "draining" "$(cat "$q/queue.state")" "the drain goes on" || return 1
+    assert_eq "2" "$(_qlen)" "the task handed out again was not popped" || return 1
+    assert_eq "0000000002-seed" "$(cat "$q/queue.current")" "it is still the current task" || return 1
+    assert_eq "task one" "$(cat "$q/queue.done")" "nothing more is logged done" || return 1
+    # Its next Stop ends that task: popped once, then the context breaker.
+    out=$(_rot_stop "$ROT_A") || return 1
+    assert_output_contains "$out" "circuit breaker tripped — context at 90 (threshold 85)" "declined, the conversation parks at the breaker" || return 1
+    assert_eq "task one
+task two" "$(cat "$q/queue.done")" "the task handed out again is logged done once" || return 1
+}
+
+test_rotation_failure_line_hands_the_task_out_again() {
+    _rot_session "r2"
+    local q="$CLAUDE_SESSION_META_DIR/local" out
+    _rot_start "task one" "task two" "task three" || return 1
+    printf '90\n' > "$q/context-pct"
+    out=$(_rot_stop "$ROT_A" "cs-task-failed") || return 1
+    assert_eq "block" "$(printf '%s' "$out" | jq -r '.decision')" "the Stop is blocked" || return 1
+    assert_output_contains "$out" "cs task queue: the rotation did not run" "a failed rotation is given up" || return 1
+    assert_output_contains "$out" "task two" "the current task is handed out again" || return 1
+    assert_not_exists "$q/rotation" "the rotation is over" || return 1
+    assert_eq "$ROT_A" "$(cat "$q/rotation-declined")" "the conversation is declined" || return 1
+    assert_eq "draining" "$(cat "$q/queue.state")" "the drain goes on" || return 1
+    assert_eq "2" "$(_qlen)" "nothing is popped" || return 1
+    assert_not_exists "$q/queue.failed" "the failure was the rotation's, not the task's" || return 1
+}
+
+run_test test_rotation_stops_without_a_handoff_decline_at_the_third
+run_test test_rotation_failure_line_hands_the_task_out_again
 report_results
