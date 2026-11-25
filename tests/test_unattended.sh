@@ -340,7 +340,7 @@ test_shipped_settings_hold_the_guard_and_the_sandbox() {
     assert_eq "$expected" "$(jq -S .sandbox "$run/settings.json")" "the sandbox block" || return 1
     expected=$(jq -S -n --arg pre "'$guard' pre '$run' '$wt'" --arg perm "'$guard' perm '$run' '$wt'" \
         --arg post "'$guard' post '$run' '$wt'" '{
-        PreToolUse: [{matcher: "Bash|Write|Edit", hooks: [{type: "command", command: $pre, timeout: 10}]}],
+        PreToolUse: [{matcher: "Bash|Write|Edit|NotebookEdit", hooks: [{type: "command", command: $pre, timeout: 10}]}],
         PermissionRequest: [{matcher: "", hooks: [{type: "command", command: $perm, timeout: 10}]}],
         PostToolUse: [{matcher: "", hooks: [{type: "command", command: $post, timeout: 5}]}]}')
     assert_eq "$expected" "$(jq -S .hooks "$run/settings.json")" "the guard's hook entries" || return 1
@@ -445,7 +445,8 @@ test_remote_is_refused_while_the_run_is_going() {
 # The guard's inputs: permission-request-bash.json is a PermissionRequest
 # Claude Code 2.1.332 sent for the eris-shape command in the main agent, with
 # its ids and paths scrubbed. The others are built from the documented shape,
-# none having been captured: PreToolUse for Bash, Write and Edit, a Write and
+# none having been captured: PreToolUse for Bash, Write, Edit and NotebookEdit
+# (whose path is notebook_path, as the 2.1.332 bundle's schema names it), a Write and
 # a PermissionRequest from a subagent (which carry agent_id and agent_type),
 # and PostToolUse. Each test sets the fields it is about with jq.
 
@@ -478,11 +479,14 @@ _pre_bash() {  # command
     printf '%s' "$out" | jq -r 'if .hookSpecificOutput.hookEventName == "PreToolUse" and .hookSpecificOutput.permissionDecision == "deny" then .hookSpecificOutput.permissionDecisionReason else "unexpected: " + tojson end'
 }
 
-# PreToolUse's answer for a Write (or Edit, with fixture pre-tool-use-edit)
-# to <path>, from the main agent unless the fixture says otherwise.
+# PreToolUse's answer for a Write (or Edit or NotebookEdit, with fixture
+# pre-tool-use-edit or pre-tool-use-notebook-edit) to <path>, from the main
+# agent unless the fixture says otherwise.
 _pre_write() {  # path, [fixture]
     local out
-    out=$(_guard pre "${2:-pre-tool-use-write}" '.cwd = $wt | .tool_input.file_path = $p' --arg wt "$(WT)" --arg p "$1") || return 1
+    out=$(_guard pre "${2:-pre-tool-use-write}" '.cwd = $wt
+        | if .tool_name == "NotebookEdit" then .tool_input.notebook_path = $p else .tool_input.file_path = $p end' \
+        --arg wt "$(WT)" --arg p "$1") || return 1
     if [ -z "$out" ]; then
         echo pass
         return 0
@@ -776,6 +780,48 @@ test_guard_refuses_a_path_that_is_not_absolute() {
         "$(_last_inbox_record)" "the denial is logged" || return 1
 }
 
+# NotebookEdit writes a file as Write and Edit do, so the guard holds it to
+# the same rules, by its notebook_path.
+test_guard_holds_notebook_edits_to_the_write_rules() {
+    _guarded_run
+    assert_eq "Denied by the unattended run's guard: $(RUN)/a.ipynb is in the run's own folder, which only cs writes." \
+        "$(_pre_write "$(RUN)/a.ipynb" pre-tool-use-notebook-edit)" "into run/" || return 1
+    assert_eq '{"event":"unattended_denied","hook":"PreToolUse","tool":"NotebookEdit","path":"'"$(RUN)"'/a.ipynb","agent_id":"","rule":"run folder"}' \
+        "$(_last_inbox_record)" "the denial is logged with the notebook's path" || return 1
+    assert_eq "Denied by the unattended run's guard: $TEST_TMPDIR/a.ipynb is outside the session, $(WT); the run writes only inside it." \
+        "$(_pre_write "$TEST_TMPDIR/a.ipynb" pre-tool-use-notebook-edit)" "outside the session" || return 1
+    assert_eq "Denied by the unattended run's guard: it cannot check the path a.ipynb (not absolute); write to a plain path inside the session." \
+        "$(_pre_write "a.ipynb" pre-tool-use-notebook-edit)" "not absolute" || return 1
+    assert_eq "pass" "$(_pre_write "$(WT)/a.ipynb" pre-tool-use-notebook-edit)" "inside the session" || return 1
+}
+
+# Every writer, a subagent too, is kept off Claude Code's settings for the
+# session, which would change the run's own rules, and out of any .git/hooks
+# folder, whose scripts git runs for whoever commits next; found through
+# links and in any case. The base's .git/hooks is outside the session.
+test_guard_keeps_writes_off_claude_settings_and_git_hooks() {
+    local p settings hooks
+    _guarded_run
+    mkdir -p "$(WT)/.git/hooks" "$CS_SESSIONS_ROOT/base/.git/hooks"
+    ln -s .git/hooks "$(WT)/hook-link"
+    for p in "$(WT)/.claude/settings.json" "$(WT)/.claude/settings.local.json" "$(WT)/.Claude/Settings.JSON"; do
+        settings="Denied by the unattended run's guard: $p is Claude Code's settings for the session, which the run does not change."
+        assert_eq "$settings" "$(_pre_write "$p")" "Write $p" || return 1
+        assert_eq "$settings" "$(_pre_write "$p" pre-tool-use-write-subagent)" "a subagent's Write $p" || return 1
+    done
+    assert_eq '{"event":"unattended_denied","hook":"PreToolUse","tool":"Write","path":"'"$(WT)"'/.Claude/Settings.JSON","agent_id":"a0123456789abcdef","rule":"claude settings"}' \
+        "$(_last_inbox_record)" "the denial is logged" || return 1
+    for p in "$(WT)/.git/hooks/pre-commit" "$(WT)/.GIT/Hooks/pre-push" "$(WT)/vendor/lib/.git/hooks/post-merge" "$(WT)/hook-link/pre-commit"; do
+        hooks="Denied by the unattended run's guard: $p is in a .git/hooks folder, whose scripts git runs for whoever commits next."
+        assert_eq "$hooks" "$(_pre_write "$p" pre-tool-use-edit)" "Edit $p" || return 1
+    done
+    assert_eq "Denied by the unattended run's guard: $CS_SESSIONS_ROOT/base/.git/hooks/pre-commit is outside the session, $(WT); the run writes only inside it." \
+        "$(_pre_write "$CS_SESSIONS_ROOT/base/.git/hooks/pre-commit")" "the base's hooks" || return 1
+    for p in "$(WT)/.claude/settings.json.bak" "$(WT)/.claude/commands/x.md" "$(WT)/src/.git-hooks/x"; do
+        assert_eq "pass" "$(_pre_write "$p")" "Write $p passes" || return 1
+    done
+}
+
 # The verdict is the verifier's: a Write or Edit of notes/verdict from the
 # main agent, which carries no agent_id, is denied; the subagent's passes.
 test_guard_verdict_write_needs_an_agent_id() {
@@ -886,6 +932,8 @@ run_test test_guard_wh_call_must_be_bare
 run_test test_guard_refuses_a_write_into_the_run_folder
 run_test test_guard_refuses_writes_outside_the_session
 run_test test_guard_refuses_a_path_that_is_not_absolute
+run_test test_guard_holds_notebook_edits_to_the_write_rules
+run_test test_guard_keeps_writes_off_claude_settings_and_git_hooks
 run_test test_guard_verdict_write_needs_an_agent_id
 run_test test_guard_counts_each_tool_call
 run_test test_guard_denies_input_it_cannot_read
