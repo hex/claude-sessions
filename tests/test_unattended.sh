@@ -544,7 +544,8 @@ cs -msg|cs base@feat -msg hi
 CASES
     for c in "git status" 'git commit -m "push the fix"' "git log --oneline push" "cat install.sh" \
         "shellcheck install.sh" "ls install.sh.in" "gh pr view 12" "gh api repos/o/r" \
-        "npm test" "npm run publish-docs" "echo sudoku" "cs -list" 'grep -rn "push" lib'; do
+        "npm test" "npm run publish-docs" "echo sudoku" "cs -list" 'grep -rn "push" lib' \
+        "git diff -- install.sh" "git checkout -- install.sh"; do
         assert_eq "pass" "$(_pre_bash "$c")" "$c passes" || return 1
     done
 }
