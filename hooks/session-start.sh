@@ -104,6 +104,11 @@ fi
 if ! command -v _cs_is_plain_name >/dev/null 2>&1; then
     _cs_is_plain_name() { return 1; }
 fi
+# Nor only one whose frontmatter says unconsumed; without the library's
+# _handoff_is_unconsumed none counts as unconsumed, so no handoff loads.
+if ! command -v _handoff_is_unconsumed >/dev/null 2>&1; then
+    _handoff_is_unconsumed() { return 1; }
+fi
 # Not in a cs session, do nothing. Resolves from the env under the CLI and
 # from the opened directory under front ends that cannot export one.
 cs_resolve_session "$INPUT" || exit 0
@@ -152,22 +157,6 @@ _commit_digest() {  # meta_local_dir
     [ -n "${DIGEST_PENDING:-}" ] || return 0
     cs_write_atomic "$1/notifications.seen" printf '%s\n' "$DIGEST_PENDING" 2>/dev/null || true
     DIGEST_PENDING=""
-}
-
-# True when a handoff file's YAML frontmatter (line 1 "---" through the next
-# "---") carries status: unconsumed. Scoped to the frontmatter so a body that
-# quotes the contract line flush-left cannot match. Same scan as the launch
-# path's pending-handoff detection (hooks cannot source bin/cs).
-_handoff_is_unconsumed() {  # handoff_file
-    awk '
-        NR==1 {
-            if ($0 != "---") { rc=1; closed=1; exit }
-            next
-        }
-        !closed && $0 == "---" { rc = (matched ? 0 : 1); closed=1; exit }
-        !closed && $0 == "status: unconsumed" { matched=1 }
-        END { if (!closed) rc=1; exit rc }
-    ' "$1" 2>/dev/null
 }
 
 # Verify session directory exists
@@ -1116,6 +1105,16 @@ if [ "$IS_LEAD" = 1 ] && _mail_base=$(cs_private_dir "$META_DIR") \
     MAIL_WATCH="$_mail_base/mail/new"
 fi
 
+# The wake folder, beside the mailbox: a draining queue that rotates the
+# conversation sets a deadline, and the file its timer writes there wakes a
+# session whose /clear never came (stop-blocks.sh). Made here, before the path
+# is emitted, for the reason the maildir is, and armed by the lead alone.
+WAKE_WATCH=""
+if [ "$IS_LEAD" = 1 ] && _wake_base=$(cs_private_dir "$META_DIR") \
+    && cs_mkdir_inside "$_wake_base/wake"; then
+    WAKE_WATCH="$_wake_base/wake"
+fi
+
 # A /clear on an armed handoff consumes it and injects the preamble above, but
 # the user still has to say "go". That is a real gap and this hook CANNOT close
 # it. SessionStart accepts an `initialUserMessage` field that looks like the
@@ -1155,11 +1154,11 @@ if [ -n "$ROTATION_HANDOFF" ] && [ "$SOURCE" = "clear" ]; then
 fi
 
 # Return additional context as JSON
-# watchPaths is a REPLACE, not a merge, so both paths ride one array — emitting
+# watchPaths is a REPLACE, not a merge, so every path rides one array — emitting
 # the kick alone would silently disarm the mailbox for the rest of the session.
 jq -n --arg context "$CONTEXT" --arg watch "$MAIL_WATCH" --arg kick "$ROTATION_KICK" \
-      --arg sysmsg "$SYSTEM_MESSAGE" '
-[$watch, $kick] | map(select(. != "")) as $paths |
+      --arg wake "$WAKE_WATCH" --arg sysmsg "$SYSTEM_MESSAGE" '
+[$watch, $kick, $wake] | map(select(. != "")) as $paths |
 {
     hookSpecificOutput: ({
         hookEventName: "SessionStart",

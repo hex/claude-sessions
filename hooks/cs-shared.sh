@@ -462,6 +462,23 @@ cs_handoff_dir() {  # meta_dir
     fi
 }
 
+# True when a handoff file's YAML frontmatter (line 1 "---" through the next
+# "---") carries status: unconsumed. Scoped to the frontmatter so a body that
+# quotes the contract line flush-left, as the rotate skill's own doc does,
+# cannot match. The launch path, the SessionStart hook and the Stop hook's
+# drain all ask it of the handoff the pending-handoff marker names.
+_handoff_is_unconsumed() {  # handoff_file
+    awk '
+        NR==1 {
+            if ($0 != "---") { rc=1; closed=1; exit }
+            next
+        }
+        !closed && $0 == "---" { rc = (matched ? 0 : 1); closed=1; exit }
+        !closed && $0 == "status: unconsumed" { matched=1 }
+        END { if (!closed) rc=1; exit rc }
+    ' "$1" 2>/dev/null
+}
+
 # Names a tmux window after every cs session running in its panes: "cs: a | b",
 # in pane order, each name once. Under iTerm's tmux integration the window name
 # is the tab's title, and one window holds every pane of a tab, so a single
@@ -1375,6 +1392,7 @@ _CS_CONFIG_SPEC=(
     'CS_ROTATE_FORCE_CTX|Rotation|Rotate on its own past %|text|force|-|80|now|applies by your next prompt|Context use past which cs rotates by itself after a 20 second countdown you can stop.'
     'CS_NO_ROTATION_WAKE|Rotation|Wake after /clear|flagoff|flag|-|off|/clear|applies at the next /clear or launch|After /clear on a handoff, the fresh conversation starts its next step without you typing.'
     'CS_ROTATION_KICK_DELAY|Rotation|Wake delay (s)|text|secs|-|2|now|applies at the next rotation|Seconds between tries to wake the fresh conversation after /clear; 0 tries once.'
+    'CS_ROTATE_DEADLINE|Rotation|Queue rotation wait (s)|text|secs|-|180|now|applies at the next rotation|Seconds a queue run waits for the /clear of its rotation before it goes on in the same conversation.'
     'CS_BAND_PROMPTS|Prompt bars|Prompt bars|flag|flag|-|off|now|applies by your next prompt|Draws a bar per prompt on the band above the prompt; a press on a bar scrolls the transcript to it.'
     'CS_BAND_PROMPT|Prompt bars|Named prompt|choice|enum|latest,read|latest|now|applies by your next prompt|The prompt the band names and draws thick: latest, the newest, or read, the one at the top of the screen.'
     'CS_BAND_BARS|Prompt bars|Most bars|text|num|-|10|now|applies by your next prompt|The most prompt bars the band draws; the prompts past them fold into a count at either end.'

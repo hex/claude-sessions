@@ -116,6 +116,20 @@ test_queue_clear_empties_and_resets_state() {
     assert_file_not_exists "$CLAUDE_SESSION_META_DIR/local/queue.state" "state reset" || return 1
 }
 
+# Clearing the queue ends a rotation its run was in the middle of: the files
+# that speak for it go with the tasks.
+test_queue_clear_removes_the_rotation_files() {
+    local q="$CLAUDE_SESSION_META_DIR/local"
+    "$CS_BIN" -queue add "x" >/dev/null 2>&1
+    printf 'draining\n' > "$q/queue.state"
+    printf 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\n\n0\n' > "$q/rotation"
+    printf 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb\n' > "$q/rotation-declined"
+    "$CS_BIN" -queue clear >/dev/null 2>&1
+    assert_not_exists "$(QFILE)" "fixture: the queue is cleared" || return 1
+    assert_not_exists "$q/rotation" "the rotation file is removed" || return 1
+    assert_not_exists "$q/rotation-declined" "the declined list is removed" || return 1
+}
+
 test_queue_start_sets_armed() {
     "$CS_BIN" -queue start >/dev/null 2>&1
     assert_file_contains "$CLAUDE_SESSION_META_DIR/local/queue.state" "armed" "start arms" || return 1
@@ -408,6 +422,7 @@ run_test test_queue_list_numbers_pending
 run_test test_queue_rm_removes_by_index
 run_test test_queue_rm_rejects_an_index_past_the_end
 run_test test_queue_clear_empties_and_resets_state
+run_test test_queue_clear_removes_the_rotation_files
 run_test test_queue_start_sets_armed
 run_test test_queue_start_records_how_the_tasks_run
 run_test test_queue_start_refuses_an_unknown_mode
@@ -1098,6 +1113,31 @@ test_drain_leaves_a_queue_linked_out_of_the_session_alone() {
         "$(cat "$err")" "one warning names the link" || return 1
 }
 
+# The same link under a rotation's kick: the wake's stderr is the text the
+# model is woken with, so the refusal that names the link stays off it.
+test_kick_wake_past_a_linked_out_queue_carries_only_the_wake() {
+    local t o kick="$CLAUDE_SESSION_META_DIR/local/rotation-kick" plain linked rc
+    t=$(cd "$TEST_TMPDIR" && pwd -P); o="$t/outside"
+    _kick() {
+        jq -nc --arg p "$kick/rotation.kick" '{hook_event_name: "FileChanged", file_path: $p, event: "add"}' \
+            | { CS_LEAD_PID=$$ CLAUDE_PID=$$ bash "$HOOKS_DIR/stop-blocks.sh" >/dev/null; } 2>&1
+    }
+    mkdir -p "$kick"
+    : > "$kick/rotation.kick"
+    rc=0; plain=$(_kick) || rc=$?
+    assert_eq "2" "$rc" "fixture: the kick wakes a session with no link" || return 1
+    assert_eq "1" "$(printf '%s\n' "$plain" | wc -l | tr -d '[:space:]')" "fixture: the wake is one line" || return 1
+    assert_output_contains "$plain" "The rotation is loaded and nothing has run yet." "fixture: the wake text" || return 1
+
+    rm -f "$kick/delivered"
+    mkdir -p "$o/queue"
+    printf 'task one\n' > "$o/queue/0000000001-seed"
+    ln -s "$o" "$CLAUDE_SESSION_META_DIR/private"
+    rc=0; linked=$(_kick) || rc=$?
+    assert_eq "2" "$rc" "the kick wakes the session past the link" || return 1
+    assert_eq "$plain" "$linked" "stderr is the wake text and nothing else" || return 1
+}
+
 test_drain_draining_pops_and_injects_next() {
     qseed "task one" "task two"
     qdraining 0000000001-seed
@@ -1476,6 +1516,7 @@ run_test test_drain_armed_mentions_queue_list
 run_test test_drain_draining_pops_and_injects_next
 run_test test_drain_skips_a_done_log_linked_out_of_the_session
 run_test test_drain_leaves_a_queue_linked_out_of_the_session_alone
+run_test test_kick_wake_past_a_linked_out_queue_carries_only_the_wake
 run_test test_drain_hands_out_nothing_from_a_queue_git_tracks
 run_test test_drain_hands_out_nothing_from_a_private_queue_git_tracks
 run_test test_queue_verbs_refuse_a_queue_git_tracks
