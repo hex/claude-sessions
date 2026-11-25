@@ -427,6 +427,26 @@ test_an_unattended_seed_waits_for_the_guard_and_the_policy() {
     assert_not_exists "$TEST_TMPDIR/claude-args" "claude never starts" || return 1
 }
 
+# An open that is not the spawn's own window shows the seed before taking it.
+# An unattended seed's preview lists what the run will queue: the goal, then
+# each ## Tasks item of its brief, shown as data with control characters
+# stripped.
+test_the_seed_preview_lists_the_runs_goal_and_tasks() {
+    local brief="$TEST_TMPDIR/brief.md" out
+    _deploy_rail_files
+    _claude_records_its_args
+    create_test_session_with_git base > /dev/null
+    _unattended_brief "$brief"
+    awk '$0 == "- 9: fix the flaky test" { printf "- 9: fix the \033[31mflaky test\n"; next } { print }' "$brief" > "$brief.cut" && mv "$brief.cut" "$brief"
+    _spawn_unattended base@feat "$brief" > /dev/null 2>&1 || { echo "  cs -spawn --unattended failed"; return 1; }
+    out=$("$CS_BIN" base@feat < /dev/null 2>&1) || { echo "  the open failed: $out"; return 1; }
+    assert_eq "    tasks (queued and armed; the walk-away drain runs them unattended):
+      1. Work the goal in .cs/brief.md until every item under its ## Done when holds.
+      2. 7: tidy the README
+      3. 9: fix the [31mflaky test" "$(printf '%s\n' "$out" | sed -n '/^    tasks (/,/^      3\./p')" "the preview lists the goal and the tasks" || return 1
+    assert_file_exists "$CS_SESSIONS_ROOT/.spawn/base@feat.seed" "the seed stays staged" || return 1
+}
+
 # Claude Code runs the guard as a command, so a guard that is not executable
 # guards nothing: an open that would take the seed stops with the seed
 # staged, and a going run does not start claude.
@@ -965,6 +985,7 @@ run_test test_a_fresh_start_keeps_the_rails_whatever_the_local_state_names
 run_test test_a_going_run_missing_a_rail_file_does_not_start
 run_test test_an_unattended_seed_waits_for_the_guard_and_the_policy
 run_test test_launch_refuses_a_seed_whose_sandbox_folder_cs_spawn_refuses
+run_test test_the_seed_preview_lists_the_runs_goal_and_tasks
 run_test test_a_guard_that_is_not_executable_stops_the_open
 run_test test_remote_is_refused_while_the_run_is_going
 run_test test_guard_approves_a_listed_command_when_claude_code_asks
