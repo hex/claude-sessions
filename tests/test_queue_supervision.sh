@@ -1237,6 +1237,40 @@ run_test test_rotation_failure_line_wins_over_an_armed_handoff
 run_test test_handoff_that_the_mod_would_not_arm_does_not_pass
 run_test test_vault_handoff_arms_from_the_vault_alone
 
+# A handoff armed before the drain reached the mark is not the rotation's: the
+# Stop that asks for the rotate skill disarms it, at the vault's marker and the
+# plaintext one, so only a handoff armed after that Stop lets one through. The
+# handoff files stay.
+test_handoff_armed_before_the_rotation_does_not_pass() {
+    _rot_session "r3o"
+    local q="$CLAUDE_SESSION_META_DIR/local" out
+    _rot_drain 80 "task one" "task two" "task three" || return 1
+    _rot_handoff "$CLAUDE_SESSION_DIR/.cs/handoffs" "$q/pending-handoff"
+    out=$(_rot_stop "$ROT_A") || return 1
+    assert_output_contains "$out" "Run the rotate skill now" "fixture: the rotation started" || return 1
+    assert_not_exists "$q/pending-handoff" "the earlier handoff is disarmed" || return 1
+    assert_file_exists "$CLAUDE_SESSION_DIR/.cs/handoffs/2026-01-01-continue.md" "the handoff file stays" || return 1
+    out=$(CS_ROTATE_DEADLINE=1 _rot_stop "$ROT_A") || return 1
+    assert_output_contains "$out" "Arm the handoff" "with no handoff armed since, the Stop does not pass" || return 1
+    assert_eq "" "$(_rot_line 2)" "no deadline is set" || return 1
+    assert_eq "1" "$(_rot_line 3)" "the Stop is counted as unarmed" || return 1
+
+    _rot_session "r3ov"
+    _qs_private
+    _arm_private_queue "task one" "task two" "task three"
+    _rot_stop "$ROT_A" >/dev/null || return 1
+    printf '80\n' > "$CLAUDE_SESSION_META_DIR/local/context-pct"
+    _rot_handoff "$PRIV/handoffs" "$PRIV/pending-handoff"
+    _rot_handoff "$CLAUDE_SESSION_DIR/.cs/handoffs" "$CLAUDE_SESSION_META_DIR/local/pending-handoff"
+    out=$(_rot_stop "$ROT_A") || return 1
+    assert_output_contains "$out" "Run the rotate skill now" "fixture: the rotation started in the vault" || return 1
+    assert_not_exists "$PRIV/pending-handoff" "the vault's marker is disarmed" || return 1
+    assert_not_exists "$CLAUDE_SESSION_META_DIR/local/pending-handoff" "the plaintext marker is disarmed" || return 1
+    assert_file_exists "$PRIV/handoffs/2026-01-01-continue.md" "the vault's handoff file stays" || return 1
+}
+
+run_test test_handoff_armed_before_the_rotation_does_not_pass
+
 # The rotation as a passed Stop leaves it, with its deadline up: the nonce in
 # the rotation file, a handoff armed, and the wake file the timer writes.
 _rot_deadline() {  # nonce in the rotation file, nonce of the wake file
