@@ -1091,8 +1091,9 @@ test_guard_denies_a_command_too_long_to_check_in_time() {
 }
 
 # A wh call leaves the sandbox (excludedCommands "wh *"), and Claude Code
-# 2.1.332 matches that entry past leading NAME=value assignments, quoted
-# values included, and past an env before it, so a wh call the guard does not
+# 2.1.332, by a read of its bundle (unmeasured), matches that entry past
+# safe-listed assignments and listed wrappers such as env, with quotes and
+# backslashes removed from the program word, so a wh call the guard does not
 # recognise runs outside the sandbox unchecked. The guard therefore reads
 # any command holding the word wh, in any case and behind any path, as a wh
 # call, and lets it run only as the whole command wh <host> -- <command>
