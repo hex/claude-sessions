@@ -392,17 +392,16 @@ _timeline_rotated() {  # session_dir, from, to, reason, [handoff]
 # clone without its machine-local state) this is the session's first
 # conversation, not a rotation: no timeline event, no CS_FRESH_REBIND.
 _exec_fresh_rebind() {
-    local session_dir="$1"
-    local reason="${2:-declined-resume}"
-    local handoff="${3:-}"
-    local spawn_kick="${4:-}"
-    local merge_kick="${5:-}"
-    # An adopted session's name is the link's, recorded in local state at the
-    # open; its directory is the project's. Every other session is its
-    # directory.
-    local session_name
-    session_name=$(_read_local_state "$session_dir/.cs/local/state" session_name)
-    [ -n "$session_name" ] || session_name=$(basename "$session_dir")
+    # The name is the one the session was opened by, from the caller (for an
+    # adopted session the link's; its directory is the project's), never read
+    # back from .cs/local/state: the unattended run's shell can write that
+    # file, and the name decides the run's rails (_claude_launch_args).
+    local session_name="$1"
+    local session_dir="$2"
+    local reason="${3:-declined-resume}"
+    local handoff="${4:-}"
+    local spawn_kick="${5:-}"
+    local merge_kick="${6:-}"
     # Only a UUID names a conversation to leave; the launch ignores anything
     # else in the slot, and so does the rotation record.
     local old_uuid

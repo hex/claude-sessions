@@ -1102,7 +1102,7 @@ EOF
                     if [ -n "$merge_kick" ]; then
                         warn "Rotation handoff takes this launch; re-run: cs $session_name -finish $merge_feature"
                     fi
-                    _exec_fresh_rebind "$session_dir" handoff "$(basename "$pending_handoff")" "$spawn_kick" ""
+                    _exec_fresh_rebind "$session_name" "$session_dir" handoff "$(basename "$pending_handoff")" "$spawn_kick" ""
                 fi
                 # r without a pending handoff was never offered. At crit the
                 # ask has already turned it into n, so it reaches here only
@@ -1182,7 +1182,7 @@ EOF
             # the same failure).
             echo -e "${DIM}No previous conversation found. Starting fresh...${NC}"
             echo ""
-            _exec_fresh_rebind "$session_dir" resume-failed "" "$spawn_kick" "$merge_kick"
+            _exec_fresh_rebind "$session_name" "$session_dir" resume-failed "" "$spawn_kick" "$merge_kick"
         fi
         exit $rc
     else
@@ -1201,7 +1201,7 @@ EOF
             # shellcheck disable=SC2086
             exec $CLAUDE_CODE_BIN "${_CS_CLAUDE_ARGS[@]}"
         elif [ "$is_new" = "false" ]; then
-            _exec_fresh_rebind "$session_dir" declined-resume "" "$spawn_kick" "$merge_kick"
+            _exec_fresh_rebind "$session_name" "$session_dir" declined-resume "" "$spawn_kick" "$merge_kick"
         else
             _claude_launch_args "$session_name" "$launch_prompt" --name "$claude_name"
             # shellcheck disable=SC2086
