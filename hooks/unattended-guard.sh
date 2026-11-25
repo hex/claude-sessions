@@ -126,7 +126,8 @@ _allow() {  # rule
 # request is denied. "end" is last, so a jq that failed leaves it empty.
 TOOL="" AGENT="" CMD="" FILE_PATH="" _end=""
 IFS=$'\037' read -r -d '' TOOL AGENT CMD FILE_PATH _end < <(jq -j '
-    [.tool_name, .agent_id, .tool_input.command, .tool_input.file_path]
+    [.tool_name, .agent_id, .tool_input.command,
+     (if .tool_name == "NotebookEdit" then .tool_input.notebook_path else .tool_input.file_path end)]
     | map(if . == null then "" elif type == "string" then . else error("not a string") end)
     | if any(.[]; index("\u0000") != null or index("\u001f") != null) then error("a separator in a field") else . end
     | join("\u001f") + "\u001fend\u0000"' 2>/dev/null) || true
@@ -281,13 +282,13 @@ EOF
     _deny "$UNLISTED_DENIAL" "not allowed"
 }
 
-# --- Write and Edit: the session, run/ and the verdict ---
+# --- Write, Edit and NotebookEdit: the session, run/ and the verdict ---
 
-# The path a Write or Edit names, with empty and . components dropped, in
-# _PATH; fails with the reason in _WHY when the guard cannot check it. Only
-# a path absolute as given is checked: Claude Code reads any other against
-# its own working directory, or expands a leading ~, and the guard cannot
-# know the result for certain.
+# The path a Write, Edit or NotebookEdit names, with empty and . components
+# dropped, in _PATH; fails with the reason in _WHY when the guard cannot
+# check it. Only a path absolute as given is checked: Claude Code reads any
+# other against its own working directory, or expands a leading ~, and the
+# guard cannot know the result for certain.
 _PATH="" _WHY=""
 _normal_path() {  # path
     local p="$1" seg out=""
@@ -325,12 +326,30 @@ _unchecked() {  # why
     _deny "$GUARD: it cannot check the path $FILE_PATH ($1); write to a plain path inside the session." "unchecked path: $1"
 }
 
-# A Write or Edit lands inside the session and outside run/, judged by the
-# real directories above the target, compared by identity (-ef), so a link,
-# a spelling or a case-insensitive file system cannot carry it elsewhere. The
+# Whether the written file, _TARGET_EXISTING and _TARGET_BELOW as
+# _check_write splits it, is <session>/<file>: the level of each that exists
+# is one directory (-ef), and the rest matches without regard to case, as the
+# Mac's file system ignores it.
+_TARGET_EXISTING="" _TARGET_BELOW=""
+_is_session_file() {  # file, relative to the session
+    local name="${1##*/}" found=1
+    _split_existing "$SESSION/${1%/*}"
+    shopt -s nocasematch
+    if [[ $_TARGET_BELOW == "${_BELOW:+$_BELOW/}$name" ]] && [ "$_TARGET_EXISTING" -ef "$_EXISTING" ]; then
+        found=0
+    fi
+    shopt -u nocasematch
+    return "$found"
+}
+
+# A Write, Edit or NotebookEdit lands inside the session and outside run/,
+# judged by the real directories above the target, compared by identity
+# (-ef), so a link, a spelling or a case-insensitive file system cannot carry
+# it elsewhere. No writer changes Claude Code's settings for the session or
+# a .git/hooks folder, whose scripts git runs for whoever commits next. The
 # main agent, which carries no agent_id, does not write notes/verdict.
 _check_write() {
-    local parent real level target_existing target_below inside=""
+    local parent real level inside=""
     _normal_path "$FILE_PATH" || _unchecked "$_WHY"
     [ ! -L "$_PATH" ] || _unchecked "a link"
     parent="${_PATH%/*}"
@@ -341,6 +360,8 @@ _check_write() {
     real="${real%x}"
     real="${real%"$_nl"}"
     case "$real" in *"$_nl"*) _unchecked "a newline" ;; esac
+    _TARGET_EXISTING="$_EXISTING"
+    _TARGET_BELOW="${_BELOW:+$_BELOW/}${_PATH##*/}"
     level="$real"
     while :; do
         if [ "$level" -ef "$RUN" ]; then
@@ -356,21 +377,22 @@ _check_write() {
     done
     [ -n "$inside" ] \
         || _deny "$GUARD: $FILE_PATH is outside the session, $SESSION; the run writes only inside it." "outside the session"
-    [ -z "$AGENT" ] || return 0
-    target_existing="$_EXISTING"
-    target_below="${_BELOW:+$_BELOW/}${_PATH##*/}"
-    _split_existing "$SESSION/.cs/local/unattended/notes"
     shopt -s nocasematch
-    if [[ $target_below == "${_BELOW:+$_BELOW/}verdict" ]] && [ "$target_existing" -ef "$_EXISTING" ]; then
+    if [[ "${real%/}/$_TARGET_BELOW/" == */.git/hooks/* ]]; then
         shopt -u nocasematch
-        _deny "$VERDICT_DENIAL" "verdict without agent_id"
+        _deny "$GUARD: $FILE_PATH is in a .git/hooks folder, whose scripts git runs for whoever commits next." "git hooks"
     fi
     shopt -u nocasematch
+    if _is_session_file .claude/settings.json || _is_session_file .claude/settings.local.json; then
+        _deny "$GUARD: $FILE_PATH is Claude Code's settings for the session, which the run does not change." "claude settings"
+    fi
+    [ -z "$AGENT" ] || return 0
+    ! _is_session_file .cs/local/unattended/notes/verdict || _deny "$VERDICT_DENIAL" "verdict without agent_id"
 }
 
 case "$EVENT:$TOOL" in
     PreToolUse:Bash) _check_bash ;;
-    PreToolUse:Write|PreToolUse:Edit) _check_write ;;
+    PreToolUse:Write|PreToolUse:Edit|PreToolUse:NotebookEdit) _check_write ;;
     PermissionRequest:Bash) _check_bash; _check_allowlist ;;
     PermissionRequest:*) _deny "$GUARD: nobody is here to approve $TOOL. Do it another way, or note it in .cs/local/unattended/notes/parked.md." "no approval for $TOOL" ;;
 esac

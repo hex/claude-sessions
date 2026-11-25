@@ -11564,7 +11564,7 @@ $spawner
 #   run/, at $SESSIONS_ROOT/.unattended/<name>/, outside the session: what
 #   decides the run. Only cs and its hooks write there; they run outside the
 #   sandbox, which keeps the run's shell out, and the guard refuses every
-#   Write and Edit into it.
+#   Write, Edit and NotebookEdit into it.
 #     brief.md       the frozen brief, the seed's brief verbatim
 #     settings.json  the guard's hook entries and the sandbox block
 #     state          running, verifying, done or parked
@@ -11798,8 +11798,9 @@ _unattended_launch_precheck() {  # name, session_dir
 }
 
 # Write run/settings.json from run/brief.md: the guard on PreToolUse for the
-# tools that write (Bash, Write, Edit), on every PermissionRequest and on every
-# PostToolUse, each told its role, the run folder and the session directory;
+# tools that write (Bash, Write, Edit, NotebookEdit), on every
+# PermissionRequest and on every PostToolUse, each told its role, the run
+# folder and the session directory;
 # and the sandbox, which keeps the run's shell off GitHub and every host
 # ## Sandbox does not list, lets it write the folders ## Sandbox lists (~
 # expanded), and lets one bare `wh <host> -- <command>` call out.
@@ -11832,7 +11833,7 @@ EOF
             [{matcher: $matcher, hooks: [{type: "command", command: $command, timeout: $timeout}]}];
         {
             hooks: {
-                PreToolUse: hook("Bash|Write|Edit"; $pre; 10),
+                PreToolUse: hook("Bash|Write|Edit|NotebookEdit"; $pre; 10),
                 PermissionRequest: hook(""; $perm; 10),
                 PostToolUse: hook(""; $post; 5)
             },

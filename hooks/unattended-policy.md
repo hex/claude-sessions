@@ -22,7 +22,7 @@ A `wh` call reaches a workhorse only as one bare command: `wh <host> -- <command
 
 ## The guard and the sandbox
 
-Your shell reaches only the hosts the brief lists, never GitHub, and writes only inside the worktree, the temp folders and the folders the brief lists. Write and Edit reach only this session's directory. When the guard denies a call, it says why and what to do instead: do that, and do not retry the same call.
+Your shell reaches only the hosts the brief lists, never GitHub, and writes only inside the worktree, the temp folders and the folders the brief lists. Write, Edit and NotebookEdit reach only this session's directory. When the guard denies a call, it says why and what to do instead: do that, and do not retry the same call.
 
 Commit your work to this branch as you go. It stays here until someone runs /finish.
 
