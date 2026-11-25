@@ -1168,6 +1168,15 @@ if [ "$QLEN" -gt 0 ] && _mail_is_lead; then
         [ -n "$_first" ] && TASK=$(cat "$_first" 2>/dev/null || true)
         [ -z "$_first" ] || _qcurrent_write "$_first"
         _qstate_write draining
+        # A rotation still under way ends here as one given up does: its
+        # handoff names a task of the run this start replaces, and cs.forced
+        # its conversation. With no rotation neither is the drain's to touch.
+        if [ -f "$QROTATION_FILE" ]; then
+            ROT_ID=""
+            IFS= read -r ROT_ID < "$QROTATION_FILE" 2>/dev/null || true
+            _handoff_disarm
+            _rotation_unforce "$ROT_ID"
+        fi
         rm -f "$QDIR/failures" "$QFAILED_FILE" "$QROTATION_FILE" "$QDECLINED_FILE"
         _inbox_append --arg ts "$(date +%s)" --arg q "$QLEN" \
             '{ts: ($ts|tonumber), event: "drain_started", queued: ($q|tonumber)}'
@@ -1373,17 +1382,22 @@ $RUN_MODE$SCOPE"
             _first=$(_qfirst "$QUEUE") || _first=""
             [ -n "$_first" ] && NEXT=$(cat "$_first" 2>/dev/null || true)
             # Rotate: the model writes and arms a handoff naming the next task,
-            # and the fresh conversation works it. cs.forced, written first,
-            # is what the rotate skill reads the run as forced by, so it asks
-            # nothing: nobody is there to answer. A handoff armed by here is
-            # not this rotation's and is disarmed, so the Stop that passes
-            # does so on the handoff the skill is about to arm. The rotation
-            # file goes last, once the task it speaks for is the current one.
-            # When either cannot be written the conversation cannot rotate,
-            # and the context breaker is asked as it would have been.
+            # and the fresh conversation works it. That task is recorded as
+            # the current one first: a record that cannot be written ends
+            # this Stop, as for any hand-out, with nothing of a rotation
+            # begun. cs.forced is what the rotate skill reads the run as
+            # forced by, so it asks nothing: nobody is there to answer. A
+            # handoff armed by here is not this rotation's and is disarmed
+            # before the rotation file exists, so the Stop that passes does
+            # so on the handoff the skill is about to arm, whenever this hook
+            # is cut short. The rotation file goes last. When either file
+            # cannot be written the conversation cannot rotate: cs.forced
+            # stops naming it, and the context breaker is asked as it would
+            # have been. The handoff stays disarmed and its file stays, to
+            # be armed again.
             if [ "$ROTATE" = 1 ]; then
+                [ -z "$_first" ] || _qcurrent_write "$_first"
                 if cs_write_atomic "$LOCAL/cs.forced" printf '%s\n' "$SESSION_ID"; then
-                    [ -z "$_first" ] || _qcurrent_write "$_first"
                     _handoff_disarm
                     if _rotation_write "$SESSION_ID" "" 0 ""; then
                         _stop_block "cs task queue: context is at $CTX% (rotation mark $ROTATION_MARK%), so this conversation rotates before the next task ($NEWLEN remaining). Mark the previous native task completed. Run the rotate skill now; its handoff names this task as the one to continue, and carries the task text and the paragraphs after it as its next step. Do not start the task in this conversation.
@@ -1397,6 +1411,7 @@ $RUN_MODE$SCOPE
 
 Then end your turn: the conversation is cleared and the fresh one starts on the handoff, with nobody typing."
                     fi
+                    _rotation_unforce "$SESSION_ID"
                 fi
                 TRIP=$(_context_check) || TRIP=""
                 if [ -n "$TRIP" ]; then
