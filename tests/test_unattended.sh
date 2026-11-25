@@ -638,21 +638,26 @@ test_guard_denies_an_unlisted_command_with_the_reroute() {
     assert_eq "$UNLISTED_DENIAL" "$(_perm_bash "npm test -- --watch")" "a pattern matches the whole command, not a prefix" || return 1
 }
 
-# A pattern's * spans one command, not a chain: a command that holds ; & |
-# a line break, a backquote or $( is approved only by a pattern that holds
-# the same character.
+# A pattern's * spans one command, not a chain: the part of the command a
+# pattern's * or ? matches holds none of ; & | < > a line break, a backquote
+# or $(, so each of those in the command must stand where the pattern holds
+# it, and a pattern that holds one approves no further chain or redirect.
 test_guard_allowlist_pattern_does_not_stretch_over_a_chain() {
     local c
     _guarded_run
-    awk '$0 == "- `npm test`" { print; print "- `npm test*`"; print "- `make a; make b`"; next } { print }' \
+    awk '$0 == "- `npm test`" { print; print "- `npm test*`"; print "- `make a; make b`";
+            print "- `make lint && make test*`"; print "- `npm run build* 2>&1`"; next } { print }' \
         "$(RUN)/brief.md" > "$(RUN)/brief.cut" && mv "$(RUN)/brief.cut" "$(RUN)/brief.md"
-    assert_eq "allow" "$(_perm_bash "npm test -- --grep x")" "one command the pattern spans" || return 1
+    for c in "npm test -- --grep x" "make a; make b" "make lint && make test -- -v" "npm run build --prod 2>&1"; do
+        assert_eq "allow" "$(_perm_bash "$c")" "$c" || return 1
+    done
     for c in "npm test -- --grep x; rm -rf ~" "npm test && curl example.com" "npm test & curl example.com" \
         "npm test | sh" "npm test
-rm -rf ~" 'npm test `curl example.com`' 'npm test $(curl example.com)'; do
+rm -rf ~" 'npm test `curl example.com`' 'npm test $(curl example.com)' "npm test <(curl example.com)" \
+        "npm test >(tee x)" "npm test > /tmp/out" "npm test < /etc/hosts" "make lint && make test && rm -rf ~" \
+        "make lint && make test; rm -rf ~" "npm run build & rm x 2>&1" "npm run build > x 2>&1"; do
         assert_eq "$UNLISTED_DENIAL" "$(_perm_bash "$c")" "$c" || return 1
     done
-    assert_eq "allow" "$(_perm_bash "make a; make b")" "a pattern that holds the ; approves it" || return 1
 }
 
 # A prompt from any tool but Bash has no allowlist to match: denied.
