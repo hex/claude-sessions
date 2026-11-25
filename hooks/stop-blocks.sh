@@ -14,12 +14,16 @@ INPUT=$(cat 2>/dev/null || echo '{}')
 # Unit separator, not tab: tab is IFS whitespace, so bash collapses runs of it
 # and an absent field (agent_id is empty on every top-level event) would shift
 # every later field one place left.
-HOOK_EVENT=Stop; AGENT_ID=""; FC_PATH=""; FC_EVENT=""; TRANSCRIPT=""
-IFS=$'\037' read -r HOOK_EVENT AGENT_ID FC_PATH FC_EVENT TRANSCRIPT <<EOF
+HOOK_EVENT=Stop; AGENT_ID=""; FC_PATH=""; FC_EVENT=""; TRANSCRIPT=""; SESSION_ID=""
+IFS=$'\037' read -r HOOK_EVENT AGENT_ID FC_PATH FC_EVENT TRANSCRIPT SESSION_ID <<EOF
 $(printf '%s' "$INPUT" | jq -r '[.hook_event_name // "Stop", .agent_id // "",
-    .file_path // "", .event // "", ((.transcript_path | strings) // "")] | join("\u001f")' 2>/dev/null || printf 'Stop')
+    .file_path // "", .event // "", ((.transcript_path | strings) // ""),
+    ((.session_id | strings) // "")] | join("\u001f")' 2>/dev/null || printf 'Stop')
 EOF
 [ -n "$HOOK_EVENT" ] || HOOK_EVENT=Stop
+# The conversation's id is compared with ids this hook wrote to disk, one to a
+# line, and written there itself: anything but a plain id counts as none.
+case "$SESSION_ID" in *[!A-Za-z0-9_-]*) SESSION_ID="" ;; esac
 
 # Triage a watched-file event before anything else runs. A matcher-less
 # FileChanged entry is match-all over every watch path in the session — other
@@ -538,6 +542,14 @@ QFAILED_FILE="$QDIR/queue.failed"
 # its turn ends: whatever is first in the queue by then may be a task nobody
 # handed out (the handed-out one removed, or another accepted ahead of it).
 QCURRENT_FILE="$QDIR/queue.current"
+# Present while a drain rotates the conversation, three lines: the id of the
+# conversation that started the rotation, the nonce of its deadline wake (empty
+# until a Stop has passed on an armed handoff), and how many Stops ended with
+# no handoff armed. queue.state reads draining throughout, so its readers need
+# not know a rotation from any other drain turn.
+QROTATION_FILE="$QDIR/rotation"
+# The conversations this drain may not rotate, one id to a line.
+QDECLINED_FILE="$QDIR/rotation-declined"
 
 # --- Verdict for stop-notices.sh ----------------------------------------------
 # stop-notices.sh runs beside this hook on the same Stop, and its notices must
@@ -674,12 +686,21 @@ _notify_spawner() {  # message
     fi
 }
 
-# Evaluate the circuit breakers. Prints "reason reading limit" and returns 0
-# when one trips; returns 1 otherwise. Order: failures, context, five_hour.
+# The context reading the status line last wrote, as digits; nothing when
+# there is none.
+_ctx_reading() {
+    local ctx
+    ctx=$(cat "$LOCAL/context-pct" 2>/dev/null | tr -d '[:space:]' || true)
+    case "$ctx" in ''|*[!0-9]*) ;; *) printf '%s\n' "$ctx" ;; esac
+}
+
+# Evaluate the failures and five-hour breakers. Prints "reason reading limit"
+# and returns 0 when one trips; returns 1 otherwise. Order: failures,
+# five_hour. The context breaker is _context_check, asked apart: at the
+# rotation mark a drain rotates instead.
 _breaker_check() {
-    local max_fail max_ctx max_5h fails ctx fiveh stamped now
+    local max_fail max_5h fails fiveh stamped now
     max_fail=$(_num_or "${CS_QUEUE_MAX_FAILURES:-}" 5)
-    max_ctx=$(_num_or "${CS_QUEUE_MAX_CTX:-}" 85)
     max_5h=$(_num_or "${CS_QUEUE_MAX_5H:-}" 85)
 
     fails=$(_num_or "$(cat "$QDIR/failures" 2>/dev/null | tr -d '[:space:]')" 0)
@@ -687,15 +708,6 @@ _breaker_check() {
         echo "failures $fails $max_fail"
         return 0
     fi
-
-    ctx=$(cat "$LOCAL/context-pct" 2>/dev/null | tr -d '[:space:]' || true)
-    case "$ctx" in
-        ''|*[!0-9]*) : ;;
-        *) if [ "$ctx" -ge "$max_ctx" ]; then
-               echo "context $ctx $max_ctx"
-               return 0
-           fi ;;
-    esac
 
     if [ -f "$LOCAL/limits" ]; then
         fiveh=$(awk -F': ' '/^five_hour_used_pct:/ {print $2; exit}' "$LOCAL/limits" 2>/dev/null | tr -d '[:space:]')
@@ -711,6 +723,44 @@ _breaker_check() {
         fi
     fi
     return 1
+}
+
+# The context breaker. Prints "context reading limit" and returns 0 when the
+# reading is at or over CS_QUEUE_MAX_CTX; returns 1 otherwise, and with no
+# reading.
+_context_check() {
+    local max_ctx ctx
+    max_ctx=$(_num_or "${CS_QUEUE_MAX_CTX:-}" 85)
+    ctx=$(_ctx_reading)
+    [ -n "$ctx" ] && [ "$ctx" -ge "$max_ctx" ] || return 1
+    echo "context $ctx $max_ctx"
+}
+
+# The context percentage a drain rotates the conversation at, in
+# ROTATION_MARK; empty when rotation is off. CS_ROTATE_FORCE_CTX as the cs
+# mod's forceThreshold reads it, so the hook and the mod cannot disagree about
+# whether rotation is on: unset is 80, off in any case and a run of zeros turn
+# it off, 1 to 100 moves it, and anything else is 80. The settings files have
+# filled the variable by here unless the environment pins it (cs-shared.sh
+# loads them as it is sourced), which is the order the mod takes them in.
+_rotation_mark() {
+    local raw="${CS_ROTATE_FORCE_CTX:-}"
+    raw="${raw#"${raw%%[![:space:]]*}"}"
+    raw="${raw%"${raw##*[![:space:]]}"}"
+    ROTATION_MARK=80
+    case "$raw" in
+        [oO][fF][fF]) ROTATION_MARK=""; return 0 ;;
+        ''|*[!0-9]*|????????????????*) return 0 ;;
+    esac
+    case "$raw" in *[!0]*) ;; *) ROTATION_MARK=""; return 0 ;; esac
+    raw=$((10#$raw))
+    if [ "$raw" -le 100 ]; then ROTATION_MARK="$raw"; fi
+}
+
+# True when this conversation may not rotate: the deadline wake, a failed
+# rotation or a start at or over the mark listed it.
+_rotation_declined() {
+    [ -f "$QDECLINED_FILE" ] && grep -qxF -- "$SESSION_ID" "$QDECLINED_FILE" 2>/dev/null
 }
 
 # The line the model ends its final message with when it could not complete a
@@ -875,7 +925,7 @@ if [ "$QLEN" -gt 0 ] && _mail_is_lead; then
         [ -n "$_first" ] && TASK=$(cat "$_first" 2>/dev/null || true)
         [ -z "$_first" ] || _qcurrent_write "$_first"
         _qstate_write draining
-        rm -f "$QDIR/failures" "$QFAILED_FILE"
+        rm -f "$QDIR/failures" "$QFAILED_FILE" "$QROTATION_FILE" "$QDECLINED_FILE"
         _inbox_append --arg ts "$(date +%s)" --arg q "$QLEN" \
             '{ts: ($ts|tonumber), event: "drain_started", queued: ($q|tonumber)}'
         REASON="cs task queue: starting a walk-away run. Work through the queued tasks one at a time; I will hand you the next after each finishes. Mirror the whole queue into your native task list now: run \`cs -queue list\` to see every queued item (this message shows only the first), create one task each, and mark each completed as you finish it. When a task is done, mark it completed and simply end your turn; the next task is delivered automatically on the next turn. $QFAIL_HINT Do not read or edit the queue yourself.
@@ -907,7 +957,8 @@ $RUN_MODE$SCOPE"
         # failure line, mean that task did not succeed: it stays first in the
         # queue, nothing is logged done, and the run parks. Context and the
         # 5-hour window measure the session rather than the task, so the task
-        # is done and the run parks before the next one is handed out.
+        # is done and the run parks before the next one is handed out; at the
+        # rotation mark the conversation rotates in place of the context park.
         # Every trip records idle before the pop: a state that cannot be
         # written ends this Stop with nothing popped, so the queue still
         # starts with the task last handed out. Popping first would leave
@@ -953,6 +1004,25 @@ $RUN_MODE$SCOPE"
                 fi
                 ;;
         esac
+        # Context, once nothing above tripped. At the rotation mark the drain
+        # rotates the conversation rather than park, when it can: rotation on,
+        # a conversation id to tell the fresh conversation by, and this
+        # conversation not declined. Otherwise the context breaker stands. The
+        # 5-hour window is asked first: a fresh conversation spends the same
+        # window. One task can carry the reading past the mark and the breaker
+        # at once, as a drain stops only between tasks, so the mark is asked
+        # before the breaker. A rotation records no idle: the drain goes on.
+        ROTATE=0
+        if [ -z "$TRIP" ]; then
+            CTX=$(_ctx_reading)
+            _rotation_mark
+            if [ -n "$ROTATION_MARK" ] && [ -n "$CTX" ] && [ "$CTX" -ge "$ROTATION_MARK" ] \
+                && [ -n "$SESSION_ID" ] && ! _rotation_declined; then
+                ROTATE=1
+            else
+                TRIP=$(_context_check) || TRIP=""
+            fi
+        fi
         [ -z "$TRIP" ] || _qstate_write idle
         case "$TRIP" in
             failures\ *|task_failed\ *)
@@ -981,7 +1051,7 @@ $RUN_MODE$SCOPE"
             NEWLEN=$(_qlen "$QUEUE")
             if [ "$NEWLEN" -le 0 ]; then
                 _qstate_write idle
-                rm -f "$QDIR/queue.mode" "$QCURRENT_FILE"
+                rm -f "$QDIR/queue.mode" "$QCURRENT_FILE" "$QROTATION_FILE" "$QDECLINED_FILE"
                 DONE_COUNT=$(_qdone_len "$QDIR/queue.done")
                 _inbox_append --arg ts "$(date +%s)" --arg d "$DONE_COUNT" \
                     '{ts: ($ts|tonumber), event: "drain_finished", done: ($d|tonumber)}'
@@ -1000,6 +1070,36 @@ $RUN_MODE$SCOPE"
             NEXT=""
             _first=$(_qfirst "$QUEUE") || _first=""
             [ -n "$_first" ] && NEXT=$(cat "$_first" 2>/dev/null || true)
+            # Rotate: the model writes and arms a handoff naming the next task,
+            # and the fresh conversation works it. cs.forced, written first,
+            # is what the rotate skill reads the run as forced by, so it asks
+            # nothing: nobody is there to answer. The rotation file goes last,
+            # once the task it speaks for is the current one. When either
+            # cannot be written the conversation cannot rotate, and the
+            # context breaker is asked as it would have been.
+            if [ "$ROTATE" = 1 ]; then
+                if cs_write_atomic "$LOCAL/cs.forced" printf '%s\n' "$SESSION_ID"; then
+                    [ -z "$_first" ] || _qcurrent_write "$_first"
+                    if cs_write_atomic "$QROTATION_FILE" printf '%s\n\n0\n' "$SESSION_ID"; then
+                        _stop_block "cs task queue: context is at $CTX% (rotation mark $ROTATION_MARK%), so this conversation rotates before the next task ($NEWLEN remaining). Mark the previous native task completed. Run the rotate skill now; its handoff names this task as the one to continue, and carries the task text and the paragraphs after it as its next step. Do not start the task in this conversation.
+
+Task:
+$(_qtask_frame "$NEXT")
+
+$QFAIL_HINT
+
+$RUN_MODE$SCOPE
+
+Then end your turn: the conversation is cleared and the fresh one starts on the handoff, with nobody typing."
+                    fi
+                fi
+                TRIP=$(_context_check) || TRIP=""
+                if [ -n "$TRIP" ]; then
+                    _qstate_write idle
+                    set -- $TRIP
+                    _qpark "$1" "$2" "$3" "$NEWLEN" ""
+                fi
+            fi
             [ -z "$_first" ] || _qcurrent_write "$_first"
             REASON="cs task queue: next task ($NEWLEN remaining). Mark the previous native task completed and this one in-progress (create it if missing), then do it. $QFAIL_HINT
 
