@@ -672,6 +672,18 @@ CASES
     done
 }
 
+# The guard's time grows with the command, and a hook Claude Code stops at
+# its timeout lets the call through, so a command past 64 KiB is denied
+# before any rule reads it; one at the limit is read as usual.
+test_guard_denies_a_command_too_long_to_check_in_time() {
+    local long
+    _guarded_run
+    long="make test $(printf '%65526s' '' | tr ' ' x)"
+    assert_eq "pass" "$(_pre_bash "$long")" "65536 characters are read" || return 1
+    assert_eq "Denied by the unattended run's guard: the command is 65537 characters, more than it reads in time (65536). Write the steps to a script in the worktree and run it with bash." \
+        "$(_pre_bash "${long}x")" "65537 characters are denied" || return 1
+}
+
 # A wh call leaves the sandbox only as one bare call by name, so any other
 # shape is denied up front with the reroute; the bare call passes.
 test_guard_wh_call_must_be_bare() {
@@ -851,6 +863,7 @@ run_test test_guard_denies_a_prompt_for_another_tool
 run_test test_guard_never_list_beats_the_allowlist
 run_test test_guard_never_list_by_command_text
 run_test test_guard_never_list_past_options_and_wrappers
+run_test test_guard_denies_a_command_too_long_to_check_in_time
 run_test test_guard_wh_call_must_be_bare
 run_test test_guard_refuses_a_write_into_the_run_folder
 run_test test_guard_refuses_writes_outside_the_session
