@@ -805,7 +805,7 @@ ROT_B="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
 # runs the suite exports.
 _rot_session() {  # name
     _qs_session "$1"
-    unset CS_ROTATE_FORCE_CTX CS_ROTATE_DEADLINE
+    unset CS_ROTATE_FORCE_CTX CS_ROTATE_DEADLINE CS_NO_ROTATION_WAKE
 }
 
 _rot_stop() {  # conversation id, [final message]
@@ -976,6 +976,36 @@ test_failure_at_the_mark_parks_and_does_not_rotate() {
     assert_not_exists "$q/rotation" "no rotation after a reported failure" || return 1
 }
 
+# With the wake after /clear turned off nothing would start the fresh
+# conversation, and the drain would sit behind its own rotation. The setting
+# leaves the context breaker, from the environment or a settings file.
+test_no_wake_after_clear_leaves_the_context_breaker() {
+    local from out q
+    for from in environment file; do
+        _rot_session "nw$from"
+        q="$CLAUDE_SESSION_META_DIR/local"
+        [ "$from" != file ] || printf 'CS_NO_ROTATION_WAKE=1\n' > "$q/config"
+        _rot_drain 84 "task one" "task two" "task three" || return 1
+        if [ "$from" = environment ]; then
+            out=$(CS_NO_ROTATION_WAKE=1 _rot_stop "$ROT_A") || return 1
+        else
+            out=$(_rot_stop "$ROT_A") || return 1
+        fi
+        assert_output_contains "$out" "cs task queue: next task (2 remaining)" "$from: 84% drains on" || return 1
+        assert_not_exists "$q/rotation" "$from: no rotation at 84%" || return 1
+        assert_not_exists "$q/cs.forced" "$from: no cs.forced at 84%" || return 1
+        printf '85\n' > "$q/context-pct"
+        if [ "$from" = environment ]; then
+            out=$(CS_NO_ROTATION_WAKE=1 _rot_stop "$ROT_A") || return 1
+        else
+            out=$(_rot_stop "$ROT_A") || return 1
+        fi
+        assert_output_contains "$out" "circuit breaker tripped — context at 85 (threshold 85)" "$from: 85% parks" || return 1
+        assert_eq "idle" "$(cat "$q/queue.state")" "$from: parked" || return 1
+        assert_not_exists "$q/rotation" "$from: no rotation at 85%" || return 1
+    done
+}
+
 # A Stop that names no conversation cannot be told from the one after a /clear,
 # so it never rotates.
 test_stop_without_a_conversation_id_does_not_rotate() {
@@ -998,6 +1028,7 @@ run_test test_rotation_mark_values
 run_test test_rotation_mark_environment_pins_over_the_settings_file
 run_test test_five_hour_window_wins_over_rotation
 run_test test_failure_at_the_mark_parks_and_does_not_rotate
+run_test test_no_wake_after_clear_leaves_the_context_breaker
 run_test test_stop_without_a_conversation_id_does_not_rotate
 
 # A rotation under way, as the Stop that started it leaves it: "task one" done,
