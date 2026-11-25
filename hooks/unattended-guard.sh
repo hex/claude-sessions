@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ABOUTME: The unattended run's guard, on PreToolUse, PermissionRequest and PostToolUse from run/settings.json
-# ABOUTME: Keeps writes in the session and out of run/, holds the never list and the bare-wh rule, answers prompts from the brief's allowlist
+# ABOUTME: Keeps writes in the session and out of run/ and .git, refuses the never list, lets a wh call run and answers prompts only from the brief's allowlist
 
 set -euo pipefail
 
@@ -42,13 +42,12 @@ esac
 GUARD="Denied by the unattended run's guard"
 UNREADABLE="$GUARD: it could not read the request."
 REROUTE="write the steps to a script in the worktree and run \`wh <host> -- bash <script>\`"
-WH_DENIAL="$GUARD: a wh call leaves the sandbox only as one bare \`wh <host> -- <command>\`, with no redirect, chain or substitution. Write the steps to a script in the worktree and run \`wh <host> -- bash <script>\`."
+WH_DENIAL="$GUARD: a wh call leaves the sandbox, so it runs only as one \`wh <host> -- <command>\` that a pattern under the brief's ## Allowed commands matches, where a * stands for text with no quote, \$, backslash, ; & | < > ( ) or line break. Write the steps to a script in the worktree and run \`wh <host> -- bash <script>\` if a pattern allows that; if none does, leave the job for the report in .cs/local/unattended/notes/parked.md."
 UNLISTED_DENIAL="$GUARD: nobody is here to approve this, and no pattern under the brief's ## Allowed commands matches it. Do it another way, or if it must run on a workhorse, $REROUTE."
 VERDICT_DENIAL="$GUARD: only the verifier subagent writes notes/verdict."
 
 _nl='
 '
-_cr=$'\r'
 
 # cs-shared.sh, beside the guard, for the inbox writer and the brief reader.
 # Loaded only for a decision, which is rare next to a pass. Test before
@@ -196,20 +195,92 @@ IFS=$'\037' read -r -d '' TOOL AGENT CMD FILE_PATH CMD_LONG NEVER WH_CALL CMD_CH
 [ -d "$RUN" ] && [ -d "$SESSION" ] \
     || _deny "$GUARD: the run's folder $RUN or its session $SESSION is gone." "run gone"
 
-# --- Bash: the never list and the bare-wh rule ---
+# --- Bash: the never list and the wh rule ---
 
-# The one shape of wh call that leaves the sandbox (excludedCommands "wh *"):
-# the whole command, trimmed, is wh, an optional host, --, and a command,
-# with no line break, chain, pipe, redirect, background or substitution.
-WH_BARE='^wh([[:space:]]+[A-Za-z0-9][A-Za-z0-9._-]*)?[[:space:]]+--[[:space:]]+[^[:space:]]'
-WH_UNSAFE="[${_nl}${_cr};&|<>\`()]"
+# The shape of a wh call the guard lets run: the whole command, trimmed, is
+# wh, an optional host, --, and a command.
+WH_SHAPE='^wh([[:space:]]+[A-Za-z0-9][A-Za-z0-9._-]*)?[[:space:]]+--[[:space:]]+[^[:space:]]'
 
 _never_message() {  # rule
     printf '%s: "%s" is on the run'"'"'s never list. Nobody is here to approve it, so leave it for the report in .cs/local/unattended/notes/parked.md. If the words are text in a message or a pattern, pass that text from a file instead.' "$GUARD" "$1"
 }
 
+# Whether a * of an ## Allowed commands pattern may stand for <text>: it
+# holds none of ' " ` $ \ ; & | < > ( ) or a line break, so the text a *
+# matches cannot quote, substitute, chain, pipe, redirect or group, and
+# carries no command or redirect the brief did not write.
+_span_ok() {  # text
+    case "$1" in
+        *[\'\"\`\$\\\;\&\|\<\>\(\)"$_nl"]*) return 1 ;;
+    esac
+    return 0
+}
+
+# Whether <text> matches <pattern>: each * stands for text _span_ok takes,
+# and every other character of the pattern stands for itself. The literal
+# parts between the *s are found left to right, each at its first place
+# after the one before; a match, if there is one, has each part there, since
+# the text a later place would leave to the * before it holds what the first
+# place leaves after it. Each step is one search for a literal, so the time
+# grows with the text, not with a power of it.
+_pattern_matches() {  # pattern, text
+    local pattern="$1" text="$2" part span
+    case "$pattern" in
+        *'*'*) ;;
+        *) [ "$text" = "$pattern" ]; return ;;
+    esac
+    part="${pattern%%'*'*}"
+    case "$text" in
+        "$part"*) ;;
+        *) return 1 ;;
+    esac
+    text="${text:${#part}}"
+    pattern="${pattern#*'*'}"
+    while :; do
+        case "$pattern" in
+            *'*'*) ;;
+            *) break ;;
+        esac
+        part="${pattern%%'*'*}"
+        pattern="${pattern#*'*'}"
+        [ -n "$part" ] || continue
+        span="${text%%"$part"*}"
+        [ "${#span}" -lt "${#text}" ] || return 1
+        _span_ok "$span" || return 1
+        text="${text:${#span} + ${#part}}"
+    done
+    # What is left of the pattern is its last literal part, which ends the text.
+    [ "${#text}" -ge "${#pattern}" ] || return 1
+    span="${text:0:${#text} - ${#pattern}}"
+    [ "${text:${#span}}" = "$pattern" ] || return 1
+    _span_ok "$span"
+}
+
+# The first ## Allowed commands pattern of the frozen brief that matches the
+# whole command, trimmed, in _ALLOWED; fails when none does.
+_ALLOWED=""
+_allowed() {
+    local cmd pattern patterns=""
+    cmd="${CMD#"${CMD%%[![:space:]]*}"}"
+    cmd="${cmd%"${cmd##*[![:space:]]}"}"
+    if _load_shared; then
+        patterns=$(cs_brief_items "$RUN/brief.md" "Allowed commands" 2>/dev/null) || patterns=""
+    fi
+    while IFS= read -r pattern; do
+        [ -n "$pattern" ] || continue
+        if _pattern_matches "$pattern" "$cmd"; then
+            _ALLOWED="$pattern"
+            return 0
+        fi
+    done <<EOF
+$patterns
+EOF
+    return 1
+}
+
 # A command past CMD_LIMIT is denied unread, and one that names a never-list
-# item is denied. A wh call passes only in the bare shape.
+# item is denied. A wh call leaves the sandbox, so it passes only as one
+# wh <host> -- <command> that an ## Allowed commands pattern matches.
 _check_bash() {
     local trimmed
     [ -z "$CMD_LONG" ] \
@@ -218,8 +289,8 @@ _check_bash() {
     [ -n "$WH_CALL" ] || return 0
     trimmed="${CMD#"${CMD%%[![:space:]]*}"}"
     trimmed="${trimmed%"${trimmed##*[![:space:]]}"}"
-    if ! [[ $trimmed =~ $WH_BARE ]] || [[ $trimmed =~ $WH_UNSAFE ]]; then
-        _deny "$WH_DENIAL" "wh: not bare"
+    if ! [[ $trimmed =~ $WH_SHAPE ]] || ! _allowed; then
+        _deny "$WH_DENIAL" "wh: not allowed"
     fi
 }
 
