@@ -73,9 +73,11 @@ _load_shared() {
 # agent_id (empty in the main agent) and the rule that decided. A torn last
 # line is ended first, so it cannot swallow this record. Best effort, and only
 # after the answer is out: a decision stands whether or not it is logged. The
-# run's shell can write the inbox, so anything there but a regular file (a
-# fifo nobody reads would hold the append open until the hook is killed, and
-# a killed PreToolUse hook lets the call through) is left unwritten.
+# run's shell can write the inbox, so anything there but a regular file is
+# left unwritten; and _deny and _allow run the log in the background, with
+# stdin, stdout and stderr on /dev/null, so nothing it waits on (a fifo
+# swapped in after that check) can hold the hook after it answers: a killed
+# PreToolUse hook lets the call through.
 _log() {  # event, rule
     {
         _load_shared || return 0
@@ -104,7 +106,7 @@ _deny() {  # message, rule
         then {hookSpecificOutput: {hookEventName: $event, permissionDecision: "deny", permissionDecisionReason: $m}}
         else {hookSpecificOutput: {hookEventName: $event, decision: {behavior: "deny", message: $m}}} end' 2>/dev/null \
         || _deny_fixed
-    _log unattended_denied "$2"
+    _log unattended_denied "$2" < /dev/null > /dev/null 2>&1 &
     exit 0
 }
 _deny_fixed() {
@@ -117,7 +119,7 @@ _deny_fixed() {
 
 _allow() {  # rule
     printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}'
-    _log unattended_approved "$1"
+    _log unattended_approved "$1" < /dev/null > /dev/null 2>&1 &
     exit 0
 }
 
