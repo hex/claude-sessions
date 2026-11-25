@@ -770,6 +770,25 @@ _rotation_decline() {
     _rotation_declined || cs_append_inside "$QDECLINED_FILE" printf '%s\n' "$SESSION_ID" || true
 }
 
+# Give up a rotation that did not arm a handoff: this conversation is declined,
+# the rotation file goes, and the current task, which no turn has worked, is
+# handed out again unpopped. Returns only when that task's file is gone; the
+# drain then goes on as it does for any handed-out task removed mid-run.
+_rotation_give_up() {
+    local task
+    _rotation_decline
+    rm -f "$QROTATION_FILE"
+    [ -f "$QUEUE/$QCUR" ] || return 0
+    task=$(cat "$QUEUE/$QCUR" 2>/dev/null || true)
+    rm -f "$QDIR/failures"
+    _stop_block "cs task queue: the rotation did not run, so the run goes on in this conversation. Do this task now ($QLEN remaining). $QFAIL_HINT
+
+Task:
+$(_qtask_frame "$task")
+
+$RUN_MODE$SCOPE"
+}
+
 # The line the model ends its final message with when it could not complete a
 # task. A line of output rather than a file: an unattended drain cannot answer
 # the permission prompt a write under .cs/ raises. The line comes from the
@@ -978,6 +997,19 @@ $RUN_MODE$SCOPE"
                 if [ -n "$ROTATION_MARK" ] && [ -n "$CTX" ] && [ "$CTX" -ge "$ROTATION_MARK" ]; then
                     _rotation_decline
                 fi
+            elif _qreported_failed; then
+                # The model says the rotation failed.
+                _rotation_give_up
+            else
+                # No handoff armed: ask for it, twice. The third such Stop
+                # gives the rotation up, as does a count that cannot be
+                # written, which would otherwise ask for ever.
+                ROT_STOPS=$(_num_or "$ROT_STOPS" 0)
+                if [ "$ROT_STOPS" -lt 2 ] && cs_write_atomic "$QROTATION_FILE" \
+                    printf '%s\n%s\n%s\n' "$ROT_ID" "$ROT_NONCE" "$((ROT_STOPS + 1))"; then
+                    _stop_block "cs task queue: the rotation is waiting for its handoff. Arm the handoff, the rotate skill's last step, then end your turn."
+                fi
+                _rotation_give_up
             fi
         fi
         # The breakers run before the task that just ended is popped, the last
