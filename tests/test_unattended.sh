@@ -223,7 +223,9 @@ CASES
 }
 
 # The launch reads the folders again from the seed it takes, so a seed that
-# names one cs -spawn would refuse starts nothing and stays staged.
+# names one cs -spawn would refuse starts nothing, writes nothing and stays
+# staged; and the refusal's remedy, removing the seed and spawning again with
+# the folder fixed, starts the run over.
 test_launch_refuses_a_seed_whose_sandbox_folder_cs_spawn_refuses() {
     local seed="$CS_SESSIONS_ROOT/.spawn/base@feat.seed" err
     _deploy_rail_files
@@ -235,15 +237,18 @@ test_launch_refuses_a_seed_whose_sandbox_folder_cs_spawn_refuses() {
     while IFS='|' read -r item why; do
         awk -v item="$item" '$0 == "- ~/.npm" { print "- " item; next } { print }' "$TEST_TMPDIR/seed.orig" > "$seed"
         err=$(CS_SPAWN_TOKEN="$(sed -n 1p "$seed")" "$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on"; return 1; }
-        assert_eq "Error: the ## Sandbox folder '$item' in the seed's brief $why (seed kept; re-run cs -spawn --unattended with it fixed)" \
+        assert_eq "Error: the ## Sandbox folder '$item' in the seed's brief $why (seed kept; remove it with rm '$seed', then run cs -spawn --unattended again with it fixed)" \
             "$(printf '%s\n' "$err" | tail -1)" "the open names the folder $item" || return 1
         assert_file_exists "$seed" "the seed stays staged" || return 1
-        assert_not_exists "$(RUN)/settings.json" "no settings written" || return 1
+        assert_not_exists "$(RUN)" "no run folder written" || return 1
         assert_not_exists "$TEST_TMPDIR/claude-args" "claude never starts" || return 1
     done <<CASES
 ~/.claude|is $HOME/.claude, which the run's shell must not write; list a folder apart from it
 ~/.cache/*|has a wildcard (*, ? or [); name the folder without one
 CASES
+    rm "$seed"
+    _spawn_unattended base@feat "$TEST_TMPDIR/brief.md" > /dev/null 2>&1 || { echo "  cs -spawn --unattended after the refusal failed"; return 1; }
+    assert_file_exists "$seed" "the spawn after the refusal stages the run" || return 1
 }
 
 # A run folder left for the name would hand its old state to the new run:
