@@ -155,10 +155,11 @@ _opt="-(${_q}|[<>]&|${_c})*([[:space:]]+${_arg})?"
 # (wh, its host, --), never another --, which only ends a program's options.
 # Then what runs the command after it: an assignment, a redirect, a shell
 # keyword, or a program that runs the words after its own (env, nice, a
-# timeout, xargs, ssh, npx, eval and their kin), with any words of its own.
+# timeout, xargs, ssh, npx, eval and their kin), with any words of its own,
+# or command with no option but -p (command -v and -V only name a program).
 # Then a path to the program.
 _start="(^|[${_nl};&|(){}!\`\"']|[[:space:]]-(exec|execdir|ok|okdir)[[:space:]]|wh([[:space:]]+[^[:space:]]+)?[[:space:]]+--[[:space:]])[[:space:]]*"
-_runner="([^[:space:]]*/)?(env|command|builtin|exec|eval|nohup|time|nice|caffeinate|g?timeout|stdbuf|xargs|ssh|npx|bunx)([[:space:]]+${_w})*"
+_runner="([^[:space:]]*/)?((env|builtin|exec|eval|nohup|time|nice|caffeinate|g?timeout|stdbuf|xargs|ssh|npx|bunx)([[:space:]]+${_w})*|command([[:space:]]+-p)*)"
 _wrap="(([A-Za-z_][A-Za-z0-9_]*=(${_w})?|[0-9]*&?[<>]+&?[[:space:]]*${_w}|then|do|else|elif|if|while|until|${_runner})[[:space:]]+)*"
 _at="${_start}${_wrap}([^[:space:]]*/)?"
 _word_end='([^[:alnum:]_-]|$)'
@@ -193,7 +194,10 @@ NEVER_RULES+=("${_gh_api}(-[fF]|--field|--raw-field|--input)")
 _verb publish
 NEVER_RULES+=("${_at}(npm|pnpm|yarn([[:space:]]+npm)?)([[:space:]]+${_opt})*[[:space:]]+${_V}")
 NEVER_RULES+=("${_at}sudo([[:space:]]|$)")
-NEVER_RULES+=("${_at}((bash|sh|zsh|source|\.)([[:space:]]+-[^[:space:]]+)*[[:space:]]+)?([^[:space:]]*/)?install\.sh([^[:alnum:]_.-]|$)")
+# install.sh run as a program or by a shell, whose options may be any but a
+# cluster holding n (bash -n reads a script without running it); the class
+# leaves out both cases of n, since the rules match without regard to case.
+NEVER_RULES+=("${_at}((bash|sh|zsh|source|\.)([[:space:]]+(-[A-MO-Za-mo-z]+|--[^[:space:]]+|[-+]o[[:space:]]+[^[:space:]]+))*[[:space:]]+)?([^[:space:]]*/)?install\.sh([^[:alnum:]_.-]|$)")
 _verb '-(rm|remove)'
 NEVER_RULES+=("${_cs}${_V}")
 _verb -update
