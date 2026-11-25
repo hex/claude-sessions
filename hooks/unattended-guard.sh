@@ -198,13 +198,13 @@ _opt="-(${_q}|[<>]&|${_c})*([[:space:]]+${_arg})?"
 # argument.
 # Then what runs the command after it: an assignment, a redirect, a shell
 # keyword, or a program that runs the words after its own (env, nice, a
-# timeout, xargs, ssh, npx, eval and their kin), with any words of its own,
-# or command with no option holding v (command -v and -V only name a
-# program).
+# timeout, xargs, ssh, npx, eval, op, mise, uv, docker, git submodule
+# foreach and their kin), with any words of its own, or command with no
+# option holding v (command -v and -V only name a program).
 # Then a path to the program.
-_case_arm="(in|;;|;&)[[:space:]]+\\(?(${_q}|[^()${_nl};])*\\)"
+_case_arm="(in|;;|;&)[[:space:]]+\\(?[^()${_nl};]*\\)"
 _start="((^|[${_nl};&|({}!\`\"']|${_case_arm}|[[:space:]]-(exec|execdir|ok|okdir)[[:space:]]|wh([[:space:]]+[^[:space:]]+)?[[:space:]]+--[[:space:]])[[:space:]]*|\\))"
-_runner="([^[:space:]]*/)?((env|builtin|exec|eval|nohup|time|nice|caffeinate|g?timeout|stdbuf|xargs|ssh|npx|bunx)([[:space:]]+${_w})*|command([[:space:]]+-[^[:space:]vV]*)*)"
+_runner="([^[:space:]]*/)?((env|builtin|exec|eval|nohup|time|nice|caffeinate|g?timeout|stdbuf|xargs|ssh|npx|bunx|op|mise|uv|direnv|watch|flock|setsid|parallel|script|docker|corepack|pnpm)([[:space:]]+${_w})*|git([[:space:]]+${_w})*[[:space:]]+foreach([[:space:]]+-[^[:space:]]*)*|command([[:space:]]+-[^[:space:]vV]*)*)"
 _wrap="(([A-Za-z_][A-Za-z0-9_]*=(${_w})?|[0-9]*&?[<>]+&?[[:space:]]*${_w}|then|do|else|elif|if|while|until|${_runner})[[:space:]]+)*"
 _at="${_start}${_wrap}([^[:space:]]*/)?"
 _word_end='([^[:alnum:]_-]|$)'
@@ -214,10 +214,13 @@ _verb() { _V="(\"$1\"|'$1'|$1)${_word_end}"; }
 # other, which takes none, so the word after it is git's command (git
 # --no-pager stash push pushes nothing).
 _gopt="((-C|-c|--git-dir|--work-tree|--namespace|--super-prefix|--config-env|--attr-source)[[:space:]]+${_arg}|-(${_q}|[<>]&|${_c})*)"
-_gh_verbs='(create|merge|close|reopen|edit|delete|comment|review|ready|lock|unlock|pin|unpin|transfer|archive|unarchive|rename|fork|sync|upload|set|add|remove|enable|disable|run|rerun|cancel|revert|develop|update-branch)'
+_gh_verbs='(create|merge|close|reopen|edit|delete|delete-asset|comment|review|ready|lock|unlock|pin|unpin|transfer|archive|unarchive|rename|fork|sync|upload|set|add|remove|enable|disable|run|rerun|cancel|revert|develop|update-branch|clone|copy|link|unlink|mark-template|item-add|item-create|item-edit|item-delete|item-archive|field-create|field-delete)'
 _gh="${_at}gh([[:space:]]+${_opt})*[[:space:]]+"
 _gh_api="${_gh}api([[:space:]]+${_w})*[[:space:]]+"
-_cs="${_at}cs([[:space:]]+${_w})*[[:space:]]+"
+# cs, perhaps run by a shell as the script it is (bash bin/cs).
+_cs="${_at}((ba|z)?sh([[:space:]]+-[^[:space:]]*)*[[:space:]]+([^[:space:]]*/)?)?cs([[:space:]]+${_w})*[[:space:]]+"
+# A shell, for install.sh fed to one.
+_shell="((ba|z|da|k)?sh|source|\\.)"
 
 # The never list, by command text: what the run must not do with nobody to
 # approve it, wherever the command runs, wh's host included. Each rule's name
@@ -230,19 +233,22 @@ NEVER_NAMES=(
     "npm publish"
     "sudo"
     "install.sh"
+    "install.sh"
+    "install.sh"
+    "install.sh"
     "cs -rm"
     "cs -update"
     "cs -msg"
 )
 _verb push
-NEVER_RULES=("${_at}git([[:space:]]+${_gopt})*[[:space:]]+(subtree([[:space:]]+${_w})*[[:space:]]+)?${_V}")
+NEVER_RULES=("${_at}(jj([[:space:]]+${_opt})*[[:space:]]+)?git([[:space:]]+${_gopt})*[[:space:]]+((subtree|lfs)([[:space:]]+${_w})*[[:space:]]+)?${_V}")
 _verb "$_gh_verbs"
 NEVER_RULES+=("${_gh}${_arg}([[:space:]]+${_opt})*([[:space:]]+${_arg}([[:space:]]+${_opt})*)?[[:space:]]+${_V}")
 NEVER_RULES+=("${_gh_api}(-X|--method)[[:space:]=]*[\"']?(POST|PUT|PATCH|DELETE)")
 NEVER_RULES+=("${_gh_api}(-[fF]|--field|--raw-field|--input)")
 _verb publish
-NEVER_RULES+=("${_at}(npm|pnpm|yarn([[:space:]]+npm)?)([[:space:]]+${_opt})*[[:space:]]+${_V}")
-NEVER_RULES+=("${_at}sudo([[:space:]]|$)")
+NEVER_RULES+=("${_at}((npm|pnpm|bun|yarn|changeset)([[:space:]]+${_opt})*[[:space:]]+)+${_V}")
+NEVER_RULES+=("${_at}(sudo|doas)([[:space:]]|$)")
 # install.sh run as a program or by a shell, each option perhaps followed by
 # its argument. bash or sh with -n as its one option reads the script without
 # running it, so that alone passes: the first option is not -n, or -n has
@@ -251,6 +257,11 @@ NEVER_RULES+=("${_at}sudo([[:space:]]|$)")
 _opt_sh="[-+][^[:space:]]*([[:space:]]+[^-+[:space:]][^[:space:]]*)?"
 _not_n="(\+[^[:space:]]*|-|-[^n[:space:]][^[:space:]]*|-n[^[:space:]]+)([[:space:]]+[^-+[:space:]][^[:space:]]*)?"
 NEVER_RULES+=("${_at}(((zsh|source|\.)([[:space:]]+${_opt_sh})*|(bash|sh)([[:space:]]+-n([[:space:]]+${_opt_sh})+|[[:space:]]+${_not_n}([[:space:]]+${_opt_sh})*)?)[[:space:]]+)?([^[:space:]]*/)?install\.sh([^[:alnum:]_.-]|$)")
+# install.sh fed to a shell: on its stdin, through a process substitution, as
+# a leading redirect, or through a pipe, however many stages long.
+NEVER_RULES+=("${_at}${_shell}([[:space:]]+${_w})*[[:space:]]*<[[:space:]]*(\([^)]*)?([^[:space:]]*/)?install\.sh([^[:alnum:]_.-]|$)")
+NEVER_RULES+=("${_start}<[[:space:]]*([^[:space:]]*/)?install\.sh[[:space:]]+${_wrap}([^[:space:]]*/)?${_shell}([[:space:]]|$)")
+NEVER_RULES+=("install\.sh[^${_nl};&]*\|[[:space:]]*${_wrap}([^[:space:]]*/)?${_shell}([[:space:]]|$)")
 # The whole command a read of install.sh by bash -n or sh -n behind time,
 # whose words the rule above would take for those of a program that runs
 # the next: that rule does not apply to it.
