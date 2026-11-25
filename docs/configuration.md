@@ -314,6 +314,13 @@ export CS_QUEUE_MAX_FAILURES="5"
 export CS_QUEUE_MAX_CTX="85"
 export CS_QUEUE_MAX_5H="85"
 
+# Queue rotation: a queue run whose context reaches CS_ROTATE_FORCE_CTX rotates
+# the conversation between two tasks rather than stop at CS_QUEUE_MAX_CTX. This
+# is how many seconds it waits for the /clear before it goes on in the same
+# conversation. The /clear's countdown lasts 20 seconds, so a deadline that
+# short ends every rotation before its /clear.
+export CS_ROTATE_DEADLINE="180"   # this is the default
+
 # Mail wakes: how many a turn boundary may fire between user prompts,
 # and the switch that silences them entirely (see hooks.md)
 export CS_MAIL_WAKE_MAX="5"   # this is the default
@@ -523,6 +530,7 @@ stays with its session.
 | `CS_BAND_BARS` | a whole number of 1 to 3 digits | 10 | by your next prompt |
 | `CS_NO_ROTATION_WAKE` | `1` (on) or `0` (off) | off | at the next `/clear` or launch |
 | `CS_ROTATION_KICK_DELAY` | seconds, 1 to 7 digits | 2 | at the next rotation |
+| `CS_ROTATE_DEADLINE` | seconds, 1 to 7 digits | 180 | at the next rotation |
 | `CS_REWRITE_PROVIDER` | `claude`, `claude-api`, `openai`, `openai-api`, `gemini`, `gemini-api`, `grok`, `xai` | claude | at the next ctrl+g |
 | `CS_REWRITE_MODEL` | letters, digits and `. _ : / -`, starting with a letter or digit, at most 128 characters | per provider | at the next ctrl+g |
 | `CS_REWRITE_TIMEOUT` | seconds, 1 to 7 digits | 25 | at the next ctrl+g |
