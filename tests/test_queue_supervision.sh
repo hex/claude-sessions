@@ -1094,28 +1094,31 @@ task three" "$(cat "$q/queue.done")" "every task is logged done exactly once" ||
     assert_eq "0" "$(_rot_timers "$nonce")" "no timer outlives its deadline" || return 1
 }
 
-# A fresh conversation already at the mark gains nothing from rotating again.
-test_fresh_conversation_over_the_mark_is_declined() {
-    _rot_session "r1d"
-    local q="$CLAUDE_SESSION_META_DIR/local" out
-    _rot_start "task one" "task two" "task three" || return 1
-    _rot_passed
-    printf '82\n' > "$q/context-pct"
-    out=$(_rot_stop "$ROT_B") || return 1
-    assert_output_contains "$out" "cs task queue: next task (1 remaining)" "declined at 82%: the drain goes on" || return 1
-    assert_eq "$ROT_B" "$(cat "$q/rotation-declined")" "the fresh conversation is declined" || return 1
-    assert_not_exists "$q/rotation" "no second rotation" || return 1
+# A fresh conversation that ends its first task at or over the mark is not
+# declined: its task is logged done once and it rotates before the next, as
+# any conversation does, past the context breaker too.
+test_fresh_conversation_over_the_mark_rotates_again() {
+    local pct q out
+    for pct in 82 90; do
+        _rot_session "r1o$pct"
+        q="$CLAUDE_SESSION_META_DIR/local"
+        _rot_start "task one" "task two" "task three" || return 1
+        _rot_passed
+        printf '%s\n' "$pct" > "$q/context-pct"
+        out=$(_rot_stop "$ROT_B") || return 1
+        assert_eq "block" "$(printf '%s' "$out" | jq -r '.decision')" "$pct%: the Stop is blocked" || return 1
+        assert_output_contains "$out" "Run the rotate skill now" "$pct%: the fresh conversation is asked to rotate" || return 1
+        assert_output_contains "$out" "task three" "$pct%: the handoff is to name the third task" || return 1
+        assert_not_exists "$q/rotation-declined" "$pct%: the fresh conversation is not declined" || return 1
+        assert_eq "$ROT_B
 
-    _rot_session "r1p"
-    q="$CLAUDE_SESSION_META_DIR/local"
-    _rot_start "task one" "task two" "task three" || return 1
-    _rot_passed
-    printf '90\n' > "$q/context-pct"
-    out=$(_rot_stop "$ROT_B") || return 1
-    assert_output_contains "$out" "circuit breaker tripped — context at 90 (threshold 85)" "declined at 90%: the context breaker parks" || return 1
-    assert_eq "$ROT_B" "$(cat "$q/rotation-declined")" "the fresh conversation is declined" || return 1
-    assert_eq "task one
-task two" "$(cat "$q/queue.done")" "the task it worked is logged done before the park" || return 1
+0" "$(cat "$q/rotation")" "$pct%: the rotation is the fresh conversation's" || return 1
+        assert_eq "$ROT_B" "$(cat "$q/cs.forced")" "$pct%: cs.forced names the fresh conversation" || return 1
+        assert_eq "task one
+task two" "$(cat "$q/queue.done")" "$pct%: the task it worked is logged done once" || return 1
+        assert_eq "0000000003-seed" "$(cat "$q/queue.current")" "$pct%: the third task is current" || return 1
+        assert_eq "draining" "$(cat "$q/queue.state")" "$pct%: the drain goes on" || return 1
+    done
 }
 
 # Another conversation's Stop while no Stop has passed on an armed handoff: the
@@ -1168,7 +1171,7 @@ test_rotation_stop_without_a_conversation_id_is_the_rotating_ones() {
 
 run_test test_fresh_conversation_pops_the_task_it_worked_once
 run_test test_rotation_stop_without_a_conversation_id_is_the_rotating_ones
-run_test test_fresh_conversation_over_the_mark_is_declined
+run_test test_fresh_conversation_over_the_mark_rotates_again
 run_test test_other_conversation_before_the_rotation_passed_gets_the_task_again
 
 # The rotating conversation ends a turn with no handoff armed: asked twice to
