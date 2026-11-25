@@ -11835,7 +11835,8 @@ EOF
 # folder and the session directory;
 # and the sandbox, which keeps the run's shell off GitHub and every host
 # ## Sandbox does not list, lets it write the folders ## Sandbox lists (~
-# expanded), and lets one bare `wh <host> -- <command>` call out.
+# expanded), and lets a wh call out, which the guard admits only as one bare
+# `wh <host> -- <command>` an ## Allowed commands pattern matches.
 _unattended_write_settings() {  # run_dir, session_dir
     local guard="$HOOKS_DEPLOY_DIR/unattended-guard.sh" items item hosts="" folders=""
     items=$(cs_brief_items "$1/brief.md" Sandbox) || return 1

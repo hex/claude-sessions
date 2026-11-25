@@ -363,8 +363,8 @@ test_launch_queues_the_goal_then_each_base_task() {
 
 # The settings name the guard on the three events it answers, with the run
 # and the session it guards, and the sandbox: GitHub denied, the brief's
-# hosts allowed and nothing else, its folders writable, and one bare wh call
-# let out.
+# hosts allowed and nothing else, its folders writable, and wh calls let
+# out.
 test_shipped_settings_hold_the_guard_and_the_sandbox() {
     local out run wt guard expected
     _deploy_rail_files
