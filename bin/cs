@@ -11680,12 +11680,16 @@ _unattended_physical_path() {  # absolute path
 # sessions root (the run's own folder is there), the deployed hooks and
 # ~/.claude, so a folder that is one of them, holds one or lies inside one is
 # refused, compared through links and without regard to case (the Mac's file
-# system ignores it); and a .. component, whose meaning a link can change.
+# system ignores it); and a .. component, whose meaning a link can change, or
+# a wildcard, which the sandbox could read as a pattern over any of them.
 _unattended_sandbox_folder_refusal() {  # item
     local folder="$1" root f r
     case "$folder" in \~/*) folder="$HOME/${folder#\~/}" ;; esac
     case "/$folder/" in
         */../*) printf 'has a .. component; name the folder without one\n'; return 0 ;;
+    esac
+    case "$folder" in
+        *[*?[]*) printf 'has a wildcard (*, ? or [); name the folder without one\n'; return 0 ;;
     esac
     f=$(_unattended_physical_path "$folder") \
         || { printf 'cannot be resolved; name a folder cs can enter\n'; return 0; }
