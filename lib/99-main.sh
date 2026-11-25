@@ -524,6 +524,8 @@ main() {
             || error "--resume cannot be used with --remote: a served session never asks whether to resume."
         [ -z "$merge_feature" ] \
             || error "-finish cannot be used with --remote: remote-control takes no prompt to run /finish with."
+        ! _unattended_rails_on "$session_name" \
+            || error "cs $session_name --remote: an unattended run is going in this session, and remote-control would serve it without the run's rails. Open it with cs $session_name."
         # Set only on the command _remote_open_window gives the server's tmux
         # window, and kept from everything this run starts.
         remote_in_window="${CS_REMOTE_WINDOW:-}"

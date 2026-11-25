@@ -43,6 +43,46 @@ _unattended_state() {  # name
     printf '%s\n' "${s%%[[:space:]]*}"
 }
 
+# Whether the rails are on for session <name>: its run is running or
+# verifying. An unreadable state reads as off, as the run's Stop hook reads it
+# as parked.
+_unattended_rails_on() {  # name
+    case "$(_unattended_state "$1")" in
+        running|verifying) return 0 ;;
+    esac
+    return 1
+}
+
+# The rails of session <name>'s run, added to _CS_CLAUDE_ARGS
+# (_claude_launch_args), with Claude Code's Stop-block cap raised in the
+# environment, while the rails are on. --disallowedTools takes every word up to
+# the next option, so an option always follows it. A rail file that is gone
+# stops the launch: claude would start in bypassPermissions with no guard.
+_unattended_add_rails() {  # name
+    local run state file
+    _unattended_rails_on "$1" || return 0
+    run=$(_unattended_run_dir "$1")
+    state=$(_unattended_state "$1")
+    for file in "$run/settings.json" "$HOOKS_DEPLOY_DIR/unattended-guard.sh" "$HOOKS_DEPLOY_DIR/unattended-policy.md"; do
+        [ -f "$file" ] \
+            || error "$1: the unattended run is $state, and its file $file is missing, so claude would start without the run's rails. Restore it, or write parked into $run/state to end the run, then reopen."
+    done
+    _CS_CLAUDE_ARGS+=(--permission-mode bypassPermissions --settings "$run/settings.json" --strict-mcp-config
+        --disallowedTools AskUserQuestion --append-system-prompt-file "$HOOKS_DEPLOY_DIR/unattended-policy.md")
+    export CLAUDE_CODE_STOP_HOOK_BLOCK_CAP=50
+}
+
+# Whether session directory <dir> keeps its files in a vault: a vault record
+# in .cs/local, or a link cs -encrypt makes into the vault.
+_unattended_session_encrypted() {  # session_dir
+    local sub
+    [ ! -f "$1/.cs/local/vault" ] || return 0
+    for sub in $CS_VAULT_LINKS; do
+        [ ! -L "$1/.cs/$sub" ] || return 0
+    done
+    return 1
+}
+
 # The kind of one ## Sandbox item: "folder" for /path or ~/path, "host" for
 # example.com or *.example.com. Fails on anything else.
 _unattended_sandbox_kind() {  # item
@@ -95,18 +135,14 @@ _seed_is_unattended() {  # seed
 # session, where the vault does not reach; and another run of the base that
 # is running, verifying, or staged and not opened yet.
 _unattended_spawn_precheck() {  # name
-    local name="$1" base="${1%%@*}" run dir sub other seed
+    local name="$1" base="${1%%@*}" run dir other seed
     run=$(_unattended_run_dir "$name")
     if [ -e "$run" ] || [ -L "$run" ]; then
         error "cs -spawn --unattended: $name has a run folder left over at $run; remove it (cs -rm $name removes it with the session), then spawn again"
     fi
     for dir in "$base" "$name"; do
-        [ ! -f "$SESSIONS_ROOT/$dir/.cs/local/vault" ] \
+        ! _unattended_session_encrypted "$SESSIONS_ROOT/$dir" \
             || error "cs -spawn --unattended: $dir is encrypted, and an unattended run keeps its files outside the session, where the vault does not reach"
-        for sub in $CS_VAULT_LINKS; do
-            [ ! -L "$SESSIONS_ROOT/$dir/.cs/$sub" ] \
-                || error "cs -spawn --unattended: $dir is encrypted, and an unattended run keeps its files outside the session, where the vault does not reach"
-        done
     done
     for other in "$SESSIONS_ROOT/.unattended/$base@"*; do
         [ -d "$other" ] || continue
@@ -123,4 +159,99 @@ _unattended_spawn_precheck() {  # name
             error "cs -spawn --unattended: $base already has an unattended run going, ${other%.seed}; one run per base at a time"
         fi
     done
+}
+
+# The queue item for a run's goal, queued before the brief's ## Tasks.
+# shellcheck disable=SC2034  # read by the seed consumer in lib/75-launch.sh
+UNATTENDED_GOAL_ITEM='Work the goal in .cs/brief.md until every item under its ## Done when holds.'
+
+# Refuse to take an unattended seed for session <name> that this open could
+# not guard, before anything is written: the guard or the policy not
+# deployed, an encrypted session, or a run already recorded for the name.
+_unattended_launch_precheck() {  # name, session_dir
+    local run
+    [ -f "$HOOKS_DEPLOY_DIR/unattended-guard.sh" ] \
+        || error "$1: the spawn seed starts an unattended run, and its guard is not deployed at $HOOKS_DEPLOY_DIR/unattended-guard.sh; run install.sh, then reopen (seed kept)"
+    [ -f "$HOOKS_DEPLOY_DIR/unattended-policy.md" ] \
+        || error "$1: the spawn seed starts an unattended run, and its policy is not deployed at $HOOKS_DEPLOY_DIR/unattended-policy.md; run install.sh, then reopen (seed kept)"
+    ! _unattended_session_encrypted "$2" \
+        || error "$1: the spawn seed starts an unattended run, and the session is encrypted; the run keeps its files outside the session, where the vault does not reach (seed kept)"
+    run=$(_unattended_run_dir "$1")
+    [ ! -e "$run/state" ] \
+        || error "$1: the spawn seed starts an unattended run, and $run already records one; remove that folder, then reopen (seed kept)"
+}
+
+# Write run/settings.json from run/brief.md: the guard on PreToolUse for the
+# tools that write (Bash, Write, Edit), on every PermissionRequest and on every
+# PostToolUse, each told its role, the run folder and the session directory;
+# and the sandbox, which keeps the run's shell off GitHub and every host
+# ## Sandbox does not list, lets it write the folders ## Sandbox lists (~
+# expanded), and lets one bare `wh <host> -- <command>` call out.
+_unattended_write_settings() {  # run_dir, session_dir
+    local guard="$HOOKS_DEPLOY_DIR/unattended-guard.sh" items item hosts="" folders=""
+    items=$(cs_brief_items "$1/brief.md" Sandbox) || return 1
+    while IFS= read -r item; do
+        [ -n "$item" ] || continue
+        case "$(_unattended_sandbox_kind "$item")" in
+            host) hosts="$hosts$item
+" ;;
+            folder)
+                case "$item" in \~/*) item="$HOME/${item#\~/}" ;; esac
+                folders="$folders$item
+" ;;
+            *) error "the ## Sandbox item '$item' in the seed's brief is neither a host (example.com, *.example.com) nor a folder (/path, ~/path) (seed kept; re-run cs -spawn --unattended with it fixed)" ;;
+        esac
+    done <<EOF
+$items
+EOF
+    cs_write_atomic "$1/settings.json" jq -n \
+        --arg pre "$(_sq "$guard") pre $(_sq "$1") $(_sq "$2")" \
+        --arg perm "$(_sq "$guard") perm $(_sq "$1") $(_sq "$2")" \
+        --arg post "$(_sq "$guard") post $(_sq "$1") $(_sq "$2")" \
+        --arg hosts "$hosts" --arg folders "$folders" '
+        def lines: split("\n") | map(select(length > 0));
+        def hook($matcher; $command; $timeout):
+            [{matcher: $matcher, hooks: [{type: "command", command: $command, timeout: $timeout}]}];
+        {
+            hooks: {
+                PreToolUse: hook("Bash|Write|Edit"; $pre; 10),
+                PermissionRequest: hook(""; $perm; 10),
+                PostToolUse: hook(""; $post; 5)
+            },
+            sandbox: {
+                enabled: true,
+                failIfUnavailable: true,
+                allowUnsandboxedCommands: false,
+                autoAllowBashIfSandboxed: true,
+                excludedCommands: ["wh *"],
+                network: {
+                    strictAllowlist: true,
+                    allowedDomains: ($hosts | lines),
+                    deniedDomains: ["github.com", "*.github.com"]
+                },
+                filesystem: {allowWrite: ($folders | lines)}
+            }
+        }'
+}
+
+# Write the run's files for session <name> from the claimed seed, all but
+# state, which the launch writes once the run's items are queued: run/brief.md
+# (the seed's brief from the line after <mark>), run/settings.json, start-sha
+# (HEAD now) and the notes folder in <files_dir>. Each write replaces what an
+# earlier open of the same seed left before it failed, so a retry converges.
+_unattended_write_run() {  # name, session_dir, claim, mark, files_dir
+    local run sha
+    run=$(_unattended_run_dir "$1")
+    mkdir -p "$run" \
+        || error "could not make the run folder $run (seed kept; re-open the session to retry)"
+    cs_write_atomic "$run/brief.md" tail -n +"$(($4 + 1))" "$3" \
+        || error "could not write the run's brief to $run/brief.md (seed kept; re-open the session to retry)"
+    _unattended_write_settings "$run" "$2" \
+        || error "could not write the run's settings to $run/settings.json (seed kept; re-open the session to retry)"
+    sha=$(git -C "$2" rev-parse HEAD 2>/dev/null) \
+        || error "could not read HEAD in $2 for the run's start-sha (seed kept; re-open the session to retry)"
+    cs_write_atomic "$run/start-sha" printf '%s\n' "$sha" \
+        || error "could not write the run's start-sha to $run/start-sha (seed kept; re-open the session to retry)"
+    cs_mkdir_inside "$5/unattended/notes" \
+        || error "could not make the run's notes folder $5/unattended/notes (seed kept; re-open the session to retry)"
 }

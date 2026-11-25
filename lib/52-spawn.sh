@@ -71,6 +71,22 @@ _spawn_put_back_claim() {
     return 0
 }
 
+# Stop an open that cannot finish taking a seed, with <why>, after taking
+# back the task files it queued from it, so the seed put back is the only copy
+# of its tasks. A take-back that fails names every file left, for the person
+# to remove before a retry queues them again.
+_spawn_take_back_queued() {  # why, queued task files...
+    local why="$1" f left=()
+    shift
+    for f in "$@"; do
+        rm -f "$f" 2>/dev/null && [ ! -e "$f" ] || left+=("$f")
+    done
+    if [ "${#left[@]}" -gt 0 ]; then
+        error "$why, and ${#left[@]} task(s) this open queued before it could not be taken back: ${left[*]}. Remove them before re-opening the session, or the retry queues them again (seed kept)"
+    fi
+    error "$why (seed kept; the $# task(s) this open queued before it were taken back)"
+}
+
 # Delete any staged or stale seed and brief for a name. Called when the
 # session is deleted: a leftover seed would block re-spawning the name and arm
 # a future same-name session with dead tasks and a dead brief.

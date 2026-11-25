@@ -9027,8 +9027,9 @@ _exec_fresh_rebind() {
     local launch_prompt="${merge_kick:-${spawn_kick:-${handoff_arg:-$color_arg}}}"
     export CS_CLAUDE_SESSION_ID="$new_uuid"
     [ -z "$old_uuid" ] || export CS_FRESH_REBIND=1
+    _claude_launch_args "$session_name" "$launch_prompt" --name "$(cs_claude_name "$session_name")" --session-id "$new_uuid"
     # shellcheck disable=SC2086
-    exec $CLAUDE_CODE_BIN --name "$(cs_claude_name "$session_name")" --session-id "$new_uuid" ${launch_prompt:+"$launch_prompt"}
+    exec $CLAUDE_CODE_BIN "${_CS_CLAUDE_ARGS[@]}"
 }
 
 # Resolve a SPECIFIC session's actor slug from its own dir, bypassing $CS_ACTOR
@@ -11273,6 +11274,22 @@ _spawn_put_back_claim() {
     return 0
 }
 
+# Stop an open that cannot finish taking a seed, with <why>, after taking
+# back the task files it queued from it, so the seed put back is the only copy
+# of its tasks. A take-back that fails names every file left, for the person
+# to remove before a retry queues them again.
+_spawn_take_back_queued() {  # why, queued task files...
+    local why="$1" f left=()
+    shift
+    for f in "$@"; do
+        rm -f "$f" 2>/dev/null && [ ! -e "$f" ] || left+=("$f")
+    done
+    if [ "${#left[@]}" -gt 0 ]; then
+        error "$why, and ${#left[@]} task(s) this open queued before it could not be taken back: ${left[*]}. Remove them before re-opening the session, or the retry queues them again (seed kept)"
+    fi
+    error "$why (seed kept; the $# task(s) this open queued before it were taken back)"
+}
+
 # Delete any staged or stale seed and brief for a name. Called when the
 # session is deleted: a leftover seed would block re-spawning the name and arm
 # a future same-name session with dead tasks and a dead brief.
@@ -11569,6 +11586,46 @@ _unattended_state() {  # name
     printf '%s\n' "${s%%[[:space:]]*}"
 }
 
+# Whether the rails are on for session <name>: its run is running or
+# verifying. An unreadable state reads as off, as the run's Stop hook reads it
+# as parked.
+_unattended_rails_on() {  # name
+    case "$(_unattended_state "$1")" in
+        running|verifying) return 0 ;;
+    esac
+    return 1
+}
+
+# The rails of session <name>'s run, added to _CS_CLAUDE_ARGS
+# (_claude_launch_args), with Claude Code's Stop-block cap raised in the
+# environment, while the rails are on. --disallowedTools takes every word up to
+# the next option, so an option always follows it. A rail file that is gone
+# stops the launch: claude would start in bypassPermissions with no guard.
+_unattended_add_rails() {  # name
+    local run state file
+    _unattended_rails_on "$1" || return 0
+    run=$(_unattended_run_dir "$1")
+    state=$(_unattended_state "$1")
+    for file in "$run/settings.json" "$HOOKS_DEPLOY_DIR/unattended-guard.sh" "$HOOKS_DEPLOY_DIR/unattended-policy.md"; do
+        [ -f "$file" ] \
+            || error "$1: the unattended run is $state, and its file $file is missing, so claude would start without the run's rails. Restore it, or write parked into $run/state to end the run, then reopen."
+    done
+    _CS_CLAUDE_ARGS+=(--permission-mode bypassPermissions --settings "$run/settings.json" --strict-mcp-config
+        --disallowedTools AskUserQuestion --append-system-prompt-file "$HOOKS_DEPLOY_DIR/unattended-policy.md")
+    export CLAUDE_CODE_STOP_HOOK_BLOCK_CAP=50
+}
+
+# Whether session directory <dir> keeps its files in a vault: a vault record
+# in .cs/local, or a link cs -encrypt makes into the vault.
+_unattended_session_encrypted() {  # session_dir
+    local sub
+    [ ! -f "$1/.cs/local/vault" ] || return 0
+    for sub in $CS_VAULT_LINKS; do
+        [ ! -L "$1/.cs/$sub" ] || return 0
+    done
+    return 1
+}
+
 # The kind of one ## Sandbox item: "folder" for /path or ~/path, "host" for
 # example.com or *.example.com. Fails on anything else.
 _unattended_sandbox_kind() {  # item
@@ -11621,18 +11678,14 @@ _seed_is_unattended() {  # seed
 # session, where the vault does not reach; and another run of the base that
 # is running, verifying, or staged and not opened yet.
 _unattended_spawn_precheck() {  # name
-    local name="$1" base="${1%%@*}" run dir sub other seed
+    local name="$1" base="${1%%@*}" run dir other seed
     run=$(_unattended_run_dir "$name")
     if [ -e "$run" ] || [ -L "$run" ]; then
         error "cs -spawn --unattended: $name has a run folder left over at $run; remove it (cs -rm $name removes it with the session), then spawn again"
     fi
     for dir in "$base" "$name"; do
-        [ ! -f "$SESSIONS_ROOT/$dir/.cs/local/vault" ] \
+        ! _unattended_session_encrypted "$SESSIONS_ROOT/$dir" \
             || error "cs -spawn --unattended: $dir is encrypted, and an unattended run keeps its files outside the session, where the vault does not reach"
-        for sub in $CS_VAULT_LINKS; do
-            [ ! -L "$SESSIONS_ROOT/$dir/.cs/$sub" ] \
-                || error "cs -spawn --unattended: $dir is encrypted, and an unattended run keeps its files outside the session, where the vault does not reach"
-        done
     done
     for other in "$SESSIONS_ROOT/.unattended/$base@"*; do
         [ -d "$other" ] || continue
@@ -11649,6 +11702,101 @@ _unattended_spawn_precheck() {  # name
             error "cs -spawn --unattended: $base already has an unattended run going, ${other%.seed}; one run per base at a time"
         fi
     done
+}
+
+# The queue item for a run's goal, queued before the brief's ## Tasks.
+# shellcheck disable=SC2034  # read by the seed consumer in lib/75-launch.sh
+UNATTENDED_GOAL_ITEM='Work the goal in .cs/brief.md until every item under its ## Done when holds.'
+
+# Refuse to take an unattended seed for session <name> that this open could
+# not guard, before anything is written: the guard or the policy not
+# deployed, an encrypted session, or a run already recorded for the name.
+_unattended_launch_precheck() {  # name, session_dir
+    local run
+    [ -f "$HOOKS_DEPLOY_DIR/unattended-guard.sh" ] \
+        || error "$1: the spawn seed starts an unattended run, and its guard is not deployed at $HOOKS_DEPLOY_DIR/unattended-guard.sh; run install.sh, then reopen (seed kept)"
+    [ -f "$HOOKS_DEPLOY_DIR/unattended-policy.md" ] \
+        || error "$1: the spawn seed starts an unattended run, and its policy is not deployed at $HOOKS_DEPLOY_DIR/unattended-policy.md; run install.sh, then reopen (seed kept)"
+    ! _unattended_session_encrypted "$2" \
+        || error "$1: the spawn seed starts an unattended run, and the session is encrypted; the run keeps its files outside the session, where the vault does not reach (seed kept)"
+    run=$(_unattended_run_dir "$1")
+    [ ! -e "$run/state" ] \
+        || error "$1: the spawn seed starts an unattended run, and $run already records one; remove that folder, then reopen (seed kept)"
+}
+
+# Write run/settings.json from run/brief.md: the guard on PreToolUse for the
+# tools that write (Bash, Write, Edit), on every PermissionRequest and on every
+# PostToolUse, each told its role, the run folder and the session directory;
+# and the sandbox, which keeps the run's shell off GitHub and every host
+# ## Sandbox does not list, lets it write the folders ## Sandbox lists (~
+# expanded), and lets one bare `wh <host> -- <command>` call out.
+_unattended_write_settings() {  # run_dir, session_dir
+    local guard="$HOOKS_DEPLOY_DIR/unattended-guard.sh" items item hosts="" folders=""
+    items=$(cs_brief_items "$1/brief.md" Sandbox) || return 1
+    while IFS= read -r item; do
+        [ -n "$item" ] || continue
+        case "$(_unattended_sandbox_kind "$item")" in
+            host) hosts="$hosts$item
+" ;;
+            folder)
+                case "$item" in \~/*) item="$HOME/${item#\~/}" ;; esac
+                folders="$folders$item
+" ;;
+            *) error "the ## Sandbox item '$item' in the seed's brief is neither a host (example.com, *.example.com) nor a folder (/path, ~/path) (seed kept; re-run cs -spawn --unattended with it fixed)" ;;
+        esac
+    done <<EOF
+$items
+EOF
+    cs_write_atomic "$1/settings.json" jq -n \
+        --arg pre "$(_sq "$guard") pre $(_sq "$1") $(_sq "$2")" \
+        --arg perm "$(_sq "$guard") perm $(_sq "$1") $(_sq "$2")" \
+        --arg post "$(_sq "$guard") post $(_sq "$1") $(_sq "$2")" \
+        --arg hosts "$hosts" --arg folders "$folders" '
+        def lines: split("\n") | map(select(length > 0));
+        def hook($matcher; $command; $timeout):
+            [{matcher: $matcher, hooks: [{type: "command", command: $command, timeout: $timeout}]}];
+        {
+            hooks: {
+                PreToolUse: hook("Bash|Write|Edit"; $pre; 10),
+                PermissionRequest: hook(""; $perm; 10),
+                PostToolUse: hook(""; $post; 5)
+            },
+            sandbox: {
+                enabled: true,
+                failIfUnavailable: true,
+                allowUnsandboxedCommands: false,
+                autoAllowBashIfSandboxed: true,
+                excludedCommands: ["wh *"],
+                network: {
+                    strictAllowlist: true,
+                    allowedDomains: ($hosts | lines),
+                    deniedDomains: ["github.com", "*.github.com"]
+                },
+                filesystem: {allowWrite: ($folders | lines)}
+            }
+        }'
+}
+
+# Write the run's files for session <name> from the claimed seed, all but
+# state, which the launch writes once the run's items are queued: run/brief.md
+# (the seed's brief from the line after <mark>), run/settings.json, start-sha
+# (HEAD now) and the notes folder in <files_dir>. Each write replaces what an
+# earlier open of the same seed left before it failed, so a retry converges.
+_unattended_write_run() {  # name, session_dir, claim, mark, files_dir
+    local run sha
+    run=$(_unattended_run_dir "$1")
+    mkdir -p "$run" \
+        || error "could not make the run folder $run (seed kept; re-open the session to retry)"
+    cs_write_atomic "$run/brief.md" tail -n +"$(($4 + 1))" "$3" \
+        || error "could not write the run's brief to $run/brief.md (seed kept; re-open the session to retry)"
+    _unattended_write_settings "$run" "$2" \
+        || error "could not write the run's settings to $run/settings.json (seed kept; re-open the session to retry)"
+    sha=$(git -C "$2" rev-parse HEAD 2>/dev/null) \
+        || error "could not read HEAD in $2 for the run's start-sha (seed kept; re-open the session to retry)"
+    cs_write_atomic "$run/start-sha" printf '%s\n' "$sha" \
+        || error "could not write the run's start-sha to $run/start-sha (seed kept; re-open the session to retry)"
+    cs_mkdir_inside "$5/unattended/notes" \
+        || error "could not make the run's notes folder $5/unattended/notes (seed kept; re-open the session to retry)"
 }
 # Bounds render cost, not corruption: delivery is per-message-atomic, so a
 # large body can tear nothing. Raised from 4096 only once BOTH shared-file
@@ -17948,7 +18096,7 @@ launch_claude_code() {
             # _queue_add trims and then errors on an empty body, which under
             # errexit would abort the whole session launch over a stray space
             # in a hand-edited seed.
-            local _seed_token="" _spawner="" _line _lineno=0 _n=0 _mark
+            local _seed_token="" _spawner="" _line _lineno=0 _n=0 _mark _unattended=0
             local _tasks
             _tasks=()
             # Everything below reads the seed under a name this open owns
@@ -17970,6 +18118,11 @@ launch_claude_code() {
                     1) _seed_token="$_line"; continue ;;
                     2) _spawner="$_line"; continue ;;
                 esac
+                # The flag marks an unattended run's seed and is never a task.
+                if [ "$_line" = "$SPAWN_UNATTENDED_MARK" ]; then
+                    _unattended=1
+                    continue
+                fi
                 case "$_line" in *[![:space:]]*) : ;; *) continue ;; esac
                 _tasks+=("$_line")
                 _n=$((_n + 1))
@@ -17991,6 +18144,9 @@ launch_claude_code() {
                 if [ -n "$_mark" ]; then
                     printf '    brief:   inline, %s bytes (becomes .cs/brief.md)\n' \
                         "$(tail -n +"$((_mark + 1))" "$_claim" | wc -c | tr -d ' ')"
+                fi
+                if [ "$_unattended" = 1 ]; then
+                    printf '%s\n' "    run:     unattended: claude starts in bypassPermissions behind the run's guard and sandbox, and works the brief's goal and tasks"
                 fi
                 if [ "$_n" -gt 0 ]; then
                     printf '    tasks (queued and armed; the walk-away drain runs them unattended):\n'
@@ -18049,6 +18205,13 @@ launch_claude_code() {
                 && ! ( cs_split_worktree_name "$_spawner" || validate_session_name "$_spawner" ) >/dev/null 2>&1; then
                 error "Spawn seed $_seed names a spawner that is not a session name: $(_cs_plain_name "$_spawner" 80) (seed kept; remove it or re-run cs -spawn, then re-open the session)"
             fi
+            # An unattended run works its brief behind rails this open must
+            # be able to set up, checked before anything is written.
+            if [ "$_unattended" = 1 ]; then
+                [ -n "$_mark" ] \
+                    || error "Spawn seed $_seed starts an unattended run but carries no brief (seed kept; remove it or re-run cs -spawn --unattended, then re-open the session)"
+                _unattended_launch_precheck "$session_name" "$session_dir"
+            fi
             # The brief is written in before any task is queued, and a write
             # that fails stops the launch with the seed still staged, so the
             # next open retries. Consuming the seed regardless would start the
@@ -18078,24 +18241,38 @@ launch_claude_code() {
                 printf '%s\n' "$_spawner" > "$session_dir/.cs/local/spawned-by" 2>/dev/null \
                     || error "could not record the spawner in $session_dir/.cs/local/spawned-by (seed kept; fix it and re-open the session to retry)"
             fi
+            # An unattended run's files are written before its items are
+            # queued, and its items are the goal, then the brief's ## Tasks.
+            if [ "$_unattended" = 1 ]; then
+                _unattended_write_run "$session_name" "$session_dir" "$_claim" "$_mark" "$_qdir"
+                local _items
+                _items=$(cs_brief_items "$(_unattended_run_dir "$session_name")/brief.md" Tasks) \
+                    || error "could not read ## Tasks from the run's brief (seed kept; re-open the session to retry)"
+                _tasks=("$UNATTENDED_GOAL_ITEM")
+                while IFS= read -r _line; do
+                    [ -z "$_line" ] || _tasks+=("$_line")
+                done <<EOF
+$_items
+EOF
+                _n=${#_tasks[@]}
+            fi
             # A task that cannot be queued takes back the ones this open queued
-            # before it, so the seed put back is the only copy of its tasks. A
-            # take-back that fails names every file left, for the person to
-            # remove before a retry queues them again.
-            local _queued=() _left=() _f
+            # before it (_spawn_take_back_queued).
+            local _queued=()
             for _line in ${_tasks[@]+"${_tasks[@]}"}; do
                 if _queue_write_task "$_qdir" "$_line"; then
                     _queued+=("$_QUEUE_ADDED")
                     continue
                 fi
-                for _f in ${_queued[@]+"${_queued[@]}"}; do
-                    rm -f "$_f" 2>/dev/null && [ ! -e "$_f" ] || _left+=("$_f")
-                done
-                if [ "${#_left[@]}" -gt 0 ]; then
-                    error "could not write the task into $_qdir/queue; it is not queued, and ${#_left[@]} task(s) this open queued before it could not be taken back: ${_left[*]}. Remove them before re-opening the session, or the retry queues them again (seed kept)"
-                fi
-                error "could not write the task into $_qdir/queue; it is not queued (seed kept; the ${#_queued[@]} task(s) this open queued before it were taken back)"
+                _spawn_take_back_queued "could not write the task into $_qdir/queue; it is not queued" ${_queued[@]+"${_queued[@]}"}
             done
+            # The run's state is written last: the rails go on with it, so a
+            # start never carries the rails of a run whose items are not all
+            # queued.
+            if [ "$_unattended" = 1 ] \
+                && ! cs_write_atomic "$(_unattended_run_dir "$session_name")/state" printf 'running\n'; then
+                _spawn_take_back_queued "could not record the run's state in $(_unattended_run_dir "$session_name")/state; the run did not start" ${_queued[@]+"${_queued[@]}"}
+            fi
             # Once its tasks are queued the seed is spent: only the claimed
             # seed is deleted (one published since stays staged for its own
             # open), and a failure from here on cannot put it back to be
@@ -18114,7 +18291,9 @@ launch_claude_code() {
                 else
                     _work="$_work Then begin."
                 fi
-                if [ -n "$_spawner" ]; then
+                # An unattended run mails its own outcome (the run's Stop
+                # hook), so its kick asks for no reply.
+                if [ -n "$_spawner" ] && [ "$_unattended" != 1 ]; then
                     spawn_kick="Spawned by $_spawner. $_work Send results with: cs -msg $_spawner -k result \"...\""
                 else
                     spawn_kick="$_work"
@@ -18534,8 +18713,9 @@ EOF
         if _resume_lands_in_place "$session_dir" "$resume_id"; then
             # Unquoted on purpose here and below: CLAUDE_CODE_BIN may carry
             # flags after the command, and _claude_bin_word checks that word.
+            _claude_launch_args "$session_name" "$launch_prompt" --name "$claude_name" --resume "$resume_id"
             # shellcheck disable=SC2086
-            exec $CLAUDE_CODE_BIN --name "$claude_name" --resume "$resume_id" ${launch_prompt:+"$launch_prompt"}
+            exec $CLAUDE_CODE_BIN "${_CS_CLAUDE_ARGS[@]}"
         fi
         # Otherwise claude decides whether the conversation resumes, and cs
         # stays to start a fresh one if it cannot and to detach a vault.
@@ -18543,8 +18723,9 @@ EOF
         # hooks know the lead by the claim its SessionStart writes (cs_is_lead).
         SECONDS=0
         local rc=0
+        _claude_launch_args "$session_name" "$launch_prompt" --name "$claude_name" --resume "$resume_id"
         # shellcheck disable=SC2086
-        $CLAUDE_CODE_BIN --name "$claude_name" --resume "$resume_id" ${launch_prompt:+"$launch_prompt"} || rc=$?
+        $CLAUDE_CODE_BIN "${_CS_CLAUDE_ARGS[@]}" || rc=$?
         # A claude can end because its session was removed under it
         # (cs -rm --force while it ran). The fresh start below would write
         # .cs/local/state again with mkdir -p and launch a claude in a
@@ -18574,15 +18755,32 @@ EOF
         #   - is_new=true with no claude_session_id (create_session_structure
         #     always writes one; handled defensively): naked exec.
         if [ "$is_new" = "true" ] && [ -n "$claude_session_id" ]; then
+            _claude_launch_args "$session_name" "$launch_prompt" --name "$claude_name" --session-id "$claude_session_id"
             # shellcheck disable=SC2086
-            exec $CLAUDE_CODE_BIN --name "$claude_name" --session-id "$claude_session_id" ${launch_prompt:+"$launch_prompt"}
+            exec $CLAUDE_CODE_BIN "${_CS_CLAUDE_ARGS[@]}"
         elif [ "$is_new" = "false" ]; then
             _exec_fresh_rebind "$session_dir" declined-resume "" "$spawn_kick" "$merge_kick"
         else
+            _claude_launch_args "$session_name" "$launch_prompt" --name "$claude_name"
             # shellcheck disable=SC2086
-            exec $CLAUDE_CODE_BIN --name "$claude_name" ${launch_prompt:+"$launch_prompt"}
+            exec $CLAUDE_CODE_BIN "${_CS_CLAUDE_ARGS[@]}"
         fi
     fi
+}
+
+# claude's arguments for one start, in _CS_CLAUDE_ARGS: the rails of the
+# session's unattended run while it is going (_unattended_add_rails), then the
+# site's own arguments, then the launch prompt when there is one, in claude's
+# one positional slot. Every site that starts claude builds its command line
+# here, so none can start a going run without its rails.
+_CS_CLAUDE_ARGS=()
+_claude_launch_args() {  # session_name, launch_prompt, site arguments...
+    local name="$1" prompt="$2"
+    shift 2
+    _CS_CLAUDE_ARGS=()
+    _unattended_add_rails "$name"
+    _CS_CLAUDE_ARGS+=("$@")
+    [ -z "$prompt" ] || _CS_CLAUDE_ARGS+=("$prompt")
 }
 
 # A resume may run in place of cs when it is sure to land and cs has nothing
@@ -20590,6 +20788,8 @@ main() {
             || error "--resume cannot be used with --remote: a served session never asks whether to resume."
         [ -z "$merge_feature" ] \
             || error "-finish cannot be used with --remote: remote-control takes no prompt to run /finish with."
+        ! _unattended_rails_on "$session_name" \
+            || error "cs $session_name --remote: an unattended run is going in this session, and remote-control would serve it without the run's rails. Open it with cs $session_name."
         # Set only on the command _remote_open_window gives the server's tmux
         # window, and kept from everything this run starts.
         remote_in_window="${CS_REMOTE_WINDOW:-}"

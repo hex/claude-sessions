@@ -440,8 +440,9 @@ _exec_fresh_rebind() {
     local launch_prompt="${merge_kick:-${spawn_kick:-${handoff_arg:-$color_arg}}}"
     export CS_CLAUDE_SESSION_ID="$new_uuid"
     [ -z "$old_uuid" ] || export CS_FRESH_REBIND=1
+    _claude_launch_args "$session_name" "$launch_prompt" --name "$(cs_claude_name "$session_name")" --session-id "$new_uuid"
     # shellcheck disable=SC2086
-    exec $CLAUDE_CODE_BIN --name "$(cs_claude_name "$session_name")" --session-id "$new_uuid" ${launch_prompt:+"$launch_prompt"}
+    exec $CLAUDE_CODE_BIN "${_CS_CLAUDE_ARGS[@]}"
 }
 
 # Resolve a SPECIFIC session's actor slug from its own dir, bypassing $CS_ACTOR
