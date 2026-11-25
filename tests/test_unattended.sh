@@ -613,6 +613,7 @@ UNLISTED_DENIAL='Denied by the unattended run'"'"'s guard: nobody is here to app
 VERDICT_DENIAL='Denied by the unattended run'"'"'s guard: only the verifier subagent writes notes/verdict.'
 TOO_LONG_DENIAL='Denied by the unattended run'"'"'s guard: the command is longer than 16384 characters, more than it checks in time. Put long content in a file with Write, and run that file.'
 TOO_SLOW_DENIAL='Denied by the unattended run'"'"'s guard: the command took too long to check. Write the steps to a script in the worktree with Write, and run that script.'
+PATH_TOO_LONG_DENIAL='Denied by the unattended run'"'"'s guard: it cannot check a path longer than 4096 characters; write to a plain path inside the session.'
 SUBSTITUTION_DENIAL='Denied by the unattended run'"'"'s guard: it cannot tell where a $( ) or backquote substitution in the command ends. Write the steps to a script in the worktree with Write, and run that script.'
 
 # A prompt for a command an ## Allowed commands pattern matches is approved
@@ -959,6 +960,22 @@ test_guard_refuses_a_path_that_is_not_absolute() {
         "$(_last_inbox_record)" "the denial is logged" || return 1
 }
 
+# A path longer than 4096 characters, the most a path to a file can hold
+# on the Mac, is refused unread, since the guard's time grows with it.
+test_guard_refuses_a_path_too_long_to_check() {
+    local p dots
+    _guarded_run
+    p="$(WT)/"
+    p="$p$(printf '%*s' $((4096 - ${#p})) '' | tr ' ' a)"
+    assert_eq "4096" "${#p}" "the path at the limit" || return 1
+    assert_eq "pass" "$(_pre_write "$p")" "4096 characters are read" || return 1
+    assert_eq "$PATH_TOO_LONG_DENIAL" "$(_pre_write "${p}a")" "4097 characters are denied" || return 1
+    dots="$(WT)$(printf '%*s' 4100 '' | sed 's/  /\/./g')"
+    assert_eq "$PATH_TOO_LONG_DENIAL" "$(_pre_write "${dots:0:4097}" pre-tool-use-edit)" "a run of /. is denied" || return 1
+    assert_eq '{"event":"unattended_denied","hook":"PreToolUse","tool":"Edit","path":"'"${dots:0:4096}"'","agent_id":"","rule":"unchecked path: too long"}' \
+        "$(_last_inbox_record)" "the denial is logged with the path cut to the limit" || return 1
+}
+
 # NotebookEdit writes a file as Write and Edit do, so the guard holds it to
 # the same rules, by its notebook_path.
 test_guard_holds_notebook_edits_to_the_write_rules() {
@@ -1117,6 +1134,7 @@ run_test test_guard_wh_call_must_be_bare
 run_test test_guard_refuses_a_write_into_the_run_folder
 run_test test_guard_refuses_writes_outside_the_session
 run_test test_guard_refuses_a_path_that_is_not_absolute
+run_test test_guard_refuses_a_path_too_long_to_check
 run_test test_guard_holds_notebook_edits_to_the_write_rules
 run_test test_guard_keeps_writes_off_claude_settings_and_git_hooks
 run_test test_guard_verdict_write_needs_an_agent_id
