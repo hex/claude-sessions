@@ -770,6 +770,29 @@ _rotation_decline() {
     _rotation_declined || cs_append_inside "$QDECLINED_FILE" printf '%s\n' "$SESSION_ID" || true
 }
 
+# True when a handoff is armed, by the cs mod's rule (armedHandoff in
+# mods/cs/hooks/register.tsx), which starts the countdown to the /clear on the
+# same test: a Stop let through on a marker the mod does not arm on would wait
+# out the deadline for a countdown that never starts. The vault's marker is
+# read before the plaintext one, and the first that can be read decides: its
+# whitespace dropped, it must be a plain name and name a handoff in its own
+# store whose frontmatter still says unconsumed.
+_handoff_armed() {
+    local pair marker store name
+    command -v _cs_is_plain_name >/dev/null 2>&1 || return 1
+    command -v _handoff_is_unconsumed >/dev/null 2>&1 || return 1
+    for pair in "private/pending-handoff:private/handoffs" "local/pending-handoff:handoffs"; do
+        marker="$META_DIR/${pair%%:*}"
+        store="$META_DIR/${pair#*:}"
+        [ -f "$marker" ] || continue
+        name=$(LC_ALL=C tr -d '[:space:]' < "$marker" 2>/dev/null) || continue
+        _cs_is_plain_name "$name" || return 1
+        [ -f "$store/$name" ] && _handoff_is_unconsumed "$store/$name"
+        return
+    done
+    return 1
+}
+
 # Give up a rotation that did not arm a handoff: this conversation is declined,
 # the rotation file goes, and the current task, which no turn has worked, is
 # handed out again unpopped. Returns only when that task's file is gone; the
@@ -1000,6 +1023,33 @@ $RUN_MODE$SCOPE"
             elif _qreported_failed; then
                 # The model says the rotation failed.
                 _rotation_give_up
+            elif _handoff_armed; then
+                # A handoff is armed, so this Stop passes: the turn completes,
+                # and the cs mod counts down to the /clear from there. The
+                # answer is given here, since nothing below may run: not the
+                # pop, and not the mail wake, whose block would keep the turn
+                # from completing. The first such Stop sets the deadline: a
+                # nonce in the rotation file, and a timer that writes
+                # wake/rotation-<nonce> once CS_ROTATE_DEADLINE seconds are up,
+                # which the FileChanged branch above takes for a /clear that
+                # never came. The timer is detached in a session of its own,
+                # as the staged retire is, and holds none of this hook's
+                # streams, which Claude Code would otherwise wait on. The
+                # nonce is on disk before the timer starts, so later Stops,
+                # which find it there, start no second one; a nonce that
+                # cannot be written leaves the deadline to the next Stop.
+                if [ -z "$ROT_NONCE" ]; then
+                    ROT_NONCE=$(od -An -N8 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n')
+                    [ "${#ROT_NONCE}" -eq 16 ] || ROT_NONCE=$(printf '%04x%04x%04x%04x' $((RANDOM % 65536)) $((RANDOM % 65536)) $((RANDOM % 65536)) $((RANDOM % 65536)))
+                    if cs_mkdir_inside "$QDIR/wake" && cs_write_atomic "$QROTATION_FILE" \
+                        printf '%s\n%s\n%s\n' "$ROT_ID" "$ROT_NONCE" "$(_num_or "$ROT_STOPS" 0)"; then
+                        perl -e 'use POSIX qw(setsid); setsid(); sleep $ARGV[0]; open(my $wake, ">", $ARGV[1]) or exit 1; close $wake' \
+                            -- "$(_num_or "${CS_ROTATE_DEADLINE:-}" 180)" "$QDIR/wake/rotation-$ROT_NONCE" \
+                            > /dev/null 2>&1 < /dev/null &
+                    fi
+                fi
+                echo '{"decision": "approve"}'
+                exit 0
             else
                 # No handoff armed: ask for it, twice. The third such Stop
                 # gives the rotation up, as does a count that cannot be
