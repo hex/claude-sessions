@@ -424,13 +424,13 @@ test_launch_writes_the_commands_claude_settings_exclude() {
 exact docker $settings
 prefix npm $settings" "$(cat "$(RUN)/excluded")" "each entry's kind, program and file, sorted, wh left out" || return 1
     for c in "docker" "CI=1 d''ocker" "env docker" "docker;"; do
-        assert_eq "$(EXCLUDED_DENIAL docker)" "$(_pre_bash "$c")" "$c" || return 1
+        assert_eq "$(EXCLUDED_DENIAL docker "$settings")" "$(_pre_bash "$c")" "$c" || return 1
     done
     for c in "docker run x" "rg container src/" "cat src/container.rs" "git add docker/Dockerfile" \
         "git commit -m 'fix the container query'" "git status"; do
         assert_eq "pass" "$(_pre_bash "$c")" "$c passes" || return 1
     done
-    assert_eq "$(EXCLUDED_DENIAL npm)" "$(_perm_bash "npm test")" "a prompt for a listed command a prefix entry lets out" || return 1
+    assert_eq "$(EXCLUDED_DENIAL npm "$settings")" "$(_perm_bash "npm test")" "a prompt for a listed command a prefix entry lets out" || return 1
     rm "$settings"
     "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 || { echo "  the resume failed"; return 1; }
     assert_exists "$(RUN)/excluded" "run/excluded is written with no settings file" || return 1
@@ -462,8 +462,8 @@ test_launch_reads_the_managed_settings_too() {
 prefix docker $managed
 prefix lima $vm
 prefix podman $managed" "$(cat "$(RUN)/excluded")" "the user's file, the managed file and its drop-in" || return 1
-    assert_eq "$(EXCLUDED_DENIAL docker)" "$(_pre_bash "docker run x")" "docker run x, under docker:*" || return 1
-    assert_eq "$(EXCLUDED_DENIAL lima)" "$(_pre_bash "/opt/bin/lima start")" "the whole command of an entry of two words" || return 1
+    assert_eq "$(EXCLUDED_DENIAL docker "$managed")" "$(_pre_bash "docker run x")" "docker run x, under docker:*" || return 1
+    assert_eq "$(EXCLUDED_DENIAL lima "$vm")" "$(_pre_bash "/opt/bin/lima start")" "the whole command of an entry of two words" || return 1
 }
 
 # A settings file cs cannot read leaves it unable to tell which commands
@@ -829,12 +829,15 @@ NEVER_DENIAL() {  # rule
 WH_DENIAL='Denied by the unattended run'"'"'s guard: a wh call leaves the sandbox, so it runs only as one `wh <host> -- <command>` that a pattern under the brief'"'"'s ## Allowed commands matches, where a * stands for text with no quote, $, backslash, ; & | < > ( ) or line break. Write the steps to a script in the worktree and run `wh <host> -- bash <script>` if a pattern allows that; if none does, leave the job for the report in .cs/local/unattended/notes/parked.md.'
 UNLISTED_DENIAL='Denied by the unattended run'"'"'s guard: nobody is here to approve this, and no pattern under the brief'"'"'s ## Allowed commands matches it. Do it another way, or if it must run on a workhorse, write the steps to a script in the worktree and run `wh <host> -- bash <script>`.'
 VERDICT_DENIAL='Denied by the unattended run'"'"'s guard: only the verifier subagent writes notes/verdict.'
-EXCLUDED_DENIAL() {  # word
-    printf 'Denied by the unattended run'"'"'s guard: "%s" is in sandbox.excludedCommands of the user'"'"'s Claude Code settings, so a command holding it would run outside the run'"'"'s sandbox. The run must not use it; leave the job for the report in .cs/local/unattended/notes/parked.md.' "$1"
+EXCLUDED_DENIAL() {  # word, settings file
+    printf 'Denied by the unattended run'"'"'s guard: "%s", in sandbox.excludedCommands of the Claude Code settings file %s, lets this command run outside the run'"'"'s sandbox. The run must not use it; leave the job for the report in .cs/local/unattended/notes/parked.md.' "$1" "$2"
 }
 EXCLUDED_UNREADABLE() {
-    printf 'Denied by the unattended run'"'"'s guard: it cannot read %s/excluded, the commands the user'"'"'s Claude Code settings take out of the sandbox, so it lets no Bash command run.' "$(RUN)"
+    printf 'Denied by the unattended run'"'"'s guard: it cannot read %s/excluded, the commands Claude Code'"'"'s settings take out of the sandbox, so it lets no Bash command run.' "$(RUN)"
 }
+# The settings files the guard's run/excluded lines name.
+USER_SETTINGS=/home/alice/.claude/settings.json
+MANAGED_SETTINGS='/Library/Application Support/ClaudeCode/managed-settings.json'
 UNSANDBOXED_DENIAL='Denied by the unattended run'"'"'s guard: the run'"'"'s commands stay in the sandbox, so it does not run one that asks for dangerouslyDisableSandbox. Run it without that, or leave the job for the report in .cs/local/unattended/notes/parked.md.'
 TOO_LONG_DENIAL='Denied by the unattended run'"'"'s guard: the command is longer than 16384 characters, more than it checks in time. Put long content in a file with Write, and run that file.'
 PATH_TOO_LONG_DENIAL='Denied by the unattended run'"'"'s guard: it cannot check a path longer than 4096 characters; write to a plain path inside the session.'
@@ -1346,6 +1349,14 @@ gtimeout 30 w''h eris -- git push
 stdbuf -oL w''h eris -- git push
 TZ=UTC nohup w''h eris -- git push
 nohup w''h eris -- bash -lc 'git push'
+command wh eris -- git push
+command -p w''h eris -- git push
+builtin wh eris -- git push
+noglob w\h eris -- git push
+gnohup w''h eris -- git push
+gnice wh eris -- git push
+gstdbuf -oL wh eris -- git push
+gtime wh eris -- git push
 SPELLED
     c=$'w\\\nh eris -- git push'
     assert_eq "$WH_DENIAL" "$(_pre_bash "$c")" "PreToolUse: a backslash-newline inside wh" || return 1
@@ -1373,13 +1384,13 @@ SPELLED
 test_guard_denies_a_command_holding_a_word_a_prefix_entry_excludes() {
     local c
     _guarded_run
-    printf 'prefix %s /home/alice/.claude/settings.json\n' docker 'g++' npm > "$(RUN)/excluded"
+    printf 'prefix %s %s\n' docker "$USER_SETTINGS" 'g++' "$USER_SETTINGS" npm "$USER_SETTINGS" > "$(RUN)/excluded"
     for c in "docker run x" "x=1; /usr/local/bin/docker ps" "Docker ps" "CI=1 d''ocker run x" "nice d\\ocker ps" "echo docker"; do
-        assert_eq "$(EXCLUDED_DENIAL docker)" "$(_pre_bash "$c")" "PreToolUse: $c" || return 1
-        assert_eq "$(EXCLUDED_DENIAL docker)" "$(_perm_bash "$c")" "PermissionRequest: $c" || return 1
+        assert_eq "$(EXCLUDED_DENIAL docker "$USER_SETTINGS")" "$(_pre_bash "$c")" "PreToolUse: $c" || return 1
+        assert_eq "$(EXCLUDED_DENIAL docker "$USER_SETTINGS")" "$(_perm_bash "$c")" "PermissionRequest: $c" || return 1
     done
-    assert_eq "$(EXCLUDED_DENIAL 'g++')" "$(_pre_bash "g++ -o a a.c")" "g++ -o a a.c" || return 1
-    assert_eq "$(EXCLUDED_DENIAL npm)" "$(_perm_bash "npm test")" "a listed command holding npm" || return 1
+    assert_eq "$(EXCLUDED_DENIAL 'g++' "$USER_SETTINGS")" "$(_pre_bash "g++ -o a a.c")" "g++ -o a a.c" || return 1
+    assert_eq "$(EXCLUDED_DENIAL npm "$USER_SETTINGS")" "$(_perm_bash "npm test")" "a listed command holding npm" || return 1
     _assert_logged '{"event":"unattended_denied","hook":"PermissionRequest","tool":"Bash","command":"npm test","agent_id":"","rule":"excluded: npm"}' \
         "the denial is logged" || return 1
     for c in "gcc -o a a.c" "dockerd --version" "git status" "echo g"; do
@@ -1402,11 +1413,11 @@ test_guard_denies_a_command_holding_a_word_a_prefix_entry_excludes() {
 test_guard_denies_a_command_ending_in_a_word_an_exact_entry_excludes() {
     local c
     _guarded_run
-    printf 'exact %s /home/alice/.claude/settings.json\n' container docker > "$(RUN)/excluded"
+    printf 'exact %s %s\n' container "$MANAGED_SETTINGS" docker "$USER_SETTINGS" > "$(RUN)/excluded"
     while IFS= read -r c; do
         c=$(printf '%b' "$c")
-        assert_eq "$(EXCLUDED_DENIAL docker)" "$(_pre_bash "$c")" "PreToolUse: $c" || return 1
-        assert_eq "$(EXCLUDED_DENIAL docker)" "$(_perm_bash "$c")" "PermissionRequest: $c" || return 1
+        assert_eq "$(EXCLUDED_DENIAL docker "$USER_SETTINGS")" "$(_pre_bash "$c")" "PreToolUse: $c" || return 1
+        assert_eq "$(EXCLUDED_DENIAL docker "$USER_SETTINGS")" "$(_perm_bash "$c")" "PermissionRequest: $c" || return 1
     done <<'DENIES'
 docker
 CI=1 d''ocker
@@ -1428,7 +1439,7 @@ noglob d\\ocker
 gtimeout 5 docker
 git commit -m 'bump docker'
 DENIES
-    assert_eq "$(EXCLUDED_DENIAL container)" "$(_pre_bash "container;docker")" "two excluded commands" || return 1
+    assert_eq "$(EXCLUDED_DENIAL container "$MANAGED_SETTINGS")" "$(_pre_bash "container;docker")" "two excluded commands" || return 1
     for c in "docker run x" "rg container src/" "cat src/container.rs" "git add docker/Dockerfile" \
         "git commit -m 'fix the container query'" "dockerd" "docker-compose up" "echo docker run"; do
         assert_eq "pass" "$(_pre_bash "$c")" "$c passes" || return 1
@@ -1443,7 +1454,7 @@ DENIES
 test_guard_wh_rule_comes_before_the_excluded_rule() {
     local c
     _guarded_run
-    printf '%s\n' 'exact docker /home/alice/.claude/settings.json' 'prefix docker /home/alice/.claude/settings.json' > "$(RUN)/excluded"
+    printf '%s\n' "exact docker $USER_SETTINGS" "prefix docker $USER_SETTINGS" > "$(RUN)/excluded"
     for c in "wh eris -- docker compose build" "wh eris -- docker"; do
         assert_eq "pass" "$(_pre_bash "$c")" "PreToolUse: $c" || return 1
         assert_eq "allow" "$(_perm_bash "$c")" "PermissionRequest: $c" || return 1
@@ -1452,7 +1463,7 @@ test_guard_wh_rule_comes_before_the_excluded_rule() {
         assert_eq "$WH_DENIAL" "$(_pre_bash "$c")" "PreToolUse: $c" || return 1
         assert_eq "$WH_DENIAL" "$(_perm_bash "$c")" "PermissionRequest: $c" || return 1
     done
-    assert_eq "$(EXCLUDED_DENIAL docker)" "$(_pre_bash "docker compose build")" "the same command in the run's shell" || return 1
+    assert_eq "$(EXCLUDED_DENIAL docker "$USER_SETTINGS")" "$(_pre_bash "docker compose build")" "the same command in the run's shell" || return 1
 }
 
 # The run's commands stay in the sandbox: a Bash call that asks to leave it
