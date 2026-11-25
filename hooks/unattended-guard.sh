@@ -340,28 +340,34 @@ EOF
 }
 
 # A command past CMD_LIMIT is denied unread, and one that names a never-list
-# item is denied. A command holding a word of run/excluded would run outside
-# the sandbox, so it is denied, and every command is when run/excluded
-# cannot be read. A wh call leaves the sandbox, so a command holding the word
-# wh passes only as one wh <host> -- <command> that an ## Allowed commands
-# pattern matches, or as one of the three whole commands that ask where wh
-# is without running it.
+# item is denied, and every command is when run/excluded cannot be read. A
+# wh call leaves the sandbox, so a command holding the word wh passes only
+# as one wh <host> -- <command> that an ## Allowed commands pattern matches,
+# or as one of the three whole commands that ask where wh is without
+# running it. The wh rule comes before the excluded rule: the command of a
+# bare listed wh call runs on the workhorse, not in the run's shell, so it
+# may name a program run/excluded lists. Any other command that run/excluded
+# says would run outside the sandbox is denied.
 _check_bash() {
     local trimmed
     [ -z "$CMD_LONG" ] \
         || _deny "$GUARD: the command is longer than $CMD_LIMIT characters, more than it checks in time. Put long content in a file with Write, and run that file." "too long"
     [ -z "$NEVER" ] || _deny "$(_never_message "$NEVER")" "never: $NEVER"
     [ -n "$EXCLUDED_READ" ] || _deny "$EXCLUDED_UNREADABLE" "excluded: unreadable"
-    [ -z "$EXCLUDED" ] || _deny "$(_excluded_message "$EXCLUDED")" "excluded: $EXCLUDED"
-    [ -n "$WH_CALL" ] || return 0
-    trimmed="${CMD#"${CMD%%[![:space:]]*}"}"
-    trimmed="${trimmed%"${trimmed##*[![:space:]]}"}"
-    case "$trimmed" in
-        'command -v wh'|'type wh'|'which wh') return 0 ;;
-    esac
-    if ! [[ $trimmed =~ $WH_SHAPE ]] || ! _allowed; then
-        _deny "$WH_DENIAL" "wh: not allowed"
+    if [ -n "$WH_CALL" ]; then
+        trimmed="${CMD#"${CMD%%[![:space:]]*}"}"
+        trimmed="${trimmed%"${trimmed##*[![:space:]]}"}"
+        case "$trimmed" in
+            'command -v wh'|'type wh'|'which wh') ;;
+            *)
+                if [[ $trimmed =~ $WH_SHAPE ]] && _allowed; then
+                    return 0
+                fi
+                _deny "$WH_DENIAL" "wh: not allowed"
+                ;;
+        esac
     fi
+    [ -z "$EXCLUDED" ] || _deny "$(_excluded_message "$EXCLUDED")" "excluded: $EXCLUDED"
 }
 
 # A prompt for a Bash command that passed the never list and the wh rule is
