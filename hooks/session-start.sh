@@ -1100,6 +1100,16 @@ if [ "$IS_LEAD" = 1 ] && _mail_base=$(cs_private_dir "$META_DIR") \
     MAIL_WATCH="$_mail_base/mail/new"
 fi
 
+# The wake folder, beside the mailbox: a draining queue that rotates the
+# conversation sets a deadline, and the file its timer writes there wakes a
+# session whose /clear never came (stop-blocks.sh). Made here, before the path
+# is emitted, for the reason the maildir is, and armed by the lead alone.
+WAKE_WATCH=""
+if [ "$IS_LEAD" = 1 ] && _wake_base=$(cs_private_dir "$META_DIR") \
+    && cs_mkdir_inside "$_wake_base/wake"; then
+    WAKE_WATCH="$_wake_base/wake"
+fi
+
 # A /clear on an armed handoff consumes it and injects the preamble above, but
 # the user still has to say "go". That is a real gap and this hook CANNOT close
 # it. SessionStart accepts an `initialUserMessage` field that looks like the
@@ -1139,11 +1149,11 @@ if [ -n "$ROTATION_HANDOFF" ] && [ "$SOURCE" = "clear" ]; then
 fi
 
 # Return additional context as JSON
-# watchPaths is a REPLACE, not a merge, so both paths ride one array — emitting
+# watchPaths is a REPLACE, not a merge, so every path rides one array — emitting
 # the kick alone would silently disarm the mailbox for the rest of the session.
 jq -n --arg context "$CONTEXT" --arg watch "$MAIL_WATCH" --arg kick "$ROTATION_KICK" \
-      --arg sysmsg "$SYSTEM_MESSAGE" '
-[$watch, $kick] | map(select(. != "")) as $paths |
+      --arg wake "$WAKE_WATCH" --arg sysmsg "$SYSTEM_MESSAGE" '
+[$watch, $kick, $wake] | map(select(. != "")) as $paths |
 {
     hookSpecificOutput: ({
         hookEventName: "SessionStart",
