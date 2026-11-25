@@ -400,49 +400,70 @@ test_shipped_settings_hold_the_guard_and_the_sandbox() {
 # With the sandbox on and allowUnsandboxedCommands false, Claude Code lets a
 # command out of the sandbox when it matches sandbox.excludedCommands in the
 # managed settings, the --settings file or the user's settings (read from
-# the 2.1.332 bundle, not measured). The launch writes the first word of each
-# entry the user's and the managed settings hold, without its directory and
-# with wh left out, to run/excluded, sorted, once each, and the guard denies
-# a command holding one. Each start reads the settings again: once the
-# user's settings exclude nothing, run/excluded is empty and the same
-# command passes.
+# the 2.1.332 bundle, not measured). An entry of one word with no * matches
+# only a whole command that comes to that word once Claude Code strips its
+# assignments and wrappers; any other entry matches commands that start with
+# its words. The launch writes one line per entry the user's and the managed
+# settings hold, wh left out, to run/excluded, sorted, once each: its kind
+# (exact for the one-word form, prefix otherwise), its first word without a
+# trailing :* or its directory, and the file it came from. The guard denies
+# a command one of them lets out: with docker exact, docker alone, however
+# spelled, and not docker run x or a command that names docker in a path or
+# a message. Each start reads the settings again: once the user's settings
+# exclude nothing, run/excluded is empty and docker passes.
 test_launch_writes_the_commands_claude_settings_exclude() {
-    local out
+    local out c settings
     _deploy_rail_files
     _claude_records_its_args
+    settings="$HOME/.claude/settings.json"
     mkdir -p "$HOME/.claude"
-    printf '%s\n' '{"sandbox": {"excludedCommands": ["docker", "container", "npm run *", "wh *", "docker *"]}}' \
-        > "$HOME/.claude/settings.json"
+    printf '%s\n' '{"sandbox": {"excludedCommands": ["docker", "container", "npm run *", "wh *", "docker"]}}' \
+        > "$settings"
     out=$(_start_run) || { echo "  $out"; return 1; }
-    assert_eq "container
-docker
-npm" "$(cat "$(RUN)/excluded")" "the excluded programs, sorted, wh left out" || return 1
-    assert_eq "$(EXCLUDED_DENIAL docker)" "$(_pre_bash "docker run x")" "docker run x" || return 1
-    assert_eq "$(EXCLUDED_DENIAL docker)" "$(_pre_bash "CI=1 d''ocker run x")" "quotes in the word" || return 1
-    assert_eq "$(EXCLUDED_DENIAL container)" "$(_pre_bash "env container ls")" "behind env" || return 1
-    assert_eq "$(EXCLUDED_DENIAL npm)" "$(_perm_bash "npm test")" "a prompt for a listed command holding one" || return 1
-    assert_eq "pass" "$(_pre_bash "git status")" "a command holding none" || return 1
-    rm "$HOME/.claude/settings.json"
+    assert_eq "exact container $settings
+exact docker $settings
+prefix npm $settings" "$(cat "$(RUN)/excluded")" "each entry's kind, program and file, sorted, wh left out" || return 1
+    for c in "docker" "CI=1 d''ocker" "env docker" "docker;"; do
+        assert_eq "$(EXCLUDED_DENIAL docker)" "$(_pre_bash "$c")" "$c" || return 1
+    done
+    for c in "docker run x" "rg container src/" "cat src/container.rs" "git add docker/Dockerfile" \
+        "git commit -m 'fix the container query'" "git status"; do
+        assert_eq "pass" "$(_pre_bash "$c")" "$c passes" || return 1
+    done
+    assert_eq "$(EXCLUDED_DENIAL npm)" "$(_perm_bash "npm test")" "a prompt for a listed command a prefix entry lets out" || return 1
+    rm "$settings"
     "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 || { echo "  the resume failed"; return 1; }
     assert_exists "$(RUN)/excluded" "run/excluded is written with no settings file" || return 1
     assert_eq "" "$(cat "$(RUN)/excluded")" "no settings file excludes nothing" || return 1
     assert_eq "pass" "$(_pre_bash "git status")" "git status, with nothing excluded" || return 1
-    assert_eq "pass" "$(_pre_bash "docker run x")" "docker run x, once no settings exclude it" || return 1
+    assert_eq "pass" "$(_pre_bash "docker")" "docker, once no settings exclude it" || return 1
 }
 
 # The managed tier counts as the user's settings do: managed-settings.json
 # and each .json file in managed-settings.d beside it. An entry in the
-# permission-rule prefix form (podman:*) names its program before the colon.
+# permission-rule prefix form (podman:*, docker:*) names its program before
+# the colon, and the same program may come as an exact entry from one file
+# and a prefix from another: both lines stay, and docker run x is denied.
+# An entry of more words with no * (/opt/bin/lima start) matches only that
+# whole command; it is kept as a prefix of its program, which denies every
+# command the entry lets out and more.
 test_launch_reads_the_managed_settings_too() {
-    local out
+    local out managed vm
     _deploy_rail_files
     _claude_records_its_args
-    mkdir -p "$CS_CLAUDE_MANAGED_DIR/managed-settings.d"
-    printf '%s\n' '{"sandbox": {"excludedCommands": ["podman:*"]}}' > "$CS_CLAUDE_MANAGED_DIR/managed-settings.json"
-    printf '%s\n' '{"sandbox": {"excludedCommands": ["/opt/bin/lima start"]}}' > "$CS_CLAUDE_MANAGED_DIR/managed-settings.d/10-vm.json"
+    managed="$CS_CLAUDE_MANAGED_DIR/managed-settings.json"
+    vm="$CS_CLAUDE_MANAGED_DIR/managed-settings.d/10-vm.json"
+    mkdir -p "$HOME/.claude" "$CS_CLAUDE_MANAGED_DIR/managed-settings.d"
+    printf '%s\n' '{"sandbox": {"excludedCommands": ["docker"]}}' > "$HOME/.claude/settings.json"
+    printf '%s\n' '{"sandbox": {"excludedCommands": ["podman:*", "docker:*"]}}' > "$managed"
+    printf '%s\n' '{"sandbox": {"excludedCommands": ["/opt/bin/lima start"]}}' > "$vm"
     out=$(_start_run) || { echo "  $out"; return 1; }
-    assert_eq "lima
-podman" "$(cat "$(RUN)/excluded")" "the managed file and its drop-in" || return 1
+    assert_eq "exact docker $HOME/.claude/settings.json
+prefix docker $managed
+prefix lima $vm
+prefix podman $managed" "$(cat "$(RUN)/excluded")" "the user's file, the managed file and its drop-in" || return 1
+    assert_eq "$(EXCLUDED_DENIAL docker)" "$(_pre_bash "docker run x")" "docker run x, under docker:*" || return 1
+    assert_eq "$(EXCLUDED_DENIAL lima)" "$(_pre_bash "/opt/bin/lima start")" "the whole command of an entry of two words" || return 1
 }
 
 # A settings file cs cannot read leaves it unable to tell which commands
@@ -1309,16 +1330,17 @@ SPELLED
     assert_eq "allow" "$(_perm_bash "wh eris -- make test")" "a prompt for the bare listed call" || return 1
 }
 
-# A command holding a word run/excluded lists, as a whole word in any case,
-# as written or once its quotes and backslashes are removed, would run
-# outside the sandbox, and is denied under PreToolUse and on a prompt, an
-# ## Allowed commands pattern notwithstanding. A word with characters a
-# regular expression reads specially (g++) is matched as written. A word
-# that only holds an excluded one (dockerd) passes.
-test_guard_denies_a_command_holding_an_excluded_word() {
+# A prefix entry of run/excluded lets out every command that starts with its
+# program, behind any assignment or wrapper, so a command holding the word,
+# as a whole word in any case, as written or once its quotes and backslashes
+# are removed, is denied under PreToolUse and on a prompt, an ## Allowed
+# commands pattern notwithstanding. A word with characters a regular
+# expression reads specially (g++) is matched as written. A word that only
+# holds an excluded one (dockerd) passes.
+test_guard_denies_a_command_holding_a_word_a_prefix_entry_excludes() {
     local c
     _guarded_run
-    printf '%s\n' docker 'g++' npm > "$(RUN)/excluded"
+    printf 'prefix %s /home/alice/.claude/settings.json\n' docker 'g++' npm > "$(RUN)/excluded"
     for c in "docker run x" "x=1; /usr/local/bin/docker ps" "Docker ps" "CI=1 d''ocker run x" "nice d\\ocker ps" "echo docker"; do
         assert_eq "$(EXCLUDED_DENIAL docker)" "$(_pre_bash "$c")" "PreToolUse: $c" || return 1
         assert_eq "$(EXCLUDED_DENIAL docker)" "$(_perm_bash "$c")" "PermissionRequest: $c" || return 1
@@ -1332,9 +1354,58 @@ test_guard_denies_a_command_holding_an_excluded_word() {
     done
 }
 
-# Without run/excluded the guard cannot tell which commands leave the
-# sandbox, so it lets no Bash command run, under PreToolUse and on a prompt;
-# a Write is judged by the write rules alone.
+# An exact entry of run/excluded (docker) lets a command out of the sandbox
+# only when, read from the 2.1.332 bundle and not measured, each simple
+# command in it comes to the entry once Claude Code strips its safe-listed
+# assignments and wrappers and the quotes and backslashes of its program
+# word, a lone safe-listed assignment such as CI=1 counting as a match. Such
+# a simple command ends in the word, followed by nothing, a separator or a
+# comment, so the guard denies a command in which a word followed by one of
+# those is the entry's, in any case and behind any directory, as written or
+# with quotes and backslashes removed; the denial needs no ## Allowed
+# commands pattern to miss. A command that only names docker in its
+# arguments, a path or a message passes. A message that ends in the word
+# (git commit -m 'bump docker') is denied: a false deny the rule accepts.
+test_guard_denies_a_command_ending_in_a_word_an_exact_entry_excludes() {
+    local c
+    _guarded_run
+    printf 'exact %s /home/alice/.claude/settings.json\n' container docker > "$(RUN)/excluded"
+    while IFS= read -r c; do
+        c=$(printf '%b' "$c")
+        assert_eq "$(EXCLUDED_DENIAL docker)" "$(_pre_bash "$c")" "PreToolUse: $c" || return 1
+        assert_eq "$(EXCLUDED_DENIAL docker)" "$(_perm_bash "$c")" "PermissionRequest: $c" || return 1
+    done <<'DENIES'
+docker
+CI=1 d''ocker
+env docker
+docker;
+docker &
+docker; CI=1
+docker\nTZ=UTC
+docker # start it
+docker # a\n# b
+CI=1 docker # x; y
+TZ='a #b' docker
+/usr/local/bin/docker
+DOCKER
+timeout 30 docker &
+command -p -- docker
+builtin docker
+noglob d\\ocker
+gtimeout 5 docker
+git commit -m 'bump docker'
+DENIES
+    assert_eq "$(EXCLUDED_DENIAL container)" "$(_pre_bash "container;docker")" "two excluded commands" || return 1
+    for c in "docker run x" "rg container src/" "cat src/container.rs" "git add docker/Dockerfile" \
+        "git commit -m 'fix the container query'" "dockerd" "docker-compose up" "echo docker run"; do
+        assert_eq "pass" "$(_pre_bash "$c")" "$c passes" || return 1
+    done
+}
+
+# Without run/excluded, or with a line in it the guard cannot read, the
+# guard cannot tell which commands leave the sandbox, so it lets no Bash
+# command run, under PreToolUse and on a prompt; a Write is judged by the
+# write rules alone.
 test_guard_denies_every_command_without_the_excluded_list() {
     _guarded_run
     rm "$(RUN)/excluded"
@@ -1343,6 +1414,9 @@ test_guard_denies_every_command_without_the_excluded_list() {
     assert_eq "pass" "$(_pre_write "$(WT)/notes.txt")" "a Write in the session" || return 1
     mkdir "$(RUN)/excluded"
     assert_eq "$(EXCLUDED_UNREADABLE)" "$(_pre_bash "git status")" "run/excluded a directory" || return 1
+    rmdir "$(RUN)/excluded"
+    printf 'docker\n' > "$(RUN)/excluded"
+    assert_eq "$(EXCLUDED_UNREADABLE)" "$(_pre_bash "git status")" "a line with no kind and no file" || return 1
 }
 
 # Nothing the run writes through Write or Edit lands in run/, whether the
@@ -1627,7 +1701,8 @@ run_test test_guard_denies_a_command_too_long_to_check_in_time
 run_test test_guard_lets_a_command_name_a_program_it_does_not_run
 run_test test_guard_wh_call_needs_an_allowed_pattern
 run_test test_guard_wh_call_spelled_with_quotes_or_backslashes
-run_test test_guard_denies_a_command_holding_an_excluded_word
+run_test test_guard_denies_a_command_holding_a_word_a_prefix_entry_excludes
+run_test test_guard_denies_a_command_ending_in_a_word_an_exact_entry_excludes
 run_test test_guard_denies_every_command_without_the_excluded_list
 run_test test_guard_refuses_a_write_into_the_run_folder
 run_test test_guard_refuses_writes_outside_the_session
