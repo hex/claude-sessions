@@ -9,6 +9,7 @@ CS_BIN="$SCRIPT_DIR/../bin/cs"
 HOOKS_DIR="$SCRIPT_DIR/../hooks"
 FIXTURES="$SCRIPT_DIR/fixtures/unattended"
 export PATH="$SCRIPT_DIR/../bin:$PATH"
+SUITE_HOME="$HOME"
 
 setup() {
     TEST_TMPDIR="$(mktemp -d)"
@@ -18,6 +19,13 @@ setup() {
     # Where install.sh deploys the hooks: the launch names the run's guard
     # and policy there (_deploy_rail_files).
     export CS_HOOKS_DIR="$TEST_TMPDIR/deployed-hooks"
+    # A HOME per test, so Claude Code's user settings one test writes
+    # (.claude/settings.json) never reach the next, and a managed settings
+    # folder no host provides: the launch reads both for the commands they
+    # take out of the sandbox.
+    export HOME="$TEST_TMPDIR/home"
+    mkdir -p "$HOME"
+    export CS_CLAUDE_MANAGED_DIR="$TEST_TMPDIR/managed"
     unset TMUX 2>/dev/null || true
     # A tmux that logs each call and answers as a server with no session
     # named cs, so cs -spawn creates one.
@@ -36,7 +44,8 @@ FAKE
 
 teardown() {
     [ -n "${TEST_TMPDIR:-}" ] && [ -d "$TEST_TMPDIR" ] && rm -rf "$TEST_TMPDIR"
-    unset CS_SESSIONS_ROOT CLAUDE_CODE_BIN CS_HOOKS_DIR CS_TMUX_BIN CLAUDE_CODE_STOP_HOOK_BLOCK_CAP 2>/dev/null || true
+    export HOME="$SUITE_HOME"
+    unset CS_SESSIONS_ROOT CLAUDE_CODE_BIN CS_HOOKS_DIR CS_TMUX_BIN CLAUDE_CODE_STOP_HOOK_BLOCK_CAP CS_CLAUDE_MANAGED_DIR 2>/dev/null || true
     unset CLAUDE_SESSION_NAME CLAUDE_SESSION_DIR CLAUDE_SESSION_META_DIR 2>/dev/null || true
 }
 
@@ -388,6 +397,80 @@ test_shipped_settings_hold_the_guard_and_the_sandbox() {
     assert_eq "hooks,sandbox" "$(jq -r 'keys | join(",")' "$run/settings.json")" "nothing else in the settings" || return 1
 }
 
+# With the sandbox on and allowUnsandboxedCommands false, Claude Code lets a
+# command out of the sandbox when it matches sandbox.excludedCommands in the
+# managed settings, the --settings file or the user's settings (read from
+# the 2.1.332 bundle, not measured). The launch writes the first word of each
+# entry the user's and the managed settings hold, without its directory and
+# with wh left out, to run/excluded, sorted, once each, and the guard denies
+# a command holding one. Each start reads the settings again: once the
+# user's settings exclude nothing, run/excluded is empty and the same
+# command passes.
+test_launch_writes_the_commands_claude_settings_exclude() {
+    local out
+    _deploy_rail_files
+    _claude_records_its_args
+    mkdir -p "$HOME/.claude"
+    printf '%s\n' '{"sandbox": {"excludedCommands": ["docker", "container", "npm run *", "wh *", "docker *"]}}' \
+        > "$HOME/.claude/settings.json"
+    out=$(_start_run) || { echo "  $out"; return 1; }
+    assert_eq "container
+docker
+npm" "$(cat "$(RUN)/excluded")" "the excluded programs, sorted, wh left out" || return 1
+    assert_eq "$(EXCLUDED_DENIAL docker)" "$(_pre_bash "docker run x")" "docker run x" || return 1
+    assert_eq "$(EXCLUDED_DENIAL docker)" "$(_pre_bash "CI=1 d''ocker run x")" "quotes in the word" || return 1
+    assert_eq "$(EXCLUDED_DENIAL container)" "$(_pre_bash "env container ls")" "behind env" || return 1
+    assert_eq "$(EXCLUDED_DENIAL npm)" "$(_perm_bash "npm test")" "a prompt for a listed command holding one" || return 1
+    assert_eq "pass" "$(_pre_bash "git status")" "a command holding none" || return 1
+    rm "$HOME/.claude/settings.json"
+    "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 || { echo "  the resume failed"; return 1; }
+    assert_exists "$(RUN)/excluded" "run/excluded is written with no settings file" || return 1
+    assert_eq "" "$(cat "$(RUN)/excluded")" "no settings file excludes nothing" || return 1
+    assert_eq "pass" "$(_pre_bash "git status")" "git status, with nothing excluded" || return 1
+    assert_eq "pass" "$(_pre_bash "docker run x")" "docker run x, once no settings exclude it" || return 1
+}
+
+# The managed tier counts as the user's settings do: managed-settings.json
+# and each .json file in managed-settings.d beside it. An entry in the
+# permission-rule prefix form (podman:*) names its program before the colon.
+test_launch_reads_the_managed_settings_too() {
+    local out
+    _deploy_rail_files
+    _claude_records_its_args
+    mkdir -p "$CS_CLAUDE_MANAGED_DIR/managed-settings.d"
+    printf '%s\n' '{"sandbox": {"excludedCommands": ["podman:*"]}}' > "$CS_CLAUDE_MANAGED_DIR/managed-settings.json"
+    printf '%s\n' '{"sandbox": {"excludedCommands": ["/opt/bin/lima start"]}}' > "$CS_CLAUDE_MANAGED_DIR/managed-settings.d/10-vm.json"
+    out=$(_start_run) || { echo "  $out"; return 1; }
+    assert_eq "lima
+podman" "$(cat "$(RUN)/excluded")" "the managed file and its drop-in" || return 1
+}
+
+# A settings file cs cannot read leaves it unable to tell which commands
+# leave the sandbox, so the open stops, naming the file, and claude never
+# starts: at the run's first start and at a reopen, for a file that is not
+# JSON, an excludedCommands that is not a list of strings, and an entry with
+# no plain program first.
+test_launch_refuses_claude_settings_it_cannot_read() {
+    local out err body settings
+    _deploy_rail_files
+    _claude_records_its_args
+    settings="$HOME/.claude/settings.json"
+    mkdir -p "$HOME/.claude"
+    printf '{"sandbox": \n' > "$settings"
+    out=$(_start_run) && { echo "  the first start went on over a settings file that is not JSON"; return 1; }
+    assert_eq "Error: base@feat: the unattended run is running, and Claude Code's settings file $settings is not JSON cs can read, or its sandbox.excludedCommands is not a list of strings that each start with a program, so cs cannot tell which commands leave the run's sandbox. Fix the file, then reopen." \
+        "$(printf '%s\n' "$out" | tail -1)" "the first start names the file" || return 1
+    assert_eq "" "$(cat "$TEST_TMPDIR/claude-args" 2>/dev/null)" "claude never starts" || return 1
+    for body in '{"sandbox": {"excludedCommands": "docker"}}' '{"sandbox": {"excludedCommands": ["docker", 1]}}' \
+        '{"sandbox": "on"}' '{"sandbox": {"excludedCommands": ["*"]}}' '{"sandbox": {"excludedCommands": ["dock* run"]}}'; do
+        printf '%s\n' "$body" > "$settings"
+        err=$("$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on over $body"; return 1; }
+        assert_eq "Error: base@feat: the unattended run is running, and Claude Code's settings file $settings is not JSON cs can read, or its sandbox.excludedCommands is not a list of strings that each start with a program, so cs cannot tell which commands leave the run's sandbox. Fix the file, then reopen." \
+            "$(printf '%s\n' "$err" | tail -1)" "$body" || return 1
+        assert_eq "" "$(cat "$TEST_TMPDIR/claude-args" 2>/dev/null)" "claude never starts over $body" || return 1
+    done
+}
+
 # Every start of the session while the run is running or verifying carries
 # the rails, whichever way claude starts: a resume, and the fresh
 # conversation a declined resume rebinds to. Once the run has ended, claude
@@ -554,11 +637,13 @@ test_remote_is_refused_while_the_run_is_going() {
 # and PostToolUse. Each test sets the fields it is about with jq.
 
 # A run's two folders as the launch leaves them, without a launch: run/ with
-# the brief and state running, and the session with its notes folder.
+# the brief, state running and an empty excluded (no settings take a command
+# out of the sandbox), and the session with its notes folder.
 _guarded_run() {
     mkdir -p "$(RUN)" "$(WT)/.cs/local/unattended/notes"
     _unattended_brief "$(RUN)/brief.md"
     printf 'running\n' > "$(RUN)/state"
+    : > "$(RUN)/excluded"
 }
 
 # How many records the session's inbox holds, and whether it holds more
@@ -691,6 +776,12 @@ NEVER_DENIAL() {  # rule
 WH_DENIAL='Denied by the unattended run'"'"'s guard: a wh call leaves the sandbox, so it runs only as one `wh <host> -- <command>` that a pattern under the brief'"'"'s ## Allowed commands matches, where a * stands for text with no quote, $, backslash, ; & | < > ( ) or line break. Write the steps to a script in the worktree and run `wh <host> -- bash <script>` if a pattern allows that; if none does, leave the job for the report in .cs/local/unattended/notes/parked.md.'
 UNLISTED_DENIAL='Denied by the unattended run'"'"'s guard: nobody is here to approve this, and no pattern under the brief'"'"'s ## Allowed commands matches it. Do it another way, or if it must run on a workhorse, write the steps to a script in the worktree and run `wh <host> -- bash <script>`.'
 VERDICT_DENIAL='Denied by the unattended run'"'"'s guard: only the verifier subagent writes notes/verdict.'
+EXCLUDED_DENIAL() {  # word
+    printf 'Denied by the unattended run'"'"'s guard: "%s" is in sandbox.excludedCommands of the user'"'"'s Claude Code settings, so a command holding it would run outside the run'"'"'s sandbox. The run must not use it; leave the job for the report in .cs/local/unattended/notes/parked.md.' "$1"
+}
+EXCLUDED_UNREADABLE() {
+    printf 'Denied by the unattended run'"'"'s guard: it cannot read %s/excluded, the commands the user'"'"'s Claude Code settings take out of the sandbox, so it lets no Bash command run.' "$(RUN)"
+}
 TOO_LONG_DENIAL='Denied by the unattended run'"'"'s guard: the command is longer than 16384 characters, more than it checks in time. Put long content in a file with Write, and run that file.'
 PATH_TOO_LONG_DENIAL='Denied by the unattended run'"'"'s guard: it cannot check a path longer than 4096 characters; write to a plain path inside the session.'
 
@@ -1218,6 +1309,42 @@ SPELLED
     assert_eq "allow" "$(_perm_bash "wh eris -- make test")" "a prompt for the bare listed call" || return 1
 }
 
+# A command holding a word run/excluded lists, as a whole word in any case,
+# as written or once its quotes and backslashes are removed, would run
+# outside the sandbox, and is denied under PreToolUse and on a prompt, an
+# ## Allowed commands pattern notwithstanding. A word with characters a
+# regular expression reads specially (g++) is matched as written. A word
+# that only holds an excluded one (dockerd) passes.
+test_guard_denies_a_command_holding_an_excluded_word() {
+    local c
+    _guarded_run
+    printf '%s\n' docker 'g++' npm > "$(RUN)/excluded"
+    for c in "docker run x" "x=1; /usr/local/bin/docker ps" "Docker ps" "CI=1 d''ocker run x" "nice d\\ocker ps" "echo docker"; do
+        assert_eq "$(EXCLUDED_DENIAL docker)" "$(_pre_bash "$c")" "PreToolUse: $c" || return 1
+        assert_eq "$(EXCLUDED_DENIAL docker)" "$(_perm_bash "$c")" "PermissionRequest: $c" || return 1
+    done
+    assert_eq "$(EXCLUDED_DENIAL 'g++')" "$(_pre_bash "g++ -o a a.c")" "g++ -o a a.c" || return 1
+    assert_eq "$(EXCLUDED_DENIAL npm)" "$(_perm_bash "npm test")" "a listed command holding npm" || return 1
+    _assert_logged '{"event":"unattended_denied","hook":"PermissionRequest","tool":"Bash","command":"npm test","agent_id":"","rule":"excluded: npm"}' \
+        "the denial is logged" || return 1
+    for c in "gcc -o a a.c" "dockerd --version" "git status" "echo g"; do
+        assert_eq "pass" "$(_pre_bash "$c")" "$c passes" || return 1
+    done
+}
+
+# Without run/excluded the guard cannot tell which commands leave the
+# sandbox, so it lets no Bash command run, under PreToolUse and on a prompt;
+# a Write is judged by the write rules alone.
+test_guard_denies_every_command_without_the_excluded_list() {
+    _guarded_run
+    rm "$(RUN)/excluded"
+    assert_eq "$(EXCLUDED_UNREADABLE)" "$(_pre_bash "git status")" "PreToolUse with no run/excluded" || return 1
+    assert_eq "$(EXCLUDED_UNREADABLE)" "$(_perm_bash "npm test")" "PermissionRequest with no run/excluded" || return 1
+    assert_eq "pass" "$(_pre_write "$(WT)/notes.txt")" "a Write in the session" || return 1
+    mkdir "$(RUN)/excluded"
+    assert_eq "$(EXCLUDED_UNREADABLE)" "$(_pre_bash "git status")" "run/excluded a directory" || return 1
+}
+
 # Nothing the run writes through Write or Edit lands in run/, whether the
 # path names it or reaches it through a link in the worktree.
 test_guard_refuses_a_write_into_the_run_folder() {
@@ -1475,6 +1602,9 @@ run_test test_spawn_unattended_refuses_while_the_base_has_a_run_going
 run_test test_launch_writes_the_run_files_from_the_seed
 run_test test_launch_queues_the_goal_then_each_base_task
 run_test test_shipped_settings_hold_the_guard_and_the_sandbox
+run_test test_launch_writes_the_commands_claude_settings_exclude
+run_test test_launch_reads_the_managed_settings_too
+run_test test_launch_refuses_claude_settings_it_cannot_read
 run_test test_every_start_of_a_going_run_carries_the_rails
 run_test test_a_fresh_start_keeps_the_rails_whatever_the_local_state_names
 run_test test_a_going_run_missing_a_rail_file_does_not_start
@@ -1497,6 +1627,8 @@ run_test test_guard_denies_a_command_too_long_to_check_in_time
 run_test test_guard_lets_a_command_name_a_program_it_does_not_run
 run_test test_guard_wh_call_needs_an_allowed_pattern
 run_test test_guard_wh_call_spelled_with_quotes_or_backslashes
+run_test test_guard_denies_a_command_holding_an_excluded_word
+run_test test_guard_denies_every_command_without_the_excluded_list
 run_test test_guard_refuses_a_write_into_the_run_folder
 run_test test_guard_refuses_writes_outside_the_session
 run_test test_guard_refuses_a_path_that_is_not_absolute
