@@ -7,8 +7,9 @@ All notable changes to cs are documented here. Release notes are also available 
 ## Unreleased
 
 ### Fixes
-- A task queue run no longer stops at 85% context with tasks left. When a task ends with context at or above `CS_ROTATE_FORCE_CTX` (80 unless set) the run asks for the rotate skill before the next task, lets the turn end once the skill has armed the handoff, and goes on in the fresh conversation after the `/clear` the cs mod's countdown runs. The run gives a rotation up when its `/clear` does not come within `CS_ROTATE_DEADLINE` seconds (default 180, a setting `cs -config` keeps), when two reminders leave the handoff unarmed, or when the model reports `cs-task-failed`: it then goes on in the same conversation and stops at `CS_QUEUE_MAX_CTX` as before. A fresh conversation that ends its first task at or above the mark rotates again before the next. With `CS_ROTATE_FORCE_CTX=off`, or with `CS_NO_ROTATION_WAKE` set (nothing would start the fresh conversation), the run stops at `CS_QUEUE_MAX_CTX` as before.
-- The cs mod forces no `/rotate` of its own while a queue is running its tasks, where it took a turn the queue counted as a task's.
+- A task queue run now rotates the conversation instead of stopping at 85% context with tasks left. Once a task ends at or above `CS_ROTATE_FORCE_CTX` (80 unless set), the run asks for the rotate skill before the next task. Once the skill arms the handoff the run lets the turn end, the cs mod counts down to `/clear`, and the run picks up in the fresh conversation. A fresh conversation that finishes its first task at or above the mark rotates again before the next one.
+- If the `/clear` doesn't come within `CS_ROTATE_DEADLINE` seconds (180 unless set, kept by `cs -config`), the handoff is still unarmed after two reminders, or the model reports `cs-task-failed`, the run drops the rotation and goes on in the same conversation. It then stops at `CS_QUEUE_MAX_CTX` as before, and so does a run with `CS_ROTATE_FORCE_CTX=off` or with `CS_NO_ROTATION_WAKE` set, where nothing would start the fresh conversation.
+- The cs mod no longer forces its own `/rotate` while a queue runs its tasks. That `/rotate` took a turn the queue counted as a task.
 
 ## 2026.11.8
 
