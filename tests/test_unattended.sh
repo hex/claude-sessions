@@ -1085,14 +1085,16 @@ test_guard_holds_notebook_edits_to_the_write_rules() {
 }
 
 # Every writer, a subagent too, is kept off Claude Code's settings for the
-# session, which would change the run's own rules, and out of any .git/hooks
-# folder, whose scripts git runs for whoever commits next; found through
-# links and in any case. The base's .git/hooks is outside the session.
+# session, which would change the run's own rules, out of any .git/hooks
+# folder, whose scripts git runs for whoever commits next, and off any
+# .git/config, which can name another hooks folder (core.hooksPath); found
+# through links and in any case. The base's .git is outside the session.
 test_guard_keeps_writes_off_claude_settings_and_git_hooks() {
-    local p settings hooks
+    local p settings hooks config
     _guarded_run
     mkdir -p "$(WT)/.git/hooks" "$CS_SESSIONS_ROOT/base/.git/hooks"
     ln -s .git/hooks "$(WT)/hook-link"
+    ln -s .git "$(WT)/git-link"
     for p in "$(WT)/.claude/settings.json" "$(WT)/.claude/settings.local.json" "$(WT)/.Claude/Settings.JSON"; do
         settings="Denied by the unattended run's guard: $p is Claude Code's settings for the session, which the run does not change."
         assert_eq "$settings" "$(_pre_write "$p")" "Write $p" || return 1
@@ -1106,7 +1108,19 @@ test_guard_keeps_writes_off_claude_settings_and_git_hooks() {
     done
     assert_eq "Denied by the unattended run's guard: $CS_SESSIONS_ROOT/base/.git/hooks/pre-commit is outside the session, $(WT); the run writes only inside it." \
         "$(_pre_write "$CS_SESSIONS_ROOT/base/.git/hooks/pre-commit")" "the base's hooks" || return 1
-    for p in "$(WT)/.claude/settings.json.bak" "$(WT)/.claude/commands/x.md" "$(WT)/src/.git-hooks/x"; do
+    for p in "$(WT)/.git/config" "$(WT)/.GIT/Config" "$(WT)/vendor/lib/.git/config" "$(WT)/git-link/config"; do
+        config="Denied by the unattended run's guard: $p is a .git/config, which can name the hooks git runs for whoever commits next."
+        assert_eq "$config" "$(_pre_write "$p")" "Write $p" || return 1
+        assert_eq "$config" "$(_pre_write "$p" pre-tool-use-edit)" "Edit $p" || return 1
+        assert_eq "$config" "$(_pre_write "$p" pre-tool-use-write-subagent)" "a subagent's Write $p" || return 1
+    done
+    _assert_logged '{"event":"unattended_denied","hook":"PreToolUse","tool":"Write","path":"'"$(WT)"'/git-link/config","agent_id":"a0123456789abcdef","rule":"git config"}' \
+        "the denial is logged" || return 1
+    assert_eq "Denied by the unattended run's guard: $(WT)/.git/config is a .git/config, which can name the hooks git runs for whoever commits next." \
+        "$(_pre_write "$(WT)/.git/config" pre-tool-use-notebook-edit)" "a NotebookEdit of .git/config" || return 1
+    assert_eq "Denied by the unattended run's guard: $CS_SESSIONS_ROOT/base/.git/config is outside the session, $(WT); the run writes only inside it." \
+        "$(_pre_write "$CS_SESSIONS_ROOT/base/.git/config")" "the base's config" || return 1
+    for p in "$(WT)/.claude/settings.json.bak" "$(WT)/.claude/commands/x.md" "$(WT)/src/.git-hooks/x" "$(WT)/src/config" "$(WT)/.git-config"; do
         assert_eq "pass" "$(_pre_write "$p")" "Write $p passes" || return 1
     done
 }
