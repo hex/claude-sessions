@@ -120,16 +120,29 @@ _allow() {  # rule
     exit 0
 }
 
+# The longest Bash command the rules read. Their time grows with the
+# command, and Claude Code lets the call through when it stops the hook at
+# its timeout, so a longer one is denied unread; and a check still going at
+# GUARD_DEADLINE seconds denies (_in_time).
+CMD_LIMIT=16384
+GUARD_DEADLINE=5
+
 # The input, as plain fields. The fields are joined on the unit separator and
 # the record ends in a NUL, so a field may hold a newline; a field that holds
 # either separator, or a value that is not a string, makes jq fail, and the
 # request is denied. "end" is last, so a jq that failed leaves it empty.
-TOOL="" AGENT="" CMD="" FILE_PATH="" _end=""
-IFS=$'\037' read -r -d '' TOOL AGENT CMD FILE_PATH _end < <(jq -j '
+# A command past CMD_LIMIT comes cut to it, with CMD_LONG set. JOINED is the
+# command as the shell reads it once each backslash-newline is removed, and
+# empty when it holds none; joined here, in one pass, since bash's own
+# replace takes seconds over a long command.
+TOOL="" AGENT="" CMD="" FILE_PATH="" JOINED="" CMD_LONG="" _end=""
+IFS=$'\037' read -r -d '' TOOL AGENT CMD FILE_PATH JOINED CMD_LONG _end < <(jq -j --argjson limit "$CMD_LIMIT" '
     [.tool_name, .agent_id, .tool_input.command,
      (if .tool_name == "NotebookEdit" then .tool_input.notebook_path else .tool_input.file_path end)]
     | map(if . == null then "" elif type == "string" then . else error("not a string") end)
     | if any(.[]; index("\u0000") != null or index("\u001f") != null) then error("a separator in a field") else . end
+    | if (.[2] | length) > $limit then .[2] |= .[0:$limit] | . + ["", "long"]
+      else . + [(.[2] | split("\\\n") | if length > 1 then join("") else "" end), ""] end
     | join("\u001f") + "\u001fend\u0000"' 2>/dev/null) || true
 [ "$_end" = end ] || _deny "$UNREADABLE" "unreadable input"
 [ -d "$RUN" ] && [ -d "$SESSION" ] \
@@ -222,29 +235,33 @@ _never_message() {  # rule
     printf '%s: "%s" is on the run'"'"'s never list. Nobody is here to approve it, so leave it for the report in .cs/local/unattended/notes/parked.md. If the words are text in a message or a pattern, pass that text from a file instead.' "$GUARD" "$1"
 }
 
-# The never list is matched on the command as written and as the shell
-# reads it once each backslash-newline is removed, so a verb split by a line
-# continuation is still found; and without regard to case, as the Mac finds
-# GIT on its PATH.
-_bsnl="\\$_nl"
-# The longest command the rules read: their time grows with the command (on
-# this Mac about 2 s for 64 KiB of quoted words), and Claude Code lets the
-# call through when it stops the hook at its timeout.
-CMD_LIMIT=65536
+# Deny once the guard has run GUARD_DEADLINE seconds, checked between rules:
+# a hook Claude Code stops at its timeout lets the call through.
+_in_time() {
+    [ "$SECONDS" -ge "$GUARD_DEADLINE" ] || return 0
+    shopt -u nocasematch
+    _deny "$GUARD: the command took too long to check. Write the steps to a script in the worktree with Write, and run that script." "too slow"
+}
+
+# The never list is matched on the command as written and, when it holds a
+# line continuation, as the shell reads it once each is removed (JOINED), so
+# a verb split by one is still found; and without regard to case, as the Mac
+# finds GIT on its PATH.
 _check_bash() {
-    local i=0 trimmed joined
-    [ "${#CMD}" -le "$CMD_LIMIT" ] \
-        || _deny "$GUARD: the command is ${#CMD} characters, more than it reads in time ($CMD_LIMIT). Write the steps to a script in the worktree and run it with bash." "too long"
-    joined="${CMD//"$_bsnl"/}"
+    local i=0 trimmed
+    [ -z "$CMD_LONG" ] \
+        || _deny "$GUARD: the command is longer than $CMD_LIMIT characters, more than it checks in time. Put long content in a file with Write, and run that file." "too long"
     shopt -s nocasematch
     while [ "$i" -lt "${#NEVER_RULES[@]}" ]; do
-        if [[ $CMD =~ ${NEVER_RULES[$i]} ]] || [[ $joined =~ ${NEVER_RULES[$i]} ]]; then
+        _in_time
+        if [[ $CMD =~ ${NEVER_RULES[$i]} ]] || { [ -n "$JOINED" ] && [[ $JOINED =~ ${NEVER_RULES[$i]} ]]; }; then
             shopt -u nocasematch
             _deny "$(_never_message "${NEVER_NAMES[$i]}")" "never: ${NEVER_NAMES[$i]}"
         fi
         i=$((i + 1))
     done
     shopt -u nocasematch
+    _in_time
     if [[ $CMD =~ $WH_CALL ]]; then
         trimmed="${CMD#"${CMD%%[![:space:]]*}"}"
         trimmed="${trimmed%"${trimmed##*[![:space:]]}"}"
@@ -280,6 +297,7 @@ _check_allowlist() {
     fi
     while IFS= read -r pattern; do
         [ -n "$pattern" ] || continue
+        _in_time
         _chain_in_pattern "$cmd" "$pattern" || continue
         # shellcheck disable=SC2053  # the pattern is a glob on purpose
         if [[ $cmd == $pattern ]]; then
