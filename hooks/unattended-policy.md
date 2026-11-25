@@ -14,7 +14,7 @@ When an item needs a person, an approval or anything the run cannot reach, write
 
 ## Never
 
-These stay denied whatever the brief allows: `git push`, `gh` commands that write (create, merge, comment and the like, and `gh api` writes), `npm publish`, `sudo`, running an `install.sh`, `cs -rm`, `cs -update` and `cs -msg`. The sandbox refuses them in your shell, and the guard refuses their plain forms before they run. Do not run them on a workhorse through `wh` either. The run's hook sends its mail; you do not. Leave anything that needs one of these for the report.
+Do not do these, whatever the brief allows: `git push`, `gh` commands that write (create, merge, comment and the like, and `gh api` writes), `npm publish`, `sudo`, running an `install.sh`, `cs -rm`, `cs -update` and `cs -msg`. The sandbox refuses them in your shell, and the guard refuses their plain forms before they run. On a workhorse, through `wh`, nothing refuses them, so do not send them there. The run's hook sends its mail; you do not. Leave anything that needs one of these for the report.
 
 ## Workhorses
 
