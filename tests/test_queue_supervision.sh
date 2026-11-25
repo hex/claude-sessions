@@ -1329,7 +1329,36 @@ test_vault_handoff_arms_from_the_vault_alone() {
     assert_not_exists "$CLAUDE_SESSION_META_DIR/local/wake" "no plaintext wake folder" || return 1
 }
 
+# The tool failures counted while the rotate skill ran are the rotation
+# turn's: the Stop that passes drops them, so they do not count against the
+# task the fresh conversation works. That conversation's own failures do
+# count, and park its Stop with the task still queued.
+test_passed_stop_drops_the_rotation_turns_failures() {
+    _rot_session "r3f"
+    local q="$CLAUDE_SESSION_META_DIR/local" out nonce waited=0
+    _rot_start "task one" "task two" "task three" || return 1
+    printf '3\n' > "$q/failures"
+    _rot_handoff "$CLAUDE_SESSION_DIR/.cs/handoffs" "$q/pending-handoff"
+    out=$(CS_ROTATE_DEADLINE=1 _rot_stop "$ROT_A") || return 1
+    assert_eq '{"decision": "approve"}' "$out" "fixture: the Stop passes" || return 1
+    assert_not_exists "$q/failures" "the rotation turn's failures are dropped" || return 1
+    nonce=$(_rot_line 2)
+    while [ "$(_rot_timers "$nonce")" != 0 ] && [ "$waited" -lt 20 ]; do
+        sleep 0.25
+        waited=$((waited + 1))
+    done
+    assert_eq "0" "$(_rot_timers "$nonce")" "no timer outlives its deadline" || return 1
+
+    printf '5\n' > "$q/failures"
+    printf '20\n' > "$q/context-pct"
+    out=$(_rot_stop "$ROT_B") || return 1
+    assert_output_contains "$out" "circuit breaker tripped — failures at 5 (threshold 5)" "the fresh conversation's failures park the run" || return 1
+    assert_eq "2" "$(_qlen)" "the failed task stays queued" || return 1
+    assert_eq "task one" "$(cat "$q/queue.done")" "nothing more is logged done" || return 1
+}
+
 run_test test_armed_handoff_passes_the_stop_and_starts_one_timer
+run_test test_passed_stop_drops_the_rotation_turns_failures
 run_test test_rotation_failure_line_wins_over_an_armed_handoff
 run_test test_handoff_that_the_mod_would_not_arm_does_not_pass
 run_test test_vault_handoff_arms_from_the_vault_alone
