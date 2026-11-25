@@ -119,7 +119,7 @@ _unattended_managed_dir() {
 # Written at each start, so the list follows the settings claude starts
 # with.
 _unattended_write_excluded() {  # name, state
-    local run managed user file got lines=""
+    local run managed user file got entries=""
     run=$(_unattended_run_dir "$1")
     managed=$(_unattended_managed_dir)
     user="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
@@ -146,11 +146,11 @@ _unattended_write_excluded() {  # name, state
             && jq -e -s '(.[0] // {}).sandbox.allowUnsandboxedCommands == true' "$file" > /dev/null 2>&1; then
             error "$1: the unattended run is $2, and Claude Code's managed settings file $file sets sandbox.allowUnsandboxedCommands to true, which overrides the run's settings and lets a command leave the sandbox. Remove it, then reopen."
         fi
-        lines="$lines$got
+        entries="$entries$got
 "
     done
-    lines=$(printf '%s' "$lines" | awk 'NF && !seen[$1 " " $2]++' | LC_ALL=C sort)
-    cs_write_atomic "$run/excluded" printf '%s' "${lines:+$lines
+    entries=$(printf '%s' "$entries" | awk 'NF && !seen[$1 " " $2]++' | LC_ALL=C sort)
+    cs_write_atomic "$run/excluded" printf '%s' "${entries:+$entries
 }" \
         || error "$1: could not write $run/excluded, the commands the run's guard keeps in the sandbox, so its guard would deny every command. Fix it, then reopen."
 }
