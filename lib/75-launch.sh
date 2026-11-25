@@ -662,7 +662,7 @@ EOF
             # be able to set up, checked before anything is written.
             if [ "$_unattended" = 1 ]; then
                 [ -n "$_mark" ] \
-                    || error "Spawn seed $_seed starts an unattended run but carries no brief (seed kept; remove it or re-run cs -spawn --unattended, then re-open the session)"
+                    || error "Spawn seed $_seed starts an unattended run but carries no brief (seed kept; remove it with rm $(_sq "$_seed"), then run cs -spawn --unattended again)"
                 _unattended_launch_precheck "$session_name" "$session_dir" "$_claim" "$_mark" "$_seed"
             fi
             # The brief is written in before any task is queued, and a write
