@@ -56,7 +56,7 @@ The run keeps two directories. Every hook write goes through `cs_write_atomic`.
 |---|---|---|
 | `brief.md` | the launch | The frozen brief: the six feature headings plus `## Allowed commands`, `## Sandbox` and `## Tasks` |
 | `settings.json` | the launch | The guard's hook entries and the sandbox block |
-| `state` | the Stop hook | `running`, `verifying`, `done` or `parked`; while it rotates, the queue's own state says `rotating` |
+| `state` | the Stop hook | `running`, `verifying`, `done` or `parked`; while it rotates, the drain's `rotation` file says so |
 | `start-sha` | the launch | `HEAD` when the run began |
 | `stalls`, `item-stops`, `blocks` | the Stop hook | No-progress Stops on the current item, all Stops on it, and no-progress Stops across the run |
 | `tools` | the guard, on `PostToolUse` | A count of tool calls, which tells the Stop hook whether a turn called one |
@@ -76,7 +76,7 @@ graph LR
   R -->|queue empty| V[verifying]
   V -->|checks pass, PASS at HEAD| D((done))
   V -->|gaps queued| R
-  R -->|at the mark| T[rotating]
+  R -->|at the mark| T[rotation]
   T -->|fresh conversation| R
   R -->|run breaker| P((parked))
   V -->|3rd failed round| P
@@ -135,17 +135,18 @@ The run is the drain of the rotation fix with a mode file. Rows are checked top 
 | U1 | Drain D1 (no current-task record) | Park the run |
 | U2 | The failure line, or 5 tool failures on the item | Park the item: write it to `notes/parked.md`, log it parked, hand out the next item; if none is left, go to U8 |
 | U3 | A background agent, workflow or cloud session runs | Let the Stop through (drain D3) |
-| U4 | Context at 85% or the five-hour window at 85% | Park the run |
-| U5 | The turn ended without the line `cs-task-done`, and context is at the mark with rotation allowed | Enter `rotating` as drain D7 does, with the current item kept: the handoff names it as unfinished |
+| U4 | The five-hour window at 85% | Park the run |
+| U5 | The turn ended without the line `cs-task-done`, and context is at or over the mark with rotation allowed | Start a rotation as drain D7 does, with the current item kept: the handoff names it as unfinished. `item-rotations` +1; the 3rd rotation on one item parks the item as U2 |
 | U6 | The turn ended without `cs-task-done` | Count it: `item-stops` +1, and `stalls` and `blocks` +1 when the turn called no tool and `HEAD` and the diff are unchanged. 3 stalls or 40 `item-stops` park the item as U2; 6 `blocks` park the run. Otherwise block: "keep working on this item; decide, do not ask" |
 | U7 | `cs-task-done` | Pop the item and log it done (drain D4); reset the item counters |
 | U8 | The queue is now empty | Record `verifying` and run the `verifying` table |
-| U9 | Context at the mark, rotation allowed | Drain D7 |
-| U10 | Otherwise | Hand out the next item (drain D8) |
+| U9 | Context at or over the mark, rotation allowed | Drain D7 |
+| U10 | Context at 85% | Park the run; reached only when rotation is off or declined |
+| U11 | Otherwise | Hand out the next item (drain D9) |
 
-U4 sits before the done marker: past 85% nothing is handed out, whatever the turn says. U5 sits before U6, so a run near the mark rotates instead of being told to keep working.
+U4 sits before the done marker: past the five-hour limit nothing is handed out, whatever the turn says. U5 sits before U6, so a run past the mark rotates instead of being told to keep working, and U9 sits before U10, so the 85% park comes only when rotation cannot run.
 
-#### `Stop` while `rotating`
+#### `Stop` with a drain `rotation` file
 
 Drain rows R1 to R5, with one change: R1 runs the `running` or `verifying` table, whichever `run/state` names.
 
@@ -155,6 +156,8 @@ The round's files sit in `run/verify/`: `sha` (the `HEAD` the round checks), `no
 
 | # | Condition | Action |
 |---|---|---|
+| V0 | The five-hour window at 85%; or context at 85% with rotation off or declined | Park the run |
+| V0r | Context at or over the mark, rotation allowed | Start a rotation as drain D7 does; the handoff says the run is verifying |
 | V1 | The failure line | Park the run |
 | V2 | A background agent runs | Let the Stop through; the verifier runs this way, and the hold applies with an empty queue |
 | V3 | The tree, outside `.cs/`, has changes | Block: "commit first". `verify/blocks` +1; the 5th parks the run |
@@ -173,7 +176,7 @@ The check script writes `wake/checks-<nonce>` last, from an `EXIT` trap; the dea
 
 | # | Condition | Action |
 |---|---|---|
-| C1 | `run/state` is `verifying` and the nonce matches `verify/nonce` | If the script's process is gone and some item has no result, write a failed result "the check script died before this item" for each. Then wake the conversation: "the checks finished; end your turn" |
+| C1 | `run/state` is `verifying` and the nonce matches `verify/nonce` | On the `-late` wake, stop the script's process group if it still runs. Then write a failed result for each item with none: "the check script died before this item", or "timed out" on the `-late` wake. Then wake the conversation: "the checks finished; end your turn" |
 | C2 | Otherwise | Nothing; the wake is stale |
 
 C1's wake starts a turn whose Stop runs the `verifying` table. A check script killed outright (`SIGKILL`, the laptop sleeping through it) writes nothing, and the `-late` wake still comes.
@@ -247,10 +250,11 @@ Three PRs, landed in order after the drain rotation fix, each branching from the
 - [ ] Change: the done marker, the stall and block counters, item parking, the verify stage, `facts.md` and the mail at each transition.
 - [ ] Result: a toy goal in a scratch repo reaches `done` after one failed round, with `facts.md` and `report.md` present.
 - [ ] Unit: extend `tests/test_queue_supervision.sh`, one test per row that can go wrong silently:
-  - U2: a failure parks only the item, and the next one starts; U4 wins over the marker; U5 rotates an unfinished item and keeps it current.
+  - U2: a failure parks only the item, and the next one starts; U4 wins over the marker; U5 rotates an unfinished item and keeps it current, and its 3rd rotation parks the item; U9 rotates at 90% where U10 would park.
   - U6: no marker re-blocks; 3 text-only Stops park the item; a turn with a tool call resets the stall count; 40 Stops park the item; 6 park the run and write `facts.md` and the mail before any model turn, and `spawned-by` survives until that mail.
   - V2 holds with an empty queue; V3 blocks a dirty tree and the 5th block parks; V4 starts one round per `HEAD`; V7 turns a missing verdict into a failed round; a `PASS` at a stale sha does not end the run; the 3rd failed round parks.
-  - C1 with a matching nonce wakes the session and writes a failed result for each item a dead script left; a stale nonce does nothing; the `-late` wake comes when the script writes nothing.
+  - V0 parks verifying on the five-hour window; V0r rotates it at the mark.
+  - C1 with a matching nonce wakes the session and writes a failed result for each item a dead script left; a stale nonce does nothing; the `-late` wake comes when the script writes nothing, and stops a script that still runs.
   - An unreadable `state` reads as parked.
 - [ ] Live 1: one real run on haiku with a two-item `Done when` (a test that must pass, a file that must exist), the first unmet at start. Pass: `state` ends `done`, `verify-rounds` is 1, the check script's write woke the session, the base gets the mail.
 - [ ] Live 2: the same run with `CS_ROTATE_FORCE_CTX` set low enough to rotate mid-run. Pass: the run survives the `/clear` and still ends `done`.
