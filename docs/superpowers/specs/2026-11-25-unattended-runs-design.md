@@ -2,13 +2,14 @@
 
 Date: 2026-11-25
 Status: approved by Alex on 2026-11-25; PR 1 in progress on `feat/unattended-rails`. Probes P7 to P11 and three Fable reviews are folded in; the Stop hook is written as a state table (section 5), which closes the missing transitions the third review found.
+Status, 2026-11-25: Alex narrowed the guard after three review rounds; the sandbox is the local rail and wh is allowlist-only.
 Grounding: a 12-seat council (`.claude/council-cache/council-1795589915.md`), a Fable read of the Claude Code 2.1.332 bundle, eight rounds of live probes, and an independent Fable validation of the second draft that ran its own probes. The probe results and Alex's rulings are in the session narrative, entries of 2026-11-25.
 
 ## What it does
 
 You type `/unattended <goal>` in a cs session while you are still at the keyboard. Claude drafts a brief with you, shows the pending Claude Code tasks in this session's list, and you confirm which ones the run takes. cs then spawns a feature session, `<base>@<task>`, in its own worktree. That session works the goal and the confirmed tasks without asking you anything. It stops when the brief's `## Done when` holds at the current `HEAD`, or when a breaker parks it. Either way, cs writes a report and mails the base session, so the outcome waits for you there.
 
-The run's work stays on the feature branch until you run `/finish`. Claude Code's sandbox keeps the run's shell off GitHub and off every host the brief does not list, so it cannot push, publish or open a pull request from the laptop. The section "Rails" says where each rail stops holding.
+The run's work stays on the feature branch until you run `/finish`. Claude Code's sandbox keeps the run's shell off GitHub and off every host the brief does not list, so it cannot push to GitHub or open a pull request from the laptop. The section "Rails" says where each rail stops holding.
 
 ## Rulings this design carries out
 
@@ -20,7 +21,7 @@ The run's work stays on the feature branch until you run `/finish`. Claude Code'
 
 ## Threat model
 
-The rails stop a cooperative model that takes a shortcut or makes a mistake: it pushes because a skill said to, it declares done early, it waits on a question nobody is there to answer. They do not stop a model that sets out to defeat them. Where a rail rests only on matching command text, the table says so. Three paths leave the sandbox, all listed in the rails table: a `wh` call that reaches a workhorse, tools outside the shell, and the `Done when` checks. The checks are the one that runs code the run wrote: the Stop hook starts them, so they run with the laptop's network and credentials.
+The rails stop a cooperative model that takes a shortcut or makes a mistake: it pushes because a skill said to, it declares done early, it waits on a question nobody is there to answer. They do not stop a model that sets out to defeat them. No rail rests on matching command text: the sandbox refuses the never list in the run's shell, and the guard's match on a command's first words is a courtesy that refuses early with a message the model can act on. The table "The never list, item by item" names what the sandbox does not refuse. Three paths leave the sandbox, all listed in the rails table: a `wh` call that an `## Allowed commands` pattern lets reach a workhorse, tools outside the shell, and the `Done when` checks. The checks are the one that runs code the run wrote: the Stop hook starts them, so they run with the laptop's network and credentials.
 
 ## Facts the design rests on
 
@@ -106,17 +107,34 @@ The launch writes the run's files from the seed on first start (`lib/75-launch.s
 | Rail | Stops | Holds until |
 |---|---|---|
 | `--permission-mode bypassPermissions` | Nothing; no command waits on a prompt except a safety check, and the guard answers every one | n/a |
-| Sandbox network: `strictAllowlist`, `deniedDomains` for `github.com` and `*.github.com`, `allowedDomains` from `## Sandbox`, `allowUnsandboxedCommands: false`, `failIfUnavailable` | `git push`, every `gh` call, webhooks and every host the brief does not list, from the run's shell, in the main agent and subagents | a bare excluded command; a tool outside the shell (`WebFetch`, an MCP server); the `Done when` checks, which the hook starts outside the sandbox |
-| Sandbox filesystem: writes in the working directory, the temp folders and the folders `## Sandbox` lists; a commit in a linked worktree, which writes the base repo's `.git`, works (P11) | Writes to `run/`, to the base session's files outside its `.git`, and anywhere else in `HOME` | a listed folder; the base repo's `.git` |
-| `excludedCommands: ["wh *"]` | Nothing; it lets one `wh <host> -- <command>` call, by name, with no redirect, chain or substitution, reach the workhorses over ssh. Any other shape stays in the sandbox, where ssh fails | the workhorse: a command run there has the host's network and credentials |
+| Sandbox network: `strictAllowlist`, `deniedDomains` for `github.com` and `*.github.com`, `allowedDomains` from `## Sandbox`, `allowUnsandboxedCommands: false`, `failIfUnavailable` | `git push` to GitHub, every `gh` call, and `npm publish`, a webhook or any other request to a host the brief does not list, from the run's shell, in the main agent and subagents | a host `## Sandbox` lists; a bare excluded command; a tool outside the shell (`WebFetch`, an MCP server); the `Done when` checks, which the hook starts outside the sandbox |
+| Sandbox filesystem: writes in the working directory, the temp folders and the folders `## Sandbox` lists; a commit in a linked worktree, which writes the base repo's `.git`, works (P11). Claude Code 2.1.332 also write-protects `.git/hooks` and `.git/config` (read from the bundle) | Writes to `run/`, to the base session's files outside its `.git`, and anywhere else in `HOME`: so `install.sh` and `cs -update`, which write `~/.claude` and `~/.local/bin`, and `cs -rm` or `cs -msg` aimed at another session | a listed folder; the base repo's `.git`; the run's own session |
+| `excludedCommands: ["wh *"]` | Nothing; it lets one `wh <host> -- <command>` call, by name, with no redirect, chain or substitution, reach the workhorses over ssh, and the guard lets that call run only when an `## Allowed commands` pattern matches it. Any other shape stays in the sandbox, where ssh fails | the workhorse: a command run there has the host's network and credentials, and only the brief's pattern stands in front of it |
 | `--strict-mcp-config` with no `--mcp-config` | Every MCP tool, Slack and Gmail included | unproven for plugin and claude.ai servers; PR 1 measures it |
 | `--disallowedTools AskUserQuestion` | Questions | n/a |
 | `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP=50` in the launch environment | Claude Code's override at 9, so cs's run breaker at 6 always fires first and writes the report | other Stop hooks block 44 more times than cs's |
-| `hooks/unattended-guard.sh` on `PreToolUse` (`Bash|Write|Edit`) | Writes into `run/`; a main-agent `verdict` write; writes outside the worktree and the session directory; the never list by command text (`git push`, `gh` write verbs, `npm publish`, `sudo`, `install.sh`, `cs -rm`, `cs -update`, `cs -msg`; the run's mail is the hook's), which also catches a push sent through `wh`; a `wh` call in any other shape, denied with the reroute "write the steps to a script in the worktree and run `wh <host> -- bash <script>`" | a command spelled to dodge the text match |
-| The same guard on `PermissionRequest` (matcher `""`) | Every prompt: allow when it matches `## Allowed commands` and nothing on the never list, deny otherwise with a message that names the reroute | n/a under `bypassPermissions`: P1 and Fable saw every safety check reach it |
-| `--append-system-prompt-file hooks/unattended-policy.md` | The scoped rule waiver, the never list, the done marker, the bare-`wh` rule for workhorse jobs, where decisions and parked items go | the model ignoring it; the rails above do not depend on it |
+| `hooks/unattended-guard.sh` on `PreToolUse` (`Bash|Write|Edit`) | Writes into `run/`; a main-agent `verdict` write; writes outside the worktree and the session directory; writes into any `.git`; a `wh` call no `## Allowed commands` pattern matches, denied with a reroute that names that section; and, as a courtesy, the never list by the first words of each command (`git push`, `gh` write verbs, `npm publish`, `sudo`, `install.sh`, `cs -rm`, `cs -update`, `cs -msg`; the run's mail is the hook's), so the model reads why and parks the item | the never list: any other spelling (`env git push`, `git -C dir push`), which the sandbox refuses instead; a `wh` call: whatever the brief's pattern admits |
+| The same guard on `PermissionRequest` (matcher `""`) | Every prompt: allow when it matches `## Allowed commands` and its first words name nothing on the never list, deny otherwise with a message that names the reroute | n/a under `bypassPermissions`: P1 and Fable saw every safety check reach it |
+| `--append-system-prompt-file hooks/unattended-policy.md` | The scoped rule waiver, the never list, the done marker, the `wh` rule for workhorse jobs, where decisions and parked items go | the model ignoring it; the rails above do not depend on it |
 
-The guard reads `tool_input` with `jq` at the boundary and never `eval`s it. Every approval and denial is logged and listed in the report. `## Allowed commands` is Alex's authorization: `wh * -- *` approves anything on a workhorse.
+The guard reads `tool_input` with `jq` at the boundary and never `eval`s it. The guard logs every approval and denial, and the report lists them. The guard matches the never list on words and parses nothing: it splits a command at `;`, `&`, `|` and line breaks, drops each piece's leading `NAME=value` assignments, and denies a piece whose first word, with its second (its third for `gh`, the verb after the command group), names an item. A path before the program counts as the program, and case does not matter. It reads no quotes, substitutions, wrappers or options. `## Allowed commands` is Alex's authorization. A pattern matches the whole command; its `*` stands for any text holding none of `'` `"` `` ` `` `$` `\` `;` `&` `|` `<` `>` `(` `)` or a line break, and every other character is literal. `wh * -- *` approves any such command on a workhorse.
+
+#### The never list, item by item
+
+The sandbox is the rail for each item in the run's shell. The last column is open: the live run measures each cell.
+
+| Item | Refused locally by | Not refused when |
+|---|---|---|
+| `git push` | network: the sandbox denies GitHub and every unlisted host, and ssh fails in it | the remote is on a host `## Sandbox` lists, or is a local path in a folder the run may write |
+| `gh` writes | network: `api.github.com` is under `*.github.com` | `GH_HOST` names a GitHub Enterprise host `## Sandbox` lists |
+| `npm publish` (`pnpm`, `yarn`, `bun`) | network | `## Sandbox` lists the registry, as a brief that installs packages does (`registry.npmjs.org`), and a token is readable in `~/.npmrc`: nothing local refuses it |
+| webhooks | network | `## Sandbox` lists the webhook's host |
+| `sudo` | no tty for the password prompt (unmeasured) | a `NOPASSWD` rule or a cached ticket; nobody has measured whether the sandbox lets a setuid program raise privileges |
+| `install.sh`, `cs -update` | write confinement: both write `~/.claude` and `~/.local/bin`, and `cs -update` also downloads from GitHub | a `## Sandbox` folder holds one they write, such as `~/.local/bin` (`cs -spawn` refuses `~/.claude` and the hooks folder) |
+| `cs -msg` | write confinement: another session's inbox is outside the worktree | the message goes to the run's own session |
+| `cs -rm` | write confinement: another session and the sessions root are outside the worktree | it names the run's own session, whose worktree the run may write; nobody has measured whether its tmux calls work in the sandbox |
+| any item, sent through `wh` | nothing: the call leaves the sandbox | an `## Allowed commands` pattern admits the call: under `wh * -- *`, `wh eris -- git push` passes the guard, since its first word is `wh`, and runs with the workhorse's credentials (open question 3) |
+| a write to the base repo's `.git/hooks` or `.git/config` | the bundle's write protection (read, not measured) | unmeasured: whether that protection covers the base repo's `.git` from a linked worktree |
 
 The sandbox replaces two rails of the second draft. An empty `GH_CONFIG_DIR` leaked the keyring token through `gh auth token`, and a push URL set through `GIT_CONFIG_COUNT` leaked through an explicit URL; both are dropped.
 
@@ -222,7 +240,7 @@ The mail carries the outcome and both paths. The base session's mail wake delive
 - A mode switched on inside a running session; settings that hold only at launch decide this.
 - Answering `AskUserQuestion` through `updatedInput`: unverified, and filling in answers would fake your consent.
 - `denyInsteadOfPrompting`: it refuses the commands the guard exists to allow.
-- Rails on the workhorses: a bare `wh` call runs with the host's network and credentials, and only the guard's text match stands in front of a push sent there.
+- Rails on the workhorses: a bare `wh` call runs with the host's network and credentials, and only the brief's `## Allowed commands` pattern stands in front of a push sent there.
 - More than one unattended run from one base at a time.
 - Unattended runs of an encrypted session: `run/` sits outside the session, where the vault does not reach.
 - A status line or tab title for the run; those surfaces need consent.
@@ -236,10 +254,10 @@ Three PRs, landed in order after the drain rotation fix, each branching from the
 
 - [ ] Depends on: the drain rotation fix
 - [ ] Files: `lib/52-spawn.sh`, `lib/75-launch.sh`, `lib/40-state.sh`, `lib/30-worktree.sh`, `lib/65-sessions.sh`, `lib/60-doctor.sh`, `tui/src/session.rs`, `hooks/unattended-guard.sh`, `hooks/unattended-policy.md`, `build.sh`, `install.sh.in`
-- [ ] Change: `cs -spawn --unattended` seeds the run; the launch writes its files and adds the rails through one argument function that all five sites call; the guard enforces `run/`, the bare-`wh` rule, the never list and the allowlist.
+- [ ] Change: `cs -spawn --unattended` seeds the run; the launch writes its files and adds the rails through one argument function that all five sites call; the guard enforces `run/`, writes into `.git`, the `wh` allowlist and the prompt allowlist, and refuses the never list as a courtesy.
 - [ ] Result: a spawned run has no `AskUserQuestion` and no MCP tools; `curl https://github.com` and `git push` fail in the sandbox; an allowlisted command that trips a safety check runs from the main agent and from a subagent with no dialog; the screenshot's eris-shape command no longer stalls, because the guard denies it with the reroute and the agent reruns it as one bare `wh` call; an unlisted prompt is denied; each is logged.
-- [ ] Unit: a suite driving `unattended-guard.sh` with raw `PermissionRequest` and `PreToolUse` inputs recaptured from Claude Code into `tests/fixtures/`: allow, deny, the never list over the allowlist, a `run/` write refused, a `verdict` write with and without `agent_id`; a `wh` call with a redirect or a chain denied with the reroute; `cs -spawn --unattended` refused over a leftover run folder, from an encrypted base, and while the base has a run going; the shipped settings name `wh *` in `excludedCommands`; the `PostToolUse` entry counts a call.
-- [ ] Live: the probe kit in a spawned run, with a stand-in named `whx` and the entry `whx *` in a test copy of the settings, since the shell snapshot restores `PATH` and a stand-in named `wh` loses to the real one. The stand-in reports whether it reached the network. Pass: as Result; a bare `wh` call reaches the network and an eris-shape call is denied with the reroute; a shell write to `run/` and to `~/.cache` is refused; `--strict-mcp-config` leaves no plugin or claude.ai MCP tool; `notifications.jsonl` holds every event.
+- [ ] Unit: a suite driving `unattended-guard.sh` with raw `PermissionRequest` and `PreToolUse` inputs recaptured from Claude Code into `tests/fixtures/`: allow, deny, the never list over the allowlist, a `run/` write refused, a `verdict` write with and without `agent_id`; a `wh` call no pattern matches, or with a redirect or a chain in a pattern's `*`, denied with the reroute; `cs -spawn --unattended` refused over a leftover run folder, from an encrypted base, and while the base has a run going; the shipped settings name `wh *` in `excludedCommands`; the `PostToolUse` entry counts a call.
+- [ ] Live: the probe kit in a spawned run, with a stand-in named `whx` and the entry `whx *` in a test copy of the settings, since the shell snapshot restores `PATH` and a stand-in named `wh` loses to the real one. The stand-in reports whether it reached the network. Pass: as Result; a bare `wh` call reaches the network and an eris-shape call is denied with the reroute; a shell write to `run/` and to `~/.cache` is refused; `--strict-mcp-config` leaves no plugin or claude.ai MCP tool; `notifications.jsonl` holds every event. The live run measures each item's local refusal and each cell of the never list's "Not refused when" column.
 - [ ] Live 2: kill the spawned session's `claude` mid-run and relaunch it through `cs`. Pass: the relaunched `claude` carries every rail (no `AskUserQuestion`, GitHub refused), so a resume cannot drop them.
 - [ ] Perf: the guard's added time per `Bash` call, and the `PostToolUse` counter's per tool call, against a run without them. Each fails past 100 ms at the median.
 - [ ] Gate: `run_all`, `lint_shell`, bash 3.2.
@@ -276,4 +294,4 @@ Three PRs, landed in order after the drain rotation fix, each branching from the
 
 1. Does `--strict-mcp-config` with no `--mcp-config` drop plugin and claude.ai MCP servers? PR 1 measures it; if not, the launch names each server in `--disallowedTools`.
 2. Settled for v1: the guard leaves `WebFetch` alone. It reads and cannot push, and the threat model is a cooperative model; a URL that carries data out needs a model set on doing so. Listed under "Not in v1".
-3. Do the workhorses hold GitHub credentials? If they do, `wh <host> -- git push` from a run reaches GitHub past the sandbox, and only the guard's text match stops it.
+3. Do the workhorses hold GitHub credentials? If they do, `wh <host> -- git push` from a run reaches GitHub past the sandbox whenever an `## Allowed commands` pattern admits it, as `wh * -- *` does: the never list does not read past `wh`.
