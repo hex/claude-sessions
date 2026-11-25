@@ -133,10 +133,11 @@ IFS=$'\037' read -r -d '' TOOL AGENT CMD FILE_PATH CWD _end < <(jq -j '
 
 # Where a command starts: the start, a line break, a control operator, an
 # opening ( { or backquote, a quote (a command handed to bash -c), or the --
-# before wh's command; then any wrappers that run the command after them
+# before wh's command (wh, its host, --), never another --, which only ends a
+# program's options; then any wrappers that run the command after them
 # (an assignment, env, nice, caffeinate, a timeout and their options); then
 # a path to the program.
-_start="(^|[${_nl};&|({!\`\"']|[[:space:]]--[[:space:]])[[:space:]]*"
+_start="(^|[${_nl};&|({!\`\"']|wh([[:space:]]+[^[:space:]]+)?[[:space:]]+--[[:space:]])[[:space:]]*"
 _wrap='(([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|env|command|exec|nohup|time|nice|caffeinate|g?timeout|xargs|then|do|else|if|while|until|!|-[^[:space:]]+|[0-9][0-9.]*[smhd]?)[[:space:]]+)*'
 _at="${_start}${_wrap}([^[:space:]]*/)?"
 _word_end='([^[:alnum:]_-]|$)'
