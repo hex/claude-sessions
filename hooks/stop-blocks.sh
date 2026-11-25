@@ -342,9 +342,13 @@ MAIL_REASON_TAIL="Run cs -msg to read it. Reply only if the message needs an ans
 # share are defined here, ahead of every branch.
 QDIR="$CS_FILES"
 # A queue a link carries out of the session is not this session's: the drain
-# would move and delete the files there before any checked write.
+# would move and delete the files there before any checked write. The check
+# names the link on stderr, which a wake below hands to the model as its
+# text, so the refusal is kept in QLINK_REFUSAL and printed where the drain
+# is, on a Stop.
+QLINK_REFUSAL=""
 if [ -n "$QDIR" ] && command -v _cs_refuses_write >/dev/null 2>&1 \
-    && _cs_refuses_write cs-queue "$QDIR/queue"; then
+    && QLINK_REFUSAL=$(_cs_refuses_write cs-queue "$QDIR/queue" 2>&1); then
     QDIR=""
 fi
 LOCAL="$META_DIR/local"
@@ -1071,6 +1075,7 @@ fi
 # stands down for the same armed or draining queue. Queue text is arbitrary ->
 # jq emit.
 # A locked vault has no readable queue; an empty QDIR must not glob "/queue".
+[ -z "$QLINK_REFUSAL" ] || printf '%s\n' "$QLINK_REFUSAL" >&2
 QLEN=0
 [ -z "$QDIR" ] || QLEN=$(_qlen "$QUEUE")
 if [ "$QLEN" -gt 0 ] && _mail_is_lead; then
