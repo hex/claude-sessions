@@ -3014,6 +3014,10 @@ test_web_install_deploys_the_payload_from_the_stub() {
     assert_eq "755" "$(_file_mode "$home/.claude/skills/finish/scripts/finish.sh")" "skill script mode" || return 1
     assert_eq "644" "$(_file_mode "$home/.claude/commands/wrap.md")" "command mode" || return 1
     assert_eq "644" "$(_file_mode "$home/.claude/hooks/cs/wrap-sweep.md")" "wrap pass mode" || return 1
+    # An unattended run's settings run the guard by its path, and hand claude
+    # the policy as a file.
+    assert_eq "755" "$(_file_mode "$home/.claude/hooks/cs/unattended-guard.sh")" "unattended guard mode" || return 1
+    assert_eq "644" "$(_file_mode "$home/.claude/hooks/cs/unattended-policy.md")" "unattended policy mode" || return 1
     [ -z "$(find "$home" -name '.cs-install.*')" ] || { echo "  FAIL: a staging temp file was left beside a destination"; return 1; }
 }
 
