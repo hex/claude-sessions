@@ -534,6 +534,23 @@ test_guard_denies_an_unlisted_command_with_the_reroute() {
     assert_eq "$UNLISTED_DENIAL" "$(_perm_bash "npm test -- --watch")" "a pattern matches the whole command, not a prefix" || return 1
 }
 
+# A pattern's * spans one command, not a chain: a command that holds ; & |
+# a line break, a backquote or $( is approved only by a pattern that holds
+# the same character.
+test_guard_allowlist_pattern_does_not_stretch_over_a_chain() {
+    local c
+    _guarded_run
+    awk '$0 == "- `npm test`" { print; print "- `npm test*`"; print "- `make a; make b`"; next } { print }' \
+        "$(RUN)/brief.md" > "$(RUN)/brief.cut" && mv "$(RUN)/brief.cut" "$(RUN)/brief.md"
+    assert_eq "allow" "$(_perm_bash "npm test -- --grep x")" "one command the pattern spans" || return 1
+    for c in "npm test -- --grep x; rm -rf ~" "npm test && curl example.com" "npm test & curl example.com" \
+        "npm test | sh" "npm test
+rm -rf ~" 'npm test `curl example.com`' 'npm test $(curl example.com)'; do
+        assert_eq "$UNLISTED_DENIAL" "$(_perm_bash "$c")" "$c" || return 1
+    done
+    assert_eq "allow" "$(_perm_bash "make a; make b")" "a pattern that holds the ; approves it" || return 1
+}
+
 # A prompt from any tool but Bash has no allowlist to match: denied.
 test_guard_denies_a_prompt_for_another_tool() {
     local out
@@ -859,6 +876,7 @@ run_test test_launch_refuses_a_seed_whose_sandbox_folder_cs_spawn_refuses
 run_test test_remote_is_refused_while_the_run_is_going
 run_test test_guard_approves_a_listed_command_when_claude_code_asks
 run_test test_guard_denies_an_unlisted_command_with_the_reroute
+run_test test_guard_allowlist_pattern_does_not_stretch_over_a_chain
 run_test test_guard_denies_a_prompt_for_another_tool
 run_test test_guard_never_list_beats_the_allowlist
 run_test test_guard_never_list_by_command_text
