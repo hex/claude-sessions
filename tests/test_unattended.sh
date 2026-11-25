@@ -184,6 +184,37 @@ test_spawn_unattended_refuses_a_sandbox_item_that_is_no_host_or_folder() {
     _nothing_staged || { echo "  a refused spawn staged a seed"; return 1; }
 }
 
+# A ## Sandbox folder is one the run's shell may write, so it stays apart
+# from what only cs and Claude Code write: the sessions root (run/ is there),
+# the deployed hooks and ~/.claude. A folder that is one of them, holds one
+# or lies inside one is refused, judged through links and in any case, and
+# so is a folder with a .. component.
+test_spawn_unattended_refuses_a_sandbox_folder_over_cs_or_claude_code() {
+    local brief="$TEST_TMPDIR/brief.md" err item why
+    mkdir -p "$CS_HOOKS_DIR"
+    ln -s "$CS_SESSIONS_ROOT" "$TEST_TMPDIR/sessions-link"
+    while IFS='|' read -r item why; do
+        [ -n "$item" ] || continue
+        _unattended_brief "$brief"
+        awk -v item="$item" '$0 == "- ~/.npm" { print "- " item; next } { print }' "$brief" > "$brief.cut" && mv "$brief.cut" "$brief"
+        err=$(_spawn_unattended base@feat "$brief" 2>&1 >/dev/null) && { echo "  the folder $item was accepted"; return 1; }
+        assert_eq "Error: cs -spawn --unattended: the ## Sandbox folder '$item' in $brief $why" "$err" "$item" || return 1
+    done <<CASES
+/|holds $CS_SESSIONS_ROOT, which the run's shell must not write; list a folder apart from it
+~/|holds $HOME/.claude, which the run's shell must not write; list a folder apart from it
+~/.claude|is $HOME/.claude, which the run's shell must not write; list a folder apart from it
+~/.Claude/plugins/|lies inside $HOME/.claude, which the run's shell must not write; list a folder apart from it
+$CS_SESSIONS_ROOT|is $CS_SESSIONS_ROOT, which the run's shell must not write; list a folder apart from it
+$CS_SESSIONS_ROOT/.unattended|lies inside $CS_SESSIONS_ROOT, which the run's shell must not write; list a folder apart from it
+$TEST_TMPDIR|holds $CS_SESSIONS_ROOT, which the run's shell must not write; list a folder apart from it
+$CS_HOOKS_DIR/|is $CS_HOOKS_DIR, which the run's shell must not write; list a folder apart from it
+$TEST_TMPDIR/sessions-link/base|lies inside $CS_SESSIONS_ROOT, which the run's shell must not write; list a folder apart from it
+/a/../..|has a .. component; name the folder without one
+~/x/../.claude|has a .. component; name the folder without one
+CASES
+    _nothing_staged || { echo "  a refused spawn staged a seed"; return 1; }
+}
+
 # A run folder left for the name would hand its old state to the new run:
 # cs -spawn --unattended refuses it, whatever the state says.
 test_spawn_unattended_refuses_a_leftover_run_folder() {
@@ -713,6 +744,7 @@ run_test test_spawn_unattended_stages_the_brief_behind_the_flag
 run_test test_spawn_unattended_needs_a_feature_name_a_brief_and_no_task
 run_test test_spawn_unattended_refuses_a_brief_with_no_done_when_items
 run_test test_spawn_unattended_refuses_a_sandbox_item_that_is_no_host_or_folder
+run_test test_spawn_unattended_refuses_a_sandbox_folder_over_cs_or_claude_code
 run_test test_spawn_unattended_refuses_a_leftover_run_folder
 run_test test_spawn_unattended_refuses_an_encrypted_base
 run_test test_spawn_unattended_refuses_while_the_base_has_a_run_going
