@@ -1080,6 +1080,41 @@ test('with the handoff armed and force on, a turn ending starts a countdown the 
   expect(timers.filter(t => t.kind === 'every' && t.ms === 1000)).toHaveLength(1)
 })
 
+// A draining queue rotates through cs's Stop hook, which asks the model for
+// the rotate skill between two tasks. A /rotate run from here as well would
+// take a turn the hook counts as a task's, and the next Stop would log done a
+// task nobody worked. The handoff the model arms is still counted down from
+// here: that countdown is how the hook's rotation reaches its /clear.
+test('while the queue runs its tasks, a turn ending past the mark forces no /rotate, and an armed handoff still counts down', async () => {
+  envVars.CS_ROTATE_FORCE_CTX = '70'
+  percent = 90
+  files['/work/.cs/local/queue/0000000001-seed'] = 'task one\n'
+  for (const state of ['armed\n', 'draining\n']) {
+    files['/work/.cs/local/queue.state'] = state
+    await turnComplete()
+  }
+  expect(timers).toEqual([])
+  expect(written['/work/.cs/local/cs.forced']).toBeUndefined()
+  arm()
+  await keys()
+  await turnComplete()
+  expect(ticker()?.ms).toBe(1000)
+  expect(JSON.stringify(await keys())).toContain(`"in ${GRACE_SECONDS}s"`)
+  expect(ran).toEqual([])
+})
+
+// The hook drains only a queue that holds a task, so a state left at draining
+// over an empty queue hands the rotation to nobody: the mod forces as usual.
+test('a queue state left at draining over an empty queue does not stop the forced /rotate', async () => {
+  envVars.CS_ROTATE_FORCE_CTX = '70'
+  percent = 90
+  files['/work/.cs/local/queue.state'] = 'draining\n'
+  await turnComplete()
+  expect(written['/work/.cs/local/cs.forced']).toBe('uuid-lead\n')
+  await fireAfter()
+  expect(ran).toEqual([{ command: 'rotate', args: '' }])
+})
+
 test('at zero the countdown runs /clear, once, and stops ticking', async () => {
   envVars.CS_ROTATE_FORCE_CTX = '70'
   arm(); percent = 80
