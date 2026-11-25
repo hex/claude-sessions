@@ -744,17 +744,19 @@ rm -rf ~" 'npm test `curl example.com`' 'npm test $(curl example.com)' "npm test
 }
 
 # A pattern's time grows with the command alone: *a*a*a*a*a*b against 300
-# a's, where a glob match backtracks for minutes, is answered within 1 s
+# a's, where a glob match backtracks for minutes, is answered within 5 s
 # under the Mac's /bin/bash 3.2, and the same pattern approves the a's with a
-# b after them.
+# b after them. The answer took 1.2 s on a loaded test host, most of it
+# spent loading cs-shared.sh; the backtracking match this guards against ran
+# past 45 s.
 test_guard_allowlist_pattern_is_matched_in_time() {
     local a
     _guarded_run
     awk '$0 == "- `npm test`" { print; print "- `*a*a*a*a*a*b`"; next } { print }' \
         "$(RUN)/brief.md" > "$(RUN)/brief.cut" && mv "$(RUN)/brief.cut" "$(RUN)/brief.md"
     a=$(printf '%300s' '' | tr ' ' a)
-    assert_eq "$UNLISTED_DENIAL" "$(_perm_bash_within 1 "$a")" "300 a's, denied within 1 s" || return 1
-    assert_eq "allow" "$(_perm_bash_within 1 "${a}b")" "300 a's and a b, approved within 1 s" || return 1
+    assert_eq "$UNLISTED_DENIAL" "$(_perm_bash_within 5 "$a")" "300 a's, denied within 5 s" || return 1
+    assert_eq "allow" "$(_perm_bash_within 5 "${a}b")" "300 a's and a b, approved within 5 s" || return 1
 }
 
 # A prompt from any tool but Bash has no allowlist to match: denied.
