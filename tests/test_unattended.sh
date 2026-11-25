@@ -616,6 +616,61 @@ CASES
     done
 }
 
+# The never list fails closed: a verb is found past the options a program
+# takes before it (git's -C, -c and --git-dir, gh's -R anywhere, cs's flags),
+# past a leading redirect or assignment, a line continuation, and the
+# programs that run the words after their own (eval, exec, find -exec,
+# xargs, ssh, npx, env, command, nohup, time). A verb that is only text in a
+# message is still found after a quote; that costs one rerouted command.
+test_guard_never_list_past_options_and_wrappers() {
+    local c
+    _guarded_run
+    while IFS='|' read -r rule c; do
+        [ -n "$rule" ] || continue
+        assert_eq "$(NEVER_DENIAL "$rule")" "$(_pre_bash "$c")" "$c" || return 1
+    done <<'CASES'
+gh write|gh -R o/r pr merge 5
+gh write|gh pr -R o/r merge 5
+gh write|gh --repo o/r release create v1
+gh write|gh issue --repo=o/r close 3
+gh write|gh pr merge 5 --repo o/r
+gh api write|gh api --hostname example.com --method PATCH repos/o/r
+git push|git -C "my dir" push
+git push|git -c "user.name=a b" push
+git push|git --git-dir=/home/alice/repo/.git push
+git push|git --git-dir /home/alice/repo/.git --work-tree /home/alice/repo push
+git push|git --no-pager -C repo push
+git push|git subtree push --prefix docs origin pages
+git push|case x in x) git push;; esac
+git push|2>/dev/null git push
+git push|>log git push
+git push|FOO="a b" git push
+git push|find . -exec git push \;
+git push|find . -execdir git push {} +
+git push|eval git push
+git push|exec git push
+git push|xargs -n1 git push
+git push|ssh -p 22 eris git push
+git push|command git push
+git push|nohup git push &
+git push|time git push
+git push|/usr/bin/env git push
+git push|wh eris -- ssh other git push
+cs -rm|cs --force -rm foo
+cs -update|cs -v -update
+cs -msg|cs --quiet base -msg hi
+npm publish|npx npm publish
+npm publish|npx -y npm publish
+npm publish|env -i npm publish
+CASES
+    assert_eq "$(NEVER_DENIAL "git push")" "$(_pre_bash $'git \\\npush')" "a line continuation inside git push" || return 1
+    for c in "git log --oneline push" 'git commit -m "push the fix"' "git -C repo status" "gh -R o/r pr view 5" \
+        "gh run view 12" "npm test -- --grep publish" "env -i PATH=/usr/bin git status" \
+        "find . -name '*.sh' -exec shellcheck {} +" "cs base -queue list"; do
+        assert_eq "pass" "$(_pre_bash "$c")" "$c passes" || return 1
+    done
+}
+
 # A wh call leaves the sandbox only as one bare call by name, so any other
 # shape is denied up front with the reroute; the bare call passes.
 test_guard_wh_call_must_be_bare() {
@@ -794,6 +849,7 @@ run_test test_guard_denies_an_unlisted_command_with_the_reroute
 run_test test_guard_denies_a_prompt_for_another_tool
 run_test test_guard_never_list_beats_the_allowlist
 run_test test_guard_never_list_by_command_text
+run_test test_guard_never_list_past_options_and_wrappers
 run_test test_guard_wh_call_must_be_bare
 run_test test_guard_refuses_a_write_into_the_run_folder
 run_test test_guard_refuses_writes_outside_the_session
