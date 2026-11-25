@@ -1045,6 +1045,7 @@ test_guard_refuses_writes_outside_the_session() {
 test_guard_refuses_a_path_that_is_not_absolute() {
     local p
     _guarded_run
+    # shellcheck disable=SC2088  # the literal path is the value under test
     for p in "src/relative.txt" "~/.claude-sessions/.unattended/base@feat/state" " $(RUN)/state" "$(printf '\t')/etc/hosts"; do
         assert_eq "Denied by the unattended run's guard: it cannot check the path $p (not absolute); write to a plain path inside the session." \
             "$(_pre_write "$p")" "Write '$p'" || return 1
