@@ -426,6 +426,19 @@ _handoff_disarm() {
     rm -f "$META_DIR/private/pending-handoff" "$LOCAL/pending-handoff" 2>/dev/null || true
 }
 
+# Remove cs.forced when it names the conversation a rotation was asked of.
+# While it does, the cs mod forces no rotation of that conversation and the
+# rotate skill reads a /rotate there as forced; a rotation that ended with no
+# /clear leaves both to stand as they would have. One naming another
+# conversation is not the rotation's and stays.
+_rotation_unforce() {  # the rotation's conversation id
+    local forced
+    [ -n "$1" ] || return 0
+    forced=$(tr -d '[:space:]' < "$LOCAL/cs.forced" 2>/dev/null) || return 0
+    [ "$forced" = "$1" ] || return 0
+    rm -f "$LOCAL/cs.forced" 2>/dev/null || true
+}
+
 # --- CwdChanged: re-arm the maildir watch -------------------------------------
 # A cwd change REPLACES the session's dynamic watch list with whatever the
 # CwdChanged hooks collectively return — not merges — so a session that answers
@@ -603,6 +616,7 @@ $RUN_MODE$SCOPE" >&2
     fi
     _rotation_decline
     _handoff_disarm
+    _rotation_unforce "$ROT_ID"
     rm -f "$QROTATION_FILE" "$QDIR/wake/$_wake_name" 2>/dev/null || true
     [ "$_wake_due" = 1 ] || exit 0
     exit 2
@@ -899,12 +913,14 @@ _handoff_armed() {
 
 # End a rotation that did not reach its /clear: the rotation file goes, a
 # handoff it armed is disarmed, as the task it names is about to be worked
-# here, and the current task, which no turn has worked, is handed out again
-# unpopped. Returns only when that task's file is gone; the drain then goes on
-# as it does for any handed-out task removed mid-run.
+# here, cs.forced no longer names the rotation's conversation, and the current
+# task, which no turn has worked, is handed out again unpopped. Returns only
+# when that task's file is gone; the drain then goes on as it does for any
+# handed-out task removed mid-run.
 _rotation_hand_back() {
     local task
     _handoff_disarm
+    _rotation_unforce "$ROT_ID"
     rm -f "$QROTATION_FILE"
     [ -f "$QUEUE/$QCUR" ] || return 0
     task=$(cat "$QUEUE/$QCUR" 2>/dev/null || true)
