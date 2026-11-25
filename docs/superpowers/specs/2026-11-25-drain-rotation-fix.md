@@ -2,7 +2,7 @@
 
 Date: 2026-11-25
 Status: bug fix design, second draft, awaiting go. Split out of the unattended runs spec (`2026-11-25-unattended-runs-design.md`), which depends on it. This draft writes the drain's Stop hook as one state table, after a third Fable review found transitions the first draft left out. No reviewer has seen this design; its first box tests the premise it rests on.
-Grounding: three Fable reads of `mods/cs/hooks/register.tsx`, `hooks/stop-blocks.sh`, `skills/rotate/SKILL.md` and the Claude Code 2.1.332 bundle. Nothing here is measured yet.
+Grounding: three Fable reads of `mods/cs/hooks/register.tsx`, `hooks/stop-blocks.sh`, `skills/rotate/SKILL.md` and the Claude Code 2.1.332 bundle, and the hand test below (measured 2026-11-25, two runs).
 
 ## The bug
 
@@ -15,6 +15,8 @@ During a drain, the hook owns rotation and the mod stands down from its own forc
 ## The premise, tested first
 
 The design holds only if a handoff the model armed, followed by a Stop the hook lets through, makes the mod count down and run `/clear` in a spawned tmux window with nobody watching. `countZero` (`register.tsx:2049`) refuses when anything waits on the person and when neither the band nor the hint is drawn (`countHidden`). If a spawned window always refuses, every rotation ends in the deadline wake and the fix is only a delay. Before any hook code, then, comes a hand test in a spawned cs window: the model runs the `rotate` skill, ends its turn, and the countdown, the `/clear` and the kick are watched for. The same run captures a `Stop` input before and after the `/clear` (R1 needs `session_id` to change) and a `FileChanged` input (W1 needs `session_id`), into `tests/fixtures/`. It also measures whether `turn.complete` fires on a blocked Stop.
+
+Measured, two runs in a detached tmux pane with no client, the installed cs 2026.11.8 and Claude Code 2.1.332: the premise holds. With a handoff armed and the Stop let through, the hint row counted from 19 seconds and `SessionStart` with `source: clear` came about 21.5 seconds after the Stop; the kick's `FileChanged` came 3.7 seconds later and the fresh conversation answered from the handoff. `session_id` in `Stop` input changes across the `/clear`, and `FileChanged` input carries the current one. `turn.complete` did not fire on a hook-blocked Stop (one run, read through `cs.pressed`, which the mod clears on every main-loop `turn.complete`): it fired 1.4 seconds after the Stop that passed. The mod's stand-down below is still needed, because a Stop that passes at the mark for another reason (D3) completes a turn. Not exercised: the rotate skill's forced path, where it asks nothing (step 8).
 
 ## State
 
