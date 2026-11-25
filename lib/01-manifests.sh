@@ -49,6 +49,8 @@ CS_HOOKS=(
 # run by /wrap's memory pass. wrap-sweep.md and wrap-summary.md are the memory
 # and summary passes /wrap reads: under ~/.claude/hooks/cs/ no slash menu lists
 # them, where a file under ~/.claude/commands/ answers as a command of its own.
+# unattended-guard.sh is registered only in an unattended run's own settings,
+# run/settings.json, which the launch writes.
 CS_HOOK_LIBS=(
     cs-resolve.sh
     cs-shared.sh
@@ -60,6 +62,7 @@ CS_HOOK_LIBS=(
     prompt-rewriter-vendor.sh
     wrap-sweep.md
     wrap-summary.md
+    unattended-guard.sh
 )
 
 # Slash commands cs ships; deployed to ~/.claude/commands/.

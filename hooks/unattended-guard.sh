@@ -1,0 +1,321 @@
+#!/usr/bin/env bash
+# ABOUTME: The unattended run's guard, on PreToolUse, PermissionRequest and PostToolUse from run/settings.json
+# ABOUTME: Keeps writes in the session and out of run/, holds the never list and the bare-wh rule, answers prompts from the brief's allowlist
+
+set -euo pipefail
+
+# run/settings.json starts the guard as
+#   unattended-guard.sh pre|perm|post <run folder> <session dir>
+# (_unattended_write_settings in lib/52-unattended.sh). It reads the hook
+# input once, with one jq call, into plain fields, and never evaluates any of
+# them: every rule below is a test over those fields. The never list is
+# checked before the allowlist, so no pattern approves what it names.
+
+ROLE="${1:-}"
+RUN="${2:-}"
+SESSION="${3:-}"
+
+# PostToolUse: a count of the run's tool calls in run/tools, which tells the
+# run's Stop hook whether a turn called one. It runs on every tool call, so it
+# reads no JSON and loads no library: the count is written beside itself and
+# renamed over, as cs_write_atomic writes. Calls at the same moment can lose an
+# increment to each other; the count still rises. A count that is not a
+# number starts again.
+if [ "$ROLE" = post ]; then
+    cat > /dev/null
+    [ -d "$RUN" ] || exit 0
+    n=0
+    [ ! -f "$RUN/tools" ] || IFS= read -r n < "$RUN/tools" || true
+    case "$n" in ''|*[!0-9]*|??????????*) n=0 ;; esac
+    tmp=$(mktemp "$RUN/.tools.XXXXXX" 2>/dev/null) || exit 0
+    printf '%s\n' "$((10#$n + 1))" > "$tmp" && mv -f "$tmp" "$RUN/tools" || rm -f "$tmp"
+    exit 0
+fi
+
+case "$ROLE" in
+    pre) EVENT=PreToolUse ;;
+    perm) EVENT=PermissionRequest ;;
+    *) echo "unattended-guard: unknown role '$ROLE'; expected pre, perm or post" >&2; exit 2 ;;
+esac
+
+GUARD="Denied by the unattended run's guard"
+UNREADABLE="$GUARD: it could not read the request."
+REROUTE="write the steps to a script in the worktree and run \`wh <host> -- bash <script>\`"
+WH_DENIAL="$GUARD: a wh call leaves the sandbox only as one bare \`wh <host> -- <command>\`, with no redirect, chain or substitution. Write the steps to a script in the worktree and run \`wh <host> -- bash <script>\`."
+UNLISTED_DENIAL="$GUARD: nobody is here to approve this, and no pattern under the brief's ## Allowed commands matches it. Do it another way, or if it must run on a workhorse, $REROUTE."
+VERDICT_DENIAL="$GUARD: only the verifier subagent writes notes/verdict."
+
+_nl='
+'
+_cr=$'\r'
+
+# cs-shared.sh, beside the guard, for the inbox writer and the brief reader.
+# Loaded only for a decision, which is rare next to a pass. Test before
+# sourcing: under bash 3.2 a `.` of a missing file kills the shell, and a
+# corrupt one stops at its error with errexit on, so it is parse-checked and
+# sourced with errexit off.
+_GUARD_DIR=${0%/*}
+[ "$_GUARD_DIR" != "$0" ] || _GUARD_DIR=.
+_load_shared() {
+    command -v cs_append_inside > /dev/null 2>&1 && return 0
+    local lib="$_GUARD_DIR/cs-shared.sh" had_e=0
+    case $- in *e*) had_e=1 ;; esac
+    set +e
+    # shellcheck source=cs-shared.sh
+    [ -r "$lib" ] && "${BASH:-/bin/bash}" -n "$lib" 2>/dev/null && . "$lib"
+    if [ "$had_e" = 1 ]; then set -e; fi
+    command -v cs_append_inside > /dev/null 2>&1 && command -v cs_brief_items > /dev/null 2>&1
+}
+
+# Log one decision to the session's inbox, the notifications.jsonl cs -queue
+# log reads: the tool, the command (Bash) or the path (any other tool), the
+# agent_id (empty in the main agent) and the rule that decided. A torn last
+# line is ended first, so it cannot swallow this record. Best effort: a
+# decision stands whether or not it is logged.
+_log() {  # event, rule
+    {
+        _load_shared || return 0
+        local files inbox
+        files=$(cs_private_dir "$SESSION/.cs") || return 0
+        inbox="$files/notifications.jsonl"
+        if [ -s "$inbox" ] && [ -n "$(tail -c 1 "$inbox")" ]; then
+            cs_append_inside "$inbox" printf '\n' || true
+        fi
+        cs_append_inside "$inbox" jq -nc --arg event "$1" --arg hook "$EVENT" --arg tool "$TOOL" \
+            --arg command "$CMD" --arg path "$FILE_PATH" --arg agent "$AGENT" --arg rule "$2" '
+            {ts: (now | floor), event: $event, hook: $hook, tool: $tool}
+            + (if $tool == "Bash" then {command: $command} else {path: $path} end)
+            + {agent_id: $agent, rule: $rule}' || true
+    } 2>/dev/null
+}
+
+# Claude Code's deny for this role, then exit. The message goes through jq;
+# should that fail, the fixed deny below still goes out, since a PreToolUse
+# hook that exits with no answer lets the call through.
+_deny() {  # message, rule
+    _log unattended_denied "$2"
+    jq -nc --arg event "$EVENT" --arg m "$1" '
+        if $event == "PreToolUse"
+        then {hookSpecificOutput: {hookEventName: $event, permissionDecision: "deny", permissionDecisionReason: $m}}
+        else {hookSpecificOutput: {hookEventName: $event, decision: {behavior: "deny", message: $m}}} end' 2>/dev/null \
+        || _deny_fixed
+    exit 0
+}
+_deny_fixed() {
+    if [ "$EVENT" = PreToolUse ]; then
+        printf '%s\n' "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"$UNREADABLE\"}}"
+    else
+        printf '%s\n' "{\"hookSpecificOutput\":{\"hookEventName\":\"PermissionRequest\",\"decision\":{\"behavior\":\"deny\",\"message\":\"$UNREADABLE\"}}}"
+    fi
+}
+
+_allow() {  # rule
+    _log unattended_approved "$1"
+    printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}'
+    exit 0
+}
+
+# The input, as plain fields. The fields are joined on the unit separator and
+# the record ends in a NUL, so a field may hold a newline; a field that holds
+# either separator, or a value that is not a string, makes jq fail, and the
+# request is denied. "end" is last, so a jq that failed leaves it empty.
+TOOL="" AGENT="" CMD="" FILE_PATH="" CWD="" _end=""
+IFS=$'\037' read -r -d '' TOOL AGENT CMD FILE_PATH CWD _end < <(jq -j '
+    [.tool_name, .agent_id, .tool_input.command, .tool_input.file_path, .cwd]
+    | map(if . == null then "" elif type == "string" then . else error("not a string") end)
+    | if any(.[]; index("\u0000") != null or index("\u001f") != null) then error("a separator in a field") else . end
+    | join("\u001f") + "\u001fend\u0000"' 2>/dev/null) || true
+[ "$_end" = end ] || _deny "$UNREADABLE" "unreadable input"
+[ -d "$RUN" ] && [ -d "$SESSION" ] \
+    || _deny "$GUARD: the run's folder $RUN or its session $SESSION is gone." "run gone"
+
+# --- Bash: the never list and the bare-wh rule ---
+
+# Where a command starts: the start, a line break, a control operator, an
+# opening ( { or backquote, a quote (a command handed to bash -c), or the --
+# before wh's command; then any wrappers that run the command after them
+# (an assignment, env, nice, caffeinate, a timeout and their options); then
+# a path to the program.
+_start="(^|[${_nl};&|({!\`\"']|[[:space:]]--[[:space:]])[[:space:]]*"
+_wrap='(([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|env|command|exec|nohup|time|nice|caffeinate|g?timeout|xargs|then|do|else|if|while|until|!|-[^[:space:]]+|[0-9][0-9.]*[smhd]?)[[:space:]]+)*'
+_at="${_start}${_wrap}([^[:space:]]*/)?"
+_word_end='([^[:alnum:]_-]|$)'
+_gh_verbs='(create|merge|close|reopen|edit|delete|comment|review|ready|lock|unlock|pin|unpin|transfer|archive|unarchive|rename|fork|sync|upload|set|add|remove|enable|disable|run|rerun|cancel|revert|develop|update-branch)'
+_gh_api="${_at}gh[[:space:]]+api([[:space:]][^;&|${_nl}]*)?[[:space:]]"
+_cs="${_at}cs([[:space:]]+[^-[:space:]][^[:space:]]*)?[[:space:]]+"
+
+# The never list, by command text: what the run must not do with nobody to
+# approve it, wherever the command runs, wh's host included. Each rule's name
+# is what the denial and the inbox say.
+NEVER_NAMES=(
+    "git push"
+    "gh write"
+    "gh api write"
+    "gh api write"
+    "npm publish"
+    "sudo"
+    "install.sh"
+    "cs -rm"
+    "cs -update"
+    "cs -msg"
+)
+NEVER_RULES=(
+    "${_at}git([[:space:]]+(-[Cc][[:space:]]+[^[:space:]]+|--(git-dir|work-tree|namespace|exec-path|config-env)[[:space:]]+[^[:space:]]+|-[^[:space:]]+))*[[:space:]]+push${_word_end}"
+    "${_at}gh[[:space:]]+[a-z][a-z-]*([[:space:]]+[a-z][a-z-]*)?[[:space:]]+${_gh_verbs}${_word_end}"
+    "${_gh_api}(-X[[:space:]]*|--method[[:space:]=]+)[\"']?(POST|PUT|PATCH|DELETE|post|put|patch|delete)"
+    "${_gh_api}(-[fF]|--field|--raw-field|--input)"
+    "${_at}(npm|pnpm|yarn([[:space:]]+npm)?)([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*[[:space:]]+publish${_word_end}"
+    "${_at}sudo([[:space:]]|$)"
+    "${_at}((bash|sh|zsh|source|\.)([[:space:]]+-[^[:space:]]+)*[[:space:]]+)?([^[:space:]]*/)?install\.sh([^[:alnum:]_.-]|$)"
+    "${_cs}-(rm|remove)${_word_end}"
+    "${_cs}-update${_word_end}"
+    "${_cs}-msg${_word_end}"
+)
+
+# A wh call anywhere in the command, and the one shape that leaves the
+# sandbox (excludedCommands "wh *"): the whole command, trimmed, is wh, an
+# optional host, --, and a command, with no line break, chain, pipe,
+# redirect, background or substitution.
+WH_CALL="${_at}wh([[:space:]]|$)"
+WH_BARE='^wh([[:space:]]+[A-Za-z0-9][A-Za-z0-9._-]*)?[[:space:]]+--[[:space:]]+[^[:space:]]'
+WH_UNSAFE="[${_nl}${_cr};&|<>\`()]"
+
+_never_message() {  # rule
+    printf '%s: "%s" is on the run'"'"'s never list. Nobody is here to approve it, so leave it for the report in .cs/local/unattended/notes/parked.md. If the words are text in a message or a pattern, pass that text from a file instead.' "$GUARD" "$1"
+}
+
+_check_bash() {
+    local i=0 trimmed
+    while [ "$i" -lt "${#NEVER_RULES[@]}" ]; do
+        if [[ $CMD =~ ${NEVER_RULES[$i]} ]]; then
+            _deny "$(_never_message "${NEVER_NAMES[$i]}")" "never: ${NEVER_NAMES[$i]}"
+        fi
+        i=$((i + 1))
+    done
+    if [[ $CMD =~ $WH_CALL ]]; then
+        trimmed="${CMD#"${CMD%%[![:space:]]*}"}"
+        trimmed="${trimmed%"${trimmed##*[![:space:]]}"}"
+        if ! [[ $trimmed =~ $WH_BARE ]] || [[ $trimmed =~ $WH_UNSAFE ]]; then
+            _deny "$WH_DENIAL" "wh: not bare"
+        fi
+    fi
+}
+
+# A prompt for a Bash command that passed the never list and the wh rule is
+# approved when one ## Allowed commands pattern of the frozen brief matches
+# the whole command, trimmed; denied with the reroute otherwise.
+_check_allowlist() {
+    local cmd pattern patterns=""
+    cmd="${CMD#"${CMD%%[![:space:]]*}"}"
+    cmd="${cmd%"${cmd##*[![:space:]]}"}"
+    if _load_shared; then
+        patterns=$(cs_brief_items "$RUN/brief.md" "Allowed commands" 2>/dev/null) || patterns=""
+    fi
+    while IFS= read -r pattern; do
+        [ -n "$pattern" ] || continue
+        # shellcheck disable=SC2053  # the pattern is a glob on purpose
+        if [[ $cmd == $pattern ]]; then
+            _allow "allowed: $pattern"
+        fi
+    done <<EOF
+$patterns
+EOF
+    _deny "$UNLISTED_DENIAL" "not allowed"
+}
+
+# --- Write and Edit: the session, run/ and the verdict ---
+
+# The path a Write or Edit names, absolute from the tool's cwd, with empty
+# and . components dropped, in _PATH; fails with the reason in _WHY when the
+# guard cannot check it.
+_PATH="" _WHY=""
+_normal_path() {  # path
+    local p="$1" seg out=""
+    local -a segs
+    case "$p" in
+        '') _WHY="empty"; return 1 ;;
+        /*) ;;
+        *)
+            case "$CWD" in
+                /*) p="$CWD/$p" ;;
+                *) _WHY="relative, with no working directory"; return 1 ;;
+            esac ;;
+    esac
+    case "$p" in *"$_nl"*) _WHY="a newline"; return 1 ;; esac
+    IFS=/ read -r -a segs <<< "$p"
+    for seg in ${segs[@]+"${segs[@]}"}; do
+        case "$seg" in
+            ''|.) ;;
+            ..) _WHY="a .. component"; return 1 ;;
+            *) out="$out/$seg" ;;
+        esac
+    done
+    _PATH="${out:-/}"
+}
+
+# The nearest level of an absolute path that exists, in _EXISTING, and the
+# rest of the path below it, in _BELOW.
+_EXISTING="" _BELOW=""
+_split_existing() {  # path
+    _EXISTING="$1" _BELOW=""
+    while [ "$_EXISTING" != / ] && [ ! -e "$_EXISTING" ] && [ ! -L "$_EXISTING" ]; do
+        _BELOW="${_EXISTING##*/}${_BELOW:+/$_BELOW}"
+        _EXISTING="${_EXISTING%/*}"
+        [ -n "$_EXISTING" ] || _EXISTING=/
+    done
+}
+
+_unchecked() {  # why
+    _deny "$GUARD: it cannot check the path $FILE_PATH ($1); write to a plain path inside the session." "unchecked path: $1"
+}
+
+# A Write or Edit lands inside the session and outside run/, judged by the
+# real directories above the target, compared by identity (-ef), so a link,
+# a spelling or a case-insensitive file system cannot carry it elsewhere. The
+# main agent, which carries no agent_id, does not write notes/verdict.
+_check_write() {
+    local parent real level target_existing target_below inside=""
+    _normal_path "$FILE_PATH" || _unchecked "$_WHY"
+    [ ! -L "$_PATH" ] || _unchecked "a link"
+    parent="${_PATH%/*}"
+    [ -n "$parent" ] || parent=/
+    _split_existing "$parent"
+    [ -d "$_EXISTING" ] || _unchecked "not under a directory"
+    real=$(cd -P -- "$_EXISTING" 2>/dev/null && pwd -P && printf x) || _unchecked "not under a directory"
+    real="${real%x}"
+    real="${real%"$_nl"}"
+    case "$real" in *"$_nl"*) _unchecked "a newline" ;; esac
+    level="$real"
+    while :; do
+        if [ "$level" -ef "$RUN" ]; then
+            _deny "$GUARD: $FILE_PATH is in the run's own folder, which only cs writes." "run folder"
+        fi
+        if [ "$level" -ef "$SESSION" ]; then
+            inside=1
+            break
+        fi
+        [ "$level" != / ] || break
+        level="${level%/*}"
+        [ -n "$level" ] || level=/
+    done
+    [ -n "$inside" ] \
+        || _deny "$GUARD: $FILE_PATH is outside the session, $SESSION; the run writes only inside it." "outside the session"
+    [ -z "$AGENT" ] || return 0
+    target_existing="$_EXISTING"
+    target_below="${_BELOW:+$_BELOW/}${_PATH##*/}"
+    _split_existing "$SESSION/.cs/local/unattended/notes"
+    shopt -s nocasematch
+    if [[ $target_below == "${_BELOW:+$_BELOW/}verdict" ]] && [ "$target_existing" -ef "$_EXISTING" ]; then
+        shopt -u nocasematch
+        _deny "$VERDICT_DENIAL" "verdict without agent_id"
+    fi
+    shopt -u nocasematch
+}
+
+case "$EVENT:$TOOL" in
+    PreToolUse:Bash) _check_bash ;;
+    PreToolUse:Write|PreToolUse:Edit) _check_write ;;
+    PermissionRequest:Bash) _check_bash; _check_allowlist ;;
+    PermissionRequest:*) _deny "$GUARD: nobody is here to approve $TOOL. Do it another way, or note it in .cs/local/unattended/notes/parked.md." "no approval for $TOOL" ;;
+esac
+exit 0
