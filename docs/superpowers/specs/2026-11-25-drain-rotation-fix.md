@@ -1,36 +1,88 @@
 # Drain rotation fix
 
 Date: 2026-11-25
-Status: bug fix design, awaiting go. Split out of the unattended runs spec (`2026-11-25-unattended-runs-design.md`), which depends on it.
-Grounding: two Fable reads of `mods/cs/hooks/register.tsx`, `hooks/stop-blocks.sh` and the Claude Code 2.1.332 bundle. Nothing here is measured yet.
+Status: bug fix design, second draft, awaiting go. Split out of the unattended runs spec (`2026-11-25-unattended-runs-design.md`), which depends on it. This draft writes the drain's Stop hook as one state table, after a third Fable review found transitions the first draft left out.
+Grounding: three Fable reads of `mods/cs/hooks/register.tsx`, `hooks/stop-blocks.sh` and the Claude Code 2.1.332 bundle. Nothing here is measured yet.
 
 ## The bug
 
-A walk-away drain blocks every Stop while items remain. The mod starts its forced rotation from `turn.complete`, so a long queue parks on the 85% context breaker instead of rotating at 80% (`CS_ROTATE_FORCE_CTX`).
+A walk-away drain blocks every Stop while items remain. The mod starts a forced rotation only from `turn.complete` (`register.tsx:584-597`), and the bundle suggests a blocked Stop continues the same turn rather than completing it (`transition: {reason: "stop_hook_blocking"}`; `turn.complete` is emitted once, in the run's `finally`). A long queue therefore parks on the 85% context breaker instead of rotating at the mark (`CS_ROTATE_FORCE_CTX`, default 80).
 
-One fact is unsettled and comes first: whether `turn.complete` fires on a Stop that a hook blocks (`register.tsx:2011` hints that it can). If it does, today's drain already spends the conversation's one forced rotation (`cs.forced`, `:1999`) on a turn that never ends, and the fix below changes shape.
+## The fix in one paragraph
 
-The fix, as far as reading settles it:
-1. The mod writes a liveness record at load and after every `/clear`: its process id and the conversation id. `cs.heartbeat` (`register.tsx:501-503`) does not serve: the mod writes it once per load, and it proves only that the mod ran in this directory.
-2. At or over `CS_ROTATE_FORCE_CTX`, with a live record for this conversation and forced rotation on, the drain lets the Stop pass and keeps the queue head. It lets the `/rotate` turn's Stop pass too, since a handoff is armed. These passes come before the done-marker block and before the 85% breaker.
-3. Every such pass starts a detached three-minute timer that writes `wake/rotation` in the session's `$CS_FILES`. The mod can still decline to rotate for reasons the hook cannot see: the conversation began over the mark (`:1994`), `cs.forced` already names it, the mod does not own rotation (`:1979`, `:1997`), or the countdown refuses the `/clear` (`:2052-2063`). When the timer's wake finds the same conversation id, the hook resumes the drain by blocking with the queue head, and lets no further Stop pass for rotation in this conversation. The 85% breaker then applies as today.
-4. When the rotation happens, the kick (`*.kick`, `stop-blocks.sh:389`) wakes the fresh conversation on the handoff. `queue.state` and the session's `.cs/local/` survive `/clear`, so its next Stop resumes the drain, and the handoff carries the current item.
+The drain stops waiting for the mod to notice. At the mark, the hook itself asks the model to run the `rotate` skill, which writes and arms a handoff naming the item to continue. Once a handoff is armed, the hook lets that Stop through. The turn then completes, and the mod's existing armed-handoff path starts its countdown and runs `/clear` (the armed-handoff branch of `forceRotation`, `register.tsx:1976`). The rotation kick wakes the fresh conversation on the handoff. A deadline wake recovers every case where the `/clear` never comes. The hook reads every decision from its own files and from the `session_id` in its input, so it needs no record of the mod's internals.
 
+## State
 
-## The wake folder
+`queue.state` gains one value, `rotating`. The queue folder gains:
 
-The deadline needs a wake path today's hooks lack. `stop-blocks.sh:30-37` exits 0 for any `FileChanged` path that is not mail or a kick, and a `Stop` hook cannot add a watch path. The fix adds `wake/` under the session's `$CS_FILES`: a `FileChanged` branch that acts only on its own files, the folder in the watch list of both emitters (`session-start.sh:1160-1168` and the `CwdChanged` branch at `stop-blocks.sh:349-356`, since each replaces the list), and the folder made before anything watches it. The unattended runs reuse it for their checks.
+| File | Contents |
+|---|---|
+| `rotation` | The conversation id that entered `rotating`, the deadline nonce once the Stop has passed, and the count of Stops that ended without an armed handoff |
+| `rotation-declined` | Conversation ids that may not rotate again; a deadline wake adds to it |
+
+The session's `$CS_FILES/wake/` is a new watched folder. Every wake file there has a unique name (`rotation-<nonce>`), because a rewritten fixed name is not known to fire `FileChanged` each time.
+
+The mark is read the way the mod reads it (`forceThreshold`, `register.tsx:1940`): the cs settings file first, then the environment; `off` or `0` turns rotation off; a value outside 1 to 100 is 80. The hook compares it with the context percentage it already reads for the 85% breaker. The mod does not re-check the percentage on the armed-handoff path, so the two readings cannot disagree about whether to rotate.
+
+## The Stop hook, state by event
+
+Rows are checked top to bottom; the first that matches acts. Rows marked "today" are the current drain, unchanged.
+
+### `Stop` while `draining`
+
+| # | Condition | Action |
+|---|---|---|
+| D1 | No usable current-task record | Park; nothing logged done (today) |
+| D2 | The failure line, or tool failures past the breaker | Park; the task stays first, nothing logged done (today) |
+| D3 | A background agent, workflow or cloud session runs | Let the Stop through; nothing popped (today) |
+| D4 | Otherwise | Pop the task that ended and log it done (today), then go on |
+| D5 | The queue is now empty | Finish: mail the spawner, delete `spawned-by` (today) |
+| D6 | Context at 85%, or the five-hour window at 85% | Park before handing out the next task (today) |
+| D7 | Context at or over the mark, rotation on, and this `session_id` not in `rotation-declined` | Write the next task as current, record `rotating` and this `session_id` in `rotation`, and block: "run the rotate skill now; its handoff names this task as the one to continue: <task>; then end your turn" |
+| D8 | Otherwise | Hand out the next task (today) |
+
+D7 comes after the pop, as the context trip in D6 does (`stop-blocks.sh:905-917`): the task that ended is logged done before anything else happens, so the handoff never names a finished task.
+
+### `Stop` while `rotating`
+
+| # | Condition | Action |
+|---|---|---|
+| R1 | `session_id` differs from the one in `rotation` | The rotation happened, and this Stop ends the fresh conversation's first turn, which worked the current task. Record `draining`, delete `rotation`, and run the `draining` table |
+| R2 | The failure line | The rotation failed. Add this `session_id` to `rotation-declined`, record `draining`, and hand out the current task again without popping it |
+| R3 | A handoff is armed | Let the Stop through. The first time, write a nonce into `rotation` and start a detached timer (`perl` and `setsid`, as the staged retire does at `stop-blocks.sh:833-841`) that writes `wake/rotation-<nonce>` after `CS_ROTATE_DEADLINE` seconds, 180 by default |
+| R4 | No handoff armed, fewer than 3 such Stops | Count it in `rotation` and block: "arm the handoff, then end your turn" |
+| R5 | No handoff armed, the 3rd such Stop | As R2 |
+
+### `FileChanged` on `wake/rotation-<nonce>`
+
+| # | Condition | Action |
+|---|---|---|
+| W1 | `queue.state` is `rotating`, the nonce matches `rotation`, and `session_id` is the one in `rotation` | The `/clear` never came. Add the `session_id` to `rotation-declined`, disarm the handoff so a later `/clear` by the person does not resume a stale task, record `draining`, and wake the conversation: "the rotation did not run; continue with this task: <task>" |
+| W2 | Otherwise | Nothing; the wake is stale |
+
+W1 covers every reason the mod declines: the session is not vetted, the mod does not own rotation, the countdown refuses the `/clear` (a dialog, a survey, a band that is not drawn, `register.tsx:2052-2063`), or the mod is not loaded. The cost is one wait of `CS_ROTATE_DEADLINE` per conversation. A countdown that is still running when the deadline fires is not possible while the countdown lasts 20 seconds (`register.tsx:100`) and the deadline 180. After W1, D6 parks the queue at 85% as today.
+
+### `FileChanged` on a kick, `SessionStart`, `CwdChanged`
+
+The kick wakes the fresh conversation on the handoff (today, `stop-blocks.sh:389-441`). `SessionStart` and the `CwdChanged` branch each return the full watch list (`session-start.sh:1160-1168`, `stop-blocks.sh:349-356`), so both add `wake/`, and the launch makes the folder before anything watches it.
 
 ## Delivery
 
 ### One PR
 
 - [ ] Depends on: nothing
-- [ ] Files: `hooks/stop-blocks.sh`, `hooks/session-start.sh`, `mods/cs/hooks/register.tsx`, `tests/test_queue_supervision.sh`
-- [ ] First: measure whether `turn.complete` fires on a blocked Stop, with the mod loaded and a drain running. The fix's shape depends on it.
-- [ ] Change: the mod's liveness record; the drain's pass at the mark or with a handoff armed, only with a live record, keeping the queue head; the deadline wake; the `wake/` folder.
-- [ ] Result: a three-item queue that crosses `CS_ROTATE_FORCE_CTX` after the first item rotates once and finishes all three.
-- [ ] Unit: extend `tests/test_queue_supervision.sh` (a fake `claude` and real hooks): at the mark the Stop passes and the head stays; with a handoff armed it passes; under the mark it pops as before; with no live mod record it blocks as before; a deadline wake that finds the same conversation id resumes the drain and lets no further Stop pass.
-- [ ] Live: a real drain on haiku with `CS_ROTATE_FORCE_CTX` set low. Pass: one handoff, one `/clear`, all items done.
-- [ ] Gate: `run_all`.
-
+- [ ] Files: `hooks/stop-blocks.sh`, `hooks/session-start.sh`, `tests/test_queue_supervision.sh`, `docs/hooks.md`, `CHANGELOG.md`
+- [ ] First: measure whether `turn.complete` fires on a blocked Stop, with the mod loaded and a drain running. If it does, the mod's own forced `/rotate` (`register.tsx:1998` on) can start mid-drain, and it must stand down while `queue.state` is `draining` or `rotating`; that adds `register.tsx` to the files.
+- [ ] Change: the `rotating` state, the rows D7, R1 to R5 and W1, the `wake/` folder in both watch lists, and `CS_ROTATE_DEADLINE`.
+- [ ] Result: a three-item queue that crosses the mark after the first item rotates once and logs each item done exactly once.
+- [ ] Unit (a fake `claude` and real hooks, extending `tests/test_queue_supervision.sh`):
+  - D7 fires at the mark after the pop, and not with rotation off, `off`, `0`, or the conversation declined.
+  - D2 wins over D7: a failure at the mark parks and does not rotate.
+  - R1 with a new `session_id` pops the task the fresh conversation worked, once.
+  - R3 starts one timer for any number of Stops that pass; R4 and R5 decline after 3 Stops with no handoff.
+  - W1 with a matching nonce and `session_id` resumes the drain, disarms the handoff and declines the conversation; a stale nonce, another `session_id`, or a state other than `rotating` does nothing.
+  - `wake/` stays watched after a `cd`, and the folder exists before the first watch.
+- [ ] Live 1: a real drain on haiku with the mod loaded and `CS_ROTATE_FORCE_CTX` low. Pass: one handoff, one `/clear`, every item done once.
+- [ ] Live 2: the same with the mod's rotation refused (an unvetted session) and `CS_ROTATE_DEADLINE` at 30. Pass: the deadline wakes the session, the drain resumes, no second rotation is tried in that conversation.
+- [ ] Gate: `run_all`, `lint_shell`, bash 3.2.

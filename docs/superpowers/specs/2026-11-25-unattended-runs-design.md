@@ -1,7 +1,7 @@
 # Unattended runs: a spawned feature session that works to a verified done
 
 Date: 2026-11-25
-Status: design, third draft (probes P7 to P9 and a second Fable review folded in), awaiting go
+Status: design, fourth draft, awaiting go. Probes P7 to P11 and three Fable reviews are folded in; the Stop hook is written as a state table (section 5), which closes the missing transitions the third review found.
 Grounding: a 12-seat council (`.claude/council-cache/council-1795589915.md`), a Fable read of the Claude Code 2.1.332 bundle, eight rounds of live probes, and an independent Fable validation of the second draft that ran its own probes. The probe results and Alex's rulings are in the session narrative, entries of 2026-11-25.
 
 ## What it does
@@ -20,7 +20,7 @@ The run's work stays on the feature branch until you run `/finish`. Claude Code'
 
 ## Threat model
 
-The rails stop a cooperative model that takes a shortcut or makes a mistake: it pushes because a skill said to, it declares done early, it waits on a question nobody is there to answer. They do not stop a model that sets out to defeat them. Where a rail rests only on matching command text, the table says so. One path leaves the sandbox by design: the `Done when` checks, which the Stop hook starts, run with the laptop's network and credentials, and they include tests the run wrote.
+The rails stop a cooperative model that takes a shortcut or makes a mistake: it pushes because a skill said to, it declares done early, it waits on a question nobody is there to answer. They do not stop a model that sets out to defeat them. Where a rail rests only on matching command text, the table says so. Three paths leave the sandbox, all listed in the rails table: a `wh` call that reaches a workhorse, tools outside the shell, and the `Done when` checks. The checks are the one that runs code the run wrote: the Stop hook starts them, so they run with the laptop's network and credentials.
 
 ## Facts the design rests on
 
@@ -41,7 +41,7 @@ Measured on Claude Code 2.1.332 in isolated tmux servers, with `claude` started 
 | A `Stop` hook that always blocks is overridden on the 9th consecutive block of turns with no tool call. The count rises once per Stop round in which any Stop hook blocks, resets on a turn with a tool call other than the goal tools, and starts at 0 on each prompt or wake. `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP` (an integer, default 8) sets the cap; the override comes when the count exceeds it, and 0 or less turns it off. | live (P3); the rest is read (Fable) |
 | An unanswered safety-check dialog is denied after about two minutes. | live (P1); `autoDenyWindow` read |
 | `--settings` hooks run beside the user's own. | live (P3) |
-| The mod starts a forced rotation from `turn.complete` (`mods/cs/hooks/register.tsx:584-597`), and its `/clear` refuses while a turn runs. Whether a drain's blocked Stops let any turn complete is unsettled (section 4). | read (Fable) |
+| The mod starts a forced rotation from `turn.complete` (`mods/cs/hooks/register.tsx:584-597`), and its `/clear` refuses while a turn runs. The bundle suggests a blocked Stop continues the same turn, so a drain never reaches `turn.complete`; the drain rotation fix measures it first. | read (Fable) |
 | `/goal` is a model-judged `Stop` check that `/clear` removes. | read |
 
 ## Shape
@@ -50,17 +50,18 @@ Measured on Claude Code 2.1.332 in isolated tmux servers, with `claude` started 
 
 The run keeps two directories. Every hook write goes through `cs_write_atomic`.
 
-`run/` holds what decides the run, at `$SESSIONS_ROOT/.unattended/<name>/`, outside the worktree. The sandbox refuses the run's shell any write outside the working directory (P8), and the guard refuses every `Write` and `Edit` into `run/`, so the model cannot change its own brief, state or checks. Only cs and its hooks, which run outside the sandbox (P9), write there. PR 1 measures the refusal at this path. The check script's wake goes to the session's `wake/` folder (section 5). cs removes the run's folder wherever it discards a spawn seed today (`_spawn_discard_seeds`, `lib/30-worktree.sh:1720`; `lib/65-sessions.sh:649`, `:714`; the TUI at `tui/src/session.rs:1547` and its rename in `tui/src/app.rs`; the doctor sweep at `lib/60-doctor.sh:384`), and `cs -spawn --unattended` refuses a name whose folder is left over, so an old `state` never re-arms or skips the rails.
+`run/` holds what decides the run, at `$SESSIONS_ROOT/.unattended/<name>/`, outside the worktree. The sandbox refuses the run's shell any write outside the working directory (P8), and the guard refuses every `Write` and `Edit` into `run/`, so the model cannot change its own brief, state or checks. Only cs and its hooks, which run outside the sandbox (P9), write there. PR 1 measures the refusal at this path. The check script's wake goes to the session's `wake/` folder (section 5). cs removes the run's folder wherever it discards a spawn seed today (`_spawn_discard_seeds`, `lib/30-worktree.sh:1720`; `lib/65-sessions.sh:649`, `:714`; the TUI at `tui/src/session.rs:1540`), the doctor warns about a leftover folder as it warns about a leftover seed (`lib/60-doctor.sh:384-425`), and `cs -spawn --unattended` refuses a name whose folder is left over, so an old `state` never re-arms or skips the rails.
 
 | File | Writer | Contents |
 |---|---|---|
 | `brief.md` | the launch | The frozen brief: the six feature headings plus `## Allowed commands`, `## Sandbox` and `## Tasks` |
 | `settings.json` | the launch | The guard's hook entries and the sandbox block |
-| `state` | the Stop hook | `running`, `verifying`, `done` or `parked` |
+| `state` | the Stop hook | `running`, `verifying`, `done` or `parked`; while it rotates, the queue's own state says `rotating` |
 | `start-sha` | the launch | `HEAD` when the run began |
-| `stalls`, `blocks` | the Stop hook | No-progress Stops on the current item, and across the run |
+| `stalls`, `item-stops`, `blocks` | the Stop hook | No-progress Stops on the current item, all Stops on it, and no-progress Stops across the run |
+| `tools` | the guard, on `PostToolUse` | A count of tool calls, which tells the Stop hook whether a turn called one |
 | `verify-rounds` | the Stop hook | A count, 0 to 3 |
-| `checks/` | the check script, started by the Stop hook | One file per `Done when` command item: the command, its exit code, the output tail, and the sha of a clean tree |
+| `verify/` | the Stop hook and the check script | The round: `sha`, `nonce`, `pid`, `checks/` (one result per command item: the command, its exit code, the output tail, the sha), `verifier-asked`, `blocks` |
 | `facts.md` | the Stop hook | The facts report, written at every transition to `done` or `parked` |
 
 `notes/`, at `$CS_FILES/unattended/notes/` of the spawned session (`.cs/local/`), holds what the model writes: `decisions.md` (question, options, choice, reason, reversible or not), `parked.md` (what, why, what unblocks it), `report.md`, and `verdict`. The guard refuses a `verdict` write that carries no `agent_id`.
@@ -75,6 +76,8 @@ graph LR
   R -->|queue empty| V[verifying]
   V -->|checks pass, PASS at HEAD| D((done))
   V -->|gaps queued| R
+  R -->|at the mark| T[rotating]
+  T -->|fresh conversation| R
   R -->|run breaker| P((parked))
   V -->|3rd failed round| P
 ```
@@ -104,7 +107,7 @@ The launch writes the run's files from the seed on first start (`lib/75-launch.s
 |---|---|---|
 | `--permission-mode bypassPermissions` | Nothing; no command waits on a prompt except a safety check, and the guard answers every one | n/a |
 | Sandbox network: `strictAllowlist`, `deniedDomains` for `github.com` and `*.github.com`, `allowedDomains` from `## Sandbox`, `allowUnsandboxedCommands: false`, `failIfUnavailable` | `git push`, every `gh` call, webhooks and every host the brief does not list, from the run's shell, in the main agent and subagents | a bare excluded command; a tool outside the shell (`WebFetch`, an MCP server); the `Done when` checks, which the hook starts outside the sandbox |
-| Sandbox filesystem: writes in the working directory, the temp folders and the folders `## Sandbox` lists; a commit in a linked worktree, which writes the base repo's `.git`, works (P11) | Writes to `run/`, to the base session, and anywhere else in `HOME` | a listed folder |
+| Sandbox filesystem: writes in the working directory, the temp folders and the folders `## Sandbox` lists; a commit in a linked worktree, which writes the base repo's `.git`, works (P11) | Writes to `run/`, to the base session's files outside its `.git`, and anywhere else in `HOME` | a listed folder; the base repo's `.git` |
 | `excludedCommands: ["wh *"]` | Nothing; it lets one `wh <host> -- <command>` call, by name, with no redirect, chain or substitution, reach the workhorses over ssh. Any other shape stays in the sandbox, where ssh fails | the workhorse: a command run there has the host's network and credentials |
 | `--strict-mcp-config` with no `--mcp-config` | Every MCP tool, Slack and Gmail included | unproven for plugin and claude.ai servers; PR 1 measures it |
 | `--disallowedTools AskUserQuestion` | Questions | n/a |
@@ -121,31 +124,67 @@ The sandbox replaces two rails of the second draft. An empty `GH_CONFIG_DIR` lea
 
 A drain cannot rotate today, so a long run would park on the 85% context breaker. The fix is a bug fix of its own that lands before PR 1: `docs/superpowers/specs/2026-11-25-drain-rotation-fix.md`. This spec uses two things it provides. `queue.state`, `run/` and `notes/` survive `/clear`, so the fresh conversation's next Stop resumes the run with the handoff carrying the current item; and the session's `wake/` folder, with its own `FileChanged` branch, carries the check script's wake.
 
-### 5. The drain's unattended branch: `hooks/stop-blocks.sh`
+### 5. The run's Stop hook, state by event
 
-The run is the existing walk-away queue with a mode file. It keeps the drain's turn handling, breakers, inbox, background-agent hold, and spawned-by mail. While `state` is `running` or `verifying`:
+The run is the drain of the rotation fix with a mode file. Rows are checked top to bottom, and the first that matches acts. "Drain row" means the row of that name in `2026-11-25-drain-rotation-fix.md`. Every row that blocks counts toward the counters of section "Breakers"; every transition to `done` or `parked` runs "The end" below before anything else.
 
-| Case | Ordinary drain | Unattended run |
+#### `Stop` while `running`
+
+| # | Condition | Action |
 |---|---|---|
-| The turn ends without the line `cs-task-done` | The task counts as done | Block: keep working on this item; decide, do not ask |
-| A blocked Stop after a turn with no tool call and `HEAD` and the diff unchanged | n/a | `stalls` +1 and `blocks` +1. 3 stalls park the item; 6 `blocks` park the run. A turn with a tool call resets both. A turn runs from one Stop to the next; a `PostToolUse` counter beside the existing `failures` file says whether it called a tool. |
-| `cs-task-failed`, or 5 tool failures | The run parks | The item is parked and the next one starts |
-| Context at the forced-rotation mark | Rotates (section 4) | Rotates (section 4) |
-| Context 85%, five-hour window 85% | The run parks | Unchanged |
-| A background agent still runs | The Stop pops nothing, while the queue holds items | The hold also applies while `state` is `verifying`, when the queue is empty; the verifier runs this way |
-| The queue empties | Mails "queue drained" and deletes `spawned-by` (`stop-blocks.sh:984-991`) | `state=verifying`; `spawned-by` stays until the final mail |
+| U1 | Drain D1 (no current-task record) | Park the run |
+| U2 | The failure line, or 5 tool failures on the item | Park the item: write it to `notes/parked.md`, log it parked, hand out the next item; if none is left, go to U8 |
+| U3 | A background agent, workflow or cloud session runs | Let the Stop through (drain D3) |
+| U4 | Context at 85% or the five-hour window at 85% | Park the run |
+| U5 | The turn ended without the line `cs-task-done`, and context is at the mark with rotation allowed | Enter `rotating` as drain D7 does, with the current item kept: the handoff names it as unfinished |
+| U6 | The turn ended without `cs-task-done` | Count it: `item-stops` +1, and `stalls` and `blocks` +1 when the turn called no tool and `HEAD` and the diff are unchanged. 3 stalls or 40 `item-stops` park the item as U2; 6 `blocks` park the run. Otherwise block: "keep working on this item; decide, do not ask" |
+| U7 | `cs-task-done` | Pop the item and log it done (drain D4); reset the item counters |
+| U8 | The queue is now empty | Record `verifying` and run the `verifying` table |
+| U9 | Context at the mark, rotation allowed | Drain D7 |
+| U10 | Otherwise | Hand out the next item (drain D8) |
 
-A turn that waits on a workhorse job makes a tool call each time it checks, so waiting does not count as a stall; only a turn that answers in text alone does.
+U4 sits before the done marker: past 85% nothing is handed out, whatever the turn says. U5 sits before U6, so a run near the mark rotates instead of being told to keep working.
 
-**The verify stage.**
-1. The hook blocks once: commit the work, and dispatch one verifier subagent. The verifier's prompt is `brief.md`'s `## Goal` and the statement items, with fixed instructions to change nothing and to write `notes/verdict`.
-2. On the next Stop with a clean tree (paths outside `.cs/`, which a tracked-mode session holds handoffs in), the hook starts `hooks/unattended-check.sh` detached, as the staged retire starts its child (`stop-blocks.sh:833-841`). The hook runs outside the sandbox, so a check such as `wh -- gtimeout 30m run_all` reaches its workhorse. The script runs each `Done when` command item from `run/brief.md` under `gtimeout` (30 minutes unless the item sets its own) and writes `run/checks/` with the sha. Its last act, from an `EXIT` trap so a crash still does it, is to write `wake/checks` in the session's `$CS_FILES`. A dirty tree at that Stop blocks with "commit first".
+#### `Stop` while `rotating`
 
-   The `wake/` folder, its `FileChanged` branch and its place in both watch lists come from the drain rotation fix; this spec adds the handling of `wake/checks` to that branch.
-3. While the script's pid file names a live process, or the verifier runs, the Stop passes and nothing is counted.
-4. On the Stop after both finish: every check at `HEAD` exited 0 and `verdict` says `PASS` at `HEAD`, so `state=done`. Otherwise each failed check and each gap line is queued as an item, `verify-rounds` +1, and `state=running`. The third failed round parks the run.
+Drain rows R1 to R5, with one change: R1 runs the `running` or `verifying` table, whichever `run/state` names.
 
-Statement verdicts are model-attested: the `agent_id` check reads one field, which a determined main agent could forge. The report says which items a command decided and which a verdict did.
+#### `Stop` while `verifying`
+
+The round's files sit in `run/verify/`: `sha` (the `HEAD` the round checks), `nonce` and `pid` (the check run), `checks/`, `verifier-asked` (the sha the verifier was asked for), and `blocks`.
+
+| # | Condition | Action |
+|---|---|---|
+| V1 | The failure line | Park the run |
+| V2 | A background agent runs | Let the Stop through; the verifier runs this way, and the hold applies with an empty queue |
+| V3 | The tree, outside `.cs/`, has changes | Block: "commit first". `verify/blocks` +1; the 5th parks the run |
+| V4 | `verify/sha` is not `HEAD` | Start a round: write `sha`, clear `checks/` and `verifier-asked`, start `unattended-check.sh` detached with a new nonce, and start a deadline timer for the sum of the items' timeouts plus 5 minutes. Then go on to V5 |
+| V5 | No `notes/verdict` at `HEAD`, and `verifier-asked` is not `HEAD` | Write `verifier-asked` and block: "dispatch the verifier subagent; its prompt is …" |
+| V6 | The check run has not written its result | Let the Stop through; its wake brings the session back |
+| V7 | No `notes/verdict` at `HEAD`, though the verifier was asked and none runs | The verifier ended without a verdict: a failed round with the gap "the verifier wrote no verdict" |
+| V8 | Every check at `HEAD` exited 0 and the verdict says `PASS` at `HEAD` | Record `done` |
+| V9 | Otherwise | A failed round: queue each failed check and each gap line as an item (at least one: "the verifier said `FAIL`; read `notes/verdict`"), `verify-rounds` +1, record `running`, hand out the first gap. The 3rd failed round parks the run |
+
+A commit during the round moves `HEAD`, so V4 starts a new round and the old run's wake reads as stale. `verify/blocks` counts V3 and V5 together, so a run that keeps changing the tree parks.
+
+#### `FileChanged` on `wake/checks-<nonce>` and `wake/checks-<nonce>-late`
+
+The check script writes `wake/checks-<nonce>` last, from an `EXIT` trap; the deadline timer writes the `-late` one.
+
+| # | Condition | Action |
+|---|---|---|
+| C1 | `run/state` is `verifying` and the nonce matches `verify/nonce` | If the script's process is gone and some item has no result, write a failed result "the check script died before this item" for each. Then wake the conversation: "the checks finished; end your turn" |
+| C2 | Otherwise | Nothing; the wake is stale |
+
+C1's wake starts a turn whose Stop runs the `verifying` table. A check script killed outright (`SIGKILL`, the laptop sleeping through it) writes nothing, and the `-late` wake still comes.
+
+#### `FileChanged` on `wake/rotation-<nonce>`
+
+Drain row W1, which then wakes the conversation on the current item.
+
+**The verifier.** Its prompt is `brief.md`'s `## Goal` and the statement items, with fixed instructions to change nothing and to write `notes/verdict` as `PASS <sha>` or `FAIL <sha>` and one gap per line. Statement verdicts are model-attested: the `agent_id` check on the write reads one field, which a determined main agent could forge. The report says which items a command decided and which a verdict did.
+
+**The check script.** `hooks/unattended-check.sh` runs each `Done when` command item from `run/brief.md` under `gtimeout` (30 minutes unless the item sets its own) and writes one result file per item into `verify/checks/` with the sha. The hook starts it with `perl` and `setsid`, as the staged retire starts its child (`stop-blocks.sh:833-841`), so it outlives the Stop hook's 10-second budget. It runs outside the sandbox, so a check such as `wh -- gtimeout 30m run_all` reaches its workhorse.
 
 **The end.** At every transition to `done` or `parked`, the hook writes `facts.md` and sends the spawned-by mail before it asks the model for anything, then deletes `spawned-by`. It then blocks once to ask for `notes/report.md`.
 
@@ -169,9 +208,10 @@ The mail carries the outcome and both paths. The base session's mail wake delive
 | Item failures | 5 tool failures, or `cs-task-failed` | Park the item |
 | Item stalls | 3 Stops after text-only turns, `HEAD` and diff unchanged | Park the item |
 | Item length | 40 Stops on one item, with or without tool calls | Park the item; this stops a model that polls forever |
+| Verify blocks | 5 "commit first" or "dispatch the verifier" blocks in one run of verifying | Park the run |
 | Run blocks | 6 text-only Stops across items | Park the run |
 | Verify rounds | 3rd failed round | Park the run |
-| Context | 85%, after rotation could not run | Park the run |
+| Context | 85%, which a run reaches only when rotation is off or was declined | Park the run |
 | Five-hour window | 85% | Park the run |
 
 ## Not in v1
@@ -191,21 +231,27 @@ Three PRs, landed in order after the drain rotation fix, each branching from the
 ### PR 1: launch, rails and guard
 
 - [ ] Depends on: the drain rotation fix
-- [ ] Files: `lib/52-spawn.sh`, `lib/75-launch.sh`, `lib/40-state.sh`, `lib/30-worktree.sh`, `lib/65-sessions.sh`, `lib/60-doctor.sh`, `tui/src/session.rs`, `tui/src/app.rs`, `hooks/unattended-guard.sh`, `hooks/unattended-policy.md`, `build.sh`, `install.sh.in`
+- [ ] Files: `lib/52-spawn.sh`, `lib/75-launch.sh`, `lib/40-state.sh`, `lib/30-worktree.sh`, `lib/65-sessions.sh`, `lib/60-doctor.sh`, `tui/src/session.rs`, `hooks/unattended-guard.sh`, `hooks/unattended-policy.md`, `build.sh`, `install.sh.in`
 - [ ] Change: `cs -spawn --unattended` seeds the run; the launch writes its files and adds the rails through one argument function that all five sites call; the guard enforces `run/`, the bare-`wh` rule, the never list and the allowlist.
 - [ ] Result: a spawned run has no `AskUserQuestion` and no MCP tools; `curl https://github.com` and `git push` fail in the sandbox; an allowlisted command that trips a safety check runs from the main agent and from a subagent with no dialog; the screenshot's eris-shape command no longer stalls, because the guard denies it with the reroute and the agent reruns it as one bare `wh` call; an unlisted prompt is denied; each is logged.
-- [ ] Unit: a suite driving `unattended-guard.sh` with raw `PermissionRequest` and `PreToolUse` inputs recaptured from Claude Code into `tests/fixtures/`: allow, deny, the never list over the allowlist, a `run/` write refused, a `verdict` write with and without `agent_id`; a `wh` call with a redirect or a chain denied with the reroute; `cs -spawn --unattended` refused over a leftover run folder.
+- [ ] Unit: a suite driving `unattended-guard.sh` with raw `PermissionRequest` and `PreToolUse` inputs recaptured from Claude Code into `tests/fixtures/`: allow, deny, the never list over the allowlist, a `run/` write refused, a `verdict` write with and without `agent_id`; a `wh` call with a redirect or a chain denied with the reroute; `cs -spawn --unattended` refused over a leftover run folder, from an encrypted base, and while the base has a run going; the shipped settings name `wh *` in `excludedCommands`; the `PostToolUse` entry counts a call.
 - [ ] Live: the probe kit in a spawned run, with a stand-in named `whx` and the entry `whx *` in a test copy of the settings, since the shell snapshot restores `PATH` and a stand-in named `wh` loses to the real one. The stand-in reports whether it reached the network. Pass: as Result; a bare `wh` call reaches the network and an eris-shape call is denied with the reroute; a shell write to `run/` and to `~/.cache` is refused; `--strict-mcp-config` leaves no plugin or claude.ai MCP tool; `notifications.jsonl` holds every event.
-- [ ] Perf: the guard's added time per `Bash` call, against a run without it. It fails past 100 ms at the median.
+- [ ] Live 2: kill the spawned session's `claude` mid-run and relaunch it through `cs`. Pass: the relaunched `claude` carries every rail (no `AskUserQuestion`, GitHub refused), so a resume cannot drop them.
+- [ ] Perf: the guard's added time per `Bash` call, and the `PostToolUse` counter's per tool call, against a run without them. Each fails past 100 ms at the median.
 - [ ] Gate: `run_all`, `lint_shell`, bash 3.2.
 
 ### PR 2: the drain's unattended branch
 
 - [ ] Depends on: PR 1
-- [ ] Files: `hooks/stop-blocks.sh`, `hooks/session-start.sh`, `hooks/unattended-check.sh`, `lib/55-queue.sh`, `install.sh.in` (the `PostToolUse` counter)
+- [ ] Files: `hooks/stop-blocks.sh`, `hooks/unattended-check.sh`, `lib/55-queue.sh`, `tests/test_queue_supervision.sh`
 - [ ] Change: the done marker, the stall and block counters, item parking, the verify stage, `facts.md` and the mail at each transition.
 - [ ] Result: a toy goal in a scratch repo reaches `done` after one failed round, with `facts.md` and `report.md` present.
-- [ ] Unit: extend `tests/test_queue_supervision.sh`: no marker re-blocks; 3 text-only Stops park the item; a Stop after a tool call resets the count; 6 park the run and write `facts.md` and the mail before any model turn; the check script refuses a dirty tree; a failed check queues a gap; a `PASS` at a stale sha does not end the run; an unreadable `state` reads as parked; a write to `wake/checks` wakes the session, also after a `cd` and after the check script crashed.
+- [ ] Unit: extend `tests/test_queue_supervision.sh`, one test per row that can go wrong silently:
+  - U2: a failure parks only the item, and the next one starts; U4 wins over the marker; U5 rotates an unfinished item and keeps it current.
+  - U6: no marker re-blocks; 3 text-only Stops park the item; a turn with a tool call resets the stall count; 40 Stops park the item; 6 park the run and write `facts.md` and the mail before any model turn, and `spawned-by` survives until that mail.
+  - V2 holds with an empty queue; V3 blocks a dirty tree and the 5th block parks; V4 starts one round per `HEAD`; V7 turns a missing verdict into a failed round; a `PASS` at a stale sha does not end the run; the 3rd failed round parks.
+  - C1 with a matching nonce wakes the session and writes a failed result for each item a dead script left; a stale nonce does nothing; the `-late` wake comes when the script writes nothing.
+  - An unreadable `state` reads as parked.
 - [ ] Live 1: one real run on haiku with a two-item `Done when` (a test that must pass, a file that must exist), the first unmet at start. Pass: `state` ends `done`, `verify-rounds` is 1, the check script's write woke the session, the base gets the mail.
 - [ ] Live 2: the same run with `CS_ROTATE_FORCE_CTX` set low enough to rotate mid-run. Pass: the run survives the `/clear` and still ends `done`.
 - [ ] Perf: the Stop hook's added time on an ordinary drain Stop, against trunk. It fails past 50 ms.
