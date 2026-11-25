@@ -11284,22 +11284,24 @@ _spawn_put_back_claim() {
 # of its tasks. A take-back that fails names every file left, for the person
 # to remove before a retry queues them again.
 _spawn_take_back_queued() {  # why, queued task files...
-    local why="$1" f left=()
+    local why="$1" f stuck=()
     shift
     for f in "$@"; do
-        rm -f "$f" 2>/dev/null && [ ! -e "$f" ] || left+=("$f")
+        rm -f "$f" 2>/dev/null && [ ! -e "$f" ] || stuck+=("$f")
     done
-    if [ "${#left[@]}" -gt 0 ]; then
-        error "$why, and ${#left[@]} task(s) this open queued before it could not be taken back: ${left[*]}. Remove them before re-opening the session, or the retry queues them again (seed kept)"
+    if [ "${#stuck[@]}" -gt 0 ]; then
+        error "$why, and ${#stuck[@]} task(s) this open queued before it could not be taken back: ${stuck[*]}. Remove them before re-opening the session, or the retry queues them again (seed kept)"
     fi
     error "$why (seed kept; the $# task(s) this open queued before it were taken back)"
 }
 
-# Delete any staged or stale seed and brief for a name. Called when the
+# Delete any staged or stale seed and brief for a name, and the folder of the
+# unattended run spawned under it (_unattended_run_dir). Called when the
 # session is deleted: a leftover seed would block re-spawning the name and arm
-# a future same-name session with dead tasks and a dead brief.
+# a future same-name session with dead tasks and a dead brief, and a leftover
+# run folder makes cs -spawn --unattended refuse the name.
 _spawn_discard_seeds() {  # name
-    local suffix staged
+    local suffix staged run
     for suffix in $(_spawn_staging_suffixes); do
         rm -f "$SESSIONS_ROOT/.spawn/$1$suffix"
     done
@@ -11314,6 +11316,15 @@ _spawn_discard_seeds() {  # name
         [ -e "$staged" ] || continue
         rm -f "$staged"
     done
+    # Only a plain name reaches the rm -rf: an empty name, . or .. would name
+    # .unattended itself or the sessions root. Twin of the run-folder removal
+    # in tui/src/session.rs.
+    case "$1" in
+        ''|.|..|*/*) return 0 ;;
+    esac
+    run=$(_unattended_run_dir "$1")
+    [ -e "$run" ] || [ -L "$run" ] || return 0
+    rm -rf "$run" || warn "Could not remove the unattended run folder $run; cs -doctor lists it until it is deleted"
 }
 
 # True when the tmux session named 'cs' carries cs's ownership stamp. Only
@@ -11649,7 +11660,7 @@ _unattended_sandbox_kind() {  # item
 # spawn to say once every check has passed.
 _CS_UNATTENDED_SUMMARY=""
 _require_unattended_brief() {  # file, name
-    local brief="$1" name="$2" items item hosts=0 folders=0 tasks=0 allowed=0
+    local brief="$1" name="$2" items item hosts=0 folders=0 task_count=0 allowed=0
     [ -n "$(cs_brief_section "$brief" "Done when")" ] \
         || error "cs -spawn --unattended: $brief has no item under ## Done when; an unattended run ends when its items hold, one per line"
     items=$(cs_brief_items "$brief" Sandbox)
@@ -11663,9 +11674,9 @@ _require_unattended_brief() {  # file, name
     done <<EOF
 $items
 EOF
-    tasks=$(cs_brief_items "$brief" Tasks | awk 'END { print NR }')
+    task_count=$(cs_brief_items "$brief" Tasks | awk 'END { print NR }')
     allowed=$(cs_brief_items "$brief" "Allowed commands" | awk 'END { print NR }')
-    _CS_UNATTENDED_SUMMARY="$name: an unattended run with $tasks base task(s), $allowed allowed command pattern(s), $hosts sandbox host(s) and $folders sandbox folder(s)"
+    _CS_UNATTENDED_SUMMARY="$name: an unattended run with $task_count base task(s), $allowed allowed command pattern(s), $hosts sandbox host(s) and $folders sandbox folder(s)"
 }
 
 # Whether a seed is an unattended run's: its flag line sits among the lines
@@ -14275,6 +14286,19 @@ _doctor_check_spawn() {
     fi
     if [ ${#orphan[@]} -gt 0 ]; then
         _doctor_warn "Spawn seeds: pending seed(s) with no session: ${orphan[*]} (cs -spawn refuses these names until the seed is removed)"
+        clean=0
+    fi
+
+    # An unattended run's folder outlives a session removed by hand, and
+    # cs -spawn --unattended refuses the name while it is there.
+    local leftover=()
+    for f in "$SESSIONS_ROOT/.unattended"/*; do
+        [ -d "$f" ] || continue
+        name=$(basename "$f")
+        is_session_dir "$SESSIONS_ROOT/$name" || leftover+=("$name")
+    done
+    if [ ${#leftover[@]} -gt 0 ]; then
+        _doctor_warn "Unattended runs: run folder(s) in .unattended/ with no session: ${leftover[*]} (cs -spawn --unattended refuses these names until the folder is removed)"
         clean=0
     fi
 

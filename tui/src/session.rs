@@ -1555,12 +1555,19 @@ const SPAWN_STAGING_SUFFIXES: [&str; 4] = [".seed", ".seed.stale", ".brief.md", 
 /// six characters follow the staging prefix, so the staging file of a session
 /// named `<name>.seed` is never matched; a digit starts the claim's pid, so
 /// the claim of a session named `<name>.seed.claim` is never matched. Twin of
-/// the staging match in `_spawn_discard_seeds` (lib/52-spawn.sh).
+/// the staging match in `_spawn_discard_seeds` (lib/52-spawn.sh). The
+/// folder of the unattended run spawned under `name`, `.unattended/<name>/`,
+/// goes too: `cs -spawn --unattended` refuses a name whose folder is left.
 /// Best-effort by design.
 fn discard_spawn_seeds(root: &Path, name: &str) {
     let spawn = root.join(".spawn");
     for suffix in SPAWN_STAGING_SUFFIXES {
         let _ = fs::remove_file(spawn.join(format!("{name}{suffix}")));
+    }
+    // Only a plain name reaches remove_dir_all: an empty name, `.` or `..`
+    // would name `.unattended` itself or the sessions root.
+    if !name.is_empty() && name != "." && name != ".." && !name.contains('/') {
+        let _ = fs::remove_dir_all(root.join(".unattended").join(name));
     }
     let prefix = format!(".{name}.seed.");
     let Ok(entries) = fs::read_dir(&spawn) else { return };

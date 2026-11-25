@@ -101,7 +101,7 @@ _unattended_sandbox_kind() {  # item
 # spawn to say once every check has passed.
 _CS_UNATTENDED_SUMMARY=""
 _require_unattended_brief() {  # file, name
-    local brief="$1" name="$2" items item hosts=0 folders=0 tasks=0 allowed=0
+    local brief="$1" name="$2" items item hosts=0 folders=0 task_count=0 allowed=0
     [ -n "$(cs_brief_section "$brief" "Done when")" ] \
         || error "cs -spawn --unattended: $brief has no item under ## Done when; an unattended run ends when its items hold, one per line"
     items=$(cs_brief_items "$brief" Sandbox)
@@ -115,9 +115,9 @@ _require_unattended_brief() {  # file, name
     done <<EOF
 $items
 EOF
-    tasks=$(cs_brief_items "$brief" Tasks | awk 'END { print NR }')
+    task_count=$(cs_brief_items "$brief" Tasks | awk 'END { print NR }')
     allowed=$(cs_brief_items "$brief" "Allowed commands" | awk 'END { print NR }')
-    _CS_UNATTENDED_SUMMARY="$name: an unattended run with $tasks base task(s), $allowed allowed command pattern(s), $hosts sandbox host(s) and $folders sandbox folder(s)"
+    _CS_UNATTENDED_SUMMARY="$name: an unattended run with $task_count base task(s), $allowed allowed command pattern(s), $hosts sandbox host(s) and $folders sandbox folder(s)"
 }
 
 # Whether a seed is an unattended run's: its flag line sits among the lines

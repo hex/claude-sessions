@@ -76,22 +76,24 @@ _spawn_put_back_claim() {
 # of its tasks. A take-back that fails names every file left, for the person
 # to remove before a retry queues them again.
 _spawn_take_back_queued() {  # why, queued task files...
-    local why="$1" f left=()
+    local why="$1" f stuck=()
     shift
     for f in "$@"; do
-        rm -f "$f" 2>/dev/null && [ ! -e "$f" ] || left+=("$f")
+        rm -f "$f" 2>/dev/null && [ ! -e "$f" ] || stuck+=("$f")
     done
-    if [ "${#left[@]}" -gt 0 ]; then
-        error "$why, and ${#left[@]} task(s) this open queued before it could not be taken back: ${left[*]}. Remove them before re-opening the session, or the retry queues them again (seed kept)"
+    if [ "${#stuck[@]}" -gt 0 ]; then
+        error "$why, and ${#stuck[@]} task(s) this open queued before it could not be taken back: ${stuck[*]}. Remove them before re-opening the session, or the retry queues them again (seed kept)"
     fi
     error "$why (seed kept; the $# task(s) this open queued before it were taken back)"
 }
 
-# Delete any staged or stale seed and brief for a name. Called when the
+# Delete any staged or stale seed and brief for a name, and the folder of the
+# unattended run spawned under it (_unattended_run_dir). Called when the
 # session is deleted: a leftover seed would block re-spawning the name and arm
-# a future same-name session with dead tasks and a dead brief.
+# a future same-name session with dead tasks and a dead brief, and a leftover
+# run folder makes cs -spawn --unattended refuse the name.
 _spawn_discard_seeds() {  # name
-    local suffix staged
+    local suffix staged run
     for suffix in $(_spawn_staging_suffixes); do
         rm -f "$SESSIONS_ROOT/.spawn/$1$suffix"
     done
@@ -106,6 +108,15 @@ _spawn_discard_seeds() {  # name
         [ -e "$staged" ] || continue
         rm -f "$staged"
     done
+    # Only a plain name reaches the rm -rf: an empty name, . or .. would name
+    # .unattended itself or the sessions root. Twin of the run-folder removal
+    # in tui/src/session.rs.
+    case "$1" in
+        ''|.|..|*/*) return 0 ;;
+    esac
+    run=$(_unattended_run_dir "$1")
+    [ -e "$run" ] || [ -L "$run" ] || return 0
+    rm -rf "$run" || warn "Could not remove the unattended run folder $run; cs -doctor lists it until it is deleted"
 }
 
 # True when the tmux session named 'cs' carries cs's ownership stamp. Only
