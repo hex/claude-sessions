@@ -4,6 +4,12 @@ All notable changes to cs are documented here. Release notes are also available 
 
 <!-- New entries group changes under Keep-a-Changelog headings (Added / Changed / Removed / Fixes / Docs), or Features / Performance where those fit the release. -->
 
+## Unreleased
+
+### Fixes
+- A task queue run no longer stops at 85% context with tasks left. When a task ends with context at or above `CS_ROTATE_FORCE_CTX` (80 unless set) the run asks for the rotate skill before the next task, lets the turn end once the skill has armed the handoff, and goes on in the fresh conversation after the `/clear` the cs mod's countdown runs. The run gives a rotation up when its `/clear` does not come within `CS_ROTATE_DEADLINE` seconds (default 180, a setting `cs -config` keeps), when two reminders leave the handoff unarmed, or when the model reports `cs-task-failed`: it then goes on in the same conversation and stops at `CS_QUEUE_MAX_CTX` as before. It asks a fresh conversation that already starts at or above the mark for no second rotation. With `CS_ROTATE_FORCE_CTX=off` the run stops at `CS_QUEUE_MAX_CTX` as before.
+- The cs mod forces no `/rotate` of its own while a queue is running its tasks, where it took a turn the queue counted as a task's.
+
 ## 2026.11.8
 
 ### Features
