@@ -1216,16 +1216,19 @@ test_guard_holds_notebook_edits_to_the_write_rules() {
 }
 
 # Every writer, a subagent too, is kept off Claude Code's settings for the
-# session, which would change the run's own rules, out of any .git/hooks
-# folder, whose scripts git runs for whoever commits next, and off any
-# .git/config, which can name another hooks folder (core.hooksPath); found
-# through links and in any case. The base's .git is outside the session.
-test_guard_keeps_writes_off_claude_settings_and_git_hooks() {
-    local p settings hooks config
+# session, which would change the run's own rules, and off any path with a
+# component named .git, in any case, as written or through links: a .git
+# folder holds the hooks git runs for whoever commits next and the config
+# that can name others (core.hooksPath), and a .git file points git at such
+# a folder. The base's .git is outside the session.
+test_guard_keeps_writes_off_claude_settings_and_dot_git() {
+    local p settings git_files
     _guarded_run
-    mkdir -p "$(WT)/.git/hooks" "$CS_SESSIONS_ROOT/base/.git/hooks"
+    mkdir -p "$(WT)/.git/hooks" "$CS_SESSIONS_ROOT/base/.git/hooks" "$(WT)/vendor/sub" "$(WT)/vendor/m" "$(WT)/plain"
+    printf 'gitdir: ../../.git/modules/sub\n' > "$(WT)/vendor/sub/.git"
     ln -s .git/hooks "$(WT)/hook-link"
     ln -s .git "$(WT)/git-link"
+    ln -s ../../plain "$(WT)/vendor/m/.git"
     for p in "$(WT)/.claude/settings.json" "$(WT)/.claude/settings.local.json" "$(WT)/.Claude/Settings.JSON"; do
         settings="Denied by the unattended run's guard: $p is Claude Code's settings for the session, which the run does not change."
         assert_eq "$settings" "$(_pre_write "$p")" "Write $p" || return 1
@@ -1233,25 +1236,25 @@ test_guard_keeps_writes_off_claude_settings_and_git_hooks() {
     done
     _assert_logged '{"event":"unattended_denied","hook":"PreToolUse","tool":"Write","path":"'"$(WT)"'/.Claude/Settings.JSON","agent_id":"a0123456789abcdef","rule":"claude settings"}' \
         "the denial is logged" || return 1
-    for p in "$(WT)/.git/hooks/pre-commit" "$(WT)/.GIT/Hooks/pre-push" "$(WT)/vendor/lib/.git/hooks/post-merge" "$(WT)/hook-link/pre-commit"; do
-        hooks="Denied by the unattended run's guard: $p is in a .git/hooks folder, whose scripts git runs for whoever commits next."
-        assert_eq "$hooks" "$(_pre_write "$p" pre-tool-use-edit)" "Edit $p" || return 1
+    for p in "$(WT)/.git/hooks/pre-commit" "$(WT)/.GIT/Hooks/pre-push" "$(WT)/vendor/lib/.git/hooks/post-merge" "$(WT)/hook-link/pre-commit" \
+        "$(WT)/.git/config" "$(WT)/.GIT/Config" "$(WT)/vendor/lib/.git/config" "$(WT)/git-link/config" \
+        "$(WT)/.git/modules/m/config" "$(WT)/git-link/modules/m/config" "$(WT)/vendor/sub/.git" "$(WT)/vendor/new/.Git" \
+        "$(WT)/vendor/m/.git/config" "$(WT)/.git/HEAD"; do
+        git_files="Denied by the unattended run's guard: $p is a .git file or inside a .git folder, where git finds the hooks it runs for whoever commits next."
+        assert_eq "$git_files" "$(_pre_write "$p")" "Write $p" || return 1
+        assert_eq "$git_files" "$(_pre_write "$p" pre-tool-use-edit)" "Edit $p" || return 1
+        assert_eq "$git_files" "$(_pre_write "$p" pre-tool-use-write-subagent)" "a subagent's Write $p" || return 1
     done
+    _assert_logged '{"event":"unattended_denied","hook":"PreToolUse","tool":"Write","path":"'"$(WT)"'/.git/HEAD","agent_id":"a0123456789abcdef","rule":".git"}' \
+        "the denial is logged" || return 1
+    assert_eq "Denied by the unattended run's guard: $(WT)/.git/config is a .git file or inside a .git folder, where git finds the hooks it runs for whoever commits next." \
+        "$(_pre_write "$(WT)/.git/config" pre-tool-use-notebook-edit)" "a NotebookEdit of .git/config" || return 1
     assert_eq "Denied by the unattended run's guard: $CS_SESSIONS_ROOT/base/.git/hooks/pre-commit is outside the session, $(WT); the run writes only inside it." \
         "$(_pre_write "$CS_SESSIONS_ROOT/base/.git/hooks/pre-commit")" "the base's hooks" || return 1
-    for p in "$(WT)/.git/config" "$(WT)/.GIT/Config" "$(WT)/vendor/lib/.git/config" "$(WT)/git-link/config"; do
-        config="Denied by the unattended run's guard: $p is a .git/config, which can name the hooks git runs for whoever commits next."
-        assert_eq "$config" "$(_pre_write "$p")" "Write $p" || return 1
-        assert_eq "$config" "$(_pre_write "$p" pre-tool-use-edit)" "Edit $p" || return 1
-        assert_eq "$config" "$(_pre_write "$p" pre-tool-use-write-subagent)" "a subagent's Write $p" || return 1
-    done
-    _assert_logged '{"event":"unattended_denied","hook":"PreToolUse","tool":"Write","path":"'"$(WT)"'/git-link/config","agent_id":"a0123456789abcdef","rule":"git config"}' \
-        "the denial is logged" || return 1
-    assert_eq "Denied by the unattended run's guard: $(WT)/.git/config is a .git/config, which can name the hooks git runs for whoever commits next." \
-        "$(_pre_write "$(WT)/.git/config" pre-tool-use-notebook-edit)" "a NotebookEdit of .git/config" || return 1
     assert_eq "Denied by the unattended run's guard: $CS_SESSIONS_ROOT/base/.git/config is outside the session, $(WT); the run writes only inside it." \
         "$(_pre_write "$CS_SESSIONS_ROOT/base/.git/config")" "the base's config" || return 1
-    for p in "$(WT)/.claude/settings.json.bak" "$(WT)/.claude/commands/x.md" "$(WT)/src/.git-hooks/x" "$(WT)/src/config" "$(WT)/.git-config"; do
+    for p in "$(WT)/.claude/settings.json.bak" "$(WT)/.claude/commands/x.md" "$(WT)/src/.git-hooks/x" "$(WT)/src/config" "$(WT)/.git-config" \
+        "$(WT)/.gitignore" "$(WT)/.github/workflows/x.yml" "$(WT)/.gitmodules" "$(WT)/vendor/sub/.gitattributes"; do
         assert_eq "pass" "$(_pre_write "$p")" "Write $p passes" || return 1
     done
 }
@@ -1409,7 +1412,7 @@ run_test test_guard_refuses_writes_outside_the_session
 run_test test_guard_refuses_a_path_that_is_not_absolute
 run_test test_guard_refuses_a_path_too_long_to_check
 run_test test_guard_holds_notebook_edits_to_the_write_rules
-run_test test_guard_keeps_writes_off_claude_settings_and_git_hooks
+run_test test_guard_keeps_writes_off_claude_settings_and_dot_git
 run_test test_guard_verdict_write_needs_an_agent_id
 run_test test_guard_counts_each_tool_call
 run_test test_guard_denies_input_it_cannot_read
