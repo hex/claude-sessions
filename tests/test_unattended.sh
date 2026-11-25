@@ -189,7 +189,7 @@ test_spawn_unattended_refuses_a_sandbox_item_that_is_no_host_or_folder() {
 # from what only cs and Claude Code write: the sessions root (run/ is there),
 # the deployed hooks and ~/.claude. A folder that is one of them, holds one
 # or lies inside one is refused, judged through links and in any case, and
-# so is a folder with a .. component.
+# so is a folder with a .. component or a wildcard, which could name them.
 test_spawn_unattended_refuses_a_sandbox_folder_over_cs_or_claude_code() {
     local brief="$TEST_TMPDIR/brief.md" err item why
     mkdir -p "$CS_HOOKS_DIR"
@@ -212,6 +212,12 @@ $CS_HOOKS_DIR/|is $CS_HOOKS_DIR, which the run's shell must not write; list a fo
 $TEST_TMPDIR/sessions-link/base|lies inside $CS_SESSIONS_ROOT, which the run's shell must not write; list a folder apart from it
 /a/../..|has a .. component; name the folder without one
 ~/x/../.claude|has a .. component; name the folder without one
+/**|has a wildcard (*, ? or [); name the folder without one
+/*|has a wildcard (*, ? or [); name the folder without one
+~/*|has a wildcard (*, ? or [); name the folder without one
+~/.claude*|has a wildcard (*, ? or [); name the folder without one
+~/.claude-session?|has a wildcard (*, ? or [); name the folder without one
+/tmp/cache[0-9]|has a wildcard (*, ? or [); name the folder without one
 CASES
     _nothing_staged || { echo "  a refused spawn staged a seed"; return 1; }
 }
@@ -225,13 +231,19 @@ test_launch_refuses_a_seed_whose_sandbox_folder_cs_spawn_refuses() {
     create_test_session_with_git base > /dev/null
     _unattended_brief "$TEST_TMPDIR/brief.md"
     _spawn_unattended base@feat "$TEST_TMPDIR/brief.md" > /dev/null 2>&1 || { echo "  cs -spawn --unattended failed"; return 1; }
-    awk '$0 == "- ~/.npm" { print "- ~/.claude"; next } { print }' "$seed" > "$seed.cut" && mv "$seed.cut" "$seed"
-    err=$(CS_SPAWN_TOKEN="$(sed -n 1p "$seed")" "$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on"; return 1; }
-    assert_eq "Error: the ## Sandbox folder '~/.claude' in the seed's brief is $HOME/.claude, which the run's shell must not write; list a folder apart from it (seed kept; re-run cs -spawn --unattended with it fixed)" \
-        "$(printf '%s\n' "$err" | tail -1)" "the open names the folder" || return 1
-    assert_file_exists "$seed" "the seed stays staged" || return 1
-    assert_not_exists "$(RUN)/settings.json" "no settings written" || return 1
-    assert_not_exists "$TEST_TMPDIR/claude-args" "claude never starts" || return 1
+    cp "$seed" "$TEST_TMPDIR/seed.orig"
+    while IFS='|' read -r item why; do
+        awk -v item="$item" '$0 == "- ~/.npm" { print "- " item; next } { print }' "$TEST_TMPDIR/seed.orig" > "$seed"
+        err=$(CS_SPAWN_TOKEN="$(sed -n 1p "$seed")" "$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on"; return 1; }
+        assert_eq "Error: the ## Sandbox folder '$item' in the seed's brief $why (seed kept; re-run cs -spawn --unattended with it fixed)" \
+            "$(printf '%s\n' "$err" | tail -1)" "the open names the folder $item" || return 1
+        assert_file_exists "$seed" "the seed stays staged" || return 1
+        assert_not_exists "$(RUN)/settings.json" "no settings written" || return 1
+        assert_not_exists "$TEST_TMPDIR/claude-args" "claude never starts" || return 1
+    done <<CASES
+~/.claude|is $HOME/.claude, which the run's shell must not write; list a folder apart from it
+~/.cache/*|has a wildcard (*, ? or [); name the folder without one
+CASES
 }
 
 # A run folder left for the name would hand its old state to the new run:
