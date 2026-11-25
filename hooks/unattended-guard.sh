@@ -122,11 +122,6 @@ _allow() {  # rule
     exit 0
 }
 
-# What chains, redirects or substitutes in a command: ; & | < > a line break,
-# a backquote and $(. The part of a command an ## Allowed commands pattern's
-# * or ? matches holds none of them (_check_allowlist).
-CHAIN_RE="[;&|<>\`${_nl}]|\\\$\\("
-
 # The longest Bash command the guard reads. Its time grows with the command,
 # and Claude Code lets the call through when it stops the hook at its
 # timeout, so a longer one is denied unread.
@@ -141,9 +136,8 @@ PATH_LIMIT=4096
 # request is denied. "end" is last, so a jq that failed leaves it empty.
 # A command past CMD_LIMIT comes cut to it, with CMD_LONG set, and is read no
 # further. NEVER is the never-list item the command names, by the rules
-# below, or empty. WH_CALL is set when a piece of the command runs wh.
-# CMD_CHAIN is what CHAIN_RE finds in the command, trimmed, in order. A path
-# past PATH_LIMIT comes cut to it, with PATH_LONG set.
+# below, or empty. WH_CALL is set when a piece of the command runs wh. A
+# path past PATH_LIMIT comes cut to it, with PATH_LONG set.
 #
 # The never list: what the run must not do with nobody to approve it. The
 # sandbox refuses each item in the run's shell; this list refuses it first,
@@ -156,9 +150,9 @@ PATH_LIMIT=4096
 # break, codepoints 38, 124 and 10, turned into ;, and a tab, 9, into a
 # space), which keeps jq's time linear in the command: a split at a regular
 # expression grows with its square.
-TOOL="" AGENT="" CMD="" FILE_PATH="" CMD_LONG="" NEVER="" WH_CALL="" CMD_CHAIN="" PATH_LONG="" _end=""
-IFS=$'\037' read -r -d '' TOOL AGENT CMD FILE_PATH CMD_LONG NEVER WH_CALL CMD_CHAIN PATH_LONG _end < <(jq -j \
-    --argjson limit "$CMD_LIMIT" --argjson path_limit "$PATH_LIMIT" --arg chain "$CHAIN_RE" '
+TOOL="" AGENT="" CMD="" FILE_PATH="" CMD_LONG="" NEVER="" WH_CALL="" PATH_LONG="" _end=""
+IFS=$'\037' read -r -d '' TOOL AGENT CMD FILE_PATH CMD_LONG NEVER WH_CALL PATH_LONG _end < <(jq -j \
+    --argjson limit "$CMD_LIMIT" --argjson path_limit "$PATH_LIMIT" '
     def pieces:
         explode | map(if . == 38 or . == 124 or . == 10 then 59 elif . == 9 then 32 else . end) | implode
         | [split(";")[] | [split(" ")[] | select(length > 0)]
@@ -185,10 +179,9 @@ IFS=$'\037' read -r -d '' TOOL AGENT CMD FILE_PATH CMD_LONG NEVER WH_CALL CMD_CH
      (if .tool_name == "NotebookEdit" then .tool_input.notebook_path else .tool_input.file_path end)]
     | map(if . == null then "" elif type == "string" then . else error("not a string") end)
     | if any(.[]; index("\u0000") != null or index("\u001f") != null) then error("a separator in a field") else . end
-    | if (.[2] | length) > $limit then .[2] |= .[0:$limit] | . + ["long", "", "", ""]
+    | if (.[2] | length) > $limit then .[2] |= .[0:$limit] | . + ["long", "", ""]
       else (.[2] | pieces) as $pieces
-        | . + ["", ([$pieces[] | never][0] // ""), (if any($pieces[]; .[0] == "wh") then "wh" else "" end),
-               (.[2] | sub("^[[:space:]]+"; "") | sub("[[:space:]]+$"; "") | [match($chain; "g").string] | join(""))] end
+        | . + ["", ([$pieces[] | never][0] // ""), (if any($pieces[]; .[0] == "wh") then "wh" else "" end)] end
     | if (.[3] | length) > $path_limit then .[3] |= .[0:$path_limit] | . + ["long"] else . + [""] end
     | join("\u001f") + "\u001fend\u0000"' 2>/dev/null) || true
 [ "$_end" = end ] || _deny "$UNREADABLE" "unreadable input"
@@ -294,43 +287,13 @@ _check_bash() {
     fi
 }
 
-# What CHAIN_RE finds in <pattern>, in order, in _CHAIN. A pattern is one
-# line of the brief, so this walks a few dozen characters at most.
-_CHAIN=""
-_chain_of() {  # pattern
-    local rest="$1"
-    _CHAIN=""
-    while [[ $rest =~ $CHAIN_RE ]]; do
-        _CHAIN="$_CHAIN${BASH_REMATCH[0]}"
-        rest="${rest#*"${BASH_REMATCH[0]}"}"
-    done
-}
-
 # A prompt for a Bash command that passed the never list and the wh rule is
-# approved when one ## Allowed commands pattern of the frozen brief matches
-# the whole command, trimmed, and holds what CHAIN_RE finds in the command,
-# in the same order. Each of those the command holds is then matched by the
-# same character written in the pattern, so a * or ? matches none of them
-# and cannot stretch over a chain or a redirect the brief did not write.
-# Denied with the reroute otherwise.
+# approved when an ## Allowed commands pattern of the frozen brief matches
+# the whole command (_allowed), and denied with the reroute otherwise.
 _check_allowlist() {
-    local cmd pattern patterns=""
-    cmd="${CMD#"${CMD%%[![:space:]]*}"}"
-    cmd="${cmd%"${cmd##*[![:space:]]}"}"
-    if _load_shared; then
-        patterns=$(cs_brief_items "$RUN/brief.md" "Allowed commands" 2>/dev/null) || patterns=""
+    if _allowed; then
+        _allow "allowed: $_ALLOWED"
     fi
-    while IFS= read -r pattern; do
-        [ -n "$pattern" ] || continue
-        _chain_of "$pattern"
-        [ "$_CHAIN" = "$CMD_CHAIN" ] || continue
-        # shellcheck disable=SC2053  # the pattern is a glob on purpose
-        if [[ $cmd == $pattern ]]; then
-            _allow "allowed: $pattern"
-        fi
-    done <<EOF
-$patterns
-EOF
     _deny "$UNLISTED_DENIAL" "not allowed"
 }
 
