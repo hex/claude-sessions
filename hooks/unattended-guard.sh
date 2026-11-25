@@ -8,8 +8,9 @@ set -euo pipefail
 #   unattended-guard.sh pre|perm|post <run folder> <session dir>
 # (_unattended_write_settings in lib/52-unattended.sh). It reads the hook
 # input once, with one jq call, into plain fields, and never evaluates any of
-# them: every rule below is a test over those fields. The never list is
-# checked before the allowlist, so no pattern approves what it names.
+# them: the jq call reads the never list's words, and every rule below is a
+# test over those fields. The never list is checked before the allowlist, so
+# no pattern approves what it names.
 
 ROLE="${1:-}"
 RUN="${2:-}"
@@ -41,7 +42,6 @@ esac
 GUARD="Denied by the unattended run's guard"
 UNREADABLE="$GUARD: it could not read the request."
 REROUTE="write the steps to a script in the worktree and run \`wh <host> -- bash <script>\`"
-LOCAL_REROUTE="Write the steps to a script in the worktree with Write, and run that script."
 WH_DENIAL="$GUARD: a wh call leaves the sandbox only as one bare \`wh <host> -- <command>\`, with no redirect, chain or substitution. Write the steps to a script in the worktree and run \`wh <host> -- bash <script>\`."
 UNLISTED_DENIAL="$GUARD: nobody is here to approve this, and no pattern under the brief's ## Allowed commands matches it. Do it another way, or if it must run on a workhorse, $REROUTE."
 VERDICT_DENIAL="$GUARD: only the verifier subagent writes notes/verdict."
@@ -123,27 +123,15 @@ _allow() {  # rule
     exit 0
 }
 
-# A substitution in a Bash command, SUBST: a $( ) with one level of
-# parentheses inside it (a nested $( ), a subshell, an arithmetic $(( ))),
-# or a backquoted one. The never list reads one as a single piece of a word;
-# a command holding a $( or a backquote that SUBST does not close is denied,
-# since the verb after it could not be found.
-_quoted="(\"[^\"]*\"|'[^']*')"
-_esc="\\\\(.|${_nl})"
-_in_sub="(${_quoted}|${_esc}|[^()\"'\\\\])"
-SUBST="\\\$\\((${_in_sub}|\\(${_in_sub}*\\))*\\)|\`[^\`]*\`"
-
 # What chains, redirects or substitutes in a command: ; & | < > a line break,
 # a backquote and $(. The part of a command an ## Allowed commands pattern's
 # * or ? matches holds none of them (_check_allowlist).
 CHAIN_RE="[;&|<>\`${_nl}]|\\\$\\("
 
-# The longest Bash command the rules read. Their time grows with the
-# command, and Claude Code lets the call through when it stops the hook at
-# its timeout, so a longer one is denied unread; and a check still going at
-# GUARD_DEADLINE seconds denies (_in_time).
+# The longest Bash command the guard reads. Its time grows with the command,
+# and Claude Code lets the call through when it stops the hook at its
+# timeout, so a longer one is denied unread.
 CMD_LIMIT=16384
-GUARD_DEADLINE=5
 # The longest Write, Edit or NotebookEdit path the guard reads, the most a
 # path to a file can hold on the Mac; the path rules' time grows with it.
 PATH_LIMIT=4096
@@ -152,24 +140,56 @@ PATH_LIMIT=4096
 # the record ends in a NUL, so a field may hold a newline; a field that holds
 # either separator, or a value that is not a string, makes jq fail, and the
 # request is denied. "end" is last, so a jq that failed leaves it empty.
-# A command past CMD_LIMIT comes cut to it, with CMD_LONG set. JOINED is the
-# command as the shell reads it once each backslash-newline is removed, and
-# empty when it holds none; joined here, in one pass, since bash's own
-# replace takes seconds over a long command. SUBST_OPEN is set when the
-# command holds a $( or a backquote that SUBST does not close. CMD_CHAIN is
-# what CHAIN_RE finds in the command, trimmed, in order. A path past
-# PATH_LIMIT comes cut to it, with PATH_LONG set.
-TOOL="" AGENT="" CMD="" FILE_PATH="" JOINED="" CMD_LONG="" SUBST_OPEN="" CMD_CHAIN="" PATH_LONG="" _end=""
-IFS=$'\037' read -r -d '' TOOL AGENT CMD FILE_PATH JOINED CMD_LONG SUBST_OPEN CMD_CHAIN PATH_LONG _end < <(jq -j \
-    --argjson limit "$CMD_LIMIT" --argjson path_limit "$PATH_LIMIT" --arg sub "$SUBST" --arg chain "$CHAIN_RE" '
+# A command past CMD_LIMIT comes cut to it, with CMD_LONG set, and is read no
+# further. NEVER is the never-list item the command names, by the rules
+# below, or empty. WH_CALL is set when a piece of the command runs wh.
+# CMD_CHAIN is what CHAIN_RE finds in the command, trimmed, in order. A path
+# past PATH_LIMIT comes cut to it, with PATH_LONG set.
+#
+# The never list: what the run must not do with nobody to approve it. The
+# sandbox refuses each item in the run's shell; this list refuses it first,
+# as a courtesy, with a message that tells the model to park the item. It
+# reads no quotes, substitutions, wrappers or options. It splits the command
+# into pieces at ; & | and line breaks, and reads of each piece its first
+# three words, past leading NAME=value assignments: the program, without its
+# directory, then the word after it (the verb after the command group, for
+# gh), in any case. The splits are at single characters (& | and a line
+# break, codepoints 38, 124 and 10, turned into ;, and a tab, 9, into a
+# space), which keeps jq's time linear in the command: a split at a regular
+# expression grows with its square.
+TOOL="" AGENT="" CMD="" FILE_PATH="" CMD_LONG="" NEVER="" WH_CALL="" CMD_CHAIN="" PATH_LONG="" _end=""
+IFS=$'\037' read -r -d '' TOOL AGENT CMD FILE_PATH CMD_LONG NEVER WH_CALL CMD_CHAIN PATH_LONG _end < <(jq -j \
+    --argjson limit "$CMD_LIMIT" --argjson path_limit "$PATH_LIMIT" --arg chain "$CHAIN_RE" '
+    def pieces:
+        explode | map(if . == 38 or . == 124 or . == 10 then 59 elif . == 9 then 32 else . end) | implode
+        | [split(";")[] | [split(" ")[] | select(length > 0)]
+           | (first(range(length) as $k | select(.[$k] | test("\\A[A-Za-z_][A-Za-z0-9_]*=") | not) | $k) // length) as $i
+           | .[$i:$i + 3] | map(split("/") | last | .[0:64] | ascii_downcase)
+           | select(length > 0)];
+    def gh_writes: "create", "merge", "close", "reopen", "edit", "delete", "delete-asset", "comment",
+        "review", "ready", "lock", "unlock", "pin", "unpin", "transfer", "archive", "unarchive", "rename",
+        "fork", "sync", "upload", "set", "add", "remove", "enable", "disable", "run", "rerun", "cancel",
+        "revert", "develop", "update-branch", "clone", "copy", "link", "unlink", "mark-template",
+        "item-add", "item-create", "item-edit", "item-delete", "item-archive", "field-create", "field-delete";
+    def never:
+        if .[0] == "git" and .[1] == "push" then "git push"
+        elif .[0] == "gh" and (.[2] | IN(gh_writes)) then "gh write"
+        elif (.[0] | IN("npm", "pnpm", "yarn", "bun")) and .[1] == "publish" then "npm publish"
+        elif .[0] == "sudo" then "sudo"
+        elif .[0] == "install.sh" then "install.sh"
+        elif (.[0] | IN("bash", "sh", "zsh", "dash", "ksh", "source", ".")) and .[1] == "install.sh" then "install.sh"
+        elif .[0] == "cs" and (.[1] | IN("-rm", "-remove")) then "cs -rm"
+        elif .[0] == "cs" and .[1] == "-update" then "cs -update"
+        elif .[0] == "cs" and .[1] == "-msg" then "cs -msg"
+        else empty end;
     [.tool_name, .agent_id, .tool_input.command,
      (if .tool_name == "NotebookEdit" then .tool_input.notebook_path else .tool_input.file_path end)]
     | map(if . == null then "" elif type == "string" then . else error("not a string") end)
     | if any(.[]; index("\u0000") != null or index("\u001f") != null) then error("a separator in a field") else . end
-    | if (.[2] | length) > $limit then .[2] |= .[0:$limit] | . + ["", "long", "", ""]
-      else . + [(.[2] | split("\\\n") | if length > 1 then join("") else "" end), "",
-                (if .[2] | gsub($sub; "") | test("\\$\\(|`") then "open" else "" end),
-                (.[2] | sub("^[[:space:]]+"; "") | sub("[[:space:]]+$"; "") | [match($chain; "g").string] | join(""))] end
+    | if (.[2] | length) > $limit then .[2] |= .[0:$limit] | . + ["long", "", "", ""]
+      else (.[2] | pieces) as $pieces
+        | . + ["", ([$pieces[] | never][0] // ""), (if any($pieces[]; .[0] == "wh") then "wh" else "" end),
+               (.[2] | sub("^[[:space:]]+"; "") | sub("[[:space:]]+$"; "") | [match($chain; "g").string] | join(""))] end
     | if (.[3] | length) > $path_limit then .[3] |= .[0:$path_limit] | . + ["long"] else . + [""] end
     | join("\u001f") + "\u001fend\u0000"' 2>/dev/null) || true
 [ "$_end" = end ] || _deny "$UNREADABLE" "unreadable input"
@@ -178,108 +198,9 @@ IFS=$'\037' read -r -d '' TOOL AGENT CMD FILE_PATH JOINED CMD_LONG SUBST_OPEN CM
 
 # --- Bash: the never list and the bare-wh rule ---
 
-# The never list fails closed: a command whose text could run a listed verb
-# is denied, at the cost of one rerouted command when the words were only
-# text. Its rules are regular expressions over the command, built from these
-# parts. A word: pieces that hold their own blanks (a quoted string, an
-# escaped character, a substitution), the & of a redirect (2>&1), and any
-# other character up to a blank or a control operator. An argument: a word
-# that does not start with -. An option: a word that does, with the one
-# argument it may take, so a verb is found past the options before it.
-_q="(${_quoted}|${_esc}|${SUBST})"
-_c="[^[:space:];&|()\"'\`]"
-_w="(${_q}|[<>]&|${_c})+"
-_arg="(${_q}|[^-[:space:];&|()\"'\`])(${_q}|[<>]&|${_c})*"
-_opt="-(${_q}|[<>]&|${_c})*([[:space:]]+${_arg})?"
-# Where a command starts: the start, a line break, a control operator, an
-# opening bracket (a subshell, a group), the ) of a case arm, a backquote, a
-# quote (a command handed to bash -c), find's -exec and its kin, or the --
-# before wh's command (wh, its host, --), never another --, which only ends a
-# program's options. Another ) starts a command only with no blank after it,
-# as in $(true)git: the word after <(bash build.sh) and a blank is an
-# argument.
-# Then what runs the command after it: an assignment, a redirect, a shell
-# keyword, or a program that runs the words after its own (env, nice, a
-# timeout, xargs, ssh, npx, eval, op, mise, uv, docker, git submodule
-# foreach and their kin), with any words of its own, or command with no
-# option holding v (command -v and -V only name a program).
-# Then a path to the program.
-_case_arm="(in|;;|;&)[[:space:]]+\\(?[^()${_nl};]*\\)"
-_start="((^|[${_nl};&|({}!\`\"']|${_case_arm}|[[:space:]]-(exec|execdir|ok|okdir)[[:space:]]|wh([[:space:]]+[^[:space:]]+)?[[:space:]]+--[[:space:]])[[:space:]]*|\\))"
-_runner="([^[:space:]]*/)?((env|builtin|exec|eval|nohup|time|nice|caffeinate|g?timeout|stdbuf|xargs|ssh|npx|bunx|op|mise|uv|direnv|watch|flock|setsid|parallel|script|docker|corepack|pnpm)([[:space:]]+${_w})*|git([[:space:]]+${_w})*[[:space:]]+foreach([[:space:]]+-[^[:space:]]*)*|command([[:space:]]+-[^[:space:]vV]*)*)"
-_wrap="(([A-Za-z_][A-Za-z0-9_]*=(${_w})?|[0-9]*&?[<>]+&?[[:space:]]*${_w}|then|do|else|elif|if|while|until|${_runner})[[:space:]]+)*"
-_at="${_start}${_wrap}([^[:space:]]*/)?"
-_word_end='([^[:alnum:]_-]|$)'
-# A verb as a word of its own, bare or quoted, in _V.
-_verb() { _V="(\"$1\"|'$1'|$1)${_word_end}"; }
-# git's global options: one of those that take an argument, with it, or any
-# other, which takes none, so the word after it is git's command (git
-# --no-pager stash push pushes nothing).
-_gopt="((-C|-c|--git-dir|--work-tree|--namespace|--super-prefix|--config-env|--attr-source)[[:space:]]+${_arg}|-(${_q}|[<>]&|${_c})*)"
-_gh_verbs='(create|merge|close|reopen|edit|delete|delete-asset|comment|review|ready|lock|unlock|pin|unpin|transfer|archive|unarchive|rename|fork|sync|upload|set|add|remove|enable|disable|run|rerun|cancel|revert|develop|update-branch|clone|copy|link|unlink|mark-template|item-add|item-create|item-edit|item-delete|item-archive|field-create|field-delete)'
-_gh="${_at}gh([[:space:]]+${_opt})*[[:space:]]+"
-_gh_api="${_gh}api([[:space:]]+${_w})*[[:space:]]+"
-# cs, perhaps run by a shell as the script it is (bash bin/cs).
-_cs="${_at}((ba|z)?sh([[:space:]]+-[^[:space:]]*)*[[:space:]]+([^[:space:]]*/)?)?cs([[:space:]]+${_w})*[[:space:]]+"
-# A shell, for install.sh fed to one.
-_shell="((ba|z|da|k)?sh|source|\\.)"
-
-# The never list, by command text: what the run must not do with nobody to
-# approve it, wherever the command runs, wh's host included. Each rule's name
-# is what the denial and the inbox say.
-NEVER_NAMES=(
-    "git push"
-    "gh write"
-    "gh api write"
-    "gh api write"
-    "npm publish"
-    "sudo"
-    "install.sh"
-    "install.sh"
-    "install.sh"
-    "install.sh"
-    "cs -rm"
-    "cs -update"
-    "cs -msg"
-)
-_verb push
-NEVER_RULES=("${_at}(jj([[:space:]]+${_opt})*[[:space:]]+)?git([[:space:]]+${_gopt})*[[:space:]]+((subtree|lfs)([[:space:]]+${_w})*[[:space:]]+)?${_V}")
-_verb "$_gh_verbs"
-NEVER_RULES+=("${_gh}${_arg}([[:space:]]+${_opt})*([[:space:]]+${_arg}([[:space:]]+${_opt})*)?[[:space:]]+${_V}")
-NEVER_RULES+=("${_gh_api}(-X|--method)[[:space:]=]*[\"']?(POST|PUT|PATCH|DELETE)")
-NEVER_RULES+=("${_gh_api}(-[fF]|--field|--raw-field|--input)")
-_verb publish
-NEVER_RULES+=("${_at}((npm|pnpm|bun|yarn|changeset)([[:space:]]+${_opt})*[[:space:]]+)+${_V}")
-NEVER_RULES+=("${_at}(sudo|doas)([[:space:]]|$)")
-# install.sh run as a program or by a shell, each option perhaps followed by
-# its argument. bash or sh with -n as its one option reads the script without
-# running it, so that alone passes: the first option is not -n, or -n has
-# another after it. The rules match without regard to case, so -N passes
-# too, which bash and sh refuse as an option.
-_opt_sh="[-+][^[:space:]]*([[:space:]]+[^-+[:space:]][^[:space:]]*)?"
-_not_n="(\+[^[:space:]]*|-|-[^n[:space:]][^[:space:]]*|-n[^[:space:]]+)([[:space:]]+[^-+[:space:]][^[:space:]]*)?"
-NEVER_RULES+=("${_at}(((zsh|source|\.)([[:space:]]+${_opt_sh})*|(bash|sh)([[:space:]]+-n([[:space:]]+${_opt_sh})+|[[:space:]]+${_not_n}([[:space:]]+${_opt_sh})*)?)[[:space:]]+)?([^[:space:]]*/)?install\.sh([^[:alnum:]_.-]|$)")
-# install.sh fed to a shell: on its stdin, through a process substitution, as
-# a leading redirect, or through a pipe, however many stages long.
-NEVER_RULES+=("${_at}${_shell}([[:space:]]+${_w})*[[:space:]]*<[[:space:]]*(\([^)]*)?([^[:space:]]*/)?install\.sh([^[:alnum:]_.-]|$)")
-NEVER_RULES+=("${_start}<[[:space:]]*([^[:space:]]*/)?install\.sh[[:space:]]+${_wrap}([^[:space:]]*/)?${_shell}([[:space:]]|$)")
-NEVER_RULES+=("install\.sh[^${_nl};&]*\|[[:space:]]*${_wrap}([^[:space:]]*/)?${_shell}([[:space:]]|$)")
-# The whole command a read of install.sh by bash -n or sh -n behind time,
-# whose words the rule above would take for those of a program that runs
-# the next: that rule does not apply to it.
-INSTALL_READ="^[[:space:]]*time[[:space:]]+(bash|sh)[[:space:]]+-n[[:space:]]+([A-Za-z0-9_.~/-]*/)?install\\.sh[[:space:]]*\$"
-_verb '-(rm|remove)'
-NEVER_RULES+=("${_cs}${_V}")
-_verb -update
-NEVER_RULES+=("${_cs}${_V}")
-_verb -msg
-NEVER_RULES+=("${_cs}${_V}")
-
-# A wh call anywhere in the command, and the one shape that leaves the
-# sandbox (excludedCommands "wh *"): the whole command, trimmed, is wh, an
-# optional host, --, and a command, with no line break, chain, pipe,
-# redirect, background or substitution.
-WH_CALL="${_at}wh([[:space:]]|$)"
+# The one shape of wh call that leaves the sandbox (excludedCommands "wh *"):
+# the whole command, trimmed, is wh, an optional host, --, and a command,
+# with no line break, chain, pipe, redirect, background or substitution.
 WH_BARE='^wh([[:space:]]+[A-Za-z0-9][A-Za-z0-9._-]*)?[[:space:]]+--[[:space:]]+[^[:space:]]'
 WH_UNSAFE="[${_nl}${_cr};&|<>\`()]"
 
@@ -287,45 +208,18 @@ _never_message() {  # rule
     printf '%s: "%s" is on the run'"'"'s never list. Nobody is here to approve it, so leave it for the report in .cs/local/unattended/notes/parked.md. If the words are text in a message or a pattern, pass that text from a file instead.' "$GUARD" "$1"
 }
 
-# Deny once the guard has run GUARD_DEADLINE seconds, checked between rules:
-# a hook Claude Code stops at its timeout lets the call through.
-_in_time() {
-    [ "$SECONDS" -ge "$GUARD_DEADLINE" ] || return 0
-    shopt -u nocasematch
-    _deny "$GUARD: the command took too long to check. $LOCAL_REROUTE" "too slow"
-}
-
-# The never list is matched on the command as written and, when it holds a
-# line continuation, as the shell reads it once each is removed (JOINED), so
-# a verb split by one is still found; and without regard to case, as the Mac
-# finds GIT on its PATH.
+# A command past CMD_LIMIT is denied unread, and one that names a never-list
+# item is denied. A wh call passes only in the bare shape.
 _check_bash() {
-    local i=0 trimmed
+    local trimmed
     [ -z "$CMD_LONG" ] \
         || _deny "$GUARD: the command is longer than $CMD_LIMIT characters, more than it checks in time. Put long content in a file with Write, and run that file." "too long"
-    [ -z "$SUBST_OPEN" ] \
-        || _deny "$GUARD: it cannot tell where a \$( ) or backquote substitution in the command ends. $LOCAL_REROUTE" "open substitution"
-    shopt -s nocasematch
-    while [ "$i" -lt "${#NEVER_RULES[@]}" ]; do
-        _in_time
-        if [ "${NEVER_NAMES[$i]}" = install.sh ] && [[ $CMD =~ $INSTALL_READ ]]; then
-            i=$((i + 1))
-            continue
-        fi
-        if [[ $CMD =~ ${NEVER_RULES[$i]} ]] || { [ -n "$JOINED" ] && [[ $JOINED =~ ${NEVER_RULES[$i]} ]]; }; then
-            shopt -u nocasematch
-            _deny "$(_never_message "${NEVER_NAMES[$i]}")" "never: ${NEVER_NAMES[$i]}"
-        fi
-        i=$((i + 1))
-    done
-    shopt -u nocasematch
-    _in_time
-    if [[ $CMD =~ $WH_CALL ]]; then
-        trimmed="${CMD#"${CMD%%[![:space:]]*}"}"
-        trimmed="${trimmed%"${trimmed##*[![:space:]]}"}"
-        if ! [[ $trimmed =~ $WH_BARE ]] || [[ $trimmed =~ $WH_UNSAFE ]]; then
-            _deny "$WH_DENIAL" "wh: not bare"
-        fi
+    [ -z "$NEVER" ] || _deny "$(_never_message "$NEVER")" "never: $NEVER"
+    [ -n "$WH_CALL" ] || return 0
+    trimmed="${CMD#"${CMD%%[![:space:]]*}"}"
+    trimmed="${trimmed%"${trimmed##*[![:space:]]}"}"
+    if ! [[ $trimmed =~ $WH_BARE ]] || [[ $trimmed =~ $WH_UNSAFE ]]; then
+        _deny "$WH_DENIAL" "wh: not bare"
     fi
 }
 
@@ -357,7 +251,6 @@ _check_allowlist() {
     fi
     while IFS= read -r pattern; do
         [ -n "$pattern" ] || continue
-        _in_time
         _chain_of "$pattern"
         [ "$_CHAIN" = "$CMD_CHAIN" ] || continue
         # shellcheck disable=SC2053  # the pattern is a glob on purpose
