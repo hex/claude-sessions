@@ -1429,14 +1429,7 @@ test_armed_handoff_passes_the_stop_and_starts_one_timer() {
     assert_eq '{"decision": "approve"}' "$out" "a later Stop passes too" || return 1
     assert_eq "$nonce" "$(_rot_line 2)" "the nonce is the first Stop's" || return 1
     assert_eq "2026-01-01-continue.md" "$(_rot_line 4)" "the rotation names the armed handoff" || return 1
-    # The rotate skill run again arms another handoff: the Stop passes on it,
-    # and it is the one the rotation names.
-    printf -- '---\nstatus: unconsumed\n---\nContinue with task two.\n' > "$CLAUDE_SESSION_DIR/.cs/handoffs/2026-01-02-again.md"
-    printf '2026-01-02-again.md\n' > "$q/pending-handoff"
-    out=$(CS_ROTATE_DEADLINE=3 _rot_stop "$ROT_A") || return 1
-    assert_eq '{"decision": "approve"}' "$out" "a Stop on another armed handoff passes" || return 1
-    assert_eq "$nonce 2026-01-02-again.md" "$(_rot_line 2) $(_rot_line 4)" "the same deadline, and the handoff now armed" || return 1
-    assert_eq "1" "$(_rot_timers "$nonce")" "three passing Stops, one timer" || return 1
+    assert_eq "1" "$(_rot_timers "$nonce")" "two passing Stops, one timer" || return 1
     assert_not_exists "$q/wake/rotation-$nonce" "no wake before the deadline" || return 1
     assert_eq "draining" "$(cat "$q/queue.state")" "nothing parks" || return 1
     assert_eq "2" "$(_qlen)" "nothing is popped" || return 1
@@ -1453,6 +1446,45 @@ test_armed_handoff_passes_the_stop_and_starts_one_timer() {
     done
     assert_eq "0" "$(_rot_timers "$nonce")" "no timer outlives its deadline" || return 1
     assert_eq "rotation-$nonce" "$(ls -A "$q/wake")" "one wake file and nothing else" || return 1
+}
+
+# The rotate skill run again arms another handoff after a Stop has passed: the
+# next Stop passes on it, and it is the one the rotation names from then on,
+# under the deadline already set.
+test_later_passing_stop_names_the_handoff_now_armed() {
+    _rot_session "r3a"
+    local q="$CLAUDE_SESSION_META_DIR/local" out
+    _rot_start "task one" "task two" "task three" || return 1
+    _rot_passed
+    _rot_handoff "$CLAUDE_SESSION_DIR/.cs/handoffs" "$q/pending-handoff"
+    printf -- '---\nstatus: unconsumed\n---\nContinue with task two.\n' > "$CLAUDE_SESSION_DIR/.cs/handoffs/2026-01-02-again.md"
+    printf '2026-01-02-again.md\n' > "$q/pending-handoff"
+    out=$(CS_ROTATE_DEADLINE=1 _rot_stop "$ROT_A") || return 1
+    assert_eq '{"decision": "approve"}' "$out" "the Stop passes on the handoff now armed" || return 1
+    assert_eq "$ROT_A
+0123abcd
+0
+2026-01-02-again.md" "$(cat "$q/rotation")" "the rotation names it, under the same deadline" || return 1
+    assert_eq "0" "$(_rot_timers 0123abcd)" "no second timer is started" || return 1
+}
+
+# The task the fresh conversation is to work is recorded as current before
+# anything of the rotation is written: with a record that cannot be written
+# the Stop ends as any hand-out does, and no cs.forced names the conversation.
+test_rotation_without_a_current_task_record_writes_no_cs_forced() {
+    _rot_session "d7c"
+    local q="$CLAUDE_SESSION_META_DIR/local" out
+    _rot_drain 80 "task one" "task two" "task three" || return 1
+    mkdir "$q/fixed"
+    mv "$q/queue.current" "$q/fixed/current"
+    ln -s "fixed/current" "$q/queue.current"
+    chmod 555 "$q/fixed"
+    out=$(_rot_stop "$ROT_A") || { chmod 755 "$q/fixed"; return 1; }
+    chmod 755 "$q/fixed"
+    assert_eq "cs task queue: could not write $q/queue.current" "$(printf '%s' "$out" | jq -r '.systemMessage')" \
+        "the Stop ends on the record it could not write" || return 1
+    assert_not_exists "$q/cs.forced" "no cs.forced is written" || return 1
+    assert_not_exists "$q/rotation" "no rotation is started" || return 1
 }
 
 test_rotation_failure_line_wins_over_an_armed_handoff() {
@@ -1586,6 +1618,7 @@ run_test test_armed_handoff_passes_the_stop_and_starts_one_timer
 run_test test_passed_stop_drops_the_rotation_turns_failures
 run_test test_rotation_failure_line_wins_over_an_armed_handoff
 run_test test_armed_handoff_without_a_deadline_gives_the_rotation_up
+run_test test_later_passing_stop_names_the_handoff_now_armed
 run_test test_handoff_that_the_mod_would_not_arm_does_not_pass
 run_test test_vault_handoff_arms_from_the_vault_alone
 
@@ -1671,6 +1704,7 @@ test_armed_start_ends_a_rotation_under_way() {
 
 run_test test_handoff_armed_before_the_rotation_does_not_pass
 run_test test_rotation_that_cannot_be_recorded_releases_cs_forced
+run_test test_rotation_without_a_current_task_record_writes_no_cs_forced
 run_test test_armed_start_ends_a_rotation_under_way
 
 # The rotation as a passed Stop leaves it, with its deadline up: the nonce in
