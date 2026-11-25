@@ -21,9 +21,11 @@
 #                         item holds. At least one.
 #   ## Tasks              one list item per base task the run works after its
 #                         goal; each is queued as written.
-#   ## Allowed commands   one list item per shell pattern (* any text, ? one
-#                         character) the guard approves when Claude Code asks,
-#                         matched against the whole command.
+#   ## Allowed commands   one list item per pattern the guard approves when
+#                         Claude Code asks, and that a wh call must match,
+#                         matched against the whole command: a * stands for
+#                         text with no quote, $, backslash, ; & | < > ( ) or
+#                         line break, and every other character for itself.
 #   ## Sandbox            one list item per host the run's shell may reach
 #                         (example.com, *.example.com) or folder outside the
 #                         worktree it may write (/path, ~/path).

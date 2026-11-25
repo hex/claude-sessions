@@ -14,11 +14,11 @@ When an item needs a person, an approval or anything the run cannot reach, write
 
 ## Never
 
-These stay denied whatever the brief allows, and the guard refuses them by command text, through `wh` too: `git push`, `gh` commands that write (create, merge, comment and the like, and `gh api` writes), `npm publish`, `sudo`, running an `install.sh`, `cs -rm`, `cs -update` and `cs -msg`. The run's hook sends its mail; you do not. Leave anything that needs one of these for the report.
+These stay denied whatever the brief allows: `git push`, `gh` commands that write (create, merge, comment and the like, and `gh api` writes), `npm publish`, `sudo`, running an `install.sh`, `cs -rm`, `cs -update` and `cs -msg`. The sandbox refuses them in your shell, and the guard refuses their plain forms before they run. Do not run them on a workhorse through `wh` either. The run's hook sends its mail; you do not. Leave anything that needs one of these for the report.
 
 ## Workhorses
 
-A `wh` call reaches a workhorse only as one bare command: `wh <host> -- <command>`, with no redirect, pipe, chain or substitution, and nothing before `wh`. For anything more, write the steps to a script in the worktree and run `wh <host> -- bash <script>`.
+A `wh` call reaches a workhorse only as one `wh <host> -- <command>`, with nothing before `wh`, that a pattern under the brief's `## Allowed commands` matches whole. A `*` in a pattern stands for text with no quote, `$`, backslash, `; & | < > ( )` or line break. For anything more, write the steps to a script in the worktree and run `wh <host> -- bash <script>` if a pattern allows that; if none does, park the job.
 
 ## The guard and the sandbox
 
