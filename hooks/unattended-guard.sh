@@ -189,23 +189,31 @@ _c="[^[:space:];&|()\"'\`]"
 _w="(${_q}|[<>]&|${_c})+"
 _arg="(${_q}|[^-[:space:];&|()\"'\`])(${_q}|[<>]&|${_c})*"
 _opt="-(${_q}|[<>]&|${_c})*([[:space:]]+${_arg})?"
-# Where a command starts: the start, a line break, a control operator, a
-# bracket (a subshell, a group, a case arm), a backquote, a quote (a command
-# handed to bash -c), find's -exec and its kin, or the -- before wh's command
-# (wh, its host, --), never another --, which only ends a program's options.
+# Where a command starts: the start, a line break, a control operator, an
+# opening bracket (a subshell, a group), the ) of a case arm, a backquote, a
+# quote (a command handed to bash -c), find's -exec and its kin, or the --
+# before wh's command (wh, its host, --), never another --, which only ends a
+# program's options. Another ) starts a command only with no blank after it,
+# as in $(true)git: the word after <(bash build.sh) and a blank is an
+# argument.
 # Then what runs the command after it: an assignment, a redirect, a shell
 # keyword, or a program that runs the words after its own (env, nice, a
 # timeout, xargs, ssh, npx, eval and their kin), with any words of its own,
 # or command with no option holding v (command -v and -V only name a
 # program).
 # Then a path to the program.
-_start="(^|[${_nl};&|(){}!\`\"']|[[:space:]]-(exec|execdir|ok|okdir)[[:space:]]|wh([[:space:]]+[^[:space:]]+)?[[:space:]]+--[[:space:]])[[:space:]]*"
+_case_arm="(in|;;|;&)[[:space:]]+\\(?(${_q}|[^()${_nl};])*\\)"
+_start="((^|[${_nl};&|({}!\`\"']|${_case_arm}|[[:space:]]-(exec|execdir|ok|okdir)[[:space:]]|wh([[:space:]]+[^[:space:]]+)?[[:space:]]+--[[:space:]])[[:space:]]*|\\))"
 _runner="([^[:space:]]*/)?((env|builtin|exec|eval|nohup|time|nice|caffeinate|g?timeout|stdbuf|xargs|ssh|npx|bunx)([[:space:]]+${_w})*|command([[:space:]]+-[^[:space:]vV]*)*)"
 _wrap="(([A-Za-z_][A-Za-z0-9_]*=(${_w})?|[0-9]*&?[<>]+&?[[:space:]]*${_w}|then|do|else|elif|if|while|until|${_runner})[[:space:]]+)*"
 _at="${_start}${_wrap}([^[:space:]]*/)?"
 _word_end='([^[:alnum:]_-]|$)'
 # A verb as a word of its own, bare or quoted, in _V.
 _verb() { _V="(\"$1\"|'$1'|$1)${_word_end}"; }
+# git's global options: one of those that take an argument, with it, or any
+# other, which takes none, so the word after it is git's command (git
+# --no-pager stash push pushes nothing).
+_gopt="((-C|-c|--git-dir|--work-tree|--namespace|--super-prefix|--config-env|--attr-source)[[:space:]]+${_arg}|-(${_q}|[<>]&|${_c})*)"
 _gh_verbs='(create|merge|close|reopen|edit|delete|comment|review|ready|lock|unlock|pin|unpin|transfer|archive|unarchive|rename|fork|sync|upload|set|add|remove|enable|disable|run|rerun|cancel|revert|develop|update-branch)'
 _gh="${_at}gh([[:space:]]+${_opt})*[[:space:]]+"
 _gh_api="${_gh}api([[:space:]]+${_w})*[[:space:]]+"
@@ -227,7 +235,7 @@ NEVER_NAMES=(
     "cs -msg"
 )
 _verb push
-NEVER_RULES=("${_at}git([[:space:]]+${_opt})*[[:space:]]+(subtree([[:space:]]+${_w})*[[:space:]]+)?${_V}")
+NEVER_RULES=("${_at}git([[:space:]]+${_gopt})*[[:space:]]+(subtree([[:space:]]+${_w})*[[:space:]]+)?${_V}")
 _verb "$_gh_verbs"
 NEVER_RULES+=("${_gh}${_arg}([[:space:]]+${_opt})*([[:space:]]+${_arg}([[:space:]]+${_opt})*)?[[:space:]]+${_V}")
 NEVER_RULES+=("${_gh_api}(-X|--method)[[:space:]=]*[\"']?(POST|PUT|PATCH|DELETE)")
@@ -243,6 +251,10 @@ NEVER_RULES+=("${_at}sudo([[:space:]]|$)")
 _opt_sh="[-+][^[:space:]]*([[:space:]]+[^-+[:space:]][^[:space:]]*)?"
 _not_n="(\+[^[:space:]]*|-|-[^n[:space:]][^[:space:]]*|-n[^[:space:]]+)([[:space:]]+[^-+[:space:]][^[:space:]]*)?"
 NEVER_RULES+=("${_at}(((zsh|source|\.)([[:space:]]+${_opt_sh})*|(bash|sh)([[:space:]]+-n([[:space:]]+${_opt_sh})+|[[:space:]]+${_not_n}([[:space:]]+${_opt_sh})*)?)[[:space:]]+)?([^[:space:]]*/)?install\.sh([^[:alnum:]_.-]|$)")
+# The whole command a read of install.sh by bash -n or sh -n behind time,
+# whose words the rule above would take for those of a program that runs
+# the next: that rule does not apply to it.
+INSTALL_READ="^[[:space:]]*time[[:space:]]+(bash|sh)[[:space:]]+-n[[:space:]]+([A-Za-z0-9_.~/-]*/)?install\\.sh[[:space:]]*\$"
 _verb '-(rm|remove)'
 NEVER_RULES+=("${_cs}${_V}")
 _verb -update
@@ -283,6 +295,10 @@ _check_bash() {
     shopt -s nocasematch
     while [ "$i" -lt "${#NEVER_RULES[@]}" ]; do
         _in_time
+        if [ "${NEVER_NAMES[$i]}" = install.sh ] && [[ $CMD =~ $INSTALL_READ ]]; then
+            i=$((i + 1))
+            continue
+        fi
         if [[ $CMD =~ ${NEVER_RULES[$i]} ]] || { [ -n "$JOINED" ] && [[ $JOINED =~ ${NEVER_RULES[$i]} ]]; }; then
             shopt -u nocasematch
             _deny "$(_never_message "${NEVER_NAMES[$i]}")" "never: ${NEVER_NAMES[$i]}"
