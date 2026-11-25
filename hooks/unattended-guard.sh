@@ -41,6 +41,7 @@ esac
 GUARD="Denied by the unattended run's guard"
 UNREADABLE="$GUARD: it could not read the request."
 REROUTE="write the steps to a script in the worktree and run \`wh <host> -- bash <script>\`"
+LOCAL_REROUTE="Write the steps to a script in the worktree with Write, and run that script."
 WH_DENIAL="$GUARD: a wh call leaves the sandbox only as one bare \`wh <host> -- <command>\`, with no redirect, chain or substitution. Write the steps to a script in the worktree and run \`wh <host> -- bash <script>\`."
 UNLISTED_DENIAL="$GUARD: nobody is here to approve this, and no pattern under the brief's ## Allowed commands matches it. Do it another way, or if it must run on a workhorse, $REROUTE."
 VERDICT_DENIAL="$GUARD: only the verifier subagent writes notes/verdict."
@@ -120,6 +121,16 @@ _allow() {  # rule
     exit 0
 }
 
+# A substitution in a Bash command, SUBST: a $( ) with one level of
+# parentheses inside it (a nested $( ), a subshell, an arithmetic $(( ))),
+# or a backquoted one. The never list reads one as a single piece of a word;
+# a command holding a $( or a backquote that SUBST does not close is denied,
+# since the verb after it could not be found.
+_quoted="(\"[^\"]*\"|'[^']*')"
+_esc="\\\\(.|${_nl})"
+_in_sub="(${_quoted}|${_esc}|[^()\"'\\\\])"
+SUBST="\\\$\\((${_in_sub}|\\(${_in_sub}*\\))*\\)|\`[^\`]*\`"
+
 # The longest Bash command the rules read. Their time grows with the
 # command, and Claude Code lets the call through when it stops the hook at
 # its timeout, so a longer one is denied unread; and a check still going at
@@ -134,15 +145,17 @@ GUARD_DEADLINE=5
 # A command past CMD_LIMIT comes cut to it, with CMD_LONG set. JOINED is the
 # command as the shell reads it once each backslash-newline is removed, and
 # empty when it holds none; joined here, in one pass, since bash's own
-# replace takes seconds over a long command.
-TOOL="" AGENT="" CMD="" FILE_PATH="" JOINED="" CMD_LONG="" _end=""
-IFS=$'\037' read -r -d '' TOOL AGENT CMD FILE_PATH JOINED CMD_LONG _end < <(jq -j --argjson limit "$CMD_LIMIT" '
+# replace takes seconds over a long command. SUBST_OPEN is set when the
+# command holds a $( or a backquote that SUBST does not close.
+TOOL="" AGENT="" CMD="" FILE_PATH="" JOINED="" CMD_LONG="" SUBST_OPEN="" _end=""
+IFS=$'\037' read -r -d '' TOOL AGENT CMD FILE_PATH JOINED CMD_LONG SUBST_OPEN _end < <(jq -j --argjson limit "$CMD_LIMIT" --arg sub "$SUBST" '
     [.tool_name, .agent_id, .tool_input.command,
      (if .tool_name == "NotebookEdit" then .tool_input.notebook_path else .tool_input.file_path end)]
     | map(if . == null then "" elif type == "string" then . else error("not a string") end)
     | if any(.[]; index("\u0000") != null or index("\u001f") != null) then error("a separator in a field") else . end
-    | if (.[2] | length) > $limit then .[2] |= .[0:$limit] | . + ["", "long"]
-      else . + [(.[2] | split("\\\n") | if length > 1 then join("") else "" end), ""] end
+    | if (.[2] | length) > $limit then .[2] |= .[0:$limit] | . + ["", "long", ""]
+      else . + [(.[2] | split("\\\n") | if length > 1 then join("") else "" end), "",
+                (if .[2] | gsub($sub; "") | test("\\$\\(|`") then "open" else "" end)] end
     | join("\u001f") + "\u001fend\u0000"' 2>/dev/null) || true
 [ "$_end" = end ] || _deny "$UNREADABLE" "unreadable input"
 [ -d "$RUN" ] && [ -d "$SESSION" ] \
@@ -153,11 +166,12 @@ IFS=$'\037' read -r -d '' TOOL AGENT CMD FILE_PATH JOINED CMD_LONG _end < <(jq -
 # The never list fails closed: a command whose text could run a listed verb
 # is denied, at the cost of one rerouted command when the words were only
 # text. Its rules are regular expressions over the command, built from these
-# parts. A word: quoted strings, the & of a redirect (2>&1), and any other
-# character up to a blank or a control operator. An argument: a word that
-# does not start with -. An option: a word that does, with the one argument
-# it may take, so a verb is found past the options before it.
-_q="(\"[^\"]*\"|'[^']*')"
+# parts. A word: pieces that hold their own blanks (a quoted string, an
+# escaped character, a substitution), the & of a redirect (2>&1), and any
+# other character up to a blank or a control operator. An argument: a word
+# that does not start with -. An option: a word that does, with the one
+# argument it may take, so a verb is found past the options before it.
+_q="(${_quoted}|${_esc}|${SUBST})"
 _c="[^[:space:];&|()\"'\`]"
 _w="(${_q}|[<>]&|${_c})+"
 _arg="(${_q}|[^-[:space:];&|()\"'\`])(${_q}|[<>]&|${_c})*"
@@ -240,7 +254,7 @@ _never_message() {  # rule
 _in_time() {
     [ "$SECONDS" -ge "$GUARD_DEADLINE" ] || return 0
     shopt -u nocasematch
-    _deny "$GUARD: the command took too long to check. Write the steps to a script in the worktree with Write, and run that script." "too slow"
+    _deny "$GUARD: the command took too long to check. $LOCAL_REROUTE" "too slow"
 }
 
 # The never list is matched on the command as written and, when it holds a
@@ -251,6 +265,8 @@ _check_bash() {
     local i=0 trimmed
     [ -z "$CMD_LONG" ] \
         || _deny "$GUARD: the command is longer than $CMD_LIMIT characters, more than it checks in time. Put long content in a file with Write, and run that file." "too long"
+    [ -z "$SUBST_OPEN" ] \
+        || _deny "$GUARD: it cannot tell where a \$( ) or backquote substitution in the command ends. $LOCAL_REROUTE" "open substitution"
     shopt -s nocasematch
     while [ "$i" -lt "${#NEVER_RULES[@]}" ]; do
         _in_time
