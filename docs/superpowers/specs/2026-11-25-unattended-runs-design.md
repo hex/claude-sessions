@@ -1,7 +1,7 @@
 # Unattended runs: a spawned feature session that works to a verified done
 
 Date: 2026-11-25
-Status: design, fourth draft, awaiting go. Probes P7 to P11 and three Fable reviews are folded in; the Stop hook is written as a state table (section 5), which closes the missing transitions the third review found.
+Status: approved by Alex on 2026-11-25; PR 1 in progress on `feat/unattended-rails`. Probes P7 to P11 and three Fable reviews are folded in; the Stop hook is written as a state table (section 5), which closes the missing transitions the third review found.
 Grounding: a 12-seat council (`.claude/council-cache/council-1795589915.md`), a Fable read of the Claude Code 2.1.332 bundle, eight rounds of live probes, and an independent Fable validation of the second draft that ran its own probes. The probe results and Alex's rulings are in the session narrative, entries of 2026-11-25.
 
 ## What it does
@@ -226,6 +226,7 @@ The mail carries the outcome and both paths. The base session's mail wake delive
 - More than one unattended run from one base at a time.
 - Unattended runs of an encrypted session: `run/` sits outside the session, where the vault does not reach.
 - A status line or tab title for the run; those surfaces need consent.
+- A guard on `WebFetch` to the denied hosts (open question 2).
 
 ## Delivery
 
@@ -274,5 +275,5 @@ Three PRs, landed in order after the drain rotation fix, each branching from the
 ## Open questions
 
 1. Does `--strict-mcp-config` with no `--mcp-config` drop plugin and claude.ai MCP servers? PR 1 measures it; if not, the launch names each server in `--disallowedTools`.
-2. Should the guard refuse `WebFetch` to the denied hosts? `WebFetch` sits outside the sandbox. It reads, so it cannot push, but a URL can carry data out.
+2. Settled for v1: the guard leaves `WebFetch` alone. It reads and cannot push, and the threat model is a cooperative model; a URL that carries data out needs a model set on doing so. Listed under "Not in v1".
 3. Do the workhorses hold GitHub credentials? If they do, `wh <host> -- git push` from a run reaches GitHub past the sandbox, and only the guard's text match stops it.
