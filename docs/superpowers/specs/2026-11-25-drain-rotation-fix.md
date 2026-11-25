@@ -57,7 +57,7 @@ D7 comes after the pop, as the context trip does today (`stop-blocks.sh:905-917`
 
 | # | Condition | Action |
 |---|---|---|
-| R1 | `session_id` differs from the one in `rotation` | The rotation happened, and this Stop ends the fresh conversation's first turn, which worked the current task. Delete `rotation`, then run the table above. A fresh conversation at or over the mark is not declined: D7 rotates it again after its task, and each task is still done once |
+| R1 | `session_id` differs from the one in `rotation`, which holds a nonce (a Stop passed on an armed handoff) | The rotation happened, and this Stop ends the fresh conversation's first turn, which worked the current task. Delete `rotation`, then run the table above. A fresh conversation at or over the mark is not declined: D7 rotates it again after its task, and each task is still done once |
 | R2 | The failure line | The rotation failed. Add this `session_id` to `rotation-declined`, delete `rotation`, and hand out the current task again without popping it |
 | R3 | A handoff is armed | Let the Stop through. The first time, write a nonce into `rotation` and start a detached timer (`perl` and `setsid`, as the staged retire does at `stop-blocks.sh:833-841`) that writes `wake/rotation-<nonce>` after `CS_ROTATE_DEADLINE` seconds, 180 by default |
 | R4 | No handoff armed, fewer than 3 such Stops | Count it in `rotation` and block: "arm the handoff, then end your turn" |

@@ -334,7 +334,9 @@ export CS_NO_MAIL_WAKE="1"
 # since Claude Code's file watch arms only once session start has finished; 0
 # writes once, with no retry. A non-numeric value falls back to the default.
 # The opt-out restores the previous behaviour, where the rotation waits for a
-# word from you.
+# word from you. With it set a queue run does not rotate at
+# CS_ROTATE_FORCE_CTX, as nothing would start the fresh conversation: it
+# stops at CS_QUEUE_MAX_CTX.
 export CS_ROTATION_KICK_DELAY="2"   # this is the default
 export CS_NO_ROTATION_WAKE="1"
 

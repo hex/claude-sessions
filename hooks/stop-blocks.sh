@@ -437,7 +437,7 @@ _handoff_disarm() {
 # conversation is not the rotation's and stays.
 _rotation_unforce() {  # the rotation's conversation id
     local forced
-    [ -n "$1" ] || return 0
+    [ -n "$1" ] && [ -f "$LOCAL/cs.forced" ] || return 0
     forced=$(tr -d '[:space:]' < "$LOCAL/cs.forced" 2>/dev/null) || return 0
     [ "$forced" = "$1" ] || return 0
     rm -f "$LOCAL/cs.forced" 2>/dev/null || true
