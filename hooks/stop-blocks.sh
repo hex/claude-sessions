@@ -440,7 +440,10 @@ _handoff_disarm() {
 # While it does, the cs mod forces no rotation of that conversation and the
 # rotate skill reads a /rotate there as forced; a rotation that ended with no
 # /clear leaves both to stand as they would have. One naming another
-# conversation is not the rotation's and stays.
+# conversation is not the rotation's and stays. One the mod wrote for the same
+# conversation before the queue started goes too, as the two cannot be told
+# apart: the mod may then force one more rotation of a conversation it has
+# already forced once, which costs a turn and loses nothing.
 _rotation_unforce() {  # the rotation's conversation id
     local forced
     [ -n "$1" ] && [ -f "$LOCAL/cs.forced" ] || return 0
