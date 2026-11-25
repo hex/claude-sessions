@@ -846,6 +846,14 @@ _rot_handoff() {  # store dir, marker file, [status, default unconsumed], [marke
     printf '%s\n' "${4:-$name}" > "$2"
 }
 
+# That handoff as the SessionStart of a /clear leaves it: consumed by the
+# conversation the /clear started, its marker gone.
+_rot_cleared() {  # store dir, marker file, [conversation id, default ROT_B]
+    mkdir -p "$1"
+    printf -- '---\nstatus: consumed\nconsumed_by: %s\n---\nContinue with task two.\n' "${3:-$ROT_B}" > "$1/2026-01-01-continue.md"
+    rm -f "$2"
+}
+
 _rot_timers() {  # nonce -> how many deadline timers carry it
     pgrep -f "rotation-$1" 2>/dev/null | wc -l | tr -d '[:space:]'
 }
@@ -1062,9 +1070,9 @@ _rot_start() {  # tasks...
 }
 
 # The rotation as a Stop that passed on an armed handoff leaves it: the
-# deadline's nonce in the rotation file. No timer runs.
+# deadline's nonce and the handoff's name in the rotation file. No timer runs.
 _rot_passed() {
-    printf '%s\n0123abcd\n0\n' "$ROT_A" > "$CLAUDE_SESSION_META_DIR/local/rotation"
+    printf '%s\n0123abcd\n0\n2026-01-01-continue.md\n' "$ROT_A" > "$CLAUDE_SESSION_META_DIR/local/rotation"
 }
 
 # The Stop of another conversation ends the first turn after the /clear, which
@@ -1083,9 +1091,11 @@ test_fresh_conversation_pops_the_task_it_worked_once() {
     out=$(CS_ROTATE_DEADLINE=1 _rot_captured stop-before-clear stop-blocks.sh) || return 1
     assert_eq '{"decision": "approve"}' "$out" "the captured Stop before the /clear passes" || return 1
     nonce=$(_rot_line 2)
+    assert_eq "2026-01-01-continue.md" "$(_rot_line 4)" "the rotation names the handoff the Stop passed on" || return 1
     # No kick: the test sends the fresh conversation's Stop itself.
     CS_NO_ROTATION_WAKE=1 _rot_captured sessionstart-clear session-start.sh >/dev/null || return 1
     assert_eq "status: consumed" "$(grep '^status:' "$handoff")" "fixture: the /clear consumed the handoff" || return 1
+    assert_eq "consumed_by: $ROT_B" "$(grep '^consumed_by:' "$handoff")" "fixture: for the fresh conversation" || return 1
     printf '20\n' > "$q/context-pct"
     out=$(_rot_captured stop-after-clear stop-blocks.sh) || return 1
     assert_output_contains "$out" "cs task queue: next task (1 remaining)" "the fresh conversation's Stop hands out the next task" || return 1
@@ -1117,6 +1127,7 @@ test_fresh_conversation_over_the_mark_rotates_again() {
         q="$CLAUDE_SESSION_META_DIR/local"
         _rot_start "task one" "task two" "task three" || return 1
         _rot_passed
+        _rot_cleared "$CLAUDE_SESSION_DIR/.cs/handoffs" "$q/pending-handoff"
         printf '%s\n' "$pct" > "$q/context-pct"
         out=$(_rot_stop "$ROT_B") || return 1
         assert_eq "block" "$(printf '%s' "$out" | jq -r '.decision')" "$pct%: the Stop is blocked" || return 1
@@ -1162,6 +1173,107 @@ test_other_conversation_before_the_rotation_passed_gets_the_task_again() {
 task two" "$(cat "$q/queue.done")" "the task handed out again is logged done once" || return 1
 }
 
+# A /clear the person ran before any Stop passed, with the rotate skill's
+# handoff armed: SessionStart loaded that handoff all the same, so the fresh
+# conversation worked the current task, and its Stop pops it, once. The
+# rotation names no handoff, as no Stop passed; the handoff store says which
+# conversation consumed one.
+test_clear_by_hand_that_loaded_the_handoff_pops_the_task_once() {
+    _rot_session "r1m"
+    local q="$CLAUDE_SESSION_META_DIR/local" out
+    _rot_start "task one" "task two" "task three" || return 1
+    _rot_handoff "$CLAUDE_SESSION_DIR/.cs/handoffs" "$q/pending-handoff"
+    CS_NO_ROTATION_WAKE=1 _rot_captured sessionstart-clear session-start.sh >/dev/null || return 1
+    assert_eq "consumed_by: $ROT_B" "$(grep '^consumed_by:' "$CLAUDE_SESSION_DIR/.cs/handoffs/2026-01-01-continue.md")" \
+        "fixture: the /clear loaded the handoff into the fresh conversation" || return 1
+    assert_eq "" "$(_rot_line 2)$(_rot_line 4)" "fixture: no Stop has passed" || return 1
+    printf '20\n' > "$q/context-pct"
+    out=$(_rot_captured stop-after-clear stop-blocks.sh) || return 1
+    assert_output_contains "$out" "cs task queue: next task (1 remaining)" "the fresh conversation's Stop hands out the next task" || return 1
+    assert_output_contains "$out" "task three" "the next task is the third" || return 1
+    assert_output_not_contains "$out" "the rotation did not run" "the task it worked is not handed out again" || return 1
+    assert_not_exists "$q/rotation" "the rotation is over" || return 1
+    assert_not_exists "$q/rotation-declined" "nobody is declined" || return 1
+    assert_eq "task one
+task two" "$(cat "$q/queue.done")" "the task the fresh conversation worked is logged done" || return 1
+    out=$(_rot_captured stop-after-clear stop-blocks.sh) || return 1
+    assert_output_contains "$out" "all tasks complete" "the drain finishes" || return 1
+    assert_eq "task one
+task two
+task three" "$(cat "$q/queue.done")" "every task is logged done exactly once" || return 1
+}
+
+# Another conversation that no handoff was loaded into did not work the
+# current task, whether or not a Stop passed: the session was started again
+# and the launch disarmed the handoff, another conversation consumed it, or
+# the handoff this one consumed is not the rotation's. The task is handed out
+# again and nothing is popped.
+test_other_conversation_that_did_not_load_the_handoff_gets_the_task_again() {
+    local q out row n=0 store
+    for row in disarmed consumed-elsewhere another-handoff quoted; do
+        n=$((n + 1))
+        _rot_session "r1b$n"
+        q="$CLAUDE_SESSION_META_DIR/local"
+        store="$CLAUDE_SESSION_DIR/.cs/handoffs"
+        _rot_start "task one" "task two" "task three" || return 1
+        _rot_passed
+        case "$row" in
+            disarmed)
+                _rot_handoff "$store" "$q/pending-handoff"
+                rm -f "$q/pending-handoff"
+                ;;
+            consumed-elsewhere) _rot_cleared "$store" "$q/pending-handoff" 33333333-3333-4333-8333-333333333333 ;;
+            another-handoff)
+                _rot_handoff "$store" "$q/pending-handoff"
+                rm -f "$q/pending-handoff"
+                printf -- '---\nstatus: consumed\nconsumed_by: %s\n---\nAn earlier handoff.\n' "$ROT_B" > "$store/2025-12-31-earlier.md"
+                ;;
+            quoted)
+                _rot_handoff "$store" "$q/pending-handoff"
+                rm -f "$q/pending-handoff"
+                printf 'status: consumed\nconsumed_by: %s\n' "$ROT_B" >> "$store/2026-01-01-continue.md"
+                ;;
+        esac
+        printf '20\n' > "$q/context-pct"
+        out=$(_rot_stop "$ROT_B") || return 1
+        assert_output_contains "$out" "cs task queue: the rotation did not run, so the run goes on in this conversation. Do this task now (2 remaining)." \
+            "$row: the current task is handed out again" || return 1
+        assert_output_contains "$out" "task two" "$row: the task is the current one" || return 1
+        assert_not_exists "$q/rotation" "$row: the rotation is over" || return 1
+        assert_not_exists "$q/rotation-declined" "$row: nobody is declined" || return 1
+        assert_eq "2" "$(_qlen)" "$row: nothing is popped" || return 1
+        assert_eq "task one" "$(cat "$q/queue.done")" "$row: nothing more is logged done" || return 1
+    done
+}
+
+# An encrypted session keeps its handoffs in the vault, where SessionStart
+# consumes them: the fresh conversation is told by the vault's handoff.
+test_fresh_conversation_in_a_vault_pops_the_task_it_worked() {
+    _rot_session "r1v"
+    _qs_private
+    local out nonce waited=0
+    _arm_private_queue "task one" "task two" "task three"
+    _rot_stop "$ROT_A" >/dev/null || return 1
+    printf '80\n' > "$CLAUDE_SESSION_META_DIR/local/context-pct"
+    _rot_stop "$ROT_A" >/dev/null || return 1
+    _rot_handoff "$PRIV/handoffs" "$PRIV/pending-handoff"
+    out=$(CS_ROTATE_DEADLINE=1 _rot_stop "$ROT_A") || return 1
+    assert_eq '{"decision": "approve"}' "$out" "fixture: the Stop passes on the vault's handoff" || return 1
+    nonce=$(sed -n 2p "$PRIV/rotation")
+    assert_eq "2026-01-01-continue.md" "$(sed -n 4p "$PRIV/rotation")" "the rotation names the vault's handoff" || return 1
+    _rot_cleared "$PRIV/handoffs" "$PRIV/pending-handoff"
+    printf '20\n' > "$CLAUDE_SESSION_META_DIR/local/context-pct"
+    out=$(_rot_stop "$ROT_B") || return 1
+    assert_output_contains "$out" "cs task queue: next task (1 remaining)" "the fresh conversation's Stop hands out the next task" || return 1
+    assert_eq "task one
+task two" "$(cat "$PRIV/queue.done")" "the task it worked is logged done once" || return 1
+    while [ "$(_rot_timers "$nonce")" != 0 ] && [ "$waited" -lt 20 ]; do
+        sleep 0.25
+        waited=$((waited + 1))
+    done
+    assert_eq "0" "$(_rot_timers "$nonce")" "no timer outlives its deadline" || return 1
+}
+
 # A Stop that names no conversation, while a rotation is under way, cannot be
 # the fresh conversation's as far as the hook can tell: it is read as the
 # rotating conversation's, asked for the handoff and counted, and pops nothing.
@@ -1176,7 +1288,8 @@ test_rotation_stop_without_a_conversation_id_is_the_rotating_ones() {
     assert_output_contains "$out" "Arm the handoff" "the Stop is asked for the handoff" || return 1
     assert_eq "$ROT_A
 0123abcd
-1" "$(cat "$q/rotation")" "the rotation stands, with the Stop counted" || return 1
+1
+2026-01-01-continue.md" "$(cat "$q/rotation")" "the rotation stands, with the Stop counted" || return 1
     assert_not_exists "$q/rotation-declined" "nobody is declined" || return 1
     assert_eq "2" "$(_qlen)" "nothing is popped" || return 1
     assert_eq "task one" "$(cat "$q/queue.done")" "nothing more is logged done" || return 1
@@ -1186,6 +1299,9 @@ run_test test_fresh_conversation_pops_the_task_it_worked_once
 run_test test_rotation_stop_without_a_conversation_id_is_the_rotating_ones
 run_test test_fresh_conversation_over_the_mark_rotates_again
 run_test test_other_conversation_before_the_rotation_passed_gets_the_task_again
+run_test test_clear_by_hand_that_loaded_the_handoff_pops_the_task_once
+run_test test_other_conversation_that_did_not_load_the_handoff_gets_the_task_again
+run_test test_fresh_conversation_in_a_vault_pops_the_task_it_worked
 
 # The rotating conversation ends a turn with no handoff armed: asked twice to
 # arm it, and at the third the rotation is given up and the current task
@@ -1291,7 +1407,15 @@ test_armed_handoff_passes_the_stop_and_starts_one_timer() {
     out=$(CS_ROTATE_DEADLINE=3 _rot_stop "$ROT_A") || return 1
     assert_eq '{"decision": "approve"}' "$out" "a later Stop passes too" || return 1
     assert_eq "$nonce" "$(_rot_line 2)" "the nonce is the first Stop's" || return 1
-    assert_eq "1" "$(_rot_timers "$nonce")" "two passing Stops, one timer" || return 1
+    assert_eq "2026-01-01-continue.md" "$(_rot_line 4)" "the rotation names the armed handoff" || return 1
+    # The rotate skill run again arms another handoff: the Stop passes on it,
+    # and it is the one the rotation names.
+    printf -- '---\nstatus: unconsumed\n---\nContinue with task two.\n' > "$CLAUDE_SESSION_DIR/.cs/handoffs/2026-01-02-again.md"
+    printf '2026-01-02-again.md\n' > "$q/pending-handoff"
+    out=$(CS_ROTATE_DEADLINE=3 _rot_stop "$ROT_A") || return 1
+    assert_eq '{"decision": "approve"}' "$out" "a Stop on another armed handoff passes" || return 1
+    assert_eq "$nonce 2026-01-02-again.md" "$(_rot_line 2) $(_rot_line 4)" "the same deadline, and the handoff now armed" || return 1
+    assert_eq "1" "$(_rot_timers "$nonce")" "three passing Stops, one timer" || return 1
     assert_not_exists "$q/wake/rotation-$nonce" "no wake before the deadline" || return 1
     assert_eq "draining" "$(cat "$q/queue.state")" "nothing parks" || return 1
     assert_eq "2" "$(_qlen)" "nothing is popped" || return 1
@@ -1428,6 +1552,7 @@ test_passed_stop_drops_the_rotation_turns_failures() {
     done
     assert_eq "0" "$(_rot_timers "$nonce")" "no timer outlives its deadline" || return 1
 
+    _rot_cleared "$CLAUDE_SESSION_DIR/.cs/handoffs" "$q/pending-handoff"
     printf '5\n' > "$q/failures"
     printf '20\n' > "$q/context-pct"
     out=$(_rot_stop "$ROT_B") || return 1
