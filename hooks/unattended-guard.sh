@@ -124,9 +124,9 @@ _allow() {  # rule
 # the record ends in a NUL, so a field may hold a newline; a field that holds
 # either separator, or a value that is not a string, makes jq fail, and the
 # request is denied. "end" is last, so a jq that failed leaves it empty.
-TOOL="" AGENT="" CMD="" FILE_PATH="" CWD="" _end=""
-IFS=$'\037' read -r -d '' TOOL AGENT CMD FILE_PATH CWD _end < <(jq -j '
-    [.tool_name, .agent_id, .tool_input.command, .tool_input.file_path, .cwd]
+TOOL="" AGENT="" CMD="" FILE_PATH="" _end=""
+IFS=$'\037' read -r -d '' TOOL AGENT CMD FILE_PATH _end < <(jq -j '
+    [.tool_name, .agent_id, .tool_input.command, .tool_input.file_path]
     | map(if . == null then "" elif type == "string" then . else error("not a string") end)
     | if any(.[]; index("\u0000") != null or index("\u001f") != null) then error("a separator in a field") else . end
     | join("\u001f") + "\u001fend\u0000"' 2>/dev/null) || true
@@ -231,9 +231,11 @@ EOF
 
 # --- Write and Edit: the session, run/ and the verdict ---
 
-# The path a Write or Edit names, absolute from the tool's cwd, with empty
-# and . components dropped, in _PATH; fails with the reason in _WHY when the
-# guard cannot check it.
+# The path a Write or Edit names, with empty and . components dropped, in
+# _PATH; fails with the reason in _WHY when the guard cannot check it. Only
+# a path absolute as given is checked: Claude Code reads any other against
+# its own working directory, or expands a leading ~, and the guard cannot
+# know the result for certain.
 _PATH="" _WHY=""
 _normal_path() {  # path
     local p="$1" seg out=""
@@ -241,11 +243,7 @@ _normal_path() {  # path
     case "$p" in
         '') _WHY="empty"; return 1 ;;
         /*) ;;
-        *)
-            case "$CWD" in
-                /*) p="$CWD/$p" ;;
-                *) _WHY="relative, with no working directory"; return 1 ;;
-            esac ;;
+        *) _WHY="not absolute"; return 1 ;;
     esac
     case "$p" in *"$_nl"*) _WHY="a newline"; return 1 ;; esac
     IFS=/ read -r -a segs <<< "$p"
