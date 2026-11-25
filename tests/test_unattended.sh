@@ -1408,9 +1408,12 @@ test_guard_denies_a_command_holding_a_word_a_prefix_entry_excludes() {
 # comment, so the guard denies a command in which a word followed by one of
 # those is the entry's, in any case and behind any directory, as written or
 # with quotes and backslashes removed; the denial needs no ## Allowed
-# commands pattern to miss. A command that only names docker in its
-# arguments, a path or a message passes. A message that ends in the word
-# (git commit -m 'bump docker') is denied: a false deny the rule accepts.
+# commands pattern to miss. A blank Claude Code trims and the shell does
+# not (a no-break space, a byte-order mark) counts as a blank. A command
+# that only names docker in its arguments, a path or a message passes. A
+# message that ends in the word (git commit -m 'bump docker') and a word
+# that ends a piece of a longer command (cd docker && ls) are denied: false
+# denies the rule accepts.
 test_guard_denies_a_command_ending_in_a_word_an_exact_entry_excludes() {
     local c
     _guarded_run
@@ -1438,7 +1441,10 @@ command -p -- docker
 builtin docker
 noglob d\\ocker
 gtimeout 5 docker
+docker\0302\0240
+\0357\0273\0277docker
 git commit -m 'bump docker'
+cd docker && ls
 DENIES
     assert_eq "$(EXCLUDED_DENIAL container "$MANAGED_SETTINGS")" "$(_pre_bash "container;docker")" "two excluded commands" || return 1
     for c in "docker run x" "rg container src/" "cat src/container.rs" "git add docker/Dockerfile" \
