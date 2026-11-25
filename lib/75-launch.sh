@@ -590,10 +590,21 @@ launch_claude_code() {
                 if [ "$_unattended" = 1 ]; then
                     printf '%s\n' "    run:     unattended: claude starts in bypassPermissions behind the run's guard and sandbox, and works the brief's goal and tasks"
                 fi
-                if [ "$_n" -gt 0 ]; then
+                # An unattended run queues its goal, then its brief's
+                # ## Tasks, which the seed carries only in the brief.
+                local _shown_tasks=(${_tasks[@]+"${_tasks[@]}"})
+                if [ "$_unattended" = 1 ] && [ -n "$_mark" ]; then
+                    _shown_tasks=("$UNATTENDED_GOAL_ITEM")
+                    while IFS= read -r _line; do
+                        [ -z "$_line" ] || _shown_tasks+=("$_line")
+                    done <<EOF
+$(tail -n +"$((_mark + 1))" "$_claim" | cs_brief_items /dev/stdin Tasks)
+EOF
+                fi
+                if [ "${#_shown_tasks[@]}" -gt 0 ]; then
                     printf '    tasks (queued and armed; the walk-away drain runs them unattended):\n'
                     local _i=0
-                    for _line in ${_tasks[@]+"${_tasks[@]}"}; do
+                    for _line in "${_shown_tasks[@]}"; do
                         _i=$((_i + 1))
                         _shown=$(printf '%s' "$_line" | tr -d '[:cntrl:]')
                         printf '      %d. %s\n' "$_i" "$_shown"
