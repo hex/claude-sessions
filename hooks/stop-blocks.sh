@@ -1156,8 +1156,12 @@ $RUN_MODE$SCOPE"
                 # streams, which Claude Code would otherwise wait on. The
                 # nonce is on disk before the timer starts, so later Stops,
                 # which find it there, start no second one; a nonce that
-                # cannot be written leaves the deadline to the next Stop.
+                # cannot be written leaves the deadline to the next Stop. The
+                # same Stop drops the tool failures counted so far: they are
+                # the rotation turn's, not the task's the fresh conversation
+                # is about to work.
                 if [ -z "$ROT_NONCE" ]; then
+                    rm -f "$QDIR/failures"
                     ROT_NONCE=$(od -An -N8 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n')
                     [ "${#ROT_NONCE}" -eq 16 ] || ROT_NONCE=$(printf '%04x%04x%04x%04x' $((RANDOM % 65536)) $((RANDOM % 65536)) $((RANDOM % 65536)) $((RANDOM % 65536)))
                     if cs_mkdir_inside "$QDIR/wake" && cs_write_atomic "$QROTATION_FILE" \
