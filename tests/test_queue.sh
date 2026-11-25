@@ -116,6 +116,20 @@ test_queue_clear_empties_and_resets_state() {
     assert_file_not_exists "$CLAUDE_SESSION_META_DIR/local/queue.state" "state reset" || return 1
 }
 
+# Clearing the queue ends a rotation its run was in the middle of: the files
+# that speak for it go with the tasks.
+test_queue_clear_removes_the_rotation_files() {
+    local q="$CLAUDE_SESSION_META_DIR/local"
+    "$CS_BIN" -queue add "x" >/dev/null 2>&1
+    printf 'draining\n' > "$q/queue.state"
+    printf 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\n\n0\n' > "$q/rotation"
+    printf 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb\n' > "$q/rotation-declined"
+    "$CS_BIN" -queue clear >/dev/null 2>&1
+    assert_not_exists "$(QFILE)" "fixture: the queue is cleared" || return 1
+    assert_not_exists "$q/rotation" "the rotation file is removed" || return 1
+    assert_not_exists "$q/rotation-declined" "the declined list is removed" || return 1
+}
+
 test_queue_start_sets_armed() {
     "$CS_BIN" -queue start >/dev/null 2>&1
     assert_file_contains "$CLAUDE_SESSION_META_DIR/local/queue.state" "armed" "start arms" || return 1
@@ -408,6 +422,7 @@ run_test test_queue_list_numbers_pending
 run_test test_queue_rm_removes_by_index
 run_test test_queue_rm_rejects_an_index_past_the_end
 run_test test_queue_clear_empties_and_resets_state
+run_test test_queue_clear_removes_the_rotation_files
 run_test test_queue_start_sets_armed
 run_test test_queue_start_records_how_the_tasks_run
 run_test test_queue_start_refuses_an_unknown_mode
