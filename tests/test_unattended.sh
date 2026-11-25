@@ -654,6 +654,28 @@ test_guard_denies_input_it_cannot_read() {
     assert_eq "deny" "$(printf '%s' "$out" | jq -r .hookSpecificOutput.decision.behavior)" "PermissionRequest denies" || return 1
 }
 
+# The answer goes out whatever happens to its log: an inbox that is not a
+# regular file, such as a fifo nobody reads, is left unwritten, and each
+# answer comes at once, exact, with status 0.
+test_guard_answers_when_the_inbox_cannot_be_written() {
+    local inbox out rc c role cmd expected
+    _guarded_run
+    inbox="$(WT)/.cs/local/notifications.jsonl"
+    mkfifo "$inbox"
+    for c in "pre|git push|$(jq -nc --arg m "$(NEVER_DENIAL "git push")" '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $m}}')" \
+        "perm|rm -rf build|$(jq -nc --arg m "$UNLISTED_DENIAL" '{hookSpecificOutput: {hookEventName: "PermissionRequest", decision: {behavior: "deny", message: $m}}}')" \
+        'perm|npm test|{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}'; do
+        IFS='|' read -r role cmd expected <<< "$c"
+        jq -c '.cwd = $wt | .tool_input.command = $c' --arg wt "$(WT)" --arg c "$cmd" \
+            "$FIXTURES/$([ "$role" = pre ] && echo pre-tool-use-bash || echo permission-request-bash).json" > "$TEST_TMPDIR/input.json"
+        rc=0
+        out=$(_run_bounded 10 "$HOOKS_DIR/unattended-guard.sh" "$role" "$(RUN)" "$(WT)" < "$TEST_TMPDIR/input.json") || rc=$?
+        assert_eq "0" "$rc" "$role $cmd: the guard exits at once" || return 1
+        assert_eq "$expected" "$out" "$role $cmd: the answer" || return 1
+    done
+    [ -p "$inbox" ] || { echo "  the inbox is no longer the fifo"; return 1; }
+}
+
 # cs -rm takes the run's folder with the session, as the leftover-folder
 # refusal promises, and leaves another run's folder alone.
 test_removing_the_session_removes_its_run_folder() {
@@ -695,6 +717,7 @@ run_test test_guard_refuses_writes_outside_the_session
 run_test test_guard_verdict_write_needs_an_agent_id
 run_test test_guard_counts_each_tool_call
 run_test test_guard_denies_input_it_cannot_read
+run_test test_guard_answers_when_the_inbox_cannot_be_written
 run_test test_removing_the_session_removes_its_run_folder
 
 report_results
