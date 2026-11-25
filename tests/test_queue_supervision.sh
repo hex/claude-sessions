@@ -1105,8 +1105,36 @@ test_rotation_failure_line_hands_the_task_out_again() {
     assert_not_exists "$q/queue.failed" "the failure was the rotation's, not the task's" || return 1
 }
 
+# A rotation given up leaves no handoff armed, at either marker: the task it
+# names is handed out again here, and a later /clear must not resume it.
+test_rotation_given_up_disarms_its_handoff() {
+    _rot_session "r2h"
+    local q="$CLAUDE_SESSION_META_DIR/local" out
+    _rot_start "task one" "task two" "task three" || return 1
+    _rot_handoff "$CLAUDE_SESSION_DIR/.cs/handoffs" "$q/pending-handoff"
+    out=$(_rot_stop "$ROT_A" "cs-task-failed") || return 1
+    assert_output_contains "$out" "cs task queue: the rotation did not run" "fixture: the rotation is given up" || return 1
+    assert_not_exists "$q/pending-handoff" "the handoff is disarmed" || return 1
+    assert_file_exists "$CLAUDE_SESSION_DIR/.cs/handoffs/2026-01-01-continue.md" "the handoff file stays" || return 1
+
+    _rot_session "r2v"
+    _qs_private
+    _arm_private_queue "task one" "task two" "task three"
+    _rot_stop "$ROT_A" >/dev/null || return 1
+    printf '80\n' > "$CLAUDE_SESSION_META_DIR/local/context-pct"
+    _rot_stop "$ROT_A" >/dev/null || return 1
+    assert_eq "$ROT_A" "$(sed -n 1p "$PRIV/rotation")" "fixture: the rotation started in the vault" || return 1
+    _rot_handoff "$PRIV/handoffs" "$PRIV/pending-handoff" consumed
+    _rot_handoff "$CLAUDE_SESSION_DIR/.cs/handoffs" "$CLAUDE_SESSION_META_DIR/local/pending-handoff"
+    out=$(_rot_stop "$ROT_A" "cs-task-failed") || return 1
+    assert_output_contains "$out" "cs task queue: the rotation did not run" "fixture: the vault's rotation is given up" || return 1
+    assert_not_exists "$PRIV/pending-handoff" "the vault's marker is removed" || return 1
+    assert_not_exists "$CLAUDE_SESSION_META_DIR/local/pending-handoff" "the plaintext marker is removed" || return 1
+}
+
 run_test test_rotation_stops_without_a_handoff_decline_at_the_third
 run_test test_rotation_failure_line_hands_the_task_out_again
+run_test test_rotation_given_up_disarms_its_handoff
 
 # A handoff as the rotate skill leaves it: the file in the store, and the
 # marker naming it.
@@ -1387,7 +1415,33 @@ $q/wake" "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.watchPaths[]')" "the
     assert_dir "$q/wake" "the wake folder exists before it is watched" || return 1
 }
 
+# The deadline disarms the handoff at both markers: in an encrypted session a
+# plaintext marker beside the vault's goes too.
+test_deadline_wake_in_a_vault_disarms_both_markers() {
+    _rot_session "w1v"
+    _qs_private
+    local err rc=0
+    _arm_private_queue "task one" "task two" "task three"
+    _rot_stop "$ROT_A" >/dev/null || return 1
+    printf '80\n' > "$CLAUDE_SESSION_META_DIR/local/context-pct"
+    _rot_stop "$ROT_A" >/dev/null || return 1
+    assert_eq "$ROT_A" "$(sed -n 1p "$PRIV/rotation")" "fixture: the rotation started in the vault" || return 1
+    _rot_handoff "$PRIV/handoffs" "$PRIV/pending-handoff"
+    _rot_handoff "$CLAUDE_SESSION_DIR/.cs/handoffs" "$CLAUDE_SESSION_META_DIR/local/pending-handoff"
+    printf '%s\n0123abcd\n0\n' "$ROT_A" > "$PRIV/rotation"
+    mkdir -p "$PRIV/wake"
+    : > "$PRIV/wake/rotation-0123abcd"
+    err=$(jq -c --arg id "$ROT_A" --arg dir "$CLAUDE_SESSION_DIR" --arg p "$PRIV/wake/rotation-0123abcd" \
+        '.session_id = $id | .cwd = $dir | .file_path = $p | .event = "add"' \
+        "$SCRIPT_DIR/fixtures/rotation/filechanged-kick-add.json" | bash "$HOOKS_DIR/stop-blocks.sh" 2>&1 >/dev/null) || rc=$?
+    assert_eq "2" "$rc" "the deadline wakes the conversation" || return 1
+    assert_output_contains "$err" "task two" "the wake carries the current task" || return 1
+    assert_not_exists "$PRIV/pending-handoff" "the vault's marker is removed" || return 1
+    assert_not_exists "$CLAUDE_SESSION_META_DIR/local/pending-handoff" "the plaintext marker is removed" || return 1
+}
+
 run_test test_deadline_wake_declines_and_resumes_the_drain
+run_test test_deadline_wake_in_a_vault_disarms_both_markers
 run_test test_stale_deadline_wake_does_nothing
 run_test test_cwd_change_keeps_the_wake_folder_watched
 run_test test_session_start_makes_and_watches_the_wake_folder
