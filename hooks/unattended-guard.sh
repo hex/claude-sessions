@@ -139,8 +139,10 @@ PATH_LIMIT=4096
 # A command past CMD_LIMIT comes cut to it, with CMD_LONG set, and is read no
 # further. NEVER is the never-list item the command names, by the rules
 # below, or empty. WH_CALL is set when the command holds the word wh, in any
-# case and behind any path, once every ' " and backslash is removed and each
-# backslash-newline joined (unquoted). Read from Claude Code 2.1.332's
+# case and behind any path, as written or once every ' " and backslash is
+# removed and each backslash-newline joined (unquoted): a backslash the shell
+# reads as a character, not a continuation, would hide a wh on the next line
+# from the joined text alone. Read from Claude Code 2.1.332's
 # bundle, not measured: before it matches excludedCommands, it strips
 # safe-listed assignments (CI=, NODE_ENV=, TZ= and the like) and listed
 # wrappers (env, time, nice, timeout, gtimeout, stdbuf, nohup), and removes
@@ -196,7 +198,7 @@ record=$(printf '%s' "$input" | jq -j \
     | if any(.[]; index("\u0000") != null or index("\u001f") != null) then error("a separator in a field") else . end
     | if (.[2] | length) > $limit then .[2] |= .[0:$limit] | . + ["long", "", ""]
       else (.[2] | pieces) as $pieces
-        | . + ["", ([$pieces[] | never][0] // ""), (if .[2] | unquoted | test("\\bwh\\b"; "i") then "wh" else "" end)] end
+        | . + ["", ([$pieces[] | never][0] // ""), (if (.[2] | test("\\bwh\\b"; "i")) or (.[2] | unquoted | test("\\bwh\\b"; "i")) then "wh" else "" end)] end
     | if (.[3] | length) > $path_limit then .[3] |= .[0:$path_limit] | . + ["long"] else . + [""] end
     | join("\u001f") + "\u001fend"' 2>/dev/null) || record=""
 if [ -n "$record" ]; then
