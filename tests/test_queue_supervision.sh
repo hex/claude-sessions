@@ -1478,7 +1478,56 @@ test_deadline_wake_in_a_vault_disarms_both_markers() {
     assert_not_exists "$CLAUDE_SESSION_META_DIR/local/pending-handoff" "the plaintext marker is removed" || return 1
 }
 
+# cs.forced names the conversation the drain asked to rotate, and while it
+# does the cs mod forces no rotation of that conversation and the rotate skill
+# reads a /rotate there as forced. A rotation that ends with no /clear takes it
+# away, however it ends; one that names another conversation is not the
+# rotation's and stays.
+test_rotation_ended_without_a_clear_releases_cs_forced() {
+    local q out n err rc
+
+    _rot_session "f2"
+    q="$CLAUDE_SESSION_META_DIR/local"
+    _rot_start "task one" "task two" "task three" || return 1
+    assert_eq "$ROT_A" "$(cat "$q/cs.forced")" "fixture: the rotation wrote cs.forced" || return 1
+    out=$(_rot_stop "$ROT_A" "cs-task-failed") || return 1
+    assert_output_contains "$out" "cs task queue: the rotation did not run" "fixture: given up on the failure line" || return 1
+    assert_not_exists "$q/cs.forced" "the failure line releases cs.forced" || return 1
+
+    _rot_session "f5"
+    q="$CLAUDE_SESSION_META_DIR/local"
+    _rot_start "task one" "task two" "task three" || return 1
+    for n in 1 2 3; do
+        out=$(_rot_stop "$ROT_A") || return 1
+    done
+    assert_output_contains "$out" "cs task queue: the rotation did not run" "fixture: given up at the third Stop" || return 1
+    assert_not_exists "$q/cs.forced" "the third unarmed Stop releases cs.forced" || return 1
+
+    _rot_session "f3"
+    q="$CLAUDE_SESSION_META_DIR/local"
+    _rot_start "task one" "task two" "task three" || return 1
+    out=$(_rot_stop "$ROT_B") || return 1
+    assert_output_contains "$out" "cs task queue: the rotation did not run" "fixture: another conversation before the rotation passed" || return 1
+    assert_not_exists "$q/cs.forced" "a /clear that was not the rotation's releases cs.forced" || return 1
+
+    _rot_session "fw"
+    q="$CLAUDE_SESSION_META_DIR/local"
+    _rot_deadline 0123abcd 0123abcd || return 1
+    rc=0; err=$(_rot_wake "$ROT_A" rotation-0123abcd) || rc=$?
+    assert_eq "2" "$rc" "fixture: the deadline wakes the conversation" || return 1
+    assert_not_exists "$q/cs.forced" "the deadline releases cs.forced" || return 1
+
+    _rot_session "fo"
+    q="$CLAUDE_SESSION_META_DIR/local"
+    _rot_start "task one" "task two" "task three" || return 1
+    printf '%s\n' "$ROT_B" > "$q/cs.forced"
+    out=$(_rot_stop "$ROT_A" "cs-task-failed") || return 1
+    assert_output_contains "$out" "cs task queue: the rotation did not run" "fixture: given up" || return 1
+    assert_eq "$ROT_B" "$(cat "$q/cs.forced")" "another conversation's cs.forced stays" || return 1
+}
+
 run_test test_deadline_wake_declines_and_resumes_the_drain
+run_test test_rotation_ended_without_a_clear_releases_cs_forced
 run_test test_deadline_wake_in_a_vault_disarms_both_markers
 run_test test_stale_deadline_wake_does_nothing
 run_test test_cwd_change_keeps_the_wake_folder_watched
