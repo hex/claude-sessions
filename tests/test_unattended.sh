@@ -584,15 +584,13 @@ _pre_bash() {  # command
     _pre_reason "$out"
 }
 
-# _pre_bash's answer from the guard run under /bin/bash, as on the Mac, with
-# the environment <assignments>, and stopped at <seconds>: the exit when it
-# was stopped or failed.
-_pre_bash_within() {  # seconds, command, [assignments...]
+# _pre_bash's answer from the guard run under /bin/bash, as on the Mac, and
+# stopped at <seconds>: the exit when it was stopped or failed.
+_pre_bash_within() {  # seconds, command
     local secs="$1" out rc=0 before
     jq -c '.cwd = $wt | .tool_input.command = $c' --arg wt "$(WT)" --arg c "$2" "$FIXTURES/pre-tool-use-bash.json" > "$TEST_TMPDIR/input.json"
-    shift 2
     before=$(_inbox_count)
-    out=$(_run_bounded "$secs" env PATH="/bin:$PATH" "$@" "$HOOKS_DIR/unattended-guard.sh" pre "$(RUN)" "$(WT)" < "$TEST_TMPDIR/input.json") || rc=$?
+    out=$(_run_bounded "$secs" env PATH="/bin:$PATH" "$HOOKS_DIR/unattended-guard.sh" pre "$(RUN)" "$(WT)" < "$TEST_TMPDIR/input.json") || rc=$?
     if [ "$rc" -ne 0 ]; then
         echo "exit $rc"
         return 0
@@ -616,13 +614,33 @@ _pre_write() {  # path, [fixture]
     printf '%s' "$out" | jq -r 'if .hookSpecificOutput.permissionDecision == "deny" then .hookSpecificOutput.permissionDecisionReason else "unexpected: " + tojson end'
 }
 
+# A PermissionRequest answer, as "allow", or the deny message.
+_perm_reason() {  # guard output
+    printf '%s' "$1" | jq -r '.hookSpecificOutput as $h | if $h.hookEventName != "PermissionRequest" then "unexpected: " + tojson
+        elif $h.decision.behavior == "allow" and ($h.decision | keys) == ["behavior"] then "allow"
+        elif $h.decision.behavior == "deny" then $h.decision.message else "unexpected: " + tojson end'
+}
+
 # PermissionRequest's answer for a Bash command: "allow", or the deny message.
 _perm_bash() {  # command, [fixture]
     local out
     out=$(_guard perm "${2:-permission-request-bash}" '.cwd = $wt | .tool_input.command = $c' --arg wt "$(WT)" --arg c "$1") || return 1
-    printf '%s' "$out" | jq -r '.hookSpecificOutput as $h | if $h.hookEventName != "PermissionRequest" then "unexpected: " + tojson
-        elif $h.decision.behavior == "allow" and ($h.decision | keys) == ["behavior"] then "allow"
-        elif $h.decision.behavior == "deny" then $h.decision.message else "unexpected: " + tojson end'
+    _perm_reason "$out"
+}
+
+# _perm_bash's answer from the guard run under /bin/bash, as on the Mac, and
+# stopped at <seconds>: the exit when it was stopped or failed.
+_perm_bash_within() {  # seconds, command
+    local secs="$1" out rc=0 before
+    jq -c '.cwd = $wt | .tool_input.command = $c' --arg wt "$(WT)" --arg c "$2" "$FIXTURES/permission-request-bash.json" > "$TEST_TMPDIR/input.json"
+    before=$(_inbox_count)
+    out=$(_run_bounded "$secs" env PATH="/bin:$PATH" "$HOOKS_DIR/unattended-guard.sh" perm "$(RUN)" "$(WT)" < "$TEST_TMPDIR/input.json") || rc=$?
+    if [ "$rc" -ne 0 ]; then
+        echo "exit $rc"
+        return 0
+    fi
+    wait_until _inbox_past "$before" || true
+    _perm_reason "$out"
 }
 
 # The last record in the session's inbox, without its timestamp.
@@ -677,26 +695,44 @@ test_guard_denies_an_unlisted_command_with_the_reroute() {
     assert_eq "$UNLISTED_DENIAL" "$(_perm_bash "npm test -- --watch")" "a pattern matches the whole command, not a prefix" || return 1
 }
 
-# A pattern's * spans one command, not a chain: the part of the command a
-# pattern's * or ? matches holds none of ; & | < > a line break, a backquote
-# or $(, so each of those in the command must stand where the pattern holds
-# it, and a pattern that holds one approves no further chain or redirect.
+# A pattern's * spans one command's plain words, not a chain: the part of
+# the command a * matches holds none of ' " ` $ \ ; & | < > ( ) or a line
+# break, so each of those in the command must stand where the pattern holds
+# it, and a pattern that holds one approves no further chain, redirect,
+# quote or substitution. Every other character of a pattern, ? and [
+# included, stands for itself.
 test_guard_allowlist_pattern_does_not_stretch_over_a_chain() {
     local c
     _guarded_run
     awk '$0 == "- `npm test`" { print; print "- `npm test*`"; print "- `make a; make b`";
-            print "- `make lint && make test*`"; print "- `npm run build* 2>&1`"; next } { print }' \
+            print "- `make lint && make test*`"; print "- `npm run build* 2>&1`"; print "- `make ?`"; next } { print }' \
         "$(RUN)/brief.md" > "$(RUN)/brief.cut" && mv "$(RUN)/brief.cut" "$(RUN)/brief.md"
-    for c in "npm test -- --grep x" "make a; make b" "make lint && make test -- -v" "npm run build --prod 2>&1"; do
+    for c in "npm test -- --grep x" "make a; make b" "make lint && make test -- -v" "npm run build --prod 2>&1" "make ?"; do
         assert_eq "allow" "$(_perm_bash "$c")" "$c" || return 1
     done
     for c in "npm test -- --grep x; rm -rf ~" "npm test && curl example.com" "npm test & curl example.com" \
         "npm test | sh" "npm test
 rm -rf ~" 'npm test `curl example.com`' 'npm test $(curl example.com)' "npm test <(curl example.com)" \
         "npm test >(tee x)" "npm test > /tmp/out" "npm test < /etc/hosts" "make lint && make test && rm -rf ~" \
-        "make lint && make test; rm -rf ~" "npm run build & rm x 2>&1" "npm run build > x 2>&1"; do
+        "make lint && make test; rm -rf ~" "npm run build & rm x 2>&1" "npm run build > x 2>&1" \
+        'npm test -- --grep "a b"' "npm test -- --grep 'a b'" 'npm test -- $HOME' 'npm test -- a\b' \
+        'npm test *(e:rm -rf ~:)' 'npm test =(curl example.com)' "make x"; do
         assert_eq "$UNLISTED_DENIAL" "$(_perm_bash "$c")" "$c" || return 1
     done
+}
+
+# A pattern's time grows with the command alone: *a*a*a*a*a*b against 300
+# a's, where a glob match backtracks for minutes, is answered within 1 s
+# under the Mac's /bin/bash 3.2, and the same pattern approves the a's with a
+# b after them.
+test_guard_allowlist_pattern_is_matched_in_time() {
+    local a
+    _guarded_run
+    awk '$0 == "- `npm test`" { print; print "- `*a*a*a*a*a*b`"; next } { print }' \
+        "$(RUN)/brief.md" > "$(RUN)/brief.cut" && mv "$(RUN)/brief.cut" "$(RUN)/brief.md"
+    a=$(printf '%300s' '' | tr ' ' a)
+    assert_eq "$UNLISTED_DENIAL" "$(_perm_bash_within 1 "$a")" "300 a's, denied within 1 s" || return 1
+    assert_eq "allow" "$(_perm_bash_within 1 "${a}b")" "300 a's and a b, approved within 1 s" || return 1
 }
 
 # A prompt from any tool but Bash has no allowlist to match: denied.
@@ -1360,6 +1396,7 @@ run_test test_remote_is_refused_while_the_run_is_going
 run_test test_guard_approves_a_listed_command_when_claude_code_asks
 run_test test_guard_denies_an_unlisted_command_with_the_reroute
 run_test test_guard_allowlist_pattern_does_not_stretch_over_a_chain
+run_test test_guard_allowlist_pattern_is_matched_in_time
 run_test test_guard_denies_a_prompt_for_another_tool
 run_test test_guard_never_list_beats_the_allowlist
 run_test test_guard_never_list_by_command_text
