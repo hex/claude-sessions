@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ABOUTME: The unattended run's guard, on PreToolUse, PermissionRequest and PostToolUse from run/settings.json
-# ABOUTME: Keeps writes in the session and out of run/ and .git, refuses the never list, lets a wh call run and answers prompts only from the brief's allowlist
+# ABOUTME: Keeps writes in the session and out of run/ and .git, refuses the never list, lets only a bare, listed wh call run and answers prompts only from the brief's allowlist
 
 set -euo pipefail
 
@@ -138,7 +138,10 @@ PATH_LIMIT=4096
 # that failed leaves it short.
 # A command past CMD_LIMIT comes cut to it, with CMD_LONG set, and is read no
 # further. NEVER is the never-list item the command names, by the rules
-# below, or empty. WH_CALL is set when a piece of the command runs wh. A
+# below, or empty. WH_CALL is set when the command holds the word wh, in any
+# case and behind any path: Claude Code matches excludedCommands past leading
+# NAME=value assignments, quoted values included, and past an env, so a wh
+# call the guard did not see as one would leave the sandbox unchecked. A
 # path past PATH_LIMIT comes cut to it, with PATH_LONG set.
 #
 # The never list: what the run must not do with nobody to approve it. The
@@ -184,7 +187,7 @@ record=$(printf '%s' "$input" | jq -j \
     | if any(.[]; index("\u0000") != null or index("\u001f") != null) then error("a separator in a field") else . end
     | if (.[2] | length) > $limit then .[2] |= .[0:$limit] | . + ["long", "", ""]
       else (.[2] | pieces) as $pieces
-        | . + ["", ([$pieces[] | never][0] // ""), (if any($pieces[]; .[0] == "wh") then "wh" else "" end)] end
+        | . + ["", ([$pieces[] | never][0] // ""), (if .[2] | test("\\bwh\\b"; "i") then "wh" else "" end)] end
     | if (.[3] | length) > $path_limit then .[3] |= .[0:$path_limit] | . + ["long"] else . + [""] end
     | join("\u001f") + "\u001fend"' 2>/dev/null) || record=""
 if [ -n "$record" ]; then
@@ -278,8 +281,10 @@ EOF
 }
 
 # A command past CMD_LIMIT is denied unread, and one that names a never-list
-# item is denied. A wh call leaves the sandbox, so it passes only as one
-# wh <host> -- <command> that an ## Allowed commands pattern matches.
+# item is denied. A wh call leaves the sandbox, so a command holding the word
+# wh passes only as one wh <host> -- <command> that an ## Allowed commands
+# pattern matches, or as one of the three whole commands that ask where wh
+# is without running it.
 _check_bash() {
     local trimmed
     [ -z "$CMD_LONG" ] \
@@ -288,6 +293,9 @@ _check_bash() {
     [ -n "$WH_CALL" ] || return 0
     trimmed="${CMD#"${CMD%%[![:space:]]*}"}"
     trimmed="${trimmed%"${trimmed##*[![:space:]]}"}"
+    case "$trimmed" in
+        'command -v wh'|'type wh'|'which wh') return 0 ;;
+    esac
     if ! [[ $trimmed =~ $WH_SHAPE ]] || ! _allowed; then
         _deny "$WH_DENIAL" "wh: not allowed"
     fi
