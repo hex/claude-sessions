@@ -74,6 +74,7 @@ WT() { printf '%s' "$CS_SESSIONS_ROOT/base@feat"; }
 _deploy_rail_files() {
     mkdir -p "$CS_HOOKS_DIR"
     printf '#!/bin/sh\n' > "$CS_HOOKS_DIR/unattended-guard.sh"
+    chmod +x "$CS_HOOKS_DIR/unattended-guard.sh"
     printf 'the policy\n' > "$CS_HOOKS_DIR/unattended-policy.md"
 }
 
@@ -424,6 +425,30 @@ test_an_unattended_seed_waits_for_the_guard_and_the_policy() {
     assert_not_exists "$(RUN)" "no run folder" || return 1
     assert_eq "" "$(_queued_items)" "nothing queued" || return 1
     assert_not_exists "$TEST_TMPDIR/claude-args" "claude never starts" || return 1
+}
+
+# Claude Code runs the guard as a command, so a guard that is not executable
+# guards nothing: an open that would take the seed stops with the seed
+# staged, and a going run does not start claude.
+test_a_guard_that_is_not_executable_stops_the_open() {
+    local err guard="$CS_HOOKS_DIR/unattended-guard.sh"
+    _deploy_rail_files
+    _claude_records_its_args
+    chmod -x "$guard"
+    err=$(_start_run) && { echo "  the open took the seed with a guard that cannot run"; return 1; }
+    assert_eq "Error: base@feat: the spawn seed starts an unattended run, and its guard at $guard is not executable; run install.sh, then reopen (seed kept)" \
+        "$(printf '%s\n' "$err" | tail -1)" "the open names the guard" || return 1
+    assert_file_exists "$CS_SESSIONS_ROOT/.spawn/base@feat.seed" "the seed stays staged" || return 1
+    assert_not_exists "$TEST_TMPDIR/claude-args" "claude never starts" || return 1
+    chmod +x "$guard"
+    CS_SPAWN_TOKEN="$(sed -n 1p "$CS_SESSIONS_ROOT/.spawn/base@feat.seed")" "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 \
+        || { echo "  the open with the guard restored failed"; return 1; }
+    chmod -x "$guard"
+    : > "$TEST_TMPDIR/claude-args"
+    err=$("$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the going run started with a guard that cannot run"; return 1; }
+    assert_eq "Error: base@feat: the unattended run is running, and its guard $guard is not executable, so claude would start without the run's rails. Restore it, or write parked into $(RUN)/state to end the run, then reopen." \
+        "$(printf '%s\n' "$err" | tail -1)" "the going run names the guard" || return 1
+    assert_eq "" "$(cat "$TEST_TMPDIR/claude-args")" "claude never starts" || return 1
 }
 
 # claude remote-control serves the session with none of the run's rails, so
@@ -940,6 +965,7 @@ run_test test_a_fresh_start_keeps_the_rails_whatever_the_local_state_names
 run_test test_a_going_run_missing_a_rail_file_does_not_start
 run_test test_an_unattended_seed_waits_for_the_guard_and_the_policy
 run_test test_launch_refuses_a_seed_whose_sandbox_folder_cs_spawn_refuses
+run_test test_a_guard_that_is_not_executable_stops_the_open
 run_test test_remote_is_refused_while_the_run_is_going
 run_test test_guard_approves_a_listed_command_when_claude_code_asks
 run_test test_guard_denies_an_unlisted_command_with_the_reroute
