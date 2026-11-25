@@ -45,6 +45,7 @@ REROUTE="write the steps to a script in the worktree and run \`wh <host> -- bash
 WH_DENIAL="$GUARD: a wh call leaves the sandbox, so it runs only as one \`wh <host> -- <command>\` that a pattern under the brief's ## Allowed commands matches, where a * stands for text with no quote, \$, backslash, ; & | < > ( ) or line break. Write the steps to a script in the worktree and run \`wh <host> -- bash <script>\` if a pattern allows that; if none does, leave the job for the report in .cs/local/unattended/notes/parked.md."
 UNLISTED_DENIAL="$GUARD: nobody is here to approve this, and no pattern under the brief's ## Allowed commands matches it. Do it another way, or if it must run on a workhorse, $REROUTE."
 VERDICT_DENIAL="$GUARD: only the verifier subagent writes notes/verdict."
+UNSANDBOXED_DENIAL="$GUARD: the run's commands stay in the sandbox, so it does not run one that asks for dangerouslyDisableSandbox. Run it without that, or leave the job for the report in .cs/local/unattended/notes/parked.md."
 EXCLUDED_UNREADABLE="$GUARD: it cannot read $RUN/excluded, the commands the user's Claude Code settings take out of the sandbox, so it lets no Bash command run."
 
 _nl='
@@ -167,6 +168,8 @@ PATH_LIMIT=4096
 # EXCLUDED_BAD is set when run/excluded holds a line that is not
 # "<exact|prefix> <program> <file>", and the Bash rules then deny every
 # command. A path past PATH_LIMIT comes cut to it, with PATH_LONG set.
+# UNSANDBOXED is set when tool_input.dangerouslyDisableSandbox is anything
+# but false or absent: Claude Code's schema reads a string as a boolean.
 #
 # The never list: what the run must not do with nobody to approve it. The
 # sandbox refuses each item in the run's shell; this list refuses it first,
@@ -182,7 +185,7 @@ PATH_LIMIT=4096
 # run/excluded is read whole beside the input; EXCLUDED_READ is set when it
 # is a file that could be read, and the Bash rules deny every command when
 # it is not.
-TOOL="" AGENT="" CMD="" FILE_PATH="" CMD_LONG="" NEVER="" WH_CALL="" EXCLUDED="" PATH_LONG="" EXCLUDED_BAD="" _end=""
+TOOL="" AGENT="" CMD="" FILE_PATH="" CMD_LONG="" NEVER="" WH_CALL="" EXCLUDED="" PATH_LONG="" EXCLUDED_BAD="" UNSANDBOXED="" _end=""
 EXCLUDED_WORDS="" EXCLUDED_READ=""
 if [ -f "$RUN/excluded" ] && EXCLUDED_WORDS=$(cat -- "$RUN/excluded" 2>/dev/null); then
     EXCLUDED_READ=1
@@ -228,6 +231,7 @@ record=$(printf '%s' "$input" | jq -j \
         elif .[0] == "cs" and .[1] == "-msg" then "cs -msg"
         else empty end;
     ($excluded | exclusions) as $ex
+    | (.tool_input.dangerouslyDisableSandbox // false) as $unsandboxed
     | [.tool_name, .agent_id, .tool_input.command,
      (if .tool_name == "NotebookEdit" then .tool_input.notebook_path else .tool_input.file_path end)]
     | map(if . == null then "" elif type == "string" then . else error("not a string") end)
@@ -242,10 +246,10 @@ record=$(printf '%s' "$input" | jq -j \
                                else (.word | whole_word) as $re | ($c | test($re; "i")) or ($u | test($re; "i")) end)
                       | .word) // "")] end
     | if (.[3] | length) > $path_limit then .[3] |= .[0:$path_limit] | . + ["long"] else . + [""] end
-    | . + [if any($ex[]; .bad) then "bad" else "" end]
+    | . + [if any($ex[]; .bad) then "bad" else "" end, if $unsandboxed == false then "" else "unsandboxed" end]
     | join("\u001f") + "\u001fend"' 2>/dev/null) || record=""
 if [ -n "$record" ]; then
-    IFS=$'\037' read -r -d '' TOOL AGENT CMD FILE_PATH CMD_LONG NEVER WH_CALL EXCLUDED PATH_LONG EXCLUDED_BAD _end <<< "$record" || true
+    IFS=$'\037' read -r -d '' TOOL AGENT CMD FILE_PATH CMD_LONG NEVER WH_CALL EXCLUDED PATH_LONG EXCLUDED_BAD UNSANDBOXED _end <<< "$record" || true
 fi
 [ -z "$EXCLUDED_BAD" ] || EXCLUDED_READ=""
 [ "$_end" = "end$_nl" ] || _deny "$UNREADABLE" "unreadable input"
@@ -339,8 +343,9 @@ EOF
     return 1
 }
 
-# A command past CMD_LIMIT is denied unread, and one that names a never-list
-# item is denied, and every command is when run/excluded cannot be read. A
+# A command that asks to leave the sandbox is denied, and so is one past
+# CMD_LIMIT, unread, and one that names a never-list item; and every
+# command is when run/excluded cannot be read. A
 # wh call leaves the sandbox, so a command holding the word wh passes only
 # as one wh <host> -- <command> that an ## Allowed commands pattern matches,
 # or as one of the three whole commands that ask where wh is without
@@ -350,6 +355,7 @@ EOF
 # says would run outside the sandbox is denied.
 _check_bash() {
     local trimmed
+    [ -z "$UNSANDBOXED" ] || _deny "$UNSANDBOXED_DENIAL" "unsandboxed"
     [ -z "$CMD_LONG" ] \
         || _deny "$GUARD: the command is longer than $CMD_LIMIT characters, more than it checks in time. Put long content in a file with Write, and run that file." "too long"
     [ -z "$NEVER" ] || _deny "$(_never_message "$NEVER")" "never: $NEVER"

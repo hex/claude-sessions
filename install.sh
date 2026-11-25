@@ -1527,7 +1527,7 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "5ebdf7aeb4e1a453df8d2c5be4c0d5c32908149318e4e4ff4b25080125a08105  bin/cs"
+    "08cb67b0ba8b4643cf692e308cb4d0b1a6ace9cf687a3cbbaef229aaf7473020  bin/cs"
     "b32d0e75fbb6f077e4a90ae157f973bedb90f74ce587a35065f00b65ed95743f  bin/cs-secrets"
     "562de103e5accb7962a26af776095af78a1c430ae0434bc5f2e39c91b44e9282  bin/cs-statusline"
     "324691a50519294a125520ee96e279bb02a08b1a4c2e4804cf9347c617521044  bin/cs-subagent-statusline"
@@ -1541,7 +1541,7 @@ CS_PAYLOAD_SHA256=(
     "8be7cf198e9e950cb11eeb5d02231bb3e168aa078018495a1a8832186334bbc2  hooks/prompt-rewriter-vendor.sh"
     "293b6da5250820f2247d1ba122cf4c732f0e987bc80cb8e7fe3500917d4f373f  hooks/wrap-sweep.md"
     "0d304935cf53b79ffa4fe35b1dc2eb7d64952f40f4bb632f642c494760e7ab9c  hooks/wrap-summary.md"
-    "7a2d3e59a07ba195d0650009da2671fdfbe3cf57e0f0a8780bb3901251d34d9b  hooks/unattended-guard.sh"
+    "d9c461f4c1eed171d5d5c8be95e92bafeb3ce3ea72f3485815f4e9b67c4535b1  hooks/unattended-guard.sh"
     "b699c62441a17dd6d4ace832cc3075a030e49ea81fe18000e91967846e1dac77  hooks/unattended-policy.md"
     "619d56883163017efe3ca807461e11f9a9450ca6bfff941d6c916fa3c9797d94  hooks/session-start.sh"
     "9cb8108b4382926d91929703a73cfa07304de0e0f6f8fcc01004010d8cac1fd8  hooks/autosave-commits.sh"

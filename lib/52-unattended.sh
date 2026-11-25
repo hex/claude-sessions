@@ -112,13 +112,18 @@ _unattended_managed_dir() {
 # first file's line. A missing file adds nothing. A file that is not JSON,
 # whose excludedCommands is not a list of strings, or with an entry whose
 # program is empty or holds a * or a control character, stops the launch:
-# cs could not tell which commands leave the sandbox. Written at each start,
-# so the list follows the settings claude starts with.
+# cs could not tell which commands leave the sandbox. So does a managed file
+# that sets sandbox.allowUnsandboxedCommands to true, which overrides the
+# false of the --settings file (the user's own is overridden by it) and lets
+# a command that asks for dangerouslyDisableSandbox leave the sandbox.
+# Written at each start, so the list follows the settings claude starts
+# with.
 _unattended_write_excluded() {  # name, state
-    local run managed file got lines=""
+    local run managed user file got lines=""
     run=$(_unattended_run_dir "$1")
     managed=$(_unattended_managed_dir)
-    for file in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" "$managed/managed-settings.json" \
+    user="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
+    for file in "$user" "$managed/managed-settings.json" \
         "$managed/managed-settings.d/"*.json; do
         [ -e "$file" ] || [ -L "$file" ] || continue
         got=$(jq -r -s --arg file "$file" '
@@ -137,6 +142,10 @@ _unattended_write_excluded() {  # name, state
             | select(ascii_downcase != "wh")
             | "\($kind) \(.) \($file)"' "$file" 2>/dev/null) \
             || error "$1: the unattended run is $2, and Claude Code's settings file $file is not JSON cs can read, or its sandbox.excludedCommands is not a list of strings that each start with a program, so cs cannot tell which commands leave the run's sandbox. Fix the file, then reopen."
+        if [ "$file" != "$user" ] \
+            && jq -e -s '(.[0] // {}).sandbox.allowUnsandboxedCommands == true' "$file" > /dev/null 2>&1; then
+            error "$1: the unattended run is $2, and Claude Code's managed settings file $file sets sandbox.allowUnsandboxedCommands to true, which overrides the run's settings and lets a command leave the sandbox. Remove it, then reopen."
+        fi
         lines="$lines$got
 "
     done
