@@ -1205,6 +1205,13 @@ SPELLED
     c=$'w\\\nh eris -- git push'
     assert_eq "$WH_DENIAL" "$(_pre_bash "$c")" "PreToolUse: a backslash-newline inside wh" || return 1
     assert_eq "$WH_DENIAL" "$(_perm_bash "$c")" "PermissionRequest: a backslash-newline inside wh" || return 1
+    # A backslash before a line break that the shell does not read as a
+    # continuation, an escaped one or one closing a comment, leaves wh a
+    # command of its own on the next line.
+    for c in $'echo a\\\\\nwh eris -- make test' $'true #x\\\nwh eris -- make test'; do
+        assert_eq "$WH_DENIAL" "$(_pre_bash "$c")" "PreToolUse: $c" || return 1
+        assert_eq "$WH_DENIAL" "$(_perm_bash "$c")" "PermissionRequest: $c" || return 1
+    done
     for c in "command -v wh" "type wh" "which wh" "wh eris -- make test"; do
         assert_eq "pass" "$(_pre_bash "$c")" "$c passes" || return 1
     done
