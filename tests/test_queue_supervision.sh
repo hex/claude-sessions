@@ -1601,10 +1601,11 @@ test_handoff_armed_before_the_rotation_does_not_pass() {
 }
 
 # A rotation the Stop cannot put on record does not start: with the rotation
-# file unwritable nothing of it is left behind. cs.forced, written for the
-# rotate skill, no longer names the conversation, a handoff armed earlier
-# stays armed, and the drain goes on as it does under the mark.
-test_rotation_that_cannot_be_recorded_leaves_nothing_behind() {
+# file unwritable, cs.forced, written for the rotate skill, no longer names
+# the conversation, and the drain goes on as it does under the mark. A handoff
+# armed earlier is disarmed before the rotation file is tried, and stays so:
+# its file is left, to be armed again.
+test_rotation_that_cannot_be_recorded_releases_cs_forced() {
     _rot_session "d7w"
     local q="$CLAUDE_SESSION_META_DIR/local" out
     _rot_drain 80 "task one" "task two" "task three" || return 1
@@ -1614,7 +1615,7 @@ test_rotation_that_cannot_be_recorded_leaves_nothing_behind() {
     assert_output_contains "$out" "cs task queue: next task (2 remaining)" "the next task is handed out" || return 1
     assert_output_not_contains "$out" "Run the rotate skill now" "the Stop does not ask for a rotation" || return 1
     assert_not_exists "$q/cs.forced" "cs.forced is released" || return 1
-    assert_eq "2026-01-01-continue.md" "$(cat "$q/pending-handoff" 2>/dev/null)" "the handoff armed earlier stays armed" || return 1
+    assert_file_exists "$CLAUDE_SESSION_DIR/.cs/handoffs/2026-01-01-continue.md" "the handoff file stays" || return 1
     assert_eq "0000000002-seed" "$(cat "$q/queue.current")" "the second task is current" || return 1
     assert_eq "task one" "$(cat "$q/queue.done")" "the first task is logged done" || return 1
 }
@@ -1648,7 +1649,7 @@ test_armed_start_ends_a_rotation_under_way() {
 }
 
 run_test test_handoff_armed_before_the_rotation_does_not_pass
-run_test test_rotation_that_cannot_be_recorded_leaves_nothing_behind
+run_test test_rotation_that_cannot_be_recorded_releases_cs_forced
 run_test test_armed_start_ends_a_rotation_under_way
 
 # The rotation as a passed Stop leaves it, with its deadline up: the nonce in
