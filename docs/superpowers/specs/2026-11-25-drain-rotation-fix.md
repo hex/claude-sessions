@@ -6,7 +6,7 @@ Grounding: three Fable reads of `mods/cs/hooks/register.tsx`, `hooks/stop-blocks
 
 ## The bug
 
-A walk-away drain blocks every Stop while items remain. The mod starts a forced rotation only from `turn.complete` (`register.tsx:584-597`), and the bundle suggests a blocked Stop continues the same turn rather than completing it (`transition: {reason: "stop_hook_blocking"}`; `turn.complete` is emitted once, in the run's `finally`). A long queue therefore parks on the 85% context breaker instead of rotating at the mark (`CS_ROTATE_FORCE_CTX`, default 80).
+A walk-away drain blocks every Stop while items remain. The mod starts a forced rotation only from `turn.complete` (`register.tsx:584-597`), and the bundle suggests a blocked Stop continues the same turn rather than completing it (`transition: {reason: "stop_hook_blocking"}`; `turn.complete` is emitted once, in the run's `finally`). A long queue then parks on the 85% context breaker instead of rotating at the mark (`CS_ROTATE_FORCE_CTX`, default 80).
 
 ## The fix in one paragraph
 
