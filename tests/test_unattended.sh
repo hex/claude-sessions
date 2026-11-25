@@ -531,16 +531,37 @@ _guard() {  # role, fixture, [jq filter], [jq args...]
     jq -c "$@" "$set" "$FIXTURES/$fixture.json" | "$HOOKS_DIR/unattended-guard.sh" "$role" "$(RUN)" "$(WT)"
 }
 
+# A PreToolUse answer, as "pass" when the guard has no objection, else its
+# reason.
+_pre_reason() {  # guard output
+    if [ -z "$1" ]; then
+        echo pass
+        return 0
+    fi
+    printf '%s' "$1" | jq -r 'if .hookSpecificOutput.hookEventName == "PreToolUse" and .hookSpecificOutput.permissionDecision == "deny" then .hookSpecificOutput.permissionDecisionReason else "unexpected: " + tojson end'
+}
+
 # PreToolUse's answer for a Bash command from the main agent: "pass" when
 # the guard has no objection, else its reason.
 _pre_bash() {  # command
     local out
     out=$(_guard pre pre-tool-use-bash '.cwd = $wt | .tool_input.command = $c' --arg wt "$(WT)" --arg c "$1") || return 1
-    if [ -z "$out" ]; then
-        echo pass
+    _pre_reason "$out"
+}
+
+# _pre_bash's answer from the guard run under /bin/bash, as on the Mac, with
+# the environment <assignments>, and stopped at <seconds>: the exit when it
+# was stopped or failed.
+_pre_bash_within() {  # seconds, command, [assignments...]
+    local secs="$1" out rc=0
+    jq -c '.cwd = $wt | .tool_input.command = $c' --arg wt "$(WT)" --arg c "$2" "$FIXTURES/pre-tool-use-bash.json" > "$TEST_TMPDIR/input.json"
+    shift 2
+    out=$(_run_bounded "$secs" env PATH="/bin:$PATH" "$@" "$HOOKS_DIR/unattended-guard.sh" pre "$(RUN)" "$(WT)" < "$TEST_TMPDIR/input.json") || rc=$?
+    if [ "$rc" -ne 0 ]; then
+        echo "exit $rc"
         return 0
     fi
-    printf '%s' "$out" | jq -r 'if .hookSpecificOutput.hookEventName == "PreToolUse" and .hookSpecificOutput.permissionDecision == "deny" then .hookSpecificOutput.permissionDecisionReason else "unexpected: " + tojson end'
+    _pre_reason "$out"
 }
 
 # PreToolUse's answer for a Write (or Edit or NotebookEdit, with fixture
@@ -578,6 +599,8 @@ NEVER_DENIAL() {  # rule
 WH_DENIAL='Denied by the unattended run'"'"'s guard: a wh call leaves the sandbox only as one bare `wh <host> -- <command>`, with no redirect, chain or substitution. Write the steps to a script in the worktree and run `wh <host> -- bash <script>`.'
 UNLISTED_DENIAL='Denied by the unattended run'"'"'s guard: nobody is here to approve this, and no pattern under the brief'"'"'s ## Allowed commands matches it. Do it another way, or if it must run on a workhorse, write the steps to a script in the worktree and run `wh <host> -- bash <script>`.'
 VERDICT_DENIAL='Denied by the unattended run'"'"'s guard: only the verifier subagent writes notes/verdict.'
+TOO_LONG_DENIAL='Denied by the unattended run'"'"'s guard: the command is longer than 16384 characters, more than it checks in time. Put long content in a file with Write, and run that file.'
+TOO_SLOW_DENIAL='Denied by the unattended run'"'"'s guard: the command took too long to check. Write the steps to a script in the worktree with Write, and run that script.'
 
 # A prompt for a command an ## Allowed commands pattern matches is approved
 # in the main agent and in a subagent, and each approval is logged with the
@@ -784,16 +807,37 @@ test_guard_lets_a_command_name_a_program_it_does_not_run() {
     assert_eq "$(NEVER_DENIAL "gh write")" "$(_pre_bash "gh search prs add")" "a gh read with a write verb's word is still denied" || return 1
 }
 
-# The guard's time grows with the command, and a hook Claude Code stops at
-# its timeout lets the call through, so a command past 64 KiB is denied
-# before any rule reads it; one at the limit is read as usual.
+# A chain of <lines> commands, each ended by a line continuation, then a
+# push split by one: the shape whose join once took the guard past its
+# timeout.
+_continued_chain() {  # lines
+    local i=0
+    while [ "$i" -lt "$1" ]; do
+        printf 'echo step %03d of the build, with words enough to fill a line of the script here && \\\n' "$i"
+        i=$((i + 1))
+    done
+    printf 'git \\\npush'
+}
+
+# The guard bounds its own time, since a hook Claude Code stops at its
+# timeout lets the call through. A Bash command past 16 KiB is denied before
+# any rule reads it, and a check still going at 5 s denies. The longest
+# continued chain the guard reads is answered well inside that under the
+# Mac's /bin/bash 3.2, which runs the hooks; so is the 29 KiB one past the cap.
 test_guard_denies_a_command_too_long_to_check_in_time() {
     local long
     _guarded_run
-    long="make test $(printf '%65526s' '' | tr ' ' x)"
-    assert_eq "pass" "$(_pre_bash "$long")" "65536 characters are read" || return 1
-    assert_eq "Denied by the unattended run's guard: the command is 65537 characters, more than it reads in time (65536). Write the steps to a script in the worktree and run it with bash." \
-        "$(_pre_bash "${long}x")" "65537 characters are denied" || return 1
+    long="make test $(printf '%16374s' '' | tr ' ' x)"
+    assert_eq "pass" "$(_pre_bash "$long")" "16384 characters are read" || return 1
+    assert_eq "$TOO_LONG_DENIAL" "$(_pre_bash "${long}x")" "16385 characters are denied" || return 1
+    long=$(_continued_chain 190)
+    assert_eq "16160" "${#long}" "the chain under the cap" || return 1
+    assert_eq "$(NEVER_DENIAL "git push")" "$(_pre_bash_within 5 "$long")" "the chain under the cap is answered in 5 s" || return 1
+    long=$(_continued_chain 340)
+    assert_eq "28910" "${#long}" "the chain past the cap" || return 1
+    assert_eq "$TOO_LONG_DENIAL" "$(_pre_bash_within 5 "$long")" "the chain past the cap is answered in 5 s" || return 1
+    # bash takes SECONDS from the environment, so the guard's clock starts at 5 s.
+    assert_eq "$TOO_SLOW_DENIAL" "$(_pre_bash_within 9 "git status" SECONDS=5)" "a check still going at 5 s denies" || return 1
 }
 
 # A wh call leaves the sandbox only as one bare call by name, so any other
