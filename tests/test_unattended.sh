@@ -539,13 +539,31 @@ _guarded_run() {
     printf 'running\n' > "$(RUN)/state"
 }
 
+# How many records the session's inbox holds, and whether it holds more
+# than <count>.
+_inbox_count() {
+    if [ -f "$(WT)/.cs/local/notifications.jsonl" ]; then
+        wc -l < "$(WT)/.cs/local/notifications.jsonl" | tr -d ' '
+    else
+        echo 0
+    fi
+}
+_inbox_past() {  # count
+    [ "$(_inbox_count)" -gt "$1" ]
+}
+
 # The guard's answer to one input: <fixture> with the jq filter <set> applied,
-# run in <role> for the run of base@feat. Prints the guard's stdout.
+# run in <role> for the run of base@feat. Prints the guard's stdout. A
+# decision is logged apart from the answer, so this waits for its record:
+# the next call and the teardown then find the inbox settled.
 _guard() {  # role, fixture, [jq filter], [jq args...]
-    local role="$1" fixture="$2" set="${3:-.}"
+    local role="$1" fixture="$2" set="${3:-.}" before out
     shift 2
     [ "$#" -eq 0 ] || shift
-    jq -c "$@" "$set" "$FIXTURES/$fixture.json" | "$HOOKS_DIR/unattended-guard.sh" "$role" "$(RUN)" "$(WT)"
+    before=$(_inbox_count)
+    out=$(jq -c "$@" "$set" "$FIXTURES/$fixture.json" | "$HOOKS_DIR/unattended-guard.sh" "$role" "$(RUN)" "$(WT)") || return 1
+    [ -z "$out" ] || wait_until _inbox_past "$before" || true
+    printf '%s\n' "$out"
 }
 
 # A PreToolUse answer, as "pass" when the guard has no objection, else its
@@ -570,14 +588,16 @@ _pre_bash() {  # command
 # the environment <assignments>, and stopped at <seconds>: the exit when it
 # was stopped or failed.
 _pre_bash_within() {  # seconds, command, [assignments...]
-    local secs="$1" out rc=0
+    local secs="$1" out rc=0 before
     jq -c '.cwd = $wt | .tool_input.command = $c' --arg wt "$(WT)" --arg c "$2" "$FIXTURES/pre-tool-use-bash.json" > "$TEST_TMPDIR/input.json"
     shift 2
+    before=$(_inbox_count)
     out=$(_run_bounded "$secs" env PATH="/bin:$PATH" "$@" "$HOOKS_DIR/unattended-guard.sh" pre "$(RUN)" "$(WT)" < "$TEST_TMPDIR/input.json") || rc=$?
     if [ "$rc" -ne 0 ]; then
         echo "exit $rc"
         return 0
     fi
+    [ -z "$out" ] || wait_until _inbox_past "$before" || true
     _pre_reason "$out"
 }
 
@@ -1130,8 +1150,12 @@ test_guard_denies_input_it_cannot_read() {
     out=$(printf 'not json' | "$HOOKS_DIR/unattended-guard.sh" pre "$(RUN)" "$(WT)")
     assert_eq "Denied by the unattended run's guard: it could not read the request." \
         "$(printf '%s' "$out" | jq -r .hookSpecificOutput.permissionDecisionReason)" "PreToolUse denies" || return 1
+    _assert_logged '{"event":"unattended_denied","hook":"PreToolUse","tool":"","path":"","agent_id":"","rule":"unreadable input"}' \
+        "the PreToolUse denial is logged" || return 1
     out=$(printf 'not json' | "$HOOKS_DIR/unattended-guard.sh" perm "$(RUN)" "$(WT)")
     assert_eq "deny" "$(printf '%s' "$out" | jq -r .hookSpecificOutput.decision.behavior)" "PermissionRequest denies" || return 1
+    _assert_logged '{"event":"unattended_denied","hook":"PermissionRequest","tool":"","path":"","agent_id":"","rule":"unreadable input"}' \
+        "the PermissionRequest denial is logged" || return 1
 }
 
 # The answer goes out whatever happens to its log: an inbox that is not a
