@@ -154,22 +154,6 @@ _commit_digest() {  # meta_local_dir
     DIGEST_PENDING=""
 }
 
-# True when a handoff file's YAML frontmatter (line 1 "---" through the next
-# "---") carries status: unconsumed. Scoped to the frontmatter so a body that
-# quotes the contract line flush-left cannot match. Same scan as the launch
-# path's pending-handoff detection (hooks cannot source bin/cs).
-_handoff_is_unconsumed() {  # handoff_file
-    awk '
-        NR==1 {
-            if ($0 != "---") { rc=1; closed=1; exit }
-            next
-        }
-        !closed && $0 == "---" { rc = (matched ? 0 : 1); closed=1; exit }
-        !closed && $0 == "status: unconsumed" { matched=1 }
-        END { if (!closed) rc=1; exit rc }
-    ' "$1" 2>/dev/null
-}
-
 # Verify session directory exists
 if [ ! -d "$SESSION_DIR" ]; then
     # Session directory doesn't exist, something is wrong

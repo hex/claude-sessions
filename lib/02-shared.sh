@@ -460,6 +460,23 @@ cs_handoff_dir() {  # meta_dir
     fi
 }
 
+# True when a handoff file's YAML frontmatter (line 1 "---" through the next
+# "---") carries status: unconsumed. Scoped to the frontmatter so a body that
+# quotes the contract line flush-left, as the rotate skill's own doc does,
+# cannot match. The launch path, the SessionStart hook and the Stop hook's
+# drain all ask it of the handoff the pending-handoff marker names.
+_handoff_is_unconsumed() {  # handoff_file
+    awk '
+        NR==1 {
+            if ($0 != "---") { rc=1; closed=1; exit }
+            next
+        }
+        !closed && $0 == "---" { rc = (matched ? 0 : 1); closed=1; exit }
+        !closed && $0 == "status: unconsumed" { matched=1 }
+        END { if (!closed) rc=1; exit rc }
+    ' "$1" 2>/dev/null
+}
+
 # Names a tmux window after every cs session running in its panes: "cs: a | b",
 # in pane order, each name once. Under iTerm's tmux integration the window name
 # is the tab's title, and one window holds every pane of a tab, so a single

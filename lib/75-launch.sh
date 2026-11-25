@@ -1,21 +1,6 @@
 # ABOUTME: launch_claude_code: the resume/name/color-aware claude exec path.
 # ABOUTME: The final step of opening any session.
 
-# True when a handoff's YAML frontmatter (line 1 "---" through the next "---")
-# carries status: unconsumed. Scoped to the frontmatter so a body that quotes
-# the contract line flush-left — the rotate skill's own doc does — never counts.
-_handoff_is_unconsumed() {  # handoff_file
-    awk '
-        NR==1 {
-            if ($0 != "---") { rc=1; closed=1; exit }
-            next
-        }
-        !closed && $0 == "---" { rc = (matched ? 0 : 1); closed=1; exit }
-        !closed && $0 == "status: unconsumed" { matched=1 }
-        END { if (!closed) rc=1; exit rc }
-    ' "$1" 2>/dev/null
-}
-
 # The parent: UUID in a handoff's YAML frontmatter, the conversation that wrote
 # it. Prints nothing when the frontmatter names none.
 _handoff_parent() {  # handoff_file

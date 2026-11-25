@@ -2239,7 +2239,7 @@ async function sessionVetted($: EngineInterface, cwd: string): Promise<boolean> 
   return refusal === undefined
 }
 
-// The hook's own rule (_handoff_is_unconsumed in hooks/session-start.sh): a
+// The hooks' own rule (_handoff_is_unconsumed in hooks/cs-shared.sh): a
 // frontmatter block opened by `---` on the first line and CLOSED by the next
 // `---`, carrying `status: unconsumed` between them. A file the closing line
 // never reaches (a truncated write) is not armed: the hook would refuse it,
