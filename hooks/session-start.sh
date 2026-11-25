@@ -104,6 +104,11 @@ fi
 if ! command -v _cs_is_plain_name >/dev/null 2>&1; then
     _cs_is_plain_name() { return 1; }
 fi
+# Nor only one whose frontmatter says unconsumed; without the library's
+# _handoff_is_unconsumed none counts as unconsumed, so no handoff loads.
+if ! command -v _handoff_is_unconsumed >/dev/null 2>&1; then
+    _handoff_is_unconsumed() { return 1; }
+fi
 # Not in a cs session, do nothing. Resolves from the env under the CLI and
 # from the opened directory under front ends that cannot export one.
 cs_resolve_session "$INPUT" || exit 0
