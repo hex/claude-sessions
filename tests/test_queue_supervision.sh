@@ -1236,4 +1236,125 @@ run_test test_armed_handoff_passes_the_stop_and_starts_one_timer
 run_test test_rotation_failure_line_wins_over_an_armed_handoff
 run_test test_handoff_that_the_mod_would_not_arm_does_not_pass
 run_test test_vault_handoff_arms_from_the_vault_alone
+
+# The rotation as a passed Stop leaves it, with its deadline up: the nonce in
+# the rotation file, a handoff armed, and the wake file the timer writes.
+_rot_deadline() {  # nonce in the rotation file, nonce of the wake file
+    local q="$CLAUDE_SESSION_META_DIR/local"
+    _rot_start "task one" "task two" "task three" || return 1
+    _rot_handoff "$CLAUDE_SESSION_DIR/.cs/handoffs" "$q/pending-handoff"
+    printf '%s\n%s\n0\n' "$ROT_A" "$1" > "$q/rotation"
+    mkdir -p "$q/wake"
+    : > "$q/wake/rotation-$2"
+}
+
+# The FileChanged event of a wake file, from the captured input. Prints the
+# wake's stderr; the status is the hook's.
+_rot_wake() {  # conversation id, wake file name, [event, default add]
+    jq -c --arg id "$1" --arg dir "$CLAUDE_SESSION_DIR" \
+        --arg p "$CLAUDE_SESSION_META_DIR/local/wake/$2" --arg e "${3:-add}" \
+        '.session_id = $id | .cwd = $dir | .file_path = $p | .event = $e' \
+        "$SCRIPT_DIR/fixtures/rotation/filechanged-kick-add.json" | bash "$HOOKS_DIR/stop-blocks.sh" 2>&1 >/dev/null
+}
+
+# The deadline came and the conversation is the one that was rotating: the
+# /clear never ran. The wake reaches the session past a draining queue, which
+# the mail wake yields to.
+test_deadline_wake_declines_and_resumes_the_drain() {
+    _rot_session "w1"
+    local q="$CLAUDE_SESSION_META_DIR/local" err rc=0 out
+    _rot_deadline 0123abcd 0123abcd || return 1
+    err=$(_rot_wake "$ROT_A" rotation-0123abcd) || rc=$?
+    assert_eq "2" "$rc" "the deadline wakes the conversation" || return 1
+    assert_output_contains "$err" "cs task queue: the rotation did not run" "the wake says the rotation did not run" || return 1
+    assert_output_contains "$err" "task two" "the wake carries the current task" || return 1
+    assert_not_exists "$q/rotation" "the rotation is over" || return 1
+    assert_eq "$ROT_A" "$(cat "$q/rotation-declined")" "the conversation is declined" || return 1
+    assert_not_exists "$q/pending-handoff" "the handoff is disarmed" || return 1
+    assert_not_exists "$q/wake/rotation-0123abcd" "the wake file is spent" || return 1
+    assert_eq "draining" "$(cat "$q/queue.state")" "the drain goes on" || return 1
+    assert_eq "2" "$(_qlen)" "nothing is popped" || return 1
+    # The woken turn works the task; its Stop pops it, once.
+    printf '82\n' > "$q/context-pct"
+    out=$(_rot_stop "$ROT_A") || return 1
+    assert_output_contains "$out" "cs task queue: next task (1 remaining)" "the drain resumes, and rotates this conversation no more" || return 1
+    assert_eq "task one
+task two" "$(cat "$q/queue.done")" "the task the wake handed over is logged done once" || return 1
+}
+
+_rot_wake_untouched() {  # label, nonce in the rotation file
+    local q="$CLAUDE_SESSION_META_DIR/local"
+    assert_eq "$ROT_A
+$2
+0" "$(cat "$q/rotation")" "$1: the rotation is as it was" || return 1
+    assert_file_exists "$q/pending-handoff" "$1: the handoff stays armed" || return 1
+    assert_not_exists "$q/rotation-declined" "$1: nobody is declined" || return 1
+}
+
+test_stale_deadline_wake_does_nothing() {
+    local q err rc
+
+    # Another rotation's nonce.
+    _rot_session "w2n"
+    q="$CLAUDE_SESSION_META_DIR/local"
+    _rot_deadline 0123abcd 99999999 || return 1
+    rc=0; err=$(_rot_wake "$ROT_A" rotation-99999999) || rc=$?
+    assert_eq "0:" "$rc:$err" "a stale nonce wakes nobody" || return 1
+    _rot_wake_untouched "stale nonce" 0123abcd || return 1
+    assert_not_exists "$q/wake/rotation-99999999" "the stale wake file is removed" || return 1
+
+    # The /clear came: the event reaches the fresh conversation.
+    _rot_session "w2s"
+    q="$CLAUDE_SESSION_META_DIR/local"
+    _rot_deadline 0123abcd 0123abcd || return 1
+    rc=0; err=$(_rot_wake "$ROT_B" rotation-0123abcd) || rc=$?
+    assert_eq "0:" "$rc:$err" "another conversation is not woken" || return 1
+    _rot_wake_untouched "other conversation" 0123abcd || return 1
+    assert_not_exists "$q/wake/rotation-0123abcd" "the wake file is removed" || return 1
+
+    # The removal of a wake file is an event too.
+    _rot_session "w2u"
+    q="$CLAUDE_SESSION_META_DIR/local"
+    _rot_deadline 0123abcd 0123abcd || return 1
+    rc=0; err=$(_rot_wake "$ROT_A" rotation-0123abcd unlink) || rc=$?
+    assert_eq "0:" "$rc:$err" "an unlink wakes nobody" || return 1
+    _rot_wake_untouched "unlink" 0123abcd || return 1
+
+    # No rotation under way.
+    _rot_session "w2r"
+    q="$CLAUDE_SESSION_META_DIR/local"
+    _rot_deadline 0123abcd 0123abcd || return 1
+    rm -f "$q/rotation"
+    rc=0; err=$(_rot_wake "$ROT_A" rotation-0123abcd) || rc=$?
+    assert_eq "0:" "$rc:$err" "a wake with no rotation wakes nobody" || return 1
+    assert_file_exists "$q/pending-handoff" "no rotation: the handoff stays armed" || return 1
+    assert_not_exists "$q/wake/rotation-0123abcd" "no rotation: the wake file is removed" || return 1
+}
+
+# A cwd change replaces the watch list, so its answer names every folder the
+# session watches, each made before it is named.
+test_cwd_change_keeps_the_wake_folder_watched() {
+    _rot_session "wc"
+    local q="$CLAUDE_SESSION_META_DIR/local" out
+    out=$(jq -nc '{hook_event_name: "CwdChanged", old_cwd: "/tmp", new_cwd: "/"}' | bash "$HOOKS_DIR/stop-blocks.sh") || return 1
+    assert_eq "$q/mail/new
+$q/wake" "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.watchPaths[]')" "the answer names the maildir and the wake folder" || return 1
+    assert_dir "$q/wake" "the wake folder exists before it is watched" || return 1
+}
+
+test_session_start_makes_and_watches_the_wake_folder() {
+    _rot_session "ws"
+    local q="$CLAUDE_SESSION_META_DIR/local" out
+    assert_not_exists "$q/wake" "fixture: no wake folder before the launch" || return 1
+    out=$(jq -c --arg dir "$CLAUDE_SESSION_DIR" '.cwd = $dir' "$SCRIPT_DIR/fixtures/rotation/sessionstart-clear.json" \
+        | bash "$HOOKS_DIR/session-start.sh") || return 1
+    assert_eq "$q/mail/new
+$q/wake" "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.watchPaths[]')" "the launch watches the maildir and the wake folder" || return 1
+    assert_dir "$q/wake" "the wake folder exists before it is watched" || return 1
+}
+
+run_test test_deadline_wake_declines_and_resumes_the_drain
+run_test test_stale_deadline_wake_does_nothing
+run_test test_cwd_change_keeps_the_wake_folder_watched
+run_test test_session_start_makes_and_watches_the_wake_folder
 report_results
