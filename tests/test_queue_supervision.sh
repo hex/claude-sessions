@@ -1008,12 +1008,19 @@ _rot_start() {  # tasks...
     assert_eq "$ROT_A" "$(_rot_line 1)" "fixture: the rotation started" || return 1
 }
 
+# The rotation as a Stop that passed on an armed handoff leaves it: the
+# deadline's nonce in the rotation file. No timer runs.
+_rot_passed() {
+    printf '%s\n0123abcd\n0\n' "$ROT_A" > "$CLAUDE_SESSION_META_DIR/local/rotation"
+}
+
 # The Stop of another conversation ends the first turn after the /clear, which
 # worked the current task: the rotation is over and that task is popped.
 test_fresh_conversation_pops_the_task_it_worked_once() {
     _rot_session "r1"
     local q="$CLAUDE_SESSION_META_DIR/local" out
     _rot_start "task one" "task two" "task three" || return 1
+    _rot_passed
     printf '20\n' > "$q/context-pct"
     out=$(_rot_stop "$ROT_B") || return 1
     assert_output_contains "$out" "cs task queue: next task (1 remaining)" "the fresh conversation's Stop hands out the next task" || return 1
@@ -1035,6 +1042,7 @@ test_fresh_conversation_over_the_mark_is_declined() {
     _rot_session "r1d"
     local q="$CLAUDE_SESSION_META_DIR/local" out
     _rot_start "task one" "task two" "task three" || return 1
+    _rot_passed
     printf '82\n' > "$q/context-pct"
     out=$(_rot_stop "$ROT_B") || return 1
     assert_output_contains "$out" "cs task queue: next task (1 remaining)" "declined at 82%: the drain goes on" || return 1
@@ -1044,6 +1052,7 @@ test_fresh_conversation_over_the_mark_is_declined() {
     _rot_session "r1p"
     q="$CLAUDE_SESSION_META_DIR/local"
     _rot_start "task one" "task two" "task three" || return 1
+    _rot_passed
     printf '90\n' > "$q/context-pct"
     out=$(_rot_stop "$ROT_B") || return 1
     assert_output_contains "$out" "circuit breaker tripped — context at 90 (threshold 85)" "declined at 90%: the context breaker parks" || return 1
@@ -1052,8 +1061,37 @@ test_fresh_conversation_over_the_mark_is_declined() {
 task two" "$(cat "$q/queue.done")" "the task it worked is logged done before the park" || return 1
 }
 
+# Another conversation's Stop while no Stop has passed on an armed handoff: the
+# /clear was not the rotation's (the person ran it, or the session started
+# again), so no turn has worked the current task. It is handed out again,
+# unpopped, and the conversation, which did nothing wrong, is not declined.
+test_other_conversation_before_the_rotation_passed_gets_the_task_again() {
+    _rot_session "r1n"
+    local q="$CLAUDE_SESSION_META_DIR/local" out
+    _rot_start "task one" "task two" "task three" || return 1
+    assert_eq "" "$(_rot_line 2)" "fixture: no Stop has passed" || return 1
+    printf '20\n' > "$q/context-pct"
+    out=$(_rot_stop "$ROT_B") || return 1
+    assert_eq "block" "$(printf '%s' "$out" | jq -r '.decision')" "the Stop is blocked" || return 1
+    assert_output_contains "$out" "Do this task now (2 remaining)" "the current task is handed out again" || return 1
+    assert_output_contains "$out" "task two" "the task is the current one" || return 1
+    assert_output_not_contains "$out" "task three" "the next task is not handed out" || return 1
+    assert_not_exists "$q/rotation" "the rotation is over" || return 1
+    assert_not_exists "$q/rotation-declined" "nobody is declined" || return 1
+    assert_eq "task one" "$(cat "$q/queue.done")" "nothing more is logged done" || return 1
+    assert_eq "0000000002-seed" "$(cat "$q/queue.current")" "it is still the current task" || return 1
+    assert_eq "2" "$(_qlen)" "nothing is popped" || return 1
+    assert_eq "draining" "$(cat "$q/queue.state")" "the drain goes on" || return 1
+    # Its next Stop ends that task: popped once.
+    out=$(_rot_stop "$ROT_B") || return 1
+    assert_output_contains "$out" "cs task queue: next task (1 remaining)" "the drain goes on with the third task" || return 1
+    assert_eq "task one
+task two" "$(cat "$q/queue.done")" "the task handed out again is logged done once" || return 1
+}
+
 run_test test_fresh_conversation_pops_the_task_it_worked_once
 run_test test_fresh_conversation_over_the_mark_is_declined
+run_test test_other_conversation_before_the_rotation_passed_gets_the_task_again
 
 # The rotating conversation ends a turn with no handoff armed: asked twice to
 # arm it, and at the third the rotation is given up and the current task
