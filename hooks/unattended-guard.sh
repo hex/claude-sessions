@@ -131,6 +131,11 @@ _esc="\\\\(.|${_nl})"
 _in_sub="(${_quoted}|${_esc}|[^()\"'\\\\])"
 SUBST="\\\$\\((${_in_sub}|\\(${_in_sub}*\\))*\\)|\`[^\`]*\`"
 
+# What chains, redirects or substitutes in a command: ; & | < > a line break,
+# a backquote and $(. The part of a command an ## Allowed commands pattern's
+# * or ? matches holds none of them (_check_allowlist).
+CHAIN_RE="[;&|<>\`${_nl}]|\\\$\\("
+
 # The longest Bash command the rules read. Their time grows with the
 # command, and Claude Code lets the call through when it stops the hook at
 # its timeout, so a longer one is denied unread; and a check still going at
@@ -146,16 +151,19 @@ GUARD_DEADLINE=5
 # command as the shell reads it once each backslash-newline is removed, and
 # empty when it holds none; joined here, in one pass, since bash's own
 # replace takes seconds over a long command. SUBST_OPEN is set when the
-# command holds a $( or a backquote that SUBST does not close.
-TOOL="" AGENT="" CMD="" FILE_PATH="" JOINED="" CMD_LONG="" SUBST_OPEN="" _end=""
-IFS=$'\037' read -r -d '' TOOL AGENT CMD FILE_PATH JOINED CMD_LONG SUBST_OPEN _end < <(jq -j --argjson limit "$CMD_LIMIT" --arg sub "$SUBST" '
+# command holds a $( or a backquote that SUBST does not close. CMD_CHAIN is
+# what CHAIN_RE finds in the command, trimmed, in order.
+TOOL="" AGENT="" CMD="" FILE_PATH="" JOINED="" CMD_LONG="" SUBST_OPEN="" CMD_CHAIN="" _end=""
+IFS=$'\037' read -r -d '' TOOL AGENT CMD FILE_PATH JOINED CMD_LONG SUBST_OPEN CMD_CHAIN _end < <(jq -j \
+    --argjson limit "$CMD_LIMIT" --arg sub "$SUBST" --arg chain "$CHAIN_RE" '
     [.tool_name, .agent_id, .tool_input.command,
      (if .tool_name == "NotebookEdit" then .tool_input.notebook_path else .tool_input.file_path end)]
     | map(if . == null then "" elif type == "string" then . else error("not a string") end)
     | if any(.[]; index("\u0000") != null or index("\u001f") != null) then error("a separator in a field") else . end
-    | if (.[2] | length) > $limit then .[2] |= .[0:$limit] | . + ["", "long", ""]
+    | if (.[2] | length) > $limit then .[2] |= .[0:$limit] | . + ["", "long", "", ""]
       else . + [(.[2] | split("\\\n") | if length > 1 then join("") else "" end), "",
-                (if .[2] | gsub($sub; "") | test("\\$\\(|`") then "open" else "" end)] end
+                (if .[2] | gsub($sub; "") | test("\\$\\(|`") then "open" else "" end),
+                (.[2] | sub("^[[:space:]]+"; "") | sub("[[:space:]]+$"; "") | [match($chain; "g").string] | join(""))] end
     | join("\u001f") + "\u001fend\u0000"' 2>/dev/null) || true
 [ "$_end" = end ] || _deny "$UNREADABLE" "unreadable input"
 [ -d "$RUN" ] && [ -d "$SESSION" ] \
@@ -287,23 +295,25 @@ _check_bash() {
     fi
 }
 
-# Whether <pattern> may approve <command> by the characters that chain
-# commands: each of ; & | a line break, a backquote and $( the command holds,
-# the pattern holds too, so a * cannot span a chain the brief did not write.
-_chain_in_pattern() {  # command, pattern
-    local ch
-    for ch in ';' '&' '|' "$_nl" '`' '$('; do
-        case "$1" in
-            *"$ch"*) case "$2" in *"$ch"*) ;; *) return 1 ;; esac ;;
-        esac
+# What CHAIN_RE finds in <pattern>, in order, in _CHAIN. A pattern is one
+# line of the brief, so this walks a few dozen characters at most.
+_CHAIN=""
+_chain_of() {  # pattern
+    local rest="$1"
+    _CHAIN=""
+    while [[ $rest =~ $CHAIN_RE ]]; do
+        _CHAIN="$_CHAIN${BASH_REMATCH[0]}"
+        rest="${rest#*"${BASH_REMATCH[0]}"}"
     done
-    return 0
 }
 
 # A prompt for a Bash command that passed the never list and the wh rule is
 # approved when one ## Allowed commands pattern of the frozen brief matches
-# the whole command, trimmed, and holds each chaining character the command
-# holds; denied with the reroute otherwise.
+# the whole command, trimmed, and holds what CHAIN_RE finds in the command,
+# in the same order. Each of those the command holds is then matched by the
+# same character written in the pattern, so a * or ? matches none of them
+# and cannot stretch over a chain or a redirect the brief did not write.
+# Denied with the reroute otherwise.
 _check_allowlist() {
     local cmd pattern patterns=""
     cmd="${CMD#"${CMD%%[![:space:]]*}"}"
@@ -314,7 +324,8 @@ _check_allowlist() {
     while IFS= read -r pattern; do
         [ -n "$pattern" ] || continue
         _in_time
-        _chain_in_pattern "$cmd" "$pattern" || continue
+        _chain_of "$pattern"
+        [ "$_CHAIN" = "$CMD_CHAIN" ] || continue
         # shellcheck disable=SC2053  # the pattern is a glob on purpose
         if [[ $cmd == $pattern ]]; then
             _allow "allowed: $pattern"
