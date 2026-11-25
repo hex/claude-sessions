@@ -12264,6 +12264,7 @@ _queue_clear() {  # qdir
     local qdir="$1"
     rm -rf "$qdir/queue" "$qdir/queue.tmp"
     rm -f "$qdir/queue.state" "$qdir/queue.mode" "$qdir/queue.failed" "$qdir/queue.current"
+    rm -f "$qdir/rotation" "$qdir/rotation-declined"
 }
 
 # Arms the queue and records how its tasks run: in the conversation (no mode
