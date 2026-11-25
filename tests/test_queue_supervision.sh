@@ -1205,18 +1205,19 @@ task three" "$(cat "$q/queue.done")" "every task is logged done exactly once" ||
 
 # Another conversation that no handoff was loaded into did not work the
 # current task, whether or not a Stop passed: the session was started again
-# and the launch disarmed the handoff, another conversation consumed it, or
-# the handoff this one consumed is not the rotation's. The task is handed out
-# again and nothing is popped.
+# and the launch disarmed the handoff, another conversation consumed it, the
+# handoff this one consumed is not the rotation's, or this one consumed its
+# handoff before the rotation began (an earlier conversation resumed from the
+# picker). The task is handed out again and nothing is popped.
 test_other_conversation_that_did_not_load_the_handoff_gets_the_task_again() {
     local q out row n=0 store
-    for row in disarmed consumed-elsewhere another-handoff quoted; do
+    for row in disarmed consumed-elsewhere another-handoff quoted consumed-before; do
         n=$((n + 1))
         _rot_session "r1b$n"
         q="$CLAUDE_SESSION_META_DIR/local"
         store="$CLAUDE_SESSION_DIR/.cs/handoffs"
         _rot_start "task one" "task two" "task three" || return 1
-        _rot_passed
+        [ "$row" = consumed-before ] || _rot_passed
         case "$row" in
             disarmed)
                 _rot_handoff "$store" "$q/pending-handoff"
@@ -1232,6 +1233,11 @@ test_other_conversation_that_did_not_load_the_handoff_gets_the_task_again() {
                 _rot_handoff "$store" "$q/pending-handoff"
                 rm -f "$q/pending-handoff"
                 printf 'status: consumed\nconsumed_by: %s\n' "$ROT_B" >> "$store/2026-01-01-continue.md"
+                ;;
+            consumed-before)
+                _rot_cleared "$store" "$q/pending-handoff"
+                touch -t 202501010000 "$store/2026-01-01-continue.md"
+                assert_eq "" "$(_rot_line 4)" "$row: fixture: no Stop has passed, so the rotation names no handoff" || return 1
                 ;;
         esac
         printf '20\n' > "$q/context-pct"
@@ -1669,6 +1675,7 @@ test_rotation_that_cannot_be_recorded_releases_cs_forced() {
     assert_output_contains "$out" "cs task queue: next task (2 remaining)" "the next task is handed out" || return 1
     assert_output_not_contains "$out" "Run the rotate skill now" "the Stop does not ask for a rotation" || return 1
     assert_not_exists "$q/cs.forced" "cs.forced is released" || return 1
+    assert_not_exists "$q/pending-handoff" "the handoff armed earlier is disarmed" || return 1
     assert_file_exists "$CLAUDE_SESSION_DIR/.cs/handoffs/2026-01-01-continue.md" "the handoff file stays" || return 1
     assert_eq "0000000002-seed" "$(cat "$q/queue.current")" "the second task is current" || return 1
     assert_eq "task one" "$(cat "$q/queue.done")" "the first task is logged done" || return 1
