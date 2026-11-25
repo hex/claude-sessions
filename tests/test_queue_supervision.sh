@@ -852,7 +852,7 @@ test_drain_under_the_mark_hands_out_the_next_task() {
     _rot_drain 79 "task one" "task two" || return 1
     local out
     out=$(_rot_stop "$ROT_A") || return 1
-    assert_output_contains "$out" "next task (1 remaining)" "under the mark the drain goes on" || return 1
+    assert_output_contains "$out" "cs task queue: next task (1 remaining)" "under the mark the drain goes on" || return 1
     assert_not_exists "$CLAUDE_SESSION_META_DIR/local/rotation" "no rotation under the mark" || return 1
     assert_not_exists "$CLAUDE_SESSION_META_DIR/local/cs.forced" "no cs.forced under the mark" || return 1
 }
@@ -875,7 +875,7 @@ test_rotation_off_leaves_the_context_breaker() {
         _rot_session "ro$v"
         _rot_drain 84 "task one" "task two" || return 1
         out=$(CS_ROTATE_FORCE_CTX="$v" _rot_stop "$ROT_A") || return 1
-        assert_output_contains "$out" "next task (1 remaining)" "rotation $v: 84% drains on" || return 1
+        assert_output_contains "$out" "cs task queue: next task (1 remaining)" "rotation $v: 84% drains on" || return 1
         assert_not_exists "$CLAUDE_SESSION_META_DIR/local/rotation" "rotation $v: no rotation at 84%" || return 1
 
         _rot_session "rp$v"
@@ -893,7 +893,7 @@ test_declined_conversation_does_not_rotate() {
     _rot_drain 84 "task one" "task two" "task three" || return 1
     printf '%s\n' "$ROT_A" > "$q/rotation-declined"
     out=$(_rot_stop "$ROT_A") || return 1
-    assert_output_contains "$out" "next task (2 remaining)" "a declined conversation drains on past the mark" || return 1
+    assert_output_contains "$out" "cs task queue: next task (2 remaining)" "a declined conversation drains on past the mark" || return 1
     assert_not_exists "$q/rotation" "a declined conversation starts no rotation" || return 1
     printf '90\n' > "$q/context-pct"
     out=$(_rot_stop "$ROT_A") || return 1
@@ -941,7 +941,7 @@ test_rotation_mark_environment_pins_over_the_settings_file() {
     printf 'CS_ROTATE_FORCE_CTX=60\n' > "$q/config"
     _rot_drain 65 "task one" "task two" || return 1
     out=$(CS_ROTATE_FORCE_CTX=70 _rot_stop "$ROT_A") || return 1
-    assert_output_contains "$out" "next task (1 remaining)" "the environment's 70 wins over the file's 60" || return 1
+    assert_output_contains "$out" "cs task queue: next task (1 remaining)" "the environment's 70 wins over the file's 60" || return 1
     assert_not_exists "$q/rotation" "no rotation at 65% under a mark of 70" || return 1
 }
 
@@ -985,7 +985,7 @@ test_stop_without_a_conversation_id_does_not_rotate() {
     _stop_turn >/dev/null || return 1
     printf '82\n' > "$q/context-pct"
     out=$(_stop_turn) || return 1
-    assert_output_contains "$out" "next task (2 remaining)" "no id: the drain goes on past the mark" || return 1
+    assert_output_contains "$out" "cs task queue: next task (2 remaining)" "no id: the drain goes on past the mark" || return 1
     assert_not_exists "$q/rotation" "no id: no rotation" || return 1
 }
 
@@ -999,4 +999,59 @@ run_test test_rotation_mark_environment_pins_over_the_settings_file
 run_test test_five_hour_window_wins_over_rotation
 run_test test_failure_at_the_mark_parks_and_does_not_rotate
 run_test test_stop_without_a_conversation_id_does_not_rotate
+
+# A rotation under way, as the Stop that started it leaves it: "task one" done,
+# "task two" current and unworked, the rotation file naming ROT_A.
+_rot_start() {  # tasks...
+    _rot_drain 80 "$@" || return 1
+    _rot_stop "$ROT_A" >/dev/null || return 1
+    assert_eq "$ROT_A" "$(_rot_line 1)" "fixture: the rotation started" || return 1
+}
+
+# The Stop of another conversation ends the first turn after the /clear, which
+# worked the current task: the rotation is over and that task is popped.
+test_fresh_conversation_pops_the_task_it_worked_once() {
+    _rot_session "r1"
+    local q="$CLAUDE_SESSION_META_DIR/local" out
+    _rot_start "task one" "task two" "task three" || return 1
+    printf '20\n' > "$q/context-pct"
+    out=$(_rot_stop "$ROT_B") || return 1
+    assert_output_contains "$out" "cs task queue: next task (1 remaining)" "the fresh conversation's Stop hands out the next task" || return 1
+    assert_output_contains "$out" "task three" "the next task is the third" || return 1
+    assert_not_exists "$q/rotation" "the rotation is over" || return 1
+    assert_not_exists "$q/rotation-declined" "a fresh conversation under the mark is not declined" || return 1
+    assert_eq "task one
+task two" "$(cat "$q/queue.done")" "the task the fresh conversation worked is logged done" || return 1
+    assert_eq "0000000003-seed" "$(cat "$q/queue.current")" "the third task is current" || return 1
+    out=$(_rot_stop "$ROT_B") || return 1
+    assert_output_contains "$out" "all tasks complete" "the drain finishes" || return 1
+    assert_eq "task one
+task two
+task three" "$(cat "$q/queue.done")" "every task is logged done exactly once" || return 1
+}
+
+# A fresh conversation already at the mark gains nothing from rotating again.
+test_fresh_conversation_over_the_mark_is_declined() {
+    _rot_session "r1d"
+    local q="$CLAUDE_SESSION_META_DIR/local" out
+    _rot_start "task one" "task two" "task three" || return 1
+    printf '82\n' > "$q/context-pct"
+    out=$(_rot_stop "$ROT_B") || return 1
+    assert_output_contains "$out" "cs task queue: next task (1 remaining)" "declined at 82%: the drain goes on" || return 1
+    assert_eq "$ROT_B" "$(cat "$q/rotation-declined")" "the fresh conversation is declined" || return 1
+    assert_not_exists "$q/rotation" "no second rotation" || return 1
+
+    _rot_session "r1p"
+    q="$CLAUDE_SESSION_META_DIR/local"
+    _rot_start "task one" "task two" "task three" || return 1
+    printf '90\n' > "$q/context-pct"
+    out=$(_rot_stop "$ROT_B") || return 1
+    assert_output_contains "$out" "circuit breaker tripped — context at 90 (threshold 85)" "declined at 90%: the context breaker parks" || return 1
+    assert_eq "$ROT_B" "$(cat "$q/rotation-declined")" "the fresh conversation is declined" || return 1
+    assert_eq "task one
+task two" "$(cat "$q/queue.done")" "the task it worked is logged done before the park" || return 1
+}
+
+run_test test_fresh_conversation_pops_the_task_it_worked_once
+run_test test_fresh_conversation_over_the_mark_is_declined
 report_results
