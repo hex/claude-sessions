@@ -12,6 +12,8 @@
 #     state          running, verifying, done or parked
 #     start-sha      HEAD when the run began
 #     tools          a count of the run's tool calls, kept by the guard
+#     excluded       the programs Claude Code's settings let out of the
+#                    sandbox, which the guard denies; written at each start
 #   notes/, at <session>/.cs/local/unattended/notes/: what the model writes
 #   (decisions.md, parked.md, report.md, and the verifier's verdict).
 #
@@ -72,9 +74,67 @@ _unattended_add_rails() {  # name
     done
     [ -x "$HOOKS_DEPLOY_DIR/unattended-guard.sh" ] \
         || error "$1: the unattended run is $state, and its guard $HOOKS_DEPLOY_DIR/unattended-guard.sh is not executable, so claude would start without the run's rails. Restore it, or write parked into $run/state to end the run, then reopen."
+    _unattended_write_excluded "$1" "$state"
     _CS_CLAUDE_ARGS+=(--permission-mode bypassPermissions --settings "$run/settings.json" --strict-mcp-config
         --disallowedTools AskUserQuestion --append-system-prompt-file "$HOOKS_DEPLOY_DIR/unattended-policy.md")
     export CLAUDE_CODE_STOP_HOOK_BLOCK_CAP=50
+}
+
+# The folder Claude Code reads the machine's managed settings from,
+# managed-settings.json and the .json files of managed-settings.d (read from
+# the 2.1.332 bundle); CS_CLAUDE_MANAGED_DIR names another, for the tests.
+_unattended_managed_dir() {
+    if [ -n "${CS_CLAUDE_MANAGED_DIR:-}" ]; then
+        printf '%s\n' "$CS_CLAUDE_MANAGED_DIR"
+    elif [ "$(uname -s)" = Darwin ]; then
+        printf '%s\n' "/Library/Application Support/ClaudeCode"
+    else
+        printf '%s\n' /etc/claude-code
+    fi
+}
+
+# Write run/excluded for session <name>'s run, whose state is <state>: the
+# programs Claude Code lets out of the sandbox, one per line, sorted, once
+# each, wh left out, as the guard has its own rule for it. With the sandbox
+# on and allowUnsandboxedCommands false, as run/settings.json sets them,
+# sandbox.excludedCommands counts from the managed settings, the --settings
+# file and the user's settings (read from the 2.1.332 bundle, not measured);
+# cs puts only wh * in the --settings file, so it reads the other two, the
+# user's in the config folder claude starts on. An entry's program is its
+# first word, without a trailing :* (the permission-rule prefix form) or its
+# directory. A missing file adds nothing. A file that is not JSON, whose
+# excludedCommands is not a list of strings, or with an entry whose program
+# is empty or holds a * or a control character, stops the launch: cs could
+# not tell which commands leave the sandbox. Written at each start, so the
+# list follows the settings claude starts with.
+_unattended_write_excluded() {  # name, state
+    local run managed file got words=""
+    run=$(_unattended_run_dir "$1")
+    managed=$(_unattended_managed_dir)
+    for file in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" "$managed/managed-settings.json" \
+        "$managed/managed-settings.d/"*.json; do
+        [ -e "$file" ] || [ -L "$file" ] || continue
+        got=$(jq -r -s '
+            if length > 1 or any(.[]; type != "object") then error("not one settings object") else . end
+            | (.[0] // {}).sandbox
+            | if . == null then empty
+              elif type != "object" then error("sandbox is not an object")
+              else .excludedCommands end
+            | if . == null then empty
+              elif type == "array" and all(.[]; type == "string") then .[]
+              else error("excludedCommands is not a list of strings") end
+            | [splits("\\s+") | select(length > 0)] | select(length > 0) | .[0]
+            | sub(":\\*$"; "") | (split("/") | last) // ""
+            | if . == "" or test("[*[:cntrl:]]") then error("an entry with no plain program") else . end
+            | select(ascii_downcase != "wh")' "$file" 2>/dev/null) \
+            || error "$1: the unattended run is $2, and Claude Code's settings file $file is not JSON cs can read, or its sandbox.excludedCommands is not a list of strings that each start with a program, so cs cannot tell which commands leave the run's sandbox. Fix the file, then reopen."
+        words="$words$got
+"
+    done
+    words=$(printf '%s' "$words" | awk 'NF' | LC_ALL=C sort -u)
+    cs_write_atomic "$run/excluded" printf '%s' "${words:+$words
+}" \
+        || error "$1: could not write $run/excluded, the commands the run's guard keeps in the sandbox, so its guard would deny every command. Fix it, then reopen."
 }
 
 # Whether session directory <dir> keeps its files in a vault: a vault record

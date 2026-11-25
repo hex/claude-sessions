@@ -45,6 +45,7 @@ REROUTE="write the steps to a script in the worktree and run \`wh <host> -- bash
 WH_DENIAL="$GUARD: a wh call leaves the sandbox, so it runs only as one \`wh <host> -- <command>\` that a pattern under the brief's ## Allowed commands matches, where a * stands for text with no quote, \$, backslash, ; & | < > ( ) or line break. Write the steps to a script in the worktree and run \`wh <host> -- bash <script>\` if a pattern allows that; if none does, leave the job for the report in .cs/local/unattended/notes/parked.md."
 UNLISTED_DENIAL="$GUARD: nobody is here to approve this, and no pattern under the brief's ## Allowed commands matches it. Do it another way, or if it must run on a workhorse, $REROUTE."
 VERDICT_DENIAL="$GUARD: only the verifier subagent writes notes/verdict."
+EXCLUDED_UNREADABLE="$GUARD: it cannot read $RUN/excluded, the commands the user's Claude Code settings take out of the sandbox, so it lets no Bash command run."
 
 _nl='
 '
@@ -148,7 +149,13 @@ PATH_LIMIT=4096
 # wrappers (env, time, nice, timeout, gtimeout, stdbuf, nohup), and removes
 # quotes and backslashes from the program word, so CI=1 w''h leaves the
 # sandbox as wh does, and a wh call the guard did not see as one would run
-# there unchecked. A path past PATH_LIMIT comes cut to it, with PATH_LONG set.
+# there unchecked. EXCLUDED is the first word of run/excluded the command
+# holds, by the same two texts and in any case, as a whole word: one the
+# user's or the managed Claude Code settings let out of the sandbox
+# (_unattended_write_excluded in lib/52-unattended.sh). Its characters are
+# matched as written, each ASCII punctuation mark escaped, and a whole word
+# is one with no letter, digit or _ on either side. A path past PATH_LIMIT
+# comes cut to it, with PATH_LONG set.
 #
 # The never list: what the run must not do with nobody to approve it. The
 # sandbox refuses each item in the run's shell; this list refuses it first,
@@ -161,10 +168,17 @@ PATH_LIMIT=4096
 # break, codepoints 38, 124 and 10, turned into ;, and a tab, 9, into a
 # space), which keeps jq's time linear in the command: a split at a regular
 # expression grows with its square.
-TOOL="" AGENT="" CMD="" FILE_PATH="" CMD_LONG="" NEVER="" WH_CALL="" PATH_LONG="" _end=""
+# run/excluded is read whole beside the input; EXCLUDED_READ is set when it
+# is a file that could be read, and the Bash rules deny every command when
+# it is not.
+TOOL="" AGENT="" CMD="" FILE_PATH="" CMD_LONG="" NEVER="" WH_CALL="" EXCLUDED="" PATH_LONG="" _end=""
+EXCLUDED_WORDS="" EXCLUDED_READ=""
+if [ -f "$RUN/excluded" ] && EXCLUDED_WORDS=$(cat -- "$RUN/excluded" 2>/dev/null); then
+    EXCLUDED_READ=1
+fi
 input=$(cat)
 record=$(printf '%s' "$input" | jq -j \
-    --argjson limit "$CMD_LIMIT" --argjson path_limit "$PATH_LIMIT" '
+    --argjson limit "$CMD_LIMIT" --argjson path_limit "$PATH_LIMIT" --arg excluded "$EXCLUDED_WORDS" '
     def pieces:
         explode | map(if . == 38 or . == 124 or . == 10 then 59 elif . == 9 then 32 else . end) | implode
         | [split(";")[] | [split(" ")[] | select(length > 0)]
@@ -176,6 +190,8 @@ record=$(printf '%s' "$input" | jq -j \
         | [range(length) as $k | $c[$k]
            | select(. != 39 and . != 34 and . != 92 and (. != 10 or $k == 0 or $c[$k - 1] != 92))]
         | implode;
+    def whole_word:
+        "(?<![A-Za-z0-9_])" + gsub("(?<c>[!-/:-@\\[-`{-~])"; "\\\(.c)") + "(?![A-Za-z0-9_])";
     def gh_writes: "create", "merge", "close", "reopen", "edit", "delete", "delete-asset", "comment",
         "review", "ready", "lock", "unlock", "pin", "unpin", "transfer", "archive", "unarchive", "rename",
         "fork", "sync", "upload", "set", "add", "remove", "enable", "disable", "run", "rerun", "cancel",
@@ -196,13 +212,16 @@ record=$(printf '%s' "$input" | jq -j \
      (if .tool_name == "NotebookEdit" then .tool_input.notebook_path else .tool_input.file_path end)]
     | map(if . == null then "" elif type == "string" then . else error("not a string") end)
     | if any(.[]; index("\u0000") != null or index("\u001f") != null) then error("a separator in a field") else . end
-    | if (.[2] | length) > $limit then .[2] |= .[0:$limit] | . + ["long", "", ""]
-      else (.[2] | pieces) as $pieces
-        | . + ["", ([$pieces[] | never][0] // ""), (if (.[2] | test("\\bwh\\b"; "i")) or (.[2] | unquoted | test("\\bwh\\b"; "i")) then "wh" else "" end)] end
+    | if (.[2] | length) > $limit then .[2] |= .[0:$limit] | . + ["long", "", "", ""]
+      else (.[2] | pieces) as $pieces | .[2] as $c | (.[2] | unquoted) as $u
+        | . + ["", ([$pieces[] | never][0] // ""),
+               (if ($c | test("\\bwh\\b"; "i")) or ($u | test("\\bwh\\b"; "i")) then "wh" else "" end),
+               (first($excluded | split("\n")[] | select(length > 0)
+                      | . as $w | whole_word as $re | select(($c | test($re; "i")) or ($u | test($re; "i"))) | $w) // "")] end
     | if (.[3] | length) > $path_limit then .[3] |= .[0:$path_limit] | . + ["long"] else . + [""] end
     | join("\u001f") + "\u001fend"' 2>/dev/null) || record=""
 if [ -n "$record" ]; then
-    IFS=$'\037' read -r -d '' TOOL AGENT CMD FILE_PATH CMD_LONG NEVER WH_CALL PATH_LONG _end <<< "$record" || true
+    IFS=$'\037' read -r -d '' TOOL AGENT CMD FILE_PATH CMD_LONG NEVER WH_CALL EXCLUDED PATH_LONG _end <<< "$record" || true
 fi
 [ "$_end" = "end$_nl" ] || _deny "$UNREADABLE" "unreadable input"
 [ -d "$RUN" ] && [ -d "$SESSION" ] \
@@ -216,6 +235,10 @@ WH_SHAPE='^wh([[:space:]]+[A-Za-z0-9][A-Za-z0-9._-]*)?[[:space:]]+--[[:space:]]+
 
 _never_message() {  # rule
     printf '%s: "%s" is on the run'"'"'s never list. Nobody is here to approve it, so leave it for the report in .cs/local/unattended/notes/parked.md. If the words are text in a message or a pattern, pass that text from a file instead.' "$GUARD" "$1"
+}
+
+_excluded_message() {  # word
+    printf '%s: "%s" is in sandbox.excludedCommands of the user'"'"'s Claude Code settings, so a command holding it would run outside the run'"'"'s sandbox. The run must not use it; leave the job for the report in .cs/local/unattended/notes/parked.md.' "$GUARD" "$1"
 }
 
 # Whether a * of an ## Allowed commands pattern may stand for <text>: it
@@ -292,7 +315,9 @@ EOF
 }
 
 # A command past CMD_LIMIT is denied unread, and one that names a never-list
-# item is denied. A wh call leaves the sandbox, so a command holding the word
+# item is denied. A command holding a word of run/excluded would run outside
+# the sandbox, so it is denied, and every command is when run/excluded
+# cannot be read. A wh call leaves the sandbox, so a command holding the word
 # wh passes only as one wh <host> -- <command> that an ## Allowed commands
 # pattern matches, or as one of the three whole commands that ask where wh
 # is without running it.
@@ -301,6 +326,8 @@ _check_bash() {
     [ -z "$CMD_LONG" ] \
         || _deny "$GUARD: the command is longer than $CMD_LIMIT characters, more than it checks in time. Put long content in a file with Write, and run that file." "too long"
     [ -z "$NEVER" ] || _deny "$(_never_message "$NEVER")" "never: $NEVER"
+    [ -n "$EXCLUDED_READ" ] || _deny "$EXCLUDED_UNREADABLE" "excluded: unreadable"
+    [ -z "$EXCLUDED" ] || _deny "$(_excluded_message "$EXCLUDED")" "excluded: $EXCLUDED"
     [ -n "$WH_CALL" ] || return 0
     trimmed="${CMD#"${CMD%%[![:space:]]*}"}"
     trimmed="${trimmed%"${trimmed##*[![:space:]]}"}"
