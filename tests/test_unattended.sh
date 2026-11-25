@@ -251,6 +251,28 @@ CASES
     assert_file_exists "$seed" "the spawn after the refusal stages the run" || return 1
 }
 
+# A seed flagged for an unattended run that carries no brief starts nothing
+# and stays staged, and the refusal's remedy, removing the seed and spawning
+# again, stages the run over.
+test_launch_refuses_an_unattended_seed_without_a_brief() {
+    local seed="$CS_SESSIONS_ROOT/.spawn/base@feat.seed" err
+    _deploy_rail_files
+    _claude_records_its_args
+    create_test_session_with_git base > /dev/null
+    _unattended_brief "$TEST_TMPDIR/brief.md"
+    _spawn_unattended base@feat "$TEST_TMPDIR/brief.md" > /dev/null 2>&1 || { echo "  cs -spawn --unattended failed"; return 1; }
+    awk '$0 == "--- cs-spawn-brief ---" { exit } { print }' "$seed" > "$seed.cut" && mv "$seed.cut" "$seed"
+    err=$(CS_SPAWN_TOKEN="$(sed -n 1p "$seed")" "$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on"; return 1; }
+    assert_eq "Error: Spawn seed $seed starts an unattended run but carries no brief (seed kept; remove it with rm '$seed', then run cs -spawn --unattended again)" \
+        "$(printf '%s\n' "$err" | tail -1)" "the open names the seed and the command" || return 1
+    assert_file_exists "$seed" "the seed stays staged" || return 1
+    assert_not_exists "$(RUN)" "no run folder written" || return 1
+    assert_not_exists "$TEST_TMPDIR/claude-args" "claude never starts" || return 1
+    rm "$seed"
+    _spawn_unattended base@feat "$TEST_TMPDIR/brief.md" > /dev/null 2>&1 || { echo "  cs -spawn --unattended after the refusal failed"; return 1; }
+    assert_file_exists "$seed" "the spawn after the refusal stages the run" || return 1
+}
+
 # A run folder left for the name would hand its old state to the new run:
 # cs -spawn --unattended refuses it, whatever the state says, and names the
 # command that removes the folder alone, since the session may hold work.
@@ -1392,6 +1414,7 @@ run_test test_a_fresh_start_keeps_the_rails_whatever_the_local_state_names
 run_test test_a_going_run_missing_a_rail_file_does_not_start
 run_test test_an_unattended_seed_waits_for_the_guard_and_the_policy
 run_test test_launch_refuses_a_seed_whose_sandbox_folder_cs_spawn_refuses
+run_test test_launch_refuses_an_unattended_seed_without_a_brief
 run_test test_launch_refuses_a_seed_over_a_recorded_run
 run_test test_the_seed_preview_lists_the_runs_goal_and_tasks
 run_test test_a_guard_that_is_not_executable_stops_the_open
