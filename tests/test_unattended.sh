@@ -601,6 +601,7 @@ UNLISTED_DENIAL='Denied by the unattended run'"'"'s guard: nobody is here to app
 VERDICT_DENIAL='Denied by the unattended run'"'"'s guard: only the verifier subagent writes notes/verdict.'
 TOO_LONG_DENIAL='Denied by the unattended run'"'"'s guard: the command is longer than 16384 characters, more than it checks in time. Put long content in a file with Write, and run that file.'
 TOO_SLOW_DENIAL='Denied by the unattended run'"'"'s guard: the command took too long to check. Write the steps to a script in the worktree with Write, and run that script.'
+SUBSTITUTION_DENIAL='Denied by the unattended run'"'"'s guard: it cannot tell where a $( ) or backquote substitution in the command ends. Write the steps to a script in the worktree with Write, and run that script.'
 
 # A prompt for a command an ## Allowed commands pattern matches is approved
 # in the main agent and in a subagent, and each approval is logged with the
@@ -771,13 +772,39 @@ npm publish|npx npm publish
 npm publish|npx -y npm publish
 npm publish|env -i npm publish
 git push|GIT PUSH
+git push|git -C $(pwd) push
+git push|git -C $(git rev-parse --show-toplevel) push origin HEAD
+git push|git -C `pwd` push
+git push|git -C "$(pwd)" push
+git push|git -C $(dirname $(pwd)) push
+git push|git -C $(cd "a)b" && pwd) push
+git push|git -C $(echo \)) push
+git push|git -C $((1)) push
+gh write|gh -R $(cat repo.txt) pr merge 5
+gh write|gh pr -R `cat repo.txt` merge 5
+cs -rm|cs $(basename "$PWD") -rm
 CASES
     assert_eq "$(NEVER_DENIAL "git push")" "$(_pre_bash $'git \\\npush')" "a line continuation inside git push" || return 1
     for c in "git log --oneline push" 'git commit -m "push the fix"' "git -C repo status" "gh -R o/r pr view 5" \
         "gh run view 12" "npm test -- --grep publish" "env -i PATH=/usr/bin git status" \
-        "find . -name '*.sh' -exec shellcheck {} +" "cs base -queue list"; do
+        "find . -name '*.sh' -exec shellcheck {} +" "cs base -queue list" 'git -C $(pwd) status' \
+        'git log $(git merge-base HEAD main)..HEAD' 'echo "built at $(date)" > stamp' 'echo `date`'; do
         assert_eq "pass" "$(_pre_bash "$c")" "$c passes" || return 1
     done
+}
+
+# A substitution is one word of the command, so the never list reads past
+# one where an option takes it; one whose end the matcher cannot find, a
+# $( nested three deep or left open, or a lone backquote, is denied, since
+# the verb after it could not be found.
+test_guard_denies_a_substitution_it_cannot_close() {
+    local c
+    _guarded_run
+    for c in 'git -C $(dirname $(dirname $(pwd))) push' 'echo $(date' 'echo `date' "grep -n '\$(' lib"; do
+        assert_eq "$SUBSTITUTION_DENIAL" "$(_pre_bash "$c")" "$c" || return 1
+    done
+    assert_eq '{"event":"unattended_denied","hook":"PreToolUse","tool":"Bash","command":"grep -n '"'"'$('"'"' lib","agent_id":"","rule":"open substitution"}' \
+        "$(_last_inbox_record)" "the denial is logged" || return 1
 }
 
 # Asking about a program does not run it: command -v and type name wh
@@ -1066,6 +1093,7 @@ run_test test_guard_denies_a_prompt_for_another_tool
 run_test test_guard_never_list_beats_the_allowlist
 run_test test_guard_never_list_by_command_text
 run_test test_guard_never_list_past_options_and_wrappers
+run_test test_guard_denies_a_substitution_it_cannot_close
 run_test test_guard_denies_a_command_too_long_to_check_in_time
 run_test test_guard_lets_a_command_name_a_program_it_does_not_run
 run_test test_guard_wh_call_must_be_bare
