@@ -420,6 +420,12 @@ _rotation_decline() {
     _rotation_declined || cs_append_inside "$QDECLINED_FILE" printf '%s\n' "$SESSION_ID" || true
 }
 
+# Disarm whatever handoff is armed, at the two markers _handoff_armed reads.
+# The handoff files stay, so a handoff can be armed again.
+_handoff_disarm() {
+    rm -f "$META_DIR/private/pending-handoff" "$LOCAL/pending-handoff" 2>/dev/null || true
+}
+
 # --- CwdChanged: re-arm the maildir watch -------------------------------------
 # A cwd change REPLACES the session's dynamic watch list with whatever the
 # CwdChanged hooks collectively return — not merges — so a session that answers
@@ -1263,13 +1269,16 @@ $RUN_MODE$SCOPE"
             # Rotate: the model writes and arms a handoff naming the next task,
             # and the fresh conversation works it. cs.forced, written first,
             # is what the rotate skill reads the run as forced by, so it asks
-            # nothing: nobody is there to answer. The rotation file goes last,
-            # once the task it speaks for is the current one. When either
-            # cannot be written the conversation cannot rotate, and the
-            # context breaker is asked as it would have been.
+            # nothing: nobody is there to answer. A handoff armed by here is
+            # not this rotation's and is disarmed, so the Stop that passes
+            # does so on the handoff the skill is about to arm. The rotation
+            # file goes last, once the task it speaks for is the current one.
+            # When either cannot be written the conversation cannot rotate,
+            # and the context breaker is asked as it would have been.
             if [ "$ROTATE" = 1 ]; then
                 if cs_write_atomic "$LOCAL/cs.forced" printf '%s\n' "$SESSION_ID"; then
                     [ -z "$_first" ] || _qcurrent_write "$_first"
+                    _handoff_disarm
                     if cs_write_atomic "$QROTATION_FILE" printf '%s\n\n0\n' "$SESSION_ID"; then
                         _stop_block "cs task queue: context is at $CTX% (rotation mark $ROTATION_MARK%), so this conversation rotates before the next task ($NEWLEN remaining). Mark the previous native task completed. Run the rotate skill now; its handoff names this task as the one to continue, and carries the task text and the paragraphs after it as its next step. Do not start the task in this conversation.
 
