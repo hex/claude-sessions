@@ -758,21 +758,27 @@ CASES
 }
 
 # Asking about a program does not run it: command -v and type name wh
-# without calling it, and bash -n reads install.sh without running it. A run
-# of the same program after them is still found. Text that only names a verb
+# without calling it, and bash -n reads install.sh without running it. Only
+# bash or sh with -n as its one option passes; any other option, or a run of
+# the same program after them, is still found. Text that only names a verb
 # stays denied, as the never list fails closed.
 test_guard_lets_a_command_name_a_program_it_does_not_run() {
     local c
     _guarded_run
-    for c in "command -v wh" "command -V wh" "type wh" "bash -n install.sh" "bash -n ./install.sh" "sh -n /home/alice/cs/install.sh"; do
+    for c in "command -v wh" "command -V wh" "command -p -v wh" "type wh" "bash -n install.sh" "bash -n ./install.sh" "sh -n /home/alice/cs/install.sh"; do
         assert_eq "pass" "$(_pre_bash "$c")" "$c passes" || return 1
     done
     for c in "bash install.sh" "sh install.sh" "./install.sh" "/home/alice/cs/install.sh --force" "bash -x install.sh" \
-        "bash --norc install.sh" "bash -n install.sh && ./install.sh"; do
+        "bash --norc install.sh" "bash -n install.sh && ./install.sh" "bash -- install.sh" "sh -e -- install.sh" \
+        "bash +x install.sh" "bash -o posix install.sh" "bash -in install.sh" "bash -n -i install.sh" "zsh -4 install.sh" \
+        "zsh -N install.sh" "zsh -n install.sh"; do
         assert_eq "$(NEVER_DENIAL install.sh)" "$(_pre_bash "$c")" "$c" || return 1
     done
     for c in "command -v wh && wh eris -- make > x" "command wh eris -- make test"; do
         assert_eq "$WH_DENIAL" "$(_pre_bash "$c")" "$c" || return 1
+    done
+    for c in "command -- git push" "command -p -- git push" "command -pp git push"; do
+        assert_eq "$(NEVER_DENIAL "git push")" "$(_pre_bash "$c")" "$c" || return 1
     done
     assert_eq "$(NEVER_DENIAL "git push")" "$(_pre_bash 'echo "git push"')" "a quoted verb is still denied" || return 1
     assert_eq "$(NEVER_DENIAL "gh write")" "$(_pre_bash "gh search prs add")" "a gh read with a write verb's word is still denied" || return 1
