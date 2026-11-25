@@ -1600,7 +1600,56 @@ test_handoff_armed_before_the_rotation_does_not_pass() {
     assert_file_exists "$PRIV/handoffs/2026-01-01-continue.md" "the vault's handoff file stays" || return 1
 }
 
+# A rotation the Stop cannot put on record does not start: with the rotation
+# file unwritable nothing of it is left behind. cs.forced, written for the
+# rotate skill, no longer names the conversation, a handoff armed earlier
+# stays armed, and the drain goes on as it does under the mark.
+test_rotation_that_cannot_be_recorded_leaves_nothing_behind() {
+    _rot_session "d7w"
+    local q="$CLAUDE_SESSION_META_DIR/local" out
+    _rot_drain 80 "task one" "task two" "task three" || return 1
+    _rot_handoff "$CLAUDE_SESSION_DIR/.cs/handoffs" "$q/pending-handoff"
+    mkdir "$q/rotation"
+    out=$(_rot_stop "$ROT_A") || return 1
+    assert_output_contains "$out" "cs task queue: next task (2 remaining)" "the next task is handed out" || return 1
+    assert_output_not_contains "$out" "Run the rotate skill now" "the Stop does not ask for a rotation" || return 1
+    assert_not_exists "$q/cs.forced" "cs.forced is released" || return 1
+    assert_eq "2026-01-01-continue.md" "$(cat "$q/pending-handoff" 2>/dev/null)" "the handoff armed earlier stays armed" || return 1
+    assert_eq "0000000002-seed" "$(cat "$q/queue.current")" "the second task is current" || return 1
+    assert_eq "task one" "$(cat "$q/queue.done")" "the first task is logged done" || return 1
+}
+
+# A queue armed again while a rotation is under way starts over, and the
+# rotation ends as one given up does: cs.forced no longer names its
+# conversation and its handoff is disarmed. With no rotation under way the
+# start touches neither.
+test_armed_start_ends_a_rotation_under_way() {
+    _rot_session "d0r"
+    local q="$CLAUDE_SESSION_META_DIR/local" out
+    _rot_start "task one" "task two" "task three" || return 1
+    _rot_handoff "$CLAUDE_SESSION_DIR/.cs/handoffs" "$q/pending-handoff"
+    printf 'armed\n' > "$q/queue.state"
+    out=$(_rot_stop "$ROT_A") || return 1
+    assert_output_contains "$out" "cs task queue: starting a walk-away run" "fixture: the armed queue starts" || return 1
+    assert_not_exists "$q/rotation" "the rotation is over" || return 1
+    assert_not_exists "$q/cs.forced" "cs.forced is released" || return 1
+    assert_not_exists "$q/pending-handoff" "the rotation's handoff is disarmed" || return 1
+    assert_file_exists "$CLAUDE_SESSION_DIR/.cs/handoffs/2026-01-01-continue.md" "the handoff file stays" || return 1
+
+    _rot_session "d0n"
+    q="$CLAUDE_SESSION_META_DIR/local"
+    _arm_queue "task one" "task two"
+    _rot_handoff "$CLAUDE_SESSION_DIR/.cs/handoffs" "$q/pending-handoff"
+    printf '%s\n' "$ROT_A" > "$q/cs.forced"
+    out=$(_rot_stop "$ROT_A") || return 1
+    assert_output_contains "$out" "cs task queue: starting a walk-away run" "fixture: the armed queue starts" || return 1
+    assert_eq "2026-01-01-continue.md" "$(cat "$q/pending-handoff" 2>/dev/null)" "with no rotation, an armed handoff stays" || return 1
+    assert_eq "$ROT_A" "$(cat "$q/cs.forced" 2>/dev/null)" "with no rotation, cs.forced stays" || return 1
+}
+
 run_test test_handoff_armed_before_the_rotation_does_not_pass
+run_test test_rotation_that_cannot_be_recorded_leaves_nothing_behind
+run_test test_armed_start_ends_a_rotation_under_way
 
 # The rotation as a passed Stop leaves it, with its deadline up: the nonce in
 # the rotation file, a handoff armed, and the wake file the timer writes.
