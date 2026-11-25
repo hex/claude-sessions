@@ -411,8 +411,8 @@ _qrun_notes() {
     SCOPE="Scope: implement every behavior the task asks for, completely, and nothing beyond it. A pre-existing bug, a performance concern or behavior the task does not mention stays untouched unless the task cannot work without it; report it as a follow-up in your narrative, which outlives this run's compactions. Where the task is ambiguous, implement the reading its wording and the surrounding code most directly support, state that assumption in the narrative as well, and do not build for the other readings."
 }
 
-# True when this conversation may not rotate: the deadline wake, a failed
-# rotation or a start at or over the mark listed it.
+# True when this conversation may not rotate: the deadline wake or a failed
+# rotation listed it.
 _rotation_declined() {
     [ -f "$QDECLINED_FILE" ] && grep -qxF -- "$SESSION_ID" "$QDECLINED_FILE" 2>/dev/null
 }
@@ -1135,15 +1135,9 @@ $RUN_MODE$SCOPE"
                 # Another conversation, after a Stop that passed: the /clear
                 # came, and this Stop ends the fresh conversation's first
                 # turn, which worked the current task. The rotation is over
-                # and the drain below pops that task. A conversation that
-                # starts at or over the mark is declined first: rotating
-                # again cannot bring it under.
+                # and the drain below pops that task; at or over the mark
+                # it then rotates this conversation as it would any other.
                 rm -f "$QROTATION_FILE"
-                CTX=$(_ctx_reading)
-                _rotation_mark
-                if [ -n "$ROTATION_MARK" ] && [ -n "$CTX" ] && [ "$CTX" -ge "$ROTATION_MARK" ]; then
-                    _rotation_decline
-                fi
             elif _qreported_failed; then
                 # The model says the rotation failed.
                 _rotation_give_up

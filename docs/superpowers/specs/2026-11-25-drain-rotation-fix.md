@@ -25,7 +25,7 @@ Measured, two runs in a detached tmux pane with no client, the installed cs 2026
 | File | Contents |
 |---|---|
 | `rotation` | Present while a rotation is under way: the `session_id` that started it, the deadline nonce once a Stop has passed, and the count of Stops that ended without an armed handoff |
-| `rotation-declined` | Conversation ids that may not rotate; the deadline wake and a fresh conversation that starts at or over the mark add to it |
+| `rotation-declined` | Conversation ids that may not rotate; the deadline wake and a rotation given up add to it |
 
 The session's `$CS_FILES/wake/` is a new watched folder. Every wake file there has a unique name (`rotation-<nonce>`), because a rewritten fixed name is not known to fire `FileChanged` each time.
 
@@ -57,7 +57,7 @@ D7 comes after the pop, as the context trip does today (`stop-blocks.sh:905-917`
 
 | # | Condition | Action |
 |---|---|---|
-| R1 | `session_id` differs from the one in `rotation` | The rotation happened, and this Stop ends the fresh conversation's first turn, which worked the current task. Delete `rotation`. If context is already at or over the mark, add this `session_id` to `rotation-declined`: rotating again cannot bring it under. Then run the table above |
+| R1 | `session_id` differs from the one in `rotation` | The rotation happened, and this Stop ends the fresh conversation's first turn, which worked the current task. Delete `rotation`, then run the table above. A fresh conversation at or over the mark is not declined: D7 rotates it again after its task, and each task is still done once |
 | R2 | The failure line | The rotation failed. Add this `session_id` to `rotation-declined`, delete `rotation`, and hand out the current task again without popping it |
 | R3 | A handoff is armed | Let the Stop through. The first time, write a nonce into `rotation` and start a detached timer (`perl` and `setsid`, as the staged retire does at `stop-blocks.sh:833-841`) that writes `wake/rotation-<nonce>` after `CS_ROTATE_DEADLINE` seconds, 180 by default |
 | R4 | No handoff armed, fewer than 3 such Stops | Count it in `rotation` and block: "arm the handoff, then end your turn" |
@@ -92,7 +92,7 @@ The kick wakes the fresh conversation on the handoff (today, `stop-blocks.sh:389
 - [ ] Unit (a fake `claude` and real hooks, extending `tests/test_queue_supervision.sh`, with the inputs captured by the hand test):
   - D7 fires at the mark after the pop, and at 90% with rotation allowed; it does not fire with rotation off, `off`, `0`, or the conversation declined. D8 parks at 85% only then.
   - D2 wins over D7: a failure at the mark parks and does not rotate.
-  - R1 with a new `session_id` pops the task the fresh conversation worked, once, and declines a fresh conversation that starts over the mark.
+  - R1 with a new `session_id` pops the task the fresh conversation worked, once; a fresh conversation over the mark is not declined, and D7 fires for it.
   - R3 starts one timer for any number of Stops that pass; R4 and R5 decline after 3 Stops with no handoff.
   - W1 with a matching nonce and `session_id` resumes the drain, removes `pending-handoff` and declines the conversation; a stale nonce or another `session_id` does nothing.
   - `wake/` stays watched after a `cd`, and the folder exists before the first watch.
