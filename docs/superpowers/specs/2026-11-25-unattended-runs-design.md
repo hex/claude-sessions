@@ -2,13 +2,13 @@
 
 Date: 2026-11-25
 Status: design, awaiting go
-Grounding: a 12-seat council (`.claude/council-cache/council-1795589915.md`), a Fable read of the Claude Code 2.1.332 bundle, and three live probes run the same day. The probe results and Alex's rulings are in the session narrative, entries of 2026-11-25.
+Grounding: a 12-seat council (`.claude/council-cache/council-1795589915.md`), a Fable read of the Claude Code 2.1.332 bundle, and six rounds of live probes run the same day. The probe results and Alex's rulings are in the session narrative, entries of 2026-11-25.
 
 ## What it does
 
-You type `/unattended <goal>` in a cs session while you are still at the keyboard. Claude drafts a brief with you, shows the pending Claude Code tasks in this session's list, and you confirm which ones the run takes. cs then spawns a feature session, `<base>@<task>`, in its own worktree. That session works the goal and the confirmed tasks without asking you anything, and stops only when an independent verifier passes the brief's `## Done when` at the current `HEAD`, or when a breaker parks the run. When you come back, a mail in the base session points at `report.md`, which says what was done, what Claude decided and why, and what needs you.
+You type `/unattended <goal>` in a cs session while you are still at the keyboard. Claude drafts a brief with you, shows the pending Claude Code tasks in this session's list, and you confirm which ones the run takes. cs then spawns a feature session, `<base>@<task>`, in its own worktree. That session works the goal and the confirmed tasks without asking you anything. It stops when the brief's `## Done when` holds at the current `HEAD`, or when a breaker parks it. Either way, cs writes a report and mails the base session, so the outcome waits for you there.
 
-An unattended run never pushes, releases, merges, or sends messages. Its work stays on the feature branch until you run `/finish`.
+The run's work stays on the feature branch until you run `/finish`. The run cannot push, publish, merge, or send messages through the routes listed under "Rails". Those rails narrow what a run can do; they are not a sandbox, and the section says where they stop.
 
 ## Rulings this design carries out
 
@@ -18,19 +18,24 @@ An unattended run never pushes, releases, merges, or sends messages. Its work st
 
 ## Facts the design rests on
 
-Each fact was measured on Claude Code 2.1.332 in an isolated tmux server, under `bypassPermissions` as Alex's `claude` alias launches it, unless it says "read".
+Measured on Claude Code 2.1.332 in an isolated tmux server unless the row says "read". The eris rows replay the shape of the mutation-test command from the original screenshot: `B=$(cat …b64); … wh eris -- gtimeout … bash -lc "echo $B | base64 -d > x.mjs && node x.mjs mod; rc=\$?; rm -f x.mjs; exit \$rc"`, which raises "This shell -c script runs rm and could not be checked".
 
-| Fact | How it was settled |
+| Fact | Evidence |
 |---|---|
-| `--settings` with `permissions.denyInsteadOfPrompting: true` removes `AskUserQuestion` from the tool list. | P2, live |
-| A `PreToolUse` hook matched to `AskUserQuestion` denies it, and the model sees the reason verbatim. | P2, live |
-| A `PermissionRequest` hook fires before the dialog for the prompt "This shell -c script runs rm and could not be checked", in the main agent and in a subagent. In a subagent its input carries `agent_id` and `agent_type`. | P1, live, replaying the eris mutation command's shape |
-| That hook's `allow` runs the command with no dialog (main agent). Its `deny` shows no dialog, and the agent, subagent included, reads the hook's message verbatim. | P1, live. Allow from a subagent was not run. |
-| `--settings` hooks run beside the user's own hooks. | P1 to P3, live |
-| An always-blocking `Stop` hook is called 9 times on turns with no tool call. Claude Code then prints "A hook blocked the turn from ending 9 consecutive times—overriding and ending turn" and nothing restarts the turn. A turn with a tool call resets the count. | P3, live; the reset is read (`CLAUDE_CODE_STOP_HOOK_BLOCK_CAP`, default 8) |
-| An unanswered safety-check dialog is denied by Claude Code after about two minutes ("to avoid holding up an unattended session"). | P1, live; `autoDenyWindow` read |
-| The built-in `/goal` is a model-judged `Stop` check that `/clear` removes, so it does not survive a cs rotation. | read |
+| `--disallowedTools AskUserQuestion` removes the tool. | live (G) |
+| A `PreToolUse` hook can deny `AskUserQuestion`, and the model reads the reason verbatim. | live (P2) |
+| `permissions.denyInsteadOfPrompting` also removes `AskUserQuestion`, but it refuses the eris command before any `PermissionRequest` hook runs, so no hook can allow it. | live (P2, P4-A, P4-C) |
+| Under `bypassPermissions`, a `PermissionRequest` hook runs before the eris dialog, in the main agent and in a subagent (whose input carries `agent_id`, `agent_type`). The hook's `allow` runs it (main agent); its `deny` shows no dialog and the agent, subagent included, reads the message. | live (P1) |
+| Under `auto`, the hook's `allow` runs the eris command in the main agent. In a subagent the check refuses it with no hook event. | live (P5-E, P5-F) |
+| Under `acceptEdits`, the hook runs but its `allow` does not stop the dialog. | live (P5-D) |
+| An unanswered safety-check dialog is denied after about two minutes ("to avoid holding up an unattended session"). | live (P1); `autoDenyWindow` read |
+| `--settings` hooks run beside the user's own: each probe Stop showed "Ran 9 stop hooks", the probe hook among them. | live (P3) |
+| A `Stop` hook that always blocks is called 9 times on turns with no tool call; then Claude Code prints "A hook blocked the turn from ending 9 consecutive times—overriding and ending turn" and nothing restarts the turn. A turn with a tool call resets the count. | live (P3); the reset is read |
+| `sandbox` with `network.allowedDomains: ["registry.npmjs.org"]`, `allowUnsandboxedCommands: false` under `auto` did not block `curl https://github.com` or `git ls-remote` to GitHub, with Code Mode on and off. | live (P6); cause not found |
+| `/goal` is a model-judged `Stop` check that `/clear` removes, so it does not survive a cs rotation. | read |
 | cs's own `PermissionRequest` hook is registered for `Write|Edit` only (`install.sh.in:1026`). | read |
+
+Two consequences shape everything below. No permission mode lets a hook approve the eris command from a subagent, so the run's policy steers the model away from that shape: a multi-step remote job goes in a script file, and `wh eris -- bash run.sh` raises no check. And `denyInsteadOfPrompting` is not used, because it removes the guard's only path.
 
 ## Shape
 
@@ -42,16 +47,18 @@ All run state lives in `$CS_FILES/unattended/` of the spawned session (`.cs/loca
 |---|---|---|
 | `state` | cs, the Stop hook | One word: `running`, `verifying`, `done` or `parked` |
 | `brief.md` | `cs -spawn --unattended` | The frozen brief: the six feature headings plus `## Allowed commands` and `## Tasks` |
-| `settings.json` | `cs -spawn --unattended` | The launch settings: `denyInsteadOfPrompting` and the guard's two hook entries |
+| `settings.json` | `cs -spawn --unattended` | The launch settings: the guard's hook entries |
 | `start-sha` | `cs -spawn --unattended` | `HEAD` when the run began |
-| `progress` | the Stop hook | `<HEAD> <diff hash> <decisions.md size> <stalls>`, the no-progress reading |
+| `progress` | the Stop hook | `<HEAD> <diff hash> <decisions.md size>`, the last progress reading |
+| `stalls`, `blocks` | the Stop hook | Item stalls, and consecutive blocks without progress across the run |
 | `verify-rounds` | the Stop hook | A count, 0 to 3 |
-| `verdict` | the verifier subagent | `PASS <sha>` or `FAIL <sha>`, then one line per unmet `Done when` item |
-| `decisions.md` | the model | One entry per decision: the question, the options, the choice, the reason, and whether it can be undone |
-| `parked.md` | the model | One entry per parked item: what, why, what you would need to do |
-| `report.md` | the model, last | The return report, laid out under "The report" |
+| `checks/` | the Stop hook | One file per `Done when` command item: the command, its exit code, the output tail, the sha |
+| `verdict` | the verifier subagent | `PASS <sha>` or `FAIL <sha>`, then one line per unmet statement item |
+| `decisions.md`, `parked.md` | the model | Decisions (question, options, choice, reason, reversible or not); parked items (what, why, what unblocks it) |
+| `facts.md` | the Stop hook | The facts report, written at every transition to `done` or `parked` |
+| `report.md` | the model | The prose report, asked for after `facts.md` exists |
 
-Denials, parks and the run's lifecycle also go to the existing inbox, `notifications.jsonl`, as events `unattended_denied` (tool, command, `agent_id`), `unattended_item_parked`, `unattended_verified` and `unattended_finished`. `cs -queue log` already prints that file.
+Lifecycle and policy events also go to the existing inbox, `notifications.jsonl`: `unattended_denied` (tool, command, `agent_id`), `unattended_approved`, `unattended_item_parked`, `unattended_verified` and `unattended_finished`. `cs -queue log` prints them.
 
 ### The run's states
 
@@ -59,13 +66,13 @@ Denials, parks and the run's lifecycle also go to the existing inbox, `notificat
 graph LR
   s((spawn)) --> R[running]
   R -->|queue empty| V[verifying]
-  V -->|PASS at HEAD| D((done))
-  V -->|FAIL, gaps queued| R
+  V -->|checks pass, PASS at HEAD| D((done))
+  V -->|gaps queued| R
   R -->|run breaker| P((parked))
-  V -->|3rd FAIL| P
+  V -->|3rd failed round| P
 ```
 
-The Stop hook is the only writer of `state` after launch. It derives each step from the files that exist, so a crash at any point is resumed by the next Stop: an unreadable `state` reads as `parked`, and a `verdict` whose sha is not `HEAD` reads as missing.
+The Stop hook is the only writer of `state` after launch. It derives each step from the files that exist, so the next Stop resumes a run that crashed at any point. An unreadable `state` reads as `parked`. A `verdict` or a check file at another sha reads as missing.
 
 ## Components
 
@@ -73,128 +80,127 @@ The Stop hook is the only writer of `state` after launch. It derives each step f
 
 A skill (`skills/unattended/SKILL.md`) runs in the base session while you are present.
 
-1. It drafts the brief with you. `## Done when` holds one item per line. An item is a command whose exit code decides it, or a statement the verifier checks by reading the repo.
-2. It reads the session's Claude Code task list with `TaskList`, shows every pending task, and asks you with one multi-select `AskUserQuestion` which ones the run takes. The chosen tasks go into `## Tasks` with their ids.
-3. It proposes `## Allowed commands`: shell patterns the run may approve when Claude Code would otherwise prompt, for example `wh * -- *` for workhorse jobs. You confirm or edit the list.
-4. It runs `cs -spawn <base>@<task> --brief <file> --unattended` and tells you how to watch (`tmux attach -t cs`).
+1. It drafts the brief with you. `## Done when` holds one item per line. An item is a command whose exit code decides it, or a statement the verifier checks by reading the repo. The skill pushes for command items, because cs runs those itself.
+2. It reads the session's task list with `TaskList`, shows every pending task, and asks with one multi-select `AskUserQuestion` which ones the run takes. The chosen tasks go into `## Tasks` with their ids.
+3. It proposes `## Allowed commands`: patterns the guard may approve when Claude Code would otherwise prompt. You confirm or edit the list.
+4. It runs `cs -spawn <base>@<task> --brief <file> --unattended` and says how to watch (`tmux attach -t cs`).
 
 ### 2. `cs -spawn --unattended`: fixes the run's settings at launch
 
-`--unattended` requires `--brief` and a feature name, and refuses a brief that lacks `## Done when` items. It reuses the existing feature-brief check (`_require_feature_brief`, `lib/52-spawn.sh`). It writes the run's files, queues one item for the goal followed by one item per confirmed task, and records `state=running`.
+`--unattended` requires `--brief` and a feature name, and refuses a brief with no `## Done when` items. It extends the existing feature-brief check (`_require_feature_brief`, `lib/52-spawn.sh`). It writes the run's files, queues one item for the goal and one per confirmed task, and records `state=running`.
 
-The launch (`lib/75-launch.sh`, all three `exec` sites, the resume arm included) reads `state`. While it says `running` or `verifying`, the launch adds:
+The launch (`lib/75-launch.sh`, all three `exec` sites, the resume arm included) reads `state`. While it says `running` or `verifying`, the launch adds the flags and environment of the next section.
 
-```
---permission-mode bypassPermissions
---settings $CS_FILES/unattended/settings.json
---append-system-prompt-file <install dir>/hooks/unattended-policy.md
-```
+### 3. Rails
 
-- `bypassPermissions` matches the mode Alex runs every day and the mode P1 was measured under. Only safety checks prompt in it, and those reach the guard.
-- `settings.json` removes `AskUserQuestion` and registers the guard. The guard runs only in unattended runs, so ordinary sessions pay nothing for it.
-- `unattended-policy.md` is the scoped rule waiver, in the system prompt, where it outranks a block reason. It states the rulings above, the never list, the done marker, and where decisions and parked items go.
+Each rail names what it stops and how far it holds.
 
-### 3. `hooks/unattended-guard.sh`: one hook, two events
+| Rail | Stops | Holds until |
+|---|---|---|
+| `--permission-mode auto` | Commands the classifier judges risky reach the guard instead of running | the classifier misjudges a command |
+| `--disallowedTools AskUserQuestion` and the message-sending MCP tools (Slack, Gmail) | Questions, and messages through those tools | a message sent another way, such as `curl` to a webhook |
+| `GH_CONFIG_DIR` set to an empty directory, `GH_TOKEN` and `GITHUB_TOKEN` unset | `gh release`, `gh pr merge`, `gh pr create`, `gh api` writes | a token read from elsewhere |
+| A push URL that fails, set for the run's git through `GIT_CONFIG_COUNT` environment entries | `git push` from the worktree | a command that clears the environment |
+| `hooks/unattended-guard.sh` on `PreToolUse` (`Bash|Write|Edit`) | The never list by command text (`git push`, `gh` write verbs, `npm publish`, `sudo`, `install.sh`, `cs -rm`, `cs -update`, `cs -msg` to anyone but the spawner); writes outside the worktree and its session directory; a main-agent write to `verdict` | a command spelled to dodge the text match |
+| The same guard on `PermissionRequest` (matcher `""`) | Every prompt: allow when it matches `## Allowed commands` and nothing on the never list, deny otherwise with a message that names the reroute | a subagent's safety check, which never reaches it under `auto` |
+| `--append-system-prompt-file hooks/unattended-policy.md` | The scoped rule waiver, the never list, the done marker, the script-file rule for remote jobs, where decisions and parked items go | the model ignoring it; the rails above do not depend on it |
 
-Registered only through the run's `settings.json`.
+The guard reads `tool_input` with `jq` at the boundary and never `eval`s it. Every approval is logged and listed in the report. `## Allowed commands` is Alex's authorization: `wh * -- *` approves anything on a workhorse.
 
-- **`PreToolUse`, matcher `Bash|Write|Edit`.** It denies the never list before any permission check runs, in every mode. The never list: `git push`, `gh release`, `gh pr merge`, `gh pr create`, `npm publish`, `sudo`, `install.sh`, `cs -rm`, `cs -update`, any message send (`cs -msg` to a session other than the spawner, Slack and mail MCP tools), and writes outside the worktree and its session directory. It also denies a write to `verdict` from the main agent: only a call whose input carries `agent_id` may write it.
-- **`PermissionRequest`, matcher `""`.** It allows a call whose command matches `## Allowed commands` and nothing on the never list. It denies every other call with a message telling the agent to take another route or park the item. Each denial is logged as `unattended_denied`.
-
-The patterns are string matches over the command text, not a sandbox. `wh * -- *` lets the run execute anything on a workhorse. The list is Alex's authorization, and the report lists every command it approved. Matching runs on the parsed `tool_input`, read with `jq` at the boundary, never through `eval`.
+Claude Code's own sandbox would be the rail that holds where these stop: a network allowlist instead of text matching. P6 found that the settings tried did not block GitHub. If Fable's validation finds the setting that does (`network.strictAllowlist` is the lead), the sandbox replaces the `GIT_CONFIG` and `GH_CONFIG_DIR` rails, with `wh` and `ssh` listed in `excludedCommands`.
 
 ### 4. The drain's unattended branch: `hooks/stop-blocks.sh`
 
-The run is the existing walk-away queue with a mode file. The drain keeps its turn handling, its three breakers, its inbox and its spawned-by mail. While `state` is `running` or `verifying`, these rules change:
+The run is the existing walk-away queue with a mode file. It keeps the drain's turn handling, breakers, inbox, background-task hold, and spawned-by mail. While `state` is `running` or `verifying`:
 
 | Case | Ordinary drain | Unattended run |
 |---|---|---|
-| The turn ends without the line `cs-task-done` | The task counts as done | The hook blocks with "keep working on this item; decide, do not ask" |
-| No progress: `HEAD`, the diff hash and `decisions.md` unchanged across a blocked Stop | n/a | `stalls` +1. At 3, the item is parked and the next one starts. 3 is below Claude Code's cap of 9 blocks. |
-| `cs-task-failed`, or the failures breaker (5) | The run parks | The item is parked, logged, and the next one starts |
-| Context breaker (85%) | The run parks | Unchanged. The forced rotation at 80% (`CS_ROTATE_FORCE_CTX`) normally runs first, and `state` survives `/clear`. |
-| Five-hour breaker (85%) | The run parks | Unchanged: the run parks, and the report says to re-arm it with `cs -queue start` |
-| The queue empties | "all tasks complete" | `state=verifying`; the hook blocks with the verifier dispatch (below) |
+| The turn ends without the line `cs-task-done` | The task counts as done | Block: keep working on this item; decide, do not ask |
+| A blocked Stop with `HEAD`, the diff hash and `decisions.md` unchanged | n/a | `stalls` +1 and `blocks` +1. 3 stalls park the item. 6 `blocks` park the run, below Claude Code's override at 9. A Stop with progress resets both. |
+| `cs-task-failed`, or 5 tool failures | The run parks | The item is parked and the next one starts |
+| Context 85% | The run parks | Unchanged; the forced rotation at 80% (`CS_ROTATE_FORCE_CTX`) normally runs first, and `state` survives `/clear` |
+| Five-hour window 85% | The run parks | Unchanged |
+| A background agent still runs | The Stop pops nothing | Unchanged; this is what lets the verifier run in the background |
+| The queue empties | "all tasks complete" | `state=verifying` and the verify stage starts |
 
-**The verifier.** The block tells the model to dispatch one foreground subagent whose prompt is `brief.md`'s `## Goal` and `## Done when` plus fixed instructions: run each command item, read the repo for each statement item, change nothing, and write `verdict`. On the next Stop the hook reads `verdict`.
-- `PASS` at `HEAD`: `state=done`.
-- `FAIL` at `HEAD`: each gap line is queued as a new item, `verify-rounds` +1, and `state=running`. A third `FAIL` parks the run.
-- A missing verdict, or one at another sha: block once more, then count it as a stall.
+**The verify stage.**
+1. The hook starts each `Done when` command item detached, the way the staged retire uses `retire-runs/`, and writes its result to `checks/` with `HEAD`'s sha. These results are cs's, not the model's.
+2. For statement items, the hook blocks and asks the model to dispatch one subagent whose prompt is `brief.md`'s `## Goal` and the statement items, with fixed instructions to change nothing and to write `verdict`. The guard refuses a `verdict` write that carries no `agent_id`. That check reads one field. It does not stop a determined main agent, so the report calls statement verdicts model-attested.
+3. On a later Stop, all checks at `HEAD` exited 0 and `verdict` says `PASS` at `HEAD`: `state=done`. Otherwise each failed check and each gap line is queued as an item, `verify-rounds` +1, and `state=running`. The third failed round parks the run.
 
-**The end.** On `done` or `parked`, the hook blocks once more and asks for `report.md`. Then it sends the existing spawned-by mail to the base session with the outcome and the report's path, and appends `unattended_finished`.
+**The end.** At every transition to `done` or `parked`, the hook writes `facts.md` and sends the spawned-by mail before it asks the model for anything. A run that parks on the five-hour window, or one Claude Code ends at the block cap, still leaves both. The hook then blocks once to ask for `report.md`.
 
-### 5. The report
+### 5. The reports
 
-`report.md` has fixed sections, named in the final block reason and in `unattended-policy.md`:
+`facts.md`, written by the hook from files alone:
+1. Outcome, `done` or `parked`, and the breaker or check that decided it.
+2. The branch, and the commits since `start-sha`.
+3. Each `Done when` item: the check's exit code and sha, or the verdict line.
+4. Every denied and every approved command, from the inbox.
+5. Each base task id with the item's end state.
 
-1. **Outcome:** done or parked, and why.
-2. **What changed:** the branch, and the commits since `start-sha`.
-3. **Done when:** each item with its evidence, a command with its exit code or a file and line.
-4. **Decisions:** a pointer to `decisions.md`, with the ones that cannot be undone listed in full.
-5. **Needs you:** every parked item and every denied command, each with the one action that unblocks it.
-6. **Tasks:** each base task id, marked done, parked or not started.
-7. **Approved commands:** every command the allowlist approved.
+`report.md`, written by the model: the decisions that cannot be undone, each parked item with the one action that unblocks it, and what is left.
 
-The base session's mail wake delivers the spawned-by mail. Its text asks the base conversation to mark the base tasks the report lists as done, the reconcile step a rotation already uses.
+The mail carries the outcome and both paths. The base session's mail wake delivers it, and its text asks the base conversation to mark the listed base tasks done, the reconcile step a rotation already uses.
 
-## Breakers, all in one place
+## Breakers
 
 | Breaker | Trips at | Action |
 |---|---|---|
 | Item failures | 5 tool failures, or `cs-task-failed` | Park the item |
-| No progress | 3 blocked Stops with nothing changed | Park the item |
-| Verify rounds | 3rd `FAIL` | Park the run |
-| Context | 85% | Park the run (rotation at 80% normally runs first) |
+| Item stalls | 3 blocked Stops with no progress | Park the item |
+| Run blocks | 6 consecutive blocks with no progress | Park the run |
+| Verify rounds | 3rd failed round | Park the run |
+| Context | 85% | Park the run |
 | Five-hour window | 85% | Park the run |
-| Unanswered safety dialog | about 2 minutes | Claude Code denies it; the guard should have answered first |
 
 ## Not in v1
 
-- A mode switched on inside a running session. Settings that hold only at launch decide this.
-- Answering `AskUserQuestion` through `updatedInput`. Unverified, and filling in answers would fake your consent.
-- Permission mode `auto`. Unmeasured for the `rm` safety check; it can deny before `PermissionRequest` fires, which would remove the allowlist's only path.
-- A watcher outside Claude Code. The guard answers every prompt, and Claude Code's two-minute auto-deny backs it up.
-- More than one unattended run from one base at the same time.
-- A status line or tab title for the run. Those surfaces need consent.
+- A mode switched on inside a running session; settings that hold only at launch decide this.
+- Answering `AskUserQuestion` through `updatedInput`: unverified, and filling in answers would fake your consent.
+- `denyInsteadOfPrompting`: it refuses the commands the guard exists to allow.
+- A watcher outside Claude Code: the guard answers every prompt that reaches it, and Claude Code's two-minute auto-deny covers the rest.
+- More than one unattended run from one base at a time.
+- A status line or tab title for the run; those surfaces need consent.
 
 ## Delivery
 
-Three PRs, landed in order. Each branches from the one before it.
+Three PRs, landed in order, each branching from the one before. Each gate runs on ghost.
 
-### PR 1: launch and guard
+### PR 1: launch, rails and guard
 
 - [ ] Depends on: nothing
-- [ ] Files: `lib/52-spawn.sh`, `lib/75-launch.sh`, `hooks/unattended-guard.sh`, `hooks/unattended-policy.md`, `build.sh` (deploy the two files), `install.sh.in`
-- [ ] Change: `cs -spawn --unattended` writes the run's files and the queue; the launch adds the three flags; the guard enforces the never list and the allowlist.
-- [ ] Result: a spawned run shows no `AskUserQuestion`, runs an allowlisted `wh` command that would prompt, and is denied a `git push` and an unlisted prompt, each logged.
-- [ ] Unit: a test suite under `tests/` driving `unattended-guard.sh` with captured `PermissionRequest` and `PreToolUse` inputs (P1's captured input as the fixture): allow, deny, never list over allowlist, `verdict` write with and without `agent_id`.
-- [ ] Live: the P1 kit (`probe-bin/` in the session scratchpad) in a spawned run, the eris command shape with a local `wh` stand-in on a `PATH` the Bash tool keeps. Pass: the command runs once with no dialog, `git push` is denied with the guard's message, and `notifications.jsonl` holds both events.
-- [ ] Perf: none. The guard runs only in unattended runs.
-- [ ] Gate: ghost `run_all`, plus `lint_shell` and bash 3.2.
+- [ ] Files: `lib/52-spawn.sh`, `lib/75-launch.sh`, `hooks/unattended-guard.sh`, `hooks/unattended-policy.md`, `build.sh`, `install.sh.in`
+- [ ] Change: `cs -spawn --unattended` writes the run's files and the queue; the launch adds the rails; the guard enforces the never list and the allowlist.
+- [ ] Result: a spawned run has no `AskUserQuestion`; an allowlisted command that prompts runs in the main agent; `git push` and `gh pr create` fail; an unlisted prompt is denied; each is logged.
+- [ ] Unit: a suite driving `unattended-guard.sh` with raw `PermissionRequest` and `PreToolUse` inputs captured from Claude Code (P4 saved two in the session scratchpad; PR 1 recaptures them into `tests/fixtures/`): allow, deny, the never list over the allowlist, a `verdict` write with and without `agent_id`.
+- [ ] Live: the probe kit in a spawned run, `wh` stubbed by absolute path. Pass: the main-agent eris command runs once with no dialog; the subagent's is refused and the model reroutes through a script file; `git push` and `gh pr create` fail; `notifications.jsonl` holds every event.
+- [ ] Perf: the guard's added time per `Bash` call, against a run without it. It fails past 100 ms at the median.
+- [ ] Gate: `run_all`, `lint_shell`, bash 3.2.
 
 ### PR 2: the drain's unattended branch
 
 - [ ] Depends on: PR 1
-- [ ] Files: `hooks/stop-blocks.sh`, `lib/55-queue.sh` (log event names)
-- [ ] Change: the done marker, the stall counter, item parking, the verify stage with the sha check, and the final report and mail.
-- [ ] Result: a toy goal in a scratch repo reaches `done` after one `FAIL` round, and `report.md` has all seven sections.
-- [ ] Unit: extend `tests/test_queue_supervision.sh` (a fake `claude` and real hooks): no marker re-blocks; 3 stalls park the item and start the next; `FAIL` queues the gaps; a `PASS` at a stale sha does not end the run; a third `FAIL` parks; an unreadable `state` reads as parked.
-- [ ] Live: one real run on haiku in a scratch repo with a two-line `Done when` (a test that must pass and a file that must exist), the first deliberately unmet. Pass: `state` ends `done`, `verify-rounds` is 1, and the base session gets the mail.
+- [ ] Files: `hooks/stop-blocks.sh`, `lib/55-queue.sh`
+- [ ] Change: the done marker, the stall and block counters, item parking, the verify stage with cs-run checks, `facts.md` and the mail at each transition.
+- [ ] Result: a toy goal in a scratch repo reaches `done` after one failed round, with `facts.md` and `report.md` present.
+- [ ] Unit: extend `tests/test_queue_supervision.sh` (a fake `claude` and real hooks): no marker re-blocks; 3 stalls park the item; 6 blocks park the run and write `facts.md` and the mail before any model turn; a failed check queues a gap; a `PASS` at a stale sha does not end the run; an unreadable `state` reads as parked.
+- [ ] Live 1: one real run on haiku with a two-item `Done when` (a test that must pass, a file that must exist), the first unmet at start. Pass: `state` ends `done`, `verify-rounds` is 1, the base gets the mail.
+- [ ] Live 2: the same run with `CS_ROTATE_FORCE_CTX` set low enough to rotate mid-run. Pass: the run survives the `/clear` and still ends `done`.
 - [ ] Perf: the Stop hook's added time on an ordinary drain Stop, against trunk. It fails past 50 ms.
-- [ ] Gate: ghost `run_all`.
+- [ ] Gate: `run_all`.
 
-### PR 3: the skill, the reconcile, and the docs
+### PR 3: the skill, the reconcile and the docs
 
 - [ ] Depends on: PR 2
 - [ ] Files: `skills/unattended/SKILL.md`, `docs/hooks.md`, `docs/commands.md`, `README.md`, `CHANGELOG.md`
-- [ ] Change: `/unattended` drafts the brief, confirms tasks and the allowlist, and spawns. The spawned-by mail asks the base to reconcile its task list.
-- [ ] Result: from a base session holding two pending tasks, `/unattended` asks once, then spawns a run that takes the confirmed task only.
+- [ ] Change: `/unattended` drafts the brief, confirms the tasks and the allowlist, and spawns; the spawned-by mail asks the base to reconcile its task list.
+- [ ] Result: from a base holding two pending tasks, `/unattended` asks once, then spawns a run that takes only the confirmed task.
 - [ ] Unit: `tests/test_docs.sh` for the new flag and skill.
-- [ ] Live: Alex runs `/unattended` once on a real small goal and walks away. This PR waits for his review before merge.
-- [ ] Gate: ghost `run_all`.
+- [ ] Live: Alex runs `/unattended` once on a real small goal and walks away. This PR waits for his review.
+- [ ] Gate: `run_all`.
 
-## Open questions
+## Decisions for Alex
 
-1. Is `bypassPermissions` the right mode for runs? It is what you use daily and what P1 measured. `auto` adds the classifier, but may deny the eris command before the allowlist sees it.
-2. Does `denyInsteadOfPrompting` deny a safety-check prompt itself? The guard answers those either way. The answer only decides whether the setting is a backstop for them.
-3. Does a `PermissionRequest` `allow` from a subagent pass the `rm` check? Deny was measured from a subagent, allow from the main agent. PR 1's live check covers it.
+1. **Permission mode: `auto` (recommended) or `bypassPermissions`.** `auto` adds the classifier in front of every risky command, and the guard can still approve the eris command in the main agent. `bypassPermissions` is what you run daily and lets the guard see a subagent's safety check, but nothing stands between the model and a risky command except the text rails. Neither lets a subagent run the eris shape; the script-file rule covers that.
+2. **Sandbox: adopt it if validation finds a working network allowlist.** It is the only rail here that is not text matching.
