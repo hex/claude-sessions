@@ -1644,6 +1644,17 @@ test_rotation_ended_without_a_clear_releases_cs_forced() {
     assert_eq "2" "$rc" "fixture: the deadline wakes the conversation" || return 1
     assert_not_exists "$q/cs.forced" "the deadline releases cs.forced" || return 1
 
+    # With no cs.forced to read, the wake's stderr is still the wake alone.
+    _rot_session "fn"
+    q="$CLAUDE_SESSION_META_DIR/local"
+    _rot_deadline 0123abcd 0123abcd || return 1
+    rm -f "$q/cs.forced"
+    rc=0; err=$(_rot_wake "$ROT_A" rotation-0123abcd) || rc=$?
+    assert_eq "2" "$rc" "fixture: the deadline wakes the conversation" || return 1
+    assert_eq "cs task queue: the rotation did not run, as no /clear came before its deadline, so the run goes on in this conversation. Do this task now (2 remaining), then end your turn. If you cannot complete a task, put a line reading exactly cs-task-failed in your final message: the run then stops with that task still queued instead of recording it done." \
+        "$(printf '%s\n' "$err" | sed -n 1p)" "the wake's first line is the wake's own" || return 1
+    assert_eq "0" "$(printf '%s\n' "$err" | grep -c 'cs\.forced')" "nothing about cs.forced reaches the wake" || return 1
+
     _rot_session "fo"
     q="$CLAUDE_SESSION_META_DIR/local"
     _rot_start "task one" "task two" "task three" || return 1
