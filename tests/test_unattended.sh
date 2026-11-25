@@ -662,6 +662,7 @@ cs -msg|cs --quiet base -msg hi
 npm publish|npx npm publish
 npm publish|npx -y npm publish
 npm publish|env -i npm publish
+git push|GIT PUSH
 CASES
     assert_eq "$(NEVER_DENIAL "git push")" "$(_pre_bash $'git \\\npush')" "a line continuation inside git push" || return 1
     for c in "git log --oneline push" 'git commit -m "push the fix"' "git -C repo status" "gh -R o/r pr view 5" \

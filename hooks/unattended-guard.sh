@@ -136,19 +136,37 @@ IFS=$'\037' read -r -d '' TOOL AGENT CMD FILE_PATH _end < <(jq -j '
 
 # --- Bash: the never list and the bare-wh rule ---
 
-# Where a command starts: the start, a line break, a control operator, an
-# opening ( { or backquote, a quote (a command handed to bash -c), or the --
-# before wh's command (wh, its host, --), never another --, which only ends a
-# program's options; then any wrappers that run the command after them
-# (an assignment, env, nice, caffeinate, a timeout and their options); then
-# a path to the program.
-_start="(^|[${_nl};&|({!\`\"']|wh([[:space:]]+[^[:space:]]+)?[[:space:]]+--[[:space:]])[[:space:]]*"
-_wrap='(([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|env|command|exec|nohup|time|nice|caffeinate|g?timeout|xargs|then|do|else|if|while|until|!|-[^[:space:]]+|[0-9][0-9.]*[smhd]?)[[:space:]]+)*'
+# The never list fails closed: a command whose text could run a listed verb
+# is denied, at the cost of one rerouted command when the words were only
+# text. Its rules are regular expressions over the command, built from these
+# parts. A word: quoted strings, the & of a redirect (2>&1), and any other
+# character up to a blank or a control operator. An argument: a word that
+# does not start with -. An option: a word that does, with the one argument
+# it may take, so a verb is found past the options before it.
+_q="(\"[^\"]*\"|'[^']*')"
+_c="[^[:space:];&|()\"'\`]"
+_w="(${_q}|[<>]&|${_c})+"
+_arg="(${_q}|[^-[:space:];&|()\"'\`])(${_q}|[<>]&|${_c})*"
+_opt="-(${_q}|[<>]&|${_c})*([[:space:]]+${_arg})?"
+# Where a command starts: the start, a line break, a control operator, a
+# bracket (a subshell, a group, a case arm), a backquote, a quote (a command
+# handed to bash -c), find's -exec and its kin, or the -- before wh's command
+# (wh, its host, --), never another --, which only ends a program's options.
+# Then what runs the command after it: an assignment, a redirect, a shell
+# keyword, or a program that runs the words after its own (env, nice, a
+# timeout, xargs, ssh, npx, eval and their kin), with any words of its own.
+# Then a path to the program.
+_start="(^|[${_nl};&|(){}!\`\"']|[[:space:]]-(exec|execdir|ok|okdir)[[:space:]]|wh([[:space:]]+[^[:space:]]+)?[[:space:]]+--[[:space:]])[[:space:]]*"
+_runner="([^[:space:]]*/)?(env|command|builtin|exec|eval|nohup|time|nice|caffeinate|g?timeout|stdbuf|xargs|ssh|npx|bunx)([[:space:]]+${_w})*"
+_wrap="(([A-Za-z_][A-Za-z0-9_]*=(${_w})?|[0-9]*&?[<>]+&?[[:space:]]*${_w}|then|do|else|elif|if|while|until|${_runner})[[:space:]]+)*"
 _at="${_start}${_wrap}([^[:space:]]*/)?"
 _word_end='([^[:alnum:]_-]|$)'
+# A verb as a word of its own, bare or quoted, in _V.
+_verb() { _V="(\"$1\"|'$1'|$1)${_word_end}"; }
 _gh_verbs='(create|merge|close|reopen|edit|delete|comment|review|ready|lock|unlock|pin|unpin|transfer|archive|unarchive|rename|fork|sync|upload|set|add|remove|enable|disable|run|rerun|cancel|revert|develop|update-branch)'
-_gh_api="${_at}gh[[:space:]]+api([[:space:]][^;&|${_nl}]*)?[[:space:]]"
-_cs="${_at}cs([[:space:]]+[^-[:space:]][^[:space:]]*)?[[:space:]]+"
+_gh="${_at}gh([[:space:]]+${_opt})*[[:space:]]+"
+_gh_api="${_gh}api([[:space:]]+${_w})*[[:space:]]+"
+_cs="${_at}cs([[:space:]]+${_w})*[[:space:]]+"
 
 # The never list, by command text: what the run must not do with nobody to
 # approve it, wherever the command runs, wh's host included. Each rule's name
@@ -165,18 +183,22 @@ NEVER_NAMES=(
     "cs -update"
     "cs -msg"
 )
-NEVER_RULES=(
-    "${_at}git([[:space:]]+(-[Cc][[:space:]]+[^[:space:]]+|--(git-dir|work-tree|namespace|exec-path|config-env)[[:space:]]+[^[:space:]]+|-[^[:space:]]+))*[[:space:]]+push${_word_end}"
-    "${_at}gh[[:space:]]+[a-z][a-z-]*([[:space:]]+[a-z][a-z-]*)?[[:space:]]+${_gh_verbs}${_word_end}"
-    "${_gh_api}(-X[[:space:]]*|--method[[:space:]=]+)[\"']?(POST|PUT|PATCH|DELETE|post|put|patch|delete)"
-    "${_gh_api}(-[fF]|--field|--raw-field|--input)"
-    "${_at}(npm|pnpm|yarn([[:space:]]+npm)?)([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*[[:space:]]+publish${_word_end}"
-    "${_at}sudo([[:space:]]|$)"
-    "${_at}((bash|sh|zsh|source|\.)([[:space:]]+-[^[:space:]]+)*[[:space:]]+)?([^[:space:]]*/)?install\.sh([^[:alnum:]_.-]|$)"
-    "${_cs}-(rm|remove)${_word_end}"
-    "${_cs}-update${_word_end}"
-    "${_cs}-msg${_word_end}"
-)
+_verb push
+NEVER_RULES=("${_at}git([[:space:]]+${_opt})*[[:space:]]+(subtree([[:space:]]+${_w})*[[:space:]]+)?${_V}")
+_verb "$_gh_verbs"
+NEVER_RULES+=("${_gh}${_arg}([[:space:]]+${_opt})*([[:space:]]+${_arg}([[:space:]]+${_opt})*)?[[:space:]]+${_V}")
+NEVER_RULES+=("${_gh_api}(-X|--method)[[:space:]=]*[\"']?(POST|PUT|PATCH|DELETE)")
+NEVER_RULES+=("${_gh_api}(-[fF]|--field|--raw-field|--input)")
+_verb publish
+NEVER_RULES+=("${_at}(npm|pnpm|yarn([[:space:]]+npm)?)([[:space:]]+${_opt})*[[:space:]]+${_V}")
+NEVER_RULES+=("${_at}sudo([[:space:]]|$)")
+NEVER_RULES+=("${_at}((bash|sh|zsh|source|\.)([[:space:]]+-[^[:space:]]+)*[[:space:]]+)?([^[:space:]]*/)?install\.sh([^[:alnum:]_.-]|$)")
+_verb '-(rm|remove)'
+NEVER_RULES+=("${_cs}${_V}")
+_verb -update
+NEVER_RULES+=("${_cs}${_V}")
+_verb -msg
+NEVER_RULES+=("${_cs}${_V}")
 
 # A wh call anywhere in the command, and the one shape that leaves the
 # sandbox (excludedCommands "wh *"): the whole command, trimmed, is wh, an
@@ -190,14 +212,23 @@ _never_message() {  # rule
     printf '%s: "%s" is on the run'"'"'s never list. Nobody is here to approve it, so leave it for the report in .cs/local/unattended/notes/parked.md. If the words are text in a message or a pattern, pass that text from a file instead.' "$GUARD" "$1"
 }
 
+# The never list is matched on the command as written and as the shell
+# reads it once each backslash-newline is removed, so a verb split by a line
+# continuation is still found; and without regard to case, as the Mac finds
+# GIT on its PATH.
+_bsnl="\\$_nl"
 _check_bash() {
-    local i=0 trimmed
+    local i=0 trimmed joined
+    joined="${CMD//"$_bsnl"/}"
+    shopt -s nocasematch
     while [ "$i" -lt "${#NEVER_RULES[@]}" ]; do
-        if [[ $CMD =~ ${NEVER_RULES[$i]} ]]; then
+        if [[ $CMD =~ ${NEVER_RULES[$i]} ]] || [[ $joined =~ ${NEVER_RULES[$i]} ]]; then
+            shopt -u nocasematch
             _deny "$(_never_message "${NEVER_NAMES[$i]}")" "never: ${NEVER_NAMES[$i]}"
         fi
         i=$((i + 1))
     done
+    shopt -u nocasematch
     if [[ $CMD =~ $WH_CALL ]]; then
         trimmed="${CMD#"${CMD%%[![:space:]]*}"}"
         trimmed="${trimmed%"${trimmed##*[![:space:]]}"}"
