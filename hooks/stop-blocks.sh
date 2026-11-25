@@ -763,6 +763,13 @@ _rotation_declined() {
     [ -f "$QDECLINED_FILE" ] && grep -qxF -- "$SESSION_ID" "$QDECLINED_FILE" 2>/dev/null
 }
 
+# List this conversation as one that may not rotate. Best-effort: unlisted,
+# it is asked to rotate once more at its next Stop over the mark.
+_rotation_decline() {
+    [ -n "$SESSION_ID" ] || return 0
+    _rotation_declined || cs_append_inside "$QDECLINED_FILE" printf '%s\n' "$SESSION_ID" || true
+}
+
 # The line the model ends its final message with when it could not complete a
 # task. A line of output rather than a file: an unattended drain cannot answer
 # the permission prompt a write under .cs/ raises. The line comes from the
@@ -952,6 +959,27 @@ $RUN_MODE$SCOPE"
                 exit 0
                 ;;
         esac
+        # A rotation under way. Read before the breakers, the idle write and
+        # the pop: a Stop of the conversation that is rotating ends no task,
+        # so nothing below may count it as one.
+        if [ -f "$QROTATION_FILE" ]; then
+            ROT_ID=""; ROT_NONCE=""; ROT_STOPS=""
+            { IFS= read -r ROT_ID; IFS= read -r ROT_NONCE; IFS= read -r ROT_STOPS; } \
+                < "$QROTATION_FILE" 2>/dev/null || true
+            if [ -n "$SESSION_ID" ] && [ "$SESSION_ID" != "$ROT_ID" ]; then
+                # Another conversation: the /clear came, and this Stop ends
+                # the fresh conversation's first turn, which worked the
+                # current task. The rotation is over and the drain below pops
+                # that task. A conversation that starts at or over the mark is
+                # declined first: rotating again cannot bring it under.
+                rm -f "$QROTATION_FILE"
+                CTX=$(_ctx_reading)
+                _rotation_mark
+                if [ -n "$ROTATION_MARK" ] && [ -n "$CTX" ] && [ "$CTX" -ge "$ROTATION_MARK" ]; then
+                    _rotation_decline
+                fi
+            fi
+        fi
         # The breakers run before the task that just ended is popped, the last
         # task included. Tool failures past the threshold, or the model's own
         # failure line, mean that task did not succeed: it stays first in the
