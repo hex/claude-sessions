@@ -1542,7 +1542,7 @@ CS_PAYLOAD_SHA256=(
     "293b6da5250820f2247d1ba122cf4c732f0e987bc80cb8e7fe3500917d4f373f  hooks/wrap-sweep.md"
     "0d304935cf53b79ffa4fe35b1dc2eb7d64952f40f4bb632f642c494760e7ab9c  hooks/wrap-summary.md"
     "2730eefe513332d7ebdb181ddc349c58af2f3486cb986eb6acc44b664581915d  hooks/unattended-guard.sh"
-    "5897fd74d86a3aa6913393dcc33b0666b551c9a015adf0510b5102d2ba709ff9  hooks/unattended-policy.md"
+    "ae5bbdcc2320d346ac1bcd9bf335625945e53c4029986302c9868c2e80e3cdcf  hooks/unattended-policy.md"
     "619d56883163017efe3ca807461e11f9a9450ca6bfff941d6c916fa3c9797d94  hooks/session-start.sh"
     "9cb8108b4382926d91929703a73cfa07304de0e0f6f8fcc01004010d8cac1fd8  hooks/autosave-commits.sh"
     "23702d7e7baeae68069f2c16894fc2627b2a2fb58311a8f89b6bf667799ad8ac  hooks/stop-blocks.sh"

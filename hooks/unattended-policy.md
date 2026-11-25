@@ -18,7 +18,7 @@ Do not do these, whatever the brief allows: `git push`, `gh` commands that write
 
 ## Workhorses
 
-A `wh` call reaches a workhorse only as one `wh <host> -- <command>`, with nothing before `wh`, that a pattern under the brief's `## Allowed commands` matches whole. A `*` in a pattern stands for text with no quote, `$`, backslash, `; & | < > ( )` or line break. For anything more, write the steps to a script in the worktree and run `wh <host> -- bash <script>` if a pattern allows that; if none does, park the job.
+A `wh` call reaches a workhorse only as the whole command `wh <host> -- <command>`, with nothing before `wh`, that a pattern under the brief's `## Allowed commands` matches whole. A `*` in a pattern stands for text with no quote, `$`, backslash, `; & | < > ( )` or line break. The guard denies any other command that holds the word `wh`, one that only mentions it (a grep, a commit message) included: put such text in a file. `command -v wh`, `type wh` and `which wh` alone pass. For anything more, write the steps to a script in the worktree and run `wh <host> -- bash <script>` if a pattern allows that; if none does, park the job.
 
 ## The guard and the sandbox
 
