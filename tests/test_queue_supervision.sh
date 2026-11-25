@@ -1464,7 +1464,7 @@ _rot_wake() {  # conversation id, wake file name, [event, default add]
     jq -c --arg id "$1" --arg dir "$CLAUDE_SESSION_DIR" \
         --arg p "$CLAUDE_SESSION_META_DIR/local/wake/$2" --arg e "${3:-add}" \
         '.session_id = $id | .cwd = $dir | .file_path = $p | .event = $e' \
-        "$SCRIPT_DIR/fixtures/rotation/filechanged-kick-add.json" | bash "$HOOKS_DIR/stop-blocks.sh" 2>&1 >/dev/null
+        "$SCRIPT_DIR/fixtures/rotation/filechanged-kick-add.json" | { bash "$HOOKS_DIR/stop-blocks.sh" >/dev/null; } 2>&1
 }
 
 # The deadline came and the conversation is the one that was rotating: the
@@ -1598,7 +1598,7 @@ test_deadline_wake_in_a_vault_disarms_both_markers() {
     : > "$PRIV/wake/rotation-0123abcd"
     err=$(jq -c --arg id "$ROT_A" --arg dir "$CLAUDE_SESSION_DIR" --arg p "$PRIV/wake/rotation-0123abcd" \
         '.session_id = $id | .cwd = $dir | .file_path = $p | .event = "add"' \
-        "$SCRIPT_DIR/fixtures/rotation/filechanged-kick-add.json" | bash "$HOOKS_DIR/stop-blocks.sh" 2>&1 >/dev/null) || rc=$?
+        "$SCRIPT_DIR/fixtures/rotation/filechanged-kick-add.json" | { bash "$HOOKS_DIR/stop-blocks.sh" >/dev/null; } 2>&1) || rc=$?
     assert_eq "2" "$rc" "the deadline wakes the conversation" || return 1
     assert_output_contains "$err" "task two" "the wake carries the current task" || return 1
     assert_not_exists "$PRIV/pending-handoff" "the vault's marker is removed" || return 1

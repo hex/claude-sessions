@@ -1120,7 +1120,7 @@ test_kick_wake_past_a_linked_out_queue_carries_only_the_wake() {
     t=$(cd "$TEST_TMPDIR" && pwd -P); o="$t/outside"
     _kick() {
         jq -nc --arg p "$kick/rotation.kick" '{hook_event_name: "FileChanged", file_path: $p, event: "add"}' \
-            | CS_LEAD_PID=$$ CLAUDE_PID=$$ bash "$HOOKS_DIR/stop-blocks.sh" 2>&1 >/dev/null
+            | { CS_LEAD_PID=$$ CLAUDE_PID=$$ bash "$HOOKS_DIR/stop-blocks.sh" >/dev/null; } 2>&1
     }
     mkdir -p "$kick"
     : > "$kick/rotation.kick"
