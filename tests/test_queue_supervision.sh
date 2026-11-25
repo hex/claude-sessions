@@ -1107,4 +1107,133 @@ test_rotation_failure_line_hands_the_task_out_again() {
 
 run_test test_rotation_stops_without_a_handoff_decline_at_the_third
 run_test test_rotation_failure_line_hands_the_task_out_again
+
+# A handoff as the rotate skill leaves it: the file in the store, and the
+# marker naming it.
+_rot_handoff() {  # store dir, marker file, [status, default unconsumed], [marker text]
+    local name="2026-01-01-continue.md"
+    mkdir -p "$1" "${2%/*}"
+    printf -- '---\nstatus: %s\n---\nContinue with task two.\n' "${3:-unconsumed}" > "$1/$name"
+    printf '%s\n' "${4:-$name}" > "$2"
+}
+
+_rot_timers() {  # nonce -> how many deadline timers carry it
+    pgrep -f "rotation-$1" 2>/dev/null | wc -l | tr -d '[:space:]'
+}
+
+# With a handoff armed the Stop passes, so the turn completes and the cs mod
+# counts down to the /clear. The answer is the hook's own approve: unread mail
+# is waiting, and a Stop left to fall through would block on it. Any number of
+# passing Stops start one deadline timer between them.
+test_armed_handoff_passes_the_stop_and_starts_one_timer() {
+    _rot_session "r3"
+    local q="$CLAUDE_SESSION_META_DIR/local" out nonce waited=0
+    _rot_start "task one" "task two" "task three" || return 1
+    printf '90\n' > "$q/context-pct"
+    mkdir -p "$q/mail/new"
+    printf '{"from":"bob","kind":"note","body":"hello"}\n' > "$q/mail/new/1700000000.1.json"
+    _rot_handoff "$CLAUDE_SESSION_DIR/.cs/handoffs" "$q/pending-handoff"
+    out=$(CS_ROTATE_DEADLINE=3 _rot_stop "$ROT_A") || return 1
+    assert_eq '{"decision": "approve"}' "$out" "the Stop passes with the hook's own approve" || return 1
+    nonce=$(_rot_line 2)
+    case "$nonce" in
+        ''|*[!0-9a-f]*) echo "  FAIL: the first passing Stop writes a hex nonce (got '$nonce')"; return 1 ;;
+    esac
+    assert_eq "$ROT_A" "$(_rot_line 1)" "the rotation still names the conversation" || return 1
+    assert_dir "$q/wake" "the wake folder exists" || return 1
+    out=$(CS_ROTATE_DEADLINE=3 _rot_stop "$ROT_A") || return 1
+    assert_eq '{"decision": "approve"}' "$out" "a later Stop passes too" || return 1
+    assert_eq "$nonce" "$(_rot_line 2)" "the nonce is the first Stop's" || return 1
+    assert_eq "1" "$(_rot_timers "$nonce")" "two passing Stops, one timer" || return 1
+    assert_not_exists "$q/wake/rotation-$nonce" "no wake before the deadline" || return 1
+    assert_eq "draining" "$(cat "$q/queue.state")" "nothing parks" || return 1
+    assert_eq "2" "$(_qlen)" "nothing is popped" || return 1
+    assert_eq "task one" "$(cat "$q/queue.done")" "nothing more is logged done" || return 1
+    while [ ! -e "$q/wake/rotation-$nonce" ] && [ "$waited" -lt 40 ]; do
+        sleep 0.25
+        waited=$((waited + 1))
+    done
+    assert_exists "$q/wake/rotation-$nonce" "the deadline writes the wake file" || return 1
+    waited=0
+    while [ "$(_rot_timers "$nonce")" != 0 ] && [ "$waited" -lt 20 ]; do
+        sleep 0.25
+        waited=$((waited + 1))
+    done
+    assert_eq "0" "$(_rot_timers "$nonce")" "no timer outlives its deadline" || return 1
+    assert_eq "rotation-$nonce" "$(ls -A "$q/wake")" "one wake file and nothing else" || return 1
+}
+
+test_rotation_failure_line_wins_over_an_armed_handoff() {
+    _rot_session "r23"
+    local q="$CLAUDE_SESSION_META_DIR/local" out
+    _rot_start "task one" "task two" || return 1
+    _rot_handoff "$CLAUDE_SESSION_DIR/.cs/handoffs" "$q/pending-handoff"
+    out=$(CS_ROTATE_DEADLINE=1 _rot_stop "$ROT_A" "cs-task-failed") || return 1
+    assert_output_contains "$out" "cs task queue: the rotation did not run" "the failure line gives the rotation up" || return 1
+    assert_not_exists "$q/rotation" "the rotation is over" || return 1
+    assert_not_exists "$q/wake" "no deadline is set" || return 1
+}
+
+# Armed is the cs mod's armedHandoff: a marker the mod would not arm on must
+# not pass a Stop, or the rotation waits out its deadline for a countdown that
+# never starts.
+test_handoff_that_the_mod_would_not_arm_does_not_pass() {
+    local q out n=0 row
+    for row in consumed truncated slash missing; do
+        n=$((n + 1))
+        _rot_session "r3n$n"
+        q="$CLAUDE_SESSION_META_DIR/local"
+        _rot_start "task one" "task two" || return 1
+        case "$row" in
+            consumed) _rot_handoff "$CLAUDE_SESSION_DIR/.cs/handoffs" "$q/pending-handoff" consumed ;;
+            truncated)
+                _rot_handoff "$CLAUDE_SESSION_DIR/.cs/handoffs" "$q/pending-handoff"
+                printf -- '---\nstatus: unconsumed\n' > "$CLAUDE_SESSION_DIR/.cs/handoffs/2026-01-01-continue.md"
+                ;;
+            slash) _rot_handoff "$CLAUDE_SESSION_DIR/.cs/handoffs" "$q/pending-handoff" unconsumed "../handoffs/2026-01-01-continue.md" ;;
+            missing) mkdir -p "$q"; printf 'no-such-handoff.md\n' > "$q/pending-handoff" ;;
+        esac
+        out=$(CS_ROTATE_DEADLINE=1 _rot_stop "$ROT_A") || return 1
+        assert_output_contains "$out" "Arm the handoff" "$row: the Stop does not pass" || return 1
+        assert_eq "" "$(_rot_line 2)" "$row: no deadline is set" || return 1
+    done
+
+    # The marker is read with its whitespace dropped, as the mod reads it.
+    _rot_session "r3w"
+    q="$CLAUDE_SESSION_META_DIR/local"
+    _rot_start "task one" "task two" || return 1
+    _rot_handoff "$CLAUDE_SESSION_DIR/.cs/handoffs" "$q/pending-handoff" unconsumed " 2026-01-01-continue.md "
+    out=$(CS_ROTATE_DEADLINE=1 _rot_stop "$ROT_A") || return 1
+    assert_eq '{"decision": "approve"}' "$out" "a padded marker arms" || return 1
+}
+
+# An encrypted session keeps the marker and its handoffs in the vault, and the
+# vault's marker decides alone: one that does not arm is not rescued by a
+# plaintext marker beside it.
+test_vault_handoff_arms_from_the_vault_alone() {
+    _rot_session "r3v"
+    _qs_private
+    local out
+    _arm_private_queue "task one" "task two" "task three"
+    _rot_stop "$ROT_A" >/dev/null || return 1
+    printf '80\n' > "$CLAUDE_SESSION_META_DIR/local/context-pct"
+    _rot_stop "$ROT_A" >/dev/null || return 1
+    assert_eq "$ROT_A" "$(sed -n 1p "$PRIV/rotation")" "fixture: the rotation started in the vault" || return 1
+    assert_eq "$ROT_A" "$(cat "$CLAUDE_SESSION_META_DIR/local/cs.forced")" "cs.forced is in .cs/local, where the rotate skill reads it" || return 1
+    assert_not_exists "$CLAUDE_SESSION_META_DIR/local/rotation" "no plaintext rotation file" || return 1
+    _rot_handoff "$PRIV/handoffs" "$PRIV/pending-handoff" consumed
+    _rot_handoff "$CLAUDE_SESSION_DIR/.cs/handoffs" "$CLAUDE_SESSION_META_DIR/local/pending-handoff"
+    out=$(CS_ROTATE_DEADLINE=1 _rot_stop "$ROT_A") || return 1
+    assert_output_contains "$out" "Arm the handoff" "the vault's spent marker decides" || return 1
+    _rot_handoff "$PRIV/handoffs" "$PRIV/pending-handoff"
+    out=$(CS_ROTATE_DEADLINE=1 _rot_stop "$ROT_A") || return 1
+    assert_eq '{"decision": "approve"}' "$out" "the vault's armed handoff passes the Stop" || return 1
+    assert_dir "$PRIV/wake" "the wake folder is in the vault" || return 1
+    assert_not_exists "$CLAUDE_SESSION_META_DIR/local/wake" "no plaintext wake folder" || return 1
+}
+
+run_test test_armed_handoff_passes_the_stop_and_starts_one_timer
+run_test test_rotation_failure_line_wins_over_an_armed_handoff
+run_test test_handoff_that_the_mod_would_not_arm_does_not_pass
+run_test test_vault_handoff_arms_from_the_vault_alone
 report_results
