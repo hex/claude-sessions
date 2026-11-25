@@ -880,7 +880,12 @@ by the mod, and the rotate button simply stays for you: the forced rotation
 is one attempt per conversation, never a retry loop. Only a turn that ended
 with an answer counts, on the main loop, in the lead conversation, with no
 handoff already armed: an interrupted or errored turn, or a subagent's, starts
-nothing. The run is scheduled from a timer rather than from the turn's own
+nothing. Nor does a turn that ends while a task queue runs its tasks
+(`queue.state` at `armed` or `draining` over a queue that holds one): there
+[stop-blocks.sh](#stop-blockssh-stop-filechanged-cwdchanged) asks for the
+rotation between two tasks and writes `.cs/local/cs.forced` itself, and the
+mod only counts down once the skill has armed the handoff.
+The run is scheduled from a timer rather than from the turn's own
 hook, which the plugin contract refuses a command from. Once the rotate skill
 has armed its handoff, the next turn's end starts a 20-second grace: the
 keys read `/clear now in 20s`,

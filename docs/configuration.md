@@ -302,7 +302,9 @@ export CS_BAND_BARS="10"         # this is the default
 # prompt stops the countdown. On at 80 unless set; `off` or `0` disables it,
 # and a value that is not a number from 1 to 100 falls back to 80 rather than off. A
 # conversation born of a /clear that already starts past it is never forced
-# (a toast says so once); one met at launch or through /resume is.
+# (a toast says so once); one met at launch or through /resume is. While a
+# task queue runs, cs asks for the rotation itself, between two tasks, at the
+# same percentage (see CS_ROTATE_DEADLINE below).
 export CS_ROTATE_FORCE_CTX="80"
 
 # Narrative rotation: rotate when the live file passes MAX, keep about KEEP bytes
