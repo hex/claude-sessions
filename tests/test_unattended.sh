@@ -324,6 +324,23 @@ test_every_start_of_a_going_run_carries_the_rails() {
     assert_eq "<cap=><--name><base+feat><--resume><$(_bound_conversation)>$(_color_prompt)" "$line" "an ended run adds nothing" || return 1
 }
 
+# The rails follow the name the session is opened by, never a name the run
+# can write: a session_name in .cs/local/state, which the run's shell can
+# edit, does not take them off the fresh conversation a declined resume
+# starts.
+test_a_fresh_start_keeps_the_rails_whatever_the_local_state_names() {
+    local out line
+    _deploy_rail_files
+    _claude_records_its_args
+    out=$(_start_run) || { echo "  $out"; return 1; }
+    printf 'session_name: "base@elsewhere"\n' >> "$(WT)/.cs/local/state"
+    : > "$TEST_TMPDIR/claude-args"
+    "$CS_BIN" base@feat <<< "n" > /dev/null 2>&1 || { echo "  the fresh start failed"; return 1; }
+    line=$(cat "$TEST_TMPDIR/claude-args")
+    assert_eq "$(_rails)<--name><base+feat><--session-id><$(_bound_conversation)>$(_color_prompt)" "$line" \
+        "the fresh start carries the rails and the opened name" || return 1
+}
+
 # A going run whose settings, guard or policy is gone would start claude in
 # bypassPermissions with no guard: the open stops, naming the file, and
 # claude never starts.
@@ -703,6 +720,7 @@ run_test test_launch_writes_the_run_files_from_the_seed
 run_test test_launch_queues_the_goal_then_each_base_task
 run_test test_shipped_settings_hold_the_guard_and_the_sandbox
 run_test test_every_start_of_a_going_run_carries_the_rails
+run_test test_a_fresh_start_keeps_the_rails_whatever_the_local_state_names
 run_test test_a_going_run_missing_a_rail_file_does_not_start
 run_test test_an_unattended_seed_waits_for_the_guard_and_the_policy
 run_test test_remote_is_refused_while_the_run_is_going
