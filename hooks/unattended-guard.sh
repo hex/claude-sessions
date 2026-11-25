@@ -70,14 +70,19 @@ _load_shared() {
 # Log one decision to the session's inbox, the notifications.jsonl cs -queue
 # log reads: the tool, the command (Bash) or the path (any other tool), the
 # agent_id (empty in the main agent) and the rule that decided. A torn last
-# line is ended first, so it cannot swallow this record. Best effort: a
-# decision stands whether or not it is logged.
+# line is ended first, so it cannot swallow this record. Best effort, and only
+# after the answer is out: a decision stands whether or not it is logged. The
+# run's shell can write the inbox, so anything there but a regular file (a
+# fifo nobody reads would hold the append open until the hook is killed, and
+# a killed PreToolUse hook lets the call through) is left unwritten.
 _log() {  # event, rule
     {
         _load_shared || return 0
         local files inbox
         files=$(cs_private_dir "$SESSION/.cs") || return 0
         inbox="$files/notifications.jsonl"
+        [ ! -L "$inbox" ] || return 0
+        [ ! -e "$inbox" ] || [ -f "$inbox" ] || return 0
         if [ -s "$inbox" ] && [ -n "$(tail -c 1 "$inbox")" ]; then
             cs_append_inside "$inbox" printf '\n' || true
         fi
@@ -89,16 +94,16 @@ _log() {  # event, rule
     } 2>/dev/null
 }
 
-# Claude Code's deny for this role, then exit. The message goes through jq;
-# should that fail, the fixed deny below still goes out, since a PreToolUse
-# hook that exits with no answer lets the call through.
+# Claude Code's deny for this role, then the log, then exit. The message
+# goes through jq; should that fail, the fixed deny below still goes out,
+# since a PreToolUse hook that exits with no answer lets the call through.
 _deny() {  # message, rule
-    _log unattended_denied "$2"
     jq -nc --arg event "$EVENT" --arg m "$1" '
         if $event == "PreToolUse"
         then {hookSpecificOutput: {hookEventName: $event, permissionDecision: "deny", permissionDecisionReason: $m}}
         else {hookSpecificOutput: {hookEventName: $event, decision: {behavior: "deny", message: $m}}} end' 2>/dev/null \
         || _deny_fixed
+    _log unattended_denied "$2"
     exit 0
 }
 _deny_fixed() {
@@ -110,8 +115,8 @@ _deny_fixed() {
 }
 
 _allow() {  # rule
-    _log unattended_approved "$1"
     printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}'
+    _log unattended_approved "$1"
     exit 0
 }
 
