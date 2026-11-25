@@ -798,8 +798,10 @@ run_test test_locked_vault_queue_hooks_write_nothing
 # than park at the context breaker. The Stops below are inputs captured from
 # Claude Code (tests/fixtures/rotation), with the conversation id and the
 # session directory of the test written in.
-ROT_A="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
-ROT_B="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+# ROT_A and ROT_B are the ids of the two captured Stops either side of a
+# /clear, which differ as Claude Code's did.
+ROT_A=$(jq -r '.session_id' "$SCRIPT_DIR/fixtures/rotation/stop-before-clear.json")
+ROT_B=$(jq -r '.session_id' "$SCRIPT_DIR/fixtures/rotation/stop-after-clear.json")
 
 # A session whose rotation settings are the defaults, whatever the shell that
 # runs the suite exports.
@@ -822,6 +824,13 @@ _rot_drain() {  # context percent, tasks...
     _arm_queue "$@"
     _rot_stop "$ROT_A" >/dev/null || return 1
     printf '%s\n' "$pct" > "$CLAUDE_SESSION_META_DIR/local/context-pct"
+}
+
+# A captured hook input as Claude Code sent it, with only the session
+# directory of the test written in.
+_rot_captured() {  # fixture name, hook script
+    jq -c --arg dir "$CLAUDE_SESSION_DIR" '.cwd = $dir' "$SCRIPT_DIR/fixtures/rotation/$1.json" \
+        | bash "$HOOKS_DIR/$2"
 }
 
 _rot_line() {  # line number of the rotation file
@@ -1046,14 +1055,26 @@ _rot_passed() {
 }
 
 # The Stop of another conversation ends the first turn after the /clear, which
-# worked the current task: the rotation is over and that task is popped.
+# worked the current task: the rotation is over and that task is popped. The
+# three inputs are the captured ones, in the order Claude Code sent them: the
+# Stop that passes on the armed handoff, the SessionStart of the /clear, and
+# the fresh conversation's first Stop, under another id.
 test_fresh_conversation_pops_the_task_it_worked_once() {
     _rot_session "r1"
-    local q="$CLAUDE_SESSION_META_DIR/local" out
+    local q="$CLAUDE_SESSION_META_DIR/local" out nonce waited=0
+    local handoff="$CLAUDE_SESSION_DIR/.cs/handoffs/2026-01-01-continue.md"
+    assert_eq "11111111-1111-4111-8111-111111111111 22222222-2222-4222-8222-222222222222" "$ROT_A $ROT_B" \
+        "fixture: the captured Stops carry two conversation ids" || return 1
     _rot_start "task one" "task two" "task three" || return 1
-    _rot_passed
+    _rot_handoff "$CLAUDE_SESSION_DIR/.cs/handoffs" "$q/pending-handoff"
+    out=$(CS_ROTATE_DEADLINE=1 _rot_captured stop-before-clear stop-blocks.sh) || return 1
+    assert_eq '{"decision": "approve"}' "$out" "the captured Stop before the /clear passes" || return 1
+    nonce=$(_rot_line 2)
+    # No kick: the test sends the fresh conversation's Stop itself.
+    CS_NO_ROTATION_WAKE=1 _rot_captured sessionstart-clear session-start.sh >/dev/null || return 1
+    assert_eq "status: consumed" "$(grep '^status:' "$handoff")" "fixture: the /clear consumed the handoff" || return 1
     printf '20\n' > "$q/context-pct"
-    out=$(_rot_stop "$ROT_B") || return 1
+    out=$(_rot_captured stop-after-clear stop-blocks.sh) || return 1
     assert_output_contains "$out" "cs task queue: next task (1 remaining)" "the fresh conversation's Stop hands out the next task" || return 1
     assert_output_contains "$out" "task three" "the next task is the third" || return 1
     assert_not_exists "$q/rotation" "the rotation is over" || return 1
@@ -1061,11 +1082,16 @@ test_fresh_conversation_pops_the_task_it_worked_once() {
     assert_eq "task one
 task two" "$(cat "$q/queue.done")" "the task the fresh conversation worked is logged done" || return 1
     assert_eq "0000000003-seed" "$(cat "$q/queue.current")" "the third task is current" || return 1
-    out=$(_rot_stop "$ROT_B") || return 1
+    out=$(_rot_captured stop-after-clear stop-blocks.sh) || return 1
     assert_output_contains "$out" "all tasks complete" "the drain finishes" || return 1
     assert_eq "task one
 task two
 task three" "$(cat "$q/queue.done")" "every task is logged done exactly once" || return 1
+    while [ "$(_rot_timers "$nonce")" != 0 ] && [ "$waited" -lt 20 ]; do
+        sleep 0.25
+        waited=$((waited + 1))
+    done
+    assert_eq "0" "$(_rot_timers "$nonce")" "no timer outlives its deadline" || return 1
 }
 
 # A fresh conversation already at the mark gains nothing from rotating again.
@@ -1120,7 +1146,28 @@ test_other_conversation_before_the_rotation_passed_gets_the_task_again() {
 task two" "$(cat "$q/queue.done")" "the task handed out again is logged done once" || return 1
 }
 
+# A Stop that names no conversation, while a rotation is under way, cannot be
+# the fresh conversation's as far as the hook can tell: it is read as the
+# rotating conversation's, asked for the handoff and counted, and pops nothing.
+test_rotation_stop_without_a_conversation_id_is_the_rotating_ones() {
+    _rot_session "r4n"
+    local q="$CLAUDE_SESSION_META_DIR/local" out
+    _rot_start "task one" "task two" "task three" || return 1
+    _rot_passed
+    printf '20\n' > "$q/context-pct"
+    out=$(_stop_turn '{"hook_event_name": "Stop", "session_id": ""}') || return 1
+    assert_eq "block" "$(printf '%s' "$out" | jq -r '.decision')" "the Stop is blocked" || return 1
+    assert_output_contains "$out" "Arm the handoff" "the Stop is asked for the handoff" || return 1
+    assert_eq "$ROT_A
+0123abcd
+1" "$(cat "$q/rotation")" "the rotation stands, with the Stop counted" || return 1
+    assert_not_exists "$q/rotation-declined" "nobody is declined" || return 1
+    assert_eq "2" "$(_qlen)" "nothing is popped" || return 1
+    assert_eq "task one" "$(cat "$q/queue.done")" "nothing more is logged done" || return 1
+}
+
 run_test test_fresh_conversation_pops_the_task_it_worked_once
+run_test test_rotation_stop_without_a_conversation_id_is_the_rotating_ones
 run_test test_fresh_conversation_over_the_mark_is_declined
 run_test test_other_conversation_before_the_rotation_passed_gets_the_task_again
 
@@ -1442,6 +1489,23 @@ test_deadline_wake_declines_and_resumes_the_drain() {
 task two" "$(cat "$q/queue.done")" "the task the wake handed over is logged done once" || return 1
 }
 
+# The deadline of a rotation whose queue is no longer draining (parked, or
+# cleared and refilled) has no run to resume: nobody is woken, and the rotation
+# is cleared as for any deadline.
+test_deadline_wake_on_a_queue_no_longer_draining_wakes_nobody() {
+    _rot_session "w1i"
+    local q="$CLAUDE_SESSION_META_DIR/local" err rc=0
+    _rot_deadline 0123abcd 0123abcd || return 1
+    printf 'idle\n' > "$q/queue.state"
+    err=$(_rot_wake "$ROT_A" rotation-0123abcd) || rc=$?
+    assert_eq "0:" "$rc:$err" "nobody is woken" || return 1
+    assert_not_exists "$q/rotation" "the rotation is cleared" || return 1
+    assert_not_exists "$q/pending-handoff" "the handoff is disarmed" || return 1
+    assert_not_exists "$q/wake/rotation-0123abcd" "the wake file is spent" || return 1
+    assert_eq "idle" "$(cat "$q/queue.state")" "the queue stays as it was" || return 1
+    assert_eq "2" "$(_qlen)" "nothing is popped" || return 1
+}
+
 _rot_wake_untouched() {  # label, nonce in the rotation file
     local q="$CLAUDE_SESSION_META_DIR/local"
     assert_eq "$ROT_A
@@ -1589,6 +1653,7 @@ test_rotation_ended_without_a_clear_releases_cs_forced() {
 run_test test_deadline_wake_declines_and_resumes_the_drain
 run_test test_rotation_ended_without_a_clear_releases_cs_forced
 run_test test_deadline_wake_in_a_vault_disarms_both_markers
+run_test test_deadline_wake_on_a_queue_no_longer_draining_wakes_nobody
 run_test test_stale_deadline_wake_does_nothing
 run_test test_cwd_change_keeps_the_wake_folder_watched
 run_test test_session_start_makes_and_watches_the_wake_folder
