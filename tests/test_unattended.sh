@@ -235,14 +235,15 @@ test_launch_refuses_a_seed_whose_sandbox_folder_cs_spawn_refuses() {
 }
 
 # A run folder left for the name would hand its old state to the new run:
-# cs -spawn --unattended refuses it, whatever the state says.
+# cs -spawn --unattended refuses it, whatever the state says, and names the
+# command that removes the folder alone, since the session may hold work.
 test_spawn_unattended_refuses_a_leftover_run_folder() {
     local brief="$TEST_TMPDIR/brief.md" run="$CS_SESSIONS_ROOT/.unattended/base@feat" err
     _unattended_brief "$brief"
     mkdir -p "$run"
     printf 'done\n' > "$run/state"
     err=$(_spawn_unattended base@feat "$brief" 2>&1 >/dev/null) && return 1
-    assert_eq "Error: cs -spawn --unattended: base@feat has a run folder left over at $run; remove it (cs -rm base@feat removes it with the session), then spawn again" \
+    assert_eq "Error: cs -spawn --unattended: base@feat has a run folder left over at $run; remove it with rm -rf '$run', then spawn again" \
         "$err" "a leftover folder is refused" || return 1
     _nothing_staged || { echo "  a refused spawn staged a seed"; return 1; }
 }
@@ -445,6 +446,24 @@ test_the_seed_preview_lists_the_runs_goal_and_tasks() {
       2. 7: tidy the README
       3. 9: fix the [31mflaky test" "$(printf '%s\n' "$out" | sed -n '/^    tasks (/,/^      3\./p')" "the preview lists the goal and the tasks" || return 1
     assert_file_exists "$CS_SESSIONS_ROOT/.spawn/base@feat.seed" "the seed stays staged" || return 1
+}
+
+# A seed opened for a name whose run folder already records a run is not
+# taken over it; the refusal names the command that removes the folder.
+test_launch_refuses_a_seed_over_a_recorded_run() {
+    local seed="$CS_SESSIONS_ROOT/.spawn/base@feat.seed" err
+    _deploy_rail_files
+    _claude_records_its_args
+    create_test_session_with_git base > /dev/null
+    _unattended_brief "$TEST_TMPDIR/brief.md"
+    _spawn_unattended base@feat "$TEST_TMPDIR/brief.md" > /dev/null 2>&1 || { echo "  cs -spawn --unattended failed"; return 1; }
+    mkdir -p "$(RUN)"
+    printf 'parked\n' > "$(RUN)/state"
+    err=$(CS_SPAWN_TOKEN="$(sed -n 1p "$seed")" "$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on"; return 1; }
+    assert_eq "Error: base@feat: the spawn seed starts an unattended run, and $(RUN) already records one; remove it with rm -rf '$(RUN)', then reopen (seed kept)" \
+        "$(printf '%s\n' "$err" | tail -1)" "the open names the folder and the command" || return 1
+    assert_file_exists "$seed" "the seed stays staged" || return 1
+    assert_eq "parked" "$(cat "$(RUN)/state")" "the recorded run is left as it was" || return 1
 }
 
 # Claude Code runs the guard as a command, so a guard that is not executable
@@ -985,6 +1004,7 @@ run_test test_a_fresh_start_keeps_the_rails_whatever_the_local_state_names
 run_test test_a_going_run_missing_a_rail_file_does_not_start
 run_test test_an_unattended_seed_waits_for_the_guard_and_the_policy
 run_test test_launch_refuses_a_seed_whose_sandbox_folder_cs_spawn_refuses
+run_test test_launch_refuses_a_seed_over_a_recorded_run
 run_test test_the_seed_preview_lists_the_runs_goal_and_tasks
 run_test test_a_guard_that_is_not_executable_stops_the_open
 run_test test_remote_is_refused_while_the_run_is_going
