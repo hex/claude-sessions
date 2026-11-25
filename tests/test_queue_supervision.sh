@@ -1321,6 +1321,35 @@ test_rotation_failure_line_wins_over_an_armed_handoff() {
     assert_not_exists "$q/wake" "no deadline is set" || return 1
 }
 
+# The Stop passes only once its deadline is on record. With a wake folder
+# that cannot be made the nonce is never written, and a Stop let through would
+# leave a rotation with no deadline, whose fresh conversation another Stop
+# could not tell from one that never came. The rotation is given up instead:
+# the conversation is declined and the current task handed out again.
+test_armed_handoff_without_a_deadline_gives_the_rotation_up() {
+    _rot_session "r3d"
+    local q="$CLAUDE_SESSION_META_DIR/local" out
+    _rot_start "task one" "task two" "task three" || return 1
+    _rot_handoff "$CLAUDE_SESSION_DIR/.cs/handoffs" "$q/pending-handoff"
+    printf '3\n' > "$q/failures"
+    printf 'not a folder\n' > "$q/wake"
+    out=$(CS_ROTATE_DEADLINE=1 _rot_stop "$ROT_A") || return 1
+    assert_eq "block" "$(printf '%s' "$out" | jq -r '.decision')" "the Stop is not approved" || return 1
+    assert_output_contains "$out" "cs task queue: the rotation did not run, so the run goes on in this conversation. Do this task now (2 remaining)." \
+        "the current task is handed out again" || return 1
+    assert_output_contains "$out" "task two" "the task is the current one" || return 1
+    assert_not_exists "$q/rotation" "the rotation is given up" || return 1
+    assert_eq "$ROT_A" "$(cat "$q/rotation-declined")" "the conversation is declined" || return 1
+    assert_not_exists "$q/pending-handoff" "the handoff is disarmed" || return 1
+    assert_not_exists "$q/cs.forced" "cs.forced is released" || return 1
+    assert_not_exists "$q/failures" "the rotation turn's failures are dropped" || return 1
+    assert_eq "not a folder" "$(cat "$q/wake")" "the file named wake is left as it was" || return 1
+    assert_eq "0" "$(pgrep -f "$q/wake/rotation-" 2>/dev/null | wc -l | tr -d '[:space:]')" "no timer is started" || return 1
+    assert_eq "2" "$(_qlen)" "nothing is popped" || return 1
+    assert_eq "task one" "$(cat "$q/queue.done")" "nothing more is logged done" || return 1
+    assert_eq "draining" "$(cat "$q/queue.state")" "the drain goes on" || return 1
+}
+
 # Armed is the cs mod's armedHandoff: a marker the mod would not arm on must
 # not pass a Stop, or the rotation waits out its deadline for a countdown that
 # never starts.
@@ -1410,6 +1439,7 @@ test_passed_stop_drops_the_rotation_turns_failures() {
 run_test test_armed_handoff_passes_the_stop_and_starts_one_timer
 run_test test_passed_stop_drops_the_rotation_turns_failures
 run_test test_rotation_failure_line_wins_over_an_armed_handoff
+run_test test_armed_handoff_without_a_deadline_gives_the_rotation_up
 run_test test_handoff_that_the_mod_would_not_arm_does_not_pass
 run_test test_vault_handoff_arms_from_the_vault_alone
 
