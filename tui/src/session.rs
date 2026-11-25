@@ -3321,6 +3321,11 @@ mod tests {
         // `seeded.seed.claim`'s claim starts the same way.
         fs::write(root.join(".spawn/.seeded.seed.claim.4242"), "claimed\n").unwrap();
         fs::write(root.join(".spawn/.seeded.seed.claim.seed.claim.77"), "theirs\n").unwrap();
+        // An unattended run's folder goes with its session too.
+        fs::create_dir_all(root.join(".unattended/seeded")).unwrap();
+        fs::write(root.join(".unattended/seeded/state"), "running\n").unwrap();
+        fs::create_dir_all(root.join(".unattended/other")).unwrap();
+        fs::write(root.join(".unattended/other/state"), "running\n").unwrap();
 
         remove_session_path(&root, "seeded", &dir, RemoveGrants::default()).unwrap();
 
@@ -3335,6 +3340,8 @@ mod tests {
         assert!(root.join(".spawn/.seeded.seed.seed.Ef34Gh").exists(), "another session's staging file stays");
         assert!(!root.join(".spawn/.seeded.seed.claim.4242").exists(), "a killed open's claimed seed must go too");
         assert!(root.join(".spawn/.seeded.seed.claim.seed.claim.77").exists(), "another session's claim stays");
+        assert!(!root.join(".unattended/seeded").exists(), "the run's folder must go with the session");
+        assert!(root.join(".unattended/other/state").exists(), "another session's run folder stays");
         let _ = fs::remove_dir_all(&root);
     }
 

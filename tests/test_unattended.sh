@@ -653,6 +653,22 @@ test_guard_denies_input_it_cannot_read() {
     assert_eq "deny" "$(printf '%s' "$out" | jq -r .hookSpecificOutput.decision.behavior)" "PermissionRequest denies" || return 1
 }
 
+# cs -rm takes the run's folder with the session, as the leftover-folder
+# refusal promises, and leaves another run's folder alone.
+test_removing_the_session_removes_its_run_folder() {
+    local other="$CS_SESSIONS_ROOT/.unattended/base@other"
+    _deploy_rail_files
+    _start_run > /dev/null || return 1
+    [ -f "$(RUN)/state" ] || { echo "  the run never started"; return 1; }
+    mkdir -p "$other"
+    printf 'running\n' > "$other/state"
+    "$CS_BIN" -rm base@feat --force --delete-files > /dev/null 2>&1 \
+        || { echo "  cs -rm base@feat --force --delete-files failed"; return 1; }
+    [ ! -e "$(WT)" ] || { echo "  the session survived its removal"; return 1; }
+    [ ! -e "$(RUN)" ] || { echo "  the run folder survived its session"; return 1; }
+    [ -f "$other/state" ] || { echo "  another run's folder was removed"; return 1; }
+}
+
 run_test test_spawn_unattended_stages_the_brief_behind_the_flag
 run_test test_spawn_unattended_needs_a_feature_name_a_brief_and_no_task
 run_test test_spawn_unattended_refuses_a_brief_with_no_done_when_items
@@ -678,5 +694,6 @@ run_test test_guard_refuses_writes_outside_the_session
 run_test test_guard_verdict_write_needs_an_agent_id
 run_test test_guard_counts_each_tool_call
 run_test test_guard_denies_input_it_cannot_read
+run_test test_removing_the_session_removes_its_run_folder
 
 report_results

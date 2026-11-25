@@ -1835,6 +1835,19 @@ test_doctor_warns_on_orphaned_spawn_seed() {
         "doctor should warn about a pending seed whose session does not exist" || return 1
 }
 
+# An unattended run's folder outlives a session removed by hand, and cs -spawn
+# --unattended refuses its name until it goes. The folder of a session that
+# exists is the run's own.
+test_doctor_warns_on_a_run_folder_with_no_session() {
+    mkdir -p "$CS_SESSIONS_ROOT/.unattended/ghost@feat" "$CS_SESSIONS_ROOT/.unattended/test-session"
+    printf 'done\n' > "$CS_SESSIONS_ROOT/.unattended/ghost@feat/state"
+    printf 'running\n' > "$CS_SESSIONS_ROOT/.unattended/test-session/state"
+    local output
+    output=$(CS_TMUX_BIN="$(_doctor_tmux_fake '' '')" "$CS_BIN" -doctor 2>&1) || true
+    assert_output_contains "$output" "Unattended runs: run folder(s) in .unattended/ with no session: ghost@feat (cs -spawn --unattended refuses these names until the folder is removed)" \
+        "doctor should name the run folder whose session does not exist, and only it" || return 1
+}
+
 test_doctor_spawn_ok_when_seeds_clean() {
     local output
     output=$(CS_TMUX_BIN="$(_doctor_tmux_fake '' '')" "$CS_BIN" -doctor 2>&1) || true
@@ -1982,6 +1995,7 @@ run_test test_doctor_completes_after_spawn_warning
 run_test test_doctor_warns_on_abandoned_spawn_staging
 run_test test_doctor_warns_on_a_claimed_seed_whose_open_is_gone
 run_test test_doctor_warns_on_orphaned_spawn_seed
+run_test test_doctor_warns_on_a_run_folder_with_no_session
 run_test test_doctor_warns_on_a_retire_aside_whose_run_is_gone
 run_test test_doctor_retire_aside_with_its_worktree_says_move_the_records_back
 run_test test_doctor_empty_retire_aside_says_nothing_moved
