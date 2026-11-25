@@ -217,8 +217,14 @@ _never_message() {  # rule
 # continuation is still found; and without regard to case, as the Mac finds
 # GIT on its PATH.
 _bsnl="\\$_nl"
+# The longest command the rules read: their time grows with the command (on
+# this Mac about 2 s for 64 KiB of quoted words), and Claude Code lets the
+# call through when it stops the hook at its timeout.
+CMD_LIMIT=65536
 _check_bash() {
     local i=0 trimmed joined
+    [ "${#CMD}" -le "$CMD_LIMIT" ] \
+        || _deny "$GUARD: the command is ${#CMD} characters, more than it reads in time ($CMD_LIMIT). Write the steps to a script in the worktree and run it with bash." "too long"
     joined="${CMD//"$_bsnl"/}"
     shopt -s nocasematch
     while [ "$i" -lt "${#NEVER_RULES[@]}" ]; do
