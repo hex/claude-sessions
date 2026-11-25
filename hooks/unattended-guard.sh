@@ -142,6 +142,9 @@ CHAIN_RE="[;&|<>\`${_nl}]|\\\$\\("
 # GUARD_DEADLINE seconds denies (_in_time).
 CMD_LIMIT=16384
 GUARD_DEADLINE=5
+# The longest Write, Edit or NotebookEdit path the guard reads, the most a
+# path to a file can hold on the Mac; the path rules' time grows with it.
+PATH_LIMIT=4096
 
 # The input, as plain fields. The fields are joined on the unit separator and
 # the record ends in a NUL, so a field may hold a newline; a field that holds
@@ -152,10 +155,11 @@ GUARD_DEADLINE=5
 # empty when it holds none; joined here, in one pass, since bash's own
 # replace takes seconds over a long command. SUBST_OPEN is set when the
 # command holds a $( or a backquote that SUBST does not close. CMD_CHAIN is
-# what CHAIN_RE finds in the command, trimmed, in order.
-TOOL="" AGENT="" CMD="" FILE_PATH="" JOINED="" CMD_LONG="" SUBST_OPEN="" CMD_CHAIN="" _end=""
-IFS=$'\037' read -r -d '' TOOL AGENT CMD FILE_PATH JOINED CMD_LONG SUBST_OPEN CMD_CHAIN _end < <(jq -j \
-    --argjson limit "$CMD_LIMIT" --arg sub "$SUBST" --arg chain "$CHAIN_RE" '
+# what CHAIN_RE finds in the command, trimmed, in order. A path past
+# PATH_LIMIT comes cut to it, with PATH_LONG set.
+TOOL="" AGENT="" CMD="" FILE_PATH="" JOINED="" CMD_LONG="" SUBST_OPEN="" CMD_CHAIN="" PATH_LONG="" _end=""
+IFS=$'\037' read -r -d '' TOOL AGENT CMD FILE_PATH JOINED CMD_LONG SUBST_OPEN CMD_CHAIN PATH_LONG _end < <(jq -j \
+    --argjson limit "$CMD_LIMIT" --argjson path_limit "$PATH_LIMIT" --arg sub "$SUBST" --arg chain "$CHAIN_RE" '
     [.tool_name, .agent_id, .tool_input.command,
      (if .tool_name == "NotebookEdit" then .tool_input.notebook_path else .tool_input.file_path end)]
     | map(if . == null then "" elif type == "string" then . else error("not a string") end)
@@ -164,6 +168,7 @@ IFS=$'\037' read -r -d '' TOOL AGENT CMD FILE_PATH JOINED CMD_LONG SUBST_OPEN CM
       else . + [(.[2] | split("\\\n") | if length > 1 then join("") else "" end), "",
                 (if .[2] | gsub($sub; "") | test("\\$\\(|`") then "open" else "" end),
                 (.[2] | sub("^[[:space:]]+"; "") | sub("[[:space:]]+$"; "") | [match($chain; "g").string] | join(""))] end
+    | if (.[3] | length) > $path_limit then .[3] |= .[0:$path_limit] | . + ["long"] else . + [""] end
     | join("\u001f") + "\u001fend\u0000"' 2>/dev/null) || true
 [ "$_end" = end ] || _deny "$UNREADABLE" "unreadable input"
 [ -d "$RUN" ] && [ -d "$SESSION" ] \
@@ -404,6 +409,8 @@ _is_session_file() {  # file, relative to the session
 # main agent, which carries no agent_id, does not write notes/verdict.
 _check_write() {
     local parent real level inside=""
+    [ -z "$PATH_LONG" ] \
+        || _deny "$GUARD: it cannot check a path longer than $PATH_LIMIT characters; write to a plain path inside the session." "unchecked path: too long"
     _normal_path "$FILE_PATH" || _unchecked "$_WHY"
     [ ! -L "$_PATH" ] || _unchecked "a link"
     parent="${_PATH%/*}"
