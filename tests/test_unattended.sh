@@ -654,9 +654,8 @@ test_guard_refuses_a_write_into_the_run_folder() {
         "$(_last_inbox_record)" "the denial is logged" || return 1
 }
 
-# Write and Edit reach the session's worktree and nothing else: a relative
-# path is read from the tool's cwd, and a path the guard cannot check is
-# refused rather than guessed at.
+# Write and Edit reach the session's worktree and nothing else, and a path
+# the guard cannot check is refused rather than guessed at.
 test_guard_refuses_writes_outside_the_session() {
     local p
     _guarded_run
@@ -672,9 +671,24 @@ test_guard_refuses_writes_outside_the_session() {
     ln -s "$TEST_TMPDIR/target" "$(WT)/file-link"
     assert_eq "Denied by the unattended run's guard: it cannot check the path $(WT)/file-link (a link); write to a plain path inside the session." \
         "$(_pre_write "$(WT)/file-link")" "a link at the target" || return 1
-    for p in "$(WT)/src/new/deep/file.txt" "$(WT)/./notes.txt" "src/relative.txt" "$(WT)/.cs/local/unattended/notes/decisions.md"; do
+    for p in "$(WT)/src/new/deep/file.txt" "$(WT)/./notes.txt" "$(WT)/.cs/local/unattended/notes/decisions.md"; do
         assert_eq "pass" "$(_pre_write "$p")" "Write $p passes" || return 1
     done
+}
+
+# A path that is not absolute as given is refused: Claude Code reads one
+# against its own working directory and expands a leading ~, neither of
+# which the guard can know for certain, so a relative path, a ~ and a blank
+# before the / are each refused.
+test_guard_refuses_a_path_that_is_not_absolute() {
+    local p
+    _guarded_run
+    for p in "src/relative.txt" "~/.claude-sessions/.unattended/base@feat/state" " $(RUN)/state" "$(printf '\t')/etc/hosts"; do
+        assert_eq "Denied by the unattended run's guard: it cannot check the path $p (not absolute); write to a plain path inside the session." \
+            "$(_pre_write "$p")" "Write '$p'" || return 1
+    done
+    assert_eq '{"event":"unattended_denied","hook":"PreToolUse","tool":"Write","path":"\t/etc/hosts","agent_id":"","rule":"unchecked path: not absolute"}' \
+        "$(_last_inbox_record)" "the denial is logged" || return 1
 }
 
 # The verdict is the verifier's: a Write or Edit of notes/verdict from the
@@ -783,6 +797,7 @@ run_test test_guard_never_list_by_command_text
 run_test test_guard_wh_call_must_be_bare
 run_test test_guard_refuses_a_write_into_the_run_folder
 run_test test_guard_refuses_writes_outside_the_session
+run_test test_guard_refuses_a_path_that_is_not_absolute
 run_test test_guard_verdict_write_needs_an_agent_id
 run_test test_guard_counts_each_tool_call
 run_test test_guard_denies_input_it_cannot_read
