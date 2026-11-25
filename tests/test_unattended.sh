@@ -1402,6 +1402,26 @@ DENIES
     done
 }
 
+# The wh rule decides every command holding the word wh before the excluded
+# rule reads it: the remote command of a bare wh call an ## Allowed commands
+# pattern admits runs on the workhorse, not in the run's shell, so it may
+# name a program run/excluded lists; every other command holding wh keeps
+# the wh reroute.
+test_guard_wh_rule_comes_before_the_excluded_rule() {
+    local c
+    _guarded_run
+    printf '%s\n' 'exact docker /home/alice/.claude/settings.json' 'prefix docker /home/alice/.claude/settings.json' > "$(RUN)/excluded"
+    for c in "wh eris -- docker compose build" "wh eris -- docker"; do
+        assert_eq "pass" "$(_pre_bash "$c")" "PreToolUse: $c" || return 1
+        assert_eq "allow" "$(_perm_bash "$c")" "PermissionRequest: $c" || return 1
+    done
+    for c in "CI=1 wh eris -- docker ps" "env wh eris -- docker" "docker ps; wh eris -- make test" "wh eris -- docker ps > out.log"; do
+        assert_eq "$WH_DENIAL" "$(_pre_bash "$c")" "PreToolUse: $c" || return 1
+        assert_eq "$WH_DENIAL" "$(_perm_bash "$c")" "PermissionRequest: $c" || return 1
+    done
+    assert_eq "$(EXCLUDED_DENIAL docker)" "$(_pre_bash "docker compose build")" "the same command in the run's shell" || return 1
+}
+
 # Without run/excluded, or with a line in it the guard cannot read, the
 # guard cannot tell which commands leave the sandbox, so it lets no Bash
 # command run, under PreToolUse and on a prompt; a Write is judged by the
@@ -1703,6 +1723,7 @@ run_test test_guard_wh_call_needs_an_allowed_pattern
 run_test test_guard_wh_call_spelled_with_quotes_or_backslashes
 run_test test_guard_denies_a_command_holding_a_word_a_prefix_entry_excludes
 run_test test_guard_denies_a_command_ending_in_a_word_an_exact_entry_excludes
+run_test test_guard_wh_rule_comes_before_the_excluded_rule
 run_test test_guard_denies_every_command_without_the_excluded_list
 run_test test_guard_refuses_a_write_into_the_run_folder
 run_test test_guard_refuses_writes_outside_the_session
