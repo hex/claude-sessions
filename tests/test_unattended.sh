@@ -1474,9 +1474,9 @@ test_guard_wh_rule_comes_before_the_excluded_rule() {
 }
 
 # The run's commands stay in the sandbox: a Bash call that asks to leave it
-# (tool_input.dangerouslyDisableSandbox anything but false or absent; Claude
-# Code's schema reads a string as a boolean) is denied under PreToolUse and
-# on a prompt, a bare listed wh call included.
+# (tool_input.dangerouslyDisableSandbox anything but false or absent, a
+# string included) is denied under PreToolUse and on a prompt, a bare
+# listed wh call included.
 test_guard_denies_a_command_that_asks_to_leave_the_sandbox() {
     local v c out
     _guarded_run
