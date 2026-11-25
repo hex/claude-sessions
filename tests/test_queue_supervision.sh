@@ -846,6 +846,10 @@ _rot_handoff() {  # store dir, marker file, [status, default unconsumed], [marke
     printf '%s\n' "${4:-$name}" > "$2"
 }
 
+_rot_timers() {  # nonce -> how many deadline timers carry it
+    pgrep -f "rotation-$1" 2>/dev/null | wc -l | tr -d '[:space:]'
+}
+
 test_drain_rotates_at_the_mark() {
     local pct out q
     for pct in 80 90; do
@@ -1263,10 +1267,6 @@ test_rotation_given_up_disarms_its_handoff() {
 run_test test_rotation_stops_without_a_handoff_decline_at_the_third
 run_test test_rotation_failure_line_hands_the_task_out_again
 run_test test_rotation_given_up_disarms_its_handoff
-
-_rot_timers() {  # nonce -> how many deadline timers carry it
-    pgrep -f "rotation-$1" 2>/dev/null | wc -l | tr -d '[:space:]'
-}
 
 # With a handoff armed the Stop passes, so the turn completes and the cs mod
 # counts down to the /clear. The answer is the hook's own approve: unread mail
