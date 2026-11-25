@@ -11614,8 +11614,9 @@ _unattended_rails_on() {  # name
 # The rails of session <name>'s run, added to _CS_CLAUDE_ARGS
 # (_claude_launch_args), with Claude Code's Stop-block cap raised in the
 # environment, while the rails are on. --disallowedTools takes every word up to
-# the next option, so an option always follows it. A rail file that is gone
-# stops the launch: claude would start in bypassPermissions with no guard.
+# the next option, so an option always follows it. A rail file that is gone,
+# or a guard that is not executable, stops the launch: claude would start in
+# bypassPermissions with no guard.
 _unattended_add_rails() {  # name
     local run state file
     _unattended_rails_on "$1" || return 0
@@ -11625,6 +11626,8 @@ _unattended_add_rails() {  # name
         [ -f "$file" ] \
             || error "$1: the unattended run is $state, and its file $file is missing, so claude would start without the run's rails. Restore it, or write parked into $run/state to end the run, then reopen."
     done
+    [ -x "$HOOKS_DEPLOY_DIR/unattended-guard.sh" ] \
+        || error "$1: the unattended run is $state, and its guard $HOOKS_DEPLOY_DIR/unattended-guard.sh is not executable, so claude would start without the run's rails. Restore it, or write parked into $run/state to end the run, then reopen."
     _CS_CLAUDE_ARGS+=(--permission-mode bypassPermissions --settings "$run/settings.json" --strict-mcp-config
         --disallowedTools AskUserQuestion --append-system-prompt-file "$HOOKS_DEPLOY_DIR/unattended-policy.md")
     export CLAUDE_CODE_STOP_HOOK_BLOCK_CAP=50
@@ -11783,11 +11786,14 @@ UNATTENDED_GOAL_ITEM='Work the goal in .cs/brief.md until every item under its #
 
 # Refuse to take an unattended seed for session <name> that this open could
 # not guard, before anything is written: the guard or the policy not
-# deployed, an encrypted session, or a run already recorded for the name.
+# deployed, a guard that is not executable, an encrypted session, or a run
+# already recorded for the name.
 _unattended_launch_precheck() {  # name, session_dir
     local run
     [ -f "$HOOKS_DEPLOY_DIR/unattended-guard.sh" ] \
         || error "$1: the spawn seed starts an unattended run, and its guard is not deployed at $HOOKS_DEPLOY_DIR/unattended-guard.sh; run install.sh, then reopen (seed kept)"
+    [ -x "$HOOKS_DEPLOY_DIR/unattended-guard.sh" ] \
+        || error "$1: the spawn seed starts an unattended run, and its guard at $HOOKS_DEPLOY_DIR/unattended-guard.sh is not executable; run install.sh, then reopen (seed kept)"
     [ -f "$HOOKS_DEPLOY_DIR/unattended-policy.md" ] \
         || error "$1: the spawn seed starts an unattended run, and its policy is not deployed at $HOOKS_DEPLOY_DIR/unattended-policy.md; run install.sh, then reopen (seed kept)"
     ! _unattended_session_encrypted "$2" \
