@@ -26,6 +26,11 @@ _cs_self() {
 # equal to it.
 SPAWN_BRIEF_MARK='--- cs-spawn-brief ---'
 
+# The line that makes a seed an unattended run's (lib/52-unattended.sh): the
+# last line before the brief marker. cs -spawn refuses a task equal to it, and
+# the launch reads it as the flag, never as a task.
+SPAWN_UNATTENDED_MARK='--- cs-spawn-unattended ---'
+
 # The line number of a seed's brief marker; nothing when the seed carries no
 # brief. Lines 1 and 2 are the token and the spawner, never the marker.
 _spawn_brief_mark_line() {  # seed
@@ -202,8 +207,8 @@ EOF
 }
 
 run_spawn() {
-    local name="" brief=""
-    local usage='Usage: cs -spawn <name> [--brief <file>] [--task "..."] ...'
+    local name="" brief="" unattended=""
+    local usage='Usage: cs -spawn <name> [--brief <file> [--unattended]] [--task "..."] ...'
     local tasks
     tasks=()
     while [ $# -gt 0 ]; do
@@ -217,6 +222,8 @@ run_spawn() {
                 _queue_require_single_line "$t"
                 [ "$t" != "$SPAWN_BRIEF_MARK" ] \
                     || error "cs -spawn --task: '$SPAWN_BRIEF_MARK' marks where a seed's brief starts and cannot be a task"
+                [ "$t" != "$SPAWN_UNATTENDED_MARK" ] \
+                    || error "cs -spawn --task: '$SPAWN_UNATTENDED_MARK' marks a seed's unattended brief and cannot be a task"
                 tasks+=("$t");;
             --brief)
                 [ $# -ge 2 ] || error "--brief needs a file"
@@ -225,6 +232,7 @@ run_spawn() {
                 [ -f "$1" ] && [ -r "$1" ] || error "cs -spawn --brief: cannot read $1"
                 [ -s "$1" ] || error "cs -spawn --brief: $1 is empty"
                 brief="$1";;
+            --unattended) unattended=1;;
             -*) error "Unknown option: $1. $usage";;
             *)
                 [ -z "$name" ] || error "cs -spawn takes exactly one session name"
@@ -233,10 +241,21 @@ run_spawn() {
         shift
     done
     [ -n "$name" ] || error "$usage"
+    # An unattended run is a feature of its base, works its brief, and takes
+    # its tasks from the brief's ## Tasks alone.
+    if [ -n "$unattended" ]; then
+        cs_split_worktree_name "$name" || error "cs -spawn --unattended needs a feature name, <base>@<task>: $name"
+        [ -n "$brief" ] || error "cs -spawn --unattended needs --brief <file>"
+        [ "${#tasks[@]}" -eq 0 ] || error "cs -spawn --unattended takes its tasks from the brief's ## Tasks; drop --task"
+    fi
     if cs_split_worktree_name "$name"; then
         [ -z "$brief" ] || _require_feature_brief "$brief"
     else
         validate_session_name "$name"
+    fi
+    if [ -n "$unattended" ]; then
+        _require_unattended_brief "$brief" "$name"
+        _unattended_spawn_precheck "$name"
     fi
     # The spawner is whatever the environment says. It becomes the worker's
     # report-back address and goes into its kick prompt, so it must be a
@@ -290,6 +309,8 @@ $spawner
 "
         for _t in ${tasks[@]+"${tasks[@]}"}; do _payload="$_payload$_t
 "; done
+        [ -z "$unattended" ] || _payload="$_payload$SPAWN_UNATTENDED_MARK
+"
         [ -z "$brief" ] || _payload="$_payload$SPAWN_BRIEF_MARK
 "
         { printf '%s' "$_payload" && { [ -z "$brief" ] || cat "$brief"; }; } > "$staged" \
@@ -301,5 +322,6 @@ $spawner
         fi
         rm -f "$staged" || warn "cs -spawn: could not remove the staging file $staged"
     fi
+    [ -z "$unattended" ] || info "$_CS_UNATTENDED_SUMMARY"
     _spawn_window "$name" "$token"
 }

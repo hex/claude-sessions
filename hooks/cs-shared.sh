@@ -1355,6 +1355,36 @@ _cs_prune_settings_backups() {  # file, [backup just written]
             rm -f -- "$1.cs-bak.$suffix" || true
         done
 }
+
+# The lines of one `## <title>` section of a brief, its heading left out, up
+# to the next `## ` heading: read as cs -spawn reads a brief's headings
+# (_brief_sections), so a CR, a byte-order mark on the first line and trailing
+# blanks are dropped, and a `## ` line inside a ``` or ~~~ fence is text.
+# Blank lines are dropped. Nothing when the brief has no such section. Here
+# rather than beside _brief_sections because the unattended run's guard reads
+# its brief's ## Allowed commands too.
+cs_brief_section() {  # file, title
+    LC_ALL=C awk -v want="$2" '
+        NR == 1 { sub(/^\xef\xbb\xbf/, "") }
+        { sub(/\r$/, ""); sub(/[ \t]+$/, "") }
+        /^(```|~~~)/ { fence = !fence }
+        !fence && /^## / { on = (substr($0, 4) == want); next }
+        on && $0 != "" { print }
+    ' "$1"
+}
+
+# The list items of one section of a brief (cs_brief_section), one per line:
+# each line that starts with -, * or + and a blank, without that marker and
+# without one pair of backticks around the whole item. Any other line of the
+# section is prose, not an item.
+cs_brief_items() {  # file, title
+    cs_brief_section "$1" "$2" | LC_ALL=C awk '
+        /^[-*+][ \t]+/ {
+            sub(/^[-*+][ \t]+/, "")
+            if ($0 ~ /^`[^`]*`$/) $0 = substr($0, 2, length($0) - 2)
+            if ($0 != "") print
+        }'
+}
 # ABOUTME: cs's settings files: the allow-list of CS_* keys a file may set, the value checker, the
 # ABOUTME: KEY=value reader and the loader that fills unpinned keys. build.sh folds this into bin/cs and delivers it to hooks/cs-config.sh, hooks/cs-shared.sh and bin/cs-statusline.
 

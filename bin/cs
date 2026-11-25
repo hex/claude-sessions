@@ -2777,6 +2777,36 @@ _cs_prune_settings_backups() {  # file, [backup just written]
             rm -f -- "$1.cs-bak.$suffix" || true
         done
 }
+
+# The lines of one `## <title>` section of a brief, its heading left out, up
+# to the next `## ` heading: read as cs -spawn reads a brief's headings
+# (_brief_sections), so a CR, a byte-order mark on the first line and trailing
+# blanks are dropped, and a `## ` line inside a ``` or ~~~ fence is text.
+# Blank lines are dropped. Nothing when the brief has no such section. Here
+# rather than beside _brief_sections because the unattended run's guard reads
+# its brief's ## Allowed commands too.
+cs_brief_section() {  # file, title
+    LC_ALL=C awk -v want="$2" '
+        NR == 1 { sub(/^\xef\xbb\xbf/, "") }
+        { sub(/\r$/, ""); sub(/[ \t]+$/, "") }
+        /^(```|~~~)/ { fence = !fence }
+        !fence && /^## / { on = (substr($0, 4) == want); next }
+        on && $0 != "" { print }
+    ' "$1"
+}
+
+# The list items of one section of a brief (cs_brief_section), one per line:
+# each line that starts with -, * or + and a blank, without that marker and
+# without one pair of backticks around the whole item. Any other line of the
+# section is prose, not an item.
+cs_brief_items() {  # file, title
+    cs_brief_section "$1" "$2" | LC_ALL=C awk '
+        /^[-*+][ \t]+/ {
+            sub(/^[-*+][ \t]+/, "")
+            if ($0 ~ /^`[^`]*`$/) $0 = substr($0, 2, length($0) - 2)
+            if ($0 != "") print
+        }'
+}
 # The allow-list, one record per key, in the order `cs -config list` prints:
 #   KEY|group|label|edit|check|choices|default|when|whenText|describe
 # edit is what the panel offers (flag toggles, choice asks with choices, text
@@ -11198,6 +11228,11 @@ _cs_self() {
 # equal to it.
 SPAWN_BRIEF_MARK='--- cs-spawn-brief ---'
 
+# The line that makes a seed an unattended run's (lib/52-unattended.sh): the
+# last line before the brief marker. cs -spawn refuses a task equal to it, and
+# the launch reads it as the flag, never as a task.
+SPAWN_UNATTENDED_MARK='--- cs-spawn-unattended ---'
+
 # The line number of a seed's brief marker; nothing when the seed carries no
 # brief. Lines 1 and 2 are the token and the spawner, never the marker.
 _spawn_brief_mark_line() {  # seed
@@ -11374,8 +11409,8 @@ EOF
 }
 
 run_spawn() {
-    local name="" brief=""
-    local usage='Usage: cs -spawn <name> [--brief <file>] [--task "..."] ...'
+    local name="" brief="" unattended=""
+    local usage='Usage: cs -spawn <name> [--brief <file> [--unattended]] [--task "..."] ...'
     local tasks
     tasks=()
     while [ $# -gt 0 ]; do
@@ -11389,6 +11424,8 @@ run_spawn() {
                 _queue_require_single_line "$t"
                 [ "$t" != "$SPAWN_BRIEF_MARK" ] \
                     || error "cs -spawn --task: '$SPAWN_BRIEF_MARK' marks where a seed's brief starts and cannot be a task"
+                [ "$t" != "$SPAWN_UNATTENDED_MARK" ] \
+                    || error "cs -spawn --task: '$SPAWN_UNATTENDED_MARK' marks a seed's unattended brief and cannot be a task"
                 tasks+=("$t");;
             --brief)
                 [ $# -ge 2 ] || error "--brief needs a file"
@@ -11397,6 +11434,7 @@ run_spawn() {
                 [ -f "$1" ] && [ -r "$1" ] || error "cs -spawn --brief: cannot read $1"
                 [ -s "$1" ] || error "cs -spawn --brief: $1 is empty"
                 brief="$1";;
+            --unattended) unattended=1;;
             -*) error "Unknown option: $1. $usage";;
             *)
                 [ -z "$name" ] || error "cs -spawn takes exactly one session name"
@@ -11405,10 +11443,21 @@ run_spawn() {
         shift
     done
     [ -n "$name" ] || error "$usage"
+    # An unattended run is a feature of its base, works its brief, and takes
+    # its tasks from the brief's ## Tasks alone.
+    if [ -n "$unattended" ]; then
+        cs_split_worktree_name "$name" || error "cs -spawn --unattended needs a feature name, <base>@<task>: $name"
+        [ -n "$brief" ] || error "cs -spawn --unattended needs --brief <file>"
+        [ "${#tasks[@]}" -eq 0 ] || error "cs -spawn --unattended takes its tasks from the brief's ## Tasks; drop --task"
+    fi
     if cs_split_worktree_name "$name"; then
         [ -z "$brief" ] || _require_feature_brief "$brief"
     else
         validate_session_name "$name"
+    fi
+    if [ -n "$unattended" ]; then
+        _require_unattended_brief "$brief" "$name"
+        _unattended_spawn_precheck "$name"
     fi
     # The spawner is whatever the environment says. It becomes the worker's
     # report-back address and goes into its kick prompt, so it must be a
@@ -11462,6 +11511,8 @@ $spawner
 "
         for _t in ${tasks[@]+"${tasks[@]}"}; do _payload="$_payload$_t
 "; done
+        [ -z "$unattended" ] || _payload="$_payload$SPAWN_UNATTENDED_MARK
+"
         [ -z "$brief" ] || _payload="$_payload$SPAWN_BRIEF_MARK
 "
         { printf '%s' "$_payload" && { [ -z "$brief" ] || cat "$brief"; }; } > "$staged" \
@@ -11473,7 +11524,131 @@ $spawner
         fi
         rm -f "$staged" || warn "cs -spawn: could not remove the staging file $staged"
     fi
+    [ -z "$unattended" ] || info "$_CS_UNATTENDED_SUMMARY"
     _spawn_window "$name" "$token"
+}
+# An unattended run is a feature session, <base>@<task>, that works its brief
+# to a verified done with nobody at the keyboard. It keeps two directories:
+#   run/, at $SESSIONS_ROOT/.unattended/<name>/, outside the session: what
+#   decides the run. Only cs and its hooks write there; they run outside the
+#   sandbox, which keeps the run's shell out, and the guard refuses every
+#   Write and Edit into it.
+#     brief.md       the frozen brief, the seed's brief verbatim
+#     settings.json  the guard's hook entries and the sandbox block
+#     state          running, verifying, done or parked
+#     start-sha      HEAD when the run began
+#     tools          a count of the run's tool calls, kept by the guard
+#   notes/, at <session>/.cs/local/unattended/notes/: what the model writes
+#   (decisions.md, parked.md, report.md, and the verifier's verdict).
+#
+# Beside the six feature sections (_require_feature_brief), a run reads four
+# sections of its brief (cs_brief_section, cs_brief_items):
+#   ## Done when          one item per non-blank line; the run ends when every
+#                         item holds. At least one.
+#   ## Tasks              one list item per base task the run works after its
+#                         goal; each is queued as written.
+#   ## Allowed commands   one list item per shell pattern (* any text, ? one
+#                         character) the guard approves when Claude Code asks,
+#                         matched against the whole command.
+#   ## Sandbox            one list item per host the run's shell may reach
+#                         (example.com, *.example.com) or folder outside the
+#                         worktree it may write (/path, ~/path).
+
+# The run's own directory, run/, for session <name>.
+_unattended_run_dir() {  # name
+    printf '%s/.unattended/%s\n' "$SESSIONS_ROOT" "$1"
+}
+
+# The state a run's run/state records, its first line with trailing blanks
+# dropped; nothing when there is no run or no state.
+_unattended_state() {  # name
+    local f s=""
+    f="$(_unattended_run_dir "$1")/state"
+    [ -f "$f" ] || return 0
+    IFS= read -r s < "$f" || true
+    printf '%s\n' "${s%%[[:space:]]*}"
+}
+
+# The kind of one ## Sandbox item: "folder" for /path or ~/path, "host" for
+# example.com or *.example.com. Fails on anything else.
+_unattended_sandbox_kind() {  # item
+    local host='^(\*\.)?[A-Za-z0-9][A-Za-z0-9.-]*$'
+    case "$1" in
+        /*|\~/*) printf 'folder\n' ;;
+        *)
+            [[ $1 =~ $host ]] || return 1
+            printf 'host\n' ;;
+    esac
+}
+
+# Refuse an unattended brief no run could end or set up: one with no
+# ## Done when item, or a ## Sandbox item that is neither a host nor a folder.
+# Leaves in _CS_UNATTENDED_SUMMARY what the run reads from the brief, for the
+# spawn to say once every check has passed.
+_CS_UNATTENDED_SUMMARY=""
+_require_unattended_brief() {  # file, name
+    local brief="$1" name="$2" items item hosts=0 folders=0 tasks=0 allowed=0
+    [ -n "$(cs_brief_section "$brief" "Done when")" ] \
+        || error "cs -spawn --unattended: $brief has no item under ## Done when; an unattended run ends when its items hold, one per line"
+    items=$(cs_brief_items "$brief" Sandbox)
+    while IFS= read -r item; do
+        [ -n "$item" ] || continue
+        case "$(_unattended_sandbox_kind "$item")" in
+            host) hosts=$((hosts + 1)) ;;
+            folder) folders=$((folders + 1)) ;;
+            *) error "cs -spawn --unattended: the ## Sandbox item '$item' in $brief is neither a host (example.com, *.example.com) nor a folder (/path, ~/path)" ;;
+        esac
+    done <<EOF
+$items
+EOF
+    tasks=$(cs_brief_items "$brief" Tasks | awk 'END { print NR }')
+    allowed=$(cs_brief_items "$brief" "Allowed commands" | awk 'END { print NR }')
+    _CS_UNATTENDED_SUMMARY="$name: an unattended run with $tasks base task(s), $allowed allowed command pattern(s), $hosts sandbox host(s) and $folders sandbox folder(s)"
+}
+
+# Whether a seed is an unattended run's: its flag line sits among the lines
+# before the brief marker.
+_seed_is_unattended() {  # seed
+    awk -v flag="$SPAWN_UNATTENDED_MARK" -v mark="$SPAWN_BRIEF_MARK" '
+        NR > 2 && $0 == mark { exit }
+        NR > 2 && $0 == flag { found = 1; exit }
+        END { exit !found }' "$1"
+}
+
+# Refuse an unattended run cs could not keep for <base>@<task>: a run folder
+# left for the name, whatever its state, which would hand the new run an old
+# one's files; an encrypted base or feature, since run/ sits outside the
+# session, where the vault does not reach; and another run of the base that
+# is running, verifying, or staged and not opened yet.
+_unattended_spawn_precheck() {  # name
+    local name="$1" base="${1%%@*}" run dir sub other seed
+    run=$(_unattended_run_dir "$name")
+    if [ -e "$run" ] || [ -L "$run" ]; then
+        error "cs -spawn --unattended: $name has a run folder left over at $run; remove it (cs -rm $name removes it with the session), then spawn again"
+    fi
+    for dir in "$base" "$name"; do
+        [ ! -f "$SESSIONS_ROOT/$dir/.cs/local/vault" ] \
+            || error "cs -spawn --unattended: $dir is encrypted, and an unattended run keeps its files outside the session, where the vault does not reach"
+        for sub in $CS_VAULT_LINKS; do
+            [ ! -L "$SESSIONS_ROOT/$dir/.cs/$sub" ] \
+                || error "cs -spawn --unattended: $dir is encrypted, and an unattended run keeps its files outside the session, where the vault does not reach"
+        done
+    done
+    for other in "$SESSIONS_ROOT/.unattended/$base@"*; do
+        [ -d "$other" ] || continue
+        case "$(_unattended_state "${other##*/}")" in
+            running|verifying)
+                error "cs -spawn --unattended: $base already has an unattended run going, ${other##*/}; one run per base at a time" ;;
+        esac
+    done
+    for seed in "$SESSIONS_ROOT/.spawn/$base@"*.seed; do
+        [ -f "$seed" ] || continue
+        [ "$seed" != "$SESSIONS_ROOT/.spawn/$name.seed" ] || continue
+        if _seed_is_unattended "$seed"; then
+            other="${seed##*/}"
+            error "cs -spawn --unattended: $base already has an unattended run going, ${other%.seed}; one run per base at a time"
+        fi
+    done
 }
 # Bounds render cost, not corruption: delivery is per-message-atomic, so a
 # large body can tear nothing. Raised from 4096 only once BOTH shared-file
