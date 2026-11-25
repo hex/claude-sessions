@@ -28,7 +28,7 @@ The deadline needs a wake path today's hooks lack. `stop-blocks.sh:30-37` exits 
 - [ ] Depends on: nothing
 - [ ] Files: `hooks/stop-blocks.sh`, `hooks/session-start.sh`, `mods/cs/hooks/register.tsx`, `tests/test_queue_supervision.sh`
 - [ ] First: measure whether `turn.complete` fires on a blocked Stop, with the mod loaded and a drain running. The fix's shape depends on it.
-- [ ] Change: the drain lets the Stop pass at the forced-rotation mark or with a handoff armed, and keeps the queue head.
+- [ ] Change: the mod's liveness record; the drain's pass at the mark or with a handoff armed, only with a live record, keeping the queue head; the deadline wake; the `wake/` folder.
 - [ ] Result: a three-item queue that crosses `CS_ROTATE_FORCE_CTX` after the first item rotates once and finishes all three.
 - [ ] Unit: extend `tests/test_queue_supervision.sh` (a fake `claude` and real hooks): at the mark the Stop passes and the head stays; with a handoff armed it passes; under the mark it pops as before; with no live mod record it blocks as before; a deadline wake that finds the same conversation id resumes the drain and lets no further Stop pass.
 - [ ] Live: a real drain on haiku with `CS_ROTATE_FORCE_CTX` set low. Pass: one handoff, one `/clear`, all items done.
