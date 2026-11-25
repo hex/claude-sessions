@@ -15,9 +15,9 @@ setup() {
     export CS_SESSIONS_ROOT="$TEST_TMPDIR/sessions"
     mkdir -p "$CS_SESSIONS_ROOT"
     export CLAUDE_CODE_BIN="echo"
-    # The launch names the guard and the policy where install.sh deploys
-    # them; here that is the checkout's hooks/.
-    export CS_HOOKS_DIR="$HOOKS_DIR"
+    # Where install.sh deploys the hooks: the launch names the run's guard
+    # and policy there (_deploy_rail_files).
+    export CS_HOOKS_DIR="$TEST_TMPDIR/deployed-hooks"
     unset TMUX 2>/dev/null || true
     # A tmux that logs each call and answers as a server with no session
     # named cs, so cs -spawn creates one.
@@ -36,7 +36,7 @@ FAKE
 
 teardown() {
     [ -n "${TEST_TMPDIR:-}" ] && [ -d "$TEST_TMPDIR" ] && rm -rf "$TEST_TMPDIR"
-    unset CS_SESSIONS_ROOT CLAUDE_CODE_BIN CS_HOOKS_DIR CS_TMUX_BIN 2>/dev/null || true
+    unset CS_SESSIONS_ROOT CLAUDE_CODE_BIN CS_HOOKS_DIR CS_TMUX_BIN CLAUDE_CODE_STOP_HOOK_BLOCK_CAP 2>/dev/null || true
     unset CLAUDE_SESSION_NAME CLAUDE_SESSION_DIR CLAUDE_SESSION_META_DIR 2>/dev/null || true
 }
 
@@ -66,6 +66,65 @@ _nothing_staged() {
 
 SPAWN_MARK='--- cs-spawn-brief ---'
 UNATTENDED_MARK='--- cs-spawn-unattended ---'
+RUN() { printf '%s' "$CS_SESSIONS_ROOT/.unattended/base@feat"; }
+WT() { printf '%s' "$CS_SESSIONS_ROOT/base@feat"; }
+
+# The run's guard and policy where install.sh deploys them. The launch checks
+# that both are there and names them to claude; it never runs them.
+_deploy_rail_files() {
+    mkdir -p "$CS_HOOKS_DIR"
+    printf '#!/bin/sh\n' > "$CS_HOOKS_DIR/unattended-guard.sh"
+    printf 'the policy\n' > "$CS_HOOKS_DIR/unattended-policy.md"
+}
+
+# A claude that records each start, one line per start: the block cap it was
+# given, then its arguments, each in brackets so word boundaries show.
+_claude_records_its_args() {
+    cat > "$TEST_TMPDIR/claude" << STUB
+#!/bin/bash
+printf '<%s>' "cap=\${CLAUDE_CODE_STOP_HOOK_BLOCK_CAP:-}" "\$@" >> "$TEST_TMPDIR/claude-args"
+echo >> "$TEST_TMPDIR/claude-args"
+STUB
+    chmod +x "$TEST_TMPDIR/claude"
+    export CLAUDE_CODE_BIN="$TEST_TMPDIR/claude"
+}
+
+# The rails a start of a going run carries, as the stub records them.
+_rails() {
+    printf '<cap=50><--permission-mode><bypassPermissions><--settings><%s><--strict-mcp-config><--disallowedTools><AskUserQuestion><--append-system-prompt-file><%s>' \
+        "$(RUN)/settings.json" "$CS_HOOKS_DIR/unattended-policy.md"
+}
+
+# An unattended run of base@feat as the skill starts it: a git base, the
+# brief, cs -spawn --unattended, then the spawn's own window opening the
+# session, which takes the seed unasked. Prints the open's output.
+_start_run() {
+    local brief="$TEST_TMPDIR/brief.md" token
+    create_test_session_with_git base > /dev/null
+    _unattended_brief "$brief"
+    _spawn_unattended base@feat "$brief" > /dev/null 2>&1 || { echo "cs -spawn --unattended failed"; return 1; }
+    token=$(sed -n 1p "$CS_SESSIONS_ROOT/.spawn/base@feat.seed")
+    CS_SPAWN_TOKEN="$token" "$CS_BIN" base@feat <<< "" 2>&1
+}
+
+# The task files of the run's queue, in queue order, one per line.
+_queued_items() {
+    local f
+    for f in "$(WT)/.cs/local/queue"/*; do
+        [ -f "$f" ] && cat "$f"
+    done
+}
+
+# The conversation the session is bound to.
+_bound_conversation() {
+    sed -n 's/^claude_session_id:[[:space:]]*//p' "$(WT)/.cs/local/state" | tr -d '"'
+}
+
+# The prompt an open with no kick gives claude, as the stub records it: the
+# session's color, applied again.
+_color_prompt() {
+    printf '</color %s>' "$(sed -n 's/^claude_session_color:[[:space:]]*//p' "$(WT)/.cs/local/state" | tr -d '"')"
+}
 
 # --- cs -spawn --unattended ---
 
@@ -177,6 +236,144 @@ test_spawn_unattended_refuses_while_the_base_has_a_run_going() {
     assert_not_exists "$CS_SESSIONS_ROOT/.spawn/base@feat.seed" "nothing staged for the refused name" || return 1
 }
 
+# --- the launch ---
+
+# The spawn's own window writes the run's files before claude starts: the
+# frozen brief, the settings, HEAD at the start, the notes folder, and the
+# state last. The brief also reaches .cs/brief.md as every spawn brief does.
+test_launch_writes_the_run_files_from_the_seed() {
+    local out
+    _deploy_rail_files
+    _claude_records_its_args
+    out=$(_start_run) || { echo "  $out"; return 1; }
+    cmp -s "$TEST_TMPDIR/brief.md" "$(RUN)/brief.md" || { echo "  run/brief.md is not the spawned brief"; return 1; }
+    cmp -s "$TEST_TMPDIR/brief.md" "$(WT)/.cs/brief.md" || { echo "  .cs/brief.md is not the spawned brief"; return 1; }
+    assert_eq "running" "$(cat "$(RUN)/state")" "the run records running" || return 1
+    assert_eq "$(git -C "$(WT)" rev-parse HEAD)" "$(cat "$(RUN)/start-sha")" "start-sha is HEAD at the start" || return 1
+    [ -d "$(WT)/.cs/local/unattended/notes" ] || { echo "  no notes folder"; return 1; }
+    assert_not_exists "$CS_SESSIONS_ROOT/.spawn/base@feat.seed" "the seed is spent" || return 1
+}
+
+# The queue holds one item for the goal and one per base task, in the
+# brief's order, and the kick sends no reply instruction: the run mails its
+# own outcome.
+test_launch_queues_the_goal_then_each_base_task() {
+    local out uuid
+    _deploy_rail_files
+    _claude_records_its_args
+    out=$(_start_run) || { echo "  $out"; return 1; }
+    assert_eq "Work the goal in .cs/brief.md until every item under its ## Done when holds.
+7: tidy the README
+9: fix the flaky test" "$(_queued_items)" "the goal, then each base task" || return 1
+    assert_eq "armed" "$(cat "$(WT)/.cs/local/queue.state")" "the queue is armed" || return 1
+    uuid=$(_bound_conversation)
+    assert_eq "$(_rails)<--name><base+feat><--session-id><$uuid><Your brief is .cs/brief.md: read it first. Your walk-away queue is armed with 3 task(s); begin.>" \
+        "$(cat "$TEST_TMPDIR/claude-args")" "claude starts once, with the rails and the kick" || return 1
+}
+
+# The settings name the guard on the three events it answers, with the run
+# and the session it guards, and the sandbox: GitHub denied, the brief's
+# hosts allowed and nothing else, its folders writable, and one bare wh call
+# let out.
+test_shipped_settings_hold_the_guard_and_the_sandbox() {
+    local out run wt guard expected
+    _deploy_rail_files
+    _claude_records_its_args
+    out=$(_start_run) || { echo "  $out"; return 1; }
+    run=$(RUN) wt=$(WT) guard="$CS_HOOKS_DIR/unattended-guard.sh"
+    assert_eq '["wh *"]' "$(jq -c .sandbox.excludedCommands "$run/settings.json")" "wh * is the one excluded command" || return 1
+    expected=$(jq -S -n --arg npm "$HOME/.npm" '{
+        enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false,
+        autoAllowBashIfSandboxed: true, excludedCommands: ["wh *"],
+        network: {strictAllowlist: true, allowedDomains: ["registry.npmjs.org"],
+                  deniedDomains: ["github.com", "*.github.com"]},
+        filesystem: {allowWrite: [$npm]}}')
+    assert_eq "$expected" "$(jq -S .sandbox "$run/settings.json")" "the sandbox block" || return 1
+    expected=$(jq -S -n --arg pre "'$guard' pre '$run' '$wt'" --arg perm "'$guard' perm '$run' '$wt'" \
+        --arg post "'$guard' post '$run' '$wt'" '{
+        PreToolUse: [{matcher: "Bash|Write|Edit", hooks: [{type: "command", command: $pre, timeout: 10}]}],
+        PermissionRequest: [{matcher: "", hooks: [{type: "command", command: $perm, timeout: 10}]}],
+        PostToolUse: [{matcher: "", hooks: [{type: "command", command: $post, timeout: 5}]}]}')
+    assert_eq "$expected" "$(jq -S .hooks "$run/settings.json")" "the guard's hook entries" || return 1
+    assert_eq "hooks,sandbox" "$(jq -r 'keys | join(",")' "$run/settings.json")" "nothing else in the settings" || return 1
+}
+
+# Every start of the session while the run is running or verifying carries
+# the rails, whichever way claude starts: a resume, and the fresh
+# conversation a declined resume rebinds to. Once the run has ended, claude
+# starts as in any session.
+test_every_start_of_a_going_run_carries_the_rails() {
+    local out line rails
+    _deploy_rail_files
+    _claude_records_its_args
+    out=$(_start_run) || { echo "  $out"; return 1; }
+    rails=$(_rails)
+    : > "$TEST_TMPDIR/claude-args"
+    "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 || { echo "  the resume failed"; return 1; }
+    line=$(cat "$TEST_TMPDIR/claude-args")
+    assert_eq "$rails<--name><base+feat><--resume><$(_bound_conversation)>$(_color_prompt)" "$line" "a resume carries the rails" || return 1
+    printf 'verifying\n' > "$(RUN)/state"
+    : > "$TEST_TMPDIR/claude-args"
+    "$CS_BIN" base@feat <<< "n" > /dev/null 2>&1 || { echo "  the fresh start failed"; return 1; }
+    line=$(cat "$TEST_TMPDIR/claude-args")
+    assert_eq "$rails<--name><base+feat><--session-id><$(_bound_conversation)>$(_color_prompt)" "$line" "a declined resume's fresh start carries them while verifying" || return 1
+    printf 'done\n' > "$(RUN)/state"
+    : > "$TEST_TMPDIR/claude-args"
+    "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 || { echo "  the resume after the run failed"; return 1; }
+    line=$(cat "$TEST_TMPDIR/claude-args")
+    assert_eq "<cap=><--name><base+feat><--resume><$(_bound_conversation)>$(_color_prompt)" "$line" "an ended run adds nothing" || return 1
+}
+
+# A going run whose settings, guard or policy is gone would start claude in
+# bypassPermissions with no guard: the open stops, naming the file, and
+# claude never starts.
+test_a_going_run_missing_a_rail_file_does_not_start() {
+    local out err file
+    _deploy_rail_files
+    _claude_records_its_args
+    out=$(_start_run) || { echo "  $out"; return 1; }
+    for file in "$(RUN)/settings.json" "$CS_HOOKS_DIR/unattended-guard.sh" "$CS_HOOKS_DIR/unattended-policy.md"; do
+        mv "$file" "$file.aside"
+        : > "$TEST_TMPDIR/claude-args"
+        err=$("$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on without $file"; return 1; }
+        assert_eq "Error: base@feat: the unattended run is running, and its file $file is missing, so claude would start without the run's rails. Restore it, or write parked into $(RUN)/state to end the run, then reopen." \
+            "$(printf '%s\n' "$err" | tail -1)" "the open names the missing file" || return 1
+        assert_eq "" "$(cat "$TEST_TMPDIR/claude-args")" "claude never starts" || return 1
+        mv "$file.aside" "$file"
+    done
+}
+
+# The seed waits for an open that can guard the run: with the guard or the
+# policy not deployed, nothing is written or queued, and the seed stays
+# staged for the next open.
+test_an_unattended_seed_waits_for_the_guard_and_the_policy() {
+    local err
+    _claude_records_its_args
+    mkdir -p "$CS_HOOKS_DIR"
+    printf 'the policy\n' > "$CS_HOOKS_DIR/unattended-policy.md"
+    err=$(_start_run) && { echo "  the open went on with no guard deployed"; return 1; }
+    assert_eq "Error: base@feat: the spawn seed starts an unattended run, and its guard is not deployed at $CS_HOOKS_DIR/unattended-guard.sh; run install.sh, then reopen (seed kept)" \
+        "$(printf '%s\n' "$err" | tail -1)" "the open names the missing guard" || return 1
+    assert_file_exists "$CS_SESSIONS_ROOT/.spawn/base@feat.seed" "the seed stays staged" || return 1
+    assert_not_exists "$(RUN)" "no run folder" || return 1
+    assert_eq "" "$(_queued_items)" "nothing queued" || return 1
+    assert_not_exists "$TEST_TMPDIR/claude-args" "claude never starts" || return 1
+}
+
+# claude remote-control serves the session with none of the run's rails, so
+# --remote is refused while the run is going.
+test_remote_is_refused_while_the_run_is_going() {
+    local out err
+    _deploy_rail_files
+    _claude_records_its_args
+    out=$(_start_run) || { echo "  $out"; return 1; }
+    : > "$TEST_TMPDIR/claude-args"
+    err=$("$CS_BIN" base@feat --remote < /dev/null 2>&1 >/dev/null) && { echo "  --remote served a going run"; return 1; }
+    assert_eq "Error: cs base@feat --remote: an unattended run is going in this session, and remote-control would serve it without the run's rails. Open it with cs base@feat." \
+        "$err" "--remote is refused" || return 1
+    assert_eq "" "$(cat "$TEST_TMPDIR/claude-args")" "nothing starts" || return 1
+}
+
 run_test test_spawn_unattended_stages_the_brief_behind_the_flag
 run_test test_spawn_unattended_needs_a_feature_name_a_brief_and_no_task
 run_test test_spawn_unattended_refuses_a_brief_with_no_done_when_items
@@ -184,5 +381,12 @@ run_test test_spawn_unattended_refuses_a_sandbox_item_that_is_no_host_or_folder
 run_test test_spawn_unattended_refuses_a_leftover_run_folder
 run_test test_spawn_unattended_refuses_an_encrypted_base
 run_test test_spawn_unattended_refuses_while_the_base_has_a_run_going
+run_test test_launch_writes_the_run_files_from_the_seed
+run_test test_launch_queues_the_goal_then_each_base_task
+run_test test_shipped_settings_hold_the_guard_and_the_sandbox
+run_test test_every_start_of_a_going_run_carries_the_rails
+run_test test_a_going_run_missing_a_rail_file_does_not_start
+run_test test_an_unattended_seed_waits_for_the_guard_and_the_policy
+run_test test_remote_is_refused_while_the_run_is_going
 
 report_results
