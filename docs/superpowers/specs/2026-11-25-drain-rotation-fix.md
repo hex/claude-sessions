@@ -29,9 +29,9 @@ Measured, two runs in a detached tmux pane with no client, the installed cs 2026
 
 The session's `$CS_FILES/wake/` is a new watched folder. Every wake file there has a unique name (`rotation-<nonce>`), because a rewritten fixed name is not known to fire `FileChanged` each time.
 
-The mark is read the way the mod reads it (`forceThreshold`, `register.tsx:1940`): the cs settings file first, then the environment; `off` or `0` turns rotation off; a value outside 1 to 100 is 80. The hook compares it with the context percentage it already reads for the 85% breaker. The mod does not re-check the percentage on the armed-handoff branch, so the two readings cannot disagree about whether to rotate. "Rotation allowed" below means: rotation on, this `session_id` not in `rotation-declined`, and no `rotation` file.
+The mark is read the way the mod reads it (`forceThreshold`, `register.tsx:1940`): the environment pins it, and the cs settings files fill it when the environment does not; `off` or `0` turns rotation off; a value outside 1 to 100 is 80. The hook compares it with the context percentage it already reads for the 85% breaker. The mod does not re-check the percentage on the armed-handoff branch, so the two readings cannot disagree about whether to rotate. "Rotation allowed" below means: rotation on, `CS_NO_ROTATION_WAKE` unset (without the kick nothing starts the fresh conversation), a `session_id` in the Stop input, this `session_id` not in `rotation-declined`, and no `rotation` file.
 
-Before it asks for the skill, the hook writes `.cs/local/cs.forced` (`.cs/private/` in an encrypted session) with this `session_id`. The skill then reads the run as forced and asks no question (`skills/rotate/SKILL.md`, step 8); a question would stall the drain, since nobody answers it.
+Before it asks for the skill, the hook writes `.cs/local/cs.forced` with this `session_id`, in an encrypted session too, where the skill (`lib/61-task-archive.sh`) and the mod's `FORCED` read it. It also disarms any handoff already armed (both markers; the handoff files stay), so R3 passes only on a handoff the rotate skill armed after D7. Once the hook gives a rotation up (R2, R5, R1b) or W1 fires, it removes `cs.forced` when it names the rotating conversation, so the mod's own forced rotation and a `/rotate` the person types later are not read as already forced. The skill then reads the run as forced and asks no question (`skills/rotate/SKILL.md`, step 8); a question would stall the drain, since nobody answers it.
 
 ## The Stop hook, state by event
 
@@ -58,8 +58,9 @@ D7 comes after the pop, as the context trip does today (`stop-blocks.sh:905-917`
 | # | Condition | Action |
 |---|---|---|
 | R1 | `session_id` differs from the one in `rotation`, which holds a nonce (a Stop passed on an armed handoff) | The rotation happened, and this Stop ends the fresh conversation's first turn, which worked the current task. Delete `rotation`, then run the table above. A fresh conversation at or over the mark is not declined: D7 rotates it again after its task, and each task is still done once |
-| R2 | The failure line | The rotation failed. Add this `session_id` to `rotation-declined`, delete `rotation`, and hand out the current task again without popping it |
-| R3 | A handoff is armed | Let the Stop through. The first time, write a nonce into `rotation` and start a detached timer (`perl` and `setsid`, as the staged retire does at `stop-blocks.sh:833-841`) that writes `wake/rotation-<nonce>` after `CS_ROTATE_DEADLINE` seconds, 180 by default |
+| R1b | `session_id` differs, and `rotation` holds no nonce | The rotation never reached its `/clear` (a `/clear` by hand, a relaunch). Delete `rotation`, disarm the handoff, and hand out the current task again without popping it or declining the new conversation |
+| R2 | The failure line | The rotation failed. Add this `session_id` to `rotation-declined`, delete `rotation`, disarm the handoff, and hand out the current task again without popping it |
+| R3 | A handoff is armed | Let the Stop through, with the hook's own approve (nothing below it runs, the mail wake included). The first time, remove `failures` (the rotate turn's tool failures are not the next task's), write a nonce into `rotation` and start a detached timer (`perl` and `setsid`, as the staged retire does at `stop-blocks.sh:833-841`) that writes `wake/rotation-<nonce>` after `CS_ROTATE_DEADLINE` seconds, 180 by default |
 | R4 | No handoff armed, fewer than 3 such Stops | Count it in `rotation` and block: "arm the handoff, then end your turn" |
 | R5 | No handoff armed, the 3rd such Stop | As R2 |
 
@@ -67,14 +68,14 @@ D7 comes after the pop, as the context trip does today (`stop-blocks.sh:905-917`
 
 | # | Condition | Action |
 |---|---|---|
-| W1 | A `rotation` file holds this nonce, and `session_id` is the one in it | The `/clear` never came. Add the `session_id` to `rotation-declined`, delete `rotation`, disarm the handoff by removing `pending-handoff` (as `_disarm_rotation_marker` does, `lib/75-launch.sh:154`) so a later `/clear` by the person does not resume a stale task, and wake the conversation: "the rotation did not run; continue with this task: <task>" |
-| W2 | Otherwise | Nothing; the wake is stale |
+| W1 | A `rotation` file holds this nonce, and `session_id` is the one in it | The `/clear` never came. Add the `session_id` to `rotation-declined`, delete `rotation`, disarm the handoff by removing both `pending-handoff` markers (the vault's and the plaintext one, as `_disarm_rotation_marker` does for the first, `lib/75-launch.sh:154`) so a later `/clear` by the person does not resume a stale task, and wake the conversation: "the rotation did not run; continue with this task: <task>" |
+| W2 | Otherwise | Nothing but removing the wake file; the wake is stale. A W1 match on a queue no longer draining, or whose current task is gone, clears the rotation and wakes nobody |
 
 W1 covers every reason the mod declines: the session is not vetted, the mod does not own rotation, the countdown refuses the `/clear`, or the mod is not loaded. The cost is one wait of `CS_ROTATE_DEADLINE` per conversation. A countdown still running when the deadline fires is not possible while the countdown lasts 20 seconds (`register.tsx:100`) and the deadline 180.
 
 ### The mod
 
-`forceRotation` keeps its armed-handoff branch and skips its own forced `/rotate` while `queue.state` is `armed` or `draining`. Without that, any Stop that passes at the mark (D3, a background agent) completes a turn, the mod runs `/rotate` itself, and the next Stop pops a task the model never worked.
+`forceRotation` keeps its armed-handoff branch and skips its own forced `/rotate` while `queue.state` is `armed` or `draining` over a queue that holds a task; a state left at `draining` over an empty queue, which the hook never rewrites, does not stop the mod's rotation for good. Without that, any Stop that passes at the mark (D3, a background agent) completes a turn, the mod runs `/rotate` itself, and the next Stop pops a task the model never worked.
 
 ### `FileChanged` on a kick, `SessionStart`, `CwdChanged`
 
