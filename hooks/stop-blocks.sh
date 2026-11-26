@@ -1051,7 +1051,7 @@ if [ "$HOOK_EVENT" = "FileChanged" ] && [ "${FC_PATH%/wake/stop-*}" != "$FC_PATH
     esac
     if [ "$_stop_wakes" -eq "$RUN_STOP_WAKES" ]; then
         [ ! -e "$RUN_DIR/given-up" ] || exit 0
-        _run_give_up "the run's last $((RUN_STOP_WAKES + 1)) Stops did not finish, each cut off at its time limit or unable to write a file, and the $RUN_STOP_WAKES wakes that bring an unfinished Stop back are spent" \
+        _run_give_up "the $RUN_STOP_WAKES wakes that bring an unfinished Stop back are spent, and the run's Stops still did not finish, each cut off at its time limit or unable to write a file" \
             "that the run's Stops did not finish" || true
         printf '%s\n' "$RUN_GIVE_UP_SAYS" >&2
         exit 2
