@@ -446,6 +446,9 @@ QFAIL_HINT="If you cannot complete a task, put a line reading exactly $QFAIL_LIN
 #                     ask: one, and a second when V7 asks again
 #     verifier-seen   the HEAD the verifier was asked for when a Stop found a
 #                     background agent running, the verifier as V2 reads it
+#     failed          a failed round decided and not yet handed out: its
+#                     number, when it failed and its gaps, one per line
+#                     (_run_round_failed)
 #     blocks          "commit first" and "dispatch the verifier" blocks since the
 #                     run last moved to verifying
 #   facts.md        the facts report, written at done or parked
@@ -1632,8 +1635,11 @@ _run_next() {
     local first next="" remaining trip
     first=$(_qfirst "$QUEUE") || first=""
     if [ -z "$first" ]; then
-        rm -f "$QCURRENT_FILE" "$RUN_VERIFY/blocks"
+        # verifying is on disk before the current item goes, so a hook cut
+        # off between the two leaves no running run without one (U1)
+        rm -f "$RUN_VERIFY/blocks"
         _run_set state verifying
+        rm -f "$QCURRENT_FILE"
         RUN_STATE=verifying
         _run_verifying
     fi
@@ -1883,6 +1889,9 @@ Then end your turn: the conversation is cleared and the fresh one starts on the 
 # the same line as the run's failure and park the run before any round.
 _run_running() {
     local item_ended="" trip rotations
+    # A failed round's record a hook cut off after it recorded running left:
+    # that round is over
+    rm -f "$RUN_VERIFY/failed"
     # U1
     [ -n "$QCUR" ] || _run_end parked "no record of which item was handed out ($QCURRENT_FILE)"
     # U2
@@ -2027,12 +2036,16 @@ EOF
 }
 
 # V4: start a round at <head>. The round before it is ended
-# (_run_round_close), and the verifier's ask and its verdict go, as they
-# belong to that round even at the same HEAD; then the sha is written and the
-# round's check run starts (_run_checks_start).
+# (_run_round_close), and its results, its check run's record, the
+# verifier's ask and its verdict go, as they belong to that round even at the
+# same HEAD; then the sha is written and the round's check run starts
+# (_run_checks_start). A hook cut off after the sha leaves a round with no
+# results and no check run on record, which V6 starts.
 _run_round_start() {  # head
     _run_round_close
-    rm -f "$RUN_VERIFY/verifier-asked" "$RUN_VERIFY/verifier-seen" "$RUN_NOTES/verdict"
+    rm -rf "$RUN_VERIFY/checks"
+    rm -f "$RUN_VERIFY/nonce" "$RUN_VERIFY/pid" "$RUN_VERIFY/deadline" \
+        "$RUN_VERIFY/verifier-asked" "$RUN_VERIFY/verifier-seen" "$RUN_NOTES/verdict"
     mkdir -p "$RUN_VERIFY" 2>/dev/null || true
     _run_set verify/sha "$1"
     _run_checks_start "$1"
@@ -2066,8 +2079,11 @@ _run_checks_start() {  # head
     hook_dir=$(cd -- "$_cs_hook_dir" 2>/dev/null && pwd -P) || hook_dir=""
     if [ -n "$hook_dir" ] && [ -f "$hook_dir/unattended-check.sh" ] && cs_mkdir_inside "$QDIR/wake"; then
         _run_set verify/deadline "$(( $(date +%s) + total + grace ))"
-        ( cd -- "$SESSION_DIR" && exec perl -e 'use POSIX qw(setsid); setsid(); exec @ARGV or exit 127' \
-            -- bash "$hook_dir/unattended-check.sh" "$RUN_VERIFY" "$RUN_CHECKS" "$QDIR/wake/checks-$nonce" ) \
+        # The check run records its own process in verify/pid before it
+        # runs an item, so a hook cut off right after the start leaves it
+        # on record, and V6 starts no second one.
+        ( cd -- "$SESSION_DIR" && exec perl -e 'use POSIX qw(setsid); setsid(); my $rec = shift; if (open(my $f, ">", $rec)) { print $f "$$\n"; close $f } exec @ARGV or exit 127' \
+            -- "$RUN_VERIFY/pid" bash "$hook_dir/unattended-check.sh" "$RUN_VERIFY" "$RUN_CHECKS" "$QDIR/wake/checks-$nonce" ) \
             > /dev/null 2>&1 < /dev/null &
         # Each job leaves this shell's job table as it starts: a Stop that
         # ends one it started (the fifth verify block right after the
@@ -2150,14 +2166,18 @@ _run_verify_rotation_reason() {
     printf '%s' "cs unattended run: context is at $CTX% (rotation mark $ROTATION_MARK%), so this conversation rotates while the run is verifying. Run the rotate skill now; its handoff says the run is verifying: every item is done and cs is checking HEAD, so the next step is to end the turn, after which cs says what comes next. Then end your turn: the conversation is cleared and the fresh one starts on the handoff, with nobody typing."
 }
 
-# Queue a gap as an item, staged in queue.tmp/ and renamed into place as
-# cs -queue add does; <seq> keeps a Stop's gaps in their order.
-_run_queue_gap() {  # seq, text
+# Queue gap <seq> of the failed round recorded at <when>, staged in
+# queue.tmp/ and renamed into place as cs -queue add does. The name comes from
+# the round and <seq> alone, which keeps a round's gaps in their order, and a
+# gap already queued is not queued again, so a failed round taken up again
+# queues each gap once.
+_run_queue_gap() {  # when, seq, text
     local fname
-    fname="$(printf '%010d' "$(date +%s)")-gap-$$-$(printf '%04d' "$1")"
+    fname="$(printf '%010d' "$1")-gap-$(printf '%04d' "$2")"
+    [ ! -f "$QUEUE/$fname" ] || return 0
     cs_mkdir_inside "$QUEUE" && cs_mkdir_inside "$QDIR/queue.tmp" || return 1
-    { printf '%s\n' "$2" > "$QDIR/queue.tmp/$fname" && mv "$QDIR/queue.tmp/$fname" "$QUEUE/$fname"; } \
-        || { rm -f "$QDIR/queue.tmp/$fname"; return 1; }
+    { printf '%s\n' "$3" > "$QDIR/queue.tmp/$fname.$$" && mv "$QDIR/queue.tmp/$fname.$$" "$QUEUE/$fname"; } \
+        || { rm -f "$QDIR/queue.tmp/$fname.$$"; return 1; }
 }
 
 # V7 and V9: a failed round at <head>. Each failed check and each gap line of
@@ -2166,21 +2186,36 @@ _run_queue_gap() {  # seq, text
 # parks the run; any other queues the gaps, records running and hands out the
 # first. The round's sha goes, so the round after the gaps runs the checks
 # and asks the verifier again, at the same HEAD too.
+# The round is decided once, in verify/failed: its number, when it failed and
+# its gaps, one per line. Each step after that leaves what a repeat finds as
+# it was, and the record goes only once running and the first gap's hand-out
+# are on disk, so a hook cut off at any step leaves the next Stop to finish
+# the round from the record (_run_verifying takes it up first) with the round
+# counted and each gap queued once.
 _run_round_failed() {  # head, verdict word: PASS, FAIL or empty for none
-    local rounds gaps gap seq=0
-    rounds=$(( $(_run_get verify-rounds) + 1 ))
+    local rounds when gaps gap seq=0 first
+    if [ ! -s "$RUN_VERIFY/failed" ]; then
+        rounds=$(( $(_run_get verify-rounds) + 1 ))
+        gaps=$(_run_check_gaps "$1"
+            [ -n "$2" ] || printf '%s\n' "the verifier wrote no verdict"
+            [ "$2" != FAIL ] || sed -e '1d' -e 's/^[-*+][[:space:]]*//' "$RUN_NOTES/verdict" 2>/dev/null | grep -v '^[[:space:]]*$' || true)
+        [ -n "$gaps" ] || gaps="the verifier said FAIL; read $RUN_NOTES/verdict"
+        _run_set verify/failed "$rounds
+$(date +%s)
+$gaps"
+        _inbox_append --arg ts "$(date +%s)" --arg sha "$1" --arg v "${2:-none}" --arg n "$rounds" \
+            '{ts: ($ts|tonumber), event: "unattended_verified", sha: $sha, result: "fail", verdict: $v, round: ($n|tonumber)}'
+    fi
+    { IFS= read -r rounds; IFS= read -r when; gaps=$(cat); } < "$RUN_VERIFY/failed" 2>/dev/null || true
+    rounds=$(_num_or "$rounds" 1)
+    when=$(_num_or "$when" 0)
     _run_set verify-rounds "$rounds"
-    gaps=$(_run_check_gaps "$1"
-        [ -n "$2" ] || printf '%s\n' "the verifier wrote no verdict"
-        [ "$2" != FAIL ] || sed -e '1d' -e 's/^[-*+][[:space:]]*//' "$RUN_NOTES/verdict" 2>/dev/null | grep -v '^[[:space:]]*$' || true)
-    [ -n "$gaps" ] || gaps="the verifier said FAIL; read $RUN_NOTES/verdict"
-    _inbox_append --arg ts "$(date +%s)" --arg sha "$1" --arg v "${2:-none}" --arg n "$rounds" \
-        '{ts: ($ts|tonumber), event: "unattended_verified", sha: $sha, result: "fail", verdict: $v, round: ($n|tonumber)}'
     [ "$rounds" -lt "$RUN_VERIFY_ROUNDS" ] || _run_end parked "$rounds verify rounds failed"
+    [ -n "$gaps" ] || gaps="the verifier said FAIL; read $RUN_NOTES/verdict"
     while IFS= read -r gap; do
         [ -n "$gap" ] || continue
         seq=$((seq + 1))
-        _run_queue_gap "$seq" "$gap" || _run_end parked "the gap \"$gap\" could not be queued in $QUEUE"
+        _run_queue_gap "$when" "$seq" "$gap" || _run_end parked "the gap \"$gap\" could not be queued in $QUEUE"
     done <<EOF
 $gaps
 EOF
@@ -2188,9 +2223,14 @@ EOF
     _run_round_close
     rm -f "$RUN_VERIFY/sha" "$RUN_VERIFY/verifier-asked" "$RUN_VERIFY/verifier-seen"
     _run_kill_point round-closed
+    # The first gap is the current item before running is recorded, so a
+    # running run always has its current item.
+    first=$(_qfirst "$QUEUE") || first=""
+    [ -z "$first" ] || _qcurrent_write "$first"
     _run_set state running
     RUN_STATE=running
     _run_kill_point state-running
+    rm -f "$RUN_VERIFY/failed"
     _run_item_reset
     _run_next
 }
@@ -2200,6 +2240,8 @@ _run_verifying() {
     local trip head word status asked
     _run_round_load
     mkdir -p "$RUN_VERIFY" 2>/dev/null || true
+    # A failed round a hook was cut off in is finished before anything else
+    [ ! -s "$RUN_VERIFY/failed" ] || _run_round_failed "" ""
     # V0: the five-hour window
     if trip=$(_five_hour_check); then
         set -- $trip
