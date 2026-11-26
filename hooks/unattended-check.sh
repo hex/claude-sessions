@@ -47,7 +47,11 @@ fi
 # timeout or gtimeout, perl does their work: the command runs in a process
 # group of its own, which the timeout signals whole, TERM and then KILL 10
 # seconds on, as timeout -k 10 does, so a compound command's children go
-# with it; a TERM or INT perl gets passes to the group too.
+# with it; a TERM or INT perl gets ends the group the same way, TERM and
+# then KILL 10 seconds on, and perl waits for the command before it exits
+# with 143 or 130, so a command that ignores TERM does not outlive a round
+# that was closed. A second TERM, as the group's and this script's trap
+# both send one, changes nothing.
 run_for() {  # secs, cmd
     local rc=0
     if [ -n "$TIMEOUT" ]; then
@@ -59,15 +63,18 @@ run_for() {  # secs, cmd
             defined $pid or exit 127;
             if ($pid == 0) { setpgrp(0, 0); exec @ARGV or exit 127; }
             setpgrp($pid, $pid);
-            my $timed_out = 0;
-            $SIG{TERM} = sub { kill "TERM", -$pid; exit 143 };
-            $SIG{INT} = sub { kill "TERM", -$pid; exit 130 };
-            $SIG{ALRM} = sub { kill($timed_out++ ? "KILL" : "TERM", -$pid); alarm 10 };
+            my ($timed_out, $stopped, $signalled) = (0, 0, 0);
+            my $end = sub { kill($signalled++ ? "KILL" : "TERM", -$pid); alarm 10 };
+            $SIG{ALRM} = sub { $timed_out = 1 unless $stopped; $end->() };
+            $SIG{TERM} = sub { $stopped ||= 143; $end->() unless $signalled };
+            $SIG{INT} = sub { $stopped ||= 130; $end->() unless $signalled };
             alarm $secs;
             while (waitpid($pid, 0) == -1 && $!{EINTR}) {}
             my $status = $?;
             alarm 0;
-            if ($timed_out) { kill "KILL", -$pid; exit 124 }
+            kill "KILL", -$pid if $signalled;
+            exit $stopped if $stopped;
+            exit 124 if $timed_out;
             exit($status & 127 ? 128 + ($status & 127) : $status >> 8);
         ' "$1" bash -c "$2" < /dev/null &
     fi
