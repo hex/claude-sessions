@@ -2133,6 +2133,20 @@ test_run_unfinished_item_rotates_and_its_third_rotation_parks_it() {
     assert_eq "running" "$(cat "$run/state")" "the run goes on" || return 1
 }
 
+# U5 counts a rotation only once it has begun: one that cannot be recorded
+# hands the item back with no rotation counted on it.
+test_run_rotation_that_cannot_begin_is_not_counted() {
+    _un_session "u5f"
+    local q="$CLAUDE_SESSION_META_DIR/local" run out
+    run=$(_un_run)
+    _un_start "item one" "item two" || return 1
+    printf '90\n' > "$q/context-pct"
+    mkdir "$q/rotation"
+    out=$(_un_stop) || return 1
+    assert_output_contains "$out" "Keep working on it" "the item is handed back" || return 1
+    assert_eq "0" "$(cat "$run/item-rotations")" "no rotation is counted" || return 1
+}
+
 # U9 sits above U10: at 90% a turn that ends its item done rotates the
 # conversation before the next item, where with rotation off the context
 # breaker parks the run.
@@ -2945,6 +2959,7 @@ run_test test_run_failure_parks_only_the_item
 run_test test_run_five_tool_failures_park_the_item
 run_test test_run_five_hour_window_wins_over_the_done_marker
 run_test test_run_unfinished_item_rotates_and_its_third_rotation_parks_it
+run_test test_run_rotation_that_cannot_begin_is_not_counted
 run_test test_run_rotates_at_90_where_the_context_breaker_would_park
 run_test test_run_turn_without_the_done_line_is_handed_back
 run_test test_run_three_stalls_park_the_item
