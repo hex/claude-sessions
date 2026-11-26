@@ -4426,15 +4426,16 @@ test_run_notes_linked_out_of_the_session_parks_the_run() {
 # the run's folder, naming the folder, as the end does. Nothing outside the
 # session changes, a check run still going is stopped, facts.md says the
 # queue was not read, the spawner is mailed once and one block asks for the
-# report; the Stop after it is any session's.
+# report; the Stop after it is any session's. A run whose state cannot be
+# read parks the same way, saying both.
 test_run_queue_linked_out_of_the_session_parks_the_run() {
     local leg q run outside before why out later rc
-    for leg in running verifying; do
-        if [ "$leg" = running ]; then
-            _un_session "ql-r"
+    for leg in running verifying unreadable; do
+        if [ "$leg" != verifying ]; then
+            _un_session "ql-$leg"
             _un_start "item one" "item two" || return 1
         else
-            _un_verifying "ql-v" '- `sleep 20`' '- the README says hello'
+            _un_verifying "ql-$leg" '- `sleep 20`' '- the README says hello'
             _un_round
             _un_check_run "sleep 20" 20
         fi
@@ -4447,6 +4448,10 @@ test_run_queue_linked_out_of_the_session_parks_the_run() {
         ln -s "$outside" "$q/queue"
         before=$(_un_folder_sum "$outside")
         why="$q/queue leads out of the session, and cs writes and removes nothing there"
+        if [ "$leg" = unreadable ]; then
+            printf 'garbled\n' > "$run/state"
+            why="$run/state could not be read as running, verifying, done or parked, and $q/queue leads out of the session"
+        fi
         out=$(_un_stop "Working on it." 2>/dev/null) || return 1
         later=$(_un_stop "Wrote the report." 2>/dev/null) || return 1
         assert_eq "$before" "$(_un_folder_sum "$outside")" "$leg: nothing outside the session changes" || return 1

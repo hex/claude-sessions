@@ -413,11 +413,13 @@ QFAIL_HINT="If you cannot complete a task, put a line reading exactly $QFAIL_LIN
 #              which queues the gaps and records running)
 #   done       every check passed and the verifier said PASS at HEAD
 #   parked     a run breaker tripped, or run/state could not be read
-# Every move to done or parked goes through _run_end: the end recorded in end
+# Every move to done or parked but one goes through _run_end: the end recorded in end
 # first, then facts.md, the state, the mail to the spawner and one block
 # asking for report.md, end going once that block is printed; a Stop that
 # finds end finishes that end before anything else. A Stop with a rotation under way runs the drain's rotation
-# rows first.
+# rows first. The one move that does not: a going run whose queue folder is
+# refused is parked by _run_queue_refused, with no queue path to record or
+# finish an end by.
 # The run's files, in run/ unless named, each written by this hook unless named:
 #   state           running, verifying, done or parked
 #   progress        the tool count, HEAD and a checksum of the tree outside .cs/
@@ -551,7 +553,9 @@ RUN_NOTES="$CS_FILES/unattended/notes"
 # it themselves and write nothing, a removal goes through _run_rm, and the
 # timers that write a wake later hold its folder from their start
 # (_wake_timer). The Stop of a going run that meets such a path parks the
-# run, naming it (_run_escaped).
+# run, naming it (_run_escaped). The queue folder is asked about before any
+# of them (QLINK_REFUSAL), and one that leads out parks the run by
+# _run_queue_refused.
 
 # True when <path> leads out of the session it is spelled in, judged at the
 # nearest level of it that exists; never outside a run, and false too for a
