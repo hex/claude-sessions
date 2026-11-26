@@ -2231,6 +2231,38 @@ cs-task-failed"
     done
 }
 
+# An item's end cut off once its record is gone, before the next item is the
+# current one, leaves queue.current naming an item that has left the queue.
+# That item is over: the next Stop hands out the next item, or moves the run
+# to verifying after the last, and counts no stall on an item that is gone.
+test_run_item_end_cut_off_before_the_next_item_is_current() {
+    _un_session "ic"
+    local q="$CLAUDE_SESSION_META_DIR/local" run out
+    run=$(_un_run)
+    _un_start "item one" "item two" || return 1
+    CS_TEST_KILL_AT=item-ended _un_stop "all of it is in
+cs-task-done" > /dev/null 2>&1
+    assert_not_exists "$run/taking" "fixture: the end's record is gone" || return 1
+    assert_eq "0000000001-seed" "$(cat "$q/queue.current")" "fixture: the item that ended is still on record as current" || return 1
+    assert_not_exists "$q/queue/0000000001-seed" "fixture: and has left the queue" || return 1
+    out=$(_un_stop "Back." . stop-after-cut.json) || return 1
+    assert_output_contains "$out" "cs task queue: next task (1 remaining)." "the next item is handed out" || return 1
+    assert_eq "item two" "$(_un_current)" "and is current" || return 1
+    assert_eq "0 0" "$(cat "$run/stalls" 2>/dev/null || printf 0) $(cat "$run/blocks" 2>/dev/null || printf 0)" "no stall is counted on the item that is gone" || return 1
+    assert_eq "done	item one" "$(cat "$run/items")" "the item that ended is in the run's items once" || return 1
+
+    _un_session "icl"
+    q="$CLAUDE_SESSION_META_DIR/local"
+    run=$(_un_run)
+    _un_start "item one" || return 1
+    CS_TEST_KILL_AT=item-ended _un_stop "all of it is in
+cs-task-done" > /dev/null 2>&1
+    assert_eq "running" "$(cat "$run/state")" "fixture: the run is cut off before it moves to verifying" || return 1
+    out=$(CS_UNATTENDED_CHECK_TIMEOUT=1 CS_UNATTENDED_CHECK_GRACE=0 _un_stop "Back." . stop-after-cut.json) || return 1
+    assert_eq "verifying" "$(cat "$run/state")" "after the last item the run moves to verifying" || return 1
+    assert_output_contains "$out" "cs unattended run: every item is done, so the run is verifying." "and asks for the verifier" || return 1
+}
+
 # U4 sits above the done line: past the five-hour window nothing is popped or
 # handed out, whatever the turn says, and the run parks.
 test_run_five_hour_window_wins_over_the_done_marker() {
@@ -3886,6 +3918,7 @@ run_test test_run_failure_on_the_last_item_parks_only_the_item
 run_test test_run_five_tool_failures_park_the_item
 run_test test_run_end_of_a_vanished_item_records_nothing
 run_test test_run_item_end_cut_off_is_finished_once_by_the_next_stop
+run_test test_run_item_end_cut_off_before_the_next_item_is_current
 run_test test_run_five_hour_window_wins_over_the_done_marker
 run_test test_run_five_hour_window_parks_an_armed_run_before_its_first_item
 run_test test_run_unfinished_item_rotates_and_its_third_rotation_parks_it

@@ -1758,6 +1758,7 @@ _run_item_end_finish() {
     _run_kill_point item-logged
     _run_item_reset
     rm -f "$RUN_DIR/taking"
+    _run_kill_point item-ended
 }
 
 # U2: park the current item, saying why. The run goes on with the next item.
