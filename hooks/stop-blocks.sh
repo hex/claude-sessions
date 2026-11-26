@@ -637,7 +637,15 @@ _run_wake_arm() {
             "that $RUN_WAKE_FILE could not be written"
     fi
     RUN_WAKE_ARMED=1
-    trap '_run_wake_settle; _verdict_post "$STOP_VERDICT"' EXIT
+    # A SIGTERM is Claude Code cutting the Stop off, whatever the Stop had
+    # marked by then: the mark goes, so the wake stands. One that lands
+    # between the answer's print and the exit would otherwise take the wake
+    # back from a Stop whose answer Claude Code may not take; a wake too
+    # many costs one turn. The verdict is posted before the wake is settled,
+    # so the only cut that still loses the wake lands once the timer is
+    # stopped, in the two removals _run_wake_settle ends with.
+    trap 'RUN_STOP_ENDED=""; exit 143' TERM
+    trap '_verdict_post "$STOP_VERDICT"; _run_wake_settle' EXIT
 }
 
 # Take the Stop's wake back once the Stop reached an end it chose, and with
