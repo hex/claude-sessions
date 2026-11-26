@@ -2389,8 +2389,8 @@ test_run_pass_at_a_stale_sha_does_not_end_the_run() {
 }
 
 # V9: a failed check and each gap line of a FAIL verdict are queued as items,
-# the first handed out; a run that fails its third round parks.
-test_run_third_failed_round_parks_the_run() {
+# the first handed out.
+test_run_failed_round_queues_its_gaps() {
     _un_verifying "v9" '- `false`' '- the README says hello'
     local run out sha
     run=$(_un_run)
@@ -2403,14 +2403,50 @@ test_run_third_failed_round_parks_the_run() {
     assert_eq "the Done when check "'`false`'" exited 1 at $sha; make it pass" "$(_un_current)" "the failed check is the first item" || return 1
     assert_eq "2" "$(_qlen)" "each gap is an item" || return 1
     assert_output_contains "$(cat "$CLAUDE_SESSION_META_DIR/local/queue"/*)" "the README does not say hello" "the verdict's gap is queued" || return 1
-    for _ in 2 3; do
-        _un_stop "Fixed it.
-cs-task-done" > /dev/null || return 1
-        out=$(_un_stop "Fixed that too.
+}
+
+# A failed round's gaps worked without a commit leave HEAD where it was, and
+# the round after them is a round all the same: the verifier is asked again,
+# the stale FAIL counting for nothing, and the third failed round parks.
+test_run_third_failed_round_parks_the_run() {
+    _un_verifying "v9p" '- the README says hello'
+    local run out round
+    run=$(_un_run)
+    _un_round
+    _un_verdict "FAIL $(_un_head)" "the README does not say hello"
+    _un_stop "The verifier finished." > /dev/null || return 1
+    assert_eq "1" "$(cat "$run/verify-rounds")" "fixture: the first round failed" || return 1
+    for round in 2 3; do
+        out=$(_un_stop "Looked again; nothing to change.
 cs-task-done") || return 1
+        assert_eq "verifying" "$(cat "$run/state")" "round $round: the run verifies again" || return 1
+        assert_output_contains "$out" "Dispatch the verifier subagent" "round $round: the verifier is asked again at the same HEAD" || return 1
+        assert_eq "$((round - 1))" "$(cat "$run/verify-rounds")" "round $round: no round fails before the verifier answers" || return 1
+        assert_not_exists "$CLAUDE_SESSION_META_DIR/local/unattended/notes/verdict" "round $round: the stale verdict is gone" || return 1
+        _un_verdict "FAIL $(_un_head)" "the README still does not say hello"
+        out=$(_un_stop "The verifier finished.") || return 1
     done
     assert_eq "parked" "$(cat "$run/state")" "the third failed round parks the run" || return 1
     assert_output_contains "$out" "cs unattended run: the run is parked: 3 verify rounds failed" "the block names the breaker" || return 1
+}
+
+# A failed round at the same HEAD is no reason to skip the checks: the round
+# after its gaps starts the check run again, with a nonce of its own.
+test_run_round_after_a_failed_round_runs_the_checks_again() {
+    _un_verifying "v9c" '- `true`' '- the README says hello'
+    local run nonce
+    run=$(_un_run)
+    _un_round 0
+    _un_verdict "FAIL $(_un_head)" "the README does not say hello"
+    _un_stop "The verifier finished." > /dev/null || return 1
+    nonce=$(cat "$run/verify/nonce")
+    # The round's timer outlives the test by the item's timeout and the grace.
+    CS_UNATTENDED_CHECK_TIMEOUT=1 CS_UNATTENDED_CHECK_GRACE=0 _un_stop "Looked again.
+cs-task-done" > /dev/null || return 1
+    assert_eq "verifying" "$(cat "$run/state")" "the run verifies again" || return 1
+    assert_eq "1" "$(grep -cE '^[0-9a-f]{16}$' "$run/verify/nonce")" "the round has a nonce" || return 1
+    [ "$(cat "$run/verify/nonce")" != "$nonce" ] || { echo "  FAIL: the round after the failed one kept the failed round's nonce $nonce"; return 1; }
+    assert_eq "1" "$(grep -cE '^[0-9]+$' "$run/verify/pid")" "the check run is started" || return 1
 }
 
 # V0: past the five-hour window the verifying run parks, and so it does at
@@ -2640,7 +2676,9 @@ run_test test_run_empty_queue_holds_for_the_verifier
 run_test test_run_dirty_tree_blocks_and_the_fifth_block_parks
 run_test test_run_missing_verdict_fails_the_round
 run_test test_run_pass_at_a_stale_sha_does_not_end_the_run
+run_test test_run_failed_round_queues_its_gaps
 run_test test_run_third_failed_round_parks_the_run
+run_test test_run_round_after_a_failed_round_runs_the_checks_again
 run_test test_run_verifying_parks_on_the_five_hour_window_and_the_context_breaker
 run_test test_run_verifying_rotates_at_the_mark
 run_test test_check_wake_fills_what_a_dead_script_left_and_wakes_once
