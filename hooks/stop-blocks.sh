@@ -1422,7 +1422,10 @@ _rotation_resolve() {
             _rotation_hand_back
         fi
     elif _qreported_failed; then
-        # The model says the rotation failed.
+        # The model says the rotation failed. The line is spent on the
+        # rotation: a verifying run, which has no item to hand back, goes on
+        # to its table, whose V1 would read it again as the run's failure.
+        RUN_FAIL_SPENT=1
         _rotation_give_up
     elif _handoff_armed; then
         # A handoff is armed, so this Stop passes: the turn completes,
