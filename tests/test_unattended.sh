@@ -450,6 +450,13 @@ test_launch_queues_the_goal_then_each_base_task() {
 # the settings turn those lines off (disableSkillShellExecution, which
 # Claude Code reads from the merged settings, the --settings file included)
 # and name the guard on that event too, for every shell tool.
+# The sandbox block sets false each switch that weakens the sandbox which
+# Claude Code reads from the first tier that sets it, managed, then the
+# --settings file, then the user's (allowAppleEvents, the nested-sandbox
+# pair, network.allowAllUnixSockets and network.allowLocalBinding), or from
+# the merged settings, where the --settings file outranks the user's
+# (enableWeakerNetworkIsolation): a true in the user's settings is then
+# never read (bundle read).
 test_shipped_settings_hold_the_guard_and_the_sandbox() {
     local out run wt guard expected
     _deploy_rail_files
@@ -460,8 +467,11 @@ test_shipped_settings_hold_the_guard_and_the_sandbox() {
     expected=$(jq -S -n --arg npm "$HOME/.npm" '{
         enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false,
         autoAllowBashIfSandboxed: true, excludedCommands: ["wh *"],
+        allowAppleEvents: false, enableWeakerNetworkIsolation: false,
+        enableWeakerNestedSandbox: false, allowNestedUserNamespaces: false,
         network: {strictAllowlist: true, allowedDomains: ["registry.npmjs.org"],
-                  deniedDomains: ["github.com", "*.github.com"]},
+                  deniedDomains: ["github.com", "*.github.com"],
+                  allowAllUnixSockets: false, allowLocalBinding: false},
         filesystem: {allowWrite: [$npm]}}')
     assert_eq "$expected" "$(jq -S .sandbox "$run/settings.json")" "the sandbox block" || return 1
     expected=$(jq -S -n --arg pre "'$guard' pre '$run' '$wt'" --arg perm "'$guard' perm '$run' '$wt'" \
@@ -681,6 +691,100 @@ test_launch_refuses_managed_settings_that_turn_the_sandbox_off_here() {
     assert_eq "" "$(cat "$TEST_TMPDIR/claude-args" 2>/dev/null)" "claude never starts under the drop-in" || return 1
     rm "$dropin"
     "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 || { echo "  the open failed with every platform listed"; return 1; }
+    rails=$(_rails)
+    line=$(head -1 "$TEST_TMPDIR/claude-args")
+    assert_eq "$rails" "${line:0:${#rails}}" "claude starts with the rails" || return 1
+}
+
+# A managed settings file outranks the run's --settings file, so one that
+# weakens the sandbox stops the open, naming the file and the key, and
+# claude never starts: a switch that opens it (Apple events, the weaker
+# network isolation and nested sandbox, nested user namespaces, every Unix
+# socket, local binding, no file system confinement), a proxy of its own,
+# and any Unix socket or Mach service, which Claude Code joins to the run's.
+# The server-managed remote-settings.json in the Claude config folder joins
+# the managed tier: it is read as the managed files are, its excluded
+# commands included. The same switches in the user's settings start the
+# run, whose --settings file sets each false.
+test_launch_refuses_managed_settings_that_weaken_the_sandbox() {
+    local out err managed remote body key rails line
+    _deploy_rail_files
+    _claude_records_its_args
+    managed="$CS_CLAUDE_MANAGED_DIR/managed-settings.json"
+    remote="$HOME/.claude/remote-settings.json"
+    mkdir -p "$HOME/.claude" "$CS_CLAUDE_MANAGED_DIR"
+    printf '%s\n' '{"sandbox": {"allowAppleEvents": true}}' > "$managed"
+    out=$(_start_run) && { echo "  the first start went on under a managed allowAppleEvents true"; return 1; }
+    assert_eq "Error: base@feat: the unattended run is running, and Claude Code's managed settings file $managed sets sandbox.allowAppleEvents, which overrides the run's settings and weakens its sandbox. Remove it, then reopen." \
+        "$(printf '%s\n' "$out" | tail -1)" "the first start names the file and the key" || return 1
+    assert_eq "" "$(cat "$TEST_TMPDIR/claude-args" 2>/dev/null)" "claude never starts" || return 1
+    while IFS='|' read -r key body; do
+        printf '%s\n' "$body" > "$managed"
+        err=$("$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on under $body"; return 1; }
+        assert_eq "Error: base@feat: the unattended run is running, and Claude Code's managed settings file $managed sets $key, which overrides the run's settings and weakens its sandbox. Remove it, then reopen." \
+            "$(printf '%s\n' "$err" | tail -1)" "$body" || return 1
+    done <<'EOF'
+sandbox.enableWeakerNetworkIsolation|{"sandbox": {"enableWeakerNetworkIsolation": true}}
+sandbox.enableWeakerNestedSandbox|{"sandbox": {"enableWeakerNestedSandbox": true}}
+sandbox.allowNestedUserNamespaces|{"sandbox": {"allowNestedUserNamespaces": true}}
+sandbox.network.httpProxyPort|{"sandbox": {"network": {"httpProxyPort": 8080}}}
+sandbox.network.socksProxyPort|{"sandbox": {"network": {"socksProxyPort": 1080}}}
+sandbox.network.allowUnixSockets|{"sandbox": {"network": {"allowUnixSockets": ["/var/run/docker.sock"]}}}
+sandbox.network.allowAllUnixSockets|{"sandbox": {"network": {"allowAllUnixSockets": true}}}
+sandbox.network.allowLocalBinding|{"sandbox": {"network": {"allowLocalBinding": true}}}
+sandbox.network.allowMachLookup|{"sandbox": {"network": {"allowMachLookup": ["com.example.helper"]}}}
+sandbox.filesystem.disabled|{"sandbox": {"filesystem": {"disabled": true}}}
+EOF
+    assert_eq "" "$(cat "$TEST_TMPDIR/claude-args" 2>/dev/null)" "claude never starts under any of them" || return 1
+    printf '%s\n' '{"sandbox": {"allowAppleEvents": false, "network": {"allowUnixSockets": [], "allowLocalBinding": false}}}' > "$managed"
+    printf '%s\n' '{"sandbox": {"network": {"allowLocalBinding": true}}}' > "$remote"
+    err=$("$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on under a remote allowLocalBinding true"; return 1; }
+    assert_eq "Error: base@feat: the unattended run is running, and Claude Code's managed settings file $remote sets sandbox.network.allowLocalBinding, which overrides the run's settings and weakens its sandbox. Remove it, then reopen." \
+        "$(printf '%s\n' "$err" | tail -1)" "the server-managed settings are read" || return 1
+    printf '%s\n' '{"sandbox": {"excludedCommands": ["podman"]}}' > "$remote"
+    printf '%s\n' '{"sandbox": {"allowAppleEvents": true, "enableWeakerNetworkIsolation": true, "enableWeakerNestedSandbox": true, "allowNestedUserNamespaces": true, "network": {"allowAllUnixSockets": true, "allowLocalBinding": true}}}' \
+        > "$HOME/.claude/settings.json"
+    "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 || { echo "  the open failed under the user's switches the run's settings set false"; return 1; }
+    assert_eq "exact podman $remote" "$(cat "$(RUN)/excluded")" "the server-managed excluded commands" || return 1
+    rails=$(_rails)
+    line=$(head -1 "$TEST_TMPDIR/claude-args")
+    assert_eq "$rails" "${line:0:${#rails}}" "claude starts with the rails" || return 1
+}
+
+# Claude Code joins the user's sandbox lists to the run's (the hosts, the
+# writable folders, the Unix sockets and Mach services) and reads a proxy
+# port from the user's settings when no higher tier sets one, which the
+# run's --settings file cannot unset; and it reads the user's
+# filesystem.disabled. So the user's settings setting any of them stop the
+# open, naming the file and the key. An empty list, or
+# filesystem.disabled false, does not.
+test_launch_refuses_user_settings_that_widen_the_sandbox() {
+    local out err settings body key rails line
+    _deploy_rail_files
+    _claude_records_its_args
+    settings="$HOME/.claude/settings.json"
+    mkdir -p "$HOME/.claude"
+    printf '%s\n' '{"sandbox": {"network": {"allowedDomains": ["example.com"]}}}' > "$settings"
+    out=$(_start_run) && { echo "  the first start went on under the user's allowedDomains"; return 1; }
+    assert_eq "Error: base@feat: the unattended run is running, and Claude Code's settings file $settings sets sandbox.network.allowedDomains, which Claude Code applies beside the run's settings and so weakens its sandbox. Remove it, then reopen." \
+        "$(printf '%s\n' "$out" | tail -1)" "the first start names the file and the key" || return 1
+    assert_eq "" "$(cat "$TEST_TMPDIR/claude-args" 2>/dev/null)" "claude never starts" || return 1
+    while IFS='|' read -r key body; do
+        printf '%s\n' "$body" > "$settings"
+        err=$("$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on under $body"; return 1; }
+        assert_eq "Error: base@feat: the unattended run is running, and Claude Code's settings file $settings sets $key, which Claude Code applies beside the run's settings and so weakens its sandbox. Remove it, then reopen." \
+            "$(printf '%s\n' "$err" | tail -1)" "$body" || return 1
+    done <<'EOF'
+sandbox.filesystem.allowWrite|{"sandbox": {"filesystem": {"allowWrite": ["/srv/data"]}}}
+sandbox.network.allowUnixSockets|{"sandbox": {"network": {"allowUnixSockets": ["/var/run/docker.sock"]}}}
+sandbox.network.allowMachLookup|{"sandbox": {"network": {"allowMachLookup": ["com.example.helper"]}}}
+sandbox.network.httpProxyPort|{"sandbox": {"network": {"httpProxyPort": 8080}}}
+sandbox.network.socksProxyPort|{"sandbox": {"network": {"socksProxyPort": 1080}}}
+sandbox.filesystem.disabled|{"sandbox": {"filesystem": {"disabled": true}}}
+EOF
+    assert_eq "" "$(cat "$TEST_TMPDIR/claude-args" 2>/dev/null)" "claude never starts under any of them" || return 1
+    printf '%s\n' '{"sandbox": {"network": {"allowedDomains": [], "allowUnixSockets": []}, "filesystem": {"allowWrite": [], "disabled": false}}}' > "$settings"
+    "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 || { echo "  the open failed under empty lists"; return 1; }
     rails=$(_rails)
     line=$(head -1 "$TEST_TMPDIR/claude-args")
     assert_eq "$rails" "${line:0:${#rails}}" "claude starts with the rails" || return 1
@@ -2084,6 +2188,8 @@ run_test test_launch_refuses_claude_settings_it_cannot_read
 run_test test_launch_refuses_managed_settings_that_let_commands_out
 run_test test_launch_refuses_managed_preferences_it_cannot_read
 run_test test_launch_refuses_managed_settings_that_turn_the_sandbox_off_here
+run_test test_launch_refuses_managed_settings_that_weaken_the_sandbox
+run_test test_launch_refuses_user_settings_that_widen_the_sandbox
 run_test test_every_start_of_a_going_run_carries_the_rails
 run_test test_a_fresh_start_keeps_the_rails_whatever_the_local_state_names
 run_test test_a_going_run_missing_a_rail_file_does_not_start
