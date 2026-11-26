@@ -1665,9 +1665,10 @@ _run_next() {
 # +, or a number with . or )) and a task box after it ([ ], [x]); an item that is one command in one
 # pair of backticks is a command, which cs runs outside the sandbox, and
 # anything else a statement the verifier reads the repo for. Markers of any
-# kind count, as a command read as a statement is one cs never runs. A command whose program is gtimeout or timeout
-# and a duration (90, 90s, 10m, 2h, 1d), at its start or after a wh call's
-# wh [host] --, sets its own timeout; any other runs for
+# kind count, as a command read as a statement is one cs never runs. A command whose program is gtimeout or timeout,
+# by name or by path, with a duration (90, 90s, 10m, 2h, 1d) past its
+# options, at its start or after a wh call's wh [host] --, sets its own
+# timeout; any other runs for
 # CS_UNATTENDED_CHECK_TIMEOUT seconds, 30 minutes by default.
 _run_done_items() {
     command -v cs_brief_section >/dev/null 2>&1 || return 0
@@ -1680,13 +1681,22 @@ _run_done_items() {
             secs = dflt
             prog = cmd
             sub(/^wh[ \t]+([^ \t-][^ \t]*[ \t]+)?--[ \t]+/, "", prog)
-            if (prog ~ /^g?timeout [0-9]+[smhd]? /) {
-                split(prog, w, " ")
-                unit = substr(w[2], length(w[2]))
-                secs = w[2] + 0
-                if (unit == "m") secs *= 60
-                else if (unit == "h") secs *= 3600
-                else if (unit == "d") secs *= 86400
+            n = split(prog, w, /[ \t]+/)
+            p = w[1]
+            sub(/.*\//, "", p)
+            if (p == "timeout" || p == "gtimeout") {
+                i = 2
+                while (i <= n && w[i] ~ /^-/) {
+                    if (w[i] == "-k" || w[i] == "-s" || w[i] == "--kill-after" || w[i] == "--signal") i++
+                    i++
+                }
+                if (i < n && w[i] ~ /^[0-9]+[smhd]?$/) {
+                    unit = substr(w[i], length(w[i]))
+                    secs = w[i] + 0
+                    if (unit == "m") secs *= 60
+                    else if (unit == "h") secs *= 3600
+                    else if (unit == "d") secs *= 86400
+                }
             }
             print "command\037" secs "\037" cmd
             next
