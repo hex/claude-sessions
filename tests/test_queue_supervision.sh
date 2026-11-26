@@ -2905,14 +2905,17 @@ test_run_end_stops_the_rounds_check_run_and_timer() {
     printf '%s\n' "$timer" > "$run/verify/timer"
     : > "$wake-late"
     _un_five_hour 90
-    _un_stop > /dev/null || return 1
+    # The timer is this shell's job, which the Stop ends with a signal; bash
+    # reports that on stderr as it reaps the job, during the Stop or the wait
+    # below, and the exit code is what this test reads.
+    _un_stop > /dev/null 2>&1 || return 1
     assert_eq "parked" "$(cat "$run/state")" "fixture: the run is parked" || return 1
     started=$SECONDS
     rc=0
     wait "$pid" || rc=$?
     assert_eq "143" "$rc" "the check run is stopped" || return 1
     rc=0
-    wait "$timer" || rc=$?
+    { wait "$timer" || rc=$?; } 2>/dev/null
     assert_eq "143" "$rc" "the round's timer is stopped" || return 1
     [ $((SECONDS - started)) -lt 10 ] || { echo "  FAIL: the round outlived the run by $((SECONDS - started))s"; return 1; }
     assert_not_exists "$wake-late" "the late wake the timer left is removed" || return 1
