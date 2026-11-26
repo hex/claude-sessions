@@ -1858,7 +1858,9 @@ $text"
 # it was: the item's file goes from the queue; each log gets the item only
 # while it still holds what the record says it held, so one written before a
 # cut is not written twice; the item's counts are cleared; and the record
-# goes last.
+# goes last. A log that cannot be appended to ends the Stop there
+# (_run_unwritable) with the record still in place, so the Stop that can
+# write the log finishes the end; the inbox alone is written as it can be.
 # A done item goes to queue.done and is logged as the drain's D4 logs it; a
 # parked one goes to notes/parked.md with the reason.
 _run_item_end_finish() {
@@ -1868,10 +1870,10 @@ _run_item_end_finish() {
     case "$name" in ''|*/*|.|..) ;; *) rm -f "$QUEUE/$name" ;; esac
     _run_kill_point item-taken
     [ "$(_run_lines "$RUN_DIR/items")" != "$n_items" ] \
-        || cs_append_inside "$RUN_DIR/items" printf '%s\t%s\n' "$how" "$text" || true
+        || cs_append_inside "$RUN_DIR/items" printf '%s\t%s\n' "$how" "$text" || _run_unwritable "$RUN_DIR/items"
     if [ "$how" = "done" ]; then
         [ "$(_run_lines "$QDIR/queue.done")" != "$n_done" ] \
-            || cs_append_inside "$QDIR/queue.done" printf '%s\n' "$text" || true
+            || cs_append_inside "$QDIR/queue.done" printf '%s\n' "$text" || _run_unwritable "$QDIR/queue.done"
         [ "$(_run_inbox_events task_done "$text")" != "$n_inbox" ] \
             || _inbox_append --arg ts "$(date +%s)" --arg task "$text" \
                 '{ts: ($ts|tonumber), event: "task_done", task: $task}'
@@ -1882,7 +1884,8 @@ _run_item_end_finish() {
         if [ "$(_run_parked_entries "$text" "$why")" = "$n_parked" ]; then
             _cs_terminate_jsonl "$RUN_NOTES/parked.md" 2>/dev/null || true
             { cs_mkdir_inside "$RUN_NOTES" \
-                && cs_append_inside "$RUN_NOTES/parked.md" printf -- '- %s\n  Parked by the run: %s.\n' "$text" "$why"; } || true
+                && cs_append_inside "$RUN_NOTES/parked.md" printf -- '- %s\n  Parked by the run: %s.\n' "$text" "$why"; } \
+                || _run_unwritable "$RUN_NOTES/parked.md"
         fi
         [ "$(_run_inbox_events unattended_item_parked "$text")" != "$n_inbox" ] \
             || _inbox_append --arg ts "$(date +%s)" --arg task "$text" --arg r "$why" \
