@@ -2662,13 +2662,15 @@ timed out" "$(cat "$(_un_checks)/1")" "the item it left has timed out" || return
 # A round with no check run on record, as a hook killed between the round's
 # start and the check run's leaves it, starts its check run again.
 test_run_round_with_no_check_run_starts_one() {
-    _un_verifying "v6n" '- `true`' '- the README says hello'
+    _un_verifying "v6n" '- `sleep 20`' '- the README says hello'
     local run out
     run=$(_un_run)
     _un_round
     _un_verdict "PASS $(_un_head)"
-    # The round's timer outlives the test by the item's timeout and the grace.
+    # The check run and the round's timer outlive the test by the item's
+    # timeout and the grace, a second, which the sleep outlasts.
     out=$(CS_UNATTENDED_CHECK_TIMEOUT=1 CS_UNATTENDED_CHECK_GRACE=0 _un_stop "The verifier is done.") || return 1
+    assert_eq "approve" "$(printf '%s' "$out" | jq -r '.decision')" "the Stop is let through while it runs" || return 1
     assert_eq "verifying" "$(cat "$run/state")" "the run stays verifying" || return 1
     assert_eq "1" "$(grep -cE '^[0-9]+$' "$run/verify/pid")" "the check run is started and recorded" || return 1
     [ "$(cat "$run/verify/nonce")" != 0123456789abcdef ] || { echo "  FAIL: the check run kept the round's nonce"; return 1; }
