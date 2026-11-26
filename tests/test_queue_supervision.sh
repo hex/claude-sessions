@@ -2510,6 +2510,23 @@ test_run_failed_round_queues_its_gaps() {
     assert_output_contains "$(cat "$CLAUDE_SESSION_META_DIR/local/queue"/*)" "the README does not say hello" "the verdict's gap is queued" || return 1
 }
 
+# A failed check's gap names the file its output is in and carries the end
+# of that output, on the one line a queued item is.
+test_run_check_gap_carries_its_output() {
+    _un_verifying "vg" '- `make test`' '- the README says hello'
+    local run sha log
+    run=$(_un_run)
+    sha=$(_un_head)
+    _un_round 2
+    log="$(_un_checks)/1.log"
+    printf 'compiling\nrunning 3 tests\ntest a ... ok\ntest b ... FAILED\n\tassert 1 == 2\nerror: 1 test failed\n' > "$log"
+    _un_verdict "PASS $sha"
+    _un_stop "The verifier is done." > /dev/null || return 1
+    assert_eq "the Done when check "'`make test`'" exited 2 at $sha; make it pass. Its output is in $log, ending: running 3 tests / test a ... ok / test b ... FAILED / assert 1 == 2 / error: 1 test failed" \
+        "$(_un_current)" "the gap names the output and carries its end" || return 1
+    assert_eq "1" "$(_qlen)" "the gap is one item" || return 1
+}
+
 # A failed round's gaps worked without a commit leave HEAD where it was, and
 # the round after them is a round all the same: the verifier is asked again,
 # the stale FAIL counting for nothing, and the third failed round parks.
@@ -3020,6 +3037,7 @@ run_test test_run_dirty_tree_at_the_last_item_blocks_for_the_commit
 run_test test_run_missing_verdict_fails_the_round
 run_test test_run_pass_at_a_stale_sha_does_not_end_the_run
 run_test test_run_failed_round_queues_its_gaps
+run_test test_run_check_gap_carries_its_output
 run_test test_run_third_failed_round_parks_the_run
 run_test test_run_round_after_a_failed_round_runs_the_checks_again
 run_test test_run_verifying_parks_on_the_five_hour_window_and_the_context_breaker
