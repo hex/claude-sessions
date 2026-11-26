@@ -2610,6 +2610,20 @@ test_run_verifier_asked_but_never_seen_is_asked_again_once() {
     assert_eq "the verifier wrote no verdict" "$(_un_current)" "the gap is the current item" || return 1
 }
 
+# A run whose brief yields no Done when item at verify time, as when
+# run/brief.md cannot be read, has nothing to verify it by: it parks, saying
+# why, and a bare PASS never ends it done.
+test_run_without_done_when_items_at_verify_time_parks() {
+    _un_verifying "nz" '- the README says hello'
+    local run out
+    run=$(_un_run)
+    rm -f "$run/brief.md"
+    _un_verdict "PASS $(_un_head)"
+    out=$(_un_stop "The verifier is done.") || return 1
+    assert_eq "parked" "$(cat "$run/state")" "the run is parked" || return 1
+    assert_output_contains "$(printf '%s' "$out" | jq -r '.reason')" "cs unattended run: the run is parked: $run/brief.md holds no Done when item cs can read, so nothing can verify the run." "the block says why" || return 1
+}
+
 # A PASS at a sha HEAD has moved past does not end the run: the commit starts
 # a round at HEAD, which asks the verifier again.
 test_run_pass_at_a_stale_sha_does_not_end_the_run() {
@@ -3376,6 +3390,7 @@ run_test test_run_tree_that_cannot_be_read_parks_the_run
 run_test test_run_dirty_tree_at_the_last_item_blocks_for_the_commit
 run_test test_run_missing_verdict_fails_the_round
 run_test test_run_verifier_asked_but_never_seen_is_asked_again_once
+run_test test_run_without_done_when_items_at_verify_time_parks
 run_test test_run_pass_at_a_stale_sha_does_not_end_the_run
 run_test test_run_failed_round_queues_its_gaps
 run_test test_run_check_gap_carries_its_output
