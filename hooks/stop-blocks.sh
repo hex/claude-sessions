@@ -2124,6 +2124,7 @@ _run_end_finish() {
     if [ "$state" != "$outcome" ]; then
         _inbox_append --arg ts "$(date +%s)" --arg o "$outcome" --arg r "$why" \
             '{ts: ($ts|tonumber), event: "unattended_finished", outcome: $o, reason: $r}'
+        _run_kill_point end-logged
         _run_set state "$outcome"
     fi
     _qstate_write idle

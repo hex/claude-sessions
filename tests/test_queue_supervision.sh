@@ -3683,6 +3683,26 @@ test_run_end_recorded_on_a_running_run_is_finished_by_the_next_stop() {
     assert_eq "1" "$(_un_mail_count)" "the mail goes once" || return 1
 }
 
+# The end is logged once though a hook is cut off between the log line and
+# the state: the next Stop finishes the end, writes the state and logs
+# nothing more, whatever else reached the inbox in between.
+test_run_end_cut_off_once_logged_is_logged_once() {
+    _un_session "el"
+    local q="$CLAUDE_SESSION_META_DIR/local" run out
+    run=$(_un_run)
+    _un_start "item one" || return 1
+    _un_five_hour 90
+    CS_TEST_KILL_AT=end-logged _un_stop > /dev/null 2>&1
+    assert_eq "running" "$(cat "$run/state")" "fixture: the cut came before the state" || return 1
+    assert_eq "1" "$(_inbox | jq -c 'select(.event == "unattended_finished")' | wc -l | tr -d ' ')" "fixture: and after the end was logged" || return 1
+    printf '%s\n' '{"ts":1,"event":"unattended_denied","tool":"Bash","command":"gh pr list","rule":"never"}' >> "$q/notifications.jsonl"
+    out=$(_un_stop "Back.") || return 1
+    assert_eq "parked" "$(cat "$run/state")" "the next Stop writes the state" || return 1
+    assert_eq "1" "$(_inbox | jq -c 'select(.event == "unattended_finished")' | wc -l | tr -d ' ')" "the end is logged once" || return 1
+    assert_eq "1" "$(_un_mail_count)" "boss is mailed once" || return 1
+    assert_not_exists "$run/end" "the end is finished" || return 1
+}
+
 # The end's last step is its one ask of the model, for report.md. A Stop cut
 # off at that ask, the run ended and its mail gone, leaves the end on record
 # and its wake standing, so the next Stop asks: the report is asked for
@@ -4387,6 +4407,7 @@ run_test test_run_end_killed_in_its_mail_is_finished_by_the_next_stop
 run_test test_run_end_killed_after_its_mail_went_does_not_send_it_again
 run_test test_run_end_mail_goes_past_an_earlier_runs_copy
 run_test test_run_end_recorded_on_a_running_run_is_finished_by_the_next_stop
+run_test test_run_end_cut_off_once_logged_is_logged_once
 run_test test_run_end_cut_off_at_the_reports_ask_asks_again
 run_test test_run_stop_cut_off_leaves_a_wake_that_brings_the_next_stop
 run_test test_run_stop_cut_off_after_its_answer_leaves_its_wake
