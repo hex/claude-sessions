@@ -909,30 +909,31 @@ _ctx_reading() {
 # five_hour. The context breaker is _context_check, asked apart: at the
 # rotation mark a drain rotates instead.
 _breaker_check() {
-    local max_fail max_5h fails fiveh stamped now
+    local max_fail fails
     max_fail=$(_num_or "${CS_QUEUE_MAX_FAILURES:-}" 5)
-    max_5h=$(_num_or "${CS_QUEUE_MAX_5H:-}" 85)
 
     fails=$(_num_or "$(cat "$QDIR/failures" 2>/dev/null | tr -d '[:space:]')" 0)
     if [ "$fails" -ge "$max_fail" ]; then
         echo "failures $fails $max_fail"
         return 0
     fi
+    _five_hour_check
+}
 
-    if [ -f "$LOCAL/limits" ]; then
-        fiveh=$(awk -F': ' '/^five_hour_used_pct:/ {print $2; exit}' "$LOCAL/limits" 2>/dev/null | tr -d '[:space:]')
-        stamped=$(awk -F': ' '/^stamped_at:/ {print $2; exit}' "$LOCAL/limits" 2>/dev/null | tr -d '[:space:]')
-        case "$fiveh" in ''|*[!0-9]*) fiveh="";; esac
-        case "$stamped" in ''|*[!0-9]*) stamped="";; esac
-        if [ -n "$fiveh" ] && [ -n "$stamped" ]; then
-            now=$(date +%s)
-            if [ $((now - stamped)) -le 1800 ] && [ "$fiveh" -ge "$max_5h" ]; then
-                echo "five_hour $fiveh $max_5h"
-                return 0
-            fi
-        fi
-    fi
-    return 1
+# The five-hour breaker. Prints "five_hour reading limit" and returns 0 when
+# the status line's reading, stamped in the last half hour, is at or over
+# CS_QUEUE_MAX_5H; returns 1 otherwise, and with no fresh reading.
+_five_hour_check() {
+    local max_5h fiveh stamped now
+    max_5h=$(_num_or "${CS_QUEUE_MAX_5H:-}" 85)
+    [ -f "$LOCAL/limits" ] || return 1
+    fiveh=$(awk -F': ' '/^five_hour_used_pct:/ {print $2; exit}' "$LOCAL/limits" 2>/dev/null | tr -d '[:space:]')
+    stamped=$(awk -F': ' '/^stamped_at:/ {print $2; exit}' "$LOCAL/limits" 2>/dev/null | tr -d '[:space:]')
+    case "$fiveh" in ''|*[!0-9]*) return 1;; esac
+    case "$stamped" in ''|*[!0-9]*) return 1;; esac
+    now=$(date +%s)
+    [ $((now - stamped)) -le 1800 ] && [ "$fiveh" -ge "$max_5h" ] || return 1
+    echo "five_hour $fiveh $max_5h"
 }
 
 # The context breaker. Prints "context reading limit" and returns 0 when the
@@ -1094,6 +1095,20 @@ _rotation_give_up() {
     _rotation_hand_back
 }
 
+# Let this Stop through while agents, workflows or cloud sessions the
+# session started in the background still work, saying so with <what waits>;
+# return when none does. The Stop input lists each one running or pending;
+# input without the field (an older Claude Code) counts none.
+_qbg_pause() {  # what waits
+    local n
+    n=$(printf '%s' "$INPUT" | jq -r '[.background_tasks[]? | objects | select(.type == "subagent" or .type == "workflow" or .type == "cloud session")] | length' 2>/dev/null) || n=0
+    case "$n" in ''|*[!0-9]*) n=0 ;; esac
+    [ "$n" -gt 0 ] || return 0
+    jq -nc --arg m "cs task queue: $n background agent$([ "$n" = 1 ] || printf s) still running, so $1." \
+        '{decision:"approve", systemMessage:$m}'
+    exit 0
+}
+
 # The block that hands out the next queued task, which <remaining> counts
 # with it.
 _qnext_reason() {  # remaining, task text
@@ -1245,15 +1260,144 @@ _run_next() {
     _stop_block "$(_qnext_reason "$(_qlen "$QUEUE")" "$next")"
 }
 
+# The run's ## Done when items, one per line, the fields split by the unit
+# separator, which unlike a tab is not IFS whitespace, so an empty field
+# survives a read: "command", the item's timeout in seconds and the command;
+# or "statement", nothing and the statement. Each line of the section is an item, a list marker before it
+# dropped; an item that is one command in one pair of backticks is a command,
+# which cs runs outside the sandbox, and anything else a statement the
+# verifier reads the repo for. A command that starts with gtimeout or timeout
+# and a duration (90, 90s, 10m, 2h, 1d) sets its own timeout; any other runs
+# for CS_UNATTENDED_CHECK_TIMEOUT seconds, 30 minutes by default.
+_run_done_items() {
+    command -v cs_brief_section >/dev/null 2>&1 || return 0
+    cs_brief_section "$RUN_DIR/brief.md" "Done when" | LC_ALL=C awk \
+        -v dflt="$(_num_or "${CS_UNATTENDED_CHECK_TIMEOUT:-}" 1800)" '
+        { sub(/^[-*+][ \t]+/, "") }
+        $0 == "" { next }
+        /^`[^`]+`$/ {
+            cmd = substr($0, 2, length($0) - 2)
+            secs = dflt
+            if (cmd ~ /^g?timeout [0-9]+[smhd]? /) {
+                split(cmd, w, " ")
+                unit = substr(w[2], length(w[2]))
+                secs = w[2] + 0
+                if (unit == "m") secs *= 60
+                else if (unit == "h") secs *= 3600
+                else if (unit == "d") secs *= 86400
+            }
+            print "command\037" secs "\037" cmd
+            next
+        }
+        { print "statement\037\037" $0 }'
+}
+
+# The facts report: what the run's own files say, for _run_end to write.
+_run_facts() {  # outcome, why
+    local start head kind secs text n=0 result sha rc verdict="" task id state
+    start=$(tr -d '[:space:]' < "$RUN_DIR/start-sha" 2>/dev/null || true)
+    head=$(git -C "$SESSION_DIR" rev-parse -q --verify HEAD 2>/dev/null || true)
+    [ ! -f "$RUN_NOTES/verdict" ] || IFS= read -r verdict < "$RUN_NOTES/verdict" || true
+    printf '# Unattended run %s\n\nOutcome: %s, %s.\n\n## Branch\n\n' "$CLAUDE_SESSION_NAME" "$1" "$2"
+    printf '%s at %s. Commits since %s:\n\n' \
+        "$(git -C "$SESSION_DIR" rev-parse --abbrev-ref HEAD 2>/dev/null || printf 'no branch')" "${head:-no HEAD}" "${start:-the start}"
+    if [ -n "$start" ] && [ -n "$head" ] && [ -n "$(git -C "$SESSION_DIR" rev-list "$start..$head" 2>/dev/null)" ]; then
+        git -C "$SESSION_DIR" log --format='- %h %s' "$start..$head" 2>/dev/null || true
+    else
+        printf -- '- none\n'
+    fi
+    printf '\n## Done when\n\n'
+    while IFS=$'\037' read -r kind secs text; do
+        [ -n "$kind" ] || continue
+        if [ "$kind" = command ]; then
+            n=$((n + 1))
+            result="$RUN_DIR/verify/checks/$n"
+            sha=""; rc=""
+            [ ! -f "$result" ] || { IFS= read -r sha; IFS= read -r rc; } < "$result" 2>/dev/null || true
+            if [ -n "$sha" ]; then
+                printf -- '- command \140%s\140: exit %s at %s\n' "$text" "$rc" "$sha"
+            else
+                printf -- '- command \140%s\140: not checked\n' "$text"
+            fi
+        else
+            printf -- '- verdict, %s: %s\n' "$text" "${verdict:-no verdict}"
+        fi
+    done <<EOF
+$(_run_done_items)
+EOF
+    printf '\n## Guard\n\n'
+    if [ -s "$QDIR/notifications.jsonl" ]; then
+        jq -rn --rawfile inbox "$QDIR/notifications.jsonl" '
+            [$inbox | split("\n")[] | fromjson? // empty | objects
+             | select(.event == "unattended_denied" or .event == "unattended_approved")
+             | "- " + (.event | ltrimstr("unattended_")) + " " + (.tool // "" | tostring) + " "
+               + ((.command // .path // "") | tostring | tojson)
+               + (if (.agent_id // "") != "" then " in subagent " + (.agent_id | tostring) else "" end)
+               + ": " + (.rule // "" | tostring)]
+            | if length == 0 then "- none" else .[] end' 2>/dev/null || printf -- '- the inbox could not be read\n'
+    else
+        printf -- '- none\n'
+    fi
+    printf '\n## Items\n\n'
+    [ ! -s "$RUN_DIR/items" ] || awk -F'\t' '{ printf "- %s: %s\n", $1, substr($0, length($1) + 2) }' "$RUN_DIR/items"
+    for task in "$QUEUE"/*; do
+        [ -f "$task" ] || continue
+        printf -- '- left: %s\n' "$(cat "$task" 2>/dev/null || true)"
+    done
+    printf '\n## Base tasks\n\n'
+    while IFS= read -r task; do
+        [ -n "$task" ] || continue
+        id="${task%%:*}"
+        [ "$id" != "$task" ] || id="$task"
+        state=$(awk -F'\t' -v t="$task" 'substr($0, length($1) + 2) == t { s = $1 } END { print s }' "$RUN_DIR/items" 2>/dev/null || true)
+        [ -n "$state" ] || ! grep -qxF -- "$task" "$QUEUE"/* 2>/dev/null || state=left
+        printf -- '- %s: %s\n' "$id" "${state:-not reached}"
+    done <<EOF
+$(command -v cs_brief_items >/dev/null 2>&1 && cs_brief_items "$RUN_DIR/brief.md" Tasks)
+EOF
+}
+
+# The end of the run, at every move to done or parked: facts.md, then the
+# mail to the spawner, which spawned-by names and which goes once, as the file
+# goes with it, then the state and an idle queue. Only then is the model asked
+# for anything: one block asking for report.md. A hook killed before the state
+# is written leaves the run going, and the next Stop comes to its end again,
+# where the facts are rewritten and a spawned-by already spent sends nothing.
+_run_end() {  # outcome, why
+    local spawner="" facts="cs wrote its facts to $RUN_DIR/facts.md"
+    cs_write_atomic "$RUN_DIR/facts.md" _run_facts "$1" "$2" \
+        || facts="cs could not write its facts to $RUN_DIR/facts.md"
+    [ ! -s "$LOCAL/spawned-by" ] || IFS= read -r spawner < "$LOCAL/spawned-by" || true
+    _notify_spawner "unattended run $CLAUDE_SESSION_NAME is $1: $2. Facts: $RUN_DIR/facts.md. Report: $RUN_NOTES/report.md."
+    rm -f "$LOCAL/spawned-by"
+    _run_set state "$1"
+    _qstate_write idle
+    rm -f "$QCURRENT_FILE"
+    _inbox_append --arg ts "$(date +%s)" --arg o "$1" --arg r "$2" \
+        '{ts: ($ts|tonumber), event: "unattended_finished", outcome: $o, reason: $r}'
+    _stop_block "cs unattended run: the run is $1: $2. $facts${spawner:+ and mailed $spawner}. Write $RUN_NOTES/report.md now: the decisions that cannot be undone, each parked item with the one action that unblocks it, and what is left. Then end your turn."
+}
+
 # The `Stop while running` table, top to bottom.
 _run_running() {
-    local item_ended=""
+    local item_ended="" trip
+    # U1
+    [ -n "$QCUR" ] || _run_end parked "no record of which item was handed out ($QCURRENT_FILE)"
+    # U2
     if _qreported_failed; then
         _run_park_item "the turn ended on $QFAIL_LINE"
         item_ended=1
     fi
+    # U3
+    [ -n "$item_ended" ] || _qbg_pause "the item in progress is not done and nothing else is handed out until none is"
+    # U4
+    if trip=$(_five_hour_check); then
+        set -- $trip
+        _run_end parked "the five-hour window is at $2% (threshold $3%)"
+    fi
     if [ -z "$item_ended" ]; then
         if _qreported_done; then
+            # U7
             _run_pop
         else
             _stop_block "cs unattended run: the turn ended without $QDONE_LINE, so this item is not done. Keep working on it; decide, do not ask. $QDONE_HINT $QFAIL_HINT"
@@ -1539,13 +1683,7 @@ $RUN_MODE$SCOPE"
         case "$TRIP" in
             failures\ *|task_failed\ *) ;;
             *)
-                BG_AGENTS=$(printf '%s' "$INPUT" | jq -r '[.background_tasks[]? | objects | select(.type == "subagent" or .type == "workflow" or .type == "cloud session")] | length' 2>/dev/null) || BG_AGENTS=0
-                case "$BG_AGENTS" in ''|*[!0-9]*) BG_AGENTS=0 ;; esac
-                if [ "$BG_AGENTS" -gt 0 ]; then
-                    jq -nc --arg m "cs task queue: $BG_AGENTS background agent$([ "$BG_AGENTS" = 1 ] || printf s) still running, so the task in progress is not logged done and the next one waits until none is." \
-                        '{decision:"approve", systemMessage:$m}'
-                    exit 0
-                fi
+                _qbg_pause "the task in progress is not logged done and the next one waits until none is"
                 ;;
         esac
         # Context, once nothing above tripped. At the rotation mark the drain
