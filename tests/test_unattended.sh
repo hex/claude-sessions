@@ -159,7 +159,7 @@ _color_prompt() {
 # The prompt a fresh start of a going run takes while its queue is armed,
 # as it is from the first start until the first Stop.
 _armed_kick() {
-    printf '%s' '<Your brief is .cs/brief.md: read it first. Your walk-away queue is armed; begin.>'
+    printf '%s' '<Your brief is .cs/brief.md: read it first. Your walk-away queue is armed; begin. An item is done once it is committed and a turn ends with a line reading exactly cs-task-done; until then cs hands it back.>'
 }
 
 # --- cs -spawn --unattended ---
@@ -447,7 +447,7 @@ test_launch_queues_the_goal_then_each_base_task() {
 9: fix the flaky test" "$(_queued_items)" "the goal, then each base task" || return 1
     assert_eq "armed" "$(cat "$(WT)/.cs/local/queue.state")" "the queue is armed" || return 1
     uuid=$(_bound_conversation)
-    assert_eq "$(_rails)<--name><base+feat><--session-id><$uuid><Your brief is .cs/brief.md: read it first. Your walk-away queue is armed with 3 task(s); begin.>" \
+    assert_eq "$(_rails)<--name><base+feat><--session-id><$uuid><Your brief is .cs/brief.md: read it first. Your walk-away queue is armed with 3 task(s); begin. An item is done once it is committed and a turn ends with a line reading exactly cs-task-done; until then cs hands it back.>" \
         "$(cat "$TEST_TMPDIR/claude-args")" "claude starts once, with the rails and the kick" || return 1
 }
 
@@ -1226,8 +1226,10 @@ test_every_start_of_a_going_run_carries_the_rails() {
 # kick that matches the queue. Armed, the first Stop hands out the goal, so
 # the kick only points at the brief; draining, the kick names the task in
 # progress, which the next Stop logs done, so the run gets each item once;
-# with the queue in any other state it points at the brief. Once the run has
-# ended, a fresh start takes no prompt but its color. The session's color
+# with the queue in any other state it points at the brief, and a verifying
+# run, its queue empty and draining, ends its turn for the verifying table.
+# Each names the done line. Once the run has ended, a fresh start takes no
+# prompt but its color. The session's color
 # is in its state, which the run's shell can write.
 test_a_fresh_start_of_a_going_run_starts_with_a_prompt() {
     local out state qdir line
@@ -1254,14 +1256,21 @@ test_a_fresh_start_of_a_going_run_starts_with_a_prompt() {
     : > "$TEST_TMPDIR/claude-args"
     "$CS_BIN" base@feat <<< "n" > /dev/null 2>&1 || { echo "  the fresh start while draining failed"; return 1; }
     line=$(cat "$TEST_TMPDIR/claude-args")
-    assert_eq "$(_rails)<--name><base+feat><--session-id><$(_bound_conversation)><Your brief is .cs/brief.md: read it first. Your walk-away queue is draining: work the first task cs -queue list shows, the one in progress, then end your turn; the next is delivered automatically.>" "$line" \
+    assert_eq "$(_rails)<--name><base+feat><--session-id><$(_bound_conversation)><Your brief is .cs/brief.md: read it first. Your walk-away queue is draining: work the first task cs -queue list shows, the one in progress, then end your turn; the next is delivered automatically. An item is done once it is committed and a turn ends with a line reading exactly cs-task-done; until then cs hands it back.>" "$line" \
         "a fresh start while draining takes the task in progress" || return 1
     printf 'idle\n' > "$qdir/queue.state"
     : > "$TEST_TMPDIR/claude-args"
     "$CS_BIN" base@feat <<< "n" > /dev/null 2>&1 || { echo "  the fresh start while idle failed"; return 1; }
     line=$(cat "$TEST_TMPDIR/claude-args")
-    assert_eq "$(_rails)<--name><base+feat><--session-id><$(_bound_conversation)><Your brief is .cs/brief.md: read it first.>" "$line" \
+    assert_eq "$(_rails)<--name><base+feat><--session-id><$(_bound_conversation)><Your brief is .cs/brief.md: read it first. An item is done once it is committed and a turn ends with a line reading exactly cs-task-done; until then cs hands it back.>" "$line" \
         "a fresh start with the queue idle points at the brief" || return 1
+    printf 'draining\n' > "$qdir/queue.state"
+    printf 'verifying\n' > "$(RUN)/state"
+    : > "$TEST_TMPDIR/claude-args"
+    "$CS_BIN" base@feat <<< "n" > /dev/null 2>&1 || { echo "  the fresh start while verifying failed"; return 1; }
+    line=$(cat "$TEST_TMPDIR/claude-args")
+    assert_eq "$(_rails)<--name><base+feat><--session-id><$(_bound_conversation)><Your brief is .cs/brief.md: read it first. Your walk-away run is verifying: every item is done and cs is checking HEAD. End your turn; cs then says what comes next. An item is done once it is committed and a turn ends with a line reading exactly cs-task-done; until then cs hands it back.>" "$line" \
+        "a fresh start while verifying ends its turn for the verifying table" || return 1
     printf 'done\n' > "$(RUN)/state"
     : > "$TEST_TMPDIR/claude-args"
     "$CS_BIN" base@feat <<< "n" > /dev/null 2>&1 || { echo "  the fresh start after the run failed"; return 1; }
