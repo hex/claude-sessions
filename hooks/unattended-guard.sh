@@ -165,7 +165,10 @@ PATH_LIMIT=4096
 # counting as one that does; each such simple command ends in the program,
 # so the guard takes it as letting out a command in which a word that ends
 # a piece, or comes before a word starting with #, is the program, without
-# its directory. Pieces are split at line breaks and ; & | ( ) < > ` { }, and
+# its directory. Claude Code matches the command without a redirect that
+# only duplicates or closes a file descriptor (2>&1, 0<&1, >&2, 2>& 1,
+# 2>&-), so the guard first takes out each digit run, then >& or <&, blanks,
+# and a digit run or -, from both texts: make 2>&1 is make. Pieces are split at line breaks and ; & | ( ) < > ` { }, and
 # words at blanks, each at a single character, which keeps the time linear;
 # the blanks are a space, a tab, a carriage return and the Unicode spaces
 # Claude Code trims and the shell does not (a no-break space, a byte-order
@@ -214,8 +217,10 @@ record=$(printf '%s' "$input" | jq -j \
     def exclusions:
         [split("\n")[] | select(length > 0)
          | capture("\\A(?<kind>exact|prefix) (?<word>[^ ]+) (?<file>.+)\\z") // {bad: true}];
+    def undup:
+        if test("[<>]&") then gsub("(?<![0-9])[0-9]*[<>]&[ \\t]*(?:[0-9]+-?|-)"; " ") else . end;
     def ends:
-        explode
+        undup | explode
         | map(if IN(59, 38, 124, 40, 41, 60, 62, 96, 123, 125) then 10
               elif IN(9, 13, 160, 5760, 8232, 8233, 8239, 8287, 12288, 65279) or (. >= 8192 and . <= 8203) then 32
               else . end)
