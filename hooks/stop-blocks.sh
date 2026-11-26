@@ -710,7 +710,11 @@ _run_given_up() {
 # The spawner is mailed directly, as the end's mail cannot be counted on in a
 # folder that cannot be written, and the give-up goes on record so it is
 # made once: the count in stop-wake goes past RUN_STOP_WAKES, or, when
-# stop-wake cannot be written, run/given-up is made. The mail goes before the
+# stop-wake cannot be written, run/given-up is made. A give-up that cannot
+# go on record mails nobody, as the mail would go again at every Stop: so
+# whether it can is found out before the mail, with nothing recorded, by
+# writing stop-wake as it reads or, failing that, a file in run/ that is
+# removed at once. The mail goes before the
 # record, as a cut between the two then costs a second mail and the other
 # order a run given up with nobody told, and the Stop's timer is stopped
 # last, so a hook cut off in the mail is still woken. The mail is bounded
@@ -731,6 +735,13 @@ _run_give_up() {  # cause, what the report says of it
     [ ! -f "$RUN_DIR/facts.md" ] || facts=""
     RUN_GIVE_UP_MAILED=""
     [ ! -s "$LOCAL/spawned-by" ] || IFS= read -r spawner < "$LOCAL/spawned-by" || true
+    if cs_write_atomic "$RUN_WAKE_FILE" printf '%s\n%s\n%s\n' "$pid" "$nonce" "$wakes" \
+        || cs_write_atomic "$RUN_DIR/given-up.try" date +%s; then
+        rm -f "$RUN_DIR/given-up.try" 2>/dev/null || true
+    else
+        [ -z "$spawner" ] || RUN_GIVE_UP_MAILED=" cs mailed nobody."
+        spawner=""
+    fi
     if [ -n "$spawner" ]; then
         # alarm 0 is no alarm at all, so a zero keeps the bound it has
         mail_secs=$(_num_or "${CS_UNATTENDED_GIVE_UP_MAIL:-}" "$RUN_GIVE_UP_MAIL_SECS")
@@ -1718,8 +1729,8 @@ _run_unwritable() {  # file
 # <file>: the run is given up where it stands (_run_give_up), and the Stop
 # blocks once to say why and ask for the report. A run given up already is
 # not given up again: the Stop is let through, its timer stopped, and mails
-# nobody. So is one whose give-up cannot be recorded, with the mail sent:
-# a block there would come again at every Stop.
+# nobody. So is one whose give-up cannot be recorded: a block there, and
+# a mail, would come again at every Stop.
 _run_stop_give_up() {  # file, cause, what the report says of it
     local pid="" nonce=""
     if _run_given_up; then
