@@ -2047,6 +2047,26 @@ cs-task-failed") || return 1
     assert_eq "0" "$(_un_mail_count)" "nobody is mailed" || return 1
     assert_eq "item one" "$(_inbox | jq -r 'select(.event == "unattended_item_parked") | .task')" "the park is logged" || return 1
 }
+# U2: five tool failures on one item park it as the failure line does, and
+# the next item starts with none; four leave it in progress.
+test_run_five_tool_failures_park_the_item() {
+    _un_session "u2f"
+    local q="$CLAUDE_SESSION_META_DIR/local" run out n
+    run=$(_un_run)
+    _un_start "item one" "item two" || return 1
+    for n in 1 2 3 4; do _fail_once; done
+    out=$(_un_stop "Tried again.") || return 1
+    assert_output_contains "$out" "Keep working on it" "four failures leave the item in progress" || return 1
+    _fail_once
+    out=$(_un_stop "Tried once more.") || return 1
+    assert_eq "parked	item one" "$(cat "$run/items")" "the fifth failure parks the item" || return 1
+    assert_file_contains "$q/unattended/notes/parked.md" "Parked by the run: 5 tool failures on it." "parked.md says why" || return 1
+    assert_output_contains "$out" "item two" "the next item is handed out" || return 1
+    assert_eq "item two" "$(_un_current)" "the next item is current" || return 1
+    assert_not_exists "$q/failures" "the next item starts with no failures" || return 1
+    assert_eq "running" "$(cat "$run/state")" "the run goes on" || return 1
+}
+
 # The five-hour window at the threshold, read fresh.
 _un_five_hour() {  # percent
     printf 'five_hour_used_pct: %s\nstamped_at: %s\n' "$1" "$(date +%s)" > "$CLAUDE_SESSION_META_DIR/local/limits"
@@ -2803,6 +2823,7 @@ unattended_denied: Bash \"git push\" (never)" "$out" "each event prints what it 
 }
 
 run_test test_run_failure_parks_only_the_item
+run_test test_run_five_tool_failures_park_the_item
 run_test test_run_five_hour_window_wins_over_the_done_marker
 run_test test_run_unfinished_item_rotates_and_its_third_rotation_parks_it
 run_test test_run_rotates_at_90_where_the_context_breaker_would_park
