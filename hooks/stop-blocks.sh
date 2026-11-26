@@ -535,6 +535,73 @@ if [ -n "${CLAUDE_SESSION_NAME:-}" ] && { [ -e "$RUN_DIR/state" ] || [ -L "$RUN_
 fi
 RUN_NOTES="$QDIR/unattended/notes"
 
+# The run's shell can write the session's folders, and this hook runs outside
+# the sandbox that holds it there: a folder under the session the shell made
+# a link takes what the hook writes or removes below it out of the session.
+# So while the session has a run, each such write and removal passes one
+# check, _run_leads_out, which is cs's own of a write (_cs_refuses_write,
+# which lets a hand-made vault's links through): the writers that make,
+# write and append (cs_mkdir_inside, cs_write_atomic, cs_append_inside) ask
+# it themselves and write nothing, a removal goes through _run_rm, and the
+# timers that write a wake later hold its folder from their start
+# (_wake_timer). The Stop of a going run that meets such a path parks the
+# run, naming it (_run_escaped).
+
+# True when <path> leads out of the session it is spelled in, judged at the
+# nearest level of it that exists; never outside a run, and false too for a
+# path in no session. A level found inside is not asked about again in this
+# hook's run. Without the check to ask, every path leads out.
+RUN_INSIDE=""
+_run_leads_out() {  # path
+    local e="$1"
+    [ -n "$RUN_STATE" ] || return 1
+    while [ -n "$e" ] && [ ! -e "$e" ] && [ ! -L "$e" ]; do
+        e="${e%/*}"
+    done
+    [ -n "$e" ] || return 1
+    case "$NL$RUN_INSIDE$NL" in *"$NL$e$NL"*) return 1 ;; esac
+    command -v _cs_refuses_write >/dev/null 2>&1 || return 0
+    ! _cs_refuses_write cs "$1" "$e" 2>/dev/null || return 0
+    RUN_INSIDE="$RUN_INSIDE$NL$e"
+    return 1
+}
+
+# <path> leads out of the session: the Stop of a going run parks the run
+# there, naming it. Once per hook run: the end that follows writes and
+# removes under the session too, and what it meets leading out it leaves
+# alone and goes on. A wake's event and the Stop of a run that is over leave
+# the path alone and no more.
+RUN_ESCAPED=""
+_run_escaped() {  # path
+    [ -z "$RUN_ESCAPED" ] || return 0
+    RUN_ESCAPED=1
+    [ "$HOOK_EVENT" = "Stop" ] || return 0
+    case "$RUN_STATE" in
+        running|verifying) _run_end parked "$1 leads out of the session, and cs writes and removes nothing there" ;;
+    esac
+}
+
+# Before a write to <path> under the session: one that leads out parks the
+# run, as _run_escaped says, ahead of the writer's own refusal.
+_run_stays() {  # path
+    ! _run_leads_out "$1" || _run_escaped "$1"
+}
+
+# Remove each of <files> under the session, where the folder it is in does
+# not lead out of the session (_run_leads_out); one that does is left, and
+# parks the run (_run_escaped). The file's own name may be a link: removing
+# it removes the link.
+_run_rm() {  # files...
+    local f
+    for f in "$@"; do
+        if _run_leads_out "${f%/*}"; then
+            _run_escaped "$f"
+        else
+            rm -f "$f" 2>/dev/null || true
+        fi
+    done
+}
+
 # True while a verify round's check run is going: the pid in verify/pid,
 # left in RUN_CHECK_PID, is still unattended-check.sh run for this run's
 # verify folder, which a reused pid, another run's check script among them,
@@ -620,6 +687,20 @@ _run_detached() {  # command [args...]
     ( "$@" > /dev/null 2>&1 < /dev/null & printf '%s\n' "$!" )
 }
 
+# Start the timer that writes the wake file <file> once <secs> are up, out of
+# this hook's process tree (_run_detached), and print its process. The file
+# is under the session, and the timer writes it long after any check this
+# hook made of its folder: so the timer takes that folder as its working
+# directory at its start and makes the file there by its name alone, never
+# through a link, and a folder or a name made a link while it waits takes
+# the write nowhere else. No timer starts for a folder that leads out of the
+# session already (_run_leads_out).
+_wake_timer() {  # secs, file
+    ! _run_leads_out "${2%/*}" || { _run_escaped "$2"; return 0; }
+    _run_detached perl -e 'use POSIX qw(setsid); use Fcntl; setsid(); my ($dir, $name) = $ARGV[1] =~ m{^(.*)/([^/]+)$} or exit 1; chdir $dir or exit 1; sleep $ARGV[0]; sysopen(my $wake, $name, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW) or exit 1; close $wake' \
+        -- "$1" "$2"
+}
+
 # Stop the Stop's timer of <nonce> while its process still carries that
 # wake, as a pid can be reused, and remove a wake it wrote.
 _run_wake_stop() {  # pid, nonce
@@ -632,7 +713,7 @@ _run_wake_stop() {  # pid, nonce
             esac
             ;;
     esac
-    rm -f "$QDIR/wake/stop-$2" 2>/dev/null || true
+    _run_rm "$QDIR/wake/stop-$2"
 }
 
 # Arm the Stop's wake, before a Stop of the run does anything: a timer, out
@@ -661,8 +742,7 @@ _run_wake_arm() {
             "that $QDIR/wake could not be written"
     fi
     nonce=$(_new_nonce)
-    pid=$(_run_detached perl -e 'use POSIX qw(setsid); setsid(); sleep $ARGV[0]; open(my $wake, ">", $ARGV[1]) or exit 1; close $wake' \
-        -- "$(_num_or "${CS_UNATTENDED_STOP_WAKE:-}" "$RUN_STOP_WAKE_SECS")" "$QDIR/wake/stop-$nonce")
+    pid=$(_wake_timer "$(_num_or "${CS_UNATTENDED_STOP_WAKE:-}" "$RUN_STOP_WAKE_SECS")" "$QDIR/wake/stop-$nonce")
     if ! cs_write_atomic "$RUN_WAKE_FILE" printf '%s\n%s\n%s\n' "$pid" "$nonce" "$(_num_or "$wakes" 0)"; then
         kill -TERM "$pid" 2>/dev/null || true
         _run_stop_give_up "$RUN_WAKE_FILE" "cs could not arm the wake that brings an unfinished Stop back, as $RUN_WAKE_FILE cannot be written" \
@@ -688,7 +768,8 @@ _run_wake_settle() {
     [ -n "$RUN_STOP_ENDED" ] || return 0
     { IFS= read -r pid; IFS= read -r nonce; } 2>/dev/null < "$RUN_WAKE_FILE" || true
     _run_wake_stop "$pid" "$nonce"
-    rm -f "$RUN_WAKE_FILE" "$RUN_DIR/given-up" 2>/dev/null || true
+    _run_rm "$RUN_WAKE_FILE"
+    rm -f "$RUN_DIR/given-up" 2>/dev/null || true
 }
 
 # Mail a spawned worker's spawner (recorded in spawned-by by the launch),
@@ -830,7 +911,7 @@ _rotation_write() {  # conversation id, deadline nonce, Stops with no handoff ar
 # Disarm whatever handoff is armed, at the two markers _handoff_armed reads.
 # The handoff files stay, so a handoff can be armed again.
 _handoff_disarm() {
-    rm -f "$META_DIR/private/pending-handoff" "$LOCAL/pending-handoff" 2>/dev/null || true
+    _run_rm "$META_DIR/private/pending-handoff" "$LOCAL/pending-handoff"
 }
 
 # Remove cs.forced when it names the conversation a rotation was asked of.
@@ -846,7 +927,7 @@ _rotation_unforce() {  # the rotation's conversation id
     [ -n "$1" ] && [ -f "$LOCAL/cs.forced" ] || return 0
     forced=$(tr -d '[:space:]' < "$LOCAL/cs.forced" 2>/dev/null) || return 0
     [ "$forced" = "$1" ] || return 0
-    rm -f "$LOCAL/cs.forced" 2>/dev/null || true
+    _run_rm "$LOCAL/cs.forced"
 }
 
 # --- CwdChanged: re-arm the maildir watch -------------------------------------
@@ -997,7 +1078,7 @@ if [ "$HOOK_EVENT" = "FileChanged" ] && [ "${FC_PATH%/wake/rotation-*}" != "$FC_
     fi
     if [ -z "$ROT_NONCE" ] || [ "$_wake_name" != "rotation-$ROT_NONCE" ] \
         || [ -z "$SESSION_ID" ] || [ "$SESSION_ID" != "$ROT_ID" ]; then
-        rm -f "$QDIR/wake/$_wake_name" 2>/dev/null || true
+        _run_rm "$QDIR/wake/$_wake_name"
         exit 0
     fi
     # The /clear never came. The conversation goes on with the current task,
@@ -1032,7 +1113,7 @@ $RUN_MODE$SCOPE" >&2
     _rotation_decline
     _handoff_disarm
     _rotation_unforce "$ROT_ID"
-    rm -f "$QROTATION_FILE" "$QDIR/wake/$_wake_name" 2>/dev/null || true
+    _run_rm "$QROTATION_FILE" "$QDIR/wake/$_wake_name"
     [ "$_wake_due" = 1 ] || exit 0
     exit 2
 fi
@@ -1056,7 +1137,7 @@ if [ "$HOOK_EVENT" = "FileChanged" ] && [ "${FC_PATH%/wake/checks-*}" != "$FC_PA
     _wake_name="${FC_PATH##*/}"
     [ -n "$QDIR" ] && [ -f "$QDIR/wake/$_wake_name" ] || exit 0
     _mail_is_lead || exit 0
-    rm -f "$QDIR/wake/$_wake_name" 2>/dev/null || true
+    _run_rm "$QDIR/wake/$_wake_name"
     _check_nonce="${_wake_name#checks-}"
     _check_why="the check script died before this item"
     case "$_check_nonce" in
@@ -1098,7 +1179,7 @@ if [ "$HOOK_EVENT" = "FileChanged" ] && [ "${FC_PATH%/wake/stop-*}" != "$FC_PATH
     _wake_name="${FC_PATH##*/}"
     [ -n "$QDIR" ] && [ -f "$QDIR/wake/$_wake_name" ] || exit 0
     _mail_is_lead || exit 0
-    rm -f "$QDIR/wake/$_wake_name" 2>/dev/null || true
+    _run_rm "$QDIR/wake/$_wake_name"
     _stop_pid=""; _stop_nonce=""; _stop_wakes=""
     { IFS= read -r _stop_pid; IFS= read -r _stop_nonce; IFS= read -r _stop_wakes; } 2>/dev/null < "$RUN_WAKE_FILE" || true
     _stop_wakes=$(_num_or "$_stop_wakes" 0)
@@ -1263,8 +1344,8 @@ _stop_block_print() {  # reason
 # Benign by design; do not add a lock here.
 _qstate_write() {  # state word
     cs_write_atomic "$QSTATE_FILE" printf '%s\n' "$1" && return 0
-    if [ "$1" = idle ] && rm -f "$QSTATE_FILE" 2>/dev/null \
-        && [ ! -e "$QSTATE_FILE" ] && [ ! -L "$QSTATE_FILE" ]; then
+    if [ "$1" = idle ] && { _run_rm "$QSTATE_FILE"; [ ! -e "$QSTATE_FILE" ]; } \
+        && [ ! -L "$QSTATE_FILE" ]; then
         return 0
     fi
     [ -z "$RUN_WAKE_ARMED" ] || _run_unwritable "$QSTATE_FILE"
@@ -1537,9 +1618,8 @@ _rotation_record_pass() {
     cs_mkdir_inside "$QDIR/wake" || return 1
     _rotation_write "$ROT_ID" "$nonce" "$(_num_or "$ROT_STOPS" 0)" "$HANDOFF_ARMED" || return 1
     ROT_NONCE="$nonce"
-    rm -f "$QDIR/failures"
-    timer=$(_run_detached perl -e 'use POSIX qw(setsid); setsid(); sleep $ARGV[0]; open(my $wake, ">", $ARGV[1]) or exit 1; close $wake' \
-        -- "$(_num_or "${CS_ROTATE_DEADLINE:-}" 180)" "$QDIR/wake/rotation-$ROT_NONCE")
+    _run_rm "$QDIR/failures"
+    timer=$(_wake_timer "$(_num_or "${CS_ROTATE_DEADLINE:-}" 180)" "$QDIR/wake/rotation-$ROT_NONCE")
     # A going run keeps each deadline timer it starts on record, its process
     # and its nonce, for the run's end to take back
     # (_run_rotation_timers_stop). Best-effort: a timer not on record writes
@@ -1561,7 +1641,7 @@ _rotation_hand_back() {
     local task
     _handoff_disarm
     _rotation_unforce "$ROT_ID"
-    rm -f "$QROTATION_FILE" "$QDIR/failures"
+    _run_rm "$QROTATION_FILE" "$QDIR/failures"
     [ -f "$QUEUE/$QCUR" ] || return 0
     task=$(cat "$QUEUE/$QCUR" 2>/dev/null || true)
     _stop_block "cs task queue: the rotation did not run, so the run goes on in this conversation. Do this task now ($QLEN remaining). ${QDONE_HINT:+$QDONE_HINT }$QFAIL_HINT
@@ -1597,7 +1677,7 @@ _rotation_resolve() {
             # the current task. The rotation is over and the drain
             # below pops that task; at or over the mark it then
             # rotates this conversation as it would any other.
-            rm -f "$QROTATION_FILE"
+            _run_rm "$QROTATION_FILE"
         else
             # Another conversation that loaded no handoff of the
             # rotation's: the person ran a /clear with none armed, or
@@ -1696,7 +1776,7 @@ _qpark() {  # kind reading limit remaining note
     _inbox_append --arg ts "$(date +%s)" --arg r "$kind" \
         --arg v "$reading" --arg l "$limit" --arg n "$remaining" \
         '{ts: ($ts|tonumber), event: "breaker_tripped", reason: $r, reading: ($v|tonumber), limit: ($l|tonumber), remaining: ($n|tonumber)}'
-    rm -f "$QDIR/failures" "$QFAILED_FILE" "$QCURRENT_FILE"
+    _run_rm "$QDIR/failures" "$QFAILED_FILE" "$QCURRENT_FILE"
     if [ "$kind" = task_failed ]; then
         _notify_spawner "task reported failed, $remaining task(s) remaining" || true
         reason="cs task queue: you reported the task as not completed ($QFAIL_LINE). The queue is parked with $remaining task(s) remaining$note; nothing was lost."
@@ -1741,6 +1821,7 @@ _run_set() {  # file under run/, value
 # the Stop the last wake brought gives the run up (_run_stop_give_up).
 _run_unwritable() {  # file
     local pid="" nonce="" wakes=""
+    _run_stays "$1"
     { IFS= read -r pid; IFS= read -r nonce; IFS= read -r wakes; } 2>/dev/null < "$RUN_WAKE_FILE" || true
     if [ "$(_num_or "$wakes" 0)" -lt "$RUN_STOP_WAKES" ]; then
         jq -nc --arg m "cs unattended run: could not write $1, so the run stops here with nothing handed out" \
@@ -1759,6 +1840,7 @@ _run_unwritable() {  # file
 # a mail, would come again at every Stop.
 _run_stop_give_up() {  # file, cause, what the report says of it
     local pid="" nonce=""
+    _run_stays "$1"
     if _run_given_up; then
         { IFS= read -r pid; IFS= read -r nonce; } 2>/dev/null < "$RUN_WAKE_FILE" || true
         _run_wake_stop "$pid" "$nonce"
@@ -1824,7 +1906,8 @@ $tree"
 # Start the next item's counts from nothing: its stalls, Stops and rotations,
 # and the tool failures and failure report of the item that ended.
 _run_item_reset() {
-    rm -f "$RUN_DIR/stalls" "$RUN_DIR/item-stops" "$RUN_DIR/item-rotations" "$QDIR/failures" "$QFAILED_FILE"
+    rm -f "$RUN_DIR/stalls" "$RUN_DIR/item-stops" "$RUN_DIR/item-rotations"
+    _run_rm "$QDIR/failures" "$QFAILED_FILE"
 }
 
 # How many whole lines <file> holds; 0 when it is not there.
@@ -1896,7 +1979,7 @@ _run_item_end_finish() {
     local how="" why="" name="" n_items="" n_done="" n_parked="" n_inbox="" text=""
     { IFS= read -r how; IFS= read -r why; IFS= read -r name; read -r n_items n_done n_parked n_inbox; text=$(cat); } \
         < "$RUN_DIR/taking" 2>/dev/null || true
-    case "$name" in ''|*/*|.|..) ;; *) rm -f "$QUEUE/$name" ;; esac
+    case "$name" in ''|*/*|.|..) ;; *) _run_rm "$QUEUE/$name" ;; esac
     _run_kill_point item-taken
     [ "$(_run_lines "$RUN_DIR/items")" != "$n_items" ] \
         || cs_append_inside "$RUN_DIR/items" printf '%s\t%s\n' "$how" "$text" || _run_unwritable "$RUN_DIR/items"
@@ -1911,6 +1994,7 @@ _run_item_end_finish() {
         # final newline would take the entry onto its own last line, where
         # the entry is not told as this item's: that line is ended first.
         if [ "$(_run_parked_entries "$text" "$why")" = "$n_parked" ]; then
+            _run_stays "$RUN_NOTES/parked.md"
             _cs_terminate_jsonl "$RUN_NOTES/parked.md" 2>/dev/null || true
             { cs_mkdir_inside "$RUN_NOTES" \
                 && cs_append_inside "$RUN_NOTES/parked.md" printf -- '- %s\n  Parked by the run: %s.\n' "$text" "$why"; } \
@@ -1949,7 +2033,7 @@ _run_next() {
         # off between the two leaves no running run without one (U1)
         rm -f "$RUN_VERIFY/blocks" "$RUN_VERIFY/rotations"
         _run_set state verifying
-        rm -f "$QCURRENT_FILE"
+        _run_rm "$QCURRENT_FILE"
         RUN_STATE=verifying
         _run_verifying
     fi
@@ -2098,7 +2182,7 @@ _run_rotation_timers_stop() {
             case "$(ps -ww -o command= -p "$pid" 2>/dev/null || true)" in
                 *"wake/rotation-$nonce"*) kill -TERM "$pid" 2>/dev/null || true ;;
             esac
-            rm -f "$QDIR/wake/rotation-$nonce" 2>/dev/null || true
+            _run_rm "$QDIR/wake/rotation-$nonce"
         done < "$RUN_DIR/rotation-timers"
         rm -f "$RUN_DIR/rotation-timers"
     fi
@@ -2106,7 +2190,7 @@ _run_rotation_timers_stop() {
     IFS= read -r rot_id < "$QROTATION_FILE" 2>/dev/null || true
     _handoff_disarm
     _rotation_unforce "$rot_id"
-    rm -f "$QROTATION_FILE"
+    _run_rm "$QROTATION_FILE"
 }
 
 # The end of the run, at every move to done or parked. It is recorded before
@@ -2166,7 +2250,7 @@ _run_end_finish() {
         _run_set state "$outcome"
     fi
     _qstate_write idle
-    rm -f "$QCURRENT_FILE"
+    _run_rm "$QCURRENT_FILE"
     if [ -n "$spawner" ]; then
         mailed=", but the mail to $spawner could not be sent; cs sends it at the next Stop"
         ! _run_mail_send || mailed=" and mailed $spawner"
@@ -2187,7 +2271,8 @@ _run_mail_send() {
     { IFS= read -r kept && body=$(cat); } < "$RUN_DIR/mail" 2>/dev/null || return 1
     [ ! -s "$LOCAL/spawned-by" ] || IFS= read -r spawner < "$LOCAL/spawned-by" || true
     _run_mail_went "$spawner" "$kept" "$body" || _notify_spawner "$body" || return 1
-    rm -f "$LOCAL/spawned-by" "$RUN_DIR/mail"
+    _run_rm "$LOCAL/spawned-by"
+    rm -f "$RUN_DIR/mail"
 }
 
 # True when this session's own mailbox holds <body> sent to <spawner> at or
@@ -2444,7 +2529,8 @@ _run_round_start() {  # head
     _run_round_close
     rm -rf "$RUN_VERIFY/checks"
     rm -f "$RUN_VERIFY/nonce" "$RUN_VERIFY/pid" "$RUN_VERIFY/deadline" \
-        "$RUN_VERIFY/verifier-asked" "$RUN_VERIFY/verifier-seen" "$RUN_NOTES/verdict"
+        "$RUN_VERIFY/verifier-asked" "$RUN_VERIFY/verifier-seen"
+    _run_rm "$RUN_NOTES/verdict"
     mkdir -p "$RUN_VERIFY" 2>/dev/null || true
     _run_set verify/sha "$1"
     _run_checks_start "$1"
@@ -2498,8 +2584,7 @@ _run_checks_start() {  # head
 # late wake <secs> from now, out of this hook's process tree as the check
 # run is (_run_detached), and record its process in verify/timer.
 _run_round_timer_start() {  # secs
-    _run_set verify/timer "$(_run_detached perl -e 'use POSIX qw(setsid); setsid(); sleep $ARGV[0]; open(my $wake, ">", $ARGV[1]) or exit 1; close $wake' \
-        -- "$1" "$QDIR/wake/checks-$RUN_NONCE-late")"
+    _run_set verify/timer "$(_wake_timer "$1" "$QDIR/wake/checks-$RUN_NONCE-late")"
 }
 
 # True while the deadline timer of the round on record is going: the process
@@ -2525,7 +2610,7 @@ _run_round_close() {
     _run_check_stop
     ! _run_round_timer_alive || kill -TERM "$RUN_TIMER_PID" 2>/dev/null || true
     rm -f "$RUN_VERIFY/timer"
-    [ -z "$RUN_NONCE" ] || rm -f "$QDIR/wake/checks-$RUN_NONCE" "$QDIR/wake/checks-$RUN_NONCE-late"
+    [ -z "$RUN_NONCE" ] || _run_rm "$QDIR/wake/checks-$RUN_NONCE" "$QDIR/wake/checks-$RUN_NONCE-late"
 }
 
 # V3 and V5 block through here: each counts in verify/blocks, and the
@@ -2580,9 +2665,11 @@ _run_queue_gap() {  # when, seq, text
     local fname
     fname="$(printf '%010d' "$1")-gap-$(printf '%04d' "$2")"
     [ ! -f "$QUEUE/$fname" ] || return 0
+    _run_stays "$QUEUE/$fname"
+    _run_stays "$QDIR/queue.tmp/$fname"
     cs_mkdir_inside "$QUEUE" && cs_mkdir_inside "$QDIR/queue.tmp" || return 1
     { printf '%s\n' "$3" > "$QDIR/queue.tmp/$fname.$$" && mv "$QDIR/queue.tmp/$fname.$$" "$QUEUE/$fname"; } \
-        || { rm -f "$QDIR/queue.tmp/$fname.$$"; return 1; }
+        || { _run_rm "$QDIR/queue.tmp/$fname.$$"; return 1; }
 }
 
 # V7 and V9: a failed round at <head>. Each failed check and each gap line of
@@ -2933,7 +3020,7 @@ if [ "$QLEN" -gt 0 ] && _mail_is_lead; then
             _handoff_disarm
             _rotation_unforce "$ROT_ID"
         fi
-        rm -f "$QDIR/failures" "$QFAILED_FILE" "$QROTATION_FILE" "$QDECLINED_FILE"
+        _run_rm "$QDIR/failures" "$QFAILED_FILE" "$QROTATION_FILE" "$QDECLINED_FILE"
         _inbox_append --arg ts "$(date +%s)" --arg q "$QLEN" \
             '{ts: ($ts|tonumber), event: "drain_started", queued: ($q|tonumber)}'
         REASON="cs task queue: starting a walk-away run. Work through the queued tasks one at a time; I will hand you the next after each finishes. Mirror the whole queue into your native task list now: run \`cs -queue list\` to see every queued item (this message shows only the first), create one task each, and mark each completed as you finish it. ${QDONE_HINT:-When a task is done, mark it completed and simply end your turn; the next task is delivered automatically on the next turn.} $QFAIL_HINT Do not read or edit the queue yourself.
@@ -2954,7 +3041,7 @@ $RUN_MODE$SCOPE"
         case "$QCUR" in
             ''|*/*|.|..)
                 _qstate_write idle
-                rm -f "$QCURRENT_FILE"
+                _run_rm "$QCURRENT_FILE"
                 jq -nc --arg m "cs task queue: no record of which task was handed out ($QCURRENT_FILE), so none is logged done. The queue is parked with $QLEN task(s); re-arm with: cs -queue start" \
                     '{decision:"approve", systemMessage:$m}'
                 RUN_STOP_ENDED=1
@@ -3046,7 +3133,7 @@ $RUN_MODE$SCOPE"
         if [ -f "$QUEUE/$QCUR" ]; then
             if mv "$QUEUE/$QCUR" "$POPPED" 2>/dev/null; then
                 DONE_TASK=$(cat "$POPPED" 2>/dev/null || true)
-                rm -f "$POPPED"
+                _run_rm "$POPPED"
                 cs_append_inside "$QDIR/queue.done" printf '%s\n' "$DONE_TASK" || true
                 _inbox_append --arg ts "$(date +%s)" --arg task "$DONE_TASK" \
                     '{ts: ($ts|tonumber), event: "task_done", task: $task}'
@@ -3058,22 +3145,22 @@ $RUN_MODE$SCOPE"
             NEWLEN=$(_qlen "$QUEUE")
             if [ "$NEWLEN" -le 0 ]; then
                 _qstate_write idle
-                rm -f "$QDIR/queue.mode" "$QCURRENT_FILE" "$QROTATION_FILE" "$QDECLINED_FILE"
+                _run_rm "$QDIR/queue.mode" "$QCURRENT_FILE" "$QROTATION_FILE" "$QDECLINED_FILE"
                 DONE_COUNT=$(_qdone_len "$QDIR/queue.done")
                 _inbox_append --arg ts "$(date +%s)" --arg d "$DONE_COUNT" \
                     '{ts: ($ts|tonumber), event: "drain_finished", done: ($d|tonumber)}'
                 # Spawned worker: tell the spawner its batch is done. One-shot
                 # (spawned-by is deleted) so later unrelated drains stay silent.
                 _notify_spawner "queue drained: $DONE_COUNT task(s) done" || true
-                rm -f "$LOCAL/spawned-by"
-                rm -f "$QDIR/failures"
+                _run_rm "$LOCAL/spawned-by"
+                _run_rm "$QDIR/failures"
                 _stop_block "cs task queue: all tasks complete. Mark the final native task completed, then give the user a brief summary of what the walk-away run accomplished and anything that needs their attention."
             fi
             if [ -n "$TRIP" ]; then
                 set -- $TRIP
                 _qpark "$1" "$2" "$3" "$NEWLEN" ""
             fi
-            rm -f "$QDIR/failures"
+            _run_rm "$QDIR/failures"
             NEXT=""
             _first=$(_qfirst "$QUEUE") || _first=""
             [ -n "$_first" ] && NEXT=$(cat "$_first" 2>/dev/null || true)
@@ -3106,7 +3193,7 @@ $RUN_MODE$SCOPE"
         else
             # pop failed: disarm rather than re-inject the same task (fail-safe)
             _qstate_write idle
-            rm -f "$QCURRENT_FILE"
+            _run_rm "$QCURRENT_FILE"
         fi
     fi
 

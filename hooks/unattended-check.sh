@@ -30,7 +30,18 @@ WAKE="$3"
 # which timeout hands to its command. The item runs in the background and is
 # waited for, as bash runs a trap only once a foreground child has ended.
 CHILD=""
-trap ': > "$WAKE" 2>/dev/null' EXIT
+# The wake file is under the session, which the run's shell can write, and
+# this script writes it long after the hook checked its folder: the folder is
+# resolved here, at the start, and the wake is written only while the folder
+# still resolves there and the wake's own name is no link, so neither, made
+# a link while the items ran, takes the write out of the session.
+WAKE_DIR=$(cd -P -- "${WAKE%/*}" 2> /dev/null && pwd -P) || WAKE_DIR=""
+wake() {
+    [ -n "$WAKE_DIR" ] && [ ! -L "$WAKE" ] \
+        && [ "$(cd -P -- "${WAKE%/*}" 2> /dev/null && pwd -P)" = "$WAKE_DIR" ] || return 0
+    : > "$WAKE"
+}
+trap 'wake 2>/dev/null' EXIT
 trap '[ -z "$CHILD" ] || kill -TERM "$CHILD" 2>/dev/null; exit 143' TERM
 trap '[ -z "$CHILD" ] || kill -TERM "$CHILD" 2>/dev/null; exit 130' INT
 
