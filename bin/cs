@@ -11789,9 +11789,11 @@ _unattended_refuse_hookless_env() {  # name, state
 # business: with allowUnsandboxedCommands false Claude Code drops their
 # sandbox network, write and excluded-command lists and reads the rest from
 # the managed, --settings and user tiers alone, and the --settings file's
-# disableAllHooks false outranks theirs (read from the 2.1.332 bundle).
+# disableAllHooks false outranks theirs (read from the 2.1.332 bundle). Their
+# permissions.additionalDirectories and Edit allow rules are write roots of
+# the sandbox all the same, so either stops the open (_unattended_weakening_key).
 _unattended_refuse_project_settings() {  # name, state
-    local wt="$SESSIONS_ROOT/$1" common root file label
+    local wt="$SESSIONS_ROOT/$1" common root file label key
     if ! common=$(_git_path_abs "$wt" --git-common-dir) \
         || ! root=$(cd -- "$common/.." 2>/dev/null && pwd -P); then
         error "$1: the unattended run is $2, and cs could not find the repository root of $wt, where Claude Code may keep the worktree's local settings, so cs cannot tell whether they turn off the bypassPermissions mode the run needs. Fix the checkout, then reopen."
@@ -11806,6 +11808,11 @@ _unattended_refuse_project_settings() {  # name, state
             error "$1: the unattended run is $2, and Claude Code's $label $file sets permissions.disableBypassPermissionsMode to disable, which turns off the bypassPermissions mode the run needs to work with nobody there. Remove it, or run the task attended, then reopen."
         fi
         _unattended_refuse_hookless_settings "$1" "$2" "$file" "$label"
+        key=$(_unattended_weakening_key "$file" project) \
+            || error "$1: the unattended run is $2, and Claude Code's $label $file holds permission settings cs cannot read, so cs cannot tell whether they weaken the run's sandbox. Fix the file, then reopen."
+        if [ -n "$key" ]; then
+            error "$1: the unattended run is $2, and Claude Code's $label $file sets $key, which Claude Code applies beside the run's settings and so weakens its sandbox. Remove it, then reopen."
+        fi
     done
 }
 
@@ -11932,12 +11939,14 @@ _unattended_write_excluded() {  # name, state
         || error "$1: could not write $run/excluded, the commands the run's guard keeps in the sandbox, so its guard would deny every command. Fix it, then reopen."
 }
 
-# The first key of Claude Code's settings file <file>, of the managed tier
-# or the user's, that weakens the run's sandbox past run/settings.json,
-# printed as its path (sandbox.network.allowLocalBinding); nothing when it
-# sets none. A key counts when it is set to anything but false or an empty
-# list. Fails when a sandbox setting it reads sits under a value that is
-# not an object. Read from the 2.1.332 bundle:
+# The first key of Claude Code's settings file <file>, of the managed tier,
+# the user's or a project's (the project and local files), that weakens the
+# run's sandbox past run/settings.json, printed as its path
+# (sandbox.network.allowLocalBinding), or, for an Edit allow rule, as
+# "permissions.allow to a list holding <rule>"; nothing when it sets none. A
+# key counts when it is set to anything but false or an empty list. Fails
+# when a setting it reads sits under a value that is not an object. Read
+# from the 2.1.332 bundle:
 #   - a managed key outranks the run's --settings file: a switch that opens
 #     the sandbox (Apple events, the weaker network isolation and nested
 #     sandbox, nested user namespaces, every Unix socket, local binding, no
@@ -11950,22 +11959,34 @@ _unattended_write_excluded() {  # name, state
 #     unset, and filesystem.disabled is refused rather than pinned. The user's switches
 #     are not here: run/settings.json sets each false, and Claude Code reads
 #     them from the first tier that sets them, or from the merged settings,
-#     where the --settings file outranks the user's.
-_unattended_weakening_key() {  # file, managed|user
+#     where the --settings file outranks the user's;
+#   - every tier's permissions.additionalDirectories and Edit allow rules
+#     with a path are write roots of the sandbox beside the run's folders:
+#     the managed tier's and the user's always, a local file's unless git
+#     tracks it, and a project file's where Claude Code trusts it, which cs
+#     cannot tell, so all are refused.
+_unattended_weakening_key() {  # file, managed|user|project
     jq -r -s --arg tier "$2" '
-        (.[0] // {}).sandbox as $sandbox
-        | if $tier == "managed" then
-            ["allowAppleEvents", "enableWeakerNetworkIsolation", "enableWeakerNestedSandbox",
-             "allowNestedUserNamespaces", "network.httpProxyPort", "network.socksProxyPort",
-             "network.allowUnixSockets", "network.allowAllUnixSockets", "network.allowLocalBinding",
-             "network.allowMachLookup", "network.tlsTerminate", "filesystem.disabled"]
-          else
-            ["network.allowedDomains", "filesystem.allowWrite", "network.allowUnixSockets",
-             "network.allowMachLookup", "network.httpProxyPort", "network.socksProxyPort",
-             "network.tlsTerminate", "filesystem.disabled"]
-          end
-        | first(.[] | (split(".")) as $path | select(($sandbox | getpath($path)) as $v | $v != null and $v != false and $v != []))
-        | "sandbox." + .' "$1" 2>/dev/null
+        (.[0] // {}) as $settings
+        | $settings.sandbox as $sandbox
+        | first(
+            (if $tier == "managed" then
+                ["allowAppleEvents", "enableWeakerNetworkIsolation", "enableWeakerNestedSandbox",
+                 "allowNestedUserNamespaces", "network.httpProxyPort", "network.socksProxyPort",
+                 "network.allowUnixSockets", "network.allowAllUnixSockets", "network.allowLocalBinding",
+                 "network.allowMachLookup", "network.tlsTerminate", "filesystem.disabled"]
+              elif $tier == "user" then
+                ["network.allowedDomains", "filesystem.allowWrite", "network.allowUnixSockets",
+                 "network.allowMachLookup", "network.httpProxyPort", "network.socksProxyPort",
+                 "network.tlsTerminate", "filesystem.disabled"]
+              else [] end
+              | .[] | (split(".")) as $path
+              | select(($sandbox | getpath($path)) as $v | $v != null and $v != false and $v != [])
+              | "sandbox." + .),
+            ($settings.permissions.additionalDirectories
+              | select(. != null and . != []) | "permissions.additionalDirectories"),
+            (($settings.permissions.allow // []) | .[] | strings
+              | select(test("^\\s*Edit\\s*\\(\\s*[^)\\s]")) | "permissions.allow to a list holding \(.)"))' "$1" 2>/dev/null
 }
 
 # Whether session directory <dir> keeps its files in a vault: a vault record
