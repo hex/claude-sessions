@@ -2006,7 +2006,9 @@ _run_verify_block() {  # reason
 # statement items alone, with the rules the verifier works by: the goal stays
 # out, as one that names the brief's ## Done when led a verifier to judge a
 # command item, which the check run decides. With no statement item it
-# writes PASS, as the round still waits on a verdict.
+# writes PASS, as the round still waits on a verdict. The block names the
+# subagent type, general-purpose: a model left to choose named a type that
+# does not exist, and dispatched nothing once Claude Code refused it.
 _run_verifier_reason() {  # head
     local kind secs text statements=""
     while IFS=$'\037' read -r kind secs text; do
@@ -2016,7 +2018,7 @@ _run_verifier_reason() {  # head
     done <<EOF
 $(_run_done_items)
 EOF
-    printf '%s' "cs unattended run: every item is done, so the run is verifying. Dispatch the verifier subagent now with the Agent tool and this prompt, word for word, and wait for it; cs runs the brief's command checks on its own. Then end your turn.
+    printf '%s' "cs unattended run: every item is done, so the run is verifying. Dispatch the verifier subagent now with the Agent tool, its subagent_type general-purpose (do not name another type: no other is sure to exist), with this prompt, word for word, and wait for it; cs runs the brief's command checks on its own. Then end your turn.
 
 Verifier prompt:
 You verify an unattended run's work at commit $1. Change nothing: no edits, no commits, no command that writes. Judge only the statements below, each by reading in the repository at that commit what it needs. cs runs the run's command checks itself: run or judge no command, and do not open the run's brief.
