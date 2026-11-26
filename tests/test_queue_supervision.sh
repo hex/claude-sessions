@@ -2072,6 +2072,37 @@ cs-task-done") || return 1
     assert_file_contains "$run/facts.md" "Outcome: parked" "facts.md records the outcome" || return 1
 }
 
+# U5: a turn that ends its item unfinished at the rotation mark rotates the
+# conversation with that item kept current, named in the handoff as the one
+# to continue. The rotation file is gone once the /clear's fresh conversation
+# has worked the item (R1); each rotation on one item counts, and the third
+# parks the item instead.
+test_run_unfinished_item_rotates_and_its_third_rotation_parks_it() {
+    _un_session "u5"
+    local q="$CLAUDE_SESSION_META_DIR/local" run out
+    run=$(_un_run)
+    _un_start "item one" "item two" || return 1
+    printf '90\n' > "$q/context-pct"
+    out=$(_un_stop) || return 1
+    assert_output_contains "$out" "Run the rotate skill now" "the unfinished item rotates" || return 1
+    assert_output_contains "$out" "item one" "the handoff is to name the item in progress" || return 1
+    assert_eq "item one" "$(_un_current)" "the item stays current" || return 1
+    assert_eq "2" "$(_qlen)" "nothing is popped" || return 1
+    assert_eq "1" "$(cat "$run/item-rotations")" "the rotation is counted" || return 1
+    assert_eq "$UN_ID" "$(_rot_line 1)" "the rotation file names the conversation" || return 1
+    assert_eq "$UN_ID" "$(cat "$q/cs.forced")" "cs.forced names the conversation" || return 1
+    rm -f "$q/rotation"
+    out=$(_un_stop) || return 1
+    assert_output_contains "$out" "Run the rotate skill now" "the second rotation goes ahead" || return 1
+    assert_eq "2" "$(cat "$run/item-rotations")" "the second rotation is counted" || return 1
+    rm -f "$q/rotation"
+    out=$(_un_stop) || return 1
+    assert_eq "parked	item one" "$(cat "$run/items")" "the third rotation parks the item" || return 1
+    assert_eq "item two" "$(_un_current)" "the next item is current" || return 1
+    assert_eq "running" "$(cat "$run/state")" "the run goes on" || return 1
+}
+
 run_test test_run_failure_parks_only_the_item
 run_test test_run_five_hour_window_wins_over_the_done_marker
+run_test test_run_unfinished_item_rotates_and_its_third_rotation_parks_it
 report_results
