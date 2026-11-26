@@ -2096,7 +2096,9 @@ $2"
 # (_run_round_close), its rotations' deadline timers taken back
 # (_run_rotation_timers_stop), facts.md written, the mail to the spawner spawned-by
 # names kept in run/mail, then the state, logged once as the write that
-# changes it is, and an idle queue; then the mail sent (_run_mail_send), so a
+# changes it is, and an idle queue; a mail that cannot be kept ends the Stop
+# there (_run_unwritable) with the end still on record, as the Stops of an
+# ended run send only a mail run/mail holds; then the mail sent (_run_mail_send), so a
 # hook killed while it goes leaves the run ended and the mail kept. Only then
 # is the model asked for anything: one block asks for report.md, saying
 # whether the mail went, and run/end goes once that block is printed, as the
@@ -2117,7 +2119,7 @@ _run_end_finish() {
     [ ! -s "$LOCAL/spawned-by" ] || IFS= read -r spawner < "$LOCAL/spawned-by" || true
     [ -z "$spawner" ] || [ -f "$RUN_DIR/mail" ] \
         || cs_write_atomic "$RUN_DIR/mail" printf '%s\n' "$(date +%s)" "unattended run $CLAUDE_SESSION_NAME is $outcome: $why. Facts: $RUN_DIR/facts.md. Report: $RUN_NOTES/report.md." \
-        || true
+        || _run_unwritable "$RUN_DIR/mail"
     [ ! -f "$RUN_DIR/state" ] || IFS= read -r state < "$RUN_DIR/state" || true
     if [ "$state" != "$outcome" ]; then
         _inbox_append --arg ts "$(date +%s)" --arg o "$outcome" --arg r "$why" \
