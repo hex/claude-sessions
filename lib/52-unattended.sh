@@ -259,9 +259,11 @@ _unattended_refuse_env_switches() {  # name, state
 }
 
 # Stop the open of session <name>'s run, whose state is <state>, where
-# CLAUDE_CODE_BIN carries --bare or --safe-mode ahead of any --: every
+# CLAUDE_CODE_BIN carries --bare or --safe-mode among its words: every
 # launch site puts its words, split as _claude_bin_word splits them, first
 # on claude's command line, where Claude Code reads either ahead of a --.
+# A -- among them may belong to a program that runs claude (op run --),
+# which cs cannot tell, so every word counts.
 _unattended_refuse_bin_switches() {  # name, state
     local name="$1" state="$2" word glob_was_off=""
     case $- in *f*) glob_was_off=1 ;; esac
@@ -271,7 +273,6 @@ _unattended_refuse_bin_switches() {  # name, state
     [ -n "$glob_was_off" ] || set +f
     for word in "$@"; do
         case "$word" in
-            --) return 0 ;;
             --bare|--safe-mode) _unattended_refuse_switch "$name" "$state" "$word" "CLAUDE_CODE_BIN carries $word" "Remove it" ;;
         esac
     done
