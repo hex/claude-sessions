@@ -2190,7 +2190,9 @@ _un_five_hour() {  # percent
 # once the item has left the queue, or once it is logged, leaves the next
 # Stop to finish that end, whatever its own turn says. The item is in the
 # run's items, and in the done log or parked.md, once, logged once, and the
-# next item is handed out.
+# next item is handed out. The inbox and parked.md are not the hook's alone,
+# the guard logging to one and the model writing the other, and a line of
+# theirs between the cut and that Stop changes nothing of it.
 test_run_item_end_cut_off_is_finished_once_by_the_next_stop() {
     local kind point q run out msg event popped
     for kind in "done" parked; do
@@ -2208,14 +2210,15 @@ cs-task-failed"
                 event=unattended_item_parked
             fi
             CS_TEST_KILL_AT=$point _un_stop "$msg" > /dev/null 2>&1
+            printf '%s\n' '{"ts":1,"event":"unattended_denied","tool":"Bash","command":"gh pr list","rule":"never"}' >> "$q/notifications.jsonl"
+            printf '%s\n' "- a note the model wrote" >> "$q/unattended/notes/parked.md"
             out=$(_un_stop "Back.") || return 1
             assert_eq "$kind	item one" "$(cat "$run/items" 2>/dev/null)" "$kind $point: the item is in the run's items once" || return 1
             assert_eq "1" "$(_inbox | jq -c --arg e "$event" 'select(.event == $e and .task == "item one")' | wc -l | tr -d ' ')" "$kind $point: its end is logged once" || return 1
             if [ "$kind" = "done" ]; then
                 assert_eq "item one" "$(cat "$q/queue.done")" "$kind $point: it is in the done log once" || return 1
             else
-                assert_eq "- item one
-  Parked by the run: the turn ended on cs-task-failed." "$(cat "$q/unattended/notes/parked.md")" "$kind $point: it is in parked.md once" || return 1
+                assert_eq "1 1" "$(grep -cxF -- "- item one" "$q/unattended/notes/parked.md") $(grep -cxF "  Parked by the run: the turn ended on cs-task-failed." "$q/unattended/notes/parked.md")" "$kind $point: it is in parked.md once" || return 1
             fi
             assert_eq "1" "$(_qlen)" "$kind $point: it has left the queue" || return 1
             assert_eq "item two" "$(_un_current)" "$kind $point: the next item is current" || return 1
@@ -2285,6 +2288,13 @@ test_run_unfinished_item_rotates_and_its_third_rotation_parks_it() {
     assert_eq "1" "$(cat "$run/item-rotations")" "the rotation is counted" || return 1
     assert_eq "$UN_ID" "$(_rot_line 1)" "the rotation file names the conversation" || return 1
     assert_eq "$UN_ID" "$(cat "$q/cs.forced")" "cs.forced names the conversation" || return 1
+    # R3 in a run: with the handoff armed the Stop passes, an end the Stop
+    # chose, so no wake of it is left to fire in the countdown to the /clear
+    _rot_handoff "$CLAUDE_SESSION_DIR/.cs/handoffs" "$q/pending-handoff"
+    out=$(CS_ROTATE_DEADLINE=30 _un_stop) || return 1
+    pkill -f "rotation-$(_rot_line 2)" 2>/dev/null
+    assert_eq '{"decision": "approve"}' "$out" "with the handoff armed the Stop passes" || return 1
+    assert_eq "" "$(_un_stop_wake)" "and, finished, leaves no wake" || return 1
     rm -f "$q/rotation"
     out=$(_un_stop) || return 1
     assert_output_contains "$out" "Run the rotate skill now" "the second rotation goes ahead" || return 1
