@@ -1140,12 +1140,16 @@ test_remote_is_refused_while_the_run_is_going() {
 # --- the guard ---
 
 # The guard's inputs: permission-request-bash.json is a PermissionRequest
-# Claude Code 2.1.332 sent for the eris-shape command in the main agent, with
-# its ids and paths scrubbed. The others are built from the documented shape,
-# none having been captured: PreToolUse for Bash, Write, Edit and NotebookEdit
-# (whose path is notebook_path, as the 2.1.332 bundle's schema names it), a Write and
-# a PermissionRequest from a subagent (which carry agent_id and agent_type),
-# and PostToolUse. Each test sets the fields it is about with jq.
+# Claude Code 2.1.332 sent for the eris-shape command in the main agent, and
+# pre-tool-use-bash.json, pre-tool-use-bash-subagent.json and
+# pre-tool-use-monitor.json are the PreToolUse inputs it sent for a Bash call
+# from the main agent, a Bash call from a subagent (which carries agent_id
+# and agent_type) and a Monitor call, each with its ids and paths scrubbed.
+# The others are built from the documented shape, none having been captured:
+# PreToolUse for Write, Edit and NotebookEdit (whose path is notebook_path,
+# as the 2.1.332 bundle's schema names it), a Write and a PermissionRequest
+# from a subagent, and PostToolUse. Each test sets the fields it is about
+# with jq.
 
 # A run's two folders as the launch leaves them, without a launch: run/ with
 # the brief, state running and an empty excluded (no settings take a command
@@ -1420,9 +1424,10 @@ test_guard_never_list_beats_the_allowlist() {
 # command is split at ; & | and line breaks, a piece's leading NAME=value
 # assignments are skipped, and a path before the program counts as the
 # program. A heredoc's lines are pieces too, so a commit message whose body
-# holds an apostrophe or an unbalanced paren passes.
+# holds an apostrophe or an unbalanced paren passes. A subagent's Bash call
+# meets the same rules, and its denial is logged with its agent_id.
 test_guard_never_list_by_command_text() {
-    local c msg
+    local c msg out
     _guarded_run
     while IFS='|' read -r rule c; do
         [ -n "$rule" ] || continue
@@ -1460,6 +1465,10 @@ cs -msg|cs -msg x
 cs -msg|cs -msg base -k result "done"
 CASES
     assert_eq "$(NEVER_DENIAL "git push")" "$(_pre_bash $'git status\ngit push')" "a push on a line of its own" || return 1
+    out=$(_guard pre pre-tool-use-bash-subagent '.cwd = $wt | .tool_input.command = "git push"' --arg wt "$(WT)") || return 1
+    assert_eq "$(NEVER_DENIAL "git push")" "$(_pre_reason "$out")" "a subagent's push" || return 1
+    _assert_logged '{"event":"unattended_denied","hook":"PreToolUse","tool":"Bash","command":"git push","agent_id":"a1111111111111111","rule":"never: git push"}' \
+        "the subagent's denial is logged with its agent_id" || return 1
     while IFS= read -r c; do
         assert_eq "pass" "$(_pre_bash "$c")" "$c passes" || return 1
     done <<'PASSES'
