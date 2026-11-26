@@ -2231,6 +2231,48 @@ cs-task-failed"
     done
 }
 
+# A log an item's end cannot be appended to, the run's items, the done log or
+# parked.md, ends that Stop as a file of the run's that cannot be written
+# does, with the end's record kept: once the log can be written, the next
+# Stop finishes that end, the item in each log once, and hands out the next.
+test_run_item_end_that_cannot_be_logged_keeps_its_record() {
+    local log where q run msg kind first kept out pid="" nonce=""
+    for log in items queue.done parked.md; do
+        _un_session "il-${log%%.*}"
+        q="$CLAUDE_SESSION_META_DIR/local"
+        run=$(_un_run)
+        _un_start "item one" "item two" || return 1
+        kind="done"
+        msg="cs-task-done"
+        case "$log" in
+            items) where="$run" ;;
+            queue.done) where="$q" ;;
+            parked.md) where="$q/unattended/notes"; kind=parked; msg="cs-task-failed" ;;
+        esac
+        mkdir "$where/fixed"
+        ln -s "fixed/$log" "$where/$log"
+        _deny_writes "$where/fixed" || return 77
+        first=$(_un_stop "$msg") || { _allow_writes "$where/fixed"; return 1; }
+        _allow_writes "$where/fixed"
+        { IFS= read -r pid; IFS= read -r nonce; } 2>/dev/null < "$q/stop-wake"
+        kill -TERM "$pid" 2>/dev/null
+        kept=$(sed -n 1p "$run/taking" 2>/dev/null)
+        assert_eq "cs unattended run: could not write $where/$log, so the run stops here with nothing handed out" \
+            "$(printf '%s' "$first" | jq -r '.systemMessage')" "$log: the Stop says which log, and its wake stands" || return 1
+        assert_eq "$kind" "$kept" "$log: the end's record is kept" || return 1
+        out=$(_un_stop "Back.") || return 1
+        assert_eq "$kind	item one" "$(cat "$run/items" 2>/dev/null)" "$log: the item is in the run's items once" || return 1
+        if [ "$kind" = "done" ]; then
+            assert_eq "item one" "$(cat "$q/queue.done" 2>/dev/null)" "$log: it is in the done log once" || return 1
+        else
+            assert_eq "1 1" "$(grep -cxF -- "- item one" "$q/unattended/notes/parked.md") $(grep -cxF "  Parked by the run: the turn ended on cs-task-failed." "$q/unattended/notes/parked.md")" "$log: it is in parked.md once" || return 1
+        fi
+        assert_eq "item two" "$(_un_current)" "$log: the next item is current" || return 1
+        assert_output_contains "$out" "cs task queue: next task (1 remaining)." "$log: and handed out" || return 1
+        assert_not_exists "$run/taking" "$log: the end's record is gone" || return 1
+    done
+}
+
 # The entry this hook adds to notes/parked.md starts on a line of its own
 # though the model's note before it ends with no newline, so the entry is
 # told as the item's and an end cut off once it is logged does not add it
@@ -4251,6 +4293,7 @@ run_test test_run_failure_on_the_last_item_parks_only_the_item
 run_test test_run_five_tool_failures_park_the_item
 run_test test_run_end_of_a_vanished_item_records_nothing
 run_test test_run_item_end_cut_off_is_finished_once_by_the_next_stop
+run_test test_run_item_end_that_cannot_be_logged_keeps_its_record
 run_test test_run_parked_entry_follows_a_note_with_no_final_newline
 run_test test_run_item_end_cut_off_before_the_next_item_is_current
 run_test test_run_five_hour_window_wins_over_the_done_marker
