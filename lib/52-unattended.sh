@@ -76,6 +76,7 @@ _unattended_add_rails() {  # name
     done
     [ -x "$HOOKS_DEPLOY_DIR/unattended-guard.sh" ] \
         || error "$1: the unattended run is $state, and its guard $HOOKS_DEPLOY_DIR/unattended-guard.sh is not executable, so claude would start without the run's rails. Restore it, or write parked into $run/state to end the run, then reopen."
+    _unattended_refuse_managed_preferences "$1" "$state"
     _unattended_write_excluded "$1" "$state"
     _CS_CLAUDE_ARGS+=(--permission-mode bypassPermissions --settings "$run/settings.json" --strict-mcp-config
         --disallowedTools AskUserQuestion Monitor --append-system-prompt-file "$HOOKS_DEPLOY_DIR/unattended-policy.md")
@@ -93,6 +94,47 @@ _unattended_managed_dir() {
     else
         printf '%s\n' /etc/claude-code
     fi
+}
+
+# The folder Claude Code reads managed preferences plists from (read from
+# the 2.1.332 bundle), on the Mac; nothing elsewhere.
+# CS_CLAUDE_MANAGED_PREFS_DIR names another, for the tests.
+_unattended_managed_prefs_dir() {
+    if [ -n "${CS_CLAUDE_MANAGED_PREFS_DIR:-}" ]; then
+        printf '%s\n' "$CS_CLAUDE_MANAGED_PREFS_DIR"
+    elif [ "$(uname -s)" = Darwin ]; then
+        printf '%s\n' "/Library/Managed Preferences"
+    fi
+}
+
+# Stop the launch of session <name>'s run, whose state is <state>, while a
+# managed preferences plist for Claude Code is there, the user's or the
+# device's: Claude Code joins it to the managed tier, and cs cannot read its
+# sandbox settings, so it cannot tell whether they keep the run's sandbox.
+_unattended_refuse_managed_preferences() {  # name, state
+    local dir file
+    dir=$(_unattended_managed_prefs_dir)
+    [ -n "$dir" ] || return 0
+    for file in "$dir/$(id -un 2>/dev/null)/com.anthropic.claudecode.plist" "$dir/com.anthropic.claudecode.plist"; do
+        if [ -e "$file" ] || [ -L "$file" ]; then
+            error "$1: the unattended run is $2, and Claude Code reads managed settings from $file, whose sandbox settings cs cannot read, so cs cannot tell whether they keep the run's sandbox. Remove it, or run the task attended, then reopen."
+        fi
+    done
+}
+
+# The name Claude Code gives this platform in sandbox.enabledPlatforms (read
+# from the 2.1.332 bundle): macos, linux, or wsl on Linux under WSL.
+_unattended_claude_platform() {
+    case "$(uname -s)" in
+        Darwin) printf 'macos\n' ;;
+        Linux)
+            if [ -n "${WSL_DISTRO_NAME:-}${WSL_INTEROP:-}" ] || uname -r | grep -qi -e microsoft -e wsl; then
+                printf 'wsl\n'
+            else
+                printf 'linux\n'
+            fi ;;
+        *) printf 'unknown\n' ;;
+    esac
 }
 
 # Write run/excluded for session <name>'s run, whose state is <state>: one
@@ -117,14 +159,22 @@ _unattended_managed_dir() {
 # cs could not tell which commands leave the sandbox. So does a managed file
 # that sets sandbox.allowUnsandboxedCommands to true, which overrides the
 # false of the --settings file (the user's own is overridden by it) and lets
-# a command that asks for dangerouslyDisableSandbox leave the sandbox.
+# a command that asks for dangerouslyDisableSandbox leave the sandbox; and a
+# managed file whose sandbox.enabledPlatforms is not a list naming this
+# platform. Claude Code reads that key from the managed tier alone, so
+# neither the --settings file nor the user's can set it, and turns the
+# sandbox off on a platform it leaves out, failIfUnavailable notwithstanding
+# (read from the 2.1.332 bundle). Where several managed files are merged, a
+# lower one that leaves the platform out loses only its own sandbox block;
+# cs refuses it all the same, the conservative reading.
 # Written at each start, so the list follows the settings claude starts
 # with.
 _unattended_write_excluded() {  # name, state
-    local run managed user file got entries=""
+    local run managed user file got entries="" platform
     run=$(_unattended_run_dir "$1")
     managed=$(_unattended_managed_dir)
     user="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
+    platform=$(_unattended_claude_platform)
     for file in "$user" "$managed/managed-settings.json" \
         "$managed/managed-settings.d/"*.json; do
         [ -e "$file" ] || [ -L "$file" ] || continue
@@ -147,6 +197,11 @@ _unattended_write_excluded() {  # name, state
         if [ "$file" != "$user" ] \
             && jq -e -s '(.[0] // {}).sandbox.allowUnsandboxedCommands == true' "$file" > /dev/null 2>&1; then
             error "$1: the unattended run is $2, and Claude Code's managed settings file $file sets sandbox.allowUnsandboxedCommands to true, which overrides the run's settings and lets a command leave the sandbox. Remove it, then reopen."
+        fi
+        if [ "$file" != "$user" ] \
+            && ! jq -e -s --arg platform "$platform" '(.[0] // {}).sandbox.enabledPlatforms
+                | . == null or (type == "array" and any(.[]; . == $platform))' "$file" > /dev/null 2>&1; then
+            error "$1: the unattended run is $2, and Claude Code's managed settings file $file sets sandbox.enabledPlatforms without $platform, which turns the sandbox off on this machine whatever the run's settings say. Remove it, then reopen."
         fi
         entries="$entries$got
 "
