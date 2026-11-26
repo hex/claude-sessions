@@ -820,6 +820,39 @@ EOF
     assert_eq "$rails" "${line:0:${#rails}}" "claude starts with the rails" || return 1
 }
 
+# Claude Code joins the host of a WebFetch(domain:<host>) allow rule in the
+# user's settings or the managed tier to the sandbox's hosts under
+# strictAllowlist, and blocks the hosts of sandbox.network.deniedDomains
+# whatever the allowed list says, a list the WebFetch tool does not read
+# (read from the 2.1.332 bundle). So each start writes the hosts those rules
+# join into run/settings.json's deniedDomains, after github.com's, but for a
+# host the brief's own hosts already cover; the WebFetch tool still reaches
+# them. A rule whose host covers one of the brief's hosts stops the open,
+# naming the file and the rule, as denying it would deny the brief's host.
+test_launch_denies_the_hosts_claude_settings_join() {
+    local out err user managed
+    _deploy_rail_files
+    _claude_records_its_args
+    user="$HOME/.claude/settings.json"
+    managed="$CS_CLAUDE_MANAGED_DIR/managed-settings.json"
+    mkdir -p "$HOME/.claude" "$CS_CLAUDE_MANAGED_DIR"
+    printf '%s\n' '{"permissions": {"allow": ["WebFetch(domain:docs.example.com)", "WebFetch(domain:registry.npmjs.org)", "WebFetch", "Bash(ls)"]}}' > "$user"
+    printf '%s\n' '{"permissions": {"allow": ["WebFetch(domain:*.example.org)"]}}' > "$managed"
+    out=$(_start_run) || { echo "  $out"; return 1; }
+    assert_eq '["github.com","*.github.com","*.example.org","docs.example.com"]' \
+        "$(jq -c .sandbox.network.deniedDomains "$(RUN)/settings.json")" "the first start denies the joined hosts" || return 1
+    assert_eq '["registry.npmjs.org"]' "$(jq -c .sandbox.network.allowedDomains "$(RUN)/settings.json")" "the brief's hosts stay allowed" || return 1
+    rm "$managed"
+    "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 || { echo "  the open failed under the user's rules alone"; return 1; }
+    assert_eq '["github.com","*.github.com","docs.example.com"]' \
+        "$(jq -c .sandbox.network.deniedDomains "$(RUN)/settings.json")" "a later start denies the hosts joined then" || return 1
+    printf '%s\n' '{"permissions": {"allow": ["WebFetch(domain:*.npmjs.org)"]}}' > "$managed"
+    err=$("$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on under a rule covering the brief's host"; return 1; }
+    assert_eq "Error: base@feat: the unattended run is running, and Claude Code's managed settings file $managed sets permissions.allow to a list holding WebFetch(domain:*.npmjs.org), which joins the run's sandbox hosts and covers registry.npmjs.org, a host of the run's brief, so cs cannot deny it without denying that host. Remove it, then reopen." \
+        "$(printf '%s\n' "$err" | tail -1)" "a rule covering the brief's host" || return 1
+    assert_eq "2" "$(wc -l < "$TEST_TMPDIR/claude-args" | tr -d ' ')" "claude started twice" || return 1
+}
+
 # Claude Code takes the folders of permissions.additionalDirectories and the
 # paths of Edit allow rules as places the sandbox lets the run's commands
 # write, beside the run's settings: from the user's settings, the managed
@@ -2550,6 +2583,7 @@ run_test test_launch_refuses_managed_settings_that_turn_the_sandbox_off_here
 run_test test_launch_refuses_managed_settings_that_weaken_the_sandbox
 run_test test_launch_refuses_user_settings_that_widen_the_sandbox
 run_test test_launch_refuses_settings_that_grant_writes
+run_test test_launch_denies_the_hosts_claude_settings_join
 run_test test_launch_refuses_settings_that_turn_bypass_off
 run_test test_launch_refuses_project_settings_that_turn_bypass_off
 run_test test_launch_refuses_managed_settings_that_turn_the_hooks_off
