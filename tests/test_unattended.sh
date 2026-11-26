@@ -822,7 +822,8 @@ EOF
 # local file lives in the worktree or, where Claude Code keeps it at the
 # repository's root, in the base checkout: the open stops, naming the file,
 # for each of the three, and for a project file that is not JSON. Any other
-# value lets the run start.
+# value lets the run start, beside a disableAllHooks true in each, which the
+# run's settings outrank.
 test_launch_refuses_project_settings_that_turn_bypass_off() {
     local out err file root label rails line
     _deploy_rail_files
@@ -846,7 +847,7 @@ test_launch_refuses_project_settings_that_turn_bypass_off() {
         "$(printf '%s\n' "$err" | tail -1)" "a project file that is not JSON" || return 1
     assert_eq "1" "$(wc -l < "$TEST_TMPDIR/claude-args" | tr -d ' ')" "claude started only the first time" || return 1
     for file in "$(WT)/.claude/settings.json" "$(WT)/.claude/settings.local.json" "$root/.claude/settings.local.json"; do
-        printf '%s\n' '{"permissions": {"disableBypassPermissionsMode": "allow"}}' > "$file"
+        printf '%s\n' '{"permissions": {"disableBypassPermissionsMode": "allow"}, "disableAllHooks": true}' > "$file"
     done
     "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 || { echo "  the open failed with bypass mode left on"; return 1; }
     rails=$(_rails)
