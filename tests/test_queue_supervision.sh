@@ -2675,6 +2675,21 @@ test_run_dirty_tree_blocks_and_the_fifth_block_parks() {
     assert_output_contains "$out" "cs unattended run: the run is parked: verifying blocked 5 times without the verifier's verdict or a clean tree" "the block names the breaker" || return 1
 }
 
+# V3 counts a file no commit holds whatever git is set to show: with
+# status.showUntrackedFiles set to no in the repo, a file never added still
+# blocks, and no round starts on a HEAD that does not hold it.
+test_run_untracked_file_blocks_whatever_git_is_set_to_show() {
+    _un_verifying "v3u" '- the README says hello'
+    local run out
+    run=$(_un_run)
+    _un_git config status.showUntrackedFiles no
+    printf 'new\n' > "$CLAUDE_SESSION_DIR/new.txt"
+    out=$(_un_stop) || return 1
+    assert_output_contains "$out" "cs unattended run: the tree has changes outside .cs/ that no commit holds. Commit them first" "the Stop says commit first" || return 1
+    assert_eq "1" "$(cat "$run/verify/blocks")" "the block is counted" || return 1
+    assert_not_exists "$run/verify/sha" "no round starts" || return 1
+}
+
 # V3 reads the tree with git status; a status that fails is no clean tree,
 # and parks the run, naming the failure. HEAD's tree object gone fails the
 # status while HEAD and the index still read.
@@ -4175,6 +4190,7 @@ run_test test_run_verifier_prompt_names_only_the_statements
 run_test test_run_failure_line_while_verifying_parks_the_run
 run_test test_run_empty_queue_holds_for_the_verifier
 run_test test_run_dirty_tree_blocks_and_the_fifth_block_parks
+run_test test_run_untracked_file_blocks_whatever_git_is_set_to_show
 run_test test_run_tree_that_cannot_be_read_parks_the_run
 run_test test_run_dirty_tree_at_the_last_item_blocks_for_the_commit
 run_test test_run_missing_verdict_fails_the_round
