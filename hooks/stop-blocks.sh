@@ -1358,13 +1358,25 @@ _run_pop() {
     _run_item_reset
 }
 
-# After an item ended: hand out the next one (U11).
+# After an item ended: rotate before the next one at the mark (U9), park
+# the run at the context breaker, which only a conversation that cannot
+# rotate reaches (U10), and otherwise hand the next one out (U11). The next
+# item is the current one before a rotation starts, so the handoff names it.
 _run_next() {
-    local first next=""
+    local first next="" remaining trip
     first=$(_qfirst "$QUEUE") || first=""
     [ -z "$first" ] || next=$(cat "$first" 2>/dev/null || true)
+    remaining=$(_qlen "$QUEUE")
+    if _rotation_allowed; then
+        [ -z "$first" ] || _qcurrent_write "$first"
+        _rotation_begin "$(_rotation_next_reason "$remaining" "$next")" || true
+    fi
+    if trip=$(_context_check); then
+        set -- $trip
+        _run_end parked "context is at $2% (threshold $3%), and the conversation cannot rotate"
+    fi
     [ -z "$first" ] || _qcurrent_write "$first"
-    _stop_block "$(_qnext_reason "$(_qlen "$QUEUE")" "$next")"
+    _stop_block "$(_qnext_reason "$remaining" "$next")"
 }
 
 # The run's ## Done when items, one per line, the fields split by the unit
