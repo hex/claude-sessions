@@ -507,6 +507,9 @@ RUN_WAKE_FILE="$QDIR/stop-wake"
 # Set when stop-wake counts a wake delivered since a Stop last finished: this
 # Stop is one the hook's own wake brought (_run_wake_arm).
 RUN_WOKEN=""
+# Set once a Stop of the run has armed its wake: a file that Stop cannot
+# write, a queue record included, then ends it as _run_unwritable does.
+RUN_WAKE_ARMED=""
 # Set by a Stop at an end it chose, a block or a Stop let through, once its
 # answer is printed. The Stop's wake is taken back only then (_run_wake_arm).
 RUN_STOP_ENDED=""
@@ -612,33 +615,103 @@ _run_wake_stop() {  # pid, nonce
 # write a file the run keeps. Claude Code records the cut silently, and
 # nothing else would bring the next Stop, whose turn finishes the end or the
 # step cut short. A timer an earlier Stop left is stopped, as this Stop is
-# the one it was for; the wakes it delivered stay counted. Best-effort: a
-# wake that cannot be armed leaves the Stop as it was.
+# the one it was for; the wakes it delivered stay counted. A Stop that
+# cannot arm it, the wake folder or stop-wake unwritable, has nothing to
+# bring the next Stop once it is cut off, so it gives the run up at once
+# (_run_stop_give_up).
 _run_wake_arm() {
     local pid="" nonce="" wakes=""
     { IFS= read -r pid; IFS= read -r nonce; IFS= read -r wakes; } 2>/dev/null < "$RUN_WAKE_FILE" || true
     [ "$(_num_or "$wakes" 0)" -le 0 ] || RUN_WOKEN=1
     _run_wake_stop "$pid" "$nonce"
-    cs_mkdir_inside "$QDIR/wake" || return 0
+    if ! cs_mkdir_inside "$QDIR/wake" || [ ! -w "$QDIR/wake" ]; then
+        _run_stop_give_up "$QDIR/wake" "cs could not arm the wake that brings an unfinished Stop back, as $QDIR/wake cannot be written" \
+            "that $QDIR/wake could not be written"
+    fi
     nonce=$(_new_nonce)
     pid=$(_run_detached perl -e 'use POSIX qw(setsid); setsid(); sleep $ARGV[0]; open(my $wake, ">", $ARGV[1]) or exit 1; close $wake' \
         -- "$(_num_or "${CS_UNATTENDED_STOP_WAKE:-}" "$RUN_STOP_WAKE_SECS")" "$QDIR/wake/stop-$nonce")
     if ! cs_write_atomic "$RUN_WAKE_FILE" printf '%s\n%s\n%s\n' "$pid" "$nonce" "$(_num_or "$wakes" 0)"; then
         kill -TERM "$pid" 2>/dev/null || true
-        return 0
+        _run_stop_give_up "$RUN_WAKE_FILE" "cs could not arm the wake that brings an unfinished Stop back, as $RUN_WAKE_FILE cannot be written" \
+            "that $RUN_WAKE_FILE could not be written"
     fi
+    RUN_WAKE_ARMED=1
     trap '_run_wake_settle; _verdict_post "$STOP_VERDICT"' EXIT
 }
 
-# Take the Stop's wake back once the Stop reached an end it chose. The exit
-# status says nothing of that: it is 0 at a SIGTERM too.
+# Take the Stop's wake back once the Stop reached an end it chose, and with
+# it the record of a run given up (_run_give_up): this Stop took the run up
+# again. The exit status says nothing of that end: it is 0 at a SIGTERM too.
 _run_wake_settle() {
     local pid="" nonce=""
     [ -n "$RUN_STOP_ENDED" ] || return 0
     { IFS= read -r pid; IFS= read -r nonce; } 2>/dev/null < "$RUN_WAKE_FILE" || true
     _run_wake_stop "$pid" "$nonce"
-    rm -f "$RUN_WAKE_FILE" 2>/dev/null || true
+    rm -f "$RUN_WAKE_FILE" "$RUN_DIR/given-up" 2>/dev/null || true
 }
+
+# Mail a spawned worker's spawner (recorded in spawned-by by the launch),
+# through cs on PATH or at ~/.local/bin/cs, as the staged retire finds it.
+# Returns 1 when there is a spawner and the mail did not go: no cs, or a send
+# that failed. The drain's callers take it as best effort, as a failed send
+# never breaks the drain; an unattended run's end keeps the mail to send
+# again (_run_mail_send). Callers decide whether spawned-by survives (kept on
+# breaker trips, deleted after the final drain).
+_notify_spawner() {  # message
+    local spawner="" cs_bin
+    [ -s "$LOCAL/spawned-by" ] || return 0
+    IFS= read -r spawner < "$LOCAL/spawned-by" || true
+    [ -n "$spawner" ] || return 0
+    cs_bin=$(command -v cs 2>/dev/null || true)
+    [ -n "$cs_bin" ] || { [ -x "${HOME:-/nonexistent}/.local/bin/cs" ] && cs_bin="$HOME/.local/bin/cs"; } || return 1
+    "$cs_bin" -msg "$spawner" -k notify "$1" >/dev/null 2>&1
+}
+
+# True when the run was given up already (_run_give_up): stop-wake counts
+# past RUN_STOP_WAKES, or run/given-up is there.
+_run_given_up() {
+    local pid="" nonce="" wakes=""
+    [ ! -e "$RUN_DIR/given-up" ] || return 0
+    { IFS= read -r pid; IFS= read -r nonce; IFS= read -r wakes; } 2>/dev/null < "$RUN_WAKE_FILE" || true
+    [ "$(_num_or "$wakes" 0)" -gt "$RUN_STOP_WAKES" ]
+}
+
+# Give the run up where it stands, for <cause>: nothing would bring another
+# Stop, and the run would stay recorded as going with no facts and no mail.
+# The spawner is mailed directly, as the end's mail cannot be counted on in a
+# folder that cannot be written, and the give-up goes on record so it is
+# made once: the count in stop-wake goes past RUN_STOP_WAKES, or, when
+# stop-wake cannot be written, run/given-up is made. The mail goes before the
+# record, as a cut between the two then costs a second mail and the other
+# order a run given up with nobody told, and the Stop's timer is stopped
+# last, so a hook cut off in the mail is still woken. Leaves in
+# RUN_GIVE_UP_SAYS what the model is told, which asks for the report with
+# <what the report says of it>, and in RUN_GIVE_UP_MAILED whether the mail
+# went. Nothing of the run is lost: run/state reads as it did, spawned-by
+# stays, and a Stop that ends as it chose takes the run up again and removes
+# the record (_run_wake_settle). Returns 1 when the give-up could not be
+# recorded. Here, above the wake branch that calls it.
+_run_give_up() {  # cause, what the report says of it
+    local pid="" nonce="" wakes="" spawner="" state="" facts=", and cs wrote no facts" rc=0
+    { IFS= read -r pid; IFS= read -r nonce; IFS= read -r wakes; } 2>/dev/null < "$RUN_WAKE_FILE" || true
+    [ ! -f "$RUN_DIR/state" ] || IFS= read -r state < "$RUN_DIR/state" 2>/dev/null || true
+    state="${state%%[[:space:]]*}"
+    [ ! -f "$RUN_DIR/facts.md" ] || facts=""
+    RUN_GIVE_UP_MAILED=""
+    [ ! -s "$LOCAL/spawned-by" ] || IFS= read -r spawner < "$LOCAL/spawned-by" || true
+    if [ -n "$spawner" ]; then
+        RUN_GIVE_UP_MAILED=" The mail to $spawner could not be sent."
+        ! _notify_spawner "unattended run $CLAUDE_SESSION_NAME stopped where it stands: $1. Its state still reads ${state:-$RUN_STATE}$facts." \
+            || RUN_GIVE_UP_MAILED=" cs mailed $spawner."
+    fi
+    cs_write_atomic "$RUN_WAKE_FILE" printf '%s\n%s\n%s\n' "$pid" "$nonce" "$((RUN_STOP_WAKES + 1))" \
+        || cs_write_atomic "$RUN_DIR/given-up" date +%s || rc=1
+    _run_wake_stop "$pid" "$nonce"
+    RUN_GIVE_UP_SAYS="cs unattended run: $1, so the run stops where it stands: its state still reads ${state:-$RUN_STATE}$facts.$RUN_GIVE_UP_MAILED Write $RUN_NOTES/report.md now: what is done, what is left, and $2. Then end your turn."
+    return "$rc"
+}
+
 
 case "$RUN_STATE" in
     running|verifying)
@@ -1109,6 +1182,7 @@ _qstate_write() {  # state word
         && [ ! -e "$QSTATE_FILE" ] && [ ! -L "$QSTATE_FILE" ]; then
         return 0
     fi
+    [ -z "$RUN_WAKE_ARMED" ] || _run_unwritable "$QSTATE_FILE"
     jq -nc --arg m "cs task queue: could not write $QSTATE_FILE" '{decision:"approve", systemMessage:$m}'
     exit 0
 }
@@ -1119,6 +1193,7 @@ _qstate_write() {  # state word
 # shows the user.
 _qcurrent_write() {  # task file path
     cs_write_atomic "$QCURRENT_FILE" printf '%s\n' "${1##*/}" && return 0
+    [ -z "$RUN_WAKE_ARMED" ] || _run_unwritable "$QCURRENT_FILE"
     jq -nc --arg m "cs task queue: could not write $QCURRENT_FILE" '{decision:"approve", systemMessage:$m}'
     exit 0
 }
@@ -1151,23 +1226,6 @@ _qdone_len() {  # done file
 _inbox_append() {  # jq --arg/--argjson pairs..., then the jq object program
     _cs_terminate_jsonl "$QDIR/notifications.jsonl" 2>/dev/null || true
     cs_append_inside "$QDIR/notifications.jsonl" jq -nc "$@" || true
-}
-
-# Mail a spawned worker's spawner (recorded in spawned-by by the launch),
-# through cs on PATH or at ~/.local/bin/cs, as the staged retire finds it.
-# Returns 1 when there is a spawner and the mail did not go: no cs, or a send
-# that failed. The drain's callers take it as best effort, as a failed send
-# never breaks the drain; an unattended run's end keeps the mail to send
-# again (_run_mail_send). Callers decide whether spawned-by survives (kept on
-# breaker trips, deleted after the final drain).
-_notify_spawner() {  # message
-    local spawner="" cs_bin
-    [ -s "$LOCAL/spawned-by" ] || return 0
-    IFS= read -r spawner < "$LOCAL/spawned-by" || true
-    [ -n "$spawner" ] || return 0
-    cs_bin=$(command -v cs 2>/dev/null || true)
-    [ -n "$cs_bin" ] || { [ -x "${HOME:-/nonexistent}/.local/bin/cs" ] && cs_bin="$HOME/.local/bin/cs"; } || return 1
-    "$cs_bin" -msg "$spawner" -k notify "$1" >/dev/null 2>&1
 }
 
 # The context reading the status line last wrote, as digits; nothing when
@@ -1591,37 +1649,44 @@ _run_set() {  # file under run/, value
     cs_write_atomic "$RUN_DIR/$1" printf '%s\n' "$2" || _run_unwritable "$RUN_DIR/$1"
 }
 
-# End a Stop that could not write <file> of the run's folder. It is let
-# through with a message Claude Code shows the user, as a queue state that
-# cannot be written is, and its wake stands, so the next Stop tries again.
-# Once the RUN_STOP_WAKES wakes in a row are spent, nothing would bring
-# another Stop, and the run would stay recorded as going with no facts and no
-# mail: the Stop the last wake brought gives the run up where it stands. It
-# mails the spawner, as the end's mail cannot be kept in a folder that cannot
-# be written, and blocks once to say why and ask for the report. The count in
-# stop-wake goes past RUN_STOP_WAKES there, with no timer left, which tells a
-# later Stop that still cannot write that the run is given up already: it is
-# let through, and mails nobody. Nothing of the run is lost: spawned-by
-# stays, and a Stop that can write takes the run up again and, ending as it
-# chose, removes the count.
+# End a Stop of the run that could not write <file>, of the run's folder or
+# a queue record. It is let through with a message Claude Code shows the
+# user, and its wake stands, so the next Stop tries again. Once the
+# RUN_STOP_WAKES wakes in a row are spent, nothing would bring another Stop:
+# the Stop the last wake brought gives the run up (_run_stop_give_up).
 _run_unwritable() {  # file
-    local pid="" nonce="" wakes="" spawner="" mailed=""
+    local pid="" nonce="" wakes=""
     { IFS= read -r pid; IFS= read -r nonce; IFS= read -r wakes; } 2>/dev/null < "$RUN_WAKE_FILE" || true
-    wakes=$(_num_or "$wakes" 0)
-    [ "$wakes" -lt "$RUN_STOP_WAKES" ] || _run_wake_stop "$pid" "$nonce"
-    if [ "$wakes" -ne "$RUN_STOP_WAKES" ]; then
+    if [ "$(_num_or "$wakes" 0)" -lt "$RUN_STOP_WAKES" ]; then
         jq -nc --arg m "cs unattended run: could not write $1, so the run stops here with nothing handed out" \
             '{decision:"approve", systemMessage:$m}'
         exit 0
     fi
-    cs_write_atomic "$RUN_WAKE_FILE" printf '%s\n%s\n%s\n' "$pid" "$nonce" "$((wakes + 1))" || true
-    [ ! -s "$LOCAL/spawned-by" ] || IFS= read -r spawner < "$LOCAL/spawned-by" || true
-    if [ -n "$spawner" ]; then
-        mailed=" The mail to $spawner could not be sent."
-        ! _notify_spawner "unattended run $CLAUDE_SESSION_NAME stopped where it stands: cs could not write $1, and the $RUN_STOP_WAKES wakes that bring an unfinished Stop back are spent. Its state still reads $RUN_STATE, and cs wrote no facts." \
-            || mailed=" cs mailed $spawner."
+    _run_stop_give_up "$1" "cs could not write $1, and the $RUN_STOP_WAKES wakes that bring an unfinished Stop back are spent" \
+        "that ${1%/*} could not be written"
+}
+
+# End a Stop of the run that nothing would bring back, as it could not write
+# <file>: the run is given up where it stands (_run_give_up), and the Stop
+# blocks once to say why and ask for the report. A run given up already is
+# not given up again: the Stop is let through, its timer stopped, and mails
+# nobody. So is one whose give-up cannot be recorded, with the mail sent:
+# a block there would come again at every Stop.
+_run_stop_give_up() {  # file, cause, what the report says of it
+    local pid="" nonce=""
+    if _run_given_up; then
+        { IFS= read -r pid; IFS= read -r nonce; } 2>/dev/null < "$RUN_WAKE_FILE" || true
+        _run_wake_stop "$pid" "$nonce"
+        jq -nc --arg m "cs unattended run: could not write $1, so the run stops here with nothing handed out" \
+            '{decision:"approve", systemMessage:$m}'
+        exit 0
     fi
-    _stop_block_print "cs unattended run: cs could not write $1, and the $RUN_STOP_WAKES wakes that bring an unfinished Stop back are spent, so the run stops where it stands: its state still reads $RUN_STATE, and cs wrote no facts.$mailed Write $RUN_NOTES/report.md now: what is done, what is left, and that $RUN_DIR could not be written. Then end your turn."
+    if _run_give_up "$2" "$3"; then
+        _stop_block_print "$RUN_GIVE_UP_SAYS"
+    else
+        jq -nc --arg m "cs unattended run: $2, so the run stops here with nothing handed out, and cs could not record that it gave the run up.$RUN_GIVE_UP_MAILED" \
+            '{decision:"approve", systemMessage:$m}'
+    fi
     exit 0
 }
 
