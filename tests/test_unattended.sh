@@ -659,7 +659,17 @@ test_launch_refuses_managed_settings_that_turn_the_sandbox_off_here() {
     local out err managed dropin platform body rails line
     _deploy_rail_files
     _claude_records_its_args
-    case "$(uname -s)" in Darwin) platform=macos ;; *) platform=linux ;; esac
+    # The name Claude Code gives this machine: wsl on Linux under WSL.
+    case "$(uname -s)" in
+        Darwin) platform=macos ;;
+        Linux)
+            if [ -n "${WSL_DISTRO_NAME:-}${WSL_INTEROP:-}" ] || uname -r | grep -qi -e microsoft -e wsl; then
+                platform=wsl
+            else
+                platform=linux
+            fi ;;
+        *) platform=unknown ;;
+    esac
     managed="$CS_CLAUDE_MANAGED_DIR/managed-settings.json"
     dropin="$CS_CLAUDE_MANAGED_DIR/managed-settings.d/30-platforms.json"
     mkdir -p "$HOME/.claude" "$CS_CLAUDE_MANAGED_DIR/managed-settings.d"
