@@ -2708,6 +2708,26 @@ test_run_round_with_no_check_run_starts_one() {
     assert_eq "PASS $(_un_head)" "$(cat "$CLAUDE_SESSION_META_DIR/local/unattended/notes/verdict")" "the verdict stays" || return 1
 }
 
+# An item's own timeout counts wherever timeout or gtimeout is the program
+# its command runs, after a wh call's -- too, so a check sent to a workhorse
+# for 90 minutes is not stopped at the 30-minute default. The wh here is a
+# stand-in that runs nothing.
+test_run_item_timeout_counts_after_a_wh_call() {
+    _un_verifying "vt" '- `wh example-host -- gtimeout 90m true`' '- `timeout 2h true`' '- the README says hello'
+    local run bin
+    run=$(_un_run)
+    bin="$TEST_TMPDIR/stand-in"
+    mkdir -p "$bin"
+    printf '#!/bin/sh\nexit 0\n' > "$bin/wh"
+    chmod +x "$bin/wh"
+    UN_PATH="$bin:$SCRIPT_DIR/../bin:$PATH" _un_stop > /dev/null || return 1
+    assert_eq "$(printf '1\0375400\037wh example-host -- gtimeout 90m true\n2\0377200\037timeout 2h true')" \
+        "$(cat "$run/verify/commands")" "each item runs for its own timeout" || return 1
+    # The round's check run and timer end with the run.
+    _un_five_hour 90
+    _un_stop > /dev/null || return 1
+}
+
 # The end of a run ends its round with it: a check run still going and the
 # round's timer are stopped, and a late wake the timer left is removed, so
 # nothing of the round outlives the run.
@@ -2897,6 +2917,7 @@ run_test test_run_checks_running_let_the_stop_through
 run_test test_run_dead_check_run_fails_the_items_it_left
 run_test test_run_round_past_its_deadline_times_out
 run_test test_run_round_with_no_check_run_starts_one
+run_test test_run_item_timeout_counts_after_a_wh_call
 run_test test_run_end_stops_the_rounds_check_run_and_timer
 run_test test_check_script_writes_each_result_and_the_wake
 run_test test_run_unreadable_state_reads_as_parked
