@@ -1748,9 +1748,14 @@ _run_item_end_finish() {
             || _inbox_append --arg ts "$(date +%s)" --arg task "$text" \
                 '{ts: ($ts|tonumber), event: "task_done", task: $task}'
     else
-        [ "$(_run_parked_entries "$text" "$why")" != "$n_parked" ] \
-            || { cs_mkdir_inside "$RUN_NOTES" \
+        # The model writes parked.md too, and a note of its left with no
+        # final newline would take the entry onto its own last line, where
+        # the entry is not told as this item's: that line is ended first.
+        if [ "$(_run_parked_entries "$text" "$why")" = "$n_parked" ]; then
+            _cs_terminate_jsonl "$RUN_NOTES/parked.md" 2>/dev/null || true
+            { cs_mkdir_inside "$RUN_NOTES" \
                 && cs_append_inside "$RUN_NOTES/parked.md" printf -- '- %s\n  Parked by the run: %s.\n' "$text" "$why"; } || true
+        fi
         [ "$(_run_inbox_events unattended_item_parked "$text")" != "$n_inbox" ] \
             || _inbox_append --arg ts "$(date +%s)" --arg task "$text" --arg r "$why" \
                 '{ts: ($ts|tonumber), event: "unattended_item_parked", task: $task, reason: $r}'
