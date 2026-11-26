@@ -942,7 +942,7 @@ EOF
         printf '%s\n' '{"env": {"CLAUDE_CODE_SAFE_MODE": "0", "CLAUDE_CODE_SIMPLE": false}}' > "$file"
     done
     assert_eq "1" "$(wc -l < "$TEST_TMPDIR/claude-args" | tr -d ' ')" "claude started only the first time" || return 1
-    CLAUDE_CODE_SAFE_MODE=0 CLAUDE_CODE_SIMPLE= "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 || { echo "  the open failed with safe and bare mode off"; return 1; }
+    CLAUDE_CODE_SAFE_MODE=0 CLAUDE_CODE_SIMPLE="" "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 || { echo "  the open failed with safe and bare mode off"; return 1; }
     rails=$(_rails)
     line=$(sed -n 2p "$TEST_TMPDIR/claude-args")
     assert_eq "$rails" "${line:0:${#rails}}" "claude starts with the rails" || return 1
