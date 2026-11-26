@@ -12016,6 +12016,10 @@ EOF
 # NotebookEdit), on every
 # PermissionRequest and on every PostToolUse, each told its role, the run
 # folder and the session directory;
+# Claude Code's consent to bypassPermissions, which skips its warning
+# dialog (it reads skipDangerousModePermissionPrompt from the user, local,
+# --settings and managed tiers, read from the 2.1.332 bundle), as nobody is
+# here to answer it;
 # and the sandbox, which keeps the run's shell off GitHub and every host
 # ## Sandbox does not list, lets it write the folders ## Sandbox lists (~
 # expanded), and lets a wh call out, which the guard admits only as one bare
@@ -12051,6 +12055,7 @@ EOF
                 PermissionRequest: hook(""; $perm; 10),
                 PostToolUse: hook(""; $post; 5)
             },
+            skipDangerousModePermissionPrompt: true,
             sandbox: {
                 enabled: true,
                 failIfUnavailable: true,
