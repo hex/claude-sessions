@@ -199,7 +199,13 @@ _unattended_claude_platform() {
 # lower one that leaves the platform out loses only its own sandbox block;
 # cs refuses it all the same, the conservative reading. The server-managed
 # remote-settings.json in the config folder joins the managed tier, so it
-# is read as the managed files are. A settings file that sets a key that
+# is read as the managed files are. A managed file that turns the run's
+# hooks off stops the launch too, as the guard runs from those hooks: one
+# that sets disableAllHooks or allowManagedHooksOnly to true, or
+# strictPluginOnlyCustomization to true or to a list naming hooks, each of
+# which Claude Code reads from the managed tier and which leaves the
+# --settings file's hooks out (read from the 2.1.332 bundle). A settings
+# file that sets a key that
 # weakens the run's sandbox past run/settings.json
 # (_unattended_weakening_key) stops the launch too, naming the key, and so
 # does one that sets permissions.disableBypassPermissionsMode to disable,
@@ -247,6 +253,18 @@ _unattended_write_excluded() {  # name, state
             && ! jq -e -s --arg platform "$platform" '(.[0] // {}).sandbox.enabledPlatforms
                 | . == null or (type == "array" and any(.[]; . == $platform))' "$file" > /dev/null 2>&1; then
             error "$1: the unattended run is $2, and Claude Code's managed settings file $file sets sandbox.enabledPlatforms without $platform, which turns the sandbox off on this machine whatever the run's settings say. Remove it, then reopen."
+        fi
+        key=""
+        [ "$file" = "$user" ] || key=$(jq -r -s '(.[0] // {}) as $settings
+            | if $settings.disableAllHooks == true then "disableAllHooks to true"
+              elif $settings.allowManagedHooksOnly == true then "allowManagedHooksOnly to true"
+              elif $settings.strictPluginOnlyCustomization == true then "strictPluginOnlyCustomization to true"
+              elif ($settings.strictPluginOnlyCustomization | type) == "array"
+                  and any($settings.strictPluginOnlyCustomization[]; . == "hooks")
+              then "strictPluginOnlyCustomization to a list naming hooks"
+              else empty end' "$file" 2>/dev/null)
+        if [ -n "$key" ]; then
+            error "$1: the unattended run is $2, and Claude Code's managed settings file $file sets $key, which overrides the run's settings and drops the run's hooks, and with them the guard that holds its commands and writes. Remove it, then reopen."
         fi
         tier=managed label="managed settings file"
         [ "$file" != "$user" ] || tier=user label="settings file"
@@ -548,6 +566,11 @@ EOF
 # Bash tool's call after the PreSkillShellCommand hooks, never PreToolUse's,
 # and reads the switch from its merged settings, the --settings file
 # included (read from the 2.1.332 bundle);
+# disableAllHooks false, which keeps those hooks on where the user's,
+# project or local settings set it true: Claude Code reads it from its
+# merged settings, where this file outranks all three (read from the
+# 2.1.332 bundle; a managed tier that turns the hooks off stops the launch,
+# _unattended_write_excluded);
 # Claude Code's consent to bypassPermissions, which skips its warning
 # dialog (it reads skipDangerousModePermissionPrompt from the user, local,
 # --settings and managed tiers, read from the 2.1.332 bundle), as nobody is
@@ -597,6 +620,7 @@ EOF
             },
             skipDangerousModePermissionPrompt: true,
             disableSkillShellExecution: true,
+            disableAllHooks: false,
             sandbox: {
                 enabled: true,
                 failIfUnavailable: true,
