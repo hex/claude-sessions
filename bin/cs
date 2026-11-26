@@ -13304,7 +13304,15 @@ _queue_log() {  # qdir
     jq -rn --rawfile inbox "$inbox" '
         $inbox | split("\n")[] | fromjson? // empty |
         (.ts | strflocaltime("%Y-%m-%d %H:%M")) + "  " + .event +
-        (if .task then ": " + .task
+        (if .event == "unattended_item_parked" then ": " + (.task|tostring) + " (" + (.reason|tostring) + ")"
+         elif .event == "unattended_finished" then ": " + (.outcome|tostring) + ", " + (.reason|tostring)
+         elif .event == "unattended_verified" then ": " + (.result|tostring) + " at " + (.sha|tostring)
+             + (if .round then ", round " + (.round|tostring) else "" end)
+         elif .event == "unattended_denied" or .event == "unattended_approved" then
+             ": " + (.tool|tostring) + " " + ((.command // .path // "")|tostring|tojson)
+             + (if (.agent_id // "") != "" then " in subagent " + (.agent_id|tostring) else "" end)
+             + " (" + (.rule|tostring) + ")"
+         elif .task then ": " + .task
          elif .reason then ": " + .reason + " (" + (.reading|tostring) + " >= " + (.limit|tostring) + "), " + (.remaining|tostring) + " remaining"
          elif .done then ": " + (.done|tostring) + " done"
          else "" end)
