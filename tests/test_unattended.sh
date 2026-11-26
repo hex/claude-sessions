@@ -829,7 +829,8 @@ EOF
 # join into run/settings.json's deniedDomains, after github.com's, but for a
 # host the brief's own hosts already cover; the WebFetch tool still reaches
 # them. A rule whose host covers one of the brief's hosts stops the open,
-# naming the file and the rule, as denying it would deny the brief's host.
+# naming the file and the rule, as denying it would deny the brief's host,
+# and so does a rule for every host (*), whatever the brief lists.
 test_launch_denies_the_hosts_claude_settings_join() {
     local out err user managed
     _deploy_rail_files
@@ -851,6 +852,10 @@ test_launch_denies_the_hosts_claude_settings_join() {
     err=$("$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on under a rule covering the brief's host"; return 1; }
     assert_eq "Error: base@feat: the unattended run is running, and Claude Code's managed settings file $managed sets permissions.allow to a list holding WebFetch(domain:*.npmjs.org), which joins the run's sandbox hosts and covers registry.npmjs.org, a host of the run's brief, so cs cannot deny it without denying that host. Remove it, then reopen." \
         "$(printf '%s\n' "$err" | tail -1)" "a rule covering the brief's host" || return 1
+    printf '%s\n' '{"permissions": {"allow": ["WebFetch(domain:*)"]}}' > "$managed"
+    err=$("$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on under a rule for every host"; return 1; }
+    assert_eq "Error: base@feat: the unattended run is running, and Claude Code's managed settings file $managed sets permissions.allow to a list holding WebFetch(domain:*), which joins every host to the run's sandbox hosts, so cs cannot deny it without denying the brief's hosts. Remove it, then reopen." \
+        "$(printf '%s\n' "$err" | tail -1)" "a rule for every host" || return 1
     assert_eq "2" "$(wc -l < "$TEST_TMPDIR/claude-args" | tr -d ' ')" "claude started twice" || return 1
 }
 
