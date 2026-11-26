@@ -2741,6 +2741,21 @@ cs-task-done" > /dev/null || return 1
     assert_eq "1" "$(grep -cE '^[0-9]+$' "$run/verify/pid")" "the check run is started" || return 1
 }
 
+# A rotation the verifying run asked for that the model gives up with the
+# failure line spends that line on the rotation: the run goes on verifying,
+# and V1 does not read the same line as the run's failure.
+test_run_rotation_failed_while_verifying_spends_the_line_once() {
+    _un_verifying "rfv" '- the README says hello'
+    local q="$CLAUDE_SESSION_META_DIR/local" run out
+    run=$(_un_run)
+    printf '%s\n\n0\n\n' "$UN_ID" > "$q/rotation"
+    out=$(CS_UNATTENDED_CHECK_TIMEOUT=1 CS_UNATTENDED_CHECK_GRACE=0 _un_stop "The rotation failed.
+cs-task-failed") || return 1
+    assert_eq "verifying" "$(cat "$run/state")" "the run goes on verifying" || return 1
+    assert_not_exists "$q/rotation" "the rotation is given up" || return 1
+    assert_output_contains "$(printf '%s' "$out" | jq -r '.reason')" "Dispatch the verifier subagent" "the round goes on to the verifier" || return 1
+}
+
 # V0: past the five-hour window the verifying run parks, and so it does at
 # the context breaker when the conversation cannot rotate.
 test_run_verifying_parks_on_the_five_hour_window_and_the_context_breaker() {
@@ -3424,6 +3439,7 @@ run_test test_run_failed_round_cut_off_is_finished_once_by_the_next_stop
 run_test test_run_round_after_a_failed_round_runs_the_checks_again
 run_test test_run_verifying_parks_on_the_five_hour_window_and_the_context_breaker
 run_test test_run_verifying_rotates_at_the_mark
+run_test test_run_rotation_failed_while_verifying_spends_the_line_once
 run_test test_check_wake_fills_what_a_dead_script_left_and_wakes_once
 run_test test_stale_check_wake_does_nothing
 run_test test_late_check_wake_stops_the_script_and_times_out_its_items
