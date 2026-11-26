@@ -435,7 +435,10 @@ test_launch_queues_the_goal_then_each_base_task() {
 # and the session it guards (on PreToolUse for the tools that write and for
 # Monitor, which runs a command as Bash does), and the sandbox: GitHub denied, the brief's
 # hosts allowed and nothing else, its folders writable, and wh calls let
-# out.
+# out. They also carry Claude Code's consent to bypassPermissions, so its
+# warning, which would wait with "No, exit" focused, never shows: Claude
+# Code skips it when the user, local, --settings or managed settings set
+# skipDangerousModePermissionPrompt (read from the 2.1.332 bundle).
 test_shipped_settings_hold_the_guard_and_the_sandbox() {
     local out run wt guard expected
     _deploy_rail_files
@@ -456,7 +459,8 @@ test_shipped_settings_hold_the_guard_and_the_sandbox() {
         PermissionRequest: [{matcher: "", hooks: [{type: "command", command: $perm, timeout: 10}]}],
         PostToolUse: [{matcher: "", hooks: [{type: "command", command: $post, timeout: 5}]}]}')
     assert_eq "$expected" "$(jq -S .hooks "$run/settings.json")" "the guard's hook entries" || return 1
-    assert_eq "hooks,sandbox" "$(jq -r 'keys | join(",")' "$run/settings.json")" "nothing else in the settings" || return 1
+    assert_eq "true" "$(jq -c .skipDangerousModePermissionPrompt "$run/settings.json")" "the bypass warning is skipped" || return 1
+    assert_eq "hooks,sandbox,skipDangerousModePermissionPrompt" "$(jq -r 'keys | join(",")' "$run/settings.json")" "nothing else in the settings" || return 1
 }
 
 # With the sandbox on and allowUnsandboxedCommands false, Claude Code lets a
