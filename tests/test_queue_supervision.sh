@@ -3195,7 +3195,7 @@ test_run_stop_cut_off_leaves_a_wake_that_brings_the_next_stop() {
     _un_five_hour 90
     UN_PATH=$(_un_cs_killer before) _un_stop > /dev/null 2>&1
     assert_file_exists "$run/end" "fixture: the end is cut off in its mail" || return 1
-    { IFS= read -r pid; IFS= read -r nonce; } < "$q/stop-wake" 2>/dev/null
+    { IFS= read -r pid; IFS= read -r nonce; } 2>/dev/null < "$q/stop-wake"
     assert_eq "1" "$(printf '%s' "$nonce" | grep -cE '^[0-9a-f]{16}$')" "the cut Stop's wake has a nonce" || return 1
     assert_output_contains "$(ps -ww -o command= -p "$pid" 2>/dev/null)" "$q/wake/stop-$nonce" "its timer still runs and writes the wake" || return 1
     kill -TERM "$pid" 2>/dev/null
@@ -3224,7 +3224,7 @@ test_run_stop_cut_off_leaves_a_wake_that_brings_the_next_stop() {
     _un_stop > /dev/null || { _allow_writes "$run"; return 1; }
     _allow_writes "$run"
     pid=""; nonce=""
-    { IFS= read -r pid; IFS= read -r nonce; } < "$q/stop-wake" 2>/dev/null
+    { IFS= read -r pid; IFS= read -r nonce; } 2>/dev/null < "$q/stop-wake"
     assert_output_contains "$(ps -ww -o command= -p "$pid" 2>/dev/null)" "$q/wake/stop-$nonce" "a Stop that could not write the run's files leaves its timer" || return 1
     kill -TERM "$pid" 2>/dev/null
     printf '%s\n%s\n3\n' "$pid" "$nonce" > "$q/stop-wake"

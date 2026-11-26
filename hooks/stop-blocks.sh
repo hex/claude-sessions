@@ -41,6 +41,8 @@ if [ "$HOOK_EVENT" = "FileChanged" ]; then
         */wake/rotation-*) [ "$FC_EVENT" != "unlink" ] || exit 0 ;;
         # A verify round's check run ending, in the same folder.
         */wake/checks-*) [ "$FC_EVENT" != "unlink" ] || exit 0 ;;
+        # An unattended run's Stop that did not finish, in the same folder.
+        */wake/stop-*) [ "$FC_EVENT" != "unlink" ] || exit 0 ;;
         *) exit 0 ;;
     esac
 fi
@@ -447,6 +449,11 @@ QFAIL_HINT="If you cannot complete a task, put a line reading exactly $QFAIL_LIN
 #   end             the end of the run under way, its outcome and why, one per
 #                   line, from the move to done or parked until its block
 #   mail            the end's mail to the spawner, until it has gone
+#   $QDIR/stop-wake the Stop's wake (_run_wake_arm), while a Stop of the run
+#                   has not finished: its timer's process, its nonce and the
+#                   wakes delivered since a Stop last finished, one per line;
+#                   in the queue folder, so a Stop that cannot write run/
+#                   still leaves it
 #   notes/          $CS_FILES/unattended/notes, the model's: this hook adds each
 #                   item it parks to parked.md, and the verifier writes verdict
 # The limits the run's breakers trip at.
@@ -456,6 +463,11 @@ RUN_BLOCKS=6
 RUN_ITEM_ROTATIONS=3
 RUN_VERIFY_BLOCKS=5
 RUN_VERIFY_ROUNDS=3
+# The Stop's wake: the seconds after a Stop of the run starts that its timer
+# writes wake/stop-<nonce>, past the Stop hook's 30-second budget, and the
+# wakes delivered in a row with no Stop finishing between them.
+RUN_STOP_WAKE_SECS=45
+RUN_STOP_WAKES=3
 # How much of a failed check's output its gap carries: the last lines, and at
 # most this many characters of them.
 RUN_GAP_TAIL_LINES=5
@@ -475,6 +487,8 @@ RUN_VERIFY="$RUN_DIR/verify"
 RUN_NONCE=""
 RUN_CHECKS=""
 RUN_FAIL_SPENT=""
+RUN_WAKE_FILE="$QDIR/stop-wake"
+RUN_REWAKE=""
 RUN_STATE=""
 if [ -n "${CLAUDE_SESSION_NAME:-}" ] && { [ -e "$RUN_DIR/state" ] || [ -L "$RUN_DIR/state" ]; }; then
     RUN_STATE=unreadable
@@ -535,6 +549,60 @@ _run_round_fill() {  # nonce, sha, why
         [ "$sha" != "$2" ] && [ -d "$dir" ] || continue
         cs_write_atomic "$dir/$n" printf '%s\n%s\n%s\n' "$2" "" "$3" || true
     done < "$RUN_VERIFY/commands"
+}
+
+# Stop the Stop's timer of <nonce> while its process still carries that
+# wake, as a pid can be reused, and remove a wake it wrote.
+_run_wake_stop() {  # pid, nonce
+    [ -n "$2" ] || return 0
+    case "$1" in
+        ''|*[!0-9]*) ;;
+        *)
+            case "$(ps -ww -o command= -p "$1" 2>/dev/null || true)" in
+                *"wake/stop-$2"*) kill -TERM "$1" 2>/dev/null || true ;;
+            esac
+            ;;
+    esac
+    rm -f "$QDIR/wake/stop-$2" 2>/dev/null || true
+}
+
+# Arm the Stop's wake, before a Stop of the run does anything: a timer, in a
+# session of its own as the round's is, writes wake/stop-<nonce> once
+# RUN_STOP_WAKE_SECS (CS_UNATTENDED_STOP_WAKE) are up, and stop-wake records
+# it. A Stop that finishes takes it back from its EXIT trap
+# (_run_wake_settle). One that Claude Code cuts off at its time limit, or
+# that ends because it could not write a file the run keeps (RUN_REWAKE),
+# leaves it: Claude Code records the cut silently, and nothing else would
+# bring the next Stop, whose turn finishes the end or the step cut short. A
+# timer an earlier Stop left is stopped, as this Stop is the one it was for;
+# the wakes it delivered stay counted. Best-effort: a wake that cannot be
+# armed leaves the Stop as it was.
+_run_wake_arm() {
+    local pid="" nonce="" wakes=""
+    { IFS= read -r pid; IFS= read -r nonce; IFS= read -r wakes; } 2>/dev/null < "$RUN_WAKE_FILE" || true
+    _run_wake_stop "$pid" "$nonce"
+    cs_mkdir_inside "$QDIR/wake" || return 0
+    nonce=$(_new_nonce)
+    perl -e 'use POSIX qw(setsid); setsid(); sleep $ARGV[0]; open(my $wake, ">", $ARGV[1]) or exit 1; close $wake' \
+        -- "$(_num_or "${CS_UNATTENDED_STOP_WAKE:-}" "$RUN_STOP_WAKE_SECS")" "$QDIR/wake/stop-$nonce" \
+        > /dev/null 2>&1 < /dev/null &
+    pid=$!
+    disown "$pid"
+    if ! cs_write_atomic "$RUN_WAKE_FILE" printf '%s\n%s\n%s\n' "$pid" "$nonce" "$(_num_or "$wakes" 0)"; then
+        kill -TERM "$pid" 2>/dev/null || true
+        return 0
+    fi
+    trap '_run_wake_settle "$?"; _verdict_post "$STOP_VERDICT"' EXIT
+}
+
+# Take the Stop's wake back once the Stop finished: an exit under 128, which
+# no signal gave, and no file the run keeps left unwritten (RUN_REWAKE).
+_run_wake_settle() {  # exit status
+    local pid="" nonce=""
+    [ "$1" -lt 128 ] && [ -z "$RUN_REWAKE" ] || return 0
+    { IFS= read -r pid; IFS= read -r nonce; } 2>/dev/null < "$RUN_WAKE_FILE" || true
+    _run_wake_stop "$pid" "$nonce"
+    rm -f "$RUN_WAKE_FILE" 2>/dev/null || true
 }
 
 case "$RUN_STATE" in
@@ -833,6 +901,33 @@ if [ "$HOOK_EVENT" = "FileChanged" ] && [ "${FC_PATH%/wake/checks-*}" != "$FC_PA
     exit 2
 fi
 
+# --- FileChanged: a Stop of the run did not finish ----------------------------
+# The timer a Stop of the run armed (_run_wake_arm) writes wake/stop-<nonce>
+# when nothing took it back: the Stop was cut off at its time limit or could
+# not write a file the run keeps. The wake is delivered only while stop-wake
+# names its nonce and the run still has a Stop to take, going or with an end
+# to finish, and at most RUN_STOP_WAKES times in a row, the count kept in
+# stop-wake, so a run whose files cannot be written is not woken for ever.
+# Sits above the mail branch, as the round's wake does.
+if [ "$HOOK_EVENT" = "FileChanged" ] && [ "${FC_PATH%/wake/stop-*}" != "$FC_PATH" ]; then
+    _wake_name="${FC_PATH##*/}"
+    [ -n "$QDIR" ] && [ -f "$QDIR/wake/$_wake_name" ] || exit 0
+    _mail_is_lead || exit 0
+    rm -f "$QDIR/wake/$_wake_name" 2>/dev/null || true
+    _stop_pid=""; _stop_nonce=""; _stop_wakes=""
+    { IFS= read -r _stop_pid; IFS= read -r _stop_nonce; IFS= read -r _stop_wakes; } 2>/dev/null < "$RUN_WAKE_FILE" || true
+    _stop_wakes=$(_num_or "$_stop_wakes" 0)
+    [ -n "$_stop_nonce" ] && [ "$_wake_name" = "stop-$_stop_nonce" ] \
+        && [ "$_stop_wakes" -lt "$RUN_STOP_WAKES" ] || exit 0
+    case "$RUN_STATE" in
+        running|verifying|unreadable) ;;
+        *) [ -s "$RUN_DIR/end" ] || exit 0 ;;
+    esac
+    cs_write_atomic "$RUN_WAKE_FILE" printf '%s\n%s\n%s\n' "$_stop_pid" "$_stop_nonce" "$((_stop_wakes + 1))" || exit 0
+    printf '%s\n' "cs unattended run: the run's last Stop did not finish, cut off at its time limit or unable to write a file; end your turn, and cs takes the run up again." >&2
+    exit 2
+fi
+
 if [ "$HOOK_EVENT" = "FileChanged" ]; then
     # Shape and unlink were triaged above, before the library source; this is
     # the precise check that the file belongs to THIS session's mailbox rather
@@ -972,6 +1067,7 @@ _qstate_write() {  # state word
         && [ ! -e "$QSTATE_FILE" ] && [ ! -L "$QSTATE_FILE" ]; then
         return 0
     fi
+    RUN_REWAKE=1
     jq -nc --arg m "cs task queue: could not write $QSTATE_FILE" '{decision:"approve", systemMessage:$m}'
     exit 0
 }
@@ -982,6 +1078,7 @@ _qstate_write() {  # state word
 # shows the user.
 _qcurrent_write() {  # task file path
     cs_write_atomic "$QCURRENT_FILE" printf '%s\n' "${1##*/}" && return 0
+    RUN_REWAKE=1
     jq -nc --arg m "cs task queue: could not write $QCURRENT_FILE" '{decision:"approve", systemMessage:$m}'
     exit 0
 }
@@ -1432,6 +1529,7 @@ _run_get() {  # file under run/
 # written does.
 _run_set() {  # file under run/, value
     cs_write_atomic "$RUN_DIR/$1" printf '%s\n' "$2" && return 0
+    RUN_REWAKE=1
     jq -nc --arg m "cs unattended run: could not write $RUN_DIR/$1, so the run stops here with nothing handed out" \
         '{decision:"approve", systemMessage:$m}'
     exit 0
@@ -2261,6 +2359,10 @@ fi
 # out the first item, with the run's hints. A run that is over leaves the
 # session to the drain and the mail wake, as any session.
 if [ -n "$RUN_STATE" ] && [ "$HOOK_EVENT" = "Stop" ] && [ -n "$QDIR" ] && _mail_is_lead; then
+    case "$RUN_STATE" in
+        running|verifying|unreadable) _run_wake_arm ;;
+        *) [ ! -s "$RUN_DIR/end" ] || _run_wake_arm ;;
+    esac
     case "$RUN_STATE" in
         running|verifying)
             [ ! -s "$RUN_DIR/end" ] || _run_end_finish
