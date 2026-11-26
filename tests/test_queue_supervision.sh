@@ -3802,6 +3802,8 @@ test_run_stop_that_cannot_arm_its_wake_gives_the_run_up_at_once() {
         q="$CLAUDE_SESSION_META_DIR/local"
         run=$(_un_run)
         _un_start "item one" || return 1
+        # boss's mailbox is the one the session before this one mailed
+        rm -f "$CS_SESSIONS_ROOT/boss/.cs/local/mail/new"/*.json
         mkdir "$q/fixed"
         if [ "$what" = wake ]; then
             rm -rf "$q/wake"
@@ -3859,6 +3861,7 @@ test_run_queue_record_that_cannot_be_written_reaches_the_give_up() {
 
     _un_session "ns"
     q="$CLAUDE_SESSION_META_DIR/local"
+    rm -f "$CS_SESSIONS_ROOT/boss/.cs/local/mail/new"/*.json
     _arm_queue "item one"
     mkdir "$q/fixed"
     mv "$q/queue.state" "$q/fixed/state"
