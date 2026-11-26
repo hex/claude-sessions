@@ -12259,13 +12259,21 @@ _seed_is_unattended() {  # seed
 # left for the name, whatever its state, which would hand the new run an old
 # one's files (the refusal names rm -rf of that folder alone, since a session
 # of the name may hold work cs -rm would delete); an encrypted base or feature, since run/ sits outside the
-# session, where the vault does not reach; and another run of the base that
-# is running, verifying, or staged and not opened yet.
+# session, where the vault does not reach; another run of the base that
+# is running, verifying, or staged and not opened yet; and, with no session
+# of the name, a feature branch of the name left in the base, which cs -rm
+# keeps: the feature would start on its tip (create_worktree reuses it), so
+# the run would work on an earlier feature's commits.
 _unattended_spawn_precheck() {  # name
-    local name="$1" base="${1%%@*}" run dir other seed
+    local name="$1" base="${1%%@*}" task="${1#*@}" run dir other seed base_dir
     run=$(_unattended_run_dir "$name")
     if [ -e "$run" ] || [ -L "$run" ]; then
         error "cs -spawn --unattended: $name has a run folder left over at $run; remove it with rm -rf $(_sq "$run"), then spawn again"
+    fi
+    base_dir=$(_resolve_session_dir "$base")
+    if ! is_session_dir "$SESSIONS_ROOT/$name" \
+        && git -C "$base_dir" rev-parse -q --verify "refs/heads/cs/$task" >/dev/null 2>&1; then
+        error "cs -spawn --unattended: the branch cs/$task is left in $base, and the run would start on its commits; delete it with git -C $(_sq "$base_dir") branch -D cs/$task, then spawn again"
     fi
     for dir in "$base" "$name"; do
         ! _unattended_session_encrypted "$SESSIONS_ROOT/$dir" \
