@@ -1530,9 +1530,10 @@ _run_next() {
 # or "statement", nothing and the statement. Each line of the section is an item, a list marker before it
 # dropped; an item that is one command in one pair of backticks is a command,
 # which cs runs outside the sandbox, and anything else a statement the
-# verifier reads the repo for. A command that starts with gtimeout or timeout
-# and a duration (90, 90s, 10m, 2h, 1d) sets its own timeout; any other runs
-# for CS_UNATTENDED_CHECK_TIMEOUT seconds, 30 minutes by default.
+# verifier reads the repo for. A command whose program is gtimeout or timeout
+# and a duration (90, 90s, 10m, 2h, 1d), at its start or after a wh call's
+# wh [host] --, sets its own timeout; any other runs for
+# CS_UNATTENDED_CHECK_TIMEOUT seconds, 30 minutes by default.
 _run_done_items() {
     command -v cs_brief_section >/dev/null 2>&1 || return 0
     cs_brief_section "$RUN_DIR/brief.md" "Done when" | LC_ALL=C awk \
@@ -1542,8 +1543,10 @@ _run_done_items() {
         /^`[^`]+`$/ {
             cmd = substr($0, 2, length($0) - 2)
             secs = dflt
-            if (cmd ~ /^g?timeout [0-9]+[smhd]? /) {
-                split(cmd, w, " ")
+            prog = cmd
+            sub(/^wh[ \t]+([^ \t-][^ \t]*[ \t]+)?--[ \t]+/, "", prog)
+            if (prog ~ /^g?timeout [0-9]+[smhd]? /) {
+                split(prog, w, " ")
                 unit = substr(w[2], length(w[2]))
                 secs = w[2] + 0
                 if (unit == "m") secs *= 60
