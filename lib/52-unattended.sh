@@ -238,9 +238,31 @@ _unattended_sandbox_folder_refusal() {  # item
     return 1
 }
 
+# Why the run may not take the ## Allowed commands pattern <pattern>,
+# printed; fails when it may. A wh call leaves the sandbox, and Claude Code
+# lets a compound command out when each of its simple commands matches an
+# excludedCommands entry, so a pattern that could admit a wh call, its text
+# before the first * being wh and a blank, wh, w or nothing, holds none of
+# ; & | < > ` $( or a line break: a command chained to the call (docker,
+# under an exact docker) would leave the sandbox with it, and the guard
+# lets a wh call its pattern admits pass before the excluded rule reads it.
+_unattended_wh_pattern_refusal() {  # pattern
+    case "${1%%\**}" in
+        ''|w|wh|wh[[:space:]]*) ;;
+        *) return 1 ;;
+    esac
+    case "$1" in
+        *[\;\&\|\<\>\`]*|*'$('*|*$'\n'*) ;;
+        *) return 1 ;;
+    esac
+    printf 'could admit a wh call and holds ; & | < > ` $( or a line break, so a command chained to the call would leave the sandbox with it; write it as one wh call with none of them\n'
+}
+
 # Refuse an unattended brief no run could end or set up: one with no
 # ## Done when item, a ## Sandbox item that is neither a host nor a folder,
-# or a folder the run's shell must not write (_unattended_sandbox_folder_refusal).
+# a folder the run's shell must not write (_unattended_sandbox_folder_refusal),
+# or an ## Allowed commands pattern that could chain a command to a wh call
+# (_unattended_wh_pattern_refusal).
 # Leaves in _CS_UNATTENDED_SUMMARY what the run reads from the brief, for the
 # spawn to say once every check has passed.
 _CS_UNATTENDED_SUMMARY=""
@@ -262,8 +284,16 @@ _require_unattended_brief() {  # file, name
     done <<EOF
 $items
 EOF
+    items=$(cs_brief_items "$brief" "Allowed commands")
+    while IFS= read -r item; do
+        [ -n "$item" ] || continue
+        ! why=$(_unattended_wh_pattern_refusal "$item") \
+            || error "cs -spawn --unattended: the ## Allowed commands pattern '$item' in $brief $why"
+        allowed=$((allowed + 1))
+    done <<EOF
+$items
+EOF
     task_count=$(cs_brief_items "$brief" Tasks | awk 'END { print NR }')
-    allowed=$(cs_brief_items "$brief" "Allowed commands" | awk 'END { print NR }')
     _CS_UNATTENDED_SUMMARY="$name: an unattended run with $task_count base task(s), $allowed allowed command pattern(s), $hosts sandbox host(s) and $folders sandbox folder(s)"
 }
 
@@ -316,9 +346,9 @@ UNATTENDED_GOAL_ITEM='Work the goal in .cs/brief.md until every item under its #
 # Refuse to take an unattended seed for session <name> that this open could
 # not guard, before anything is written: the guard or the policy not
 # deployed, a guard that is not executable, an encrypted session, a run
-# already recorded for the name, or a ## Sandbox item in the seed's brief
-# (from the line after <mark> in <claim>) that cs -spawn --unattended would
-# refuse. The seed stays staged as <seed>, so the remedy for a bad item is
+# already recorded for the name, or a ## Sandbox item or an ## Allowed
+# commands pattern in the seed's brief (from the line after <mark> in
+# <claim>) that cs -spawn --unattended would refuse. The seed stays staged as <seed>, so the remedy for a bad item is
 # to remove it and spawn again.
 _unattended_launch_precheck() {  # name, session_dir, claim, mark, seed
     local run items item why fixed
@@ -345,6 +375,15 @@ _unattended_launch_precheck() {  # name, session_dir, claim, mark, seed
                     || error "the ## Sandbox folder '$item' in the seed's brief $why $fixed" ;;
             *) error "the ## Sandbox item '$item' in the seed's brief is neither a host (example.com, *.example.com) nor a folder (/path, ~/path) $fixed" ;;
         esac
+    done <<EOF
+$items
+EOF
+    items=$(tail -n +"$(($4 + 1))" "$3" | cs_brief_items /dev/stdin "Allowed commands") \
+        || error "$1: could not read ## Allowed commands from the spawn seed's brief (seed kept; re-open the session to retry)"
+    while IFS= read -r item; do
+        [ -n "$item" ] || continue
+        ! why=$(_unattended_wh_pattern_refusal "$item") \
+            || error "the ## Allowed commands pattern '$item' in the seed's brief $why $fixed"
     done <<EOF
 $items
 EOF
