@@ -2700,6 +2700,28 @@ cs-task-done") || return 1
     assert_output_contains "$out" "cs unattended run: the run is parked: 3 verify rounds failed" "the block names the breaker" || return 1
 }
 
+# A failed round is finished once whichever step cut it off: a hook killed
+# after the gaps are queued, after the round is closed or after running is
+# recorded leaves the next Stop to hand out the gap, the round counted once
+# and the gap queued once. CS_TEST_KILL_AT kills the hook at the named step.
+test_run_failed_round_cut_off_is_finished_once_by_the_next_stop() {
+    local point run out
+    for point in gaps-queued round-closed state-running; do
+        _un_verifying "fk-$point" '- the README says hello'
+        run=$(_un_run)
+        _un_round
+        _un_stop "Dispatched the verifier." . stop-verifier-running.json > /dev/null || return 1
+        _un_verdict "FAIL $(_un_head)" "the README does not say hello"
+        CS_TEST_KILL_AT=$point _un_stop "The verifier finished." > /dev/null 2>&1
+        out=$(_un_stop "Back.") || return 1
+        assert_eq "running" "$(cat "$run/state")" "$point: the run works the gap" || return 1
+        assert_eq "1" "$(cat "$run/verify-rounds")" "$point: the round is counted once" || return 1
+        assert_eq "1" "$(_qlen)" "$point: the gap is queued once" || return 1
+        assert_eq "the README does not say hello" "$(_un_current)" "$point: the gap is the current item" || return 1
+        assert_eq "block" "$(printf '%s' "$out" | jq -r '.decision')" "$point: the Stop is blocked on it" || return 1
+    done
+}
+
 # A failed round at the same HEAD is no reason to skip the checks: the round
 # after its gaps starts the check run again, with a nonce of its own.
 test_run_round_after_a_failed_round_runs_the_checks_again() {
@@ -3395,6 +3417,7 @@ run_test test_run_pass_at_a_stale_sha_does_not_end_the_run
 run_test test_run_failed_round_queues_its_gaps
 run_test test_run_check_gap_carries_its_output
 run_test test_run_third_failed_round_parks_the_run
+run_test test_run_failed_round_cut_off_is_finished_once_by_the_next_stop
 run_test test_run_round_after_a_failed_round_runs_the_checks_again
 run_test test_run_verifying_parks_on_the_five_hour_window_and_the_context_breaker
 run_test test_run_verifying_rotates_at_the_mark

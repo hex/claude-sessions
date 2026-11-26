@@ -1546,6 +1546,13 @@ _run_set() {  # file under run/, value
     exit 0
 }
 
+# Kill this hook at the step <step> names when CS_TEST_KILL_AT names it, as
+# Claude Code does at the Stop hook's time limit: the suite's stand-in for a
+# hook cut off between two writes. Nothing sets it outside a test.
+_run_kill_point() {  # step
+    [ "${CS_TEST_KILL_AT:-}" != "$1" ] || kill -KILL $$
+}
+
 # A checksum of the worktree's changes outside .cs/: the diff against HEAD and
 # the names of untracked files.
 _run_tree_sum() {
@@ -2177,10 +2184,13 @@ _run_round_failed() {  # head, verdict word: PASS, FAIL or empty for none
     done <<EOF
 $gaps
 EOF
+    _run_kill_point gaps-queued
     _run_round_close
     rm -f "$RUN_VERIFY/sha" "$RUN_VERIFY/verifier-asked" "$RUN_VERIFY/verifier-seen"
+    _run_kill_point round-closed
     _run_set state running
     RUN_STATE=running
+    _run_kill_point state-running
     _run_item_reset
     _run_next
 }
