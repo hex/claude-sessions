@@ -2969,6 +2969,13 @@ test_run_done_when_list_markers_of_any_kind() {
     assert_output_contains "$out" "Statements:
 - the README says hello
 " "the statement reaches the verifier without its box" || return 1
+
+    # An item indented under the heading, as a nested list writes it, is an
+    # item all the same: cs runs the command.
+    _un_verifying "li" '  - `false`' '- the README says hello'
+    run=$(_un_run)
+    CS_UNATTENDED_CHECK_TIMEOUT=1 CS_UNATTENDED_CHECK_GRACE=0 _un_stop > /dev/null || return 1
+    assert_eq "$(printf '1\0371\037false')" "$(cat "$run/verify/commands")" "the indented command is a command item" || return 1
 }
 
 # The end of a run ends its round with it: a check run still going and the
