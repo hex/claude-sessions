@@ -1829,6 +1829,7 @@ _run_end_finish() {
         ! _run_mail_send || mailed=" and mailed $spawner"
     fi
     rm -f "$RUN_DIR/end"
+    _run_kill_point report-ask
     _stop_block "cs unattended run: the run is $outcome: $why. $facts$mailed. Write $RUN_NOTES/report.md now: the decisions that cannot be undone, each parked item with the one action that unblocks it, and what is left. Then end your turn."
 }
 

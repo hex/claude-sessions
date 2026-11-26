@@ -3346,6 +3346,37 @@ test_run_end_recorded_on_a_running_run_is_finished_by_the_next_stop() {
     assert_eq "1" "$(_un_mail_count)" "the mail goes once" || return 1
 }
 
+# The end's last step is its one ask of the model, for report.md. A Stop cut
+# off at that ask, the run ended and its mail gone, leaves the end on record
+# and its wake standing, so the next Stop asks: the report is asked for
+# though the cut Stop's block reached nobody, and the mail and the end's log
+# line stay at one.
+test_run_end_cut_off_at_the_reports_ask_asks_again() {
+    _un_session "eq"
+    local q="$CLAUDE_SESSION_META_DIR/local" run out err pid="" nonce="" rc=0
+    run=$(_un_run)
+    _un_start "item one" || return 1
+    _un_five_hour 90
+    CS_TEST_KILL_AT=report-ask CS_TEST_KILL_SIG=TERM _un_stop > /dev/null 2>&1
+    assert_eq "parked" "$(cat "$run/state")" "fixture: the run is ended" || return 1
+    assert_eq "1" "$(_un_mail_count)" "fixture: the mail went" || return 1
+    rm -f "$q/limits"
+    { IFS= read -r pid; IFS= read -r nonce; } 2>/dev/null < "$q/stop-wake"
+    kill -TERM "$pid" 2>/dev/null
+    _un_wake_file "stop-$nonce"
+    err=$(_un_check_wake "stop-$nonce") || rc=$?
+    assert_eq "2" "$rc" "the cut Stop's wake wakes the conversation" || return 1
+    out=$(_un_stop "Back.") || return 1
+    assert_eq "cs unattended run: the run is parked: the five-hour window is at 90% (threshold 85%). cs wrote its facts to $run/facts.md. Write $q/unattended/notes/report.md now: the decisions that cannot be undone, each parked item with the one action that unblocks it, and what is left. Then end your turn." \
+        "$(printf '%s' "$out" | jq -r '.reason')" "the next Stop asks for the report" || return 1
+    assert_not_exists "$run/end" "the end is finished" || return 1
+    assert_eq "" "$(_un_stop_wake)" "and leaves no wake" || return 1
+    assert_eq "1" "$(_un_mail_count)" "the mail goes once" || return 1
+    assert_eq "1" "$(_inbox | jq -c 'select(.event == "unattended_finished")' | wc -l | tr -d ' ')" "the end is logged once" || return 1
+    out=$(_un_stop "Wrote the report.") || return 1
+    assert_eq "approve" "$(printf '%s' "$out" | jq -r '.decision')" "the Stop after the report is let through" || return 1
+}
+
 # The record of the Stop's wake, its timer's process and nonce and the wakes
 # it has delivered, as a Stop of the run leaves it.
 _un_stop_wake() { cat "$CLAUDE_SESSION_META_DIR/local/stop-wake" 2>/dev/null; }
@@ -3594,6 +3625,7 @@ run_test test_run_end_killed_in_its_mail_is_finished_by_the_next_stop
 run_test test_run_end_killed_after_its_mail_went_does_not_send_it_again
 run_test test_run_end_mail_goes_past_an_earlier_runs_copy
 run_test test_run_end_recorded_on_a_running_run_is_finished_by_the_next_stop
+run_test test_run_end_cut_off_at_the_reports_ask_asks_again
 run_test test_run_stop_cut_off_leaves_a_wake_that_brings_the_next_stop
 run_test test_run_rotation_deadline_wakes_the_run
 run_test test_queue_log_prints_the_runs_events
