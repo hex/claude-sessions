@@ -3720,6 +3720,30 @@ test_run_fourth_stop_cut_off_in_a_row_gives_the_run_up() {
     assert_eq "" "$(_un_stop_wake)" "and leaves no record of the wakes" || return 1
 }
 
+# The give-up's mail is bounded: with a cs that does not return, the wake of
+# the fourth Stop cut off still ends inside the FileChanged hook's 10 seconds,
+# the give-up on record and the conversation woken, told the mail did not go.
+# The wake file is spent by then and no timer is left, so a wake cut off in
+# its mail would leave the run with no record and nothing to bring a Stop.
+test_run_give_up_goes_on_past_a_mail_that_hangs() {
+    _un_session "gh"
+    local q="$CLAUDE_SESSION_META_DIR/local" bin="$TEST_TMPDIR/hung" err rc=0 started took
+    _un_start "item one" || return 1
+    mkdir -p "$bin"
+    printf '#!/bin/bash\nsleep 30\nexit 1\n' > "$bin/cs"
+    chmod +x "$bin/cs"
+    printf '%s\n%s\n3\n' 99999999 0123456789abcdef > "$q/stop-wake"
+    _un_wake_file stop-0123456789abcdef
+    started=$SECONDS
+    err=$(CS_UNATTENDED_GIVE_UP_MAIL=1 UN_PATH="$bin:$(_un_path_without_cs)" _un_stop_wake_event stop-0123456789abcdef) || rc=$?
+    took=$((SECONDS - started))
+    [ "$took" -lt 10 ] || { echo "  FAIL: the wake took ${took}s, past the FileChanged hook's 10 seconds, waiting on the mail"; return 1; }
+    assert_eq "2" "$rc" "the wake wakes the conversation" || return 1
+    assert_eq "cs unattended run: the 3 wakes that bring an unfinished Stop back are spent, and the run's Stops still did not finish, each cut off at its time limit or unable to write a file, so the run stops where it stands: its state still reads running, and cs wrote no facts. The mail to boss could not be sent. Write $q/unattended/notes/report.md now: what is done, what is left, and that the run's Stops did not finish. Then end your turn." \
+        "$err" "and says the mail did not go" || return 1
+    assert_eq "4" "$(sed -n 3p "$q/stop-wake")" "the give-up is on record" || return 1
+}
+
 # True once a wake file is there or the timer that writes it is gone.
 _un_wake_or_timer_gone() {  # wake file, timer pid
     [ -e "$1" ] || ! kill -0 "$2" 2>/dev/null
@@ -4135,6 +4159,7 @@ run_test test_run_end_cut_off_at_the_reports_ask_asks_again
 run_test test_run_stop_cut_off_leaves_a_wake_that_brings_the_next_stop
 run_test test_run_stop_cut_off_after_its_answer_leaves_its_wake
 run_test test_run_fourth_stop_cut_off_in_a_row_gives_the_run_up
+run_test test_run_give_up_goes_on_past_a_mail_that_hangs
 run_test test_run_processes_a_stop_starts_outlive_its_tree_kill
 run_test test_run_stop_its_own_wake_brought_is_no_stall
 run_test test_run_that_cannot_write_its_files_is_given_up_once_its_wakes_are_spent
