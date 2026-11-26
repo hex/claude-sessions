@@ -463,12 +463,14 @@ QFAIL_HINT="If you cannot complete a task, put a line reading exactly $QFAIL_LIN
 #   end             the end of the run under way, its outcome and why, one per
 #                   line, from the move to done or parked until its block
 #   mail            the end's mail to the spawner, until it has gone
+#   given-up        a run given up where it stands (_run_give_up), when
+#                   stop-wake, which otherwise records it, cannot be written
 #   $QDIR/stop-wake the Stop's wake (_run_wake_arm), while a Stop of the run
 #                   has not finished: its timer's process, its nonce and the
 #                   wakes delivered since a Stop last finished, one past
-#                   RUN_STOP_WAKES once a run that cannot write run/ is given
-#                   up (_run_unwritable), one per line; in the queue folder,
-#                   so a Stop that cannot write run/ still leaves it
+#                   RUN_STOP_WAKES once the run is given up (_run_give_up),
+#                   one per line; in the queue folder, so a Stop that cannot
+#                   write run/ still leaves it
 #   notes/          $CS_FILES/unattended/notes, the model's: this hook adds each
 #                   item it parks to parked.md, and the verifier writes verdict
 # The limits the run's breakers trip at.
