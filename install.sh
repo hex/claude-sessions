@@ -1548,7 +1548,7 @@ CS_PAYLOAD_SHA256=(
     "1016ea5ab07d904771b5aae5b11d0a17a0beec4caca9bfc0a0bc163003dba97b  hooks/unattended-check.sh"
     "619d56883163017efe3ca807461e11f9a9450ca6bfff941d6c916fa3c9797d94  hooks/session-start.sh"
     "9cb8108b4382926d91929703a73cfa07304de0e0f6f8fcc01004010d8cac1fd8  hooks/autosave-commits.sh"
-    "3aac82c65ce9b06bec45bde34e4a1a38ab18ed75b6e65097dbecac9808627419  hooks/stop-blocks.sh"
+    "78bbbccbfcfdf54eb9e274b3b0238bd0875e6cf1f003173408c1c18006c12a98  hooks/stop-blocks.sh"
     "73733088a8a86b2f7c3b367e0f6fb699dbf428c3421f7cd6d4daa02eac4b60a2  hooks/stop-notices.sh"
     "2f256672f347530bc6824c8bc2e6a9f0272dd08b1839e198eff0e1b3d5a787ae  hooks/session-end.sh"
     "81a13835a65f4b4b35bb87493da0df9848de68375ca7ab1525d2d5079cf52bf1  hooks/subagent-context.sh"
@@ -2476,14 +2476,20 @@ else
     # to answer the event its own registration enables.
     #
     # Stop carries two entries. stop-blocks.sh's blocks must continue the
-    # turn (the queue drain, the staged retire, the mail wake). stop-notices.sh
+    # turn (the queue drain, the staged retire, the mail wake), and its
+    # timeout is a ceiling an ordinary Stop never nears: an unattended run's
+    # end and round start took up to 8.3 s at heavy load, and Stops cut at
+    # 10 s lost a round's check run and left an end half written. A run's
+    # own --settings entry for the same hook would rest on Claude Code
+    # running two entries of one command once, which nobody has measured.
+    # stop-notices.sh
     # is async: a synchronous Stop hook that hands the model text always draws
     # Claude Code's stop-hook row in the chat, while an async one draws none and
     # its additionalContext reaches the model with the next prompt.
     _register_cs_hooks() {
         _merge_cs_hook SessionStart       session-start.sh       30
         _merge_cs_hook PostToolUse        autosave-commits.sh    10 "Write|Edit" true
-        _merge_cs_hook Stop               stop-blocks.sh         10
+        _merge_cs_hook Stop               stop-blocks.sh         30
         _merge_cs_hook Stop               stop-notices.sh        10 "" true
         _merge_cs_hook SessionEnd         session-end.sh         30
         _merge_cs_hook SubagentStart      subagent-context.sh    10
