@@ -565,6 +565,17 @@ _run_round_fill() {  # nonce, sha, why
     done < "$RUN_VERIFY/commands"
 }
 
+# Start <command> so that it outlives this hook, and print its process.
+# Claude Code ends a hook past its time limit by its process tree, each
+# process whose parent the hook is (measured on 2.1.332: a timer the hook
+# was the parent of died within a second of the cut, in a session of its own
+# or not). So the command is started by a subshell that ends at once, which
+# leaves it no parent in the hook's tree before the Stop can be cut. It holds
+# none of this hook's streams, which Claude Code would otherwise wait on.
+_run_detached() {  # command [args...]
+    ( "$@" > /dev/null 2>&1 < /dev/null & printf '%s\n' "$!" )
+}
+
 # Stop the Stop's timer of <nonce> while its process still carries that
 # wake, as a pid can be reused, and remove a wake it wrote.
 _run_wake_stop() {  # pid, nonce
@@ -580,8 +591,9 @@ _run_wake_stop() {  # pid, nonce
     rm -f "$QDIR/wake/stop-$2" 2>/dev/null || true
 }
 
-# Arm the Stop's wake, before a Stop of the run does anything: a timer, in a
-# session of its own as the round's is, writes wake/stop-<nonce> once
+# Arm the Stop's wake, before a Stop of the run does anything: a timer, out
+# of this hook's process tree as the round's is (_run_detached), writes
+# wake/stop-<nonce> once
 # RUN_STOP_WAKE_SECS (CS_UNATTENDED_STOP_WAKE) are up, and stop-wake records
 # it. A Stop that reaches an end it chose (RUN_STOP_ENDED) takes it back from
 # its EXIT trap (_run_wake_settle). Every other end leaves it: a Stop Claude
@@ -599,11 +611,8 @@ _run_wake_arm() {
     _run_wake_stop "$pid" "$nonce"
     cs_mkdir_inside "$QDIR/wake" || return 0
     nonce=$(_new_nonce)
-    perl -e 'use POSIX qw(setsid); setsid(); sleep $ARGV[0]; open(my $wake, ">", $ARGV[1]) or exit 1; close $wake' \
-        -- "$(_num_or "${CS_UNATTENDED_STOP_WAKE:-}" "$RUN_STOP_WAKE_SECS")" "$QDIR/wake/stop-$nonce" \
-        > /dev/null 2>&1 < /dev/null &
-    pid=$!
-    disown "$pid"
+    pid=$(_run_detached perl -e 'use POSIX qw(setsid); setsid(); sleep $ARGV[0]; open(my $wake, ">", $ARGV[1]) or exit 1; close $wake' \
+        -- "$(_num_or "${CS_UNATTENDED_STOP_WAKE:-}" "$RUN_STOP_WAKE_SECS")" "$QDIR/wake/stop-$nonce")
     if ! cs_write_atomic "$RUN_WAKE_FILE" printf '%s\n%s\n%s\n' "$pid" "$nonce" "$(_num_or "$wakes" 0)"; then
         kill -TERM "$pid" 2>/dev/null || true
         return 0
@@ -1356,8 +1365,9 @@ _new_nonce() {
 # /clear loaded it, and, the first time, the deadline: a nonce in the
 # rotation file, and a timer that writes wake/rotation-<nonce> once
 # CS_ROTATE_DEADLINE seconds are up, which the FileChanged branch above takes
-# for a /clear that never came. The timer is detached in a session of its own,
-# as the staged retire is, and holds none of this hook's streams, which Claude
+# for a /clear that never came. The timer is in a session of its own and out
+# of this hook's process tree (_run_detached), so it outlives a Stop cut off
+# at its time limit, and holds none of this hook's streams, which Claude
 # Code would otherwise wait on. The nonce is on disk before the timer starts,
 # so later Stops, which find it there, start no second one. The tool failures
 # counted so far go with it: they are the rotation turn's, not the task's the
@@ -1375,9 +1385,8 @@ _rotation_record_pass() {
     _rotation_write "$ROT_ID" "$nonce" "$(_num_or "$ROT_STOPS" 0)" "$HANDOFF_ARMED" || return 1
     ROT_NONCE="$nonce"
     rm -f "$QDIR/failures"
-    perl -e 'use POSIX qw(setsid); setsid(); sleep $ARGV[0]; open(my $wake, ">", $ARGV[1]) or exit 1; close $wake' \
-        -- "$(_num_or "${CS_ROTATE_DEADLINE:-}" 180)" "$QDIR/wake/rotation-$ROT_NONCE" \
-        > /dev/null 2>&1 < /dev/null &
+    _run_detached perl -e 'use POSIX qw(setsid); setsid(); sleep $ARGV[0]; open(my $wake, ">", $ARGV[1]) or exit 1; close $wake' \
+        -- "$(_num_or "${CS_ROTATE_DEADLINE:-}" 180)" "$QDIR/wake/rotation-$ROT_NONCE" > /dev/null
     _run_kill_point rotation-passed
 }
 
@@ -2208,8 +2217,9 @@ _run_round_start() {  # head
 # of any run before it are cleared, and the command items written. With a
 # command item, the round's deadline, the items' timeouts and
 # CS_UNATTENDED_CHECK_GRACE seconds (5 minutes by default) from now, is
-# written before unattended-check.sh starts in a session of its own, as the
-# staged retire does, so it outlives this hook; its process goes to
+# written before unattended-check.sh starts in a session of its own and out
+# of this hook's process tree (_run_detached), so it outlives this hook and
+# a cut of it; its process goes to
 # verify/pid, and a timer writes wake/checks-<nonce>-late at the deadline:
 # the check run's own wake never comes when it is killed outright. A run that
 # cannot start leaves each item a failed result saying so.
@@ -2235,19 +2245,10 @@ _run_checks_start() {  # head
         # The check run records its own process in verify/pid before it
         # runs an item, so a hook cut off right after the start leaves it
         # on record, and V6 starts no second one.
-        ( cd -- "$SESSION_DIR" && exec perl -e 'use POSIX qw(setsid); setsid(); my $rec = shift; if (open(my $f, ">", $rec)) { print $f "$$\n"; close $f } exec @ARGV or exit 127' \
-            -- "$RUN_VERIFY/pid" bash "$hook_dir/unattended-check.sh" "$RUN_VERIFY" "$RUN_CHECKS" "$QDIR/wake/checks-$nonce" ) \
-            > /dev/null 2>&1 < /dev/null &
-        # Each job leaves this shell's job table as it starts: a Stop that
-        # ends one it started (the fifth verify block right after the
-        # round's start) would otherwise have bash 3.2 report it on stderr.
-        disown "$!"
-        _run_set verify/pid "$!"
-        perl -e 'use POSIX qw(setsid); setsid(); sleep $ARGV[0]; open(my $wake, ">", $ARGV[1]) or exit 1; close $wake' \
-            -- "$((total + grace))" "$QDIR/wake/checks-$nonce-late" \
-            > /dev/null 2>&1 < /dev/null &
-        disown "$!"
-        _run_set verify/timer "$!"
+        _run_set verify/pid "$(cd -- "$SESSION_DIR" && _run_detached perl -e 'use POSIX qw(setsid); setsid(); my $rec = shift; if (open(my $f, ">", $rec)) { print $f "$$\n"; close $f } exec @ARGV or exit 127' \
+            -- "$RUN_VERIFY/pid" bash "$hook_dir/unattended-check.sh" "$RUN_VERIFY" "$RUN_CHECKS" "$QDIR/wake/checks-$nonce")"
+        _run_set verify/timer "$(_run_detached perl -e 'use POSIX qw(setsid); setsid(); sleep $ARGV[0]; open(my $wake, ">", $ARGV[1]) or exit 1; close $wake' \
+            -- "$((total + grace))" "$QDIR/wake/checks-$nonce-late")"
         _run_kill_point checks-started
         return 0
     fi
