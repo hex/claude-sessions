@@ -552,12 +552,15 @@ _run_check_stop() {
 # after it and when the folder is gone. The late wake stops the check run,
 # whose exit trap writes the round's other wake at once, so the claim comes
 # before anything else a wake does: a claim made last could be free to both.
+# The create alone is the claim, with nothing written: on a full disk a
+# write fails after the file is made, and a claim judged by it would be
+# refused to the caller that holds it and to every caller after.
 # The trade: a wake killed between its claim and its exit wakes nobody, and
 # the session waits at the prompt for the next thing that wakes it, whose
 # Stop finds the check run gone or past its deadline (V6).
 _run_round_claim() {  # nonce
     [ -n "$1" ] && [ -d "$RUN_VERIFY/checks/$1" ] || return 1
-    ( set -C; printf '%s\n' "$1" > "$RUN_VERIFY/checks/$1/woke" ) 2>/dev/null
+    ( set -C; : > "$RUN_VERIFY/checks/$1/woke" ) 2>/dev/null
 }
 
 # Give each command item of the round of <nonce> with no result at <sha> a
