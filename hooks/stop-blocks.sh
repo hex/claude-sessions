@@ -1056,12 +1056,18 @@ fi
 # nobody printed. The mail wake below keeps its own print, in this order, as
 # its bookkeeping follows the print.
 _stop_block() {  # reason
+    _stop_block_print "$1"
+    RUN_STOP_ENDED=1
+    exit 0
+}
+
+# Print a block and return, for the one caller with a record to make once the
+# block is out, the end of an unattended run.
+_stop_block_print() {  # reason
     local line
     line=$(jq -nc --arg r "$1" '{decision:"block", reason:$r}') || exit 1
     STOP_VERDICT=block
     printf '%s\n' "$line"
-    RUN_STOP_ENDED=1
-    exit 0
 }
 
 # Record the queue state. An absent state file reads as idle, so when idle
@@ -1800,8 +1806,11 @@ $2"
 # names kept in run/mail, then the state, logged once as the write that
 # changes it is, and an idle queue; then the mail sent (_run_mail_send), so a
 # hook killed while it goes leaves the run ended and the mail kept. Only then
-# is the model asked for anything: run/end goes, and one block asks for
-# report.md, saying whether the mail went.
+# is the model asked for anything: one block asks for report.md, saying
+# whether the mail went, and run/end goes once that block is printed, as the
+# mail wake prints before it records. A hook cut off between the two leaves
+# the end on record, which costs a second ask; the other order would leave an
+# ended run whose report nobody was asked for, and nothing to wake it.
 _run_end_finish() {
     local outcome="" why="" state="" spawner="" mailed="" facts="cs wrote its facts to $RUN_DIR/facts.md"
     { IFS= read -r outcome; IFS= read -r why; } < "$RUN_DIR/end" 2>/dev/null || true
@@ -1828,9 +1837,11 @@ _run_end_finish() {
         mailed=", but the mail to $spawner could not be sent; cs sends it at the next Stop"
         ! _run_mail_send || mailed=" and mailed $spawner"
     fi
-    rm -f "$RUN_DIR/end"
+    _stop_block_print "cs unattended run: the run is $outcome: $why. $facts$mailed. Write $RUN_NOTES/report.md now: the decisions that cannot be undone, each parked item with the one action that unblocks it, and what is left. Then end your turn."
     _run_kill_point report-ask
-    _stop_block "cs unattended run: the run is $outcome: $why. $facts$mailed. Write $RUN_NOTES/report.md now: the decisions that cannot be undone, each parked item with the one action that unblocks it, and what is left. Then end your turn."
+    rm -f "$RUN_DIR/end"
+    RUN_STOP_ENDED=1
+    exit 0
 }
 
 # Send the end's mail that run/mail holds, below the epoch it was kept at, to
