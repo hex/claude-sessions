@@ -2273,6 +2273,45 @@ test_run_item_end_that_cannot_be_logged_keeps_its_record() {
     done
 }
 
+# An item whose queue entry cannot be removed has not ended: the Stop ends as
+# one that could not write a file does, with the end's record kept and the
+# item in no log, where an end taken as finished would leave the entry first
+# in the queue and hand the item out again. The Stop that can remove the
+# entry finishes the end, once.
+test_run_item_whose_entry_cannot_be_removed_keeps_its_record() {
+    local kind msg q run name first out pid nonce
+    for kind in "done" parked; do
+        _un_session "ir-$kind"
+        q="$CLAUDE_SESSION_META_DIR/local"
+        run=$(_un_run)
+        _un_start "item one" "item two" || return 1
+        msg="cs-task-done"
+        [ "$kind" = "done" ] || msg="cs-task-failed"
+        name=$(cat "$q/queue.current")
+        _deny_writes "$q/queue" || return 77
+        first=$(_un_stop "$msg") || { _allow_writes "$q/queue"; return 1; }
+        _allow_writes "$q/queue"
+        pid=""; nonce=""
+        { IFS= read -r pid; IFS= read -r nonce; } 2>/dev/null < "$q/stop-wake"
+        kill -TERM "$pid" 2>/dev/null
+        assert_eq "cs unattended run: could not write $q/queue/$name, so the run stops here with nothing handed out" \
+            "$(printf '%s' "$first" | jq -r '.systemMessage')" "$kind: the Stop says which entry, and its wake stands" || return 1
+        assert_eq "$kind" "$(sed -n 1p "$run/taking" 2>/dev/null)" "$kind: the end's record is kept" || return 1
+        assert_eq "" "$(cat "$run/items" 2>/dev/null)" "$kind: the item is in no log yet" || return 1
+        assert_eq "item one" "$(_un_current)" "$kind: and is still the current one" || return 1
+        out=$(_un_stop "Back.") || return 1
+        assert_eq "$kind	item one" "$(cat "$run/items" 2>/dev/null)" "$kind: the item is in the run's items once" || return 1
+        if [ "$kind" = "done" ]; then
+            assert_eq "item one" "$(cat "$q/queue.done" 2>/dev/null)" "$kind: it is in the done log once" || return 1
+        else
+            assert_eq "1 1" "$(grep -cxF -- "- item one" "$q/unattended/notes/parked.md") $(grep -cxF "  Parked by the run: the turn ended on cs-task-failed." "$q/unattended/notes/parked.md")" "$kind: it is in parked.md once" || return 1
+        fi
+        assert_eq "item two" "$(_un_current)" "$kind: the next item is current" || return 1
+        assert_output_contains "$out" "cs task queue: next task (1 remaining)." "$kind: and handed out" || return 1
+        assert_not_exists "$run/taking" "$kind: the end's record is gone" || return 1
+    done
+}
+
 # The entry this hook adds to notes/parked.md starts on a line of its own
 # though the model's note before it ends with no newline, so the entry is
 # told as the item's and an end cut off once it is logged does not add it
@@ -4526,6 +4565,7 @@ run_test test_run_five_tool_failures_park_the_item
 run_test test_run_end_of_a_vanished_item_records_nothing
 run_test test_run_item_end_cut_off_is_finished_once_by_the_next_stop
 run_test test_run_item_end_that_cannot_be_logged_keeps_its_record
+run_test test_run_item_whose_entry_cannot_be_removed_keeps_its_record
 run_test test_run_parked_entry_follows_a_note_with_no_final_newline
 run_test test_run_item_end_cut_off_before_the_next_item_is_current
 run_test test_run_five_hour_window_wins_over_the_done_marker
