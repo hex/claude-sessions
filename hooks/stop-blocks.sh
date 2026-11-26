@@ -1986,6 +1986,15 @@ $RUN_MODE$SCOPE
 Then end your turn: the conversation is cleared and the fresh one starts on the handoff, with nobody typing."
 }
 
+# U4 and V0: past the five-hour window the run parks, whatever the turn
+# says, with nothing handed out.
+_run_five_hour() {
+    local trip
+    trip=$(_five_hour_check) || return 0
+    set -- $trip
+    _run_end parked "the five-hour window is at $2% (threshold $3%)"
+}
+
 # The `Stop while running` table, top to bottom. A failure line that parks
 # the item (U2) is spent there, in RUN_FAIL_SPENT: an item that was the last
 # moves the run to verifying in the same Stop, whose V1 would otherwise read
@@ -2014,10 +2023,7 @@ _run_running() {
     # U3
     [ -n "$item_ended" ] || _qbg_pause "the item in progress is not done and nothing else is handed out until none is"
     # U4
-    if trip=$(_five_hour_check); then
-        set -- $trip
-        _run_end parked "the five-hour window is at $2% (threshold $3%)"
-    fi
+    _run_five_hour
     if [ -z "$item_ended" ]; then
         if _qreported_done; then
             # U7
@@ -2352,10 +2358,7 @@ _run_verifying() {
     # A failed round a hook was cut off in is finished before anything else
     [ ! -s "$RUN_VERIFY/failed" ] || _run_round_failed "" ""
     # V0: the five-hour window
-    if trip=$(_five_hour_check); then
-        set -- $trip
-        _run_end parked "the five-hour window is at $2% (threshold $3%)"
-    fi
+    _run_five_hour
     # V0r, then V0's context breaker, reached only when rotation cannot run
     if _rotation_allowed; then
         _rotation_begin "$(_run_verify_rotation_reason)" || true
@@ -2555,8 +2558,9 @@ fi
 # --- Unattended run: the Stop -------------------------------------------------
 # A going run's Stop is the run's, whatever the queue holds: verifying runs on
 # an empty queue. Only an armed queue goes on to the drain below, which hands
-# out the first item, with the run's hints. A run that is over leaves the
-# session to the drain and the mail wake, as any session.
+# out the first item, with the run's hints, once U4 has had its say: past the
+# five-hour window nothing is handed out, the first item included. A run that
+# is over leaves the session to the drain and the mail wake, as any session.
 if [ -n "$RUN_STATE" ] && [ "$HOOK_EVENT" = "Stop" ] && [ -n "$QDIR" ] && _mail_is_lead; then
     case "$RUN_STATE" in
         running|verifying|unreadable) _run_wake_arm ;;
@@ -2570,6 +2574,7 @@ if [ -n "$RUN_STATE" ] && [ "$HOOK_EVENT" = "Stop" ] && [ -n "$QDIR" ] && _mail_
             if [ "$QSTATE" != armed ] || [ "$(_qlen "$QUEUE")" -le 0 ]; then
                 _run_stop
             fi
+            _run_five_hour
             ;;
         unreadable) _run_end parked "$RUN_DIR/state could not be read as running, verifying, done or parked" ;;
         # An end a killed hook left is finished; otherwise an ended run
