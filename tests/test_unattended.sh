@@ -726,7 +726,8 @@ test_launch_refuses_managed_settings_that_turn_the_sandbox_off_here() {
 # claude never starts: a switch that opens it (Apple events, the weaker
 # network isolation and nested sandbox, nested user namespaces, every Unix
 # socket, local binding, no file system confinement), a proxy of its own,
-# and any Unix socket or Mach service, which Claude Code joins to the run's.
+# and any host, Unix socket or Mach service, which Claude Code joins to the
+# run's.
 # The server-managed remote-settings.json in the Claude config folder joins
 # the managed tier: it is read as the managed files are, its excluded
 # commands included. The same switches in the user's settings start the
@@ -754,6 +755,7 @@ sandbox.enableWeakerNestedSandbox|{"sandbox": {"enableWeakerNestedSandbox": true
 sandbox.allowNestedUserNamespaces|{"sandbox": {"allowNestedUserNamespaces": true}}
 sandbox.network.httpProxyPort|{"sandbox": {"network": {"httpProxyPort": 8080}}}
 sandbox.network.socksProxyPort|{"sandbox": {"network": {"socksProxyPort": 1080}}}
+sandbox.network.allowedDomains|{"sandbox": {"network": {"allowedDomains": ["registry.npmjs.org"]}}}
 sandbox.network.allowUnixSockets|{"sandbox": {"network": {"allowUnixSockets": ["/var/run/docker.sock"]}}}
 sandbox.network.allowAllUnixSockets|{"sandbox": {"network": {"allowAllUnixSockets": true}}}
 sandbox.network.allowLocalBinding|{"sandbox": {"network": {"allowLocalBinding": true}}}
