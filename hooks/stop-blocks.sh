@@ -486,6 +486,11 @@ RUN_VERIFY_ROTATIONS=3
 # wakes delivered in a row with no Stop finishing between them.
 RUN_STOP_WAKE_SECS=45
 RUN_STOP_WAKES=3
+# The seconds the mail of a run given up may take (CS_UNATTENDED_GIVE_UP_MAIL).
+# The wake that gives a run up runs in the FileChanged hook's 10 seconds with
+# its wake file spent and no timer left, so the mail leaves it the time to
+# record the give-up and wake the conversation.
+RUN_GIVE_UP_MAIL_SECS=5
 # How much of a failed check's output its gap carries: the last lines, and at
 # most this many characters of them.
 RUN_GAP_TAIL_LINES=5
@@ -670,14 +675,21 @@ _run_wake_settle() {
 # that failed. The drain's callers take it as best effort, as a failed send
 # never breaks the drain; an unattended run's end keeps the mail to send
 # again (_run_mail_send). Callers decide whether spawned-by survives (kept on
-# breaker trips, deleted after the final drain).
-_notify_spawner() {  # message
+# breaker trips, deleted after the final drain). With <seconds>, a send still
+# going after them is stopped, its process group with it, and has failed:
+# perl runs it, as stock macOS ships neither timeout nor gtimeout.
+_notify_spawner() {  # message, [seconds the send may take]
     local spawner="" cs_bin
     [ -s "$LOCAL/spawned-by" ] || return 0
     IFS= read -r spawner < "$LOCAL/spawned-by" || true
     [ -n "$spawner" ] || return 0
     cs_bin=$(command -v cs 2>/dev/null || true)
     [ -n "$cs_bin" ] || { [ -x "${HOME:-/nonexistent}/.local/bin/cs" ] && cs_bin="$HOME/.local/bin/cs"; } || return 1
+    if [ -n "${2:-}" ]; then
+        perl -e 'my $secs = shift; my $pid = fork(); defined $pid or exit 1; if ($pid == 0) { setpgrp(0, 0); exec @ARGV or exit 127 } setpgrp($pid, $pid); $SIG{ALRM} = sub { kill("TERM", -$pid); exit 124 }; alarm $secs; waitpid($pid, 0); exit($? == 0 ? 0 : 1)' \
+            -- "$2" "$cs_bin" -msg "$spawner" -k notify "$1" >/dev/null 2>&1
+        return
+    fi
     "$cs_bin" -msg "$spawner" -k notify "$1" >/dev/null 2>&1
 }
 
@@ -698,7 +710,10 @@ _run_given_up() {
 # stop-wake cannot be written, run/given-up is made. The mail goes before the
 # record, as a cut between the two then costs a second mail and the other
 # order a run given up with nobody told, and the Stop's timer is stopped
-# last, so a hook cut off in the mail is still woken. Leaves in
+# last, so a hook cut off in the mail is still woken. The mail is bounded
+# (RUN_GIVE_UP_MAIL_SECS), as the wake that gives a run up has no timer
+# behind it: one that hangs is stopped, and the record and the wake follow
+# inside that hook's time limit. Leaves in
 # RUN_GIVE_UP_SAYS what the model is told, which asks for the report with
 # <what the report says of it>, and in RUN_GIVE_UP_MAILED whether the mail
 # went. Nothing of the run is lost: run/state reads as it did, spawned-by
@@ -706,7 +721,7 @@ _run_given_up() {
 # the record (_run_wake_settle). Returns 1 when the give-up could not be
 # recorded. Here, above the wake branch that calls it.
 _run_give_up() {  # cause, what the report says of it
-    local pid="" nonce="" wakes="" spawner="" state="" facts=", and cs wrote no facts" rc=0
+    local pid="" nonce="" wakes="" spawner="" state="" facts=", and cs wrote no facts" rc=0 mail_secs
     { IFS= read -r pid; IFS= read -r nonce; IFS= read -r wakes; } 2>/dev/null < "$RUN_WAKE_FILE" || true
     [ ! -f "$RUN_DIR/state" ] || IFS= read -r state < "$RUN_DIR/state" 2>/dev/null || true
     state="${state%%[[:space:]]*}"
@@ -714,8 +729,12 @@ _run_give_up() {  # cause, what the report says of it
     RUN_GIVE_UP_MAILED=""
     [ ! -s "$LOCAL/spawned-by" ] || IFS= read -r spawner < "$LOCAL/spawned-by" || true
     if [ -n "$spawner" ]; then
+        # alarm 0 is no alarm at all, so a zero keeps the bound it has
+        mail_secs=$(_num_or "${CS_UNATTENDED_GIVE_UP_MAIL:-}" "$RUN_GIVE_UP_MAIL_SECS")
+        [ "$mail_secs" -gt 0 ] || mail_secs="$RUN_GIVE_UP_MAIL_SECS"
         RUN_GIVE_UP_MAILED=" The mail to $spawner could not be sent."
         ! _notify_spawner "unattended run $CLAUDE_SESSION_NAME stopped where it stands: $1. Its state still reads ${state:-$RUN_STATE}$facts." \
+            "$mail_secs" \
             || RUN_GIVE_UP_MAILED=" cs mailed $spawner."
     fi
     cs_write_atomic "$RUN_WAKE_FILE" printf '%s\n%s\n%s\n' "$pid" "$nonce" "$((RUN_STOP_WAKES + 1))" \
