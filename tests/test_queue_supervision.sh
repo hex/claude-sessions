@@ -2555,6 +2555,23 @@ timed out after 1s" "$(cat "$verify/checks/4")" "an item past its timeout is sto
     assert_file_exists "$wake" "the wake file is written" || return 1
 }
 
+# A run/state that does not read as one of the four states parks the run,
+# with its facts and the mail, as any end does.
+test_run_unreadable_state_reads_as_parked() {
+    local v run out
+    for v in bogus empty; do
+        _un_session "ur$v"
+        run=$(_un_run)
+        _un_start "item one" || return 1
+        if [ "$v" = empty ]; then : > "$run/state"; else printf '%s\n' "$v" > "$run/state"; fi
+        out=$(_un_stop) || return 1
+        assert_eq "parked" "$(cat "$run/state")" "$v: the run is parked" || return 1
+        assert_output_contains "$out" "cs unattended run: the run is parked: $run/state could not be read as running, verifying, done or parked" "$v: the block says why" || return 1
+        assert_eq "1" "$(_un_mail_count)" "$v: boss is mailed" || return 1
+        assert_file_contains "$run/facts.md" "^Outcome: parked" "$v: facts.md is written" || return 1
+    done
+}
+
 run_test test_run_failure_parks_only_the_item
 run_test test_run_five_hour_window_wins_over_the_done_marker
 run_test test_run_unfinished_item_rotates_and_its_third_rotation_parks_it
@@ -2577,4 +2594,5 @@ run_test test_check_wake_fills_what_a_dead_script_left_and_wakes_once
 run_test test_stale_check_wake_does_nothing
 run_test test_late_check_wake_stops_the_script_and_times_out_its_items
 run_test test_check_script_writes_each_result_and_the_wake
+run_test test_run_unreadable_state_reads_as_parked
 report_results
