@@ -2284,7 +2284,8 @@ test_run_last_item_done_starts_a_round() {
     _un_start "item one" || return 1
     printf 'hello, world\n' > "$CLAUDE_SESSION_DIR/README.md"
     _un_git commit -qam "say hello" || return 1
-    out=$(_un_stop "said hello
+    # The round's timer outlives the test by the item's timeout and the grace.
+    out=$(CS_UNATTENDED_CHECK_TIMEOUT=1 CS_UNATTENDED_CHECK_GRACE=0 _un_stop "said hello
 cs-task-done") || return 1
     assert_eq "verifying" "$(cat "$run/state")" "the run is verifying" || return 1
     assert_eq "$(_un_head)" "$(cat "$run/verify/sha")" "the round checks HEAD" || return 1
