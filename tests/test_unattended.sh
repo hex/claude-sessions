@@ -26,6 +26,9 @@ setup() {
     export HOME="$TEST_TMPDIR/home"
     mkdir -p "$HOME"
     export CS_CLAUDE_MANAGED_DIR="$TEST_TMPDIR/managed"
+    # And a managed preferences folder no host provides: a plist there
+    # stops the launch, as cs cannot read its sandbox settings.
+    export CS_CLAUDE_MANAGED_PREFS_DIR="$TEST_TMPDIR/managed-prefs"
     unset TMUX 2>/dev/null || true
     # A tmux that logs each call and answers as a server with no session
     # named cs, so cs -spawn creates one.
@@ -45,7 +48,7 @@ FAKE
 teardown() {
     [ -n "${TEST_TMPDIR:-}" ] && [ -d "$TEST_TMPDIR" ] && rm -rf "$TEST_TMPDIR"
     export HOME="$SUITE_HOME"
-    unset CS_SESSIONS_ROOT CLAUDE_CODE_BIN CS_HOOKS_DIR CS_TMUX_BIN CLAUDE_CODE_STOP_HOOK_BLOCK_CAP CS_CLAUDE_MANAGED_DIR 2>/dev/null || true
+    unset CS_SESSIONS_ROOT CLAUDE_CODE_BIN CS_HOOKS_DIR CS_TMUX_BIN CLAUDE_CODE_STOP_HOOK_BLOCK_CAP CS_CLAUDE_MANAGED_DIR CS_CLAUDE_MANAGED_PREFS_DIR 2>/dev/null || true
     unset CLAUDE_SESSION_NAME CLAUDE_SESSION_DIR CLAUDE_SESSION_META_DIR 2>/dev/null || true
 }
 
@@ -578,6 +581,77 @@ test_launch_refuses_managed_settings_that_let_commands_out() {
     assert_eq "" "$(cat "$TEST_TMPDIR/claude-args" 2>/dev/null)" "claude never starts under the drop-in" || return 1
     rm "$dropin"
     "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 || { echo "  the open failed with only the user's settings setting it"; return 1; }
+    rails=$(_rails)
+    line=$(head -1 "$TEST_TMPDIR/claude-args")
+    assert_eq "$rails" "${line:0:${#rails}}" "claude starts with the rails" || return 1
+}
+
+# Claude Code reads the managed tier from a managed preferences plist too,
+# per user or for the device (/Library/Managed Preferences on the Mac, read
+# from the 2.1.332 bundle), and cs cannot read its sandbox settings: while
+# either plist is there, the open stops, naming it, and claude never
+# starts. With both gone the run starts with its rails.
+test_launch_refuses_managed_preferences_it_cannot_read() {
+    local out err device user rails line
+    _deploy_rail_files
+    _claude_records_its_args
+    device="$CS_CLAUDE_MANAGED_PREFS_DIR/com.anthropic.claudecode.plist"
+    user="$CS_CLAUDE_MANAGED_PREFS_DIR/$(id -un)/com.anthropic.claudecode.plist"
+    mkdir -p "${user%/*}"
+    printf 'plist\n' > "$device"
+    out=$(_start_run) && { echo "  the first start went on under a managed preferences plist"; return 1; }
+    assert_eq "Error: base@feat: the unattended run is running, and Claude Code reads managed settings from $device, whose sandbox settings cs cannot read, so cs cannot tell whether they keep the run's sandbox. Remove it, or run the task attended, then reopen." \
+        "$(printf '%s\n' "$out" | tail -1)" "the first start names the device plist" || return 1
+    assert_eq "" "$(cat "$TEST_TMPDIR/claude-args" 2>/dev/null)" "claude never starts" || return 1
+    rm "$device"
+    printf 'plist\n' > "$user"
+    err=$("$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on under a per-user plist"; return 1; }
+    assert_eq "Error: base@feat: the unattended run is running, and Claude Code reads managed settings from $user, whose sandbox settings cs cannot read, so cs cannot tell whether they keep the run's sandbox. Remove it, or run the task attended, then reopen." \
+        "$(printf '%s\n' "$err" | tail -1)" "a reopen names the per-user plist" || return 1
+    assert_eq "" "$(cat "$TEST_TMPDIR/claude-args" 2>/dev/null)" "claude never starts under the per-user plist" || return 1
+    rm "$user"
+    "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 || { echo "  the open failed with no plist"; return 1; }
+    rails=$(_rails)
+    line=$(head -1 "$TEST_TMPDIR/claude-args")
+    assert_eq "$rails" "${line:0:${#rails}}" "claude starts with the rails" || return 1
+}
+
+# Claude Code turns its sandbox off on a platform the managed tier's
+# sandbox.enabledPlatforms leaves out, failIfUnavailable notwithstanding,
+# and reads that key from the managed tier alone (read from the 2.1.332
+# bundle): the run's --settings cannot pin it, and the user's settings cannot
+# turn it off. So a managed file whose enabledPlatforms is not a list naming
+# this platform stops the open, naming the file, from managed-settings.json
+# or a drop-in; a list naming every platform, or the key in the user's
+# settings, lets the run start.
+test_launch_refuses_managed_settings_that_turn_the_sandbox_off_here() {
+    local out err managed dropin platform body rails line
+    _deploy_rail_files
+    _claude_records_its_args
+    case "$(uname -s)" in Darwin) platform=macos ;; *) platform=linux ;; esac
+    managed="$CS_CLAUDE_MANAGED_DIR/managed-settings.json"
+    dropin="$CS_CLAUDE_MANAGED_DIR/managed-settings.d/30-platforms.json"
+    mkdir -p "$HOME/.claude" "$CS_CLAUDE_MANAGED_DIR/managed-settings.d"
+    printf '%s\n' '{"sandbox": {"enabledPlatforms": []}}' > "$HOME/.claude/settings.json"
+    printf '%s\n' '{"sandbox": {"enabledPlatforms": ["windows"]}}' > "$managed"
+    out=$(_start_run) && { echo "  the first start went on with this platform left out"; return 1; }
+    assert_eq "Error: base@feat: the unattended run is running, and Claude Code's managed settings file $managed sets sandbox.enabledPlatforms without $platform, which turns the sandbox off on this machine whatever the run's settings say. Remove it, then reopen." \
+        "$(printf '%s\n' "$out" | tail -1)" "the first start names the managed file" || return 1
+    assert_eq "" "$(cat "$TEST_TMPDIR/claude-args" 2>/dev/null)" "claude never starts" || return 1
+    for body in '{"sandbox": {"enabledPlatforms": []}}' '{"sandbox": {"enabledPlatforms": "macos,linux"}}'; do
+        printf '%s\n' "$body" > "$managed"
+        err=$("$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on under $body"; return 1; }
+        assert_eq "Error: base@feat: the unattended run is running, and Claude Code's managed settings file $managed sets sandbox.enabledPlatforms without $platform, which turns the sandbox off on this machine whatever the run's settings say. Remove it, then reopen." \
+            "$(printf '%s\n' "$err" | tail -1)" "$body" || return 1
+    done
+    printf '%s\n' '{"sandbox": {"enabledPlatforms": ["macos", "linux", "wsl"]}}' > "$managed"
+    printf '%s\n' '{"sandbox": {"enabledPlatforms": ["windows"]}}' > "$dropin"
+    err=$("$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on under a drop-in that leaves it out"; return 1; }
+    assert_eq "Error: base@feat: the unattended run is running, and Claude Code's managed settings file $dropin sets sandbox.enabledPlatforms without $platform, which turns the sandbox off on this machine whatever the run's settings say. Remove it, then reopen." \
+        "$(printf '%s\n' "$err" | tail -1)" "a reopen names the drop-in" || return 1
+    assert_eq "" "$(cat "$TEST_TMPDIR/claude-args" 2>/dev/null)" "claude never starts under the drop-in" || return 1
+    rm "$dropin"
+    "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 || { echo "  the open failed with every platform listed"; return 1; }
     rails=$(_rails)
     line=$(head -1 "$TEST_TMPDIR/claude-args")
     assert_eq "$rails" "${line:0:${#rails}}" "claude starts with the rails" || return 1
@@ -1911,6 +1985,8 @@ run_test test_launch_writes_the_commands_claude_settings_exclude
 run_test test_launch_reads_the_managed_settings_too
 run_test test_launch_refuses_claude_settings_it_cannot_read
 run_test test_launch_refuses_managed_settings_that_let_commands_out
+run_test test_launch_refuses_managed_preferences_it_cannot_read
+run_test test_launch_refuses_managed_settings_that_turn_the_sandbox_off_here
 run_test test_every_start_of_a_going_run_carries_the_rails
 run_test test_a_fresh_start_keeps_the_rails_whatever_the_local_state_names
 run_test test_a_going_run_missing_a_rail_file_does_not_start
