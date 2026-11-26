@@ -3054,6 +3054,68 @@ test_run_end_mail_that_cannot_go_is_sent_at_the_next_stop() {
     assert_not_exists "$q/spawned-by" "spawned-by goes with the mail" || return 1
 }
 
+# A cs that the hook's cancel stops in the middle of the end's mail: it kills
+# the hook that runs it, before delivering (before) or after (after).
+_un_cs_killer() {  # before|after
+    local bin="$TEST_TMPDIR/killer"
+    mkdir -p "$bin"
+    if [ "$1" = after ]; then
+        printf '#!/bin/bash\n%q "$@"\nkill -KILL "$PPID"\n' "$SCRIPT_DIR/../bin/cs" > "$bin/cs"
+    else
+        printf '#!/bin/bash\nkill -KILL "$PPID"\n' > "$bin/cs"
+    fi
+    chmod +x "$bin/cs"
+    printf '%s' "$bin:$(_un_path_without_cs)"
+}
+
+# The end is recorded before its side effects, and the state before the
+# mail: a hook killed while the mail goes leaves the run ended, its facts
+# written and the mail kept with spawned-by. The next Stop finishes that end
+# and does not run the table again: the mail goes once, the end is logged
+# once, and the model is asked for the report.
+test_run_end_killed_in_its_mail_is_finished_by_the_next_stop() {
+    _un_session "ek"
+    local q="$CLAUDE_SESSION_META_DIR/local" run out
+    run=$(_un_run)
+    _un_start "item one" || return 1
+    _un_five_hour 90
+    UN_PATH=$(_un_cs_killer before) _un_stop > /dev/null 2>&1
+    assert_eq "parked" "$(cat "$run/state")" "the run is ended before its mail goes" || return 1
+    assert_file_contains "$run/facts.md" "^Outcome: parked, the five-hour window is at 90% (threshold 85%)." "facts.md is written" || return 1
+    assert_file_exists "$run/mail" "the mail is kept" || return 1
+    assert_file_exists "$q/spawned-by" "spawned-by stays" || return 1
+    assert_eq "0" "$(_un_mail_count)" "fixture: boss is not mailed" || return 1
+    rm -f "$q/limits"
+    out=$(_un_stop "Back.") || return 1
+    assert_eq "cs unattended run: the run is parked: the five-hour window is at 90% (threshold 85%). cs wrote its facts to $run/facts.md and mailed boss. Write $q/unattended/notes/report.md now: the decisions that cannot be undone, each parked item with the one action that unblocks it, and what is left. Then end your turn." \
+        "$(printf '%s' "$out" | jq -r '.reason')" "the next Stop finishes the end and asks for the report" || return 1
+    assert_eq "1" "$(_un_mail_count)" "boss is mailed" || return 1
+    assert_not_exists "$q/spawned-by" "spawned-by goes with the mail" || return 1
+    assert_eq "1" "$(_inbox | jq -c 'select(.event == "unattended_finished")' | wc -l | tr -d ' ')" "the end is logged once" || return 1
+    _un_stop "Wrote the report." > /dev/null || return 1
+    assert_eq "1" "$(_un_mail_count)" "the mail goes once" || return 1
+}
+
+# A hook killed after its mail was delivered, before it could note that,
+# leaves a mail the next Stop must not send again: the run's own mailbox
+# keeps the copy cs -msg made, and the end reads it before sending.
+test_run_end_killed_after_its_mail_went_does_not_send_it_again() {
+    _un_session "ea"
+    local q="$CLAUDE_SESSION_META_DIR/local" run
+    run=$(_un_run)
+    _un_start "item one" || return 1
+    _un_five_hour 90
+    UN_PATH=$(_un_cs_killer after) _un_stop > /dev/null 2>&1
+    assert_eq "1" "$(_un_mail_count)" "fixture: boss is mailed before the kill" || return 1
+    assert_file_exists "$q/spawned-by" "fixture: spawned-by is left" || return 1
+    rm -f "$q/limits"
+    _un_stop "Back." > /dev/null || return 1
+    assert_eq "parked" "$(cat "$run/state")" "the run is parked" || return 1
+    assert_eq "1" "$(_un_mail_count)" "the mail is not sent again" || return 1
+    assert_not_exists "$q/spawned-by" "spawned-by goes" || return 1
+    assert_not_exists "$run/mail" "the kept mail goes" || return 1
+}
+
 # Without timeout or gtimeout, an item past its timeout is stopped with its
 # process group, so a compound command leaves no child running.
 test_check_script_stops_an_items_children_without_timeout() {
@@ -3189,6 +3251,8 @@ run_test test_check_script_writes_each_result_and_the_wake
 run_test test_check_script_stops_an_items_children_without_timeout
 run_test test_run_unreadable_state_reads_as_parked
 run_test test_run_end_mail_that_cannot_go_is_sent_at_the_next_stop
+run_test test_run_end_killed_in_its_mail_is_finished_by_the_next_stop
+run_test test_run_end_killed_after_its_mail_went_does_not_send_it_again
 run_test test_run_rotation_deadline_wakes_the_run
 run_test test_queue_log_prints_the_runs_events
 report_results
