@@ -4298,6 +4298,78 @@ test_run_check_run_killed_outright_has_its_item_stopped() {
     done
 }
 
+# What a folder holds, by each file's checksum: equal before and after when
+# nothing in it changed.
+_un_folder_sum() {  # folder
+    ( cd -- "$1" && find . -type f -exec cksum {} + | LC_ALL=C sort )
+}
+
+# The run's shell can write the session, so it can make notes/ a link out of
+# it, and this hook runs outside the sandbox: what it would remove or append
+# under notes/ then lies outside. Nothing there changes, and the run parks
+# naming the path: a round's start that would remove the verdict before it,
+# and a parked item's entry for parked.md.
+test_run_notes_linked_out_of_the_session_parks_the_run() {
+    local leg q run out outside before msg
+    for leg in verdict parked.md; do
+        if [ "$leg" = verdict ]; then
+            _un_verifying "nl-v"
+            msg="The last item is in."
+        else
+            _un_session "nl-p"
+            _un_start "item one" "item two" || return 1
+            msg="cs-task-failed"
+        fi
+        q="$CLAUDE_SESSION_META_DIR/local"
+        run=$(_un_run)
+        outside="$TEST_TMPDIR/outside-$leg"
+        mkdir -p "$outside"
+        printf 'PASS theirs\n' > "$outside/verdict"
+        printf 'theirs\n' > "$outside/parked.md"
+        rm -rf "$q/unattended/notes"
+        ln -s "$outside" "$q/unattended/notes"
+        before=$(_un_folder_sum "$outside")
+        out=$(_un_stop "$msg") || return 1
+        assert_eq "$before" "$(_un_folder_sum "$outside")" "$leg: nothing outside the session changes" || return 1
+        assert_eq "parked" "$(cat "$run/state")" "$leg: the run parks" || return 1
+        assert_eq "$q/unattended/notes/$leg leads out of the session, and cs writes and removes nothing there" \
+            "$(jq -r 'select(.event == "unattended_finished") | .reason' "$q/notifications.jsonl")" "$leg: and names the path" || return 1
+    done
+}
+
+_un_process_gone() {  # pid
+    ! kill -0 "$1" 2>/dev/null
+}
+
+# A wake file's name made a link out of the session is not written through:
+# neither the check run, at its end, nor the round's deadline timer, when it
+# fires, touches the file the link names.
+test_run_wake_names_linked_out_of_the_session_are_not_written_through() {
+    _un_verifying "wl" '- `timeout 1 true`' '- the README says hello'
+    local run q outside nonce timer
+    run=$(_un_run)
+    q="$CLAUDE_SESSION_META_DIR/local"
+    outside="$TEST_TMPDIR/outside-wake"
+    mkdir -p "$outside" "$q/wake"
+    printf 'theirs\n' > "$outside/kept"
+    _un_round
+    printf '1\0371\037true\n' > "$run/verify/commands"
+    ln -s "$outside/kept" "$q/wake/checks-0123456789abcdef"
+    ( cd -- "$CLAUDE_SESSION_DIR" && bash "$HOOKS_DIR/unattended-check.sh" "$run/verify" "$(_un_checks)" "$q/wake/checks-0123456789abcdef" ) || true
+    assert_eq "$(_un_head)
+0" "$(cat "$(_un_checks)/1")" "the check run wrote its result" || return 1
+    assert_eq "theirs" "$(cat "$outside/kept")" "the check run's end leaves the file its wake's name links to" || return 1
+    rm -rf "$q/wake/checks-0123456789abcdef" "$run/verify"
+    export CS_UNATTENDED_CHECK_GRACE=1
+    _un_stop "The last item is in." > /dev/null || return 1
+    unset CS_UNATTENDED_CHECK_GRACE
+    nonce=$(cat "$run/verify/nonce")
+    timer=$(cat "$run/verify/timer")
+    ln -s "$outside/kept" "$q/wake/checks-$nonce-late"
+    wait_until _un_process_gone "$timer" || { echo "  FAIL: the round's deadline timer $timer did not end"; return 1; }
+    assert_eq "theirs" "$(cat "$outside/kept")" "the deadline timer leaves the file its wake's name links to" || return 1
+}
+
 # A run/state that does not read as one of the four states parks the run,
 # with its facts and the mail, as any end does.
 test_run_unreadable_state_reads_as_parked() {
@@ -4481,6 +4553,8 @@ run_test test_check_script_writes_each_result_and_the_wake
 run_test test_check_script_stops_an_items_children_without_timeout
 run_test test_check_script_stopped_from_outside_kills_an_item_that_ignores_term
 run_test test_run_check_run_killed_outright_has_its_item_stopped
+run_test test_run_notes_linked_out_of_the_session_parks_the_run
+run_test test_run_wake_names_linked_out_of_the_session_are_not_written_through
 run_test test_run_unreadable_state_reads_as_parked
 run_test test_run_end_mail_that_cannot_go_is_sent_at_the_next_stop
 run_test test_run_end_whose_mail_cannot_be_kept_stays_pending
