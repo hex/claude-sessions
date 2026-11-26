@@ -106,6 +106,7 @@ _unattended_add_rails() {  # name
     _unattended_refuse_managed_preferences "$1" "$state"
     _unattended_write_excluded "$1" "$state"
     _unattended_refuse_project_settings "$1" "$state"
+    _unattended_refuse_hookless_env "$1" "$state"
     _CS_CLAUDE_ARGS+=(--permission-mode bypassPermissions --settings "$run/settings.json" --strict-mcp-config
         --tools "${UNATTENDED_TOOLS[@]}"
         --disallowedTools AskUserQuestion Monitor PowerShell 'mcp__*' --append-system-prompt-file "$HOOKS_DEPLOY_DIR/unattended-policy.md")
@@ -166,6 +167,53 @@ _unattended_claude_platform() {
     esac
 }
 
+# Stop the open of session <name>'s run, whose state is <state>, where the
+# settings file <file>, of the kind <label> names, sets
+# env.CLAUDE_CODE_SAFE_MODE or env.CLAUDE_CODE_SIMPLE on. Claude Code copies
+# a settings file's env block into its environment, and either variable,
+# when 1, true, yes or on in any case, turns on a mode that drops the run's
+# hooks: safe mode keeps the managed hooks alone, bare mode runs none (read
+# from the 2.1.332 bundle). A project or local file's env block is filtered
+# by a list cs does not read, so it is refused all the same.
+_unattended_refuse_hookless_settings() {  # name, state, file, label
+    local key
+    key=$(jq -r -s '(.[0] // {}).env as $env
+        | if ($env | type) != "object" then empty
+          else first(("CLAUDE_CODE_SAFE_MODE", "CLAUDE_CODE_SIMPLE")
+              | select(. as $key | $env[$key] | . != null
+                  and (tostring | ascii_downcase | gsub("^\\s+|\\s+$"; "")) as $value
+                  | any(("1", "true", "yes", "on"); . == $value)))
+          end' "$3" 2>/dev/null) || key=""
+    [ -n "$key" ] || return 0
+    error "$1: the unattended run is $2, and Claude Code's $4 $3 sets env.$key, which turns on Claude Code's $(_unattended_hookless_mode "$key") mode and drops the run's hooks, and with them the guard that holds its commands and writes. Remove it, then reopen."
+}
+
+# The mode Claude Code's variable <name> turns on: safe for
+# CLAUDE_CODE_SAFE_MODE, bare for CLAUDE_CODE_SIMPLE.
+_unattended_hookless_mode() {  # variable name
+    case "$1" in
+        CLAUDE_CODE_SAFE_MODE) echo safe ;;
+        CLAUDE_CODE_SIMPLE) echo bare ;;
+        *) error "no hookless mode is named by $1" ;;
+    esac
+}
+
+# Stop the open of session <name>'s run, whose state is <state>, where the
+# environment claude starts in, cs's own, sets CLAUDE_CODE_SAFE_MODE or
+# CLAUDE_CODE_SIMPLE on (1, true, yes or on in any case, blanks around it
+# ignored, as Claude Code reads it): either turns on a mode that drops the
+# run's hooks, and with them the guard.
+_unattended_refuse_hookless_env() {  # name, state
+    local var value
+    for var in CLAUDE_CODE_SAFE_MODE CLAUDE_CODE_SIMPLE; do
+        value=$(printf '%s' "${!var:-}" | tr '[:upper:]' '[:lower:]' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+        case "$value" in
+            1|true|yes|on)
+                error "$1: the unattended run is $2, and $var is set in the environment claude starts in, which turns on Claude Code's $(_unattended_hookless_mode "$var") mode and drops the run's hooks, and with them the guard that holds its commands and writes. Unset it, then reopen." ;;
+        esac
+    done
+}
+
 # Stop the open of session <name>'s run, whose state is <state>, where a
 # project or local settings file Claude Code reads for the run's worktree
 # sets permissions.disableBypassPermissionsMode to disable: Claude Code reads
@@ -195,6 +243,7 @@ _unattended_refuse_project_settings() {  # name, state
         if jq -e -s '(.[0] // {}).permissions.disableBypassPermissionsMode == "disable"' "$file" > /dev/null 2>&1; then
             error "$1: the unattended run is $2, and Claude Code's $label $file sets permissions.disableBypassPermissionsMode to disable, which turns off the bypassPermissions mode the run needs to work with nobody there. Remove it, or run the task attended, then reopen."
         fi
+        _unattended_refuse_hookless_settings "$1" "$2" "$file" "$label"
     done
 }
 
@@ -304,6 +353,7 @@ _unattended_write_excluded() {  # name, state
         if jq -e -s '(.[0] // {}).permissions.disableBypassPermissionsMode == "disable"' "$file" > /dev/null 2>&1; then
             error "$1: the unattended run is $2, and Claude Code's $label $file sets permissions.disableBypassPermissionsMode to disable, which turns off the bypassPermissions mode the run needs to work with nobody there. Remove it, or run the task attended, then reopen."
         fi
+        _unattended_refuse_hookless_settings "$1" "$2" "$file" "$label"
         key=$(_unattended_weakening_key "$file" "$tier") \
             || error "$1: the unattended run is $2, and Claude Code's settings file $file holds sandbox settings cs cannot read, so cs cannot tell whether they weaken the run's sandbox. Fix the file, then reopen."
         if [ -n "$key" ] && [ "$tier" = managed ]; then
