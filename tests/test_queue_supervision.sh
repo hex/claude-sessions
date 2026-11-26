@@ -2231,6 +2231,24 @@ cs-task-failed"
     done
 }
 
+# The entry this hook adds to notes/parked.md starts on a line of its own
+# though the model's note before it ends with no newline, so the entry is
+# told as the item's and an end cut off once it is logged does not add it
+# again.
+test_run_parked_entry_follows_a_note_with_no_final_newline() {
+    _un_session "pn"
+    local q="$CLAUDE_SESSION_META_DIR/local"
+    _un_start "item one" "item two" || return 1
+    printf '%s' "- a note the model wrote" > "$q/unattended/notes/parked.md"
+    CS_TEST_KILL_AT=item-logged _un_stop "it cannot be done
+cs-task-failed" > /dev/null 2>&1
+    _un_stop "Back." > /dev/null || return 1
+    assert_eq "- a note the model wrote
+- item one
+  Parked by the run: the turn ended on cs-task-failed." "$(cat "$q/unattended/notes/parked.md")" "the entry follows the note on its own line, once" || return 1
+    assert_eq "item two" "$(_un_current)" "and the next item is current" || return 1
+}
+
 # An item's end cut off once its record is gone, before the next item is the
 # current one, leaves queue.current naming an item that has left the queue.
 # That item is over: the next Stop hands out the next item, or moves the run
@@ -3918,6 +3936,7 @@ run_test test_run_failure_on_the_last_item_parks_only_the_item
 run_test test_run_five_tool_failures_park_the_item
 run_test test_run_end_of_a_vanished_item_records_nothing
 run_test test_run_item_end_cut_off_is_finished_once_by_the_next_stop
+run_test test_run_parked_entry_follows_a_note_with_no_final_newline
 run_test test_run_item_end_cut_off_before_the_next_item_is_current
 run_test test_run_five_hour_window_wins_over_the_done_marker
 run_test test_run_five_hour_window_parks_an_armed_run_before_its_first_item
