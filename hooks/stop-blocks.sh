@@ -1671,7 +1671,7 @@ _run_end_finish() {
         || facts="cs could not write its facts to $RUN_DIR/facts.md"
     [ ! -s "$LOCAL/spawned-by" ] || IFS= read -r spawner < "$LOCAL/spawned-by" || true
     [ -z "$spawner" ] || [ -f "$RUN_DIR/mail" ] \
-        || cs_write_atomic "$RUN_DIR/mail" printf '%s\n' "unattended run $CLAUDE_SESSION_NAME is $outcome: $why. Facts: $RUN_DIR/facts.md. Report: $RUN_NOTES/report.md." \
+        || cs_write_atomic "$RUN_DIR/mail" printf '%s\n' "$(date +%s)" "unattended run $CLAUDE_SESSION_NAME is $outcome: $why. Facts: $RUN_DIR/facts.md. Report: $RUN_NOTES/report.md." \
         || true
     [ ! -f "$RUN_DIR/state" ] || IFS= read -r state < "$RUN_DIR/state" || true
     if [ "$state" != "$outcome" ]; then
@@ -1689,27 +1689,32 @@ _run_end_finish() {
     _stop_block "cs unattended run: the run is $outcome: $why. $facts$mailed. Write $RUN_NOTES/report.md now: the decisions that cannot be undone, each parked item with the one action that unblocks it, and what is left. Then end your turn."
 }
 
-# Send the end's mail that run/mail holds to the spawner, unless it went
-# already (_run_mail_went). Once it has gone, spawned-by and run/mail go with
-# it, so it goes once; one that cannot go keeps both, and the Stops of the
-# ended run send it again. True when it went.
+# Send the end's mail that run/mail holds, below the epoch it was kept at, to
+# the spawner, unless it went already (_run_mail_went). Once it has gone,
+# spawned-by and run/mail go with it, so it goes once; one that cannot go
+# keeps both, and the Stops of the ended run send it again. True when it went.
 _run_mail_send() {
-    local body spawner=""
-    body=$(cat "$RUN_DIR/mail" 2>/dev/null) || return 1
+    local kept body spawner=""
+    { IFS= read -r kept && body=$(cat); } < "$RUN_DIR/mail" 2>/dev/null || return 1
     [ ! -s "$LOCAL/spawned-by" ] || IFS= read -r spawner < "$LOCAL/spawned-by" || true
-    _run_mail_went "$spawner" "$body" || _notify_spawner "$body" || return 1
+    _run_mail_went "$spawner" "$kept" "$body" || _notify_spawner "$body" || return 1
     rm -f "$LOCAL/spawned-by" "$RUN_DIR/mail"
 }
 
-# True when this session's own mailbox holds <body> sent to <spawner>: cs
-# -msg keeps a copy of each mail it delivers in the sender's mail/out/, so a
-# hook killed after the delivery, before it removed run/mail, sent it.
-_run_mail_went() {  # spawner, body
+# True when this session's own mailbox holds <body> sent to <spawner> at or
+# after the epoch <kept>: cs -msg keeps a copy of each mail it delivers in the
+# sender's mail/out/, so a hook killed after the delivery, before it removed
+# run/mail, sent it. A copy from before is an earlier run's, in the same words
+# when the run's folder was removed and the name spawned again, and a <kept>
+# that is not a number matches nothing, so the mail goes rather than being
+# taken as sent.
+_run_mail_went() {  # spawner, kept, body
     local f
     [ -n "$1" ] && [ -n "$MAILDIR" ] || return 1
     for f in "$MAILDIR"/out/*.json; do
         [ -f "$f" ] || continue
-        jq -e --arg to "$1" --arg body "$2" '.to == $to and .body == $body' "$f" > /dev/null 2>&1 && return 0
+        jq -e --arg to "$1" --arg kept "$2" --arg body "$3" \
+            '.to == $to and .body == $body and .ts >= ($kept | tonumber)' "$f" > /dev/null 2>&1 && return 0
     done
     return 1
 }
