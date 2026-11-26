@@ -2799,6 +2799,23 @@ test_run_item_timeout_counts_after_a_wh_call() {
     _un_stop > /dev/null || return 1
 }
 
+# Each line of ## Done when is an item, past one list marker of any kind:
+# -, * or +, a number with . or ), and a task box after it. One command in
+# one pair of backticks is a command item, so a numbered or boxed command is
+# run by cs, never read as a statement the verifier judges.
+test_run_done_when_list_markers_of_any_kind() {
+    _un_verifying "lm" '1. `true`' '2) `exit 3`' '- [ ] `true`' '* [x] `exit 4`' '- [ ] the README says hello'
+    local run out
+    run=$(_un_run)
+    # The round's timer outlives the test by the items' timeouts and the grace.
+    out=$(CS_UNATTENDED_CHECK_TIMEOUT=1 CS_UNATTENDED_CHECK_GRACE=0 _un_stop) || return 1
+    assert_eq "$(printf '1\0371\037true\n2\0371\037exit 3\n3\0371\037true\n4\0371\037exit 4')" \
+        "$(cat "$run/verify/commands")" "each marked command is a command item" || return 1
+    assert_output_contains "$out" "Statements:
+- the README says hello
+" "the statement reaches the verifier without its box" || return 1
+}
+
 # The end of a run ends its round with it: a check run still going and the
 # round's timer are stopped, and a late wake the timer left is removed, so
 # nothing of the round outlives the run.
@@ -3015,6 +3032,7 @@ run_test test_run_dead_check_run_fails_the_items_it_left
 run_test test_run_round_past_its_deadline_times_out
 run_test test_run_round_with_no_check_run_starts_one
 run_test test_run_item_timeout_counts_after_a_wh_call
+run_test test_run_done_when_list_markers_of_any_kind
 run_test test_run_end_stops_the_rounds_check_run_and_timer
 run_test test_check_script_writes_each_result_and_the_wake
 run_test test_check_script_stops_an_items_children_without_timeout
