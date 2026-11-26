@@ -1955,8 +1955,11 @@ _run_verify_block() {  # reason
     _stop_block "$1"
 }
 
-# V5: the block that asks for the verifier at <head>. Its prompt is the goal
-# and the statement items, with the rules the verifier works by.
+# V5: the block that asks for the verifier at <head>. Its prompt is the
+# statement items alone, with the rules the verifier works by: the goal stays
+# out, as one that names the brief's ## Done when led a verifier to judge a
+# command item, which the check run decides. With no statement item it
+# writes PASS, as the round still waits on a verdict.
 _run_verifier_reason() {  # head
     local kind secs text statements=""
     while IFS=$'\037' read -r kind secs text; do
@@ -1969,15 +1972,12 @@ EOF
     printf '%s' "cs unattended run: every item is done, so the run is verifying. Dispatch the verifier subagent now with the Agent tool and this prompt, word for word, and wait for it; cs runs the brief's command checks on its own. Then end your turn.
 
 Verifier prompt:
-You verify an unattended run's work at commit $1. Change nothing: no edits, no commits, no command that writes. Read the repository at that commit and decide whether the goal is met and each statement below holds.
-
-Goal:
-$(command -v cs_brief_section >/dev/null 2>&1 && cs_brief_section "$RUN_DIR/brief.md" Goal)
+You verify an unattended run's work at commit $1. Change nothing: no edits, no commits, no command that writes. Judge only the statements below, each by reading in the repository at that commit what it needs. cs runs the run's command checks itself: run or judge no command, and do not open the run's brief.
 
 Statements:
-${statements:-- none; judge the goal alone
+${statements:-- none, so write PASS $1
 }
-Then write $RUN_NOTES/verdict with the Write tool: a first line reading PASS $1 when the goal is met and every statement holds, or FAIL $1 when not, then one line for each gap, naming what does not hold and where. Write nothing else."
+Then write $RUN_NOTES/verdict with the Write tool: a first line reading PASS $1 when every statement holds, or FAIL $1 when one does not, then one line for each that does not, naming what does not hold and where. Write nothing else."
 }
 
 # V0r: the block that rotates the conversation while the run verifies.
