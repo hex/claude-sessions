@@ -1982,11 +1982,22 @@ _un_session() {  # feature
     printf 'boss\n' > "$CLAUDE_SESSION_META_DIR/local/spawned-by"
 }
 
+# The hook runs with this checkout's cs first on PATH, or with UN_PATH.
 _un_stop() {  # [final message, default DELTA], [jq filter applied to the input]
     jq -c --arg dir "$CLAUDE_SESSION_DIR" --arg m "${1:-DELTA}" \
         ".cwd = \$dir | .last_assistant_message = \$m | ${2:-.}" \
         "$SCRIPT_DIR/fixtures/unattended/stop.json" \
-        | PATH="$SCRIPT_DIR/../bin:$PATH" bash "$HOOKS_DIR/stop-blocks.sh"
+        | PATH="${UN_PATH:-$SCRIPT_DIR/../bin:$PATH}" bash "$HOOKS_DIR/stop-blocks.sh"
+}
+
+# PATH without any folder that holds a cs, the installed one included.
+_un_path_without_cs() {
+    local d out="" IFS=:
+    for d in $PATH; do
+        [ -n "$d" ] && [ ! -x "$d/cs" ] || continue
+        out="${out:+$out:}$d"
+    done
+    printf '%s' "$out"
 }
 
 # One tool call, counted by the guard as Claude Code runs it after the call.
@@ -2755,6 +2766,42 @@ timed out after 1s" "$(cat "$verify/checks/r1/4")" "an item past its timeout is 
     assert_file_exists "$wake" "the wake file is written" || return 1
 }
 
+# The end's mail goes through cs, found on PATH or at ~/.local/bin/cs as the
+# staged retire finds it. With neither, the mail is not reported sent:
+# spawned-by stays, the block says the mail could not go, and the next Stop
+# that finds cs sends it, once.
+test_run_end_mail_that_cannot_go_is_sent_at_the_next_stop() {
+    _un_session "ml"
+    local q="$CLAUDE_SESSION_META_DIR/local" run out
+    run=$(_un_run)
+    _un_start "item one" || return 1
+    _un_five_hour 90
+    out=$(UN_PATH=$(_un_path_without_cs) _un_stop) || return 1
+    assert_eq "parked" "$(cat "$run/state")" "fixture: the run is parked" || return 1
+    assert_output_contains "$out" "the mail to boss could not be sent; cs sends it at the next Stop" "the block says the mail failed" || return 1
+    assert_output_not_contains "$out" "and mailed boss" "the block does not say the mail went" || return 1
+    assert_eq "0" "$(_un_mail_count)" "boss is not mailed" || return 1
+    assert_file_exists "$q/spawned-by" "spawned-by stays" || return 1
+    _un_stop "Wrote the report." > /dev/null || return 1
+    assert_eq "1" "$(_un_mail_count)" "the next Stop mails boss" || return 1
+    assert_output_contains "$(_un_mail_body)" "unattended run boss@ml is parked: the five-hour window is at 90% (threshold 85%)" "the mail carries the outcome" || return 1
+    assert_not_exists "$q/spawned-by" "spawned-by goes with the mail" || return 1
+    _un_stop "Done." > /dev/null || return 1
+    assert_eq "1" "$(_un_mail_count)" "the mail goes once" || return 1
+
+    _un_session "mh"
+    q="$CLAUDE_SESSION_META_DIR/local"
+    mkdir -p "$HOME/.local/bin"
+    ln -sf "$SCRIPT_DIR/../bin/cs" "$HOME/.local/bin/cs"
+    _un_start "item one" || return 1
+    _un_five_hour 90
+    out=$(UN_PATH=$(_un_path_without_cs) _un_stop) || return 1
+    rm -f "$HOME/.local/bin/cs"
+    assert_output_contains "$out" "and mailed boss" "cs at ~/.local/bin/cs sends the mail" || return 1
+    assert_eq "1" "$(_un_mail_count)" "boss is mailed once" || return 1
+    assert_not_exists "$q/spawned-by" "spawned-by goes with the mail" || return 1
+}
+
 # A run/state that does not read as one of the four states parks the run,
 # with its facts and the mail, as any end does.
 test_run_unreadable_state_reads_as_parked() {
@@ -2853,6 +2900,7 @@ run_test test_run_round_with_no_check_run_starts_one
 run_test test_run_end_stops_the_rounds_check_run_and_timer
 run_test test_check_script_writes_each_result_and_the_wake
 run_test test_run_unreadable_state_reads_as_parked
+run_test test_run_end_mail_that_cannot_go_is_sent_at_the_next_stop
 run_test test_run_rotation_deadline_wakes_the_run
 run_test test_queue_log_prints_the_runs_events
 report_results
