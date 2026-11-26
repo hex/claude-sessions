@@ -2069,6 +2069,7 @@ test_run_background_agent_holds_the_item() {
     assert_eq "item one" "$(_un_current)" "the item stays in progress" || return 1
     assert_eq "2" "$(_qlen)" "nothing is handed out" || return 1
     assert_eq "running" "$(cat "$run/state")" "the run goes on" || return 1
+    assert_eq "" "$(_un_stop_wake)" "a Stop let through finished, and leaves no wake" || return 1
 }
 
 # V1: the failure line while the run verifies parks the run.
@@ -2521,6 +2522,7 @@ test_run_empty_queue_holds_for_the_verifier() {
     assert_output_contains "$out" "1 background agent still running" "the message says why" || return 1
     assert_eq "verifying" "$(cat "$run/state")" "the run stays verifying" || return 1
     assert_eq "0" "$(_qlen)" "nothing is queued" || return 1
+    assert_eq "" "$(_un_stop_wake)" "a Stop let through finished, and leaves no wake" || return 1
 }
 
 # V3 and V5: a tree with changes outside .cs/ is blocked until committed, and
@@ -2702,23 +2704,30 @@ cs-task-done") || return 1
 
 # A failed round is finished once whichever step cut it off: a hook killed
 # after the gaps are queued, after the round is closed or after running is
-# recorded leaves the next Stop to hand out the gap, the round counted once
-# and the gap queued once. CS_TEST_KILL_AT kills the hook at the named step.
+# recorded leaves its wake standing and the next Stop to hand out the gap,
+# the round counted once and the gap queued once. CS_TEST_KILL_AT kills the
+# hook at the named step, with the SIGKILL or the SIGTERM Claude Code cuts a
+# hook off with.
 test_run_failed_round_cut_off_is_finished_once_by_the_next_stop() {
-    local point run out
-    for point in gaps-queued round-closed state-running; do
-        _un_verifying "fk-$point" '- the README says hello'
-        run=$(_un_run)
-        _un_round
-        _un_stop "Dispatched the verifier." . stop-verifier-running.json > /dev/null || return 1
-        _un_verdict "FAIL $(_un_head)" "the README does not say hello"
-        CS_TEST_KILL_AT=$point _un_stop "The verifier finished." > /dev/null 2>&1
-        out=$(_un_stop "Back.") || return 1
-        assert_eq "running" "$(cat "$run/state")" "$point: the run works the gap" || return 1
-        assert_eq "1" "$(cat "$run/verify-rounds")" "$point: the round is counted once" || return 1
-        assert_eq "1" "$(_qlen)" "$point: the gap is queued once" || return 1
-        assert_eq "the README does not say hello" "$(_un_current)" "$point: the gap is the current item" || return 1
-        assert_eq "block" "$(printf '%s' "$out" | jq -r '.decision')" "$point: the Stop is blocked on it" || return 1
+    local sig point run out
+    for sig in KILL TERM; do
+        for point in gaps-queued round-closed state-running; do
+            _un_verifying "fk-$sig-$point" '- the README says hello'
+            run=$(_un_run)
+            _un_round
+            _un_stop "Dispatched the verifier." . stop-verifier-running.json > /dev/null || return 1
+            _un_verdict "FAIL $(_un_head)" "the README does not say hello"
+            CS_TEST_KILL_AT=$point CS_TEST_KILL_SIG=$sig _un_stop "The verifier finished." > /dev/null 2>&1
+            assert_eq "1" "$(_un_stop_timers)" "$sig $point: the cut Stop's wake stands" || return 1
+            out=$(_un_stop "Back.") || return 1
+            assert_eq "running" "$(cat "$run/state")" "$sig $point: the run works the gap" || return 1
+            assert_eq "1" "$(cat "$run/verify-rounds")" "$sig $point: the round is counted once" || return 1
+            assert_eq "1" "$(_qlen)" "$sig $point: the gap is queued once" || return 1
+            assert_eq "the README does not say hello" "$(_un_current)" "$sig $point: the gap is the current item" || return 1
+            assert_eq "block" "$(printf '%s' "$out" | jq -r '.decision')" "$sig $point: the Stop is blocked on it" || return 1
+            assert_eq "" "$(_un_stop_wake)" "$sig $point: the Stop that finished leaves no wake" || return 1
+            assert_eq "0" "$(_un_stop_timers)" "$sig $point: and no timer" || return 1
+        done
     done
 }
 
@@ -2911,6 +2920,7 @@ test_run_checks_running_let_the_stop_through() {
     assert_eq "cs unattended run: the checks at $(_un_head) are still running; their end wakes this session." "$(printf '%s' "$out" | jq -r '.systemMessage')" "the message says the checks run" || return 1
     assert_eq "verifying" "$(cat "$run/state")" "the run stays verifying" || return 1
     assert_eq "0" "$(_qlen)" "nothing is queued" || return 1
+    assert_eq "" "$(_un_stop_wake)" "a Stop let through finished, and leaves no wake" || return 1
 }
 
 # A round whose check run is gone with results still to write never gets its
@@ -3208,14 +3218,16 @@ test_run_end_mail_that_cannot_go_is_sent_at_the_next_stop() {
 }
 
 # A cs that the hook's cancel stops in the middle of the end's mail: it kills
-# the hook that runs it, before delivering (before) or after (after).
-_un_cs_killer() {  # before|after
+# the hook that runs it, before delivering (before) or after (after), with
+# SIGKILL or the signal named. Claude Code ends a hook past its time limit
+# with SIGTERM, and with SIGKILL 1.5 seconds on.
+_un_cs_killer() {  # before|after, [signal, default KILL]
     local bin="$TEST_TMPDIR/killer"
     mkdir -p "$bin"
     if [ "$1" = after ]; then
-        printf '#!/bin/bash\n%q "$@"\nkill -KILL "$PPID"\n' "$SCRIPT_DIR/../bin/cs" > "$bin/cs"
+        printf '#!/bin/bash\n%q "$@"\nkill -%s "$PPID"\n' "$SCRIPT_DIR/../bin/cs" "${2:-KILL}" > "$bin/cs"
     else
-        printf '#!/bin/bash\nkill -KILL "$PPID"\n' > "$bin/cs"
+        printf '#!/bin/bash\nkill -%s "$PPID"\n' "${2:-KILL}" > "$bin/cs"
     fi
     chmod +x "$bin/cs"
     printf '%s' "$bin:$(_un_path_without_cs)"
@@ -3323,41 +3335,78 @@ _un_stop_timers() {
         | awk -v p="$CLAUDE_SESSION_META_DIR/local/wake/stop-" '$1 ~ /perl$/ && index($0, p) { n++ } END { print n + 0 }'
 }
 
-# A Stop of the run arms a wake before it does anything, and one that
-# finishes takes it back. A Stop cut off at its time limit, or one that could
-# not write the run's files, leaves its timer to write wake/stop-<nonce>,
-# whose FileChanged wakes the conversation, so the run's next Stop comes with
-# nobody typing; a stale wake, and one past the third in a row, wake nobody.
+# A jq that fails where the hook composes a block and is jq everywhere else:
+# a Stop run with it ends on an error with its block unprinted.
+_un_path_with_no_block() {
+    local bin="$TEST_TMPDIR/noblock"
+    mkdir -p "$bin"
+    cat > "$bin/jq" <<EOF
+#!/bin/bash
+case "\$*" in *'decision:"block"'*) exit 1 ;; esac
+exec "$(command -v jq)" "\$@"
+EOF
+    chmod +x "$bin/jq"
+    printf '%s' "$bin:$SCRIPT_DIR/../bin:$PATH"
+}
+
+# A Stop of the run arms a wake before it does anything, and one that reaches
+# an end it chose, a block or a Stop let through, takes it back. A Stop cut
+# off at its time limit, by the SIGTERM Claude Code sends first or the SIGKILL
+# after it, one that ends on an error, and one that could not write the run's
+# files leave the timer to write wake/stop-<nonce>, whose FileChanged wakes
+# the conversation, so the run's next Stop comes with nobody typing; a stale
+# wake, and one past the third in a row, wake nobody.
 test_run_stop_cut_off_leaves_a_wake_that_brings_the_next_stop() {
-    _un_session "sw"
-    local q="$CLAUDE_SESSION_META_DIR/local" run pid="" nonce="" err rc=0
+    local q run pid nonce err out rc sig
+    for sig in KILL TERM; do
+        _un_session "sw-$sig"
+        q="$CLAUDE_SESSION_META_DIR/local"
+        run=$(_un_run)
+        _un_start "item one" || return 1
+        assert_eq "" "$(_un_stop_wake)" "$sig: a Stop that finished leaves no record" || return 1
+        assert_eq "0" "$(_un_stop_timers)" "$sig: and no timer" || return 1
+        _un_five_hour 90
+        UN_PATH=$(_un_cs_killer before "$sig") _un_stop > /dev/null 2>&1
+        assert_file_exists "$run/end" "$sig: fixture: the end is cut off in its mail" || return 1
+        pid=""; nonce=""
+        { IFS= read -r pid; IFS= read -r nonce; } 2>/dev/null < "$q/stop-wake"
+        assert_eq "1" "$(printf '%s' "$nonce" | grep -cE '^[0-9a-f]{16}$')" "$sig: the cut Stop's wake has a nonce" || return 1
+        assert_output_contains "$(ps -ww -o command= -p "$pid" 2>/dev/null)" "$q/wake/stop-$nonce" "$sig: its timer still runs and writes the wake" || return 1
+        kill -TERM "$pid" 2>/dev/null
+        _un_wake_file "stop-$nonce"
+        rc=0
+        err=$(_un_check_wake "stop-$nonce") || rc=$?
+        assert_eq "2" "$rc" "$sig: the wake wakes the conversation" || return 1
+        assert_eq "cs unattended run: the run's last Stop did not finish, cut off at its time limit or unable to write a file; end your turn, and cs takes the run up again." \
+            "$err" "$sig: the wake says why" || return 1
+        assert_not_exists "$q/wake/stop-$nonce" "$sig: the wake file is spent" || return 1
+        rm -f "$q/limits"
+        _un_stop "Back." > /dev/null || return 1
+        assert_eq "parked" "$(cat "$run/state")" "$sig: the next Stop finishes the end" || return 1
+        assert_eq "" "$(_un_stop_wake)" "$sig: and, finished, leaves no record" || return 1
+        assert_eq "0" "$(_un_stop_timers)" "$sig: and no timer" || return 1
+        _un_wake_file "stop-$nonce"
+        rc=0
+        err=$(_un_check_wake "stop-$nonce") || rc=$?
+        assert_eq "0" "$rc" "$sig: a stale wake wakes nobody" || return 1
+        assert_eq "" "$err" "$sig: and says nothing" || return 1
+    done
+
+    _un_session "se"
+    q="$CLAUDE_SESSION_META_DIR/local"
     run=$(_un_run)
-    _un_start "item one" || return 1
-    assert_eq "" "$(_un_stop_wake)" "a Stop that finished leaves no record" || return 1
-    assert_eq "0" "$(_un_stop_timers)" "and no timer" || return 1
-    _un_five_hour 90
-    UN_PATH=$(_un_cs_killer before) _un_stop > /dev/null 2>&1
-    assert_file_exists "$run/end" "fixture: the end is cut off in its mail" || return 1
-    { IFS= read -r pid; IFS= read -r nonce; } 2>/dev/null < "$q/stop-wake"
-    assert_eq "1" "$(printf '%s' "$nonce" | grep -cE '^[0-9a-f]{16}$')" "the cut Stop's wake has a nonce" || return 1
-    assert_output_contains "$(ps -ww -o command= -p "$pid" 2>/dev/null)" "$q/wake/stop-$nonce" "its timer still runs and writes the wake" || return 1
-    kill -TERM "$pid" 2>/dev/null
-    _un_wake_file "stop-$nonce"
-    err=$(_un_check_wake "stop-$nonce") || rc=$?
-    assert_eq "2" "$rc" "the wake wakes the conversation" || return 1
-    assert_eq "cs unattended run: the run's last Stop did not finish, cut off at its time limit or unable to write a file; end your turn, and cs takes the run up again." \
-        "$err" "the wake says why" || return 1
-    assert_not_exists "$q/wake/stop-$nonce" "the wake file is spent" || return 1
-    rm -f "$q/limits"
-    _un_stop "Back." > /dev/null || return 1
-    assert_eq "parked" "$(cat "$run/state")" "the next Stop finishes the end" || return 1
-    assert_eq "" "$(_un_stop_wake)" "and, finished, leaves no record" || return 1
-    assert_eq "0" "$(_un_stop_timers)" "and no timer" || return 1
-    _un_wake_file "stop-$nonce"
+    _arm_queue "item one"
     rc=0
-    err=$(_un_check_wake "stop-$nonce") || rc=$?
-    assert_eq "0" "$rc" "a stale wake wakes nobody" || return 1
-    assert_eq "" "$err" "and says nothing" || return 1
+    out=$(UN_PATH=$(_un_path_with_no_block) _un_stop 2>/dev/null) || rc=$?
+    assert_eq "1" "$rc" "fixture: the Stop ends on an error" || return 1
+    assert_eq "" "$out" "fixture: its block is not printed" || return 1
+    pid=""; nonce=""
+    { IFS= read -r pid; IFS= read -r nonce; } 2>/dev/null < "$q/stop-wake"
+    assert_output_contains "$(ps -ww -o command= -p "$pid" 2>/dev/null)" "$q/wake/stop-$nonce" "a Stop that ended on an error leaves its timer" || return 1
+    out=$(_un_stop "Back.") || return 1
+    assert_eq "block" "$(printf '%s' "$out" | jq -r '.decision')" "the next Stop takes the run up" || return 1
+    assert_eq "" "$(_un_stop_wake)" "and, finished, leaves no record" || return 1
+    assert_eq "0" "$(_un_stop_timers)" "and stops the timer the other left" || return 1
 
     _un_session "sf"
     q="$CLAUDE_SESSION_META_DIR/local"

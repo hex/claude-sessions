@@ -1555,10 +1555,12 @@ _run_set() {  # file under run/, value
 }
 
 # Kill this hook at the step <step> names when CS_TEST_KILL_AT names it, as
-# Claude Code does at the Stop hook's time limit: the suite's stand-in for a
-# hook cut off between two writes. Nothing sets it outside a test.
+# Claude Code does at the Stop hook's time limit, with SIGTERM and then
+# SIGKILL: the suite's stand-in for a hook cut off between two writes, by
+# SIGKILL or the signal CS_TEST_KILL_SIG names. Nothing sets either outside a
+# test.
 _run_kill_point() {  # step
-    [ "${CS_TEST_KILL_AT:-}" != "$1" ] || kill -KILL $$
+    [ "${CS_TEST_KILL_AT:-}" != "$1" ] || kill -"${CS_TEST_KILL_SIG:-KILL}" $$
 }
 
 # A checksum of the worktree's changes outside .cs/: the diff against HEAD and
