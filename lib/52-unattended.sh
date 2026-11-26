@@ -178,17 +178,21 @@ _unattended_claude_platform() {
 # sandbox off on a platform it leaves out, failIfUnavailable notwithstanding
 # (read from the 2.1.332 bundle). Where several managed files are merged, a
 # lower one that leaves the platform out loses only its own sandbox block;
-# cs refuses it all the same, the conservative reading.
+# cs refuses it all the same, the conservative reading. The server-managed
+# remote-settings.json in the config folder joins the managed tier, so it
+# is read as the managed files are. A settings file that sets a key that
+# weakens the run's sandbox past run/settings.json
+# (_unattended_weakening_key) stops the launch too, naming the key.
 # Written at each start, so the list follows the settings claude starts
 # with.
 _unattended_write_excluded() {  # name, state
-    local run managed user file got entries="" platform
+    local run managed user file got entries="" platform tier key
     run=$(_unattended_run_dir "$1")
     managed=$(_unattended_managed_dir)
     user="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
     platform=$(_unattended_claude_platform)
     for file in "$user" "$managed/managed-settings.json" \
-        "$managed/managed-settings.d/"*.json; do
+        "$managed/managed-settings.d/"*.json "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/remote-settings.json"; do
         [ -e "$file" ] || [ -L "$file" ] || continue
         got=$(jq -r -s --arg file "$file" '
             if length > 1 or any(.[]; type != "object") then error("not one settings object") else . end
@@ -223,6 +227,15 @@ _unattended_write_excluded() {  # name, state
                 | . == null or (type == "array" and any(.[]; . == $platform))' "$file" > /dev/null 2>&1; then
             error "$1: the unattended run is $2, and Claude Code's managed settings file $file sets sandbox.enabledPlatforms without $platform, which turns the sandbox off on this machine whatever the run's settings say. Remove it, then reopen."
         fi
+        tier=managed
+        [ "$file" != "$user" ] || tier=user
+        key=$(_unattended_weakening_key "$file" "$tier") \
+            || error "$1: the unattended run is $2, and Claude Code's settings file $file holds sandbox settings cs cannot read, so cs cannot tell whether they weaken the run's sandbox. Fix the file, then reopen."
+        if [ -n "$key" ] && [ "$tier" = managed ]; then
+            error "$1: the unattended run is $2, and Claude Code's managed settings file $file sets $key, which overrides the run's settings and weakens its sandbox. Remove it, then reopen."
+        elif [ -n "$key" ]; then
+            error "$1: the unattended run is $2, and Claude Code's settings file $file sets $key, which Claude Code applies beside the run's settings and so weakens its sandbox. Remove it, then reopen."
+        fi
         entries="$entries$got
 "
     done
@@ -230,6 +243,41 @@ _unattended_write_excluded() {  # name, state
     cs_write_atomic "$run/excluded" printf '%s' "${entries:+$entries
 }" \
         || error "$1: could not write $run/excluded, the commands the run's guard keeps in the sandbox, so its guard would deny every command. Fix it, then reopen."
+}
+
+# The first key of Claude Code's settings file <file>, of the managed tier
+# or the user's, that weakens the run's sandbox past run/settings.json,
+# printed as its path (sandbox.network.allowLocalBinding); nothing when it
+# sets none. A key counts when it is set to anything but false or an empty
+# list. Fails when a sandbox setting it reads sits under a value that is
+# not an object. Read from the 2.1.332 bundle:
+#   - a managed key outranks the run's --settings file: a switch that opens
+#     the sandbox (Apple events, the weaker network isolation and nested
+#     sandbox, nested user namespaces, every Unix socket, local binding, no
+#     file system confinement), a proxy port of its own, and Unix sockets
+#     and Mach services, which Claude Code joins to the run's;
+#   - the user's hosts, writable folders, Unix sockets and Mach services are
+#     joined to the run's lists, a proxy port is read from the first tier
+#     that sets one, which the run's file cannot unset, and
+#     filesystem.disabled is refused rather than pinned. The user's switches
+#     are not here: run/settings.json sets each false, and Claude Code reads
+#     them from the first tier that sets them, or from the merged settings,
+#     where the --settings file outranks the user's.
+_unattended_weakening_key() {  # file, managed|user
+    jq -r -s --arg tier "$2" '
+        (.[0] // {}).sandbox as $sandbox
+        | if $tier == "managed" then
+            ["allowAppleEvents", "enableWeakerNetworkIsolation", "enableWeakerNestedSandbox",
+             "allowNestedUserNamespaces", "network.httpProxyPort", "network.socksProxyPort",
+             "network.allowUnixSockets", "network.allowAllUnixSockets", "network.allowLocalBinding",
+             "network.allowMachLookup", "filesystem.disabled"]
+          else
+            ["network.allowedDomains", "filesystem.allowWrite", "network.allowUnixSockets",
+             "network.allowMachLookup", "network.httpProxyPort", "network.socksProxyPort",
+             "filesystem.disabled"]
+          end
+        | first(.[] | (split(".")) as $path | select(($sandbox | getpath($path)) as $v | $v != null and $v != false and $v != []))
+        | "sandbox." + .' "$1" 2>/dev/null
 }
 
 # Whether session directory <dir> keeps its files in a vault: a vault record
@@ -483,7 +531,13 @@ EOF
 # and the sandbox, which keeps the run's shell off GitHub and every host
 # ## Sandbox does not list, lets it write the folders ## Sandbox lists (~
 # expanded), and lets a wh call out, which the guard admits only as one bare
-# `wh <host> -- <command>` an ## Allowed commands pattern matches.
+# `wh <host> -- <command>` an ## Allowed commands pattern matches. It sets
+# false each switch that would open the sandbox which the user's settings
+# could otherwise set: Claude Code reads allowAppleEvents, the nested-sandbox
+# pair, network.allowAllUnixSockets and network.allowLocalBinding from the
+# first tier that sets them, managed, then this file, then the user's, and
+# enableWeakerNetworkIsolation from the merged settings, where this file
+# outranks the user's (read from the 2.1.332 bundle).
 _unattended_write_settings() {  # run_dir, session_dir
     local guard="$HOOKS_DEPLOY_DIR/unattended-guard.sh" items item hosts="" folders=""
     items=$(cs_brief_items "$1/brief.md" Sandbox) || return 1
@@ -525,10 +579,16 @@ EOF
                 allowUnsandboxedCommands: false,
                 autoAllowBashIfSandboxed: true,
                 excludedCommands: ["wh *"],
+                allowAppleEvents: false,
+                enableWeakerNetworkIsolation: false,
+                enableWeakerNestedSandbox: false,
+                allowNestedUserNamespaces: false,
                 network: {
                     strictAllowlist: true,
                     allowedDomains: ($hosts | lines),
-                    deniedDomains: ["github.com", "*.github.com"]
+                    deniedDomains: ["github.com", "*.github.com"],
+                    allowAllUnixSockets: false,
+                    allowLocalBinding: false
                 },
                 filesystem: {allowWrite: ($folders | lines)}
             }
