@@ -2782,15 +2782,17 @@ if [ "$HOOK_EVENT" = "Stop" ] && [ -d "$LOCAL/retire-staged" ] && _mail_is_lead 
         if [ -z "$_cs" ]; then
             _retire_report "cs: the '$CLAUDE_SESSION_NAME@$_task' conversation closed, but no cs binary was found on PATH or at ~/.local/bin/cs, so its staged retire could not run; run /finish $_task again. Tell the user in one line."
         fi
-        # Detached in its own session, so the end of this hook (Claude Code
-        # kills it at the Stop budget) never reaches the retire. perl is what
-        # cs locks with, so it is present wherever cs runs.
+        # Out of this hook's process tree (_run_detached) and in a session of
+        # its own, so the end of this hook (Claude Code kills it at the Stop
+        # budget, each process whose parent the hook is with it) never reaches
+        # the retire. perl is what cs locks with, so it is present wherever
+        # cs runs; it opens the run's output itself, as what _run_detached
+        # starts holds none of this hook's streams.
         set -- "$CLAUDE_SESSION_NAME" -retire-feature "$_task" "$_sha" --staged
         [ "$_force" = 0 ] || set -- "$@" --force
         cs_mkdir_inside "$LOCAL/retire-runs" || _retire_report "cs: could not create $LOCAL/retire-runs to record the staged retire of $_task; run /finish $_task again. Tell the user in one line."
-        perl -e 'use POSIX qw(setsid); setsid(); exec @ARGV or exit 127' -- "$_cs" "$@" \
-            > "$_run.out" 2>&1 < /dev/null &
-        printf '%s\n' "$!" > "$_run.run"
+        _run_detached perl -e 'use POSIX qw(setsid); setsid(); my $out = shift; open(STDOUT, ">", $out) or exit 126; open(STDERR, ">&", \*STDOUT) or exit 126; exec @ARGV or exit 127' \
+            -- "$_run.out" "$_cs" "$@" > "$_run.run"
         _run_kill_point retire-started
         # Most retires end within the wait; the report then takes this Stop.
         _retire_settle "$_stage" "$_task" "$_run" || continue
