@@ -494,7 +494,9 @@ RUN_NONCE=""
 RUN_CHECKS=""
 RUN_FAIL_SPENT=""
 RUN_WAKE_FILE="$QDIR/stop-wake"
-RUN_REWAKE=""
+# Set by a Stop at an end it chose, a block or a Stop let through, once its
+# answer is printed. The Stop's wake is taken back only then (_run_wake_arm).
+RUN_STOP_ENDED=""
 RUN_STATE=""
 if [ -n "${CLAUDE_SESSION_NAME:-}" ] && { [ -e "$RUN_DIR/state" ] || [ -L "$RUN_DIR/state" ]; }; then
     RUN_STATE=unreadable
@@ -577,14 +579,16 @@ _run_wake_stop() {  # pid, nonce
 # Arm the Stop's wake, before a Stop of the run does anything: a timer, in a
 # session of its own as the round's is, writes wake/stop-<nonce> once
 # RUN_STOP_WAKE_SECS (CS_UNATTENDED_STOP_WAKE) are up, and stop-wake records
-# it. A Stop that finishes takes it back from its EXIT trap
-# (_run_wake_settle). One that Claude Code cuts off at its time limit, or
-# that ends because it could not write a file the run keeps (RUN_REWAKE),
-# leaves it: Claude Code records the cut silently, and nothing else would
-# bring the next Stop, whose turn finishes the end or the step cut short. A
-# timer an earlier Stop left is stopped, as this Stop is the one it was for;
-# the wakes it delivered stay counted. Best-effort: a wake that cannot be
-# armed leaves the Stop as it was.
+# it. A Stop that reaches an end it chose (RUN_STOP_ENDED) takes it back from
+# its EXIT trap (_run_wake_settle). Every other end leaves it: a Stop Claude
+# Code cuts off at its time limit, with SIGTERM, on which bash runs the EXIT
+# trap with the status of the last command to finish, 0 as a rule, and then
+# SIGKILL; one that ends on an error; and one that ends because it could not
+# write a file the run keeps. Claude Code records the cut silently, and
+# nothing else would bring the next Stop, whose turn finishes the end or the
+# step cut short. A timer an earlier Stop left is stopped, as this Stop is
+# the one it was for; the wakes it delivered stay counted. Best-effort: a
+# wake that cannot be armed leaves the Stop as it was.
 _run_wake_arm() {
     local pid="" nonce="" wakes=""
     { IFS= read -r pid; IFS= read -r nonce; IFS= read -r wakes; } 2>/dev/null < "$RUN_WAKE_FILE" || true
@@ -600,14 +604,14 @@ _run_wake_arm() {
         kill -TERM "$pid" 2>/dev/null || true
         return 0
     fi
-    trap '_run_wake_settle "$?"; _verdict_post "$STOP_VERDICT"' EXIT
+    trap '_run_wake_settle; _verdict_post "$STOP_VERDICT"' EXIT
 }
 
-# Take the Stop's wake back once the Stop finished: an exit under 128, which
-# no signal gave, and no file the run keeps left unwritten (RUN_REWAKE).
-_run_wake_settle() {  # exit status
+# Take the Stop's wake back once the Stop reached an end it chose. The exit
+# status says nothing of that: it is 0 at a SIGTERM too.
+_run_wake_settle() {
     local pid="" nonce=""
-    [ "$1" -lt 128 ] && [ -z "$RUN_REWAKE" ] || return 0
+    [ -n "$RUN_STOP_ENDED" ] || return 0
     { IFS= read -r pid; IFS= read -r nonce; } 2>/dev/null < "$RUN_WAKE_FILE" || true
     _run_wake_stop "$pid" "$nonce"
     rm -f "$RUN_WAKE_FILE" 2>/dev/null || true
@@ -1056,6 +1060,7 @@ _stop_block() {  # reason
     line=$(jq -nc --arg r "$1" '{decision:"block", reason:$r}') || exit 1
     STOP_VERDICT=block
     printf '%s\n' "$line"
+    RUN_STOP_ENDED=1
     exit 0
 }
 
@@ -1075,7 +1080,6 @@ _qstate_write() {  # state word
         && [ ! -e "$QSTATE_FILE" ] && [ ! -L "$QSTATE_FILE" ]; then
         return 0
     fi
-    RUN_REWAKE=1
     jq -nc --arg m "cs task queue: could not write $QSTATE_FILE" '{decision:"approve", systemMessage:$m}'
     exit 0
 }
@@ -1086,7 +1090,6 @@ _qstate_write() {  # state word
 # shows the user.
 _qcurrent_write() {  # task file path
     cs_write_atomic "$QCURRENT_FILE" printf '%s\n' "${1##*/}" && return 0
-    RUN_REWAKE=1
     jq -nc --arg m "cs task queue: could not write $QCURRENT_FILE" '{decision:"approve", systemMessage:$m}'
     exit 0
 }
@@ -1442,6 +1445,7 @@ _rotation_resolve() {
         # does with nothing to tell its conversation by.
         if _rotation_record_pass; then
             echo '{"decision": "approve"}'
+            RUN_STOP_ENDED=1
             exit 0
         fi
         _rotation_give_up
@@ -1477,6 +1481,7 @@ _qbg_pause() {  # what waits
     [ "$n" -gt 0 ] || return 0
     jq -nc --arg m "cs task queue: $n background agent$([ "$n" = 1 ] || printf s) still running, so $1." \
         '{decision:"approve", systemMessage:$m}'
+    RUN_STOP_ENDED=1
     exit 0
 }
 
@@ -1548,7 +1553,6 @@ _run_get() {  # file under run/
 # written does.
 _run_set() {  # file under run/, value
     cs_write_atomic "$RUN_DIR/$1" printf '%s\n' "$2" && return 0
-    RUN_REWAKE=1
     jq -nc --arg m "cs unattended run: could not write $RUN_DIR/$1, so the run stops here with nothing handed out" \
         '{decision:"approve", systemMessage:$m}'
     exit 0
@@ -2330,6 +2334,7 @@ _run_verifying() {
         else
             jq -nc --arg m "cs unattended run: the checks at $head are still running; their end wakes this session." \
                 '{decision:"approve", systemMessage:$m}'
+            RUN_STOP_ENDED=1
             exit 0
         fi
     fi
@@ -2545,6 +2550,7 @@ $RUN_MODE$SCOPE"
                 rm -f "$QCURRENT_FILE"
                 jq -nc --arg m "cs task queue: no record of which task was handed out ($QCURRENT_FILE), so none is logged done. The queue is parked with $QLEN task(s); re-arm with: cs -queue start" \
                     '{decision:"approve", systemMessage:$m}'
+                RUN_STOP_ENDED=1
                 exit 0
                 ;;
         esac
@@ -2723,8 +2729,10 @@ if [ "$MAIL_FRESH" = 1 ]; then
     # session, which submits no prompt and ends no turn.
     _mail_count_wake
     _mail_record
+    RUN_STOP_ENDED=1
     exit 0
 fi
 
 echo '{"decision": "approve"}'
+RUN_STOP_ENDED=1
 exit 0
