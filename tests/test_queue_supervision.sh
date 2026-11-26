@@ -3492,9 +3492,9 @@ test_run_end_cut_off_at_the_reports_ask_asks_again() {
     { IFS= read -r pid; IFS= read -r nonce; } 2>/dev/null < "$q/stop-wake"
     kill -TERM "$pid" 2>/dev/null
     _un_wake_file "stop-$nonce"
-    err=$(_un_check_wake "stop-$nonce") || rc=$?
+    err=$(_un_stop_wake_event "stop-$nonce") || rc=$?
     assert_eq "2" "$rc" "the cut Stop's wake wakes the conversation" || return 1
-    out=$(_un_stop "Back.") || return 1
+    out=$(_un_stop "Back." . stop-after-cut.json) || return 1
     assert_eq "cs unattended run: the run is parked: the five-hour window is at 90% (threshold 85%). cs wrote its facts to $run/facts.md. Write $q/unattended/notes/report.md now: the decisions that cannot be undone, each parked item with the one action that unblocks it, and what is left. Then end your turn." \
         "$(printf '%s' "$out" | jq -r '.reason')" "the next Stop asks for the report" || return 1
     assert_not_exists "$run/end" "the end is finished" || return 1
@@ -3508,6 +3508,17 @@ test_run_end_cut_off_at_the_reports_ask_asks_again() {
 # The record of the Stop's wake, its timer's process and nonce and the wakes
 # it has delivered, as a Stop of the run leaves it.
 _un_stop_wake() { cat "$CLAUDE_SESSION_META_DIR/local/stop-wake" 2>/dev/null; }
+
+# The FileChanged event of a Stop's wake file, as Claude Code sent it for one
+# (fixtures/unattended/file-changed-stop-wake.json), its path in the test's
+# session. Prints the wake's stderr; the status is the hook's. The Stop that
+# wake brings is fixtures/unattended/stop-after-cut.json, as Claude Code sent
+# it after a Stop it had cut off.
+_un_stop_wake_event() {  # wake file name
+    jq -c --arg dir "$CLAUDE_SESSION_DIR" --arg p "$CLAUDE_SESSION_META_DIR/local/wake/$1" \
+        '.cwd = $dir | .file_path = $p' \
+        "$SCRIPT_DIR/fixtures/unattended/file-changed-stop-wake.json" | { bash "$HOOKS_DIR/stop-blocks.sh" >/dev/null; } 2>&1
+}
 
 # How many processes carry a stop wake of this session's.
 _un_stop_timers() {
@@ -3555,19 +3566,19 @@ test_run_stop_cut_off_leaves_a_wake_that_brings_the_next_stop() {
         kill -TERM "$pid" 2>/dev/null
         _un_wake_file "stop-$nonce"
         rc=0
-        err=$(_un_check_wake "stop-$nonce") || rc=$?
+        err=$(_un_stop_wake_event "stop-$nonce") || rc=$?
         assert_eq "2" "$rc" "$sig: the wake wakes the conversation" || return 1
         assert_eq "cs unattended run: the run's last Stop did not finish, cut off at its time limit or unable to write a file; end your turn, and cs takes the run up again." \
             "$err" "$sig: the wake says why" || return 1
         assert_not_exists "$q/wake/stop-$nonce" "$sig: the wake file is spent" || return 1
         rm -f "$q/limits"
-        _un_stop "Back." > /dev/null || return 1
+        _un_stop "Back." . stop-after-cut.json > /dev/null || return 1
         assert_eq "parked" "$(cat "$run/state")" "$sig: the next Stop finishes the end" || return 1
         assert_eq "" "$(_un_stop_wake)" "$sig: and, finished, leaves no record" || return 1
         assert_eq "0" "$(_un_stop_timers)" "$sig: and no timer" || return 1
         _un_wake_file "stop-$nonce"
         rc=0
-        err=$(_un_check_wake "stop-$nonce") || rc=$?
+        err=$(_un_stop_wake_event "stop-$nonce") || rc=$?
         assert_eq "0" "$rc" "$sig: a stale wake wakes nobody" || return 1
         assert_eq "" "$err" "$sig: and says nothing" || return 1
     done
@@ -3602,7 +3613,7 @@ test_run_stop_cut_off_leaves_a_wake_that_brings_the_next_stop() {
     printf '%s\n%s\n3\n' "$pid" "$nonce" > "$q/stop-wake"
     _un_wake_file "stop-$nonce"
     rc=0
-    err=$(_un_check_wake "stop-$nonce") || rc=$?
+    err=$(_un_stop_wake_event "stop-$nonce") || rc=$?
     assert_eq "0" "$rc" "the fourth wake in a row wakes nobody" || return 1
     assert_eq "" "$err" "and says nothing" || return 1
 }
@@ -3656,6 +3667,37 @@ test_run_processes_a_stop_starts_outlive_its_tree_kill() {
     timers=$(_rot_timers "$nonce")
     pkill -f "wake/rotation-$nonce" 2>/dev/null
     assert_eq "1" "$timers" "a rotation's deadline timer outlives the tree kill" || return 1
+}
+
+# A Stop the hook's own wake brought ends a turn the model was woken only to
+# end: it counts on the item's Stops, but as no stall of the item and no
+# no-progress Stop of the run, so Stops cut off park nothing by themselves. A
+# text-only Stop of the model's own counts as before, on top of the stalls the
+# item had.
+test_run_stop_its_own_wake_brought_is_no_stall() {
+    _un_session "wb"
+    local q="$CLAUDE_SESSION_META_DIR/local" run out rc i
+    run=$(_un_run)
+    _un_start "item one" "item two" || return 1
+    _un_stop > /dev/null || return 1
+    assert_eq "1 1" "$(cat "$run/stalls") $(cat "$run/blocks")" "fixture: a text-only Stop of the model's is a stall" || return 1
+    for i in 1 2 3 4 5 6; do
+        # stop-wake as a Stop cut off leaves it, its timer's time up
+        printf '%s\n%s\n0\n' 99999999 0123456789abcdef > "$q/stop-wake"
+        _un_wake_file stop-0123456789abcdef
+        rc=0
+        _un_stop_wake_event stop-0123456789abcdef > /dev/null || rc=$?
+        # a run that has parked is woken no more, which the state below shows
+        [ "$rc" = 2 ] || break
+        out=$(_un_stop "ECHO" . stop-after-cut.json) || return 1
+    done
+    assert_eq "running" "$(cat "$run/state")" "six Stops the wake brought do not park the run" || return 1
+    assert_eq "item one" "$(_un_current)" "nor the item" || return 1
+    assert_output_contains "$out" "Keep working on it; decide, do not ask." "the item is handed back" || return 1
+    assert_eq "1 1" "$(cat "$run/stalls") $(cat "$run/blocks")" "they count as no stall and no no-progress Stop" || return 1
+    assert_eq "7" "$(cat "$run/item-stops")" "and each counts on the item's Stops" || return 1
+    _un_stop > /dev/null || return 1
+    assert_eq "2 2" "$(cat "$run/stalls") $(cat "$run/blocks")" "a text-only Stop of the model's still counts" || return 1
 }
 
 # A run whose folder cannot be written is not left recorded as going with
@@ -3901,6 +3943,7 @@ run_test test_run_end_recorded_on_a_running_run_is_finished_by_the_next_stop
 run_test test_run_end_cut_off_at_the_reports_ask_asks_again
 run_test test_run_stop_cut_off_leaves_a_wake_that_brings_the_next_stop
 run_test test_run_processes_a_stop_starts_outlive_its_tree_kill
+run_test test_run_stop_its_own_wake_brought_is_no_stall
 run_test test_run_that_cannot_write_its_files_is_given_up_once_its_wakes_are_spent
 run_test test_run_rotation_deadline_wakes_the_run
 run_test test_run_end_stops_its_rotations_deadline_timers
