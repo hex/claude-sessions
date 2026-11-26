@@ -2047,5 +2047,31 @@ cs-task-failed") || return 1
     assert_eq "0" "$(_un_mail_count)" "nobody is mailed" || return 1
     assert_eq "item one" "$(_inbox | jq -r 'select(.event == "unattended_item_parked") | .task')" "the park is logged" || return 1
 }
+# The five-hour window at the threshold, read fresh.
+_un_five_hour() {  # percent
+    printf 'five_hour_used_pct: %s\nstamped_at: %s\n' "$1" "$(date +%s)" > "$CLAUDE_SESSION_META_DIR/local/limits"
+}
+
+# U4 sits above the done line: past the five-hour window nothing is popped or
+# handed out, whatever the turn says, and the run parks.
+test_run_five_hour_window_wins_over_the_done_marker() {
+    _un_session "u4"
+    local q="$CLAUDE_SESSION_META_DIR/local" run out
+    run=$(_un_run)
+    _un_start "item one" "item two" || return 1
+    _un_five_hour 90
+    out=$(_un_stop "all of it is in
+cs-task-done") || return 1
+    assert_eq "block" "$(printf '%s' "$out" | jq -r '.decision')" "the Stop is blocked once more" || return 1
+    assert_output_contains "$out" "cs unattended run: the run is parked" "the block says the run is parked" || return 1
+    assert_output_contains "$out" "notes/report.md" "the block asks for the report" || return 1
+    assert_eq "parked" "$(cat "$run/state")" "the run is parked" || return 1
+    assert_eq "2" "$(_qlen)" "the item is not popped" || return 1
+    assert_not_exists "$q/queue.done" "nothing is logged done" || return 1
+    assert_eq "idle" "$(cat "$q/queue.state")" "the queue is idle" || return 1
+    assert_file_contains "$run/facts.md" "Outcome: parked" "facts.md records the outcome" || return 1
+}
+
 run_test test_run_failure_parks_only_the_item
+run_test test_run_five_hour_window_wins_over_the_done_marker
 report_results
