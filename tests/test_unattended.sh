@@ -105,9 +105,11 @@ STUB
     export CLAUDE_CODE_BIN="$TEST_TMPDIR/claude"
 }
 
-# The rails a start of a going run carries, as the stub records them.
+# The rails a start of a going run carries, as the stub records them. mcp__*
+# takes every MCP tool away, the ones built-in plugins such as easel serve
+# included, which --strict-mcp-config leaves.
 _rails() {
-    printf '<cap=50><--permission-mode><bypassPermissions><--settings><%s><--strict-mcp-config><--disallowedTools><AskUserQuestion><Monitor><--append-system-prompt-file><%s>' \
+    printf '<cap=50><--permission-mode><bypassPermissions><--settings><%s><--strict-mcp-config><--disallowedTools><AskUserQuestion><Monitor><mcp__*><--append-system-prompt-file><%s>' \
         "$(RUN)/settings.json" "$CS_HOOKS_DIR/unattended-policy.md"
 }
 
