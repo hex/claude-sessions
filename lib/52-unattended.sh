@@ -92,11 +92,11 @@ UNATTENDED_TOOLS=(Bash Read Write Edit NotebookEdit Glob Grep Agent Skill ToolSe
 # Bash matcher never sees it, and is on off Windows wherever
 # CLAUDE_CODE_USE_POWERSHELL_TOOL is set; and every MCP tool (mcp__*, which Claude Code matches as a glob over the
 # tool name), as --strict-mcp-config leaves the tools built-in plugins such
-# as easel serve. The policy goes to the main agent through
-# --append-system-prompt-file and to each subagent that has no isolated
-# context through --append-subagent-system-prompt-file (read from the
-# 2.1.332 bundle); a teammate in its own pane gets neither, as Claude Code
-# replays neither option to it. A rail file that is gone,
+# as easel serve. The policy goes to the main agent alone, through
+# --append-system-prompt-file: a subagent's system prompt does not carry it
+# (measured on 2.1.332, where --append-subagent-system-prompt-file left a
+# background subagent's prompt as it was), so the guard and the sandbox hold
+# subagents, and a denial's reroute tells them why. A rail file that is gone,
 # or a guard that is not executable, stops the launch: claude would start in
 # bypassPermissions with no guard.
 _unattended_add_rails() {  # name
@@ -117,8 +117,7 @@ _unattended_add_rails() {  # name
     _unattended_refuse_bin_switches "$1" "$state"
     _CS_CLAUDE_ARGS+=(--permission-mode bypassPermissions --settings "$run/settings.json" --strict-mcp-config
         --tools "${UNATTENDED_TOOLS[@]}"
-        --disallowedTools AskUserQuestion Monitor PowerShell 'mcp__*' --append-system-prompt-file "$HOOKS_DEPLOY_DIR/unattended-policy.md"
-        --append-subagent-system-prompt-file "$HOOKS_DEPLOY_DIR/unattended-policy.md")
+        --disallowedTools AskUserQuestion Monitor PowerShell 'mcp__*' --append-system-prompt-file "$HOOKS_DEPLOY_DIR/unattended-policy.md")
     export CLAUDE_CODE_STOP_HOOK_BLOCK_CAP=50
 }
 

@@ -120,10 +120,10 @@ STUB
 # mcp__* takes every MCP tool away, the ones built-in plugins such as easel
 # serve and the workspace's mcp__workspace__bash included, which
 # --strict-mcp-config leaves and --tools does not reach. The policy goes to
-# the run's subagents too, through --append-subagent-system-prompt-file.
+# the main agent alone: a subagent's system prompt does not carry it.
 _rails() {
-    printf '<cap=50><--permission-mode><bypassPermissions><--settings><%s><--strict-mcp-config><--tools><Bash><Read><Write><Edit><NotebookEdit><Glob><Grep><Agent><Skill><ToolSearch><TaskCreate><TaskGet><TaskList><TaskUpdate><TaskStop><TodoWrite><WebFetch><WebSearch><--disallowedTools><AskUserQuestion><Monitor><PowerShell><mcp__*><--append-system-prompt-file><%s><--append-subagent-system-prompt-file><%s>' \
-        "$(RUN)/settings.json" "$CS_HOOKS_DIR/unattended-policy.md" "$CS_HOOKS_DIR/unattended-policy.md"
+    printf '<cap=50><--permission-mode><bypassPermissions><--settings><%s><--strict-mcp-config><--tools><Bash><Read><Write><Edit><NotebookEdit><Glob><Grep><Agent><Skill><ToolSearch><TaskCreate><TaskGet><TaskList><TaskUpdate><TaskStop><TodoWrite><WebFetch><WebSearch><--disallowedTools><AskUserQuestion><Monitor><PowerShell><mcp__*><--append-system-prompt-file><%s>' \
+        "$(RUN)/settings.json" "$CS_HOOKS_DIR/unattended-policy.md"
 }
 
 # An unattended run of base@feat as the skill starts it: a git base, the
