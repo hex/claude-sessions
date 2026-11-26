@@ -4255,6 +4255,49 @@ test_check_script_stopped_from_outside_kills_an_item_that_ignores_term() {
     done
 }
 
+# A check run killed outright, its whole process group with SIGKILL, leaves
+# its item running with nothing to end it: the Stop that finds the check run
+# gone stops the item before it fails the round and hands the gap out, and an
+# item that ignores SIGTERM is killed 10 seconds on, without timeout or
+# gtimeout and with whichever of them this machine has.
+test_run_check_run_killed_outright_has_its_item_stopped() {
+    local bin tool path leg=0 run pid item out started gone
+    bin="$TEST_TMPDIR/no-timeout"
+    mkdir -p "$bin"
+    for tool in bash perl mv sleep ps; do ln -s "$(command -v "$tool")" "$bin/$tool"; done
+    for path in "$bin" "$PATH"; do
+        leg=$((leg + 1))
+        _un_verifying "ck$leg" '- `sleep 60`' '- the README says hello'
+        run=$(_un_run)
+        _un_round
+        _un_verdict "PASS $(_un_head)"
+        printf '1\03760\037trap "" TERM; echo $$ > %s; sleep 60\n' "$TEST_TMPDIR/item$leg" > "$run/verify/commands"
+        printf '%s\n' "$(( $(date +%s) + 600 ))" > "$run/verify/deadline"
+        mkdir -p "$CLAUDE_SESSION_META_DIR/local/wake"
+        ( cd -- "$CLAUDE_SESSION_DIR" && PATH="$path" exec "$bin/perl" -e 'use POSIX qw(setsid); setsid(); exec @ARGV or exit 127' \
+            -- "$bin/bash" "$HOOKS_DIR/unattended-check.sh" "$run/verify" "$(_un_checks)" "$CLAUDE_SESSION_META_DIR/local/wake/checks-0123456789abcdef" ) \
+            > /dev/null 2>&1 < /dev/null &
+        pid=$!
+        printf '%s\n' "$pid" > "$run/verify/pid"
+        wait_until test -s "$TEST_TMPDIR/item$leg" || { kill -KILL -- "-$pid" 2>/dev/null; echo "  FAIL: leg $leg: the item did not start"; return 1; }
+        item=$(cat "$TEST_TMPDIR/item$leg")
+        kill -KILL -- "-$pid"
+        wait "$pid" 2>/dev/null
+        out=$(_un_stop "The verifier is done.") || { kill -KILL "$item" 2>/dev/null; return 1; }
+        assert_eq "the Done when check "'`sleep 60`'" the check script died before this item at $(_un_head); make it pass. Its output is in $(_un_checks)/1.log" "$(_un_current)" "leg $leg: the gap is handed out" || { kill -KILL "$item" 2>/dev/null; return 1; }
+        started=$SECONDS
+        gone=""
+        while [ -z "$gone" ] && [ $((SECONDS - started)) -lt 20 ]; do
+            case "$(ps -o stat= -p "$item" 2>/dev/null)" in ''|Z*) gone=1 ;; *) sleep 0.2 ;; esac
+        done
+        [ -n "$gone" ] || {
+            kill -KILL "$item" 2>/dev/null
+            echo "  FAIL: leg $leg: the item $item outlived the round its dead check run left by 20s"
+            return 1
+        }
+    done
+}
+
 # A run/state that does not read as one of the four states parks the run,
 # with its facts and the mail, as any end does.
 test_run_unreadable_state_reads_as_parked() {
@@ -4437,6 +4480,7 @@ run_test test_run_round_started_and_ended_in_one_stop_is_silent
 run_test test_check_script_writes_each_result_and_the_wake
 run_test test_check_script_stops_an_items_children_without_timeout
 run_test test_check_script_stopped_from_outside_kills_an_item_that_ignores_term
+run_test test_run_check_run_killed_outright_has_its_item_stopped
 run_test test_run_unreadable_state_reads_as_parked
 run_test test_run_end_mail_that_cannot_go_is_sent_at_the_next_stop
 run_test test_run_end_whose_mail_cannot_be_kept_stays_pending
