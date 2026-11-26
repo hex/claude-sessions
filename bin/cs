@@ -12056,8 +12056,9 @@ _unattended_deny_joined_hosts() {  # name, state, joined
 #     the sandbox (Apple events, the weaker network isolation and nested
 #     sandbox, nested user namespaces, every Unix socket, local binding, no
 #     file system confinement), a proxy port of its own, a TLS-terminating
-#     CA (network.tlsTerminate), and Unix sockets and Mach services, which
-#     Claude Code joins to the run's;
+#     CA (network.tlsTerminate), and hosts, Unix sockets and Mach services,
+#     which Claude Code joins to the run's (z6n, over the managed tier, the
+#     --settings file and the user's);
 #   - the user's hosts, writable folders, Unix sockets and Mach services are
 #     joined to the run's lists, a proxy port and network.tlsTerminate are
 #     read from the first tier that sets one, which the run's file cannot
@@ -12083,7 +12084,7 @@ _unattended_weakening_key() {  # file, managed|user|project
         | first(
             (if $tier == "managed" then
                 ["allowAppleEvents", "enableWeakerNetworkIsolation", "enableWeakerNestedSandbox",
-                 "allowNestedUserNamespaces", "network.httpProxyPort", "network.socksProxyPort",
+                 "allowNestedUserNamespaces", "network.allowedDomains", "network.httpProxyPort", "network.socksProxyPort",
                  "network.allowUnixSockets", "network.allowAllUnixSockets", "network.allowLocalBinding",
                  "network.allowMachLookup", "network.tlsTerminate", "filesystem.disabled"]
               elif $tier == "user" then
