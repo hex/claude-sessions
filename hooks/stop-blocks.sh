@@ -1780,9 +1780,9 @@ _run_round_start() {  # head
     while IFS=$'\037' read -r n secs cmd; do
         total=$((total + $(_num_or "$secs" 0)))
     done < "$RUN_VERIFY/commands"
-    hook_dir=$(cd "$_cs_hook_dir" 2>/dev/null && pwd -P) || hook_dir=""
+    hook_dir=$(cd -- "$_cs_hook_dir" 2>/dev/null && pwd -P) || hook_dir=""
     if [ -n "$hook_dir" ] && [ -f "$hook_dir/unattended-check.sh" ] && cs_mkdir_inside "$QDIR/wake"; then
-        ( cd "$SESSION_DIR" && exec perl -e 'use POSIX qw(setsid); setsid(); exec @ARGV or exit 127' \
+        ( cd -- "$SESSION_DIR" && exec perl -e 'use POSIX qw(setsid); setsid(); exec @ARGV or exit 127' \
             -- bash "$hook_dir/unattended-check.sh" "$RUN_VERIFY" "$QDIR/wake/checks-$nonce" ) \
             > /dev/null 2>&1 < /dev/null &
         _run_set verify/pid "$!"
