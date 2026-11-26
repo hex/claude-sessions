@@ -682,7 +682,9 @@ _run_wake_settle() {
 # again (_run_mail_send). Callers decide whether spawned-by survives (kept on
 # breaker trips, deleted after the final drain). With <seconds>, a send still
 # going after them is stopped, its process group with it, and has failed:
-# perl runs it, as stock macOS ships neither timeout nor gtimeout.
+# perl runs it, as stock macOS ships neither timeout nor gtimeout, and hands
+# the send a SIGTERM of its own, so a hook cut off in the mail takes the
+# send with it as it does a send it runs itself.
 _notify_spawner() {  # message, [seconds the send may take]
     local spawner="" cs_bin
     [ -s "$LOCAL/spawned-by" ] || return 0
@@ -691,7 +693,7 @@ _notify_spawner() {  # message, [seconds the send may take]
     cs_bin=$(command -v cs 2>/dev/null || true)
     [ -n "$cs_bin" ] || { [ -x "${HOME:-/nonexistent}/.local/bin/cs" ] && cs_bin="$HOME/.local/bin/cs"; } || return 1
     if [ -n "${2:-}" ]; then
-        perl -e 'my $secs = shift; my $pid = fork(); defined $pid or exit 1; if ($pid == 0) { setpgrp(0, 0); exec @ARGV or exit 127 } setpgrp($pid, $pid); $SIG{ALRM} = sub { kill("TERM", -$pid); exit 124 }; alarm $secs; waitpid($pid, 0); exit($? == 0 ? 0 : 1)' \
+        perl -e 'my $secs = shift; my $pid = fork(); defined $pid or exit 1; if ($pid == 0) { setpgrp(0, 0); exec @ARGV or exit 127 } setpgrp($pid, $pid); $SIG{ALRM} = sub { kill("TERM", -$pid); exit 124 }; $SIG{TERM} = sub { kill("TERM", -$pid); exit 143 }; alarm $secs; waitpid($pid, 0); exit($? == 0 ? 0 : 1)' \
             -- "$2" "$cs_bin" -msg "$spawner" -k notify "$1" >/dev/null 2>&1
         return
     fi
