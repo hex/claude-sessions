@@ -489,7 +489,7 @@ test_shipped_settings_hold_the_guard_and_the_sandbox() {
     assert_eq "$expected" "$(jq -S .sandbox "$run/settings.json")" "the sandbox block" || return 1
     expected=$(jq -S -n --arg pre "'$guard' pre '$run' '$wt'" --arg perm "'$guard' perm '$run' '$wt'" \
         --arg post "'$guard' post '$run' '$wt'" --arg skill "'$guard' skill '$run' '$wt'" '{
-        PreToolUse: [{matcher: "Bash|Monitor|Write|Edit|NotebookEdit", hooks: [{type: "command", command: $pre, timeout: 10}]}],
+        PreToolUse: [{matcher: "Bash|Monitor|Write|Edit|NotebookEdit|Agent", hooks: [{type: "command", command: $pre, timeout: 10}]}],
         PermissionRequest: [{matcher: "", hooks: [{type: "command", command: $perm, timeout: 10}]}],
         PostToolUse: [{matcher: "", hooks: [{type: "command", command: $post, timeout: 5}]}],
         PreSkillShellCommand: [{matcher: "", hooks: [{type: "command", command: $skill, timeout: 10}]}]}')
@@ -2477,6 +2477,30 @@ test_guard_counts_each_tool_call() {
     assert_eq "1" "$(cat "$(RUN)/tools")" "a count that is not a number starts again" || return 1
 }
 
+AGENT_REMOTE_DENIAL='Denied by the unattended run'"'"'s guard: a subagent with isolation "remote" runs in a cloud environment, off this machine and out of the run'"'"'s sandbox and guard, and the run stays on this machine. Start it with no isolation, or with isolation "worktree".'
+
+# A subagent with isolation "remote" runs in a cloud environment, out of
+# the run's sandbox and guard, and Claude Code has no setting that turns
+# that isolation off (read from the 2.1.332 bundle): the guard, on
+# PreToolUse for Agent, denies a call that asks for it and logs the denial,
+# and lets one with isolation "worktree" or none run. The fixture is the
+# Agent tool's input as a live run captured it; the isolation values are
+# the ones the tool's schema names.
+test_guard_keeps_subagents_on_this_machine() {
+    local out
+    _guarded_run
+    out=$(_guard pre pre-tool-use-agent '.cwd = $wt | .tool_input.isolation = "remote"' --arg wt "$(WT)") || return 1
+    assert_eq "$AGENT_REMOTE_DENIAL" "$(_pre_reason "$out")" "isolation remote" || return 1
+    _assert_logged '{"event":"unattended_denied","hook":"PreToolUse","tool":"Agent","path":"","agent_id":"","rule":"remote agent"}' \
+        "the denial is logged" || return 1
+    out=$(_guard pre pre-tool-use-agent '.cwd = $wt | .tool_input.isolation = "worktree"' --arg wt "$(WT)") || return 1
+    assert_eq "pass" "$(_pre_reason "$out")" "isolation worktree" || return 1
+    out=$(_guard pre pre-tool-use-agent '.cwd = $wt' --arg wt "$(WT)") || return 1
+    assert_eq "pass" "$(_pre_reason "$out")" "no isolation" || return 1
+    out=$(_guard pre pre-tool-use-agent '.cwd = $wt | .tool_input.isolation = ["remote"]' --arg wt "$(WT)") || return 1
+    assert_eq "Denied by the unattended run's guard: it could not read the request." "$(_pre_reason "$out")" "an isolation that is not a string" || return 1
+}
+
 # An input the guard cannot read is denied, never passed.
 test_guard_denies_input_it_cannot_read() {
     local out
@@ -2631,6 +2655,7 @@ run_test test_guard_keeps_writes_off_claude_settings_and_dot_git
 run_test test_guard_keeps_writes_out_of_claude_folders
 run_test test_guard_verdict_write_needs_an_agent_id
 run_test test_guard_counts_each_tool_call
+run_test test_guard_keeps_subagents_on_this_machine
 run_test test_guard_denies_input_it_cannot_read
 run_test test_guard_answers_when_the_inbox_cannot_be_written
 run_test test_guard_answer_does_not_wait_for_its_log
