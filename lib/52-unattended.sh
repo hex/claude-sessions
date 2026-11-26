@@ -105,6 +105,7 @@ _unattended_add_rails() {  # name
         || error "$1: the unattended run is $state, and its guard $HOOKS_DEPLOY_DIR/unattended-guard.sh is not executable, so claude would start without the run's rails. Restore it, or write parked into $run/state to end the run, then reopen."
     _unattended_refuse_managed_preferences "$1" "$state"
     _unattended_write_excluded "$1" "$state"
+    _unattended_refuse_project_settings "$1" "$state"
     _CS_CLAUDE_ARGS+=(--permission-mode bypassPermissions --settings "$run/settings.json" --strict-mcp-config
         --tools "${UNATTENDED_TOOLS[@]}"
         --disallowedTools AskUserQuestion Monitor PowerShell 'mcp__*' --append-system-prompt-file "$HOOKS_DEPLOY_DIR/unattended-policy.md")
@@ -163,6 +164,37 @@ _unattended_claude_platform() {
             fi ;;
         *) printf 'unknown\n' ;;
     esac
+}
+
+# Stop the open of session <name>'s run, whose state is <state>, where a
+# project or local settings file Claude Code reads for the run's worktree
+# sets permissions.disableBypassPermissionsMode to disable: Claude Code reads
+# that key from its merged settings, those two tiers included, and so turns
+# off the bypassPermissions mode the run starts in. The project file is the
+# worktree's .claude/settings.json; the local one is .claude/settings.local.json
+# in the worktree or at the repository's root (the base checkout), where
+# Claude Code keeps a worktree's local settings, so both are read. A file
+# that is not one JSON object stops the open too: cs could not tell. The
+# sandbox keys the user tier is refused for are none of these tiers'
+# business: with allowUnsandboxedCommands false Claude Code drops their
+# sandbox network, write and excluded-command lists and reads the rest from
+# the managed, --settings and user tiers alone, and the --settings file's
+# disableAllHooks false outranks theirs (read from the 2.1.332 bundle).
+_unattended_refuse_project_settings() {  # name, state
+    local wt="$SESSIONS_ROOT/$1" common root file label
+    common=$(_git_path_abs "$wt" --git-common-dir) \
+        && root=$(cd -- "$common/.." 2>/dev/null && pwd -P) \
+        || error "$1: the unattended run is $2, and cs could not find the repository root of $wt, where Claude Code may keep the worktree's local settings, so cs cannot tell whether they turn off the bypassPermissions mode the run needs. Fix the checkout, then reopen."
+    for file in "$wt/.claude/settings.json" "$wt/.claude/settings.local.json" "$root/.claude/settings.local.json"; do
+        [ -e "$file" ] || [ -L "$file" ] || continue
+        label="local settings file"
+        [ "${file##*/}" != settings.json ] || label="project settings file"
+        jq -e -s 'length <= 1 and all(.[]; type == "object")' "$file" > /dev/null 2>&1 \
+            || error "$1: the unattended run is $2, and Claude Code's $label $file is not JSON cs can read, so cs cannot tell whether it turns off the bypassPermissions mode the run needs. Fix the file, then reopen."
+        if jq -e -s '(.[0] // {}).permissions.disableBypassPermissionsMode == "disable"' "$file" > /dev/null 2>&1; then
+            error "$1: the unattended run is $2, and Claude Code's $label $file sets permissions.disableBypassPermissionsMode to disable, which turns off the bypassPermissions mode the run needs to work with nobody there. Remove it, or run the task attended, then reopen."
+        fi
+    done
 }
 
 # Write run/excluded for session <name>'s run, whose state is <state>: one
