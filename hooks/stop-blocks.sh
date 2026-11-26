@@ -1975,16 +1975,25 @@ $text"
 # it was: the item's file goes from the queue; each log gets the item only
 # while it still holds what the record says it held, so one written before a
 # cut is not written twice; the item's counts are cleared; and the record
-# goes last. A log that cannot be appended to ends the Stop there
-# (_run_unwritable) with the record still in place, so the Stop that can
-# write the log finishes the end; the inbox alone is written as it can be.
+# goes last. An entry still in the queue once its removal is past, as in a
+# folder that cannot be written, and a log that cannot be appended to each
+# end the Stop there (_run_unwritable) with the record still in place, so
+# the Stop that can remove the entry or write the log finishes the end: an
+# item logged with its entry left would be first in the queue, and handed
+# out again. The inbox alone is written as it can be.
 # A done item goes to queue.done and is logged as the drain's D4 logs it; a
 # parked one goes to notes/parked.md with the reason.
 _run_item_end_finish() {
     local how="" why="" name="" n_items="" n_done="" n_parked="" n_inbox="" text=""
     { IFS= read -r how; IFS= read -r why; IFS= read -r name; read -r n_items n_done n_parked n_inbox; text=$(cat); } \
         < "$RUN_DIR/taking" 2>/dev/null || true
-    case "$name" in ''|*/*|.|..) ;; *) _run_rm "$QUEUE/$name" ;; esac
+    case "$name" in
+        ''|*/*|.|..) ;;
+        *)
+            _run_rm "$QUEUE/$name"
+            [ ! -e "$QUEUE/$name" ] && [ ! -L "$QUEUE/$name" ] || _run_unwritable "$QUEUE/$name"
+            ;;
+    esac
     _run_kill_point item-taken
     [ "$(_run_lines "$RUN_DIR/items")" != "$n_items" ] \
         || cs_append_inside "$RUN_DIR/items" printf '%s\t%s\n' "$how" "$text" || _run_unwritable "$RUN_DIR/items"
