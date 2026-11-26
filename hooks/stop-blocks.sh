@@ -465,6 +465,8 @@ QFAIL_HINT="If you cannot complete a task, put a line reading exactly $QFAIL_LIN
 #   mail            the end's mail to the spawner, until it has gone
 #   given-up        a run given up where it stands (_run_give_up), when
 #                   stop-wake, which otherwise records it, cannot be written
+#   given-up.try    made and removed at once while a give-up finds out
+#                   whether given-up can be made
 #   $QDIR/stop-wake the Stop's wake (_run_wake_arm), while a Stop of the run
 #                   has not finished: its timer's process, its nonce and the
 #                   wakes delivered since a Stop last finished, one past
