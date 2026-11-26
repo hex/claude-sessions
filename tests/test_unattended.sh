@@ -29,6 +29,10 @@ setup() {
     # And a managed preferences folder no host provides: a plist there
     # stops the launch, as cs cannot read its sandbox settings.
     export CS_CLAUDE_MANAGED_PREFS_DIR="$TEST_TMPDIR/managed-prefs"
+    # Claude Code's switches the launch refuses, and the folder it reads the
+    # user's settings from, as the host's shell may set them: a test that
+    # wants one sets it.
+    unset CLAUDE_CODE_SAFE_MODE CLAUDE_CODE_SIMPLE CLAUDE_CODE_SUBPROCESS_ENV_SCRUB CLAUDE_CONFIG_DIR
     unset TMUX 2>/dev/null || true
     # A tmux that logs each call and answers as a server with no session
     # named cs, so cs -spawn creates one.
