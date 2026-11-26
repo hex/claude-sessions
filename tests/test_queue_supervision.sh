@@ -3788,6 +3788,90 @@ test_run_that_cannot_write_its_files_is_given_up_once_its_wakes_are_spent() {
     assert_eq "1" "$(_un_mail_count)" "the mail went once" || return 1
 }
 
+# A Stop that cannot arm its wake has nothing to bring the next Stop once it
+# is cut off, so it gives the run up at once, as a run that cannot write its
+# files is given up once its wakes are spent: it mails the spawner and blocks
+# once to say why and ask for the report. The give-up is on record, in
+# stop-wake's count or, when stop-wake is what cannot be written, in
+# run/given-up, so a later Stop that still cannot arm is let through and mails
+# nobody, and a Stop that can arm takes the run up again.
+test_run_stop_that_cannot_arm_its_wake_gives_the_run_up_at_once() {
+    local what q run given later out
+    for what in wake stop-wake; do
+        _un_session "na-$what"
+        q="$CLAUDE_SESSION_META_DIR/local"
+        run=$(_un_run)
+        _un_start "item one" || return 1
+        mkdir "$q/fixed"
+        if [ "$what" = wake ]; then
+            rm -rf "$q/wake"
+            : > "$q/wake"
+        else
+            ln -s "fixed/stop-wake" "$q/stop-wake"
+            _deny_writes "$q/fixed" || return 77
+        fi
+        given=$(_un_stop) || { _allow_writes "$q/fixed"; return 1; }
+        later=$(_un_stop "Wrote the report.") || { _allow_writes "$q/fixed"; return 1; }
+        _allow_writes "$q/fixed"
+        assert_eq "cs unattended run: cs could not arm the wake that brings an unfinished Stop back, as $q/$what cannot be written, so the run stops where it stands: its state still reads running, and cs wrote no facts. cs mailed boss. Write $q/unattended/notes/report.md now: what is done, what is left, and that $q/$what could not be written. Then end your turn." \
+            "$(printf '%s' "$given" | jq -r '.reason')" "$what: the Stop gives the run up at once and says why" || return 1
+        assert_eq "unattended run boss@na-$what stopped where it stands: cs could not arm the wake that brings an unfinished Stop back, as $q/$what cannot be written. Its state still reads running, and cs wrote no facts." \
+            "$(_un_mail_body)" "$what: the mail says why" || return 1
+        assert_eq "approve" "$(printf '%s' "$later" | jq -r '.decision')" "$what: a later Stop that cannot arm is let through" || return 1
+        assert_eq "cs unattended run: could not write $q/$what, so the run stops here with nothing handed out" \
+            "$(printf '%s' "$later" | jq -r '.systemMessage')" "$what: saying which file" || return 1
+        assert_eq "1" "$(_un_mail_count)" "$what: boss is mailed once" || return 1
+        assert_eq "0" "$(_un_stop_timers)" "$what: no timer is left" || return 1
+        assert_eq "running" "$(cat "$run/state")" "$what: the state is as it was" || return 1
+        assert_file_exists "$q/spawned-by" "$what: spawned-by stays" || return 1
+        rm -f "$q/$what"
+        out=$(_un_stop "Back.") || return 1
+        assert_output_contains "$out" "Keep working on it; decide, do not ask." "$what: a Stop that can arm takes the run up again" || return 1
+        assert_eq "" "$(_un_stop_wake)" "$what: and leaves no record of the wakes" || return 1
+        assert_not_exists "$run/given-up" "$what: nor of the give-up" || return 1
+    done
+}
+
+# A queue record a Stop of the run cannot write, the state or the current
+# item, ends that Stop as a file of the run's that cannot be written does:
+# its wake stands, and the Stop the last wake brought gives the run up.
+test_run_queue_record_that_cannot_be_written_reaches_the_give_up() {
+    _un_session "nq"
+    local q="$CLAUDE_SESSION_META_DIR/local" run first given pid="" nonce=""
+    run=$(_un_run)
+    _un_start "item one" "item two" || return 1
+    mkdir "$q/fixed"
+    mv "$q/queue.current" "$q/fixed/current"
+    ln -s "fixed/current" "$q/queue.current"
+    _deny_writes "$q/fixed" || return 77
+    first=$(_un_stop "cs-task-done") || { _allow_writes "$q/fixed"; return 1; }
+    { IFS= read -r pid; IFS= read -r nonce; } 2>/dev/null < "$q/stop-wake"
+    kill -TERM "$pid" 2>/dev/null
+    printf '%s\n%s\n3\n' "$pid" "$nonce" > "$q/stop-wake"
+    given=$(_un_stop "Back." . stop-after-cut.json) || { _allow_writes "$q/fixed"; return 1; }
+    _allow_writes "$q/fixed"
+    assert_eq "cs unattended run: cs could not write $q/queue.current, and the 3 wakes that bring an unfinished Stop back are spent, so the run stops where it stands: its state still reads running, and cs wrote no facts. cs mailed boss. Write $q/unattended/notes/report.md now: what is done, what is left, and that $q could not be written. Then end your turn." \
+        "$(printf '%s' "$given" | jq -r '.reason')" "the Stop the last wake brought gives the run up" || return 1
+    assert_eq "cs unattended run: could not write $q/queue.current, so the run stops here with nothing handed out" \
+        "$(printf '%s' "$first" | jq -r '.systemMessage')" "the first Stop says which record" || return 1
+    assert_eq "1" "$(printf '%s' "$nonce" | grep -cE '^[0-9a-f]{16}$')" "and its wake stands" || return 1
+    assert_eq "1" "$(_un_mail_count)" "boss is mailed once" || return 1
+
+    _un_session "ns"
+    q="$CLAUDE_SESSION_META_DIR/local"
+    _arm_queue "item one"
+    mkdir "$q/fixed"
+    mv "$q/queue.state" "$q/fixed/state"
+    ln -s "fixed/state" "$q/queue.state"
+    _deny_writes "$q/fixed" || return 77
+    printf '%s\n%s\n3\n' 99999999 0123456789abcdef > "$q/stop-wake"
+    given=$(_un_stop "Back." . stop-after-cut.json) || { _allow_writes "$q/fixed"; return 1; }
+    _allow_writes "$q/fixed"
+    assert_eq "cs unattended run: cs could not write $q/queue.state, and the 3 wakes that bring an unfinished Stop back are spent, so the run stops where it stands: its state still reads running, and cs wrote no facts. cs mailed boss. Write $q/unattended/notes/report.md now: what is done, what is left, and that $q could not be written. Then end your turn." \
+        "$(printf '%s' "$given" | jq -r '.reason')" "a queue state that cannot be written reaches the give-up too" || return 1
+    assert_eq "1" "$(_un_mail_count)" "boss is mailed once" || return 1
+}
+
 # Without timeout or gtimeout, an item past its timeout is stopped with its
 # process group, so a compound command leaves no child running.
 test_check_script_stops_an_items_children_without_timeout() {
@@ -3997,6 +4081,8 @@ run_test test_run_stop_cut_off_leaves_a_wake_that_brings_the_next_stop
 run_test test_run_processes_a_stop_starts_outlive_its_tree_kill
 run_test test_run_stop_its_own_wake_brought_is_no_stall
 run_test test_run_that_cannot_write_its_files_is_given_up_once_its_wakes_are_spent
+run_test test_run_stop_that_cannot_arm_its_wake_gives_the_run_up_at_once
+run_test test_run_queue_record_that_cannot_be_written_reaches_the_give_up
 run_test test_run_rotation_deadline_wakes_the_run
 run_test test_run_end_stops_its_rotations_deadline_timers
 run_test test_queue_log_prints_the_runs_events
