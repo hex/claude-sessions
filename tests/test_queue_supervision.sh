@@ -3543,6 +3543,38 @@ test_run_end_mail_that_cannot_go_is_sent_at_the_next_stop() {
     assert_not_exists "$q/spawned-by" "spawned-by goes with the mail" || return 1
 }
 
+# The end's mail is kept in run/mail before the end is recorded as finished.
+# While run/mail cannot be written, the Stop ends as one that could not
+# write a file of the run's, the end still pending: the state is not written
+# and nothing is logged. Once it can be written, the next Stop finishes the
+# end and the spawner is mailed.
+test_run_end_whose_mail_cannot_be_kept_stays_pending() {
+    _un_session "mk"
+    local q="$CLAUDE_SESSION_META_DIR/local" run first out err pid="" nonce=""
+    run=$(_un_run)
+    _un_start "item one" || return 1
+    _un_five_hour 90
+    mkdir "$run/mail"
+    err=$( { first=$(_un_stop); printf '%s' "$first" > "$TEST_TMPDIR/first"; } 2>&1 ) || return 1
+    first=$(cat "$TEST_TMPDIR/first")
+    { IFS= read -r pid; IFS= read -r nonce; } 2>/dev/null < "$q/stop-wake"
+    kill -TERM "$pid" 2>/dev/null
+    assert_eq "" "$err" "the Stop writes nothing to stderr" || return 1
+    assert_eq "cs unattended run: could not write $run/mail, so the run stops here with nothing handed out" \
+        "$(printf '%s' "$first" | jq -r '.systemMessage')" "the Stop says the mail could not be kept, and its wake stands" || return 1
+    assert_file_exists "$run/end" "the end stays on record" || return 1
+    assert_eq "running" "$(cat "$run/state")" "the run is not recorded as ended" || return 1
+    assert_eq "0" "$(_inbox | jq -c 'select(.event == "unattended_finished")' | wc -l | tr -d ' ')" "nor logged as ended" || return 1
+    rmdir "$run/mail"
+    out=$(_un_stop "Back.") || return 1
+    assert_eq "cs unattended run: the run is parked: the five-hour window is at 90% (threshold 85%). cs wrote its facts to $run/facts.md and mailed boss. Write $q/unattended/notes/report.md now: the decisions that cannot be undone, each parked item with the one action that unblocks it, and what is left. Then end your turn." \
+        "$(printf '%s' "$out" | jq -r '.reason')" "the next Stop finishes the end and mails" || return 1
+    assert_eq "1" "$(_un_mail_count)" "boss is mailed once" || return 1
+    assert_eq "parked" "$(cat "$run/state")" "the run is parked" || return 1
+    assert_eq "1" "$(_inbox | jq -c 'select(.event == "unattended_finished")' | wc -l | tr -d ' ')" "the end is logged once" || return 1
+    assert_not_exists "$run/end" "the end is finished" || return 1
+}
+
 # A cs that the hook's cancel stops in the middle of the end's mail: it kills
 # the hook that runs it, before delivering (before) or after (after), with
 # SIGKILL or the signal named. Claude Code ends a hook past its time limit
@@ -4350,6 +4382,7 @@ run_test test_check_script_stops_an_items_children_without_timeout
 run_test test_check_script_stopped_from_outside_kills_an_item_that_ignores_term
 run_test test_run_unreadable_state_reads_as_parked
 run_test test_run_end_mail_that_cannot_go_is_sent_at_the_next_stop
+run_test test_run_end_whose_mail_cannot_be_kept_stays_pending
 run_test test_run_end_killed_in_its_mail_is_finished_by_the_next_stop
 run_test test_run_end_killed_after_its_mail_went_does_not_send_it_again
 run_test test_run_end_mail_goes_past_an_earlier_runs_copy
