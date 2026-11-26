@@ -1658,7 +1658,7 @@ _run_next() {
 # CS_UNATTENDED_CHECK_TIMEOUT seconds, 30 minutes by default.
 _run_done_items() {
     command -v cs_brief_section >/dev/null 2>&1 || return 0
-    cs_brief_section "$RUN_DIR/brief.md" "Done when" | LC_ALL=C awk \
+    cs_brief_section "$RUN_DIR/brief.md" "Done when" 2>/dev/null | LC_ALL=C awk \
         -v dflt="$(_num_or "${CS_UNATTENDED_CHECK_TIMEOUT:-}" 1800)" '
         { sub(/^[ \t]+/, ""); sub(/^([-*+]|[0-9]+[.)])[ \t]+/, ""); sub(/^\[[ xX]\][ \t]+/, "") }
         $0 == "" { next }
@@ -2221,6 +2221,11 @@ _run_verifying() {
         || _run_end parked "git status failed in $SESSION_DIR, so cs cannot tell whether the tree is clean"
     [ -z "$status" ] \
         || _run_verify_block "cs unattended run: the tree has changes outside .cs/ that no commit holds. Commit them first: the checks and the verifier read HEAD. Then end your turn."
+    # A brief that yields no Done when item, unreadable or with the reader
+    # missing, leaves nothing to verify the run by, and a verdict alone would
+    # end it done
+    [ -n "$(_run_done_items)" ] \
+        || _run_end parked "$RUN_DIR/brief.md holds no Done when item cs can read, so nothing can verify the run"
     # V4
     [ "$(cat "$RUN_VERIFY/sha" 2>/dev/null || true)" = "$head" ] || _run_round_start "$head"
     # V5
