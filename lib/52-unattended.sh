@@ -183,14 +183,24 @@ UNATTENDED_REFUSED_VARIABLES=(CLAUDE_CODE_SAFE_MODE CLAUDE_CODE_SIMPLE CLAUDE_CO
 # The hosts run/settings.json's sandbox denies first: the run never pushes.
 UNATTENDED_DENIED_HOSTS='["github.com", "*.github.com"]'
 
-# jq definitions for _unattended_deny_joined_hosts: whether host pattern
-# $pattern covers $host, as a sandbox host pattern does (the host itself,
-# * for every host, *.<domain> for each host under <domain>), and the rules
-# of $joined as objects.
+# jq definitions for _unattended_deny_joined_hosts: a host or pattern as
+# Claude Code's sandbox matches it (read from the 2.1.332 bundle), in lower
+# case, without a :<port>, as a pattern with a port covers its host at that
+# port, and without trailing dots, as a deniedDomains host written with them
+# denies the host without; whether host pattern $pattern covers $host so
+# read (the host itself, * for every host, *.<domain> for each host under
+# <domain>); and the rules of $joined as objects.
 UNATTENDED_HOST_RULES='
+    def host_key:
+        (if test("^[^:]*:[1-9][0-9]{0,4}$") and ((split(":")[1] | tonumber) <= 65535)
+         then split(":")[0] else . end)
+        | ascii_downcase
+        | sub("\\.+$"; "") as $bare
+        | if $bare == "" or ($bare | endswith("*")) then . else $bare end;
     def covers($pattern; $host):
-        $pattern == $host or $pattern == "*"
-        or (($pattern | startswith("*.")) and ($host | endswith($pattern[1:])));
+        ($pattern | host_key) as $p | ($host | host_key) as $h
+        | $p == $h or $p == "*"
+          or (($p | startswith("*.")) and ($h | endswith($p[1:])));
     def joined:
         [$joined | split("\n")[] | select(length > 0) | split("\t")
          | {host: .[0], rule: .[1], file: .[2], label: .[3]}];
@@ -447,7 +457,8 @@ _unattended_write_excluded() {  # name, state
 # off them while the WebFetch tool reaches them. A host the brief's own
 # hosts cover is left out; a rule whose host covers one of the brief's stops
 # the open of session <name>'s run, whose state is <state>, as denying it
-# would deny the brief's host, and so does a rule for every host (*), as cs
+# would deny the brief's host, and so does a rule for every host (*, at
+# any port too), as cs
 # does not rely on Claude Code reading * in deniedDomains as every host. Written at each start, so the list follows
 # the settings claude starts with.
 _unattended_deny_joined_hosts() {  # name, state, joined
@@ -456,8 +467,8 @@ _unattended_deny_joined_hosts() {  # name, state, joined
     conflict=$(jq -r --arg joined "$3" "$UNATTENDED_HOST_RULES"'
         .sandbox.network.allowedDomains as $brief
         | first(joined[] | . as $r
-            | (if $r.host == "*" then "*" else first($brief[] | select(covers($r.host; .))) end) as $host
-            | select($r.host == "*" or (any($brief[]; covers(.; $r.host)) | not))
+            | (if ($r.host | host_key) == "*" then "*" else first($brief[] | select(covers($r.host; .))) end) as $host
+            | select($host == "*" or (any($brief[]; covers(.; $r.host)) | not))
             | "\($r.label)\t\($r.file)\t\($r.rule)\t\($host)")' "$settings") \
         || error "$1: the unattended run is $2, and cs could not read its settings $settings to deny the hosts Claude Code's settings join to its sandbox. Restore it, or write parked into $(_unattended_run_dir "$1")/state to end the run, then reopen."
     if [ -n "$conflict" ]; then
