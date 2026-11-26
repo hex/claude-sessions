@@ -690,14 +690,17 @@ _run_detached() {  # command [args...]
 # Start the timer that writes the wake file <file> once <secs> are up, out of
 # this hook's process tree (_run_detached), and print its process. The file
 # is under the session, and the timer writes it long after any check this
-# hook made of its folder: so the timer takes that folder as its working
-# directory at its start and makes the file there by its name alone, never
-# through a link, and a folder or a name made a link while it waits takes
-# the write nowhere else. No timer starts for a folder that leads out of the
-# session already (_run_leads_out).
+# hook made of its folder: so the timer resolves that folder at its start
+# and writes only while the folder still resolves there, making the file
+# without following a link at its name, and a folder or a name made a link
+# while it waits takes the write nowhere else. It holds nothing of the
+# folder meanwhile, a vault's among them. No timer starts, and nothing is
+# printed, for a folder that leads out of the session already
+# (_run_leads_out): a caller in a run asks _run_stays of the folder first,
+# in its own shell, as this one's output is captured.
 _wake_timer() {  # secs, file
-    ! _run_leads_out "${2%/*}" || { _run_escaped "$2"; return 0; }
-    _run_detached perl -e 'use POSIX qw(setsid); use Fcntl; setsid(); my ($dir, $name) = $ARGV[1] =~ m{^(.*)/([^/]+)$} or exit 1; chdir $dir or exit 1; sleep $ARGV[0]; sysopen(my $wake, $name, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW) or exit 1; close $wake' \
+    ! _run_leads_out "${2%/*}" || return 0
+    _run_detached perl -e 'use POSIX qw(setsid); use Fcntl; use Cwd qw(realpath); setsid(); my ($dir) = $ARGV[1] =~ m{^(.*)/[^/]+$} or exit 1; my $held = realpath($dir); defined $held or exit 1; sleep $ARGV[0]; (realpath($dir) // "") eq $held or exit 1; sysopen(my $wake, $ARGV[1], O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW) or exit 1; close $wake' \
         -- "$1" "$2"
 }
 
@@ -737,6 +740,7 @@ _run_wake_arm() {
     { IFS= read -r pid; IFS= read -r nonce; IFS= read -r wakes; } 2>/dev/null < "$RUN_WAKE_FILE" || true
     [ "$(_num_or "$wakes" 0)" -le 0 ] || RUN_WOKEN=1
     _run_wake_stop "$pid" "$nonce"
+    _run_stays "$QDIR/wake"
     if ! cs_mkdir_inside "$QDIR/wake" || [ ! -w "$QDIR/wake" ]; then
         _run_stop_give_up "$QDIR/wake" "cs could not arm the wake that brings an unfinished Stop back, as $QDIR/wake cannot be written" \
             "that $QDIR/wake could not be written"
@@ -1615,6 +1619,7 @@ _rotation_record_pass() {
         return
     fi
     nonce=$(_new_nonce)
+    _run_stays "$QDIR/wake"
     cs_mkdir_inside "$QDIR/wake" || return 1
     _rotation_write "$ROT_ID" "$nonce" "$(_num_or "$ROT_STOPS" 0)" "$HANDOFF_ARMED" || return 1
     ROT_NONCE="$nonce"
@@ -2563,6 +2568,7 @@ _run_checks_start() {  # head
     done < "$RUN_VERIFY/commands"
     grace=$(_num_or "${CS_UNATTENDED_CHECK_GRACE:-}" 300)
     hook_dir=$(cd -- "$_cs_hook_dir" 2>/dev/null && pwd -P) || hook_dir=""
+    _run_stays "$QDIR/wake"
     if [ -n "$hook_dir" ] && [ -f "$hook_dir/unattended-check.sh" ] && cs_mkdir_inside "$QDIR/wake"; then
         _run_set verify/deadline "$(( $(date +%s) + total + grace ))"
         # The check run records its own process in verify/pid before it
@@ -2584,6 +2590,7 @@ _run_checks_start() {  # head
 # late wake <secs> from now, out of this hook's process tree as the check
 # run is (_run_detached), and record its process in verify/timer.
 _run_round_timer_start() {  # secs
+    _run_stays "$QDIR/wake"
     _run_set verify/timer "$(_wake_timer "$1" "$QDIR/wake/checks-$RUN_NONCE-late")"
 }
 
