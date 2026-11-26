@@ -2251,15 +2251,16 @@ EOF
     _run_round_close
     rm -f "$RUN_VERIFY/sha" "$RUN_VERIFY/verifier-asked" "$RUN_VERIFY/verifier-seen"
     _run_kill_point round-closed
-    # The first gap is the current item before running is recorded, so a
-    # running run always has its current item.
+    # The first gap is the current item, with no count left from before
+    # it, before running is recorded: a running run always has its current
+    # item, and the gap none of the tool failures of the verifying turns.
     first=$(_qfirst "$QUEUE") || first=""
     [ -z "$first" ] || _qcurrent_write "$first"
+    _run_item_reset
     _run_set state running
     RUN_STATE=running
     _run_kill_point state-running
     rm -f "$RUN_VERIFY/failed"
-    _run_item_reset
     _run_next
 }
 
