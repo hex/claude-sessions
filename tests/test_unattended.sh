@@ -908,9 +908,11 @@ EOF
 # write, beside the run's settings: from the user's settings, the managed
 # tier, a local file git does not track, and a project file it trusts (read
 # from the 2.1.332 bundle). The open stops, naming the file and the key, for
-# each of them. An empty list, an Edit rule with no path, Edit(*), and an
-# Edit rule whose path starts with ! or ./!, which Claude Code leaves out of
-# the write roots, and allow rules for other tools let the run start.
+# each of them, and for Edit(*), which Claude Code leaves out of the write
+# roots only while a gate its servers can turn off is on (E1). An empty
+# list, an Edit rule with no path, an Edit rule whose path starts with ! or
+# ./!, which Claude Code leaves out of the write roots, and allow rules for
+# other tools let the run start.
 test_launch_refuses_settings_that_grant_writes() {
     local out err file root label effect key body rails line
     _deploy_rail_files
@@ -935,8 +937,9 @@ test_launch_refuses_settings_that_grant_writes() {
         done <<'EOF'
 permissions.additionalDirectories|{"permissions": {"additionalDirectories": ["/srv/data"]}}
 permissions.allow to a list holding Edit(/srv/**)|{"permissions": {"allow": ["Bash(ls)", "Edit(/srv/**)"]}}
+permissions.allow to a list holding Edit(*)|{"permissions": {"allow": ["Edit(*)"]}}
 EOF
-        printf '%s\n' '{"permissions": {"additionalDirectories": [], "allow": ["Edit", "Edit()", "Edit(*)", "Edit(!x)", "Edit(./!x)", "Read(/srv/**)", "Bash(ls)"]}}' > "$file"
+        printf '%s\n' '{"permissions": {"additionalDirectories": [], "allow": ["Edit", "Edit()", "Edit(!x)", "Edit(./!x)", "Read(/srv/**)", "Bash(ls)"]}}' > "$file"
     done
     assert_eq "1" "$(wc -l < "$TEST_TMPDIR/claude-args" | tr -d ' ')" "claude started only the first time" || return 1
     "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 || { echo "  the open failed with no write granted"; return 1; }
