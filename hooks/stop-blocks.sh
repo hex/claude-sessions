@@ -1996,8 +1996,9 @@ EOF
 
 # The `Stop while verifying` table, top to bottom.
 _run_verifying() {
-    local trip head word
+    local trip head word status
     _run_round_load
+    mkdir -p "$RUN_VERIFY" 2>/dev/null || true
     # V0: the five-hour window
     if trip=$(_five_hour_check); then
         set -- $trip
@@ -2017,8 +2018,10 @@ _run_verifying() {
     _qbg_pause "the run verifies once none is"
     head=$(git -C "$SESSION_DIR" rev-parse -q --verify HEAD 2>/dev/null || true)
     [ -n "$head" ] || _run_end parked "HEAD of $SESSION_DIR could not be read"
-    # V3
-    [ -z "$(git -C "$SESSION_DIR" status --porcelain -- . ':(exclude).cs' 2>/dev/null || true)" ] \
+    # V3: a status that fails is no clean tree
+    status=$(git -C "$SESSION_DIR" status --porcelain -- . ':(exclude).cs' 2>/dev/null) \
+        || _run_end parked "git status failed in $SESSION_DIR, so cs cannot tell whether the tree is clean"
+    [ -z "$status" ] \
         || _run_verify_block "cs unattended run: the tree has changes outside .cs/ that no commit holds. Commit them first: the checks and the verifier read HEAD. Then end your turn."
     # V4
     [ "$(cat "$RUN_VERIFY/sha" 2>/dev/null || true)" = "$head" ] || _run_round_start "$head"
