@@ -1832,6 +1832,13 @@ _run_inbox_events() {  # event, text
         "$QDIR/notifications.jsonl" 2>/dev/null || printf '0'
 }
 
+# How many unattended_finished events the inbox holds.
+_run_finished_events() {
+    [ -f "$QDIR/notifications.jsonl" ] || { printf '0'; return 0; }
+    jq -Rn '[inputs | fromjson? | objects | select(.event == "unattended_finished")] | length' \
+        "$QDIR/notifications.jsonl" 2>/dev/null || printf '0'
+}
+
 # End the current item as <how>, done or parked. The end is decided once, in
 # run/taking, while the item is still queued: how it ended, why, its file's
 # name, what each of the four logs it goes to holds, then its text. For
@@ -2081,13 +2088,16 @@ _run_rotation_timers_stop() {
 }
 
 # The end of the run, at every move to done or parked. It is recorded before
-# anything else, in run/end, and every Stop of the run that finds run/end
+# anything else, in run/end: the outcome, why, and how many ends the inbox
+# holds logged, by which the Stop that finishes the end tells one it logged
+# before a cut (_run_end_finish). Every Stop of the run that finds run/end
 # finishes that end (_run_end_finish) instead of taking a table: a hook killed
 # anywhere in the end, at the Stop hook's timeout, leaves an end the next Stop
 # completes, and the first end recorded is the one finished.
 _run_end() {  # outcome, why
     [ -s "$RUN_DIR/end" ] || _run_set end "$1
-$2"
+$2
+$(_run_finished_events)"
     _run_end_finish
 }
 
@@ -2095,8 +2105,8 @@ $2"
 # the round on record ended, its check run and timer stopped
 # (_run_round_close), its rotations' deadline timers taken back
 # (_run_rotation_timers_stop), facts.md written, the mail to the spawner spawned-by
-# names kept in run/mail, then the state, logged once as the write that
-# changes it is, and an idle queue; a mail that cannot be kept ends the Stop
+# names kept in run/mail, then the state, logged once, before the write that
+# changes it and by the count run/end holds, and an idle queue; a mail that cannot be kept ends the Stop
 # there (_run_unwritable) with the end still on record, as the Stops of an
 # ended run send only a mail run/mail holds; then the mail sent (_run_mail_send), so a
 # hook killed while it goes leaves the run ended and the mail kept. Only then
@@ -2106,8 +2116,8 @@ $2"
 # the end on record, which costs a second ask; the other order would leave an
 # ended run whose report nobody was asked for, and nothing to wake it.
 _run_end_finish() {
-    local outcome="" why="" state="" spawner="" mailed="" facts="cs wrote its facts to $RUN_DIR/facts.md"
-    { IFS= read -r outcome; IFS= read -r why; } < "$RUN_DIR/end" 2>/dev/null || true
+    local outcome="" why="" logged="" state="" spawner="" mailed="" facts="cs wrote its facts to $RUN_DIR/facts.md"
+    { IFS= read -r outcome; IFS= read -r why; IFS= read -r logged; } < "$RUN_DIR/end" 2>/dev/null || true
     case "$outcome" in
         done|parked) ;;
         *) outcome=parked; why="$RUN_DIR/end could not be read as the run's end" ;;
@@ -2122,8 +2132,14 @@ _run_end_finish() {
         || _run_unwritable "$RUN_DIR/mail"
     [ ! -f "$RUN_DIR/state" ] || IFS= read -r state < "$RUN_DIR/state" || true
     if [ "$state" != "$outcome" ]; then
-        _inbox_append --arg ts "$(date +%s)" --arg o "$outcome" --arg r "$why" \
-            '{ts: ($ts|tonumber), event: "unattended_finished", outcome: $o, reason: $r}'
+        # The end is logged only while the inbox holds as many ends as the
+        # record says it held, so one logged before a cut is not logged
+        # twice. A record with no count, as one that could not be read as an
+        # end has none, is logged.
+        case "$logged" in ''|*[!0-9]*) logged=$(_run_finished_events) ;; esac
+        [ "$(_run_finished_events)" != "$logged" ] \
+            || _inbox_append --arg ts "$(date +%s)" --arg o "$outcome" --arg r "$why" \
+                '{ts: ($ts|tonumber), event: "unattended_finished", outcome: $o, reason: $r}'
         _run_kill_point end-logged
         _run_set state "$outcome"
     fi
