@@ -2389,6 +2389,34 @@ test_run_dirty_tree_blocks_and_the_fifth_block_parks() {
     assert_output_contains "$out" "cs unattended run: the run is parked: verifying blocked 5 times without the verifier's verdict or a clean tree" "the block names the breaker" || return 1
 }
 
+# V3 reads the tree with git status; a status that fails is no clean tree,
+# and parks the run, naming the failure.
+test_run_tree_that_cannot_be_read_parks_the_run() {
+    _un_verifying "v3s" '- the README says hello'
+    local run out
+    run=$(_un_run)
+    printf 'not an index\n' > "$CLAUDE_SESSION_DIR/.git/index"
+    out=$(_un_stop) || return 1
+    assert_eq "parked" "$(cat "$run/state")" "the run is parked" || return 1
+    assert_output_contains "$out" "cs unattended run: the run is parked: git status failed in $CLAUDE_SESSION_DIR, so cs cannot tell whether the tree is clean" "the block names the failure" || return 1
+    assert_not_exists "$run/verify/sha" "no round starts" || return 1
+}
+
+# The last item done with changes no commit holds: the first Stop of
+# verifying blocks for the commit and counts it, as any later one does.
+test_run_dirty_tree_at_the_last_item_blocks_for_the_commit() {
+    _un_session "v3d"
+    local run out
+    run=$(_un_run)
+    _un_brief '- the README says hello'
+    _un_start "item one" || return 1
+    printf 'hello again\n' > "$CLAUDE_SESSION_DIR/README.md"
+    out=$(_un_stop "cs-task-done") || return 1
+    assert_eq "block" "$(printf '%s' "$out" | jq -r '.decision')" "the Stop is blocked" || return 1
+    assert_output_contains "$out" "Commit them first" "the block asks for the commit" || return 1
+    assert_eq "1" "$(cat "$run/verify/blocks")" "the block is counted" || return 1
+}
+
 # V7: the verifier was asked at HEAD and none runs, yet no verdict is there:
 # a failed round whose gap says so, handed out as an item.
 test_run_missing_verdict_fails_the_round() {
@@ -2925,6 +2953,8 @@ run_test test_run_last_item_done_starts_a_round
 run_test test_run_one_round_per_head
 run_test test_run_empty_queue_holds_for_the_verifier
 run_test test_run_dirty_tree_blocks_and_the_fifth_block_parks
+run_test test_run_tree_that_cannot_be_read_parks_the_run
+run_test test_run_dirty_tree_at_the_last_item_blocks_for_the_commit
 run_test test_run_missing_verdict_fails_the_round
 run_test test_run_pass_at_a_stale_sha_does_not_end_the_run
 run_test test_run_failed_round_queues_its_gaps
