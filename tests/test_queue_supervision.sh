@@ -3567,7 +3567,8 @@ _un_stop_wake() { cat "$CLAUDE_SESSION_META_DIR/local/stop-wake" 2>/dev/null; }
 _un_stop_wake_event() {  # wake file name
     jq -c --arg dir "$CLAUDE_SESSION_DIR" --arg p "$CLAUDE_SESSION_META_DIR/local/wake/$1" \
         '.cwd = $dir | .file_path = $p' \
-        "$SCRIPT_DIR/fixtures/unattended/file-changed-stop-wake.json" | { bash "$HOOKS_DIR/stop-blocks.sh" >/dev/null; } 2>&1
+        "$SCRIPT_DIR/fixtures/unattended/file-changed-stop-wake.json" \
+        | { PATH="${UN_PATH:-$SCRIPT_DIR/../bin:$PATH}" bash "$HOOKS_DIR/stop-blocks.sh" >/dev/null; } 2>&1
 }
 
 # How many processes carry a stop wake of this session's.
@@ -3660,12 +3661,46 @@ test_run_stop_cut_off_leaves_a_wake_that_brings_the_next_stop() {
     { IFS= read -r pid; IFS= read -r nonce; } 2>/dev/null < "$q/stop-wake"
     assert_output_contains "$(ps -ww -o command= -p "$pid" 2>/dev/null)" "$q/wake/stop-$nonce" "a Stop that could not write the run's files leaves its timer" || return 1
     kill -TERM "$pid" 2>/dev/null
-    printf '%s\n%s\n3\n' "$pid" "$nonce" > "$q/stop-wake"
+    printf '%s\n%s\n4\n' "$pid" "$nonce" > "$q/stop-wake"
     _un_wake_file "stop-$nonce"
     rc=0
     err=$(_un_stop_wake_event "stop-$nonce") || rc=$?
-    assert_eq "0" "$rc" "the fourth wake in a row wakes nobody" || return 1
+    assert_eq "0" "$rc" "a wake of a run given up already wakes nobody" || return 1
     assert_eq "" "$err" "and says nothing" || return 1
+}
+
+# A fourth Stop in a row cut off has spent the wakes, and its own wake would
+# wake nobody: that wake gives the run up where it stands. It mails the
+# spawner and wakes the conversation once more, to say why and ask for the
+# report; a wake after it wakes nobody and mails nobody, and the Stop that
+# follows takes the run up again.
+test_run_fourth_stop_cut_off_in_a_row_gives_the_run_up() {
+    _un_session "c4"
+    local q="$CLAUDE_SESSION_META_DIR/local" run err out rc=0
+    run=$(_un_run)
+    _un_start "item one" || return 1
+    rm -f "$CS_SESSIONS_ROOT/boss/.cs/local/mail/new"/*.json
+    # stop-wake as the Stop the third wake brought leaves it, cut off too
+    printf '%s\n%s\n3\n' 99999999 0123456789abcdef > "$q/stop-wake"
+    _un_wake_file stop-0123456789abcdef
+    err=$(_un_stop_wake_event stop-0123456789abcdef) || rc=$?
+    assert_eq "2" "$rc" "the wake of the fourth Stop cut off wakes the conversation" || return 1
+    assert_eq "cs unattended run: the run's last 4 Stops did not finish, each cut off at its time limit or unable to write a file, and the 3 wakes that bring an unfinished Stop back are spent, so the run stops where it stands: its state still reads running, and cs wrote no facts. cs mailed boss. Write $q/unattended/notes/report.md now: what is done, what is left, and that the run's Stops did not finish. Then end your turn." \
+        "$err" "and gives the run up, saying why" || return 1
+    assert_eq "unattended run boss@c4 stopped where it stands: the run's last 4 Stops did not finish, each cut off at its time limit or unable to write a file, and the 3 wakes that bring an unfinished Stop back are spent. Its state still reads running, and cs wrote no facts." \
+        "$(_un_mail_body)" "the mail says why" || return 1
+    assert_eq "4" "$(sed -n 3p "$q/stop-wake")" "the give-up is on record" || return 1
+    _un_wake_file stop-0123456789abcdef
+    rc=0
+    err=$(_un_stop_wake_event stop-0123456789abcdef) || rc=$?
+    assert_eq "0" "$rc" "a wake after the give-up wakes nobody" || return 1
+    assert_eq "" "$err" "and says nothing" || return 1
+    assert_eq "1" "$(_un_mail_count)" "boss is mailed once" || return 1
+    assert_eq "running" "$(cat "$run/state")" "the state is as it was" || return 1
+    assert_file_exists "$q/spawned-by" "spawned-by stays" || return 1
+    out=$(_un_stop "Wrote the report." . stop-after-cut.json) || return 1
+    assert_output_contains "$out" "Keep working on it; decide, do not ask." "the Stop that follows takes the run up again" || return 1
+    assert_eq "" "$(_un_stop_wake)" "and leaves no record of the wakes" || return 1
 }
 
 # True once a wake file is there or the timer that writes it is gone.
@@ -4081,6 +4116,7 @@ run_test test_run_end_mail_goes_past_an_earlier_runs_copy
 run_test test_run_end_recorded_on_a_running_run_is_finished_by_the_next_stop
 run_test test_run_end_cut_off_at_the_reports_ask_asks_again
 run_test test_run_stop_cut_off_leaves_a_wake_that_brings_the_next_stop
+run_test test_run_fourth_stop_cut_off_in_a_row_gives_the_run_up
 run_test test_run_processes_a_stop_starts_outlive_its_tree_kill
 run_test test_run_stop_its_own_wake_brought_is_no_stall
 run_test test_run_that_cannot_write_its_files_is_given_up_once_its_wakes_are_spent
