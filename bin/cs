@@ -11804,6 +11804,7 @@ _unattended_sandbox_folder_refusal() {  # item
 # ; & | < > ` $( or a line break: a command chained to the call (docker,
 # under an exact docker) would leave the sandbox with it, and the guard
 # lets a wh call its pattern admits pass before the excluded rule reads it.
+# shellcheck disable=SC2016  # $( and the backtick are literal text, never expanded
 _unattended_wh_pattern_refusal() {  # pattern
     case "${1%%\**}" in
         ''|w|wh|wh[[:space:]]*) ;;
