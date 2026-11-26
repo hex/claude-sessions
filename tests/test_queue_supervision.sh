@@ -3939,6 +3939,34 @@ test_run_stop_that_cannot_arm_its_wake_gives_the_run_up_at_once() {
     done
 }
 
+# A give-up that cannot go on record mails nobody: with stop-wake and run/
+# both unwritable, each Stop of the run is let through saying so, and the
+# spawner is mailed at none of them, where a mail with no record behind it
+# would go again at every Stop.
+test_run_give_up_that_cannot_be_recorded_mails_nobody() {
+    _un_session "nr"
+    local q="$CLAUDE_SESSION_META_DIR/local" run first later says
+    run=$(_un_run)
+    _un_start "item one" || return 1
+    rm -f "$CS_SESSIONS_ROOT/boss/.cs/local/mail/new"/*.json
+    mkdir "$q/fixed"
+    ln -s "fixed/stop-wake" "$q/stop-wake"
+    _deny_writes "$q/fixed" || return 77
+    _deny_writes "$run" || { _allow_writes "$q/fixed"; return 77; }
+    first=$(_un_stop) || { _allow_writes "$q/fixed"; _allow_writes "$run"; return 1; }
+    later=$(_un_stop "Back.") || { _allow_writes "$q/fixed"; _allow_writes "$run"; return 1; }
+    _allow_writes "$q/fixed"
+    _allow_writes "$run"
+    says="cs unattended run: cs could not arm the wake that brings an unfinished Stop back, as $q/stop-wake cannot be written, so the run stops here with nothing handed out, and cs could not record that it gave the run up. cs mailed nobody."
+    assert_eq "0" "$(_un_mail_count)" "boss is mailed at neither Stop" || return 1
+    assert_eq "approve" "$(printf '%s' "$first" | jq -r '.decision')" "the Stop is let through" || return 1
+    assert_eq "$says" "$(printf '%s' "$first" | jq -r '.systemMessage')" "saying the give-up is not on record and nobody was mailed" || return 1
+    assert_eq "$says" "$(printf '%s' "$later" | jq -r '.systemMessage')" "and so is the next" || return 1
+    assert_eq "0" "$(_un_stop_timers)" "no timer is left" || return 1
+    assert_eq "" "$(ls "$run" | grep given-up)" "nothing of a give-up is left in run/" || return 1
+    assert_file_exists "$q/spawned-by" "spawned-by stays" || return 1
+}
+
 # A queue record a Stop of the run cannot write, the state or the current
 # item, ends that Stop as a file of the run's that cannot be written does:
 # its wake stands, and the Stop the last wake brought gives the run up.
@@ -4194,6 +4222,7 @@ run_test test_run_processes_a_stop_starts_outlive_its_tree_kill
 run_test test_run_stop_its_own_wake_brought_is_no_stall
 run_test test_run_that_cannot_write_its_files_is_given_up_once_its_wakes_are_spent
 run_test test_run_stop_that_cannot_arm_its_wake_gives_the_run_up_at_once
+run_test test_run_give_up_that_cannot_be_recorded_mails_nobody
 run_test test_run_queue_record_that_cannot_be_written_reaches_the_give_up
 run_test test_run_rotation_deadline_wakes_the_run
 run_test test_run_end_stops_its_rotations_deadline_timers
