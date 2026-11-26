@@ -2237,6 +2237,179 @@ test_run_six_blocks_park_the_run_before_any_model_turn() {
 item three" "$(cat "$q/queue"/*)" "the item in progress stays queued with the rest" || return 1
 }
 
+# A run past its last item: the queue empty and drained, run/state verifying.
+# The brief's ## Done when holds the given items, or the session's own.
+_un_verifying() {  # feature, [done-when lines...]
+    local feature="$1" q
+    shift
+    _un_session "$feature"
+    q="$CLAUDE_SESSION_META_DIR/local"
+    [ "$#" -eq 0 ] || _un_brief "$@"
+    mkdir -p "$q/queue"
+    printf 'draining\n' > "$q/queue.state"
+    printf 'verifying\n' > "$(_un_run)/state"
+}
+
+_un_head() { _un_git rev-parse HEAD; }
+
+# A round at HEAD as the hook leaves it once the verifier was asked: its
+# sha, its nonce, the verifier asked at HEAD, and one result per given exit
+# code for the command items, in order.
+_un_round() {  # exit codes...
+    local verify rc n=0
+    verify="$(_un_run)/verify"
+    mkdir -p "$verify/checks"
+    _un_head > "$verify/sha"
+    printf '0123456789abcdef\n' > "$verify/nonce"
+    _un_head > "$verify/verifier-asked"
+    for rc in "$@"; do
+        n=$((n + 1))
+        printf '%s\n%s\n\n' "$(_un_head)" "$rc" > "$verify/checks/$n"
+    done
+}
+
+_un_verdict() {  # lines...
+    printf '%s\n' "$@" > "$CLAUDE_SESSION_META_DIR/local/unattended/notes/verdict"
+}
+
+# U8 and V4: the done line on the last item moves the run to verifying, which
+# starts a round at HEAD in the same Stop: the sha, a fresh nonce, the check
+# script started on its own for the command item, and the verifier asked for.
+test_run_last_item_done_starts_a_round() {
+    _un_session "v4"
+    local q="$CLAUDE_SESSION_META_DIR/local" run out
+    run=$(_un_run)
+    _un_start "item one" || return 1
+    printf 'hello, world\n' > "$CLAUDE_SESSION_DIR/README.md"
+    _un_git commit -qam "say hello" || return 1
+    out=$(_un_stop "said hello
+cs-task-done") || return 1
+    assert_eq "verifying" "$(cat "$run/state")" "the run is verifying" || return 1
+    assert_eq "$(_un_head)" "$(cat "$run/verify/sha")" "the round checks HEAD" || return 1
+    assert_eq "1" "$(grep -cE '^[0-9a-f]{16}$' "$run/verify/nonce")" "the round has a nonce" || return 1
+    assert_eq "1" "$(grep -cE '^[0-9]+$' "$run/verify/pid")" "the check script's process is recorded" || return 1
+    assert_eq "block" "$(printf '%s' "$out" | jq -r '.decision')" "the Stop is blocked" || return 1
+    assert_output_contains "$out" "cs unattended run: every item is done, so the run is verifying. Dispatch the verifier subagent" "the block asks for the verifier" || return 1
+    assert_output_contains "$out" "Say hello in the README." "the verifier's prompt carries the goal" || return 1
+    assert_output_contains "$out" "- the README says hello" "the verifier's prompt carries the statement item" || return 1
+    assert_eq "$(_un_head)" "$(cat "$run/verify/verifier-asked")" "the verifier is asked at HEAD" || return 1
+    assert_not_exists "$q/queue.current" "no item is current" || return 1
+}
+
+# V4 starts one round per HEAD: a Stop at the same HEAD keeps the round, and
+# a PASS at HEAD with no command item ends the run done (V8).
+test_run_one_round_per_head() {
+    _un_session "v4b"
+    local run out nonce
+    run=$(_un_run)
+    _un_brief '- the README says hello'
+    _un_start "item one" || return 1
+    _un_stop "cs-task-done" > /dev/null || return 1
+    nonce=$(cat "$run/verify/nonce")
+    assert_eq "16" "${#nonce}" "fixture: a round started" || return 1
+    out=$(_un_stop "Dispatched the verifier." '.background_tasks = [{id: "a1", type: "subagent", status: "running", description: "verifier"}]') || return 1
+    assert_eq "$nonce" "$(cat "$run/verify/nonce")" "a Stop at the same HEAD keeps the round" || return 1
+    _un_verdict "PASS $(_un_head)"
+    out=$(_un_stop "The verifier is done.") || return 1
+    assert_eq "$nonce" "$(cat "$run/verify/nonce")" "still the same round" || return 1
+    assert_eq "done" "$(cat "$run/state")" "a PASS at HEAD ends the run done" || return 1
+    assert_output_contains "$out" "cs unattended run: the run is done" "the block says the run is done" || return 1
+    assert_file_contains "$run/facts.md" "^- verdict, the README says hello: PASS $(_un_head)$" "facts.md records the verdict" || return 1
+}
+
+# V2: a Stop while a background agent runs is let through with the queue
+# empty, as the verifier runs that way.
+test_run_empty_queue_holds_for_the_verifier() {
+    _un_verifying "v2" '- the README says hello'
+    local run out
+    run=$(_un_run)
+    _un_round
+    out=$(_un_stop "Dispatched the verifier." '.background_tasks = [{id: "a1", type: "subagent", status: "running", description: "verifier"}]') || return 1
+    assert_eq "approve" "$(printf '%s' "$out" | jq -r '.decision')" "the Stop is let through" || return 1
+    assert_output_contains "$out" "1 background agent still running" "the message says why" || return 1
+    assert_eq "verifying" "$(cat "$run/state")" "the run stays verifying" || return 1
+    assert_eq "0" "$(_qlen)" "nothing is queued" || return 1
+}
+
+# V3 and V5: a tree with changes outside .cs/ is blocked until committed, and
+# verify/blocks counts those blocks with the one asking for the verifier; the
+# fifth parks the run.
+test_run_dirty_tree_blocks_and_the_fifth_block_parks() {
+    _un_verifying "v3" '- the README says hello'
+    local run out n
+    run=$(_un_run)
+    out=$(_un_stop) || return 1
+    assert_output_contains "$out" "Dispatch the verifier subagent" "fixture: the verifier is asked" || return 1
+    assert_eq "1" "$(cat "$run/verify/blocks")" "the ask is counted" || return 1
+    printf 'hello again\n' > "$CLAUDE_SESSION_DIR/README.md"
+    for n in 2 3 4; do
+        out=$(_un_stop) || return 1
+        assert_output_contains "$out" "cs unattended run: the tree has changes outside .cs/ that no commit holds. Commit them first" "block $n says commit first" || return 1
+        assert_eq "$n" "$(cat "$run/verify/blocks")" "block $n is counted" || return 1
+    done
+    out=$(_un_stop) || return 1
+    assert_eq "parked" "$(cat "$run/state")" "the fifth block parks the run" || return 1
+    assert_output_contains "$out" "cs unattended run: the run is parked: verifying blocked 5 times without the verifier's verdict or a clean tree" "the block names the breaker" || return 1
+}
+
+# V7: the verifier was asked at HEAD and none runs, yet no verdict is there:
+# a failed round whose gap says so, handed out as an item.
+test_run_missing_verdict_fails_the_round() {
+    _un_verifying "v7"
+    local run out
+    run=$(_un_run)
+    _un_round 0
+    out=$(_un_stop "The verifier finished.") || return 1
+    assert_eq "running" "$(cat "$run/state")" "the run goes back to running" || return 1
+    assert_eq "1" "$(cat "$run/verify-rounds")" "the failed round is counted" || return 1
+    assert_eq "the verifier wrote no verdict" "$(_un_current)" "the gap is the current item" || return 1
+    assert_eq "1" "$(_qlen)" "the gap is the only item" || return 1
+    assert_output_contains "$out" "the verifier wrote no verdict" "the gap is handed out" || return 1
+    assert_not_exists "$run/verify/verifier-asked" "the verifier is asked again next round" || return 1
+}
+
+# A PASS at a sha HEAD has moved past does not end the run: the commit starts
+# a round at HEAD, which asks the verifier again.
+test_run_pass_at_a_stale_sha_does_not_end_the_run() {
+    _un_verifying "vs" '- the README says hello'
+    local run out
+    run=$(_un_run)
+    _un_round
+    _un_verdict "PASS $(_un_head)"
+    printf 'hello, world\n' > "$CLAUDE_SESSION_DIR/README.md"
+    _un_git commit -qam "say hello" || return 1
+    out=$(_un_stop) || return 1
+    assert_eq "verifying" "$(cat "$run/state")" "the run is not done" || return 1
+    assert_eq "$(_un_head)" "$(cat "$run/verify/sha")" "a round starts at HEAD" || return 1
+    assert_output_contains "$out" "Dispatch the verifier subagent" "the verifier is asked again" || return 1
+    assert_not_exists "$run/facts.md" "no facts are written" || return 1
+}
+
+# V9: a failed check and each gap line of a FAIL verdict are queued as items,
+# the first handed out; a run that fails its third round parks.
+test_run_third_failed_round_parks_the_run() {
+    _un_verifying "v9" '- `false`' '- the README says hello'
+    local run out sha round
+    run=$(_un_run)
+    sha=$(_un_head)
+    _un_round 1
+    _un_verdict "FAIL $sha" "- the README does not say hello"
+    out=$(_un_stop "The verifier finished.") || return 1
+    assert_eq "running" "$(cat "$run/state")" "a failed round goes back to running" || return 1
+    assert_eq "1" "$(cat "$run/verify-rounds")" "the round is counted" || return 1
+    assert_eq "the Done when check `false` exited 1 at $sha; make it pass" "$(_un_current)" "the failed check is the first item" || return 1
+    assert_eq "2" "$(_qlen)" "each gap is an item" || return 1
+    assert_output_contains "$(cat "$CLAUDE_SESSION_META_DIR/local/queue"/*)" "the README does not say hello" "the verdict's gap is queued" || return 1
+    for round in 2 3; do
+        _un_stop "Fixed it.
+cs-task-done" > /dev/null || return 1
+        out=$(_un_stop "Fixed that too.
+cs-task-done") || return 1
+    done
+    assert_eq "parked" "$(cat "$run/state")" "the third failed round parks the run" || return 1
+    assert_output_contains "$out" "cs unattended run: the run is parked: the third verify round failed" "the block names the breaker" || return 1
+}
+
 run_test test_run_failure_parks_only_the_item
 run_test test_run_five_hour_window_wins_over_the_done_marker
 run_test test_run_unfinished_item_rotates_and_its_third_rotation_parks_it
@@ -2246,4 +2419,11 @@ run_test test_run_three_stalls_park_the_item
 run_test test_run_tool_call_resets_the_stall_count
 run_test test_run_forty_stops_park_the_item
 run_test test_run_six_blocks_park_the_run_before_any_model_turn
+run_test test_run_last_item_done_starts_a_round
+run_test test_run_one_round_per_head
+run_test test_run_empty_queue_holds_for_the_verifier
+run_test test_run_dirty_tree_blocks_and_the_fifth_block_parks
+run_test test_run_missing_verdict_fails_the_round
+run_test test_run_pass_at_a_stale_sha_does_not_end_the_run
+run_test test_run_third_failed_round_parks_the_run
 report_results
