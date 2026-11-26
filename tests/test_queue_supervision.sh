@@ -2573,6 +2573,33 @@ test_run_unreadable_state_reads_as_parked() {
     done
 }
 
+# W1 in a run: the deadline wake of a rotation that never reached its /clear
+# hands the current item back with the done line, and wakes a verifying run
+# to end its turn, which has no item to hand back.
+test_run_rotation_deadline_wakes_the_run() {
+    _un_session "w1r"
+    local q="$CLAUDE_SESSION_META_DIR/local" err rc=0
+    _un_start "item one" "item two" || return 1
+    printf '%s\n%s\n0\n' "$UN_ID" "abcd1234" > "$q/rotation"
+    mkdir -p "$q/wake"
+    : > "$q/wake/rotation-abcd1234"
+    err=$(_rot_wake "$UN_ID" rotation-abcd1234) || rc=$?
+    assert_eq "2" "$rc" "a running run is woken" || return 1
+    assert_output_contains "$err" "item one" "the wake hands the current item back" || return 1
+    assert_output_contains "$err" "put a line reading exactly cs-task-done in your final message" "the wake carries the done line" || return 1
+
+    _un_verifying "w1v" '- the README says hello'
+    q="$CLAUDE_SESSION_META_DIR/local"
+    printf '%s\n%s\n0\n' "$UN_ID" "abcd1234" > "$q/rotation"
+    mkdir -p "$q/wake"
+    : > "$q/wake/rotation-abcd1234"
+    rc=0
+    err=$(_rot_wake "$UN_ID" rotation-abcd1234) || rc=$?
+    assert_eq "2" "$rc" "a verifying run is woken" || return 1
+    assert_eq "cs unattended run: the rotation did not run, as no /clear came before its deadline, so the run goes on verifying in this conversation. End your turn; cs then says what comes next." "$err" "the wake says to end the turn" || return 1
+    assert_not_exists "$q/rotation" "the rotation is over" || return 1
+}
+
 run_test test_run_failure_parks_only_the_item
 run_test test_run_five_hour_window_wins_over_the_done_marker
 run_test test_run_unfinished_item_rotates_and_its_third_rotation_parks_it
@@ -2596,4 +2623,5 @@ run_test test_stale_check_wake_does_nothing
 run_test test_late_check_wake_stops_the_script_and_times_out_its_items
 run_test test_check_script_writes_each_result_and_the_wake
 run_test test_run_unreadable_state_reads_as_parked
+run_test test_run_rotation_deadline_wakes_the_run
 report_results
