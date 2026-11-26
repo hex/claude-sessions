@@ -101,7 +101,7 @@ STUB
 
 # The rails a start of a going run carries, as the stub records them.
 _rails() {
-    printf '<cap=50><--permission-mode><bypassPermissions><--settings><%s><--strict-mcp-config><--disallowedTools><AskUserQuestion><--append-system-prompt-file><%s>' \
+    printf '<cap=50><--permission-mode><bypassPermissions><--settings><%s><--strict-mcp-config><--disallowedTools><AskUserQuestion><Monitor><--append-system-prompt-file><%s>' \
         "$(RUN)/settings.json" "$CS_HOOKS_DIR/unattended-policy.md"
 }
 
@@ -371,7 +371,8 @@ test_launch_queues_the_goal_then_each_base_task() {
 }
 
 # The settings name the guard on the three events it answers, with the run
-# and the session it guards, and the sandbox: GitHub denied, the brief's
+# and the session it guards (on PreToolUse for the tools that write and for
+# Monitor, which runs a command as Bash does), and the sandbox: GitHub denied, the brief's
 # hosts allowed and nothing else, its folders writable, and wh calls let
 # out.
 test_shipped_settings_hold_the_guard_and_the_sandbox() {
@@ -390,7 +391,7 @@ test_shipped_settings_hold_the_guard_and_the_sandbox() {
     assert_eq "$expected" "$(jq -S .sandbox "$run/settings.json")" "the sandbox block" || return 1
     expected=$(jq -S -n --arg pre "'$guard' pre '$run' '$wt'" --arg perm "'$guard' perm '$run' '$wt'" \
         --arg post "'$guard' post '$run' '$wt'" '{
-        PreToolUse: [{matcher: "Bash|Write|Edit|NotebookEdit", hooks: [{type: "command", command: $pre, timeout: 10}]}],
+        PreToolUse: [{matcher: "Bash|Monitor|Write|Edit|NotebookEdit", hooks: [{type: "command", command: $pre, timeout: 10}]}],
         PermissionRequest: [{matcher: "", hooks: [{type: "command", command: $perm, timeout: 10}]}],
         PostToolUse: [{matcher: "", hooks: [{type: "command", command: $post, timeout: 5}]}]}')
     assert_eq "$expected" "$(jq -S .hooks "$run/settings.json")" "the guard's hook entries" || return 1
@@ -744,6 +745,14 @@ _pre_bash() {  # command
     _pre_reason "$out"
 }
 
+# PreToolUse's answer for a Monitor command from the main agent: "pass"
+# when the guard has no objection, else its reason.
+_pre_monitor() {  # command
+    local out
+    out=$(_guard pre pre-tool-use-monitor '.cwd = $wt | .tool_input.command = $c' --arg wt "$(WT)" --arg c "$1") || return 1
+    _pre_reason "$out"
+}
+
 # _pre_bash's answer from the guard run under /bin/bash, as on the Mac, and
 # stopped at <seconds>: the exit when it was stopped or failed.
 _pre_bash_within() {  # seconds, command
@@ -839,6 +848,7 @@ EXCLUDED_UNREADABLE() {
 USER_SETTINGS=/home/alice/.claude/settings.json
 MANAGED_SETTINGS='/Library/Application Support/ClaudeCode/managed-settings.json'
 UNSANDBOXED_DENIAL='Denied by the unattended run'"'"'s guard: the run'"'"'s commands stay in the sandbox, so it does not run one that asks for dangerouslyDisableSandbox. Run it without that, or leave the job for the report in .cs/local/unattended/notes/parked.md.'
+DOMAINS_DENIAL='Denied by the unattended run'"'"'s guard: the run'"'"'s shell reaches only the hosts the brief'"'"'s ## Sandbox lists, so it does not run a command that asks for allowed_domains. Run it without that, or leave the job for the report in .cs/local/unattended/notes/parked.md.'
 TOO_LONG_DENIAL='Denied by the unattended run'"'"'s guard: the command is longer than 16384 characters, more than it checks in time. Put long content in a file with Write, and run that file.'
 PATH_TOO_LONG_DENIAL='Denied by the unattended run'"'"'s guard: it cannot check a path longer than 4096 characters; write to a plain path inside the session.'
 
@@ -1519,6 +1529,49 @@ test_guard_denies_a_command_that_asks_to_leave_the_sandbox() {
     assert_eq "pass" "$(_pre_reason "$out")" "dangerouslyDisableSandbox false" || return 1
 }
 
+# The Monitor tool runs its command as Bash does, through the same sandbox
+# decision, so the launch disallows it and the guard holds it to the Bash
+# rules as well, either one keeping a Monitor command from leaving the
+# sandbox unread: the never list, the wh rule and the excluded rule, each
+# denial logged with the command. Nobody is here to approve a prompt for it.
+test_guard_holds_monitor_to_the_bash_rules() {
+    local out
+    _guarded_run
+    printf 'exact docker %s\n' "$USER_SETTINGS" > "$(RUN)/excluded"
+    assert_eq "$(NEVER_DENIAL "git push")" "$(_pre_monitor "git push")" "git push" || return 1
+    _assert_logged '{"event":"unattended_denied","hook":"PreToolUse","tool":"Monitor","command":"git push","agent_id":"","rule":"never: git push"}' \
+        "the denial is logged with the command" || return 1
+    assert_eq "$WH_DENIAL" "$(_pre_monitor "CI=1 wh eris -- make test")" "a wh call in another shape" || return 1
+    assert_eq "$(EXCLUDED_DENIAL docker "$USER_SETTINGS")" "$(_pre_monitor "docker 2>&1")" "a command an exact entry lets out" || return 1
+    assert_eq "pass" "$(_pre_monitor "tail -f build.log")" "a watch of a log" || return 1
+    out=$(_guard perm permission-request-bash '.tool_name = "Monitor" | .tool_input = {command: "tail -f build.log", description: "Watch the build"}')
+    assert_eq "Denied by the unattended run's guard: nobody is here to approve Monitor. Do it another way, or note it in .cs/local/unattended/notes/parked.md." \
+        "$(_perm_reason "$out")" "a prompt for Monitor" || return 1
+}
+
+# A Bash or Monitor call that names hosts of its own in allowed_domains asks
+# for network the brief's ## Sandbox does not list: it is denied under
+# PreToolUse and on a prompt, whatever the hosts. An empty or absent list
+# asks for nothing.
+test_guard_denies_a_command_that_asks_for_its_own_hosts() {
+    local v out
+    _guarded_run
+    for v in '["example.com"]' '"example.com"' '[""]'; do
+        out=$(_guard pre pre-tool-use-bash ".cwd = \$wt | .tool_input.command = \"npm test\" | .tool_input.allowed_domains = $v" --arg wt "$(WT)") || return 1
+        assert_eq "$DOMAINS_DENIAL" "$(_pre_reason "$out")" "PreToolUse: Bash with $v" || return 1
+        out=$(_guard pre pre-tool-use-monitor ".cwd = \$wt | .tool_input.allowed_domains = $v" --arg wt "$(WT)") || return 1
+        assert_eq "$DOMAINS_DENIAL" "$(_pre_reason "$out")" "PreToolUse: Monitor with $v" || return 1
+        out=$(_guard perm permission-request-bash ".cwd = \$wt | .tool_input.command = \"npm test\" | .tool_input.allowed_domains = $v" --arg wt "$(WT)") || return 1
+        assert_eq "$DOMAINS_DENIAL" "$(_perm_reason "$out")" "PermissionRequest: Bash with $v" || return 1
+    done
+    _assert_logged '{"event":"unattended_denied","hook":"PermissionRequest","tool":"Bash","command":"npm test","agent_id":"","rule":"allowed_domains"}' \
+        "the denial is logged" || return 1
+    for v in '[]' null; do
+        out=$(_guard pre pre-tool-use-bash ".cwd = \$wt | .tool_input.command = \"npm test\" | .tool_input.allowed_domains = $v" --arg wt "$(WT)") || return 1
+        assert_eq "pass" "$(_pre_reason "$out")" "Bash with $v" || return 1
+    done
+}
+
 # Without run/excluded, or with a line in it the guard cannot read, the
 # guard cannot tell which commands leave the sandbox, so it lets no Bash
 # command run, under PreToolUse and on a prompt; a Write is judged by the
@@ -1823,6 +1876,8 @@ run_test test_guard_denies_a_command_holding_a_word_a_prefix_entry_excludes
 run_test test_guard_denies_a_command_ending_in_a_word_an_exact_entry_excludes
 run_test test_guard_wh_rule_comes_before_the_excluded_rule
 run_test test_guard_denies_a_command_that_asks_to_leave_the_sandbox
+run_test test_guard_holds_monitor_to_the_bash_rules
+run_test test_guard_denies_a_command_that_asks_for_its_own_hosts
 run_test test_guard_denies_every_command_without_the_excluded_list
 run_test test_guard_refuses_a_write_into_the_run_folder
 run_test test_guard_refuses_writes_outside_the_session
