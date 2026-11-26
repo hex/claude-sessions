@@ -3065,6 +3065,35 @@ timed out" "$(cat "$(_un_checks)/2")" "the item it left has timed out" || return
 }
 
 
+# The late wake of a round stops that round's check run and no other: a Stop
+# that started the next round between the wake's claim and its kill has left
+# that round's check run in verify/pid, and it goes on.
+test_late_check_wake_leaves_a_later_rounds_check_run() {
+    _un_verifying "c1n" '- `sleep 20`' '- the README says hello'
+    local run err rc=0 pid alive=0 later
+    run=$(_un_run)
+    _un_round
+    later="$run/verify/checks/fedcba9876543210"
+    printf '1\03720\037sleep 20\n' > "$run/verify/commands"
+    mkdir -p "$CLAUDE_SESSION_META_DIR/local/wake" "$later"
+    ( cd "$CLAUDE_SESSION_DIR" && exec perl -e 'use POSIX qw(setsid); setsid(); exec @ARGV or exit 127' \
+        -- bash "$HOOKS_DIR/unattended-check.sh" "$run/verify" "$later" "$CLAUDE_SESSION_META_DIR/local/wake/checks-fedcba9876543210" ) \
+        > /dev/null 2>&1 < /dev/null &
+    pid=$!
+    printf '%s\n' "$pid" > "$run/verify/pid"
+    wait_until pid_args_match "$pid" unattended-check.sh
+    _un_wake_file checks-0123456789abcdef-late
+    err=$(_un_check_wake checks-0123456789abcdef-late) || rc=$?
+    # a check run that was stopped is gone well inside a second
+    sleep 1
+    ! kill -0 "$pid" 2>/dev/null || alive=1
+    kill -TERM -- "-$pid" 2>/dev/null
+    wait "$pid" 2>/dev/null
+    assert_eq "2" "$rc" "fixture: the late wake is its round's and wakes the conversation" || return 1
+    assert_eq "1" "$alive" "the later round's check run goes on" || return 1
+}
+
+
 # A check run of the fixture round, started as the hook starts it, running
 # the given command as command item 1, its process recorded in verify/pid
 # and in UN_CHECK_PID. The round's deadline is <secs> from now.
@@ -4135,6 +4164,7 @@ run_test test_run_rotation_failed_while_verifying_spends_the_line_once
 run_test test_check_wake_fills_what_a_dead_script_left_and_wakes_once
 run_test test_stale_check_wake_does_nothing
 run_test test_late_check_wake_stops_the_script_and_times_out_its_items
+run_test test_late_check_wake_leaves_a_later_rounds_check_run
 run_test test_run_checks_running_let_the_stop_through
 run_test test_run_dead_check_run_fails_the_items_it_left
 run_test test_run_round_past_its_deadline_times_out
