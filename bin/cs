@@ -12068,6 +12068,10 @@ _unattended_deny_joined_hosts() {  # name, state, joined
 #   - permissions.additionalDirectories and Edit allow rules with a path are
 #     write roots of the sandbox beside the run's folders: the managed
 #     tier's and the user's, and a local file's unless git tracks it. Claude
+#     Code's builder of the write roots (m_) drops Edit(*), read as the
+#     whole tool while its gate for that reading is on, as it is by default
+#     (E1), and a path starting with ! or ./! (bKr), so those count for
+#     nothing; a rule spelled with blanks around its parts counts. Claude
 #     Code holds back the grants of the sources G5n names, the project file
 #     always and a local file git tracks, from the write roots; cs refuses
 #     the project tier's all the same, as it cannot tell whether a local
@@ -12093,7 +12097,8 @@ _unattended_weakening_key() {  # file, managed|user|project
             ($settings.permissions.additionalDirectories
               | select(. != null and . != []) | "permissions.additionalDirectories"),
             (($settings.permissions.allow // []) | .[] | strings
-              | select(test("^\\s*Edit\\s*\\(\\s*[^)\\s]")) | "permissions.allow to a list holding \(.)"))' "$1" 2>/dev/null
+              | select(test("^\\s*Edit\\s*\\(\\s*[^)\\s]") and (test("^Edit\\((\\*|(\\./)?!.*)\\)$") | not))
+              | "permissions.allow to a list holding \(.)"))' "$1" 2>/dev/null
 }
 
 # Whether session directory <dir> keeps its files in a vault: a vault record
