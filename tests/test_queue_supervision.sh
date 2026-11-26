@@ -2511,7 +2511,7 @@ test_stale_check_wake_does_nothing() {
 # group with it, and each item without a result has timed out.
 test_late_check_wake_stops_the_script_and_times_out_its_items() {
     _un_verifying "c1l" '- `true`' '- `sleep 20`' '- the README says hello'
-    local run err rc=0 pid
+    local run err rc=0 pid started
     run=$(_un_run)
     _un_round 0
     printf '2\03720\037sleep 20\n' > "$run/verify/commands"
@@ -2525,8 +2525,10 @@ test_late_check_wake_stops_the_script_and_times_out_its_items() {
     err=$(_un_check_wake checks-0123456789abcdef-late) || rc=$?
     assert_eq "2" "$rc" "the late wake wakes the conversation" || return 1
     rc=0
+    started=$SECONDS
     wait "$pid" || rc=$?
     assert_eq "143" "$rc" "the check run is stopped" || return 1
+    [ $((SECONDS - started)) -lt 10 ] || { echo "  FAIL: the check run outlived its stop by $((SECONDS - started))s, its command with it"; return 1; }
     assert_eq "$(_un_head)
 
 timed out" "$(cat "$run/verify/checks/2")" "the item it left has timed out" || return 1
