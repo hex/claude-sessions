@@ -2391,7 +2391,7 @@ test_run_pass_at_a_stale_sha_does_not_end_the_run() {
 # the first handed out; a run that fails its third round parks.
 test_run_third_failed_round_parks_the_run() {
     _un_verifying "v9" '- `false`' '- the README says hello'
-    local run out sha round
+    local run out sha
     run=$(_un_run)
     sha=$(_un_head)
     _un_round 1
@@ -2402,7 +2402,7 @@ test_run_third_failed_round_parks_the_run() {
     assert_eq "the Done when check "'`false`'" exited 1 at $sha; make it pass" "$(_un_current)" "the failed check is the first item" || return 1
     assert_eq "2" "$(_qlen)" "each gap is an item" || return 1
     assert_output_contains "$(cat "$CLAUDE_SESSION_META_DIR/local/queue"/*)" "the README does not say hello" "the verdict's gap is queued" || return 1
-    for round in 2 3; do
+    for _ in 2 3; do
         _un_stop "Fixed it.
 cs-task-done" > /dev/null || return 1
         out=$(_un_stop "Fixed that too.

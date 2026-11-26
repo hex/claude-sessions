@@ -1922,7 +1922,7 @@ _run_verifying() {
     if [ "$word" = PASS ] && [ -z "$(_run_check_gaps "$head")" ]; then
         _inbox_append --arg ts "$(date +%s)" --arg sha "$head" \
             '{ts: ($ts|tonumber), event: "unattended_verified", sha: $sha, result: "pass", verdict: "PASS"}'
-        _run_end done "every check passed at $head and the verifier said PASS"
+        _run_end "done" "every check passed at $head and the verifier said PASS"
     fi
     # V7 and V9
     _run_round_failed "$head" "$word"
