@@ -151,6 +151,11 @@ _bound_conversation() {
 _color_prompt() {
     printf '</color %s>' "$(sed -n 's/^claude_session_color:[[:space:]]*//p' "$(WT)/.cs/local/state" | tr -d '"')"
 }
+# The prompt a fresh start of a going run takes while its queue is armed,
+# as it is from the first start until the first Stop.
+_armed_kick() {
+    printf '%s' '<Your brief is .cs/brief.md: read it first. Your walk-away queue is armed; begin.>'
+}
 
 # --- cs -spawn --unattended ---
 
@@ -946,32 +951,56 @@ test_every_start_of_a_going_run_carries_the_rails() {
     : > "$TEST_TMPDIR/claude-args"
     "$CS_BIN" base@feat <<< "n" > /dev/null 2>&1 || { echo "  the fresh start failed"; return 1; }
     line=$(cat "$TEST_TMPDIR/claude-args")
-    assert_eq "$rails<--name><base+feat><--session-id><$(_bound_conversation)>$(_color_prompt)" "$line" "a declined resume's fresh start carries them while verifying" || return 1
+    assert_eq "$rails<--name><base+feat><--session-id><$(_bound_conversation)>$(_armed_kick)" "$line" "a declined resume's fresh start carries them while verifying" || return 1
     printf 'done\n' > "$(RUN)/state"
     : > "$TEST_TMPDIR/claude-args"
     "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 || { echo "  the resume after the run failed"; return 1; }
     line=$(cat "$TEST_TMPDIR/claude-args")
     assert_eq "<cap=><--name><base+feat><--resume><$(_bound_conversation)>$(_color_prompt)" "$line" "an ended run adds nothing" || return 1
 }
-
 # Claude Code switches a fresh start in bypassPermissions to auto mode when
 # it has no prompt, and skips the switch when it starts with one or
-# resumes (bundle read), so every fresh start of a going run passes one:
-# the kick, the session's color, or, when the launch has neither, the
-# goal's queue item. A session with no color (its state, which the run's
-# shell can write, holds none) declined a resume.
+# resumes (bundle read), so every fresh start of a going run passes one,
+# and one that starts a model turn, as nobody is here to type the first
+# message: the session's /color, a command that runs no turn, gives way to a
+# kick that matches the queue. Armed, the first Stop hands out the goal, so
+# the kick only points at the brief; draining, the kick names the task in
+# progress, which the next Stop logs done, so the run gets each item once;
+# with the queue in any other state it points at the brief. Once the run has
+# ended, a fresh start takes no prompt but its color. The session's color
+# is in its state, which the run's shell can write.
 test_a_fresh_start_of_a_going_run_starts_with_a_prompt() {
-    local out state line
+    local out state qdir line
     _deploy_rail_files
     _claude_records_its_args
     out=$(_start_run) || { echo "  $out"; return 1; }
-    state="$(WT)/.cs/local/state"
-    grep -v '^claude_session_color:' "$state" > "$TEST_TMPDIR/state" && cat "$TEST_TMPDIR/state" > "$state"
+    state="$(WT)/.cs/local/state" qdir="$(WT)/.cs/local"
+    assert_eq "armed" "$(cat "$qdir/queue.state")" "the first start arms the queue" || return 1
+    grep -q '^claude_session_color:[[:space:]]*"*[a-z]' "$state" || { echo "  the session holds no color to give way"; return 1; }
     : > "$TEST_TMPDIR/claude-args"
     "$CS_BIN" base@feat <<< "n" > /dev/null 2>&1 || { echo "  the fresh start failed"; return 1; }
     line=$(cat "$TEST_TMPDIR/claude-args")
-    assert_eq "$(_rails)<--name><base+feat><--session-id><$(_bound_conversation)><Work the goal in .cs/brief.md until every item under its ## Done when holds.>" "$line" \
-        "the fresh start ends with the goal's item" || return 1
+    assert_eq "$(_rails)<--name><base+feat><--session-id><$(_bound_conversation)>$(_armed_kick)" "$line" \
+        "a fresh start with a color takes the armed kick" || return 1
+    grep -v '^claude_session_color:' "$state" > "$TEST_TMPDIR/state" && cat "$TEST_TMPDIR/state" > "$state"
+    : > "$TEST_TMPDIR/claude-args"
+    "$CS_BIN" base@feat <<< "n" > /dev/null 2>&1 || { echo "  the fresh start with no color failed"; return 1; }
+    line=$(cat "$TEST_TMPDIR/claude-args")
+    assert_eq "$(_rails)<--name><base+feat><--session-id><$(_bound_conversation)>$(_armed_kick)" "$line" \
+        "a fresh start with no color takes the armed kick" || return 1
+    printf 'draining\n' > "$qdir/queue.state"
+    ls "$qdir/queue" | head -1 > "$qdir/queue.current"
+    : > "$TEST_TMPDIR/claude-args"
+    "$CS_BIN" base@feat <<< "n" > /dev/null 2>&1 || { echo "  the fresh start while draining failed"; return 1; }
+    line=$(cat "$TEST_TMPDIR/claude-args")
+    assert_eq "$(_rails)<--name><base+feat><--session-id><$(_bound_conversation)><Your brief is .cs/brief.md: read it first. Your walk-away queue is draining: work the first task cs -queue list shows, the one in progress, then end your turn; the next is delivered automatically.>" "$line" \
+        "a fresh start while draining takes the task in progress" || return 1
+    printf 'idle\n' > "$qdir/queue.state"
+    : > "$TEST_TMPDIR/claude-args"
+    "$CS_BIN" base@feat <<< "n" > /dev/null 2>&1 || { echo "  the fresh start while idle failed"; return 1; }
+    line=$(cat "$TEST_TMPDIR/claude-args")
+    assert_eq "$(_rails)<--name><base+feat><--session-id><$(_bound_conversation)><Your brief is .cs/brief.md: read it first.>" "$line" \
+        "a fresh start with the queue idle points at the brief" || return 1
     printf 'done\n' > "$(RUN)/state"
     : > "$TEST_TMPDIR/claude-args"
     "$CS_BIN" base@feat <<< "n" > /dev/null 2>&1 || { echo "  the fresh start after the run failed"; return 1; }
@@ -992,7 +1021,7 @@ test_a_fresh_start_keeps_the_rails_whatever_the_local_state_names() {
     : > "$TEST_TMPDIR/claude-args"
     "$CS_BIN" base@feat <<< "n" > /dev/null 2>&1 || { echo "  the fresh start failed"; return 1; }
     line=$(cat "$TEST_TMPDIR/claude-args")
-    assert_eq "$(_rails)<--name><base+feat><--session-id><$(_bound_conversation)>$(_color_prompt)" "$line" \
+    assert_eq "$(_rails)<--name><base+feat><--session-id><$(_bound_conversation)>$(_armed_kick)" "$line" \
         "the fresh start carries the rails and the opened name" || return 1
 }
 
