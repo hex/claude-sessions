@@ -2574,6 +2574,41 @@ timed out" "$(cat "$(_un_checks)/2")" "the item it left has timed out" || return
 }
 
 
+# The end of a run ends its round with it: a check run still going and the
+# round's timer are stopped, and a late wake the timer left is removed, so
+# nothing of the round outlives the run.
+test_run_end_stops_the_rounds_check_run_and_timer() {
+    _un_verifying "ve" '- `sleep 20`' '- the README says hello'
+    local run wake pid timer rc started
+    run=$(_un_run)
+    wake="$CLAUDE_SESSION_META_DIR/local/wake/checks-0123456789abcdef"
+    _un_round
+    printf '1\03720\037sleep 20\n' > "$run/verify/commands"
+    mkdir -p "$CLAUDE_SESSION_META_DIR/local/wake"
+    ( cd -- "$CLAUDE_SESSION_DIR" && exec perl -e 'use POSIX qw(setsid); setsid(); exec @ARGV or exit 127' \
+        -- bash "$HOOKS_DIR/unattended-check.sh" "$run/verify" "$(_un_checks)" "$wake" ) \
+        > /dev/null 2>&1 < /dev/null &
+    pid=$!
+    printf '%s\n' "$pid" > "$run/verify/pid"
+    perl -e 'use POSIX qw(setsid); setsid(); sleep $ARGV[0]; open(my $wake, ">", $ARGV[1]) or exit 1; close $wake' \
+        -- 20 "$wake-late" > /dev/null 2>&1 < /dev/null &
+    timer=$!
+    printf '%s\n' "$timer" > "$run/verify/timer"
+    : > "$wake-late"
+    _un_five_hour 90
+    _un_stop > /dev/null || return 1
+    assert_eq "parked" "$(cat "$run/state")" "fixture: the run is parked" || return 1
+    started=$SECONDS
+    rc=0
+    wait "$pid" || rc=$?
+    assert_eq "143" "$rc" "the check run is stopped" || return 1
+    rc=0
+    wait "$timer" || rc=$?
+    assert_eq "143" "$rc" "the round's timer is stopped" || return 1
+    [ $((SECONDS - started)) -lt 10 ] || { echo "  FAIL: the round outlived the run by $((SECONDS - started))s"; return 1; }
+    assert_not_exists "$wake-late" "the late wake the timer left is removed" || return 1
+}
+
 # The check script runs each command item under its timeout, from the
 # worktree, writes each result with the round's sha, and the wake file.
 test_check_script_writes_each_result_and_the_wake() {
@@ -2687,6 +2722,7 @@ run_test test_run_verifying_rotates_at_the_mark
 run_test test_check_wake_fills_what_a_dead_script_left_and_wakes_once
 run_test test_stale_check_wake_does_nothing
 run_test test_late_check_wake_stops_the_script_and_times_out_its_items
+run_test test_run_end_stops_the_rounds_check_run_and_timer
 run_test test_check_script_writes_each_result_and_the_wake
 run_test test_run_unreadable_state_reads_as_parked
 run_test test_run_rotation_deadline_wakes_the_run
