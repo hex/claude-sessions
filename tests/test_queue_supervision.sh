@@ -2445,6 +2445,114 @@ test_run_verifying_rotates_at_the_mark() {
     assert_not_exists "$run/verify/sha" "no round starts" || return 1
 }
 
+# The FileChanged event of a check run's wake file, from the captured input.
+# Prints the wake's stderr; the status is the hook's.
+_un_check_wake() {  # wake file name
+    jq -c --arg id "$UN_ID" --arg dir "$CLAUDE_SESSION_DIR" \
+        --arg p "$CLAUDE_SESSION_META_DIR/local/wake/$1" \
+        '.session_id = $id | .cwd = $dir | .file_path = $p | .event = "add"' \
+        "$SCRIPT_DIR/fixtures/rotation/filechanged-kick-add.json" | { bash "$HOOKS_DIR/stop-blocks.sh" >/dev/null; } 2>&1
+}
+
+_un_wake_file() {  # name
+    mkdir -p "$CLAUDE_SESSION_META_DIR/local/wake"
+    : > "$CLAUDE_SESSION_META_DIR/local/wake/$1"
+}
+
+# C1: the wake of the round's check run, its nonce matching, writes a failed
+# result for each command item the run left, wakes the conversation once,
+# and leaves the results the run wrote as they are.
+test_check_wake_fills_what_a_dead_script_left_and_wakes_once() {
+    _un_verifying "c1" '- `true`' '- `false`' '- the README says hello'
+    local run err rc=0
+    run=$(_un_run)
+    _un_round 0
+    _un_wake_file checks-0123456789abcdef
+    err=$(_un_check_wake checks-0123456789abcdef) || rc=$?
+    assert_eq "2" "$rc" "the wake wakes the conversation" || return 1
+    assert_eq "cs unattended run: the checks finished; end your turn." "$err" "the wake says the checks finished" || return 1
+    assert_eq "$(_un_head)
+0" "$(cat "$run/verify/checks/1")" "the result the script wrote stays" || return 1
+    assert_eq "$(_un_head)
+
+the check script died before this item" "$(cat "$run/verify/checks/2")" "the item the script left fails" || return 1
+    assert_not_exists "$CLAUDE_SESSION_META_DIR/local/wake/checks-0123456789abcdef" "the wake file is spent" || return 1
+    _un_wake_file checks-0123456789abcdef-late
+    rc=0
+    err=$(_un_check_wake checks-0123456789abcdef-late) || rc=$?
+    assert_eq "0" "$rc" "the round's late wake after its wake wakes nobody" || return 1
+    assert_eq "" "$err" "and says nothing" || return 1
+}
+
+# C2: a wake whose nonce is not the round's, or that reaches a run no longer
+# verifying, does nothing.
+test_stale_check_wake_does_nothing() {
+    _un_verifying "c2" '- `true`' '- the README says hello'
+    local run err rc=0
+    run=$(_un_run)
+    _un_round
+    _un_wake_file checks-fedcba9876543210
+    err=$(_un_check_wake checks-fedcba9876543210) || rc=$?
+    assert_eq "0" "$rc" "a stale nonce wakes nobody" || return 1
+    assert_eq "" "$err" "and says nothing" || return 1
+    assert_not_exists "$run/verify/checks/1" "and writes no result" || return 1
+    printf 'running\n' > "$run/state"
+    _un_wake_file checks-0123456789abcdef
+    rc=0
+    err=$(_un_check_wake checks-0123456789abcdef) || rc=$?
+    assert_eq "0" "$rc" "a run no longer verifying is not woken" || return 1
+    assert_not_exists "$run/verify/checks/1" "and gets no result" || return 1
+}
+
+# C1 on the late wake: the check run still going is stopped, its process
+# group with it, and each item without a result has timed out.
+test_late_check_wake_stops_the_script_and_times_out_its_items() {
+    _un_verifying "c1l" '- `true`' '- `sleep 20`' '- the README says hello'
+    local run err rc=0 pid
+    run=$(_un_run)
+    _un_round 0
+    printf '2\03720\037sleep 20\n' > "$run/verify/commands"
+    mkdir -p "$CLAUDE_SESSION_META_DIR/local/wake"
+    ( cd "$CLAUDE_SESSION_DIR" && exec perl -e 'use POSIX qw(setsid); setsid(); exec @ARGV or exit 127' \
+        -- bash "$HOOKS_DIR/unattended-check.sh" "$run/verify" "$CLAUDE_SESSION_META_DIR/local/wake/checks-0123456789abcdef" ) \
+        > /dev/null 2>&1 < /dev/null &
+    pid=$!
+    printf '%s\n' "$pid" > "$run/verify/pid"
+    _un_wake_file checks-0123456789abcdef-late
+    err=$(_un_check_wake checks-0123456789abcdef-late) || rc=$?
+    assert_eq "2" "$rc" "the late wake wakes the conversation" || return 1
+    rc=0
+    wait "$pid" || rc=$?
+    assert_eq "143" "$rc" "the check run is stopped" || return 1
+    assert_eq "$(_un_head)
+
+timed out" "$(cat "$run/verify/checks/2")" "the item it left has timed out" || return 1
+}
+
+
+# The check script runs each command item under its timeout, from the
+# worktree, writes each result with the round's sha, and the wake file.
+test_check_script_writes_each_result_and_the_wake() {
+    _un_verifying "cs" '- the README says hello'
+    local run verify wake
+    run=$(_un_run)
+    verify="$run/verify"
+    wake="$CLAUDE_SESSION_META_DIR/local/wake/checks-0123456789abcdef"
+    mkdir -p "$verify/checks" "$CLAUDE_SESSION_META_DIR/local/wake"
+    printf 'abc1234\n' > "$verify/sha"
+    printf '1\0375\037true\n2\0375\037exit 3\n3\0375\037cat README.md\n4\0371\037sleep 5\n' > "$verify/commands"
+    ( cd "$CLAUDE_SESSION_DIR" && bash "$HOOKS_DIR/unattended-check.sh" "$verify" "$wake" ) || return 1
+    assert_eq "abc1234
+0" "$(cat "$verify/checks/1")" "a passing item exits 0" || return 1
+    assert_eq "abc1234
+3" "$(cat "$verify/checks/2")" "a failing item keeps its exit code" || return 1
+    assert_eq "hello" "$(cat "$verify/checks/3.log")" "an item runs in the worktree, its output kept" || return 1
+    assert_eq "abc1234
+124
+timed out after 1s" "$(cat "$verify/checks/4")" "an item past its timeout is stopped" || return 1
+    assert_file_exists "$wake" "the wake file is written" || return 1
+}
+
 run_test test_run_failure_parks_only_the_item
 run_test test_run_five_hour_window_wins_over_the_done_marker
 run_test test_run_unfinished_item_rotates_and_its_third_rotation_parks_it
@@ -2463,4 +2571,8 @@ run_test test_run_pass_at_a_stale_sha_does_not_end_the_run
 run_test test_run_third_failed_round_parks_the_run
 run_test test_run_verifying_parks_on_the_five_hour_window_and_the_context_breaker
 run_test test_run_verifying_rotates_at_the_mark
+run_test test_check_wake_fills_what_a_dead_script_left_and_wakes_once
+run_test test_stale_check_wake_does_nothing
+run_test test_late_check_wake_stops_the_script_and_times_out_its_items
+run_test test_check_script_writes_each_result_and_the_wake
 report_results
