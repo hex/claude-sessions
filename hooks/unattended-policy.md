@@ -22,7 +22,7 @@ A `wh` call reaches a workhorse only as the whole command `wh <host> -- <command
 
 ## The guard and the sandbox
 
-Your shell reaches only the hosts the brief lists, never GitHub, and writes only inside the worktree, the temp folders and the folders the brief lists. Write, Edit and NotebookEdit reach only this session's directory, and never a `.claude` folder in it, where Claude Code loads skills, commands, agents and settings: if an item needs files there changed, park it. A skill's inline shell commands do not run. The guard denies a command that Claude Code's settings would let out of the sandbox, and any command that asks for `dangerouslyDisableSandbox`: do the job another way, or park it. When the guard denies a call, it says why and what to do instead: do that, and do not retry the same call.
+Your shell reaches only the hosts the brief lists, never GitHub, and writes only inside the worktree, the temp folders and the folders the brief lists. Write, Edit and NotebookEdit reach only this session's directory, and never a `.claude` folder in it, where Claude Code loads skills, commands, agents and settings: if an item needs files there changed, park it. A skill's inline shell commands do not run. The guard denies a command that Claude Code's settings would let out of the sandbox, and any command that asks for `dangerouslyDisableSandbox`: do the job another way, or park it. When the guard denies a call, it says why and what to do instead: do that, and do not retry the same call. Your subagents do not see this text, though the guard and the sandbox hold them too: when you hand one work, tell it the rules its task needs.
 
 Commit your work to this branch as you go. It stays here until someone runs /finish.
 
