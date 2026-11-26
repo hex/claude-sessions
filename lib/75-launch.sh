@@ -1226,10 +1226,13 @@ EOF
 # site's own arguments, then the launch prompt when there is one, in claude's
 # one positional slot. Every site that starts claude builds its command line
 # here, so none can start a going run without its rails. A fresh start (no
-# --resume) of a going run with no launch prompt takes the goal's queue
-# item as its prompt: Claude Code may switch a fresh start in
-# bypassPermissions to auto mode, and skips that switch when the start has
-# a prompt or resumes (read from the 2.1.332 bundle).
+# --resume) of a going run whose launch prompt is none, or only the /color
+# re-apply, which runs no model turn, takes the run's prompt for its queue
+# (_unattended_fresh_prompt) in its place, so the run starts working with
+# nobody there to type; the color is applied again at the next resume.
+# Claude Code may switch a fresh start in bypassPermissions
+# to auto mode, and skips that switch when the start has a prompt or
+# resumes (read from the 2.1.332 bundle).
 _CS_CLAUDE_ARGS=()
 _claude_launch_args() {  # session_name, launch_prompt, site arguments...
     local name="$1" prompt="$2" arg fresh=1
@@ -1237,12 +1240,16 @@ _claude_launch_args() {  # session_name, launch_prompt, site arguments...
     _CS_CLAUDE_ARGS=()
     _unattended_add_rails "$name"
     _CS_CLAUDE_ARGS+=("$@")
-    if [ -z "$prompt" ] && _unattended_rails_on "$name"; then
-        for arg in "$@"; do
-            [ "$arg" != --resume ] || fresh=""
-        done
-        [ -z "$fresh" ] || prompt="$UNATTENDED_GOAL_ITEM"
-    fi
+    case "$prompt" in
+        ''|'/color '*)
+            if _unattended_rails_on "$name"; then
+                for arg in "$@"; do
+                    [ "$arg" != --resume ] || fresh=""
+                done
+                [ -z "$fresh" ] || prompt=$(_unattended_fresh_prompt "$name")
+            fi
+            ;;
+    esac
     [ -z "$prompt" ] || _CS_CLAUDE_ARGS+=("$prompt")
 }
 

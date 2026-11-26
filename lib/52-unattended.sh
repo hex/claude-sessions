@@ -538,6 +538,30 @@ _unattended_spawn_precheck() {  # name
     done
 }
 
+# The prompt a fresh start of session <name>'s going run takes, which starts
+# a model turn whatever the queue's state, so the run is never left waiting
+# for a first message nobody is here to type. Armed, the first Stop hands out
+# the goal, so the prompt only points at the brief and the armed queue, as
+# the first start's kick does. Draining, the next Stop logs the task in
+# progress done (queue.current, the first queued task), so the prompt names
+# it through cs -queue list and the run works it, and each item, once. In
+# any other state, or with no state on record, which the Stop hook reads as
+# idle, it points at the brief.
+_unattended_fresh_prompt() {  # name
+    local qdir state="" brief="Your brief is .cs/brief.md: read it first."
+    qdir=$(cs_private_dir "$SESSIONS_ROOT/$1/.cs") \
+        || error "$1: the unattended run's queue is in encrypted storage that is not mounted ($SESSIONS_ROOT/$1/.cs/private), so cs cannot tell which task the run is on. Mount it, then reopen."
+    [ ! -f "$qdir/queue.state" ] || state=$(tr -d '[:space:]' < "$qdir/queue.state")
+    case "$state" in
+        armed) printf '%s
+' "$brief Your walk-away queue is armed; begin." ;;
+        draining) printf '%s
+' "$brief Your walk-away queue is draining: work the first task cs -queue list shows, the one in progress, then end your turn; the next is delivered automatically." ;;
+        *) printf '%s
+' "$brief" ;;
+    esac
+}
+
 # The queue item for a run's goal, queued before the brief's ## Tasks.
 # shellcheck disable=SC2034  # read by the seed consumer and _claude_launch_args in lib/75-launch.sh
 UNATTENDED_GOAL_ITEM='Work the goal in .cs/brief.md until every item under its ## Done when holds.'
