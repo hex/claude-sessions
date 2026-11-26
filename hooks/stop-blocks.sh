@@ -390,6 +390,72 @@ _qtask_frame() {  # task text
 QFAIL_LINE="cs-task-failed"
 QFAIL_HINT="If you cannot complete a task, put a line reading exactly $QFAIL_LINE in your final message: the run then stops with that task still queued instead of recording it done."
 
+# --- Unattended run: its states, its files and its limits ---------------------
+# An unattended run (lib/52-unattended.sh) is a drain with nobody at the
+# keyboard that works its brief to a verified done. While run/state records it
+# going, this hook takes the drain over, and once the launch has written
+# running it is the only writer of run/state. The states, and what moves them:
+#   running    items are handed out one at a time; a turn ends its item only
+#              with the done line, which pops it (U7), or the failure line,
+#              which parks it (U2); counters park an item that makes no
+#              progress, and the run when nothing does (U6)
+#   verifying  the queue is empty (U8); each Stop takes the next step of a
+#              round at HEAD: the checks run, the verifier is asked, then the
+#              checks and the verdict decide (V8 done, V9 a failed round,
+#              which queues the gaps and records running)
+#   done       every check passed and the verifier said PASS at HEAD
+#   parked     a run breaker tripped, or run/state could not be read
+# Every move to done or parked goes through _run_end: facts.md and the mail to
+# the spawner first, then the state, then one block asking for report.md. A
+# Stop with a rotation under way runs the drain's rotation rows first.
+# The run's files, in run/ unless named, each written by this hook unless named:
+#   state           running, verifying, done or parked
+#   progress        the tool count, HEAD and a checksum of the tree outside .cs/
+#                   at the last Stop, one per line; a Stop that finds all three
+#                   as they were ends a turn that made no progress
+#   tools           the run's tool calls, counted by unattended-guard.sh
+#   stalls          no-progress Stops on the current item
+#   item-stops      every Stop on the current item
+#   item-rotations  rotations started on the current item
+#   blocks          no-progress Stops in a row, across items
+#   items           one line per item that ended: done or parked, a tab, its text
+#   facts.md        the facts report, written at done or parked
+#   notes/          $CS_FILES/unattended/notes, the model's: this hook adds each
+#                   item it parks to parked.md, and the verifier writes verdict
+# The limits the run's breakers trip at.
+RUN_ITEM_STALLS=3
+RUN_ITEM_STOPS=40
+RUN_BLOCKS=6
+# The line the model ends its final message with when an item is done. An
+# unattended run pops an item only on it: a turn that ends without it leaves
+# the item in progress.
+QDONE_LINE="cs-task-done"
+# What a hand-out says about the done line; nothing outside a run.
+QDONE_HINT=""
+# The run of this session: run/state is there from the launch on, and a
+# folder without it is a launch that did not finish, whose rails never went
+# on. Read with no fork, as every Stop of every session asks. Anything there
+# but one of the four states reads as unreadable, which parks the run.
+RUN_DIR="${CS_SESSIONS_ROOT:-${HOME:-/nonexistent}/.claude-sessions}/.unattended/${CLAUDE_SESSION_NAME:-}"
+RUN_STATE=""
+if [ -n "${CLAUDE_SESSION_NAME:-}" ] && { [ -e "$RUN_DIR/state" ] || [ -L "$RUN_DIR/state" ]; }; then
+    RUN_STATE=unreadable
+    _run_line=""
+    if [ -f "$RUN_DIR/state" ] && [ ! -L "$RUN_DIR/state" ] \
+        && { IFS= read -r _run_line < "$RUN_DIR/state" || [ -n "$_run_line" ]; } 2>/dev/null; then
+        case "${_run_line%%[[:space:]]*}" in
+            running|verifying|done|parked) RUN_STATE="${_run_line%%[[:space:]]*}" ;;
+        esac
+    fi
+fi
+RUN_NOTES="$QDIR/unattended/notes"
+case "$RUN_STATE" in
+    running|verifying)
+        QFAIL_HINT="If you cannot finish an item, write what stopped it to .cs/local/unattended/notes/parked.md and put a line reading exactly $QFAIL_LINE in your final message: the item is then parked and the next one starts."
+        QDONE_HINT="When the item is done, commit it and put a line reading exactly $QDONE_LINE in your final message: until a turn ends with that line, the item stays yours."
+        ;;
+esac
+
 # What a handed task carries after its text: how the person chose to run the
 # tasks, in RUN_MODE, and the scope paragraph, in SCOPE.
 _qrun_notes() {
@@ -1028,6 +1094,17 @@ _rotation_give_up() {
     _rotation_hand_back
 }
 
+# The block that hands out the next queued task, which <remaining> counts
+# with it.
+_qnext_reason() {  # remaining, task text
+    printf '%s' "cs task queue: next task ($1 remaining). Mark the previous native task completed and this one in-progress (create it if missing), then do it. ${QDONE_HINT:+$QDONE_HINT }$QFAIL_HINT
+
+Task:
+$(_qtask_frame "$2")
+
+$RUN_MODE$SCOPE"
+}
+
 # True when the final assistant message carries the failure line as a whole
 # line, bare or as a markdown code span. Claude Code hands the message over as
 # last_assistant_message; a Stop without it never reports a failure.
@@ -1058,6 +1135,143 @@ _qpark() {  # kind reading limit remaining note
     fi
     reason="$reason Summarize the walk-away run so far and anything that needs the user's attention. They can re-arm with: cs -queue start."
     _stop_block "$reason"
+}
+
+# --- Unattended run: the helpers its tables share -----------------------------
+# True when the final assistant message carries the done line as a whole
+# line, bare or as a markdown code span, as _qreported_failed reads its line.
+_qreported_done() {
+    local msg
+    msg=$(printf '%s' "$INPUT" | jq -r '.last_assistant_message // ""' 2>/dev/null) || return 1
+    case $'\n'"$msg"$'\n' in
+        *$'\n'"$QDONE_LINE"$'\n'*|*$'\n'"\`$QDONE_LINE\`"$'\n'*) return 0 ;;
+    esac
+    return 1
+}
+
+# The count run/<file> holds; 0 when there is none or it is not a number.
+_run_get() {  # file under run/
+    local n=""
+    [ ! -f "$RUN_DIR/$1" ] || IFS= read -r n < "$RUN_DIR/$1" || true
+    _num_or "$n" 0
+}
+
+# Replace run/<file> with a value. A run that cannot keep its own files cannot
+# keep count or record its end, so this Stop ends with nothing handed out and
+# a message Claude Code shows the user, as a queue state that cannot be
+# written does.
+_run_set() {  # file under run/, value
+    cs_write_atomic "$RUN_DIR/$1" printf '%s\n' "$2" && return 0
+    jq -nc --arg m "cs unattended run: could not write $RUN_DIR/$1, so the run stops here with nothing handed out" \
+        '{decision:"approve", systemMessage:$m}'
+    exit 0
+}
+
+# A checksum of the worktree's changes outside .cs/: the diff against HEAD and
+# the names of untracked files.
+_run_tree_sum() {
+    { git -C "$SESSION_DIR" diff HEAD -- . ':(exclude).cs' 2>/dev/null || true
+      git -C "$SESSION_DIR" ls-files -o --exclude-standard -- . ':(exclude).cs' 2>/dev/null || true
+    } | cksum | awk '{ print $1 }'
+}
+
+# Whether the turn this Stop ends made progress: a tool call since the last
+# Stop, or HEAD or the tree moved. RUN_PROGRESS is 1 when it did, and when no
+# earlier Stop left a reading; this Stop's reading replaces that one, so the
+# Stop that hands an item out leaves the baseline its first turn is read
+# against.
+_run_progress() {
+    local tools head tree old_tools="" old_head="" old_tree=""
+    tools=$(_run_get tools)
+    head=$(git -C "$SESSION_DIR" rev-parse -q --verify HEAD 2>/dev/null || true)
+    tree=$(_run_tree_sum)
+    RUN_PROGRESS=1
+    if [ -f "$RUN_DIR/progress" ]; then
+        { IFS= read -r old_tools; IFS= read -r old_head; IFS= read -r old_tree; } < "$RUN_DIR/progress" 2>/dev/null || true
+        [ "$tools:$head:$tree" != "$old_tools:$old_head:$old_tree" ] || RUN_PROGRESS=0
+    fi
+    _run_set progress "$tools
+$head
+$tree"
+}
+
+# Start the next item's counts from nothing: its stalls, Stops and rotations,
+# and the tool failures and failure report of the item that ended.
+_run_item_reset() {
+    rm -f "$RUN_DIR/stalls" "$RUN_DIR/item-stops" "$RUN_DIR/item-rotations" "$QDIR/failures" "$QFAILED_FILE"
+}
+
+# Take the current item out of the queue, by the rename the drain pops with,
+# and print its text; nothing when it is gone.
+_run_take_current() {
+    local popped="$QDIR/queue.popping.$$"
+    [ -n "$QCUR" ] && [ -f "$QUEUE/$QCUR" ] || return 0
+    mv "$QUEUE/$QCUR" "$popped" 2>/dev/null || return 0
+    cat "$popped" 2>/dev/null || true
+    rm -f "$popped"
+}
+
+# U2: park the current item. It leaves the queue, goes into run/items and
+# notes/parked.md with the reason, and is logged; the run goes on with the
+# next item.
+_run_park_item() {  # reason
+    local text
+    text=$(_run_take_current)
+    cs_append_inside "$RUN_DIR/items" printf 'parked\t%s\n' "$text" || true
+    { cs_mkdir_inside "$RUN_NOTES" \
+        && cs_append_inside "$RUN_NOTES/parked.md" printf -- '- %s\n  Parked by the run: %s.\n' "$text" "$1"; } || true
+    _inbox_append --arg ts "$(date +%s)" --arg task "$text" --arg r "$1" \
+        '{ts: ($ts|tonumber), event: "unattended_item_parked", task: $task, reason: $r}'
+    _run_item_reset
+}
+
+# U7: pop the current item and log it done, as the drain's D4 does.
+_run_pop() {
+    local text
+    text=$(_run_take_current)
+    cs_append_inside "$QDIR/queue.done" printf '%s\n' "$text" || true
+    cs_append_inside "$RUN_DIR/items" printf 'done\t%s\n' "$text" || true
+    _inbox_append --arg ts "$(date +%s)" --arg task "$text" \
+        '{ts: ($ts|tonumber), event: "task_done", task: $task}'
+    _run_item_reset
+}
+
+# After an item ended: hand out the next one (U11).
+_run_next() {
+    local first next=""
+    first=$(_qfirst "$QUEUE") || first=""
+    [ -z "$first" ] || next=$(cat "$first" 2>/dev/null || true)
+    [ -z "$first" ] || _qcurrent_write "$first"
+    _stop_block "$(_qnext_reason "$(_qlen "$QUEUE")" "$next")"
+}
+
+# The `Stop while running` table, top to bottom.
+_run_running() {
+    local item_ended=""
+    if _qreported_failed; then
+        _run_park_item "the turn ended on $QFAIL_LINE"
+        item_ended=1
+    fi
+    if [ -z "$item_ended" ]; then
+        if _qreported_done; then
+            _run_pop
+        else
+            _stop_block "cs unattended run: the turn ended without $QDONE_LINE, so this item is not done. Keep working on it; decide, do not ask. $QDONE_HINT $QFAIL_HINT"
+        fi
+    fi
+    _run_next
+}
+
+# The Stop of a going run: the rotation rows when a rotation is under way,
+# then the table run/state names. Every path ends this Stop.
+_run_stop() {
+    _qrun_notes
+    QCUR=""
+    [ ! -f "$QCURRENT_FILE" ] || IFS= read -r QCUR < "$QCURRENT_FILE" || true
+    case "$QCUR" in */*|.|..) QCUR="" ;; esac
+    case "$RUN_STATE" in
+        running) _run_running ;;
+    esac
 }
 
 # Only the lead's Stop advances the queue. A tmux teammate shares the
@@ -1151,6 +1365,23 @@ if [ "$HOOK_EVENT" = "Stop" ] && [ -d "$LOCAL/retire-staged" ] && _mail_is_lead 
     done
 fi
 
+# --- Unattended run: the Stop -------------------------------------------------
+# A going run's Stop is the run's, whatever the queue holds: verifying runs on
+# an empty queue. Only an armed queue goes on to the drain below, which hands
+# out the first item, with the run's hints. A run that is over leaves the
+# session to the drain and the mail wake, as any session.
+if [ -n "$RUN_STATE" ] && [ "$HOOK_EVENT" = "Stop" ] && [ -n "$QDIR" ] && _mail_is_lead; then
+    case "$RUN_STATE" in
+        running|verifying)
+            _run_progress
+            QSTATE=$(cat "$QSTATE_FILE" 2>/dev/null | tr -d '[:space:]' || true)
+            if [ "$QSTATE" != armed ] || [ "$(_qlen "$QUEUE")" -le 0 ]; then
+                _run_stop
+            fi
+            ;;
+    esac
+fi
+
 # --- Task queue drain (walk-away mode) ---------------------------------------
 # Hands the agent its next queued task when armed or draining. An idle queue,
 # tasks or not, is left to the person: the cs mod's band offers its start.
@@ -1186,7 +1417,7 @@ if [ "$QLEN" -gt 0 ] && _mail_is_lead; then
         rm -f "$QDIR/failures" "$QFAILED_FILE" "$QROTATION_FILE" "$QDECLINED_FILE"
         _inbox_append --arg ts "$(date +%s)" --arg q "$QLEN" \
             '{ts: ($ts|tonumber), event: "drain_started", queued: ($q|tonumber)}'
-        REASON="cs task queue: starting a walk-away run. Work through the queued tasks one at a time; I will hand you the next after each finishes. Mirror the whole queue into your native task list now: run \`cs -queue list\` to see every queued item (this message shows only the first), create one task each, and mark each completed as you finish it. When a task is done, mark it completed and simply end your turn; the next task is delivered automatically on the next turn. $QFAIL_HINT Do not read or edit the queue yourself.
+        REASON="cs task queue: starting a walk-away run. Work through the queued tasks one at a time; I will hand you the next after each finishes. Mirror the whole queue into your native task list now: run \`cs -queue list\` to see every queued item (this message shows only the first), create one task each, and mark each completed as you finish it. ${QDONE_HINT:-When a task is done, mark it completed and simply end your turn; the next task is delivered automatically on the next turn.} $QFAIL_HINT Do not read or edit the queue yourself.
 
 First task:
 $(_qtask_frame "$TASK")
@@ -1427,13 +1658,7 @@ Then end your turn: the conversation is cleared and the fresh one starts on the 
                 fi
             fi
             [ -z "$_first" ] || _qcurrent_write "$_first"
-            REASON="cs task queue: next task ($NEWLEN remaining). Mark the previous native task completed and this one in-progress (create it if missing), then do it. $QFAIL_HINT
-
-Task:
-$(_qtask_frame "$NEXT")
-
-$RUN_MODE$SCOPE"
-            _stop_block "$REASON"
+            _stop_block "$(_qnext_reason "$NEWLEN" "$NEXT")"
         else
             # pop failed: disarm rather than re-inject the same task (fail-safe)
             _qstate_write idle
