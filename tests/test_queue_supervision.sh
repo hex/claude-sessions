@@ -2102,7 +2102,36 @@ test_run_unfinished_item_rotates_and_its_third_rotation_parks_it() {
     assert_eq "running" "$(cat "$run/state")" "the run goes on" || return 1
 }
 
+# U9 sits above U10: at 90% a turn that ends its item done rotates the
+# conversation before the next item, where with rotation off the context
+# breaker parks the run.
+test_run_rotates_at_90_where_the_context_breaker_would_park() {
+    _un_session "u9"
+    local q="$CLAUDE_SESSION_META_DIR/local" run out
+    run=$(_un_run)
+    _un_start "item one" "item two" || return 1
+    printf '90\n' > "$q/context-pct"
+    out=$(_un_stop "cs-task-done") || return 1
+    assert_output_contains "$out" "Run the rotate skill now" "the run rotates at 90%" || return 1
+    assert_output_contains "$out" "item two" "the handoff is to name the next item" || return 1
+    assert_eq "item one" "$(cat "$q/queue.done")" "the item that ended is logged done" || return 1
+    assert_eq "item two" "$(_un_current)" "the next item is current" || return 1
+    assert_eq "running" "$(cat "$run/state")" "the run goes on" || return 1
+    _un_session "u10"
+    q="$CLAUDE_SESSION_META_DIR/local"
+    run=$(_un_run)
+    export CS_ROTATE_FORCE_CTX=off
+    _un_start "item one" "item two" || return 1
+    printf '90\n' > "$q/context-pct"
+    out=$(_un_stop "cs-task-done") || return 1
+    unset CS_ROTATE_FORCE_CTX
+    assert_output_contains "$out" "cs unattended run: the run is parked: context is at 90%" "with rotation off the run parks" || return 1
+    assert_eq "parked" "$(cat "$run/state")" "the run is parked" || return 1
+    assert_eq "item one" "$(cat "$q/queue.done")" "the item that ended is logged done" || return 1
+}
+
 run_test test_run_failure_parks_only_the_item
 run_test test_run_five_hour_window_wins_over_the_done_marker
 run_test test_run_unfinished_item_rotates_and_its_third_rotation_parks_it
+run_test test_run_rotates_at_90_where_the_context_breaker_would_park
 report_results
