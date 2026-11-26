@@ -2985,6 +2985,26 @@ test_run_round_with_no_check_run_starts_one() {
     assert_eq "PASS $(_un_head)" "$(cat "$CLAUDE_SESSION_META_DIR/local/unattended/notes/verdict")" "the verdict stays" || return 1
 }
 
+# The Stop that starts a round's check run again (V6, no check run on
+# record) does not judge it dead: the run it just started may not be up yet,
+# so the Stop is let through with no item failed. The perl on PATH here
+# starts nothing, so the check run is never up.
+test_run_check_run_started_by_v6_is_not_judged_in_the_same_stop() {
+    _un_verifying "v6s" '- `true`' '- the README says hello'
+    local run out bin
+    run=$(_un_run)
+    bin="$TEST_TMPDIR/no-start"
+    mkdir -p "$bin"
+    printf '#!/bin/sh\nexit 0\n' > "$bin/perl"
+    chmod +x "$bin/perl"
+    _un_round
+    _un_verdict "PASS $(_un_head)"
+    out=$(UN_PATH="$bin:$SCRIPT_DIR/../bin:$PATH" _un_stop "The verifier is done.") || return 1
+    assert_eq "approve" "$(printf '%s' "$out" | jq -r '.decision')" "the Stop is let through" || return 1
+    assert_eq "verifying" "$(cat "$run/state")" "the run stays verifying" || return 1
+    assert_not_exists "$run/verify/checks/$(cat "$run/verify/nonce")/1" "no item is failed" || return 1
+}
+
 # An item's own timeout counts wherever timeout or gtimeout is the program
 # its command runs, after a wh call's -- too, so a check sent to a workhorse
 # for 90 minutes is not stopped at the 30-minute default; past the
@@ -3447,6 +3467,7 @@ run_test test_run_checks_running_let_the_stop_through
 run_test test_run_dead_check_run_fails_the_items_it_left
 run_test test_run_round_past_its_deadline_times_out
 run_test test_run_round_with_no_check_run_starts_one
+run_test test_run_check_run_started_by_v6_is_not_judged_in_the_same_stop
 run_test test_run_item_timeout_counts_after_a_wh_call
 run_test test_run_done_when_list_markers_of_any_kind
 run_test test_run_end_stops_the_rounds_check_run_and_timer
