@@ -2440,10 +2440,42 @@ cs-task-done") || return 1
     assert_eq "1" "$(grep -cE '^[0-9]+$' "$run/verify/pid")" "the check script's process is recorded" || return 1
     assert_eq "block" "$(printf '%s' "$out" | jq -r '.decision')" "the Stop is blocked" || return 1
     assert_output_contains "$out" "cs unattended run: every item is done, so the run is verifying. Dispatch the verifier subagent" "the block asks for the verifier" || return 1
-    assert_output_contains "$out" "Say hello in the README." "the verifier's prompt carries the goal" || return 1
+    assert_output_not_contains "$out" "Say hello in the README." "the verifier's prompt leaves the goal out" || return 1
     assert_output_contains "$out" "- the README says hello" "the verifier's prompt carries the statement item" || return 1
     assert_eq "$(_un_head)" "$(cat "$run/verify/verifier-asked")" "the verifier is asked at HEAD" || return 1
     assert_not_exists "$q/queue.current" "no item is current" || return 1
+}
+
+# V5: the verifier's prompt gives it the statement items alone to judge and
+# says cs checks the command items, so a goal that names the brief's
+# ## Done when cannot lead it to judge a command; with no statement item it
+# writes PASS.
+test_run_verifier_prompt_names_only_the_statements() {
+    _un_verifying "vp" '- `make check`' '- the README says hello'
+    local run out notes sha
+    run=$(_un_run)
+    notes="$CLAUDE_SESSION_META_DIR/local/unattended/notes"
+    sha=$(_un_head)
+    out=$(CS_UNATTENDED_CHECK_TIMEOUT=1 CS_UNATTENDED_CHECK_GRACE=0 _un_stop) || return 1
+    assert_eq "cs unattended run: every item is done, so the run is verifying. Dispatch the verifier subagent now with the Agent tool and this prompt, word for word, and wait for it; cs runs the brief's command checks on its own. Then end your turn.
+
+Verifier prompt:
+You verify an unattended run's work at commit $sha. Change nothing: no edits, no commits, no command that writes. Judge only the statements below, each by reading in the repository at that commit what it needs. cs runs the run's command checks itself: run or judge no command, and do not open the run's brief.
+
+Statements:
+- the README says hello
+
+Then write $notes/verdict with the Write tool: a first line reading PASS $sha when every statement holds, or FAIL $sha when one does not, then one line for each that does not, naming what does not hold and where. Write nothing else." \
+        "$(printf '%s' "$out" | jq -r '.reason')" "the prompt names the statement alone" || return 1
+
+    _un_verifying "vp0" '- `make check`'
+    notes="$CLAUDE_SESSION_META_DIR/local/unattended/notes"
+    sha=$(_un_head)
+    out=$(CS_UNATTENDED_CHECK_TIMEOUT=1 CS_UNATTENDED_CHECK_GRACE=0 _un_stop) || return 1
+    assert_output_contains "$(printf '%s' "$out" | jq -r '.reason')" "Statements:
+- none, so write PASS $sha
+
+Then write $notes/verdict" "with no statement item the verifier writes PASS" || return 1
 }
 
 # V4 starts one round per HEAD: a Stop at the same HEAD keeps the round, and
@@ -3128,6 +3160,7 @@ run_test test_run_forty_stops_park_the_item
 run_test test_run_six_blocks_park_the_run_before_any_model_turn
 run_test test_run_last_item_done_starts_a_round
 run_test test_run_one_round_per_head
+run_test test_run_verifier_prompt_names_only_the_statements
 run_test test_run_failure_line_while_verifying_parks_the_run
 run_test test_run_empty_queue_holds_for_the_verifier
 run_test test_run_dirty_tree_blocks_and_the_fifth_block_parks
