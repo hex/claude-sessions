@@ -423,7 +423,7 @@ QFAIL_HINT="If you cannot complete a task, put a line reading exactly $QFAIL_LIN
 #   stalls          no-progress Stops on the current item
 #   item-stops      every Stop on the current item
 #   item-rotations  rotations started on the current item
-#   blocks          no-progress Stops in a row, across items
+#   blocks          no-progress Stops across the run, whatever came between
 #   items           one line per item that ended: done or parked, a tab, its text
 #   verify-rounds   failed verify rounds (V9)
 #   verify/         the round at HEAD, while verifying:
@@ -1938,23 +1938,25 @@ _run_mail_went() {  # spawner, kept, body
 # U6: count a Stop that ended its item's turn without the done line, and park
 # what makes no progress. Every such Stop counts on the item; one whose turn
 # made no progress (_run_progress) counts as a stall on the item and on the
-# run's count across items, and one that did starts both again. The run's
+# run's count, and one that did starts the item's stalls again and leaves the
+# run's count, which runs across the run. The run's
 # count parks the run, ahead of the item's; RUN_ITEM_STALLS stalls or
 # RUN_ITEM_STOPS Stops park the item, the second stopping a model that polls
 # for ever. Otherwise the item is handed back, with its text and what a
 # hand-out carries after it: the Stop that handed it out may have been cut
 # off before its block reached the model.
 _run_count_stop() {
-    local stops stalls=0 blocks=0
+    local stops stalls=0 blocks
     stops=$(( $(_run_get item-stops) + 1 ))
+    blocks=$(_run_get blocks)
     if [ "$RUN_PROGRESS" != 1 ]; then
         stalls=$(( $(_run_get stalls) + 1 ))
-        blocks=$(( $(_run_get blocks) + 1 ))
+        blocks=$((blocks + 1))
+        _run_set blocks "$blocks"
     fi
     _run_set item-stops "$stops"
     _run_set stalls "$stalls"
-    _run_set blocks "$blocks"
-    [ "$blocks" -lt "$RUN_BLOCKS" ] || _run_end parked "$blocks Stops in a row made no progress"
+    [ "$blocks" -lt "$RUN_BLOCKS" ] || _run_end parked "$blocks Stops of the run made no progress"
     if [ "$stalls" -ge "$RUN_ITEM_STALLS" ]; then
         _run_park_item "$stalls Stops in a row made no progress on it"
     elif [ "$stops" -ge "$RUN_ITEM_STOPS" ]; then
