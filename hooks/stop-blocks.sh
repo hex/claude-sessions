@@ -2132,8 +2132,9 @@ _run_checks_start() {  # head
 
 # End the round on record: its check run and its timer stopped, the timer
 # only while its process still carries the round's late wake, as a pid can
-# be reused, and its wake files removed, so nothing of a round wakes the
-# session once a new round, a failed round or the end of the run is past it.
+# be reused, read from the whole command line (ps -ww), and its wake files
+# removed, so nothing of a round wakes the session once a new round, a
+# failed round or the end of the run is past it.
 _run_round_close() {
     local timer=""
     _run_round_load
@@ -2142,7 +2143,7 @@ _run_round_close() {
     case "$timer" in
         ''|*[!0-9]*) ;;
         *)
-            case "$(ps -o command= -p "$timer" 2>/dev/null || true)" in
+            case "$(ps -ww -o command= -p "$timer" 2>/dev/null || true)" in
                 *"checks-$RUN_NONCE-late"*) [ -z "$RUN_NONCE" ] || kill -TERM "$timer" 2>/dev/null || true ;;
             esac
             ;;
