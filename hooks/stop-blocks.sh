@@ -720,12 +720,17 @@ if [ "$HOOK_EVENT" = "FileChanged" ] && [ "${FC_PATH%/wake/rotation-*}" != "$FC_
         _qrun_notes || true
         # Compose before recording, as the kick does: a kill between the two
         # costs a duplicate wake, and the reverse a session left at the prompt.
-        printf '%s\n' "cs task queue: the rotation did not run, as no /clear came before its deadline, so the run goes on in this conversation. Do this task now ($(_qlen "$QUEUE") remaining), then end your turn. $QFAIL_HINT
+        printf '%s\n' "cs task queue: the rotation did not run, as no /clear came before its deadline, so the run goes on in this conversation. Do this task now ($(_qlen "$QUEUE") remaining), then end your turn. ${QDONE_HINT:+$QDONE_HINT }$QFAIL_HINT
 
 Task:
 $(_qtask_frame "$_wake_task" || true)
 
 $RUN_MODE$SCOPE" >&2
+    elif [ "$RUN_STATE" = verifying ]; then
+        # A verifying run has no current task: its turn's end is what
+        # moves it on, so the wake asks for only that.
+        _wake_due=1
+        printf '%s\n' "cs unattended run: the rotation did not run, as no /clear came before its deadline, so the run goes on verifying in this conversation. End your turn; cs then says what comes next." >&2
     fi
     _rotation_decline
     _handoff_disarm
@@ -1217,7 +1222,7 @@ _rotation_hand_back() {
     rm -f "$QROTATION_FILE" "$QDIR/failures"
     [ -f "$QUEUE/$QCUR" ] || return 0
     task=$(cat "$QUEUE/$QCUR" 2>/dev/null || true)
-    _stop_block "cs task queue: the rotation did not run, so the run goes on in this conversation. Do this task now ($QLEN remaining). $QFAIL_HINT
+    _stop_block "cs task queue: the rotation did not run, so the run goes on in this conversation. Do this task now ($QLEN remaining). ${QDONE_HINT:+$QDONE_HINT }$QFAIL_HINT
 
 Task:
 $(_qtask_frame "$task")
