@@ -3479,6 +3479,44 @@ test_run_stop_cut_off_leaves_a_wake_that_brings_the_next_stop() {
     assert_eq "" "$err" "and says nothing" || return 1
 }
 
+# A run whose folder cannot be written is not left recorded as going with
+# nothing said: once the Stop's wakes are spent, the Stop the last of them
+# brought gives the run up where it stands. It mails the spawner, blocks once
+# to say why and ask for the report, and leaves no timer; a later Stop that
+# still cannot write says so and mails nobody, and one that can takes the run
+# up again, as nothing of it was lost.
+test_run_that_cannot_write_its_files_is_given_up_once_its_wakes_are_spent() {
+    _un_session "sg"
+    local q="$CLAUDE_SESSION_META_DIR/local" run pid="" nonce="" first given later
+    run=$(_un_run)
+    _un_start "item one" || return 1
+    _deny_writes "$run" || return 77
+    first=$(_un_stop) || { _allow_writes "$run"; return 1; }
+    { IFS= read -r pid; IFS= read -r nonce; } 2>/dev/null < "$q/stop-wake"
+    kill -TERM "$pid" 2>/dev/null
+    printf '%s\n%s\n3\n' "$pid" "$nonce" > "$q/stop-wake"
+    given=$(_un_stop "Back.") || { _allow_writes "$run"; return 1; }
+    later=$(_un_stop "Wrote the report.") || { _allow_writes "$run"; return 1; }
+    _allow_writes "$run"
+    assert_eq "cs unattended run: could not write $run/progress, so the run stops here with nothing handed out" \
+        "$(printf '%s' "$first" | jq -r '.systemMessage')" "the first Stop says which file, and its wake stands" || return 1
+    assert_eq "cs unattended run: cs could not write $run/progress, and the 3 wakes that bring an unfinished Stop back are spent, so the run stops where it stands: its state still reads running, and cs wrote no facts. cs mailed boss. Write $q/unattended/notes/report.md now: what is done, what is left, and that $run could not be written. Then end your turn." \
+        "$(printf '%s' "$given" | jq -r '.reason')" "the Stop the last wake brought gives the run up and says why" || return 1
+    assert_eq "1" "$(_un_mail_count)" "boss is mailed once" || return 1
+    assert_eq "unattended run boss@sg stopped where it stands: cs could not write $run/progress, and the 3 wakes that bring an unfinished Stop back are spent. Its state still reads running, and cs wrote no facts." \
+        "$(_un_mail_body)" "the mail says why" || return 1
+    assert_eq "approve" "$(printf '%s' "$later" | jq -r '.decision')" "a later Stop that cannot write is let through" || return 1
+    assert_eq "cs unattended run: could not write $run/progress, so the run stops here with nothing handed out" \
+        "$(printf '%s' "$later" | jq -r '.systemMessage')" "saying which file" || return 1
+    assert_eq "0" "$(_un_stop_timers)" "a run given up leaves no timer" || return 1
+    assert_eq "running" "$(cat "$run/state")" "the state is as it was" || return 1
+    assert_file_exists "$q/spawned-by" "spawned-by stays, for the end of a run taken up again" || return 1
+    given=$(_un_stop "Back.") || return 1
+    assert_output_contains "$given" "Keep working on it; decide, do not ask." "a Stop that can write takes the run up again" || return 1
+    assert_eq "" "$(_un_stop_wake)" "and leaves no record of the wakes" || return 1
+    assert_eq "1" "$(_un_mail_count)" "the mail went once" || return 1
+}
+
 # Without timeout or gtimeout, an item past its timeout is stopped with its
 # process group, so a compound command leaves no child running.
 test_check_script_stops_an_items_children_without_timeout() {
@@ -3627,6 +3665,7 @@ run_test test_run_end_mail_goes_past_an_earlier_runs_copy
 run_test test_run_end_recorded_on_a_running_run_is_finished_by_the_next_stop
 run_test test_run_end_cut_off_at_the_reports_ask_asks_again
 run_test test_run_stop_cut_off_leaves_a_wake_that_brings_the_next_stop
+run_test test_run_that_cannot_write_its_files_is_given_up_once_its_wakes_are_spent
 run_test test_run_rotation_deadline_wakes_the_run
 run_test test_queue_log_prints_the_runs_events
 report_results
