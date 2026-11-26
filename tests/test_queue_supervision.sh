@@ -3575,6 +3575,57 @@ test_run_stop_cut_off_leaves_a_wake_that_brings_the_next_stop() {
     assert_eq "" "$err" "and says nothing" || return 1
 }
 
+# True once a wake file is there or the timer that writes it is gone.
+_un_wake_or_timer_gone() {  # wake file, timer pid
+    [ -e "$1" ] || ! kill -0 "$2" 2>/dev/null
+}
+
+# Claude Code ends a hook past its time limit by its process tree: SIGTERM to
+# the hook and to each process whose parent the hook is. What a Stop starts
+# to outlive it has left that tree by then: the Stop's timer, which goes on
+# to write the wake, a round's check run and its timer, and a rotation's
+# deadline timer.
+test_run_processes_a_stop_starts_outlive_its_tree_kill() {
+    local q run pid="" nonce="" timer check late timers
+    _un_session "tk"
+    q="$CLAUDE_SESSION_META_DIR/local"
+    run=$(_un_run)
+    _un_start "item one" "item two" || return 1
+    CS_UNATTENDED_STOP_WAKE=2 CS_TEST_KILL_AT=item-taken CS_TEST_KILL_SIG=TREE _un_stop "cs-task-done" > /dev/null 2>&1
+    assert_file_exists "$run/taking" "fixture: the Stop is cut off in an item's end" || return 1
+    { IFS= read -r pid; IFS= read -r nonce; } 2>/dev/null < "$q/stop-wake"
+    assert_eq "1" "$(printf '%s' "$nonce" | grep -cE '^[0-9a-f]{16}$')" "the cut Stop's wake has a nonce" || return 1
+    wait_until _un_wake_or_timer_gone "$q/wake/stop-$nonce" "$pid"
+    assert_file_exists "$q/wake/stop-$nonce" "the Stop's timer outlives the tree kill and writes the wake" || return 1
+
+    _un_verifying "tkc" '- `sleep 20`' '- the README says hello'
+    run=$(_un_run)
+    CS_UNATTENDED_CHECK_TIMEOUT=60 CS_UNATTENDED_CHECK_GRACE=0 CS_TEST_KILL_AT=checks-started CS_TEST_KILL_SIG=TREE _un_stop > /dev/null 2>&1
+    pid=$(cat "$run/verify/pid" 2>/dev/null || true)
+    timer=$(cat "$run/verify/timer" 2>/dev/null || true)
+    nonce=$(cat "$run/verify/nonce" 2>/dev/null || true)
+    assert_eq "1 1" "$(printf '%s' "$pid" | grep -cE '^[0-9]+$') $(printf '%s' "$timer" | grep -cE '^[0-9]+$')" "fixture: the round's check run and timer are on record" || return 1
+    check=$(ps -ww -o command= -p "$pid" 2>/dev/null || true)
+    late=$(ps -ww -o command= -p "$timer" 2>/dev/null || true)
+    kill -TERM -- "-$pid" 2>/dev/null || true
+    kill -TERM "$timer" 2>/dev/null || true
+    assert_output_contains "$check" "unattended-check.sh $run/verify " "the round's check run outlives the tree kill" || return 1
+    assert_output_contains "$late" "checks-$nonce-late" "and so does the round's timer" || return 1
+
+    _un_session "tkr"
+    q="$CLAUDE_SESSION_META_DIR/local"
+    _un_start "item one" "item two" || return 1
+    printf '90\n' > "$q/context-pct"
+    _un_stop > /dev/null || return 1
+    _rot_handoff "$CLAUDE_SESSION_DIR/.cs/handoffs" "$q/pending-handoff"
+    CS_ROTATE_DEADLINE=30 CS_TEST_KILL_AT=rotation-passed CS_TEST_KILL_SIG=TREE _un_stop > /dev/null 2>&1
+    nonce=$(_rot_line 2)
+    assert_eq "1" "$(printf '%s' "$nonce" | grep -cE '^[0-9a-f]{16}$')" "fixture: the rotation passed and has its deadline's nonce" || return 1
+    timers=$(_rot_timers "$nonce")
+    pkill -f "wake/rotation-$nonce" 2>/dev/null
+    assert_eq "1" "$timers" "a rotation's deadline timer outlives the tree kill" || return 1
+}
+
 # A run whose folder cannot be written is not left recorded as going with
 # nothing said: once the Stop's wakes are spent, the Stop the last of them
 # brought gives the run up where it stands. It mails the spawner, blocks once
@@ -3764,6 +3815,7 @@ run_test test_run_end_mail_goes_past_an_earlier_runs_copy
 run_test test_run_end_recorded_on_a_running_run_is_finished_by_the_next_stop
 run_test test_run_end_cut_off_at_the_reports_ask_asks_again
 run_test test_run_stop_cut_off_leaves_a_wake_that_brings_the_next_stop
+run_test test_run_processes_a_stop_starts_outlive_its_tree_kill
 run_test test_run_that_cannot_write_its_files_is_given_up_once_its_wakes_are_spent
 run_test test_run_rotation_deadline_wakes_the_run
 run_test test_queue_log_prints_the_runs_events

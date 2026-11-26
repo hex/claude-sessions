@@ -1378,6 +1378,7 @@ _rotation_record_pass() {
     perl -e 'use POSIX qw(setsid); setsid(); sleep $ARGV[0]; open(my $wake, ">", $ARGV[1]) or exit 1; close $wake' \
         -- "$(_num_or "${CS_ROTATE_DEADLINE:-}" 180)" "$QDIR/wake/rotation-$ROT_NONCE" \
         > /dev/null 2>&1 < /dev/null &
+    _run_kill_point rotation-passed
 }
 
 # End a rotation that did not reach its /clear: the rotation file goes, a
@@ -1601,10 +1602,19 @@ _run_unwritable() {  # file
 # Kill this hook at the step <step> names when CS_TEST_KILL_AT names it, as
 # Claude Code does at the Stop hook's time limit, with SIGTERM and then
 # SIGKILL: the suite's stand-in for a hook cut off between two writes, by
-# SIGKILL or the signal CS_TEST_KILL_SIG names. Nothing sets either outside a
-# test.
+# SIGKILL or the signal CS_TEST_KILL_SIG names. TREE there is Claude Code's
+# kill of the hook's process tree: SIGTERM to each process whose parent this
+# hook is, then to the hook. Nothing sets either outside a test.
 _run_kill_point() {  # step
-    [ "${CS_TEST_KILL_AT:-}" != "$1" ] || kill -"${CS_TEST_KILL_SIG:-KILL}" $$
+    local child
+    [ "${CS_TEST_KILL_AT:-}" = "$1" ] || return 0
+    if [ "${CS_TEST_KILL_SIG:-}" = TREE ]; then
+        for child in $(pgrep -P $$ 2>/dev/null || true); do
+            kill -TERM "$child" 2>/dev/null || true
+        done
+        kill -TERM $$
+    fi
+    kill -"${CS_TEST_KILL_SIG:-KILL}" $$
 }
 
 # A checksum of the worktree's changes outside .cs/: the diff against HEAD and
@@ -2238,6 +2248,7 @@ _run_checks_start() {  # head
             > /dev/null 2>&1 < /dev/null &
         disown "$!"
         _run_set verify/timer "$!"
+        _run_kill_point checks-started
         return 0
     fi
     while IFS=$'\037' read -r n secs cmd; do
