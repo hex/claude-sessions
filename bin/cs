@@ -12260,9 +12260,9 @@ _unattended_spawn_precheck() {  # name
     done
 }
 
-# The prompt a fresh start of session <name>'s going run takes, which starts
-# a model turn whatever the queue's state, so the run is never left waiting
-# for a first message nobody is here to type. Armed, the first Stop hands out
+# The prompt a start of session <name>'s going run takes, fresh or a resume,
+# which starts a model turn whatever the queue's state, so the run is never
+# left waiting for a message nobody is here to type. Armed, the first Stop hands out
 # the goal, so the prompt only points at the brief and the armed queue, as
 # the first start's kick does. Draining, the next Stop logs the task in
 # progress done (queue.current, the first queued task), so the prompt names
@@ -12270,7 +12270,7 @@ _unattended_spawn_precheck() {  # name
 # any other state, or with no state on record, which the Stop hook reads as
 # idle, it points at the brief. Fails when cs cannot find the session's
 # queue folder, which the open has checked before.
-_unattended_fresh_prompt() {  # name
+_unattended_start_prompt() {  # name
     local qdir state="" brief="Your brief is .cs/brief.md: read it first."
     qdir=$(cs_private_dir "$SESSIONS_ROOT/$1/.cs") || return 1
     [ ! -f "$qdir/queue.state" ] || state=$(tr -d '[:space:]' < "$qdir/queue.state")
@@ -19441,30 +19441,26 @@ EOF
 # session's unattended run while it is going (_unattended_add_rails), then the
 # site's own arguments, then the launch prompt when there is one, in claude's
 # one positional slot. Every site that starts claude builds its command line
-# here, so none can start a going run without its rails. A fresh start (no
-# --resume) of a going run whose launch prompt is none, or only the /color
+# here, so none can start a going run without its rails. A start of a going
+# run, fresh or a resume, whose launch prompt is none, or only the /color
 # re-apply, which runs no model turn, takes the run's prompt for its queue
-# (_unattended_fresh_prompt) in its place, so the run starts working with
-# nobody there to type; the color is applied again at the next resume.
-# Claude Code may switch a fresh start in bypassPermissions
+# (_unattended_start_prompt) in its place, so the run works on with nobody
+# there to type; the color is applied again at the first start once the
+# run has ended. Claude Code may switch a fresh start in bypassPermissions
 # to auto mode, and skips that switch when the start has a prompt or
 # resumes (read from the 2.1.332 bundle).
 _CS_CLAUDE_ARGS=()
 _claude_launch_args() {  # session_name, launch_prompt, site arguments...
-    local name="$1" prompt="$2" arg fresh=1
+    local name="$1" prompt="$2"
     shift 2
     _CS_CLAUDE_ARGS=()
     _unattended_add_rails "$name"
     _CS_CLAUDE_ARGS+=("$@")
     case "$prompt" in
         ''|'/color '*)
-            if _unattended_rails_on "$name"; then
-                for arg in "$@"; do
-                    [ "$arg" != --resume ] || fresh=""
-                done
-                if [ -n "$fresh" ] && { ! prompt=$(_unattended_fresh_prompt "$name") || [ -z "$prompt" ]; }; then
-                    error "$name: cs could not read the unattended run's queue in $SESSIONS_ROOT/$name/.cs, so it cannot give the fresh start the prompt that starts the run's work. Fix it, then reopen."
-                fi
+            if _unattended_rails_on "$name" \
+                && { ! prompt=$(_unattended_start_prompt "$name") || [ -z "$prompt" ]; }; then
+                error "$name: cs could not read the unattended run's queue in $SESSIONS_ROOT/$name/.cs, so it cannot give the start the prompt that sets the run working. Fix it, then reopen."
             fi
             ;;
     esac

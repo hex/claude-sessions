@@ -702,9 +702,9 @@ _unattended_spawn_precheck() {  # name
     done
 }
 
-# The prompt a fresh start of session <name>'s going run takes, which starts
-# a model turn whatever the queue's state, so the run is never left waiting
-# for a first message nobody is here to type. Armed, the first Stop hands out
+# The prompt a start of session <name>'s going run takes, fresh or a resume,
+# which starts a model turn whatever the queue's state, so the run is never
+# left waiting for a message nobody is here to type. Armed, the first Stop hands out
 # the goal, so the prompt only points at the brief and the armed queue, as
 # the first start's kick does. Draining, the next Stop logs the task in
 # progress done (queue.current, the first queued task), so the prompt names
@@ -712,7 +712,7 @@ _unattended_spawn_precheck() {  # name
 # any other state, or with no state on record, which the Stop hook reads as
 # idle, it points at the brief. Fails when cs cannot find the session's
 # queue folder, which the open has checked before.
-_unattended_fresh_prompt() {  # name
+_unattended_start_prompt() {  # name
     local qdir state="" brief="Your brief is .cs/brief.md: read it first."
     qdir=$(cs_private_dir "$SESSIONS_ROOT/$1/.cs") || return 1
     [ ! -f "$qdir/queue.state" ] || state=$(tr -d '[:space:]' < "$qdir/queue.state")
