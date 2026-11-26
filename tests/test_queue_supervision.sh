@@ -3119,6 +3119,50 @@ test_run_end_killed_after_its_mail_went_does_not_send_it_again() {
     assert_not_exists "$run/mail" "the kept mail goes" || return 1
 }
 
+# The run's mailbox can hold an earlier run's end mail in the same words: a
+# run of the same name whose folder was removed to spawn again. Only a copy
+# sent once this end kept its mail counts as this end's, so the mail goes.
+test_run_end_mail_goes_past_an_earlier_runs_copy() {
+    _un_session "eo"
+    local q="$CLAUDE_SESSION_META_DIR/local" run out
+    run=$(_un_run)
+    mkdir -p "$q/mail/out"
+    jq -nc --arg body "unattended run boss@eo is parked: the five-hour window is at 90% (threshold 85%). Facts: $run/facts.md. Report: $q/unattended/notes/report.md." \
+        '{id: "1-1-1", ts: 1, thread: "t1", in_reply_to: null, to: "boss", from: "boss@eo", actor: "alice", kind: "notify", body: $body}' \
+        > "$q/mail/out/0000000001-1-1-1.json"
+    _un_start "item one" || return 1
+    _un_five_hour 90
+    out=$(_un_stop) || return 1
+    assert_output_contains "$out" "and mailed boss" "the end says the mail went" || return 1
+    assert_eq "1" "$(_un_mail_count)" "boss is mailed" || return 1
+    assert_eq "unattended run boss@eo is parked: the five-hour window is at 90% (threshold 85%). Facts: $run/facts.md. Report: $q/unattended/notes/report.md." \
+        "$(_un_mail_body)" "the mail carries this end" || return 1
+}
+
+# A hook killed after it recorded the end, before it wrote the state, leaves
+# run/end on a running run. The next Stop finishes that end ahead of the
+# running table: the item's Stop is not counted, the end is logged once and
+# the mail goes once.
+test_run_end_recorded_on_a_running_run_is_finished_by_the_next_stop() {
+    _un_session "er"
+    local q="$CLAUDE_SESSION_META_DIR/local" run out
+    run=$(_un_run)
+    _un_start "item one" || return 1
+    printf 'parked\nthe five-hour window is at 90%% (threshold 85%%)\n' > "$run/end"
+    assert_eq "running" "$(cat "$run/state")" "fixture: the state is not written" || return 1
+    assert_not_exists "$run/item-stops" "fixture: no Stop is counted on the item" || return 1
+    out=$(_un_stop "Back.") || return 1
+    assert_eq "cs unattended run: the run is parked: the five-hour window is at 90% (threshold 85%). cs wrote its facts to $run/facts.md and mailed boss. Write $q/unattended/notes/report.md now: the decisions that cannot be undone, each parked item with the one action that unblocks it, and what is left. Then end your turn." \
+        "$(printf '%s' "$out" | jq -r '.reason')" "the Stop finishes the end and asks for the report" || return 1
+    assert_eq "parked" "$(cat "$run/state")" "the run is parked" || return 1
+    assert_not_exists "$run/end" "the end is finished" || return 1
+    assert_not_exists "$run/item-stops" "the item's Stop is not counted" || return 1
+    assert_eq "1" "$(_un_mail_count)" "boss is mailed" || return 1
+    assert_eq "1" "$(_inbox | jq -c 'select(.event == "unattended_finished")' | wc -l | tr -d ' ')" "the end is logged once" || return 1
+    _un_stop "Wrote the report." > /dev/null || return 1
+    assert_eq "1" "$(_un_mail_count)" "the mail goes once" || return 1
+}
+
 # Without timeout or gtimeout, an item past its timeout is stopped with its
 # process group, so a compound command leaves no child running.
 test_check_script_stops_an_items_children_without_timeout() {
@@ -3256,6 +3300,8 @@ run_test test_run_unreadable_state_reads_as_parked
 run_test test_run_end_mail_that_cannot_go_is_sent_at_the_next_stop
 run_test test_run_end_killed_in_its_mail_is_finished_by_the_next_stop
 run_test test_run_end_killed_after_its_mail_went_does_not_send_it_again
+run_test test_run_end_mail_goes_past_an_earlier_runs_copy
+run_test test_run_end_recorded_on_a_running_run_is_finished_by_the_next_stop
 run_test test_run_rotation_deadline_wakes_the_run
 run_test test_queue_log_prints_the_runs_events
 report_results
