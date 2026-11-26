@@ -2798,7 +2798,7 @@ test_run_end_mail_that_cannot_go_is_sent_at_the_next_stop() {
     out=$(UN_PATH=$(_un_path_without_cs) _un_stop) || return 1
     rm -f "$HOME/.local/bin/cs"
     assert_output_contains "$out" "and mailed boss" "cs at ~/.local/bin/cs sends the mail" || return 1
-    assert_eq "1" "$(_un_mail_count)" "boss is mailed once" || return 1
+    assert_eq "2" "$(_un_mail_count)" "boss, whose mailbox both runs share, is mailed once more" || return 1
     assert_not_exists "$q/spawned-by" "spawned-by goes with the mail" || return 1
 }
 

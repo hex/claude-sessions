@@ -1006,16 +1006,21 @@ _inbox_append() {  # jq --arg/--argjson pairs..., then the jq object program
     cs_append_inside "$QDIR/notifications.jsonl" jq -nc "$@" || true
 }
 
-# Mail a spawned worker's spawner (recorded in spawned-by by the launch).
-# Best-effort: a failed send never breaks the drain. Callers decide whether
-# spawned-by survives (kept on breaker trips, deleted after the final drain).
+# Mail a spawned worker's spawner (recorded in spawned-by by the launch),
+# through cs on PATH or at ~/.local/bin/cs, as the staged retire finds it.
+# Returns 1 when there is a spawner and the mail did not go: no cs, or a send
+# that failed. The drain's callers take it as best effort, as a failed send
+# never breaks the drain; an unattended run's end keeps the mail to send
+# again (_run_mail_send). Callers decide whether spawned-by survives (kept on
+# breaker trips, deleted after the final drain).
 _notify_spawner() {  # message
+    local spawner="" cs_bin
     [ -s "$LOCAL/spawned-by" ] || return 0
-    local spawner=""
     IFS= read -r spawner < "$LOCAL/spawned-by" || true
-    if [ -n "$spawner" ] && command -v cs >/dev/null 2>&1; then
-        cs -msg "$spawner" -k notify "$1" >/dev/null 2>&1 || true
-    fi
+    [ -n "$spawner" ] || return 0
+    cs_bin=$(command -v cs 2>/dev/null || true)
+    [ -n "$cs_bin" ] || { [ -x "${HOME:-/nonexistent}/.local/bin/cs" ] && cs_bin="$HOME/.local/bin/cs"; } || return 1
+    "$cs_bin" -msg "$spawner" -k notify "$1" >/dev/null 2>&1
 }
 
 # The context reading the status line last wrote, as digits; nothing when
@@ -1382,10 +1387,10 @@ _qpark() {  # kind reading limit remaining note
         '{ts: ($ts|tonumber), event: "breaker_tripped", reason: $r, reading: ($v|tonumber), limit: ($l|tonumber), remaining: ($n|tonumber)}'
     rm -f "$QDIR/failures" "$QFAILED_FILE" "$QCURRENT_FILE"
     if [ "$kind" = task_failed ]; then
-        _notify_spawner "task reported failed, $remaining task(s) remaining"
+        _notify_spawner "task reported failed, $remaining task(s) remaining" || true
         reason="cs task queue: you reported the task as not completed ($QFAIL_LINE). The queue is parked with $remaining task(s) remaining$note; nothing was lost."
     else
-        _notify_spawner "breaker tripped: $kind ($reading >= $limit), $remaining task(s) remaining"
+        _notify_spawner "breaker tripped: $kind ($reading >= $limit), $remaining task(s) remaining" || true
         reason="cs task queue: circuit breaker tripped — $kind at $reading (threshold $limit). The queue is parked with $remaining task(s) remaining$note; nothing was lost."
     fi
     reason="$reason Summarize the walk-away run so far and anything that needs the user's attention. They can re-arm with: cs -queue start."
@@ -1621,25 +1626,39 @@ EOF
 
 # The end of the run, at every move to done or parked: the round on record
 # ended, its check run and timer stopped (_run_round_close), facts.md, then the
-# mail to the spawner, which spawned-by names and which goes once, as the file
-# goes with it, then the state and an idle queue. Only then is the model asked
-# for anything: one block asking for report.md. A hook killed before the state
-# is written leaves the run going, and the next Stop comes to its end again,
-# where the facts are rewritten and a spawned-by already spent sends nothing.
+# mail to the spawner, which spawned-by names, kept in run/mail and sent
+# (_run_mail_send), then the state and an idle queue. Only then is the model
+# asked for anything: one block asking for report.md, which says whether the
+# mail went. A hook killed before the state is written leaves the run going,
+# and the next Stop comes to its end again, where the facts are rewritten and
+# a spawned-by already spent sends nothing.
 _run_end() {  # outcome, why
-    local spawner="" facts="cs wrote its facts to $RUN_DIR/facts.md"
+    local spawner="" mailed="" facts="cs wrote its facts to $RUN_DIR/facts.md"
     _run_round_close
     cs_write_atomic "$RUN_DIR/facts.md" _run_facts "$1" "$2" \
         || facts="cs could not write its facts to $RUN_DIR/facts.md"
     [ ! -s "$LOCAL/spawned-by" ] || IFS= read -r spawner < "$LOCAL/spawned-by" || true
-    _notify_spawner "unattended run $CLAUDE_SESSION_NAME is $1: $2. Facts: $RUN_DIR/facts.md. Report: $RUN_NOTES/report.md."
-    rm -f "$LOCAL/spawned-by"
+    if [ -n "$spawner" ]; then
+        mailed=", but the mail to $spawner could not be sent; cs sends it at the next Stop"
+        cs_write_atomic "$RUN_DIR/mail" printf '%s\n' "unattended run $CLAUDE_SESSION_NAME is $1: $2. Facts: $RUN_DIR/facts.md. Report: $RUN_NOTES/report.md." \
+            && _run_mail_send && mailed=" and mailed $spawner"
+    fi
     _run_set state "$1"
     _qstate_write idle
     rm -f "$QCURRENT_FILE"
     _inbox_append --arg ts "$(date +%s)" --arg o "$1" --arg r "$2" \
         '{ts: ($ts|tonumber), event: "unattended_finished", outcome: $o, reason: $r}'
-    _stop_block "cs unattended run: the run is $1: $2. $facts${spawner:+ and mailed $spawner}. Write $RUN_NOTES/report.md now: the decisions that cannot be undone, each parked item with the one action that unblocks it, and what is left. Then end your turn."
+    _stop_block "cs unattended run: the run is $1: $2. $facts$mailed. Write $RUN_NOTES/report.md now: the decisions that cannot be undone, each parked item with the one action that unblocks it, and what is left. Then end your turn."
+}
+
+# Send the end's mail that run/mail holds to the spawner. Once it has gone,
+# spawned-by and run/mail go with it, so it goes once; one that cannot go
+# keeps both, and the Stops of the ended run send it again. True when it went.
+_run_mail_send() {
+    local body
+    body=$(cat "$RUN_DIR/mail" 2>/dev/null) || return 1
+    _notify_spawner "$body" || return 1
+    rm -f "$LOCAL/spawned-by" "$RUN_DIR/mail"
 }
 
 # U6: count a Stop that ended its item's turn without the done line, and park
@@ -2162,6 +2181,9 @@ if [ -n "$RUN_STATE" ] && [ "$HOOK_EVENT" = "Stop" ] && [ -n "$QDIR" ] && _mail_
             fi
             ;;
         unreadable) _run_end parked "$RUN_DIR/state could not be read as running, verifying, done or parked" ;;
+        # An ended run whose mail could not go sends it now, and the Stop
+        # goes on as any session's.
+        done|parked) [ ! -f "$RUN_DIR/mail" ] || _run_mail_send || true ;;
     esac
 fi
 
@@ -2327,7 +2349,7 @@ $RUN_MODE$SCOPE"
                     '{ts: ($ts|tonumber), event: "drain_finished", done: ($d|tonumber)}'
                 # Spawned worker: tell the spawner its batch is done. One-shot
                 # (spawned-by is deleted) so later unrelated drains stay silent.
-                _notify_spawner "queue drained: $DONE_COUNT task(s) done"
+                _notify_spawner "queue drained: $DONE_COUNT task(s) done" || true
                 rm -f "$LOCAL/spawned-by"
                 rm -f "$QDIR/failures"
                 _stop_block "cs task queue: all tasks complete. Mark the final native task completed, then give the user a brief summary of what the walk-away run accomplished and anything that needs their attention."
