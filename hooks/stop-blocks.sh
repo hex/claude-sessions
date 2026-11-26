@@ -1653,11 +1653,13 @@ _run_take_current() {
 _run_park_item() {  # reason
     local text
     text=$(_run_take_current) || { _run_item_reset; return 0; }
+    _run_kill_point item-taken
     cs_append_inside "$RUN_DIR/items" printf 'parked\t%s\n' "$text" || true
     { cs_mkdir_inside "$RUN_NOTES" \
         && cs_append_inside "$RUN_NOTES/parked.md" printf -- '- %s\n  Parked by the run: %s.\n' "$text" "$1"; } || true
     _inbox_append --arg ts "$(date +%s)" --arg task "$text" --arg r "$1" \
         '{ts: ($ts|tonumber), event: "unattended_item_parked", task: $task, reason: $r}'
+    _run_kill_point item-logged
     _run_item_reset
 }
 
@@ -1666,10 +1668,12 @@ _run_park_item() {  # reason
 _run_pop() {
     local text
     text=$(_run_take_current) || { _run_item_reset; return 0; }
+    _run_kill_point item-taken
     cs_append_inside "$QDIR/queue.done" printf '%s\n' "$text" || true
     cs_append_inside "$RUN_DIR/items" printf 'done\t%s\n' "$text" || true
     _inbox_append --arg ts "$(date +%s)" --arg task "$text" \
         '{ts: ($ts|tonumber), event: "task_done", task: $task}'
+    _run_kill_point item-logged
     _run_item_reset
 }
 

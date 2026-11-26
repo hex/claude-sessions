@@ -2186,6 +2186,46 @@ _un_five_hour() {  # percent
     printf 'five_hour_used_pct: %s\nstamped_at: %s\n' "$1" "$(date +%s)" > "$CLAUDE_SESSION_META_DIR/local/limits"
 }
 
+# An item's end is finished once whichever step cut it off: a hook killed
+# once the item has left the queue, or once it is logged, leaves the next
+# Stop to finish that end, whatever its own turn says. The item is in the
+# run's items, and in the done log or parked.md, once, logged once, and the
+# next item is handed out.
+test_run_item_end_cut_off_is_finished_once_by_the_next_stop() {
+    local kind point q run out msg event
+    for kind in done parked; do
+        for point in item-taken item-logged; do
+            _un_session "ie-$kind-$point"
+            q="$CLAUDE_SESSION_META_DIR/local"
+            run=$(_un_run)
+            _un_start "item one" "item two" || return 1
+            msg="all of it is in
+cs-task-done"
+            event=task_done
+            if [ "$kind" = parked ]; then
+                msg="it cannot be done
+cs-task-failed"
+                event=unattended_item_parked
+            fi
+            CS_TEST_KILL_AT=$point _un_stop "$msg" > /dev/null 2>&1
+            out=$(_un_stop "Back.") || return 1
+            assert_eq "$kind	item one" "$(cat "$run/items" 2>/dev/null)" "$kind $point: the item is in the run's items once" || return 1
+            assert_eq "1" "$(_inbox | jq -c --arg e "$event" 'select(.event == $e and .task == "item one")' | wc -l | tr -d ' ')" "$kind $point: its end is logged once" || return 1
+            if [ "$kind" = done ]; then
+                assert_eq "item one" "$(cat "$q/queue.done")" "$kind $point: it is in the done log once" || return 1
+            else
+                assert_eq "- item one
+  Parked by the run: the turn ended on cs-task-failed." "$(cat "$q/unattended/notes/parked.md")" "$kind $point: it is in parked.md once" || return 1
+            fi
+            assert_eq "1" "$(_qlen)" "$kind $point: it has left the queue" || return 1
+            assert_eq "item two" "$(_un_current)" "$kind $point: the next item is current" || return 1
+            assert_output_contains "$out" "cs task queue: next task (1 remaining)." "$kind $point: and handed out" || return 1
+            assert_eq "" "$(cd "$q" && ls | grep '^queue\.popping' || true)" "$kind $point: no popped file is left" || return 1
+            assert_not_exists "$run/taking" "$kind $point: the end's record is gone" || return 1
+        done
+    done
+}
+
 # U4 sits above the done line: past the five-hour window nothing is popped or
 # handed out, whatever the turn says, and the run parks.
 test_run_five_hour_window_wins_over_the_done_marker() {
@@ -3612,6 +3652,7 @@ run_test test_run_failure_parks_only_the_item
 run_test test_run_failure_on_the_last_item_parks_only_the_item
 run_test test_run_five_tool_failures_park_the_item
 run_test test_run_end_of_a_vanished_item_records_nothing
+run_test test_run_item_end_cut_off_is_finished_once_by_the_next_stop
 run_test test_run_five_hour_window_wins_over_the_done_marker
 run_test test_run_unfinished_item_rotates_and_its_third_rotation_parks_it
 run_test test_run_rotation_that_cannot_begin_is_not_counted
