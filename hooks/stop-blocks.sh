@@ -1740,7 +1740,10 @@ _run_running() {
                     _run_park_item "the conversation reached the rotation mark $rotations times on it"
                     item_ended=1
                 else
-                    _rotation_begin "$(_run_rotation_reason)" || true
+                    # A rotation that begins ends this Stop; one that cannot
+                    # be recorded returns, and its count is taken back.
+                    _rotation_begin "$(_run_rotation_reason)" \
+                        || _run_set item-rotations "$((rotations - 1))"
                 fi
             fi
             [ -n "$item_ended" ] || _run_count_stop
