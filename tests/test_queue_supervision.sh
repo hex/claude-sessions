@@ -2078,6 +2078,33 @@ test_run_five_tool_failures_park_the_item() {
     assert_eq "running" "$(cat "$run/state")" "the run goes on" || return 1
 }
 
+# An item whose file is gone by the end of its turn is not recorded: the
+# done line logs no empty line in queue.done or run/items and no task_done,
+# the failure line parks nothing, and the next item starts.
+test_run_end_of_a_vanished_item_records_nothing() {
+    _un_session "u7g"
+    local q="$CLAUDE_SESSION_META_DIR/local" run out
+    run=$(_un_run)
+    _un_start "item one" "item two" || return 1
+    rm -f "$q/queue/$(cat "$q/queue.current")"
+    out=$(_un_stop "cs-task-done") || return 1
+    assert_output_contains "$out" "item two" "the next item is handed out" || return 1
+    assert_not_exists "$q/queue.done" "nothing is logged done" || return 1
+    assert_not_exists "$run/items" "no item is recorded" || return 1
+    assert_eq "" "$(_inbox | jq -r 'select(.event == "task_done") | .task')" "no task_done is logged" || return 1
+
+    _un_session "u2g"
+    q="$CLAUDE_SESSION_META_DIR/local"
+    run=$(_un_run)
+    _un_start "item one" "item two" || return 1
+    rm -f "$q/queue/$(cat "$q/queue.current")"
+    out=$(_un_stop "stuck
+cs-task-failed") || return 1
+    assert_output_contains "$out" "item two" "the next item is handed out" || return 1
+    assert_not_exists "$run/items" "no item is recorded parked" || return 1
+    assert_not_exists "$q/unattended/notes/parked.md" "parked.md gets nothing" || return 1
+}
+
 # The five-hour window at the threshold, read fresh.
 _un_five_hour() {  # percent
     printf 'five_hour_used_pct: %s\nstamped_at: %s\n' "$1" "$(date +%s)" > "$CLAUDE_SESSION_META_DIR/local/limits"
@@ -2957,6 +2984,7 @@ unattended_denied: Bash \"git push\" (never)" "$out" "each event prints what it 
 
 run_test test_run_failure_parks_only_the_item
 run_test test_run_five_tool_failures_park_the_item
+run_test test_run_end_of_a_vanished_item_records_nothing
 run_test test_run_five_hour_window_wins_over_the_done_marker
 run_test test_run_unfinished_item_rotates_and_its_third_rotation_parks_it
 run_test test_run_rotation_that_cannot_begin_is_not_counted
