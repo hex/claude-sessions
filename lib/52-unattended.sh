@@ -281,9 +281,10 @@ _unattended_refuse_bin_switches() {  # name, state
 # business: with allowUnsandboxedCommands false Claude Code drops their
 # sandbox network, write and excluded-command lists and reads the rest from
 # the managed, --settings and user tiers alone, and the --settings file's
-# disableAllHooks false outranks theirs (read from the 2.1.332 bundle). Their
-# permissions.additionalDirectories and Edit allow rules are write roots of
-# the sandbox all the same, so either stops the open (_unattended_weakening_key).
+# disableAllHooks false outranks theirs (read from the 2.1.332 bundle). A
+# local file's permissions.additionalDirectories and Edit allow rules are
+# write roots of the sandbox unless git tracks the file, so either stops the
+# open, and the project file's do too (_unattended_weakening_key).
 _unattended_refuse_project_settings() {  # name, state
     local wt="$SESSIONS_ROOT/$1" common root file label key
     if ! common=$(_git_path_abs "$wt" --git-common-dir) \
@@ -495,11 +496,13 @@ _unattended_deny_joined_hosts() {  # name, state, joined
 #     are not here: run/settings.json sets each false, and Claude Code reads
 #     them from the first tier that sets them, or from the merged settings,
 #     where the --settings file outranks the user's;
-#   - every tier's permissions.additionalDirectories and Edit allow rules
-#     with a path are write roots of the sandbox beside the run's folders:
-#     the managed tier's and the user's always, a local file's unless git
-#     tracks it, and a project file's where Claude Code trusts it, which cs
-#     cannot tell, so all are refused.
+#   - permissions.additionalDirectories and Edit allow rules with a path are
+#     write roots of the sandbox beside the run's folders: the managed
+#     tier's and the user's, and a local file's unless git tracks it. Claude
+#     Code holds back the grants of the sources G5n names, the project file
+#     always and a local file git tracks, from the write roots; cs refuses
+#     the project tier's all the same, as it cannot tell whether a local
+#     file is tracked or what becomes of the grants held back.
 _unattended_weakening_key() {  # file, managed|user|project
     jq -r -s --arg tier "$2" '
         (.[0] // {}) as $settings
