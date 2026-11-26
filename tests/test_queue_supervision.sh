@@ -3180,9 +3180,9 @@ test_run_round_cut_off_before_its_timer_gets_one_at_the_next_stop() {
     assert_eq "cs unattended run: the checks at $(_un_head) are still running; their end wakes this session." "$(printf '%s' "$out" | jq -r '.systemMessage')" "fixture: the next Stop lets the wait through" || return 1
     assert_eq "1" "$(printf '%s\n' "$first" | grep -c .)" "that Stop starts the round's deadline timer" || return 1
     assert_eq "${first%% *}" "$(cat "$run/verify/timer")" "and records it" || return 1
-    # the item's 20 seconds and the 5 minutes of grace, less what the Stops took
-    [ "${first##* }" -le 320 ] && [ "${first##* }" -ge 290 ] \
-        || { echo "  FAIL: the timer waits ${first##* }s, not the time left to a deadline 320s from the round's start"; return 1; }
+    # the item's 30 minutes and the 5 minutes of grace, less what the Stops took
+    [ "${first##* }" -le 2100 ] && [ "${first##* }" -ge 2070 ] \
+        || { echo "  FAIL: the timer waits ${first##* }s, not the time left to a deadline 2100s from the round's start"; return 1; }
     assert_eq "$first" "$second" "a later Stop leaves that timer the only one" || return 1
 }
 
