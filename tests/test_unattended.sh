@@ -748,6 +748,7 @@ sandbox.network.allowUnixSockets|{"sandbox": {"network": {"allowUnixSockets": ["
 sandbox.network.allowAllUnixSockets|{"sandbox": {"network": {"allowAllUnixSockets": true}}}
 sandbox.network.allowLocalBinding|{"sandbox": {"network": {"allowLocalBinding": true}}}
 sandbox.network.allowMachLookup|{"sandbox": {"network": {"allowMachLookup": ["com.example.helper"]}}}
+sandbox.network.tlsTerminate|{"sandbox": {"network": {"tlsTerminate": {"caCertPath": "/etc/example/ca.pem", "caKeyPath": "/etc/example/ca.key"}}}}
 sandbox.filesystem.disabled|{"sandbox": {"filesystem": {"disabled": true}}}
 EOF
     assert_eq "" "$(cat "$TEST_TMPDIR/claude-args" 2>/dev/null)" "claude never starts under any of them" || return 1
@@ -795,6 +796,7 @@ sandbox.network.allowUnixSockets|{"sandbox": {"network": {"allowUnixSockets": ["
 sandbox.network.allowMachLookup|{"sandbox": {"network": {"allowMachLookup": ["com.example.helper"]}}}
 sandbox.network.httpProxyPort|{"sandbox": {"network": {"httpProxyPort": 8080}}}
 sandbox.network.socksProxyPort|{"sandbox": {"network": {"socksProxyPort": 1080}}}
+sandbox.network.tlsTerminate|{"sandbox": {"network": {"tlsTerminate": {"caCertPath": "/etc/example/ca.pem", "caKeyPath": "/etc/example/ca.key"}}}}
 sandbox.filesystem.disabled|{"sandbox": {"filesystem": {"disabled": true}}}
 EOF
     assert_eq "" "$(cat "$TEST_TMPDIR/claude-args" 2>/dev/null)" "claude never starts under any of them" || return 1
