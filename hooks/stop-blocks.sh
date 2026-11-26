@@ -398,8 +398,8 @@ QFAIL_HINT="If you cannot complete a task, put a line reading exactly $QFAIL_LIN
 # going, this hook takes the drain over, and once the launch has written
 # running it is the only writer of run/state. The states, and what moves them:
 #   running    items are handed out one at a time; a turn ends its item only
-#              with the done line, which pops it (U7), or the failure line,
-#              which parks it (U2); counters park an item that makes no
+#              with the done line, which pops it (U7), or the failure line
+#              or its fifth tool failure, which park it (U2); counters park an item that makes no
 #              progress, and the run when nothing does (U6)
 #   verifying  the queue is empty (U8); each Stop takes the next step of a
 #              round at HEAD: the checks run, the verifier is asked, then the
@@ -1031,15 +1031,20 @@ _ctx_reading() {
 # five_hour. The context breaker is _context_check, asked apart: at the
 # rotation mark a drain rotates instead.
 _breaker_check() {
+    if _failures_check; then return 0; fi
+    _five_hour_check
+}
+
+# The failures breaker. Prints "failures reading limit" and returns 0 when
+# the tool failures counted since the task in progress began (tool-failure-
+# logger.sh counts them) are at or over CS_QUEUE_MAX_FAILURES, 5 by default;
+# returns 1 otherwise. A drain parks the queue on it, and a run the item (U2).
+_failures_check() {
     local max_fail fails
     max_fail=$(_num_or "${CS_QUEUE_MAX_FAILURES:-}" 5)
-
     fails=$(_num_or "$(cat "$QDIR/failures" 2>/dev/null | tr -d '[:space:]')" 0)
-    if [ "$fails" -ge "$max_fail" ]; then
-        echo "failures $fails $max_fail"
-        return 0
-    fi
-    _five_hour_check
+    [ "$fails" -ge "$max_fail" ] || return 1
+    echo "failures $fails $max_fail"
 }
 
 # The five-hour breaker. Prints "five_hour reading limit" and returns 0 when
@@ -1687,6 +1692,10 @@ _run_running() {
     # U2
     if _qreported_failed; then
         _run_park_item "the turn ended on $QFAIL_LINE"
+        item_ended=1
+    elif trip=$(_failures_check); then
+        set -- $trip
+        _run_park_item "$2 tool failures on it"
         item_ended=1
     fi
     # U3
