@@ -9,7 +9,7 @@
 # by the unit separator; sha the HEAD the round checks. <results dir> is the
 # round's own folder, run/verify/checks/<nonce>/. Each command runs with
 # bash -c from the working directory the hook started this in, the session's
-# worktree, under gtimeout, timeout, or perl's alarm when neither is there,
+# worktree, under gtimeout, timeout, or perl when neither is there,
 # outside the sandbox. Its output goes to <results dir>/<n>.log and its
 # result to <results dir>/<n>: the sha, the exit code and, when the timeout ended it, "timed
 # out after <secs>s", one per line, renamed into place. The wake file is
@@ -41,18 +41,37 @@ else
 fi
 
 # Run <cmd> for at most <secs> seconds, its process in CHILD while it runs;
-# the exit code is the command's, or 124 when the timeout ended it.
+# the exit code is the command's, or 124 when the timeout ended it. Without
+# timeout or gtimeout, perl does their work: the command runs in a process
+# group of its own, which the timeout signals whole, TERM and then KILL 10
+# seconds on, as timeout -k 10 does, so a compound command's children go
+# with it; a TERM or INT perl gets passes to the group too.
 run_for() {  # secs, cmd
     local rc=0
     if [ -n "$TIMEOUT" ]; then
         "$TIMEOUT" -k 10 "$1" bash -c "$2" < /dev/null &
     else
-        perl -e 'alarm shift; exec @ARGV or exit 127' "$1" bash -c "$2" < /dev/null &
+        perl -e '
+            my $secs = shift;
+            my $pid = fork;
+            defined $pid or exit 127;
+            if ($pid == 0) { setpgrp(0, 0); exec @ARGV or exit 127; }
+            setpgrp($pid, $pid);
+            my $timed_out = 0;
+            $SIG{TERM} = sub { kill "TERM", -$pid; exit 143 };
+            $SIG{INT} = sub { kill "TERM", -$pid; exit 130 };
+            $SIG{ALRM} = sub { kill($timed_out++ ? "KILL" : "TERM", -$pid); alarm 10 };
+            alarm $secs;
+            while (waitpid($pid, 0) == -1 && $!{EINTR}) {}
+            my $status = $?;
+            alarm 0;
+            if ($timed_out) { kill "KILL", -$pid; exit 124 }
+            exit($status & 127 ? 128 + ($status & 127) : $status >> 8);
+        ' "$1" bash -c "$2" < /dev/null &
     fi
     CHILD=$!
     wait "$CHILD" || rc=$?
     CHILD=""
-    [ -n "$TIMEOUT" ] || [ "$rc" -ne 142 ] || rc=124
     return "$rc"
 }
 
