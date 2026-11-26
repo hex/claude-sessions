@@ -2104,6 +2104,32 @@ cs-task-failed") || return 1
     assert_eq "0" "$(_un_mail_count)" "nobody is mailed" || return 1
     assert_eq "item one" "$(_inbox | jq -r 'select(.event == "unattended_item_parked") | .task')" "the park is logged" || return 1
 }
+# U2 and V1 on the last item: the failure line parks that item alone. The
+# queue empties, so the run moves to verifying in the same Stop, a round
+# starts and the verifier is asked; the line was the item's and parks no run.
+# The run then verifies as any run does, its parked item reported, and the
+# third failed round still parks it.
+test_run_failure_on_the_last_item_parks_only_the_item() {
+    _un_session "u2l"
+    local q="$CLAUDE_SESSION_META_DIR/local" run out
+    run=$(_un_run)
+    _un_brief '- the README says hello'
+    _un_start "item one" || return 1
+    out=$(_un_stop "could not finish it
+cs-task-failed") || return 1
+    assert_eq "verifying" "$(cat "$run/state")" "the run verifies" || return 1
+    assert_eq "block" "$(printf '%s' "$out" | jq -r '.decision')" "the Stop is blocked" || return 1
+    assert_output_contains "$out" "Dispatch the verifier subagent" "the verifier is asked" || return 1
+    assert_eq "parked	item one" "$(cat "$run/items")" "the item is recorded parked" || return 1
+    assert_file_contains "$q/unattended/notes/parked.md" "item one" "the item is written to parked.md" || return 1
+    assert_eq "0" "$(_un_mail_count)" "nobody is mailed" || return 1
+    printf '2\n' > "$run/verify-rounds"
+    _un_verdict "FAIL $(_un_head)" "the README does not say hello"
+    out=$(_un_stop "The verifier finished.") || return 1
+    assert_eq "parked" "$(cat "$run/state")" "the third failed round parks the run" || return 1
+    assert_output_contains "$out" "cs unattended run: the run is parked: 3 verify rounds failed" "the block names the breaker" || return 1
+    assert_file_contains "$run/facts.md" "^- parked: item one$" "facts.md reports the parked item" || return 1
+}
 # U2: five tool failures on one item park it as the failure line does, and
 # the next item starts with none; four leave it in progress.
 test_run_five_tool_failures_park_the_item() {
@@ -3072,6 +3098,7 @@ unattended_denied: Bash \"git push\" (never)" "$out" "each event prints what it 
 run_test test_run_without_a_current_item_parks_the_run
 run_test test_run_background_agent_holds_the_item
 run_test test_run_failure_parks_only_the_item
+run_test test_run_failure_on_the_last_item_parks_only_the_item
 run_test test_run_five_tool_failures_park_the_item
 run_test test_run_end_of_a_vanished_item_records_nothing
 run_test test_run_five_hour_window_wins_over_the_done_marker
