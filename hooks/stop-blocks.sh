@@ -1868,7 +1868,9 @@ _run_mail_went() {  # spawner, kept, body
 # run's count across items, and one that did starts both again. The run's
 # count parks the run, ahead of the item's; RUN_ITEM_STALLS stalls or
 # RUN_ITEM_STOPS Stops park the item, the second stopping a model that polls
-# for ever. Otherwise the item is handed back.
+# for ever. Otherwise the item is handed back, with its text and what a
+# hand-out carries after it: the Stop that handed it out may have been cut
+# off before its block reached the model.
 _run_count_stop() {
     local stops stalls=0 blocks=0
     stops=$(( $(_run_get item-stops) + 1 ))
@@ -1885,7 +1887,12 @@ _run_count_stop() {
     elif [ "$stops" -ge "$RUN_ITEM_STOPS" ]; then
         _run_park_item "$stops Stops on it without the done line"
     else
-        _stop_block "cs unattended run: the turn ended without $QDONE_LINE, so this item is not done. Keep working on it; decide, do not ask. $QDONE_HINT $QFAIL_HINT"
+        _stop_block "cs unattended run: the turn ended without $QDONE_LINE, so this item is not done. Keep working on it; decide, do not ask. $QDONE_HINT $QFAIL_HINT
+
+Item:
+$(_qtask_frame "$(cat "$QUEUE/$QCUR" 2>/dev/null || true)")
+
+$RUN_MODE$SCOPE"
     fi
 }
 
