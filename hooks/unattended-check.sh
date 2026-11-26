@@ -15,7 +15,11 @@
 # out after <secs>s", one per line, renamed into place. The wake file is
 # written from the EXIT trap, so a run cut short by a signal it can catch
 # still wakes the session; one killed outright writes nothing, and the
-# hook's deadline timer wakes it instead.
+# hook's deadline timer wakes it instead. While an item runs, <results
+# dir>/running holds the process that supervises it, timeout, gtimeout or
+# perl, and below it when that process started, as ps prints lstart: a run
+# killed outright leaves the item going, and the hook stops it through that
+# process, told from a later one given its number by the start.
 set -u
 
 VERIFY="$1"
@@ -50,8 +54,9 @@ fi
 # with it; a TERM or INT perl gets ends the group the same way, TERM and
 # then KILL 10 seconds on, and perl waits for the command before it exits
 # with 143 or 130, so a command that ignores TERM does not outlive a round
-# that was closed. A second TERM, as the group's and this script's trap
-# both send one, changes nothing.
+# that was closed. A second TERM, as this script's trap and the hook can
+# both send one, changes nothing. Perl leads a process group of its own, as
+# timeout does, so a kill of this script's group leaves it to end the item.
 run_for() {  # secs, cmd
     local rc=0
     if [ -n "$TIMEOUT" ]; then
@@ -59,6 +64,7 @@ run_for() {  # secs, cmd
     else
         perl -e '
             my $secs = shift;
+            setpgrp(0, 0);
             my $pid = fork;
             defined $pid or exit 127;
             if ($pid == 0) { setpgrp(0, 0); exec @ARGV or exit 127; }
@@ -79,8 +85,11 @@ run_for() {  # secs, cmd
         ' "$1" bash -c "$2" < /dev/null &
     fi
     CHILD=$!
+    { printf '%s\n%s\n' "$CHILD" "$(LC_ALL=C ps -o lstart= -p "$CHILD")" > "$RESULTS/running.tmp" \
+        && mv "$RESULTS/running.tmp" "$RESULTS/running"; } 2> /dev/null
     wait "$CHILD" || rc=$?
     CHILD=""
+    : 2> /dev/null > "$RESULTS/running"
     return "$rc"
 }
 

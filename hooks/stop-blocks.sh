@@ -557,6 +557,23 @@ _run_check_alive() {  # [nonce]
 # branch that calls it as V4 does.
 _run_check_stop() {  # [nonce]
     ! _run_check_alive "${1:-}" || kill -TERM -- "-$RUN_CHECK_PID" 2>/dev/null || true
+    _run_item_stop "${1:-$RUN_NONCE}"
+}
+
+# Stop the item the check run of the round of <nonce> has on record as
+# running, through the process that supervises it (unattended-check.sh
+# writes checks/<nonce>/running): a SIGTERM there ends the item's process
+# group, with SIGKILL 10 seconds on. A check run killed outright stops
+# nothing itself, and its item would go on in the worktree while the round is
+# failed and its gaps handed out. The process is signalled only while it
+# started when the record says, as a pid can be reused.
+_run_item_stop() {  # nonce
+    local pid="" at=""
+    [ -n "${1:-}" ] || return 0
+    { IFS= read -r pid; IFS= read -r at; } 2>/dev/null < "$RUN_VERIFY/checks/$1/running" || true
+    case "$pid" in ''|*[!0-9]*|0|1) return 0 ;; esac
+    [ -n "$at" ] && [ "$(LC_ALL=C ps -o lstart= -p "$pid" 2>/dev/null || true)" = "$at" ] || return 0
+    kill -TERM "$pid" 2>/dev/null || true
 }
 
 # Claim the one wake of the round of <nonce>: true for the first caller, by
@@ -2708,6 +2725,7 @@ _run_verifying() {
         if ! _run_checks_pending "$head"; then
             :
         elif [ -z "$started" ] && ! _run_check_alive; then
+            _run_item_stop "$RUN_NONCE"
             _run_round_fill "$RUN_NONCE" "$head" "the check script died before this item"
             _run_round_claim "$RUN_NONCE" || true
         elif [ "$now" -ge "$deadline" ]; then
