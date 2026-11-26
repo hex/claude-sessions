@@ -1554,13 +1554,43 @@ _run_get() {  # file under run/
 }
 
 # Replace run/<file> with a value. A run that cannot keep its own files cannot
-# keep count or record its end, so this Stop ends with nothing handed out and
-# a message Claude Code shows the user, as a queue state that cannot be
-# written does.
+# keep count or record its end, so this Stop ends with nothing handed out
+# (_run_unwritable).
 _run_set() {  # file under run/, value
-    cs_write_atomic "$RUN_DIR/$1" printf '%s\n' "$2" && return 0
-    jq -nc --arg m "cs unattended run: could not write $RUN_DIR/$1, so the run stops here with nothing handed out" \
-        '{decision:"approve", systemMessage:$m}'
+    cs_write_atomic "$RUN_DIR/$1" printf '%s\n' "$2" || _run_unwritable "$RUN_DIR/$1"
+}
+
+# End a Stop that could not write <file> of the run's folder. It is let
+# through with a message Claude Code shows the user, as a queue state that
+# cannot be written is, and its wake stands, so the next Stop tries again.
+# Once the RUN_STOP_WAKES wakes in a row are spent, nothing would bring
+# another Stop, and the run would stay recorded as going with no facts and no
+# mail: the Stop the last wake brought gives the run up where it stands. It
+# mails the spawner, as the end's mail cannot be kept in a folder that cannot
+# be written, and blocks once to say why and ask for the report. The count in
+# stop-wake goes past RUN_STOP_WAKES there, with no timer left, which tells a
+# later Stop that still cannot write that the run is given up already: it is
+# let through, and mails nobody. Nothing of the run is lost: spawned-by
+# stays, and a Stop that can write takes the run up again and, ending as it
+# chose, removes the count.
+_run_unwritable() {  # file
+    local pid="" nonce="" wakes="" spawner="" mailed=""
+    { IFS= read -r pid; IFS= read -r nonce; IFS= read -r wakes; } 2>/dev/null < "$RUN_WAKE_FILE" || true
+    wakes=$(_num_or "$wakes" 0)
+    [ "$wakes" -lt "$RUN_STOP_WAKES" ] || _run_wake_stop "$pid" "$nonce"
+    if [ "$wakes" -ne "$RUN_STOP_WAKES" ]; then
+        jq -nc --arg m "cs unattended run: could not write $1, so the run stops here with nothing handed out" \
+            '{decision:"approve", systemMessage:$m}'
+        exit 0
+    fi
+    cs_write_atomic "$RUN_WAKE_FILE" printf '%s\n%s\n%s\n' "$pid" "$nonce" "$((wakes + 1))" || true
+    [ ! -s "$LOCAL/spawned-by" ] || IFS= read -r spawner < "$LOCAL/spawned-by" || true
+    if [ -n "$spawner" ]; then
+        mailed=" The mail to $spawner could not be sent."
+        ! _notify_spawner "unattended run $CLAUDE_SESSION_NAME stopped where it stands: cs could not write $1, and the $RUN_STOP_WAKES wakes that bring an unfinished Stop back are spent. Its state still reads $RUN_STATE, and cs wrote no facts." \
+            || mailed=" cs mailed $spawner."
+    fi
+    _stop_block_print "cs unattended run: cs could not write $1, and the $RUN_STOP_WAKES wakes that bring an unfinished Stop back are spent, so the run stops where it stands: its state still reads $RUN_STATE, and cs wrote no facts.$mailed Write $RUN_NOTES/report.md now: what is done, what is left, and that $RUN_DIR could not be written. Then end your turn."
     exit 0
 }
 
