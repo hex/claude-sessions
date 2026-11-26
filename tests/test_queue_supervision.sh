@@ -3005,6 +3005,48 @@ test_run_check_run_started_by_v6_is_not_judged_in_the_same_stop() {
     assert_not_exists "$run/verify/checks/$(cat "$run/verify/nonce")/1" "no item is failed" || return 1
 }
 
+# A check run is this round's only when it runs for this run's verify folder:
+# a pid reused by another run's check script does not keep the round
+# waiting, and the items it left fail as the dead run's do.
+test_run_check_run_of_another_run_is_not_this_rounds() {
+    _un_verifying "v6o" '- `true`' '- the README says hello'
+    local run other pid rc=0
+    run=$(_un_run)
+    _un_round
+    _un_verdict "PASS $(_un_head)"
+    other="$TEST_TMPDIR/other-verify"
+    mkdir -p "$other/checks/r1"
+    printf '1\03720\037sleep 20\n' > "$other/commands"
+    ( exec perl -e 'use POSIX qw(setsid); setsid(); exec @ARGV or exit 127' \
+        -- bash "$HOOKS_DIR/unattended-check.sh" "$other" "$other/checks/r1" "$TEST_TMPDIR/other-wake" ) \
+        > /dev/null 2>&1 < /dev/null &
+    pid=$!
+    printf '%s\n' "$pid" > "$run/verify/pid"
+    printf '%s\n' "$(( $(date +%s) + 600 ))" > "$run/verify/deadline"
+    _un_stop "The verifier is done." > /dev/null || { kill -TERM -- "-$pid" 2>/dev/null; return 1; }
+    kill -TERM -- "-$pid" 2>/dev/null
+    wait "$pid" || rc=$?
+    assert_eq "$(_un_head)
+
+the check script died before this item" "$(cat "$(_un_checks)/1" 2>/dev/null)" "the item fails as the dead run's" || return 1
+}
+
+# An item that itself exits 124 inside its timeout has not timed out: its
+# result is the exit code, with no "timed out".
+test_check_script_tells_an_exit_124_from_its_timeout() {
+    _un_verifying "c124" '- the README says hello'
+    local verify
+    verify="$(_un_run)/verify"
+    mkdir -p "$verify/checks/r1"
+    printf 'abc1234\n' > "$verify/sha"
+    printf '1\03730\037exit 124\n' > "$verify/commands"
+    ( cd -- "$CLAUDE_SESSION_DIR" && bash "$HOOKS_DIR/unattended-check.sh" "$verify" "$verify/checks/r1" "$TEST_TMPDIR/wake" ) || return 1
+    assert_eq "abc1234
+124
+
+x" "$(cat "$verify/checks/r1/1"; printf x)" "the exit code stands, with no timeout" || return 1
+}
+
 # An item's own timeout counts wherever timeout or gtimeout is the program
 # its command runs, after a wh call's -- too, so a check sent to a workhorse
 # for 90 minutes is not stopped at the 30-minute default; past the
@@ -3468,6 +3510,8 @@ run_test test_run_dead_check_run_fails_the_items_it_left
 run_test test_run_round_past_its_deadline_times_out
 run_test test_run_round_with_no_check_run_starts_one
 run_test test_run_check_run_started_by_v6_is_not_judged_in_the_same_stop
+run_test test_run_check_run_of_another_run_is_not_this_rounds
+run_test test_check_script_tells_an_exit_124_from_its_timeout
 run_test test_run_item_timeout_counts_after_a_wh_call
 run_test test_run_done_when_list_markers_of_any_kind
 run_test test_run_end_stops_the_rounds_check_run_and_timer
