@@ -2625,8 +2625,10 @@ _run_verifying() {
     fi
     head=$(git -C "$SESSION_DIR" rev-parse -q --verify HEAD 2>/dev/null || true)
     [ -n "$head" ] || _run_end parked "HEAD of $SESSION_DIR could not be read"
-    # V3: a status that fails is no clean tree
-    status=$(git -C "$SESSION_DIR" status --porcelain -- . ':(exclude).cs' 2>/dev/null) \
+    # V3: a status that fails is no clean tree. Untracked files are asked
+    # for by name: status.showUntrackedFiles set to no would leave them out,
+    # and a check could pass on a file HEAD does not hold
+    status=$(git -C "$SESSION_DIR" status --porcelain --untracked-files=all -- . ':(exclude).cs' 2>/dev/null) \
         || _run_end parked "git status failed in $SESSION_DIR, so cs cannot tell whether the tree is clean"
     [ -z "$status" ] \
         || _run_verify_block "cs unattended run: the tree has changes outside .cs/ that no commit holds. Commit them first: the checks and the verifier read HEAD. Then end your turn."
