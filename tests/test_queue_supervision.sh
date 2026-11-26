@@ -2037,6 +2037,52 @@ _un_mail_body() {
     return 1
 }
 
+# U1: a running run with no record of the item it handed out parks the run.
+test_run_without_a_current_item_parks_the_run() {
+    _un_session "u1"
+    local q="$CLAUDE_SESSION_META_DIR/local" run out
+    run=$(_un_run)
+    _un_start "item one" "item two" || return 1
+    rm -f "$q/queue.current"
+    out=$(_un_stop) || return 1
+    assert_eq "block" "$(printf '%s' "$out" | jq -r '.decision')" "the Stop is blocked for the report" || return 1
+    assert_eq "cs unattended run: the run is parked: no record of which item was handed out ($q/queue.current). cs wrote its facts to $run/facts.md and mailed boss. Write $q/unattended/notes/report.md now: the decisions that cannot be undone, each parked item with the one action that unblocks it, and what is left. Then end your turn." \
+        "$(printf '%s' "$out" | jq -r '.reason')" "the reason names the missing record" || return 1
+    assert_eq "parked" "$(cat "$run/state")" "the run is parked" || return 1
+    assert_eq "1" "$(_un_mail_count)" "boss is mailed" || return 1
+}
+
+# U3: a turn that ends with a background agent still running lets the Stop
+# through and hands nothing out; the item stays in progress.
+test_run_background_agent_holds_the_item() {
+    _un_session "u3"
+    local run out
+    run=$(_un_run)
+    _un_start "item one" "item two" || return 1
+    out=$(_un_stop "Dispatched a helper." '.background_tasks = [{id: "a1", type: "subagent", status: "running", description: "helper"}]') || return 1
+    assert_eq "approve" "$(printf '%s' "$out" | jq -r '.decision')" "the Stop is let through" || return 1
+    assert_eq "cs task queue: 1 background agent still running, so the item in progress is not done and nothing else is handed out until none is." \
+        "$(printf '%s' "$out" | jq -r '.systemMessage')" "the message says why" || return 1
+    assert_eq "item one" "$(_un_current)" "the item stays in progress" || return 1
+    assert_eq "2" "$(_qlen)" "nothing is handed out" || return 1
+    assert_eq "running" "$(cat "$run/state")" "the run goes on" || return 1
+}
+
+# V1: the failure line while the run verifies parks the run.
+test_run_failure_line_while_verifying_parks_the_run() {
+    _un_verifying "v1" '- the README says hello'
+    local q="$CLAUDE_SESSION_META_DIR/local" run out
+    run=$(_un_run)
+    _un_round
+    out=$(_un_stop "could not verify
+cs-task-failed") || return 1
+    assert_eq "block" "$(printf '%s' "$out" | jq -r '.decision')" "the Stop is blocked for the report" || return 1
+    assert_eq "cs unattended run: the run is parked: the turn ended on cs-task-failed while the run was verifying. cs wrote its facts to $run/facts.md and mailed boss. Write $q/unattended/notes/report.md now: the decisions that cannot be undone, each parked item with the one action that unblocks it, and what is left. Then end your turn." \
+        "$(printf '%s' "$out" | jq -r '.reason')" "the reason names the failure line" || return 1
+    assert_eq "parked" "$(cat "$run/state")" "the run is parked" || return 1
+    assert_eq "1" "$(_un_mail_count)" "boss is mailed" || return 1
+}
+
 # U2: the failure line parks the item it ends, and only that item: the next
 # one starts, the run goes on, and nobody is mailed.
 test_run_failure_parks_only_the_item() {
@@ -3016,6 +3062,8 @@ unattended_finished: parked, the five-hour window is at 90% (threshold 85%)
 unattended_denied: Bash \"git push\" (never)" "$out" "each event prints what it records" || return 1
 }
 
+run_test test_run_without_a_current_item_parks_the_run
+run_test test_run_background_agent_holds_the_item
 run_test test_run_failure_parks_only_the_item
 run_test test_run_five_tool_failures_park_the_item
 run_test test_run_end_of_a_vanished_item_records_nothing
@@ -3030,6 +3078,7 @@ run_test test_run_forty_stops_park_the_item
 run_test test_run_six_blocks_park_the_run_before_any_model_turn
 run_test test_run_last_item_done_starts_a_round
 run_test test_run_one_round_per_head
+run_test test_run_failure_line_while_verifying_parks_the_run
 run_test test_run_empty_queue_holds_for_the_verifier
 run_test test_run_dirty_tree_blocks_and_the_fifth_block_parks
 run_test test_run_tree_that_cannot_be_read_parks_the_run
