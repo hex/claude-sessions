@@ -4308,13 +4308,18 @@ _un_folder_sum() {  # folder
 # it, and this hook runs outside the sandbox: what it would remove or append
 # under notes/ then lies outside. Nothing there changes, and the run parks
 # naming the path: a round's start that would remove the verdict before it,
-# and a parked item's entry for parked.md.
+# and a parked item's entry for parked.md. So does a Stop that finds wake/,
+# where its timer would write, a link out.
 test_run_notes_linked_out_of_the_session_parks_the_run() {
-    local leg q run out outside before msg
-    for leg in verdict parked.md; do
+    local leg q run out outside before msg link path
+    for leg in verdict parked.md wake; do
         if [ "$leg" = verdict ]; then
             _un_verifying "nl-v"
             msg="The last item is in."
+        elif [ "$leg" = wake ]; then
+            _un_session "nl-w"
+            _un_start "item one" "item two" || return 1
+            msg="Working on it."
         else
             _un_session "nl-p"
             _un_start "item one" "item two" || return 1
@@ -4326,13 +4331,17 @@ test_run_notes_linked_out_of_the_session_parks_the_run() {
         mkdir -p "$outside"
         printf 'PASS theirs\n' > "$outside/verdict"
         printf 'theirs\n' > "$outside/parked.md"
-        rm -rf "$q/unattended/notes"
-        ln -s "$outside" "$q/unattended/notes"
+        link="$q/unattended/notes"
+        path="$link/$leg"
+        [ "$leg" != wake ] || { link="$q/wake"; path="$link"; }
+        rm -rf "$link"
+        ln -s "$outside" "$link"
         before=$(_un_folder_sum "$outside")
         out=$(_un_stop "$msg") || return 1
         assert_eq "$before" "$(_un_folder_sum "$outside")" "$leg: nothing outside the session changes" || return 1
         assert_eq "parked" "$(cat "$run/state")" "$leg: the run parks" || return 1
-        assert_eq "$q/unattended/notes/$leg leads out of the session, and cs writes and removes nothing there" \
+        assert_eq "block" "$(printf '%s' "$out" | jq -r '.decision')" "$leg: the Stop answers with the one block that asks for the report" || return 1
+        assert_eq "$path leads out of the session, and cs writes and removes nothing there" \
             "$(jq -r 'select(.event == "unattended_finished") | .reason' "$q/notifications.jsonl")" "$leg: and names the path" || return 1
     done
 }
@@ -4341,33 +4350,53 @@ _un_process_gone() {  # pid
     ! kill -0 "$1" 2>/dev/null
 }
 
-# A wake file's name made a link out of the session is not written through:
-# neither the check run, at its end, nor the round's deadline timer, when it
-# fires, touches the file the link names.
+# A wake is not written through a link out of the session, whether the link
+# is the wake file's own name or the wake folder, made one while the writer
+# waited: neither the check run, at its end, nor the round's deadline timer,
+# when it fires, changes the folder outside.
 test_run_wake_names_linked_out_of_the_session_are_not_written_through() {
-    _un_verifying "wl" '- `timeout 1 true`' '- the README says hello'
-    local run q outside nonce timer
-    run=$(_un_run)
-    q="$CLAUDE_SESSION_META_DIR/local"
-    outside="$TEST_TMPDIR/outside-wake"
-    mkdir -p "$outside" "$q/wake"
-    printf 'theirs\n' > "$outside/kept"
-    _un_round
-    printf '1\0371\037true\n' > "$run/verify/commands"
-    ln -s "$outside/kept" "$q/wake/checks-0123456789abcdef"
-    ( cd -- "$CLAUDE_SESSION_DIR" && bash "$HOOKS_DIR/unattended-check.sh" "$run/verify" "$(_un_checks)" "$q/wake/checks-0123456789abcdef" ) || true
-    assert_eq "$(_un_head)
-0" "$(cat "$(_un_checks)/1")" "the check run wrote its result" || return 1
-    assert_eq "theirs" "$(cat "$outside/kept")" "the check run's end leaves the file its wake's name links to" || return 1
-    rm -rf "$q/wake/checks-0123456789abcdef" "$run/verify"
-    export CS_UNATTENDED_CHECK_GRACE=1
-    _un_stop "The last item is in." > /dev/null || return 1
-    unset CS_UNATTENDED_CHECK_GRACE
-    nonce=$(cat "$run/verify/nonce")
-    timer=$(cat "$run/verify/timer")
-    ln -s "$outside/kept" "$q/wake/checks-$nonce-late"
-    wait_until _un_process_gone "$timer" || { echo "  FAIL: the round's deadline timer $timer did not end"; return 1; }
-    assert_eq "theirs" "$(cat "$outside/kept")" "the deadline timer leaves the file its wake's name links to" || return 1
+    local how run q outside before nonce timer pid
+    for how in name folder; do
+        _un_verifying "wl-$how" '- `timeout 1 true`' '- the README says hello'
+        run=$(_un_run)
+        q="$CLAUDE_SESSION_META_DIR/local"
+        outside="$TEST_TMPDIR/outside-wake-$how"
+        mkdir -p "$outside" "$q/wake"
+        printf 'theirs\n' > "$outside/kept"
+        before=$(_un_folder_sum "$outside")
+        _un_round
+        printf '1\0375\037sleep 1\n' > "$run/verify/commands"
+        ( cd -- "$CLAUDE_SESSION_DIR" && exec bash "$HOOKS_DIR/unattended-check.sh" "$run/verify" "$(_un_checks)" "$q/wake/checks-0123456789abcdef" ) \
+            > /dev/null 2>&1 < /dev/null &
+        pid=$!
+        wait_until test -s "$(_un_checks)/running" || { echo "  FAIL: $how: the item did not start"; return 1; }
+        if [ "$how" = name ]; then
+            ln -s "$outside/kept" "$q/wake/checks-0123456789abcdef"
+        else
+            mv "$q/wake" "$q/wake.held"
+            ln -s "$outside" "$q/wake"
+        fi
+        wait "$pid"
+        assert_eq "$(_un_head)
+0" "$(cat "$(_un_checks)/1")" "$how: the check run wrote its result" || return 1
+        assert_eq "$before" "$(_un_folder_sum "$outside")" "$how: the check run's end changes nothing outside the session" || return 1
+        rm -rf "$q/wake" "$run/verify"
+        [ ! -d "$q/wake.held" ] || mv "$q/wake.held" "$q/wake"
+        export CS_UNATTENDED_CHECK_GRACE=1
+        _un_stop "The last item is in." > /dev/null || return 1
+        unset CS_UNATTENDED_CHECK_GRACE
+        nonce=$(cat "$run/verify/nonce")
+        timer=$(cat "$run/verify/timer")
+        wait_until test -e "$q/wake/checks-$nonce" || { echo "  FAIL: $how: the round's check run did not end"; return 1; }
+        if [ "$how" = name ]; then
+            ln -s "$outside/kept" "$q/wake/checks-$nonce-late"
+        else
+            mv "$q/wake" "$q/wake.held"
+            ln -s "$outside" "$q/wake"
+        fi
+        wait_until _un_process_gone "$timer" || { echo "  FAIL: $how: the round's deadline timer $timer did not end"; return 1; }
+        assert_eq "$before" "$(_un_folder_sum "$outside")" "$how: the deadline timer changes nothing outside the session" || return 1
+    done
 }
 
 # A run/state that does not read as one of the four states parks the run,
