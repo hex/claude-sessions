@@ -423,7 +423,8 @@ QFAIL_HINT="If you cannot complete a task, put a line reading exactly $QFAIL_LIN
 #   items           one line per item that ended: done or parked, a tab, its text
 #   verify-rounds   failed verify rounds (V9)
 #   verify/         the round at HEAD, while verifying:
-#     sha             the HEAD the round checks
+#     sha             the HEAD the round checks; a failed round removes it, so
+#                     the round after its gaps is a new one at any HEAD
 #     nonce           the round's check run, named in the wake files it ends with
 #     pid             the check run's process, the leader of its process group
 #     commands        the command items: number, timeout in seconds and command,
@@ -1759,7 +1760,8 @@ EOF
 }
 
 # V4: start a round at <head>. The check run of a round before it is stopped
-# and its results cleared; then the sha, a new nonce and the command items are
+# and its results cleared, with the verifier's ask and its verdict, which
+# belong to that round even at the same HEAD; then the sha, a new nonce and the command items are
 # written, and, when there is a command item, unattended-check.sh starts in a
 # session of its own, as the staged retire does, so it outlives this hook,
 # with a timer that writes wake/checks-<nonce>-late once the items' timeouts
@@ -1770,7 +1772,7 @@ _run_round_start() {  # head
     local nonce n secs cmd total=0 hook_dir
     _run_check_stop
     rm -rf "$RUN_VERIFY/checks"
-    rm -f "$RUN_VERIFY/verifier-asked" "$RUN_VERIFY/pid" "$RUN_VERIFY/woke"
+    rm -f "$RUN_VERIFY/verifier-asked" "$RUN_VERIFY/pid" "$RUN_VERIFY/woke" "$RUN_NOTES/verdict"
     mkdir -p "$RUN_VERIFY/checks" 2>/dev/null || true
     nonce=$(_new_nonce)
     _run_set verify/nonce "$nonce"
@@ -1851,8 +1853,8 @@ _run_queue_gap() {  # seq, text
 # a FAIL verdict is a gap, and "the verifier wrote no verdict" is one when
 # there is none; at least one is queued. The RUN_VERIFY_ROUNDS-th failed round
 # parks the run; any other queues the gaps, records running and hands out the
-# first, and the verifier is asked again in the round that follows, at the
-# same HEAD too, where a FAIL verdict stands until HEAD moves.
+# first. The round's sha goes, so the round after the gaps runs the checks
+# and asks the verifier again, at the same HEAD too.
 _run_round_failed() {  # head, verdict word: PASS, FAIL or empty for none
     local rounds gaps gap seq=0
     rounds=$(( $(_run_get verify-rounds) + 1 ))
@@ -1871,7 +1873,7 @@ _run_round_failed() {  # head, verdict word: PASS, FAIL or empty for none
     done <<EOF
 $gaps
 EOF
-    rm -f "$RUN_VERIFY/verifier-asked"
+    rm -f "$RUN_VERIFY/sha" "$RUN_VERIFY/verifier-asked"
     _run_set state running
     RUN_STATE=running
     _run_item_reset
