@@ -2947,6 +2947,22 @@ test_run_end_stops_the_rounds_check_run_and_timer() {
     assert_not_exists "$wake-late" "the late wake the timer left is removed" || return 1
 }
 
+# A Stop that starts a round's check run and timer and ends them itself, as
+# a round whose verifier ask is the fifth verify block does, writes nothing
+# to stderr: the hook's own jobs end without a word from bash. bash 3.2
+# reports a background job a signal ended as it reaps it, and bash 5.3 does
+# not, so the suite's bash 3.2 run is the one this test can fail on.
+test_run_round_started_and_ended_in_one_stop_is_silent() {
+    _un_verifying "vq" '- `true`' '- the README says hello'
+    local run err
+    run=$(_un_run)
+    mkdir -p "$run/verify"
+    printf '4\n' > "$run/verify/blocks"
+    err=$( { CS_UNATTENDED_CHECK_TIMEOUT=1 CS_UNATTENDED_CHECK_GRACE=0 _un_stop > /dev/null; } 2>&1 ) || return 1
+    assert_eq "parked" "$(cat "$run/state")" "fixture: the fifth verify block parks the run" || return 1
+    assert_eq "" "$err" "the hook writes nothing to stderr" || return 1
+}
+
 # The check script runs each command item under its timeout, from the
 # worktree, writes each result with the round's sha, and the wake file.
 test_check_script_writes_each_result_and_the_wake() {
@@ -3135,6 +3151,7 @@ run_test test_run_round_with_no_check_run_starts_one
 run_test test_run_item_timeout_counts_after_a_wh_call
 run_test test_run_done_when_list_markers_of_any_kind
 run_test test_run_end_stops_the_rounds_check_run_and_timer
+run_test test_run_round_started_and_ended_in_one_stop_is_silent
 run_test test_check_script_writes_each_result_and_the_wake
 run_test test_check_script_stops_an_items_children_without_timeout
 run_test test_run_unreadable_state_reads_as_parked
