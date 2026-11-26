@@ -426,8 +426,8 @@ QFAIL_HINT="If you cannot complete a task, put a line reading exactly $QFAIL_LIN
 #   blocks          no-progress Stops across the run, whatever came between
 #   items           one line per item that ended: done or parked, a tab, its text
 #   taking          an item's end decided and not yet finished: done or parked,
-#                   why, its file's name, the line counts of the logs it goes
-#                   to and its text (_run_item_end)
+#                   why, its file's name, what each log it goes to held and
+#                   its text (_run_item_end)
 #   verify-rounds   failed verify rounds (V9)
 #   verify/         the round at HEAD, while verifying:
 #     sha             the HEAD the round checks; a failed round removes it, so
@@ -1648,27 +1648,53 @@ _run_lines() {  # file
     printf '%s' "$((n + 0))"
 }
 
+# How many entries notes/parked.md holds for the item of <text> parked for
+# <why>, as _run_item_end_finish writes one: the item's line, by the last
+# line of its text, then the reason's.
+_run_parked_entries() {  # text, why
+    local item="- $1"
+    [ -f "$RUN_NOTES/parked.md" ] || { printf '0'; return 0; }
+    CS_RUN_ITEM="${item##*$'\n'}" CS_RUN_WHY="  Parked by the run: $2." awk '
+        prev == ENVIRON["CS_RUN_ITEM"] && $0 == ENVIRON["CS_RUN_WHY"] { n++ }
+        { prev = $0 }
+        END { print n + 0 }' "$RUN_NOTES/parked.md" 2>/dev/null || printf '0'
+}
+
+# How many <event> events the inbox holds for the item of <text>.
+_run_inbox_events() {  # event, text
+    [ -f "$QDIR/notifications.jsonl" ] || { printf '0'; return 0; }
+    jq -Rn --arg e "$1" --arg t "$2" \
+        '[inputs | fromjson? | objects | select(.event == $e and .task == $t)] | length' \
+        "$QDIR/notifications.jsonl" 2>/dev/null || printf '0'
+}
+
 # End the current item as <how>, done or parked. The end is decided once, in
 # run/taking, while the item is still queued: how it ended, why, its file's
-# name, how many lines each of the four logs it goes to holds (run/items,
-# queue.done, notes/parked.md and the inbox), then its text. The steps after
-# that are _run_item_end_finish's, and the Stop that finds the record
-# finishes that end first (_run_running), so a hook cut off anywhere in it
-# leaves the item out of no log. An item already gone is recorded nowhere.
+# name, what each of the four logs it goes to holds, then its text. For
+# run/items and queue.done, which this hook alone writes, that is their
+# lines; for notes/parked.md, which the model writes too, and the inbox,
+# which the guard does, it is this item's own entries. The steps after that
+# are _run_item_end_finish's, and the Stop that finds the record finishes
+# that end first (_run_running), so a hook cut off anywhere in it leaves the
+# item out of no log. An item already gone is recorded nowhere.
 _run_item_end() {  # done|parked, why
+    local text event=task_done
     [ -n "$QCUR" ] && [ -f "$QUEUE/$QCUR" ] || { _run_item_reset; return 0; }
+    [ "$1" = "done" ] || event=unattended_item_parked
+    text=$(cat "$QUEUE/$QCUR" 2>/dev/null || true)
     _run_set taking "$1
 $2
 $QCUR
-$(_run_lines "$RUN_DIR/items") $(_run_lines "$QDIR/queue.done") $(_run_lines "$RUN_NOTES/parked.md") $(_run_lines "$QDIR/notifications.jsonl")
-$(cat "$QUEUE/$QCUR" 2>/dev/null || true)"
+$(_run_lines "$RUN_DIR/items") $(_run_lines "$QDIR/queue.done") $(_run_parked_entries "$text" "$2") $(_run_inbox_events "$event" "$text")
+$text"
     _run_item_end_finish
 }
 
 # Finish the item's end run/taking records, each step one a repeat leaves as
-# it was: the item's file goes from the queue; each log gets its lines only
-# while it still holds the count on record, so one written before a cut is
-# not written twice; the item's counts are cleared; and the record goes last.
+# it was: the item's file goes from the queue; each log gets the item only
+# while it still holds what the record says it held, so one written before a
+# cut is not written twice; the item's counts are cleared; and the record
+# goes last.
 # A done item goes to queue.done and is logged as the drain's D4 logs it; a
 # parked one goes to notes/parked.md with the reason.
 _run_item_end_finish() {
@@ -1682,14 +1708,14 @@ _run_item_end_finish() {
     if [ "$how" = "done" ]; then
         [ "$(_run_lines "$QDIR/queue.done")" != "$n_done" ] \
             || cs_append_inside "$QDIR/queue.done" printf '%s\n' "$text" || true
-        [ "$(_run_lines "$QDIR/notifications.jsonl")" != "$n_inbox" ] \
+        [ "$(_run_inbox_events task_done "$text")" != "$n_inbox" ] \
             || _inbox_append --arg ts "$(date +%s)" --arg task "$text" \
                 '{ts: ($ts|tonumber), event: "task_done", task: $task}'
     else
-        [ "$(_run_lines "$RUN_NOTES/parked.md")" != "$n_parked" ] \
+        [ "$(_run_parked_entries "$text" "$why")" != "$n_parked" ] \
             || { cs_mkdir_inside "$RUN_NOTES" \
                 && cs_append_inside "$RUN_NOTES/parked.md" printf -- '- %s\n  Parked by the run: %s.\n' "$text" "$why"; } || true
-        [ "$(_run_lines "$QDIR/notifications.jsonl")" != "$n_inbox" ] \
+        [ "$(_run_inbox_events unattended_item_parked "$text")" != "$n_inbox" ] \
             || _inbox_append --arg ts "$(date +%s)" --arg task "$text" --arg r "$why" \
                 '{ts: ($ts|tonumber), event: "unattended_item_parked", task: $task, reason: $r}'
     fi
