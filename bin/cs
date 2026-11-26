@@ -11618,7 +11618,9 @@ _unattended_rails_on() {  # name
 # The rails of session <name>'s run, added to _CS_CLAUDE_ARGS
 # (_claude_launch_args), with Claude Code's Stop-block cap raised in the
 # environment, while the rails are on. --disallowedTools takes every word up to
-# the next option, so an option always follows it. A rail file that is gone,
+# the next option, so an option always follows it. It removes AskUserQuestion,
+# which nobody is here to answer, and Monitor, which runs a command through
+# the sandbox decision Bash meets (the guard holds it to the Bash rules too). A rail file that is gone,
 # or a guard that is not executable, stops the launch: claude would start in
 # bypassPermissions with no guard.
 _unattended_add_rails() {  # name
@@ -11634,7 +11636,7 @@ _unattended_add_rails() {  # name
         || error "$1: the unattended run is $state, and its guard $HOOKS_DEPLOY_DIR/unattended-guard.sh is not executable, so claude would start without the run's rails. Restore it, or write parked into $run/state to end the run, then reopen."
     _unattended_write_excluded "$1" "$state"
     _CS_CLAUDE_ARGS+=(--permission-mode bypassPermissions --settings "$run/settings.json" --strict-mcp-config
-        --disallowedTools AskUserQuestion --append-system-prompt-file "$HOOKS_DEPLOY_DIR/unattended-policy.md")
+        --disallowedTools AskUserQuestion Monitor --append-system-prompt-file "$HOOKS_DEPLOY_DIR/unattended-policy.md")
     export CLAUDE_CODE_STOP_HOOK_BLOCK_CAP=50
 }
 
@@ -11908,7 +11910,8 @@ EOF
 
 # Write run/settings.json from run/brief.md, whose ## Sandbox items the
 # launch has checked (_unattended_launch_precheck): the guard on PreToolUse
-# for the tools that write (Bash, Write, Edit, NotebookEdit), on every
+# for the tools that write or run a command (Bash, Monitor, Write, Edit,
+# NotebookEdit), on every
 # PermissionRequest and on every PostToolUse, each told its role, the run
 # folder and the session directory;
 # and the sandbox, which keeps the run's shell off GitHub and every host
@@ -11942,7 +11945,7 @@ EOF
             [{matcher: $matcher, hooks: [{type: "command", command: $command, timeout: $timeout}]}];
         {
             hooks: {
-                PreToolUse: hook("Bash|Write|Edit|NotebookEdit"; $pre; 10),
+                PreToolUse: hook("Bash|Monitor|Write|Edit|NotebookEdit"; $pre; 10),
                 PermissionRequest: hook(""; $perm; 10),
                 PostToolUse: hook(""; $post; 5)
             },
