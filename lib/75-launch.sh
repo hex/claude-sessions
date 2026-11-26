@@ -1246,7 +1246,9 @@ _claude_launch_args() {  # session_name, launch_prompt, site arguments...
                 for arg in "$@"; do
                     [ "$arg" != --resume ] || fresh=""
                 done
-                [ -z "$fresh" ] || prompt=$(_unattended_fresh_prompt "$name")
+                if [ -n "$fresh" ] && { ! prompt=$(_unattended_fresh_prompt "$name") || [ -z "$prompt" ]; }; then
+                    error "$name: cs could not read the unattended run's queue in $SESSIONS_ROOT/$name/.cs, so it cannot give the fresh start the prompt that starts the run's work. Fix it, then reopen."
+                fi
             fi
             ;;
     esac

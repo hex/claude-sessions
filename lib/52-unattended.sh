@@ -547,11 +547,11 @@ _unattended_spawn_precheck() {  # name
 # progress done (queue.current, the first queued task), so the prompt names
 # it through cs -queue list and the run works it, and each item, once. In
 # any other state, or with no state on record, which the Stop hook reads as
-# idle, it points at the brief.
+# idle, it points at the brief. Fails when cs cannot find the session's
+# queue folder, which the open has checked before.
 _unattended_fresh_prompt() {  # name
     local qdir state="" brief="Your brief is .cs/brief.md: read it first."
-    qdir=$(cs_private_dir "$SESSIONS_ROOT/$1/.cs") \
-        || error "$1: the unattended run's queue is in encrypted storage that is not mounted ($SESSIONS_ROOT/$1/.cs/private), so cs cannot tell which task the run is on. Mount it, then reopen."
+    qdir=$(cs_private_dir "$SESSIONS_ROOT/$1/.cs") || return 1
     [ ! -f "$qdir/queue.state" ] || state=$(tr -d '[:space:]' < "$qdir/queue.state")
     case "$state" in
         armed) printf '%s
