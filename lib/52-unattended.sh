@@ -182,9 +182,10 @@ _unattended_claude_platform() {
 # disableAllHooks false outranks theirs (read from the 2.1.332 bundle).
 _unattended_refuse_project_settings() {  # name, state
     local wt="$SESSIONS_ROOT/$1" common root file label
-    common=$(_git_path_abs "$wt" --git-common-dir) \
-        && root=$(cd -- "$common/.." 2>/dev/null && pwd -P) \
-        || error "$1: the unattended run is $2, and cs could not find the repository root of $wt, where Claude Code may keep the worktree's local settings, so cs cannot tell whether they turn off the bypassPermissions mode the run needs. Fix the checkout, then reopen."
+    if ! common=$(_git_path_abs "$wt" --git-common-dir) \
+        || ! root=$(cd -- "$common/.." 2>/dev/null && pwd -P); then
+        error "$1: the unattended run is $2, and cs could not find the repository root of $wt, where Claude Code may keep the worktree's local settings, so cs cannot tell whether they turn off the bypassPermissions mode the run needs. Fix the checkout, then reopen."
+    fi
     for file in "$wt/.claude/settings.json" "$wt/.claude/settings.local.json" "$root/.claude/settings.local.json"; do
         [ -e "$file" ] || [ -L "$file" ] || continue
         label="local settings file"

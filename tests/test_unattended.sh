@@ -989,7 +989,8 @@ test_a_fresh_start_of_a_going_run_starts_with_a_prompt() {
     assert_eq "$(_rails)<--name><base+feat><--session-id><$(_bound_conversation)>$(_armed_kick)" "$line" \
         "a fresh start with no color takes the armed kick" || return 1
     printf 'draining\n' > "$qdir/queue.state"
-    ls "$qdir/queue" | head -1 > "$qdir/queue.current"
+    for line in "$qdir/queue"/*; do break; done
+    printf '%s\n' "${line##*/}" > "$qdir/queue.current"
     : > "$TEST_TMPDIR/claude-args"
     "$CS_BIN" base@feat <<< "n" > /dev/null 2>&1 || { echo "  the fresh start while draining failed"; return 1; }
     line=$(cat "$TEST_TMPDIR/claude-args")
