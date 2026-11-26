@@ -2441,8 +2441,7 @@ _run_checks_start() {  # head
         _run_set verify/pid "$(cd -- "$SESSION_DIR" && _run_detached perl -e 'use POSIX qw(setsid); setsid(); my $rec = shift; if (open(my $f, ">", $rec)) { print $f "$$\n"; close $f } exec @ARGV or exit 127' \
             -- "$RUN_VERIFY/pid" bash "$hook_dir/unattended-check.sh" "$RUN_VERIFY" "$RUN_CHECKS" "$QDIR/wake/checks-$nonce")"
         _run_kill_point check-run-recorded
-        _run_set verify/timer "$(_run_detached perl -e 'use POSIX qw(setsid); setsid(); sleep $ARGV[0]; open(my $wake, ">", $ARGV[1]) or exit 1; close $wake' \
-            -- "$((total + grace))" "$QDIR/wake/checks-$nonce-late")"
+        _run_round_timer_start "$((total + grace))"
         _run_kill_point checks-started
         return 0
     fi
@@ -2451,24 +2450,36 @@ _run_checks_start() {  # head
     done < "$RUN_VERIFY/commands"
 }
 
+# Start the deadline timer of the round on record, which writes the round's
+# late wake <secs> from now, out of this hook's process tree as the check
+# run is (_run_detached), and record its process in verify/timer.
+_run_round_timer_start() {  # secs
+    _run_set verify/timer "$(_run_detached perl -e 'use POSIX qw(setsid); setsid(); sleep $ARGV[0]; open(my $wake, ">", $ARGV[1]) or exit 1; close $wake' \
+        -- "$1" "$QDIR/wake/checks-$RUN_NONCE-late")"
+}
+
+# True while the deadline timer of the round on record is going: the process
+# verify/timer names, left in RUN_TIMER_PID, still carries the round's late
+# wake, as a pid can be reused, read from the whole command line (ps -ww).
+_run_round_timer_alive() {
+    RUN_TIMER_PID=""
+    [ -n "$RUN_NONCE" ] || return 1
+    [ ! -f "$RUN_VERIFY/timer" ] || IFS= read -r RUN_TIMER_PID < "$RUN_VERIFY/timer" || true
+    case "$RUN_TIMER_PID" in ''|*[!0-9]*) RUN_TIMER_PID=""; return 1 ;; esac
+    case "$(ps -ww -o command= -p "$RUN_TIMER_PID" 2>/dev/null || true)" in
+        *"checks-$RUN_NONCE-late"*) return 0 ;;
+    esac
+    return 1
+}
+
 # End the round on record: its check run and its timer stopped, the timer
-# only while its process still carries the round's late wake, as a pid can
-# be reused, read from the whole command line (ps -ww), and its wake files
+# only while it is the round's (_run_round_timer_alive), and its wake files
 # removed, so nothing of a round wakes the session once a new round, a
 # failed round or the end of the run is past it.
 _run_round_close() {
-    local timer=""
     _run_round_load
     _run_check_stop
-    [ ! -f "$RUN_VERIFY/timer" ] || IFS= read -r timer < "$RUN_VERIFY/timer" || true
-    case "$timer" in
-        ''|*[!0-9]*) ;;
-        *)
-            case "$(ps -ww -o command= -p "$timer" 2>/dev/null || true)" in
-                *"checks-$RUN_NONCE-late"*) [ -z "$RUN_NONCE" ] || kill -TERM "$timer" 2>/dev/null || true ;;
-            esac
-            ;;
-    esac
+    ! _run_round_timer_alive || kill -TERM "$RUN_TIMER_PID" 2>/dev/null || true
     rm -f "$RUN_VERIFY/timer"
     [ -z "$RUN_NONCE" ] || rm -f "$QDIR/wake/checks-$RUN_NONCE" "$QDIR/wake/checks-$RUN_NONCE-late"
 }
@@ -2588,7 +2599,7 @@ EOF
 
 # The `Stop while verifying` table, top to bottom.
 _run_verifying() {
-    local trip head word status asked started rotations
+    local trip head word status asked started rotations now deadline
     _run_round_load
     mkdir -p "$RUN_VERIFY" 2>/dev/null || true
     # A failed round a hook was cut off in is finished before anything else
@@ -2654,23 +2665,30 @@ _run_verifying() {
     # wake to come, has its items failed, and its late wake is spent, so the
     # verdict decides the round now; otherwise the Stop is let through, and
     # the check run's wake brings the session back. A check run this Stop
-    # started is not judged here: it may not be up yet.
+    # started is not judged here: it may not be up yet. A Stop let through
+    # first makes sure the round's deadline timer is going, for the time left
+    # to the deadline: a hook cut off between the check run's start and the
+    # timer's leaves none, and a check run killed outright after that would
+    # wake nobody.
     if _run_checks_pending "$head"; then
         started=""
         if [ ! -s "$RUN_VERIFY/pid" ]; then
             _run_checks_start "$head"
             started=1
         fi
+        now=$(date +%s)
+        deadline=$(_run_get verify/deadline)
         if ! _run_checks_pending "$head"; then
             :
         elif [ -z "$started" ] && ! _run_check_alive; then
             _run_round_fill "$RUN_NONCE" "$head" "the check script died before this item"
             _run_round_claim "$RUN_NONCE" || true
-        elif [ "$(date +%s)" -ge "$(_run_get verify/deadline)" ]; then
+        elif [ "$now" -ge "$deadline" ]; then
             _run_check_stop
             _run_round_fill "$RUN_NONCE" "$head" "timed out"
             _run_round_claim "$RUN_NONCE" || true
         else
+            [ -n "$started" ] || _run_round_timer_alive || _run_round_timer_start "$((deadline - now))"
             jq -nc --arg m "cs unattended run: the checks at $head are still running; their end wakes this session." \
                 '{decision:"approve", systemMessage:$m}'
             RUN_STOP_ENDED=1
