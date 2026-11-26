@@ -756,8 +756,8 @@ EOF
 # port from the user's settings when no higher tier sets one, which the
 # run's --settings file cannot unset; and it reads the user's
 # filesystem.disabled. So the user's settings setting any of them stop the
-# open, naming the file and the key. An empty list, or
-# filesystem.disabled false, does not.
+# open, naming the file and the key, and so do sandbox settings cs cannot
+# read. An empty list, or filesystem.disabled false, does not.
 test_launch_refuses_user_settings_that_widen_the_sandbox() {
     local out err settings body key rails line
     _deploy_rail_files
@@ -783,6 +783,10 @@ sandbox.network.socksProxyPort|{"sandbox": {"network": {"socksProxyPort": 1080}}
 sandbox.filesystem.disabled|{"sandbox": {"filesystem": {"disabled": true}}}
 EOF
     assert_eq "" "$(cat "$TEST_TMPDIR/claude-args" 2>/dev/null)" "claude never starts under any of them" || return 1
+    printf '%s\n' '{"sandbox": {"network": "on"}}' > "$settings"
+    err=$("$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on under a network that is not an object"; return 1; }
+    assert_eq "Error: base@feat: the unattended run is running, and Claude Code's settings file $settings holds sandbox settings cs cannot read, so cs cannot tell whether they weaken the run's sandbox. Fix the file, then reopen." \
+        "$(printf '%s\n' "$err" | tail -1)" "sandbox settings cs cannot read" || return 1
     printf '%s\n' '{"sandbox": {"network": {"allowedDomains": [], "allowUnixSockets": []}, "filesystem": {"allowWrite": [], "disabled": false}}}' > "$settings"
     "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 || { echo "  the open failed under empty lists"; return 1; }
     rails=$(_rails)
