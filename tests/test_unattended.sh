@@ -853,6 +853,31 @@ test_every_start_of_a_going_run_carries_the_rails() {
     assert_eq "<cap=><--name><base+feat><--resume><$(_bound_conversation)>$(_color_prompt)" "$line" "an ended run adds nothing" || return 1
 }
 
+# Claude Code switches a fresh start in bypassPermissions to auto mode when
+# it has no prompt, and skips the switch when it starts with one or
+# resumes (bundle read), so every fresh start of a going run passes one:
+# the kick, the session's color, or, when the launch has neither, the
+# goal's queue item. A session with no color (its state, which the run's
+# shell can write, holds none) declined a resume.
+test_a_fresh_start_of_a_going_run_starts_with_a_prompt() {
+    local out state line
+    _deploy_rail_files
+    _claude_records_its_args
+    out=$(_start_run) || { echo "  $out"; return 1; }
+    state="$(WT)/.cs/local/state"
+    grep -v '^claude_session_color:' "$state" > "$TEST_TMPDIR/state" && cat "$TEST_TMPDIR/state" > "$state"
+    : > "$TEST_TMPDIR/claude-args"
+    "$CS_BIN" base@feat <<< "n" > /dev/null 2>&1 || { echo "  the fresh start failed"; return 1; }
+    line=$(cat "$TEST_TMPDIR/claude-args")
+    assert_eq "$(_rails)<--name><base+feat><--session-id><$(_bound_conversation)><Work the goal in .cs/brief.md until every item under its ## Done when holds.>" "$line" \
+        "the fresh start ends with the goal's item" || return 1
+    printf 'done\n' > "$(RUN)/state"
+    : > "$TEST_TMPDIR/claude-args"
+    "$CS_BIN" base@feat <<< "n" > /dev/null 2>&1 || { echo "  the fresh start after the run failed"; return 1; }
+    line=$(cat "$TEST_TMPDIR/claude-args")
+    assert_eq "<cap=><--name><base+feat><--session-id><$(_bound_conversation)>" "$line" "an ended run's fresh start takes no prompt" || return 1
+}
+
 # The rails follow the name the session is opened by, never a name the run
 # can write: a session_name in .cs/local/state, which the run's shell can
 # edit, does not take them off the fresh conversation a declined resume
@@ -2230,6 +2255,7 @@ run_test test_launch_refuses_user_settings_that_widen_the_sandbox
 run_test test_launch_refuses_settings_that_turn_bypass_off
 run_test test_every_start_of_a_going_run_carries_the_rails
 run_test test_a_fresh_start_keeps_the_rails_whatever_the_local_state_names
+run_test test_a_fresh_start_of_a_going_run_starts_with_a_prompt
 run_test test_a_going_run_missing_a_rail_file_does_not_start
 run_test test_an_unattended_seed_waits_for_the_guard_and_the_policy
 run_test test_launch_refuses_a_seed_whose_sandbox_folder_cs_spawn_refuses
