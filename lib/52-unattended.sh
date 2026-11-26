@@ -168,7 +168,9 @@ _unattended_claude_platform() {
 # false of the --settings file (the user's own is overridden by it) and lets
 # a command that asks for dangerouslyDisableSandbox leave the sandbox; a
 # managed file that sets sandbox.enabled to false, which overrides the
-# --settings file's true; and a managed file whose sandbox.enabledPlatforms is not a list naming this
+# --settings file's true; one that sets sandbox.failIfUnavailable to false,
+# which overrides its true and lets claude start unsandboxed where the
+# sandbox cannot run; and a managed file whose sandbox.enabledPlatforms is not a list naming this
 # platform. Claude Code reads that key from the managed tier alone, so
 # neither the --settings file nor the user's can set it, and turns the
 # sandbox off on a platform it leaves out, failIfUnavailable notwithstanding
@@ -209,6 +211,10 @@ _unattended_write_excluded() {  # name, state
         if [ "$file" != "$user" ] \
             && jq -e -s '(.[0] // {}).sandbox.enabled == false' "$file" > /dev/null 2>&1; then
             error "$1: the unattended run is $2, and Claude Code's managed settings file $file sets sandbox.enabled to false, which overrides the run's settings and turns the sandbox off. Remove it, then reopen."
+        fi
+        if [ "$file" != "$user" ] \
+            && jq -e -s '(.[0] // {}).sandbox.failIfUnavailable == false' "$file" > /dev/null 2>&1; then
+            error "$1: the unattended run is $2, and Claude Code's managed settings file $file sets sandbox.failIfUnavailable to false, which overrides the run's settings and lets claude start without the sandbox where it cannot run. Remove it, then reopen."
         fi
         if [ "$file" != "$user" ] \
             && ! jq -e -s --arg platform "$platform" '(.[0] // {}).sandbox.enabledPlatforms
