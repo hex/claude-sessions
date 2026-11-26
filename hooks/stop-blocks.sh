@@ -536,22 +536,25 @@ RUN_NOTES="$QDIR/unattended/notes"
 # True while a verify round's check run is going: the pid in verify/pid,
 # left in RUN_CHECK_PID, is still unattended-check.sh run for this run's
 # verify folder, which a reused pid, another run's check script among them,
-# is not. ps -ww prints the whole command line, which is otherwise cut at a
-# width on some systems.
-_run_check_alive() {
+# is not. With <nonce>, only the check run of that round counts, told by the
+# results folder it was started with: verify/pid can hold a later round's by
+# the time a round's own wake reads it. ps -ww prints the whole command line,
+# which is otherwise cut at a width on some systems.
+_run_check_alive() {  # [nonce]
     RUN_CHECK_PID=""
     [ ! -f "$RUN_VERIFY/pid" ] || IFS= read -r RUN_CHECK_PID < "$RUN_VERIFY/pid" || true
     case "$RUN_CHECK_PID" in ''|*[!0-9]*) RUN_CHECK_PID=""; return 1 ;; esac
     case "$(ps -ww -o command= -p "$RUN_CHECK_PID" 2>/dev/null || true)" in
-        *"unattended-check.sh $RUN_VERIFY "*) return 0 ;;
+        *"unattended-check.sh $RUN_VERIFY $RUN_VERIFY/checks/${1:-}"*) return 0 ;;
     esac
     return 1
 }
 
 # Stop a verify round's check run, its process group with it, while it is
-# going. Here, above the wake branch that calls it as V4 does.
-_run_check_stop() {
-    ! _run_check_alive || kill -TERM -- "-$RUN_CHECK_PID" 2>/dev/null || true
+# going: the round of <nonce>'s alone when one is named. Here, above the wake
+# branch that calls it as V4 does.
+_run_check_stop() {  # [nonce]
+    ! _run_check_alive "${1:-}" || kill -TERM -- "-$RUN_CHECK_PID" 2>/dev/null || true
 }
 
 # Claim the one wake of the round of <nonce>: true for the first caller, by
@@ -1010,7 +1013,7 @@ fi
 # its nonce, and only the first of the round's two wakes is delivered, which
 # claims the round before anything else (_run_round_claim); anything else is
 # stale and wakes nobody (C2). C1 stops
-# a check run still going on the late wake, gives each command item with no
+# its round's check run still going on the late wake, gives each command item with no
 # result at the round's sha a failed one, and wakes the conversation, whose
 # Stop then takes the verifying table.
 #
@@ -1035,7 +1038,7 @@ if [ "$HOOK_EVENT" = "FileChanged" ] && [ "${FC_PATH%/wake/checks-*}" != "$FC_PA
         exit 0
     fi
     _run_round_claim "$_check_nonce" || exit 0
-    [ "$_check_why" != "timed out" ] || _run_check_stop
+    [ "$_check_why" != "timed out" ] || _run_check_stop "$_check_nonce"
     _run_round_fill "$_check_nonce" "$_round_sha" "$_check_why"
     printf '%s\n' "cs unattended run: the checks finished; end your turn." >&2
     exit 2
