@@ -2822,6 +2822,28 @@ test_run_end_mail_that_cannot_go_is_sent_at_the_next_stop() {
     assert_not_exists "$q/spawned-by" "spawned-by goes with the mail" || return 1
 }
 
+# Without timeout or gtimeout, an item past its timeout is stopped with its
+# process group, so a compound command leaves no child running.
+test_check_script_stops_an_items_children_without_timeout() {
+    _un_verifying "cg" '- the README says hello'
+    local verify bin tool child
+    verify="$(_un_run)/verify"
+    bin="$TEST_TMPDIR/no-timeout"
+    mkdir -p "$verify/checks/r1" "$bin"
+    for tool in bash perl mv sleep; do ln -s "$(command -v "$tool")" "$bin/$tool"; done
+    printf 'abc1234\n' > "$verify/sha"
+    printf '1\0371\037sleep 30 & echo $! > %s; wait\n' "$TEST_TMPDIR/child" > "$verify/commands"
+    ( cd -- "$CLAUDE_SESSION_DIR" && PATH="$bin" "$bin/bash" "$HOOKS_DIR/unattended-check.sh" "$verify" "$verify/checks/r1" "$TEST_TMPDIR/wake" ) || return 1
+    assert_eq "abc1234
+124
+timed out after 1s" "$(cat "$verify/checks/r1/1")" "the item times out" || return 1
+    child=$(cat "$TEST_TMPDIR/child")
+    case "$(ps -o stat= -p "$child" 2>/dev/null)" in
+        ''|Z*) ;;
+        *) kill "$child" 2>/dev/null; echo "  FAIL: the item's child $child outlived its timeout"; return 1 ;;
+    esac
+}
+
 # A run/state that does not read as one of the four states parks the run,
 # with its facts and the mail, as any end does.
 test_run_unreadable_state_reads_as_parked() {
@@ -2920,6 +2942,7 @@ run_test test_run_round_with_no_check_run_starts_one
 run_test test_run_item_timeout_counts_after_a_wh_call
 run_test test_run_end_stops_the_rounds_check_run_and_timer
 run_test test_check_script_writes_each_result_and_the_wake
+run_test test_check_script_stops_an_items_children_without_timeout
 run_test test_run_unreadable_state_reads_as_parked
 run_test test_run_end_mail_that_cannot_go_is_sent_at_the_next_stop
 run_test test_run_rotation_deadline_wakes_the_run
