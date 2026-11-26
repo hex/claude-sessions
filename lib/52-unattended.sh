@@ -176,6 +176,22 @@ _unattended_claude_platform() {
 # reads them (_unattended_refuse_switch says what each does).
 UNATTENDED_REFUSED_VARIABLES=(CLAUDE_CODE_SAFE_MODE CLAUDE_CODE_SIMPLE CLAUDE_CODE_SUBPROCESS_ENV_SCRUB)
 
+# The hosts run/settings.json's sandbox denies first: the run never pushes.
+UNATTENDED_DENIED_HOSTS='["github.com", "*.github.com"]'
+
+# jq definitions for _unattended_deny_joined_hosts: whether host pattern
+# $pattern covers $host, as a sandbox host pattern does (the host itself,
+# * for every host, *.<domain> for each host under <domain>), and the rules
+# of $joined as objects.
+UNATTENDED_HOST_RULES='
+    def covers($pattern; $host):
+        $pattern == $host or $pattern == "*"
+        or (($pattern | startswith("*.")) and ($host | endswith($pattern[1:])));
+    def joined:
+        [$joined | split("\n")[] | select(length > 0) | split("\t")
+         | {host: .[0], rule: .[1], file: .[2], label: .[3]}];
+'
+
 # Stop the open of session <name>'s run, whose state is <state>, over
 # Claude Code's switch <switch>, a variable or an option of its command
 # line, which <where> says where it is set and <fix> how to take it off. Read
@@ -331,11 +347,12 @@ _unattended_refuse_project_settings() {  # name, state
 # weakens the run's sandbox past run/settings.json
 # (_unattended_weakening_key) stops the launch too, naming the key, and so
 # does one that sets permissions.disableBypassPermissionsMode to disable,
-# which turns off the bypassPermissions mode the run starts in.
+# which turns off the bypassPermissions mode the run starts in. The hosts of
+# each file's WebFetch(domain:) allow rules go to _unattended_deny_joined_hosts.
 # Written at each start, so the list follows the settings claude starts
 # with.
 _unattended_write_excluded() {  # name, state
-    local run managed user file got entries="" platform tier key label
+    local run managed user file got entries="" platform tier key label joined=""
     run=$(_unattended_run_dir "$1")
     managed=$(_unattended_managed_dir)
     user="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
@@ -401,13 +418,50 @@ _unattended_write_excluded() {  # name, state
         elif [ -n "$key" ]; then
             error "$1: the unattended run is $2, and Claude Code's settings file $file sets $key, which Claude Code applies beside the run's settings and so weakens its sandbox. Remove it, then reopen."
         fi
+        joined="$joined$(jq -r -s --arg file "$file" --arg label "$label" '((.[0] // {}).permissions.allow // []) | .[] | strings
+            | . as $rule | capture("^\\s*WebFetch\\s*\\(\\s*domain:(?<host>[^)]*[^)\\s])\\s*\\)\\s*$")
+            | "\(.host)\t\($rule)\t\($file)\t\($label)"' "$file" 2>/dev/null)
+" || error "$1: the unattended run is $2, and cs could not read the WebFetch rules of Claude Code's $label $file, so it cannot tell which hosts they join to the run's sandbox. Fix the file, then reopen."
         entries="$entries$got
 "
     done
+    _unattended_deny_joined_hosts "$1" "$2" "$joined"
     entries=$(printf '%s' "$entries" | awk 'NF && !seen[$1 " " $2]++' | LC_ALL=C sort)
     cs_write_atomic "$run/excluded" printf '%s' "${entries:+$entries
 }" \
         || error "$1: could not write $run/excluded, the commands the run's guard keeps in the sandbox, so its guard would deny every command. Fix it, then reopen."
+}
+
+# Write into run/settings.json's sandbox.network.deniedDomains, after
+# UNATTENDED_DENIED_HOSTS, the hosts of the WebFetch(domain:<host>) allow
+# rules <joined> lists, one "<host>\t<rule>\t<file>\t<label>" line each,
+# from the user's settings and the managed tier. Claude Code joins those
+# hosts to the sandbox's under strictAllowlist and blocks the hosts of
+# deniedDomains whatever the allowed list says, a list the WebFetch tool
+# does not read (read from the 2.1.332 bundle), so the run's commands stay
+# off them while the WebFetch tool reaches them. A host the brief's own
+# hosts cover is left out; a rule whose host covers one of the brief's stops
+# the open of session <name>'s run, whose state is <state>, as denying it
+# would deny the brief's host. Written at each start, so the list follows
+# the settings claude starts with.
+_unattended_deny_joined_hosts() {  # name, state, joined
+    local settings conflict label file rule host
+    settings="$(_unattended_run_dir "$1")/settings.json"
+    conflict=$(jq -r --arg joined "$3" "$UNATTENDED_HOST_RULES"'
+        .sandbox.network.allowedDomains as $brief
+        | first(joined[] | . as $r | first($brief[] | select(covers($r.host; .))) as $host
+            | select(any($brief[]; covers(.; $r.host)) | not)
+            | "\($r.label)\t\($r.file)\t\($r.rule)\t\($host)")' "$settings") \
+        || error "$1: the unattended run is $2, and cs could not read its settings $settings to deny the hosts Claude Code's settings join to its sandbox. Restore it, or write parked into $(_unattended_run_dir "$1")/state to end the run, then reopen."
+    if [ -n "$conflict" ]; then
+        IFS=$'\t' read -r label file rule host <<< "$conflict"
+        error "$1: the unattended run is $2, and Claude Code's $label $file sets permissions.allow to a list holding $rule, which joins the run's sandbox hosts and covers $host, a host of the run's brief, so cs cannot deny it without denying that host. Remove it, then reopen."
+    fi
+    cs_write_atomic "$settings" jq --arg joined "$3" --argjson github "$UNATTENDED_DENIED_HOSTS" "$UNATTENDED_HOST_RULES"'
+        .sandbox.network.allowedDomains as $brief
+        | .sandbox.network.deniedDomains = $github
+            + ([joined[].host | select(. as $h | any($brief[]; covers(.; $h)) | not)] | unique)' "$settings" \
+        || error "$1: could not write $settings, the run's settings, with the hosts Claude Code's settings join to its sandbox. Fix it, then reopen."
 }
 
 # The first key of Claude Code's settings file <file>, of the managed tier,
@@ -769,7 +823,7 @@ EOF
         --arg perm "$(_sq "$guard") perm $(_sq "$1") $(_sq "$2")" \
         --arg post "$(_sq "$guard") post $(_sq "$1") $(_sq "$2")" \
         --arg skill "$(_sq "$guard") skill $(_sq "$1") $(_sq "$2")" \
-        --arg hosts "$hosts" --arg folders "$folders" '
+        --arg hosts "$hosts" --arg folders "$folders" --argjson github "$UNATTENDED_DENIED_HOSTS" '
         def lines: split("\n") | map(select(length > 0));
         def hook($matcher; $command; $timeout):
             [{matcher: $matcher, hooks: [{type: "command", command: $command, timeout: $timeout}]}];
@@ -796,7 +850,7 @@ EOF
                 network: {
                     strictAllowlist: true,
                     allowedDomains: ($hosts | lines),
-                    deniedDomains: ["github.com", "*.github.com"],
+                    deniedDomains: $github,
                     allowAllUnixSockets: false,
                     allowLocalBinding: false
                 },
