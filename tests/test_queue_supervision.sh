@@ -4200,7 +4200,7 @@ test_check_script_stopped_from_outside_kills_an_item_that_ignores_term() {
             -- "$bin/bash" "$HOOKS_DIR/unattended-check.sh" "$verify" "$verify/checks/r1" "$TEST_TMPDIR/wake" ) \
             > /dev/null 2>&1 < /dev/null &
         pid=$!
-        wait_until test -s "$TEST_TMPDIR/item"
+        wait_until test -s "$TEST_TMPDIR/item" || { kill -KILL -- "-$pid" 2>/dev/null; echo "  FAIL: the item did not start"; return 1; }
         item=$(cat "$TEST_TMPDIR/item")
         kill -TERM -- "-$pid"
         rc=0
