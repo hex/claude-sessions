@@ -2558,16 +2558,17 @@ timed out after 1s" "$(cat "$verify/checks/4")" "an item past its timeout is sto
 # A run/state that does not read as one of the four states parks the run,
 # with its facts and the mail, as any end does.
 test_run_unreadable_state_reads_as_parked() {
-    local v run out
+    local v run out mails
     for v in bogus empty; do
         _un_session "ur$v"
         run=$(_un_run)
         _un_start "item one" || return 1
+        mails=$(_un_mail_count)
         if [ "$v" = empty ]; then : > "$run/state"; else printf '%s\n' "$v" > "$run/state"; fi
         out=$(_un_stop) || return 1
         assert_eq "parked" "$(cat "$run/state")" "$v: the run is parked" || return 1
         assert_output_contains "$out" "cs unattended run: the run is parked: $run/state could not be read as running, verifying, done or parked" "$v: the block says why" || return 1
-        assert_eq "1" "$(_un_mail_count)" "$v: boss is mailed" || return 1
+        assert_eq "$((mails + 1))" "$(_un_mail_count)" "$v: boss is mailed" || return 1
         assert_file_contains "$run/facts.md" "^Outcome: parked" "$v: facts.md is written" || return 1
     done
 }
