@@ -1497,6 +1497,33 @@ _run_end() {  # outcome, why
     _stop_block "cs unattended run: the run is $1: $2. $facts${spawner:+ and mailed $spawner}. Write $RUN_NOTES/report.md now: the decisions that cannot be undone, each parked item with the one action that unblocks it, and what is left. Then end your turn."
 }
 
+# U6: count a Stop that ended its item's turn without the done line, and park
+# what makes no progress. Every such Stop counts on the item; one whose turn
+# made no progress (_run_progress) counts as a stall on the item and on the
+# run's count across items, and one that did starts both again. The run's
+# count parks the run, ahead of the item's; RUN_ITEM_STALLS stalls or
+# RUN_ITEM_STOPS Stops park the item, the second stopping a model that polls
+# for ever. Otherwise the item is handed back.
+_run_count_stop() {
+    local stops stalls=0 blocks=0
+    stops=$(( $(_run_get item-stops) + 1 ))
+    if [ "$RUN_PROGRESS" != 1 ]; then
+        stalls=$(( $(_run_get stalls) + 1 ))
+        blocks=$(( $(_run_get blocks) + 1 ))
+    fi
+    _run_set item-stops "$stops"
+    _run_set stalls "$stalls"
+    _run_set blocks "$blocks"
+    [ "$blocks" -lt "$RUN_BLOCKS" ] || _run_end parked "$blocks Stops in a row made no progress"
+    if [ "$stalls" -ge "$RUN_ITEM_STALLS" ]; then
+        _run_park_item "$stalls Stops in a row made no progress on it"
+    elif [ "$stops" -ge "$RUN_ITEM_STOPS" ]; then
+        _run_park_item "$stops Stops on it without the done line"
+    else
+        _stop_block "cs unattended run: the turn ended without $QDONE_LINE, so this item is not done. Keep working on it; decide, do not ask. $QDONE_HINT $QFAIL_HINT"
+    fi
+}
+
 # U5: the block that rotates the conversation with the item in progress
 # unfinished, which the handoff names as the one to continue.
 _run_rotation_reason() {
@@ -1545,8 +1572,7 @@ _run_running() {
                     _rotation_begin "$(_run_rotation_reason)" || true
                 fi
             fi
-            [ -n "$item_ended" ] \
-                || _stop_block "cs unattended run: the turn ended without $QDONE_LINE, so this item is not done. Keep working on it; decide, do not ask. $QDONE_HINT $QFAIL_HINT"
+            [ -n "$item_ended" ] || _run_count_stop
         fi
     fi
     _run_next
