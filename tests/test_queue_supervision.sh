@@ -1938,4 +1938,114 @@ run_test test_deadline_wake_on_a_queue_no_longer_draining_wakes_nobody
 run_test test_stale_deadline_wake_does_nothing
 run_test test_cwd_change_keeps_the_wake_folder_watched
 run_test test_session_start_makes_and_watches_the_wake_folder
+# --- Unattended run -------------------------------------------------------------
+# An unattended run is a drain the Stop hook takes over while run/state, at
+# $CS_SESSIONS_ROOT/.unattended/<name>/, records the run going. The session is
+# a feature worktree that boss spawned, a git repo the run commits to. A Stop
+# is the input Claude Code sent a run's main agent, captured under
+# bypassPermissions (tests/fixtures/unattended/stop.json), with the test's
+# session directory written in; a tool call is the guard's PostToolUse count,
+# fed the captured PostToolUse input as Claude Code runs it.
+UN_ID=$(jq -r '.session_id' "$SCRIPT_DIR/fixtures/unattended/stop.json")
+
+_un_run() { printf '%s' "$CS_SESSIONS_ROOT/.unattended/$CLAUDE_SESSION_NAME"; }
+
+_un_git() { git -C "$CLAUDE_SESSION_DIR" -c user.name=alice -c user.email=alice@example.com "$@"; }
+
+# A brief whose ## Done when holds the given items, one per line.
+_un_brief() {  # done-when lines...
+    local run
+    run=$(_un_run)
+    {
+        printf '%s\n' '# feature' '' '## Goal' 'Say hello in the README.' '' '## Done when'
+        printf '%s\n' "$@"
+        printf '%s\n' '' '## Tasks' '- 7: tidy the README' '- 9: fix the flaky test'
+    } > "$run/brief.md"
+}
+
+# The feature session boss@<feature> with its run going: a repo with one
+# commit, run/ as the launch leaves it, and spawned-by naming boss.
+_un_session() {  # feature
+    local run
+    _rot_session "boss@$1"
+    unset CS_QUEUE_MAX_CTX CS_QUEUE_MAX_5H CS_QUEUE_MAX_FAILURES CS_UNATTENDED_CHECK_TIMEOUT CS_UNATTENDED_CHECK_GRACE
+    create_test_session boss > /dev/null
+    git -C "$CLAUDE_SESSION_DIR" init -q || return 1
+    printf '.cs/local/\n' > "$CLAUDE_SESSION_DIR/.gitignore"
+    printf 'hello\n' > "$CLAUDE_SESSION_DIR/README.md"
+    _un_git add .gitignore README.md && _un_git commit -qm "start" || return 1
+    run=$(_un_run)
+    mkdir -p "$run" "$CLAUDE_SESSION_META_DIR/local/unattended/notes"
+    _un_brief '- `true`' '- the README says hello'
+    _un_git rev-parse HEAD > "$run/start-sha"
+    printf 'running\n' > "$run/state"
+    printf 'boss\n' > "$CLAUDE_SESSION_META_DIR/local/spawned-by"
+}
+
+_un_stop() {  # [final message, default DELTA], [jq filter applied to the input]
+    jq -c --arg dir "$CLAUDE_SESSION_DIR" --arg m "${1:-DELTA}" \
+        ".cwd = \$dir | .last_assistant_message = \$m | ${2:-.}" \
+        "$SCRIPT_DIR/fixtures/unattended/stop.json" \
+        | PATH="$SCRIPT_DIR/../bin:$PATH" bash "$HOOKS_DIR/stop-blocks.sh"
+}
+
+# One tool call, counted by the guard as Claude Code runs it after the call.
+_un_tool() {
+    jq -c --arg dir "$CLAUDE_SESSION_DIR" '.cwd = $dir' "$SCRIPT_DIR/fixtures/unattended/post-tool-use.json" \
+        | bash "$HOOKS_DIR/unattended-guard.sh" post "$(_un_run)" "$CLAUDE_SESSION_DIR"
+}
+
+# The run's queue armed with the given items, and the first Stop, which hands
+# out the first of them.
+_un_start() {  # items...
+    _arm_queue "$@"
+    _un_stop > /dev/null
+}
+
+_un_current() {
+    local q="$CLAUDE_SESSION_META_DIR/local"
+    cat "$q/queue/$(cat "$q/queue.current")" 2>/dev/null
+}
+
+_un_mail_count() {
+    local f n=0
+    for f in "$CS_SESSIONS_ROOT/boss/.cs/local/mail/new"/*.json; do
+        [ -e "$f" ] || continue
+        n=$((n + 1))
+    done
+    printf '%s' "$n"
+}
+
+_un_mail_body() {
+    local f
+    for f in "$CS_SESSIONS_ROOT/boss/.cs/local/mail/new"/*.json; do
+        [ -e "$f" ] || continue
+        jq -r '.body' "$f"
+        return 0
+    done
+    return 1
+}
+
+# U2: the failure line parks the item it ends, and only that item: the next
+# one starts, the run goes on, and nobody is mailed.
+test_run_failure_parks_only_the_item() {
+    _un_session "u2"
+    local q="$CLAUDE_SESSION_META_DIR/local" run out
+    run=$(_un_run)
+    _un_start "item one" "item two" || return 1
+    out=$(_un_stop "could not finish it
+cs-task-failed") || return 1
+    assert_eq "block" "$(printf '%s' "$out" | jq -r '.decision')" "the Stop is blocked" || return 1
+    assert_output_contains "$out" "item two" "the next item is handed out" || return 1
+    assert_eq "1" "$(_qlen)" "the failed item left the queue" || return 1
+    assert_eq "item two" "$(_un_current)" "the next item is the current one" || return 1
+    assert_eq "parked	item one" "$(cat "$run/items")" "the item is recorded parked" || return 1
+    assert_file_contains "$q/unattended/notes/parked.md" "item one" "the item is written to parked.md" || return 1
+    assert_eq "running" "$(cat "$run/state")" "the run goes on" || return 1
+    assert_eq "draining" "$(cat "$q/queue.state")" "the queue drains on" || return 1
+    assert_file_exists "$q/spawned-by" "spawned-by stays" || return 1
+    assert_eq "0" "$(_un_mail_count)" "nobody is mailed" || return 1
+    assert_eq "item one" "$(_inbox | jq -r 'select(.event == "unattended_item_parked") | .task')" "the park is logged" || return 1
+}
+run_test test_run_failure_parks_only_the_item
 report_results
