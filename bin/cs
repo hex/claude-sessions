@@ -11586,6 +11586,8 @@ $spawner
 #                         matched against the whole command: a * stands for
 #                         text with no quote, $, backslash, ; & | < > ( ) or
 #                         line break, and every other character for itself.
+#                         A pattern that could admit a wh call holds none of
+#                         ; & | < > ` $( or a line break.
 #   ## Sandbox            one list item per host the run's shell may reach
 #                         (example.com, *.example.com) or folder outside the
 #                         worktree it may write (/path, ~/path).
