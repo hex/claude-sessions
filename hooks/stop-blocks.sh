@@ -419,6 +419,21 @@ QFAIL_HINT="If you cannot complete a task, put a line reading exactly $QFAIL_LIN
 #   item-rotations  rotations started on the current item
 #   blocks          no-progress Stops in a row, across items
 #   items           one line per item that ended: done or parked, a tab, its text
+#   verify-rounds   failed verify rounds (V9)
+#   verify/         the round at HEAD, while verifying:
+#     sha             the HEAD the round checks
+#     nonce           the round's check run, named in the wake files it ends with
+#     pid             the check run's process, the leader of its process group
+#     commands        the command items: number, timeout in seconds and command,
+#                     split by the unit separator, which unattended-check.sh runs
+#     checks/<n>      command item n's result, written by unattended-check.sh or,
+#                     for an item it left, by the wake: the sha, the exit code
+#                     and why it failed without one, one per line; <n>.log holds
+#                     its output
+#     verifier-asked  the HEAD the verifier was asked to verify
+#     blocks          "commit first" and "dispatch the verifier" blocks since the
+#                     run last moved to verifying
+#     woke            the nonce whose wake was delivered, so a round wakes once
 #   facts.md        the facts report, written at done or parked
 #   notes/          $CS_FILES/unattended/notes, the model's: this hook adds each
 #                   item it parks to parked.md, and the verifier writes verdict
@@ -427,6 +442,8 @@ RUN_ITEM_STALLS=3
 RUN_ITEM_STOPS=40
 RUN_BLOCKS=6
 RUN_ITEM_ROTATIONS=3
+RUN_VERIFY_BLOCKS=5
+RUN_VERIFY_ROUNDS=3
 # The line the model ends its final message with when an item is done. An
 # unattended run pops an item only on it: a turn that ends without it leaves
 # the item in progress.
@@ -438,6 +455,7 @@ QDONE_HINT=""
 # on. Read with no fork, as every Stop of every session asks. Anything there
 # but one of the four states reads as unreadable, which parks the run.
 RUN_DIR="${CS_SESSIONS_ROOT:-${HOME:-/nonexistent}/.claude-sessions}/.unattended/${CLAUDE_SESSION_NAME:-}"
+RUN_VERIFY="$RUN_DIR/verify"
 RUN_STATE=""
 if [ -n "${CLAUDE_SESSION_NAME:-}" ] && { [ -e "$RUN_DIR/state" ] || [ -L "$RUN_DIR/state" ]; }; then
     RUN_STATE=unreadable
@@ -1084,6 +1102,14 @@ _rotation_cleared() {
     return 1
 }
 
+# Sixteen hex digits, from /dev/urandom when it can be read.
+_new_nonce() {
+    local nonce
+    nonce=$(od -An -N8 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n')
+    [ "${#nonce}" -eq 16 ] || nonce=$(printf '%04x%04x%04x%04x' $((RANDOM % 65536)) $((RANDOM % 65536)) $((RANDOM % 65536)) $((RANDOM % 65536)))
+    printf '%s' "$nonce"
+}
+
 # Record a Stop about to pass on an armed handoff: that handoff's name in the
 # rotation file, which is how another conversation's Stop tells whether the
 # /clear loaded it, and, the first time, the deadline: a nonce in the
@@ -1103,8 +1129,7 @@ _rotation_record_pass() {
             || _rotation_write "$ROT_ID" "$ROT_NONCE" "$(_num_or "$ROT_STOPS" 0)" "$HANDOFF_ARMED"
         return
     fi
-    nonce=$(od -An -N8 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n')
-    [ "${#nonce}" -eq 16 ] || nonce=$(printf '%04x%04x%04x%04x' $((RANDOM % 65536)) $((RANDOM % 65536)) $((RANDOM % 65536)) $((RANDOM % 65536)))
+    nonce=$(_new_nonce)
     cs_mkdir_inside "$QDIR/wake" || return 1
     _rotation_write "$ROT_ID" "$nonce" "$(_num_or "$ROT_STOPS" 0)" "$HANDOFF_ARMED" || return 1
     ROT_NONCE="$nonce"
@@ -1358,13 +1383,20 @@ _run_pop() {
     _run_item_reset
 }
 
-# After an item ended: rotate before the next one at the mark (U9), park
+# After an item ended: with the queue empty, move to verifying and take its
+# table (U8); otherwise rotate before the next item at the mark (U9), park
 # the run at the context breaker, which only a conversation that cannot
 # rotate reaches (U10), and otherwise hand the next one out (U11). The next
 # item is the current one before a rotation starts, so the handoff names it.
 _run_next() {
     local first next="" remaining trip
     first=$(_qfirst "$QUEUE") || first=""
+    if [ -z "$first" ]; then
+        rm -f "$QCURRENT_FILE" "$RUN_VERIFY/blocks"
+        _run_set state verifying
+        RUN_STATE=verifying
+        _run_verifying
+    fi
     [ -z "$first" ] || next=$(cat "$first" 2>/dev/null || true)
     remaining=$(_qlen "$QUEUE")
     if _rotation_allowed; then
@@ -1413,7 +1445,7 @@ _run_done_items() {
 
 # The facts report: what the run's own files say, for _run_end to write.
 _run_facts() {  # outcome, why
-    local start head kind secs text n=0 result sha rc verdict="" task id state
+    local start head kind secs text n=0 result sha rc why verdict="" task id state
     start=$(tr -d '[:space:]' < "$RUN_DIR/start-sha" 2>/dev/null || true)
     head=$(git -C "$SESSION_DIR" rev-parse -q --verify HEAD 2>/dev/null || true)
     [ ! -f "$RUN_NOTES/verdict" ] || IFS= read -r verdict < "$RUN_NOTES/verdict" || true
@@ -1431,9 +1463,11 @@ _run_facts() {  # outcome, why
         if [ "$kind" = command ]; then
             n=$((n + 1))
             result="$RUN_DIR/verify/checks/$n"
-            sha=""; rc=""
-            [ ! -f "$result" ] || { IFS= read -r sha; IFS= read -r rc; } < "$result" 2>/dev/null || true
-            if [ -n "$sha" ]; then
+            sha=""; rc=""; why=""
+            [ ! -f "$result" ] || { IFS= read -r sha; IFS= read -r rc; IFS= read -r why; } < "$result" 2>/dev/null || true
+            if [ -n "$why" ]; then
+                printf -- '- command \140%s\140: %s at %s\n' "$text" "$why" "$sha"
+            elif [ -n "$sha" ]; then
                 printf -- '- command \140%s\140: exit %s at %s\n' "$text" "$rc" "$sha"
             else
                 printf -- '- command \140%s\140: not checked\n' "$text"
@@ -1578,6 +1612,264 @@ _run_running() {
     _run_next
 }
 
+# --- The verifying table ---------------------------------------------------------
+
+# True when <sha>, as a check or a verdict wrote it, names <head>: the full
+# sha or a prefix of at least 7 hex digits.
+_run_names_head() {  # sha, head
+    case "$1" in ''|*[!0-9a-f]*) return 1 ;; esac
+    [ "${#1}" -ge 7 ] && [ "${2#"$1"}" != "$2" ]
+}
+
+# Print PASS or FAIL when notes/verdict's first line is that word and a sha
+# naming <head>; return 1 for any other verdict, and for none.
+_run_verdict_at() {  # head
+    local word="" sha="" rest=""
+    [ -f "$RUN_NOTES/verdict" ] || return 1
+    { read -r word sha rest < "$RUN_NOTES/verdict" || [ -n "$word" ]; } 2>/dev/null || return 1
+    case "$word" in PASS|FAIL) ;; *) return 1 ;; esac
+    _run_names_head "$sha" "$1" || return 1
+    printf '%s' "$word"
+}
+
+# The command items, as verify/commands holds them for the check run: the
+# item's number, its timeout in seconds and the command, split by the unit
+# separator. The hook reads them from the brief, which the run never changes.
+_run_commands() {
+    local kind secs text n=0
+    while IFS=$'\037' read -r kind secs text; do
+        [ "$kind" = command ] || continue
+        n=$((n + 1))
+        printf '%s\037%s\037%s\n' "$n" "$secs" "$text"
+    done <<EOF
+$(_run_done_items)
+EOF
+}
+
+# Read command item <n>'s result into CHECK_SHA, CHECK_RC and CHECK_WHY,
+# each empty when the result is not there.
+_run_check_read() {  # n
+    CHECK_SHA=""; CHECK_RC=""; CHECK_WHY=""
+    [ -f "$RUN_VERIFY/checks/$1" ] || return 0
+    { IFS= read -r CHECK_SHA; IFS= read -r CHECK_RC; IFS= read -r CHECK_WHY; } < "$RUN_VERIFY/checks/$1" 2>/dev/null || true
+}
+
+# Write command item <n>'s result, as unattended-check.sh does.
+_run_check_write() {  # n, sha, exit code, why
+    cs_write_atomic "$RUN_VERIFY/checks/$1" printf '%s\n%s\n%s\n' "$2" "$3" "$4"
+}
+
+# True while a command item has no result at <head>: the check run is not over.
+_run_checks_pending() {  # head
+    local n secs cmd
+    while IFS=$'\037' read -r n secs cmd; do
+        [ -n "$n" ] || continue
+        _run_check_read "$n"
+        [ "$CHECK_SHA" = "$1" ] || return 0
+    done <<EOF
+$(_run_commands)
+EOF
+    return 1
+}
+
+# One gap per command item whose result at <head> is not exit 0.
+_run_check_gaps() {  # head
+    local n secs cmd
+    while IFS=$'\037' read -r n secs cmd; do
+        [ -n "$n" ] || continue
+        _run_check_read "$n"
+        [ "$CHECK_SHA" != "$1" ] || [ "$CHECK_RC" != 0 ] || continue
+        if [ -n "$CHECK_WHY" ]; then
+            printf 'the Done when check \140%s\140 %s at %s; make it pass\n' "$cmd" "$CHECK_WHY" "$1"
+        else
+            printf 'the Done when check \140%s\140 exited %s at %s; make it pass\n' "$cmd" "${CHECK_RC:-no code}" "$1"
+        fi
+    done <<EOF
+$(_run_commands)
+EOF
+}
+
+# Stop a round's check run: the process group of the pid in verify/pid, when
+# that process is still unattended-check.sh, which a reused pid is not.
+_run_check_stop() {
+    local pid
+    pid=$(_run_get verify/pid)
+    [ "$pid" != 0 ] || return 0
+    case "$(ps -o command= -p "$pid" 2>/dev/null || true)" in
+        *unattended-check.sh*) kill -TERM -- "-$pid" 2>/dev/null || true ;;
+    esac
+}
+
+# V4: start a round at <head>. The check run of a round before it is stopped
+# and its results cleared; then the sha, a new nonce and the command items are
+# written, and, when there is a command item, unattended-check.sh starts in a
+# session of its own, as the staged retire does, so it outlives this hook,
+# with a timer that writes wake/checks-<nonce>-late once the items' timeouts
+# and CS_UNATTENDED_CHECK_GRACE seconds (5 minutes by default) are up: the
+# check run's own wake never comes when it is killed outright. A run that
+# cannot start leaves each item a failed result saying so.
+_run_round_start() {  # head
+    local nonce n secs cmd total=0 hook_dir
+    _run_check_stop
+    rm -rf "$RUN_VERIFY/checks"
+    rm -f "$RUN_VERIFY/verifier-asked" "$RUN_VERIFY/pid" "$RUN_VERIFY/woke"
+    mkdir -p "$RUN_VERIFY/checks" 2>/dev/null || true
+    nonce=$(_new_nonce)
+    _run_set verify/nonce "$nonce"
+    cs_write_atomic "$RUN_VERIFY/commands" _run_commands || _run_set verify/commands ""
+    _run_set verify/sha "$1"
+    [ -s "$RUN_VERIFY/commands" ] || return 0
+    while IFS=$'\037' read -r n secs cmd; do
+        total=$((total + $(_num_or "$secs" 0)))
+    done < "$RUN_VERIFY/commands"
+    hook_dir=$(cd "$_cs_hook_dir" 2>/dev/null && pwd -P) || hook_dir=""
+    if [ -n "$hook_dir" ] && [ -f "$hook_dir/unattended-check.sh" ] && cs_mkdir_inside "$QDIR/wake"; then
+        ( cd "$SESSION_DIR" && exec perl -e 'use POSIX qw(setsid); setsid(); exec @ARGV or exit 127' \
+            -- bash "$hook_dir/unattended-check.sh" "$RUN_VERIFY" "$QDIR/wake/checks-$nonce" ) \
+            > /dev/null 2>&1 < /dev/null &
+        _run_set verify/pid "$!"
+        perl -e 'use POSIX qw(setsid); setsid(); sleep $ARGV[0]; open(my $wake, ">", $ARGV[1]) or exit 1; close $wake' \
+            -- "$((total + $(_num_or "${CS_UNATTENDED_CHECK_GRACE:-}" 300)))" "$QDIR/wake/checks-$nonce-late" \
+            > /dev/null 2>&1 < /dev/null &
+        return 0
+    fi
+    while IFS=$'\037' read -r n secs cmd; do
+        [ -z "$n" ] || _run_check_write "$n" "$1" "" "could not start, as cs found no unattended-check.sh beside this hook or no wake folder" || true
+    done < "$RUN_VERIFY/commands"
+}
+
+# V3 and V5 block through here: each counts in verify/blocks, and the
+# RUN_VERIFY_BLOCKS-th parks the run instead.
+_run_verify_block() {  # reason
+    local blocks
+    blocks=$(( $(_run_get verify/blocks) + 1 ))
+    _run_set verify/blocks "$blocks"
+    [ "$blocks" -lt "$RUN_VERIFY_BLOCKS" ] \
+        || _run_end parked "verifying blocked $blocks times without the verifier's verdict or a clean tree"
+    _stop_block "$1"
+}
+
+# V5: the block that asks for the verifier at <head>. Its prompt is the goal
+# and the statement items, with the rules the verifier works by.
+_run_verifier_reason() {  # head
+    local kind secs text statements=""
+    while IFS=$'\037' read -r kind secs text; do
+        [ "$kind" = statement ] || continue
+        statements="$statements- $text
+"
+    done <<EOF
+$(_run_done_items)
+EOF
+    printf '%s' "cs unattended run: every item is done, so the run is verifying. Dispatch the verifier subagent now with the Agent tool and this prompt, word for word, and wait for it; cs runs the brief's command checks on its own. Then end your turn.
+
+Verifier prompt:
+You verify an unattended run's work at commit $1. Change nothing: no edits, no commits, no command that writes. Read the repository at that commit and decide whether the goal is met and each statement below holds.
+
+Goal:
+$(command -v cs_brief_section >/dev/null 2>&1 && cs_brief_section "$RUN_DIR/brief.md" Goal)
+
+Statements:
+${statements:-- none; judge the goal alone
+}
+Then write $RUN_NOTES/verdict with the Write tool: a first line reading PASS $1 when the goal is met and every statement holds, or FAIL $1 when not, then one line for each gap, naming what does not hold and where. Write nothing else."
+}
+
+# V0r: the block that rotates the conversation while the run verifies.
+_run_verify_rotation_reason() {
+    printf '%s' "cs unattended run: context is at $CTX% (rotation mark $ROTATION_MARK%), so this conversation rotates while the run is verifying. Run the rotate skill now; its handoff says the run is verifying: every item is done and cs is checking HEAD, so the next step is to end the turn, after which cs says what comes next. Then end your turn: the conversation is cleared and the fresh one starts on the handoff, with nobody typing."
+}
+
+# Queue a gap as an item, staged in queue.tmp/ and renamed into place as
+# cs -queue add does; <seq> keeps a Stop's gaps in their order.
+_run_queue_gap() {  # seq, text
+    local fname
+    fname="$(printf '%010d' "$(date +%s)")-gap-$$-$(printf '%04d' "$1")"
+    cs_mkdir_inside "$QUEUE" && cs_mkdir_inside "$QDIR/queue.tmp" || return 1
+    { printf '%s\n' "$2" > "$QDIR/queue.tmp/$fname" && mv "$QDIR/queue.tmp/$fname" "$QUEUE/$fname"; } \
+        || { rm -f "$QDIR/queue.tmp/$fname"; return 1; }
+}
+
+# V7 and V9: a failed round at <head>. Each failed check and each gap line of
+# a FAIL verdict is a gap, and "the verifier wrote no verdict" is one when
+# there is none; at least one is queued. The RUN_VERIFY_ROUNDS-th failed round
+# parks the run; any other queues the gaps, records running and hands out the
+# first, and the verifier is asked again in the round that follows, at the
+# same HEAD too, where a FAIL verdict stands until HEAD moves.
+_run_round_failed() {  # head, verdict word: PASS, FAIL or empty for none
+    local rounds gaps gap seq=0
+    rounds=$(( $(_run_get verify-rounds) + 1 ))
+    _run_set verify-rounds "$rounds"
+    gaps=$(_run_check_gaps "$1"
+        [ -n "$2" ] || printf '%s\n' "the verifier wrote no verdict"
+        [ "$2" != FAIL ] || sed -e '1d' -e 's/^[-*+][[:space:]]*//' "$RUN_NOTES/verdict" 2>/dev/null | grep -v '^[[:space:]]*$' || true)
+    [ -n "$gaps" ] || gaps="the verifier said FAIL; read $RUN_NOTES/verdict"
+    _inbox_append --arg ts "$(date +%s)" --arg sha "$1" --arg v "${2:-none}" --arg n "$rounds" \
+        '{ts: ($ts|tonumber), event: "unattended_verified", sha: $sha, result: "fail", verdict: $v, round: ($n|tonumber)}'
+    [ "$rounds" -lt "$RUN_VERIFY_ROUNDS" ] || _run_end parked "$rounds verify rounds failed"
+    while IFS= read -r gap; do
+        [ -n "$gap" ] || continue
+        seq=$((seq + 1))
+        _run_queue_gap "$seq" "$gap" || _run_end parked "the gap \"$gap\" could not be queued in $QUEUE"
+    done <<EOF
+$gaps
+EOF
+    rm -f "$RUN_VERIFY/verifier-asked"
+    _run_set state running
+    RUN_STATE=running
+    _run_item_reset
+    _run_next
+}
+
+# The `Stop while verifying` table, top to bottom.
+_run_verifying() {
+    local trip head word
+    # V0: the five-hour window
+    if trip=$(_five_hour_check); then
+        set -- $trip
+        _run_end parked "the five-hour window is at $2% (threshold $3%)"
+    fi
+    # V0r, then V0's context breaker, reached only when rotation cannot run
+    if _rotation_allowed; then
+        _rotation_begin "$(_run_verify_rotation_reason)" || true
+    fi
+    if trip=$(_context_check); then
+        set -- $trip
+        _run_end parked "context is at $2% (threshold $3%), and the conversation cannot rotate"
+    fi
+    # V1
+    ! _qreported_failed || _run_end parked "the turn ended on $QFAIL_LINE while the run was verifying"
+    # V2: the verifier, or any background agent, still runs
+    _qbg_pause "the run verifies once none is"
+    head=$(git -C "$SESSION_DIR" rev-parse -q --verify HEAD 2>/dev/null || true)
+    [ -n "$head" ] || _run_end parked "HEAD of $SESSION_DIR could not be read"
+    # V3
+    [ -z "$(git -C "$SESSION_DIR" status --porcelain -- . ':(exclude).cs' 2>/dev/null || true)" ] \
+        || _run_verify_block "cs unattended run: the tree has changes outside .cs/ that no commit holds. Commit them first: the checks and the verifier read HEAD. Then end your turn."
+    # V4
+    [ "$(cat "$RUN_VERIFY/sha" 2>/dev/null || true)" = "$head" ] || _run_round_start "$head"
+    # V5
+    if ! _run_verdict_at "$head" > /dev/null \
+        && [ "$(cat "$RUN_VERIFY/verifier-asked" 2>/dev/null || true)" != "$head" ]; then
+        _run_set verify/verifier-asked "$head"
+        _run_verify_block "$(_run_verifier_reason "$head")"
+    fi
+    # V6
+    if _run_checks_pending "$head"; then
+        jq -nc --arg m "cs unattended run: the checks at $head are still running; their end wakes this session." \
+            '{decision:"approve", systemMessage:$m}'
+        exit 0
+    fi
+    word=$(_run_verdict_at "$head") || word=""
+    # V8
+    if [ "$word" = PASS ] && [ -z "$(_run_check_gaps "$head")" ]; then
+        _inbox_append --arg ts "$(date +%s)" --arg sha "$head" \
+            '{ts: ($ts|tonumber), event: "unattended_verified", sha: $sha, result: "pass", verdict: "PASS"}'
+        _run_end done "every check passed at $head and the verifier said PASS"
+    fi
+    # V7 and V9
+    _run_round_failed "$head" "$word"
+}
+
 # The Stop of a going run: the rotation rows when a rotation is under way,
 # then the table run/state names. Every path ends this Stop.
 _run_stop() {
@@ -1589,6 +1881,7 @@ _run_stop() {
     [ ! -f "$QROTATION_FILE" ] || _rotation_resolve
     case "$RUN_STATE" in
         running) _run_running ;;
+        verifying) _run_verifying ;;
     esac
 }
 
@@ -1697,6 +1990,7 @@ if [ -n "$RUN_STATE" ] && [ "$HOOK_EVENT" = "Stop" ] && [ -n "$QDIR" ] && _mail_
                 _run_stop
             fi
             ;;
+        unreadable) _run_end parked "$RUN_DIR/state could not be read as running, verifying, done or parked" ;;
     esac
 fi
 

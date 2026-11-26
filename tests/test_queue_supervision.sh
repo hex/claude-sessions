@@ -2397,7 +2397,7 @@ test_run_third_failed_round_parks_the_run() {
     out=$(_un_stop "The verifier finished.") || return 1
     assert_eq "running" "$(cat "$run/state")" "a failed round goes back to running" || return 1
     assert_eq "1" "$(cat "$run/verify-rounds")" "the round is counted" || return 1
-    assert_eq "the Done when check `false` exited 1 at $sha; make it pass" "$(_un_current)" "the failed check is the first item" || return 1
+    assert_eq "the Done when check "'`false`'" exited 1 at $sha; make it pass" "$(_un_current)" "the failed check is the first item" || return 1
     assert_eq "2" "$(_qlen)" "each gap is an item" || return 1
     assert_output_contains "$(cat "$CLAUDE_SESSION_META_DIR/local/queue"/*)" "the README does not say hello" "the verdict's gap is queued" || return 1
     for round in 2 3; do
@@ -2407,7 +2407,7 @@ cs-task-done" > /dev/null || return 1
 cs-task-done") || return 1
     done
     assert_eq "parked" "$(cat "$run/state")" "the third failed round parks the run" || return 1
-    assert_output_contains "$out" "cs unattended run: the run is parked: the third verify round failed" "the block names the breaker" || return 1
+    assert_output_contains "$out" "cs unattended run: the run is parked: 3 verify rounds failed" "the block names the breaker" || return 1
 }
 
 run_test test_run_failure_parks_only_the_item
