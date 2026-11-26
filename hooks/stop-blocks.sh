@@ -451,6 +451,10 @@ RUN_BLOCKS=6
 RUN_ITEM_ROTATIONS=3
 RUN_VERIFY_BLOCKS=5
 RUN_VERIFY_ROUNDS=3
+# How much of a failed check's output its gap carries: the last lines, and at
+# most this many characters of them.
+RUN_GAP_TAIL_LINES=5
+RUN_GAP_TAIL_CHARS=400
 # The line the model ends its final message with when an item is done. An
 # unattended run pops an item only on it: a turn that ends without it leaves
 # the item in progress.
@@ -1824,18 +1828,31 @@ EOF
     return 1
 }
 
-# One gap per command item whose result at <head> is not exit 0.
+# One gap per command item whose result at <head> is not exit 0, each on one
+# line, as a queued item is: the check, how it failed and, when the check run
+# kept its output, the file that holds it and its last RUN_GAP_TAIL_LINES
+# lines, joined, control characters made blanks, at most RUN_GAP_TAIL_CHARS
+# characters from its end.
 _run_check_gaps() {  # head
-    local n secs cmd
+    local n secs cmd gap log tail
     while IFS=$'\037' read -r n secs cmd; do
         [ -n "$n" ] || continue
         _run_check_read "$n"
         [ "$CHECK_SHA" != "$1" ] || [ "$CHECK_RC" != 0 ] || continue
         if [ -n "$CHECK_WHY" ]; then
-            printf 'the Done when check \140%s\140 %s at %s; make it pass\n' "$cmd" "$CHECK_WHY" "$1"
+            gap="the Done when check \`$cmd\` $CHECK_WHY at $1; make it pass"
         else
-            printf 'the Done when check \140%s\140 exited %s at %s; make it pass\n' "$cmd" "${CHECK_RC:-no code}" "$1"
+            gap="the Done when check \`$cmd\` exited ${CHECK_RC:-no code} at $1; make it pass"
         fi
+        log="$RUN_CHECKS/$n.log"
+        if [ -n "$RUN_CHECKS" ] && [ -f "$log" ]; then
+            gap="$gap. Its output is in $log"
+            tail=$(tail -n "$RUN_GAP_TAIL_LINES" "$log" 2>/dev/null | LC_ALL=C awk -v max="$RUN_GAP_TAIL_CHARS" '
+                { gsub(/[[:cntrl:]]/, " "); gsub(/^ +| +$/, ""); if ($0 != "") out = out (out == "" ? "" : " / ") $0 }
+                END { if (length(out) > max) out = "..." substr(out, length(out) - max + 1); print out }') || tail=""
+            [ -z "$tail" ] || gap="$gap, ending: $tail"
+        fi
+        printf '%s\n' "$gap"
     done <<EOF
 $(_run_commands)
 EOF
