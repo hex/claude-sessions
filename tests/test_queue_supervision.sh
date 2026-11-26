@@ -2574,6 +2574,107 @@ timed out" "$(cat "$(_un_checks)/2")" "the item it left has timed out" || return
 }
 
 
+# A check run of the fixture round, started as the hook starts it, running
+# the given command as command item 1, its process recorded in verify/pid
+# and in UN_CHECK_PID. The round's deadline is <secs> from now.
+_un_check_run() {  # command, deadline in seconds from now
+    local run
+    run=$(_un_run)
+    printf '1\03720\037%s\n' "$1" > "$run/verify/commands"
+    printf '%s\n' "$(( $(date +%s) + $2 ))" > "$run/verify/deadline"
+    mkdir -p "$CLAUDE_SESSION_META_DIR/local/wake"
+    ( cd -- "$CLAUDE_SESSION_DIR" && exec perl -e 'use POSIX qw(setsid); setsid(); exec @ARGV or exit 127' \
+        -- bash "$HOOKS_DIR/unattended-check.sh" "$run/verify" "$(_un_checks)" "$CLAUDE_SESSION_META_DIR/local/wake/checks-0123456789abcdef" ) \
+        > /dev/null 2>&1 < /dev/null &
+    UN_CHECK_PID=$!
+    printf '%s\n' "$UN_CHECK_PID" > "$run/verify/pid"
+}
+
+# V6: while the round's check run is going and inside its deadline, a Stop
+# with the verdict in is let through, as the check run's wake brings the
+# session back.
+test_run_checks_running_let_the_stop_through() {
+    _un_verifying "v6" '- `sleep 20`' '- the README says hello'
+    local run out rc=0
+    run=$(_un_run)
+    _un_round
+    _un_verdict "PASS $(_un_head)"
+    _un_check_run "sleep 20" 600
+    out=$(_un_stop "The verifier is done.") || return 1
+    kill -TERM -- "-$UN_CHECK_PID" 2>/dev/null
+    wait "$UN_CHECK_PID" || rc=$?
+    assert_eq "approve" "$(printf '%s' "$out" | jq -r '.decision')" "the Stop is let through" || return 1
+    assert_eq "cs unattended run: the checks at $(_un_head) are still running; their end wakes this session." "$(printf '%s' "$out" | jq -r '.systemMessage')" "the message says the checks run" || return 1
+    assert_eq "verifying" "$(cat "$run/state")" "the run stays verifying" || return 1
+    assert_eq "0" "$(_qlen)" "nothing is queued" || return 1
+}
+
+# A round whose check run is gone with results still to write never gets its
+# wake: a check run killed outright, or a reboot, ends it with no trap. The
+# next Stop fails each item it left and goes on to the verdict, and the
+# round's late wake, should it come, wakes nobody.
+test_run_dead_check_run_fails_the_items_it_left() {
+    _un_verifying "v6d" '- `true`' '- the README says hello'
+    local run out dead rc=0 err
+    run=$(_un_run)
+    _un_round
+    _un_verdict "PASS $(_un_head)"
+    true &
+    dead=$!
+    wait "$dead"
+    printf '%s\n' "$dead" > "$run/verify/pid"
+    printf '%s\n' "$(( $(date +%s) + 600 ))" > "$run/verify/deadline"
+    out=$(_un_stop "The verifier is done.") || return 1
+    assert_eq "$(_un_head)
+
+the check script died before this item" "$(cat "$(_un_checks)/1")" "the item the dead run left fails" || return 1
+    assert_eq "running" "$(cat "$run/state")" "the round fails" || return 1
+    assert_eq "1" "$(cat "$run/verify-rounds")" "the failed round is counted" || return 1
+    assert_eq "the Done when check "'`true`'" the check script died before this item at $(_un_head); make it pass" "$(_un_current)" "the gap is handed out" || return 1
+    _un_wake_file checks-0123456789abcdef-late
+    printf 'verifying\n' > "$run/state"
+    err=$(_un_check_wake checks-0123456789abcdef-late) || rc=$?
+    assert_eq "0" "$rc" "the round's late wake wakes nobody" || return 1
+    assert_eq "" "$err" "and says nothing" || return 1
+}
+
+# Past the round's deadline with results still to write, as when the timer
+# that writes the late wake is gone with a reboot: the next Stop stops the
+# check run and times out each item it left.
+test_run_round_past_its_deadline_times_out() {
+    _un_verifying "v6t" '- `sleep 20`' '- the README says hello'
+    local run started rc=0
+    run=$(_un_run)
+    _un_round
+    _un_verdict "PASS $(_un_head)"
+    _un_check_run "sleep 20" -1
+    _un_stop "The verifier is done." > /dev/null || return 1
+    started=$SECONDS
+    wait "$UN_CHECK_PID" || rc=$?
+    assert_eq "143" "$rc" "the check run is stopped" || return 1
+    [ $((SECONDS - started)) -lt 10 ] || { echo "  FAIL: the check run outlived its deadline by $((SECONDS - started))s"; return 1; }
+    assert_eq "$(_un_head)
+
+timed out" "$(cat "$(_un_checks)/1")" "the item it left has timed out" || return 1
+    assert_eq "running" "$(cat "$run/state")" "the round fails" || return 1
+}
+
+# A round with no check run on record, as a hook killed between the round's
+# start and the check run's leaves it, starts its check run again.
+test_run_round_with_no_check_run_starts_one() {
+    _un_verifying "v6n" '- `true`' '- the README says hello'
+    local run out
+    run=$(_un_run)
+    _un_round
+    _un_verdict "PASS $(_un_head)"
+    # The round's timer outlives the test by the item's timeout and the grace.
+    out=$(CS_UNATTENDED_CHECK_TIMEOUT=1 CS_UNATTENDED_CHECK_GRACE=0 _un_stop "The verifier is done.") || return 1
+    assert_eq "verifying" "$(cat "$run/state")" "the run stays verifying" || return 1
+    assert_eq "1" "$(grep -cE '^[0-9]+$' "$run/verify/pid")" "the check run is started and recorded" || return 1
+    [ "$(cat "$run/verify/nonce")" != 0123456789abcdef ] || { echo "  FAIL: the check run kept the round's nonce"; return 1; }
+    assert_eq "PASS $(_un_head)" "$(cat "$CLAUDE_SESSION_META_DIR/local/unattended/notes/verdict")" "the verdict stays" || return 1
+}
+
 # The end of a run ends its round with it: a check run still going and the
 # round's timer are stopped, and a late wake the timer left is removed, so
 # nothing of the round outlives the run.
@@ -2722,6 +2823,10 @@ run_test test_run_verifying_rotates_at_the_mark
 run_test test_check_wake_fills_what_a_dead_script_left_and_wakes_once
 run_test test_stale_check_wake_does_nothing
 run_test test_late_check_wake_stops_the_script_and_times_out_its_items
+run_test test_run_checks_running_let_the_stop_through
+run_test test_run_dead_check_run_fails_the_items_it_left
+run_test test_run_round_past_its_deadline_times_out
+run_test test_run_round_with_no_check_run_starts_one
 run_test test_run_end_stops_the_rounds_check_run_and_timer
 run_test test_check_script_writes_each_result_and_the_wake
 run_test test_run_unreadable_state_reads_as_parked
