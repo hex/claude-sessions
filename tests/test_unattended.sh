@@ -794,6 +794,39 @@ EOF
     assert_eq "$rails" "${line:0:${#rails}}" "claude starts with the rails" || return 1
 }
 
+# The run starts in bypassPermissions, as nobody is here to answer a prompt,
+# and Claude Code turns that mode off wherever a tier it reads sets
+# permissions.disableBypassPermissionsMode to disable: the open stops,
+# naming the file, for the user's settings, a managed file, a drop-in and
+# the server-managed remote-settings.json, and claude never starts. Any
+# other value lets the run start.
+test_launch_refuses_settings_that_turn_bypass_off() {
+    local out err file rails line
+    _deploy_rail_files
+    _claude_records_its_args
+    mkdir -p "$HOME/.claude" "$CS_CLAUDE_MANAGED_DIR/managed-settings.d"
+    printf '%s\n' '{"permissions": {"disableBypassPermissionsMode": "disable"}}' > "$HOME/.claude/settings.json"
+    out=$(_start_run) && { echo "  the first start went on with bypass mode turned off"; return 1; }
+    assert_eq "Error: base@feat: the unattended run is running, and Claude Code's settings file $HOME/.claude/settings.json sets permissions.disableBypassPermissionsMode to disable, which turns off the bypassPermissions mode the run needs to work with nobody there. Remove it, or run the task attended, then reopen." \
+        "$(printf '%s\n' "$out" | tail -1)" "the first start names the user's settings" || return 1
+    assert_eq "" "$(cat "$TEST_TMPDIR/claude-args" 2>/dev/null)" "claude never starts" || return 1
+    rm "$HOME/.claude/settings.json"
+    for file in "$CS_CLAUDE_MANAGED_DIR/managed-settings.json" "$CS_CLAUDE_MANAGED_DIR/managed-settings.d/40-modes.json" \
+        "$HOME/.claude/remote-settings.json"; do
+        printf '%s\n' '{"permissions": {"disableBypassPermissionsMode": "disable"}}' > "$file"
+        err=$("$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on under $file"; return 1; }
+        assert_eq "Error: base@feat: the unattended run is running, and Claude Code's managed settings file $file sets permissions.disableBypassPermissionsMode to disable, which turns off the bypassPermissions mode the run needs to work with nobody there. Remove it, or run the task attended, then reopen." \
+            "$(printf '%s\n' "$err" | tail -1)" "$file" || return 1
+        rm "$file"
+    done
+    assert_eq "" "$(cat "$TEST_TMPDIR/claude-args" 2>/dev/null)" "claude never starts under any of them" || return 1
+    printf '%s\n' '{"permissions": {"disableBypassPermissionsMode": "allow"}}' > "$HOME/.claude/settings.json"
+    "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 || { echo "  the open failed with bypass mode left on"; return 1; }
+    rails=$(_rails)
+    line=$(head -1 "$TEST_TMPDIR/claude-args")
+    assert_eq "$rails" "${line:0:${#rails}}" "claude starts with the rails" || return 1
+}
+
 # Every start of the session while the run is running or verifying carries
 # the rails, whichever way claude starts: a resume, and the fresh
 # conversation a declined resume rebinds to. Once the run has ended, claude
@@ -2194,6 +2227,7 @@ run_test test_launch_refuses_managed_preferences_it_cannot_read
 run_test test_launch_refuses_managed_settings_that_turn_the_sandbox_off_here
 run_test test_launch_refuses_managed_settings_that_weaken_the_sandbox
 run_test test_launch_refuses_user_settings_that_widen_the_sandbox
+run_test test_launch_refuses_settings_that_turn_bypass_off
 run_test test_every_start_of_a_going_run_carries_the_rails
 run_test test_a_fresh_start_keeps_the_rails_whatever_the_local_state_names
 run_test test_a_going_run_missing_a_rail_file_does_not_start
