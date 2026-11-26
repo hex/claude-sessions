@@ -407,9 +407,11 @@ QFAIL_HINT="If you cannot complete a task, put a line reading exactly $QFAIL_LIN
 #              which queues the gaps and records running)
 #   done       every check passed and the verifier said PASS at HEAD
 #   parked     a run breaker tripped, or run/state could not be read
-# Every move to done or parked goes through _run_end: facts.md and the mail to
-# the spawner first, then the state, then one block asking for report.md. A
-# Stop with a rotation under way runs the drain's rotation rows first.
+# Every move to done or parked goes through _run_end: the end recorded in end
+# first, then facts.md, the state, the mail to the spawner and one block
+# asking for report.md; a Stop that finds end finishes that end before
+# anything else. A Stop with a rotation under way runs the drain's rotation
+# rows first.
 # The run's files, in run/ unless named, each written by this hook unless named:
 #   state           running, verifying, done or parked
 #   progress        the tool count, HEAD and a checksum of the tree outside .cs/
@@ -442,6 +444,9 @@ QFAIL_HINT="If you cannot complete a task, put a line reading exactly $QFAIL_LIN
 #     blocks          "commit first" and "dispatch the verifier" blocks since the
 #                     run last moved to verifying
 #   facts.md        the facts report, written at done or parked
+#   end             the end of the run under way, its outcome and why, one per
+#                   line, from the move to done or parked until its block
+#   mail            the end's mail to the spawner, until it has gone
 #   notes/          $CS_FILES/unattended/notes, the model's: this hook adds each
 #                   item it parks to parked.md, and the verifier writes verdict
 # The limits the run's breakers trip at.
