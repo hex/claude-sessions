@@ -469,7 +469,7 @@ _unattended_spawn_precheck() {  # name
 }
 
 # The queue item for a run's goal, queued before the brief's ## Tasks.
-# shellcheck disable=SC2034  # read by the seed consumer in lib/75-launch.sh
+# shellcheck disable=SC2034  # read by the seed consumer and _claude_launch_args in lib/75-launch.sh
 UNATTENDED_GOAL_ITEM='Work the goal in .cs/brief.md until every item under its ## Done when holds.'
 
 # Refuse to take an unattended seed for session <name> that this open could
