@@ -995,6 +995,45 @@ EOF
     assert_eq "$rails" "${line:0:${#rails}}" "claude starts with the rails" || return 1
 }
 
+# Claude Code forces its permission mode to default where
+# CLAUDE_CODE_SUBPROCESS_ENV_SCRUB is 1, true, yes or on in any case in the
+# environment claude starts in, which a settings file's env block can set
+# too, and so turns off the bypassPermissions mode the run needs (read from
+# the 2.1.332 bundle): the open stops, naming the variable, for cs's own
+# environment, and naming the file and the key for the user's settings, a
+# managed file and the worktree's project and local files. Any other value
+# lets the run start.
+test_launch_refuses_the_subprocess_env_scrub() {
+    local out err file label effect rails line
+    _deploy_rail_files
+    _claude_records_its_args
+    out=$(_start_run) || { echo "  $out"; return 1; }
+    effect="which forces Claude Code's permission mode to default and so turns off the bypassPermissions mode the run needs to work with nobody there"
+    err=$(CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=' Yes' "$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on with the scrub set"; return 1; }
+    assert_eq "Error: base@feat: the unattended run is running, and CLAUDE_CODE_SUBPROCESS_ENV_SCRUB is set in the environment claude starts in, $effect. Unset it, then reopen." \
+        "$(printf '%s\n' "$err" | tail -1)" "the scrub from the environment" || return 1
+    mkdir -p "$HOME/.claude" "$CS_CLAUDE_MANAGED_DIR" "$(WT)/.claude"
+    for file in "$HOME/.claude/settings.json" "$CS_CLAUDE_MANAGED_DIR/managed-settings.json" \
+        "$(WT)/.claude/settings.json" "$(WT)/.claude/settings.local.json"; do
+        case "$file" in
+            "$HOME"/*) label="settings file" ;;
+            "$CS_CLAUDE_MANAGED_DIR"/*) label="managed settings file" ;;
+            */settings.json) label="project settings file" ;;
+            *) label="local settings file" ;;
+        esac
+        printf '%s\n' '{"env": {"CLAUDE_CODE_SUBPROCESS_ENV_SCRUB": 1}}' > "$file"
+        err=$("$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on under the scrub in $file"; return 1; }
+        assert_eq "Error: base@feat: the unattended run is running, and Claude Code's $label $file sets env.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB, $effect. Remove it, then reopen." \
+            "$(printf '%s\n' "$err" | tail -1)" "the scrub in $file" || return 1
+        printf '%s\n' '{"env": {"CLAUDE_CODE_SUBPROCESS_ENV_SCRUB": "0"}}' > "$file"
+    done
+    assert_eq "1" "$(wc -l < "$TEST_TMPDIR/claude-args" | tr -d ' ')" "claude started only the first time" || return 1
+    CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=off "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 || { echo "  the open failed with the scrub off"; return 1; }
+    rails=$(_rails)
+    line=$(sed -n 2p "$TEST_TMPDIR/claude-args")
+    assert_eq "$rails" "${line:0:${#rails}}" "claude starts with the rails" || return 1
+}
+
 # The run starts in bypassPermissions, as nobody is here to answer a prompt,
 # and Claude Code turns that mode off wherever a tier it reads sets
 # permissions.disableBypassPermissionsMode to disable: the open stops,
@@ -2492,6 +2531,7 @@ run_test test_launch_refuses_settings_that_turn_bypass_off
 run_test test_launch_refuses_project_settings_that_turn_bypass_off
 run_test test_launch_refuses_managed_settings_that_turn_the_hooks_off
 run_test test_launch_refuses_safe_and_bare_mode
+run_test test_launch_refuses_the_subprocess_env_scrub
 run_test test_every_start_of_a_going_run_carries_the_rails
 run_test test_a_fresh_start_keeps_the_rails_whatever_the_local_state_names
 run_test test_a_fresh_start_of_a_going_run_starts_with_a_prompt
