@@ -3018,6 +3018,8 @@ test_web_install_deploys_the_payload_from_the_stub() {
     # the policy as a file.
     assert_eq "755" "$(_file_mode "$home/.claude/hooks/cs/unattended-guard.sh")" "unattended guard mode" || return 1
     assert_eq "644" "$(_file_mode "$home/.claude/hooks/cs/unattended-policy.md")" "unattended policy mode" || return 1
+    # The Stop hook starts a run's checks from its own folder.
+    cmp -s "$repo/hooks/unattended-check.sh" "$home/.claude/hooks/cs/unattended-check.sh" || { echo "  FAIL: the check script is not deployed"; return 1; }
     [ -z "$(find "$home" -name '.cs-install.*')" ] || { echo "  FAIL: a staging temp file was left beside a destination"; return 1; }
 }
 
