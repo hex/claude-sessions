@@ -469,6 +469,7 @@ RUN_DIR="${CS_SESSIONS_ROOT:-${HOME:-/nonexistent}/.claude-sessions}/.unattended
 RUN_VERIFY="$RUN_DIR/verify"
 RUN_NONCE=""
 RUN_CHECKS=""
+RUN_FAIL_SPENT=""
 RUN_STATE=""
 if [ -n "${CLAUDE_SESSION_NAME:-}" ] && { [ -e "$RUN_DIR/state" ] || [ -L "$RUN_DIR/state" ]; }; then
     RUN_STATE=unreadable
@@ -1713,7 +1714,10 @@ $RUN_MODE$SCOPE
 Then end your turn: the conversation is cleared and the fresh one starts on the handoff, with nobody typing."
 }
 
-# The `Stop while running` table, top to bottom.
+# The `Stop while running` table, top to bottom. A failure line that parks
+# the item (U2) is spent there, in RUN_FAIL_SPENT: an item that was the last
+# moves the run to verifying in the same Stop, whose V1 would otherwise read
+# the same line as the run's failure and park the run before any round.
 _run_running() {
     local item_ended="" trip rotations
     # U1
@@ -1721,6 +1725,7 @@ _run_running() {
     # U2
     if _qreported_failed; then
         _run_park_item "the turn ended on $QFAIL_LINE"
+        RUN_FAIL_SPENT=1
         item_ended=1
     elif trip=$(_failures_check); then
         set -- $trip
@@ -2035,8 +2040,9 @@ _run_verifying() {
         set -- $trip
         _run_end parked "context is at $2% (threshold $3%), and the conversation cannot rotate"
     fi
-    # V1
-    ! _qreported_failed || _run_end parked "the turn ended on $QFAIL_LINE while the run was verifying"
+    # V1, on a line the running table has not spent on an item
+    [ -n "$RUN_FAIL_SPENT" ] || ! _qreported_failed \
+        || _run_end parked "the turn ended on $QFAIL_LINE while the run was verifying"
     # V2: the verifier, or any background agent, still runs
     _qbg_pause "the run verifies once none is"
     head=$(git -C "$SESSION_DIR" rev-parse -q --verify HEAD 2>/dev/null || true)
