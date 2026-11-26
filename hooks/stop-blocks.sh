@@ -442,7 +442,10 @@ QFAIL_HINT="If you cannot complete a task, put a line reading exactly $QFAIL_LIN
 #                     the sha, the exit code and why it failed without one, one
 #                     per line; <n>.log holds its output; woke, made by the
 #                     round's one wake that is delivered (_run_round_claim)
-#     verifier-asked  the HEAD the verifier was asked to verify
+#     verifier-asked  the HEAD the verifier was asked to verify, a line per
+#                     ask: one, and a second when V7 asks again
+#     verifier-seen   the HEAD the verifier was asked for when a Stop found a
+#                     background agent running, the verifier as V2 reads it
 #     blocks          "commit first" and "dispatch the verifier" blocks since the
 #                     run last moved to verifying
 #   facts.md        the facts report, written at done or parked
@@ -1447,14 +1450,22 @@ _rotation_resolve() {
     fi
 }
 
+# How many agents, workflows or cloud sessions the session started in the
+# background still work, by the Stop input.
+_qbg_count() {
+    local n
+    n=$(printf '%s' "$INPUT" | jq -r '[.background_tasks[]? | objects | select(.type == "subagent" or .type == "workflow" or .type == "cloud session")] | length' 2>/dev/null) || n=0
+    case "$n" in ''|*[!0-9]*) n=0 ;; esac
+    printf '%s' "$n"
+}
+
 # Let this Stop through while agents, workflows or cloud sessions the
 # session started in the background still work, saying so with <what waits>;
 # return when none does. The Stop input lists each one running or pending;
 # input without the field (an older Claude Code) counts none.
 _qbg_pause() {  # what waits
     local n
-    n=$(printf '%s' "$INPUT" | jq -r '[.background_tasks[]? | objects | select(.type == "subagent" or .type == "workflow" or .type == "cloud session")] | length' 2>/dev/null) || n=0
-    case "$n" in ''|*[!0-9]*) n=0 ;; esac
+    n=$(_qbg_count)
     [ "$n" -gt 0 ] || return 0
     jq -nc --arg m "cs task queue: $n background agent$([ "$n" = 1 ] || printf s) still running, so $1." \
         '{decision:"approve", systemMessage:$m}'
@@ -2014,7 +2025,7 @@ EOF
 # round's check run starts (_run_checks_start).
 _run_round_start() {  # head
     _run_round_close
-    rm -f "$RUN_VERIFY/verifier-asked" "$RUN_NOTES/verdict"
+    rm -f "$RUN_VERIFY/verifier-asked" "$RUN_VERIFY/verifier-seen" "$RUN_NOTES/verdict"
     mkdir -p "$RUN_VERIFY" 2>/dev/null || true
     _run_set verify/sha "$1"
     _run_checks_start "$1"
@@ -2167,7 +2178,7 @@ _run_round_failed() {  # head, verdict word: PASS, FAIL or empty for none
 $gaps
 EOF
     _run_round_close
-    rm -f "$RUN_VERIFY/sha" "$RUN_VERIFY/verifier-asked"
+    rm -f "$RUN_VERIFY/sha" "$RUN_VERIFY/verifier-asked" "$RUN_VERIFY/verifier-seen"
     _run_set state running
     RUN_STATE=running
     _run_item_reset
@@ -2176,7 +2187,7 @@ EOF
 
 # The `Stop while verifying` table, top to bottom.
 _run_verifying() {
-    local trip head word status
+    local trip head word status asked
     _run_round_load
     mkdir -p "$RUN_VERIFY" 2>/dev/null || true
     # V0: the five-hour window
@@ -2195,8 +2206,14 @@ _run_verifying() {
     # V1, on a line the running table has not spent on an item
     [ -n "$RUN_FAIL_SPENT" ] || ! _qreported_failed \
         || _run_end parked "the turn ended on $QFAIL_LINE while the run was verifying"
-    # V2: the verifier, or any background agent, still runs
-    _qbg_pause "the run verifies once none is"
+    # V2: the verifier, or any background agent, still runs; the ask it
+    # answers is recorded as seen, so V7 knows the verifier was dispatched
+    if [ "$(_qbg_count)" -gt 0 ]; then
+        asked=""
+        [ ! -f "$RUN_VERIFY/verifier-asked" ] || IFS= read -r asked < "$RUN_VERIFY/verifier-asked" || true
+        [ -z "$asked" ] || _run_set verify/verifier-seen "$asked"
+        _qbg_pause "the run verifies once none is"
+    fi
     head=$(git -C "$SESSION_DIR" rev-parse -q --verify HEAD 2>/dev/null || true)
     [ -n "$head" ] || _run_end parked "HEAD of $SESSION_DIR could not be read"
     # V3: a status that fails is no clean tree
@@ -2207,8 +2224,9 @@ _run_verifying() {
     # V4
     [ "$(cat "$RUN_VERIFY/sha" 2>/dev/null || true)" = "$head" ] || _run_round_start "$head"
     # V5
-    if ! _run_verdict_at "$head" > /dev/null \
-        && [ "$(cat "$RUN_VERIFY/verifier-asked" 2>/dev/null || true)" != "$head" ]; then
+    asked=""
+    [ ! -f "$RUN_VERIFY/verifier-asked" ] || IFS= read -r asked < "$RUN_VERIFY/verifier-asked" || true
+    if ! _run_verdict_at "$head" > /dev/null && [ "$asked" != "$head" ]; then
         _run_set verify/verifier-asked "$head"
         _run_verify_block "$(_run_verifier_reason "$head")"
     fi
@@ -2237,6 +2255,15 @@ _run_verifying() {
         fi
     fi
     word=$(_run_verdict_at "$head") || word=""
+    # V7, asked again once: a verifier no Stop saw running and no verdict is
+    # a verifier that may never have been dispatched, as when the Stop that
+    # asked was cut off after it recorded the ask
+    if [ -z "$word" ] && [ "$(cat "$RUN_VERIFY/verifier-seen" 2>/dev/null || true)" != "$head" ] \
+        && [ "$(grep -cxF -- "$head" "$RUN_VERIFY/verifier-asked" 2>/dev/null || true)" = 1 ]; then
+        _run_set verify/verifier-asked "$head
+$head"
+        _run_verify_block "$(_run_verifier_reason "$head")"
+    fi
     # V8
     if [ "$word" = PASS ] && [ -z "$(_run_check_gaps "$head")" ]; then
         _inbox_append --arg ts "$(date +%s)" --arg sha "$head" \
