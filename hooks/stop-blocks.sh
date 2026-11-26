@@ -1166,6 +1166,7 @@ fi
 _stop_block() {  # reason
     _stop_block_print "$1"
     RUN_STOP_ENDED=1
+    _run_kill_point answered
     exit 0
 }
 

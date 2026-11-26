@@ -3669,6 +3669,23 @@ test_run_stop_cut_off_leaves_a_wake_that_brings_the_next_stop() {
     assert_eq "" "$err" "and says nothing" || return 1
 }
 
+# A Stop cut off with SIGTERM once it has printed its answer and marked its
+# end, before it has exited, leaves its wake: Claude Code may not take the
+# answer of a hook it cut off, and a wake too many costs one turn where a
+# wake taken back would leave the run with nothing to bring its next Stop.
+test_run_stop_cut_off_after_its_answer_leaves_its_wake() {
+    _un_session "sa"
+    local q="$CLAUDE_SESSION_META_DIR/local" out pid="" nonce=""
+    _un_start "item one" || return 1
+    out=$(CS_TEST_KILL_AT=answered CS_TEST_KILL_SIG=TERM _un_stop 2>/dev/null) || true
+    assert_output_contains "$out" "Keep working on it; decide, do not ask." "fixture: the Stop printed its answer" || return 1
+    { IFS= read -r pid; IFS= read -r nonce; } 2>/dev/null < "$q/stop-wake"
+    assert_eq "1" "$(printf '%s' "$nonce" | grep -cE '^[0-9a-f]{16}$')" "the cut Stop's wake stands" || return 1
+    out=$(ps -ww -o command= -p "$pid" 2>/dev/null || true)
+    kill -TERM "$pid" 2>/dev/null
+    assert_output_contains "$out" "$q/wake/stop-$nonce" "and its timer still runs" || return 1
+}
+
 # A fourth Stop in a row cut off has spent the wakes, and its own wake would
 # wake nobody: that wake gives the run up where it stands. It mails the
 # spawner and wakes the conversation once more, to say why and ask for the
@@ -4116,6 +4133,7 @@ run_test test_run_end_mail_goes_past_an_earlier_runs_copy
 run_test test_run_end_recorded_on_a_running_run_is_finished_by_the_next_stop
 run_test test_run_end_cut_off_at_the_reports_ask_asks_again
 run_test test_run_stop_cut_off_leaves_a_wake_that_brings_the_next_stop
+run_test test_run_stop_cut_off_after_its_answer_leaves_its_wake
 run_test test_run_fourth_stop_cut_off_in_a_row_gives_the_run_up
 run_test test_run_processes_a_stop_starts_outlive_its_tree_kill
 run_test test_run_stop_its_own_wake_brought_is_no_stall
