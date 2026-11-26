@@ -105,11 +105,15 @@ STUB
     export CLAUDE_CODE_BIN="$TEST_TMPDIR/claude"
 }
 
-# The rails a start of a going run carries, as the stub records them. mcp__*
-# takes every MCP tool away, the ones built-in plugins such as easel serve
-# included, which --strict-mcp-config leaves.
+# The rails a start of a going run carries, as the stub records them.
+# PowerShell runs a command under its own tool name, which the guard's Bash
+# matcher never sees, and turns on off Windows when
+# CLAUDE_CODE_USE_POWERSHELL_TOOL is set, a settings env block included.
+# mcp__* takes every MCP tool away, the ones built-in plugins such as easel
+# serve and the workspace's mcp__workspace__bash included, which
+# --strict-mcp-config leaves.
 _rails() {
-    printf '<cap=50><--permission-mode><bypassPermissions><--settings><%s><--strict-mcp-config><--disallowedTools><AskUserQuestion><Monitor><mcp__*><--append-system-prompt-file><%s>' \
+    printf '<cap=50><--permission-mode><bypassPermissions><--settings><%s><--strict-mcp-config><--disallowedTools><AskUserQuestion><Monitor><PowerShell><mcp__*><--append-system-prompt-file><%s>' \
         "$(RUN)/settings.json" "$CS_HOOKS_DIR/unattended-policy.md"
 }
 
