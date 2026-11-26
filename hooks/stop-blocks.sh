@@ -436,11 +436,11 @@ QFAIL_HINT="If you cannot complete a task, put a line reading exactly $QFAIL_LIN
 #                     this round's; <n> is command item n's, written by
 #                     unattended-check.sh or, for an item it left, by the wake:
 #                     the sha, the exit code and why it failed without one, one
-#                     per line; <n>.log holds its output
+#                     per line; <n>.log holds its output; woke, made by the
+#                     round's one wake that is delivered (_run_round_claim)
 #     verifier-asked  the HEAD the verifier was asked to verify
 #     blocks          "commit first" and "dispatch the verifier" blocks since the
 #                     run last moved to verifying
-#     woke            the nonce whose wake was delivered, so a round wakes once
 #   facts.md        the facts report, written at done or parked
 #   notes/          $CS_FILES/unattended/notes, the model's: this hook adds each
 #                   item it parks to parked.md, and the verifier writes verdict
@@ -495,6 +495,19 @@ _run_check_alive() {
 # going. Here, above the wake branch that calls it as V4 does.
 _run_check_stop() {
     ! _run_check_alive || kill -TERM -- "-$RUN_CHECK_PID" 2>/dev/null || true
+}
+
+# Claim the one wake of the round of <nonce>: true for the first caller, by
+# an exclusive create of woke in the round's results folder, false for any
+# after it and when the folder is gone. The late wake stops the check run,
+# whose exit trap writes the round's other wake at once, so the claim comes
+# before anything else a wake does: a claim made last could be free to both.
+# The trade: a wake killed between its claim and its exit wakes nobody, and
+# the session waits at the prompt for the next thing that wakes it, whose
+# Stop finds the check run gone or past its deadline (V6).
+_run_round_claim() {  # nonce
+    [ -n "$1" ] && [ -d "$RUN_VERIFY/checks/$1" ] || return 1
+    ( set -C; printf '%s\n' "$1" > "$RUN_VERIFY/checks/$1/woke" ) 2>/dev/null
 }
 
 # Give each command item of the round of <nonce> with no result at <sha> a
@@ -777,7 +790,8 @@ fi
 # and the grace are up: the only wake of a check run killed outright. A wake
 # is the round's (C1) only while run/state is verifying and verify/nonce holds
 # its nonce, and only the first of the round's two wakes is delivered, which
-# verify/woke records; anything else is stale and wakes nobody (C2). C1 stops
+# claims the round before anything else (_run_round_claim); anything else is
+# stale and wakes nobody (C2). C1 stops
 # a check run still going on the late wake, gives each command item with no
 # result at the round's sha a failed one, and wakes the conversation, whose
 # Stop then takes the verifying table.
@@ -795,19 +809,17 @@ if [ "$HOOK_EVENT" = "FileChanged" ] && [ "${FC_PATH%/wake/checks-*}" != "$FC_PA
     case "$_check_nonce" in
         *-late) _check_nonce="${_check_nonce%-late}"; _check_why="timed out" ;;
     esac
-    _round_nonce=""; _round_sha=""; _round_woke=""
+    _round_nonce=""; _round_sha=""
     [ ! -f "$RUN_VERIFY/nonce" ] || IFS= read -r _round_nonce < "$RUN_VERIFY/nonce" || true
     [ ! -f "$RUN_VERIFY/sha" ] || IFS= read -r _round_sha < "$RUN_VERIFY/sha" || true
-    [ ! -f "$RUN_VERIFY/woke" ] || IFS= read -r _round_woke < "$RUN_VERIFY/woke" || true
     if [ "$RUN_STATE" != verifying ] || [ -z "$_round_nonce" ] || [ -z "$_round_sha" ] \
-        || [ "$_check_nonce" != "$_round_nonce" ] || [ "$_round_woke" = "$_round_nonce" ]; then
+        || [ "$_check_nonce" != "$_round_nonce" ]; then
         exit 0
     fi
+    _run_round_claim "$_check_nonce" || exit 0
     [ "$_check_why" != "timed out" ] || _run_check_stop
     _run_round_fill "$_check_nonce" "$_round_sha" "$_check_why"
-    # Compose before recording, as the kick does.
     printf '%s\n' "cs unattended run: the checks finished; end your turn." >&2
-    cs_write_atomic "$RUN_VERIFY/woke" printf '%s\n' "$_round_nonce" || true
     exit 2
 fi
 
@@ -1817,7 +1829,7 @@ _run_checks_start() {  # head
     local nonce n secs cmd total=0 grace hook_dir
     _run_round_close
     rm -rf "$RUN_VERIFY/checks"
-    rm -f "$RUN_VERIFY/pid" "$RUN_VERIFY/woke" "$RUN_VERIFY/deadline"
+    rm -f "$RUN_VERIFY/pid" "$RUN_VERIFY/deadline"
     mkdir -p "$RUN_VERIFY/checks" 2>/dev/null || true
     nonce=$(_new_nonce)
     _run_set verify/nonce "$nonce"
@@ -1998,11 +2010,11 @@ _run_verifying() {
             :
         elif ! _run_check_alive; then
             _run_round_fill "$RUN_NONCE" "$head" "the check script died before this item"
-            cs_write_atomic "$RUN_VERIFY/woke" printf '%s\n' "$RUN_NONCE" || true
+            _run_round_claim "$RUN_NONCE" || true
         elif [ "$(date +%s)" -ge "$(_run_get verify/deadline)" ]; then
             _run_check_stop
             _run_round_fill "$RUN_NONCE" "$head" "timed out"
-            cs_write_atomic "$RUN_VERIFY/woke" printf '%s\n' "$RUN_NONCE" || true
+            _run_round_claim "$RUN_NONCE" || true
         else
             jq -nc --arg m "cs unattended run: the checks at $head are still running; their end wakes this session." \
                 '{decision:"approve", systemMessage:$m}'
