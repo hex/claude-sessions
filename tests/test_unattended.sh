@@ -106,14 +106,18 @@ STUB
 }
 
 # The rails a start of a going run carries, as the stub records them.
+# --tools names the only built-in tools the run has: Claude Code withholds
+# every other one, tools that publish (Artifact), message (SendMessage,
+# PushNotification), schedule (CronCreate) or start remote work
+# (RemoteTrigger) included, and any built-in tool a later release adds.
 # PowerShell runs a command under its own tool name, which the guard's Bash
 # matcher never sees, and turns on off Windows when
 # CLAUDE_CODE_USE_POWERSHELL_TOOL is set, a settings env block included.
 # mcp__* takes every MCP tool away, the ones built-in plugins such as easel
 # serve and the workspace's mcp__workspace__bash included, which
-# --strict-mcp-config leaves.
+# --strict-mcp-config leaves and --tools does not reach.
 _rails() {
-    printf '<cap=50><--permission-mode><bypassPermissions><--settings><%s><--strict-mcp-config><--disallowedTools><AskUserQuestion><Monitor><PowerShell><mcp__*><--append-system-prompt-file><%s>' \
+    printf '<cap=50><--permission-mode><bypassPermissions><--settings><%s><--strict-mcp-config><--tools><Bash><Read><Write><Edit><NotebookEdit><Glob><Grep><Agent><Skill><ToolSearch><TaskCreate><TaskGet><TaskList><TaskUpdate><TaskStop><TodoWrite><WebFetch><WebSearch><--disallowedTools><AskUserQuestion><Monitor><PowerShell><mcp__*><--append-system-prompt-file><%s>' \
         "$(RUN)/settings.json" "$CS_HOOKS_DIR/unattended-policy.md"
 }
 
