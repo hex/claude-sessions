@@ -1637,44 +1637,71 @@ _run_item_reset() {
     rm -f "$RUN_DIR/stalls" "$RUN_DIR/item-stops" "$RUN_DIR/item-rotations" "$QDIR/failures" "$QFAILED_FILE"
 }
 
-# Take the current item out of the queue, by the rename the drain pops with,
-# and print its text; return 1 when it is gone.
-_run_take_current() {
-    local popped="$QDIR/queue.popping.$$"
-    [ -n "$QCUR" ] && [ -f "$QUEUE/$QCUR" ] || return 1
-    mv "$QUEUE/$QCUR" "$popped" 2>/dev/null || return 1
-    cat "$popped" 2>/dev/null || true
-    rm -f "$popped"
+# How many whole lines <file> holds; 0 when it is not there.
+_run_lines() {  # file
+    local n=0
+    [ ! -f "$1" ] || n=$(wc -l < "$1" 2>/dev/null) || n=0
+    printf '%s' "$((n + 0))"
 }
 
-# U2: park the current item. It leaves the queue, goes into run/items and
-# notes/parked.md with the reason, and is logged; the run goes on with the
-# next item. An item already gone is recorded nowhere.
+# End the current item as <how>, done or parked. The end is decided once, in
+# run/taking, while the item is still queued: how it ended, why, its file's
+# name, how many lines each of the four logs it goes to holds (run/items,
+# queue.done, notes/parked.md and the inbox), then its text. The steps after
+# that are _run_item_end_finish's, and the Stop that finds the record
+# finishes that end first (_run_running), so a hook cut off anywhere in it
+# leaves the item out of no log. An item already gone is recorded nowhere.
+_run_item_end() {  # done|parked, why
+    [ -n "$QCUR" ] && [ -f "$QUEUE/$QCUR" ] || { _run_item_reset; return 0; }
+    _run_set taking "$1
+$2
+$QCUR
+$(_run_lines "$RUN_DIR/items") $(_run_lines "$QDIR/queue.done") $(_run_lines "$RUN_NOTES/parked.md") $(_run_lines "$QDIR/notifications.jsonl")
+$(cat "$QUEUE/$QCUR" 2>/dev/null || true)"
+    _run_item_end_finish
+}
+
+# Finish the item's end run/taking records, each step one a repeat leaves as
+# it was: the item's file goes from the queue; each log gets its lines only
+# while it still holds the count on record, so one written before a cut is
+# not written twice; the item's counts are cleared; and the record goes last.
+# A done item goes to queue.done and is logged as the drain's D4 logs it; a
+# parked one goes to notes/parked.md with the reason.
+_run_item_end_finish() {
+    local how="" why="" name="" n_items="" n_done="" n_parked="" n_inbox="" text=""
+    { IFS= read -r how; IFS= read -r why; IFS= read -r name; read -r n_items n_done n_parked n_inbox; text=$(cat); } \
+        < "$RUN_DIR/taking" 2>/dev/null || true
+    case "$name" in ''|*/*|.|..) ;; *) rm -f "$QUEUE/$name" ;; esac
+    _run_kill_point item-taken
+    [ "$(_run_lines "$RUN_DIR/items")" != "$n_items" ] \
+        || cs_append_inside "$RUN_DIR/items" printf '%s\t%s\n' "$how" "$text" || true
+    if [ "$how" = "done" ]; then
+        [ "$(_run_lines "$QDIR/queue.done")" != "$n_done" ] \
+            || cs_append_inside "$QDIR/queue.done" printf '%s\n' "$text" || true
+        [ "$(_run_lines "$QDIR/notifications.jsonl")" != "$n_inbox" ] \
+            || _inbox_append --arg ts "$(date +%s)" --arg task "$text" \
+                '{ts: ($ts|tonumber), event: "task_done", task: $task}'
+    else
+        [ "$(_run_lines "$RUN_NOTES/parked.md")" != "$n_parked" ] \
+            || { cs_mkdir_inside "$RUN_NOTES" \
+                && cs_append_inside "$RUN_NOTES/parked.md" printf -- '- %s\n  Parked by the run: %s.\n' "$text" "$why"; } || true
+        [ "$(_run_lines "$QDIR/notifications.jsonl")" != "$n_inbox" ] \
+            || _inbox_append --arg ts "$(date +%s)" --arg task "$text" --arg r "$why" \
+                '{ts: ($ts|tonumber), event: "unattended_item_parked", task: $task, reason: $r}'
+    fi
+    _run_kill_point item-logged
+    _run_item_reset
+    rm -f "$RUN_DIR/taking"
+}
+
+# U2: park the current item, saying why. The run goes on with the next item.
 _run_park_item() {  # reason
-    local text
-    text=$(_run_take_current) || { _run_item_reset; return 0; }
-    _run_kill_point item-taken
-    cs_append_inside "$RUN_DIR/items" printf 'parked\t%s\n' "$text" || true
-    { cs_mkdir_inside "$RUN_NOTES" \
-        && cs_append_inside "$RUN_NOTES/parked.md" printf -- '- %s\n  Parked by the run: %s.\n' "$text" "$1"; } || true
-    _inbox_append --arg ts "$(date +%s)" --arg task "$text" --arg r "$1" \
-        '{ts: ($ts|tonumber), event: "unattended_item_parked", task: $task, reason: $r}'
-    _run_kill_point item-logged
-    _run_item_reset
+    _run_item_end parked "$1"
 }
 
-# U7: pop the current item and log it done, as the drain's D4 does. An item
-# already gone is logged nowhere.
+# U7: pop the current item and log it done.
 _run_pop() {
-    local text
-    text=$(_run_take_current) || { _run_item_reset; return 0; }
-    _run_kill_point item-taken
-    cs_append_inside "$QDIR/queue.done" printf '%s\n' "$text" || true
-    cs_append_inside "$RUN_DIR/items" printf 'done\t%s\n' "$text" || true
-    _inbox_append --arg ts "$(date +%s)" --arg task "$text" \
-        '{ts: ($ts|tonumber), event: "task_done", task: $task}'
-    _run_kill_point item-logged
-    _run_item_reset
+    _run_item_end "done" ""
 }
 
 # After an item ended: with the queue empty, move to verifying and take its
@@ -1968,8 +1995,12 @@ _run_running() {
     rm -f "$RUN_VERIFY/failed"
     # U1
     [ -n "$QCUR" ] || _run_end parked "no record of which item was handed out ($QCURRENT_FILE)"
-    # U2
-    if _qreported_failed; then
+    # An item's end a hook was cut off in is finished first: that item is
+    # over, whatever this turn says. Then U2
+    if [ -s "$RUN_DIR/taking" ]; then
+        _run_item_end_finish
+        item_ended=1
+    elif _qreported_failed; then
         _run_park_item "the turn ended on $QFAIL_LINE"
         RUN_FAIL_SPENT=1
         item_ended=1
