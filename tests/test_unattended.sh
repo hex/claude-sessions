@@ -1126,8 +1126,10 @@ test_launch_refuses_settings_that_turn_bypass_off() {
 
 # Every start of the session while the run is running or verifying carries
 # the rails, whichever way claude starts: a resume, and the fresh
-# conversation a declined resume rebinds to. Once the run has ended, claude
-# starts as in any session.
+# conversation a declined resume rebinds to. A resume takes the prompt that
+# fits the queue in place of the /color re-apply, as a fresh start does, so
+# the resumed run goes on working with nobody there to type. Once the run
+# has ended, claude starts as in any session.
 test_every_start_of_a_going_run_carries_the_rails() {
     local out line rails
     _deploy_rail_files
@@ -1137,7 +1139,7 @@ test_every_start_of_a_going_run_carries_the_rails() {
     : > "$TEST_TMPDIR/claude-args"
     "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 || { echo "  the resume failed"; return 1; }
     line=$(cat "$TEST_TMPDIR/claude-args")
-    assert_eq "$rails<--name><base+feat><--resume><$(_bound_conversation)>$(_color_prompt)" "$line" "a resume carries the rails" || return 1
+    assert_eq "$rails<--name><base+feat><--resume><$(_bound_conversation)>$(_armed_kick)" "$line" "a resume carries the rails and the queue's prompt" || return 1
     printf 'verifying\n' > "$(RUN)/state"
     : > "$TEST_TMPDIR/claude-args"
     "$CS_BIN" base@feat <<< "n" > /dev/null 2>&1 || { echo "  the fresh start failed"; return 1; }
