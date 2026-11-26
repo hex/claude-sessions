@@ -504,6 +504,9 @@ RUN_NONCE=""
 RUN_CHECKS=""
 RUN_FAIL_SPENT=""
 RUN_WAKE_FILE="$QDIR/stop-wake"
+# Set when stop-wake counts a wake delivered since a Stop last finished: this
+# Stop is one the hook's own wake brought (_run_wake_arm).
+RUN_WOKEN=""
 # Set by a Stop at an end it chose, a block or a Stop let through, once its
 # answer is printed. The Stop's wake is taken back only then (_run_wake_arm).
 RUN_STOP_ENDED=""
@@ -614,6 +617,7 @@ _run_wake_stop() {  # pid, nonce
 _run_wake_arm() {
     local pid="" nonce="" wakes=""
     { IFS= read -r pid; IFS= read -r nonce; IFS= read -r wakes; } 2>/dev/null < "$RUN_WAKE_FILE" || true
+    [ "$(_num_or "$wakes" 0)" -le 0 ] || RUN_WOKEN=1
     _run_wake_stop "$pid" "$nonce"
     cs_mkdir_inside "$QDIR/wake" || return 0
     nonce=$(_new_nonce)
@@ -2030,18 +2034,25 @@ _run_mail_went() {  # spawner, kept, body
 # what makes no progress. Every such Stop counts on the item; one whose turn
 # made no progress (_run_progress) counts as a stall on the item and on the
 # run's count, and one that did starts the item's stalls again and leaves the
-# run's count, which runs across the run. The run's count parks the run,
+# run's count, which runs across the run. A Stop the hook's own wake brought
+# (RUN_WOKEN) ends a turn the model was woken only to end, so with no
+# progress it counts on neither and leaves both as they were: Stops cut off
+# at their time limit would otherwise park the item and the run by
+# themselves. The run's count parks the run,
 # ahead of the item's; RUN_ITEM_STALLS stalls or
 # RUN_ITEM_STOPS Stops park the item, the second stopping a model that polls
 # for ever. Otherwise the item is handed back, with its text and what a
 # hand-out carries after it: the Stop that handed it out may have been cut
 # off before its block reached the model.
 _run_count_stop() {
-    local stops stalls=0 blocks
+    local stops stalls blocks
     stops=$(( $(_run_get item-stops) + 1 ))
+    stalls=$(_run_get stalls)
     blocks=$(_run_get blocks)
-    if [ "$RUN_PROGRESS" != 1 ]; then
-        stalls=$(( $(_run_get stalls) + 1 ))
+    if [ "$RUN_PROGRESS" = 1 ]; then
+        stalls=0
+    elif [ -z "$RUN_WOKEN" ]; then
+        stalls=$((stalls + 1))
         blocks=$((blocks + 1))
         _run_set blocks "$blocks"
     fi
