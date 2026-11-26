@@ -509,14 +509,16 @@ fi
 RUN_NOTES="$QDIR/unattended/notes"
 
 # True while a verify round's check run is going: the pid in verify/pid,
-# left in RUN_CHECK_PID, is still unattended-check.sh, which a reused pid is
-# not.
+# left in RUN_CHECK_PID, is still unattended-check.sh run for this run's
+# verify folder, which a reused pid, another run's check script among them,
+# is not. ps -ww prints the whole command line, which is otherwise cut at a
+# width on some systems.
 _run_check_alive() {
     RUN_CHECK_PID=""
     [ ! -f "$RUN_VERIFY/pid" ] || IFS= read -r RUN_CHECK_PID < "$RUN_VERIFY/pid" || true
     case "$RUN_CHECK_PID" in ''|*[!0-9]*) RUN_CHECK_PID=""; return 1 ;; esac
-    case "$(ps -o command= -p "$RUN_CHECK_PID" 2>/dev/null || true)" in
-        *unattended-check.sh*) return 0 ;;
+    case "$(ps -ww -o command= -p "$RUN_CHECK_PID" 2>/dev/null || true)" in
+        *"unattended-check.sh $RUN_VERIFY "*) return 0 ;;
     esac
     return 1
 }

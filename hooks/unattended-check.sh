@@ -41,7 +41,8 @@ else
 fi
 
 # Run <cmd> for at most <secs> seconds, its process in CHILD while it runs;
-# the exit code is the command's, or 124 when the timeout ended it. Without
+# the exit code is the command's, or 124 when the timeout ended it, which the
+# caller tells from a command's own 124 by the time it ran. Without
 # timeout or gtimeout, perl does their work: the command runs in a process
 # group of its own, which the timeout signals whole, TERM and then KILL 10
 # seconds on, as timeout -k 10 does, so a compound command's children go
@@ -79,9 +80,12 @@ while IFS=$'\037' read -r n secs cmd; do
     case "$n" in ''|*[!0-9]*) continue ;; esac
     case "$secs" in ''|*[!0-9]*) secs=1800 ;; esac
     rc=0
+    started=$SECONDS
     run_for "$secs" "$cmd" > "$RESULTS/$n.log" 2>&1 < /dev/null || rc=$?
+    # 124 is the timeout's code and also any command's own: it is the
+    # timeout only once the item has run for its whole time.
     why=""
-    [ "$rc" -ne 124 ] || why="timed out after ${secs}s"
+    [ "$rc" -ne 124 ] || [ $((SECONDS - started)) -lt "$secs" ] || why="timed out after ${secs}s"
     printf '%s\n%s\n%s\n' "$SHA" "$rc" "$why" > "$RESULTS/$n.tmp" \
         && mv "$RESULTS/$n.tmp" "$RESULTS/$n"
 done < "$VERIFY/commands"
