@@ -1016,6 +1016,11 @@ fi
 # names its nonce and the run still has a Stop to take, going or with an end
 # to finish, and at most RUN_STOP_WAKES times in a row, the count kept in
 # stop-wake, so a run whose files cannot be written is not woken for ever.
+# The wake after those, of the Stop the last of them brought, means that
+# Stop did not finish either, and nothing would bring another: it gives the
+# run up where it stands (_run_give_up) and wakes the conversation once more,
+# to say why and ask for the report. A wake of a run given up already wakes
+# nobody.
 # Sits above the mail branch, as the round's wake does.
 if [ "$HOOK_EVENT" = "FileChanged" ] && [ "${FC_PATH%/wake/stop-*}" != "$FC_PATH" ]; then
     _wake_name="${FC_PATH##*/}"
@@ -1026,11 +1031,18 @@ if [ "$HOOK_EVENT" = "FileChanged" ] && [ "${FC_PATH%/wake/stop-*}" != "$FC_PATH
     { IFS= read -r _stop_pid; IFS= read -r _stop_nonce; IFS= read -r _stop_wakes; } 2>/dev/null < "$RUN_WAKE_FILE" || true
     _stop_wakes=$(_num_or "$_stop_wakes" 0)
     [ -n "$_stop_nonce" ] && [ "$_wake_name" = "stop-$_stop_nonce" ] \
-        && [ "$_stop_wakes" -lt "$RUN_STOP_WAKES" ] || exit 0
+        && [ "$_stop_wakes" -le "$RUN_STOP_WAKES" ] || exit 0
     case "$RUN_STATE" in
         running|verifying|unreadable) ;;
         *) [ -s "$RUN_DIR/end" ] || exit 0 ;;
     esac
+    if [ "$_stop_wakes" -eq "$RUN_STOP_WAKES" ]; then
+        [ ! -e "$RUN_DIR/given-up" ] || exit 0
+        _run_give_up "the run's last $((RUN_STOP_WAKES + 1)) Stops did not finish, each cut off at its time limit or unable to write a file, and the $RUN_STOP_WAKES wakes that bring an unfinished Stop back are spent" \
+            "that the run's Stops did not finish" || true
+        printf '%s\n' "$RUN_GIVE_UP_SAYS" >&2
+        exit 2
+    fi
     cs_write_atomic "$RUN_WAKE_FILE" printf '%s\n%s\n%s\n' "$_stop_pid" "$_stop_nonce" "$((_stop_wakes + 1))" || exit 0
     printf '%s\n' "cs unattended run: the run's last Stop did not finish, cut off at its time limit or unable to write a file; end your turn, and cs takes the run up again." >&2
     exit 2
