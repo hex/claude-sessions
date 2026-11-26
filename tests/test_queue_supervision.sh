@@ -3715,7 +3715,7 @@ test_run_stop_cut_off_after_its_answer_leaves_its_wake() {
     assert_output_contains "$out" "$q/wake/stop-$nonce" "and its timer still runs" || return 1
 }
 
-# A fourth Stop in a row cut off has spent the wakes, and its own wake would
+# A Stop cut off after the last counted wake has spent the wakes, and its own wake would
 # wake nobody: that wake gives the run up where it stands. It mails the
 # spawner and wakes the conversation once more, to say why and ask for the
 # report; a wake after it wakes nobody and mails nobody, and the Stop that
@@ -3730,7 +3730,7 @@ test_run_fourth_stop_cut_off_in_a_row_gives_the_run_up() {
     printf '%s\n%s\n3\n' 99999999 0123456789abcdef > "$q/stop-wake"
     _un_wake_file stop-0123456789abcdef
     err=$(_un_stop_wake_event stop-0123456789abcdef) || rc=$?
-    assert_eq "2" "$rc" "the wake of the fourth Stop cut off wakes the conversation" || return 1
+    assert_eq "2" "$rc" "the wake of a Stop cut off once the wakes are spent wakes the conversation" || return 1
     assert_eq "cs unattended run: the 3 wakes that bring an unfinished Stop back are spent, and the run's Stops still did not finish, each cut off at its time limit or unable to write a file, so the run stops where it stands: its state still reads running, and cs wrote no facts. cs mailed boss. Write $q/unattended/notes/report.md now: what is done, what is left, and that the run's Stops did not finish. Then end your turn." \
         "$err" "and gives the run up, saying why" || return 1
     assert_eq "unattended run boss@c4 stopped where it stands: the 3 wakes that bring an unfinished Stop back are spent, and the run's Stops still did not finish, each cut off at its time limit or unable to write a file. Its state still reads running, and cs wrote no facts." \
@@ -3750,7 +3750,7 @@ test_run_fourth_stop_cut_off_in_a_row_gives_the_run_up() {
 }
 
 # The give-up's mail is bounded: with a cs that does not return, the wake of
-# the fourth Stop cut off still ends inside the FileChanged hook's 10 seconds,
+# a Stop cut off once the wakes are spent still ends inside the FileChanged hook's 10 seconds,
 # the give-up on record and the conversation woken, told the mail did not go.
 # The wake file is spent by then and no timer is left, so a wake cut off in
 # its mail would leave the run with no record and nothing to bring a Stop.
