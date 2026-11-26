@@ -2192,8 +2192,8 @@ _un_five_hour() {  # percent
 # run's items, and in the done log or parked.md, once, logged once, and the
 # next item is handed out.
 test_run_item_end_cut_off_is_finished_once_by_the_next_stop() {
-    local kind point q run out msg event
-    for kind in done parked; do
+    local kind point q run out msg event popped
+    for kind in "done" parked; do
         for point in item-taken item-logged; do
             _un_session "ie-$kind-$point"
             q="$CLAUDE_SESSION_META_DIR/local"
@@ -2211,7 +2211,7 @@ cs-task-failed"
             out=$(_un_stop "Back.") || return 1
             assert_eq "$kind	item one" "$(cat "$run/items" 2>/dev/null)" "$kind $point: the item is in the run's items once" || return 1
             assert_eq "1" "$(_inbox | jq -c --arg e "$event" 'select(.event == $e and .task == "item one")' | wc -l | tr -d ' ')" "$kind $point: its end is logged once" || return 1
-            if [ "$kind" = done ]; then
+            if [ "$kind" = "done" ]; then
                 assert_eq "item one" "$(cat "$q/queue.done")" "$kind $point: it is in the done log once" || return 1
             else
                 assert_eq "- item one
@@ -2220,7 +2220,9 @@ cs-task-failed"
             assert_eq "1" "$(_qlen)" "$kind $point: it has left the queue" || return 1
             assert_eq "item two" "$(_un_current)" "$kind $point: the next item is current" || return 1
             assert_output_contains "$out" "cs task queue: next task (1 remaining)." "$kind $point: and handed out" || return 1
-            assert_eq "" "$(cd "$q" && ls | grep '^queue\.popping' || true)" "$kind $point: no popped file is left" || return 1
+            for popped in "$q"/queue.popping.*; do
+                [ ! -e "$popped" ] || { echo "  FAIL: $kind $point: a popped file is left ($popped)"; return 1; }
+            done
             assert_not_exists "$run/taking" "$kind $point: the end's record is gone" || return 1
         done
     done

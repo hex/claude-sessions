@@ -411,8 +411,8 @@ QFAIL_HINT="If you cannot complete a task, put a line reading exactly $QFAIL_LIN
 #   parked     a run breaker tripped, or run/state could not be read
 # Every move to done or parked goes through _run_end: the end recorded in end
 # first, then facts.md, the state, the mail to the spawner and one block
-# asking for report.md; a Stop that finds end finishes that end before
-# anything else. A Stop with a rotation under way runs the drain's rotation
+# asking for report.md, end going once that block is printed; a Stop that
+# finds end finishes that end before anything else. A Stop with a rotation under way runs the drain's rotation
 # rows first.
 # The run's files, in run/ unless named, each written by this hook unless named:
 #   state           running, verifying, done or parked
@@ -425,6 +425,9 @@ QFAIL_HINT="If you cannot complete a task, put a line reading exactly $QFAIL_LIN
 #   item-rotations  rotations started on the current item
 #   blocks          no-progress Stops across the run, whatever came between
 #   items           one line per item that ended: done or parked, a tab, its text
+#   taking          an item's end decided and not yet finished: done or parked,
+#                   why, its file's name, the line counts of the logs it goes
+#                   to and its text (_run_item_end)
 #   verify-rounds   failed verify rounds (V9)
 #   verify/         the round at HEAD, while verifying:
 #     sha             the HEAD the round checks; a failed round removes it, so
@@ -457,9 +460,10 @@ QFAIL_HINT="If you cannot complete a task, put a line reading exactly $QFAIL_LIN
 #   mail            the end's mail to the spawner, until it has gone
 #   $QDIR/stop-wake the Stop's wake (_run_wake_arm), while a Stop of the run
 #                   has not finished: its timer's process, its nonce and the
-#                   wakes delivered since a Stop last finished, one per line;
-#                   in the queue folder, so a Stop that cannot write run/
-#                   still leaves it
+#                   wakes delivered since a Stop last finished, one past
+#                   RUN_STOP_WAKES once a run that cannot write run/ is given
+#                   up (_run_unwritable), one per line; in the queue folder,
+#                   so a Stop that cannot write run/ still leaves it
 #   notes/          $CS_FILES/unattended/notes, the model's: this hook adds each
 #                   item it parks to parked.md, and the verifier writes verdict
 # The limits the run's breakers trip at.
@@ -1939,8 +1943,8 @@ _run_mail_went() {  # spawner, kept, body
 # what makes no progress. Every such Stop counts on the item; one whose turn
 # made no progress (_run_progress) counts as a stall on the item and on the
 # run's count, and one that did starts the item's stalls again and leaves the
-# run's count, which runs across the run. The run's
-# count parks the run, ahead of the item's; RUN_ITEM_STALLS stalls or
+# run's count, which runs across the run. The run's count parks the run,
+# ahead of the item's; RUN_ITEM_STALLS stalls or
 # RUN_ITEM_STOPS Stops park the item, the second stopping a model that polls
 # for ever. Otherwise the item is handed back, with its text and what a
 # hand-out carries after it: the Stop that handed it out may have been cut
