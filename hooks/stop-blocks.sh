@@ -457,6 +457,9 @@ QFAIL_HINT="If you cannot complete a task, put a line reading exactly $QFAIL_LIN
 #     rotations       rotations begun while verifying (V0r) since the run last
 #                     moved to verifying
 #   facts.md        the facts report, written at done or parked
+#   rotation-timers the deadline timers of the run's rotations, a line each:
+#                   the timer's process and its nonce, until the run's end
+#                   takes them back
 #   end             the end of the run under way, its outcome and why, one per
 #                   line, from the move to done or parked until its block
 #   mail            the end's mail to the spawner, until it has gone
@@ -1377,7 +1380,7 @@ _new_nonce() {
 # fresh conversation is about to work. Fails, with no timer started, when the
 # wake folder cannot be made or the rotation file cannot be written.
 _rotation_record_pass() {
-    local nonce
+    local nonce timer
     if [ -n "$ROT_NONCE" ]; then
         [ "$HANDOFF_ARMED" = "$ROT_HANDOFF" ] \
             || _rotation_write "$ROT_ID" "$ROT_NONCE" "$(_num_or "$ROT_STOPS" 0)" "$HANDOFF_ARMED"
@@ -1388,8 +1391,15 @@ _rotation_record_pass() {
     _rotation_write "$ROT_ID" "$nonce" "$(_num_or "$ROT_STOPS" 0)" "$HANDOFF_ARMED" || return 1
     ROT_NONCE="$nonce"
     rm -f "$QDIR/failures"
-    _run_detached perl -e 'use POSIX qw(setsid); setsid(); sleep $ARGV[0]; open(my $wake, ">", $ARGV[1]) or exit 1; close $wake' \
-        -- "$(_num_or "${CS_ROTATE_DEADLINE:-}" 180)" "$QDIR/wake/rotation-$ROT_NONCE" > /dev/null
+    timer=$(_run_detached perl -e 'use POSIX qw(setsid); setsid(); sleep $ARGV[0]; open(my $wake, ">", $ARGV[1]) or exit 1; close $wake' \
+        -- "$(_num_or "${CS_ROTATE_DEADLINE:-}" 180)" "$QDIR/wake/rotation-$ROT_NONCE")
+    # A going run keeps each deadline timer it starts on record, its process
+    # and its nonce, for the run's end to take back
+    # (_run_rotation_timers_stop). Best-effort: a timer not on record writes
+    # a wake the branch above takes for stale.
+    case "$RUN_STATE" in
+        running|verifying) cs_append_inside "$RUN_DIR/rotation-timers" printf '%s %s\n' "$timer" "$ROT_NONCE" || true ;;
+    esac
     _run_kill_point rotation-passed
 }
 
@@ -1902,6 +1912,33 @@ $(command -v cs_brief_items >/dev/null 2>&1 && cs_brief_items "$RUN_DIR/brief.md
 EOF
 }
 
+# Take back the deadline timers of the run's rotations, at the run's end:
+# each one on record is stopped while its process still carries its wake, as
+# a pid can be reused, and a wake it wrote is removed, so no rotation's
+# deadline writes into a run that is over. A rotation still under way ends
+# with them as its deadline would have ended it: its handoff disarmed and
+# cs.forced released, so no /clear takes the ended run to a fresh
+# conversation.
+_run_rotation_timers_stop() {
+    local pid nonce rot_id=""
+    if [ -f "$RUN_DIR/rotation-timers" ]; then
+        while read -r pid nonce; do
+            case "$pid" in ''|*[!0-9]*) continue ;; esac
+            case "$nonce" in ''|*[!0-9a-f]*) continue ;; esac
+            case "$(ps -ww -o command= -p "$pid" 2>/dev/null || true)" in
+                *"wake/rotation-$nonce"*) kill -TERM "$pid" 2>/dev/null || true ;;
+            esac
+            rm -f "$QDIR/wake/rotation-$nonce" 2>/dev/null || true
+        done < "$RUN_DIR/rotation-timers"
+        rm -f "$RUN_DIR/rotation-timers"
+    fi
+    [ -f "$QROTATION_FILE" ] || return 0
+    IFS= read -r rot_id < "$QROTATION_FILE" 2>/dev/null || true
+    _handoff_disarm
+    _rotation_unforce "$rot_id"
+    rm -f "$QROTATION_FILE"
+}
+
 # The end of the run, at every move to done or parked. It is recorded before
 # anything else, in run/end, and every Stop of the run that finds run/end
 # finishes that end (_run_end_finish) instead of taking a table: a hook killed
@@ -1915,7 +1952,8 @@ $2"
 
 # Finish the end run/end records, each step one a repeat leaves as it was:
 # the round on record ended, its check run and timer stopped
-# (_run_round_close), facts.md written, the mail to the spawner spawned-by
+# (_run_round_close), its rotations' deadline timers taken back
+# (_run_rotation_timers_stop), facts.md written, the mail to the spawner spawned-by
 # names kept in run/mail, then the state, logged once as the write that
 # changes it is, and an idle queue; then the mail sent (_run_mail_send), so a
 # hook killed while it goes leaves the run ended and the mail kept. Only then
@@ -1932,6 +1970,7 @@ _run_end_finish() {
         *) outcome=parked; why="$RUN_DIR/end could not be read as the run's end" ;;
     esac
     _run_round_close
+    _run_rotation_timers_stop
     cs_write_atomic "$RUN_DIR/facts.md" _run_facts "$outcome" "$why" \
         || facts="cs could not write its facts to $RUN_DIR/facts.md"
     [ ! -s "$LOCAL/spawned-by" ] || IFS= read -r spawner < "$LOCAL/spawned-by" || true
