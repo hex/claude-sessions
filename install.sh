@@ -179,7 +179,8 @@ CS_HOOKS=(
 # them, where a file under ~/.claude/commands/ answers as a command of its own.
 # unattended-guard.sh is registered only in an unattended run's own settings,
 # run/settings.json, which the launch writes; unattended-policy.md is the
-# system prompt file the launch hands that run's claude.
+# system prompt file the launch hands that run's claude; unattended-check.sh
+# runs a run's checks, started by stop-blocks.sh in a session of its own.
 CS_HOOK_LIBS=(
     cs-resolve.sh
     cs-shared.sh
@@ -193,6 +194,7 @@ CS_HOOK_LIBS=(
     wrap-summary.md
     unattended-guard.sh
     unattended-policy.md
+    unattended-check.sh
 )
 
 # Slash commands cs ships; deployed to ~/.claude/commands/.
@@ -1527,7 +1529,7 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "d27576cb20b414f78bf4445650c79c7ed22e9dd5e755cec612a11074f4941850  bin/cs"
+    "33edb6375210655d1ee35756ebc602387d261961f79d3fcf0a040c2d599ff094  bin/cs"
     "b32d0e75fbb6f077e4a90ae157f973bedb90f74ce587a35065f00b65ed95743f  bin/cs-secrets"
     "562de103e5accb7962a26af776095af78a1c430ae0434bc5f2e39c91b44e9282  bin/cs-statusline"
     "324691a50519294a125520ee96e279bb02a08b1a4c2e4804cf9347c617521044  bin/cs-subagent-statusline"
@@ -1543,6 +1545,7 @@ CS_PAYLOAD_SHA256=(
     "0d304935cf53b79ffa4fe35b1dc2eb7d64952f40f4bb632f642c494760e7ab9c  hooks/wrap-summary.md"
     "70cdf69758d383a1a49a9dabb44ba4e43fd15ad4d64eb70d1f77f6b5deca7d32  hooks/unattended-guard.sh"
     "c923b319764dd6eca668138053f88ade0a4747caeea93d5d1bdaf0a94cedea32  hooks/unattended-policy.md"
+    "3143fcbd35def1e6c30ffea1ae483c4b41ac815b0e6898ca027fc3e454f76016  hooks/unattended-check.sh"
     "619d56883163017efe3ca807461e11f9a9450ca6bfff941d6c916fa3c9797d94  hooks/session-start.sh"
     "9cb8108b4382926d91929703a73cfa07304de0e0f6f8fcc01004010d8cac1fd8  hooks/autosave-commits.sh"
     "a0137194eb2a9fc3cfd8902ca8af6290ef230a8f4506c3067d5cba75b9e797c0  hooks/stop-blocks.sh"
