@@ -1052,7 +1052,12 @@ if [ "$HOOK_EVENT" = "FileChanged" ] && [ "${FC_PATH%/wake/checks-*}" != "$FC_PA
         || [ "$_check_nonce" != "$_round_nonce" ]; then
         exit 0
     fi
-    _run_round_claim "$_check_nonce" || exit 0
+    # A claim that cannot be made is a second wake only while the first one's
+    # claim is there. With none, the results folder gone or unwritable, the
+    # wake goes on: the Stop it brings meets that folder, where dropping it
+    # would leave the run verifying with nothing left to wake it. Each of
+    # the round's two wakes can then wake the session, one turn too many.
+    _run_round_claim "$_check_nonce" || [ ! -e "$RUN_VERIFY/checks/$_check_nonce/woke" ] || exit 0
     [ "$_check_why" != "timed out" ] || _run_check_stop "$_check_nonce"
     _run_round_fill "$_check_nonce" "$_round_sha" "$_check_why"
     printf '%s\n' "cs unattended run: the checks finished; end your turn." >&2
