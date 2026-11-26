@@ -169,11 +169,14 @@ PATH_LIMIT=4096
 # its directory. Claude Code matches the command without a redirect that
 # only duplicates or closes a file descriptor (2>&1, 0<&1, >&2, 2>& 1,
 # 2>&-), so the guard first takes out each digit run, then >& or <&, blanks,
-# and a digit run or -, from both texts: make 2>&1 is make. Pieces are split at line breaks and ; & | ( ) < > ` { }, and
-# words at blanks, each at a single character, which keeps the time linear;
-# the blanks are a space, a tab, a carriage return and the Unicode spaces
-# Claude Code trims and the shell does not (a no-break space, a byte-order
-# mark and the like).
+# and a digit run, a digit run and - or a -, from both texts: make 2>&1 is
+# make. Pieces are split at line breaks and ; & | ( ) < > ` { }, and words
+# at blanks, each at a single character, which keeps the time linear; the
+# blanks are a space, a tab, a carriage return and the Unicode spaces (a
+# no-break space, a byte-order mark and the like). Claude Code 2.1.332
+# keeps a command with one of those Unicode spaces in the sandbox (bundle
+# read): reading them as blanks makes the guard deny docker followed by a
+# no-break space, a conservative deny.
 # EXCLUDED_BAD is set when run/excluded holds a line that is not
 # "<exact|prefix> <program> <file>", and the Bash rules then deny every
 # command. A path past PATH_LIMIT comes cut to it, with PATH_LONG set.

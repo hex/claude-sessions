@@ -1476,8 +1476,10 @@ test_guard_denies_a_command_holding_a_word_a_prefix_entry_excludes() {
 # comment, so the guard denies a command in which a word followed by one of
 # those is the entry's, in any case and behind any directory, as written or
 # with quotes and backslashes removed; the denial needs no ## Allowed
-# commands pattern to miss. A blank Claude Code trims and the shell does
-# not (a no-break space, a byte-order mark) counts as a blank. Claude Code
+# commands pattern to miss. A Unicode space (a no-break space, a
+# byte-order mark) counts as a blank, so docker followed by one is denied:
+# Claude Code 2.1.332 keeps such a command in the sandbox (bundle read), and
+# the deny is a conservative one. Claude Code
 # matches the command without a redirect that only duplicates or closes a
 # file descriptor (2>&1, 0<&1, >&2, 2>& 1, 2>&-), so the guard reads the
 # command with each of those taken out: make 2>&1 is make, and make test
