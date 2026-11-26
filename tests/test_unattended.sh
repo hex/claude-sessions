@@ -377,6 +377,23 @@ test_spawn_unattended_refuses_a_leftover_run_folder() {
     _nothing_staged || { echo "  a refused spawn staged a seed"; return 1; }
 }
 
+# A branch left by an earlier feature of the name (cs -rm keeps it) would
+# start the run on its old commits: with no session of the name, cs -spawn
+# --unattended refuses it and names the command that deletes it.
+test_spawn_unattended_refuses_a_leftover_feature_branch() {
+    local brief="$TEST_TMPDIR/brief.md" base err
+    _unattended_brief "$brief"
+    base=$(create_test_session_with_git base)
+    git -C "$base" branch cs/feat
+    err=$(_spawn_unattended base@feat "$brief" 2>&1 >/dev/null) \
+        && { echo "  FAIL: the spawn over the leftover branch cs/feat went through"; return 1; }
+    assert_eq "Error: cs -spawn --unattended: the branch cs/feat is left in base, and the run would start on its commits; delete it with git -C '$base' branch -D cs/feat, then spawn again" \
+        "$err" "a leftover branch is refused" || return 1
+    _nothing_staged || { echo "  a refused spawn staged a seed"; return 1; }
+    git -C "$base" branch -D cs/feat > /dev/null
+    _spawn_unattended base@feat "$brief" > /dev/null 2>&1 || { echo "  the spawn with the branch deleted failed"; return 1; }
+}
+
 # The run's files live outside the session, where a vault does not reach.
 test_spawn_unattended_refuses_an_encrypted_base() {
     local brief="$TEST_TMPDIR/brief.md" base err
@@ -2672,6 +2689,7 @@ run_test test_spawn_unattended_refuses_a_sandbox_item_that_is_no_host_or_folder
 run_test test_spawn_unattended_refuses_a_sandbox_folder_over_cs_or_claude_code
 run_test test_spawn_unattended_refuses_a_wh_pattern_that_could_chain
 run_test test_spawn_unattended_refuses_a_leftover_run_folder
+run_test test_spawn_unattended_refuses_a_leftover_feature_branch
 run_test test_spawn_unattended_refuses_an_encrypted_base
 run_test test_spawn_unattended_refuses_while_the_base_has_a_run_going
 run_test test_launch_writes_the_run_files_from_the_seed
