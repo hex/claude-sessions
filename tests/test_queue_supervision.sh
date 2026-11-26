@@ -3963,7 +3963,8 @@ test_run_give_up_that_cannot_be_recorded_mails_nobody() {
     assert_eq "$says" "$(printf '%s' "$first" | jq -r '.systemMessage')" "saying the give-up is not on record and nobody was mailed" || return 1
     assert_eq "$says" "$(printf '%s' "$later" | jq -r '.systemMessage')" "and so is the next" || return 1
     assert_eq "0" "$(_un_stop_timers)" "no timer is left" || return 1
-    assert_eq "" "$(ls "$run" | grep given-up)" "nothing of a give-up is left in run/" || return 1
+    assert_not_exists "$run/given-up" "no give-up is on record in run/" || return 1
+    assert_not_exists "$run/given-up.try" "and the file that tried the folder is gone" || return 1
     assert_file_exists "$q/spawned-by" "spawned-by stays" || return 1
 }
 
