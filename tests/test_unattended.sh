@@ -246,7 +246,7 @@ test_spawn_unattended_refuses_a_wh_pattern_that_could_chain() {
     local brief="$TEST_TMPDIR/brief.md" err p
     while IFS= read -r p; do
         _unattended_brief "$brief"
-        awk -v p="$p" '$0 == "- `npm test`" { print "- `" p "`"; next } { print }' "$brief" > "$brief.cut" && mv "$brief.cut" "$brief"
+        awk -v p="$p" '$0 == "- `npm test`" { print "- " p; next } { print }' "$brief" > "$brief.cut" && mv "$brief.cut" "$brief"
         err=$(_spawn_unattended base@feat "$brief" 2>&1 >/dev/null) && { echo "  the pattern $p was accepted"; return 1; }
         assert_eq "Error: cs -spawn --unattended: the ## Allowed commands pattern '$p' in $brief $(WH_PATTERN_REFUSAL)" "$err" "$p" || return 1
         _nothing_staged || { echo "  a refused spawn staged a seed"; return 1; }
@@ -264,7 +264,7 @@ w* -- make; docker
 PATTERNS
     for p in 'wh eris -- echo $HOME' 'npm test; *' 'whoami; ls'; do
         _unattended_brief "$brief"
-        awk -v p="$p" '$0 == "- `npm test`" { print "- `" p "`"; next } { print }' "$brief" > "$brief.cut" && mv "$brief.cut" "$brief"
+        awk -v p="$p" '$0 == "- `npm test`" { print "- " p; next } { print }' "$brief" > "$brief.cut" && mv "$brief.cut" "$brief"
         _spawn_unattended base@feat "$brief" > /dev/null 2>&1 || { echo "  the pattern $p was refused"; return 1; }
         rm "$CS_SESSIONS_ROOT/.spawn/base@feat.seed"
     done
