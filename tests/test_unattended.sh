@@ -445,6 +445,11 @@ test_launch_queues_the_goal_then_each_base_task() {
 # warning, which would wait with "No, exit" focused, never shows: Claude
 # Code skips it when the user, local, --settings or managed settings set
 # skipDangerousModePermissionPrompt (read from the 2.1.332 bundle).
+# A skill or slash command's inline !`command` line runs through the Bash
+# tool's call after the PreSkillShellCommand hooks, never PreToolUse's, so
+# the settings turn those lines off (disableSkillShellExecution, which
+# Claude Code reads from the merged settings, the --settings file included)
+# and name the guard on that event too, for every shell tool.
 test_shipped_settings_hold_the_guard_and_the_sandbox() {
     local out run wt guard expected
     _deploy_rail_files
@@ -460,13 +465,15 @@ test_shipped_settings_hold_the_guard_and_the_sandbox() {
         filesystem: {allowWrite: [$npm]}}')
     assert_eq "$expected" "$(jq -S .sandbox "$run/settings.json")" "the sandbox block" || return 1
     expected=$(jq -S -n --arg pre "'$guard' pre '$run' '$wt'" --arg perm "'$guard' perm '$run' '$wt'" \
-        --arg post "'$guard' post '$run' '$wt'" '{
+        --arg post "'$guard' post '$run' '$wt'" --arg skill "'$guard' skill '$run' '$wt'" '{
         PreToolUse: [{matcher: "Bash|Monitor|Write|Edit|NotebookEdit", hooks: [{type: "command", command: $pre, timeout: 10}]}],
         PermissionRequest: [{matcher: "", hooks: [{type: "command", command: $perm, timeout: 10}]}],
-        PostToolUse: [{matcher: "", hooks: [{type: "command", command: $post, timeout: 5}]}]}')
+        PostToolUse: [{matcher: "", hooks: [{type: "command", command: $post, timeout: 5}]}],
+        PreSkillShellCommand: [{matcher: "", hooks: [{type: "command", command: $skill, timeout: 10}]}]}')
     assert_eq "$expected" "$(jq -S .hooks "$run/settings.json")" "the guard's hook entries" || return 1
     assert_eq "true" "$(jq -c .skipDangerousModePermissionPrompt "$run/settings.json")" "the bypass warning is skipped" || return 1
-    assert_eq "hooks,sandbox,skipDangerousModePermissionPrompt" "$(jq -r 'keys | join(",")' "$run/settings.json")" "nothing else in the settings" || return 1
+    assert_eq "true" "$(jq -c .disableSkillShellExecution "$run/settings.json")" "a skill's inline shell commands do not run" || return 1
+    assert_eq "disableSkillShellExecution,hooks,sandbox,skipDangerousModePermissionPrompt" "$(jq -r 'keys | join(",")' "$run/settings.json")" "nothing else in the settings" || return 1
 }
 
 # With the sandbox on and allowUnsandboxedCommands false, Claude Code lets a
@@ -905,6 +912,21 @@ _pre_monitor() {  # command
     local out
     out=$(_guard pre pre-tool-use-monitor '.cwd = $wt | .tool_input.command = $c' --arg wt "$(WT)" --arg c "$1") || return 1
     _pre_reason "$out"
+}
+
+# PreSkillShellCommand's answer for a skill's inline shell command run by
+# <tool> (Bash unless given): "pass" when the guard has no objection, else
+# its reason. The fixture is built from the input Claude Code 2.1.332
+# declares for the event (bundle read), not captured from a run.
+_skill_command() {  # command, [tool]
+    local out
+    out=$(_guard skill pre-skill-shell-command '.cwd = $wt | .tool_input.command = $c | .tool_name = $t' \
+        --arg wt "$(WT)" --arg c "$1" --arg t "${2:-Bash}") || return 1
+    if [ -z "$out" ]; then
+        echo pass
+        return 0
+    fi
+    printf '%s' "$out" | jq -r 'if .hookSpecificOutput.hookEventName == "PreSkillShellCommand" and .hookSpecificOutput.permissionDecision == "deny" then .hookSpecificOutput.permissionDecisionReason else "unexpected: " + tojson end'
 }
 
 # _pre_bash's answer from the guard run under /bin/bash, as on the Mac, and
@@ -1705,6 +1727,23 @@ test_guard_holds_monitor_to_the_bash_rules() {
         "$(_perm_reason "$out")" "a prompt for Monitor" || return 1
 }
 
+# A skill's inline shell command runs as a Bash call that only the
+# PreSkillShellCommand hooks see, so the guard holds it to the Bash rules,
+# with Claude Code's deny for that event; one for another shell tool, such
+# as PowerShell, is denied outright.
+test_guard_holds_skill_shell_commands_to_the_bash_rules() {
+    _guarded_run
+    printf 'exact docker %s\n' "$USER_SETTINGS" > "$(RUN)/excluded"
+    assert_eq "$(NEVER_DENIAL "git push")" "$(_skill_command "git push")" "git push" || return 1
+    _assert_logged '{"event":"unattended_denied","hook":"PreSkillShellCommand","tool":"Bash","command":"git push","agent_id":"","rule":"never: git push"}' \
+        "the denial is logged with the command" || return 1
+    assert_eq "$WH_DENIAL" "$(_skill_command "CI=1 wh eris -- make test")" "a wh call in another shape" || return 1
+    assert_eq "$(EXCLUDED_DENIAL docker "$USER_SETTINGS")" "$(_skill_command "docker 2>&1")" "a command an exact entry lets out" || return 1
+    assert_eq "pass" "$(_skill_command "git status --short")" "a plain command" || return 1
+    assert_eq "Denied by the unattended run's guard: a skill's PowerShell command does not run in an unattended run. Leave the job for the report in .cs/local/unattended/notes/parked.md." \
+        "$(_skill_command "Get-ChildItem" PowerShell)" "a PowerShell command" || return 1
+}
+
 # A Bash or Monitor call that names hosts of its own in allowed_domains asks
 # for network the brief's ## Sandbox does not list: it is denied under
 # PreToolUse and on a prompt, whatever the hosts. An empty or absent list
@@ -1868,10 +1907,46 @@ test_guard_keeps_writes_off_claude_settings_and_dot_git() {
         "$(_pre_write "$CS_SESSIONS_ROOT/base/.git/hooks/pre-commit")" "the base's hooks" || return 1
     assert_eq "Denied by the unattended run's guard: $CS_SESSIONS_ROOT/base/.git/config is outside the session, $(WT); the run writes only inside it." \
         "$(_pre_write "$CS_SESSIONS_ROOT/base/.git/config")" "the base's config" || return 1
-    for p in "$(WT)/.claude/settings.json.bak" "$(WT)/.claude/commands/x.md" "$(WT)/src/.git-hooks/x" "$(WT)/src/config" "$(WT)/.git-config" \
+    for p in "$(WT)/src/.git-hooks/x" "$(WT)/src/config" "$(WT)/.git-config" \
         "$(WT)/.gitignore" "$(WT)/.github/workflows/x.yml" "$(WT)/.gitmodules" "$(WT)/vendor/sub/.gitattributes"; do
         assert_eq "pass" "$(_pre_write "$p")" "Write $p passes" || return 1
     done
+}
+
+# Claude Code loads skills, commands, agents and settings from a .claude
+# folder, and a skill's inline shell command runs past PreToolUse, so no
+# writer puts a file in a .claude folder inside the session, in any case,
+# as written or through a link; a run whose item is the repo's own .claude
+# files parks it, an accepted false deny. Only the part of the path below
+# the session counts: a session that itself lies under a .claude folder
+# writes its files.
+test_guard_keeps_writes_out_of_claude_folders() {
+    local p claude nested out
+    _guarded_run
+    mkdir -p "$(WT)/.claude/skills" "$(WT)/vendor"
+    ln -s ../.claude "$(WT)/vendor/tools"
+    for p in "$(WT)/.claude/skills/x/SKILL.md" "$(WT)/.Claude/Commands/x.md" "$(WT)/.claude/settings.json.bak" \
+        "$(WT)/.claude/agents/x.md" "$(WT)/vendor/lib/.claude/skills/y/SKILL.md" "$(WT)/vendor/tools/skills/z/SKILL.md"; do
+        claude="Denied by the unattended run's guard: $p is in a .claude folder, where Claude Code loads the skills, commands, agents and settings it runs, which the run does not change. If the job needs it changed, leave it for the report in .cs/local/unattended/notes/parked.md."
+        assert_eq "$claude" "$(_pre_write "$p")" "Write $p" || return 1
+        assert_eq "$claude" "$(_pre_write "$p" pre-tool-use-edit)" "Edit $p" || return 1
+        assert_eq "$claude" "$(_pre_write "$p" pre-tool-use-notebook-edit)" "NotebookEdit $p" || return 1
+        assert_eq "$claude" "$(_pre_write "$p" pre-tool-use-write-subagent)" "a subagent's Write $p" || return 1
+    done
+    _assert_logged '{"event":"unattended_denied","hook":"PreToolUse","tool":"Write","path":"'"$(WT)"'/vendor/tools/skills/z/SKILL.md","agent_id":"a0123456789abcdef","rule":".claude"}' \
+        "the denial is logged" || return 1
+    for p in "$(WT)/src/claude/x.md" "$(WT)/.claude-notes" "$(WT)/docs/.claudeignore"; do
+        assert_eq "pass" "$(_pre_write "$p")" "Write $p passes" || return 1
+    done
+    nested="$TEST_TMPDIR/home/.claude/worktrees/base@feat"
+    mkdir -p "$nested/src"
+    out=$(jq -c '.tool_input.file_path = $p' --arg p "$nested/src/x.md" "$FIXTURES/pre-tool-use-write.json" \
+        | "$HOOKS_DIR/unattended-guard.sh" pre "$(RUN)" "$nested")
+    assert_eq "" "$out" "a session under a .claude folder writes its own files" || return 1
+    out=$(jq -c '.tool_input.file_path = $p' --arg p "$nested/.claude/skills/x/SKILL.md" "$FIXTURES/pre-tool-use-write.json" \
+        | "$HOOKS_DIR/unattended-guard.sh" pre "$(RUN)" "$nested")
+    assert_eq "Denied by the unattended run's guard: $nested/.claude/skills/x/SKILL.md is in a .claude folder, where Claude Code loads the skills, commands, agents and settings it runs, which the run does not change. If the job needs it changed, leave it for the report in .cs/local/unattended/notes/parked.md." \
+        "$(_pre_reason "$out")" "and not into a .claude folder of its own" || return 1
 }
 
 # The verdict is the verifier's: a Write or Edit of notes/verdict from the
@@ -2037,6 +2112,7 @@ run_test test_guard_denies_a_command_ending_in_a_word_an_exact_entry_excludes
 run_test test_guard_wh_rule_comes_before_the_excluded_rule
 run_test test_guard_denies_a_command_that_asks_to_leave_the_sandbox
 run_test test_guard_holds_monitor_to_the_bash_rules
+run_test test_guard_holds_skill_shell_commands_to_the_bash_rules
 run_test test_guard_denies_a_command_that_asks_for_its_own_hosts
 run_test test_guard_denies_every_command_without_the_excluded_list
 run_test test_guard_refuses_a_write_into_the_run_folder
@@ -2045,6 +2121,7 @@ run_test test_guard_refuses_a_path_that_is_not_absolute
 run_test test_guard_refuses_a_path_too_long_to_check
 run_test test_guard_holds_notebook_edits_to_the_write_rules
 run_test test_guard_keeps_writes_off_claude_settings_and_dot_git
+run_test test_guard_keeps_writes_out_of_claude_folders
 run_test test_guard_verdict_write_needs_an_agent_id
 run_test test_guard_counts_each_tool_call
 run_test test_guard_denies_input_it_cannot_read
