@@ -1648,8 +1648,8 @@ _run_next() {
 # separator, which unlike a tab is not IFS whitespace, so an empty field
 # survives a read: "command", the item's timeout in seconds and the command;
 # or "statement", nothing and the statement. Each line of the section is an
-# item, past one list marker of any kind (-, * or +, or a number with . or
-# )) and a task box after it ([ ], [x]); an item that is one command in one
+# item, past the blanks that indent it, one list marker of any kind (-, * or
+# +, or a number with . or )) and a task box after it ([ ], [x]); an item that is one command in one
 # pair of backticks is a command, which cs runs outside the sandbox, and
 # anything else a statement the verifier reads the repo for. Markers of any
 # kind count, as a command read as a statement is one cs never runs. A command whose program is gtimeout or timeout
@@ -1660,7 +1660,7 @@ _run_done_items() {
     command -v cs_brief_section >/dev/null 2>&1 || return 0
     cs_brief_section "$RUN_DIR/brief.md" "Done when" | LC_ALL=C awk \
         -v dflt="$(_num_or "${CS_UNATTENDED_CHECK_TIMEOUT:-}" 1800)" '
-        { sub(/^([-*+]|[0-9]+[.)])[ \t]+/, ""); sub(/^\[[ xX]\][ \t]+/, "") }
+        { sub(/^[ \t]+/, ""); sub(/^([-*+]|[0-9]+[.)])[ \t]+/, ""); sub(/^\[[ xX]\][ \t]+/, "") }
         $0 == "" { next }
         /^`[^`]+`$/ {
             cmd = substr($0, 2, length($0) - 2)
