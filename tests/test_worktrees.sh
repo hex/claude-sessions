@@ -1438,6 +1438,28 @@ test_stop_hook_retires_a_tracked_feature_after_its_close_writes_the_timeline() {
     assert_eq "1" "$(grep -c -F -- "- feature line $token" "$base_dir/$narrative")" "the narrative line is in the base once" || return 1
 }
 
+# Claude Code ends a Stop hook past its time limit by its process tree:
+# SIGTERM to the hook and to each process whose parent the hook is. The
+# staged retire the hook started has left that tree by then, and goes through.
+test_stop_hook_staged_retire_outlives_the_hooks_tree_kill() {
+    local base_dir stage sha pid run
+    base_dir=$(create_test_session_with_git "myproj")
+    { read -r stage; read -r sha; } < <(_staged_feature "$base_dir") || { echo "  FAIL: stage fixture"; return 1; }
+    rm -f "$CS_SESSIONS_ROOT/myproj@fix-auth/.cs/session.lock"
+    run="$base_dir/.cs/local/retire-runs/fix-auth"
+    CS_TEST_KILL_AT=retire-started CS_TEST_KILL_SIG=TREE _base_stop "$base_dir" > /dev/null 2>&1
+    pid=$(cat "$run.run" 2>/dev/null || true)
+    assert_eq "1" "$(printf '%s' "$pid" | grep -cE '^[0-9]+$')" "fixture: the hook was cut off once the retire's run was on record" || return 1
+    wait_until _retire_run_ended "$pid"
+    assert_eq "retired fix-auth $sha" "$(cat "$run.out")" "the retire outlives the tree kill and goes through" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/myproj@fix-auth" "worktree removed" || return 1
+}
+
+# True once the process of a staged retire's run has ended.
+_retire_run_ended() {  # pid
+    ! kill -0 "$1" 2>/dev/null
+}
+
 test_stop_hook_reports_a_staged_retire_the_entry_refuses_and_drops_the_stage() {
     local base_dir stage out wt="$CS_SESSIONS_ROOT/myproj@fix-auth"
     base_dir=$(create_test_session_with_git "myproj")
@@ -2469,6 +2491,7 @@ run_test test_features_reports_a_locked_worktree_with_a_stage_as_staged
 run_test test_stop_hook_leaves_a_staged_retire_while_the_feature_conversation_is_open
 run_test test_stop_hook_retires_a_staged_feature_once_its_conversation_closed
 run_test test_stop_hook_retires_a_tracked_feature_after_its_close_writes_the_timeline
+run_test test_stop_hook_staged_retire_outlives_the_hooks_tree_kill
 run_test test_stop_hook_reports_a_staged_retire_the_entry_refuses_and_drops_the_stage
 run_test test_stop_hook_of_a_teammate_leaves_a_staged_retire_alone
 run_test test_stop_hook_drops_an_unreadable_stage_and_says_so

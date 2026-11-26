@@ -2791,6 +2791,7 @@ if [ "$HOOK_EVENT" = "Stop" ] && [ -d "$LOCAL/retire-staged" ] && _mail_is_lead 
         perl -e 'use POSIX qw(setsid); setsid(); exec @ARGV or exit 127' -- "$_cs" "$@" \
             > "$_run.out" 2>&1 < /dev/null &
         printf '%s\n' "$!" > "$_run.run"
+        _run_kill_point retire-started
         # Most retires end within the wait; the report then takes this Stop.
         _retire_settle "$_stage" "$_task" "$_run" || continue
     done
