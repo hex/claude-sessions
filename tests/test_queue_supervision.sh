@@ -3138,11 +3138,52 @@ test_run_checks_running_let_the_stop_through() {
     out=$(_un_stop "The verifier is done.") || return 1
     kill -TERM -- "-$UN_CHECK_PID" 2>/dev/null
     wait "$UN_CHECK_PID" || rc=$?
+    kill -TERM "$(cat "$run/verify/timer" 2>/dev/null)" 2>/dev/null
     assert_eq "approve" "$(printf '%s' "$out" | jq -r '.decision')" "the Stop is let through" || return 1
     assert_eq "cs unattended run: the checks at $(_un_head) are still running; their end wakes this session." "$(printf '%s' "$out" | jq -r '.systemMessage')" "the message says the checks run" || return 1
     assert_eq "verifying" "$(cat "$run/state")" "the run stays verifying" || return 1
     assert_eq "0" "$(_qlen)" "nothing is queued" || return 1
     assert_eq "" "$(_un_stop_wake)" "a Stop let through finished, and leaves no wake" || return 1
+}
+
+# The deadline timers of this session's round of <nonce>, one per line: the
+# process, then the seconds it waits.
+_un_round_timers() {  # nonce
+    ps -ww -axo pid=,command= 2>/dev/null \
+        | awk -v p="$CLAUDE_SESSION_META_DIR/local/wake/checks-$1-late" '$2 ~ /perl$/ && $NF == p { print $1, $(NF - 1) }'
+}
+
+# A Stop cut off once the round's check run is on record, before its deadline
+# timer starts, leaves a round nothing would wake were its check run killed
+# outright. The next Stop that lets the wait through starts the timer for the
+# time left to the round's deadline, and a Stop after it starts no second one.
+test_run_round_cut_off_before_its_timer_gets_one_at_the_next_stop() {
+    _un_verifying "v6t" '- `sleep 20`' '- the README says hello'
+    local q="$CLAUDE_SESSION_META_DIR/local" run nonce check pid="" wake="" cut first second out
+    run=$(_un_run)
+    CS_TEST_KILL_AT=check-run-recorded _un_stop > /dev/null 2>&1
+    nonce=$(cat "$run/verify/nonce" 2>/dev/null)
+    check=$(cat "$run/verify/pid" 2>/dev/null)
+    { IFS= read -r pid; IFS= read -r wake; } 2>/dev/null < "$q/stop-wake"
+    kill -TERM "$pid" 2>/dev/null
+    cut=$(_un_round_timers "$nonce")
+    _un_head > "$run/verify/verifier-asked"
+    _un_verdict "PASS $(_un_head)"
+    out=$(_un_stop "The verifier is done.")
+    first=$(_un_round_timers "$nonce")
+    _un_stop "Waiting on the checks." > /dev/null
+    second=$(_un_round_timers "$nonce")
+    kill -TERM -- "-$check" 2>/dev/null
+    for pid in ${second%% *} ${first%% *}; do kill -TERM "$pid" 2>/dev/null; done
+    assert_eq "1" "$(printf '%s' "$check" | grep -cE '^[0-9]+$')" "fixture: the cut Stop left its check run on record" || return 1
+    assert_eq "" "$cut" "fixture: and no deadline timer" || return 1
+    assert_eq "cs unattended run: the checks at $(_un_head) are still running; their end wakes this session." "$(printf '%s' "$out" | jq -r '.systemMessage')" "fixture: the next Stop lets the wait through" || return 1
+    assert_eq "1" "$(printf '%s\n' "$first" | grep -c .)" "that Stop starts the round's deadline timer" || return 1
+    assert_eq "${first%% *}" "$(cat "$run/verify/timer")" "and records it" || return 1
+    # the item's 20 seconds and the 5 minutes of grace, less what the Stops took
+    [ "${first##* }" -le 320 ] && [ "${first##* }" -ge 290 ] \
+        || { echo "  FAIL: the timer waits ${first##* }s, not the time left to a deadline 320s from the round's start"; return 1; }
+    assert_eq "$first" "$second" "a later Stop leaves that timer the only one" || return 1
 }
 
 # A round whose check run is gone with results still to write never gets its
@@ -4249,6 +4290,7 @@ run_test test_stale_check_wake_does_nothing
 run_test test_late_check_wake_stops_the_script_and_times_out_its_items
 run_test test_late_check_wake_leaves_a_later_rounds_check_run
 run_test test_run_checks_running_let_the_stop_through
+run_test test_run_round_cut_off_before_its_timer_gets_one_at_the_next_stop
 run_test test_run_dead_check_run_fails_the_items_it_left
 run_test test_run_round_past_its_deadline_times_out
 run_test test_run_round_with_no_check_run_starts_one

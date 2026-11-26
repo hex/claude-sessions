@@ -2440,6 +2440,7 @@ _run_checks_start() {  # head
         # on record, and V6 starts no second one.
         _run_set verify/pid "$(cd -- "$SESSION_DIR" && _run_detached perl -e 'use POSIX qw(setsid); setsid(); my $rec = shift; if (open(my $f, ">", $rec)) { print $f "$$\n"; close $f } exec @ARGV or exit 127' \
             -- "$RUN_VERIFY/pid" bash "$hook_dir/unattended-check.sh" "$RUN_VERIFY" "$RUN_CHECKS" "$QDIR/wake/checks-$nonce")"
+        _run_kill_point check-run-recorded
         _run_set verify/timer "$(_run_detached perl -e 'use POSIX qw(setsid); setsid(); sleep $ARGV[0]; open(my $wake, ">", $ARGV[1]) or exit 1; close $wake' \
             -- "$((total + grace))" "$QDIR/wake/checks-$nonce-late")"
         _run_kill_point checks-started
