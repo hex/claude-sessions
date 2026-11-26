@@ -11566,7 +11566,8 @@ $spawner
 #   sandbox, which keeps the run's shell out, and the guard refuses every
 #   Write, Edit and NotebookEdit into it.
 #     brief.md       the frozen brief, the seed's brief verbatim
-#     settings.json  the guard's hook entries and the sandbox block
+#     settings.json  the guard's hook entries, the bypass consent and the
+#                    sandbox block
 #     state          running, verifying, done or parked
 #     start-sha      HEAD when the run began
 #     tools          a count of the run's tool calls, kept by the guard
