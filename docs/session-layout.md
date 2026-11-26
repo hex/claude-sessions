@@ -18,6 +18,9 @@ choose.
 per `--task` item. A `--brief <file>` rides in the same file: a line
 `--- cs-spawn-brief ---` ends the tasks and the brief follows it verbatim.
 A brief alone still writes a seed, since the seed carries the spawner.
+`cs -spawn --unattended` puts the line `--- cs-spawn-unattended ---` just
+before the brief marker; the launch reads it as the flag that starts an
+unattended run, never as a task, and `cs -spawn` refuses a task equal to it.
 `cs -spawn` writes the seed under its own `.<name>.seed.XXXXXX` name and
 publishes it with one `ln`, which refuses an existing name, so two spawns
 of one name never both publish. A spawn killed before that leaves only its
@@ -36,6 +39,21 @@ before consuming it puts it back under `<name>.seed` (or sets it aside as
 its claim, which `cs -doctor` names once the pid is gone and `cs -rm` and
 the picker's delete remove. The launch sets a seed older than an hour aside
 whole as `<name>.seed.stale` and never applies it silently.
+
+`.unattended/<name>/` at the sessions root is the run folder of the
+unattended run of feature session `<name>`, made by the open that takes
+the seed: `brief.md` (the seed's brief, frozen), `settings.json` (the
+guard's hook entries and the sandbox block, passed to claude with
+`--settings`), `state` (`running`, `verifying`, `done` or `parked`),
+`start-sha` (the commit the run began at) and `tools` (the guard's count
+of the run's tool calls). It sits outside the session so the run cannot
+change what decides it: only cs and its hooks write there, the sandbox
+keeps the run's shell out, and the guard refuses every Write, Edit and
+NotebookEdit into it. Every start of the session while `state` reads
+`running` or `verifying` carries the run's rails. `cs -rm` and the
+picker's delete remove the folder with the session. `cs -doctor` names a
+folder whose session no longer exists, and `cs -spawn --unattended`
+refuses the name until you remove the folder.
 
 `.usage/` at the sessions root holds `fable.<account>.json`, its `fable.<account>.json.fields` file (the fields the status line reads, one per line, written by the refresher), the machine-global cache
 behind the statusline's [fable segment](statusline.md#fable-usage), plus the
@@ -172,6 +190,7 @@ removes anything, except the prompt hook's launch mark in `scope-prompt.trace`.
 | `vault-holders` | Process ids of every `cs` run that mounted or joined this session's vault. The volume unmounts only when none of them and no session lock is alive. A `cs` that adds or drops its line takes turns with the others through `vault-holders.mutex.lock`. |
 | `vault-waiter.pid` | The background waiter the SessionEnd hook leaves to unmount the vault once the lead conversation's Claude Code exits. An open that finds the vault mounted with nothing alive behind it stops this waiter first. |
 | `vault-detach.pid` | The `diskutil eject` that waiter started, so a reopen can stop an unmount in flight. |
+| `unattended/notes/` | What an unattended run's model writes: `decisions.md`, `parked.md`, `report.md`, and the verifier's `verdict`, which the guard lets only a subagent write. The open that takes an unattended seed makes the folder; the run's other files sit in `.unattended/<name>/` at the sessions root, described above. |
 | `queue/` | The walk-away task queue (`cs -queue`): one file per task, staged in `queue.tmp/` and renamed into place so the drain never reads a torn entry. The drain hands out the lexically first file and records its name in `queue.current`. When that task's turn ends, the drain pops the file `queue.current` names by moving it aside, so a second drain that races it loses the rename. |
 | `queue.state` | Drain state machine for the queue: `idle`, `armed`, or `draining`. [Queue states and transitions](#queue-states-and-transitions) lists what writes and reads it. |
 | `queue.mode` | How a started run hands over its tasks: `subagents` or `workflow`; absent runs them in the conversation. Written by `cs -queue start` with a mode. Removed by `cs -queue start` without one, by `cs -queue clear`, and by the drain when the run finishes. A run that parks for any reason, or loses its pop, keeps it until the next `cs -queue start` or `cs -queue clear`. The open of a `cs -spawn`ed session arms the queue without touching this file, so that run hands over its tasks in whatever mode the file still holds. |

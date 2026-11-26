@@ -177,6 +177,9 @@ CS_HOOKS=(
 # run by /wrap's memory pass. wrap-sweep.md and wrap-summary.md are the memory
 # and summary passes /wrap reads: under ~/.claude/hooks/cs/ no slash menu lists
 # them, where a file under ~/.claude/commands/ answers as a command of its own.
+# unattended-guard.sh is registered only in an unattended run's own settings,
+# run/settings.json, which the launch writes; unattended-policy.md is the
+# system prompt file the launch hands that run's claude.
 CS_HOOK_LIBS=(
     cs-resolve.sh
     cs-shared.sh
@@ -188,6 +191,8 @@ CS_HOOK_LIBS=(
     prompt-rewriter-vendor.sh
     wrap-sweep.md
     wrap-summary.md
+    unattended-guard.sh
+    unattended-policy.md
 )
 
 # Slash commands cs ships; deployed to ~/.claude/commands/.
@@ -1522,12 +1527,12 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "40ab259e51ea0f9fd6ea226eb15139d736038c329fd61c1523f3e538b02ff42e  bin/cs"
+    "81fe3ea66c744f83ddb3b733daa3abac817ea500e631ff8a72e843dad0e65310  bin/cs"
     "b32d0e75fbb6f077e4a90ae157f973bedb90f74ce587a35065f00b65ed95743f  bin/cs-secrets"
     "562de103e5accb7962a26af776095af78a1c430ae0434bc5f2e39c91b44e9282  bin/cs-statusline"
     "324691a50519294a125520ee96e279bb02a08b1a4c2e4804cf9347c617521044  bin/cs-subagent-statusline"
     "12d9604997a1b72088df338d259fbb475c13c3bedb0b611d91d50ebbab2914c5  hooks/cs-resolve.sh"
-    "9d293159dc67f598d183333a2bb043dc165204bf95fba17ce1e404bd151a7e67  hooks/cs-shared.sh"
+    "dc1803222d8a79b6e57d02a2d4525e08c0f2bf318673e074734f1633524f76f8  hooks/cs-shared.sh"
     "9c8f81371bbc535a0897c01f428035e374e5471a4211947a21497c941cdc1db4  hooks/cs-config.sh"
     "50d63ce0995e68fddd8503700c15f9585d11938c9cd3872a883146de7707c765  hooks/cs-iterm-tab.py"
     "21988bf58bb6fea15c6435445f4abc3a38f4c4a9a7db78c4ff4797650709ba3f  hooks/memory-index-guard.sh"
@@ -1536,6 +1541,8 @@ CS_PAYLOAD_SHA256=(
     "8be7cf198e9e950cb11eeb5d02231bb3e168aa078018495a1a8832186334bbc2  hooks/prompt-rewriter-vendor.sh"
     "293b6da5250820f2247d1ba122cf4c732f0e987bc80cb8e7fe3500917d4f373f  hooks/wrap-sweep.md"
     "0d304935cf53b79ffa4fe35b1dc2eb7d64952f40f4bb632f642c494760e7ab9c  hooks/wrap-summary.md"
+    "70cdf69758d383a1a49a9dabb44ba4e43fd15ad4d64eb70d1f77f6b5deca7d32  hooks/unattended-guard.sh"
+    "c923b319764dd6eca668138053f88ade0a4747caeea93d5d1bdaf0a94cedea32  hooks/unattended-policy.md"
     "619d56883163017efe3ca807461e11f9a9450ca6bfff941d6c916fa3c9797d94  hooks/session-start.sh"
     "9cb8108b4382926d91929703a73cfa07304de0e0f6f8fcc01004010d8cac1fd8  hooks/autosave-commits.sh"
     "23702d7e7baeae68069f2c16894fc2627b2a2fb58311a8f89b6bf667799ad8ac  hooks/stop-blocks.sh"

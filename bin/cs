@@ -88,6 +88,9 @@ CS_HOOKS=(
 # run by /wrap's memory pass. wrap-sweep.md and wrap-summary.md are the memory
 # and summary passes /wrap reads: under ~/.claude/hooks/cs/ no slash menu lists
 # them, where a file under ~/.claude/commands/ answers as a command of its own.
+# unattended-guard.sh is registered only in an unattended run's own settings,
+# run/settings.json, which the launch writes; unattended-policy.md is the
+# system prompt file the launch hands that run's claude.
 CS_HOOK_LIBS=(
     cs-resolve.sh
     cs-shared.sh
@@ -99,6 +102,8 @@ CS_HOOK_LIBS=(
     prompt-rewriter-vendor.sh
     wrap-sweep.md
     wrap-summary.md
+    unattended-guard.sh
+    unattended-policy.md
 )
 
 # Slash commands cs ships; deployed to ~/.claude/commands/.
@@ -2777,6 +2782,36 @@ _cs_prune_settings_backups() {  # file, [backup just written]
             rm -f -- "$1.cs-bak.$suffix" || true
         done
 }
+
+# The lines of one `## <title>` section of a brief, its heading left out, up
+# to the next `## ` heading: read as cs -spawn reads a brief's headings
+# (_brief_sections), so a CR, a byte-order mark on the first line and trailing
+# blanks are dropped, and a `## ` line inside a ``` or ~~~ fence is text.
+# Blank lines are dropped. Nothing when the brief has no such section. Here
+# rather than beside _brief_sections because the unattended run's guard reads
+# its brief's ## Allowed commands too.
+cs_brief_section() {  # file, title
+    LC_ALL=C awk -v want="$2" '
+        NR == 1 { sub(/^\xef\xbb\xbf/, "") }
+        { sub(/\r$/, ""); sub(/[ \t]+$/, "") }
+        /^(```|~~~)/ { fence = !fence }
+        !fence && /^## / { on = (substr($0, 4) == want); next }
+        on && $0 != "" { print }
+    ' "$1"
+}
+
+# The list items of one section of a brief (cs_brief_section), one per line:
+# each line that starts with -, * or + and a blank, without that marker and
+# without one pair of backticks around the whole item. Any other line of the
+# section is prose, not an item.
+cs_brief_items() {  # file, title
+    cs_brief_section "$1" "$2" | LC_ALL=C awk '
+        /^[-*+][ \t]+/ {
+            sub(/^[-*+][ \t]+/, "")
+            if ($0 ~ /^`[^`]*`$/) $0 = substr($0, 2, length($0) - 2)
+            if ($0 != "") print
+        }'
+}
 # The allow-list, one record per key, in the order `cs -config list` prints:
 #   KEY|group|label|edit|check|choices|default|when|whenText|describe
 # edit is what the panel offers (flag toggles, choice asks with choices, text
@@ -3532,7 +3567,7 @@ Commands:
   -msg                Read this session's unread mail
   -msg log            Show this session's full mail history
   -msg thread <id>    Show one thread as a conversation, oldest first
-  -spawn <name>       Open a session in the cs tmux session (--brief <file> hands it a brief; --task "..." seeds and arms its queue)
+  -spawn <name>       Open a session in the cs tmux session (--brief <file> hands it a brief; --task "..." seeds and arms its queue; --unattended, with --brief and a <base>@<task> name, works the brief to a verified done with nobody at the keyboard)
   -conversations      Show the session's conversation chain (rotations, lineage)
   -doctor, -diag      Run health checks (Keychain, hooks, memory, audit, tokens)
   -statusline <cmd>   enable|disable the cs status line; caps on|off|ask records whether your font has the rounded caps
@@ -8949,17 +8984,16 @@ _timeline_rotated() {  # session_dir, from, to, reason, [handoff]
 # clone without its machine-local state) this is the session's first
 # conversation, not a rotation: no timeline event, no CS_FRESH_REBIND.
 _exec_fresh_rebind() {
-    local session_dir="$1"
-    local reason="${2:-declined-resume}"
-    local handoff="${3:-}"
-    local spawn_kick="${4:-}"
-    local merge_kick="${5:-}"
-    # An adopted session's name is the link's, recorded in local state at the
-    # open; its directory is the project's. Every other session is its
-    # directory.
-    local session_name
-    session_name=$(_read_local_state "$session_dir/.cs/local/state" session_name)
-    [ -n "$session_name" ] || session_name=$(basename "$session_dir")
+    # The name is the one the session was opened by, from the caller (for an
+    # adopted session the link's; its directory is the project's), never read
+    # back from .cs/local/state: the unattended run's shell can write that
+    # file, and the name decides the run's rails (_claude_launch_args).
+    local session_name="$1"
+    local session_dir="$2"
+    local reason="${3:-declined-resume}"
+    local handoff="${4:-}"
+    local spawn_kick="${5:-}"
+    local merge_kick="${6:-}"
     # Only a UUID names a conversation to leave; the launch ignores anything
     # else in the slot, and so does the rotation record.
     local old_uuid
@@ -8997,8 +9031,9 @@ _exec_fresh_rebind() {
     local launch_prompt="${merge_kick:-${spawn_kick:-${handoff_arg:-$color_arg}}}"
     export CS_CLAUDE_SESSION_ID="$new_uuid"
     [ -z "$old_uuid" ] || export CS_FRESH_REBIND=1
+    _claude_launch_args "$session_name" "$launch_prompt" --name "$(cs_claude_name "$session_name")" --session-id "$new_uuid"
     # shellcheck disable=SC2086
-    exec $CLAUDE_CODE_BIN --name "$(cs_claude_name "$session_name")" --session-id "$new_uuid" ${launch_prompt:+"$launch_prompt"}
+    exec $CLAUDE_CODE_BIN "${_CS_CLAUDE_ARGS[@]}"
 }
 
 # Resolve a SPECIFIC session's actor slug from its own dir, bypassing $CS_ACTOR
@@ -11198,6 +11233,11 @@ _cs_self() {
 # equal to it.
 SPAWN_BRIEF_MARK='--- cs-spawn-brief ---'
 
+# The line that makes a seed an unattended run's (lib/52-unattended.sh): the
+# last line before the brief marker. cs -spawn refuses a task equal to it, and
+# the launch reads it as the flag, never as a task.
+SPAWN_UNATTENDED_MARK='--- cs-spawn-unattended ---'
+
 # The line number of a seed's brief marker; nothing when the seed carries no
 # brief. Lines 1 and 2 are the token and the spawner, never the marker.
 _spawn_brief_mark_line() {  # seed
@@ -11238,11 +11278,29 @@ _spawn_put_back_claim() {
     return 0
 }
 
-# Delete any staged or stale seed and brief for a name. Called when the
+# Stop an open that cannot finish taking a seed, with <why>, after taking
+# back the task files it queued from it, so the seed put back is the only copy
+# of its tasks. A take-back that fails names every file left, for the person
+# to remove before a retry queues them again.
+_spawn_take_back_queued() {  # why, queued task files...
+    local why="$1" f stuck=()
+    shift
+    for f in "$@"; do
+        rm -f "$f" 2>/dev/null && [ ! -e "$f" ] || stuck+=("$f")
+    done
+    if [ "${#stuck[@]}" -gt 0 ]; then
+        error "$why, and ${#stuck[@]} task(s) this open queued before it could not be taken back: ${stuck[*]}. Remove them before re-opening the session, or the retry queues them again (seed kept)"
+    fi
+    error "$why (seed kept; the $# task(s) this open queued before it were taken back)"
+}
+
+# Delete any staged or stale seed and brief for a name, and the folder of the
+# unattended run spawned under it (_unattended_run_dir). Called when the
 # session is deleted: a leftover seed would block re-spawning the name and arm
-# a future same-name session with dead tasks and a dead brief.
+# a future same-name session with dead tasks and a dead brief, and a leftover
+# run folder makes cs -spawn --unattended refuse the name.
 _spawn_discard_seeds() {  # name
-    local suffix staged
+    local suffix staged run
     for suffix in $(_spawn_staging_suffixes); do
         rm -f "$SESSIONS_ROOT/.spawn/$1$suffix"
     done
@@ -11257,6 +11315,15 @@ _spawn_discard_seeds() {  # name
         [ -e "$staged" ] || continue
         rm -f "$staged"
     done
+    # Only a plain name reaches the rm -rf: an empty name, . or .. would name
+    # .unattended itself or the sessions root. Twin of the run-folder removal
+    # in tui/src/session.rs.
+    case "$1" in
+        ''|.|..|*/*) return 0 ;;
+    esac
+    run=$(_unattended_run_dir "$1")
+    [ -e "$run" ] || [ -L "$run" ] || return 0
+    rm -rf "$run" || warn "Could not remove the unattended run folder $run; cs -doctor lists it until it is deleted"
 }
 
 # True when the tmux session named 'cs' carries cs's ownership stamp. Only
@@ -11374,8 +11441,8 @@ EOF
 }
 
 run_spawn() {
-    local name="" brief=""
-    local usage='Usage: cs -spawn <name> [--brief <file>] [--task "..."] ...'
+    local name="" brief="" unattended=""
+    local usage='Usage: cs -spawn <name> [--brief <file> [--unattended]] [--task "..."] ...'
     local tasks
     tasks=()
     while [ $# -gt 0 ]; do
@@ -11389,6 +11456,8 @@ run_spawn() {
                 _queue_require_single_line "$t"
                 [ "$t" != "$SPAWN_BRIEF_MARK" ] \
                     || error "cs -spawn --task: '$SPAWN_BRIEF_MARK' marks where a seed's brief starts and cannot be a task"
+                [ "$t" != "$SPAWN_UNATTENDED_MARK" ] \
+                    || error "cs -spawn --task: '$SPAWN_UNATTENDED_MARK' marks a seed's unattended brief and cannot be a task"
                 tasks+=("$t");;
             --brief)
                 [ $# -ge 2 ] || error "--brief needs a file"
@@ -11397,6 +11466,7 @@ run_spawn() {
                 [ -f "$1" ] && [ -r "$1" ] || error "cs -spawn --brief: cannot read $1"
                 [ -s "$1" ] || error "cs -spawn --brief: $1 is empty"
                 brief="$1";;
+            --unattended) unattended=1;;
             -*) error "Unknown option: $1. $usage";;
             *)
                 [ -z "$name" ] || error "cs -spawn takes exactly one session name"
@@ -11405,10 +11475,21 @@ run_spawn() {
         shift
     done
     [ -n "$name" ] || error "$usage"
+    # An unattended run is a feature of its base, works its brief, and takes
+    # its tasks from the brief's ## Tasks alone.
+    if [ -n "$unattended" ]; then
+        cs_split_worktree_name "$name" || error "cs -spawn --unattended needs a feature name, <base>@<task>: $name"
+        [ -n "$brief" ] || error "cs -spawn --unattended needs --brief <file>"
+        [ "${#tasks[@]}" -eq 0 ] || error "cs -spawn --unattended takes its tasks from the brief's ## Tasks; drop --task"
+    fi
     if cs_split_worktree_name "$name"; then
         [ -z "$brief" ] || _require_feature_brief "$brief"
     else
         validate_session_name "$name"
+    fi
+    if [ -n "$unattended" ]; then
+        _require_unattended_brief "$brief" "$name"
+        _unattended_spawn_precheck "$name"
     fi
     # The spawner is whatever the environment says. It becomes the worker's
     # report-back address and goes into its kick prompt, so it must be a
@@ -11462,6 +11543,8 @@ $spawner
 "
         for _t in ${tasks[@]+"${tasks[@]}"}; do _payload="$_payload$_t
 "; done
+        [ -z "$unattended" ] || _payload="$_payload$SPAWN_UNATTENDED_MARK
+"
         [ -z "$brief" ] || _payload="$_payload$SPAWN_BRIEF_MARK
 "
         { printf '%s' "$_payload" && { [ -z "$brief" ] || cat "$brief"; }; } > "$staged" \
@@ -11473,7 +11556,918 @@ $spawner
         fi
         rm -f "$staged" || warn "cs -spawn: could not remove the staging file $staged"
     fi
+    [ -z "$unattended" ] || info "$_CS_UNATTENDED_SUMMARY"
     _spawn_window "$name" "$token"
+}
+# An unattended run is a feature session, <base>@<task>, that works its brief
+# to a verified done with nobody at the keyboard. It keeps two directories:
+#   run/, at $SESSIONS_ROOT/.unattended/<name>/, outside the session: what
+#   decides the run. Only cs and its hooks write there; they run outside the
+#   sandbox, which keeps the run's shell out, and the guard refuses every
+#   Write, Edit and NotebookEdit into it.
+#     brief.md       the frozen brief, the seed's brief verbatim
+#     settings.json  the guard's hook entries, the bypass consent, the switch
+#                    that turns a skill's inline shell commands off and the
+#                    sandbox block
+#     state          running, verifying, done or parked
+#     start-sha      HEAD when the run began
+#     tools          a count of the run's tool calls, kept by the guard
+#     excluded       the programs Claude Code's settings let out of the
+#                    sandbox, which the guard denies; written at each start
+#   notes/, at <session>/.cs/local/unattended/notes/: what the model writes
+#   (decisions.md, parked.md, report.md, and the verifier's verdict).
+#
+# Beside the six feature sections (_require_feature_brief), a run reads four
+# sections of its brief (cs_brief_section, cs_brief_items):
+#   ## Done when          one item per non-blank line; the run ends when every
+#                         item holds. At least one.
+#   ## Tasks              one list item per base task the run works after its
+#                         goal; each is queued as written.
+#   ## Allowed commands   one list item per pattern the guard approves when
+#                         Claude Code asks, and that a wh call must match,
+#                         matched against the whole command: a * stands for
+#                         text with no quote, $, backslash, ; & | < > ( ) or
+#                         line break, and every other character for itself.
+#                         A pattern that could admit a wh call holds none of
+#                         ; & | < > ` $( or a line break.
+#   ## Sandbox            one list item per host the run's shell may reach
+#                         (example.com, *.example.com) or folder outside the
+#                         worktree it may write (/path, ~/path).
+
+# The run's own directory, run/, for session <name>.
+_unattended_run_dir() {  # name
+    printf '%s/.unattended/%s\n' "$SESSIONS_ROOT" "$1"
+}
+
+# The state a run's run/state records, its first line with trailing blanks
+# dropped; nothing when there is no run or no state.
+_unattended_state() {  # name
+    local f s=""
+    f="$(_unattended_run_dir "$1")/state"
+    [ -f "$f" ] || return 0
+    IFS= read -r s < "$f" || true
+    printf '%s\n' "${s%%[[:space:]]*}"
+}
+
+# Whether the rails are on for session <name>: its run is running or
+# verifying. An unreadable state reads as off, as the run's Stop hook reads it
+# as parked.
+_unattended_rails_on() {  # name
+    case "$(_unattended_state "$1")" in
+        running|verifying) return 0 ;;
+    esac
+    return 1
+}
+
+# The built-in tools an unattended run has, named to claude with --tools: the
+# shell, behind the guard and the sandbox (Bash); reading and searching the
+# repo (Read, Glob, Grep); writing it, behind the guard (Write, Edit,
+# NotebookEdit); subagents, the verifier among them (Agent); skills, whose
+# inline shell commands run/settings.json turns off (Skill); loading the tools
+# Claude Code defers (ToolSearch); the task list the drain asks the run to
+# mirror its queue into, in either form Claude Code offers (TaskCreate,
+# TaskGet, TaskList, TaskUpdate, TodoWrite), and stopping a background task
+# (TaskStop); and reading the docs the goal needs (WebFetch, WebSearch),
+# which run outside the sandbox and whose URL could carry data out, a risk
+# the design's threat model of a cooperative model accepts (its open
+# question 2). Every tool that publishes, messages, schedules or starts
+# remote work is left out.
+UNATTENDED_TOOLS=(Bash Read Write Edit NotebookEdit Glob Grep Agent Skill ToolSearch
+    TaskCreate TaskGet TaskList TaskUpdate TaskStop TodoWrite WebFetch WebSearch)
+
+# The rails of session <name>'s run, added to _CS_CLAUDE_ARGS
+# (_claude_launch_args), with Claude Code's Stop-block cap raised in the
+# environment, while the rails are on. --tools names the run's built-in tools
+# (UNATTENDED_TOOLS); Claude Code withholds every other built-in tool, one a
+# later release adds included, and leaves MCP tools to --disallowedTools
+# (read from the 2.1.332 bundle). A subagent's tools pass the same filter
+# with the permission context it is given, which the live run measures.
+# --tools and --disallowedTools each take every word up to the next option,
+# so an option always follows them. --disallowedTools removes AskUserQuestion,
+# which nobody is here to answer; Monitor, which runs a command through
+# the sandbox decision Bash meets (the guard holds it to the Bash rules too);
+# PowerShell, which runs a command under its own tool name, so the guard's
+# Bash matcher never sees it, and is on off Windows wherever
+# CLAUDE_CODE_USE_POWERSHELL_TOOL is set; and every MCP tool (mcp__*, which Claude Code matches as a glob over the
+# tool name), as --strict-mcp-config leaves the tools built-in plugins such
+# as easel serve. The policy goes to the main agent alone, through
+# --append-system-prompt-file: a subagent's system prompt does not carry it
+# (measured on 2.1.332, where --append-subagent-system-prompt-file left a
+# background subagent's prompt as it was), so the guard and the sandbox hold
+# subagents, and a denial's reroute tells them why. A rail file that is gone,
+# or a guard that is not executable, stops the launch: claude would start in
+# bypassPermissions with no guard.
+_unattended_add_rails() {  # name
+    local run state file
+    _unattended_rails_on "$1" || return 0
+    run=$(_unattended_run_dir "$1")
+    state=$(_unattended_state "$1")
+    for file in "$run/settings.json" "$HOOKS_DEPLOY_DIR/unattended-guard.sh" "$HOOKS_DEPLOY_DIR/unattended-policy.md"; do
+        [ -f "$file" ] \
+            || error "$1: the unattended run is $state, and its file $file is missing, so claude would start without the run's rails. Restore it, or write parked into $run/state to end the run, then reopen."
+    done
+    [ -x "$HOOKS_DEPLOY_DIR/unattended-guard.sh" ] \
+        || error "$1: the unattended run is $state, and its guard $HOOKS_DEPLOY_DIR/unattended-guard.sh is not executable, so claude would start without the run's rails. Restore it, or write parked into $run/state to end the run, then reopen."
+    _unattended_refuse_managed_preferences "$1" "$state"
+    _unattended_write_excluded "$1" "$state"
+    _unattended_refuse_project_settings "$1" "$state"
+    _unattended_refuse_env_switches "$1" "$state"
+    _unattended_refuse_bin_switches "$1" "$state"
+    _CS_CLAUDE_ARGS+=(--permission-mode bypassPermissions --settings "$run/settings.json" --strict-mcp-config
+        --tools "${UNATTENDED_TOOLS[@]}"
+        --disallowedTools AskUserQuestion Monitor PowerShell 'mcp__*' --append-system-prompt-file "$HOOKS_DEPLOY_DIR/unattended-policy.md")
+    export CLAUDE_CODE_STOP_HOOK_BLOCK_CAP=50
+}
+
+# The folder Claude Code reads the machine's managed settings from,
+# managed-settings.json and the .json files of managed-settings.d (read from
+# the 2.1.332 bundle); CS_CLAUDE_MANAGED_DIR names another, for the tests.
+_unattended_managed_dir() {
+    if [ -n "${CS_CLAUDE_MANAGED_DIR:-}" ]; then
+        printf '%s\n' "$CS_CLAUDE_MANAGED_DIR"
+    elif [ "$(uname -s)" = Darwin ]; then
+        printf '%s\n' "/Library/Application Support/ClaudeCode"
+    else
+        printf '%s\n' /etc/claude-code
+    fi
+}
+
+# The folder Claude Code reads managed preferences plists from (read from
+# the 2.1.332 bundle), on the Mac; nothing elsewhere.
+# CS_CLAUDE_MANAGED_PREFS_DIR names another, for the tests.
+_unattended_managed_prefs_dir() {
+    if [ -n "${CS_CLAUDE_MANAGED_PREFS_DIR:-}" ]; then
+        printf '%s\n' "$CS_CLAUDE_MANAGED_PREFS_DIR"
+    elif [ "$(uname -s)" = Darwin ]; then
+        printf '%s\n' "/Library/Managed Preferences"
+    fi
+}
+
+# Stop the launch of session <name>'s run, whose state is <state>, while a
+# managed preferences plist for Claude Code is there, the user's or the
+# device's: Claude Code joins it to the managed tier, and cs cannot read its
+# sandbox settings, so it cannot tell whether they keep the run's sandbox.
+_unattended_refuse_managed_preferences() {  # name, state
+    local dir file
+    dir=$(_unattended_managed_prefs_dir)
+    [ -n "$dir" ] || return 0
+    for file in "$dir/$(id -un 2>/dev/null)/com.anthropic.claudecode.plist" "$dir/com.anthropic.claudecode.plist"; do
+        if [ -e "$file" ] || [ -L "$file" ]; then
+            error "$1: the unattended run is $2, and Claude Code reads managed settings from $file, whose sandbox settings cs cannot read, so cs cannot tell whether they keep the run's sandbox. Remove it, or run the task attended, then reopen."
+        fi
+    done
+}
+
+# The name Claude Code gives this platform in sandbox.enabledPlatforms (read
+# from the 2.1.332 bundle): macos, linux, or wsl on Linux under WSL.
+_unattended_claude_platform() {
+    case "$(uname -s)" in
+        Darwin) printf 'macos\n' ;;
+        Linux)
+            if [ -n "${WSL_DISTRO_NAME:-}${WSL_INTEROP:-}" ] || uname -r | grep -qi -e microsoft -e wsl; then
+                printf 'wsl\n'
+            else
+                printf 'linux\n'
+            fi ;;
+        *) printf 'unknown\n' ;;
+    esac
+}
+
+# The variables of Claude Code's environment that undo the run's rails when
+# 1, true, yes or on in any case, blanks around it ignored, as Claude Code
+# reads them (_unattended_refuse_switch says what each does).
+UNATTENDED_REFUSED_VARIABLES=(CLAUDE_CODE_SAFE_MODE CLAUDE_CODE_SIMPLE CLAUDE_CODE_SUBPROCESS_ENV_SCRUB)
+
+# The hosts run/settings.json's sandbox denies first: the run never pushes.
+UNATTENDED_DENIED_HOSTS='["github.com", "*.github.com"]'
+
+# jq definitions for _unattended_deny_joined_hosts: a host or pattern as
+# Claude Code's sandbox matches it (read from the 2.1.332 bundle), in lower
+# case, without a :<port>, as a pattern with a port covers its host at that
+# port, and without trailing dots, as a deniedDomains host written with them
+# denies the host without; whether host pattern $pattern covers $host so
+# read (the host itself, * for every host, *.<domain> for each host under
+# <domain>); and the rules of $joined as objects.
+UNATTENDED_HOST_RULES='
+    def host_key:
+        (if test("^[^:]*:[1-9][0-9]{0,4}$") and ((split(":")[1] | tonumber) <= 65535)
+         then split(":")[0] else . end)
+        | ascii_downcase
+        | sub("\\.+$"; "") as $bare
+        | if $bare == "" or ($bare | endswith("*")) then . else $bare end;
+    def covers($pattern; $host):
+        ($pattern | host_key) as $p | ($host | host_key) as $h
+        | $p == $h or $p == "*"
+          or (($p | startswith("*.")) and ($h | endswith($p[1:])));
+    def joined:
+        [$joined | split("\n")[] | select(length > 0) | split("\t")
+         | {host: .[0], rule: .[1], file: .[2], label: .[3]}];
+'
+
+# Stop the open of session <name>'s run, whose state is <state>, over
+# Claude Code's switch <switch>, a variable or an option of its command
+# line, which <where> says where it is set and <fix> how to take it off. Read
+# from the 2.1.332 bundle: safe mode (CLAUDE_CODE_SAFE_MODE, --safe-mode)
+# keeps the managed hooks alone and bare mode (CLAUDE_CODE_SIMPLE, --bare)
+# runs none, so either drops the guard; CLAUDE_CODE_SUBPROCESS_ENV_SCRUB
+# forces the permission mode to default.
+_unattended_refuse_switch() {  # name, state, switch, where, fix
+    local effect
+    case "$3" in
+        CLAUDE_CODE_SAFE_MODE|--safe-mode)
+            effect="turns on Claude Code's safe mode and drops the run's hooks, and with them the guard that holds its commands and writes" ;;
+        CLAUDE_CODE_SIMPLE|--bare)
+            effect="turns on Claude Code's bare mode and drops the run's hooks, and with them the guard that holds its commands and writes" ;;
+        CLAUDE_CODE_SUBPROCESS_ENV_SCRUB)
+            effect="forces Claude Code's permission mode to default and so turns off the bypassPermissions mode the run needs to work with nobody there" ;;
+        *) error "cs refuses no Claude Code switch named $3" ;;
+    esac
+    error "$1: the unattended run is $2, and $4, which $effect. $5, then reopen."
+}
+
+# Stop the open of session <name>'s run, whose state is <state>, where the
+# settings file <file>, of the kind <label> names, sets one of
+# UNATTENDED_REFUSED_VARIABLES on in its env block, which Claude Code copies
+# into its environment. A project or local file's env block is filtered by
+# a list cs does not read, so it is refused all the same.
+_unattended_refuse_settings_switches() {  # name, state, file, label
+    local key
+    key=$(jq -r -s --arg names "${UNATTENDED_REFUSED_VARIABLES[*]}" '(.[0] // {}).env as $env
+        | if ($env | type) != "object" then empty
+          else first($names | splits(" ")
+              | select(. as $key | $env[$key]
+                  | (. != null)
+                      and ((tostring | ascii_downcase | gsub("^\\s+|\\s+$"; "")) as $value
+                          | any(("1", "true", "yes", "on"); . == $value))))
+          end' "$3" 2>/dev/null) || key=""
+    [ -z "$key" ] || _unattended_refuse_switch "$1" "$2" "$key" "Claude Code's $4 $3 sets env.$key" "Remove it"
+}
+
+# Stop the open of session <name>'s run, whose state is <state>, where the
+# environment claude starts in, cs's own, sets one of
+# UNATTENDED_REFUSED_VARIABLES on.
+_unattended_refuse_env_switches() {  # name, state
+    local var value
+    for var in "${UNATTENDED_REFUSED_VARIABLES[@]}"; do
+        value=$(printf '%s' "${!var:-}" | tr '[:upper:]' '[:lower:]' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+        case "$value" in
+            1|true|yes|on) _unattended_refuse_switch "$1" "$2" "$var" "$var is set in the environment claude starts in" "Unset it" ;;
+        esac
+    done
+}
+
+# Stop the open of session <name>'s run, whose state is <state>, where
+# CLAUDE_CODE_BIN carries --bare or --safe-mode among its words: every
+# launch site puts its words, split as _claude_bin_word splits them, first
+# on claude's command line, where Claude Code reads either ahead of a --.
+# A -- among them may belong to a program that runs claude (op run --),
+# which cs cannot tell, so every word counts.
+_unattended_refuse_bin_switches() {  # name, state
+    local name="$1" state="$2" word glob_was_off=""
+    case $- in *f*) glob_was_off=1 ;; esac
+    set -f
+    # shellcheck disable=SC2086
+    set -- $CLAUDE_CODE_BIN
+    [ -n "$glob_was_off" ] || set +f
+    for word in "$@"; do
+        case "$word" in
+            --bare|--safe-mode) _unattended_refuse_switch "$name" "$state" "$word" "CLAUDE_CODE_BIN carries $word" "Remove it" ;;
+        esac
+    done
+}
+
+# Stop the open of session <name>'s run, whose state is <state>, where a
+# project or local settings file Claude Code reads for the run's worktree
+# sets permissions.disableBypassPermissionsMode to disable: Claude Code reads
+# that key from its merged settings, those two tiers included, and so turns
+# off the bypassPermissions mode the run starts in. The project file is the
+# worktree's .claude/settings.json; the local one is .claude/settings.local.json
+# in the worktree or at the repository's root (the base checkout), where
+# Claude Code keeps a worktree's local settings, so both are read. A file
+# that is not one JSON object stops the open too: cs could not tell. The
+# sandbox keys the user tier is refused for are none of these tiers'
+# business: with allowUnsandboxedCommands false Claude Code drops their
+# sandbox network, write and excluded-command lists and reads the rest from
+# the managed, --settings and user tiers alone, and the --settings file's
+# disableAllHooks false outranks theirs (read from the 2.1.332 bundle). A
+# local file's permissions.additionalDirectories and Edit allow rules are
+# write roots of the sandbox unless git tracks the file, so either stops the
+# open, and the project file's do too (_unattended_weakening_key).
+_unattended_refuse_project_settings() {  # name, state
+    local wt="$SESSIONS_ROOT/$1" common root file label key
+    if ! common=$(_git_path_abs "$wt" --git-common-dir) \
+        || ! root=$(cd -- "$common/.." 2>/dev/null && pwd -P); then
+        error "$1: the unattended run is $2, and cs could not find the repository root of $wt, where Claude Code may keep the worktree's local settings, so cs cannot tell whether they turn off the bypassPermissions mode the run needs. Fix the checkout, then reopen."
+    fi
+    for file in "$wt/.claude/settings.json" "$wt/.claude/settings.local.json" "$root/.claude/settings.local.json"; do
+        [ -e "$file" ] || [ -L "$file" ] || continue
+        label="local settings file"
+        [ "${file##*/}" != settings.json ] || label="project settings file"
+        jq -e -s 'length <= 1 and all(.[]; type == "object")' "$file" > /dev/null 2>&1 \
+            || error "$1: the unattended run is $2, and Claude Code's $label $file is not JSON cs can read, so cs cannot tell whether it turns off the bypassPermissions mode the run needs. Fix the file, then reopen."
+        if jq -e -s '(.[0] // {}).permissions.disableBypassPermissionsMode == "disable"' "$file" > /dev/null 2>&1; then
+            error "$1: the unattended run is $2, and Claude Code's $label $file sets permissions.disableBypassPermissionsMode to disable, which turns off the bypassPermissions mode the run needs to work with nobody there. Remove it, or run the task attended, then reopen."
+        fi
+        _unattended_refuse_settings_switches "$1" "$2" "$file" "$label"
+        key=$(_unattended_weakening_key "$file" project) \
+            || error "$1: the unattended run is $2, and Claude Code's $label $file holds permission settings cs cannot read, so cs cannot tell whether they weaken the run's sandbox. Fix the file, then reopen."
+        if [ -n "$key" ]; then
+            error "$1: the unattended run is $2, and Claude Code's $label $file sets $key, which Claude Code applies beside the run's settings and so weakens its sandbox. Remove it, then reopen."
+        fi
+    done
+}
+
+# Write run/excluded for session <name>'s run, whose state is <state>: one
+# line per command Claude Code lets out of the sandbox, sorted, once each,
+# wh left out, as the guard has its own rule for it. With the sandbox on and
+# allowUnsandboxedCommands false, as run/settings.json sets them,
+# sandbox.excludedCommands counts from the managed settings, the --settings
+# file and the user's settings (read from the 2.1.332 bundle, not measured);
+# cs puts only wh * in the --settings file, so it reads the other two, the
+# user's in the config folder claude starts on. A line is
+#   <kind> <program> <file>
+# the kind exact for an entry of one word with no *, which Claude Code
+# matches only as the whole command once it strips assignments and
+# wrappers, and prefix for any other, which the guard reads as letting out
+# every command holding the program (an entry of more words with no * lets
+# out only that whole command, which holds it); the program, the entry's first word without a trailing :* (the
+# permission-rule prefix form) or its directory; and the settings file it
+# came from. A program that comes with one kind from two files keeps the
+# first file's line. A missing file adds nothing. A file that is not JSON,
+# whose excludedCommands is not a list of strings, or with an entry whose
+# program is empty or holds a * or a control character, stops the launch:
+# cs could not tell which commands leave the sandbox. So does a managed file
+# that sets sandbox.allowUnsandboxedCommands to true, which overrides the
+# false of the --settings file (the user's own is overridden by it) and lets
+# a command that asks for dangerouslyDisableSandbox leave the sandbox; a
+# managed file that sets sandbox.enabled to false, which overrides the
+# --settings file's true; one that sets sandbox.failIfUnavailable to false,
+# which overrides its true and lets claude start unsandboxed where the
+# sandbox cannot run; and a managed file whose sandbox.enabledPlatforms is not a list naming this
+# platform. Claude Code reads that key from the managed tier alone, so
+# neither the --settings file nor the user's can set it, and turns the
+# sandbox off on a platform it leaves out, failIfUnavailable notwithstanding
+# (read from the 2.1.332 bundle). Where several managed files are merged, a
+# lower one that leaves the platform out loses only its own sandbox block;
+# cs refuses it all the same, the conservative reading. The server-managed
+# remote-settings.json in the config folder joins the managed tier, so it
+# is read as the managed files are. A managed file that turns the run's
+# hooks off stops the launch too, as the guard runs from those hooks: one
+# that sets disableAllHooks or allowManagedHooksOnly to true, or
+# strictPluginOnlyCustomization to true or to a list naming hooks, each of
+# which Claude Code reads from the managed tier and which leaves the
+# --settings file's hooks out (read from the 2.1.332 bundle). A settings
+# file that sets a key that
+# weakens the run's sandbox past run/settings.json
+# (_unattended_weakening_key) stops the launch too, naming the key, and so
+# does one that sets permissions.disableBypassPermissionsMode to disable,
+# which turns off the bypassPermissions mode the run starts in. The hosts of
+# each file's WebFetch(domain:) allow rules go to _unattended_deny_joined_hosts.
+# Written at each start, so the list follows the settings claude starts
+# with.
+_unattended_write_excluded() {  # name, state
+    local run managed user file got entries="" platform tier key label joined=""
+    run=$(_unattended_run_dir "$1")
+    managed=$(_unattended_managed_dir)
+    user="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
+    platform=$(_unattended_claude_platform)
+    for file in "$user" "$managed/managed-settings.json" \
+        "$managed/managed-settings.d/"*.json "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/remote-settings.json"; do
+        [ -e "$file" ] || [ -L "$file" ] || continue
+        got=$(jq -r -s --arg file "$file" '
+            if length > 1 or any(.[]; type != "object") then error("not one settings object") else . end
+            | (.[0] // {}).sandbox
+            | if . == null then empty
+              elif type != "object" then error("sandbox is not an object")
+              else .excludedCommands end
+            | if . == null then empty
+              elif type == "array" and all(.[]; type == "string") then .[]
+              else error("excludedCommands is not a list of strings") end
+            | [splits("\\s+") | select(length > 0)] | select(length > 0)
+            | (if length == 1 and (.[0] | contains("*") | not) then "exact" else "prefix" end) as $kind
+            | .[0] | sub(":\\*$"; "") | (split("/") | last) // ""
+            | if . == "" or test("[*[:cntrl:]]") then error("an entry with no plain program") else . end
+            | select(ascii_downcase != "wh")
+            | "\($kind) \(.) \($file)"' "$file" 2>/dev/null) \
+            || error "$1: the unattended run is $2, and Claude Code's settings file $file is not JSON cs can read, or its sandbox.excludedCommands is not a list of strings that each start with a program, so cs cannot tell which commands leave the run's sandbox. Fix the file, then reopen."
+        if [ "$file" != "$user" ] \
+            && jq -e -s '(.[0] // {}).sandbox.allowUnsandboxedCommands == true' "$file" > /dev/null 2>&1; then
+            error "$1: the unattended run is $2, and Claude Code's managed settings file $file sets sandbox.allowUnsandboxedCommands to true, which overrides the run's settings and lets a command leave the sandbox. Remove it, then reopen."
+        fi
+        if [ "$file" != "$user" ] \
+            && jq -e -s '(.[0] // {}).sandbox.enabled == false' "$file" > /dev/null 2>&1; then
+            error "$1: the unattended run is $2, and Claude Code's managed settings file $file sets sandbox.enabled to false, which overrides the run's settings and turns the sandbox off. Remove it, then reopen."
+        fi
+        if [ "$file" != "$user" ] \
+            && jq -e -s '(.[0] // {}).sandbox.failIfUnavailable == false' "$file" > /dev/null 2>&1; then
+            error "$1: the unattended run is $2, and Claude Code's managed settings file $file sets sandbox.failIfUnavailable to false, which overrides the run's settings and lets claude start without the sandbox where it cannot run. Remove it, then reopen."
+        fi
+        if [ "$file" != "$user" ] \
+            && ! jq -e -s --arg platform "$platform" '(.[0] // {}).sandbox.enabledPlatforms
+                | . == null or (type == "array" and any(.[]; . == $platform))' "$file" > /dev/null 2>&1; then
+            error "$1: the unattended run is $2, and Claude Code's managed settings file $file sets sandbox.enabledPlatforms without $platform, which turns the sandbox off on this machine whatever the run's settings say. Remove it, then reopen."
+        fi
+        key=""
+        [ "$file" = "$user" ] || key=$(jq -r -s '(.[0] // {}) as $settings
+            | if $settings.disableAllHooks == true then "disableAllHooks to true"
+              elif $settings.allowManagedHooksOnly == true then "allowManagedHooksOnly to true"
+              elif $settings.strictPluginOnlyCustomization == true then "strictPluginOnlyCustomization to true"
+              elif ($settings.strictPluginOnlyCustomization | type) == "array"
+                  and any($settings.strictPluginOnlyCustomization[]; . == "hooks")
+              then "strictPluginOnlyCustomization to a list naming hooks"
+              else empty end' "$file" 2>/dev/null)
+        if [ -n "$key" ]; then
+            error "$1: the unattended run is $2, and Claude Code's managed settings file $file sets $key, which overrides the run's settings and drops the run's hooks, and with them the guard that holds its commands and writes. Remove it, then reopen."
+        fi
+        tier=managed label="managed settings file"
+        [ "$file" != "$user" ] || tier=user label="settings file"
+        if jq -e -s '(.[0] // {}).permissions.disableBypassPermissionsMode == "disable"' "$file" > /dev/null 2>&1; then
+            error "$1: the unattended run is $2, and Claude Code's $label $file sets permissions.disableBypassPermissionsMode to disable, which turns off the bypassPermissions mode the run needs to work with nobody there. Remove it, or run the task attended, then reopen."
+        fi
+        _unattended_refuse_settings_switches "$1" "$2" "$file" "$label"
+        key=$(_unattended_weakening_key "$file" "$tier") \
+            || error "$1: the unattended run is $2, and Claude Code's settings file $file holds sandbox settings cs cannot read, so cs cannot tell whether they weaken the run's sandbox. Fix the file, then reopen."
+        if [ -n "$key" ] && [ "$tier" = managed ]; then
+            error "$1: the unattended run is $2, and Claude Code's managed settings file $file sets $key, which overrides the run's settings and weakens its sandbox. Remove it, then reopen."
+        elif [ -n "$key" ]; then
+            error "$1: the unattended run is $2, and Claude Code's settings file $file sets $key, which Claude Code applies beside the run's settings and so weakens its sandbox. Remove it, then reopen."
+        fi
+        joined="$joined$(jq -r -s --arg file "$file" --arg label "$label" '((.[0] // {}).permissions.allow // []) | .[] | strings
+            | . as $rule | capture("^\\s*WebFetch\\s*\\(\\s*domain:(?<host>[^)]*[^)\\s])\\s*\\)\\s*$")
+            | "\(.host)\t\($rule)\t\($file)\t\($label)"' "$file" 2>/dev/null)
+" || error "$1: the unattended run is $2, and cs could not read the WebFetch rules of Claude Code's $label $file, so it cannot tell which hosts they join to the run's sandbox. Fix the file, then reopen."
+        entries="$entries$got
+"
+    done
+    _unattended_deny_joined_hosts "$1" "$2" "$joined"
+    entries=$(printf '%s' "$entries" | awk 'NF && !seen[$1 " " $2]++' | LC_ALL=C sort)
+    cs_write_atomic "$run/excluded" printf '%s' "${entries:+$entries
+}" \
+        || error "$1: could not write $run/excluded, the commands the run's guard keeps in the sandbox, so its guard would deny every command. Fix it, then reopen."
+}
+
+# Write into run/settings.json's sandbox.network.deniedDomains, after
+# UNATTENDED_DENIED_HOSTS, the hosts of the WebFetch(domain:<host>) allow
+# rules <joined> lists, one "<host>\t<rule>\t<file>\t<label>" line each,
+# from the user's settings and the managed tier. Claude Code joins those
+# hosts to the sandbox's under strictAllowlist and blocks the hosts of
+# deniedDomains whatever the allowed list says, a list the WebFetch tool
+# does not read (read from the 2.1.332 bundle), so the run's commands stay
+# off them while the WebFetch tool reaches them. A host the brief's own
+# hosts cover is left out; a rule whose host covers one of the brief's stops
+# the open of session <name>'s run, whose state is <state>, as denying it
+# would deny the brief's host, and so does a rule for every host (*, at
+# any port too), as cs
+# does not rely on Claude Code reading * in deniedDomains as every host. Written at each start, so the list follows
+# the settings claude starts with.
+_unattended_deny_joined_hosts() {  # name, state, joined
+    local settings conflict label file rule host
+    settings="$(_unattended_run_dir "$1")/settings.json"
+    conflict=$(jq -r --arg joined "$3" "$UNATTENDED_HOST_RULES"'
+        .sandbox.network.allowedDomains as $brief
+        | first(joined[] | . as $r
+            | (if ($r.host | host_key) == "*" then "*" else first($brief[] | select(covers($r.host; .))) end) as $host
+            | select($host == "*" or (any($brief[]; covers(.; $r.host)) | not))
+            | "\($r.label)\t\($r.file)\t\($r.rule)\t\($host)")' "$settings") \
+        || error "$1: the unattended run is $2, and cs could not read its settings $settings to deny the hosts Claude Code's settings join to its sandbox. Restore it, or write parked into $(_unattended_run_dir "$1")/state to end the run, then reopen."
+    if [ -n "$conflict" ]; then
+        IFS=$'\t' read -r label file rule host <<< "$conflict"
+        if [ "$host" = "*" ]; then
+            error "$1: the unattended run is $2, and Claude Code's $label $file sets permissions.allow to a list holding $rule, which joins every host to the run's sandbox hosts, so cs cannot deny it without denying the brief's hosts. Remove it, then reopen."
+        fi
+        error "$1: the unattended run is $2, and Claude Code's $label $file sets permissions.allow to a list holding $rule, which joins the run's sandbox hosts and covers $host, a host of the run's brief, so cs cannot deny it without denying that host. Remove it, then reopen."
+    fi
+    cs_write_atomic "$settings" jq --arg joined "$3" --argjson github "$UNATTENDED_DENIED_HOSTS" "$UNATTENDED_HOST_RULES"'
+        .sandbox.network.allowedDomains as $brief
+        | .sandbox.network.deniedDomains = $github
+            + ([joined[].host | select(. as $h | any($brief[]; covers(.; $h)) | not)] | unique)' "$settings" \
+        || error "$1: could not write $settings, the run's settings, with the hosts Claude Code's settings join to its sandbox. Fix it, then reopen."
+}
+
+# The first key of Claude Code's settings file <file>, of the managed tier,
+# the user's or a project's (the project and local files), that weakens the
+# run's sandbox past run/settings.json, printed as its path
+# (sandbox.network.allowLocalBinding), or, for an Edit allow rule, as
+# "permissions.allow to a list holding <rule>"; nothing when it sets none. A
+# key counts when it is set to anything but false or an empty list. Fails
+# when a setting it reads sits under a value that is not an object. Read
+# from the 2.1.332 bundle:
+#   - a managed key outranks the run's --settings file: a switch that opens
+#     the sandbox (Apple events, the weaker network isolation and nested
+#     sandbox, nested user namespaces, every Unix socket, local binding, no
+#     file system confinement), a proxy port of its own, a TLS-terminating
+#     CA (network.tlsTerminate), and hosts, Unix sockets and Mach services,
+#     which Claude Code joins to the run's (z6n, over the managed tier, the
+#     --settings file and the user's);
+#   - the user's hosts, writable folders, Unix sockets and Mach services are
+#     joined to the run's lists, a proxy port and network.tlsTerminate are
+#     read from the first tier that sets one, which the run's file cannot
+#     unset, and filesystem.disabled is refused rather than pinned. The user's switches
+#     are not here: run/settings.json sets each false, and Claude Code reads
+#     them from the first tier that sets them, or from the merged settings,
+#     where the --settings file outranks the user's;
+#   - permissions.additionalDirectories and Edit allow rules with a path are
+#     write roots of the sandbox beside the run's folders: the managed
+#     tier's and the user's, and a local file's unless git tracks it. Claude
+#     Code's builder of the write roots (m_) drops a path starting with ! or
+#     ./! (bKr), so those count for nothing; it drops Edit(*) only while a
+#     gate its servers set is on (E1), and with the gate off * becomes a
+#     write root, so Edit(*) counts; a rule spelled with blanks around its
+#     parts counts. Claude
+#     Code holds back the grants of the sources G5n names, the project file
+#     always and a local file git tracks, from the write roots; cs refuses
+#     the project tier's all the same, as it cannot tell whether a local
+#     file is tracked or what becomes of the grants held back.
+_unattended_weakening_key() {  # file, managed|user|project
+    jq -r -s --arg tier "$2" '
+        (.[0] // {}) as $settings
+        | $settings.sandbox as $sandbox
+        | first(
+            (if $tier == "managed" then
+                ["allowAppleEvents", "enableWeakerNetworkIsolation", "enableWeakerNestedSandbox",
+                 "allowNestedUserNamespaces", "network.allowedDomains", "network.httpProxyPort", "network.socksProxyPort",
+                 "network.allowUnixSockets", "network.allowAllUnixSockets", "network.allowLocalBinding",
+                 "network.allowMachLookup", "network.tlsTerminate", "filesystem.disabled"]
+              elif $tier == "user" then
+                ["network.allowedDomains", "filesystem.allowWrite", "network.allowUnixSockets",
+                 "network.allowMachLookup", "network.httpProxyPort", "network.socksProxyPort",
+                 "network.tlsTerminate", "filesystem.disabled"]
+              else [] end
+              | .[] | (split(".")) as $path
+              | select(($sandbox | getpath($path)) as $v | $v != null and $v != false and $v != [])
+              | "sandbox." + .),
+            ($settings.permissions.additionalDirectories
+              | select(. != null and . != []) | "permissions.additionalDirectories"),
+            (($settings.permissions.allow // []) | .[] | strings
+              | select(test("^\\s*Edit\\s*\\(\\s*[^)\\s]") and (test("^Edit\\((\\./)?!.*\\)$") | not))
+              | "permissions.allow to a list holding \(.)"))' "$1" 2>/dev/null
+}
+
+# Whether session directory <dir> keeps its files in a vault: a vault record
+# in .cs/local, or a link cs -encrypt makes into the vault.
+_unattended_session_encrypted() {  # session_dir
+    local sub
+    [ ! -f "$1/.cs/local/vault" ] || return 0
+    for sub in $CS_VAULT_LINKS; do
+        [ ! -L "$1/.cs/$sub" ] || return 0
+    done
+    return 1
+}
+
+# The kind of one ## Sandbox item: "folder" for /path or ~/path, "host" for
+# example.com or *.example.com. Fails on anything else.
+_unattended_sandbox_kind() {  # item
+    local host='^(\*\.)?[A-Za-z0-9][A-Za-z0-9.-]*$'
+    case "$1" in
+        /*|\~/*) printf 'folder\n' ;;
+        *)
+            [[ $1 =~ $host ]] || return 1
+            printf 'host\n' ;;
+    esac
+}
+
+# A path with its empty and . components dropped and the levels that exist
+# resolved through links (cd -P), so two spellings of one folder print alike
+# but for case; / prints empty. Fails when an existing level cannot be
+# entered.
+_unattended_physical_path() {  # absolute path
+    local seg p="" below="" real
+    local -a segs
+    IFS=/ read -r -a segs <<< "$1"
+    for seg in ${segs[@]+"${segs[@]}"}; do
+        case "$seg" in ''|.) ;; *) p="$p/$seg" ;; esac
+    done
+    while [ -n "$p" ] && [ ! -d "$p" ]; do
+        below="/${p##*/}$below"
+        p="${p%/*}"
+    done
+    real=$(cd -P -- "${p:-/}" 2>/dev/null && pwd -P) || return 1
+    printf '%s\n' "${real%/}$below"
+}
+
+# Why the run's shell may not write the ## Sandbox folder <item> (/path or
+# ~/path), printed; fails when it may. Only cs and Claude Code write the
+# sessions root (the run's own folder is there), the deployed hooks and
+# ~/.claude, so a folder that is one of them, holds one or lies inside one is
+# refused, compared through links and without regard to case (the Mac's file
+# system ignores it); and a .. component, whose meaning a link can change, or
+# a wildcard, which the sandbox could read as a pattern over any of them.
+_unattended_sandbox_folder_refusal() {  # item
+    local folder="$1" root f r
+    case "$folder" in \~/*) folder="$HOME/${folder#\~/}" ;; esac
+    case "/$folder/" in
+        */../*) printf 'has a .. component; name the folder without one\n'; return 0 ;;
+    esac
+    case "$folder" in
+        *[*?[]*) printf 'has a wildcard (*, ? or [); name the folder without one\n'; return 0 ;;
+    esac
+    f=$(_unattended_physical_path "$folder") \
+        || { printf 'cannot be resolved; name a folder cs can enter\n'; return 0; }
+    for root in "$SESSIONS_ROOT" "$HOOKS_DEPLOY_DIR" "$HOME/.claude"; do
+        r=$(_unattended_physical_path "$root") || r="$root"
+        shopt -s nocasematch
+        if [[ "$f/" == "$r/" ]]; then
+            shopt -u nocasematch
+            printf "is %s, which the run's shell must not write; list a folder apart from it\n" "$root"
+            return 0
+        elif [[ "$r/" == "$f/"* ]]; then
+            shopt -u nocasematch
+            printf "holds %s, which the run's shell must not write; list a folder apart from it\n" "$root"
+            return 0
+        elif [[ "$f/" == "$r/"* ]]; then
+            shopt -u nocasematch
+            printf "lies inside %s, which the run's shell must not write; list a folder apart from it\n" "$root"
+            return 0
+        fi
+        shopt -u nocasematch
+    done
+    return 1
+}
+
+# Why the run may not take the ## Allowed commands pattern <pattern>,
+# printed; fails when it may. A wh call leaves the sandbox, and Claude Code
+# lets a compound command out when each of its simple commands matches an
+# excludedCommands entry, so a pattern that could admit a wh call, its text
+# before the first * being wh and a blank, wh, w or nothing, holds none of
+# ; & | < > ` $( or a line break: a command chained to the call (docker,
+# under an exact docker) would leave the sandbox with it, and the guard
+# lets a wh call its pattern admits pass before the excluded rule reads it.
+# shellcheck disable=SC2016  # $( and the backtick are literal text, never expanded
+_unattended_wh_pattern_refusal() {  # pattern
+    case "${1%%\**}" in
+        ''|w|wh|wh[[:space:]]*) ;;
+        *) return 1 ;;
+    esac
+    case "$1" in
+        *[\;\&\|\<\>\`]*|*'$('*|*$'\n'*) ;;
+        *) return 1 ;;
+    esac
+    printf 'could admit a wh call and holds ; & | < > ` $( or a line break, so a command chained to the call would leave the sandbox with it; write it as one wh call with none of them\n'
+}
+
+# Refuse an unattended brief no run could end or set up: one with no
+# ## Done when item, a ## Sandbox item that is neither a host nor a folder,
+# a folder the run's shell must not write (_unattended_sandbox_folder_refusal),
+# or an ## Allowed commands pattern that could chain a command to a wh call
+# (_unattended_wh_pattern_refusal).
+# Leaves in _CS_UNATTENDED_SUMMARY what the run reads from the brief, for the
+# spawn to say once every check has passed.
+_CS_UNATTENDED_SUMMARY=""
+_require_unattended_brief() {  # file, name
+    local brief="$1" name="$2" items item why hosts=0 folders=0 task_count=0 allowed=0
+    [ -n "$(cs_brief_section "$brief" "Done when")" ] \
+        || error "cs -spawn --unattended: $brief has no item under ## Done when; an unattended run ends when its items hold, one per line"
+    items=$(cs_brief_items "$brief" Sandbox)
+    while IFS= read -r item; do
+        [ -n "$item" ] || continue
+        case "$(_unattended_sandbox_kind "$item")" in
+            host) hosts=$((hosts + 1)) ;;
+            folder)
+                ! why=$(_unattended_sandbox_folder_refusal "$item") \
+                    || error "cs -spawn --unattended: the ## Sandbox folder '$item' in $brief $why"
+                folders=$((folders + 1)) ;;
+            *) error "cs -spawn --unattended: the ## Sandbox item '$item' in $brief is neither a host (example.com, *.example.com) nor a folder (/path, ~/path)" ;;
+        esac
+    done <<EOF
+$items
+EOF
+    items=$(cs_brief_items "$brief" "Allowed commands")
+    while IFS= read -r item; do
+        [ -n "$item" ] || continue
+        ! why=$(_unattended_wh_pattern_refusal "$item") \
+            || error "cs -spawn --unattended: the ## Allowed commands pattern '$item' in $brief $why"
+        allowed=$((allowed + 1))
+    done <<EOF
+$items
+EOF
+    task_count=$(cs_brief_items "$brief" Tasks | awk 'END { print NR }')
+    _CS_UNATTENDED_SUMMARY="$name: an unattended run with $task_count base task(s), $allowed allowed command pattern(s), $hosts sandbox host(s) and $folders sandbox folder(s)"
+}
+
+# Whether a seed is an unattended run's: its flag line sits among the lines
+# before the brief marker.
+_seed_is_unattended() {  # seed
+    awk -v flag="$SPAWN_UNATTENDED_MARK" -v mark="$SPAWN_BRIEF_MARK" '
+        NR > 2 && $0 == mark { exit }
+        NR > 2 && $0 == flag { found = 1; exit }
+        END { exit !found }' "$1"
+}
+
+# Refuse an unattended run cs could not keep for <base>@<task>: a run folder
+# left for the name, whatever its state, which would hand the new run an old
+# one's files (the refusal names rm -rf of that folder alone, since a session
+# of the name may hold work cs -rm would delete); an encrypted base or feature, since run/ sits outside the
+# session, where the vault does not reach; and another run of the base that
+# is running, verifying, or staged and not opened yet.
+_unattended_spawn_precheck() {  # name
+    local name="$1" base="${1%%@*}" run dir other seed
+    run=$(_unattended_run_dir "$name")
+    if [ -e "$run" ] || [ -L "$run" ]; then
+        error "cs -spawn --unattended: $name has a run folder left over at $run; remove it with rm -rf $(_sq "$run"), then spawn again"
+    fi
+    for dir in "$base" "$name"; do
+        ! _unattended_session_encrypted "$SESSIONS_ROOT/$dir" \
+            || error "cs -spawn --unattended: $dir is encrypted, and an unattended run keeps its files outside the session, where the vault does not reach"
+    done
+    for other in "$SESSIONS_ROOT/.unattended/$base@"*; do
+        [ -d "$other" ] || continue
+        case "$(_unattended_state "${other##*/}")" in
+            running|verifying)
+                error "cs -spawn --unattended: $base already has an unattended run going, ${other##*/}; one run per base at a time" ;;
+        esac
+    done
+    for seed in "$SESSIONS_ROOT/.spawn/$base@"*.seed; do
+        [ -f "$seed" ] || continue
+        [ "$seed" != "$SESSIONS_ROOT/.spawn/$name.seed" ] || continue
+        if _seed_is_unattended "$seed"; then
+            other="${seed##*/}"
+            error "cs -spawn --unattended: $base already has an unattended run going, ${other%.seed}; one run per base at a time"
+        fi
+    done
+}
+
+# The prompt a start of session <name>'s going run takes, fresh or a resume,
+# which starts a model turn whatever the queue's state, so the run is never
+# left waiting for a message nobody is here to type. Armed, the first Stop hands out
+# the goal, so the prompt only points at the brief and the armed queue, as
+# the first start's kick does. Draining, the next Stop logs the task in
+# progress done (queue.current, the first queued task), so the prompt names
+# it through cs -queue list and the run works it, and each item, once. In
+# any other state, or with no state on record, which the Stop hook reads as
+# idle, it points at the brief. Fails when cs cannot find the session's
+# queue folder, which the open has checked before.
+_unattended_start_prompt() {  # name
+    local qdir state="" brief="Your brief is .cs/brief.md: read it first."
+    qdir=$(cs_private_dir "$SESSIONS_ROOT/$1/.cs") || return 1
+    [ ! -f "$qdir/queue.state" ] || state=$(tr -d '[:space:]' < "$qdir/queue.state")
+    case "$state" in
+        armed) printf '%s
+' "$brief Your walk-away queue is armed; begin." ;;
+        draining) printf '%s
+' "$brief Your walk-away queue is draining: work the first task cs -queue list shows, the one in progress, then end your turn; the next is delivered automatically." ;;
+        *) printf '%s
+' "$brief" ;;
+    esac
+}
+
+# The queue item for a run's goal, queued before the brief's ## Tasks.
+# shellcheck disable=SC2034  # read by the seed consumer and _claude_launch_args in lib/75-launch.sh
+UNATTENDED_GOAL_ITEM='Work the goal in .cs/brief.md until every item under its ## Done when holds.'
+
+# Refuse to take an unattended seed for session <name> that this open could
+# not guard, before anything is written: the guard or the policy not
+# deployed, a guard that is not executable, an encrypted session, a run
+# already recorded for the name, or a ## Sandbox item or an ## Allowed
+# commands pattern in the seed's brief (from the line after <mark> in
+# <claim>) that cs -spawn --unattended would refuse. The seed stays staged as <seed>, so the remedy for a bad item is
+# to remove it and spawn again.
+_unattended_launch_precheck() {  # name, session_dir, claim, mark, seed
+    local run items item why fixed
+    fixed="(seed kept; remove it with rm $(_sq "$5"), then run cs -spawn --unattended again with it fixed)"
+    [ -f "$HOOKS_DEPLOY_DIR/unattended-guard.sh" ] \
+        || error "$1: the spawn seed starts an unattended run, and its guard is not deployed at $HOOKS_DEPLOY_DIR/unattended-guard.sh; run install.sh, then reopen (seed kept)"
+    [ -x "$HOOKS_DEPLOY_DIR/unattended-guard.sh" ] \
+        || error "$1: the spawn seed starts an unattended run, and its guard at $HOOKS_DEPLOY_DIR/unattended-guard.sh is not executable; run install.sh, then reopen (seed kept)"
+    [ -f "$HOOKS_DEPLOY_DIR/unattended-policy.md" ] \
+        || error "$1: the spawn seed starts an unattended run, and its policy is not deployed at $HOOKS_DEPLOY_DIR/unattended-policy.md; run install.sh, then reopen (seed kept)"
+    ! _unattended_session_encrypted "$2" \
+        || error "$1: the spawn seed starts an unattended run, and the session is encrypted; the run keeps its files outside the session, where the vault does not reach (seed kept)"
+    run=$(_unattended_run_dir "$1")
+    [ ! -e "$run/state" ] \
+        || error "$1: the spawn seed starts an unattended run, and $run already records one; remove it with rm -rf $(_sq "$run"), then reopen (seed kept)"
+    items=$(tail -n +"$(($4 + 1))" "$3" | cs_brief_items /dev/stdin Sandbox) \
+        || error "$1: could not read ## Sandbox from the spawn seed's brief (seed kept; re-open the session to retry)"
+    while IFS= read -r item; do
+        [ -n "$item" ] || continue
+        case "$(_unattended_sandbox_kind "$item")" in
+            host) ;;
+            folder)
+                ! why=$(_unattended_sandbox_folder_refusal "$item") \
+                    || error "the ## Sandbox folder '$item' in the seed's brief $why $fixed" ;;
+            *) error "the ## Sandbox item '$item' in the seed's brief is neither a host (example.com, *.example.com) nor a folder (/path, ~/path) $fixed" ;;
+        esac
+    done <<EOF
+$items
+EOF
+    items=$(tail -n +"$(($4 + 1))" "$3" | cs_brief_items /dev/stdin "Allowed commands") \
+        || error "$1: could not read ## Allowed commands from the spawn seed's brief (seed kept; re-open the session to retry)"
+    while IFS= read -r item; do
+        [ -n "$item" ] || continue
+        ! why=$(_unattended_wh_pattern_refusal "$item") \
+            || error "the ## Allowed commands pattern '$item' in the seed's brief $why $fixed"
+    done <<EOF
+$items
+EOF
+}
+
+# Write run/settings.json from run/brief.md, whose ## Sandbox items the
+# launch has checked (_unattended_launch_precheck): the guard on PreToolUse
+# for the tools that write or run a command (Bash, Monitor, Write, Edit,
+# NotebookEdit), on every
+# PermissionRequest, on every PostToolUse and on every PreSkillShellCommand,
+# each told its role, the run folder and the session directory;
+# disableSkillShellExecution, which keeps a skill's or slash command's inline
+# !`command` lines from running at all: Claude Code runs one through the
+# Bash tool's call after the PreSkillShellCommand hooks, never PreToolUse's,
+# and reads the switch from its merged settings, the --settings file
+# included (read from the 2.1.332 bundle);
+# disableAllHooks false, which keeps those hooks on where the user's,
+# project or local settings set it true: Claude Code reads it from its
+# merged settings, where this file outranks all three (read from the
+# 2.1.332 bundle; a managed tier that turns the hooks off stops the launch,
+# _unattended_write_excluded);
+# Claude Code's consent to bypassPermissions, which skips its warning
+# dialog (it reads skipDangerousModePermissionPrompt from the user, local,
+# --settings and managed tiers, read from the 2.1.332 bundle), as nobody is
+# here to answer it;
+# and the sandbox, which keeps the run's shell off GitHub and every host
+# ## Sandbox does not list, lets it write the folders ## Sandbox lists (~
+# expanded), and lets a wh call out, which the guard admits only as one bare
+# `wh <host> -- <command>` an ## Allowed commands pattern matches. It sets
+# false each switch that would open the sandbox which the user's settings
+# could otherwise set: Claude Code reads allowAppleEvents, the nested-sandbox
+# pair, network.allowAllUnixSockets and network.allowLocalBinding from the
+# first tier that sets them, managed, then this file, then the user's, and
+# enableWeakerNetworkIsolation from the merged settings, where this file
+# outranks the user's (read from the 2.1.332 bundle).
+_unattended_write_settings() {  # run_dir, session_dir
+    local guard="$HOOKS_DEPLOY_DIR/unattended-guard.sh" items item hosts="" folders=""
+    items=$(cs_brief_items "$1/brief.md" Sandbox) || return 1
+    while IFS= read -r item; do
+        [ -n "$item" ] || continue
+        case "$(_unattended_sandbox_kind "$item")" in
+            host) hosts="$hosts$item
+" ;;
+            folder)
+                case "$item" in \~/*) item="$HOME/${item#\~/}" ;; esac
+                folders="$folders$item
+" ;;
+            *) error "the ## Sandbox item '$item' in $1/brief.md is neither a host nor a folder, though the launch checked it before writing" ;;
+        esac
+    done <<EOF
+$items
+EOF
+    cs_write_atomic "$1/settings.json" jq -n \
+        --arg pre "$(_sq "$guard") pre $(_sq "$1") $(_sq "$2")" \
+        --arg perm "$(_sq "$guard") perm $(_sq "$1") $(_sq "$2")" \
+        --arg post "$(_sq "$guard") post $(_sq "$1") $(_sq "$2")" \
+        --arg skill "$(_sq "$guard") skill $(_sq "$1") $(_sq "$2")" \
+        --arg hosts "$hosts" --arg folders "$folders" --argjson github "$UNATTENDED_DENIED_HOSTS" '
+        def lines: split("\n") | map(select(length > 0));
+        def hook($matcher; $command; $timeout):
+            [{matcher: $matcher, hooks: [{type: "command", command: $command, timeout: $timeout}]}];
+        {
+            hooks: {
+                PreToolUse: hook("Bash|Monitor|Write|Edit|NotebookEdit|Agent"; $pre; 10),
+                PermissionRequest: hook(""; $perm; 10),
+                PostToolUse: hook(""; $post; 5),
+                PreSkillShellCommand: hook(""; $skill; 10)
+            },
+            skipDangerousModePermissionPrompt: true,
+            disableSkillShellExecution: true,
+            disableAllHooks: false,
+            sandbox: {
+                enabled: true,
+                failIfUnavailable: true,
+                allowUnsandboxedCommands: false,
+                autoAllowBashIfSandboxed: true,
+                excludedCommands: ["wh *"],
+                allowAppleEvents: false,
+                enableWeakerNetworkIsolation: false,
+                enableWeakerNestedSandbox: false,
+                allowNestedUserNamespaces: false,
+                network: {
+                    strictAllowlist: true,
+                    allowedDomains: ($hosts | lines),
+                    deniedDomains: $github,
+                    allowAllUnixSockets: false,
+                    allowLocalBinding: false
+                },
+                filesystem: {allowWrite: ($folders | lines)}
+            }
+        }'
+}
+
+# Write the run's files for session <name> from the claimed seed, all but
+# state, which the launch writes once the run's items are queued: run/brief.md
+# (the seed's brief from the line after <mark>), run/settings.json, start-sha
+# (HEAD now) and the notes folder in <files_dir>. Each write replaces what an
+# earlier open of the same seed left before it failed, so a retry converges.
+_unattended_write_run() {  # name, session_dir, claim, mark, files_dir
+    local run sha
+    run=$(_unattended_run_dir "$1")
+    mkdir -p "$run" \
+        || error "could not make the run folder $run (seed kept; re-open the session to retry)"
+    cs_write_atomic "$run/brief.md" tail -n +"$(($4 + 1))" "$3" \
+        || error "could not write the run's brief to $run/brief.md (seed kept; re-open the session to retry)"
+    _unattended_write_settings "$run" "$2" \
+        || error "could not write the run's settings to $run/settings.json (seed kept; re-open the session to retry)"
+    sha=$(git -C "$2" rev-parse HEAD 2>/dev/null) \
+        || error "could not read HEAD in $2 for the run's start-sha (seed kept; re-open the session to retry)"
+    cs_write_atomic "$run/start-sha" printf '%s\n' "$sha" \
+        || error "could not write the run's start-sha to $run/start-sha (seed kept; re-open the session to retry)"
+    cs_mkdir_inside "$5/unattended/notes" \
+        || error "could not make the run's notes folder $5/unattended/notes (seed kept; re-open the session to retry)"
 }
 # Bounds render cost, not corruption: delivery is per-message-atomic, so a
 # large body can tear nothing. Raised from 4096 only once BOTH shared-file
@@ -13947,6 +14941,19 @@ _doctor_check_spawn() {
     fi
     if [ ${#orphan[@]} -gt 0 ]; then
         _doctor_warn "Spawn seeds: pending seed(s) with no session: ${orphan[*]} (cs -spawn refuses these names until the seed is removed)"
+        clean=0
+    fi
+
+    # An unattended run's folder outlives a session removed by hand, and
+    # cs -spawn --unattended refuses the name while it is there.
+    local leftover=()
+    for f in "$SESSIONS_ROOT/.unattended"/*; do
+        [ -d "$f" ] || continue
+        name=$(basename "$f")
+        is_session_dir "$SESSIONS_ROOT/$name" || leftover+=("$name")
+    done
+    if [ ${#leftover[@]} -gt 0 ]; then
+        _doctor_warn "Unattended runs: run folder(s) in .unattended/ with no session: ${leftover[*]} (cs -spawn --unattended refuses these names until the folder is removed)"
         clean=0
     fi
 
@@ -17773,7 +18780,7 @@ launch_claude_code() {
             # _queue_add trims and then errors on an empty body, which under
             # errexit would abort the whole session launch over a stray space
             # in a hand-edited seed.
-            local _seed_token="" _spawner="" _line _lineno=0 _n=0 _mark
+            local _seed_token="" _spawner="" _line _lineno=0 _n=0 _mark _unattended=0
             local _tasks
             _tasks=()
             # Everything below reads the seed under a name this open owns
@@ -17795,6 +18802,11 @@ launch_claude_code() {
                     1) _seed_token="$_line"; continue ;;
                     2) _spawner="$_line"; continue ;;
                 esac
+                # The flag marks an unattended run's seed and is never a task.
+                if [ "$_line" = "$SPAWN_UNATTENDED_MARK" ]; then
+                    _unattended=1
+                    continue
+                fi
                 case "$_line" in *[![:space:]]*) : ;; *) continue ;; esac
                 _tasks+=("$_line")
                 _n=$((_n + 1))
@@ -17817,10 +18829,24 @@ launch_claude_code() {
                     printf '    brief:   inline, %s bytes (becomes .cs/brief.md)\n' \
                         "$(tail -n +"$((_mark + 1))" "$_claim" | wc -c | tr -d ' ')"
                 fi
-                if [ "$_n" -gt 0 ]; then
+                if [ "$_unattended" = 1 ]; then
+                    printf '%s\n' "    run:     unattended: claude starts in bypassPermissions behind the run's guard and sandbox, and works the brief's goal and tasks"
+                fi
+                # An unattended run queues its goal, then its brief's
+                # ## Tasks, which the seed carries only in the brief.
+                local _shown_tasks=(${_tasks[@]+"${_tasks[@]}"})
+                if [ "$_unattended" = 1 ] && [ -n "$_mark" ]; then
+                    _shown_tasks=("$UNATTENDED_GOAL_ITEM")
+                    while IFS= read -r _line; do
+                        [ -z "$_line" ] || _shown_tasks+=("$_line")
+                    done <<EOF
+$(tail -n +"$((_mark + 1))" "$_claim" | cs_brief_items /dev/stdin Tasks)
+EOF
+                fi
+                if [ "${#_shown_tasks[@]}" -gt 0 ]; then
                     printf '    tasks (queued and armed; the walk-away drain runs them unattended):\n'
                     local _i=0
-                    for _line in ${_tasks[@]+"${_tasks[@]}"}; do
+                    for _line in "${_shown_tasks[@]}"; do
                         _i=$((_i + 1))
                         _shown=$(printf '%s' "$_line" | tr -d '[:cntrl:]')
                         printf '      %d. %s\n' "$_i" "$_shown"
@@ -17874,6 +18900,13 @@ launch_claude_code() {
                 && ! ( cs_split_worktree_name "$_spawner" || validate_session_name "$_spawner" ) >/dev/null 2>&1; then
                 error "Spawn seed $_seed names a spawner that is not a session name: $(_cs_plain_name "$_spawner" 80) (seed kept; remove it or re-run cs -spawn, then re-open the session)"
             fi
+            # An unattended run works its brief behind rails this open must
+            # be able to set up, checked before anything is written.
+            if [ "$_unattended" = 1 ]; then
+                [ -n "$_mark" ] \
+                    || error "Spawn seed $_seed starts an unattended run but carries no brief (seed kept; remove it with rm $(_sq "$_seed"), then run cs -spawn --unattended again)"
+                _unattended_launch_precheck "$session_name" "$session_dir" "$_claim" "$_mark" "$_seed"
+            fi
             # The brief is written in before any task is queued, and a write
             # that fails stops the launch with the seed still staged, so the
             # next open retries. Consuming the seed regardless would start the
@@ -17903,24 +18936,38 @@ launch_claude_code() {
                 printf '%s\n' "$_spawner" > "$session_dir/.cs/local/spawned-by" 2>/dev/null \
                     || error "could not record the spawner in $session_dir/.cs/local/spawned-by (seed kept; fix it and re-open the session to retry)"
             fi
+            # An unattended run's files are written before its items are
+            # queued, and its items are the goal, then the brief's ## Tasks.
+            if [ "$_unattended" = 1 ]; then
+                _unattended_write_run "$session_name" "$session_dir" "$_claim" "$_mark" "$_qdir"
+                local _items
+                _items=$(cs_brief_items "$(_unattended_run_dir "$session_name")/brief.md" Tasks) \
+                    || error "could not read ## Tasks from the run's brief (seed kept; re-open the session to retry)"
+                _tasks=("$UNATTENDED_GOAL_ITEM")
+                while IFS= read -r _line; do
+                    [ -z "$_line" ] || _tasks+=("$_line")
+                done <<EOF
+$_items
+EOF
+                _n=${#_tasks[@]}
+            fi
             # A task that cannot be queued takes back the ones this open queued
-            # before it, so the seed put back is the only copy of its tasks. A
-            # take-back that fails names every file left, for the person to
-            # remove before a retry queues them again.
-            local _queued=() _left=() _f
+            # before it (_spawn_take_back_queued).
+            local _queued=()
             for _line in ${_tasks[@]+"${_tasks[@]}"}; do
                 if _queue_write_task "$_qdir" "$_line"; then
                     _queued+=("$_QUEUE_ADDED")
                     continue
                 fi
-                for _f in ${_queued[@]+"${_queued[@]}"}; do
-                    rm -f "$_f" 2>/dev/null && [ ! -e "$_f" ] || _left+=("$_f")
-                done
-                if [ "${#_left[@]}" -gt 0 ]; then
-                    error "could not write the task into $_qdir/queue; it is not queued, and ${#_left[@]} task(s) this open queued before it could not be taken back: ${_left[*]}. Remove them before re-opening the session, or the retry queues them again (seed kept)"
-                fi
-                error "could not write the task into $_qdir/queue; it is not queued (seed kept; the ${#_queued[@]} task(s) this open queued before it were taken back)"
+                _spawn_take_back_queued "could not write the task into $_qdir/queue; it is not queued" ${_queued[@]+"${_queued[@]}"}
             done
+            # The run's state is written last: the rails go on with it, so a
+            # start never carries the rails of a run whose items are not all
+            # queued.
+            if [ "$_unattended" = 1 ] \
+                && ! cs_write_atomic "$(_unattended_run_dir "$session_name")/state" printf 'running\n'; then
+                _spawn_take_back_queued "could not record the run's state in $(_unattended_run_dir "$session_name")/state; the run did not start" ${_queued[@]+"${_queued[@]}"}
+            fi
             # Once its tasks are queued the seed is spent: only the claimed
             # seed is deleted (one published since stays staged for its own
             # open), and a failure from here on cannot put it back to be
@@ -17939,7 +18986,9 @@ launch_claude_code() {
                 else
                     _work="$_work Then begin."
                 fi
-                if [ -n "$_spawner" ]; then
+                # An unattended run mails its own outcome (the run's Stop
+                # hook), so its kick asks for no reply.
+                if [ -n "$_spawner" ] && [ "$_unattended" != 1 ]; then
                     spawn_kick="Spawned by $_spawner. $_work Send results with: cs -msg $_spawner -k result \"...\""
                 else
                     spawn_kick="$_work"
@@ -18306,7 +19355,7 @@ EOF
                     if [ -n "$merge_kick" ]; then
                         warn "Rotation handoff takes this launch; re-run: cs $session_name -finish $merge_feature"
                     fi
-                    _exec_fresh_rebind "$session_dir" handoff "$(basename "$pending_handoff")" "$spawn_kick" ""
+                    _exec_fresh_rebind "$session_name" "$session_dir" handoff "$(basename "$pending_handoff")" "$spawn_kick" ""
                 fi
                 # r without a pending handoff was never offered. At crit the
                 # ask has already turned it into n, so it reaches here only
@@ -18359,8 +19408,9 @@ EOF
         if _resume_lands_in_place "$session_dir" "$resume_id"; then
             # Unquoted on purpose here and below: CLAUDE_CODE_BIN may carry
             # flags after the command, and _claude_bin_word checks that word.
+            _claude_launch_args "$session_name" "$launch_prompt" --name "$claude_name" --resume "$resume_id"
             # shellcheck disable=SC2086
-            exec $CLAUDE_CODE_BIN --name "$claude_name" --resume "$resume_id" ${launch_prompt:+"$launch_prompt"}
+            exec $CLAUDE_CODE_BIN "${_CS_CLAUDE_ARGS[@]}"
         fi
         # Otherwise claude decides whether the conversation resumes, and cs
         # stays to start a fresh one if it cannot and to detach a vault.
@@ -18368,8 +19418,9 @@ EOF
         # hooks know the lead by the claim its SessionStart writes (cs_is_lead).
         SECONDS=0
         local rc=0
+        _claude_launch_args "$session_name" "$launch_prompt" --name "$claude_name" --resume "$resume_id"
         # shellcheck disable=SC2086
-        $CLAUDE_CODE_BIN --name "$claude_name" --resume "$resume_id" ${launch_prompt:+"$launch_prompt"} || rc=$?
+        $CLAUDE_CODE_BIN "${_CS_CLAUDE_ARGS[@]}" || rc=$?
         # A claude can end because its session was removed under it
         # (cs -rm --force while it ran). The fresh start below would write
         # .cs/local/state again with mkdir -p and launch a claude in a
@@ -18384,7 +19435,7 @@ EOF
             # the same failure).
             echo -e "${DIM}No previous conversation found. Starting fresh...${NC}"
             echo ""
-            _exec_fresh_rebind "$session_dir" resume-failed "" "$spawn_kick" "$merge_kick"
+            _exec_fresh_rebind "$session_name" "$session_dir" resume-failed "" "$spawn_kick" "$merge_kick"
         fi
         exit $rc
     else
@@ -18399,15 +19450,47 @@ EOF
         #   - is_new=true with no claude_session_id (create_session_structure
         #     always writes one; handled defensively): naked exec.
         if [ "$is_new" = "true" ] && [ -n "$claude_session_id" ]; then
+            _claude_launch_args "$session_name" "$launch_prompt" --name "$claude_name" --session-id "$claude_session_id"
             # shellcheck disable=SC2086
-            exec $CLAUDE_CODE_BIN --name "$claude_name" --session-id "$claude_session_id" ${launch_prompt:+"$launch_prompt"}
+            exec $CLAUDE_CODE_BIN "${_CS_CLAUDE_ARGS[@]}"
         elif [ "$is_new" = "false" ]; then
-            _exec_fresh_rebind "$session_dir" declined-resume "" "$spawn_kick" "$merge_kick"
+            _exec_fresh_rebind "$session_name" "$session_dir" declined-resume "" "$spawn_kick" "$merge_kick"
         else
+            _claude_launch_args "$session_name" "$launch_prompt" --name "$claude_name"
             # shellcheck disable=SC2086
-            exec $CLAUDE_CODE_BIN --name "$claude_name" ${launch_prompt:+"$launch_prompt"}
+            exec $CLAUDE_CODE_BIN "${_CS_CLAUDE_ARGS[@]}"
         fi
     fi
+}
+
+# claude's arguments for one start, in _CS_CLAUDE_ARGS: the rails of the
+# session's unattended run while it is going (_unattended_add_rails), then the
+# site's own arguments, then the launch prompt when there is one, in claude's
+# one positional slot. Every site that starts claude builds its command line
+# here, so none can start a going run without its rails. A start of a going
+# run, fresh or a resume, whose launch prompt is none, or only the /color
+# re-apply, which runs no model turn, takes the run's prompt for its queue
+# (_unattended_start_prompt) in its place, so the run works on with nobody
+# there to type; the color is applied again at the first start once the
+# run has ended. Claude Code may switch a fresh start in bypassPermissions
+# to auto mode, and skips that switch when the start has a prompt or
+# resumes (read from the 2.1.332 bundle).
+_CS_CLAUDE_ARGS=()
+_claude_launch_args() {  # session_name, launch_prompt, site arguments...
+    local name="$1" prompt="$2"
+    shift 2
+    _CS_CLAUDE_ARGS=()
+    _unattended_add_rails "$name"
+    _CS_CLAUDE_ARGS+=("$@")
+    case "$prompt" in
+        ''|'/color '*)
+            if _unattended_rails_on "$name" \
+                && { ! prompt=$(_unattended_start_prompt "$name") || [ -z "$prompt" ]; }; then
+                error "$name: cs could not read the unattended run's queue in $SESSIONS_ROOT/$name/.cs, so it cannot give the start the prompt that sets the run working. Fix it, then reopen."
+            fi
+            ;;
+    esac
+    [ -z "$prompt" ] || _CS_CLAUDE_ARGS+=("$prompt")
 }
 
 # A resume may run in place of cs when it is sure to land and cs has nothing
@@ -20415,6 +21498,8 @@ main() {
             || error "--resume cannot be used with --remote: a served session never asks whether to resume."
         [ -z "$merge_feature" ] \
             || error "-finish cannot be used with --remote: remote-control takes no prompt to run /finish with."
+        ! _unattended_rails_on "$session_name" \
+            || error "cs $session_name --remote: an unattended run is going in this session, and remote-control would serve it without the run's rails. Open it with cs $session_name."
         # Set only on the command _remote_open_window gives the server's tmux
         # window, and kept from everything this run starts.
         remote_in_window="${CS_REMOTE_WINDOW:-}"

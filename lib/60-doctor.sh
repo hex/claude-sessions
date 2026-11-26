@@ -424,6 +424,19 @@ _doctor_check_spawn() {
         clean=0
     fi
 
+    # An unattended run's folder outlives a session removed by hand, and
+    # cs -spawn --unattended refuses the name while it is there.
+    local leftover=()
+    for f in "$SESSIONS_ROOT/.unattended"/*; do
+        [ -d "$f" ] || continue
+        name=$(basename "$f")
+        is_session_dir "$SESSIONS_ROOT/$name" || leftover+=("$name")
+    done
+    if [ ${#leftover[@]} -gt 0 ]; then
+        _doctor_warn "Unattended runs: run folder(s) in .unattended/ with no session: ${leftover[*]} (cs -spawn --unattended refuses these names until the folder is removed)"
+        clean=0
+    fi
+
     local dir sb spawner
     while IFS= read -r -d '' dir; do
         is_session_dir "$dir" || continue
