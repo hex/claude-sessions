@@ -1982,11 +1982,14 @@ _un_session() {  # feature
     printf 'boss\n' > "$CLAUDE_SESSION_META_DIR/local/spawned-by"
 }
 
-# The hook runs with this checkout's cs first on PATH, or with UN_PATH.
-_un_stop() {  # [final message, default DELTA], [jq filter applied to the input]
+# The hook runs with this checkout's cs first on PATH, or with UN_PATH. The
+# input is another captured Stop when one is named:
+# stop-verifier-running.json is a verifying run's Stop with the verifier
+# running in the background.
+_un_stop() {  # [final message, default DELTA], [jq filter applied to the input], [captured Stop]
     jq -c --arg dir "$CLAUDE_SESSION_DIR" --arg m "${1:-DELTA}" \
         ".cwd = \$dir | .last_assistant_message = \$m | ${2:-.}" \
-        "$SCRIPT_DIR/fixtures/unattended/stop.json" \
+        "$SCRIPT_DIR/fixtures/unattended/${3:-stop.json}" \
         | PATH="${UN_PATH:-$SCRIPT_DIR/../bin:$PATH}" bash "$HOOKS_DIR/stop-blocks.sh"
 }
 
@@ -2489,7 +2492,7 @@ test_run_one_round_per_head() {
     _un_stop "cs-task-done" > /dev/null || return 1
     nonce=$(cat "$run/verify/nonce")
     assert_eq "16" "${#nonce}" "fixture: a round started" || return 1
-    out=$(_un_stop "Dispatched the verifier." '.background_tasks = [{id: "a1", type: "subagent", status: "running", description: "verifier"}]') || return 1
+    out=$(_un_stop "Dispatched the verifier." . stop-verifier-running.json) || return 1
     assert_eq "$nonce" "$(cat "$run/verify/nonce")" "a Stop at the same HEAD keeps the round" || return 1
     _un_verdict "PASS $(_un_head)"
     out=$(_un_stop "The verifier is done.") || return 1
@@ -2506,7 +2509,7 @@ test_run_empty_queue_holds_for_the_verifier() {
     local run out
     run=$(_un_run)
     _un_round
-    out=$(_un_stop "Dispatched the verifier." '.background_tasks = [{id: "a1", type: "subagent", status: "running", description: "verifier"}]') || return 1
+    out=$(_un_stop "Dispatched the verifier." . stop-verifier-running.json) || return 1
     assert_eq "approve" "$(printf '%s' "$out" | jq -r '.decision')" "the Stop is let through" || return 1
     assert_output_contains "$out" "1 background agent still running" "the message says why" || return 1
     assert_eq "verifying" "$(cat "$run/state")" "the run stays verifying" || return 1
@@ -2710,13 +2713,13 @@ test_run_verifying_rotates_at_the_mark() {
     assert_not_exists "$run/verify/sha" "no round starts" || return 1
 }
 
-# The FileChanged event of a check run's wake file, from the captured input.
-# Prints the wake's stderr; the status is the hook's.
+# The FileChanged event of a check run's wake file, as Claude Code sent it
+# for one (fixtures/unattended/file-changed-checks.json), its path in the
+# test's session. Prints the wake's stderr; the status is the hook's.
 _un_check_wake() {  # wake file name
-    jq -c --arg id "$UN_ID" --arg dir "$CLAUDE_SESSION_DIR" \
-        --arg p "$CLAUDE_SESSION_META_DIR/local/wake/$1" \
-        '.session_id = $id | .cwd = $dir | .file_path = $p | .event = "add"' \
-        "$SCRIPT_DIR/fixtures/rotation/filechanged-kick-add.json" | { bash "$HOOKS_DIR/stop-blocks.sh" >/dev/null; } 2>&1
+    jq -c --arg dir "$CLAUDE_SESSION_DIR" --arg p "$CLAUDE_SESSION_META_DIR/local/wake/$1" \
+        '.cwd = $dir | .file_path = $p' \
+        "$SCRIPT_DIR/fixtures/unattended/file-changed-checks.json" | { bash "$HOOKS_DIR/stop-blocks.sh" >/dev/null; } 2>&1
 }
 
 _un_wake_file() {  # name
