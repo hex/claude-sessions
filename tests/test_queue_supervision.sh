@@ -2410,6 +2410,41 @@ cs-task-done") || return 1
     assert_output_contains "$out" "cs unattended run: the run is parked: 3 verify rounds failed" "the block names the breaker" || return 1
 }
 
+# V0: past the five-hour window the verifying run parks, and so it does at
+# the context breaker when the conversation cannot rotate.
+test_run_verifying_parks_on_the_five_hour_window_and_the_context_breaker() {
+    _un_verifying "v0" '- the README says hello'
+    local q="$CLAUDE_SESSION_META_DIR/local" run out
+    run=$(_un_run)
+    _un_five_hour 90
+    out=$(_un_stop) || return 1
+    assert_eq "parked" "$(cat "$run/state")" "the five-hour window parks the run" || return 1
+    assert_output_contains "$out" "cs unattended run: the run is parked: the five-hour window is at 90% (threshold 85%)" "the block names the window" || return 1
+    assert_not_exists "$run/verify/sha" "no round starts" || return 1
+
+    _un_verifying "v0c" '- the README says hello'
+    q="$CLAUDE_SESSION_META_DIR/local"
+    run=$(_un_run)
+    printf '90\n' > "$q/context-pct"
+    out=$(CS_ROTATE_FORCE_CTX=off _un_stop) || return 1
+    assert_eq "parked" "$(cat "$run/state")" "the context breaker parks the run" || return 1
+    assert_output_contains "$out" "cs unattended run: the run is parked: context is at 90% (threshold 85%), and the conversation cannot rotate" "the block names the breaker" || return 1
+}
+
+# V0r: at the mark with rotation on, the verifying run rotates the
+# conversation, its handoff saying the run is verifying, and starts no round.
+test_run_verifying_rotates_at_the_mark() {
+    _un_verifying "v0r" '- the README says hello'
+    local q="$CLAUDE_SESSION_META_DIR/local" run out
+    run=$(_un_run)
+    printf '90\n' > "$q/context-pct"
+    out=$(_un_stop) || return 1
+    assert_output_contains "$out" "so this conversation rotates while the run is verifying. Run the rotate skill now; its handoff says the run is verifying" "the block asks for the rotation" || return 1
+    assert_eq "$UN_ID" "$(_rot_line 1)" "the rotation file names the conversation" || return 1
+    assert_eq "verifying" "$(cat "$run/state")" "the run stays verifying" || return 1
+    assert_not_exists "$run/verify/sha" "no round starts" || return 1
+}
+
 run_test test_run_failure_parks_only_the_item
 run_test test_run_five_hour_window_wins_over_the_done_marker
 run_test test_run_unfinished_item_rotates_and_its_third_rotation_parks_it
@@ -2426,4 +2461,6 @@ run_test test_run_dirty_tree_blocks_and_the_fifth_block_parks
 run_test test_run_missing_verdict_fails_the_round
 run_test test_run_pass_at_a_stale_sha_does_not_end_the_run
 run_test test_run_third_failed_round_parks_the_run
+run_test test_run_verifying_parks_on_the_five_hour_window_and_the_context_breaker
+run_test test_run_verifying_rotates_at_the_mark
 report_results
