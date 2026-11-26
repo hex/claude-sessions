@@ -2122,6 +2122,12 @@ _run_running() {
         set -- $trip
         _run_park_item "$2 tool failures on it"
         item_ended=1
+    elif [ ! -f "$QUEUE/$QCUR" ]; then
+        # The current item has left the queue and no end of it is on
+        # record: a hook cut off after it finished the item's end, before
+        # the next item was the current one. That item is over.
+        _run_item_reset
+        item_ended=1
     fi
     # U3
     [ -n "$item_ended" ] || _qbg_pause "the item in progress is not done and nothing else is handed out until none is"
