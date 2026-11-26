@@ -1409,15 +1409,21 @@ test_guard_denies_a_command_holding_a_word_a_prefix_entry_excludes() {
 # those is the entry's, in any case and behind any directory, as written or
 # with quotes and backslashes removed; the denial needs no ## Allowed
 # commands pattern to miss. A blank Claude Code trims and the shell does
-# not (a no-break space, a byte-order mark) counts as a blank. A command
-# that only names docker in its arguments, a path or a message passes. A
-# message that ends in the word (git commit -m 'bump docker') and a word
-# that ends a piece of a longer command (cd docker && ls) are denied: false
-# denies the rule accepts.
+# not (a no-break space, a byte-order mark) counts as a blank. Claude Code
+# matches the command without a redirect that only duplicates or closes a
+# file descriptor (2>&1, 0<&1, >&2, 2>& 1, 2>&-), so the guard reads the
+# command with each of those taken out: make 2>&1 is make, and make test
+# 2>&1 passes. A command that only names docker in its arguments, a path
+# or a message passes. A message that ends in the word (git commit -m 'bump
+# docker'), a word that ends a piece of a longer command (cd docker && ls)
+# and docker 2>&1 | tail, which Claude Code keeps in the sandbox as tail
+# matches no entry, are denied: false denies the rule accepts. The strip
+# answers in time at the length cap.
 test_guard_denies_a_command_ending_in_a_word_an_exact_entry_excludes() {
-    local c
+    local c long
     _guarded_run
-    printf 'exact %s %s\n' container "$MANAGED_SETTINGS" docker "$USER_SETTINGS" > "$(RUN)/excluded"
+    printf 'exact %s %s\n' container "$MANAGED_SETTINGS" docker "$USER_SETTINGS" make "$USER_SETTINGS" \
+        run.sh "$USER_SETTINGS" > "$(RUN)/excluded"
     while IFS= read -r c; do
         c=$(printf '%b' "$c")
         assert_eq "$(EXCLUDED_DENIAL docker "$USER_SETTINGS")" "$(_pre_bash "$c")" "PreToolUse: $c" || return 1
@@ -1445,12 +1451,29 @@ docker\0302\0240
 \0357\0273\0277docker
 git commit -m 'bump docker'
 cd docker && ls
+docker 2>&1
+docker 0<&1
+docker 2>& 1
+env docker 2>&1
+CI=1; docker 1>&2 2>&1
+docker \\\n2>&1
+docker >&2
+docker 2>&1-
+docker 2>&-
+docker 2>&1 | tail
 DENIES
     assert_eq "$(EXCLUDED_DENIAL container "$MANAGED_SETTINGS")" "$(_pre_bash "container;docker")" "two excluded commands" || return 1
+    assert_eq "$(EXCLUDED_DENIAL make "$USER_SETTINGS")" "$(_pre_bash "make 2>&1")" "make 2>&1" || return 1
+    assert_eq "$(EXCLUDED_DENIAL run.sh "$USER_SETTINGS")" "$(_pre_bash "./run.sh 2>&1")" "./run.sh 2>&1" || return 1
     for c in "docker run x" "rg container src/" "cat src/container.rs" "git add docker/Dockerfile" \
-        "git commit -m 'fix the container query'" "dockerd" "docker-compose up" "echo docker run"; do
+        "git commit -m 'fix the container query'" "dockerd" "docker-compose up" "echo docker run" "make test 2>&1"; do
         assert_eq "pass" "$(_pre_bash "$c")" "$c passes" || return 1
     done
+    long="$(printf '%16382s' '' | tr ' ' 1)<x"
+    assert_eq "pass" "$(_pre_bash_within 5 "$long")" "a digit run at the cap is answered in 5 s" || return 1
+    long="docker$(printf '%4094s' '' | sed 's/ / >\&1/g')"
+    assert_eq "16382" "${#long}" "docker and 4094 duplications under the cap" || return 1
+    assert_eq "$(EXCLUDED_DENIAL docker "$USER_SETTINGS")" "$(_pre_bash_within 5 "$long")" "duplications to the cap are answered in 5 s" || return 1
 }
 
 # The wh rule decides every command holding the word wh before the excluded
