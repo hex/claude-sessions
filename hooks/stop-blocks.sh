@@ -1635,41 +1635,78 @@ $(command -v cs_brief_items >/dev/null 2>&1 && cs_brief_items "$RUN_DIR/brief.md
 EOF
 }
 
-# The end of the run, at every move to done or parked: the round on record
-# ended, its check run and timer stopped (_run_round_close), facts.md, then the
-# mail to the spawner, which spawned-by names, kept in run/mail and sent
-# (_run_mail_send), then the state and an idle queue. Only then is the model
-# asked for anything: one block asking for report.md, which says whether the
-# mail went. A hook killed before the state is written leaves the run going,
-# and the next Stop comes to its end again, where the facts are rewritten and
-# a spawned-by already spent sends nothing.
+# The end of the run, at every move to done or parked. It is recorded before
+# anything else, in run/end, and every Stop of the run that finds run/end
+# finishes that end (_run_end_finish) instead of taking a table: a hook killed
+# anywhere in the end, at the Stop hook's timeout, leaves an end the next Stop
+# completes, and the first end recorded is the one finished.
 _run_end() {  # outcome, why
-    local spawner="" mailed="" facts="cs wrote its facts to $RUN_DIR/facts.md"
-    _run_round_close
-    cs_write_atomic "$RUN_DIR/facts.md" _run_facts "$1" "$2" \
-        || facts="cs could not write its facts to $RUN_DIR/facts.md"
-    [ ! -s "$LOCAL/spawned-by" ] || IFS= read -r spawner < "$LOCAL/spawned-by" || true
-    if [ -n "$spawner" ]; then
-        mailed=", but the mail to $spawner could not be sent; cs sends it at the next Stop"
-        cs_write_atomic "$RUN_DIR/mail" printf '%s\n' "unattended run $CLAUDE_SESSION_NAME is $1: $2. Facts: $RUN_DIR/facts.md. Report: $RUN_NOTES/report.md." \
-            && _run_mail_send && mailed=" and mailed $spawner"
-    fi
-    _run_set state "$1"
-    _qstate_write idle
-    rm -f "$QCURRENT_FILE"
-    _inbox_append --arg ts "$(date +%s)" --arg o "$1" --arg r "$2" \
-        '{ts: ($ts|tonumber), event: "unattended_finished", outcome: $o, reason: $r}'
-    _stop_block "cs unattended run: the run is $1: $2. $facts$mailed. Write $RUN_NOTES/report.md now: the decisions that cannot be undone, each parked item with the one action that unblocks it, and what is left. Then end your turn."
+    [ -s "$RUN_DIR/end" ] || _run_set end "$1
+$2"
+    _run_end_finish
 }
 
-# Send the end's mail that run/mail holds to the spawner. Once it has gone,
-# spawned-by and run/mail go with it, so it goes once; one that cannot go
-# keeps both, and the Stops of the ended run send it again. True when it went.
+# Finish the end run/end records, each step one a repeat leaves as it was:
+# the round on record ended, its check run and timer stopped
+# (_run_round_close), facts.md written, the mail to the spawner spawned-by
+# names kept in run/mail, then the state, logged once as the write that
+# changes it is, and an idle queue; then the mail sent (_run_mail_send), so a
+# hook killed while it goes leaves the run ended and the mail kept. Only then
+# is the model asked for anything: run/end goes, and one block asks for
+# report.md, saying whether the mail went.
+_run_end_finish() {
+    local outcome="" why="" state="" spawner="" mailed="" facts="cs wrote its facts to $RUN_DIR/facts.md"
+    { IFS= read -r outcome; IFS= read -r why; } < "$RUN_DIR/end" 2>/dev/null || true
+    case "$outcome" in
+        done|parked) ;;
+        *) outcome=parked; why="$RUN_DIR/end could not be read as the run's end" ;;
+    esac
+    _run_round_close
+    cs_write_atomic "$RUN_DIR/facts.md" _run_facts "$outcome" "$why" \
+        || facts="cs could not write its facts to $RUN_DIR/facts.md"
+    [ ! -s "$LOCAL/spawned-by" ] || IFS= read -r spawner < "$LOCAL/spawned-by" || true
+    [ -z "$spawner" ] || [ -f "$RUN_DIR/mail" ] \
+        || cs_write_atomic "$RUN_DIR/mail" printf '%s\n' "unattended run $CLAUDE_SESSION_NAME is $outcome: $why. Facts: $RUN_DIR/facts.md. Report: $RUN_NOTES/report.md." \
+        || true
+    [ ! -f "$RUN_DIR/state" ] || IFS= read -r state < "$RUN_DIR/state" || true
+    if [ "$state" != "$outcome" ]; then
+        _inbox_append --arg ts "$(date +%s)" --arg o "$outcome" --arg r "$why" \
+            '{ts: ($ts|tonumber), event: "unattended_finished", outcome: $o, reason: $r}'
+        _run_set state "$outcome"
+    fi
+    _qstate_write idle
+    rm -f "$QCURRENT_FILE"
+    if [ -n "$spawner" ]; then
+        mailed=", but the mail to $spawner could not be sent; cs sends it at the next Stop"
+        ! _run_mail_send || mailed=" and mailed $spawner"
+    fi
+    rm -f "$RUN_DIR/end"
+    _stop_block "cs unattended run: the run is $outcome: $why. $facts$mailed. Write $RUN_NOTES/report.md now: the decisions that cannot be undone, each parked item with the one action that unblocks it, and what is left. Then end your turn."
+}
+
+# Send the end's mail that run/mail holds to the spawner, unless it went
+# already (_run_mail_went). Once it has gone, spawned-by and run/mail go with
+# it, so it goes once; one that cannot go keeps both, and the Stops of the
+# ended run send it again. True when it went.
 _run_mail_send() {
-    local body
+    local body spawner=""
     body=$(cat "$RUN_DIR/mail" 2>/dev/null) || return 1
-    _notify_spawner "$body" || return 1
+    [ ! -s "$LOCAL/spawned-by" ] || IFS= read -r spawner < "$LOCAL/spawned-by" || true
+    _run_mail_went "$spawner" "$body" || _notify_spawner "$body" || return 1
     rm -f "$LOCAL/spawned-by" "$RUN_DIR/mail"
+}
+
+# True when this session's own mailbox holds <body> sent to <spawner>: cs
+# -msg keeps a copy of each mail it delivers in the sender's mail/out/, so a
+# hook killed after the delivery, before it removed run/mail, sent it.
+_run_mail_went() {  # spawner, body
+    local f
+    [ -n "$1" ] && [ -n "$MAILDIR" ] || return 1
+    for f in "$MAILDIR"/out/*.json; do
+        [ -f "$f" ] || continue
+        jq -e --arg to "$1" --arg body "$2" '.to == $to and .body == $body' "$f" > /dev/null 2>&1 && return 0
+    done
+    return 1
 }
 
 # U6: count a Stop that ended its item's turn without the done line, and park
@@ -2214,6 +2251,7 @@ fi
 if [ -n "$RUN_STATE" ] && [ "$HOOK_EVENT" = "Stop" ] && [ -n "$QDIR" ] && _mail_is_lead; then
     case "$RUN_STATE" in
         running|verifying)
+            [ ! -s "$RUN_DIR/end" ] || _run_end_finish
             _run_progress
             QSTATE=$(cat "$QSTATE_FILE" 2>/dev/null | tr -d '[:space:]' || true)
             if [ "$QSTATE" != armed ] || [ "$(_qlen "$QUEUE")" -le 0 ]; then
@@ -2221,9 +2259,13 @@ if [ -n "$RUN_STATE" ] && [ "$HOOK_EVENT" = "Stop" ] && [ -n "$QDIR" ] && _mail_
             fi
             ;;
         unreadable) _run_end parked "$RUN_DIR/state could not be read as running, verifying, done or parked" ;;
-        # An ended run whose mail could not go sends it now, and the Stop
-        # goes on as any session's.
-        done|parked) [ ! -f "$RUN_DIR/mail" ] || _run_mail_send || true ;;
+        # An end a killed hook left is finished; otherwise an ended run
+        # whose mail could not go sends it now, and the Stop goes on as any
+        # session's.
+        done|parked)
+            [ ! -s "$RUN_DIR/end" ] || _run_end_finish
+            [ ! -f "$RUN_DIR/mail" ] || _run_mail_send || true
+            ;;
     esac
 fi
 
