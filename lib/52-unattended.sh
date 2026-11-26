@@ -61,10 +61,28 @@ _unattended_rails_on() {  # name
     return 1
 }
 
+# The built-in tools an unattended run has, named to claude with --tools: the
+# shell, behind the guard and the sandbox (Bash); reading and searching the
+# repo (Read, Glob, Grep); writing it, behind the guard (Write, Edit,
+# NotebookEdit); subagents, the verifier among them (Agent); skills, whose
+# inline shell commands run/settings.json turns off (Skill); loading the tools
+# Claude Code defers (ToolSearch); the task list the drain asks the run to
+# mirror its queue into, in either form Claude Code offers (TaskCreate,
+# TaskGet, TaskList, TaskUpdate, TodoWrite), and stopping a background task
+# (TaskStop); and reading the docs the goal needs (WebFetch, WebSearch),
+# which read and cannot push (the design's open question 2). Every tool that
+# publishes, messages, schedules or starts remote work is left out.
+UNATTENDED_TOOLS=(Bash Read Write Edit NotebookEdit Glob Grep Agent Skill ToolSearch
+    TaskCreate TaskGet TaskList TaskUpdate TaskStop TodoWrite WebFetch WebSearch)
+
 # The rails of session <name>'s run, added to _CS_CLAUDE_ARGS
 # (_claude_launch_args), with Claude Code's Stop-block cap raised in the
-# environment, while the rails are on. --disallowedTools takes every word up to
-# the next option, so an option always follows it. It removes AskUserQuestion,
+# environment, while the rails are on. --tools names the run's built-in tools
+# (UNATTENDED_TOOLS); Claude Code withholds every other built-in tool, one a
+# later release adds included, from the main agent and its subagents, and
+# leaves MCP tools to --disallowedTools (read from the 2.1.332 bundle).
+# --tools and --disallowedTools each take every word up to the next option,
+# so an option always follows them. --disallowedTools removes AskUserQuestion,
 # which nobody is here to answer; Monitor, which runs a command through
 # the sandbox decision Bash meets (the guard holds it to the Bash rules too);
 # PowerShell, which runs a command under its own tool name, so the guard's
@@ -88,6 +106,7 @@ _unattended_add_rails() {  # name
     _unattended_refuse_managed_preferences "$1" "$state"
     _unattended_write_excluded "$1" "$state"
     _CS_CLAUDE_ARGS+=(--permission-mode bypassPermissions --settings "$run/settings.json" --strict-mcp-config
+        --tools "${UNATTENDED_TOOLS[@]}"
         --disallowedTools AskUserQuestion Monitor PowerShell 'mcp__*' --append-system-prompt-file "$HOOKS_DEPLOY_DIR/unattended-policy.md")
     export CLAUDE_CODE_STOP_HOOK_BLOCK_CAP=50
 }
