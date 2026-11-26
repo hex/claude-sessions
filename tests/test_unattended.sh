@@ -995,6 +995,29 @@ EOF
     assert_eq "$rails" "${line:0:${#rails}}" "claude starts with the rails" || return 1
 }
 
+# Claude Code's --bare and --safe-mode options turn on its bare and safe
+# modes from its command line, ahead of any -- (read from the 2.1.332
+# bundle), and every launch site puts CLAUDE_CODE_BIN's words first on that
+# line: the open stops, naming the option. Another option there lets the
+# run start.
+test_launch_refuses_a_claude_command_that_drops_the_hooks() {
+    local out err word rails line
+    _deploy_rail_files
+    _claude_records_its_args
+    out=$(_start_run) || { echo "  $out"; return 1; }
+    for word in --bare --safe-mode; do
+        err=$(CLAUDE_CODE_BIN="$CLAUDE_CODE_BIN --verbose $word" "$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on under $word"; return 1; }
+        assert_eq "Error: base@feat: the unattended run is running, and CLAUDE_CODE_BIN carries $word, which turns on Claude Code's $([ "$word" = --bare ] && echo bare || echo safe) mode and drops the run's hooks, and with them the guard that holds its commands and writes. Remove it, then reopen." \
+            "$(printf '%s\n' "$err" | tail -1)" "$word in CLAUDE_CODE_BIN" || return 1
+    done
+    assert_eq "1" "$(wc -l < "$TEST_TMPDIR/claude-args" | tr -d ' ')" "claude started only the first time" || return 1
+    CLAUDE_CODE_BIN="$CLAUDE_CODE_BIN --verbose" "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 || { echo "  the open failed under --verbose"; return 1; }
+    rails=$(_rails)
+    rails="<cap=50><--verbose>${rails#<cap=50>}"
+    line=$(sed -n 2p "$TEST_TMPDIR/claude-args")
+    assert_eq "$rails" "${line:0:${#rails}}" "claude starts with CLAUDE_CODE_BIN's option, then the rails" || return 1
+}
+
 # Claude Code forces its permission mode to default where
 # CLAUDE_CODE_SUBPROCESS_ENV_SCRUB is 1, true, yes or on in any case in the
 # environment claude starts in, which a settings file's env block can set
@@ -2531,6 +2554,7 @@ run_test test_launch_refuses_settings_that_turn_bypass_off
 run_test test_launch_refuses_project_settings_that_turn_bypass_off
 run_test test_launch_refuses_managed_settings_that_turn_the_hooks_off
 run_test test_launch_refuses_safe_and_bare_mode
+run_test test_launch_refuses_a_claude_command_that_drops_the_hooks
 run_test test_launch_refuses_the_subprocess_env_scrub
 run_test test_every_start_of_a_going_run_carries_the_rails
 run_test test_a_fresh_start_keeps_the_rails_whatever_the_local_state_names
