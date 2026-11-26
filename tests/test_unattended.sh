@@ -157,9 +157,11 @@ _color_prompt() {
     printf '</color %s>' "$(sed -n 's/^claude_session_color:[[:space:]]*//p' "$(WT)/.cs/local/state" | tr -d '"')"
 }
 # The prompt a fresh start of a going run takes while its queue is armed,
-# as it is from the first start until the first Stop.
+# as it is from the first start until the first Stop, which hands out the
+# first item: the turn before it only reads the brief, so a goal worked
+# there is not handed back as undone.
 _armed_kick() {
-    printf '%s' '<Your brief is .cs/brief.md: read it first. Your walk-away queue is armed; begin. An item is done once it is committed and a turn ends with a line reading exactly cs-task-done; until then cs hands it back.>'
+    printf '%s' '<Your brief is .cs/brief.md: read it first. Your walk-away queue is armed; cs hands out the first item when this turn ends: read the brief, then end your turn, without starting the work or writing the line cs-task-done before it does. An item is done once it is committed and a turn ends with a line reading exactly cs-task-done; until then cs hands it back.>'
 }
 
 # --- cs -spawn --unattended ---
@@ -464,7 +466,7 @@ test_launch_queues_the_goal_then_each_base_task() {
 9: fix the flaky test" "$(_queued_items)" "the goal, then each base task" || return 1
     assert_eq "armed" "$(cat "$(WT)/.cs/local/queue.state")" "the queue is armed" || return 1
     uuid=$(_bound_conversation)
-    assert_eq "$(_rails)<--name><base+feat><--session-id><$uuid><Your brief is .cs/brief.md: read it first. Your walk-away queue is armed with 3 task(s); begin. An item is done once it is committed and a turn ends with a line reading exactly cs-task-done; until then cs hands it back.>" \
+    assert_eq "$(_rails)<--name><base+feat><--session-id><$uuid><Your brief is .cs/brief.md: read it first. Your walk-away queue is armed with 3 task(s); cs hands out the first item when this turn ends: read the brief, then end your turn, without starting the work or writing the line cs-task-done before it does. An item is done once it is committed and a turn ends with a line reading exactly cs-task-done; until then cs hands it back.>" \
         "$(cat "$TEST_TMPDIR/claude-args")" "claude starts once, with the rails and the kick" || return 1
 }
 
