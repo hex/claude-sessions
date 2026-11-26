@@ -3702,9 +3702,9 @@ test_run_fourth_stop_cut_off_in_a_row_gives_the_run_up() {
     _un_wake_file stop-0123456789abcdef
     err=$(_un_stop_wake_event stop-0123456789abcdef) || rc=$?
     assert_eq "2" "$rc" "the wake of the fourth Stop cut off wakes the conversation" || return 1
-    assert_eq "cs unattended run: the run's last 4 Stops did not finish, each cut off at its time limit or unable to write a file, and the 3 wakes that bring an unfinished Stop back are spent, so the run stops where it stands: its state still reads running, and cs wrote no facts. cs mailed boss. Write $q/unattended/notes/report.md now: what is done, what is left, and that the run's Stops did not finish. Then end your turn." \
+    assert_eq "cs unattended run: the 3 wakes that bring an unfinished Stop back are spent, and the run's Stops still did not finish, each cut off at its time limit or unable to write a file, so the run stops where it stands: its state still reads running, and cs wrote no facts. cs mailed boss. Write $q/unattended/notes/report.md now: what is done, what is left, and that the run's Stops did not finish. Then end your turn." \
         "$err" "and gives the run up, saying why" || return 1
-    assert_eq "unattended run boss@c4 stopped where it stands: the run's last 4 Stops did not finish, each cut off at its time limit or unable to write a file, and the 3 wakes that bring an unfinished Stop back are spent. Its state still reads running, and cs wrote no facts." \
+    assert_eq "unattended run boss@c4 stopped where it stands: the 3 wakes that bring an unfinished Stop back are spent, and the run's Stops still did not finish, each cut off at its time limit or unable to write a file. Its state still reads running, and cs wrote no facts." \
         "$(_un_mail_body)" "the mail says why" || return 1
     assert_eq "4" "$(sed -n 3p "$q/stop-wake")" "the give-up is on record" || return 1
     _un_wake_file stop-0123456789abcdef
