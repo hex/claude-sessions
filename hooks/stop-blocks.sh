@@ -454,6 +454,8 @@ QFAIL_HINT="If you cannot complete a task, put a line reading exactly $QFAIL_LIN
 #                     (_run_round_failed)
 #     blocks          "commit first" and "dispatch the verifier" blocks since the
 #                     run last moved to verifying
+#     rotations       rotations begun while verifying (V0r) since the run last
+#                     moved to verifying
 #   facts.md        the facts report, written at done or parked
 #   end             the end of the run under way, its outcome and why, one per
 #                   line, from the move to done or parked until its block
@@ -473,6 +475,7 @@ RUN_BLOCKS=6
 RUN_ITEM_ROTATIONS=3
 RUN_VERIFY_BLOCKS=5
 RUN_VERIFY_ROUNDS=3
+RUN_VERIFY_ROTATIONS=3
 # The Stop's wake: the seconds after a Stop of the run starts that its timer
 # writes wake/stop-<nonce>, past the Stop hook's 30-second budget, and the
 # wakes delivered in a row with no Stop finishing between them.
@@ -1764,7 +1767,7 @@ _run_next() {
     if [ -z "$first" ]; then
         # verifying is on disk before the current item goes, so a hook cut
         # off between the two leaves no running run without one (U1)
-        rm -f "$RUN_VERIFY/blocks"
+        rm -f "$RUN_VERIFY/blocks" "$RUN_VERIFY/rotations"
         _run_set state verifying
         rm -f "$QCURRENT_FILE"
         RUN_STATE=verifying
@@ -2394,16 +2397,26 @@ EOF
 
 # The `Stop while verifying` table, top to bottom.
 _run_verifying() {
-    local trip head word status asked started
+    local trip head word status asked started rotations
     _run_round_load
     mkdir -p "$RUN_VERIFY" 2>/dev/null || true
     # A failed round a hook was cut off in is finished before anything else
     [ ! -s "$RUN_VERIFY/failed" ] || _run_round_failed "" ""
     # V0: the five-hour window
     _run_five_hour
-    # V0r, then V0's context breaker, reached only when rotation cannot run
+    # V0r, counted as U5's rotations are, in verify/rotations: a fresh
+    # conversation that starts at or over the mark would otherwise rotate for
+    # ever with no round run, so the RUN_VERIFY_ROTATIONS-th parks the run. A
+    # rotation that begins ends this Stop; one that cannot be recorded
+    # returns, and its count is taken back. Then V0's context breaker,
+    # reached only when rotation cannot run
     if _rotation_allowed; then
-        _rotation_begin "$(_run_verify_rotation_reason)" || true
+        rotations=$(( $(_run_get verify/rotations) + 1 ))
+        _run_set verify/rotations "$rotations"
+        [ "$rotations" -lt "$RUN_VERIFY_ROTATIONS" ] \
+            || _run_end parked "the conversation reached the rotation mark $rotations times while the run was verifying"
+        _rotation_begin "$(_run_verify_rotation_reason)" \
+            || _run_set verify/rotations "$((rotations - 1))"
     fi
     if trip=$(_context_check); then
         set -- $trip
