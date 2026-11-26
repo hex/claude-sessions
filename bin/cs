@@ -11566,7 +11566,8 @@ $spawner
 #   sandbox, which keeps the run's shell out, and the guard refuses every
 #   Write, Edit and NotebookEdit into it.
 #     brief.md       the frozen brief, the seed's brief verbatim
-#     settings.json  the guard's hook entries, the bypass consent and the
+#     settings.json  the guard's hook entries, the bypass consent, the switch
+#                    that turns a skill's inline shell commands off and the
 #                    sandbox block
 #     state          running, verifying, done or parked
 #     start-sha      HEAD when the run began
@@ -12026,8 +12027,13 @@ EOF
 # launch has checked (_unattended_launch_precheck): the guard on PreToolUse
 # for the tools that write or run a command (Bash, Monitor, Write, Edit,
 # NotebookEdit), on every
-# PermissionRequest and on every PostToolUse, each told its role, the run
-# folder and the session directory;
+# PermissionRequest, on every PostToolUse and on every PreSkillShellCommand,
+# each told its role, the run folder and the session directory;
+# disableSkillShellExecution, which keeps a skill's or slash command's inline
+# !`command` lines from running at all: Claude Code runs one through the
+# Bash tool's call after the PreSkillShellCommand hooks, never PreToolUse's,
+# and reads the switch from its merged settings, the --settings file
+# included (read from the 2.1.332 bundle);
 # Claude Code's consent to bypassPermissions, which skips its warning
 # dialog (it reads skipDangerousModePermissionPrompt from the user, local,
 # --settings and managed tiers, read from the 2.1.332 bundle), as nobody is
@@ -12057,6 +12063,7 @@ EOF
         --arg pre "$(_sq "$guard") pre $(_sq "$1") $(_sq "$2")" \
         --arg perm "$(_sq "$guard") perm $(_sq "$1") $(_sq "$2")" \
         --arg post "$(_sq "$guard") post $(_sq "$1") $(_sq "$2")" \
+        --arg skill "$(_sq "$guard") skill $(_sq "$1") $(_sq "$2")" \
         --arg hosts "$hosts" --arg folders "$folders" '
         def lines: split("\n") | map(select(length > 0));
         def hook($matcher; $command; $timeout):
@@ -12065,9 +12072,11 @@ EOF
             hooks: {
                 PreToolUse: hook("Bash|Monitor|Write|Edit|NotebookEdit"; $pre; 10),
                 PermissionRequest: hook(""; $perm; 10),
-                PostToolUse: hook(""; $post; 5)
+                PostToolUse: hook(""; $post; 5),
+                PreSkillShellCommand: hook(""; $skill; 10)
             },
             skipDangerousModePermissionPrompt: true,
+            disableSkillShellExecution: true,
             sandbox: {
                 enabled: true,
                 failIfUnavailable: true,

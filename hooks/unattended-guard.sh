@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# ABOUTME: The unattended run's guard, on PreToolUse, PermissionRequest and PostToolUse from run/settings.json
-# ABOUTME: Keeps writes in the session and out of run/ and .git, refuses the never list, lets only a bare, listed wh call run and answers prompts only from the brief's allowlist
+# ABOUTME: The unattended run's guard, on PreToolUse, PermissionRequest, PostToolUse and PreSkillShellCommand from run/settings.json
+# ABOUTME: Keeps writes in the session and out of run/, .git and .claude, refuses the never list, lets only a bare, listed wh call run and answers prompts only from the brief's allowlist
 
 set -euo pipefail
 
 # run/settings.json starts the guard as
-#   unattended-guard.sh pre|perm|post <run folder> <session dir>
+#   unattended-guard.sh pre|perm|post|skill <run folder> <session dir>
 # (_unattended_write_settings in lib/52-unattended.sh). It reads the hook
 # input once, with one jq call, into plain fields, and never evaluates any of
 # them: the jq call reads the never list's words, and every rule below is a
@@ -36,7 +36,8 @@ fi
 case "$ROLE" in
     pre) EVENT=PreToolUse ;;
     perm) EVENT=PermissionRequest ;;
-    *) echo "unattended-guard: unknown role '$ROLE'; expected pre, perm or post" >&2; exit 2 ;;
+    skill) EVENT=PreSkillShellCommand ;;
+    *) echo "unattended-guard: unknown role '$ROLE'; expected pre, perm, post or skill" >&2; exit 2 ;;
 esac
 
 GUARD="Denied by the unattended run's guard"
@@ -71,7 +72,7 @@ _load_shared() {
 }
 
 # Log one decision to the session's inbox, the notifications.jsonl cs -queue
-# log reads: the tool, the command (Bash, Monitor) or the path (any other tool), the
+# log reads: the tool, the command (Bash, Monitor, a skill's shell command) or the path (any other tool), the
 # agent_id (empty in the main agent) and the rule that decided. A torn last
 # line is ended first, so it cannot swallow this record. Best effort, and only
 # after the answer is out: a decision stands whether or not it is logged. The
@@ -94,28 +95,30 @@ _log() {  # event, rule
         cs_append_inside "$inbox" jq -nc --arg event "$1" --arg hook "$EVENT" --arg tool "$TOOL" \
             --arg command "$CMD" --arg path "$FILE_PATH" --arg agent "$AGENT" --arg rule "$2" '
             {ts: (now | floor), event: $event, hook: $hook, tool: $tool}
-            + (if $tool == "Bash" or $tool == "Monitor" then {command: $command} else {path: $path} end)
+            + (if $tool == "Bash" or $tool == "Monitor" or $hook == "PreSkillShellCommand" then {command: $command} else {path: $path} end)
             + {agent_id: $agent, rule: $rule}' || true
     } 2>/dev/null
 }
 
-# Claude Code's deny for this role, then the log, then exit. The message
+# Claude Code's deny for this role, then the log, then exit: a decision for
+# a PermissionRequest, and a permissionDecision for PreToolUse and
+# PreSkillShellCommand, which take the same answer. The message
 # goes through jq; should that fail, the fixed deny below still goes out,
 # since a PreToolUse hook that exits with no answer lets the call through.
 _deny() {  # message, rule
     jq -nc --arg event "$EVENT" --arg m "$1" '
-        if $event == "PreToolUse"
-        then {hookSpecificOutput: {hookEventName: $event, permissionDecision: "deny", permissionDecisionReason: $m}}
-        else {hookSpecificOutput: {hookEventName: $event, decision: {behavior: "deny", message: $m}}} end' 2>/dev/null \
+        if $event == "PermissionRequest"
+        then {hookSpecificOutput: {hookEventName: $event, decision: {behavior: "deny", message: $m}}}
+        else {hookSpecificOutput: {hookEventName: $event, permissionDecision: "deny", permissionDecisionReason: $m}} end' 2>/dev/null \
         || _deny_fixed
     _log unattended_denied "$2" < /dev/null > /dev/null 2>&1 &
     exit 0
 }
 _deny_fixed() {
-    if [ "$EVENT" = PreToolUse ]; then
-        printf '%s\n' "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"$UNREADABLE\"}}"
-    else
+    if [ "$EVENT" = PermissionRequest ]; then
         printf '%s\n' "{\"hookSpecificOutput\":{\"hookEventName\":\"PermissionRequest\",\"decision\":{\"behavior\":\"deny\",\"message\":\"$UNREADABLE\"}}}"
+    else
+        printf '%s\n' "{\"hookSpecificOutput\":{\"hookEventName\":\"$EVENT\",\"permissionDecision\":\"deny\",\"permissionDecisionReason\":\"$UNREADABLE\"}}"
     fi
 }
 
@@ -363,8 +366,10 @@ EOF
     return 1
 }
 
-# The checks of a Bash command, which a Monitor command meets too: Monitor
-# runs its command through the same sandbox decision.
+# The checks of a Bash command, which a Monitor command and a skill's inline
+# shell command meet too: Monitor runs its command through the same sandbox
+# decision, and a skill's command runs as a Bash call that only the
+# PreSkillShellCommand hooks see.
 # A command that asks to leave the sandbox, or for hosts the brief's
 # ## Sandbox does not list, is denied, and so is one past
 # CMD_LIMIT, unread, and one that names a never-list item; and every
@@ -477,10 +482,15 @@ _is_session_file() {  # file, relative to the session
 # any path with a component named .git, in any case, as written or as
 # resolved: a .git folder holds the hooks git runs for whoever commits next
 # and the config that can name others, and a .git file points git at such a
-# folder. The main agent, which carries no agent_id, does not write
-# notes/verdict.
+# folder. Nor does any writer put a file in a folder named .claude, in any
+# case, below the session, as resolved: Claude Code loads the skills,
+# commands, agents and settings it runs from there, and a skill's inline
+# shell command runs past PreToolUse. Only the part of the path below the
+# session counts, so a session that lies under a .claude folder still
+# writes its own files. The main agent, which carries no agent_id, does
+# not write notes/verdict.
 _check_write() {
-    local parent real level inside=""
+    local parent real level inside="" below
     [ -z "$PATH_LONG" ] \
         || _deny "$GUARD: it cannot check a path longer than $PATH_LIMIT characters; write to a plain path inside the session." "unchecked path: too long"
     _normal_path "$FILE_PATH" || _unchecked "$_WHY"
@@ -519,6 +529,14 @@ _check_write() {
     if _is_session_file .claude/settings.json || _is_session_file .claude/settings.local.json; then
         _deny "$GUARD: $FILE_PATH is Claude Code's settings for the session, which the run does not change." "claude settings"
     fi
+    # level is the session's directory here, and real begins with it.
+    below="${real:${#level}}/$_TARGET_BELOW/"
+    shopt -s nocasematch
+    if [[ "$below" == */.claude/* ]]; then
+        shopt -u nocasematch
+        _deny "$GUARD: $FILE_PATH is in a .claude folder, where Claude Code loads the skills, commands, agents and settings it runs, which the run does not change. If the job needs it changed, leave it for the report in .cs/local/unattended/notes/parked.md." ".claude"
+    fi
+    shopt -u nocasematch
     [ -z "$AGENT" ] || return 0
     ! _is_session_file .cs/local/unattended/notes/verdict || _deny "$VERDICT_DENIAL" "verdict without agent_id"
 }
@@ -528,5 +546,7 @@ case "$EVENT:$TOOL" in
     PreToolUse:Write|PreToolUse:Edit|PreToolUse:NotebookEdit) _check_write ;;
     PermissionRequest:Bash) _check_bash; _check_allowlist ;;
     PermissionRequest:*) _deny "$GUARD: nobody is here to approve $TOOL. Do it another way, or note it in .cs/local/unattended/notes/parked.md." "no approval for $TOOL" ;;
+    PreSkillShellCommand:Bash) _check_bash ;;
+    PreSkillShellCommand:*) _deny "$GUARD: a skill's $TOOL command does not run in an unattended run. Leave the job for the report in .cs/local/unattended/notes/parked.md." "skill: $TOOL" ;;
 esac
 exit 0
