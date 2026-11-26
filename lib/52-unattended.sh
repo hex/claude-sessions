@@ -65,7 +65,9 @@ _unattended_rails_on() {  # name
 # the next option, so an option always follows it. It removes AskUserQuestion,
 # which nobody is here to answer; Monitor, which runs a command through
 # the sandbox decision Bash meets (the guard holds it to the Bash rules too);
-# and every MCP tool (mcp__*, which Claude Code matches as a glob over the
+# PowerShell, which runs a command under its own tool name, so the guard's
+# Bash matcher never sees it, and is on off Windows wherever
+# CLAUDE_CODE_USE_POWERSHELL_TOOL is set; and every MCP tool (mcp__*, which Claude Code matches as a glob over the
 # tool name), as --strict-mcp-config leaves the tools built-in plugins such
 # as easel serve. A rail file that is gone,
 # or a guard that is not executable, stops the launch: claude would start in
@@ -84,7 +86,7 @@ _unattended_add_rails() {  # name
     _unattended_refuse_managed_preferences "$1" "$state"
     _unattended_write_excluded "$1" "$state"
     _CS_CLAUDE_ARGS+=(--permission-mode bypassPermissions --settings "$run/settings.json" --strict-mcp-config
-        --disallowedTools AskUserQuestion Monitor 'mcp__*' --append-system-prompt-file "$HOOKS_DEPLOY_DIR/unattended-policy.md")
+        --disallowedTools AskUserQuestion Monitor PowerShell 'mcp__*' --append-system-prompt-file "$HOOKS_DEPLOY_DIR/unattended-policy.md")
     export CLAUDE_CODE_STOP_HOOK_BLOCK_CAP=50
 }
 
