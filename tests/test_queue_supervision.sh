@@ -855,7 +855,7 @@ _rot_cleared() {  # store dir, marker file, [conversation id, default ROT_B]
 }
 
 _rot_timers() {  # nonce -> how many deadline timers carry it
-    pgrep -f "rotation-$1" 2>/dev/null | wc -l | tr -d '[:space:]'
+    LC_ALL=C pgrep -f "rotation-$1" 2>/dev/null | wc -l | tr -d '[:space:]'
 }
 
 test_drain_rotates_at_the_mark() {
@@ -1527,7 +1527,7 @@ test_armed_handoff_without_a_deadline_gives_the_rotation_up() {
     assert_not_exists "$q/cs.forced" "cs.forced is released" || return 1
     assert_not_exists "$q/failures" "the rotation turn's failures are dropped" || return 1
     assert_eq "not a folder" "$(cat "$q/wake")" "the file named wake is left as it was" || return 1
-    assert_eq "0" "$(pgrep -f "$q/wake/rotation-" 2>/dev/null | wc -l | tr -d '[:space:]')" "no timer is started" || return 1
+    assert_eq "0" "$(LC_ALL=C pgrep -f "$q/wake/rotation-" 2>/dev/null | wc -l | tr -d '[:space:]')" "no timer is started" || return 1
     assert_eq "2" "$(_qlen)" "nothing is popped" || return 1
     assert_eq "task one" "$(cat "$q/queue.done")" "nothing more is logged done" || return 1
     assert_eq "draining" "$(cat "$q/queue.state")" "the drain goes on" || return 1
