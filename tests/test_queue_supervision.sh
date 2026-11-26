@@ -2600,6 +2600,28 @@ test_run_rotation_deadline_wakes_the_run() {
     assert_not_exists "$q/rotation" "the rotation is over" || return 1
 }
 
+# cs -queue log prints a run's events with what each one records.
+test_queue_log_prints_the_runs_events() {
+    _un_session "ql"
+    local q="$CLAUDE_SESSION_META_DIR/local" out sha
+    _un_brief '- the README says hello'
+    _un_start "item one" "item two" || return 1
+    _un_stop "stuck
+cs-task-failed" > /dev/null || return 1
+    _un_stop "cs-task-done" > /dev/null || return 1
+    sha=$(_un_head)
+    _un_verdict "FAIL $sha" "the README does not say hello"
+    _un_stop "The verifier is done." > /dev/null || return 1
+    _un_five_hour 90
+    _un_stop > /dev/null || return 1
+    printf '%s\n' '{"ts":1767225600,"event":"unattended_denied","hook":"PreToolUse","tool":"Bash","command":"git push","agent_id":"","rule":"never"}' >> "$q/notifications.jsonl"
+    out=$("$CS_BIN" -queue log 2>&1 | cut -c19- | grep '^unattended_') || return 1
+    assert_eq "unattended_item_parked: item one (the turn ended on cs-task-failed)
+unattended_verified: fail at $sha, round 1
+unattended_finished: parked, the five-hour window is at 90% (threshold 85%)
+unattended_denied: Bash \"git push\" (never)" "$out" "each event prints what it records" || return 1
+}
+
 run_test test_run_failure_parks_only_the_item
 run_test test_run_five_hour_window_wins_over_the_done_marker
 run_test test_run_unfinished_item_rotates_and_its_third_rotation_parks_it
@@ -2624,4 +2646,5 @@ run_test test_late_check_wake_stops_the_script_and_times_out_its_items
 run_test test_check_script_writes_each_result_and_the_wake
 run_test test_run_unreadable_state_reads_as_parked
 run_test test_run_rotation_deadline_wakes_the_run
+run_test test_queue_log_prints_the_runs_events
 report_results
