@@ -2896,6 +2896,34 @@ test_run_verifying_rotates_at_the_mark() {
     assert_not_exists "$run/verify/sha" "no round starts" || return 1
 }
 
+# V0r is counted as U5's rotations are: a conversation that starts at or over
+# the mark would otherwise rotate for ever with no round run. The third
+# rotation of one run of verifying parks the run, and a rotation that cannot
+# begin is not counted.
+test_run_verifying_third_rotation_parks_the_run() {
+    _un_verifying "v0rc" '- the README says hello'
+    local q="$CLAUDE_SESSION_META_DIR/local" run out
+    run=$(_un_run)
+    printf '82\n' > "$q/context-pct"
+    mkdir "$q/rotation"
+    out=$(_un_stop) || return 1
+    assert_output_contains "$out" "Dispatch the verifier subagent now" "a rotation that cannot begin leaves the run verifying" || return 1
+    assert_eq "0" "$(cat "$run/verify/rotations" 2>/dev/null || printf 0)" "and is not counted" || return 1
+    rmdir "$q/rotation"
+    out=$(_un_stop) || return 1
+    assert_output_contains "$out" "Run the rotate skill now" "the first rotation goes ahead" || return 1
+    assert_eq "1" "$(cat "$run/verify/rotations" 2>/dev/null)" "and is counted" || return 1
+    rm -f "$q/rotation"
+    out=$(_un_stop) || return 1
+    assert_output_contains "$out" "Run the rotate skill now" "the second rotation goes ahead" || return 1
+    assert_eq "2" "$(cat "$run/verify/rotations" 2>/dev/null)" "and is counted" || return 1
+    rm -f "$q/rotation"
+    out=$(_un_stop) || return 1
+    assert_eq "parked" "$(cat "$run/state")" "the third parks the run" || return 1
+    assert_output_contains "$out" "cs unattended run: the run is parked: the conversation reached the rotation mark 3 times while the run was verifying." "the block says why" || return 1
+    assert_not_exists "$q/rotation" "and no rotation starts" || return 1
+}
+
 # The FileChanged event of a check run's wake file, as Claude Code sent it
 # for one (fixtures/unattended/file-changed-checks.json), its path in the
 # test's session. Prints the wake's stderr; the status is the hook's.
@@ -3789,6 +3817,7 @@ run_test test_run_failed_round_cut_off_is_finished_once_by_the_next_stop
 run_test test_run_round_after_a_failed_round_runs_the_checks_again
 run_test test_run_verifying_parks_on_the_five_hour_window_and_the_context_breaker
 run_test test_run_verifying_rotates_at_the_mark
+run_test test_run_verifying_third_rotation_parks_the_run
 run_test test_run_rotation_failed_while_verifying_spends_the_line_once
 run_test test_check_wake_fills_what_a_dead_script_left_and_wakes_once
 run_test test_stale_check_wake_does_nothing
