@@ -77,6 +77,9 @@ SPAWN_MARK='--- cs-spawn-brief ---'
 UNATTENDED_MARK='--- cs-spawn-unattended ---'
 RUN() { printf '%s' "$CS_SESSIONS_ROOT/.unattended/base@feat"; }
 WT() { printf '%s' "$CS_SESSIONS_ROOT/base@feat"; }
+WH_PATTERN_REFUSAL() {
+    printf '%s' "could admit a wh call and holds ; & | < > \` \$( or a line break, so a command chained to the call would leave the sandbox with it; write it as one wh call with none of them"
+}
 
 # The run's guard and policy where install.sh deploys them. The launch checks
 # that both are there and names them to claude; it never runs them.
@@ -231,6 +234,42 @@ CASES
     _nothing_staged || { echo "  a refused spawn staged a seed"; return 1; }
 }
 
+# A wh call leaves the sandbox, and Claude Code lets a compound command out
+# when each of its simple commands matches an excludedCommands entry, so an
+# ## Allowed commands pattern that could admit a wh call (its text up to the
+# first * could start one: wh and a blank, wh, w, or nothing) holds none of
+# ; & | < > ` $( or a line break: a command chained to the call, docker
+# under an exact docker, would leave with it, past the excluded rule the wh
+# rule comes before. Such a pattern is refused, naming it; a wh pattern
+# with a plain $ and a chained pattern that cannot admit a wh call pass.
+test_spawn_unattended_refuses_a_wh_pattern_that_could_chain() {
+    local brief="$TEST_TMPDIR/brief.md" err p
+    while IFS= read -r p; do
+        _unattended_brief "$brief"
+        awk -v p="$p" '$0 == "- `npm test`" { print "- `" p "`"; next } { print }' "$brief" > "$brief.cut" && mv "$brief.cut" "$brief"
+        err=$(_spawn_unattended base@feat "$brief" 2>&1 >/dev/null) && { echo "  the pattern $p was accepted"; return 1; }
+        assert_eq "Error: cs -spawn --unattended: the ## Allowed commands pattern '$p' in $brief $(WH_PATTERN_REFUSAL)" "$err" "$p" || return 1
+        _nothing_staged || { echo "  a refused spawn staged a seed"; return 1; }
+    done <<'PATTERNS'
+wh eris -- make; *
+wh * -- make && *
+wh eris -- make | tail
+wh eris -- make > out.log
+wh eris -- make < in.txt
+wh eris -- echo `date`
+wh eris -- echo $(date)
+wh	eris -- make & *
+*; docker
+w* -- make; docker
+PATTERNS
+    for p in 'wh eris -- echo $HOME' 'npm test; *' 'whoami; ls'; do
+        _unattended_brief "$brief"
+        awk -v p="$p" '$0 == "- `npm test`" { print "- `" p "`"; next } { print }' "$brief" > "$brief.cut" && mv "$brief.cut" "$brief"
+        _spawn_unattended base@feat "$brief" > /dev/null 2>&1 || { echo "  the pattern $p was refused"; return 1; }
+        rm "$CS_SESSIONS_ROOT/.spawn/base@feat.seed"
+    done
+}
+
 # The launch reads the folders again from the seed it takes, so a seed that
 # names one cs -spawn would refuse starts nothing, writes nothing and stays
 # staged; and the refusal's remedy, removing the seed and spawning again with
@@ -258,6 +297,25 @@ CASES
     rm "$seed"
     _spawn_unattended base@feat "$TEST_TMPDIR/brief.md" > /dev/null 2>&1 || { echo "  cs -spawn --unattended after the refusal failed"; return 1; }
     assert_file_exists "$seed" "the spawn after the refusal stages the run" || return 1
+}
+
+# The launch reads the ## Allowed commands patterns again from the seed it
+# takes, so a seed with a wh pattern cs -spawn would refuse starts nothing,
+# writes nothing and stays staged.
+test_launch_refuses_a_seed_whose_wh_pattern_could_chain() {
+    local seed="$CS_SESSIONS_ROOT/.spawn/base@feat.seed" err
+    _deploy_rail_files
+    _claude_records_its_args
+    create_test_session_with_git base > /dev/null
+    _unattended_brief "$TEST_TMPDIR/brief.md"
+    _spawn_unattended base@feat "$TEST_TMPDIR/brief.md" > /dev/null 2>&1 || { echo "  cs -spawn --unattended failed"; return 1; }
+    awk '$0 == "- `wh * -- *`" { print "- `wh * -- make; *`"; next } { print }' "$seed" > "$seed.cut" && mv "$seed.cut" "$seed"
+    err=$(CS_SPAWN_TOKEN="$(sed -n 1p "$seed")" "$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on"; return 1; }
+    assert_eq "Error: the ## Allowed commands pattern 'wh * -- make; *' in the seed's brief $(WH_PATTERN_REFUSAL) (seed kept; remove it with rm '$seed', then run cs -spawn --unattended again with it fixed)" \
+        "$(printf '%s\n' "$err" | tail -1)" "the open names the pattern" || return 1
+    assert_file_exists "$seed" "the seed stays staged" || return 1
+    assert_not_exists "$(RUN)" "no run folder written" || return 1
+    assert_not_exists "$TEST_TMPDIR/claude-args" "claude never starts" || return 1
 }
 
 # A seed flagged for an unattended run that carries no brief starts nothing
@@ -1840,6 +1898,7 @@ run_test test_spawn_unattended_needs_a_feature_name_a_brief_and_no_task
 run_test test_spawn_unattended_refuses_a_brief_with_no_done_when_items
 run_test test_spawn_unattended_refuses_a_sandbox_item_that_is_no_host_or_folder
 run_test test_spawn_unattended_refuses_a_sandbox_folder_over_cs_or_claude_code
+run_test test_spawn_unattended_refuses_a_wh_pattern_that_could_chain
 run_test test_spawn_unattended_refuses_a_leftover_run_folder
 run_test test_spawn_unattended_refuses_an_encrypted_base
 run_test test_spawn_unattended_refuses_while_the_base_has_a_run_going
@@ -1855,6 +1914,7 @@ run_test test_a_fresh_start_keeps_the_rails_whatever_the_local_state_names
 run_test test_a_going_run_missing_a_rail_file_does_not_start
 run_test test_an_unattended_seed_waits_for_the_guard_and_the_policy
 run_test test_launch_refuses_a_seed_whose_sandbox_folder_cs_spawn_refuses
+run_test test_launch_refuses_a_seed_whose_wh_pattern_could_chain
 run_test test_launch_refuses_an_unattended_seed_without_a_brief
 run_test test_launch_refuses_a_seed_over_a_recorded_run
 run_test test_the_seed_preview_lists_the_runs_goal_and_tasks
