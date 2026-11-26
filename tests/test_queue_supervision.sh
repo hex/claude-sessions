@@ -2475,10 +2475,16 @@ Then write $notes/verdict with the Write tool: a first line reading PASS $sha wh
     notes="$CLAUDE_SESSION_META_DIR/local/unattended/notes"
     sha=$(_un_head)
     out=$(CS_UNATTENDED_CHECK_TIMEOUT=1 CS_UNATTENDED_CHECK_GRACE=0 _un_stop) || return 1
-    assert_output_contains "$(printf '%s' "$out" | jq -r '.reason')" "Statements:
+    assert_eq "cs unattended run: every item is done, so the run is verifying. Dispatch the verifier subagent now with the Agent tool and this prompt, word for word, and wait for it; cs runs the brief's command checks on its own. Then end your turn.
+
+Verifier prompt:
+You verify an unattended run's work at commit $sha. Change nothing: no edits, no commits, no command that writes. Judge only the statements below, each by reading in the repository at that commit what it needs. cs runs the run's command checks itself: run or judge no command, and do not open the run's brief.
+
+Statements:
 - none, so write PASS $sha
 
-Then write $notes/verdict" "with no statement item the verifier writes PASS" || return 1
+Then write $notes/verdict with the Write tool: a first line reading PASS $sha when every statement holds, or FAIL $sha when one does not, then one line for each that does not, naming what does not hold and where. Write nothing else." \
+        "$(printf '%s' "$out" | jq -r '.reason')" "with no statement item the verifier writes PASS" || return 1
 }
 
 # V4 starts one round per HEAD: a Stop at the same HEAD keeps the round, and
