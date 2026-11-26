@@ -2250,7 +2250,7 @@ EOF
 
 # The `Stop while verifying` table, top to bottom.
 _run_verifying() {
-    local trip head word status asked
+    local trip head word status asked started
     _run_round_load
     mkdir -p "$RUN_VERIFY" 2>/dev/null || true
     # A failed round a hook was cut off in is finished before anything else
@@ -2306,12 +2306,17 @@ _run_verifying() {
     # reboot, or past the round's deadline, which a lost timer leaves with no
     # wake to come, has its items failed, and its late wake is spent, so the
     # verdict decides the round now; otherwise the Stop is let through, and
-    # the check run's wake brings the session back.
+    # the check run's wake brings the session back. A check run this Stop
+    # started is not judged here: it may not be up yet.
     if _run_checks_pending "$head"; then
-        [ -s "$RUN_VERIFY/pid" ] || _run_checks_start "$head"
+        started=""
+        if [ ! -s "$RUN_VERIFY/pid" ]; then
+            _run_checks_start "$head"
+            started=1
+        fi
         if ! _run_checks_pending "$head"; then
             :
-        elif ! _run_check_alive; then
+        elif [ -z "$started" ] && ! _run_check_alive; then
             _run_round_fill "$RUN_NONCE" "$head" "the check script died before this item"
             _run_round_claim "$RUN_NONCE" || true
         elif [ "$(date +%s)" -ge "$(_run_get verify/deadline)" ]; then
