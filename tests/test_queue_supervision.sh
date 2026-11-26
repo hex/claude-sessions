@@ -2390,12 +2390,14 @@ test_run_dirty_tree_blocks_and_the_fifth_block_parks() {
 }
 
 # V3 reads the tree with git status; a status that fails is no clean tree,
-# and parks the run, naming the failure.
+# and parks the run, naming the failure. HEAD's tree object gone fails the
+# status while HEAD and the index still read.
 test_run_tree_that_cannot_be_read_parks_the_run() {
     _un_verifying "v3s" '- the README says hello'
-    local run out
+    local run out tree
     run=$(_un_run)
-    printf 'not an index\n' > "$CLAUDE_SESSION_DIR/.git/index"
+    tree=$(_un_git rev-parse 'HEAD^{tree}')
+    rm -f "$CLAUDE_SESSION_DIR/.git/objects/${tree%"${tree#??}"}/${tree#??}"
     out=$(_un_stop) || return 1
     assert_eq "parked" "$(cat "$run/state")" "the run is parked" || return 1
     assert_output_contains "$out" "cs unattended run: the run is parked: git status failed in $CLAUDE_SESSION_DIR, so cs cannot tell whether the tree is clean" "the block names the failure" || return 1
