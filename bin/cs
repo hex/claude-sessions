@@ -12300,11 +12300,16 @@ _unattended_spawn_precheck() {  # name
 # pops an item on (QDONE_LINE in hooks/stop-blocks.sh).
 UNATTENDED_DONE_HINT="An item is done once it is committed and a turn ends with a line reading exactly cs-task-done; until then cs hands it back."
 
+# What every prompt that starts a run with its queue armed says of the first
+# Stop, which hands out the first item: the turn before it does no work, as a
+# goal worked there is handed out again at that Stop, undone on the queue.
+UNATTENDED_ARMED_HINT="cs hands out the first item when this turn ends: read the brief, then end your turn, without starting the work or writing the line cs-task-done before it does."
+
 # The prompt a start of session <name>'s going run takes, fresh or a resume,
 # which starts a model turn whatever the queue's state, so the run is never
 # left waiting for a message nobody is here to type. Armed, the first Stop hands out
-# the goal, so the prompt only points at the brief and the armed queue, as
-# the first start's kick does. Otherwise a verifying run has no item: its
+# the goal, so the prompt points at the brief and asks for that Stop
+# (UNATTENDED_ARMED_HINT), as the first start's kick does. Otherwise a verifying run has no item: its
 # queue is empty, and the prompt ends the turn, whose Stop takes the
 # verifying table. Draining, the next Stop logs the task in progress done
 # only on the done line (queue.current, the first queued task), so the
@@ -12322,7 +12327,7 @@ _unattended_start_prompt() {  # name
     fi
     case "$state" in
         armed) printf '%s
-' "$brief Your walk-away queue is armed; begin. $UNATTENDED_DONE_HINT" ;;
+' "$brief Your walk-away queue is armed; $UNATTENDED_ARMED_HINT $UNATTENDED_DONE_HINT" ;;
         verifying) printf '%s
 ' "$brief Your walk-away run is verifying: every item is done and cs is checking HEAD. End your turn; cs then says what comes next. $UNATTENDED_DONE_HINT" ;;
         draining) printf '%s
@@ -19011,7 +19016,9 @@ EOF
             if [ "$_n" -gt 0 ] || [ "$_has_brief" = 1 ]; then
                 local _work=""
                 [ "$_has_brief" = 1 ] && _work="Your brief is .cs/brief.md: read it first."
-                if [ "$_n" -gt 0 ]; then
+                if [ "$_n" -gt 0 ] && [ "$_unattended" = 1 ]; then
+                    _work="${_work:+$_work }Your walk-away queue is armed with $_n task(s); $UNATTENDED_ARMED_HINT"
+                elif [ "$_n" -gt 0 ]; then
                     _work="${_work:+$_work }Your walk-away queue is armed with $_n task(s); begin."
                 else
                     _work="$_work Then begin."

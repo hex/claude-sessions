@@ -739,7 +739,9 @@ EOF
             if [ "$_n" -gt 0 ] || [ "$_has_brief" = 1 ]; then
                 local _work=""
                 [ "$_has_brief" = 1 ] && _work="Your brief is .cs/brief.md: read it first."
-                if [ "$_n" -gt 0 ]; then
+                if [ "$_n" -gt 0 ] && [ "$_unattended" = 1 ]; then
+                    _work="${_work:+$_work }Your walk-away queue is armed with $_n task(s); $UNATTENDED_ARMED_HINT"
+                elif [ "$_n" -gt 0 ]; then
                     _work="${_work:+$_work }Your walk-away queue is armed with $_n task(s); begin."
                 else
                     _work="$_work Then begin."
