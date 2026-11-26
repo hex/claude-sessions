@@ -2130,8 +2130,120 @@ test_run_rotates_at_90_where_the_context_breaker_would_park() {
     assert_eq "item one" "$(cat "$q/queue.done")" "the item that ended is logged done" || return 1
 }
 
+# U6: a turn that ends without the done line leaves its item in progress and
+# is handed back, counted on the item whatever it did.
+test_run_turn_without_the_done_line_is_handed_back() {
+    _un_session "u6a"
+    local q="$CLAUDE_SESSION_META_DIR/local" run out
+    run=$(_un_run)
+    _un_start "item one" "item two" || return 1
+    _un_tool || return 1
+    out=$(_un_stop "I edited the README.") || return 1
+    assert_eq "block" "$(printf '%s' "$out" | jq -r '.decision')" "the Stop is blocked" || return 1
+    assert_output_contains "$out" "Keep working on it; decide, do not ask." "the item is handed back" || return 1
+    assert_output_contains "$out" "cs-task-done" "the block names the done line" || return 1
+    assert_eq "item one" "$(_un_current)" "the item stays current" || return 1
+    assert_eq "2" "$(_qlen)" "nothing is popped" || return 1
+    assert_eq "1" "$(cat "$run/item-stops")" "the Stop is counted on the item" || return 1
+    assert_eq "0" "$(cat "$run/stalls")" "a turn with a tool call is no stall" || return 1
+}
+
+# U6: three Stops in a row whose turns called no tool and left HEAD and the
+# tree as they were park the item; the second does not.
+test_run_three_stalls_park_the_item() {
+    _un_session "u6b"
+    local q="$CLAUDE_SESSION_META_DIR/local" run out
+    run=$(_un_run)
+    _un_start "item one" "item two" || return 1
+    _un_stop "Thinking it over." > /dev/null || return 1
+    out=$(_un_stop "Still thinking.") || return 1
+    assert_output_contains "$out" "Keep working on it" "the second stall is handed back" || return 1
+    assert_eq "2" "$(cat "$run/stalls")" "two stalls are counted" || return 1
+    out=$(_un_stop "Thinking more.") || return 1
+    assert_eq "parked	item one" "$(cat "$run/items")" "the third stall parks the item" || return 1
+    assert_output_contains "$out" "item two" "the next item is handed out" || return 1
+    assert_eq "item two" "$(_un_current)" "the next item is current" || return 1
+    assert_not_exists "$run/stalls" "the next item starts with no stalls" || return 1
+    assert_eq "running" "$(cat "$run/state")" "the run goes on" || return 1
+}
+
+# U6: a turn that called a tool is progress, and starts the stall count again.
+test_run_tool_call_resets_the_stall_count() {
+    _un_session "u6c"
+    local run out
+    run=$(_un_run)
+    _un_start "item one" "item two" || return 1
+    _un_stop "Thinking it over." > /dev/null || return 1
+    _un_stop "Still thinking." > /dev/null || return 1
+    _un_tool || return 1
+    _un_stop "Ran the tests." > /dev/null || return 1
+    assert_eq "0" "$(cat "$run/stalls")" "the tool call resets the stalls" || return 1
+    assert_eq "0" "$(cat "$run/blocks")" "and the run's no-progress count" || return 1
+    _un_stop "Thinking it over." > /dev/null || return 1
+    out=$(_un_stop "Still thinking.") || return 1
+    assert_output_contains "$out" "Keep working on it" "two stalls after the reset are handed back" || return 1
+    assert_not_exists "$run/items" "no item is parked" || return 1
+    _un_stop "Thinking more." > /dev/null || return 1
+    assert_eq "parked	item one" "$(cat "$run/items")" "the third stall after the reset parks the item" || return 1
+}
+
+# U6: forty Stops on one item park it, tool calls or not: this stops a model
+# that polls for ever. The count before them is the hook's own file.
+test_run_forty_stops_park_the_item() {
+    _un_session "u6d"
+    local run out
+    run=$(_un_run)
+    _un_start "item one" "item two" || return 1
+    printf '38\n' > "$run/item-stops"
+    _un_tool || return 1
+    out=$(_un_stop "Polled the build.") || return 1
+    assert_output_contains "$out" "Keep working on it" "the 39th Stop is handed back" || return 1
+    assert_eq "39" "$(cat "$run/item-stops")" "the 39th Stop is counted" || return 1
+    _un_tool || return 1
+    out=$(_un_stop "Polled the build again.") || return 1
+    assert_eq "parked	item one" "$(cat "$run/items")" "the 40th Stop parks the item" || return 1
+    assert_eq "item two" "$(_un_current)" "the next item is current" || return 1
+}
+
+# U6: six no-progress Stops in a row across items park the run. Its end is
+# written before the model is asked for anything: facts.md and the mail to
+# boss are there when the Stop that parks returns, and spawned-by, kept
+# through the item park before it, goes with that mail.
+test_run_six_blocks_park_the_run_before_any_model_turn() {
+    _un_session "u6e"
+    local q="$CLAUDE_SESSION_META_DIR/local" run out
+    run=$(_un_run)
+    _un_start "item one" "item two" "item three" || return 1
+    _un_stop "Thinking it over." > /dev/null || return 1
+    _un_stop "Still thinking." > /dev/null || return 1
+    _un_stop "Thinking more." > /dev/null || return 1
+    assert_eq "parked	item one" "$(cat "$run/items")" "fixture: the first item parks" || return 1
+    assert_file_exists "$q/spawned-by" "spawned-by survives an item park" || return 1
+    assert_eq "0" "$(_un_mail_count)" "an item park mails nobody" || return 1
+    _un_stop "Thinking it over." > /dev/null || return 1
+    out=$(_un_stop "Still thinking.") || return 1
+    assert_output_contains "$out" "Keep working on it" "the fifth is handed back" || return 1
+    out=$(_un_stop "Thinking more.") || return 1
+    assert_eq "parked" "$(cat "$run/state")" "the sixth parks the run" || return 1
+    assert_output_contains "$out" "cs unattended run: the run is parked: 6 Stops in a row made no progress" "the block names the breaker" || return 1
+    assert_output_contains "$out" "and mailed boss" "the block says the mail went" || return 1
+    assert_file_contains "$run/facts.md" "Outcome: parked, 6 Stops in a row made no progress" "facts.md is written" || return 1
+    assert_eq "1" "$(_un_mail_count)" "boss is mailed once" || return 1
+    assert_output_contains "$(_un_mail_body)" "unattended run boss@u6e is parked" "the mail carries the outcome" || return 1
+    assert_output_contains "$(_un_mail_body)" "$run/facts.md" "the mail carries the facts path" || return 1
+    assert_output_contains "$(_un_mail_body)" "$q/unattended/notes/report.md" "the mail carries the report path" || return 1
+    assert_not_exists "$q/spawned-by" "spawned-by goes with the mail" || return 1
+    assert_eq "item two
+item three" "$(cat "$q/queue"/*)" "the item in progress stays queued with the rest" || return 1
+}
+
 run_test test_run_failure_parks_only_the_item
 run_test test_run_five_hour_window_wins_over_the_done_marker
 run_test test_run_unfinished_item_rotates_and_its_third_rotation_parks_it
 run_test test_run_rotates_at_90_where_the_context_breaker_would_park
+run_test test_run_turn_without_the_done_line_is_handed_back
+run_test test_run_three_stalls_park_the_item
+run_test test_run_tool_call_resets_the_stall_count
+run_test test_run_forty_stops_park_the_item
+run_test test_run_six_blocks_park_the_run_before_any_model_turn
 report_results
