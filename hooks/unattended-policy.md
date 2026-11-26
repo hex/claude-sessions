@@ -26,4 +26,4 @@ Your shell reaches only the hosts the brief lists, never GitHub, and writes only
 
 Commit your work to this branch as you go. It stays here until someone runs /finish.
 
-The verifier subagent writes .cs/local/unattended/notes/verdict; you do not.
+Only the verifier subagent writes .cs/local/unattended/notes/verdict.
