@@ -487,7 +487,8 @@ test_shipped_settings_hold_the_guard_and_the_sandbox() {
     assert_eq "$expected" "$(jq -S .hooks "$run/settings.json")" "the guard's hook entries" || return 1
     assert_eq "true" "$(jq -c .skipDangerousModePermissionPrompt "$run/settings.json")" "the bypass warning is skipped" || return 1
     assert_eq "true" "$(jq -c .disableSkillShellExecution "$run/settings.json")" "a skill's inline shell commands do not run" || return 1
-    assert_eq "disableSkillShellExecution,hooks,sandbox,skipDangerousModePermissionPrompt" "$(jq -r 'keys | join(",")' "$run/settings.json")" "nothing else in the settings" || return 1
+    assert_eq "false" "$(jq -c .disableAllHooks "$run/settings.json")" "the hooks stay on whatever a lower tier says" || return 1
+    assert_eq "disableAllHooks,disableSkillShellExecution,hooks,sandbox,skipDangerousModePermissionPrompt" "$(jq -r 'keys | join(",")' "$run/settings.json")" "nothing else in the settings" || return 1
 }
 
 # With the sandbox on and allowUnsandboxedCommands false, Claude Code lets a
@@ -803,6 +804,52 @@ EOF
         "$(printf '%s\n' "$err" | tail -1)" "sandbox settings cs cannot read" || return 1
     printf '%s\n' '{"sandbox": {"network": {"allowedDomains": [], "allowUnixSockets": []}, "filesystem": {"allowWrite": [], "disabled": false}}}' > "$settings"
     "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 || { echo "  the open failed under empty lists"; return 1; }
+    rails=$(_rails)
+    line=$(head -1 "$TEST_TMPDIR/claude-args")
+    assert_eq "$rails" "${line:0:${#rails}}" "claude starts with the rails" || return 1
+}
+
+# The guard is the run's one gate on a wh call, which leaves the sandbox,
+# and it runs from the hooks of the --settings file. A managed tier that
+# sets disableAllHooks or allowManagedHooksOnly to true, or
+# strictPluginOnlyCustomization to true or to a list naming hooks, drops
+# those hooks whatever the --settings file says: the open stops, naming the
+# file and the key, for a managed file, a drop-in and the server-managed
+# remote-settings.json, and claude never starts. The user's own
+# disableAllHooks is outranked by the --settings file's false, and a
+# strictPluginOnlyCustomization that leaves hooks out keeps them, so the
+# run starts under both.
+test_launch_refuses_managed_settings_that_turn_the_hooks_off() {
+    local out err file key body rails line
+    _deploy_rail_files
+    _claude_records_its_args
+    mkdir -p "$HOME/.claude" "$CS_CLAUDE_MANAGED_DIR/managed-settings.d"
+    file="$CS_CLAUDE_MANAGED_DIR/managed-settings.json"
+    printf '%s\n' '{"disableAllHooks": true}' > "$file"
+    out=$(_start_run) && { echo "  the first start went on with every hook turned off"; return 1; }
+    assert_eq "Error: base@feat: the unattended run is running, and Claude Code's managed settings file $file sets disableAllHooks to true, which overrides the run's settings and drops the run's hooks, and with them the guard that holds its commands and writes. Remove it, then reopen." \
+        "$(printf '%s\n' "$out" | tail -1)" "the first start names the file and the key" || return 1
+    rm "$file"
+    for file in "$CS_CLAUDE_MANAGED_DIR/managed-settings.json" "$CS_CLAUDE_MANAGED_DIR/managed-settings.d/40-hooks.json" \
+        "$HOME/.claude/remote-settings.json"; do
+        while IFS='|' read -r key body; do
+            printf '%s\n' "$body" > "$file"
+            err=$("$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on under $body in $file"; return 1; }
+            assert_eq "Error: base@feat: the unattended run is running, and Claude Code's managed settings file $file sets $key, which overrides the run's settings and drops the run's hooks, and with them the guard that holds its commands and writes. Remove it, then reopen." \
+                "$(printf '%s\n' "$err" | tail -1)" "$body in $file" || return 1
+        done <<'EOF'
+disableAllHooks to true|{"disableAllHooks": true}
+allowManagedHooksOnly to true|{"allowManagedHooksOnly": true}
+strictPluginOnlyCustomization to true|{"strictPluginOnlyCustomization": true}
+strictPluginOnlyCustomization to a list naming hooks|{"strictPluginOnlyCustomization": ["skills", "hooks"]}
+EOF
+        rm "$file"
+    done
+    assert_eq "" "$(cat "$TEST_TMPDIR/claude-args" 2>/dev/null)" "claude never starts under any of them" || return 1
+    printf '%s\n' '{"disableAllHooks": false, "allowManagedHooksOnly": false, "strictPluginOnlyCustomization": ["skills"]}' \
+        > "$CS_CLAUDE_MANAGED_DIR/managed-settings.json"
+    printf '%s\n' '{"disableAllHooks": true}' > "$HOME/.claude/settings.json"
+    "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 || { echo "  the open failed under the user's disableAllHooks"; return 1; }
     rails=$(_rails)
     line=$(head -1 "$TEST_TMPDIR/claude-args")
     assert_eq "$rails" "${line:0:${#rails}}" "claude starts with the rails" || return 1
@@ -2267,6 +2314,7 @@ run_test test_launch_refuses_managed_settings_that_turn_the_sandbox_off_here
 run_test test_launch_refuses_managed_settings_that_weaken_the_sandbox
 run_test test_launch_refuses_user_settings_that_widen_the_sandbox
 run_test test_launch_refuses_settings_that_turn_bypass_off
+run_test test_launch_refuses_managed_settings_that_turn_the_hooks_off
 run_test test_every_start_of_a_going_run_carries_the_rails
 run_test test_a_fresh_start_keeps_the_rails_whatever_the_local_state_names
 run_test test_a_fresh_start_of_a_going_run_starts_with_a_prompt
