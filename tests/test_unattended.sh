@@ -1079,17 +1079,24 @@ EOF
 # Claude Code's --bare and --safe-mode options turn on its bare and safe
 # modes from its command line, ahead of any -- (read from the 2.1.332
 # bundle), and every launch site puts CLAUDE_CODE_BIN's words first on that
-# line: the open stops, naming the option. Another option there lets the
-# run start.
+# line, where a program that runs claude, such as op run --, may put a --
+# of its own ahead of claude's: the open stops, naming the option, wherever
+# it stands among those words. Another option there, or a word that only
+# holds bare, lets the run start.
 test_launch_refuses_a_claude_command_that_drops_the_hooks() {
-    local out err word rails line
+    local out err bin word rails line
     _deploy_rail_files
     _claude_records_its_args
     out=$(_start_run) || { echo "  $out"; return 1; }
-    for word in --bare --safe-mode; do
-        err=$(CLAUDE_CODE_BIN="$CLAUDE_CODE_BIN --verbose $word" "$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on under $word"; return 1; }
+    # An op that runs the command after its --, as op run does.
+    mkdir "$TEST_TMPDIR/op-bin"
+    printf '%s\n' '#!/bin/bash' 'while [ "$1" != -- ]; do shift; done' 'shift' 'exec "$@"' > "$TEST_TMPDIR/op-bin/op"
+    chmod +x "$TEST_TMPDIR/op-bin/op"
+    for bin in "$CLAUDE_CODE_BIN --verbose --bare" "$CLAUDE_CODE_BIN --verbose --safe-mode" "op run -- $CLAUDE_CODE_BIN --bare"; do
+        word="${bin##* }"
+        err=$(PATH="$TEST_TMPDIR/op-bin:$PATH" CLAUDE_CODE_BIN="$bin" "$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on under $bin"; return 1; }
         assert_eq "Error: base@feat: the unattended run is running, and CLAUDE_CODE_BIN carries $word, which turns on Claude Code's $([ "$word" = --bare ] && echo bare || echo safe) mode and drops the run's hooks, and with them the guard that holds its commands and writes. Remove it, then reopen." \
-            "$(printf '%s\n' "$err" | tail -1)" "$word in CLAUDE_CODE_BIN" || return 1
+            "$(printf '%s\n' "$err" | tail -1)" "$bin as CLAUDE_CODE_BIN" || return 1
     done
     assert_eq "1" "$(wc -l < "$TEST_TMPDIR/claude-args" | tr -d ' ')" "claude started only the first time" || return 1
     CLAUDE_CODE_BIN="$CLAUDE_CODE_BIN --verbose" "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 || { echo "  the open failed under --verbose"; return 1; }
@@ -1097,6 +1104,13 @@ test_launch_refuses_a_claude_command_that_drops_the_hooks() {
     rails="<cap=50><--verbose>${rails#<cap=50>}"
     line=$(sed -n 2p "$TEST_TMPDIR/claude-args")
     assert_eq "$rails" "${line:0:${#rails}}" "claude starts with CLAUDE_CODE_BIN's option, then the rails" || return 1
+    mkdir "$TEST_TMPDIR/bare"
+    cp "$CLAUDE_CODE_BIN" "$TEST_TMPDIR/bare/claude"
+    CLAUDE_CODE_BIN="$TEST_TMPDIR/bare/claude --barely" "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 || { echo "  the open failed under a word that only holds bare"; return 1; }
+    rails=$(_rails)
+    rails="<cap=50><--barely>${rails#<cap=50>}"
+    line=$(sed -n 3p "$TEST_TMPDIR/claude-args")
+    assert_eq "$rails" "${line:0:${#rails}}" "claude starts from a folder named bare with --barely, then the rails" || return 1
 }
 
 # Claude Code forces its permission mode to default where
