@@ -19,9 +19,14 @@ set -u
 
 VERIFY="$1"
 WAKE="$2"
+# GNU timeout puts itself in a process group of its own, so a signal to this
+# script's group misses it: the traps pass the signal on to the item running,
+# which timeout hands to its command. The item runs in the background and is
+# waited for, as bash runs a trap only once a foreground child has ended.
+CHILD=""
 trap ': > "$WAKE" 2>/dev/null' EXIT
-trap 'exit 143' TERM
-trap 'exit 130' INT
+trap '[ -z "$CHILD" ] || kill -TERM "$CHILD" 2>/dev/null; exit 143' TERM
+trap '[ -z "$CHILD" ] || kill -TERM "$CHILD" 2>/dev/null; exit 130' INT
 
 IFS= read -r SHA < "$VERIFY/sha" 2>/dev/null || SHA=""
 
@@ -33,16 +38,19 @@ else
     TIMEOUT=""
 fi
 
-# Run <cmd> for at most <secs> seconds; the exit code is the command's, or
-# 124 when the timeout ended it.
+# Run <cmd> for at most <secs> seconds, its process in CHILD while it runs;
+# the exit code is the command's, or 124 when the timeout ended it.
 run_for() {  # secs, cmd
     local rc=0
     if [ -n "$TIMEOUT" ]; then
-        "$TIMEOUT" -k 10 "$1" bash -c "$2" || rc=$?
+        "$TIMEOUT" -k 10 "$1" bash -c "$2" < /dev/null &
     else
-        perl -e 'alarm shift; exec @ARGV or exit 127' "$1" bash -c "$2" || rc=$?
-        [ "$rc" -ne 142 ] || rc=124
+        perl -e 'alarm shift; exec @ARGV or exit 127' "$1" bash -c "$2" < /dev/null &
     fi
+    CHILD=$!
+    wait "$CHILD" || rc=$?
+    CHILD=""
+    [ -n "$TIMEOUT" ] || [ "$rc" -ne 142 ] || rc=124
     return "$rc"
 }
 
