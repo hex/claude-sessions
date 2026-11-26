@@ -2972,10 +2972,13 @@ test_run_round_with_no_check_run_starts_one() {
 
 # An item's own timeout counts wherever timeout or gtimeout is the program
 # its command runs, after a wh call's -- too, so a check sent to a workhorse
-# for 90 minutes is not stopped at the 30-minute default. The wh here is a
-# stand-in that runs nothing.
+# for 90 minutes is not stopped at the 30-minute default; past the
+# program's options, and with the program named by its path. The wh here is
+# a stand-in that runs nothing.
 test_run_item_timeout_counts_after_a_wh_call() {
-    _un_verifying "vt" '- `wh example-host -- gtimeout 90m true`' '- `timeout 2h true`' '- the README says hello'
+    _un_verifying "vt" '- `wh example-host -- gtimeout 90m true`' '- `timeout 2h true`' \
+        '- `timeout -k 10 90m true`' '- `/opt/homebrew/bin/gtimeout 2h true`' \
+        '- `gtimeout --kill-after=10 -s KILL 5m true`' '- the README says hello'
     local run bin
     run=$(_un_run)
     bin="$TEST_TMPDIR/stand-in"
@@ -2983,7 +2986,7 @@ test_run_item_timeout_counts_after_a_wh_call() {
     printf '#!/bin/sh\nexit 0\n' > "$bin/wh"
     chmod +x "$bin/wh"
     UN_PATH="$bin:$SCRIPT_DIR/../bin:$PATH" _un_stop > /dev/null || return 1
-    assert_eq "$(printf '1\0375400\037wh example-host -- gtimeout 90m true\n2\0377200\037timeout 2h true')" \
+    assert_eq "$(printf '1\0375400\037wh example-host -- gtimeout 90m true\n2\0377200\037timeout 2h true\n3\0375400\037timeout -k 10 90m true\n4\0377200\037/opt/homebrew/bin/gtimeout 2h true\n5\037300\037gtimeout --kill-after=10 -s KILL 5m true')" \
         "$(cat "$run/verify/commands")" "each item runs for its own timeout" || return 1
     # The round's check run and timer end with the run.
     _un_five_hour 90
