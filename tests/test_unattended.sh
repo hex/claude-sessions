@@ -829,7 +829,7 @@ EOF
 # value lets the run start, beside a disableAllHooks true in each, which the
 # run's settings outrank.
 test_launch_refuses_project_settings_that_turn_bypass_off() {
-    local out err file root label rails line
+    local out err file root label rails line settings
     _deploy_rail_files
     _claude_records_its_args
     out=$(_start_run) || { echo "  $out"; return 1; }
@@ -857,6 +857,8 @@ test_launch_refuses_project_settings_that_turn_bypass_off() {
     rails=$(_rails)
     line=$(sed -n 2p "$TEST_TMPDIR/claude-args")
     assert_eq "$rails" "${line:0:${#rails}}" "claude starts with the rails" || return 1
+    settings=$(printf '%s\n' "$line" | sed -n 's/^.*<--settings><\([^>]*\)>.*$/\1/p')
+    assert_eq "false" "$(jq -c .disableAllHooks "$settings")" "the settings the start passes keep the hooks on" || return 1
 }
 
 # The guard is the run's one gate on a wh call, which leaves the sandbox,
