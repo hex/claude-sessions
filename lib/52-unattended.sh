@@ -182,11 +182,13 @@ _unattended_claude_platform() {
 # remote-settings.json in the config folder joins the managed tier, so it
 # is read as the managed files are. A settings file that sets a key that
 # weakens the run's sandbox past run/settings.json
-# (_unattended_weakening_key) stops the launch too, naming the key.
+# (_unattended_weakening_key) stops the launch too, naming the key, and so
+# does one that sets permissions.disableBypassPermissionsMode to disable,
+# which turns off the bypassPermissions mode the run starts in.
 # Written at each start, so the list follows the settings claude starts
 # with.
 _unattended_write_excluded() {  # name, state
-    local run managed user file got entries="" platform tier key
+    local run managed user file got entries="" platform tier key label
     run=$(_unattended_run_dir "$1")
     managed=$(_unattended_managed_dir)
     user="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
@@ -227,8 +229,11 @@ _unattended_write_excluded() {  # name, state
                 | . == null or (type == "array" and any(.[]; . == $platform))' "$file" > /dev/null 2>&1; then
             error "$1: the unattended run is $2, and Claude Code's managed settings file $file sets sandbox.enabledPlatforms without $platform, which turns the sandbox off on this machine whatever the run's settings say. Remove it, then reopen."
         fi
-        tier=managed
-        [ "$file" != "$user" ] || tier=user
+        tier=managed label="managed settings file"
+        [ "$file" != "$user" ] || tier=user label="settings file"
+        if jq -e -s '(.[0] // {}).permissions.disableBypassPermissionsMode == "disable"' "$file" > /dev/null 2>&1; then
+            error "$1: the unattended run is $2, and Claude Code's $label $file sets permissions.disableBypassPermissionsMode to disable, which turns off the bypassPermissions mode the run needs to work with nobody there. Remove it, or run the task attended, then reopen."
+        fi
         key=$(_unattended_weakening_key "$file" "$tier") \
             || error "$1: the unattended run is $2, and Claude Code's settings file $file holds sandbox settings cs cannot read, so cs cannot tell whether they weaken the run's sandbox. Fix the file, then reopen."
         if [ -n "$key" ] && [ "$tier" = managed ]; then
