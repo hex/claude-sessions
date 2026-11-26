@@ -351,8 +351,12 @@ QDIR="$CS_FILES"
 # text, so the refusal is kept in QLINK_REFUSAL and printed where the drain
 # is, on a Stop.
 QLINK_REFUSAL=""
+# The queue folder that was refused, for the Stop of an unattended run, which
+# parks the run there (_run_queue_refused).
+QREFUSED=""
 if [ -n "$QDIR" ] && command -v _cs_refuses_write >/dev/null 2>&1 \
     && QLINK_REFUSAL=$(_cs_refuses_write cs-queue "$QDIR/queue" 2>&1); then
+    QREFUSED="$QDIR/queue"
     QDIR=""
 fi
 LOCAL="$META_DIR/local"
@@ -533,7 +537,9 @@ if [ -n "${CLAUDE_SESSION_NAME:-}" ] && { [ -e "$RUN_DIR/state" ] || [ -L "$RUN_
         esac
     fi
 fi
-RUN_NOTES="$QDIR/unattended/notes"
+# From $CS_FILES, not $QDIR: the notes stay the run's when its queue folder is
+# refused and QDIR is empty.
+RUN_NOTES="$CS_FILES/unattended/notes"
 
 # The run's shell can write the session's folders, and this hook runs outside
 # the sandbox that holds it there: a folder under the session the shell made
@@ -2118,7 +2124,10 @@ _run_done_items() {
         { print "statement\037\037" $0 }'
 }
 
-# The facts report: what the run's own files say, for _run_end to write.
+# The facts report: what the run's own files say, for _run_end to write. With
+# the queue folder refused (QREFUSED) it reads nothing of the queue and says
+# so, where an item left would otherwise go unlisted and a base task that was
+# never handed out would read as not reached.
 _run_facts() {  # outcome, why
     local start head kind secs text n=0 result sha rc why verdict="" task id state
     _run_round_load
@@ -2155,8 +2164,8 @@ _run_facts() {  # outcome, why
 $(_run_done_items)
 EOF
     printf '\n## Guard\n\n'
-    if [ -s "$QDIR/notifications.jsonl" ]; then
-        jq -rn --rawfile inbox "$QDIR/notifications.jsonl" '
+    if [ -s "$CS_FILES/notifications.jsonl" ]; then
+        jq -rn --rawfile inbox "$CS_FILES/notifications.jsonl" '
             [$inbox | split("\n")[] | fromjson? // empty | objects
              | select(.event == "unattended_denied" or .event == "unattended_approved")
              | "- " + (.event | ltrimstr("unattended_")) + " " + (.tool // "" | tostring) + " "
@@ -2169,17 +2178,25 @@ EOF
     fi
     printf '\n## Items\n\n'
     [ ! -s "$RUN_DIR/items" ] || awk -F'\t' '{ printf "- %s: %s\n", $1, substr($0, length($1) + 2) }' "$RUN_DIR/items"
-    for task in "$QUEUE"/*; do
-        [ -f "$task" ] || continue
-        printf -- '- left: %s\n' "$(cat "$task" 2>/dev/null || true)"
-    done
+    if [ -n "$QREFUSED" ]; then
+        printf -- '- the queue was not read: %s leads out of the session\n' "$QREFUSED"
+    else
+        for task in "$QUEUE"/*; do
+            [ -f "$task" ] || continue
+            printf -- '- left: %s\n' "$(cat "$task" 2>/dev/null || true)"
+        done
+    fi
     printf '\n## Base tasks\n\n'
     while IFS= read -r task; do
         [ -n "$task" ] || continue
         id="${task%%:*}"
         [ "$id" != "$task" ] || id="$task"
         state=$(awk -F'\t' -v t="$task" 'substr($0, length($1) + 2) == t { s = $1 } END { print s }' "$RUN_DIR/items" 2>/dev/null || true)
-        [ -n "$state" ] || ! grep -qxF -- "$task" "$QUEUE"/* 2>/dev/null || state=left
+        if [ -n "$QREFUSED" ]; then
+            [ -n "$state" ] || state="not read"
+        else
+            [ -n "$state" ] || ! grep -qxF -- "$task" "$QUEUE"/* 2>/dev/null || state=left
+        fi
         printf -- '- %s: %s\n' "$id" "${state:-not reached}"
     done <<EOF
 $(command -v cs_brief_items >/dev/null 2>&1 && cs_brief_items "$RUN_DIR/brief.md" Tasks)
@@ -2253,9 +2270,7 @@ _run_end_finish() {
     cs_write_atomic "$RUN_DIR/facts.md" _run_facts "$outcome" "$why" \
         || facts="cs could not write its facts to $RUN_DIR/facts.md"
     [ ! -s "$LOCAL/spawned-by" ] || IFS= read -r spawner < "$LOCAL/spawned-by" || true
-    [ -z "$spawner" ] || [ -f "$RUN_DIR/mail" ] \
-        || cs_write_atomic "$RUN_DIR/mail" printf '%s\n' "$(date +%s)" "unattended run $CLAUDE_SESSION_NAME is $outcome: $why. Facts: $RUN_DIR/facts.md. Report: $RUN_NOTES/report.md." \
-        || _run_unwritable "$RUN_DIR/mail"
+    _run_mail_keep "$spawner" "$outcome" "$why" || _run_unwritable "$RUN_DIR/mail"
     [ ! -f "$RUN_DIR/state" ] || IFS= read -r state < "$RUN_DIR/state" || true
     if [ "$state" != "$outcome" ]; then
         # The end is logged only while the inbox holds as many ends as the
@@ -2275,11 +2290,24 @@ _run_end_finish() {
         mailed=", but the mail to $spawner could not be sent; cs sends it at the next Stop"
         ! _run_mail_send || mailed=" and mailed $spawner"
     fi
-    _stop_block_print "cs unattended run: the run is $outcome: $why. $facts$mailed. Write $RUN_NOTES/report.md now: the decisions that cannot be undone, each parked item with the one action that unblocks it, and what is left. Then end your turn."
+    _run_report_ask "$outcome" "$why" "$facts" "$mailed"
     _run_kill_point report-ask
     rm -f "$RUN_DIR/end"
     RUN_STOP_ENDED=1
     exit 0
+}
+
+# Keep the end's mail to <spawner> in run/mail, below the epoch it is kept
+# at, unless one is kept already or there is no spawner. False when it cannot
+# be kept.
+_run_mail_keep() {  # spawner, outcome, why
+    [ -z "$1" ] || [ -f "$RUN_DIR/mail" ] \
+        || cs_write_atomic "$RUN_DIR/mail" printf '%s\n' "$(date +%s)" "unattended run $CLAUDE_SESSION_NAME is $2: $3. Facts: $RUN_DIR/facts.md. Report: $RUN_NOTES/report.md."
+}
+
+# The one block a run's end asks the model with, for report.md.
+_run_report_ask() {  # outcome, why, what became of the facts, what became of the mail
+    _stop_block_print "cs unattended run: the run is $1: $2. $3$4. Write $RUN_NOTES/report.md now: the decisions that cannot be undone, each parked item with the one action that unblocks it, and what is left. Then end your turn."
 }
 
 # Send the end's mail that run/mail holds, below the epoch it was kept at, to
@@ -2311,6 +2339,45 @@ _run_mail_went() {  # spawner, kept, body
             '.to == $to and .body == $body and .ts >= ($kept | tonumber)' "$f" > /dev/null 2>&1 && return 0
     done
     return 1
+}
+
+# Park a going run whose queue folder is refused (QREFUSED), for <why>. The
+# refusal leaves QDIR empty, and every path built from it with it, so the
+# run's tables, its end (_run_end) and the Stop's wake are out of reach: the
+# run is parked here from run/ and the session's files beside the queue, by
+# $CS_FILES, each step as the end takes it. The round's check run and timer
+# are stopped, facts.md is written, the mail to the spawner is kept, the
+# state is written, with an end left on record dropped for this one, then
+# the end is logged, the queue recorded idle, the mail sent and the one
+# block printed. A file of run/ that cannot be written lets the Stop through
+# saying so, the state as it was, and the next Stop parks the run. With no
+# wake armed nothing brings that Stop, nor one after a Stop cut off here: it
+# comes with whatever next wakes the session, and a parked run's Stop sends
+# the mail a cut left kept.
+_run_queue_refused() {  # why
+    local spawner="" mailed="" facts="cs wrote its facts to $RUN_DIR/facts.md"
+    _run_round_load
+    _run_check_stop
+    ! _run_round_timer_alive || kill -TERM "$RUN_TIMER_PID" 2>/dev/null || true
+    cs_write_atomic "$RUN_DIR/facts.md" _run_facts parked "$1" \
+        || facts="cs could not write its facts to $RUN_DIR/facts.md"
+    [ ! -s "$LOCAL/spawned-by" ] || IFS= read -r spawner < "$LOCAL/spawned-by" || true
+    if ! { _run_mail_keep "$spawner" parked "$1" && cs_write_atomic "$RUN_DIR/state" printf 'parked\n'; }; then
+        jq -nc --arg m "cs unattended run: could not write $RUN_DIR, so the run stops here with its state as it was" \
+            '{decision:"approve", systemMessage:$m}'
+        exit 0
+    fi
+    rm -f "$RUN_DIR/end"
+    _cs_terminate_jsonl "$CS_FILES/notifications.jsonl" 2>/dev/null || true
+    cs_append_inside "$CS_FILES/notifications.jsonl" jq -nc --arg ts "$(date +%s)" --arg r "$1" \
+        '{ts: ($ts|tonumber), event: "unattended_finished", outcome: "parked", reason: $r}' || true
+    cs_write_atomic "$CS_FILES/queue.state" printf 'idle\n' || true
+    if [ -n "$spawner" ]; then
+        mailed=", but the mail to $spawner could not be sent; cs sends it at the next Stop"
+        ! _run_mail_send || mailed=" and mailed $spawner"
+    fi
+    _run_report_ask parked "$1" "$facts" "$mailed"
+    exit 0
 }
 
 # U6: count a Stop that ended its item's turn without the done line, and park
@@ -2976,6 +3043,21 @@ if [ "$HOOK_EVENT" = "Stop" ] && [ -d "$LOCAL/retire-staged" ] && _mail_is_lead 
         # Most retires end within the wait; the report then takes this Stop.
         _retire_settle "$_stage" "$_task" "$_run" || continue
     done
+fi
+
+# --- Unattended run: the Stop of a run whose queue folder is refused ----------
+# Ahead of the run's Stop, which an empty QDIR skips whole: a going run
+# would stay recorded as going for good, with no facts and nobody told. It is
+# parked instead, naming the folder (_run_queue_refused); a run that is over
+# sends the mail its end kept, and the Stop goes on as any session's.
+if [ -n "$RUN_STATE" ] && [ "$HOOK_EVENT" = "Stop" ] && [ -n "$QREFUSED" ] && _mail_is_lead; then
+    case "$RUN_STATE" in
+        running|verifying)
+            _run_queue_refused "$QREFUSED leads out of the session, and cs writes and removes nothing there" ;;
+        unreadable)
+            _run_queue_refused "$RUN_DIR/state could not be read as running, verifying, done or parked, and $QREFUSED leads out of the session" ;;
+        *) [ ! -f "$RUN_DIR/mail" ] || _run_mail_send || true ;;
+    esac
 fi
 
 # --- Unattended run: the Stop -------------------------------------------------

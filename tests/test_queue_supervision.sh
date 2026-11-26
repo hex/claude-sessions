@@ -4461,7 +4461,7 @@ test_run_queue_linked_out_of_the_session_parks_the_run() {
         assert_eq "$why" "$(jq -r 'select(.event == "unattended_finished") | .reason' "$q/notifications.jsonl")" "$leg: the end is in the inbox once" || return 1
         assert_eq "idle" "$(cat "$q/queue.state")" "$leg: the queue is recorded idle" || return 1
         assert_not_exists "$q/spawned-by" "$leg: spawned-by went with the mail" || return 1
-        assert_eq "" "$later" "$leg: the Stop after it is let through with nothing said" || return 1
+        assert_eq '{"decision": "approve"}' "$later" "$leg: the Stop after it is let through as any session's" || return 1
         if [ "$leg" = verifying ]; then
             rc=0
             wait "$UN_CHECK_PID" || rc=$?
