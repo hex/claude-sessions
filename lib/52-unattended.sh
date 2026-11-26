@@ -328,12 +328,13 @@ _unattended_write_excluded() {  # name, state
 #   - a managed key outranks the run's --settings file: a switch that opens
 #     the sandbox (Apple events, the weaker network isolation and nested
 #     sandbox, nested user namespaces, every Unix socket, local binding, no
-#     file system confinement), a proxy port of its own, and Unix sockets
-#     and Mach services, which Claude Code joins to the run's;
+#     file system confinement), a proxy port of its own, a TLS-terminating
+#     CA (network.tlsTerminate), and Unix sockets and Mach services, which
+#     Claude Code joins to the run's;
 #   - the user's hosts, writable folders, Unix sockets and Mach services are
-#     joined to the run's lists, a proxy port is read from the first tier
-#     that sets one, which the run's file cannot unset, and
-#     filesystem.disabled is refused rather than pinned. The user's switches
+#     joined to the run's lists, a proxy port and network.tlsTerminate are
+#     read from the first tier that sets one, which the run's file cannot
+#     unset, and filesystem.disabled is refused rather than pinned. The user's switches
 #     are not here: run/settings.json sets each false, and Claude Code reads
 #     them from the first tier that sets them, or from the merged settings,
 #     where the --settings file outranks the user's.
@@ -344,11 +345,11 @@ _unattended_weakening_key() {  # file, managed|user
             ["allowAppleEvents", "enableWeakerNetworkIsolation", "enableWeakerNestedSandbox",
              "allowNestedUserNamespaces", "network.httpProxyPort", "network.socksProxyPort",
              "network.allowUnixSockets", "network.allowAllUnixSockets", "network.allowLocalBinding",
-             "network.allowMachLookup", "filesystem.disabled"]
+             "network.allowMachLookup", "network.tlsTerminate", "filesystem.disabled"]
           else
             ["network.allowedDomains", "filesystem.allowWrite", "network.allowUnixSockets",
              "network.allowMachLookup", "network.httpProxyPort", "network.socksProxyPort",
-             "filesystem.disabled"]
+             "network.tlsTerminate", "filesystem.disabled"]
           end
         | first(.[] | (split(".")) as $path | select(($sandbox | getpath($path)) as $v | $v != null and $v != false and $v != []))
         | "sandbox." + .' "$1" 2>/dev/null
