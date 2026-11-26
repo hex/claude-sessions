@@ -3074,6 +3074,42 @@ the check script died before this item" "$(cat "$(_un_checks)/2")" "the item the
     assert_eq "" "$err" "and says nothing" || return 1
 }
 
+# C1 where the round's claim cannot be made, its results folder unwritable:
+# no claim shows the wake handled, so it wakes the session all the same, and
+# the Stop it brings meets the folder: the item with no result is a gap. A
+# claim that is there still means the wake was handled, writable folder or not.
+test_check_wake_that_cannot_claim_its_round_still_wakes() {
+    _un_verifying "c1u" '- `true`' '- `false`' '- the README says hello'
+    local run err rc=0 out dead
+    run=$(_un_run)
+    _un_round 0
+    _un_verdict "PASS $(_un_head)"
+    : > "$(_un_checks)/woke"
+    _deny_writes "$(_un_checks)" || return 77
+    _un_wake_file checks-0123456789abcdef
+    err=$(_un_check_wake checks-0123456789abcdef) || rc=$?
+    _allow_writes "$(_un_checks)"
+    assert_eq "0" "$rc" "a round whose claim is there wakes nobody, though its folder cannot be written" || return 1
+    rm -f "$(_un_checks)/woke"
+    _deny_writes "$(_un_checks)" || return 77
+    _un_wake_file checks-0123456789abcdef
+    rc=0
+    err=$(_un_check_wake checks-0123456789abcdef) || rc=$?
+    assert_eq "2" "$rc" "a round whose claim cannot be made wakes the conversation" || { _allow_writes "$(_un_checks)"; return 1; }
+    assert_eq "cs unattended run: the checks finished; end your turn." "$err" "the wake says the checks finished" || { _allow_writes "$(_un_checks)"; return 1; }
+    assert_not_exists "$CLAUDE_SESSION_META_DIR/local/wake/checks-0123456789abcdef" "the wake file is spent" || { _allow_writes "$(_un_checks)"; return 1; }
+    true &
+    dead=$!
+    wait "$dead"
+    printf '%s\n' "$dead" > "$run/verify/pid"
+    printf '%s\n' "$(( $(date +%s) + 600 ))" > "$run/verify/deadline"
+    out=$(_un_stop "The checks are in.") || { _allow_writes "$(_un_checks)"; return 1; }
+    _allow_writes "$(_un_checks)"
+    assert_eq "running" "$(cat "$run/state")" "the Stop the wake brought fails the round" || return 1
+    assert_eq "1" "$(cat "$run/verify-rounds")" "the failed round is counted" || return 1
+    assert_eq "the Done when check "'`false`'" exited no code at $(_un_head); make it pass" "$(_un_current)" "the item with no result is the gap handed out" || return 1
+}
+
 # C2: a wake whose nonce is not the round's, or that reaches a run no longer
 # verifying, does nothing.
 test_stale_check_wake_does_nothing() {
@@ -4381,6 +4417,7 @@ run_test test_run_verifying_rotates_at_the_mark
 run_test test_run_verifying_third_rotation_parks_the_run
 run_test test_run_rotation_failed_while_verifying_spends_the_line_once
 run_test test_check_wake_fills_what_a_dead_script_left_and_wakes_once
+run_test test_check_wake_that_cannot_claim_its_round_still_wakes
 run_test test_stale_check_wake_does_nothing
 run_test test_late_check_wake_stops_the_script_and_times_out_its_items
 run_test test_late_check_wake_leaves_a_later_rounds_check_run
