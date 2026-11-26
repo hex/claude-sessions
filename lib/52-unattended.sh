@@ -110,6 +110,7 @@ _unattended_add_rails() {  # name
     _unattended_write_excluded "$1" "$state"
     _unattended_refuse_project_settings "$1" "$state"
     _unattended_refuse_env_switches "$1" "$state"
+    _unattended_refuse_bin_switches "$1" "$state"
     _CS_CLAUDE_ARGS+=(--permission-mode bypassPermissions --settings "$run/settings.json" --strict-mcp-config
         --tools "${UNATTENDED_TOOLS[@]}"
         --disallowedTools AskUserQuestion Monitor PowerShell 'mcp__*' --append-system-prompt-file "$HOOKS_DEPLOY_DIR/unattended-policy.md")
@@ -223,6 +224,25 @@ _unattended_refuse_env_switches() {  # name, state
         value=$(printf '%s' "${!var:-}" | tr '[:upper:]' '[:lower:]' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
         case "$value" in
             1|true|yes|on) _unattended_refuse_switch "$1" "$2" "$var" "$var is set in the environment claude starts in" "Unset it" ;;
+        esac
+    done
+}
+
+# Stop the open of session <name>'s run, whose state is <state>, where
+# CLAUDE_CODE_BIN carries --bare or --safe-mode ahead of any --: every
+# launch site puts its words, split as _claude_bin_word splits them, first
+# on claude's command line, where Claude Code reads either ahead of a --.
+_unattended_refuse_bin_switches() {  # name, state
+    local name="$1" state="$2" word glob_was_off=""
+    case $- in *f*) glob_was_off=1 ;; esac
+    set -f
+    # shellcheck disable=SC2086
+    set -- $CLAUDE_CODE_BIN
+    [ -n "$glob_was_off" ] || set +f
+    for word in "$@"; do
+        case "$word" in
+            --) return 0 ;;
+            --bare|--safe-mode) _unattended_refuse_switch "$name" "$state" "$word" "CLAUDE_CODE_BIN carries $word" "Remove it" ;;
         esac
     done
 }
