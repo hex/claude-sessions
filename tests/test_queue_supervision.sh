@@ -4046,6 +4046,38 @@ timed out after 1s" "$(cat "$verify/checks/r1/1")" "the item times out" || retur
     esac
 }
 
+# Without timeout or gtimeout, a check run stopped from outside, as the end
+# of its round stops it, with SIGTERM to its process group, takes an item
+# that ignores SIGTERM with it: the item is killed 10 seconds on, as one past
+# its timeout is.
+test_check_script_stopped_from_outside_kills_an_item_that_ignores_term() {
+    _un_verifying "cx" '- the README says hello'
+    local verify bin tool pid item rc=0 started
+    verify="$(_un_run)/verify"
+    bin="$TEST_TMPDIR/no-timeout"
+    mkdir -p "$verify/checks/r1" "$bin"
+    for tool in bash perl mv sleep; do ln -s "$(command -v "$tool")" "$bin/$tool"; done
+    printf 'abc1234\n' > "$verify/sha"
+    printf '1\03760\037trap "" TERM; echo $$ > %s; sleep 60\n' "$TEST_TMPDIR/item" > "$verify/commands"
+    ( cd -- "$CLAUDE_SESSION_DIR" && PATH="$bin" exec "$bin/perl" -e 'use POSIX qw(setsid); setsid(); exec @ARGV or exit 127' \
+        -- "$bin/bash" "$HOOKS_DIR/unattended-check.sh" "$verify" "$verify/checks/r1" "$TEST_TMPDIR/wake" ) \
+        > /dev/null 2>&1 < /dev/null &
+    pid=$!
+    wait_until test -s "$TEST_TMPDIR/item"
+    item=$(cat "$TEST_TMPDIR/item")
+    kill -TERM -- "-$pid"
+    wait "$pid" || rc=$?
+    assert_eq "143" "$rc" "the check run is stopped" || { kill -KILL -- "-$item" 2>/dev/null; return 1; }
+    started=$SECONDS
+    while [ $((SECONDS - started)) -lt 20 ]; do
+        case "$(ps -o stat= -p "$item" 2>/dev/null)" in ''|Z*) return 0 ;; esac
+        sleep 0.2
+    done
+    kill -KILL -- "-$item" 2>/dev/null
+    echo "  FAIL: the item $item, which ignores SIGTERM, outlived its check run's stop by 20s"
+    return 1
+}
+
 # A run/state that does not read as one of the four states parks the run,
 # with its facts and the mail, as any end does.
 test_run_unreadable_state_reads_as_parked() {
@@ -4224,6 +4256,7 @@ run_test test_run_end_stops_the_rounds_check_run_and_timer
 run_test test_run_round_started_and_ended_in_one_stop_is_silent
 run_test test_check_script_writes_each_result_and_the_wake
 run_test test_check_script_stops_an_items_children_without_timeout
+run_test test_check_script_stopped_from_outside_kills_an_item_that_ignores_term
 run_test test_run_unreadable_state_reads_as_parked
 run_test test_run_end_mail_that_cannot_go_is_sent_at_the_next_stop
 run_test test_run_end_killed_in_its_mail_is_finished_by_the_next_stop
