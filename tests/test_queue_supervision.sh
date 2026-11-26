@@ -3974,6 +3974,42 @@ test_run_fourth_stop_cut_off_in_a_row_gives_the_run_up() {
     assert_eq "" "$(_un_stop_wake)" "and leaves no record of the wakes" || return 1
 }
 
+# The wake of a Stop that did not finish counts itself in stop-wake before it
+# wakes the conversation. One that cannot, stop-wake no longer writable, has
+# spent its wake file and has no timer behind it, so it gives the run up as
+# the wake past the last does: the spawner is mailed, the give-up goes on
+# record in run/given-up and the conversation is woken to write the report.
+# A Stop after that is let through and mails nobody.
+test_run_stop_wake_that_cannot_be_counted_gives_the_run_up() {
+    _un_session "wc"
+    local q="$CLAUDE_SESSION_META_DIR/local" run err later rc=0
+    run=$(_un_run)
+    _un_start "item one" || return 1
+    rm -f "$CS_SESSIONS_ROOT/boss/.cs/local/mail/new"/*.json
+    mkdir "$q/fixed"
+    # stop-wake as a Stop cut off leaves it, its timer gone and its wake written
+    printf '%s\n%s\n0\n' 99999999 0123456789abcdef > "$q/fixed/stop-wake"
+    ln -s "fixed/stop-wake" "$q/stop-wake"
+    _un_wake_file stop-0123456789abcdef
+    _deny_writes "$q/fixed" || return 77
+    err=$(_un_stop_wake_event stop-0123456789abcdef) || rc=$?
+    later=$(_un_stop "Wrote the report." . stop-after-cut.json) || { _allow_writes "$q/fixed"; return 1; }
+    _allow_writes "$q/fixed"
+    assert_eq "2" "$rc" "a wake that cannot be counted wakes the conversation" || return 1
+    assert_eq "cs unattended run: cs could not count the wake that brings an unfinished Stop back, as $q/stop-wake cannot be written, so the run stops where it stands: its state still reads running, and cs wrote no facts. cs mailed boss. Write $q/unattended/notes/report.md now: what is done, what is left, and that $q/stop-wake could not be written. Then end your turn." \
+        "$err" "and gives the run up, saying why" || return 1
+    assert_eq "unattended run boss@wc stopped where it stands: cs could not count the wake that brings an unfinished Stop back, as $q/stop-wake cannot be written. Its state still reads running, and cs wrote no facts." \
+        "$(_un_mail_body)" "the mail says why" || return 1
+    assert_file_exists "$run/given-up" "the give-up is on record" || return 1
+    assert_eq "approve" "$(printf '%s' "$later" | jq -r '.decision')" "a Stop after the give-up is let through" || return 1
+    assert_eq "cs unattended run: could not write $q/stop-wake, so the run stops here with nothing handed out" \
+        "$(printf '%s' "$later" | jq -r '.systemMessage')" "saying which file" || return 1
+    assert_eq "1" "$(_un_mail_count)" "boss is mailed once" || return 1
+    assert_eq "0" "$(_un_stop_timers)" "no timer is left" || return 1
+    assert_eq "running" "$(cat "$run/state")" "the state is as it was" || return 1
+    assert_file_exists "$q/spawned-by" "spawned-by stays" || return 1
+}
+
 # The give-up's mail is bounded: with a cs that does not return, the wake of
 # a Stop cut off once the wakes are spent still ends inside the FileChanged hook's 10 seconds,
 # the give-up on record and the conversation woken, told the mail did not go.
@@ -4636,6 +4672,7 @@ run_test test_run_end_cut_off_at_the_reports_ask_asks_again
 run_test test_run_stop_cut_off_leaves_a_wake_that_brings_the_next_stop
 run_test test_run_stop_cut_off_after_its_answer_leaves_its_wake
 run_test test_run_fourth_stop_cut_off_in_a_row_gives_the_run_up
+run_test test_run_stop_wake_that_cannot_be_counted_gives_the_run_up
 run_test test_run_give_up_goes_on_past_a_mail_that_hangs
 run_test test_run_processes_a_stop_starts_outlive_its_tree_kill
 run_test test_run_stop_its_own_wake_brought_is_no_stall
