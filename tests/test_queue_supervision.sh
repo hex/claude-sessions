@@ -4421,6 +4421,55 @@ test_run_notes_linked_out_of_the_session_parks_the_run() {
     done
 }
 
+# A queue folder made a link out of the session is not the run's, and the
+# Stop of a going run that finds it so takes no table: it parks the run from
+# the run's folder, naming the folder, as the end does. Nothing outside the
+# session changes, a check run still going is stopped, facts.md says the
+# queue was not read, the spawner is mailed once and one block asks for the
+# report; the Stop after it is any session's.
+test_run_queue_linked_out_of_the_session_parks_the_run() {
+    local leg q run outside before why out later rc
+    for leg in running verifying; do
+        if [ "$leg" = running ]; then
+            _un_session "ql-r"
+            _un_start "item one" "item two" || return 1
+        else
+            _un_verifying "ql-v" '- `sleep 20`' '- the README says hello'
+            _un_round
+            _un_check_run "sleep 20" 20
+        fi
+        q="$CLAUDE_SESSION_META_DIR/local"
+        run=$(_un_run)
+        rm -f "$CS_SESSIONS_ROOT/boss/.cs/local/mail/new"/*.json
+        outside="$TEST_TMPDIR/outside-queue-$leg"
+        mv "$q/queue" "$outside"
+        printf 'theirs\n' > "$outside/9999999999-theirs"
+        ln -s "$outside" "$q/queue"
+        before=$(_un_folder_sum "$outside")
+        why="$q/queue leads out of the session, and cs writes and removes nothing there"
+        out=$(_un_stop "Working on it." 2>/dev/null) || return 1
+        later=$(_un_stop "Wrote the report." 2>/dev/null) || return 1
+        assert_eq "$before" "$(_un_folder_sum "$outside")" "$leg: nothing outside the session changes" || return 1
+        assert_eq "parked" "$(cat "$run/state")" "$leg: the run parks" || return 1
+        assert_eq "cs unattended run: the run is parked: $why. cs wrote its facts to $run/facts.md and mailed boss. Write $q/unattended/notes/report.md now: the decisions that cannot be undone, each parked item with the one action that unblocks it, and what is left. Then end your turn." \
+            "$(printf '%s' "$out" | jq -r '.reason')" "$leg: one block names the folder and asks for the report" || return 1
+        assert_eq "unattended run $CLAUDE_SESSION_NAME is parked: $why. Facts: $run/facts.md. Report: $q/unattended/notes/report.md." \
+            "$(_un_mail_body)" "$leg: the mail says why" || return 1
+        assert_eq "1" "$(_un_mail_count)" "$leg: boss is mailed once, the Stop after included" || return 1
+        assert_eq "Outcome: parked, $why." "$(sed -n 3p "$run/facts.md")" "$leg: facts.md gives the outcome" || return 1
+        assert_eq "1" "$(grep -cxF -- "- the queue was not read: $q/queue leads out of the session" "$run/facts.md")" "$leg: and says the queue was not read" || return 1
+        assert_eq "$why" "$(jq -r 'select(.event == "unattended_finished") | .reason' "$q/notifications.jsonl")" "$leg: the end is in the inbox once" || return 1
+        assert_eq "idle" "$(cat "$q/queue.state")" "$leg: the queue is recorded idle" || return 1
+        assert_not_exists "$q/spawned-by" "$leg: spawned-by went with the mail" || return 1
+        assert_eq "" "$later" "$leg: the Stop after it is let through with nothing said" || return 1
+        if [ "$leg" = verifying ]; then
+            rc=0
+            wait "$UN_CHECK_PID" || rc=$?
+            assert_eq "143" "$rc" "$leg: the round's check run is stopped" || return 1
+        fi
+    done
+}
+
 _un_process_gone() {  # pid
     ! kill -0 "$1" 2>/dev/null
 }
@@ -4659,6 +4708,7 @@ run_test test_check_script_stops_an_items_children_without_timeout
 run_test test_check_script_stopped_from_outside_kills_an_item_that_ignores_term
 run_test test_run_check_run_killed_outright_has_its_item_stopped
 run_test test_run_notes_linked_out_of_the_session_parks_the_run
+run_test test_run_queue_linked_out_of_the_session_parks_the_run
 run_test test_run_wake_names_linked_out_of_the_session_are_not_written_through
 run_test test_run_unreadable_state_reads_as_parked
 run_test test_run_end_mail_that_cannot_go_is_sent_at_the_next_stop
