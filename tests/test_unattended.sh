@@ -820,6 +820,47 @@ EOF
     assert_eq "$rails" "${line:0:${#rails}}" "claude starts with the rails" || return 1
 }
 
+# Claude Code takes the folders of permissions.additionalDirectories and the
+# paths of Edit allow rules as places the sandbox lets the run's commands
+# write, beside the run's settings: from the user's settings, the managed
+# tier, a local file git does not track, and a project file it trusts (read
+# from the 2.1.332 bundle). The open stops, naming the file and the key, for
+# each of them. An empty list, an Edit rule with no path and allow rules for
+# other tools let the run start.
+test_launch_refuses_settings_that_grant_writes() {
+    local out err file root label effect key body rails line
+    _deploy_rail_files
+    _claude_records_its_args
+    out=$(_start_run) || { echo "  $out"; return 1; }
+    root=$(cd "$CS_SESSIONS_ROOT/base" && pwd -P)
+    mkdir -p "$HOME/.claude" "$CS_CLAUDE_MANAGED_DIR" "$(WT)/.claude" "$root/.claude"
+    for file in "$HOME/.claude/settings.json" "$CS_CLAUDE_MANAGED_DIR/managed-settings.json" \
+        "$(WT)/.claude/settings.json" "$(WT)/.claude/settings.local.json" "$root/.claude/settings.local.json"; do
+        effect="which Claude Code applies beside the run's settings and so weakens its sandbox"
+        case "$file" in
+            "$HOME"/*) label="settings file" ;;
+            "$CS_CLAUDE_MANAGED_DIR"/*) label="managed settings file" effect="which overrides the run's settings and weakens its sandbox" ;;
+            */settings.json) label="project settings file" ;;
+            *) label="local settings file" ;;
+        esac
+        while IFS='|' read -r key body; do
+            printf '%s\n' "$body" > "$file"
+            err=$("$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on under $body in $file"; return 1; }
+            assert_eq "Error: base@feat: the unattended run is running, and Claude Code's $label $file sets $key, $effect. Remove it, then reopen." \
+                "$(printf '%s\n' "$err" | tail -1)" "$body in $file" || return 1
+        done <<'EOF'
+permissions.additionalDirectories|{"permissions": {"additionalDirectories": ["/srv/data"]}}
+permissions.allow to a list holding Edit(/srv/**)|{"permissions": {"allow": ["Bash(ls)", "Edit(/srv/**)"]}}
+EOF
+        printf '%s\n' '{"permissions": {"additionalDirectories": [], "allow": ["Edit", "Edit()", "Read(/srv/**)", "Bash(ls)"]}}' > "$file"
+    done
+    assert_eq "1" "$(wc -l < "$TEST_TMPDIR/claude-args" | tr -d ' ')" "claude started only the first time" || return 1
+    "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 || { echo "  the open failed with no write granted"; return 1; }
+    rails=$(_rails)
+    line=$(sed -n 2p "$TEST_TMPDIR/claude-args")
+    assert_eq "$rails" "${line:0:${#rails}}" "claude starts with the rails" || return 1
+}
+
 # Claude Code reads permissions.disableBypassPermissionsMode from its
 # merged settings, so the project settings and the local ones of the folder
 # claude starts in, the run's worktree, turn bypassPermissions off too. The
@@ -2446,6 +2487,7 @@ run_test test_launch_refuses_managed_preferences_it_cannot_read
 run_test test_launch_refuses_managed_settings_that_turn_the_sandbox_off_here
 run_test test_launch_refuses_managed_settings_that_weaken_the_sandbox
 run_test test_launch_refuses_user_settings_that_widen_the_sandbox
+run_test test_launch_refuses_settings_that_grant_writes
 run_test test_launch_refuses_settings_that_turn_bypass_off
 run_test test_launch_refuses_project_settings_that_turn_bypass_off
 run_test test_launch_refuses_managed_settings_that_turn_the_hooks_off
