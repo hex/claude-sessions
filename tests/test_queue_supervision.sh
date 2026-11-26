@@ -2252,13 +2252,16 @@ _un_verifying() {  # feature, [done-when lines...]
 
 _un_head() { _un_git rev-parse HEAD; }
 
+# The results folder of the round _un_round leaves, named by its nonce.
+_un_checks() { printf '%s' "$(_un_run)/verify/checks/0123456789abcdef"; }
+
 # A round at HEAD as the hook leaves it once the verifier was asked: its
 # sha, its nonce, the brief's command items, the verifier asked at HEAD, and
 # one result per given exit code for the command items, in order.
 _un_round() {  # exit codes...
     local verify rc n=0
     verify="$(_un_run)/verify"
-    mkdir -p "$verify/checks"
+    mkdir -p "$(_un_checks)"
     _un_head > "$verify/sha"
     awk '/^- `[^`]+`$/ { n++; printf "%d\0371800\037%s\n", n, substr($0, 4, length($0) - 4) }' \
         "$(_un_run)/brief.md" > "$verify/commands"
@@ -2266,7 +2269,7 @@ _un_round() {  # exit codes...
     _un_head > "$verify/verifier-asked"
     for rc in "$@"; do
         n=$((n + 1))
-        printf '%s\n%s\n\n' "$(_un_head)" "$rc" > "$verify/checks/$n"
+        printf '%s\n%s\n\n' "$(_un_head)" "$rc" > "$(_un_checks)/$n"
     done
 }
 
@@ -2511,10 +2514,10 @@ test_check_wake_fills_what_a_dead_script_left_and_wakes_once() {
     assert_eq "2" "$rc" "the wake wakes the conversation" || return 1
     assert_eq "cs unattended run: the checks finished; end your turn." "$err" "the wake says the checks finished" || return 1
     assert_eq "$(_un_head)
-0" "$(cat "$run/verify/checks/1")" "the result the script wrote stays" || return 1
+0" "$(cat "$(_un_checks)/1")" "the result the script wrote stays" || return 1
     assert_eq "$(_un_head)
 
-the check script died before this item" "$(cat "$run/verify/checks/2")" "the item the script left fails" || return 1
+the check script died before this item" "$(cat "$(_un_checks)/2")" "the item the script left fails" || return 1
     assert_not_exists "$CLAUDE_SESSION_META_DIR/local/wake/checks-0123456789abcdef" "the wake file is spent" || return 1
     _un_wake_file checks-0123456789abcdef-late
     rc=0
@@ -2534,13 +2537,13 @@ test_stale_check_wake_does_nothing() {
     err=$(_un_check_wake checks-fedcba9876543210) || rc=$?
     assert_eq "0" "$rc" "a stale nonce wakes nobody" || return 1
     assert_eq "" "$err" "and says nothing" || return 1
-    assert_not_exists "$run/verify/checks/1" "and writes no result" || return 1
+    assert_not_exists "$(_un_checks)/1" "and writes no result" || return 1
     printf 'running\n' > "$run/state"
     _un_wake_file checks-0123456789abcdef
     rc=0
     err=$(_un_check_wake checks-0123456789abcdef) || rc=$?
     assert_eq "0" "$rc" "a run no longer verifying is not woken" || return 1
-    assert_not_exists "$run/verify/checks/1" "and gets no result" || return 1
+    assert_not_exists "$(_un_checks)/1" "and gets no result" || return 1
 }
 
 # C1 on the late wake: the check run still going is stopped, its process
@@ -2553,7 +2556,7 @@ test_late_check_wake_stops_the_script_and_times_out_its_items() {
     printf '2\03720\037sleep 20\n' > "$run/verify/commands"
     mkdir -p "$CLAUDE_SESSION_META_DIR/local/wake"
     ( cd "$CLAUDE_SESSION_DIR" && exec perl -e 'use POSIX qw(setsid); setsid(); exec @ARGV or exit 127' \
-        -- bash "$HOOKS_DIR/unattended-check.sh" "$run/verify" "$CLAUDE_SESSION_META_DIR/local/wake/checks-0123456789abcdef" ) \
+        -- bash "$HOOKS_DIR/unattended-check.sh" "$run/verify" "$(_un_checks)" "$CLAUDE_SESSION_META_DIR/local/wake/checks-0123456789abcdef" ) \
         > /dev/null 2>&1 < /dev/null &
     pid=$!
     printf '%s\n' "$pid" > "$run/verify/pid"
@@ -2567,7 +2570,7 @@ test_late_check_wake_stops_the_script_and_times_out_its_items() {
     [ $((SECONDS - started)) -lt 10 ] || { echo "  FAIL: the check run outlived its stop by $((SECONDS - started))s, its command with it"; return 1; }
     assert_eq "$(_un_head)
 
-timed out" "$(cat "$run/verify/checks/2")" "the item it left has timed out" || return 1
+timed out" "$(cat "$(_un_checks)/2")" "the item it left has timed out" || return 1
 }
 
 
@@ -2579,18 +2582,18 @@ test_check_script_writes_each_result_and_the_wake() {
     run=$(_un_run)
     verify="$run/verify"
     wake="$CLAUDE_SESSION_META_DIR/local/wake/checks-0123456789abcdef"
-    mkdir -p "$verify/checks" "$CLAUDE_SESSION_META_DIR/local/wake"
+    mkdir -p "$verify/checks/r1" "$CLAUDE_SESSION_META_DIR/local/wake"
     printf 'abc1234\n' > "$verify/sha"
     printf '1\0375\037true\n2\0375\037exit 3\n3\0375\037cat README.md\n4\0371\037sleep 5\n' > "$verify/commands"
-    ( cd "$CLAUDE_SESSION_DIR" && bash "$HOOKS_DIR/unattended-check.sh" "$verify" "$wake" ) || return 1
+    ( cd "$CLAUDE_SESSION_DIR" && bash "$HOOKS_DIR/unattended-check.sh" "$verify" "$verify/checks/r1" "$wake" ) || return 1
     assert_eq "abc1234
-0" "$(cat "$verify/checks/1")" "a passing item exits 0" || return 1
+0" "$(cat "$verify/checks/r1/1")" "a passing item exits 0" || return 1
     assert_eq "abc1234
-3" "$(cat "$verify/checks/2")" "a failing item keeps its exit code" || return 1
-    assert_eq "hello" "$(cat "$verify/checks/3.log")" "an item runs in the worktree, its output kept" || return 1
+3" "$(cat "$verify/checks/r1/2")" "a failing item keeps its exit code" || return 1
+    assert_eq "hello" "$(cat "$verify/checks/r1/3.log")" "an item runs in the worktree, its output kept" || return 1
     assert_eq "abc1234
 124
-timed out after 1s" "$(cat "$verify/checks/4")" "an item past its timeout is stopped" || return 1
+timed out after 1s" "$(cat "$verify/checks/r1/4")" "an item past its timeout is stopped" || return 1
     assert_file_exists "$wake" "the wake file is written" || return 1
 }
 

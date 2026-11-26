@@ -2,15 +2,16 @@
 # ABOUTME: Runs an unattended run's Done when command items for one verify round, each under a timeout,
 # ABOUTME: writing one result per item and, last, the round's wake file; started detached by stop-blocks.sh.
 #
-# usage: unattended-check.sh <verify dir> <wake file>
+# usage: unattended-check.sh <verify dir> <results dir> <wake file>
 #
 # <verify dir> is the run's run/verify/: commands holds the items, one per
 # line, as the item's number, its timeout in seconds and the command, split
-# by the unit separator; sha the HEAD the round checks. Each command runs with
+# by the unit separator; sha the HEAD the round checks. <results dir> is the
+# round's own folder, run/verify/checks/<nonce>/. Each command runs with
 # bash -c from the working directory the hook started this in, the session's
 # worktree, under gtimeout, timeout, or perl's alarm when neither is there,
-# outside the sandbox. Its output goes to checks/<n>.log and its result to
-# checks/<n>: the sha, the exit code and, when the timeout ended it, "timed
+# outside the sandbox. Its output goes to <results dir>/<n>.log and its
+# result to <results dir>/<n>: the sha, the exit code and, when the timeout ended it, "timed
 # out after <secs>s", one per line, renamed into place. The wake file is
 # written from the EXIT trap, so a run cut short by a signal it can catch
 # still wakes the session; one killed outright writes nothing, and the
@@ -18,7 +19,8 @@
 set -u
 
 VERIFY="$1"
-WAKE="$2"
+RESULTS="$2"
+WAKE="$3"
 # GNU timeout puts itself in a process group of its own, so a signal to this
 # script's group misses it: the traps pass the signal on to the item running,
 # which timeout hands to its command. The item runs in the background and is
@@ -58,9 +60,9 @@ while IFS=$'\037' read -r n secs cmd; do
     case "$n" in ''|*[!0-9]*) continue ;; esac
     case "$secs" in ''|*[!0-9]*) secs=1800 ;; esac
     rc=0
-    run_for "$secs" "$cmd" > "$VERIFY/checks/$n.log" 2>&1 < /dev/null || rc=$?
+    run_for "$secs" "$cmd" > "$RESULTS/$n.log" 2>&1 < /dev/null || rc=$?
     why=""
     [ "$rc" -ne 124 ] || why="timed out after ${secs}s"
-    printf '%s\n%s\n%s\n' "$SHA" "$rc" "$why" > "$VERIFY/checks/$n.tmp" \
-        && mv "$VERIFY/checks/$n.tmp" "$VERIFY/checks/$n"
+    printf '%s\n%s\n%s\n' "$SHA" "$rc" "$why" > "$RESULTS/$n.tmp" \
+        && mv "$RESULTS/$n.tmp" "$RESULTS/$n"
 done < "$VERIFY/commands"

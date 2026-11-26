@@ -429,10 +429,12 @@ QFAIL_HINT="If you cannot complete a task, put a line reading exactly $QFAIL_LIN
 #     pid             the check run's process, the leader of its process group
 #     commands        the command items: number, timeout in seconds and command,
 #                     split by the unit separator, which unattended-check.sh runs
-#     checks/<n>      command item n's result, written by unattended-check.sh or,
-#                     for an item it left, by the wake: the sha, the exit code
-#                     and why it failed without one, one per line; <n>.log holds
-#                     its output
+#     checks/<nonce>/ the results of the round of that nonce, so a check run or
+#                     a wake of an earlier round, still writing, never touches
+#                     this round's; <n> is command item n's, written by
+#                     unattended-check.sh or, for an item it left, by the wake:
+#                     the sha, the exit code and why it failed without one, one
+#                     per line; <n>.log holds its output
 #     verifier-asked  the HEAD the verifier was asked to verify
 #     blocks          "commit first" and "dispatch the verifier" blocks since the
 #                     run last moved to verifying
@@ -459,6 +461,8 @@ QDONE_HINT=""
 # but one of the four states reads as unreadable, which parks the run.
 RUN_DIR="${CS_SESSIONS_ROOT:-${HOME:-/nonexistent}/.claude-sessions}/.unattended/${CLAUDE_SESSION_NAME:-}"
 RUN_VERIFY="$RUN_DIR/verify"
+RUN_NONCE=""
+RUN_CHECKS=""
 RUN_STATE=""
 if [ -n "${CLAUDE_SESSION_NAME:-}" ] && { [ -e "$RUN_DIR/state" ] || [ -L "$RUN_DIR/state" ]; }; then
     RUN_STATE=unreadable
@@ -778,9 +782,9 @@ if [ "$HOOK_EVENT" = "FileChanged" ] && [ "${FC_PATH%/wake/checks-*}" != "$FC_PA
         while IFS=$'\037' read -r _n _secs _cmd; do
             case "$_n" in ''|*[!0-9]*) continue ;; esac
             _check_sha=""
-            [ ! -f "$RUN_VERIFY/checks/$_n" ] || IFS= read -r _check_sha < "$RUN_VERIFY/checks/$_n" || true
-            if [ "$_check_sha" != "$_round_sha" ]; then
-                cs_write_atomic "$RUN_VERIFY/checks/$_n" printf '%s\n%s\n%s\n' "$_round_sha" "" "$_check_why" || true
+            [ ! -f "$RUN_VERIFY/checks/$_check_nonce/$_n" ] || IFS= read -r _check_sha < "$RUN_VERIFY/checks/$_check_nonce/$_n" || true
+            if [ "$_check_sha" != "$_round_sha" ] && [ -d "$RUN_VERIFY/checks/$_check_nonce" ]; then
+                cs_write_atomic "$RUN_VERIFY/checks/$_check_nonce/$_n" printf '%s\n%s\n%s\n' "$_round_sha" "" "$_check_why" || true
             fi
         done < "$RUN_VERIFY/commands"
     fi
@@ -1516,6 +1520,7 @@ _run_done_items() {
 # The facts report: what the run's own files say, for _run_end to write.
 _run_facts() {  # outcome, why
     local start head kind secs text n=0 result sha rc why verdict="" task id state
+    _run_round_load
     start=$(tr -d '[:space:]' < "$RUN_DIR/start-sha" 2>/dev/null || true)
     head=$(git -C "$SESSION_DIR" rev-parse -q --verify HEAD 2>/dev/null || true)
     [ ! -f "$RUN_NOTES/verdict" ] || IFS= read -r verdict < "$RUN_NOTES/verdict" || true
@@ -1532,9 +1537,9 @@ _run_facts() {  # outcome, why
         [ -n "$kind" ] || continue
         if [ "$kind" = command ]; then
             n=$((n + 1))
-            result="$RUN_DIR/verify/checks/$n"
+            result="$RUN_CHECKS/$n"
             sha=""; rc=""; why=""
-            [ ! -f "$result" ] || { IFS= read -r sha; IFS= read -r rc; IFS= read -r why; } < "$result" 2>/dev/null || true
+            [ -z "$RUN_CHECKS" ] || [ ! -f "$result" ] || { IFS= read -r sha; IFS= read -r rc; IFS= read -r why; } < "$result" 2>/dev/null || true
             if [ -n "$why" ]; then
                 printf -- '- command \140%s\140: %s at %s\n' "$text" "$why" "$sha"
             elif [ -n "$sha" ]; then
@@ -1716,17 +1721,26 @@ $(_run_done_items)
 EOF
 }
 
-# Read command item <n>'s result into CHECK_SHA, CHECK_RC and CHECK_WHY,
-# each empty when the result is not there.
-_run_check_read() {  # n
-    CHECK_SHA=""; CHECK_RC=""; CHECK_WHY=""
-    [ -f "$RUN_VERIFY/checks/$1" ] || return 0
-    { IFS= read -r CHECK_SHA; IFS= read -r CHECK_RC; IFS= read -r CHECK_WHY; } < "$RUN_VERIFY/checks/$1" 2>/dev/null || true
+# The round on record: its nonce in RUN_NONCE and the folder of its results
+# in RUN_CHECKS, both empty when no round has a nonce.
+_run_round_load() {
+    RUN_NONCE=""
+    [ ! -f "$RUN_VERIFY/nonce" ] || IFS= read -r RUN_NONCE < "$RUN_VERIFY/nonce" || true
+    case "$RUN_NONCE" in ''|*[!0-9a-f]*) RUN_NONCE=""; RUN_CHECKS="" ;; *) RUN_CHECKS="$RUN_VERIFY/checks/$RUN_NONCE" ;; esac
 }
 
-# Write command item <n>'s result, as unattended-check.sh does.
+# Read command item <n>'s result in the round on record into CHECK_SHA,
+# CHECK_RC and CHECK_WHY, each empty when the result is not there.
+_run_check_read() {  # n
+    CHECK_SHA=""; CHECK_RC=""; CHECK_WHY=""
+    [ -n "$RUN_CHECKS" ] && [ -f "$RUN_CHECKS/$1" ] || return 0
+    { IFS= read -r CHECK_SHA; IFS= read -r CHECK_RC; IFS= read -r CHECK_WHY; } < "$RUN_CHECKS/$1" 2>/dev/null || true
+}
+
+# Write command item <n>'s result in the round on record, as
+# unattended-check.sh does.
 _run_check_write() {  # n, sha, exit code, why
-    cs_write_atomic "$RUN_VERIFY/checks/$1" printf '%s\n%s\n%s\n' "$2" "$3" "$4"
+    cs_write_atomic "$RUN_CHECKS/$1" printf '%s\n%s\n%s\n' "$2" "$3" "$4"
 }
 
 # True while a command item has no result at <head>: the check run is not over.
@@ -1776,6 +1790,8 @@ _run_round_start() {  # head
     mkdir -p "$RUN_VERIFY/checks" 2>/dev/null || true
     nonce=$(_new_nonce)
     _run_set verify/nonce "$nonce"
+    _run_round_load
+    mkdir -p "$RUN_CHECKS" 2>/dev/null || true
     cs_write_atomic "$RUN_VERIFY/commands" _run_commands || _run_set verify/commands ""
     _run_set verify/sha "$1"
     [ -s "$RUN_VERIFY/commands" ] || return 0
@@ -1785,7 +1801,7 @@ _run_round_start() {  # head
     hook_dir=$(cd -- "$_cs_hook_dir" 2>/dev/null && pwd -P) || hook_dir=""
     if [ -n "$hook_dir" ] && [ -f "$hook_dir/unattended-check.sh" ] && cs_mkdir_inside "$QDIR/wake"; then
         ( cd -- "$SESSION_DIR" && exec perl -e 'use POSIX qw(setsid); setsid(); exec @ARGV or exit 127' \
-            -- bash "$hook_dir/unattended-check.sh" "$RUN_VERIFY" "$QDIR/wake/checks-$nonce" ) \
+            -- bash "$hook_dir/unattended-check.sh" "$RUN_VERIFY" "$RUN_CHECKS" "$QDIR/wake/checks-$nonce" ) \
             > /dev/null 2>&1 < /dev/null &
         _run_set verify/pid "$!"
         perl -e 'use POSIX qw(setsid); setsid(); sleep $ARGV[0]; open(my $wake, ">", $ARGV[1]) or exit 1; close $wake' \
@@ -1883,6 +1899,7 @@ EOF
 # The `Stop while verifying` table, top to bottom.
 _run_verifying() {
     local trip head word
+    _run_round_load
     # V0: the five-hour window
     if trip=$(_five_hour_check); then
         set -- $trip
