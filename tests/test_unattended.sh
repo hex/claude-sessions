@@ -809,6 +809,44 @@ EOF
     assert_eq "$rails" "${line:0:${#rails}}" "claude starts with the rails" || return 1
 }
 
+# Claude Code reads permissions.disableBypassPermissionsMode from its
+# merged settings, so the project settings and the local ones of the folder
+# claude starts in, the run's worktree, turn bypassPermissions off too. The
+# local file lives in the worktree or, where Claude Code keeps it at the
+# repository's root, in the base checkout: the open stops, naming the file,
+# for each of the three, and for a project file that is not JSON. Any other
+# value lets the run start.
+test_launch_refuses_project_settings_that_turn_bypass_off() {
+    local out err file root label rails line
+    _deploy_rail_files
+    _claude_records_its_args
+    out=$(_start_run) || { echo "  $out"; return 1; }
+    root=$(cd "$CS_SESSIONS_ROOT/base" && pwd -P)
+    mkdir -p "$(WT)/.claude" "$root/.claude"
+    for file in "$(WT)/.claude/settings.json" "$(WT)/.claude/settings.local.json" "$root/.claude/settings.local.json"; do
+        label="local settings file"
+        [ "${file##*/}" != settings.json ] || label="project settings file"
+        printf '%s\n' '{"permissions": {"disableBypassPermissionsMode": "disable"}}' > "$file"
+        err=$("$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on under $file"; return 1; }
+        assert_eq "Error: base@feat: the unattended run is running, and Claude Code's $label $file sets permissions.disableBypassPermissionsMode to disable, which turns off the bypassPermissions mode the run needs to work with nobody there. Remove it, or run the task attended, then reopen." \
+            "$(printf '%s\n' "$err" | tail -1)" "$file" || return 1
+        rm "$file"
+    done
+    file="$(WT)/.claude/settings.json"
+    printf '%s\n' '{"permissions": ' > "$file"
+    err=$("$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on under a project file that is not JSON"; return 1; }
+    assert_eq "Error: base@feat: the unattended run is running, and Claude Code's project settings file $file is not JSON cs can read, so cs cannot tell whether it turns off the bypassPermissions mode the run needs. Fix the file, then reopen." \
+        "$(printf '%s\n' "$err" | tail -1)" "a project file that is not JSON" || return 1
+    assert_eq "1" "$(wc -l < "$TEST_TMPDIR/claude-args" | tr -d ' ')" "claude started only the first time" || return 1
+    for file in "$(WT)/.claude/settings.json" "$(WT)/.claude/settings.local.json" "$root/.claude/settings.local.json"; do
+        printf '%s\n' '{"permissions": {"disableBypassPermissionsMode": "allow"}}' > "$file"
+    done
+    "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 || { echo "  the open failed with bypass mode left on"; return 1; }
+    rails=$(_rails)
+    line=$(sed -n 2p "$TEST_TMPDIR/claude-args")
+    assert_eq "$rails" "${line:0:${#rails}}" "claude starts with the rails" || return 1
+}
+
 # The guard is the run's one gate on a wh call, which leaves the sandbox,
 # and it runs from the hooks of the --settings file. A managed tier that
 # sets disableAllHooks or allowManagedHooksOnly to true, or
@@ -2314,6 +2352,7 @@ run_test test_launch_refuses_managed_settings_that_turn_the_sandbox_off_here
 run_test test_launch_refuses_managed_settings_that_weaken_the_sandbox
 run_test test_launch_refuses_user_settings_that_widen_the_sandbox
 run_test test_launch_refuses_settings_that_turn_bypass_off
+run_test test_launch_refuses_project_settings_that_turn_bypass_off
 run_test test_launch_refuses_managed_settings_that_turn_the_hooks_off
 run_test test_every_start_of_a_going_run_carries_the_rails
 run_test test_a_fresh_start_keeps_the_rails_whatever_the_local_state_names
