@@ -1462,21 +1462,21 @@ _run_item_reset() {
 }
 
 # Take the current item out of the queue, by the rename the drain pops with,
-# and print its text; nothing when it is gone.
+# and print its text; return 1 when it is gone.
 _run_take_current() {
     local popped="$QDIR/queue.popping.$$"
-    [ -n "$QCUR" ] && [ -f "$QUEUE/$QCUR" ] || return 0
-    mv "$QUEUE/$QCUR" "$popped" 2>/dev/null || return 0
+    [ -n "$QCUR" ] && [ -f "$QUEUE/$QCUR" ] || return 1
+    mv "$QUEUE/$QCUR" "$popped" 2>/dev/null || return 1
     cat "$popped" 2>/dev/null || true
     rm -f "$popped"
 }
 
 # U2: park the current item. It leaves the queue, goes into run/items and
 # notes/parked.md with the reason, and is logged; the run goes on with the
-# next item.
+# next item. An item already gone is recorded nowhere.
 _run_park_item() {  # reason
     local text
-    text=$(_run_take_current)
+    text=$(_run_take_current) || { _run_item_reset; return 0; }
     cs_append_inside "$RUN_DIR/items" printf 'parked\t%s\n' "$text" || true
     { cs_mkdir_inside "$RUN_NOTES" \
         && cs_append_inside "$RUN_NOTES/parked.md" printf -- '- %s\n  Parked by the run: %s.\n' "$text" "$1"; } || true
@@ -1485,10 +1485,11 @@ _run_park_item() {  # reason
     _run_item_reset
 }
 
-# U7: pop the current item and log it done, as the drain's D4 does.
+# U7: pop the current item and log it done, as the drain's D4 does. An item
+# already gone is logged nowhere.
 _run_pop() {
     local text
-    text=$(_run_take_current)
+    text=$(_run_take_current) || { _run_item_reset; return 0; }
     cs_append_inside "$QDIR/queue.done" printf '%s\n' "$text" || true
     cs_append_inside "$RUN_DIR/items" printf 'done\t%s\n' "$text" || true
     _inbox_append --arg ts "$(date +%s)" --arg task "$text" \
