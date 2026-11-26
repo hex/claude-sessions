@@ -3759,6 +3759,58 @@ test_run_rotation_deadline_wakes_the_run() {
     assert_not_exists "$q/rotation" "the rotation is over" || return 1
 }
 
+# The end of the run takes back the deadline timers of its rotations: one
+# still going when the run ends would write its wake into a finished run. Its
+# wake file goes with it.
+test_run_end_stops_its_rotations_deadline_timers() {
+    _un_session "rte"
+    local q="$CLAUDE_SESSION_META_DIR/local" run nonce timers
+    run=$(_un_run)
+    _un_start "item one" "item two" || return 1
+    printf '90\n' > "$q/context-pct"
+    _un_stop > /dev/null || return 1
+    _rot_handoff "$CLAUDE_SESSION_DIR/.cs/handoffs" "$q/pending-handoff"
+    CS_ROTATE_DEADLINE=30 _un_stop > /dev/null || return 1
+    nonce=$(_rot_line 2)
+    assert_eq "1" "$(printf '%s' "$nonce" | grep -cE '^[0-9a-f]{16}$')" "fixture: the rotation passed and has its deadline's nonce" || return 1
+    assert_eq "1" "$(_rot_timers "$nonce")" "fixture: its deadline timer runs" || return 1
+    # The /clear came: the fresh conversation's first Stop ends the rotation,
+    # and past the five-hour window the run.
+    _rot_cleared "$CLAUDE_SESSION_DIR/.cs/handoffs" "$q/pending-handoff"
+    : > "$q/wake/rotation-$nonce"
+    _un_five_hour 90
+    _un_stop "Back." ".session_id = \"$ROT_B\"" > /dev/null || return 1
+    timers=$(_rot_timers "$nonce")
+    pkill -f "wake/rotation-$nonce" 2>/dev/null
+    assert_eq "parked" "$(cat "$run/state")" "fixture: the run ended" || return 1
+    assert_eq "0" "$timers" "the end stops the rotation's deadline timer" || return 1
+    assert_not_exists "$q/wake/rotation-$nonce" "and removes its wake" || return 1
+    assert_not_exists "$run/rotation-timers" "and the timers' record" || return 1
+
+    # An end that finds the rotation still under way ends it too, as its
+    # deadline would have: the handoff is disarmed and cs.forced released, so
+    # no /clear takes an ended run to a fresh conversation.
+    _un_session "rtu"
+    q="$CLAUDE_SESSION_META_DIR/local"
+    run=$(_un_run)
+    _un_start "item one" "item two" || return 1
+    printf '90\n' > "$q/context-pct"
+    _un_stop > /dev/null || return 1
+    _rot_handoff "$CLAUDE_SESSION_DIR/.cs/handoffs" "$q/pending-handoff"
+    CS_ROTATE_DEADLINE=30 _un_stop > /dev/null || return 1
+    nonce=$(_rot_line 2)
+    assert_eq "1" "$(printf '%s' "$nonce" | grep -cE '^[0-9a-f]{16}$')" "fixture: the rotation passed and has its deadline's nonce" || return 1
+    printf '%s\n' parked "the run was stopped" > "$run/end"
+    _un_stop "Back." > /dev/null || return 1
+    timers=$(_rot_timers "$nonce")
+    pkill -f "wake/rotation-$nonce" 2>/dev/null
+    assert_eq "parked" "$(cat "$run/state")" "fixture: the run ended" || return 1
+    assert_eq "0" "$timers" "the end stops the deadline timer of a rotation under way" || return 1
+    assert_not_exists "$q/rotation" "and ends the rotation" || return 1
+    assert_not_exists "$q/pending-handoff" "its handoff disarmed" || return 1
+    assert_not_exists "$q/cs.forced" "and cs.forced released" || return 1
+}
+
 # cs -queue log prints a run's events with what each one records.
 test_queue_log_prints_the_runs_events() {
     _un_session "ql"
@@ -3847,5 +3899,6 @@ run_test test_run_stop_cut_off_leaves_a_wake_that_brings_the_next_stop
 run_test test_run_processes_a_stop_starts_outlive_its_tree_kill
 run_test test_run_that_cannot_write_its_files_is_given_up_once_its_wakes_are_spent
 run_test test_run_rotation_deadline_wakes_the_run
+run_test test_run_end_stops_its_rotations_deadline_timers
 run_test test_queue_log_prints_the_runs_events
 report_results
