@@ -12288,27 +12288,39 @@ _unattended_spawn_precheck() {  # name
     done
 }
 
+# What every prompt that starts a going run says of the line its Stop hook
+# pops an item on (QDONE_LINE in hooks/stop-blocks.sh).
+UNATTENDED_DONE_HINT="An item is done once it is committed and a turn ends with a line reading exactly cs-task-done; until then cs hands it back."
+
 # The prompt a start of session <name>'s going run takes, fresh or a resume,
 # which starts a model turn whatever the queue's state, so the run is never
 # left waiting for a message nobody is here to type. Armed, the first Stop hands out
 # the goal, so the prompt only points at the brief and the armed queue, as
-# the first start's kick does. Draining, the next Stop logs the task in
-# progress done (queue.current, the first queued task), so the prompt names
-# it through cs -queue list and the run works it, and each item, once. In
-# any other state, or with no state on record, which the Stop hook reads as
-# idle, it points at the brief. Fails when cs cannot find the session's
-# queue folder, which the open has checked before.
+# the first start's kick does. Otherwise a verifying run has no item: its
+# queue is empty, and the prompt ends the turn, whose Stop takes the
+# verifying table. Draining, the next Stop logs the task in progress done
+# only on the done line (queue.current, the first queued task), so the
+# prompt names it through cs -queue list and the run works it, and each
+# item, once. In any other state, or with no state on record, which the Stop
+# hook reads as idle, it points at the brief. Each names the done line.
+# Fails when cs cannot find the session's queue folder, which the open has
+# checked before.
 _unattended_start_prompt() {  # name
     local qdir state="" brief="Your brief is .cs/brief.md: read it first."
     qdir=$(cs_private_dir "$SESSIONS_ROOT/$1/.cs") || return 1
     [ ! -f "$qdir/queue.state" ] || state=$(tr -d '[:space:]' < "$qdir/queue.state")
+    if [ "$state" != armed ] && [ "$(_unattended_state "$1")" = verifying ]; then
+        state=verifying
+    fi
     case "$state" in
         armed) printf '%s
-' "$brief Your walk-away queue is armed; begin." ;;
+' "$brief Your walk-away queue is armed; begin. $UNATTENDED_DONE_HINT" ;;
+        verifying) printf '%s
+' "$brief Your walk-away run is verifying: every item is done and cs is checking HEAD. End your turn; cs then says what comes next. $UNATTENDED_DONE_HINT" ;;
         draining) printf '%s
-' "$brief Your walk-away queue is draining: work the first task cs -queue list shows, the one in progress, then end your turn; the next is delivered automatically." ;;
+' "$brief Your walk-away queue is draining: work the first task cs -queue list shows, the one in progress, then end your turn; the next is delivered automatically. $UNATTENDED_DONE_HINT" ;;
         *) printf '%s
-' "$brief" ;;
+' "$brief $UNATTENDED_DONE_HINT" ;;
     esac
 }
 
@@ -18997,8 +19009,11 @@ EOF
                     _work="$_work Then begin."
                 fi
                 # An unattended run mails its own outcome (the run's Stop
-                # hook), so its kick asks for no reply.
-                if [ -n "$_spawner" ] && [ "$_unattended" != 1 ]; then
+                # hook), so its kick asks for no reply, and names the line
+                # its items are done on.
+                if [ "$_unattended" = 1 ]; then
+                    spawn_kick="$_work $UNATTENDED_DONE_HINT"
+                elif [ -n "$_spawner" ]; then
                     spawn_kick="Spawned by $_spawner. $_work Send results with: cs -msg $_spawner -k result \"...\""
                 else
                     spawn_kick="$_work"

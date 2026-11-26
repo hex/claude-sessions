@@ -745,8 +745,11 @@ EOF
                     _work="$_work Then begin."
                 fi
                 # An unattended run mails its own outcome (the run's Stop
-                # hook), so its kick asks for no reply.
-                if [ -n "$_spawner" ] && [ "$_unattended" != 1 ]; then
+                # hook), so its kick asks for no reply, and names the line
+                # its items are done on.
+                if [ "$_unattended" = 1 ]; then
+                    spawn_kick="$_work $UNATTENDED_DONE_HINT"
+                elif [ -n "$_spawner" ]; then
                     spawn_kick="Spawned by $_spawner. $_work Send results with: cs -msg $_spawner -k result \"...\""
                 else
                     spawn_kick="$_work"
