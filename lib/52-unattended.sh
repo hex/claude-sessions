@@ -183,9 +183,10 @@ _unattended_refuse_hookless_settings() {  # name, state, file, label
     key=$(jq -r -s '(.[0] // {}).env as $env
         | if ($env | type) != "object" then empty
           else first(("CLAUDE_CODE_SAFE_MODE", "CLAUDE_CODE_SIMPLE")
-              | select(. as $key | $env[$key] | . != null
-                  and (tostring | ascii_downcase | gsub("^\\s+|\\s+$"; "")) as $value
-                  | any(("1", "true", "yes", "on"); . == $value)))
+              | select(. as $key | $env[$key]
+                  | (. != null)
+                      and ((tostring | ascii_downcase | gsub("^\\s+|\\s+$"; "")) as $value
+                          | any(("1", "true", "yes", "on"); . == $value))))
           end' "$3" 2>/dev/null) || key=""
     [ -n "$key" ] || return 0
     error "$1: the unattended run is $2, and Claude Code's $4 $3 sets env.$key, which turns on Claude Code's $(_unattended_hookless_mode "$key") mode and drops the run's hooks, and with them the guard that holds its commands and writes. Remove it, then reopen."
