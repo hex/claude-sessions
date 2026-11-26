@@ -633,9 +633,11 @@ test_launch_refuses_managed_preferences_it_cannot_read() {
 # turn it off. So a managed file whose enabledPlatforms is not a list naming
 # this platform stops the open, naming the file, from managed-settings.json
 # or a drop-in. The managed tier also overrides the --settings file, so a
-# managed sandbox.enabled false stops it too. A list naming every platform,
-# or either key in the user's settings, which the --settings file
-# overrides, lets the run start.
+# managed sandbox.enabled false stops it too, and so does a managed
+# sandbox.failIfUnavailable false, which would let claude start unsandboxed
+# where the sandbox cannot run. A list naming every platform, or any of
+# those keys in the user's settings, which the --settings file overrides,
+# lets the run start.
 test_launch_refuses_managed_settings_that_turn_the_sandbox_off_here() {
     local out err managed dropin platform body rails line
     _deploy_rail_files
@@ -644,7 +646,7 @@ test_launch_refuses_managed_settings_that_turn_the_sandbox_off_here() {
     managed="$CS_CLAUDE_MANAGED_DIR/managed-settings.json"
     dropin="$CS_CLAUDE_MANAGED_DIR/managed-settings.d/30-platforms.json"
     mkdir -p "$HOME/.claude" "$CS_CLAUDE_MANAGED_DIR/managed-settings.d"
-    printf '%s\n' '{"sandbox": {"enabled": false, "enabledPlatforms": []}}' > "$HOME/.claude/settings.json"
+    printf '%s\n' '{"sandbox": {"enabled": false, "failIfUnavailable": false, "enabledPlatforms": []}}' > "$HOME/.claude/settings.json"
     printf '%s\n' '{"sandbox": {"enabledPlatforms": ["windows"]}}' > "$managed"
     out=$(_start_run) && { echo "  the first start went on with this platform left out"; return 1; }
     assert_eq "Error: base@feat: the unattended run is running, and Claude Code's managed settings file $managed sets sandbox.enabledPlatforms without $platform, which turns the sandbox off on this machine whatever the run's settings say. Remove it, then reopen." \
@@ -660,6 +662,10 @@ test_launch_refuses_managed_settings_that_turn_the_sandbox_off_here() {
     err=$("$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on under a managed sandbox.enabled false"; return 1; }
     assert_eq "Error: base@feat: the unattended run is running, and Claude Code's managed settings file $managed sets sandbox.enabled to false, which overrides the run's settings and turns the sandbox off. Remove it, then reopen." \
         "$(printf '%s\n' "$err" | tail -1)" "a managed sandbox.enabled false" || return 1
+    printf '%s\n' '{"sandbox": {"failIfUnavailable": false}}' > "$managed"
+    err=$("$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on under a managed sandbox.failIfUnavailable false"; return 1; }
+    assert_eq "Error: base@feat: the unattended run is running, and Claude Code's managed settings file $managed sets sandbox.failIfUnavailable to false, which overrides the run's settings and lets claude start without the sandbox where it cannot run. Remove it, then reopen." \
+        "$(printf '%s\n' "$err" | tail -1)" "a managed sandbox.failIfUnavailable false" || return 1
     printf '%s\n' '{"sandbox": {"enabledPlatforms": ["macos", "linux", "wsl"]}}' > "$managed"
     printf '%s\n' '{"sandbox": {"enabledPlatforms": ["windows"]}}' > "$dropin"
     err=$("$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on under a drop-in that leaves it out"; return 1; }
