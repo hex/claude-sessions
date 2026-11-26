@@ -3118,6 +3118,27 @@ test_check_script_tells_an_exit_124_from_its_timeout() {
 x" "$(cat "$verify/checks/r1/1"; printf x)" "the exit code stands, with no timeout" || return 1
 }
 
+# An item that ignores the timeout's SIGTERM is killed 10 seconds on, and has
+# timed out all the same, under timeout or gtimeout, whose exit code is then
+# the kill's, and under perl where neither is there.
+test_check_script_reports_an_item_killed_past_its_timeout_as_timed_out() {
+    _un_verifying "ckill" '- the README says hello'
+    local verify bin tool
+    verify="$(_un_run)/verify"
+    bin="$TEST_TMPDIR/no-timeout"
+    mkdir -p "$verify/checks/r1" "$verify/checks/r2" "$bin"
+    for tool in bash perl mv sleep; do ln -s "$(command -v "$tool")" "$bin/$tool"; done
+    printf 'abc1234\n' > "$verify/sha"
+    printf '1\0371\037trap "" TERM; sleep 30\n' > "$verify/commands"
+    ( cd -- "$CLAUDE_SESSION_DIR" && bash "$HOOKS_DIR/unattended-check.sh" "$verify" "$verify/checks/r1" "$TEST_TMPDIR/wake" ) || return 1
+    assert_eq "abc1234
+timed out after 1s" "$(sed -n -e 1p -e 3p "$verify/checks/r1/1")" "the item killed past its timeout has timed out" || return 1
+    ( cd -- "$CLAUDE_SESSION_DIR" && PATH="$bin" "$bin/bash" "$HOOKS_DIR/unattended-check.sh" "$verify" "$verify/checks/r2" "$TEST_TMPDIR/wake" ) || return 1
+    assert_eq "abc1234
+124
+timed out after 1s" "$(cat "$verify/checks/r2/1")" "and so it has without timeout or gtimeout" || return 1
+}
+
 # An item's own timeout counts wherever timeout or gtimeout is the program
 # its command runs, after a wh call's -- too, so a check sent to a workhorse
 # for 90 minutes is not stopped at the 30-minute default; past the
@@ -3692,6 +3713,7 @@ run_test test_run_round_with_no_check_run_starts_one
 run_test test_run_check_run_started_by_v6_is_not_judged_in_the_same_stop
 run_test test_run_check_run_of_another_run_is_not_this_rounds
 run_test test_check_script_tells_an_exit_124_from_its_timeout
+run_test test_check_script_reports_an_item_killed_past_its_timeout_as_timed_out
 run_test test_run_item_timeout_counts_after_a_wh_call
 run_test test_run_done_when_list_markers_of_any_kind
 run_test test_run_end_stops_the_rounds_check_run_and_timer
