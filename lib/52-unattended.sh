@@ -70,8 +70,10 @@ _unattended_rails_on() {  # name
 # mirror its queue into, in either form Claude Code offers (TaskCreate,
 # TaskGet, TaskList, TaskUpdate, TodoWrite), and stopping a background task
 # (TaskStop); and reading the docs the goal needs (WebFetch, WebSearch),
-# which read and cannot push (the design's open question 2). Every tool that
-# publishes, messages, schedules or starts remote work is left out.
+# which run outside the sandbox and whose URL could carry data out, a risk
+# the design's threat model of a cooperative model accepts (its open
+# question 2). Every tool that publishes, messages, schedules or starts
+# remote work is left out.
 UNATTENDED_TOOLS=(Bash Read Write Edit NotebookEdit Glob Grep Agent Skill ToolSearch
     TaskCreate TaskGet TaskList TaskUpdate TaskStop TodoWrite WebFetch WebSearch)
 
@@ -79,8 +81,9 @@ UNATTENDED_TOOLS=(Bash Read Write Edit NotebookEdit Glob Grep Agent Skill ToolSe
 # (_claude_launch_args), with Claude Code's Stop-block cap raised in the
 # environment, while the rails are on. --tools names the run's built-in tools
 # (UNATTENDED_TOOLS); Claude Code withholds every other built-in tool, one a
-# later release adds included, from the main agent and its subagents, and
-# leaves MCP tools to --disallowedTools (read from the 2.1.332 bundle).
+# later release adds included, and leaves MCP tools to --disallowedTools
+# (read from the 2.1.332 bundle). A subagent's tools pass the same filter
+# with the permission context it is given, which the live run measures.
 # --tools and --disallowedTools each take every word up to the next option,
 # so an option always follows them. --disallowedTools removes AskUserQuestion,
 # which nobody is here to answer; Monitor, which runs a command through
