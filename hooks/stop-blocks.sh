@@ -39,6 +39,8 @@ if [ "$HOOK_EVENT" = "FileChanged" ]; then
         */.cs/local/rotation-kick/*.kick) [ "$FC_EVENT" != "unlink" ] || exit 0 ;;
         # A rotation's deadline, in the cs-files directory as the mailbox is.
         */wake/rotation-*) [ "$FC_EVENT" != "unlink" ] || exit 0 ;;
+        # A verify round's check run ending, in the same folder.
+        */wake/checks-*) [ "$FC_EVENT" != "unlink" ] || exit 0 ;;
         *) exit 0 ;;
     esac
 fi
@@ -468,6 +470,19 @@ if [ -n "${CLAUDE_SESSION_NAME:-}" ] && { [ -e "$RUN_DIR/state" ] || [ -L "$RUN_
     fi
 fi
 RUN_NOTES="$QDIR/unattended/notes"
+
+# Stop a verify round's check run: the process group of the pid in
+# verify/pid, when that process is still unattended-check.sh, which a reused
+# pid is not. Here, above the wake branch that calls it as V4 does.
+_run_check_stop() {
+    local pid=""
+    [ ! -f "$RUN_VERIFY/pid" ] || IFS= read -r pid < "$RUN_VERIFY/pid" || true
+    case "$pid" in ''|*[!0-9]*) return 0 ;; esac
+    case "$(ps -o command= -p "$pid" 2>/dev/null || true)" in
+        *unattended-check.sh*) kill -TERM -- "-$pid" 2>/dev/null || true ;;
+    esac
+}
+
 case "$RUN_STATE" in
     running|verifying)
         QFAIL_HINT="If you cannot finish an item, write what stopped it to .cs/local/unattended/notes/parked.md and put a line reading exactly $QFAIL_LINE in your final message: the item is then parked and the next one starts."
@@ -717,6 +732,55 @@ $RUN_MODE$SCOPE" >&2
     _rotation_unforce "$ROT_ID"
     rm -f "$QROTATION_FILE" "$QDIR/wake/$_wake_name" 2>/dev/null || true
     [ "$_wake_due" = 1 ] || exit 0
+    exit 2
+fi
+
+# --- FileChanged: a verify round's check run ends -------------------------------
+# unattended-check.sh writes wake/checks-<nonce> last, from its EXIT trap, and
+# the round's timer writes wake/checks-<nonce>-late once the items' timeouts
+# and the grace are up: the only wake of a check run killed outright. A wake
+# is the round's (C1) only while run/state is verifying and verify/nonce holds
+# its nonce, and only the first of the round's two wakes is delivered, which
+# verify/woke records; anything else is stale and wakes nobody (C2). C1 stops
+# a check run still going on the late wake, gives each command item with no
+# result at the round's sha a failed one, and wakes the conversation, whose
+# Stop then takes the verifying table.
+#
+# Sits above the mail branch, as the rotation deadline does. Every command is
+# guarded, for the reason the mail branch documents: exit 2 must be reachable
+# only on purpose.
+if [ "$HOOK_EVENT" = "FileChanged" ] && [ "${FC_PATH%/wake/checks-*}" != "$FC_PATH" ]; then
+    _wake_name="${FC_PATH##*/}"
+    [ -n "$QDIR" ] && [ -f "$QDIR/wake/$_wake_name" ] || exit 0
+    _mail_is_lead || exit 0
+    rm -f "$QDIR/wake/$_wake_name" 2>/dev/null || true
+    _check_nonce="${_wake_name#checks-}"
+    _check_why="the check script died before this item"
+    case "$_check_nonce" in
+        *-late) _check_nonce="${_check_nonce%-late}"; _check_why="timed out" ;;
+    esac
+    _round_nonce=""; _round_sha=""; _round_woke=""
+    [ ! -f "$RUN_VERIFY/nonce" ] || IFS= read -r _round_nonce < "$RUN_VERIFY/nonce" || true
+    [ ! -f "$RUN_VERIFY/sha" ] || IFS= read -r _round_sha < "$RUN_VERIFY/sha" || true
+    [ ! -f "$RUN_VERIFY/woke" ] || IFS= read -r _round_woke < "$RUN_VERIFY/woke" || true
+    if [ "$RUN_STATE" != verifying ] || [ -z "$_round_nonce" ] || [ -z "$_round_sha" ] \
+        || [ "$_check_nonce" != "$_round_nonce" ] || [ "$_round_woke" = "$_round_nonce" ]; then
+        exit 0
+    fi
+    [ "$_check_why" != "timed out" ] || _run_check_stop
+    if [ -f "$RUN_VERIFY/commands" ]; then
+        while IFS=$'\037' read -r _n _secs _cmd; do
+            case "$_n" in ''|*[!0-9]*) continue ;; esac
+            _check_sha=""
+            [ ! -f "$RUN_VERIFY/checks/$_n" ] || IFS= read -r _check_sha < "$RUN_VERIFY/checks/$_n" || true
+            if [ "$_check_sha" != "$_round_sha" ]; then
+                cs_write_atomic "$RUN_VERIFY/checks/$_n" printf '%s\n%s\n%s\n' "$_round_sha" "" "$_check_why" || true
+            fi
+        done < "$RUN_VERIFY/commands"
+    fi
+    # Compose before recording, as the kick does.
+    printf '%s\n' "cs unattended run: the checks finished; end your turn." >&2
+    cs_write_atomic "$RUN_VERIFY/woke" printf '%s\n' "$_round_nonce" || true
     exit 2
 fi
 
@@ -1687,17 +1751,6 @@ _run_check_gaps() {  # head
     done <<EOF
 $(_run_commands)
 EOF
-}
-
-# Stop a round's check run: the process group of the pid in verify/pid, when
-# that process is still unattended-check.sh, which a reused pid is not.
-_run_check_stop() {
-    local pid
-    pid=$(_run_get verify/pid)
-    [ "$pid" != 0 ] || return 0
-    case "$(ps -o command= -p "$pid" 2>/dev/null || true)" in
-        *unattended-check.sh*) kill -TERM -- "-$pid" 2>/dev/null || true ;;
-    esac
 }
 
 # V4: start a round at <head>. The check run of a round before it is stopped

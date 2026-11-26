@@ -2253,13 +2253,15 @@ _un_verifying() {  # feature, [done-when lines...]
 _un_head() { _un_git rev-parse HEAD; }
 
 # A round at HEAD as the hook leaves it once the verifier was asked: its
-# sha, its nonce, the verifier asked at HEAD, and one result per given exit
-# code for the command items, in order.
+# sha, its nonce, the brief's command items, the verifier asked at HEAD, and
+# one result per given exit code for the command items, in order.
 _un_round() {  # exit codes...
     local verify rc n=0
     verify="$(_un_run)/verify"
     mkdir -p "$verify/checks"
     _un_head > "$verify/sha"
+    awk '/^- `[^`]+`$/ { n++; printf "%d\0371800\037%s\n", n, substr($0, 4, length($0) - 4) }' \
+        "$(_un_run)/brief.md" > "$verify/commands"
     printf '0123456789abcdef\n' > "$verify/nonce"
     _un_head > "$verify/verifier-asked"
     for rc in "$@"; do
