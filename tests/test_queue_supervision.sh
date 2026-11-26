@@ -2452,7 +2452,8 @@ cs-task-done") || return 1
 # V5: the verifier's prompt gives it the statement items alone to judge and
 # says cs checks the command items, so a goal that names the brief's
 # ## Done when cannot lead it to judge a command; with no statement item it
-# writes PASS.
+# writes PASS. The block names the subagent type, general-purpose, as a model
+# left to choose named one that does not exist and dispatched nothing.
 test_run_verifier_prompt_names_only_the_statements() {
     _un_verifying "vp" '- `make check`' '- the README says hello'
     local run out notes sha
@@ -2460,7 +2461,7 @@ test_run_verifier_prompt_names_only_the_statements() {
     notes="$CLAUDE_SESSION_META_DIR/local/unattended/notes"
     sha=$(_un_head)
     out=$(CS_UNATTENDED_CHECK_TIMEOUT=1 CS_UNATTENDED_CHECK_GRACE=0 _un_stop) || return 1
-    assert_eq "cs unattended run: every item is done, so the run is verifying. Dispatch the verifier subagent now with the Agent tool and this prompt, word for word, and wait for it; cs runs the brief's command checks on its own. Then end your turn.
+    assert_eq "cs unattended run: every item is done, so the run is verifying. Dispatch the verifier subagent now with the Agent tool, its subagent_type general-purpose (do not name another type: no other is sure to exist), with this prompt, word for word, and wait for it; cs runs the brief's command checks on its own. Then end your turn.
 
 Verifier prompt:
 You verify an unattended run's work at commit $sha. Change nothing: no edits, no commits, no command that writes. Judge only the statements below, each by reading in the repository at that commit what it needs. cs runs the run's command checks itself: run or judge no command, and do not open the run's brief.
@@ -2475,7 +2476,7 @@ Then write $notes/verdict with the Write tool: a first line reading PASS $sha wh
     notes="$CLAUDE_SESSION_META_DIR/local/unattended/notes"
     sha=$(_un_head)
     out=$(CS_UNATTENDED_CHECK_TIMEOUT=1 CS_UNATTENDED_CHECK_GRACE=0 _un_stop) || return 1
-    assert_eq "cs unattended run: every item is done, so the run is verifying. Dispatch the verifier subagent now with the Agent tool and this prompt, word for word, and wait for it; cs runs the brief's command checks on its own. Then end your turn.
+    assert_eq "cs unattended run: every item is done, so the run is verifying. Dispatch the verifier subagent now with the Agent tool, its subagent_type general-purpose (do not name another type: no other is sure to exist), with this prompt, word for word, and wait for it; cs runs the brief's command checks on its own. Then end your turn.
 
 Verifier prompt:
 You verify an unattended run's work at commit $sha. Change nothing: no edits, no commits, no command that writes. Judge only the statements below, each by reading in the repository at that commit what it needs. cs runs the run's command checks itself: run or judge no command, and do not open the run's brief.
