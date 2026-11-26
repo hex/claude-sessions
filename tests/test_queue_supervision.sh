@@ -3170,6 +3170,71 @@ test_run_end_recorded_on_a_running_run_is_finished_by_the_next_stop() {
     assert_eq "1" "$(_un_mail_count)" "the mail goes once" || return 1
 }
 
+# The record of the Stop's wake, its timer's process and nonce and the wakes
+# it has delivered, as a Stop of the run leaves it.
+_un_stop_wake() { cat "$CLAUDE_SESSION_META_DIR/local/stop-wake" 2>/dev/null; }
+
+# How many processes carry a stop wake of this session's.
+_un_stop_timers() {
+    ps -ww -axo command= 2>/dev/null \
+        | awk -v p="$CLAUDE_SESSION_META_DIR/local/wake/stop-" '$1 ~ /perl$/ && index($0, p) { n++ } END { print n + 0 }'
+}
+
+# A Stop of the run arms a wake before it does anything, and one that
+# finishes takes it back. A Stop cut off at its time limit, or one that could
+# not write the run's files, leaves its timer to write wake/stop-<nonce>,
+# whose FileChanged wakes the conversation, so the run's next Stop comes with
+# nobody typing; a stale wake, and one past the third in a row, wake nobody.
+test_run_stop_cut_off_leaves_a_wake_that_brings_the_next_stop() {
+    _un_session "sw"
+    local q="$CLAUDE_SESSION_META_DIR/local" run pid="" nonce="" err rc=0
+    run=$(_un_run)
+    _un_start "item one" || return 1
+    assert_eq "" "$(_un_stop_wake)" "a Stop that finished leaves no record" || return 1
+    assert_eq "0" "$(_un_stop_timers)" "and no timer" || return 1
+    _un_five_hour 90
+    UN_PATH=$(_un_cs_killer before) _un_stop > /dev/null 2>&1
+    assert_file_exists "$run/end" "fixture: the end is cut off in its mail" || return 1
+    { IFS= read -r pid; IFS= read -r nonce; } < "$q/stop-wake" 2>/dev/null
+    assert_eq "1" "$(printf '%s' "$nonce" | grep -cE '^[0-9a-f]{16}$')" "the cut Stop's wake has a nonce" || return 1
+    assert_output_contains "$(ps -ww -o command= -p "$pid" 2>/dev/null)" "$q/wake/stop-$nonce" "its timer still runs and writes the wake" || return 1
+    kill -TERM "$pid" 2>/dev/null
+    _un_wake_file "stop-$nonce"
+    err=$(_un_check_wake "stop-$nonce") || rc=$?
+    assert_eq "2" "$rc" "the wake wakes the conversation" || return 1
+    assert_eq "cs unattended run: the run's last Stop did not finish, cut off at its time limit or unable to write a file; end your turn, and cs takes the run up again." \
+        "$err" "the wake says why" || return 1
+    assert_not_exists "$q/wake/stop-$nonce" "the wake file is spent" || return 1
+    rm -f "$q/limits"
+    _un_stop "Back." > /dev/null || return 1
+    assert_eq "parked" "$(cat "$run/state")" "the next Stop finishes the end" || return 1
+    assert_eq "" "$(_un_stop_wake)" "and, finished, leaves no record" || return 1
+    assert_eq "0" "$(_un_stop_timers)" "and no timer" || return 1
+    _un_wake_file "stop-$nonce"
+    rc=0
+    err=$(_un_check_wake "stop-$nonce") || rc=$?
+    assert_eq "0" "$rc" "a stale wake wakes nobody" || return 1
+    assert_eq "" "$err" "and says nothing" || return 1
+
+    _un_session "sf"
+    q="$CLAUDE_SESSION_META_DIR/local"
+    run=$(_un_run)
+    _un_start "item one" || return 1
+    _deny_writes "$run" || return 77
+    _un_stop > /dev/null || { _allow_writes "$run"; return 1; }
+    _allow_writes "$run"
+    pid=""; nonce=""
+    { IFS= read -r pid; IFS= read -r nonce; } < "$q/stop-wake" 2>/dev/null
+    assert_output_contains "$(ps -ww -o command= -p "$pid" 2>/dev/null)" "$q/wake/stop-$nonce" "a Stop that could not write the run's files leaves its timer" || return 1
+    kill -TERM "$pid" 2>/dev/null
+    printf '%s\n%s\n3\n' "$pid" "$nonce" > "$q/stop-wake"
+    _un_wake_file "stop-$nonce"
+    rc=0
+    err=$(_un_check_wake "stop-$nonce") || rc=$?
+    assert_eq "0" "$rc" "the fourth wake in a row wakes nobody" || return 1
+    assert_eq "" "$err" "and says nothing" || return 1
+}
+
 # Without timeout or gtimeout, an item past its timeout is stopped with its
 # process group, so a compound command leaves no child running.
 test_check_script_stops_an_items_children_without_timeout() {
@@ -3309,6 +3374,7 @@ run_test test_run_end_killed_in_its_mail_is_finished_by_the_next_stop
 run_test test_run_end_killed_after_its_mail_went_does_not_send_it_again
 run_test test_run_end_mail_goes_past_an_earlier_runs_copy
 run_test test_run_end_recorded_on_a_running_run_is_finished_by_the_next_stop
+run_test test_run_stop_cut_off_leaves_a_wake_that_brings_the_next_stop
 run_test test_run_rotation_deadline_wakes_the_run
 run_test test_queue_log_prints_the_runs_events
 report_results
