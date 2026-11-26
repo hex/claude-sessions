@@ -427,6 +427,7 @@ QFAIL_HINT="If you cannot complete a task, put a line reading exactly $QFAIL_LIN
 #                     the round after its gaps is a new one at any HEAD
 #     nonce           the round's check run, named in the wake files it ends with
 #     pid             the check run's process, the leader of its process group
+#     timer           the round's timer, which writes wake/checks-<nonce>-late
 #     commands        the command items: number, timeout in seconds and command,
 #                     split by the unit separator, which unattended-check.sh runs
 #     checks/<nonce>/ the results of the round of that nonce, so a check run or
@@ -1585,7 +1586,8 @@ $(command -v cs_brief_items >/dev/null 2>&1 && cs_brief_items "$RUN_DIR/brief.md
 EOF
 }
 
-# The end of the run, at every move to done or parked: facts.md, then the
+# The end of the run, at every move to done or parked: the round on record
+# ended, its check run and timer stopped (_run_round_close), facts.md, then the
 # mail to the spawner, which spawned-by names and which goes once, as the file
 # goes with it, then the state and an idle queue. Only then is the model asked
 # for anything: one block asking for report.md. A hook killed before the state
@@ -1593,6 +1595,7 @@ EOF
 # where the facts are rewritten and a spawned-by already spent sends nothing.
 _run_end() {  # outcome, why
     local spawner="" facts="cs wrote its facts to $RUN_DIR/facts.md"
+    _run_round_close
     cs_write_atomic "$RUN_DIR/facts.md" _run_facts "$1" "$2" \
         || facts="cs could not write its facts to $RUN_DIR/facts.md"
     [ ! -s "$LOCAL/spawned-by" ] || IFS= read -r spawner < "$LOCAL/spawned-by" || true
@@ -1773,8 +1776,8 @@ $(_run_commands)
 EOF
 }
 
-# V4: start a round at <head>. The check run of a round before it is stopped
-# and its results cleared, with the verifier's ask and its verdict, which
+# V4: start a round at <head>. The round before it is ended
+# (_run_round_close) and its results cleared, with the verifier's ask and its verdict, which
 # belong to that round even at the same HEAD; then the sha, a new nonce and the command items are
 # written, and, when there is a command item, unattended-check.sh starts in a
 # session of its own, as the staged retire does, so it outlives this hook,
@@ -1784,7 +1787,7 @@ EOF
 # cannot start leaves each item a failed result saying so.
 _run_round_start() {  # head
     local nonce n secs cmd total=0 hook_dir
-    _run_check_stop
+    _run_round_close
     rm -rf "$RUN_VERIFY/checks"
     rm -f "$RUN_VERIFY/verifier-asked" "$RUN_VERIFY/pid" "$RUN_VERIFY/woke" "$RUN_NOTES/verdict"
     mkdir -p "$RUN_VERIFY/checks" 2>/dev/null || true
@@ -1807,11 +1810,33 @@ _run_round_start() {  # head
         perl -e 'use POSIX qw(setsid); setsid(); sleep $ARGV[0]; open(my $wake, ">", $ARGV[1]) or exit 1; close $wake' \
             -- "$((total + $(_num_or "${CS_UNATTENDED_CHECK_GRACE:-}" 300)))" "$QDIR/wake/checks-$nonce-late" \
             > /dev/null 2>&1 < /dev/null &
+        _run_set verify/timer "$!"
         return 0
     fi
     while IFS=$'\037' read -r n secs cmd; do
         [ -z "$n" ] || _run_check_write "$n" "$1" "" "could not start, as cs found no unattended-check.sh beside this hook or no wake folder" || true
     done < "$RUN_VERIFY/commands"
+}
+
+# End the round on record: its check run and its timer stopped, the timer
+# only while its process still carries the round's late wake, as a pid can
+# be reused, and its wake files removed, so nothing of a round wakes the
+# session once a new round, a failed round or the end of the run is past it.
+_run_round_close() {
+    local timer=""
+    _run_round_load
+    _run_check_stop
+    [ ! -f "$RUN_VERIFY/timer" ] || IFS= read -r timer < "$RUN_VERIFY/timer" || true
+    case "$timer" in
+        ''|*[!0-9]*) ;;
+        *)
+            case "$(ps -o command= -p "$timer" 2>/dev/null || true)" in
+                *"checks-$RUN_NONCE-late"*) [ -z "$RUN_NONCE" ] || kill -TERM "$timer" 2>/dev/null || true ;;
+            esac
+            ;;
+    esac
+    rm -f "$RUN_VERIFY/timer"
+    [ -z "$RUN_NONCE" ] || rm -f "$QDIR/wake/checks-$RUN_NONCE" "$QDIR/wake/checks-$RUN_NONCE-late"
 }
 
 # V3 and V5 block through here: each counts in verify/blocks, and the
@@ -1889,6 +1914,7 @@ _run_round_failed() {  # head, verdict word: PASS, FAIL or empty for none
     done <<EOF
 $gaps
 EOF
+    _run_round_close
     rm -f "$RUN_VERIFY/sha" "$RUN_VERIFY/verifier-asked"
     _run_set state running
     RUN_STATE=running
