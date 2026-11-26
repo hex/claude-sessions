@@ -2276,7 +2276,7 @@ test_run_five_hour_window_parks_an_armed_run_before_its_first_item() {
 # parks the item instead.
 test_run_unfinished_item_rotates_and_its_third_rotation_parks_it() {
     _un_session "u5"
-    local q="$CLAUDE_SESSION_META_DIR/local" run out
+    local q="$CLAUDE_SESSION_META_DIR/local" run out nonce
     run=$(_un_run)
     _un_start "item one" "item two" || return 1
     printf '90\n' > "$q/context-pct"
@@ -2292,7 +2292,11 @@ test_run_unfinished_item_rotates_and_its_third_rotation_parks_it() {
     # chose, so no wake of it is left to fire in the countdown to the /clear
     _rot_handoff "$CLAUDE_SESSION_DIR/.cs/handoffs" "$q/pending-handoff"
     out=$(CS_ROTATE_DEADLINE=30 _un_stop) || return 1
-    pkill -f "rotation-$(_rot_line 2)" 2>/dev/null
+    # The timer is stopped by its nonce only once that reads as one: an empty
+    # one would leave a pattern every deadline timer of the user matches.
+    nonce=$(_rot_line 2)
+    assert_eq "1" "$(printf '%s' "$nonce" | grep -cE '^[0-9a-f]{16}$')" "the passing Stop records its deadline's nonce" || return 1
+    pkill -f "wake/rotation-$nonce" 2>/dev/null
     assert_eq '{"decision": "approve"}' "$out" "with the handoff armed the Stop passes" || return 1
     assert_eq "" "$(_un_stop_wake)" "and, finished, leaves no wake" || return 1
     rm -f "$q/rotation"
