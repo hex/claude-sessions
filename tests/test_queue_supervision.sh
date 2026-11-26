@@ -2581,6 +2581,7 @@ test_run_missing_verdict_fails_the_round() {
     local run out
     run=$(_un_run)
     _un_round 0
+    _un_stop "Dispatched the verifier." . stop-verifier-running.json > /dev/null || return 1
     out=$(_un_stop "The verifier finished.") || return 1
     assert_eq "running" "$(cat "$run/state")" "the run goes back to running" || return 1
     assert_eq "1" "$(cat "$run/verify-rounds")" "the failed round is counted" || return 1
@@ -2588,6 +2589,25 @@ test_run_missing_verdict_fails_the_round() {
     assert_eq "1" "$(_qlen)" "the gap is the only item" || return 1
     assert_output_contains "$out" "the verifier wrote no verdict" "the gap is handed out" || return 1
     assert_not_exists "$run/verify/verifier-asked" "the verifier is asked again next round" || return 1
+}
+
+# V7 asks again once: a verifier asked for but never seen running and with
+# no verdict, as when the Stop that asked was cut off before Claude Code took
+# its block, is asked for again before the round counts as failed. The
+# second time, the round fails.
+test_run_verifier_asked_but_never_seen_is_asked_again_once() {
+    _un_verifying "va" '- the README says hello'
+    local run out
+    run=$(_un_run)
+    _un_round
+    out=$(_un_stop "Done.") || return 1
+    assert_eq "verifying" "$(cat "$run/state")" "the run still verifies" || return 1
+    assert_output_contains "$(printf '%s' "$out" | jq -r '.reason')" "Dispatch the verifier subagent" "the verifier is asked again" || return 1
+    assert_not_exists "$run/verify-rounds" "no round is counted" || return 1
+    out=$(_un_stop "Done.") || return 1
+    assert_eq "running" "$(cat "$run/state")" "the second time the round fails" || return 1
+    assert_eq "1" "$(cat "$run/verify-rounds")" "the failed round is counted" || return 1
+    assert_eq "the verifier wrote no verdict" "$(_un_current)" "the gap is the current item" || return 1
 }
 
 # A PASS at a sha HEAD has moved past does not end the run: the commit starts
@@ -3348,6 +3368,7 @@ run_test test_run_dirty_tree_blocks_and_the_fifth_block_parks
 run_test test_run_tree_that_cannot_be_read_parks_the_run
 run_test test_run_dirty_tree_at_the_last_item_blocks_for_the_commit
 run_test test_run_missing_verdict_fails_the_round
+run_test test_run_verifier_asked_but_never_seen_is_asked_again_once
 run_test test_run_pass_at_a_stale_sha_does_not_end_the_run
 run_test test_run_failed_round_queues_its_gaps
 run_test test_run_check_gap_carries_its_output
