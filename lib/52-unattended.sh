@@ -829,7 +829,7 @@ EOF
             [{matcher: $matcher, hooks: [{type: "command", command: $command, timeout: $timeout}]}];
         {
             hooks: {
-                PreToolUse: hook("Bash|Monitor|Write|Edit|NotebookEdit"; $pre; 10),
+                PreToolUse: hook("Bash|Monitor|Write|Edit|NotebookEdit|Agent"; $pre; 10),
                 PermissionRequest: hook(""; $perm; 10),
                 PostToolUse: hook(""; $post; 5),
                 PreSkillShellCommand: hook(""; $skill; 10)

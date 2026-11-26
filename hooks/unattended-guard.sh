@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ABOUTME: The unattended run's guard, on PreToolUse, PermissionRequest, PostToolUse and PreSkillShellCommand from run/settings.json
-# ABOUTME: Keeps writes in the session and out of run/, .git and .claude, refuses the never list, lets only a bare, listed wh call run and answers prompts only from the brief's allowlist
+# ABOUTME: Keeps writes in the session and out of run/, .git and .claude, refuses the never list and remote subagents, lets only a bare, listed wh call run and answers prompts only from the brief's allowlist
 
 set -euo pipefail
 
@@ -48,6 +48,7 @@ UNLISTED_DENIAL="$GUARD: nobody is here to approve this, and no pattern under th
 VERDICT_DENIAL="$GUARD: only the verifier subagent writes notes/verdict."
 UNSANDBOXED_DENIAL="$GUARD: the run's commands stay in the sandbox, so it does not run one that asks for dangerouslyDisableSandbox. Run it without that, or leave the job for the report in .cs/local/unattended/notes/parked.md."
 DOMAINS_DENIAL="$GUARD: the run's shell reaches only the hosts the brief's ## Sandbox lists, so it does not run a command that asks for allowed_domains. Run it without that, or leave the job for the report in .cs/local/unattended/notes/parked.md."
+AGENT_REMOTE_DENIAL="$GUARD: a subagent with isolation \"remote\" runs in a cloud environment, off this machine and out of the run's sandbox and guard, and the run stays on this machine. Start it with no isolation, or with isolation \"worktree\"."
 EXCLUDED_UNREADABLE="$GUARD: it cannot read $RUN/excluded, the commands Claude Code's settings take out of the sandbox, so it lets no Bash command run."
 
 _nl='
@@ -142,6 +143,7 @@ PATH_LIMIT=4096
 # value that is not a string, makes jq fail, and the request is denied.
 # "end" is last, and the here-string read adds a newline after it, so a jq
 # that failed leaves it short.
+# ISOLATION is an Agent call's tool_input.isolation.
 # A command past CMD_LIMIT comes cut to it, with CMD_LONG set, and is read no
 # further. NEVER is the never-list item the command names, by the rules
 # below, or empty. WH_CALL is set when the command holds the word wh, in any
@@ -255,7 +257,8 @@ record=$(printf '%s' "$input" | jq -j \
     | (.tool_input.dangerouslyDisableSandbox // false) as $unsandboxed
     | .tool_input.allowed_domains as $domains
     | [.tool_name, .agent_id, .tool_input.command,
-     (if .tool_name == "NotebookEdit" then .tool_input.notebook_path else .tool_input.file_path end)]
+     (if .tool_name == "NotebookEdit" then .tool_input.notebook_path else .tool_input.file_path end),
+     .tool_input.isolation]
     | map(if . == null then "" elif type == "string" then . else error("not a string") end)
     | if any(.[]; index("\u0000") != null or index("\u001f") != null) then error("a separator in a field") else . end
     | if (.[2] | length) > $limit then .[2] |= .[0:$limit] | . + ["long", "", "", "", ""]
@@ -272,7 +275,7 @@ record=$(printf '%s' "$input" | jq -j \
            if $domains == null or $domains == [] then "" else "domains" end]
     | join("\u001f") + "\u001fend"' 2>/dev/null) || record=""
 if [ -n "$record" ]; then
-    IFS=$'\037' read -r -d '' TOOL AGENT CMD FILE_PATH CMD_LONG NEVER WH_CALL EXCLUDED EXCLUDED_FILE PATH_LONG EXCLUDED_BAD UNSANDBOXED DOMAINS _end <<< "$record" || true
+    IFS=$'\037' read -r -d '' TOOL AGENT CMD FILE_PATH ISOLATION CMD_LONG NEVER WH_CALL EXCLUDED EXCLUDED_FILE PATH_LONG EXCLUDED_BAD UNSANDBOXED DOMAINS _end <<< "$record" || true
 fi
 [ -z "$EXCLUDED_BAD" ] || EXCLUDED_READ=""
 [ "$_end" = "end$_nl" ] || _deny "$UNREADABLE" "unreadable input"
@@ -544,6 +547,7 @@ _check_write() {
 case "$EVENT:$TOOL" in
     PreToolUse:Bash|PreToolUse:Monitor) _check_bash ;;
     PreToolUse:Write|PreToolUse:Edit|PreToolUse:NotebookEdit) _check_write ;;
+    PreToolUse:Agent) [ "$ISOLATION" != remote ] || _deny "$AGENT_REMOTE_DENIAL" "remote agent" ;;
     PermissionRequest:Bash) _check_bash; _check_allowlist ;;
     PermissionRequest:*) _deny "$GUARD: nobody is here to approve $TOOL. Do it another way, or note it in .cs/local/unattended/notes/parked.md." "no approval for $TOOL" ;;
     PreSkillShellCommand:Bash) _check_bash ;;
