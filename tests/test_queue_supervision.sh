@@ -2705,7 +2705,8 @@ cs-task-done") || return 1
 # A failed round is finished once whichever step cut it off: a hook killed
 # after the gaps are queued, after the round is closed or after running is
 # recorded leaves its wake standing and the next Stop to hand out the gap,
-# the round counted once and the gap queued once. CS_TEST_KILL_AT kills the
+# the round counted once and the gap queued once, and the gap starts with
+# none of the tool failures counted before it. CS_TEST_KILL_AT kills the
 # hook at the named step, with the SIGKILL or the SIGTERM Claude Code cuts a
 # hook off with.
 test_run_failed_round_cut_off_is_finished_once_by_the_next_stop() {
@@ -2724,6 +2725,7 @@ Scope: implement every behavior the task asks for, completely, and nothing beyon
             _un_round
             _un_stop "Dispatched the verifier." . stop-verifier-running.json > /dev/null || return 1
             _un_verdict "FAIL $(_un_head)" "the README does not say hello"
+            printf '5\n' > "$CLAUDE_SESSION_META_DIR/local/failures"
             CS_TEST_KILL_AT=$point CS_TEST_KILL_SIG=$sig _un_stop "The verifier finished." > /dev/null 2>&1
             assert_eq "1" "$(_un_stop_timers)" "$sig $point: the cut Stop's wake stands" || return 1
             out=$(_un_stop "Back.") || return 1
