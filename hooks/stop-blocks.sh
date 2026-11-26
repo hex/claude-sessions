@@ -1906,10 +1906,15 @@ _run_checks_start() {  # head
         ( cd -- "$SESSION_DIR" && exec perl -e 'use POSIX qw(setsid); setsid(); exec @ARGV or exit 127' \
             -- bash "$hook_dir/unattended-check.sh" "$RUN_VERIFY" "$RUN_CHECKS" "$QDIR/wake/checks-$nonce" ) \
             > /dev/null 2>&1 < /dev/null &
+        # Each job leaves this shell's job table as it starts: a Stop that
+        # ends one it started (the fifth verify block right after the
+        # round's start) would otherwise have bash 3.2 report it on stderr.
+        disown "$!"
         _run_set verify/pid "$!"
         perl -e 'use POSIX qw(setsid); setsid(); sleep $ARGV[0]; open(my $wake, ">", $ARGV[1]) or exit 1; close $wake' \
             -- "$((total + grace))" "$QDIR/wake/checks-$nonce-late" \
             > /dev/null 2>&1 < /dev/null &
+        disown "$!"
         _run_set verify/timer "$!"
         return 0
     fi
