@@ -859,6 +859,48 @@ test_launch_denies_the_hosts_claude_settings_join() {
     assert_eq "2" "$(wc -l < "$TEST_TMPDIR/claude-args" | tr -d ' ')" "claude started twice" || return 1
 }
 
+# Claude Code compares a host with a sandbox host pattern without regard to
+# case, reads a pattern's :<port> as the one port it covers, and denies a
+# deniedDomains host written with trailing dots as the host without them
+# (read from the 2.1.332 bundle). So a joined host is read as Claude Code
+# reads it: one a brief host matches so, a brief host typed in capitals
+# included, is left out of deniedDomains, as the brief's own hosts are; one
+# that covers a brief host stops the open, naming the rule, and so does one
+# for every host at one port (*:443), a rule for every host. A host no
+# brief host matches is denied as written.
+test_launch_compares_joined_hosts_as_claude_code_does() {
+    local brief="$TEST_TMPDIR/brief.md" user token out err rule host
+    _deploy_rail_files
+    _claude_records_its_args
+    user="$HOME/.claude/settings.json"
+    mkdir -p "$HOME/.claude"
+    create_test_session_with_git base > /dev/null
+    _unattended_brief "$brief.in"
+    awk '$0 == "- registry.npmjs.org" { print "- example.com"; print "- api.example.com"; print "- Docs.Example.net"; next } { print }' \
+        "$brief.in" > "$brief"
+    _spawn_unattended base@feat "$brief" > /dev/null 2>&1 || { echo "  cs -spawn --unattended failed"; return 1; }
+    token=$(sed -n 1p "$CS_SESSIONS_ROOT/.spawn/base@feat.seed")
+    printf '%s\n' '{"permissions": {"allow": ["WebFetch(domain:registry.npmjs.org)", "WebFetch(domain:Example.org:8443)", "WebFetch(domain:API.Example.com)", "WebFetch(domain:example.com.)", "WebFetch(domain:example.com:8443)", "WebFetch(domain:docs.example.net)"]}}' > "$user"
+    out=$(CS_SPAWN_TOKEN="$token" "$CS_BIN" base@feat <<< "" 2>&1) || { echo "  $out"; return 1; }
+    assert_eq '["github.com","*.github.com","Example.org:8443","registry.npmjs.org"]' \
+        "$(jq -c .sandbox.network.deniedDomains "$(RUN)/settings.json")" "the brief's hosts in any case, port or trailing dot are left out" || return 1
+    while IFS='|' read -r rule host; do
+        printf '%s\n' "{\"permissions\": {\"allow\": [\"WebFetch(domain:docs.example.org)\", \"$rule\"]}}" > "$user"
+        err=$("$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on under $rule"; return 1; }
+        assert_eq "Error: base@feat: the unattended run is running, and Claude Code's settings file $user sets permissions.allow to a list holding $rule, which joins the run's sandbox hosts and covers $host, a host of the run's brief, so cs cannot deny it without denying that host. Remove it, then reopen." \
+            "$(printf '%s\n' "$err" | tail -1)" "$rule" || return 1
+    done <<'EOF'
+WebFetch(domain:*.Example.com)|api.example.com
+WebFetch(domain:*.example.com:443)|api.example.com
+WebFetch(domain:*.example.NET.)|Docs.Example.net
+EOF
+    printf '%s\n' '{"permissions": {"allow": ["WebFetch(domain:*:443)"]}}' > "$user"
+    err=$("$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on under a rule for every host at one port"; return 1; }
+    assert_eq "Error: base@feat: the unattended run is running, and Claude Code's settings file $user sets permissions.allow to a list holding WebFetch(domain:*:443), which joins every host to the run's sandbox hosts, so cs cannot deny it without denying the brief's hosts. Remove it, then reopen." \
+        "$(printf '%s\n' "$err" | tail -1)" "a rule for every host at one port" || return 1
+    assert_eq "1" "$(wc -l < "$TEST_TMPDIR/claude-args" | tr -d ' ')" "claude started only the first time" || return 1
+}
+
 # Claude Code takes the folders of permissions.additionalDirectories and the
 # paths of Edit allow rules as places the sandbox lets the run's commands
 # write, beside the run's settings: from the user's settings, the managed
@@ -2616,6 +2658,7 @@ run_test test_launch_refuses_managed_settings_that_weaken_the_sandbox
 run_test test_launch_refuses_user_settings_that_widen_the_sandbox
 run_test test_launch_refuses_settings_that_grant_writes
 run_test test_launch_denies_the_hosts_claude_settings_join
+run_test test_launch_compares_joined_hosts_as_claude_code_does
 run_test test_launch_refuses_settings_that_turn_bypass_off
 run_test test_launch_refuses_project_settings_that_turn_bypass_off
 run_test test_launch_refuses_managed_settings_that_turn_the_hooks_off
