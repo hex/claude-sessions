@@ -836,16 +836,50 @@ EOF
 # as every refusal of the start is behind that.
 _CS_UNATTENDED_REFUSAL_TO=""
 
-# Mail the refusal that ended this open (error keeps it in
-# _CS_ERROR_MESSAGE) to _CS_UNATTENDED_REFUSAL_TO, from the launch's EXIT
-# trap. The send runs in a subshell, as _mail_send exits when it fails, and
-# prints nothing: the refusal is already on the window's stderr, and a send
-# that fails leaves it there alone.
-_unattended_mail_refusal() {
-    local to="$_CS_UNATTENDED_REFUSAL_TO"
+# The run this open has recorded as running, by its session's name, and its
+# queue folder: set once the launch writes the run's state and cleared once
+# claude's command line is built (_claude_launch_args). An open that stops
+# between the two leaves no claude to work the run, and a run that reads
+# running holds its base off every other spawn (_unattended_spawn_precheck),
+# so the launch's EXIT trap parks it (_unattended_refused_start).
+_CS_UNATTENDED_STARTING=""
+_CS_UNATTENDED_STARTING_QDIR=""
+
+# What a run parked at its start leaves, and how to clear it, for session
+# <name>: cs -rm asks about the branch, and cs -spawn --unattended refuses a
+# name whose session is gone while its branch is left.
+_unattended_parked_start_note() {  # name
+    printf '%s' "cs recorded the run as parked, so ${1%%@*} can spawn a run again, and a reopen of $1 starts no run. The session $1, its worktree, its branch cs/${1#*@} and its run folder $(_unattended_run_dir "$1") are left: cs -rm $1 removes the session, its worktree and the run folder and asks whether to delete the branch; with all four gone the name can be spawned again."
+}
+
+# End this open's refused start, from the launch's EXIT trap. A run it
+# recorded as running is parked, its queue left idle as every end of a run
+# leaves it, and the end logged to the inbox with the refusal as its reason
+# (cs -queue log prints it). The refusal (error keeps it in
+# _CS_ERROR_MESSAGE) goes as mail to _CS_UNATTENDED_REFUSAL_TO, with what the
+# park leaves; with nobody to mail, that note goes to stderr under the
+# refusal. Each step that can fail runs in a subshell, as error and
+# _mail_send exit, and its failure is ignored: the trap goes on to release
+# the session lock. A send that fails leaves the refusal on the window's
+# stderr alone.
+_unattended_refused_start() {
+    local to="$_CS_UNATTENDED_REFUSAL_TO" name="$_CS_UNATTENDED_STARTING" qdir="$_CS_UNATTENDED_STARTING_QDIR" why note=""
     _CS_UNATTENDED_REFUSAL_TO=""
-    [ -n "$to" ] && [ -n "${_CS_ERROR_MESSAGE:-}" ] || return 0
-    ( _mail_send "$to" -k notify "unattended run ${CLAUDE_SESSION_NAME:-} did not start, and its window has closed: $_CS_ERROR_MESSAGE" ) > /dev/null 2>&1 || true
+    _CS_UNATTENDED_STARTING=""
+    _CS_UNATTENDED_STARTING_QDIR=""
+    why="${_CS_ERROR_MESSAGE:-the open stopped before claude started}"
+    if [ -n "$name" ] \
+        && ( cs_write_atomic "$(_unattended_run_dir "$name")/state" printf 'parked\n' ) > /dev/null 2>&1; then
+        ( _queue_set_state "$qdir" idle ) > /dev/null 2>&1 || true
+        ( cs_append_inside "$qdir/notifications.jsonl" jq -nc --arg ts "$(date +%s)" --arg r "$why" \
+            '{ts: ($ts|tonumber), event: "unattended_finished", outcome: "parked", reason: $r}' ) > /dev/null 2>&1 || true
+        note=$(_unattended_parked_start_note "$name")
+    fi
+    if [ -n "$to" ] && [ -n "${_CS_ERROR_MESSAGE:-}" ]; then
+        ( _mail_send "$to" -k notify "unattended run ${CLAUDE_SESSION_NAME:-} did not start, and its window has closed: $_CS_ERROR_MESSAGE${note:+ $note}" ) > /dev/null 2>&1 || true
+    elif [ -n "$note" ]; then
+        printf '%s\n' "$note" >&2
+    fi
 }
 
 # Write run/settings.json from run/brief.md, whose ## Sandbox items the

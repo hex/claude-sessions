@@ -254,7 +254,7 @@ launch_claude_code() {
     # spliced into them: a " or $( in the sessions root would be run as code.
     # Global, not local: the EXIT trap fires after this function has returned.
     _CS_LOCK_META_DIR="$session_dir/.cs"
-    trap 'reset_tab_title; _spawn_put_back_claim; release_session_lock "$_CS_LOCK_META_DIR"; _detach_opened_vault; _unattended_mail_refusal' EXIT
+    trap 'reset_tab_title; _spawn_put_back_claim; _unattended_refused_start; release_session_lock "$_CS_LOCK_META_DIR"; _detach_opened_vault' EXIT
     # An INT that lands while cs_tmux_title_window holds the title lock makes
     # release_session_lock skip (one _cs_lock at a time); the lock left names
     # a dead pid and the next open reclaims it. Decided; do not re-fix.
@@ -660,7 +660,7 @@ EOF
             fi
             # The spawn's own window has nobody at it and closes when the
             # open stops, so from here a refusal of an unattended run's open
-            # there goes to the spawner as mail (_unattended_mail_refusal).
+            # there goes to the spawner as mail (_unattended_refused_start).
             if [ "$_unattended" = 1 ] && [ -n "$_spawn_token" ] && [ "$_spawn_token" = "$_seed_token" ]; then
                 _CS_UNATTENDED_REFUSAL_TO="$_spawner"
             fi
@@ -731,6 +731,12 @@ EOF
             if [ "$_unattended" = 1 ] \
                 && ! cs_write_atomic "$(_unattended_run_dir "$session_name")/state" printf 'running\n'; then
                 _spawn_take_back_queued "could not record the run's state in $(_unattended_run_dir "$session_name")/state; the run did not start" ${_queued[@]+"${_queued[@]}"}
+            fi
+            # Until claude starts, an open that stops parks the run it has
+            # just recorded running (_unattended_refused_start).
+            if [ "$_unattended" = 1 ]; then
+                _CS_UNATTENDED_STARTING="$session_name"
+                _CS_UNATTENDED_STARTING_QDIR="$_qdir"
             fi
             # Once its tasks are queued the seed is spent: only the claimed
             # seed is deleted (one published since stays staged for its own
@@ -1243,7 +1249,10 @@ EOF
 # there to type; the color is applied again at the first start once the
 # run has ended. Claude Code may switch a fresh start in bypassPermissions
 # to auto mode, and skips that switch when the start has a prompt or
-# resumes (read from the 2.1.332 bundle).
+# resumes (read from the 2.1.332 bundle). Once the command line is built, a
+# refusal is no longer the run's start: claude starts next, so a run that
+# open recorded running is going, and nobody is mailed or parked for a later
+# refusal (_unattended_refused_start).
 _CS_CLAUDE_ARGS=()
 _claude_launch_args() {  # session_name, launch_prompt, site arguments...
     local name="$1" prompt="$2"
@@ -1261,6 +1270,8 @@ _claude_launch_args() {  # session_name, launch_prompt, site arguments...
     esac
     [ -z "$prompt" ] || _CS_CLAUDE_ARGS+=("$prompt")
     _CS_UNATTENDED_REFUSAL_TO=""
+    _CS_UNATTENDED_STARTING=""
+    _CS_UNATTENDED_STARTING_QDIR=""
 }
 
 # A resume may run in place of cs when it is sure to land and cs has nothing
