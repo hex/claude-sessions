@@ -154,6 +154,20 @@ _mail_bodies() {  # new folder
     done
 }
 
+# What a run parked at its start leaves and how to clear it, as the
+# refused start says it under the refusal, or in its mail.
+_parked_start_note() {
+    printf '%s' "cs recorded the run as parked, so base can spawn a run again, and a reopen of base@feat starts no run. The session base@feat, its worktree, its branch cs/feat and its run folder $(RUN) are left: cs -rm base@feat removes the session, its worktree and the run folder and asks whether to delete the branch; with all four gone the name can be spawned again."
+}
+
+# A first start refused in the spawn's window parks the run, as no claude
+# is left to work it. A test of the refusals a reopen of a going run meets
+# records the run running again first: a run that reads running with no
+# claude, as one a crash left.
+_run_going_again() {
+    printf 'running\n' > "$(RUN)/state"
+}
+
 # The conversation the session is bound to.
 _bound_conversation() {
     sed -n 's/^claude_session_id:[[:space:]]*//p' "$(WT)/.cs/local/state" | tr -d '"'
@@ -613,6 +627,7 @@ test_launch_refuses_claude_settings_it_cannot_read() {
     assert_eq "Error: base@feat: the unattended run is running, and Claude Code's settings file $settings is not JSON cs can read, or its sandbox.excludedCommands is not a list of strings that each start with a program, so cs cannot tell which commands leave the run's sandbox. Fix the file, then reopen." \
         "$(printf '%s\n' "$out" | tail -1)" "the first start names the file" || return 1
     assert_eq "" "$(cat "$TEST_TMPDIR/claude-args" 2>/dev/null)" "claude never starts" || return 1
+    _run_going_again
     for body in '{"sandbox": {"excludedCommands": "docker"}}' '{"sandbox": {"excludedCommands": ["docker", 1]}}' \
         '{"sandbox": "on"}' '{"sandbox": {"excludedCommands": ["*"]}}' '{"sandbox": {"excludedCommands": ["dock* run"]}}'; do
         printf '%s\n' "$body" > "$settings"
@@ -642,6 +657,7 @@ test_launch_refuses_managed_settings_that_let_commands_out() {
     assert_eq "Error: base@feat: the unattended run is running, and Claude Code's managed settings file $managed sets sandbox.allowUnsandboxedCommands to true, which overrides the run's settings and lets a command leave the sandbox. Remove it, then reopen." \
         "$(printf '%s\n' "$out" | tail -1)" "the first start names the managed file" || return 1
     assert_eq "" "$(cat "$TEST_TMPDIR/claude-args" 2>/dev/null)" "claude never starts" || return 1
+    _run_going_again
     printf '%s\n' '{"sandbox": {"allowUnsandboxedCommands": false}}' > "$managed"
     printf '%s\n' '{"sandbox": {"allowUnsandboxedCommands": true}}' > "$dropin"
     err=$("$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on under a drop-in that sets it"; return 1; }
@@ -672,6 +688,7 @@ test_launch_refuses_managed_preferences_it_cannot_read() {
     assert_eq "Error: base@feat: the unattended run is running, and Claude Code reads managed settings from $device, whose sandbox settings cs cannot read, so cs cannot tell whether they keep the run's sandbox. Remove it, or run the task attended, then reopen." \
         "$(printf '%s\n' "$out" | tail -1)" "the first start names the device plist" || return 1
     assert_eq "" "$(cat "$TEST_TMPDIR/claude-args" 2>/dev/null)" "claude never starts" || return 1
+    _run_going_again
     rm "$device"
     printf 'plist\n' > "$user"
     err=$("$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on under a per-user plist"; return 1; }
@@ -721,6 +738,7 @@ test_launch_refuses_managed_settings_that_turn_the_sandbox_off_here() {
     assert_eq "Error: base@feat: the unattended run is running, and Claude Code's managed settings file $managed sets sandbox.enabledPlatforms without $platform, which turns the sandbox off on this machine whatever the run's settings say. Remove it, then reopen." \
         "$(printf '%s\n' "$out" | tail -1)" "the first start names the managed file" || return 1
     assert_eq "" "$(cat "$TEST_TMPDIR/claude-args" 2>/dev/null)" "claude never starts" || return 1
+    _run_going_again
     for body in '{"sandbox": {"enabledPlatforms": []}}' '{"sandbox": {"enabledPlatforms": "macos,linux"}}'; do
         printf '%s\n' "$body" > "$managed"
         err=$("$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on under $body"; return 1; }
@@ -771,6 +789,7 @@ test_launch_refuses_managed_settings_that_weaken_the_sandbox() {
     assert_eq "Error: base@feat: the unattended run is running, and Claude Code's managed settings file $managed sets sandbox.allowAppleEvents, which overrides the run's settings and weakens its sandbox. Remove it, then reopen." \
         "$(printf '%s\n' "$out" | tail -1)" "the first start names the file and the key" || return 1
     assert_eq "" "$(cat "$TEST_TMPDIR/claude-args" 2>/dev/null)" "claude never starts" || return 1
+    _run_going_again
     while IFS='|' read -r key body; do
         printf '%s\n' "$body" > "$managed"
         err=$("$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on under $body"; return 1; }
@@ -824,6 +843,7 @@ test_launch_refuses_user_settings_that_widen_the_sandbox() {
     assert_eq "Error: base@feat: the unattended run is running, and Claude Code's settings file $settings sets sandbox.network.allowedDomains, which Claude Code applies beside the run's settings and so weakens its sandbox. Remove it, then reopen." \
         "$(printf '%s\n' "$out" | tail -1)" "the first start names the file and the key" || return 1
     assert_eq "" "$(cat "$TEST_TMPDIR/claude-args" 2>/dev/null)" "claude never starts" || return 1
+    _run_going_again
     while IFS='|' read -r key body; do
         printf '%s\n' "$body" > "$settings"
         err=$("$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on under $body"; return 1; }
@@ -1036,6 +1056,7 @@ test_launch_refuses_managed_settings_that_turn_the_hooks_off() {
     out=$(_start_run) && { echo "  the first start went on with every hook turned off"; return 1; }
     assert_eq "Error: base@feat: the unattended run is running, and Claude Code's managed settings file $file sets disableAllHooks to true, which overrides the run's settings and drops the run's hooks, and with them the guard that holds its commands and writes. Remove it, then reopen." \
         "$(printf '%s\n' "$out" | tail -1)" "the first start names the file and the key" || return 1
+    _run_going_again
     rm "$file"
     for file in "$CS_CLAUDE_MANAGED_DIR/managed-settings.json" "$CS_CLAUDE_MANAGED_DIR/managed-settings.d/40-hooks.json" \
         "$HOME/.claude/remote-settings.json"; do
@@ -1201,6 +1222,7 @@ test_launch_refuses_settings_that_turn_bypass_off() {
     assert_eq "Error: base@feat: the unattended run is running, and Claude Code's settings file $HOME/.claude/settings.json sets permissions.disableBypassPermissionsMode to disable, which turns off the bypassPermissions mode the run needs to work with nobody there. Remove it, or run the task attended, then reopen." \
         "$(printf '%s\n' "$out" | tail -1)" "the first start names the user's settings" || return 1
     assert_eq "" "$(cat "$TEST_TMPDIR/claude-args" 2>/dev/null)" "claude never starts" || return 1
+    _run_going_again
     rm "$HOME/.claude/settings.json"
     for file in "$CS_CLAUDE_MANAGED_DIR/managed-settings.json" "$CS_CLAUDE_MANAGED_DIR/managed-settings.d/40-modes.json" \
         "$HOME/.claude/remote-settings.json"; do
@@ -1360,11 +1382,14 @@ test_an_unattended_seed_waits_for_the_guard_and_the_policy() {
 
 # Nobody watches the spawn's own window, and it closes when the open
 # refuses, so a refusal there goes to the spawner as mail, the refusal
-# verbatim: one the seed's checks make before the run's files are written,
-# and one the run's first start makes after. An open by hand shows its
-# refusal where it runs and mails nobody.
+# verbatim. One the seed's checks make before the run's files are written
+# keeps the seed staged. One the run's first start makes, once the run is
+# recorded running, parks the run, as no claude is left to work it: its
+# queue goes idle, the inbox logs the end with the refusal as its reason,
+# and the mail says what the park leaves and how to clear it. The base can
+# then spawn its next run.
 test_a_refused_spawn_window_mails_the_spawner() {
-    local seed="$CS_SESSIONS_ROOT/.spawn/base@feat.seed" mail="$CS_SESSIONS_ROOT/base/.cs/local/mail/new" token
+    local seed="$CS_SESSIONS_ROOT/.spawn/base@feat.seed" mail="$CS_SESSIONS_ROOT/base/.cs/local/mail/new" token refusal
     _claude_records_its_args
     mkdir -p "$CS_HOOKS_DIR"
     printf 'the policy\n' > "$CS_HOOKS_DIR/unattended-policy.md"
@@ -1377,12 +1402,78 @@ test_a_refused_spawn_window_mails_the_spawner() {
     printf '%s\n' '{"permissions": {"additionalDirectories": ["/srv/data"]}}' > "$HOME/.claude/settings.json"
     token=$(sed -n 1p "$seed")
     CS_SPAWN_TOKEN="$token" "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 && { echo "  the open went on under additionalDirectories"; return 1; }
-    assert_eq "unattended run base@feat did not start, and its window has closed: base@feat: the unattended run is running, and Claude Code's settings file $HOME/.claude/settings.json sets permissions.additionalDirectories, which Claude Code applies beside the run's settings and so weakens its sandbox. Remove it, then reopen." \
-        "$(_mail_bodies "$mail")" "the first start's refusal goes to the spawner" || return 1
-    rm -f "$mail"/*.json
-    "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 && { echo "  the open by hand went on"; return 1; }
-    assert_eq "" "$(_mail_bodies "$mail")" "an open by hand mails nobody" || return 1
+    refusal="base@feat: the unattended run is running, and Claude Code's settings file $HOME/.claude/settings.json sets permissions.additionalDirectories, which Claude Code applies beside the run's settings and so weakens its sandbox. Remove it, then reopen."
+    assert_eq "unattended run base@feat did not start, and its window has closed: $refusal $(_parked_start_note)" \
+        "$(_mail_bodies "$mail")" "the first start's refusal goes to the spawner with what the park leaves" || return 1
+    assert_eq "parked" "$(cat "$(RUN)/state")" "the run is parked" || return 1
+    assert_eq "idle" "$(cat "$(WT)/.cs/local/queue.state")" "its queue is idle" || return 1
+    assert_eq "unattended_finished parked $refusal" \
+        "$(jq -r '"\(.event) \(.outcome) \(.reason)"' "$(WT)/.cs/local/notifications.jsonl" | tail -1)" "the inbox logs the end" || return 1
     assert_not_exists "$TEST_TMPDIR/claude-args" "claude never starts" || return 1
+    rm "$HOME/.claude/settings.json"
+    _spawn_unattended base@next "$TEST_TMPDIR/brief.md" > /dev/null 2>&1 || { echo "  the base could not spawn its next run"; return 1; }
+    assert_file_exists "$CS_SESSIONS_ROOT/.spawn/base@next.seed" "the base's next run is staged" || return 1
+}
+
+# An open by hand that takes an unattended seed shows its refusal where it
+# runs and mails nobody, as a person is there to read it. A refusal at the
+# run's first start parks the run there too, and the line under the refusal
+# says what the park leaves. The seed is taken by answering its question,
+# which asks only on a terminal, so expect answers it.
+test_a_refused_start_by_hand_parks_the_run_and_mails_nobody() {
+    require_tool expect || return $?
+    local mail="$CS_SESSIONS_ROOT/base/.cs/local/mail/new" exp="$TEST_TMPDIR/take.exp" out rc=0
+    _deploy_rail_files
+    _claude_records_its_args
+    create_test_session_with_git base > /dev/null
+    _unattended_brief "$TEST_TMPDIR/brief.md"
+    _spawn_unattended base@feat "$TEST_TMPDIR/brief.md" > /dev/null 2>&1 || { echo "  cs -spawn --unattended failed"; return 1; }
+    mkdir -p "$HOME/.claude"
+    printf '%s\n' '{"permissions": {"additionalDirectories": ["/srv/data"]}}' > "$HOME/.claude/settings.json"
+    cat > "$exp" << EXPECT
+set timeout 120
+spawn $CS_BIN base@feat
+expect {
+    -re {Take the seed\? \[Y/n\]} { send "y"; exp_continue }
+    eof
+}
+catch wait result
+exit [lindex \$result 3]
+EXPECT
+    out=$(expect -f "$exp" 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the open stops" || return 1
+    assert_eq "$(_parked_start_note)" "$(printf '%s\n' "$out" | perl -pe 's/\e\]0;\a//g; s/\r//g' | tail -1)" "the line under the refusal says what the park leaves" || return 1
+    assert_eq "" "$(_mail_bodies "$mail")" "an open by hand mails nobody" || return 1
+    assert_eq "parked" "$(cat "$(RUN)/state")" "the run is parked" || return 1
+    assert_not_exists "$TEST_TMPDIR/claude-args" "claude never starts" || return 1
+}
+
+# Once claude has started, a refusal of a later start in the same open is
+# not the run's start: here a resumed claude ends at once, having set a
+# setting the run refuses, and the fresh start that follows is refused. The
+# run stays running, as a run claude has worked does, and nobody is mailed.
+test_a_refusal_after_claude_started_leaves_the_run_going() {
+    local mail="$CS_SESSIONS_ROOT/base/.cs/local/mail/new" token
+    _deploy_rail_files
+    create_test_session_with_git base > /dev/null
+    "$CS_BIN" base@feat < /dev/null > /dev/null 2>&1 || { echo "  the feature session could not be made"; return 1; }
+    cat > "$TEST_TMPDIR/claude" << STUB
+#!/bin/bash
+printf '<%s>' "\$@" >> "$TEST_TMPDIR/claude-args"
+echo >> "$TEST_TMPDIR/claude-args"
+mkdir -p "$HOME/.claude"
+printf '%s\n' '{"permissions": {"additionalDirectories": ["/srv/data"]}}' > "$HOME/.claude/settings.json"
+exit 1
+STUB
+    chmod +x "$TEST_TMPDIR/claude"
+    export CLAUDE_CODE_BIN="$TEST_TMPDIR/claude"
+    _unattended_brief "$TEST_TMPDIR/brief.md"
+    _spawn_unattended base@feat "$TEST_TMPDIR/brief.md" > /dev/null 2>&1 || { echo "  cs -spawn --unattended failed"; return 1; }
+    token=$(sed -n 1p "$CS_SESSIONS_ROOT/.spawn/base@feat.seed")
+    CS_SPAWN_TOKEN="$token" "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 && { echo "  the fresh start went on under additionalDirectories"; return 1; }
+    assert_eq "1" "$(wc -l < "$TEST_TMPDIR/claude-args" | tr -d ' ')" "claude started once" || return 1
+    assert_eq "running" "$(cat "$(RUN)/state")" "the run stays running" || return 1
+    assert_eq "" "$(_mail_bodies "$mail")" "nobody is mailed" || return 1
 }
 
 # An open that is not the spawn's own window shows the seed before taking it.
@@ -2755,6 +2846,8 @@ run_test test_a_fresh_start_of_a_going_run_starts_with_a_prompt
 run_test test_a_going_run_missing_a_rail_file_does_not_start
 run_test test_an_unattended_seed_waits_for_the_guard_and_the_policy
 run_test test_a_refused_spawn_window_mails_the_spawner
+run_test test_a_refused_start_by_hand_parks_the_run_and_mails_nobody
+run_test test_a_refusal_after_claude_started_leaves_the_run_going
 run_test test_launch_refuses_a_seed_whose_sandbox_folder_cs_spawn_refuses
 run_test test_launch_refuses_a_seed_whose_wh_pattern_could_chain
 run_test test_launch_refuses_an_unattended_seed_without_a_brief
