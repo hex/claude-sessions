@@ -827,6 +827,25 @@ $items
 EOF
 }
 
+# Who a refusal of this open goes to: the spawner, while the open is an
+# unattended run's first, in the spawn's own window. Nobody watches that
+# window, and it closes when cs exits, so a refusal printed there is lost
+# with it. Cleared once claude's command line is built (_claude_launch_args),
+# as every refusal of the start is behind that.
+_CS_UNATTENDED_REFUSAL_TO=""
+
+# Mail the refusal that ended this open (error keeps it in
+# _CS_ERROR_MESSAGE) to _CS_UNATTENDED_REFUSAL_TO, from the launch's EXIT
+# trap. The send runs in a subshell, as _mail_send exits when it fails, and
+# prints nothing: the refusal is already on the window's stderr, and a send
+# that fails leaves it there alone.
+_unattended_mail_refusal() {
+    local to="$_CS_UNATTENDED_REFUSAL_TO"
+    _CS_UNATTENDED_REFUSAL_TO=""
+    [ -n "$to" ] && [ -n "${_CS_ERROR_MESSAGE:-}" ] || return 0
+    ( _mail_send "$to" -k notify "unattended run ${CLAUDE_SESSION_NAME:-} did not start, and its window has closed: $_CS_ERROR_MESSAGE" ) > /dev/null 2>&1 || true
+}
+
 # Write run/settings.json from run/brief.md, whose ## Sandbox items the
 # launch has checked (_unattended_launch_precheck): the guard on PreToolUse
 # for the tools that write or run a command (Bash, Monitor, Write, Edit,

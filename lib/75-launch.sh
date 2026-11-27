@@ -254,7 +254,7 @@ launch_claude_code() {
     # spliced into them: a " or $( in the sessions root would be run as code.
     # Global, not local: the EXIT trap fires after this function has returned.
     _CS_LOCK_META_DIR="$session_dir/.cs"
-    trap 'reset_tab_title; _spawn_put_back_claim; release_session_lock "$_CS_LOCK_META_DIR"; _detach_opened_vault' EXIT
+    trap 'reset_tab_title; _spawn_put_back_claim; release_session_lock "$_CS_LOCK_META_DIR"; _detach_opened_vault; _unattended_mail_refusal' EXIT
     # An INT that lands while cs_tmux_title_window holds the title lock makes
     # release_session_lock skip (one _cs_lock at a time); the lock left names
     # a dead pid and the next open reclaims it. Decided; do not re-fix.
@@ -657,6 +657,12 @@ EOF
             if [ -n "$_spawner" ] \
                 && ! ( cs_split_worktree_name "$_spawner" || validate_session_name "$_spawner" ) >/dev/null 2>&1; then
                 error "Spawn seed $_seed names a spawner that is not a session name: $(_cs_plain_name "$_spawner" 80) (seed kept; remove it or re-run cs -spawn, then re-open the session)"
+            fi
+            # The spawn's own window has nobody at it and closes when the
+            # open stops, so from here a refusal of an unattended run's open
+            # there goes to the spawner as mail (_unattended_mail_refusal).
+            if [ "$_unattended" = 1 ] && [ -n "$_spawn_token" ] && [ "$_spawn_token" = "$_seed_token" ]; then
+                _CS_UNATTENDED_REFUSAL_TO="$_spawner"
             fi
             # An unattended run works its brief behind rails this open must
             # be able to set up, checked before anything is written.
@@ -1254,6 +1260,7 @@ _claude_launch_args() {  # session_name, launch_prompt, site arguments...
             ;;
     esac
     [ -z "$prompt" ] || _CS_CLAUDE_ARGS+=("$prompt")
+    _CS_UNATTENDED_REFUSAL_TO=""
 }
 
 # A resume may run in place of cs when it is sure to land and cs has nothing
