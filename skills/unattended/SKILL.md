@@ -14,7 +14,9 @@ cs writes `facts.md`, the run writes `report.md`, and cs mails this
 session. The work stays on the feature branch until `/finish <task>`.
 
 Ask every question the run could need here, before the user walks away, in
-one AskUserQuestion call. Ask nothing after the spawn.
+one AskUserQuestion call. That call is the only ask for a goal clear enough
+to write `## Done when` from; a thin goal gets one question of its own first
+(**Read**). Ask nothing after the spawn.
 
 ## Order
 
@@ -30,6 +32,8 @@ Do these steps in this order, every time, and skip none:
 5. Apply the answers to the file. When an answer changes the brief, rewrite
    the file, and say in the report what changed.
 6. Spawn that file as it stands (**Spawn**).
+7. Compare the counts `cs -spawn` prints with the brief the user confirmed
+   (**Check the counts**).
 
 ## Prerequisites
 
@@ -166,7 +170,9 @@ that is, holds or lies inside the sessions root, the cs hooks folder or
 Write the draft to a temp file outside the workspace. This command makes
 the file and prints its path: `mktemp "${TMPDIR:-/tmp}/cs-brief.XXXXXX"`.
 Keep that path, and write it out in each later command where `$brief`
-stands below: a shell variable does not outlast its Bash call.
+stands below: a shell variable does not outlast its Bash call. Claude Code
+refuses a Write to a file this conversation has not read, and the new file
+is one, so call Read on it first, then Write the brief into it.
 
 ## Ask once
 
@@ -181,15 +187,21 @@ with one AskUserQuestion call, these questions in this order:
    A task the goal is or covers is not offered: the question names it, by
    its id and subject, as taken with the goal. Of the other pending tasks, with two to four:
    `multiSelect`, one option per task, its id and subject; the question
-   says that picking none leaves them all here. With one: two options, take
-   it or leave it here. With more than four: list every one in your reply,
-   and offer all or none, with the ids typed in Other for any other choice.
+   says that picking none leaves them all here. With one: not `multiSelect`,
+   and exactly two options, `Take <id>: <subject>` and `Leave it here`;
+   Claude Code refuses a question with one option. With more than four:
+   list every one in your reply, and offer all or none, with the ids typed in Other for any other choice.
    With none, leave this question out; `## Tasks` then holds the goal's
    task, or `none`.
 3. **The allowed commands.** "May the guard approve these patterns?" Options:
    as proposed; none. Other takes edits.
 4. **The sandbox.** "May the run's shell reach these hosts and write these
    folders?" Options: as proposed; none. Other takes edits.
+
+Ask question 3 only when `## Allowed commands` proposes a pattern, and
+question 4 only when `## Sandbox` proposes a host or folder. A section that
+holds `none` has no second option to offer: leave its question out, and
+never pad a question with an option that repeats another.
 
 A question the user leaves without a choice is missing from the tool's
 result, with no warning: the warning that some questions have no answer
@@ -213,6 +225,10 @@ Ask again only when you cannot read an answer as an edit, or it leaves
 cs -spawn <base>@<task> --brief "$brief" --unattended
 ```
 
+Run that line exactly as written, with the path in place of `$brief` and
+nothing added: a suffix such as `; rc=$?` or `&& echo` makes it a command
+an allow rule for `cs -spawn` does not match.
+
 The answer to the first question is the user's consent to the run: spawn
 only after it. Claude Code shows a permission prompt on `cs -spawn` only
 where no allow rule in its settings matches the command. Where it shows one,
@@ -222,12 +238,15 @@ Claude Code can also ask before the name check, `mktemp` and the `rm -f`
 of the brief file, and, once the run's mail comes, before each `cs -msg` and
 the read of `facts.md`; the walk-away starts at the spawn.
 
-Keep the brief file until the spawn succeeds or the skill stops, then
-remove it (`rm -f` and its path): a refusal you fix needs it for the next
-try.
+Keep the brief file until the spawn succeeds and its counts match (below),
+then remove it (`rm -f` and its path): a refusal you fix needs it for the
+next try, and so does a count that differs. When the skill stops on a
+refusal or a "do not spawn", remove it then.
 
-cs checks the brief before it stages anything, so a refusal leaves nothing
-behind. Sort a refusal by its subject:
+`cs -spawn` checks the brief before it stages anything, so its refusals
+stage nothing. One failure comes after the staging: `tmux new-window
+failed`, which leaves the run's seed staged (**A start that mails nobody**,
+below). Sort a refusal by its subject:
 
 - **The brief's own text**: a section it lacks (`has no '## <section>'
   section`, which a code fence left open above that heading also causes),
@@ -237,9 +256,22 @@ behind. Sort a refusal by its subject:
   confirmed: a task, a pattern, a host or folder, a `## Done when` item. A
   heading or a fence needs no question.
 - **Anything else**: a second run of the base, an encrypted session, a run
-  folder or a `cs/<task>` branch left over. Print it verbatim, remove the
-  brief file and stop. Never run the `rm -rf` or `git branch -D` a
-  refusal names; the user makes that call.
+  folder or a `cs/<task>` branch left over, a failed `tmux new-window`.
+  Print it verbatim, remove the brief file and stop. Never run the
+  `rm -rf` or `git branch -D` a refusal names; the user makes that call.
+
+## Check the counts
+
+`cs -spawn` prints one line of what it read from the brief, before the
+attach hint: `<base>@<task>: an unattended run with N base task(s), N
+allowed command pattern(s), N sandbox host(s) and N sandbox folder(s)`.
+Compare each number with the brief the user confirmed: the items under
+`## Tasks` and `## Allowed commands`, and the hosts and the folders under
+`## Sandbox`, a section of `none` counting 0. When a number differs, cs
+read the brief otherwise than the user saw it: keep the brief file, tell
+the user which count differs, both numbers and the brief file's path, and
+stop. The run is already going with what cs read; the user decides whether
+to stop it in its window.
 
 ## Report
 
@@ -247,7 +279,8 @@ Print the spawner's output: the summary line and the attach hint (`tmux
 attach -t cs`, or `tmux switch-client -t cs` from inside tmux). Then tell
 the user, in two or three lines, that the run works without asking, that cs
 mails this session the outcome when it ends, or the refusal if the run's
-window refuses to start it, that the tasks it took stay
+window refuses to start it (a start that fails before that window reads the
+run's seed mails nothing), that the tasks it took stay
 pending here until a done end marks those it finished, and that
 `/finish <task>` lands its branch. When an answer changed the brief,
 say what changed.
@@ -274,15 +307,32 @@ so the reconcile waits for a person where one shows.
 Then tell the user the outcome, each parked item with the one action
 `report.md` says unblocks it, and that `/finish <task>` lands the branch.
 
-Two other mails ask nothing of your task list: leave the tasks pending.
+Two other mails ask nothing of your task list, and one kind of failed start
+sends none: leave the tasks pending.
 
-- **A refused start.** `cs -spawn` returns once the run's window opens, and
-  the open there checks the seed and Claude Code's settings again. When it
-  refuses, the window closes, and cs mails this session one line that
-  starts `unattended run <base>@<task> did not start, and its window has
-  closed:`, then the refusal, which names what to fix. Tell the user the
-  refusal. Never run the `rm` or other command it names; the user makes
-  that call.
+- **A refused start.** `cs -spawn` returns once the run's window opens.
+  The open there checks the seed's brief again, and checks Claude Code's
+  settings for the first time. When it refuses, the window closes, and cs
+  mails this session one line that starts `unattended run <base>@<task> did
+  not start, and its window has closed:`, then the refusal, which names
+  what to fix. A refusal once cs has recorded the run as running, as one
+  over Claude Code's settings is, parks the run, and the mail goes on to
+  say so: the base can spawn again, a reopen of `<base>@<task>` starts no
+  run, and `cs -rm <base>@<task>` removes what the run leaves. A refusal
+  before that ends `(seed kept; ...)`: the seed stays staged and holds the
+  base until someone opens or removes it, as the refusal says. Tell the
+  user the refusal and what it leaves. Never run the `rm`, `cs -rm` or other
+  command it names; the user makes that call.
+- **A start that mails nobody.** A failure in the run's window before the
+  open reads the seed sends no mail: git cannot make the feature's
+  worktree, the session is already open or locked, or cs cannot read the
+  seed or finds it names a spawner that is no session name. Each leaves the
+  seed staged at `<root>/.spawn/<base>@<task>.seed`, as a failed `tmux
+  new-window` does, and cs refuses the next `cs -spawn --unattended` from
+  this base. `cs <base>@<task>` in a terminal shows the seed and asks:
+  `y` takes it and starts the run there, `n` sets it aside. Removing the
+  seed file clears it too. When the user asks why no mail came, tell them
+  this; never remove the seed yourself.
 - **A run given up.** When the run's Stops keep failing, cut off at Claude
   Code's time limit or unable to write a file the run keeps, cs gives the
   run up where it stands and mails this session a body that starts
