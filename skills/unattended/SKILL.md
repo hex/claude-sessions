@@ -23,7 +23,7 @@ Do these steps in this order, every time, and skip none:
 1. Call TaskList, even when you expect no pending task.
 2. Check that the run's name is free (**Read**).
 3. Write the brief file (**Draft the brief**). Its `## Tasks` holds the task
-   the goal covers, if one does, and nothing else yet.
+   the goal covers, or `none` when no task is the goal; nothing else yet.
 4. Read the file back and show it whole and unchanged in your reply. Then
    ask the one round (**Ask once**): question 1 asks about the brief you
    showed, and question 2 names the task the goal covers.
