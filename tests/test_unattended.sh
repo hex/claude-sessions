@@ -157,7 +157,7 @@ _mail_bodies() {  # new folder
 # What a run parked at its start leaves and how to clear it, as the
 # refused start says it under the refusal, or in its mail.
 _parked_start_note() {
-    printf '%s' "cs recorded the run as parked, so base can spawn a run again, and a reopen of base@feat starts no run. The session base@feat, its worktree, its branch cs/feat and its run folder $(RUN) are left: cs -rm base@feat removes the session, its worktree and the run folder and asks whether to delete the branch; with all four gone the name can be spawned again."
+    printf '%s' "cs recorded the run as parked, so base can spawn a run again; the run does not restart, and a reopen of base@feat opens the session alone. The session base@feat, its worktree, its branch cs/feat and its run folder $(RUN) are left: cs -rm base@feat removes the session, its worktree and the run folder and asks whether to delete the branch; with all four gone the name can be spawned again."
 }
 
 # A first start refused in the spawn's window parks the run, as no claude
@@ -1413,6 +1413,14 @@ test_a_refused_spawn_window_mails_the_spawner() {
     rm "$HOME/.claude/settings.json"
     _spawn_unattended base@next "$TEST_TMPDIR/brief.md" > /dev/null 2>&1 || { echo "  the base could not spawn its next run"; return 1; }
     assert_file_exists "$CS_SESSIONS_ROOT/.spawn/base@next.seed" "the base's next run is staged" || return 1
+    # The worktree holds the launch's .cs/brief.md, which git does not track.
+    "$CS_BIN" -rm base@feat --force --delete-files > /dev/null 2>&1 || { echo "  cs -rm base@feat failed"; return 1; }
+    assert_not_exists "$(RUN)" "cs -rm removes the run folder" || return 1
+    assert_not_exists "$(WT)" "cs -rm removes the session and its worktree" || return 1
+    git -C "$CS_SESSIONS_ROOT/base" branch -D cs/feat > /dev/null || { echo "  cs -rm --force kept no branch cs/feat"; return 1; }
+    rm "$CS_SESSIONS_ROOT/.spawn/base@next.seed"
+    _spawn_unattended base@feat "$TEST_TMPDIR/brief.md" > /dev/null 2>&1 || { echo "  the name could not be spawned again"; return 1; }
+    assert_file_exists "$CS_SESSIONS_ROOT/.spawn/base@feat.seed" "the name is spawned again" || return 1
 }
 
 # An open by hand that takes an unattended seed shows its refusal where it
@@ -1442,8 +1450,8 @@ exit [lindex \$result 3]
 EXPECT
     out=$(expect -f "$exp" 2>&1) || rc=$?
     assert_eq "1" "$rc" "the open stops" || return 1
-    assert_eq "$(_parked_start_note)" "$(printf '%s\n' "$out" | perl -pe 's/\e\]0;\a//g; s/\r//g' | tail -1)" "the line under the refusal says what the park leaves" || return 1
     assert_eq "" "$(_mail_bodies "$mail")" "an open by hand mails nobody" || return 1
+    assert_eq "$(_parked_start_note)" "$(printf '%s\n' "$out" | perl -pe 's/\e\]0;\a//g; s/\r//g' | tail -1)" "the line under the refusal says what the park leaves" || return 1
     assert_eq "parked" "$(cat "$(RUN)/state")" "the run is parked" || return 1
     assert_not_exists "$TEST_TMPDIR/claude-args" "claude never starts" || return 1
 }

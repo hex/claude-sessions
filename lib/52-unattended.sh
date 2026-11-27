@@ -849,7 +849,7 @@ _CS_UNATTENDED_STARTING_QDIR=""
 # <name>: cs -rm asks about the branch, and cs -spawn --unattended refuses a
 # name whose session is gone while its branch is left.
 _unattended_parked_start_note() {  # name
-    printf '%s' "cs recorded the run as parked, so ${1%%@*} can spawn a run again, and a reopen of $1 starts no run. The session $1, its worktree, its branch cs/${1#*@} and its run folder $(_unattended_run_dir "$1") are left: cs -rm $1 removes the session, its worktree and the run folder and asks whether to delete the branch; with all four gone the name can be spawned again."
+    printf '%s' "cs recorded the run as parked, so ${1%%@*} can spawn a run again; the run does not restart, and a reopen of $1 opens the session alone. The session $1, its worktree, its branch cs/${1#*@} and its run folder $(_unattended_run_dir "$1") are left: cs -rm $1 removes the session, its worktree and the run folder and asks whether to delete the branch; with all four gone the name can be spawned again."
 }
 
 # End this open's refused start, from the launch's EXIT trap. A run it
