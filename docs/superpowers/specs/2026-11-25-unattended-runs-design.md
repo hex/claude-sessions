@@ -232,11 +232,11 @@ Drain row W1, which then wakes the conversation on the current item.
 2. The branch, and the commits since `start-sha`.
 3. Each `Done when` item: the check's exit code and sha, or the verdict line, marked command or verdict.
 4. Every command the guard denied or approved, from the inbox. Sandbox refusals reach no hook, so the report has them only where the model wrote them into `decisions.md` or `parked.md`.
-5. Each base task id with the item's end state.
+5. Each base task id with the item's end state; a task done at a parked end reads `done, not verified`, and a brief that took no task lists `- none`.
 
 `report.md`, written by the model: the decisions that cannot be undone, each parked item with the one action that unblocks it, and what is left.
 
-The mail carries the outcome and both paths. The base session's mail wake delivers it, and its text asks the base conversation to mark the listed base tasks done, the reconcile step a rotation already uses.
+The mail carries the outcome and both paths, or says cs could not write `facts.md`. The base session's mail wake delivers it. When the brief took base tasks, its text says what the base conversation does with them (ruled 2026-11-27). At a done end with `facts.md` written, it asks the base to mark completed each task `facts.md` lists as `done`, the reconcile step a rotation already uses, and to leave the others pending. At a parked end, or with no `facts.md`, it asks the base to leave every task the run took pending until a person checks the run, as nothing verified the work. A brief that took no task gets no ask.
 
 ## Breakers
 
