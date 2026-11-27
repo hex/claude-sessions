@@ -267,7 +267,10 @@ def group_gone_within_10s():
     while time.time() < end:
         try:
             os.killpg(pid, 0)
-        except ProcessLookupError:
+        # EPERM: what is left of the group can no longer be signalled, a
+        # zombie the system has not reaped yet or another user's process
+        # given the freed id; a live process the suite started could be.
+        except (ProcessLookupError, PermissionError):
             return True
         time.sleep(0.2)
     return False
