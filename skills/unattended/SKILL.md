@@ -123,15 +123,14 @@ the bare word `none`, with no list marker: every line that starts with
 open a host named none.
 
 **`## Done when`.** Every line of the section is an item, so it holds no
-prose and no `none`, and at least one item. An item that is one command in
-one pair of backticks is a check: cs runs it from the worktree and its exit
-code decides it. Anything else is a statement the verifier subagent judges by
-reading the repo, and a line with words beside its command is one:
-`` - Tests pass: `npm test` `` runs nothing, so write `` - `npm test` ``.
-Prefer commands: cs runs them itself. Never add a check that the tree is
-clean or the work committed: cs checks for a clean tree itself, outside
-its own `.cs/` files, before every round, and `git status` in the run's
-worktree always lists those files. A command runs for 30
+prose and no `none`, and at least one item. A check is a line that holds
+only one command in one pair of backticks, `` - `npm test` ``: cs runs it
+from the worktree and its exit code decides it. A line that holds any words
+is a statement the verifier subagent judges by reading the repo, a command
+beside the words included: `` - Tests pass: `npm test` `` runs nothing.
+Prefer checks: cs runs them itself. Never write a check or a statement that
+the tree is clean or the work committed: cs checks for a clean tree itself,
+outside its own `.cs/` files, before every round. A command runs for 30
 minutes at most, or for the duration a `timeout` or `gtimeout` at its start
 (or after `wh <host> --`) gives it. A check must leave the tree clean: the
 run verifies only a tree with nothing to commit, so a check that leaves files
@@ -321,14 +320,18 @@ sends none: leave the tasks pending.
   settings for the first time. When it refuses, the window closes, and cs
   mails this session one line that starts `unattended run <base>@<task> did
   not start, and its window has closed:`, then the refusal, which names
-  what to fix, then what it left. Either way the base can spawn again. A
-  refusal once cs has recorded the run as running, as one over Claude
-  Code's settings is, parks the run: it does not restart, its brief is
+  what to fix, then what it left. A refusal once cs has recorded the run
+  as running, as one over Claude Code's settings is, parks the run, and
+  the base can spawn again: the run does not restart, its brief is
   `brief.md` in the run folder the mail names, and `cs -rm <base>@<task>`
   deletes that folder with the session. A window that closes there with no
   refusal mails `the open stopped before claude started` and parks the
-  same way. A refusal before that sets the run's seed aside as
-  `<base>@<task>.seed.stale`, its brief after the line
+  same way. When cs cannot record the park, the mail says so instead: the
+  run still reads running, and the base can spawn again only once
+  `cs -rm <base>@<task>` removes it. A refusal before that sets the run's
+  seed aside, and the base can spawn again: as `<base>@<task>.seed.stale`,
+  or under the name the mail gives when an earlier seed holds that one, its
+  brief after the line
   `--- cs-spawn-brief ---`; a spawn of the same name takes the session
   left, once someone removes any run folder the mail names. Tell the user the
   refusal and what it leaves. Never run the `rm`, `cs -rm` or other
@@ -336,10 +339,12 @@ sends none: leave the tasks pending.
 - **A start that mails nobody.** A failure in the run's window before the
   open reads the seed sends no mail: git cannot make the feature's
   worktree, the session is already open or locked, or cs cannot read the
-  seed. (cs sets aside a seed that names a spawner that is no session name,
-  and mails nobody.) Each of the others leaves the seed staged at `<root>/.spawn/<base>@<task>.seed`, as a failed `tmux
-  new-window` does, and cs refuses the next `cs -spawn --unattended` from
-  this base. `cs <base>@<task>` in a terminal shows the seed and asks:
+  seed. A refusal cs cannot mail, as with a spawner that is no session
+  name or a mailbox cs cannot write, keeps the seed staged too. Each of
+  these leaves the seed staged at `<root>/.spawn/<base>@<task>.seed`, as a
+  failed `tmux new-window` does, and cs refuses the next
+  `cs -spawn --unattended` from this base. `cs <base>@<task>` in a terminal
+  shows the seed and asks:
   `y` takes it and starts the run there, `n` sets it aside. Removing the
   seed file clears it too. When the user asks why no mail came, tell them
   this; never remove the seed yourself.
