@@ -1,0 +1,189 @@
+---
+name: unattended
+description: Start an unattended run - draft a brief with the user, confirm in one question round which pending tasks the run takes, the commands the run's guard may approve and the hosts and folders its sandbox opens, then spawn a feature session that works the goal and those tasks to a verified done with nobody at the keyboard. Invoke when the user types /unattended with a goal.
+disable-model-invocation: true
+---
+
+An unattended run is a feature session, `<base>@<task>` in its own
+worktree, that works a brief to a verified done while the user is away. It
+asks nobody anything: it has no AskUserQuestion, its shell runs in a sandbox
+that keeps it off GitHub and every host the brief does not list, and a guard
+answers Claude Code's prompts from the brief's allowlist. It ends when every
+`## Done when` item holds at its `HEAD`, or when a breaker parks it; either way
+cs writes `facts.md`, the run writes `report.md`, and cs mails this
+session. The work stays on the feature branch until `/finish <task>`.
+
+Ask every question the run could need here, before the user walks away, in
+one AskUserQuestion call. Ask nothing after the spawn.
+
+## Prerequisites
+
+Only works in a cs session: check that `$CLAUDE_SESSION_NAME` has a value.
+If empty, say an unattended run needs a cs session and stop. The base must be
+a git repository with a commit (`git rev-parse --verify HEAD` from the
+workspace succeeds); say so and stop if not.
+
+## Read
+
+- **The goal**: the text after `/unattended`, and what this conversation
+  says of it. Too thin to write a `## Done when`? Ask one question for it
+  first (AskUserQuestion), then go on: everything else waits for the one
+  round below.
+- **The base and the spawner**: `$CLAUDE_SESSION_NAME` is the spawner, the
+  session cs mails when the run ends. The spawner is also the base, unless this
+  session is a feature worktree (its name holds `@`): then the base is the
+  part before the `@`, as features fork from the base.
+- **The run's name**: `<base>@<task>`, `<task>` a short kebab-case name for
+  the goal, or the one the user gave.
+- **The tasks**: call TaskList and keep the tasks whose status is pending,
+  each with its id, subject and description (TaskGet for a description the
+  list does not show).
+- **The repo**: `git rev-parse --short HEAD`, the commits and files the goal
+  builds on, and the commands that test it.
+
+## Draft the brief
+
+```
+# <task>
+
+## Goal
+One paragraph: what to build and why.
+
+## Done when
+- `<a command whose exit code 0 means this holds>`
+- <a statement the verifier checks by reading the repo>
+
+## Constraints
+- Rules from this conversation the run cannot see.
+
+## Context
+- The base commit the run forks from, and what this work builds on.
+- What was tried or measured here, with the outcome.
+
+## Review
+cs runs the Done when commands and asks a verifier subagent to judge the
+statements, both at the run's HEAD.
+
+## Report back
+cs mails <spawner> when the run ends, with the paths of facts.md and
+report.md. Do not run cs -msg: the run's hook sends the mail.
+
+## Tasks
+- <id>: <subject>. <what the run needs of the description, on this line>
+
+## Allowed commands
+- <pattern>
+
+## Sandbox
+- <host>
+- <folder>
+```
+
+Keep every heading, each on its own line: `cs -spawn` refuses a feature
+brief that lacks one of the first six and names it. Under `## Tasks`,
+`## Allowed commands` and `## Sandbox`, a section with nothing in it holds
+the bare word `none`, with no list marker: every line that starts with
+`-`, `*` or `+` is an item, so `- none` would queue a task named none or
+open a host named none.
+
+**`## Done when`.** Every line of the section is an item, so it holds no
+prose and no `none`, and at least one item. An item that is one command in
+one pair of backticks is a check: cs runs it from the worktree and its exit
+code decides it. Anything else is a statement the verifier subagent judges by
+reading the repo. Prefer commands: cs runs them itself. A command runs for 30
+minutes at most, or for the duration a `timeout` or `gtimeout` at its start
+(or after `wh <host> --`) gives it. A check must leave the tree clean: the
+run verifies only a tree with nothing to commit, so a check that writes files
+git does not ignore blocks its own round.
+
+**`## Tasks`.** One line per confirmed task, `- <id>: <subject>`, the
+description's substance after it on the same line. The id before the colon is
+how `facts.md` names the task when the run ends, and the run gets that one
+line of it alone: it cannot read this session's task list.
+
+**`## Allowed commands`.** Patterns the guard approves when Claude Code
+would otherwise ask, and the only way a `wh` call runs. A pattern matches the
+whole command; a `*` stands for any text holding no quote, `$`, backslash,
+`;`, `&`, `|`, `<`, `>`, `(`, `)` or line break, and every other
+character for itself. Propose the commands the goal needs that trip Claude
+Code's safety checks, and the narrowest `wh <host> -- <command>` the work or
+a check needs. The never list (`git push`, `gh` writes, `npm publish`,
+`sudo`, `install.sh`, `cs -rm`, `cs -update`, `cs -msg`) is not read past
+`wh`: `wh * -- *` lets the run send any of them to a workhorse, so name the
+host and the command. `cs -spawn` refuses a pattern that could admit a `wh`
+call and holds `;`, `&`, `|`, `<`, `>`, a backtick, `$(` or a line break.
+
+**`## Sandbox`.** The hosts the run's shell may reach (`example.com`, or
+`*.example.com` for each host under it): the package registries and docs the
+goal needs. The folders outside the worktree it may write (`/path` or
+`~/path`): the package caches the repo's tools use, such as `~/.npm` or
+`~/.cargo`. GitHub stays denied whatever the list says. A registry listed
+here, with a token readable on this machine, lets `npm publish` through the
+sandbox: the guard refuses only its plain form. `cs -spawn` refuses a folder
+that is, holds or lies inside the sessions root, the cs hooks folder or
+`~/.claude`, and one with a `..` component or a wildcard.
+
+Write the draft to a temp file outside the workspace:
+`brief=$(mktemp "${TMPDIR:-/tmp}/cs-brief.XXXXXX")`.
+
+## Ask once
+
+Show the draft brief in your reply, then ask with one AskUserQuestion call,
+these questions in this order:
+
+1. **The brief.** "Does the run take this brief and the name <base>@<task>?"
+   Options: take it as drafted; take it with the edits typed in Other. Say in
+   the question that the `## Done when` commands run outside the sandbox,
+   with this machine's network and credentials, on code the run may change.
+2. **The tasks.** "Which pending tasks does the run take after its goal?"
+   With two to four pending tasks: `multiSelect`, one option per task, its id
+   and subject. With one: two options, take it or leave it here. With more
+   than four: list every one in your reply, and offer all or none,
+   with the ids typed in Other for any other choice. With none, leave this
+   question out and write `none` under `## Tasks`.
+3. **The allowed commands.** "May the guard approve these patterns?" Options:
+   as proposed; none. Other takes edits.
+4. **The sandbox.** "May the run's shell reach these hosts and write these
+   folders?" Options: as proposed; none. Other takes edits.
+
+Apply the answers to the brief file: the tasks chosen go under `## Tasks`,
+the rest stay pending here; edits replace what they name. Ask again only
+when you cannot read an answer as an edit, or it leaves `## Done when` empty.
+
+## Spawn
+
+```
+cs -spawn <base>@<task> --brief "$brief" --unattended
+rm -f "$brief"
+```
+
+Let the permission prompt on `cs -spawn` stand: the user's answer there is
+the confirmation that a worktree, a branch and a window running in
+`bypassPermissions` are about to exist. Never work around it.
+
+cs checks the brief before it stages anything. A refusal that names an item of
+the brief (a `## Done when` with no item, a `## Sandbox` item, an
+`## Allowed commands` pattern) is yours to fix with the user, in one more
+question. Print any other refusal verbatim and stop: a second run of the
+base, an encrypted session, a run folder or a `cs/<task>` branch left over.
+Never run the `rm -rf` or `git branch -D` a refusal names; the user makes
+that call.
+
+## Report
+
+Print the spawner's output: the summary line and the attach hint (`tmux
+attach -t cs`, or `tmux switch-client -t cs` from inside tmux). Then tell
+the user, in two or three lines, that the run works without asking, that the
+tasks it took stay pending here until it ends, that cs mails this session the
+outcome when it does, and that `/finish <task>` lands its branch.
+
+## When the run's mail arrives
+
+cs mails this session once, from `<base>@<task>`, a body that starts
+`unattended run <base>@<task> is done` or `... is parked`, then why, the paths of `facts.md` and
+`report.md`, and the ask to reconcile the task list. Read `facts.md`. Under
+`## Base tasks` it lists each task the run took by its id, with `done`,
+`parked`, `left`, `not reached` or `not read`. Mark completed each task
+listed `done` (TaskUpdate), and leave every other one pending. Then tell the
+user the outcome, each parked item with the one action `report.md` says
+unblocks it, and that `/finish <task>` lands the branch.
