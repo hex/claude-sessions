@@ -38,7 +38,9 @@ before consuming it puts it back under `<name>.seed` (or sets it aside as
 `.stale` when a newer seed holds that name). An open killed outright leaves
 its claim, which `cs -doctor` names once the pid is gone and `cs -rm` and
 the picker's delete remove. The launch sets a seed older than an hour aside
-whole as `<name>.seed.stale` and never applies it silently.
+whole as `<name>.seed.stale` and never applies it silently. The spawn's own
+window of an unattended run sets its seed aside the same way when the open
+refuses it, so the seed does not hold its base off the next spawn.
 
 `.unattended/<name>/` at the sessions root is the run folder of the
 unattended run of feature session `<name>`, made by the open that takes
