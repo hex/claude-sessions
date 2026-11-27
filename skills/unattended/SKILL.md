@@ -224,9 +224,10 @@ behind. Sort a refusal by its subject:
 
 Print the spawner's output: the summary line and the attach hint (`tmux
 attach -t cs`, or `tmux switch-client -t cs` from inside tmux). Then tell
-the user, in two or three lines, that the run works without asking, that the
-tasks it took stay pending here until it ends, that cs mails this session the
-outcome when it does, and that `/finish <task>` lands its branch.
+the user, in two or three lines, that the run works without asking, that cs
+mails this session the outcome when it ends, that the tasks it took stay
+pending here until a done end marks those it finished, and that
+`/finish <task>` lands its branch.
 
 ## When the run's mail arrives
 
