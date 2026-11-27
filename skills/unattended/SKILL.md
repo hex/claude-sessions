@@ -317,8 +317,9 @@ sends none: leave the tasks pending.
   not start, and its window has closed:`, then the refusal, which names
   what to fix. A refusal once cs has recorded the run as running, as one
   over Claude Code's settings is, parks the run, and the mail goes on to
-  say so: the base can spawn again, a reopen of `<base>@<task>` starts no
-  run, and `cs -rm <base>@<task>` removes what the run leaves. A refusal
+  say so: the base can spawn again, the run does not restart (a reopen of
+  `<base>@<task>` opens the session alone, though the refusal says to
+  reopen), and `cs -rm <base>@<task>` removes what the run leaves. A refusal
   before that ends `(seed kept; ...)`: the seed stays staged and holds the
   base until someone opens or removes it, as the refusal says. Tell the
   user the refusal and what it leaves. Never run the `rm`, `cs -rm` or other
