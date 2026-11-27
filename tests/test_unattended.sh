@@ -1521,6 +1521,11 @@ test_a_refused_spawn_window_sets_the_seed_aside() {
         name="base@$kind"
         seed="$CS_SESSIONS_ROOT/.spawn/$name.seed"
         run="$CS_SESSIONS_ROOT/.unattended/$name"
+        # The open makes the feature session; the queue's fixture needs it first.
+        if [ "$kind" = queue ]; then
+            "$CS_BIN" "$name" < /dev/null > /dev/null 2>&1 || { echo "  the session $name could not be made"; return 1; }
+            rm "$TEST_TMPDIR/claude-args"
+        fi
         _spawn_unattended "$name" "$TEST_TMPDIR/brief.md" > /dev/null 2>&1 || { echo "  cs -spawn --unattended $name failed"; return 1; }
         brief=brief
         folder=run
@@ -1594,27 +1599,30 @@ EXPECT
 # open with no refusal. The run it recorded running is parked all the same,
 # and the spawner is mailed the park's reason in place of a refusal, with
 # what the park leaves. A jq that hangs up on the open as the open reads
-# the worktree's Claude Code settings, which it does once the run is
-# recorded running, stands in for the kill.
+# the local Claude Code settings at the repository's root, which it does
+# once the run is recorded running, stands in for the kill.
 test_a_window_killed_before_claude_starts_mails_the_park() {
-    local mail="$CS_SESSIONS_ROOT/base/.cs/local/mail/new" real_jq
+    local mail="$CS_SESSIONS_ROOT/base/.cs/local/mail/new" real_jq root
     _deploy_rail_files
     _claude_records_its_args
     create_test_session_with_git base > /dev/null
     _unattended_brief "$TEST_TMPDIR/brief.md"
     _spawn_unattended base@feat "$TEST_TMPDIR/brief.md" > /dev/null 2>&1 || { echo "  cs -spawn --unattended failed"; return 1; }
-    mkdir -p "$(WT)/.claude" "$TEST_TMPDIR/hangup-bin"
-    printf '{}\n' > "$(WT)/.claude/settings.json"
+    mkdir -p "$CS_SESSIONS_ROOT/base/.claude" "$TEST_TMPDIR/hangup-bin"
+    printf '{}\n' > "$CS_SESSIONS_ROOT/base/.claude/settings.local.json"
     real_jq=$(command -v jq)
+    # The open names the file by the root's physical path.
+    root=$(cd "$CS_SESSIONS_ROOT/base" && pwd -P)
     cat > "$TEST_TMPDIR/hangup-bin/jq" << STUB
 #!/bin/bash
 for a in "\$@"; do
-    [ "\$a" != "$(WT)/.claude/settings.json" ] || kill -HUP "\$PPID"
+    [ "\$a" != "$root/.claude/settings.local.json" ] || kill -HUP "\$PPID"
 done
 exec "$real_jq" "\$@"
 STUB
     chmod +x "$TEST_TMPDIR/hangup-bin/jq"
-    PATH="$TEST_TMPDIR/hangup-bin:$PATH" CS_SPAWN_TOKEN="$(sed -n 1p "$CS_SESSIONS_ROOT/.spawn/base@feat.seed")" "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 \
+    # In a subshell of its own, whose stderr takes the shell's note of the hangup.
+    ( PATH="$TEST_TMPDIR/hangup-bin:$PATH" CS_SPAWN_TOKEN="$(sed -n 1p "$CS_SESSIONS_ROOT/.spawn/base@feat.seed")" "$CS_BIN" base@feat <<< ""; exit $? ) > /dev/null 2>&1 \
         && { echo "  the open went on"; return 1; }
     assert_eq "unattended run base@feat did not start, and its window has closed: the open stopped before claude started $(_parked_start_note)" \
         "$(_mail_bodies "$mail")" "the spawner is mailed the park" || return 1
