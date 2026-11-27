@@ -699,13 +699,21 @@ _seed_is_unattended() {  # seed
 # left for the name, whatever its state, which would hand the new run an old
 # one's files (the refusal names rm -rf of that folder alone, since a session
 # of the name may hold work cs -rm would delete); an encrypted base or feature, since run/ sits outside the
-# session, where the vault does not reach; and another run of the base that
-# is running, verifying, or staged and not opened yet.
+# session, where the vault does not reach; another run of the base that
+# is running, verifying, or staged and not opened yet; and, with no session
+# of the name, a feature branch of the name left in the base, which cs -rm
+# keeps: the feature would start on its tip (create_worktree reuses it), so
+# the run would work on an earlier feature's commits.
 _unattended_spawn_precheck() {  # name
-    local name="$1" base="${1%%@*}" run dir other seed
+    local name="$1" base="${1%%@*}" task="${1#*@}" run dir other seed base_dir
     run=$(_unattended_run_dir "$name")
     if [ -e "$run" ] || [ -L "$run" ]; then
         error "cs -spawn --unattended: $name has a run folder left over at $run; remove it with rm -rf $(_sq "$run"), then spawn again"
+    fi
+    base_dir=$(_resolve_session_dir "$base")
+    if ! is_session_dir "$SESSIONS_ROOT/$name" \
+        && git -C "$base_dir" rev-parse -q --verify "refs/heads/cs/$task" >/dev/null 2>&1; then
+        error "cs -spawn --unattended: the branch cs/$task is left in $base, and the run would start on its commits; delete it with git -C $(_sq "$base_dir") branch -D cs/$task, then spawn again"
     fi
     for dir in "$base" "$name"; do
         ! _unattended_session_encrypted "$SESSIONS_ROOT/$dir" \
@@ -728,27 +736,44 @@ _unattended_spawn_precheck() {  # name
     done
 }
 
+# What every prompt that starts a going run says of the line its Stop hook
+# pops an item on (QDONE_LINE in hooks/stop-blocks.sh).
+UNATTENDED_DONE_HINT="An item is done once it is committed and a turn ends with a line reading exactly cs-task-done; until then cs hands it back."
+
+# What every prompt that starts a run with its queue armed says of the first
+# Stop, which hands out the first item: the turn before it does no work, as a
+# goal worked there is handed out again at that Stop, undone on the queue.
+UNATTENDED_ARMED_HINT="cs hands out the first item when this turn ends: read the brief, then end your turn, without starting the work or writing the line cs-task-done before it does."
+
 # The prompt a start of session <name>'s going run takes, fresh or a resume,
 # which starts a model turn whatever the queue's state, so the run is never
 # left waiting for a message nobody is here to type. Armed, the first Stop hands out
-# the goal, so the prompt only points at the brief and the armed queue, as
-# the first start's kick does. Draining, the next Stop logs the task in
-# progress done (queue.current, the first queued task), so the prompt names
-# it through cs -queue list and the run works it, and each item, once. In
-# any other state, or with no state on record, which the Stop hook reads as
-# idle, it points at the brief. Fails when cs cannot find the session's
-# queue folder, which the open has checked before.
+# the goal, so the prompt points at the brief and asks for that Stop
+# (UNATTENDED_ARMED_HINT), as the first start's kick does. Otherwise a verifying run has no item: its
+# queue is empty, and the prompt ends the turn, whose Stop takes the
+# verifying table. Draining, the next Stop logs the task in progress done
+# only on the done line (queue.current, the first queued task), so the
+# prompt names it through cs -queue list and the run works it, and each
+# item, once. In any other state, or with no state on record, which the Stop
+# hook reads as idle, it points at the brief. Each names the done line.
+# Fails when cs cannot find the session's queue folder, which the open has
+# checked before.
 _unattended_start_prompt() {  # name
     local qdir state="" brief="Your brief is .cs/brief.md: read it first."
     qdir=$(cs_private_dir "$SESSIONS_ROOT/$1/.cs") || return 1
     [ ! -f "$qdir/queue.state" ] || state=$(tr -d '[:space:]' < "$qdir/queue.state")
+    if [ "$state" != armed ] && [ "$(_unattended_state "$1")" = verifying ]; then
+        state=verifying
+    fi
     case "$state" in
         armed) printf '%s
-' "$brief Your walk-away queue is armed; begin." ;;
+' "$brief Your walk-away queue is armed; $UNATTENDED_ARMED_HINT $UNATTENDED_DONE_HINT" ;;
+        verifying) printf '%s
+' "$brief Your walk-away run is verifying: every item is done and cs is checking HEAD. End your turn; cs then says what comes next. $UNATTENDED_DONE_HINT" ;;
         draining) printf '%s
-' "$brief Your walk-away queue is draining: work the first task cs -queue list shows, the one in progress, then end your turn; the next is delivered automatically." ;;
+' "$brief Your walk-away queue is draining: work the first task cs -queue list shows, the one in progress, then end your turn; the next is delivered automatically. $UNATTENDED_DONE_HINT" ;;
         *) printf '%s
-' "$brief" ;;
+' "$brief $UNATTENDED_DONE_HINT" ;;
     esac
 }
 

@@ -179,7 +179,8 @@ CS_HOOKS=(
 # them, where a file under ~/.claude/commands/ answers as a command of its own.
 # unattended-guard.sh is registered only in an unattended run's own settings,
 # run/settings.json, which the launch writes; unattended-policy.md is the
-# system prompt file the launch hands that run's claude.
+# system prompt file the launch hands that run's claude; unattended-check.sh
+# runs a run's checks, started by stop-blocks.sh in a session of its own.
 CS_HOOK_LIBS=(
     cs-resolve.sh
     cs-shared.sh
@@ -193,6 +194,7 @@ CS_HOOK_LIBS=(
     wrap-summary.md
     unattended-guard.sh
     unattended-policy.md
+    unattended-check.sh
 )
 
 # Slash commands cs ships; deployed to ~/.claude/commands/.
@@ -1527,7 +1529,7 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "81fe3ea66c744f83ddb3b733daa3abac817ea500e631ff8a72e843dad0e65310  bin/cs"
+    "86bccc0882517c20b01a98147d2d04122a65dc5b8a04f453f1fe27a4e717cfa1  bin/cs"
     "b32d0e75fbb6f077e4a90ae157f973bedb90f74ce587a35065f00b65ed95743f  bin/cs-secrets"
     "562de103e5accb7962a26af776095af78a1c430ae0434bc5f2e39c91b44e9282  bin/cs-statusline"
     "324691a50519294a125520ee96e279bb02a08b1a4c2e4804cf9347c617521044  bin/cs-subagent-statusline"
@@ -1543,9 +1545,10 @@ CS_PAYLOAD_SHA256=(
     "0d304935cf53b79ffa4fe35b1dc2eb7d64952f40f4bb632f642c494760e7ab9c  hooks/wrap-summary.md"
     "70cdf69758d383a1a49a9dabb44ba4e43fd15ad4d64eb70d1f77f6b5deca7d32  hooks/unattended-guard.sh"
     "c923b319764dd6eca668138053f88ade0a4747caeea93d5d1bdaf0a94cedea32  hooks/unattended-policy.md"
+    "d25e6d176a030f4724931ab929265c790828b8cd4ddb0ceca7b05d05a98ede87  hooks/unattended-check.sh"
     "619d56883163017efe3ca807461e11f9a9450ca6bfff941d6c916fa3c9797d94  hooks/session-start.sh"
     "9cb8108b4382926d91929703a73cfa07304de0e0f6f8fcc01004010d8cac1fd8  hooks/autosave-commits.sh"
-    "23702d7e7baeae68069f2c16894fc2627b2a2fb58311a8f89b6bf667799ad8ac  hooks/stop-blocks.sh"
+    "d0ad0dc35bcbde9cdc04c2505212bfac42605aad1e32986eecdb677da4dc4a3a  hooks/stop-blocks.sh"
     "73733088a8a86b2f7c3b367e0f6fb699dbf428c3421f7cd6d4daa02eac4b60a2  hooks/stop-notices.sh"
     "2f256672f347530bc6824c8bc2e6a9f0272dd08b1839e198eff0e1b3d5a787ae  hooks/session-end.sh"
     "81a13835a65f4b4b35bb87493da0df9848de68375ca7ab1525d2d5079cf52bf1  hooks/subagent-context.sh"
@@ -2473,14 +2476,20 @@ else
     # to answer the event its own registration enables.
     #
     # Stop carries two entries. stop-blocks.sh's blocks must continue the
-    # turn (the queue drain, the staged retire, the mail wake). stop-notices.sh
+    # turn (the queue drain, the staged retire, the mail wake), and its
+    # timeout is a ceiling an ordinary Stop never nears: an unattended run's
+    # end and round start took up to 8.3 s at heavy load, and Stops cut at
+    # 10 s lost a round's check run and left an end half written. A run's
+    # own --settings entry for the same hook would rest on Claude Code
+    # running two entries of one command once, which nobody has measured.
+    # stop-notices.sh
     # is async: a synchronous Stop hook that hands the model text always draws
     # Claude Code's stop-hook row in the chat, while an async one draws none and
     # its additionalContext reaches the model with the next prompt.
     _register_cs_hooks() {
         _merge_cs_hook SessionStart       session-start.sh       30
         _merge_cs_hook PostToolUse        autosave-commits.sh    10 "Write|Edit" true
-        _merge_cs_hook Stop               stop-blocks.sh         10
+        _merge_cs_hook Stop               stop-blocks.sh         30
         _merge_cs_hook Stop               stop-notices.sh        10 "" true
         _merge_cs_hook SessionEnd         session-end.sh         30
         _merge_cs_hook SubagentStart      subagent-context.sh    10

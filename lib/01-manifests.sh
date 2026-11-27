@@ -51,7 +51,8 @@ CS_HOOKS=(
 # them, where a file under ~/.claude/commands/ answers as a command of its own.
 # unattended-guard.sh is registered only in an unattended run's own settings,
 # run/settings.json, which the launch writes; unattended-policy.md is the
-# system prompt file the launch hands that run's claude.
+# system prompt file the launch hands that run's claude; unattended-check.sh
+# runs a run's checks, started by stop-blocks.sh in a session of its own.
 CS_HOOK_LIBS=(
     cs-resolve.sh
     cs-shared.sh
@@ -65,6 +66,7 @@ CS_HOOK_LIBS=(
     wrap-summary.md
     unattended-guard.sh
     unattended-policy.md
+    unattended-check.sh
 )
 
 # Slash commands cs ships; deployed to ~/.claude/commands/.

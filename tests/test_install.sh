@@ -2203,7 +2203,7 @@ test_install_and_uninstall_keep_a_flat_shape_hook_entry() {
 # order: stop-blocks.sh, whose blocks continue the turn, then the async
 # stop-notices.sh.
 SESSION_START_REGISTRATION='{"hooks":[{"type":"command","command":"~/.claude/hooks/cs/session-start.sh","timeout":30}]}'
-STOP_BLOCKS_REGISTRATION='{"hooks":[{"type":"command","command":"~/.claude/hooks/cs/stop-blocks.sh","timeout":10}]}'
+STOP_BLOCKS_REGISTRATION='{"hooks":[{"type":"command","command":"~/.claude/hooks/cs/stop-blocks.sh","timeout":30}]}'
 STOP_NOTICES_REGISTRATION='{"hooks":[{"type":"command","command":"~/.claude/hooks/cs/stop-notices.sh","timeout":10,"async":true}]}'
 STOP_REGISTRATION="$STOP_BLOCKS_REGISTRATION,$STOP_NOTICES_REGISTRATION"
 USER_HOOK_SHAPES='[{"type":"command","command":"notify"},{"matcher":"a","hooks":false},{"matcher":"b","hooks":null},{"hooks":7},{"hooks":"notify"},{"hooks":{"custom":{"type":"command","command":"notify"}}},{"matcher":"c","hooks":[{"type":"command","command":"notify","timeout":5},{"type":"command","command":"log-it"}]}]'
@@ -3018,6 +3018,8 @@ test_web_install_deploys_the_payload_from_the_stub() {
     # the policy as a file.
     assert_eq "755" "$(_file_mode "$home/.claude/hooks/cs/unattended-guard.sh")" "unattended guard mode" || return 1
     assert_eq "644" "$(_file_mode "$home/.claude/hooks/cs/unattended-policy.md")" "unattended policy mode" || return 1
+    # The Stop hook starts a run's checks from its own folder.
+    cmp -s "$repo/hooks/unattended-check.sh" "$home/.claude/hooks/cs/unattended-check.sh" || { echo "  FAIL: the check script is not deployed"; return 1; }
     [ -z "$(find "$home" -name '.cs-install.*')" ] || { echo "  FAIL: a staging temp file was left beside a destination"; return 1; }
 }
 

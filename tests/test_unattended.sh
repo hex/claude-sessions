@@ -157,9 +157,11 @@ _color_prompt() {
     printf '</color %s>' "$(sed -n 's/^claude_session_color:[[:space:]]*//p' "$(WT)/.cs/local/state" | tr -d '"')"
 }
 # The prompt a fresh start of a going run takes while its queue is armed,
-# as it is from the first start until the first Stop.
+# as it is from the first start until the first Stop, which hands out the
+# first item: the turn before it only reads the brief, so a goal worked
+# there is not handed back as undone.
 _armed_kick() {
-    printf '%s' '<Your brief is .cs/brief.md: read it first. Your walk-away queue is armed; begin.>'
+    printf '%s' '<Your brief is .cs/brief.md: read it first. Your walk-away queue is armed; cs hands out the first item when this turn ends: read the brief, then end your turn, without starting the work or writing the line cs-task-done before it does. An item is done once it is committed and a turn ends with a line reading exactly cs-task-done; until then cs hands it back.>'
 }
 
 # --- cs -spawn --unattended ---
@@ -377,6 +379,23 @@ test_spawn_unattended_refuses_a_leftover_run_folder() {
     _nothing_staged || { echo "  a refused spawn staged a seed"; return 1; }
 }
 
+# A branch left by an earlier feature of the name (cs -rm keeps it) would
+# start the run on its old commits: with no session of the name, cs -spawn
+# --unattended refuses it and names the command that deletes it.
+test_spawn_unattended_refuses_a_leftover_feature_branch() {
+    local brief="$TEST_TMPDIR/brief.md" base err
+    _unattended_brief "$brief"
+    base=$(create_test_session_with_git base)
+    git -C "$base" branch cs/feat
+    err=$(_spawn_unattended base@feat "$brief" 2>&1 >/dev/null) \
+        && { echo "  FAIL: the spawn over the leftover branch cs/feat went through"; return 1; }
+    assert_eq "Error: cs -spawn --unattended: the branch cs/feat is left in base, and the run would start on its commits; delete it with git -C '$base' branch -D cs/feat, then spawn again" \
+        "$err" "a leftover branch is refused" || return 1
+    _nothing_staged || { echo "  a refused spawn staged a seed"; return 1; }
+    git -C "$base" branch -D cs/feat > /dev/null
+    _spawn_unattended base@feat "$brief" > /dev/null 2>&1 || { echo "  the spawn with the branch deleted failed"; return 1; }
+}
+
 # The run's files live outside the session, where a vault does not reach.
 test_spawn_unattended_refuses_an_encrypted_base() {
     local brief="$TEST_TMPDIR/brief.md" base err
@@ -447,7 +466,7 @@ test_launch_queues_the_goal_then_each_base_task() {
 9: fix the flaky test" "$(_queued_items)" "the goal, then each base task" || return 1
     assert_eq "armed" "$(cat "$(WT)/.cs/local/queue.state")" "the queue is armed" || return 1
     uuid=$(_bound_conversation)
-    assert_eq "$(_rails)<--name><base+feat><--session-id><$uuid><Your brief is .cs/brief.md: read it first. Your walk-away queue is armed with 3 task(s); begin.>" \
+    assert_eq "$(_rails)<--name><base+feat><--session-id><$uuid><Your brief is .cs/brief.md: read it first. Your walk-away queue is armed with 3 task(s); cs hands out the first item when this turn ends: read the brief, then end your turn, without starting the work or writing the line cs-task-done before it does. An item is done once it is committed and a turn ends with a line reading exactly cs-task-done; until then cs hands it back.>" \
         "$(cat "$TEST_TMPDIR/claude-args")" "claude starts once, with the rails and the kick" || return 1
 }
 
@@ -1226,8 +1245,10 @@ test_every_start_of_a_going_run_carries_the_rails() {
 # kick that matches the queue. Armed, the first Stop hands out the goal, so
 # the kick only points at the brief; draining, the kick names the task in
 # progress, which the next Stop logs done, so the run gets each item once;
-# with the queue in any other state it points at the brief. Once the run has
-# ended, a fresh start takes no prompt but its color. The session's color
+# with the queue in any other state it points at the brief, and a verifying
+# run, its queue empty and draining, ends its turn for the verifying table.
+# Each names the done line. Once the run has ended, a fresh start takes no
+# prompt but its color. The session's color
 # is in its state, which the run's shell can write.
 test_a_fresh_start_of_a_going_run_starts_with_a_prompt() {
     local out state qdir line
@@ -1254,14 +1275,21 @@ test_a_fresh_start_of_a_going_run_starts_with_a_prompt() {
     : > "$TEST_TMPDIR/claude-args"
     "$CS_BIN" base@feat <<< "n" > /dev/null 2>&1 || { echo "  the fresh start while draining failed"; return 1; }
     line=$(cat "$TEST_TMPDIR/claude-args")
-    assert_eq "$(_rails)<--name><base+feat><--session-id><$(_bound_conversation)><Your brief is .cs/brief.md: read it first. Your walk-away queue is draining: work the first task cs -queue list shows, the one in progress, then end your turn; the next is delivered automatically.>" "$line" \
+    assert_eq "$(_rails)<--name><base+feat><--session-id><$(_bound_conversation)><Your brief is .cs/brief.md: read it first. Your walk-away queue is draining: work the first task cs -queue list shows, the one in progress, then end your turn; the next is delivered automatically. An item is done once it is committed and a turn ends with a line reading exactly cs-task-done; until then cs hands it back.>" "$line" \
         "a fresh start while draining takes the task in progress" || return 1
     printf 'idle\n' > "$qdir/queue.state"
     : > "$TEST_TMPDIR/claude-args"
     "$CS_BIN" base@feat <<< "n" > /dev/null 2>&1 || { echo "  the fresh start while idle failed"; return 1; }
     line=$(cat "$TEST_TMPDIR/claude-args")
-    assert_eq "$(_rails)<--name><base+feat><--session-id><$(_bound_conversation)><Your brief is .cs/brief.md: read it first.>" "$line" \
+    assert_eq "$(_rails)<--name><base+feat><--session-id><$(_bound_conversation)><Your brief is .cs/brief.md: read it first. An item is done once it is committed and a turn ends with a line reading exactly cs-task-done; until then cs hands it back.>" "$line" \
         "a fresh start with the queue idle points at the brief" || return 1
+    printf 'draining\n' > "$qdir/queue.state"
+    printf 'verifying\n' > "$(RUN)/state"
+    : > "$TEST_TMPDIR/claude-args"
+    "$CS_BIN" base@feat <<< "n" > /dev/null 2>&1 || { echo "  the fresh start while verifying failed"; return 1; }
+    line=$(cat "$TEST_TMPDIR/claude-args")
+    assert_eq "$(_rails)<--name><base+feat><--session-id><$(_bound_conversation)><Your brief is .cs/brief.md: read it first. Your walk-away run is verifying: every item is done and cs is checking HEAD. End your turn; cs then says what comes next. An item is done once it is committed and a turn ends with a line reading exactly cs-task-done; until then cs hands it back.>" "$line" \
+        "a fresh start while verifying ends its turn for the verifying table" || return 1
     printf 'done\n' > "$(RUN)/state"
     : > "$TEST_TMPDIR/claude-args"
     "$CS_BIN" base@feat <<< "n" > /dev/null 2>&1 || { echo "  the fresh start after the run failed"; return 1; }
@@ -2663,6 +2691,7 @@ run_test test_spawn_unattended_refuses_a_sandbox_item_that_is_no_host_or_folder
 run_test test_spawn_unattended_refuses_a_sandbox_folder_over_cs_or_claude_code
 run_test test_spawn_unattended_refuses_a_wh_pattern_that_could_chain
 run_test test_spawn_unattended_refuses_a_leftover_run_folder
+run_test test_spawn_unattended_refuses_a_leftover_feature_branch
 run_test test_spawn_unattended_refuses_an_encrypted_base
 run_test test_spawn_unattended_refuses_while_the_base_has_a_run_going
 run_test test_launch_writes_the_run_files_from_the_seed
