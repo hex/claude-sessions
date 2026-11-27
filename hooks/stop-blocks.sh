@@ -2303,10 +2303,13 @@ _run_end_finish() {
 
 # Keep the end's mail to <spawner> in run/mail, below the epoch it is kept
 # at, unless one is kept already or there is no spawner. False when it cannot
-# be kept.
+# be kept. The mail gives the outcome and the paths of facts.md and
+# report.md, and asks the spawner's conversation to reconcile its task list
+# with facts.md's Base tasks: the base's own session marks its tasks, as cs
+# cannot reach another conversation's task list.
 _run_mail_keep() {  # spawner, outcome, why
     [ -z "$1" ] || [ -f "$RUN_DIR/mail" ] \
-        || cs_write_atomic "$RUN_DIR/mail" printf '%s\n' "$(date +%s)" "unattended run $CLAUDE_SESSION_NAME is $2: $3. Facts: $RUN_DIR/facts.md. Report: $RUN_NOTES/report.md."
+        || cs_write_atomic "$RUN_DIR/mail" printf '%s\n' "$(date +%s)" "unattended run $CLAUDE_SESSION_NAME is $2: $3. Facts: $RUN_DIR/facts.md. Report: $RUN_NOTES/report.md. Reconcile your task list with the Base tasks in the facts: mark completed each task they list as done, and leave the others pending."
 }
 
 # The one block a run's end asks the model with, for report.md.
