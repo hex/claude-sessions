@@ -238,6 +238,60 @@ test_every_tool_guard_goes_through_require_tool() {
     }
 }
 
+# The /unattended skill writes the brief cs -spawn --unattended reads, so its
+# brief shape names every section the spawn requires of a feature brief
+# (FEATURE_BRIEF_SECTIONS) and every section the spawn's checks read past
+# them, both read from the code. Its spawn line carries the flag, and the docs
+# a user reads name the skill: the commands page links it and carries the
+# cs -spawn synopsis that the spawn's own usage line prints, and README lists
+# it. That the skill ships is test_install's: CS_SKILLS must match skills/.
+test_the_unattended_skill_carries_the_flag_and_the_docs_name_it() {
+    local skill="$REPO/skills/unattended/SKILL.md" sections section usage
+    [ -f "$skill" ] || { echo "  FAIL: skills/unattended/SKILL.md missing"; return 1; }
+    assert_eq "---" "$(head -1 "$skill")" "SKILL.md opens with YAML frontmatter" || return 1
+    assert_file_contains "$skill" "^name: unattended$" "the frontmatter names the skill" || return 1
+    sections=$( {
+        awk '/^FEATURE_BRIEF_SECTIONS="/ { f = 1; sub(/^FEATURE_BRIEF_SECTIONS="/, "") }
+             f { e = sub(/"$/, ""); print; if (e) exit }' "$REPO/lib/52-spawn.sh"
+        grep -ohE 'cs_brief_(items|section) "[^"]*" ("[^"]+"|[A-Za-z]+)' "$REPO/lib/52-unattended.sh" \
+            | sed -E 's/^cs_brief_[a-z]+ "[^"]*" //; s/"//g'
+    } | sort -u)
+    # Reachability: six feature sections and Tasks, Allowed commands and Sandbox.
+    [ "$(printf '%s\n' "$sections" | grep -c .)" = 9 ] \
+        || { echo "  FAIL: read these sections from the code, not nine:"; printf '    %s\n' "$sections"; return 1; }
+    while IFS= read -r section; do
+        assert_file_contains "$skill" "^## $section\$" "the brief shape has a '## $section' line" || return 1
+    done <<EOF
+$sections
+EOF
+    assert_file_contains "$skill" 'cs -spawn <base>@<task> [-][-]brief "$brief" [-][-]unattended' \
+        "the skill spawns the run with the flag" || return 1
+    usage=$(sed -n "s/^ *local usage='Usage: \(cs -spawn .*\) \.\.\.'$/\1/p" "$REPO/lib/52-spawn.sh")
+    [ -n "$usage" ] || { echo "  FAIL: could not read cs -spawn's usage line from lib/52-spawn.sh"; return 1; }
+    grep -qF -- "| \`$usage\` |" "$REPO/docs/commands.md" \
+        || { echo "  FAIL: docs/commands.md has no row for $usage"; return 1; }
+    grep -qF -- "](../skills/unattended/SKILL.md)" "$REPO/docs/commands.md" \
+        || { echo "  FAIL: docs/commands.md does not link the /unattended skill"; return 1; }
+    grep -qF -- "\`/unattended" "$REPO/README.md" \
+        || { echo "  FAIL: README.md does not name /unattended"; return 1; }
+}
+
+# An unattended run's scripts ship as hook libraries (CS_HOOK_LIBS), not as
+# hooks the installer registers, so nothing in docs/hooks.md's own list
+# reaches them: each unattended-*.sh the manifest ships has a section there.
+test_hooks_doc_has_a_section_for_each_unattended_script() {
+    local scripts script
+    scripts=$(awk '/^CS_HOOK_LIBS=\(/ { f = 1; next } f && /^\)/ { exit } f { sub(/#.*/, ""); gsub(/[ \t]/, ""); print }' \
+        "$REPO/lib/01-manifests.sh" | grep -E '^unattended-.*\.sh$' || true)
+    # Reachability: the guard and the check script.
+    [ "$(printf '%s\n' "$scripts" | grep -c .)" = 2 ] \
+        || { echo "  FAIL: read these unattended scripts from CS_HOOK_LIBS, not two:"; printf '    %s\n' "$scripts"; return 1; }
+    for script in $scripts; do
+        grep -qE "^## $script \(" "$REPO/docs/hooks.md" \
+            || { echo "  FAIL: docs/hooks.md has no '## $script (...)' section"; return 1; }
+    done
+}
+
 run_test test_configuration_documents_every_env_var_the_readme_names
 run_test test_every_backend_the_code_accepts_is_documented
 run_test test_hooks_doc_states_both_resolution_arms
@@ -245,5 +299,7 @@ run_test test_no_surface_tells_a_resume_to_read_every_narrative
 run_test test_no_writer_pipes_into_grep_q
 run_test test_no_skip_counts_as_a_pass
 run_test test_every_tool_guard_goes_through_require_tool
+run_test test_the_unattended_skill_carries_the_flag_and_the_docs_name_it
+run_test test_hooks_doc_has_a_section_for_each_unattended_script
 
 report_results
