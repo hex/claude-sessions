@@ -3722,7 +3722,7 @@ test_run_end_mail_goes_past_an_earlier_runs_copy() {
     local q="$CLAUDE_SESSION_META_DIR/local" run out
     run=$(_un_run)
     mkdir -p "$q/mail/out"
-    jq -nc --arg body "unattended run boss@eo is parked: the five-hour window is at 90% (threshold 85%). Facts: $run/facts.md. Report: $q/unattended/notes/report.md. Reconcile your task list with the Base tasks in the facts: mark completed each task they list as done, and leave the others pending." \
+    jq -nc --arg body "unattended run boss@eo is parked: the five-hour window is at 90% (threshold 85%). Facts: $run/facts.md. Report: $q/unattended/notes/report.md. Leave every task the run took pending until a person checks the run." \
         '{id: "1-1-1", ts: 1, thread: "t1", in_reply_to: null, to: "boss", from: "boss@eo", actor: "alice", kind: "notify", body: $body}' \
         > "$q/mail/out/0000000001-1-1-1.json"
     _un_start "item one" || return 1
@@ -3730,8 +3730,91 @@ test_run_end_mail_goes_past_an_earlier_runs_copy() {
     out=$(_un_stop) || return 1
     assert_output_contains "$out" "and mailed boss" "the end says the mail went" || return 1
     assert_eq "1" "$(_un_mail_count)" "boss is mailed" || return 1
-    assert_eq "unattended run boss@eo is parked: the five-hour window is at 90% (threshold 85%). Facts: $run/facts.md. Report: $q/unattended/notes/report.md. Reconcile your task list with the Base tasks in the facts: mark completed each task they list as done, and leave the others pending." \
+    assert_eq "unattended run boss@eo is parked: the five-hour window is at 90% (threshold 85%). Facts: $run/facts.md. Report: $q/unattended/notes/report.md. Leave every task the run took pending until a person checks the run." \
         "$(_un_mail_body)" "the mail carries this end" || return 1
+}
+
+# The base tasks facts.md lists at each end, below "## Base tasks": the id
+# of each task the brief's ## Tasks took, with the end of the item that
+# carried it, found by the item's whole text, a backslash in it included:
+# done, parked, left in the queue, or not reached. At a parked end nothing
+# verified the run's work, so a task done reads done, not verified. The mail
+# asks the base to mark completed the tasks listed done only at a done end;
+# at a parked end it asks the base to leave every task the run took pending.
+test_run_end_lists_each_base_task_and_the_mail_says_what_to_mark() {
+    local q run task4='4: match C:\new\table with \d+'
+    _un_session "btd"
+    q="$CLAUDE_SESSION_META_DIR/local"
+    run=$(_un_run)
+    _un_brief '- the README says hello'
+    printf -- '- %s\n' "$task4" >> "$run/brief.md"
+    _un_start "the goal" "7: tidy the README" "9: fix the flaky test" "$task4" || return 1
+    _un_stop "cs-task-done" > /dev/null || return 1
+    _un_stop "cs-task-done" > /dev/null || return 1
+    _un_stop "could not fix it
+cs-task-failed" > /dev/null || return 1
+    _un_stop "cs-task-done" > /dev/null || return 1
+    assert_eq "verifying" "$(cat "$run/state")" "fixture: every item ended" || return 1
+    _un_verdict "PASS $(_un_head)"
+    _un_stop "The verifier is done." > /dev/null || return 1
+    assert_eq "done" "$(cat "$run/state")" "fixture: the run is done" || return 1
+    assert_eq "- 7: done
+- 9: parked
+- 4: done" "$(awk 'f && NF; /^## Base tasks$/ { f = 1 }' "$run/facts.md")" "a done end lists each base task with its item's end" || return 1
+    assert_eq "unattended run boss@btd is done: every check passed at $(_un_head) and the verifier said PASS. Facts: $run/facts.md. Report: $q/unattended/notes/report.md. Reconcile your task list with the Base tasks in the facts: mark completed each task they list as done, and leave the others pending." \
+        "$(_un_mail_body)" "the mail of a done end asks the base to mark the tasks done" || return 1
+
+    _un_session "btp"
+    rm -f "$CS_SESSIONS_ROOT/boss/.cs/local/mail/new"/*.json
+    q="$CLAUDE_SESSION_META_DIR/local"
+    run=$(_un_run)
+    printf -- '- %s\n' "$task4" >> "$run/brief.md"
+    _un_start "the goal" "$task4" "7: tidy the README" || return 1
+    _un_stop "cs-task-done" > /dev/null || return 1
+    _un_stop "cs-task-done" > /dev/null || return 1
+    _un_five_hour 90
+    _un_stop "DELTA" > /dev/null || return 1
+    assert_eq "parked" "$(cat "$run/state")" "fixture: the run is parked" || return 1
+    assert_eq "- 7: left
+- 9: not reached
+- 4: done, not verified" "$(awk 'f && NF; /^## Base tasks$/ { f = 1 }' "$run/facts.md")" "a parked end lists a done task as not verified" || return 1
+    assert_eq "unattended run boss@btp is parked: the five-hour window is at 90% (threshold 85%). Facts: $run/facts.md. Report: $q/unattended/notes/report.md. Leave every task the run took pending until a person checks the run." \
+        "$(_un_mail_body)" "the mail of a parked end asks the base to leave its tasks pending" || return 1
+}
+
+# The mail asks nothing of the base's task list when the brief took no task,
+# and facts.md then lists none. When cs could not write facts.md, the mail
+# says so in place of its path and asks the base to leave the tasks pending,
+# a done end included, as there is nothing to reconcile them from.
+test_run_end_mail_asks_no_reconcile_without_tasks_or_facts() {
+    local q run
+    _un_session "bnt"
+    q="$CLAUDE_SESSION_META_DIR/local"
+    run=$(_un_run)
+    printf '%s\n' '# feature' '' '## Goal' 'Say hello in the README.' '' '## Done when' '- the README says hello' '' '## Tasks' 'none' > "$run/brief.md"
+    _un_start "the goal" || return 1
+    _un_five_hour 90
+    _un_stop "DELTA" > /dev/null || return 1
+    assert_eq "parked" "$(cat "$run/state")" "fixture: the run is parked" || return 1
+    assert_eq "- none" "$(awk 'f && NF; /^## Base tasks$/ { f = 1 }' "$run/facts.md")" "facts.md lists no base task" || return 1
+    assert_eq "unattended run boss@bnt is parked: the five-hour window is at 90% (threshold 85%). Facts: $run/facts.md. Report: $q/unattended/notes/report.md." \
+        "$(_un_mail_body)" "the mail asks nothing of the task list" || return 1
+
+    _un_session "bnf"
+    rm -f "$CS_SESSIONS_ROOT/boss/.cs/local/mail/new"/*.json
+    q="$CLAUDE_SESSION_META_DIR/local"
+    run=$(_un_run)
+    _un_brief '- the README says hello'
+    mkdir "$run/facts.md"
+    _un_start "the goal" "7: tidy the README" || return 1
+    _un_stop "cs-task-done" > /dev/null || return 1
+    _un_stop "cs-task-done" > /dev/null || return 1
+    _un_verdict "PASS $(_un_head)"
+    _un_stop "The verifier is done." > /dev/null || return 1
+    assert_eq "done" "$(cat "$run/state")" "fixture: the run is done" || return 1
+    [ -d "$run/facts.md" ] || { echo "  FAIL: fixture: facts.md is no longer the folder that stops its write"; return 1; }
+    assert_eq "unattended run boss@bnf is done: every check passed at $(_un_head) and the verifier said PASS. cs could not write its facts to $run/facts.md. Report: $q/unattended/notes/report.md. Leave every task the run took pending until a person checks the run." \
+        "$(_un_mail_body)" "the mail says the facts are missing and asks the base to leave its tasks pending" || return 1
 }
 
 # A hook killed after it recorded the end, before it wrote the state, leaves
@@ -4458,7 +4541,7 @@ test_run_queue_linked_out_of_the_session_parks_the_run() {
         assert_eq "parked" "$(cat "$run/state")" "$leg: the run parks" || return 1
         assert_eq "cs unattended run: the run is parked: $why. cs wrote its facts to $run/facts.md and mailed boss. Write $q/unattended/notes/report.md now: the decisions that cannot be undone, each parked item with the one action that unblocks it, and what is left. Then end your turn." \
             "$(printf '%s' "$out" | jq -r '.reason')" "$leg: one block names the folder and asks for the report" || return 1
-        assert_eq "unattended run $CLAUDE_SESSION_NAME is parked: $why. Facts: $run/facts.md. Report: $q/unattended/notes/report.md. Reconcile your task list with the Base tasks in the facts: mark completed each task they list as done, and leave the others pending." \
+        assert_eq "unattended run $CLAUDE_SESSION_NAME is parked: $why. Facts: $run/facts.md. Report: $q/unattended/notes/report.md. Leave every task the run took pending until a person checks the run." \
             "$(_un_mail_body)" "$leg: the mail says why" || return 1
         assert_eq "1" "$(_un_mail_count)" "$leg: boss is mailed once, the Stop after included" || return 1
         assert_eq "Outcome: parked, $why." "$(sed -n 3p "$run/facts.md")" "$leg: facts.md gives the outcome" || return 1
@@ -4721,6 +4804,8 @@ run_test test_run_end_whose_mail_cannot_be_kept_stays_pending
 run_test test_run_end_killed_in_its_mail_is_finished_by_the_next_stop
 run_test test_run_end_killed_after_its_mail_went_does_not_send_it_again
 run_test test_run_end_mail_goes_past_an_earlier_runs_copy
+run_test test_run_end_lists_each_base_task_and_the_mail_says_what_to_mark
+run_test test_run_end_mail_asks_no_reconcile_without_tasks_or_facts
 run_test test_run_end_recorded_on_a_running_run_is_finished_by_the_next_stop
 run_test test_run_end_cut_off_once_logged_is_logged_once
 run_test test_run_end_cut_off_at_the_reports_ask_asks_again
