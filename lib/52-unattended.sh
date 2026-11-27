@@ -737,8 +737,10 @@ _unattended_spawn_precheck() {  # name
 }
 
 # What every prompt that starts a going run says of the line its Stop hook
-# pops an item on (QDONE_LINE in hooks/stop-blocks.sh).
-UNATTENDED_DONE_HINT="An item is done once it is committed and a turn ends with a line reading exactly cs-task-done; until then cs hands it back."
+# pops an item on (QDONE_LINE in hooks/stop-blocks.sh), which it reads alone,
+# and of the commit the run's verifying holds out for: a tree with nothing
+# to commit.
+UNATTENDED_DONE_HINT="An item is done once a turn ends with a line reading exactly cs-task-done; until then cs hands it back. Commit the work: cs verifies the run only on a tree with nothing to commit."
 
 # What every prompt that starts a run with its queue armed says of the first
 # Stop, which hands out the first item: the turn before it does no work, as a
