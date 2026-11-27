@@ -40,7 +40,10 @@ its claim, which `cs -doctor` names once the pid is gone and `cs -rm` and
 the picker's delete remove. The launch sets a seed older than an hour aside
 whole as `<name>.seed.stale` and never applies it silently. The spawn's own
 window of an unattended run sets its seed aside the same way when the open
-refuses it, so the seed does not hold its base off the next spawn.
+refuses it, once the mail to the spawner has gone out, so the seed does not
+hold its base off the next spawn; when an earlier seed holds
+`<name>.seed.stale`, it goes to `<name>+<n>.seed.stale`, which `cs -rm`
+leaves.
 
 `.unattended/<name>/` at the sessions root is the run folder of the
 unattended run of feature session `<name>`, made by the open that takes
