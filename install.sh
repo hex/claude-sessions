@@ -1563,7 +1563,7 @@ CS_PAYLOAD_SHA256=(
     "eb10294a1ea23043b20460606c9b378bfbd657180da55d9e446b29cf116df0dc  skills/rotate/SKILL.md"
     "103439e73af5175eaa55293ec22eede314f7223c080e5e46a3bdecfb4ff4c472  skills/finish/SKILL.md"
     "938985c6dbc9166170d1e0d7e632cd3c4a4089d5cdd5b2cf5f0702600f29110f  skills/feature/SKILL.md"
-    "3263796baabb0f5da5c840e5528e0552336ea876f4b375808b67e7dd3e8a673d  skills/unattended/SKILL.md"
+    "416b4f1c3b6c202a41093ae945285e54ba66baf9e54877805cfdf12c3fc556de  skills/unattended/SKILL.md"
     "470bbdd41fe312195f002bd68ef833b299c0bc2eae8ccb9f6891bfaac07c58c9  skills/write-as-me/SKILL.md"
     "a8abe8e196ab085c28a30db08b3a52781d14c14ed1134cea5464a75ef03486b6  skills/write-as-me/scripts/build-corpus.sh"
     "a8a14c22510b49f89557b401730875996064682af719a85322215b61d046b054  skills/write-as-me/scripts/corpus-check.sh"
