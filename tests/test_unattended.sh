@@ -169,7 +169,7 @@ _color_prompt() {
 # first item: the turn before it only reads the brief, so a goal worked
 # there is not handed back as undone.
 _armed_kick() {
-    printf '%s' '<Your brief is .cs/brief.md: read it first. Your walk-away queue is armed; cs hands out the first item when this turn ends: read the brief, then end your turn, without starting the work or writing the line cs-task-done before it does. An item is done once it is committed and a turn ends with a line reading exactly cs-task-done; until then cs hands it back.>'
+    printf '%s' '<Your brief is .cs/brief.md: read it first. Your walk-away queue is armed; cs hands out the first item when this turn ends: read the brief, then end your turn, without starting the work or writing the line cs-task-done before it does. An item is done once a turn ends with a line reading exactly cs-task-done; until then cs hands it back. Commit the work: cs verifies the run only on a tree with nothing to commit.>'
 }
 
 # --- cs -spawn --unattended ---
@@ -474,7 +474,7 @@ test_launch_queues_the_goal_then_each_base_task() {
 9: fix the flaky test" "$(_queued_items)" "the goal, then each base task" || return 1
     assert_eq "armed" "$(cat "$(WT)/.cs/local/queue.state")" "the queue is armed" || return 1
     uuid=$(_bound_conversation)
-    assert_eq "$(_rails)<--name><base+feat><--session-id><$uuid><Your brief is .cs/brief.md: read it first. Your walk-away queue is armed with 3 task(s); cs hands out the first item when this turn ends: read the brief, then end your turn, without starting the work or writing the line cs-task-done before it does. An item is done once it is committed and a turn ends with a line reading exactly cs-task-done; until then cs hands it back.>" \
+    assert_eq "$(_rails)<--name><base+feat><--session-id><$uuid><Your brief is .cs/brief.md: read it first. Your walk-away queue is armed with 3 task(s); cs hands out the first item when this turn ends: read the brief, then end your turn, without starting the work or writing the line cs-task-done before it does. An item is done once a turn ends with a line reading exactly cs-task-done; until then cs hands it back. Commit the work: cs verifies the run only on a tree with nothing to commit.>" \
         "$(cat "$TEST_TMPDIR/claude-args")" "claude starts once, with the rails and the kick" || return 1
 }
 
@@ -1283,20 +1283,20 @@ test_a_fresh_start_of_a_going_run_starts_with_a_prompt() {
     : > "$TEST_TMPDIR/claude-args"
     "$CS_BIN" base@feat <<< "n" > /dev/null 2>&1 || { echo "  the fresh start while draining failed"; return 1; }
     line=$(cat "$TEST_TMPDIR/claude-args")
-    assert_eq "$(_rails)<--name><base+feat><--session-id><$(_bound_conversation)><Your brief is .cs/brief.md: read it first. Your walk-away queue is draining: work the first task cs -queue list shows, the one in progress, then end your turn; the next is delivered automatically. An item is done once it is committed and a turn ends with a line reading exactly cs-task-done; until then cs hands it back.>" "$line" \
+    assert_eq "$(_rails)<--name><base+feat><--session-id><$(_bound_conversation)><Your brief is .cs/brief.md: read it first. Your walk-away queue is draining: work the first task cs -queue list shows, the one in progress, then end your turn; the next is delivered automatically. An item is done once a turn ends with a line reading exactly cs-task-done; until then cs hands it back. Commit the work: cs verifies the run only on a tree with nothing to commit.>" "$line" \
         "a fresh start while draining takes the task in progress" || return 1
     printf 'idle\n' > "$qdir/queue.state"
     : > "$TEST_TMPDIR/claude-args"
     "$CS_BIN" base@feat <<< "n" > /dev/null 2>&1 || { echo "  the fresh start while idle failed"; return 1; }
     line=$(cat "$TEST_TMPDIR/claude-args")
-    assert_eq "$(_rails)<--name><base+feat><--session-id><$(_bound_conversation)><Your brief is .cs/brief.md: read it first. An item is done once it is committed and a turn ends with a line reading exactly cs-task-done; until then cs hands it back.>" "$line" \
+    assert_eq "$(_rails)<--name><base+feat><--session-id><$(_bound_conversation)><Your brief is .cs/brief.md: read it first. An item is done once a turn ends with a line reading exactly cs-task-done; until then cs hands it back. Commit the work: cs verifies the run only on a tree with nothing to commit.>" "$line" \
         "a fresh start with the queue idle points at the brief" || return 1
     printf 'draining\n' > "$qdir/queue.state"
     printf 'verifying\n' > "$(RUN)/state"
     : > "$TEST_TMPDIR/claude-args"
     "$CS_BIN" base@feat <<< "n" > /dev/null 2>&1 || { echo "  the fresh start while verifying failed"; return 1; }
     line=$(cat "$TEST_TMPDIR/claude-args")
-    assert_eq "$(_rails)<--name><base+feat><--session-id><$(_bound_conversation)><Your brief is .cs/brief.md: read it first. Your walk-away run is verifying: every item is done and cs is checking HEAD. End your turn; cs then says what comes next. An item is done once it is committed and a turn ends with a line reading exactly cs-task-done; until then cs hands it back.>" "$line" \
+    assert_eq "$(_rails)<--name><base+feat><--session-id><$(_bound_conversation)><Your brief is .cs/brief.md: read it first. Your walk-away run is verifying: every item is done and cs is checking HEAD. End your turn; cs then says what comes next. An item is done once a turn ends with a line reading exactly cs-task-done; until then cs hands it back. Commit the work: cs verifies the run only on a tree with nothing to commit.>" "$line" \
         "a fresh start while verifying ends its turn for the verifying table" || return 1
     printf 'done\n' > "$(RUN)/state"
     : > "$TEST_TMPDIR/claude-args"
