@@ -97,7 +97,9 @@ _queue_add() {  # qdir, text
 
 # Write one task into the queue; returns 1 when the write fails, having left
 # nothing behind, and records the path of the file it wrote in _QUEUE_ADDED,
-# so a caller queueing several can take them back. A task that breaks the
+# so a caller queueing several can take them back. The path is recorded
+# before the file is moved into the queue, so an exit trap that runs as the
+# move ends finds it too (_unattended_refused_start). A task that breaks the
 # queue's rules (empty, more than one line) is refused with an error.
 _queue_write_task() {  # qdir, text
     local qdir="$1" text="$2"
@@ -121,12 +123,13 @@ _queue_write_task() {  # qdir, text
     local fname
     fname="$(printf '%010d' "$(date +%s)")-$$-$(printf '%04d' "$_QUEUE_SEQ")-${RANDOM}"
     # errexit does not see a failed left operand, so the failure is returned.
+    _QUEUE_ADDED="$qdir/queue/$fname"
     if ! { printf '%s\n' "$text" > "$qdir/queue.tmp/$fname" \
             && mv "$qdir/queue.tmp/$fname" "$qdir/queue/$fname"; }; then
         rm -f "$qdir/queue.tmp/$fname"
+        _QUEUE_ADDED=""
         return 1
     fi
-    _QUEUE_ADDED="$qdir/queue/$fname"
 }
 
 # Queue a task that arrived as task-kind mail, by its message id. The user's

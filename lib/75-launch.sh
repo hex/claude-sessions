@@ -254,7 +254,11 @@ launch_claude_code() {
     # spliced into them: a " or $( in the sessions root would be run as code.
     # Global, not local: the EXIT trap fires after this function has returned.
     _CS_LOCK_META_DIR="$session_dir/.cs"
-    trap 'reset_tab_title; _unattended_refused_start; _spawn_put_back_claim; release_session_lock "$_CS_LOCK_META_DIR"; _detach_opened_vault' EXIT
+    # Each step of the EXIT trap runs whatever the one before it did: a
+    # step that fails under errexit (a write to a terminal hung up under
+    # cs) would otherwise end the trap, leaving a run unparked and the
+    # session locked.
+    trap 'reset_tab_title || true; _unattended_refused_start || true; _spawn_put_back_claim || true; release_session_lock "$_CS_LOCK_META_DIR" || true; _detach_opened_vault' EXIT
     # An INT that lands while cs_tmux_title_window holds the title lock makes
     # release_session_lock skip (one _cs_lock at a time); the lock left names
     # a dead pid and the next open reclaims it. Decided; do not re-fix.
@@ -656,11 +660,13 @@ EOF
             # declined above is not taken, so nothing is asked of it.
             # The spawn's own window has nobody at it and closes when the
             # open stops, so from here a refusal of an unattended run's open
-            # there sets the seed aside rather than keep it, and goes to the
-            # spawner as mail once the spawner is known to be a session
-            # (_unattended_refused_start).
+            # there goes to the spawner as mail once the spawner is known to
+            # be a session, and sets the seed aside rather than keep it once
+            # that mail has gone out (_unattended_refused_start), which also
+            # prints the refusal.
             if [ "$_unattended" = 1 ] && [ -n "$_spawn_token" ] && [ "$_spawn_token" = "$_seed_token" ]; then
                 _CS_UNATTENDED_WINDOW="$session_name"
+                _CS_ERROR_DEFER_AT=$BASH_SUBSHELL
             fi
             if [ -n "$_spawner" ] \
                 && ! ( cs_split_worktree_name "$_spawner" || validate_session_name "$_spawner" ) >/dev/null 2>&1; then
@@ -718,12 +724,22 @@ $_items
 EOF
                 _n=${#_tasks[@]}
             fi
+            # From here until claude starts, an open that stops takes back the
+            # run's items and, once the run's state reads running, parks it
+            # (_unattended_refused_start), its refusal printed by that trap.
+            if [ "$_unattended" = 1 ]; then
+                _CS_UNATTENDED_STARTING="$session_name"
+                _CS_UNATTENDED_STARTING_QDIR="$_qdir"
+                _CS_ERROR_DEFER_AT=$BASH_SUBSHELL
+                _QUEUE_ADDED=""
+            fi
             # A task that cannot be queued takes back the ones this open queued
             # before it (_spawn_take_back_queued).
             local _queued=()
             for _line in ${_tasks[@]+"${_tasks[@]}"}; do
                 if _queue_write_task "$_qdir" "$_line"; then
                     _queued+=("$_QUEUE_ADDED")
+                    [ "$_unattended" != 1 ] || _CS_UNATTENDED_STARTING_QUEUED+=("$_QUEUE_ADDED")
                     continue
                 fi
                 _spawn_take_back_queued "could not write the task into $_qdir/queue; it is not queued" ${_queued[@]+"${_queued[@]}"}
@@ -734,14 +750,6 @@ EOF
             if [ "$_unattended" = 1 ] \
                 && ! cs_write_atomic "$(_unattended_run_dir "$session_name")/state" printf 'running\n'; then
                 _spawn_take_back_queued "could not record the run's state in $(_unattended_run_dir "$session_name")/state; the run did not start" ${_queued[@]+"${_queued[@]}"}
-            fi
-            # Until claude starts, an open that stops parks the run it has
-            # just recorded running and takes back its items
-            # (_unattended_refused_start).
-            if [ "$_unattended" = 1 ]; then
-                _CS_UNATTENDED_STARTING="$session_name"
-                _CS_UNATTENDED_STARTING_QDIR="$_qdir"
-                _CS_UNATTENDED_STARTING_QUEUED=(${_queued[@]+"${_queued[@]}"})
             fi
             # Once its tasks are queued the seed is spent: only the claimed
             # seed is deleted (one published since stays staged for its own
@@ -1283,6 +1291,7 @@ _claude_launch_args() {  # session_name, launch_prompt, site arguments...
     _CS_UNATTENDED_STARTING=""
     _CS_UNATTENDED_STARTING_QDIR=""
     _CS_UNATTENDED_STARTING_QUEUED=()
+    _CS_ERROR_DEFER_AT=""
 }
 
 # A resume may run in place of cs when it is sure to land and cs has nothing

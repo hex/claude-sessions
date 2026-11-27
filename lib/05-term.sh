@@ -91,10 +91,16 @@ ICON_LOGO='✳'          # U+2733 eight-spoked asterisk (Claude mark); font-inde
 # format, which is where their \033 sequences are meant to be read.
 # The message is also kept in _CS_ERROR_MESSAGE, for an EXIT handler that
 # records why the run ended (the /finish progress record's refusal reason).
+# An open whose EXIT handler words the refusal by what it then does with the
+# seed or the run sets _CS_ERROR_DEFER_AT to its subshell depth: an error at
+# that depth leaves the printing to the handler (_unattended_refused_start),
+# and one in a subshell below it prints as ever, as the handler never sees
+# its message.
+_CS_ERROR_DEFER_AT=""
 error() {
     # shellcheck disable=SC2034  # read by _finish_progress_exit in lib/30-worktree.sh
     _CS_ERROR_MESSAGE="$1"
-    printf "${RED}Error: %s${NC}\n" "$1" >&2
+    [ "${_CS_ERROR_DEFER_AT:-}" = "$BASH_SUBSHELL" ] || printf "${RED}Error: %s${NC}\n" "$1" >&2
     exit 1
 }
 
@@ -204,8 +210,12 @@ reset_tab_title() {
     # Symmetric with set_tab_title: skip when not on a TTY
     [ -t 1 ] || return 0
 
-    # Reset title (empty = let shell/prompt set its own)
-    printf '\033]0;\007'
+    # Reset title (empty = let shell/prompt set its own). A terminal hung
+    # up under cs still reads as one, and the write to it fails. The write
+    # runs in a subshell: bash 3.2 keeps what a failed write left in its
+    # stdout buffer and prints it ahead of the next command substitution's
+    # output, so the exit trap's reads after it come back wrong.
+    ( printf '\033]0;\007' ) 2>/dev/null || true
 
     # tmux: release the pane this launch claimed. The window stays named, and
     # locked, after any cs session still running in its other panes, and names
