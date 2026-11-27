@@ -3722,7 +3722,7 @@ test_run_end_mail_goes_past_an_earlier_runs_copy() {
     local q="$CLAUDE_SESSION_META_DIR/local" run out
     run=$(_un_run)
     mkdir -p "$q/mail/out"
-    jq -nc --arg body "unattended run boss@eo is parked: the five-hour window is at 90% (threshold 85%). Facts: $run/facts.md. Report: $q/unattended/notes/report.md." \
+    jq -nc --arg body "unattended run boss@eo is parked: the five-hour window is at 90% (threshold 85%). Facts: $run/facts.md. Report: $q/unattended/notes/report.md. Reconcile your task list with the Base tasks in the facts: mark completed each task they list as done, and leave the others pending." \
         '{id: "1-1-1", ts: 1, thread: "t1", in_reply_to: null, to: "boss", from: "boss@eo", actor: "alice", kind: "notify", body: $body}' \
         > "$q/mail/out/0000000001-1-1-1.json"
     _un_start "item one" || return 1
@@ -3730,7 +3730,7 @@ test_run_end_mail_goes_past_an_earlier_runs_copy() {
     out=$(_un_stop) || return 1
     assert_output_contains "$out" "and mailed boss" "the end says the mail went" || return 1
     assert_eq "1" "$(_un_mail_count)" "boss is mailed" || return 1
-    assert_eq "unattended run boss@eo is parked: the five-hour window is at 90% (threshold 85%). Facts: $run/facts.md. Report: $q/unattended/notes/report.md." \
+    assert_eq "unattended run boss@eo is parked: the five-hour window is at 90% (threshold 85%). Facts: $run/facts.md. Report: $q/unattended/notes/report.md. Reconcile your task list with the Base tasks in the facts: mark completed each task they list as done, and leave the others pending." \
         "$(_un_mail_body)" "the mail carries this end" || return 1
 }
 
@@ -4458,7 +4458,7 @@ test_run_queue_linked_out_of_the_session_parks_the_run() {
         assert_eq "parked" "$(cat "$run/state")" "$leg: the run parks" || return 1
         assert_eq "cs unattended run: the run is parked: $why. cs wrote its facts to $run/facts.md and mailed boss. Write $q/unattended/notes/report.md now: the decisions that cannot be undone, each parked item with the one action that unblocks it, and what is left. Then end your turn." \
             "$(printf '%s' "$out" | jq -r '.reason')" "$leg: one block names the folder and asks for the report" || return 1
-        assert_eq "unattended run $CLAUDE_SESSION_NAME is parked: $why. Facts: $run/facts.md. Report: $q/unattended/notes/report.md." \
+        assert_eq "unattended run $CLAUDE_SESSION_NAME is parked: $why. Facts: $run/facts.md. Report: $q/unattended/notes/report.md. Reconcile your task list with the Base tasks in the facts: mark completed each task they list as done, and leave the others pending." \
             "$(_un_mail_body)" "$leg: the mail says why" || return 1
         assert_eq "1" "$(_un_mail_count)" "$leg: boss is mailed once, the Stop after included" || return 1
         assert_eq "Outcome: parked, $why." "$(sed -n 3p "$run/facts.md")" "$leg: facts.md gives the outcome" || return 1
