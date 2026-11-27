@@ -16,6 +16,21 @@ session. The work stays on the feature branch until `/finish <task>`.
 Ask every question the run could need here, before the user walks away, in
 one AskUserQuestion call. Ask nothing after the spawn.
 
+## Order
+
+Do these steps in this order, every time, and skip none:
+
+1. Call TaskList, even when you expect no pending task.
+2. Check that the run's name is free (**Read**).
+3. Write the brief file (**Draft the brief**). Its `## Tasks` holds the task
+   the goal covers, if one does, and nothing else yet.
+4. Read the file back and show it whole and unchanged in your reply. Then
+   ask the one round (**Ask once**): question 1 asks about the brief you
+   showed, and question 2 names the task the goal covers.
+5. Apply the answers to the file. When an answer changes the brief, rewrite
+   the file, and say in the report what changed.
+6. Spawn that file as it stands (**Spawn**).
+
 ## Prerequisites
 
 Only works in a cs session: check that `$CLAUDE_SESSION_NAME` has a value.
@@ -121,8 +136,8 @@ cs queues the run's goal as its first item, then each `## Tasks` line as an
 item of its own, and `facts.md` lists a task only from its `## Tasks` line.
 A pending task that is the goal, or that the goal already covers, goes
 under `## Tasks` once, and the `## Goal` is that task's own text,
-ending with the sentence: "Task <id> under ## Tasks is this goal: when its
-item comes, end it with the line cs-task-done." The run then does the work
+ending with the sentence: "Task <id> under the Tasks section is this goal:
+when its item comes, end it with the line cs-task-done." The run then does the work
 once, in the goal, and the task still reaches `facts.md`, from which this
 session can reconcile it.
 
@@ -148,23 +163,23 @@ sandbox: the guard refuses only its plain form. `cs -spawn` refuses a folder
 that is, holds or lies inside the sessions root, the cs hooks folder or
 `~/.claude`, and one with a `..` component or a wildcard.
 
-Write the draft to a temp file outside the workspace:
-`brief=$(mktemp "${TMPDIR:-/tmp}/cs-brief.XXXXXX")`. A shell variable does
-not outlast its Bash call, so keep the path it prints and write it out in
-each later command where `$brief` stands below.
+Write the draft to a temp file outside the workspace. This command makes
+the file and prints its path: `mktemp "${TMPDIR:-/tmp}/cs-brief.XXXXXX"`.
+Keep that path, and write it out in each later command where `$brief`
+stands below: a shell variable does not outlast its Bash call.
 
 ## Ask once
 
-Show the draft brief in your reply, then ask with one AskUserQuestion call,
-these questions in this order:
+Show the brief file's text in your reply, whole and as written, then ask
+with one AskUserQuestion call, these questions in this order:
 
 1. **The brief.** "Does the run take this brief and the name <base>@<task>?"
    Options: take it as drafted; do not spawn. Edits go in Other. Say in the
    question that the `## Done when` commands run outside the sandbox, with
    this machine's network and credentials, on code the run may change.
 2. **The tasks.** "Which pending tasks does the run take after its goal?"
-   A task the goal is or covers is not offered: the question names it as
-   taken with the goal. Of the other pending tasks, with two to four:
+   A task the goal is or covers is not offered: the question names it, by
+   its id and subject, as taken with the goal. Of the other pending tasks, with two to four:
    `multiSelect`, one option per task, its id and subject; the question
    says that picking none leaves them all here. With one: two options, take
    it or leave it here. With more than four: list every one in your reply,
@@ -177,8 +192,9 @@ these questions in this order:
    folders?" Options: as proposed; none. Other takes edits.
 
 A question the user leaves without a choice is missing from the tool's
-result, which then warns that some questions have no answer; a
-`multiSelect` with nothing picked arrives this way. Read a missing answer
+result, with no warning: the warning that some questions have no answer
+shows on the user's review screen only. A `multiSelect` with nothing
+picked arrives this way. Read a missing answer
 as the narrowest one: to question 1, do not spawn; to question 2, the run
 takes none of the tasks offered; to questions 3 and 4, `none`. Never read
 a missing answer as "as proposed".
@@ -186,6 +202,8 @@ a missing answer as "as proposed".
 "Do not spawn" ends the skill: remove the brief file and say no run
 started. Otherwise apply the answers to the brief file: the tasks chosen go
 under `## Tasks`, the rest stay pending here; edits replace what they name.
+The file you spawn is the brief the user saw, with only these answers
+applied.
 Ask again only when you cannot read an answer as an edit, or it leaves
 `## Done when` empty.
 
@@ -200,6 +218,9 @@ only after it. Claude Code shows a permission prompt on `cs -spawn` only
 where no allow rule in its settings matches the command. Where it shows one,
 let it stand as a second confirmation that a worktree, a branch and a window
 running in `bypassPermissions` are about to exist. Never work around it.
+Claude Code can also ask before the name check, `mktemp` and the `rm -f`
+of the brief file, and, once the run's mail comes, before each `cs -msg` and
+the read of `facts.md`; the walk-away starts at the spawn.
 
 Keep the brief file until the spawn succeeds or the skill stops, then
 remove it (`rm -f` and its path): a refusal you fix needs it for the next
@@ -225,7 +246,8 @@ behind. Sort a refusal by its subject:
 Print the spawner's output: the summary line and the attach hint (`tmux
 attach -t cs`, or `tmux switch-client -t cs` from inside tmux). Then tell
 the user, in two or three lines, that the run works without asking, that cs
-mails this session the outcome when it ends, that the tasks it took stay
+mails this session the outcome when it ends, or the refusal if the run's
+window refuses to start it, that the tasks it took stay
 pending here until a done end marks those it finished, and that
 `/finish <task>` lands its branch.
 
@@ -251,10 +273,18 @@ so the reconcile waits for a person where one shows.
 Then tell the user the outcome, each parked item with the one action
 `report.md` says unblocks it, and that `/finish <task>` lands the branch.
 
-One other mail can come first. When the run's Stops keep failing, cut off at
-Claude Code's time limit or unable to write a file the run keeps, cs gives
-the run up where it stands and mails this session
-`unattended run <base>@<task> stopped where it stands: <why>. Its state still reads <state>.`
-It asks nothing of your task list, as the run has not ended: leave the tasks
-pending. A run given up can still end later, and its end sends the mail
-above.
+Two other mails ask nothing of your task list: leave the tasks pending.
+
+- **A refused start.** `cs -spawn` returns once the run's window opens, and
+  the open there checks the seed and Claude Code's settings again. When it
+  refuses, the window closes, and cs mails this session one line that
+  starts `unattended run <base>@<task> did not start, and its window has
+  closed:`, then the refusal, which names what to fix. Tell the user the
+  refusal. Never run the `rm` or other command it names; the user makes
+  that call.
+- **A run given up.** When the run's Stops keep failing, cut off at Claude
+  Code's time limit or unable to write a file the run keeps, cs gives the
+  run up where it stands and mails this session a body that starts
+  `unattended run <base>@<task> stopped where it stands:`, then why and the
+  state the run still reads. The run has not ended. A run given up can
+  still end later, and its end sends the mail above.
