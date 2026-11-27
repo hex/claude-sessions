@@ -162,15 +162,31 @@ _parked_start_note() {
 
 # What a start refused in the spawn's own window leaves once it has set the
 # seed of session <name> aside, and how to start the run again: the brief
-# sentence when the seed carries a brief, the run folder when the open made it.
-_set_aside_note() {  # name, brief|nobrief, run|norun
-    local name="$1" stale="$CS_SESSIONS_ROOT/.spawn/$1.seed.stale" run="$CS_SESSIONS_ROOT/.unattended/$1" brief=""
-    [ "$2" = nobrief ] || brief=" Its brief is the part of that file after the line --- cs-spawn-brief ---, and cs -rm $name deletes the file, so copy the brief out first to spawn the run again."
-    if [ "$3" = run ]; then
-        printf '%s' "cs set the seed aside as $stale, so base can spawn a run again; the run did not start.$brief The session $name, its worktree and its run folder $run are left: spawn $name again once rm -rf has removed the run folder, or remove all three with cs -rm $name, which asks two questions, whether to remove the worktree session, then whether to delete its branch cs/${name#*@}."
+# sentence when the seed carries a brief, the run folder when the open made
+# it. Given earlier, a seed set aside before holds <name>.seed.stale, and
+# this one takes <name>+1.seed.stale, which cs -rm leaves.
+_set_aside_note() {  # name, brief|nobrief, run|norun, [earlier]
+    local name="$1" stale="$CS_SESSIONS_ROOT/.spawn/$1.seed.stale" run="$CS_SESSIONS_ROOT/.unattended/$1" brief="" earlier=""
+    if [ "${4:-}" = earlier ]; then
+        earlier=", since $stale holds one set aside before it"
+        stale="$CS_SESSIONS_ROOT/.spawn/$1+1.seed.stale"
+        [ "$2" = nobrief ] || brief=" Its brief is the part of that file after the line --- cs-spawn-brief ---."
     else
-        printf '%s' "cs set the seed aside as $stale, so base can spawn a run again; the run did not start.$brief The session $name and its worktree are left: spawn $name again over them, or remove them with cs -rm $name, which asks two questions, whether to remove the worktree session, then whether to delete its branch cs/${name#*@}."
+        [ "$2" = nobrief ] || brief=" Its brief is the part of that file after the line --- cs-spawn-brief ---, and cs -rm $name deletes the file, so copy the brief out first to spawn the run again."
     fi
+    if [ "$3" = run ]; then
+        printf '%s' "cs set the seed aside as $stale$earlier, so base can spawn a run again; the run did not start.$brief The session $name, its worktree and its run folder $run are left: spawn $name again once rm -rf has removed the run folder, or remove all three with cs -rm $name, which asks two questions, whether to remove the worktree session, then whether to delete its branch cs/${name#*@}."
+    else
+        printf '%s' "cs set the seed aside as $stale$earlier, so base can spawn a run again; the run did not start.$brief The session $name and its worktree are left: spawn $name again over them, or remove them with cs -rm $name, which asks two questions, whether to remove the worktree session, then whether to delete its branch cs/${name#*@}."
+    fi
+}
+
+# Run a command with SIGHUP at its default action. A parent that ignores
+# SIGHUP (nohup, trap '' HUP) passes the ignore down, and bash cannot undo
+# an ignore it starts with, so a hangup would not stop the open; perl can,
+# and its exec keeps the default.
+_hup_default() {
+    perl -e '$SIG{HUP} = "DEFAULT"; exec @ARGV or die "exec $ARGV[0]: $!\n"' "$@"
 }
 
 # A first start refused in the spawn's window parks the run, as no claude
@@ -345,7 +361,7 @@ test_launch_refuses_a_seed_whose_sandbox_folder_cs_spawn_refuses() {
     while IFS='|' read -r item why; do
         awk -v item="$item" '$0 == "- ~/.npm" { print "- " item; next } { print }' "$TEST_TMPDIR/seed.orig" > "$seed"
         err=$(CS_SPAWN_TOKEN="$(sed -n 1p "$seed")" "$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on"; return 1; }
-        assert_eq "Error: the ## Sandbox folder '$item' in the seed's brief $why (seed kept; remove it with rm '$seed', then run cs -spawn --unattended again with it fixed)" \
+        assert_eq "Error: the ## Sandbox folder '$item' in the seed's brief $why" \
             "$(printf '%s\n' "$err" | tail -1)" "the open names the folder $item" || return 1
         assert_not_exists "$seed" "the seed is not staged" || return 1
         assert_file_exists "$seed.stale" "the seed is set aside" || return 1
@@ -371,7 +387,7 @@ test_launch_refuses_a_seed_whose_wh_pattern_could_chain() {
     _spawn_unattended base@feat "$TEST_TMPDIR/brief.md" > /dev/null 2>&1 || { echo "  cs -spawn --unattended failed"; return 1; }
     awk '$0 == "- `wh * -- *`" { print "- `wh * -- make; *`"; next } { print }' "$seed" > "$seed.cut" && mv "$seed.cut" "$seed"
     err=$(CS_SPAWN_TOKEN="$(sed -n 1p "$seed")" "$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on"; return 1; }
-    assert_eq "Error: the ## Allowed commands pattern 'wh * -- make; *' in the seed's brief $(WH_PATTERN_REFUSAL) (seed kept; remove it with rm '$seed', then run cs -spawn --unattended again with it fixed)" \
+    assert_eq "Error: the ## Allowed commands pattern 'wh * -- make; *' in the seed's brief $(WH_PATTERN_REFUSAL)" \
         "$(printf '%s\n' "$err" | tail -1)" "the open names the pattern" || return 1
     assert_not_exists "$seed" "the seed is not staged" || return 1
     assert_file_exists "$seed.stale" "the seed is set aside" || return 1
@@ -391,7 +407,7 @@ test_launch_refuses_an_unattended_seed_without_a_brief() {
     _spawn_unattended base@feat "$TEST_TMPDIR/brief.md" > /dev/null 2>&1 || { echo "  cs -spawn --unattended failed"; return 1; }
     awk '$0 == "--- cs-spawn-brief ---" { exit } { print }' "$seed" > "$seed.cut" && mv "$seed.cut" "$seed"
     err=$(CS_SPAWN_TOKEN="$(sed -n 1p "$seed")" "$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on"; return 1; }
-    assert_eq "Error: Spawn seed $seed starts an unattended run but carries no brief (seed kept; remove it with rm '$seed', then run cs -spawn --unattended again)" \
+    assert_eq "Error: Spawn seed $seed starts an unattended run but carries no brief" \
         "$(printf '%s\n' "$err" | tail -1)" "the open names the seed and the command" || return 1
     assert_not_exists "$seed" "the seed is not staged" || return 1
     assert_file_exists "$seed.stale" "the seed is set aside" || return 1
@@ -638,7 +654,7 @@ test_launch_refuses_claude_settings_it_cannot_read() {
     mkdir -p "$HOME/.claude"
     printf '{"sandbox": \n' > "$settings"
     out=$(_start_run) && { echo "  the first start went on over a settings file that is not JSON"; return 1; }
-    assert_eq "Error: base@feat: the unattended run is running, and Claude Code's settings file $settings is not JSON cs can read, or its sandbox.excludedCommands is not a list of strings that each start with a program, so cs cannot tell which commands leave the run's sandbox. Fix the file, then reopen." \
+    assert_eq "Error: base@feat: the unattended run is running, and Claude Code's settings file $settings is not JSON cs can read, or its sandbox.excludedCommands is not a list of strings that each start with a program, so cs cannot tell which commands leave the run's sandbox. Fix the file." \
         "$(printf '%s\n' "$out" | tail -1)" "the first start names the file" || return 1
     assert_eq "" "$(cat "$TEST_TMPDIR/claude-args" 2>/dev/null)" "claude never starts" || return 1
     _run_going_again
@@ -668,7 +684,7 @@ test_launch_refuses_managed_settings_that_let_commands_out() {
     printf '%s\n' '{"sandbox": {"allowUnsandboxedCommands": true}}' > "$HOME/.claude/settings.json"
     printf '%s\n' '{"sandbox": {"allowUnsandboxedCommands": true}}' > "$managed"
     out=$(_start_run) && { echo "  the first start went on under a managed allowUnsandboxedCommands true"; return 1; }
-    assert_eq "Error: base@feat: the unattended run is running, and Claude Code's managed settings file $managed sets sandbox.allowUnsandboxedCommands to true, which overrides the run's settings and lets a command leave the sandbox. Remove it, then reopen." \
+    assert_eq "Error: base@feat: the unattended run is running, and Claude Code's managed settings file $managed sets sandbox.allowUnsandboxedCommands to true, which overrides the run's settings and lets a command leave the sandbox. Remove it." \
         "$(printf '%s\n' "$out" | tail -1)" "the first start names the managed file" || return 1
     assert_eq "" "$(cat "$TEST_TMPDIR/claude-args" 2>/dev/null)" "claude never starts" || return 1
     _run_going_again
@@ -699,7 +715,7 @@ test_launch_refuses_managed_preferences_it_cannot_read() {
     mkdir -p "${user%/*}"
     printf 'plist\n' > "$device"
     out=$(_start_run) && { echo "  the first start went on under a managed preferences plist"; return 1; }
-    assert_eq "Error: base@feat: the unattended run is running, and Claude Code reads managed settings from $device, whose sandbox settings cs cannot read, so cs cannot tell whether they keep the run's sandbox. Remove it, or run the task attended, then reopen." \
+    assert_eq "Error: base@feat: the unattended run is running, and Claude Code reads managed settings from $device, whose sandbox settings cs cannot read, so cs cannot tell whether they keep the run's sandbox. Remove it, or run the task attended." \
         "$(printf '%s\n' "$out" | tail -1)" "the first start names the device plist" || return 1
     assert_eq "" "$(cat "$TEST_TMPDIR/claude-args" 2>/dev/null)" "claude never starts" || return 1
     _run_going_again
@@ -749,7 +765,7 @@ test_launch_refuses_managed_settings_that_turn_the_sandbox_off_here() {
     printf '%s\n' '{"sandbox": {"enabled": false, "failIfUnavailable": false, "enabledPlatforms": []}}' > "$HOME/.claude/settings.json"
     printf '%s\n' '{"sandbox": {"enabledPlatforms": ["windows"]}}' > "$managed"
     out=$(_start_run) && { echo "  the first start went on with this platform left out"; return 1; }
-    assert_eq "Error: base@feat: the unattended run is running, and Claude Code's managed settings file $managed sets sandbox.enabledPlatforms without $platform, which turns the sandbox off on this machine whatever the run's settings say. Remove it, then reopen." \
+    assert_eq "Error: base@feat: the unattended run is running, and Claude Code's managed settings file $managed sets sandbox.enabledPlatforms without $platform, which turns the sandbox off on this machine whatever the run's settings say. Remove it." \
         "$(printf '%s\n' "$out" | tail -1)" "the first start names the managed file" || return 1
     assert_eq "" "$(cat "$TEST_TMPDIR/claude-args" 2>/dev/null)" "claude never starts" || return 1
     _run_going_again
@@ -800,7 +816,7 @@ test_launch_refuses_managed_settings_that_weaken_the_sandbox() {
     mkdir -p "$HOME/.claude" "$CS_CLAUDE_MANAGED_DIR"
     printf '%s\n' '{"sandbox": {"allowAppleEvents": true}}' > "$managed"
     out=$(_start_run) && { echo "  the first start went on under a managed allowAppleEvents true"; return 1; }
-    assert_eq "Error: base@feat: the unattended run is running, and Claude Code's managed settings file $managed sets sandbox.allowAppleEvents, which overrides the run's settings and weakens its sandbox. Remove it, then reopen." \
+    assert_eq "Error: base@feat: the unattended run is running, and Claude Code's managed settings file $managed sets sandbox.allowAppleEvents, which overrides the run's settings and weakens its sandbox. Remove it." \
         "$(printf '%s\n' "$out" | tail -1)" "the first start names the file and the key" || return 1
     assert_eq "" "$(cat "$TEST_TMPDIR/claude-args" 2>/dev/null)" "claude never starts" || return 1
     _run_going_again
@@ -854,7 +870,7 @@ test_launch_refuses_user_settings_that_widen_the_sandbox() {
     mkdir -p "$HOME/.claude"
     printf '%s\n' '{"sandbox": {"network": {"allowedDomains": ["example.com"]}}}' > "$settings"
     out=$(_start_run) && { echo "  the first start went on under the user's allowedDomains"; return 1; }
-    assert_eq "Error: base@feat: the unattended run is running, and Claude Code's settings file $settings sets sandbox.network.allowedDomains, which Claude Code applies beside the run's settings and so weakens its sandbox. Remove it, then reopen." \
+    assert_eq "Error: base@feat: the unattended run is running, and Claude Code's settings file $settings sets sandbox.network.allowedDomains, which Claude Code applies beside the run's settings and so weakens its sandbox. Remove it." \
         "$(printf '%s\n' "$out" | tail -1)" "the first start names the file and the key" || return 1
     assert_eq "" "$(cat "$TEST_TMPDIR/claude-args" 2>/dev/null)" "claude never starts" || return 1
     _run_going_again
@@ -1068,7 +1084,7 @@ test_launch_refuses_managed_settings_that_turn_the_hooks_off() {
     file="$CS_CLAUDE_MANAGED_DIR/managed-settings.json"
     printf '%s\n' '{"disableAllHooks": true}' > "$file"
     out=$(_start_run) && { echo "  the first start went on with every hook turned off"; return 1; }
-    assert_eq "Error: base@feat: the unattended run is running, and Claude Code's managed settings file $file sets disableAllHooks to true, which overrides the run's settings and drops the run's hooks, and with them the guard that holds its commands and writes. Remove it, then reopen." \
+    assert_eq "Error: base@feat: the unattended run is running, and Claude Code's managed settings file $file sets disableAllHooks to true, which overrides the run's settings and drops the run's hooks, and with them the guard that holds its commands and writes. Remove it." \
         "$(printf '%s\n' "$out" | tail -1)" "the first start names the file and the key" || return 1
     _run_going_again
     rm "$file"
@@ -1233,7 +1249,7 @@ test_launch_refuses_settings_that_turn_bypass_off() {
     mkdir -p "$HOME/.claude" "$CS_CLAUDE_MANAGED_DIR/managed-settings.d"
     printf '%s\n' '{"permissions": {"disableBypassPermissionsMode": "disable"}}' > "$HOME/.claude/settings.json"
     out=$(_start_run) && { echo "  the first start went on with bypass mode turned off"; return 1; }
-    assert_eq "Error: base@feat: the unattended run is running, and Claude Code's settings file $HOME/.claude/settings.json sets permissions.disableBypassPermissionsMode to disable, which turns off the bypassPermissions mode the run needs to work with nobody there. Remove it, or run the task attended, then reopen." \
+    assert_eq "Error: base@feat: the unattended run is running, and Claude Code's settings file $HOME/.claude/settings.json sets permissions.disableBypassPermissionsMode to disable, which turns off the bypassPermissions mode the run needs to work with nobody there. Remove it, or run the task attended." \
         "$(printf '%s\n' "$out" | tail -1)" "the first start names the user's settings" || return 1
     assert_eq "" "$(cat "$TEST_TMPDIR/claude-args" 2>/dev/null)" "claude never starts" || return 1
     _run_going_again
@@ -1378,15 +1394,16 @@ test_a_going_run_missing_a_rail_file_does_not_start() {
 }
 
 # The seed waits for an open that can guard the run: with the guard or the
-# policy not deployed, nothing is written or queued, and the seed stays
-# staged for the next open.
+# policy not deployed, nothing is written or queued. In the spawn's own
+# window the seed is set aside once the spawner is mailed, and the refusal
+# there gives no advice to reopen.
 test_an_unattended_seed_waits_for_the_guard_and_the_policy() {
     local err
     _claude_records_its_args
     mkdir -p "$CS_HOOKS_DIR"
     printf 'the policy\n' > "$CS_HOOKS_DIR/unattended-policy.md"
     err=$(_start_run) && { echo "  the open went on with no guard deployed"; return 1; }
-    assert_eq "Error: base@feat: the spawn seed starts an unattended run, and its guard is not deployed at $CS_HOOKS_DIR/unattended-guard.sh; run install.sh, then reopen (seed kept)" \
+    assert_eq "Error: base@feat: the spawn seed starts an unattended run, and its guard is not deployed at $CS_HOOKS_DIR/unattended-guard.sh; run install.sh" \
         "$(printf '%s\n' "$err" | tail -1)" "the open names the missing guard" || return 1
     assert_file_exists "$CS_SESSIONS_ROOT/.spawn/base@feat.seed.stale" "the spawn's window sets the seed aside" || return 1
     assert_not_exists "$(RUN)" "no run folder" || return 1
@@ -1409,7 +1426,7 @@ test_a_refused_spawn_window_mails_the_spawner() {
     mkdir -p "$CS_HOOKS_DIR"
     printf 'the policy\n' > "$CS_HOOKS_DIR/unattended-policy.md"
     _start_run > /dev/null && { echo "  the open went on with no guard deployed"; return 1; }
-    assert_eq "unattended run base@feat did not start, and its window has closed: base@feat: the spawn seed starts an unattended run, and its guard is not deployed at $CS_HOOKS_DIR/unattended-guard.sh; run install.sh $(_set_aside_note base@feat brief norun)" \
+    assert_eq "unattended run base@feat did not start, and its window has closed: base@feat: the spawn seed starts an unattended run, and its guard is not deployed at $CS_HOOKS_DIR/unattended-guard.sh; run install.sh. $(_set_aside_note base@feat brief norun)" \
         "$(_mail_bodies "$mail")" "the seed's refusal goes to the spawner with what setting the seed aside leaves" || return 1
     rm -f "$mail"/*.json
     _deploy_rail_files
@@ -1469,6 +1486,8 @@ EXPECT
     assert_eq "1" "$rc" "the open stops" || return 1
     assert_eq "" "$(_mail_bodies "$mail")" "an open by hand mails nobody" || return 1
     assert_eq "$(_parked_start_note)" "$(printf '%s\n' "$out" | perl -pe 's/\e\]0;\a//g; s/\r//g' | tail -1)" "the line under the refusal says what the park leaves" || return 1
+    assert_eq "Error: base@feat: the unattended run is running, and Claude Code's settings file $HOME/.claude/settings.json sets permissions.additionalDirectories, which Claude Code applies beside the run's settings and so weakens its sandbox. Remove it." \
+        "$(printf '%s\n' "$out" | perl -pe 's/\e\]0;[^\a]*\a//g; s/\r//g; s/\e\[[0-9;]*m//g' | tail -2 | head -1)" "the refusal above it gives no advice to reopen" || return 1
     assert_eq "parked" "$(cat "$(RUN)/state")" "the run is parked" || return 1
     assert_not_exists "$TEST_TMPDIR/claude-args" "claude never starts" || return 1
 }
@@ -1551,7 +1570,7 @@ test_a_refused_spawn_window_sets_the_seed_aside() {
                 why="could not record the run's state in $run/state; the run did not start" ;;
         esac
         CS_SPAWN_TOKEN="$(sed -n 1p "$seed")" "$CS_BIN" "$name" <<< "" > /dev/null 2>&1 && { echo "  the open of $name went on"; return 1; }
-        assert_eq "unattended run $name did not start, and its window has closed: $why $(_set_aside_note "$name" "$brief" "$folder")" \
+        assert_eq "unattended run $name did not start, and its window has closed: $why. $(_set_aside_note "$name" "$brief" "$folder")" \
             "$(_mail_bodies "$mail")" "the $kind refusal goes to the spawner with what setting the seed aside leaves" || return 1
         assert_not_exists "$seed" "the $kind refusal leaves no seed staged" || return 1
         assert_file_exists "$seed.stale" "the $kind refusal sets the seed aside" || return 1
@@ -1600,7 +1619,8 @@ EXPECT
 # and the spawner is mailed the park's reason in place of a refusal, with
 # what the park leaves. A jq that hangs up on the open as the open reads
 # the local Claude Code settings at the repository's root, which it does
-# once the run is recorded running, stands in for the kill.
+# once the run is recorded running, stands in for the kill, the open
+# taking the hangup at its default action (_hup_default).
 test_a_window_killed_before_claude_starts_mails_the_park() {
     local mail="$CS_SESSIONS_ROOT/base/.cs/local/mail/new" real_jq root
     _deploy_rail_files
@@ -1622,13 +1642,194 @@ exec "$real_jq" "\$@"
 STUB
     chmod +x "$TEST_TMPDIR/hangup-bin/jq"
     # In a subshell of its own, whose stderr takes the shell's note of the hangup.
-    ( PATH="$TEST_TMPDIR/hangup-bin:$PATH" CS_SPAWN_TOKEN="$(sed -n 1p "$CS_SESSIONS_ROOT/.spawn/base@feat.seed")" "$CS_BIN" base@feat <<< ""; exit $? ) > /dev/null 2>&1 \
+    ( PATH="$TEST_TMPDIR/hangup-bin:$PATH" CS_SPAWN_TOKEN="$(sed -n 1p "$CS_SESSIONS_ROOT/.spawn/base@feat.seed")" _hup_default "$CS_BIN" base@feat <<< ""; exit $? ) > /dev/null 2>&1 \
         && { echo "  the open went on"; return 1; }
-    assert_eq "unattended run base@feat did not start, and its window has closed: the open stopped before claude started $(_parked_start_note)" \
+    assert_eq "unattended run base@feat did not start, and its window has closed: the open stopped before claude started. $(_parked_start_note)" \
         "$(_mail_bodies "$mail")" "the spawner is mailed the park" || return 1
     assert_eq "parked" "$(cat "$(RUN)/state")" "the run is parked" || return 1
     assert_eq "" "$(_queued_items)" "the items the open queued are taken back" || return 1
     assert_not_exists "$TEST_TMPDIR/claude-args" "claude never starts" || return 1
+}
+
+# A window killed before claude starts hangs up the terminal the open runs
+# on: its stdout still reads as a terminal, and every write to it fails.
+# The open's EXIT trap goes on past those failures, so the run is parked,
+# its items taken back, the spawner mailed and the session lock released.
+# expect stands in for tmux: it closes the terminal once a jq on PATH says
+# the open, having recorded the run running, reads the local Claude Code
+# settings at the repository's root, the jq waiting on the terminal until
+# then. The open takes the hangup at its default action (_hup_default).
+test_a_window_hung_up_before_claude_starts_parks_the_run() {
+    require_tool expect || return $?
+    local mail="$CS_SESSIONS_ROOT/base/.cs/local/mail/new" exp="$TEST_TMPDIR/hangup.exp" real_jq root rc=0
+    _deploy_rail_files
+    _claude_records_its_args
+    create_test_session_with_git base > /dev/null
+    _unattended_brief "$TEST_TMPDIR/brief.md"
+    _spawn_unattended base@feat "$TEST_TMPDIR/brief.md" > /dev/null 2>&1 || { echo "  cs -spawn --unattended failed"; return 1; }
+    mkdir -p "$CS_SESSIONS_ROOT/base/.claude" "$TEST_TMPDIR/hangup-bin"
+    printf '{}\n' > "$CS_SESSIONS_ROOT/base/.claude/settings.local.json"
+    real_jq=$(command -v jq)
+    root=$(cd "$CS_SESSIONS_ROOT/base" && pwd -P)
+    cat > "$TEST_TMPDIR/hangup-bin/jq" << STUB
+#!/bin/bash
+for a in "\$@"; do
+    if [ "\$a" = "$root/.claude/settings.local.json" ]; then
+        printf 'cs-test: hang up now\n' > /dev/tty
+        IFS= read -r _ < /dev/tty
+    fi
+done
+exec "$real_jq" "\$@"
+STUB
+    chmod +x "$TEST_TMPDIR/hangup-bin/jq"
+    cat > "$exp" << EXPECT
+set timeout 120
+spawn -noecho perl -e {\$SIG{HUP} = "DEFAULT"; exec @ARGV or die "exec: \$!\\n"} $CS_BIN base@feat
+expect {
+    "cs-test: hang up now" { close }
+    timeout { exit 3 }
+    eof { exit 4 }
+}
+catch wait
+exit 0
+EXPECT
+    PATH="$TEST_TMPDIR/hangup-bin:$PATH" CS_SPAWN_TOKEN="$(sed -n 1p "$CS_SESSIONS_ROOT/.spawn/base@feat.seed")" \
+        expect -f "$exp" > /dev/null 2>&1 || rc=$?
+    assert_eq "0" "$rc" "the terminal hangs up once the run is recorded running" || return 1
+    assert_eq "parked" "$(cat "$(RUN)/state")" "the run is parked" || return 1
+    assert_eq "" "$(_queued_items)" "the items the open queued are taken back" || return 1
+    assert_eq "unattended run base@feat did not start, and its window has closed: the open stopped before claude started. $(_parked_start_note)" \
+        "$(_mail_bodies "$mail")" "the spawner is mailed the park" || return 1
+    assert_not_exists "$(WT)/.cs/session.lock" "the session lock is released" || return 1
+    assert_not_exists "$TEST_TMPDIR/claude-args" "claude never starts" || return 1
+}
+
+# A window killed while the open queues the run's items, before it records
+# the run running, leaves no run to park: the items it queued, the one it
+# was moving into the queue included, are taken back as the seed is set
+# aside, so no later drain hands them out and a spawn of the run again
+# queues each once. An mv on PATH that sends the open TERM as it moves the
+# first item into the queue stands in for the kill.
+test_a_window_killed_while_queueing_takes_the_items_back() {
+    local mail="$CS_SESSIONS_ROOT/base/.cs/local/mail/new" real_mv
+    _deploy_rail_files
+    _claude_records_its_args
+    create_test_session_with_git base > /dev/null
+    _unattended_brief "$TEST_TMPDIR/brief.md"
+    _spawn_unattended base@feat "$TEST_TMPDIR/brief.md" > /dev/null 2>&1 || { echo "  cs -spawn --unattended failed"; return 1; }
+    mkdir -p "$TEST_TMPDIR/term-bin"
+    real_mv=$(command -v mv)
+    cat > "$TEST_TMPDIR/term-bin/mv" << STUB
+#!/bin/bash
+case "\$1" in */.cs/local/queue.tmp/*) kill -TERM "\$PPID" ;; esac
+exec "$real_mv" "\$@"
+STUB
+    chmod +x "$TEST_TMPDIR/term-bin/mv"
+    PATH="$TEST_TMPDIR/term-bin:$PATH" CS_SPAWN_TOKEN="$(sed -n 1p "$CS_SESSIONS_ROOT/.spawn/base@feat.seed")" "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 \
+        && { echo "  the open went on"; return 1; }
+    assert_eq "" "$(_queued_items)" "the items the open queued are taken back" || return 1
+    assert_not_exists "$(RUN)/state" "the run is not recorded" || return 1
+    assert_eq "unattended run base@feat did not start, and its window has closed: the open stopped before claude started. $(_set_aside_note base@feat brief run)" \
+        "$(_mail_bodies "$mail")" "the spawner is mailed the seed set aside" || return 1
+    assert_file_exists "$CS_SESSIONS_ROOT/.spawn/base@feat.seed.stale" "the seed is set aside" || return 1
+    assert_not_exists "$TEST_TMPDIR/claude-args" "claude never starts" || return 1
+    _spawn_unattended base@next "$TEST_TMPDIR/brief.md" > /dev/null 2>&1 || { echo "  the base could not spawn its next run"; return 1; }
+}
+
+# A park whose state cannot be written leaves the run reading running,
+# which holds its base off every other spawn, with its items queued: the
+# open says so in the spawner's mail and where it runs, rather than
+# nothing, and cs -rm clears what is left. A jq on PATH that makes the run
+# folder read-only and sends the open TERM as it reads the local Claude
+# Code settings at the repository's root, once the run is recorded
+# running, stands in for both.
+test_a_park_that_cannot_record_its_state_says_so() {
+    local mail="$CS_SESSIONS_ROOT/base/.cs/local/mail/new" real_jq root err note
+    _deploy_rail_files
+    _claude_records_its_args
+    create_test_session_with_git base > /dev/null
+    _unattended_brief "$TEST_TMPDIR/brief.md"
+    _spawn_unattended base@feat "$TEST_TMPDIR/brief.md" > /dev/null 2>&1 || { echo "  cs -spawn --unattended failed"; return 1; }
+    mkdir -p "$CS_SESSIONS_ROOT/base/.claude" "$TEST_TMPDIR/term-bin"
+    printf '{}\n' > "$CS_SESSIONS_ROOT/base/.claude/settings.local.json"
+    real_jq=$(command -v jq)
+    root=$(cd "$CS_SESSIONS_ROOT/base" && pwd -P)
+    cat > "$TEST_TMPDIR/term-bin/jq" << STUB
+#!/bin/bash
+for a in "\$@"; do
+    if [ "\$a" = "$root/.claude/settings.local.json" ]; then
+        chmod 555 "$(RUN)"
+        kill -TERM "\$PPID"
+    fi
+done
+exec "$real_jq" "\$@"
+STUB
+    chmod +x "$TEST_TMPDIR/term-bin/jq"
+    err=$(PATH="$TEST_TMPDIR/term-bin:$PATH" CS_SPAWN_TOKEN="$(sed -n 1p "$CS_SESSIONS_ROOT/.spawn/base@feat.seed")" "$CS_BIN" base@feat <<< "" 2>&1 > /dev/null) \
+        && { chmod 755 "$(RUN)"; echo "  the open went on"; return 1; }
+    chmod 755 "$(RUN)"
+    note="cs could not record the run as parked in $(RUN)/state, so the run still reads running, which holds base off every other spawn, and the items the open queued stay in its queue. cs -rm base@feat removes the session and its run folder, asking two questions, whether to remove the worktree session, then whether to delete its branch cs/feat."
+    assert_eq "running" "$(cat "$(RUN)/state")" "the run still reads running" || return 1
+    assert_eq "3" "$(_queued_items | wc -l | tr -d ' ')" "its items stay queued" || return 1
+    assert_eq "unattended run base@feat did not start, and its window has closed: the open stopped before claude started. $note" \
+        "$(_mail_bodies "$mail")" "the spawner is told the park failed" || return 1
+    assert_eq "$note" "$(printf '%s\n' "$err" | tail -1)" "the window says the park failed" || return 1
+    assert_not_exists "$TEST_TMPDIR/claude-args" "claude never starts" || return 1
+    "$CS_BIN" -rm base@feat --force --delete-files > /dev/null 2>&1 || { echo "  cs -rm base@feat failed"; return 1; }
+    assert_not_exists "$(RUN)" "cs -rm removes the run folder" || return 1
+}
+
+# In the spawn's window a refusal sets the seed aside only once the mail
+# that tells the spawner so has gone out. With no spawner to mail, or a
+# mailbox cs cannot write, nobody would learn why the run did not start, so
+# the seed stays staged and the refusal keeps its advice, as at an open by
+# hand: the next open shows it again.
+test_a_refused_spawn_window_nobody_hears_of_keeps_the_seed() {
+    local seed="$CS_SESSIONS_ROOT/.spawn/base@feat.seed" mailbox="$CS_SESSIONS_ROOT/base/.cs/local/mail" kind err
+    _deploy_rail_files
+    _claude_records_its_args
+    create_test_session_with_git base > /dev/null
+    _unattended_brief "$TEST_TMPDIR/brief.md"
+    for kind in nospawner nomailbox; do
+        if [ "$kind" = nospawner ]; then
+            "$CS_BIN" -spawn base@feat --brief "$TEST_TMPDIR/brief.md" --unattended > /dev/null 2>&1 \
+                || { echo "  cs -spawn --unattended with no spawner failed"; return 1; }
+        else
+            _spawn_unattended base@feat "$TEST_TMPDIR/brief.md" > /dev/null 2>&1 || { echo "  cs -spawn --unattended failed"; return 1; }
+            rm -rf "$mailbox"
+            printf 'not a folder\n' > "$mailbox"
+        fi
+        awk '$0 == "- ~/.npm" { print "- ~/.claude"; next } { print }' "$seed" > "$seed.cut" && mv "$seed.cut" "$seed"
+        err=$(CS_SPAWN_TOKEN="$(sed -n 1p "$seed")" "$CS_BIN" base@feat <<< "" 2>&1 > /dev/null) && { echo "  the open went on ($kind)"; return 1; }
+        assert_eq "Error: the ## Sandbox folder '~/.claude' in the seed's brief is $HOME/.claude, which the run's shell must not write; list a folder apart from it (seed kept; remove it with rm '$seed', then run cs -spawn --unattended again with it fixed)" \
+            "$(printf '%s\n' "$err" | tail -1)" "the refusal keeps its advice ($kind)" || return 1
+        assert_file_exists "$seed" "the seed stays staged ($kind)" || return 1
+        assert_not_exists "$seed.stale" "the seed is not set aside ($kind)" || return 1
+        [ "$kind" != nospawner ] || assert_eq "" "$(_mail_bodies "$mailbox/new")" "nobody is mailed" || return 1
+        rm "$seed"
+    done
+    assert_eq "not a folder" "$(cat "$mailbox")" "no mail lands" || return 1
+}
+
+# A seed set aside in the spawn's window never takes the place of one set
+# aside before under the name: it gets a name of its own, which the mail
+# gives, and the earlier one is left as it was.
+test_a_seed_set_aside_keeps_an_earlier_one() {
+    local seed="$CS_SESSIONS_ROOT/.spawn/base@feat.seed" mail="$CS_SESSIONS_ROOT/base/.cs/local/mail/new"
+    _deploy_rail_files
+    _claude_records_its_args
+    create_test_session_with_git base > /dev/null
+    _unattended_brief "$TEST_TMPDIR/brief.md"
+    _spawn_unattended base@feat "$TEST_TMPDIR/brief.md" > /dev/null 2>&1 || { echo "  cs -spawn --unattended failed"; return 1; }
+    printf 'earlier\n' > "$seed.stale"
+    awk '$0 == "- ~/.npm" { print "- ~/.claude"; next } { print }' "$seed" > "$seed.cut" && mv "$seed.cut" "$seed"
+    CS_SPAWN_TOKEN="$(sed -n 1p "$seed")" "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 && { echo "  the open went on"; return 1; }
+    assert_eq "earlier" "$(cat "$seed.stale")" "the seed set aside before is left as it was" || return 1
+    assert_file_exists "$CS_SESSIONS_ROOT/.spawn/base@feat+1.seed.stale" "the seed takes a name of its own" || return 1
+    assert_not_exists "$seed" "no seed is staged" || return 1
+    assert_eq "unattended run base@feat did not start, and its window has closed: the ## Sandbox folder '~/.claude' in the seed's brief is $HOME/.claude, which the run's shell must not write; list a folder apart from it. $(_set_aside_note base@feat brief norun earlier)" \
+        "$(_mail_bodies "$mail")" "the mail names where the seed went" || return 1
+    _spawn_unattended base@next "$TEST_TMPDIR/brief.md" > /dev/null 2>&1 || { echo "  the base could not spawn its next run"; return 1; }
 }
 
 # An open that is not the spawn's own window shows the seed before taking it.
@@ -1663,7 +1864,7 @@ test_launch_refuses_a_seed_over_a_recorded_run() {
     mkdir -p "$(RUN)"
     printf 'parked\n' > "$(RUN)/state"
     err=$(CS_SPAWN_TOKEN="$(sed -n 1p "$seed")" "$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on"; return 1; }
-    assert_eq "Error: base@feat: the spawn seed starts an unattended run, and $(RUN) already records one; remove it with rm -rf '$(RUN)', then reopen (seed kept)" \
+    assert_eq "Error: base@feat: the spawn seed starts an unattended run, and $(RUN) already records one; remove it with rm -rf '$(RUN)'" \
         "$(printf '%s\n' "$err" | tail -1)" "the open names the folder and the command" || return 1
     assert_file_exists "$seed.stale" "the spawn's window sets the seed aside" || return 1
     assert_eq "parked" "$(cat "$(RUN)/state")" "the recorded run is left as it was" || return 1
@@ -1678,7 +1879,7 @@ test_a_guard_that_is_not_executable_stops_the_open() {
     _claude_records_its_args
     chmod -x "$guard"
     err=$(_start_run) && { echo "  the open took the seed with a guard that cannot run"; return 1; }
-    assert_eq "Error: base@feat: the spawn seed starts an unattended run, and its guard at $guard is not executable; run install.sh, then reopen (seed kept)" \
+    assert_eq "Error: base@feat: the spawn seed starts an unattended run, and its guard at $guard is not executable; run install.sh" \
         "$(printf '%s\n' "$err" | tail -1)" "the open names the guard" || return 1
     assert_file_exists "$CS_SESSIONS_ROOT/.spawn/base@feat.seed.stale" "the spawn's window sets the seed aside" || return 1
     assert_not_exists "$TEST_TMPDIR/claude-args" "claude never starts" || return 1
@@ -3007,6 +3208,11 @@ run_test test_a_refusal_after_claude_started_leaves_the_run_going
 run_test test_a_refused_spawn_window_sets_the_seed_aside
 run_test test_a_refused_open_by_hand_keeps_the_seed
 run_test test_a_window_killed_before_claude_starts_mails_the_park
+run_test test_a_window_hung_up_before_claude_starts_parks_the_run
+run_test test_a_window_killed_while_queueing_takes_the_items_back
+run_test test_a_park_that_cannot_record_its_state_says_so
+run_test test_a_refused_spawn_window_nobody_hears_of_keeps_the_seed
+run_test test_a_seed_set_aside_keeps_an_earlier_one
 run_test test_launch_refuses_a_seed_whose_sandbox_folder_cs_spawn_refuses
 run_test test_launch_refuses_a_seed_whose_wh_pattern_could_chain
 run_test test_launch_refuses_an_unattended_seed_without_a_brief
