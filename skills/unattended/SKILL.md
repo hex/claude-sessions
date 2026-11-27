@@ -19,9 +19,10 @@ one AskUserQuestion call. Ask nothing after the spawn.
 ## Prerequisites
 
 Only works in a cs session: check that `$CLAUDE_SESSION_NAME` has a value.
-If empty, say an unattended run needs a cs session and stop. The base must be
-a git repository with a commit (`git rev-parse --verify HEAD` from the
-workspace succeeds); say so and stop if not.
+If empty, say an unattended run needs a cs session and stop. The base
+checkout (see **Read**) must be a git repository with a commit
+(`git -C <base checkout> rev-parse --verify HEAD` succeeds); say so and stop
+if not.
 
 ## Read
 
@@ -32,14 +33,27 @@ workspace succeeds); say so and stop if not.
 - **The base and the spawner**: `$CLAUDE_SESSION_NAME` is the spawner, the
   session cs mails when the run ends. The spawner is also the base, unless this
   session is a feature worktree (its name holds `@`): then the base is the
-  part before the `@`, as features fork from the base.
+  part before the `@`, as features fork from the base. The base checkout is
+  `${CS_SESSIONS_ROOT:-$HOME/.claude-sessions}/<base>`. The run's worktree
+  forks from that checkout's `HEAD`, not from this workspace's: from a
+  feature session, the run does not get the feature's commits that have not
+  landed on the base.
 - **The run's name**: `<base>@<task>`, `<task>` a short kebab-case name for
-  the goal, or the one the user gave.
+  the goal, or the one the user gave. The name must be free: a session of
+  that name would take the run into its worktree and its uncommitted work,
+  and a run folder or a `cs/<task>` branch left in the base makes the spawn
+  refuse. Check it with one command, `<root>` being
+  `${CS_SESSIONS_ROOT:-$HOME/.claude-sessions}`:
+  `ls -d <root>/<base>@<task> <root>/.unattended/<base>@<task> 2>/dev/null; git -C <root>/<base> branch --list cs/<task>`.
+  Any path or branch it prints means something holds the name. Pick another
+  `<task>` and check again; when the user gave the name, say in question 1
+  what holds it and offer the name you picked.
 - **The tasks**: call TaskList and keep the tasks whose status is pending,
   each with its id, subject and description (TaskGet for a description the
   list does not show).
-- **The repo**: `git rev-parse --short HEAD`, the commits and files the goal
-  builds on, and the commands that test it.
+- **The repo**: `git -C <base checkout> rev-parse --short HEAD`, the
+  commit the run forks from; the commits and files the goal builds on, and
+  the commands that test it.
 
 ## Draft the brief
 
@@ -57,7 +71,8 @@ One paragraph: what to build and why.
 - Rules from this conversation the run cannot see.
 
 ## Context
-- The base commit the run forks from, and what this work builds on.
+- The base checkout's HEAD, the commit the run forks from, and what this
+  work builds on.
 - What was tried or measured here, with the outcome.
 
 ## Review
@@ -65,8 +80,9 @@ cs runs the Done when commands and asks a verifier subagent to judge the
 statements, both at the run's HEAD.
 
 ## Report back
-cs mails <spawner> when the run ends, with the paths of facts.md and
-report.md. Do not run cs -msg: the run's hook sends the mail.
+cs mails the session that spawned this run when the run ends, with the
+paths of facts.md and report.md. Do not run cs -msg: the run's hook sends
+the mail.
 
 ## Tasks
 - <id>: <subject>. <what the run needs of the description, on this line>
@@ -101,6 +117,15 @@ description's substance after it on the same line. The id before the colon is
 how `facts.md` names the task when the run ends, and the run gets that one
 line of it alone: it cannot read this session's task list.
 
+cs queues the run's goal as its first item, then each `## Tasks` line as an
+item of its own, and `facts.md` lists a task only from its `## Tasks` line.
+A pending task that is the goal, or that the goal already covers, goes
+under `## Tasks` once, and the `## Goal` is that task's own text,
+ending with the sentence: "Task <id> under ## Tasks is this goal: when its
+item comes, end it with the line cs-task-done." The run then does the work
+once, in the goal, and the task still reaches `facts.md`, from which this
+session can reconcile it.
+
 **`## Allowed commands`.** Patterns the guard approves when Claude Code
 would otherwise ask, and the only way a `wh` call runs. A pattern matches the
 whole command; a `*` stands for any text holding no quote, `$`, backslash,
@@ -124,7 +149,9 @@ that is, holds or lies inside the sessions root, the cs hooks folder or
 `~/.claude`, and one with a `..` component or a wildcard.
 
 Write the draft to a temp file outside the workspace:
-`brief=$(mktemp "${TMPDIR:-/tmp}/cs-brief.XXXXXX")`.
+`brief=$(mktemp "${TMPDIR:-/tmp}/cs-brief.XXXXXX")`. A shell variable does
+not outlast its Bash call, so keep the path it prints and write it out in
+each later command where `$brief` stands below.
 
 ## Ask once
 
@@ -136,16 +163,25 @@ these questions in this order:
    question that the `## Done when` commands run outside the sandbox, with
    this machine's network and credentials, on code the run may change.
 2. **The tasks.** "Which pending tasks does the run take after its goal?"
-   With two to four pending tasks: `multiSelect`, one option per task, its id
-   and subject; the question says that picking none leaves them all here.
-   With one: two options, take it or leave it here. With more than four:
-   list every one in your reply, and offer all or none, with the ids typed
-   in Other for any other choice. With none, leave this question out and
-   write `none` under `## Tasks`.
+   A task the goal is or covers is not offered: the question names it as
+   taken with the goal. Of the other pending tasks, with two to four:
+   `multiSelect`, one option per task, its id and subject; the question
+   says that picking none leaves them all here. With one: two options, take
+   it or leave it here. With more than four: list every one in your reply,
+   and offer all or none, with the ids typed in Other for any other choice.
+   With none, leave this question out; `## Tasks` then holds the goal's
+   task, or `none`.
 3. **The allowed commands.** "May the guard approve these patterns?" Options:
    as proposed; none. Other takes edits.
 4. **The sandbox.** "May the run's shell reach these hosts and write these
    folders?" Options: as proposed; none. Other takes edits.
+
+A question the user leaves without a choice is missing from the tool's
+result, which then warns that some questions have no answer; a
+`multiSelect` with nothing picked arrives this way. Read a missing answer
+as the narrowest one: to question 1, do not spawn; to question 2, the run
+takes none of the tasks offered; to questions 3 and 4, `none`. Never read
+a missing answer as "as proposed".
 
 "Do not spawn" ends the skill: remove the brief file and say no run
 started. Otherwise apply the answers to the brief file: the tasks chosen go
@@ -157,21 +193,32 @@ Ask again only when you cannot read an answer as an edit, or it leaves
 
 ```
 cs -spawn <base>@<task> --brief "$brief" --unattended
-rm -f "$brief"
 ```
 
 The answer to the first question is the user's consent to the run: spawn
-only after it. Let a permission prompt on `cs -spawn` stand where Claude Code
-shows one, as a second confirmation that a worktree, a branch and a window
+only after it. Claude Code shows a permission prompt on `cs -spawn` only
+where no allow rule in its settings matches the command. Where it shows one,
+let it stand as a second confirmation that a worktree, a branch and a window
 running in `bypassPermissions` are about to exist. Never work around it.
 
-cs checks the brief before it stages anything. A refusal that names an item of
-the brief (a `## Done when` with no item, a `## Sandbox` item, an
-`## Allowed commands` pattern) is yours to fix with the user, in one more
-question. Print any other refusal verbatim and stop: a second run of the
-base, an encrypted session, a run folder or a `cs/<task>` branch left over.
-Never run the `rm -rf` or `git branch -D` a refusal names; the user makes
-that call.
+Keep the brief file until the spawn succeeds or the skill stops, then
+remove it (`rm -f` and its path): a refusal you fix needs it for the next
+try.
+
+cs checks the brief before it stages anything, so a refusal leaves nothing
+behind. Sort a refusal by its subject:
+
+- **The brief's own text**: a section it lacks (`has no '## <section>'
+  section`, which a code fence left open above that heading also causes),
+  a `## Done when` with no item, a `## Sandbox` item, an
+  `## Allowed commands` pattern. Fix the brief file and spawn again. Ask one
+  more question first only when the fix changes something the user
+  confirmed: a task, a pattern, a host or folder, a `## Done when` item. A
+  heading or a fence needs no question.
+- **Anything else**: a second run of the base, an encrypted session, a run
+  folder or a `cs/<task>` branch left over. Print it verbatim, remove the
+  brief file and stop. Never run the `rm -rf` or `git branch -D` a
+  refusal names; the user makes that call.
 
 ## Report
 
@@ -183,12 +230,30 @@ outcome when it does, and that `/finish <task>` lands its branch.
 
 ## When the run's mail arrives
 
-cs mails this session once, from `<base>@<task>`, a body that starts
-`unattended run <base>@<task> is done` or `... is parked`, then why, the
-paths of `facts.md` and `report.md`, and the ask to reconcile the task list.
-Read `facts.md`. Under
-`## Base tasks` it lists each task the run took by its id, with `done`,
-`parked`, `left`, `not reached` or `not read`. Mark completed each task
-listed `done` (TaskUpdate), and leave every other one pending. Then tell the
-user the outcome, each parked item with the one action `report.md` says
-unblocks it, and that `/finish <task>` lands the branch.
+cs mails this session from `<base>@<task>` when the run ends, `done` or
+`parked`. The body starts `unattended run <base>@<task> is done` or
+`... is parked`, then why, the path of `facts.md` or that cs could not
+write it, the path of `report.md` and, when the run took tasks, what to do
+with them. Reading the mail here (`cs -msg`) can raise a permission prompt,
+so the reconcile waits for a person where one shows.
+
+- **A done end** asks you to reconcile your task list. Read `facts.md`:
+  under `## Base tasks` it lists each task the run took by its id, with
+  `done`, `parked`, `left`, `not reached` or `not read`. Mark completed
+  (TaskUpdate) each task listed `done`, and leave every other one pending.
+- **A parked end**, or an end whose `facts.md` cs could not write, asks you
+  to leave every task the run took pending until a person checks the run.
+  Mark nothing: nothing verified the work, and `facts.md` lists a task
+  finished at a parked end as `done, not verified`.
+- **A run that took no task** asks nothing of your task list.
+
+Then tell the user the outcome, each parked item with the one action
+`report.md` says unblocks it, and that `/finish <task>` lands the branch.
+
+One other mail can come first. When the run's Stops keep failing, cut off at
+Claude Code's time limit or unable to write a file the run keeps, cs gives
+the run up where it stands and mails this session
+`unattended run <base>@<task> stopped where it stands: <why>. Its state still reads <state>.`
+It asks nothing of your task list, as the run has not ended: leave the tasks
+pending. A run given up can still end later, and its end sends the mail
+above.
