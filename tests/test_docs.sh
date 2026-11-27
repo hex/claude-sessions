@@ -264,6 +264,7 @@ test_the_unattended_skill_carries_the_flag_and_the_docs_name_it() {
     done <<EOF
 $sections
 EOF
+    # shellcheck disable=SC2016  # $brief is the skill's own text, never expanded here
     assert_file_contains "$skill" 'cs -spawn <base>@<task> [-][-]brief "$brief" [-][-]unattended' \
         "the skill spawns the run with the flag" || return 1
     usage=$(sed -n "s/^ *local usage='Usage: \(cs -spawn .*\) \.\.\.'$/\1/p" "$REPO/lib/52-spawn.sh")

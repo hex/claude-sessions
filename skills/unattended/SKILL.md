@@ -93,8 +93,8 @@ code decides it. Anything else is a statement the verifier subagent judges by
 reading the repo. Prefer commands: cs runs them itself. A command runs for 30
 minutes at most, or for the duration a `timeout` or `gtimeout` at its start
 (or after `wh <host> --`) gives it. A check must leave the tree clean: the
-run verifies only a tree with nothing to commit, so a check that writes files
-git does not ignore blocks its own round.
+run verifies only a tree with nothing to commit, so a check that leaves files
+git does not ignore sends the run back to commit them, round after round.
 
 **`## Tasks`.** One line per confirmed task, `- <id>: <subject>`, the
 description's substance after it on the same line. The id before the colon is
@@ -132,23 +132,26 @@ Show the draft brief in your reply, then ask with one AskUserQuestion call,
 these questions in this order:
 
 1. **The brief.** "Does the run take this brief and the name <base>@<task>?"
-   Options: take it as drafted; take it with the edits typed in Other. Say in
-   the question that the `## Done when` commands run outside the sandbox,
-   with this machine's network and credentials, on code the run may change.
+   Options: take it as drafted; do not spawn. Edits go in Other. Say in the
+   question that the `## Done when` commands run outside the sandbox, with
+   this machine's network and credentials, on code the run may change.
 2. **The tasks.** "Which pending tasks does the run take after its goal?"
    With two to four pending tasks: `multiSelect`, one option per task, its id
-   and subject. With one: two options, take it or leave it here. With more
-   than four: list every one in your reply, and offer all or none,
-   with the ids typed in Other for any other choice. With none, leave this
-   question out and write `none` under `## Tasks`.
+   and subject; the question says that picking none leaves them all here.
+   With one: two options, take it or leave it here. With more than four:
+   list every one in your reply, and offer all or none, with the ids typed
+   in Other for any other choice. With none, leave this question out and
+   write `none` under `## Tasks`.
 3. **The allowed commands.** "May the guard approve these patterns?" Options:
    as proposed; none. Other takes edits.
 4. **The sandbox.** "May the run's shell reach these hosts and write these
    folders?" Options: as proposed; none. Other takes edits.
 
-Apply the answers to the brief file: the tasks chosen go under `## Tasks`,
-the rest stay pending here; edits replace what they name. Ask again only
-when you cannot read an answer as an edit, or it leaves `## Done when` empty.
+"Do not spawn" ends the skill: remove the brief file and say no run
+started. Otherwise apply the answers to the brief file: the tasks chosen go
+under `## Tasks`, the rest stay pending here; edits replace what they name.
+Ask again only when you cannot read an answer as an edit, or it leaves
+`## Done when` empty.
 
 ## Spawn
 
@@ -157,9 +160,10 @@ cs -spawn <base>@<task> --brief "$brief" --unattended
 rm -f "$brief"
 ```
 
-Let the permission prompt on `cs -spawn` stand: the user's answer there is
-the confirmation that a worktree, a branch and a window running in
-`bypassPermissions` are about to exist. Never work around it.
+The answer to the first question is the user's consent to the run: spawn
+only after it. Let a permission prompt on `cs -spawn` stand where Claude Code
+shows one, as a second confirmation that a worktree, a branch and a window
+running in `bypassPermissions` are about to exist. Never work around it.
 
 cs checks the brief before it stages anything. A refusal that names an item of
 the brief (a `## Done when` with no item, a `## Sandbox` item, an
@@ -180,8 +184,9 @@ outcome when it does, and that `/finish <task>` lands its branch.
 ## When the run's mail arrives
 
 cs mails this session once, from `<base>@<task>`, a body that starts
-`unattended run <base>@<task> is done` or `... is parked`, then why, the paths of `facts.md` and
-`report.md`, and the ask to reconcile the task list. Read `facts.md`. Under
+`unattended run <base>@<task> is done` or `... is parked`, then why, the
+paths of `facts.md` and `report.md`, and the ask to reconcile the task list.
+Read `facts.md`. Under
 `## Base tasks` it lists each task the run took by its id, with `done`,
 `parked`, `left`, `not reached` or `not read`. Mark completed each task
 listed `done` (TaskUpdate), and leave every other one pending. Then tell the
