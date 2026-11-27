@@ -61,7 +61,7 @@ The [statusline guide](docs/statusline.md) covers the quiet default layout, the 
 | Remote control | `cs <name> --remote` serves a session for the Claude app or web. | [Remote control](docs/commands.md#remote-control) |
 | Resume launch | `cs <name> --resume` resumes without asking, or starts fresh with no recorded conversation. | [Launch answers](docs/commands.md#conversation-rotation-and-wrap) |
 | Task queue | Runs confirmed tasks at turn boundaries, with failure, context, and quota breakers. | [Queue behavior](docs/hooks.md#stop-blockssh-stop-filechanged-cwdchanged) |
-| Unattended runs | `/unattended <goal>` drafts a brief with you and asks its questions once, before you leave. A feature session then works the goal and the tasks you picked in a sandbox, without asking anything, until its checks pass. cs mails you the outcome. | [Unattended runs](docs/commands.md#unattended-runs) |
+| Unattended runs | `/unattended <goal>` drafts a brief with you and asks its questions once, before you leave. A feature session then works the goal and the tasks you picked in a sandbox, without asking anything, until its checks pass or a breaker parks it. Either way cs mails you the outcome. | [Unattended runs](docs/commands.md#unattended-runs) |
 | Cross-session mail | Delivers local messages and wakes idle sessions for unread arrivals. | [Mail wakes](docs/hooks.md#stop-blockssh-stop-filechanged-cwdchanged) |
 | Secrets | Uses the macOS keychain or encrypted files, with signed age exports for sync. | [Secrets guide](docs/secrets.md) |
 | Encrypted sessions | Keeps notes, transcripts, plans, and private state in a vault on macOS. | [Encrypted sessions](docs/session-layout.md#encrypted-sessions) |

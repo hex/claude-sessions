@@ -44,9 +44,15 @@ whole as `<name>.seed.stale` and never applies it silently.
 unattended run of feature session `<name>`, made by the open that takes
 the seed: `brief.md` (the seed's brief, frozen), `settings.json` (the
 guard's hook entries and the sandbox block, passed to claude with
-`--settings`), `state` (`running`, `verifying`, `done` or `parked`),
-`start-sha` (the commit the run began at) and `tools` (the guard's count
-of the run's tool calls). It sits outside the session so the run cannot
+`--settings`), `state` (`running`, `verifying`, `done` or `parked`;
+a start refused once the open has recorded it `running` leaves it
+`parked`), `start-sha` (the commit the run began at), `tools` (the
+guard's count of the run's tool calls) and `excluded` (the commands
+Claude Code's settings let out of the sandbox, which the guard denies,
+written at each start). The run's Stop hook adds `verify/` (each verify
+round's files and the results of its `## Done when` checks), and at the
+run's end `facts.md` (the facts report) and `mail` (the end's mail to
+the spawner, until it has gone). It sits outside the session so the run cannot
 change what decides it: only cs and its hooks write there, the sandbox
 keeps the run's shell out, and the guard refuses every Write, Edit and
 NotebookEdit into it. Every start of the session while `state` reads

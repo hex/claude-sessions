@@ -58,7 +58,7 @@ The run keeps two directories. Every hook write goes through `cs_write_atomic`.
 |---|---|---|
 | `brief.md` | the launch | The frozen brief: the six feature headings plus `## Allowed commands`, `## Sandbox` and `## Tasks` |
 | `settings.json` | the launch | The guard's hook entries and the sandbox block |
-| `state` | the Stop hook | `running`, `verifying`, `done` or `parked`; while it rotates, the drain's `rotation` file says so |
+| `state` | the launch, then the Stop hook | `running`, `verifying`, `done` or `parked`; the launch writes `running`, and `parked` when it refuses the first start after that; while it rotates, the drain's `rotation` file says so |
 | `start-sha` | the launch | `HEAD` when the run began |
 | `excluded` | the launch, at each start | One line per entry of the user's and the managed `sandbox.excludedCommands`, `wh` left out, sorted: `exact` or `prefix`, the entry's program, and the settings file it came from; the guard denies a command the entry lets out of the sandbox |
 | `stalls`, `item-stops`, `blocks` | the Stop hook | No-progress Stops on the current item, all Stops on it, and no-progress Stops across the run; a Stop the hook's own wake brought counts on neither no-progress count |
@@ -109,6 +109,12 @@ A skill (`skills/unattended/SKILL.md`) runs in the base session while you are pr
 `cs -spawn --unattended` requires `--brief` and a feature name, and refuses a brief with no `## Done when` items. It extends the existing feature-brief check (`_require_feature_brief`, `lib/52-spawn.sh`) and stores the brief in the spawn seed (`lib/52-spawn.sh:262-300`) with an unattended flag.
 
 The launch writes the run's files from the seed on first start (`lib/75-launch.sh:640-700`), queues one item for the goal and one per confirmed task, and records `state=running`. While `state` says `running` or `verifying`, every launch adds the flags and environment of the next section. Five sites start `claude`: `lib/75-launch.sh:1143`, `:1152`, `:1183`, `:1188` and `lib/40-state.sh:444`. PR 1 moves their arguments into one function, so a site cannot miss the rails. `CS_UNATTENDED` already has another meaning (`lib/52-spawn.sh:153`); the launch reads `run/state` and sets no variable of that name.
+
+`cs -spawn` returns once the run's window opens, and nobody watches that window, which closes when the open refuses. A refusal of the first start there, from the point the launch has read the seed's spawner, goes to the spawner as one `-k notify` mail: `unattended run <name> did not start, and its window has closed:` and the refusal, without the `Error: ` cs prints before it. An open by hand shows its refusal where it runs and mails nobody.
+
+The launch records `state=running` before it builds claude's command line, and it checks Claude Code's settings only there (`_unattended_add_rails`). A run that reads `running` with no claude would hold its base off every later spawn, so a refusal between the two, in the spawn's window or by hand, parks the run from the launch's `EXIT` trap: `state` reads `parked`, the queue goes idle, the inbox logs `unattended_finished` with the refusal as its reason, and the mail (or, by hand, a line under the refusal) says the base can spawn again, a reopen starts no run, and `cs -rm <name>` removes the session, its worktree and `run/` and asks about the branch. Once the launch has built the command line, claude starts, and a later refusal in the same open leaves the run going. Checking the settings before the launch writes the state would not free the base: that refusal puts the seed back, and a staged unattended seed holds the base too.
+
+A refusal before the launch writes `run/` ends `(seed kept; ...)`, and the seed stays staged, holding the base until someone opens or removes it. The failures in the window before the open reads the seed, which mail nobody (the worktree, the session lock, an unreadable seed, a spawner that is no session name), and a failed `tmux new-window`, which `cs -spawn` reports itself, leave the seed staged the same way.
 
 ### 3. Rails
 
