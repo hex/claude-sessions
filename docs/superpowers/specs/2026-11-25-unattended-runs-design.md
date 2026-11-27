@@ -100,7 +100,7 @@ The Stop hook is the only writer of `state` after launch. It derives each step f
 A skill (`skills/unattended/SKILL.md`) runs in the base session while you are present.
 
 1. It drafts the brief with you. `## Done when` holds one item per line, past the blanks that indent it and one list marker of any kind (`-`, `*`, `+`, or a number with `.` or `)`) and a task box. An item is a command in one pair of backticks, whose exit code decides it, or a statement the verifier checks by reading the repo. The skill pushes for command items, because cs runs those itself.
-2. It reads the session's task list with `TaskList`, shows every pending task, and asks with one multi-select `AskUserQuestion` which ones the run takes. The chosen tasks go into `## Tasks` with their ids.
+2. It reads the session's task list with `TaskList`, shows every pending task, and asks with one multi-select `AskUserQuestion` which ones the run takes. The chosen tasks go into `## Tasks` with their ids. A pending task the goal is or covers is not offered: it goes into `## Tasks` once, the `## Goal` is its text, and the goal says that task's item ends with `cs-task-done`, as the launch queues the goal and each `## Tasks` line as items of their own.
 3. It proposes `## Allowed commands`, the patterns the guard may approve when Claude Code would otherwise prompt, and `## Sandbox`: the hosts the run's shell may reach (package registries, the docs the goal needs) and the folders outside the worktree it may write (the package caches the repo's tools use, such as `~/.npm` or `~/.cargo`). You confirm or edit both.
 4. It runs `cs -spawn <base>@<task> --brief <file> --unattended` and says how to watch (`tmux attach -t cs`).
 
