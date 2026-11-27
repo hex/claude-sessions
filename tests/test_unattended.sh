@@ -1744,6 +1744,7 @@ STUB
 # Code settings at the repository's root, once the run is recorded
 # running, stands in for both.
 test_a_park_that_cannot_record_its_state_says_so() {
+    [ "$(id -u)" != "0" ] || { echo "  SKIP: root ignores the permission that makes the park's write fail"; return 77; }
     local mail="$CS_SESSIONS_ROOT/base/.cs/local/mail/new" real_jq root err note
     _deploy_rail_files
     _claude_records_its_args
