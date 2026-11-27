@@ -146,6 +146,14 @@ _queued_items() {
     done
 }
 
+# The bodies of the mail waiting in a mailbox's new/ folder, one per line.
+_mail_bodies() {  # new folder
+    local f
+    for f in "$1"/*.json; do
+        if [ -f "$f" ]; then jq -r '.body' "$f"; fi
+    done
+}
+
 # The conversation the session is bound to.
 _bound_conversation() {
     sed -n 's/^claude_session_id:[[:space:]]*//p' "$(WT)/.cs/local/state" | tr -d '"'
@@ -1347,6 +1355,33 @@ test_an_unattended_seed_waits_for_the_guard_and_the_policy() {
     assert_file_exists "$CS_SESSIONS_ROOT/.spawn/base@feat.seed" "the seed stays staged" || return 1
     assert_not_exists "$(RUN)" "no run folder" || return 1
     assert_eq "" "$(_queued_items)" "nothing queued" || return 1
+    assert_not_exists "$TEST_TMPDIR/claude-args" "claude never starts" || return 1
+}
+
+# Nobody watches the spawn's own window, and it closes when the open
+# refuses, so a refusal there goes to the spawner as mail, the refusal
+# verbatim: one the seed's checks make before the run's files are written,
+# and one the run's first start makes after. An open by hand shows its
+# refusal where it runs and mails nobody.
+test_a_refused_spawn_window_mails_the_spawner() {
+    local seed="$CS_SESSIONS_ROOT/.spawn/base@feat.seed" mail="$CS_SESSIONS_ROOT/base/.cs/local/mail/new" token
+    _claude_records_its_args
+    mkdir -p "$CS_HOOKS_DIR"
+    printf 'the policy\n' > "$CS_HOOKS_DIR/unattended-policy.md"
+    _start_run > /dev/null && { echo "  the open went on with no guard deployed"; return 1; }
+    assert_eq "unattended run base@feat did not start, and its window has closed: base@feat: the spawn seed starts an unattended run, and its guard is not deployed at $CS_HOOKS_DIR/unattended-guard.sh; run install.sh, then reopen (seed kept)" \
+        "$(_mail_bodies "$mail")" "the seed's refusal goes to the spawner" || return 1
+    rm -f "$mail"/*.json
+    _deploy_rail_files
+    mkdir -p "$HOME/.claude"
+    printf '%s\n' '{"permissions": {"additionalDirectories": ["/srv/data"]}}' > "$HOME/.claude/settings.json"
+    token=$(sed -n 1p "$seed")
+    CS_SPAWN_TOKEN="$token" "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 && { echo "  the open went on under additionalDirectories"; return 1; }
+    assert_eq "unattended run base@feat did not start, and its window has closed: base@feat: the unattended run is running, and Claude Code's settings file $HOME/.claude/settings.json sets permissions.additionalDirectories, which Claude Code applies beside the run's settings and so weakens its sandbox. Remove it, then reopen." \
+        "$(_mail_bodies "$mail")" "the first start's refusal goes to the spawner" || return 1
+    rm -f "$mail"/*.json
+    "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 && { echo "  the open by hand went on"; return 1; }
+    assert_eq "" "$(_mail_bodies "$mail")" "an open by hand mails nobody" || return 1
     assert_not_exists "$TEST_TMPDIR/claude-args" "claude never starts" || return 1
 }
 
@@ -2719,6 +2754,7 @@ run_test test_a_fresh_start_keeps_the_rails_whatever_the_local_state_names
 run_test test_a_fresh_start_of_a_going_run_starts_with_a_prompt
 run_test test_a_going_run_missing_a_rail_file_does_not_start
 run_test test_an_unattended_seed_waits_for_the_guard_and_the_policy
+run_test test_a_refused_spawn_window_mails_the_spawner
 run_test test_launch_refuses_a_seed_whose_sandbox_folder_cs_spawn_refuses
 run_test test_launch_refuses_a_seed_whose_wh_pattern_could_chain
 run_test test_launch_refuses_an_unattended_seed_without_a_brief
