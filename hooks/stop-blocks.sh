@@ -2128,12 +2128,18 @@ _run_done_items() {
         { print "statement\037\037" $0 }'
 }
 
+# The lines of the brief's ## Tasks, each a base task the run took.
+_run_base_tasks() {
+    command -v cs_brief_items >/dev/null 2>&1 && cs_brief_items "$RUN_DIR/brief.md" Tasks
+}
+
 # The facts report: what the run's own files say, for _run_end to write. With
 # the queue folder refused (QREFUSED) it reads nothing of the queue and says
 # so, where an item left would otherwise go unlisted and a base task that was
-# never handed out would read as not reached.
+# never handed out would read as not reached. A base task done at a parked
+# end reads done, not verified, as nothing verified the run's work.
 _run_facts() {  # outcome, why
-    local start head kind secs text n=0 result sha rc why verdict="" task id state
+    local start head kind secs text n=0 result sha rc why verdict="" task id state tasks
     _run_round_load
     start=$(tr -d '[:space:]' < "$RUN_DIR/start-sha" 2>/dev/null || true)
     head=$(git -C "$SESSION_DIR" rev-parse -q --verify HEAD 2>/dev/null || true)
@@ -2191,19 +2197,22 @@ EOF
         done
     fi
     printf '\n## Base tasks\n\n'
+    tasks=$(_run_base_tasks) || tasks=""
+    [ -n "$tasks" ] || printf -- '- none\n'
     while IFS= read -r task; do
         [ -n "$task" ] || continue
         id="${task%%:*}"
         [ "$id" != "$task" ] || id="$task"
-        state=$(awk -F'\t' -v t="$task" 'substr($0, length($1) + 2) == t { s = $1 } END { print s }' "$RUN_DIR/items" 2>/dev/null || true)
+        state=$(CS_RUN_TASK="$task" awk -F'\t' 'substr($0, length($1) + 2) == ENVIRON["CS_RUN_TASK"] { s = $1 } END { print s }' "$RUN_DIR/items" 2>/dev/null || true)
         if [ -n "$QREFUSED" ]; then
             [ -n "$state" ] || state="not read"
         else
             [ -n "$state" ] || ! grep -qxF -- "$task" "$QUEUE"/* 2>/dev/null || state=left
         fi
+        [ "$state" != "done" ] || [ "$1" = "done" ] || state="done, not verified"
         printf -- '- %s: %s\n' "$id" "${state:-not reached}"
     done <<EOF
-$(command -v cs_brief_items >/dev/null 2>&1 && cs_brief_items "$RUN_DIR/brief.md" Tasks)
+$tasks
 EOF
 }
 
@@ -2274,7 +2283,7 @@ _run_end_finish() {
     cs_write_atomic "$RUN_DIR/facts.md" _run_facts "$outcome" "$why" \
         || facts="cs could not write its facts to $RUN_DIR/facts.md"
     [ ! -s "$LOCAL/spawned-by" ] || IFS= read -r spawner < "$LOCAL/spawned-by" || true
-    _run_mail_keep "$spawner" "$outcome" "$why" || _run_unwritable "$RUN_DIR/mail"
+    _run_mail_keep "$spawner" "$outcome" "$why" "$facts" || _run_unwritable "$RUN_DIR/mail"
     [ ! -f "$RUN_DIR/state" ] || IFS= read -r state < "$RUN_DIR/state" || true
     if [ "$state" != "$outcome" ]; then
         # The end is logged only while the inbox holds as many ends as the
@@ -2303,13 +2312,23 @@ _run_end_finish() {
 
 # Keep the end's mail to <spawner> in run/mail, below the epoch it is kept
 # at, unless one is kept already or there is no spawner. False when it cannot
-# be kept. The mail gives the outcome and the paths of facts.md and
-# report.md, and asks the spawner's conversation to reconcile its task list
-# with facts.md's Base tasks: the base's own session marks its tasks, as cs
-# cannot reach another conversation's task list.
-_run_mail_keep() {  # spawner, outcome, why
-    [ -z "$1" ] || [ -f "$RUN_DIR/mail" ] \
-        || cs_write_atomic "$RUN_DIR/mail" printf '%s\n' "$(date +%s)" "unattended run $CLAUDE_SESSION_NAME is $2: $3. Facts: $RUN_DIR/facts.md. Report: $RUN_NOTES/report.md. Reconcile your task list with the Base tasks in the facts: mark completed each task they list as done, and leave the others pending."
+# be kept. The mail gives the outcome, the path of facts.md or that cs could
+# not write it, and the path of report.md. When the brief took base tasks it
+# tells the spawner's conversation what to do with them, as cs cannot reach
+# another conversation's task list: at a done end with facts.md written, mark
+# completed each task its Base tasks list as done; otherwise leave them all
+# pending, as nothing verified the work or nothing says which are done.
+_run_mail_keep() {  # spawner, outcome, why, what became of the facts
+    local facts="Facts: $RUN_DIR/facts.md." ask="" tasks
+    [ -n "$1" ] && [ ! -f "$RUN_DIR/mail" ] || return 0
+    [ "$4" = "cs wrote its facts to $RUN_DIR/facts.md" ] || facts="$4."
+    tasks=$(_run_base_tasks) || tasks=""
+    if [ -n "$tasks" ]; then
+        ask=" Leave every task the run took pending until a person checks the run."
+        [ "$2" != "done" ] || [ "$facts" != "Facts: $RUN_DIR/facts.md." ] \
+            || ask=" Reconcile your task list with the Base tasks in the facts: mark completed each task they list as done, and leave the others pending."
+    fi
+    cs_write_atomic "$RUN_DIR/mail" printf '%s\n' "$(date +%s)" "unattended run $CLAUDE_SESSION_NAME is $2: $3. $facts Report: $RUN_NOTES/report.md.$ask"
 }
 
 # The one block a run's end asks the model with, for report.md.
@@ -2369,7 +2388,7 @@ _run_queue_refused() {  # why
     cs_write_atomic "$RUN_DIR/facts.md" _run_facts parked "$1" \
         || facts="cs could not write its facts to $RUN_DIR/facts.md"
     [ ! -s "$LOCAL/spawned-by" ] || IFS= read -r spawner < "$LOCAL/spawned-by" || true
-    if ! { _run_mail_keep "$spawner" parked "$1" && cs_write_atomic "$RUN_DIR/state" printf 'parked\n'; }; then
+    if ! { _run_mail_keep "$spawner" parked "$1" "$facts" && cs_write_atomic "$RUN_DIR/state" printf 'parked\n'; }; then
         jq -nc --arg m "cs unattended run: could not write $RUN_DIR, so the run stops here with its state as it was" \
             '{decision:"approve", systemMessage:$m}'
         exit 0
