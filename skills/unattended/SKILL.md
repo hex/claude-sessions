@@ -70,6 +70,11 @@ if not.
   Keep the quotes around each `-name` pattern, so the shell leaves the `*`
   to `find`.
   - Nothing printed: the name is free.
+  - A seed staged under the name, `<base>@<task>.seed` with nothing after
+    `.seed`: `cs -spawn` refuses the name while the seed waits, and every
+    other name of this base too when the seed starts an unattended run
+    (**A start that mails nobody**, below). Tell the user what the check printed and
+    what that section says to do, and stop: no other name gets past it.
   - The session, its branch `cs/<task>` and a seed set aside under the
     name (`<base>@<task>.seed.stale` or `<base>@<task>+<n>.seed.stale`),
     and nothing else: a start refused in the run's own window leaves these,
