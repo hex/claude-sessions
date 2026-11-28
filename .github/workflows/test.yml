@@ -51,12 +51,14 @@ jobs:
           git config --global user.email "ci@claude-sessions.test"
           git config --global user.name "cs CI"
 
-      # age backs cs-secrets sync and jq is a cs requirement. Both are named
-      # in CS_TEST_REQUIRE_TOOLS below, so a test that needs one fails on a
-      # runner without it instead of skipping and judging nothing.
-      - name: Install jq and age (Linux)
+      # age backs cs-secrets sync and jq is a cs requirement. expect answers
+      # the questions an open or an install asks only on a terminal, which
+      # the tests of an open by hand need; macOS ships it. All three are
+      # named in CS_TEST_REQUIRE_TOOLS below, so a test that needs one fails
+      # on a runner without it instead of skipping and judging nothing.
+      - name: Install jq, age and expect (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y jq age
+        run: sudo apt-get update && sudo apt-get install -y jq age expect
 
       - name: Install jq and age (macOS)
         if: runner.os == 'macOS'
@@ -77,13 +79,13 @@ jobs:
         run: bun --version
 
       # CS_TEST_REQUIRE_TOOLS lists what the steps above install (the age
-      # package ships age-keygen). tests/test_lib.sh's require_tool fails a
+      # package ships age-keygen) and the expect macOS ships. tests/test_lib.sh's require_tool fails a
       # test whose listed tool is missing; any other missing tool skips, and
       # run_all.sh names every skip at the end of the log.
       - name: Run bash test suites
         env:
           CS_TEST_SHARD: ${{ matrix.shard }}/2
-          CS_TEST_REQUIRE_TOOLS: age age-keygen jq bun
+          CS_TEST_REQUIRE_TOOLS: age age-keygen jq bun expect
         run: bash tests/run_all.sh
 
   build-sync:

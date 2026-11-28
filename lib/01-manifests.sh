@@ -96,6 +96,7 @@ CS_SKILLS=(
     rotate
     finish
     feature
+    unattended
     write-as-me
 )
 

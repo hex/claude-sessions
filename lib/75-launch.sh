@@ -254,7 +254,11 @@ launch_claude_code() {
     # spliced into them: a " or $( in the sessions root would be run as code.
     # Global, not local: the EXIT trap fires after this function has returned.
     _CS_LOCK_META_DIR="$session_dir/.cs"
-    trap 'reset_tab_title; _spawn_put_back_claim; release_session_lock "$_CS_LOCK_META_DIR"; _detach_opened_vault' EXIT
+    # Each step of the EXIT trap runs whatever the one before it did: a
+    # step that fails under errexit (a write to a terminal hung up under
+    # cs) would otherwise end the trap, leaving a run unparked and the
+    # session locked.
+    trap 'reset_tab_title || true; _unattended_refused_start || true; _spawn_put_back_claim || true; release_session_lock "$_CS_LOCK_META_DIR" || true; _detach_opened_vault' EXIT
     # An INT that lands while cs_tmux_title_window holds the title lock makes
     # release_session_lock skip (one _cs_lock at a time); the lock left names
     # a dead pid and the next open reclaims it. Decided; do not re-fix.
@@ -654,10 +658,21 @@ EOF
             # A seed that breaks them is refused before anything is written
             # or queued, and the trap puts it back. A seed left staged or
             # declined above is not taken, so nothing is asked of it.
+            # The spawn's own window has nobody at it and closes when the
+            # open stops, so from here a refusal of an unattended run's open
+            # there goes to the spawner as mail once the spawner is known to
+            # be a session, and sets the seed aside rather than keep it once
+            # that mail has gone out (_unattended_refused_start), which also
+            # prints the refusal.
+            if [ "$_unattended" = 1 ] && [ -n "$_spawn_token" ] && [ "$_spawn_token" = "$_seed_token" ]; then
+                _CS_UNATTENDED_WINDOW="$session_name"
+                _CS_ERROR_DEFER_AT=$BASH_SUBSHELL
+            fi
             if [ -n "$_spawner" ] \
                 && ! ( cs_split_worktree_name "$_spawner" || validate_session_name "$_spawner" ) >/dev/null 2>&1; then
                 error "Spawn seed $_seed names a spawner that is not a session name: $(_cs_plain_name "$_spawner" 80) (seed kept; remove it or re-run cs -spawn, then re-open the session)"
             fi
+            [ -z "$_CS_UNATTENDED_WINDOW" ] || _CS_UNATTENDED_REFUSAL_TO="$_spawner"
             # An unattended run works its brief behind rails this open must
             # be able to set up, checked before anything is written.
             if [ "$_unattended" = 1 ]; then
@@ -709,12 +724,22 @@ $_items
 EOF
                 _n=${#_tasks[@]}
             fi
+            # From here until claude starts, an open that stops takes back the
+            # run's items and, once the run's state reads running, parks it
+            # (_unattended_refused_start), its refusal printed by that trap.
+            if [ "$_unattended" = 1 ]; then
+                _CS_UNATTENDED_STARTING="$session_name"
+                _CS_UNATTENDED_STARTING_QDIR="$_qdir"
+                _CS_ERROR_DEFER_AT=$BASH_SUBSHELL
+                _QUEUE_ADDED=""
+            fi
             # A task that cannot be queued takes back the ones this open queued
             # before it (_spawn_take_back_queued).
             local _queued=()
             for _line in ${_tasks[@]+"${_tasks[@]}"}; do
                 if _queue_write_task "$_qdir" "$_line"; then
                     _queued+=("$_QUEUE_ADDED")
+                    [ "$_unattended" != 1 ] || _CS_UNATTENDED_STARTING_QUEUED+=("$_QUEUE_ADDED")
                     continue
                 fi
                 _spawn_take_back_queued "could not write the task into $_qdir/queue; it is not queued" ${_queued[@]+"${_queued[@]}"}
@@ -732,9 +757,13 @@ EOF
             # queued a second time.
             _CS_SPAWN_CLAIM=""
             rm -f "$_claim"
-            if [ "$_n" -gt 0 ]; then
-                _queue_set_state "$_qdir" armed \
-                    || error "the seed's $_n task(s) are queued but the queue could not be armed; arm it with: cs $session_name -queue start"
+            # An unattended run's open that stops here parks the run and
+            # takes its items back, so arming them by hand would drain them
+            # with no rails: its refusal offers no command.
+            if [ "$_n" -gt 0 ] && ! _queue_set_state "$_qdir" armed; then
+                [ "$_unattended" != 1 ] \
+                    || error "the run's $_n item(s) are queued but its queue could not be armed, so the run cannot start"
+                error "the seed's $_n task(s) are queued but the queue could not be armed; arm it with: cs $session_name -queue start"
             fi
             if [ "$_n" -gt 0 ] || [ "$_has_brief" = 1 ]; then
                 local _work=""
@@ -1237,7 +1266,10 @@ EOF
 # there to type; the color is applied again at the first start once the
 # run has ended. Claude Code may switch a fresh start in bypassPermissions
 # to auto mode, and skips that switch when the start has a prompt or
-# resumes (read from the 2.1.332 bundle).
+# resumes (read from the 2.1.332 bundle). Once the command line is built, a
+# refusal is no longer the run's start: claude starts next, so a run that
+# open recorded running is going, and nobody is mailed or parked for a later
+# refusal (_unattended_refused_start).
 _CS_CLAUDE_ARGS=()
 _claude_launch_args() {  # session_name, launch_prompt, site arguments...
     local name="$1" prompt="$2"
@@ -1254,6 +1286,12 @@ _claude_launch_args() {  # session_name, launch_prompt, site arguments...
             ;;
     esac
     [ -z "$prompt" ] || _CS_CLAUDE_ARGS+=("$prompt")
+    _CS_UNATTENDED_REFUSAL_TO=""
+    _CS_UNATTENDED_WINDOW=""
+    _CS_UNATTENDED_STARTING=""
+    _CS_UNATTENDED_STARTING_QDIR=""
+    _CS_UNATTENDED_STARTING_QUEUED=()
+    _CS_ERROR_DEFER_AT=""
 }
 
 # A resume may run in place of cs when it is sure to land and cs has nothing
