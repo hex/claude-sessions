@@ -39,9 +39,10 @@ Do these steps in this order, every time, and skip none:
 
 ## Prerequisites
 
-Only works in a cs session: check that `$CLAUDE_SESSION_NAME` has a value.
-If empty, say an unattended run needs a cs session and stop. The base
-checkout (see **Read**) must be a git repository with a commit
+Only works in a cs session: check that `$CLAUDE_SESSION_NAME` and
+`$CLAUDE_SESSION_DIR` have values. If either is empty, say an unattended
+run needs a cs session and stop. The base checkout (see **Read**) must be
+a git repository with a commit
 (`git -C <base checkout> rev-parse --verify HEAD` succeeds); say so and stop
 if not.
 
@@ -192,12 +193,16 @@ sandbox: the guard refuses only its plain form. `cs -spawn` refuses a folder
 that is, holds or lies inside the sessions root, the cs hooks folder or
 `~/.claude`, and one with a `..` component or a wildcard.
 
-Write the draft to a temp file outside the workspace. This command makes
-the file and prints its path: `mktemp "${TMPDIR:-/tmp}/cs-brief.XXXXXX"`.
-Keep that path, and write it out in each later command where `$brief`
-stands below: a shell variable does not outlast its Bash call. Claude Code
-refuses a Write to a file this conversation has not read, and the new file
-is one, so call Read on it first, then Write the brief into it.
+Write the draft to a file of its own in this session's `.cs/local/`, the
+machine-local folder git ignores, inside this conversation's working
+folder. This command makes the file and prints its path:
+`mktemp "$CLAUDE_SESSION_DIR/.cs/local/unattended-brief.XXXXXX"`. Each run
+of the skill gets a name of its own, so a second `/unattended` in this
+session never writes over the first one's draft. Keep that path, and write
+it out in each later command where `$brief` stands below: a shell variable
+does not outlast its Bash call. Claude Code refuses a Write to a file this
+conversation has not read, and the new file is one, so call Read on it
+first, then Write the brief into it.
 
 ## Ask once
 
@@ -259,9 +264,10 @@ only after it. Claude Code shows a permission prompt on `cs -spawn` only
 where no allow rule in its settings matches the command. Where it shows one,
 let it stand as a second confirmation that a worktree, a branch and a window
 running in `bypassPermissions` are about to exist. Never work around it.
-Claude Code can also ask before the name check, `mktemp` and the `rm -f`
-of the brief file, and, once the run's mail comes, before each `cs -msg` and
-the read of `facts.md`; the walk-away starts at the spawn.
+Claude Code can also ask before the name check and the work check, which
+read outside this session, before `mktemp`, the Write of the brief file and
+its `rm -f`, and, once the run's mail comes, before each `cs -msg` and the
+read of `facts.md`; the walk-away starts at the spawn.
 
 Keep the brief file until the spawn succeeds and its counts match (below),
 then remove it (`rm -f` and its path): a refusal you fix needs it for the
