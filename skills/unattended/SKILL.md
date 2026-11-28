@@ -25,7 +25,7 @@ Do these steps in this order, every time, and skip none:
 1. Call TaskList first, before the name check or any other command, even
    when you expect no pending task.
 2. Check the run's name (**Read**): free, or held only by a session a
-   refused start left with no work of its own.
+   refused start left, not open and with no work of its own.
 3. Write the brief file (**Draft the brief**). Its `## Tasks` holds the task
    the goal covers, or `none` when it covers no task; nothing else yet.
 4. Read the file back and show it whole and unchanged in your reply. Then
@@ -74,22 +74,40 @@ if not.
     `.seed`: `cs -spawn` refuses the name while the seed waits, and every
     other name of this base too when the seed starts an unattended run
     (**A start that mails nobody**, below). Tell the user what the check printed and
-    what that section says to do, and stop: no other name gets past it.
+    what that section says to do, and stop, whatever the seed starts: the
+    seed is a spawn waiting under the run's name, and the user decides what
+    becomes of it.
   - The session, its branch `cs/<task>` and a seed set aside under the
     name (`<base>@<task>.seed.stale` or `<base>@<task>+<n>.seed.stale`),
     and nothing else: a start refused in the run's own window leaves these,
     and `cs -spawn` takes that session again. An open by hand that set a
     seed aside leaves them too, with the session in use since, so check that
-    the session holds no work of its own, with one command:
-    `git -C <root>/<base> rev-list --count HEAD..cs/<task>; git -C <root>/<base> rev-list --count cs/<task>..HEAD; git -C <root>/<base>@<task> status --porcelain -- ':(exclude).cs'`.
-    The first number counts the branch's commits the base lacks, the second
-    the base's commits the branch lacks, and the status lines are the
-    session's changes outside its `.cs/` files. With a first number of 0
-    and no status line, keep the name, and say in question 1 that the run
-    takes again the session a refused start left, that it forks from that
-    session's `HEAD`, as many commits behind the base as the second number
-    says, and that the seed set aside stays where the check printed it. Anything
-    else is work of the session's own, and holds the name.
+    the session is not open and holds no work of its own, with one command:
+    `git -C <root>/<base> rev-list --left-right --count HEAD...cs/<task>; git -C <root>/<base>@<task> status --porcelain --branch --untracked-files=normal -- ':(exclude).cs'; git -C <root>/<base>@<task> stash list; cs -live; cs <base>@<task> -conversations`.
+    Keep the name only when each of these holds:
+    - Of the two numbers, the first counts the base's commits the branch
+      lacks and the second the branch's commits the base lacks. The second
+      is 0.
+    - The status prints the line `## cs/<task>` and nothing else: the
+      session's `HEAD` is the tip of its branch, and it has no change and
+      no untracked file outside its `.cs/` files. `## HEAD (no branch)`
+      or any other branch after `##` means commits the base cannot see.
+    - No stash line names `cs/<task>`. The stash list is the whole
+      repository's, so a line naming another branch is not the session's.
+    - No `cs -live` row names `<base>@<task>`: `cs -spawn` refuses a
+      session that is open.
+    - No `cs <base>@<task> -conversations` line ends `[current]`. That line is the
+      session's own conversation, which the spawned run would resume
+      instead of starting fresh; a line without it comes from the base's
+      records in a tracked `.cs/`.
+
+    Then say in question 1 that the run takes again the session a refused
+    start left, that it forks from that session's `HEAD`, as many commits
+    behind the base as the first number says, and that the seed set aside
+    stays where the check printed it. When any of them fails, the session
+    holds the name: pick another `<task>`, check it again, and say in
+    question 1 what held the name, the session open or the work the check
+    printed, whoever gave the name.
   - Anything else holds the name. Pick another `<task>` and check again;
     when the user gave the name, say in question 1 what holds it and offer
     the name you picked.
@@ -269,6 +287,8 @@ only after it. Claude Code shows a permission prompt on `cs -spawn` only
 where no allow rule in its settings matches the command. Where it shows one,
 let it stand as a second confirmation that a worktree, a branch and a window
 running in `bypassPermissions` are about to exist. Never work around it.
+When the user denies it, the skill ends as at "do not spawn": remove the
+brief file and say no run started.
 Claude Code can also ask before the name check and the work check, which
 read outside this session, before `mktemp`, the Write of the brief file and
 its `rm -f`, and, once the run's mail comes, before each `cs -msg` and the
@@ -277,7 +297,7 @@ read of `facts.md`; the walk-away starts at the spawn.
 Keep the brief file until the spawn succeeds and its counts match (below),
 then remove it (`rm -f` and its path): a refusal you fix needs it for the
 next try, and so does a count that differs. When the skill stops on a
-refusal or a "do not spawn", remove it then.
+refusal, a "do not spawn" or a denied prompt on `cs -spawn`, remove it then.
 
 `cs -spawn` checks the brief before it stages anything, so its refusals
 stage nothing. One failure comes after the staging: `tmux new-window
@@ -292,7 +312,8 @@ below). Sort a refusal by its subject:
   confirmed: a task, a pattern, a host or folder, a `## Done when` item. A
   heading or a fence needs no question.
 - **Anything else**: a second run of the base, an encrypted session, a run
-  folder or a `cs/<task>` branch left over, a failed `tmux new-window`.
+  folder or a `cs/<task>` branch left over, a session of the name that is
+  open, a failed `tmux new-window`.
   Print it verbatim, remove the brief file and stop. Never run the
   `rm -rf` or `git branch -D` a refusal names; the user makes that call.
 
@@ -365,8 +386,8 @@ sends none: leave the tasks pending.
   brief after the line
   `--- cs-spawn-brief ---`; a spawn of the same name takes the session
   left, once someone removes any run folder the mail names, and
-  `/unattended` offers that name again while the session holds no work of
-  its own (**Read**). Tell the user the refusal and what it leaves. Never run the `rm`, `cs -rm` or other
+  `/unattended` offers that name again while the session is not open
+  and holds no work of its own (**Read**). Tell the user the refusal and what it leaves. Never run the `rm`, `cs -rm` or other
   command it names; the user makes that call.
 - **A start that mails nobody.** A failure in the run's window before the
   open reads the seed sends no mail: git cannot make the feature's
