@@ -92,10 +92,11 @@ if not.
       session's `HEAD` is the tip of its branch, and it has no change and
       no untracked file outside its `.cs/` files. `## HEAD (no branch)`
       or any other branch after `##` means commits the base cannot see.
-    - No stash line names `cs/<task>`. The stash list is the whole
-      repository's, so a line naming another branch is not the session's.
-    - No `cs -live` row names `<base>@<task>`: `cs -spawn` refuses a
-      session that is open.
+    - No stash line holds `on cs/<task>:` (after `WIP` or as `On`). The
+      stash list is the whole repository's, so a line naming another branch
+      is not the session's.
+    - No `cs -live` row's name is exactly `<base>@<task>`: `cs -spawn`
+      refuses a session that is open.
     - No `cs <base>@<task> -conversations` line ends `[current]`. That line is the
       session's own conversation, which the spawned run would resume
       instead of starting fresh; a line without it comes from the base's
