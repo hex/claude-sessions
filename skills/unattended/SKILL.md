@@ -24,7 +24,8 @@ Do these steps in this order, every time, and skip none:
 
 1. Call TaskList first, before the name check or any other command, even
    when you expect no pending task.
-2. Check that the run's name is free (**Read**).
+2. Check the run's name (**Read**): free, or held only by a session a
+   refused start left with no work of its own.
 3. Write the brief file (**Draft the brief**). Its `## Tasks` holds the task
    the goal covers, or `none` when it covers no task; nothing else yet.
 4. Read the file back and show it whole and unchanged in your reply. Then
@@ -59,21 +60,40 @@ if not.
   feature session, the run does not get the feature's commits that have not
   landed on the base.
 - **The run's name**: `<base>@<task>`, `<task>` a short kebab-case name for
-  the goal, or the one the user gave. The name must be free: a session of
-  that name would take the run into its worktree and its uncommitted work,
-  and a run folder or a `cs/<task>` branch left in the base makes the spawn
-  refuse. Check it with one command, `<root>` being
-  `${CS_SESSIONS_ROOT:-$HOME/.claude-sessions}`:
-  `ls -d <root>/<base>@<task> <root>/.unattended/<base>@<task> 2>/dev/null; git -C <root>/<base> branch --list cs/<task>`.
-  Any path or branch it prints means something holds the name. Pick another
-  `<task>` and check again; when the user gave the name, say in question 1
-  what holds it and offer the name you picked.
+  the goal, or the one the user gave. A session of that name would take the
+  run into its worktree, its branch and the work in them. A run folder, a
+  seed staged under the name, or a `cs/<task>` branch left in the base with
+  no session makes the spawn refuse. Check it with one command, `<root>`
+  being `${CS_SESSIONS_ROOT:-$HOME/.claude-sessions}`:
+  `ls -d <root>/<base>@<task> <root>/.unattended/<base>@<task> 2>/dev/null; find <root>/.spawn -maxdepth 1 -name '<base>@<task>.seed' -o -name '<base>@<task>.seed.stale' -o -name '<base>@<task>+*.seed.stale' 2>/dev/null; git -C <root>/<base> branch --list cs/<task>`.
+  Keep the quotes around each `-name` pattern, so the shell leaves the `*`
+  to `find`.
+  - Nothing printed: the name is free.
+  - The session, its branch `cs/<task>` and a seed set aside under the
+    name (`<base>@<task>.seed.stale` or `<base>@<task>+<n>.seed.stale`),
+    and nothing else: a start refused in the run's own window leaves these,
+    and `cs -spawn` takes that session again. An open by hand that set a
+    seed aside leaves them too, with the session in use since, so check that
+    the session holds no work of its own, with one command:
+    `git -C <root>/<base> rev-list --count HEAD..cs/<task>; git -C <root>/<base> rev-list --count cs/<task>..HEAD; git -C <root>/<base>@<task> status --porcelain -- ':(exclude).cs'`.
+    The first number counts the branch's commits the base lacks, the second
+    the base's commits the branch lacks, and the status lines are the
+    session's changes outside its `.cs/` files. With a first number of 0
+    and no status line, keep the name, and say in question 1 that the run
+    takes again the session a refused start left, that it forks from that
+    session's `HEAD`, as many commits behind the base as the second number
+    says, and that the seed set aside stays where the check printed it. Anything
+    else is work of the session's own, and holds the name.
+  - Anything else holds the name. Pick another `<task>` and check again;
+    when the user gave the name, say in question 1 what holds it and offer
+    the name you picked.
 - **The tasks**: call TaskList and keep the tasks whose status is pending,
   each with its id, subject and description (TaskGet for a description the
   list does not show).
 - **The repo**: `git -C <base checkout> rev-parse --short HEAD`, the
-  commit the run forks from; the commits and files the goal builds on, and
-  the commands that test it.
+  commit the run forks from, or, for a name taken again,
+  `git -C <root>/<base>@<task> rev-parse --short HEAD`; the commits and
+  files the goal builds on, and the commands that test it.
 
 ## Draft the brief
 
@@ -91,8 +111,8 @@ One paragraph: what to build and why.
 - Rules from this conversation the run cannot see.
 
 ## Context
-- The base checkout's HEAD, the commit the run forks from, and what this
-  work builds on.
+- The commit the run forks from (the base checkout's HEAD, or the HEAD of
+  the session a name taken again reuses), and what this work builds on.
 - What was tried or measured here, with the outcome.
 
 ## Review
@@ -333,8 +353,9 @@ sends none: leave the tasks pending.
   or under the name the mail gives when an earlier seed holds that one, its
   brief after the line
   `--- cs-spawn-brief ---`; a spawn of the same name takes the session
-  left, once someone removes any run folder the mail names. Tell the user the
-  refusal and what it leaves. Never run the `rm`, `cs -rm` or other
+  left, once someone removes any run folder the mail names, and
+  `/unattended` offers that name again while the session holds no work of
+  its own (**Read**). Tell the user the refusal and what it leaves. Never run the `rm`, `cs -rm` or other
   command it names; the user makes that call.
 - **A start that mails nobody.** A failure in the run's window before the
   open reads the seed sends no mail: git cannot make the feature's
