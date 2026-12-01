@@ -1467,7 +1467,7 @@ follows cs's precedence, as the cs mod does for its own settings: an export
 in the shell that launched cs, then the session's settings file, then this
 machine's, then the default. At `session.start`, beside the `sips` probe,
 it runs `cs -config list --porcelain` through the launch's `CS_BIN`, and
-again as each main-loop turn starts while `sips` is present. A value cs
+again as each main-loop turn starts unless the probe found no `sips`. A value cs
 reports from a settings file applies; for any other source the mod reads the
 environment. Before it draws, startup waits for the `sips` probe, then for
 the temp sweep when `sips` is present, and for this read, which runs beside

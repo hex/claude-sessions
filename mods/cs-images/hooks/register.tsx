@@ -23,7 +23,9 @@ const allPixels = new Map<string, Promise<Pixels | string>>()
 
 // untried: no Image has been asked about yet. asking: one Image is mounted and being asked about.
 let terminalDrawsPixels: 'untried' | 'asking' | 'yes' | 'no' = 'untried'
-let sipsAvailable = false
+// starting: session.start has not finished its sips probe, temp sweep and settings read. absent:
+// the probe found no sips, so image lines stay text. ready: pictures draw.
+let sips: 'starting' | 'absent' | 'ready' = 'starting'
 let temporaryDirectory = '/tmp/'
 let mostColumns = DEFAULT_IMAGE_COLUMNS
 let columnsComplaint: string | undefined
@@ -193,7 +195,7 @@ export const register: Register = (on, options) => {
   on('session.start', async ($, e, next) => {
     sessionsStarted++
     terminalDrawsPixels = 'untried'
-    sipsAvailable = false
+    sips = 'starting'
     mostColumns = DEFAULT_IMAGE_COLUMNS
     fileColumns = undefined
     settingsInFlight = undefined
@@ -212,19 +214,21 @@ export const register: Register = (on, options) => {
       temporaryDirectory = directory.endsWith('/') ? directory : `${directory}/`
       const cleaned = await $.process.run(['find', temporaryDirectory, '-maxdepth', '1', '-type', 'f', '-name', 'cs-images-tmp-*', '-mmin', '+60', '-delete'])
       if (cleaned.exitCode !== 0) await $.ui.log(`temp sweep exited ${cleaned.exitCode}: ${JSON.stringify(cleaned.stderr.trim())}`, { to: 'debug' })
+    } else {
+      sips = 'absent'
     }
     await reading
     if (present) {
-      sipsAvailable = true
+      sips = 'ready'
       $.ui.invalidate('ui.render')
     }
     return next(e)
   })
 
-  // A main-loop turn rereads the setting while the mod can draw, so a change in /cs applies by
-  // the next prompt; a picture whose cap moved is drawn again.
+  // A main-loop turn rereads the setting unless the probe found no sips, so a change in /cs
+  // applies by the next prompt; a picture whose cap moved is drawn again.
   on('turn.start', async ($, e, next) => {
-    if (e.agentId === undefined && sipsAvailable) {
+    if (e.agentId === undefined && sips !== 'absent') {
       const drawnAt = mostColumns
       void readSettings($).then(() => {
         if (mostColumns !== drawnAt) $.ui.invalidate('ui.render')
@@ -234,7 +238,7 @@ export const register: Register = (on, options) => {
   })
 
   on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
-    if (!sipsAvailable || e.surface !== 'terminal' || !hasImageLine(e.props.text)) return next(e)
+    if (sips !== 'ready' || e.surface !== 'terminal' || !hasImageLine(e.props.text)) return next(e)
     if (requestedRatio !== cellHeightRatio && !ratioLogged) {
       ratioLogged = true
       await $.ui.log(`cellHeightRatio ${String(requestedRatio)} is not a finite number from 1 to 5; using 2`, { to: 'debug' })
