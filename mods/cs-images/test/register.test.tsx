@@ -746,6 +746,23 @@ test('a main-loop turn while the sips probe still runs rereads CS_IMAGE_COLUMNS'
   await ui.unmount()
 })
 
+test('a session start from before the current session leaves drawing on when its sips probe fails late', async ($, on) => {
+  let release = () => {}
+  const options: WorldOptions = { probe: new Promise<void>(resolve => { release = resolve }) }
+  const { clock } = pictureWorld(on, options)
+  on('session.start', (_$, e) => ({ cwd: e.cwd }))
+  const earlier = $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  delete options.probe
+  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  options.sips = 'nonzero'
+  release()
+  await earlier
+  const ui = await mountPicture($, '/tmp/late-probe.png')
+  expect((await ui.find({ type: 'Image' }))?.props.rows).toBe(4)
+  await ui.unmount()
+})
+
 test('a subagent turn does not reread CS_IMAGE_COLUMNS', async ($, on) => {
   const options: WorldOptions = { columns: '30', porcelain: `${columnsRecord('-', 'default')}\n` }
   const { w, clock } = pictureWorld(on, options)
