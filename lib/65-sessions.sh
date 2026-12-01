@@ -107,6 +107,21 @@ is_session_dir() {
     [ -d "$1/.cs" ] || [ -f "$1/CLAUDE.md" ]
 }
 
+# The name the session <name> finds has on disk. On a volume that ignores
+# letter case, Alpha finds the session alpha, and the lock, the name claude
+# is given and every other surface must say alpha. <name> itself when an
+# entry has exactly that name, or when nothing under the root matches it.
+_on_disk_session_name() {  # name
+    if [ ! -e "$SESSIONS_ROOT/$1" ] && [ ! -L "$SESSIONS_ROOT/$1" ]; then
+        printf '%s\n' "$1"
+        return 0
+    fi
+    ls -1A "$SESSIONS_ROOT" | awk -v name="$1" '
+        $0 == name { exact = 1 }
+        found == "" && tolower($0) == tolower(name) { found = $0 }
+        END { print (exact || found == "") ? name : found }'
+}
+
 # Up to three existing sessions whose names are close to <name>, one per
 # line, closest first. A name is close when it is at most one edit from a
 # <name> under five characters, or two from a longer one (inserting,

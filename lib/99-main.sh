@@ -299,6 +299,7 @@ main() {
         wt_task="$CS_WT_TASK"
     else
         validate_session_name "$session_name"
+        session_name=$(_on_disk_session_name "$session_name")
     fi
 
     # Parse session subcommands with a while loop to support flag combinations
