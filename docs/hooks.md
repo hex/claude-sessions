@@ -1471,9 +1471,10 @@ again as each main-loop turn starts while `sips` is present. A value cs
 reports from a settings file applies; for any other source the mod reads the
 environment. Before it draws, startup waits for the `sips` probe, then for
 the temp sweep when `sips` is present, and for this read, which runs beside
-both. The probe and the read each stop after 8 seconds. One read runs at a
-time: a turn that starts while one runs shares it rather than start another,
-and a new session starts its own. A read that fails keeps the value last
+both. The probe and the read each stop after 8 seconds. Within a session one
+read runs at a time: a turn that starts while one runs shares it rather than
+start another. A new session starts its own read and drops the answer to any
+read from before it. A read that fails keeps the value last
 read and writes one debug line until its error changes. A picture
 whose cap moved draws again, so a change applies by your next prompt. A
 subagent's turn does not read the setting.

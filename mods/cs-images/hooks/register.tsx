@@ -32,13 +32,17 @@ let columnsComplaint: string | undefined
 let fileColumns: string | undefined
 let settingsInFlight: Promise<void> | undefined
 let settingsComplaint: string | undefined
+// Counts session starts, so a read knows whether the session that started it is still the
+// current one.
+let sessionsStarted = 0
 
-// One read at a time: a turn that starts while a read runs shares that read rather than start
-// a second, so an older answer never lands after a newer one. A session start lets go of a read
-// from before it, and that read's end leaves the slot to whichever read holds it now.
+// One read at a time within a session: a turn that starts while a read runs shares that read
+// rather than start a second, so an older answer never lands after a newer one. Each read
+// belongs to the session that started it. A session start lets go of a read from before it;
+// that read's answer is dropped, and its end leaves the slot to whichever read holds it now.
 function readSettings($: EngineInterface): Promise<void> {
   if (settingsInFlight === undefined) {
-    const reading: Promise<void> = refreshColumns($).finally(() => {
+    const reading: Promise<void> = refreshColumns($, sessionsStarted).finally(() => {
       if (settingsInFlight === reading) settingsInFlight = undefined
     })
     settingsInFlight = reading
@@ -49,9 +53,11 @@ function readSettings($: EngineInterface): Promise<void> {
 // Sets the most columns as the cs mod reads its own settings: cs, by the launch's CS_BIN, says
 // whether a settings file's value applies (fileColumnsFrom); else the environment's does. A failed
 // or unreadable answer keeps the file value last read. A complaint, and a value out of range,
-// which draws at the default, are each logged once until they change.
-async function refreshColumns($: EngineInterface): Promise<void> {
+// which draws at the default, are each logged once until they change. An answer that arrives
+// after another session has started is dropped.
+async function refreshColumns($: EngineInterface, session: number): Promise<void> {
   let complaint: string | undefined
+  let answer: { value: string | undefined } | undefined
   try {
     const bin = await $.env.get("CS_BIN")
     if (bin) {
@@ -59,12 +65,16 @@ async function refreshColumns($: EngineInterface): Promise<void> {
       const read = listed.exitCode === 0 ? fileColumnsFrom(listed.stdout) : undefined
       if (read === undefined) complaint = `cs -config list exited ${listed.exitCode}: ${JSON.stringify(listed.stderr.trim())}`
       else if ('unreadable' in read) complaint = `cs -config list printed a record cs-images cannot read: ${JSON.stringify(read.unreadable)}`
-      else fileColumns = read.value
+      else answer = read
     }
   } catch (error) {
     complaint = `cs -config list did not run: ${error instanceof Error ? error.message : String(error)}`
   }
-  const { columns, problem } = imageColumnsFor(fileColumns ?? await $.env.get("CS_IMAGE_COLUMNS"))
+  if (session !== sessionsStarted) return
+  if (answer !== undefined) fileColumns = answer.value
+  const raw = fileColumns ?? await $.env.get("CS_IMAGE_COLUMNS")
+  if (session !== sessionsStarted) return
+  const { columns, problem } = imageColumnsFor(raw)
   const newComplaint = complaint !== settingsComplaint ? complaint : undefined
   const newProblem = problem !== columnsComplaint ? problem : undefined
   settingsComplaint = complaint
@@ -169,6 +179,7 @@ export const register: Register = (on, options) => {
   let ratioLogged = false
 
   on('session.start', async ($, e, next) => {
+    sessionsStarted++
     terminalDrawsPixels = 'untried'
     sipsAvailable = false
     mostColumns = DEFAULT_IMAGE_COLUMNS
