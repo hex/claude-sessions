@@ -340,17 +340,27 @@ test('sips -z receives sample rows before sample columns', async ($, on) => {
   await ui.unmount()
 })
 
-test('sips -Z is passed only above a 1067-pixel longest edge at 80 columns', async ($, on) => {
-  const options = { width: 1066, height: 400 }
+test('sips -Z is passed only above an 800-pixel longest edge', async ($, on) => {
+  const options = { width: 799, height: 400 }
   const { w } = pictureWorld(on, options)
   await startSession($, on)
-  for (const width of [1066, 1067, 1068]) {
+  for (const width of [799, 800, 801]) {
     options.width = width
     const ui = await mountPicture($, `/tmp/edge-${width}.png`)
     expect((await ui.find({ type: 'Image' }))?.props.columns).toBe(8)
     await ui.unmount()
   }
-  expect(w.runs.filter(argv => argv.includes('png')).map(argv => argv.includes('-Z') ? argv.slice(argv.indexOf('-Z'), argv.indexOf('-Z') + 2) : [])).toEqual([[], [], ['-Z', '1067']])
+  expect(w.runs.filter(argv => argv.includes('png')).map(argv => argv.includes('-Z') ? argv.slice(argv.indexOf('-Z'), argv.indexOf('-Z') + 2) : [])).toEqual([[], [], ['-Z', '800']])
+})
+
+test('a wider CS_IMAGE_COLUMNS keeps the pixel picture at 800 pixels on its longest edge', async ($, on) => {
+  const { w } = pictureWorld(on, { columns: '120', width: 2000, height: 1000 })
+  await startSession($, on)
+  const ui = await $.ui.mount({ plugin: 'cs-images', component: 'AssistantMessage', surface: 'terminal', viewport: { columns: 160, rows: 60 }, props: { text: '![owl](/tmp/wide-setting.png)', isFirstOfReply: true } })
+  const image = await ui.find({ type: 'Image' })
+  expect({ columns: image?.props.columns, rows: image?.props.rows }).toEqual({ columns: 120, rows: 30 })
+  expect(w.runs.filter(argv => argv.includes('png')).map(argv => argv.slice(argv.indexOf('-Z'), argv.indexOf('-Z') + 2))).toEqual([['-Z', '800']])
+  await ui.unmount()
 })
 
 test('a photo with an unscaled bitmap above the engine read limit still draws', async ($, on) => {

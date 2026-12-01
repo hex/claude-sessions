@@ -2,7 +2,7 @@
 // ABOUTME: Uses exact expected picture shapes and packed colour values.
 import { expect, test } from 'claude-code/testing'
 
-import { bestGlyphCells, cellHeightRatioFor, fileUrlFor, gridFor, imageColumnsFor, longestPngEdgeFor, pixelAnswer, replyParts, topDownRgbFromBmp } from '../hooks/picture'
+import { bestGlyphCells, cellHeightRatioFor, fileUrlFor, gridFor, imageColumnsFor, pixelAnswer, replyParts, topDownRgbFromBmp } from '../hooks/picture'
 
 test('a line inside a code fence stays text', () => {
   const reply = 'Write it like this:\n```\n![owl](/tmp/owl.png)\n```\nDone.'
@@ -71,10 +71,6 @@ test('the image column setting is a whole number from 8 to 180, else 80 with the
   for (const raw of ['7', '0', '181', '1000', '12.5', '-10', 'wide', '1e2']) {
     expect(imageColumnsFor(raw)).toEqual({ columns: 80, problem: `CS_IMAGE_COLUMNS is a whole number from 8 to 180; got ${raw}; using 80` })
   }
-})
-
-test('the pixel picture\'s longest edge is 800 pixels per 60 columns, rounded', () => {
-  expect([60, 80, 8, 180, 81].map(longestPngEdgeFor)).toEqual([800, 1067, 107, 2400, 1080])
 })
 
 test('invalid cell height ratios use 2, including NaN before config serialization', () => {
