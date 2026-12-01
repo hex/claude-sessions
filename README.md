@@ -33,7 +33,7 @@ Updates and prebuilt picker downloads require `ssh-keygen` with `-Y verify` supp
 cs debug-api
 ```
 
-One command, from any terminal: `cs <name>` creates the session the first time and resumes it every time after. It needs no project or git repository first. Before it creates a session, cs lists the existing sessions with the closest names and asks, so a mistyped name does not become a new session.
+One command, from any terminal: `cs <name>` creates the session the first time and resumes it every time after. It needs no project or git repository first. Before it creates a session from a name typed at a terminal, cs lists up to three existing sessions with close names and asks, so a mistyped name does not become a new session.
 
 ## First run in 60 seconds
 
@@ -60,7 +60,7 @@ The [statusline guide](docs/statusline.md) covers the quiet default layout, the 
 | Parallel worktrees | `cs <base>@<feature>` gives each feature its own checkout and session records, and copies the ignored files a `.worktreeinclude` names into it. | [Worktrees](docs/commands.md#parallel-worktrees) |
 | Remote control | `cs <name> --remote` serves a session for the Claude app or web. | [Remote control](docs/commands.md#remote-control) |
 | Resume launch | `cs <name> --resume` resumes without asking, or starts fresh with no recorded conversation. | [Launch answers](docs/commands.md#conversation-rotation-and-wrap) |
-| Task queue | Runs confirmed tasks at turn boundaries, with failure, context, and quota breakers. | [Queue behavior](docs/hooks.md#stop-blockssh-stop-filechanged-cwdchanged) |
+| Task queue | Runs confirmed tasks at turn boundaries, with failure, context, and quota breakers. At the rotation mark (`CS_ROTATE_FORCE_CTX`, 80% by default) a run goes on in a fresh conversation through `/rotate` and `/clear` instead of stopping. | [Queue behavior](docs/hooks.md#stop-blockssh-stop-filechanged-cwdchanged) |
 | Unattended runs | `/unattended <goal>` drafts a brief with you and asks its questions once, before you leave. A feature session then works the goal and the tasks you picked in a sandbox, without asking anything, until its checks pass or a breaker parks it. Either way cs mails you the outcome. | [Unattended runs](docs/commands.md#unattended-runs) |
 | Cross-session mail | Delivers local messages and wakes idle sessions for unread arrivals. | [Mail wakes](docs/hooks.md#stop-blockssh-stop-filechanged-cwdchanged) |
 | Secrets | Uses the macOS keychain or encrypted files, with signed age exports for sync. | [Secrets guide](docs/secrets.md) |
@@ -72,7 +72,7 @@ The [statusline guide](docs/statusline.md) covers the quiet default layout, the 
 | Writing skills | Judges prose or drafts from a writing profile. | [Skills](docs/hooks.md#skills) |
 | Session wrap | `/wrap` saves memory, summarizes the narrative, and archives completed tasks without committing. Its memory pass first lists where the session struggled and files one task per fix, applying none. It also finds references to paths, `cs` verbs and identifiers that no longer exist, and updates them or marks them gone. | [Memory checks](docs/hooks.md#memory-index-guardsh-not-a-hook--run-by-wraps-memory-pass) |
 | Inline Mermaid | Draws supported flowcharts in replies, and a `show-me` skill answers "show me" with one. | [Mermaid mod](docs/hooks.md#cs-mermaid-not-a-hook-script--a-claude-code-mod)<br><img src="https://raw.githubusercontent.com/hex/claude-sessions/main/assets/mermaid.svg" width="260" alt="Reply prose, then the same prose with a drawn Mermaid chart"> |
-| Inline images | Draws standalone `![name](/absolute/path.png)` lines in replies as real pixels or coloured blocks, each with a dim `open image` link under it that opens the file (Cmd-click in iTerm2). A bundled `show-image` skill supplies the syntax and answers "show me in pictures" with a mermaid diagram and one image: a file on disk that shows the point, or else a generated one. | [Images mod](docs/hooks.md#cs-images) |
+| Inline images | Draws standalone `![name](/absolute/path.png)` lines in replies as real pixels or coloured blocks, each with a dim `open image` link under it that opens the file (Cmd-click in iTerm2). A picture takes at most `CS_IMAGE_COLUMNS` columns, 80 by default. A bundled `show-image` skill supplies the syntax and answers "show me in pictures" with a mermaid diagram and one image: a file on disk that shows the point, or else a generated one. | [Images mod](docs/hooks.md#cs-images) |
 | Filter chat | While on, the chat shows what you type and what Claude answers, and nothing of the work between them. Off by default; `/filter-chat` or the cs mod's `filter chat` key switches it for that session. | [Filter chat mod](docs/hooks.md#cs-filter-chat-not-a-hook-script--a-claude-code-mod) |
 | Release notes | A launch from your terminal offers a pending release once. In the session, `/cs-update` shows its release notes. | [Update mod](docs/hooks.md#cs-update-not-a-hook-script--a-claude-code-mod) |
 | Settings | `cs -config set <KEY> <value>` keeps a cs setting in `~/.config/cs/config`, or in one session's own file, where every cs command, hook and status line repaint reads it. | [Settings file](docs/configuration.md#settings-file) |

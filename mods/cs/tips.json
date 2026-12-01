@@ -55,6 +55,18 @@
     {
       "id": "cs.worktreeinclude",
       "text": "a feature made with cs <base>@<feature> starts without your ignored files; name them, such as .env, in a .worktreeinclude in the base and cs copies them into each new feature"
+    },
+    {
+      "id": "cs.unattended",
+      "text": "type /unattended and a goal before you walk away: it drafts a brief with you and asks its questions once, then a feature session works the goal with nobody at the keyboard until its checks pass or it parks, and cs mails you the outcome"
+    },
+    {
+      "id": "cs.images-width",
+      "text": "a picture in a reply takes at most 80 columns, with a dim open image link under it that opens the file; in /cs, Picture width (columns) sets that from 8 to 180"
+    },
+    {
+      "id": "cs.queue-rotate",
+      "text": "a task queue left running goes on in a fresh conversation once context passes Rotate on its own past % in /cs, 80 by default, rather than stopping at 85%"
     }
   ]
 }

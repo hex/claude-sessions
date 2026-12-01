@@ -4,7 +4,7 @@ All notable changes to cs are documented here. Release notes are also available 
 
 <!-- New entries group changes under Keep-a-Changelog headings (Added / Changed / Removed / Fixes / Docs), or Features / Performance where those fit the release. -->
 
-## Unreleased
+## 2026.12.1
 
 ### Features
 - `cs <name>` asks before it creates a session. When the name is new and you run it from a terminal, cs lists up to three existing sessions with close names, then asks `Create new session '<name>'? [y/n]`. `y` or `Y` creates the session; an empty line is no answer and the question shows again, and any other answer creates nothing. Scripts, pipes and the windows `cs -spawn` opens create the session without asking, as before, and a name from the picker's New Session is not asked about twice. `cs <name> --remote` inside tmux asks before it opens the server's window.
@@ -23,6 +23,10 @@ All notable changes to cs are documented here. Release notes are also available 
 - A task queue run now rotates the conversation instead of stopping at 85% context with tasks left. Once a task ends at or above `CS_ROTATE_FORCE_CTX` (80 unless set), the run asks for the rotate skill before the next task. Once the skill arms the handoff the run lets the turn end, the cs mod counts down to `/clear`, and the run picks up in the fresh conversation. A fresh conversation that finishes its first task at or above the mark rotates again before the next one.
 - If the `/clear` doesn't come within `CS_ROTATE_DEADLINE` seconds (180 unless set, kept by `cs -config`), the handoff is still unarmed after two reminders, or the model reports `cs-task-failed`, the run drops the rotation and goes on in the same conversation. It then stops at `CS_QUEUE_MAX_CTX` as before, and so does a run with `CS_ROTATE_FORCE_CTX=off` or with `CS_NO_ROTATION_WAKE` set, where nothing would start the fresh conversation.
 - The cs mod no longer forces its own `/rotate` while a queue runs its tasks. That `/rotate` took a turn the queue counted as a task.
+
+### Docs
+- `docs/session-layout.md` lists every file an unattended run's Stop hook writes in its run folder and its wakes.
+- Three new spinner tips: `/unattended`, the picture width row in `/cs`, and the queue's rotation mark.
 
 ## 2026.11.8
 

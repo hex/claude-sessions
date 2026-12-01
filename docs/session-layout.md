@@ -55,9 +55,16 @@ a start refused once the open has recorded it `running` leaves it
 guard's count of the run's tool calls) and `excluded` (the commands
 Claude Code's settings let out of the sandbox, which the guard denies,
 written at each start). The run's Stop hook adds `verify/` (each verify
-round's files and the results of its `## Done when` checks), and at the
-run's end `facts.md` (the facts report) and `mail` (the end's mail to
-the spawner, until it has gone). It sits outside the session so the run cannot
+round's files and the results of its `## Done when` checks),
+`verify-rounds` (the count of failed rounds), `progress` (the tool
+count, `HEAD` and a checksum of the tree outside `.cs/` at the last
+Stop), its counts (`stalls`, `item-stops`, `item-rotations` and
+`blocks`), `items` (each item that ended, done or parked), `taking` (an
+item's end not yet finished), `rotation-timers` (the deadline timers of
+the run's rotations, until the end takes them back) and `given-up` (a
+run given up where it stands, when `stop-wake` cannot record it), and at
+the run's end `facts.md` (the facts report), `end` (the end under way)
+and `mail` (the end's mail to the spawner, until it has gone). It sits outside the session so the run cannot
 change what decides it: only cs and its hooks write there, the sandbox
 keeps the run's shell out, and the guard refuses every Write, Edit and
 NotebookEdit into it. Every start of the session while `state` reads
@@ -231,7 +238,8 @@ removes anything, except the prompt hook's launch mark in `scope-prompt.trace`.
 | `rotation-kick/` | Arms the `/clear` auto-start. session-start.sh creates it (a watch given a missing path never fires again for that process's lifetime), hands it over as `watchPaths`, and leaves a detached child to write `rotation.kick` into it once Claude Code's watch is up; that `FileChanged` wakes the session into the handoff's next step. `delivered` marks the kick spent, so the unlink that cleanup fires cannot wake the session on its own tail. Cleared at the start of each rotation, since a stale marker would make the new kick look already spent. |
 | `rotation` | A queue run's rotation under way, four lines: the conversation the drain asked to rotate, the nonce of its deadline (empty until a Stop passes on an armed handoff), how many of its Stops found no handoff armed, and the name of the handoff the last Stop to pass found armed (empty until one does). The drain writes it at the rotation mark and removes it at another conversation's Stop (the `/clear` came when that conversation consumed the named handoff, or, with none named, any handoff in the store not older than `rotation`; otherwise the drain hands the current task out again), when it gives the rotation up, at the deadline, when an armed queue starts draining and when the run finishes; `cs -queue clear` removes it too. |
 | `rotation-declined` | Conversation ids, one per line, that the drain no longer asks to rotate: a rotation given up or past its deadline. For these the context breaker applies. The drain removes it when an armed queue starts draining and when the run finishes; `cs -queue clear` removes it too. |
-| `wake/` | Holds `rotation-<nonce>`, the empty file a rotation's timer creates after `CS_ROTATE_DEADLINE` seconds. session-start.sh and the `CwdChanged` answer create the folder and hand it over as `watchPaths`, in the launched conversation only; stop-blocks.sh removes each wake file as it handles it. |
+| `wake/` | Holds `rotation-<nonce>`, the empty file a rotation's timer creates after `CS_ROTATE_DEADLINE` seconds. In an unattended run it also holds `checks-<nonce>`, which a verify round's check run writes as it ends; `checks-<nonce>-late`, which the round's timer writes when the check run writes nothing in time; and `stop-<nonce>`, which the timer a Stop of the run arms writes 45 seconds on when that Stop did not finish. session-start.sh and the `CwdChanged` answer create the folder and hand it over as `watchPaths`, in the launched conversation only; stop-blocks.sh removes each wake file as it handles it. |
+| `stop-wake` | The wake of an unattended run's Stop that has not finished: its timer's process, its nonce and the wakes delivered in a row, one past the limit once the Stop hook gives the run up. It sits here rather than in the run folder, so a Stop that cannot write the run folder still leaves it. |
 | `retire-staged/<task>` | In a base: a retire `/finish` recorded while the feature's conversation still held its worktree (`sha:` the captured commit, `force:` 0 or 1). The base's Stop hook starts the entry detached once that worktree's `session.lock` names no live process, keeps the run's pid in `retire-runs/<task>.run` and its output in `retire-runs/<task>.out`, and drops all three when it reports the outcome (the entry leaves the stage in place under `--staged` for that reason); a feature's SessionEnd mails the base so an idle lead wakes to it. |
 | `spawned-by` | Spawner session name for a `cs -spawn`ed worker; deleted after the drain-finished notify (one-shot). A brief-only spawn writes it with no queue to drain, so it stays until a later queue in that session drains, and that drain reports to the spawner. |
 | `inherited-topics/` | In a feature of a session whose `.gitignore` lists `.cs`: one file per memory topic the feature copied from its base, named like the topic and holding the copy's `<checksum> <bytes>`. `/finish` reads it to tell a topic the base deleted from one the feature wrote, and stops when it cannot read a file here. |
