@@ -2,7 +2,7 @@
 // ABOUTME: Uses exact expected picture shapes and packed colour values.
 import { expect, test } from 'claude-code/testing'
 
-import { bestGlyphCells, cellHeightRatioFor, fileUrlFor, gridFor, fileColumnsFrom, imageColumnsFor, pixelAnswer, replyParts, topDownRgbFromBmp } from '../hooks/picture'
+import { bestGlyphCells, cellHeightRatioFor, fileUrlFor, gridFor, fileColumnsFrom, imageColumnsFor, openImageHrefFor, pixelAnswer, replyParts, topDownRgbFromBmp } from '../hooks/picture'
 
 test('a line inside a code fence stays text', () => {
   const reply = 'Write it like this:\n```\n![owl](/tmp/owl.png)\n```\nDone.'
@@ -119,6 +119,29 @@ test('a file URL refuses a path that is not absolute', () => {
   let message: string | undefined
   try {
     fileUrlFor('pics/owl.png')
+  } catch (error) {
+    message = error instanceof Error ? error.message : String(error)
+  }
+  expect(message).toBe('fileUrlFor needs an absolute path, got "pics/owl.png"')
+})
+
+test('the open-image link is the file URL up to 2048 characters, counted after encoding', () => {
+  const name = (letters: number) => `/tmp/${'\u8c93'.repeat(225)}${'a'.repeat(letters)}.png`
+  expect(openImageHrefFor(name(7))).toBe(`file:///tmp/${'%E8%B2%93'.repeat(225)}aaaaaaa.png`)
+  expect(openImageHrefFor(name(7))?.length).toBe(2048)
+  expect(openImageHrefFor(name(8))).toBeUndefined()
+  expect(openImageHrefFor('/tmp/owl.png')).toBe('file:///tmp/owl.png')
+})
+
+test('a path with a lone surrogate has no open-image link', () => {
+  expect(openImageHrefFor('/tmp/\ud800.png')).toBeUndefined()
+  expect(openImageHrefFor('/tmp/\udc00x.png')).toBeUndefined()
+})
+
+test('the open-image link refuses a path that is not absolute', () => {
+  let message: string | undefined
+  try {
+    openImageHrefFor('pics/owl.png')
   } catch (error) {
     message = error instanceof Error ? error.message : String(error)
   }

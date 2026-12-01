@@ -701,3 +701,15 @@ test('each main-loop turn rereads a CS_IMAGE_COLUMNS outside 8 to 180 and logs e
     'CS_IMAGE_COLUMNS is a whole number from 8 to 180; got 181; using 80',
   ])
 })
+
+for (const [kind, path] of [['a lone surrogate', '/tmp/\ud800.png'], ['a file URL past 2048 characters', `/tmp/${'a'.repeat(2100)}.png`]] as const) {
+  test(`a picture whose path has ${kind} draws with no link`, async ($, on) => {
+    pictureWorld(on)
+    await startSession($, on)
+    const ui = await mountPicture($, path)
+    expect((await ui.find({ type: 'Image' }))?.props.rows).toBe(4)
+    expect(await ui.find({ type: 'Link' })).toBeUndefined()
+    expect(await ui.find({ key: 'open-image-0' })).toBeUndefined()
+    await ui.unmount()
+  })
+}
