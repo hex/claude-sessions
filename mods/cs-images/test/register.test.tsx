@@ -93,13 +93,16 @@ const CS_BIN = '/opt/cs/bin/cs'
 // cs's `-config list --porcelain`, cut to the fields the mod reads: the key first, the value ninth and its source tenth.
 const columnsRecord = (value: string, source: string) => ['CS_IMAGE_COLUMNS', 'Terminal', 'Picture width (columns)', 'text', '-', '80', 'now', 'applies by your next prompt', value, source, '-', 'The most columns a picture takes.'].join('\t')
 
-function pictureWorld(on: On, options: { sips?: 'nonzero' | 'throws'; png?: 'fails' | 'oversized'; answers?: Array<{ deny?: string }>; rotated?: boolean; tmpdir?: string; probe?: Promise<void>; width?: number; height?: number; directoryReady?: Promise<void>; sweep?: { exitCode: number; stderr: string }; statError?: string; columns?: string; porcelain?: string; settingsReady?: Promise<void>; cs?: { exitCode: number; stderr: string } | { throws: string } } = {}) {
+function pictureWorld(on: On, options: { sips?: 'nonzero' | 'throws'; png?: 'fails' | 'oversized'; answers?: Array<{ deny?: string }>; rotated?: boolean; tmpdir?: string; probe?: Promise<void>; width?: number; height?: number; directoryReady?: Promise<void>; sweep?: { exitCode: number; stderr: string }; statError?: string; columns?: string; porcelain?: string; settingsReady?: Promise<void>; cs?: { exitCode: number; stderr: string } | { throws: string }; columnsError?: string } = {}) {
   const w = { logs: [] as string[], runs: [] as string[][], blits: [] as string[], invalidations: [] as string[], sizeReads: 0, mtimeMs: 1 }
   const clock = mock.clock(on)
   let directoryStarted = () => {}
   const directoryAsked = new Promise<void>(resolve => { directoryStarted = resolve })
   on('env.get', async (_$, e) => {
-    if (e.name === 'CS_IMAGE_COLUMNS') return { value: options.columns }
+    if (e.name === 'CS_IMAGE_COLUMNS') {
+      if (options.columnsError !== undefined) throw new Error(options.columnsError)
+      return { value: options.columns }
+    }
     if (e.name === 'CS_BIN') return { value: options.porcelain === undefined ? undefined : CS_BIN }
     if (e.name !== 'TMPDIR') throw new Error(`unexpected environment read: ${e.name}`)
     directoryStarted()
@@ -620,6 +623,23 @@ for (const failure of ['exits', 'throws'] as const) {
     await ui.unmount()
   })
 }
+
+test('a cs read that exits nonzero and an environment read that throws each log once and keep the width', async ($, on) => {
+  const options: WorldOptions = { columns: '30', porcelain: `${columnsRecord('-', 'default')}\n` }
+  const { w, clock } = pictureWorld(on, options)
+  on('turn.start', (_$, e) => ({ turnId: e.turnId }))
+  await startSession($, on)
+  const ui = await mountWide($, '/tmp/environment-unread.png')
+  expect((await ui.find({ type: 'Image' }))?.props.columns).toBe(30)
+  options.cs = { exitCode: 1, stderr: 'config unreadable\n' }
+  options.columnsError = 'environment gone'
+  await startTurn($, clock, 'turn-1')
+  await startTurn($, clock, 'turn-2')
+  expect(w.runs.filter(argv => argv[0] === CS_BIN).length).toBe(3)
+  expect(w.logs).toEqual(['cs -config list exited 1: "config unreadable"', 'CS_IMAGE_COLUMNS unread from the environment: no implementation for env.get'])
+  expect((await ui.find({ type: 'Image' }))?.props.columns).toBe(30)
+  await ui.unmount()
+})
 
 test('a CS_IMAGE_COLUMNS cs reports as unset leaves the width to the environment', async ($, on) => {
   pictureWorld(on, { columns: '30', porcelain: `${columnsRecord('-', 'default')}\n` })
