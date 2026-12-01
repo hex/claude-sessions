@@ -2,7 +2,7 @@
 // ABOUTME: Tries real pixels once per session and falls back to best-fitting block glyphs, which also work under tmux -CC.
 import type { EngineInterface, Register } from 'claude-code'
 
-import { bestGlyphCells, cellHeightRatioFor, DEFAULT_IMAGE_COLUMNS, fileUrlFor, gridFor, hasImageLine, imageColumnsFor, longestPngEdgeFor, pixelAnswer, replyParts, SAMPLES_PER_CELL_SIDE, topDownRgbFromBmp } from './picture'
+import { bestGlyphCells, cellHeightRatioFor, DEFAULT_IMAGE_COLUMNS, fileUrlFor, gridFor, hasImageLine, imageColumnsFor, pixelAnswer, replyParts, SAMPLES_PER_CELL_SIDE, topDownRgbFromBmp } from './picture'
 
 type Grid = { columns: number; rows: number; longestEdge: number }
 type Cells = { columns: number; rows: number; cells: string }
@@ -13,6 +13,7 @@ const SETTINGS_TIMEOUT_MS = 8000
 const MOST_REMEMBERED = 64
 const MOST_PIXELS_REMEMBERED = 16
 const MOST_DECODE_ATTEMPTS = 3
+const LONGEST_PNG_EDGE = 800
 const MOST_PNG_BYTES = 2 * 1024 * 1024
 const ASK_TERMINAL_AFTER_MS = 100
 const MOST_TERMINAL_ASKS = 20
@@ -89,11 +90,10 @@ async function decodeCells($: EngineInterface, path: string, room: number, cellH
 }
 
 async function decodePixels($: EngineInterface, path: string, room: number, cellHeightRatio: number, most: number): Promise<Pixels | string> {
-  const longestPngEdge = longestPngEdgeFor(most)
   const picture = await converted($, path, 'bmp', [], async upright => {
     const grid = await gridOf($, upright, room, cellHeightRatio, most)
     if (typeof grid === 'string') return grid
-    return converted($, upright, 'png', grid.longestEdge > longestPngEdge ? ['-Z', String(longestPngEdge)] : [], async out => {
+    return converted($, upright, 'png', grid.longestEdge > LONGEST_PNG_EDGE ? ['-Z', String(LONGEST_PNG_EDGE)] : [], async out => {
       const { base64: png } = await $.fs.read(out, { as: 'bytes' })
       if ((png.length * 3) / 4 > MOST_PNG_BYTES) return 'the picture is too large to send as pixels'
       return { columns: grid.columns, rows: grid.rows, png }

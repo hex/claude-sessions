@@ -709,7 +709,7 @@ of 1.5 needs a ratio of 3.
 
 The cs setting `CS_IMAGE_COLUMNS`, in the `Terminal` group of `/cs`, sets the
 most columns a picture takes, 80 by default. A picture takes at most half
-that many rows, and its pixel size scales with it. The mod draws a whole
+that many rows. The mod draws a whole
 number from 8 to 180 and draws any other value at 80. A change applies by
 your next prompt.
 

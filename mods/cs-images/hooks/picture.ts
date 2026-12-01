@@ -199,11 +199,6 @@ export function imageColumnsFor(raw: string | undefined): { columns: number; pro
   }
 }
 
-// A pixel picture gets 800 pixels on its longest edge per 60 columns.
-export function longestPngEdgeFor(mostColumns: number): number {
-  return Math.round((800 * mostColumns) / 60)
-}
-
 // A terminal cell is not square, and nothing reports its shape to a mod. The
 // configured ratio of its height to its width determines the picture's proportions.
 // The most rows are half the most columns, rounded down.

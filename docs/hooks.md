@@ -1453,9 +1453,9 @@ picture takes. `/cs` lists it in its `Terminal` group as `Picture width
 (columns)`. A picture takes at most that many columns and at most the
 terminal's width less 6, though never fewer than 8. It takes at most half
 the setting in rows, rounded down, and keeps its proportions at the cell
-ratio. A pixel picture's longest edge is at most 800 pixels for each 60
-columns of the setting, rounded, so 1067 pixels at 80. A `png` over 2 MiB
-still draws as blocks. The mod takes a whole number from 8 to 180. At 180
+ratio. A pixel picture's longest edge is at most 800 pixels whatever the
+setting, and the terminal scales those pixels to the picture's cells. A
+`png` over 2 MiB still draws as blocks. The mod takes a whole number from 8 to 180. At 180
 columns the samples of the block path still fit the engine's 4 MiB file read.
 Any other value draws at 80 and writes one debug line naming the value.
 `cs -config set` takes any whole number of 1 to 3 digits, so `/cs` can show
