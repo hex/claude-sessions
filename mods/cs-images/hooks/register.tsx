@@ -32,6 +32,8 @@ let columnsComplaint: string | undefined
 let fileColumns: string | undefined
 let settingsInFlight: Promise<void> | undefined
 let settingsComplaint: string | undefined
+// The last complaint about reading CS_IMAGE_COLUMNS from the environment.
+let environmentComplaint: string | undefined
 // Counts session starts, so a read knows whether the session that started it is still the
 // current one.
 let sessionsStarted = 0
@@ -52,9 +54,10 @@ function readSettings($: EngineInterface): Promise<void> {
 
 // Sets the most columns as the cs mod reads its own settings: cs, by the launch's CS_BIN, says
 // whether a settings file's value applies (fileColumnsFrom); else the environment's does. A failed
-// or unreadable answer keeps the file value last read. A complaint, and a value out of range,
-// which draws at the default, are each logged once until they change. An answer that arrives
-// after another session has started is dropped.
+// or unreadable answer keeps the file value last read, and an environment read that throws keeps
+// the width last set. A complaint, and a value out of range, which draws at the default, are each
+// logged once until they change. An answer that arrives after another session has started is
+// dropped.
 async function refreshColumns($: EngineInterface, session: number): Promise<void> {
   let complaint: string | undefined
   let answer: { value: string | undefined } | undefined
@@ -74,8 +77,19 @@ async function refreshColumns($: EngineInterface, session: number): Promise<void
   if (answer !== undefined) fileColumns = answer.value
   if (complaint !== undefined && complaint !== settingsComplaint) $.ui.log(complaint, { to: 'debug' })
   settingsComplaint = complaint
-  const raw = fileColumns ?? await $.env.get("CS_IMAGE_COLUMNS")
-  if (session !== sessionsStarted) return
+  let raw = fileColumns
+  if (raw === undefined) {
+    let unread: string | undefined
+    try {
+      raw = await $.env.get("CS_IMAGE_COLUMNS")
+    } catch (error) {
+      unread = `CS_IMAGE_COLUMNS unread from the environment: ${error instanceof Error ? error.message : String(error)}`
+    }
+    if (session !== sessionsStarted) return
+    if (unread !== undefined && unread !== environmentComplaint) $.ui.log(unread, { to: 'debug' })
+    environmentComplaint = unread
+    if (unread !== undefined) return
+  }
   const { columns, problem } = imageColumnsFor(raw)
   if (problem !== undefined && problem !== columnsComplaint) $.ui.log(problem, { to: 'debug' })
   columnsComplaint = problem
@@ -184,6 +198,7 @@ export const register: Register = (on, options) => {
     fileColumns = undefined
     settingsInFlight = undefined
     settingsComplaint = undefined
+    environmentComplaint = undefined
     columnsComplaint = undefined
     const reading = readSettings($).catch(error => $.ui.log(`CS_IMAGE_COLUMNS unread, using ${mostColumns}: ${String(error)}`, { to: 'debug' }))
     let present = false
