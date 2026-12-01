@@ -188,6 +188,25 @@ export const DEFAULT_IMAGE_COLUMNS = 80
 const FEWEST_IMAGE_COLUMNS = 8
 const MOST_IMAGE_COLUMNS = 180
 
+const SETTING_SOURCES = new Set(['default', 'machine', 'session', 'shell', 'launch'])
+
+// CS_IMAGE_COLUMNS from cs's `-config list --porcelain`: twelve tab-separated fields a record,
+// the key first, the value ninth (`-` for none) and its source tenth. A settings file's value
+// (source session or machine) is the answer. Any other source, or no record, leaves the setting
+// to the environment: cs reports an export in the shell, which outranks both files, as the
+// shell's. A record of any other shape makes the whole answer unreadable.
+export function fileColumnsFrom(porcelain: string): { value: string | undefined } | { unreadable: string } {
+  let value: string | undefined
+  for (const line of porcelain.split('\n')) {
+    if (line === '') continue
+    const fields = line.split('\t')
+    const [key, , , , , , , , shown, source] = fields
+    if (fields.length !== 12 || shown === undefined || source === undefined || !SETTING_SOURCES.has(source)) return { unreadable: line }
+    if (key === 'CS_IMAGE_COLUMNS' && (source === 'session' || source === 'machine') && shown !== '-') value = shown
+  }
+  return { value }
+}
+
 export function imageColumnsFor(raw: string | undefined): { columns: number; problem: string | undefined } {
   const value = raw?.trim() ?? ''
   if (value === '') return { columns: DEFAULT_IMAGE_COLUMNS, problem: undefined }

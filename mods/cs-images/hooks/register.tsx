@@ -2,7 +2,7 @@
 // ABOUTME: Tries real pixels once per session and falls back to best-fitting block glyphs, which also work under tmux -CC.
 import type { EngineInterface, Register } from 'claude-code'
 
-import { bestGlyphCells, cellHeightRatioFor, DEFAULT_IMAGE_COLUMNS, fileUrlFor, gridFor, hasImageLine, imageColumnsFor, pixelAnswer, replyParts, SAMPLES_PER_CELL_SIDE, topDownRgbFromBmp } from './picture'
+import { bestGlyphCells, cellHeightRatioFor, DEFAULT_IMAGE_COLUMNS, fileUrlFor, gridFor, hasImageLine, fileColumnsFrom, imageColumnsFor, pixelAnswer, replyParts, SAMPLES_PER_CELL_SIDE, topDownRgbFromBmp } from './picture'
 
 type Grid = { columns: number; rows: number; longestEdge: number }
 type Cells = { columns: number; rows: number; cells: string }
@@ -27,33 +27,43 @@ let sipsAvailable = false
 let temporaryDirectory = '/tmp/'
 let mostColumns = DEFAULT_IMAGE_COLUMNS
 let columnsComplaint: string | undefined
+// The settings file's CS_IMAGE_COLUMNS as cs last answered it, the read of it in flight, and the
+// last complaint about an answer.
+let fileColumns: string | undefined
+let settingsInFlight: Promise<void> | undefined
+let settingsComplaint: string | undefined
 
-// A settings file's value for CS_IMAGE_COLUMNS as cs reports it in `cs -config list --porcelain`
-// (twelve tab-separated fields, the value ninth and its source tenth), through the launch's
-// CS_BIN; undefined without CS_BIN, when no file sets it, or when cs cannot answer.
-async function settingsFileColumns($: EngineInterface): Promise<string | undefined> {
-  const bin = await $.env.get("CS_BIN")
-  if (!bin) return undefined
-  const listed = await $.process.run([bin, '-config', 'list', '--porcelain'], { timeoutMs: SETTINGS_TIMEOUT_MS })
-  if (listed.exitCode !== 0) {
-    await $.ui.log(`cs -config list exited ${listed.exitCode}: ${JSON.stringify(listed.stderr.trim())}`, { to: 'debug' })
-    return undefined
-  }
-  for (const line of listed.stdout.split('\n')) {
-    const fields = line.split('\t')
-    if (fields[0] !== 'CS_IMAGE_COLUMNS' || fields.length !== 12) continue
-    return (fields[9] === 'session' || fields[9] === 'machine') && fields[8] !== '-' ? fields[8] : undefined
-  }
-  return undefined
+// One read at a time: a turn that starts while a read runs waits on that read rather than start
+// a second, so an older answer never lands after a newer one.
+function readSettings($: EngineInterface): Promise<void> {
+  if (settingsInFlight === undefined) settingsInFlight = refreshColumns($).finally(() => { settingsInFlight = undefined })
+  return settingsInFlight
 }
 
-// CS_IMAGE_COLUMNS as the cs mod reads its own settings: a settings file's value first, then
-// the environment's. A value out of range draws at the default and is logged once per value.
-async function readImageColumns($: EngineInterface): Promise<number> {
-  const { columns, problem } = imageColumnsFor(await settingsFileColumns($) ?? await $.env.get("CS_IMAGE_COLUMNS"))
+// Sets the most columns as the cs mod reads its own settings: cs, by the launch's CS_BIN, says
+// whether a settings file's value applies (fileColumnsFrom); else the environment's does. A failed
+// or unreadable answer keeps the file value last read. A complaint, and a value out of range,
+// which draws at the default, are each logged once until they change.
+async function refreshColumns($: EngineInterface): Promise<void> {
+  let complaint: string | undefined
+  try {
+    const bin = await $.env.get("CS_BIN")
+    if (bin) {
+      const listed = await $.process.run([bin, '-config', 'list', '--porcelain'], { timeoutMs: SETTINGS_TIMEOUT_MS })
+      const read = listed.exitCode === 0 ? fileColumnsFrom(listed.stdout) : undefined
+      if (read === undefined) complaint = `cs -config list exited ${listed.exitCode}: ${JSON.stringify(listed.stderr.trim())}`
+      else if ('unreadable' in read) complaint = `cs -config list printed a record cs-images cannot read: ${JSON.stringify(read.unreadable)}`
+      else fileColumns = read.value
+    }
+  } catch (error) {
+    complaint = `cs -config list did not run: ${error instanceof Error ? error.message : String(error)}`
+  }
+  if (complaint !== undefined && complaint !== settingsComplaint) await $.ui.log(complaint, { to: 'debug' })
+  settingsComplaint = complaint
+  const { columns, problem } = imageColumnsFor(fileColumns ?? await $.env.get("CS_IMAGE_COLUMNS"))
   if (problem !== undefined && problem !== columnsComplaint) await $.ui.log(problem, { to: 'debug' })
   columnsComplaint = problem
-  return columns
+  mostColumns = columns
 }
 
 async function gridOf($: EngineInterface, path: string, room: number, cellHeightRatio: number, most: number): Promise<Grid | string> {
@@ -153,13 +163,11 @@ export const register: Register = (on, options) => {
   on('session.start', async ($, e, next) => {
     terminalDrawsPixels = 'untried'
     sipsAvailable = false
+    mostColumns = DEFAULT_IMAGE_COLUMNS
+    fileColumns = undefined
+    settingsComplaint = undefined
     columnsComplaint = undefined
-    try {
-      mostColumns = await readImageColumns($)
-    } catch (error) {
-      mostColumns = DEFAULT_IMAGE_COLUMNS
-      await $.ui.log(`CS_IMAGE_COLUMNS unread, using ${DEFAULT_IMAGE_COLUMNS}: ${String(error)}`, { to: 'debug' })
-    }
+    const reading = readSettings($).catch(error => $.ui.log(`CS_IMAGE_COLUMNS unread, using ${mostColumns}: ${String(error)}`, { to: 'debug' }))
     let present = false
     try {
       present = (await $.process.run(['sips', '--version'], { timeoutMs: SIPS_TIMEOUT_MS })).exitCode === 0
@@ -171,6 +179,9 @@ export const register: Register = (on, options) => {
       temporaryDirectory = directory.endsWith('/') ? directory : `${directory}/`
       const cleaned = await $.process.run(['find', temporaryDirectory, '-maxdepth', '1', '-type', 'f', '-name', 'cs-images-tmp-*', '-mmin', '+60', '-delete'])
       if (cleaned.exitCode !== 0) await $.ui.log(`temp sweep exited ${cleaned.exitCode}: ${JSON.stringify(cleaned.stderr.trim())}`, { to: 'debug' })
+    }
+    await reading
+    if (present) {
       sipsAvailable = true
       $.ui.invalidate('ui.render')
     }
@@ -181,10 +192,9 @@ export const register: Register = (on, options) => {
   // picture whose cap moved is drawn again.
   on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined) {
-      void readImageColumns($).then(columns => {
-        if (columns === mostColumns) return
-        mostColumns = columns
-        $.ui.invalidate('ui.render')
+      const drawnAt = mostColumns
+      void readSettings($).then(() => {
+        if (mostColumns !== drawnAt) $.ui.invalidate('ui.render')
       }, error => $.ui.log(`CS_IMAGE_COLUMNS unread: ${String(error)}`, { to: 'debug' }))
     }
     return next(e)
