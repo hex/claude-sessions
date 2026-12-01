@@ -2,7 +2,7 @@
 // ABOUTME: Tries real pixels once per session and falls back to best-fitting block glyphs, which also work under tmux -CC.
 import type { EngineInterface, Register } from 'claude-code'
 
-import { bestGlyphCells, cellHeightRatioFor, DEFAULT_IMAGE_COLUMNS, fileUrlFor, gridFor, hasImageLine, fileColumnsFrom, imageColumnsFor, pixelAnswer, replyParts, SAMPLES_PER_CELL_SIDE, topDownRgbFromBmp } from './picture'
+import { bestGlyphCells, cellHeightRatioFor, DEFAULT_IMAGE_COLUMNS, fileColumnsFrom, gridFor, hasImageLine, imageColumnsFor, openImageHrefFor, pixelAnswer, replyParts, SAMPLES_PER_CELL_SIDE, topDownRgbFromBmp } from './picture'
 
 type Grid = { columns: number; rows: number; longestEdge: number }
 type Cells = { columns: number; rows: number; cells: string }
@@ -207,7 +207,10 @@ export const register: Register = (on, options) => {
       await $.ui.log(`cellHeightRatio ${String(requestedRatio)} is not a finite number from 1 to 5; using 2`, { to: 'debug' })
     }
     const { Box, Text, Raster, Image, Link } = $.ui.resolve(e)
-    const openLink = (path: string, index: number) => <Text key={`open-image-${index}`} dimColor><Link href={fileUrlFor(path)} label="open image" /></Text>
+    const openLink = (path: string, index: number) => {
+      const href = openImageHrefFor(path)
+      return href === undefined ? [] : [<Text key={`open-image-${index}`} dimColor><Link href={href} label="open image" /></Text>]
+    }
     const most = mostColumns
     const room = Math.min(most, Math.max(8, (e.viewport?.columns ?? 80) - 6))
     const parts = replyParts(e.props.text)
@@ -226,13 +229,13 @@ export const register: Register = (on, options) => {
             terminalDrawsPixels = 'asking'
             askTerminal($, e.requestId, key, pixels.png, MOST_TERMINAL_ASKS)
           }
-          return [<Image key={key} source={{ png: pixels.png }} columns={pixels.columns} rows={pixels.rows} alt={part.alt || ' '} />, openLink(part.path, index)]
+          return [<Image key={key} source={{ png: pixels.png }} columns={pixels.columns} rows={pixels.rows} alt={part.alt || ' '} />, ...openLink(part.path, index)]
         }
       }
       const picture = await settled(() => remembered(allCells, MOST_REMEMBERED, id, () => decodeCells($, part.path, room, cellHeightRatio, most)), next.signal)
       return typeof picture === 'string'
         ? <Text>cs-images cannot draw {part.line}: {picture}</Text>
-        : [<Raster key={`picture-${index}`} columns={picture.columns} rows={picture.rows} cells={picture.cells} />, openLink(part.path, index)]
+        : [<Raster key={`picture-${index}`} columns={picture.columns} rows={picture.rows} cells={picture.cells} />, ...openLink(part.path, index)]
     }))
     return <Box flexDirection="column">{drawn}</Box>
   })

@@ -1439,7 +1439,9 @@ the picture's file. The link is a `file://` URL with every byte of the path
 percent-encoded except the slashes, letters, digits and `-_.!~*'()`. In
 iTerm2, Cmd-click it to open the file in its default app, which is Preview
 for `png` and `jpg`. A terminal that draws no hyperlinks prints the label, then
-the URL. A picture the mod cannot draw keeps its error line and gets no link.
+the URL. A picture the mod cannot draw keeps its error line and gets no link. A
+picture whose file URL would run past 2048 characters, or whose path holds
+a lone UTF-16 surrogate that no URL can encode, draws with no link.
 
 The `/config` row `cs-images.drawImages` is on by default; off, the image
 line stays text. `cs-images.cellHeightRatio`, 2 by default, sets the
