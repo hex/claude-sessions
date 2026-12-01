@@ -846,25 +846,31 @@ _signed_curl() {  # dir, version...
     printf '#!/bin/sh\ncase "$*" in\n%sesac\nexit 22\n' "$arms" > "$dir/curl"
     chmod +x "$dir/curl"
 }
+# Each launch below opens a new session, so after the key the update offer
+# reads, a line answers the question cs asks before it creates the session.
+# A person who presses Enter after the key leaves an empty line, which is no
+# answer to that question; one who does not leaves none.
 test_launch_offers_the_update_once_per_version_on_a_terminal() {
     local home stub bin out
     home=$(_launch_update_home offer)
     stub="$TEST_TMPDIR/offer-claude"; _env_stub "$stub"
     bin="$TEST_TMPDIR/offer-bin"; _signed_curl "$bin" 2026.99.3 2026.99.4
-    out=$(HOME="$home" PATH="$bin:$PATH" CS_NO_UPDATE_CHECK='' CS_ASSUME_TTY=1 CLAUDE_CODE_BIN="$stub" "$CS_BIN" offer-session <<< "n" 2>&1) || { echo "$out"; return 1; }
+    out=$(HOME="$home" PATH="$bin:$PATH" CS_NO_UPDATE_CHECK='' CS_ASSUME_TTY=1 CLAUDE_CODE_BIN="$stub" "$CS_BIN" offer-session <<< $'n\ny' 2>&1) || { echo "$out"; return 1; }
     assert_output_contains "$out" 'cs 2026.99.3 is available (you have [0-9.]*). Update now? \[y/N\]' 'the launch asks before the session opens' || return 1
     assert_output_contains "$out" "UPDATE_AVAILABLE=2026.99.3" 'the session still learns the release' || return 1
     assert_output_contains "$out" "UPDATE_DECLINED=2026.99.3" 'and that it was declined' || return 1
     assert_eq "2026.99.3" "$(cat "$home/.cache/cs/update-declined")" 'the declined version is recorded' || return 1
-    out=$(HOME="$home" PATH="$bin:$PATH" CS_NO_UPDATE_CHECK='' CS_ASSUME_TTY=1 CLAUDE_CODE_BIN="$stub" "$CS_BIN" offer-again <<< "" 2>&1) || { echo "$out"; return 1; }
+    assert_dir "$CS_SESSIONS_ROOT/offer-session/.cs" 'n and Enter at the offer, then y, creates the session' || return 1
+    out=$(HOME="$home" PATH="$bin:$PATH" CS_NO_UPDATE_CHECK='' CS_ASSUME_TTY=1 CLAUDE_CODE_BIN="$stub" "$CS_BIN" offer-again <<< "y" 2>&1) || { echo "$out"; return 1; }
     assert_output_not_contains "$out" "Update now?" 'a declined version is not asked about again' || return 1
     assert_output_contains "$out" "UPDATE_DECLINED=2026.99.3" 'and the session is told it was declined' || return 1
     assert_output_contains "$out" "2026.99.3.*available" "the banner still names the release" || return 1
     # A newer release than the declined one is asked about afresh.
     printf '%s 2026.99.4\n' "$(date +%s)" > "$home/.cache/cs/update-check"
     : > "$home/.cache/cs/update-notes-2026.99.4"; : > "$home/.cache/cs/update-notes-full-2026.99.4"
-    out=$(HOME="$home" PATH="$bin:$PATH" CS_NO_UPDATE_CHECK='' CS_ASSUME_TTY=1 CLAUDE_CODE_BIN="$stub" "$CS_BIN" offer-newer <<< "n" 2>&1) || { echo "$out"; return 1; }
+    out=$(HOME="$home" PATH="$bin:$PATH" CS_NO_UPDATE_CHECK='' CS_ASSUME_TTY=1 CLAUDE_CODE_BIN="$stub" "$CS_BIN" offer-newer <<< "ny" 2>&1) || { echo "$out"; return 1; }
     assert_output_contains "$out" "cs 2026.99.4 is available" 'a newer release is offered again' || return 1
+    assert_dir "$CS_SESSIONS_ROOT/offer-newer/.cs" 'n with no Enter at the offer, then y, creates the session' || return 1
 }
 
 # No terminal, no question: the banner line and the in-session pane carry it.
@@ -886,7 +892,7 @@ test_launch_update_that_fails_continues_with_this_cs() {
     home=$(_launch_update_home fails)
     bin="$TEST_TMPDIR/fails-bin"; _signed_curl "$bin" 2026.99.3
     stub="$TEST_TMPDIR/fails-claude"; _env_stub "$stub"
-    out=$(HOME="$home" PATH="$bin:$PATH" CS_NO_UPDATE_CHECK='' CS_ASSUME_TTY=1 CLAUDE_CODE_BIN="$stub" "$CS_BIN" fails-session <<< "y" 2>&1) || { echo "$out"; return 1; }
+    out=$(HOME="$home" PATH="$bin:$PATH" CS_NO_UPDATE_CHECK='' CS_ASSUME_TTY=1 CLAUDE_CODE_BIN="$stub" "$CS_BIN" fails-session <<< "yy" 2>&1) || { echo "$out"; return 1; }
     assert_output_contains "$out" "Failed to fetch update" 'the update'"'"'s own refusal is shown' || return 1
     assert_output_contains "$out" "cs -update did not finish; continuing with cs [0-9.]*" 'the launch says it goes on' || return 1
     assert_output_contains "$out" "UPDATE_AVAILABLE=2026.99.3" 'the pane can still offer it' || return 1
@@ -926,27 +932,25 @@ STUB
     assert_eq "-fsSL --connect-timeout 2 --max-time 4 https://github.com/hex/claude-sessions/releases/download/v2026.99.3/SHA256SUMS.sig -o /dev/null" \
         "$(cat "$bin/calls")" 'the one request is the signature, bounded' || return 1
     touch "$bin/signed"
-    out=$(HOME="$home" PATH="$bin:$PATH" CS_NO_UPDATE_CHECK='' CS_ASSUME_TTY=1 CLAUDE_CODE_BIN="$stub" "$CS_BIN" signed-session <<< "n" 2>&1) || { echo "$out"; return 1; }
+    out=$(HOME="$home" PATH="$bin:$PATH" CS_NO_UPDATE_CHECK='' CS_ASSUME_TTY=1 CLAUDE_CODE_BIN="$stub" "$CS_BIN" signed-session <<< $'n\ny' 2>&1) || { echo "$out"; return 1; }
     assert_output_contains "$out" 'cs 2026.99.3 is available (you have [0-9.]*). Update now? \[y/N\]' 'once signed, the launch asks' || return 1
+    assert_dir "$CS_SESSIONS_ROOT/signed-session/.cs" 'the session opens after the offer is declined' || return 1
 }
 
-# y, and the update lands: the same launch runs again on the new cs, with
-# the arguments it was given, and the new cs is not asked in its turn.
-test_launch_update_relaunches_the_same_command_on_the_new_cs() {
-    local home stub out bin key digest
-    home=$(_launch_update_home relaunch)
-    bin="$TEST_TMPDIR/relaunch-bin"; mkdir -p "$bin"
-    stub="$TEST_TMPDIR/relaunch-claude"; _env_stub "$stub"
+# A signed release 2026.99.3 in <bin>: <bin>/cs is this checkout's cs
+# trusting the release's key, <bin>/curl serves the release, and its
+# installer replaces <bin>/cs (the path the launch runs as) with <new-cs>,
+# installing the same at the place cs -update reads the new version from.
+_signed_release() {  # bin, new-cs
+    local bin="$1" new_cs="$2" digest
+    mkdir -p "$bin"
     ssh-keygen -q -t ed25519 -N '' -C release@example.com -f "$bin/key"
     printf 'release namespaces="cs-release-*" %s\n' "$(cat "$bin/key.pub")" > "$bin/signers"
-    # The release's installer replaces the cs under test (the path this
-    # launch runs as) with one that says how it was started, and installs
-    # the same at the place cs -update reads the new version from.
     cat > "$bin/install.sh" << INSTALLER
 #!/usr/bin/env bash
 CS_DEFAULT_REF=v2026.99.3
 CS_RELEASE_REVOKED=''
-printf '#!/bin/bash\\nVERSION="2026.99.3"\\necho "relaunched as 2026.99.3 with: \$*"\\necho "asked about=\${CS_UPDATE_PROMPTED-nothing}"\\n' > "$bin/cs"
+cp "$new_cs" "$bin/cs.new" && chmod +x "$bin/cs.new" && mv "$bin/cs.new" "$bin/cs"
 mkdir -p "\$HOME/.local/bin" && cp "$bin/cs" "\$HOME/.local/bin/cs"
 INSTALLER
     digest=$(shasum -a 256 "$bin/install.sh" | awk '{print $1}')
@@ -967,10 +971,55 @@ STUB
     chmod +x "$bin/curl"
     sed -e "s|^CS_RELEASE_SIGNERS=.*|CS_RELEASE_SIGNERS='$(cat "$bin/signers")'|" "$CS_BIN" > "$bin/cs"
     chmod +x "$bin/cs"
+}
+
+# y, and the update lands: the same launch runs again on the new cs, with
+# the arguments it was given, and the new cs is not asked in its turn.
+test_launch_update_relaunches_the_same_command_on_the_new_cs() {
+    local home stub out bin="$TEST_TMPDIR/relaunch-bin"
+    home=$(_launch_update_home relaunch)
+    stub="$TEST_TMPDIR/relaunch-claude"; _env_stub "$stub"
+    # The new cs says how it was started.
+    mkdir -p "$bin"
+    printf '#!/bin/bash\nVERSION="2026.99.3"\necho "relaunched as 2026.99.3 with: $*"\necho "asked about=${CS_UPDATE_PROMPTED-nothing}"\n' > "$bin/new-cs"
+    _signed_release "$bin" "$bin/new-cs"
     out=$(HOME="$home" PATH="$bin:$PATH" CS_NO_UPDATE_CHECK='' CS_ASSUME_TTY=1 CLAUDE_CODE_BIN="$stub" "$bin/cs" relaunch-session --force <<< "y" 2>&1) || { echo "$out"; return 1; }
     assert_output_contains "$out" "relaunched as 2026.99.3 with: relaunch-session --force" 'the same command runs on the new cs' || return 1
     assert_output_contains "$out" "asked about=2026.99.3" 'the relaunch tells the new cs which version was already offered' || return 1
     assert_output_not_contains "$out" "UPDATE_AVAILABLE=" 'the old cs never started claude' || return 1
+}
+
+# The picker asked before it named a new session, so the launch it hands the
+# name to, relaunched on the new cs after the update, creates the session
+# without a second question, and claude never sees the mark. A new name typed
+# at the terminal is still asked about after the relaunch.
+test_launch_update_keeps_the_pickers_answer_for_the_relaunch_only() {
+    local home stub out bin="$TEST_TMPDIR/picker-bin" tui="$TEST_TMPDIR/picker-tui"
+    home=$(_launch_update_home picker)
+    mkdir -p "$bin" "$tui"
+    sed -e 's/^VERSION=.*/VERSION="2026.99.3"/' "$CS_BIN" > "$bin/new-cs"
+    _signed_release "$bin" "$bin/new-cs"
+    printf '#!/bin/sh\necho picked-session\n' > "$tui/cs-tui"
+    chmod +x "$tui/cs-tui"
+    stub="$TEST_TMPDIR/picker-claude"
+    printf '#!/bin/sh\nif [ -n "${_CS_CREATE_CONFIRMED+x}" ]; then echo MARK_SET; else echo MARK_UNSET; fi\n' > "$stub"
+    chmod +x "$stub"
+    out=$(HOME="$home" PATH="$tui:$bin:$PATH" CS_NO_UPDATE_CHECK='' CS_ASSUME_TTY=1 CLAUDE_CODE_BIN="$stub" "$bin/cs" -tui <<< "y" 2>&1) || { echo "$out"; return 1; }
+    assert_output_contains "$out" 'cs 2026.99.3 is available (you have [0-9.]*). Update now? \[y/N\]' 'the launch offers the update' || return 1
+    assert_output_not_contains "$out" "was not created" 'the relaunched cs does not ask about the picked name' || return 1
+    assert_dir "$CS_SESSIONS_ROOT/picked-session/.cs" 'the picked session is created' || return 1
+    assert_output_contains "$out" "MARK_UNSET" 'claude starts without the mark' || return 1
+
+    home=$(_launch_update_home typed)
+    bin="$TEST_TMPDIR/typed-bin"
+    mkdir -p "$bin"
+    sed -e 's/^VERSION=.*/VERSION="2026.99.3"/' "$CS_BIN" > "$bin/new-cs"
+    _signed_release "$bin" "$bin/new-cs"
+    # The y answers the update offer; the input then ends with no answer to
+    # the question the relaunched cs asks, so nothing is created.
+    out=$(HOME="$home" PATH="$bin:$PATH" CS_NO_UPDATE_CHECK='' CS_ASSUME_TTY=1 CLAUDE_CODE_BIN="$stub" "$bin/cs" typed-session <<< "y" 2>&1) || { echo "$out"; return 1; }
+    assert_output_contains "$out" "Session 'typed-session' was not created." 'the relaunched cs asks about a typed name' || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/typed-session" 'no session directory is created' || return 1
 }
 
 run_test test_launch_exports_update_verdict_to_the_mod
@@ -979,6 +1028,7 @@ run_test test_launch_does_not_ask_without_a_terminal
 run_test test_launch_update_that_fails_continues_with_this_cs
 run_test test_launch_offers_a_release_only_once_its_signature_is_up
 run_test test_launch_update_relaunches_the_same_command_on_the_new_cs
+run_test test_launch_update_keeps_the_pickers_answer_for_the_relaunch_only
 run_test test_notify_writes_notes_cache
 run_test test_notify_writes_notes_cache_past_stale_tmp_files
 run_test test_notify_writes_empty_full_cache_when_fetch_fails

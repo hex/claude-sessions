@@ -33,11 +33,11 @@ Updates and prebuilt picker downloads require `ssh-keygen` with `-Y verify` supp
 cs debug-api
 ```
 
-One command, from any terminal: `cs <name>` creates the session the first time and resumes it every time after. It needs no project or git repository first.
+One command, from any terminal: `cs <name>` creates the session the first time and resumes it every time after. It needs no project or git repository first. Before it creates a session, cs lists the existing sessions with the closest names and asks, so a mistyped name does not become a new session.
 
 ## First run in 60 seconds
 
-1. Run `cs debug-api`. cs creates a workspace and opens Claude Code.
+1. Run `cs debug-api` and answer `y` when cs asks to create it. cs creates a workspace and opens Claude Code.
 2. Describe your task. cs records the first substantive prompt in the session's `Objective` section and keeps notes under `.cs/`.
 3. Exit Claude Code. Run `cs debug-api` again and accept the prompt to resume the recorded conversation.
 

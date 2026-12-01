@@ -4256,8 +4256,12 @@ _check_revocation_carry_forward() {
 # Takes the launch's own arguments, which the relaunch repeats; the relaunch
 # carries CS_UPDATE_PROMPTED so the new cs, should it still see the same
 # version pending (a checkout launch, which no update replaces), does not
-# ask in its turn.
-offer_update_at_launch() {  # "$@": this launch's arguments
+# ask in its turn. <create_confirmed> is the mark main read from
+# _CS_CREATE_CONFIRMED: the relaunch carries it too, so a name the picker
+# asked about is not asked about again on the new cs.
+offer_update_at_launch() {  # create_confirmed, "$@": this launch's arguments
+    local create_confirmed="$1"
+    shift
     [ -n "$UPDATE_AVAILABLE" ] || return 0
     if [ "${CS_UPDATE_PROMPTED:-}" = "$UPDATE_AVAILABLE" ]; then
         unset CS_UPDATE_PROMPTED
@@ -4291,7 +4295,7 @@ offer_update_at_launch() {  # "$@": this launch's arguments
     case "$answer" in
         [yY])
             if "$0" -update; then
-                CS_UPDATE_PROMPTED="$UPDATE_AVAILABLE" exec "$0" "$@"
+                CS_UPDATE_PROMPTED="$UPDATE_AVAILABLE" _CS_CREATE_CONFIRMED="$create_confirmed" exec "$0" "$@"
             fi
             warn "cs -update did not finish; continuing with cs $VERSION (run cs -update later)"
             ;;
@@ -11406,8 +11410,9 @@ _spawn_window() {  # name, token
 # leave its id in _CS_TMUX_WID. A global rather than printed: the options call
 # below would print into a capture, and error would end only the capture.
 # Nobody sits at a window cs opens, so <cmd> runs with CS_UNATTENDED=1: the
-# launch there does not offer a pending update (offer_update_at_launch),
-# whose question would hold it at that window for good.
+# launch there does not offer a pending update (offer_update_at_launch) or
+# ask before creating a new session (_confirm_new_session), either question
+# holding it at that window for good.
 _CS_TMUX_WID=""
 _cs_tmux_window() {  # window, cmd
     local cmd="env CS_UNATTENDED=1 $2"
@@ -17428,6 +17433,98 @@ is_session_dir() {
     [ -d "$1/.cs" ] || [ -f "$1/CLAUDE.md" ]
 }
 
+# The name the session <name> finds has on disk. On a volume that ignores
+# letter case, Alpha finds the session alpha, and the lock, the name claude
+# is given and every other surface must say alpha. <name> itself when an
+# entry has exactly that name, or when nothing under the root matches it.
+_on_disk_session_name() {  # name
+    if [ ! -e "$SESSIONS_ROOT/$1" ] && [ ! -L "$SESSIONS_ROOT/$1" ]; then
+        printf '%s\n' "$1"
+        return 0
+    fi
+    ls -1A "$SESSIONS_ROOT" | awk -v name="$1" '
+        $0 == name { exact = 1 }
+        found == "" && tolower($0) == tolower(name) { found = $0 }
+        END { print (exact || found == "") ? name : found }'
+}
+
+# Up to three existing sessions whose names are close to <name>, one per
+# line, closest first. A name is close when it is at most one edit from a
+# <name> under five characters, or two from a longer one (inserting,
+# deleting or changing one character is one edit; letter case is ignored),
+# or when one of the two names starts with the other and the shorter has
+# three characters or more. Names the same number of edits
+# away go in name order. The candidates are the sessions cs -list walks,
+# archived ones included; a feature session (<base>@<task>) is not one.
+_closest_session_names() {  # name
+    [ -d "$SESSIONS_ROOT" ] || return 0
+    local dir tab
+    tab=$(printf '\t')
+    while IFS= read -r -d '' dir; do
+        is_session_dir "$dir" || continue
+        printf '%s\n' "${dir##*/}"
+    done < <(find "$SESSIONS_ROOT" -mindepth 1 -maxdepth 1 \( -type d -o -type l \) -print0) \
+        | awk -v typed="$1" '
+            function edits(a, b,    la, lb, i, j, cost, d) {
+                la = length(a); lb = length(b)
+                for (j = 0; j <= lb; j++) prev[j] = j
+                for (i = 1; i <= la; i++) {
+                    cur[0] = i
+                    for (j = 1; j <= lb; j++) {
+                        cost = (substr(a, i, 1) == substr(b, j, 1)) ? 0 : 1
+                        d = prev[j] + 1
+                        if (cur[j - 1] + 1 < d) d = cur[j - 1] + 1
+                        if (prev[j - 1] + cost < d) d = prev[j - 1] + cost
+                        cur[j] = d
+                    }
+                    for (j = 0; j <= lb; j++) prev[j] = cur[j]
+                }
+                return prev[lb]
+            }
+            BEGIN { t = tolower(typed); lt = length(t); allowed = (lt < 5) ? 1 : 2 }
+            !/^[A-Za-z0-9._-]+$/ { next }
+            {
+                n = tolower($0); ln = length(n)
+                shorter = (lt < ln) ? lt : ln
+                starts = shorter >= 3 && (substr(n, 1, lt) == t || substr(t, 1, ln) == n)
+                d = edits(t, n)
+                if (d <= allowed || starts) printf "%d\t%s\n", d, $0
+            }' \
+        | LC_ALL=C sort -t "$tab" -k1,1n -k2,2 \
+        | awk -F '\t' 'NR <= 3 { print $2 }'
+}
+
+# Before `cs <name>` creates a session, asks the person at the terminal
+# whether they meant to, after listing the closest existing names, so a
+# mistyped name does not become a session. Asks nobody else: a script and
+# a pipe create as they always have, and so do a window cs opened for -spawn
+# or --remote (_cs_tmux_window marks one) and a name the picker asked about
+# already, for which main sets <no_question>. The answer is a
+# line, y or Y creating. An empty line is no answer and the question shows
+# again: the update offer before it (offer_update_at_launch) reads one key,
+# and the Enter a person presses after that key must not answer this one.
+# Any other answer, or input that ends, exits 0 having created nothing.
+_confirm_new_session() {  # name, no_question
+    cs_interactive && [ -z "$2" ] || return 0
+    local close n answer=""
+    close=$(_closest_session_names "$1")
+    if [ -n "$close" ]; then
+        printf "No session named '%s'. Closest existing sessions:\n" "$1" >&2
+        while IFS= read -r n; do
+            printf '  %s\n' "$n" >&2
+        done <<< "$close"
+    fi
+    while :; do
+        [ ! -t 0 ] || printf "Create new session '%s'? %b[y/n]%b %b›%b " "$1" "$DIM" "$NC" "$GOLD" "$NC" >&2
+        read -r answer || { answer=""; break; }
+        [ -z "$answer" ] || break
+    done
+    if [[ ! "$answer" =~ ^[Yy]$ ]]; then
+        info "Session '$1' was not created." >&2
+        exit 0
+    fi
+}
+
 # The name cs knows a directory by, or non-zero when the directory is not a
 # session cs can open. Backs `cs .` opening the session you are standing in.
 #
@@ -17519,13 +17616,16 @@ run_tui() {
     _export_term_theme
     local tui_output
     tui_output=$(CS_TERM_THEME="${CS_TERM_THEME:-}" CS_VERSION="$VERSION" CS_BIN="$0" "$tui_bin") || exit $?
+    # The picker asks its own question before it names a new session, so
+    # the cs it hands the choice to carries _CS_CREATE_CONFIRMED, which main
+    # reads once: that cs does not ask again before creating it.
     if [ -n "$tui_output" ]; then
         local selected="${tui_output%%$'\n'*}"
         if [ "$tui_output" != "$selected" ]; then
             local tui_flags="${tui_output#*$'\n'}"
-            exec "$0" "$selected" $tui_flags
+            _CS_CREATE_CONFIRMED=1 exec "$0" "$selected" $tui_flags
         else
-            exec "$0" "$selected"
+            _CS_CREATE_CONFIRMED=1 exec "$0" "$selected"
         fi
     fi
     exit 0
@@ -21310,6 +21410,12 @@ main() {
     # walked-in front end and declines to clear its own lock. cs never reads the
     # variable, so dropping it here costs nothing and covers every exec path.
     unset CS_RESOLVED_FROM
+    # Set only on the cs run_tui hands the picker's choice to: the picker
+    # asked before it named a new session, so this launch does not ask again.
+    # Read once here and kept from everything this run starts, save the
+    # relaunch an accepted update ends with (offer_update_at_launch).
+    local create_confirmed="${_CS_CREATE_CONFIRMED:-}"
+    unset _CS_CREATE_CONFIRMED
 
     # A launcher that composes `<binary> -- <operands>` hands cs the POSIX
     # end-of-options separator, which the unknown-verb arm read as a command
@@ -21780,6 +21886,8 @@ main() {
     if [ -n "$remote_mode" ] && [ -z "$remote_flag" ]; then
         error "--permission-mode is an option of --remote: cs $session_name --remote --permission-mode $remote_mode"
     fi
+    # A launch opens the session under the name it has on disk.
+    [ -n "$wt_base" ] || session_name=$(_on_disk_session_name "$session_name")
     local remote_in_window=""
     if [ -n "$remote_flag" ]; then
         [ -z "$force_flag" ] \
@@ -21797,6 +21905,17 @@ main() {
     fi
 
     local session_dir="$SESSIONS_ROOT/$session_name"
+    # An adopted session is a link into its project. A link whose project is
+    # gone opens nothing, and creating a session under its name would fail
+    # on the link.
+    if [ -L "$session_dir" ] && [ ! -e "$session_dir" ]; then
+        error "Session '$session_name' links to $(readlink "$session_dir"), which does not exist. Restore the project there, or remove the link: rm $(_sq "$session_dir")"
+    fi
+    # -finish lands a feature in a session that exists: refused here, before
+    # any question, rather than after creating the session.
+    if [ -n "$merge_feature" ] && [ ! -d "$session_dir" ]; then
+        error "No session '$session_name' to finish feature '$merge_feature' into. List sessions with: cs -list"
+    fi
 
     # The launch's own settings come from the session it opens: its file
     # outranks the machine's for the update check below, the theme the launch
@@ -21810,15 +21929,24 @@ main() {
     # Check for updates (non-blocking), then offer one on a terminal before
     # anything below opens or claims the session.
     check_update_notify
-    offer_update_at_launch ${launch_argv[@]+"${launch_argv[@]}"}
-    # The window mark _cs_tmux_window sets is the offer's alone: kept from
-    # everything this run starts.
+    offer_update_at_launch "$create_confirmed" ${launch_argv[@]+"${launch_argv[@]}"}
+    # The window mark _cs_tmux_window sets: read by the offer above and by
+    # the question before a new session is created, and kept from everything
+    # this run starts.
+    local launch_unattended="${CS_UNATTENDED:-}"
     unset CS_UNATTENDED
+    # No question before creating a session in a window cs opened, nor after
+    # the picker asked.
+    local no_create_question="${launch_unattended:-$create_confirmed}"
 
     if [ -n "$remote_flag" ]; then
         _remote_claude_bin "$remote_mode"
         remote_mode="$_CS_REMOTE_MODE"
         if [ -n "${TMUX:-}" ] && [ -z "$remote_in_window" ]; then
+            # The window's own run asks nobody, so a person who typed a new
+            # name is asked here, before the window opens.
+            [ -n "$wt_base" ] || [ -d "$session_dir" ] \
+                || _confirm_new_session "$session_name" "$no_create_question"
             _remote_open_window "$session_name" "$remote_mode"
             return 0
         fi
@@ -21892,6 +22020,11 @@ main() {
             _queue_convert_legacy "$session_dir/.cs/local"
         fi
     elif [ ! -d "$session_dir" ]; then
+        # A name cs -spawn staged a seed for is no typo, and the launch asks
+        # the person before it takes the seed. --remote leaves the seed
+        # staged and asks nothing about it, so the name is asked about.
+        [ -z "$remote_flag" ] && [ -f "$SESSIONS_ROOT/.spawn/$session_name.seed" ] \
+            || _confirm_new_session "$session_name" "$no_create_question"
         is_new="true"
         create_session_structure "$session_dir"
         # cs created this directory, so its mode is cs's to set. The adopt path

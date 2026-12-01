@@ -107,6 +107,98 @@ is_session_dir() {
     [ -d "$1/.cs" ] || [ -f "$1/CLAUDE.md" ]
 }
 
+# The name the session <name> finds has on disk. On a volume that ignores
+# letter case, Alpha finds the session alpha, and the lock, the name claude
+# is given and every other surface must say alpha. <name> itself when an
+# entry has exactly that name, or when nothing under the root matches it.
+_on_disk_session_name() {  # name
+    if [ ! -e "$SESSIONS_ROOT/$1" ] && [ ! -L "$SESSIONS_ROOT/$1" ]; then
+        printf '%s\n' "$1"
+        return 0
+    fi
+    ls -1A "$SESSIONS_ROOT" | awk -v name="$1" '
+        $0 == name { exact = 1 }
+        found == "" && tolower($0) == tolower(name) { found = $0 }
+        END { print (exact || found == "") ? name : found }'
+}
+
+# Up to three existing sessions whose names are close to <name>, one per
+# line, closest first. A name is close when it is at most one edit from a
+# <name> under five characters, or two from a longer one (inserting,
+# deleting or changing one character is one edit; letter case is ignored),
+# or when one of the two names starts with the other and the shorter has
+# three characters or more. Names the same number of edits
+# away go in name order. The candidates are the sessions cs -list walks,
+# archived ones included; a feature session (<base>@<task>) is not one.
+_closest_session_names() {  # name
+    [ -d "$SESSIONS_ROOT" ] || return 0
+    local dir tab
+    tab=$(printf '\t')
+    while IFS= read -r -d '' dir; do
+        is_session_dir "$dir" || continue
+        printf '%s\n' "${dir##*/}"
+    done < <(find "$SESSIONS_ROOT" -mindepth 1 -maxdepth 1 \( -type d -o -type l \) -print0) \
+        | awk -v typed="$1" '
+            function edits(a, b,    la, lb, i, j, cost, d) {
+                la = length(a); lb = length(b)
+                for (j = 0; j <= lb; j++) prev[j] = j
+                for (i = 1; i <= la; i++) {
+                    cur[0] = i
+                    for (j = 1; j <= lb; j++) {
+                        cost = (substr(a, i, 1) == substr(b, j, 1)) ? 0 : 1
+                        d = prev[j] + 1
+                        if (cur[j - 1] + 1 < d) d = cur[j - 1] + 1
+                        if (prev[j - 1] + cost < d) d = prev[j - 1] + cost
+                        cur[j] = d
+                    }
+                    for (j = 0; j <= lb; j++) prev[j] = cur[j]
+                }
+                return prev[lb]
+            }
+            BEGIN { t = tolower(typed); lt = length(t); allowed = (lt < 5) ? 1 : 2 }
+            !/^[A-Za-z0-9._-]+$/ { next }
+            {
+                n = tolower($0); ln = length(n)
+                shorter = (lt < ln) ? lt : ln
+                starts = shorter >= 3 && (substr(n, 1, lt) == t || substr(t, 1, ln) == n)
+                d = edits(t, n)
+                if (d <= allowed || starts) printf "%d\t%s\n", d, $0
+            }' \
+        | LC_ALL=C sort -t "$tab" -k1,1n -k2,2 \
+        | awk -F '\t' 'NR <= 3 { print $2 }'
+}
+
+# Before `cs <name>` creates a session, asks the person at the terminal
+# whether they meant to, after listing the closest existing names, so a
+# mistyped name does not become a session. Asks nobody else: a script and
+# a pipe create as they always have, and so do a window cs opened for -spawn
+# or --remote (_cs_tmux_window marks one) and a name the picker asked about
+# already, for which main sets <no_question>. The answer is a
+# line, y or Y creating. An empty line is no answer and the question shows
+# again: the update offer before it (offer_update_at_launch) reads one key,
+# and the Enter a person presses after that key must not answer this one.
+# Any other answer, or input that ends, exits 0 having created nothing.
+_confirm_new_session() {  # name, no_question
+    cs_interactive && [ -z "$2" ] || return 0
+    local close n answer=""
+    close=$(_closest_session_names "$1")
+    if [ -n "$close" ]; then
+        printf "No session named '%s'. Closest existing sessions:\n" "$1" >&2
+        while IFS= read -r n; do
+            printf '  %s\n' "$n" >&2
+        done <<< "$close"
+    fi
+    while :; do
+        [ ! -t 0 ] || printf "Create new session '%s'? %b[y/n]%b %b›%b " "$1" "$DIM" "$NC" "$GOLD" "$NC" >&2
+        read -r answer || { answer=""; break; }
+        [ -z "$answer" ] || break
+    done
+    if [[ ! "$answer" =~ ^[Yy]$ ]]; then
+        info "Session '$1' was not created." >&2
+        exit 0
+    fi
+}
+
 # The name cs knows a directory by, or non-zero when the directory is not a
 # session cs can open. Backs `cs .` opening the session you are standing in.
 #
@@ -198,13 +290,16 @@ run_tui() {
     _export_term_theme
     local tui_output
     tui_output=$(CS_TERM_THEME="${CS_TERM_THEME:-}" CS_VERSION="$VERSION" CS_BIN="$0" "$tui_bin") || exit $?
+    # The picker asks its own question before it names a new session, so
+    # the cs it hands the choice to carries _CS_CREATE_CONFIRMED, which main
+    # reads once: that cs does not ask again before creating it.
     if [ -n "$tui_output" ]; then
         local selected="${tui_output%%$'\n'*}"
         if [ "$tui_output" != "$selected" ]; then
             local tui_flags="${tui_output#*$'\n'}"
-            exec "$0" "$selected" $tui_flags
+            _CS_CREATE_CONFIRMED=1 exec "$0" "$selected" $tui_flags
         else
-            exec "$0" "$selected"
+            _CS_CREATE_CONFIRMED=1 exec "$0" "$selected"
         fi
     fi
     exit 0
