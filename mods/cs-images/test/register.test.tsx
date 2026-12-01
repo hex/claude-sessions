@@ -88,12 +88,19 @@ test('a picture whose decode was aborted is decoded again rather than reported',
   expect(converts).toBe(4)
 })
 
-function pictureWorld(on: On, options: { sips?: 'nonzero' | 'throws'; png?: 'fails' | 'oversized'; answers?: Array<{ deny?: string }>; rotated?: boolean; tmpdir?: string; probe?: Promise<void>; width?: number; height?: number; directoryReady?: Promise<void>; sweep?: { exitCode: number; stderr: string }; statError?: string } = {}) {
+const CS_BIN = '/opt/cs/bin/cs'
+
+// cs's `-config list --porcelain`, cut to the fields the mod reads: the key first, the value ninth and its source tenth.
+const columnsRecord = (value: string, source: string) => ['CS_IMAGE_COLUMNS', 'Terminal', 'Picture width (columns)', 'text', '-', '80', 'now', 'applies by your next prompt', value, source, '-', 'The most columns a picture takes.'].join('\t')
+
+function pictureWorld(on: On, options: { sips?: 'nonzero' | 'throws'; png?: 'fails' | 'oversized'; answers?: Array<{ deny?: string }>; rotated?: boolean; tmpdir?: string; probe?: Promise<void>; width?: number; height?: number; directoryReady?: Promise<void>; sweep?: { exitCode: number; stderr: string }; statError?: string; columns?: string; porcelain?: string } = {}) {
   const w = { logs: [] as string[], runs: [] as string[][], blits: [] as string[], invalidations: [] as string[], sizeReads: 0, mtimeMs: 1 }
   const clock = mock.clock(on)
   let directoryStarted = () => {}
   const directoryAsked = new Promise<void>(resolve => { directoryStarted = resolve })
   on('env.get', async (_$, e) => {
+    if (e.name === 'CS_IMAGE_COLUMNS') return { value: options.columns }
+    if (e.name === 'CS_BIN') return { value: options.porcelain === undefined ? undefined : CS_BIN }
     if (e.name !== 'TMPDIR') throw new Error(`unexpected environment read: ${e.name}`)
     directoryStarted()
     await options.directoryReady
@@ -122,6 +129,7 @@ function pictureWorld(on: On, options: { sips?: 'nonzero' | 'throws'; png?: 'fai
   })
   on('process.run', async (_$, e) => {
     w.runs.push([...e.argv])
+    if (e.argv[0] === CS_BIN) return { value: { exitCode: 0, stdout: options.porcelain ?? '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
     if (e.argv[0] === 'find' && options.sweep !== undefined) return { value: { ...options.sweep, stdout: '', isStdoutTruncated: false, isStderrTruncated: false } }
     if (e.argv.includes('--version')) {
       await options.probe
@@ -144,12 +152,12 @@ function pictureWorld(on: On, options: { sips?: 'nonzero' | 'throws'; png?: 'fai
   return { w, clock, directoryAsked }
 }
 
-test('widths 120 and 121 share one displayed-size read above the 60-column cap', async ($, on) => {
+test('widths 120 and 121 share one displayed-size read above the 80-column cap', async ($, on) => {
   const { w } = pictureWorld(on)
   await startSession($, on)
   for (const columns of [120, 121]) {
     const ui = await $.ui.mount({ plugin: 'cs-images', component: 'AssistantMessage', surface: 'terminal', viewport: { columns, rows: 40 }, props: { text: '![owl](/tmp/capped.png)', isFirstOfReply: true } })
-    expect((await ui.find({ type: 'Image' }))?.props.columns).toBe(60)
+    expect((await ui.find({ type: 'Image' }))?.props.columns).toBe(80)
     await ui.unmount()
   }
   expect(w.sizeReads).toBe(1)
@@ -220,7 +228,7 @@ for (const pixels of [true, false]) {
     await startSession($, on)
     const ui = await $.ui.mount({ plugin: 'cs-images', component: 'AssistantMessage', surface: 'terminal', viewport: { columns: 80, rows: 40 }, props: { text: '![photo](/tmp/rotated.jpg)', isFirstOfReply: true } })
     const picture = await ui.find({ type: pixels ? 'Image' : 'Raster' })
-    expect({ columns: picture?.props.columns, rows: picture?.props.rows }).toEqual({ columns: 45, rows: 30 })
+    expect({ columns: picture?.props.columns, rows: picture?.props.rows }).toEqual({ columns: 60, rows: 40 })
     if (pixels) {
       const upright = w.runs.find(argv => argv.includes('bmp') && !argv.includes('-z'))
       const png = w.runs.find(argv => argv.includes('png'))
@@ -332,17 +340,17 @@ test('sips -z receives sample rows before sample columns', async ($, on) => {
   await ui.unmount()
 })
 
-test('sips -Z is passed only above an 800-pixel longest edge', async ($, on) => {
-  const options = { width: 799, height: 400 }
+test('sips -Z is passed only above a 1067-pixel longest edge at 80 columns', async ($, on) => {
+  const options = { width: 1066, height: 400 }
   const { w } = pictureWorld(on, options)
   await startSession($, on)
-  for (const width of [799, 800, 801]) {
+  for (const width of [1066, 1067, 1068]) {
     options.width = width
     const ui = await mountPicture($, `/tmp/edge-${width}.png`)
     expect((await ui.find({ type: 'Image' }))?.props.columns).toBe(8)
     await ui.unmount()
   }
-  expect(w.runs.filter(argv => argv.includes('png')).map(argv => argv.includes('-Z') ? argv.slice(argv.indexOf('-Z'), argv.indexOf('-Z') + 2) : [])).toEqual([[], [], ['-Z', '800']])
+  expect(w.runs.filter(argv => argv.includes('png')).map(argv => argv.includes('-Z') ? argv.slice(argv.indexOf('-Z'), argv.indexOf('-Z') + 2) : [])).toEqual([[], [], ['-Z', '1067']])
 })
 
 test('a photo with an unscaled bitmap above the engine read limit still draws', async ($, on) => {
@@ -498,5 +506,52 @@ test('a picture drawn in cells has the same link under it', async ($, on) => {
   const ui = await mountPicture($, '/tmp/cells-owl.png')
   const leaves = (await ui.findAll({})).filter(node => node.type === 'Raster' || node.type === 'Link')
   expect(leaves.map(node => node.type === 'Link' ? node.props.href : node.type)).toEqual(['Raster', 'file:///tmp/cells-owl.png'])
+  await ui.unmount()
+})
+
+test('CS_IMAGE_COLUMNS from the environment sets the most columns a picture takes', async ($, on) => {
+  pictureWorld(on, { columns: '30' })
+  await startSession($, on)
+  const ui = await $.ui.mount({ plugin: 'cs-images', component: 'AssistantMessage', surface: 'terminal', viewport: { columns: 120, rows: 40 }, props: { text: '![owl](/tmp/env-columns.png)', isFirstOfReply: true } })
+  expect((await ui.find({ type: 'Image' }))?.props.columns).toBe(30)
+  await ui.unmount()
+})
+
+for (const [source, value, columns] of [['machine', '40', 40], ['session', '40', 40], ['shell', '30', 30]] as const) {
+  test(`a CS_IMAGE_COLUMNS cs reports from ${source} draws ${columns} columns`, async ($, on) => {
+    const { w } = pictureWorld(on, { columns: '30', porcelain: `${columnsRecord(value, source)}\n` })
+    await startSession($, on)
+    const ui = await $.ui.mount({ plugin: 'cs-images', component: 'AssistantMessage', surface: 'terminal', viewport: { columns: 120, rows: 40 }, props: { text: `![owl](/tmp/${source}-columns.png)`, isFirstOfReply: true } })
+    expect((await ui.find({ type: 'Image' }))?.props.columns).toBe(columns)
+    expect(w.runs.filter(argv => argv[0] === CS_BIN)).toEqual([[CS_BIN, '-config', 'list', '--porcelain']])
+    await ui.unmount()
+  })
+}
+
+test('a CS_IMAGE_COLUMNS outside 8 to 180 draws 80 columns and logs once', async ($, on) => {
+  const { w } = pictureWorld(on, { columns: '7' })
+  await startSession($, on)
+  const ui = await $.ui.mount({ plugin: 'cs-images', component: 'AssistantMessage', surface: 'terminal', viewport: { columns: 120, rows: 40 }, props: { text: '![owl](/tmp/bad-columns.png)', isFirstOfReply: true } })
+  expect((await ui.find({ type: 'Image' }))?.props.columns).toBe(80)
+  await ui.redraw()
+  expect(w.logs).toEqual(['CS_IMAGE_COLUMNS is a whole number from 8 to 180; got 7; using 80'])
+  await ui.unmount()
+})
+
+test('a main-loop turn rereads CS_IMAGE_COLUMNS and redraws a picture whose cap moved', async ($, on) => {
+  const options = { columns: '30' }
+  const { w, clock } = pictureWorld(on, options)
+  on('turn.start', (_$, e) => ({ turnId: e.turnId }))
+  await startSession($, on)
+  const ui = await $.ui.mount({ plugin: 'cs-images', component: 'AssistantMessage', surface: 'terminal', viewport: { columns: 120, rows: 40 }, props: { text: '![owl](/tmp/turn-columns.png)', isFirstOfReply: true } })
+  expect((await ui.find({ type: 'Image' }))?.props.columns).toBe(30)
+  await $.turn.start({ text: 'same', turnId: 'turn-1' })
+  await clock.settle()
+  expect(w.invalidations).toEqual(['ui.render'])
+  options.columns = '50'
+  await $.turn.start({ text: 'wider', turnId: 'turn-2' })
+  await clock.settle()
+  expect(w.invalidations).toEqual(['ui.render', 'ui.render'])
+  expect((await ui.find({ type: 'Image' }))?.props.columns).toBe(50)
   await ui.unmount()
 })
