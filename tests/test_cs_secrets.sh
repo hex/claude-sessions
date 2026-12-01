@@ -5685,6 +5685,20 @@ test_named_secrets_of_a_name_in_other_letter_case_use_the_session_on_disk() {
     assert_eq "cs:alpha:K1" "$(_kc_services)" "under alpha's namespace" || return 1
 }
 
+# A feature whose directory spells its base in another case than the base's
+# own directory does still keeps its secrets under the base's name on disk.
+test_named_secrets_of_a_feature_spelling_its_base_in_another_case_use_the_base_on_disk() {
+    _RN_BIN=$(_make_fake_security)
+    mkdir -p "$CS_SESSIONS_ROOT/alpha/.cs" "$CS_SESSIONS_ROOT/Alpha@feat/.cs"
+    [ -d "$CS_SESSIONS_ROOT/ALPHA" ] || { echo "    SKIP: the sessions root tells letter case apart"; return 77; }
+    printf 'value-one' > "$TEST_TMPDIR/v1"
+    local out rc=0
+    out=$(PATH="$_RN_BIN:$PATH" CS_SECRETS_BACKEND=keychain FAKE_SECURITY_STORE="$TEST_TMPDIR/kc-store" \
+        "$CS_BIN" alpha@feat -secrets set K1 < "$TEST_TMPDIR/v1" 2>&1) || rc=$?
+    assert_eq "0" "$rc" "the secret is stored: $out" || return 1
+    assert_eq "cs:alpha:K1" "$(_kc_services)" "under the base alpha's namespace" || return 1
+}
+
 # Only the base's own features hold its secrets: another base's live feature
 # does not, even when that base's name starts with this one's.
 test_secrets_writes_to_a_base_not_held_by_another_base_live_feature() {
@@ -5785,6 +5799,7 @@ run_test test_secrets_a_sibling_keychain_write_adds_only_a_new_name_while_a_feat
 run_test test_secrets_a_sibling_write_waits_when_the_held_names_cannot_be_read
 run_test test_secrets_writes_to_a_base_named_in_another_case_wait_for_its_live_feature
 run_test test_named_secrets_of_a_name_in_other_letter_case_use_the_session_on_disk
+run_test test_named_secrets_of_a_feature_spelling_its_base_in_another_case_use_the_base_on_disk
 run_test test_secrets_rename_into_a_base_named_in_another_case_waits_for_its_live_feature
 run_test test_secrets_writes_to_a_base_not_held_by_another_base_live_feature
 
