@@ -1471,7 +1471,8 @@ again as each main-loop turn starts unless the probe found no `sips`. A value cs
 reports from a settings file applies; for any other source the mod reads the
 environment. Before it draws, startup waits for the `sips` probe, then for
 the temp sweep when `sips` is present, and for this read, which runs beside
-both. The probe and the read each stop after 8 seconds. Within a session one
+both. The `sips` probe and the `cs` run each stop after 8 seconds; the
+environment reads and the temp sweep have no time limit. Within a session one
 read runs at a time: a turn that starts while one runs shares it rather than
 start another. A new session starts its own read and drops the answer to any
 read from before it. A read that fails keeps the value last
