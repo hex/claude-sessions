@@ -44,6 +44,7 @@ test('a picture sips cannot read says why and keeps the line', async ($, on) => 
 
   const row = await ui.find({ type: 'Text', text: /cannot draw/ })
   expect(row?.text).toBe('cs-images cannot draw ![owl](/tmp/owl.png): sips cannot convert it: no such format')
+  expect(await ui.find({ type: 'Link' })).toBeUndefined()
 })
 
 // A picture of 8 columns and 1 row needs 64x8 samples: a 24-bit BMP with its 54-byte header.
@@ -477,3 +478,25 @@ for (const png of ['fails', 'oversized'] as const) {
     await ui.unmount()
   })
 }
+
+test('a drawn picture has a dim link under it that opens its file', async ($, on) => {
+  pictureWorld(on)
+  await startSession($, on)
+  const ui = await mountPicture($, '/tmp/owl#1.png')
+  const link = await ui.find({ type: 'Link' })
+  expect({ href: link?.props.href, label: link?.props.label, text: link?.text }).toEqual({ href: 'file:///tmp/owl%231.png', label: 'open image', text: 'open image' })
+  const line = await ui.find({ key: 'open-image-0' })
+  expect({ type: line?.type, dimColor: line?.props.dimColor }).toEqual({ type: 'Text', dimColor: true })
+  const leaves = (await ui.findAll({})).filter(node => node.type === 'Image' || node.type === 'Link')
+  expect(leaves.map(node => node.type)).toEqual(['Image', 'Link'])
+  await ui.unmount()
+})
+
+test('a picture drawn in cells has the same link under it', async ($, on) => {
+  pictureWorld(on, { png: 'fails' })
+  await startSession($, on)
+  const ui = await mountPicture($, '/tmp/cells-owl.png')
+  const leaves = (await ui.findAll({})).filter(node => node.type === 'Raster' || node.type === 'Link')
+  expect(leaves.map(node => node.type === 'Link' ? node.props.href : node.type)).toEqual(['Raster', 'file:///tmp/cells-owl.png'])
+  await ui.unmount()
+})

@@ -2,7 +2,7 @@
 // ABOUTME: Uses exact expected picture shapes and packed colour values.
 import { expect, test } from 'claude-code/testing'
 
-import { bestGlyphCells, cellHeightRatioFor, gridFor, pixelAnswer, replyParts, topDownRgbFromBmp } from '../hooks/picture'
+import { bestGlyphCells, cellHeightRatioFor, fileUrlFor, gridFor, pixelAnswer, replyParts, topDownRgbFromBmp } from '../hooks/picture'
 
 test('a line inside a code fence stays text', () => {
   const reply = 'Write it like this:\n```\n![owl](/tmp/owl.png)\n```\nDone.'
@@ -62,6 +62,29 @@ test('invalid cell height ratios use 2, including NaN before config serializatio
     expect(gridFor(512, 512, 200, cellHeightRatioFor(value))).toEqual({ columns: 60, rows: 30 })
   }
   for (const value of [1, 2, 3, 5]) expect(cellHeightRatioFor(value)).toBe(value)
+})
+
+test('a picture path becomes a file URL with its slashes kept', () => {
+  expect(fileUrlFor('/tmp/owl.png')).toBe('file:///tmp/owl.png')
+  expect(fileUrlFor('/Users/someone/Pictures//nested/owl-1_a.b~c.png')).toBe('file:///Users/someone/Pictures//nested/owl-1_a.b~c.png')
+})
+
+test('a file URL percent-encodes every byte a terminal or a URL reader would take as syntax', () => {
+  expect(fileUrlFor('/tmp/night owl.png')).toBe('file:///tmp/night%20owl.png')
+  expect(fileUrlFor('/tmp/a#1?q=2%25&x;y.png')).toBe('file:///tmp/a%231%3Fq%3D2%2525%26x%3By.png')
+  expect(fileUrlFor('/tmp/caf\u00e9/\u8c93.png')).toBe('file:///tmp/caf%C3%A9/%E8%B2%93.png')
+  expect(fileUrlFor('/tmp/a\u001b]8;;https://example.com\u0007b.png')).toBe('file:///tmp/a%1B%5D8%3B%3Bhttps%3A//example.com%07b.png')
+  expect(fileUrlFor('/tmp/\u007f\u009b[\\].png')).toBe('file:///tmp/%7F%C2%9B%5B%5C%5D.png')
+})
+
+test('a file URL refuses a path that is not absolute', () => {
+  let message: string | undefined
+  try {
+    fileUrlFor('pics/owl.png')
+  } catch (error) {
+    message = error instanceof Error ? error.message : String(error)
+  }
+  expect(message).toBe('fileUrlFor needs an absolute path, got "pics/owl.png"')
 })
 
 function cellWords(paint: (x: number, y: number) => number): number[] {
