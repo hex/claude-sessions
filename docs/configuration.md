@@ -296,7 +296,7 @@ export CS_BAND_PROMPT="latest"   # latest | read
 export CS_BAND_BARS="10"         # this is the default
 
 # The most columns a picture the cs-images mod draws takes, 8 to 180; it
-# takes at most half as many rows (see Image drawing below).
+# takes at most half as many rows (see the images mod in hooks.md).
 export CS_IMAGE_COLUMNS="80"   # this is the default
 
 # Forced rotation with grace (on at 80 unless set): once a turn ends with context
