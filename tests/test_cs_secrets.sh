@@ -5662,11 +5662,27 @@ test_secrets_writes_to_a_base_named_in_another_case_wait_for_its_live_feature() 
     kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
     local refusal="Error: session sender cannot change the secrets of session RECEIVER while its feature receiver@x is live (pid $pid); --force does not override that from another session. Close receiver@x first."
     assert_eq " named=1 session-flag=1 direct=1" "$rcs" "every route exits 1" || return 1
-    assert_eq "named: $refusal
+    # cs RECEIVER -secrets names the session as it is on disk.
+    local named_refusal="Error: session sender cannot change the secrets of session receiver while its feature receiver@x is live (pid $pid); --force does not override that from another session. Close receiver@x first."
+    assert_eq "named: $named_refusal
 session-flag: $refusal
 direct: $refusal
 " "$outs" "every route's refusal names the live feature" || return 1
     assert_eq "export CS_SECRET_API_KEY=v1" "$(CLAUDE_SESSION_NAME=receiver "$CS_SECRETS_BIN" export 2>&1)" "receiver's store is as it was" || return 1
+}
+
+# On a volume that ignores letter case, cs ALPHA -secrets keeps its secrets
+# under the namespace of the session alpha, the name it has on disk.
+test_named_secrets_of_a_name_in_other_letter_case_use_the_session_on_disk() {
+    _RN_BIN=$(_make_fake_security)
+    mkdir -p "$CS_SESSIONS_ROOT/alpha/.cs"
+    [ -d "$CS_SESSIONS_ROOT/ALPHA" ] || { echo "    SKIP: the sessions root tells letter case apart"; return 77; }
+    printf 'value-one' > "$TEST_TMPDIR/v1"
+    local out rc=0
+    out=$(PATH="$_RN_BIN:$PATH" CS_SECRETS_BACKEND=keychain FAKE_SECURITY_STORE="$TEST_TMPDIR/kc-store" \
+        "$CS_BIN" ALPHA -secrets set K1 < "$TEST_TMPDIR/v1" 2>&1) || rc=$?
+    assert_eq "0" "$rc" "the secret is stored: $out" || return 1
+    assert_eq "cs:alpha:K1" "$(_kc_services)" "under alpha's namespace" || return 1
 }
 
 # Only the base's own features hold its secrets: another base's live feature
@@ -5768,6 +5784,7 @@ run_test test_secrets_another_session_adding_a_name_waits_for_a_live_feature
 run_test test_secrets_a_sibling_keychain_write_adds_only_a_new_name_while_a_feature_is_live
 run_test test_secrets_a_sibling_write_waits_when_the_held_names_cannot_be_read
 run_test test_secrets_writes_to_a_base_named_in_another_case_wait_for_its_live_feature
+run_test test_named_secrets_of_a_name_in_other_letter_case_use_the_session_on_disk
 run_test test_secrets_rename_into_a_base_named_in_another_case_waits_for_its_live_feature
 run_test test_secrets_writes_to_a_base_not_held_by_another_base_live_feature
 

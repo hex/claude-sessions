@@ -7775,4 +7775,25 @@ run_test test_worktree_open_refuses_a_running_claude_named_with_the_plus
 run_test test_worktree_open_refuses_a_running_claude_named_with_the_at
 run_test test_a_plus_name_is_refused_naming_the_at_form
 
+# On a volume that ignores letter case, Myproj@feat is a feature of myproj:
+# cs makes it as myproj@feat, and cs myproj -features lists it. Where letter
+# case tells names apart, Myproj is no session and nothing is made.
+test_feature_of_a_base_named_in_other_letter_case_is_made_under_the_base_on_disk() {
+    create_test_session_with_git "myproj" > /dev/null
+    local out rc=0 line
+    out=$("$CS_BIN" "Myproj@feat" < /dev/null 2>&1) || rc=$?
+    if [ -d "$CS_SESSIONS_ROOT/MYPROJ" ]; then
+        assert_eq "0" "$rc" "the feature opens: $out" || return 1
+        assert_eq "$(printf 'myproj\nmyproj@feat')" "$(ls "$CS_SESSIONS_ROOT")" "the feature is made under the base's name on disk" || return 1
+        line=$("$CS_BIN" myproj -features --porcelain 2>&1)
+        assert_eq "feat" "$(_feat_field "$line" 1)" "cs myproj -features lists it: $line" || return 1
+    else
+        assert_eq "1" "$rc" "the feature is refused: $out" || return 1
+        assert_output_contains "$out" "Base session not found: Myproj" "the refusal names the base as typed" || return 1
+        assert_eq "myproj" "$(ls "$CS_SESSIONS_ROOT")" "nothing is made" || return 1
+    fi
+}
+
+run_test test_feature_of_a_base_named_in_other_letter_case_is_made_under_the_base_on_disk
+
 report_results

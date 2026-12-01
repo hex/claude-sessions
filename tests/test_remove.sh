@@ -1201,7 +1201,7 @@ test_remove_base_with_a_live_feature_from_itself_and_a_plain_shell() {
 
 # A volume that ignores letter case finds receiver under RECEIVER, so the base
 # named in another case is the same base and is refused the same way, from
-# another base and from a sibling feature.
+# another base and from a sibling feature, under its name on disk.
 test_remove_base_named_in_another_case_refused_while_its_feature_is_live() {
     create_test_session receiver >/dev/null
     create_test_session receiver@x >/dev/null
@@ -1214,12 +1214,31 @@ test_remove_base_named_in_another_case_refused_while_its_feature_is_live() {
         rc=0
         out=$(CLAUDE_SESSION_NAME="$caller" "$CS_BIN" -rm RECEIVER --force </dev/null 2>&1) || rc=$?
         assert_eq "1" "$rc" "removing RECEIVER from $caller exits 1" || { kill "$live_pid"; wait "$live_pid" 2>/dev/null; return 1; }
-        assert_eq "Error: session $caller cannot remove session RECEIVER while its feature receiver@x is live (pid $live_pid); --force does not override that from another session. Close receiver@x first." \
+        assert_eq "Error: session $caller cannot remove session receiver while its feature receiver@x is live (pid $live_pid); --force does not override that from another session. Close receiver@x first." \
             "$out" "the refusal from $caller names the live feature" || { kill "$live_pid"; wait "$live_pid" 2>/dev/null; return 1; }
         assert_dir "$CS_SESSIONS_ROOT/receiver" "receiver survives" || { kill "$live_pid"; wait "$live_pid" 2>/dev/null; return 1; }
     done
     kill "$live_pid" 2>/dev/null; wait "$live_pid" 2>/dev/null
     return 0
+}
+
+# On a volume that ignores letter case, cs -rm ALPHA removes the session
+# alpha and names it as it is on disk. Where letter case tells names apart,
+# ALPHA is no session and alpha stays.
+test_remove_a_name_in_other_letter_case_names_the_session_on_disk() {
+    create_test_session alpha >/dev/null
+    local out rc=0 folds=""
+    [ ! -d "$CS_SESSIONS_ROOT/ALPHA" ] || folds=1
+    out=$("$CS_BIN" -rm ALPHA --force </dev/null 2>&1) || rc=$?
+    if [ -n "$folds" ]; then
+        assert_eq "0" "$rc" "the removal succeeds: $out" || return 1
+        assert_eq "Removed session: alpha" "$(printf '%s\n' "$out" | sed $'s/\033\\[[0-9;]*m//g')" "the message names alpha" || return 1
+        assert_not_exists "$CS_SESSIONS_ROOT/alpha" "alpha is removed" || return 1
+    else
+        assert_eq "1" "$rc" "the removal is refused: $out" || return 1
+        assert_output_contains "$out" "Session not found: ALPHA" "the refusal names ALPHA" || return 1
+        assert_dir "$CS_SESSIONS_ROOT/alpha" "alpha stays" || return 1
+    fi
 }
 
 # The same holds when the feature's directory spells its base in another case
@@ -1364,5 +1383,6 @@ run_test test_remove_reads_a_macos_mount_point_holding_type
 
 run_test test_remove_refuses_a_served_feature_session
 run_test test_remove_refuses_a_feature_session_served_under_the_at_name
+run_test test_remove_a_name_in_other_letter_case_names_the_session_on_disk
 
 report_results

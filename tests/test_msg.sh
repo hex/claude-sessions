@@ -2480,4 +2480,28 @@ test_mail_from_a_removed_session_files_no_copy_there() {
 
 run_test test_mail_from_a_removed_session_files_no_copy_there
 
+# On a volume that ignores letter case, RECEIVER finds the session receiver,
+# and either form of cs -msg addresses the mail to receiver, the name it has
+# on disk. Where letter case tells names apart, RECEIVER is no session.
+test_mail_to_a_name_in_other_letter_case_is_addressed_to_the_session_on_disk() {
+    local out rc form
+    for form in named global; do
+        rc=0
+        case "$form" in
+            named) out=$("$CS_BIN" RECEIVER -msg "hello" 2>&1) || rc=$? ;;
+            global) out=$("$CS_BIN" -msg RECEIVER "hello" 2>&1) || rc=$? ;;
+        esac
+        if [ -d "$CS_SESSIONS_ROOT/RECEIVER" ]; then
+            assert_eq "0" "$rc" "the $form send succeeds: $out" || return 1
+        else
+            assert_eq "1" "$rc" "the $form send is refused: $out" || return 1
+            assert_output_contains "$out" "No such session: RECEIVER" "the $form send names no session" || return 1
+        fi
+    done
+    [ -d "$CS_SESSIONS_ROOT/RECEIVER" ] || return 0
+    assert_eq "$(printf 'receiver\nreceiver')" "$(jq -r .to "$(MAILDIR)"/new/*.json)" "both records name receiver" || return 1
+}
+
+run_test test_mail_to_a_name_in_other_letter_case_is_addressed_to_the_session_on_disk
+
 report_results
