@@ -193,7 +193,7 @@ export const register: Register = (on, options) => {
   let ratioLogged = false
 
   on('session.start', async ($, e, next) => {
-    sessionsStarted++
+    const session = ++sessionsStarted
     terminalDrawsPixels = 'untried'
     sips = 'starting'
     mostColumns = DEFAULT_IMAGE_COLUMNS
@@ -214,11 +214,11 @@ export const register: Register = (on, options) => {
       temporaryDirectory = directory.endsWith('/') ? directory : `${directory}/`
       const cleaned = await $.process.run(['find', temporaryDirectory, '-maxdepth', '1', '-type', 'f', '-name', 'cs-images-tmp-*', '-mmin', '+60', '-delete'])
       if (cleaned.exitCode !== 0) await $.ui.log(`temp sweep exited ${cleaned.exitCode}: ${JSON.stringify(cleaned.stderr.trim())}`, { to: 'debug' })
-    } else {
+    } else if (session === sessionsStarted) {
       sips = 'absent'
     }
     await reading
-    if (present) {
+    if (present && session === sessionsStarted) {
       sips = 'ready'
       $.ui.invalidate('ui.render')
     }
