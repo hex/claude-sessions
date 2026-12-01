@@ -932,8 +932,9 @@ STUB
     assert_eq "-fsSL --connect-timeout 2 --max-time 4 https://github.com/hex/claude-sessions/releases/download/v2026.99.3/SHA256SUMS.sig -o /dev/null" \
         "$(cat "$bin/calls")" 'the one request is the signature, bounded' || return 1
     touch "$bin/signed"
-    out=$(HOME="$home" PATH="$bin:$PATH" CS_NO_UPDATE_CHECK='' CS_ASSUME_TTY=1 CLAUDE_CODE_BIN="$stub" "$CS_BIN" signed-session <<< "n" 2>&1) || { echo "$out"; return 1; }
+    out=$(HOME="$home" PATH="$bin:$PATH" CS_NO_UPDATE_CHECK='' CS_ASSUME_TTY=1 CLAUDE_CODE_BIN="$stub" "$CS_BIN" signed-session <<< $'n\ny' 2>&1) || { echo "$out"; return 1; }
     assert_output_contains "$out" 'cs 2026.99.3 is available (you have [0-9.]*). Update now? \[y/N\]' 'once signed, the launch asks' || return 1
+    assert_dir "$CS_SESSIONS_ROOT/signed-session/.cs" 'the session opens after the offer is declined' || return 1
 }
 
 # y, and the update lands: the same launch runs again on the new cs, with
