@@ -13,6 +13,10 @@ _claude_stub() {
     printf '%s\n' "$stub"
 }
 
+strip_ansi() {
+    sed $'s/\033\\[[0-9;]*m//g'
+}
+
 # Sessions as cs -list sees them: a directory under the root holding .cs/.
 _make_sessions() {  # name...
     local n
