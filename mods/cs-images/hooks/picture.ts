@@ -1,4 +1,4 @@
-// ABOUTME: Pure picture logic for the cs-images mod: finding image lines in a reply and sizing and packing cells.
+// ABOUTME: Pure picture logic for the cs-images mod: finding image lines in a reply, sizing and packing cells, file URLs.
 // ABOUTME: Holds no engine calls, so its rules are tested without a terminal or a file.
 
 declare global {
@@ -140,6 +140,13 @@ export function replyParts(text: string): ReplyPart[] {
   }
   flush()
   return parts
+}
+
+// Every byte but the slashes, letters, digits and -_.!~*'() is percent-encoded, so a terminal reads the whole path
+// as one link and nothing in it as the end of the escape sequence that carries it.
+export function fileUrlFor(path: string): string {
+  if (!path.startsWith('/')) throw new Error(`fileUrlFor needs an absolute path, got ${JSON.stringify(path)}`)
+  return `file://${path.split('/').map(encodeURIComponent).join('/')}`
 }
 
 export function hasImageLine(text: string): boolean {

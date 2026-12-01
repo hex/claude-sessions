@@ -1434,6 +1434,13 @@ block glyphs, with 8 by 8 samples per cell. A transient refusal such as
 `not mounted` asks again. A failed `png` conversion or a `png` over 2 MiB also
 uses blocks, without asking the terminal.
 
+Under each drawn picture, pixels or blocks, a dim `open image` line links to
+the picture's file. The link is a `file://` URL with every byte of the path
+percent-encoded except the slashes, letters, digits and `-_.!~*'()`. In
+iTerm2, Cmd-click it to open the file in its default app, which is Preview
+for `png` and `jpg`. A terminal that draws no hyperlinks prints the label, then
+the URL. A picture the mod cannot draw keeps its error line and gets no link.
+
 The `/config` row `cs-images.drawImages` is on by default; off, the image
 line stays text. `cs-images.cellHeightRatio`, 2 by default, sets the
 terminal cell's height divided by its width. Values outside the finite

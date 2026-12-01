@@ -1,8 +1,8 @@
-// ABOUTME: cs-images: where a reply has a line like ![alt](/absolute/path.png), draws the picture in the chat.
+// ABOUTME: cs-images: where a reply has a line like ![alt](/absolute/path.png), draws the picture in the chat with a link that opens its file.
 // ABOUTME: Tries real pixels once per session and falls back to best-fitting block glyphs, which also work under tmux -CC.
 import type { EngineInterface, Register } from 'claude-code'
 
-import { bestGlyphCells, cellHeightRatioFor, gridFor, hasImageLine, pixelAnswer, replyParts, SAMPLES_PER_CELL_SIDE, topDownRgbFromBmp } from './picture'
+import { bestGlyphCells, cellHeightRatioFor, fileUrlFor, gridFor, hasImageLine, pixelAnswer, replyParts, SAMPLES_PER_CELL_SIDE, topDownRgbFromBmp } from './picture'
 
 type Grid = { columns: number; rows: number; longestEdge: number }
 type Cells = { columns: number; rows: number; cells: string }
@@ -145,7 +145,8 @@ export const register: Register = (on, options) => {
       ratioLogged = true
       await $.ui.log(`cellHeightRatio ${String(requestedRatio)} is not a finite number from 1 to 5; using 2`, { to: 'debug' })
     }
-    const { Box, Text, Raster, Image } = $.ui.resolve(e)
+    const { Box, Text, Raster, Image, Link } = $.ui.resolve(e)
+    const openLink = (path: string, index: number) => <Text key={`open-image-${index}`} dimColor><Link href={fileUrlFor(path)} label="open image" /></Text>
     const room = Math.min(60, Math.max(8, (e.viewport?.columns ?? 80) - 6))
     const parts = replyParts(e.props.text)
     const firstText = parts.findIndex(part => part.kind === 'text')
@@ -163,13 +164,13 @@ export const register: Register = (on, options) => {
             terminalDrawsPixels = 'asking'
             askTerminal($, e.requestId, key, pixels.png, MOST_TERMINAL_ASKS)
           }
-          return <Image key={key} source={{ png: pixels.png }} columns={pixels.columns} rows={pixels.rows} alt={part.alt || ' '} />
+          return [<Image key={key} source={{ png: pixels.png }} columns={pixels.columns} rows={pixels.rows} alt={part.alt || ' '} />, openLink(part.path, index)]
         }
       }
       const picture = await settled(() => remembered(allCells, MOST_REMEMBERED, id, () => decodeCells($, part.path, room, cellHeightRatio)), next.signal)
       return typeof picture === 'string'
         ? <Text>cs-images cannot draw {part.line}: {picture}</Text>
-        : <Raster key={`picture-${index}`} columns={picture.columns} rows={picture.rows} cells={picture.cells} />
+        : [<Raster key={`picture-${index}`} columns={picture.columns} rows={picture.rows} cells={picture.cells} />, openLink(part.path, index)]
     }))
     return <Box flexDirection="column">{drawn}</Box>
   })
