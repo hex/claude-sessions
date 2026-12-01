@@ -156,11 +156,14 @@ _closest_session_names() {  # name
 # whether they meant to, after listing the closest existing names, so a
 # mistyped name does not become a session. Asks nobody else: a script, a
 # pipe, and a window cs opened for -spawn or --remote (<unattended> set, as
-# _cs_tmux_window marks one) create as they always have. No exits 0 having
-# created nothing.
+# _cs_tmux_window marks one) create as they always have. The answer is a
+# line, y or Y creating. An empty line is no answer and the question shows
+# again: the update offer before it (offer_update_at_launch) reads one key,
+# and the Enter a person presses after that key must not answer this one.
+# Any other answer, or input that ends, exits 0 having created nothing.
 _confirm_new_session() {  # name, unattended
     cs_interactive && [ -z "$2" ] || return 0
-    local close n
+    local close n answer=""
     close=$(_closest_session_names "$1")
     if [ -n "$close" ]; then
         printf "No session named '%s'. Closest existing sessions:\n" "$1" >&2
@@ -168,7 +171,12 @@ _confirm_new_session() {  # name, unattended
             printf '  %s\n' "$n" >&2
         done <<< "$close"
     fi
-    if ! cs_confirm "Create new session '$1'?"; then
+    while :; do
+        [ ! -t 0 ] || printf "Create new session '%s'? %b[y/n]%b %b›%b " "$1" "$DIM" "$NC" "$GOLD" "$NC" >&2
+        read -r answer || { answer=""; break; }
+        [ -z "$answer" ] || break
+    done
+    if [[ ! "$answer" =~ ^[Yy]$ ]]; then
         info "Session '$1' was not created."
         exit 0
     fi

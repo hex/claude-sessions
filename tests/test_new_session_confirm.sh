@@ -52,6 +52,17 @@ test_closest_sessions_take_a_longer_name_and_skip_non_sessions() {
     assert_not_exists "$CS_SESSIONS_ROOT/demo" "no session directory is created" || return 1
 }
 
+# An empty line is no answer, so the question waits for the next line; input
+# that ends with no answer creates nothing.
+test_input_ending_with_only_empty_lines_creates_nothing() {
+    local stub out rc=0
+    stub=$(_claude_stub)
+    out=$(printf '\n\n' | CS_ASSUME_TTY=1 CLAUDE_CODE_BIN="$stub" "$CS_BIN" alpa 2>&1) || rc=$?
+    assert_eq "0" "$rc" "no answer is not an error" || { echo "$out"; return 1; }
+    assert_eq "Session 'alpa' was not created." "$(printf '%s\n' "$out" | strip_ansi)" "one line saying nothing was created" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/alpa" "no session directory is created" || return 1
+}
+
 test_yes_creates_the_session_and_launches() {
     local stub out rc=0
     stub=$(_claude_stub)
@@ -78,6 +89,7 @@ test_without_a_terminal_cs_creates_without_asking() {
 
 run_test test_no_lists_the_closest_sessions_and_creates_nothing
 run_test test_closest_sessions_take_a_longer_name_and_skip_non_sessions
+run_test test_input_ending_with_only_empty_lines_creates_nothing
 run_test test_yes_creates_the_session_and_launches
 run_test test_without_a_terminal_cs_creates_without_asking
 

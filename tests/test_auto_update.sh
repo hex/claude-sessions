@@ -846,18 +846,21 @@ _signed_curl() {  # dir, version...
     printf '#!/bin/sh\ncase "$*" in\n%sesac\nexit 22\n' "$arms" > "$dir/curl"
     chmod +x "$dir/curl"
 }
-# Each launch below opens a new session, so after the keypress the update
-# offer reads, the next line answers the question before cs creates it.
+# Each launch below opens a new session, so after the key the update offer
+# reads, a line answers the question cs asks before it creates the session.
+# A person who presses Enter after the key leaves an empty line, which is no
+# answer to that question; one who does not leaves none.
 test_launch_offers_the_update_once_per_version_on_a_terminal() {
     local home stub bin out
     home=$(_launch_update_home offer)
     stub="$TEST_TMPDIR/offer-claude"; _env_stub "$stub"
     bin="$TEST_TMPDIR/offer-bin"; _signed_curl "$bin" 2026.99.3 2026.99.4
-    out=$(HOME="$home" PATH="$bin:$PATH" CS_NO_UPDATE_CHECK='' CS_ASSUME_TTY=1 CLAUDE_CODE_BIN="$stub" "$CS_BIN" offer-session <<< "ny" 2>&1) || { echo "$out"; return 1; }
+    out=$(HOME="$home" PATH="$bin:$PATH" CS_NO_UPDATE_CHECK='' CS_ASSUME_TTY=1 CLAUDE_CODE_BIN="$stub" "$CS_BIN" offer-session <<< $'n\ny' 2>&1) || { echo "$out"; return 1; }
     assert_output_contains "$out" 'cs 2026.99.3 is available (you have [0-9.]*). Update now? \[y/N\]' 'the launch asks before the session opens' || return 1
     assert_output_contains "$out" "UPDATE_AVAILABLE=2026.99.3" 'the session still learns the release' || return 1
     assert_output_contains "$out" "UPDATE_DECLINED=2026.99.3" 'and that it was declined' || return 1
     assert_eq "2026.99.3" "$(cat "$home/.cache/cs/update-declined")" 'the declined version is recorded' || return 1
+    assert_dir "$CS_SESSIONS_ROOT/offer-session/.cs" 'n and Enter at the offer, then y, creates the session' || return 1
     out=$(HOME="$home" PATH="$bin:$PATH" CS_NO_UPDATE_CHECK='' CS_ASSUME_TTY=1 CLAUDE_CODE_BIN="$stub" "$CS_BIN" offer-again <<< "y" 2>&1) || { echo "$out"; return 1; }
     assert_output_not_contains "$out" "Update now?" 'a declined version is not asked about again' || return 1
     assert_output_contains "$out" "UPDATE_DECLINED=2026.99.3" 'and the session is told it was declined' || return 1
@@ -867,6 +870,7 @@ test_launch_offers_the_update_once_per_version_on_a_terminal() {
     : > "$home/.cache/cs/update-notes-2026.99.4"; : > "$home/.cache/cs/update-notes-full-2026.99.4"
     out=$(HOME="$home" PATH="$bin:$PATH" CS_NO_UPDATE_CHECK='' CS_ASSUME_TTY=1 CLAUDE_CODE_BIN="$stub" "$CS_BIN" offer-newer <<< "ny" 2>&1) || { echo "$out"; return 1; }
     assert_output_contains "$out" "cs 2026.99.4 is available" 'a newer release is offered again' || return 1
+    assert_dir "$CS_SESSIONS_ROOT/offer-newer/.cs" 'n with no Enter at the offer, then y, creates the session' || return 1
 }
 
 # No terminal, no question: the banner line and the in-session pane carry it.
