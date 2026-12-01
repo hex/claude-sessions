@@ -33,10 +33,16 @@ let fileColumns: string | undefined
 let settingsInFlight: Promise<void> | undefined
 let settingsComplaint: string | undefined
 
-// One read at a time: a turn that starts while a read runs waits on that read rather than start
-// a second, so an older answer never lands after a newer one.
+// One read at a time: a turn that starts while a read runs shares that read rather than start
+// a second, so an older answer never lands after a newer one. A session start lets go of a read
+// from before it, and that read's end leaves the slot to whichever read holds it now.
 function readSettings($: EngineInterface): Promise<void> {
-  if (settingsInFlight === undefined) settingsInFlight = refreshColumns($).finally(() => { settingsInFlight = undefined })
+  if (settingsInFlight === undefined) {
+    const reading: Promise<void> = refreshColumns($).finally(() => {
+      if (settingsInFlight === reading) settingsInFlight = undefined
+    })
+    settingsInFlight = reading
+  }
   return settingsInFlight
 }
 
@@ -167,6 +173,7 @@ export const register: Register = (on, options) => {
     sipsAvailable = false
     mostColumns = DEFAULT_IMAGE_COLUMNS
     fileColumns = undefined
+    settingsInFlight = undefined
     settingsComplaint = undefined
     columnsComplaint = undefined
     const reading = readSettings($).catch(error => $.ui.log(`CS_IMAGE_COLUMNS unread, using ${mostColumns}: ${String(error)}`, { to: 'debug' }))

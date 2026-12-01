@@ -651,6 +651,37 @@ test('a turn that starts while cs is still answering waits on that read rather t
   await ui.unmount()
 })
 
+test('a new session reads CS_IMAGE_COLUMNS for itself while a read from before it still runs', async ($, on) => {
+  const options: WorldOptions = { columns: '30', porcelain: `${columnsRecord('40', 'session')}\n` }
+  const { w, clock } = pictureWorld(on, options)
+  const csRuns = () => w.runs.filter(argv => argv[0] === CS_BIN).length
+  on('turn.start', (_$, e) => ({ turnId: e.turnId }))
+  await startSession($, on)
+  let releaseEarlier = () => {}
+  options.settingsReady = new Promise<void>(resolve => { releaseEarlier = resolve })
+  await startTurn($, clock, 'turn-1')
+  expect(csRuns()).toBe(2)
+  delete options.settingsReady
+  options.porcelain = `${columnsRecord('50', 'session')}\n`
+  const starting = $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  expect(csRuns()).toBe(3)
+  await starting
+  let releaseLater = () => {}
+  options.settingsReady = new Promise<void>(resolve => { releaseLater = resolve })
+  await startTurn($, clock, 'turn-2')
+  expect(csRuns()).toBe(4)
+  releaseEarlier()
+  await clock.settle()
+  await startTurn($, clock, 'turn-3')
+  expect(csRuns()).toBe(4)
+  releaseLater()
+  await clock.settle()
+  const ui = await mountWide($, '/tmp/new-session-read.png')
+  expect((await ui.find({ type: 'Image' }))?.props.columns).toBe(50)
+  await ui.unmount()
+})
+
 test('a picture whose row cap moved with CS_IMAGE_COLUMNS decodes again at the same width', async ($, on) => {
   const options: WorldOptions = { columns: '80', width: 512, height: 1024 }
   const { clock } = pictureWorld(on, options)
