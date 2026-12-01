@@ -88,11 +88,15 @@ test_close_names_allow_one_edit_under_five_characters_and_two_from_five() {
         "$(_declined_output ab)" "two characters: only abc, one edit away; abcdef starts with ab, which is too short to count" || return 1
 }
 
-# Letter case is no edit: ALPHA is two edits from aplha, as alpha is.
+# Letter case is no edit, on either side: ALPHA is two edits from aplha, as
+# alpha is, and the session ALPS is one edit from alpa, as alps is.
 test_close_names_ignore_letter_case() {
     _make_sessions aplha
     assert_eq "$(printf '%s\n' "No session named 'ALPHA'. Closest existing sessions:" '  aplha' "Session 'ALPHA' was not created.")" \
         "$(_declined_output ALPHA)" "aplha is listed for ALPHA" || return 1
+    _make_sessions ALPS
+    assert_eq "$(printf '%s\n' "No session named 'alpa'. Closest existing sessions:" '  ALPS' "Session 'alpa' was not created.")" \
+        "$(_declined_output alpa)" "ALPS is listed for alpa" || return 1
 }
 
 # A typed name that starts with an existing one is close however far apart
