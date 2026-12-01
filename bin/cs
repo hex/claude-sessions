@@ -17491,16 +17491,13 @@ _closest_session_names() {  # name
 # mistyped name does not become a session. Asks nobody else: a script and
 # a pipe create as they always have, and so do a window cs opened for -spawn
 # or --remote (_cs_tmux_window marks one) and a name the picker asked about
-# already, for which main sets <no_question>. Nor is a name cs -spawn staged
-# a seed for asked about: that name is no typo, and the launch asks the
-# person before it takes the seed. The answer is a
+# already, for which main sets <no_question>. The answer is a
 # line, y or Y creating. An empty line is no answer and the question shows
 # again: the update offer before it (offer_update_at_launch) reads one key,
 # and the Enter a person presses after that key must not answer this one.
 # Any other answer, or input that ends, exits 0 having created nothing.
 _confirm_new_session() {  # name, no_question
     cs_interactive && [ -z "$2" ] || return 0
-    [ ! -f "$SESSIONS_ROOT/.spawn/$1.seed" ] || return 0
     local close n answer=""
     close=$(_closest_session_names "$1")
     if [ -n "$close" ]; then
@@ -22015,7 +22012,11 @@ main() {
             _queue_convert_legacy "$session_dir/.cs/local"
         fi
     elif [ ! -d "$session_dir" ]; then
-        _confirm_new_session "$session_name" "$no_create_question"
+        # A name cs -spawn staged a seed for is no typo, and the launch asks
+        # the person before it takes the seed. --remote leaves the seed
+        # staged and asks nothing about it, so the name is asked about.
+        [ -z "$remote_flag" ] && [ -f "$SESSIONS_ROOT/.spawn/$session_name.seed" ] \
+            || _confirm_new_session "$session_name" "$no_create_question"
         is_new="true"
         create_session_structure "$session_dir"
         # cs created this directory, so its mode is cs's to set. The adopt path
