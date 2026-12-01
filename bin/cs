@@ -21674,8 +21674,10 @@ main() {
     # for the launch and every verb below.
     local wt_base="" wt_task=""
     if cs_split_worktree_name "$session_name"; then
+        # The base from its own entry: a feature's directory can spell its
+        # base in another case than the base's directory does.
+        wt_base=$(_on_disk_session_name "$CS_WT_BASE")
         session_name=$(_on_disk_session_name "$session_name")
-        wt_base="${session_name%%@*}"
         wt_task="${session_name#*@}"
     else
         validate_session_name "$session_name"
