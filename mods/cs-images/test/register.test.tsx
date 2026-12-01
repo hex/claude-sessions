@@ -130,9 +130,10 @@ function pictureWorld(on: On, options: { sips?: 'nonzero' | 'throws'; png?: 'fai
   on('process.run', async (_$, e) => {
     w.runs.push([...e.argv])
     if (e.argv[0] === CS_BIN) {
+      const { porcelain, cs } = options
       await options.settingsReady
-      if (options.cs !== undefined && 'throws' in options.cs) throw new Error(options.cs.throws)
-      return { value: { exitCode: options.cs?.exitCode ?? 0, stdout: options.cs === undefined ? options.porcelain ?? '' : '', stderr: options.cs?.stderr ?? '', isStdoutTruncated: false, isStderrTruncated: false } }
+      if (cs !== undefined && 'throws' in cs) throw new Error(cs.throws)
+      return { value: { exitCode: cs?.exitCode ?? 0, stdout: cs === undefined ? porcelain ?? '' : '', stderr: cs?.stderr ?? '', isStdoutTruncated: false, isStderrTruncated: false } }
     }
     if (e.argv[0] === 'find' && options.sweep !== undefined) return { value: { ...options.sweep, stdout: '', isStdoutTruncated: false, isStderrTruncated: false } }
     if (e.argv.includes('--version')) {
@@ -651,7 +652,7 @@ test('a turn that starts while cs is still answering waits on that read rather t
   await ui.unmount()
 })
 
-test('a new session reads CS_IMAGE_COLUMNS for itself while a read from before it still runs', async ($, on) => {
+test('a new session reads CS_IMAGE_COLUMNS for itself and drops the answer to a read from before it', async ($, on) => {
   const options: WorldOptions = { columns: '30', porcelain: `${columnsRecord('40', 'session')}\n` }
   const { w, clock } = pictureWorld(on, options)
   const csRuns = () => w.runs.filter(argv => argv[0] === CS_BIN).length
@@ -669,16 +670,18 @@ test('a new session reads CS_IMAGE_COLUMNS for itself while a read from before i
   await starting
   let releaseLater = () => {}
   options.settingsReady = new Promise<void>(resolve => { releaseLater = resolve })
+  options.porcelain = `${columnsRecord('60', 'session')}\n`
   await startTurn($, clock, 'turn-2')
   expect(csRuns()).toBe(4)
   releaseEarlier()
   await clock.settle()
+  const ui = await mountWide($, '/tmp/new-session-read.png')
+  expect((await ui.find({ type: 'Image' }))?.props.columns).toBe(50)
   await startTurn($, clock, 'turn-3')
   expect(csRuns()).toBe(4)
   releaseLater()
   await clock.settle()
-  const ui = await mountWide($, '/tmp/new-session-read.png')
-  expect((await ui.find({ type: 'Image' }))?.props.columns).toBe(50)
+  expect((await ui.find({ type: 'Image' }))?.props.columns).toBe(60)
   await ui.unmount()
 })
 
