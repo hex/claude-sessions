@@ -2,17 +2,17 @@
 // ABOUTME: Tries real pixels once per session and falls back to best-fitting block glyphs, which also work under tmux -CC.
 import type { EngineInterface, Register } from 'claude-code'
 
-import { bestGlyphCells, cellHeightRatioFor, fileUrlFor, gridFor, hasImageLine, pixelAnswer, replyParts, SAMPLES_PER_CELL_SIDE, topDownRgbFromBmp } from './picture'
+import { bestGlyphCells, cellHeightRatioFor, DEFAULT_IMAGE_COLUMNS, fileUrlFor, gridFor, hasImageLine, imageColumnsFor, longestPngEdgeFor, pixelAnswer, replyParts, SAMPLES_PER_CELL_SIDE, topDownRgbFromBmp } from './picture'
 
 type Grid = { columns: number; rows: number; longestEdge: number }
 type Cells = { columns: number; rows: number; cells: string }
 type Pixels = { columns: number; rows: number; png: string }
 
 const SIPS_TIMEOUT_MS = 8000
+const SETTINGS_TIMEOUT_MS = 8000
 const MOST_REMEMBERED = 64
 const MOST_PIXELS_REMEMBERED = 16
 const MOST_DECODE_ATTEMPTS = 3
-const LONGEST_PNG_EDGE = 800
 const MOST_PNG_BYTES = 2 * 1024 * 1024
 const ASK_TERMINAL_AFTER_MS = 100
 const MOST_TERMINAL_ASKS = 20
@@ -24,13 +24,43 @@ const allPixels = new Map<string, Promise<Pixels | string>>()
 let terminalDrawsPixels: 'untried' | 'asking' | 'yes' | 'no' = 'untried'
 let sipsAvailable = false
 let temporaryDirectory = '/tmp/'
+let mostColumns = DEFAULT_IMAGE_COLUMNS
+let columnsComplaint: string | undefined
 
-async function gridOf($: EngineInterface, path: string, room: number, cellHeightRatio: number): Promise<Grid | string> {
+// A settings file's value for CS_IMAGE_COLUMNS as cs reports it in `cs -config list --porcelain`
+// (twelve tab-separated fields, the value ninth and its source tenth), through the launch's
+// CS_BIN; undefined without CS_BIN, when no file sets it, or when cs cannot answer.
+async function settingsFileColumns($: EngineInterface): Promise<string | undefined> {
+  const bin = await $.env.get("CS_BIN")
+  if (!bin) return undefined
+  const listed = await $.process.run([bin, '-config', 'list', '--porcelain'], { timeoutMs: SETTINGS_TIMEOUT_MS })
+  if (listed.exitCode !== 0) {
+    await $.ui.log(`cs -config list exited ${listed.exitCode}: ${JSON.stringify(listed.stderr.trim())}`, { to: 'debug' })
+    return undefined
+  }
+  for (const line of listed.stdout.split('\n')) {
+    const fields = line.split('\t')
+    if (fields[0] !== 'CS_IMAGE_COLUMNS' || fields.length !== 12) continue
+    return (fields[9] === 'session' || fields[9] === 'machine') && fields[8] !== '-' ? fields[8] : undefined
+  }
+  return undefined
+}
+
+// CS_IMAGE_COLUMNS as the cs mod reads its own settings: a settings file's value first, then
+// the environment's. A value out of range draws at the default and is logged once per value.
+async function readImageColumns($: EngineInterface): Promise<number> {
+  const { columns, problem } = imageColumnsFor(await settingsFileColumns($) ?? await $.env.get("CS_IMAGE_COLUMNS"))
+  if (problem !== undefined && problem !== columnsComplaint) await $.ui.log(problem, { to: 'debug' })
+  columnsComplaint = problem
+  return columns
+}
+
+async function gridOf($: EngineInterface, path: string, room: number, cellHeightRatio: number, most: number): Promise<Grid | string> {
   const size = await $.process.run(['sips', '-g', 'pixelWidth', '-g', 'pixelHeight', path], { timeoutMs: SIPS_TIMEOUT_MS })
   const pixelWidth = Number(/pixelWidth: (\d+)/.exec(size.stdout)?.[1])
   const pixelHeight = Number(/pixelHeight: (\d+)/.exec(size.stdout)?.[1])
   if (size.exitCode !== 0 || !(pixelWidth > 0) || !(pixelHeight > 0)) return `sips cannot read it: ${size.stderr.trim() || size.stdout.trim()}`
-  return { ...gridFor(pixelWidth, pixelHeight, room, cellHeightRatio), longestEdge: Math.max(pixelWidth, pixelHeight) }
+  return { ...gridFor(pixelWidth, pixelHeight, room, cellHeightRatio, most), longestEdge: Math.max(pixelWidth, pixelHeight) }
 }
 
 async function converted<T>($: EngineInterface, path: string, format: 'bmp' | 'png', resize: string[], use: (out: string) => Promise<T>): Promise<T | { failure: string }> {
@@ -44,9 +74,9 @@ async function converted<T>($: EngineInterface, path: string, format: 'bmp' | 'p
   }
 }
 
-async function decodeCells($: EngineInterface, path: string, room: number, cellHeightRatio: number): Promise<Cells | string> {
+async function decodeCells($: EngineInterface, path: string, room: number, cellHeightRatio: number, most: number): Promise<Cells | string> {
   const picture = await converted($, path, 'bmp', [], async upright => {
-    const grid = await gridOf($, upright, room, cellHeightRatio)
+    const grid = await gridOf($, upright, room, cellHeightRatio, most)
     if (typeof grid === 'string') return grid
     const { columns, rows } = grid
     return converted($, upright, 'bmp', ['-z', String(rows * SAMPLES_PER_CELL_SIDE), String(columns * SAMPLES_PER_CELL_SIDE)], async out => {
@@ -58,11 +88,12 @@ async function decodeCells($: EngineInterface, path: string, room: number, cellH
   return typeof picture === 'string' ? picture : 'failure' in picture ? picture.failure : picture
 }
 
-async function decodePixels($: EngineInterface, path: string, room: number, cellHeightRatio: number): Promise<Pixels | string> {
+async function decodePixels($: EngineInterface, path: string, room: number, cellHeightRatio: number, most: number): Promise<Pixels | string> {
+  const longestPngEdge = longestPngEdgeFor(most)
   const picture = await converted($, path, 'bmp', [], async upright => {
-    const grid = await gridOf($, upright, room, cellHeightRatio)
+    const grid = await gridOf($, upright, room, cellHeightRatio, most)
     if (typeof grid === 'string') return grid
-    return converted($, upright, 'png', grid.longestEdge > LONGEST_PNG_EDGE ? ['-Z', String(LONGEST_PNG_EDGE)] : [], async out => {
+    return converted($, upright, 'png', grid.longestEdge > longestPngEdge ? ['-Z', String(longestPngEdge)] : [], async out => {
       const { base64: png } = await $.fs.read(out, { as: 'bytes' })
       if ((png.length * 3) / 4 > MOST_PNG_BYTES) return 'the picture is too large to send as pixels'
       return { columns: grid.columns, rows: grid.rows, png }
@@ -122,6 +153,13 @@ export const register: Register = (on, options) => {
   on('session.start', async ($, e, next) => {
     terminalDrawsPixels = 'untried'
     sipsAvailable = false
+    columnsComplaint = undefined
+    try {
+      mostColumns = await readImageColumns($)
+    } catch (error) {
+      mostColumns = DEFAULT_IMAGE_COLUMNS
+      await $.ui.log(`CS_IMAGE_COLUMNS unread, using ${DEFAULT_IMAGE_COLUMNS}: ${String(error)}`, { to: 'debug' })
+    }
     let present = false
     try {
       present = (await $.process.run(['sips', '--version'], { timeoutMs: SIPS_TIMEOUT_MS })).exitCode === 0
@@ -139,6 +177,19 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
+  // A main-loop turn rereads the setting, so a change in /cs applies by the next prompt; a
+  // picture whose cap moved is drawn again.
+  on('turn.start', async ($, e, next) => {
+    if (e.agentId === undefined) {
+      void readImageColumns($).then(columns => {
+        if (columns === mostColumns) return
+        mostColumns = columns
+        $.ui.invalidate('ui.render')
+      }, error => $.ui.log(`CS_IMAGE_COLUMNS unread: ${String(error)}`, { to: 'debug' }))
+    }
+    return next(e)
+  })
+
   on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
     if (!sipsAvailable || e.surface !== 'terminal' || !hasImageLine(e.props.text)) return next(e)
     if (requestedRatio !== cellHeightRatio && !ratioLogged) {
@@ -147,7 +198,8 @@ export const register: Register = (on, options) => {
     }
     const { Box, Text, Raster, Image, Link } = $.ui.resolve(e)
     const openLink = (path: string, index: number) => <Text key={`open-image-${index}`} dimColor><Link href={fileUrlFor(path)} label="open image" /></Text>
-    const room = Math.min(60, Math.max(8, (e.viewport?.columns ?? 80) - 6))
+    const most = mostColumns
+    const room = Math.min(most, Math.max(8, (e.viewport?.columns ?? 80) - 6))
     const parts = replyParts(e.props.text)
     const firstText = parts.findIndex(part => part.kind === 'text')
     const drawn = await Promise.all(parts.map(async (part, index) => {
@@ -155,9 +207,9 @@ export const register: Register = (on, options) => {
         return next({ ...e, props: { ...e.props, text: part.body, isFirstOfReply: e.props.isFirstOfReply && index === firstText } })
       }
       const changedAt = await $.fs.stat(part.path).then(stat => stat?.mtimeMs ?? 0, () => 0)
-      const id = `${part.path}@${room}@${changedAt}@${cellHeightRatio}`
+      const id = `${part.path}@${room}@${most}@${changedAt}@${cellHeightRatio}`
       if (terminalDrawsPixels !== 'no') {
-        const pixels = await settled(() => remembered(allPixels, MOST_PIXELS_REMEMBERED, id, () => decodePixels($, part.path, room, cellHeightRatio)), next.signal)
+        const pixels = await settled(() => remembered(allPixels, MOST_PIXELS_REMEMBERED, id, () => decodePixels($, part.path, room, cellHeightRatio, most)), next.signal)
         if (typeof pixels !== 'string') {
           const key = `picture-${index}`
           if (terminalDrawsPixels === 'untried') {
@@ -167,7 +219,7 @@ export const register: Register = (on, options) => {
           return [<Image key={key} source={{ png: pixels.png }} columns={pixels.columns} rows={pixels.rows} alt={part.alt || ' '} />, openLink(part.path, index)]
         }
       }
-      const picture = await settled(() => remembered(allCells, MOST_REMEMBERED, id, () => decodeCells($, part.path, room, cellHeightRatio)), next.signal)
+      const picture = await settled(() => remembered(allCells, MOST_REMEMBERED, id, () => decodeCells($, part.path, room, cellHeightRatio, most)), next.signal)
       return typeof picture === 'string'
         ? <Text>cs-images cannot draw {part.line}: {picture}</Text>
         : [<Raster key={`picture-${index}`} columns={picture.columns} rows={picture.rows} cells={picture.cells} />, openLink(part.path, index)]

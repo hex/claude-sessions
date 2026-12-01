@@ -181,14 +181,36 @@ export function cellHeightRatioFor(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 1 && value <= 5 ? value : 2
 }
 
+// The most columns a picture takes, CS_IMAGE_COLUMNS. At 180, the cells path's 8 samples a
+// cell side, over 180 columns and 90 rows, read at 4 bytes a sample, stay under the engine's
+// 4 MiB file read.
+export const DEFAULT_IMAGE_COLUMNS = 80
+const FEWEST_IMAGE_COLUMNS = 8
+const MOST_IMAGE_COLUMNS = 180
+
+export function imageColumnsFor(raw: string | undefined): { columns: number; problem: string | undefined } {
+  const value = raw?.trim() ?? ''
+  if (value === '') return { columns: DEFAULT_IMAGE_COLUMNS, problem: undefined }
+  const columns = Number(value)
+  if (/^\d+$/.test(value) && columns >= FEWEST_IMAGE_COLUMNS && columns <= MOST_IMAGE_COLUMNS) return { columns, problem: undefined }
+  return {
+    columns: DEFAULT_IMAGE_COLUMNS,
+    problem: `CS_IMAGE_COLUMNS is a whole number from ${FEWEST_IMAGE_COLUMNS} to ${MOST_IMAGE_COLUMNS}; got ${value}; using ${DEFAULT_IMAGE_COLUMNS}`,
+  }
+}
+
+// A pixel picture gets 800 pixels on its longest edge per 60 columns.
+export function longestPngEdgeFor(mostColumns: number): number {
+  return Math.round((800 * mostColumns) / 60)
+}
+
 // A terminal cell is not square, and nothing reports its shape to a mod. The
 // configured ratio of its height to its width determines the picture's proportions.
-const MOST_COLUMNS = 60
-const MOST_ROWS = 30
-
-export function gridFor(pixelWidth: number, pixelHeight: number, room: number, cellHeightRatio: number): { columns: number; rows: number } {
-  const columns = Math.min(MOST_COLUMNS, room)
+// The most rows are half the most columns, rounded down.
+export function gridFor(pixelWidth: number, pixelHeight: number, room: number, cellHeightRatio: number, mostColumns: number): { columns: number; rows: number } {
+  const mostRows = Math.floor(mostColumns / 2)
+  const columns = Math.min(mostColumns, room)
   const rows = Math.max(1, Math.round((columns * pixelHeight) / pixelWidth / cellHeightRatio))
-  if (rows <= MOST_ROWS) return { columns, rows }
-  return { columns: Math.max(1, Math.round((MOST_ROWS * cellHeightRatio * pixelWidth) / pixelHeight)), rows: MOST_ROWS }
+  if (rows <= mostRows) return { columns, rows }
+  return { columns: Math.max(1, Math.round((mostRows * cellHeightRatio * pixelWidth) / pixelHeight)), rows: mostRows }
 }

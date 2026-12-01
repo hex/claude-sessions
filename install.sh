@@ -1530,13 +1530,13 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "c99b686df03d5164f60b83f4e61119b06d68cecb0fa90a7ab8ee32834b42f1d1  bin/cs"
+    "b1aadd9b9735c8f595964cc9f14f1630573713bac02c098384845df4b4618847  bin/cs"
     "b32d0e75fbb6f077e4a90ae157f973bedb90f74ce587a35065f00b65ed95743f  bin/cs-secrets"
-    "562de103e5accb7962a26af776095af78a1c430ae0434bc5f2e39c91b44e9282  bin/cs-statusline"
+    "884599cd1e2fdc30139593c44b52de94a23667b950f8c36404f75896eb753c78  bin/cs-statusline"
     "324691a50519294a125520ee96e279bb02a08b1a4c2e4804cf9347c617521044  bin/cs-subagent-statusline"
     "12d9604997a1b72088df338d259fbb475c13c3bedb0b611d91d50ebbab2914c5  hooks/cs-resolve.sh"
-    "dc1803222d8a79b6e57d02a2d4525e08c0f2bf318673e074734f1633524f76f8  hooks/cs-shared.sh"
-    "9c8f81371bbc535a0897c01f428035e374e5471a4211947a21497c941cdc1db4  hooks/cs-config.sh"
+    "6a449814a609f92d2f86ba827958bf7674ef56b98515acc0d0cca11cb08838ce  hooks/cs-shared.sh"
+    "1e4b1c24107225f1e25c0ea69f1f6cbccb80f655ec27f6b823d06f3b5d302fdd  hooks/cs-config.sh"
     "50d63ce0995e68fddd8503700c15f9585d11938c9cd3872a883146de7707c765  hooks/cs-iterm-tab.py"
     "21988bf58bb6fea15c6435445f4abc3a38f4c4a9a7db78c4ff4797650709ba3f  hooks/memory-index-guard.sh"
     "0202455687b8c8a584cfc1ecf0439de03e8f70fcb0062e479484fdfeb4b83147  hooks/prompt-rewriter.sh"
@@ -1584,8 +1584,8 @@ CS_PAYLOAD_SHA256=(
     "c591644117d9a870c4631ecb40c7fc47f7cbab7b74849feb07b318784ba85367  mods/cs-mermaid/skills/show-me/SKILL.md"
     "92e19eac45e426f101b07cdb0c2f2e1facd9f2581400e48c0be4e3052744a565  mods/cs-images/.claude-plugin/plugin.json"
     "529fd7aa9b22d012870c0a106899b65f6a37eac022c7ffb77898042038e03167  mods/cs-images/hooks/hooks.json"
-    "94cbedfdf4084725558c8217a1a4ad4f58f2683d6de9d90133214b14b8af88e4  mods/cs-images/hooks/picture.ts"
-    "56851c83ab2bcf87b5e93a74056d79ff49c5427d6da5c2bfa8e7bbee87069de2  mods/cs-images/hooks/register.tsx"
+    "4179900133676cfc1d33b91957fdb1d6a00663a6e85a16dc28a5c6805cf5aeb3  mods/cs-images/hooks/picture.ts"
+    "98bad7a6afb9f60340099bd1950b354552c84fa8b3404bc826eb269bf19aaa56  mods/cs-images/hooks/register.tsx"
     "f99cc1fbfb7f3eca9391678ad3ac1aae05196be4db6f08d9b3fda00ab1fc89ab  mods/cs-images/skills/show-image/SKILL.md"
     "8aaadea0975e0ccbeadb995515245a9b3a2651f84626c9ba6806a57da3b5ac53  mods/cs-panel/.claude-plugin/plugin.json"
     "529fd7aa9b22d012870c0a106899b65f6a37eac022c7ffb77898042038e03167  mods/cs-panel/hooks/hooks.json"

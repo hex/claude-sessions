@@ -1446,8 +1446,24 @@ line stays text. `cs-images.cellHeightRatio`, 2 by default, sets the
 terminal cell's height divided by its width. Values outside the finite
 range 1 to 5 use 2 and produce one debug line naming the value. Nothing
 reports a terminal's cell shape to a mod. A line height of 1.5 needs a
-ratio of 3. The picture fits within 60 columns and 30 rows, keeping its
-proportions at that ratio.
+ratio of 3.
+
+The cs setting `CS_IMAGE_COLUMNS`, 80 by default, sets the most columns a
+picture takes. `/cs` lists it in its `Terminal` group as `Picture width
+(columns)`. A picture takes at most that many columns and at most the
+terminal's width less 6, though never fewer than 8. It takes at most half
+the setting in rows, rounded down, and keeps its proportions at the cell
+ratio. A pixel picture's longest edge is at most 800 pixels for each 60
+columns of the setting, rounded, so 1067 pixels at 80. A `png` over 2 MiB
+still draws as blocks. The mod takes a whole number from 8 to 180. At 180
+columns the samples of the block path still fit the engine's 4 MiB file read.
+Any other value draws at 80 and writes one debug line naming the value.
+`cs -config set` takes any whole number of 1 to 3 digits, so `/cs` can show
+a value the mod draws at 80. The mod reads the setting the way the cs mod
+reads its own. A settings file's value comes first, from `cs -config list
+--porcelain` through the launch's `CS_BIN`, then the environment. It reads it
+at `session.start` and as each main-loop turn starts, and draws a picture
+again when the cap moved, so a change applies by your next prompt.
 
 At `session.start`, the mod checks `sips --version` once. If it throws or
 exits nonzero, image lines stay text. With `sips` present, startup removes
@@ -1459,7 +1475,7 @@ process argv, with no shell, and writes its temporary files in that same
 directory. An unscaled bitmap normalizes photo orientation. `sips` queries
 its displayed size before either drawing path resizes it. The mod reads
 only resized bytes, within the engine's 4 MiB file-read limit.
-The mod caches decoded pictures by path, drawing width capped at 60 columns,
+The mod caches decoded pictures by path, drawing width, column cap,
 modification time and cell ratio. A successful startup probe invalidates
 rendering so an image line drawn before the probe completes gets another try.
 

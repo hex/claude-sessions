@@ -545,6 +545,7 @@ stays with its session.
 | `CS_NO_ITERM2` | `1` (on) or `0` (off) | off | the tab title, the bell bounce and the status line's iTerm reads: now; the launch's iTerm tmux path: at the next launch |
 | `CS_NERD_FONTS` | `1` (on) or `0` (off) | off | at the next cs command |
 | `CS_FILTER_CHAT` | `1` (on) or `0` (off) | off | `/filter-chat` and its key: now. Here or in a shell: the next launch |
+| `CS_IMAGE_COLUMNS` | a whole number of 1 to 3 digits; the images mod draws 8 to 180 | 80 | by your next prompt |
 | `CS_NO_TASK_TOOLS` | `1` (on) or `0` (off) | off | at the next launch |
 | `CS_NO_UPDATE_CHECK` | `1` (on) or `0` (off) | off | at the next launch |
 | `CS_NO_FUNCTION_HOOKS` | `1` (on) or `0` (off) | off | at the next launch; on, no mod loads, the cs panel included |
@@ -705,6 +706,12 @@ terminal cell's height divided by its width, 2 by default. It accepts finite
 numbers from 1 to 5. Any other value uses 2 and writes one debug line naming
 the value. Nothing reports a terminal's cell shape to a mod. A line height
 of 1.5 needs a ratio of 3.
+
+The cs setting `CS_IMAGE_COLUMNS`, in the `Terminal` group of `/cs`, sets the
+most columns a picture takes, 80 by default. A picture takes at most half
+that many rows, and its pixel size scales with it. The mod draws a whole
+number from 8 to 180 and draws any other value at 80. A change applies by
+your next prompt.
 
 Real pixels work in kitty and Ghostty, or iTerm2 3.5 and later. Inside tmux,
 every terminal needs tmux 3.3 or later with `allow-passthrough` and
