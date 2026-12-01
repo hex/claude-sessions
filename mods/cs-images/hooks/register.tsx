@@ -188,10 +188,10 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
-  // A main-loop turn rereads the setting, so a change in /cs applies by the next prompt; a
-  // picture whose cap moved is drawn again.
+  // A main-loop turn rereads the setting while the mod can draw, so a change in /cs applies by
+  // the next prompt; a picture whose cap moved is drawn again.
   on('turn.start', async ($, e, next) => {
-    if (e.agentId === undefined) {
+    if (e.agentId === undefined && sipsAvailable) {
       const drawnAt = mostColumns
       void readSettings($).then(() => {
         if (mostColumns !== drawnAt) $.ui.invalidate('ui.render')

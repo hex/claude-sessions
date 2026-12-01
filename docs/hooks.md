@@ -1466,8 +1466,8 @@ your shell draws at 80 and writes one debug line naming the value. The mod
 follows cs's precedence, as the cs mod does for its own settings: an export
 in the shell that launched cs, then the session's settings file, then this
 machine's, then the default. At `session.start`, beside the `sips` probe,
-and as each main-loop turn starts, it runs `cs -config list --porcelain`
-through the launch's `CS_BIN`. A value cs reports from a settings file
+it runs `cs -config list --porcelain` through the launch's `CS_BIN`, and
+again as each main-loop turn starts while `sips` is present. A value cs reports from a settings file
 applies; for any other source the mod reads the environment. Startup waits
 for that read, at most 8 seconds, before it draws. One read runs at a time,
 and a turn that starts during one waits for it. A read that fails keeps the

@@ -256,14 +256,17 @@ for (const ratio of [0, 9]) {
 }
 
 for (const availability of ['nonzero', 'throws'] as const) {
-  test(`an unavailable sips (${availability}) leaves image lines as text`, async ($, on) => {
-    const { w } = pictureWorld(on, { sips: availability })
+  test(`an unavailable sips (${availability}) leaves image lines as text and turns that do not read CS_IMAGE_COLUMNS`, async ($, on) => {
+    const { w, clock } = pictureWorld(on, { sips: availability, porcelain: `${columnsRecord('40', 'session')}\n` })
     engineReply(on)
+    on('turn.start', (_$, e) => ({ turnId: e.turnId }))
     await startSession($, on)
     const ui = await mountPicture($, `/tmp/absent-${availability}.png`)
     expect((await ui.find({ type: 'Text' }))?.text).toBe(`![owl](/tmp/absent-${availability}.png)`)
     await ui.redraw()
-    expect(w.runs).toEqual([['sips', '--version']])
+    await startTurn($, clock, 'turn-1')
+    await startTurn($, clock, 'turn-2')
+    expect(w.runs.map(argv => argv.join(' ')).sort()).toEqual([`${CS_BIN} -config list --porcelain`, 'sips --version'])
     await ui.unmount()
   })
 }
