@@ -177,7 +177,7 @@ _confirm_new_session() {  # name, unattended
         [ -z "$answer" ] || break
     done
     if [[ ! "$answer" =~ ^[Yy]$ ]]; then
-        info "Session '$1' was not created."
+        info "Session '$1' was not created." >&2
         exit 0
     fi
 }

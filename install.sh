@@ -1530,7 +1530,7 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "501600e5b075cf2996cbd85efe2596abbd2ae51fd03099adcf04f48ba867a6fa  bin/cs"
+    "fc24dfa62d15a2763137f416bdcbb0d6082c8fc50a7f4fc9eeeed7023461dd36  bin/cs"
     "b32d0e75fbb6f077e4a90ae157f973bedb90f74ce587a35065f00b65ed95743f  bin/cs-secrets"
     "562de103e5accb7962a26af776095af78a1c430ae0434bc5f2e39c91b44e9282  bin/cs-statusline"
     "324691a50519294a125520ee96e279bb02a08b1a4c2e4804cf9347c617521044  bin/cs-subagent-statusline"
