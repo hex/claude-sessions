@@ -261,8 +261,8 @@ test('prose before and after a picture stays in display order', async ($, on) =>
   engineReply(on)
   await startSession($, on)
   const ui = await $.ui.mount({ plugin: 'cs-images', component: 'AssistantMessage', surface: 'terminal', viewport: { columns: 14, rows: 40 }, props: { text: 'Before.\n![owl](/tmp/prose-order.png)\nAfter.', isFirstOfReply: true } })
-  const leaves = (await ui.findAll({})).filter(node => node.type === 'Text' || node.type === 'Image')
-  expect(leaves.map(node => node.type === 'Image' ? 'picture' : node.text)).toEqual(['Before.', 'picture', 'After.'])
+  const leaves = (await ui.findAll({})).filter(node => (node.type === 'Text' && node.key === undefined) || node.type === 'Image' || node.type === 'Link')
+  expect(leaves.map(node => node.type === 'Image' ? 'picture' : node.type === 'Link' ? 'link' : node.text)).toEqual(['Before.', 'picture', 'link', 'After.'])
   await ui.unmount()
 })
 
