@@ -538,6 +538,12 @@ main() {
     fi
 
     local session_dir="$SESSIONS_ROOT/$session_name"
+    # An adopted session is a link into its project. A link whose project is
+    # gone opens nothing, and creating a session under its name would fail
+    # on the link.
+    if [ -L "$session_dir" ] && [ ! -e "$session_dir" ]; then
+        error "Session '$session_name' links to $(readlink "$session_dir"), which does not exist. Restore the project there, or remove the link: rm $session_dir"
+    fi
     # -finish lands a feature in a session that exists: refused here, before
     # any question, rather than after creating the session.
     if [ -n "$merge_feature" ] && [ ! -d "$session_dir" ]; then
