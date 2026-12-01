@@ -17487,13 +17487,16 @@ _closest_session_names() {  # name
 # mistyped name does not become a session. Asks nobody else: a script and
 # a pipe create as they always have, and so do a window cs opened for -spawn
 # or --remote (_cs_tmux_window marks one) and a name the picker asked about
-# already, for which main sets <no_question>. The answer is a
+# already, for which main sets <no_question>. Nor is a name cs -spawn staged
+# a seed for asked about: that name is no typo, and the launch asks the
+# person before it takes the seed. The answer is a
 # line, y or Y creating. An empty line is no answer and the question shows
 # again: the update offer before it (offer_update_at_launch) reads one key,
 # and the Enter a person presses after that key must not answer this one.
 # Any other answer, or input that ends, exits 0 having created nothing.
 _confirm_new_session() {  # name, no_question
     cs_interactive && [ -z "$2" ] || return 0
+    [ ! -f "$SESSIONS_ROOT/.spawn/$1.seed" ] || return 0
     local close n answer=""
     close=$(_closest_session_names "$1")
     if [ -n "$close" ]; then
@@ -21651,7 +21654,6 @@ main() {
         wt_task="$CS_WT_TASK"
     else
         validate_session_name "$session_name"
-        session_name=$(_on_disk_session_name "$session_name")
     fi
 
     # Parse session subcommands with a while loop to support flag combinations
@@ -21874,6 +21876,8 @@ main() {
     if [ -n "$remote_mode" ] && [ -z "$remote_flag" ]; then
         error "--permission-mode is an option of --remote: cs $session_name --remote --permission-mode $remote_mode"
     fi
+    # A launch opens the session under the name it has on disk.
+    [ -n "$wt_base" ] || session_name=$(_on_disk_session_name "$session_name")
     local remote_in_window=""
     if [ -n "$remote_flag" ]; then
         [ -z "$force_flag" ] \
