@@ -1021,6 +1021,25 @@ test_remote_window_serves_without_asking_about_an_update() {
     assert_eq "" "$(log_value CS_UNATTENDED)" "the window's mark never reaches the server" || return 1
 }
 
+# A person who types a new name with --remote inside tmux is asked before
+# the window opens, since the window's own run asks nobody: no creates
+# nothing and opens no window, yes opens it.
+test_remote_inside_tmux_asks_before_opening_a_window_for_a_new_name() {
+    local rc=0 out
+    mkdir -p "$CS_SESSIONS_ROOT/demo/.cs"
+    out=$(printf 'n\n' | CS_ASSUME_TTY=1 TMUX="/tmp/fake,1,0" "$CS_BIN" dem --remote 2>&1) || rc=$?
+    assert_eq "0" "$rc" "declining is not an error" || { printf '%s\n' "$out"; return 1; }
+    assert_eq "$(printf '%s\n' "No session named 'dem'. Closest existing sessions:" '  demo' "Session 'dem' was not created.")" \
+        "$(printf '%s\n' "$out" | strip_ansi)" "the closest names, then one line saying nothing was created" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/dem" "no session directory is created" || return 1
+    assert_eq "" "$(grep -E '^new-(session|window)' "$FAKE_TMUX_LOG" 2>/dev/null || true)" "no window opens" || return 1
+    rc=0
+    out=$(printf 'y\n' | CS_ASSUME_TTY=1 TMUX="/tmp/fake,1,0" "$CS_BIN" dem --remote 2>&1) || rc=$?
+    assert_eq "0" "$rc" "the window opens" || { printf '%s\n' "$out"; return 1; }
+    assert_eq "remote:dem runs in tmux session cs (window @0). Attach: tmux switch-client -t cs" \
+        "$(printf '%s' "$out" | strip_ansi | tail -1)" "yes opens the window" || return 1
+}
+
 test_remote_inside_tmux_without_tmux_names_remote() {
     local rc=0 out
     out=$(CS_TMUX_BIN="$TEST_TMPDIR/no-such-tmux" TMUX="/tmp/fake,1,0" "$CS_BIN" demo --remote 2>&1) || rc=$?
@@ -1204,6 +1223,7 @@ run_test test_remote_stops_cleanly_when_its_terminal_closes
 run_test test_remote_stops_cleanly_on_ctrl_c_typed_at_its_terminal
 run_test test_remote_refuses_force_finish_and_a_mode_without_remote
 run_test test_remote_inside_tmux_opens_its_own_window_in_the_cs_session
+run_test test_remote_inside_tmux_asks_before_opening_a_window_for_a_new_name
 run_test test_remote_inside_tmux_without_tmux_names_remote
 run_test test_remote_release_leaves_the_files_of_a_later_open
 run_test test_remote_release_detaches_the_vault_its_open_mounted

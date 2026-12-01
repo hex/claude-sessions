@@ -548,8 +548,8 @@ main() {
     check_update_notify
     offer_update_at_launch ${launch_argv[@]+"${launch_argv[@]}"}
     # The window mark _cs_tmux_window sets: read by the offer above and by
-    # the question before a new session is created below, and kept from
-    # everything this run starts.
+    # the question before a new session is created, and kept from everything
+    # this run starts.
     local launch_unattended="${CS_UNATTENDED:-}"
     unset CS_UNATTENDED
 
@@ -557,6 +557,10 @@ main() {
         _remote_claude_bin "$remote_mode"
         remote_mode="$_CS_REMOTE_MODE"
         if [ -n "${TMUX:-}" ] && [ -z "$remote_in_window" ]; then
+            # The window's own run asks nobody, so a person who typed a new
+            # name is asked here, before the window opens.
+            [ -n "$wt_base" ] || [ -d "$session_dir" ] \
+                || _confirm_new_session "$session_name" "$launch_unattended"
             _remote_open_window "$session_name" "$remote_mode"
             return 0
         fi
