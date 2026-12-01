@@ -93,7 +93,7 @@ const CS_BIN = '/opt/cs/bin/cs'
 // cs's `-config list --porcelain`, cut to the fields the mod reads: the key first, the value ninth and its source tenth.
 const columnsRecord = (value: string, source: string) => ['CS_IMAGE_COLUMNS', 'Terminal', 'Picture width (columns)', 'text', '-', '80', 'now', 'applies by your next prompt', value, source, '-', 'The most columns a picture takes.'].join('\t')
 
-function pictureWorld(on: On, options: { sips?: 'nonzero' | 'throws'; png?: 'fails' | 'oversized'; answers?: Array<{ deny?: string }>; rotated?: boolean; tmpdir?: string; probe?: Promise<void>; width?: number; height?: number; directoryReady?: Promise<void>; sweep?: { exitCode: number; stderr: string }; statError?: string; columns?: string; porcelain?: string } = {}) {
+function pictureWorld(on: On, options: { sips?: 'nonzero' | 'throws'; png?: 'fails' | 'oversized'; answers?: Array<{ deny?: string }>; rotated?: boolean; tmpdir?: string; probe?: Promise<void>; width?: number; height?: number; directoryReady?: Promise<void>; sweep?: { exitCode: number; stderr: string }; statError?: string; columns?: string; porcelain?: string; settingsReady?: Promise<void>; cs?: { exitCode: number; stderr: string } | { throws: string } } = {}) {
   const w = { logs: [] as string[], runs: [] as string[][], blits: [] as string[], invalidations: [] as string[], sizeReads: 0, mtimeMs: 1 }
   const clock = mock.clock(on)
   let directoryStarted = () => {}
@@ -129,7 +129,11 @@ function pictureWorld(on: On, options: { sips?: 'nonzero' | 'throws'; png?: 'fai
   })
   on('process.run', async (_$, e) => {
     w.runs.push([...e.argv])
-    if (e.argv[0] === CS_BIN) return { value: { exitCode: 0, stdout: options.porcelain ?? '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    if (e.argv[0] === CS_BIN) {
+      await options.settingsReady
+      if (options.cs !== undefined && 'throws' in options.cs) throw new Error(options.cs.throws)
+      return { value: { exitCode: options.cs?.exitCode ?? 0, stdout: options.cs === undefined ? options.porcelain ?? '' : '', stderr: options.cs?.stderr ?? '', isStdoutTruncated: false, isStderrTruncated: false } }
+    }
     if (e.argv[0] === 'find' && options.sweep !== undefined) return { value: { ...options.sweep, stdout: '', isStdoutTruncated: false, isStderrTruncated: false } }
     if (e.argv.includes('--version')) {
       await options.probe
@@ -564,4 +568,136 @@ test('a main-loop turn rereads CS_IMAGE_COLUMNS and redraws a picture whose cap 
   expect(w.invalidations).toEqual(['ui.render', 'ui.render'])
   expect((await ui.find({ type: 'Image' }))?.props.columns).toBe(50)
   await ui.unmount()
+})
+
+type WorldOptions = NonNullable<Parameters<typeof pictureWorld>[1]>
+
+function mountWide($: Engine, path: string, columns = 120) {
+  return $.ui.mount({ plugin: 'cs-images', component: 'AssistantMessage', surface: 'terminal', viewport: { columns, rows: 60 }, props: { text: `![owl](${path})`, isFirstOfReply: true } })
+}
+
+async function drawnSize(ui: Awaited<ReturnType<Engine['ui']['mount']>>, type: 'Image' | 'Raster' = 'Image') {
+  const picture = await ui.find({ type })
+  return { columns: picture?.props.columns, rows: picture?.props.rows }
+}
+
+async function startTurn($: Engine, clock: ReturnType<typeof mock.clock>, turnId: string, agentId?: string) {
+  await $.turn.start({ text: 'go on', turnId, ...(agentId === undefined ? {} : { agentId }) })
+  await clock.settle()
+}
+
+test('session start probes sips while cs is still answering for CS_IMAGE_COLUMNS', async ($, on) => {
+  let release = () => {}
+  const { w, clock } = pictureWorld(on, { porcelain: `${columnsRecord('40', 'session')}\n`, settingsReady: new Promise<void>(resolve => { release = resolve }) })
+  on('session.start', (_$, e) => ({ cwd: e.cwd }))
+  const starting = $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  expect(w.runs.map(argv => argv.join(' ')).sort()).toEqual([`${CS_BIN} -config list --porcelain`, 'find /tmp/ -maxdepth 1 -type f -name cs-images-tmp-* -mmin +60 -delete', 'sips --version'])
+  release()
+  await starting
+  const ui = await mountWide($, '/tmp/probe-beside-settings.png')
+  expect((await ui.find({ type: 'Image' }))?.props.columns).toBe(40)
+  await ui.unmount()
+})
+
+for (const failure of ['exits', 'throws'] as const) {
+  test(`a cs settings read that ${failure} keeps the last CS_IMAGE_COLUMNS and logs once`, async ($, on) => {
+    const options: WorldOptions = { columns: '30', porcelain: `${columnsRecord('40', 'session')}\n` }
+    const { w, clock } = pictureWorld(on, options)
+    on('turn.start', (_$, e) => ({ turnId: e.turnId }))
+    await startSession($, on)
+    const ui = await mountWide($, `/tmp/kept-${failure}.png`)
+    expect((await ui.find({ type: 'Image' }))?.props.columns).toBe(40)
+    options.cs = failure === 'exits' ? { exitCode: 1, stderr: 'config unreadable\n' } : { throws: 'cs went away' }
+    await startTurn($, clock, 'turn-1')
+    await startTurn($, clock, 'turn-2')
+    expect(w.runs.filter(argv => argv[0] === CS_BIN).length).toBe(3)
+    expect((await ui.find({ type: 'Image' }))?.props.columns).toBe(40)
+    expect(w.logs).toEqual([failure === 'exits' ? 'cs -config list exited 1: "config unreadable"' : 'cs -config list did not run: cs went away'])
+    await ui.unmount()
+  })
+}
+
+test('a CS_IMAGE_COLUMNS cs reports as unset leaves the width to the environment', async ($, on) => {
+  pictureWorld(on, { columns: '30', porcelain: `${columnsRecord('-', 'default')}\n` })
+  await startSession($, on)
+  const ui = await mountWide($, '/tmp/unset-in-cs.png')
+  expect((await ui.find({ type: 'Image' }))?.props.columns).toBe(30)
+  await ui.unmount()
+})
+
+test('a turn that starts while cs is still answering waits on that read rather than starting another', async ($, on) => {
+  const options: WorldOptions = { columns: '30', porcelain: `${columnsRecord('40', 'session')}\n` }
+  const { w, clock } = pictureWorld(on, options)
+  on('turn.start', (_$, e) => ({ turnId: e.turnId }))
+  await startSession($, on)
+  const ui = await mountWide($, '/tmp/one-read.png')
+  let release = () => {}
+  options.settingsReady = new Promise<void>(resolve => { release = resolve })
+  options.porcelain = `${columnsRecord('50', 'session')}\n`
+  await startTurn($, clock, 'turn-1')
+  await startTurn($, clock, 'turn-2')
+  expect(w.runs.filter(argv => argv[0] === CS_BIN).length).toBe(2)
+  release()
+  await clock.settle()
+  expect((await ui.find({ type: 'Image' }))?.props.columns).toBe(50)
+  delete options.settingsReady
+  options.porcelain = `${columnsRecord('60', 'session')}\n`
+  await startTurn($, clock, 'turn-3')
+  expect(w.runs.filter(argv => argv[0] === CS_BIN).length).toBe(3)
+  expect((await ui.find({ type: 'Image' }))?.props.columns).toBe(60)
+  await ui.unmount()
+})
+
+test('a picture whose row cap moved with CS_IMAGE_COLUMNS decodes again at the same width', async ($, on) => {
+  const options: WorldOptions = { columns: '80', width: 512, height: 1024 }
+  const { clock } = pictureWorld(on, options)
+  on('turn.start', (_$, e) => ({ turnId: e.turnId }))
+  await startSession($, on)
+  const ui = await mountWide($, '/tmp/row-cap.png', 60)
+  expect(await drawnSize(ui)).toEqual({ columns: 40, rows: 40 })
+  options.columns = '120'
+  await startTurn($, clock, 'turn-1')
+  expect(await drawnSize(ui)).toEqual({ columns: 54, rows: 54 })
+  await ui.unmount()
+})
+
+for (const pixels of [true, false]) {
+  test(`a tall picture takes half CS_IMAGE_COLUMNS in rows as ${pixels ? 'pixels' : 'cells'}`, async ($, on) => {
+    pictureWorld(on, { columns: '30', width: 512, height: 1024, ...(pixels ? {} : { png: 'fails' as const }) })
+    await startSession($, on)
+    const ui = await mountWide($, `/tmp/tall-${pixels ? 'pixels' : 'cells'}.png`)
+    expect(await drawnSize(ui, pixels ? 'Image' : 'Raster')).toEqual({ columns: 15, rows: 15 })
+    await ui.unmount()
+  })
+}
+
+test('a subagent turn does not reread CS_IMAGE_COLUMNS', async ($, on) => {
+  const options: WorldOptions = { columns: '30', porcelain: `${columnsRecord('-', 'default')}\n` }
+  const { w, clock } = pictureWorld(on, options)
+  on('turn.start', (_$, e) => ({ turnId: e.turnId }))
+  await startSession($, on)
+  const ui = await mountWide($, '/tmp/subagent-turn.png')
+  options.columns = '50'
+  await startTurn($, clock, 'turn-sub', 'agent-1')
+  expect(w.runs.filter(argv => argv[0] === CS_BIN).length).toBe(1)
+  expect(w.invalidations).toEqual(['ui.render'])
+  expect((await ui.find({ type: 'Image' }))?.props.columns).toBe(30)
+  await ui.unmount()
+})
+
+test('each main-loop turn rereads a CS_IMAGE_COLUMNS outside 8 to 180 and logs each value once', async ($, on) => {
+  const options: WorldOptions = { columns: '7' }
+  const { w, clock } = pictureWorld(on, options)
+  on('turn.start', (_$, e) => ({ turnId: e.turnId }))
+  await startSession($, on)
+  await startTurn($, clock, 'turn-1')
+  await startTurn($, clock, 'turn-2')
+  options.columns = '181'
+  await startTurn($, clock, 'turn-3')
+  await startTurn($, clock, 'turn-4')
+  expect(w.logs).toEqual([
+    'CS_IMAGE_COLUMNS is a whole number from 8 to 180; got 7; using 80',
+    'CS_IMAGE_COLUMNS is a whole number from 8 to 180; got 181; using 80',
+  ])
 })

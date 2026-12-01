@@ -2,7 +2,7 @@
 // ABOUTME: Uses exact expected picture shapes and packed colour values.
 import { expect, test } from 'claude-code/testing'
 
-import { bestGlyphCells, cellHeightRatioFor, fileUrlFor, gridFor, imageColumnsFor, pixelAnswer, replyParts, topDownRgbFromBmp } from '../hooks/picture'
+import { bestGlyphCells, cellHeightRatioFor, fileUrlFor, gridFor, fileColumnsFrom, imageColumnsFor, pixelAnswer, replyParts, topDownRgbFromBmp } from '../hooks/picture'
 
 test('a line inside a code fence stays text', () => {
   const reply = 'Write it like this:\n```\n![owl](/tmp/owl.png)\n```\nDone.'
@@ -71,6 +71,27 @@ test('the image column setting is a whole number from 8 to 180, else 80 with the
   for (const raw of ['7', '0', '181', '1000', '12.5', '-10', 'wide', '1e2']) {
     expect(imageColumnsFor(raw)).toEqual({ columns: 80, problem: `CS_IMAGE_COLUMNS is a whole number from 8 to 180; got ${raw}; using 80` })
   }
+})
+
+// One record of `cs -config list --porcelain`: the key first, the value ninth and its source tenth.
+const record = (key: string, value: string, source: string) => [key, 'Group', 'Label', 'text', '-', '80', 'now', 'by your next prompt', value, source, '-', 'What it does.'].join('\t')
+
+test('a settings file\'s CS_IMAGE_COLUMNS comes from cs\'s porcelain; any other source leaves it to the environment', () => {
+  const other = record('CS_BAND_BARS', '12', 'machine')
+  expect(fileColumnsFrom(`${other}\n${record('CS_IMAGE_COLUMNS', '40', 'session')}\n`)).toEqual({ value: '40' })
+  expect(fileColumnsFrom(`${record('CS_IMAGE_COLUMNS', '120', 'machine')}\n`)).toEqual({ value: '120' })
+  for (const [value, source] of [['30', 'shell'], ['-', 'default'], ['-', 'machine'], ['-', 'session'], ['90', 'launch']]) {
+    expect(fileColumnsFrom(`${record('CS_IMAGE_COLUMNS', value, source)}\n`)).toEqual({ value: undefined })
+  }
+  expect(fileColumnsFrom(`${other}\n`)).toEqual({ value: undefined })
+  expect(fileColumnsFrom('')).toEqual({ value: undefined })
+})
+
+test('a porcelain record of any other shape makes the whole answer unreadable', () => {
+  const short = ['CS_IMAGE_COLUMNS', 'Terminal', '40', 'session'].join('\t')
+  const stranger = record('CS_IMAGE_COLUMNS', '40', 'elsewhere')
+  expect(fileColumnsFrom(`${record('CS_IMAGE_COLUMNS', '40', 'session')}\n${short}\n`)).toEqual({ unreadable: short })
+  expect(fileColumnsFrom(`${stranger}\n`)).toEqual({ unreadable: stranger })
 })
 
 test('invalid cell height ratios use 2, including NaN before config serialization', () => {
