@@ -15,7 +15,7 @@ All notable changes to cs are documented here. Release notes are also available 
 - If the run's turns keep getting cut off, cs stops the run where it stands and mails that session. A stopped run can still end later and send the end mail.
 
 ### Fixes
-- On a volume that ignores letter case, a session name typed in another case acts on the session under its name on disk, for the launch and every verb that takes a session name. `cs Alpha` used to pass `--name Alpha` to claude. `cs Alpha@fix` made a feature `Alpha@fix` that `cs alpha -features` did not list. `cs Alpha -secrets` kept secrets under `Alpha`, and `cs -msg Alpha` from inside `alpha` mailed `alpha` itself. `cs -secrets --session` still takes the name as typed.
+- On a volume that ignores letter case, `cs Alpha` opens the session `alpha` under its own name. It used to pass `--name Alpha` to claude.
 - `cs <name>` refuses an adopted session whose project no longer exists, naming the link and the missing project. It used to fail in `mkdir` on the link with `No such file or directory`.
 - `cs <base> -finish <feature>` refuses a base session that does not exist and creates nothing. It used to create the session, then report that it had no such feature.
 - A task queue run now rotates the conversation instead of stopping at 85% context with tasks left. Once a task ends at or above `CS_ROTATE_FORCE_CTX` (80 unless set), the run asks for the rotate skill before the next task. Once the skill arms the handoff the run lets the turn end, the cs mod counts down to `/clear`, and the run picks up in the fresh conversation. A fresh conversation that finishes its first task at or above the mark rotates again before the next one.

@@ -117,7 +117,6 @@ _mail_send() {  # target, [--kind|-k KIND] [--reply THREAD] body
         esac
         shift
     done
-    [ -z "$target" ] || target=$(_on_disk_session_name "$target")
     if [ -n "$reply_thread" ]; then
         [ -n "${CLAUDE_SESSION_META_DIR:-}" ] \
             || error "cs -msg --reply resolves the thread from a session's mailbox; run it inside a session"

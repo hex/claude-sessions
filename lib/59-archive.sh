@@ -31,7 +31,7 @@ run_archive() {
             -*) error "Unknown archive option: $arg. Usage: cs -archive <name>... [--force]" ;;
             *)
                 [ -n "$arg" ] || error "Usage: cs -archive <name>... [--force] (empty session name)"
-                names+=("$(_on_disk_session_name "$arg")") ;;
+                names+=("$arg") ;;
         esac
     done
     [ "${#names[@]}" -ge 1 ] || error "Usage: cs -archive <name>... [--force]"
@@ -68,7 +68,7 @@ run_unarchive() {
             -*) error "Unknown unarchive option: $arg. Usage: cs -unarchive <name>..." ;;
             *)
                 [ -n "$arg" ] || error "Usage: cs -unarchive <name>... (empty session name)"
-                names+=("$(_on_disk_session_name "$arg")") ;;
+                names+=("$arg") ;;
         esac
     done
     [ "${#names[@]}" -ge 1 ] || error "Usage: cs -unarchive <name>..."

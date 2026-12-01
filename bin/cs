@@ -11493,7 +11493,6 @@ run_spawn() {
         shift
     done
     [ -n "$name" ] || error "$usage"
-    name=$(_on_disk_session_name "$name")
     # An unattended run is a feature of its base, works its brief, and takes
     # its tasks from the brief's ## Tasks alone.
     if [ -n "$unattended" ]; then
@@ -12819,7 +12818,6 @@ _mail_send() {  # target, [--kind|-k KIND] [--reply THREAD] body
         esac
         shift
     done
-    [ -z "$target" ] || target=$(_on_disk_session_name "$target")
     if [ -n "$reply_thread" ]; then
         [ -n "${CLAUDE_SESSION_META_DIR:-}" ] \
             || error "cs -msg --reply resolves the thread from a session's mailbox; run it inside a session"
@@ -14090,7 +14088,7 @@ run_usage() {
         esac
     done
     if [ -n "$target" ]; then
-        _usage_session_detail "$(_on_disk_session_name "$target")"
+        _usage_session_detail "$target"
         return $?
     fi
 
@@ -14661,7 +14659,7 @@ run_tag() {
         add|rm) _tag_mutate "$cmd" "$@" ;;
         list|ls)
             if [ -n "${1:-}" ]; then
-                _tag_list_session "$(_on_disk_session_name "$1")"
+                _tag_list_session "$1"
             else
                 _tag_list_all
             fi
@@ -14710,7 +14708,7 @@ run_archive() {
             -*) error "Unknown archive option: $arg. Usage: cs -archive <name>... [--force]" ;;
             *)
                 [ -n "$arg" ] || error "Usage: cs -archive <name>... [--force] (empty session name)"
-                names+=("$(_on_disk_session_name "$arg")") ;;
+                names+=("$arg") ;;
         esac
     done
     [ "${#names[@]}" -ge 1 ] || error "Usage: cs -archive <name>... [--force]"
@@ -14747,7 +14745,7 @@ run_unarchive() {
             -*) error "Unknown unarchive option: $arg. Usage: cs -unarchive <name>..." ;;
             *)
                 [ -n "$arg" ] || error "Usage: cs -unarchive <name>... (empty session name)"
-                names+=("$(_on_disk_session_name "$arg")") ;;
+                names+=("$arg") ;;
         esac
     done
     [ "${#names[@]}" -ge 1 ] || error "Usage: cs -unarchive <name>..."
@@ -17201,8 +17199,7 @@ _move_plain_conversations_under_mutex() {  # session_name, session_dir, plain_di
 
 run_encrypt() {
     [ $# -eq 1 ] || error "Usage: cs -encrypt <name>"
-    local name meta container mnt sub taken=0 password="" again="" out transcripts moved move_rc=0 stayed=""
-    name=$(_on_disk_session_name "$1")
+    local name="$1" meta container mnt sub taken=0 password="" again="" out transcripts moved move_rc=0 stayed=""
     _encrypt_refuse "$name"
     meta="$SESSIONS_ROOT/$name/.cs"
     # Hold the session lock while the password prompts run, so an open in
@@ -17430,35 +17427,17 @@ is_session_dir() {
 
 # The name the session <name> finds has on disk. On a volume that ignores
 # letter case, Alpha finds the session alpha, and the lock, the name claude
-# is given, a feature's directory and every other surface must say alpha.
-# A feature name, <base>@<task>, takes its base's name on disk, then the
-# feature's own when the feature exists. Every entry that takes a session
-# name from the command line runs it: main for cs <name> and its verbs, and
-# each verb that reads names of its own (cs -rm, -archive, -unarchive, -msg,
-# -spawn, -encrypt, -usage, -tag list). A name no entry matches comes back
-# as it is, so a name cs refuses is still refused.
+# is given and every other surface must say alpha. <name> itself when an
+# entry has exactly that name, or when nothing under the root matches it.
 _on_disk_session_name() {  # name
-    local name="$1"
-    case "$name" in
-        *@*) name="$(_on_disk_entry_name "${name%%@*}")@${name#*@}" ;;
-    esac
-    _on_disk_entry_name "$name"
-}
-
-# The name the entry <name> finds under the sessions root has on disk:
-# <name> itself when an entry has exactly that name, or when nothing under
-# the root matches it. The name reaches awk through the environment, which
-# reads no escapes in it, and only an entry's own name comes back from awk.
-_on_disk_entry_name() {  # name
-    local found=""
-    if [ -e "$SESSIONS_ROOT/$1" ] || [ -L "$SESSIONS_ROOT/$1" ]; then
-        found=$(ls -1A "$SESSIONS_ROOT" | CS_ENTRY_NAME="$1" awk '
-            BEGIN { name = ENVIRON["CS_ENTRY_NAME"] }
-            $0 == name { exact = 1 }
-            found == "" && tolower($0) == tolower(name) { found = $0 }
-            END { if (!exact) print found }')
+    if [ ! -e "$SESSIONS_ROOT/$1" ] && [ ! -L "$SESSIONS_ROOT/$1" ]; then
+        printf '%s\n' "$1"
+        return 0
     fi
-    printf '%s\n' "${found:-$1}"
+    ls -1A "$SESSIONS_ROOT" | awk -v name="$1" '
+        $0 == name { exact = 1 }
+        found == "" && tolower($0) == tolower(name) { found = $0 }
+        END { print (exact || found == "") ? name : found }'
 }
 
 # Up to three existing sessions whose names are close to <name>, one per
@@ -17834,7 +17813,7 @@ remove_session() {
             -*) error "Unknown remove option: $arg. Usage: cs -remove <session-name>... [--force [--delete-files]]" ;;
             *)
                 [ -n "$arg" ] || error "Usage: cs -remove <session-name>... [--force] (empty session name)"
-                names+=("$(_on_disk_session_name "$arg")") ;;
+                names+=("$arg") ;;
         esac
     done
     [ "${#names[@]}" -ge 1 ] || error "Usage: cs -remove <session-name>... [--force]"
@@ -21670,18 +21649,13 @@ main() {
     local merge_feature=""
     local remote_flag="" remote_mode=""
 
-    # Validate inputs, then take the session under the name it has on disk,
-    # for the launch and every verb below.
+    # Validate inputs
     local wt_base="" wt_task=""
     if cs_split_worktree_name "$session_name"; then
-        # The base from its own entry: a feature's directory can spell its
-        # base in another case than the base's directory does.
-        wt_base=$(_on_disk_session_name "$CS_WT_BASE")
-        session_name=$(_on_disk_session_name "$session_name")
-        wt_task="${session_name#*@}"
+        wt_base="$CS_WT_BASE"
+        wt_task="$CS_WT_TASK"
     else
         validate_session_name "$session_name"
-        session_name=$(_on_disk_session_name "$session_name")
     fi
 
     # Parse session subcommands with a while loop to support flag combinations
@@ -21904,6 +21878,8 @@ main() {
     if [ -n "$remote_mode" ] && [ -z "$remote_flag" ]; then
         error "--permission-mode is an option of --remote: cs $session_name --remote --permission-mode $remote_mode"
     fi
+    # A launch opens the session under the name it has on disk.
+    [ -n "$wt_base" ] || session_name=$(_on_disk_session_name "$session_name")
     local remote_in_window=""
     if [ -n "$remote_flag" ]; then
         [ -z "$force_flag" ] \

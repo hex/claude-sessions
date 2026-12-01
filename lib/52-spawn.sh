@@ -269,7 +269,6 @@ run_spawn() {
         shift
     done
     [ -n "$name" ] || error "$usage"
-    name=$(_on_disk_session_name "$name")
     # An unattended run is a feature of its base, works its brief, and takes
     # its tasks from the brief's ## Tasks alone.
     if [ -n "$unattended" ]; then
