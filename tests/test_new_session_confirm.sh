@@ -21,9 +21,9 @@ _make_sessions() {  # name...
     done
 }
 
-# alp, alpha and alps are one edit from alpa and alpaca two, so the list
-# holds the first three in name order and alpaca falls past the cap; alpine
-# (three edits) and beta are not close.
+# alp, alpha and alps are one edit from alpa, so the list holds them in
+# name order and alpaca, which starts with alpa and is two edits away, falls
+# past the cap of three; alpine (three edits) and beta are not close.
 test_no_lists_the_closest_sessions_and_creates_nothing() {
     local stub out rc=0
     stub=$(_claude_stub)
@@ -64,6 +64,41 @@ test_input_ending_with_only_empty_lines_creates_nothing() {
     assert_not_exists "$CS_SESSIONS_ROOT/alpa" "no session directory is created" || return 1
 }
 
+# What cs prints, ANSI stripped, when a person declines creating <name>.
+_declined_output() {  # name
+    local stub
+    stub=$(_claude_stub)
+    printf 'n\n' | CS_ASSUME_TTY=1 CLAUDE_CODE_BIN="$stub" "$CS_BIN" "$1" 2>&1 | strip_ansi
+}
+
+# A typed name under five characters is close to names one edit away, and
+# one of five or more to names two edits away. A name that starts with the
+# other counts only when the shorter of the two has three characters or more.
+test_close_names_allow_one_edit_under_five_characters_and_two_from_five() {
+    _make_sessions aplha dmeo xy qq ui abc zzz abcdef
+    assert_eq "$(printf '%s\n' "No session named 'alpha'. Closest existing sessions:" '  aplha' "Session 'alpha' was not created.")" \
+        "$(_declined_output alpha)" "five characters: aplha, two edits away, is close" || return 1
+    assert_eq "Session 'demo' was not created." \
+        "$(_declined_output demo)" "four characters: dmeo, two edits away, is not close" || return 1
+    assert_eq "$(printf '%s\n' "No session named 'ab'. Closest existing sessions:" '  abc' "Session 'ab' was not created.")" \
+        "$(_declined_output ab)" "two characters: only abc, one edit away; abcdef starts with ab, which is too short to count" || return 1
+}
+
+# Letter case is no edit: ALPHA is two edits from aplha, as alpha is.
+test_close_names_ignore_letter_case() {
+    _make_sessions aplha
+    assert_eq "$(printf '%s\n' "No session named 'ALPHA'. Closest existing sessions:" '  aplha' "Session 'ALPHA' was not created.")" \
+        "$(_declined_output ALPHA)" "aplha is listed for ALPHA" || return 1
+}
+
+# A typed name that starts with an existing one is close however far apart
+# the two are, when the existing one has three characters or more.
+test_close_names_take_an_existing_name_the_typed_one_starts_with() {
+    _make_sessions notes no
+    assert_eq "$(printf '%s\n' "No session named 'notes-archive'. Closest existing sessions:" '  notes' "Session 'notes-archive' was not created.")" \
+        "$(_declined_output notes-archive)" "notes is listed; no is too short to count" || return 1
+}
+
 test_yes_creates_the_session_and_launches() {
     local stub out rc=0
     stub=$(_claude_stub)
@@ -91,6 +126,9 @@ test_without_a_terminal_cs_creates_without_asking() {
 run_test test_no_lists_the_closest_sessions_and_creates_nothing
 run_test test_closest_sessions_take_a_longer_name_and_skip_non_sessions
 run_test test_input_ending_with_only_empty_lines_creates_nothing
+run_test test_close_names_allow_one_edit_under_five_characters_and_two_from_five
+run_test test_close_names_ignore_letter_case
+run_test test_close_names_take_an_existing_name_the_typed_one_starts_with
 run_test test_yes_creates_the_session_and_launches
 run_test test_without_a_terminal_cs_creates_without_asking
 

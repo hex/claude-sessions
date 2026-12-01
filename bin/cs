@@ -17422,10 +17422,11 @@ is_session_dir() {
 }
 
 # Up to three existing sessions whose names are close to <name>, one per
-# line, closest first. A name is close when it is at most two edits from
-# <name> (inserting, deleting or changing one character is one edit; letter
-# case is ignored), or when one of the two names starts with the other and
-# the shorter has three characters or more. Names the same number of edits
+# line, closest first. A name is close when it is at most one edit from a
+# <name> under five characters, or two from a longer one (inserting,
+# deleting or changing one character is one edit; letter case is ignored),
+# or when one of the two names starts with the other and the shorter has
+# three characters or more. Names the same number of edits
 # away go in name order. The candidates are the sessions cs -list walks,
 # archived ones included; a feature session (<base>@<task>) is not one.
 _closest_session_names() {  # name
@@ -17453,14 +17454,14 @@ _closest_session_names() {  # name
                 }
                 return prev[lb]
             }
-            BEGIN { t = tolower(typed); lt = length(t) }
+            BEGIN { t = tolower(typed); lt = length(t); allowed = (lt < 5) ? 1 : 2 }
             !/^[A-Za-z0-9._-]+$/ { next }
             {
                 n = tolower($0); ln = length(n)
                 shorter = (lt < ln) ? lt : ln
                 starts = shorter >= 3 && (substr(n, 1, lt) == t || substr(t, 1, ln) == n)
                 d = edits(t, n)
-                if (d <= 2 || starts) printf "%d\t%s\n", d, $0
+                if (d <= allowed || starts) printf "%d\t%s\n", d, $0
             }' \
         | LC_ALL=C sort -t "$tab" -k1,1n -k2,2 \
         | awk -F '\t' 'NR <= 3 { print $2 }'
