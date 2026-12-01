@@ -109,17 +109,35 @@ is_session_dir() {
 
 # The name the session <name> finds has on disk. On a volume that ignores
 # letter case, Alpha finds the session alpha, and the lock, the name claude
-# is given and every other surface must say alpha. <name> itself when an
-# entry has exactly that name, or when nothing under the root matches it.
+# is given, a feature's directory and every other surface must say alpha.
+# A feature name, <base>@<task>, takes its base's name on disk, then the
+# feature's own when the feature exists. Every entry that takes a session
+# name from the command line runs it: main for cs <name> and its verbs, and
+# each verb that reads names of its own (cs -rm, -archive, -unarchive, -msg,
+# -spawn, -encrypt, -usage, -tag list). A name no entry matches comes back
+# as it is, so a name cs refuses is still refused.
 _on_disk_session_name() {  # name
-    if [ ! -e "$SESSIONS_ROOT/$1" ] && [ ! -L "$SESSIONS_ROOT/$1" ]; then
-        printf '%s\n' "$1"
-        return 0
+    local name="$1"
+    case "$name" in
+        *@*) name="$(_on_disk_entry_name "${name%%@*}")@${name#*@}" ;;
+    esac
+    _on_disk_entry_name "$name"
+}
+
+# The name the entry <name> finds under the sessions root has on disk:
+# <name> itself when an entry has exactly that name, or when nothing under
+# the root matches it. The name reaches awk through the environment, which
+# reads no escapes in it, and only an entry's own name comes back from awk.
+_on_disk_entry_name() {  # name
+    local found=""
+    if [ -e "$SESSIONS_ROOT/$1" ] || [ -L "$SESSIONS_ROOT/$1" ]; then
+        found=$(ls -1A "$SESSIONS_ROOT" | CS_ENTRY_NAME="$1" awk '
+            BEGIN { name = ENVIRON["CS_ENTRY_NAME"] }
+            $0 == name { exact = 1 }
+            found == "" && tolower($0) == tolower(name) { found = $0 }
+            END { if (!exact) print found }')
     fi
-    ls -1A "$SESSIONS_ROOT" | awk -v name="$1" '
-        $0 == name { exact = 1 }
-        found == "" && tolower($0) == tolower(name) { found = $0 }
-        END { print (exact || found == "") ? name : found }'
+    printf '%s\n' "${found:-$1}"
 }
 
 # Up to three existing sessions whose names are close to <name>, one per
@@ -495,7 +513,7 @@ remove_session() {
             -*) error "Unknown remove option: $arg. Usage: cs -remove <session-name>... [--force [--delete-files]]" ;;
             *)
                 [ -n "$arg" ] || error "Usage: cs -remove <session-name>... [--force] (empty session name)"
-                names+=("$arg") ;;
+                names+=("$(_on_disk_session_name "$arg")") ;;
         esac
     done
     [ "${#names[@]}" -ge 1 ] || error "Usage: cs -remove <session-name>... [--force]"
