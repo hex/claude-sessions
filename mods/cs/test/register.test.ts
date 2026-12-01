@@ -5272,6 +5272,8 @@ const sitesWithKeys = (trees: Record<Site, unknown>) =>
 // A mod loaded afresh: what the sites learned of an earlier screen is gone.
 const reload = () => { for (const k of Object.keys(hooks)) delete hooks[k]; timers = []; register(on as any) }
 
+// The table walks 2688 screens, each through a fresh mod and up to five redraws:
+// a slow CI runner takes past bun's 5 s default, so the test sets its own limit.
 test('exactly one site draws the keys, whatever each site is told of the screen', async () => {
   percent = 40
   enableFilterChat()
@@ -5291,7 +5293,7 @@ test('exactly one site draws the keys, whatever each site is told of the screen'
   }
   // Each site takes its turn somewhere in the table, so the count above is not one site's alone.
   expect([...drew].sort()).toEqual(['band', 'hint', 'mode'])
-})
+}, 60_000)
 
 test('a footer too narrow for the keys, or one nobody measured, draws them on the band above the prompt, their chords spelled', async () => {
   bindKeys({ 'ctrl+x 1': 'strip:jump1', 'ctrl+x 2': 'strip:jump2' })
