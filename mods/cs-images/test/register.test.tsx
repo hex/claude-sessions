@@ -728,6 +728,24 @@ for (const pixels of [true, false]) {
   })
 }
 
+test('a main-loop turn while the sips probe still runs rereads CS_IMAGE_COLUMNS', async ($, on) => {
+  let release = () => {}
+  const options: WorldOptions = { columns: '30', porcelain: `${columnsRecord('40', 'session')}\n`, probe: new Promise<void>(resolve => { release = resolve }) }
+  const { w, clock } = pictureWorld(on, options)
+  on('turn.start', (_$, e) => ({ turnId: e.turnId }))
+  on('session.start', (_$, e) => ({ cwd: e.cwd }))
+  const starting = $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  options.porcelain = `${columnsRecord('50', 'session')}\n`
+  await startTurn($, clock, 'turn-1')
+  expect(w.runs.filter(argv => argv[0] === CS_BIN).length).toBe(2)
+  release()
+  await starting
+  const ui = await mountWide($, '/tmp/turn-during-probe.png')
+  expect((await ui.find({ type: 'Image' }))?.props.columns).toBe(50)
+  await ui.unmount()
+})
+
 test('a subagent turn does not reread CS_IMAGE_COLUMNS', async ($, on) => {
   const options: WorldOptions = { columns: '30', porcelain: `${columnsRecord('-', 'default')}\n` }
   const { w, clock } = pictureWorld(on, options)
