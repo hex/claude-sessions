@@ -107,6 +107,73 @@ is_session_dir() {
     [ -d "$1/.cs" ] || [ -f "$1/CLAUDE.md" ]
 }
 
+# Up to three existing sessions whose names are close to <name>, one per
+# line, closest first. A name is close when it is at most two edits from
+# <name> (inserting, deleting or changing one character is one edit; letter
+# case is ignored), or when one of the two names starts with the other and
+# the shorter has three characters or more. Names the same number of edits
+# away go in name order. The candidates are the sessions cs -list walks,
+# archived ones included; a feature session (<base>@<task>) is not one.
+_closest_session_names() {  # name
+    [ -d "$SESSIONS_ROOT" ] || return 0
+    local dir tab
+    tab=$(printf '\t')
+    while IFS= read -r -d '' dir; do
+        is_session_dir "$dir" || continue
+        printf '%s\n' "${dir##*/}"
+    done < <(find "$SESSIONS_ROOT" -mindepth 1 -maxdepth 1 \( -type d -o -type l \) -print0) \
+        | awk -v typed="$1" '
+            function edits(a, b,    la, lb, i, j, cost, d) {
+                la = length(a); lb = length(b)
+                for (j = 0; j <= lb; j++) prev[j] = j
+                for (i = 1; i <= la; i++) {
+                    cur[0] = i
+                    for (j = 1; j <= lb; j++) {
+                        cost = (substr(a, i, 1) == substr(b, j, 1)) ? 0 : 1
+                        d = prev[j] + 1
+                        if (cur[j - 1] + 1 < d) d = cur[j - 1] + 1
+                        if (prev[j - 1] + cost < d) d = prev[j - 1] + cost
+                        cur[j] = d
+                    }
+                    for (j = 0; j <= lb; j++) prev[j] = cur[j]
+                }
+                return prev[lb]
+            }
+            BEGIN { t = tolower(typed); lt = length(t) }
+            !/^[A-Za-z0-9._-]+$/ { next }
+            {
+                n = tolower($0); ln = length(n)
+                shorter = (lt < ln) ? lt : ln
+                starts = shorter >= 3 && (substr(n, 1, lt) == t || substr(t, 1, ln) == n)
+                d = edits(t, n)
+                if (d <= 2 || starts) printf "%d\t%s\n", d, $0
+            }' \
+        | LC_ALL=C sort -t "$tab" -k1,1n -k2,2 \
+        | awk -F '\t' 'NR <= 3 { print $2 }'
+}
+
+# Before `cs <name>` creates a session, asks the person at the terminal
+# whether they meant to, after listing the closest existing names, so a
+# mistyped name does not become a session. Asks nobody else: a script, a
+# pipe, and a window cs opened for -spawn or --remote (<unattended> set, as
+# _cs_tmux_window marks one) create as they always have. No exits 0 having
+# created nothing.
+_confirm_new_session() {  # name, unattended
+    cs_interactive && [ -z "$2" ] || return 0
+    local close n
+    close=$(_closest_session_names "$1")
+    if [ -n "$close" ]; then
+        printf "No session named '%s'. Closest existing sessions:\n" "$1" >&2
+        while IFS= read -r n; do
+            printf '  %s\n' "$n" >&2
+        done <<< "$close"
+    fi
+    if ! cs_confirm "Create new session '$1'?"; then
+        info "Session '$1' was not created."
+        exit 0
+    fi
+}
+
 # The name cs knows a directory by, or non-zero when the directory is not a
 # session cs can open. Backs `cs .` opening the session you are standing in.
 #

@@ -178,8 +178,9 @@ _spawn_window() {  # name, token
 # leave its id in _CS_TMUX_WID. A global rather than printed: the options call
 # below would print into a capture, and error would end only the capture.
 # Nobody sits at a window cs opens, so <cmd> runs with CS_UNATTENDED=1: the
-# launch there does not offer a pending update (offer_update_at_launch),
-# whose question would hold it at that window for good.
+# launch there does not offer a pending update (offer_update_at_launch) or
+# ask before creating a new session (_confirm_new_session), either question
+# holding it at that window for good.
 _CS_TMUX_WID=""
 _cs_tmux_window() {  # window, cmd
     local cmd="env CS_UNATTENDED=1 $2"

@@ -547,8 +547,10 @@ main() {
     # anything below opens or claims the session.
     check_update_notify
     offer_update_at_launch ${launch_argv[@]+"${launch_argv[@]}"}
-    # The window mark _cs_tmux_window sets is the offer's alone: kept from
+    # The window mark _cs_tmux_window sets: read by the offer above and by
+    # the question before a new session is created below, and kept from
     # everything this run starts.
+    local launch_unattended="${CS_UNATTENDED:-}"
     unset CS_UNATTENDED
 
     if [ -n "$remote_flag" ]; then
@@ -628,6 +630,7 @@ main() {
             _queue_convert_legacy "$session_dir/.cs/local"
         fi
     elif [ ! -d "$session_dir" ]; then
+        _confirm_new_session "$session_name" "$launch_unattended"
         is_new="true"
         create_session_structure "$session_dir"
         # cs created this directory, so its mode is cs's to set. The adopt path
