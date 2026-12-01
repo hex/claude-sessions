@@ -926,6 +926,7 @@ test_remote_stops_cleanly_on_ctrl_c() {
 
 test_remote_stops_cleanly_when_its_terminal_closes() {
     local result
+    create_test_session demo > /dev/null
     result=$(drive_on_a_terminal hangup "$CS_BIN" demo --remote)
     assert_eq "exit 0" "$result" "the server stops cleanly when its terminal goes away" || { cat "$FAKE_CLAUDE_LOG"; return 1; }
     assert_eq "1" "$(grep -cx 'signal HUP' "$FAKE_CLAUDE_LOG")" "the server got the hangup itself" || { cat "$FAKE_CLAUDE_LOG"; return 1; }
@@ -935,6 +936,7 @@ test_remote_stops_cleanly_when_its_terminal_closes() {
 
 test_remote_stops_cleanly_on_ctrl_c_typed_at_its_terminal() {
     local result
+    create_test_session demo > /dev/null
     result=$(drive_on_a_terminal ctrlc "$CS_BIN" demo --remote)
     assert_eq "exit 0" "$result" "the server stops cleanly on Ctrl-C" || { cat "$FAKE_CLAUDE_LOG"; return 1; }
     assert_eq "1" "$(grep -cx 'signal INT' "$FAKE_CLAUDE_LOG")" "the server got the interrupt itself" || return 1
