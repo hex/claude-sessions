@@ -72,16 +72,14 @@ async function refreshColumns($: EngineInterface, session: number): Promise<void
   }
   if (session !== sessionsStarted) return
   if (answer !== undefined) fileColumns = answer.value
+  if (complaint !== undefined && complaint !== settingsComplaint) $.ui.log(complaint, { to: 'debug' })
+  settingsComplaint = complaint
   const raw = fileColumns ?? await $.env.get("CS_IMAGE_COLUMNS")
   if (session !== sessionsStarted) return
   const { columns, problem } = imageColumnsFor(raw)
-  const newComplaint = complaint !== settingsComplaint ? complaint : undefined
-  const newProblem = problem !== columnsComplaint ? problem : undefined
-  settingsComplaint = complaint
+  if (problem !== undefined && problem !== columnsComplaint) $.ui.log(problem, { to: 'debug' })
   columnsComplaint = problem
   mostColumns = columns
-  if (newComplaint !== undefined) $.ui.log(newComplaint, { to: 'debug' })
-  if (newProblem !== undefined) $.ui.log(newProblem, { to: 'debug' })
 }
 
 async function gridOf($: EngineInterface, path: string, room: number, cellHeightRatio: number, most: number): Promise<Grid | string> {
