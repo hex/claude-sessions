@@ -45,7 +45,7 @@ test('the golden porcelain parses to its 48 settings in cs\'s order, cs\'s words
   const settings = settingsOf(GOLDEN)
   expect(settings.length).toBe(48)
   expect(settings[0]?.key).toBe('CS_STATUSLINE_DISABLE')
-  expect(settings[46]?.key).toBe('CS_NARRATIVE_KEEP_BYTES')
+  expect(settings[47]?.key).toBe('CS_NARRATIVE_KEEP_BYTES')
   expect(settings[1]).toEqual({ key: 'CS_STATUSLINE_LAYOUT', group: 'Status line', label: 'Layout', edit: 'choice', choices: ['quiet', 'band', 'capsules'],
     fallback: 'quiet', when: 'now', whenText: 'applies at the next repaint', value: 'band', source: 'machine', ignored: undefined,
     describe: 'How the status line looks: plain text, one full-width band of colour, or capsules.' })
@@ -603,7 +603,7 @@ test('a drawing that moves the element the ring was put on sends the ring back t
   // control and the scope line's two Buttons.
   expect(short('cs:CS_STATUSLINE_LAYOUT')).toEqual({ keys: ['filter', 'cs:CS_STATUSLINE_DISABLE', 'cs:CS_STATUSLINE_LAYOUT', 'cs:CS_STATUSLINE_SEGMENTS', 'reset',
     'scope:session', 'scope:machine'], selected: 'cs:CS_STATUSLINE_LAYOUT' })
-  expect(ringOf(viewOf()).keys.length).toBe(56)
+  expect(ringOf(viewOf()).keys.length).toBe(57)
   // The field holds the first place in every drawing, so typing moves nothing.
   expect(ringBack({ key: 'filter', at: 0 }, short('cs:CS_STATUSLINE_LAYOUT', 'scope'))).toBe(undefined)
   // LAYOUT keeps the third place under DISABLE's window, which starts at the group's headline.
@@ -637,7 +637,7 @@ test('the filter keeps the rows whose label, key or group holds the text in any 
     'mod:cs-images.drawImages', 'mod:cs-images.cellHeightRatio',
     'Launch', 'cs:CS_NO_FUNCTION_HOOKS'])
   expect(shown('zzz')).toEqual([])
-  expect(shown('').length).toBe(65)
+  expect(shown('').length).toBe(66)
   expect(shown('  ')).toEqual(shown(''))
 })
 
@@ -737,7 +737,7 @@ test('with an update pending, a second line in the masthead says which cs is ava
   // The pane goes on under it a line lower: under a one-line value and a
   // two-line description the chrome is nine lines above the rows and eight
   // below, in a body that holds every row.
-  const layout = await lines({ selected: 'cs:CS_STATUSLINE_LAYOUT', bodyRows: 90 })
+  const layout = await lines({ selected: 'cs:CS_STATUSLINE_LAYOUT', bodyRows: 91 })
   expect([layout.slice(4, 7), layout.length]).toEqual([field(58), 9 + GOLDEN_LINES + 8])
   // cs already at the pending version, as after an update installed from this
   // conversation, draws no update line; nothing pending draws none.
