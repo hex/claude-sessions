@@ -46,6 +46,11 @@ main() {
     # walked-in front end and declines to clear its own lock. cs never reads the
     # variable, so dropping it here costs nothing and covers every exec path.
     unset CS_RESOLVED_FROM
+    # Set only on the cs run_tui hands the picker's choice to: the picker
+    # asked before it named a new session, so this launch does not ask again.
+    # Read once here and kept from everything this run starts.
+    local create_confirmed="${_CS_CREATE_CONFIRMED:-}"
+    unset _CS_CREATE_CONFIRMED
 
     # A launcher that composes `<binary> -- <operands>` hands cs the POSIX
     # end-of-options separator, which the unknown-verb arm read as a command
@@ -552,6 +557,9 @@ main() {
     # this run starts.
     local launch_unattended="${CS_UNATTENDED:-}"
     unset CS_UNATTENDED
+    # No question before creating a session in a window cs opened, nor after
+    # the picker asked.
+    local no_create_question="${launch_unattended:-$create_confirmed}"
 
     if [ -n "$remote_flag" ]; then
         _remote_claude_bin "$remote_mode"
@@ -560,7 +568,7 @@ main() {
             # The window's own run asks nobody, so a person who typed a new
             # name is asked here, before the window opens.
             [ -n "$wt_base" ] || [ -d "$session_dir" ] \
-                || _confirm_new_session "$session_name" "$launch_unattended"
+                || _confirm_new_session "$session_name" "$no_create_question"
             _remote_open_window "$session_name" "$remote_mode"
             return 0
         fi
@@ -634,7 +642,7 @@ main() {
             _queue_convert_legacy "$session_dir/.cs/local"
         fi
     elif [ ! -d "$session_dir" ]; then
-        _confirm_new_session "$session_name" "$launch_unattended"
+        _confirm_new_session "$session_name" "$no_create_question"
         is_new="true"
         create_session_structure "$session_dir"
         # cs created this directory, so its mode is cs's to set. The adopt path

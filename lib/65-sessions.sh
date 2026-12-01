@@ -155,14 +155,15 @@ _closest_session_names() {  # name
 
 # Before `cs <name>` creates a session, asks the person at the terminal
 # whether they meant to, after listing the closest existing names, so a
-# mistyped name does not become a session. Asks nobody else: a script, a
-# pipe, and a window cs opened for -spawn or --remote (<unattended> set, as
-# _cs_tmux_window marks one) create as they always have. The answer is a
+# mistyped name does not become a session. Asks nobody else: a script and
+# a pipe create as they always have, and so do a window cs opened for -spawn
+# or --remote (_cs_tmux_window marks one) and a name the picker asked about
+# already, for which main sets <no_question>. The answer is a
 # line, y or Y creating. An empty line is no answer and the question shows
 # again: the update offer before it (offer_update_at_launch) reads one key,
 # and the Enter a person presses after that key must not answer this one.
 # Any other answer, or input that ends, exits 0 having created nothing.
-_confirm_new_session() {  # name, unattended
+_confirm_new_session() {  # name, no_question
     cs_interactive && [ -z "$2" ] || return 0
     local close n answer=""
     close=$(_closest_session_names "$1")
@@ -274,13 +275,16 @@ run_tui() {
     _export_term_theme
     local tui_output
     tui_output=$(CS_TERM_THEME="${CS_TERM_THEME:-}" CS_VERSION="$VERSION" CS_BIN="$0" "$tui_bin") || exit $?
+    # The picker asks its own question before it names a new session, so
+    # the cs it hands the choice to carries _CS_CREATE_CONFIRMED, which main
+    # reads once: that cs does not ask again before creating it.
     if [ -n "$tui_output" ]; then
         local selected="${tui_output%%$'\n'*}"
         if [ "$tui_output" != "$selected" ]; then
             local tui_flags="${tui_output#*$'\n'}"
-            exec "$0" "$selected" $tui_flags
+            _CS_CREATE_CONFIRMED=1 exec "$0" "$selected" $tui_flags
         else
-            exec "$0" "$selected"
+            _CS_CREATE_CONFIRMED=1 exec "$0" "$selected"
         fi
     fi
     exit 0

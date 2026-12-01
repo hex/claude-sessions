@@ -114,6 +114,69 @@ test_yes_creates_the_session_and_launches() {
     assert_output_not_contains "$out" "was not created" "nothing says it was declined" || return 1
 }
 
+# The picker asked its New Session question already: the name it hands cs
+# is created without a second question, and the mark that says so never
+# reaches claude.
+test_a_name_the_picker_hands_over_is_created_without_asking_again() {
+    local fake="$TEST_TMPDIR/fake-tui" stub="$TEST_TMPDIR/mark-claude" out rc=0
+    mkdir -p "$fake"
+    printf '#!/bin/sh\necho alpa\n' > "$fake/cs-tui"
+    chmod +x "$fake/cs-tui"
+    printf '#!/bin/sh\nif [ -n "${_CS_CREATE_CONFIRMED+x}" ]; then echo MARK_SET; else echo MARK_UNSET; fi\n' > "$stub"
+    chmod +x "$stub"
+    _make_sessions alpha
+    out=$(printf 'n\n' | PATH="$fake:$PATH" CS_ASSUME_TTY=1 CLAUDE_CODE_BIN="$stub" "$CS_BIN" -tui 2>&1) || rc=$?
+    assert_eq "0" "$rc" "the launch succeeds" || { echo "$out"; return 1; }
+    assert_dir "$CS_SESSIONS_ROOT/alpa/.cs" "the picker's name is created" || return 1
+    assert_output_not_contains "$out" "Closest existing sessions" "no names are listed" || return 1
+    assert_output_not_contains "$out" "was not created" "the piped n answers nothing" || return 1
+    assert_output_contains "$out" "MARK_UNSET" "claude starts without the mark" || return 1
+}
+
+# On a volume that ignores letter case, Alpha finds the session alpha, and
+# cs opens it under the name it has on disk.
+test_a_name_in_other_letter_case_opens_the_session_under_its_name_on_disk() {
+    local stub="$TEST_TMPDIR/args-claude" out rc=0
+    printf '#!/bin/sh\necho "ARGS $*"\n' > "$stub"
+    chmod +x "$stub"
+    create_test_session alpha > /dev/null
+    if [ ! -d "$CS_SESSIONS_ROOT/ALPHA" ]; then
+        SKIP_REASON="the sessions root tells letter case apart"
+        return 77
+    fi
+    out=$(CLAUDE_CODE_BIN="$stub" "$CS_BIN" Alpha < /dev/null 2>&1) || rc=$?
+    assert_eq "0" "$rc" "the launch succeeds" || { echo "$out"; return 1; }
+    assert_eq "ARGS --name alpha" "$(printf '%s\n' "$out" | sed -n 's/^\(ARGS --name [^ ]*\).*/\1/p')" \
+        "claude is named after the session on disk" || return 1
+    assert_eq "alpha" "$(ls "$CS_SESSIONS_ROOT")" "no other session appears" || return 1
+}
+
+# -finish lands a feature in an existing session: on a missing one it is
+# refused before any question, and nothing is created.
+test_finish_on_a_missing_session_refuses_and_creates_nothing() {
+    local stub out rc=0
+    stub=$(_claude_stub)
+    out=$(printf 'y\n' | CS_ASSUME_TTY=1 CLAUDE_CODE_BIN="$stub" "$CS_BIN" nobase -finish feat 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the launch is refused" || { echo "$out"; return 1; }
+    assert_eq "Error: No session 'nobase' to finish feature 'feat' into. List sessions with: cs -list" \
+        "$(printf '%s\n' "$out" | strip_ansi)" "the refusal names the session" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/nobase" "no session directory is created" || return 1
+}
+
+# An adopted session whose project is gone leaves a link to nowhere: cs
+# names it and creates nothing in its place.
+test_a_dangling_adopted_link_is_named_and_nothing_is_created() {
+    local stub out rc=0
+    stub=$(_claude_stub)
+    ln -s "$TEST_TMPDIR/gone-project" "$CS_SESSIONS_ROOT/gonee"
+    out=$(printf 'y\n' | CS_ASSUME_TTY=1 CLAUDE_CODE_BIN="$stub" "$CS_BIN" gonee 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the launch is refused" || { echo "$out"; return 1; }
+    assert_eq "Error: Session 'gonee' links to $TEST_TMPDIR/gone-project, which does not exist. Restore the project there, or remove the link: rm $CS_SESSIONS_ROOT/gonee" \
+        "$(printf '%s\n' "$out" | strip_ansi)" "the refusal names the link and its target" || return 1
+    assert_symlink "$CS_SESSIONS_ROOT/gonee" "the link is left as it was" || return 1
+    assert_not_exists "$TEST_TMPDIR/gone-project" "nothing is created at its target" || return 1
+}
+
 # A script or a pipe is never asked: the n it pipes is not read as an answer.
 test_without_a_terminal_cs_creates_without_asking() {
     local stub out rc=0
@@ -135,5 +198,9 @@ run_test test_close_names_ignore_letter_case
 run_test test_close_names_take_an_existing_name_the_typed_one_starts_with
 run_test test_yes_creates_the_session_and_launches
 run_test test_without_a_terminal_cs_creates_without_asking
+run_test test_a_name_the_picker_hands_over_is_created_without_asking_again
+run_test test_a_name_in_other_letter_case_opens_the_session_under_its_name_on_disk
+run_test test_finish_on_a_missing_session_refuses_and_creates_nothing
+run_test test_a_dangling_adopted_link_is_named_and_nothing_is_created
 
 report_results

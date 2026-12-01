@@ -17469,14 +17469,15 @@ _closest_session_names() {  # name
 
 # Before `cs <name>` creates a session, asks the person at the terminal
 # whether they meant to, after listing the closest existing names, so a
-# mistyped name does not become a session. Asks nobody else: a script, a
-# pipe, and a window cs opened for -spawn or --remote (<unattended> set, as
-# _cs_tmux_window marks one) create as they always have. The answer is a
+# mistyped name does not become a session. Asks nobody else: a script and
+# a pipe create as they always have, and so do a window cs opened for -spawn
+# or --remote (_cs_tmux_window marks one) and a name the picker asked about
+# already, for which main sets <no_question>. The answer is a
 # line, y or Y creating. An empty line is no answer and the question shows
 # again: the update offer before it (offer_update_at_launch) reads one key,
 # and the Enter a person presses after that key must not answer this one.
 # Any other answer, or input that ends, exits 0 having created nothing.
-_confirm_new_session() {  # name, unattended
+_confirm_new_session() {  # name, no_question
     cs_interactive && [ -z "$2" ] || return 0
     local close n answer=""
     close=$(_closest_session_names "$1")
@@ -17588,13 +17589,16 @@ run_tui() {
     _export_term_theme
     local tui_output
     tui_output=$(CS_TERM_THEME="${CS_TERM_THEME:-}" CS_VERSION="$VERSION" CS_BIN="$0" "$tui_bin") || exit $?
+    # The picker asks its own question before it names a new session, so
+    # the cs it hands the choice to carries _CS_CREATE_CONFIRMED, which main
+    # reads once: that cs does not ask again before creating it.
     if [ -n "$tui_output" ]; then
         local selected="${tui_output%%$'\n'*}"
         if [ "$tui_output" != "$selected" ]; then
             local tui_flags="${tui_output#*$'\n'}"
-            exec "$0" "$selected" $tui_flags
+            _CS_CREATE_CONFIRMED=1 exec "$0" "$selected" $tui_flags
         else
-            exec "$0" "$selected"
+            _CS_CREATE_CONFIRMED=1 exec "$0" "$selected"
         fi
     fi
     exit 0
@@ -21379,6 +21383,11 @@ main() {
     # walked-in front end and declines to clear its own lock. cs never reads the
     # variable, so dropping it here costs nothing and covers every exec path.
     unset CS_RESOLVED_FROM
+    # Set only on the cs run_tui hands the picker's choice to: the picker
+    # asked before it named a new session, so this launch does not ask again.
+    # Read once here and kept from everything this run starts.
+    local create_confirmed="${_CS_CREATE_CONFIRMED:-}"
+    unset _CS_CREATE_CONFIRMED
 
     # A launcher that composes `<binary> -- <operands>` hands cs the POSIX
     # end-of-options separator, which the unknown-verb arm read as a command
@@ -21885,6 +21894,9 @@ main() {
     # this run starts.
     local launch_unattended="${CS_UNATTENDED:-}"
     unset CS_UNATTENDED
+    # No question before creating a session in a window cs opened, nor after
+    # the picker asked.
+    local no_create_question="${launch_unattended:-$create_confirmed}"
 
     if [ -n "$remote_flag" ]; then
         _remote_claude_bin "$remote_mode"
@@ -21893,7 +21905,7 @@ main() {
             # The window's own run asks nobody, so a person who typed a new
             # name is asked here, before the window opens.
             [ -n "$wt_base" ] || [ -d "$session_dir" ] \
-                || _confirm_new_session "$session_name" "$launch_unattended"
+                || _confirm_new_session "$session_name" "$no_create_question"
             _remote_open_window "$session_name" "$remote_mode"
             return 0
         fi
@@ -21967,7 +21979,7 @@ main() {
             _queue_convert_legacy "$session_dir/.cs/local"
         fi
     elif [ ! -d "$session_dir" ]; then
-        _confirm_new_session "$session_name" "$launch_unattended"
+        _confirm_new_session "$session_name" "$no_create_question"
         is_new="true"
         create_session_structure "$session_dir"
         # cs created this directory, so its mode is cs's to set. The adopt path
