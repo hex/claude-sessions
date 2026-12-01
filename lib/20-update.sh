@@ -105,8 +105,12 @@ _check_revocation_carry_forward() {
 # Takes the launch's own arguments, which the relaunch repeats; the relaunch
 # carries CS_UPDATE_PROMPTED so the new cs, should it still see the same
 # version pending (a checkout launch, which no update replaces), does not
-# ask in its turn.
-offer_update_at_launch() {  # "$@": this launch's arguments
+# ask in its turn. <create_confirmed> is the mark main read from
+# _CS_CREATE_CONFIRMED: the relaunch carries it too, so a name the picker
+# asked about is not asked about again on the new cs.
+offer_update_at_launch() {  # create_confirmed, "$@": this launch's arguments
+    local create_confirmed="$1"
+    shift
     [ -n "$UPDATE_AVAILABLE" ] || return 0
     if [ "${CS_UPDATE_PROMPTED:-}" = "$UPDATE_AVAILABLE" ]; then
         unset CS_UPDATE_PROMPTED
@@ -140,7 +144,7 @@ offer_update_at_launch() {  # "$@": this launch's arguments
     case "$answer" in
         [yY])
             if "$0" -update; then
-                CS_UPDATE_PROMPTED="$UPDATE_AVAILABLE" exec "$0" "$@"
+                CS_UPDATE_PROMPTED="$UPDATE_AVAILABLE" _CS_CREATE_CONFIRMED="$create_confirmed" exec "$0" "$@"
             fi
             warn "cs -update did not finish; continuing with cs $VERSION (run cs -update later)"
             ;;

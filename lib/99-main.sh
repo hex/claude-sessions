@@ -48,7 +48,8 @@ main() {
     unset CS_RESOLVED_FROM
     # Set only on the cs run_tui hands the picker's choice to: the picker
     # asked before it named a new session, so this launch does not ask again.
-    # Read once here and kept from everything this run starts.
+    # Read once here and kept from everything this run starts, save the
+    # relaunch an accepted update ends with (offer_update_at_launch).
     local create_confirmed="${_CS_CREATE_CONFIRMED:-}"
     unset _CS_CREATE_CONFIRMED
 
@@ -564,7 +565,7 @@ main() {
     # Check for updates (non-blocking), then offer one on a terminal before
     # anything below opens or claims the session.
     check_update_notify
-    offer_update_at_launch ${launch_argv[@]+"${launch_argv[@]}"}
+    offer_update_at_launch "$create_confirmed" ${launch_argv[@]+"${launch_argv[@]}"}
     # The window mark _cs_tmux_window sets: read by the offer above and by
     # the question before a new session is created, and kept from everything
     # this run starts.
