@@ -61,6 +61,52 @@ land_feature() {  # base task
     printf '%s\n' "$sha"
 }
 
+# The first name starting with <prefix> that <dir> lists after <entry>, or
+# nothing when it lists none there. ls -f gives the entries in the order the
+# filesystem hands them out, unsorted.
+_listed_after() {  # dir entry prefix
+    local listing
+    listing=$(ls -f "$1") || return 1
+    printf '%s\n' "$listing" | awk -v entry="$2" -v prefix="$3" '
+        $0 == entry { seen = 1; next }
+        seen && !found && index($0, prefix) == 1 { found = 1; print }'
+}
+
+# Put a directory git cannot delete into a worktree, where git worktree
+# remove reaches it only after deleting <entry>, a name at the worktree's
+# top. The removal deletes a directory's entries in the order the filesystem
+# lists them and stops at the first it cannot delete. One filesystem orders
+# the entries by a hash of their names and another by their age. So this
+# makes many directories, renames <entry> away and back where it lists after
+# them all, which makes it the youngest, and keeps one directory listed after
+# <entry>. What git cannot delete sits under a node_modules in it, which the
+# fixtures ignore and a retire leaves in the worktree.
+_undeletable_after() {  # wt entry
+    local wt="$1" entry="$2" n name holder
+    local -a names=() spare=()
+    for ((n = 1; n <= 4000; n++)); do names+=("vendor-$n"); done
+    (cd "$wt" && mkdir "${names[@]}") || return 1
+    holder=$(_listed_after "$wt" "$entry" vendor-) || return 1
+    if [ -z "$holder" ]; then
+        mv "$wt/$entry" "$wt/$entry.away" && mv "$wt/$entry.away" "$wt/$entry" || return 1
+        # The rename changed the ctime of a tracked file, which the index
+        # records.
+        git -C "$wt" update-index -q --refresh || return 1
+        holder=$(_listed_after "$wt" "$entry" vendor-) || return 1
+    fi
+    if [ -z "$holder" ]; then
+        echo "  FAIL: fixture: $wt lists none of ${#names[@]} directories after $entry"
+        return 1
+    fi
+    for name in "${names[@]}"; do
+        [ "$name" = "$holder" ] || spare+=("$name")
+    done
+    (cd "$wt" && rmdir "${spare[@]}") || return 1
+    mkdir -p "$wt/$holder/node_modules/pkg" || return 1
+    echo y > "$wt/$holder/node_modules/pkg/f"
+    chmod 555 "$wt/$holder/node_modules/pkg"
+}
+
 # Field positions in a -features --porcelain record.
 _feat_field() {  # line field_number
     printf '%s\n' "$1" | awk -F'\t' -v n="$2" '{print $n}'
@@ -1987,9 +2033,7 @@ test_retire_ignored_mode_keeps_the_records_aside_when_the_removal_left_no_checko
     (cd "$wt" && git add result.txt && git commit -q -m "task")
     printf '{"event":"from-task-%s"}\n' "$token" > "$wt/.cs/timeline.jsonl"
     sha=$(land_feature proj t1) || { echo "  FAIL: integrate fixture"; return 1; }
-    mkdir -p "$wt/node_modules/pkg"
-    echo y > "$wt/node_modules/pkg/f"
-    chmod 555 "$wt/node_modules/pkg"
+    _undeletable_after "$wt" result.txt || return 1
     output=$("$CS_BIN" proj -retire-feature t1 "$sha" 2>&1) || status=$?
     chmod -R u+w "$wt"
     assert_eq "1" "$status" "a worktree holding a file git cannot delete is not removed: $output" || return 1
@@ -5119,9 +5163,7 @@ test_retire_tracked_mode_keeps_its_copy_when_the_removal_deleted_the_records() {
     (cd "$wt" && git add feature.txt && git commit -q -m "feature work")
     echo "- feature line $token" >> "$wt/$narrative"
     sha=$(land_feature myproj fix-auth) || { echo "  FAIL: integrate fixture"; return 1; }
-    mkdir -p "$wt/node_modules/pkg"
-    echo y > "$wt/node_modules/pkg/f"
-    chmod 555 "$wt/node_modules/pkg"
+    _undeletable_after "$wt" .cs || return 1
     output=$("$CS_BIN" myproj -retire-feature fix-auth "$sha" 2>&1) || status=$?
     chmod -R u+w "$wt"
     assert_eq "1" "$status" "a worktree holding a file git cannot delete is not removed: $output" || return 1
