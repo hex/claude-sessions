@@ -1457,15 +1457,23 @@ terminal's width less 6, though never fewer than 8. It takes at most half
 the setting in rows, rounded down, and keeps its proportions at the cell
 ratio. A pixel picture's longest edge is at most 800 pixels whatever the
 setting, and the terminal scales those pixels to the picture's cells. A
-`png` over 2 MiB still draws as blocks. The mod takes a whole number from 8 to 180. At 180
-columns the samples of the block path still fit the engine's 4 MiB file read.
-`cs -config set` and `/cs` refuse any other value, naming the setting. Any
-other value from your shell draws at 80 and writes one debug line naming the
-value. The mod reads the setting the way the cs mod
-reads its own. A settings file's value comes first, from `cs -config list
---porcelain` through the launch's `CS_BIN`, then the environment. It reads it
-at `session.start` and as each main-loop turn starts, and draws a picture
-again when the cap moved, so a change applies by your next prompt.
+`png` over 2 MiB still draws as blocks. At 180 columns the samples of the
+block path still fit the engine's 4 MiB file read.
+
+The setting takes a whole number from 8 to 180. `cs -config set` and `/cs`
+refuse any other value, naming the setting. A value outside that range from
+your shell draws at 80 and writes one debug line naming the value. The mod
+follows cs's precedence, as the cs mod does for its own settings: an export
+in the shell that launched cs, then the session's settings file, then this
+machine's, then the default. At `session.start`, beside the `sips` probe,
+and as each main-loop turn starts, it runs `cs -config list --porcelain`
+through the launch's `CS_BIN`. A value cs reports from a settings file
+applies; for any other source the mod reads the environment. Startup waits
+for that read, at most 8 seconds, before it draws. One read runs at a time,
+and a turn that starts during one waits for it. A read that fails keeps the
+value last read and writes one debug line until its error changes. A picture
+whose cap moved draws again, so a change applies by your next prompt. A
+subagent's turn does not read the setting.
 
 At `session.start`, the mod checks `sips --version` once. If it throws or
 exits nonzero, image lines stay text. With `sips` present, startup removes
