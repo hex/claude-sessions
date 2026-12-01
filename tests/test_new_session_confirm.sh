@@ -168,16 +168,18 @@ test_finish_on_a_missing_session_refuses_and_creates_nothing() {
 }
 
 # An adopted session whose project is gone leaves a link to nowhere: cs
-# names it and creates nothing in its place.
+# names it and creates nothing in its place. The command it prints removes
+# the link from a sessions root whose path holds a space.
 test_a_dangling_adopted_link_is_named_and_nothing_is_created() {
-    local stub out rc=0
+    local stub out rc=0 root="$TEST_TMPDIR/my sessions"
     stub=$(_claude_stub)
-    ln -s "$TEST_TMPDIR/gone-project" "$CS_SESSIONS_ROOT/gonee"
-    out=$(printf 'y\n' | CS_ASSUME_TTY=1 CLAUDE_CODE_BIN="$stub" "$CS_BIN" gonee 2>&1) || rc=$?
+    mkdir -p "$root"
+    ln -s "$TEST_TMPDIR/gone-project" "$root/gonee"
+    out=$(printf 'y\n' | CS_SESSIONS_ROOT="$root" CS_ASSUME_TTY=1 CLAUDE_CODE_BIN="$stub" "$CS_BIN" gonee 2>&1) || rc=$?
     assert_eq "1" "$rc" "the launch is refused" || { echo "$out"; return 1; }
-    assert_eq "Error: Session 'gonee' links to $TEST_TMPDIR/gone-project, which does not exist. Restore the project there, or remove the link: rm $CS_SESSIONS_ROOT/gonee" \
-        "$(printf '%s\n' "$out" | strip_ansi)" "the refusal names the link and its target" || return 1
-    assert_symlink "$CS_SESSIONS_ROOT/gonee" "the link is left as it was" || return 1
+    assert_eq "Error: Session 'gonee' links to $TEST_TMPDIR/gone-project, which does not exist. Restore the project there, or remove the link: rm '$TEST_TMPDIR/my sessions/gonee'" \
+        "$(printf '%s\n' "$out" | strip_ansi)" "the refusal names the link and its target, and quotes the path to remove" || return 1
+    assert_symlink "$root/gonee" "the link is left as it was" || return 1
     assert_not_exists "$TEST_TMPDIR/gone-project" "nothing is created at its target" || return 1
 }
 
