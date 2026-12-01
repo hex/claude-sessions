@@ -538,6 +538,11 @@ main() {
     fi
 
     local session_dir="$SESSIONS_ROOT/$session_name"
+    # -finish lands a feature in a session that exists: refused here, before
+    # any question, rather than after creating the session.
+    if [ -n "$merge_feature" ] && [ ! -d "$session_dir" ]; then
+        error "No session '$session_name' to finish feature '$merge_feature' into. List sessions with: cs -list"
+    fi
 
     # The launch's own settings come from the session it opens: its file
     # outranks the machine's for the update check below, the theme the launch

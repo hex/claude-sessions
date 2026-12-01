@@ -144,7 +144,7 @@ newer release is asked about afresh. Off a terminal nothing is asked.
 | `cs myproj@fix-auth` | Creates a feature on branch `cs/fix-auth`, from the base's current commit. An existing `cs/fix-auth` is reused from its own tip, and the launch says how far behind the base that is. A detached base is refused: the feature would have no branch to land on. |
 | `cs myproj@perf` | Opens another independent feature. |
 | `cs <base> -features [--porcelain]` | Lists each feature's branch, commits ahead and readiness: `ready`, `no commits`, `merged`, `retire staged`, `uncommitted changes`, `N files untracked`, `base session is live` or `worktree session is live`, `base has uncommitted changes`, or `base vault is locked`. `--porcelain` prints one tab-separated record per feature with the raw state key. |
-| `cs <base> -finish <feature>` | Opens the base with `/finish <feature>`. |
+| `cs <base> -finish <feature>` | Opens the base with `/finish <feature>`. Refuses a base session that does not exist and creates nothing. |
 | `cs -rm myproj@fix-auth` | Abandons the feature. |
 
 - A live base offers existing features, a new feature, a forced launch, the picker, or cancellation.
