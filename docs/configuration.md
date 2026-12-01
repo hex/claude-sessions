@@ -295,6 +295,10 @@ export CS_BAND_PROMPTS="1"
 export CS_BAND_PROMPT="latest"   # latest | read
 export CS_BAND_BARS="10"         # this is the default
 
+# The most columns a picture the cs-images mod draws takes, 8 to 180; it
+# takes at most half as many rows (see the images mod in hooks.md).
+export CS_IMAGE_COLUMNS="80"   # this is the default
+
 # Forced rotation with grace (on at 80 unless set): once a turn ends with context
 # at or past this percentage the mod runs /rotate itself, once per
 # conversation, then counts down for 20 seconds beside its key and runs the /clear
@@ -545,6 +549,7 @@ stays with its session.
 | `CS_NO_ITERM2` | `1` (on) or `0` (off) | off | the tab title, the bell bounce and the status line's iTerm reads: now; the launch's iTerm tmux path: at the next launch |
 | `CS_NERD_FONTS` | `1` (on) or `0` (off) | off | at the next cs command |
 | `CS_FILTER_CHAT` | `1` (on) or `0` (off) | off | `/filter-chat` and its key: now. Here or in a shell: the next launch |
+| `CS_IMAGE_COLUMNS` | a whole number from 8 to 180 | 80 | by your next prompt |
 | `CS_NO_TASK_TOOLS` | `1` (on) or `0` (off) | off | at the next launch |
 | `CS_NO_UPDATE_CHECK` | `1` (on) or `0` (off) | off | at the next launch |
 | `CS_NO_FUNCTION_HOOKS` | `1` (on) or `0` (off) | off | at the next launch; on, no mod loads, the cs panel included |
@@ -705,6 +710,19 @@ terminal cell's height divided by its width, 2 by default. It accepts finite
 numbers from 1 to 5. Any other value uses 2 and writes one debug line naming
 the value. Nothing reports a terminal's cell shape to a mod. A line height
 of 1.5 needs a ratio of 3.
+
+The cs setting `CS_IMAGE_COLUMNS`, in the `Terminal` group of `/cs`, sizes
+pictures. Change it in `/cs`, with `cs -config set`, or export it in the
+shell that launches cs (see [Settings file](#settings-file)); an export wins
+over both files. A change applies by your next prompt.
+
+| Setting | Values | Default | What it does |
+|---------|--------|---------|--------------|
+| `CS_IMAGE_COLUMNS` | a whole number from 8 to 180 | `80` | The most columns a picture takes; it takes at most half as many rows. |
+
+`cs -config set` and `/cs` refuse a value that is not a whole number from 8
+to 180, naming the setting. A value outside that range from your shell draws
+at 80 and writes one debug line naming the value.
 
 Real pixels work in kitty and Ghostty, or iTerm2 3.5 and later. Inside tmux,
 every terminal needs tmux 3.3 or later with `allow-passthrough` and

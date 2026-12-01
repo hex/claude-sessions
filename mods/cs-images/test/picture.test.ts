@@ -2,7 +2,7 @@
 // ABOUTME: Uses exact expected picture shapes and packed colour values.
 import { expect, test } from 'claude-code/testing'
 
-import { bestGlyphCells, cellHeightRatioFor, gridFor, pixelAnswer, replyParts, topDownRgbFromBmp } from '../hooks/picture'
+import { bestGlyphCells, cellHeightRatioFor, fileUrlFor, gridFor, fileColumnsFrom, imageColumnsFor, openImageHrefFor, pixelAnswer, replyParts, topDownRgbFromBmp } from '../hooks/picture'
 
 test('a line inside a code fence stays text', () => {
   const reply = 'Write it like this:\n```\n![owl](/tmp/owl.png)\n```\nDone.'
@@ -44,24 +44,108 @@ test('an image line accepts trailing spaces but refuses trailing prose', () => {
 })
 
 test('the grid keeps the picture\'s proportions in cells three times as tall as wide', () => {
-  expect(gridFor(512, 512, 200, 3)).toEqual({ columns: 60, rows: 20 })
-  expect(gridFor(512, 512, 30, 3)).toEqual({ columns: 30, rows: 10 })
-  expect(gridFor(100, 1000, 200, 3)).toEqual({ columns: 9, rows: 30 })
-  expect(gridFor(2000, 100, 200, 3)).toEqual({ columns: 60, rows: 1 })
+  expect(gridFor(512, 512, 200, 3, 60)).toEqual({ columns: 60, rows: 20 })
+  expect(gridFor(512, 512, 30, 3, 60)).toEqual({ columns: 30, rows: 10 })
+  expect(gridFor(100, 1000, 200, 3, 60)).toEqual({ columns: 9, rows: 30 })
+  expect(gridFor(2000, 100, 200, 3, 60)).toEqual({ columns: 60, rows: 1 })
 })
 
 test('the grid uses the configured cell height ratio', () => {
-  expect(gridFor(512, 512, 200, 2)).toEqual({ columns: 60, rows: 30 })
-  expect(gridFor(512, 512, 200, 3)).toEqual({ columns: 60, rows: 20 })
-  expect(gridFor(100, 1000, 200, 2)).toEqual({ columns: 6, rows: 30 })
+  expect(gridFor(512, 512, 200, 2, 60)).toEqual({ columns: 60, rows: 30 })
+  expect(gridFor(512, 512, 200, 3, 60)).toEqual({ columns: 60, rows: 20 })
+  expect(gridFor(100, 1000, 200, 2, 60)).toEqual({ columns: 6, rows: 30 })
+})
+
+test('the most rows are half the most columns, rounded down', () => {
+  expect(gridFor(512, 512, 200, 2, 80)).toEqual({ columns: 80, rows: 40 })
+  expect(gridFor(100, 1000, 200, 2, 80)).toEqual({ columns: 8, rows: 40 })
+  expect(gridFor(512, 512, 200, 2, 81)).toEqual({ columns: 80, rows: 40 })
+  expect(gridFor(512, 512, 200, 2, 180)).toEqual({ columns: 180, rows: 90 })
+  expect(gridFor(512, 512, 200, 2, 8)).toEqual({ columns: 8, rows: 4 })
+})
+
+test('the image column setting is a whole number from 8 to 180, else 80 with the reason', () => {
+  for (const [raw, columns] of [[undefined, 80], ['', 80], ['  ', 80], ['80', 80], ['8', 8], ['180', 180], [' 120 ', 120], ['060', 60]] as const) {
+    expect(imageColumnsFor(raw)).toEqual({ columns, problem: undefined })
+  }
+  for (const raw of ['7', '0', '181', '1000', '12.5', '-10', 'wide', '1e2']) {
+    expect(imageColumnsFor(raw)).toEqual({ columns: 80, problem: `CS_IMAGE_COLUMNS is a whole number from 8 to 180; got ${raw}; using 80` })
+  }
+})
+
+// One record of `cs -config list --porcelain`: the key first, the value ninth and its source tenth.
+const record = (key: string, value: string, source: string) => [key, 'Group', 'Label', 'text', '-', '80', 'now', 'by your next prompt', value, source, '-', 'What it does.'].join('\t')
+
+test('a settings file\'s CS_IMAGE_COLUMNS comes from cs\'s porcelain; any other source leaves it to the environment', () => {
+  const other = record('CS_BAND_BARS', '12', 'machine')
+  expect(fileColumnsFrom(`${other}\n${record('CS_IMAGE_COLUMNS', '40', 'session')}\n`)).toEqual({ value: '40' })
+  expect(fileColumnsFrom(`${record('CS_IMAGE_COLUMNS', '120', 'machine')}\n`)).toEqual({ value: '120' })
+  for (const [value, source] of [['30', 'shell'], ['-', 'default'], ['-', 'machine'], ['-', 'session'], ['90', 'launch']]) {
+    expect(fileColumnsFrom(`${record('CS_IMAGE_COLUMNS', value, source)}\n`)).toEqual({ value: undefined })
+  }
+  expect(fileColumnsFrom(`${other}\n`)).toEqual({ value: undefined })
+  expect(fileColumnsFrom('')).toEqual({ value: undefined })
+})
+
+test('a porcelain record of any other shape makes the whole answer unreadable', () => {
+  const short = ['CS_IMAGE_COLUMNS', 'Terminal', '40', 'session'].join('\t')
+  const stranger = record('CS_IMAGE_COLUMNS', '40', 'elsewhere')
+  expect(fileColumnsFrom(`${record('CS_IMAGE_COLUMNS', '40', 'session')}\n${short}\n`)).toEqual({ unreadable: short })
+  expect(fileColumnsFrom(`${stranger}\n`)).toEqual({ unreadable: stranger })
 })
 
 test('invalid cell height ratios use 2, including NaN before config serialization', () => {
   for (const value of [0, 9, NaN, Infinity, -Infinity, '3', null]) {
     expect(cellHeightRatioFor(value)).toBe(2)
-    expect(gridFor(512, 512, 200, cellHeightRatioFor(value))).toEqual({ columns: 60, rows: 30 })
+    expect(gridFor(512, 512, 200, cellHeightRatioFor(value), 60)).toEqual({ columns: 60, rows: 30 })
   }
   for (const value of [1, 2, 3, 5]) expect(cellHeightRatioFor(value)).toBe(value)
+})
+
+test('a picture path becomes a file URL with its slashes kept', () => {
+  expect(fileUrlFor('/tmp/owl.png')).toBe('file:///tmp/owl.png')
+  expect(fileUrlFor('/Users/someone/Pictures//nested/owl-1_a.b~c.png')).toBe('file:///Users/someone/Pictures//nested/owl-1_a.b~c.png')
+})
+
+test('a file URL percent-encodes every byte a terminal or a URL reader would take as syntax', () => {
+  expect(fileUrlFor('/tmp/night owl.png')).toBe('file:///tmp/night%20owl.png')
+  expect(fileUrlFor('/tmp/a#1?q=2%25&x;y.png')).toBe('file:///tmp/a%231%3Fq%3D2%2525%26x%3By.png')
+  expect(fileUrlFor('/tmp/caf\u00e9/\u8c93.png')).toBe('file:///tmp/caf%C3%A9/%E8%B2%93.png')
+  expect(fileUrlFor('/tmp/a\u001b]8;;https://example.com\u0007b.png')).toBe('file:///tmp/a%1B%5D8%3B%3Bhttps%3A//example.com%07b.png')
+  expect(fileUrlFor('/tmp/\u007f\u009b[\\].png')).toBe('file:///tmp/%7F%C2%9B%5B%5C%5D.png')
+})
+
+test('a file URL refuses a path that is not absolute', () => {
+  let message: string | undefined
+  try {
+    fileUrlFor('pics/owl.png')
+  } catch (error) {
+    message = error instanceof Error ? error.message : String(error)
+  }
+  expect(message).toBe('fileUrlFor needs an absolute path, got "pics/owl.png"')
+})
+
+test('the open-image link is the file URL up to 2048 characters, counted after encoding', () => {
+  const name = (letters: number) => `/tmp/${'\u8c93'.repeat(225)}${'a'.repeat(letters)}.png`
+  expect(openImageHrefFor(name(7))).toBe(`file:///tmp/${'%E8%B2%93'.repeat(225)}aaaaaaa.png`)
+  expect(openImageHrefFor(name(7))?.length).toBe(2048)
+  expect(openImageHrefFor(name(8))).toBeUndefined()
+  expect(openImageHrefFor('/tmp/owl.png')).toBe('file:///tmp/owl.png')
+})
+
+test('a path with a lone surrogate has no open-image link', () => {
+  expect(openImageHrefFor('/tmp/\ud800.png')).toBeUndefined()
+  expect(openImageHrefFor('/tmp/\udc00x.png')).toBeUndefined()
+})
+
+test('the open-image link refuses a path that is not absolute', () => {
+  let message: string | undefined
+  try {
+    openImageHrefFor('pics/owl.png')
+  } catch (error) {
+    message = error instanceof Error ? error.message : String(error)
+  }
+  expect(message).toBe('fileUrlFor needs an absolute path, got "pics/owl.png"')
 })
 
 function cellWords(paint: (x: number, y: number) => number): number[] {

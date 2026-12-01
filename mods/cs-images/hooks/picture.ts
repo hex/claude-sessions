@@ -1,4 +1,4 @@
-// ABOUTME: Pure picture logic for the cs-images mod: finding image lines in a reply and sizing and packing cells.
+// ABOUTME: Pure picture logic for the cs-images mod: finding image lines in a reply, sizing and packing cells, file URLs.
 // ABOUTME: Holds no engine calls, so its rules are tested without a terminal or a file.
 
 declare global {
@@ -142,6 +142,29 @@ export function replyParts(text: string): ReplyPart[] {
   return parts
 }
 
+// Every byte but the slashes, letters, digits and -_.!~*'() is percent-encoded, so a terminal reads the whole path
+// as one link and nothing in it as the end of the escape sequence that carries it.
+export function fileUrlFor(path: string): string {
+  if (!path.startsWith('/')) throw new Error(`fileUrlFor needs an absolute path, got ${JSON.stringify(path)}`)
+  return `file://${path.split('/').map(encodeURIComponent).join('/')}`
+}
+
+// Past this, a terminal may cut the link's URL or drop the link.
+const MOST_LINK_URL_CHARACTERS = 2048
+
+// The open-image link's URL, or undefined when the picture gets no link: a path holding a lone
+// surrogate has no UTF-8 bytes to encode, and a URL past MOST_LINK_URL_CHARACTERS may not open.
+export function openImageHrefFor(path: string): string | undefined {
+  let url: string
+  try {
+    url = fileUrlFor(path)
+  } catch (error) {
+    if (error instanceof URIError) return undefined
+    throw error
+  }
+  return url.length > MOST_LINK_URL_CHARACTERS ? undefined : url
+}
+
 export function hasImageLine(text: string): boolean {
   return replyParts(text).some(part => part.kind === 'image')
 }
@@ -174,14 +197,50 @@ export function cellHeightRatioFor(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 1 && value <= 5 ? value : 2
 }
 
+// The most columns a picture takes, CS_IMAGE_COLUMNS. At 180, the cells path's 8 samples a
+// cell side, over 180 columns and 90 rows, read at 4 bytes a sample, stay under the engine's
+// 4 MiB file read.
+export const DEFAULT_IMAGE_COLUMNS = 80
+const FEWEST_IMAGE_COLUMNS = 8
+const MOST_IMAGE_COLUMNS = 180
+
+const SETTING_SOURCES = new Set(['default', 'machine', 'session', 'shell', 'launch'])
+
+// CS_IMAGE_COLUMNS from cs's `-config list --porcelain`: twelve tab-separated fields a record,
+// the key first, the value ninth (`-` for none) and its source tenth. A settings file's value
+// (source session or machine) is the answer. Any other source, or no record, leaves the setting
+// to the environment: cs reports an export in the shell, which outranks both files, as the
+// shell's. A record of any other shape makes the whole answer unreadable.
+export function fileColumnsFrom(porcelain: string): { value: string | undefined } | { unreadable: string } {
+  let value: string | undefined
+  for (const line of porcelain.split('\n')) {
+    if (line === '') continue
+    const fields = line.split('\t')
+    const [key, , , , , , , , shown, source] = fields
+    if (fields.length !== 12 || shown === undefined || source === undefined || !SETTING_SOURCES.has(source)) return { unreadable: line }
+    if (key === 'CS_IMAGE_COLUMNS' && (source === 'session' || source === 'machine') && shown !== '-') value = shown
+  }
+  return { value }
+}
+
+export function imageColumnsFor(raw: string | undefined): { columns: number; problem: string | undefined } {
+  const value = raw?.trim() ?? ''
+  if (value === '') return { columns: DEFAULT_IMAGE_COLUMNS, problem: undefined }
+  const columns = Number(value)
+  if (/^\d+$/.test(value) && columns >= FEWEST_IMAGE_COLUMNS && columns <= MOST_IMAGE_COLUMNS) return { columns, problem: undefined }
+  return {
+    columns: DEFAULT_IMAGE_COLUMNS,
+    problem: `CS_IMAGE_COLUMNS is a whole number from ${FEWEST_IMAGE_COLUMNS} to ${MOST_IMAGE_COLUMNS}; got ${value}; using ${DEFAULT_IMAGE_COLUMNS}`,
+  }
+}
+
 // A terminal cell is not square, and nothing reports its shape to a mod. The
 // configured ratio of its height to its width determines the picture's proportions.
-const MOST_COLUMNS = 60
-const MOST_ROWS = 30
-
-export function gridFor(pixelWidth: number, pixelHeight: number, room: number, cellHeightRatio: number): { columns: number; rows: number } {
-  const columns = Math.min(MOST_COLUMNS, room)
+// The most rows are half the most columns, rounded down.
+export function gridFor(pixelWidth: number, pixelHeight: number, room: number, cellHeightRatio: number, mostColumns: number): { columns: number; rows: number } {
+  const mostRows = Math.floor(mostColumns / 2)
+  const columns = Math.min(mostColumns, room)
   const rows = Math.max(1, Math.round((columns * pixelHeight) / pixelWidth / cellHeightRatio))
-  if (rows <= MOST_ROWS) return { columns, rows }
-  return { columns: Math.max(1, Math.round((MOST_ROWS * cellHeightRatio * pixelWidth) / pixelHeight)), rows: MOST_ROWS }
+  if (rows <= mostRows) return { columns, rows }
+  return { columns: Math.max(1, Math.round((mostRows * cellHeightRatio * pixelWidth) / pixelHeight)), rows: mostRows }
 }

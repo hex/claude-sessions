@@ -1434,13 +1434,51 @@ block glyphs, with 8 by 8 samples per cell. A transient refusal such as
 `not mounted` asks again. A failed `png` conversion or a `png` over 2 MiB also
 uses blocks, without asking the terminal.
 
+Under each drawn picture, pixels or blocks, a dim `open image` line links to
+the picture's file. The link is a `file://` URL with every byte of the path
+percent-encoded except the slashes, letters, digits and `-_.!~*'()`. In
+iTerm2, Cmd-click it to open the file in its default app, which is Preview
+for `png` and `jpg`. A terminal that draws no hyperlinks prints the label, then
+the URL. A picture the mod cannot draw keeps its error line and gets no link. A
+picture whose file URL would run past 2048 characters, or whose path holds
+a lone UTF-16 surrogate that no URL can encode, draws with no link.
+
 The `/config` row `cs-images.drawImages` is on by default; off, the image
 line stays text. `cs-images.cellHeightRatio`, 2 by default, sets the
 terminal cell's height divided by its width. Values outside the finite
 range 1 to 5 use 2 and produce one debug line naming the value. Nothing
 reports a terminal's cell shape to a mod. A line height of 1.5 needs a
-ratio of 3. The picture fits within 60 columns and 30 rows, keeping its
-proportions at that ratio.
+ratio of 3.
+
+The cs setting `CS_IMAGE_COLUMNS`, 80 by default, sets the most columns a
+picture takes. `/cs` lists it in its `Terminal` group as `Picture width
+(columns)`. A picture takes at most that many columns and at most the
+terminal's width less 6, though never fewer than 8. It takes at most half
+the setting in rows, rounded down, and keeps its proportions at the cell
+ratio. A pixel picture's longest edge is at most 800 pixels whatever the
+setting, and the terminal scales those pixels to the picture's cells. A
+`png` over 2 MiB still draws as blocks. At 180 columns the samples of the
+block path still fit the engine's 4 MiB file read.
+
+The setting takes a whole number from 8 to 180. `cs -config set` and `/cs`
+refuse any other value, naming the setting. A value outside that range from
+your shell draws at 80 and writes one debug line naming the value. The mod
+follows cs's precedence, as the cs mod does for its own settings: an export
+in the shell that launched cs, then the session's settings file, then this
+machine's, then the default. At `session.start`, beside the `sips` probe,
+it runs `cs -config list --porcelain` through the launch's `CS_BIN`, and
+again as each main-loop turn starts unless the probe found no `sips`. A value cs
+reports from a settings file applies; for any other source the mod reads the
+environment. Before it draws, startup waits for the `sips` probe, then for
+the temp sweep when `sips` is present, and for this read, which runs beside
+both. The `sips` probe and the `cs` run each stop after 8 seconds; the
+environment reads and the temp sweep have no time limit. Within a session one
+read runs at a time: a turn that starts while one runs shares it rather than
+start another. A new session starts its own read and drops the answer to any
+read from before it. A read that fails keeps the value last
+read and writes one debug line until its error changes. A picture
+whose cap moved draws again, so a change applies by your next prompt. A
+subagent's turn does not read the setting.
 
 At `session.start`, the mod checks `sips --version` once. If it throws or
 exits nonzero, image lines stay text. With `sips` present, startup removes
@@ -1452,7 +1490,7 @@ process argv, with no shell, and writes its temporary files in that same
 directory. An unscaled bitmap normalizes photo orientation. `sips` queries
 its displayed size before either drawing path resizes it. The mod reads
 only resized bytes, within the engine's 4 MiB file-read limit.
-The mod caches decoded pictures by path, drawing width capped at 60 columns,
+The mod caches decoded pictures by path, drawing width, column cap,
 modification time and cell ratio. A successful startup probe invalidates
 rendering so an image line drawn before the probe completes gets another try.
 
