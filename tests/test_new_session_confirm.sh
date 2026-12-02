@@ -57,12 +57,23 @@ test_closest_sessions_take_a_longer_name_and_skip_non_sessions() {
     assert_not_exists "$CS_SESSIONS_ROOT/demo" "no session directory is created" || return 1
 }
 
-# An empty line is no answer, so the question waits for the next line; input
-# that ends with no answer creates nothing.
-test_input_ending_with_only_empty_lines_creates_nothing() {
+# An empty line is yes: Enter creates the session and launches.
+test_an_empty_line_creates_the_session() {
     local stub out rc=0
     stub=$(_claude_stub)
-    out=$(printf '\n\n' | CS_ASSUME_TTY=1 CLAUDE_CODE_BIN="$stub" "$CS_BIN" alpa 2>&1) || rc=$?
+    _make_sessions alpha
+    out=$(printf '\n' | CS_ASSUME_TTY=1 CLAUDE_CODE_BIN="$stub" "$CS_BIN" alpa 2>&1) || rc=$?
+    assert_eq "0" "$rc" "the launch succeeds" || { echo "$out"; return 1; }
+    assert_dir "$CS_SESSIONS_ROOT/alpa/.cs" "the session is created" || return 1
+    assert_output_contains "$out" "CLAUDE_RAN" "claude starts" || return 1
+    assert_output_not_contains "$out" "was not created" "nothing says it was declined" || return 1
+}
+
+# Input that ends with no answer at all creates nothing.
+test_input_ending_with_no_answer_creates_nothing() {
+    local stub out rc=0
+    stub=$(_claude_stub)
+    out=$(printf '' | CS_ASSUME_TTY=1 CLAUDE_CODE_BIN="$stub" "$CS_BIN" alpa 2>&1) || rc=$?
     assert_eq "0" "$rc" "no answer is not an error" || { echo "$out"; return 1; }
     assert_eq "Session 'alpa' was not created." "$(printf '%s\n' "$out" | strip_ansi)" "one line saying nothing was created" || return 1
     assert_not_exists "$CS_SESSIONS_ROOT/alpa" "no session directory is created" || return 1
@@ -198,7 +209,8 @@ test_without_a_terminal_cs_creates_without_asking() {
 
 run_test test_no_lists_the_closest_sessions_and_creates_nothing
 run_test test_closest_sessions_take_a_longer_name_and_skip_non_sessions
-run_test test_input_ending_with_only_empty_lines_creates_nothing
+run_test test_an_empty_line_creates_the_session
+run_test test_input_ending_with_no_answer_creates_nothing
 run_test test_close_names_allow_one_edit_under_five_characters_and_two_from_five
 run_test test_close_names_ignore_letter_case
 run_test test_close_names_take_an_existing_name_the_typed_one_starts_with

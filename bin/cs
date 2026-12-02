@@ -4274,6 +4274,7 @@ _check_revocation_carry_forward() {
 offer_update_at_launch() {  # create_confirmed, "$@": this launch's arguments
     local create_confirmed="$1"
     shift
+    [ -z "${CS_UPDATE_PROMPTED:-}" ] || UPDATE_OFFER_ASKED=1
     [ -n "$UPDATE_AVAILABLE" ] || return 0
     if [ "${CS_UPDATE_PROMPTED:-}" = "$UPDATE_AVAILABLE" ]; then
         unset CS_UPDATE_PROMPTED
@@ -4300,6 +4301,7 @@ offer_update_at_launch() {  # create_confirmed, "$@": this launch's arguments
         "${RELEASES_BASE}/download/v${UPDATE_AVAILABLE}/SHA256SUMS.sig" -o /dev/null 2>/dev/null \
         || return 0
     local answer=""
+    UPDATE_OFFER_ASKED=1
     printf '\n  %bcs %s is available%b %b(you have %s)%b. Update now? %b[y/N]%b %b›%b ' \
         "$BOLD$GREEN" "$UPDATE_AVAILABLE" "$NC" "$DIM" "$VERSION" "$NC" "$DIM" "$NC" "$GOLD" "$NC"
     IFS= read -rsn1 answer || answer=""
@@ -4666,6 +4668,10 @@ UPDATE_DECLINED="$HOME/.cache/cs/update-declined"
 # launch's exports in lib/75-launch.sh.
 # shellcheck disable=SC2034
 UPDATE_DECLINED_PENDING=""
+# Set when this launch asked the update offer, here or in the cs that
+# relaunched into this one: the offer reads one key, so the Enter typed after
+# it is still waiting, and _confirm_new_session must not take it as a yes.
+UPDATE_OFFER_ASKED=""
 
 check_update_notify() {
     # Opt out of the network check + cache write (tests set this so a session
@@ -17512,10 +17518,11 @@ _closest_session_names() {  # name
 # a pipe create as they always have, and so do a window cs opened for -spawn
 # or --remote (_cs_tmux_window marks one) and a name the picker asked about
 # already, for which main sets <no_question>. The answer is a
-# line, y or Y creating. An empty line is no answer and the question shows
-# again: the update offer before it (offer_update_at_launch) reads one key,
-# and the Enter a person presses after that key must not answer this one.
-# Any other answer, or input that ends, exits 0 having created nothing.
+# line, y, Y or an empty line creating. On a launch the update offer asked
+# (UPDATE_OFFER_ASKED), an empty line is no answer and the question shows
+# again: the offer reads one key, and the Enter a person presses after that
+# key must not answer this one. Any other answer, or input that ends, exits 0
+# having created nothing.
 _confirm_new_session() {  # name, no_question
     cs_interactive && [ -z "$2" ] || return 0
     local close n answer=""
@@ -17526,9 +17533,14 @@ _confirm_new_session() {  # name, no_question
             printf '  %s\n' "$n" >&2
         done <<< "$close"
     fi
+    local keys="[Y/n]"
+    [ -z "$UPDATE_OFFER_ASKED" ] || keys="[y/n]"
     while :; do
-        [ ! -t 0 ] || printf "Create new session '%s'? %b[y/n]%b %b›%b " "$1" "$DIM" "$NC" "$GOLD" "$NC" >&2
+        [ ! -t 0 ] || printf "Create new session '%s'? %b%s%b %b›%b " "$1" "$DIM" "$keys" "$NC" "$GOLD" "$NC" >&2
         read -r answer || { answer=""; break; }
+        if [ -z "$answer" ] && [ -z "$UPDATE_OFFER_ASKED" ]; then
+            answer=y
+        fi
         [ -z "$answer" ] || break
     done
     if [[ ! "$answer" =~ ^[Yy]$ ]]; then
