@@ -93,7 +93,7 @@ const CS_BIN = '/opt/cs/bin/cs'
 // cs's `-config list --porcelain`, cut to the fields the mod reads: the key first, the value ninth and its source tenth.
 const columnsRecord = (value: string, source: string) => ['CS_IMAGE_COLUMNS', 'Terminal', 'Picture width (columns)', 'text', '-', '80', 'now', 'applies by your next prompt', value, source, '-', 'The most columns a picture takes.'].join('\t')
 
-function pictureWorld(on: On, options: { sips?: 'nonzero' | 'throws'; png?: 'fails' | 'oversized'; answers?: Array<{ deny?: string }>; rotated?: boolean; tmpdir?: string; probe?: Promise<void>; width?: number; height?: number; directoryReady?: Promise<void>; sweep?: { exitCode: number; stderr: string }; statError?: string; columns?: string; porcelain?: string; settingsReady?: Promise<void>; cs?: { exitCode: number; stderr: string } | { throws: string }; columnsError?: string } = {}) {
+function pictureWorld(on: On, options: { sips?: 'nonzero' | 'throws'; png?: 'fails' | 'oversized'; answers?: Array<{ deny?: string }>; rotated?: boolean; tmpdir?: string; probe?: Promise<void>; width?: number; height?: number; directoryReady?: Promise<void>; sweep?: { exitCode: number; stderr: string }; statError?: string; columns?: string; porcelain?: string; settingsReady?: Promise<void>; cs?: { exitCode: number; stderr: string } | { throws: string }; columnsError?: string; open?: { exitCode: number; stderr: string } } = {}) {
   const w = { logs: [] as string[], runs: [] as string[][], blits: [] as string[], invalidations: [] as string[], sizeReads: 0, mtimeMs: 1 }
   const clock = mock.clock(on)
   let directoryStarted = () => {}
@@ -138,6 +138,7 @@ function pictureWorld(on: On, options: { sips?: 'nonzero' | 'throws'; png?: 'fai
       if (cs !== undefined && 'throws' in cs) throw new Error(cs.throws)
       return { value: { exitCode: cs?.exitCode ?? 0, stdout: cs === undefined ? porcelain ?? '' : '', stderr: cs?.stderr ?? '', isStdoutTruncated: false, isStderrTruncated: false } }
     }
+    if (e.argv[0] === 'open' && options.open !== undefined) return { value: { ...options.open, stdout: '', isStdoutTruncated: false, isStderrTruncated: false } }
     if (e.argv[0] === 'find' && options.sweep !== undefined) return { value: { ...options.sweep, stdout: '', isStdoutTruncated: false, isStderrTruncated: false } }
     if (e.argv.includes('--version')) {
       await options.probe
@@ -280,8 +281,8 @@ test('prose before and after a picture stays in display order', async ($, on) =>
   engineReply(on)
   await startSession($, on)
   const ui = await $.ui.mount({ plugin: 'cs-images', component: 'AssistantMessage', surface: 'terminal', viewport: { columns: 14, rows: 40 }, props: { text: 'Before.\n![owl](/tmp/prose-order.png)\nAfter.', isFirstOfReply: true } })
-  const leaves = (await ui.findAll({})).filter(node => (node.type === 'Text' && node.props.dimColor !== true) || node.type === 'Image' || node.type === 'Link')
-  expect(leaves.map(node => node.type === 'Image' ? 'picture' : node.type === 'Link' ? 'link' : node.text)).toEqual(['Before.', 'picture', 'link', 'After.'])
+  const leaves = (await ui.findAll({})).filter(node => (node.type === 'Text' && node.props.color !== 'suggestion') || node.type === 'Image' || node.type === 'Button')
+  expect(leaves.map(node => node.type === 'Image' ? 'picture' : node.type === 'Button' ? 'button' : node.text)).toEqual(['Before.', 'picture', 'button', 'After.'])
   await ui.unmount()
 })
 
@@ -508,24 +509,42 @@ for (const png of ['fails', 'oversized'] as const) {
   })
 }
 
-test('a drawn picture has a dim link under it that opens its file', async ($, on) => {
-  pictureWorld(on)
+test('a drawn picture sits a line below the text above it, with a blue open-image button under it that opens its file', async ($, on) => {
+  const { w } = pictureWorld(on)
   await startSession($, on)
   const ui = await mountPicture($, '/tmp/owl#1.png')
-  const link = await ui.find({ type: 'Link' })
-  expect({ href: link?.props.href, label: link?.props.label, text: link?.text }).toEqual({ href: 'file:///tmp/owl%231.png', label: 'open image', text: 'open image' })
-  expect((await ui.findAll({ type: 'Text' })).filter(node => node.props.dimColor === true).map(node => node.text)).toEqual(['open image'])
-  const leaves = (await ui.findAll({})).filter(node => node.type === 'Image' || node.type === 'Link')
-  expect(leaves.map(node => node.type)).toEqual(['Image', 'Link'])
+  const button = await ui.find({ type: 'Button' })
+  expect({ key: button?.props.key, label: button?.props.label, text: button?.text }).toEqual({ key: 'open-image-0', label: '▣ open image', text: '▣ open image' })
+  expect((await ui.findAll({ type: 'Text' })).filter(node => node.props.color === 'suggestion').map(node => node.text)).toEqual(['▣ open image'])
+  const picture = (await ui.findAll({ type: 'Box' })).find(node => node.props.marginTop !== undefined)
+  expect(picture?.props.marginTop).toBe(1)
+  const leaves = (await ui.findAll({})).filter(node => node.type === 'Image' || node.type === 'Button')
+  expect(leaves.map(node => node.type)).toEqual(['Image', 'Button'])
+  expect(await ui.find({ type: 'Link' })).toBeUndefined()
+  await ui.press({ key: 'open-image-0' })
+  expect(w.runs.filter(argv => argv[0] === 'open')).toEqual([['open', '/tmp/owl#1.png']])
+  await ui.press({ key: 'open-image-0' })
+  expect(w.runs.filter(argv => argv[0] === 'open').length).toBe(2)
   await ui.unmount()
 })
 
-test('a picture drawn in cells has the same link under it', async ($, on) => {
-  pictureWorld(on, { png: 'fails' })
+test('a picture drawn in cells has the same button under it', async ($, on) => {
+  const { w } = pictureWorld(on, { png: 'fails' })
   await startSession($, on)
   const ui = await mountPicture($, '/tmp/cells-owl.png')
-  const leaves = (await ui.findAll({})).filter(node => node.type === 'Raster' || node.type === 'Link')
-  expect(leaves.map(node => node.type === 'Link' ? node.props.href : node.type)).toEqual(['Raster', 'file:///tmp/cells-owl.png'])
+  const leaves = (await ui.findAll({})).filter(node => node.type === 'Raster' || node.type === 'Button')
+  expect(leaves.map(node => node.type === 'Button' ? node.props.key : node.type)).toEqual(['Raster', 'open-image-0'])
+  await ui.press({ key: 'open-image-0' })
+  expect(w.runs.filter(argv => argv[0] === 'open')).toEqual([['open', '/tmp/cells-owl.png']])
+  await ui.unmount()
+})
+
+test('an open that fails says why in the transcript', async ($, on) => {
+  const { w } = pictureWorld(on, { open: { exitCode: 1, stderr: 'The file /tmp/gone.png does not exist.\n' } })
+  await startSession($, on)
+  const ui = await mountPicture($, '/tmp/gone.png')
+  await ui.press({ key: 'open-image-0' })
+  expect(w.logs.filter(line => line.startsWith('cannot open'))).toEqual(['cannot open /tmp/gone.png: open exited 1: The file /tmp/gone.png does not exist.'])
   await ui.unmount()
 })
 
@@ -793,14 +812,12 @@ test('each main-loop turn rereads a CS_IMAGE_COLUMNS outside 8 to 180 and logs e
   ])
 })
 
-for (const [kind, path] of [['a lone surrogate', '/tmp/\ud800.png'], ['a file URL past 2048 characters', `/tmp/${'a'.repeat(2100)}.png`]] as const) {
-  test(`a picture whose path has ${kind} draws with no link`, async ($, on) => {
-    pictureWorld(on)
-    await startSession($, on)
-    const ui = await mountPicture($, path)
-    expect((await ui.find({ type: 'Image' }))?.props.rows).toBe(4)
-    expect(await ui.find({ type: 'Link' })).toBeUndefined()
-    expect((await ui.findAll({ type: 'Text' })).filter(node => node.props.dimColor === true)).toEqual([])
-    await ui.unmount()
-  })
-}
+test('a picture with a path of 2100 characters has the button, which opens that path', async ($, on) => {
+  const { w } = pictureWorld(on)
+  const path = `/tmp/${'a'.repeat(2100)}.png`
+  await startSession($, on)
+  const ui = await mountPicture($, path)
+  await ui.press({ key: 'open-image-0' })
+  expect(w.runs.filter(argv => argv[0] === 'open')).toEqual([['open', path]])
+  await ui.unmount()
+})

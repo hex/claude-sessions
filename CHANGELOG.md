@@ -8,6 +8,7 @@ All notable changes to cs are documented here. Release notes are also available 
 
 ### Changed
 - Enter at `Create new session '<name>'? [Y/n]` creates the session. On a launch that asked the update offer, the keys read `[y/n]` and an empty line still shows the question again, so the Enter after the offer's one-key answer creates nothing.
+- The `open image` link under each picture the cs-images mod draws is now a blue `▣ open image` button. Pressing it opens the file in its default app, any time and in any terminal, where the link needed Cmd-click in iTerm2. A picture also sits one line below the text above it.
 
 ## 2026.12.1
 
