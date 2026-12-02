@@ -4,6 +4,11 @@ All notable changes to cs are documented here. Release notes are also available 
 
 <!-- New entries group changes under Keep-a-Changelog headings (Added / Changed / Removed / Fixes / Docs), or Features / Performance where those fit the release. -->
 
+## Unreleased
+
+### Changed
+- Enter at `Create new session '<name>'? [Y/n]` creates the session. On a launch that asked the update offer, the keys read `[y/n]` and an empty line still shows the question again, so the Enter after the offer's one-key answer creates nothing.
+
 ## 2026.12.1
 
 ### Features
