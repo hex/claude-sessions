@@ -4,6 +4,11 @@ All notable changes to cs are documented here. Release notes are also available 
 
 <!-- New entries group changes under Keep-a-Changelog headings (Added / Changed / Removed / Fixes / Docs), or Features / Performance where those fit the release. -->
 
+## Unreleased
+
+### Changed
+- The `open image` link under each picture the cs-images mod draws is now a blue `▣ open image` button. Pressing it opens the file in its default app, any time and in any terminal, where the link needed Cmd-click in iTerm2. A picture also sits one line below the text above it.
+
 ## 2026.12.1
 
 ### Features

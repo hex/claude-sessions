@@ -2,7 +2,7 @@
 // ABOUTME: Tries real pixels once per session and falls back to best-fitting block glyphs, which also work under tmux -CC.
 import type { EngineInterface, Register } from 'claude-code'
 
-import { bestGlyphCells, cellHeightRatioFor, DEFAULT_IMAGE_COLUMNS, fileColumnsFrom, gridFor, hasImageLine, imageColumnsFor, openImageHrefFor, pixelAnswer, replyParts, SAMPLES_PER_CELL_SIDE, topDownRgbFromBmp } from './picture'
+import { bestGlyphCells, cellHeightRatioFor, DEFAULT_IMAGE_COLUMNS, fileColumnsFrom, gridFor, hasImageLine, imageColumnsFor, pixelAnswer, replyParts, SAMPLES_PER_CELL_SIDE, topDownRgbFromBmp } from './picture'
 
 type Grid = { columns: number; rows: number; longestEdge: number }
 type Cells = { columns: number; rows: number; cells: string }
@@ -13,6 +13,7 @@ const SETTINGS_TIMEOUT_MS = 8000
 const MOST_REMEMBERED = 64
 const MOST_PIXELS_REMEMBERED = 16
 const MOST_DECODE_ATTEMPTS = 3
+const OPEN_IMAGE_LABEL = '▣ open image'
 const LONGEST_PNG_EDGE = 800
 const MOST_PNG_BYTES = 2 * 1024 * 1024
 const ASK_TERMINAL_AFTER_MS = 100
@@ -243,10 +244,20 @@ export const register: Register = (on, options) => {
       ratioLogged = true
       await $.ui.log(`cellHeightRatio ${String(requestedRatio)} is not a finite number from 1 to 5; using 2`, { to: 'debug' })
     }
-    const { Box, Text, Raster, Image, Link } = $.ui.resolve(e)
-    const openLink = (path: string, index: number) => {
-      const href = openImageHrefFor(path)
-      return href === undefined ? [] : [<Text key={`open-image-${index}`} dimColor><Link href={href} label="open image" /></Text>]
+    const { Box, Text, Raster, Image, Button } = $.ui.resolve(e)
+    // A picture sits a line below the text above it, with a button under it that opens its file in its default app
+    // each time it is pressed; a failed open says why in the transcript.
+    const framed = (path: string, index: number, picture: ReturnType<typeof Image>) => {
+      const openPicture = async () => {
+        const opened = await $.process.run(['open', path])
+        if (opened.exitCode !== 0) await $.ui.log(`cannot open ${path}: open exited ${opened.exitCode}: ${opened.stderr.trim()}`)
+      }
+      return (
+        <Box key={`framed-${index}`} flexDirection="column" marginTop={1}>
+          {picture}
+          <Button key={`open-image-${index}`} plain label={OPEN_IMAGE_LABEL} onPress={openPicture}><Text color="suggestion">{OPEN_IMAGE_LABEL}</Text></Button>
+        </Box>
+      )
     }
     const most = mostColumns
     const room = Math.min(most, Math.max(8, (e.viewport?.columns ?? 80) - 6))
@@ -266,13 +277,13 @@ export const register: Register = (on, options) => {
             terminalDrawsPixels = 'asking'
             askTerminal($, e.requestId, key, pixels.png, MOST_TERMINAL_ASKS)
           }
-          return [<Image key={key} source={{ png: pixels.png }} columns={pixels.columns} rows={pixels.rows} alt={part.alt || ' '} />, ...openLink(part.path, index)]
+          return framed(part.path, index, <Image key={key} source={{ png: pixels.png }} columns={pixels.columns} rows={pixels.rows} alt={part.alt || ' '} />)
         }
       }
       const picture = await settled(() => remembered(allCells, MOST_REMEMBERED, id, () => decodeCells($, part.path, room, cellHeightRatio, most)), next.signal)
       return typeof picture === 'string'
         ? <Text>cs-images cannot draw {part.line}: {picture}</Text>
-        : [<Raster key={`picture-${index}`} columns={picture.columns} rows={picture.rows} cells={picture.cells} />, ...openLink(part.path, index)]
+        : framed(part.path, index, <Raster key={`picture-${index}`} columns={picture.columns} rows={picture.rows} cells={picture.cells} />)
     }))
     return <Box flexDirection="column">{drawn}</Box>
   })

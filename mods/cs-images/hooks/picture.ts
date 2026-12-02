@@ -142,29 +142,6 @@ export function replyParts(text: string): ReplyPart[] {
   return parts
 }
 
-// Every byte but the slashes, letters, digits and -_.!~*'() is percent-encoded, so a terminal reads the whole path
-// as one link and nothing in it as the end of the escape sequence that carries it.
-export function fileUrlFor(path: string): string {
-  if (!path.startsWith('/')) throw new Error(`fileUrlFor needs an absolute path, got ${JSON.stringify(path)}`)
-  return `file://${path.split('/').map(encodeURIComponent).join('/')}`
-}
-
-// Past this, a terminal may cut the link's URL or drop the link.
-const MOST_LINK_URL_CHARACTERS = 2048
-
-// The open-image link's URL, or undefined when the picture gets no link: a path holding a lone
-// surrogate has no UTF-8 bytes to encode, and a URL past MOST_LINK_URL_CHARACTERS may not open.
-export function openImageHrefFor(path: string): string | undefined {
-  let url: string
-  try {
-    url = fileUrlFor(path)
-  } catch (error) {
-    if (error instanceof URIError) return undefined
-    throw error
-  }
-  return url.length > MOST_LINK_URL_CHARACTERS ? undefined : url
-}
-
 export function hasImageLine(text: string): boolean {
   return replyParts(text).some(part => part.kind === 'image')
 }
