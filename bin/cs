@@ -18278,11 +18278,30 @@ _print_launch_dir() {  # session_dir
     fi
 }
 
+# cs -pick (hidden: asked by the function cs -shell-init prints): run the
+# picker and print its answer, the one run_tui reads, instead of opening it:
+# the session on the first line, then one word of its arguments per line, and
+# nothing when the user quits. The function moves the shell into that
+# session's folder before it opens it. With no picker installed, the help bare
+# cs shows instead goes to stderr and nothing is printed.
+cmd_pick() {
+    local tui_bin
+    if ! tui_bin="$(_tui_bin)"; then
+        show_help >&2
+        return 0
+    fi
+    # As run_tui: the picker gets the terminal's light or dark palette.
+    _export_term_theme
+    CS_TERM_THEME="${CS_TERM_THEME:-}" CS_VERSION="$VERSION" CS_BIN="$0" "$tui_bin"
+}
+
 # A program cannot move the shell that started it, so cs hands that shell a
 # function to load: eval "$(command cs -shell-init)" in ~/.zshrc or ~/.bashrc.
 # The function asks cs -launch-dir where a launch would open, before claude
 # starts (a terminal opens a new pane or tab in its shell's folder, not in
-# claude's) and again after it exits (a session the run created). The body
+# claude's) and again after it exits (a session the run created). Bare cs on
+# a terminal asks cs -pick for the picker's answer and opens it the same way,
+# telling cs the picker already asked before naming a new session. The body
 # runs the same in zsh and bash. Defined with `function cs`, which no alias
 # named cs rewrites as the eval reads it; a relative CS_SESSIONS_ROOT is read
 # against the shell's folder, so the move would change which root cs opens,
@@ -18294,16 +18313,26 @@ cmd_shell_init() {
 # cs shell integration, from cs -shell-init: cs <name> moves this shell into
 # the session's folder before claude starts and after it exits.
 function cs {
-    local dir rc
+    local dir rc choice line confirmed=""
     case "${CS_SESSIONS_ROOT:-/}" in
         /*) ;;
         *) command cs "$@"; return ;;
     esac
+    if [ $# -eq 0 ] && [ -t 1 ]; then
+        choice=$(command cs -pick) || return
+        [ -n "$choice" ] || return 0
+        while IFS= read -r line; do
+            [ -z "$line" ] || set -- "$@" "$line"
+        done <<CS_PICK
+$choice
+CS_PICK
+        confirmed=1
+    fi
     dir=$(command cs -launch-dir "$@" 2>/dev/null) || dir=""
     if [ -n "$dir" ] && ! [ "$PWD" -ef "$dir" ]; then
         builtin cd -- "$dir" || :
     fi
-    command cs "$@" && rc=0 || rc=$?
+    _CS_CREATE_CONFIRMED=$confirmed command cs "$@" && rc=0 || rc=$?
     dir=$(command cs -launch-dir "$@" 2>/dev/null) || dir=""
     if [ -n "$dir" ] && ! [ "$PWD" -ef "$dir" ]; then
         builtin cd -- "$dir" || :
@@ -21485,8 +21514,10 @@ main() {
     # walked-in front end and declines to clear its own lock. cs never reads the
     # variable, so dropping it here costs nothing and covers every exec path.
     unset CS_RESOLVED_FROM
-    # Set only on the cs run_tui hands the picker's choice to: the picker
-    # asked before it named a new session, so this launch does not ask again.
+    # Set on the cs run_tui hands the picker's choice to, and by the function
+    # cs -shell-init prints on the launch of the choice cs -pick printed (empty
+    # on any other launch): the picker asked before it named a new session,
+    # so this launch does not ask again.
     # Read once here and kept from everything this run starts, save the
     # relaunch an accepted update ends with (offer_update_at_launch).
     local create_confirmed="${_CS_CREATE_CONFIRMED:-}"
@@ -21587,6 +21618,10 @@ main() {
             shift
             cmd_shell_init "$@"
             return 0
+            ;;
+        -pick) # hidden: asked by the function cs -shell-init prints
+            cmd_pick
+            return $?
             ;;
         -complete) # hidden: shell-completion plumbing, not a user-facing command
             cmd_complete "${2:-}"

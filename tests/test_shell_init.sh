@@ -111,24 +111,43 @@ test_shell_init_refuses_arguments() {
     assert_output_contains "$out" 'Usage: cs -shell-init (takes no arguments' "names the usage" || return 1
 }
 
-# A cs on PATH that hands -shell-init and -launch-dir to the real cs and
-# stands in for a launch: it prints the folder it was started in, creates
-# the session named in MAKE_SESSION and exits with STUB_EXIT.
+# A cs on PATH that hands -shell-init, -launch-dir and -pick to the real cs
+# and stands in for a launch: it prints the folder it was started in (and,
+# with STUB_SHOW_ARGS, its arguments and whether the picker asked), creates
+# the session named in MAKE_SESSION and exits with STUB_EXIT. Beside it, a
+# picker that answers TUI_ANSWER, one word per line, or nothing when empty,
+# and exits with TUI_EXIT.
 _cs_stub_dir() {
     local dir="$TEST_TMPDIR/stub-bin"
     mkdir -p "$dir"
     cat > "$dir/cs" <<EOF
 #!/bin/sh
 case "\$1" in
-    -shell-init|-launch-dir) exec $(printf '%q' "$CS_BIN") "\$@" ;;
+    -shell-init|-launch-dir|-pick) exec $(printf '%q' "$CS_BIN") "\$@" ;;
 esac
 echo "LAUNCHED_IN=\$(pwd -P)"
+[ -z "\$STUB_SHOW_ARGS" ] || { echo "ARGS=\$*"; echo "CONFIRMED=\${_CS_CREATE_CONFIRMED:-}"; }
 [ -z "\$MAKE_SESSION" ] || mkdir -p "\$CS_SESSIONS_ROOT/\$MAKE_SESSION/.cs"
 exit "\${STUB_EXIT:-0}"
 EOF
-    chmod +x "$dir/cs"
+    cat > "$dir/cs-tui" <<'EOF'
+#!/bin/sh
+[ -z "$TUI_ANSWER" ] || printf '%b\n' "$TUI_ANSWER"
+exit "${TUI_EXIT:-0}"
+EOF
+    chmod +x "$dir/cs" "$dir/cs-tui"
     printf '%s\n' "$dir"
 }
+
+# The shell code each run loads the function with; see _run_function.
+FUNCTION_SCRIPT='eval "${SETUP_CODE:-}"
+eval "$(command cs -shell-init)" || exit 98
+cd -- "${PREV:-$1}" && cd -- "$1" || exit 99
+shift
+eval '"'"'cs "$@"'"'"' && rc=0 || rc=$?
+echo "AFTER=$(pwd -P)"
+echo "OLD=$OLDPWD"
+echo "RC=$rc"'
 
 # Loads the printed function in <shell> after SETUP_CODE, runs cs <args>
 # from <start> (entered from PREV when set), and prints the launch folder, the
@@ -139,18 +158,22 @@ _run_function() {  # shell start args...
     local shell="$1" start="$2" stub
     shift 2
     stub=$(_cs_stub_dir)
-    local script='eval "${SETUP_CODE:-}"
-eval "$(command cs -shell-init)" || exit 98
-cd -- "${PREV:-$1}" && cd -- "$1" || exit 99
-shift
-eval '"'"'cs "$@"'"'"' && rc=0 || rc=$?
-echo "AFTER=$(pwd -P)"
-echo "OLD=$OLDPWD"
-echo "RC=$rc"'
     case "$shell" in
-        zsh) PATH="$stub:$PATH" zsh -f -c "$script" zsh "$start" "$@" ;;
-        *) PATH="$stub:$PATH" "$shell" --norc --noprofile -c "$script" bash "$start" "$@" ;;
+        zsh) PATH="$stub:$PATH" zsh -f -c "$FUNCTION_SCRIPT" zsh "$start" "$@" ;;
+        *) PATH="$stub:$PATH" "$shell" --norc --noprofile -c "$FUNCTION_SCRIPT" bash "$start" "$@" ;;
     esac
+}
+
+# The same on a terminal, where bare cs opens the picker: only the lines the
+# stub and the script print, without the terminal's carriage returns or what
+# script(1) writes before the first of them on the same line.
+_run_function_on_a_terminal() {  # shell start
+    local shell="$1" start="$2" stub
+    stub=$(_cs_stub_dir)
+    case "$shell" in
+        zsh) PATH="$stub:$PATH" CS_TERM_THEME=light _pty_run zsh -f -c "$FUNCTION_SCRIPT" zsh "$start" ;;
+        *) PATH="$stub:$PATH" CS_TERM_THEME=light _pty_run "$shell" --norc --noprofile -c "$FUNCTION_SCRIPT" bash "$start" ;;
+    esac | tr -d '\r' | grep -oE '(LAUNCHED_IN|ARGS|CONFIRMED|AFTER|OLD|RC)=.*'
 }
 
 _function_moves_the_shell_in() {  # shell
@@ -210,6 +233,53 @@ OLD=$start
 RC=0" "$out" "$shell: the eval succeeds and the alias answers" || return 1
 }
 
+# Bare cs on a terminal opens the picker's choice the same way: the shell
+# moves before the launch, which is told the picker already asked. Off a
+# terminal bare cs is cs's own, and no picker opens.
+_function_opens_the_pickers_choice_in() {  # shell
+    local shell="$1" start="$TEST_TMPDIR/elsewhere" root out
+    mkdir -p "$start"
+    start=$(cd -- "$start" && pwd -P)
+    _make_session alpha
+    root=$(cd -- "$CS_SESSIONS_ROOT" && pwd -P)
+
+    out=$(TUI_ANSWER='alpha\n--force' STUB_SHOW_ARGS=1 _run_function_on_a_terminal "$shell" "$start")
+    assert_eq "LAUNCHED_IN=$root/alpha
+ARGS=alpha --force
+CONFIRMED=1
+AFTER=$root/alpha
+OLD=$start
+RC=0" "$out" "$shell: the picked session opens with its words, the shell moved first" || return 1
+
+    out=$(TUI_ANSWER='' STUB_SHOW_ARGS=1 _run_function_on_a_terminal "$shell" "$start")
+    assert_eq "AFTER=$start
+OLD=$start
+RC=0" "$out" "$shell: quitting the picker opens nothing and leaves the shell" || return 1
+
+    out=$(TUI_ANSWER='alpha' TUI_EXIT=3 STUB_SHOW_ARGS=1 _run_function_on_a_terminal "$shell" "$start")
+    assert_eq "AFTER=$start
+OLD=$start
+RC=3" "$out" "$shell: a picker that fails opens nothing, and its status comes back" || return 1
+
+    out=$(TUI_ANSWER='alpha' STUB_SHOW_ARGS=1 _run_function "$shell" "$start")
+    assert_eq "LAUNCHED_IN=$start
+ARGS=
+CONFIRMED=
+AFTER=$start
+OLD=$start
+RC=0" "$out" "$shell: off a terminal bare cs runs as it is" || return 1
+}
+
+test_shell_init_function_opens_the_pickers_choice_in_zsh() {
+    require_tool zsh || return $?
+    _function_opens_the_pickers_choice_in zsh
+}
+
+test_shell_init_function_opens_the_pickers_choice_in_bash_3_2() {
+    [ -x /bin/bash ] || { echo "    SKIP: no /bin/bash"; return 77; }
+    _function_opens_the_pickers_choice_in /bin/bash
+}
+
 test_shell_init_function_moves_the_shell_in_zsh() {
     require_tool zsh || return $?
     _function_moves_the_shell_in zsh
@@ -258,5 +328,7 @@ run_test test_shell_init_function_moves_the_shell_in_bash_3_2
 run_test test_shell_init_function_loads_under_an_alias_in_zsh
 run_test test_shell_init_function_loads_under_an_alias_in_bash_3_2
 run_test test_shell_init_function_runs_cs_under_zsh_err_return
+run_test test_shell_init_function_opens_the_pickers_choice_in_zsh
+run_test test_shell_init_function_opens_the_pickers_choice_in_bash_3_2
 
 report_results
