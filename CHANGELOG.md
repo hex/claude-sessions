@@ -7,7 +7,8 @@ All notable changes to cs are documented here. Release notes are also available 
 ## Unreleased
 
 ### Changed
-- Enter at `Create new session '<name>'? [Y/n]` creates the session. On a launch that asked the update offer, the keys read `[y/n]` and an empty line still shows the question again, so the Enter after the offer's one-key answer creates nothing.
+- Enter at `Create <name>?  [Y/n]` creates the session. On a launch that asked the update offer, the keys read `[y/n]` and an empty line still shows the question again, so the Enter after the offer's one-key answer creates nothing.
+- cs draws the question `cs <name>` asks before it creates a session like the menu it shows for a session that is already open: a coral `✳` header naming the missing session, the closest existing sessions under a dim label, and `Create <name>?  [Y/n] ›` with a gold caret. The line a declined name prints is dim and indented.
 - The `open image` link under each picture the cs-images mod draws is now a blue `▣ open image` button. Pressing it opens the file in its default app, any time and in any terminal, where the link needed Cmd-click in iTerm2. A picture also sits one line below the text above it.
 
 ## 2026.12.1

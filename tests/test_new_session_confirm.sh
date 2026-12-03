@@ -34,8 +34,7 @@ test_no_lists_the_closest_sessions_and_creates_nothing() {
     _make_sessions alpine alps alpaca beta alpha alp
     out=$(printf 'n\n' | CS_ASSUME_TTY=1 CLAUDE_CODE_BIN="$stub" "$CS_BIN" alpa 2>&1 >"$TEST_TMPDIR/stdout") || rc=$?
     assert_eq "0" "$rc" "declining is not an error" || { echo "$out"; return 1; }
-    assert_eq "$(printf '%s\n' "No session named 'alpa'. Closest existing sessions:" \
-            '  alp' '  alpha' '  alps' "Session 'alpa' was not created.")" \
+    assert_eq "$(new_session_declined_text alpa alp alpha alps)" \
         "$(printf '%s\n' "$out" | strip_ansi)" "the closest names, then one line saying nothing was created, on stderr" || return 1
     assert_eq "" "$(cat "$TEST_TMPDIR/stdout")" "nothing on stdout" || return 1
     assert_not_exists "$CS_SESSIONS_ROOT/alpa" "no session directory is created" || return 1
@@ -51,8 +50,7 @@ test_closest_sessions_take_a_longer_name_and_skip_non_sessions() {
     mkdir -p "$CS_SESSIONS_ROOT/demo-notes"
     out=$(printf 'n\n' | CS_ASSUME_TTY=1 CLAUDE_CODE_BIN="$stub" "$CS_BIN" demo 2>&1) || rc=$?
     assert_eq "0" "$rc" "declining is not an error" || { echo "$out"; return 1; }
-    assert_eq "$(printf '%s\n' "No session named 'demo'. Closest existing sessions:" \
-            '  demonstration' "Session 'demo' was not created.")" \
+    assert_eq "$(new_session_declined_text demo demonstration)" \
         "$(printf '%s\n' "$out" | strip_ansi)" "only the session whose name starts with demo" || return 1
     assert_not_exists "$CS_SESSIONS_ROOT/demo" "no session directory is created" || return 1
 }
@@ -75,7 +73,7 @@ test_input_ending_with_no_answer_creates_nothing() {
     stub=$(_claude_stub)
     out=$(printf '' | CS_ASSUME_TTY=1 CLAUDE_CODE_BIN="$stub" "$CS_BIN" alpa 2>&1) || rc=$?
     assert_eq "0" "$rc" "no answer is not an error" || { echo "$out"; return 1; }
-    assert_eq "Session 'alpa' was not created." "$(printf '%s\n' "$out" | strip_ansi)" "one line saying nothing was created" || return 1
+    assert_eq "$(new_session_declined_text alpa)" "$(printf '%s\n' "$out" | strip_ansi)" "the header, then one line saying nothing was created" || return 1
     assert_not_exists "$CS_SESSIONS_ROOT/alpa" "no session directory is created" || return 1
 }
 
@@ -91,11 +89,11 @@ _declined_output() {  # name
 # other counts only when the shorter of the two has three characters or more.
 test_close_names_allow_one_edit_under_five_characters_and_two_from_five() {
     _make_sessions aplha dmeo xy qq ui abc zzz abcdef
-    assert_eq "$(printf '%s\n' "No session named 'alpha'. Closest existing sessions:" '  aplha' "Session 'alpha' was not created.")" \
+    assert_eq "$(new_session_declined_text alpha aplha)" \
         "$(_declined_output alpha)" "five characters: aplha, two edits away, is close" || return 1
-    assert_eq "Session 'demo' was not created." \
+    assert_eq "$(new_session_declined_text demo)" \
         "$(_declined_output demo)" "four characters: dmeo, two edits away, is not close" || return 1
-    assert_eq "$(printf '%s\n' "No session named 'ab'. Closest existing sessions:" '  abc' "Session 'ab' was not created.")" \
+    assert_eq "$(new_session_declined_text ab abc)" \
         "$(_declined_output ab)" "two characters: only abc, one edit away; abcdef starts with ab, which is too short to count" || return 1
 }
 
@@ -103,10 +101,10 @@ test_close_names_allow_one_edit_under_five_characters_and_two_from_five() {
 # alpha is, and the session ALPS is one edit from alpa, as alps is.
 test_close_names_ignore_letter_case() {
     _make_sessions aplha
-    assert_eq "$(printf '%s\n' "No session named 'ALPHA'. Closest existing sessions:" '  aplha' "Session 'ALPHA' was not created.")" \
+    assert_eq "$(new_session_declined_text ALPHA aplha)" \
         "$(_declined_output ALPHA)" "aplha is listed for ALPHA" || return 1
     _make_sessions ALPS
-    assert_eq "$(printf '%s\n' "No session named 'alpa'. Closest existing sessions:" '  ALPS' "Session 'alpa' was not created.")" \
+    assert_eq "$(new_session_declined_text alpa ALPS)" \
         "$(_declined_output alpa)" "ALPS is listed for alpa" || return 1
 }
 
@@ -114,7 +112,7 @@ test_close_names_ignore_letter_case() {
 # the two are, when the existing one has three characters or more.
 test_close_names_take_an_existing_name_the_typed_one_starts_with() {
     _make_sessions notes no
-    assert_eq "$(printf '%s\n' "No session named 'notes-archive'. Closest existing sessions:" '  notes' "Session 'notes-archive' was not created.")" \
+    assert_eq "$(new_session_declined_text notes-archive notes)" \
         "$(_declined_output notes-archive)" "notes is listed; no is too short to count" || return 1
 }
 
@@ -143,7 +141,7 @@ test_a_name_the_picker_hands_over_is_created_without_asking_again() {
     out=$(printf 'n\n' | PATH="$fake:$PATH" CS_ASSUME_TTY=1 CLAUDE_CODE_BIN="$stub" "$CS_BIN" -tui 2>&1) || rc=$?
     assert_eq "0" "$rc" "the launch succeeds" || { echo "$out"; return 1; }
     assert_dir "$CS_SESSIONS_ROOT/alpa/.cs" "the picker's name is created" || return 1
-    assert_output_not_contains "$out" "Closest existing sessions" "no names are listed" || return 1
+    assert_output_not_contains "$out" "No session named" "nothing is asked" || return 1
     assert_output_not_contains "$out" "was not created" "the piped n answers nothing" || return 1
     assert_output_contains "$out" "MARK_UNSET" "claude starts without the mark" || return 1
 }
@@ -203,7 +201,7 @@ test_without_a_terminal_cs_creates_without_asking() {
     assert_eq "0" "$rc" "the launch succeeds" || { echo "$out"; return 1; }
     assert_dir "$CS_SESSIONS_ROOT/alpa/.cs" "the session is created" || return 1
     assert_output_contains "$out" "CLAUDE_RAN" "claude starts" || return 1
-    assert_output_not_contains "$out" "Closest existing sessions" "no names are listed" || return 1
+    assert_output_not_contains "$out" "No session named" "nothing is asked" || return 1
     assert_output_not_contains "$out" "was not created" "nothing is declined" || return 1
 }
 

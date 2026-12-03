@@ -1031,7 +1031,7 @@ test_remote_inside_tmux_asks_before_opening_a_window_for_a_new_name() {
     mkdir -p "$CS_SESSIONS_ROOT/demo/.cs"
     out=$(printf 'n\n' | CS_ASSUME_TTY=1 TMUX="/tmp/fake,1,0" "$CS_BIN" dem --remote 2>&1) || rc=$?
     assert_eq "0" "$rc" "declining is not an error" || { printf '%s\n' "$out"; return 1; }
-    assert_eq "$(printf '%s\n' "No session named 'dem'. Closest existing sessions:" '  demo' "Session 'dem' was not created.")" \
+    assert_eq "$(new_session_declined_text dem demo)" \
         "$(printf '%s\n' "$out" | strip_ansi)" "the closest names, then one line saying nothing was created" || return 1
     assert_not_exists "$CS_SESSIONS_ROOT/dem" "no session directory is created" || return 1
     assert_eq "" "$(grep -E '^new-(session|window)' "$FAKE_TMUX_LOG" 2>/dev/null || true)" "no window opens" || return 1
@@ -1051,13 +1051,13 @@ test_remote_asks_before_creating_a_name_with_a_staged_seed() {
     printf 'token\n\nfirst task\n' > "$CS_SESSIONS_ROOT/.spawn/dem.seed"
     out=$(printf 'n\n' | CS_ASSUME_TTY=1 "$CS_BIN" dem --remote 2>&1) || rc=$?
     assert_eq "0" "$rc" "declining is not an error" || { printf '%s\n' "$out"; return 1; }
-    assert_eq "Session 'dem' was not created." "$(printf '%s\n' "$out" | strip_ansi)" "outside tmux, the name is asked about" || return 1
+    assert_eq "$(new_session_declined_text dem)" "$(printf '%s\n' "$out" | strip_ansi)" "outside tmux, the name is asked about" || return 1
     assert_not_exists "$CS_SESSIONS_ROOT/dem" "no session directory is created" || return 1
     assert_eq "" "$(cat "$FAKE_CLAUDE_LOG" 2>/dev/null || true)" "no server starts" || return 1
     rc=0
     out=$(printf 'n\n' | CS_ASSUME_TTY=1 TMUX="/tmp/fake,1,0" "$CS_BIN" dem --remote 2>&1) || rc=$?
     assert_eq "0" "$rc" "declining is not an error" || { printf '%s\n' "$out"; return 1; }
-    assert_eq "Session 'dem' was not created." "$(printf '%s\n' "$out" | strip_ansi)" "inside tmux, the name is asked about" || return 1
+    assert_eq "$(new_session_declined_text dem)" "$(printf '%s\n' "$out" | strip_ansi)" "inside tmux, the name is asked about" || return 1
     assert_not_exists "$CS_SESSIONS_ROOT/dem" "no session directory is created" || return 1
     assert_eq "" "$(grep -E '^new-(session|window)' "$FAKE_TMUX_LOG" 2>/dev/null || true)" "no window opens" || return 1
     assert_file_exists "$CS_SESSIONS_ROOT/.spawn/dem.seed" "the seed stays staged" || return 1
