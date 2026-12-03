@@ -907,6 +907,16 @@ run_uninstall() {
         fi
     done
 
+    # The line that loads cs's shell function is in the user's own startup
+    # file, which uninstall does not edit. With cs gone, each new shell would
+    # print an error for it, so name the file and the line.
+    local rc_file
+    for rc_file in "$(_cs_shell_startup_file zsh)" "$HOME/.bashrc" "$HOME/.bash_profile" "$HOME/.bash_login" "$HOME/.profile"; do
+        if _cs_runs_shell_init "$rc_file"; then
+            warn "$rc_file still runs cs -shell-init: remove that line (and the \"# cs:\" line above it, if there), or each new shell prints an error."
+        fi
+    done
+
     if [ -d "$update_cache_dir" ]; then
         rm -rf "$update_cache_dir"
         info "Removed $update_cache_dir"

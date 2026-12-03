@@ -1610,25 +1610,97 @@ case "$SHELL_NAME" in
         ;;
 esac
 
-# cs cannot move the shell that runs it; the function cs -shell-init prints
-# moves it into the session folder. A line the user wrote is theirs, so cs
-# only names it.
+# cs cannot move the shell that runs it, so a pane or tab the terminal opens
+# from that shell starts in the shell's folder, not the session's. The
+# function cs -shell-init prints moves the shell, and it loads from one line
+# in the shell's startup file. That file is the user's: cs adds the line only
+# when asked on a terminal, says what it adds and where, and remembers a no.
+# With no terminal, or with cs not on PATH yet, it only names the line. A file
+# that already runs cs -shell-init on a line that is not a comment is left as
+# it is.
+_shell_init_line='eval "$(command cs -shell-init)"'
+_shell_init_declined="${XDG_CONFIG_HOME:-$HOME/.config}/cs/shell-init-declined"
+_shell_init_rc=""
 case "$SHELL_NAME" in
-    bash)
-        if ! grep -qs 'cs -shell-init' "$HOME/.bashrc" "$HOME/.bash_profile"; then
-            echo ""
-            warn "To have cs <name> move this shell into the session's folder, add to ~/.bashrc:"
-            warn_more "  eval \"\$(command cs -shell-init)\""
-        fi
-        ;;
-    zsh)
-        if ! grep -qs 'cs -shell-init' "${ZDOTDIR:-$HOME}/.zshrc"; then
-            echo ""
-            warn "To have cs <name> move this shell into the session's folder, add to ~/.zshrc:"
-            warn_more "  eval \"\$(command cs -shell-init)\""
-        fi
+    bash|zsh)
+        _shell_init_rc=$(_cs_shell_startup_file "$SHELL_NAME")
+        for _shell_init_file in "$_shell_init_rc" "$HOME/.bashrc" "$HOME/.bash_profile" "$HOME/.bash_login" "$HOME/.profile"; do
+            [ "$SHELL_NAME" = bash ] || [ "$_shell_init_file" = "$_shell_init_rc" ] || continue
+            if _cs_runs_shell_init "$_shell_init_file"; then
+                _shell_init_rc=""
+                break
+            fi
+        done
         ;;
 esac
+if [ -n "$_shell_init_rc" ]; then
+    case "$_shell_init_rc" in
+        "$HOME"/*) _shell_init_rc_shown="~${_shell_init_rc#"$HOME"}" ;;
+        *) _shell_init_rc_shown="$_shell_init_rc" ;;
+    esac
+    if [ -f "$_shell_init_declined" ]; then
+        echo ""
+        info "Shell folder move: not added to $_shell_init_rc_shown (declined earlier). To add it, put this line there:"
+        info_more "  $_shell_init_line"
+    elif [ -t 0 ] && command -v cs > /dev/null 2>&1; then
+        # Offered only while cs is on PATH: the line runs cs, so in a shell
+        # that cannot find it, each new shell would print an error.
+        echo ""
+        echo -e "   ${BOLD}Have cs <name> move this shell into the session's folder?${NC}"
+        echo "   cs runs as its own program, so it cannot change the folder of the shell you"
+        echo "   type it in, and a pane or tab you open from that shell starts in the shell's"
+        echo "   folder, not the session's. A yes adds these two lines to the end of"
+        echo "   $_shell_init_rc_shown:"
+        echo ""
+        echo "       # cs: move this shell into the folder of the session cs opens"
+        echo "       $_shell_init_line"
+        echo ""
+        echo "   The second line defines a cs shell function that moves the shell into the"
+        echo "   session's folder and then runs the cs program. Nothing else in the file changes."
+        # An explicit y or n only: the questions above read one key, so an
+        # Enter typed after one of them is still queued and would answer this
+        # one. EOF leaves it unanswered.
+        _shell_init_answer=""
+        while :; do
+            echo -en "   Add them to $_shell_init_rc_shown? [y/n] "
+            if ! read -n 1 -r; then echo ""; break; fi
+            echo ""
+            case "$REPLY" in
+                [Yy]) _shell_init_answer=yes; break ;;
+                [Nn]) _shell_init_answer=no; break ;;
+            esac
+        done
+        case "$_shell_init_answer" in
+            yes)
+                # The leading newline ends a last line that has none.
+                if _shell_init_error=$( { printf '\n# cs: move this shell into the folder of the session cs opens\n%s\n' "$_shell_init_line" >> "$_shell_init_rc"; } 2>&1 ); then
+                    info "Added to $_shell_init_rc_shown. New shells load it; to load it in this one, run: source $_shell_init_rc_shown"
+                    info "If a dotfiles tool writes $_shell_init_rc_shown, add the lines to its copy too, or its next sync removes them."
+                else
+                    warn "Could not add the line to $_shell_init_rc_shown: $_shell_init_error"
+                    warn_more "To add it yourself, put this line there:"
+                    warn_more "  $_shell_init_line"
+                fi
+                ;;
+            no)
+                if { mkdir -p "$(dirname "$_shell_init_declined")" && : > "$_shell_init_declined"; } 2>/dev/null; then
+                    info "Not added. You won't be asked again; to be asked, remove $_shell_init_declined and run cs -update."
+                else
+                    warn "Not added. The answer could not be recorded in $_shell_init_declined, so the next install asks again."
+                fi
+                info "To add it yourself, put this line in $_shell_init_rc_shown:"
+                info_more "  $_shell_init_line"
+                ;;
+            *)
+                info "Shell folder move: left unanswered; the next install asks again."
+                ;;
+        esac
+    else
+        echo ""
+        warn "To have cs <name> move this shell into the session's folder, add to $_shell_init_rc_shown:"
+        warn_more "  $_shell_init_line"
+    fi
+fi
 
 echo ""
 if [ -z "$CS_PREVIOUS" ]; then

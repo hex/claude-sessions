@@ -343,6 +343,44 @@ _cs_rotate_wrap_keys_answer_file() {
     printf '%s\n' "${XDG_CONFIG_HOME:-$HOME/.config}/cs/option-keys"
 }
 
+# The startup file an interactive shell of the user's reads, where the line
+# that loads cs's shell function (cs -shell-init) belongs. zsh: .zshrc in
+# ZDOTDIR as zsh itself sets it, so a ZDOTDIR that .zshenv sets without
+# exporting counts. bash: ~/.bashrc, except on macOS, whose terminals start
+# login shells that read the first of ~/.bash_profile, ~/.bash_login and
+# ~/.profile; when that file sources ~/.bashrc, ~/.bashrc is still the one.
+_cs_shell_startup_file() {  # zsh|bash
+    local dir f
+    case "$1" in
+        zsh)
+            dir=$(zsh -c 'printf "%s\n" "${ZDOTDIR:-$HOME}"' < /dev/null 2> /dev/null | tail -n 1) || dir=""
+            [ -n "$dir" ] || dir="${ZDOTDIR:-$HOME}"
+            printf '%s\n' "$dir/.zshrc"
+            ;;
+        bash)
+            if [ "$(uname -s)" = Darwin ]; then
+                for f in "$HOME/.bash_profile" "$HOME/.bash_login" "$HOME/.profile"; do
+                    [ -f "$f" ] || continue
+                    if grep -qsE '^[^#]*\.bashrc' "$f"; then
+                        printf '%s\n' "$HOME/.bashrc"
+                    else
+                        printf '%s\n' "$f"
+                    fi
+                    return 0
+                done
+                printf '%s\n' "$HOME/.bash_profile"
+            else
+                printf '%s\n' "$HOME/.bashrc"
+            fi
+            ;;
+    esac
+}
+
+# Whether startup file $1 runs cs -shell-init on a line that is not a comment.
+_cs_runs_shell_init() {  # file
+    grep -qsE '^[^#]*cs -shell-init' "$1"
+}
+
 # Whether a keybindings file has the shape cs reads and merges into: one JSON
 # object whose "bindings" is an array of context blocks, each an object whose
 # own "bindings", when present, is an object. Slurped, so a file holding two
