@@ -1143,7 +1143,9 @@ function world(on: On, opts: { env?: Record<string, string>; answer?: (argv: rea
   })
   on('ui.panes', () => ({ value: w.isOpen ? [{ id: 'cs-panel', title: 'cs', isShown: true, isFocused: true, isPlaced: true }] : [] }))
   on('ui.close', () => { w.isOpen = false; return { value: undefined } })
-  on('ui.focus', () => ({}))
+  // A matcher without plugin hears only the test's own plugin; the ring the
+  // tests land comes from cs-panel's pane.
+  on('ui.focus', { plugin: 'cs-panel', component: 'Pane' }, () => ({}))
   on('ui.scroll', () => { w.scrolls++; return {} })
   on('turn.complete', () => ({ text: '' }))
   return { w, clock }

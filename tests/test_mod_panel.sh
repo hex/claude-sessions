@@ -12,7 +12,7 @@ teardown() { :; }
 # What the mod hooks, as `claude plugin validate` prints it: the bare /cs and
 # /cs-panel, its own pane's render, focus ring, window moves and close, the
 # main loop's turn end, and the /config writes it follows.
-HOOKS_LINE='./register.tsx hooks: session.start, command.run{command=cs}, command.run{command=cs-panel}, ui.render{component=Pane, requestId=cs-panel}, ui.focus{requestId=cs-panel}, ui.scroll{requestId=cs-panel}, ui.close{id=cs-panel}, turn.complete, config.set'
+HOOKS_LINE='./register.tsx hooks: session.start, command.run{command=cs}, command.run{command=cs-panel}, ui.render{component=Pane, requestId=cs-panel} (default matcher key: plugin), ui.focus{requestId=cs-panel} (default matcher key: plugin, component), ui.scroll{requestId=cs-panel}, ui.close{id=cs-panel}, turn.complete, config.set'
 
 # Every engine call the mod makes, as validate prints it. No $.ui.ask: the
 # pane asks in itself, so no dialog takes the focus from it; the ring moves by
