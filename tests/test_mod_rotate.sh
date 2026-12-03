@@ -116,13 +116,17 @@ test_mod_validate_inventories_the_hooks_and_calls() {
         echo "    SKIP: this claude ($(claude --version 2>/dev/null | head -1)) does not inventory function hooks"
         return 77
     fi
-    assert_output_contains "$out" "hooks: session.start, command.run{command=queue}, command.run{command=cs}, prompt.autocomplete, turn.complete, skill.prompt{skill=finish}, prompt.submit, command.run{command=clear}, turn.start, ui.render{component=UserMessage}, ui.render{component=AbovePrompt}, ui.render{component=SessionMode}, ui.render{component=AskUserQuestion}, ui.render{component=PromptHint}, ui.focus{component=AbovePrompt, plugin=cs}" "all fifteen hooks inventoried, the typeahead rows after /cs, the footer's two sites for the keys under the prompt and the question dialog the count's zero reads among them; the prompt bars are cs settings, so no config.set hook guards a /config row" || return 1
+    assert_output_contains "$out" "hooks: session.start, command.run{command=queue}, command.run{command=cs}, prompt.autocomplete, turn.complete, skill.prompt{skill=finish}, prompt.submit, command.run{command=clear}, turn.start, ui.render{component=UserMessage}, ui.render{component=AbovePrompt} (default matcher key: plugin), ui.render{component=SessionMode}, ui.render{component=AskUserQuestion}, ui.render{component=PromptHint}, ui.focus{component=AbovePrompt, plugin=cs}" "all fifteen hooks inventoried, the typeahead rows after /cs, the footer's two sites for the keys under the prompt and the question dialog the count's zero reads among them; the prompt bars are cs settings, so no config.set hook guards a /config row" || return 1
+    # The validator spreads its calls inventory over several `calls:` lines;
+    # the asserts on it read them joined into one list.
+    local calls
+    calls="$(grep -F './register.tsx calls:' <<< "$out" | sed 's/^.*calls: //' | awk '{ printf "%s%s", (NR > 1 ? ", " : ""), $0 }')"
     assert_output_contains "$out" "gating hook without .catch: command.run{command=cs}" "/cs is a gate: it answers an argument itself and hands bare /cs to the cs panel's hook" || return 1
     assert_output_not_contains "$out" '$.prompt.fill' "nothing fills the composer any more" || return 1
     assert_output_contains "$out" 'env reads: CLAUDE_CONFIG_DIR, CS_BAND_BARS, CS_BAND_PROMPT, CS_BAND_PROMPTS, CS_BIN, CS_FILTER_CHAT, CS_ROTATE_BUTTON_CTX, CS_ROTATE_FORCE_CTX, CS_SESSIONS_ROOT, CS_STATUSLINE_CTX_WARN, CS_TERM_BG_RGB, CS_TERM_THEME, CS_TRANSCRIPTS_DIR, HOME, XDG_CONFIG_HOME' "the cs path, the three prompt-bar settings, the two thresholds, the bar's warn band, the measured background and the theme (the count's amber pivot), where keybindings.json lives (the band spells the keys' chords where they draw on it), the sessions root and where transcripts live (this claude's own config dir) are read from the environment; the caps consent is not" || return 1
-    assert_output_contains "$out" '$.process.run, $.prompt.submit (via offerToStart), $.session.compact (via offerToStart), $.session.cwd' "/queue runs cs from its own hook and its start offer, which alone submits a prompt and compacts; the rotation asks cs -vet-session before it arms; the /finish watch runs kill -0 to ask after cs's pid; the footer asks /bin/sh for its Claude Code's pid" || return 1
-    assert_output_contains "$out" '$.command.list, $.command.register, $.command.run (via askToWrap, clearAndContinue, noteConversation, pressFinish, rotate)' "the band discovers commands; the wrap, clear, finish and rotate keys and conversation colour keep their command routes" || return 1
-    assert_output_contains "$out" '$.clock.after, $.clock.every (via changeFooter, readFeatures, startCountdown, watchFinish), $.clock.now (via gateWord)' "the forced /rotate, the next-step toast and the rail's and the footer's redraws are one-shot timers, the grace, the /finish watch, the idle features read and the footer's read of the status line's width tickers, and the gate word alone reads the time" || return 1
+    assert_output_contains "$calls" '$.process.run, $.prompt.submit (via offerToStart), $.session.compact (via offerToStart), $.session.cwd' "/queue runs cs from its own hook and its start offer, which alone submits a prompt and compacts; the rotation asks cs -vet-session before it arms; the /finish watch runs kill -0 to ask after cs's pid; the footer asks /bin/sh for its Claude Code's pid" || return 1
+    assert_output_contains "$calls" '$.command.list, $.command.register, $.command.run (via askToWrap, clearAndContinue, noteConversation, pressFinish, rotate)' "the band discovers commands; the wrap, clear, finish and rotate keys and conversation colour keep their command routes" || return 1
+    assert_output_contains "$calls" '$.clock.after, $.clock.every (via changeFooter, readFeatures, startCountdown, watchFinish), $.clock.now (via gateWord)' "the forced /rotate, the next-step toast and the rail's and the footer's redraws are one-shot timers, the grace, the /finish watch, the idle features read and the footer's read of the status line's width tickers, and the gate word alone reads the time" || return 1
     local src="$MOD/hooks/register.tsx" scroll_lines jump_range filter_chat_range pid_range
     # The validator names no program a process.run starts, so the source is read.
     assert_eq "/bin/sh bin kill tail" "$(grep -o '\$\.process\.run(\[[^],]*' "$src" | sed "s/^.*(\[//; s/'//g" | sort -u | tr '\n' ' ' | sed 's/ $//')" "the mod runs cs, kill, tail and /bin/sh, and nothing else" || return 1
@@ -130,17 +134,16 @@ test_mod_validate_inventories_the_hooks_and_calls() {
     set -- $pid_range
     assert_eq "1" "$(awk -v start="$1" -v end="$2" -v call="\$.process.run(['/bin/sh', '-c', 'echo \$PPID'])" 'NR > start && NR < end && index($0, call) { count++ } END { print count + 0 }' "$src")" "/bin/sh runs once, from askClaudePid, with one constant script that prints its parent's pid" || return 1
     assert_eq "1" "$(grep -c "\$\.process\.run(\['/bin/sh'" "$src")" "and from nowhere else" || return 1
-    # The validator cuts its calls line at a fixed length (`… [+N chars]`);
-    # every assert on it must name something before the cut. $.ui.log and
-    # selected later calls are checked on the source instead, and $.ui.ask's
-    # callers by test_mod_asks_only_from_the_wrap_key_and_the_start_offer.
+    # The inventory names a call's callers, not how many call sites it has:
+    # $.ui.log and selected later calls are counted on the source, and
+    # $.ui.ask's callers by test_mod_asks_only_from_the_wrap_key_and_the_start_offer.
     assert_eq "6" "$(grep -c '\$\.ui\.log' "$src")" "six calls log a features word read failure, a features complaint, a transcript read failure, a /color that did not run, a filter chat read failure and a settings read complaint" || return 1
     filter_chat_range=$(awk '/^async function pressFilterChat\(/ { start = NR } start && !end && /^}/ { end = NR } END { print start, end }' "$src")
     set -- $filter_chat_range
     assert_eq "0" "$(awk -v start="$1" -v end="$2" 'NR > start && NR < end && /\$\.fs\.write/ { count++ } END { print count + 0 }' "$src")" "pressFilterChat writes no file itself" || return 1
     assert_eq "1" "$(awk -v start="$1" -v end="$2" 'NR > start && NR < end && /-config.*CS_FILTER_CHAT/ { count++ } END { print count + 0 }' "$src")" "one call inside pressFilterChat runs cs -config set" || return 1
-    assert_output_contains "$out" '$.session.cwd (via armedHandoff, ' "the visible inventory reaches the session calls" || return 1
-    assert_eq "2" "$(grep -c '\$\.session\.usage()' "$src")" "two calls read the context from the session, the band's and the forced rotation's; the validator cuts its calls line before them" || return 1
+    assert_output_contains "$calls" '$.session.cwd (via armedHandoff, ' "the visible inventory reaches the session calls" || return 1
+    assert_eq "2" "$(grep -c '\$\.session\.usage()' "$src")" "two calls read the context from the session, the band's and the forced rotation's" || return 1
     assert_file_contains "$src" '\$\.ui\.invalidate(.ui\.render.)' "the band redraws itself through \$.ui.invalidate" || return 1
     scroll_lines=$(grep -n '\$\.ui\.scroll' "$src" | cut -d: -f1 | tr '\n' ' ')
     jump_range=$(awk '/^async function jumpTo\(/ { start = NR } start && !end && /^}/ { end = NR } END { print start, end }' "$src")
@@ -151,17 +154,17 @@ test_mod_validate_inventories_the_hooks_and_calls() {
     assert_eq "0" "$(grep -c '\$\.ui\.open' "$src")" "the mod opens no pane" || return 1
     assert_eq "0" "$(grep -c '\$\.ui\.close' "$src")" "and closes none" || return 1
     assert_eq "0" "$(grep -c '\$\.ui\.panes' "$src")" "and lists none" || return 1
-    assert_output_contains "$out" '$.fs.list (via hasFeatureDirs, queueLength, unreadMail)' "the band counts the queue's tasks and the mailbox's unread mail by listing their directories, and looks for a base's feature directories at the sessions root before asking cs; nothing else lists one" || return 1
-    assert_output_contains "$out" '$.fs.read (via armedHandoff, boundChords, clearPressed, csSessionName, forceRotation, queueRunning, readFilterChat, readFinish, readState, readStatusWidth, readWrapped, refreshRail)' "the wrap marker, the press marker, the state (for the session's recorded name too), the queue's state, the filter chat file, the /finish record, keybindings.json, the status line's width record and the transcript are read" || return 1
-    assert_output_contains "$out" '$.fs.stat (via refreshRail, resolvedPath, transcriptPath)' "stat resolves where a path lands, to prove the cwd is the sessions root's entry, gates the transcript's re-read on its size and mtime, and finds a session's own claude-config even when a locked vault leaves its link dangling; no other rule hangs on a modification time" || return 1
+    assert_output_contains "$calls" '$.fs.list (via hasFeatureDirs, queueLength, unreadMail)' "the band counts the queue's tasks and the mailbox's unread mail by listing their directories, and looks for a base's feature directories at the sessions root before asking cs; nothing else lists one" || return 1
+    assert_output_contains "$calls" '$.fs.read (via armedHandoff, boundChords, clearPressed, csSessionName, forceRotation, queueRunning, readFilterChat, readFinish, readState, readStatusWidth, readWrapped, refreshRail)' "the wrap marker, the press marker, the state (for the session's recorded name too), the queue's state, the filter chat file, the /finish record, keybindings.json, the status line's width record and the transcript are read" || return 1
+    assert_output_contains "$calls" '$.fs.stat (via refreshRail, resolvedPath, transcriptPath)' "stat resolves where a path lands, to prove the cwd is the sessions root's entry, gates the transcript's re-read on its size and mtime, and finds a session's own claude-config even when a locked vault leaves its link dangling; no other rule hangs on a modification time" || return 1
 }
 
 # The wrap key and the /queue start offer ask through the engine's own
 # dialog: every $.ui.ask sits in askToWrap or offerToStart, and each of them
 # makes one. The calls are found in the source read as a whole, so one with
 # whitespace or a line break between `$.ui`, `.ask` and `(` counts too. The
-# validate inventory cuts its calls line before them and runs only where
-# claude is installed; this check needs neither.
+# validate inventory runs only where claude is installed; this check does not
+# need it.
 test_mod_asks_only_from_the_wrap_key_and_the_start_offer() {
     local src="$MOD/hooks/register.tsx" asks ask_line wrap_start wrap_end offer_start offer_end in_wrap=0 in_offer=0
     read -r wrap_start wrap_end <<< "$(awk '/^async function askToWrap\(/ { start = NR } start && !end && /^}/ { end = NR } END { print start, end }' "$src")"
