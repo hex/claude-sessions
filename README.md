@@ -35,6 +35,14 @@ cs debug-api
 
 One command, from any terminal: `cs <name>` creates the session the first time and resumes it every time after. It needs no project or git repository first. Before it creates a session from a name typed at a terminal, cs lists up to three existing sessions with close names and asks, so a mistyped name does not become a new session.
 
+cs cannot move the shell you type it in, so a pane or tab your terminal opens from that shell starts in the shell's folder, not the session's. To have `cs <name>` move your shell into the session's folder, add this line to `~/.zshrc` or `~/.bashrc`:
+
+```bash
+eval "$(command cs -shell-init)"
+```
+
+The function it loads moves the shell before Claude Code starts and again after it exits, which reaches a session that run created. It moves only for a launch of an existing session in that terminal: not for a verb such as `cs <name> -secrets`, for `--remote`, for a name cs refuses, or for a session chosen in the bare `cs` picker. The move is a `cd`, so a shell hook that runs on `cd` runs before Claude Code starts.
+
 ## First run in 60 seconds
 
 1. Run `cs debug-api` and answer `y` when cs asks to create it. cs creates a workspace and opens Claude Code.

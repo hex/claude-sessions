@@ -53,6 +53,17 @@ main() {
     local create_confirmed="${_CS_CREATE_CONFIRMED:-}"
     unset _CS_CREATE_CONFIRMED
 
+    # cs -launch-dir <arguments> (hidden: asked by the function cs -shell-init
+    # prints): read <arguments> exactly as a launch reads them, and print the
+    # folder claude would start in when they open an existing session in this
+    # terminal, opening nothing. Anything else prints nothing: a new name, a
+    # verb, --remote, the picker. A name cs refuses fails as the launch would.
+    local launch_dir_only=""
+    if [ "${1:-}" = "-launch-dir" ]; then
+        launch_dir_only="true"
+        shift
+    fi
+
     # A launcher that composes `<binary> -- <operands>` hands cs the POSIX
     # end-of-options separator, which the unknown-verb arm read as a command
     # nobody could have typed. Drop one, and read the rest exactly as before.
@@ -61,6 +72,7 @@ main() {
     fi
 
     if [ $# -eq 0 ]; then
+        [ -z "$launch_dir_only" ] || return 0
         if [ -t 1 ]; then
             # Bare cs is the picker everywhere, a session directory included;
             # `cs .` is the explicit way to open the session you stand in.
@@ -80,6 +92,10 @@ main() {
     fi
 
     local cmd="$1"
+
+    if [ -n "$launch_dir_only" ]; then
+        case "$cmd" in -*) return 0 ;; esac
+    fi
 
     # `cs <verb> --help` before the arms: each one resolves a session or parses
     # its own arguments first, so the flag would arrive as data. -secrets is
@@ -126,6 +142,11 @@ main() {
                 shift
                 adopt_session "$@"
             fi
+            return 0
+            ;;
+        -shell-init)
+            shift
+            cmd_shell_init "$@"
             return 0
             ;;
         -complete) # hidden: shell-completion plumbing, not a user-facing command
@@ -312,11 +333,22 @@ main() {
     fi
     # `cs <name> <verb> --help` — same reasoning as the global form above,
     # including the -secrets exemption.
+    if [ -n "$launch_dir_only" ] && _is_help_flag "${2:-}"; then
+        return 0
+    fi
     case "${1:-}" in
         -secrets) ;;
         -*) if _is_help_flag "${2:-}"; then show_verb_help "$1"; return $?; fi ;;
     esac
     while [ $# -gt 0 ]; do
+        # A verb runs instead of claude, and --remote serves the session
+        # rather than opening claude here: no launch folder for either.
+        if [ -n "$launch_dir_only" ]; then
+            case "$1" in
+                --force|--resume|-finish) ;;
+                *) return 0 ;;
+            esac
+        fi
         case "$1" in
             -secrets)
                 shift
@@ -551,6 +583,10 @@ main() {
     # any question, rather than after creating the session.
     if [ -n "$merge_feature" ] && [ ! -d "$session_dir" ]; then
         error "No session '$session_name' to finish feature '$merge_feature' into. List sessions with: cs -list"
+    fi
+    if [ -n "$launch_dir_only" ]; then
+        _print_launch_dir "$session_dir"
+        return 0
     fi
 
     # The launch's own settings come from the session it opens: its file

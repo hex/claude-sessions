@@ -122,6 +122,7 @@ _cs() {
         '-statusline:Manage the cs status line (enable|disable|caps)'
         '-config:List, read, keep or remove cs settings'
         '-detect-theme:Detect terminal background theme'
+        '-shell-init:Print the shell function that follows cs into the session folder'
         '-doctor:Run health checks'
         '-diag:Run health checks (alias)'
         '-update:Update cs to latest version'

@@ -1542,7 +1542,7 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "e7d1aa8dce8712f2147709ab6ae8f403b1e746d15598130ad5a7db024758e20d  bin/cs"
+    "b1daf1b3a14d407b13a6d144c3a43a00b2f2fdb682f90741af0c48917f4551c3  bin/cs"
     "b32d0e75fbb6f077e4a90ae157f973bedb90f74ce587a35065f00b65ed95743f  bin/cs-secrets"
     "978f2d2f748dbf8381ee0bfe83def43a0d0c033fe9dfef1055043b08ee492753  bin/cs-statusline"
     "324691a50519294a125520ee96e279bb02a08b1a4c2e4804cf9347c617521044  bin/cs-subagent-statusline"
@@ -1612,8 +1612,8 @@ CS_PAYLOAD_SHA256=(
     "6cca574728693b2fa8072182015e17d9dce47a3ca8118b41ca0e09928546aa41  mods/cs-filter-chat/hooks/verdict.ts"
     "ef2434b735efc6c5727d230eac9d4f439a9439d59946289b024b6e1bcd8f2c80  mods/cs-filter-chat/hooks/words.ts"
     "a5d9864215c3f7b99a49bd59524b72bbc2a75d8df15c97caa23c1aba31ddb428  mods/cs-filter-chat/hooks/draw.tsx"
-    "9849b45576edc19f7fa98683bf514b9e122948eb81c71a167d0830e6491fe3a8  completions/cs.bash"
-    "589d791795a2c78c26079374bfcff92a35f23bde51d39a8ad9498d5f1d9f6c27  completions/_cs"
+    "5a5dd6b26ee45720dbca62eb1bf8ada28fffe7eae05754030d2dd32d581f7883  completions/cs.bash"
+    "7431e682b826edb633d299bfc3e87c558761fef86981d908d587f1a2a9c0f59f  completions/_cs"
 )
 
 # Everything that lands in HOOKS_DIR, for the copy and cleanup loops. The
@@ -3085,6 +3085,19 @@ case "$SHELL_NAME" in
             warn "To enable tab completion, add to ~/.zshrc (before compinit):"
             warn_more "  fpath=(~/.zsh/completions \$fpath)"
             warn_more "  autoload -Uz compinit && compinit"
+        fi
+        ;;
+esac
+
+# cs cannot move the shell that runs it; the function cs -shell-init prints
+# moves it into the session folder. A line the user wrote is theirs, so cs
+# only names it.
+case "$SHELL_NAME" in
+    bash|zsh)
+        if ! grep -q 'cs -shell-init' "$HOME/.${SHELL_NAME}rc" 2>/dev/null; then
+            echo ""
+            warn "To have cs <name> move this shell into the session's folder, add to ~/.${SHELL_NAME}rc:"
+            warn_more "  eval \"\$(command cs -shell-init)\""
         fi
         ;;
 esac
