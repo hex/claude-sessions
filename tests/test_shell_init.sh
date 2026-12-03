@@ -115,7 +115,8 @@ test_shell_init_refuses_arguments() {
 # and stands in for a launch: it prints the folder it was started in (and,
 # with STUB_SHOW_ARGS, its arguments and whether the picker asked), creates
 # the session named in MAKE_SESSION and exits with STUB_EXIT. Beside it, a
-# picker that answers TUI_ANSWER, one word per line, or nothing when empty.
+# picker that answers TUI_ANSWER, one word per line, or nothing when empty,
+# and exits with TUI_EXIT.
 _cs_stub_dir() {
     local dir="$TEST_TMPDIR/stub-bin"
     mkdir -p "$dir"
@@ -132,6 +133,7 @@ EOF
     cat > "$dir/cs-tui" <<'EOF'
 #!/bin/sh
 [ -z "$TUI_ANSWER" ] || printf '%b\n' "$TUI_ANSWER"
+exit "${TUI_EXIT:-0}"
 EOF
     chmod +x "$dir/cs" "$dir/cs-tui"
     printf '%s\n' "$dir"
@@ -253,6 +255,11 @@ RC=0" "$out" "$shell: the picked session opens with its words, the shell moved f
     assert_eq "AFTER=$start
 OLD=$start
 RC=0" "$out" "$shell: quitting the picker opens nothing and leaves the shell" || return 1
+
+    out=$(TUI_ANSWER='alpha' TUI_EXIT=3 STUB_SHOW_ARGS=1 _run_function_on_a_terminal "$shell" "$start")
+    assert_eq "AFTER=$start
+OLD=$start
+RC=3" "$out" "$shell: a picker that fails opens nothing, and its status comes back" || return 1
 
     out=$(TUI_ANSWER='alpha' STUB_SHOW_ARGS=1 _run_function "$shell" "$start")
     assert_eq "LAUNCHED_IN=$start

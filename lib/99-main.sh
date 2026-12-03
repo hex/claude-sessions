@@ -46,8 +46,10 @@ main() {
     # walked-in front end and declines to clear its own lock. cs never reads the
     # variable, so dropping it here costs nothing and covers every exec path.
     unset CS_RESOLVED_FROM
-    # Set only on the cs run_tui hands the picker's choice to: the picker
-    # asked before it named a new session, so this launch does not ask again.
+    # Set on the cs run_tui hands the picker's choice to, and by the function
+    # cs -shell-init prints on the launch of the choice cs -pick printed (empty
+    # on any other launch): the picker asked before it named a new session,
+    # so this launch does not ask again.
     # Read once here and kept from everything this run starts, save the
     # relaunch an accepted update ends with (offer_update_at_launch).
     local create_confirmed="${_CS_CREATE_CONFIRMED:-}"

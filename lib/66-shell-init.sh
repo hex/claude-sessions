@@ -56,7 +56,7 @@ function cs {
         choice=$(command cs -pick) || return
         [ -n "$choice" ] || return 0
         while IFS= read -r line; do
-            set -- "$@" "$line"
+            [ -z "$line" ] || set -- "$@" "$line"
         done <<CS_PICK
 $choice
 CS_PICK
