@@ -1614,10 +1614,17 @@ esac
 # moves it into the session folder. A line the user wrote is theirs, so cs
 # only names it.
 case "$SHELL_NAME" in
-    bash|zsh)
-        if ! grep -q 'cs -shell-init' "$HOME/.${SHELL_NAME}rc" 2>/dev/null; then
+    bash)
+        if ! grep -qs 'cs -shell-init' "$HOME/.bashrc" "$HOME/.bash_profile"; then
             echo ""
-            warn "To have cs <name> move this shell into the session's folder, add to ~/.${SHELL_NAME}rc:"
+            warn "To have cs <name> move this shell into the session's folder, add to ~/.bashrc:"
+            warn_more "  eval \"\$(command cs -shell-init)\""
+        fi
+        ;;
+    zsh)
+        if ! grep -qs 'cs -shell-init' "${ZDOTDIR:-$HOME}/.zshrc"; then
+            echo ""
+            warn "To have cs <name> move this shell into the session's folder, add to ~/.zshrc:"
             warn_more "  eval \"\$(command cs -shell-init)\""
         fi
         ;;

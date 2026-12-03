@@ -41,7 +41,7 @@ cs cannot move the shell you type it in, so a pane or tab your terminal opens fr
 eval "$(command cs -shell-init)"
 ```
 
-The function it loads moves the shell before Claude Code starts and again after it exits, which reaches a session that run created. It moves only for a launch of an existing session in that terminal: not for a verb such as `cs <name> -secrets`, for `--remote`, for a name cs refuses, or for a session chosen in the bare `cs` picker. The move is a `cd`, so a shell hook that runs on `cd` runs before Claude Code starts.
+The function it loads moves the shell before Claude Code starts and again after it exits, which reaches a session that run created. It moves when the arguments name an existing session to open in that terminal, so an open you cancel or cs refuses after that point (the menu of a session already open, `-finish` of a feature that does not exist) still moves it. It does not move for a verb such as `cs <name> -secrets`, for `--remote`, for a name cs refuses, for a session chosen in the bare `cs` picker, or while `CS_SESSIONS_ROOT` is a relative path. The move is a `cd`, so zsh's `chpwd` hooks run before Claude Code starts.
 
 ## First run in 60 seconds
 

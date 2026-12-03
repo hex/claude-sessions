@@ -12,7 +12,7 @@ _cs() {
     _cs_sessions() {
         local -a sessions session_descs
         local s
-        sessions=(${(f)"$(cs -complete sessions 2>/dev/null)"})
+        sessions=(${(f)"$(command cs -complete sessions 2>/dev/null)"})
         sessions=(${sessions:#})
         (( ${#sessions} )) || return 1
         # Use _describe so zsh shows a menu even when one name is an

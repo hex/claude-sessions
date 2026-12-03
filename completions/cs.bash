@@ -39,7 +39,7 @@ _cs_completions() {
     # which symlinks and marker directories count; asking it keeps this script
     # from drifting out of step with `cs -list`.
     _cs_sessions() {
-        cs -complete sessions 2>/dev/null
+        command cs -complete sessions 2>/dev/null
     }
 
     # Append the session names that prefix-match $1 to COMPREPLY. Names are matched

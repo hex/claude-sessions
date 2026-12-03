@@ -50,6 +50,7 @@ test_launch_dir_prints_an_existing_feature_and_the_base_it_finishes_into() {
     _make_session "base@fix"
     assert_eq "0|$CS_SESSIONS_ROOT/base@fix" "$(_launch_dir base@fix)" "an existing feature's own folder" || return 1
     assert_eq "0|" "$(_launch_dir base@other)" "a feature not created yet" || return 1
+    assert_eq "0|$CS_SESSIONS_ROOT/base" "$(_launch_dir base -finish fix)" "-finish opens the base" || return 1
 }
 
 # On a volume that ignores letter case the launch opens the on-disk name.
@@ -94,6 +95,15 @@ test_launch_dir_fails_on_a_name_the_launch_refuses() {
     assert_eq "|" "${got#[1-9]}" "cs -launch-dir .spawn exits non-zero with no folder (got $got)" || return 1
 }
 
+# The help prints the eval line as text: an unquoted heredoc would run it.
+test_shell_init_help_prints_the_eval_line() {
+    local out rc=0
+    out=$("$CS_BIN" -shell-init --help 2>&1) || rc=$?
+    assert_eq "0" "$rc" "cs -shell-init --help exits 0" || return 1
+    assert_eq 'Usage:
+  -shell-init         Print the shell function that moves your shell into the folder of the session cs <name> opens (add eval "$(command cs -shell-init)" to ~/.zshrc or ~/.bashrc)' "$out" "the help line, eval text and all" || return 1
+}
+
 test_shell_init_refuses_arguments() {
     local out rc=0
     out=$("$CS_BIN" -shell-init zsh 2>&1) || rc=$?
@@ -120,13 +130,21 @@ EOF
     printf '%s\n' "$dir"
 }
 
-# Loads the printed function in <shell>, runs cs <args> from <start>, and
-# prints the launch folder, the folder after and the function's status.
+# Loads the printed function in <shell> after SETUP_CODE, runs cs <args>
+# from <start> (entered from PREV when set), and prints the launch folder, the
+# folder after, the shell's previous folder and the function's status.
 _run_function() {  # shell start args...
     local shell="$1" start="$2" stub
     shift 2
     stub=$(_cs_stub_dir)
-    local script='eval "$(command cs -shell-init)"; cd -- "$1" || exit 99; shift; cs "$@"; rc=$?; echo "AFTER=$(pwd -P)"; echo "RC=$rc"'
+    local script='eval "${SETUP_CODE:-}"
+eval "$(command cs -shell-init)" || exit 98
+cd -- "${PREV:-$1}" && cd -- "$1" || exit 99
+shift
+cs "$@" && rc=0 || rc=$?
+echo "AFTER=$(pwd -P)"
+echo "OLD=$OLDPWD"
+echo "RC=$rc"'
     case "$shell" in
         zsh) PATH="$stub:$PATH" zsh -f -c "$script" zsh "$start" "$@" ;;
         *) PATH="$stub:$PATH" "$shell" --norc --noprofile -c "$script" bash "$start" "$@" ;;
@@ -143,17 +161,51 @@ _function_moves_the_shell_in() {  # shell
     out=$(_run_function "$shell" "$start" alpha)
     assert_eq "LAUNCHED_IN=$root/alpha
 AFTER=$root/alpha
+OLD=$start
 RC=0" "$out" "$shell: an existing session moves the shell before the launch" || return 1
 
     out=$(MAKE_SESSION=beta _run_function "$shell" "$start" beta)
     assert_eq "LAUNCHED_IN=$start
 AFTER=$root/beta
+OLD=$start
 RC=0" "$out" "$shell: a session the run created is reached after it exits" || return 1
 
     out=$(STUB_EXIT=3 _run_function "$shell" "$start" alpha -secrets list)
     assert_eq "LAUNCHED_IN=$start
 AFTER=$start
+OLD=$start
 RC=3" "$out" "$shell: a verb does not move the shell, and cs's status comes back" || return 1
+
+    # Already in the session's folder: no cd, so cd - still goes back.
+    out=$(PREV="$start" _run_function "$shell" "$root/alpha" alpha)
+    assert_eq "LAUNCHED_IN=$root/alpha
+AFTER=$root/alpha
+OLD=$start
+RC=0" "$out" "$shell: a shell already in the folder keeps its previous folder" || return 1
+
+    # A relative root is read against the shell's folder, so the shell stays.
+    ln -s "$root" "$start/rel"
+    out=$(CS_SESSIONS_ROOT=rel _run_function "$shell" "$start" alpha)
+    assert_eq "LAUNCHED_IN=$start
+AFTER=$start
+OLD=$start
+RC=0" "$out" "$shell: a relative CS_SESSIONS_ROOT does not move the shell" || return 1
+}
+
+# An alias named cs does not stop the eval from defining the function, and
+# the alias still wins when cs is typed: the user's own choice.
+_function_loads_under_an_alias_in() {  # shell
+    local shell="$1" start="$TEST_TMPDIR/elsewhere" out
+    mkdir -p "$start"
+    start=$(cd -- "$start" && pwd -P)
+    local setup="alias cs='echo ALIASED'"
+    # bash expands aliases off a terminal only when asked to.
+    [ "$shell" = zsh ] || setup="shopt -s expand_aliases; $setup"
+    out=$(SETUP_CODE="$setup" _run_function "$shell" "$start" alpha 2>&1)
+    assert_eq "ALIASED alpha
+AFTER=$start
+OLD=$start
+RC=0" "$out" "$shell: the eval succeeds and the alias answers" || return 1
 }
 
 test_shell_init_function_moves_the_shell_in_zsh() {
@@ -166,6 +218,30 @@ test_shell_init_function_moves_the_shell_in_bash_3_2() {
     _function_moves_the_shell_in /bin/bash
 }
 
+test_shell_init_function_loads_under_an_alias_in_zsh() {
+    require_tool zsh || return $?
+    _function_loads_under_an_alias_in zsh
+}
+
+test_shell_init_function_loads_under_an_alias_in_bash_3_2() {
+    [ -x /bin/bash ] || { echo "    SKIP: no /bin/bash"; return 77; }
+    _function_loads_under_an_alias_in /bin/bash
+}
+
+# zsh's ERR_RETURN ends a function at the first failing command; a name
+# -launch-dir refuses must still reach cs, which says why.
+test_shell_init_function_runs_cs_under_zsh_err_return() {
+    require_tool zsh || return $?
+    local start="$TEST_TMPDIR/elsewhere" out
+    mkdir -p "$start"
+    start=$(cd -- "$start" && pwd -P)
+    out=$(SETUP_CODE="setopt ERR_RETURN" _run_function zsh "$start" ..)
+    assert_eq "LAUNCHED_IN=$start
+AFTER=$start
+OLD=$start
+RC=0" "$out" "cs runs and the shell stays" || return 1
+}
+
 run_test test_launch_dir_prints_an_existing_sessions_folder_and_opens_nothing
 run_test test_launch_dir_follows_an_adopted_sessions_link
 run_test test_launch_dir_prints_an_existing_feature_and_the_base_it_finishes_into
@@ -173,8 +249,12 @@ run_test test_launch_dir_prints_the_on_disk_name_of_a_case_variant
 run_test test_launch_dir_prints_the_session_you_stand_in_for_dot
 run_test test_launch_dir_prints_nothing_for_what_opens_no_session_here
 run_test test_launch_dir_fails_on_a_name_the_launch_refuses
+run_test test_shell_init_help_prints_the_eval_line
 run_test test_shell_init_refuses_arguments
 run_test test_shell_init_function_moves_the_shell_in_zsh
 run_test test_shell_init_function_moves_the_shell_in_bash_3_2
+run_test test_shell_init_function_loads_under_an_alias_in_zsh
+run_test test_shell_init_function_loads_under_an_alias_in_bash_3_2
+run_test test_shell_init_function_runs_cs_under_zsh_err_return
 
 report_results
