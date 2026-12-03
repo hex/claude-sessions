@@ -35,7 +35,7 @@ cs debug-api
 
 One command, from any terminal: `cs <name>` creates the session the first time and resumes it every time after. It needs no project or git repository first. Before it creates a session from a name typed at a terminal, cs lists up to three existing sessions with close names and asks, so a mistyped name does not become a new session.
 
-cs cannot move the shell you type it in, so a pane or tab your terminal opens from that shell starts in the shell's folder, not the session's. One line in your shell's startup file makes `cs <name>` move the shell into the session's folder. On a terminal the installer offers to add it: it shows the two lines it adds and the file, `~/.zshrc` (`$ZDOTDIR/.zshrc` when set) or `~/.bashrc`, and records a no in `~/.config/cs/shell-init-declined` so it does not ask again. With no terminal it prints the line. To add it yourself:
+cs cannot move the shell you type it in, so a pane or tab your terminal opens from that shell starts in the shell's folder, not the session's. One line in your shell's startup file makes `cs <name>` move the shell into the session's folder. On a terminal the installer offers to add it: it shows the two lines it adds and the file, and records a no in `~/.config/cs/shell-init-declined` so it does not ask again. For zsh the file is `~/.zshrc`, or `.zshrc` in `$ZDOTDIR` when set. For bash the file is `~/.bashrc`, except on macOS, where terminals start login shells: there it goes in the login file bash reads, such as `~/.bash_profile`, unless that file sources `~/.bashrc`. With no terminal, or before `cs` is on your `PATH`, the installer prints the line instead. To add it yourself:
 
 ```bash
 eval "$(command cs -shell-init)"

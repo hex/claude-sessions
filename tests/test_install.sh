@@ -4657,7 +4657,8 @@ run_test test_rotate_wrap_keys_move_is_idempotent
 run_test test_rotate_wrap_keys_misplaced_key_the_user_also_binds_stays_a_conflict
 run_test test_rotate_wrap_keys_move_never_doubles_a_key_its_context_holds
 run_test test_rotate_wrap_keys_move_never_doubles_a_key_a_later_block_holds
-# Run an install on a terminal through expect, with $2 as the login shell,
+# Run an install on a terminal through expect, with $2 as the login shell and
+# the cs it installs on PATH (the offer needs it there),
 # answering no to every other question and $3 to the offer of the
 # cs -shell-init line; "none" fails the run with exit 3 if the offer shows.
 # Further arguments are env assignments for the install. The transcript,
@@ -4672,7 +4673,7 @@ _install_answering_shell_init() {  # home, shell, answer, tag, env...
     cat > "$TEST_TMPDIR/$tag.exp" <<EXPECT
 set timeout 120
 log_file -noappend $TEST_TMPDIR/$tag.raw
-spawn env -u CLAUDE_CONFIG_DIR -u ZDOTDIR HOME=$home XDG_CONFIG_HOME=$home/config SHELL=$shell $* bash $INSTALL_SH
+spawn env -u CLAUDE_CONFIG_DIR -u ZDOTDIR HOME=$home XDG_CONFIG_HOME=$home/config SHELL=$shell PATH=$home/.local/bin:$PATH $* bash $INSTALL_SH
 expect {
     -re {status line.*\[Y/n\]} { send "n"; exp_continue }
     -re {$_ROTATE_WRAP_ASK_RE} { send "n"; exp_continue }
@@ -4694,33 +4695,57 @@ _shell_init_lines() {
 }
 
 # A yes adds the two lines to the end of the shell's startup file, and only
-# that: zsh's is ZDOTDIR's .zshrc, bash's is ~/.bashrc, a last line with no
-# newline is ended first, and a missing file is created. An install after
-# that finds the line and neither asks nor adds it again.
+# that: a last line with no newline is ended first, and a missing file is
+# created. zsh's file is .zshrc in ZDOTDIR as zsh sets it, a value .zshenv
+# sets without exporting included. bash's is ~/.bashrc, except on macOS,
+# where it is the login file bash reads unless that file sources ~/.bashrc.
+# A commented-out line does not count as the line; an install after a yes
+# finds the line and neither asks nor adds it again.
 test_install_adds_the_shell_init_line_when_asked() {
     require_tool expect || return $?
+    require_tool zsh || return $?
     local home="$TEST_TMPDIR/home-si-zsh" out
     mkdir -p "$home/zdot"
-    printf 'export FOO=1' > "$home/zdot/.zshrc"
-    _install_answering_shell_init "$home" /bin/zsh y si-zsh "ZDOTDIR=$home/zdot" || return 1
-    { printf 'export FOO=1\n'; _shell_init_lines; } > "$TEST_TMPDIR/si-zsh.want"
+    printf 'ZDOTDIR=%s/zdot\n' "$home" > "$home/.zshenv"
+    printf '%s\n%s' 'export FOO=1' '# eval "$(command cs -shell-init)"' > "$home/zdot/.zshrc"
+    _install_answering_shell_init "$home" /bin/zsh y si-zsh || return 1
+    { printf '%s\n%s\n' 'export FOO=1' '# eval "$(command cs -shell-init)"'; _shell_init_lines; } > "$TEST_TMPDIR/si-zsh.want"
     cmp -s "$TEST_TMPDIR/si-zsh.want" "$home/zdot/.zshrc" \
         || { echo "  FAIL: ZDOTDIR's .zshrc after a yes:"; cat "$home/zdot/.zshrc"; return 1; }
-    assert_not_exists "$home/.zshrc" "with ZDOTDIR set, ~/.zshrc is not the file" || return 1
+    assert_not_exists "$home/.zshrc" "with ZDOTDIR set in .zshenv, ~/.zshrc is not the file" || return 1
     grep -qxF '   · Added to ~/zdot/.zshrc. New shells load it; to load it in this one, run: source ~/zdot/.zshrc' "$TEST_TMPDIR/si-zsh.out" \
         || { echo "  FAIL: the install does not say where it added the line"; cat "$TEST_TMPDIR/si-zsh.out"; return 1; }
-    _install_answering_shell_init "$home" /bin/zsh none si-zsh-again "ZDOTDIR=$home/zdot" || return 1
+    _install_answering_shell_init "$home" /bin/zsh none si-zsh-again || return 1
     cmp -s "$TEST_TMPDIR/si-zsh.want" "$home/zdot/.zshrc" \
         || { echo "  FAIL: a second install changed the file:"; cat "$home/zdot/.zshrc"; return 1; }
     out=$(grep -F 'shell-init' "$TEST_TMPDIR/si-zsh-again.out" || true)
     assert_eq "" "$out" "a second install says nothing of the line" || return 1
 
-    home="$TEST_TMPDIR/home-si-bash"
-    mkdir -p "$home"
-    _install_answering_shell_init "$home" /bin/bash y si-bash || return 1
-    { printf '\n'; _shell_init_lines; } > "$TEST_TMPDIR/si-bash.want"
-    cmp -s "$TEST_TMPDIR/si-bash.want" "$home/.bashrc" \
-        || { echo "  FAIL: ~/.bashrc after a yes:"; cat "$home/.bashrc"; return 1; }
+    local case_name profile written
+    if [ "$(uname -s)" = Darwin ]; then
+        for case_name in none own sources; do
+            home="$TEST_TMPDIR/home-si-bash-$case_name"
+            mkdir -p "$home"
+            case "$case_name" in
+                none) written="$home/.bash_profile" ;;
+                own) printf 'export FOO=1\n' > "$home/.bash_profile"; written="$home/.bash_profile" ;;
+                sources) printf '. ~/.bashrc\n' > "$home/.bash_profile"; written="$home/.bashrc" ;;
+            esac
+            profile=$(cat "$written" 2> /dev/null || true)
+            _install_answering_shell_init "$home" /bin/bash y "si-bash-$case_name" || return 1
+            { [ -z "$profile" ] || printf '%s\n' "$profile"; printf '\n'; _shell_init_lines; } > "$TEST_TMPDIR/si-bash.want"
+            cmp -s "$TEST_TMPDIR/si-bash.want" "$written" \
+                || { echo "  FAIL: macOS bash, $case_name: $written after a yes:"; cat "$written"; return 1; }
+        done
+        assert_not_exists "$TEST_TMPDIR/home-si-bash-own/.bashrc" "a login file that does not source ~/.bashrc takes the line" || return 1
+    else
+        home="$TEST_TMPDIR/home-si-bash"
+        mkdir -p "$home"
+        _install_answering_shell_init "$home" /bin/bash y si-bash || return 1
+        { printf '\n'; _shell_init_lines; } > "$TEST_TMPDIR/si-bash.want"
+        cmp -s "$TEST_TMPDIR/si-bash.want" "$home/.bashrc" \
+            || { echo "  FAIL: ~/.bashrc after a yes:"; cat "$home/.bashrc"; return 1; }
+    fi
 }
 
 # A no leaves the file as it was, is recorded, and says so; the next install
@@ -4752,9 +4777,14 @@ test_install_without_a_terminal_names_the_shell_init_line() {
     out=$(env -u CLAUDE_CONFIG_DIR -u ZDOTDIR HOME="$home" XDG_CONFIG_HOME="$home/config" SHELL=/bin/bash \
         bash "$INSTALL_SH" < /dev/null 2>&1) || rc=$?
     assert_eq 0 "$rc" "the install completes" || { echo "$out"; return 1; }
+    # shellcheck disable=SC2088  # the literal path is the value under test
+    local file="~/.bashrc"
+    # shellcheck disable=SC2088  # the literal path is the value under test
+    [ "$(uname -s)" != Darwin ] || file="~/.bash_profile"
     assert_not_exists "$home/.bashrc" "nothing is written to ~/.bashrc" || return 1
+    assert_not_exists "$home/.bash_profile" "nothing is written to ~/.bash_profile" || return 1
     assert_not_exists "$home/config/cs/shell-init-declined" "no answer is recorded" || return 1
-    assert_eq "$(printf '%s\n' "   ▲ To have cs <name> move this shell into the session's folder, add to ~/.bashrc:" '       eval "$(command cs -shell-init)"')" \
+    assert_eq "$(printf '%s\n' "   ▲ To have cs <name> move this shell into the session's folder, add to $file:" '       eval "$(command cs -shell-init)"')" \
         "$(printf '%s\n' "$out" | grep -A1 -F 'To have cs <name> move this shell')" "the hint names the file and the line" || return 1
 }
 

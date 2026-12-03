@@ -911,8 +911,8 @@ run_uninstall() {
     # file, which uninstall does not edit. With cs gone, each new shell would
     # print an error for it, so name the file and the line.
     local rc_file
-    for rc_file in "$HOME/.bashrc" "$HOME/.bash_profile" "${ZDOTDIR:-$HOME}/.zshrc"; do
-        if grep -qs 'cs -shell-init' "$rc_file"; then
+    for rc_file in "$(_cs_shell_startup_file zsh)" "$HOME/.bashrc" "$HOME/.bash_profile" "$HOME/.bash_login" "$HOME/.profile"; do
+        if _cs_runs_shell_init "$rc_file"; then
             warn "$rc_file still runs cs -shell-init: remove that line (and the \"# cs:\" line above it, if there), or each new shell prints an error."
         fi
     done

@@ -471,6 +471,44 @@ _cs_rotate_wrap_keys_answer_file() {
     printf '%s\n' "${XDG_CONFIG_HOME:-$HOME/.config}/cs/option-keys"
 }
 
+# The startup file an interactive shell of the user's reads, where the line
+# that loads cs's shell function (cs -shell-init) belongs. zsh: .zshrc in
+# ZDOTDIR as zsh itself sets it, so a ZDOTDIR that .zshenv sets without
+# exporting counts. bash: ~/.bashrc, except on macOS, whose terminals start
+# login shells that read the first of ~/.bash_profile, ~/.bash_login and
+# ~/.profile; when that file sources ~/.bashrc, ~/.bashrc is still the one.
+_cs_shell_startup_file() {  # zsh|bash
+    local dir f
+    case "$1" in
+        zsh)
+            dir=$(zsh -c 'printf "%s\n" "${ZDOTDIR:-$HOME}"' < /dev/null 2> /dev/null | tail -n 1) || dir=""
+            [ -n "$dir" ] || dir="${ZDOTDIR:-$HOME}"
+            printf '%s\n' "$dir/.zshrc"
+            ;;
+        bash)
+            if [ "$(uname -s)" = Darwin ]; then
+                for f in "$HOME/.bash_profile" "$HOME/.bash_login" "$HOME/.profile"; do
+                    [ -f "$f" ] || continue
+                    if grep -qsE '^[^#]*\.bashrc' "$f"; then
+                        printf '%s\n' "$HOME/.bashrc"
+                    else
+                        printf '%s\n' "$f"
+                    fi
+                    return 0
+                done
+                printf '%s\n' "$HOME/.bash_profile"
+            else
+                printf '%s\n' "$HOME/.bashrc"
+            fi
+            ;;
+    esac
+}
+
+# Whether startup file $1 runs cs -shell-init on a line that is not a comment.
+_cs_runs_shell_init() {  # file
+    grep -qsE '^[^#]*cs -shell-init' "$1"
+}
+
 # Whether a keybindings file has the shape cs reads and merges into: one JSON
 # object whose "bindings" is an array of context blocks, each an object whose
 # own "bindings", when present, is an object. Slurped, so a file holding two
@@ -1542,7 +1580,7 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "1fcf293d16aeca35dc618a845db90ef5e87218e29a97a1664f9b84247eebe1b4  bin/cs"
+    "5213af5bfe89e4103e74dffc9a80c07bb3eac111191df11462ed36dca2c2556a  bin/cs"
     "b32d0e75fbb6f077e4a90ae157f973bedb90f74ce587a35065f00b65ed95743f  bin/cs-secrets"
     "978f2d2f748dbf8381ee0bfe83def43a0d0c033fe9dfef1055043b08ee492753  bin/cs-statusline"
     "324691a50519294a125520ee96e279bb02a08b1a4c2e4804cf9347c617521044  bin/cs-subagent-statusline"
@@ -3094,17 +3132,22 @@ esac
 # function cs -shell-init prints moves the shell, and it loads from one line
 # in the shell's startup file. That file is the user's: cs adds the line only
 # when asked on a terminal, says what it adds and where, and remembers a no.
-# With no terminal it only names the line. A file that already runs
-# cs -shell-init, in any form, is left as it is.
+# With no terminal, or with cs not on PATH yet, it only names the line. A file
+# that already runs cs -shell-init on a line that is not a comment is left as
+# it is.
 _shell_init_line='eval "$(command cs -shell-init)"'
 _shell_init_declined="${XDG_CONFIG_HOME:-$HOME/.config}/cs/shell-init-declined"
 _shell_init_rc=""
 case "$SHELL_NAME" in
-    bash)
-        grep -qs 'cs -shell-init' "$HOME/.bashrc" "$HOME/.bash_profile" || _shell_init_rc="$HOME/.bashrc"
-        ;;
-    zsh)
-        grep -qs 'cs -shell-init' "${ZDOTDIR:-$HOME}/.zshrc" || _shell_init_rc="${ZDOTDIR:-$HOME}/.zshrc"
+    bash|zsh)
+        _shell_init_rc=$(_cs_shell_startup_file "$SHELL_NAME")
+        for _shell_init_file in "$_shell_init_rc" "$HOME/.bashrc" "$HOME/.bash_profile" "$HOME/.bash_login" "$HOME/.profile"; do
+            [ "$SHELL_NAME" = bash ] || [ "$_shell_init_file" = "$_shell_init_rc" ] || continue
+            if _cs_runs_shell_init "$_shell_init_file"; then
+                _shell_init_rc=""
+                break
+            fi
+        done
         ;;
 esac
 if [ -n "$_shell_init_rc" ]; then
@@ -3116,7 +3159,9 @@ if [ -n "$_shell_init_rc" ]; then
         echo ""
         info "Shell folder move: not added to $_shell_init_rc_shown (declined earlier). To add it, put this line there:"
         info_more "  $_shell_init_line"
-    elif [ -t 0 ]; then
+    elif [ -t 0 ] && command -v cs > /dev/null 2>&1; then
+        # Offered only while cs is on PATH: the line runs cs, so in a shell
+        # that cannot find it, each new shell would print an error.
         echo ""
         echo -e "   ${BOLD}Have cs <name> move this shell into the session's folder?${NC}"
         echo "   cs runs as its own program, so it cannot change the folder of the shell you"
