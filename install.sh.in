@@ -1610,6 +1610,26 @@ case "$SHELL_NAME" in
         ;;
 esac
 
+# cs cannot move the shell that runs it; the function cs -shell-init prints
+# moves it into the session folder. A line the user wrote is theirs, so cs
+# only names it.
+case "$SHELL_NAME" in
+    bash)
+        if ! grep -qs 'cs -shell-init' "$HOME/.bashrc" "$HOME/.bash_profile"; then
+            echo ""
+            warn "To have cs <name> move this shell into the session's folder, add to ~/.bashrc:"
+            warn_more "  eval \"\$(command cs -shell-init)\""
+        fi
+        ;;
+    zsh)
+        if ! grep -qs 'cs -shell-init' "${ZDOTDIR:-$HOME}/.zshrc"; then
+            echo ""
+            warn "To have cs <name> move this shell into the session's folder, add to ~/.zshrc:"
+            warn_more "  eval \"\$(command cs -shell-init)\""
+        fi
+        ;;
+esac
+
 echo ""
 if [ -z "$CS_PREVIOUS" ]; then
     echo -e "   ${GREEN}✓${NC} ${ORANGE}cs ${CS_VERSION} installed${NC}"

@@ -6,6 +6,9 @@ All notable changes to cs are documented here. Release notes are also available 
 
 ## Unreleased
 
+### Added
+- `cs -shell-init` prints a shell function that moves your shell into the session's folder when `cs <name>` opens it, before Claude Code starts and again after it exits. A pane or tab your terminal opens from that shell then starts in the session's folder. Load it with `eval "$(command cs -shell-init)"` in `~/.zshrc` or `~/.bashrc`; the installer suggests the line when your shell's file lacks it. A verb such as `cs <name> -secrets`, `--remote`, a name cs refuses, the bare `cs` picker and a relative `CS_SESSIONS_ROOT` do not move the shell. Tab completion calls the cs program, not the function.
+
 ### Changed
 - Enter at `Create <name>?  [Y/n]` creates the session. On a launch that asked the update offer, the keys read `[y/n]` and an empty line still shows the question again, so the Enter after the offer's one-key answer creates nothing.
 - cs draws the question `cs <name>` asks before it creates a session like the menu it shows for a session that is already open: a coral `✳` header naming the missing session, the closest existing sessions under a dim label, and `Create <name>?  [Y/n] ›` with a gold caret. The line a declined name prints is dim and indented.

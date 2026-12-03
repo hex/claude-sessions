@@ -11,7 +11,7 @@ _cs_completions() {
     }
 
     # Global flags
-    local global_flags="-tui -list -ls -adopt -remove -rm -whoami -who -secrets -checkpoint -narrative -queue -msg -spawn -conversations -search -statusline -config -detect-theme -doctor -diag -update -uninstall -help -h -version -v -live -usage -status -vet-session -tag -archive -unarchive -encrypt"
+    local global_flags="-tui -list -ls -adopt -remove -rm -whoami -who -secrets -checkpoint -narrative -queue -msg -spawn -conversations -search -statusline -config -detect-theme -shell-init -doctor -diag -update -uninstall -help -h -version -v -live -usage -status -vet-session -tag -archive -unarchive -encrypt"
 
     # Secrets subcommands
     local secrets_cmds="set store get list ls delete rm purge rename export export-file import-file migrate migrate-backend backend age"
@@ -39,7 +39,7 @@ _cs_completions() {
     # which symlinks and marker directories count; asking it keeps this script
     # from drifting out of step with `cs -list`.
     _cs_sessions() {
-        cs -complete sessions 2>/dev/null
+        command cs -complete sessions 2>/dev/null
     }
 
     # Append the session names that prefix-match $1 to COMPREPLY. Names are matched
