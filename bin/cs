@@ -4671,6 +4671,7 @@ UPDATE_DECLINED_PENDING=""
 # Set when this launch asked the update offer, here or in the cs that
 # relaunched into this one: the offer reads one key, so the Enter typed after
 # it is still waiting, and _confirm_new_session must not take it as a yes.
+# shellcheck disable=SC2034  # read by _confirm_new_session in lib/65-sessions.sh
 UPDATE_OFFER_ASKED=""
 
 check_update_notify() {
