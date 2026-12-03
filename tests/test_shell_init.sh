@@ -166,13 +166,17 @@ _run_function() {  # shell start args...
 
 # The same on a terminal, where bare cs opens the picker: only the lines the
 # stub and the script print, without the terminal's carriage returns or what
-# script(1) writes before the first of them on the same line.
+# script(1) writes before the first of them on the same line. The script runs
+# from a file: util-linux script(1) takes the command as one string, which
+# _pty_run joins from its arguments, so a multi-line -c argument would be
+# split apart again by the shell that runs it.
 _run_function_on_a_terminal() {  # shell start
-    local shell="$1" start="$2" stub
+    local shell="$1" start="$2" stub script="$TEST_TMPDIR/function-on-a-terminal.sh"
     stub=$(_cs_stub_dir)
+    printf '%s\n' "$FUNCTION_SCRIPT" > "$script"
     case "$shell" in
-        zsh) PATH="$stub:$PATH" CS_TERM_THEME=light _pty_run zsh -f -c "$FUNCTION_SCRIPT" zsh "$start" ;;
-        *) PATH="$stub:$PATH" CS_TERM_THEME=light _pty_run "$shell" --norc --noprofile -c "$FUNCTION_SCRIPT" bash "$start" ;;
+        zsh) PATH="$stub:$PATH" CS_TERM_THEME=light _pty_run zsh -f "$script" "$start" ;;
+        *) PATH="$stub:$PATH" CS_TERM_THEME=light _pty_run "$shell" --norc --noprofile "$script" "$start" ;;
     esac | tr -d '\r' | grep -oE '(LAUNCHED_IN|ARGS|CONFIRMED|AFTER|OLD|RC)=.*'
 }
 
