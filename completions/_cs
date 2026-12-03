@@ -189,7 +189,7 @@ _cs() {
                     ;;
                 get|set|unset)
                     local -a config_keys
-                    config_keys=(${(f)"$(cs -config list --porcelain 2>/dev/null | cut -f1)"})
+                    config_keys=(${(f)"$(command cs -config list --porcelain 2>/dev/null | cut -f1)"})
                     compadd -a config_keys
                     ;;
             esac

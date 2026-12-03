@@ -30,7 +30,8 @@ cmd_pick() {
 }
 
 # A program cannot move the shell that started it, so cs hands that shell a
-# function to load: eval "$(command cs -shell-init)" in ~/.zshrc or ~/.bashrc.
+# function to load: eval "$(command cs -shell-init)" in the startup file the
+# shell reads, which the installer offers to add.
 # The function asks cs -launch-dir where a launch would open, before claude
 # starts (a terminal opens a new pane or tab in its shell's folder, not in
 # claude's) and again after it exits (a session the run created). Bare cs on
@@ -42,7 +43,7 @@ cmd_pick() {
 # and the function then only runs cs. Every status is caught, so zsh's
 # ERR_RETURN never ends the function before cs runs or the shell moves.
 cmd_shell_init() {
-    [ $# -eq 0 ] || error "Usage: cs -shell-init (takes no arguments; add eval \"\$(command cs -shell-init)\" to ~/.zshrc or ~/.bashrc)"
+    [ $# -eq 0 ] || error "Usage: cs -shell-init (takes no arguments; cs -update in a terminal offers to add eval \"\$(command cs -shell-init)\" to the startup file your shell reads)"
     cat <<'EOF'
 # cs shell integration, from cs -shell-init: cs <name> moves this shell into
 # the session's folder before claude starts and after it exits.

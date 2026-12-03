@@ -1,4 +1,4 @@
-// ABOUTME: Pure picture logic for the cs-images mod: finding image lines in a reply, sizing and packing cells, file URLs.
+// ABOUTME: Pure picture logic for the cs-images mod: finding image lines in a reply, sizing and packing cells.
 // ABOUTME: Holds no engine calls, so its rules are tested without a terminal or a file.
 
 declare global {

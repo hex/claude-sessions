@@ -62,11 +62,15 @@
     },
     {
       "id": "cs.images-width",
-      "text": "a picture in a reply takes at most 80 columns, with a dim open image link under it that opens the file; in /cs, Picture width (columns) sets that from 8 to 180"
+      "text": "a picture in a reply takes at most 80 columns, with a blue open image button under it that opens the file; in /cs, Picture width (columns) sets that from 8 to 180"
     },
     {
       "id": "cs.queue-rotate",
       "text": "a task queue left running goes on in a fresh conversation once context passes Rotate on its own past % in /cs, 80 by default, rather than stopping at 85%"
+    },
+    {
+      "id": "cs.shell-init",
+      "text": "to have cs <name> move your shell into the session's folder, so a new pane or tab opens there, run cs -update in a terminal: it offers to add the line that loads cs's shell function to the startup file your shell reads, and shows which"
     }
   ]
 }

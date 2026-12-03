@@ -1615,22 +1615,15 @@ esac
 # function cs -shell-init prints moves the shell, and it loads from one line
 # in the shell's startup file. That file is the user's: cs adds the line only
 # when asked on a terminal, says what it adds and where, and remembers a no.
-# With no terminal, or with cs not on PATH yet, it only names the line. A file
-# that already runs cs -shell-init on a line that is not a comment is left as
-# it is.
+# With no terminal, or with cs not on PATH yet, it only names the line. When a
+# file the shell reads already runs cs -shell-init on a line that is not a
+# comment, nothing is offered or changed.
 _shell_init_line='eval "$(command cs -shell-init)"'
-_shell_init_declined="${XDG_CONFIG_HOME:-$HOME/.config}/cs/shell-init-declined"
+_shell_init_declined="$(_cs_shell_init_declined_file)"
 _shell_init_rc=""
 case "$SHELL_NAME" in
     bash|zsh)
-        _shell_init_rc=$(_cs_shell_startup_file "$SHELL_NAME")
-        for _shell_init_file in "$_shell_init_rc" "$HOME/.bashrc" "$HOME/.bash_profile" "$HOME/.bash_login" "$HOME/.profile"; do
-            [ "$SHELL_NAME" = bash ] || [ "$_shell_init_file" = "$_shell_init_rc" ] || continue
-            if _cs_runs_shell_init "$_shell_init_file"; then
-                _shell_init_rc=""
-                break
-            fi
-        done
+        _cs_shell_loads_shell_init "$SHELL_NAME" || _shell_init_rc=$(_cs_shell_startup_file "$SHELL_NAME")
         ;;
 esac
 if [ -n "$_shell_init_rc" ]; then

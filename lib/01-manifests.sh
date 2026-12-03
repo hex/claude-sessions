@@ -381,6 +381,30 @@ _cs_runs_shell_init() {  # file
     grep -qsE '^[^#]*cs -shell-init' "$1"
 }
 
+# Whether an interactive zsh or bash of the user's loads cs's shell function:
+# the startup file it reads runs cs -shell-init, or, for a macOS login file
+# that sources ~/.bashrc, ~/.bashrc does. A line in a file the shell does
+# not read does not count.
+_cs_shell_loads_shell_init() {  # zsh|bash
+    local file
+    file=$(_cs_shell_startup_file "$1")
+    _cs_runs_shell_init "$file" && return 0
+    [ "$1" = bash ] && [ "$(uname -s)" = Darwin ] && [ "$file" = "$HOME/.bashrc" ] || return 1
+    for file in "$HOME/.bash_profile" "$HOME/.bash_login" "$HOME/.profile"; do
+        [ -f "$file" ] || continue
+        _cs_runs_shell_init "$file"
+        return
+    done
+    return 1
+}
+
+# Where the installer records a no to its offer of the cs -shell-init line;
+# cs -uninstall removes it.
+_cs_shell_init_declined_file() {
+    printf '%s
+' "${XDG_CONFIG_HOME:-$HOME/.config}/cs/shell-init-declined"
+}
+
 # Whether a keybindings file has the shape cs reads and merges into: one JSON
 # object whose "bindings" is an array of context blocks, each an object whose
 # own "bindings", when present, is an object. Slurped, so a file holding two

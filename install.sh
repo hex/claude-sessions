@@ -509,6 +509,30 @@ _cs_runs_shell_init() {  # file
     grep -qsE '^[^#]*cs -shell-init' "$1"
 }
 
+# Whether an interactive zsh or bash of the user's loads cs's shell function:
+# the startup file it reads runs cs -shell-init, or, for a macOS login file
+# that sources ~/.bashrc, ~/.bashrc does. A line in a file the shell does
+# not read does not count.
+_cs_shell_loads_shell_init() {  # zsh|bash
+    local file
+    file=$(_cs_shell_startup_file "$1")
+    _cs_runs_shell_init "$file" && return 0
+    [ "$1" = bash ] && [ "$(uname -s)" = Darwin ] && [ "$file" = "$HOME/.bashrc" ] || return 1
+    for file in "$HOME/.bash_profile" "$HOME/.bash_login" "$HOME/.profile"; do
+        [ -f "$file" ] || continue
+        _cs_runs_shell_init "$file"
+        return
+    done
+    return 1
+}
+
+# Where the installer records a no to its offer of the cs -shell-init line;
+# cs -uninstall removes it.
+_cs_shell_init_declined_file() {
+    printf '%s
+' "${XDG_CONFIG_HOME:-$HOME/.config}/cs/shell-init-declined"
+}
+
 # Whether a keybindings file has the shape cs reads and merges into: one JSON
 # object whose "bindings" is an array of context blocks, each an object whose
 # own "bindings", when present, is an object. Slurped, so a file holding two
@@ -1580,7 +1604,7 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "5213af5bfe89e4103e74dffc9a80c07bb3eac111191df11462ed36dca2c2556a  bin/cs"
+    "6d358ee55debb6214c3b6d4cd265dc1ca8a8fb1e4f48be7ed715f104c0a4a14e  bin/cs"
     "b32d0e75fbb6f077e4a90ae157f973bedb90f74ce587a35065f00b65ed95743f  bin/cs-secrets"
     "978f2d2f748dbf8381ee0bfe83def43a0d0c033fe9dfef1055043b08ee492753  bin/cs-statusline"
     "324691a50519294a125520ee96e279bb02a08b1a4c2e4804cf9347c617521044  bin/cs-subagent-statusline"
@@ -1621,7 +1645,7 @@ CS_PAYLOAD_SHA256=(
     "a999b85473187e2d79fa94f8e3f5532a4510939114032f692e2e9003a155f40b  mods/cs/.claude-plugin/plugin.json"
     "529fd7aa9b22d012870c0a106899b65f6a37eac022c7ffb77898042038e03167  mods/cs/hooks/hooks.json"
     "3e1a556e756c0fdc07b9d0caf6944d5f09403f313a79ee75a852c0790cec438a  mods/cs/hooks/register.tsx"
-    "f9b3c3bffd4d6578915e6f11cc4a675f8b722880e7695d8e6234b6c164982e59  mods/cs/tips.json"
+    "d9cd57929b4f8a3d3b3c456fff08c20be36163a7b78768dbc54ca30f20f8bd75  mods/cs/tips.json"
     "2f8d4b45beddd0b27b050f1c2eb08ebb25552b4dea5f33b9398318a2ef636985  mods/cs-update/.claude-plugin/plugin.json"
     "529fd7aa9b22d012870c0a106899b65f6a37eac022c7ffb77898042038e03167  mods/cs-update/hooks/hooks.json"
     "f5df22546ae0a51339d71ab7551cccb45c897cfdb5b769f8e3050aa975d9da7a  mods/cs-update/hooks/register.tsx"
@@ -1634,8 +1658,8 @@ CS_PAYLOAD_SHA256=(
     "c591644117d9a870c4631ecb40c7fc47f7cbab7b74849feb07b318784ba85367  mods/cs-mermaid/skills/show-me/SKILL.md"
     "92e19eac45e426f101b07cdb0c2f2e1facd9f2581400e48c0be4e3052744a565  mods/cs-images/.claude-plugin/plugin.json"
     "529fd7aa9b22d012870c0a106899b65f6a37eac022c7ffb77898042038e03167  mods/cs-images/hooks/hooks.json"
-    "34a6a10289a9fca98a02916416c75e6bdaed42642ce5dd2c420b8d5818888316  mods/cs-images/hooks/picture.ts"
-    "ccca1447a8639c9e2bf03d7474a038d52844ccac24be5cb7ca71d4d65b44b7c6  mods/cs-images/hooks/register.tsx"
+    "d6308d08b3709634ff82c260535ae77ccce3aa8344e2c9e01429a43d331ec632  mods/cs-images/hooks/picture.ts"
+    "040a8e113cb8bb934ee9dd46c5e9009b218becb0c1d242e197d027aca21b3401  mods/cs-images/hooks/register.tsx"
     "f99cc1fbfb7f3eca9391678ad3ac1aae05196be4db6f08d9b3fda00ab1fc89ab  mods/cs-images/skills/show-image/SKILL.md"
     "8aaadea0975e0ccbeadb995515245a9b3a2651f84626c9ba6806a57da3b5ac53  mods/cs-panel/.claude-plugin/plugin.json"
     "529fd7aa9b22d012870c0a106899b65f6a37eac022c7ffb77898042038e03167  mods/cs-panel/hooks/hooks.json"
@@ -1650,8 +1674,8 @@ CS_PAYLOAD_SHA256=(
     "6cca574728693b2fa8072182015e17d9dce47a3ca8118b41ca0e09928546aa41  mods/cs-filter-chat/hooks/verdict.ts"
     "ef2434b735efc6c5727d230eac9d4f439a9439d59946289b024b6e1bcd8f2c80  mods/cs-filter-chat/hooks/words.ts"
     "a5d9864215c3f7b99a49bd59524b72bbc2a75d8df15c97caa23c1aba31ddb428  mods/cs-filter-chat/hooks/draw.tsx"
-    "6a523521f6879aaa022d17801139ed09f14cc678f25e2e0c15e43d9fd8f94bda  completions/cs.bash"
-    "e2d00e26eca5f58cdab2ee23ce98580d8cb9203c90fc44292651928406fb301e  completions/_cs"
+    "0ba5d17a29c60c95408383484f0bb14ba506f0d2c6ea7aa06ad57b2e451a4a6a  completions/cs.bash"
+    "446b62f697792c5f682629211efe208f98372f6013be3f192947cb99340e11b5  completions/_cs"
 )
 
 # Everything that lands in HOOKS_DIR, for the copy and cleanup loops. The
@@ -3132,22 +3156,15 @@ esac
 # function cs -shell-init prints moves the shell, and it loads from one line
 # in the shell's startup file. That file is the user's: cs adds the line only
 # when asked on a terminal, says what it adds and where, and remembers a no.
-# With no terminal, or with cs not on PATH yet, it only names the line. A file
-# that already runs cs -shell-init on a line that is not a comment is left as
-# it is.
+# With no terminal, or with cs not on PATH yet, it only names the line. When a
+# file the shell reads already runs cs -shell-init on a line that is not a
+# comment, nothing is offered or changed.
 _shell_init_line='eval "$(command cs -shell-init)"'
-_shell_init_declined="${XDG_CONFIG_HOME:-$HOME/.config}/cs/shell-init-declined"
+_shell_init_declined="$(_cs_shell_init_declined_file)"
 _shell_init_rc=""
 case "$SHELL_NAME" in
     bash|zsh)
-        _shell_init_rc=$(_cs_shell_startup_file "$SHELL_NAME")
-        for _shell_init_file in "$_shell_init_rc" "$HOME/.bashrc" "$HOME/.bash_profile" "$HOME/.bash_login" "$HOME/.profile"; do
-            [ "$SHELL_NAME" = bash ] || [ "$_shell_init_file" = "$_shell_init_rc" ] || continue
-            if _cs_runs_shell_init "$_shell_init_file"; then
-                _shell_init_rc=""
-                break
-            fi
-        done
+        _cs_shell_loads_shell_init "$SHELL_NAME" || _shell_init_rc=$(_cs_shell_startup_file "$SHELL_NAME")
         ;;
 esac
 if [ -n "$_shell_init_rc" ]; then

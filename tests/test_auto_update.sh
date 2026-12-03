@@ -1010,13 +1010,14 @@ test_launch_update_keeps_the_pickers_answer_for_the_relaunch_only() {
     printf '#!/bin/sh\necho picked-session\n' > "$tui/cs-tui"
     chmod +x "$tui/cs-tui"
     stub="$TEST_TMPDIR/picker-claude"
-    printf '#!/bin/sh\nif [ -n "${_CS_CREATE_CONFIRMED+x}" ]; then echo MARK_SET; else echo MARK_UNSET; fi\n' > "$stub"
+    printf '#!/bin/sh\nif [ -n "${_CS_CREATE_CONFIRMED+x}" ]; then echo MARK_SET; else echo MARK_UNSET; fi\nif [ -n "${CS_UPDATE_PROMPTED+x}" ]; then echo PROMPTED_SET; else echo PROMPTED_UNSET; fi\n' > "$stub"
     chmod +x "$stub"
     out=$(HOME="$home" PATH="$tui:$bin:$PATH" CS_NO_UPDATE_CHECK='' CS_ASSUME_TTY=1 CLAUDE_CODE_BIN="$stub" "$bin/cs" -tui <<< "y" 2>&1) || { echo "$out"; return 1; }
     assert_output_contains "$out" 'cs 2026.99.3 is available (you have [0-9.]*). Update now? \[y/N\]' 'the launch offers the update' || return 1
     assert_output_not_contains "$out" "was not created" 'the relaunched cs does not ask about the picked name' || return 1
     assert_dir "$CS_SESSIONS_ROOT/picked-session/.cs" 'the picked session is created' || return 1
     assert_output_contains "$out" "MARK_UNSET" 'claude starts without the mark' || return 1
+    assert_output_contains "$out" "PROMPTED_UNSET" 'claude starts without the relaunch mark, so a cs run from its session asks as usual' || return 1
 
     home=$(_launch_update_home typed)
     bin="$TEST_TMPDIR/typed-bin"

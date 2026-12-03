@@ -4698,7 +4698,8 @@ _shell_init_lines() {
 # that: a last line with no newline is ended first, and a missing file is
 # created. zsh's file is .zshrc in ZDOTDIR as zsh sets it, a value .zshenv
 # sets without exporting included. bash's is ~/.bashrc, except on macOS,
-# where it is the login file bash reads unless that file sources ~/.bashrc.
+# where it is the login file bash reads unless that file sources ~/.bashrc,
+# and a line in a file that login shell never reads does not count.
 # A commented-out line does not count as the line; an install after a yes
 # finds the line and neither asks nor adds it again.
 test_install_adds_the_shell_init_line_when_asked() {
@@ -4723,13 +4724,18 @@ test_install_adds_the_shell_init_line_when_asked() {
 
     local case_name profile written
     if [ "$(uname -s)" = Darwin ]; then
-        for case_name in none own sources; do
+        for case_name in none own sources elsewhere; do
             home="$TEST_TMPDIR/home-si-bash-$case_name"
             mkdir -p "$home"
             case "$case_name" in
                 none) written="$home/.bash_profile" ;;
                 own) printf 'export FOO=1\n' > "$home/.bash_profile"; written="$home/.bash_profile" ;;
                 sources) printf '. ~/.bashrc\n' > "$home/.bash_profile"; written="$home/.bashrc" ;;
+                # The line is in ~/.bashrc, which this login shell never reads.
+                elsewhere)
+                    printf 'export FOO=1\n' > "$home/.bash_profile"; written="$home/.bash_profile"
+                    printf '%s\n' 'eval "$(command cs -shell-init)"' > "$home/.bashrc"
+                    ;;
             esac
             profile=$(cat "$written" 2> /dev/null || true)
             _install_answering_shell_init "$home" /bin/bash y "si-bash-$case_name" || return 1

@@ -112,12 +112,12 @@ offer_update_at_launch() {  # create_confirmed, "$@": this launch's arguments
     local create_confirmed="$1"
     shift
     [ -z "${CS_UPDATE_PROMPTED:-}" ] || UPDATE_OFFER_ASKED=1
-    [ -n "$UPDATE_AVAILABLE" ] || return 0
-    if [ "${CS_UPDATE_PROMPTED:-}" = "$UPDATE_AVAILABLE" ]; then
-        unset CS_UPDATE_PROMPTED
-        return 0
-    fi
+    # The relaunch's mark is for this cs alone: claude, and a cs started from
+    # its session, never see it, so they ask their questions as usual.
+    local prompted="${CS_UPDATE_PROMPTED:-}"
     unset CS_UPDATE_PROMPTED
+    [ -n "$UPDATE_AVAILABLE" ] || return 0
+    [ "$prompted" != "$UPDATE_AVAILABLE" ] || return 0
     local declined=""
     if [ -f "$UPDATE_DECLINED" ]; then
         IFS= read -r declined < "$UPDATE_DECLINED" || true

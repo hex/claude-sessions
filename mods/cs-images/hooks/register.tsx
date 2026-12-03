@@ -1,4 +1,4 @@
-// ABOUTME: cs-images: where a reply has a line like ![alt](/absolute/path.png), draws the picture in the chat with a link that opens its file.
+// ABOUTME: cs-images: where a reply has a line like ![alt](/absolute/path.png), draws the picture in the chat with a button that opens its file.
 // ABOUTME: Tries real pixels once per session and falls back to best-fitting block glyphs, which also work under tmux -CC.
 import type { EngineInterface, Register } from 'claude-code'
 

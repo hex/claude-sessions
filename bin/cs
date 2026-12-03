@@ -420,6 +420,30 @@ _cs_runs_shell_init() {  # file
     grep -qsE '^[^#]*cs -shell-init' "$1"
 }
 
+# Whether an interactive zsh or bash of the user's loads cs's shell function:
+# the startup file it reads runs cs -shell-init, or, for a macOS login file
+# that sources ~/.bashrc, ~/.bashrc does. A line in a file the shell does
+# not read does not count.
+_cs_shell_loads_shell_init() {  # zsh|bash
+    local file
+    file=$(_cs_shell_startup_file "$1")
+    _cs_runs_shell_init "$file" && return 0
+    [ "$1" = bash ] && [ "$(uname -s)" = Darwin ] && [ "$file" = "$HOME/.bashrc" ] || return 1
+    for file in "$HOME/.bash_profile" "$HOME/.bash_login" "$HOME/.profile"; do
+        [ -f "$file" ] || continue
+        _cs_runs_shell_init "$file"
+        return
+    done
+    return 1
+}
+
+# Where the installer records a no to its offer of the cs -shell-init line;
+# cs -uninstall removes it.
+_cs_shell_init_declined_file() {
+    printf '%s
+' "${XDG_CONFIG_HOME:-$HOME/.config}/cs/shell-init-declined"
+}
+
 # Whether a keybindings file has the shape cs reads and merges into: one JSON
 # object whose "bindings" is an array of context blocks, each an object whose
 # own "bindings", when present, is an object. Slurped, so a file holding two
@@ -3649,7 +3673,7 @@ Commands:
   -config reset [--yes]  Remove every setting from this machine's file; asks first unless --yes
   <name> -config list|get|set|unset|reset  The same for <name>'s own .cs/local/config, which outranks this machine's
   -detect-theme       Show the detected terminal theme (light|dark)
-  -shell-init         Print the shell function that moves your shell into the folder of the session cs <name> opens (add eval "\$(command cs -shell-init)" to ~/.zshrc or ~/.bashrc)
+  -shell-init         Print the shell function that moves your shell into the folder of the session cs <name> opens (cs -update in a terminal offers to add eval "\$(command cs -shell-init)" to the startup file your shell reads)
   -tui                Open the interactive session manager (bare 'cs' does too)
   -list, -ls          List sessions (--tag <tag> filters; --archived shows only archived)
   -adopt <name>       Adopt current directory as a cs session (--yes re-adopts orphaned records without asking)
@@ -4314,12 +4338,12 @@ offer_update_at_launch() {  # create_confirmed, "$@": this launch's arguments
     local create_confirmed="$1"
     shift
     [ -z "${CS_UPDATE_PROMPTED:-}" ] || UPDATE_OFFER_ASKED=1
-    [ -n "$UPDATE_AVAILABLE" ] || return 0
-    if [ "${CS_UPDATE_PROMPTED:-}" = "$UPDATE_AVAILABLE" ]; then
-        unset CS_UPDATE_PROMPTED
-        return 0
-    fi
+    # The relaunch's mark is for this cs alone: claude, and a cs started from
+    # its session, never see it, so they ask their questions as usual.
+    local prompted="${CS_UPDATE_PROMPTED:-}"
     unset CS_UPDATE_PROMPTED
+    [ -n "$UPDATE_AVAILABLE" ] || return 0
+    [ "$prompted" != "$UPDATE_AVAILABLE" ] || return 0
     local declined=""
     if [ -f "$UPDATE_DECLINED" ]; then
         IFS= read -r declined < "$UPDATE_DECLINED" || true
@@ -18334,7 +18358,8 @@ cmd_pick() {
 }
 
 # A program cannot move the shell that started it, so cs hands that shell a
-# function to load: eval "$(command cs -shell-init)" in ~/.zshrc or ~/.bashrc.
+# function to load: eval "$(command cs -shell-init)" in the startup file the
+# shell reads, which the installer offers to add.
 # The function asks cs -launch-dir where a launch would open, before claude
 # starts (a terminal opens a new pane or tab in its shell's folder, not in
 # claude's) and again after it exits (a session the run created). Bare cs on
@@ -18346,7 +18371,7 @@ cmd_pick() {
 # and the function then only runs cs. Every status is caught, so zsh's
 # ERR_RETURN never ends the function before cs runs or the shell moves.
 cmd_shell_init() {
-    [ $# -eq 0 ] || error "Usage: cs -shell-init (takes no arguments; add eval \"\$(command cs -shell-init)\" to ~/.zshrc or ~/.bashrc)"
+    [ $# -eq 0 ] || error "Usage: cs -shell-init (takes no arguments; cs -update in a terminal offers to add eval \"\$(command cs -shell-init)\" to the startup file your shell reads)"
     cat <<'EOF'
 # cs shell integration, from cs -shell-init: cs <name> moves this shell into
 # the session's folder before claude starts and after it exits.
@@ -21277,7 +21302,7 @@ run_uninstall() {
         info "Removed cs-subagent-statusline registration from settings.json"
     fi
 
-    rm -f "$(_statusline_declined_marker)" "$(_cs_tips_record_file)"
+    rm -f "$(_statusline_declined_marker)" "$(_cs_tips_record_file)" "$(_cs_shell_init_declined_file)"
 
     # The .exe name is only ever a leftover from an install that predates
     # dropping Windows; remove it too so an upgrade leaves nothing behind.

@@ -168,7 +168,7 @@ _cs_completions() {
             case "${words[ci+1]}" in
                 list) COMPREPLY=($(compgen -W "--porcelain" -- "$cur")) ;;
                 reset) COMPREPLY=($(compgen -W "--yes" -- "$cur")) ;;
-                get|set|unset) COMPREPLY=($(compgen -W "$(cs -config list --porcelain 2>/dev/null | cut -f1)" -- "$cur")) ;;
+                get|set|unset) COMPREPLY=($(compgen -W "$(command cs -config list --porcelain 2>/dev/null | cut -f1)" -- "$cur")) ;;
             esac
         fi
         return

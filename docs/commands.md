@@ -30,7 +30,7 @@ Aliases include `-help`, `-version`, `-ls`, `-diag`, and `-remove`.
 | `cs -statusline caps on\|off\|ask` | Records whether your font displays rounded capsule ends. |
 | `cs -config list\|get\|set\|unset\|reset` | Lists every cs setting with its value, source and when a change applies, reads one, keeps or removes one in `~/.config/cs/config`, or removes every one after asking (`--yes` skips the question). `cs <name> -config ...` uses that session's own file. `list --porcelain` prints one tab-separated record per setting for tools. See [Settings file](configuration.md#settings-file). |
 | `cs -detect-theme` | Reports terminal theme detection. |
-| `cs -shell-init` | Prints a shell function that moves your shell into the folder of the session `cs <name>` opens, before Claude Code starts and after it exits. Load it with `eval "$(command cs -shell-init)"` in `~/.zshrc` or `~/.bashrc`; the installer offers to add that line. |
+| `cs -shell-init` | Prints a shell function that moves your shell into the folder of the session `cs <name>` opens, before Claude Code starts and after it exits. Load it with `eval "$(command cs -shell-init)"` in the startup file your shell reads; `cs -update` in a terminal offers to add that line and shows which file. |
 | `cs -rm <name>...` | Confirms each removal and names user files, including untracked worktree files. |
 | `cs -update [--check\|--force]` | Updates cs after SSH verification of `SHA256SUMS` and the installer's digest. `--check` checks without installing, and `--force` reinstalls the latest release with the same verification. |
 

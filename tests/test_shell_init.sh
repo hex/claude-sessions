@@ -101,7 +101,7 @@ test_shell_init_help_prints_the_eval_line() {
     out=$("$CS_BIN" -shell-init --help 2>&1) || rc=$?
     assert_eq "0" "$rc" "cs -shell-init --help exits 0" || return 1
     assert_eq 'Usage:
-  -shell-init         Print the shell function that moves your shell into the folder of the session cs <name> opens (add eval "$(command cs -shell-init)" to ~/.zshrc or ~/.bashrc)' "$out" "the help line, eval text and all" || return 1
+  -shell-init         Print the shell function that moves your shell into the folder of the session cs <name> opens (cs -update in a terminal offers to add eval "$(command cs -shell-init)" to the startup file your shell reads)' "$out" "the help line, eval text and all" || return 1
 }
 
 test_shell_init_refuses_arguments() {
