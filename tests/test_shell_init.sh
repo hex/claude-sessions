@@ -132,7 +132,9 @@ EOF
 
 # Loads the printed function in <shell> after SETUP_CODE, runs cs <args>
 # from <start> (entered from PREV when set), and prints the launch folder, the
-# folder after, the shell's previous folder and the function's status.
+# folder after, the shell's previous folder and the function's status. The
+# call to cs is parsed when it runs, as a typed one is: zsh -c parses its
+# whole string first, before SETUP_CODE's alias exists.
 _run_function() {  # shell start args...
     local shell="$1" start="$2" stub
     shift 2
@@ -141,7 +143,7 @@ _run_function() {  # shell start args...
 eval "$(command cs -shell-init)" || exit 98
 cd -- "${PREV:-$1}" && cd -- "$1" || exit 99
 shift
-cs "$@" && rc=0 || rc=$?
+eval '"'"'cs "$@"'"'"' && rc=0 || rc=$?
 echo "AFTER=$(pwd -P)"
 echo "OLD=$OLDPWD"
 echo "RC=$rc"'
