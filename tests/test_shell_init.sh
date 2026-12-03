@@ -163,14 +163,15 @@ _run_function() {  # shell start args...
 }
 
 # The same on a terminal, where bare cs opens the picker: only the lines the
-# stub and the script print, without the terminal's carriage returns.
+# stub and the script print, without the terminal's carriage returns or what
+# script(1) writes before the first of them on the same line.
 _run_function_on_a_terminal() {  # shell start
     local shell="$1" start="$2" stub
     stub=$(_cs_stub_dir)
     case "$shell" in
         zsh) PATH="$stub:$PATH" CS_TERM_THEME=light _pty_run zsh -f -c "$FUNCTION_SCRIPT" zsh "$start" ;;
         *) PATH="$stub:$PATH" CS_TERM_THEME=light _pty_run "$shell" --norc --noprofile -c "$FUNCTION_SCRIPT" bash "$start" ;;
-    esac | tr -d '\r' | grep -E '^(LAUNCHED_IN|ARGS|CONFIRMED|AFTER|OLD|RC)='
+    esac | tr -d '\r' | grep -oE '(LAUNCHED_IN|ARGS|CONFIRMED|AFTER|OLD|RC)=.*'
 }
 
 _function_moves_the_shell_in() {  # shell
