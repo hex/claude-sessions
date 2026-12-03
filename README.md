@@ -35,13 +35,13 @@ cs debug-api
 
 One command, from any terminal: `cs <name>` creates the session the first time and resumes it every time after. It needs no project or git repository first. Before it creates a session from a name typed at a terminal, cs lists up to three existing sessions with close names and asks, so a mistyped name does not become a new session.
 
-cs cannot move the shell you type it in, so a pane or tab your terminal opens from that shell starts in the shell's folder, not the session's. To have `cs <name>` move your shell into the session's folder, add this line to `~/.zshrc` or `~/.bashrc`:
+cs cannot move the shell you type it in, so a pane or tab your terminal opens from that shell starts in the shell's folder, not the session's. One line in your shell's startup file makes `cs <name>` move the shell into the session's folder. On a terminal the installer offers to add it: it shows the two lines it adds and the file, `~/.zshrc` (`$ZDOTDIR/.zshrc` when set) or `~/.bashrc`, and records a no in `~/.config/cs/shell-init-declined` so it does not ask again. With no terminal it prints the line. To add it yourself:
 
 ```bash
 eval "$(command cs -shell-init)"
 ```
 
-The function it loads moves the shell before Claude Code starts and again after it exits, which reaches a session that run created. While that first run is still going the shell stays in its old folder, and a pane opened then starts there. A session you choose in the bare `cs` picker moves it the same way. It moves when the arguments name an existing session to open in that terminal, so an open you cancel or cs refuses after that point (the menu of a session already open, `-finish` of a feature that does not exist) still moves it. It does not move for a verb such as `cs <name> -secrets`, for `--remote`, for a name cs refuses, or while `CS_SESSIONS_ROOT` is a relative path. The move is a `cd`, so zsh's `chpwd` hooks run before Claude Code starts.
+The function it loads moves the shell before Claude Code starts and again after it exits, which reaches a session that run created. While that first run is still going the shell stays in its old folder, and a pane opened then starts there. A session you choose in the bare `cs` picker moves it the same way. It moves when the arguments name an existing session to open in that terminal, so an open you cancel or cs refuses after that point (the menu of a session already open, `-finish` of a feature that does not exist) still moves it. It does not move for a verb such as `cs <name> -secrets`, for `--remote`, for a name cs refuses, or while `CS_SESSIONS_ROOT` is a relative path. The move is a `cd`, so zsh's `chpwd` hooks run before Claude Code starts. `cs -uninstall` leaves the line in place and names the file that still has it.
 
 ## First run in 60 seconds
 
