@@ -149,6 +149,10 @@ main() {
             cmd_shell_init "$@"
             return 0
             ;;
+        -pick) # hidden: asked by the function cs -shell-init prints
+            cmd_pick
+            return $?
+            ;;
         -complete) # hidden: shell-completion plumbing, not a user-facing command
             cmd_complete "${2:-}"
             return 0
