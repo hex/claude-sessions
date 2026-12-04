@@ -1873,15 +1873,9 @@ timeout), the same rule the cs mod asks before its own writes:
 What it draws while on:
 
 - Your messages. A message you typed draws a bold `❯` in the you ink at Claude
-  Code's 2-column margin, then your text. A slash command draws its name in
-  that ink and its arguments dim. It is one whose name, spelled exactly,
-  Claude Code listed (`$.command.list()`) when the mod last asked: at the
-  first such row a load draws and again as each main-loop turn starts, which
-  redraws the rows when the list changed. While Claude Code fails to give the
-  list, such a message draws as text, and the list that arrives redraws it. A message whose first word is a
-  slash word it lists no command for, such as `/tmp is full of logs`, another
-  case of a listed name or an alias, draws as text. Off the terminal, as on desktop, your rows
-  keep Claude Code's drawing.
+  Code's 2-column margin, then your text in that ink as one line of plain
+  text, a message that starts with a slash command included. Off the
+  terminal, as on desktop, your rows keep Claude Code's drawing.
 - Claude's replies, at the same margin, with no label. The reply's Markdown
   is Claude Code's drawing (or cs-mermaid's), so diagrams draw whichever mod
   loads first.
@@ -1923,7 +1917,7 @@ included, and the mod reads no other `/config` row.
 While filter chat is off, the prompts you type still draw in the you ink: a
 prompt from the composer draws as filter chat draws your message, a bold `❯`
 in the you ink at the 2-column margin and your text in that ink, a slash
-command's name in the ink and its arguments dim. Every other row keeps Claude
+command's included. Every other row keeps Claude
 Code's drawing: messages from other sessions, helpers and teammates, task
 notifications, hook feedback, a message Claude Code did not stamp, and every
 other source, as do a row that reports itself expanded, every row off the
