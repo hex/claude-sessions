@@ -1607,7 +1607,7 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "f9b877995e8b4177bb66544ac13855b2e854bf9946e58f41dc6f346f87f6bef4  bin/cs"
+    "5103b3da444e51dc62fb8af0994957eb356f17191b30759a325ff1158874b344  bin/cs"
     "3e9c5baa294f0b7c3edb2ce37c8be820c36ac63eb102500738bee064e6f54d36  bin/cs-secrets"
     "978f2d2f748dbf8381ee0bfe83def43a0d0c033fe9dfef1055043b08ee492753  bin/cs-statusline"
     "324691a50519294a125520ee96e279bb02a08b1a4c2e4804cf9347c617521044  bin/cs-subagent-statusline"
@@ -1635,7 +1635,7 @@ CS_PAYLOAD_SHA256=(
     "68c76099cba2c4cff85321b35745bf148df18f6cc538743a31a424d250ef478d  hooks/scope-prompt.sh"
     "9e06eaa16960dff49881234c8a479c2f8d2dd8d672283056e1591c4528e755ab  commands/checkpoint.md"
     "054454213cef99daeec0a56bc2b39496b7044e46795b0fca29be59101941e18a  commands/wrap.md"
-    "4558c4b1036baf2821804c6200c911c15366908ad9a185c79a81cd6f59dd4a0e  skills/store-secret/SKILL.md"
+    "08f416f3d67c183d466d02f3909c79f8cc00da9b9a396d3cafd77c438f33e898  skills/store-secret/SKILL.md"
     "eaf2ade4ce76f74b8d6ab979f536007606e77308a0c33dfedf28d31befd1eaec  skills/prose-hygiene/SKILL.md"
     "5bd65c11e7eebc96df8ada1e8d5db93a9a2bb613077ea8867fb30f80ccb9180f  skills/rotate/SKILL.md"
     "103439e73af5175eaa55293ec22eede314f7223c080e5e46a3bdecfb4ff4c472  skills/finish/SKILL.md"

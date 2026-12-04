@@ -1195,8 +1195,8 @@ EOF
 # before the next heading or sentinel, or the end of the file. Its lines, the
 # trailing blank ones set aside, are compared whole against every wording in
 # CS_OLD (_secrets_section_wordings), both sides first stripped of what cannot
-# change their meaning: carriage returns, trailing spaces and tabs, and runs of
-# blank lines beyond one. An equal section becomes CS_NEW (_emit_secrets_block)
+# change their words: carriage returns, trailing spaces and tabs, and blank
+# lines, so one added after a code fence still matches. An equal section becomes CS_NEW (_emit_secrets_block)
 # with its trailing blank lines back in place, in CRLF when its heading line
 # ends in one, and any other section, one the user edited by a word included,
 # prints as it was. With probe set nothing prints and the exit status says
@@ -1209,15 +1209,13 @@ _SECRETS_SECTION_AWK='
         sub(/[ \t]+$/, "", s)
         return s
     }
-    function norm(text,   parts, c, i, line, out, nout, prevblank) {
+    function norm(text,   parts, c, i, line, out, nout) {
         c = split(text, parts, "\n")
         out = ""
         nout = 0
-        prevblank = 0
         for (i = 1; i <= c; i++) {
             line = bare(parts[i])
-            if (line == "" && prevblank) continue
-            prevblank = (line == "")
+            if (line == "") continue
             out = (nout++ ? out "\n" : "") line
         }
         return out
