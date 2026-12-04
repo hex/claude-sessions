@@ -556,12 +556,37 @@ run_test test_migrate_rewrites_the_older_protocol_wording
 run_test test_migrate_handles_a_crlf_protocol_block
 
 # Every Secure Secrets Handling section cs has written into a CLAUDE.local.md,
-# heading first, oldest last, separated by a line of @@. The by-hand paths they
-# describe store the value and delete the scratch file as two steps, pipe it,
-# or pass it in argv; the current section stores and deletes in one Bash
-# command from a mktemp file outside the session.
+# heading first, oldest last, separated by a line of @@. Each hands a retrieved
+# value to a command in its arguments or says nothing about it, and all but the
+# newest store by a by-hand path that deletes the scratch file as a second step,
+# pipes the value, or passes it in argv; the current section keeps a retrieved
+# value out of arguments and stores and deletes in one Bash command from a
+# mktemp file outside the session.
 _secrets_section_vintages() {
     cat << 'EOF'
+## Secure Secrets Handling
+
+Secrets live in the cs session store, never in a project file. `cs -secrets set`
+and the `store-secret` skill read the value on **stdin** via a file redirect —
+never `echo`/`printf` a secret into a pipe or a Bash heredoc, either of which
+puts the plaintext in the Bash command itself.
+
+Consume a secret inline — `some-command --token "$(cs -secrets get API_KEY)"` —
+so it stays out of the tool result and the transcript. A retrieved value is read
+by a command, never printed, echoed, piped, or written to a file (that includes
+`cs -secrets export` output). `cs -secrets --help` lists the rest of the verbs.
+
+**When you find a credential already in the workspace**, invoke the
+`store-secret` skill — it carries the full procedure. Replace the literal with
+the reference the file wants — `${API_KEY}` in a config, `$(cs -secrets get
+API_KEY)` in a shell script. Doing it by hand instead, the safe path is exactly
+this: create a fresh scratch file OUTSIDE the session directory with
+`mktemp "${TMPDIR:-/tmp}/cs-secret.XXXXXX"` (any Write inside the session
+directory is snapshotted into the autosave ref and survives `rm`), write the
+value to the path it printed with the **Write** tool, then store it and
+delete the scratch file in ONE Bash command, which keeps the store's exit
+status: `f='<that path>'; cs -secrets set NAME < "$f"; rc=$?; rm -f "$f"; exit $rc`.
+@@
 ## Secure Secrets Handling
 
 Secrets live in the cs session store, never in a project file. `cs -secrets set`
@@ -796,6 +821,7 @@ test_migrate_rewrites_every_secrets_section_cs_wrote() {
     fresh="$CS_SESSIONS_ROOT/freshsecrets/CLAUDE.local.md"
     want=$(_secrets_section_of "$fresh")
     assert_output_contains "$want" 'rc=\$?; rm -f "\$f"; exit \$rc' "the fresh section stores and deletes in one command" || return 1
+    assert_output_not_contains "$want" 'token "\$(cs -secrets get' "the fresh section keeps a retrieved value out of arguments" || return 1
     total=$(_secrets_section_vintages | grep -c '^@@$')
     total=$((total + 1))
     n=1

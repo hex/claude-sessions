@@ -363,6 +363,33 @@ test_new_session_secret_retrieval_is_transcript_safe() {
         "retrieval guidance must show the inline-substitution safe form" || return 1
 }
 
+# A command's arguments are its command line, which `ps` shows to every process
+# of the same user while it runs and endpoint security software logs. The
+# retrieval guidance hands the value over on stdin, a file descriptor or the
+# environment, and never as `--token "$(cs -secrets get ...)"`, a shell
+# script's reference included. It says that piping cs's own output is allowed,
+# or the ban on piping a secret above reads as forbidding the first form.
+test_new_session_secret_retrieval_keeps_the_value_out_of_arguments() {
+    "$CS_BIN" test-session <<< "" >/dev/null 2>&1 || true
+    local claude_md="$CS_SESSIONS_ROOT/test-session/CLAUDE.local.md"
+
+    assert_file_exists "$claude_md" "session CLAUDE.local.md should exist" || return 1
+    # The patterns start after the dashes: grep would read a leading -- as an
+    # option, fail, and let the not-contains assertion pass on any file.
+    assert_file_not_contains "$claude_md" 'token "\$(cs -secrets get' \
+        "the guidance must not put a retrieved value in an argument" || return 1
+    assert_file_not_contains "$claude_md" 'API_KEY)` in a shell script' \
+        "a shell script's reference must not put the value in an argument either" || return 1
+    assert_file_contains "$claude_md" 'cs -secrets get API_KEY | some-command --token-stdin' \
+        "stdin is the first form" || return 1
+    assert_file_contains "$claude_md" 'some-command --token-file <(cs -secrets get API_KEY)' \
+        "a file descriptor is the second" || return 1
+    assert_file_contains "$claude_md" 'API_KEY="\$(cs -secrets get API_KEY)" some-command' \
+        "an environment variable is the third" || return 1
+    assert_file_contains "$claude_md" "is not the pipe ruled out above" \
+        "piping cs's output must be named as allowed" || return 1
+}
+
 # Detecting a secret and hand-rolling the store (the snippet is right there)
 # leaves the plaintext scratch file on disk unless the guidance mandates its
 # removal — the very leak the section exists to prevent.
@@ -408,6 +435,7 @@ run_test test_phase9_idempotent_when_already_on_note
 run_test test_note_single_source_of_truth_in_bin_cs
 run_test test_note_has_no_behavioral_instruction
 run_test test_new_session_secret_retrieval_is_transcript_safe
+run_test test_new_session_secret_retrieval_keeps_the_value_out_of_arguments
 run_test test_new_session_secret_detection_mandates_scratch_cleanup
 run_test test_memory_note_renders_under_heading
 
