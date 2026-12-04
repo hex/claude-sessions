@@ -2172,6 +2172,52 @@ _run_delivery_mode() {  # id
         }' || true
 }
 
+# How many of the commits <trailers> holds, one record each as _run_facts
+# reads them (a record separator, then the values of the commit's Task
+# trailers, one a line), carry a Task trailer whose value is <id>, matched
+# whole; with no id, how many carry none.
+_run_commits_tagged() {  # trailers, id
+    printf '%s' "$1" | CS_RUN_ID="$2" LC_ALL=C awk 'BEGIN { RS = "\036" }
+        NR > 1 {
+            n = split($0, v, "\n"); any = 0; hit = 0
+            for (i = 1; i <= n; i++) {
+                s = v[i]; gsub(/^[ \t]+|[ \t]+$/, "", s)
+                if (s == "") continue
+                any = 1
+                if (s == ENVIRON["CS_RUN_ID"]) hit = 1
+            }
+            if (ENVIRON["CS_RUN_ID"] == "" ? !any : hit) c++
+        }
+        END { print c + 0 }'
+}
+
+# What the item <id> delivered, for its facts line: its commits, and for a
+# page mode whether notes/deliver/ holds its page, <id>.md or <id>.html. A
+# link at the page's name, or a folder there that leads out of the session,
+# is not followed: the model writes notes/, and a link would have cs look
+# outside it.
+_run_delivered() {  # id, mode, trailers
+    local page="" f
+    case "$2" in
+        analysis|options)
+            page=", no deliver file"
+            for f in "$RUN_NOTES/deliver/$1.md" "$RUN_NOTES/deliver/$1.html"; do
+                if [ -L "$f" ]; then
+                    page=", deliver/${f##*/} is a link, which cs did not follow"
+                    break
+                elif _run_leads_out "$f"; then
+                    page=", $RUN_NOTES/deliver leads out of the session, so cs did not look"
+                    break
+                elif [ -f "$f" ]; then
+                    page=", deliver/${f##*/} present"
+                    break
+                fi
+            done ;;
+        *) ;;
+    esac
+    printf '%s commit(s)%s' "$(_run_commits_tagged "$3" "$1")" "$page"
+}
+
 # How to deliver the item of <text>, after a blank line, while a run is
 # going; nothing outside a run, or for an item its brief gives no mode. A
 # mode the spawn would refuse says nothing either.
@@ -2197,7 +2243,7 @@ _run_delivery_says() {  # item text
 # never handed out would read as not reached. A base task done at a parked
 # end reads done, not verified, as nothing verified the run's work.
 _run_facts() {  # outcome, why
-    local start head kind secs text n=0 result sha rc why verdict="" task id state tasks
+    local start head kind secs text n=0 result sha rc why verdict="" task id state tasks trailers="" mode
     _run_round_load
     start=$(tr -d '[:space:]' < "$RUN_DIR/start-sha" 2>/dev/null || true)
     head=$(git -C "$SESSION_DIR" rev-parse -q --verify HEAD 2>/dev/null || true)
@@ -2207,9 +2253,13 @@ _run_facts() {  # outcome, why
         "$(git -C "$SESSION_DIR" rev-parse --abbrev-ref HEAD 2>/dev/null || printf 'no branch')" "${head:-no HEAD}" "${start:-the start}"
     if [ -n "$start" ] && [ -n "$head" ] && [ -n "$(git -C "$SESSION_DIR" rev-list "$start..$head" 2>/dev/null)" ]; then
         git -C "$SESSION_DIR" log --format='- %h %s' "$start..$head" 2>/dev/null || true
+        trailers=$(git -C "$SESSION_DIR" log --format='%x1e%(trailers:key=Task,valueonly)' "$start..$head" 2>/dev/null) || trailers=""
     else
         printf -- '- none\n'
     fi
+    printf '\nCommits with no Task trailer: %s.\n' "$(_run_commits_tagged "$trailers" "")"
+    mode=$(_run_delivery_mode goal)
+    printf '\n## Goal\n\n- goal (%s): %s\n' "${mode:-mode not recorded}" "$(_run_delivered goal "$mode" "$trailers")"
     printf '\n## Done when\n\n'
     while IFS=$'\037' read -r kind secs text; do
         [ -n "$kind" ] || continue
@@ -2259,8 +2309,7 @@ EOF
     [ -n "$tasks" ] || printf -- '- none\n'
     while IFS= read -r task; do
         [ -n "$task" ] || continue
-        id="${task%%:*}"
-        [ "$id" != "$task" ] || id="$task"
+        id=$(_run_task_id "$task")
         state=$(CS_RUN_TASK="$task" awk -F'\t' 'substr($0, length($1) + 2) == ENVIRON["CS_RUN_TASK"] { s = $1 } END { print s }' "$RUN_DIR/items" 2>/dev/null || true)
         if [ -n "$QREFUSED" ]; then
             [ -n "$state" ] || state="not read"
@@ -2268,7 +2317,8 @@ EOF
             [ -n "$state" ] || ! grep -qxF -- "$task" "$QUEUE"/* 2>/dev/null || state=left
         fi
         [ "$state" != "done" ] || [ "$1" = "done" ] || state="done, not verified"
-        printf -- '- %s: %s\n' "$id" "${state:-not reached}"
+        mode=$(_run_delivery_mode "$id")
+        printf -- '- %s (%s): %s, %s\n' "$id" "${mode:-mode not recorded}" "${state:-not reached}" "$(_run_delivered "$id" "$mode" "$trailers")"
     done <<EOF
 $tasks
 EOF
