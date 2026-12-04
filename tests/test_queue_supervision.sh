@@ -3798,10 +3798,12 @@ _un_delivery_lines() {  # Stop output
 # Each item a run hands out, and hands back unfinished, says how to deliver
 # it, from the brief's ## Delivery: a ## Tasks item by its id, the text
 # before its first colon matched whole (4 is not 40), and any other item,
-# the goal and a failed round's gap alike, as the goal. A brief with no
-# ## Delivery, as a run going when cs was updated has, says nothing of it.
+# the goal and a failed round's gap alike, as the goal. The wake of a
+# rotation whose /clear never came hands the item back the same way. A
+# brief with no ## Delivery, as a run going when cs was updated has, says
+# nothing of it.
 test_run_hands_each_item_out_with_its_delivery() {
-    local q notes out
+    local q notes out err rc
     _un_session "dm"
     q="$CLAUDE_SESSION_META_DIR/local"
     notes="$q/unattended/notes"
@@ -3824,6 +3826,24 @@ test_run_hands_each_item_out_with_its_delivery() {
     assert_eq "the README does not say hello" "$(_un_current)" "fixture: the item no task holds is current" || return 1
     assert_eq "Deliver it as options: lay out two to four alternatives in $notes/deliver/goal.md (Markdown, or HTML that loads nothing from the network), each with what it looks like, recommend one, and apply none of them." \
         "$(_un_delivery_lines "$out")" "an item no task holds is delivered as the goal" || return 1
+
+    _un_session "dw"
+    q="$CLAUDE_SESSION_META_DIR/local"
+    notes="$q/unattended/notes"
+    _un_delivery_brief branch analysis branch
+    _arm_queue "Work the goal in .cs/brief.md until every item under its ## Done when holds." "4: ask the team" "40: build it"
+    _un_stop >/dev/null || return 1
+    _un_stop "cs-task-done" >/dev/null || return 1
+    assert_eq "4: ask the team" "$(_un_current)" "fixture: task 4 is current" || return 1
+    printf '%s\n%s\n0\n' "$UN_ID" "abcd1234" > "$q/rotation"
+    mkdir -p "$q/wake"
+    : > "$q/wake/rotation-abcd1234"
+    rc=0
+    err=$(_rot_wake "$UN_ID" rotation-abcd1234) || rc=$?
+    assert_eq "2" "$rc" "fixture: the rotation's deadline wakes the run" || return 1
+    assert_eq "Deliver it as analysis: write what you found and what you recommend to $notes/deliver/4.md, and change no code." \
+        "$(printf '%s\n' "$err" | { grep '^Deliver it as ' || [ $? -eq 1 ]; })" "the wake hands task 4 back as analysis" || return 1
+    assert_eq "" "$(printf '%s\n' "$err" | { grep 'command not found' || [ $? -eq 1 ]; })" "the wake runs no command it lacks" || return 1
 
     _un_session "dn"
     _un_brief '- the README says hello'
