@@ -200,6 +200,11 @@ export CS_NARRATIVE_PROMPT_DISABLE="1"
 # hooks.md). CS_SCOPE_DISABLE silences them too.
 export CS_HISTORY_PROMPT_DISABLE="1"
 
+# Opt a session out of the search mirror: the hits from the session's earlier
+# conversations that session-history-mirror.sh adds when Claude searches the
+# session's notes with Grep, rg or grep (see hooks.md).
+export CS_HISTORY_MIRROR_DISABLE="1"
+
 # Opt a session out of prompt rewriting (ctrl+g in the composer; see hooks.md).
 # Separate from CS_CLARIFY_DISABLE: the questions and the rewriter are
 # independent. When set, cs leaves your $EDITOR alone entirely.

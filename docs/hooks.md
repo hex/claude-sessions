@@ -7,7 +7,7 @@ The installer configures Claude Code hooks that enable session management featur
 | Skill | Behavior |
 |-------|----------|
 | [`prose-hygiene`](../skills/prose-hygiene/SKILL.md) | Judges a draft with a scoring rubric and reports its score. The caller controls revision and repeated scoring. |
-| [`session-history`](../skills/session-history/SKILL.md) | Searches the session's earlier conversations when a question needs a fact that no memory file, narrative, handoff or commit holds. `scripts/search.sh search <regex>` refreshes a text index of every transcript in the session's transcript folder, then prints at most 40 hits, newest conversation first, each with up to 300 characters either side of the match; `scripts/search.sh show <id> <timestamp>` prints the messages around one hit whole. The index keeps a conversation after Claude Code deletes its transcript ([layout](session-layout.md#machine-local-files-cslocal-gitignored)). scope-prompt.sh runs the same search unasked for the words of each prompt ([Past conversations](#scope-promptsh-userpromptsubmit)). |
+| [`session-history`](../skills/session-history/SKILL.md) | Searches the session's earlier conversations when a question needs a fact that no memory file, narrative, handoff or commit holds. `scripts/search.sh search <regex>` refreshes a text index of every transcript in the session's transcript folder, then prints at most 40 hits, newest conversation first, each with up to 300 characters either side of the match; `scripts/search.sh show <id> <timestamp>` prints the messages around one hit whole. The index keeps a conversation after Claude Code deletes its transcript ([layout](session-layout.md#machine-local-files-cslocal-gitignored)). Two hooks run the same search unasked: scope-prompt.sh for the words of each prompt ([Past conversations](#scope-promptsh-userpromptsubmit)) and [session-history-mirror.sh](#session-history-mirrorsh-posttooluse-on-grepbash) for each search of the notes. |
 | [`/write-as-me`](../skills/write-as-me/SKILL.md) | Drafts in your voice using a writing profile. Its corpus contains typed transcript messages and supplementary writing from `.voice/sources/*.md`, included on each build. It leaves out side-agent notes, side checks, tagged pastes and prompts from test sessions, and `scripts/corpus-check.sh` counts any a built corpus still holds. A long PR description or issue reply comes as two or three lines, with the full text folded under a `Full description` summary that GitHub shows collapsed. |
 
 ## How a hook finds its session (`cs-resolve.sh`)
@@ -314,6 +314,10 @@ Runs after any file modification (Write or Edit), providing crash recovery for a
 - For narrative file edits, also logs the latest heading/bullet to `session.log` (behind `.cs/private/` in an encrypted session, and nowhere while its vault is locked)
 - On a Mac whose `git` is `/usr/bin/git`, runs the git that `xcrun -f git` names directly, as session-start.sh does (about 90 ms off a snapshot); a filter git runs then gets none of the four variables the stub sets
 - Runs in background to avoid blocking the session
+
+## session-history-mirror.sh (PostToolUse on Grep/Bash)
+
+When Claude searches the session's notes, the hook runs the same pattern over the session's earlier conversations and adds the hits, at most five, each cut to the text around its match, as context under a `## Past conversations matching the same pattern (auto-searched)` heading. A search of the notes is a Grep call whose `path` is `.cs`, lies under it, or is not given, or a Bash command that runs `rg` or `grep` with one argument after the pattern that is `.cs` or lies under it. The hook reads the command as text and never runs it: words split on blanks with `'...'` and `"..."` quoting, only the part before a first `|`, and the pattern is the first word after the options or the value of one `-e` or `--regexp`. The hook leaves alone a command it cannot read for sure: a `$`, backtick or backslash outside single quotes, `;`, `&`, a redirection, parentheses, `#`, a glob, brace or `~` at or before the pattern, a second `-e` or a pattern file. The pattern keeps its meaning: `-F` takes it literally, and grep's basic regular expression takes `+ ? | { } ( )` as plain characters (the hook skips one with a backslash). The search ignores case, leaves out the conversation asking, and gives up silently after 2 seconds. No hit, no context. The work is the session-history skill's `scripts/hook.sh tool`, which also runs on its own (PostToolUse input on stdin, the hook's output on stdout); this hook drops every other tool call before starting it. Registered synchronously: an async hook's output never reaches the model. It never blocks or fails the tool. Opt out with `export CS_HISTORY_MIRROR_DISABLE=1`.
 
 ## stop-blocks.sh (Stop, FileChanged, CwdChanged)
 
@@ -1940,7 +1944,8 @@ The hooks are configured in `~/.claude/settings.json`:
       { "hooks": [{ "type": "command", "command": "~/.claude/hooks/cs/session-start.sh", "timeout": 30 }] }
     ],
     "PostToolUse": [
-      { "matcher": "Write|Edit", "hooks": [{ "type": "command", "command": "~/.claude/hooks/cs/autosave-commits.sh", "timeout": 10, "async": true }] }
+      { "matcher": "Write|Edit", "hooks": [{ "type": "command", "command": "~/.claude/hooks/cs/autosave-commits.sh", "timeout": 10, "async": true }] },
+      { "matcher": "Grep|Bash", "hooks": [{ "type": "command", "command": "~/.claude/hooks/cs/session-history-mirror.sh", "timeout": 10 }] }
     ],
     "Stop": [
       { "hooks": [{ "type": "command", "command": "~/.claude/hooks/cs/stop-blocks.sh", "timeout": 30 }] },

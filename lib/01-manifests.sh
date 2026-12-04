@@ -40,6 +40,7 @@ CS_HOOKS=(
     tool-failure-logger.sh
     session-auto-approve.sh
     scope-prompt.sh
+    session-history-mirror.sh
 )
 
 # Files under hooks/ that the hooks source, or that cs points other tools at,

@@ -79,6 +79,7 @@ CS_HOOKS=(
     tool-failure-logger.sh
     session-auto-approve.sh
     scope-prompt.sh
+    session-history-mirror.sh
 )
 
 # Files under hooks/ that the hooks source, or that cs points other tools at,
@@ -15891,6 +15892,7 @@ _doctor_check_hook_authority() {
     _doctor_authority_row "objective"     "scope-prompt"       'CS_OBJECTIVE_CAPTURE_DISABLE=1' "${CS_OBJECTIVE_CAPTURE_DISABLE:-}" CS_OBJECTIVE_CAPTURE_DISABLE
     _doctor_authority_row "narrative line" "scope-prompt"      'CS_NARRATIVE_PROMPT_DISABLE=1'  "${CS_NARRATIVE_PROMPT_DISABLE:-}" CS_NARRATIVE_PROMPT_DISABLE
     _doctor_authority_row "past conversations" "scope-prompt"  'CS_HISTORY_PROMPT_DISABLE=1'    "${CS_HISTORY_PROMPT_DISABLE:-}"
+    _doctor_authority_row "search mirror" "session-history-mirror" 'CS_HISTORY_MIRROR_DISABLE=1' "${CS_HISTORY_MIRROR_DISABLE:-}"
     _doctor_authority_row "rewrite"       "prompt-rewriter"    'CS_REWRITE_DISABLE=1'           "${CS_REWRITE_DISABLE:-}" CS_REWRITE_DISABLE
     _doctor_authority_row "narrative"     "stop-notices"       '.cs/local/disabled'             ""
     _doctor_authority_row "council nudge" "stop-notices"       '.cs/local/disabled or uninstall the plugin' ""

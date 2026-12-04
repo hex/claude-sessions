@@ -2293,6 +2293,7 @@ test_doctor_lists_every_context_injecting_hook_with_its_switch() {
     assert_output_contains "$output" "CS_DATE_REMINDER_DISABLE" "Should name the date reminder off-switch" || return 1
     assert_output_contains "$output" "CS_REWRITE_DISABLE" "Should name the rewriter off-switch" || return 1
     assert_output_contains "$output" "CS_HISTORY_PROMPT_DISABLE" "Should name the past-conversations off-switch" || return 1
+    assert_output_contains "$output" "CS_HISTORY_MIRROR_DISABLE" "Should name the search mirror's off-switch" || return 1
     assert_output_contains "$output" ".cs/local/disabled" "Should name the hooks' off-switch" || return 1
     # The four turn-end notices ride stop-notices.sh; each row names it.
     local label row hook
