@@ -4,6 +4,14 @@ All notable changes to cs are documented here. Release notes are also available 
 
 <!-- New entries group changes under Keep-a-Changelog headings (Added / Changed / Removed / Fixes / Docs), or Features / Performance where those fit the release. -->
 
+## Unreleased
+
+### Fixes
+- The secrets section of a session's `CLAUDE.local.md` no longer tells Claude to pass a secret as `--token "$(cs -secrets get API_KEY)"`. That put the value in the command's arguments, which `ps` shows to every user on the machine and endpoint security software can log. The section now ranks three ways to hand a retrieved value to a command: on stdin (`cs -secrets get API_KEY | some-command --token-stdin`), through a file descriptor (`--token-file <(cs -secrets get API_KEY)`), then in an environment variable the tool reads. Only a tool that takes the value no other way gets it as an argument. The next open rewrites the section in an existing session, unless you edited it.
+
+### Docs
+- docs/secrets.md says how to pass a secret to a command, in the same order.
+
 ## 2026.12.2
 
 ### Features

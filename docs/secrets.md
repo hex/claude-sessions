@@ -90,6 +90,16 @@ cs-secrets refuses a word starting with `--` that is none of its options, such a
 
 `set`, `rm`, `purge` and the stores `import-file`, `migrate` and `migrate-backend` make hold one lock per session while they write, `<sessions root>/.secrets-lock.<session>`. It lives in the sessions root so that a Keychain write never creates `~/.cs-secrets`. A write that cannot take it within `CS_SECRETS_LOCK_TIMEOUT` seconds fails and names the file. On Ctrl-C or `kill`, the command lets the `security` or `openssl` call in flight finish before it releases the lock and exits, so the Keychain may already hold the value when the command exits with an error.
 
+### Passing a secret to a command
+
+`cs -secrets get` prints the value. Hand it to the command that needs it without putting it in that command's arguments: a process's arguments are its command line, which `ps` shows to every user on the machine while it runs and endpoint security software may log. In order of preference:
+
+1. On stdin, when the tool reads it there: `cs -secrets get API_KEY | gh auth login --with-token`, or `docker login --password-stdin` the same way.
+2. Through a file descriptor, when the tool reads the value from a file: `some-command --token-file <(cs -secrets get API_KEY)`. The command line holds only a `/dev/fd` path.
+3. In an environment variable the tool reads: `API_KEY="$(cs -secrets get API_KEY)" some-command`. The value stays off the command line, though processes running as your own user can read the environment and security software may record it.
+
+Pass the value as an argument only to a tool that takes it no other way. The secrets section of a session's `CLAUDE.local.md` gives Claude the same order.
+
 ### Renaming a session
 
 cs-secrets keys every store by the session's name: the Keychain entries `cs:<session>:<name>`, the encrypted store `~/.cs-secrets/<session>.enc`, and the age pins and digest record under `~/.cs-secrets/sessions/<session>/`. The picker's rename moves them with the session by running `rename` after it moves the directory. If `rename` refuses, fails, or gets a Ctrl-C or `kill`, it first puts back every value it moved, and the picker moves the directory and any staged spawn files back: the session keeps its old name and every secret reads under it. If `rename` cannot put a value back, or `kill -9` ends it, it keeps its marker; the session then keeps the new name and the picker shows ``Rename incomplete: run `cs -secrets --session <old> rename <new>` ``; that command finishes the move.
