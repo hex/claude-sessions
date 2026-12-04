@@ -1180,8 +1180,8 @@ test_migrate_rewrites_a_crlf_secrets_section_in_crlf() {
     assert_file_contains "$dir/CLAUDE.local.md" "USER-KEEP above the section" "the block before stays" || return 1
 }
 
-# The rewritten section takes CRLF only when every line of the file ends in
-# CR. A file with CRLF on its heading line alone, or on any lines short of all,
+# The rewritten section takes CRLF only when the file is CRLF throughout (its
+# last line may have no ending). A file with CRLF on its heading line alone
 # gets the section in LF, so the rewrite adds no CR to a file that is not CRLF.
 test_migrate_rewrites_a_secrets_section_in_lf_when_the_file_is_not_all_crlf() {
     local dir want
