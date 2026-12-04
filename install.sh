@@ -226,6 +226,7 @@ CS_SKILLS=(
     feature
     unattended
     write-as-me
+    session-history
 )
 
 # Skills retired or renamed in past versions but possibly still installed from
@@ -275,6 +276,7 @@ CS_SKILL_FILES=(
     write-as-me/scripts/build-corpus.sh
     write-as-me/scripts/corpus-check.sh
     finish/scripts/finish.sh
+    session-history/scripts/search.sh
 )
 
 # Mod directories under mods/ the installer keeps out: experimental, their
@@ -1607,7 +1609,7 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "e84acdcec7cd2864a860eaeecb63fd6e6eb9063b118c0cea85970d540fe57fe7  bin/cs"
+    "43d4471c1cb97e2feb5a5c64e24029e8b957ab4d56467f29a6a191375e24d5f8  bin/cs"
     "b32d0e75fbb6f077e4a90ae157f973bedb90f74ce587a35065f00b65ed95743f  bin/cs-secrets"
     "978f2d2f748dbf8381ee0bfe83def43a0d0c033fe9dfef1055043b08ee492753  bin/cs-statusline"
     "324691a50519294a125520ee96e279bb02a08b1a4c2e4804cf9347c617521044  bin/cs-subagent-statusline"
@@ -1642,9 +1644,11 @@ CS_PAYLOAD_SHA256=(
     "938985c6dbc9166170d1e0d7e632cd3c4a4089d5cdd5b2cf5f0702600f29110f  skills/feature/SKILL.md"
     "9264d780f4c2f5f2a3b2e218a1975c522c60bb180d672bf381a9a14eda308e5a  skills/unattended/SKILL.md"
     "470bbdd41fe312195f002bd68ef833b299c0bc2eae8ccb9f6891bfaac07c58c9  skills/write-as-me/SKILL.md"
+    "e91d630b9293f9fcd2b76f7aaf65e41cd08253d76bce7ea2b839ccacec14fba5  skills/session-history/SKILL.md"
     "a8abe8e196ab085c28a30db08b3a52781d14c14ed1134cea5464a75ef03486b6  skills/write-as-me/scripts/build-corpus.sh"
     "a8a14c22510b49f89557b401730875996064682af719a85322215b61d046b054  skills/write-as-me/scripts/corpus-check.sh"
     "1eaad7ffaff943e06f5457c37298ad8ecf49ecde58a09ee39ad9793febd051cb  skills/finish/scripts/finish.sh"
+    "6ea8a6c713c4a6465e956ad991db28f8628164f093018f9130da67178f684886  skills/session-history/scripts/search.sh"
     "a999b85473187e2d79fa94f8e3f5532a4510939114032f692e2e9003a155f40b  mods/cs/.claude-plugin/plugin.json"
     "529fd7aa9b22d012870c0a106899b65f6a37eac022c7ffb77898042038e03167  mods/cs/hooks/hooks.json"
     "3e1a556e756c0fdc07b9d0caf6944d5f09403f313a79ee75a852c0790cec438a  mods/cs/hooks/register.tsx"

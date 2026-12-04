@@ -98,6 +98,7 @@ CS_SKILLS=(
     feature
     unattended
     write-as-me
+    session-history
 )
 
 # Skills retired or renamed in past versions but possibly still installed from
@@ -147,6 +148,7 @@ CS_SKILL_FILES=(
     write-as-me/scripts/build-corpus.sh
     write-as-me/scripts/corpus-check.sh
     finish/scripts/finish.sh
+    session-history/scripts/search.sh
 )
 
 # Mod directories under mods/ the installer keeps out: experimental, their

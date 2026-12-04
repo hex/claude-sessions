@@ -7,6 +7,7 @@ The installer configures Claude Code hooks that enable session management featur
 | Skill | Behavior |
 |-------|----------|
 | [`prose-hygiene`](../skills/prose-hygiene/SKILL.md) | Judges a draft with a scoring rubric and reports its score. The caller controls revision and repeated scoring. |
+| [`session-history`](../skills/session-history/SKILL.md) | Searches the session's earlier conversations when a question needs a fact that no memory file, narrative, handoff or commit holds. `scripts/search.sh search <regex>` refreshes a text index of every transcript in the session's transcript folder, then prints at most 40 hits, newest conversation first, each with up to 300 characters either side of the match; `scripts/search.sh show <id> <timestamp>` prints the messages around one hit whole. The index keeps a conversation after Claude Code deletes its transcript ([layout](session-layout.md#machine-local-files-cslocal-gitignored)). |
 | [`/write-as-me`](../skills/write-as-me/SKILL.md) | Drafts in your voice using a writing profile. Its corpus contains typed transcript messages and supplementary writing from `.voice/sources/*.md`, included on each build. It leaves out side-agent notes, side checks, tagged pastes and prompts from test sessions, and `scripts/corpus-check.sh` counts any a built corpus still holds. A long PR description or issue reply comes as two or three lines, with the full text folded under a `Full description` summary that GitHub shows collapsed. |
 
 ## How a hook finds its session (`cs-resolve.sh`)
