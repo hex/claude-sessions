@@ -4,15 +4,18 @@ All notable changes to cs are documented here. Release notes are also available 
 
 <!-- New entries group changes under Keep-a-Changelog headings (Added / Changed / Removed / Fixes / Docs), or Features / Performance where those fit the release. -->
 
-## Unreleased
+## 2026.12.2
 
-### Added
-- `cs -shell-init` prints a shell function that moves your shell into the session's folder when `cs <name>` opens it, before Claude Code starts and again after it exits. A pane or tab your terminal opens from that shell then starts in the session's folder. Load it with `eval "$(command cs -shell-init)"` in the startup file your shell reads; on a terminal, with cs on `PATH`, the installer offers to add it, showing the two lines and the file (`.zshrc` in `$ZDOTDIR` as zsh sets it; `~/.bashrc`, or on macOS the login file bash reads unless it sources `~/.bashrc`), and records a no in `~/.config/cs/shell-init-declined`; otherwise it prints the line. `cs -uninstall` names a startup file that still runs it. A session chosen in the bare `cs` picker moves it too. A verb such as `cs <name> -secrets`, `--remote`, a name cs refuses and a relative `CS_SESSIONS_ROOT` do not move the shell. Tab completion calls the cs program, not the function.
+### Features
+- `cs -shell-init` prints a shell function that moves your shell into the session's folder when `cs <name>` opens it, before Claude Code starts and again after it exits. A pane or tab your terminal opens from that shell then starts in the session's folder. Load it with `eval "$(command cs -shell-init)"` in the startup file your shell reads; on a terminal, with cs on `PATH`, the installer offers to add it, showing the two lines and the file (`.zshrc` in `$ZDOTDIR` as zsh sets it; `~/.bashrc`, or on macOS the login file bash reads unless it sources `~/.bashrc`), and records a no in `~/.config/cs/shell-init-declined`; otherwise it prints the line. `cs -uninstall` names a startup file that still runs it and removes the record of a no. A session chosen in the bare `cs` picker moves it too. A verb such as `cs <name> -secrets`, `--remote`, a name cs refuses and a relative `CS_SESSIONS_ROOT` do not move the shell. Tab completion calls the cs program, not the function.
 
 ### Changed
 - Enter at `Create <name>?  [Y/n]` creates the session. On a launch that asked the update offer, the keys read `[y/n]` and an empty line still shows the question again, so the Enter after the offer's one-key answer creates nothing.
 - cs draws the question `cs <name>` asks before it creates a session like the menu it shows for a session that is already open: a coral `✳` header naming the missing session, the closest existing sessions under a dim label, and `Create <name>?  [Y/n] ›` with a gold caret. The line a declined name prints is dim and indented.
 - The `open image` link under each picture the cs-images mod draws is now a blue `▣ open image` button. Pressing it opens the file in its default app, any time and in any terminal, where the link needed Cmd-click in iTerm2. A picture also sits one line below the text above it.
+
+### Docs
+- A new spinner tip says how to have `cs <name>` move your shell, and the picture-width tip names the `open image` button.
 
 ## 2026.12.1
 
