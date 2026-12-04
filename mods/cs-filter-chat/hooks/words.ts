@@ -10,10 +10,6 @@ export const marks = { dot: '·' } as const
 export const logs = {
   unread: (path: string, reason: string) => `could not read ${path}: ${reason}`,
   filterChatOff: (refusal: string) => `filter chat is off in this session: ${refusal}`,
-  settingsExited: (code: number, stderr: string) => `cs -config list exited ${code}: ${JSON.stringify(stderr)}`,
-  settingsUnreadable: (record: string) => `cs -config list printed a record cs-filter-chat cannot read: ${JSON.stringify(record)}`,
-  settingsUnrun: (reason: string) => `cs -config list did not run: ${reason}`,
-  promptInkUnread: (reason: string) => `CS_PROMPT_INK_DISABLE unread from the environment: ${reason}`,
   promptInkNotRead: (reason: string) => `CS_PROMPT_INK_DISABLE not read again: ${reason}`,
 } as const
 export const replies = {

@@ -132,9 +132,9 @@ function registerFilterChat(on: On, ink: Inks) {
 
   // A main-loop turn reads the prompt ink's setting again, so a change in /cs
   // applies by the next prompt; a read that moves it redraws (prompt-ink.ts).
-  // Not awaited: the turn does not wait for cs.
+  // Not awaited: the turn does not wait for the files.
   on('turn.start', async ($, e, next) => {
-    if (e.agentId === undefined) void readPromptInk(promptInk, $).catch(error => $.ui.log(logs.promptInkNotRead(error instanceof Error ? error.message : String(error)), { to: 'debug' }))
+    if (e.agentId === undefined) void readPromptInk(promptInk, load, $).catch(error => $.ui.log(logs.promptInkNotRead(error instanceof Error ? error.message : String(error)), { to: 'debug' }))
     return next(e)
   })
 
@@ -253,7 +253,7 @@ async function site<C extends Hooked>($: $, e: RenderInput<C>, next: (e: RenderI
     if ('isExpanded' in e.props && e.props.isExpanded) return await engine()
     const on = load.on ?? await filterChatRecord(load, $)
     const painter: Painter<C> | undefined = on ? paint
-      : whileOff !== undefined && (promptInk.on ?? await promptInkRecord(promptInk, $)) ? whileOff
+      : whileOff !== undefined && (promptInk.on ?? await promptInkRecord(promptInk, load, $)) ? whileOff
       : undefined
     if (painter === undefined) return await engine()
     const pen: Pen = { el: $.ui.resolve(e), ink, pad: e.surface === 'terminal' ? 2 : 0 }

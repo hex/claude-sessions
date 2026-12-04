@@ -871,7 +871,6 @@ test_build_copies_the_mod_settings_reader_into_each_mod_that_imports_it() {
     importers=$(cd "$REPO/mods" && grep -l "from './cs-config'" -- */hooks/*.ts */hooks/*.tsx | cut -d/ -f1 | sort -u)
     copies=$(cd "$REPO/mods" && printf '%s\n' */hooks/cs-config.ts | cut -d/ -f1 | sort)
     assert_eq "cs
-cs-filter-chat
 cs-images" "$importers" "the mods that read a cs setting" || return 1
     assert_eq "$importers" "$copies" "each importing mod, and no other, carries hooks/cs-config.ts" || return 1
     for mod in $copies; do

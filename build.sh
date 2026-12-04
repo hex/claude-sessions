@@ -253,7 +253,7 @@ fi
 # lib/mod-config.ts under one generated line. Built before install.sh, whose
 # sha256 table covers the mods' files. CI's build-sync job diffs the copies.
 MOD_CONFIG_SRC="$LIB_DIR/mod-config.ts"
-for mod in cs cs-images cs-filter-chat; do
+for mod in cs cs-images; do
     mod_config_out="mods/$mod/hooks/cs-config.ts"
     tmp="$(mktemp)"
     trap 'rm -f "$tmp"' EXIT

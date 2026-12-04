@@ -64,11 +64,11 @@ its source it fills every `CS_*` setting the environment does not pin from the s
 `cs-shared.sh`, so each sources `cs-config.sh` first; without it they run on the
 environment alone.
 
-The mods read a setting through cs: `cs -config list --porcelain`, whose records
-say which value a settings file gave a key. A mod imports nothing outside its
-own folder, so the build copies the one reader of that answer,
-`lib/mod-config.ts`, under a generated line, into each mod that reads a setting
-(the cs mod, cs-images and cs-filter-chat) as `hooks/cs-config.ts`. CI's
+The cs mod and cs-images read a setting through cs: `cs -config list
+--porcelain`, whose records say which value a settings file gave a key. A mod
+imports nothing outside its own folder, so the build copies the one reader of
+that answer, `lib/mod-config.ts`, under a generated line, into each of the two
+as `hooks/cs-config.ts`. CI's
 build-sync job diffs the copies, and `tests/test_config.sh` checks that every mod
 importing it carries the build's copy.
 
@@ -1926,28 +1926,28 @@ says.
 
 The prompt ink is on by default. The cs setting `CS_PROMPT_INK_DISABLE`, which
 `/cs` lists in its `Terminal` group as `Colour my prompts`, turns it off at
-`1`; off, your prompts keep Claude Code's drawing. The mod follows cs's
-precedence, as cs-images does for `CS_IMAGE_COLUMNS`: it runs `cs -config list
---porcelain` through the launch's `CS_BIN` at the first prompt row a load
-draws with filter chat off, and that row waits for the answer, and again as each
-main-loop turn starts. A value cs reports from a settings file applies; else the
-environment's does, so an export in the shell that launched cs wins over both
-files. A read that moves the setting redraws the rows, so a change in `/cs`
-applies by your next prompt. A failed or unreadable answer keeps the value cs
-last gave and writes one debug line until the complaint changes. The prompt
-ink asks no `cs -vet-session`: it draws in every session the mod loads in, a
-directory with no `.cs/local` and a session cs refuses included. Without
-`CS_BIN` the environment alone answers and no process starts.
+`1`; off, your prompts keep Claude Code's drawing. The mod reads it as it
+reads `CS_FILTER_CHAT`, by cs's precedence and with no process: an export in
+the shell that launched cs pins it, else the session's `.cs/local/config`
+answers, else this machine's file, and a file's last line naming the key with
+`1` or `0` wins. It reads at the first prompt row a load draws with filter
+chat off, which waits for the read, and again as each main-loop turn starts. A
+read that moves the setting redraws the rows, so a change in `/cs` applies by
+your next prompt. A settings file the mod fails to read for a reason other
+than its absence keeps the value a read last found, and leaves your prompts in
+Claude Code's drawing before any read found one; the transcript names the path
+and the error, once until the error changes. The prompt ink asks no
+`cs -vet-session`: it draws in every session the mod loads in, a directory with
+no `.cs/local` and a session cs refuses included.
 
 Off costs a little, because every hook stays registered: there is no install
 switch. A session that is off starts no `cs -vet-session` process, and the
-mod keeps no transcript, runs no clock and writes no state. The prompt ink's
-reads start one `cs -config list` process per load and one per main-loop turn.
+mod keeps no transcript, runs no clock and writes no state. The prompt ink
+reads the settings files once per load and once per main-loop turn.
 
-`install.sh` deploys the mod's ten files (`.claude-plugin/plugin.json`, `hooks/hooks.json`,
+`install.sh` deploys the mod's nine files (`.claude-plugin/plugin.json`, `hooks/hooks.json`,
 `hooks/register.tsx`, `hooks/session.ts`, `hooks/settings.ts`,
-`hooks/verdict.ts`, `hooks/words.ts`, `hooks/draw.tsx`, `hooks/prompt-ink.ts`
-and the settings reader `hooks/cs-config.ts`) under
+`hooks/verdict.ts`, `hooks/words.ts`, `hooks/draw.tsx` and `hooks/prompt-ink.ts`) under
 `~/.claude/skills/cs-filter-chat/`, `cs -doctor`'s drift scan holds them to the
 checkout, and `cs -uninstall` removes the directory. An install also clears
 from a copy left under the old name, `~/.claude/skills/cs-chat-only/`, every

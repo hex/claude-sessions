@@ -316,7 +316,6 @@ CS_MOD_FILES=(
     cs-panel/hooks/draw.tsx
     cs-filter-chat/.claude-plugin/plugin.json
     cs-filter-chat/hooks/hooks.json
-    cs-filter-chat/hooks/cs-config.ts
     cs-filter-chat/hooks/prompt-ink.ts
     cs-filter-chat/hooks/register.tsx
     cs-filter-chat/hooks/session.ts
@@ -1611,7 +1610,7 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "140bdc6cba26d1c3485d2c441665483c4e2a0f75e1d2b0152ad5869ac99006be  bin/cs"
+    "84f043e16b69f7325de4ac023ad82669ac27c862b5b712a2fbd8df0a72a989a2  bin/cs"
     "b32d0e75fbb6f077e4a90ae157f973bedb90f74ce587a35065f00b65ed95743f  bin/cs-secrets"
     "358e8e932636bfa086ce22c72c7a53547206b5548269c373c6b1950b2db1fc33  bin/cs-statusline"
     "324691a50519294a125520ee96e279bb02a08b1a4c2e4804cf9347c617521044  bin/cs-subagent-statusline"
@@ -1677,13 +1676,12 @@ CS_PAYLOAD_SHA256=(
     "cc34939c470679a8a9aec93d11a96806c4fdd83a55224cd530c587d9b8b398f1  mods/cs-panel/hooks/draw.tsx"
     "3542f04b3400bf34cda2ea3ceaabe135ee36c3c7e4c82bf745f0637ff57c2ebe  mods/cs-filter-chat/.claude-plugin/plugin.json"
     "529fd7aa9b22d012870c0a106899b65f6a37eac022c7ffb77898042038e03167  mods/cs-filter-chat/hooks/hooks.json"
-    "acf1bbb3334ce6b4fd9b6e4041608bf4d58110ed4df6e336e799a6a4c49f57a7  mods/cs-filter-chat/hooks/cs-config.ts"
-    "e504826443a9c7cfc34666b69f191fdc26a2739857b9b257b1e5ee29e08369d8  mods/cs-filter-chat/hooks/prompt-ink.ts"
-    "b4e3151f2dcf44839b9273e759f4bd9e4eb8145c4e2734d730ffa5318888a281  mods/cs-filter-chat/hooks/register.tsx"
-    "fbafc4d45025e225947bc1ef8215cbaabbffe92aeebb729487b9a1504d911708  mods/cs-filter-chat/hooks/session.ts"
-    "50fdaf38780882182c4941e11d66c3f60962f8109c9a401fb825038f2070afc5  mods/cs-filter-chat/hooks/settings.ts"
+    "b36722853e933578ec96f5d900cfc226344fb01a79455d1224f8eefa43dc31f6  mods/cs-filter-chat/hooks/prompt-ink.ts"
+    "2dbb10561cecba64928d6922a11c1f5dfbede618a06ea26d781369ce33a47547  mods/cs-filter-chat/hooks/register.tsx"
+    "318c7d5143c99fe9e8ea6d88c7c36d75746a3661dcdc045a0b77b875405c72d6  mods/cs-filter-chat/hooks/session.ts"
+    "e63e01810a76e64a1ddf729aa21b7ae46ad689de0a5ecfebdaf944edf6ee1b9d  mods/cs-filter-chat/hooks/settings.ts"
     "67fd317222d5704da2ec4dce7d73c0da8bbaf0bdcc8eb6ad0f32258456915555  mods/cs-filter-chat/hooks/verdict.ts"
-    "c5d72ec5ba5aa2b1507d31e01a209eaf549f259d08d7f040413034d3879a3f9a  mods/cs-filter-chat/hooks/words.ts"
+    "0504ac1e0ba1d71c2b8ead1e47851a0bf88ff3a64cdff6453a73ed0e9d1785fd  mods/cs-filter-chat/hooks/words.ts"
     "a5d9864215c3f7b99a49bd59524b72bbc2a75d8df15c97caa23c1aba31ddb428  mods/cs-filter-chat/hooks/draw.tsx"
     "0ba5d17a29c60c95408383484f0bb14ba506f0d2c6ea7aa06ad57b2e451a4a6a  completions/cs.bash"
     "446b62f697792c5f682629211efe208f98372f6013be3f192947cb99340e11b5  completions/_cs"

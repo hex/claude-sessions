@@ -42,7 +42,7 @@ test_mod_manifest_declares_one_config_row_the_you_ink() {
 # The installer lists every mod file it deploys, each of cs-filter-chat's among them.
 test_mod_is_listed_by_the_installer() {
     local file
-    for file in .claude-plugin/plugin.json hooks/hooks.json hooks/cs-config.ts hooks/draw.tsx hooks/prompt-ink.ts hooks/register.tsx hooks/session.ts hooks/settings.ts hooks/verdict.ts hooks/words.ts; do
+    for file in .claude-plugin/plugin.json hooks/hooks.json hooks/draw.tsx hooks/prompt-ink.ts hooks/register.tsx hooks/session.ts hooks/settings.ts hooks/verdict.ts hooks/words.ts; do
         assert_file_exists "$MOD/$file" "the mod has $file" || return 1
         assert_file_contains "$SCRIPT_DIR/../install.sh" "cs-filter-chat/$file" "install.sh lists $file" || return 1
     done

@@ -2,7 +2,7 @@
 // ABOUTME: A new Load is made by every register(); the mirror is written by the load's one record read and by event hooks, never by a render.
 import type { EngineInterface } from 'claude-code'
 
-import { CONFIG_FILE, CS_LOCAL, FILTER_CHAT_KEY, VET_TIMEOUT_MS, filterChatFlag } from './settings'
+import { CONFIG_FILE, CS_LOCAL, FILTER_CHAT_KEY, VET_TIMEOUT_MS, flagOf } from './settings'
 import { logs } from './words'
 
 type $ = EngineInterface
@@ -35,7 +35,7 @@ export type Load = {
   vet?: Vetted
   /** The last read-side refusal logged, so each distinct refusal is logged once per load, as cs's band de-duplicates its filter chat complaint. Cleared by a pass. */
   vetLogged?: string
-  /** The last settings file read error logged (readFilterChat); a read that finds the same error again does not log it twice in a row. */
+  /** The last settings file read error logged (fileFlag, for filter chat and the prompt ink alike); a read that finds the same error again does not log it twice in a row. */
   fileLogged?: string
   /**
    * Read tickets for the setting (applyFilterChat): `started` is taken
@@ -119,19 +119,38 @@ export async function readFilterChat(load: Load, $: $, cwd: string): Promise<boo
 }
 
 async function machineFlag(load: Load, $: $): Promise<boolean | undefined> {
+  const path = await machineConfigPath($)
+  return path === undefined ? undefined : flagAt(load, $, path)
+}
+
+/** This machine's settings file as cs names it: `$XDG_CONFIG_HOME/cs/config`, else `$HOME/.config/cs/config`, else none. */
+export async function machineConfigPath($: $): Promise<string | undefined> {
   const xdg = await $.env.get('XDG_CONFIG_HOME')
   const home = await $.env.get('HOME')
-  if (xdg) return flagAt(load, $, `${xdg}/cs/config`)
-  return home ? flagAt(load, $, `${home}/.config/cs/config`) : undefined
+  if (xdg) return `${xdg}/cs/config`
+  return home ? `${home}/.config/cs/config` : undefined
 }
 
 async function flagAt(load: Load, $: $, path: string): Promise<boolean | undefined> {
+  const flag = await fileFlag(load, $, path, FILTER_CHAT_KEY)
+  return flag === 'unreadable' ? undefined : flag
+}
+
+/**
+ * What one settings file says of the flag `key` (settings.flagOf), or that
+ * it could not be read. A missing file says nothing; any other read error is
+ * logged with the path and the error (once in a row, Load.fileLogged) and
+ * answers `unreadable`, which each reader weighs: filter chat goes on to the
+ * next file (off is its default), the prompt ink keeps what it last read.
+ */
+export async function fileFlag(load: Load, $: $, path: string, key: string): Promise<boolean | undefined | 'unreadable'> {
   try {
-    return filterChatFlag(await $.fs.read(path))
+    return flagOf(await $.fs.read(path), key)
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    if (!/\bENOENT\b/.test(message)) await logFileProblem(load, $, logs.unread(path, message))
-    return undefined
+    if (/\bENOENT\b/.test(message)) return undefined
+    await logFileProblem(load, $, logs.unread(path, message))
+    return 'unreadable'
   }
 }
 
