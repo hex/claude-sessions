@@ -882,10 +882,125 @@ test_migrate_leaves_a_file_without_a_secrets_section_alone() {
     assert_eq "$before" "$(cat "$dir/CLAUDE.local.md")" "a file without the section is untouched" || return 1
 }
 
+# A session the release before this one stamped, with nothing changed since,
+# takes the current secrets section on its next open: the stamp names another
+# version, so the open runs every phase, this rewrite included. The control
+# keeps this release's version in the stamp and the section stays, so the
+# version is what reopens the phase.
+_restamp_secrets_session() {  # name, stamp version (empty: keep this release's)
+    local dir="$CS_SESSIONS_ROOT/$1" p
+    CS_ACTOR=alice "$CS_BIN" "$1" < /dev/null > /dev/null 2>&1 || true
+    [ -f "$dir/.cs/local/migrated" ] || { echo "  FAIL: the first open of $1 wrote no stamp"; return 1; }
+    _write_secrets_fixture "$dir/CLAUDE.local.md" 1
+    if [ -n "$2" ]; then
+        awk -v v="$2" 'BEGIN { FS = OFS = "\t" } NR == 1 { $1 = v } { print }' \
+            "$dir/.cs/local/migrated" > "$dir/.cs/local/migrated.new" || return 1
+        mv "$dir/.cs/local/migrated.new" "$dir/.cs/local/migrated" || return 1
+    fi
+    for p in .gitignore .gitattributes CLAUDE.local.md CLAUDE.md .cs/README.md .cs/memory/MEMORY.md; do
+        [ ! -e "$dir/$p" ] || touch -t 202401010000 "$dir/$p"
+    done
+    touch -t 202501010000 "$dir/.cs/local/migrated"
+}
+
+test_migrate_rewrites_the_secrets_section_of_a_session_an_earlier_release_stamped() {
+    local want shipped current
+    "$CS_BIN" "freshstamp" < /dev/null > /dev/null 2>&1 || true
+    want=$(_secrets_section_of "$CS_SESSIONS_ROOT/freshstamp/CLAUDE.local.md")
+    shipped=$(_secrets_section_vintages | awk 'BEGIN { n = 1 } /^@@$/ { n++; next } n == 1 { print }')
+    create_test_session "stampearlier" > /dev/null
+    _restamp_secrets_session stampearlier 2026.12.1 || return 1
+    current=$(awk -F'\t' 'NR == 1 { print $1 }' "$CS_SESSIONS_ROOT/stampearlier/.cs/local/migrated")
+    assert_eq "2026.12.1" "$current" "the stamp names the earlier release" || return 1
+    CS_ACTOR=alice "$CS_BIN" "stampearlier" < /dev/null > /dev/null 2>&1 || true
+    assert_eq "$want" "$(_secrets_section_of "$CS_SESSIONS_ROOT/stampearlier/CLAUDE.local.md")" \
+        "a session an earlier release stamped takes the current section" || return 1
+
+    create_test_session "stampthis" > /dev/null
+    _restamp_secrets_session stampthis "" || return 1
+    current=$(awk -F'\t' 'NR == 1 { print $1 }' "$CS_SESSIONS_ROOT/stampthis/.cs/local/migrated")
+    [ "$current" != "2026.12.1" ] || { echo "  FAIL: this release's version is the one the test calls earlier"; return 1; }
+    CS_ACTOR=alice "$CS_BIN" "stampthis" < /dev/null > /dev/null 2>&1 || true
+    assert_eq "$shipped" "$(_secrets_section_of "$CS_SESSIONS_ROOT/stampthis/CLAUDE.local.md")" \
+        "control: a stamp from this release skips the phase" || return 1
+}
+
+# A section cs did not write is the user's and stays byte for byte. One that
+# still teaches the inline argument form gets one warning naming the file and
+# the fix; an edited section without that form gets none.
+_ARGV_WARNING='the edited Secure Secrets Handling section passes a secret as --token'
+test_migrate_warns_once_about_an_edited_section_that_keeps_the_argument_form() {
+    local dir before out
+    dir=$(create_test_session "argvedited")
+    _write_secrets_fixture "$dir/CLAUDE.local.md" 1
+    sed 's/^Consume a secret inline/Consume every secret inline/' "$dir/CLAUDE.local.md" > "$dir/CLAUDE.local.md.edited"
+    mv "$dir/CLAUDE.local.md.edited" "$dir/CLAUDE.local.md"
+    before=$(cat "$dir/CLAUDE.local.md")
+    out=$(CS_ACTOR=alice "$CS_BIN" "argvedited" < /dev/null 2>&1) || true
+    assert_eq "1" "$(printf '%s\n' "$out" | grep -cF -- "$dir/CLAUDE.local.md: $_ARGV_WARNING")" \
+        "one warning names the file" || return 1
+    assert_eq "$before" "$(cat "$dir/CLAUDE.local.md")" "the edited section is left byte for byte" || return 1
+}
+
+test_migrate_does_not_warn_about_an_edited_section_without_the_argument_form() {
+    local dir section before out
+    "$CS_BIN" "freshnoargv" < /dev/null > /dev/null 2>&1 || true
+    section=$(_secrets_section_of "$CS_SESSIONS_ROOT/freshnoargv/CLAUDE.local.md")
+    dir=$(create_test_session "noargvedited")
+    {
+        printf '<!-- cs:session-protocol -->\n# Session Documentation Protocol\n\n'
+        printf '%s\n' "$section" | sed 's/^Hand a retrieved value/Hand every retrieved value/'
+        printf '\n<!-- cs:memory-note -->\nnote body\n<!-- cs:wrap-cues -->\n<!-- cs:session-commits -->\n<!-- cs:mermaid-diagrams -->\n'
+    } > "$dir/CLAUDE.local.md"
+    assert_file_contains "$dir/CLAUDE.local.md" "^Hand every retrieved value" "the fixture carries the edit" || return 1
+    before=$(cat "$dir/CLAUDE.local.md")
+    out=$(CS_ACTOR=alice "$CS_BIN" "noargvedited" < /dev/null 2>&1) || true
+    assert_eq "0" "$(printf '%s\n' "$out" | grep -cF -- "$_ARGV_WARNING")" "no warning" || return 1
+    assert_eq "$before" "$(cat "$dir/CLAUDE.local.md")" "the edited section is left byte for byte" || return 1
+}
+
+# A feature session's CLAUDE.local.md is written once, when cs makes the
+# feature, and reopening a feature runs no migrate_session. The secrets
+# rewrite reaches it on reopen all the same, under the same rule: a section cs
+# wrote takes the current wording, an edited one stays byte for byte.
+test_feature_reopen_rewrites_the_secrets_section_cs_wrote() {
+    local wt want
+    create_test_session_with_git "featsecrets" > /dev/null
+    "$CS_BIN" "featsecrets@task1" < /dev/null > /dev/null 2>&1 || true
+    wt="$CS_SESSIONS_ROOT/featsecrets@task1"
+    assert_file_exists "$wt/CLAUDE.local.md" "the feature has its own protocol file" || return 1
+    want=$(_secrets_section_of "$wt/CLAUDE.local.md")
+    assert_output_contains "$want" "^## Secure Secrets Handling$" "the feature's file has the section" || return 1
+    _write_secrets_fixture "$wt/CLAUDE.local.md" 1
+    "$CS_BIN" "featsecrets@task1" < /dev/null > /dev/null 2>&1 || true
+    assert_eq "$want" "$(_secrets_section_of "$wt/CLAUDE.local.md")" "the reopen rewrites the section" || return 1
+    assert_file_contains "$wt/CLAUDE.local.md" "USER-KEEP above the section" "the block before stays" || return 1
+    assert_file_contains "$wt/CLAUDE.local.md" "^note body$" "the block after stays" || return 1
+}
+
+test_feature_reopen_leaves_an_edited_secrets_section_alone() {
+    local wt before
+    create_test_session_with_git "featedited" > /dev/null
+    "$CS_BIN" "featedited@task1" < /dev/null > /dev/null 2>&1 || true
+    wt="$CS_SESSIONS_ROOT/featedited@task1"
+    assert_file_exists "$wt/CLAUDE.local.md" "the feature has its own protocol file" || return 1
+    _write_secrets_fixture "$wt/CLAUDE.local.md" 1
+    sed 's/^Consume a secret inline/Consume every secret inline/' "$wt/CLAUDE.local.md" > "$wt/CLAUDE.local.md.edited"
+    mv "$wt/CLAUDE.local.md.edited" "$wt/CLAUDE.local.md"
+    before=$(cat "$wt/CLAUDE.local.md")
+    "$CS_BIN" "featedited@task1" < /dev/null > /dev/null 2>&1 || true
+    assert_eq "$before" "$(cat "$wt/CLAUDE.local.md")" "an edited section is left byte for byte" || return 1
+}
+
 run_test test_migrate_rewrites_every_secrets_section_cs_wrote
 run_test test_migrate_leaves_an_edited_secrets_section_alone
 run_test test_migrate_secrets_rewrite_is_a_no_op_the_second_time
 run_test test_migrate_leaves_a_file_without_a_secrets_section_alone
+run_test test_migrate_rewrites_the_secrets_section_of_a_session_an_earlier_release_stamped
+run_test test_migrate_warns_once_about_an_edited_section_that_keeps_the_argument_form
+run_test test_migrate_does_not_warn_about_an_edited_section_without_the_argument_form
+run_test test_feature_reopen_rewrites_the_secrets_section_cs_wrote
+run_test test_feature_reopen_leaves_an_edited_secrets_section_alone
 
 # An encrypted session (.cs/private present) keeps its objective, outcome and
 # session log in the vault, so its protocol gains a block that says so and

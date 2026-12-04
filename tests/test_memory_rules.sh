@@ -389,6 +389,33 @@ test_new_session_secret_retrieval_keeps_the_value_out_of_arguments() {
         "an environment variable is the third" || return 1
     assert_file_contains "$claude_md" "is not the pipe ruled out above" \
         "piping cs's output must be named as allowed" || return 1
+    # Process substitution is bash or zsh syntax; /bin/sh exits 2 on it.
+    assert_file_contains "$claude_md" "(bash or zsh, not sh)" \
+        "the file descriptor form names the shells that have it" || return 1
+    # `API_KEY=... curl -H "Bearer $API_KEY"` expands before the assignment.
+    assert_file_contains "$claude_md" "is the argument form again" \
+        "the environment form says the variable is not for the command's arguments" || return 1
+    # get ends the value with a newline that stdin and <(...) pass on.
+    assert_file_contains "$claude_md" "cs -secrets get --no-newline" \
+        "the section names the option for a reader that does not trim" || return 1
+    assert_file_contains "$claude_md" "puts it in the tool result and the transcript" \
+        "the section keeps the reason a bare get is never run" || return 1
+}
+
+# The rules SessionStart and SubagentStart inject are one line each; on reading
+# a secret they point at the section rather than restate it, and neither bans
+# "pipes" without saying it means piping a literal, or it reads as forbidding
+# `cs -secrets get NAME | tool`.
+test_injected_secrets_rules_point_to_the_section() {
+    local hook
+    for hook in "$SCRIPT_DIR/../hooks/session-start.sh" "$SCRIPT_DIR/../hooks/subagent-context.sh"; do
+        assert_file_contains "$hook" "never in its arguments; see CLAUDE.local.md, Secure Secrets Handling" \
+            "${hook##*/} points at the section for a retrieved value" || return 1
+    done
+    assert_file_not_contains "$SCRIPT_DIR/../hooks/session-start.sh" "argv, pipes and heredocs" \
+        "SessionStart must not ban pipes bare" || return 1
+    assert_file_not_contains "$SCRIPT_DIR/../hooks/subagent-context.sh" "never argv, a pipe or a heredoc" \
+        "SubagentStart must not ban pipes bare" || return 1
 }
 
 # Detecting a secret and hand-rolling the store (the snippet is right there)
@@ -437,6 +464,7 @@ run_test test_note_single_source_of_truth_in_bin_cs
 run_test test_note_has_no_behavioral_instruction
 run_test test_new_session_secret_retrieval_is_transcript_safe
 run_test test_new_session_secret_retrieval_keeps_the_value_out_of_arguments
+run_test test_injected_secrets_rules_point_to_the_section
 run_test test_new_session_secret_detection_mandates_scratch_cleanup
 run_test test_memory_note_renders_under_heading
 

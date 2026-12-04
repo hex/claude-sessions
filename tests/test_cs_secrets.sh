@@ -281,6 +281,29 @@ test_set_warns_about_a_value_on_argv() {
         "the argv warning names ps and the stdin form" || return 1
 }
 
+# get ends the value with a newline, which $(...) strips and a reader of stdin
+# or of a <(...) file receives; --no-newline (-n) prints the value alone, for
+# a reader that takes the value whole. The default output stays as it was.
+_hex() { od -An -v -tx1 | tr -d ' \n'; }
+test_get_no_newline_prints_the_value_alone() {
+    printf 'sk_exact_42' | "$CS_SECRETS_BIN" set api_key >/dev/null 2>&1
+    assert_eq "736b5f65786163745f34320a" "$("$CS_SECRETS_BIN" get api_key | _hex)" \
+        "get ends the value with one newline" || return 1
+    assert_eq "736b5f65786163745f3432" "$("$CS_SECRETS_BIN" get --no-newline api_key | _hex)" \
+        "--no-newline prints the value alone" || return 1
+    assert_eq "736b5f65786163745f3432" "$("$CS_SECRETS_BIN" get -n api_key | _hex)" \
+        "-n is --no-newline" || return 1
+}
+
+# The option shapes get's output, so any other command refuses it rather than
+# ignore it.
+test_no_newline_is_refused_outside_get() {
+    local out rc=0
+    out=$("$CS_SECRETS_BIN" list --no-newline 2>&1) || rc=$?
+    assert_eq "1" "$rc" "list --no-newline exits 1" || return 1
+    assert_eq "Error: --no-newline applies to get only" "$out" "the refusal names the command it belongs to" || return 1
+}
+
 test_store_with_spaces_in_value() {
     "$CS_SECRETS_BIN" set db_url "postgres://user:pass@localhost/my db" 2>&1
     local value
@@ -5101,6 +5124,8 @@ run_test test_set_reads_value_from_file_redirect
 run_test test_set_refuses_placeholder_values
 run_test test_set_on_a_tty_does_not_echo_the_value
 run_test test_store_with_spaces_in_value
+run_test test_get_no_newline_prints_the_value_alone
+run_test test_no_newline_is_refused_outside_get
 run_test test_store_with_special_chars
 run_test test_store_overwrites_existing
 run_test test_get_nonexistent_fails

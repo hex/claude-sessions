@@ -293,7 +293,17 @@ test_hooks_doc_has_a_section_for_each_unattended_script() {
     done
 }
 
+# The secrets section forbids piping a literal into cs -secrets set, since the
+# value then sits in the logged command; the docs a person or Claude reads must
+# not teach that form either.
+test_no_doc_pipes_a_value_into_secrets_set() {
+    local hits
+    hits=$(grep -n '| *cs -secrets set' "$REPO/README.md" "$REPO"/docs/*.md "$REPO"/skills/*/SKILL.md)
+    assert_eq "" "$hits" "no doc pipes a value into cs -secrets set" || return 1
+}
+
 run_test test_configuration_documents_every_env_var_the_readme_names
+run_test test_no_doc_pipes_a_value_into_secrets_set
 run_test test_every_backend_the_code_accepts_is_documented
 run_test test_hooks_doc_states_both_resolution_arms
 run_test test_no_surface_tells_a_resume_to_read_every_narrative
