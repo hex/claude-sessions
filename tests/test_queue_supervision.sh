@@ -2049,7 +2049,7 @@ test_run_without_a_current_item_parks_the_run() {
     rm -f "$q/queue.current"
     out=$(_un_stop) || return 1
     assert_eq "block" "$(printf '%s' "$out" | jq -r '.decision')" "the Stop is blocked for the report" || return 1
-    assert_eq "cs unattended run: the run is parked: no record of which item was handed out ($q/queue.current). cs wrote its facts to $run/facts.md and mailed boss. Write $q/unattended/notes/report.md now: the decisions that cannot be undone, each parked item with the one action that unblocks it, and what is left. Then end your turn." \
+    assert_eq "cs unattended run: the run is parked: no record of which item was handed out ($q/queue.current). cs wrote its facts to $run/facts.md and mailed boss. Write $q/unattended/notes/report.md now, in four sections: ## Deliveries, each item with its delivery mode, its outcome and where its deliverable is, a commit range or a file; ## Open decisions, every entry of $q/unattended/notes/decisions.md with where it was made; ## Parked, each parked item with the one action that unblocks it; ## Left, what is left. Then end your turn." \
         "$(printf '%s' "$out" | jq -r '.reason')" "the reason names the missing record" || return 1
     assert_eq "parked" "$(cat "$run/state")" "the run is parked" || return 1
     assert_eq "1" "$(_un_mail_count)" "boss is mailed" || return 1
@@ -2081,7 +2081,7 @@ test_run_failure_line_while_verifying_parks_the_run() {
     out=$(_un_stop "could not verify
 cs-task-failed") || return 1
     assert_eq "block" "$(printf '%s' "$out" | jq -r '.decision')" "the Stop is blocked for the report" || return 1
-    assert_eq "cs unattended run: the run is parked: the turn ended on cs-task-failed while the run was verifying. cs wrote its facts to $run/facts.md and mailed boss. Write $q/unattended/notes/report.md now: the decisions that cannot be undone, each parked item with the one action that unblocks it, and what is left. Then end your turn." \
+    assert_eq "cs unattended run: the run is parked: the turn ended on cs-task-failed while the run was verifying. cs wrote its facts to $run/facts.md and mailed boss. Write $q/unattended/notes/report.md now, in four sections: ## Deliveries, each item with its delivery mode, its outcome and where its deliverable is, a commit range or a file; ## Open decisions, every entry of $q/unattended/notes/decisions.md with where it was made; ## Parked, each parked item with the one action that unblocks it; ## Left, what is left. Then end your turn." \
         "$(printf '%s' "$out" | jq -r '.reason')" "the reason names the failure line" || return 1
     assert_eq "parked" "$(cat "$run/state")" "the run is parked" || return 1
     assert_eq "1" "$(_un_mail_count)" "boss is mailed" || return 1
@@ -2392,7 +2392,7 @@ test_run_five_hour_window_parks_an_armed_run_before_its_first_item() {
     _arm_queue "item one" "item two"
     _un_five_hour 90
     out=$(_un_stop "I read the brief.") || return 1
-    assert_eq "cs unattended run: the run is parked: the five-hour window is at 90% (threshold 85%). cs wrote its facts to $run/facts.md and mailed boss. Write $q/unattended/notes/report.md now: the decisions that cannot be undone, each parked item with the one action that unblocks it, and what is left. Then end your turn." \
+    assert_eq "cs unattended run: the run is parked: the five-hour window is at 90% (threshold 85%). cs wrote its facts to $run/facts.md and mailed boss. Write $q/unattended/notes/report.md now, in four sections: ## Deliveries, each item with its delivery mode, its outcome and where its deliverable is, a commit range or a file; ## Open decisions, every entry of $q/unattended/notes/decisions.md with where it was made; ## Parked, each parked item with the one action that unblocks it; ## Left, what is left. Then end your turn." \
         "$(printf '%s' "$out" | jq -r '.reason')" "the first Stop parks the run" || return 1
     assert_eq "parked" "$(cat "$run/state")" "the run is parked" || return 1
     assert_not_exists "$q/queue.current" "no item is handed out" || return 1
@@ -3642,7 +3642,7 @@ test_run_end_whose_mail_cannot_be_kept_stays_pending() {
     assert_eq "0" "$(_inbox | jq -c 'select(.event == "unattended_finished")' | wc -l | tr -d ' ')" "nor logged as ended" || return 1
     rmdir "$run/mail"
     out=$(_un_stop "Back.") || return 1
-    assert_eq "cs unattended run: the run is parked: the five-hour window is at 90% (threshold 85%). cs wrote its facts to $run/facts.md and mailed boss. Write $q/unattended/notes/report.md now: the decisions that cannot be undone, each parked item with the one action that unblocks it, and what is left. Then end your turn." \
+    assert_eq "cs unattended run: the run is parked: the five-hour window is at 90% (threshold 85%). cs wrote its facts to $run/facts.md and mailed boss. Write $q/unattended/notes/report.md now, in four sections: ## Deliveries, each item with its delivery mode, its outcome and where its deliverable is, a commit range or a file; ## Open decisions, every entry of $q/unattended/notes/decisions.md with where it was made; ## Parked, each parked item with the one action that unblocks it; ## Left, what is left. Then end your turn." \
         "$(printf '%s' "$out" | jq -r '.reason')" "the next Stop finishes the end and mails" || return 1
     assert_eq "1" "$(_un_mail_count)" "boss is mailed once" || return 1
     assert_eq "parked" "$(cat "$run/state")" "the run is parked" || return 1
@@ -3685,7 +3685,7 @@ test_run_end_killed_in_its_mail_is_finished_by_the_next_stop() {
     assert_eq "0" "$(_un_mail_count)" "fixture: boss is not mailed" || return 1
     rm -f "$q/limits"
     out=$(_un_stop "Back.") || return 1
-    assert_eq "cs unattended run: the run is parked: the five-hour window is at 90% (threshold 85%). cs wrote its facts to $run/facts.md and mailed boss. Write $q/unattended/notes/report.md now: the decisions that cannot be undone, each parked item with the one action that unblocks it, and what is left. Then end your turn." \
+    assert_eq "cs unattended run: the run is parked: the five-hour window is at 90% (threshold 85%). cs wrote its facts to $run/facts.md and mailed boss. Write $q/unattended/notes/report.md now, in four sections: ## Deliveries, each item with its delivery mode, its outcome and where its deliverable is, a commit range or a file; ## Open decisions, every entry of $q/unattended/notes/decisions.md with where it was made; ## Parked, each parked item with the one action that unblocks it; ## Left, what is left. Then end your turn." \
         "$(printf '%s' "$out" | jq -r '.reason')" "the next Stop finishes the end and asks for the report" || return 1
     assert_eq "1" "$(_un_mail_count)" "boss is mailed" || return 1
     assert_not_exists "$q/spawned-by" "spawned-by goes with the mail" || return 1
@@ -3961,7 +3961,7 @@ test_run_end_recorded_on_a_running_run_is_finished_by_the_next_stop() {
     assert_eq "running" "$(cat "$run/state")" "fixture: the state is not written" || return 1
     assert_not_exists "$run/item-stops" "fixture: no Stop is counted on the item" || return 1
     out=$(_un_stop "Back.") || return 1
-    assert_eq "cs unattended run: the run is parked: the five-hour window is at 90% (threshold 85%). cs wrote its facts to $run/facts.md and mailed boss. Write $q/unattended/notes/report.md now: the decisions that cannot be undone, each parked item with the one action that unblocks it, and what is left. Then end your turn." \
+    assert_eq "cs unattended run: the run is parked: the five-hour window is at 90% (threshold 85%). cs wrote its facts to $run/facts.md and mailed boss. Write $q/unattended/notes/report.md now, in four sections: ## Deliveries, each item with its delivery mode, its outcome and where its deliverable is, a commit range or a file; ## Open decisions, every entry of $q/unattended/notes/decisions.md with where it was made; ## Parked, each parked item with the one action that unblocks it; ## Left, what is left. Then end your turn." \
         "$(printf '%s' "$out" | jq -r '.reason')" "the Stop finishes the end and asks for the report" || return 1
     assert_eq "parked" "$(cat "$run/state")" "the run is parked" || return 1
     assert_not_exists "$run/end" "the end is finished" || return 1
@@ -4013,7 +4013,7 @@ test_run_end_cut_off_at_the_reports_ask_asks_again() {
     err=$(_un_stop_wake_event "stop-$nonce") || rc=$?
     assert_eq "2" "$rc" "the cut Stop's wake wakes the conversation" || return 1
     out=$(_un_stop "Back." . stop-after-cut.json) || return 1
-    assert_eq "cs unattended run: the run is parked: the five-hour window is at 90% (threshold 85%). cs wrote its facts to $run/facts.md. Write $q/unattended/notes/report.md now: the decisions that cannot be undone, each parked item with the one action that unblocks it, and what is left. Then end your turn." \
+    assert_eq "cs unattended run: the run is parked: the five-hour window is at 90% (threshold 85%). cs wrote its facts to $run/facts.md. Write $q/unattended/notes/report.md now, in four sections: ## Deliveries, each item with its delivery mode, its outcome and where its deliverable is, a commit range or a file; ## Open decisions, every entry of $q/unattended/notes/decisions.md with where it was made; ## Parked, each parked item with the one action that unblocks it; ## Left, what is left. Then end your turn." \
         "$(printf '%s' "$out" | jq -r '.reason')" "the next Stop asks for the report" || return 1
     assert_not_exists "$run/end" "the end is finished" || return 1
     assert_eq "" "$(_un_stop_wake)" "and leaves no wake" || return 1
@@ -4170,7 +4170,7 @@ test_run_fourth_stop_cut_off_in_a_row_gives_the_run_up() {
     _un_wake_file stop-0123456789abcdef
     err=$(_un_stop_wake_event stop-0123456789abcdef) || rc=$?
     assert_eq "2" "$rc" "the wake of a Stop cut off once the wakes are spent wakes the conversation" || return 1
-    assert_eq "cs unattended run: the 3 wakes that bring an unfinished Stop back are spent, and the run's Stops still did not finish, each cut off at its time limit or unable to write a file, so the run stops where it stands: its state still reads running, and cs wrote no facts. cs mailed boss. Write $q/unattended/notes/report.md now: what is done, what is left, and that the run's Stops did not finish. Then end your turn." \
+    assert_eq "cs unattended run: the 3 wakes that bring an unfinished Stop back are spent, and the run's Stops still did not finish, each cut off at its time limit or unable to write a file, so the run stops where it stands: its state still reads running, and cs wrote no facts. cs mailed boss. Write $q/unattended/notes/report.md now: what is done, what is left, every entry of $q/unattended/notes/decisions.md with where it was made, and that the run's Stops did not finish. Then end your turn." \
         "$err" "and gives the run up, saying why" || return 1
     assert_eq "unattended run boss@c4 stopped where it stands: the 3 wakes that bring an unfinished Stop back are spent, and the run's Stops still did not finish, each cut off at its time limit or unable to write a file. Its state still reads running, and cs wrote no facts." \
         "$(_un_mail_body)" "the mail says why" || return 1
@@ -4210,7 +4210,7 @@ test_run_stop_wake_that_cannot_be_counted_gives_the_run_up() {
     later=$(_un_stop "Wrote the report." . stop-after-cut.json) || { _allow_writes "$q/fixed"; return 1; }
     _allow_writes "$q/fixed"
     assert_eq "2" "$rc" "a wake that cannot be counted wakes the conversation" || return 1
-    assert_eq "cs unattended run: cs could not count the wake that brings an unfinished Stop back, as $q/stop-wake cannot be written, so the run stops where it stands: its state still reads running, and cs wrote no facts. cs mailed boss. Write $q/unattended/notes/report.md now: what is done, what is left, and that $q/stop-wake could not be written. Then end your turn." \
+    assert_eq "cs unattended run: cs could not count the wake that brings an unfinished Stop back, as $q/stop-wake cannot be written, so the run stops where it stands: its state still reads running, and cs wrote no facts. cs mailed boss. Write $q/unattended/notes/report.md now: what is done, what is left, every entry of $q/unattended/notes/decisions.md with where it was made, and that $q/stop-wake could not be written. Then end your turn." \
         "$err" "and gives the run up, saying why" || return 1
     assert_eq "unattended run boss@wc stopped where it stands: cs could not count the wake that brings an unfinished Stop back, as $q/stop-wake cannot be written. Its state still reads running, and cs wrote no facts." \
         "$(_un_mail_body)" "the mail says why" || return 1
@@ -4243,7 +4243,7 @@ test_run_give_up_goes_on_past_a_mail_that_hangs() {
     took=$((SECONDS - started))
     [ "$took" -lt 10 ] || { echo "  FAIL: the wake took ${took}s, past the FileChanged hook's 10 seconds, waiting on the mail"; return 1; }
     assert_eq "2" "$rc" "the wake wakes the conversation" || return 1
-    assert_eq "cs unattended run: the 3 wakes that bring an unfinished Stop back are spent, and the run's Stops still did not finish, each cut off at its time limit or unable to write a file, so the run stops where it stands: its state still reads running, and cs wrote no facts. The mail to boss could not be sent. Write $q/unattended/notes/report.md now: what is done, what is left, and that the run's Stops did not finish. Then end your turn." \
+    assert_eq "cs unattended run: the 3 wakes that bring an unfinished Stop back are spent, and the run's Stops still did not finish, each cut off at its time limit or unable to write a file, so the run stops where it stands: its state still reads running, and cs wrote no facts. The mail to boss could not be sent. Write $q/unattended/notes/report.md now: what is done, what is left, every entry of $q/unattended/notes/decisions.md with where it was made, and that the run's Stops did not finish. Then end your turn." \
         "$err" "and says the mail did not go" || return 1
     assert_eq "4" "$(sed -n 3p "$q/stop-wake")" "the give-up is on record" || return 1
 }
@@ -4351,7 +4351,7 @@ test_run_that_cannot_write_its_files_is_given_up_once_its_wakes_are_spent() {
     _allow_writes "$run"
     assert_eq "cs unattended run: could not write $run/progress, so the run stops here with nothing handed out" \
         "$(printf '%s' "$first" | jq -r '.systemMessage')" "the first Stop says which file, and its wake stands" || return 1
-    assert_eq "cs unattended run: cs could not write $run/progress, and the 3 wakes that bring an unfinished Stop back are spent, so the run stops where it stands: its state still reads running, and cs wrote no facts. cs mailed boss. Write $q/unattended/notes/report.md now: what is done, what is left, and that $run could not be written. Then end your turn." \
+    assert_eq "cs unattended run: cs could not write $run/progress, and the 3 wakes that bring an unfinished Stop back are spent, so the run stops where it stands: its state still reads running, and cs wrote no facts. cs mailed boss. Write $q/unattended/notes/report.md now: what is done, what is left, every entry of $q/unattended/notes/decisions.md with where it was made, and that $run could not be written. Then end your turn." \
         "$(printf '%s' "$given" | jq -r '.reason')" "the Stop the last wake brought gives the run up and says why" || return 1
     assert_eq "1" "$(_un_mail_count)" "boss is mailed once" || return 1
     assert_eq "unattended run boss@sg stopped where it stands: cs could not write $run/progress, and the 3 wakes that bring an unfinished Stop back are spent. Its state still reads running, and cs wrote no facts." \
@@ -4395,7 +4395,7 @@ test_run_stop_that_cannot_arm_its_wake_gives_the_run_up_at_once() {
         given=$(_un_stop) || { _allow_writes "$q/fixed"; return 1; }
         later=$(_un_stop "Wrote the report.") || { _allow_writes "$q/fixed"; return 1; }
         _allow_writes "$q/fixed"
-        assert_eq "cs unattended run: cs could not arm the wake that brings an unfinished Stop back, as $q/$what cannot be written, so the run stops where it stands: its state still reads running, and cs wrote no facts. cs mailed boss. Write $q/unattended/notes/report.md now: what is done, what is left, and that $q/$what could not be written. Then end your turn." \
+        assert_eq "cs unattended run: cs could not arm the wake that brings an unfinished Stop back, as $q/$what cannot be written, so the run stops where it stands: its state still reads running, and cs wrote no facts. cs mailed boss. Write $q/unattended/notes/report.md now: what is done, what is left, every entry of $q/unattended/notes/decisions.md with where it was made, and that $q/$what could not be written. Then end your turn." \
             "$(printf '%s' "$given" | jq -r '.reason')" "$what: the Stop gives the run up at once and says why" || return 1
         assert_eq "unattended run boss@na-$what stopped where it stands: cs could not arm the wake that brings an unfinished Stop back, as $q/$what cannot be written. Its state still reads running, and cs wrote no facts." \
             "$(_un_mail_body)" "$what: the mail says why" || return 1
@@ -4461,7 +4461,7 @@ test_run_queue_record_that_cannot_be_written_reaches_the_give_up() {
     printf '%s\n%s\n3\n' "$pid" "$nonce" > "$q/stop-wake"
     given=$(_un_stop "Back." . stop-after-cut.json) || { _allow_writes "$q/fixed"; return 1; }
     _allow_writes "$q/fixed"
-    assert_eq "cs unattended run: cs could not write $q/queue.current, and the 3 wakes that bring an unfinished Stop back are spent, so the run stops where it stands: its state still reads running, and cs wrote no facts. cs mailed boss. Write $q/unattended/notes/report.md now: what is done, what is left, and that $q could not be written. Then end your turn." \
+    assert_eq "cs unattended run: cs could not write $q/queue.current, and the 3 wakes that bring an unfinished Stop back are spent, so the run stops where it stands: its state still reads running, and cs wrote no facts. cs mailed boss. Write $q/unattended/notes/report.md now: what is done, what is left, every entry of $q/unattended/notes/decisions.md with where it was made, and that $q could not be written. Then end your turn." \
         "$(printf '%s' "$given" | jq -r '.reason')" "the Stop the last wake brought gives the run up" || return 1
     assert_eq "cs unattended run: could not write $q/queue.current, so the run stops here with nothing handed out" \
         "$(printf '%s' "$first" | jq -r '.systemMessage')" "the first Stop says which record" || return 1
@@ -4479,7 +4479,7 @@ test_run_queue_record_that_cannot_be_written_reaches_the_give_up() {
     printf '%s\n%s\n3\n' 99999999 0123456789abcdef > "$q/stop-wake"
     given=$(_un_stop "Back." . stop-after-cut.json) || { _allow_writes "$q/fixed"; return 1; }
     _allow_writes "$q/fixed"
-    assert_eq "cs unattended run: cs could not write $q/queue.state, and the 3 wakes that bring an unfinished Stop back are spent, so the run stops where it stands: its state still reads running, and cs wrote no facts. cs mailed boss. Write $q/unattended/notes/report.md now: what is done, what is left, and that $q could not be written. Then end your turn." \
+    assert_eq "cs unattended run: cs could not write $q/queue.state, and the 3 wakes that bring an unfinished Stop back are spent, so the run stops where it stands: its state still reads running, and cs wrote no facts. cs mailed boss. Write $q/unattended/notes/report.md now: what is done, what is left, every entry of $q/unattended/notes/decisions.md with where it was made, and that $q could not be written. Then end your turn." \
         "$(printf '%s' "$given" | jq -r '.reason')" "a queue state that cannot be written reaches the give-up too" || return 1
     assert_eq "1" "$(_un_mail_count)" "boss is mailed once" || return 1
 }
@@ -4670,7 +4670,7 @@ test_run_queue_linked_out_of_the_session_parks_the_run() {
         later=$(_un_stop "Wrote the report." 2>/dev/null) || return 1
         assert_eq "$before" "$(_un_folder_sum "$outside")" "$leg: nothing outside the session changes" || return 1
         assert_eq "parked" "$(cat "$run/state")" "$leg: the run parks" || return 1
-        assert_eq "cs unattended run: the run is parked: $why. cs wrote its facts to $run/facts.md and mailed boss. Write $q/unattended/notes/report.md now: the decisions that cannot be undone, each parked item with the one action that unblocks it, and what is left. Then end your turn." \
+        assert_eq "cs unattended run: the run is parked: $why. cs wrote its facts to $run/facts.md and mailed boss. Write $q/unattended/notes/report.md now, in four sections: ## Deliveries, each item with its delivery mode, its outcome and where its deliverable is, a commit range or a file; ## Open decisions, every entry of $q/unattended/notes/decisions.md with where it was made; ## Parked, each parked item with the one action that unblocks it; ## Left, what is left. Then end your turn." \
             "$(printf '%s' "$out" | jq -r '.reason')" "$leg: one block names the folder and asks for the report" || return 1
         assert_eq "unattended run $CLAUDE_SESSION_NAME is parked: $why. Facts: $run/facts.md. Report: $q/unattended/notes/report.md. Leave every task the run took pending until a person checks the run." \
             "$(_un_mail_body)" "$leg: the mail says why" || return 1
