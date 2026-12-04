@@ -3758,9 +3758,9 @@ cs-task-failed" > /dev/null || return 1
     _un_verdict "PASS $(_un_head)"
     _un_stop "The verifier is done." > /dev/null || return 1
     assert_eq "done" "$(cat "$run/state")" "fixture: the run is done" || return 1
-    assert_eq "- 7: done
-- 9: parked
-- 4: done" "$(awk 'f && NF; /^## Base tasks$/ { f = 1 }' "$run/facts.md")" "a done end lists each base task with its item's end" || return 1
+    assert_eq "- 7 (mode not recorded): done, 0 commit(s)
+- 9 (mode not recorded): parked, 0 commit(s)
+- 4 (mode not recorded): done, 0 commit(s)" "$(awk 'f && NF; /^## Base tasks$/ { f = 1 }' "$run/facts.md")" "a done end lists each base task with its item's end" || return 1
     assert_eq "unattended run boss@btd is done: every check passed at $(_un_head) and the verifier said PASS. Facts: $run/facts.md. Report: $q/unattended/notes/report.md. Reconcile your task list with the Base tasks in the facts: mark completed each task they list as done, and leave the others pending." \
         "$(_un_mail_body)" "the mail of a done end asks the base to mark the tasks done" || return 1
 
@@ -3775,9 +3775,9 @@ cs-task-failed" > /dev/null || return 1
     _un_five_hour 90
     _un_stop "DELTA" > /dev/null || return 1
     assert_eq "parked" "$(cat "$run/state")" "fixture: the run is parked" || return 1
-    assert_eq "- 7: left
-- 9: not reached
-- 4: done, not verified" "$(awk 'f && NF; /^## Base tasks$/ { f = 1 }' "$run/facts.md")" "a parked end lists a done task as not verified" || return 1
+    assert_eq "- 7 (mode not recorded): left, 0 commit(s)
+- 9 (mode not recorded): not reached, 0 commit(s)
+- 4 (mode not recorded): done, not verified, 0 commit(s)" "$(awk 'f && NF; /^## Base tasks$/ { f = 1 }' "$run/facts.md")" "a parked end lists a done task as not verified" || return 1
     assert_eq "unattended run boss@btp is parked: the five-hour window is at 90% (threshold 85%). Facts: $run/facts.md. Report: $q/unattended/notes/report.md. Leave every task the run took pending until a person checks the run." \
         "$(_un_mail_body)" "the mail of a parked end asks the base to leave its tasks pending" || return 1
 }
