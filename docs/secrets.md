@@ -90,6 +90,8 @@ cs-secrets refuses a write addressed to a feature session itself (`--session <ba
 
 cs-secrets refuses a word starting with `--` that is none of its options, such as `--session=other`, before any command runs: `unknown option: <word>`, with the word printed plain (`--session_other`). Give an option's value after a space (`--session other`). It takes the value after `-s`, `--session` or `--from`, and `rename`'s new name, as written. A secret value given on the command line cannot start with `--`; give it on stdin.
 
+cs-secrets also refuses, before any command runs, a word past what its command takes: a third word after `set <name> <value>`, a second after `get <name>`, any after `list`, or a stray word before the command. The error gives the command, its arguments and the count, never the words, since one may be the value: `set takes <name> [value]; got 1 more word`. Words with no command at all print `got <n> words and no command` and the usage on stderr and exit 1. `cs -secrets` with nothing after it prints the usage and exits 0. An option that takes a value refuses to run without one (`--session takes a session name: --session <name>`). cs-secrets checks an `age` subcommand before it counts words, so an unknown one gets its own error, which names it (`Unknown age subcommand: <word>`).
+
 `set`, `rm`, `purge` and the stores `import-file`, `migrate` and `migrate-backend` make hold one lock per session while they write, `<sessions root>/.secrets-lock.<session>`. It lives in the sessions root so that a Keychain write never creates `~/.cs-secrets`. A write that cannot take it within `CS_SECRETS_LOCK_TIMEOUT` seconds fails and names the file. On Ctrl-C or `kill`, the command lets the `security` or `openssl` call in flight finish before it releases the lock and exits, so the Keychain may already hold the value when the command exits with an error.
 
 ### Passing a secret to a command
@@ -113,7 +115,7 @@ cs-secrets keys every store by the session's name: the Keychain entries `cs:<ses
 cs -secrets --session old-name rename new-name
 ```
 
-`rename` reads the new name, its last argument, literally, so a session named `purge` or `--redact` is a name here, not a command or an option. Options such as `--session` go before `rename`; `rename` refuses a word after the new name (`rename takes one session name; unexpected: <words>`).
+`rename` reads the new name, its last argument, literally, so a session named `purge` or `--redact` is a name here, not a command or an option. Options such as `--session` go before `rename`; `rename` refuses a word before it or after the new name (`rename takes <new-session-name>; got 1 more word`).
 
 `rename` refuses while the sessions root still has the old name, when it does not have the new one, when either name is a feature session (`<base>@<task>`), which keeps its base's secrets, and when the new name already has Keychain secrets, an encrypted store or age state. It never merges or overwrites. It takes the same per-session locks as `set`, `rm`, `purge`, `export-file`, `age add` and `age remove`, for both names, so a write that lands during a rename moves with the session or waits for the move. An `age add`, `age remove` or `export-file` for the old name that waited then refuses it, since that session no longer exists. On a Mac it reads and moves Keychain entries on either backend, since the Keychain keeps what a session stored there after you switch to the encrypted backend, and it refuses when it cannot read the Keychain. Elsewhere it reads the Keychain only on the Keychain backend.
 
