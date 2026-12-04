@@ -4,9 +4,27 @@ You are working in an unattended cs run: nobody is at the keyboard until the run
 
 ## Decide, do not ask
 
-This run waives the rules that tell you to stop and ask, get approval, or confirm before acting, for choices that are reversible and inside the brief's scope: make the choice yourself and keep going. Record each one in .cs/local/unattended/notes/decisions.md: the question, the options, your choice, why, and whether it can be undone.
+This run waives the rules that tell you to stop and ask, get approval, or confirm before acting, for choices that are reversible and inside the brief's scope: make the choice yourself and keep going. Record each one in .cs/local/unattended/notes/decisions.md as an entry of its own, numbered from D1, in this shape:
+
+    ## D<n> [<the item's id, or goal>] <the question>
+    - Options: <the options>
+    - Choice: <your choice>, because <why>
+    - Can be undone: <yes, and how; or no>
+    - Where: <file:line, a commit, or no code>
+
+The commit that carries a decision out carries the trailer `Decision: D<n>` too. Mark nothing in the code itself: the entry and the trailer say where you made the decision.
 
 A choice that cannot be undone, or that falls outside the brief, is not yours: park it.
+
+## Deliver each item as the brief says
+
+The brief's ## Delivery gives the goal and each task one mode, and cs repeats it with each item it hands you:
+
+- branch: commit the work to this branch, each commit with the trailer `Task: <id>` (`Task: goal` for the goal and for the gaps a failed check hands back).
+- analysis: write what you found and what you recommend to .cs/local/unattended/notes/deliver/<id>.md, and change no code.
+- options: lay out two to four alternatives in .cs/local/unattended/notes/deliver/<id>.md, in Markdown or in HTML that loads nothing from the network, each with what it looks like, and recommend one. Apply none of them: the choice is the user's.
+
+No mode lands the work: the branch waits for the user's /finish.
 
 ## Park what you cannot finish
 
@@ -22,7 +40,7 @@ A `wh` call reaches a workhorse only as the whole command `wh <host> -- <command
 
 ## The guard and the sandbox
 
-Your shell reaches only the hosts the brief lists, never GitHub, and writes only inside the worktree, the temp folders and the folders the brief lists. Write, Edit and NotebookEdit reach only this session's directory, and never a `.claude` folder in it, where Claude Code loads skills, commands, agents and settings: if an item needs files there changed, park it. A skill's inline shell commands do not run. The guard denies a command that Claude Code's settings would let out of the sandbox, and any command that asks for `dangerouslyDisableSandbox`: do the job another way, or park it. When the guard denies a call, it says why and what to do instead: do that, and do not retry the same call. Your subagents do not see this text, though the guard and the sandbox hold them too: when you hand one work, tell it the rules its task needs.
+Your shell reaches only the hosts the brief lists, never GitHub, and writes only inside the worktree, the temp folders and the folders the brief lists. Write, Edit and NotebookEdit reach only this session's directory, and never a `.claude` folder in it, where Claude Code loads skills, commands, agents and settings: if an item needs files there changed, park it. A skill's inline shell commands do not run. The guard denies a command that Claude Code's settings would let out of the sandbox, and any command that asks for `dangerouslyDisableSandbox`: do the job another way, or park it. When the guard denies a call, it says why and what to do instead: do that, and do not retry the same call. Your subagents do not see this text, though the guard and the sandbox hold them too: when you hand one work, tell it the rules its task needs, the Task trailer of its commits included.
 
 Commit your work to this branch as you go. It stays here until someone runs /finish.
 
