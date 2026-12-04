@@ -871,7 +871,7 @@ _run_give_up() {  # cause, what the report says of it
     cs_write_atomic "$RUN_WAKE_FILE" printf '%s\n%s\n%s\n' "$pid" "$nonce" "$((RUN_STOP_WAKES + 1))" \
         || cs_write_atomic "$RUN_DIR/given-up" date +%s || rc=1
     _run_wake_stop "$pid" "$nonce"
-    RUN_GIVE_UP_SAYS="cs unattended run: $1, so the run stops where it stands: its state still reads ${state:-$RUN_STATE}$facts.$RUN_GIVE_UP_MAILED Write $RUN_NOTES/report.md now: what is done, what is left, and $2. Then end your turn."
+    RUN_GIVE_UP_SAYS="cs unattended run: $1, so the run stops where it stands: its state still reads ${state:-$RUN_STATE}$facts.$RUN_GIVE_UP_MAILED Write $RUN_NOTES/report.md now: what is done, what is left, every entry of $RUN_NOTES/decisions.md with where it was made, and $2. Then end your turn."
     return "$rc"
 }
 
@@ -2465,9 +2465,11 @@ _run_mail_keep() {  # spawner, outcome, why, what became of the facts
     cs_write_atomic "$RUN_DIR/mail" printf '%s\n' "$(date +%s)" "unattended run $CLAUDE_SESSION_NAME is $2: $3. $facts Report: $RUN_NOTES/report.md.$ask"
 }
 
-# The one block a run's end asks the model with, for report.md.
+# The one block a run's end asks the model with, for report.md: each item's
+# delivery, the open decisions apart from the rest, the parked items and
+# what is left.
 _run_report_ask() {  # outcome, why, what became of the facts, what became of the mail
-    _stop_block_print "cs unattended run: the run is $1: $2. $3$4. Write $RUN_NOTES/report.md now: the decisions that cannot be undone, each parked item with the one action that unblocks it, and what is left. Then end your turn."
+    _stop_block_print "cs unattended run: the run is $1: $2. $3$4. Write $RUN_NOTES/report.md now, in four sections: ## Deliveries, each item with its delivery mode, its outcome and where its deliverable is, a commit range or a file; ## Open decisions, every entry of $RUN_NOTES/decisions.md with where it was made; ## Parked, each parked item with the one action that unblocks it; ## Left, what is left. Then end your turn."
 }
 
 # Send the end's mail that run/mail holds, below the epoch it was kept at, to
