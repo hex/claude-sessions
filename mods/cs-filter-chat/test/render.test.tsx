@@ -76,7 +76,7 @@ test('UserMessage draws nothing for a peer, a sent message, a task notification,
   expect(calls).toBe(rows.length + 1)
 })
 
-test('UserMessage draws your text in the you ink, a slash command\'s as plain text in that ink', async ($, on) => {
+test('UserMessage draws your text in the you ink, a row that starts with a slash as plain text in that ink', async ($, on) => {
   session(on)
   on('ui.render', { component: 'UserMessage' }, ($, e) => $.ui.resolve(e).Text({ children: 'engine prompt' }))
   const plain = await $.ui.mount({ plugin: 'cs-filter-chat', surface: 'terminal', component: 'UserMessage', requestId: 'plain', props: { text: 'Read the notes', origin: { kind: 'composer' }, isExpanded: false } })
@@ -97,10 +97,22 @@ test('with filter chat on, a prompt that starts with a path draws as an ordinary
   await words.unmount()
 })
 
+test('with filter chat on, a prompt longer than the 10000 characters Claude Code draws in full keeps the engine drawing, and one of 10000 draws in the you ink', async ($, on) => {
+  session(on)
+  on('ui.render', { component: 'UserMessage' }, ($, e) => $.ui.resolve(e).Text({ children: 'engine prompt' }))
+  const drawn = async (requestId: string, text: string) => {
+    const mounted = await $.ui.mount({ plugin: 'cs-filter-chat', surface: 'terminal', component: 'UserMessage', requestId, props: { text, origin: { kind: 'composer' }, isExpanded: false } })
+    const texts = (await mounted.findAll({ type: 'Text' })).map(t => t.text === undefined || t.text.length <= 20 ? t.text : `${t.text.length} characters`)
+    await mounted.unmount()
+    return texts
+  }
+  expect([await drawn('long', 'a'.repeat(10001)), await drawn('full', 'a'.repeat(10000))]).toEqual([['engine prompt'], ['❯', '10000 characters']])
+})
+
 // The /config row cs-filter-chat.youInk names the you ink; the tests above load
 // with no value set, so they draw the manifest's default, remember.
 for (const ink of YOU_INKS) {
-  test(`with the you ink set to ${ink}, UserMessage draws the bold ❯ and your text, a slash command's included, in ${ink}`, { options: { youInk: ink } }, async ($, on) => {
+  test(`with the you ink set to ${ink}, UserMessage draws the bold ❯ and your text, a row that starts with a slash included, in ${ink}`, { options: { youInk: ink } }, async ($, on) => {
     session(on)
     on('ui.render', { component: 'UserMessage' }, ($, e) => $.ui.resolve(e).Text({ children: 'engine prompt' }))
     const plain = await $.ui.mount({ plugin: 'cs-filter-chat', surface: 'terminal', component: 'UserMessage', requestId: 'plain', props: { text: 'Read the notes', origin: { kind: 'composer' }, isExpanded: false } })

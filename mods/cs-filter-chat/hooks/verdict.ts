@@ -10,6 +10,13 @@ export type UserVerdict =
   | { readonly draw: 'you'; readonly text: string }
 
 /**
+ * The longest prompt Claude Code draws in full: a longer one (a big paste) it
+ * draws as its first and last 2500 characters around a rule naming what it
+ * hid (Claude Code 2.1.336's prompt row).
+ */
+const FULL_PROMPT_MAX = 10000
+
+/**
  * §8.1 routing by the origin the engine stamped (isExpanded rows never reach
  * here: site() passes them through):
  *
@@ -21,11 +28,14 @@ export type UserVerdict =
  *                                              drain or a hook's feedback
  *   every other kind                           the engine's: its origin is not measured
  *
+ * Your line is drawn up to FULL_PROMPT_MAX characters; a longer one keeps the
+ * engine's drawing, as one Text of ours would draw it all.
+ *
  * Exhaustive over the contract's kinds: a kind the engine adds fails to
  * compile here instead of drawing as one of the above.
  */
 export function decideUser(row: { readonly text: string; readonly origin: PromptOrigin; readonly from?: { readonly name: string } }, surface: string): UserVerdict {
-  const yours = (): UserVerdict => surface === 'terminal' ? { draw: 'you', text: row.text } : { draw: 'engine' }
+  const yours = (): UserVerdict => surface === 'terminal' && row.text.length <= FULL_PROMPT_MAX ? { draw: 'you', text: row.text } : { draw: 'engine' }
   switch (row.origin.kind) {
     case 'composer': case 'bridge': case 'sdk': case 'scheduled-trigger':
       return yours()
@@ -38,13 +48,6 @@ export function decideUser(row: { readonly text: string; readonly origin: Prompt
       return { draw: 'engine' }
   }
 }
-
-/**
- * The longest prompt Claude Code draws in full: a longer one (a big paste) it
- * draws as its first and last 2500 characters around a rule naming what it
- * hid (Claude Code 2.1.336's prompt row).
- */
-const FULL_PROMPT_MAX = 10000
 
 /**
  * The prompt ink, while filter chat is off in this session: a row typed in the
