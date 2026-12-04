@@ -186,9 +186,10 @@ run_bounded() {  # output-file command...
     if [ -n "$left" ]; then
         secs=$(printf '%d.%03d' "$((left / 1000))" "$((left % 1000))")
         (
+            nap=""
+            trap '[ -z "$nap" ] || kill "$nap" 2> /dev/null; exit 0' TERM
             sleep "$secs" &
             nap=$!
-            trap 'kill "$nap" 2> /dev/null; exit 0' TERM
             wait "$nap" && kill -TERM "$child"
         ) > /dev/null 2>&1 &
         dog=$!
@@ -315,7 +316,9 @@ index_one() {  # transcript bytes epoch from
         out="$work/$id.txt"
         {
             [ "$from" = 0 ] || cat "$current"
-            { tail -c +"$((from + 1))" "$t" 2> /dev/null || true; } | head -c "$((upto - from))" | jq -rR "$JQ_FILTER"
+            # dd seeks to <from> (BSD tail -c +N reads at about 40 MB/s).
+            { [ "$from" = 0 ] || dd bs=1 skip="$from" count=0 2> /dev/null || exit 1
+              head -c "$((upto - from))"; } < "$t" | jq -rR "$JQ_FILTER"
         } > "$out" || { rm -f "$out"; echo "session-history: could not index $t" >&2; return 0; }
         last=$(awk '$1 != "-" { last = $1 } END { print last }' "$out")
         [ -n "$last" ] || last=$(jq -nr --argjson e "$epoch" '$e | todate')
@@ -433,18 +436,22 @@ search_regex() {  # regex
 # least the rarest word's, cut at 200). Each of those lines scores the sum,
 # over the words it holds, of one over the number of times that word appears,
 # so one rare identifier outweighs any number of common words; equal scores
-# keep the newest first. Every step is an rg the budget stops, or an awk over
-# those 200 lines, so the run stays bounded however large the index grows.
+# keep the newest first. The two rg runs and the count between them each stop
+# at the deadline; what follows reads only the 200 lines and the few words.
 search_words() {  # word...
-    local status=0 base=() any=() w n counts=""
+    local status=0 base=() any=() w n
     while IFS= read -r a; do base+=("$a"); done < <(search_args)
     base+=(--with-filename -i -F)
     for w in "$@"; do any+=(-e "$w"); done
     run_bounded "$work/found" rg "${base[@]}" -o --no-filename --no-line-number "${any[@]}" -- "$index" || status=$?
     rg_finished "$status" "$work/found.err" "the words"
-    counts=$(LC_ALL=C awk '{ held[tolower($0)]++ } END { for (w in held) print held[w], w }' "$work/found")
-    [ -n "$counts" ] || return 0
-    printf '%s\n' "$counts" | LC_ALL=C sort -n -k1,1 > "$work/counts"
+    status=0
+    # shellcheck disable=SC2016  # awk's own program
+    run_bounded "$work/held" env LC_ALL=C awk '{ held[tolower($0)]++ } END { for (w in held) print held[w], w }' "$work/found" || status=$?
+    [ "$status" -ne 124 ] || { echo "session-history: gave up after $budget ms" >&2; exit 0; }
+    [ "$status" -eq 0 ] || die "awk failed counting the words (exit $status): $(head -c 600 "$work/held.err")"
+    [ -s "$work/held" ] || return 0
+    LC_ALL=C sort -n -k1,1 "$work/held" > "$work/counts"
     local fetch=() total=0
     while read -r n w; do
         [ "${#fetch[@]}" -eq 0 ] || [ $((total + n)) -le 200 ] || break

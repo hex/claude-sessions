@@ -582,6 +582,32 @@ test_a_bad_pattern_fails_with_rgs_words() {
     assert_eq "session-history: rg failed on the pattern (exit 2): rg: regex parse error:" "$(printf '%s\n' "$out" | head -n 1)" "rg's words" || return 1
 }
 
+# A refresh renames the file of a conversation it updates, so rg can find a
+# file gone between listing and reading it: that file's error is not the
+# search's, and the hits still come. Any other rg error still fails it.
+test_a_file_gone_mid_search_is_not_an_error() {
+    require_tool rg || return $?
+    _release_conversations || return 1
+    mkdir -p "$TEST_TMPDIR/gone-bin"
+    cat > "$TEST_TMPDIR/gone-bin/rg" << EOF
+#!/bin/sh
+"$(command -v rg)" "\$@"
+status=\$?
+[ "\$status" -le 1 ] || exit "\$status"
+echo "rg: $INDEX/20261101000000000~gone.txt: \$GONE_ERROR" >&2
+exit 2
+EOF
+    chmod +x "$TEST_TMPDIR/gone-bin/rg"
+    local out rc=0
+    out=$(GONE_ERROR="No such file or directory (os error 2)" PATH="$TEST_TMPDIR/gone-bin:$PATH" _search search --no-refresh release_notes 2>&1) || rc=$?
+    assert_eq "0" "$rc" "a file gone mid-search" || return 1
+    assert_eq "1" "$(printf '%s\n' "$out" | grep -cxF "conv-a 2026-11-02T10:00:00.000Z user: Where should the release_notes folder go?")" "the hits still come" || return 1
+    rc=0
+    out=$(GONE_ERROR="Permission denied (os error 13)" PATH="$TEST_TMPDIR/gone-bin:$PATH" _search search --no-refresh release_notes 2>&1) || rc=$?
+    assert_eq "1|session-history: rg failed on the pattern (exit 2): rg: $INDEX/20261101000000000~gone.txt: Permission denied (os error 13)" \
+        "$rc|$(printf '%s\n' "$out" | head -n 1)" "another error fails the search" || return 1
+}
+
 # The search ignores case unless asked not to.
 test_the_search_ignores_case_unless_told() {
     require_tool rg || return $?
@@ -880,6 +906,7 @@ run_test test_the_index_holds_only_what_the_person_typed
 run_test test_a_malformed_line_is_skipped_alone
 run_test test_the_search_leaves_out_the_conversation_asking
 run_test test_a_bad_pattern_fails_with_rgs_words
+run_test test_a_file_gone_mid_search_is_not_an_error
 run_test test_the_search_ignores_case_unless_told
 run_test test_a_pattern_with_named_groups_keeps_the_window
 run_test test_an_undated_conversation_sorts_by_its_transcript_time

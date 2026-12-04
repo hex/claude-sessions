@@ -644,8 +644,8 @@ _trace "budget=$_BUDGET_MS"
 # gives up silently past it. The transcripts are the folder Claude Code names
 # in transcript_path; the index is the session's private one (the vault, when
 # encrypted), so a locked vault searches nothing. The search only reads the
-# index, never refreshes it (the Stop hook, stop-notices.sh, does), so one rg
-# over the index bounds it. hook.sh leaves out the conversation asking, whose
+# index, never refreshes it (the Stop hook, stop-notices.sh, does), and each
+# of its steps over the index stops at the deadline. hook.sh leaves out the conversation asking, whose
 # own prompt would answer every search.
 # CS_HISTORY_PROMPT_DISABLE turns it off.
 _hist_hook="$(dirname "$0")/../skills/session-history/scripts/hook.sh"
