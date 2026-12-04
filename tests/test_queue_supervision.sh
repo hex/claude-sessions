@@ -3833,6 +3833,59 @@ test_run_hands_each_item_out_with_its_delivery() {
     assert_eq "" "$(_un_delivery_lines "$out")" "a brief with no ## Delivery gives no delivery" || return 1
 }
 
+# The non-blank lines of one section of the run's facts.md.
+_un_facts_section() {  # title
+    awk -v t="## $1" '/^## / { f = ($0 == t); next } f && NF' "$(_un_run)/facts.md"
+}
+
+# facts.md says how each item was to be delivered and what it left: the
+# goal and each base task with its mode and its commits since the start, a
+# commit counted by its Task trailer matched whole (Task: 400 is not 40), and
+# for analysis and options whether its page is in notes/deliver/, which cs
+# never reads through a link. The commits with no Task trailer are counted
+# too, so a count of 0 cannot hide work the trailer missed. A brief with no
+# ## Delivery says the mode was not recorded.
+test_run_facts_say_how_each_item_was_delivered() {
+    local q run notes
+    _un_session "fd"
+    q="$CLAUDE_SESSION_META_DIR/local"
+    run=$(_un_run)
+    notes="$q/unattended/notes"
+    _un_delivery_brief branch analysis options
+    _un_start "Work the goal in .cs/brief.md until every item under its ## Done when holds." "4: ask the team" "40: build it" || return 1
+    _un_git commit -q --allow-empty -m "Say hello" -m "Task: goal" || return 1
+    _un_stop "cs-task-done" > /dev/null || return 1
+    _un_git commit -q --allow-empty -m "Try the change the team asked about" -m "Task: 4" || return 1
+    mkdir -p "$notes/deliver"
+    printf 'What the team said.\n' > "$notes/deliver/4.md"
+    _un_stop "cs-task-done" > /dev/null || return 1
+    _un_git commit -q --allow-empty -m "Sketch an option" -m "Task: 40" || return 1
+    _un_git commit -q --allow-empty -m "A subagent's commit" || return 1
+    _un_git commit -q --allow-empty -m "Another task's commit" -m "Task: 400" || return 1
+    printf 'elsewhere\n' > "$TEST_TMPDIR/elsewhere.md"
+    ln -s "$TEST_TMPDIR/elsewhere.md" "$notes/deliver/40.md"
+    _un_five_hour 90
+    _un_stop "DELTA" > /dev/null || return 1
+    assert_eq "parked" "$(cat "$run/state")" "fixture: the run is parked" || return 1
+    assert_eq "- goal (branch): 1 commit(s)" "$(_un_facts_section Goal)" "the goal's mode and commits" || return 1
+    assert_eq "- 4 (analysis): done, not verified, 1 commit(s), deliver/4.md present
+- 40 (options): left, 1 commit(s), deliver/40.md is a link, which cs did not follow" \
+        "$(_un_facts_section "Base tasks")" "each task's mode, commits and page" || return 1
+    assert_eq "Commits with no Task trailer: 1." "$(_un_facts_section Branch | grep '^Commits with no Task trailer')" "the commits no trailer names" || return 1
+
+    _un_session "fn"
+    run=$(_un_run)
+    _un_brief '- the README says hello'
+    _un_start "Work the goal in .cs/brief.md until every item under its ## Done when holds." "7: tidy the README" || return 1
+    _un_git commit -q --allow-empty -m "Tidy" || return 1
+    _un_five_hour 90
+    _un_stop "DELTA" > /dev/null || return 1
+    assert_eq "parked" "$(cat "$run/state")" "fixture: the run is parked" || return 1
+    assert_eq "- goal (mode not recorded): 0 commit(s)" "$(_un_facts_section Goal)" "no ## Delivery: the goal's mode is not recorded" || return 1
+    assert_eq "- 7 (mode not recorded): left, 0 commit(s)" "$(_un_facts_section "Base tasks")" "no ## Delivery: the task's mode is not recorded" || return 1
+    assert_eq "Commits with no Task trailer: 1." "$(_un_facts_section Branch | grep '^Commits with no Task trailer')" "no ## Delivery: the commit is untagged" || return 1
+}
+
 # The mail asks nothing of the base's task list when the brief took no task,
 # and facts.md then lists none. When cs could not write facts.md, the mail
 # says so in place of its path and asks the base to leave the tasks pending,
@@ -4857,6 +4910,7 @@ run_test test_run_end_killed_after_its_mail_went_does_not_send_it_again
 run_test test_run_end_mail_goes_past_an_earlier_runs_copy
 run_test test_run_end_lists_each_base_task_and_the_mail_says_what_to_mark
 run_test test_run_hands_each_item_out_with_its_delivery
+run_test test_run_facts_say_how_each_item_was_delivered
 run_test test_run_end_mail_asks_no_reconcile_without_tasks_or_facts
 run_test test_run_end_recorded_on_a_running_run_is_finished_by_the_next_stop
 run_test test_run_end_cut_off_once_logged_is_logged_once
