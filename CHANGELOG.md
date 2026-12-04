@@ -6,11 +6,15 @@ All notable changes to cs are documented here. Release notes are also available 
 
 ## Unreleased
 
+### Features
+- `cs -secrets get --no-newline <name>` (or `-n`) prints the value without the newline `get` ends it with, for a tool that reads a piped value or a token file whole. Without the option `get` prints as before, and any other command refuses it.
+
 ### Fixes
-- The secrets section of a session's `CLAUDE.local.md` no longer tells Claude to pass a secret as `--token "$(cs -secrets get API_KEY)"`. That put the value in the command's arguments, which `ps` shows to every user on the machine and endpoint security software can log. The section now ranks three ways to hand a retrieved value to a command: on stdin (`cs -secrets get API_KEY | some-command --token-stdin`), through a file descriptor (`--token-file <(cs -secrets get API_KEY)`), then in an environment variable the tool reads. Only a tool that takes the value no other way gets it as an argument. The next open rewrites the section in an existing session, unless you edited it.
+- The secrets section of a session's `CLAUDE.local.md` no longer tells Claude to pass a secret as `--token "$(cs -secrets get API_KEY)"`. That put the value in the command's arguments, which `ps` shows to every user on the machine and endpoint security software can log. The section now ranks three ways to hand a retrieved value to a command: on stdin (`cs -secrets get API_KEY | some-command --token-stdin`), through a file descriptor (`--token-file <(cs -secrets get API_KEY)`, in bash or zsh), then in an environment variable the tool reads by name. Only a tool that takes the value no other way gets it as an argument. The next open rewrites the section in an existing session, a feature session (`<base>@<task>`) included, unless you edited it. An edited section that still passes a secret as `--token "$(cs -secrets get ...)"` stays as you wrote it, and the open prints a warning naming the file and the fix.
+- The secrets rules SessionStart and SubagentStart add to each conversation point at that section for a retrieved value, and say that the pipe they forbid is an echo or printf of the value.
 
 ### Docs
-- docs/secrets.md says how to pass a secret to a command, in the same order.
+- docs/secrets.md says how to pass a secret to a command, in the same order, and stores a value from a file on stdin where it piped a printf.
 
 ## 2026.12.2
 
