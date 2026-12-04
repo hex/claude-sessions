@@ -7,13 +7,13 @@ All notable changes to cs are documented here. Release notes are also available 
 ## Unreleased
 
 ### Features
-- The prompts you type draw in your colour in every session, with filter chat off as well as on: a bold `❯` and your text in the colour of the `/config` row `cs: Filter chat: your lines' colour`. A slash command Claude Code runs keeps Claude Code's drawing. Messages from other sessions, helpers and teammates, task notifications and hook feedback keep Claude Code's drawing. The new cs setting `CS_PROMPT_INK_DISABLE`, `Colour my prompts` in the `Terminal` group of `/cs`, turns it off at `1`; a change applies by your next prompt. With filter chat on, your prompts draw as before whatever it says.
+- Your prompts draw in your colour in every session, with filter chat off as well as on: a bold `❯` and your text in the colour of the `/config` row `cs: Filter chat: your lines' colour`. cs draws the row itself, so it has no background box, no prompt-mode Markdown, no image-link marking and no dimming while a prompt waits in the queue. Slash commands Claude Code runs, messages from other sessions, helpers and teammates, task notifications and hook feedback keep Claude Code's drawing. To turn it off, set `CS_PROMPT_INK_DISABLE` to `1` (`Colour my prompts` in the `Terminal` group of `/cs`); the change applies by your next prompt. With filter chat on, your prompts draw as before, whatever the setting says.
 
 ### Changed
-- With filter chat on, a message that starts with `/` and names no command Claude Code runs, such as `/tmp is full of logs`, draws as plain text in your colour, instead of its first word in your colour and the rest dim.
+- With filter chat on, a message that starts with `/` but names no command Claude Code runs, such as `/tmp is full of logs`, draws as plain text in your colour. Before, its first word was in your colour and the rest dim.
 
 ### Fixes
-- With filter chat on, a message over 10000 characters, such as a big paste, keeps Claude Code's drawing, its first and last 2500 characters around a rule naming what it hid, instead of drawing whole.
+- With filter chat on, a message over 10000 characters, such as a big paste, keeps Claude Code's drawing: its first and last 2500 characters around a rule saying what it hid. Before, it drew whole.
 
 ## 2026.12.2
 
