@@ -445,6 +445,26 @@ test_launch_refuses_a_seed_whose_wh_pattern_could_chain() {
     assert_not_exists "$TEST_TMPDIR/claude-args" "claude never starts" || return 1
 }
 
+# The launch reads the ## Delivery again from the seed it takes, so a seed
+# whose delivery cs -spawn would refuse starts nothing and writes nothing; in
+# the spawn's own window the seed is set aside.
+test_launch_refuses_a_seed_whose_delivery_cs_spawn_refuses() {
+    local seed="$CS_SESSIONS_ROOT/.spawn/base@feat.seed" err
+    _deploy_rail_files
+    _claude_records_its_args
+    create_test_session_with_git base > /dev/null
+    _unattended_brief "$TEST_TMPDIR/brief.md"
+    _spawn_unattended base@feat "$TEST_TMPDIR/brief.md" > /dev/null 2>&1 || { echo "  cs -spawn --unattended failed"; return 1; }
+    awk '$0 == "- 9: analysis" { print "- 9: merge"; next } { print }' "$seed" > "$seed.cut" && mv "$seed.cut" "$seed"
+    err=$(CS_SPAWN_TOKEN="$(sed -n 1p "$seed")" "$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on"; return 1; }
+    assert_eq "Error: the ## Delivery item '9: merge' in the seed's brief names no delivery mode; the modes are branch, analysis and options" \
+        "$(printf '%s\n' "$err" | tail -1)" "the open names the item" || return 1
+    assert_not_exists "$seed" "the seed is not staged" || return 1
+    assert_file_exists "$seed.stale" "the seed is set aside" || return 1
+    assert_not_exists "$(RUN)" "no run folder written" || return 1
+    assert_not_exists "$TEST_TMPDIR/claude-args" "claude never starts" || return 1
+}
+
 # A seed flagged for an unattended run that carries no brief starts nothing;
 # in the spawn's own window the seed is set aside, and spawning again stages
 # the run over.
@@ -3267,6 +3287,7 @@ run_test test_a_refused_spawn_window_nobody_hears_of_keeps_the_seed
 run_test test_a_seed_set_aside_keeps_an_earlier_one
 run_test test_launch_refuses_a_seed_whose_sandbox_folder_cs_spawn_refuses
 run_test test_launch_refuses_a_seed_whose_wh_pattern_could_chain
+run_test test_launch_refuses_a_seed_whose_delivery_cs_spawn_refuses
 run_test test_launch_refuses_an_unattended_seed_without_a_brief
 run_test test_launch_refuses_a_seed_over_a_recorded_run
 run_test test_the_seed_preview_lists_the_runs_goal_and_tasks
