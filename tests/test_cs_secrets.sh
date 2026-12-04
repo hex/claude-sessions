@@ -344,8 +344,9 @@ test_no_newline_is_refused_outside_get() {
 # A word no command has a place for is refused before anything runs. The
 # refusal names the command, its arguments and how many words were extra, never
 # the words, since one may be the value: a third word after set NAME VALUE, an
-# empty one, a stray word before the command and a value spelled like a command
-# word all store nothing, and get, delete and list refuse a word past their own.
+# empty one and a stray word before the command all store nothing, and get,
+# delete and list refuse a word past their own. A stray first word is no
+# command, so every word after it is counted as one with no command.
 test_an_extra_word_is_refused_before_anything_runs() {
     local out rc
     rc=0
@@ -359,15 +360,12 @@ test_an_extra_word_is_refused_before_anything_runs() {
     rc=0
     out=$("$CS_SECRETS_BIN" stray set extra_key sk_canary_77 2>&1) || rc=$?
     assert_eq "1" "$rc" "a word before set exits 1" || return 1
-    assert_eq "Error: set takes <name> [value]; got 1 more word" "$out" "a word before the command is counted, not named" || return 1
+    assert_eq "Error: got 4 words and no command" "$(printf '%s\n' "$out" | head -1)" "a stray first word leaves no command" || return 1
+    assert_output_not_contains "$out" "sk_canary_77" "the refusal never prints a word" || return 1
     rc=0
     out=$("$CS_SECRETS_BIN" store extra_key sk_canary_77 v2 v3 2>&1) || rc=$?
     assert_eq "1" "$rc" "store NAME VALUE WORD WORD exits 1" || return 1
     assert_eq "Error: store takes <name> [value]; got 2 more words" "$out" "store counts two extra words" || return 1
-    rc=0
-    out=$("$CS_SECRETS_BIN" set extra_key list 2>&1) || rc=$?
-    assert_eq "1" "$rc" "set NAME with a value spelled list exits 1" || return 1
-    assert_eq "Error: list takes no arguments; got 1 more word" "$out" "a value spelled like a command is never printed" || return 1
     rc=0
     out=$("$CS_SECRETS_BIN" get extra_key 2>&1) || rc=$?
     assert_eq "3" "$rc" "get of the refused name exits 3, not found" || return 1
@@ -422,12 +420,68 @@ test_an_option_without_its_value_is_refused() {
     assert_eq "Error: --from takes a backend: --from <backend>" "$out" "--from names itself" || return 1
 }
 
-# An unknown age subcommand is named as one, before any word is counted.
-test_an_unknown_age_subcommand_is_named_before_words_are_counted() {
+# An unknown age subcommand is refused before any word is counted, with the
+# subcommands there are and never the word, which may be a value typed in its
+# place.
+_AGE_SUBCOMMAND_ERROR='Error: Unknown age subcommand; the age subcommands are init, pubkey, add, list and remove'
+test_an_unknown_age_subcommand_is_refused_before_words_are_counted() {
     local out rc=0
-    out=$("$CS_SECRETS_BIN" age bogus extra 2>&1) || rc=$?
-    assert_eq "1" "$rc" "age bogus extra exits 1" || return 1
-    assert_eq "Error: Unknown age subcommand: bogus" "$out" "the subcommand is named" || return 1
+    out=$("$CS_SECRETS_BIN" age sk_canary_77 extra 2>&1) || rc=$?
+    assert_eq "1" "$rc" "age WORD extra exits 1" || return 1
+    assert_eq "$_AGE_SUBCOMMAND_ERROR" "$out" "the refusal lists the subcommands" || return 1
+}
+
+# The command is the first word that is not an option, and every word after
+# it is the command's: a secret may be named rename, age or list, and a value
+# may be spelled like a command. None of these runs another command, and no
+# refusal prints the value.
+test_a_command_word_after_the_command_is_an_argument() {
+    local out rc nm
+    for nm in rename age list; do
+        printf 'v_%s' "$nm" | "$CS_SECRETS_BIN" set "$nm" >/dev/null 2>&1
+        assert_eq "v_$nm" "$("$CS_SECRETS_BIN" get "$nm" 2>&1)" "a secret named $nm is stored and read back" || return 1
+        rc=0
+        out=$("$CS_SECRETS_BIN" delete "$nm" 2>&1) || rc=$?
+        assert_eq "0" "$rc" "delete $nm exits 0: $out" || return 1
+        rc=0
+        out=$("$CS_SECRETS_BIN" get "$nm" 2>&1) || rc=$?
+        assert_eq "3" "$rc" "a deleted secret named $nm is gone" || return 1
+    done
+    rc=0
+    out=$("$CS_SECRETS_BIN" set rename sk_canary_77 2>&1) || rc=$?
+    assert_eq "0" "$rc" "set rename VALUE exits 0" || return 1
+    assert_output_not_contains "$out" "sk_canary_77" "set rename VALUE prints no value" || return 1
+    assert_eq "sk_canary_77" "$("$CS_SECRETS_BIN" get rename 2>&1)" "set rename VALUE stores the value under rename" || return 1
+    rc=0
+    out=$("$CS_SECRETS_BIN" set age sk_canary_77 2>&1) || rc=$?
+    assert_eq "0" "$rc" "set age VALUE exits 0" || return 1
+    assert_output_not_contains "$out" "sk_canary_77" "set age VALUE prints no value" || return 1
+    assert_eq "sk_canary_77" "$("$CS_SECRETS_BIN" get age 2>&1)" "set age VALUE stores the value under age" || return 1
+    "$CS_SECRETS_BIN" set spelled_key list >/dev/null 2>&1
+    assert_eq "list" "$("$CS_SECRETS_BIN" get spelled_key 2>&1)" "a value spelled list is stored as list" || return 1
+    rc=0
+    out=$("$CS_SECRETS_BIN" set word_key age sk_canary_77 2>&1) || rc=$?
+    assert_eq "1" "$rc" "set NAME age VALUE exits 1" || return 1
+    assert_eq "Error: set takes <name> [value]; got 1 more word" "$out" "age after the name is a word, counted" || return 1
+    rc=0
+    out=$("$CS_SECRETS_BIN" get word_key 2>&1) || rc=$?
+    assert_eq "3" "$rc" "the refused set stored nothing" || return 1
+}
+
+# An unknown option after set or store NAME stands where the value goes, so
+# the refusal does not print it; before the command it is printed, as the
+# unknown-option test checks.
+test_an_unknown_option_in_the_value_place_is_not_printed() {
+    local out rc cmd
+    for cmd in set store; do
+        rc=0
+        out=$("$CS_SECRETS_BIN" "$cmd" opt_key --sk_canary_77 2>&1) || rc=$?
+        assert_eq "1" "$rc" "$cmd NAME --WORD exits 1" || return 1
+        assert_eq "Error: unknown option after the name; pass a value that starts with - on stdin" "$out" "$cmd names no word" || return 1
+    done
+    rc=0
+    out=$("$CS_SECRETS_BIN" get opt_key 2>&1) || rc=$?
+    assert_eq "3" "$rc" "the refused set stored nothing" || return 1
 }
 
 # cs -secrets hands its arguments to cs-secrets, so the option reaches get
@@ -4777,7 +4831,7 @@ test_rename_refuses_a_second_name() {
     rc=0
     out=$(_kc_secrets --session alpha stray rename bravo 2>&1) || rc=$?
     assert_eq "1" "$rc" "a word before rename exits 1: $out" || return 1
-    assert_eq "Error: rename takes <new-session-name>; got 1 more word" "$out" "the refusal counts the word before rename" || return 1
+    assert_eq "Error: got 3 words and no command" "$(printf '%s\n' "$out" | head -1)" "a stray first word leaves no command, so rename does not run" || return 1
     assert_eq "cs:alpha:K1
 cs:alpha:K2" "$(_kc_services)" "alpha's Keychain entries stay" || return 1
     assert_eq "value-enc" "$("$CS_SECRETS_BIN" --session alpha get E1 2>&1)" "alpha's encrypted store stays" || return 1
@@ -5273,7 +5327,9 @@ run_test test_cs_secrets_route_passes_no_newline_to_get
 run_test test_an_extra_word_is_refused_before_anything_runs
 run_test test_words_without_a_command_are_refused
 run_test test_an_option_without_its_value_is_refused
-run_test test_an_unknown_age_subcommand_is_named_before_words_are_counted
+run_test test_an_unknown_age_subcommand_is_refused_before_words_are_counted
+run_test test_a_command_word_after_the_command_is_an_argument
+run_test test_an_unknown_option_in_the_value_place_is_not_printed
 run_test test_get_no_newline_keeps_a_multi_line_value_whole
 run_test test_get_prints_a_value_that_looks_like_an_echo_option
 run_test test_set_takes_dash_n_as_its_value
