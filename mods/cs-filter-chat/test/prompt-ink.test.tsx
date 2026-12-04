@@ -129,6 +129,22 @@ for (const [name, w] of [
   await mounted.unmount()
 })
 
+test('a prompt typed right after a change in the /cs pane draws from the switch the load last read until its turn starts, then redraws in the new one', async ($, on) => {
+  const w: World = { filterChat: '0' }
+  const seen = world(on, w)
+  on('turn.start', (_$, e) => ({ turnId: e.turnId }))
+  const earlier = await $.ui.mount(row('Read the notes', { kind: 'composer' }, 'earlier'))
+  w.session = 'CS_PROMPT_INK_DISABLE=1\n'
+  const typed = await $.ui.mount(row('Now the tests', { kind: 'composer' }, 'typed'))
+  expect(await textsOf(typed)).toEqual(['❯', 'Now the tests'])
+  await $.turn.start({ text: 'Now the tests', turnId: 'turn-1' })
+  await typed.redraw()
+  await earlier.redraw()
+  expect([seen.invalidations, await textsOf(typed), await textsOf(earlier)]).toEqual([1, ['engine prompt'], ['engine prompt']])
+  await earlier.unmount()
+  await typed.unmount()
+})
+
 test('a settings file that cannot be read at the load\'s first read leaves your prompts in the engine drawing, whatever this machine\'s file says, and is logged once with its path and the error', async ($, on) => {
   const seen = world(on, { session: { deny: 'EACCES: permission denied' }, filterChat: '0' })
   const first = await $.ui.mount(row('Read the notes', { kind: 'composer' }, 'first'))
