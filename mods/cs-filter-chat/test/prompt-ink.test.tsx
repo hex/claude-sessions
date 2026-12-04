@@ -78,7 +78,7 @@ const row = (text: string, origin: PromptOrigin, requestId: string, from?: { nam
 
 const textsOf = async (mounted: { findAll: (q: { type: string }) => Promise<{ text?: string }[]> }) => (await mounted.findAll({ type: 'Text' })).map(text => text.text)
 
-test('with filter chat off and the setting unset, a composer row draws the bold ❯ and your text in the you ink, a slash command\'s as plain text, each over the engine drawing it still ran, and no process starts', async ($, on) => {
+test('with filter chat off and the setting unset, a composer row draws the bold ❯ and your text in the you ink, a row that starts with a slash as plain text, each over the engine drawing it still ran, and no process starts', async ($, on) => {
   const seen = world(on, { filterChat: '0' })
   const plain = await $.ui.mount(row('Read the notes', { kind: 'composer' }, 'plain'))
   const mark = await plain.find({ type: 'Text', text: '❯' })
@@ -95,9 +95,9 @@ test('with filter chat off and the setting unset, a composer row draws the bold 
   await command.unmount()
 })
 
-test('a prompt that starts with a slash draws as plain text in the you ink: a path, a command, a plugin\'s command, one with no arguments, another case and an alias alike', async ($, on) => {
+test('a prompt that starts with a slash and names no command, a path or an ordinary word, draws as plain text in the you ink (a slash command Claude Code runs never reaches this hook)', async ($, on) => {
   world(on, { filterChat: '0' })
-  for (const [index, text] of ['/tmp is full of logs', '/clear', '/cs-images:show-image the diagram', '/Review the branch', '/continue'].entries()) {
+  for (const [index, text] of ['/tmp is full of logs', '/sigh, the build broke again'].entries()) {
     const mounted = await $.ui.mount(row(text, { kind: 'composer' }, `row-${index}`))
     const line = await mounted.find({ type: 'Text', text })
     expect([await textsOf(mounted), line?.props.color, line?.props.dimColor]).toEqual([['❯', text], 'remember', undefined])
@@ -272,6 +272,33 @@ test('a first read that fails after a turn\'s newer read settled draws from the 
   w.pinHold?.release()
   const first = await mounting
   expect([await textsOf(first), seen.invalidations]).toEqual([['❯', 'Read the notes'], 0])
+  await first.unmount()
+})
+
+test('a read that settles after a turn\'s newer read started, and before that newer read fails, keeps its answer: the row draws from it', async ($, on) => {
+  const w: World = { filterChat: '0', hold: hold() }
+  const seen = world(on, w)
+  on('turn.start', (_$, e) => ({ turnId: e.turnId }))
+  const mounting = $.ui.mount(row('Read the notes', { kind: 'composer' }, 'first'))
+  await w.hold?.reached
+  w.failPins = 1
+  await $.turn.start({ text: 'go on', turnId: 'turn-1' })
+  for (let tick = 0; tick < 20 && seen.logs.length === 0; tick++) await Promise.resolve()
+  w.hold?.release()
+  const first = await mounting
+  expect([await textsOf(first), seen.invalidations, seen.logs]).toEqual([['❯', 'Read the notes'], 0, ['CS_PROMPT_INK_DISABLE not read: cs-filter-chat: $.env.get: the environment could not be read']])
+  await first.unmount()
+})
+
+test('two settings files that cannot be read are each logged once with their path and error, however many turns read them', async ($, on) => {
+  const seen = world(on, { filterChat: '0', session: { deny: 'EACCES: permission denied' }, machine: { deny: 'EACCES: permission denied' } })
+  on('turn.start', (_$, e) => ({ turnId: e.turnId }))
+  const first = await $.ui.mount(row('Read the notes', { kind: 'composer' }, 'first'))
+  for (const turn of ['turn-1', 'turn-2', 'turn-3']) {
+    await $.turn.start({ text: 'go on', turnId: turn })
+    for (let tick = 0; tick < 20; tick++) await Promise.resolve()
+  }
+  expect([await textsOf(first), seen.logs]).toEqual([['❯', 'Read the notes'], ['could not read /session/.cs/local/config: cs-filter-chat: $.fs.read: EACCES: permission denied', 'could not read /home/.config/cs/config: cs-filter-chat: $.fs.read: EACCES: permission denied']])
   await first.unmount()
 })
 

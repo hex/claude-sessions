@@ -35,8 +35,8 @@ export type Load = {
   vet?: Vetted
   /** The last read-side refusal logged, so each distinct refusal is logged once per load, as cs's band de-duplicates its filter chat complaint. Cleared by a pass. */
   vetLogged?: string
-  /** The last settings file read error logged (fileFlag, for filter chat and the prompt ink alike); a read that finds the same error again does not log it twice in a row. */
-  fileLogged?: string
+  /** Each settings file's read error last logged, by path (fileFlag, for filter chat and the prompt ink alike): a read that finds the same error in the same file again logs nothing; a read that succeeds or finds the file absent forgets it. */
+  fileLogged: Map<string, string>
   /**
    * Read tickets for the setting (applyFilterChat): `started` is taken
    * when a read begins, `applied` is the ticket of the read the mirror holds.
@@ -51,7 +51,7 @@ export type Load = {
 }
 
 export function newLoad(): Load {
-  return { reads: { started: 0, applied: 0 } }
+  return { reads: { started: 0, applied: 0 }, fileLogged: new Map() }
 }
 
 /**
@@ -142,22 +142,27 @@ async function flagAt(load: Load, $: $, path: string): Promise<boolean | undefin
  * that cannot be read says nothing, as cs's loader reads a missing,
  * unreadable or directory path as empty (lib/03-config.sh _cs_config_read),
  * so the reader goes on to the next file; any read error but ENOENT is
- * logged with the path and the error (once in a row, Load.fileLogged).
+ * logged with the path and the error, once until that file's error changes
+ * (Load.fileLogged).
  */
 export async function fileFlag(load: Load, $: $, path: string, key: string): Promise<boolean | undefined> {
+  let text: string
   try {
-    return flagOf(await $.fs.read(path), key)
+    text = await $.fs.read(path)
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    if (!/\bENOENT\b/.test(message)) await logFileProblem(load, $, logs.unread(path, message))
+    if (/\bENOENT\b/.test(message)) load.fileLogged.delete(path)
+    else await logFileProblem(load, $, path, message)
     return undefined
   }
+  load.fileLogged.delete(path)
+  return flagOf(text, key)
 }
 
-async function logFileProblem(load: Load, $: $, line: string): Promise<void> {
-  if (line === load.fileLogged) return
-  load.fileLogged = line
-  await $.ui.log(line)
+async function logFileProblem(load: Load, $: $, path: string, message: string): Promise<void> {
+  if (load.fileLogged.get(path) === message) return
+  load.fileLogged.set(path, message)
+  await $.ui.log(logs.unread(path, message))
 }
 
 /**

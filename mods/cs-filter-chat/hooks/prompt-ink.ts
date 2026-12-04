@@ -19,6 +19,8 @@ export type PromptInk = {
   first?: Promise<boolean>
   /** How many reads have started: a read that settles after a newer one started answers with the newer one, so an older answer never lands after a newer one. */
   started: number
+  /** The read whose answer `on` holds (0: none): a read whose newer read fails applies its own answer only when no read newer than it has applied one. */
+  applied: number
   /** The newest read started. */
   newest?: Promise<boolean>
   /** A draw found no switch, as its read failed, and kept Claude Code's drawing: the first read that settles redraws. */
@@ -26,7 +28,7 @@ export type PromptInk = {
 }
 
 export function newPromptInk(): PromptInk {
-  return { started: 0, missed: false }
+  return { started: 0, applied: 0, missed: false }
 }
 
 /**
@@ -61,16 +63,29 @@ export function readPromptInk(ink: PromptInk, load: Load, $: $): Promise<boolean
 
 /**
  * Reads the setting and applies it to the switch, unless a newer read has
- * started, whose answer it takes. A read that moves a switch a read already
- * set redraws, so the rows follow at the next prompt; the first read to
- * settle redraws only when a draw missed it, as every other row waits for it.
+ * started, whose answer it takes. When that newer read fails, this read's
+ * answer is the newest that succeeded: it applies, unless a read newer than
+ * this one applied first. A read that moves a switch a read already set
+ * redraws, so the rows follow at the next prompt; the first read to settle
+ * redraws only when a draw missed it, as every other row waits for it.
  */
 async function refresh(ink: PromptInk, load: Load, $: $, read: number): Promise<boolean> {
   const on = !await promptInkDisabled(load, $)
   const newer = read === ink.started ? undefined : ink.newest
-  if (newer !== undefined) return newer
+  if (newer === undefined) return apply(ink, $, read, on)
+  try {
+    return await newer
+  } catch {
+    if (read > ink.applied) return apply(ink, $, read, on)
+    if (ink.on === undefined) throw new Error(`prompt ink read ${read} found read ${ink.applied} applied and no switch set`)
+    return ink.on
+  }
+}
+
+async function apply(ink: PromptInk, $: $, read: number, on: boolean): Promise<boolean> {
   const was = ink.on
   ink.on = on
+  ink.applied = read
   const redraw = was === undefined ? ink.missed : was !== on
   ink.missed = false
   if (redraw) await $.ui.invalidate('ui.render')
