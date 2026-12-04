@@ -4,6 +4,12 @@ All notable changes to cs are documented here. Release notes are also available 
 
 <!-- New entries group changes under Keep-a-Changelog headings (Added / Changed / Removed / Fixes / Docs), or Features / Performance where those fit the release. -->
 
+## Unreleased
+
+### Features
+- A `session-history` skill searches the words of the session's earlier conversations: the person's prompts and Claude's replies, never tool output. Claude reaches for it when a question needs a fact from an earlier conversation that no memory file, narrative, handoff or commit holds. It keeps a text index of every transcript in the session's transcript folder under `.cs/local/conversation-index/` (in the vault for an encrypted session) and refreshes only what changed on each search. Hits come newest conversation first, each with the text around its match. The index keeps a conversation after Claude Code deletes its transcript (`cleanupPeriodDays`).
+- The session protocol in `CLAUDE.local.md` and the context a session starts with name the skill. An open adds the line to an existing session's protocol paragraph.
+
 ## 2026.12.2
 
 ### Features
