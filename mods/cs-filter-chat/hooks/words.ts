@@ -11,6 +11,7 @@ export const logs = {
   unread: (path: string, reason: string) => `could not read ${path}: ${reason}`,
   filterChatOff: (refusal: string) => `filter chat is off in this session: ${refusal}`,
   promptInkNotRead: (reason: string) => `CS_PROMPT_INK_DISABLE not read: ${reason}`,
+  commandsNotListed: (reason: string) => `Claude Code's commands not listed again: ${reason}`,
 } as const
 export const replies = {
   notASession: 'this directory is not a cs session (no .cs/local), so nothing changed.',
@@ -27,13 +28,15 @@ export const commands = {
 /**
  * §3.1: a message that starts with a slash command: its name, then its
  * arguments (empty when it has none). The name must be one `commands` holds
- * (Claude Code's `$.command.list()` names, lowercased, as site() reads them):
- * a message that starts with a slash word Claude Code lists no command for,
- * such as a path (`/tmp is full of logs`), is no command.
+ * (Claude Code's `$.command.list()` names as register.userCommands reads
+ * them), spelled exactly, as Claude Code matches a typed name: a message that
+ * starts with a slash word Claude Code lists no command for, such as a path
+ * (`/tmp is full of logs`), another case of a listed name, or an alias, is
+ * no command.
  */
 export function slashCommand(text: string, commands: ReadonlySet<string>): { readonly name: string; readonly args: string } | undefined {
   const match = /^(\/[A-Za-z0-9][\w:.-]*)(?:\s+([\s\S]*))?$/.exec(text.trim())
-  if (!match?.[1] || !commands.has(match[1].slice(1).toLowerCase())) return undefined
+  if (!match?.[1] || !commands.has(match[1].slice(1))) return undefined
   return { name: match[1], args: (match[2] ?? '').trim() }
 }
 

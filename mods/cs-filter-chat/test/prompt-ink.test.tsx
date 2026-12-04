@@ -36,7 +36,7 @@ function hold(): Hold {
  * Claude Code lists.
  */
 function world(on: On, w: World) {
-  const seen = { runs: [] as string[][], logs: [] as string[], invalidations: 0, engine: 0 }
+  const seen = { runs: [] as string[][], logs: [] as string[], invalidations: 0, engine: 0, lists: 0 }
   on('env.get', ($, e) => {
     if (e.name === 'CS_PROMPT_INK_DISABLE' && w.failPins) {
       w.failPins--
@@ -60,7 +60,7 @@ function world(on: On, w: World) {
     seen.runs.push([...e.argv])
     return { value: e.argv[1] === '-vet-session' && !w.refused ? PASSED : FAILED }
   })
-  on('command.list', () => ({ value: (w.commands ?? []).map(name => ({ name, description: name, source: 'plugin' as const })) }))
+  on('command.list', () => { seen.lists++; return { value: (w.commands ?? []).map(name => ({ name, description: name, source: 'plugin' as const })) } })
   on('ui.log', ($, e) => { seen.logs.push(e.text); return { value: undefined } })
   on('ui.invalidate', ($, e, next) => { seen.invalidations++; return next(e) })
   on('ui.render', { component: 'UserMessage' }, ($, e) => { seen.engine++; return $.ui.resolve(e).Text({ children: 'engine prompt' }) })
@@ -102,6 +102,37 @@ test('a prompt that starts with a slash word Claude Code lists no command for dr
   await words.unmount()
   await clear.unmount()
   await skill.unmount()
+})
+
+test('a slash word draws as a command only when Claude Code lists that exact name: another case or an alias draws as an ordinary prompt', async ($, on) => {
+  world(on, { filterChat: '0', commands: ['review', 'resume'] })
+  for (const [index, text] of ['/Review the branch', '/continue'].entries()) {
+    const mounted = await $.ui.mount(row(text, { kind: 'composer' }, `row-${index}`))
+    expect([await textsOf(mounted), (await mounted.find({ type: 'Text', text }))?.props.dimColor]).toEqual([['❯', text], undefined])
+    await mounted.unmount()
+  }
+})
+
+test('the command list is asked for once per load, only for a slash row the mod draws, and again as a main-loop turn starts, which redraws when the list changed', async ($, on) => {
+  const w: World = { filterChat: '0', commands: [] }
+  const seen = world(on, w)
+  on('turn.start', (_$, e) => ({ turnId: e.turnId }))
+  const peer = await $.ui.mount(row('/review it', { kind: 'peer' }, 'peer', { name: 'bob' }))
+  const plain = await $.ui.mount(row('Read the notes', { kind: 'composer' }, 'plain'))
+  expect(seen.lists).toBe(0)
+  const first = await $.ui.mount(row('/filter-chat on', { kind: 'composer' }, 'first'))
+  const second = await $.ui.mount(row('/filter-chat off', { kind: 'composer' }, 'second'))
+  expect([seen.lists, await textsOf(first), await textsOf(second)]).toEqual([1, ['❯', '/filter-chat on'], ['❯', '/filter-chat off']])
+  await $.turn.start({ text: 'go on', turnId: 'turn-1' })
+  expect([seen.lists, seen.invalidations]).toEqual([2, 0])
+  w.commands = ['filter-chat']
+  await $.turn.start({ text: 'go on', turnId: 'turn-2' })
+  await first.redraw()
+  expect([seen.lists, seen.invalidations, await textsOf(first)]).toEqual([3, 1, ['❯', '/filter-chat', 'on']])
+  await peer.unmount()
+  await plain.unmount()
+  await first.unmount()
+  await second.unmount()
 })
 
 test('with the you ink set to success, the composer row draws in success', { options: { youInk: 'success' } }, async ($, on) => {

@@ -22,6 +22,8 @@ type $ = EngineInterface
 let load: Load = newLoad()
 // The prompt ink's switch, per load as the filter chat mirror is.
 let promptInk: PromptInk = newPromptInk()
+// The slash commands Claude Code listed when this load last asked (userCommands).
+let commandList: CommandList = {}
 
 /**
  * No install switch: register() always registers the one shape, and each render
@@ -34,6 +36,7 @@ export function register(on: On, options: PluginOptions) {
   const ink: Inks = { ...INKS, you: youInkOf(options) }
   load = newLoad()
   promptInk = newPromptInk()
+  commandList = {}
   registerFilterChat(on, ink)
 }
 
@@ -132,9 +135,13 @@ function registerFilterChat(on: On, ink: Inks) {
 
   // A main-loop turn reads the prompt ink's setting again, so a change in /cs
   // applies by the next prompt; a read that moves it redraws (prompt-ink.ts).
-  // Not awaited: the turn does not wait for the files.
+  // It asks Claude Code's command list again too, once a row has needed it
+  // (refreshCommands). Not awaited: the turn does not wait for either.
   on('turn.start', async ($, e, next) => {
-    if (e.agentId === undefined) void readPromptInk(promptInk, load, $).catch(error => $.ui.log(logs.promptInkNotRead(error instanceof Error ? error.message : String(error)), { to: 'debug' }))
+    if (e.agentId === undefined) {
+      void readPromptInk(promptInk, load, $).catch(error => $.ui.log(logs.promptInkNotRead(error instanceof Error ? error.message : String(error)), { to: 'debug' }))
+      void refreshCommands($).catch(error => $.ui.log(logs.commandsNotListed(error instanceof Error ? error.message : String(error)), { to: 'debug' }))
+    }
     return next(e)
   })
 
@@ -236,8 +243,9 @@ export const PROMPT_INK: Painter<'UserMessage', EngineOrTree<'UserMessage'>> = (
  *     but where the site has an off painter (`whileOff`, UserMessage's
  *     PROMPT_INK) and the prompt ink is on: that painter decides, from its
  *     per-load switch (prompt-ink.promptInkRecord, awaited until the load's
- *     first read of the settings files settles; no process), and a row that
- *     starts with a slash asks Claude Code's command list (commandsFor). The
+ *     first read of the settings files settles; no process), and a row it
+ *     draws that starts with a slash takes Claude Code's command list
+ *     (`commandsOf`, userCommands). The
  *     filter chat check reads the per-load mirror (session.filterChatRecord),
  *     not the file, so off costs the hop and next(e) at every other site,
  *     and at UserMessage the prompt ink's painter too; applyFilterChat()
@@ -248,7 +256,7 @@ export const PROMPT_INK: Painter<'UserMessage', EngineOrTree<'UserMessage'>> = (
  *     0.15-0.44 s).
  *   - a throw draws the engine's component (IDX:4102); next has already run.
  */
-async function site<C extends Hooked>($: $, e: RenderInput<C>, next: (e: RenderInput<C>) => Promise<RenderElement>, paint: Painter<C>, ink: Inks, whileOff?: Painter<C, EngineOrTree<C>>): Promise<RenderElement> {
+async function site<C extends Hooked>($: $, e: RenderInput<C>, next: (e: RenderInput<C>) => Promise<RenderElement>, paint: Painter<C>, ink: Inks, whileOff?: Painter<C, EngineOrTree<C>>, commandsOf?: (e: RenderInput<C>, filterChat: boolean) => Promise<ReadonlySet<string>>): Promise<RenderElement> {
   let drawn: Promise<RenderElement> | undefined
   const engine = (props?: Props<C>) => drawn ??= next(props ? { ...e, props: { ...e.props, ...props } } : e)
   try {
@@ -258,7 +266,7 @@ async function site<C extends Hooked>($: $, e: RenderInput<C>, next: (e: RenderI
       : whileOff !== undefined && await promptInkRecord(promptInk, load, $) ? whileOff
       : undefined
     if (painter === undefined) return await engine()
-    const pen: Pen = { el: $.ui.resolve(e), ink, pad: e.surface === 'terminal' ? 2 : 0, commands: await commandsFor($, e) }
+    const pen: Pen = { el: $.ui.resolve(e), ink, pad: e.surface === 'terminal' ? 2 : 0, commands: commandsOf === undefined ? NO_COMMANDS : await commandsOf(e, on) }
     const decision = painter(e, pen)
     switch (decision.kind) {
       case 'engine': return await engine()
@@ -274,20 +282,47 @@ async function site<C extends Hooked>($: $, e: RenderInput<C>, next: (e: RenderI
 
 const NO_COMMANDS: ReadonlySet<string> = new Set()
 
+/** Claude Code's command names as this load last listed them; none until a row needs them. */
+type CommandList = { names?: Promise<ReadonlySet<string>> }
+
 /**
- * The slash commands a row's drawing may name: for a UserMessage whose text
- * starts with a slash, what Claude Code lists now (`$.command.list()`, one
- * call per such draw, so a command a plugin registered a moment ago counts);
- * for every other row, none.
+ * The slash commands a UserMessage row's drawing may name: none unless the
+ * row starts with a slash and its painter draws it as your line (decideUser
+ * with filter chat on, decidePromptInk off), else the names Claude Code
+ * listed when this load last asked. The first such row asks; each main-loop
+ * turn asks again (refreshCommands). A list that fails is asked for again by
+ * the next row, and this row keeps the engine's drawing (site's throw).
  */
-async function commandsFor<C extends Hooked>($: $, e: RenderInput<C>): Promise<ReadonlySet<string>> {
-  if (e.component !== 'UserMessage' || !('text' in e.props) || typeof e.props.text !== 'string' || !e.props.text.trimStart().startsWith('/')) return NO_COMMANDS
-  return new Set((await $.command.list()).map(command => command.name.toLowerCase()))
+async function userCommands($: $, e: RenderInput<'UserMessage'>, filterChat: boolean): Promise<ReadonlySet<string>> {
+  if (!e.props.text.trimStart().startsWith('/')) return NO_COMMANDS
+  const verdict = filterChat ? decideUser(e.props, e.surface) : decidePromptInk(e.props, e.surface)
+  if (verdict.draw !== 'you') return NO_COMMANDS
+  return commandList.names ??= listCommands($)
+}
+
+function listCommands($: $): Promise<ReadonlySet<string>> {
+  const names = $.command.list().then(list => new Set(list.map(command => command.name)))
+  void names.catch(() => { if (commandList.names === names) commandList.names = undefined })
+  return names
+}
+
+/**
+ * Asks Claude Code's command list again, once a row has asked for it, and
+ * redraws when the names changed: no event says when a plugin registers a
+ * command, so a row drawn before one did follows at the next turn.
+ */
+async function refreshCommands($: $): Promise<void> {
+  const was = commandList.names
+  if (was === undefined) return
+  const names = commandList.names = listCommands($)
+  const before = await was.catch(() => undefined)
+  const after = await names
+  if (before === undefined || before.size !== after.size || [...after].some(name => !before.has(name))) await $.ui.invalidate('ui.render')
 }
 
 /** Installs every typed table entry through site(), with literal matchers for the engine's scan and this load's inks; UserMessage takes the prompt ink as its off painter. */
 function sites(on: On, table: PainterTable, ink: Inks): void {
-  on('ui.render', { component: 'UserMessage' }, async ($, e, next) => { return site<'UserMessage'>($, e, next, table.UserMessage, ink, PROMPT_INK) })
+  on('ui.render', { component: 'UserMessage' }, async ($, e, next) => { return site<'UserMessage'>($, e, next, table.UserMessage, ink, PROMPT_INK, (row, filterChat) => userCommands($, row, filterChat)) })
   on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => { return site<'AssistantMessage'>($, e, next, table.AssistantMessage, ink) })
   on('ui.render', { component: 'ToolUse' }, async ($, e, next) => { return site<'ToolUse'>($, e, next, table.ToolUse, ink) })
   on('ui.render', { component: 'ToolGroup' }, async ($, e, next) => { return site<'ToolGroup'>($, e, next, table.ToolGroup, ink) })
