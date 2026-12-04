@@ -145,7 +145,7 @@ conv-a 2026-11-01T09:00:00.000Z user: oldest: the cache key was added" "$out" "n
 }
 
 # A search updates only the conversations whose transcript changed, and a
-# grown transcript only from where its index stopped: a line planted in the
+# grown transcript only from where its index stopped: a word swapped into the
 # index survives a search over an unchanged transcript and one that grew, and
 # is gone once the transcript shrinks (it was rewritten, so it is read whole).
 test_only_a_changed_transcript_is_reindexed() {
@@ -153,21 +153,24 @@ test_only_a_changed_transcript_is_reindexed() {
     _prompt "2026-11-02T10:00:00.000Z" "first question about the build" > "$TRANSCRIPTS/conv-a.jsonl"
     _prompt "2026-11-01T10:00:00.000Z" "a question about the build cache" > "$TRANSCRIPTS/conv-b.jsonl"
     _search search 'build' > /dev/null 2>&1 || { echo "  FAIL: first search failed"; return 1; }
-    echo "2026-11-02T10:00:09.000Z user: PLANTEDA" >> "$(_index_of conv-a)"
-    echo "2026-11-01T10:00:09.000Z user: PLANTEDB" >> "$(_index_of conv-b)"
+    # Each index file gets a word of the same length swapped in: a size the
+    # manifest does not hold would have the refresh index it again.
+    local f
+    f=$(_index_of conv-a); sed 's/first/PLNTA/' "$f" > "$TEST_TMPDIR/swap" && cat "$TEST_TMPDIR/swap" > "$f"
+    f=$(_index_of conv-b); sed 's/cache/PLNTB/' "$f" > "$TEST_TMPDIR/swap" && cat "$TEST_TMPDIR/swap" > "$f"
     local out
-    out=$(_search search 'planted' 2>&1) || { echo "  FAIL: second search failed: $out"; return 1; }
-    assert_eq "conv-a 2026-11-02T10:00:09.000Z user: PLANTEDA
-conv-b 2026-11-01T10:00:09.000Z user: PLANTEDB" "$out" "an unchanged transcript is not reindexed" || return 1
+    out=$(_search search 'plnt' 2>&1) || { echo "  FAIL: second search failed: $out"; return 1; }
+    assert_eq "conv-a 2026-11-02T10:00:00.000Z user: PLNTA question about the build
+conv-b 2026-11-01T10:00:00.000Z user: a question about the build PLNTB" "$out" "an unchanged transcript is not reindexed" || return 1
     _reply "2026-11-02T10:01:00.000Z" "the build runs build.sh" >> "$TRANSCRIPTS/conv-a.jsonl"
-    out=$(_search search 'planted|build\.sh' 2>&1) || { echo "  FAIL: third search failed: $out"; return 1; }
-    assert_eq "conv-a 2026-11-02T10:00:09.000Z user: PLANTEDA
+    out=$(_search search 'plnt|build\.sh' 2>&1) || { echo "  FAIL: third search failed: $out"; return 1; }
+    assert_eq "conv-a 2026-11-02T10:00:00.000Z user: PLNTA question about the build
 conv-a 2026-11-02T10:01:00.000Z assistant: the build runs build.sh
-conv-b 2026-11-01T10:00:09.000Z user: PLANTEDB" "$out" "the grown transcript's new message is added to its index" || return 1
+conv-b 2026-11-01T10:00:00.000Z user: a question about the build PLNTB" "$out" "the grown transcript's new message is added to its index" || return 1
     _prompt "2026-11-02T10:00:00.000Z" "a shorter question" > "$TRANSCRIPTS/conv-a.jsonl"
-    out=$(_search search 'planted|build\.sh|shorter' 2>&1) || { echo "  FAIL: fourth search failed: $out"; return 1; }
+    out=$(_search search 'plnt|build\.sh|shorter' 2>&1) || { echo "  FAIL: fourth search failed: $out"; return 1; }
     assert_eq "conv-a 2026-11-02T10:00:00.000Z user: a shorter question
-conv-b 2026-11-01T10:00:09.000Z user: PLANTEDB" "$out" "a shrunk transcript is read whole" || return 1
+conv-b 2026-11-01T10:00:00.000Z user: a question about the build PLNTB" "$out" "a shrunk transcript is read whole" || return 1
 }
 
 # Claude Code deletes a transcript after cleanupPeriodDays; its index stays and
@@ -818,7 +821,9 @@ test_the_mirror_fires_only_on_the_sessions_notes() {
     for input in \
         '{"pattern": "release_notes", "path": ".cs/local"}' \
         "$(jq -cn --arg p "$other/.cs/memory" '{pattern: "release_notes", path: $p}')" \
-        '{"pattern": "release_notes", "path": "src/.csv"}'; do
+        '{"pattern": "release_notes", "path": "src/.csv"}' \
+        '{"pattern": "release_notes", "path": ".cs/memory/../local"}' \
+        "$(jq -cn --arg p "$SESSION_DIR/.cs/memory/../local/x" '{pattern: "release_notes", path: $p}')"; do
         out=$(bash "$MIRROR" <<< "$(_tool_input Grep "$input")") || return 1
         assert_eq "" "$out" "skipped: $input" || return 1
     done
@@ -827,6 +832,8 @@ test_the_mirror_fires_only_on_the_sessions_notes() {
             '.transcript_path = $tp | .tool_response = {filenames: [".cs/memory/narrative.md"]}')
     out=$(bash "$MIRROR" <<< "$input") || return 1
     assert_eq "" "$out" "a search of src in an encrypted session" || return 1
+    out=$(bash "$MIRROR" <<< "$(_tool_input Bash '{"command": "rg release_notes .cs/memory/../local"}')") || return 1
+    assert_eq "" "$out" "rg over .cs/memory/../local" || return 1
 }
 
 # A flag that makes the command print something other than the matching
@@ -880,6 +887,160 @@ test_the_stop_hook_refreshes_the_index() {
 conv-a 2026-11-02T10:00:00.000Z user: earlier: the heron nests" "$out" "both conversations indexed" || return 1
 }
 
+# ============================================================================
+# Round two: rg's config, a half-done refresh, the lock, the deadline, ties
+# ============================================================================
+
+# An rg config file the person keeps (RIPGREP_CONFIG_PATH) changes no hit:
+# the search, the prompt hook and the mirror read the index with rg's own
+# defaults. A 20-column limit would turn every hit into rg's omitted-line note.
+test_an_rg_config_file_changes_no_hit() {
+    require_tool rg || return $?
+    _release_conversations || return 1
+    printf '%s\n' '--max-columns=20' > "$TEST_TMPDIR/rgrc"
+    local out
+    out=$(RIPGREP_CONFIG_PATH="$TEST_TMPDIR/rgrc" _search search --no-refresh 'release_notes folder go' 2>&1) || { echo "  FAIL: search failed: $out"; return 1; }
+    assert_eq "conv-a 2026-11-02T10:00:00.000Z user: Where should the release_notes folder go?" "$out" "the manual search" || return 1
+    out=$(RIPGREP_CONFIG_PATH="$TEST_TMPDIR/rgrc" bash "$HOOK_ENTRY" prompt <<< "$(_prompt_input "Where did we put the release_notes folder for v2026.12.2?")") || return 1
+    assert_eq "conv-a 2026-11-02T10:00:01.000Z assistant: Under docs/, as v2026.12.2 did with its release_notes folder." \
+        "$(_context_of "$out" | grep '^conv-' | head -n 1)" "the prompt hook" || return 1
+    out=$(RIPGREP_CONFIG_PATH="$TEST_TMPDIR/rgrc" bash "$MIRROR" <<< "$(_tool_input Grep '{"pattern": "release_notes", "path": ".cs"}')") || return 1
+    assert_eq "conv-a 2026-11-02T10:00:01.000Z assistant: Under docs/, as v2026.12.2 did with its release_notes folder." \
+        "$(_context_of "$out" | tail -n 1)" "the mirror" || return 1
+}
+
+# A refresh killed partway through a conversation does no lasting harm. Killed
+# after the new index file took its place but before the manifest heard of
+# it, or before the old file (under its old time) went, the next refresh finds
+# the conversation's index file and the manifest disagreeing, or two files, and
+# indexes the conversation again from its transcript: no line twice, one file.
+test_a_half_done_refresh_is_repaired() {
+    require_tool rg || return $?
+    _prompt "2026-11-02T10:00:00.000Z" "first: the lantern" > "$TRANSCRIPTS/conv-a.jsonl"
+    _refresh || return 1
+    cp "$INDEX/manifest" "$TEST_TMPDIR/manifest.before"
+    cp "$(_index_of conv-a)" "$TEST_TMPDIR/conv-a.before"
+    _prompt "2026-11-03T10:00:00.000Z" "second: the lantern" >> "$TRANSCRIPTS/conv-a.jsonl"
+    _refresh || return 1
+    local want="2026-11-02T10:00:00.000Z user: first: the lantern
+2026-11-03T10:00:00.000Z user: second: the lantern"
+    assert_eq "1|$want" "$(_index_count)|$(cat "$(_index_of conv-a)")" "the whole refresh" || return 1
+    cp "$TEST_TMPDIR/manifest.before" "$INDEX/manifest"
+    _refresh || return 1
+    assert_eq "1|$want" "$(_index_count)|$(cat "$(_index_of conv-a)")" "the file in place, the manifest not" || return 1
+    cp "$TEST_TMPDIR/conv-a.before" "$INDEX/20261102100000000~conv-a.txt"
+    cp "$TEST_TMPDIR/manifest.before" "$INDEX/manifest"
+    _refresh || return 1
+    assert_eq "1|$want" "$(_index_count)|$(cat "$(_index_of conv-a)")" "the old file left beside the new" || return 1
+}
+
+# A manual search while another run refreshes the index answers from the
+# index as it stands and says so once on stderr; a refresh with a budget (the
+# Stop hook's) leaves the index to the other run in silence.
+test_a_search_during_another_refresh_says_so() {
+    require_tool rg || return $?
+    _release_conversations || return 1
+    _prompt "2026-11-05T10:00:00.000Z" "later: the release_notes moved" > "$TRANSCRIPTS/conv-b.jsonl"
+    mkdir "$INDEX/.lock" && : > "$INDEX/.lock/.claim"
+    local out
+    out=$(_search search release_notes 2> "$TEST_TMPDIR/err") || { echo "  FAIL: search failed: $(cat "$TEST_TMPDIR/err")"; return 1; }
+    assert_eq "session-history: another run is refreshing the index, so what follows may miss its newest lines" \
+        "$(cat "$TEST_TMPDIR/err")" "one line on stderr" || return 1
+    assert_eq "0" "$(printf '%s\n' "$out" | grep -c '^conv-b')" "conv-b waits for the other run" || return 1
+    out=$(_search refresh --budget-ms 5000 2>&1) || return 1
+    assert_eq "" "$out" "the Stop hook's refresh says nothing" || return 1
+}
+
+# The refresh lock: a held lock leaves the index alone; one whose holder
+# stopped touching it three minutes ago is broken, and the refresh goes on;
+# while another run is breaking it, this one leaves it; two refreshes at once
+# leave each conversation indexed once.
+test_the_refresh_lock() {
+    require_tool rg || return $?
+    local i
+    for i in $(seq 10 29); do
+        _prompt "2026-11-02T10:00:$i.000Z" "conversation $i: the osprey" > "$TRANSCRIPTS/conv-$i.jsonl"
+    done
+    mkdir -p "$INDEX/.lock" && : > "$INDEX/.lock/.claim"
+    _refresh || return 1
+    assert_eq "0" "$(_index_count)" "a held lock" || return 1
+    touch -t 202001010000 "$INDEX/.lock/.claim" "$INDEX/.lock"
+    mkdir "$INDEX/.lock.break" && : > "$INDEX/.lock.break/.claim"
+    _refresh || return 1
+    assert_eq "0" "$(_index_count)" "a stale lock another run is breaking" || return 1
+    rm -rf "$INDEX/.lock.break"
+    _refresh || return 1
+    assert_eq "20|manifest" "$(_index_count)|$(_index_extras)" "a stale lock is broken, and nothing is left" || return 1
+    rm -rf "$INDEX"
+    mkdir -p "$INDEX"
+    mkdir -p "$TEST_TMPDIR/slow-jq"
+    printf '#!/bin/sh\nsleep 0.05\nexec "%s" "$@"\n' "$(command -v jq)" > "$TEST_TMPDIR/slow-jq/jq"
+    chmod +x "$TEST_TMPDIR/slow-jq/jq"
+    PATH="$TEST_TMPDIR/slow-jq:$PATH" _search refresh > /dev/null 2>&1 &
+    i=$!
+    PATH="$TEST_TMPDIR/slow-jq:$PATH" _search refresh > /dev/null 2>&1 || true
+    wait "$i" || true
+    _refresh || return 1
+    assert_eq "20|20|manifest" "$(_index_count)|$(_search search --no-refresh --max-hits 100 osprey 2>/dev/null | wc -l | tr -d ' ')|$(_index_extras)" \
+        "two refreshes at once: each conversation once" || return 1
+}
+
+# The budget is one deadline for the whole run, on bash 3.2's whole-second
+# clock too: a search whose first rg spends 0.6 s of a one-second budget gives
+# up during its second rg instead of granting that one a second of its own.
+test_the_budget_is_one_deadline_for_the_run() {
+    require_tool rg || return $?
+    _release_conversations || return 1
+    mkdir -p "$TEST_TMPDIR/lazy-bin"
+    printf '#!/bin/sh\nsleep 0.6\nexec "%s" "$@"\n' "$(command -v rg)" > "$TEST_TMPDIR/lazy-bin/rg"
+    chmod +x "$TEST_TMPDIR/lazy-bin/rg"
+    local out
+    out=$(PATH="$TEST_TMPDIR/lazy-bin:$PATH" _search search --no-refresh --words --budget-ms 1000 -- release_notes 2> "$TEST_TMPDIR/err") || return 1
+    assert_eq "|session-history: gave up after 1000 ms" "$out|$(cat "$TEST_TMPDIR/err")" "no hits, and why on stderr" || return 1
+}
+
+# Lines that score the same keep the newest first, across conversations and
+# inside one.
+test_equal_scores_rank_the_newest_line_first() {
+    require_tool rg || return $?
+    {
+        _prompt "2026-11-03T10:00:00.000Z" "one: the kiln"
+        _prompt "2026-11-03T10:00:01.000Z" "two: the kiln"
+        _prompt "2026-11-03T10:00:02.000Z" "three: the kiln"
+    } > "$TRANSCRIPTS/conv-b.jsonl"
+    _prompt "2026-11-01T10:00:00.000Z" "older: the kiln" > "$TRANSCRIPTS/conv-a.jsonl"
+    _refresh || return 1
+    local out
+    out=$(_search search --no-refresh --words --max-hits 4 -- kiln 2>&1) || { echo "  FAIL: search failed: $out"; return 1; }
+    assert_eq "conv-b 2026-11-03T10:00:02.000Z user: three: the kiln
+conv-b 2026-11-03T10:00:01.000Z user: two: the kiln
+conv-b 2026-11-03T10:00:00.000Z user: one: the kiln
+conv-a 2026-11-01T10:00:00.000Z user: older: the kiln" "$out" "newest first" || return 1
+}
+
+# The ranking reads at most 200 lines, newest conversation first: past them,
+# an older line holding a second word (so scoring higher) is never read.
+test_the_ranking_reads_at_most_200_lines() {
+    require_tool rg || return $?
+    local i
+    for i in $(seq 1 201); do
+        printf '{"type":"user","message":{"role":"user","content":"the kiln %d"},"timestamp":"2026-11-03T10:%02d:%02d.000Z"}\n' "$i" "$((i / 60))" "$((i % 60))"
+    done > "$TRANSCRIPTS/conv-new.jsonl"
+    {
+        _prompt "2026-11-02T10:00:00.000Z" "the kiln and its glaze"
+        _prompt "2026-11-02T10:00:01.000Z" "the kiln, the glaze again"
+    } > "$TRANSCRIPTS/conv-mid.jsonl"
+    for i in $(seq 1 205); do
+        printf '{"type":"user","message":{"role":"user","content":"a glaze %d"},"timestamp":"2026-11-01T10:%02d:%02d.000Z"}\n' "$i" "$((i / 60))" "$((i % 60))"
+    done > "$TRANSCRIPTS/conv-old.jsonl"
+    _refresh || return 1
+    local out
+    out=$(_search search --no-refresh --words --max-hits 3 -- kiln glaze 2>&1) || { echo "  FAIL: search failed: $out"; return 1; }
+    assert_eq "conv-new 2026-11-03T10:03:20.000Z user: the kiln 200
+conv-new 2026-11-03T10:03:19.000Z user: the kiln 199
+conv-new 2026-11-03T10:03:18.000Z user: the kiln 198" "$out" "the newest conversation's first 200 lines, the newest first" || return 1
+}
+
 echo "Running test_session_history.sh"
 echo ""
 
@@ -921,5 +1082,12 @@ run_test test_the_mirror_fires_only_on_the_sessions_notes
 run_test test_the_mirror_keeps_the_commands_meaning
 run_test test_the_hooks_stand_down_without_rg
 run_test test_the_stop_hook_refreshes_the_index
+run_test test_an_rg_config_file_changes_no_hit
+run_test test_a_half_done_refresh_is_repaired
+run_test test_a_search_during_another_refresh_says_so
+run_test test_the_refresh_lock
+run_test test_the_budget_is_one_deadline_for_the_run
+run_test test_equal_scores_rank_the_newest_line_first
+run_test test_the_ranking_reads_at_most_200_lines
 
 report_results

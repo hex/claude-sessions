@@ -41,7 +41,9 @@ hit is one line:
 
 Hits come newest conversation first, at most 40, each showing up to 300
 characters either side of the match, with `...` where the message goes on.
-A line on stderr says how many more matched; narrow the regex then. Search
+A line on stderr says how many more matched; narrow the regex then. Another line
+on stderr says when another run was bringing the index up to date: the hits
+may then miss that run's newest lines. Search
 for the distinctive words the answer would contain (a file name, a flag, a
 number, a term), and try synonyms before concluding that no conversation said it.
 

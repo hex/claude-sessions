@@ -48,9 +48,10 @@ pick_keywords() {  # prompt
 
 # Each hit cut to 300 characters, the last three "..." when the line goes on:
 # a pattern such as x.* matches to the end of a message of any length. rg
-# counts characters, where a BSD awk counts bytes.
+# counts characters, where a BSD awk counts bytes. --no-config: the person's
+# rg config (RIPGREP_CONFIG_PATH) could cut or drop the lines.
 cap_hits() {
-    rg --passthru -N --color never -r '${keep}...' -e '^(?P<keep>.{297}).{4,}$'
+    rg --no-config --passthru -N --color never -r '${keep}...' -e '^(?P<keep>.{297}).{4,}$'
     [ $? -le 1 ]
 }
 
@@ -102,8 +103,11 @@ prompt_block() {  # input budget [transcripts index]
 # and README.md, or its CLAUDE.local.md. Not .cs/local, .cs/private or
 # .cs/claude-config: those hold no notes. A relative path is read from the
 # tool's working folder; with a session folder known, the path must lie in it.
+# A path with a .. in it is turned down: read by its spelling, .cs/memory/..
+# would pass for the notes wherever it climbs to.
 is_notes_path() {  # path cwd [session]
     local p="$1"
+    case "/$p/" in */../*) return 1 ;; esac
     case "$p" in /*) ;; *) p="${2%/}/$p" ;; esac
     p="${p%/}"
     while :; do

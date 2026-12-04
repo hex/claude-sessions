@@ -94,37 +94,6 @@ if [ -z "$exclude" ] && [ "$include_current" = 0 ]; then
     esac
 fi
 
-# The clock the budget reads, in milliseconds: bash 5's $EPOCHREALTIME, or
-# whole seconds from $SECONDS where the shell has no such clock (bash 3.2).
-# A whole-second clock reads the first tick as 1000 ms however little
-# passed, so on it a reading counts as spent only past one tick's error.
-tick_error=0
-now_ms() {
-    local t="${EPOCHREALTIME:-}"
-    case "$t" in
-        [0-9]*.[0-9]*) printf '%s\n' "$(( ${t%.*} * 1000 + 10#$(printf '%.3s' "${t#*.}000") ))" ;;
-        *) printf '%s\n' "$(( SECONDS * 1000 ))" ;;
-    esac
-}
-case "${EPOCHREALTIME:-}" in [0-9]*.[0-9]*) ;; *) tick_error=1000 ;; esac
-started=$(now_ms)
-
-# Milliseconds of the budget left, or nothing when there is no budget.
-time_left() {
-    [ -n "$budget" ] || return 0
-    local spent=$(( $(now_ms) - started - tick_error ))
-    [ "$spent" -ge 0 ] || spent=0
-    printf '%s\n' "$(( budget - spent ))"
-}
-
-# Once the budget is spent the run stops, saying so only on stderr, which
-# the hooks discard. A budget of 0 is spent before it starts.
-stop_when_out_of_time() {
-    [ -n "$budget" ] || return 0
-    [ "$budget" -gt 0 ] && [ "$(time_left)" -gt 0 ] && return 0
-    echo "session-history: gave up after $budget ms" >&2
-    exit 0
-}
 
 # cs knows where the session's transcripts are and where its index belongs
 # (an encrypted session keeps it in the vault): the one that launched this
@@ -154,6 +123,7 @@ fi
 work=""
 locked=0
 child=""
+timer=""
 # The traps run cleanup only in this script's own shell. A process forked
 # from it (the command or the timer of run_bounded) starts with these traps,
 # and one signalled before it replaced them would otherwise take the work
@@ -162,9 +132,10 @@ child=""
 # pid of the shell running cleanup as its parent.
 cleanup() {
     [ "$(exec sh -c 'echo "$PPID"')" = "$$" ] || return 0
+    [ -z "$timer" ] || kill -TERM "$timer" 2> /dev/null || true
     [ -z "$child" ] || kill -TERM "$child" 2> /dev/null || true
     [ -z "$work" ] || rm -rf "$work"
-    [ "$locked" = 0 ] || rmdir "$index/.lock" 2> /dev/null || true
+    [ "$locked" = 0 ] || release_dir "$index/.lock"
 }
 trap cleanup EXIT
 trap 'exit 129' HUP
@@ -172,35 +143,60 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 work=$(mktemp -d "$index/.work.XXXXXX")
 
-# Runs one command with its output in a file and its errors in <file>.err,
-# under what is left of the budget: a timer stops the command once it is
-# spent, and the status is 124 then. The command runs in the background and is waited for, so a signal
-# reaches this script's traps at once, and cleanup stops the command too.
+# The budget is one deadline for the whole run, the same on both shells
+# (bash 3.2 has no clock finer than a second to measure what each step
+# spent): a timer started with the run marks it spent at the deadline, with
+# the file $work/spent, and stops the command run_bounded waits on, whose pid
+# it finds in $work/child. Every step asks for the mark before it starts. A
+# budget of 0 is spent before the run starts.
+start_timer() {
+    [ -n "$budget" ] || return 0
+    [ "$budget" -gt 0 ] || { : > "$work/spent"; return 0; }
+    local secs
+    secs=$(printf '%d.%03d' "$((budget / 1000))" "$((budget % 1000))")
+    (
+        nap=""
+        trap '[ -z "$nap" ] || kill "$nap" 2> /dev/null; exit 0' TERM
+        sleep "$secs" &
+        nap=$!
+        wait "$nap" || exit 0
+        : > "$work/spent"
+        pid=$(cat "$work/child" 2> /dev/null || true)
+        [ -z "$pid" ] || kill -TERM "$pid"
+    ) > /dev/null 2>&1 &
+    timer=$!
+}
+start_timer
+
+out_of_time() {
+    [ -n "$budget" ] && [ -e "$work/spent" ]
+}
+
+# Once the budget is spent the run stops, saying so only on stderr, which
+# the hooks discard.
+stop_when_out_of_time() {
+    out_of_time || return 0
+    echo "session-history: gave up after $budget ms" >&2
+    exit 0
+}
+
+# Runs one command with its output in a file and its errors in <file>.err;
+# a command the deadline stops gives status 124. The command runs in the
+# background and is waited for, so a signal reaches this script's traps at
+# once, and cleanup stops the command too.
 run_bounded() {  # output-file command...
-    local out="$1" left secs dog="" status=0
+    local out="$1" status=0
     shift
-    left=$(time_left)
-    [ -z "$left" ] || [ "$left" -gt 0 ] || return 124
+    ! out_of_time || return 124
     "$@" > "$out" 2> "$out.err" &
     child=$!
-    if [ -n "$left" ]; then
-        secs=$(printf '%d.%03d' "$((left / 1000))" "$((left % 1000))")
-        (
-            nap=""
-            trap '[ -z "$nap" ] || kill "$nap" 2> /dev/null; exit 0' TERM
-            sleep "$secs" &
-            nap=$!
-            wait "$nap" && kill -TERM "$child"
-        ) > /dev/null 2>&1 &
-        dog=$!
-    fi
+    printf '%s\n' "$child" > "$work/child"
+    # The deadline may have passed between the check above and the pid's write.
+    ! out_of_time || kill -TERM "$child" 2> /dev/null || true
     wait "$child" || status=$?
+    : > "$work/child"
     child=""
-    if [ -n "$dog" ]; then
-        kill -TERM "$dog" 2> /dev/null || true
-        wait "$dog" 2> /dev/null || true
-    fi
-    [ "$status" -ne 143 ] || [ -z "$left" ] || status=124
+    [ "$status" -ne 143 ] || ! out_of_time || status=124
     return "$status"
 }
 
@@ -281,14 +277,44 @@ sort_key() {  # ISO timestamp
     printf '%s\n' "$k"
 }
 
-# One refresh at a time: a second one finds the lock and leaves the index to
-# the first. A lock older than three minutes, and a work folder older than
-# ten, are what a killed run left behind.
+# One refresh at a time. The lock is a folder holding a claim file made
+# with set -C (an O_EXCL open), as cs's own locks are: a bare mkdir is no
+# claim where a racing mkdir reports success to both takers (uutils). The
+# holder touches the claim after each conversation, so a claim untouched for
+# three minutes (or a lock folder with none) is what a killed run left
+# behind. Breaking it takes a second lock, .lock.break, so two runs that both
+# find it stale cannot both take it: the one holding .lock.break looks again,
+# removes the stale lock and claims a new one, and the other leaves the index
+# alone. .lock.break is held for those few steps alone; one a killed breaker
+# left is removed after three minutes by the run that finds it, which leaves
+# the index to the run after. A work folder older than ten minutes is what a
+# killed run left behind too.
+claim_dir() {  # dir
+    mkdir "$1" 2> /dev/null || return 1
+    ( set -C; : > "$1/.claim" ) 2> /dev/null
+}
+release_dir() {  # dir
+    rm -f "$1/.claim"
+    rmdir "$1" 2> /dev/null || true
+}
+lock_is_stale() {  # dir
+    local f="$1/.claim"
+    [ -e "$f" ] || f="$1"
+    [ -n "$(find "$f" -maxdepth 0 -mmin +3 2> /dev/null)" ]
+}
 take_lock() {
-    if ! mkdir "$index/.lock" 2> /dev/null; then
-        [ -n "$(find "$index/.lock" -maxdepth 0 -mmin +3 2> /dev/null)" ] || return 1
-        rmdir "$index/.lock" 2> /dev/null || return 1
-        mkdir "$index/.lock" 2> /dev/null || return 1
+    if ! claim_dir "$index/.lock"; then
+        lock_is_stale "$index/.lock" || return 1
+        if ! claim_dir "$index/.lock.break"; then
+            ! lock_is_stale "$index/.lock.break" || release_dir "$index/.lock.break"
+            return 1
+        fi
+        ! lock_is_stale "$index/.lock" || release_dir "$index/.lock"
+        if ! claim_dir "$index/.lock"; then
+            release_dir "$index/.lock.break"
+            return 1
+        fi
+        release_dir "$index/.lock.break"
     fi
     locked=1
     find "$index" -maxdepth 1 -name '.work.*' ! -path "$work" -mmin +10 -exec rm -rf {} + 2> /dev/null || true
@@ -301,12 +327,18 @@ take_lock() {
 # refresh. <key> is the time of the conversation's last dated message, or of
 # the transcript's modification when no message has one, so the file names
 # sort newest conversation first. The manifest records "<id> <bytes indexed>
-# <epoch> <key>".
+# <epoch> <key> <index file's bytes>", after the file is in place and any
+# older file of the conversation is gone; a run killed between those steps
+# leaves two files, or a file whose size the manifest does not hold, and the
+# next refresh indexes that conversation again from the start.
 index_one() {  # transcript bytes epoch from
     local t="$1" size="$2" epoch="$3" from="$4" id current="" f out upto last key
     id=${t##*/}
     id=${id%.jsonl}
     for f in "$index"/*~"$id".txt; do [ -f "$f" ] && current=$f; done
+    # Claude Code only appends to a transcript, so one that shrank was
+    # rewritten and is read again whole; one rewritten to the same or a larger
+    # size would keep its old lines, and is not looked for.
     [ -n "$current" ] && [ "$from" -le "$size" ] || from=0
     upto=$size
     if [ "$size" -gt 0 ] && [ "$( { tail -c +"$size" "$t" 2> /dev/null || true; } | head -c 1 | wc -l)" -eq 0 ]; then
@@ -324,41 +356,60 @@ index_one() {  # transcript bytes epoch from
         [ -n "$last" ] || last=$(jq -nr --argjson e "$epoch" '$e | todate')
         key=$(sort_key "$last")
         mv -f "$out" "$index/$key~$id.txt"
-        [ -z "$current" ] || [ "$current" = "$index/$key~$id.txt" ] || rm -f "$current"
+        for f in "$index"/*~"$id".txt; do
+            [ "$f" = "$index/$key~$id.txt" ] || rm -f "$f"
+        done
     else
         key=${current##*/}
         key=${key%%~*}
     fi
-    printf '%s %s %s %s\n' "$id" "$upto" "$epoch" "$key" >> "$index/manifest"
+    printf '%s %s %s %s %s\n' "$id" "$upto" "$epoch" "$key" "$(wc -c < "$index/$key~$id.txt" | tr -d ' ')" >> "$index/manifest"
 }
 
 # Bring the index up to date with the transcript folder: one stat over the
-# transcripts, one pass against the manifest (the last line for an id
-# counts), and an update of each conversation whose transcript changed, the
-# most recently written first. An index whose transcript is gone stays:
+# transcripts and one over the index files, one pass against the manifest
+# (the last line for an id counts), and an update of each conversation whose
+# transcript changed, the most recently written first; a conversation with
+# two index files, or one the manifest does not describe, is indexed again
+# from the start. An index whose transcript is gone stays:
 # Claude Code deletes old transcripts, and the index is what keeps their
 # words. Each conversation is recorded as it is done, so a run the budget or
 # a signal stops keeps what it finished; the next run goes on from there.
 refresh_index() {
     local changed="$work/changed" size epoch from t
     [ -d "$transcripts" ] || return 0
-    take_lock || return 0
+    if ! take_lock; then
+        [ -n "$budget" ] || [ "$mode" = refresh ] \
+            || echo "session-history: another run is refreshing the index, so what follows may miss its newest lines" >&2
+        return 0
+    fi
     set -- "$transcripts"/*.jsonl
     [ -f "$1" ] || return 0
     file_stamps "$@" > "$work/stamps"
-    awk -v manifest="$index/manifest" '
-        BEGIN { while ((getline line < manifest) > 0) { split(line, f, " "); known[f[1]] = f[2] " " f[3]; done[f[1]] = f[2] } }
+    file_stamps "$index"/*~*.txt > "$work/indexed"
+    awk -v manifest="$index/manifest" -v indexed="$work/indexed" '
+        BEGIN {
+            while ((getline line < manifest) > 0) { split(line, f, " "); known[f[1]] = f[2] " " f[3]; done[f[1]] = f[2]; bytes[f[1]] = f[5] }
+            while ((getline line < indexed) > 0) {
+                split(line, f, " "); id = line
+                sub(/^[0-9]+ [0-9]+ /, "", id); sub(/.*~/, "", id); sub(/\.txt$/, "", id)
+                files[id]++; size[id] = f[1]
+            }
+        }
         {
             path = $0
             sub(/^[0-9]+ [0-9]+ /, "", path)
             id = path
             sub(/.*\//, "", id)
             sub(/\.jsonl$/, "", id)
-            if (id ~ /^[A-Za-z0-9_-]+$/ && known[id] != $1 " " $2) print $2 " " $1 " " (done[id] + 0) " " path
+            if (id !~ /^[A-Za-z0-9_-]+$/) next
+            if (files[id] > 1 || (files[id] == 1 && size[id] != bytes[id]) || (files[id] == 0 && (id in done))) print $2 " " $1 " 0 " path
+            else if (known[id] != $1 " " $2) print $2 " " $1 " " (done[id] + 0) " " path
         }' "$work/stamps" | sort -k1,1nr > "$changed"
     [ -s "$changed" ] || return 0
     while read -r epoch size from t; do
         stop_when_out_of_time
+        touch "$index/.lock/.claim"
         index_one "$t" "$size" "$epoch" "$from"
     done < "$changed"
     awk '!($1 in last) { order[++n] = $1 } { last[$1] = $0 } END { for (i = 1; i <= n; i++) print last[order[i]] }' \
@@ -368,9 +419,10 @@ refresh_index() {
 
 # The rg arguments every search shares: the index files, newest conversation
 # first (by name, which rg reads one at a time to keep that order), never the
-# one left out, and whatever ignore file sits above the index.
+# one left out, and neither an ignore file above the index nor the person's
+# rg config (RIPGREP_CONFIG_PATH), whose --max-columns, say, would drop hits.
 search_args() {
-    printf '%s\n' --sortr path --no-ignore --no-heading --color never -g '*~*.txt'
+    printf '%s\n' --no-config --sortr path --no-ignore --no-heading --color never -g '*~*.txt'
     [ -z "$exclude" ] || printf '%s\n' -g "!*~$exclude.txt"
 }
 
@@ -436,7 +488,7 @@ search_regex() {  # regex
 # least the rarest word's, cut at 200). Each of those lines scores the sum,
 # over the words it holds, of one over the number of times that word appears,
 # so one rare identifier outweighs any number of common words; equal scores
-# keep the newest first. The two rg runs and the count between them each stop
+# keep the newest first, across conversations and inside one. The two rg runs and the count between them each stop
 # at the deadline; what follows reads only the 200 lines and the few words.
 search_words() {  # word...
     local status=0 base=() any=() w n
@@ -470,11 +522,19 @@ search_words() {  # word...
             s = 0; at = 0
             for (j = 1; j <= m; j++) if ((q = index(low, word[j])) > 0) { s += 1 / held[j]; if (!at) { at = q; len = length(word[j]) } }
             n++; score[n] = s; line[n] = conversation(file) " " window(text, at, at + len - 1)
+            source[n] = file; lineno[n] = substr(rest, 1, p - 1) + 0
+        }
+        # rg gives the conversations newest first and the lines of each oldest
+        # first: of two lines that score the same, the earlier conversation
+        # wins, and inside one conversation the later line.
+        function before(i, b) {
+            if (score[i] != score[b]) return score[i] > score[b]
+            return source[i] == source[b] && lineno[i] > lineno[b]
         }
         END {
             for (r = 1; r <= max && r <= n; r++) {
                 best = 0
-                for (i = 1; i <= n; i++) if (!(i in taken) && (best == 0 || score[i] > score[best])) best = i
+                for (i = 1; i <= n; i++) if (!(i in taken) && (best == 0 || before(i, best))) best = i
                 taken[best] = 1
                 print line[best]
             }
