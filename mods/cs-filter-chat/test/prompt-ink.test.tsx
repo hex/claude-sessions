@@ -10,7 +10,7 @@ const PASSED = { ...FAILED, exitCode: 0, stderr: '' }
 
 /** A file's text, or the error its read fails with. */
 type FileState = string | { readonly deny: string }
-type World = { session?: FileState; machine?: FileState; pin?: string; filterChat: '0' | '1'; noBin?: true; noLocal?: true; refused?: true; commands?: string[]; failPins?: number; hold?: Hold; pinHold?: Hold; failLists?: number; machineRead?: () => void }
+type World = { session?: FileState; machine?: FileState; pin?: string; filterChat: '0' | '1'; noBin?: true; noLocal?: true; refused?: true; failPins?: number; hold?: Hold; pinHold?: Hold; machineRead?: () => void }
 /** Holds the second read of the session's settings file, the prompt ink's first after filter chat's: `reached` settles when it starts, and it answers what it found then once `release` is called. */
 type Hold = { reached: Promise<void>; reach: () => void; release: () => void; released: Promise<void>; passed: number; used?: true }
 
@@ -31,14 +31,12 @@ function hold(): Hold {
  * file. cs vets the session unless `refused`; any other cs run fails, so a
  * reading that leaned on cs would show. The first `failPins` reads of
  * CS_PROMPT_INK_DISABLE fail, `hold` holds the prompt ink's first read of
- * the session's file, `pinHold` holds the first read of
- * CS_PROMPT_INK_DISABLE and then fails it, and the first `failLists` asks
- * for the command list fail. Every process, log and invalidate is recorded; the
- * engine draws each row as `engine prompt`. `commands` are the slash commands
- * Claude Code lists.
+ * the session's file, and `pinHold` holds the first read of
+ * CS_PROMPT_INK_DISABLE and then fails it. Every process, log and invalidate
+ * is recorded; the engine draws each row as `engine prompt`.
  */
 function world(on: On, w: World) {
-  const seen = { runs: [] as string[][], logs: [] as string[], invalidations: 0, engine: 0, lists: 0 }
+  const seen = { runs: [] as string[][], logs: [] as string[], invalidations: 0, engine: 0 }
   on('env.get', async ($, e) => {
     if (e.name === 'CS_PROMPT_INK_DISABLE' && w.pinHold && !w.pinHold.used) {
       w.pinHold.used = true
@@ -69,13 +67,6 @@ function world(on: On, w: World) {
     seen.runs.push([...e.argv])
     return { value: e.argv[1] === '-vet-session' && !w.refused ? PASSED : FAILED }
   })
-  on('command.list', () => {
-    seen.lists++
-    if (w.failLists) {
-      w.failLists--
-      return { deny: 'the commands could not be listed' }
-    }
-    return { value: (w.commands ?? []).map(name => ({ name, description: name, source: 'plugin' as const })) } })
   on('ui.log', ($, e) => { seen.logs.push(e.text); return { value: undefined } })
   on('ui.invalidate', ($, e, next) => { seen.invalidations++; return next(e) })
   on('ui.render', { component: 'UserMessage' }, ($, e) => { seen.engine++; return $.ui.resolve(e).Text({ children: 'engine prompt' }) })
@@ -87,17 +78,16 @@ const row = (text: string, origin: PromptOrigin, requestId: string, from?: { nam
 
 const textsOf = async (mounted: { findAll: (q: { type: string }) => Promise<{ text?: string }[]> }) => (await mounted.findAll({ type: 'Text' })).map(text => text.text)
 
-test('with filter chat off and the setting unset, a composer row draws the bold ❯ and your text in the you ink, a slash command its name in the ink and its arguments dim, each over the engine drawing it still ran, and no process starts', async ($, on) => {
-  const seen = world(on, { filterChat: '0', commands: ['review'] })
+test('with filter chat off and the setting unset, a composer row draws the bold ❯ and your text in the you ink, a slash command\'s as plain text, each over the engine drawing it still ran, and no process starts', async ($, on) => {
+  const seen = world(on, { filterChat: '0' })
   const plain = await $.ui.mount(row('Read the notes', { kind: 'composer' }, 'plain'))
   const mark = await plain.find({ type: 'Text', text: '❯' })
   const text = await plain.find({ type: 'Text', text: 'Read the notes' })
   expect([mark?.props.color, mark?.props.bold, text?.props.color]).toEqual(['remember', true, 'remember'])
   expect(await textsOf(plain)).toEqual(['❯', 'Read the notes'])
   const command = await $.ui.mount(row('/review the branch', { kind: 'composer' }, 'command'))
-  const name = await command.find({ type: 'Text', text: '/review' })
-  const args = await command.find({ type: 'Text', text: 'the branch' })
-  expect([name?.props.color, name?.props.dimColor, args?.props.color, args?.props.dimColor]).toEqual(['remember', undefined, undefined, true])
+  const line = await command.find({ type: 'Text', text: '/review the branch' })
+  expect([await textsOf(command), line?.props.color, line?.props.dimColor]).toEqual([['❯', '/review the branch'], 'remember', undefined])
   expect(seen.engine).toBe(2)
   expect(seen.runs).toEqual([])
   expect(seen.logs).toEqual([])
@@ -105,49 +95,14 @@ test('with filter chat off and the setting unset, a composer row draws the bold 
   await command.unmount()
 })
 
-test('a prompt that starts with a slash word Claude Code lists no command for draws as an ordinary prompt, and one it lists draws as a command, a plugin\'s and one with no arguments included', async ($, on) => {
-  world(on, { filterChat: '0', commands: ['clear', 'review', 'cs-images:show-image'] })
-  const words = await $.ui.mount(row('/tmp is full of logs', { kind: 'composer' }, 'words'))
-  const text = await words.find({ type: 'Text', text: '/tmp is full of logs' })
-  expect([await textsOf(words), text?.props.color, text?.props.dimColor]).toEqual([['❯', '/tmp is full of logs'], 'remember', undefined])
-  const clear = await $.ui.mount(row('/clear', { kind: 'composer' }, 'clear'))
-  expect([await textsOf(clear), (await clear.find({ type: 'Text', text: '/clear' }))?.props.color]).toEqual([['❯', '/clear'], 'remember'])
-  const skill = await $.ui.mount(row('/cs-images:show-image the diagram', { kind: 'composer' }, 'skill'))
-  expect([await textsOf(skill), (await skill.find({ type: 'Text', text: 'the diagram' }))?.props.dimColor]).toEqual([['❯', '/cs-images:show-image', 'the diagram'], true])
-  await words.unmount()
-  await clear.unmount()
-  await skill.unmount()
-})
-
-test('a slash word draws as a command only when Claude Code lists that exact name: another case or an alias draws as an ordinary prompt', async ($, on) => {
-  world(on, { filterChat: '0', commands: ['review', 'resume'] })
-  for (const [index, text] of ['/Review the branch', '/continue'].entries()) {
+test('a prompt that starts with a slash draws as one line of plain text in the you ink: a path, a command, a plugin\'s command, one with no arguments, another case and an alias alike', async ($, on) => {
+  world(on, { filterChat: '0' })
+  for (const [index, text] of ['/tmp is full of logs', '/clear', '/cs-images:show-image the diagram', '/Review the branch', '/continue'].entries()) {
     const mounted = await $.ui.mount(row(text, { kind: 'composer' }, `row-${index}`))
-    expect([await textsOf(mounted), (await mounted.find({ type: 'Text', text }))?.props.dimColor]).toEqual([['❯', text], undefined])
+    const line = await mounted.find({ type: 'Text', text })
+    expect([await textsOf(mounted), line?.props.color, line?.props.dimColor]).toEqual([['❯', text], 'remember', undefined])
     await mounted.unmount()
   }
-})
-
-test('the command list is asked for once per load, only for a slash row the mod draws, and again as a main-loop turn starts, which redraws when the list changed', async ($, on) => {
-  const w: World = { filterChat: '0', commands: [] }
-  const seen = world(on, w)
-  on('turn.start', (_$, e) => ({ turnId: e.turnId }))
-  const peer = await $.ui.mount(row('/review it', { kind: 'peer' }, 'peer', { name: 'bob' }))
-  const plain = await $.ui.mount(row('Read the notes', { kind: 'composer' }, 'plain'))
-  expect(seen.lists).toBe(0)
-  const first = await $.ui.mount(row('/filter-chat on', { kind: 'composer' }, 'first'))
-  const second = await $.ui.mount(row('/filter-chat off', { kind: 'composer' }, 'second'))
-  expect([seen.lists, await textsOf(first), await textsOf(second)]).toEqual([1, ['❯', '/filter-chat on'], ['❯', '/filter-chat off']])
-  await $.turn.start({ text: 'go on', turnId: 'turn-1' })
-  expect([seen.lists, seen.invalidations]).toEqual([2, 0])
-  w.commands = ['filter-chat']
-  await $.turn.start({ text: 'go on', turnId: 'turn-2' })
-  await first.redraw()
-  expect([seen.lists, seen.invalidations, await textsOf(first)]).toEqual([3, 1, ['❯', '/filter-chat', 'on']])
-  await peer.unmount()
-  await plain.unmount()
-  await first.unmount()
-  await second.unmount()
 })
 
 test('a prompt longer than the 10000 characters Claude Code draws in full keeps the engine drawing, and one of 10000 draws in the you ink', async ($, on) => {
@@ -317,27 +272,6 @@ test('a first read that fails after a turn\'s newer read settled draws from the 
   w.pinHold?.release()
   const first = await mounting
   expect([await textsOf(first), seen.invalidations]).toEqual([['❯', 'Read the notes'], 0])
-  await first.unmount()
-})
-
-test('a command list that fails draws the slash row as an ordinary prompt and goes to the debug log; the next slash row asks again, and the list that arrives redraws the row that missed it', async ($, on) => {
-  const seen = world(on, { filterChat: '0', commands: ['filter-chat'], failLists: 1 })
-  const first = await $.ui.mount(row('/filter-chat on', { kind: 'composer' }, 'first'))
-  expect([await textsOf(first), seen.logs]).toEqual([['❯', '/filter-chat on'], ["Claude Code's commands not listed: cs-filter-chat: $.command.list: the commands could not be listed"]])
-  const second = await $.ui.mount(row('/filter-chat off', { kind: 'composer' }, 'second'))
-  await first.redraw()
-  expect([await textsOf(second), seen.invalidations, await textsOf(first)]).toEqual([['❯', '/filter-chat', 'off'], 1, ['❯', '/filter-chat', 'on']])
-  await first.unmount()
-  await second.unmount()
-})
-
-test('a command list that fails is asked for again as a main-loop turn starts, which redraws the row that missed it', async ($, on) => {
-  const seen = world(on, { filterChat: '0', commands: ['filter-chat'], failLists: 1 })
-  on('turn.start', (_$, e) => ({ turnId: e.turnId }))
-  const first = await $.ui.mount(row('/filter-chat on', { kind: 'composer' }, 'first'))
-  await $.turn.start({ text: 'go on', turnId: 'turn-1' })
-  await first.redraw()
-  expect([seen.lists, seen.invalidations, await textsOf(first)]).toEqual([2, 1, ['❯', '/filter-chat', 'on']])
   await first.unmount()
 })
 
