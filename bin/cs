@@ -10172,7 +10172,7 @@ _wrap_only_migrate() {  # file
 
 # Every Secure Secrets Handling section cs has written into a CLAUDE.local.md
 # before the current one, heading first, separated by a line of @@: the nine
-# wordings releases shipped, newest first, then the three only a development
+# wordings releases shipped, newest first, then the four only a development
 # build wrote, newest first. Each is a matcher: _secrets_section_migrate
 # rewrites a section only when its words equal one of these, compared without
 # carriage returns, trailing spaces and tabs, or blank lines
@@ -10530,6 +10530,43 @@ directory is snapshotted into the autosave ref and survives `rm`), write the
 value to the path it printed with the **Write** tool, then store it and
 delete the scratch file in ONE Bash command, which keeps the store's exit
 status: `f='<that path>'; cs -secrets set NAME < "$f"; rc=$?; rm -f "$f"; exit $rc`.
+@@
+## Secure Secrets Handling
+
+Secrets live in the cs session store, never in a project file. `cs -secrets set`
+and the `store-secret` skill read the value on **stdin** via a file redirect —
+never `echo`/`printf` a secret into a pipe or a Bash heredoc, either of which
+puts the plaintext in the Bash command itself.
+
+Hand a retrieved value to the command that uses it without putting it in the
+command's arguments: they are its command line, which `ps` shows and endpoint
+security software may log. In order of preference:
+
+1. stdin: `cs -secrets get API_KEY | some-command --token-stdin`, as in
+   `gh auth login --with-token` or `docker login --password-stdin`. Piping the
+   output of `cs -secrets get` is not the pipe ruled out above: the command
+   holds the secret's name, never its value.
+2. a file descriptor: `some-command --token-file <(cs -secrets get API_KEY)`;
+   the command line holds only a `/dev/fd` path.
+3. an environment variable the tool reads:
+   `API_KEY="$(cs -secrets get API_KEY)" some-command`; off the command line,
+   though security software may record the environment too.
+
+Only a tool that takes the value no other way gets it as an argument, and then
+it is visible for as long as the tool runs. Never print or echo a retrieved
+value, or write it to a file (that includes `cs -secrets export` output).
+`cs -secrets --help` lists the rest of the verbs.
+
+**When you find a credential already in the workspace**, invoke the
+`store-secret` skill — it carries the full procedure. Replace the literal with
+the reference the file wants — `${API_KEY}` in a config, and in a shell script
+one of the three forms above. Doing it by hand instead, the safe path is exactly
+this: create a fresh scratch file OUTSIDE the session directory with
+`mktemp "${TMPDIR:-/tmp}/cs-secret.XXXXXX"` (any Write inside the session
+directory is snapshotted into the autosave ref and survives `rm`), write the
+value to the path it printed with the **Write** tool, then store it and
+delete the scratch file in ONE Bash command, which keeps the store's exit
+status: `f='<that path>'; cs -secrets set NAME < "$f"; rc=$?; rm -f "$f"; exit $rc`.
 EOF
 }
 
@@ -10656,7 +10693,7 @@ _secrets_section_warn_argument_form() {  # file
     [ -z "$sum" ] || [ "$(cat "$record" 2>/dev/null)" != "$sum" ] || return 0
     warn "$f: its Secure Secrets Handling section, which you edited, contains --token \"\$(cs -secrets get ...)\". Followed, that passes a secret in the command's arguments, where ps shows it; cs leaves your section as it is. To fix it, edit that line to pass the value on stdin (cs -secrets get NAME | tool --token-stdin), through a file descriptor (tool --token-file <(cs -secrets get NAME)) or in an environment variable the tool reads. cs says this once for this text."
     [ -n "$sum" ] || return 0
-    if ! err=$(mkdir -p "${record%/*}" 2>&1); then
+    if ! err=$(cs_mkdir_inside "${record%/*}" 2>&1); then
         warn "could not create ${record%/*} ($err), so cs will say the warning about $f again" >&2
         return 0
     fi
