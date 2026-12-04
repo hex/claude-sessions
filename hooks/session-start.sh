@@ -396,7 +396,7 @@ Key files to maintain:
 - .cs/README.md: Update objective and outcome
 - .cs/memory/narrative.$ACTOR_SLUG.md: append findings as you go; on resume read it in full; of a teammate narrative only the lines the resume digest names (older sections: .cs/narrative-archive/<actor>/, grep on demand)
 
-Secrets: never write credentials to project files — feed the value to 'cs -secrets set <name>' on stdin via a file redirect (argv, pipes and heredocs are all logged verbatim); retrieve with 'cs -secrets get <name>'. See CLAUDE.local.md, Secure Secrets Handling.
+Secrets: never write credentials to project files — feed the value to 'cs -secrets set <name>' on stdin via a file redirect (an argument, an echo/printf pipe or a heredoc puts it in the logged command). Pass a retrieved value to a command, never in its arguments; see CLAUDE.local.md, Secure Secrets Handling.
 
 See CLAUDE.local.md in the session directory for complete documentation protocol.
 EOF

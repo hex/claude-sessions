@@ -8514,16 +8514,21 @@ security software may log. In order of preference:
    `gh auth login --with-token` or `docker login --password-stdin`. Piping the
    output of `cs -secrets get` is not the pipe ruled out above: the command
    holds the secret's name, never its value.
-2. a file descriptor: `some-command --token-file <(cs -secrets get API_KEY)`;
-   the command line holds only a `/dev/fd` path.
-3. an environment variable the tool reads:
+2. a file descriptor (bash or zsh, not sh):
+   `some-command --token-file <(cs -secrets get API_KEY)`; the command line
+   holds only a `/dev/fd` path.
+3. an environment variable the tool reads by name:
    `API_KEY="$(cs -secrets get API_KEY)" some-command`; off the command line,
-   though security software may record the environment too.
+   though security software may record the environment too. `$API_KEY` in
+   the command's own arguments is the argument form again.
 
-Only a tool that takes the value no other way gets it as an argument, visible
-for as long as the tool runs. Never print or echo a retrieved value, or write
-it to a file (that includes `cs -secrets export` output).
-`cs -secrets --help` lists the rest of the verbs.
+Forms 1 and 2 pass on the newline `get` ends the value with; for a tool that
+does not trim it, use `cs -secrets get --no-newline`. Only a tool that takes
+the value no other way gets it as an argument, visible for as long as the tool
+runs. Never run a bare `cs -secrets get` or print a retrieved value, which
+puts it in the tool result and the transcript, and never write it to a file
+(that includes `cs -secrets export` output). `cs -secrets --help` lists the
+rest of the verbs.
 
 **When you find a credential already in the workspace**, invoke the
 `store-secret` skill — it carries the full procedure. Replace the literal with
@@ -10439,10 +10444,13 @@ _SECRETS_SECTION_AWK='
 
 # Phase 18: a Secure Secrets Handling section that still reads as one cs wrote
 # before takes the current wording. A section edited anywhere stays as it is,
-# whole. The rewrite goes through cs_write_atomic, which refuses a link out of
-# the session and leaves the file as it was when the awk fails; a refused
-# write warns and keeps the migration stamp from being written, so the next
-# open tries again, and a link that stays out of the session warns on each open.
+# whole; one that still passes a secret as --token "$(cs -secrets get ...)"
+# gets a warning naming the file and the fix. The rewrite goes through
+# cs_write_atomic, which refuses a link out of the session and leaves the file
+# as it was when the awk fails; a refused write warns and keeps the migration
+# stamp from being written, so the next open tries again, and a link that
+# stays out of the session warns on each open. A feature session's reopen runs
+# this phase alone (lib/99-main.sh).
 _secrets_section_migrate() {  # file
     local f="$1"
     [ -f "$f" ] || return 0
@@ -10451,7 +10459,7 @@ _secrets_section_migrate() {  # file
     CS_OLD=$(_secrets_section_wordings) awk -v probe=1 "$_SECRETS_SECTION_AWK" "$f" || rc=$?
     case "$rc" in
         0) ;;
-        1) return 0 ;;
+        1) _secrets_section_warn_argument_form "$f"; return 0 ;;
         *) warn "could not read $f (awk exited $rc); its secrets section keeps the earlier wording"; _CS_MIGRATE_CLEAN=0; return 0 ;;
     esac
     if CS_OLD=$(_secrets_section_wordings) CS_NEW=$(_emit_secrets_block) \
@@ -10461,6 +10469,23 @@ _secrets_section_migrate() {  # file
         warn "could not rewrite $f; its secrets section keeps the earlier wording"
         _CS_MIGRATE_CLEAN=0
     fi
+}
+
+# A Secure Secrets Handling section no wording of cs's matches is the user's,
+# so it stays, but one that still passes a secret in a command's arguments
+# gets a warning naming the file and the fix.
+_secrets_section_warn_argument_form() {  # file
+    local section
+    section=$(awk '
+        /^## Secure Secrets Handling$/ { insec = 1; print; next }
+        insec && (/^## / || /^<!-- /) { insec = 0 }
+        insec { print }
+    ' "$1") || return 0
+    case "$section" in
+        *'--token "$(cs -secrets get'*)
+            warn "$1: the edited Secure Secrets Handling section passes a secret as --token \"\$(cs -secrets get ...)\", which puts the value in the command's arguments, where ps shows it; cs leaves your edit as it is. Pass the value on stdin, through a file descriptor or in an environment variable instead (docs/secrets.md, Passing a secret to a command)."
+            ;;
+    esac
 }
 
 # Phases 9, 10, 14, 15, 16, 17 and 18: the cs sections of CLAUDE.local.md.
@@ -22279,6 +22304,13 @@ main() {
             # conversions touch only .cs/local — never project files.
             migrate_mailbox "$session_dir"
             _queue_convert_legacy "$session_dir/.cs/local"
+            # Phase 18 alone: create_worktree_session writes this file once,
+            # so an earlier secrets wording would stay for the feature's life.
+            # The file is cs's own only when it carries the protocol sentinel,
+            # the test create_worktree_session writes it under.
+            if grep -q 'cs:session-protocol' "$session_dir/CLAUDE.local.md" 2>/dev/null; then
+                _secrets_section_migrate "$session_dir/CLAUDE.local.md"
+            fi
         fi
     elif [ ! -d "$session_dir" ]; then
         # A name cs -spawn staged a seed for is no typo, and the launch asks

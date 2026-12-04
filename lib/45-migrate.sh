@@ -1230,10 +1230,13 @@ _SECRETS_SECTION_AWK='
 
 # Phase 18: a Secure Secrets Handling section that still reads as one cs wrote
 # before takes the current wording. A section edited anywhere stays as it is,
-# whole. The rewrite goes through cs_write_atomic, which refuses a link out of
-# the session and leaves the file as it was when the awk fails; a refused
-# write warns and keeps the migration stamp from being written, so the next
-# open tries again, and a link that stays out of the session warns on each open.
+# whole; one that still passes a secret as --token "$(cs -secrets get ...)"
+# gets a warning naming the file and the fix. The rewrite goes through
+# cs_write_atomic, which refuses a link out of the session and leaves the file
+# as it was when the awk fails; a refused write warns and keeps the migration
+# stamp from being written, so the next open tries again, and a link that
+# stays out of the session warns on each open. A feature session's reopen runs
+# this phase alone (lib/99-main.sh).
 _secrets_section_migrate() {  # file
     local f="$1"
     [ -f "$f" ] || return 0
@@ -1242,7 +1245,7 @@ _secrets_section_migrate() {  # file
     CS_OLD=$(_secrets_section_wordings) awk -v probe=1 "$_SECRETS_SECTION_AWK" "$f" || rc=$?
     case "$rc" in
         0) ;;
-        1) return 0 ;;
+        1) _secrets_section_warn_argument_form "$f"; return 0 ;;
         *) warn "could not read $f (awk exited $rc); its secrets section keeps the earlier wording"; _CS_MIGRATE_CLEAN=0; return 0 ;;
     esac
     if CS_OLD=$(_secrets_section_wordings) CS_NEW=$(_emit_secrets_block) \
@@ -1252,6 +1255,23 @@ _secrets_section_migrate() {  # file
         warn "could not rewrite $f; its secrets section keeps the earlier wording"
         _CS_MIGRATE_CLEAN=0
     fi
+}
+
+# A Secure Secrets Handling section no wording of cs's matches is the user's,
+# so it stays, but one that still passes a secret in a command's arguments
+# gets a warning naming the file and the fix.
+_secrets_section_warn_argument_form() {  # file
+    local section
+    section=$(awk '
+        /^## Secure Secrets Handling$/ { insec = 1; print; next }
+        insec && (/^## / || /^<!-- /) { insec = 0 }
+        insec { print }
+    ' "$1") || return 0
+    case "$section" in
+        *'--token "$(cs -secrets get'*)
+            warn "$1: the edited Secure Secrets Handling section passes a secret as --token \"\$(cs -secrets get ...)\", which puts the value in the command's arguments, where ps shows it; cs leaves your edit as it is. Pass the value on stdin, through a file descriptor or in an environment variable instead (docs/secrets.md, Passing a secret to a command)."
+            ;;
+    esac
 }
 
 # Phases 9, 10, 14, 15, 16, 17 and 18: the cs sections of CLAUDE.local.md.

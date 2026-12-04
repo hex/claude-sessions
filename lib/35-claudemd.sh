@@ -314,16 +314,21 @@ security software may log. In order of preference:
    `gh auth login --with-token` or `docker login --password-stdin`. Piping the
    output of `cs -secrets get` is not the pipe ruled out above: the command
    holds the secret's name, never its value.
-2. a file descriptor: `some-command --token-file <(cs -secrets get API_KEY)`;
-   the command line holds only a `/dev/fd` path.
-3. an environment variable the tool reads:
+2. a file descriptor (bash or zsh, not sh):
+   `some-command --token-file <(cs -secrets get API_KEY)`; the command line
+   holds only a `/dev/fd` path.
+3. an environment variable the tool reads by name:
    `API_KEY="$(cs -secrets get API_KEY)" some-command`; off the command line,
-   though security software may record the environment too.
+   though security software may record the environment too. `$API_KEY` in
+   the command's own arguments is the argument form again.
 
-Only a tool that takes the value no other way gets it as an argument, visible
-for as long as the tool runs. Never print or echo a retrieved value, or write
-it to a file (that includes `cs -secrets export` output).
-`cs -secrets --help` lists the rest of the verbs.
+Forms 1 and 2 pass on the newline `get` ends the value with; for a tool that
+does not trim it, use `cs -secrets get --no-newline`. Only a tool that takes
+the value no other way gets it as an argument, visible for as long as the tool
+runs. Never run a bare `cs -secrets get` or print a retrieved value, which
+puts it in the tool result and the transcript, and never write it to a file
+(that includes `cs -secrets export` output). `cs -secrets --help` lists the
+rest of the verbs.
 
 **When you find a credential already in the workspace**, invoke the
 `store-secret` skill — it carries the full procedure. Replace the literal with
