@@ -1609,7 +1609,7 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "43d4471c1cb97e2feb5a5c64e24029e8b957ab4d56467f29a6a191375e24d5f8  bin/cs"
+    "725d9b4892f9b53d6a5ae17912af8febc35fe9f60435924e3303076ab1defdfb  bin/cs"
     "b32d0e75fbb6f077e4a90ae157f973bedb90f74ce587a35065f00b65ed95743f  bin/cs-secrets"
     "978f2d2f748dbf8381ee0bfe83def43a0d0c033fe9dfef1055043b08ee492753  bin/cs-statusline"
     "324691a50519294a125520ee96e279bb02a08b1a4c2e4804cf9347c617521044  bin/cs-subagent-statusline"
@@ -1626,7 +1626,7 @@ CS_PAYLOAD_SHA256=(
     "70cdf69758d383a1a49a9dabb44ba4e43fd15ad4d64eb70d1f77f6b5deca7d32  hooks/unattended-guard.sh"
     "c923b319764dd6eca668138053f88ade0a4747caeea93d5d1bdaf0a94cedea32  hooks/unattended-policy.md"
     "d25e6d176a030f4724931ab929265c790828b8cd4ddb0ceca7b05d05a98ede87  hooks/unattended-check.sh"
-    "619d56883163017efe3ca807461e11f9a9450ca6bfff941d6c916fa3c9797d94  hooks/session-start.sh"
+    "1eddcf5acbb15fdea92bcbc5cf95cb621e63d3f9bee56debfe790bc07fb2cc63  hooks/session-start.sh"
     "9cb8108b4382926d91929703a73cfa07304de0e0f6f8fcc01004010d8cac1fd8  hooks/autosave-commits.sh"
     "7d7f41e3b80ca8aabdb847b98c8ba5e1abfe4abfe33dd98d1a784f2fb9c53d10  hooks/stop-blocks.sh"
     "73733088a8a86b2f7c3b367e0f6fb699dbf428c3421f7cd6d4daa02eac4b60a2  hooks/stop-notices.sh"
@@ -1644,7 +1644,7 @@ CS_PAYLOAD_SHA256=(
     "938985c6dbc9166170d1e0d7e632cd3c4a4089d5cdd5b2cf5f0702600f29110f  skills/feature/SKILL.md"
     "9264d780f4c2f5f2a3b2e218a1975c522c60bb180d672bf381a9a14eda308e5a  skills/unattended/SKILL.md"
     "470bbdd41fe312195f002bd68ef833b299c0bc2eae8ccb9f6891bfaac07c58c9  skills/write-as-me/SKILL.md"
-    "e91d630b9293f9fcd2b76f7aaf65e41cd08253d76bce7ea2b839ccacec14fba5  skills/session-history/SKILL.md"
+    "f5a2e0c7a8fda178050796ecd02f271ae1f99c8a7585ed6b7b2fbcd294eb28a5  skills/session-history/SKILL.md"
     "a8abe8e196ab085c28a30db08b3a52781d14c14ed1134cea5464a75ef03486b6  skills/write-as-me/scripts/build-corpus.sh"
     "a8a14c22510b49f89557b401730875996064682af719a85322215b61d046b054  skills/write-as-me/scripts/corpus-check.sh"
     "1eaad7ffaff943e06f5457c37298ad8ecf49ecde58a09ee39ad9793febd051cb  skills/finish/scripts/finish.sh"

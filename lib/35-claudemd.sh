@@ -362,6 +362,7 @@ Narratives are per-actor (narrative.<actor>.md) so co-developers never conflict.
 Append only to your own; on resume read your own in full, and a teammate narrative only
 from the line the resume digest names for it (nothing, when it names none). Older sections
 sit under .cs/narrative-archive/<actor>/ — grep on demand, never preload.
+For a fact only an earlier conversation holds, search the conversations with the session-history skill.
 
 ## Documentation Discipline
 
