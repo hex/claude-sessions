@@ -557,7 +557,7 @@ run_test test_migrate_handles_a_crlf_protocol_block
 
 # Every Secure Secrets Handling section cs has written into a CLAUDE.local.md,
 # heading first, separated by a line of @@: the nine wordings releases shipped,
-# newest first, then the three only a development build wrote, newest first.
+# newest first, then the four only a development build wrote, newest first.
 # Each released one hands a retrieved value to a command in its arguments or
 # says nothing about it, and all but the newest store by a by-hand path that
 # deletes the scratch file as a second step, pipes the value, or passes it in
@@ -900,6 +900,43 @@ security software may log. In order of preference:
 Only a tool that takes the value no other way gets it as an argument, visible
 for as long as the tool runs. Never print or echo a retrieved value, or write
 it to a file (that includes `cs -secrets export` output).
+`cs -secrets --help` lists the rest of the verbs.
+
+**When you find a credential already in the workspace**, invoke the
+`store-secret` skill — it carries the full procedure. Replace the literal with
+the reference the file wants — `${API_KEY}` in a config, and in a shell script
+one of the three forms above. Doing it by hand instead, the safe path is exactly
+this: create a fresh scratch file OUTSIDE the session directory with
+`mktemp "${TMPDIR:-/tmp}/cs-secret.XXXXXX"` (any Write inside the session
+directory is snapshotted into the autosave ref and survives `rm`), write the
+value to the path it printed with the **Write** tool, then store it and
+delete the scratch file in ONE Bash command, which keeps the store's exit
+status: `f='<that path>'; cs -secrets set NAME < "$f"; rc=$?; rm -f "$f"; exit $rc`.
+@@
+## Secure Secrets Handling
+
+Secrets live in the cs session store, never in a project file. `cs -secrets set`
+and the `store-secret` skill read the value on **stdin** via a file redirect —
+never `echo`/`printf` a secret into a pipe or a Bash heredoc, either of which
+puts the plaintext in the Bash command itself.
+
+Hand a retrieved value to the command that uses it without putting it in the
+command's arguments: they are its command line, which `ps` shows and endpoint
+security software may log. In order of preference:
+
+1. stdin: `cs -secrets get API_KEY | some-command --token-stdin`, as in
+   `gh auth login --with-token` or `docker login --password-stdin`. Piping the
+   output of `cs -secrets get` is not the pipe ruled out above: the command
+   holds the secret's name, never its value.
+2. a file descriptor: `some-command --token-file <(cs -secrets get API_KEY)`;
+   the command line holds only a `/dev/fd` path.
+3. an environment variable the tool reads:
+   `API_KEY="$(cs -secrets get API_KEY)" some-command`; off the command line,
+   though security software may record the environment too.
+
+Only a tool that takes the value no other way gets it as an argument, and then
+it is visible for as long as the tool runs. Never print or echo a retrieved
+value, or write it to a file (that includes `cs -secrets export` output).
 `cs -secrets --help` lists the rest of the verbs.
 
 **When you find a credential already in the workspace**, invoke the
