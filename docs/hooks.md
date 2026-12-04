@@ -1835,7 +1835,9 @@ neither trims a line:
 - Else the session's file answers, else this machine's. A file's last line
   naming the key with `1` or `0` wins.
 - Nothing says: off, the default. cs-filter-chat starts no process and logs
-  nothing. Outside a directory with `.cs/local` it is off whatever is set.
+  nothing for filter chat; the [prompt ink](#the-prompt-ink) makes its own
+  reads. Outside a directory with `.cs/local`, filter chat stays off whatever
+  the setting says.
 - A read error other than a missing file says nothing of the setting.
   cs-filter-chat logs the path and the error, and skips a line that repeats
   the one it logged last.
@@ -1858,9 +1860,9 @@ timeout), the same rule the cs mod asks before its own writes:
   load, a setting that reads on costs one
   `cs -vet-session` process (0.15-0.44 s), and the hooked rows wait for its
   answer before they draw. A session cs refuses reads as off: every row keeps
-  Claude Code's own drawing, and the log says `cs-filter-chat: filter chat is off in this session:` with
+  Claude Code's own drawing, your prompts aside under the prompt ink, and the log says `cs-filter-chat: filter chat is off in this session:` with
   the refusal, again only when the refusal changes. A setting that reads off starts no
-  process.
+  `cs -vet-session` process.
 - `/filter-chat status` picks up the `/cs` pane, a shell or a second Claude
   process in the directory, and vets a flip to on that neither writer made before it turns
   filter chat on. `/filter-chat status` on an unchanged setting and the usage line
@@ -1932,7 +1934,10 @@ main-loop turn starts. A value cs reports from a settings file applies; else the
 environment's does, so an export in the shell that launched cs wins over both
 files. A read that moves the setting redraws the rows, so a change in `/cs`
 applies by your next prompt. A failed or unreadable answer keeps the value cs
-last gave and writes one debug line until the complaint changes.
+last gave and writes one debug line until the complaint changes. The prompt
+ink asks no `cs -vet-session`: it draws in every session the mod loads in, a
+directory with no `.cs/local` and a session cs refuses included. Without
+`CS_BIN` the environment alone answers and no process starts.
 
 Off costs a little, because every hook stays registered: there is no install
 switch. A session that is off starts no `cs -vet-session` process, and the
