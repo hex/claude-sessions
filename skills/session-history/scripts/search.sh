@@ -119,20 +119,24 @@ fi
 # Everything this run writes on its way lives in one folder inside the index,
 # never in $TMPDIR (the index of an encrypted session is vault text), and
 # goes on any exit or signal, as does the refresh lock this run holds and the
-# child it is waiting on.
+# child it is waiting on. The token, written into each lock this run claims,
+# tells its own lock from one another run took after breaking it.
 work=""
 locked=0
 child=""
 timer=""
+token="$$-$RANDOM$RANDOM"
 # The traps run cleanup only in this script's own shell. A process forked
 # from it (the command or the timer of run_bounded) starts with these traps,
 # and one signalled before it replaced them would otherwise take the work
 # folder and the lock from under this script. $$ is this script's pid in a
 # subshell too, and bash 3.2 has no BASHPID, so a child shell reports the
-# pid of the shell running cleanup as its parent.
+# pid of the shell running cleanup as its parent. The timer leaves the mark
+# $work/spent as its last act, so a timer without one is still running and
+# its pid is still its own.
 cleanup() {
     [ "$(exec sh -c 'echo "$PPID"')" = "$$" ] || return 0
-    [ -z "$timer" ] || kill -TERM "$timer" 2> /dev/null || true
+    [ -z "$timer" ] || [ -e "$work/spent" ] || kill -TERM "$timer" 2> /dev/null || true
     [ -z "$child" ] || kill -TERM "$child" 2> /dev/null || true
     [ -z "$work" ] || rm -rf "$work"
     [ "$locked" = 0 ] || release_dir "$index/.lock"
@@ -280,20 +284,30 @@ sort_key() {  # ISO timestamp
 # One refresh at a time. The lock is a folder holding a claim file made
 # with set -C (an O_EXCL open), as cs's own locks are: a bare mkdir is no
 # claim where a racing mkdir reports success to both takers (uutils). The
-# holder touches the claim after each conversation, so a claim untouched for
-# three minutes (or a lock folder with none) is what a killed run left
-# behind. Breaking it takes a second lock, .lock.break, so two runs that both
-# find it stale cannot both take it: the one holding .lock.break looks again,
-# removes the stale lock and claims a new one, and the other leaves the index
-# alone. .lock.break is held for those few steps alone; one a killed breaker
-# left is removed after three minutes by the run that finds it, which leaves
-# the index to the run after. A work folder older than ten minutes is what a
-# killed run left behind too.
+# claim holds the run's token. The holder touches it after each conversation,
+# so a claim untouched for three minutes (or a lock folder with none) is what
+# a killed run left behind. Breaking it takes a second lock, .lock.break, so
+# two runs that both find it stale cannot both take it: the one holding
+# .lock.break looks again, removes the stale lock and claims a new one, and
+# the other leaves the index alone. A run whose lock was broken finds another
+# token in the claim before its next conversation, stops there, and leaves
+# that lock alone on its way out. .lock.break is held for those few steps
+# alone; one a killed breaker left is removed once three minutes old, by the
+# run that finds it while breaking (which then leaves the index to the run
+# after) or by the run that takes the lock. A work folder older than ten
+# minutes is what a killed run left behind too.
 claim_dir() {  # dir
     mkdir "$1" 2> /dev/null || return 1
-    ( set -C; : > "$1/.claim" ) 2> /dev/null
+    ( set -C; printf '%s\n' "$token" > "$1/.claim" ) 2> /dev/null
 }
-release_dir() {  # dir
+holds() {  # dir
+    [ "$(cat "$1/.claim" 2> /dev/null)" = "$token" ]
+}
+release_dir() {  # dir: a lock this run holds
+    holds "$1" || return 0
+    break_dir "$1"
+}
+break_dir() {  # dir: a lock, whoever holds it
     rm -f "$1/.claim"
     rmdir "$1" 2> /dev/null || true
 }
@@ -306,10 +320,10 @@ take_lock() {
     if ! claim_dir "$index/.lock"; then
         lock_is_stale "$index/.lock" || return 1
         if ! claim_dir "$index/.lock.break"; then
-            ! lock_is_stale "$index/.lock.break" || release_dir "$index/.lock.break"
+            ! lock_is_stale "$index/.lock.break" || break_dir "$index/.lock.break"
             return 1
         fi
-        ! lock_is_stale "$index/.lock" || release_dir "$index/.lock"
+        ! lock_is_stale "$index/.lock" || break_dir "$index/.lock"
         if ! claim_dir "$index/.lock"; then
             release_dir "$index/.lock.break"
             return 1
@@ -317,14 +331,22 @@ take_lock() {
         release_dir "$index/.lock.break"
     fi
     locked=1
+    ! lock_is_stale "$index/.lock.break" || break_dir "$index/.lock.break"
     find "$index" -maxdepth 1 -name '.work.*' ! -path "$work" -mmin +10 -exec rm -rf {} + 2> /dev/null || true
+}
+# Whether the lock is still this run's, touching its claim when it is.
+keep_lock() {
+    holds "$index/.lock" || { locked=0; return 1; }
+    touch "$index/.lock/.claim"
 }
 
 # Bring one conversation's index, <key>~<id>.txt, up to the transcript's
 # first <bytes> bytes, starting where it stopped (<from>, 0 for a new one or
 # one whose transcript shrank: Claude Code only appends to a transcript). A
 # torn last line (the live conversation mid-write) waits for the next
-# refresh. <key> is the time of the conversation's last dated message, or of
+# refresh; a transcript with no whole line yet (empty, or one torn line)
+# leaves an empty index file. jq runs under the budget's deadline. <key> is
+# the time of the conversation's last dated message, or of
 # the transcript's modification when no message has one, so the file names
 # sort newest conversation first. The manifest records "<id> <bytes indexed>
 # <epoch> <key> <index file's bytes>", after the file is in place and any
@@ -332,7 +354,7 @@ take_lock() {
 # leaves two files, or a file whose size the manifest does not hold, and the
 # next refresh indexes that conversation again from the start.
 index_one() {  # transcript bytes epoch from
-    local t="$1" size="$2" epoch="$3" from="$4" id current="" f out upto last key
+    local t="$1" size="$2" epoch="$3" from="$4" id current="" f out upto last key status=0
     id=${t##*/}
     id=${id%.jsonl}
     for f in "$index"/*~"$id".txt; do [ -f "$f" ] && current=$f; done
@@ -346,12 +368,19 @@ index_one() {  # transcript bytes epoch from
     fi
     if [ "$upto" -gt "$from" ] || [ -z "$current" ]; then
         out="$work/$id.txt"
-        {
-            [ "$from" = 0 ] || cat "$current"
-            # dd seeks to <from> (BSD tail -c +N reads at about 40 MB/s).
-            { [ "$from" = 0 ] || dd bs=1 skip="$from" count=0 2> /dev/null || exit 1
-              head -c "$((upto - from))"; } < "$t" | jq -rR "$JQ_FILTER"
-        } > "$out" || { rm -f "$out"; echo "session-history: could not index $t" >&2; return 0; }
+        : > "$work/added"
+        # dd seeks to <from> (BSD tail -c +N reads at about 40 MB/s); BSD head
+        # refuses a count of 0, so nothing new is not read at all.
+        if [ "$upto" -gt "$from" ]; then
+            ( [ "$from" = 0 ] || dd bs=1 skip="$from" count=0 2> /dev/null || exit 1
+              head -c "$((upto - from))" ) < "$t" > "$work/added" \
+                || { echo "session-history: could not read $t" >&2; return 0; }
+        fi
+        run_bounded "$work/lines" jq -rR "$JQ_FILTER" "$work/added" || status=$?
+        [ "$status" -ne 124 ] || { echo "session-history: gave up after $budget ms" >&2; exit 0; }
+        [ "$status" = 0 ] || { echo "session-history: could not index $t: $(head -c 600 "$work/lines.err")" >&2; return 0; }
+        { [ "$from" = 0 ] || cat "$current"; cat "$work/lines"; } > "$out" \
+            || { rm -f "$out"; echo "session-history: could not index $t" >&2; return 0; }
         last=$(awk '$1 != "-" { last = $1 } END { print last }' "$out")
         [ -n "$last" ] || last=$(jq -nr --argjson e "$epoch" '$e | todate')
         key=$(sort_key "$last")
@@ -409,9 +438,11 @@ refresh_index() {
     [ -s "$changed" ] || return 0
     while read -r epoch size from t; do
         stop_when_out_of_time
-        touch "$index/.lock/.claim"
+        keep_lock || return 0
         index_one "$t" "$size" "$epoch" "$from"
     done < "$changed"
+    keep_lock || return 0
+    [ -f "$index/manifest" ] || return 0
     awk '!($1 in last) { order[++n] = $1 } { last[$1] = $0 } END { for (i = 1; i <= n; i++) print last[order[i]] }' \
         "$index/manifest" > "$work/manifest"
     mv -f "$work/manifest" "$index/manifest"

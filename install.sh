@@ -1654,7 +1654,7 @@ CS_PAYLOAD_SHA256=(
     "a8abe8e196ab085c28a30db08b3a52781d14c14ed1134cea5464a75ef03486b6  skills/write-as-me/scripts/build-corpus.sh"
     "a8a14c22510b49f89557b401730875996064682af719a85322215b61d046b054  skills/write-as-me/scripts/corpus-check.sh"
     "1eaad7ffaff943e06f5457c37298ad8ecf49ecde58a09ee39ad9793febd051cb  skills/finish/scripts/finish.sh"
-    "87508503fbff11fc67ee4e273a074ae11f7ec1bf14e4633c6a768dadff6589bf  skills/session-history/scripts/search.sh"
+    "b96a5c4f8ad8471fbeda9c71ff1dd83c1fc24111a84d9d5868888ba353522e4d  skills/session-history/scripts/search.sh"
     "a058d60ecde48823a0cc6d4d0f99cb14e68638b7ec6c5915c10378a11e57c830  skills/session-history/scripts/hook.sh"
     "a999b85473187e2d79fa94f8e3f5532a4510939114032f692e2e9003a155f40b  mods/cs/.claude-plugin/plugin.json"
     "529fd7aa9b22d012870c0a106899b65f6a37eac022c7ffb77898042038e03167  mods/cs/hooks/hooks.json"

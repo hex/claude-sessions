@@ -60,8 +60,10 @@ _meta() {  # timestamp text
     jq -cn --arg ts "$1" --arg text "$2" \
         '{type: "user", isMeta: true, message: {role: "user", content: $text}, uuid: ("m-" + $ts), timestamp: $ts}'
 }
+# The script runs on the shell running these tests, so a bash 3.2 run tests
+# it on 3.2 whatever bash comes first on PATH.
 _search() {  # args...
-    bash "$SEARCH" "$@"
+    "$BASH" "$SEARCH" "$@"
 }
 # What the index folder holds besides its conversations' files, and how many
 # of those there are.
@@ -961,6 +963,11 @@ test_the_refresh_lock() {
     for i in $(seq 10 29); do
         _prompt "2026-11-02T10:00:$i.000Z" "conversation $i: the osprey" > "$TRANSCRIPTS/conv-$i.jsonl"
     done
+    mkdir -p "$INDEX/.lock.break" && : > "$INDEX/.lock.break/.claim"
+    touch -t 202001010000 "$INDEX/.lock.break/.claim" "$INDEX/.lock.break"
+    _refresh || return 1
+    assert_eq "20|manifest" "$(_index_count)|$(_index_extras)" "a stale .lock.break with no lock is removed" || return 1
+    rm -rf "$INDEX"
     mkdir -p "$INDEX/.lock" && : > "$INDEX/.lock/.claim"
     _refresh || return 1
     assert_eq "0" "$(_index_count)" "a held lock" || return 1
@@ -971,6 +978,10 @@ test_the_refresh_lock() {
     rm -rf "$INDEX/.lock.break"
     _refresh || return 1
     assert_eq "20|manifest" "$(_index_count)|$(_index_extras)" "a stale lock is broken, and nothing is left" || return 1
+    # Two refreshes at once settle on each conversation once. This shows the
+    # pair ends clean, not that the lock kept them apart: where mkdir is
+    # exclusive (BSD, GNU) the claim file changes nothing, and the stages
+    # above are what show the lock held and broken.
     rm -rf "$INDEX"
     mkdir -p "$INDEX"
     mkdir -p "$TEST_TMPDIR/slow-jq"
@@ -985,9 +996,70 @@ test_the_refresh_lock() {
         "two refreshes at once: each conversation once" || return 1
 }
 
-# The budget is one deadline for the whole run, on bash 3.2's whole-second
-# clock too: a search whose first rg spends 0.6 s of a one-second budget gives
-# up during its second rg instead of granting that one a second of its own.
+# A run whose lock another run broke (and took) stops before its next
+# conversation and leaves the other run's lock in place on its way out.
+test_a_broken_lock_stays_with_the_run_that_broke_it() {
+    require_tool rg || return $?
+    _prompt "2026-11-02T10:00:00.000Z" "first: the heron" > "$TRANSCRIPTS/conv-a.jsonl"
+    _prompt "2026-11-03T10:00:00.000Z" "second: the heron" > "$TRANSCRIPTS/conv-b.jsonl"
+    mkdir -p "$INDEX" "$TEST_TMPDIR/held-jq"
+    # This jq says it started, then waits for the go-ahead (at most 10 s).
+    printf '#!/bin/sh\n: > "%s/jq-started"\ni=0\nwhile [ ! -e "%s/go" ] && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done\nexec "%s" "$@"\n' \
+        "$TEST_TMPDIR" "$TEST_TMPDIR" "$(command -v jq)" > "$TEST_TMPDIR/held-jq/jq"
+    chmod +x "$TEST_TMPDIR/held-jq/jq"
+    local pid
+    PATH="$TEST_TMPDIR/held-jq:$PATH" _search refresh > "$TEST_TMPDIR/out" 2>&1 &
+    pid=$!
+    wait_until test -e "$TEST_TMPDIR/jq-started" || { echo "  FAIL: the refresh never reached jq"; kill "$pid"; return 1; }
+    # Another run breaks the lock and claims it as its own.
+    rm -f "$INDEX/.lock/.claim"
+    printf '%s\n' "another-run" > "$INDEX/.lock/.claim"
+    : > "$TEST_TMPDIR/go"
+    wait "$pid" || { echo "  FAIL: the refresh failed: $(cat "$TEST_TMPDIR/out")"; return 1; }
+    assert_eq "another-run|1|" "$(cat "$INDEX/.lock/.claim" 2>&1)|$(_index_count)|$(cat "$TEST_TMPDIR/out")" \
+        "the other run's lock stays, and this run stopped after one conversation" || return 1
+}
+
+# A refresh with a budget stops at the deadline inside a conversation too,
+# not after the jq reading it ends.
+test_a_budgeted_refresh_stops_at_the_deadline() {
+    require_tool rg || return $?
+    _prompt "2026-11-02T10:00:00.000Z" "the plover" > "$TRANSCRIPTS/conv-a.jsonl"
+    mkdir -p "$INDEX" "$TEST_TMPDIR/slow-jq"
+    printf '#!/bin/sh\ntrap '"'"'kill "$p" 2>/dev/null; exit 143'"'"' TERM\nsleep 8 &\np=$!\nwait "$p"\nexec "%s" "$@"\n' \
+        "$(command -v jq)" > "$TEST_TMPDIR/slow-jq/jq"
+    chmod +x "$TEST_TMPDIR/slow-jq/jq"
+    local out start=$SECONDS
+    out=$(PATH="$TEST_TMPDIR/slow-jq:$PATH" _search refresh --budget-ms 500 2>&1) || { echo "  FAIL: refresh failed: $out"; return 1; }
+    assert_eq "session-history: gave up after 500 ms|0" "$out|$(_index_count)" "it gave up, and indexed nothing" || return 1
+    [ $((SECONDS - start)) -le 3 ] || { echo "  FAIL: a 500 ms budget took $((SECONDS - start)) s"; return 1; }
+}
+
+# A transcript with no whole line yet, empty or one torn line (Claude Code
+# writing it), is no error: refreshes and a search stay quiet, and the line
+# is indexed once it is whole.
+test_an_empty_or_torn_transcript_is_quiet() {
+    require_tool rg || return $?
+    mkdir -p "$INDEX"
+    : > "$TRANSCRIPTS/conv-empty.jsonl"
+    printf '%s' '{"type":"user","message":{"role":"user","content":"the half' > "$TRANSCRIPTS/conv-torn.jsonl"
+    local out rc
+    out=$(_search refresh 2>&1) && rc=0 || rc=$?
+    assert_eq "0|" "$rc|$out" "the first refresh" || return 1
+    out=$(_search refresh 2>&1) && rc=0 || rc=$?
+    assert_eq "0|" "$rc|$out" "the second refresh" || return 1
+    out=$(_search search 'half' 2>&1) && rc=0 || rc=$?
+    assert_eq "0|" "$rc|$out" "a search" || return 1
+    printf '%s\n' ' line"},"timestamp":"2026-11-02T10:00:00.000Z"}' >> "$TRANSCRIPTS/conv-torn.jsonl"
+    out=$(_search search 'half' 2>&1) && rc=0 || rc=$?
+    assert_eq "0|conv-torn 2026-11-02T10:00:00.000Z user: the half line" "$rc|$out" "the line once whole" || return 1
+}
+
+# The budget is one deadline for the whole run, on bash 3.2 too, whose clock
+# ticks in whole seconds: a search whose first rg spends 0.6 s of a
+# one-second budget gives up during its second rg instead of granting that
+# one a second of its own. (Read on that clock, 0.6 s of a second may not
+# have ticked, so the second rg was granted the whole budget again.)
 test_the_budget_is_one_deadline_for_the_run() {
     require_tool rg || return $?
     _release_conversations || return 1
@@ -1086,6 +1158,9 @@ run_test test_an_rg_config_file_changes_no_hit
 run_test test_a_half_done_refresh_is_repaired
 run_test test_a_search_during_another_refresh_says_so
 run_test test_the_refresh_lock
+run_test test_a_broken_lock_stays_with_the_run_that_broke_it
+run_test test_a_budgeted_refresh_stops_at_the_deadline
+run_test test_an_empty_or_torn_transcript_is_quiet
 run_test test_the_budget_is_one_deadline_for_the_run
 run_test test_equal_scores_rank_the_newest_line_first
 run_test test_the_ranking_reads_at_most_200_lines
