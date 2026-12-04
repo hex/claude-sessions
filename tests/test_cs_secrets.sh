@@ -355,8 +355,9 @@ test_an_extra_word_is_refused_before_anything_runs() {
     assert_eq "1" "$rc" "store NAME VALUE WORD exits 1" || return 1
     assert_eq "Error: store takes <name> [value]; unexpected: v2" "$out" "store names the extra word and its usage" || return 1
     rc=0
-    "$CS_SECRETS_BIN" get extra_key >/dev/null 2>&1 || rc=$?
-    assert_eq "1" "$rc" "the refused set and store stored nothing" || return 1
+    out=$("$CS_SECRETS_BIN" get extra_key 2>&1) || rc=$?
+    assert_eq "3" "$rc" "get of the refused name exits 3, not found" || return 1
+    assert_eq "Error: secret not found: extra_key" "$out" "the refused set and store stored nothing" || return 1
     printf 'kept' | "$CS_SECRETS_BIN" set kept_key >/dev/null 2>&1
     rc=0
     out=$("$CS_SECRETS_BIN" delete kept_key other_key 2>&1) || rc=$?
