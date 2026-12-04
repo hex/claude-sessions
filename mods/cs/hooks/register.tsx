@@ -8,6 +8,9 @@
 // ABOUTME: The band carries a rail: one tick per prompt on the transcript's live branch (read after each turn), the one being read thick; a press or /cs next|prev|first|last|N scrolls the transcript to that prompt, and after `/cs ` the typeahead lists those words and the prompts a typed word matches; bare /cs goes on to the cs panel.
 import type { On, EngineInterface, RenderElement, RenderSurface } from 'claude-code'
 
+import { fileSettingsFrom, fileValueOf } from './cs-config'
+import type { FileSetting } from './cs-config'
+
 declare const h: any
 declare const Fragment: any
 
@@ -1562,7 +1565,7 @@ async function refreshFileSettings($: EngineInterface) {
     const bin = await $.env.get("CS_BIN")
     if (!bin) return
     const result = await $.process.run([bin, '-config', 'list', '--porcelain'], { timeoutMs: SETTINGS_TIMEOUT_MS })
-    const read = result.exitCode === 0 ? parseFileSettings(result.stdout) : undefined
+    const read = result.exitCode === 0 ? fileSettingsFrom(result.stdout) : undefined
     if (read === undefined) {
       complaint = LOGS.settingsExited(result.exitCode, result.stderr.split('\n').filter(l => l.trim() !== '').slice(-1)[0] ?? '')
     } else if ('unreadable' in read) {
@@ -1578,28 +1581,6 @@ async function refreshFileSettings($: EngineInterface) {
   settingsComplaint = complaint
 }
 
-const SETTING_SOURCES = new Set(['default', 'machine', 'session', 'shell', 'launch'])
-
-// One record of cs's resolution: the value a reader sees (none for `-`) and
-// where cs says it comes from.
-type FileSetting = { value: string | undefined; source: string }
-
-// The porcelain's records: twelve tab-separated fields, the key first, the
-// value ninth (`-` for none) and its source tenth. Each value a settings file
-// gave (source session or machine) is kept; a record of any other shape makes
-// the whole answer unreadable.
-function parseFileSettings(text: string): Map<string, FileSetting> | { unreadable: string } {
-  const settings = new Map<string, FileSetting>()
-  for (const line of text.split('\n')) {
-    if (line === '') continue
-    const fields = line.split('\t')
-    const [key, , , , , , , , value, source] = fields
-    if (fields.length !== 12 || key === undefined || value === undefined || source === undefined || !SETTING_SOURCES.has(source)) return { unreadable: line }
-    settings.set(key, { value: value === '-' ? undefined : value, source })
-  }
-  return settings
-}
-
 function sameSettings(a: Map<string, FileSetting>, b: Map<string, FileSetting>): boolean {
   return a.size === b.size && [...a].every(([key, s]) => b.get(key)?.value === s.value && b.get(key)?.source === s.source)
 }
@@ -1607,8 +1588,7 @@ function sameSettings(a: Map<string, FileSetting>, b: Map<string, FileSetting>):
 // A value a settings file gave (source session or machine); any other source
 // leaves the environment's value to its reader.
 function fileValue(key: string): string | undefined {
-  const s = fileSettings.get(key)
-  return s !== undefined && (s.source === 'session' || s.source === 'machine') ? s.value : undefined
+  return fileValueOf(fileSettings, key)
 }
 
 // The theme and the background a reader draws with. The background follows

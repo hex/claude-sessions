@@ -290,6 +290,7 @@ CS_MODS_KEPT_OUT=(
 CS_MOD_FILES=(
     cs/.claude-plugin/plugin.json
     cs/hooks/hooks.json
+    cs/hooks/cs-config.ts
     cs/hooks/register.tsx
     cs/tips.json
     cs-update/.claude-plugin/plugin.json
@@ -304,6 +305,7 @@ CS_MOD_FILES=(
     cs-mermaid/skills/show-me/SKILL.md
     cs-images/.claude-plugin/plugin.json
     cs-images/hooks/hooks.json
+    cs-images/hooks/cs-config.ts
     cs-images/hooks/picture.ts
     cs-images/hooks/register.tsx
     cs-images/skills/show-image/SKILL.md
@@ -1607,7 +1609,7 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "93e082ee09a888f8b6d8d422a8fccaf56c63a78590d2fe155eb73ea5fdd0c8d3  bin/cs"
+    "4bff54b9bac5ac1aeb6fdb6b2c22a1f7c1148c93b706808a4a414c68a6236e8d  bin/cs"
     "b32d0e75fbb6f077e4a90ae157f973bedb90f74ce587a35065f00b65ed95743f  bin/cs-secrets"
     "978f2d2f748dbf8381ee0bfe83def43a0d0c033fe9dfef1055043b08ee492753  bin/cs-statusline"
     "324691a50519294a125520ee96e279bb02a08b1a4c2e4804cf9347c617521044  bin/cs-subagent-statusline"
@@ -1647,7 +1649,8 @@ CS_PAYLOAD_SHA256=(
     "1eaad7ffaff943e06f5457c37298ad8ecf49ecde58a09ee39ad9793febd051cb  skills/finish/scripts/finish.sh"
     "a999b85473187e2d79fa94f8e3f5532a4510939114032f692e2e9003a155f40b  mods/cs/.claude-plugin/plugin.json"
     "529fd7aa9b22d012870c0a106899b65f6a37eac022c7ffb77898042038e03167  mods/cs/hooks/hooks.json"
-    "3e1a556e756c0fdc07b9d0caf6944d5f09403f313a79ee75a852c0790cec438a  mods/cs/hooks/register.tsx"
+    "acf1bbb3334ce6b4fd9b6e4041608bf4d58110ed4df6e336e799a6a4c49f57a7  mods/cs/hooks/cs-config.ts"
+    "569c84c4bbd049ece47470800ae9543d320285bdede27ce0858f62cfd97622e7  mods/cs/hooks/register.tsx"
     "d9cd57929b4f8a3d3b3c456fff08c20be36163a7b78768dbc54ca30f20f8bd75  mods/cs/tips.json"
     "2f8d4b45beddd0b27b050f1c2eb08ebb25552b4dea5f33b9398318a2ef636985  mods/cs-update/.claude-plugin/plugin.json"
     "529fd7aa9b22d012870c0a106899b65f6a37eac022c7ffb77898042038e03167  mods/cs-update/hooks/hooks.json"
@@ -1661,7 +1664,8 @@ CS_PAYLOAD_SHA256=(
     "c591644117d9a870c4631ecb40c7fc47f7cbab7b74849feb07b318784ba85367  mods/cs-mermaid/skills/show-me/SKILL.md"
     "92e19eac45e426f101b07cdb0c2f2e1facd9f2581400e48c0be4e3052744a565  mods/cs-images/.claude-plugin/plugin.json"
     "529fd7aa9b22d012870c0a106899b65f6a37eac022c7ffb77898042038e03167  mods/cs-images/hooks/hooks.json"
-    "d6308d08b3709634ff82c260535ae77ccce3aa8344e2c9e01429a43d331ec632  mods/cs-images/hooks/picture.ts"
+    "acf1bbb3334ce6b4fd9b6e4041608bf4d58110ed4df6e336e799a6a4c49f57a7  mods/cs-images/hooks/cs-config.ts"
+    "ac8907fb54363d8144ad1ed930146901864b38f997203f178c96a008069a347f  mods/cs-images/hooks/picture.ts"
     "040a8e113cb8bb934ee9dd46c5e9009b218becb0c1d242e197d027aca21b3401  mods/cs-images/hooks/register.tsx"
     "f99cc1fbfb7f3eca9391678ad3ac1aae05196be4db6f08d9b3fda00ab1fc89ab  mods/cs-images/skills/show-image/SKILL.md"
     "8aaadea0975e0ccbeadb995515245a9b3a2651f84626c9ba6806a57da3b5ac53  mods/cs-panel/.claude-plugin/plugin.json"

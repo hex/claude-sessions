@@ -88,6 +88,7 @@ test_mod_ramp_inks_match_the_statusline() {
 # install and launch suites test the behaviour.
 test_mod_is_deployed_by_the_installer_and_enabled_at_launch() {
     assert_file_contains "$SCRIPT_DIR/../install.sh" "^    cs/hooks/register.tsx$" "install.sh lists the module" || return 1
+    assert_file_contains "$SCRIPT_DIR/../install.sh" "^    cs/hooks/cs-config.ts$" "install.sh lists the settings reader it imports" || return 1
     assert_file_contains "$SCRIPT_DIR/../lib/75-launch.sh" "CLAUDE_CODE_ENABLE_FUNCTION_HOOKS" "launch exports the loader flag" || return 1
 }
 
