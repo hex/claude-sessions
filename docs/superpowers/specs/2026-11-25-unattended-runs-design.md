@@ -56,7 +56,7 @@ The run keeps two directories. Every hook write goes through `cs_write_atomic`.
 
 | File | Writer | Contents |
 |---|---|---|
-| `brief.md` | the launch | The frozen brief: the six feature headings plus `## Allowed commands`, `## Sandbox` and `## Tasks` |
+| `brief.md` | the launch | The frozen brief: the six feature headings plus `## Allowed commands`, `## Sandbox`, `## Tasks` and `## Delivery` |
 | `settings.json` | the launch | The guard's hook entries and the sandbox block |
 | `state` | the launch, then the Stop hook | `running`, `verifying`, `done` or `parked`; the launch writes `running`, and `parked` when it refuses the first start after that; while it rotates, the drain's `rotation` file says so |
 | `start-sha` | the launch | `HEAD` when the run began |
@@ -73,7 +73,7 @@ The run keeps two directories. Every hook write goes through `cs_write_atomic`.
 
 The session's cs-files folder (`.cs/local/`) holds `stop-wake` beside the queue's files: the Stop's wake while a Stop of the run has not finished (its timer's process, its nonce, the wakes delivered in a row, one past the limit once the run is given up), there so a Stop that cannot write `run/` still leaves it.
 
-`notes/`, at `$CS_FILES/unattended/notes/` of the spawned session (`.cs/local/`), holds what the model writes: `decisions.md` (question, options, choice, reason, reversible or not), `parked.md` (what, why, what unblocks it), `report.md`, and `verdict`. The guard refuses a `verdict` write that carries no `agent_id`.
+`notes/`, at `$CS_FILES/unattended/notes/` of the spawned session (`.cs/local/`), holds what the model writes: `decisions.md` (one entry per decision, a `## D<n> [<item>] <question>` heading, then the options, the choice and why, whether it can be undone, and where it was made; the commit that carries it out has the trailer `Decision: D<n>`), `parked.md` (what, why, what unblocks it), `report.md`, `deliver/<id>.md` (the page of an `analysis` or `options` item), and `verdict`. The guard refuses a `verdict` write that carries no `agent_id`.
 
 Lifecycle and policy events go to the existing inbox, `notifications.jsonl`: `unattended_denied` (tool, command, `agent_id`), `unattended_approved`, `unattended_item_parked`, `unattended_verified` and `unattended_finished`. `cs -queue log` prints them.
 
@@ -100,7 +100,7 @@ The Stop hook is the only writer of `state` after launch. It derives each step f
 A skill (`skills/unattended/SKILL.md`) runs in the base session while you are present.
 
 1. It drafts the brief with you. `## Done when` holds one item per line, past the blanks that indent it and one list marker of any kind (`-`, `*`, `+`, or a number with `.` or `)`) and a task box. An item is a command in one pair of backticks, whose exit code decides it, or a statement the verifier checks by reading the repo. The skill pushes for command items, because cs runs those itself.
-2. It reads the session's task list with `TaskList`, shows every pending task, and asks with one multi-select `AskUserQuestion` which ones the run takes. The chosen tasks go into `## Tasks` with their ids. A pending task the goal is or covers is not offered: it goes into `## Tasks` once, the `## Goal` is its text, and the goal says that task's item ends with `cs-task-done`, as the launch queues the goal and each `## Tasks` line as items of their own.
+2. It reads the session's task list with `TaskList`, shows every pending task, and asks with one multi-select `AskUserQuestion` which ones the run takes. The chosen tasks go into `## Tasks` with their ids. A pending task the goal is or covers is not offered: it goes into `## Tasks` once, the `## Goal` is its text, and the goal says that task's item ends with `cs-task-done`, as the launch queues the goal and each `## Tasks` line as items of their own. It proposes a delivery mode for the goal and for each task (`## Delivery`, section 6): the goal's in the brief you confirm, each task's in that task's option, another mode typed in Other, as `AskUserQuestion` takes four questions at most and the round already has four.
 3. It proposes `## Allowed commands`, the patterns the guard may approve when Claude Code would otherwise prompt, and `## Sandbox`: the hosts the run's shell may reach (package registries, the docs the goal needs) and the folders outside the worktree it may write (the package caches the repo's tools use, such as `~/.npm` or `~/.cargo`). You confirm or edit both.
 4. It runs `cs -spawn <base>@<task> --brief <file> --unattended` and says how to watch (`tmux attach -t cs`).
 
@@ -235,12 +235,16 @@ Drain row W1, which then wakes the conversation on the current item.
 
 `facts.md`, written by the hook from files alone:
 1. Outcome, `done` or `parked`, and the breaker or check that decided it.
-2. The branch, and the commits since `start-sha`.
-3. Each `Done when` item: the check's exit code and sha, or the verdict line, marked command or verdict.
-4. Every command the guard denied or approved, from the inbox. Sandbox refusals reach no hook, so the report has them only where the model wrote them into `decisions.md` or `parked.md`.
-5. Each base task id with the item's end state; a task done at a parked end reads `done, not verified`, and a brief that took no task lists `- none`.
+2. The branch, the commits since `start-sha`, and how many of them carry no `Task` trailer.
+3. The goal's delivery mode, or `mode not recorded` for a brief with no `## Delivery`, its commits (those whose `Task` trailer is `goal`), and for `analysis` or `options` whether `notes/deliver/goal.md` or `.html` is there; a link at that name, or a folder there that leads out of the session, is not followed.
+4. Each `Done when` item: the check's exit code and sha, or the verdict line, marked command or verdict.
+5. Every command the guard denied or approved, from the inbox. Sandbox refusals reach no hook, so the report has them only where the model wrote them into `decisions.md` or `parked.md`.
+6. The open decisions: how many entries `notes/decisions.md` holds, each a `## D<n>` heading, and its path, or `none recorded`. cs counts and copies none of their text, and reads no `decisions.md` through a link.
+7. Each base task id with its delivery mode, the item's end state, its commits by a `Task` trailer matched whole, and for a page mode whether its page is there; a task done at a parked end reads `done, not verified`, and a brief that took no task lists `- none`.
 
-`report.md`, written by the model: the decisions that cannot be undone, each parked item with the one action that unblocks it, and what is left.
+`report.md`, written by the model, in four sections: `## Deliveries`, each item with its mode, its outcome and where its deliverable is; `## Open decisions`, every entry of `decisions.md` with where it was made, apart from the rest; `## Parked`, each parked item with the one action that unblocks it; and `## Left`, what is left. A run given up writes no `facts.md`, so the give-up's ask for `report.md` names the entries of `decisions.md` too.
+
+**Delivery.** The brief's `## Delivery` gives the goal (`- goal: <mode>`) and each `## Tasks` id, the text before its first colon, one mode: `branch` (commits on the run's branch, each with the trailer `Task: <id>`), `analysis` (`notes/deliver/<id>.md`, no code change) or `options` (two to four alternatives in that file, Markdown or HTML that loads nothing from the network, one recommended, none applied). No mode merges or pushes: the run cannot write the base checkout, `/finish` is the user's alone, and a mode is no standing leave to merge (ruled 2026-12-04, with the hosted options page deferred). `cs -spawn --unattended` and the launch's precheck refuse a `## Delivery` with no item, an item that is not `<id>: <mode>`, another mode, an id no `## Tasks` item holds or one with a `/`, an id given twice, the goal or a task given none, and the goal's own task (the skill's "Task <id> under the Tasks section is this goal") given a mode other than the goal's. Each hand-out of an item, and each hand-back, ends its framed text with how to deliver it: a `## Tasks` item by its id, any other item (the goal, a failed round's gaps) as the goal; a brief with no `## Delivery`, as a run going when cs was updated has, says nothing of it. `notes/` lives in the run's worktree, which `/finish` removes, so the skill tells the user to read `report.md`, `decisions.md` and the pages before `/finish`.
 
 The mail carries the outcome and both paths, or says cs could not write `facts.md`. The base session's mail wake delivers it. When the brief took base tasks, its text says what the base conversation does with them (ruled 2026-11-27). At a done end with `facts.md` written, it asks the base to mark completed each task `facts.md` lists as `done`, the reconcile step a rotation already uses, and to leave the others pending. At a parked end, or with no `facts.md`, it asks the base to leave every task the run took pending until a person checks the run, as nothing verified the work. A brief that took no task gets no ask.
 
