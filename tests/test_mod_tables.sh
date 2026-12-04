@@ -19,6 +19,7 @@ mods/cs/hooks/register.tsx
 mods/cs-update/hooks/register.tsx
 mods/cs-filter-chat/hooks/register.tsx
 mods/cs-filter-chat/hooks/session.ts
+mods/cs-filter-chat/hooks/prompt-ink.ts
 mods/cs-panel/hooks/register.tsx
 mods/cs-panel/hooks/draw.tsx
 mods/cs-panel/hooks/settings.ts

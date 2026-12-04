@@ -188,6 +188,8 @@ CS_MOD_FILES=(
     cs-panel/hooks/draw.tsx
     cs-filter-chat/.claude-plugin/plugin.json
     cs-filter-chat/hooks/hooks.json
+    cs-filter-chat/hooks/cs-config.ts
+    cs-filter-chat/hooks/prompt-ink.ts
     cs-filter-chat/hooks/register.tsx
     cs-filter-chat/hooks/session.ts
     cs-filter-chat/hooks/settings.ts

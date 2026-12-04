@@ -11,7 +11,7 @@ teardown() { :; }
 
 # The one shape every session registers (rationale decision 1): its exact
 # inventory, as `claude plugin validate` prints it.
-HOOKS_LINE='./register.tsx hooks: session.start, command.run{command=filter-chat}, ui.press{plugin=cs, element=cs-filter-chat} (default matcher key: component), ui.render{component=UserMessage}, ui.render{component=AssistantMessage}, ui.render{component=ToolUse}, ui.render{component=ToolGroup}, ui.render{component=ToolResult}, ui.render{component=ToolProgress}, ui.render{component=TurnDuration}, ui.render{component=CommandOutput}, ui.render{component=SessionMode}'
+HOOKS_LINE='./register.tsx hooks: session.start, command.run{command=filter-chat}, ui.press{plugin=cs, element=cs-filter-chat} (default matcher key: component), turn.start, ui.render{component=UserMessage}, ui.render{component=AssistantMessage}, ui.render{component=ToolUse}, ui.render{component=ToolGroup}, ui.render{component=ToolResult}, ui.render{component=ToolProgress}, ui.render{component=TurnDuration}, ui.render{component=CommandOutput}, ui.render{component=SessionMode}'
 
 test_mod_manifest_names_the_plugin_and_its_module_and_declares_no_state() {
     local manifest="$MOD/.claude-plugin/plugin.json"
@@ -42,7 +42,7 @@ test_mod_manifest_declares_one_config_row_the_you_ink() {
 # The installer lists every mod file it deploys, each of cs-filter-chat's among them.
 test_mod_is_listed_by_the_installer() {
     local file
-    for file in .claude-plugin/plugin.json hooks/hooks.json hooks/draw.tsx hooks/register.tsx hooks/session.ts hooks/settings.ts hooks/verdict.ts hooks/words.ts; do
+    for file in .claude-plugin/plugin.json hooks/hooks.json hooks/cs-config.ts hooks/draw.tsx hooks/prompt-ink.ts hooks/register.tsx hooks/session.ts hooks/settings.ts hooks/verdict.ts hooks/words.ts; do
         assert_file_exists "$MOD/$file" "the mod has $file" || return 1
         assert_file_contains "$SCRIPT_DIR/../install.sh" "cs-filter-chat/$file" "install.sh lists $file" || return 1
     done

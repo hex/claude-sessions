@@ -1,4 +1,4 @@
-// ABOUTME: cs-filter-chat's decisions: what a user row, a command's answer and the mode line draw while filter chat is on in this session, from the row's own props.
+// ABOUTME: cs-filter-chat's decisions: what a user row, a command's answer and the mode line draw while filter chat is on in this session, and a user row under the prompt ink while it is off, from the row's own props.
 // ABOUTME: Pure functions with no $; draw.tsx turns a verdict into a tree. The tool rows and Claude's replies need no decision (register.tsx PAINTERS).
 import type { PromptOrigin } from 'claude-code'
 
@@ -37,6 +37,16 @@ export function decideUser(row: { readonly text: string; readonly origin: Prompt
     case 'auto-continuation': case 'slack-ping': case 'plugin':
       return { draw: 'engine' }
   }
+}
+
+/**
+ * The prompt ink, while filter chat is off in this session: a row typed in the
+ * composer is your line on the terminal; every other origin, and every other
+ * surface, keeps the engine's drawing. Filter chat's own routing (decideUser)
+ * does not apply: off, it hides nothing.
+ */
+export function decidePromptInk(row: { readonly text: string; readonly origin: PromptOrigin }, surface: string): Extract<UserVerdict, { draw: 'you' | 'engine' }> {
+  return row.origin.kind === 'composer' && surface === 'terminal' ? { draw: 'you', text: row.text } : { draw: 'engine' }
 }
 
 /** The text a Stop, UserPromptSubmit, PreToolUse or PostToolUse hook fed back, as the engine frames it. */
