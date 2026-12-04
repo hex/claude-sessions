@@ -7,10 +7,13 @@ All notable changes to cs are documented here. Release notes are also available 
 ## Unreleased
 
 ### Features
-- The prompts you type draw in your colour in every session, with filter chat off as well as on: a bold `❯` and your text in the colour of the `/config` row `cs: Filter chat: your lines' colour`, a slash command's included. Messages from other sessions, helpers and teammates, task notifications and hook feedback keep Claude Code's drawing. The new cs setting `CS_PROMPT_INK_DISABLE`, `Colour my prompts` in the `Terminal` group of `/cs`, turns it off at `1`; a change applies by your next prompt. With filter chat on, your prompts draw as before whatever it says.
+- The prompts you type draw in your colour in every session, with filter chat off as well as on: a bold `❯` and your text in the colour of the `/config` row `cs: Filter chat: your lines' colour`. A slash command Claude Code runs keeps Claude Code's drawing. Messages from other sessions, helpers and teammates, task notifications and hook feedback keep Claude Code's drawing. The new cs setting `CS_PROMPT_INK_DISABLE`, `Colour my prompts` in the `Terminal` group of `/cs`, turns it off at `1`; a change applies by your next prompt. With filter chat on, your prompts draw as before whatever it says.
 
 ### Changed
-- With filter chat on, a message that starts with a slash command draws as text in your colour, as any other message does, instead of the command's name in your colour and its arguments dim.
+- With filter chat on, a message that starts with `/` and names no command Claude Code runs, such as `/tmp is full of logs`, draws as plain text in your colour, instead of its first word in your colour and the rest dim.
+
+### Fixes
+- With filter chat on, a message over 10000 characters, such as a big paste, keeps Claude Code's drawing, its first and last 2500 characters around a rule naming what it hid, instead of drawing whole.
 
 ## 2026.12.2
 

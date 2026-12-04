@@ -1873,9 +1873,13 @@ timeout), the same rule the cs mod asks before its own writes:
 What it draws while on:
 
 - Your messages. A message you typed draws a bold `❯` in the you ink at Claude
-  Code's 2-column margin, then your text in that ink as plain text, a
-  message that starts with a slash command included. Off the
-  terminal, as on desktop, your rows keep Claude Code's drawing.
+  Code's 2-column margin, then your text in that ink as plain text, one
+  that starts with `/` and names no command, such as `/tmp is full of
+  logs`, included. Claude Code draws a slash command it runs itself, and the
+  mod never sees it. A message over 10000 characters keeps Claude
+  Code's drawing, its first and last 2500 characters around a rule naming
+  what it hid. Off the terminal, as on desktop, your rows keep Claude Code's
+  drawing.
 - Claude's replies, at the same margin, with no label. The reply's Markdown
   is Claude Code's drawing (or cs-mermaid's), so diagrams draw whichever mod
   loads first.
@@ -1916,8 +1920,8 @@ included, and the mod reads no other `/config` row.
 
 While filter chat is off, the prompts you type still draw in the you ink: a
 prompt from the composer draws as filter chat draws your message, a bold `❯`
-in the you ink at the 2-column margin and your text in that ink, a slash
-command's included. Every other row keeps Claude
+in the you ink at the 2-column margin and your text in that ink. A slash
+command Claude Code runs never reaches the mod. Every other row keeps Claude
 Code's drawing: messages from other sessions, helpers and teammates, task
 notifications, hook feedback, a message Claude Code did not stamp, and every
 other source, as do a row that reports itself expanded, every row off the
