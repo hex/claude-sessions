@@ -10,15 +10,16 @@ const PASSED = { ...FAILED, exitCode: 0, stderr: '' }
 
 /** A file's text, or the error its read fails with. */
 type FileState = string | { readonly deny: string }
-type World = { session?: FileState; machine?: FileState; pin?: string; filterChat: '0' | '1'; noBin?: true; commands?: string[] }
+type World = { session?: FileState; machine?: FileState; pin?: string; filterChat: '0' | '1'; noBin?: true; noLocal?: true; refused?: true; commands?: string[] }
 
 /**
  * A cs session at /session that cs trusts. Its settings file holds
  * CS_FILTER_CHAT=`filterChat` then `session` (EACCES-style states fail the
  * read), this machine's file at $HOME/.config/cs/config holds `machine`, the
  * environment pins CS_PROMPT_INK_DISABLE to `pin`, and CS_BIN names cs unless
- * `noBin`. cs vets the session; any other cs run fails, so a reading that
- * leaned on cs would show. Every process, log and invalidate is recorded; the
+ * `noBin`. With `noLocal` the directory has no .cs/local and so no settings
+ * file. cs vets the session unless `refused`; any other cs run fails, so a
+ * reading that leaned on cs would show. Every process, log and invalidate is recorded; the
  * engine draws each row as `engine prompt`. `commands` are the slash commands
  * Claude Code lists.
  */
@@ -27,14 +28,14 @@ function world(on: On, w: World) {
   on('env.get', ($, e) => ({ value: e.name === 'CS_BIN' ? (w.noBin ? undefined : '/bin/cs') : e.name === 'CLAUDE_SESSION_NAME' ? 'alpha' : e.name === 'HOME' ? '/home' : e.name === 'CS_PROMPT_INK_DISABLE' ? w.pin : undefined }))
   on('session.cwd', () => ({ value: '/session' }))
   on('fs.read', ($, e) => {
-    const state = e.path === SESSION_CONFIG ? (typeof w.session === 'object' ? w.session : { text: `CS_FILTER_CHAT=${w.filterChat}\n${w.session ?? ''}` }) : e.path === MACHINE_CONFIG ? (typeof w.machine === 'object' ? w.machine : w.machine === undefined ? undefined : { text: w.machine }) : undefined
+    const state = e.path === SESSION_CONFIG && w.noLocal ? undefined : e.path === SESSION_CONFIG ? (typeof w.session === 'object' ? w.session : { text: `CS_FILTER_CHAT=${w.filterChat}\n${w.session ?? ''}` }) : e.path === MACHINE_CONFIG ? (typeof w.machine === 'object' ? w.machine : w.machine === undefined ? undefined : { text: w.machine }) : undefined
     if (state === undefined) return { deny: 'ENOENT: no such file or directory' }
     return 'deny' in state ? { deny: state.deny } : { value: state.text }
   })
-  on('fs.exists', ($, e) => ({ value: e.path === '/session/.cs/local' }))
+  on('fs.exists', ($, e) => ({ value: e.path === '/session/.cs/local' && !w.noLocal }))
   on('process.run', ($, e) => {
     seen.runs.push([...e.argv])
-    return { value: e.argv[1] === '-vet-session' ? PASSED : FAILED }
+    return { value: e.argv[1] === '-vet-session' && !w.refused ? PASSED : FAILED }
   })
   on('command.list', () => ({ value: (w.commands ?? []).map(name => ({ name, description: name, source: 'plugin' as const })) }))
   on('ui.log', ($, e) => { seen.logs.push(e.text); return { value: undefined } })
@@ -145,31 +146,45 @@ test('a prompt typed right after a change in the /cs pane draws from the switch 
   await typed.unmount()
 })
 
-test('a settings file that cannot be read at the load\'s first read leaves your prompts in the engine drawing, whatever this machine\'s file says, and is logged once with its path and the error', async ($, on) => {
-  const seen = world(on, { session: { deny: 'EACCES: permission denied' }, filterChat: '0' })
+for (const [name, machine, drawn] of [
+  ['this machine\'s file says 1: a composer row keeps the engine drawing', 'CS_PROMPT_INK_DISABLE=1\n', ['engine prompt']],
+  ['this machine\'s file says nothing: a composer row draws in the you ink', undefined, ['❯', 'Read the notes']],
+] as const) test(`a session settings file that cannot be read reads as empty, as cs reads it, logged once with its path and the error, and ${name}`, async ($, on) => {
+  const seen = world(on, { session: { deny: 'EACCES: permission denied' }, machine, filterChat: '0' })
   const first = await $.ui.mount(row('Read the notes', { kind: 'composer' }, 'first'))
-  const second = await $.ui.mount(row('Read it again', { kind: 'composer' }, 'second'))
-  expect([await textsOf(first), await textsOf(second)]).toEqual([['engine prompt'], ['engine prompt']])
+  const second = await $.ui.mount(row('Read the notes', { kind: 'composer' }, 'second'))
+  expect([await textsOf(first), await textsOf(second)]).toEqual([drawn, drawn])
   expect(seen.logs).toEqual(['could not read /session/.cs/local/config: cs-filter-chat: $.fs.read: EACCES: permission denied'])
   await first.unmount()
   await second.unmount()
 })
 
-test('a settings file that stops being readable keeps the switch a read last found, logged once across turns, and a file that says 1 again turns it off', async ($, on) => {
-  const w: World = { filterChat: '0' }
+test('a machine settings file that stops being readable reads as empty, so the setting falls back to on, logged once across turns, and a file that says 1 again turns it off', async ($, on) => {
+  const w: World = { machine: 'CS_PROMPT_INK_DISABLE=1\n', filterChat: '0' }
   const seen = world(on, w)
   on('turn.start', (_$, e) => ({ turnId: e.turnId }))
   const mounted = await $.ui.mount(row('Read the notes', { kind: 'composer' }, 'plain'))
-  expect(await textsOf(mounted)).toEqual(['❯', 'Read the notes'])
+  expect(await textsOf(mounted)).toEqual(['engine prompt'])
   w.machine = { deny: 'EACCES: permission denied' }
   await $.turn.start({ text: 'go on', turnId: 'turn-1' })
   await $.turn.start({ text: 'go on', turnId: 'turn-2' })
   await mounted.redraw()
-  expect([await textsOf(mounted), seen.invalidations, seen.logs]).toEqual([['❯', 'Read the notes'], 0, ['could not read /home/.config/cs/config: cs-filter-chat: $.fs.read: EACCES: permission denied']])
+  expect([await textsOf(mounted), seen.invalidations, seen.logs]).toEqual([['❯', 'Read the notes'], 1, ['could not read /home/.config/cs/config: cs-filter-chat: $.fs.read: EACCES: permission denied']])
   w.machine = 'CS_PROMPT_INK_DISABLE=1\n'
   await $.turn.start({ text: 'go on', turnId: 'turn-3' })
   await mounted.redraw()
-  expect([await textsOf(mounted), seen.invalidations]).toEqual([['engine prompt'], 1])
+  expect([await textsOf(mounted), seen.invalidations]).toEqual([['engine prompt'], 2])
+  await mounted.unmount()
+})
+
+for (const [name, w] of [
+  ['in a directory with no .cs/local', { filterChat: '0', noLocal: true }],
+  ['in a session cs refuses, whose settings file turns filter chat on', { filterChat: '1', refused: true }],
+] as const) test(`${name}, a composer row draws in the you ink, as the prompt ink asks cs nothing`, async ($, on) => {
+  const seen = world(on, w)
+  const mounted = await $.ui.mount(row('Read the notes', { kind: 'composer' }, 'plain'))
+  expect(await textsOf(mounted)).toEqual(['❯', 'Read the notes'])
+  expect(seen.runs.filter(argv => argv[1] !== '-vet-session')).toEqual([])
   await mounted.unmount()
 })
 

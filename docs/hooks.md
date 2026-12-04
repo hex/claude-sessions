@@ -1935,10 +1935,10 @@ answers, else this machine's file, and a file's last line naming the key with
 `1` or `0` wins. It reads at the first prompt row a load draws with filter
 chat off, which waits for the read, and again as each main-loop turn starts. A
 read that moves the setting redraws the rows, so a change in `/cs` applies by
-your next prompt. A settings file the mod fails to read for a reason other
-than its absence keeps the value a read last found, and leaves your prompts in
-Claude Code's drawing before any read found one; the transcript names the path
-and the error, once until the error changes. The prompt ink asks no
+your next prompt. A settings file the mod fails to read says nothing, as cs
+reads a file it cannot read as empty, so the next file answers; for a reason
+other than its absence the transcript names the path and the error, once
+until the error changes. The prompt ink asks no
 `cs -vet-session`: it draws in every session the mod loads in, a directory with
 no `.cs/local` and a session cs refuses included.
 

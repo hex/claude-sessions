@@ -40,15 +40,12 @@ export function readPromptInk(ink: PromptInk, load: Load, $: $): Promise<boolean
 }
 
 /**
- * Reads the setting and applies it to the switch. A file that cannot be read
- * leaves the switch as the last read found it, and off before any read found
- * it, so a failure never draws the ink a file may have turned off. A read
- * that moves a switch a read already set redraws, so the rows follow at the
- * next prompt; the first read draws nothing again, as every row waits for it.
+ * Reads the setting and applies it to the switch. A read that moves a switch
+ * a read already set redraws, so the rows follow at the next prompt; the
+ * first read draws nothing again, as every row waits for it.
  */
 async function refresh(ink: PromptInk, load: Load, $: $): Promise<boolean> {
-  const disabled = await promptInkDisabled(load, $)
-  const on = disabled === 'unreadable' ? ink.on ?? false : !disabled
+  const on = !await promptInkDisabled(load, $)
   const was = ink.on
   ink.on = on
   if (was !== undefined && was !== on) await $.ui.invalidate('ui.render')
@@ -65,9 +62,9 @@ async function refresh(ink: PromptInk, load: Load, $: $): Promise<boolean> {
  *   else this session's file                    session.fileFlag
  *   else this machine's file                    session.fileFlag
  *   neither says                                on (the default)
- *   a file that cannot be read before one says  unreadable: the caller keeps what it had
+ *   a file that cannot be read                  says nothing, as cs reads it (session.fileFlag)
  */
-async function promptInkDisabled(load: Load, $: $): Promise<boolean | 'unreadable'> {
+async function promptInkDisabled(load: Load, $: $): Promise<boolean> {
   const pin = await $.env.get("CS_PROMPT_INK_DISABLE")
   if (pin) return pin === '1'
   const cwd = await $.session.cwd()

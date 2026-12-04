@@ -134,25 +134,23 @@ export async function machineConfigPath($: $): Promise<string | undefined> {
 }
 
 async function flagAt(load: Load, $: $, path: string): Promise<boolean | undefined> {
-  const flag = await fileFlag(load, $, path, FILTER_CHAT_KEY)
-  return flag === 'unreadable' ? undefined : flag
+  return fileFlag(load, $, path, FILTER_CHAT_KEY)
 }
 
 /**
- * What one settings file says of the flag `key` (settings.flagOf), or that
- * it could not be read. A missing file says nothing; any other read error is
- * logged with the path and the error (once in a row, Load.fileLogged) and
- * answers `unreadable`, which each reader weighs: filter chat goes on to the
- * next file (off is its default), the prompt ink keeps what it last read.
+ * What one settings file says of the flag `key` (settings.flagOf). A file
+ * that cannot be read says nothing, as cs's loader reads a missing,
+ * unreadable or directory path as empty (lib/03-config.sh _cs_config_read),
+ * so the reader goes on to the next file; any read error but ENOENT is
+ * logged with the path and the error (once in a row, Load.fileLogged).
  */
-export async function fileFlag(load: Load, $: $, path: string, key: string): Promise<boolean | undefined | 'unreadable'> {
+export async function fileFlag(load: Load, $: $, path: string, key: string): Promise<boolean | undefined> {
   try {
     return flagOf(await $.fs.read(path), key)
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    if (/\bENOENT\b/.test(message)) return undefined
-    await logFileProblem(load, $, logs.unread(path, message))
-    return 'unreadable'
+    if (!/\bENOENT\b/.test(message)) await logFileProblem(load, $, logs.unread(path, message))
+    return undefined
   }
 }
 
