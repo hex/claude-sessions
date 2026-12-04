@@ -12,8 +12,9 @@ function launchEnv(on: On) {
   on('env.get', { name: 'CLAUDE_SESSION_NAME' }, () => ({ value: 'alpha' }))
 }
 
-/** A cs session whose filter chat file says on and which cs trusts. */
+/** A cs session whose filter chat file says on and which cs trusts; Claude Code lists /filter-chat and /review. */
 function session(on: On) {
+  on('command.list', () => ({ value: [{ name: 'filter-chat', description: 'filter chat', source: 'plugin' }, { name: 'review', description: 'review', source: 'plugin' }] }))
   launchEnv(on); on('session.cwd', () => ({ value: '/session' }))
   on('fs.read', ($, e) => e.path.endsWith('/.cs/local/config') ? { value: 'CS_FILTER_CHAT=1\n' } : { deny: 'ENOENT: no such file or directory' })
   on('fs.exists', () => ({ value: true }))
@@ -88,6 +89,15 @@ test('UserMessage draws your text in the you ink, and a slash command with its n
   expect([args?.text, args?.props.dimColor]).toEqual(['status now', true])
   await plain.unmount()
   await command.unmount()
+})
+
+test('with filter chat on, a prompt that starts with a slash word Claude Code lists no command for draws as an ordinary prompt', async ($, on) => {
+  session(on)
+  on('ui.render', { component: 'UserMessage' }, ($, e) => $.ui.resolve(e).Text({ children: 'engine prompt' }))
+  const words = await $.ui.mount({ plugin: 'cs-filter-chat', surface: 'terminal', component: 'UserMessage', requestId: 'words', props: { text: '/tmp is full of logs', origin: { kind: 'composer' }, isExpanded: false } })
+  const text = await words.find({ type: 'Text', text: '/tmp is full of logs' })
+  expect([(await words.findAll({ type: 'Text' })).map(t => t.text), text?.props.color, text?.props.dimColor]).toEqual([['❯', '/tmp is full of logs'], 'remember', undefined])
+  await words.unmount()
 })
 
 // The /config row cs-filter-chat.youInk names the you ink; the tests above load

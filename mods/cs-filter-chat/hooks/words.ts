@@ -24,10 +24,17 @@ export const commands = {
   filterChat: { name: 'filter-chat', description: "Show only your messages and Claude's replies in this session: toggle, on, off or status", argumentHint: 'on | off | status', immediate: true },
 } as const
 
-/** §3.1: a message that starts with a slash command: its name, then its arguments (empty when it has none). */
-export function slashCommand(text: string): { readonly name: string; readonly args: string } | undefined {
+/**
+ * §3.1: a message that starts with a slash command: its name, then its
+ * arguments (empty when it has none). The name must be one `commands` holds
+ * (Claude Code's `$.command.list()` names, lowercased, as site() reads them):
+ * a message that starts with a slash word Claude Code lists no command for,
+ * such as a path (`/tmp is full of logs`), is no command.
+ */
+export function slashCommand(text: string, commands: ReadonlySet<string>): { readonly name: string; readonly args: string } | undefined {
   const match = /^(\/[A-Za-z0-9][\w:.-]*)(?:\s+([\s\S]*))?$/.exec(text.trim())
-  return match?.[1] ? { name: match[1], args: (match[2] ?? '').trim() } : undefined
+  if (!match?.[1] || !commands.has(match[1].slice(1).toLowerCase())) return undefined
+  return { name: match[1], args: (match[2] ?? '').trim() }
 }
 
 export type Tone = 'violet' | 'red' | 'plain'

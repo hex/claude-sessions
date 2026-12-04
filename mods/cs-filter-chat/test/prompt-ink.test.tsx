@@ -66,6 +66,20 @@ test('with filter chat off and the setting unset, a composer row draws the bold 
   await command.unmount()
 })
 
+test('a prompt that starts with a slash word Claude Code lists no command for draws as an ordinary prompt, and one it lists draws as a command, a plugin\'s and one with no arguments included', async ($, on) => {
+  world(on, { filterChat: '0', commands: ['clear', 'review', 'cs-images:show-image'] })
+  const words = await $.ui.mount(row('/tmp is full of logs', { kind: 'composer' }, 'words'))
+  const text = await words.find({ type: 'Text', text: '/tmp is full of logs' })
+  expect([await textsOf(words), text?.props.color, text?.props.dimColor]).toEqual([['❯', '/tmp is full of logs'], 'remember', undefined])
+  const clear = await $.ui.mount(row('/clear', { kind: 'composer' }, 'clear'))
+  expect([await textsOf(clear), (await clear.find({ type: 'Text', text: '/clear' }))?.props.color]).toEqual([['❯', '/clear'], 'remember'])
+  const skill = await $.ui.mount(row('/cs-images:show-image the diagram', { kind: 'composer' }, 'skill'))
+  expect([await textsOf(skill), (await skill.find({ type: 'Text', text: 'the diagram' }))?.props.dimColor]).toEqual([['❯', '/cs-images:show-image', 'the diagram'], true])
+  await words.unmount()
+  await clear.unmount()
+  await skill.unmount()
+})
+
 test('with the you ink set to success, the composer row draws in success', { options: { youInk: 'success' } }, async ($, on) => {
   world(on, { filterChat: '0' })
   const plain = await $.ui.mount(row('Read the notes', { kind: 'composer' }, 'plain'))

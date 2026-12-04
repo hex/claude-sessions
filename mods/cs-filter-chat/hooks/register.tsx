@@ -256,7 +256,7 @@ async function site<C extends Hooked>($: $, e: RenderInput<C>, next: (e: RenderI
       : whileOff !== undefined && (promptInk.on ?? await promptInkRecord(promptInk, load, $)) ? whileOff
       : undefined
     if (painter === undefined) return await engine()
-    const pen: Pen = { el: $.ui.resolve(e), ink, pad: e.surface === 'terminal' ? 2 : 0 }
+    const pen: Pen = { el: $.ui.resolve(e), ink, pad: e.surface === 'terminal' ? 2 : 0, commands: await commandsFor($, e) }
     const decision = painter(e, pen)
     switch (decision.kind) {
       case 'engine': return await engine()
@@ -268,6 +268,19 @@ async function site<C extends Hooked>($: $, e: RenderInput<C>, next: (e: RenderI
   } finally {
     await engine()
   }
+}
+
+const NO_COMMANDS: ReadonlySet<string> = new Set()
+
+/**
+ * The slash commands a row's drawing may name: for a UserMessage whose text
+ * starts with a slash, what Claude Code lists now (`$.command.list()`, one
+ * call per such draw, so a command a plugin registered a moment ago counts);
+ * for every other row, none.
+ */
+async function commandsFor<C extends Hooked>($: $, e: RenderInput<C>): Promise<ReadonlySet<string>> {
+  if (e.component !== 'UserMessage' || !('text' in e.props) || typeof e.props.text !== 'string' || !e.props.text.trimStart().startsWith('/')) return NO_COMMANDS
+  return new Set((await $.command.list()).map(command => command.name.toLowerCase()))
 }
 
 /** Installs every typed table entry through site(), with literal matchers for the engine's scan and this load's inks; UserMessage takes the prompt ink as its off painter. */

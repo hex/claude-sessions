@@ -1874,7 +1874,9 @@ What it draws while on:
 
 - Your messages. A message you typed draws a bold `❯` in the you ink at Claude
   Code's 2-column margin, then your text. A slash command draws its name in
-  that ink and its arguments dim. Off the terminal, as on desktop, your rows
+  that ink and its arguments dim. It is one Claude Code lists at the draw
+  (`$.command.list()`); a message whose first word is a slash word it lists no
+  command for, such as `/tmp is full of logs`, draws as text. Off the terminal, as on desktop, your rows
   keep Claude Code's drawing.
 - Claude's replies, at the same margin, with no label. The reply's Markdown
   is Claude Code's drawing (or cs-mermaid's), so diagrams draw whichever mod
