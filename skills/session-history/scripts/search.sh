@@ -154,7 +154,14 @@ fi
 work=""
 locked=0
 child=""
+# The traps run cleanup only in this script's own shell. A process forked
+# from it (the command or the timer of run_bounded) starts with these traps,
+# and one signalled before it replaced them would otherwise take the work
+# folder and the lock from under this script. $$ is this script's pid in a
+# subshell too, and bash 3.2 has no BASHPID, so a child shell reports the
+# pid of the shell running cleanup as its parent.
 cleanup() {
+    [ "$(exec sh -c 'echo "$PPID"')" = "$$" ] || return 0
     [ -z "$child" ] || kill -TERM "$child" 2> /dev/null || true
     [ -z "$work" ] || rm -rf "$work"
     [ "$locked" = 0 ] || rmdir "$index/.lock" 2> /dev/null || true
