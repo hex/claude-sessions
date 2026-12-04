@@ -5,7 +5,7 @@ import type { EngineInterface, RenderElement, ThemeKey } from 'claude-code'
 import type { YouInk } from './settings'
 import type { UserVerdict } from './verdict'
 import type { ErrorLine, Tone } from './words'
-import { labels, marks, slashCommand } from './words'
+import { labels, marks } from './words'
 
 type Elements = ReturnType<EngineInterface['ui']['resolve']>
 
@@ -14,12 +14,11 @@ export const INKS = { violet: 'merged', red: 'error', plain: 'text' } as const s
 /** The error tones' fixed inks, and the you ink the /config row names (settings.youInkOf). */
 export type Inks = typeof INKS & { readonly you: YouInk }
 
-/** What every tree needs: elements, inks, the engine's margin (2 on the terminal, 0 on desktop), and the slash commands Claude Code lists (words.slashCommand). */
+/** What every tree needs: elements, inks, and the engine's margin (2 on the terminal, 0 on desktop). */
 export type Pen = {
   readonly el: Elements
   readonly ink: Inks
   readonly pad: number
-  readonly commands: ReadonlySet<string>
 }
 
 /** The engine's nothing: an empty Box in the row's place. */
@@ -30,14 +29,10 @@ export function drawCommandOutput(v: { readonly text: string; readonly isErrored
   return <Box paddingLeft={pen.pad} flexDirection="row"><Box width={2}><Text dimColor>{marks.dot}</Text></Box><Text color={v.isErrored ? pen.ink.red : undefined} dimColor={!v.isErrored}>{v.text}</Text></Box>
 }
 
-/** Your line: a bold ❯ in the you ink in the margin, then your text, a slash command's name in that ink and its arguments dim (§3.1). */
+/** Your line: a bold ❯ in the you ink in the margin, then your text in that ink. */
 export function drawUser(v: Extract<UserVerdict, { draw: 'you' }>, pen: Pen): RenderElement {
   const { Box, Text } = pen.el
-  const command = slashCommand(v.text, pen.commands)
-  const text = command
-    ? <Box flexGrow={1} flexDirection="row" gap={1}><Text color={pen.ink.you}>{command.name}</Text>{command.args ? <Text dimColor>{command.args}</Text> : null}</Box>
-    : <Box flexGrow={1}><Text color={pen.ink.you}>{v.text}</Text></Box>
-  return <Box flexDirection="column" marginTop={1}><Box flexDirection="row"><Box width={pen.pad}><Text bold color={pen.ink.you}>{labels.you}</Text></Box>{text}</Box></Box>
+  return <Box flexDirection="column" marginTop={1}><Box flexDirection="row"><Box width={pen.pad}><Text bold color={pen.ink.you}>{labels.you}</Text></Box><Box flexGrow={1}><Text color={pen.ink.you}>{v.text}</Text></Box></Box></Box>
 }
 
 /**
