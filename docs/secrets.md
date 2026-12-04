@@ -96,8 +96,8 @@ cs-secrets refuses a word starting with `--` that is none of its options, such a
 
 `cs -secrets get` prints the value. Hand it to the command that needs it without putting it in that command's arguments: a process's arguments are its command line, which `ps` shows to every user on the machine while it runs and endpoint security software may log. In order of preference:
 
-1. On stdin, when the tool reads it there: `cs -secrets get API_KEY | gh auth login --with-token`, or `docker login --password-stdin` the same way.
-2. Through a file descriptor, when the tool reads the value from a file: `some-command --token-file <(cs -secrets get API_KEY)`. The command line holds only a `/dev/fd` path. Process substitution needs bash or zsh; `/bin/sh` has none.
+1. On stdin, when the tool reads it there: `cs -secrets get API_KEY | gh auth login --with-token`, or `cs -secrets get DOCKER_TOKEN | docker login -u NAME --password-stdin`.
+2. Through a file descriptor, when the tool reads the value from a file: `some-command --token-file <(cs -secrets get API_KEY)`. The command line holds only a `/dev/fd` path. Process substitution needs bash or zsh; `/bin/sh` has none. For a curl header: `curl -H @<(printf 'Authorization: Bearer %s' "$(cs -secrets get API_KEY)") URL`. `printf` is a shell builtin in bash and zsh, so the value it formats never becomes a process's argument.
 3. In an environment variable the tool reads by name: `API_KEY="$(cs -secrets get API_KEY)" some-command`. The value stays off the command line, though processes running as your own user can read the environment and security software may record it. Writing `$API_KEY` into the command's own arguments puts the value back on its command line, and in the one-line form above the shell expands it before the assignment, which leaves it empty there.
 
 `get` ends the value with a newline. A tool reading stdin or the file of form 2 receives it too; for one that does not trim it, use `cs -secrets get --no-newline API_KEY` (or `-n`), which prints the value alone.
