@@ -318,13 +318,39 @@ test_set_takes_dash_n_as_its_value() {
     assert_eq "2d6e0a" "$("$CS_SECRETS_BIN" get flag_value | _hex)" "set NAME -n stores -n" || return 1
 }
 
-# The option shapes get's output, so any other command refuses it rather than
-# ignore it.
+# The option shapes get's output, so any other command, and get itself when
+# the option comes before it, refuses it rather than ignore it or read it as a
+# name. The refusal, in either spelling, says where the option goes.
 test_no_newline_is_refused_outside_get() {
-    local out rc=0
-    out=$("$CS_SECRETS_BIN" list --no-newline 2>&1) || rc=$?
-    assert_eq "1" "$rc" "list --no-newline exits 1" || return 1
-    assert_eq "Error: --no-newline applies to get only" "$out" "the refusal names the command it belongs to" || return 1
+    local out rc opt
+    printf 'sk_exact_42' | "$CS_SECRETS_BIN" set api_key >/dev/null 2>&1
+    for opt in --no-newline -n; do
+        rc=0
+        out=$("$CS_SECRETS_BIN" list "$opt" 2>&1) || rc=$?
+        assert_eq "1" "$rc" "list $opt exits 1" || return 1
+        assert_eq "Error: $opt goes after get: cs -secrets get $opt NAME" "$out" "list $opt: the refusal says where it goes" || return 1
+        rc=0
+        out=$("$CS_SECRETS_BIN" "$opt" get api_key 2>&1) || rc=$?
+        assert_eq "1" "$rc" "$opt get exits 1" || return 1
+        assert_eq "Error: $opt goes after get: cs -secrets get $opt NAME" "$out" "$opt get: the refusal says where it goes" || return 1
+        rc=0
+        out=$("$CS_SECRETS_BIN" delete api_key "$opt" 2>&1) || rc=$?
+        assert_eq "1" "$rc" "delete NAME $opt exits 1" || return 1
+        assert_eq "Error: $opt goes after get: cs -secrets get $opt NAME" "$out" "delete NAME $opt: the refusal says where it goes" || return 1
+    done
+    assert_eq "sk_exact_42" "$("$CS_SECRETS_BIN" get api_key 2>&1)" "the refused delete left the secret" || return 1
+}
+
+# cs -secrets hands its arguments to cs-secrets, so the option reaches get
+# through the cs command Claude runs.
+test_cs_secrets_route_passes_no_newline_to_get() {
+    printf 'sk_exact_42' | "$CS_SECRETS_BIN" set api_key >/dev/null 2>&1
+    assert_eq "736b5f65786163745f34320a" "$("$CS_BIN" -secrets get api_key | _hex)" \
+        "cs -secrets get ends the value with one newline" || return 1
+    assert_eq "736b5f65786163745f3432" "$("$CS_BIN" -secrets get --no-newline api_key | _hex)" \
+        "cs -secrets get --no-newline prints the value alone" || return 1
+    assert_eq "736b5f65786163745f3432" "$("$CS_BIN" -secrets get -n api_key | _hex)" \
+        "cs -secrets get -n prints the value alone" || return 1
 }
 
 test_store_with_spaces_in_value() {
@@ -5149,6 +5175,7 @@ run_test test_set_on_a_tty_does_not_echo_the_value
 run_test test_store_with_spaces_in_value
 run_test test_get_no_newline_prints_the_value_alone
 run_test test_no_newline_is_refused_outside_get
+run_test test_cs_secrets_route_passes_no_newline_to_get
 run_test test_get_no_newline_keeps_a_multi_line_value_whole
 run_test test_get_prints_a_value_that_looks_like_an_echo_option
 run_test test_set_takes_dash_n_as_its_value

@@ -389,7 +389,8 @@ test_new_session_secret_retrieval_keeps_the_value_out_of_arguments() {
         "an environment variable is the third" || return 1
     assert_file_contains "$claude_md" "is not the pipe ruled out above" \
         "piping cs's output must be named as allowed" || return 1
-    # Process substitution is bash or zsh syntax; /bin/sh exits 2 on it.
+    # Process substitution is bash or zsh syntax: /bin/sh exits 2 on a word that
+    # starts with <(, and keeps @<( inside a word as literal text.
     assert_file_contains "$claude_md" "(bash or zsh, not sh)" \
         "the file descriptor form names the shells that have it" || return 1
     # `API_KEY=... curl -H "Bearer $API_KEY"` expands before the assignment.
@@ -403,8 +404,12 @@ test_new_session_secret_retrieval_keeps_the_value_out_of_arguments() {
     # docker login --password-stdin needs a user name to run.
     assert_file_contains "$claude_md" "docker login -u NAME --password-stdin" \
         "the docker example runs as written" || return 1
-    assert_file_contains "$claude_md" "curl -H @<(printf 'Authorization: Bearer %s' " \
-        "the section shows a header for curl through a file descriptor" || return 1
+    # A curl header goes on stdin, its value from get, so no shell puts the
+    # value in curl's arguments; /bin/sh would through curl -H @<(...).
+    assert_file_contains "$claude_md" "{ printf 'Authorization: Bearer '; cs -secrets get API_KEY; } | curl -H @- URL" \
+        "the section shows a header for curl on stdin" || return 1
+    assert_eq "1" "$(grep -cF '"$(cs -secrets get' "$claude_md")" \
+        "the section expands \$(cs -secrets get ...) in the environment form alone" || return 1
 }
 
 # The rules SessionStart and SubagentStart inject are one line each; on reading
