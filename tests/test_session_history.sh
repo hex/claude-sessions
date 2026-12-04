@@ -53,6 +53,10 @@ _tool_result() {  # timestamp output
     jq -cn --arg ts "$1" --arg out "$2" \
         '{type: "user", message: {role: "user", content: [{type: "tool_result", tool_use_id: "toolu_01", content: $out}]}, toolUseResult: {stdout: $out}, uuid: ("r-" + $ts), timestamp: $ts}'
 }
+_meta() {  # timestamp text
+    jq -cn --arg ts "$1" --arg text "$2" \
+        '{type: "user", isMeta: true, message: {role: "user", content: $text}, uuid: ("m-" + $ts), timestamp: $ts}'
+}
 _search() {  # args...
     bash "$SEARCH" "$@"
 }
@@ -66,6 +70,7 @@ _search() {  # args...
 # asked to run.
 test_the_index_holds_prompts_and_prose_and_no_tool_text() {
     {
+        _meta "2026-11-02T09:59:59.000Z" "Caveat: METATEXT the staging proxy"
         _prompt "2026-11-02T10:00:00.000Z" "Which port does the staging proxy use?"
         _tool_call "2026-11-02T10:00:01.000Z" "grep -r TOOLCALLTEXT config/"
         _tool_result "2026-11-02T10:00:02.000Z" "TOOLRESULTTEXT port=8443"
@@ -73,20 +78,216 @@ test_the_index_holds_prompts_and_prose_and_no_tool_text() {
 It moved there from 8080."
     } > "$TRANSCRIPTS/conv-a.jsonl"
     local out
-    out=$(_search 'staging proxy' 2>&1) || { echo "  FAIL: search failed: $out"; return 1; }
+    out=$(_search search 'staging proxy' 2>&1) || { echo "  FAIL: search failed: $out"; return 1; }
     assert_eq "2026-11-02T10:00:00.000Z user: Which port does the staging proxy use?
 2026-11-02T10:00:03.000Z assistant: The staging proxy listens on 8443. It moved there from 8080." \
         "$(cat "$INDEX/conv-a.txt")" "the index holds the prompt and the prose, flattened" || return 1
     assert_eq "conv-a 2026-11-02T10:00:00.000Z user: Which port does the staging proxy use?
 conv-a 2026-11-02T10:00:03.000Z assistant: The staging proxy listens on 8443. It moved there from 8080." \
         "$out" "each hit names its conversation and time" || return 1
-    out=$(_search 'TOOLCALLTEXT|TOOLRESULTTEXT' 2>/dev/null) || true
+    out=$(_search search 'TOOLCALLTEXT|TOOLRESULTTEXT' 2>/dev/null) || true
     assert_eq "" "$out" "tool input and output are never searched" || return 1
+}
+
+# A transcript Claude Code is still writing can end in half a line; the lines
+# before it are indexed and the torn one is not.
+test_a_torn_last_line_is_skipped() {
+    {
+        _prompt "2026-11-02T10:00:00.000Z" "Where do the release notes live?"
+        _reply "2026-11-02T10:00:01.000Z" "In docs/releases."
+        printf '%s' '{"type":"user","message":{"role":"user","content":"half a li'
+    } > "$TRANSCRIPTS/conv-a.jsonl"
+    local out
+    out=$(_search search 'release' 2>&1) || { echo "  FAIL: search failed: $out"; return 1; }
+    assert_eq "conv-a 2026-11-02T10:00:00.000Z user: Where do the release notes live?
+conv-a 2026-11-02T10:00:01.000Z assistant: In docs/releases." "$out" "the whole lines are found" || return 1
+}
+
+# ============================================================================
+# Order, refresh and what survives
+# ============================================================================
+
+# Newest conversation first, by the time of its last message: not by file
+# name, not by the order the files were written or indexed in. The three
+# orders differ here, so a search that follows either of the others fails.
+test_hits_come_newest_conversation_first() {
+    _prompt "2026-11-03T09:00:00.000Z" "newest: the cache key moved" > "$TRANSCRIPTS/conv-b.jsonl"
+    _prompt "2026-11-01T09:00:00.000Z" "oldest: the cache key was added" > "$TRANSCRIPTS/conv-a.jsonl"
+    _prompt "2026-11-02T09:00:00.000Z" "middle: the cache key was renamed" > "$TRANSCRIPTS/conv-c.jsonl"
+    touch -t 202611030900 "$TRANSCRIPTS/conv-a.jsonl"
+    touch -t 202611010900 "$TRANSCRIPTS/conv-b.jsonl"
+    local out
+    out=$(_search search 'cache key' 2>&1) || { echo "  FAIL: search failed: $out"; return 1; }
+    assert_eq "conv-b 2026-11-03T09:00:00.000Z user: newest: the cache key moved
+conv-c 2026-11-02T09:00:00.000Z user: middle: the cache key was renamed
+conv-a 2026-11-01T09:00:00.000Z user: oldest: the cache key was added" "$out" "newest message first" || return 1
+}
+
+# A search reindexes only the conversations whose transcript changed: a line
+# planted in the index survives a search over an unchanged transcript and is
+# gone once the transcript grows.
+test_only_a_changed_transcript_is_reindexed() {
+    _prompt "2026-11-02T10:00:00.000Z" "first question about the build" > "$TRANSCRIPTS/conv-a.jsonl"
+    _prompt "2026-11-01T10:00:00.000Z" "a question about the build cache" > "$TRANSCRIPTS/conv-b.jsonl"
+    _search search 'build' > /dev/null 2>&1 || { echo "  FAIL: first search failed"; return 1; }
+    echo "2026-11-02T10:00:09.000Z user: PLANTEDA" >> "$INDEX/conv-a.txt"
+    echo "2026-11-01T10:00:09.000Z user: PLANTEDB" >> "$INDEX/conv-b.txt"
+    local out
+    out=$(_search search 'planted' 2>&1) || { echo "  FAIL: second search failed: $out"; return 1; }
+    assert_eq "conv-a 2026-11-02T10:00:09.000Z user: PLANTEDA
+conv-b 2026-11-01T10:00:09.000Z user: PLANTEDB" "$out" "an unchanged transcript is not reindexed" || return 1
+    _reply "2026-11-02T10:01:00.000Z" "the build runs build.sh" >> "$TRANSCRIPTS/conv-a.jsonl"
+    out=$(_search search 'planted|build\.sh' 2>&1) || { echo "  FAIL: third search failed: $out"; return 1; }
+    assert_eq "conv-a 2026-11-02T10:01:00.000Z assistant: the build runs build.sh
+conv-b 2026-11-01T10:00:09.000Z user: PLANTEDB" "$out" "the changed transcript is reindexed, the other is not" || return 1
+}
+
+# Claude Code deletes a transcript after cleanupPeriodDays; its index stays and
+# is still searched.
+test_an_index_outlives_its_transcript() {
+    _prompt "2026-11-02T10:00:00.000Z" "the deploy key rotates monthly" > "$TRANSCRIPTS/conv-a.jsonl"
+    _search search 'deploy' > /dev/null 2>&1 || { echo "  FAIL: first search failed"; return 1; }
+    rm "$TRANSCRIPTS/conv-a.jsonl"
+    local out
+    out=$(_search search 'deploy key' 2>&1) || { echo "  FAIL: search failed: $out"; return 1; }
+    assert_eq "conv-a 2026-11-02T10:00:00.000Z user: the deploy key rotates monthly" "$out" "the gone conversation is still found" || return 1
+    assert_file_exists "$INDEX/conv-a.txt" "its index file stays" || return 1
+}
+
+# ============================================================================
+# Where the transcripts and the index are
+# ============================================================================
+
+# Claude Code's config dir moves its transcripts, and cs follows it.
+test_claude_config_dir_moves_the_transcripts() {
+    unset CS_TRANSCRIPTS_DIR
+    export CLAUDE_CONFIG_DIR="$TEST_TMPDIR/claude-config"
+    local proj
+    proj="$CLAUDE_CONFIG_DIR/projects/$(_encode_cwd_for_claude_test "$SESSION_DIR")"
+    mkdir -p "$proj" "$HOME/.claude/projects/$(_encode_cwd_for_claude_test "$SESSION_DIR")"
+    _prompt "2026-11-02T10:00:00.000Z" "configured: the queue drains hourly" > "$proj/conv-a.jsonl"
+    _prompt "2026-11-02T10:00:00.000Z" "home: the queue drains daily" \
+        > "$HOME/.claude/projects/$(_encode_cwd_for_claude_test "$SESSION_DIR")/conv-b.jsonl"
+    local out
+    out=$(_search search 'queue drains' 2>&1) || { unset CLAUDE_CONFIG_DIR; echo "  FAIL: search failed: $out"; return 1; }
+    unset CLAUDE_CONFIG_DIR
+    assert_eq "conv-a 2026-11-02T10:00:00.000Z user: configured: the queue drains hourly" "$out" \
+        "the transcripts under CLAUDE_CONFIG_DIR are searched, ~/.claude's are not" || return 1
+}
+
+# An encrypted session's transcripts are in its vault, and so is the index of
+# their words: nothing is written in plaintext beside the vault.
+test_an_encrypted_session_keeps_the_index_in_its_vault() {
+    mkdir -p "$SESSION_DIR/.cs/vault-mnt/private" "$SESSION_DIR/.cs/vault-mnt/claude-config"
+    ln -s vault-mnt/private "$SESSION_DIR/.cs/private"
+    ln -s vault-mnt/claude-config "$SESSION_DIR/.cs/claude-config"
+    local proj
+    proj="$SESSION_DIR/.cs/vault-mnt/claude-config/projects/$(_encode_cwd_for_claude_test "$SESSION_DIR")"
+    mkdir -p "$proj"
+    _prompt "2026-11-02T10:00:00.000Z" "the vault holds the signing key" > "$proj/conv-a.jsonl"
+    local out
+    out=$(_search search 'signing key' 2>&1) || { echo "  FAIL: search failed: $out"; return 1; }
+    assert_eq "conv-a 2026-11-02T10:00:00.000Z user: the vault holds the signing key" "$out" "the vault's transcript is found" || return 1
+    assert_file_exists "$SESSION_DIR/.cs/vault-mnt/private/conversation-index/conv-a.txt" "the index is in the vault" || return 1
+    assert_not_exists "$INDEX" "no plaintext index" || return 1
+}
+
+test_a_locked_vault_refuses_the_search() {
+    ln -s vault-mnt/private "$SESSION_DIR/.cs/private"
+    local out rc=0
+    out=$(_search search 'anything' 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the search fails" || return 1
+    assert_eq "Error: the session's vault is locked (.cs/private points at vault-mnt/private); mount it, then search again" \
+        "$out" "the error names the vault" || return 1
+    assert_not_exists "$INDEX" "no plaintext index" || return 1
+}
+
+test_outside_a_session_the_search_refuses() {
+    unset CLAUDE_SESSION_DIR
+    local out rc=0
+    out=$(_search search 'anything' 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the search fails" || return 1
+    assert_eq "Error: cs -session-history-dirs must be run inside a cs session" "$out" "the error says why" || return 1
+}
+
+# ============================================================================
+# The hit cap and the context mode
+# ============================================================================
+
+# At most 40 hits, each the window around its match, and a line on stderr
+# saying how many more matched.
+test_hits_are_capped_at_40() {
+    local i long
+    long=$(printf 'x%.0s' $(seq 1 700))
+    {
+        for i in $(seq 10 54); do
+            _prompt "2026-11-02T10:00:$i.000Z" "match number $i $long"
+        done
+    } > "$TRANSCRIPTS/conv-a.jsonl"
+    local out
+    out=$(_search search 'match number' 2> "$TEST_TMPDIR/stderr") || { echo "  FAIL: search failed"; return 1; }
+    assert_eq "40" "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" "40 hits" || return 1
+    assert_eq "conv-a 2026-11-02T10:00:49.000Z user: match number 49 $(printf 'x%.0s' $(seq 1 296))..." \
+        "$(printf '%s\n' "$out" | tail -n 1)" "the 40th hit is the 40th match, cut 300 characters past it" || return 1
+    assert_eq "session-history: 5 more hits not shown; narrow the pattern" "$(cat "$TEST_TMPDIR/stderr")" "the rest is counted" || return 1
+}
+
+# The answer can sit thousands of characters into a message, and the index is
+# all that is left once Claude Code deletes the transcript: a hit shows the
+# 300 characters either side of the match, wherever it is. A match only in
+# the message's time shows the message's start.
+test_a_hit_shows_the_text_around_a_match_deep_in_a_message() {
+    local xs ys
+    xs=$(printf 'x%.0s' $(seq 1 2500))
+    ys=$(printf 'y%.0s' $(seq 1 2500))
+    _reply "2026-11-02T10:00:00.000Z" "$xs the answer is 42 $ys" > "$TRANSCRIPTS/conv-a.jsonl"
+    local out
+    out=$(_search search 'answer is' 2>&1) || { echo "  FAIL: search failed: $out"; return 1; }
+    assert_eq "conv-a 2026-11-02T10:00:00.000Z assistant: ...$(printf 'x%.0s' $(seq 1 295)) the answer is 42 $(printf 'y%.0s' $(seq 1 296))..." \
+        "$out" "the window around the match" || return 1
+    out=$(_search search '10:00:00' 2>&1) || { echo "  FAIL: search failed: $out"; return 1; }
+    assert_eq "conv-a 2026-11-02T10:00:00.000Z assistant: $(printf 'x%.0s' $(seq 1 600))..." \
+        "$out" "a match in the time shows the start" || return 1
+}
+
+# show prints the whole messages around one message of one conversation, the
+# message marked, so a hit can be read in place.
+test_show_prints_the_messages_around_one() {
+    local i
+    {
+        for i in 1 2 3 4 5 6 7; do
+            _prompt "2026-11-02T10:00:0$i.000Z" "line $i"
+        done
+    } > "$TRANSCRIPTS/conv-a.jsonl"
+    local out
+    out=$(_search show conv-a 2026-11-02T10:00:04.000Z 2 2>&1) || { echo "  FAIL: show failed: $out"; return 1; }
+    assert_eq "  2026-11-02T10:00:02.000Z user: line 2
+  2026-11-02T10:00:03.000Z user: line 3
+> 2026-11-02T10:00:04.000Z user: line 4
+  2026-11-02T10:00:05.000Z user: line 5
+  2026-11-02T10:00:06.000Z user: line 6" "$out" "two lines either side" || return 1
+    local rc=0
+    out=$(_search show conv-a 2026-11-02T11:00:00.000Z 2>&1) || rc=$?
+    assert_eq "1:session-history: no message at 2026-11-02T11:00:00.000Z in conversation conv-a" "$rc:$out" "an unknown time is named" || return 1
+    rc=0
+    out=$(_search show ../conv-a 2026-11-02T10:00:04.000Z 2>&1) || rc=$?
+    assert_eq "1:session-history: not a conversation id: ../conv-a" "$rc:$out" "a path is not an id" || return 1
 }
 
 echo "Running test_session_history.sh"
 echo ""
 
 run_test test_the_index_holds_prompts_and_prose_and_no_tool_text
+run_test test_a_torn_last_line_is_skipped
+run_test test_hits_come_newest_conversation_first
+run_test test_only_a_changed_transcript_is_reindexed
+run_test test_an_index_outlives_its_transcript
+run_test test_claude_config_dir_moves_the_transcripts
+run_test test_an_encrypted_session_keeps_the_index_in_its_vault
+run_test test_a_locked_vault_refuses_the_search
+run_test test_outside_a_session_the_search_refuses
+run_test test_hits_are_capped_at_40
+run_test test_a_hit_shows_the_text_around_a_match_deep_in_a_message
+run_test test_show_prints_the_messages_around_one
 
 report_results

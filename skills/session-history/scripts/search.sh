@@ -5,8 +5,8 @@ set -euo pipefail
 
 usage() {
     cat >&2 << 'EOF'
-usage: search.sh [--max-hits N] [--width N] <regex>
-       search.sh --context <conversation-id> <timestamp> [lines]
+usage: search.sh search [--max-hits N] [--width N] <regex>
+       search.sh show <conversation-id> <timestamp> [lines]
 EOF
     exit 2
 }
@@ -16,22 +16,33 @@ die() {
     exit 1
 }
 
+[ $# -ge 1 ] || usage
+mode="$1"
+shift
 max_hits=40
 width=600
-while [ $# -gt 0 ]; do
-    case "$1" in
-        --max-hits|--width)
-            case "${2:-}" in ''|*[!0-9]*) usage ;; esac
-            if [ "$1" = --max-hits ]; then max_hits=$2; else width=$2; fi
-            shift 2
-            ;;
-        --context) break ;;
-        --) shift; break ;;
-        -*) usage ;;
-        *) break ;;
-    esac
-done
-[ $# -ge 1 ] || usage
+# The search's matching lines, a temporary file the EXIT trap removes.
+lines=""
+case "$mode" in
+    search)
+        while [ $# -gt 1 ]; do
+            case "$1" in
+                --max-hits|--width)
+                    case "${2:-}" in ''|*[!0-9]*) usage ;; esac
+                    if [ "$1" = --max-hits ]; then max_hits=$2; else width=$2; fi
+                    shift 2
+                    ;;
+                --) shift; break ;;
+                *) break ;;
+            esac
+        done
+        [ $# -eq 1 ] || usage
+        ;;
+    show)
+        [ $# -ge 2 ] && [ $# -le 3 ] || usage
+        ;;
+    *) usage ;;
+esac
 
 for tool in jq rg; do
     command -v "$tool" > /dev/null 2>&1 || die "$tool is required and is not on PATH"
@@ -59,7 +70,7 @@ file_stamp() {  # file
 # was indexed. Each <id>.txt holds the person's prompts (a user line whose
 # content is a string, minus Claude Code's own isMeta lines) and Claude's text
 # blocks, one "<timestamp> user|assistant: <text>" line each, newlines
-# flattened; tool calls, tool output and attachments never enter it. The
+# flattened and every other control character a space; tool calls, tool output and attachments never enter it. The
 # sidecar <id>.src records "<bytes> <epoch> <last timestamp>" of the transcript
 # as it was read: the first two say whether it changed, the third orders the
 # search. A torn line (the live conversation's transcript mid-write) is
@@ -84,7 +95,7 @@ refresh_index() {
               elif .type == "assistant" and (.message.content | type) == "array" then
                   (.message.content[] | select(type == "object" and .type == "text") | "\($ts) assistant: \(.text)")
               else empty end
-            | gsub("[\r\n]+"; " ")' "$t" > "$tmp" || { rm -f "$tmp"; die "could not index $t"; }
+            | gsub("[\r\n]+"; " ") | gsub("[\u0000-\u001f\u007f]"; " ")' "$t" > "$tmp" || { rm -f "$tmp"; die "could not index $t"; }
         last=$(tail -n 1 "$tmp" | cut -d ' ' -f 1)
         mv -f "$tmp" "$index/$id.txt"
         tmp=$(mktemp "$index/.$id.src.XXXXXX")
@@ -107,27 +118,47 @@ ordered_index_files() {
     done | LC_ALL=C sort -r | cut -f 2-
 }
 
-# Lines of the index matching <regex>, case-insensitive, at most max_hits, each
-# "<conversation id> <timestamp> user|assistant: <text>" cut to width
-# characters. rg runs on one thread so it reads the files in the order given.
+# Lines of the index matching <regex>, case-insensitive, at most max_hits,
+# each "<conversation id> <timestamp> user|assistant: <text>". rg runs on one
+# thread so it reads the files in the order given. A message can run to
+# thousands of characters and the answer sits anywhere in it, so <text> is
+# the window around the first match, up to half of width characters either
+# side, with "..." where the message goes on; a message whose only match is in
+# its id, time or role shows its first width characters instead.
 search() {  # regex
-    local files=() f status
+    local files=() f status half
     while IFS= read -r f; do
         files+=("$f")
     done < <(ordered_index_files)
     [ ${#files[@]} -gt 0 ] || return 0
+    lines=$(mktemp "${TMPDIR:-/tmp}/session-history.XXXXXX")
+    trap 'rm -f "$lines"' EXIT
     set +o pipefail
     rg -j1 -H -N -i --no-heading --color never -e "$1" -- "${files[@]}" \
-        | awk -v prefix="$index/" -v max="$max_hits" -v width="$width" '
+        | awk -v prefix="$index/" -v max="$max_hits" '
             NR <= max {
                 line = substr($0, length(prefix) + 1)
                 sub(/\.txt:/, " ", line)
-                print substr(line, 1, width)
+                print line
             }
-            END { if (NR > max) printf "session-history: %d more hits not shown; narrow the pattern\n", NR - max > "/dev/stderr" }'
+            END { if (NR > max) printf "session-history: %d more hits not shown; narrow the pattern\n", NR - max > "/dev/stderr" }' > "$lines"
     status=${PIPESTATUS[0]}
     set -o pipefail
     [ "$status" -le 1 ] || die "rg failed on the pattern (exit $status)"
+    [ -s "$lines" ] || return 0
+    half=$((width / 2))
+    {
+        rg -N -n -o -i --color never -r $'w\x1f$head\x1f$skip\x1f$win\x1f$tail' \
+            -e "^(?P<head>\\S+ \\S+ \\S+: )(?P<skip>.*?)(?P<win>.{0,$half}(?:$1).{0,$half})(?P<tail>.?)" -- "$lines" || true
+        rg -N -n -o --color never -r $'p\x1f$head\x1f\x1f$win\x1f$tail' \
+            -e "^(?P<head>\\S+ \\S+ \\S+: )(?P<win>.{0,$width})(?P<tail>.?)" -- "$lines" || true
+    } | awk -F $'\x1f' '
+        { n = $1; sub(/:.*/, "", n); kind = substr($1, length(n) + 2) }
+        kind == "w" || !(n in shown) {
+            shown[n] = ($2 ($3 == "" ? "" : "...") $4 ($5 == "" ? "" : "..."))
+        }
+        n + 0 > last { last = n + 0 }
+        END { for (i = 1; i <= last; i++) if (i in shown) print shown[i] }'
 }
 
 # Lines lines either side of the message at <timestamp> in conversation <id>,
@@ -146,11 +177,7 @@ context() {  # id timestamp [lines]
 }
 
 refresh_index
-if [ "$1" = --context ]; then
-    shift
-    [ $# -ge 2 ] && [ $# -le 3 ] || usage
-    context "$@"
-else
-    [ $# -eq 1 ] || usage
-    search "$1"
-fi
+case "$mode" in
+    search) search "$1" ;;
+    show) context "$@" ;;
+esac
