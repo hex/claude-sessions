@@ -409,60 +409,55 @@ search_regex() {  # regex
 }
 
 # The search for any of a few words: lines holding the rarer words first.
-# Each line scores the sum, over the words it holds, of one over the number
-# of lines holding that word, so one rare identifier outweighs any number of
-# common words; equal scores keep the newest first. Every matching line
-# counts; the hook's budget is what bounds the run.
+# One rg per word counts the lines holding it; the rarest words' lines are
+# then read, newest conversation first, until about 200 lines are in hand (at
+# least the rarest word's, cut at 200). Each of those lines scores the sum,
+# over the words it holds, of one over the number of lines holding that word,
+# so one rare identifier outweighs any number of common words; equal scores
+# keep the newest first. Every step is an rg the budget stops, or an awk over
+# those 200 lines, so the run stays bounded however large the index grows.
 search_words() {  # word...
-    local status=0 args=() regex w
-    regex=""
+    local status=0 base=() w n counts=""
+    while IFS= read -r a; do base+=("$a"); done < <(search_args)
+    base+=(--with-filename -i -F)
     for w in "$@"; do
-        w=$(printf '%s' "$w" | sed 's/[][\.*^$+?(){}|]/\\&/g')
-        regex="${regex:+$regex|}$w"
+        status=0
+        run_bounded "$work/count" rg "${base[@]}" --count -e "$w" -- "$index" || status=$?
+        [ "$status" -ne 124 ] || { echo "session-history: gave up after $budget ms" >&2; return 0; }
+        [ "$status" -le 1 ] || die "rg failed on the word $w (exit $status)"
+        n=$(awk -F ':' '{ s += $NF } END { print s + 0 }' "$work/count")
+        [ "$n" -eq 0 ] || counts="$counts$n $w"$'\n'
     done
-    while IFS= read -r a; do args+=("$a"); done < <(search_args)
-    args+=(--with-filename --line-number --only-matching -i)
-    run_bounded "$work/matches" rg "${args[@]}" -e "$regex" -- "$index" || status=$?
+    [ -n "$counts" ] || return 0
+    printf '%s' "$counts" | LC_ALL=C sort -n -k1,1 > "$work/counts"
+    local fetch=() total=0
+    while read -r n w; do
+        [ "${#fetch[@]}" -eq 0 ] || [ $((total + n)) -le 200 ] || break
+        fetch+=(-e "$w")
+        total=$((total + n))
+    done < "$work/counts"
+    status=0
+    run_bounded "$work/lines" rg "${base[@]}" --sortr path --line-number "${fetch[@]}" -- "$index" || status=$?
     [ "$status" -ne 124 ] || { echo "session-history: gave up after $budget ms" >&2; return 0; }
     [ "$status" -le 1 ] || die "rg failed on the words (exit $status)"
-    [ -s "$work/matches" ] || return 0
-    LC_ALL=C awk -v max="$max_hits" '
+    LC_ALL=C awk -v max="$max_hits" -v width="$width" -v counts="$work/counts" "$WINDOW_AWK"'
+        BEGIN { while ((getline row < counts) > 0) { split(row, f, " "); m++; word[m] = f[2]; held[m] = f[1] } }
+        NR > 200 { exit }
         {
             p = index($0, ".txt:"); file = substr($0, 1, p + 3); rest = substr($0, p + 5)
-            p = index(rest, ":"); key = file "\t" substr(rest, 1, p - 1); w = tolower(substr(rest, p + 1))
-            if (!(key in seen)) { seen[key] = 1; order[++n] = key }
-            if (!((key, w) in has)) { has[key, w] = 1; held[key] = held[key] "\t" w; lines[w]++ }
+            p = index(rest, ":"); text = substr(rest, p + 1); low = tolower(text)
+            s = 0; at = 0
+            for (j = 1; j <= m; j++) if ((q = index(low, word[j])) > 0) { s += 1 / held[j]; if (!at) { at = q; len = length(word[j]) } }
+            n++; score[n] = s; line[n] = conversation(file) " " window(text, at, at + len - 1)
         }
         END {
-            for (i = 1; i <= n; i++) {
-                k = order[i]; m = split(held[k], ws, "\t"); s = 0; rare = ""
-                for (j = 2; j <= m; j++) { s += 1 / lines[ws[j]]; if (rare == "" || lines[ws[j]] < lines[rare]) rare = ws[j] }
-                score[i] = s; word[i] = rare
-            }
             for (r = 1; r <= max && r <= n; r++) {
                 best = 0
                 for (i = 1; i <= n; i++) if (!(i in taken) && (best == 0 || score[i] > score[best])) best = i
                 taken[best] = 1
-                print order[best] "\t" word[best]
+                print line[best]
             }
-        }' "$work/matches" > "$work/chosen"
-    local files=() f
-    while IFS= read -r f; do files+=("$f"); done < <(cut -f 1 "$work/chosen" | awk '!seen[$0]++')
-    status=0
-    # shellcheck disable=SC2016  # awk's own fields
-    run_bounded "$work/lines" env LC_ALL=C awk -v width="$width" "$WINDOW_AWK"'
-        FNR == 1 && !loaded { while ((getline c < chosen) > 0) { split(c, f, "\t"); want[f[1] "\t" f[2]] = f[3]; rank[++n] = f[1] "\t" f[2] } loaded = 1 }
-        ((FILENAME "\t" FNR) in want) { text[FILENAME "\t" FNR] = $0 }
-        END {
-            for (r = 1; r <= n; r++) {
-                k = rank[r]; if (!(k in text)) continue
-                split(k, f, "\t"); t = text[k]
-                from = index(tolower(t), want[k])
-                print conversation(f[1]) " " window(t, from, from + length(want[k]) - 1)
-            }
-        }' chosen="$work/chosen" "${files[@]}" || status=$?
-    [ "$status" -ne 124 ] || { echo "session-history: gave up after $budget ms" >&2; return 0; }
-    cat "$work/lines"
+        }' "$work/lines"
 }
 
 # Lines lines either side of the message at <timestamp> in conversation <id>,
