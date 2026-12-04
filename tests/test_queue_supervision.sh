@@ -3829,7 +3829,7 @@ test_run_hands_each_item_out_with_its_delivery() {
     _un_brief '- the README says hello'
     _arm_queue "Work the goal in .cs/brief.md until every item under its ## Done when holds." "7: tidy the README"
     out=$(_un_stop) || return 1
-    assert_output_contains "$out" "Task:" "fixture: the goal is handed out" || return 1
+    assert_output_contains "$out" "First task:" "fixture: the goal is handed out" || return 1
     assert_eq "" "$(_un_delivery_lines "$out")" "a brief with no ## Delivery gives no delivery" || return 1
 }
 
