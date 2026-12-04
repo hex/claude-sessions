@@ -385,6 +385,23 @@ test_migrate_rewrites_read_all_wording_cs_wrote() {
     assert_file_contains "$dir/CLAUDE.local.md" "<!-- cs:memory-note -->" "the following block is untouched" || return 1
 }
 
+# A session already on the current protocol paragraph, written before the
+# paragraph named the session-history skill, gains that one line after the
+# archive line, once; the rest of the file stays as it was.
+test_migrate_adds_the_session_history_pointer_to_a_current_paragraph() {
+    local dir
+    dir=$(create_test_session "nopointer")
+    printf '<!-- cs:session-protocol -->\n# Session Documentation Protocol\n\nAppend only to your own; on resume read your own in full, and a teammate narrative only\nfrom the line the resume digest names for it (nothing, when it names none). Older sections\nsit under .cs/narrative-archive/<actor>/ — grep on demand, never preload.\n\n<!-- cs:memory-note -->\nnote\n' \
+        > "$dir/CLAUDE.local.md"
+    CS_ACTOR=alice "$CS_BIN" "nopointer" < /dev/null > /dev/null 2>&1 || true
+    assert_eq "sit under .cs/narrative-archive/<actor>/ — grep on demand, never preload.
+For a fact only an earlier conversation holds, search the conversations with the session-history skill." "$(grep -A1 '^sit under .cs/narrative-archive' "$dir/CLAUDE.local.md")" "the pointer follows the archive line" || return 1
+    assert_eq "1" "$(grep -c 'session-history skill' "$dir/CLAUDE.local.md")" "one pointer" || return 1
+    rm -f "$dir/.cs/local/migrated"
+    CS_ACTOR=alice "$CS_BIN" "nopointer" < /dev/null > /dev/null 2>&1 || true
+    assert_eq "1" "$(grep -c 'session-history skill' "$dir/CLAUDE.local.md")" "a second migration adds no second pointer" || return 1
+}
+
 # The two wording rewrites under .cs/memory go through a uniquely named temp
 # file too: <file>.tmp siblings are left alone and both files keep their mode.
 test_migrate_memory_wording_rewrites_leave_tmp_siblings_alone_and_keep_modes() {
@@ -492,16 +509,17 @@ test_migrated_protocol_matches_the_template() {
     local want got
     want=$(grep -n 'Append only to your own' "$fresh/CLAUDE.local.md" | head -1 | cut -d: -f1)
     [ -n "$want" ] || { echo "  FAIL: the template has no protocol paragraph to compare against"; return 1; }
-    want=$(sed -n "${want},$((want + 2))p" "$fresh/CLAUDE.local.md")
+    want=$(sed -n "${want},$((want + 3))p" "$fresh/CLAUDE.local.md")
     got=$(grep -n 'Append only to your own' "$migrated/CLAUDE.local.md" | head -1 | cut -d: -f1)
     [ -n "$got" ] || { echo "  FAIL: the migrated file has no protocol paragraph"; return 1; }
-    got=$(sed -n "${got},$((got + 2))p" "$migrated/CLAUDE.local.md")
+    got=$(sed -n "${got},$((got + 3))p" "$migrated/CLAUDE.local.md")
     assert_eq "$want" "$got" "the migration must write the same protocol paragraph the template does" || return 1
 }
 
 run_test test_migrate_rewrites_read_all_wording_cs_wrote
 run_test test_migrate_memory_wording_rewrites_leave_tmp_siblings_alone_and_keep_modes
 run_test test_migrated_protocol_matches_the_template
+run_test test_migrate_adds_the_session_history_pointer_to_a_current_paragraph
 run_test test_migrate_leaves_a_current_protocol_block_alone
 run_test test_migrate_rewrites_read_the_live_wording_cs_wrote
 run_test test_migrate_read_all_rewrite_is_idempotent

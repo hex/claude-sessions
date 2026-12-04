@@ -348,6 +348,8 @@ _trace clarify
 # teammate and a nested `claude -p` are not cs_is_lead and get nothing.
 # CS_SCOPE_DISABLE silences it with the rest of the grounding.
 NARRATIVE_LINE=""
+# The past-conversations block, filled below the opt-outs; every exit carries it.
+HISTORY=""
 if [ "${CS_NARRATIVE_PROMPT_DISABLE:-}" != "1" ] && [ "${CS_SCOPE_DISABLE:-}" != "1" ] \
     && command -v cs_is_lead >/dev/null 2>&1 && cs_is_lead; then
     NARRATIVE_LINE="If this turn produces a finding worth keeping (a decision and its reason, a measured fact, a failed approach, a preference the user states), append it to your own narrative before your final answer; routine work is not a finding."
@@ -544,7 +546,7 @@ $part"
 
 _digest_exit() {
     local _emitted=0
-    _emit_context "$DATE_NOTE" "$DIGEST" "$CLARIFY" "$NARRATIVE_LINE" "$SKIP_NOTE" || _emitted=$?
+    _emit_context "$DATE_NOTE" "$DIGEST" "$CLARIFY" "$NARRATIVE_LINE" "$HISTORY" "$SKIP_NOTE" || _emitted=$?
     # An emission that failed left the digest and the note unheard; the cursor
     # and the stamp wait for the next prompt to carry them.
     if [ "$_emitted" -eq 0 ]; then
@@ -603,49 +605,14 @@ SESSION_DIR="${CLAUDE_SESSION_DIR:-}"
 
 [ -n "$PROMPT" ] || _digest_exit
 
-# --- Classifier: positive iff a base-form work verb OR a source-file extension appears ---
-
-VERB_RE='\b(implement|add|fix|refactor|debug|edit|modify|rename|remove|delete|write|build|create|update|change|extract|inline|split|merge|migrate|port|wire|hook up|optimize)\b'
-EXT_RE='\.(ts|tsx|js|jsx|py|sh|bash|md|json|yaml|yml|toml|rs|go|swift|java|c|cpp|h|hpp)\b'
-
-# Prefer ripgrep, but fall back to grep -E so scope grounding still works on a
-# stock macOS/BSD box without ripgrep installed (rather than silently classifying
-# every prompt negative). Both accept the -q/-v/-i flags used below; the
-# classifier's inline (?i:) group becomes two grep passes in the fallback.
-_rg_rc=127
-if command -v rg >/dev/null 2>&1; then
-    # Verbs match case-insensitively via (?i:); extensions stay case-sensitive.
-    # Herestring, not a pipe: -q exits at the first match, which leaves the
-    # writer holding a closed fd, and `set -o pipefail` promotes that SIGPIPE
-    # (141) to the pipeline's status — read as "no match".
-    # A prompt bigger than the 64KB pipe buffer outlives the match, so pasted
-    # logs classified negative and got no grounding at all.
-    _rg_rc=0
-    rg -q "(?i:$VERB_RE)|$EXT_RE" <<< "$PROMPT" 2>/dev/null || _rg_rc=$?
-    # Only 1 is "no match". rg exits 2 on an error and 126/127 when it cannot
-    # be run (a failed fork under load); those take the grep arm below, for
-    # the classifier and the scan alike, rather than drop the scope block.
-    [ "$_rg_rc" -eq 1 ] && _digest_exit   # negative classification: silent pass-through
-fi
-if [ "$_rg_rc" -eq 0 ]; then
-    _scan() { rg "$@"; }
-else
-    _scan() { grep -E "$@"; }
-    if ! { grep -qiE "$VERB_RE" <<< "$PROMPT" 2>/dev/null \
-        || grep -qE "$EXT_RE" <<< "$PROMPT" 2>/dev/null; }; then
-        _digest_exit   # negative classification: silent pass-through
-    fi
-fi
-_trace classify
-
 # --- The hook's own deadline ---
 # Claude Code kills this hook where it stands when it overruns its registered
 # timeout, and everything built so far dies with it: the queue and mail
 # digests, the date note, the clarify guideline. The cheap front half takes
 # well under 300 ms on an idle machine and 1.7 s under a load of 25 (a full
 # test suite beside it); the scan stages below are what runs the rest of the
-# way into the kill. So the hook checks its own clock here, once, through the
-# same builtins the trace reads: past the budget it gives up the scope block,
+# way into the kill. So the hook checks its own clock once, after the
+# classifier, through the same builtins the trace reads: past the budget it gives up the scope block,
 # says so in one line, and still delivers the rest. CS_SCOPE_BUDGET_MS moves
 # the budget; anything that is not a number of at most seven digits is the
 # default, so a typo cannot silence grounding on every prompt, and a number
@@ -666,6 +633,79 @@ if [ -z "$_EPOCH_CLOCK" ] && [ "$_BUDGET_MS" -gt 0 ] && [ "$_BUDGET_MS" -le 1000
     _BUDGET_MS=1500
 fi
 _trace "budget=$_BUDGET_MS"
+
+# --- Past conversations (every prompt) ---
+
+# Lines from the session's earlier conversations that share the prompt's most
+# distinctive words, from the session-history skill's hook.sh (which picks the
+# words and runs the skill's search). Every prompt gets it, code work or not:
+# "what did we decide about X" is the question it answers. It spends at most
+# half of what is left of the budget, so the scope scan keeps the rest, and
+# gives up silently past it. The transcripts are the folder Claude Code names
+# in transcript_path; the index is the session's private one (the vault, when
+# encrypted), so a locked vault searches nothing. The search only reads the
+# index, never refreshes it (the Stop hook, stop-notices.sh, does), and each
+# of its steps over the index stops at the deadline. hook.sh leaves out the conversation asking, whose
+# own prompt would answer every search.
+# CS_HISTORY_PROMPT_DISABLE turns it off.
+_hist_hook="$(dirname "$0")/../skills/session-history/scripts/hook.sh"
+[ -f "$_hist_hook" ] || _hist_hook="$HOME/.claude/skills/session-history/scripts/hook.sh"
+_hist_transcripts=$(printf '%s' "$INPUT" | jq -r '.transcript_path // empty' 2>/dev/null) || _hist_transcripts=""
+case "$_hist_transcripts" in /*/*) _hist_transcripts=${_hist_transcripts%/*} ;; *) _hist_transcripts="" ;; esac
+if [ "${CS_HISTORY_PROMPT_DISABLE:-}" != "1" ] && [ -f "$_hist_hook" ] \
+    && [ -n "$_hist_transcripts" ] && [ -d "$_hist_transcripts" ] \
+    && [ -n "${CLAUDE_SESSION_META_DIR:-}" ] \
+    && _hist_index=$(cs_private_dir "$CLAUDE_SESSION_META_DIR") \
+    && _hist_index="$_hist_index/conversation-index" \
+    && [ -d "$_hist_index" ]; then
+    _now_ms
+    _hist_budget=$(( (_BUDGET_MS - (_MS - _T0)) / 2 ))
+    if [ "$_hist_budget" -gt 0 ]; then
+        HISTORY=$(bash "$_hist_hook" block --dirs "$_hist_transcripts" "$_hist_index" \
+            --budget-ms "$_hist_budget" <<< "$INPUT" 2>/dev/null) || HISTORY=""
+    fi
+fi
+_trace history
+
+# --- Classifier: positive iff a base-form work verb OR a source-file extension appears ---
+
+VERB_RE='\b(implement|add|fix|refactor|debug|edit|modify|rename|remove|delete|write|build|create|update|change|extract|inline|split|merge|migrate|port|wire|hook up|optimize)\b'
+EXT_RE='\.(ts|tsx|js|jsx|py|sh|bash|md|json|yaml|yml|toml|rs|go|swift|java|c|cpp|h|hpp)\b'
+
+# Prefer ripgrep, but fall back to grep -E so scope grounding still works on a
+# stock macOS/BSD box without ripgrep installed (rather than silently classifying
+# every prompt negative). Both accept the -q/-v/-i flags used below; the
+# classifier's inline (?i:) group becomes two grep passes in the fallback.
+_rg_rc=127
+if command -v rg >/dev/null 2>&1; then
+    # Verbs match case-insensitively via (?i:); extensions stay case-sensitive.
+    # Herestring, not a pipe: -q exits at the first match, which leaves the
+    # writer holding a closed fd, and `set -o pipefail` promotes that SIGPIPE
+    # (141) to the pipeline's status — read as "no match".
+    # A prompt bigger than the 64KB pipe buffer outlives the match, so pasted
+    # logs classified negative and got no grounding at all.
+    _rg_rc=0
+    # --no-config: the person's rg config (RIPGREP_CONFIG_PATH) could make the
+    # pattern literal (--fixed-strings) or cut the lines the scan reads
+    # (--max-columns), and change what the prompt classifies as.
+    rg --no-config -q "(?i:$VERB_RE)|$EXT_RE" <<< "$PROMPT" 2>/dev/null || _rg_rc=$?
+    # Only 1 is "no match". rg exits 2 on an error and 126/127 when it cannot
+    # be run (a failed fork under load); those take the grep arm below, for
+    # the classifier and the scan alike, rather than drop the scope block.
+    [ "$_rg_rc" -eq 1 ] && _digest_exit   # negative classification: silent pass-through
+fi
+if [ "$_rg_rc" -eq 0 ]; then
+    _scan() { rg --no-config "$@"; }
+else
+    _scan() { grep -E "$@"; }
+    if ! { grep -qiE "$VERB_RE" <<< "$PROMPT" 2>/dev/null \
+        || grep -qE "$EXT_RE" <<< "$PROMPT" 2>/dev/null; }; then
+        _digest_exit   # negative classification: silent pass-through
+    fi
+fi
+_trace classify
+
+# --- The deadline's check (the budget is parsed above) ---
 _now_ms
 _ELAPSED_MS=$(( _MS - _T0 ))
 if [ "$_ELAPSED_MS" -ge "$_BUDGET_MS" ]; then
@@ -817,6 +857,10 @@ fi
 if [ -n "$NARRATIVE_LINE" ]; then
     CAP=$(( CAP - ${#NARRATIVE_LINE} - 2 ))
 fi
+# The past-conversations block quotes the conversations, any bytes at all.
+if [ -n "$HISTORY" ]; then
+    CAP=$(( CAP - $(printf '%s' "$HISTORY" | wc -c | tr -d ' ') - 2 ))
+fi
 if [ "$(printf '%s' "$BLOCK" | wc -c | tr -d ' ')" -gt "$CAP" ]; then
     BLOCK=$(printf '%s' "$BLOCK" | head -c "$(( CAP - 100 ))")
     BLOCK="${BLOCK%$'\n'*}
@@ -828,7 +872,7 @@ fi
 # marker — nothing severed may read as a complete path, and anything appended
 # after the marker breaks that.
 _emitted=0
-_emit_context "$DATE_NOTE" "$DIGEST" "$CLARIFY" "$NARRATIVE_LINE" "$BLOCK" || _emitted=$?
+_emit_context "$DATE_NOTE" "$DIGEST" "$CLARIFY" "$NARRATIVE_LINE" "$HISTORY" "$BLOCK" || _emitted=$?
 if [ "$_emitted" -eq 0 ]; then
     _commit_digest "$DIGEST_DIR"
     _commit_date_stamp "${CLAUDE_SESSION_META_DIR:-}"

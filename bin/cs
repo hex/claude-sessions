@@ -79,6 +79,7 @@ CS_HOOKS=(
     tool-failure-logger.sh
     session-auto-approve.sh
     scope-prompt.sh
+    session-history-mirror.sh
 )
 
 # Files under hooks/ that the hooks source, or that cs points other tools at,
@@ -137,6 +138,7 @@ CS_SKILLS=(
     feature
     unattended
     write-as-me
+    session-history
 )
 
 # Skills retired or renamed in past versions but possibly still installed from
@@ -186,6 +188,8 @@ CS_SKILL_FILES=(
     write-as-me/scripts/build-corpus.sh
     write-as-me/scripts/corpus-check.sh
     finish/scripts/finish.sh
+    session-history/scripts/search.sh
+    session-history/scripts/hook.sh
 )
 
 # Mod directories under mods/ the installer keeps out: experimental, their
@@ -2923,6 +2927,8 @@ _CS_CONFIG_SPEC=(
     'CS_DATE_REMINDER_DISABLE|Prompts|Date reminder|flagoff|flag|-|off|now|applies at your next prompt|Tells Claude the new date when a conversation runs past midnight.'
     'CS_CLARIFY_DISABLE|Prompts|Clarifying questions|flagoff|flag|-|off|now|applies at your next prompt|Asks Claude to question an unclear request instead of guessing; a leading ~ skips one prompt.'
     'CS_NARRATIVE_PROMPT_DISABLE|Prompts|Narrative line|flagoff|flag|-|off|now|applies at your next prompt|Asks Claude, on each prompt, to note a finding in its narrative before it answers.'
+    'CS_HISTORY_PROMPT_DISABLE|Prompts|Past conversations|flagoff|flag|-|off|now|applies at your next prompt|Adds to each prompt the lines of earlier conversations in this session that share its rarest words.'
+    'CS_HISTORY_MIRROR_DISABLE|Prompts|Search mirror|flagoff|flag|-|off|now|applies at the next search of the notes|When Claude searches the session notes, runs the same search over earlier conversations and adds the hits.'
     'CS_CTX_WARN_CTX|Rotation|Context warning %|text|num|-|40|now|applies when the next turn ends|Context use at which Claude tells you, once, that the conversation is filling up.'
     'CS_ROTATE_BUTTON_CTX|Rotation|Rotate button from %|text|num|-|the warn %|now|applies by your next prompt|Context use from which the rotate key, Ctrl+X 1, shows under the prompt or on the band above it.'
     'CS_ROTATE_NUDGE_CTX|Rotation|Rotation nudge %|text|num|-|60|now|applies when the next turn ends|Context use at which Claude suggests, once, writing a handoff and going on after /clear.'
@@ -8587,6 +8593,7 @@ Narratives are per-actor (narrative.<actor>.md) so co-developers never conflict.
 Append only to your own; on resume read your own in full, and a teammate narrative only
 from the line the resume digest names for it (nothing, when it names none). Older sections
 sit under .cs/narrative-archive/<actor>/ — grep on demand, never preload.
+For a fact only an earlier conversation holds, search the conversations with the session-history skill.
 
 ## Documentation Discipline
 
@@ -9506,7 +9513,7 @@ _refuse_worktree_of_encrypted_base() {  # base_name, base_dir
 CS_PRIVATE_LOCAL_FILES="session.log scope-prompt.trace memory-index.snapshot memory-archive.snapshot mail
     queue queue.tmp queue.state queue.mode queue.done queue.current queue.accepted queue.failed queue.migrating
     notifications.jsonl notifications.seen failures rewrite.trace pending-handoff
-    finish-progress.json"
+    finish-progress.json conversation-index"
 
 # Once .cs/private holds a session's cs content files, a copy still in
 # .cs/local is plaintext the vault was meant to hold: an unmigrated log, or one
@@ -9806,16 +9813,35 @@ migrate_narrative_resume_wording() {  # session_dir, [actor_slug]
     # Either grep alternative can match a line that a CRLF checkout split
     # from its neighbour with a trailing \r, so the gate itself does not need
     # \r-tolerance — only the awk's line-for-line comparisons do.
-    if [ -f "$f" ] && grep -qE "read all narrative\.\*\.md on resume to restore your|^Note: narratives are per-actor \(narrative\.<actor>\.md\) so co-developers never|on resume read the live narrative\.\*\.md \(rotation keeps|lab notebooks \(yours \+ teammates'\)" "$f"; then
+    # The current paragraph from before it named the session-history skill
+    # gains that line after its archive line; a paragraph that has it is left
+    # alone, so a second open writes nothing.
+    if [ -f "$f" ] && { grep -qE "read all narrative\.\*\.md on resume to restore your|^Note: narratives are per-actor \(narrative\.<actor>\.md\) so co-developers never|on resume read the live narrative\.\*\.md \(rotation keeps|lab notebooks \(yours \+ teammates'\)" "$f" \
+        || { grep -qF "sit under .cs/narrative-archive/<actor>/ — grep on demand, never preload." "$f" \
+            && ! grep -qF "For a fact only an earlier conversation holds, search the conversations with the session-history skill." "$f"; }; }; then
         cs_write_atomic "$f" awk '
             function strip(s) { sub(/\r$/, "", s); return s }
             function protocol_para() {
                 print "Append only to your own; on resume read your own in full, and a teammate narrative only"
                 print "from the line the resume digest names for it (nothing, when it names none). Older sections"
                 print "sit under .cs/narrative-archive/<actor>/ — grep on demand, never preload."
+                print POINTER
+            }
+            BEGIN {
+                POINTER = "For a fact only an earlier conversation holds, search the conversations with the session-history skill."
             }
             {
                 cur = strip($0)
+            }
+            cur == "sit under .cs/narrative-archive/<actor>/ — grep on demand, never preload." {
+                print
+                if ((getline nextline) > 0) {
+                    if (strip(nextline) != POINTER) print POINTER ($0 ~ /\r$/ ? "\r" : "")
+                    print nextline
+                } else {
+                    print POINTER ($0 ~ /\r$/ ? "\r" : "")
+                }
+                next
             }
             cur == "Append only to your own; read all narrative.*.md on resume to restore your" {
                 line1 = $0
@@ -13595,6 +13621,30 @@ run_conversations() {
         esac
     done
 }
+
+# cs -session-history-dirs (hidden: asked by skills/session-history/scripts/search.sh):
+# where this session's conversations are and where their text index is kept,
+# as "transcripts: <dir>" and "index: <dir>". The transcripts are Claude Code's
+# folder for the session (_claude_project_dir, which follows an encrypted
+# session's .cs/claude-config). The index holds the conversations' own words,
+# so it sits with cs's content files (cs_private_dir): in the vault behind
+# .cs/private in an encrypted session, in .cs/local otherwise. Created here,
+# through cs_mkdir_inside, so the script writes only into a folder cs made.
+run_session_history_dirs() {
+    [ $# -eq 0 ] || error "Usage: cs -session-history-dirs"
+    local dir="${CLAUDE_SESSION_DIR:-}" private index
+    [ -n "$dir" ] || dir="${CLAUDE_SESSION_META_DIR:-}"
+    dir=${dir%/.cs}
+    if [ -z "$dir" ] || [ ! -d "$dir/.cs" ]; then
+        error "cs -session-history-dirs must be run inside a cs session"
+    fi
+    _vet_current_session
+    private=$(cs_private_dir "$dir/.cs") \
+        || error "the session's vault is locked (.cs/private $(cs_private_state "$dir/.cs")); mount it, then search again"
+    index="$private/conversation-index"
+    cs_mkdir_inside "$index" || error "could not create $index"
+    printf 'transcripts: %s\nindex: %s\n' "$(_claude_project_dir "$dir")" "$index"
+}
 _queue_set_state() {  # atomic single-word write; "" removes the file
     local qdir="$1" val="$2"
     cs_mkdir_inside "$qdir"
@@ -15462,6 +15512,18 @@ _doctor_check_tui_build() {
     fi
 }
 
+# The session-history skill's search, the past-conversations block and the
+# search mirror all run ripgrep; installed without it, they do nothing, and
+# the hooks say so to no one. Reported only when the skill is installed.
+_doctor_check_session_history() {
+    [ -f "${CS_SKILLS_DIR:-$HOME/.claude/skills}/session-history/scripts/search.sh" ] || return 0
+    if command -v rg >/dev/null 2>&1; then
+        _doctor_ok "Session history: ripgrep (rg) found"
+    else
+        _doctor_warn "Session history: ripgrep (rg) is not on PATH, so the session-history search, the past-conversations block and the search mirror do nothing (install ripgrep)"
+    fi
+}
+
 # iTerm2 awareness, reported only when running inside iTerm2: the tab title
 # ships via native escapes regardless; the attention dock bounce needs the
 # it2 utilities from iTerm2 shell integration (~/.iterm2, not on PATH).
@@ -16125,6 +16187,8 @@ _doctor_check_hook_authority() {
     _doctor_authority_row "date reminder" "scope-prompt"       'CS_DATE_REMINDER_DISABLE=1'     "${CS_DATE_REMINDER_DISABLE:-}" CS_DATE_REMINDER_DISABLE
     _doctor_authority_row "objective"     "scope-prompt"       'CS_OBJECTIVE_CAPTURE_DISABLE=1' "${CS_OBJECTIVE_CAPTURE_DISABLE:-}" CS_OBJECTIVE_CAPTURE_DISABLE
     _doctor_authority_row "narrative line" "scope-prompt"      'CS_NARRATIVE_PROMPT_DISABLE=1'  "${CS_NARRATIVE_PROMPT_DISABLE:-}" CS_NARRATIVE_PROMPT_DISABLE
+    _doctor_authority_row "past conversations" "scope-prompt"  'CS_HISTORY_PROMPT_DISABLE=1'    "${CS_HISTORY_PROMPT_DISABLE:-}" CS_HISTORY_PROMPT_DISABLE
+    _doctor_authority_row "search mirror" "session-history-mirror" 'CS_HISTORY_MIRROR_DISABLE=1' "${CS_HISTORY_MIRROR_DISABLE:-}" CS_HISTORY_MIRROR_DISABLE
     _doctor_authority_row "rewrite"       "prompt-rewriter"    'CS_REWRITE_DISABLE=1'           "${CS_REWRITE_DISABLE:-}" CS_REWRITE_DISABLE
     _doctor_authority_row "narrative"     "stop-notices"       '.cs/local/disabled'             ""
     _doctor_authority_row "council nudge" "stop-notices"       '.cs/local/disabled or uninstall the plugin' ""
@@ -16486,6 +16550,7 @@ run_doctor() {
     _doctor_check_subagent_statusline
     _doctor_check_rotate_wrap_keys
     _doctor_check_iterm2
+    _doctor_check_session_history
     _doctor_check_spawn
     _doctor_check_retire_asides
     _doctor_check_landing_asides
@@ -22047,6 +22112,11 @@ main() {
             shift
             _vet_current_session
             run_archive_tasks "$@"
+            return 0
+            ;;
+        -session-history-dirs) # hidden: asked by the session-history skill's search script, not typed by a user
+            shift
+            run_session_history_dirs "$@"
             return 0
             ;;
         -queue)

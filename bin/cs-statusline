@@ -35,6 +35,8 @@ _CS_CONFIG_SPEC=(
     'CS_DATE_REMINDER_DISABLE|Prompts|Date reminder|flagoff|flag|-|off|now|applies at your next prompt|Tells Claude the new date when a conversation runs past midnight.'
     'CS_CLARIFY_DISABLE|Prompts|Clarifying questions|flagoff|flag|-|off|now|applies at your next prompt|Asks Claude to question an unclear request instead of guessing; a leading ~ skips one prompt.'
     'CS_NARRATIVE_PROMPT_DISABLE|Prompts|Narrative line|flagoff|flag|-|off|now|applies at your next prompt|Asks Claude, on each prompt, to note a finding in its narrative before it answers.'
+    'CS_HISTORY_PROMPT_DISABLE|Prompts|Past conversations|flagoff|flag|-|off|now|applies at your next prompt|Adds to each prompt the lines of earlier conversations in this session that share its rarest words.'
+    'CS_HISTORY_MIRROR_DISABLE|Prompts|Search mirror|flagoff|flag|-|off|now|applies at the next search of the notes|When Claude searches the session notes, runs the same search over earlier conversations and adds the hits.'
     'CS_CTX_WARN_CTX|Rotation|Context warning %|text|num|-|40|now|applies when the next turn ends|Context use at which Claude tells you, once, that the conversation is filling up.'
     'CS_ROTATE_BUTTON_CTX|Rotation|Rotate button from %|text|num|-|the warn %|now|applies by your next prompt|Context use from which the rotate key, Ctrl+X 1, shows under the prompt or on the band above it.'
     'CS_ROTATE_NUDGE_CTX|Rotation|Rotation nudge %|text|num|-|60|now|applies when the next turn ends|Context use at which Claude suggests, once, writing a handoff and going on after /clear.'

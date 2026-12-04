@@ -286,7 +286,7 @@ _refuse_worktree_of_encrypted_base() {  # base_name, base_dir
 CS_PRIVATE_LOCAL_FILES="session.log scope-prompt.trace memory-index.snapshot memory-archive.snapshot mail
     queue queue.tmp queue.state queue.mode queue.done queue.current queue.accepted queue.failed queue.migrating
     notifications.jsonl notifications.seen failures rewrite.trace pending-handoff
-    finish-progress.json"
+    finish-progress.json conversation-index"
 
 # Once .cs/private holds a session's cs content files, a copy still in
 # .cs/local is plaintext the vault was meant to hold: an unmigrated log, or one
@@ -586,16 +586,35 @@ migrate_narrative_resume_wording() {  # session_dir, [actor_slug]
     # Either grep alternative can match a line that a CRLF checkout split
     # from its neighbour with a trailing \r, so the gate itself does not need
     # \r-tolerance — only the awk's line-for-line comparisons do.
-    if [ -f "$f" ] && grep -qE "read all narrative\.\*\.md on resume to restore your|^Note: narratives are per-actor \(narrative\.<actor>\.md\) so co-developers never|on resume read the live narrative\.\*\.md \(rotation keeps|lab notebooks \(yours \+ teammates'\)" "$f"; then
+    # The current paragraph from before it named the session-history skill
+    # gains that line after its archive line; a paragraph that has it is left
+    # alone, so a second open writes nothing.
+    if [ -f "$f" ] && { grep -qE "read all narrative\.\*\.md on resume to restore your|^Note: narratives are per-actor \(narrative\.<actor>\.md\) so co-developers never|on resume read the live narrative\.\*\.md \(rotation keeps|lab notebooks \(yours \+ teammates'\)" "$f" \
+        || { grep -qF "sit under .cs/narrative-archive/<actor>/ — grep on demand, never preload." "$f" \
+            && ! grep -qF "For a fact only an earlier conversation holds, search the conversations with the session-history skill." "$f"; }; }; then
         cs_write_atomic "$f" awk '
             function strip(s) { sub(/\r$/, "", s); return s }
             function protocol_para() {
                 print "Append only to your own; on resume read your own in full, and a teammate narrative only"
                 print "from the line the resume digest names for it (nothing, when it names none). Older sections"
                 print "sit under .cs/narrative-archive/<actor>/ — grep on demand, never preload."
+                print POINTER
+            }
+            BEGIN {
+                POINTER = "For a fact only an earlier conversation holds, search the conversations with the session-history skill."
             }
             {
                 cur = strip($0)
+            }
+            cur == "sit under .cs/narrative-archive/<actor>/ — grep on demand, never preload." {
+                print
+                if ((getline nextline) > 0) {
+                    if (strip(nextline) != POINTER) print POINTER ($0 ~ /\r$/ ? "\r" : "")
+                    print nextline
+                } else {
+                    print POINTER ($0 ~ /\r$/ ? "\r" : "")
+                }
+                next
             }
             cur == "Append only to your own; read all narrative.*.md on resume to restore your" {
                 line1 = $0

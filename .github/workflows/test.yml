@@ -53,16 +53,17 @@ jobs:
 
       # age backs cs-secrets sync and jq is a cs requirement. expect answers
       # the questions an open or an install asks only on a terminal, which
-      # the tests of an open by hand need; macOS ships it. All three are
+      # the tests of an open by hand need; macOS ships it. ripgrep runs the
+      # session-history skill's search and the hooks that use it. All four are
       # named in CS_TEST_REQUIRE_TOOLS below, so a test that needs one fails
       # on a runner without it instead of skipping and judging nothing.
-      - name: Install jq, age and expect (Linux)
+      - name: Install jq, age, expect and ripgrep (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y jq age expect
+        run: sudo apt-get update && sudo apt-get install -y jq age expect ripgrep
 
-      - name: Install jq and age (macOS)
+      - name: Install jq, age and ripgrep (macOS)
         if: runner.os == 'macOS'
-        run: brew install jq age
+        run: brew install jq age ripgrep
 
       # The mod suites (test_mod_rotate, test_mod_update, test_mods_layout) run
       # their unit tests under bun, which CS_TEST_REQUIRE_TOOLS below declares,
@@ -85,7 +86,7 @@ jobs:
       - name: Run bash test suites
         env:
           CS_TEST_SHARD: ${{ matrix.shard }}/2
-          CS_TEST_REQUIRE_TOOLS: age age-keygen jq bun expect
+          CS_TEST_REQUIRE_TOOLS: age age-keygen jq bun expect rg
         run: bash tests/run_all.sh
 
   build-sync:

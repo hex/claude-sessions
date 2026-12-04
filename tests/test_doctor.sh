@@ -2279,6 +2279,34 @@ test_doctor_does_not_call_a_valid_settings_file_invalid_without_jq() {
 
 run_test test_doctor_does_not_call_a_valid_settings_file_invalid_without_jq
 
+# The session-history skill and the two hooks that run it need ripgrep, and
+# fail silent without it, so doctor names it when the skill is installed.
+test_doctor_names_rg_for_the_session_history_skill() {
+    local skills="$TEST_TMPDIR/skills" output warn
+    warn="Session history: ripgrep (rg) is not on PATH, so the session-history search, the past-conversations block and the search mirror do nothing (install ripgrep)"
+    output=$(CS_SKILLS_DIR="$skills" "$CS_BIN" -doctor 2>&1) || true
+    assert_output_not_contains "$output" "Session history:" "no row without the skill" || return 1
+    mkdir -p "$skills/session-history/scripts"
+    : > "$skills/session-history/scripts/search.sh"
+    local d="$TEST_TMPDIR/norg" rc=0
+    mkdir -p "$d"
+    _stub_tools "$d" bash sh git grep sed awk cut tr head tail wc sort uniq basename \
+                dirname date mkdir rm cat ls find stat printf id kill jq || rc=$?
+    [ "$rc" = "2" ] && return 77
+    [ "$rc" = "0" ] || { echo "  FAIL: could not build an rg-free PATH"; return 1; }
+    hash -r 2>/dev/null || true
+    if PATH="$d" command -v rg >/dev/null 2>&1; then
+        echo "  FAIL: rg is still resolvable on that PATH"; return 1
+    fi
+    output=$(PATH="$d" CS_SKILLS_DIR="$skills" "$CS_BIN" -doctor 2>&1) || true
+    assert_eq 1 "$(grep -cF "$warn" <<< "$output")" "the skill without rg is named" || return 1
+    if command -v rg >/dev/null 2>&1; then
+        output=$(CS_SKILLS_DIR="$skills" "$CS_BIN" -doctor 2>&1) || true
+        assert_output_contains "$output" "Session history: ripgrep (rg) found" "with rg, a quiet row" || return 1
+    fi
+}
+run_test test_doctor_names_rg_for_the_session_history_skill
+
 
 # Hooks install silently and can change what the model sees; a terminal title
 # needs opt-in but a context injection does not. The authority section makes
@@ -2292,6 +2320,8 @@ test_doctor_lists_every_context_injecting_hook_with_its_switch() {
     assert_output_contains "$output" "CS_CLARIFY_DISABLE" "Should name the clarify off-switch" || return 1
     assert_output_contains "$output" "CS_DATE_REMINDER_DISABLE" "Should name the date reminder off-switch" || return 1
     assert_output_contains "$output" "CS_REWRITE_DISABLE" "Should name the rewriter off-switch" || return 1
+    assert_output_contains "$output" "CS_HISTORY_PROMPT_DISABLE" "Should name the past-conversations off-switch" || return 1
+    assert_output_contains "$output" "CS_HISTORY_MIRROR_DISABLE" "Should name the search mirror's off-switch" || return 1
     assert_output_contains "$output" ".cs/local/disabled" "Should name the hooks' off-switch" || return 1
     # The four turn-end notices ride stop-notices.sh; each row names it.
     local label row hook

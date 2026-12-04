@@ -195,6 +195,16 @@ export CS_CLARIFY_DISABLE="1"
 # before its final answer (see hooks.md). CS_SCOPE_DISABLE silences it too.
 export CS_NARRATIVE_PROMPT_DISABLE="1"
 
+# Opt a session out of past conversations: the lines from the session's earlier
+# conversations that scope-prompt adds when they share the prompt's words (see
+# hooks.md). CS_SCOPE_DISABLE silences them too.
+export CS_HISTORY_PROMPT_DISABLE="1"
+
+# Opt a session out of the search mirror: the hits from the session's earlier
+# conversations that session-history-mirror.sh adds when Claude searches the
+# session's notes with Grep, rg or grep (see hooks.md).
+export CS_HISTORY_MIRROR_DISABLE="1"
+
 # Opt a session out of prompt rewriting (ctrl+g in the composer; see hooks.md).
 # Separate from CS_CLARIFY_DISABLE: the questions and the rewriter are
 # independent. When set, cs leaves your $EDITOR alone entirely.
@@ -522,6 +532,8 @@ stays with its session.
 | `CS_DATE_REMINDER_DISABLE` | `1` (on) or `0` (off) | off | at your next prompt |
 | `CS_CLARIFY_DISABLE` | `1` (on) or `0` (off) | off | at your next prompt |
 | `CS_NARRATIVE_PROMPT_DISABLE` | `1` (on) or `0` (off) | off | at your next prompt |
+| `CS_HISTORY_PROMPT_DISABLE` | `1` (on) or `0` (off) | off | at your next prompt |
+| `CS_HISTORY_MIRROR_DISABLE` | `1` (on) or `0` (off) | off | at the next search of the notes |
 | `CS_CTX_WARN_CTX` | a whole number of 1 to 3 digits | 40 | when the next turn ends |
 | `CS_ROTATE_NUDGE_CTX` | a whole number of 1 to 3 digits | 60 | when the next turn ends |
 | `CS_QUEUE_MAX_FAILURES` | a whole number of 1 to 3 digits | 5 | when the next turn ends |
