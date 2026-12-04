@@ -12818,8 +12818,8 @@ UNATTENDED_GOAL_ITEM='Work the goal in .cs/brief.md until every item under its #
 # Refuse to take an unattended seed for session <name> that this open could
 # not guard, before anything is written: the guard or the policy not
 # deployed, a guard that is not executable, an encrypted session, a run
-# already recorded for the name, or a ## Sandbox item or an ## Allowed
-# commands pattern in the seed's brief (from the line after <mark> in
+# already recorded for the name, or a ## Sandbox item, an ## Allowed
+# commands pattern or a ## Delivery in the seed's brief (from the line after <mark> in
 # <claim>) that cs -spawn --unattended would refuse. The seed stays staged as <seed>, so the remedy for a bad item is
 # to remove it and spawn again.
 _unattended_launch_precheck() {  # name, session_dir, claim, mark, seed
@@ -12859,6 +12859,12 @@ EOF
     done <<EOF
 $items
 EOF
+    why=$(_unattended_delivery_refusal "the seed's brief" \
+        "$(tail -n +"$(($4 + 1))" "$3" | cs_brief_section /dev/stdin Goal)" \
+        "$(tail -n +"$(($4 + 1))" "$3" | cs_brief_items /dev/stdin Tasks)" \
+        "$(tail -n +"$(($4 + 1))" "$3" | cs_brief_items /dev/stdin Delivery)") \
+        || error "$1: could not read ## Delivery from the spawn seed's brief (seed kept; re-open the session to retry)"
+    [ -z "$why" ] || error "$why $fixed"
 }
 
 # The session whose unattended seed this open takes in the spawn's own
