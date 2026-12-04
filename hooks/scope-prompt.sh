@@ -685,14 +685,17 @@ if command -v rg >/dev/null 2>&1; then
     # A prompt bigger than the 64KB pipe buffer outlives the match, so pasted
     # logs classified negative and got no grounding at all.
     _rg_rc=0
-    rg -q "(?i:$VERB_RE)|$EXT_RE" <<< "$PROMPT" 2>/dev/null || _rg_rc=$?
+    # --no-config: the person's rg config (RIPGREP_CONFIG_PATH) could make the
+    # pattern literal (--fixed-strings) or cut the lines the scan reads
+    # (--max-columns), and change what the prompt classifies as.
+    rg --no-config -q "(?i:$VERB_RE)|$EXT_RE" <<< "$PROMPT" 2>/dev/null || _rg_rc=$?
     # Only 1 is "no match". rg exits 2 on an error and 126/127 when it cannot
     # be run (a failed fork under load); those take the grep arm below, for
     # the classifier and the scan alike, rather than drop the scope block.
     [ "$_rg_rc" -eq 1 ] && _digest_exit   # negative classification: silent pass-through
 fi
 if [ "$_rg_rc" -eq 0 ]; then
-    _scan() { rg "$@"; }
+    _scan() { rg --no-config "$@"; }
 else
     _scan() { grep -E "$@"; }
     if ! { grep -qiE "$VERB_RE" <<< "$PROMPT" 2>/dev/null \

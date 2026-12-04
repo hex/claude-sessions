@@ -17,6 +17,7 @@ All notable changes to cs are documented here. Release notes are also available 
 - With filter chat on, a message that starts with `/` but names no command Claude Code runs, such as `/tmp is full of logs`, draws as plain text in your colour. Before, its first word was in your colour and the rest dim.
 
 ### Fixes
+- The scope hook reads your prompt and your files with ripgrep's own defaults. A ripgrep config file (`RIPGREP_CONFIG_PATH`) with `--fixed-strings` made every prompt look like no code work, so none got a scope block, and `--max-columns` left the scan with no file names.
 - With filter chat on, a message over 10000 characters, such as a big paste, keeps Claude Code's drawing: its first and last 2500 characters around a rule saying what it hid. Before, it drew whole.
 
 ## 2026.12.2

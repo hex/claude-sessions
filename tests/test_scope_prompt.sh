@@ -189,6 +189,22 @@ test_scan_surfaces_relevant_file() {
     grep -q "src/api.ts" <<< "$ac" || { echo "  FAIL: scan should surface src/api.ts"; return 1; }
 }
 
+# An rg config file the person keeps (RIPGREP_CONFIG_PATH) changes neither
+# the classifier nor the scan: --fixed-strings would read the classifier's
+# pattern as literal text (no prompt would fire), and --max-columns would
+# turn the scan's token lines into rg's omitted-line note.
+test_an_rg_config_file_changes_no_classification_or_scan() {
+    require_tool rg || return $?
+    seed_repo "src/api.ts" "src/unrelated.ts"
+    local cfg out
+    for cfg in '--fixed-strings' '--max-columns=3'; do
+        printf '%s\n' "$cfg" > "$TEST_TMPDIR/rgrc"
+        out=$(RIPGREP_CONFIG_PATH="$TEST_TMPDIR/rgrc" run_hook "implement a retry wrapper around the fetch call in src/api.ts so failed requests back off exponentially")
+        grep -q "src/api.ts" <<< "$(additional_context "$out")" \
+            || { echo "  FAIL: with an rg config of $cfg the scan should surface src/api.ts"; return 1; }
+    done
+}
+
 test_scan_includes_recent_commits() {
     seed_repo "src/api.ts"
     printf '// tweak\n' >> "$CLAUDE_SESSION_DIR/src/api.ts"
@@ -1014,6 +1030,7 @@ run_test test_classifier_silent_passthrough
 run_test test_classifier_borderline_fires_as_documented
 run_test test_scope_block_frames_matches_as_non_authoritative
 run_test test_scan_surfaces_relevant_file
+run_test test_an_rg_config_file_changes_no_classification_or_scan
 run_test test_scan_includes_recent_commits
 run_test test_scan_excludes_build_and_meta_dirs
 run_test test_scan_over_match_lone_dot_defused
