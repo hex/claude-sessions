@@ -35,6 +35,10 @@
 #   ## Sandbox            one list item per host the run's shell may reach
 #                         (example.com, *.example.com) or folder outside the
 #                         worktree it may write (/path, ~/path).
+#   ## Delivery           one list item per item of the run, <id>: <mode>:
+#                         the goal by the id goal, each ## Tasks item by the
+#                         text before its first colon; the mode is branch,
+#                         analysis or options (_unattended_delivery_refusal).
 
 # The run's own directory, run/, for session <name>.
 _unattended_run_dir() {  # name
@@ -682,8 +686,85 @@ EOF
     done <<EOF
 $items
 EOF
+    why=$(_unattended_delivery_refusal "$brief" "$(cs_brief_section "$brief" Goal)" \
+        "$(cs_brief_items "$brief" Tasks)" "$(cs_brief_items "$brief" Delivery)") \
+        || error "cs -spawn --unattended: could not read the ## Delivery of $brief"
+    [ -z "$why" ] || error "cs -spawn --unattended: $why"
     task_count=$(cs_brief_items "$brief" Tasks | awk 'END { print NR }')
-    _CS_UNATTENDED_SUMMARY="$name: an unattended run with $task_count base task(s), $allowed allowed command pattern(s), $hosts sandbox host(s) and $folders sandbox folder(s)"
+    _CS_UNATTENDED_SUMMARY="$name: an unattended run with $task_count base task(s), $allowed allowed command pattern(s), $hosts sandbox host(s) and $folders sandbox folder(s); delivery: $(cs_brief_items "$brief" Delivery | _unattended_delivery_counts)"
+}
+
+# Why the ## Delivery items of the brief at <where> do not give the run one
+# delivery mode for each of its items, as the end of a refusal; nothing when
+# they do. Each item is <id>: <mode>, blanks around either dropped. The ids are
+# goal and the id of each ## Tasks item, the text before its first colon, as
+# facts.md names the task. The modes are branch (the work committed to the
+# run's branch), analysis and options (a page under notes/deliver/<id>.md,
+# which is why an id holds no /). The task the goal is, which the skill names
+# in ## Goal with "Task <id> under the Tasks section is this goal", takes the
+# goal's mode, as its commits carry the goal's trailer.
+_unattended_delivery_refusal() {  # where, ## Goal section, ## Tasks items, ## Delivery items
+    CS_WHERE="$1" CS_GOAL="$2" CS_TASKS="$3" CS_DELIVERY="$4" LC_ALL=C awk '
+        function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
+        function refuse(why) { print why; refused = 1 }
+        BEGIN {
+            where = ENVIRON["CS_WHERE"]
+            n = split(ENVIRON["CS_TASKS"], t, "\n")
+            for (i = 1; i <= n; i++) {
+                if (t[i] == "") continue
+                c = index(t[i], ":")
+                id = trim(c ? substr(t[i], 1, c - 1) : t[i])
+                if (!(id in task)) { task[id] = 1; ids[++k] = id }
+            }
+            n = split(ENVIRON["CS_DELIVERY"], d, "\n")
+            items = 0
+            for (i = 1; i <= n && !refused; i++) {
+                if (d[i] == "") continue
+                items++
+                c = index(d[i], ":")
+                id = trim(substr(d[i], 1, c - 1))
+                if (!c || id == "") { refuse("the ## Delivery item \047" d[i] "\047 in " where " is not <id>: <mode>"); break }
+                m = trim(substr(d[i], c + 1))
+                if (m != "branch" && m != "analysis" && m != "options") {
+                    refuse("the ## Delivery item \047" d[i] "\047 in " where " names no delivery mode; the modes are branch, analysis and options"); break
+                }
+                if (id == "" || index(id, "/")) {
+                    refuse("the ## Delivery item \047" d[i] "\047 in " where " names " id ", and an id holds no /, as it names a file under notes/deliver/"); break
+                }
+                if (id != "goal" && !(id in task)) {
+                    refuse("the ## Delivery item \047" d[i] "\047 in " where " names " id ", which no ## Tasks item holds before its colon"); break
+                }
+                if (id in mode) { refuse("the ## Delivery of " where " gives " id " a mode twice"); break }
+                mode[id] = m
+            }
+            if (refused) exit
+            if (!items) {
+                refuse(where " has no item under ## Delivery; give the goal and each ## Tasks id one delivery mode, branch, analysis or options, as - goal: branch")
+                exit
+            }
+            if (!("goal" in mode)) { refuse("the ## Delivery of " where " gives no mode to the goal"); exit }
+            for (i = 1; i <= k; i++)
+                if (!(ids[i] in mode)) { refuse("the ## Delivery of " where " gives no mode to " ids[i]); exit }
+            if (match(ENVIRON["CS_GOAL"], /Task [^ ]+ under the Tasks section is this goal/)) {
+                own = substr(ENVIRON["CS_GOAL"], RSTART + 5, RLENGTH - 5)
+                sub(/ under the Tasks section is this goal$/, "", own)
+                if ((own in mode) && mode[own] != mode["goal"])
+                    refuse("the ## Delivery of " where " gives " own ", the task the goal is, the mode " mode[own] ", where the goal\047s is " mode["goal"])
+            }
+        }'
+}
+
+# How the ## Delivery items on stdin, which _unattended_delivery_refusal
+# accepted, deliver the run: the goal's mode, then how many tasks take each.
+_unattended_delivery_counts() {
+    LC_ALL=C awk '
+        function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
+        {
+            c = index($0, ":")
+            id = trim(substr($0, 1, c - 1)); m = trim(substr($0, c + 1))
+            if (id == "goal") goal = m; else n[m]++
+        }
+        END { printf "the goal as %s, and the tasks as %d branch, %d analysis and %d options\n", goal, n["branch"], n["analysis"], n["options"] }'
 }
 
 # Whether a seed is an unattended run's: its flag line sits among the lines
