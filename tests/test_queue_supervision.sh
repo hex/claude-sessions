@@ -3887,6 +3887,32 @@ test_run_facts_say_how_each_item_was_delivered() {
     assert_eq "Commits with no Task trailer: 1." "$(_un_facts_section Branch | grep '^Commits with no Task trailer')" "no ## Delivery: the commit is untagged" || return 1
 }
 
+# facts.md points at the judgment calls the run made on its own: how many
+# entries notes/decisions.md holds, each a heading ## D<n>, and where, or that
+# it holds none. The model writes notes/, so cs counts and copies nothing
+# through a link.
+test_run_facts_count_the_open_decisions() {
+    local notes case
+    for case in none two link; do
+        _un_session "od-$case"
+        notes="$CLAUDE_SESSION_META_DIR/local/unattended/notes"
+        _un_start "the goal" || return 1
+        case "$case" in
+            two) printf '%s\n' '# Decisions' '' '## D1 [goal] Which file says hello?' '- Choice: README.md' '## Dates' '' '## D2 [goal] Hello or hi?' '- Choice: hello' > "$notes/decisions.md" ;;
+            link) printf '## D1 [goal] elsewhere\n' > "$TEST_TMPDIR/decisions.md"
+                  ln -s "$TEST_TMPDIR/decisions.md" "$notes/decisions.md" ;;
+        esac
+        _un_five_hour 90
+        _un_stop "DELTA" > /dev/null || return 1
+        assert_eq "parked" "$(cat "$(_un_run)/state")" "fixture $case: the run is parked" || return 1
+        case "$case" in
+            none) assert_eq "- none recorded" "$(_un_facts_section "Open decisions")" "no decisions.md" || return 1 ;;
+            two) assert_eq "- 2 in $notes/decisions.md" "$(_un_facts_section "Open decisions")" "two entries" || return 1 ;;
+            link) assert_eq "- $notes/decisions.md is a link, which cs did not follow" "$(_un_facts_section "Open decisions")" "a link is not read" || return 1 ;;
+        esac
+    done
+}
+
 # The mail asks nothing of the base's task list when the brief took no task,
 # and facts.md then lists none. When cs could not write facts.md, the mail
 # says so in place of its path and asks the base to leave the tasks pending,
@@ -4912,6 +4938,7 @@ run_test test_run_end_mail_goes_past_an_earlier_runs_copy
 run_test test_run_end_lists_each_base_task_and_the_mail_says_what_to_mark
 run_test test_run_hands_each_item_out_with_its_delivery
 run_test test_run_facts_say_how_each_item_was_delivered
+run_test test_run_facts_count_the_open_decisions
 run_test test_run_end_mail_asks_no_reconcile_without_tasks_or_facts
 run_test test_run_end_recorded_on_a_running_run_is_finished_by_the_next_stop
 run_test test_run_end_cut_off_once_logged_is_logged_once
