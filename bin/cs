@@ -8520,9 +8520,9 @@ security software may log. In order of preference:
    `API_KEY="$(cs -secrets get API_KEY)" some-command`; off the command line,
    though security software may record the environment too.
 
-Only a tool that takes the value no other way gets it as an argument, and then
-it is visible for as long as the tool runs. Never print or echo a retrieved
-value, or write it to a file (that includes `cs -secrets export` output).
+Only a tool that takes the value no other way gets it as an argument, visible
+for as long as the tool runs. Never print or echo a retrieved value, or write
+it to a file (that includes `cs -secrets export` output).
 `cs -secrets --help` lists the rest of the verbs.
 
 **When you find a credential already in the workspace**, invoke the
