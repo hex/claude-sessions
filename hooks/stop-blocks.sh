@@ -2192,6 +2192,29 @@ _run_commits_tagged() {  # trailers, id
         END { print c + 0 }'
 }
 
+# The judgment calls the run made on its own, for facts.md: how many entries
+# notes/decisions.md holds, each a heading ## D<n>, and where. cs counts and
+# copies none of their text, and reads no decisions.md through a link or a
+# folder that leads out of the session, as the model writes notes/.
+_run_open_decisions() {
+    local f="$RUN_NOTES/decisions.md" n
+    if [ -L "$f" ]; then
+        printf -- '- %s is a link, which cs did not follow\n' "$f"
+    elif _run_leads_out "$f"; then
+        printf -- '- %s leads out of the session, so cs did not look\n' "$RUN_NOTES"
+    elif [ ! -f "$f" ]; then
+        printf -- '- none recorded\n'
+    elif n=$(LC_ALL=C awk '/^## D[0-9]/ { n++ } END { print n + 0 }' "$f" 2>/dev/null); then
+        if [ "$n" -gt 0 ]; then
+            printf -- '- %s in %s\n' "$n" "$f"
+        else
+            printf -- '- none recorded\n'
+        fi
+    else
+        printf -- '- %s could not be read\n' "$f"
+    fi
+}
+
 # What the item <id> delivered, for its facts line: its commits, and for a
 # page mode whether notes/deliver/ holds its page, <id>.md or <id>.html. A
 # link at the page's name, or a folder there that leads out of the session,
@@ -2305,6 +2328,8 @@ EOF
             printf -- '- left: %s\n' "$(cat "$task" 2>/dev/null || true)"
         done
     fi
+    printf '\n## Open decisions\n\n'
+    _run_open_decisions
     printf '\n## Base tasks\n\n'
     tasks=$(_run_base_tasks) || tasks=""
     [ -n "$tasks" ] || printf -- '- none\n'
