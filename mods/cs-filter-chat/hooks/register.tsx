@@ -282,42 +282,66 @@ async function site<C extends Hooked>($: $, e: RenderInput<C>, next: (e: RenderI
 
 const NO_COMMANDS: ReadonlySet<string> = new Set()
 
-/** Claude Code's command names as this load last listed them; none until a row needs them. */
-type CommandList = { names?: Promise<ReadonlySet<string>> }
+/**
+ * Claude Code's command names as this load last listed them, none until a row
+ * needs them; `missed` once a list failed, until one arrives and redraws.
+ */
+type CommandList = { names?: Promise<ReadonlySet<string>>; missed?: boolean }
 
 /**
  * The slash commands a UserMessage row's drawing may name: none unless the
  * row starts with a slash and its painter draws it as your line (decideUser
  * with filter chat on, decidePromptInk off), else the names Claude Code
  * listed when this load last asked. The first such row asks; each main-loop
- * turn asks again (refreshCommands). A list that fails is asked for again by
- * the next row, and this row keeps the engine's drawing (site's throw).
+ * turn asks again (refreshCommands). A list that fails draws the row with no
+ * command and goes to the debug log; the next row or turn asks again, and the
+ * list that arrives redraws the rows that missed it.
  */
 async function userCommands($: $, e: RenderInput<'UserMessage'>, filterChat: boolean): Promise<ReadonlySet<string>> {
   if (!e.props.text.trimStart().startsWith('/')) return NO_COMMANDS
   const verdict = filterChat ? decideUser(e.props, e.surface) : decidePromptInk(e.props, e.surface)
   if (verdict.draw !== 'you') return NO_COMMANDS
-  return commandList.names ??= listCommands($)
+  const names = commandList.names ?? listCommands($)
+  try {
+    const listed = await names
+    if (commandList.missed) {
+      commandList.missed = false
+      await $.ui.invalidate('ui.render')
+    }
+    return listed
+  } catch (error) {
+    await $.ui.log(logs.commandsNotListed(error instanceof Error ? error.message : String(error)), { to: 'debug' })
+    return NO_COMMANDS
+  }
 }
 
+/** Asks Claude Code for its commands; a list that fails is forgotten and marks the load as having missed one. */
 function listCommands($: $): Promise<ReadonlySet<string>> {
   const names = $.command.list().then(list => new Set(list.map(command => command.name)))
-  void names.catch(() => { if (commandList.names === names) commandList.names = undefined })
+  commandList.names = names
+  void names.catch(() => {
+    if (commandList.names !== names) return
+    commandList.names = undefined
+    commandList.missed = true
+  })
   return names
 }
 
 /**
  * Asks Claude Code's command list again, once a row has asked for it, and
- * redraws when the names changed: no event says when a plugin registers a
- * command, so a row drawn before one did follows at the next turn.
+ * redraws when the names changed or a row missed the list: no event says when
+ * a plugin registers a command, so a row drawn before one did follows at the
+ * next turn.
  */
 async function refreshCommands($: $): Promise<void> {
   const was = commandList.names
-  if (was === undefined) return
-  const names = commandList.names = listCommands($)
-  const before = await was.catch(() => undefined)
-  const after = await names
-  if (before === undefined || before.size !== after.size || [...after].some(name => !before.has(name))) await $.ui.invalidate('ui.render')
+  if (was === undefined && !commandList.missed) return
+  const after = await listCommands($)
+  const before = was === undefined ? undefined : await was.catch(() => undefined)
+  const changed = before === undefined || before.size !== after.size || [...after].some(name => !before.has(name))
+  if (!commandList.missed && !changed) return
+  commandList.missed = false
+  await $.ui.invalidate('ui.render')
 }
 
 /** Installs every typed table entry through site(), with literal matchers for the engine's scan and this load's inks; UserMessage takes the prompt ink as its off painter. */

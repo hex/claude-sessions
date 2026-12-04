@@ -1877,7 +1877,8 @@ What it draws while on:
   that ink and its arguments dim. It is one whose name, spelled exactly,
   Claude Code listed (`$.command.list()`) when the mod last asked: at the
   first such row a load draws and again as each main-loop turn starts, which
-  redraws the rows when the list changed. A message whose first word is a
+  redraws the rows when the list changed. While Claude Code fails to give the
+  list, such a message draws as text, and the list that arrives redraws it. A message whose first word is a
   slash word it lists no command for, such as `/tmp is full of logs`, another
   case of a listed name or an alias, draws as text. Off the terminal, as on desktop, your rows
   keep Claude Code's drawing.

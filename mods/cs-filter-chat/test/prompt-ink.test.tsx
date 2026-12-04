@@ -10,7 +10,7 @@ const PASSED = { ...FAILED, exitCode: 0, stderr: '' }
 
 /** A file's text, or the error its read fails with. */
 type FileState = string | { readonly deny: string }
-type World = { session?: FileState; machine?: FileState; pin?: string; filterChat: '0' | '1'; noBin?: true; noLocal?: true; refused?: true; commands?: string[]; failPins?: number; hold?: Hold }
+type World = { session?: FileState; machine?: FileState; pin?: string; filterChat: '0' | '1'; noBin?: true; noLocal?: true; refused?: true; commands?: string[]; failPins?: number; hold?: Hold; pinHold?: Hold; failLists?: number; machineRead?: () => void }
 /** Holds the second read of the session's settings file, the prompt ink's first after filter chat's: `reached` settles when it starts, and it answers what it found then once `release` is called. */
 type Hold = { reached: Promise<void>; reach: () => void; release: () => void; released: Promise<void>; passed: number; used?: true }
 
@@ -30,14 +30,22 @@ function hold(): Hold {
  * `noBin`. With `noLocal` the directory has no .cs/local and so no settings
  * file. cs vets the session unless `refused`; any other cs run fails, so a
  * reading that leaned on cs would show. The first `failPins` reads of
- * CS_PROMPT_INK_DISABLE fail, and `hold` holds the prompt ink's first read
- * of the session's file. Every process, log and invalidate is recorded; the
+ * CS_PROMPT_INK_DISABLE fail, `hold` holds the prompt ink's first read of
+ * the session's file, `pinHold` holds the first read of
+ * CS_PROMPT_INK_DISABLE and then fails it, and the first `failLists` asks
+ * for the command list fail. Every process, log and invalidate is recorded; the
  * engine draws each row as `engine prompt`. `commands` are the slash commands
  * Claude Code lists.
  */
 function world(on: On, w: World) {
   const seen = { runs: [] as string[][], logs: [] as string[], invalidations: 0, engine: 0, lists: 0 }
-  on('env.get', ($, e) => {
+  on('env.get', async ($, e) => {
+    if (e.name === 'CS_PROMPT_INK_DISABLE' && w.pinHold && !w.pinHold.used) {
+      w.pinHold.used = true
+      w.pinHold.reach()
+      await w.pinHold.released
+      return { deny: 'the environment could not be read' }
+    }
     if (e.name === 'CS_PROMPT_INK_DISABLE' && w.failPins) {
       w.failPins--
       return { deny: 'the environment could not be read' }
@@ -52,6 +60,7 @@ function world(on: On, w: World) {
       w.hold.reach()
       await w.hold.released
     }
+    if (e.path === MACHINE_CONFIG) w.machineRead?.()
     if (state === undefined) return { deny: 'ENOENT: no such file or directory' }
     return 'deny' in state ? { deny: state.deny } : { value: state.text }
   })
@@ -60,7 +69,13 @@ function world(on: On, w: World) {
     seen.runs.push([...e.argv])
     return { value: e.argv[1] === '-vet-session' && !w.refused ? PASSED : FAILED }
   })
-  on('command.list', () => { seen.lists++; return { value: (w.commands ?? []).map(name => ({ name, description: name, source: 'plugin' as const })) } })
+  on('command.list', () => {
+    seen.lists++
+    if (w.failLists) {
+      w.failLists--
+      return { deny: 'the commands could not be listed' }
+    }
+    return { value: (w.commands ?? []).map(name => ({ name, description: name, source: 'plugin' as const })) } })
   on('ui.log', ($, e) => { seen.logs.push(e.text); return { value: undefined } })
   on('ui.invalidate', ($, e, next) => { seen.invalidations++; return next(e) })
   on('ui.render', { component: 'UserMessage' }, ($, e) => { seen.engine++; return $.ui.resolve(e).Text({ children: 'engine prompt' }) })
@@ -286,6 +301,43 @@ test('a main-loop turn that starts while the load\'s first read is still reading
   w.hold?.release()
   const first = await mounting
   expect([await textsOf(first), seen.invalidations]).toEqual([['engine prompt'], 0])
+  await first.unmount()
+})
+
+test('a first read that fails after a turn\'s newer read settled draws from the newer read and redraws nothing', async ($, on) => {
+  const w: World = { filterChat: '0', pinHold: hold() }
+  const seen = world(on, w)
+  on('turn.start', (_$, e) => ({ turnId: e.turnId }))
+  const turnRead = new Promise<void>(resolve => { w.machineRead = resolve })
+  const mounting = $.ui.mount(row('Read the notes', { kind: 'composer' }, 'first'))
+  await w.pinHold?.reached
+  await $.turn.start({ text: 'go on', turnId: 'turn-1' })
+  await turnRead
+  for (let tick = 0; tick < 20; tick++) await Promise.resolve()
+  w.pinHold?.release()
+  const first = await mounting
+  expect([await textsOf(first), seen.invalidations]).toEqual([['❯', 'Read the notes'], 0])
+  await first.unmount()
+})
+
+test('a command list that fails draws the slash row as an ordinary prompt and goes to the debug log; the next slash row asks again, and the list that arrives redraws the row that missed it', async ($, on) => {
+  const seen = world(on, { filterChat: '0', commands: ['filter-chat'], failLists: 1 })
+  const first = await $.ui.mount(row('/filter-chat on', { kind: 'composer' }, 'first'))
+  expect([await textsOf(first), seen.logs]).toEqual([['❯', '/filter-chat on'], ["Claude Code's commands not listed: cs-filter-chat: $.command.list: the commands could not be listed"]])
+  const second = await $.ui.mount(row('/filter-chat off', { kind: 'composer' }, 'second'))
+  await first.redraw()
+  expect([await textsOf(second), seen.invalidations, await textsOf(first)]).toEqual([['❯', '/filter-chat', 'off'], 1, ['❯', '/filter-chat', 'on']])
+  await first.unmount()
+  await second.unmount()
+})
+
+test('a command list that fails is asked for again as a main-loop turn starts, which redraws the row that missed it', async ($, on) => {
+  const seen = world(on, { filterChat: '0', commands: ['filter-chat'], failLists: 1 })
+  on('turn.start', (_$, e) => ({ turnId: e.turnId }))
+  const first = await $.ui.mount(row('/filter-chat on', { kind: 'composer' }, 'first'))
+  await $.turn.start({ text: 'go on', turnId: 'turn-1' })
+  await first.redraw()
+  expect([seen.lists, seen.invalidations, await textsOf(first)]).toEqual([2, 1, ['❯', '/filter-chat', 'on']])
   await first.unmount()
 })
 

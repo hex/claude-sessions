@@ -32,8 +32,9 @@ export function newPromptInk(): PromptInk {
 /**
  * The switch a draw uses: the newest read's, else the load's first read,
  * started by whichever caller asks first. A first read that fails answers
- * off, so the draw keeps Claude Code's drawing, and is logged to the debug
- * log; the next draw reads again, and the read that settles redraws.
+ * what a newer read found, else off, so the draw keeps Claude Code's drawing;
+ * it goes to the debug log, the next draw reads again, and the read that
+ * settles redraws the draws that missed.
  */
 export async function promptInkRecord(ink: PromptInk, load: Load, $: $): Promise<boolean> {
   if (ink.on !== undefined) return ink.on
@@ -41,6 +42,7 @@ export async function promptInkRecord(ink: PromptInk, load: Load, $: $): Promise
   try {
     return await first
   } catch (error) {
+    if (ink.on !== undefined) return ink.on
     ink.missed = true
     if (ink.first === first) {
       ink.first = undefined
