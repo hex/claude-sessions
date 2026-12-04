@@ -3782,6 +3782,57 @@ cs-task-failed" > /dev/null || return 1
         "$(_un_mail_body)" "the mail of a parked end asks the base to leave its tasks pending" || return 1
 }
 
+# The brief of a run whose ## Delivery gives the goal <goal mode>, task 4
+# <4's mode> and task 40 <40's mode>.
+_un_delivery_brief() {  # goal mode, 4's mode, 40's mode
+    printf '%s\n' '# feature' '' '## Goal' 'Say hello in the README.' '' '## Done when' '- the README says hello' '' \
+        '## Tasks' '- 4: ask the team' '- 40: build it' '' \
+        '## Delivery' "- goal: $1" "- 4: $2" "- 40: $3" > "$(_un_run)/brief.md"
+}
+
+# The lines of the Stop's block that say how to deliver its item.
+_un_delivery_lines() {  # Stop output
+    printf '%s' "$1" | jq -r '.reason' | { grep '^Deliver it as ' || [ $? -eq 1 ]; }
+}
+
+# Each item a run hands out, and hands back unfinished, says how to deliver
+# it, from the brief's ## Delivery: a ## Tasks item by its id, the text
+# before its first colon matched whole (4 is not 40), and any other item,
+# the goal and a failed round's gap alike, as the goal. A brief with no
+# ## Delivery, as a run going when cs was updated has, says nothing of it.
+test_run_hands_each_item_out_with_its_delivery() {
+    local q notes out
+    _un_session "dm"
+    q="$CLAUDE_SESSION_META_DIR/local"
+    notes="$q/unattended/notes"
+    _un_delivery_brief options analysis branch
+    _arm_queue "Work the goal in .cs/brief.md until every item under its ## Done when holds." "4: ask the team" "40: build it" "the README does not say hello"
+    out=$(_un_stop) || return 1
+    assert_eq "Deliver it as options: lay out two to four alternatives in $notes/deliver/goal.md (Markdown, or HTML that loads nothing from the network), each with what it looks like, recommend one, and apply none of them." \
+        "$(_un_delivery_lines "$out")" "the goal is handed out as options" || return 1
+    out=$(_un_stop "DELTA") || return 1
+    assert_output_contains "$out" "Keep working on it" "fixture: the goal is handed back" || return 1
+    assert_eq "Deliver it as options: lay out two to four alternatives in $notes/deliver/goal.md (Markdown, or HTML that loads nothing from the network), each with what it looks like, recommend one, and apply none of them." \
+        "$(_un_delivery_lines "$out")" "the goal handed back says it too" || return 1
+    out=$(_un_stop "cs-task-done") || return 1
+    assert_eq "Deliver it as analysis: write what you found and what you recommend to $notes/deliver/4.md, and change no code." \
+        "$(_un_delivery_lines "$out")" "task 4 is handed out as analysis" || return 1
+    out=$(_un_stop "cs-task-done") || return 1
+    assert_eq "Deliver it as branch: commit the work to this branch, each commit with the trailer Task: 40." \
+        "$(_un_delivery_lines "$out")" "task 40 is handed out as branch, not as 4" || return 1
+    out=$(_un_stop "cs-task-done") || return 1
+    assert_eq "the README does not say hello" "$(_un_current)" "fixture: the item no task holds is current" || return 1
+    assert_eq "Deliver it as options: lay out two to four alternatives in $notes/deliver/goal.md (Markdown, or HTML that loads nothing from the network), each with what it looks like, recommend one, and apply none of them." \
+        "$(_un_delivery_lines "$out")" "an item no task holds is delivered as the goal" || return 1
+
+    _un_session "dn"
+    _un_brief '- the README says hello'
+    _arm_queue "Work the goal in .cs/brief.md until every item under its ## Done when holds." "7: tidy the README"
+    out=$(_un_stop) || return 1
+    assert_output_contains "$out" "Task:" "fixture: the goal is handed out" || return 1
+    assert_eq "" "$(_un_delivery_lines "$out")" "a brief with no ## Delivery gives no delivery" || return 1
+}
+
 # The mail asks nothing of the base's task list when the brief took no task,
 # and facts.md then lists none. When cs could not write facts.md, the mail
 # says so in place of its path and asks the base to leave the tasks pending,
@@ -4805,6 +4856,7 @@ run_test test_run_end_killed_in_its_mail_is_finished_by_the_next_stop
 run_test test_run_end_killed_after_its_mail_went_does_not_send_it_again
 run_test test_run_end_mail_goes_past_an_earlier_runs_copy
 run_test test_run_end_lists_each_base_task_and_the_mail_says_what_to_mark
+run_test test_run_hands_each_item_out_with_its_delivery
 run_test test_run_end_mail_asks_no_reconcile_without_tasks_or_facts
 run_test test_run_end_recorded_on_a_running_run_is_finished_by_the_next_stop
 run_test test_run_end_cut_off_once_logged_is_logged_once
