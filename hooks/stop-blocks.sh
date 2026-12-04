@@ -2173,12 +2173,13 @@ _run_delivery_mode() {  # id
 }
 
 # How many of the commits <trailers> holds, one record each as _run_facts
-# reads them (a record separator, then the values of the commit's Task
-# trailers, one a line), carry a Task trailer whose value is <id>, matched
-# whole; with no id, how many carry none.
+# reads them (the values of the commit's Task trailers, one a line, then a
+# record separator, so a commit with none is an empty record wherever it
+# falls), carry a Task trailer whose value is <id>, matched whole; with no
+# id, how many carry none.
 _run_commits_tagged() {  # trailers, id
     printf '%s' "$1" | CS_RUN_ID="$2" LC_ALL=C awk 'BEGIN { RS = "\036" }
-        NR > 1 {
+        {
             n = split($0, v, "\n"); any = 0; hit = 0
             for (i = 1; i <= n; i++) {
                 s = v[i]; gsub(/^[ \t]+|[ \t]+$/, "", s)
@@ -2253,7 +2254,7 @@ _run_facts() {  # outcome, why
         "$(git -C "$SESSION_DIR" rev-parse --abbrev-ref HEAD 2>/dev/null || printf 'no branch')" "${head:-no HEAD}" "${start:-the start}"
     if [ -n "$start" ] && [ -n "$head" ] && [ -n "$(git -C "$SESSION_DIR" rev-list "$start..$head" 2>/dev/null)" ]; then
         git -C "$SESSION_DIR" log --format='- %h %s' "$start..$head" 2>/dev/null || true
-        trailers=$(git -C "$SESSION_DIR" log --format='%x1e%(trailers:key=Task,valueonly)' "$start..$head" 2>/dev/null) || trailers=""
+        trailers=$(git -C "$SESSION_DIR" log --format='%(trailers:key=Task,valueonly)%x1e' "$start..$head" 2>/dev/null) || trailers=""
     else
         printf -- '- none\n'
     fi
