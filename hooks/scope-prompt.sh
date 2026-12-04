@@ -348,6 +348,8 @@ _trace clarify
 # teammate and a nested `claude -p` are not cs_is_lead and get nothing.
 # CS_SCOPE_DISABLE silences it with the rest of the grounding.
 NARRATIVE_LINE=""
+# The past-conversations block, filled below the opt-outs; every exit carries it.
+HISTORY=""
 if [ "${CS_NARRATIVE_PROMPT_DISABLE:-}" != "1" ] && [ "${CS_SCOPE_DISABLE:-}" != "1" ] \
     && command -v cs_is_lead >/dev/null 2>&1 && cs_is_lead; then
     NARRATIVE_LINE="If this turn produces a finding worth keeping (a decision and its reason, a measured fact, a failed approach, a preference the user states), append it to your own narrative before your final answer; routine work is not a finding."
@@ -544,7 +546,7 @@ $part"
 
 _digest_exit() {
     local _emitted=0
-    _emit_context "$DATE_NOTE" "$DIGEST" "$CLARIFY" "$NARRATIVE_LINE" "$SKIP_NOTE" || _emitted=$?
+    _emit_context "$DATE_NOTE" "$DIGEST" "$CLARIFY" "$NARRATIVE_LINE" "$HISTORY" "$SKIP_NOTE" || _emitted=$?
     # An emission that failed left the digest and the note unheard; the cursor
     # and the stamp wait for the next prompt to carry them.
     if [ "$_emitted" -eq 0 ]; then
@@ -603,6 +605,66 @@ SESSION_DIR="${CLAUDE_SESSION_DIR:-}"
 
 [ -n "$PROMPT" ] || _digest_exit
 
+# --- The hook's own deadline ---
+# Claude Code kills this hook where it stands when it overruns its registered
+# timeout, and everything built so far dies with it: the queue and mail
+# digests, the date note, the clarify guideline. The cheap front half takes
+# well under 300 ms on an idle machine and 1.7 s under a load of 25 (a full
+# test suite beside it); the scan stages below are what runs the rest of the
+# way into the kill. So the hook checks its own clock once, after the
+# classifier, through the same builtins the trace reads: past the budget it gives up the scope block,
+# says so in one line, and still delivers the rest. CS_SCOPE_BUDGET_MS moves
+# the budget; anything that is not a number of at most seven digits is the
+# default, so a typo cannot silence grounding on every prompt, and a number
+# past the shell's arithmetic cannot wrap to a zero that would. The registered
+# timeout stays the backstop for a scan that is itself slow.
+_BUDGET_MS="${CS_SCOPE_BUDGET_MS:-1500}"
+# 10# forces base 10 once the value is known to be digits, so a budget written
+# 0100 is a hundred milliseconds rather than an invalid octal — and the note
+# below quotes the number the hook actually used.
+case "$_BUDGET_MS" in ''|*[!0-9]*|????????*) _BUDGET_MS=1500 ;; *) _BUDGET_MS=$(( 10#$_BUDGET_MS )) ;; esac
+# A shell without $EPOCHREALTIME counts in whole seconds, so the first tick
+# after the hook started reads as 1000 ms however little was spent, and the
+# check below is `-ge`: any budget at or under a tick would drop the scan on
+# that boundary alone, 1000 included. Only the default sits above one tick, so
+# a positive budget of a tick or less takes it. Zero is left alone: it is the
+# always-skip stub, not a duration.
+if [ -z "$_EPOCH_CLOCK" ] && [ "$_BUDGET_MS" -gt 0 ] && [ "$_BUDGET_MS" -le 1000 ]; then
+    _BUDGET_MS=1500
+fi
+_trace "budget=$_BUDGET_MS"
+
+# --- Past conversations (every prompt) ---
+
+# Lines from the session's earlier conversations that share the prompt's most
+# distinctive words, from the session-history skill's hook.sh (which picks the
+# words and runs the skill's search). Every prompt gets it, code work or not:
+# "what did we decide about X" is the question it answers. It spends at most
+# half of what is left of the budget, so the scope scan keeps the rest, and
+# gives up silently past it. The transcripts are the folder Claude Code names
+# in transcript_path; the index is the session's private one (the vault, when
+# encrypted), so a locked vault searches nothing. hook.sh leaves out the
+# conversation asking, whose own prompt would answer every search.
+# CS_HISTORY_PROMPT_DISABLE turns it off.
+_hist_hook="$(dirname "$0")/../skills/session-history/scripts/hook.sh"
+[ -f "$_hist_hook" ] || _hist_hook="$HOME/.claude/skills/session-history/scripts/hook.sh"
+_hist_transcripts=$(printf '%s' "$INPUT" | jq -r '.transcript_path // empty' 2>/dev/null) || _hist_transcripts=""
+case "$_hist_transcripts" in /*/*) _hist_transcripts=${_hist_transcripts%/*} ;; *) _hist_transcripts="" ;; esac
+if [ "${CS_HISTORY_PROMPT_DISABLE:-}" != "1" ] && [ -f "$_hist_hook" ] \
+    && [ -n "$_hist_transcripts" ] && [ -d "$_hist_transcripts" ] \
+    && [ -n "${CLAUDE_SESSION_META_DIR:-}" ] \
+    && _hist_index=$(cs_private_dir "$CLAUDE_SESSION_META_DIR") \
+    && _hist_index="$_hist_index/conversation-index" \
+    && cs_mkdir_inside "$_hist_index"; then
+    _now_ms
+    _hist_budget=$(( (_BUDGET_MS - (_MS - _T0)) / 2 ))
+    if [ "$_hist_budget" -gt 0 ]; then
+        HISTORY=$(bash "$_hist_hook" block --dirs "$_hist_transcripts" "$_hist_index" \
+            --budget-ms "$_hist_budget" <<< "$INPUT" 2>/dev/null) || HISTORY=""
+    fi
+fi
+_trace history
+
 # --- Classifier: positive iff a base-form work verb OR a source-file extension appears ---
 
 VERB_RE='\b(implement|add|fix|refactor|debug|edit|modify|rename|remove|delete|write|build|create|update|change|extract|inline|split|merge|migrate|port|wire|hook up|optimize)\b'
@@ -638,34 +700,7 @@ else
 fi
 _trace classify
 
-# --- The hook's own deadline ---
-# Claude Code kills this hook where it stands when it overruns its registered
-# timeout, and everything built so far dies with it: the queue and mail
-# digests, the date note, the clarify guideline. The cheap front half takes
-# well under 300 ms on an idle machine and 1.7 s under a load of 25 (a full
-# test suite beside it); the scan stages below are what runs the rest of the
-# way into the kill. So the hook checks its own clock here, once, through the
-# same builtins the trace reads: past the budget it gives up the scope block,
-# says so in one line, and still delivers the rest. CS_SCOPE_BUDGET_MS moves
-# the budget; anything that is not a number of at most seven digits is the
-# default, so a typo cannot silence grounding on every prompt, and a number
-# past the shell's arithmetic cannot wrap to a zero that would. The registered
-# timeout stays the backstop for a scan that is itself slow.
-_BUDGET_MS="${CS_SCOPE_BUDGET_MS:-1500}"
-# 10# forces base 10 once the value is known to be digits, so a budget written
-# 0100 is a hundred milliseconds rather than an invalid octal — and the note
-# below quotes the number the hook actually used.
-case "$_BUDGET_MS" in ''|*[!0-9]*|????????*) _BUDGET_MS=1500 ;; *) _BUDGET_MS=$(( 10#$_BUDGET_MS )) ;; esac
-# A shell without $EPOCHREALTIME counts in whole seconds, so the first tick
-# after the hook started reads as 1000 ms however little was spent, and the
-# check below is `-ge`: any budget at or under a tick would drop the scan on
-# that boundary alone, 1000 included. Only the default sits above one tick, so
-# a positive budget of a tick or less takes it. Zero is left alone: it is the
-# always-skip stub, not a duration.
-if [ -z "$_EPOCH_CLOCK" ] && [ "$_BUDGET_MS" -gt 0 ] && [ "$_BUDGET_MS" -le 1000 ]; then
-    _BUDGET_MS=1500
-fi
-_trace "budget=$_BUDGET_MS"
+# --- The deadline's check (the budget is parsed above) ---
 _now_ms
 _ELAPSED_MS=$(( _MS - _T0 ))
 if [ "$_ELAPSED_MS" -ge "$_BUDGET_MS" ]; then
@@ -817,6 +852,10 @@ fi
 if [ -n "$NARRATIVE_LINE" ]; then
     CAP=$(( CAP - ${#NARRATIVE_LINE} - 2 ))
 fi
+# The past-conversations block quotes the conversations, any bytes at all.
+if [ -n "$HISTORY" ]; then
+    CAP=$(( CAP - $(printf '%s' "$HISTORY" | wc -c | tr -d ' ') - 2 ))
+fi
 if [ "$(printf '%s' "$BLOCK" | wc -c | tr -d ' ')" -gt "$CAP" ]; then
     BLOCK=$(printf '%s' "$BLOCK" | head -c "$(( CAP - 100 ))")
     BLOCK="${BLOCK%$'\n'*}
@@ -828,7 +867,7 @@ fi
 # marker — nothing severed may read as a complete path, and anything appended
 # after the marker breaks that.
 _emitted=0
-_emit_context "$DATE_NOTE" "$DIGEST" "$CLARIFY" "$NARRATIVE_LINE" "$BLOCK" || _emitted=$?
+_emit_context "$DATE_NOTE" "$DIGEST" "$CLARIFY" "$NARRATIVE_LINE" "$HISTORY" "$BLOCK" || _emitted=$?
 if [ "$_emitted" -eq 0 ]; then
     _commit_digest "$DIGEST_DIR"
     _commit_date_stamp "${CLAUDE_SESSION_META_DIR:-}"

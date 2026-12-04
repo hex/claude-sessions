@@ -195,6 +195,11 @@ export CS_CLARIFY_DISABLE="1"
 # before its final answer (see hooks.md). CS_SCOPE_DISABLE silences it too.
 export CS_NARRATIVE_PROMPT_DISABLE="1"
 
+# Opt a session out of past conversations: the lines from the session's earlier
+# conversations that scope-prompt adds when they share the prompt's words (see
+# hooks.md). CS_SCOPE_DISABLE silences them too.
+export CS_HISTORY_PROMPT_DISABLE="1"
+
 # Opt a session out of prompt rewriting (ctrl+g in the composer; see hooks.md).
 # Separate from CS_CLARIFY_DISABLE: the questions and the rewriter are
 # independent. When set, cs leaves your $EDITOR alone entirely.

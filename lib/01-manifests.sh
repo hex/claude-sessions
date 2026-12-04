@@ -149,6 +149,7 @@ CS_SKILL_FILES=(
     write-as-me/scripts/corpus-check.sh
     finish/scripts/finish.sh
     session-history/scripts/search.sh
+    session-history/scripts/hook.sh
 )
 
 # Mod directories under mods/ the installer keeps out: experimental, their

@@ -277,6 +277,7 @@ CS_SKILL_FILES=(
     write-as-me/scripts/corpus-check.sh
     finish/scripts/finish.sh
     session-history/scripts/search.sh
+    session-history/scripts/hook.sh
 )
 
 # Mod directories under mods/ the installer keeps out: experimental, their
@@ -1609,7 +1610,7 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "a63799bf6491743a6804461adfb2ca0012c390a55c8abd4f42638ecfe93d0ec0  bin/cs"
+    "d1f67f7fa59e4587f1d0b5aac92e8795a1e5f66930b7bfa31b5e72b91f81a8d6  bin/cs"
     "b32d0e75fbb6f077e4a90ae157f973bedb90f74ce587a35065f00b65ed95743f  bin/cs-secrets"
     "978f2d2f748dbf8381ee0bfe83def43a0d0c033fe9dfef1055043b08ee492753  bin/cs-statusline"
     "324691a50519294a125520ee96e279bb02a08b1a4c2e4804cf9347c617521044  bin/cs-subagent-statusline"
@@ -1634,7 +1635,7 @@ CS_PAYLOAD_SHA256=(
     "81a13835a65f4b4b35bb87493da0df9848de68375ca7ab1525d2d5079cf52bf1  hooks/subagent-context.sh"
     "53b16016dd6d087c3cc3db7e4acf8de6629e149e3b7f326f0731b36809574156  hooks/tool-failure-logger.sh"
     "2736fd914673827102dd9e1ec60b1c385d8cfef56bac3b8579fde953d22fdbcb  hooks/session-auto-approve.sh"
-    "68c76099cba2c4cff85321b35745bf148df18f6cc538743a31a424d250ef478d  hooks/scope-prompt.sh"
+    "68852ad3c0b76c16260d7220291242ebfc8a1ada2e53e49273e3d4717ac64e39  hooks/scope-prompt.sh"
     "9e06eaa16960dff49881234c8a479c2f8d2dd8d672283056e1591c4528e755ab  commands/checkpoint.md"
     "054454213cef99daeec0a56bc2b39496b7044e46795b0fca29be59101941e18a  commands/wrap.md"
     "3449835309c77b8b3cb7f1023401591e38cad230ae124161f1cde2b7bbe6e798  skills/store-secret/SKILL.md"
@@ -1644,11 +1645,12 @@ CS_PAYLOAD_SHA256=(
     "938985c6dbc9166170d1e0d7e632cd3c4a4089d5cdd5b2cf5f0702600f29110f  skills/feature/SKILL.md"
     "9264d780f4c2f5f2a3b2e218a1975c522c60bb180d672bf381a9a14eda308e5a  skills/unattended/SKILL.md"
     "470bbdd41fe312195f002bd68ef833b299c0bc2eae8ccb9f6891bfaac07c58c9  skills/write-as-me/SKILL.md"
-    "f5a2e0c7a8fda178050796ecd02f271ae1f99c8a7585ed6b7b2fbcd294eb28a5  skills/session-history/SKILL.md"
+    "b3a455b782ceaeebda5bc34e20444ed8578dc6640c4326a86b7102514fb632b5  skills/session-history/SKILL.md"
     "a8abe8e196ab085c28a30db08b3a52781d14c14ed1134cea5464a75ef03486b6  skills/write-as-me/scripts/build-corpus.sh"
     "a8a14c22510b49f89557b401730875996064682af719a85322215b61d046b054  skills/write-as-me/scripts/corpus-check.sh"
     "1eaad7ffaff943e06f5457c37298ad8ecf49ecde58a09ee39ad9793febd051cb  skills/finish/scripts/finish.sh"
-    "6ea8a6c713c4a6465e956ad991db28f8628164f093018f9130da67178f684886  skills/session-history/scripts/search.sh"
+    "f2c54ac139f3b92ed7496574c07484d579b86d8eb2c4e3002935b66c3c8468b5  skills/session-history/scripts/search.sh"
+    "e3cc740a83d67f691634e3ecfaaba776bdc9ea7a80277e7ceda90892350e23e4  skills/session-history/scripts/hook.sh"
     "a999b85473187e2d79fa94f8e3f5532a4510939114032f692e2e9003a155f40b  mods/cs/.claude-plugin/plugin.json"
     "529fd7aa9b22d012870c0a106899b65f6a37eac022c7ffb77898042038e03167  mods/cs/hooks/hooks.json"
     "3e1a556e756c0fdc07b9d0caf6944d5f09403f313a79ee75a852c0790cec438a  mods/cs/hooks/register.tsx"

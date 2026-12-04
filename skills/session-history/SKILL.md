@@ -14,7 +14,9 @@ index keeps a conversation's words after Claude Code deletes its transcript.
 
 Check the session's own files first: `.cs/memory/`, the narratives and
 `.cs/narrative-archive/`, `.cs/handoffs/`, `.cs/summary.md` and `git log`.
-When the fact is not there, search the conversations.
+When the fact is not there, search the conversations. Lines under a
+`## Past conversations` heading in a turn's context come from the same
+index, added by cs's hooks; read one whole with `show` below.
 
 ## Search
 

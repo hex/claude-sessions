@@ -5,7 +5,7 @@ set -euo pipefail
 
 usage() {
     cat >&2 << 'EOF'
-usage: search.sh search [--max-hits N] [--width N] <regex>
+usage: search.sh search [--max-hits N] [--width N] [--exclude ID] [--budget-ms N] [--dirs T I] <regex>
        search.sh show <conversation-id> <timestamp> [lines]
 EOF
     exit 2
@@ -21,16 +21,39 @@ mode="$1"
 shift
 max_hits=40
 width=600
+# A conversation the hooks leave out: the one asking, whose own words would
+# answer every search with themselves.
+exclude=""
+# Milliseconds the hooks give a search; past it the search gives up and prints
+# nothing. Empty: no limit.
+budget=""
+transcripts=""
+index=""
 # The search's matching lines, a temporary file the EXIT trap removes.
 lines=""
 case "$mode" in
     search)
         while [ $# -gt 1 ]; do
             case "$1" in
-                --max-hits|--width)
-                    case "${2:-}" in ''|*[!0-9]*) usage ;; esac
-                    if [ "$1" = --max-hits ]; then max_hits=$2; else width=$2; fi
+                --max-hits|--width|--budget-ms)
+                    case "${2:-}" in ''|*[!0-9]*|????????*) usage ;; esac
+                    case "$1" in
+                        --max-hits) max_hits=$2 ;;
+                        --width) width=$2 ;;
+                        *) budget=$((10#$2)) ;;
+                    esac
                     shift 2
+                    ;;
+                --exclude)
+                    case "${2:-}" in ''|*[!A-Za-z0-9_-]*) usage ;; esac
+                    exclude=$2
+                    shift 2
+                    ;;
+                --dirs)
+                    [ -n "${2:-}" ] && [ -n "${3:-}" ] || usage
+                    transcripts=$2
+                    index=$3
+                    shift 3
                     ;;
                 --) shift; break ;;
                 *) break ;;
@@ -48,22 +71,52 @@ for tool in jq rg; do
     command -v "$tool" > /dev/null 2>&1 || die "$tool is required and is not on PATH"
 done
 
+# The clock the budget reads, in milliseconds: bash 5's $EPOCHREALTIME, or
+# whole seconds from $SECONDS where the shell has no such clock (bash 3.2).
+now_ms() {
+    local t="${EPOCHREALTIME:-}"
+    case "$t" in
+        [0-9]*.[0-9]*) printf '%s\n' "$(( ${t%.*} * 1000 + 10#$(printf '%.3s' "${t#*.}000") ))" ;;
+        *) printf '%s\n' "$(( SECONDS * 1000 ))" ;;
+    esac
+}
+started=$(now_ms)
+
+# Once the hooks' budget is spent the search gives up, saying so only on
+# stderr, which the hooks discard.
+stop_when_out_of_time() {
+    [ -n "$budget" ] || return 0
+    [ $(( $(now_ms) - started )) -ge "$budget" ] || return 0
+    echo "session-history: gave up after $budget ms" >&2
+    exit 0
+}
+
 # cs knows where the session's transcripts are and where its index belongs
 # (an encrypted session keeps it in the vault): the one that launched this
 # conversation (CS_BIN), else the one on PATH, else where install.sh puts it.
-cs="${CS_BIN:-}"
-[ -n "$cs" ] || cs=$(command -v cs 2> /dev/null || true)
-[ -n "$cs" ] || [ ! -x "$HOME/.local/bin/cs" ] || cs="$HOME/.local/bin/cs"
-[ -n "$cs" ] || die "no cs found (CS_BIN, PATH, ~/.local/bin/cs), so the session's conversations cannot be found"
-dirs=$("$cs" -session-history-dirs) || exit 1
-transcripts=$(printf '%s\n' "$dirs" | sed -n 's/^transcripts: //p')
-index=$(printf '%s\n' "$dirs" | sed -n 's/^index: //p')
-[ -n "$transcripts" ] && [ -d "$index" ] || die "cs -session-history-dirs printed no usable folders: $dirs"
+# A hook that already knows both folders passes them with --dirs.
+if [ -z "$index" ]; then
+    cs="${CS_BIN:-}"
+    [ -n "$cs" ] || cs=$(command -v cs 2> /dev/null || true)
+    [ -n "$cs" ] || [ ! -x "$HOME/.local/bin/cs" ] || cs="$HOME/.local/bin/cs"
+    [ -n "$cs" ] || die "no cs found (CS_BIN, PATH, ~/.local/bin/cs), so the session's conversations cannot be found"
+    dirs=$("$cs" -session-history-dirs) || exit 1
+    transcripts=$(printf '%s\n' "$dirs" | sed -n 's/^transcripts: //p')
+    index=$(printf '%s\n' "$dirs" | sed -n 's/^index: //p')
+fi
+[ -n "$transcripts" ] && [ -d "$index" ] || die "no usable transcript and index folders: ${dirs:-$transcripts $index}"
 
-# A transcript's size and modification time, as "<bytes> <epoch>". GNU stat
-# takes -c; BSD stat reads -c as an error and takes -f.
-file_stamp() {  # file
-    stat -c '%s %Y' "$1" 2> /dev/null || stat -f '%z %m' "$1"
+# Each transcript's size and modification time, one "<bytes> <epoch> <path>"
+# line per file, from one stat. GNU stat takes -c; BSD stat reads -c as an
+# error and takes -f. The dialect is asked of the index folder, which exists,
+# so a transcript deleted meanwhile (stat then fails on it alone) cannot send
+# GNU stat to -f, which there means --file-system.
+file_stamps() {  # file...
+    if stat -c '%s' -- "$index" > /dev/null 2>&1; then
+        stat -c '%s %Y %n' -- "$@" 2> /dev/null || true
+    else
+        stat -f '%z %m %N' -- "$@" 2> /dev/null || true
+    fi
 }
 
 # Rewrite the index of every conversation whose transcript changed since it
@@ -80,16 +133,23 @@ file_stamp() {  # file
 # index whose transcript is gone stays: Claude Code deletes old transcripts,
 # and the index is what keeps their words.
 refresh_index() {
-    local t id stamp recorded tmp last
+    local t id stamp recorded tmp last files=() bytes epoch
     [ -d "$transcripts" ] || return 0
     for t in "$transcripts"/*.jsonl; do
         [ -f "$t" ] || continue
         id=${t##*/}
+        [ "${id%.jsonl}" != "$exclude" ] || continue
+        files+=("$t")
+    done
+    [ ${#files[@]} -gt 0 ] || return 0
+    while read -r bytes epoch t; do
+        id=${t##*/}
         id=${id%.jsonl}
-        stamp=$(file_stamp "$t")
+        stamp="$bytes $epoch"
         recorded=""
         [ ! -f "$index/$id.src" ] || read -r recorded < "$index/$id.src" || true
         [ "${recorded% *}" != "$stamp" ] || continue
+        stop_when_out_of_time
         tmp=$(mktemp "$index/.$id.txt.XXXXXX")
         jq -rR 'fromjson? | select(type == "object" and .isMeta != true)
             | (.timestamp // "" | tostring | if . == "" then "-" else . end) as $ts
@@ -103,7 +163,7 @@ refresh_index() {
         tmp=$(mktemp "$index/.$id.src.XXXXXX")
         printf '%s %s\n' "$stamp" "${last:--}" > "$tmp"
         mv -f "$tmp" "$index/$id.src"
-    done
+    done < <(file_stamps "${files[@]}")
 }
 
 # The index files, newest conversation first by the time of its last message.
@@ -116,6 +176,7 @@ ordered_index_files() {
         read -r _ _ last < "$s" || true
         [ -n "${last:-}" ] && [ "$last" != "-" ] || continue
         [ -f "${s%.src}.txt" ] || continue
+        [ "$s" != "$index/$exclude.src" ] || continue
         printf '%s\t%s\n' "$last" "${s%.src}.txt"
     done | LC_ALL=C sort -r | cut -f 2-
 }
@@ -133,6 +194,7 @@ search() {  # regex
         files+=("$f")
     done < <(ordered_index_files)
     [ ${#files[@]} -gt 0 ] || return 0
+    stop_when_out_of_time
     lines=$(mktemp "${TMPDIR:-/tmp}/session-history.XXXXXX")
     trap 'rm -f "$lines"' EXIT
     set +o pipefail
