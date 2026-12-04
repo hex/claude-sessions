@@ -303,6 +303,13 @@ claim_dir() {  # dir
 holds() {  # dir
     [ "$(cat "$1/.claim" 2> /dev/null)" = "$token" ]
 }
+# The check and the removal are two steps, as are keep_lock's check and
+# touch: a holder that stalls over three minutes between them can find its
+# claim broken and retaken in that gap and remove the other run's lock. That
+# is accepted by design: it needs a stall of three minutes inside a gap of a
+# few instructions, and what two runs at once leave behind (two index files
+# for a conversation, a manifest that does not match one) the next refresh
+# repairs.
 release_dir() {  # dir: a lock this run holds
     holds "$1" || return 0
     break_dir "$1"
@@ -404,14 +411,17 @@ index_one() {  # transcript bytes epoch from
 # Claude Code deletes old transcripts, and the index is what keeps their
 # words. Each conversation is recorded as it is done, so a run the budget or
 # a signal stops keeps what it finished; the next run goes on from there.
+# A manual search or show that leaves the index to another run, finding the
+# lock held or losing it to a run that broke it, says so once on stderr; a
+# refresh and a run with a budget (the hooks') say nothing.
+say_another_run() {
+    [ -n "$budget" ] || [ "$mode" = refresh ] \
+        || echo "session-history: another run is refreshing the index, so what follows may miss its newest lines" >&2
+}
 refresh_index() {
     local changed="$work/changed" size epoch from t
     [ -d "$transcripts" ] || return 0
-    if ! take_lock; then
-        [ -n "$budget" ] || [ "$mode" = refresh ] \
-            || echo "session-history: another run is refreshing the index, so what follows may miss its newest lines" >&2
-        return 0
-    fi
+    take_lock || { say_another_run; return 0; }
     set -- "$transcripts"/*.jsonl
     [ -f "$1" ] || return 0
     file_stamps "$@" > "$work/stamps"
@@ -438,10 +448,10 @@ refresh_index() {
     [ -s "$changed" ] || return 0
     while read -r epoch size from t; do
         stop_when_out_of_time
-        keep_lock || return 0
+        keep_lock || { say_another_run; return 0; }
         index_one "$t" "$size" "$epoch" "$from"
     done < "$changed"
-    keep_lock || return 0
+    keep_lock || { say_another_run; return 0; }
     [ -f "$index/manifest" ] || return 0
     awk '!($1 in last) { order[++n] = $1 } { last[$1] = $0 } END { for (i = 1; i <= n; i++) print last[order[i]] }' \
         "$index/manifest" > "$work/manifest"

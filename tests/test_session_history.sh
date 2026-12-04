@@ -997,27 +997,36 @@ test_the_refresh_lock() {
 }
 
 # A run whose lock another run broke (and took) stops before its next
-# conversation and leaves the other run's lock in place on its way out.
-test_a_broken_lock_stays_with_the_run_that_broke_it() {
-    require_tool rg || return $?
-    _prompt "2026-11-02T10:00:00.000Z" "first: the heron" > "$TRANSCRIPTS/conv-a.jsonl"
-    _prompt "2026-11-03T10:00:00.000Z" "second: the heron" > "$TRANSCRIPTS/conv-b.jsonl"
+# conversation and leaves the other run's lock in place on its way out; a
+# manual search says on stderr that it left the index to the other run.
+_lose_the_lock_midway() {  # search.sh args...
+    rm -rf "$INDEX" "$TEST_TMPDIR/jq-started" "$TEST_TMPDIR/go"
     mkdir -p "$INDEX" "$TEST_TMPDIR/held-jq"
     # This jq says it started, then waits for the go-ahead (at most 10 s).
     printf '#!/bin/sh\n: > "%s/jq-started"\ni=0\nwhile [ ! -e "%s/go" ] && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done\nexec "%s" "$@"\n' \
         "$TEST_TMPDIR" "$TEST_TMPDIR" "$(command -v jq)" > "$TEST_TMPDIR/held-jq/jq"
     chmod +x "$TEST_TMPDIR/held-jq/jq"
     local pid
-    PATH="$TEST_TMPDIR/held-jq:$PATH" _search refresh > "$TEST_TMPDIR/out" 2>&1 &
+    PATH="$TEST_TMPDIR/held-jq:$PATH" _search "$@" > "$TEST_TMPDIR/out" 2> "$TEST_TMPDIR/err" &
     pid=$!
-    wait_until test -e "$TEST_TMPDIR/jq-started" || { echo "  FAIL: the refresh never reached jq"; kill "$pid"; return 1; }
+    wait_until test -e "$TEST_TMPDIR/jq-started" || { echo "  FAIL: the run never reached jq"; kill "$pid"; return 1; }
     # Another run breaks the lock and claims it as its own.
     rm -f "$INDEX/.lock/.claim"
     printf '%s\n' "another-run" > "$INDEX/.lock/.claim"
     : > "$TEST_TMPDIR/go"
-    wait "$pid" || { echo "  FAIL: the refresh failed: $(cat "$TEST_TMPDIR/out")"; return 1; }
-    assert_eq "another-run|1|" "$(cat "$INDEX/.lock/.claim" 2>&1)|$(_index_count)|$(cat "$TEST_TMPDIR/out")" \
-        "the other run's lock stays, and this run stopped after one conversation" || return 1
+    wait "$pid" || { echo "  FAIL: the run failed: $(cat "$TEST_TMPDIR/err")"; return 1; }
+}
+test_a_broken_lock_stays_with_the_run_that_broke_it() {
+    require_tool rg || return $?
+    _prompt "2026-11-02T10:00:00.000Z" "first: the heron" > "$TRANSCRIPTS/conv-a.jsonl"
+    _prompt "2026-11-03T10:00:00.000Z" "second: the heron" > "$TRANSCRIPTS/conv-b.jsonl"
+    _lose_the_lock_midway refresh || return 1
+    assert_eq "another-run|1|" "$(cat "$INDEX/.lock/.claim" 2>&1)|$(_index_count)|$(cat "$TEST_TMPDIR/out" "$TEST_TMPDIR/err")" \
+        "a refresh: the other run's lock stays, and this run stopped after one conversation" || return 1
+    _lose_the_lock_midway search heron || return 1
+    assert_eq "another-run|1|session-history: another run is refreshing the index, so what follows may miss its newest lines" \
+        "$(cat "$INDEX/.lock/.claim" 2>&1)|$(_index_count)|$(cat "$TEST_TMPDIR/err")" \
+        "a manual search: the lock stays, and stderr says the index was left to the other run" || return 1
 }
 
 # A refresh with a budget stops at the deadline inside a conversation too,
