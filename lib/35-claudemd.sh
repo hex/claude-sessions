@@ -306,15 +306,29 @@ and the `store-secret` skill read the value on **stdin** via a file redirect —
 never `echo`/`printf` a secret into a pipe or a Bash heredoc, either of which
 puts the plaintext in the Bash command itself.
 
-Consume a secret inline — `some-command --token "$(cs -secrets get API_KEY)"` —
-so it stays out of the tool result and the transcript. A retrieved value is read
-by a command, never printed, echoed, piped, or written to a file (that includes
-`cs -secrets export` output). `cs -secrets --help` lists the rest of the verbs.
+Hand a retrieved value to the command that uses it without putting it in the
+command's arguments: they are its command line, which `ps` shows and endpoint
+security software may log. In order of preference:
+
+1. stdin: `cs -secrets get API_KEY | some-command --token-stdin`, as in
+   `gh auth login --with-token` or `docker login --password-stdin`. Piping the
+   output of `cs -secrets get` is not the pipe ruled out above: the command
+   holds the secret's name, never its value.
+2. a file descriptor: `some-command --token-file <(cs -secrets get API_KEY)`;
+   the command line holds only a `/dev/fd` path.
+3. an environment variable the tool reads:
+   `API_KEY="$(cs -secrets get API_KEY)" some-command`; off the command line,
+   though security software may record the environment too.
+
+Only a tool that takes the value no other way gets it as an argument, and then
+it is visible for as long as the tool runs. Never print or echo a retrieved
+value, or write it to a file (that includes `cs -secrets export` output).
+`cs -secrets --help` lists the rest of the verbs.
 
 **When you find a credential already in the workspace**, invoke the
 `store-secret` skill — it carries the full procedure. Replace the literal with
-the reference the file wants — `${API_KEY}` in a config, `$(cs -secrets get
-API_KEY)` in a shell script. Doing it by hand instead, the safe path is exactly
+the reference the file wants — `${API_KEY}` in a config, and in a shell script
+one of the three forms above. Doing it by hand instead, the safe path is exactly
 this: create a fresh scratch file OUTSIDE the session directory with
 `mktemp "${TMPDIR:-/tmp}/cs-secret.XXXXXX"` (any Write inside the session
 directory is snapshotted into the autosave ref and survives `rm`), write the

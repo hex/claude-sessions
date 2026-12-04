@@ -352,8 +352,9 @@ test_note_has_no_behavioral_instruction() {
 
 # The retrieval block invites `cs -secrets get` / `cs -secrets export`; on its
 # own that leaks plaintext into the tool result and transcript. The guidance
-# must also demonstrate consuming the value inline via command substitution
-# ($(cs -secrets get ...)) so the read path is as log-safe as the write path.
+# must also show a command substitution ($(cs -secrets get ...)) handing the
+# value straight to a command, so the read path is as log-safe as the write
+# path; the test below keeps that hand-over out of the command's arguments.
 test_new_session_secret_retrieval_is_transcript_safe() {
     "$CS_BIN" test-session <<< "" >/dev/null 2>&1 || true
     local claude_md="$CS_SESSIONS_ROOT/test-session/CLAUDE.local.md"
@@ -363,8 +364,8 @@ test_new_session_secret_retrieval_is_transcript_safe() {
         "retrieval guidance must show the inline-substitution safe form" || return 1
 }
 
-# A command's arguments are its command line, which `ps` shows to every process
-# of the same user while it runs and endpoint security software logs. The
+# A command's arguments are its command line, which `ps` shows to every user
+# on the machine while it runs and endpoint security software logs. The
 # retrieval guidance hands the value over on stdin, a file descriptor or the
 # environment, and never as `--token "$(cs -secrets get ...)"`, a shell
 # script's reference included. It says that piping cs's own output is allowed,
