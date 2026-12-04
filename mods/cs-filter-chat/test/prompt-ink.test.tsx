@@ -11,17 +11,18 @@ const PASSED = { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, 
 const record = (value: string, source: string) =>
   ['CS_PROMPT_INK_DISABLE', 'Terminal', 'Colour my prompts', 'flagoff', '-', 'off', 'now', 'applies by your next prompt', value, source, '-', 'Draws each prompt you type.'].join('\t')
 
-type World = { porcelain: string; pin?: string; filterChat: '0' | '1' }
+type World = { porcelain: string; pin?: string; filterChat: '0' | '1'; noBin?: true }
 
 /**
  * A cs session at /session that cs trusts: its filter chat file says
  * `filterChat`, cs answers `-config list --porcelain` with `porcelain`, and
- * the environment pins CS_PROMPT_INK_DISABLE to `pin`. Every process, log
+ * the environment pins CS_PROMPT_INK_DISABLE to `pin` and, unless `noBin`,
+ * names cs as CS_BIN. Every process, log
  * and invalidate is recorded; the engine draws each row as `engine prompt`.
  */
 function world(on: On, w: World) {
   const seen = { runs: [] as string[][], logs: [] as string[], invalidations: 0, engine: 0 }
-  on('env.get', ($, e) => ({ value: e.name === 'CS_BIN' ? CS_BIN : e.name === 'CLAUDE_SESSION_NAME' ? 'alpha' : e.name === 'CS_PROMPT_INK_DISABLE' ? w.pin : undefined }))
+  on('env.get', ($, e) => ({ value: e.name === 'CS_BIN' ? (w.noBin ? undefined : CS_BIN) : e.name === 'CLAUDE_SESSION_NAME' ? 'alpha' : e.name === 'CS_PROMPT_INK_DISABLE' ? w.pin : undefined }))
   on('session.cwd', () => ({ value: '/session' }))
   on('fs.read', ($, e) => e.path === '/session/.cs/local/config' ? { value: `CS_FILTER_CHAT=${w.filterChat}\n` } : { deny: 'ENOENT: no such file or directory' })
   on('fs.exists', ($, e) => ({ value: e.path === '/session/.cs/local' }))
@@ -101,6 +102,32 @@ test('a session file that sets it to 0 outranks an environment pin of 1, as cs r
   const mounted = await $.ui.mount(row('Read the notes', { kind: 'composer' }, 'plain'))
   expect(await textsOf(mounted)).toEqual(['❯', 'Read the notes'])
   await mounted.unmount()
+})
+
+test('without CS_BIN, the environment alone answers and no process starts: unset draws the ink, a pin of 1 keeps the engine drawing', async ($, on) => {
+  const seen = world(on, { porcelain: '', filterChat: '0', noBin: true })
+  const mounted = await $.ui.mount(row('Read the notes', { kind: 'composer' }, 'plain'))
+  expect(await textsOf(mounted)).toEqual(['❯', 'Read the notes'])
+  await mounted.unmount()
+  expect(seen.runs).toEqual([])
+  expect(seen.logs).toEqual([])
+})
+
+test('without CS_BIN and with the environment pinning it to 1, a composer row keeps the engine drawing', async ($, on) => {
+  const seen = world(on, { porcelain: '', pin: '1', filterChat: '0', noBin: true })
+  const mounted = await $.ui.mount(row('Read the notes', { kind: 'composer' }, 'plain'))
+  expect(await textsOf(mounted)).toEqual(['engine prompt'])
+  await mounted.unmount()
+  expect(seen.runs).toEqual([])
+})
+
+test('with filter chat off and the setting unset, a composer row that reports itself expanded keeps the engine drawing', async ($, on) => {
+  const seen = world(on, { porcelain: `${record('-', 'default')}\n`, filterChat: '0' })
+  const expanded = { ...row('Read the notes', { kind: 'composer' }, 'expanded'), props: { text: 'Read the notes', origin: { kind: 'composer' }, isExpanded: true } } as const
+  const mounted = await $.ui.mount(expanded)
+  expect(await textsOf(mounted)).toEqual(['engine prompt'])
+  await mounted.unmount()
+  expect(seen.engine).toBe(1)
 })
 
 test('with filter chat on, a composer row draws as filter chat draws it whatever the setting says', async ($, on) => {
