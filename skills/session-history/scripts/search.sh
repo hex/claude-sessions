@@ -73,6 +73,9 @@ done
 
 # The clock the budget reads, in milliseconds: bash 5's $EPOCHREALTIME, or
 # whole seconds from $SECONDS where the shell has no such clock (bash 3.2).
+# A whole-second clock reads the first tick as 1000 ms however little
+# passed, so on it a reading counts as spent only past one tick's error.
+tick_error=0
 now_ms() {
     local t="${EPOCHREALTIME:-}"
     case "$t" in
@@ -80,13 +83,14 @@ now_ms() {
         *) printf '%s\n' "$(( SECONDS * 1000 ))" ;;
     esac
 }
+case "${EPOCHREALTIME:-}" in [0-9]*.[0-9]*) ;; *) tick_error=1000 ;; esac
 started=$(now_ms)
 
 # Once the hooks' budget is spent the search gives up, saying so only on
-# stderr, which the hooks discard.
+# stderr, which the hooks discard. A budget of 0 is spent before it starts.
 stop_when_out_of_time() {
     [ -n "$budget" ] || return 0
-    [ $(( $(now_ms) - started )) -ge "$budget" ] || return 0
+    [ "$budget" -eq 0 ] || [ $(( $(now_ms) - started - tick_error )) -ge "$budget" ] || return 0
     echo "session-history: gave up after $budget ms" >&2
     exit 0
 }

@@ -317,7 +317,8 @@ _prompt_input() {  # prompt
 }
 
 _tool_input() {  # tool_name tool_input-json
-    jq -c --arg tool "$1" --argjson input "$2" '.session_id = "conv-now" | .tool_name = $tool | .tool_input = $input' "$POST_TOOL_USE"
+    jq -c --arg tool "$1" --argjson input "$2" --arg tp "$TRANSCRIPTS/conv-now.jsonl" \
+        '.session_id = "conv-now" | .transcript_path = $tp | .tool_name = $tool | .tool_input = $input' "$POST_TOOL_USE"
 }
 
 _context_of() {  # hook output
@@ -398,6 +399,38 @@ conv-a 2026-11-02T10:00:01.000Z assistant: Under docs/, as v2026.12.2 did with i
     assert_eq "" "$out" "a Grep elsewhere is left alone" || return 1
     out=$(CS_HISTORY_MIRROR_DISABLE=1 bash "$MIRROR" <<< "$(_tool_input Grep '{"pattern": "release_notes"}')") || return 1
     assert_eq "" "$out" "CS_HISTORY_MIRROR_DISABLE=1" || return 1
+    touch "$SESSION_DIR/.cs/local/disabled"
+    out=$(bash "$MIRROR" <<< "$(_tool_input Grep '{"pattern": "release_notes"}')") || return 1
+    assert_eq "" "$out" "a session whose hooks are off" || return 1
+}
+
+# A hook's hit is at most 300 characters, however much of a message its
+# pattern matches: the first 297 and "...". The prompt hook's words are
+# plain, so only the mirror can ask for more.
+test_a_hook_hit_is_cut_to_300_characters() {
+    require_tool rg || return $?
+    _release_conversations
+    local x2000 x247 out
+    x2000=$(printf '%2000s' '' | tr ' ' x)
+    x247=$(printf '%247s' '' | tr ' ' x)
+    _prompt "2026-11-05T10:00:00.000Z" "zanzibar $x2000" > "$TRANSCRIPTS/conv-long.jsonl"
+    out=$(bash "$MIRROR" <<< "$(_tool_input Grep '{"pattern": "zanzibar.*"}')") || return 1
+    assert_eq "conv-long 2026-11-05T10:00:00.000Z user: zanzibar $x247..." "$(_context_of "$out" | tail -n 1)" "the mirror's hit" || return 1
+}
+
+# Installed, the hooks live in ~/.claude/hooks/cs/ and the skill in
+# ~/.claude/skills/: each hook finds the skill's hook.sh there.
+test_the_installed_hooks_find_the_skill() {
+    require_tool rg || return $?
+    _release_conversations
+    local hooks="$HOME/.claude/hooks/cs" out
+    mkdir -p "$hooks" "$HOME/.claude/skills"
+    cp "$SCRIPT_DIR"/../hooks/*.sh "$hooks/"
+    cp -R "$SCRIPT_DIR/../skills/session-history" "$HOME/.claude/skills/"
+    out=$(bash "$hooks/session-history-mirror.sh" <<< "$(_tool_input Grep '{"pattern": "screenshots"}')") || return 1
+    assert_eq "conv-a 2026-11-02T10:00:02.000Z user: And the folder for screenshots?" "$(_context_of "$out" | tail -n 1)" "the mirror" || return 1
+    out=$(bash "$hooks/scope-prompt.sh" <<< "$(printf '%s' "where were the screenshots?" | jq -Rsc --arg tp "$TRANSCRIPTS/conv-now.jsonl" '{session_id: "conv-now", hook_event_name: "UserPromptSubmit", prompt: ., transcript_path: $tp}')") || return 1
+    assert_eq "conv-a 2026-11-02T10:00:02.000Z user: And the folder for screenshots?" "$(_context_of "$out" | grep '^conv-')" "the scope hook" || return 1
 }
 
 # The mirror reads the pattern as the command would: grep's basic regular
@@ -439,5 +472,7 @@ run_test test_the_prompt_hook_prints_nothing_without_hits
 run_test test_the_prompt_hook_stays_silent_when_switched_off_or_out_of_time
 run_test test_the_mirror_repeats_a_search_of_the_notes
 run_test test_the_mirror_reads_the_pattern_as_the_command_would
+run_test test_a_hook_hit_is_cut_to_300_characters
+run_test test_the_installed_hooks_find_the_skill
 
 report_results
