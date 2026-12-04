@@ -69,7 +69,9 @@ file_stamp() {  # file
 # Rewrite the index of every conversation whose transcript changed since it
 # was indexed. Each <id>.txt holds the person's prompts (a user line whose
 # content is a string, minus Claude Code's own isMeta lines) and Claude's text
-# blocks, one "<timestamp> user|assistant: <text>" line each, newlines
+# blocks, one "<timestamp> user|assistant: <text>" line each ("-" for a
+# message with no timestamp, so every line has the same three leading
+# fields), newlines
 # flattened and every other control character a space; tool calls, tool output and attachments never enter it. The
 # sidecar <id>.src records "<bytes> <epoch> <last timestamp>" of the transcript
 # as it was read: the first two say whether it changed, the third orders the
@@ -90,13 +92,13 @@ refresh_index() {
         [ "${recorded% *}" != "$stamp" ] || continue
         tmp=$(mktemp "$index/.$id.txt.XXXXXX")
         jq -rR 'fromjson? | select(type == "object" and .isMeta != true)
-            | (.timestamp // "" | tostring) as $ts
+            | (.timestamp // "" | tostring | if . == "" then "-" else . end) as $ts
             | if .type == "user" and (.message.content | type) == "string" then "\($ts) user: \(.message.content)"
               elif .type == "assistant" and (.message.content | type) == "array" then
                   (.message.content[] | select(type == "object" and .type == "text") | "\($ts) assistant: \(.text)")
               else empty end
             | gsub("[\r\n]+"; " ") | gsub("[\u0000-\u001f\u007f]"; " ")' "$t" > "$tmp" || { rm -f "$tmp"; die "could not index $t"; }
-        last=$(tail -n 1 "$tmp" | cut -d ' ' -f 1)
+        last=$(awk '$1 != "-" { last = $1 } END { print last }' "$tmp")
         mv -f "$tmp" "$index/$id.txt"
         tmp=$(mktemp "$index/.$id.src.XXXXXX")
         printf '%s %s\n' "$stamp" "${last:--}" > "$tmp"

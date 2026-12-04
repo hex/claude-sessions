@@ -69,6 +69,7 @@ _search() {  # args...
 # per message with its newlines flattened, and nothing a tool printed or was
 # asked to run.
 test_the_index_holds_prompts_and_prose_and_no_tool_text() {
+    require_tool rg || return $?
     {
         _meta "2026-11-02T09:59:59.000Z" "Caveat: METATEXT the staging proxy"
         _prompt "2026-11-02T10:00:00.000Z" "Which port does the staging proxy use?"
@@ -92,15 +93,18 @@ conv-a 2026-11-02T10:00:03.000Z assistant: The staging proxy listens on 8443. It
 # A transcript Claude Code is still writing can end in half a line; the lines
 # before it are indexed and the torn one is not.
 test_a_torn_last_line_is_skipped() {
+    require_tool rg || return $?
     {
         _prompt "2026-11-02T10:00:00.000Z" "Where do the release notes live?"
         _reply "2026-11-02T10:00:01.000Z" "In docs/releases."
+        printf '%s\n' '{"type":"user","message":{"role":"user","content":"undated release question"}}'
         printf '%s' '{"type":"user","message":{"role":"user","content":"half a li'
     } > "$TRANSCRIPTS/conv-a.jsonl"
     local out
     out=$(_search search 'release' 2>&1) || { echo "  FAIL: search failed: $out"; return 1; }
     assert_eq "conv-a 2026-11-02T10:00:00.000Z user: Where do the release notes live?
-conv-a 2026-11-02T10:00:01.000Z assistant: In docs/releases." "$out" "the whole lines are found" || return 1
+conv-a 2026-11-02T10:00:01.000Z assistant: In docs/releases.
+conv-a - user: undated release question" "$out" "the whole lines are found, an undated one under -" || return 1
 }
 
 # ============================================================================
@@ -111,6 +115,7 @@ conv-a 2026-11-02T10:00:01.000Z assistant: In docs/releases." "$out" "the whole 
 # name, not by the order the files were written or indexed in. The three
 # orders differ here, so a search that follows either of the others fails.
 test_hits_come_newest_conversation_first() {
+    require_tool rg || return $?
     _prompt "2026-11-03T09:00:00.000Z" "newest: the cache key moved" > "$TRANSCRIPTS/conv-b.jsonl"
     _prompt "2026-11-01T09:00:00.000Z" "oldest: the cache key was added" > "$TRANSCRIPTS/conv-a.jsonl"
     _prompt "2026-11-02T09:00:00.000Z" "middle: the cache key was renamed" > "$TRANSCRIPTS/conv-c.jsonl"
@@ -127,6 +132,7 @@ conv-a 2026-11-01T09:00:00.000Z user: oldest: the cache key was added" "$out" "n
 # planted in the index survives a search over an unchanged transcript and is
 # gone once the transcript grows.
 test_only_a_changed_transcript_is_reindexed() {
+    require_tool rg || return $?
     _prompt "2026-11-02T10:00:00.000Z" "first question about the build" > "$TRANSCRIPTS/conv-a.jsonl"
     _prompt "2026-11-01T10:00:00.000Z" "a question about the build cache" > "$TRANSCRIPTS/conv-b.jsonl"
     _search search 'build' > /dev/null 2>&1 || { echo "  FAIL: first search failed"; return 1; }
@@ -145,6 +151,7 @@ conv-b 2026-11-01T10:00:09.000Z user: PLANTEDB" "$out" "the changed transcript i
 # Claude Code deletes a transcript after cleanupPeriodDays; its index stays and
 # is still searched.
 test_an_index_outlives_its_transcript() {
+    require_tool rg || return $?
     _prompt "2026-11-02T10:00:00.000Z" "the deploy key rotates monthly" > "$TRANSCRIPTS/conv-a.jsonl"
     _search search 'deploy' > /dev/null 2>&1 || { echo "  FAIL: first search failed"; return 1; }
     rm "$TRANSCRIPTS/conv-a.jsonl"
@@ -160,6 +167,7 @@ test_an_index_outlives_its_transcript() {
 
 # Claude Code's config dir moves its transcripts, and cs follows it.
 test_claude_config_dir_moves_the_transcripts() {
+    require_tool rg || return $?
     unset CS_TRANSCRIPTS_DIR
     export CLAUDE_CONFIG_DIR="$TEST_TMPDIR/claude-config"
     local proj
@@ -178,6 +186,7 @@ test_claude_config_dir_moves_the_transcripts() {
 # An encrypted session's transcripts are in its vault, and so is the index of
 # their words: nothing is written in plaintext beside the vault.
 test_an_encrypted_session_keeps_the_index_in_its_vault() {
+    require_tool rg || return $?
     mkdir -p "$SESSION_DIR/.cs/vault-mnt/private" "$SESSION_DIR/.cs/vault-mnt/claude-config"
     ln -s vault-mnt/private "$SESSION_DIR/.cs/private"
     ln -s vault-mnt/claude-config "$SESSION_DIR/.cs/claude-config"
@@ -193,6 +202,7 @@ test_an_encrypted_session_keeps_the_index_in_its_vault() {
 }
 
 test_a_locked_vault_refuses_the_search() {
+    require_tool rg || return $?
     ln -s vault-mnt/private "$SESSION_DIR/.cs/private"
     local out rc=0
     out=$(_search search 'anything' 2>&1) || rc=$?
@@ -203,6 +213,7 @@ test_a_locked_vault_refuses_the_search() {
 }
 
 test_outside_a_session_the_search_refuses() {
+    require_tool rg || return $?
     unset CLAUDE_SESSION_DIR
     local out rc=0
     out=$(_search search 'anything' 2>&1) || rc=$?
@@ -217,6 +228,7 @@ test_outside_a_session_the_search_refuses() {
 # At most 40 hits, each the window around its match, and a line on stderr
 # saying how many more matched.
 test_hits_are_capped_at_40() {
+    require_tool rg || return $?
     local i long
     long=$(printf 'x%.0s' $(seq 1 700))
     {
@@ -237,6 +249,7 @@ test_hits_are_capped_at_40() {
 # 300 characters either side of the match, wherever it is. A match only in
 # the message's time shows the message's start.
 test_a_hit_shows_the_text_around_a_match_deep_in_a_message() {
+    require_tool rg || return $?
     local xs ys
     xs=$(printf 'x%.0s' $(seq 1 2500))
     ys=$(printf 'y%.0s' $(seq 1 2500))
@@ -253,6 +266,7 @@ test_a_hit_shows_the_text_around_a_match_deep_in_a_message() {
 # show prints the whole messages around one message of one conversation, the
 # message marked, so a hit can be read in place.
 test_show_prints_the_messages_around_one() {
+    require_tool rg || return $?
     local i
     {
         for i in 1 2 3 4 5 6 7; do
