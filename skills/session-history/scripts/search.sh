@@ -421,26 +421,23 @@ search_regex() {  # regex
 }
 
 # The search for any of a few words: lines holding the rarer words first.
-# One rg per word counts the lines holding it; the rarest words' lines are
+# One rg counts how often each word appears; the rarest words' lines are
 # then read, newest conversation first, until about 200 lines are in hand (at
 # least the rarest word's, cut at 200). Each of those lines scores the sum,
-# over the words it holds, of one over the number of lines holding that word,
+# over the words it holds, of one over the number of times that word appears,
 # so one rare identifier outweighs any number of common words; equal scores
 # keep the newest first. Every step is an rg the budget stops, or an awk over
 # those 200 lines, so the run stays bounded however large the index grows.
 search_words() {  # word...
-    local status=0 base=() w n counts=""
+    local status=0 base=() any=() w n counts=""
     while IFS= read -r a; do base+=("$a"); done < <(search_args)
     base+=(--with-filename -i -F)
-    for w in "$@"; do
-        status=0
-        run_bounded "$work/count" rg "${base[@]}" --count -e "$w" -- "$index" || status=$?
-        rg_finished "$status" "$work/count.err" "the word $w"
-        n=$(awk -F ':' '{ s += $NF } END { print s + 0 }' "$work/count")
-        [ "$n" -eq 0 ] || counts="$counts$n $w"$'\n'
-    done
+    for w in "$@"; do any+=(-e "$w"); done
+    run_bounded "$work/found" rg "${base[@]}" -o --no-filename --no-line-number "${any[@]}" -- "$index" || status=$?
+    rg_finished "$status" "$work/found.err" "the words"
+    counts=$(LC_ALL=C awk '{ held[tolower($0)]++ } END { for (w in held) print held[w], w }' "$work/found")
     [ -n "$counts" ] || return 0
-    printf '%s' "$counts" | LC_ALL=C sort -n -k1,1 > "$work/counts"
+    printf '%s\n' "$counts" | LC_ALL=C sort -n -k1,1 > "$work/counts"
     local fetch=() total=0
     while read -r n w; do
         [ "${#fetch[@]}" -eq 0 ] || [ $((total + n)) -le 200 ] || break
@@ -451,7 +448,7 @@ search_words() {  # word...
     run_bounded "$work/lines" rg "${base[@]}" --sortr path --line-number "${fetch[@]}" -- "$index" || status=$?
     rg_finished "$status" "$work/lines.err" "the words"
     LC_ALL=C awk -v max="$max_hits" -v width="$width" -v counts="$work/counts" "$WINDOW_AWK"'
-        BEGIN { while ((getline row < counts) > 0) { split(row, f, " "); m++; word[m] = f[2]; held[m] = f[1] } }
+        BEGIN { while ((getline row < counts) > 0) { p = index(row, " "); m++; word[m] = substr(row, p + 1); held[m] = substr(row, 1, p - 1) } }
         NR > 200 { exit }
         {
             p = index($0, ".txt:"); file = substr($0, 1, p + 3); rest = substr($0, p + 5)
