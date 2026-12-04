@@ -400,6 +400,11 @@ test_new_session_secret_retrieval_keeps_the_value_out_of_arguments() {
         "the section names the option for a reader that does not trim" || return 1
     assert_file_contains "$claude_md" "puts it in the tool result and the transcript" \
         "the section keeps the reason a bare get is never run" || return 1
+    # docker login --password-stdin needs a user name to run.
+    assert_file_contains "$claude_md" "docker login -u NAME --password-stdin" \
+        "the docker example runs as written" || return 1
+    assert_file_contains "$claude_md" "curl -H @<(printf 'Authorization: Bearer %s' " \
+        "the section shows a header for curl through a file descriptor" || return 1
 }
 
 # The rules SessionStart and SubagentStart inject are one line each; on reading

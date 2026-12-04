@@ -295,6 +295,29 @@ test_get_no_newline_prints_the_value_alone() {
         "-n is --no-newline" || return 1
 }
 
+# A value can hold newlines; --no-newline leaves off only the one get adds.
+test_get_no_newline_keeps_a_multi_line_value_whole() {
+    printf 'line1\nline2' | "$CS_SECRETS_BIN" set pem_key >/dev/null 2>&1
+    assert_eq "6c696e65310a6c696e6532" "$("$CS_SECRETS_BIN" get --no-newline pem_key | _hex)" \
+        "the inner newline stays and none is added" || return 1
+}
+
+# get prints the value with printf, never echo, which would read a value of -n
+# or -e as its own option.
+test_get_prints_a_value_that_looks_like_an_echo_option() {
+    printf '%s' '-n' | "$CS_SECRETS_BIN" set dash_n >/dev/null 2>&1
+    printf '%s' '-e' | "$CS_SECRETS_BIN" set dash_e >/dev/null 2>&1
+    assert_eq "2d6e0a" "$("$CS_SECRETS_BIN" get dash_n | _hex)" "a value of -n prints as -n" || return 1
+    assert_eq "2d650a" "$("$CS_SECRETS_BIN" get dash_e | _hex)" "a value of -e prints as -e" || return 1
+}
+
+# -n is get's option only where get takes options: after set NAME it is the
+# value, as before the option existed.
+test_set_takes_dash_n_as_its_value() {
+    "$CS_SECRETS_BIN" set flag_value -n >/dev/null 2>&1
+    assert_eq "2d6e0a" "$("$CS_SECRETS_BIN" get flag_value | _hex)" "set NAME -n stores -n" || return 1
+}
+
 # The option shapes get's output, so any other command refuses it rather than
 # ignore it.
 test_no_newline_is_refused_outside_get() {
@@ -5126,6 +5149,9 @@ run_test test_set_on_a_tty_does_not_echo_the_value
 run_test test_store_with_spaces_in_value
 run_test test_get_no_newline_prints_the_value_alone
 run_test test_no_newline_is_refused_outside_get
+run_test test_get_no_newline_keeps_a_multi_line_value_whole
+run_test test_get_prints_a_value_that_looks_like_an_echo_option
+run_test test_set_takes_dash_n_as_its_value
 run_test test_store_with_special_chars
 run_test test_store_overwrites_existing
 run_test test_get_nonexistent_fails

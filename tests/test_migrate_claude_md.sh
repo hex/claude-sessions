@@ -928,7 +928,7 @@ test_migrate_rewrites_the_secrets_section_of_a_session_an_earlier_release_stampe
 # A section cs did not write is the user's and stays byte for byte. One that
 # still teaches the inline argument form gets one warning naming the file and
 # the fix; an edited section without that form gets none.
-_ARGV_WARNING='the edited Secure Secrets Handling section passes a secret as --token'
+_ARGV_WARNING='its Secure Secrets Handling section, which you edited, contains --token'
 test_migrate_warns_once_about_an_edited_section_that_keeps_the_argument_form() {
     local dir before out
     dir=$(create_test_session "argvedited")
@@ -992,6 +992,99 @@ test_feature_reopen_leaves_an_edited_secrets_section_alone() {
     assert_eq "$before" "$(cat "$wt/CLAUDE.local.md")" "an edited section is left byte for byte" || return 1
 }
 
+# The warning is said once for a given section text: a second open with the
+# stamp gone runs the phase again and says nothing, and the section stays.
+test_migrate_warns_about_one_edited_section_text_only_once() {
+    local dir out
+    dir=$(create_test_session "argvonce")
+    _write_secrets_fixture "$dir/CLAUDE.local.md" 1
+    sed 's/^Consume a secret inline/Consume every secret inline/' "$dir/CLAUDE.local.md" > "$dir/CLAUDE.local.md.edited"
+    mv "$dir/CLAUDE.local.md.edited" "$dir/CLAUDE.local.md"
+    out=$(CS_ACTOR=alice "$CS_BIN" "argvonce" < /dev/null 2>&1) || true
+    assert_eq "1" "$(printf '%s\n' "$out" | grep -cF -- "$_ARGV_WARNING")" "the first open warns" || return 1
+    assert_output_contains "$out" "edit that line to pass the value on stdin (cs -secrets get NAME | tool --token-stdin)" \
+        "the warning names an edit that works without the docs" || return 1
+    rm -f "$dir/.cs/local/migrated"
+    out=$(CS_ACTOR=alice "$CS_BIN" "argvonce" < /dev/null 2>&1) || true
+    assert_eq "0" "$(printf '%s\n' "$out" | grep -cF -- "$_ARGV_WARNING")" "a second open of the same text says nothing" || return 1
+}
+
+# The matcher compares what cannot change a section's meaning away: line
+# endings, trailing spaces and runs of blank lines. A section cs wrote that
+# differs only in those is rewritten; a CRLF file keeps CRLF on every line.
+_insert_blank_after_fence() {  # file
+    awk 'prev == "```" && /^Never print or echo a retrieved secret/ { print "" } { print; prev = $0 }' "$1" > "$1.new" && mv "$1.new" "$1"
+}
+
+test_migrate_rewrites_a_secrets_section_with_extra_blank_lines_or_trailing_spaces() {
+    local dir want
+    "$CS_BIN" "freshnorm" < /dev/null > /dev/null 2>&1 || true
+    want=$(_secrets_section_of "$CS_SESSIONS_ROOT/freshnorm/CLAUDE.local.md")
+    dir=$(create_test_session "blanknorm")
+    _write_secrets_fixture "$dir/CLAUDE.local.md" 4
+    _insert_blank_after_fence "$dir/CLAUDE.local.md"
+    assert_eq "1" "$(awk 'prev == "" && /^Never print or echo a retrieved secret/ { n++ } { prev = $0 } END { print n + 0 }' "$dir/CLAUDE.local.md")" \
+        "the fixture has a blank line after the fence" || return 1
+    CS_ACTOR=alice "$CS_BIN" "blanknorm" < /dev/null > /dev/null 2>&1 || true
+    assert_eq "$want" "$(_secrets_section_of "$dir/CLAUDE.local.md")" "an extra blank line does not stop the rewrite" || return 1
+
+    dir=$(create_test_session "spacenorm")
+    _write_secrets_fixture "$dir/CLAUDE.local.md" 1
+    sed 's/^Consume a secret inline.*/& /' "$dir/CLAUDE.local.md" > "$dir/CLAUDE.local.md.new"
+    mv "$dir/CLAUDE.local.md.new" "$dir/CLAUDE.local.md"
+    assert_file_contains "$dir/CLAUDE.local.md" '^Consume a secret inline.* $' "the fixture has a trailing space" || return 1
+    CS_ACTOR=alice "$CS_BIN" "spacenorm" < /dev/null > /dev/null 2>&1 || true
+    assert_eq "$want" "$(_secrets_section_of "$dir/CLAUDE.local.md")" "a trailing space does not stop the rewrite" || return 1
+}
+
+test_migrate_rewrites_a_crlf_secrets_section_in_crlf() {
+    local dir want lines crlf
+    "$CS_BIN" "freshcrlf" < /dev/null > /dev/null 2>&1 || true
+    want=$(_secrets_section_of "$CS_SESSIONS_ROOT/freshcrlf/CLAUDE.local.md")
+    dir=$(create_test_session "crlfsecrets")
+    _write_secrets_fixture "$dir/CLAUDE.local.md" 1
+    awk '{ printf "%s\r\n", $0 }' "$dir/CLAUDE.local.md" > "$dir/CLAUDE.local.md.new"
+    mv "$dir/CLAUDE.local.md.new" "$dir/CLAUDE.local.md"
+    CS_ACTOR=alice "$CS_BIN" "crlfsecrets" < /dev/null > /dev/null 2>&1 || true
+    tr -d '\r' < "$dir/CLAUDE.local.md" > "$TEST_TMPDIR/crlf-stripped.md"
+    assert_eq "$want" "$(_secrets_section_of "$TEST_TMPDIR/crlf-stripped.md")" "a CRLF section is rewritten" || return 1
+    lines=$(awk 'END { print NR }' "$dir/CLAUDE.local.md")
+    crlf=$(grep -c "$(printf '\r')\$" "$dir/CLAUDE.local.md")
+    assert_eq "$lines" "$crlf" "every line of the file still ends in CRLF" || return 1
+    assert_file_contains "$dir/CLAUDE.local.md" "USER-KEEP above the section" "the block before stays" || return 1
+}
+
+# A feature's CLAUDE.local.md without the protocol sentinel is a project's own
+# file, which the reopen never rewrites, whatever its secrets section says.
+test_feature_reopen_leaves_a_file_without_the_sentinel_alone() {
+    local wt before
+    create_test_session_with_git "featnosentinel" > /dev/null
+    "$CS_BIN" "featnosentinel@task1" < /dev/null > /dev/null 2>&1 || true
+    wt="$CS_SESSIONS_ROOT/featnosentinel@task1"
+    assert_file_exists "$wt/CLAUDE.local.md" "the feature has its own protocol file" || return 1
+    _write_secrets_fixture "$wt/CLAUDE.local.md" 1
+    grep -v 'cs:session-protocol' "$wt/CLAUDE.local.md" > "$wt/CLAUDE.local.md.new"
+    mv "$wt/CLAUDE.local.md.new" "$wt/CLAUDE.local.md"
+    before=$(cat "$wt/CLAUDE.local.md")
+    "$CS_BIN" "featnosentinel@task1" < /dev/null > /dev/null 2>&1 || true
+    assert_eq "$before" "$(cat "$wt/CLAUDE.local.md")" "a file without the sentinel is left byte for byte" || return 1
+}
+
+# A feature reopen runs the warning too, and says it once for a given text.
+test_feature_reopen_warns_about_an_edited_section_once() {
+    local wt out
+    create_test_session_with_git "featwarn" > /dev/null
+    "$CS_BIN" "featwarn@task1" < /dev/null > /dev/null 2>&1 || true
+    wt="$CS_SESSIONS_ROOT/featwarn@task1"
+    _write_secrets_fixture "$wt/CLAUDE.local.md" 1
+    sed 's/^Consume a secret inline/Consume every secret inline/' "$wt/CLAUDE.local.md" > "$wt/CLAUDE.local.md.edited"
+    mv "$wt/CLAUDE.local.md.edited" "$wt/CLAUDE.local.md"
+    out=$("$CS_BIN" "featwarn@task1" < /dev/null 2>&1) || true
+    assert_eq "1" "$(printf '%s\n' "$out" | grep -cF -- "$wt/CLAUDE.local.md: $_ARGV_WARNING")" "the first reopen warns, naming the file" || return 1
+    out=$("$CS_BIN" "featwarn@task1" < /dev/null 2>&1) || true
+    assert_eq "0" "$(printf '%s\n' "$out" | grep -cF -- "$_ARGV_WARNING")" "the second reopen says nothing" || return 1
+}
+
 run_test test_migrate_rewrites_every_secrets_section_cs_wrote
 run_test test_migrate_leaves_an_edited_secrets_section_alone
 run_test test_migrate_secrets_rewrite_is_a_no_op_the_second_time
@@ -1001,6 +1094,11 @@ run_test test_migrate_warns_once_about_an_edited_section_that_keeps_the_argument
 run_test test_migrate_does_not_warn_about_an_edited_section_without_the_argument_form
 run_test test_feature_reopen_rewrites_the_secrets_section_cs_wrote
 run_test test_feature_reopen_leaves_an_edited_secrets_section_alone
+run_test test_migrate_warns_about_one_edited_section_text_only_once
+run_test test_migrate_rewrites_a_secrets_section_with_extra_blank_lines_or_trailing_spaces
+run_test test_migrate_rewrites_a_crlf_secrets_section_in_crlf
+run_test test_feature_reopen_leaves_a_file_without_the_sentinel_alone
+run_test test_feature_reopen_warns_about_an_edited_section_once
 
 # An encrypted session (.cs/private present) keeps its objective, outcome and
 # session log in the vault, so its protocol gains a block that says so and
