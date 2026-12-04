@@ -3882,7 +3882,8 @@ test_run_facts_say_how_each_item_was_delivered() {
     _un_stop "DELTA" > /dev/null || return 1
     assert_eq "parked" "$(cat "$run/state")" "fixture: the run is parked" || return 1
     assert_eq "- goal (mode not recorded): 0 commit(s)" "$(_un_facts_section Goal)" "no ## Delivery: the goal's mode is not recorded" || return 1
-    assert_eq "- 7 (mode not recorded): left, 0 commit(s)" "$(_un_facts_section "Base tasks")" "no ## Delivery: the task's mode is not recorded" || return 1
+    assert_eq "- 7 (mode not recorded): left, 0 commit(s)
+- 9 (mode not recorded): not reached, 0 commit(s)" "$(_un_facts_section "Base tasks")" "no ## Delivery: each task's mode is not recorded" || return 1
     assert_eq "Commits with no Task trailer: 1." "$(_un_facts_section Branch | grep '^Commits with no Task trailer')" "no ## Delivery: the commit is untagged" || return 1
 }
 
