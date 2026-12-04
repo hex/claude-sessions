@@ -572,6 +572,16 @@ test_the_search_leaves_out_the_conversation_asking() {
 conv-a 2026-11-02T10:00:00.000Z user: earlier: the lighthouse lens" "$out" "--include-current keeps it" || return 1
 }
 
+# A pattern rg cannot read fails the search with rg's own words.
+test_a_bad_pattern_fails_with_rgs_words() {
+    require_tool rg || return $?
+    _prompt "2026-11-02T10:00:00.000Z" "the Lighthouse lens" > "$TRANSCRIPTS/conv-a.jsonl"
+    local out rc=0
+    out=$(_search search '(' 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the search fails" || return 1
+    assert_eq "session-history: rg failed on the pattern (exit 2): rg: regex parse error:" "$(printf '%s\n' "$out" | head -n 1)" "rg's words" || return 1
+}
+
 # The search ignores case unless asked not to.
 test_the_search_ignores_case_unless_told() {
     require_tool rg || return $?
@@ -869,6 +879,7 @@ run_test test_the_installed_hooks_find_the_skill
 run_test test_the_index_holds_only_what_the_person_typed
 run_test test_a_malformed_line_is_skipped_alone
 run_test test_the_search_leaves_out_the_conversation_asking
+run_test test_a_bad_pattern_fails_with_rgs_words
 run_test test_the_search_ignores_case_unless_told
 run_test test_a_pattern_with_named_groups_keeps_the_window
 run_test test_an_undated_conversation_sorts_by_its_transcript_time

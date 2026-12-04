@@ -165,16 +165,16 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 work=$(mktemp -d "$index/.work.XXXXXX")
 
-# Runs one command with its output in a file, under what is left of the
-# budget: a timer stops the command once it is spent, and the status is 124
-# then. The command runs in the background and is waited for, so a signal
+# Runs one command with its output in a file and its errors in <file>.err,
+# under what is left of the budget: a timer stops the command once it is
+# spent, and the status is 124 then. The command runs in the background and is waited for, so a signal
 # reaches this script's traps at once, and cleanup stops the command too.
 run_bounded() {  # output-file command...
     local out="$1" left secs dog="" status=0
     shift
     left=$(time_left)
     [ -z "$left" ] || [ "$left" -gt 0 ] || return 124
-    "$@" > "$out" &
+    "$@" > "$out" 2> "$out.err" &
     child=$!
     if [ -n "$left" ]; then
         secs=$(printf '%d.%03d' "$((left / 1000))" "$((left % 1000))")
@@ -194,6 +194,19 @@ run_bounded() {  # output-file command...
     fi
     [ "$status" -ne 143 ] || [ -z "$left" ] || status=124
     return "$status"
+}
+
+# Whether an rg run went well: a match or none (0, 1), or an error that is
+# only a file gone between listing and reading (a refresh renames the file of
+# a conversation it updates). Anything else stops the search with rg's words;
+# a run the budget stopped ends it quietly.
+rg_finished() {  # status errors-file what
+    [ "$1" -ne 124 ] || { echo "session-history: gave up after $budget ms" >&2; exit 0; }
+    [ "$1" -le 1 ] && return 0
+    if [ "$1" -eq 2 ] && [ -s "$2" ] && ! grep -v 'os error 2)' "$2" > /dev/null; then
+        return 0
+    fi
+    die "rg failed on $3 (exit $1): $(head -c 600 "$2")"
 }
 
 # What the index holds of a transcript, one "<timestamp> user|assistant:
@@ -395,8 +408,7 @@ search_regex() {  # regex
     args+=(--with-filename --no-line-number "$case_flag" -r $'\036$0\037')
     [ -z "$budget" ] || args+=(--max-count "$max_hits")
     run_bounded "$work/hits" rg "${args[@]}" -e "$1" -- "$index" || status=$?
-    [ "$status" -ne 124 ] || { echo "session-history: gave up after $budget ms" >&2; return 0; }
-    [ "$status" -le 1 ] || die "rg failed on the pattern (exit $status)"
+    rg_finished "$status" "$work/hits.err" "the pattern"
     LC_ALL=C awk -v max="$max_hits" -v width="$width" "$WINDOW_AWK"'
         NR > max { more++; next }
         {
@@ -423,8 +435,7 @@ search_words() {  # word...
     for w in "$@"; do
         status=0
         run_bounded "$work/count" rg "${base[@]}" --count -e "$w" -- "$index" || status=$?
-        [ "$status" -ne 124 ] || { echo "session-history: gave up after $budget ms" >&2; return 0; }
-        [ "$status" -le 1 ] || die "rg failed on the word $w (exit $status)"
+        rg_finished "$status" "$work/count.err" "the word $w"
         n=$(awk -F ':' '{ s += $NF } END { print s + 0 }' "$work/count")
         [ "$n" -eq 0 ] || counts="$counts$n $w"$'\n'
     done
@@ -438,8 +449,7 @@ search_words() {  # word...
     done < "$work/counts"
     status=0
     run_bounded "$work/lines" rg "${base[@]}" --sortr path --line-number "${fetch[@]}" -- "$index" || status=$?
-    [ "$status" -ne 124 ] || { echo "session-history: gave up after $budget ms" >&2; return 0; }
-    [ "$status" -le 1 ] || die "rg failed on the words (exit $status)"
+    rg_finished "$status" "$work/lines.err" "the words"
     LC_ALL=C awk -v max="$max_hits" -v width="$width" -v counts="$work/counts" "$WINDOW_AWK"'
         BEGIN { while ((getline row < counts) > 0) { split(row, f, " "); m++; word[m] = f[2]; held[m] = f[1] } }
         NR > 200 { exit }
