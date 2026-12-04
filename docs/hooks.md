@@ -65,6 +65,14 @@ its source it fills every `CS_*` setting the environment does not pin from the s
 `cs-shared.sh`, so each sources `cs-config.sh` first; without it they run on the
 environment alone.
 
+The cs mod and cs-images read a setting through cs: `cs -config list
+--porcelain`, whose records say which value a settings file gave a key. A mod
+imports nothing outside its own folder, so the build copies the one reader of
+that answer, `lib/mod-config.ts`, under a generated line, into each of the two
+as `hooks/cs-config.ts`. CI's
+build-sync job diffs the copies, and `tests/test_config.sh` checks that every mod
+importing it carries the build's copy.
+
 `cs_resolve_session` resolves in
 two ways and declines when neither applies, leaving each hook to take its own decline
 path (a silent exit, or the approval payload the blocking hooks owe Claude Code):
@@ -1037,8 +1045,8 @@ engine's commands for `/filter-chat`, and reads the
 session's colour, the filter chat setting's files and, with a key to draw, the status line's width record. The band renders a handful of times per turn, not per keystroke.
 
 
-`install.sh` deploys the mod's four files (`.claude-plugin/plugin.json`,
-`hooks/hooks.json`, `hooks/register.tsx` and the spinner tips file `tips.json`)
+`install.sh` deploys the mod's five files (`.claude-plugin/plugin.json`,
+`hooks/hooks.json`, `hooks/register.tsx`, the settings reader `hooks/cs-config.ts` and the spinner tips file `tips.json`)
 under `~/.claude/skills/cs/`
 beside the skills (the installer replaces a symlink an earlier opt-in left there
 with a real directory), and `cs -uninstall` removes the directory. Claude Code
@@ -1515,8 +1523,8 @@ It needs no `prompt.compose` hook, which organizations can refuse. The
 engine lists it as `/cs-images:show-image`. Turning drawing off leaves the
 skill in place.
 
-`install.sh` deploys five files under `~/.claude/skills/cs-images/`:
-`.claude-plugin/plugin.json`, `hooks/hooks.json`, `hooks/picture.ts`,
+`install.sh` deploys six files under `~/.claude/skills/cs-images/`:
+`.claude-plugin/plugin.json`, `hooks/hooks.json`, `hooks/cs-config.ts`, `hooks/picture.ts`,
 `hooks/register.tsx` and `skills/show-image/SKILL.md`. Tests stay under
 `mods/cs-images/test/`. The mod writes no heartbeat.
 
@@ -1802,7 +1810,8 @@ the same way as the `cs` mod: `CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1`, which every
 filter chat is on, the chat shows what you type and what Claude answers, and
 nothing of the work between them. Filter chat is off by default: a session turns
 it on with the switch below, and it draws only in a session that `cs -vet-session` accepts. While a session is off, every hook
-passes Claude Code's own drawing through.
+passes Claude Code's own drawing through, but for the prompts you type: the
+[prompt ink](#the-prompt-ink) draws them in the you ink.
 
 The switch is per session:
 
@@ -1834,7 +1843,9 @@ neither trims a line:
 - Else the session's file answers, else this machine's. A file's last line
   naming the key with `1` or `0` wins.
 - Nothing says: off, the default. cs-filter-chat starts no process and logs
-  nothing. Outside a directory with `.cs/local` it is off whatever is set.
+  nothing for filter chat; the [prompt ink](#the-prompt-ink) makes its own
+  reads. Outside a directory with `.cs/local`, filter chat stays off whatever
+  the setting says.
 - A read error other than a missing file says nothing of the setting.
   cs-filter-chat logs the path and the error, and skips a line that repeats
   the one it logged last.
@@ -1857,9 +1868,9 @@ timeout), the same rule the cs mod asks before its own writes:
   load, a setting that reads on costs one
   `cs -vet-session` process (0.15-0.44 s), and the hooked rows wait for its
   answer before they draw. A session cs refuses reads as off: every row keeps
-  Claude Code's own drawing, and the log says `cs-filter-chat: filter chat is off in this session:` with
+  Claude Code's own drawing, your prompts aside under the prompt ink, and the log says `cs-filter-chat: filter chat is off in this session:` with
   the refusal, again only when the refusal changes. A setting that reads off starts no
-  process.
+  `cs -vet-session` process.
 - `/filter-chat status` picks up the `/cs` pane, a shell or a second Claude
   process in the directory, and vets a flip to on that neither writer made before it turns
   filter chat on. `/filter-chat status` on an unchanged setting and the usage line
@@ -1870,9 +1881,13 @@ timeout), the same rule the cs mod asks before its own writes:
 What it draws while on:
 
 - Your messages. A message you typed draws a bold `❯` in the you ink at Claude
-  Code's 2-column margin, then your text. A slash command draws its name in
-  that ink and its arguments dim. Off the terminal, as on desktop, your rows
-  keep Claude Code's drawing.
+  Code's 2-column margin, then your text in that ink as plain text, one
+  that starts with `/` and names no command, such as `/tmp is full of
+  logs`, included. Claude Code draws a slash command it runs itself, and the
+  mod never sees it. A message over 10000 characters keeps Claude
+  Code's drawing, its first and last 2500 characters around a rule naming
+  what it hid. Off the terminal, as on desktop, your rows keep Claude Code's
+  drawing.
 - Claude's replies, at the same margin, with no label. The reply's Markdown
   is Claude Code's drawing (or cs-mermaid's), so diagrams draw whichever mod
   loads first.
@@ -1909,13 +1924,47 @@ value, with no restart. A value outside these in `settings.json` reads as
 your theme on every draw, `auto`, the colour-blind and the ANSI themes
 included, and the mod reads no other `/config` row.
 
+### The prompt ink
+
+While filter chat is off, the prompts you type still draw in the you ink: a
+prompt from the composer draws as filter chat draws your message, a bold `❯`
+in the you ink at the 2-column margin and your text in that ink. A slash
+command Claude Code runs never reaches the mod. Every other row keeps Claude
+Code's drawing: messages from other sessions, helpers and teammates, task
+notifications, hook feedback, a message Claude Code did not stamp, and every
+other source, as do a row that reports itself expanded, every row off the
+terminal and a prompt over 10000 characters, which Claude Code draws as its
+first and last 2500 characters around a rule naming what it hid. Filter chat on draws as above, whatever the prompt ink's setting
+says.
+
+The prompt ink is on by default. The cs setting `CS_PROMPT_INK_DISABLE`, which
+`/cs` lists in its `Terminal` group as `Colour my prompts`, turns it off at
+`1`; off, your prompts keep Claude Code's drawing. The mod reads it as it
+reads `CS_FILTER_CHAT`, by cs's precedence and with no process: an export in
+the shell that launched cs pins it, else the session's `.cs/local/config`
+answers, else this machine's file, and a file's last line naming the key with
+`1` or `0` wins. It reads at the first prompt row a load draws with filter
+chat off, which waits for the read, and again as each main-loop turn starts. A
+read that moves the setting redraws the rows, so a change in `/cs` applies by
+your next prompt; a turn that starts while a read is still going reads again,
+and the rows follow the newer read. A read that fails outright leaves the row
+in Claude Code's drawing and goes to the debug log; the next row reads again,
+and the read that settles redraws the rows it missed. A settings file the mod
+fails to read says nothing, as cs
+reads a file it cannot read as empty, so the next file answers; for a reason
+other than its absence the transcript names the path and the error, once
+until the error changes. The prompt ink asks no
+`cs -vet-session`: it draws in every session the mod loads in, a directory with
+no `.cs/local` and a session cs refuses included.
+
 Off costs a little, because every hook stays registered: there is no install
 switch. A session that is off starts no `cs -vet-session` process, and the
-mod keeps no transcript, runs no clock and writes no state.
+mod keeps no transcript, runs no clock and writes no state. The prompt ink
+reads the settings files once per load and once per main-loop turn.
 
-`install.sh` deploys the mod's eight files (`.claude-plugin/plugin.json`, `hooks/hooks.json`,
+`install.sh` deploys the mod's nine files (`.claude-plugin/plugin.json`, `hooks/hooks.json`,
 `hooks/register.tsx`, `hooks/session.ts`, `hooks/settings.ts`,
-`hooks/verdict.ts`, `hooks/words.ts` and `hooks/draw.tsx`) under
+`hooks/verdict.ts`, `hooks/words.ts`, `hooks/draw.tsx` and `hooks/prompt-ink.ts`) under
 `~/.claude/skills/cs-filter-chat/`, `cs -doctor`'s drift scan holds them to the
 checkout, and `cs -uninstall` removes the directory. An install also clears
 from a copy left under the old name, `~/.claude/skills/cs-chat-only/`, every

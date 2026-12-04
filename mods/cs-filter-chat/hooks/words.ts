@@ -10,6 +10,7 @@ export const marks = { dot: '·' } as const
 export const logs = {
   unread: (path: string, reason: string) => `could not read ${path}: ${reason}`,
   filterChatOff: (refusal: string) => `filter chat is off in this session: ${refusal}`,
+  promptInkNotRead: (reason: string) => `CS_PROMPT_INK_DISABLE not read: ${reason}`,
 } as const
 export const replies = {
   notASession: 'this directory is not a cs session (no .cs/local), so nothing changed.',
@@ -22,12 +23,6 @@ export const replies = {
 export const commands = {
   filterChat: { name: 'filter-chat', description: "Show only your messages and Claude's replies in this session: toggle, on, off or status", argumentHint: 'on | off | status', immediate: true },
 } as const
-
-/** §3.1: a message that starts with a slash command: its name, then its arguments (empty when it has none). */
-export function slashCommand(text: string): { readonly name: string; readonly args: string } | undefined {
-  const match = /^(\/[A-Za-z0-9][\w:.-]*)(?:\s+([\s\S]*))?$/.exec(text.trim())
-  return match?.[1] ? { name: match[1], args: (match[2] ?? '').trim() } : undefined
-}
 
 export type Tone = 'violet' | 'red' | 'plain'
 export type ErrorLine = { readonly head: string; readonly rest: readonly string[]; readonly tone: Tone; readonly act: boolean }

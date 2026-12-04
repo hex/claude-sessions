@@ -561,6 +561,7 @@ stays with its session.
 | `CS_NO_ITERM2` | `1` (on) or `0` (off) | off | the tab title, the bell bounce and the status line's iTerm reads: now; the launch's iTerm tmux path: at the next launch |
 | `CS_NERD_FONTS` | `1` (on) or `0` (off) | off | at the next cs command |
 | `CS_FILTER_CHAT` | `1` (on) or `0` (off) | off | `/filter-chat` and its key: now. Here or in a shell: the next launch |
+| `CS_PROMPT_INK_DISABLE` | `1` (on) or `0` (off) | off | by your next prompt |
 | `CS_IMAGE_COLUMNS` | a whole number from 8 to 180 | 80 | by your next prompt |
 | `CS_NO_TASK_TOOLS` | `1` (on) or `0` (off) | off | at the next launch |
 | `CS_NO_UPDATE_CHECK` | `1` (on) or `0` (off) | off | at the next launch |
@@ -751,6 +752,12 @@ Filter chat is off by default. While it is on, the chat shows what you type and
 what Claude answers, and nothing of the work between them. `/filter-chat`, or
 the cs mod's `filter chat` key, switches it for this session: each runs
 `cs <session> -config set CS_FILTER_CHAT`. See [the filter chat mod](hooks.md#cs-filter-chat-not-a-hook-script--a-claude-code-mod).
+
+While filter chat is off, the prompts you type still draw in your colour: a
+bold `❯` and your text in the colour of the `/config` row `cs: Filter chat:
+your lines' colour`. `CS_PROMPT_INK_DISABLE=1`, `Colour my prompts` in the
+`Terminal` group of `/cs`, turns that off; a change applies by your next
+prompt. See [the prompt ink](hooks.md#the-prompt-ink).
 
 ## Environment variables cs sets for you
 

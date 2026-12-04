@@ -27,19 +27,24 @@ export const BAND_PLUGIN = 'cs'
 export const BAND_ELEMENT = 'cs-filter-chat'
 
 /**
- * What a settings file's text says of the key: the last line naming it with a
- * value cs accepts, `1` or `0`, undefined with none. The key is the text before
- * the line's first `=`, and nothing is trimmed.
+ * What a settings file's text says of the flag `key`: the last line naming it
+ * with a value cs accepts, `1` or `0`, undefined with none. The key is the text
+ * before the line's first `=`, and nothing is trimmed.
  */
-export function filterChatFlag(text: string): boolean | undefined {
+export function flagOf(text: string, key: string): boolean | undefined {
   let flag: boolean | undefined
   for (const line of text.split('\n')) {
     const at = line.indexOf('=')
-    if (at < 0 || line.slice(0, at) !== FILTER_CHAT_KEY) continue
+    if (at < 0 || line.slice(0, at) !== key) continue
     const value = line.slice(at + 1)
     if (value === '1' || value === '0') flag = value === '1'
   }
   return flag
+}
+
+/** What a settings file's text says of CS_FILTER_CHAT (flagOf). */
+export function filterChatFlag(text: string): boolean | undefined {
+  return flagOf(text, FILTER_CHAT_KEY)
 }
 
 /**

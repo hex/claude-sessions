@@ -51,6 +51,7 @@ _CS_CONFIG_SPEC=(
     'CS_NO_ITERM2|Terminal|iTerm2 features|flagoff|flag|-|off|now+launch|the tab title, the bell bounce and the iTerm reads of the bar: now. The iTerm tmux path of the launch: the next launch.|Uses iTerm2 for the tab title, a dock bounce when a turn ends and the theme of your profile.'
     'CS_NERD_FONTS|Terminal|Nerd Font glyphs|flag|flag|-|off|now|applies at the next cs command|Shows Nerd Font icons in cs banners and session lists; needs a Nerd Font in the terminal.'
     'CS_FILTER_CHAT|Terminal|Filter chat|flag|flag|-|off|now+launch|/filter-chat and its key: now. A change here or in a shell: the next launch.|Shows only your prompts and the replies from Claude in this session; its key or /filter-chat flips it.'
+    'CS_PROMPT_INK_DISABLE|Terminal|Colour my prompts|flagoff|flag|-|off|now|applies by your next prompt|Draws each prompt you type in the chat in your colour, set in /config as the filter chat colour of your lines.'
     'CS_IMAGE_COLUMNS|Terminal|Picture width (columns)|text|imagecols|-|80|now|applies by your next prompt|The most columns a picture in a reply takes, from 8 to 180; its height scales with it.'
     'CS_NO_MAIL_WAKE|Mail|Wake on mail|flagoff|flag|-|off|now|applies when the next turn ends|Unread mail from another session takes a turn, so the exchange goes on without you typing.'
     'CS_MAIL_WAKE_MAX|Mail|Wakes in a row|text|num|-|5|now|applies when the next turn ends|How many turns mail may take in a row before it waits for a prompt from you.'

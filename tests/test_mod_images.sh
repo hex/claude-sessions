@@ -25,7 +25,7 @@ test_mod_declares_both_config_rows() {
 
 test_mod_is_deployed_by_the_installer() {
     local file
-    for file in .claude-plugin/plugin.json hooks/hooks.json hooks/picture.ts hooks/register.tsx skills/show-image/SKILL.md; do
+    for file in .claude-plugin/plugin.json hooks/hooks.json hooks/cs-config.ts hooks/picture.ts hooks/register.tsx skills/show-image/SKILL.md; do
         assert_file_exists "$MOD/$file" "the mod has $file" || return 1
         assert_file_contains "$SCRIPT_DIR/../install.sh" "cs-images/$file" "install.sh lists $file" || return 1
     done

@@ -2,7 +2,7 @@
 // ABOUTME: A new Load is made by every register(); the mirror is written by the load's one record read and by event hooks, never by a render.
 import type { EngineInterface } from 'claude-code'
 
-import { CONFIG_FILE, CS_LOCAL, FILTER_CHAT_KEY, VET_TIMEOUT_MS, filterChatFlag } from './settings'
+import { CONFIG_FILE, CS_LOCAL, FILTER_CHAT_KEY, VET_TIMEOUT_MS, flagOf } from './settings'
 import { logs } from './words'
 
 type $ = EngineInterface
@@ -35,8 +35,8 @@ export type Load = {
   vet?: Vetted
   /** The last read-side refusal logged, so each distinct refusal is logged once per load, as cs's band de-duplicates its filter chat complaint. Cleared by a pass. */
   vetLogged?: string
-  /** The last settings file read error logged (readFilterChat); a read that finds the same error again does not log it twice in a row. */
-  fileLogged?: string
+  /** Each settings file's read error last logged, by path (fileFlag, for filter chat and the prompt ink alike): a read that finds the same error in the same file again logs nothing; a read that succeeds or finds the file absent forgets it. */
+  fileLogged: Map<string, string>
   /**
    * Read tickets for the setting (applyFilterChat): `started` is taken
    * when a read begins, `applied` is the ticket of the read the mirror holds.
@@ -51,7 +51,7 @@ export type Load = {
 }
 
 export function newLoad(): Load {
-  return { reads: { started: 0, applied: 0 } }
+  return { reads: { started: 0, applied: 0 }, fileLogged: new Map() }
 }
 
 /**
@@ -81,7 +81,9 @@ export function newLoad(): Load {
  * through on its own isExpanded excepted: site() returns it before the
  * await). The hook's budget does not count the wait (HookBudget: the clock
  * stops while a $ call is in flight). After it settles, the off path costs
- * no op.
+ * no op of filter chat's; a UserMessage row also waits for the prompt ink's
+ * own per-load read (prompt-ink.promptInkRecord, the settings files, no
+ * process).
  *
  * A mirror, not a per-draw read. The setting can change behind it only through
  * a writer other than cs's band press and /filter-chat (the /cs pane, a shell,
@@ -108,9 +110,9 @@ export function filterChatRecord(load: Load, $: $): Promise<boolean> {
  *   neither says                        off (the default): no vet and no log
  *   a read error but ENOENT             that file says nothing, logged with the path and the error
  *
- * A log line that repeats the last one written (Load.fileLogged) is not
- * written again, whichever read finds it; a different line is, and so is a
- * line that returns after another.
+ * Each file's read error is logged once (Load.fileLogged, keyed by path) and
+ * again only when that file's error changes; a successful read or a missing
+ * file clears its entry.
  */
 export async function readFilterChat(load: Load, $: $, cwd: string): Promise<boolean> {
   const pin = await $.env.get('CS_FILTER_CHAT')
@@ -119,26 +121,48 @@ export async function readFilterChat(load: Load, $: $, cwd: string): Promise<boo
 }
 
 async function machineFlag(load: Load, $: $): Promise<boolean | undefined> {
+  const path = await machineConfigPath($)
+  return path === undefined ? undefined : flagAt(load, $, path)
+}
+
+/** This machine's settings file as cs names it: `$XDG_CONFIG_HOME/cs/config`, else `$HOME/.config/cs/config`, else none. */
+export async function machineConfigPath($: $): Promise<string | undefined> {
   const xdg = await $.env.get('XDG_CONFIG_HOME')
   const home = await $.env.get('HOME')
-  if (xdg) return flagAt(load, $, `${xdg}/cs/config`)
-  return home ? flagAt(load, $, `${home}/.config/cs/config`) : undefined
+  if (xdg) return `${xdg}/cs/config`
+  return home ? `${home}/.config/cs/config` : undefined
 }
 
 async function flagAt(load: Load, $: $, path: string): Promise<boolean | undefined> {
-  try {
-    return filterChatFlag(await $.fs.read(path))
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
-    if (!/\bENOENT\b/.test(message)) await logFileProblem(load, $, logs.unread(path, message))
-    return undefined
-  }
+  return fileFlag(load, $, path, FILTER_CHAT_KEY)
 }
 
-async function logFileProblem(load: Load, $: $, line: string): Promise<void> {
-  if (line === load.fileLogged) return
-  load.fileLogged = line
-  await $.ui.log(line)
+/**
+ * What one settings file says of the flag `key` (settings.flagOf). A file
+ * that cannot be read says nothing, as cs's loader reads a missing,
+ * unreadable or directory path as empty (lib/03-config.sh _cs_config_read),
+ * so the reader goes on to the next file; any read error but ENOENT is
+ * logged with the path and the error, once until that file's error changes
+ * (Load.fileLogged).
+ */
+export async function fileFlag(load: Load, $: $, path: string, key: string): Promise<boolean | undefined> {
+  let text: string
+  try {
+    text = await $.fs.read(path)
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    if (/\bENOENT\b/.test(message)) load.fileLogged.delete(path)
+    else await logFileProblem(load, $, path, message)
+    return undefined
+  }
+  load.fileLogged.delete(path)
+  return flagOf(text, key)
+}
+
+async function logFileProblem(load: Load, $: $, path: string, message: string): Promise<void> {
+  if (load.fileLogged.get(path) === message) return
+  load.fileLogged.set(path, message)
+  await $.ui.log(logs.unread(path, message))
 }
 
 /**

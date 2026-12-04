@@ -1156,6 +1156,7 @@ test_install_replaces_a_symlinked_mod_directory() {
     _cs_shipped_content > "$elsewhere/hooks/hooks.json"
     _cs_shipped_content > "$elsewhere/.claude-plugin/plugin.json"
     _cs_shipped_content > "$elsewhere/tips.json"
+    _cs_shipped_content > "$elsewhere/hooks/cs-config.ts"
     ln -s "$elsewhere" "$fake_home/.claude/skills/cs"
     HOME="$fake_home" bash "$INSTALL_SH" > /dev/null 2>&1 < /dev/null || { echo "  FAIL: install.sh exited non-zero"; return 1; }
     [ ! -L "$fake_home/.claude/skills/cs" ] && [ -d "$fake_home/.claude/skills/cs" ] \
@@ -1169,6 +1170,7 @@ test_install_replaces_a_symlinked_mod_directory() {
     mkdir -p "$sub_home/.claude/skills/cs" "$sub_target"
     _cs_shipped_content > "$sub_target/register.tsx"
     _cs_shipped_content > "$sub_target/hooks.json"
+    _cs_shipped_content > "$sub_target/cs-config.ts"
     ln -s "$sub_target" "$sub_home/.claude/skills/cs/hooks"
     HOME="$sub_home" bash "$INSTALL_SH" > /dev/null 2>&1 < /dev/null || { echo "  FAIL: install.sh exited non-zero (subdir link)"; return 1; }
     [ ! -L "$sub_home/.claude/skills/cs/hooks" ] && [ -d "$sub_home/.claude/skills/cs/hooks" ] \
