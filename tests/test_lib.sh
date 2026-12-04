@@ -624,6 +624,11 @@ stop_notice_text() {  # hook output
         || { printf 'not a notice'; printf '    hook output: %s\n' "$1" >&2; }
 }
 
+# A path as a BRE that matches only itself.
+_bre_literal() {  # text
+    printf '%s' "$1" | sed 's/[][\.*^$]/\\&/g'
+}
+
 # --- Terminal Helpers ---
 
 # Run a command with a real pty on stdout and stderr, for the code paths gated
