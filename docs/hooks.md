@@ -1935,7 +1935,11 @@ answers, else this machine's file, and a file's last line naming the key with
 `1` or `0` wins. It reads at the first prompt row a load draws with filter
 chat off, which waits for the read, and again as each main-loop turn starts. A
 read that moves the setting redraws the rows, so a change in `/cs` applies by
-your next prompt. A settings file the mod fails to read says nothing, as cs
+your next prompt; a turn that starts while a read is still going reads again,
+and the rows follow the newer read. A read that fails outright leaves the row
+in Claude Code's drawing and goes to the debug log; the next row reads again,
+and the read that settles redraws the rows it missed. A settings file the mod
+fails to read says nothing, as cs
 reads a file it cannot read as empty, so the next file answers; for a reason
 other than its absence the transcript names the path and the error, once
 until the error changes. The prompt ink asks no

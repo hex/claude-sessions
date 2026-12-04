@@ -5,6 +5,7 @@ import type { EngineInterface } from 'claude-code'
 import { fileFlag, machineConfigPath } from './session'
 import type { Load } from './session'
 import { CONFIG_FILE } from './settings'
+import { logs } from './words'
 
 type $ = EngineInterface
 
@@ -12,43 +13,65 @@ type $ = EngineInterface
 export const PROMPT_INK_KEY = 'CS_PROMPT_INK_DISABLE'
 
 export type PromptInk = {
-  /** On or off as the last read found it; undefined until a read settles. */
+  /** On or off as the newest read found it; undefined until a read settles. */
   on?: boolean
-  /** The load's first read, which every UserMessage draw with filter chat off awaits until it settles. */
+  /** The read every UserMessage draw with filter chat off awaits until a read settles; cleared when it fails, so the next draw reads again. */
   first?: Promise<boolean>
-  /** The read in flight: a read asked for while one runs shares it, so an older answer never lands after a newer one. */
-  reading?: Promise<boolean>
+  /** How many reads have started: a read that settles after a newer one started answers with the newer one, so an older answer never lands after a newer one. */
+  started: number
+  /** The newest read started. */
+  newest?: Promise<boolean>
+  /** A draw found no switch, as its read failed, and kept Claude Code's drawing: the first read that settles redraws. */
+  missed: boolean
 }
 
 export function newPromptInk(): PromptInk {
-  return {}
-}
-
-/** The load's first read, started by whichever caller asks first. */
-export function promptInkRecord(ink: PromptInk, load: Load, $: $): Promise<boolean> {
-  return ink.first ??= readPromptInk(ink, load, $)
-}
-
-export function readPromptInk(ink: PromptInk, load: Load, $: $): Promise<boolean> {
-  if (ink.reading === undefined) {
-    const reading: Promise<boolean> = refresh(ink, load, $).finally(() => {
-      if (ink.reading === reading) ink.reading = undefined
-    })
-    ink.reading = reading
-  }
-  return ink.reading
+  return { started: 0, missed: false }
 }
 
 /**
- * Reads the setting and applies it to the switch. A read that moves a switch
- * a read already set redraws, so the rows follow at the next prompt; the
- * first read draws nothing again, as every row waits for it.
+ * The switch a draw uses: the newest read's, else the load's first read,
+ * started by whichever caller asks first. A first read that fails answers
+ * off, so the draw keeps Claude Code's drawing, and is logged to the debug
+ * log; the next draw reads again, and the read that settles redraws.
  */
-async function refresh(ink: PromptInk, load: Load, $: $): Promise<boolean> {
+export async function promptInkRecord(ink: PromptInk, load: Load, $: $): Promise<boolean> {
+  if (ink.on !== undefined) return ink.on
+  const first = ink.first ??= readPromptInk(ink, load, $)
+  try {
+    return await first
+  } catch (error) {
+    ink.missed = true
+    if (ink.first === first) {
+      ink.first = undefined
+      await $.ui.log(logs.promptInkNotRead(error instanceof Error ? error.message : String(error)), { to: 'debug' })
+    }
+    return false
+  }
+}
+
+/** Reads the setting again, as a main-loop turn's start asks: a read in flight does not stand in for it, as the files may have changed since it started. */
+export function readPromptInk(ink: PromptInk, load: Load, $: $): Promise<boolean> {
+  const read = refresh(ink, load, $, ++ink.started)
+  ink.newest = read
+  return read
+}
+
+/**
+ * Reads the setting and applies it to the switch, unless a newer read has
+ * started, whose answer it takes. A read that moves a switch a read already
+ * set redraws, so the rows follow at the next prompt; the first read to
+ * settle redraws only when a draw missed it, as every other row waits for it.
+ */
+async function refresh(ink: PromptInk, load: Load, $: $, read: number): Promise<boolean> {
   const on = !await promptInkDisabled(load, $)
+  const newer = read === ink.started ? undefined : ink.newest
+  if (newer !== undefined) return newer
   const was = ink.on
   ink.on = on
-  if (was !== undefined && was !== on) await $.ui.invalidate('ui.render')
+  const redraw = was === undefined ? ink.missed : was !== on
+  ink.missed = false
+  if (redraw) await $.ui.invalidate('ui.render')
   return on
 }
 

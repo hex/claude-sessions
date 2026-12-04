@@ -10,7 +10,17 @@ const PASSED = { ...FAILED, exitCode: 0, stderr: '' }
 
 /** A file's text, or the error its read fails with. */
 type FileState = string | { readonly deny: string }
-type World = { session?: FileState; machine?: FileState; pin?: string; filterChat: '0' | '1'; noBin?: true; noLocal?: true; refused?: true; commands?: string[] }
+type World = { session?: FileState; machine?: FileState; pin?: string; filterChat: '0' | '1'; noBin?: true; noLocal?: true; refused?: true; commands?: string[]; failPins?: number; hold?: Hold }
+/** Holds the second read of the session's settings file, the prompt ink's first after filter chat's: `reached` settles when it starts, and it answers what it found then once `release` is called. */
+type Hold = { reached: Promise<void>; reach: () => void; release: () => void; released: Promise<void>; passed: number; used?: true }
+
+function hold(): Hold {
+  let reach = () => {}
+  let release = () => {}
+  const reached = new Promise<void>(resolve => { reach = resolve })
+  const released = new Promise<void>(resolve => { release = resolve })
+  return { reached, reach, release, released, passed: 0 }
+}
 
 /**
  * A cs session at /session that cs trusts. Its settings file holds
@@ -19,16 +29,29 @@ type World = { session?: FileState; machine?: FileState; pin?: string; filterCha
  * environment pins CS_PROMPT_INK_DISABLE to `pin`, and CS_BIN names cs unless
  * `noBin`. With `noLocal` the directory has no .cs/local and so no settings
  * file. cs vets the session unless `refused`; any other cs run fails, so a
- * reading that leaned on cs would show. Every process, log and invalidate is recorded; the
+ * reading that leaned on cs would show. The first `failPins` reads of
+ * CS_PROMPT_INK_DISABLE fail, and `hold` holds the prompt ink's first read
+ * of the session's file. Every process, log and invalidate is recorded; the
  * engine draws each row as `engine prompt`. `commands` are the slash commands
  * Claude Code lists.
  */
 function world(on: On, w: World) {
   const seen = { runs: [] as string[][], logs: [] as string[], invalidations: 0, engine: 0 }
-  on('env.get', ($, e) => ({ value: e.name === 'CS_BIN' ? (w.noBin ? undefined : '/bin/cs') : e.name === 'CLAUDE_SESSION_NAME' ? 'alpha' : e.name === 'HOME' ? '/home' : e.name === 'CS_PROMPT_INK_DISABLE' ? w.pin : undefined }))
+  on('env.get', ($, e) => {
+    if (e.name === 'CS_PROMPT_INK_DISABLE' && w.failPins) {
+      w.failPins--
+      return { deny: 'the environment could not be read' }
+    }
+    return { value: e.name === 'CS_BIN' ? (w.noBin ? undefined : '/bin/cs') : e.name === 'CLAUDE_SESSION_NAME' ? 'alpha' : e.name === 'HOME' ? '/home' : e.name === 'CS_PROMPT_INK_DISABLE' ? w.pin : undefined }
+  })
   on('session.cwd', () => ({ value: '/session' }))
-  on('fs.read', ($, e) => {
+  on('fs.read', async ($, e) => {
     const state = e.path === SESSION_CONFIG && w.noLocal ? undefined : e.path === SESSION_CONFIG ? (typeof w.session === 'object' ? w.session : { text: `CS_FILTER_CHAT=${w.filterChat}\n${w.session ?? ''}` }) : e.path === MACHINE_CONFIG ? (typeof w.machine === 'object' ? w.machine : w.machine === undefined ? undefined : { text: w.machine }) : undefined
+    if (e.path === SESSION_CONFIG && w.hold && !w.hold.used && w.hold.passed++ === 1) {
+      w.hold.used = true
+      w.hold.reach()
+      await w.hold.released
+    }
     if (state === undefined) return { deny: 'ENOENT: no such file or directory' }
     return 'deny' in state ? { deny: state.deny } : { value: state.text }
   })
@@ -186,6 +209,43 @@ for (const [name, w] of [
   expect(await textsOf(mounted)).toEqual(['❯', 'Read the notes'])
   expect(seen.runs.filter(argv => argv[1] !== '-vet-session')).toEqual([])
   await mounted.unmount()
+})
+
+test('a first read that fails leaves the prompt in the engine drawing, the next row reads again, and the read that settles redraws the row that failed', async ($, on) => {
+  const seen = world(on, { filterChat: '0', failPins: 1 })
+  const first = await $.ui.mount(row('Read the notes', { kind: 'composer' }, 'first'))
+  expect(await textsOf(first)).toEqual(['engine prompt'])
+  const second = await $.ui.mount(row('Now the tests', { kind: 'composer' }, 'second'))
+  expect(await textsOf(second)).toEqual(['❯', 'Now the tests'])
+  await first.redraw()
+  expect([seen.invalidations, await textsOf(first), seen.logs]).toEqual([1, ['❯', 'Read the notes'], ['CS_PROMPT_INK_DISABLE not read: cs-filter-chat: $.env.get: the environment could not be read']])
+  await first.unmount()
+  await second.unmount()
+})
+
+test('a first read that fails is followed by the read a main-loop turn makes, which redraws the row that failed', async ($, on) => {
+  const seen = world(on, { filterChat: '0', failPins: 1 })
+  on('turn.start', (_$, e) => ({ turnId: e.turnId }))
+  const first = await $.ui.mount(row('Read the notes', { kind: 'composer' }, 'first'))
+  expect(await textsOf(first)).toEqual(['engine prompt'])
+  await $.turn.start({ text: 'go on', turnId: 'turn-1' })
+  await first.redraw()
+  expect([seen.invalidations, await textsOf(first), seen.logs]).toEqual([1, ['❯', 'Read the notes'], ['CS_PROMPT_INK_DISABLE not read: cs-filter-chat: $.env.get: the environment could not be read']])
+  await first.unmount()
+})
+
+test('a main-loop turn that starts while the load\'s first read is still reading reads the files again, and the row waiting on the first read draws from the newer read', async ($, on) => {
+  const w: World = { filterChat: '0', hold: hold() }
+  const seen = world(on, w)
+  on('turn.start', (_$, e) => ({ turnId: e.turnId }))
+  const mounting = $.ui.mount(row('Read the notes', { kind: 'composer' }, 'first'))
+  await w.hold?.reached
+  w.session = 'CS_PROMPT_INK_DISABLE=1\n'
+  await $.turn.start({ text: 'go on', turnId: 'turn-1' })
+  w.hold?.release()
+  const first = await mounting
+  expect([await textsOf(first), seen.invalidations]).toEqual([['engine prompt'], 0])
+  await first.unmount()
 })
 
 test('with filter chat off and the setting unset, a composer row that reports itself expanded keeps the engine drawing', async ($, on) => {

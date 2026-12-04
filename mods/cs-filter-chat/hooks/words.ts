@@ -10,7 +10,7 @@ export const marks = { dot: '·' } as const
 export const logs = {
   unread: (path: string, reason: string) => `could not read ${path}: ${reason}`,
   filterChatOff: (refusal: string) => `filter chat is off in this session: ${refusal}`,
-  promptInkNotRead: (reason: string) => `CS_PROMPT_INK_DISABLE not read again: ${reason}`,
+  promptInkNotRead: (reason: string) => `CS_PROMPT_INK_DISABLE not read: ${reason}`,
 } as const
 export const replies = {
   notASession: 'this directory is not a cs session (no .cs/local), so nothing changed.',

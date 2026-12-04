@@ -255,7 +255,7 @@ async function site<C extends Hooked>($: $, e: RenderInput<C>, next: (e: RenderI
     if ('isExpanded' in e.props && e.props.isExpanded) return await engine()
     const on = load.on ?? await filterChatRecord(load, $)
     const painter: Painter<C> | undefined = on ? paint
-      : whileOff !== undefined && (promptInk.on ?? await promptInkRecord(promptInk, load, $)) ? whileOff
+      : whileOff !== undefined && await promptInkRecord(promptInk, load, $) ? whileOff
       : undefined
     if (painter === undefined) return await engine()
     const pen: Pen = { el: $.ui.resolve(e), ink, pad: e.surface === 'terminal' ? 2 : 0, commands: await commandsFor($, e) }
