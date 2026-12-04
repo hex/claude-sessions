@@ -10,7 +10,7 @@ All notable changes to cs are documented here. Release notes are also available 
 - The prompts you type draw in your colour in every session, with filter chat off as well as on: a bold `❯` and your text in the colour of the `/config` row `cs: Filter chat: your lines' colour`, a slash command's included. Messages from other sessions, helpers and teammates, task notifications and hook feedback keep Claude Code's drawing. The new cs setting `CS_PROMPT_INK_DISABLE`, `Colour my prompts` in the `Terminal` group of `/cs`, turns it off at `1`; a change applies by your next prompt. With filter chat on, your prompts draw as before whatever it says.
 
 ### Changed
-- With filter chat on, a message that starts with a slash command draws as one line of text in your colour, as any other message does, instead of the command's name in your colour and its arguments dim.
+- With filter chat on, a message that starts with a slash command draws as text in your colour, as any other message does, instead of the command's name in your colour and its arguments dim.
 
 ## 2026.12.2
 

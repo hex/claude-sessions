@@ -1873,8 +1873,8 @@ timeout), the same rule the cs mod asks before its own writes:
 What it draws while on:
 
 - Your messages. A message you typed draws a bold `❯` in the you ink at Claude
-  Code's 2-column margin, then your text in that ink as one line of plain
-  text, a message that starts with a slash command included. Off the
+  Code's 2-column margin, then your text in that ink as plain text, a
+  message that starts with a slash command included. Off the
   terminal, as on desktop, your rows keep Claude Code's drawing.
 - Claude's replies, at the same margin, with no label. The reply's Markdown
   is Claude Code's drawing (or cs-mermaid's), so diagrams draw whichever mod

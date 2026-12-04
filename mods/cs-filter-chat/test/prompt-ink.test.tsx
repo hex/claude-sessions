@@ -95,7 +95,7 @@ test('with filter chat off and the setting unset, a composer row draws the bold 
   await command.unmount()
 })
 
-test('a prompt that starts with a slash draws as one line of plain text in the you ink: a path, a command, a plugin\'s command, one with no arguments, another case and an alias alike', async ($, on) => {
+test('a prompt that starts with a slash draws as plain text in the you ink: a path, a command, a plugin\'s command, one with no arguments, another case and an alias alike', async ($, on) => {
   world(on, { filterChat: '0' })
   for (const [index, text] of ['/tmp is full of logs', '/clear', '/cs-images:show-image the diagram', '/Review the branch', '/continue'].entries()) {
     const mounted = await $.ui.mount(row(text, { kind: 'composer' }, `row-${index}`))
