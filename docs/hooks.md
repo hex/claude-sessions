@@ -1925,8 +1925,9 @@ in the you ink at the 2-column margin and your text in that ink, a slash
 command's name in the ink and its arguments dim. Every other row keeps Claude
 Code's drawing: messages from other sessions, helpers and teammates, task
 notifications, hook feedback, a message Claude Code did not stamp, and every
-other source, as do a row that reports itself expanded and every row off the
-terminal. Filter chat on draws as above, whatever the prompt ink's setting
+other source, as do a row that reports itself expanded, every row off the
+terminal and a prompt over 10000 characters, which Claude Code draws as its
+first and last 2500 characters around a rule naming what it hid. Filter chat on draws as above, whatever the prompt ink's setting
 says.
 
 The prompt ink is on by default. The cs setting `CS_PROMPT_INK_DISABLE`, which

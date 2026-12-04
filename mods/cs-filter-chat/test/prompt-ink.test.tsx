@@ -135,6 +135,16 @@ test('the command list is asked for once per load, only for a slash row the mod 
   await second.unmount()
 })
 
+test('a prompt longer than the 10000 characters Claude Code draws in full keeps the engine drawing, and one of 10000 draws in the you ink', async ($, on) => {
+  world(on, { filterChat: '0' })
+  const long = await $.ui.mount(row('a'.repeat(10001), { kind: 'composer' }, 'long'))
+  const full = await $.ui.mount(row('a'.repeat(10000), { kind: 'composer' }, 'full'))
+  const drawn = (texts: (string | undefined)[]) => texts.map(text => text === undefined || text.length <= 20 ? text : `${text.length} characters`)
+  expect([drawn(await textsOf(long)), drawn(await textsOf(full))]).toEqual([['engine prompt'], ['❯', '10000 characters']])
+  await long.unmount()
+  await full.unmount()
+})
+
 test('with the you ink set to success, the composer row draws in success', { options: { youInk: 'success' } }, async ($, on) => {
   world(on, { filterChat: '0' })
   const plain = await $.ui.mount(row('Read the notes', { kind: 'composer' }, 'plain'))
