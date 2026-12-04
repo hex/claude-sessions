@@ -110,9 +110,9 @@ export function filterChatRecord(load: Load, $: $): Promise<boolean> {
  *   neither says                        off (the default): no vet and no log
  *   a read error but ENOENT             that file says nothing, logged with the path and the error
  *
- * A log line that repeats the last one written (Load.fileLogged) is not
- * written again, whichever read finds it; a different line is, and so is a
- * line that returns after another.
+ * Each file's read error is logged once (Load.fileLogged, keyed by path) and
+ * again only when that file's error changes; a successful read or a missing
+ * file clears its entry.
  */
 export async function readFilterChat(load: Load, $: $, cwd: string): Promise<boolean> {
   const pin = await $.env.get('CS_FILTER_CHAT')

@@ -1678,7 +1678,7 @@ CS_PAYLOAD_SHA256=(
     "529fd7aa9b22d012870c0a106899b65f6a37eac022c7ffb77898042038e03167  mods/cs-filter-chat/hooks/hooks.json"
     "ac0f7f057e2be94717ab40a6a59f8576dc104a8ad157f1533e9c7329f7a89549  mods/cs-filter-chat/hooks/prompt-ink.ts"
     "13e145d35e410c22963e961551e3e5f2436389ab8ced6249b3748ab1a4b6966b  mods/cs-filter-chat/hooks/register.tsx"
-    "af95ac4b533ebccc12a32174a510bba4747a7789436f73d4c95ec9ad803f6fec  mods/cs-filter-chat/hooks/session.ts"
+    "2290b17bd0f0f47461d8f9a785e3d4f739408bc6b1a562fab9618f292ae158bc  mods/cs-filter-chat/hooks/session.ts"
     "e63e01810a76e64a1ddf729aa21b7ae46ad689de0a5ecfebdaf944edf6ee1b9d  mods/cs-filter-chat/hooks/settings.ts"
     "b587acc9f6327d6645d2b0baa389ab1542de5205ab07e269d9d7b8cdd26c5228  mods/cs-filter-chat/hooks/verdict.ts"
     "cef22e562812a337d9c8c75e353402bbcd27efff07453b14b590eb1e23e1d183  mods/cs-filter-chat/hooks/words.ts"

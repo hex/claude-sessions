@@ -275,7 +275,7 @@ test('a first read that fails after a turn\'s newer read settled draws from the 
   await first.unmount()
 })
 
-test('a read that settles after a turn\'s newer read started, and before that newer read fails, keeps its answer: the row draws from it', async ($, on) => {
+test('a read that settles after a turn\'s newer read has failed keeps its answer: the row draws from it', async ($, on) => {
   const w: World = { filterChat: '0', hold: hold() }
   const seen = world(on, w)
   on('turn.start', (_$, e) => ({ turnId: e.turnId }))
