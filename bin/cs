@@ -8510,15 +8510,36 @@ and the `store-secret` skill read the value on **stdin** via a file redirect —
 never `echo`/`printf` a secret into a pipe or a Bash heredoc, either of which
 puts the plaintext in the Bash command itself.
 
-Consume a secret inline — `some-command --token "$(cs -secrets get API_KEY)"` —
-so it stays out of the tool result and the transcript. A retrieved value is read
-by a command, never printed, echoed, piped, or written to a file (that includes
-`cs -secrets export` output). `cs -secrets --help` lists the rest of the verbs.
+Hand a retrieved value to the command that uses it without putting it in the
+command's arguments: they are its command line, which `ps` shows and endpoint
+security software may log. In order of preference:
+
+1. stdin: `cs -secrets get API_KEY | some-command --token-stdin`, as in
+   `gh auth login --with-token` or `docker login -u NAME --password-stdin`.
+   Piping the output of `cs -secrets get` is not the pipe ruled out above: the
+   command holds the secret's name, never its value. A curl header goes the
+   same way, with only its prefix in the command line:
+   `{ printf 'Authorization: Bearer '; cs -secrets get API_KEY; } | curl -H @- URL`.
+2. a file descriptor (bash or zsh, not sh):
+   `some-command --token-file <(cs -secrets get API_KEY)`; the command line
+   holds only a `/dev/fd` path.
+3. an environment variable the tool reads by name:
+   `API_KEY="$(cs -secrets get API_KEY)" some-command`; off the command line,
+   though security software may record the environment too. `$API_KEY` in
+   the command's own arguments is the argument form again.
+
+Forms 1 and 2 pass on the newline `get` ends the value with; for a tool that
+does not trim it, use `cs -secrets get --no-newline`. Only a tool that takes
+the value no other way gets it as an argument, visible for as long as the tool
+runs. Never run a bare `cs -secrets get` or print a retrieved value, which
+puts it in the tool result and the transcript, and never write it to a file
+(that includes `cs -secrets export` output). `cs -secrets --help` lists the
+rest of the verbs.
 
 **When you find a credential already in the workspace**, invoke the
 `store-secret` skill — it carries the full procedure. Replace the literal with
-the reference the file wants — `${API_KEY}` in a config, `$(cs -secrets get
-API_KEY)` in a shell script. Doing it by hand instead, the safe path is exactly
+the reference the file wants — `${API_KEY}` in a config, and in a shell script
+one of the three forms above. Doing it by hand instead, the safe path is exactly
 this: create a fresh scratch file OUTSIDE the session directory with
 `mktemp "${TMPDIR:-/tmp}/cs-secret.XXXXXX"` (any Write inside the session
 directory is snapshotted into the autosave ref and survives `rm`), write the
@@ -10154,14 +10175,44 @@ _wrap_only_migrate() {  # file
 }
 
 # Every Secure Secrets Handling section cs has written into a CLAUDE.local.md
-# before the current one, heading first, newest first, separated by a line of
-# @@. Each is a matcher: _secrets_section_migrate rewrites a section only when
-# it equals one of these to the byte. The by-hand paths they describe store the
-# value and delete the scratch file as two steps, pipe the value, or pass it in
-# argv; the current section stores and deletes in one Bash command from a
-# mktemp file outside the session.
+# before the current one, heading first, separated by a line of @@: the nine
+# wordings releases shipped, newest first, then the four only a development
+# build wrote, newest first. Each is a matcher: _secrets_section_migrate
+# rewrites a section only when its words equal one of these, compared without
+# carriage returns, trailing spaces and tabs, or blank lines
+# (_SECRETS_SECTION_AWK). Each released one hands a retrieved value to a
+# command in its arguments or says nothing about it, and all but the newest
+# describe a by-hand path that stores the value and deletes the scratch file as
+# two steps, pipes the value, or passes it in argv. The development ones keep
+# the value out of arguments, but for the newest one's curl header: /bin/sh
+# keeps @<( literal and expands the $(...) inside it, which puts the value in
+# curl's. The current section keeps a retrieved value out of arguments and
+# stores and deletes in one Bash command from a mktemp file outside the session.
 _secrets_section_wordings() {
     cat << 'EOF'
+## Secure Secrets Handling
+
+Secrets live in the cs session store, never in a project file. `cs -secrets set`
+and the `store-secret` skill read the value on **stdin** via a file redirect —
+never `echo`/`printf` a secret into a pipe or a Bash heredoc, either of which
+puts the plaintext in the Bash command itself.
+
+Consume a secret inline — `some-command --token "$(cs -secrets get API_KEY)"` —
+so it stays out of the tool result and the transcript. A retrieved value is read
+by a command, never printed, echoed, piped, or written to a file (that includes
+`cs -secrets export` output). `cs -secrets --help` lists the rest of the verbs.
+
+**When you find a credential already in the workspace**, invoke the
+`store-secret` skill — it carries the full procedure. Replace the literal with
+the reference the file wants — `${API_KEY}` in a config, `$(cs -secrets get
+API_KEY)` in a shell script. Doing it by hand instead, the safe path is exactly
+this: create a fresh scratch file OUTSIDE the session directory with
+`mktemp "${TMPDIR:-/tmp}/cs-secret.XXXXXX"` (any Write inside the session
+directory is snapshotted into the autosave ref and survives `rm`), write the
+value to the path it printed with the **Write** tool, then store it and
+delete the scratch file in ONE Bash command, which keeps the store's exit
+status: `f='<that path>'; cs -secrets set NAME < "$f"; rc=$?; rm -f "$f"; exit $rc`.
+@@
 ## Secure Secrets Handling
 
 Secrets live in the cs session store, never in a project file. `cs -secrets set`
@@ -10361,6 +10412,165 @@ cs -secrets export                 # Export as environment variables
 ```bash
 cs -secrets set <name> <value>     # Store manually
 ```
+@@
+## Secure Secrets Handling
+
+Secrets live in the cs session store, never in a project file. `cs -secrets set`
+and the `store-secret` skill read the value on **stdin** via a file redirect —
+never `echo`/`printf` a secret into a pipe or a Bash heredoc, either of which
+puts the plaintext in the Bash command itself.
+
+Hand a retrieved value to the command that uses it without putting it in the
+command's arguments: they are its command line, which `ps` shows and endpoint
+security software may log. In order of preference:
+
+1. stdin: `cs -secrets get API_KEY | some-command --token-stdin`, as in
+   `gh auth login --with-token` or `docker login -u NAME --password-stdin`.
+   Piping the output of `cs -secrets get` is not the pipe ruled out above: the
+   command holds the secret's name, never its value.
+2. a file descriptor (bash or zsh, not sh):
+   `some-command --token-file <(cs -secrets get API_KEY)`; the command line
+   holds only a `/dev/fd` path. For a curl header, through the builtin printf:
+   `curl -H @<(printf 'Authorization: Bearer %s' "$(cs -secrets get API_KEY)") URL`.
+3. an environment variable the tool reads by name:
+   `API_KEY="$(cs -secrets get API_KEY)" some-command`; off the command line,
+   though security software may record the environment too. `$API_KEY` in
+   the command's own arguments is the argument form again.
+
+Forms 1 and 2 pass on the newline `get` ends the value with; for a tool that
+does not trim it, use `cs -secrets get --no-newline`. Only a tool that takes
+the value no other way gets it as an argument, visible for as long as the tool
+runs. Never run a bare `cs -secrets get` or print a retrieved value, which
+puts it in the tool result and the transcript, and never write it to a file
+(that includes `cs -secrets export` output). `cs -secrets --help` lists the
+rest of the verbs.
+
+**When you find a credential already in the workspace**, invoke the
+`store-secret` skill — it carries the full procedure. Replace the literal with
+the reference the file wants — `${API_KEY}` in a config, and in a shell script
+one of the three forms above. Doing it by hand instead, the safe path is exactly
+this: create a fresh scratch file OUTSIDE the session directory with
+`mktemp "${TMPDIR:-/tmp}/cs-secret.XXXXXX"` (any Write inside the session
+directory is snapshotted into the autosave ref and survives `rm`), write the
+value to the path it printed with the **Write** tool, then store it and
+delete the scratch file in ONE Bash command, which keeps the store's exit
+status: `f='<that path>'; cs -secrets set NAME < "$f"; rc=$?; rm -f "$f"; exit $rc`.
+@@
+## Secure Secrets Handling
+
+Secrets live in the cs session store, never in a project file. `cs -secrets set`
+and the `store-secret` skill read the value on **stdin** via a file redirect —
+never `echo`/`printf` a secret into a pipe or a Bash heredoc, either of which
+puts the plaintext in the Bash command itself.
+
+Hand a retrieved value to the command that uses it without putting it in the
+command's arguments: they are its command line, which `ps` shows and endpoint
+security software may log. In order of preference:
+
+1. stdin: `cs -secrets get API_KEY | some-command --token-stdin`, as in
+   `gh auth login --with-token` or `docker login --password-stdin`. Piping the
+   output of `cs -secrets get` is not the pipe ruled out above: the command
+   holds the secret's name, never its value.
+2. a file descriptor (bash or zsh, not sh):
+   `some-command --token-file <(cs -secrets get API_KEY)`; the command line
+   holds only a `/dev/fd` path.
+3. an environment variable the tool reads by name:
+   `API_KEY="$(cs -secrets get API_KEY)" some-command`; off the command line,
+   though security software may record the environment too. `$API_KEY` in
+   the command's own arguments is the argument form again.
+
+Forms 1 and 2 pass on the newline `get` ends the value with; for a tool that
+does not trim it, use `cs -secrets get --no-newline`. Only a tool that takes
+the value no other way gets it as an argument, visible for as long as the tool
+runs. Never run a bare `cs -secrets get` or print a retrieved value, which
+puts it in the tool result and the transcript, and never write it to a file
+(that includes `cs -secrets export` output). `cs -secrets --help` lists the
+rest of the verbs.
+
+**When you find a credential already in the workspace**, invoke the
+`store-secret` skill — it carries the full procedure. Replace the literal with
+the reference the file wants — `${API_KEY}` in a config, and in a shell script
+one of the three forms above. Doing it by hand instead, the safe path is exactly
+this: create a fresh scratch file OUTSIDE the session directory with
+`mktemp "${TMPDIR:-/tmp}/cs-secret.XXXXXX"` (any Write inside the session
+directory is snapshotted into the autosave ref and survives `rm`), write the
+value to the path it printed with the **Write** tool, then store it and
+delete the scratch file in ONE Bash command, which keeps the store's exit
+status: `f='<that path>'; cs -secrets set NAME < "$f"; rc=$?; rm -f "$f"; exit $rc`.
+@@
+## Secure Secrets Handling
+
+Secrets live in the cs session store, never in a project file. `cs -secrets set`
+and the `store-secret` skill read the value on **stdin** via a file redirect —
+never `echo`/`printf` a secret into a pipe or a Bash heredoc, either of which
+puts the plaintext in the Bash command itself.
+
+Hand a retrieved value to the command that uses it without putting it in the
+command's arguments: they are its command line, which `ps` shows and endpoint
+security software may log. In order of preference:
+
+1. stdin: `cs -secrets get API_KEY | some-command --token-stdin`, as in
+   `gh auth login --with-token` or `docker login --password-stdin`. Piping the
+   output of `cs -secrets get` is not the pipe ruled out above: the command
+   holds the secret's name, never its value.
+2. a file descriptor: `some-command --token-file <(cs -secrets get API_KEY)`;
+   the command line holds only a `/dev/fd` path.
+3. an environment variable the tool reads:
+   `API_KEY="$(cs -secrets get API_KEY)" some-command`; off the command line,
+   though security software may record the environment too.
+
+Only a tool that takes the value no other way gets it as an argument, visible
+for as long as the tool runs. Never print or echo a retrieved value, or write
+it to a file (that includes `cs -secrets export` output).
+`cs -secrets --help` lists the rest of the verbs.
+
+**When you find a credential already in the workspace**, invoke the
+`store-secret` skill — it carries the full procedure. Replace the literal with
+the reference the file wants — `${API_KEY}` in a config, and in a shell script
+one of the three forms above. Doing it by hand instead, the safe path is exactly
+this: create a fresh scratch file OUTSIDE the session directory with
+`mktemp "${TMPDIR:-/tmp}/cs-secret.XXXXXX"` (any Write inside the session
+directory is snapshotted into the autosave ref and survives `rm`), write the
+value to the path it printed with the **Write** tool, then store it and
+delete the scratch file in ONE Bash command, which keeps the store's exit
+status: `f='<that path>'; cs -secrets set NAME < "$f"; rc=$?; rm -f "$f"; exit $rc`.
+@@
+## Secure Secrets Handling
+
+Secrets live in the cs session store, never in a project file. `cs -secrets set`
+and the `store-secret` skill read the value on **stdin** via a file redirect —
+never `echo`/`printf` a secret into a pipe or a Bash heredoc, either of which
+puts the plaintext in the Bash command itself.
+
+Hand a retrieved value to the command that uses it without putting it in the
+command's arguments: they are its command line, which `ps` shows and endpoint
+security software may log. In order of preference:
+
+1. stdin: `cs -secrets get API_KEY | some-command --token-stdin`, as in
+   `gh auth login --with-token` or `docker login --password-stdin`. Piping the
+   output of `cs -secrets get` is not the pipe ruled out above: the command
+   holds the secret's name, never its value.
+2. a file descriptor: `some-command --token-file <(cs -secrets get API_KEY)`;
+   the command line holds only a `/dev/fd` path.
+3. an environment variable the tool reads:
+   `API_KEY="$(cs -secrets get API_KEY)" some-command`; off the command line,
+   though security software may record the environment too.
+
+Only a tool that takes the value no other way gets it as an argument, and then
+it is visible for as long as the tool runs. Never print or echo a retrieved
+value, or write it to a file (that includes `cs -secrets export` output).
+`cs -secrets --help` lists the rest of the verbs.
+
+**When you find a credential already in the workspace**, invoke the
+`store-secret` skill — it carries the full procedure. Replace the literal with
+the reference the file wants — `${API_KEY}` in a config, and in a shell script
+one of the three forms above. Doing it by hand instead, the safe path is exactly
+this: create a fresh scratch file OUTSIDE the session directory with
+`mktemp "${TMPDIR:-/tmp}/cs-secret.XXXXXX"` (any Write inside the session
+directory is snapshotted into the autosave ref and survives `rm`), write the
+value to the path it printed with the **Write** tool, then store it and
+delete the scratch file in ONE Bash command, which keeps the store's exit
+status: `f='<that path>'; cs -secrets set NAME < "$f"; rc=$?; rm -f "$f"; exit $rc`.
 EOF
 }
 
@@ -10368,22 +10578,44 @@ EOF
 # sections of a CLAUDE.local.md. A section runs from its heading to the line
 # before the next heading or sentinel, or the end of the file. Its lines, the
 # trailing blank ones set aside, are compared whole against every wording in
-# CS_OLD (_secrets_section_wordings); an equal section becomes CS_NEW
-# (_emit_secrets_block) with its trailing blank lines back in place, and any
-# other section, one the user edited by a word included, prints as it was. With
-# probe set nothing prints and the exit status says whether a rewrite would
-# change the file, so the write only happens when it does. The texts travel in
-# the environment, not -v, so awk does not re-read their backslashes.
+# CS_OLD (_secrets_section_wordings), both sides first stripped of what cannot
+# change their words: carriage returns, trailing spaces and tabs, and blank
+# lines, so one added after a code fence still matches. An equal section becomes CS_NEW (_emit_secrets_block)
+# with its trailing blank lines back in place, in CRLF when the file is CRLF
+# throughout: the program reads the file twice, and the first pass counts the
+# lines that do not end in CR, the last line aside, since a file's last line
+# may have no ending at all. Any other section, one the user edited by a word included,
+# prints as it was. With probe set nothing prints and the exit status says
+# whether a rewrite would change the file, so the write only happens when it
+# does. The texts travel in the environment, not -v, so awk does not re-read
+# their backslashes.
 _SECRETS_SECTION_AWK='
-    function flush(   i, k, body) {
+    function bare(s) {
+        sub(CR "$", "", s)
+        sub(/[ \t]+$/, "", s)
+        return s
+    }
+    function norm(text,   parts, c, i, line, out, nout) {
+        c = split(text, parts, "\n")
+        out = ""
+        nout = 0
+        for (i = 1; i <= c; i++) {
+            line = bare(parts[i])
+            if (line == "") continue
+            out = (nout++ ? out "\n" : "") line
+        }
+        return out
+    }
+    function flush(   i, k, body, c, newl) {
         k = n
         while (k > 0 && lines[k] ~ /^[[:space:]]*$/) k--
         body = ""
         for (i = 1; i <= k; i++) body = body (i > 1 ? "\n" : "") lines[i]
-        if (body in old) {
+        if (norm(body) in old) {
             hit = 1
             if (!probe) {
-                print ENVIRON["CS_NEW"]
+                c = split(ENVIRON["CS_NEW"], newl, "\n")
+                for (i = 1; i <= c; i++) print newl[i] (crlf ? CR : "")
                 for (i = k + 1; i <= n; i++) print lines[i]
             }
         } else if (!probe) {
@@ -10392,10 +10624,13 @@ _SECRETS_SECTION_AWK='
         n = 0
     }
     BEGIN {
+        CR = sprintf("%c", 13)
         m = split(ENVIRON["CS_OLD"], w, "\n@@\n")
-        for (i = 1; i <= m; i++) old[w[i]] = 1
+        for (i = 1; i <= m; i++) old[norm(w[i])] = 1
     }
-    /^## Secure Secrets Handling$/ { if (n) flush(); insec = 1; lines[++n] = $0; next }
+    FNR == 1 { pass++; if (pass == 2) crlf = (ncr > 0 && lf - lastlf == 0) }
+    pass == 1 { lastlf = ($0 !~ CR "$"); if (lastlf) lf++; else ncr++; next }
+    bare($0) == "## Secure Secrets Handling" { if (n) flush(); insec = 1; lines[++n] = $0; next }
     insec && (/^## / || /^<!-- /) { flush(); insec = 0 }
     insec { lines[++n] = $0; next }
     !probe { print }
@@ -10404,27 +10639,70 @@ _SECRETS_SECTION_AWK='
 
 # Phase 18: a Secure Secrets Handling section that still reads as one cs wrote
 # before takes the current wording. A section edited anywhere stays as it is,
-# whole. The rewrite goes through cs_write_atomic, which refuses a link out of
-# the session and leaves the file as it was when the awk fails; a refused
-# write warns and keeps the migration stamp from being written, so the next
-# open tries again, and a link that stays out of the session warns on each open.
+# whole; one that still passes a secret as --token "$(cs -secrets get ...)"
+# gets a warning naming the file and the fix, once for a given text. The rewrite goes through
+# cs_write_atomic, which refuses a link out of the session and leaves the file
+# as it was when the awk fails; a refused write warns and keeps the migration
+# stamp from being written, so the next open tries again, and a link that
+# stays out of the session warns on each open. A feature session's reopen runs
+# this phase alone (lib/99-main.sh).
 _secrets_section_migrate() {  # file
     local f="$1"
     [ -f "$f" ] || return 0
-    grep -q '^## Secure Secrets Handling$' "$f" || return 0
+    grep -q '^## Secure Secrets Handling[[:space:]]*$' "$f" || return 0
     local rc=0
-    CS_OLD=$(_secrets_section_wordings) awk -v probe=1 "$_SECRETS_SECTION_AWK" "$f" || rc=$?
+    CS_OLD=$(_secrets_section_wordings) awk -v probe=1 "$_SECRETS_SECTION_AWK" "$f" "$f" || rc=$?
     case "$rc" in
         0) ;;
-        1) return 0 ;;
+        1) _secrets_section_warn_argument_form "$f"; return 0 ;;
         *) warn "could not read $f (awk exited $rc); its secrets section keeps the earlier wording"; _CS_MIGRATE_CLEAN=0; return 0 ;;
     esac
     if CS_OLD=$(_secrets_section_wordings) CS_NEW=$(_emit_secrets_block) \
-        cs_write_atomic "$f" awk "$_SECRETS_SECTION_AWK" "$f"; then
-        notice CLAUDE.local.md "the secrets section stores and deletes the scratch file in one command"
+        cs_write_atomic "$f" awk "$_SECRETS_SECTION_AWK" "$f" "$f"; then
+        notice CLAUDE.local.md "the secrets section keeps a retrieved value out of command arguments"
     else
         warn "could not rewrite $f; its secrets section keeps the earlier wording"
         _CS_MIGRATE_CLEAN=0
+    fi
+}
+
+# A Secure Secrets Handling section no wording of cs's matches is the user's,
+# so it stays, but one that still holds the inline argument form gets a
+# warning naming the file and an edit that fixes it. It is said once for a
+# given section text: the text's checksum goes to .cs/local, and only a
+# section that reads differently warns again.
+_secrets_section_warn_argument_form() {  # file
+    local f="$1" section record sum rc=0 err
+    section=$(awk '
+        BEGIN { CR = sprintf("%c", 13) }
+        { line = $0; sub(CR "$", "", line); sub(/[ \t]+$/, "", line) }
+        line == "## Secure Secrets Handling" { insec = 1; print line; next }
+        insec && (/^## / || /^<!-- /) { insec = 0 }
+        insec { print line }
+    ' "$f") || rc=$?
+    if [ "$rc" -ne 0 ]; then
+        warn "could not read $f to check its secrets section for a secret passed as an argument (awk exited $rc)" >&2
+        return 0
+    fi
+    case "$section" in
+        *'--token "$(cs -secrets get'*) ;;
+        *) return 0 ;;
+    esac
+    record="$(_cs_path_dir "$f")/.cs/local/secrets-section-warned"
+    sum=$(printf '%s' "$section" | cksum) || rc=$?
+    if [ "$rc" -ne 0 ]; then
+        warn "could not checksum the secrets section of $f (cksum exited $rc), so cs could not record the warning about it" >&2
+        sum=""
+    fi
+    [ -z "$sum" ] || [ "$(cat "$record" 2>/dev/null)" != "$sum" ] || return 0
+    warn "$f: its Secure Secrets Handling section, which you edited, contains --token \"\$(cs -secrets get ...)\". Followed, that passes a secret in the command's arguments, where ps shows it; cs leaves your section as it is. To fix it, edit that line to pass the value on stdin (cs -secrets get NAME | tool --token-stdin), through a file descriptor (tool --token-file <(cs -secrets get NAME)) or in an environment variable the tool reads. cs says this once for this text."
+    [ -n "$sum" ] || return 0
+    if ! err=$(cs_mkdir_inside "${record%/*}" 2>&1); then
+        warn "could not record the warning about $f: $err" >&2
+        return 0
+    fi
+    if ! err=$(cs_write_atomic "$record" printf '%s\n' "$sum" 2>&1); then
+        warn "could not record the warning about $f: $err" >&2
     fi
 }
 
@@ -22244,6 +22522,13 @@ main() {
             # conversions touch only .cs/local — never project files.
             migrate_mailbox "$session_dir"
             _queue_convert_legacy "$session_dir/.cs/local"
+            # Phase 18 alone: create_worktree_session writes this file once,
+            # so an earlier secrets wording would stay for the feature's life.
+            # The file is cs's own only when it carries the protocol sentinel,
+            # the test create_worktree_session writes it under.
+            if grep -q 'cs:session-protocol' "$session_dir/CLAUDE.local.md" 2>/dev/null; then
+                _secrets_section_migrate "$session_dir/CLAUDE.local.md"
+            fi
         fi
     elif [ ! -d "$session_dir" ]; then
         # A name cs -spawn staged a seed for is no typo, and the launch asks

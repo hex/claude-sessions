@@ -556,12 +556,41 @@ run_test test_migrate_rewrites_the_older_protocol_wording
 run_test test_migrate_handles_a_crlf_protocol_block
 
 # Every Secure Secrets Handling section cs has written into a CLAUDE.local.md,
-# heading first, oldest last, separated by a line of @@. The by-hand paths they
-# describe store the value and delete the scratch file as two steps, pipe it,
-# or pass it in argv; the current section stores and deletes in one Bash
-# command from a mktemp file outside the session.
+# heading first, separated by a line of @@: the nine wordings releases shipped,
+# newest first, then the four only a development build wrote, newest first.
+# Each released one hands a retrieved value to a command in its arguments or
+# says nothing about it, and all but the newest store by a by-hand path that
+# deletes the scratch file as a second step, pipes the value, or passes it in
+# argv. The development ones keep the value out of arguments, but for the
+# newest one's curl header: /bin/sh keeps @<( literal and expands the $(...)
+# inside it, which puts the value in curl's. The current section keeps a
+# retrieved value out of arguments and stores and deletes in one Bash command
+# from a mktemp file outside the session.
 _secrets_section_vintages() {
     cat << 'EOF'
+## Secure Secrets Handling
+
+Secrets live in the cs session store, never in a project file. `cs -secrets set`
+and the `store-secret` skill read the value on **stdin** via a file redirect —
+never `echo`/`printf` a secret into a pipe or a Bash heredoc, either of which
+puts the plaintext in the Bash command itself.
+
+Consume a secret inline — `some-command --token "$(cs -secrets get API_KEY)"` —
+so it stays out of the tool result and the transcript. A retrieved value is read
+by a command, never printed, echoed, piped, or written to a file (that includes
+`cs -secrets export` output). `cs -secrets --help` lists the rest of the verbs.
+
+**When you find a credential already in the workspace**, invoke the
+`store-secret` skill — it carries the full procedure. Replace the literal with
+the reference the file wants — `${API_KEY}` in a config, `$(cs -secrets get
+API_KEY)` in a shell script. Doing it by hand instead, the safe path is exactly
+this: create a fresh scratch file OUTSIDE the session directory with
+`mktemp "${TMPDIR:-/tmp}/cs-secret.XXXXXX"` (any Write inside the session
+directory is snapshotted into the autosave ref and survives `rm`), write the
+value to the path it printed with the **Write** tool, then store it and
+delete the scratch file in ONE Bash command, which keeps the store's exit
+status: `f='<that path>'; cs -secrets set NAME < "$f"; rc=$?; rm -f "$f"; exit $rc`.
+@@
 ## Secure Secrets Handling
 
 Secrets live in the cs session store, never in a project file. `cs -secrets set`
@@ -761,6 +790,165 @@ cs -secrets export                 # Export as environment variables
 ```bash
 cs -secrets set <name> <value>     # Store manually
 ```
+@@
+## Secure Secrets Handling
+
+Secrets live in the cs session store, never in a project file. `cs -secrets set`
+and the `store-secret` skill read the value on **stdin** via a file redirect —
+never `echo`/`printf` a secret into a pipe or a Bash heredoc, either of which
+puts the plaintext in the Bash command itself.
+
+Hand a retrieved value to the command that uses it without putting it in the
+command's arguments: they are its command line, which `ps` shows and endpoint
+security software may log. In order of preference:
+
+1. stdin: `cs -secrets get API_KEY | some-command --token-stdin`, as in
+   `gh auth login --with-token` or `docker login -u NAME --password-stdin`.
+   Piping the output of `cs -secrets get` is not the pipe ruled out above: the
+   command holds the secret's name, never its value.
+2. a file descriptor (bash or zsh, not sh):
+   `some-command --token-file <(cs -secrets get API_KEY)`; the command line
+   holds only a `/dev/fd` path. For a curl header, through the builtin printf:
+   `curl -H @<(printf 'Authorization: Bearer %s' "$(cs -secrets get API_KEY)") URL`.
+3. an environment variable the tool reads by name:
+   `API_KEY="$(cs -secrets get API_KEY)" some-command`; off the command line,
+   though security software may record the environment too. `$API_KEY` in
+   the command's own arguments is the argument form again.
+
+Forms 1 and 2 pass on the newline `get` ends the value with; for a tool that
+does not trim it, use `cs -secrets get --no-newline`. Only a tool that takes
+the value no other way gets it as an argument, visible for as long as the tool
+runs. Never run a bare `cs -secrets get` or print a retrieved value, which
+puts it in the tool result and the transcript, and never write it to a file
+(that includes `cs -secrets export` output). `cs -secrets --help` lists the
+rest of the verbs.
+
+**When you find a credential already in the workspace**, invoke the
+`store-secret` skill — it carries the full procedure. Replace the literal with
+the reference the file wants — `${API_KEY}` in a config, and in a shell script
+one of the three forms above. Doing it by hand instead, the safe path is exactly
+this: create a fresh scratch file OUTSIDE the session directory with
+`mktemp "${TMPDIR:-/tmp}/cs-secret.XXXXXX"` (any Write inside the session
+directory is snapshotted into the autosave ref and survives `rm`), write the
+value to the path it printed with the **Write** tool, then store it and
+delete the scratch file in ONE Bash command, which keeps the store's exit
+status: `f='<that path>'; cs -secrets set NAME < "$f"; rc=$?; rm -f "$f"; exit $rc`.
+@@
+## Secure Secrets Handling
+
+Secrets live in the cs session store, never in a project file. `cs -secrets set`
+and the `store-secret` skill read the value on **stdin** via a file redirect —
+never `echo`/`printf` a secret into a pipe or a Bash heredoc, either of which
+puts the plaintext in the Bash command itself.
+
+Hand a retrieved value to the command that uses it without putting it in the
+command's arguments: they are its command line, which `ps` shows and endpoint
+security software may log. In order of preference:
+
+1. stdin: `cs -secrets get API_KEY | some-command --token-stdin`, as in
+   `gh auth login --with-token` or `docker login --password-stdin`. Piping the
+   output of `cs -secrets get` is not the pipe ruled out above: the command
+   holds the secret's name, never its value.
+2. a file descriptor (bash or zsh, not sh):
+   `some-command --token-file <(cs -secrets get API_KEY)`; the command line
+   holds only a `/dev/fd` path.
+3. an environment variable the tool reads by name:
+   `API_KEY="$(cs -secrets get API_KEY)" some-command`; off the command line,
+   though security software may record the environment too. `$API_KEY` in
+   the command's own arguments is the argument form again.
+
+Forms 1 and 2 pass on the newline `get` ends the value with; for a tool that
+does not trim it, use `cs -secrets get --no-newline`. Only a tool that takes
+the value no other way gets it as an argument, visible for as long as the tool
+runs. Never run a bare `cs -secrets get` or print a retrieved value, which
+puts it in the tool result and the transcript, and never write it to a file
+(that includes `cs -secrets export` output). `cs -secrets --help` lists the
+rest of the verbs.
+
+**When you find a credential already in the workspace**, invoke the
+`store-secret` skill — it carries the full procedure. Replace the literal with
+the reference the file wants — `${API_KEY}` in a config, and in a shell script
+one of the three forms above. Doing it by hand instead, the safe path is exactly
+this: create a fresh scratch file OUTSIDE the session directory with
+`mktemp "${TMPDIR:-/tmp}/cs-secret.XXXXXX"` (any Write inside the session
+directory is snapshotted into the autosave ref and survives `rm`), write the
+value to the path it printed with the **Write** tool, then store it and
+delete the scratch file in ONE Bash command, which keeps the store's exit
+status: `f='<that path>'; cs -secrets set NAME < "$f"; rc=$?; rm -f "$f"; exit $rc`.
+@@
+## Secure Secrets Handling
+
+Secrets live in the cs session store, never in a project file. `cs -secrets set`
+and the `store-secret` skill read the value on **stdin** via a file redirect —
+never `echo`/`printf` a secret into a pipe or a Bash heredoc, either of which
+puts the plaintext in the Bash command itself.
+
+Hand a retrieved value to the command that uses it without putting it in the
+command's arguments: they are its command line, which `ps` shows and endpoint
+security software may log. In order of preference:
+
+1. stdin: `cs -secrets get API_KEY | some-command --token-stdin`, as in
+   `gh auth login --with-token` or `docker login --password-stdin`. Piping the
+   output of `cs -secrets get` is not the pipe ruled out above: the command
+   holds the secret's name, never its value.
+2. a file descriptor: `some-command --token-file <(cs -secrets get API_KEY)`;
+   the command line holds only a `/dev/fd` path.
+3. an environment variable the tool reads:
+   `API_KEY="$(cs -secrets get API_KEY)" some-command`; off the command line,
+   though security software may record the environment too.
+
+Only a tool that takes the value no other way gets it as an argument, visible
+for as long as the tool runs. Never print or echo a retrieved value, or write
+it to a file (that includes `cs -secrets export` output).
+`cs -secrets --help` lists the rest of the verbs.
+
+**When you find a credential already in the workspace**, invoke the
+`store-secret` skill — it carries the full procedure. Replace the literal with
+the reference the file wants — `${API_KEY}` in a config, and in a shell script
+one of the three forms above. Doing it by hand instead, the safe path is exactly
+this: create a fresh scratch file OUTSIDE the session directory with
+`mktemp "${TMPDIR:-/tmp}/cs-secret.XXXXXX"` (any Write inside the session
+directory is snapshotted into the autosave ref and survives `rm`), write the
+value to the path it printed with the **Write** tool, then store it and
+delete the scratch file in ONE Bash command, which keeps the store's exit
+status: `f='<that path>'; cs -secrets set NAME < "$f"; rc=$?; rm -f "$f"; exit $rc`.
+@@
+## Secure Secrets Handling
+
+Secrets live in the cs session store, never in a project file. `cs -secrets set`
+and the `store-secret` skill read the value on **stdin** via a file redirect —
+never `echo`/`printf` a secret into a pipe or a Bash heredoc, either of which
+puts the plaintext in the Bash command itself.
+
+Hand a retrieved value to the command that uses it without putting it in the
+command's arguments: they are its command line, which `ps` shows and endpoint
+security software may log. In order of preference:
+
+1. stdin: `cs -secrets get API_KEY | some-command --token-stdin`, as in
+   `gh auth login --with-token` or `docker login --password-stdin`. Piping the
+   output of `cs -secrets get` is not the pipe ruled out above: the command
+   holds the secret's name, never its value.
+2. a file descriptor: `some-command --token-file <(cs -secrets get API_KEY)`;
+   the command line holds only a `/dev/fd` path.
+3. an environment variable the tool reads:
+   `API_KEY="$(cs -secrets get API_KEY)" some-command`; off the command line,
+   though security software may record the environment too.
+
+Only a tool that takes the value no other way gets it as an argument, and then
+it is visible for as long as the tool runs. Never print or echo a retrieved
+value, or write it to a file (that includes `cs -secrets export` output).
+`cs -secrets --help` lists the rest of the verbs.
+
+**When you find a credential already in the workspace**, invoke the
+`store-secret` skill — it carries the full procedure. Replace the literal with
+the reference the file wants — `${API_KEY}` in a config, and in a shell script
+one of the three forms above. Doing it by hand instead, the safe path is exactly
+this: create a fresh scratch file OUTSIDE the session directory with
+`mktemp "${TMPDIR:-/tmp}/cs-secret.XXXXXX"` (any Write inside the session
+directory is snapshotted into the autosave ref and survives `rm`), write the
+value to the path it printed with the **Write** tool, then store it and
+delete the scratch file in ONE Bash command, which keeps the store's exit
+status: `f='<that path>'; cs -secrets set NAME < "$f"; rc=$?; rm -f "$f"; exit $rc`.
 EOF
 }
 
@@ -796,6 +984,7 @@ test_migrate_rewrites_every_secrets_section_cs_wrote() {
     fresh="$CS_SESSIONS_ROOT/freshsecrets/CLAUDE.local.md"
     want=$(_secrets_section_of "$fresh")
     assert_output_contains "$want" 'rc=\$?; rm -f "\$f"; exit \$rc' "the fresh section stores and deletes in one command" || return 1
+    assert_output_not_contains "$want" 'token "\$(cs -secrets get' "the fresh section keeps a retrieved value out of arguments" || return 1
     total=$(_secrets_section_vintages | grep -c '^@@$')
     total=$((total + 1))
     n=1
@@ -856,10 +1045,283 @@ test_migrate_leaves_a_file_without_a_secrets_section_alone() {
     assert_eq "$before" "$(cat "$dir/CLAUDE.local.md")" "a file without the section is untouched" || return 1
 }
 
+# A session the release before this one stamped, with nothing changed since,
+# takes the current secrets section on its next open: the stamp names another
+# version, so the open runs every phase, this rewrite included. The control
+# keeps this release's version in the stamp and the section stays, so the
+# version is what reopens the phase.
+_restamp_secrets_session() {  # name, stamp version (empty: keep this release's)
+    local dir="$CS_SESSIONS_ROOT/$1" p
+    CS_ACTOR=alice "$CS_BIN" "$1" < /dev/null > /dev/null 2>&1 || true
+    [ -f "$dir/.cs/local/migrated" ] || { echo "  FAIL: the first open of $1 wrote no stamp"; return 1; }
+    _write_secrets_fixture "$dir/CLAUDE.local.md" 1
+    if [ -n "$2" ]; then
+        awk -v v="$2" 'BEGIN { FS = OFS = "\t" } NR == 1 { $1 = v } { print }' \
+            "$dir/.cs/local/migrated" > "$dir/.cs/local/migrated.new" || return 1
+        mv "$dir/.cs/local/migrated.new" "$dir/.cs/local/migrated" || return 1
+    fi
+    for p in .gitignore .gitattributes CLAUDE.local.md CLAUDE.md .cs/README.md .cs/memory/MEMORY.md; do
+        [ ! -e "$dir/$p" ] || touch -t 202401010000 "$dir/$p"
+    done
+    touch -t 202501010000 "$dir/.cs/local/migrated"
+}
+
+test_migrate_rewrites_the_secrets_section_of_a_session_an_earlier_release_stamped() {
+    local want shipped current
+    "$CS_BIN" "freshstamp" < /dev/null > /dev/null 2>&1 || true
+    want=$(_secrets_section_of "$CS_SESSIONS_ROOT/freshstamp/CLAUDE.local.md")
+    shipped=$(_secrets_section_vintages | awk 'BEGIN { n = 1 } /^@@$/ { n++; next } n == 1 { print }')
+    create_test_session "stampearlier" > /dev/null
+    _restamp_secrets_session stampearlier 2026.12.1 || return 1
+    current=$(awk -F'\t' 'NR == 1 { print $1 }' "$CS_SESSIONS_ROOT/stampearlier/.cs/local/migrated")
+    assert_eq "2026.12.1" "$current" "the stamp names the earlier release" || return 1
+    CS_ACTOR=alice "$CS_BIN" "stampearlier" < /dev/null > /dev/null 2>&1 || true
+    assert_eq "$want" "$(_secrets_section_of "$CS_SESSIONS_ROOT/stampearlier/CLAUDE.local.md")" \
+        "a session an earlier release stamped takes the current section" || return 1
+
+    create_test_session "stampthis" > /dev/null
+    _restamp_secrets_session stampthis "" || return 1
+    current=$(awk -F'\t' 'NR == 1 { print $1 }' "$CS_SESSIONS_ROOT/stampthis/.cs/local/migrated")
+    [ "$current" != "2026.12.1" ] || { echo "  FAIL: this release's version is the one the test calls earlier"; return 1; }
+    CS_ACTOR=alice "$CS_BIN" "stampthis" < /dev/null > /dev/null 2>&1 || true
+    assert_eq "$shipped" "$(_secrets_section_of "$CS_SESSIONS_ROOT/stampthis/CLAUDE.local.md")" \
+        "control: a stamp from this release skips the phase" || return 1
+}
+
+# A section cs did not write is the user's and stays byte for byte. One that
+# still teaches the inline argument form gets one warning naming the file and
+# the fix; an edited section without that form gets none.
+_ARGV_WARNING='its Secure Secrets Handling section, which you edited, contains --token'
+test_migrate_warns_once_about_an_edited_section_that_keeps_the_argument_form() {
+    local dir before out
+    dir=$(create_test_session "argvedited")
+    _write_secrets_fixture "$dir/CLAUDE.local.md" 1
+    sed 's/^Consume a secret inline/Consume every secret inline/' "$dir/CLAUDE.local.md" > "$dir/CLAUDE.local.md.edited"
+    mv "$dir/CLAUDE.local.md.edited" "$dir/CLAUDE.local.md"
+    before=$(cat "$dir/CLAUDE.local.md")
+    out=$(CS_ACTOR=alice "$CS_BIN" "argvedited" < /dev/null 2>&1) || true
+    assert_eq "1" "$(printf '%s\n' "$out" | grep -cF -- "$dir/CLAUDE.local.md: $_ARGV_WARNING")" \
+        "one warning names the file" || return 1
+    assert_eq "$before" "$(cat "$dir/CLAUDE.local.md")" "the edited section is left byte for byte" || return 1
+}
+
+test_migrate_does_not_warn_about_an_edited_section_without_the_argument_form() {
+    local dir section before out
+    "$CS_BIN" "freshnoargv" < /dev/null > /dev/null 2>&1 || true
+    section=$(_secrets_section_of "$CS_SESSIONS_ROOT/freshnoargv/CLAUDE.local.md")
+    dir=$(create_test_session "noargvedited")
+    {
+        printf '<!-- cs:session-protocol -->\n# Session Documentation Protocol\n\n'
+        printf '%s\n' "$section" | sed 's/^Hand a retrieved value/Hand every retrieved value/'
+        printf '\n<!-- cs:memory-note -->\nnote body\n<!-- cs:wrap-cues -->\n<!-- cs:session-commits -->\n<!-- cs:mermaid-diagrams -->\n'
+    } > "$dir/CLAUDE.local.md"
+    assert_file_contains "$dir/CLAUDE.local.md" "^Hand every retrieved value" "the fixture carries the edit" || return 1
+    before=$(cat "$dir/CLAUDE.local.md")
+    out=$(CS_ACTOR=alice "$CS_BIN" "noargvedited" < /dev/null 2>&1) || true
+    assert_eq "0" "$(printf '%s\n' "$out" | grep -cF -- "$_ARGV_WARNING")" "no warning" || return 1
+    assert_eq "$before" "$(cat "$dir/CLAUDE.local.md")" "the edited section is left byte for byte" || return 1
+}
+
+# A feature session's CLAUDE.local.md is written once, when cs makes the
+# feature, and reopening a feature runs no migrate_session. The secrets
+# rewrite reaches it on reopen all the same, under the same rule: a section cs
+# wrote takes the current wording, an edited one stays byte for byte.
+test_feature_reopen_rewrites_the_secrets_section_cs_wrote() {
+    local wt want
+    create_test_session_with_git "featsecrets" > /dev/null
+    "$CS_BIN" "featsecrets@task1" < /dev/null > /dev/null 2>&1 || true
+    wt="$CS_SESSIONS_ROOT/featsecrets@task1"
+    assert_file_exists "$wt/CLAUDE.local.md" "the feature has its own protocol file" || return 1
+    want=$(_secrets_section_of "$wt/CLAUDE.local.md")
+    assert_output_contains "$want" "^## Secure Secrets Handling$" "the feature's file has the section" || return 1
+    _write_secrets_fixture "$wt/CLAUDE.local.md" 1
+    "$CS_BIN" "featsecrets@task1" < /dev/null > /dev/null 2>&1 || true
+    assert_eq "$want" "$(_secrets_section_of "$wt/CLAUDE.local.md")" "the reopen rewrites the section" || return 1
+    assert_file_contains "$wt/CLAUDE.local.md" "USER-KEEP above the section" "the block before stays" || return 1
+    assert_file_contains "$wt/CLAUDE.local.md" "^note body$" "the block after stays" || return 1
+}
+
+test_feature_reopen_leaves_an_edited_secrets_section_alone() {
+    local wt before
+    create_test_session_with_git "featedited" > /dev/null
+    "$CS_BIN" "featedited@task1" < /dev/null > /dev/null 2>&1 || true
+    wt="$CS_SESSIONS_ROOT/featedited@task1"
+    assert_file_exists "$wt/CLAUDE.local.md" "the feature has its own protocol file" || return 1
+    _write_secrets_fixture "$wt/CLAUDE.local.md" 1
+    sed 's/^Consume a secret inline/Consume every secret inline/' "$wt/CLAUDE.local.md" > "$wt/CLAUDE.local.md.edited"
+    mv "$wt/CLAUDE.local.md.edited" "$wt/CLAUDE.local.md"
+    before=$(cat "$wt/CLAUDE.local.md")
+    "$CS_BIN" "featedited@task1" < /dev/null > /dev/null 2>&1 || true
+    assert_eq "$before" "$(cat "$wt/CLAUDE.local.md")" "an edited section is left byte for byte" || return 1
+}
+
+# The warning is said once for a given section text: a second open with the
+# stamp gone runs the phase again and says nothing, and the section stays.
+test_migrate_warns_about_one_edited_section_text_only_once() {
+    local dir out
+    dir=$(create_test_session "argvonce")
+    _write_secrets_fixture "$dir/CLAUDE.local.md" 1
+    sed 's/^Consume a secret inline/Consume every secret inline/' "$dir/CLAUDE.local.md" > "$dir/CLAUDE.local.md.edited"
+    mv "$dir/CLAUDE.local.md.edited" "$dir/CLAUDE.local.md"
+    out=$(CS_ACTOR=alice "$CS_BIN" "argvonce" < /dev/null 2>&1) || true
+    assert_eq "1" "$(printf '%s\n' "$out" | grep -cF -- "$_ARGV_WARNING")" "the first open warns" || return 1
+    assert_output_contains "$out" "edit that line to pass the value on stdin (cs -secrets get NAME | tool --token-stdin)" \
+        "the warning names an edit that works without the docs" || return 1
+    rm -f "$dir/.cs/local/migrated"
+    out=$(CS_ACTOR=alice "$CS_BIN" "argvonce" < /dev/null 2>&1) || true
+    assert_eq "0" "$(printf '%s\n' "$out" | grep -cF -- "$_ARGV_WARNING")" "a second open of the same text says nothing" || return 1
+}
+
+# The matcher compares what cannot change a section's meaning away: line
+# endings, trailing spaces and runs of blank lines. A section cs wrote that
+# differs only in those is rewritten; a CRLF file keeps CRLF on every line.
+_insert_blank_after_fence() {  # file
+    awk 'prev == "```" && /^Never print or echo a retrieved secret/ { print "" } { print; prev = $0 }' "$1" > "$1.new" && mv "$1.new" "$1"
+}
+
+test_migrate_rewrites_a_secrets_section_with_extra_blank_lines_or_trailing_spaces() {
+    local dir want
+    "$CS_BIN" "freshnorm" < /dev/null > /dev/null 2>&1 || true
+    want=$(_secrets_section_of "$CS_SESSIONS_ROOT/freshnorm/CLAUDE.local.md")
+    dir=$(create_test_session "blanknorm")
+    _write_secrets_fixture "$dir/CLAUDE.local.md" 4
+    _insert_blank_after_fence "$dir/CLAUDE.local.md"
+    assert_eq "1" "$(awk 'prev == "" && /^Never print or echo a retrieved secret/ { n++ } { prev = $0 } END { print n + 0 }' "$dir/CLAUDE.local.md")" \
+        "the fixture has a blank line after the fence" || return 1
+    CS_ACTOR=alice "$CS_BIN" "blanknorm" < /dev/null > /dev/null 2>&1 || true
+    assert_eq "$want" "$(_secrets_section_of "$dir/CLAUDE.local.md")" "an extra blank line does not stop the rewrite" || return 1
+
+    dir=$(create_test_session "spacenorm")
+    _write_secrets_fixture "$dir/CLAUDE.local.md" 1
+    sed 's/^Consume a secret inline.*/& /' "$dir/CLAUDE.local.md" > "$dir/CLAUDE.local.md.new"
+    mv "$dir/CLAUDE.local.md.new" "$dir/CLAUDE.local.md"
+    assert_file_contains "$dir/CLAUDE.local.md" '^Consume a secret inline.* $' "the fixture has a trailing space" || return 1
+    CS_ACTOR=alice "$CS_BIN" "spacenorm" < /dev/null > /dev/null 2>&1 || true
+    assert_eq "$want" "$(_secrets_section_of "$dir/CLAUDE.local.md")" "a trailing space does not stop the rewrite" || return 1
+}
+
+test_migrate_rewrites_a_crlf_secrets_section_in_crlf() {
+    local dir want lines crlf
+    "$CS_BIN" "freshcrlf" < /dev/null > /dev/null 2>&1 || true
+    want=$(_secrets_section_of "$CS_SESSIONS_ROOT/freshcrlf/CLAUDE.local.md")
+    dir=$(create_test_session "crlfsecrets")
+    _write_secrets_fixture "$dir/CLAUDE.local.md" 1
+    awk '{ printf "%s\r\n", $0 }' "$dir/CLAUDE.local.md" > "$dir/CLAUDE.local.md.new"
+    mv "$dir/CLAUDE.local.md.new" "$dir/CLAUDE.local.md"
+    CS_ACTOR=alice "$CS_BIN" "crlfsecrets" < /dev/null > /dev/null 2>&1 || true
+    tr -d '\r' < "$dir/CLAUDE.local.md" > "$TEST_TMPDIR/crlf-stripped.md"
+    assert_eq "$want" "$(_secrets_section_of "$TEST_TMPDIR/crlf-stripped.md")" "a CRLF section is rewritten" || return 1
+    lines=$(awk 'END { print NR }' "$dir/CLAUDE.local.md")
+    crlf=$(grep -c "$(printf '\r')\$" "$dir/CLAUDE.local.md")
+    assert_eq "$lines" "$crlf" "every line of the file still ends in CRLF" || return 1
+    assert_file_contains "$dir/CLAUDE.local.md" "USER-KEEP above the section" "the block before stays" || return 1
+}
+
+# The rewritten section takes CRLF only when the file is CRLF throughout (its
+# last line may have no ending). A file with CRLF on its heading line alone
+# gets the section in LF, so the rewrite adds no CR to a file that is not CRLF.
+test_migrate_rewrites_a_secrets_section_in_lf_when_the_file_is_not_all_crlf() {
+    local dir want
+    "$CS_BIN" "freshmixed" < /dev/null > /dev/null 2>&1 || true
+    want=$(_secrets_section_of "$CS_SESSIONS_ROOT/freshmixed/CLAUDE.local.md")
+    dir=$(create_test_session "mixedsecrets")
+    _write_secrets_fixture "$dir/CLAUDE.local.md" 1
+    awk '/^## Secure Secrets Handling$/ { printf "%s\r\n", $0; next } { print }' "$dir/CLAUDE.local.md" > "$dir/CLAUDE.local.md.new"
+    mv "$dir/CLAUDE.local.md.new" "$dir/CLAUDE.local.md"
+    assert_eq "1" "$(grep -c "$(printf '\r')\$" "$dir/CLAUDE.local.md")" "the fixture's heading alone ends in CRLF" || return 1
+    CS_ACTOR=alice "$CS_BIN" "mixedsecrets" < /dev/null > /dev/null 2>&1 || true
+    assert_eq "$want" "$(_secrets_section_of "$dir/CLAUDE.local.md")" "the section is rewritten" || return 1
+    assert_eq "0" "$(grep -c "$(printf '\r')\$" "$dir/CLAUDE.local.md")" "no line of the file ends in CR" || return 1
+}
+
+# The record holds one section text: a section edited again, to a text that
+# still passes the secret as an argument, warns again, once.
+test_migrate_warns_again_when_the_edited_section_changes() {
+    local dir out
+    dir=$(create_test_session "argvagain")
+    _write_secrets_fixture "$dir/CLAUDE.local.md" 1
+    sed 's/^Consume a secret inline/Consume every secret inline/' "$dir/CLAUDE.local.md" > "$dir/CLAUDE.local.md.edited"
+    mv "$dir/CLAUDE.local.md.edited" "$dir/CLAUDE.local.md"
+    out=$(CS_ACTOR=alice "$CS_BIN" "argvagain" < /dev/null 2>&1) || true
+    assert_eq "1" "$(printf '%s\n' "$out" | grep -cF -- "$_ARGV_WARNING")" "the first text warns" || return 1
+    sed 's/^Consume every secret inline/Consume each secret inline/' "$dir/CLAUDE.local.md" > "$dir/CLAUDE.local.md.edited"
+    mv "$dir/CLAUDE.local.md.edited" "$dir/CLAUDE.local.md"
+    assert_file_contains "$dir/CLAUDE.local.md" "^Consume each secret inline" "the fixture carries the second edit" || return 1
+    rm -f "$dir/.cs/local/migrated"
+    out=$(CS_ACTOR=alice "$CS_BIN" "argvagain" < /dev/null 2>&1) || true
+    assert_eq "1" "$(printf '%s\n' "$out" | grep -cF -- "$_ARGV_WARNING")" "the changed text warns again" || return 1
+    rm -f "$dir/.cs/local/migrated"
+    out=$(CS_ACTOR=alice "$CS_BIN" "argvagain" < /dev/null 2>&1) || true
+    assert_eq "0" "$(printf '%s\n' "$out" | grep -cF -- "$_ARGV_WARNING")" "the changed text warns once" || return 1
+}
+
+# A record cs cannot write is reported in one line naming the warning's file
+# and the error, without a promise of when the warning comes back, which
+# depends on the migration stamp. A directory where the
+# record goes makes the write fail.
+test_migrate_reports_a_warning_record_it_cannot_write() {
+    local dir out record
+    dir=$(create_test_session "argvnorecord")
+    _write_secrets_fixture "$dir/CLAUDE.local.md" 1
+    sed 's/^Consume a secret inline/Consume every secret inline/' "$dir/CLAUDE.local.md" > "$dir/CLAUDE.local.md.edited"
+    mv "$dir/CLAUDE.local.md.edited" "$dir/CLAUDE.local.md"
+    record="$dir/.cs/local/secrets-section-warned"
+    mkdir -p "$record"
+    out=$(CS_ACTOR=alice "$CS_BIN" "argvnorecord" < /dev/null 2>&1) || true
+    assert_eq "1" "$(printf '%s\n' "$out" | grep -cF -- "$_ARGV_WARNING")" "the open warns" || return 1
+    assert_eq "1" "$(printf '%s\n' "$out" | grep -cF -- "could not record the warning about $dir/CLAUDE.local.md: cs_write_atomic: $record is a directory")" \
+        "one line names the record and the error" || return 1
+    assert_eq "1" "$(printf '%s\n' "$out" | grep -cF -- "cs_write_atomic:")" "the error prints only inside that line" || return 1
+}
+
+# A feature's CLAUDE.local.md without the protocol sentinel is a project's own
+# file, which the reopen never rewrites, whatever its secrets section says.
+test_feature_reopen_leaves_a_file_without_the_sentinel_alone() {
+    local wt before
+    create_test_session_with_git "featnosentinel" > /dev/null
+    "$CS_BIN" "featnosentinel@task1" < /dev/null > /dev/null 2>&1 || true
+    wt="$CS_SESSIONS_ROOT/featnosentinel@task1"
+    assert_file_exists "$wt/CLAUDE.local.md" "the feature has its own protocol file" || return 1
+    _write_secrets_fixture "$wt/CLAUDE.local.md" 1
+    grep -v 'cs:session-protocol' "$wt/CLAUDE.local.md" > "$wt/CLAUDE.local.md.new"
+    mv "$wt/CLAUDE.local.md.new" "$wt/CLAUDE.local.md"
+    before=$(cat "$wt/CLAUDE.local.md")
+    "$CS_BIN" "featnosentinel@task1" < /dev/null > /dev/null 2>&1 || true
+    assert_eq "$before" "$(cat "$wt/CLAUDE.local.md")" "a file without the sentinel is left byte for byte" || return 1
+}
+
+# A feature reopen runs the warning too, and says it once for a given text.
+test_feature_reopen_warns_about_an_edited_section_once() {
+    local wt out
+    create_test_session_with_git "featwarn" > /dev/null
+    "$CS_BIN" "featwarn@task1" < /dev/null > /dev/null 2>&1 || true
+    wt="$CS_SESSIONS_ROOT/featwarn@task1"
+    _write_secrets_fixture "$wt/CLAUDE.local.md" 1
+    sed 's/^Consume a secret inline/Consume every secret inline/' "$wt/CLAUDE.local.md" > "$wt/CLAUDE.local.md.edited"
+    mv "$wt/CLAUDE.local.md.edited" "$wt/CLAUDE.local.md"
+    out=$("$CS_BIN" "featwarn@task1" < /dev/null 2>&1) || true
+    assert_eq "1" "$(printf '%s\n' "$out" | grep -cF -- "$wt/CLAUDE.local.md: $_ARGV_WARNING")" "the first reopen warns, naming the file" || return 1
+    out=$("$CS_BIN" "featwarn@task1" < /dev/null 2>&1) || true
+    assert_eq "0" "$(printf '%s\n' "$out" | grep -cF -- "$_ARGV_WARNING")" "the second reopen says nothing" || return 1
+}
+
 run_test test_migrate_rewrites_every_secrets_section_cs_wrote
 run_test test_migrate_leaves_an_edited_secrets_section_alone
 run_test test_migrate_secrets_rewrite_is_a_no_op_the_second_time
 run_test test_migrate_leaves_a_file_without_a_secrets_section_alone
+run_test test_migrate_rewrites_the_secrets_section_of_a_session_an_earlier_release_stamped
+run_test test_migrate_warns_once_about_an_edited_section_that_keeps_the_argument_form
+run_test test_migrate_does_not_warn_about_an_edited_section_without_the_argument_form
+run_test test_feature_reopen_rewrites_the_secrets_section_cs_wrote
+run_test test_feature_reopen_leaves_an_edited_secrets_section_alone
+run_test test_migrate_warns_about_one_edited_section_text_only_once
+run_test test_migrate_rewrites_a_secrets_section_with_extra_blank_lines_or_trailing_spaces
+run_test test_migrate_rewrites_a_crlf_secrets_section_in_crlf
+run_test test_migrate_rewrites_a_secrets_section_in_lf_when_the_file_is_not_all_crlf
+run_test test_migrate_warns_again_when_the_edited_section_changes
+run_test test_migrate_reports_a_warning_record_it_cannot_write
+run_test test_feature_reopen_leaves_a_file_without_the_sentinel_alone
+run_test test_feature_reopen_warns_about_an_edited_section_once
 
 # An encrypted session (.cs/private present) keeps its objective, outcome and
 # session log in the vault, so its protocol gains a block that says so and

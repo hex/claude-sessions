@@ -696,6 +696,13 @@ main() {
             # conversions touch only .cs/local — never project files.
             migrate_mailbox "$session_dir"
             _queue_convert_legacy "$session_dir/.cs/local"
+            # Phase 18 alone: create_worktree_session writes this file once,
+            # so an earlier secrets wording would stay for the feature's life.
+            # The file is cs's own only when it carries the protocol sentinel,
+            # the test create_worktree_session writes it under.
+            if grep -q 'cs:session-protocol' "$session_dir/CLAUDE.local.md" 2>/dev/null; then
+                _secrets_section_migrate "$session_dir/CLAUDE.local.md"
+            fi
         fi
     elif [ ! -d "$session_dir" ]; then
         # A name cs -spawn staged a seed for is no typo, and the launch asks

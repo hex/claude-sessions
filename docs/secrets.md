@@ -1,6 +1,6 @@
 # Secrets Handling
 
-Store sensitive data (API keys, tokens, passwords) in a secure backend instead of writing it into project files in plaintext. Pipe the value on stdin (the recommended path) so it never appears in argv; a value passed on the command line is honoured but warned against, since it is visible via `ps`.
+Store sensitive data (API keys, tokens, passwords) in a secure backend instead of writing it into project files in plaintext. Feed the value on stdin from a file (the recommended path) so it never appears in argv; a value passed on the command line is honoured but warned against, since it is visible via `ps`.
 
 A value taken on stdin stays off argv inside `cs -secrets` as well: the Keychain backend hands it to `security -i` on stdin, and the encrypted backend and sync files give values, the store key and `CS_SECRETS_PASSWORD` to `openssl` and `jq` through stdin or an environment variable set for that one command. Another user's `ps` cannot read either channel; processes running as your own user (and root) can read a process's environment.
 
@@ -54,11 +54,13 @@ cs -secrets backend
 # List all secrets for current session
 cs -secrets list
 
-# Get a specific secret value
+# Get a specific secret value; it ends with a newline, which --no-newline
+# (-n) leaves off
 cs -secrets get API_KEY
 
-# Store a secret manually (value read from stdin, never argv)
-printf '%s' "secret-value" | cs -secrets set my_secret
+# Store a secret manually: the value on stdin from a file, never argv, and
+# never echo or printf piped in, which puts it in the command line
+cs -secrets set my_secret < valuefile
 
 # At a terminal, set prompts for the value without echoing it
 cs -secrets set my_secret
@@ -86,9 +88,23 @@ From inside a cs session, a command that writes another session's secrets (`set`
 
 cs-secrets refuses a write addressed to a feature session itself (`--session <base>@<task>` or `-s <base>@<task>`) before it writes, locks or creates anything, with `<base>@<task> is a feature of session <base>, and a feature uses its base's secrets and age recipients. Run it with --session <base>.` The one exception is `purge`. It only removes, so it clears a store, Keychain entries or a pin list kept under the feature's own name, and it creates nothing. `cs <base>@<task> -secrets` names the base, so its writes are not affected. Reads addressed to a feature (`get`, `list`, `export`, `age list`) change nothing and find only what the stores hold under the feature's own name.
 
-cs-secrets refuses a word starting with `--` that is none of its options, such as `--session=other`, before any command runs: `unknown option: <word>`, with the word printed plain (`--session_other`). Give an option's value after a space (`--session other`). It takes the value after `-s`, `--session` or `--from`, and `rename`'s new name, as written. A secret value given on the command line cannot start with `--`; give it on stdin.
+cs-secrets refuses a word starting with `--` that is none of its options, such as `--session=other`, before any command runs: `unknown option: <word>`, with the word printed plain (`--session_other`). Give an option's value after a space (`--session other`). It takes the value after `-s`, `--session` or `--from`, and `rename`'s new name, as written. A secret value given on the command line cannot start with `--`; give it on stdin. After `set <name>` or `store <name>`, where the value goes, the error does not print the word: `unknown option after the name; pass a value that starts with -- on stdin`.
+
+The command is the first word that is not an option, and every later word belongs to that command, so `rename`, `age` and `list` work as secret names and a value can read like a command. cs-secrets refuses, before any command runs, a word past what its command takes: a third word after `set <name> <value>`, a second after `get <name>`, or any after `list`. The error gives the command, its arguments and the count, never the words, since one may be the value: `set takes <name> [value]; got 1 more word`. When the first word is no command, the line has none: it prints `got <n> words and no command` and the usage on stderr, again without the words, and exits 1. `cs -secrets` with nothing after it prints the usage and exits 0. An option that takes a value refuses to run without one (`--session takes a session name: --session <name>`). cs-secrets checks an `age` subcommand before it counts words. An unknown one gets its own error, which lists the subcommands and does not print the word: `Unknown age subcommand; the age subcommands are init, pubkey, add, list and remove`.
 
 `set`, `rm`, `purge` and the stores `import-file`, `migrate` and `migrate-backend` make hold one lock per session while they write, `<sessions root>/.secrets-lock.<session>`. It lives in the sessions root so that a Keychain write never creates `~/.cs-secrets`. A write that cannot take it within `CS_SECRETS_LOCK_TIMEOUT` seconds fails and names the file. On Ctrl-C or `kill`, the command lets the `security` or `openssl` call in flight finish before it releases the lock and exits, so the Keychain may already hold the value when the command exits with an error.
+
+### Passing a secret to a command
+
+`cs -secrets get` prints the value. Hand it to the command that needs it without putting it in that command's arguments: a process's arguments are its command line, which `ps` shows to every user on the machine while it runs and endpoint security software may log. In order of preference:
+
+1. On stdin, when the tool reads it there: `cs -secrets get API_KEY | gh auth login --with-token`, or `cs -secrets get DOCKER_TOKEN | docker login -u NAME --password-stdin`. A curl header goes on stdin too, with only its prefix on the command line: `{ printf 'Authorization: Bearer '; cs -secrets get API_KEY; } | curl -H @- URL`. This form works in any shell, `/bin/sh` included.
+2. Through a file descriptor, when the tool reads the value from a file: `some-command --token-file <(cs -secrets get API_KEY)`. The command line holds only a `/dev/fd` path. Process substitution needs bash or zsh. The macOS `/bin/sh` refuses `<(` at the start of a word, but inside one, as in `-H @<(...)`, it keeps the `<(` as text and still expands a `$(...)` within it, which puts the value in the command's arguments.
+3. In an environment variable the tool reads by name: `API_KEY="$(cs -secrets get API_KEY)" some-command`. The value stays off the command line, though processes running as your own user can read the environment and security software may record it. Writing `$API_KEY` into the command's own arguments puts the value back on its command line, and in the one-line form above the shell expands it before the assignment, which leaves it empty there.
+
+`get` ends the value with a newline. A tool reading stdin or the file of form 2 receives it too; for one that does not trim it, use `cs -secrets get --no-newline API_KEY` (or `-n`), which prints the value alone. The option goes after `get`: cs-secrets refuses it before `get` and after any other command, except that `-n` after `set <name>` is the value it stores.
+
+Pass the value as an argument only to a tool that takes it no other way. The secrets section of a session's `CLAUDE.local.md` gives Claude the same order.
 
 ### Renaming a session
 
@@ -99,7 +115,7 @@ cs-secrets keys every store by the session's name: the Keychain entries `cs:<ses
 cs -secrets --session old-name rename new-name
 ```
 
-`rename` reads the new name, its last argument, literally, so a session named `purge` or `--redact` is a name here, not a command or an option. Options such as `--session` go before `rename`; `rename` refuses a word after the new name (`rename takes one session name; unexpected: <words>`).
+`rename` reads the new name, its last argument, literally, so a session named `purge` or `--redact` is a name here, not a command or an option. Options such as `--session` go before `rename`; `rename` refuses a word before it or after the new name (`rename takes <new-session-name>; got 1 more word`).
 
 `rename` refuses while the sessions root still has the old name, when it does not have the new one, when either name is a feature session (`<base>@<task>`), which keeps its base's secrets, and when the new name already has Keychain secrets, an encrypted store or age state. It never merges or overwrites. It takes the same per-session locks as `set`, `rm`, `purge`, `export-file`, `age add` and `age remove`, for both names, so a write that lands during a rename moves with the session or waits for the move. An `age add`, `age remove` or `export-file` for the old name that waited then refuses it, since that session no longer exists. On a Mac it reads and moves Keychain entries on either backend, since the Keychain keeps what a session stored there after you switch to the encrypted backend, and it refuses when it cannot read the Keychain. Elsewhere it reads the Keychain only on the Keychain backend.
 

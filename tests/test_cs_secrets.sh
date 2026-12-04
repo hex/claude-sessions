@@ -281,6 +281,221 @@ test_set_warns_about_a_value_on_argv() {
         "the argv warning names ps and the stdin form" || return 1
 }
 
+# get ends the value with a newline, which $(...) strips and a reader of stdin
+# or of a <(...) file receives; --no-newline (-n) prints the value alone, for
+# a reader that takes the value whole. The default output stays as it was.
+_hex() { od -An -v -tx1 | tr -d ' \n'; }
+test_get_no_newline_prints_the_value_alone() {
+    printf 'sk_exact_42' | "$CS_SECRETS_BIN" set api_key >/dev/null 2>&1
+    assert_eq "736b5f65786163745f34320a" "$("$CS_SECRETS_BIN" get api_key | _hex)" \
+        "get ends the value with one newline" || return 1
+    assert_eq "736b5f65786163745f3432" "$("$CS_SECRETS_BIN" get --no-newline api_key | _hex)" \
+        "--no-newline prints the value alone" || return 1
+    assert_eq "736b5f65786163745f3432" "$("$CS_SECRETS_BIN" get -n api_key | _hex)" \
+        "-n is --no-newline" || return 1
+}
+
+# A value can hold newlines; --no-newline leaves off only the one get adds.
+test_get_no_newline_keeps_a_multi_line_value_whole() {
+    printf 'line1\nline2' | "$CS_SECRETS_BIN" set pem_key >/dev/null 2>&1
+    assert_eq "6c696e65310a6c696e6532" "$("$CS_SECRETS_BIN" get --no-newline pem_key | _hex)" \
+        "the inner newline stays and none is added" || return 1
+}
+
+# get prints the value with printf, never echo, which would read a value of -n
+# or -e as its own option.
+test_get_prints_a_value_that_looks_like_an_echo_option() {
+    printf '%s' '-n' | "$CS_SECRETS_BIN" set dash_n >/dev/null 2>&1
+    printf '%s' '-e' | "$CS_SECRETS_BIN" set dash_e >/dev/null 2>&1
+    assert_eq "2d6e0a" "$("$CS_SECRETS_BIN" get dash_n | _hex)" "a value of -n prints as -n" || return 1
+    assert_eq "2d650a" "$("$CS_SECRETS_BIN" get dash_e | _hex)" "a value of -e prints as -e" || return 1
+}
+
+# -n is get's option only where get takes options: after set NAME it is the
+# value, as before the option existed.
+test_set_takes_dash_n_as_its_value() {
+    "$CS_SECRETS_BIN" set flag_value -n >/dev/null 2>&1
+    assert_eq "2d6e0a" "$("$CS_SECRETS_BIN" get flag_value | _hex)" "set NAME -n stores -n" || return 1
+}
+
+# The option shapes get's output, so any other command, and get itself when
+# the option comes before it, refuses it rather than ignore it or read it as a
+# name. The refusal, in either spelling, says where the option goes.
+test_no_newline_is_refused_outside_get() {
+    local out rc opt
+    printf 'sk_exact_42' | "$CS_SECRETS_BIN" set api_key >/dev/null 2>&1
+    for opt in --no-newline -n; do
+        rc=0
+        out=$("$CS_SECRETS_BIN" list "$opt" 2>&1) || rc=$?
+        assert_eq "1" "$rc" "list $opt exits 1" || return 1
+        assert_eq "Error: $opt goes after get: cs -secrets get $opt NAME" "$out" "list $opt: the refusal says where it goes" || return 1
+        rc=0
+        out=$("$CS_SECRETS_BIN" "$opt" get api_key 2>&1) || rc=$?
+        assert_eq "1" "$rc" "$opt get exits 1" || return 1
+        assert_eq "Error: $opt goes after get: cs -secrets get $opt NAME" "$out" "$opt get: the refusal says where it goes" || return 1
+        rc=0
+        out=$("$CS_SECRETS_BIN" delete api_key "$opt" 2>&1) || rc=$?
+        assert_eq "1" "$rc" "delete NAME $opt exits 1" || return 1
+        assert_eq "Error: $opt goes after get: cs -secrets get $opt NAME" "$out" "delete NAME $opt: the refusal says where it goes" || return 1
+    done
+    assert_eq "sk_exact_42" "$("$CS_SECRETS_BIN" get api_key 2>&1)" "the refused delete left the secret" || return 1
+}
+
+# A word no command has a place for is refused before anything runs. The
+# refusal names the command, its arguments and how many words were extra, never
+# the words, since one may be the value: a third word after set NAME VALUE, an
+# empty one and a stray word before the command all store nothing, and get,
+# delete and list refuse a word past their own. A stray first word is no
+# command, so every word after it is counted as one with no command.
+test_an_extra_word_is_refused_before_anything_runs() {
+    local out rc
+    rc=0
+    out=$("$CS_SECRETS_BIN" set extra_key sk_canary_77 -n 2>&1) || rc=$?
+    assert_eq "1" "$rc" "set NAME VALUE -n exits 1" || return 1
+    assert_eq "Error: set takes <name> [value]; got 1 more word" "$out" "set counts the extra word" || return 1
+    rc=0
+    out=$("$CS_SECRETS_BIN" set extra_key sk_canary_77 "" 2>&1) || rc=$?
+    assert_eq "1" "$rc" "set NAME VALUE '' exits 1" || return 1
+    assert_eq "Error: set takes <name> [value]; got 1 more word" "$out" "an empty word counts too" || return 1
+    rc=0
+    out=$("$CS_SECRETS_BIN" stray set extra_key sk_canary_77 2>&1) || rc=$?
+    assert_eq "1" "$rc" "a word before set exits 1" || return 1
+    assert_eq "Error: got 4 words and no command" "$(printf '%s\n' "$out" | head -1)" "a stray first word leaves no command" || return 1
+    assert_output_not_contains "$out" "sk_canary_77" "the refusal never prints a word" || return 1
+    rc=0
+    out=$("$CS_SECRETS_BIN" store extra_key sk_canary_77 v2 v3 2>&1) || rc=$?
+    assert_eq "1" "$rc" "store NAME VALUE WORD WORD exits 1" || return 1
+    assert_eq "Error: store takes <name> [value]; got 2 more words" "$out" "store counts two extra words" || return 1
+    rc=0
+    out=$("$CS_SECRETS_BIN" get extra_key 2>&1) || rc=$?
+    assert_eq "3" "$rc" "get of the refused name exits 3, not found" || return 1
+    assert_eq "Error: secret not found: extra_key" "$out" "the refused set and store stored nothing" || return 1
+    printf 'kept' | "$CS_SECRETS_BIN" set kept_key >/dev/null 2>&1
+    rc=0
+    out=$("$CS_SECRETS_BIN" delete kept_key other_key 2>&1) || rc=$?
+    assert_eq "1" "$rc" "delete NAME WORD exits 1" || return 1
+    assert_eq "Error: delete takes <name>; got 1 more word" "$out" "delete counts the extra word" || return 1
+    assert_eq "kept" "$("$CS_SECRETS_BIN" get kept_key 2>&1)" "the refused delete removed nothing" || return 1
+    rc=0
+    out=$("$CS_SECRETS_BIN" get kept_key other_key 2>&1) || rc=$?
+    assert_eq "1" "$rc" "get NAME WORD exits 1" || return 1
+    assert_eq "Error: get takes <name>; got 1 more word" "$out" "get counts the extra word" || return 1
+    rc=0
+    out=$("$CS_SECRETS_BIN" list kept_key 2>&1) || rc=$?
+    assert_eq "1" "$rc" "list WORD exits 1" || return 1
+    assert_eq "Error: list takes no arguments; got 1 more word" "$out" "list counts the extra word" || return 1
+    assert_output_not_contains "$out" "kept_key" "the refusal never prints the word" || return 1
+}
+
+# Words and no command are refused with the usage on stderr and nothing on
+# stdout, naming no word; cs-secrets with nothing after it prints the usage on
+# stdout and exits 0, as --help does.
+test_words_without_a_command_are_refused() {
+    local out err rc=0
+    out=$("$CS_SECRETS_BIN" sk_canary_77 other 2>"$TEST_TMPDIR/err") || rc=$?
+    err=$(cat "$TEST_TMPDIR/err")
+    assert_eq "1" "$rc" "two words and no command exit 1" || return 1
+    assert_eq "" "$out" "nothing on stdout" || return 1
+    assert_eq "Error: got 2 words and no command" "$(printf '%s\n' "$err" | head -1)" "the first line counts the words" || return 1
+    assert_output_contains "$err" "^Usage: " "the usage follows on stderr" || return 1
+    assert_output_not_contains "$err" "sk_canary_77" "the refusal never prints a word" || return 1
+    rc=0
+    out=$("$CS_SECRETS_BIN" 2>/dev/null) || rc=$?
+    assert_eq "0" "$rc" "no arguments exits 0" || return 1
+    assert_output_contains "$out" "^Usage: " "no arguments prints the usage" || return 1
+}
+
+# An option that takes a value refuses to run without one, naming the option.
+test_an_option_without_its_value_is_refused() {
+    local out rc opt
+    for opt in -s --session; do
+        rc=0
+        out=$("$CS_SECRETS_BIN" list "$opt" 2>&1) || rc=$?
+        assert_eq "1" "$rc" "list $opt exits 1" || return 1
+        assert_eq "Error: $opt takes a session name: $opt <name>" "$out" "$opt names itself" || return 1
+    done
+    rc=0
+    out=$("$CS_SECRETS_BIN" migrate-backend encrypted --from 2>&1) || rc=$?
+    assert_eq "1" "$rc" "--from with no value exits 1" || return 1
+    assert_eq "Error: --from takes a backend: --from <backend>" "$out" "--from names itself" || return 1
+}
+
+# An unknown age subcommand is refused before any word is counted, with the
+# subcommands there are and never the word, which may be a value typed in its
+# place.
+_AGE_SUBCOMMAND_ERROR='Error: Unknown age subcommand; the age subcommands are init, pubkey, add, list and remove'
+test_an_unknown_age_subcommand_is_refused_before_words_are_counted() {
+    local out rc=0
+    out=$("$CS_SECRETS_BIN" age sk_canary_77 extra 2>&1) || rc=$?
+    assert_eq "1" "$rc" "age WORD extra exits 1" || return 1
+    assert_eq "$_AGE_SUBCOMMAND_ERROR" "$out" "the refusal lists the subcommands" || return 1
+}
+
+# The command is the first word that is not an option, and every word after
+# it is the command's: a secret may be named rename, age or list, and a value
+# may be spelled like a command. None of these runs another command, and no
+# refusal prints the value.
+test_a_command_word_after_the_command_is_an_argument() {
+    local out rc nm
+    for nm in rename age list; do
+        printf 'v_%s' "$nm" | "$CS_SECRETS_BIN" set "$nm" >/dev/null 2>&1
+        assert_eq "v_$nm" "$("$CS_SECRETS_BIN" get "$nm" 2>&1)" "a secret named $nm is stored and read back" || return 1
+        rc=0
+        out=$("$CS_SECRETS_BIN" delete "$nm" 2>&1) || rc=$?
+        assert_eq "0" "$rc" "delete $nm exits 0: $out" || return 1
+        rc=0
+        out=$("$CS_SECRETS_BIN" get "$nm" 2>&1) || rc=$?
+        assert_eq "3" "$rc" "a deleted secret named $nm is gone" || return 1
+    done
+    rc=0
+    out=$("$CS_SECRETS_BIN" set rename sk_canary_77 2>&1) || rc=$?
+    assert_eq "0" "$rc" "set rename VALUE exits 0" || return 1
+    assert_output_not_contains "$out" "sk_canary_77" "set rename VALUE prints no value" || return 1
+    assert_eq "sk_canary_77" "$("$CS_SECRETS_BIN" get rename 2>&1)" "set rename VALUE stores the value under rename" || return 1
+    rc=0
+    out=$("$CS_SECRETS_BIN" set age sk_canary_77 2>&1) || rc=$?
+    assert_eq "0" "$rc" "set age VALUE exits 0" || return 1
+    assert_output_not_contains "$out" "sk_canary_77" "set age VALUE prints no value" || return 1
+    assert_eq "sk_canary_77" "$("$CS_SECRETS_BIN" get age 2>&1)" "set age VALUE stores the value under age" || return 1
+    "$CS_SECRETS_BIN" set spelled_key list >/dev/null 2>&1
+    assert_eq "list" "$("$CS_SECRETS_BIN" get spelled_key 2>&1)" "a value spelled list is stored as list" || return 1
+    rc=0
+    out=$("$CS_SECRETS_BIN" set word_key age sk_canary_77 2>&1) || rc=$?
+    assert_eq "1" "$rc" "set NAME age VALUE exits 1" || return 1
+    assert_eq "Error: set takes <name> [value]; got 1 more word" "$out" "age after the name is a word, counted" || return 1
+    rc=0
+    out=$("$CS_SECRETS_BIN" get word_key 2>&1) || rc=$?
+    assert_eq "3" "$rc" "the refused set stored nothing" || return 1
+}
+
+# An unknown option after set or store NAME stands where the value goes, so
+# the refusal does not print it; before the command it is printed, as the
+# unknown-option test checks.
+test_an_unknown_option_in_the_value_place_is_not_printed() {
+    local out rc cmd
+    for cmd in set store; do
+        rc=0
+        out=$("$CS_SECRETS_BIN" "$cmd" opt_key --sk_canary_77 2>&1) || rc=$?
+        assert_eq "1" "$rc" "$cmd NAME --WORD exits 1" || return 1
+        assert_eq "Error: unknown option after the name; pass a value that starts with -- on stdin" "$out" "$cmd names no word" || return 1
+    done
+    rc=0
+    out=$("$CS_SECRETS_BIN" get opt_key 2>&1) || rc=$?
+    assert_eq "3" "$rc" "the refused set stored nothing" || return 1
+}
+
+# cs -secrets hands its arguments to cs-secrets, so the option reaches get
+# through the cs command Claude runs.
+test_cs_secrets_route_passes_no_newline_to_get() {
+    printf 'sk_exact_42' | "$CS_SECRETS_BIN" set api_key >/dev/null 2>&1
+    assert_eq "736b5f65786163745f34320a" "$("$CS_BIN" -secrets get api_key | _hex)" \
+        "cs -secrets get ends the value with one newline" || return 1
+    assert_eq "736b5f65786163745f3432" "$("$CS_BIN" -secrets get --no-newline api_key | _hex)" \
+        "cs -secrets get --no-newline prints the value alone" || return 1
+    assert_eq "736b5f65786163745f3432" "$("$CS_BIN" -secrets get -n api_key | _hex)" \
+        "cs -secrets get -n prints the value alone" || return 1
+}
+
 test_store_with_spaces_in_value() {
     "$CS_SECRETS_BIN" set db_url "postgres://user:pass@localhost/my db" 2>&1
     local value
@@ -4604,14 +4819,19 @@ cs:purge:K2" "$(_kc_services)" "the Keychain entries are purge's" || return 1
     assert_eq "pin-fingerprint" "$(cat "$HOME/.cs-secrets/sessions/purge/age-trusted" 2>&1)" "the pin list is purge's" || return 1
 }
 
-# A word after the new name is refused, not read as a command: every store
-# stays alpha's.
+# A word after the new name is refused, not read as a command, and so is a
+# word before rename: every store stays alpha's. The refusal counts the words
+# rather than naming them, as every command's does.
 test_rename_refuses_a_second_name() {
     _seed_renamed_session || { echo "  FAIL: fixture: could not seed alpha's stores"; return 1; }
     local out rc=0
     out=$(_kc_secrets --session alpha rename bravo purge 2>&1) || rc=$?
     assert_eq "1" "$rc" "rename with a second word exits 1: $out" || return 1
-    assert_eq "Error: rename takes one session name; unexpected: purge" "$out" "the refusal names the extra word" || return 1
+    assert_eq "Error: rename takes <new-session-name>; got 1 more word" "$out" "the refusal counts the word after the name" || return 1
+    rc=0
+    out=$(_kc_secrets --session alpha stray rename bravo 2>&1) || rc=$?
+    assert_eq "1" "$rc" "a word before rename exits 1: $out" || return 1
+    assert_eq "Error: got 3 words and no command" "$(printf '%s\n' "$out" | head -1)" "a stray first word leaves no command, so rename does not run" || return 1
     assert_eq "cs:alpha:K1
 cs:alpha:K2" "$(_kc_services)" "alpha's Keychain entries stay" || return 1
     assert_eq "value-enc" "$("$CS_SECRETS_BIN" --session alpha get E1 2>&1)" "alpha's encrypted store stays" || return 1
@@ -5101,6 +5321,18 @@ run_test test_set_reads_value_from_file_redirect
 run_test test_set_refuses_placeholder_values
 run_test test_set_on_a_tty_does_not_echo_the_value
 run_test test_store_with_spaces_in_value
+run_test test_get_no_newline_prints_the_value_alone
+run_test test_no_newline_is_refused_outside_get
+run_test test_cs_secrets_route_passes_no_newline_to_get
+run_test test_an_extra_word_is_refused_before_anything_runs
+run_test test_words_without_a_command_are_refused
+run_test test_an_option_without_its_value_is_refused
+run_test test_an_unknown_age_subcommand_is_refused_before_words_are_counted
+run_test test_a_command_word_after_the_command_is_an_argument
+run_test test_an_unknown_option_in_the_value_place_is_not_printed
+run_test test_get_no_newline_keeps_a_multi_line_value_whole
+run_test test_get_prints_a_value_that_looks_like_an_echo_option
+run_test test_set_takes_dash_n_as_its_value
 run_test test_store_with_special_chars
 run_test test_store_overwrites_existing
 run_test test_get_nonexistent_fails

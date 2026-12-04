@@ -161,8 +161,12 @@ section to a session that lacks it; delete its text but keep the comment to
 opt out. Its Secure Secrets Handling section gives the by-hand store path: a
 fresh `mktemp` file outside the session directory, stored and deleted in one
 Bash command that keeps the store's exit status. An open rewrites that section
-to the current text when it still reads byte for byte as one of the wordings
-cs wrote there before; a section edited anywhere keeps its text.
+to the current text when its words still match one of the wordings cs wrote
+there before, compared without carriage returns, trailing spaces and tabs, or
+blank lines, and writes it in CRLF when the file is CRLF throughout. A section
+edited anywhere keeps its text; one that still passes a secret as
+`--token "$(cs -secrets get ...)"` gets a warning naming the file, once for a
+given text (`.cs/local/secrets-section-warned`).
 
 ## Machine-local files (`.cs/local/`, gitignored)
 
@@ -188,6 +192,7 @@ removes anything, except the prompt hook's launch mark in `scope-prompt.trace`.
 | `identity` | Overrides the actor name for shared memory/narrative attribution (precedence: `$CS_ACTOR` > `local/identity` > git `user.email` > git `user.name`). |
 | `config` | This session's settings, `KEY=value` lines that outrank this machine's `~/.config/cs/config` here and that your environment outranks in turn. `cs <name> -config set`, `unset` and `reset` write it, taking turns on `config.mutex.lock` beside it. See [Settings file](configuration.md#settings-file). |
 | `migrated` | The migration stamp, written when every write an open's migration made succeeded. Line 1: the cs version, the actor and `1` or `0` for an encrypted session, tab separated. Line 2: the files it checked that existed then. See [Migration](#migration). |
+| `secrets-section-warned` | The `cksum` of the last Secure Secrets Handling section an open warned about: one you edited that still passes a secret as `--token "$(cs -secrets get ...)"`. The open warns again only when that section reads differently. Written by the migration's secrets phase, which creates a missing `.cs/local` and says so in one line when it cannot write the file. |
 | `attention` | Status-line attention marker — raised by the `Stop` hook when Claude finishes, cleared on the next prompt. |
 | `remote.pid` | The pid of the `claude remote-control` server `cs <name> --remote` runs for this session. `cs` writes its own pid here and then becomes the server, so the session lock names the same pid; a background process `cs` starts first removes this file and releases the lock once the server exits. `cs -live`, `cs -doctor`, `cs -rm`, the session manager and the hooks count the session as served only while this pid runs `remote-control --name <name>`. While it does, `cs -rm` and the picker's delete refuse the session even with `--force` or `[F]`, the end of the lead conversation the server started leaves `.cs/session.lock` to the server, and that lead sets no tmux or tab title. `cs -doctor` removes with a warning a file whose pid no longer does: one that background process never got to, as after a restart, where the pid may belong to another program by now. While the server runs, `cs` refuses every other open of the session. Stop the server with Ctrl-C or by closing its window, never with SIGKILL: the session it started keeps running then. |
 | `lead-pid` | The lead's claim on its launch: `<launch pid> <claude pid> <conversation id>`, written by the SessionStart hook of the claude `cs` launched, on every source. The hooks read it to tell that claude from a `claude -p` or a mod process it started when the two pids differ (the resume arm, a `CLAUDE_CODE_BIN` that forks claude). Every launch removes it before claude starts. The lead's SessionEnd, other than at a `/clear` or `/resume`, marks it ended (`<launch pid> <claude pid> <conversation id> ended`) and leaves it, so a claude that another SessionEnd hook starts stays a guest, while the lead still runs and after it exits. Claimers take turns on `lead-pid.mutex.lock` beside it. See [hooks.md](hooks.md#how-a-hook-finds-its-session-cs-resolvesh). |

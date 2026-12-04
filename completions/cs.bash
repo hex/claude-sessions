@@ -17,7 +17,7 @@ _cs_completions() {
     local secrets_cmds="set store get list ls delete rm purge rename export export-file import-file migrate migrate-backend backend age"
 
     # Secrets options
-    local secrets_flags="--session --replace --allow-unsigned --redact --from --delete-source --help"
+    local secrets_flags="--session --replace --allow-unsigned --redact --from --delete-source --no-newline --help"
 
     # Checkpoint subcommands
     local checkpoint_cmds="list show"

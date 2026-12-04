@@ -352,8 +352,9 @@ test_note_has_no_behavioral_instruction() {
 
 # The retrieval block invites `cs -secrets get` / `cs -secrets export`; on its
 # own that leaks plaintext into the tool result and transcript. The guidance
-# must also demonstrate consuming the value inline via command substitution
-# ($(cs -secrets get ...)) so the read path is as log-safe as the write path.
+# must also show a command substitution ($(cs -secrets get ...)) handing the
+# value straight to a command, so the read path is as log-safe as the write
+# path; the test below keeps that hand-over out of the command's arguments.
 test_new_session_secret_retrieval_is_transcript_safe() {
     "$CS_BIN" test-session <<< "" >/dev/null 2>&1 || true
     local claude_md="$CS_SESSIONS_ROOT/test-session/CLAUDE.local.md"
@@ -361,6 +362,70 @@ test_new_session_secret_retrieval_is_transcript_safe() {
     assert_file_exists "$claude_md" "session CLAUDE.local.md should exist" || return 1
     assert_file_contains "$claude_md" '\$(cs -secrets get' \
         "retrieval guidance must show the inline-substitution safe form" || return 1
+}
+
+# A command's arguments are its command line, which `ps` shows to every user
+# on the machine while it runs and endpoint security software logs. The
+# retrieval guidance hands the value over on stdin, a file descriptor or the
+# environment, and never as `--token "$(cs -secrets get ...)"`, a shell
+# script's reference included. It says that piping cs's own output is allowed,
+# or the ban on piping a secret above reads as forbidding the first form.
+test_new_session_secret_retrieval_keeps_the_value_out_of_arguments() {
+    "$CS_BIN" test-session <<< "" >/dev/null 2>&1 || true
+    local claude_md="$CS_SESSIONS_ROOT/test-session/CLAUDE.local.md"
+
+    assert_file_exists "$claude_md" "session CLAUDE.local.md should exist" || return 1
+    # The patterns start after the dashes: grep would read a leading -- as an
+    # option, fail, and let the not-contains assertion pass on any file.
+    assert_file_not_contains "$claude_md" 'token "\$(cs -secrets get' \
+        "the guidance must not put a retrieved value in an argument" || return 1
+    assert_file_not_contains "$claude_md" 'API_KEY)` in a shell script' \
+        "a shell script's reference must not put the value in an argument either" || return 1
+    assert_file_contains "$claude_md" 'cs -secrets get API_KEY | some-command --token-stdin' \
+        "stdin is the first form" || return 1
+    assert_file_contains "$claude_md" 'some-command --token-file <(cs -secrets get API_KEY)' \
+        "a file descriptor is the second" || return 1
+    assert_file_contains "$claude_md" 'API_KEY="\$(cs -secrets get API_KEY)" some-command' \
+        "an environment variable is the third" || return 1
+    assert_file_contains "$claude_md" "is not the pipe ruled out above" \
+        "piping cs's output must be named as allowed" || return 1
+    # Process substitution is bash or zsh syntax: /bin/sh exits 2 on a word that
+    # starts with <(, and keeps @<( inside a word as literal text.
+    assert_file_contains "$claude_md" "(bash or zsh, not sh)" \
+        "the file descriptor form names the shells that have it" || return 1
+    # `API_KEY=... curl -H "Bearer $API_KEY"` expands before the assignment.
+    assert_file_contains "$claude_md" "is the argument form again" \
+        "the environment form says the variable is not for the command's arguments" || return 1
+    # get ends the value with a newline that stdin and <(...) pass on.
+    assert_file_contains "$claude_md" "cs -secrets get --no-newline" \
+        "the section names the option for a reader that does not trim" || return 1
+    assert_file_contains "$claude_md" "puts it in the tool result and the transcript" \
+        "the section keeps the reason a bare get is never run" || return 1
+    # docker login --password-stdin needs a user name to run.
+    assert_file_contains "$claude_md" "docker login -u NAME --password-stdin" \
+        "the docker example runs as written" || return 1
+    # A curl header goes on stdin, its value from get, so no shell puts the
+    # value in curl's arguments; /bin/sh would through curl -H @<(...).
+    assert_file_contains "$claude_md" "{ printf 'Authorization: Bearer '; cs -secrets get API_KEY; } | curl -H @- URL" \
+        "the section shows a header for curl on stdin" || return 1
+    assert_eq "1" "$(grep -cF '"$(cs -secrets get' "$claude_md")" \
+        "the section expands \$(cs -secrets get ...) in the environment form alone" || return 1
+}
+
+# The rules SessionStart and SubagentStart inject are one line each; on reading
+# a secret they point at the section rather than restate it, and neither bans
+# "pipes" without saying it means piping a literal, or it reads as forbidding
+# `cs -secrets get NAME | tool`.
+test_injected_secrets_rules_point_to_the_section() {
+    local hook
+    for hook in "$SCRIPT_DIR/../hooks/session-start.sh" "$SCRIPT_DIR/../hooks/subagent-context.sh"; do
+        assert_file_contains "$hook" "never in its arguments; see CLAUDE.local.md, Secure Secrets Handling" \
+            "${hook##*/} points at the section for a retrieved value" || return 1
+    done
+    assert_file_not_contains "$SCRIPT_DIR/../hooks/session-start.sh" "argv, pipes and heredocs" \
+        "SessionStart must not ban pipes bare" || return 1
+    assert_file_not_contains "$SCRIPT_DIR/../hooks/subagent-context.sh" "never argv, a pipe or a heredoc" \
+        "SubagentStart must not ban pipes bare" || return 1
 }
 
 # Detecting a secret and hand-rolling the store (the snippet is right there)
@@ -408,6 +473,8 @@ run_test test_phase9_idempotent_when_already_on_note
 run_test test_note_single_source_of_truth_in_bin_cs
 run_test test_note_has_no_behavioral_instruction
 run_test test_new_session_secret_retrieval_is_transcript_safe
+run_test test_new_session_secret_retrieval_keeps_the_value_out_of_arguments
+run_test test_injected_secrets_rules_point_to_the_section
 run_test test_new_session_secret_detection_mandates_scratch_cleanup
 run_test test_memory_note_renders_under_heading
 

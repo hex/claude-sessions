@@ -47,7 +47,7 @@ You are a subagent in a managed Claude Code session: $CLAUDE_SESSION_NAME
 Session directory: $SESSION_DIR
 
 Key rules:
-- NEVER write raw API keys, tokens, or passwords to project files — store them in the session secret store and reference them by name. Feed the value to 'cs -secrets set <name>' on stdin via a FILE REDIRECT, never argv, a pipe or a heredoc: each of those puts the value in the Bash command itself, so stdin alone is not safety
+- NEVER write raw API keys, tokens, or passwords to project files — store them in the session secret store and reference them by name. Feed the value to 'cs -secrets set <name>' on stdin via a FILE REDIRECT, never argv, an echo/printf pipe or a heredoc: each of those puts the value in the Bash command itself, so stdin alone is not safety. Pass a retrieved value to a command, never in its arguments; see CLAUDE.local.md, Secure Secrets Handling
 - Your final message is your deliverable — the parent reads it directly. Return findings there; do not write them to the session narrative (that notebook is per-actor, kept by the lead) unless you were asked to.
 EOF
 )

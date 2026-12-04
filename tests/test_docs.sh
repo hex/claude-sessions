@@ -293,7 +293,29 @@ test_hooks_doc_has_a_section_for_each_unattended_script() {
     done
 }
 
+# The secrets section forbids piping a literal into cs -secrets set, since the
+# value then sits in the logged command; the docs a person or Claude reads must
+# not teach that form either, through cs or cs-secrets.
+test_no_doc_pipes_a_value_into_secrets_set() {
+    local hits
+    hits=$(grep -nE '\| *cs ?-secrets set' "$REPO/README.md" "$REPO"/docs/*.md \
+        "$REPO"/skills/*/SKILL.md "$REPO"/commands/*.md)
+    assert_eq "" "$hits" "no doc pipes a value into cs -secrets set" || return 1
+}
+
+# A skill that names a stored secret sends Claude to the section for passing
+# it to a command, so the pointer is never read as "run cs -secrets get".
+test_skills_that_name_a_secret_point_at_the_section() {
+    local skill
+    for skill in store-secret rotate; do
+        assert_file_contains "$REPO/skills/$skill/SKILL.md" "Secure Secrets Handling" \
+            "skills/$skill points at CLAUDE.local.md's section" || return 1
+    done
+}
+
 run_test test_configuration_documents_every_env_var_the_readme_names
+run_test test_no_doc_pipes_a_value_into_secrets_set
+run_test test_skills_that_name_a_secret_point_at_the_section
 run_test test_every_backend_the_code_accepts_is_documented
 run_test test_hooks_doc_states_both_resolution_arms
 run_test test_no_surface_tells_a_resume_to_read_every_narrative

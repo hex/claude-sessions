@@ -76,7 +76,9 @@ If empty, inform the user that secrets storage requires a cs session and skip st
    file is still deleted per step 4, but do not tell the user a secret was saved.
    On success, tell the user:
    - Which secrets were stored and under what names
-   - How to retrieve: `cs -secrets get KEY_NAME`
+   - How to use it: hand it to a command the way the Secure Secrets Handling
+     section of CLAUDE.local.md says, never by running
+     `cs -secrets get KEY_NAME` bare, which prints it
    - How to list all: `cs -secrets list`
    - How to delete if unwanted: `cs -secrets delete KEY_NAME`
 
