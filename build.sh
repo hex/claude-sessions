@@ -226,6 +226,28 @@ fi
 trap - EXIT
 echo "Spliced $CONFIG_SRC into $STATUSLINE"
 
+# install.sh runs from a curl pipe on a web install and can source nothing, so
+# the manifests it shares with cs (which hooks, commands, skills and mods to
+# deploy, and the settings-strip filter) are spliced into it at build time,
+# at the template's one marker line. A template with no marker, or two, would
+# build an installer with no manifests or two, and `bash -n` passes both.
+marker_count=$(grep -c "^${MARKER}\$" "$INSTALL_TEMPLATE" || true)
+if [ "$marker_count" != 1 ]; then
+    echo "error: $INSTALL_TEMPLATE must carry exactly one '$MARKER' line (found $marker_count)" >&2
+    exit 1
+fi
+sha_marker_count=$(grep -c "^${SHA_MARKER}\$" "$INSTALL_TEMPLATE" || true)
+if [ "$sha_marker_count" != 1 ]; then
+    echo "error: $INSTALL_TEMPLATE must carry exactly one '$SHA_MARKER' line (found $sha_marker_count)" >&2
+    exit 1
+fi
+# awk's getline reads a missing file as an empty one and exits 0, and an
+# installer with no manifests passes bash -n; the source is checked first.
+if [ ! -r "$MANIFESTS_SRC" ]; then
+    echo "error: $MANIFESTS_SRC is missing or unreadable; nothing to splice into $INSTALL_OUT" >&2
+    exit 1
+fi
+
 # A mod imports nothing outside its own folder, so each mod that reads a cs
 # setting carries the porcelain reader as hooks/cs-config.ts, byte-for-byte
 # lib/mod-config.ts under one generated line. Built before install.sh, whose
@@ -248,28 +270,6 @@ for mod in cs cs-images cs-filter-chat; do
     trap - EXIT
     echo "Built $mod_config_out from $MOD_CONFIG_SRC"
 done
-
-# install.sh runs from a curl pipe on a web install and can source nothing, so
-# the manifests it shares with cs (which hooks, commands, skills and mods to
-# deploy, and the settings-strip filter) are spliced into it at build time,
-# at the template's one marker line. A template with no marker, or two, would
-# build an installer with no manifests or two, and `bash -n` passes both.
-marker_count=$(grep -c "^${MARKER}\$" "$INSTALL_TEMPLATE" || true)
-if [ "$marker_count" != 1 ]; then
-    echo "error: $INSTALL_TEMPLATE must carry exactly one '$MARKER' line (found $marker_count)" >&2
-    exit 1
-fi
-sha_marker_count=$(grep -c "^${SHA_MARKER}\$" "$INSTALL_TEMPLATE" || true)
-if [ "$sha_marker_count" != 1 ]; then
-    echo "error: $INSTALL_TEMPLATE must carry exactly one '$SHA_MARKER' line (found $sha_marker_count)" >&2
-    exit 1
-fi
-# awk's getline reads a missing file as an empty one and exits 0, and an
-# installer with no manifests passes bash -n; the source is checked first.
-if [ ! -r "$MANIFESTS_SRC" ]; then
-    echo "error: $MANIFESTS_SRC is missing or unreadable; nothing to splice into $INSTALL_OUT" >&2
-    exit 1
-fi
 
 # A web install checks every file it downloads against these sha256s, so the
 # table is of the files this build leaves in the checkout: bin/cs and
