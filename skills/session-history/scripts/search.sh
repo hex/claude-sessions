@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
-# ABOUTME: Searches this session's earlier conversations through a text index of their
-# ABOUTME: prompts and replies, refreshed on each run; newest conversation first.
+# ABOUTME: Searches this session's earlier conversations through a text index of what the person
+# ABOUTME: typed and what Claude wrote back, newest conversation first; refresh keeps the index.
 set -euo pipefail
+umask 077
 
 usage() {
     cat >&2 << 'EOF'
-usage: search.sh search [--max-hits N] [--width N] [--exclude ID] [--budget-ms N] [--dirs T I] <regex>
+usage: search.sh search [--max-hits N] [--width N] [--case-sensitive] [--include-current] [--] <regex>
        search.sh show <conversation-id> <timestamp> [lines]
+       search.sh refresh
+The hooks add: --dirs <transcripts> <index>, --exclude <id>, --budget-ms N,
+--no-refresh, and search --words <word>... (ranked, any of up to five words).
 EOF
     exit 2
 }
@@ -21,55 +25,74 @@ mode="$1"
 shift
 max_hits=40
 width=600
-# A conversation the hooks leave out: the one asking, whose own words would
-# answer every search with themselves.
+case_flag=-i
+include_current=0
+# A conversation left out of the hits; the asking one by default.
 exclude=""
-# Milliseconds the hooks give a search; past it the search gives up and prints
-# nothing. Empty: no limit.
+# Milliseconds a hook gives the run; past it the run stops and prints
+# nothing more. Empty: no limit.
 budget=""
+refresh=1
+words=0
 transcripts=""
 index=""
-# The search's matching lines, a temporary file the EXIT trap removes.
-lines=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --max-hits|--width|--budget-ms)
+            case "${2:-}" in ''|*[!0-9]*|????????*) usage ;; esac
+            case "$1" in
+                --max-hits) max_hits=$((10#$2)) ;;
+                --width) width=$((10#$2)) ;;
+                *) budget=$((10#$2)) ;;
+            esac
+            shift 2
+            ;;
+        --exclude)
+            case "${2:-}" in ''|*[!A-Za-z0-9_-]*) usage ;; esac
+            exclude=$2
+            shift 2
+            ;;
+        --dirs)
+            [ -n "${2:-}" ] && [ -n "${3:-}" ] || usage
+            transcripts=$2
+            index=${3%/}
+            shift 3
+            ;;
+        --case-sensitive) case_flag=-s; shift ;;
+        --include-current) include_current=1; shift ;;
+        --no-refresh) refresh=0; shift ;;
+        --words) words=1; shift ;;
+        --) shift; break ;;
+        -*) usage ;;
+        *) break ;;
+    esac
+done
 case "$mode" in
     search)
-        while [ $# -gt 1 ]; do
-            case "$1" in
-                --max-hits|--width|--budget-ms)
-                    case "${2:-}" in ''|*[!0-9]*|????????*) usage ;; esac
-                    case "$1" in
-                        --max-hits) max_hits=$2 ;;
-                        --width) width=$2 ;;
-                        *) budget=$((10#$2)) ;;
-                    esac
-                    shift 2
-                    ;;
-                --exclude)
-                    case "${2:-}" in ''|*[!A-Za-z0-9_-]*) usage ;; esac
-                    exclude=$2
-                    shift 2
-                    ;;
-                --dirs)
-                    [ -n "${2:-}" ] && [ -n "${3:-}" ] || usage
-                    transcripts=$2
-                    index=$3
-                    shift 3
-                    ;;
-                --) shift; break ;;
-                *) break ;;
-            esac
-        done
-        [ $# -eq 1 ] || usage
+        if [ "$words" = 1 ]; then
+            [ $# -ge 1 ] && [ $# -le 5 ] || usage
+        else
+            [ $# -eq 1 ] || usage
+        fi
         ;;
-    show)
-        [ $# -ge 2 ] && [ $# -le 3 ] || usage
-        ;;
+    show) [ $# -ge 2 ] && [ $# -le 3 ] || usage ;;
+    refresh) [ $# -eq 0 ] || usage ;;
     *) usage ;;
 esac
 
 for tool in jq rg; do
     command -v "$tool" > /dev/null 2>&1 || die "$tool is required and is not on PATH"
 done
+
+# The conversation asking is left out unless --include-current: its own
+# words would answer every search. Claude Code names it in the environment
+# of the commands it runs.
+if [ -z "$exclude" ] && [ "$include_current" = 0 ]; then
+    case "${CLAUDE_CODE_SESSION_ID:-}" in
+        ''|*[!A-Za-z0-9_-]*) ;;
+        *) exclude=$CLAUDE_CODE_SESSION_ID ;;
+    esac
+fi
 
 # The clock the budget reads, in milliseconds: bash 5's $EPOCHREALTIME, or
 # whole seconds from $SECONDS where the shell has no such clock (bash 3.2).
@@ -86,11 +109,19 @@ now_ms() {
 case "${EPOCHREALTIME:-}" in [0-9]*.[0-9]*) ;; *) tick_error=1000 ;; esac
 started=$(now_ms)
 
-# Once the hooks' budget is spent the search gives up, saying so only on
-# stderr, which the hooks discard. A budget of 0 is spent before it starts.
+# Milliseconds of the budget left, or nothing when there is no budget.
+time_left() {
+    [ -n "$budget" ] || return 0
+    local spent=$(( $(now_ms) - started - tick_error ))
+    [ "$spent" -ge 0 ] || spent=0
+    printf '%s\n' "$(( budget - spent ))"
+}
+
+# Once the budget is spent the run stops, saying so only on stderr, which
+# the hooks discard. A budget of 0 is spent before it starts.
 stop_when_out_of_time() {
     [ -n "$budget" ] || return 0
-    [ "$budget" -eq 0 ] || [ $(( $(now_ms) - started - tick_error )) -ge "$budget" ] || return 0
+    [ "$budget" -gt 0 ] && [ "$(time_left)" -gt 0 ] && return 0
     echo "session-history: gave up after $budget ms" >&2
     exit 0
 }
@@ -107,8 +138,106 @@ if [ -z "$index" ]; then
     dirs=$("$cs" -session-history-dirs) || exit 1
     transcripts=$(printf '%s\n' "$dirs" | sed -n 's/^transcripts: //p')
     index=$(printf '%s\n' "$dirs" | sed -n 's/^index: //p')
+    index=${index%/}
+    [ -n "$transcripts" ] && [ -n "$index" ] || die "cs -session-history-dirs printed no usable folders: $dirs"
 fi
-[ -n "$transcripts" ] && [ -d "$index" ] || die "no usable transcript and index folders: ${dirs:-$transcripts $index}"
+# A hook searches only an index that exists; it never makes one.
+if [ ! -d "$index" ]; then
+    [ "$refresh" = 0 ] && [ "$mode" = search ] && exit 0
+    die "no index folder at $index"
+fi
+
+# Everything this run writes on its way lives in one folder inside the index,
+# never in $TMPDIR (the index of an encrypted session is vault text), and
+# goes on any exit or signal, as does the refresh lock this run holds and the
+# child it is waiting on.
+work=""
+locked=0
+child=""
+cleanup() {
+    [ -z "$child" ] || kill -TERM "$child" 2> /dev/null || true
+    [ -z "$work" ] || rm -rf "$work"
+    [ "$locked" = 0 ] || rmdir "$index/.lock" 2> /dev/null || true
+}
+trap cleanup EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+work=$(mktemp -d "$index/.work.XXXXXX")
+
+# Runs one command with its output in a file, under what is left of the
+# budget: a timer stops the command once it is spent, and the status is 124
+# then. The command runs in the background and is waited for, so a signal
+# reaches this script's traps at once, and cleanup stops the command too.
+run_bounded() {  # output-file command...
+    local out="$1" left secs dog="" status=0
+    shift
+    left=$(time_left)
+    [ -z "$left" ] || [ "$left" -gt 0 ] || return 124
+    "$@" > "$out" &
+    child=$!
+    if [ -n "$left" ]; then
+        secs=$(printf '%d.%03d' "$((left / 1000))" "$((left % 1000))")
+        (
+            sleep "$secs" &
+            nap=$!
+            trap 'kill "$nap" 2> /dev/null; exit 0' TERM
+            wait "$nap" && kill -TERM "$child"
+        ) > /dev/null 2>&1 &
+        dog=$!
+    fi
+    wait "$child" || status=$?
+    child=""
+    if [ -n "$dog" ]; then
+        kill -TERM "$dog" 2> /dev/null || true
+        wait "$dog" 2> /dev/null || true
+    fi
+    [ "$status" -ne 143 ] || [ -z "$left" ] || status=124
+    return "$status"
+}
+
+# What the index holds of a transcript, one "<timestamp> user|assistant:
+# <text>" line per message ("-" for a message without a timestamp), newlines
+# flattened and every other control character a space: the text the person
+# typed, as a prompt or beside a pasted image, and the text blocks of
+# Claude's replies. Claude Code also records as user messages what it and
+# other programs put in the conversation; none of it is indexed: lines it
+# marks isMeta or isCompactSummary, a message whose origin is not a human
+# (task notifications, plugins), and text that opens with one of the tags
+# Claude Code wraps such text in (the list in its bundle: slash commands,
+# bash mode, local command output, teammate, channel and cross-session
+# messages, system reminders...), a message another session sent, an
+# interruption notice, or a bare slash command. Tool calls and tool output
+# never enter it. A line that is not a well-formed message is skipped alone.
+# shellcheck disable=SC2016  # $ts and $e are jq's, not the shell's
+JQ_FILTER='
+def harness_tags: "bash-input|bash-stdout|bash-stderr|bash-exit-code|local-command-stdout|local-command-stderr|local-command-caveat|command-name|command-message|command-args|command-contents|skill-format|task-notification|agent-message|teammate-message|cross-session-message|slack-ping|slack-tag-message|tick|fetched-web-content|untrusted-widget-state|coordinator-relay|channel|system-reminder|system_reminder|function_results|tool_use_error|sandbox_violations|persisted-output|total_tokens|user-prompt-submit-hook|user-memory-input|fork-boilerplate|ide_selection|ide_opened_file|terminal|browser|browser_instruction|post-tool-use-hook|mcp-resource-update|mcp-polling-update";
+def typed:
+    (test("^\\s*<(" + harness_tags + ")[\\s>/]")
+     or startswith("Another Claude session sent a message")
+     or startswith("A peer session sent a message")
+     or startswith("[Request interrupted by user")
+     or test("^\\s*/\\S+\\s*$")
+     or (test("\\S") | not)) | not;
+fromjson? | try (
+    select(type == "object")
+    | (.timestamp // "" | tostring | if . == "" then "-" else . end) as $ts
+    | if .type == "user" then
+        select(.isMeta != true and .isCompactSummary != true and .isVisibleInTranscriptOnly != true
+            and ((.origin | type) != "object" or .origin.kind == "human"))
+        | .message.content
+        | if type == "string" then .
+          elif type == "array" then (.[] | select(type == "object" and .type == "text") | .text | strings)
+          else empty end
+        | select(typed)
+        | "\($ts) user: \(.)"
+      elif .type == "assistant" then
+        .message.content | arrays | .[] | select(type == "object" and .type == "text")
+        | .text | strings | select(test("\\S"))
+        | "\($ts) assistant: \(.)"
+      else empty end
+    | gsub("[\r\n]+"; " ") | gsub("[\u0000-\u001f\u007f]"; " ")
+) catch empty'
 
 # Each transcript's size and modification time, one "<bytes> <epoch> <path>"
 # line per file, from one stat. GNU stat takes -c; BSD stat reads -c as an
@@ -123,120 +252,227 @@ file_stamps() {  # file...
     fi
 }
 
-# Rewrite the index of every conversation whose transcript changed since it
-# was indexed. Each <id>.txt holds the person's prompts (a user line whose
-# content is a string, minus Claude Code's own isMeta lines) and Claude's text
-# blocks, one "<timestamp> user|assistant: <text>" line each ("-" for a
-# message with no timestamp, so every line has the same three leading
-# fields), newlines
-# flattened and every other control character a space; tool calls, tool output and attachments never enter it. The
-# sidecar <id>.src records "<bytes> <epoch> <last timestamp>" of the transcript
-# as it was read: the first two say whether it changed, the third orders the
-# search. A torn line (the live conversation's transcript mid-write) is
-# skipped; the transcript's next write changes its size and reindexes it. An
-# index whose transcript is gone stays: Claude Code deletes old transcripts,
-# and the index is what keeps their words.
+# Seventeen digits that sort as the time they name: YYYYMMDDhhmmssmmm.
+sort_key() {  # ISO timestamp
+    local k
+    k=$(printf '%s' "$1" | tr -cd '0-9' | cut -c 1-17)
+    while [ "${#k}" -lt 17 ]; do k="${k}0"; done
+    printf '%s\n' "$k"
+}
+
+# One refresh at a time: a second one finds the lock and leaves the index to
+# the first. A lock older than three minutes, and a work folder older than
+# ten, are what a killed run left behind.
+take_lock() {
+    if ! mkdir "$index/.lock" 2> /dev/null; then
+        [ -n "$(find "$index/.lock" -maxdepth 0 -mmin +3 2> /dev/null)" ] || return 1
+        rmdir "$index/.lock" 2> /dev/null || return 1
+        mkdir "$index/.lock" 2> /dev/null || return 1
+    fi
+    locked=1
+    find "$index" -maxdepth 1 -name '.work.*' ! -path "$work" -mmin +10 -exec rm -rf {} + 2> /dev/null || true
+}
+
+# Bring one conversation's index, <key>~<id>.txt, up to the transcript's
+# first <bytes> bytes, starting where it stopped (<from>, 0 for a new one or
+# one whose transcript shrank: Claude Code only appends to a transcript). A
+# torn last line (the live conversation mid-write) waits for the next
+# refresh. <key> is the time of the conversation's last dated message, or of
+# the transcript's modification when no message has one, so the file names
+# sort newest conversation first. The manifest records "<id> <bytes indexed>
+# <epoch> <key>".
+index_one() {  # transcript bytes epoch from
+    local t="$1" size="$2" epoch="$3" from="$4" id current="" f out upto last key
+    id=${t##*/}
+    id=${id%.jsonl}
+    for f in "$index"/*~"$id".txt; do [ -f "$f" ] && current=$f; done
+    [ -n "$current" ] && [ "$from" -le "$size" ] || from=0
+    upto=$size
+    if [ "$size" -gt 0 ] && [ "$( { tail -c +"$size" "$t" 2> /dev/null || true; } | head -c 1 | wc -l)" -eq 0 ]; then
+        upto=$(( size - $(head -c "$size" "$t" | tail -n 1 | wc -c) ))
+    fi
+    if [ "$upto" -gt "$from" ] || [ -z "$current" ]; then
+        out="$work/$id.txt"
+        {
+            [ "$from" = 0 ] || cat "$current"
+            { tail -c +"$((from + 1))" "$t" 2> /dev/null || true; } | head -c "$((upto - from))" | jq -rR "$JQ_FILTER"
+        } > "$out" || { rm -f "$out"; echo "session-history: could not index $t" >&2; return 0; }
+        last=$(awk '$1 != "-" { last = $1 } END { print last }' "$out")
+        [ -n "$last" ] || last=$(jq -nr --argjson e "$epoch" '$e | todate')
+        key=$(sort_key "$last")
+        mv -f "$out" "$index/$key~$id.txt"
+        [ -z "$current" ] || [ "$current" = "$index/$key~$id.txt" ] || rm -f "$current"
+    else
+        key=${current##*/}
+        key=${key%%~*}
+    fi
+    printf '%s %s %s %s\n' "$id" "$upto" "$epoch" "$key" >> "$index/manifest"
+}
+
+# Bring the index up to date with the transcript folder: one stat over the
+# transcripts, one pass against the manifest (the last line for an id
+# counts), and an update of each conversation whose transcript changed, the
+# most recently written first. An index whose transcript is gone stays:
+# Claude Code deletes old transcripts, and the index is what keeps their
+# words. Each conversation is recorded as it is done, so a run the budget or
+# a signal stops keeps what it finished; the next run goes on from there.
 refresh_index() {
-    local t id stamp recorded tmp last files=() bytes epoch
+    local changed="$work/changed" size epoch from t
     [ -d "$transcripts" ] || return 0
-    for t in "$transcripts"/*.jsonl; do
-        [ -f "$t" ] || continue
-        id=${t##*/}
-        [ "${id%.jsonl}" != "$exclude" ] || continue
-        files+=("$t")
-    done
-    [ ${#files[@]} -gt 0 ] || return 0
-    while read -r bytes epoch t; do
-        id=${t##*/}
-        id=${id%.jsonl}
-        stamp="$bytes $epoch"
-        recorded=""
-        [ ! -f "$index/$id.src" ] || read -r recorded < "$index/$id.src" || true
-        [ "${recorded% *}" != "$stamp" ] || continue
+    take_lock || return 0
+    set -- "$transcripts"/*.jsonl
+    [ -f "$1" ] || return 0
+    file_stamps "$@" > "$work/stamps"
+    awk -v manifest="$index/manifest" '
+        BEGIN { while ((getline line < manifest) > 0) { split(line, f, " "); known[f[1]] = f[2] " " f[3]; done[f[1]] = f[2] } }
+        {
+            path = $0
+            sub(/^[0-9]+ [0-9]+ /, "", path)
+            id = path
+            sub(/.*\//, "", id)
+            sub(/\.jsonl$/, "", id)
+            if (id ~ /^[A-Za-z0-9_-]+$/ && known[id] != $1 " " $2) print $2 " " $1 " " (done[id] + 0) " " path
+        }' "$work/stamps" | sort -k1,1nr > "$changed"
+    [ -s "$changed" ] || return 0
+    while read -r epoch size from t; do
         stop_when_out_of_time
-        tmp=$(mktemp "$index/.$id.txt.XXXXXX")
-        jq -rR 'fromjson? | select(type == "object" and .isMeta != true)
-            | (.timestamp // "" | tostring | if . == "" then "-" else . end) as $ts
-            | if .type == "user" and (.message.content | type) == "string" then "\($ts) user: \(.message.content)"
-              elif .type == "assistant" and (.message.content | type) == "array" then
-                  (.message.content[] | select(type == "object" and .type == "text") | "\($ts) assistant: \(.text)")
-              else empty end
-            | gsub("[\r\n]+"; " ") | gsub("[\u0000-\u001f\u007f]"; " ")' "$t" > "$tmp" || { rm -f "$tmp"; die "could not index $t"; }
-        last=$(awk '$1 != "-" { last = $1 } END { print last }' "$tmp")
-        mv -f "$tmp" "$index/$id.txt"
-        tmp=$(mktemp "$index/.$id.src.XXXXXX")
-        printf '%s %s\n' "$stamp" "${last:--}" > "$tmp"
-        mv -f "$tmp" "$index/$id.src"
-    done < <(file_stamps "${files[@]}")
+        index_one "$t" "$size" "$epoch" "$from"
+    done < "$changed"
+    awk '!($1 in last) { order[++n] = $1 } { last[$1] = $0 } END { for (i = 1; i <= n; i++) print last[order[i]] }' \
+        "$index/manifest" > "$work/manifest"
+    mv -f "$work/manifest" "$index/manifest"
 }
 
-# The index files, newest conversation first by the time of its last message.
-# A conversation with no message holds nothing to search.
-ordered_index_files() {
-    local s last
-    for s in "$index"/*.src; do
-        [ -f "$s" ] || continue
-        last=""
-        read -r _ _ last < "$s" || true
-        [ -n "${last:-}" ] && [ "$last" != "-" ] || continue
-        [ -f "${s%.src}.txt" ] || continue
-        [ "$s" != "$index/$exclude.src" ] || continue
-        printf '%s\t%s\n' "$last" "${s%.src}.txt"
-    done | LC_ALL=C sort -r | cut -f 2-
+# The rg arguments every search shares: the index files, newest conversation
+# first (by name, which rg reads one at a time to keep that order), never the
+# one left out, and whatever ignore file sits above the index.
+search_args() {
+    printf '%s\n' --sortr path --no-ignore --no-heading --color never -g '*~*.txt'
+    [ -z "$exclude" ] || printf '%s\n' -g "!*~$exclude.txt"
 }
 
-# Lines of the index matching <regex>, case-insensitive, at most max_hits,
-# each "<conversation id> <timestamp> user|assistant: <text>". rg runs on one
-# thread so it reads the files in the order given. A message can run to
-# thousands of characters and the answer sits anywhere in it, so <text> is
-# the window around the first match, up to half of width characters either
-# side, with "..." where the message goes on; a message whose only match is in
-# its id, time or role shows its first width characters instead.
-search() {  # regex
-    local files=() f status half
-    while IFS= read -r f; do
-        files+=("$f")
-    done < <(ordered_index_files)
-    [ ${#files[@]} -gt 0 ] || return 0
-    stop_when_out_of_time
-    lines=$(mktemp "${TMPDIR:-/tmp}/session-history.XXXXXX")
-    trap 'rm -f "$lines"' EXIT
-    set +o pipefail
-    rg -j1 -H -N -i --no-heading --color never -e "$1" -- "${files[@]}" \
-        | awk -v prefix="$index/" -v max="$max_hits" '
-            NR <= max {
-                line = substr($0, length(prefix) + 1)
-                sub(/\.txt:/, " ", line)
-                print line
-            }
-            END { if (NR > max) printf "session-history: %d more hits not shown; narrow the pattern\n", NR - max > "/dev/stderr" }' > "$lines"
-    status=${PIPESTATUS[0]}
-    set -o pipefail
+# Hits as "<conversation id> <timestamp> user|assistant: <text>", where
+# <text> is a window of the message: up to half of width bytes either side of
+# the match, with "..." where the message goes on and no character cut in
+# two. A match only in the message's time shows the message's start.
+WINDOW_AWK='
+function clip_left(s) { sub(/^[\200-\277]+/, "", s); return s }
+function clip_right(s,   n, i, c, need) {
+    n = length(s); i = n
+    while (i > 0 && substr(s, i, 1) >= "\200" && substr(s, i, 1) <= "\277") i--
+    if (i == 0) return s
+    c = substr(s, i, 1)
+    if (c < "\300") return s
+    need = (c >= "\360") ? 4 : (c >= "\340") ? 3 : 2
+    return (n - i + 1 < need) ? substr(s, 1, i - 1) : s
+}
+function window(text, from, to,   h, head, body, half, start, stop, seg, pre, post) {
+    h = match(text, /^[^ ]+ [^ ]+: /) ? RLENGTH : 0
+    head = substr(text, 1, h); body = substr(text, h + 1)
+    half = int(width / 2)
+    if (from <= h) { from = 1; to = 0; half = width } else { from -= h; to -= h }
+    start = from - half; if (start < 1 || to == 0) start = 1
+    stop = (to == 0) ? width : to + half
+    seg = substr(body, start, stop - start + 1)
+    pre = (start > 1) ? "..." : ""
+    post = (stop < length(body)) ? "..." : ""
+    if (pre != "") seg = clip_left(seg)
+    if (post != "") seg = clip_right(seg)
+    return head pre seg post
+}
+function conversation(file) { sub(/^.*\//, "", file); sub(/^[^~]*~/, "", file); sub(/\.txt$/, "", file); return file }
+'
+
+# The search for one regex: the first max_hits matching lines, newest
+# conversation first, and on stderr how many more there were. rg marks each
+# match with \036 and \037 (the index holds no control characters; bash 3.2
+# doubles a \001 in an array), which places the window whatever groups the
+# pattern names. A hook's run reads at
+# most max_hits lines of each conversation, so its budget bounds it.
+search_regex() {  # regex
+    local status=0 args=()
+    while IFS= read -r a; do args+=("$a"); done < <(search_args)
+    args+=(--with-filename --no-line-number "$case_flag" -r $'\036$0\037')
+    [ -z "$budget" ] || args+=(--max-count "$max_hits")
+    run_bounded "$work/hits" rg "${args[@]}" -e "$1" -- "$index" || status=$?
+    [ "$status" -ne 124 ] || { echo "session-history: gave up after $budget ms" >&2; return 0; }
     [ "$status" -le 1 ] || die "rg failed on the pattern (exit $status)"
-    [ -s "$lines" ] || return 0
-    half=$((width / 2))
-    {
-        rg -N -n -o -i --color never -r $'w\x1f$head\x1f$skip\x1f$win\x1f$tail' \
-            -e "^(?P<head>\\S+ \\S+ \\S+: )(?P<skip>.*?)(?P<win>.{0,$half}(?:$1).{0,$half})(?P<tail>.?)" -- "$lines" || true
-        rg -N -n -o --color never -r $'p\x1f$head\x1f\x1f$win\x1f$tail' \
-            -e "^(?P<head>\\S+ \\S+ \\S+: )(?P<win>.{0,$width})(?P<tail>.?)" -- "$lines" || true
-    } | awk -F $'\x1f' '
-        { n = $1; sub(/:.*/, "", n); kind = substr($1, length(n) + 2) }
-        kind == "w" || !(n in shown) {
-            shown[n] = ($2 ($3 == "" ? "" : "...") $4 ($5 == "" ? "" : "..."))
+    LC_ALL=C awk -v max="$max_hits" -v width="$width" "$WINDOW_AWK"'
+        NR > max { more++; next }
+        {
+            p = index($0, ".txt:"); file = substr($0, 1, p + 3); text = substr($0, p + 5)
+            from = index(text, "\036"); to = index(text, "\037") - 2
+            gsub(/[\036\037]/, "", text)
+            print conversation(file) " " window(text, from, to)
         }
-        n + 0 > last { last = n + 0 }
-        END { for (i = 1; i <= last; i++) if (i in shown) print shown[i] }'
+        END { if (more) printf "session-history: %d more hits not shown; narrow the pattern\n", more > "/dev/stderr" }' "$work/hits"
+}
+
+# The search for any of a few words: lines holding the rarer words first.
+# Each line scores the sum, over the words it holds, of one over the number
+# of lines holding that word, so one rare identifier outweighs any number of
+# common words; equal scores keep the newest first. Every matching line
+# counts; the hook's budget is what bounds the run.
+search_words() {  # word...
+    local status=0 args=() regex w
+    regex=""
+    for w in "$@"; do
+        w=$(printf '%s' "$w" | sed 's/[][\.*^$+?(){}|]/\\&/g')
+        regex="${regex:+$regex|}$w"
+    done
+    while IFS= read -r a; do args+=("$a"); done < <(search_args)
+    args+=(--with-filename --line-number --only-matching -i)
+    run_bounded "$work/matches" rg "${args[@]}" -e "$regex" -- "$index" || status=$?
+    [ "$status" -ne 124 ] || { echo "session-history: gave up after $budget ms" >&2; return 0; }
+    [ "$status" -le 1 ] || die "rg failed on the words (exit $status)"
+    [ -s "$work/matches" ] || return 0
+    LC_ALL=C awk -v max="$max_hits" '
+        {
+            p = index($0, ".txt:"); file = substr($0, 1, p + 3); rest = substr($0, p + 5)
+            p = index(rest, ":"); key = file "\t" substr(rest, 1, p - 1); w = tolower(substr(rest, p + 1))
+            if (!(key in seen)) { seen[key] = 1; order[++n] = key }
+            if (!((key, w) in has)) { has[key, w] = 1; held[key] = held[key] "\t" w; lines[w]++ }
+        }
+        END {
+            for (i = 1; i <= n; i++) {
+                k = order[i]; m = split(held[k], ws, "\t"); s = 0; rare = ""
+                for (j = 2; j <= m; j++) { s += 1 / lines[ws[j]]; if (rare == "" || lines[ws[j]] < lines[rare]) rare = ws[j] }
+                score[i] = s; word[i] = rare
+            }
+            for (r = 1; r <= max && r <= n; r++) {
+                best = 0
+                for (i = 1; i <= n; i++) if (!(i in taken) && (best == 0 || score[i] > score[best])) best = i
+                taken[best] = 1
+                print order[best] "\t" word[best]
+            }
+        }' "$work/matches" > "$work/chosen"
+    local files=() f
+    while IFS= read -r f; do files+=("$f"); done < <(cut -f 1 "$work/chosen" | awk '!seen[$0]++')
+    status=0
+    # shellcheck disable=SC2016  # awk's own fields
+    run_bounded "$work/lines" env LC_ALL=C awk -v width="$width" "$WINDOW_AWK"'
+        FNR == 1 && !loaded { while ((getline c < chosen) > 0) { split(c, f, "\t"); want[f[1] "\t" f[2]] = f[3]; rank[++n] = f[1] "\t" f[2] } loaded = 1 }
+        ((FILENAME "\t" FNR) in want) { text[FILENAME "\t" FNR] = $0 }
+        END {
+            for (r = 1; r <= n; r++) {
+                k = rank[r]; if (!(k in text)) continue
+                split(k, f, "\t"); t = text[k]
+                from = index(tolower(t), want[k])
+                print conversation(f[1]) " " window(t, from, from + length(want[k]) - 1)
+            }
+        }' chosen="$work/chosen" "${files[@]}" || status=$?
+    [ "$status" -ne 124 ] || { echo "session-history: gave up after $budget ms" >&2; return 0; }
+    cat "$work/lines"
 }
 
 # Lines lines either side of the message at <timestamp> in conversation <id>,
-# the message itself marked with "> ".
+# the message itself marked with "> ", every message whole.
 context() {  # id timestamp [lines]
-    local id="$1" ts="$2" n="${3:-5}" f
+    local id="$1" ts="$2" n="${3:-5}" f=""
     case "$id" in ''|*[!A-Za-z0-9_-]*) die "not a conversation id: $id" ;; esac
     case "$n" in ''|*[!0-9]*) usage ;; esac
-    f="$index/$id.txt"
-    [ -f "$f" ] || die "no conversation $id in the index"
+    for f in "$index"/*~"$id".txt; do [ -f "$f" ] && break; f=""; done
+    [ -n "$f" ] || die "no conversation $id in the index"
     awk -v ts="$ts " -v n="$n" '
         FNR == NR { if (!hit && index($0, ts) == 1) hit = FNR; next }
         !hit { exit 1 }
@@ -244,8 +480,15 @@ context() {  # id timestamp [lines]
         END { if (!hit) exit 1 }' "$f" "$f" || die "no message at $ts in conversation $id"
 }
 
-refresh_index
 case "$mode" in
-    search) search "$1" ;;
-    show) context "$@" ;;
+    refresh) refresh_index ;;
+    search)
+        [ "$refresh" = 0 ] || refresh_index
+        stop_when_out_of_time
+        if [ "$words" = 1 ]; then search_words "$@"; else search_regex "$1"; fi
+        ;;
+    show)
+        [ "$refresh" = 0 ] || refresh_index
+        context "$@"
+        ;;
 esac

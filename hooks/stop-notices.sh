@@ -150,6 +150,27 @@ LOCAL="$META_DIR/local"
 # says so on this Stop and runs nothing else; the notices stand down with it.
 [ -z "${CS_TRACKED_FILES_NOTICE:-}" ] || exit 0
 
+# --- Conversation index -------------------------------------------------------
+# The session-history skill searches an index of the session's conversations
+# (skills/session-history/scripts/search.sh); the prompt hook and the search
+# mirror only read it. This Stop brings it up to date, the conversation that
+# just stopped included, once the notices are out: from the EXIT trap, with
+# stdout closed, within what is left of this hook's budget. The index sits
+# with cs's content files (cs_private_dir), so a locked vault gets none.
+_hist_search="$_cs_hook_dir/../skills/session-history/scripts/search.sh"
+[ -f "$_hist_search" ] || _hist_search="${HOME:-/nonexistent}/.claude/skills/session-history/scripts/search.sh"
+# shellcheck disable=SC2329  # invoked by the trap below, not by name
+_hist_refresh() {
+    local index left=$(( (BUDGET - SECONDS) * 1000 ))
+    exec >&- 2>/dev/null
+    [ "$left" -gt 0 ] && [ -f "$_hist_search" ] && [ -n "$TRANSCRIPT" ] || return 0
+    command -v rg >/dev/null 2>&1 || return 0
+    index=$(cs_private_dir "$META_DIR") || return 0
+    command -v cs_mkdir_inside >/dev/null 2>&1 && cs_mkdir_inside "$index/conversation-index" || return 0
+    bash "$_hist_search" refresh --dirs "${TRANSCRIPT%/*}" "$index/conversation-index" --budget-ms "$left" || true
+}
+trap _hist_refresh EXIT
+
 # --- Queue gate ---------------------------------------------------------------
 # A walk-away run owns the turn loop: the drain in stop-blocks.sh hands
 # out the next task as a block, and its context breaker owns hot-context

@@ -643,8 +643,10 @@ _trace "budget=$_BUDGET_MS"
 # half of what is left of the budget, so the scope scan keeps the rest, and
 # gives up silently past it. The transcripts are the folder Claude Code names
 # in transcript_path; the index is the session's private one (the vault, when
-# encrypted), so a locked vault searches nothing. hook.sh leaves out the
-# conversation asking, whose own prompt would answer every search.
+# encrypted), so a locked vault searches nothing. The search only reads the
+# index, never refreshes it (the Stop hook, stop-notices.sh, does), so one rg
+# over the index bounds it. hook.sh leaves out the conversation asking, whose
+# own prompt would answer every search.
 # CS_HISTORY_PROMPT_DISABLE turns it off.
 _hist_hook="$(dirname "$0")/../skills/session-history/scripts/hook.sh"
 [ -f "$_hist_hook" ] || _hist_hook="$HOME/.claude/skills/session-history/scripts/hook.sh"
@@ -655,7 +657,7 @@ if [ "${CS_HISTORY_PROMPT_DISABLE:-}" != "1" ] && [ -f "$_hist_hook" ] \
     && [ -n "${CLAUDE_SESSION_META_DIR:-}" ] \
     && _hist_index=$(cs_private_dir "$CLAUDE_SESSION_META_DIR") \
     && _hist_index="$_hist_index/conversation-index" \
-    && cs_mkdir_inside "$_hist_index"; then
+    && [ -d "$_hist_index" ]; then
     _now_ms
     _hist_budget=$(( (_BUDGET_MS - (_MS - _T0)) / 2 ))
     if [ "$_hist_budget" -gt 0 ]; then

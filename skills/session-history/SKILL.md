@@ -6,9 +6,12 @@ allowed-tools: Bash(~/.claude/skills/session-history/scripts/search.sh *)
 
 Every conversation in this session leaves a transcript, and Claude Code
 deletes transcripts after `cleanupPeriodDays`. cs keeps
-a text index of each one beside the session: the person's prompts and
-Claude's replies, one line per message, never tool calls or tool output. The
-index keeps a conversation's words after Claude Code deletes its transcript.
+a text index of each one beside the session: what the person typed and
+Claude's replies, one line per message. It never holds tool calls or tool
+output, nor what Claude Code put in the conversation as the user's (task
+notifications, slash-command text, messages from other sessions, system
+reminders). The index keeps a conversation's words after Claude Code deletes
+its transcript.
 
 ## When
 
@@ -27,7 +30,10 @@ and no variables:
 ~/.claude/skills/session-history/scripts/search.sh search '<regex>'
 ```
 
-The regex is case-insensitive (ripgrep syntax). Each hit is one line:
+The regex is ripgrep syntax and ignores case; add `--case-sensitive` before
+it to match case. The search leaves out the conversation you are in, whose
+own words would answer it; add `--include-current` to search it too. Each
+hit is one line:
 
 ```
 <conversation id> <timestamp> user|assistant: <text around the match>
