@@ -76,33 +76,51 @@ test('UserMessage draws nothing for a peer, a sent message, a task notification,
   expect(calls).toBe(rows.length + 1)
 })
 
-test('UserMessage draws your text in the you ink, and a slash command with its name in that ink and its arguments dim', async ($, on) => {
+test('UserMessage draws your text in the you ink, a row that starts with a slash as plain text in that ink', async ($, on) => {
   session(on)
   on('ui.render', { component: 'UserMessage' }, ($, e) => $.ui.resolve(e).Text({ children: 'engine prompt' }))
   const plain = await $.ui.mount({ plugin: 'cs-filter-chat', surface: 'terminal', component: 'UserMessage', requestId: 'plain', props: { text: 'Read the notes', origin: { kind: 'composer' }, isExpanded: false } })
   expect((await plain.find({ type: 'Text', text: 'Read the notes' }))?.props.color).toBe('remember')
   const command = await $.ui.mount({ plugin: 'cs-filter-chat', surface: 'terminal', component: 'UserMessage', requestId: 'command', props: { text: '/filter-chat status now', origin: { kind: 'composer' }, isExpanded: false } })
-  const name = await command.find({ type: 'Text', text: '/filter-chat' })
-  const args = await command.find({ type: 'Text', text: 'status now' })
-  expect([name?.text, name?.props.color, name?.props.dimColor]).toEqual(['/filter-chat', 'remember', undefined])
-  expect([args?.text, args?.props.dimColor]).toEqual(['status now', true])
+  const line = await command.find({ type: 'Text', text: '/filter-chat status now' })
+  expect([(await command.findAll({ type: 'Text' })).map(t => t.text), line?.props.color, line?.props.dimColor]).toEqual([['❯', '/filter-chat status now'], 'remember', undefined])
   await plain.unmount()
   await command.unmount()
+})
+
+test('with filter chat on, a prompt that starts with a path draws as an ordinary prompt', async ($, on) => {
+  session(on)
+  on('ui.render', { component: 'UserMessage' }, ($, e) => $.ui.resolve(e).Text({ children: 'engine prompt' }))
+  const words = await $.ui.mount({ plugin: 'cs-filter-chat', surface: 'terminal', component: 'UserMessage', requestId: 'words', props: { text: '/tmp is full of logs', origin: { kind: 'composer' }, isExpanded: false } })
+  const text = await words.find({ type: 'Text', text: '/tmp is full of logs' })
+  expect([(await words.findAll({ type: 'Text' })).map(t => t.text), text?.props.color, text?.props.dimColor]).toEqual([['❯', '/tmp is full of logs'], 'remember', undefined])
+  await words.unmount()
+})
+
+test('with filter chat on, a prompt longer than the 10000 characters Claude Code draws in full keeps the engine drawing, and one of 10000 draws in the you ink', async ($, on) => {
+  session(on)
+  on('ui.render', { component: 'UserMessage' }, ($, e) => $.ui.resolve(e).Text({ children: 'engine prompt' }))
+  const drawn = async (requestId: string, text: string) => {
+    const mounted = await $.ui.mount({ plugin: 'cs-filter-chat', surface: 'terminal', component: 'UserMessage', requestId, props: { text, origin: { kind: 'composer' }, isExpanded: false } })
+    const texts = (await mounted.findAll({ type: 'Text' })).map(t => t.text === undefined || t.text.length <= 20 ? t.text : `${t.text.length} characters`)
+    await mounted.unmount()
+    return texts
+  }
+  expect([await drawn('long', 'a'.repeat(10001)), await drawn('full', 'a'.repeat(10000))]).toEqual([['engine prompt'], ['❯', '10000 characters']])
 })
 
 // The /config row cs-filter-chat.youInk names the you ink; the tests above load
 // with no value set, so they draw the manifest's default, remember.
 for (const ink of YOU_INKS) {
-  test(`with the you ink set to ${ink}, UserMessage draws the bold ❯, your text and a slash command's name in ${ink}`, { options: { youInk: ink } }, async ($, on) => {
+  test(`with the you ink set to ${ink}, UserMessage draws the bold ❯ and your text, a row that starts with a slash included, in ${ink}`, { options: { youInk: ink } }, async ($, on) => {
     session(on)
     on('ui.render', { component: 'UserMessage' }, ($, e) => $.ui.resolve(e).Text({ children: 'engine prompt' }))
     const plain = await $.ui.mount({ plugin: 'cs-filter-chat', surface: 'terminal', component: 'UserMessage', requestId: 'plain', props: { text: 'Read the notes', origin: { kind: 'composer' }, isExpanded: false } })
     const command = await $.ui.mount({ plugin: 'cs-filter-chat', surface: 'terminal', component: 'UserMessage', requestId: 'command', props: { text: '/filter-chat status now', origin: { kind: 'composer' }, isExpanded: false } })
     const mark = await plain.find({ type: 'Text', text: '❯' })
     const text = await plain.find({ type: 'Text', text: 'Read the notes' })
-    const name = await command.find({ type: 'Text', text: '/filter-chat' })
-    const args = await command.find({ type: 'Text', text: 'status now' })
-    expect([mark?.props.color, mark?.props.bold, text?.props.color, name?.props.color, args?.props.color, args?.props.dimColor]).toEqual([ink, true, ink, ink, undefined, true])
+    const line = await command.find({ type: 'Text', text: '/filter-chat status now' })
+    expect([mark?.props.color, mark?.props.bold, text?.props.color, line?.props.color, line?.props.dimColor]).toEqual([ink, true, ink, ink, undefined])
     await plain.unmount()
     await command.unmount()
   })

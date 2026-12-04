@@ -162,6 +162,7 @@ CS_MODS_KEPT_OUT=(
 CS_MOD_FILES=(
     cs/.claude-plugin/plugin.json
     cs/hooks/hooks.json
+    cs/hooks/cs-config.ts
     cs/hooks/register.tsx
     cs/tips.json
     cs-update/.claude-plugin/plugin.json
@@ -176,6 +177,7 @@ CS_MOD_FILES=(
     cs-mermaid/skills/show-me/SKILL.md
     cs-images/.claude-plugin/plugin.json
     cs-images/hooks/hooks.json
+    cs-images/hooks/cs-config.ts
     cs-images/hooks/picture.ts
     cs-images/hooks/register.tsx
     cs-images/skills/show-image/SKILL.md
@@ -186,6 +188,7 @@ CS_MOD_FILES=(
     cs-panel/hooks/draw.tsx
     cs-filter-chat/.claude-plugin/plugin.json
     cs-filter-chat/hooks/hooks.json
+    cs-filter-chat/hooks/prompt-ink.ts
     cs-filter-chat/hooks/register.tsx
     cs-filter-chat/hooks/session.ts
     cs-filter-chat/hooks/settings.ts

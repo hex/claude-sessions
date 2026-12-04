@@ -28,6 +28,7 @@ test('register installs the command, the band press and every filter chat render
     { event: 'session.start', matcher: undefined },
     { event: 'command.run', matcher: { command: 'filter-chat' } },
     { event: 'ui.press', matcher: { plugin: 'cs', element: 'cs-filter-chat' } },
+    { event: 'turn.start', matcher: undefined },
     ...['UserMessage', 'AssistantMessage', 'ToolUse', 'ToolGroup', 'ToolResult', 'ToolProgress', 'TurnDuration', 'CommandOutput', 'SessionMode'].map(component => ({ event: 'ui.render', matcher: { component } })),
   ])
   expect(seen.filter(entry => entry.event === 'ui.render').map(entry => typeof entry.matcher === 'object' && entry.matcher !== null && 'component' in entry.matcher ? entry.matcher.component : undefined)).toEqual(Object.keys(PAINTERS))

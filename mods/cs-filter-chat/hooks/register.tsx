@@ -1,15 +1,17 @@
-// ABOUTME: cs-filter-chat mod: while filter chat is on in this session, the chat shows your messages and Claude's replies and nothing of the work between them. Off by default; a session cs -vet-session refuses gets Claude Code's own drawing.
+// ABOUTME: cs-filter-chat mod: while filter chat is on in this session, the chat shows your messages and Claude's replies and nothing of the work between them. Off by default; a session cs -vet-session refuses gets Claude Code's own drawing. With filter chat off, the prompts you type still draw in the you ink unless CS_PROMPT_INK_DISABLE is 1 (the prompt ink).
 // ABOUTME: On/off comes from cs's key under the prompt (a ui.press hook reads the setting after next) or /filter-chat. PAINTERS is the one table of render sites; site() is the one caller of next().
 import type { EngineInterface, On, PluginOptions, RenderComponent, RenderElement, RenderInput } from 'claude-code'
 
+import { newPromptInk, promptInkRecord, readPromptInk } from './prompt-ink'
+import type { PromptInk } from './prompt-ink'
 import { applyFilterChat, filterChatRecord, newLoad, readFilterChat, writeFilterChat } from './session'
 import type { Load } from './session'
 import { parseFilterChatArgs, youInkOf } from './settings'
 import type { FilterChatCommand } from './settings'
-import { decideCommandOutput, decideUser, sessionModes } from './verdict'
+import { decideCommandOutput, decidePromptInk, decideUser, sessionModes } from './verdict'
 import { INKS, NOTHING, drawCommandOutput, drawError, drawReply, drawUser } from './draw'
 import type { Inks, Pen } from './draw'
-import { commands, errorLine, replies } from './words'
+import { commands, errorLine, logs, replies } from './words'
 
 type $ = EngineInterface
 
@@ -18,6 +20,8 @@ type $ = EngineInterface
 // old module keeps its own until its in-flight dispatches settle (spike Q1).
 // A per-session toggle is not a reload: it is a setting this load reads.
 let load: Load = newLoad()
+// The prompt ink's switch, per load as the filter chat mirror is.
+let promptInk: PromptInk = newPromptInk()
 
 /**
  * No install switch: register() always registers the one shape, and each render
@@ -29,6 +33,7 @@ let load: Load = newLoad()
 export function register(on: On, options: PluginOptions) {
   const ink: Inks = { ...INKS, you: youInkOf(options) }
   load = newLoad()
+  promptInk = newPromptInk()
   registerFilterChat(on, ink)
 }
 
@@ -125,6 +130,16 @@ function registerFilterChat(on: On, ink: Inks) {
     return result
   })
 
+  // A main-loop turn reads the prompt ink's setting again, so a change in /cs
+  // applies by the next prompt; a read that moves it redraws (prompt-ink.ts).
+  // Not awaited: the turn does not wait for it.
+  on('turn.start', async ($, e, next) => {
+    if (e.agentId === undefined) {
+      void readPromptInk(promptInk, load, $).catch(error => $.ui.log(logs.promptInkNotRead(error instanceof Error ? error.message : String(error)), { to: 'debug' }))
+    }
+    return next(e)
+  })
+
   sites(on, PAINTERS, ink)
 }
 
@@ -162,6 +177,9 @@ export type Painter<C extends RenderComponent, D extends Drawn<C> = Drawn<C>> = 
 /** The engine draws the row; we may only change its props. */
 export type RewriteOnly<C extends RenderComponent> = Extract<Drawn<C>, { kind: 'engine' | 'rewrite' }>
 
+/** The engine's drawing or a tree of ours: never nothing, so a painter of these hides no row. */
+export type EngineOrTree<C extends RenderComponent> = Extract<Drawn<C>, { kind: 'engine' | 'tree' }>
+
 type Limits = {
   SessionMode: RewriteOnly<'SessionMode'>
 }
@@ -192,6 +210,16 @@ export const PAINTERS = {
 } satisfies PainterTable
 
 /**
+ * The prompt ink: the UserMessage painter while filter chat is off and
+ * CS_PROMPT_INK_DISABLE is unset. A prompt typed in the composer draws as
+ * filter chat draws your line; every other row is the engine's.
+ */
+export const PROMPT_INK: Painter<'UserMessage', EngineOrTree<'UserMessage'>> = (e, pen) => {
+  const verdict = decidePromptInk(e.props, e.surface)
+  return verdict.draw === 'you' ? { kind: 'tree', tree: drawUser(verdict, pen) } : { kind: 'engine' }
+}
+
+/**
  * The only way this mod hooks a render site, so the composition rules hold by
  * construction rather than by each painter remembering them. sites() declares
  * literal matchers for the host's static scan and delegates every evaluation
@@ -206,9 +234,14 @@ export const PAINTERS = {
  *   - the row's own isExpanded (ctrl+o, --verbose) returns the engine's
  *     drawing with props untouched (§10, per row: no module flag), so the
  *     detailed view still shows everything.
- *   - filter chat off in this session returns the engine's drawing too. The
- *     check reads the per-load mirror (session.filterChatRecord), not the
- *     file, so off costs the hop and next(e), no op; applyFilterChat()
+ *   - filter chat off in this session returns the engine's drawing too,
+ *     but where the site has an off painter (`whileOff`, UserMessage's
+ *     PROMPT_INK) and the prompt ink is on: that painter decides, from its
+ *     per-load switch (prompt-ink.promptInkRecord, awaited until the load's
+ *     first read of the settings files settles; no process). The
+ *     filter chat check reads the per-load mirror (session.filterChatRecord),
+ *     not the file, so off costs the hop and next(e) at every other site,
+ *     and at UserMessage the prompt ink's painter too; applyFilterChat()
  *     invalidates on every flip. The mirror says off in a session cs -vet-session refuses,
  *     whatever the setting says (ruling §20.22). Until the load's record
  *     settles, every evaluation awaits it here: in a session whose setting reads
@@ -216,15 +249,18 @@ export const PAINTERS = {
  *     0.15-0.44 s).
  *   - a throw draws the engine's component (IDX:4102); next has already run.
  */
-async function site<C extends Hooked>($: $, e: RenderInput<C>, next: (e: RenderInput<C>) => Promise<RenderElement>, paint: Painter<C>, ink: Inks): Promise<RenderElement> {
+async function site<C extends Hooked>($: $, e: RenderInput<C>, next: (e: RenderInput<C>) => Promise<RenderElement>, paint: Painter<C>, ink: Inks, whileOff?: Painter<C, EngineOrTree<C>>): Promise<RenderElement> {
   let drawn: Promise<RenderElement> | undefined
   const engine = (props?: Props<C>) => drawn ??= next(props ? { ...e, props: { ...e.props, ...props } } : e)
   try {
     if ('isExpanded' in e.props && e.props.isExpanded) return await engine()
     const on = load.on ?? await filterChatRecord(load, $)
-    if (!on) return await engine()
+    const painter: Painter<C> | undefined = on ? paint
+      : whileOff !== undefined && await promptInkRecord(promptInk, load, $) ? whileOff
+      : undefined
+    if (painter === undefined) return await engine()
     const pen: Pen = { el: $.ui.resolve(e), ink, pad: e.surface === 'terminal' ? 2 : 0 }
-    const decision = paint(e, pen)
+    const decision = painter(e, pen)
     switch (decision.kind) {
       case 'engine': return await engine()
       case 'rewrite': return await engine(decision.props)
@@ -237,9 +273,9 @@ async function site<C extends Hooked>($: $, e: RenderInput<C>, next: (e: RenderI
   }
 }
 
-/** Installs every typed table entry through site(), with literal matchers for the engine's scan and this load's inks. */
+/** Installs every typed table entry through site(), with literal matchers for the engine's scan and this load's inks; UserMessage takes the prompt ink as its off painter. */
 function sites(on: On, table: PainterTable, ink: Inks): void {
-  on('ui.render', { component: 'UserMessage' }, async ($, e, next) => { return site<'UserMessage'>($, e, next, table.UserMessage, ink) })
+  on('ui.render', { component: 'UserMessage' }, async ($, e, next) => { return site<'UserMessage'>($, e, next, table.UserMessage, ink, PROMPT_INK) })
   on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => { return site<'AssistantMessage'>($, e, next, table.AssistantMessage, ink) })
   on('ui.render', { component: 'ToolUse' }, async ($, e, next) => { return site<'ToolUse'>($, e, next, table.ToolUse, ink) })
   on('ui.render', { component: 'ToolGroup' }, async ($, e, next) => { return site<'ToolGroup'>($, e, next, table.ToolGroup, ink) })
