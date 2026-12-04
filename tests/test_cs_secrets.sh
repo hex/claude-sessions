@@ -477,7 +477,7 @@ test_an_unknown_option_in_the_value_place_is_not_printed() {
         rc=0
         out=$("$CS_SECRETS_BIN" "$cmd" opt_key --sk_canary_77 2>&1) || rc=$?
         assert_eq "1" "$rc" "$cmd NAME --WORD exits 1" || return 1
-        assert_eq "Error: unknown option after the name; pass a value that starts with - on stdin" "$out" "$cmd names no word" || return 1
+        assert_eq "Error: unknown option after the name; pass a value that starts with -- on stdin" "$out" "$cmd names no word" || return 1
     done
     rc=0
     out=$("$CS_SECRETS_BIN" get opt_key 2>&1) || rc=$?
