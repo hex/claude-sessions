@@ -1471,18 +1471,18 @@ _secrets_section_warn_argument_form() {  # file
     record="$(_cs_path_dir "$f")/.cs/local/secrets-section-warned"
     sum=$(printf '%s' "$section" | cksum) || rc=$?
     if [ "$rc" -ne 0 ]; then
-        warn "could not checksum the secrets section of $f (cksum exited $rc), so cs warns about it on each open" >&2
+        warn "could not checksum the secrets section of $f (cksum exited $rc), so cs could not record the warning about it" >&2
         sum=""
     fi
     [ -z "$sum" ] || [ "$(cat "$record" 2>/dev/null)" != "$sum" ] || return 0
     warn "$f: its Secure Secrets Handling section, which you edited, contains --token \"\$(cs -secrets get ...)\". Followed, that passes a secret in the command's arguments, where ps shows it; cs leaves your section as it is. To fix it, edit that line to pass the value on stdin (cs -secrets get NAME | tool --token-stdin), through a file descriptor (tool --token-file <(cs -secrets get NAME)) or in an environment variable the tool reads. cs says this once for this text."
     [ -n "$sum" ] || return 0
     if ! err=$(cs_mkdir_inside "${record%/*}" 2>&1); then
-        warn "could not create ${record%/*} ($err), so cs will say the warning about $f again" >&2
+        warn "could not record the warning about $f: $err" >&2
         return 0
     fi
     if ! err=$(cs_write_atomic "$record" printf '%s\n' "$sum" 2>&1); then
-        warn "could not write $record ($err), so cs will say the warning about $f again" >&2
+        warn "could not record the warning about $f: $err" >&2
     fi
 }
 
