@@ -170,7 +170,9 @@ vault is locked: tell the user to mount it and stop.
      before proceeding as if there were no constraint.
      `.cs/handoffs/` is often tracked, so the user's next commit of it
      publishes what you write here; credentials live in `cs -secrets`. Name the secret's purpose instead:
-     "the deploy token, in `cs -secrets get DEPLOY_TOKEN`".
+     "the deploy token, stored as `DEPLOY_TOKEN` in `cs -secrets`"; a successor
+     passes it as CLAUDE.local.md's Secure Secrets Handling says, never by
+     running `cs -secrets get` bare.
      Re-read the finished body before step 9 arms it, for secrets and
      for the detail this rule names: an exact reading is where a secret
      hides, and a verbatim quote is where personal detail does.

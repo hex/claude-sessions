@@ -311,12 +311,13 @@ command's arguments: they are its command line, which `ps` shows and endpoint
 security software may log. In order of preference:
 
 1. stdin: `cs -secrets get API_KEY | some-command --token-stdin`, as in
-   `gh auth login --with-token` or `docker login --password-stdin`. Piping the
-   output of `cs -secrets get` is not the pipe ruled out above: the command
-   holds the secret's name, never its value.
+   `gh auth login --with-token` or `docker login -u NAME --password-stdin`.
+   Piping the output of `cs -secrets get` is not the pipe ruled out above: the
+   command holds the secret's name, never its value.
 2. a file descriptor (bash or zsh, not sh):
    `some-command --token-file <(cs -secrets get API_KEY)`; the command line
-   holds only a `/dev/fd` path.
+   holds only a `/dev/fd` path. For a curl header, through the builtin printf:
+   `curl -H @<(printf 'Authorization: Bearer %s' "$(cs -secrets get API_KEY)") URL`.
 3. an environment variable the tool reads by name:
    `API_KEY="$(cs -secrets get API_KEY)" some-command`; off the command line,
    though security software may record the environment too. `$API_KEY` in

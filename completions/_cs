@@ -271,6 +271,7 @@ _cs() {
                 '--redact:migrate: replace plaintext values in place'
                 '--from:migrate-backend: the backend to move from'
                 '--delete-source:migrate-backend: delete from the source afterwards'
+                '--no-newline:get: print the value without the newline after it'
                 '--help:Show the secrets reference'
             )
             _describe 'option' secrets_opts

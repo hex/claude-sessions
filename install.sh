@@ -1607,8 +1607,8 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "f7f3e11ec513ced826467d318c362ea6c2f0a59cef66f98ff2ef2003d7816325  bin/cs"
-    "319a61c768e9ae04c684f8587d86e2529540949b0a0c3c6c95bf68cae35711a8  bin/cs-secrets"
+    "f9b877995e8b4177bb66544ac13855b2e854bf9946e58f41dc6f346f87f6bef4  bin/cs"
+    "3e9c5baa294f0b7c3edb2ce37c8be820c36ac63eb102500738bee064e6f54d36  bin/cs-secrets"
     "978f2d2f748dbf8381ee0bfe83def43a0d0c033fe9dfef1055043b08ee492753  bin/cs-statusline"
     "324691a50519294a125520ee96e279bb02a08b1a4c2e4804cf9347c617521044  bin/cs-subagent-statusline"
     "12d9604997a1b72088df338d259fbb475c13c3bedb0b611d91d50ebbab2914c5  hooks/cs-resolve.sh"
@@ -1635,9 +1635,9 @@ CS_PAYLOAD_SHA256=(
     "68c76099cba2c4cff85321b35745bf148df18f6cc538743a31a424d250ef478d  hooks/scope-prompt.sh"
     "9e06eaa16960dff49881234c8a479c2f8d2dd8d672283056e1591c4528e755ab  commands/checkpoint.md"
     "054454213cef99daeec0a56bc2b39496b7044e46795b0fca29be59101941e18a  commands/wrap.md"
-    "3449835309c77b8b3cb7f1023401591e38cad230ae124161f1cde2b7bbe6e798  skills/store-secret/SKILL.md"
+    "4558c4b1036baf2821804c6200c911c15366908ad9a185c79a81cd6f59dd4a0e  skills/store-secret/SKILL.md"
     "eaf2ade4ce76f74b8d6ab979f536007606e77308a0c33dfedf28d31befd1eaec  skills/prose-hygiene/SKILL.md"
-    "eb10294a1ea23043b20460606c9b378bfbd657180da55d9e446b29cf116df0dc  skills/rotate/SKILL.md"
+    "5bd65c11e7eebc96df8ada1e8d5db93a9a2bb613077ea8867fb30f80ccb9180f  skills/rotate/SKILL.md"
     "103439e73af5175eaa55293ec22eede314f7223c080e5e46a3bdecfb4ff4c472  skills/finish/SKILL.md"
     "938985c6dbc9166170d1e0d7e632cd3c4a4089d5cdd5b2cf5f0702600f29110f  skills/feature/SKILL.md"
     "9264d780f4c2f5f2a3b2e218a1975c522c60bb180d672bf381a9a14eda308e5a  skills/unattended/SKILL.md"
@@ -1677,8 +1677,8 @@ CS_PAYLOAD_SHA256=(
     "6cca574728693b2fa8072182015e17d9dce47a3ca8118b41ca0e09928546aa41  mods/cs-filter-chat/hooks/verdict.ts"
     "ef2434b735efc6c5727d230eac9d4f439a9439d59946289b024b6e1bcd8f2c80  mods/cs-filter-chat/hooks/words.ts"
     "a5d9864215c3f7b99a49bd59524b72bbc2a75d8df15c97caa23c1aba31ddb428  mods/cs-filter-chat/hooks/draw.tsx"
-    "0ba5d17a29c60c95408383484f0bb14ba506f0d2c6ea7aa06ad57b2e451a4a6a  completions/cs.bash"
-    "446b62f697792c5f682629211efe208f98372f6013be3f192947cb99340e11b5  completions/_cs"
+    "03a7e479ada793f2e8237f7646e9efb8bb583eddfb827e5219af18e980c63423  completions/cs.bash"
+    "aa32d7dc8c2584cc25413516b82c52fb82212e30229d5a6f28be443bcdde72fc  completions/_cs"
 )
 
 # Everything that lands in HOOKS_DIR, for the copy and cleanup loops. The

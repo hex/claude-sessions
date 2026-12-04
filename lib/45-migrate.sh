@@ -1194,22 +1194,44 @@ EOF
 # sections of a CLAUDE.local.md. A section runs from its heading to the line
 # before the next heading or sentinel, or the end of the file. Its lines, the
 # trailing blank ones set aside, are compared whole against every wording in
-# CS_OLD (_secrets_section_wordings); an equal section becomes CS_NEW
-# (_emit_secrets_block) with its trailing blank lines back in place, and any
-# other section, one the user edited by a word included, prints as it was. With
-# probe set nothing prints and the exit status says whether a rewrite would
-# change the file, so the write only happens when it does. The texts travel in
-# the environment, not -v, so awk does not re-read their backslashes.
+# CS_OLD (_secrets_section_wordings), both sides first stripped of what cannot
+# change their meaning: carriage returns, trailing spaces and tabs, and runs of
+# blank lines beyond one. An equal section becomes CS_NEW (_emit_secrets_block)
+# with its trailing blank lines back in place, in CRLF when its heading line
+# ends in one, and any other section, one the user edited by a word included,
+# prints as it was. With probe set nothing prints and the exit status says
+# whether a rewrite would change the file, so the write only happens when it
+# does. The texts travel in the environment, not -v, so awk does not re-read
+# their backslashes.
 _SECRETS_SECTION_AWK='
-    function flush(   i, k, body) {
+    function bare(s) {
+        sub(CR "$", "", s)
+        sub(/[ \t]+$/, "", s)
+        return s
+    }
+    function norm(text,   parts, c, i, line, out, nout, prevblank) {
+        c = split(text, parts, "\n")
+        out = ""
+        nout = 0
+        prevblank = 0
+        for (i = 1; i <= c; i++) {
+            line = bare(parts[i])
+            if (line == "" && prevblank) continue
+            prevblank = (line == "")
+            out = (nout++ ? out "\n" : "") line
+        }
+        return out
+    }
+    function flush(   i, k, body, c, newl) {
         k = n
         while (k > 0 && lines[k] ~ /^[[:space:]]*$/) k--
         body = ""
         for (i = 1; i <= k; i++) body = body (i > 1 ? "\n" : "") lines[i]
-        if (body in old) {
+        if (norm(body) in old) {
             hit = 1
             if (!probe) {
-                print ENVIRON["CS_NEW"]
+                c = split(ENVIRON["CS_NEW"], newl, "\n")
+                for (i = 1; i <= c; i++) print newl[i] (crlf ? CR : "")
                 for (i = k + 1; i <= n; i++) print lines[i]
             }
         } else if (!probe) {
@@ -1218,10 +1240,11 @@ _SECRETS_SECTION_AWK='
         n = 0
     }
     BEGIN {
+        CR = sprintf("%c", 13)
         m = split(ENVIRON["CS_OLD"], w, "\n@@\n")
-        for (i = 1; i <= m; i++) old[w[i]] = 1
+        for (i = 1; i <= m; i++) old[norm(w[i])] = 1
     }
-    /^## Secure Secrets Handling$/ { if (n) flush(); insec = 1; lines[++n] = $0; next }
+    bare($0) == "## Secure Secrets Handling" { if (n) flush(); insec = 1; crlf = ($0 ~ CR "$"); lines[++n] = $0; next }
     insec && (/^## / || /^<!-- /) { flush(); insec = 0 }
     insec { lines[++n] = $0; next }
     !probe { print }
@@ -1231,7 +1254,7 @@ _SECRETS_SECTION_AWK='
 # Phase 18: a Secure Secrets Handling section that still reads as one cs wrote
 # before takes the current wording. A section edited anywhere stays as it is,
 # whole; one that still passes a secret as --token "$(cs -secrets get ...)"
-# gets a warning naming the file and the fix. The rewrite goes through
+# gets a warning naming the file and the fix, once for a given text. The rewrite goes through
 # cs_write_atomic, which refuses a link out of the session and leaves the file
 # as it was when the awk fails; a refused write warns and keeps the migration
 # stamp from being written, so the next open tries again, and a link that
@@ -1240,7 +1263,7 @@ _SECRETS_SECTION_AWK='
 _secrets_section_migrate() {  # file
     local f="$1"
     [ -f "$f" ] || return 0
-    grep -q '^## Secure Secrets Handling$' "$f" || return 0
+    grep -q '^## Secure Secrets Handling[[:space:]]*$' "$f" || return 0
     local rc=0
     CS_OLD=$(_secrets_section_wordings) awk -v probe=1 "$_SECRETS_SECTION_AWK" "$f" || rc=$?
     case "$rc" in
@@ -1258,20 +1281,30 @@ _secrets_section_migrate() {  # file
 }
 
 # A Secure Secrets Handling section no wording of cs's matches is the user's,
-# so it stays, but one that still passes a secret in a command's arguments
-# gets a warning naming the file and the fix.
+# so it stays, but one that still holds the inline argument form gets a
+# warning naming the file and an edit that fixes it. It is said once for a
+# given section text: the text's checksum goes to .cs/local, and only a
+# section that reads differently warns again.
 _secrets_section_warn_argument_form() {  # file
-    local section
+    local f="$1" section record sum
     section=$(awk '
-        /^## Secure Secrets Handling$/ { insec = 1; print; next }
+        BEGIN { CR = sprintf("%c", 13) }
+        { line = $0; sub(CR "$", "", line); sub(/[ \t]+$/, "", line) }
+        line == "## Secure Secrets Handling" { insec = 1; print line; next }
         insec && (/^## / || /^<!-- /) { insec = 0 }
-        insec { print }
-    ' "$1") || return 0
+        insec { print line }
+    ' "$f") || return 0
     case "$section" in
-        *'--token "$(cs -secrets get'*)
-            warn "$1: the edited Secure Secrets Handling section passes a secret as --token \"\$(cs -secrets get ...)\", which puts the value in the command's arguments, where ps shows it; cs leaves your edit as it is. Pass the value on stdin, through a file descriptor or in an environment variable instead (docs/secrets.md, Passing a secret to a command)."
-            ;;
+        *'--token "$(cs -secrets get'*) ;;
+        *) return 0 ;;
     esac
+    record="$(_cs_path_dir "$f")/.cs/local/secrets-section-warned"
+    sum=$(printf '%s' "$section" | cksum) || return 0
+    [ "$(cat "$record" 2>/dev/null)" != "$sum" ] || return 0
+    warn "$f: its Secure Secrets Handling section, which you edited, contains --token \"\$(cs -secrets get ...)\". Followed, that passes a secret in the command's arguments, where ps shows it; cs leaves your section as it is. To fix it, edit that line to pass the value on stdin (cs -secrets get NAME | tool --token-stdin), through a file descriptor (tool --token-file <(cs -secrets get NAME)) or in an environment variable the tool reads. cs says this once for this text."
+    if [ -d "${record%/*}" ]; then
+        cs_write_atomic "$record" printf '%s\n' "$sum" || true
+    fi
 }
 
 # Phases 9, 10, 14, 15, 16, 17 and 18: the cs sections of CLAUDE.local.md.
