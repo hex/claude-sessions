@@ -238,7 +238,7 @@ test_spawn_unattended_stages_the_brief_behind_the_flag() {
     assert_eq "$UNATTENDED_MARK" "$(sed -n 3p "$seed")" "the flag is the line after the spawner" || return 1
     assert_eq "$SPAWN_MARK" "$(sed -n 4p "$seed")" "the brief marker follows the flag" || return 1
     assert_eq "$(cat "$brief")" "$(tail -n +5 "$seed")" "the brief follows verbatim" || return 1
-    assert_output_contains "$out" "base@feat: an unattended run with 2 base task(s), 2 allowed command pattern(s), 1 sandbox host(s) and 1 sandbox folder(s)" \
+    assert_output_contains "$out" "base@feat: an unattended run with 2 base task(s), 2 allowed command pattern(s), 1 sandbox host(s) and 1 sandbox folder(s); delivery: the goal as branch, and the tasks as 1 branch, 1 analysis and 0 options" \
         "the spawn says what it read from the brief" || return 1
 }
 
