@@ -81,7 +81,9 @@ export function newLoad(): Load {
  * through on its own isExpanded excepted: site() returns it before the
  * await). The hook's budget does not count the wait (HookBudget: the clock
  * stops while a $ call is in flight). After it settles, the off path costs
- * no op.
+ * no op of filter chat's; a UserMessage row also waits for the prompt ink's
+ * own per-load read (prompt-ink.promptInkRecord, the settings files, no
+ * process).
  *
  * A mirror, not a per-draw read. The setting can change behind it only through
  * a writer other than cs's band press and /filter-chat (the /cs pane, a shell,

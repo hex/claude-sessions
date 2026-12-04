@@ -1,7 +1,7 @@
 {
   "name": "cs-filter-chat",
   "version": "0.1.0",
-  "description": "Restyles the chat: your messages and Claude's replies, and nothing of the work between them. Off by default; the band's filter chat key or /filter-chat turns it on for a session.",
+  "description": "Restyles the chat: your messages and Claude's replies, and nothing of the work between them. Off by default; the band's filter chat key or /filter-chat turns it on for a session. While it is off, the prompts you type still draw in your colour unless the cs setting CS_PROMPT_INK_DISABLE is 1.",
   "author": {
     "name": "cs"
   },
@@ -9,7 +9,7 @@
     "youInk": {
       "type": "string",
       "title": "cs: Filter chat: your lines' colour",
-      "description": "The colour filter chat draws your messages in: remember is blue, planMode teal, success green, merged violet, error red, text your theme's text colour. Each follows your theme.",
+      "description": "The colour of your lines: your messages while filter chat is on, and the prompts you type while it is off. remember is blue, planMode teal, success green, merged violet, error red, text your theme's text colour. Each follows your theme.",
       "required": false,
       "default": "remember",
       "options": ["remember", "planMode", "success", "merged", "error", "text"]

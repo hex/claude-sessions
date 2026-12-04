@@ -236,9 +236,11 @@ export const PROMPT_INK: Painter<'UserMessage', EngineOrTree<'UserMessage'>> = (
  *     but where the site has an off painter (`whileOff`, UserMessage's
  *     PROMPT_INK) and the prompt ink is on: that painter decides, from its
  *     per-load switch (prompt-ink.promptInkRecord, awaited until the load's
- *     first read settles, one cs process). The filter chat
- *     check reads the per-load mirror (session.filterChatRecord), not the
- *     file, so off costs the hop and next(e), no op; applyFilterChat()
+ *     first read of the settings files settles; no process), and a row that
+ *     starts with a slash asks Claude Code's command list (commandsFor). The
+ *     filter chat check reads the per-load mirror (session.filterChatRecord),
+ *     not the file, so off costs the hop and next(e) at every other site,
+ *     and at UserMessage the prompt ink's painter too; applyFilterChat()
  *     invalidates on every flip. The mirror says off in a session cs -vet-session refuses,
  *     whatever the setting says (ruling §20.22). Until the load's record
  *     settles, every evaluation awaits it here: in a session whose setting reads
