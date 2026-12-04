@@ -14,7 +14,7 @@ All notable changes to cs are documented here. Release notes are also available 
 - An unattended run's `report.md` gathers the judgment calls the run made on its own in an `## Open decisions` section, apart from the rest of the report. The run records each in `notes/decisions.md` as a `## D<n>` entry that says where it made it, the commit that carries it out has the trailer `Decision: D<n>`, and `facts.md` counts the entries.
 
 ### Changed
-- `cs -spawn --unattended`, and the open that takes its seed, refuse a brief with no `## Delivery` item, naming what is wrong; a run already going reads `mode not recorded` in `facts.md`. The end's ask for `report.md` no longer asks for "the decisions that cannot be undone", which the run's policy tells it to park, and asks for four sections instead: each item's delivery, the open decisions, the parked items and what remains.
+- `cs -spawn --unattended`, and the open that takes its seed, refuse a brief with no `## Delivery` item, naming what is wrong; a run already going reads `mode not recorded` in `facts.md`. The end's ask for `report.md` no longer asks for "the decisions that cannot be undone", which the run's policy has it park, and asks for four sections instead: each item's delivery, the open decisions, the parked items and what remains.
 - With filter chat on, a message that starts with `/` but names no command Claude Code runs, such as `/tmp is full of logs`, draws as plain text in your colour. Before, its first word was in your colour and the rest dim.
 
 ### Fixes
