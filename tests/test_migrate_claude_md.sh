@@ -1255,8 +1255,9 @@ test_migrate_warns_again_when_the_edited_section_changes() {
     assert_eq "0" "$(printf '%s\n' "$out" | grep -cF -- "$_ARGV_WARNING")" "the changed text warns once" || return 1
 }
 
-# A record cs cannot write leaves the warning to be said again, and the open
-# says so in one line naming the record and the error. A directory where the
+# A record cs cannot write is reported in one line naming the warning's file
+# and the error, without a promise of when the warning comes back, which
+# depends on the migration stamp. A directory where the
 # record goes makes the write fail.
 test_migrate_reports_a_warning_record_it_cannot_write() {
     local dir out record
@@ -1268,7 +1269,7 @@ test_migrate_reports_a_warning_record_it_cannot_write() {
     mkdir -p "$record"
     out=$(CS_ACTOR=alice "$CS_BIN" "argvnorecord" < /dev/null 2>&1) || true
     assert_eq "1" "$(printf '%s\n' "$out" | grep -cF -- "$_ARGV_WARNING")" "the open warns" || return 1
-    assert_eq "1" "$(printf '%s\n' "$out" | grep -cF -- "could not write $record (cs_write_atomic: $record is a directory), so cs will say the warning about $dir/CLAUDE.local.md again")" \
+    assert_eq "1" "$(printf '%s\n' "$out" | grep -cF -- "could not record the warning about $dir/CLAUDE.local.md: cs_write_atomic: $record is a directory")" \
         "one line names the record and the error" || return 1
     assert_eq "1" "$(printf '%s\n' "$out" | grep -cF -- "cs_write_atomic:")" "the error prints only inside that line" || return 1
 }

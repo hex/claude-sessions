@@ -341,6 +341,38 @@ test_no_newline_is_refused_outside_get() {
     assert_eq "sk_exact_42" "$("$CS_SECRETS_BIN" get api_key 2>&1)" "the refused delete left the secret" || return 1
 }
 
+# A word no command has a place for is refused before anything runs, naming
+# the word and the command's usage: set NAME VALUE followed by another word
+# stores nothing, and get, delete and list refuse a word past their own.
+test_an_extra_word_is_refused_before_anything_runs() {
+    local out rc
+    rc=0
+    out=$("$CS_SECRETS_BIN" set extra_key v1 -n 2>&1) || rc=$?
+    assert_eq "1" "$rc" "set NAME VALUE -n exits 1" || return 1
+    assert_eq "Error: set takes <name> [value]; unexpected: -n" "$out" "set names the extra word and its usage" || return 1
+    rc=0
+    out=$("$CS_SECRETS_BIN" store extra_key v1 v2 2>&1) || rc=$?
+    assert_eq "1" "$rc" "store NAME VALUE WORD exits 1" || return 1
+    assert_eq "Error: store takes <name> [value]; unexpected: v2" "$out" "store names the extra word and its usage" || return 1
+    rc=0
+    "$CS_SECRETS_BIN" get extra_key >/dev/null 2>&1 || rc=$?
+    assert_eq "1" "$rc" "the refused set and store stored nothing" || return 1
+    printf 'kept' | "$CS_SECRETS_BIN" set kept_key >/dev/null 2>&1
+    rc=0
+    out=$("$CS_SECRETS_BIN" delete kept_key other_key 2>&1) || rc=$?
+    assert_eq "1" "$rc" "delete NAME WORD exits 1" || return 1
+    assert_eq "Error: delete takes <name>; unexpected: other_key" "$out" "delete names the extra word and its usage" || return 1
+    assert_eq "kept" "$("$CS_SECRETS_BIN" get kept_key 2>&1)" "the refused delete removed nothing" || return 1
+    rc=0
+    out=$("$CS_SECRETS_BIN" get kept_key other_key 2>&1) || rc=$?
+    assert_eq "1" "$rc" "get NAME WORD exits 1" || return 1
+    assert_eq "Error: get takes <name>; unexpected: other_key" "$out" "get names the extra word and its usage" || return 1
+    rc=0
+    out=$("$CS_SECRETS_BIN" list kept_key 2>&1) || rc=$?
+    assert_eq "1" "$rc" "list WORD exits 1" || return 1
+    assert_eq "Error: list takes no arguments; unexpected: kept_key" "$out" "list names the extra word" || return 1
+}
+
 # cs -secrets hands its arguments to cs-secrets, so the option reaches get
 # through the cs command Claude runs.
 test_cs_secrets_route_passes_no_newline_to_get() {
@@ -5176,6 +5208,7 @@ run_test test_store_with_spaces_in_value
 run_test test_get_no_newline_prints_the_value_alone
 run_test test_no_newline_is_refused_outside_get
 run_test test_cs_secrets_route_passes_no_newline_to_get
+run_test test_an_extra_word_is_refused_before_anything_runs
 run_test test_get_no_newline_keeps_a_multi_line_value_whole
 run_test test_get_prints_a_value_that_looks_like_an_echo_option
 run_test test_set_takes_dash_n_as_its_value
