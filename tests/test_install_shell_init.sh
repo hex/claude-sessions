@@ -36,7 +36,7 @@ _install_answering_shell_init() {  # home, shell, answer, tag, env...
     cat > "$TEST_TMPDIR/$tag.exp" <<EXPECT
 set timeout 120
 log_file -noappend $TEST_TMPDIR/$tag.raw
-spawn env -u CLAUDE_CONFIG_DIR -u ZDOTDIR HOME=$home XDG_CONFIG_HOME=$home/config SHELL=$shell PATH=$home/.local/bin:$PATH $* bash $INSTALL_SH
+spawn env -u CLAUDE_CONFIG_DIR -u ZDOTDIR HOME=$home XDG_CONFIG_HOME=$home/config SHELL=$shell $* bash $INSTALL_SH
 expect {
     -re {status line.*\[Y/n\]} { send "n"; exp_continue }
     -re {$_ROTATE_WRAP_ASK_RE} { send "n"; exp_continue }
@@ -47,7 +47,9 @@ expect {
 catch wait result
 exit [lindex \$result 3]
 EXPECT
-    expect -f "$TEST_TMPDIR/$tag.exp" > /dev/null 2>&1 || rc=$?
+    # PATH reaches the install through expect's environment: spelled into the
+    # spawn line, a PATH entry with a space splits into separate words.
+    PATH="$home/.local/bin:$PATH" expect -f "$TEST_TMPDIR/$tag.exp" > /dev/null 2>&1 || rc=$?
     sed $'s/\033\\[[0-9;?]*[A-Za-z]//g' "$TEST_TMPDIR/$tag.raw" | tr -d '\r' > "$TEST_TMPDIR/$tag.out"
     assert_eq 0 "$rc" "$tag: the install completes (3: the shell-init offer showed; 124: timed out)" || { cat "$TEST_TMPDIR/$tag.out"; return 1; }
 }
