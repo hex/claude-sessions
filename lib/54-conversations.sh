@@ -72,3 +72,27 @@ run_conversations() {
         esac
     done
 }
+
+# cs -session-history-dirs (hidden: asked by skills/session-history/scripts/search.sh):
+# where this session's conversations are and where their text index is kept,
+# as "transcripts: <dir>" and "index: <dir>". The transcripts are Claude Code's
+# folder for the session (_claude_project_dir, which follows an encrypted
+# session's .cs/claude-config). The index holds the conversations' own words,
+# so it sits with cs's content files (cs_private_dir): in the vault behind
+# .cs/private in an encrypted session, in .cs/local otherwise. Created here,
+# through cs_mkdir_inside, so the script writes only into a folder cs made.
+run_session_history_dirs() {
+    [ $# -eq 0 ] || error "Usage: cs -session-history-dirs"
+    local dir="${CLAUDE_SESSION_DIR:-}" private index
+    [ -n "$dir" ] || dir="${CLAUDE_SESSION_META_DIR:-}"
+    dir=${dir%/.cs}
+    if [ -z "$dir" ] || [ ! -d "$dir/.cs" ]; then
+        error "cs -session-history-dirs must be run inside a cs session"
+    fi
+    _vet_current_session
+    private=$(cs_private_dir "$dir/.cs") \
+        || error "the session's vault is locked (.cs/private $(cs_private_state "$dir/.cs")); mount it, then search again"
+    index="$private/conversation-index"
+    cs_mkdir_inside "$index" || error "could not create $index"
+    printf 'transcripts: %s\nindex: %s\n' "$(_claude_project_dir "$dir")" "$index"
+}

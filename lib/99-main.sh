@@ -223,6 +223,11 @@ main() {
             run_archive_tasks "$@"
             return 0
             ;;
+        -session-history-dirs) # hidden: asked by the session-history skill's search script, not typed by a user
+            shift
+            run_session_history_dirs "$@"
+            return 0
+            ;;
         -queue)
             shift
             _vet_current_session
