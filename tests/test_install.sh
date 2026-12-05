@@ -3301,6 +3301,24 @@ test_uninstall_removes_update_cache() {
 }
 
 
+
+# Everything cs installs goes under HOME, and so do its records when
+# XDG_CONFIG_HOME is not an absolute path: with HOME unset or empty the
+# installer says so and stops before it writes anything, rather than
+# installing under /.
+test_install_refuses_to_run_without_home() {
+    local out rc how
+    for how in unset empty; do
+        rc=0
+        if [ "$how" = unset ]; then
+            out=$(cd "$TEST_TMPDIR" && env -u HOME bash "$INSTALL_SH" 2>&1 < /dev/null) || rc=$?
+        else
+            out=$(cd "$TEST_TMPDIR" && HOME='' bash "$INSTALL_SH" 2>&1 < /dev/null) || rc=$?
+        fi
+        assert_eq "1|install.sh: HOME is not set; cs installs under your home folder, so set HOME and run it again." \
+            "$rc|$out" "HOME $how: the installer stops and says why" || return 1
+    done
+}
 run_test test_install_completes_when_zshrc_has_no_fpath
 run_test test_install_respects_custom_fpath_dir
 run_test test_manifest_arrays_in_sync
@@ -3512,4 +3530,5 @@ run_test test_install_and_uninstall_refuse_a_retired_hook_with_a_path
 run_test test_install_and_uninstall_refuse_a_retired_hook_that_names_no_file
 run_test test_install_and_uninstall_refuse_a_retired_skill_with_a_path
 run_test test_install_and_uninstall_refuse_a_retired_skill_that_names_no_directory
+run_test test_install_refuses_to_run_without_home
 report_results

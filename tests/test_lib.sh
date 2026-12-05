@@ -261,14 +261,23 @@ _stage_path_without_rg() {  # dir
 # Writes stub $2 into $1/pm: it appends its arguments, one call a line, to
 # $1/$2.log, prints a line as the real one would, and exits $3. With
 # "makes-rg" as $4 it puts an rg beside itself first, as an install does;
-# with "waits" it waits 20 seconds before it exits, for a test to interrupt.
-_stub_manager() {  # dir, name, exit, [makes-rg|waits]
-    local dir="$1" name="$2" code="$3" make=""
+# with "waits" it waits 20 seconds before it exits, for a test to interrupt;
+# with "outlives-int" it carries on past a Ctrl-C (waiting up to 20 seconds
+# for one) and then puts the rg there.
+_stub_manager() {  # dir, name, exit, [makes-rg|waits|outlives-int]
+    local dir="$1" name="$2" code="$3" make="" pre="" rg_line
+    rg_line="printf '#!/bin/sh\\necho ripgrep 15.1.0\\n' > '$dir/pm/rg' && chmod +x '$dir/pm/rg'"
     [ "${4:-}" != waits ] || make="sleep 20"
-    [ "${4:-}" != makes-rg ] || make="printf '#!/bin/sh\\necho ripgrep 15.1.0\\n' > '$dir/pm/rg' && chmod +x '$dir/pm/rg'"
+    [ "${4:-}" != makes-rg ] || make="$rg_line"
+    # The trap goes in before the line a test waits for to send the Ctrl-C.
+    if [ "${4:-}" = outlives-int ]; then
+        pre="got=''; trap 'got=1' INT"
+        make="n=0; while [ -z \"\$got\" ] && [ \$n -lt 200 ]; do sleep 0.1; n=\$((n + 1)); done; $rg_line"
+    fi
     cat > "$dir/pm/$name" <<STUB
 #!/bin/sh
 printf '%s\n' "\$*" >> '$dir/$name.log'
+$pre
 echo "$name: installing ripgrep"
 $make
 exit $code

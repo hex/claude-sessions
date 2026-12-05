@@ -667,6 +667,28 @@ test_caps_answer_ignores_a_relative_xdg_config_home_in_the_installer() {
     assert_output_not_contains "$out" "Capsule caps" "the installer finds the answer and asks for none" || return 1
 }
 
+# With HOME empty and no absolute XDG_CONFIG_HOME there is no folder for the
+# caps answer or the declined marker: caps says so and records nothing, and
+# disable still strips the registration and says the choice went unrecorded.
+test_statusline_records_need_a_folder() {
+    local claude="$TEST_TMPDIR/claude-nohome" out rc=0
+    mkdir -p "$claude"
+    out=$(cd "$TEST_TMPDIR" && HOME='' XDG_CONFIG_HOME=rel/cfg CS_CLAUDE_DIR="$claude" "$CS_BIN" -statusline caps on 2>&1) || rc=$?
+    out=$(sed $'s/\033\\[[0-9;]*m//g' <<< "$out")
+    assert_eq "1" "$rc" "caps with no folder fails" || { echo "$out"; return 1; }
+    assert_output_contains "$out" "Could not record the answer: HOME is not set and XDG_CONFIG_HOME is not an absolute path" \
+        "caps names why there is no folder" || return 1
+    printf '{"statusLine":{"type":"command","command":"/x/.local/bin/cs-statusline"}}\n' > "$claude/settings.json"
+    rc=0
+    out=$(cd "$TEST_TMPDIR" && HOME='' XDG_CONFIG_HOME=rel/cfg CS_CLAUDE_DIR="$claude" "$CS_BIN" -statusline disable 2>&1) || rc=$?
+    out=$(sed $'s/\033\\[[0-9;]*m//g' <<< "$out")
+    assert_eq "0" "$rc" "disable with no folder still succeeds" || { echo "$out"; return 1; }
+    assert_eq "" "$(jq -r '.statusLine.command // ""' "$claude/settings.json")" "disable strips the registration" || return 1
+    assert_output_contains "$out" "Status line disabled, but the choice could not be recorded: HOME is not set and XDG_CONFIG_HOME is not an absolute path" \
+        "disable says the choice went unrecorded and why" || return 1
+    assert_eq "" "$(ls "$TEST_TMPDIR" | grep -x rel)" "nothing is written under the folder cs ran in" || return 1
+}
+
 test_uninstall_removes_declined_marker() {
     local fake_home="$TEST_TMPDIR/uninstall-sl-marker"
     local marker="$fake_home/.config/cs/statusline-declined"
@@ -728,4 +750,5 @@ run_test test_statusline_disable_sets_and_enable_clears_declined_marker
 run_test test_uninstall_removes_declined_marker
 run_test test_declined_marker_ignores_a_relative_xdg_config_home
 run_test test_caps_answer_ignores_a_relative_xdg_config_home_in_the_installer
+run_test test_statusline_records_need_a_folder
 report_results

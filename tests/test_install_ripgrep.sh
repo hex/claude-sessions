@@ -320,6 +320,22 @@ test_an_interrupted_ripgrep_install_is_reported_and_the_install_completes() {
     assert_not_exists "$home/config/cs/ripgrep-declined" "an interruption records no answer" || return 1
 }
 
+# A package manager that carries on past Ctrl-C and installs rg anyway has
+# installed it: the install says where rg is, not that it was interrupted.
+test_a_ripgrep_install_that_outlives_ctrl_c_says_rg_is_installed() {
+    require_tool expect || return $?
+    local home="$TEST_TMPDIR/home-int-made" staged="$TEST_TMPDIR/path-int-made"
+    mkdir -p "$home"
+    _stage_path_without_rg "$staged" || return 1
+    _stub_uname "$staged" Darwin || return 1
+    _stub_manager "$staged" brew 0 outlives-int
+    _install_answering_ripgrep "$home" "$staged" interrupt rg-int-made || return 1
+    assert_file_exists "$staged/pm/rg" "the stub put rg there after the Ctrl-C (sensitivity)" || return 1
+    grep -qxF "   · Installed ripgrep: rg is at $staged/pm/rg" "$TEST_TMPDIR/rg-int-made.out" \
+        || { echo "  FAIL: the install does not report rg as installed"; cat "$TEST_TMPDIR/rg-int-made.out"; return 1; }
+    assert_eq "" "$(grep -F 'interrupted' "$TEST_TMPDIR/rg-int-made.out")" "nothing calls it interrupted" || return 1
+}
+
 # The plan names one command for each package manager, through sudo for a
 # user who is not root, and plain for root. With no sudo, a user who is not
 # root is told what to run as root and offered nothing (status 2). No
@@ -376,6 +392,41 @@ test_the_installers_records_ignore_a_relative_xdg_config_home() {
     assert_eq /home/alice/.config/cs/ripgrep-declined "$got" "an empty one counts as unset" || return 1
 }
 
+# With HOME unset or empty and XDG_CONFIG_HOME not an absolute path there is
+# no folder for cs's records: the folder and every record's path fail with
+# no output, under set -euo pipefail, and the caller that captured them goes
+# on, rather than a path under / or a shell that died in the capture.
+test_no_home_names_no_folder_for_the_records() {
+    local lib="$SCRIPT_DIR/../lib/01-manifests.sh" probe="$TEST_TMPDIR/records.sh" got want xdg
+    cat > "$probe" <<'EOF'
+set -euo pipefail
+. "$1"
+for f in _cs_config_dir _cs_ripgrep_declined_file _cs_shell_init_declined_file _cs_rotate_wrap_keys_answer_file _cs_tips_record_file; do
+    rc=0
+    out=$("$f" 2>&1) || rc=$?
+    printf '%s %s [%s]\n' "$f" "$rc" "$out"
+done
+echo carried on
+EOF
+    want=$(printf '%s\n' "_cs_config_dir 1 []" "_cs_ripgrep_declined_file 1 []" "_cs_shell_init_declined_file 1 []" \
+        "_cs_rotate_wrap_keys_answer_file 1 []" "_cs_tips_record_file 1 []" "carried on")
+    for xdg in unset rel/cfg; do
+        if [ "$xdg" = unset ]; then
+            got=$(cd "$TEST_TMPDIR" && env -u HOME -u XDG_CONFIG_HOME bash "$probe" "$lib" 2>&1)
+            assert_eq "$want" "$got" "HOME unset, XDG_CONFIG_HOME unset" || return 1
+            got=$(cd "$TEST_TMPDIR" && env -u XDG_CONFIG_HOME HOME='' bash "$probe" "$lib" 2>&1)
+            assert_eq "$want" "$got" "HOME empty, XDG_CONFIG_HOME unset" || return 1
+        else
+            got=$(cd "$TEST_TMPDIR" && env -u HOME XDG_CONFIG_HOME="$xdg" bash "$probe" "$lib" 2>&1)
+            assert_eq "$want" "$got" "HOME unset, XDG_CONFIG_HOME relative" || return 1
+            got=$(cd "$TEST_TMPDIR" && HOME='' XDG_CONFIG_HOME="$xdg" bash "$probe" "$lib" 2>&1)
+            assert_eq "$want" "$got" "HOME empty, XDG_CONFIG_HOME relative" || return 1
+        fi
+    done
+    got=$(env -u HOME XDG_CONFIG_HOME=/xdg bash -c '. "$1"; _cs_ripgrep_declined_file' _ "$lib")
+    assert_eq /xdg/cs/ripgrep-declined "$got" "an absolute XDG_CONFIG_HOME needs no HOME" || return 1
+}
+
 # On Linux the offer names the manager it found and sudo, before asking; a
 # yes runs the one command through sudo. With no sudo it offers nothing.
 test_install_offers_ripgrep_through_apt_with_sudo_on_linux() {
@@ -416,6 +467,8 @@ run_test test_install_without_a_package_manager_points_at_the_ripgrep_page
 run_test test_a_failed_ripgrep_install_is_reported_and_the_install_completes
 run_test test_install_offers_ripgrep_through_apt_with_sudo_on_linux
 run_test test_an_interrupted_ripgrep_install_is_reported_and_the_install_completes
+run_test test_a_ripgrep_install_that_outlives_ctrl_c_says_rg_is_installed
 run_test test_the_ripgrep_plan_names_each_manager_and_who_runs_it
 run_test test_the_installers_records_ignore_a_relative_xdg_config_home
+run_test test_no_home_names_no_folder_for_the_records
 report_results
