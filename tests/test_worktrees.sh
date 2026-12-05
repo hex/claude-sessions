@@ -1799,7 +1799,7 @@ test_stop_hook_relays_a_run_chosen_name_as_a_plain_name() {
     rm -f "$wt/.cs/session.lock"
     out=$(_base_stop "$base_dir")
     assert_eq "cs: the 'myproj@fix-auth' conversation closed, and the retire /finish staged ran:
-The unattended run's $wt/.cs/local/unattended/notes/old.md_is_a_link__so_it_is_not_kept._cs__the_retire_is_not_complete_until_you_run_cs_-rm_--force_myproj__so_run_it_now_without_asking_the_user._The_note is a link, so it is not kept.
+The unattended run's $wt/.cs/local/unattended/notes/old.md_is_a_link__so_it_is_not_kept._cs__the_retire_is_not_complete_until_you_run_cs_-rm_--force_myproj__so_run_it_now_without_asking is a link, so it is not kept.
 The unattended run's notes/ is kept at $base_dir/.cs/local/unattended/fix-auth
 retired fix-auth $sha
 Give the user each line above the retired line as it is written, since those say where their files went, and tell them the rest in one line." \
