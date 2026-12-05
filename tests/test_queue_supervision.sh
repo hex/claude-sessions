@@ -3810,11 +3810,11 @@ test_run_hands_each_item_out_with_its_delivery() {
     _un_delivery_brief options analysis branch
     _arm_queue "Work the goal in .cs/brief.md until every item under its ## Done when holds." "4: ask the team" "40: build it" "the README does not say hello"
     out=$(_un_stop) || return 1
-    assert_eq "Deliver it as options: lay out two to four alternatives in $notes/deliver/goal.md (Markdown, or HTML that loads nothing from the network), each with what it looks like, recommend one, and apply none of them." \
+    assert_eq "Deliver it as options: lay out two to four alternatives in $notes/deliver/goal.md, or in $notes/deliver/goal.html as HTML that loads nothing from the network, each with what it looks like, recommend one, and apply none of them." \
         "$(_un_delivery_lines "$out")" "the goal is handed out as options" || return 1
     out=$(_un_stop "DELTA") || return 1
     assert_output_contains "$out" "Keep working on it" "fixture: the goal is handed back" || return 1
-    assert_eq "Deliver it as options: lay out two to four alternatives in $notes/deliver/goal.md (Markdown, or HTML that loads nothing from the network), each with what it looks like, recommend one, and apply none of them." \
+    assert_eq "Deliver it as options: lay out two to four alternatives in $notes/deliver/goal.md, or in $notes/deliver/goal.html as HTML that loads nothing from the network, each with what it looks like, recommend one, and apply none of them." \
         "$(_un_delivery_lines "$out")" "the goal handed back says it too" || return 1
     out=$(_un_stop "cs-task-done") || return 1
     assert_eq "Deliver it as analysis: write what you found and what you recommend to $notes/deliver/4.md, and change no code." \
@@ -3824,7 +3824,7 @@ test_run_hands_each_item_out_with_its_delivery() {
         "$(_un_delivery_lines "$out")" "task 40 is handed out as branch, not as 4" || return 1
     out=$(_un_stop "cs-task-done") || return 1
     assert_eq "the README does not say hello" "$(_un_current)" "fixture: the item no task holds is current" || return 1
-    assert_eq "Deliver it as options: lay out two to four alternatives in $notes/deliver/goal.md (Markdown, or HTML that loads nothing from the network), each with what it looks like, recommend one, and apply none of them." \
+    assert_eq "Deliver it as options: lay out two to four alternatives in $notes/deliver/goal.md, or in $notes/deliver/goal.html as HTML that loads nothing from the network, each with what it looks like, recommend one, and apply none of them." \
         "$(_un_delivery_lines "$out")" "an item no task holds is delivered as the goal" || return 1
 
     _un_session "dw"
