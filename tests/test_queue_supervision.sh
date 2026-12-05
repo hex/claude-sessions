@@ -3732,6 +3732,8 @@ test_run_refs_read_at_the_compare_wait_for_the_stopped_item() {
 # that may still move: cs could not read them, and the run parks, saying so.
 # The Stop waits once: past the 12 seconds it takes no more than three times
 # what a Stop of the run took without the wait, a bound that grows with load.
+# The hook counts the wait in bash's whole SECONDS, so it can end up to a
+# second short of 12.
 test_run_refs_compare_parks_when_the_stopped_item_outlives_the_wait() {
     _un_verifying "vx" '- `true`' '- the README says hello'
     local run nonce head item started alone took
@@ -3751,7 +3753,7 @@ test_run_refs_compare_parks_when_the_stopped_item_outlives_the_wait() {
     _un_stop "The verifier is done." > /dev/null || { kill -KILL "$item"; return 1; }
     took=$(( $(_ms_now) - started ))
     kill -KILL "$item" || return 1
-    [ "$took" -ge 12000 ] || { echo "  FAIL: the Stop did not wait for the item ($took ms)"; return 1; }
+    [ "$took" -ge 11000 ] || { echo "  FAIL: the Stop did not wait for the item ($took ms)"; return 1; }
     [ $((took - 12000)) -lt $((3 * alone)) ] || { echo "  FAIL: the Stop waited for the item more than once ($took ms, a Stop alone $alone ms)"; return 1; }
     assert_eq "parked" "$(cat "$run/state")" "the run is parked" || return 1
     assert_file_contains "$run/facts.md" "^Outcome: parked, cs could not read the refs of the repository $CLAUDE_SESSION_DIR belongs to once the check item it stopped ended, as it still ran 12 seconds on, so it cannot tell whether one moved while the Done when checks ran\.$" "facts.md says the item outlived the wait" || return 1
