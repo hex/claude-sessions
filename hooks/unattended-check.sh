@@ -41,7 +41,24 @@ wake() {
         && [ "$(cd -P -- "${WAKE%/*}" 2> /dev/null && pwd -P)" = "$WAKE_DIR" ] || return 0
     : > "$WAKE"
 }
-trap 'wake 2>/dev/null' EXIT
+# The refs as the check run leaves them, written to <results dir>/refs-after
+# on the way out, before the wake, in the lines stop-blocks.sh reads before
+# the run (_run_refs_snapshot): each ref as "<ref><tab><object>", then the
+# base checkout's HEAD as "HEAD<tab><what it holds>". The hook holds the
+# checks to the refs as they stood when the last item ended, so a ref that
+# moves later, while the verifier runs, is no move of the checks. When git
+# cannot list them the file is written empty, which the hook reads as refs
+# it could not read; a run killed outright writes none, and the hook reads
+# the refs itself.
+refs_after() {
+    local common refs head=""
+    { common=$(git rev-parse --path-format=absolute --git-common-dir 2> /dev/null) \
+        && refs=$(git for-each-ref --format='%(refname)%09%(objectname)' 2> /dev/null) \
+        && { IFS= read -r head < "$common/HEAD" || [ -n "$head" ]; } && [ -n "$head" ] \
+        && printf '%s\nHEAD\t%s\n' "$refs" "$head"; } > "$RESULTS/refs-after.tmp" 2> /dev/null
+    mv "$RESULTS/refs-after.tmp" "$RESULTS/refs-after"
+}
+trap 'refs_after 2>/dev/null; wake 2>/dev/null' EXIT
 trap '[ -z "$CHILD" ] || kill -TERM "$CHILD" 2>/dev/null; exit 143' TERM
 trap '[ -z "$CHILD" ] || kill -TERM "$CHILD" 2>/dev/null; exit 130' INT
 
