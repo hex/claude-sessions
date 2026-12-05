@@ -366,42 +366,165 @@ test_ignored_mode_worktree_retires_without_a_manual_exclude() {
     assert_not_exists "$wt" "the worktree is retired" || return 1
 }
 
-# An unattended run's notes (report.md, decisions.md and the deliver/ pages
-# the run wrote in its worktree) and its facts.md (in the run folder) are
-# kept when /finish retires the worktree, whether git tracks .cs or not:
-# each file is found once, byte for byte, under the sessions root after the
-# retire.
+# A base <base> in <mode> (tracked: git tracks .cs; ignored: it does not)
+# with a feature task1 that committed work and is the session of an
+# unattended run: its notes/ (report.md, decisions.md, deliver/4.md) and its
+# run folder's facts.md, brief.md and state, each naming <label>.
+_keep_fixture() {  # base mode label
+    local base_dir wt="$CS_SESSIONS_ROOT/$1@task1" run="$CS_SESSIONS_ROOT/.unattended/$1@task1"
+    if [ "$2" = tracked ]; then
+        [ -d "$CS_SESSIONS_ROOT/$1" ] || create_test_session_with_git "$1" > /dev/null
+    elif [ ! -d "$CS_SESSIONS_ROOT/$1" ]; then
+        base_dir="$CS_SESSIONS_ROOT/$1"
+        mkdir -p "$base_dir/.cs"/{memory,local}
+        echo "# Project readme" > "$base_dir/README.md"
+        (cd "$base_dir" && git init -q && git config core.autocrlf false \
+            && git add README.md && git commit -q -m init)
+    fi
+    cs_launch "$1@task1"
+    grep -qx "cs_mode: $2" "$wt/.cs/local/state" || { echo "  FAIL: fixture: $1@task1 is not $2"; return 1; }
+    echo "$3" > "$wt/feature-$3.txt"
+    (cd "$wt" && git add "feature-$3.txt" && git commit -q -m "task work")
+    mkdir -p "$wt/.cs/local/unattended/notes/deliver" "$run"
+    printf 'report of the %s run\n' "$3" > "$wt/.cs/local/unattended/notes/report.md"
+    printf '## D1 [goal] decision of the %s run\n' "$3" > "$wt/.cs/local/unattended/notes/decisions.md"
+    printf 'options of the %s run\n' "$3" > "$wt/.cs/local/unattended/notes/deliver/4.md"
+    printf 'facts of the %s run\n' "$3" > "$run/facts.md"
+    printf 'brief of the %s run\n' "$3" > "$run/brief.md"
+    printf 'done\n' > "$run/state"
+}
+
+# The files under <dir>, one relative path per line, sorted.
+_keep_listing() {  # dir
+    (cd "$1" && find . -type f | LC_ALL=C sort)
+}
+
+# "same" when <file> holds exactly <line> and a newline, else "differs".
+_keep_bytes() {  # file line
+    if printf '%s\n' "$2" | cmp -s - "$1"; then echo same; else echo differs; fi
+}
+
+# /finish's retire keeps what an unattended run leaves for a person: notes/
+# from the worktree, and facts.md and brief.md from the run folder, byte for
+# byte in the base's .cs/local/unattended/<task>/, whether git tracks .cs or
+# not, and names that folder. The worktree and the run folder still go.
 test_retire_keeps_an_unattended_runs_notes() {
-    local base_dir wt sha output case name f copies
-    for case in tracked ignored; do
-        if [ "$case" = tracked ]; then
-            base_dir=$(create_test_session_with_git "keep-$case")
-        else
-            base_dir="$CS_SESSIONS_ROOT/keep-$case"
-            mkdir -p "$base_dir/.cs"/{memory,local}
-            echo "# Project readme" > "$base_dir/README.md"
-            (cd "$base_dir" && git init -q && git config core.autocrlf false \
-                && git add README.md && git commit -q -m init)
-        fi
-        cs_launch "keep-$case@task1"
-        wt="$CS_SESSIONS_ROOT/keep-$case@task1"
-        assert_file_contains "$wt/.cs/local/state" "^cs_mode: $case\$" "fixture: the feature is $case" || return 1
-        echo "feature" > "$wt/feature.txt"
-        (cd "$wt" && git add feature.txt && git commit -q -m "task work")
-        mkdir -p "$wt/.cs/local/unattended/notes/deliver" "$CS_SESSIONS_ROOT/.unattended/keep-$case@task1"
-        printf 'report of the %s run\n' "$case" > "$wt/.cs/local/unattended/notes/report.md"
-        printf '## D1 [goal] decision of the %s run\n' "$case" > "$wt/.cs/local/unattended/notes/decisions.md"
-        printf 'options of the %s run\n' "$case" > "$wt/.cs/local/unattended/notes/deliver/4.md"
-        printf 'facts of the %s run\n' "$case" > "$CS_SESSIONS_ROOT/.unattended/keep-$case@task1/facts.md"
-        printf 'done\n' > "$CS_SESSIONS_ROOT/.unattended/keep-$case@task1/state"
-        sha=$(land_feature "keep-$case" task1) || { echo "  FAIL: integrate fixture"; return 1; }
-        output=$("$CS_BIN" "keep-$case" -retire-feature "task1" "$sha" 2>&1 || true)
-        assert_not_exists "$wt" "fixture: the $case worktree is retired" || return 1
-        for name in "report of the" "## D1 [goal] decision of the" "options of the" "facts of the"; do
-            copies=$(grep -rlxF -- "$name $case run" "$CS_SESSIONS_ROOT" 2>/dev/null | wc -l | tr -d ' ')
-            assert_eq "1" "$copies" "the retire of the $case worktree keeps '$name $case run'" || return 1
-        done
+    local mode base kept sha output
+    for mode in tracked ignored; do
+        base="keep-$mode"
+        kept="$CS_SESSIONS_ROOT/$base/.cs/local/unattended/task1"
+        _keep_fixture "$base" "$mode" "$mode" || return 1
+        sha=$(land_feature "$base" task1) || { echo "  FAIL: integrate fixture"; return 1; }
+        output=$("$CS_BIN" "$base" -retire-feature "task1" "$sha" 2>&1) || { echo "  FAIL: the $mode retire failed: $output"; return 1; }
+        assert_not_exists "$CS_SESSIONS_ROOT/$base@task1" "the $mode worktree is retired" || return 1
+        assert_not_exists "$CS_SESSIONS_ROOT/.unattended/$base@task1" "the $mode run folder is removed" || return 1
+        assert_eq "./brief.md
+./facts.md
+./notes/decisions.md
+./notes/deliver/4.md
+./notes/report.md" "$(_keep_listing "$kept")" "the $mode retire keeps each file of the run" || return 1
+        assert_eq "same" "$(_keep_bytes "$kept/notes/report.md" "report of the $mode run")" "$mode: report.md byte for byte" || return 1
+        assert_eq "same" "$(_keep_bytes "$kept/notes/decisions.md" "## D1 [goal] decision of the $mode run")" "$mode: decisions.md byte for byte" || return 1
+        assert_eq "same" "$(_keep_bytes "$kept/notes/deliver/4.md" "options of the $mode run")" "$mode: deliver/4.md byte for byte" || return 1
+        assert_eq "same" "$(_keep_bytes "$kept/facts.md" "facts of the $mode run")" "$mode: facts.md byte for byte" || return 1
+        assert_eq "same" "$(_keep_bytes "$kept/brief.md" "brief of the $mode run")" "$mode: brief.md byte for byte" || return 1
+        assert_eq "The unattended run's notes/, facts.md and brief.md are kept at $kept" \
+            "$(printf '%s\n' "$output" | grep "^The unattended run's")" "the $mode retire names the folder" || return 1
     done
+}
+
+# A second run of the same task never writes over the first one's kept
+# files: it gets <task>-2/.
+test_retire_keeps_a_second_run_of_a_task_apart() {
+    local sha output dir="$CS_SESSIONS_ROOT/again/.cs/local/unattended"
+    _keep_fixture again tracked first || return 1
+    sha=$(land_feature again task1) || { echo "  FAIL: integrate fixture"; return 1; }
+    "$CS_BIN" again -retire-feature "task1" "$sha" > /dev/null 2>&1 || { echo "  FAIL: the first retire failed"; return 1; }
+    _keep_fixture again tracked second || return 1
+    sha=$(land_feature again task1) || { echo "  FAIL: integrate fixture"; return 1; }
+    output=$("$CS_BIN" again -retire-feature "task1" "$sha" 2>&1) || { echo "  FAIL: the second retire failed: $output"; return 1; }
+    assert_eq "same" "$(_keep_bytes "$dir/task1/notes/report.md" "report of the first run")" "the first run's copy is untouched" || return 1
+    assert_eq "same" "$(_keep_bytes "$dir/task1/facts.md" "facts of the first run")" "the first run's facts are untouched" || return 1
+    assert_eq "same" "$(_keep_bytes "$dir/task1-2/notes/report.md" "report of the second run")" "the second run is kept at task1-2" || return 1
+    assert_eq "same" "$(_keep_bytes "$dir/task1-2/facts.md" "facts of the second run")" "the second run's facts are kept at task1-2" || return 1
+    assert_eq "The unattended run's notes/, facts.md and brief.md are kept at $dir/task1-2" \
+        "$(printf '%s\n' "$output" | grep "^The unattended run's")" "the second retire names its own folder" || return 1
+}
+
+# A link, in notes/ or the run folder, or as notes/ itself, may lead out of
+# the session: the retire copies none, names each, and keeps the rest.
+test_retire_keeps_no_link_from_an_unattended_run() {
+    local wt="$CS_SESSIONS_ROOT/linked@task1" run="$CS_SESSIONS_ROOT/.unattended/linked@task1" sha output
+    local kept="$CS_SESSIONS_ROOT/linked/.cs/local/unattended/task1"
+    _keep_fixture linked tracked linked || return 1
+    mkdir -p "$TEST_TMPDIR/outside/dir"
+    printf 'outside\n' > "$TEST_TMPDIR/outside/file.md"
+    printf 'inside an outside folder\n' > "$TEST_TMPDIR/outside/dir/page.md"
+    ln -s "$TEST_TMPDIR/outside/file.md" "$wt/.cs/local/unattended/notes/outside.md"
+    ln -s "$TEST_TMPDIR/outside/dir" "$wt/.cs/local/unattended/notes/deliver/shared"
+    rm "$run/brief.md"
+    ln -s "$TEST_TMPDIR/outside/file.md" "$run/brief.md"
+    sha=$(land_feature linked task1) || { echo "  FAIL: integrate fixture"; return 1; }
+    output=$("$CS_BIN" linked -retire-feature "task1" "$sha" 2>&1) || { echo "  FAIL: the retire failed: $output"; return 1; }
+    assert_eq "The unattended run's $wt/.cs/local/unattended/notes/deliver/shared is a link, so it is not kept.
+The unattended run's $wt/.cs/local/unattended/notes/outside.md is a link, so it is not kept.
+The unattended run's $run/brief.md is a link, so it is not kept.
+The unattended run's notes/ and facts.md are kept at $kept" \
+        "$(printf '%s\n' "$output" | grep "^The unattended run's" | LC_ALL=C sort)" "each link is named, and the rest is kept" || return 1
+    assert_eq "./facts.md
+./notes/decisions.md
+./notes/deliver/4.md
+./notes/report.md" "$(_keep_listing "$kept")" "no link and nothing behind one is kept" || return 1
+    assert_eq "" "$(find "$kept" -type l)" "no link is copied as a link" || return 1
+
+    wt="$CS_SESSIONS_ROOT/whole@task1"
+    _keep_fixture whole ignored whole || return 1
+    mv "$wt/.cs/local/unattended/notes" "$TEST_TMPDIR/notes-elsewhere"
+    ln -s "$TEST_TMPDIR/notes-elsewhere" "$wt/.cs/local/unattended/notes"
+    sha=$(land_feature whole task1) || { echo "  FAIL: integrate fixture"; return 1; }
+    output=$("$CS_BIN" whole -retire-feature "task1" "$sha" 2>&1) || { echo "  FAIL: the retire failed: $output"; return 1; }
+    kept="$CS_SESSIONS_ROOT/whole/.cs/local/unattended/task1"
+    assert_eq "The unattended run's $wt/.cs/local/unattended/notes is a link, so it is not kept.
+The unattended run's facts.md and brief.md are kept at $kept" \
+        "$(printf '%s\n' "$output" | grep "^The unattended run's")" "a notes/ that is a link is named whole" || return 1
+    assert_eq "./brief.md
+./facts.md" "$(_keep_listing "$kept")" "nothing behind the linked notes/ is kept" || return 1
+    assert_eq "same" "$(_keep_bytes "$TEST_TMPDIR/notes-elsewhere/report.md" "report of the whole run")" "the folder the link named is untouched" || return 1
+}
+
+# A copy that fails stops the retire before anything is deleted: the
+# worktree, its notes and the run folder stay, and no partial copy is left.
+test_retire_stops_when_it_cannot_keep_an_unattended_runs_notes() {
+    local wt="$CS_SESSIONS_ROOT/stuck@task1" run="$CS_SESSIONS_ROOT/.unattended/stuck@task1" sha output status=0 why
+    _keep_fixture stuck tracked stuck || return 1
+    chmod 000 "$wt/.cs/local/unattended/notes/report.md"
+    why=$(cp -p "$wt/.cs/local/unattended/notes/report.md" "$TEST_TMPDIR/probe.md" 2>&1) && { chmod 644 "$wt/.cs/local/unattended/notes/report.md"; echo "  SKIP: this user reads a file of mode 000"; return 77; }
+    sha=$(land_feature stuck task1) || { echo "  FAIL: integrate fixture"; return 1; }
+    output=$("$CS_BIN" stuck -retire-feature "task1" "$sha" 2>&1) || status=$?
+    chmod 644 "$wt/.cs/local/unattended/notes/report.md"
+    assert_eq "1" "$status" "the retire refuses: $output" || return 1
+    assert_eq "Error: cs could not keep the unattended run's files, so nothing was removed: $why. Fix that, then run /finish task1 here again." \
+        "$output" "the refusal names the copy that failed" || return 1
+    assert_dir "$wt" "the worktree stays" || return 1
+    assert_eq "same" "$(_keep_bytes "$wt/.cs/local/unattended/notes/report.md" "report of the stuck run")" "the notes stay" || return 1
+    assert_eq "same" "$(_keep_bytes "$run/facts.md" "facts of the stuck run")" "the run folder stays" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/stuck/.cs/local/unattended/task1" "no partial copy is left" || return 1
+}
+
+# A retire refused after the copy, with nothing removed, drops the copy:
+# the worktree still holds every file of it, and the retry keeps its own.
+test_retire_refused_after_keeping_drops_the_copy() {
+    local wt="$CS_SESSIONS_ROOT/proj@task1" sha bin output status=0
+    sha=$(_landed_feature_ignoring '.env') || { echo "  FAIL: integrate fixture"; return 1; }
+    mkdir -p "$wt/.cs/local/unattended/notes" "$CS_SESSIONS_ROOT/.unattended/proj@task1"
+    printf 'report of the refused run\n' > "$wt/.cs/local/unattended/notes/report.md"
+    printf 'facts of the refused run\n' > "$CS_SESSIONS_ROOT/.unattended/proj@task1/facts.md"
+    bin=$(fake_trash_bin fails trash)
+    echo "KEY=value" > "$wt/apps/web/.env"
+    output=$(PATH="$bin:$PATH" "$CS_BIN" "proj" -retire-feature "task1" "$sha" 2>&1) || status=$?
+    assert_eq "1" "$status" "fixture: the trash refusal stops the retire: $output" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/proj/.cs/local/unattended/task1" "the refused retire drops its copy" || return 1
+    assert_eq "same" "$(_keep_bytes "$wt/.cs/local/unattended/notes/report.md" "report of the refused run")" "the notes stay in the worktree" || return 1
 }
 
 test_retire_tolerates_a_worktree_predating_the_cs_exclude() {
@@ -2464,6 +2587,10 @@ run_test test_feature_refuses_a_recorded_mode_it_does_not_know
 run_test test_feature_of_a_base_with_no_commit_is_refused
 run_test test_integrate_and_retire_refuse_a_base_with_no_commit
 run_test test_retire_keeps_an_unattended_runs_notes
+run_test test_retire_keeps_a_second_run_of_a_task_apart
+run_test test_retire_keeps_no_link_from_an_unattended_run
+run_test test_retire_stops_when_it_cannot_keep_an_unattended_runs_notes
+run_test test_retire_refused_after_keeping_drops_the_copy
 run_test test_retire_tolerates_a_worktree_predating_the_cs_exclude
 run_test test_retire_still_refuses_real_untracked_work
 run_test test_retire_moves_ignored_work_to_the_system_trash
