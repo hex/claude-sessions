@@ -521,6 +521,21 @@ test_import_root_record_the_feature_can_write_decides_nothing() {
     assert_eq "Error: The record cs keeps of the directories it copied into the feature, $manifest, names ../victim, which is no directory inside the feature, so nothing was removed. Delete $manifest to have the retire compare every ignored file of the feature with the base, then run /finish task2 again." \
         "$output" "naming the record and the root" || return 1
     assert_dir "$wt" "the worktree stays" || return 1
+    # cs -rm checks the record even when the feature holds no ignored file
+    # for it to compare.
+    wt="$CS_SESSIONS_ROOT/rec@task3" manifest="$base_dir/.cs/local/worktree-imports/task3"
+    cs_launch "rec@task3"
+    rm -rf "$wt/import" "$wt/.env"
+    printf 'import\0../victim\0' > "$manifest/roots"
+    chmod 555 "$victim"
+    status=0
+    output=$("$CS_BIN" -rm "rec@task3" --force < /dev/null 2>&1) || status=$?
+    assert_eq "555" "$(_file_mode "$victim")" "cs -rm changes no mode outside the feature" || { chmod 755 "$victim"; return 1; }
+    chmod 755 "$victim"
+    assert_eq "1" "$status" "and refuses the removal: $output" || return 1
+    assert_eq "Error: The record cs keeps of the directories it copied into the feature, $manifest, names ../victim, which is no directory inside the feature, so nothing was removed. Delete $manifest to have cs -rm compare every ignored file of the feature with the base, then run it again." \
+        "$output" "naming the record and the root" || return 1
+    assert_dir "$wt" "the worktree stays" || return 1
 }
 
 # A directory of mode 555 under a root, which the copy keeps: a create that
