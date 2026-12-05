@@ -116,6 +116,7 @@ _unattended_add_rails() {  # name
         || error "$1: the unattended run is $state, and its guard $HOOKS_DEPLOY_DIR/unattended-guard.sh is not executable, so claude would start without the run's rails. Restore it, or write parked into $run/state to end the run, then reopen."
     _unattended_refuse_managed_preferences "$1" "$state"
     _unattended_write_excluded "$1" "$state"
+    _unattended_write_ref_denies "$1" "$state"
     _unattended_refuse_project_settings "$1" "$state"
     _unattended_refuse_env_switches "$1" "$state"
     _unattended_refuse_bin_switches "$1" "$state"
@@ -488,6 +489,92 @@ _unattended_deny_joined_hosts() {  # name, state, joined
         | .sandbox.network.deniedDomains = $github
             + ([joined[].host | select(. as $h | any($brief[]; covers(.; $h)) | not)] | unique)' "$settings" \
         || error "$1: could not write $settings, the run's settings, with the hosts Claude Code's settings join to its sandbox. Fix it, then reopen."
+}
+
+# The paths of the base repository's ref storage the run's shell must not
+# write, one per line, for the session at <dir> whose branch is <own ref>
+# (refs/heads/...). A commit in a linked worktree writes the base's .git, so
+# Claude Code makes that folder a write root of the run's sandbox and
+# write-protects only its hooks, its config and the other worktrees' folders
+# there (read from the 2.1.337 bundle); a git command, a script or a plain
+# write could otherwise move main. Denied: the base checkout's HEAD, index
+# and reflog, packed-refs, every ref namespace but refs/heads (tags, notes,
+# replace, remotes, git stash's ref and any other a ref of the base names),
+# and each branch but <own ref>, at the first part of its name where it parts
+# from <own ref> (refs/heads/feature for feature/x and every name below it),
+# with its reflog and, for a branch named whole, its lock. Each lock denied
+# makes git fail there, naming the ref, and leaves no lock behind (measured
+# with git 2.54 in Claude Code 2.1.337's sandbox). packed-refs.lock stays
+# writable: git takes it for every ref update, the run's own commits
+# included, and a rebase it is refused stops halfway. A name that is not a
+# ref yet stays writable: Claude Code makes the branch of a subagent started
+# with isolation "worktree", which commits there from the run's sandbox. The
+# worktree's own refs (refs/worktree, refs/bisect, refs/rewritten) live in its
+# folder under the base's worktrees/, which Claude Code keeps writable. On
+# macOS a path that does not exist yet is denied too, as Seatbelt refuses its
+# creation; anywhere else only a path that exists is listed: Claude Code's
+# Linux sandbox blocks a missing path by mounting a placeholder there
+# (2.1.337 bundle), which could leave an empty lock or ref file in the base
+# that git would then trip on, so on Linux a branch that only packed-refs
+# holds, and a namespace no ref has made yet, stay writable. Fails, printing
+# nothing, when git cannot name the common folder or list the refs.
+_unattended_ref_denies() {  # dir, own ref
+    local common refs ref rest own_rest part own_part prefix list everywhere=""
+    common=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
+    common=$(cd -P -- "$common" 2>/dev/null && pwd -P) || return 1
+    refs=$(git -C "$1" for-each-ref --format='%(refname)' 2>/dev/null) || return 1
+    [ "$(uname -s)" != Darwin ] || everywhere=1
+    list=$(
+        printf '%s\n' HEAD HEAD.lock index index.lock logs/HEAD packed-refs \
+            refs/tags logs/refs/tags refs/notes logs/refs/notes refs/replace logs/refs/replace \
+            refs/remotes logs/refs/remotes refs/stash refs/stash.lock logs/refs/stash
+        while IFS= read -r ref; do
+            case "$ref" in
+                ''|"$2"|refs/worktree/*|refs/bisect/*|refs/rewritten/*) continue ;;
+                refs/heads/*)
+                    rest="${ref#refs/heads/}"
+                    own_rest="${2#refs/heads/}"
+                    prefix=refs/heads
+                    while :; do
+                        part="${rest%%/*}"
+                        own_part="${own_rest%%/*}"
+                        prefix="$prefix/$part"
+                        [ "$part" = "$own_part" ] && [ "$rest" != "$part" ] && [ "$own_rest" != "$own_part" ] || break
+                        rest="${rest#*/}"
+                        own_rest="${own_rest#*/}"
+                    done
+                    printf '%s\n%s\n' "$prefix" "logs/$prefix"
+                    [ "$rest" != "$part" ] || printf '%s\n' "$prefix.lock" ;;
+                refs/*/*)
+                    rest="${ref#refs/}"
+                    printf '%s\n%s\n' "refs/${rest%%/*}" "logs/refs/${rest%%/*}" ;;
+                *) printf '%s\n%s\n%s\n' "$ref" "$ref.lock" "logs/$ref" ;;
+            esac
+        done <<EOF
+$refs
+EOF
+    ) || return 1
+    printf '%s\n' "$list" | LC_ALL=C sort -u | while IFS= read -r ref; do
+        [ -z "$everywhere" ] && [ ! -e "$common/$ref" ] && [ ! -L "$common/$ref" ] && continue
+        printf '%s/%s\n' "$common" "$ref"
+    done
+}
+
+# Write into run/settings.json's sandbox.filesystem.denyWrite the base
+# repository's ref storage the run of session <name>, whose state is
+# <state>, must not write (_unattended_ref_denies), read at each start, so a
+# branch made since the last one is denied too.
+_unattended_write_ref_denies() {  # name, state
+    local settings dir branch denies
+    settings="$(_unattended_run_dir "$1")/settings.json"
+    dir="$SESSIONS_ROOT/$1"
+    branch=$(_read_local_state "$dir/.cs/local/state" task_branch)
+    [ -n "$branch" ] || branch="cs/${1#*@}"
+    denies=$(_unattended_ref_denies "$dir" "refs/heads/$branch") && [ -n "$denies" ] \
+        || error "$1: the unattended run is $2, and cs could not read the refs of the repository $dir belongs to, so it cannot keep the run's shell off every ref but $branch. Fix the repository, then reopen."
+    cs_write_atomic "$settings" jq --arg denies "$denies" \
+        '.sandbox.filesystem.denyWrite = ($denies | split("\n") | map(select(length > 0)))' "$settings" \
+        || error "$1: could not write $settings, the run's settings, with the refs its shell must not write. Fix it, then reopen."
 }
 
 # The first key of Claude Code's settings file <file>, of the managed tier,
