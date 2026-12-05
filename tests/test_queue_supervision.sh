@@ -1978,6 +1978,7 @@ _un_session() {  # feature
     mkdir -p "$run" "$CLAUDE_SESSION_META_DIR/local/unattended/notes"
     _un_brief '- `true`' '- the README says hello'
     _un_git rev-parse HEAD > "$run/start-sha"
+    printf 'refs/heads/cs/%s\n' "$1" > "$run/branch"
     printf 'running\n' > "$run/state"
     printf 'boss\n' > "$CLAUDE_SESSION_META_DIR/local/spawned-by"
 }
@@ -3385,6 +3386,34 @@ test_run_refs_moved_by_the_checks_are_listed_without_a_park() {
 - refs/tags/v1 went from $old while the checks ran. To put it back: git --git-dir=$common update-ref refs/tags/v1 $old" \
         "$(awk '/^## Refs moved during the checks$/ { on = 1 } on && /^## / && !/^## Refs/ { exit } on' "$run/facts.md" | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}')" "facts.md names each ref and its command" || return 1
     assert_eq "$new" "$(_un_git rev-parse rel)" "cs leaves the ref where the checks put it" || return 1
+}
+
+# The run's own branch is the one run/branch records, which the run's shell
+# cannot write; task_branch in the worktree's state, which it can, names
+# nothing. A check that moves the run's branch moves no ref the run may not
+# write, and a ref the state names is held like any other.
+test_run_refs_compare_leaves_out_the_branch_run_branch_records() {
+    _un_verifying "vb" '- `git update-ref refs/heads/rel HEAD && git update-ref refs/heads/other HEAD`' '- the README says hello'
+    local run old new common nonce
+    run=$(_un_run)
+    _un_git branch rel || return 1
+    _un_git branch other || return 1
+    printf 'refs/heads/rel\n' > "$run/branch"
+    printf 'task_branch: other\n' >> "$CLAUDE_SESSION_META_DIR/local/state"
+    old=$(_un_head)
+    _un_git commit -q --allow-empty -m "two" || return 1
+    new=$(_un_head)
+    common=$(cd -P "$CLAUDE_SESSION_DIR/.git" && pwd -P)
+    _un_stop "Every item is done." > /dev/null || return 1
+    nonce=$(cat "$run/verify/nonce")
+    wait_until test -f "$run/verify/checks/$nonce/1" || { echo "  FAIL: the check never finished"; return 1; }
+    _un_verdict "PASS $new"
+    _un_stop "The verifier is done." > /dev/null || return 1
+    assert_eq "done" "$(cat "$run/state")" "the run ends done" || return 1
+    assert_eq "## Refs moved during the checks
+
+- refs/heads/other moved from $old to $new while the checks ran. To put it back: git --git-dir=$common update-ref refs/heads/other $old $new" \
+        "$(awk '/^## Refs moved during the checks$/ { on = 1 } on && /^## / && !/^## Refs/ { exit } on' "$run/facts.md" | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}')" "facts.md lists the branch the state names and not the run's" || return 1
 }
 
 # A check that repoints the base checkout's HEAD parks the run, naming HEAD
@@ -5344,6 +5373,7 @@ run_test test_run_round_past_its_deadline_times_out
 run_test test_run_round_with_no_check_run_starts_one
 run_test test_run_refs_moved_by_the_checks_are_listed_without_a_park
 run_test test_run_base_head_moved_by_the_checks_parks_the_run
+run_test test_run_refs_compare_leaves_out_the_branch_run_branch_records
 run_test test_run_base_branch_moved_by_checks_that_commit_parks_the_run
 run_test test_run_refs_snapshot_is_retired_when_the_checks_are_over
 run_test test_run_base_head_without_a_newline_reads_the_same
