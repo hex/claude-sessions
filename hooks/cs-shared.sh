@@ -1386,13 +1386,14 @@ cs_brief_items() {  # file, title
         }'
 }
 
-# The ## Delivery items of the brief at <file> (cs_brief_items), each read
+# The ## Delivery items on stdin, as cs_brief_items prints them, each read
 # as <id>: <mode> with the blanks of any kind around the id and the mode
-# dropped, and an item with no colon trimmed as it stands. cs -spawn
-# --unattended and the run's Stop hook read the section through this one
-# rule, so an item the spawn accepts is the one the hook hands out.
-cs_brief_delivery() {  # file
-    cs_brief_items "$1" Delivery | LC_ALL=C awk '
+# dropped, and an item with no colon trimmed as it stands: one line out for
+# each line in. cs -spawn --unattended and the run's Stop hook read the
+# section through this one rule, so an item the spawn accepts is the one
+# the hook hands out.
+cs_delivery_trim() {
+    LC_ALL=C awk '
         function trim(s) { gsub(/^[[:space:]]+|[[:space:]]+$/, "", s); return s }
         {
             c = index($0, ":")

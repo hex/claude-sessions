@@ -994,11 +994,11 @@ EOF
 }
 
 # The mode the brief's ## Delivery gives <id>, matched whole, read through
-# cs_brief_delivery as the spawn reads it; nothing when it gives none, as for
+# cs_delivery_trim as the spawn reads it; nothing when it gives none, as for
 # a brief written before cs read the section, which the spawn now refuses.
 _run_delivery_mode() {  # id
-    command -v cs_brief_delivery >/dev/null 2>&1 || return 0
-    cs_brief_delivery "$RUN_DIR/brief.md" 2>/dev/null | CS_RUN_ID="$1" LC_ALL=C awk '
+    command -v cs_delivery_trim >/dev/null 2>&1 || return 0
+    cs_brief_items "$RUN_DIR/brief.md" Delivery 2>/dev/null | cs_delivery_trim | CS_RUN_ID="$1" LC_ALL=C awk '
         !found && index($0, ENVIRON["CS_RUN_ID"] ": ") == 1 {
             print substr($0, length(ENVIRON["CS_RUN_ID"]) + 3); found = 1
         }' || true
