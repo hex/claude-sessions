@@ -68,6 +68,22 @@ fi
 # looks it up on every call.
 command -v _cs_use_direct_git >/dev/null 2>&1 && _cs_use_direct_git
 
+# In an unattended run's worktree git reads the git folders the run's first
+# start recorded (cs_run_git_folders), never the ones the worktree's .git
+# file and commondir name, which the run's shell can rewrite: a config there
+# naming a filter or an fsmonitor program would have git add below run it
+# outside the run's sandbox. A run whose records cs cannot trust gets no
+# snapshot. Exported for the git calls below, the only programs this hook
+# starts in the session.
+RUN_RECORDS="${CS_SESSIONS_ROOT:-${HOME:-/nonexistent}/.claude-sessions}/.unattended/${CLAUDE_SESSION_NAME:-}"
+if [ -n "${CLAUDE_SESSION_NAME:-}" ] && [ -d "$RUN_RECORDS" ]; then
+    RUN_FOLDERS=$(cs_run_git_folders "$RUN_RECORDS") || exit 0
+    GIT_DIR="${RUN_FOLDERS%%$'\n'*}"
+    GIT_COMMON_DIR="${RUN_FOLDERS#*$'\n'}"
+    GIT_WORK_TREE="$SESSION_DIR"
+    export GIT_DIR GIT_COMMON_DIR GIT_WORK_TREE
+fi
+
 # Check if session has git repo (worktree-tolerant: .git may be a file).
 # The resolved git dir is reused for the temp-index copy below; it can be
 # relative to SESSION_DIR, which is fine since the autosave cd's there.

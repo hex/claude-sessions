@@ -500,6 +500,10 @@ RUN_STOP_WAKES=3
 # its wake file spent and no timer left, so the mail leaves it the time to
 # record the give-up and wake the conversation.
 RUN_GIVE_UP_MAIL_SECS=5
+# How long the Stop's read of the refs at the compare waits for a check item
+# cs stopped to be gone: its supervisor sends SIGKILL 10 seconds after the
+# TERM, and the wait fits in the Stop hook's 30 seconds.
+RUN_ITEM_GONE_SECS=12
 # How much of a failed check's output its gap carries: the last lines, and at
 # most this many characters of them.
 RUN_GAP_TAIL_LINES=5
@@ -646,12 +650,32 @@ _run_check_stop() {  # [nonce]
 # failed and its gaps handed out. The process is signalled only while it
 # started when the record says, as a pid can be reused.
 _run_item_stop() {  # nonce
-    local pid="" at=""
-    [ -n "${1:-}" ] || return 0
-    { IFS= read -r pid; IFS= read -r at; } 2>/dev/null < "$RUN_VERIFY/checks/$1/running" || true
-    case "$pid" in ''|*[!0-9]*|0|1) return 0 ;; esac
-    [ -n "$at" ] && [ "$(LC_ALL=C ps -o lstart= -p "$pid" 2>/dev/null || true)" = "$at" ] || return 0
-    kill -TERM "$pid" 2>/dev/null || true
+    _run_item_alive "${1:-}" || return 0
+    kill -TERM "$RUN_ITEM_PID" 2>/dev/null || true
+}
+
+# True while the process that supervises the item the check run of the round
+# of <nonce> has on record as running (checks/<nonce>/running) is alive and
+# started when the record says, as a pid can be reused; its pid goes to
+# RUN_ITEM_PID. The supervisor ends only once the item's process group has.
+_run_item_alive() {  # nonce
+    local at=""
+    RUN_ITEM_PID=""
+    [ -n "$1" ] || return 1
+    { IFS= read -r RUN_ITEM_PID; IFS= read -r at; } 2>/dev/null < "$RUN_VERIFY/checks/$1/running" || true
+    case "$RUN_ITEM_PID" in ''|*[!0-9]*|0|1) RUN_ITEM_PID=""; return 1 ;; esac
+    [ -n "$at" ] && [ "$(LC_ALL=C ps -o lstart= -p "$RUN_ITEM_PID" 2>/dev/null || true)" = "$at" ]
+}
+
+# Wait, at most RUN_ITEM_GONE_SECS seconds, until the item the check run of
+# the round of <nonce> has on record is gone (_run_item_alive). False when it
+# is still going then.
+_run_item_gone() {  # nonce
+    local until=$((SECONDS + RUN_ITEM_GONE_SECS))
+    while _run_item_alive "$1"; do
+        [ "$SECONDS" -lt "$until" ] || return 1
+        sleep 0.2
+    done
 }
 
 # Claim the one wake of the round of <nonce>: true for the first caller, by
@@ -1980,8 +2004,8 @@ _run_kill_point() {  # step
 # A checksum of the worktree's changes outside .cs/: the diff against HEAD and
 # the names of untracked files.
 _run_tree_sum() {
-    { git -C "$SESSION_DIR" diff HEAD -- . ':(exclude).cs' 2>/dev/null || true
-      git -C "$SESSION_DIR" ls-files -o --exclude-standard -- . ':(exclude).cs' 2>/dev/null || true
+    { _run_git diff HEAD -- . ':(exclude).cs' 2>/dev/null || true
+      _run_git ls-files -o --exclude-standard -- . ':(exclude).cs' 2>/dev/null || true
     } | cksum | awk '{ print $1 }'
 }
 
@@ -1993,7 +2017,7 @@ _run_tree_sum() {
 _run_progress() {
     local tools head tree old_tools="" old_head="" old_tree=""
     tools=$(_run_get tools)
-    head=$(git -C "$SESSION_DIR" rev-parse -q --verify HEAD 2>/dev/null || true)
+    head=$(_run_git rev-parse -q --verify HEAD 2>/dev/null || true)
     tree=$(_run_tree_sum)
     RUN_PROGRESS=1
     if [ -f "$RUN_DIR/progress" ]; then
@@ -2308,14 +2332,14 @@ _run_facts() {  # outcome, why
     local start head kind secs text n=0 result sha rc why verdict="" task id state tasks trailers="" mode own known=goal queued
     _run_round_load
     start=$(tr -d '[:space:]' < "$RUN_DIR/start-sha" 2>/dev/null || true)
-    head=$(git -C "$SESSION_DIR" rev-parse -q --verify HEAD 2>/dev/null || true)
+    head=$(_run_git rev-parse -q --verify HEAD 2>/dev/null || true)
     [ ! -f "$RUN_NOTES/verdict" ] || IFS= read -r verdict < "$RUN_NOTES/verdict" || true
     printf '# Unattended run %s\n\nOutcome: %s, %s.\n\n## Branch\n\n' "$CLAUDE_SESSION_NAME" "$1" "$2"
     printf '%s at %s. Commits since %s:\n\n' \
-        "$(git -C "$SESSION_DIR" rev-parse --abbrev-ref HEAD 2>/dev/null || printf 'no branch')" "${head:-no HEAD}" "${start:-the start}"
-    if [ -n "$start" ] && [ -n "$head" ] && [ -n "$(git -C "$SESSION_DIR" rev-list "$start..$head" 2>/dev/null)" ]; then
-        git -C "$SESSION_DIR" log --format='- %h %s' "$start..$head" 2>/dev/null || true
-        trailers=$(git -C "$SESSION_DIR" log --format='%(trailers:key=Task,valueonly)%x1e' "$start..$head" 2>/dev/null) || trailers=""
+        "$(_run_git rev-parse --abbrev-ref HEAD 2>/dev/null || printf 'no branch')" "${head:-no HEAD}" "${start:-the start}"
+    if [ -n "$start" ] && [ -n "$head" ] && [ -n "$(_run_git rev-list "$start..$head" 2>/dev/null)" ]; then
+        _run_git log --format='- %h %s' "$start..$head" 2>/dev/null || true
+        trailers=$(_run_git log --format='%(trailers:key=Task,valueonly)%x1e' "$start..$head" 2>/dev/null) || trailers=""
     else
         printf -- '- none\n'
     fi
@@ -2353,6 +2377,10 @@ EOF
     done <<EOF
 $(_run_done_items)
 EOF
+    if [ -s "$RUN_DIR/refs-moved" ]; then
+        printf '\n## Refs moved during the checks\n\n'
+        cat "$RUN_DIR/refs-moved" 2>/dev/null || printf -- '- %s could not be read\n' "$RUN_DIR/refs-moved"
+    fi
     printf '\n## Guard\n\n'
     if [ -s "$CS_FILES/notifications.jsonl" ]; then
         jq -rn --rawfile inbox "$CS_FILES/notifications.jsonl" '
@@ -2468,6 +2496,11 @@ _run_end_finish() {
     esac
     _run_round_close
     _run_rotation_timers_stop
+    # An end that comes while a round's checks run, or before their refs
+    # were compared, still reports a ref they moved
+    _run_round_load
+    _run_refs_compare || true
+    [ -z "$RUN_CHECKS" ] || rm -f "$RUN_CHECKS/refs-before" "$RUN_CHECKS/refs-after"
     cs_write_atomic "$RUN_DIR/facts.md" _run_facts "$outcome" "$why" \
         || facts="cs could not write its facts to $RUN_DIR/facts.md"
     [ ! -s "$LOCAL/spawned-by" ] || IFS= read -r spawner < "$LOCAL/spawned-by" || true
@@ -2859,6 +2892,7 @@ EOF
 # results and no check run on record, which V6 starts.
 _run_round_start() {  # head
     _run_round_close
+    _run_refs_check
     rm -rf "$RUN_VERIFY/checks"
     rm -f "$RUN_VERIFY/nonce" "$RUN_VERIFY/pid" "$RUN_VERIFY/deadline" \
         "$RUN_VERIFY/verifier-asked" "$RUN_VERIFY/verifier-seen"
@@ -2881,6 +2915,7 @@ _run_round_start() {  # head
 _run_checks_start() {  # head
     local nonce n secs cmd total=0 grace hook_dir
     _run_round_close
+    _run_refs_check
     rm -rf "$RUN_VERIFY/checks"
     rm -f "$RUN_VERIFY/pid" "$RUN_VERIFY/deadline"
     mkdir -p "$RUN_VERIFY/checks" 2>/dev/null || true
@@ -2897,6 +2932,10 @@ _run_checks_start() {  # head
     hook_dir=$(cd -- "$_cs_hook_dir" 2>/dev/null && pwd -P) || hook_dir=""
     _run_stays "$QDIR/wake"
     if [ -n "$hook_dir" ] && [ -f "$hook_dir/unattended-check.sh" ] && cs_mkdir_inside "$QDIR/wake"; then
+        # The refs the check run is held to, read before it starts
+        # (_run_refs_check)
+        cs_write_atomic "$RUN_CHECKS/refs-before" _run_refs_snapshot \
+            || _run_end parked "cs could not read the refs of the repository $SESSION_DIR belongs to before the Done when checks, so it could not tell whether a check moves one"
         _run_set verify/deadline "$(( $(date +%s) + total + grace ))"
         # The check run records its own process in verify/pid before it
         # runs an item, so a hook cut off right after the start leaves it
@@ -2911,6 +2950,237 @@ _run_checks_start() {  # head
     while IFS=$'\037' read -r n secs cmd; do
         [ -z "$n" ] || _run_check_write "$n" "$1" "" "could not start, as cs found no unattended-check.sh beside this hook or no wake folder" || true
     done < "$RUN_VERIFY/commands"
+}
+
+# The ref of the run's own branch, as run/branch records it, written at the
+# run's first start in the run folder, where the run's shell cannot write.
+# Fails when the file is missing or names no branch.
+_run_own_branch() {
+    local own=""
+    [ ! -f "$RUN_DIR/branch" ] || IFS= read -r own < "$RUN_DIR/branch" || true
+    case "$own" in refs/heads/?*) printf '%s' "$own" ;; *) return 1 ;; esac
+}
+
+# The git folder of the repository the session belongs to, as run/common
+# records it, written at the run's first start where the run's shell cannot
+# write: the refs the checks are held to are read there, not from the
+# repository the worktree's .git file names, which the run can rewrite.
+# Fails when the file is missing, names no folder, or leads through a link
+# at any level of its path (_run_common_check).
+_run_own_common() {
+    local common=""
+    [ ! -f "$RUN_DIR/common" ] || IFS= read -r common < "$RUN_DIR/common" || true
+    case "$common" in /?*) ;; *) return 1 ;; esac
+    [ -d "$common" ] && ! cs_folder_link_target "$common" > /dev/null && printf '%s' "$common"
+}
+
+# Run git in the run's worktree on the git folders its first start recorded
+# (cs_run_git_folders), never on the ones the worktree's .git file and the
+# commondir in its folder name, which the run's shell can rewrite: a
+# commondir pointed at a copy of the repository whose config names an
+# fsmonitor program would have git here run it outside the sandbox.
+# core.fsmonitor is turned off as well, as a base that sets
+# extensions.worktreeConfig has git read the run's own config.worktree. The
+# variables are set for the one call, so a program the hook starts later
+# never inherits them. Fails, running nothing, when cs cannot trust the
+# records.
+_run_git() {  # git arguments...
+    local folders
+    folders=$(cs_run_git_folders "$RUN_DIR") || return 1
+    GIT_DIR="${folders%%"$NL"*}" GIT_COMMON_DIR="${folders#*"$NL"}" GIT_WORK_TREE="$SESSION_DIR" \
+        git -c core.fsmonitor= -C "$SESSION_DIR" "$@"
+}
+
+# True when the repository's git folder <common> holds a commondir, which
+# has git read the refs and objects of the folder it names in its place. git
+# makes one only in a worktree's folder, and a Linux start lists only paths
+# that exist, so the run's shell can write one while the base has none.
+_run_common_redirected() {  # common
+    [ -e "$1/commondir" ] || [ -L "$1/commondir" ]
+}
+
+# Why the run parks when the repository's git folder <common> holds a
+# commondir (_run_common_redirected).
+_run_common_redirected_why() {  # common
+    printf "the repository's git folder %s holds commondir, which has git in the base checkout read the refs and objects of the folder it names in their place; remove it once you have checked what it names" "$1"
+}
+
+# Park the run at any Stop once a git folder its first start recorded,
+# run/gitdir or run/common, is missing, names no folder, or leads through a
+# link at any level of its path,
+# as one the run moved and linked back does, once the commondir in the
+# run's git folder names another folder than run/common, or once the
+# repository's git folder holds a commondir: the base checkout, the hook and
+# the check script would read folders the run chose from then on.
+_run_common_check() {
+    local record path where what common
+    for record in gitdir common; do
+        path=""
+        [ ! -f "$RUN_DIR/$record" ] || IFS= read -r path < "$RUN_DIR/$record" || true
+        case "$path" in /?*) ;; *) continue ;; esac
+        where=$(cs_folder_link_target "$path") || continue
+        what="the git folder of the run's worktree"
+        [ "$record" = gitdir ] || what="the git folder of the run's repository"
+        _run_end parked "$path, $what its first start recorded in $RUN_DIR/$record, now leads through a link to $where; put the folder back at $path"
+    done
+    common=$(_run_own_common) || _run_end_without_common
+    path=""
+    [ ! -f "$RUN_DIR/gitdir" ] || IFS= read -r path < "$RUN_DIR/gitdir" || true
+    case "$path" in
+        /?*) [ -d "$path" ] || path="" ;;
+        *) path="" ;;
+    esac
+    [ -n "$path" ] || _run_end parked "$RUN_DIR/gitdir, where the run's first start recorded the git folder of the run's worktree, is missing or names no folder, so cs cannot tell which git folders git in the worktree reads"
+    if where=$(cs_commondir_stray "$path" "$common"); then
+        _run_end parked "the commondir in $path, the git folder of the run's worktree, names $where, where the run's first start recorded $common in $RUN_DIR/common, and git in the worktree would read the refs there; point it back at $common"
+    fi
+    ! _run_common_redirected "$common" || _run_end parked "$(_run_common_redirected_why "$common")"
+}
+
+# Park a run whose run/common is missing or names no folder: without it cs
+# cannot tell which repository's refs the Done when checks are held to, nor
+# which git folders git in the run's worktree reads (cs_run_git_folders).
+_run_end_without_common() {
+    _run_end parked "$RUN_DIR/common, where the run's first start recorded the git folder of the repository $SESSION_DIR belongs to, is missing or names no folder, so cs cannot tell which repository's refs the Done when checks are held to"
+}
+
+# Park a run whose run/branch is missing or names no branch: without it cs
+# cannot tell the run's own branch from the refs its checks are held to.
+_run_end_without_branch() {
+    _run_end parked "$RUN_DIR/branch, where the run's first start recorded its branch, is missing or names no branch, so cs cannot tell which branch of the repository $SESSION_DIR belongs to is the run's own"
+}
+
+# The refs of the repository the session belongs to, each as
+# "<ref><tab><object>", then the base checkout's HEAD as "HEAD<tab><what it
+# holds>": what the Done when checks, which run outside the run's sandbox,
+# are held to (_run_refs_check), once _run_refs_compare leaves out the run's
+# own. unattended-check.sh writes the same lines when its last item ends.
+# Read in the git folder run/common records (_run_own_common). Fails when
+# run/common names none, git cannot list the refs, or HEAD cannot be read.
+_run_refs_snapshot() {
+    local common refs head=""
+    common=$(_run_own_common) || return 1
+    ! _run_common_redirected "$common" || return 1
+    refs=$(git --git-dir="$common" for-each-ref --format='%(refname)%09%(objectname)' 2>/dev/null) || return 1
+    IFS= read -r head < "$common/HEAD" || [ -n "$head" ] || return 1
+    [ -n "$head" ] || return 1
+    printf '%s\n' "$refs"
+    printf 'HEAD\t%s\n' "$head"
+}
+
+# Compare the refs the round on record read before its check run
+# (refs-before in its results, _run_checks_start) with the refs as its check
+# run left them: refs-after, which unattended-check.sh writes when its last
+# item ends, or, when the check run wrote none (a signal cut it short, it
+# was killed outright, or the round closes before it ended), the refs now,
+# read into refs-after once the item cs stopped is gone (_run_item_gone): an
+# item that does not die on the TERM may still move a ref, until the SIGKILL
+# its supervisor sends 10 seconds on. The
+# run's own branch, the ref run/branch records, and the worktree's own refs
+# (refs/worktree, refs/bisect, refs/rewritten) are left out of both. Each
+# ref that moved or went, the base checkout's HEAD included, is added to
+# run/refs-moved as a line of facts.md with the command that puts it back
+# (_run_refs_moved_lines), which cs does not run. Only a
+# move of the base checkout's HEAD, or of the branch it had out before the
+# checks, counts against the run, and RUN_REFS_MOVED names those: a sibling
+# session's branch, a fetch or a stash in the base moves its refs whatever
+# the checks did. A ref made since is no move, as the run's shell may make a
+# new branch. Returns 0 when nothing moved or the round has no refs-before
+# (it started no check run, or its refs were compared and retired), 1 when
+# HEAD or its branch moved, 3 when only other refs moved, 4 when run/branch
+# names no branch, 5 when run/common names no folder (_run_own_common), 6 when the item cs stopped still runs once the wait is over, 7 when that folder holds a commondir (_run_common_redirected), and 2 when cs could not read or compare the refs, with
+# RUN_REFS_MOVED naming what failed; refs-after without the HEAD line, as
+# the check run leaves it when git could not list the refs, is one cs could
+# not read.
+_run_refs_compare() {
+    local common own moved ref old new head="" branch=""
+    RUN_REFS_MOVED=""
+    [ -n "$RUN_CHECKS" ] && [ -f "$RUN_CHECKS/refs-before" ] || return 0
+    own=$(_run_own_branch) || return 4
+    common=$(_run_own_common) || return 5
+    ! _run_common_redirected "$common" || return 7
+    if [ ! -f "$RUN_CHECKS/refs-after" ] && ! _run_item_gone "$RUN_NONCE"; then
+        RUN_REFS_MOVED="the refs of the repository $SESSION_DIR belongs to once the check item it stopped ended, as it still ran $RUN_ITEM_GONE_SECS seconds on, so it cannot tell whether one moved while the Done when checks ran"
+        _run_refs_moved_add "- cs could not read $RUN_REFS_MOVED."
+        return 6
+    fi
+    if ! { [ -f "$RUN_CHECKS/refs-after" ] || cs_write_atomic "$RUN_CHECKS/refs-after" _run_refs_snapshot; } \
+        || ! awk -F'\t' '$1 == "HEAD" { found = 1 } END { exit !found }' "$RUN_CHECKS/refs-after" \
+        || ! moved=$(awk -F'\t' -v own="$own" '
+            $1 == "" || $1 == own || $1 ~ /^refs\/(worktree|bisect|rewritten)\// { next }
+            NR == FNR { now[$1] = $2; seen[$1] = 1; next }
+            !seen[$1] { print $1 "\t" $2 "\t"; next }
+            now[$1] != $2 { print $1 "\t" $2 "\t" now[$1] }' "$RUN_CHECKS/refs-after" "$RUN_CHECKS/refs-before"); then
+        RUN_REFS_MOVED="the refs of the repository $SESSION_DIR belongs to"
+        _run_refs_moved_add "- cs could not read $RUN_REFS_MOVED while the Done when checks ran, so it cannot say whether one moved."
+        return 2
+    fi
+    [ -n "$moved" ] || return 0
+    _run_refs_moved_add "$(_run_refs_moved_lines "$common" "$moved")"
+    head=$(awk -F'\t' '$1 == "HEAD" { print $2; exit }' "$RUN_CHECKS/refs-before")
+    case "$head" in 'ref: '*) branch="${head#ref: }" ;; esac
+    while IFS=$'\t' read -r ref old new; do
+        [ "$ref" = HEAD ] || { [ -n "$branch" ] && [ "$ref" = "$branch" ]; } || continue
+        RUN_REFS_MOVED="${RUN_REFS_MOVED:+$RUN_REFS_MOVED, }$ref"
+    done <<EOF
+$moved
+EOF
+    [ -n "$RUN_REFS_MOVED" ] || return 3
+    RUN_REFS_MOVED="$RUN_REFS_MOVED of the repository at $common"
+    return 1
+}
+
+# Add <lines> to run/refs-moved, each line once: the refs every round's
+# checks moved, for facts.md.
+_run_refs_moved_add() {  # lines
+    local kept=""
+    [ ! -f "$RUN_DIR/refs-moved" ] || kept=$(cat "$RUN_DIR/refs-moved" 2>/dev/null || true)
+    _run_set refs-moved "$(printf '%s\n%s\n' "$kept" "$1" | awk 'NF && !seen[$0]++')"
+}
+
+# The facts.md line of each ref <moved> holds, as _run_refs_compare reads
+# them, "<ref><tab><old><tab><new>", with the command that puts it back in
+# the repository whose common folder is <common>, each value of it quoted, as
+# a branch name may hold shell syntax.
+_run_refs_moved_lines() {  # common, moved
+    local ref old new
+    while IFS=$'\t' read -r ref old new; do
+        if [ "$ref" = HEAD ]; then
+            case "$old" in
+                'ref: '*) printf -- '- HEAD of the base checkout moved from %s to %s while the checks ran. To put it back: git --git-dir=%q symbolic-ref HEAD %q\n' "$old" "${new:-nothing}" "$1" "${old#ref: }" ;;
+                *) printf -- '- HEAD of the base checkout moved from %s to %s while the checks ran. To put it back: git --git-dir=%q update-ref --no-deref HEAD %q\n' "$old" "${new:-nothing}" "$1" "$old" ;;
+            esac
+        elif [ -n "$new" ]; then
+            printf -- '- %s moved from %s to %s while the checks ran. To put it back: git --git-dir=%q update-ref %q %q %q\n' "$ref" "$old" "$new" "$1" "$ref" "$old" "$new"
+        else
+            printf -- '- %s went from %s while the checks ran. To put it back: git --git-dir=%q update-ref %q %q\n' "$ref" "$old" "$1" "$ref" "$old"
+        fi
+    done <<EOF
+$2
+EOF
+}
+
+# Hold the round's check run to the refs (_run_refs_compare), once its checks
+# are over, and before a round's results are cleared for the next check run,
+# so a check that also moved HEAD, which starts a new round, is held too. A
+# move of the base checkout's HEAD or its branch parks the run; any other
+# move is listed in facts.md alone, and a run/branch that names no branch,
+# or a run/common that names no folder, parks the run, naming it. Then the round's refs are retired, so a ref that
+# moves while the run works on is no move of these checks.
+_run_refs_check() {
+    local rc=0
+    _run_refs_compare || rc=$?
+    case "$rc" in
+        1) _run_end parked "$RUN_REFS_MOVED, the base checkout's HEAD or its branch, moved while the Done when checks ran; cs left the refs as they are, and facts.md lists each ref that moved with the command that puts it back" ;;
+        2) _run_end parked "cs could not read $RUN_REFS_MOVED while the Done when checks ran, so it cannot tell whether one moved" ;;
+        4) _run_end_without_branch ;;
+        5) _run_end_without_common ;;
+        # Retired first, so the end does not wait for the item again
+        6) rm -f "$RUN_CHECKS/refs-before" "$RUN_CHECKS/refs-after"
+           _run_end parked "cs could not read $RUN_REFS_MOVED" ;;
+        7) _run_end parked "$(_run_common_redirected_why "$(_run_own_common)")" ;;
+    esac
+    [ -z "$RUN_CHECKS" ] || rm -f "$RUN_CHECKS/refs-before" "$RUN_CHECKS/refs-after"
 }
 
 # Start the deadline timer of the round on record, which writes the round's
@@ -3100,12 +3370,12 @@ _run_verifying() {
         [ -z "$asked" ] || _run_set verify/verifier-seen "$asked"
         _qbg_pause "the run verifies once none is"
     fi
-    head=$(git -C "$SESSION_DIR" rev-parse -q --verify HEAD 2>/dev/null || true)
+    head=$(_run_git rev-parse -q --verify HEAD 2>/dev/null || true)
     [ -n "$head" ] || _run_end parked "HEAD of $SESSION_DIR could not be read"
     # V3: a status that fails is no clean tree. Untracked files are asked
     # for by name: status.showUntrackedFiles set to no would leave them out,
     # and a check could pass on a file HEAD does not hold
-    status=$(git -C "$SESSION_DIR" status --porcelain --untracked-files=all -- . ':(exclude).cs' 2>/dev/null) \
+    status=$(_run_git status --porcelain --untracked-files=all -- . ':(exclude).cs' 2>/dev/null) \
         || _run_end parked "git status failed in $SESSION_DIR, so cs cannot tell whether the tree is clean"
     [ -z "$status" ] \
         || _run_verify_block "cs unattended run: the tree has changes outside .cs/ that no commit holds. Commit them first: the checks and the verifier read HEAD. Then end your turn."
@@ -3114,6 +3384,9 @@ _run_verifying() {
     # end it done
     [ -n "$(_run_done_items)" ] \
         || _run_end parked "$RUN_DIR/brief.md holds no Done when item cs can read, so nothing can verify the run"
+    # A round's checks are held to every ref but the run's own branch, which
+    # only run/branch names, whether the round has a command item or not
+    _run_own_branch > /dev/null || _run_end_without_branch
     # V4
     [ "$(cat "$RUN_VERIFY/sha" 2>/dev/null || true)" = "$head" ] || _run_round_start "$head"
     # V5
@@ -3161,6 +3434,8 @@ _run_verifying() {
             exit 0
         fi
     fi
+    # V6r: a check that moved a ref the run's shell may not write
+    _run_refs_check
     word=$(_run_verdict_at "$head") || word=""
     # V7, asked again once: a verifier no Stop saw running and no verdict is
     # a verifier that may never have been dispatched, as when the Stop that
@@ -3336,6 +3611,7 @@ if [ -n "$RUN_STATE" ] && [ "$HOOK_EVENT" = "Stop" ] && [ -n "$QDIR" ] && _mail_
     case "$RUN_STATE" in
         running|verifying)
             [ ! -s "$RUN_DIR/end" ] || _run_end_finish
+            _run_common_check
             _run_progress
             QSTATE=$(cat "$QSTATE_FILE" 2>/dev/null | tr -d '[:space:]' || true)
             if [ "$QSTATE" != armed ] || [ "$(_qlen "$QUEUE")" -le 0 ]; then

@@ -10,9 +10,17 @@
 #     brief.md       the frozen brief, the seed's brief verbatim
 #     settings.json  the guard's hook entries, the bypass consent, the switch
 #                    that turns a skill's inline shell commands off and the
-#                    sandbox block
+#                    sandbox block, whose filesystem.denyWrite, written at
+#                    each start, lists the base repository's ref storage the
+#                    run's shell must not write (_unattended_ref_denies)
 #     state          running, verifying, done or parked
 #     start-sha      HEAD when the run began
+#     branch         the ref of the run's branch, the one the run's shell
+#                    may write, recorded at the first start
+#     gitdir, common the git folder of the run's worktree and that of its
+#                    repository, recorded at the first start: a restart
+#                    builds the deny list from these, not from the worktree
+#                    (_unattended_check_git_folders)
 #     tools          a count of the run's tool calls, kept by the guard
 #     excluded       the programs Claude Code's settings let out of the
 #                    sandbox, which the guard denies; written at each start
@@ -481,6 +489,8 @@ _unattended_add_rails() {  # name
         || error "$1: the unattended run is $state, and its guard $HOOKS_DEPLOY_DIR/unattended-guard.sh is not executable, so claude would start without the run's rails. Restore it, or write parked into $run/state to end the run, then reopen."
     _unattended_refuse_managed_preferences "$1" "$state"
     _unattended_write_excluded "$1" "$state"
+    _unattended_check_git_folders "$1" "$state"
+    _unattended_write_ref_denies "$1" "$state"
     _unattended_refuse_project_settings "$1" "$state"
     _unattended_refuse_env_switches "$1" "$state"
     _unattended_refuse_bin_switches "$1" "$state"
@@ -663,11 +673,13 @@ _unattended_refuse_bin_switches() {  # name, state
 # disableAllHooks false outranks theirs (read from the 2.1.332 bundle). A
 # local file's permissions.additionalDirectories and Edit allow rules are
 # write roots of the sandbox unless git tracks the file, so either stops the
-# open, and the project file's do too (_unattended_weakening_key).
+# open, and the project file's do too (_unattended_weakening_key). The
+# repository's root is the folder above the git folder run/common records
+# (_unattended_check_git_folders), not one the worktree names.
 _unattended_refuse_project_settings() {  # name, state
-    local wt="$SESSIONS_ROOT/$1" common root file label key
-    if ! common=$(_git_path_abs "$wt" --git-common-dir) \
-        || ! root=$(cd -- "$common/.." 2>/dev/null && pwd -P); then
+    local wt="$SESSIONS_ROOT/$1" common="" root file label key
+    IFS= read -r common < "$(_unattended_run_dir "$1")/common" || true
+    if [ -z "$common" ] || ! root=$(cd -- "$common/.." 2>/dev/null && pwd -P); then
         error "$1: the unattended run is $2, and cs could not find the repository root of $wt, where Claude Code may keep the worktree's local settings, so cs cannot tell whether they turn off the bypassPermissions mode the run needs. Fix the checkout, then reopen."
     fi
     for file in "$wt/.claude/settings.json" "$wt/.claude/settings.local.json" "$root/.claude/settings.local.json"; do
@@ -853,6 +865,349 @@ _unattended_deny_joined_hosts() {  # name, state, joined
         | .sandbox.network.deniedDomains = $github
             + ([joined[].host | select(. as $h | any($brief[]; covers(.; $h)) | not)] | unique)' "$settings" \
         || error "$1: could not write $settings, the run's settings, with the hosts Claude Code's settings join to its sandbox. Fix it, then reopen."
+}
+
+# The characters of a Claude Code glob set, [..], that match each printable
+# ASCII character but / and each of <chars>, as ranges. Claude Code copies a
+# set into the Seatbelt regex as written, with . ^ $ + { } ( ) | and \
+# escaped (2.1.337 bundle), and a set has no negation, so the characters
+# left out are left out of its ranges. Seatbelt folds case before it
+# matches, a set's ranges included ([A-Z] matched a name in lower case, and
+# [0-np-~] matched neither o nor O), so a letter left out is left out in
+# both cases. A range never starts or ends at -, which Seatbelt reads
+# otherwise ([!--0-~] matched . and not z): a - the set keeps goes last,
+# where it stands for itself (measured with sandbox-exec, macOS 27).
+_unattended_glob_set_but() {  # chars
+    local all='!"#$%&'"'"'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\]^_`abcdefghijklmnopqrstuvwxyz{|}~'
+    local i c start="" end="" set="" dash=""
+    for ((i = 0; i <= ${#all}; i++)); do
+        c="${all:i:1}"
+        if [ -n "$c" ] && [ "$c" != / ]; then
+            case "$1" in
+                *"$c"*) ;;
+                *) [ -n "$start" ] || start="$c"
+                   end="$c"
+                   continue ;;
+            esac
+        fi
+        [ -n "$start" ] || continue
+        if [ "$start" = - ] && [ "$end" = - ]; then
+            dash=-
+        else
+            [ "$start" != - ] || { dash=-; start=.; }
+            [ "$end" != - ] || { dash=-; end=,; }
+            if [ "$start" = "$end" ]; then set="$set$start"; else set="$set$start-$end"; fi
+        fi
+        start=""
+    done
+    printf '%s%s' "$set" "$dash"
+}
+
+# The deny entries, relative to the base's common folder, that cover every
+# name in its folder <dir> (empty for the common folder itself, else ending
+# in /) but each of <names> and what lies below them, for macOS, where the
+# sandbox has no rule for "every name but these": at each point where a
+# name parts from the names kept, a glob of the characters that part there
+# (_unattended_glob_set_but), and each shorter start of a kept name by name
+# (refs/h, refs/he, refs/hea and refs/head for heads). Together they cover
+# a name that parts from each kept one at a printable ASCII character; one
+# that parts at a character outside ASCII stays writable, as a set reaching
+# past ASCII matched nothing in Seatbelt (measured with sandbox-exec, macOS
+# 27), and so does one that parts at a space. git reads neither.
+_unattended_all_but() {  # dir, names...
+    local dir="$1"
+    shift
+    _unattended_all_but_from "$dir" "" "$@"
+}
+
+# _unattended_all_but for the names among <names>, each starting with
+# <prefix>, past <prefix>.
+_unattended_all_but_from() {  # dir, prefix, names...
+    local dir="$1" prefix="$2" name next chars="" kept="" i c
+    local -a longer
+    shift 2
+    for name in "$@"; do
+        if [ "$name" = "$prefix" ]; then
+            kept=1
+            continue
+        fi
+        next="${name:${#prefix}:1}"
+        case "$chars" in *"$next"*) ;; *) chars="$chars$next" ;; esac
+    done
+    [ -n "$kept" ] || [ -z "$prefix" ] || printf '%s\n' "$dir$prefix"
+    printf '%s[%s]*\n' "$dir$prefix" "$(_unattended_glob_set_but "$chars")"
+    for ((i = 0; i < ${#chars}; i++)); do
+        c="${chars:i:1}"
+        longer=()
+        for name in "$@"; do
+            case "$name" in "$prefix$c"*) longer+=("$name") ;; esac
+        done
+        _unattended_all_but_from "$dir" "$prefix$c" "${longer[@]}"
+    done
+}
+
+# Each name in the folder <dir> of the common folder <common> (empty for the
+# common folder itself, else ending in /) that exists, a name starting with
+# a dot included, but each of <names>, as a path relative to <common>, one
+# per line: away from macOS, where Claude Code skips a glob, the names
+# _unattended_all_but covers there.
+_unattended_existing_but() {  # common, dir, names...
+    local common="$1" dir="$2" path name keep
+    shift 2
+    for path in "$common/$dir"* "$common/$dir".[!.]* "$common/$dir"..?*; do
+        [ -e "$path" ] || [ -L "$path" ] || continue
+        name="${path##*/}"
+        for keep in "$@"; do
+            [ "$name" != "$keep" ] || continue 2
+        done
+        printf '%s%s\n' "$dir" "$name"
+    done
+}
+
+# The paths of the base repository's git folder the run's shell must not
+# write, one per line, for the repository whose git folder is <common>, the
+# run's worktree having its own at <own git folder> and its branch at <own
+# ref> (refs/heads/...), each as the run's first start recorded it. A commit
+# in a linked worktree writes the base's .git, so Claude Code makes that
+# folder a write root of the run's sandbox and write-protects only its
+# hooks, its config and the other worktrees' folders there (read from the
+# 2.1.337 bundle); a git command, a script or a plain write could otherwise
+# move main or have git in the base run code. So every entry of the folder
+# the run does not need is denied, as the spec's table lists them entry by
+# entry from git's own layout (docs/superpowers/specs/
+# 2026-11-25-unattended-runs-design.md, "The base's git folder, entry by
+# entry"): every top-level name but objects/, refs/, logs/, worktrees/ and
+# packed-refs.lock (the base checkout's HEAD, index and pseudo-refs, among
+# them MERGE_HEAD, which the base's next commit takes as a parent; its
+# sequencer and rebase state; rr-cache/, whose resolutions git rerere
+# applies to the base's next merge, a merge in the run then recording none
+# and git printing an error saying so; info/, whose grafts rewrite history
+# as refs/replace does; config, config.worktree, commondir and hooks, which
+# git outside the sandbox runs code from; packed-refs; and modules/, the
+# git folders of the base's submodules, as the run's own submodules live
+# under its own folder), and in a base that is shallow at the start shallow
+# and its lock stay writable too: a deepening fetch (--deepen, --unshallow),
+# prune and repack in its worktree rewrite them (measured with sandbox-exec); in logs/ every
+# name but refs/; under refs/ and logs/refs/ every namespace but heads; each
+# branch but <own ref>, at the first part of its name where it parts from
+# <own ref> (refs/heads/feature for feature/x and every name below it), with
+# its reflog and, for a branch named whole, its lock; objects/info/ and the
+# multi-pack index, which git trusts when it reads them; and the folder of
+# each other worktree under worktrees/ that exists at the start (its
+# commondir and pseudo-refs steer git there; a worktree made later stays
+# writable until the next start lists it, as the worktree Claude Code makes
+# for a subagent started with isolation "worktree" commits there from the
+# run's sandbox). Each lock denied makes git fail there, naming the ref, and
+# leaves no lock behind (measured with git 2.54 in Claude Code 2.1.337's
+# sandbox). packed-refs.lock stays writable: git takes it for every ref
+# update, the run's own commits included, and a rebase it is refused stops
+# halfway. lfs/ stays writable: git-lfs writes the object of an LFS-tracked
+# file and its temporary files there as the run adds one. A name that is not
+# a ref yet stays writable: Claude Code makes
+# the branch of a subagent started with isolation "worktree", which commits
+# there from the run's sandbox. The run's worktree keeps its own pseudo-refs
+# and refs/worktree, refs/bisect and refs/rewritten in its own folder under
+# worktrees/, which stays writable. On macOS a path that does not exist yet
+# is denied too, as Seatbelt refuses its creation, and a folder's other
+# names are denied as globs (_unattended_all_but); anywhere else only a path
+# that exists is listed: Claude Code's Linux sandbox blocks a missing path
+# by mounting a placeholder there (2.1.337 bundle), which could leave an
+# empty lock or ref file in the base that git would then trip on, so on
+# Linux a branch that only packed-refs holds, a namespace no ref has made
+# yet, and each name the list denies while git has not made it stay
+# writable; Claude Code skips a glob there, so each name that exists is
+# listed by name (_unattended_existing_but). Fails, printing nothing, when
+# git cannot list the refs; with status 3 when the common folder's path
+# holds [, ], * or ?, as Claude Code reads a denyWrite entry holding one as
+# a pattern (and skips it on Linux), and its settings take each entry as a
+# string, with no form that marks one literal; with status 4, printing it,
+# when an entry cs would list by name holds one of them (a worktree's
+# folder, a branch holding ], on Linux any name of the folder); with status
+# 2 when the repository keeps its refs in reftable, whose files hold every
+# ref at once, so no list of paths could leave the run's branch writable:
+# git names the format (rev-parse --show-ref-format, git 2.45 on); an older
+# git, which echoes the option back, reads extensions.refStorage; and with
+# status 5 when sort fails on the list.
+_unattended_ref_denies() {  # common, own git folder, own ref
+    local common="$1" own="$2" refs list literal path format everywhere=""
+    local -a keep=(objects refs logs worktrees packed-refs.lock lfs)
+    case "$common" in *'['*|*']'*|*'*'*|*'?'*) return 3 ;; esac
+    format=$(git --git-dir="$common" rev-parse --show-ref-format 2>/dev/null) || format=""
+    case "$format" in
+        files|reftable) ;;
+        *) format=$(git --git-dir="$common" config --get extensions.refStorage 2>/dev/null) || format=files ;;
+    esac
+    [ "$format" = files ] || return 2
+    refs=$(git --git-dir="$common" for-each-ref --format='%(refname)' 2>/dev/null) || return 1
+    [ "$(uname -s)" != Darwin ] || everywhere=1
+    [ ! -e "$common/shallow" ] && [ ! -L "$common/shallow" ] || keep+=(shallow shallow.lock)
+    list="$(_unattended_ref_deny_paths "$refs" "$3")
+objects/info
+objects/pack/multi-pack-index
+objects/pack/multi-pack-index.d"
+    for path in "$common"/worktrees/*; do
+        [ -e "$path" ] || [ -L "$path" ] || continue
+        [ "$path" != "$own" ] || continue
+        list="$list
+worktrees/${path##*/}"
+    done
+    [ -n "$everywhere" ] || list="$list
+$(_unattended_existing_but "$common" "" "${keep[@]}")
+$(_unattended_existing_but "$common" logs/ refs)
+$(_unattended_existing_but "$common" refs/ heads)
+$(_unattended_existing_but "$common" logs/refs/ heads)"
+    list=$(printf '%s\n' "$list" | LC_ALL=C sort -u) || return 5
+    literal=$(while IFS= read -r path; do
+        [ -n "$path" ] || continue
+        [ -z "$everywhere" ] && [ ! -e "$common/$path" ] && [ ! -L "$common/$path" ] && continue
+        printf '%s\n' "$path"
+    done <<EOF
+$list
+EOF
+)
+    case "$literal" in
+        *'['*|*']'*|*'*'*|*'?'*)
+            while IFS= read -r path; do
+                case "$path" in
+                    *'['*|*']'*|*'*'*|*'?'*) printf '%s/%s\n' "$common" "$path"; return 4 ;;
+                esac
+            done <<EOF
+$literal
+EOF
+            ;;
+    esac
+    [ -z "$everywhere" ] || literal="$literal
+$(_unattended_all_but "" "${keep[@]}")
+$(_unattended_all_but logs/ refs)
+$(_unattended_all_but refs/ heads)
+$(_unattended_all_but logs/refs/ heads)"
+    list=$(printf '%s\n' "$literal" | LC_ALL=C sort -u) || return 5
+    while IFS= read -r path; do
+        [ -z "$path" ] || printf '%s/%s\n' "$common" "$path"
+    done <<EOF
+$list
+EOF
+}
+
+# The paths, relative to the common folder, of the branches among <refs>
+# that _unattended_ref_denies denies when the run's branch is <own ref>:
+# each branch but it, at the first part of its name where it parts from
+# <own ref>, with its reflog and, for a branch named whole, its lock;
+# unsorted, a path given as often as a branch leads to it. The other refs
+# lie in namespaces the list denies whole.
+_unattended_ref_deny_paths() {  # refs, own ref
+    local ref rest own_rest part own_part prefix
+    while IFS= read -r ref; do
+        case "$ref" in
+            refs/heads/*)
+                [ "$ref" != "$2" ] || continue
+                rest="${ref#refs/heads/}"
+                own_rest="${2#refs/heads/}"
+                prefix=refs/heads
+                while :; do
+                    part="${rest%%/*}"
+                    own_part="${own_rest%%/*}"
+                    prefix="$prefix/$part"
+                    [ "$part" = "$own_part" ] && [ "$rest" != "$part" ] && [ "$own_rest" != "$own_part" ] || break
+                    rest="${rest#*/}"
+                    own_rest="${own_rest#*/}"
+                done
+                printf '%s\n%s\n' "$prefix" "logs/$prefix"
+                [ "$rest" != "$part" ] || printf '%s\n' "$prefix.lock" ;;
+        esac
+    done <<EOF
+$1
+EOF
+}
+
+# Stop the open of session <name>'s run, whose state is <state>, unless the
+# git folders its first start recorded are there and are the ones its
+# worktree still names: run/gitdir, the worktree's own folder under the
+# repository's worktrees/, and run/common, the repository's. The run's shell
+# can rewrite the worktree's .git file and the commondir in its folder, and
+# a deny list built from what they name would leave the folder they name
+# writable (another worktree's) or deny the paths of another repository. So
+# each reader at the start, the deny list's and the project settings', takes
+# the records, and a worktree that names other folders stops the open.
+_unattended_check_git_folders() {  # name, state
+    local run wt record what label flag path now
+    run=$(_unattended_run_dir "$1")
+    wt="$SESSIONS_ROOT/$1"
+    for record in gitdir common; do
+        path=""
+        [ ! -f "$run/$record" ] || IFS= read -r path < "$run/$record" || true
+        what="the git folder of the run's worktree"
+        [ "$record" = gitdir ] || what="the git folder of the run's repository"
+        case "$path" in
+            /?*) ;;
+            *) error "$1: the unattended run is $2, and $run/$record, where its first start recorded $what, is missing or empty, so cs cannot tell which folders of the repository the run's shell may write. Write the folder's path there, then reopen." ;;
+        esac
+    done
+    # A record leads through a link when the run has moved a folder and
+    # linked it back, as worktrees/<run> linked to a sibling's folder, which
+    # would take the sibling off the list: each level must be the folder the
+    # first start recorded.
+    for record in gitdir common; do
+        IFS= read -r path < "$run/$record" || true
+        what="the git folder of the run's worktree"
+        [ "$record" = gitdir ] || what="the git folder of the run's repository"
+        now=$(cs_folder_link_target "$path") || continue
+        error "$1: the unattended run is $2, and $path, $what its first start recorded in $run/$record, now leads through a link to $now, so cs cannot tell which folders of the repository the run's shell may write. Put the folder back at $path, then reopen."
+    done
+    for record in gitdir common; do
+        IFS= read -r path < "$run/$record" || true
+        if [ "$record" = gitdir ]; then
+            label="git folder" flag=--absolute-git-dir
+        else
+            label="repository's git folder" flag=--git-common-dir
+        fi
+        now=$(git -C "$wt" rev-parse --path-format=absolute "$flag" 2>/dev/null) || now=""
+        [ -z "$now" ] || [ ! "$now" -ef "$path" ] || continue
+        [ -n "$now" ] || now="no folder git can read"
+        error "$1: the unattended run is $2, and its worktree $wt names $now as its $label, where the run's first start recorded $path in $run/$record, so cs cannot tell which folders of the repository the run's shell may write. Point the worktree back at $path, then reopen."
+    done
+    # A commondir in the common folder has git read another folder's refs
+    # and objects in its place; git makes one only in a worktree's folder.
+    # A Linux start lists only paths that exist, so the run's shell can
+    # write one while the base has none.
+    [ ! -e "$path/commondir" ] && [ ! -L "$path/commondir" ] \
+        || error "$1: the unattended run is $2, and the repository's git folder $path holds commondir, which has git in the base checkout read the refs and objects of the folder it names in their place, so cs cannot tell which folders of the repository the run's shell may write. Remove $path/commondir once you have checked what it names, then reopen."
+}
+
+# Write into run/settings.json's sandbox.filesystem.denyWrite the base
+# repository's ref storage the run of session <name>, whose state is
+# <state>, must not write (_unattended_ref_denies), read at each start, so a
+# branch made since the last one is denied too. The run's own branch is the
+# one run/branch records, written at the run's first start, in the run folder
+# the run's shell cannot write: task_branch in the worktree's state is the
+# run's to change. jq reads the list from its input, as a list of thousands
+# of refs is past the size the system takes for one argument.
+_unattended_write_ref_denies() {  # name, state
+    local run settings dir branch="" common gitdir denies rc=0
+    run=$(_unattended_run_dir "$1")
+    settings="$run/settings.json"
+    dir="$SESSIONS_ROOT/$1"
+    [ ! -f "$run/branch" ] || IFS= read -r branch < "$run/branch" || true
+    case "$branch" in
+        refs/heads/?*) ;;
+        *) error "$1: the unattended run is $2, and $run/branch, where its first start recorded the run's branch, is missing or empty, so cs cannot tell which branch the run's shell may write. Write the branch's ref there (refs/heads/cs/${1#*@}, unless the worktree was made on another branch), then reopen." ;;
+    esac
+    IFS= read -r common < "$run/common" || true
+    IFS= read -r gitdir < "$run/gitdir" || true
+    denies=$(_unattended_ref_denies "$common" "$gitdir" "$branch") || rc=$?
+    [ "$rc" != 2 ] \
+        || error "$1: the unattended run is $2, and the repository $dir belongs to keeps its refs in reftable, which has no ref files the run's sandbox could deny, so cs cannot keep the run's shell off every ref but ${branch#refs/heads/}. Run it from a base whose refs are files, then reopen."
+    [ "$rc" != 3 ] \
+        || error "$1: the unattended run is $2, and the git folder of the repository $dir belongs to lies at a path holding [, ], * or ?, which Claude Code reads in a sandbox path as a pattern, so cs cannot keep the run's shell off every ref but ${branch#refs/heads/}. Move the repository to a path without them, then reopen."
+    [ "$rc" != 4 ] \
+        || error "$1: the unattended run is $2, and the run's deny list for the repository $dir belongs to would name $denies, a path holding [, ], * or ?, which Claude Code reads in a sandbox path as a pattern, so cs cannot keep the run's shell off every ref but ${branch#refs/heads/}. Rename or remove it, then reopen."
+    [ "$rc" != 5 ] \
+        || error "$1: the unattended run is $2, and cs could not sort the deny list it builds for the repository $dir belongs to, so it cannot keep the run's shell off every ref but ${branch#refs/heads/}. Check that sort runs, then reopen."
+    [ "$rc" = 0 ] && [ -n "$denies" ] \
+        || error "$1: the unattended run is $2, and cs could not read the refs of the repository $dir belongs to, so it cannot keep the run's shell off every ref but ${branch#refs/heads/}. Fix the repository, then reopen."
+    printf '%s\n' "$denies" | cs_write_atomic "$settings" jq --rawfile denies /dev/stdin \
+        '.sandbox.filesystem.denyWrite = ($denies | split("\n") | map(select(length > 0)))' "$settings" \
+        || error "$1: could not write $settings, the run's settings, with the refs its shell must not write. Fix it, then reopen."
 }
 
 # The first key of Claude Code's settings file <file>, of the managed tier,
@@ -1570,10 +1925,12 @@ EOF
 # Write the run's files for session <name> from the claimed seed, all but
 # state, which the launch writes once the run's items are queued: run/brief.md
 # (the seed's brief from the line after <mark>), run/settings.json, start-sha
-# (HEAD now) and the notes folder in <files_dir>. Each write replaces what an
+# (HEAD now), branch (the ref of the branch the worktree has out now), gitdir
+# and common (the worktree's git folder and its repository's) and the notes
+# folder in <files_dir>. Each write replaces what an
 # earlier open of the same seed left before it failed, so a retry converges.
 _unattended_write_run() {  # name, session_dir, claim, mark, files_dir
-    local run sha
+    local run sha branch gitdir common
     run=$(_unattended_run_dir "$1")
     mkdir -p "$run" \
         || error "could not make the run folder $run (seed kept; re-open the session to retry)"
@@ -1585,6 +1942,27 @@ _unattended_write_run() {  # name, session_dir, claim, mark, files_dir
         || error "could not read HEAD in $2 for the run's start-sha (seed kept; re-open the session to retry)"
     cs_write_atomic "$run/start-sha" printf '%s\n' "$sha" \
         || error "could not write the run's start-sha to $run/start-sha (seed kept; re-open the session to retry)"
+    # The run's branch, the one ref of the base its shell may write
+    # (_unattended_write_ref_denies), read from the worktree before the run
+    # has touched it and kept where the run cannot change it
+    branch=$(git -C "$2" symbolic-ref -q HEAD 2>/dev/null) \
+        || error "could not read the branch $2 has out for the run's branch record (seed kept; re-open the session to retry)"
+    cs_write_atomic "$run/branch" printf '%s\n' "$branch" \
+        || error "could not write the run's branch to $run/branch (seed kept; re-open the session to retry)"
+    # The git folders a restart builds the run's deny list under
+    # (_unattended_check_git_folders), resolved from the worktree cs has
+    # just made, kept where the run cannot change them: the worktree's .git
+    # file and the commondir in its folder are the run's to rewrite
+    gitdir=$(git -C "$2" rev-parse --absolute-git-dir 2>/dev/null) \
+        && gitdir=$(cd -P -- "$gitdir" 2>/dev/null && pwd -P) \
+        || error "could not read the git folder of $2 for the run's git folder record (seed kept; re-open the session to retry)"
+    common=$(git -C "$2" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) \
+        && common=$(cd -P -- "$common" 2>/dev/null && pwd -P) \
+        || error "could not read the repository's git folder of $2 for the run's git folder record (seed kept; re-open the session to retry)"
+    cs_write_atomic "$run/gitdir" printf '%s\n' "$gitdir" \
+        || error "could not write the run's git folder to $run/gitdir (seed kept; re-open the session to retry)"
+    cs_write_atomic "$run/common" printf '%s\n' "$common" \
+        || error "could not write the repository's git folder to $run/common (seed kept; re-open the session to retry)"
     cs_mkdir_inside "$5/unattended/notes" \
         || error "could not make the run's notes folder $5/unattended/notes (seed kept; re-open the session to retry)"
 }

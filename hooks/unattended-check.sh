@@ -41,6 +41,31 @@ wake() {
         && [ "$(cd -P -- "${WAKE%/*}" 2> /dev/null && pwd -P)" = "$WAKE_DIR" ] || return 0
     : > "$WAKE"
 }
+# The refs as the check run leaves them, written to <results dir>/refs-after
+# once the last item has ended, before the wake, in the lines stop-blocks.sh
+# reads before the run (_run_refs_snapshot): each ref as
+# "<ref><tab><object>", then the base checkout's HEAD as "HEAD<tab><what it
+# holds>". The hook holds the checks to the refs as they stood when the last
+# item ended, so a ref that moves later, while the verifier runs, is no move
+# of the checks. When git cannot list them the file is written empty, which
+# the hook reads as refs it could not read. A run cut short, by a signal or
+# killed outright, writes none, as its item may still be moving a ref: the
+# hook reads the refs itself at the compare. Read in the git folder the run's
+# run/common records, the folder above <verify dir>, not in the one the
+# worktree's .git file names, which the run can rewrite; written empty when
+# that folder holds a commondir, as git would read another folder's refs, or
+# when its path leads through a link at any level, as a folder the run moved
+# and linked back would have git read the folder the run chose.
+refs_after() {
+    local common="" refs head=""
+    { IFS= read -r common < "$VERIFY/../common" && [ -d "$common" ] \
+        && [ "$(cd -P "$common" 2> /dev/null && pwd -P)" = "$common" ] \
+        && [ ! -e "$common/commondir" ] && [ ! -L "$common/commondir" ] \
+        && refs=$(GIT_COMMON_DIR="$common" git --git-dir="$common" for-each-ref --format='%(refname)%09%(objectname)' 2> /dev/null) \
+        && { IFS= read -r head < "$common/HEAD" || [ -n "$head" ]; } && [ -n "$head" ] \
+        && printf '%s\nHEAD\t%s\n' "$refs" "$head"; } > "$RESULTS/refs-after.tmp" 2> /dev/null
+    mv "$RESULTS/refs-after.tmp" "$RESULTS/refs-after"
+}
 trap 'wake 2>/dev/null' EXIT
 trap '[ -z "$CHILD" ] || kill -TERM "$CHILD" 2>/dev/null; exit 143' TERM
 trap '[ -z "$CHILD" ] || kill -TERM "$CHILD" 2>/dev/null; exit 130' INT
@@ -120,3 +145,4 @@ while IFS=$'\037' read -r n secs cmd; do
     printf '%s\n%s\n%s\n' "$SHA" "$rc" "$why" > "$RESULTS/$n.tmp" \
         && mv "$RESULTS/$n.tmp" "$RESULTS/$n"
 done < "$VERIFY/commands"
+refs_after 2>/dev/null
