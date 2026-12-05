@@ -50,11 +50,13 @@ wake() {
 # of the checks. When git cannot list them the file is written empty, which
 # the hook reads as refs it could not read. A run cut short, by a signal or
 # killed outright, writes none, as its item may still be moving a ref: the
-# hook reads the refs itself at the compare.
+# hook reads the refs itself at the compare. Read in the git folder the run's
+# run/common records, the folder above <verify dir>, not in the one the
+# worktree's .git file names, which the run can rewrite.
 refs_after() {
-    local common refs head=""
-    { common=$(git rev-parse --path-format=absolute --git-common-dir 2> /dev/null) \
-        && refs=$(git for-each-ref --format='%(refname)%09%(objectname)' 2> /dev/null) \
+    local common="" refs head=""
+    { IFS= read -r common < "$VERIFY/../common" && [ -d "$common" ] \
+        && refs=$(git --git-dir="$common" for-each-ref --format='%(refname)%09%(objectname)' 2> /dev/null) \
         && { IFS= read -r head < "$common/HEAD" || [ -n "$head" ]; } && [ -n "$head" ] \
         && printf '%s\nHEAD\t%s\n' "$refs" "$head"; } > "$RESULTS/refs-after.tmp" 2> /dev/null
     mv "$RESULTS/refs-after.tmp" "$RESULTS/refs-after"

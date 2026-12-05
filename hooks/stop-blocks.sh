@@ -2934,6 +2934,17 @@ _run_own_branch() {
     case "$own" in refs/heads/?*) printf '%s' "$own" ;; *) return 1 ;; esac
 }
 
+# The git folder of the repository the session belongs to, as run/common
+# records it, written at the run's first start where the run's shell cannot
+# write: the refs the checks are held to are read there, not from the
+# repository the worktree's .git file names, which the run can rewrite.
+# Fails when the file is missing or names no folder.
+_run_own_common() {
+    local common=""
+    [ ! -f "$RUN_DIR/common" ] || IFS= read -r common < "$RUN_DIR/common" || true
+    case "$common" in /?*) [ -d "$common" ] && printf '%s' "$common" ;; *) return 1 ;; esac
+}
+
 # Park a run whose run/branch is missing or names no branch: without it cs
 # cannot tell the run's own branch from the refs its checks are held to.
 _run_end_without_branch() {
@@ -2945,12 +2956,12 @@ _run_end_without_branch() {
 # holds>": what the Done when checks, which run outside the run's sandbox,
 # are held to (_run_refs_check), once _run_refs_compare leaves out the run's
 # own. unattended-check.sh writes the same lines when its last item ends.
-# Fails when git cannot name the common folder or list the refs, or HEAD
-# cannot be read.
+# Read in the git folder run/common records (_run_own_common). Fails when
+# run/common names none, git cannot list the refs, or HEAD cannot be read.
 _run_refs_snapshot() {
     local common refs head=""
-    common=$(git -C "$SESSION_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
-    refs=$(git -C "$SESSION_DIR" for-each-ref --format='%(refname)%09%(objectname)' 2>/dev/null) || return 1
+    common=$(_run_own_common) || return 1
+    refs=$(git --git-dir="$common" for-each-ref --format='%(refname)%09%(objectname)' 2>/dev/null) || return 1
     IFS= read -r head < "$common/HEAD" || [ -n "$head" ] || return 1
     [ -n "$head" ] || return 1
     printf '%s\n' "$refs"
@@ -2975,7 +2986,7 @@ _run_refs_snapshot() {
 # new branch. Returns 0 when nothing moved or the round has no refs-before
 # (it started no check run, or its refs were compared and retired), 1 when
 # HEAD or its branch moved, 3 when only other refs moved, 4 when run/branch
-# names no branch, and 2 when cs could not read or compare the refs, with
+# names no branch, 5 when run/common names no folder (_run_own_common), and 2 when cs could not read or compare the refs, with
 # RUN_REFS_MOVED naming what failed; refs-after without the HEAD line, as
 # the check run leaves it when git could not list the refs, is one cs could
 # not read.
@@ -2984,9 +2995,8 @@ _run_refs_compare() {
     RUN_REFS_MOVED=""
     [ -n "$RUN_CHECKS" ] && [ -f "$RUN_CHECKS/refs-before" ] || return 0
     own=$(_run_own_branch) || return 4
-    if ! common=$(git -C "$SESSION_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) \
-        || ! common=$(cd -P -- "$common" 2>/dev/null && pwd -P) \
-        || ! { [ -f "$RUN_CHECKS/refs-after" ] || cs_write_atomic "$RUN_CHECKS/refs-after" _run_refs_snapshot; } \
+    common=$(_run_own_common) || return 5
+    if ! { [ -f "$RUN_CHECKS/refs-after" ] || cs_write_atomic "$RUN_CHECKS/refs-after" _run_refs_snapshot; } \
         || ! awk -F'\t' '$1 == "HEAD" { found = 1 } END { exit !found }' "$RUN_CHECKS/refs-after" \
         || ! moved=$(awk -F'\t' -v own="$own" '
             $1 == "" || $1 == own || $1 ~ /^refs\/(worktree|bisect|rewritten)\// { next }
@@ -3046,8 +3056,8 @@ EOF
 # are over, and before a round's results are cleared for the next check run,
 # so a check that also moved HEAD, which starts a new round, is held too. A
 # move of the base checkout's HEAD or its branch parks the run; any other
-# move is listed in facts.md alone, and a run/branch that names no branch
-# parks the run, naming it. Then the round's refs are retired, so a ref that
+# move is listed in facts.md alone, and a run/branch that names no branch,
+# or a run/common that names no folder, parks the run, naming it. Then the round's refs are retired, so a ref that
 # moves while the run works on is no move of these checks.
 _run_refs_check() {
     local rc=0
@@ -3056,6 +3066,7 @@ _run_refs_check() {
         1) _run_end parked "$RUN_REFS_MOVED, the base checkout's HEAD or its branch, moved while the Done when checks ran; cs left the refs as they are, and facts.md lists each ref that moved with the command that puts it back" ;;
         2) _run_end parked "cs could not read $RUN_REFS_MOVED while the Done when checks ran, so it cannot tell whether one moved" ;;
         4) _run_end_without_branch ;;
+        5) _run_end parked "$RUN_DIR/common, where the run's first start recorded the git folder of the repository $SESSION_DIR belongs to, is missing or names no folder, so cs cannot tell which repository's refs the Done when checks are held to" ;;
     esac
     [ -z "$RUN_CHECKS" ] || rm -f "$RUN_CHECKS/refs-before" "$RUN_CHECKS/refs-after"
 }
