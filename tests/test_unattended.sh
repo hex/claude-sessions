@@ -1120,6 +1120,29 @@ test_launch_denies_the_runs_shell_every_ref_but_its_own() {
         "$(jq -r '.sandbox.filesystem.denyWrite[]' "$(RUN)/settings.json")" "every ref of the base but cs/feat is denied" || return 1
 }
 
+# The run's branch is task_branch in the session's state when it names one,
+# as cs records it for a feature session whose branch is not cs/<task>: that
+# branch stays writable, and cs/feat, the branch the name would give, is
+# denied with the rest.
+test_launch_ref_denies_follow_the_sessions_task_branch() {
+    local out base common
+    _deploy_rail_files
+    _claude_records_its_args
+    out=$(_start_run) || { echo "  $out"; return 1; }
+    base="$CS_SESSIONS_ROOT/base"
+    git -C "$base" branch -m main
+    git -C "$base" branch topic
+    grep -qx 'task_branch: cs/feat' "$(WT)/.cs/local/state" || { echo "  fixture: the state names no task_branch cs/feat"; return 1; }
+    awk '/^task_branch:/ { print "task_branch: topic"; next } { print }' "$(WT)/.cs/local/state" > "$TEST_TMPDIR/state" && mv "$TEST_TMPDIR/state" "$(WT)/.cs/local/state"
+    "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 || { echo "  the reopen failed"; return 1; }
+    common=$(cd -P "$base/.git" && pwd -P)
+    assert_eq "$(printf "$common/%s\n" HEAD HEAD.lock index index.lock logs/HEAD logs/refs/heads/cs logs/refs/heads/main \
+            logs/refs/notes logs/refs/remotes logs/refs/replace logs/refs/stash logs/refs/tags \
+            packed-refs refs/heads/cs refs/heads/main refs/heads/main.lock \
+            refs/notes refs/remotes refs/replace refs/stash refs/stash.lock refs/tags)" \
+        "$(jq -r '.sandbox.filesystem.denyWrite[]' "$(RUN)/settings.json")" "topic stays writable and cs/feat is denied" || return 1
+}
+
 # A start that cannot list the base's refs stops the open, naming the
 # repository, and leaves run/settings.json as the last start wrote it:
 # claude would otherwise start with its shell free to move main.
@@ -3421,6 +3444,7 @@ run_test test_launch_refuses_user_settings_that_widen_the_sandbox
 run_test test_launch_refuses_settings_that_grant_writes
 run_test test_launch_denies_the_hosts_claude_settings_join
 run_test test_launch_denies_the_runs_shell_every_ref_but_its_own
+run_test test_launch_ref_denies_follow_the_sessions_task_branch
 run_test test_launch_stops_when_it_cannot_read_the_base_refs
 run_test test_launch_denies_only_existing_ref_paths_away_from_macos
 run_test test_launch_compares_joined_hosts_as_claude_code_does
