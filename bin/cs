@@ -12534,45 +12534,51 @@ _unattended_deny_joined_hosts() {  # name, state, joined
 # holds, and a namespace no ref has made yet, stay writable. Fails, printing
 # nothing, when git cannot name the common folder or list the refs.
 _unattended_ref_denies() {  # dir, own ref
-    local common refs ref rest own_rest part own_part prefix list everywhere=""
+    local common refs list path everywhere=""
     common=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
     common=$(cd -P -- "$common" 2>/dev/null && pwd -P) || return 1
     refs=$(git -C "$1" for-each-ref --format='%(refname)' 2>/dev/null) || return 1
     [ "$(uname -s)" != Darwin ] || everywhere=1
-    list=$(
-        printf '%s\n' HEAD HEAD.lock index index.lock logs/HEAD packed-refs \
-            refs/tags logs/refs/tags refs/notes logs/refs/notes refs/replace logs/refs/replace \
-            refs/remotes logs/refs/remotes refs/stash refs/stash.lock logs/refs/stash
-        while IFS= read -r ref; do
-            case "$ref" in
-                ''|"$2"|refs/worktree/*|refs/bisect/*|refs/rewritten/*) continue ;;
-                refs/heads/*)
-                    rest="${ref#refs/heads/}"
-                    own_rest="${2#refs/heads/}"
-                    prefix=refs/heads
-                    while :; do
-                        part="${rest%%/*}"
-                        own_part="${own_rest%%/*}"
-                        prefix="$prefix/$part"
-                        [ "$part" = "$own_part" ] && [ "$rest" != "$part" ] && [ "$own_rest" != "$own_part" ] || break
-                        rest="${rest#*/}"
-                        own_rest="${own_rest#*/}"
-                    done
-                    printf '%s\n%s\n' "$prefix" "logs/$prefix"
-                    [ "$rest" != "$part" ] || printf '%s\n' "$prefix.lock" ;;
-                refs/*/*)
-                    rest="${ref#refs/}"
-                    printf '%s\n%s\n' "refs/${rest%%/*}" "logs/refs/${rest%%/*}" ;;
-                *) printf '%s\n%s\n%s\n' "$ref" "$ref.lock" "logs/$ref" ;;
-            esac
-        done <<EOF
-$refs
-EOF
-    ) || return 1
-    printf '%s\n' "$list" | LC_ALL=C sort -u | while IFS= read -r ref; do
-        [ -z "$everywhere" ] && [ ! -e "$common/$ref" ] && [ ! -L "$common/$ref" ] && continue
-        printf '%s/%s\n' "$common" "$ref"
+    list=$(_unattended_ref_deny_paths "$refs" "$2") || return 1
+    printf '%s\n' "$list" | LC_ALL=C sort -u | while IFS= read -r path; do
+        [ -z "$everywhere" ] && [ ! -e "$common/$path" ] && [ ! -L "$common/$path" ] && continue
+        printf '%s/%s\n' "$common" "$path"
     done
+}
+
+# The paths, relative to the common folder, that _unattended_ref_denies
+# denies for the refs <refs>, one per line, when the run's branch is <own
+# ref>; unsorted, a path given as often as a ref leads to it.
+_unattended_ref_deny_paths() {  # refs, own ref
+    local ref rest own_rest part own_part prefix
+    printf '%s\n' HEAD HEAD.lock index index.lock logs/HEAD packed-refs \
+        refs/tags logs/refs/tags refs/notes logs/refs/notes refs/replace logs/refs/replace \
+        refs/remotes logs/refs/remotes refs/stash refs/stash.lock logs/refs/stash
+    while IFS= read -r ref; do
+        case "$ref" in
+            ''|"$2"|refs/worktree/*|refs/bisect/*|refs/rewritten/*) continue ;;
+            refs/heads/*)
+                rest="${ref#refs/heads/}"
+                own_rest="${2#refs/heads/}"
+                prefix=refs/heads
+                while :; do
+                    part="${rest%%/*}"
+                    own_part="${own_rest%%/*}"
+                    prefix="$prefix/$part"
+                    [ "$part" = "$own_part" ] && [ "$rest" != "$part" ] && [ "$own_rest" != "$own_part" ] || break
+                    rest="${rest#*/}"
+                    own_rest="${own_rest#*/}"
+                done
+                printf '%s\n%s\n' "$prefix" "logs/$prefix"
+                [ "$rest" != "$part" ] || printf '%s\n' "$prefix.lock" ;;
+            refs/*/*)
+                rest="${ref#refs/}"
+                printf '%s\n%s\n' "refs/${rest%%/*}" "logs/refs/${rest%%/*}" ;;
+            *) printf '%s\n%s\n%s\n' "$ref" "$ref.lock" "logs/$ref" ;;
+        esac
+    done <<EOF
+$1
+EOF
 }
 
 # Write into run/settings.json's sandbox.filesystem.denyWrite the base
