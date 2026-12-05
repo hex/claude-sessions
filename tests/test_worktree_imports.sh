@@ -88,10 +88,11 @@ STUB
 # A root arrives whole: the link, the empty directory, both files of the
 # hard-link pair, every mode; the tool runs from the feature, and a write
 # there leaves the base's file as it was. Files outside the roots are still
-# copied one by one, and no file inside a root is. Run on the volume as it
-# is (a clone on APFS) and on one staged to copy.
-test_import_root_arrives_whole_and_private() {
-    local mode bin output status expected
+# copied one by one, and no file inside a root is. Checked for a base named
+# imp-<label>, created with <bin> first on PATH when one is given.
+_assert_root_arrives_whole() {  # label [bin]
+    local label="$1" bin="${2:-}" output status=0 expected
+    local base_dir="$CS_SESSIONS_ROOT/imp-$1" wt="$CS_SESSIONS_ROOT/imp-$1@task1"
     expected="dir . 755
 dir ./bin 755
 link ./bin/a-link -> ../data/a.bin
@@ -101,24 +102,48 @@ file ./data/a-hard.bin 644 $(printf 'payload\n' | cksum | awk '{print $1}')
 file ./data/a.bin 644 $(printf 'payload\n' | cksum | awk '{print $1}')
 file ./data/b.txt 640 $(printf 'notes\n' | cksum | awk '{print $1}')
 dir ./empty 755"
-    for mode in volume copy; do
-        local base_dir="$CS_SESSIONS_ROOT/imp-$mode" wt="$CS_SESSIONS_ROOT/imp-$mode@task1"
-        (umask 022 && _import_base "imp-$mode" ".env" "import/")
-        bin=""
-        [ "$mode" = volume ] || bin=$(_copy_volume_bin 900000) || { echo "  FAIL: could not stage the copy volume"; return 1; }
-        status=0
-        output=$(PATH="${bin:+$bin:}$PATH" "$CS_BIN" "imp-$mode@task1" < /dev/null 2>&1) || status=$?
-        assert_eq "0" "$status" "$mode: the feature is created: $output" || return 1
-        assert_eq "$expected" "$(_tree_listing "$base_dir/import")" "$mode: fixture: the base's import" || return 1
-        assert_eq "$expected" "$(_tree_listing "$wt/import")" "$mode: the feature's import matches it entry for entry" || return 1
-        assert_eq "tool ran" "$("$wt/import/bin/tool")" "$mode: the tool runs from the feature" || return 1
-        printf 'changed\n' > "$wt/import/data/b.txt"
-        assert_eq "notes" "$(cat "$base_dir/import/data/b.txt")" "$mode: a write in the feature leaves the base's file" || return 1
-        assert_eq "A=1" "$(cat "$wt/.env" 2>/dev/null)" "$mode: a file outside the roots is still copied" || return 1
-        assert_output_contains "$output" "Copied 1 ignored file that .worktreeinclude names" "$mode: the per-file count leaves the root out" || return 1
-        assert_output_not_contains "$output" "Not copied" "$mode: no file inside the root goes through the per-file copy" || return 1
-        assert_eq "" "$(git -C "$wt" status --porcelain)" "$mode: the feature starts with nothing changed or untracked" || return 1
+    (umask 022 && _import_base "imp-$label" ".env" "import/")
+    output=$(PATH="${bin:+$bin:}$PATH" "$CS_BIN" "imp-$label@task1" < /dev/null 2>&1) || status=$?
+    assert_eq "0" "$status" "$label: the feature is created: $output" || return 1
+    assert_eq "$expected" "$(_tree_listing "$base_dir/import")" "$label: fixture: the base's import" || return 1
+    assert_eq "$expected" "$(_tree_listing "$wt/import")" "$label: the feature's import matches it entry for entry" || return 1
+    assert_eq "tool ran" "$("$wt/import/bin/tool")" "$label: the tool runs from the feature" || return 1
+    printf 'changed\n' > "$wt/import/data/b.txt"
+    assert_eq "notes" "$(cat "$base_dir/import/data/b.txt")" "$label: a write in the feature leaves the base's file" || return 1
+    assert_eq "A=1" "$(cat "$wt/.env" 2>/dev/null)" "$label: a file outside the roots is still copied" || return 1
+    assert_output_contains "$output" "Copied 1 ignored file that .worktreeinclude names" "$label: the per-file count leaves the root out" || return 1
+    assert_output_not_contains "$output" "Not copied" "$label: no file inside the root goes through the per-file copy" || return 1
+    assert_eq "" "$(git -C "$wt" status --porcelain)" "$label: the feature starts with nothing changed or untracked" || return 1
+}
+
+# On the volume as it is (a clone on APFS) and on one staged to copy.
+test_import_root_arrives_whole_and_private() {
+    local bin
+    _assert_root_arrives_whole volume || return 1
+    bin=$(_copy_volume_bin 900000) || { echo "  FAIL: could not stage the copy volume"; return 1; }
+    _assert_root_arrives_whole copy "$bin" || return 1
+}
+
+# With GNU's cp first on PATH, as Homebrew's gnubin puts it on a Mac and as a
+# Linux host has it: cs copies with cp -a, cloning with --reflink=always
+# where the volume clones.
+test_import_root_arrives_whole_with_gnu_cp() {
+    local c gnu="" bin="$TEST_TMPDIR/gnu-cp"
+    for c in gcp /opt/homebrew/opt/coreutils/libexec/gnubin/cp /usr/local/opt/coreutils/libexec/gnubin/cp cp; do
+        c=$(command -v "$c" 2>/dev/null) || continue
+        if "$c" --version 2>/dev/null | grep -q 'GNU coreutils'; then
+            gnu="$c"
+            break
+        fi
     done
+    if [ -z "$gnu" ]; then
+        echo "    SKIP (no GNU cp on this machine)"
+        return 77
+    fi
+    mkdir -p "$bin"
+    printf '#!/bin/sh\nexec "%s" "$@"\n' "$gnu" > "$bin/cp"
+    chmod +x "$bin/cp"
+    _assert_root_arrives_whole gnu "$bin" || return 1
 }
 
 # Each root cs cannot clone as it is refuses the feature before git worktree
@@ -309,6 +334,7 @@ import/data/b.txt" "$(sed -n "s|^$wt/||p" "$TEST_TMPDIR/cmp.log" | LC_ALL=C sort
 }
 
 run_test test_import_root_arrives_whole_and_private
+run_test test_import_root_arrives_whole_with_gnu_cp
 run_test test_import_root_refusals_come_before_the_worktree_exists
 run_test test_import_root_copy_checks_the_room_it_leaves
 run_test test_import_root_failure_after_the_add_removes_the_feature
