@@ -1228,6 +1228,25 @@ test_launch_stops_on_a_reftable_base() {
     assert_eq "1" "$(wc -l < "$TEST_TMPDIR/claude-args" | tr -d ' ')" "claude started only the first time" || return 1
 }
 
+# A base whose git folder lies at a path holding [, ], * or ? stops the open:
+# Claude Code reads a denyWrite entry holding one of them as a pattern, and
+# skips it on Linux, so the run's deny list would not name the base's refs.
+test_launch_stops_on_a_base_whose_git_folder_path_holds_glob_characters() {
+    local out err base odd
+    _deploy_rail_files
+    _claude_records_its_args
+    out=$(_start_run) || { echo "  $out"; return 1; }
+    base="$CS_SESSIONS_ROOT/base"
+    odd="$TEST_TMPDIR/b[1]*?"
+    mkdir -p "$odd"
+    mv "$base/.git" "$odd/git" && ln -s "$odd/git" "$base/.git" || { echo "  fixture: could not move the base's .git"; return 1; }
+    git -C "$(WT)" rev-parse --git-common-dir > /dev/null 2>&1 || { echo "  fixture: the worktree lost its repository"; return 1; }
+    err=$("$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on over a git folder path holding glob characters"; return 1; }
+    assert_eq "Error: base@feat: the unattended run is running, and the git folder of the repository $(WT) belongs to lies at a path holding [, ], * or ?, which Claude Code reads in a sandbox path as a pattern, so cs cannot keep the run's shell off every ref but cs/feat. Move the repository to a path without them, then reopen." \
+        "$(printf '%s\n' "$err" | tail -1)" "the open names the cause" || return 1
+    assert_eq "1" "$(wc -l < "$TEST_TMPDIR/claude-args" | tr -d ' ')" "claude started only the first time" || return 1
+}
+
 # A start that cannot list the base's refs stops the open, naming the
 # repository, and leaves run/settings.json as the last start wrote it:
 # claude would otherwise start with its shell free to move main.
@@ -3530,6 +3549,7 @@ run_test test_launch_denies_the_runs_shell_every_ref_but_its_own
 run_test test_launch_ref_denies_follow_the_branch_the_first_start_recorded
 run_test test_launch_stops_without_the_runs_branch_record
 run_test test_launch_stops_on_a_reftable_base
+run_test test_launch_stops_on_a_base_whose_git_folder_path_holds_glob_characters
 run_test test_launch_stops_when_it_cannot_read_the_base_refs
 run_test test_launch_denies_only_existing_ref_paths_away_from_macos
 run_test test_launch_compares_joined_hosts_as_claude_code_does
