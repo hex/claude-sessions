@@ -434,11 +434,15 @@ STUB
 # The retire compares with the base only the root files the feature changed
 # since the clone, and those go to the trash and its listing like any other
 # ignored work: one edited, one rewritten with its old modification time,
-# one new. The root's other files go with the worktree unread. A file
-# outside the roots is compared as ever.
+# one new, a directory moved in (whose files keep their status times) and a
+# repository made in it. The root's other files go with the worktree unread.
+# A file outside the roots is compared as ever.
 test_import_root_retire_compares_only_what_changed_since_the_clone() {
     local base_dir="$CS_SESSIONS_ROOT/ret" wt="$CS_SESSIONS_ROOT/ret@task1" sha bin cmpbin output status=0 nested
     _import_base "ret" ".env" "import/"
+    # Made before the feature, so its file's status time is older than
+    # anything the create writes.
+    mkdir -p "$TEST_TMPDIR/moved" && printf 'w\n' > "$TEST_TMPDIR/moved/work.txt" || return 1
     cs_launch "ret@task1"
     assert_eq "notes" "$(cat "$wt/import/data/b.txt" 2>/dev/null)" "fixture: the create cloned the root" || return 1
     echo "done" > "$wt/result.txt"
@@ -449,11 +453,12 @@ test_import_root_retire_compares_only_what_changed_since_the_clone() {
     chmod 755 "$TEST_TMPDIR/tool"
     touch -r "$base_dir/import/bin/tool" "$TEST_TMPDIR/tool"
     cp -p "$TEST_TMPDIR/tool" "$wt/import/bin/tool"
-    if [ "$wt/import/bin/tool" -nt "$wt/.cs/local/import-roots" ]; then
-        echo "  FAIL: fixture: the rewritten tool must keep a time older than the record"
+    if [ "$wt/import/bin/tool" -nt "$base_dir/import/bin/tool" ]; then
+        echo "  FAIL: fixture: the rewritten tool must keep the base's modification time"
         return 1
     fi
     printf 'new\n' > "$wt/import/new.txt"
+    mv "$TEST_TMPDIR/moved" "$wt/import/moved" || return 1
     (mkdir -p "$wt/import/nested" && cd "$wt/import/nested" && git init -q && printf 'n\n' > n.txt) || return 1
     nested=$(find "$wt/import/nested" ! -type d | wc -l)
     nested=${nested//[[:space:]]/}
@@ -463,14 +468,53 @@ test_import_root_retire_compares_only_what_changed_since_the_clone() {
     assert_eq "0" "$status" "the retire succeeds: $output" || return 1
     assert_eq "$wt/import/bin/tool
 $wt/import/data/b.txt
+$wt/import/moved
 $wt/import/nested
-$wt/import/new.txt" "$(LC_ALL=C sort "$TEST_TMPDIR/trash.log")" "the trash gets the three root files and the nested repository the feature changed, and nothing else" || return 1
-    assert_output_contains "$output" "Moved $((nested + 3)) ignored files to the system trash:" "and the listing counts them: $output" || return 1
+$wt/import/new.txt" "$(LC_ALL=C sort "$TEST_TMPDIR/trash.log")" "the trash gets the three root files, the directory moved in and the nested repository, and nothing else" || return 1
+    assert_output_contains "$output" "Moved $((nested + 4)) ignored files to the system trash:" "and the listing counts them: $output" || return 1
     assert_eq ".env
 import/bin/tool
 import/data/b.txt" "$(sed -n "s|^$wt/||p" "$TEST_TMPDIR/cmp.log" | LC_ALL=C sort)" "only the changed root files and the file outside the roots are compared" || return 1
     assert_not_exists "$wt" "the worktree is retired" || return 1
     assert_eq "notes" "$(cat "$base_dir/import/data/b.txt")" "the base keeps its own copy" || return 1
+}
+
+# What the feature can write decides nothing at the retire: a record of
+# roots in its own .cs/local, touched after its edits or naming a directory
+# outside it, neither hides an edit nor changes the modes outside. The
+# record cs keeps in the base's .cs/local is checked before use: one naming
+# a root outside the feature refuses the retire, having changed nothing.
+test_import_root_record_the_feature_can_write_decides_nothing() {
+    local base_dir="$CS_SESSIONS_ROOT/rec" wt="$CS_SESSIONS_ROOT/rec@task1" victim="$CS_SESSIONS_ROOT/victim"
+    local sha bin output status=0 manifest
+    _import_base "rec" ".env" "import/"
+    mkdir -p "$victim" && chmod 555 "$victim"
+    cs_launch "rec@task1"
+    echo "done" > "$wt/result.txt"
+    (cd "$wt" && git add result.txt && git commit -q -m "task")
+    sha=$(land_feature rec task1) || { echo "  FAIL: integrate fixture"; return 1; }
+    printf 'mine\n' > "$wt/import/data/b.txt"
+    mkdir -p "$wt/.cs/local" && printf 'import\0../victim\0' > "$wt/.cs/local/import-roots"
+    touch "$wt/.cs/local/import-roots"
+    bin=$(fake_trash_bin moves trash)
+    output=$(PATH="$bin:$PATH" "$CS_BIN" rec -retire-feature task1 "$sha" 2>&1) || status=$?
+    assert_eq "0" "$status" "the retire succeeds: $output" || { chmod 755 "$victim"; return 1; }
+    assert_eq "$wt/import/data/b.txt" "$(cat "$TEST_TMPDIR/trash.log")" "the edit goes to the trash" || { chmod 755 "$victim"; return 1; }
+    assert_eq "555" "$(_file_mode "$victim")" "the directory outside the feature keeps its mode" || { chmod 755 "$victim"; return 1; }
+    rm -f "$TEST_TMPDIR/trash.log"
+    wt="$CS_SESSIONS_ROOT/rec@task2" manifest="$base_dir/.cs/local/worktree-imports/task2"
+    cs_launch "rec@task2"
+    echo "done" > "$wt/result.txt"
+    (cd "$wt" && git add result.txt && git commit -q -m "task 2")
+    sha=$(land_feature rec task2) || { chmod 755 "$victim"; echo "  FAIL: integrate fixture"; return 1; }
+    printf 'import\0../victim\0' > "$manifest/roots"
+    status=0
+    output=$(PATH="$bin:$PATH" "$CS_BIN" rec -retire-feature task2 "$sha" 2>&1) || status=$?
+    chmod 755 "$victim"
+    assert_eq "1" "$status" "a record naming a root outside the feature refuses the retire: $output" || return 1
+    assert_eq "Error: The record cs keeps of the directories it copied into the feature, $manifest, names ../victim, which is no directory inside the feature, so nothing was removed. Delete $manifest to have the retire compare every ignored file of the feature with the base, then run /finish task2 again." \
+        "$output" "naming the record and the root" || return 1
+    assert_dir "$wt" "the worktree stays" || return 1
 }
 
 # A directory of mode 555 under a root, which the copy keeps: a create that
@@ -561,6 +605,7 @@ run_test test_import_root_holding_another_volume_is_copied_after_the_room_check
 run_test test_import_root_volumes_are_read_where_links_lead
 run_test test_import_root_failure_after_the_add_removes_the_feature
 run_test test_import_root_retire_compares_only_what_changed_since_the_clone
+run_test test_import_root_record_the_feature_can_write_decides_nothing
 run_test test_import_root_with_a_directory_its_owner_cannot_write
 run_test test_import_root_remove_lists_only_what_changed_and_removes_locked_directories
 
