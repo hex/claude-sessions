@@ -155,5 +155,29 @@ test_install_offers_ripgrep_through_brew_and_installs_it_on_a_yes() {
     assert_not_exists "$home/config/cs/ripgrep-declined" "a yes records no decline" || return 1
 }
 
+# A no installs nothing, is recorded, and says how to be asked again and how
+# to install ripgrep later; the next install asks nothing and names the
+# earlier no with the command.
+test_declining_ripgrep_is_remembered() {
+    require_tool expect || return $?
+    local home="$TEST_TMPDIR/home-no" staged="$TEST_TMPDIR/path-no"
+    mkdir -p "$home"
+    _stage_path_without_rg "$staged" || return 1
+    _stub_uname "$staged" Darwin || return 1
+    _stub_manager "$staged" brew 0 makes-rg
+    _install_answering_ripgrep "$home" "$staged" n rg-no || return 1
+    assert_not_exists "$staged/brew.log" "a no runs no brew" || return 1
+    assert_file_exists "$home/config/cs/ripgrep-declined" "the no is recorded" || return 1
+    assert_eq "$(printf '%s\n' \
+        "   · Not installed. You won't be asked again; to be asked, remove $home/config/cs/ripgrep-declined and run cs -update." \
+        "   · To install it, run: brew install ripgrep")" \
+        "$(grep -A1 -F 'Not installed.' "$TEST_TMPDIR/rg-no.out")" "the no says how to be asked again and to install it" || return 1
+    _install_answering_ripgrep "$home" "$staged" none rg-no-again || return 1
+    assert_not_exists "$staged/brew.log" "the next install runs no brew" || return 1
+    assert_eq "   · Session history: ripgrep not installed (declined earlier). To install it, run: brew install ripgrep" \
+        "$(grep -F 'Session history' "$TEST_TMPDIR/rg-no-again.out")" "the next install names the earlier no in one line" || return 1
+}
+
 run_test test_install_offers_ripgrep_through_brew_and_installs_it_on_a_yes
+run_test test_declining_ripgrep_is_remembered
 report_results
