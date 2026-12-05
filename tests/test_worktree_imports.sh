@@ -364,6 +364,49 @@ import/data/b.txt" "$(sed -n "s|^$wt/||p" "$TEST_TMPDIR/cmp.log" | LC_ALL=C sort
     assert_eq "notes" "$(cat "$base_dir/import/data/b.txt")" "the base keeps its own copy" || return 1
 }
 
+# A directory of mode 555 under a root, which the copy keeps: a create that
+# fails after the add still removes the feature, and a retire still trashes
+# a file the feature changed in it and removes the worktree.
+_read_only_directory_case() {  # base_dir
+    local base_dir="$1" wt="$1@task1" sha bin output status=0
+    _import_base "${base_dir##*/}" ".env" "import/"
+    mkdir -p "$base_dir/import/locked" && printf 'l\n' > "$base_dir/import/locked/l.txt" && chmod 555 "$base_dir/import/locked"
+    # A second root, after import/, whose copy fails once import/ is copied.
+    mkdir -p "$base_dir/zz" && printf 'z\n' > "$base_dir/zz/z.txt" && chmod 000 "$base_dir/zz/z.txt"
+    if cat "$base_dir/zz/z.txt" > /dev/null 2>&1; then
+        echo "    SKIP (this process can read a file of mode 000)"
+        return 77
+    fi
+    printf 'zz/\n' >> "$base_dir/.gitignore"
+    printf 'zz/\n' >> "$base_dir/.worktreeinclude"
+    (cd "$base_dir" && git commit -q -am "a second root") || return 1
+    output=$("$CS_BIN" "${base_dir##*/}@task1" < /dev/null 2>&1) || status=$?
+    chmod 644 "$base_dir/zz/z.txt"
+    assert_eq "1" "$status" "the create whose second root cannot be copied fails: $output" || return 1
+    assert_output_contains "$output" "Error: Could not copy zz/ from $base_dir into the feature, so no feature was created:" "naming that root" || return 1
+    assert_not_exists "$wt" "and its worktree is removed, the copied locked directory with it" || return 1
+    assert_eq "" "$(git -C "$base_dir" branch --list cs/task1)" "and its branch" || return 1
+    cs_launch "${base_dir##*/}@task1"
+    assert_eq "555" "$(_file_mode "$wt/import/locked")" "fixture: the copy keeps the directory's mode" || return 1
+    echo "done" > "$wt/result.txt"
+    (cd "$wt" && git add result.txt && git commit -q -m "task")
+    sha=$(land_feature "${base_dir##*/}" task1) || { echo "  FAIL: integrate fixture"; return 1; }
+    printf 'mine\n' > "$wt/import/locked/l.txt"
+    bin=$(fake_trash_bin moves trash)
+    status=0
+    output=$(PATH="$bin:$PATH" "$CS_BIN" "${base_dir##*/}" -retire-feature task1 "$sha" 2>&1) || status=$?
+    assert_eq "0" "$status" "the retire succeeds: $output" || return 1
+    assert_eq "$wt/import/locked" "$(cat "$TEST_TMPDIR/trash.log")" "the locked directory, its one file changed, goes to the trash as one entry" || return 1
+    assert_not_exists "$wt" "the worktree is removed" || return 1
+}
+
+test_import_root_with_a_directory_its_owner_cannot_write() {
+    local base_dir="$CS_SESSIONS_ROOT/locked" status=0
+    _read_only_directory_case "$base_dir" || status=$?
+    chmod -R u+w "$base_dir" "$base_dir@task1" 2>/dev/null
+    return "$status"
+}
+
 run_test test_import_root_arrives_whole_and_private
 run_test test_import_root_arrives_whole_with_gnu_cp
 run_test test_import_root_refusals_come_before_the_worktree_exists
@@ -371,5 +414,6 @@ run_test test_import_root_copy_checks_the_room_it_leaves
 run_test test_import_root_holding_another_volume_is_copied_after_the_room_check
 run_test test_import_root_failure_after_the_add_removes_the_feature
 run_test test_import_root_retire_compares_only_what_changed_since_the_clone
+run_test test_import_root_with_a_directory_its_owner_cannot_write
 
 report_results
