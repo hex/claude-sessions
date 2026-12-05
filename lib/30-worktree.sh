@@ -235,11 +235,15 @@ _names_as_lines() {
 # that starts none of those. Run under LC_ALL=C: names are bytes whatever
 # the locale, and each character past ASCII is matched by its whole UTF-8
 # sequence. _printable_name and _untracked_listing_format both print names
-# with it.
+# with it. With _CS_PLAIN_NAMES set, as a staged retire sets it, since the
+# base's Stop relays its output to Claude as it is written, every byte
+# _cs_plain_name does not keep prints as "_" too, spaces included, so no name
+# reads as a sentence.
 _CS_PRINTABLE_AWK='
 function printable(name) {
     gsub(/[[:cntrl:]]/, "?", name)
     gsub(/\302[\200-\237]|\342\200[\213-\217\252-\256]|\342\201[\240\246-\251]|\330\234|\357\273\277/, "?", name)
+    if (ENVIRON["_CS_PLAIN_NAMES"] != "") gsub(/[^A-Za-z0-9._\/@-]/, "_", name)
     return name
 }'
 
@@ -248,7 +252,7 @@ function printable(name) {
 # and each newline between them prints as "?", as printable prints it.
 _printable_name() {  # name
     printf '%s\n' "$1" | env LC_ALL=C awk "$_CS_PRINTABLE_AWK"'
-        { out = out (NR > 1 ? "?" : "") printable($0) }
+        { out = out (NR > 1 ? printable("?") : "") printable($0) }
         END { printf "%s", out }'
 }
 
@@ -571,10 +575,9 @@ _untracked_entries() {
 # shown. With a number, at most that many entries, then how many are not
 # shown; with "all", every entry. An entry prints as its name as a message
 # prints it (printable in _CS_PRINTABLE_AWK), after the directory given as
-# $2, if any; with "plain" as $3, as cs hands Claude a name (each byte
-# _cs_plain_name keeps, and "_" for every other).
-_untracked_listing_format() {  # shown|all [directory] [plain]
-    env LC_ALL=C CS_LISTING_DIRECTORY="${2:-}" awk -v shown="$1" -v plain="${3:-}" "$_CS_PRINTABLE_AWK"'
+# $2, if any.
+_untracked_listing_format() {  # shown|all [directory]
+    env LC_ALL=C CS_LISTING_DIRECTORY="${2:-}" awk -v shown="$1" "$_CS_PRINTABLE_AWK"'
         function grouped(n,    s) {
             s = sprintf("%d", n)
             while (s ~ /[0-9][0-9][0-9][0-9]/) sub(/[0-9][0-9][0-9]($|,)/, ",&", s)
@@ -590,9 +593,7 @@ _untracked_listing_format() {  # shown|all [directory] [plain]
                 name = name substr(line, 1, at - 1) (substr(line, at + 1, 1) == "n" ? "?" : "\\")
                 line = substr(line, at + 2)
             }
-            name = printable(name line)
-            if (plain == "plain") gsub(/[^A-Za-z0-9._\/@-]/, "_", name)
-            return name
+            return printable(name line)
         }
         # The characters in a name, each taken as one column: names are bytes
         # here, and a UTF-8 character is every byte but those that continue
@@ -1282,7 +1283,7 @@ _retire_trash_ignored_work() {  # wt_dir task base_dir
     input=$(_untracked_listing_input "$wt_dir" "$trash_paths" "$regenerable") \
         && entries=$(printf '%s\n' "$input" | _untracked_entries) \
         || error "Could not count the ignored files in $wt_dir; nothing was removed"
-    listing=$(printf '%s\n' "$entries" | _untracked_listing_format 20 "" "${_RETIRE_PLAIN:-}")
+    listing=$(printf '%s\n' "$entries" | _untracked_listing_format 20)
     count="${listing%%"$nl"*}"
     [ "$count" != "1 file" ] || them=it
     local -a trash_cmd=() targets=()
@@ -1308,13 +1309,13 @@ ${listing#*"$nl"}"
         || error "Could not size the calls of ${trash_cmd[0]} for $wt_dir; nothing was removed"
     while IFS= read -r size; do
         if ! trash_err=$("${trash_cmd[@]}" "${targets[@]:first:size}" 2>&1 >/dev/null); then
-            trash_err=$(_retire_shown "$trash_err")
+            trash_err=$(_retire_shown "${trash_cmd[0]} said" "$trash_err")
             [ "$first" -gt 0 ] \
                 || error "Could not move ${count% *} ignored ${count#* } to the system trash, so nothing was removed; anything the trash command did move is in the trash. Move or delete $them, then run /finish $task here again:
 ${listing#*"$nl"}
 ${trash_cmd[0]}: ${trash_err:-exited with an error}"
             _retire_trashed_set "$wt_dir" "$(printf '%s\n' "$entries" | awk -v moved="$first" 'NR <= moved')"
-            listing=$(printf '%s\n' "$entries" | tail -n "+$((first + 1))" | _untracked_listing_format 20 "" "${_RETIRE_PLAIN:-}")
+            listing=$(printf '%s\n' "$entries" | tail -n "+$((first + 1))" | _untracked_listing_format 20)
             count="${listing%%"$nl"*}"
             them=them
             [ "$count" != "1 file" ] || them=it
@@ -1347,7 +1348,7 @@ _retire_trash_call_sizes() {  # directory
 # from the worktree, for _retire_trashed_note.
 _retire_trashed_set() {  # wt_dir entries
     local listing nl=$'\n'
-    listing=$(printf '%s\n' "$2" | _untracked_listing_format all "$1/" "${_RETIRE_PLAIN:-}")
+    listing=$(printf '%s\n' "$2" | _untracked_listing_format all "$1/")
     _RETIRE_TRASHED_COUNT="${listing%%"$nl"*}"
     _RETIRE_TRASHED_LINES="${listing#*"$nl"}"
 }
@@ -1360,19 +1361,22 @@ _retire_trashed_note() {  # heading_end
         "${_RETIRE_TRASHED_COUNT% *}" "${_RETIRE_TRASHED_COUNT#* }" "$1" "$_RETIRE_TRASHED_LINES"
 }
 
-# <text>, what a tool the retire ran said, as the retire prints it: as it is,
-# and each line a plain name (_cs_plain_name) when the retire is staged
-# (_RETIRE_PLAIN), as the base's Stop relays its output to Claude as it is
-# written and the text can hold names the run chose.
-_retire_shown() {  # text
+# <text>, what a tool the retire ran said or a file the run could write
+# holds, as the retire prints it: as it is, and when the retire is staged
+# (_CS_PLAIN_NAMES), each line, its leading blanks dropped, as a plain name
+# (_cs_plain_name) after "<label> (plain): ", as the base's Stop relays the
+# output to Claude as it is written and the text can hold names the run
+# chose; the label says whose words the line holds.
+_retire_shown() {  # label text
     local line out="" nl=$'\n'
-    if [ -z "${_RETIRE_PLAIN:-}" ]; then
-        printf '%s' "$1"
+    if [ -z "${_CS_PLAIN_NAMES:-}" ]; then
+        printf '%s' "$2"
         return 0
     fi
     while IFS= read -r line; do
-        out="${out:+$out$nl}$(_cs_plain_name "$line")"
-    done <<< "$1"
+        line="${line#"${line%%[![:blank:]]*}"}"
+        [ -z "$line" ] || out="${out:+$out$nl}$1 (plain): $(_cs_plain_name "$line")"
+    done <<< "$2"
     printf '%s' "$out"
 }
 
@@ -1465,8 +1469,9 @@ retire_feature_worktree() {  # base_name task sha [--force] [--staged]
         esac
     done
     # The base's Stop relays a staged retire's output to Claude as it is
-    # written (_retire_shown), so names the run chose print as plain names.
-    _RETIRE_PLAIN="${staged:+plain}"
+    # written, so every name the run chose prints as a plain name: each name
+    # printable prints (_CS_PRINTABLE_AWK), and the text _retire_shown labels.
+    [ -z "$staged" ] || export _CS_PLAIN_NAMES=1
     local base_dir
     base_dir=$(_resolve_session_dir "$base_name")
     local wt_dir="$SESSIONS_ROOT/$base_name@$task"
@@ -1644,7 +1649,7 @@ ${wt_listing#*"$nl"}"
             || error "Could not list the feature's permission rules that $link, a link, does not take; nothing was removed"
         [ -z "$missing" ] \
             || info "$link is a link, and cs writes nothing through it. Add by hand the feature's permission rules it lacks that the base needs:
-$missing"
+$(_retire_shown rule "$missing")"
     elif [ "$carried" = 0 ]; then
         for settings in "$wt_dir/.claude/settings.local.json" "$base_dir/.claude/settings.local.json"; do
             _settings_rules_readable "$settings" \
@@ -1721,7 +1726,7 @@ $missing"
     _RETIRE_COPY="" _RETIRE_KEPT_SPARE=""
     local remove_err
     if ! remove_err=$(git -C "$base_dir" worktree remove --force "$wt_dir" 2>&1); then
-        remove_err=$(_retire_shown "$remove_err")
+        remove_err=$(_retire_shown "git said" "$remove_err")
         local delete_flag=-d
         [ -z "$force" ] || delete_flag=-D
         local by_hand="Then run git -C \"$base_dir\" worktree prune and delete the branch with: git -C \"$base_dir\" branch $delete_flag $branch"

@@ -157,7 +157,7 @@ $2/.cs/local"
             elif [ -f "$f" ]; then
                 if [ -L "$p" ] || { [ -e "$p" ] && [ ! -f "$p" ]; }; then
                     _KEEP_ERROR="$(_unattended_keep_shown "$p") is not a file"
-                elif ! err=$(rm -f "$p" 2>&1 && cp -p "$f" "$p" 2>&1); then
+                elif ! err=$(_unattended_keep_copy "$f" "$p" 2>&1); then
                     _unattended_keep_failed copy "$f" "$err"
                 fi
             else
@@ -186,7 +186,7 @@ $2/.cs/local"
                     _unattended_keep_unmake "$kept"
                     return 1
                 fi
-                err=$(rm -f "$kept/$f" 2>&1 && cp -p "$run/$f" "$kept/$f" 2>&1) || { _unattended_keep_failed copy "$run/$f" "$err"; _unattended_keep_unmake "$kept"; return 1; }
+                err=$(_unattended_keep_copy "$run/$f" "$kept/$f" 2>&1) || { _unattended_keep_failed copy "$run/$f" "$err"; _unattended_keep_unmake "$kept"; return 1; }
                 case "$f" in facts.md) facts_kept=$f ;; *) brief_kept=$f ;; esac
             elif [ -e "$run/$f" ]; then
                 _unattended_keep_refuse "$run/$f" "is neither a file nor a folder"
@@ -200,15 +200,47 @@ $2/.cs/local"
         2) _KEEP_WHAT="$1 and $2 are" ;;
         *) _KEEP_WHAT="$1, $2 and $3 are" ;;
     esac
-    # Written as a new file, never through a link or into a file already
-    # there: noclobber makes bash create it with O_EXCL.
-    if [ -d "$run" ] && [ ! -L "$run" ] && ! err=$(rm -f "$run/kept" 2>&1 && { set -C; printf '%s\n' "${kept##*/}" > "$run/kept"; } 2>&1); then
+    if [ -d "$run" ] && [ ! -L "$run" ] && ! err=$(_unattended_keep_record "$run/kept" "${kept##*/}" 2>&1); then
         _unattended_keep_failed "record the folder in" "$run/kept" "$err"
         _KEEP_WHAT=""
         _unattended_keep_unmake "$kept"
         return 1
     fi
     _RETIRE_KEPT="$kept"
+}
+
+# Copy the file <src> to <dst> through a new file beside <dst>, renamed over
+# it once whole, so a copy an earlier attempt kept at <dst> stays until this
+# one replaces it, and stays when this one fails.
+_unattended_keep_copy() {  # src dst
+    local tmp
+    tmp=$(mktemp "$2.XXXXXX") || return 1
+    if cp -p "$1" "$tmp" && _unattended_keep_rename "$tmp" "$2"; then
+        return 0
+    fi
+    rm -f "$tmp"
+    return 1
+}
+
+# Write <line> to <path> through a new file beside it (mktemp makes it with
+# O_EXCL), renamed over <path>: a link at <path>, to /dev/null or to a
+# folder included, is replaced and never written through.
+_unattended_keep_record() {  # path line
+    local tmp
+    tmp=$(mktemp "$1.XXXXXX") || return 1
+    if printf '%s\n' "$2" > "$tmp" && _unattended_keep_rename "$tmp" "$1"; then
+        return 0
+    fi
+    rm -f "$tmp"
+    return 1
+}
+
+# rename(2) <from> over <to>, which replaces a link at <to> rather than
+# following it, as mv does into a link to a folder. perl, which cs locks
+# with, is the portable rename; its error is the system's words for the
+# failure.
+_unattended_keep_rename() {  # from to
+    perl -e 'rename($ARGV[0], $ARGV[1]) or die "$!\n"' "$1" "$2"
 }
 
 # Add <path> <why> to _KEEP_REFUSED, the path as _unattended_keep_shown

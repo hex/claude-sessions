@@ -1546,9 +1546,10 @@ pub fn remove_session_path(root: &Path, name: &str, path: &Path, grants: RemoveG
 }
 
 /// Why the picker refuses to remove the feature `name` at `path`: its run
-/// folder `.unattended/<name>` exists, so an unattended run left files there
-/// and in the worktree that `cs -rm` and /finish keep in the base before
-/// anything goes, and the picker keeps none. Only a feature `cs -rm` removes
+/// folder `.unattended/<name>` exists, or its worktree holds the run's
+/// `unattended/notes` (in `.cs/private` when there is one, else
+/// `.cs/local`), as `cs -rm`'s keep reads them; `cs -rm` and /finish keep
+/// those files in the base before anything goes, and the picker keeps none. Only a feature `cs -rm` removes
 /// as a worktree, one whose base is a folder and whose `.git` is a file; a
 /// feature whose base is gone goes as a plain directory there and here.
 fn unattended_run_refusal(root: &Path, name: &str, path: &Path) -> Option<String> {
@@ -1556,7 +1557,11 @@ fn unattended_run_refusal(root: &Path, name: &str, path: &Path) -> Option<String
     if !root.join(base).is_dir() || !path.join(".git").is_file() {
         return None;
     }
-    root.join(".unattended").join(name).symlink_metadata().ok()?;
+    let run = root.join(".unattended").join(name);
+    let notes = cs_files_dir(&path.join(".cs")).join("unattended/notes");
+    if run.symlink_metadata().is_err() && notes.symlink_metadata().is_err() {
+        return None;
+    }
     Some(format!(
         "{name} holds an unattended run's files, which the picker does not keep; delete it with /finish {task} or cs -rm {name}, which keep them in {base}"
     ))
