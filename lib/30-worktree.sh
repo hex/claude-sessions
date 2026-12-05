@@ -970,18 +970,26 @@ _path_goes_through_a_link() {  # root, relative path
 }
 
 # Writes to <out> the base's files that its .worktreeinclude names and git
-# ignores, each ended by a NUL; one check-ignore answers for the whole list.
+# ignores, each ended by a NUL, leaving out every file under the import roots
+# listed in <roots> (_worktree_import_roots), which are copied whole; one
+# check-ignore answers for the whole list.
 # Leaves what git said in _CS_WORKTREEINCLUDE_GIT_SAID. Fails when git cannot
 # list them: an unreadable .worktreeinclude would otherwise read as one that
 # names nothing. Git can list the files, exit 0 and still have said
 # something, as it does for each directory of the base it cannot read; the
 # caller shows those words as git's.
-_worktree_included_list() {  # base_dir out
-    local base="$1" named said status=0 nl=$'\n'
+_worktree_included_list() {  # base_dir out [roots]
+    local base="$1" named said status=0 nl=$'\n' root
+    local -a outside=()
+    if [ -n "${3:-}" ]; then
+        while IFS= read -r -d '' root; do
+            outside+=(":(exclude,literal)$root/")
+        done < "$3"
+    fi
     _CS_WORKTREEINCLUDE_GIT_SAID=""
     named=$(mktemp "${TMPDIR:-/tmp}/cs-worktreeinclude.XXXXXX") || return 1
     if said=$(git -C "$base" ls-files -z --others --ignored \
-            --exclude-from="$base/.worktreeinclude" 2>&1 > "$named"); then
+            --exclude-from="$base/.worktreeinclude" -- ${outside[@]+"${outside[@]}"} 2>&1 > "$named"); then
         _CS_WORKTREEINCLUDE_GIT_SAID=$said
         # check-ignore exits 1 when it names no path.
         said=$(git -C "$base" check-ignore -z --stdin < "$named" 2>&1 > "$2") \
@@ -1079,15 +1087,34 @@ create_worktree_session() {
 
     # The files .worktreeinclude names are listed once, before the worktree
     # exists, so a listing git cannot make leaves nothing behind; the copy
-    # after the add reads that list. This function runs command-substituted,
-    # so the trap is its subshell's own and removes the list however the
-    # create ends; a global, as the trap runs after the locals are gone.
-    _CS_WORKTREEINCLUDE_LIST=""
+    # after the add reads that list. So are the directories it names whole
+    # (_worktree_import_roots), with what their copy costs: a refusal of
+    # one comes before anything exists. This function runs
+    # command-substituted, so the trap is its subshell's own: it removes the
+    # lists however the create ends, and abandons a create that fails after
+    # git worktree add (_create_worktree_exit). Globals, as the trap runs
+    # after the locals are gone.
+    _CS_WORKTREEINCLUDE_LIST="" _CS_IMPORT_ROOTS="" _CS_WORKTREE_MADE=""
+    _CS_WORKTREE_SUBSHELL=$BASH_SUBSHELL
+    trap '_create_worktree_exit' EXIT
+    local capability="" import_notice="" refusal
     if [ -f "$base_dir/.worktreeinclude" ]; then
+        _CS_IMPORT_ROOTS=$(mktemp "${TMPDIR:-/tmp}/cs-import-roots.XXXXXX") \
+            || error "Could not make a file to list the directories that $base_dir/.worktreeinclude names, so no feature was created"
+        refusal=$(_worktree_import_roots "$base_dir" "$_CS_IMPORT_ROOTS") || error "$refusal"
+        if [ -s "$_CS_IMPORT_ROOTS" ]; then
+            capability=$(_clone_capability "$base_dir" "$SESSIONS_ROOT") \
+                || error "$capability, so no feature was created"
+            case "$capability" in
+                clone) ;;
+                "copy "*) import_notice=$(_worktree_import_space "$base_dir" "$_CS_IMPORT_ROOTS" "$SESSIONS_ROOT" "${capability#copy }") \
+                    || error "$import_notice" ;;
+                *) error "cs read '$capability' as how to copy the directories $base_dir/.worktreeinclude names, and knows clone and copy, so no feature was created" ;;
+            esac
+        fi
         _CS_WORKTREEINCLUDE_LIST=$(mktemp "${TMPDIR:-/tmp}/cs-worktreeinclude.XXXXXX") \
             || error "Could not make a file to list the files that $base_dir/.worktreeinclude names, so no feature was created"
-        trap 'rm -f "$_CS_WORKTREEINCLUDE_LIST"' EXIT
-        _worktree_included_list "$base_dir" "$_CS_WORKTREEINCLUDE_LIST" \
+        _worktree_included_list "$base_dir" "$_CS_WORKTREEINCLUDE_LIST" "$_CS_IMPORT_ROOTS" \
             || error "Could not list the files that $base_dir/.worktreeinclude names, so no feature was created:
 $_CS_WORKTREEINCLUDE_GIT_SAID"
         [ -z "$_CS_WORKTREEINCLUDE_GIT_SAID" ] \
@@ -1103,13 +1130,20 @@ $_CS_WORKTREEINCLUDE_GIT_SAID" >&2
         warn "Branch $branch already exists; the feature starts from its tip, $behind commit$([ "$behind" = 1 ] || printf s) behind $base_name" >&2
         git -C "$base_dir" worktree add "$wt_dir" "$branch" >/dev/null \
             || error "git worktree add failed (is branch '$branch' checked out in another worktree?)"
+        _CS_WORKTREE_BRANCH_MADE=0
     else
         git -C "$base_dir" worktree add -b "$branch" "$wt_dir" >/dev/null \
             || error "git worktree add failed"
+        _CS_WORKTREE_BRANCH_MADE=1
     fi
+    _CS_WORKTREE_MADE="$wt_dir" _CS_WORKTREE_BASE="$base_dir" _CS_WORKTREE_BRANCH="$branch"
     # The checkout can carry a committed link or per-actor state from the
     # base's history; refuse before the state writes below go through it.
     cs_assert_local_untracked "$wt_dir"
+    if [ -s "$_CS_IMPORT_ROOTS" ]; then
+        [ -z "$import_notice" ] || info "$import_notice" >&2
+        refusal=$(_worktree_clone_roots "$base_dir" "$wt_dir" "$_CS_IMPORT_ROOTS" "$capability") || error "$refusal"
+    fi
     [ -z "$_CS_WORKTREEINCLUDE_LIST" ] || _worktree_carry_included "$base_dir" "$wt_dir" "$_CS_WORKTREEINCLUDE_LIST" \
         || warn "Could not read the list cs made of the files $base_dir/.worktreeinclude names, so none of them was copied" >&2
 
@@ -1172,6 +1206,13 @@ $_CS_WORKTREEINCLUDE_GIT_SAID" >&2
     # base's .cs or HEAD does not hold a .cs the user has only staged. The
     # state writes below make only the last level.
     mkdir -p "$wt_dir/.cs/local" || error "could not create $wt_dir/.cs/local"
+    # Written, never copied with its times: its time must be later than the
+    # clone's, for the retire to read a root file whose status changed after
+    # it as one the feature changed (_worktree_import_changed).
+    if [ -s "$_CS_IMPORT_ROOTS" ]; then
+        cat "$_CS_IMPORT_ROOTS" > "$wt_dir/$CS_IMPORT_ROOTS_RECORD" \
+            || error "Could not record the directories $base_dir/.worktreeinclude names in $wt_dir/$CS_IMPORT_ROOTS_RECORD, so no feature was created"
+    fi
     local state="$wt_dir/.cs/local/state"
     _set_local_state "$state" claude_session_id "$(_alloc_uuid)"
     _set_local_state "$state" claude_session_color "$(_alloc_random_color)"
@@ -1189,7 +1230,22 @@ $_CS_WORKTREEINCLUDE_GIT_SAID" >&2
     _harden_session_meta "$wt_dir"
     chmod 700 "$wt_dir" 2>/dev/null || true
 
+    _CS_WORKTREE_MADE=""
     echo "$wt_dir"
+}
+
+# The EXIT handler of create_worktree_session's subshell: removes the lists it
+# made, and abandons the feature (_worktree_abandon) when the create exits
+# non-zero after git worktree add. Acts only in that subshell, never in one
+# a step of the create runs in.
+_create_worktree_exit() {
+    local status=$?
+    [ "$BASH_SUBSHELL" = "${_CS_WORKTREE_SUBSHELL:-}" ] || return 0
+    rm -f "${_CS_WORKTREEINCLUDE_LIST:-}" "${_CS_IMPORT_ROOTS:-}"
+    if [ "$status" != 0 ] && [ -n "${_CS_WORKTREE_MADE:-}" ]; then
+        _worktree_abandon "$_CS_WORKTREE_BASE" "$_CS_WORKTREE_MADE" "$_CS_WORKTREE_BRANCH" "$_CS_WORKTREE_BRANCH_MADE" || true
+    fi
+    return 0
 }
 
 # The /finish progress record: one JSON object, replaced whole at each step of
