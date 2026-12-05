@@ -12539,13 +12539,22 @@ _unattended_new_namespace_denies() {
 # MERGE_MSG, BISECT_LOG, NOTES_MERGE_REF, any <name>_HEAD; Seatbelt matches
 # a pattern without regard to case, measured with sandbox-exec, so a rule
 # for names in capitals would match config, objects and refs too), the
-# config and the hooks, which git outside the sandbox runs code from and
-# Claude Code write-protects too (2.1.337 bundle), the config, config.lock
-# and hooks of each submodule's git folder under modules/, nested ones too
-# (globs on macOS; elsewhere each folder under modules/ holding a HEAD file
-# and an objects folder, whatever its name; git runs code from them in
-# the base checkout's submodules, while the run's worktree keeps its own
-# submodules under worktrees/<name>/modules/), rr-cache/, whose recorded
+# config, config.worktree and the hooks, which git outside the sandbox runs
+# code from and Claude Code write-protects too (2.1.337 bundle), the config,
+# config.lock, config.worktree, hooks, HEAD, index, refs, packed-refs, info/
+# and alternates of each submodule's git folder under modules/, nested ones
+# too (globs on macOS; elsewhere each folder under modules/ holding a HEAD
+# file, or a link named HEAD, and an objects folder, whatever its name; git
+# runs code from them in the base checkout's submodules, and a write to
+# their refs moves the base's submodules, while the run's worktree keeps its
+# own submodules under worktrees/<name>/modules/), the folder of each other
+# worktree under worktrees/ that exists at the start (its commondir and
+# pseudo-refs steer git there; a worktree made later stays writable until
+# the next start lists it, as the worktree Claude Code makes for a subagent
+# started with isolation "worktree" commits there from the run's sandbox),
+# on macOS in a base that is not shallow at the start shallow and its lock
+# (a shallow file written there would cut the base's history short; Linux
+# lists no missing path), rr-cache/, whose recorded
 # resolutions git rerere applies to the base's next merge (a merge in the
 # run then records none, and git prints an error saying so), info/, whose grafts
 # rewrite history as refs/replace does, the object store's alternates,
@@ -12558,9 +12567,9 @@ _unattended_new_namespace_denies() {
 # makes git fail there, naming the ref, and leaves no lock behind (measured
 # with git 2.54 in Claude Code 2.1.337's sandbox). packed-refs.lock stays
 # writable: git takes it for every ref update, the run's own commits
-# included, and a rebase it is refused stops halfway. shallow stays
-# writable too: gc, prune, repack and a deepening fetch in the worktree of a
-# shallow clone rewrite it (measured with sandbox-exec). A name that is not a
+# included, and a rebase it is refused stops halfway. A shallow base keeps
+# shallow writable: gc, prune, repack and a deepening fetch in the worktree
+# of a shallow clone rewrite it (measured with sandbox-exec). A name that is not a
 # ref yet stays writable: Claude Code makes the branch of a subagent started
 # with isolation "worktree", which commits there from the run's sandbox. On
 # macOS a namespace no ref of the base has made yet (refs/foo/x) is denied
@@ -12579,7 +12588,9 @@ _unattended_new_namespace_denies() {
 # git cannot name the common folder or list the refs; with status 3 when the
 # common folder's path holds [, ], * or ?, as Claude Code reads a denyWrite
 # entry holding one as a pattern (and skips it on Linux), and its settings
-# take each entry as a string, with no form that marks one literal; and with
+# take each entry as a string, with no form that marks one literal; with
+# status 4, printing it, when an entry cs would list by name holds one of
+# them (a submodule's or a worktree's folder, a branch holding ]); and with
 # status 2 when the repository keeps its refs in reftable, whose files hold
 # every ref at once, so no list of paths could leave the run's branch
 # writable: git names the format (rev-parse --show-ref-format, git 2.45 on);
