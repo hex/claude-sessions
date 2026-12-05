@@ -607,6 +607,15 @@ test_import_root_record_the_feature_can_write_decides_nothing() {
     assert_eq "Error: The record cs keeps of the directories it copied into the feature, $manifest, names ../victim, which is no directory inside the feature, so nothing was removed. Delete $manifest to have the retire compare every ignored file of the feature with the base, then run /finish task2 again." \
         "$output" "naming the record and the root" || return 1
     assert_dir "$wt" "the worktree stays" || return 1
+    # A files list cut short, as a full disk leaves it, refuses the same way.
+    printf 'import\0' > "$manifest/roots"
+    head -c 20 "$manifest/files" > "$TEST_TMPDIR/torn" && mv "$TEST_TMPDIR/torn" "$manifest/files"
+    status=0
+    output=$(PATH="$bin:$PATH" "$CS_BIN" rec -retire-feature task2 "$sha" 2>&1) || status=$?
+    assert_eq "1" "$status" "a torn record refuses the retire: $output" || return 1
+    assert_eq "Error: The record cs keeps of the directories it copied into the feature, $manifest, has a files list cs cannot read, so nothing was removed. Delete $manifest to have the retire compare every ignored file of the feature with the base, then run /finish task2 again." \
+        "$output" "naming the record and how to go on" || return 1
+    assert_dir "$wt" "the worktree stays" || return 1
     # cs -rm checks the record even when the feature holds no ignored file
     # for it to compare.
     wt="$CS_SESSIONS_ROOT/rec@task3" manifest="$base_dir/.cs/local/worktree-imports/task3"
@@ -621,6 +630,14 @@ test_import_root_record_the_feature_can_write_decides_nothing() {
     assert_eq "1" "$status" "and refuses the removal: $output" || return 1
     assert_eq "Error: The record cs keeps of the directories it copied into the feature, $manifest, names ../victim, which is no directory inside the feature, so nothing was removed. Delete $manifest to have cs -rm compare every ignored file of the feature with the base, then run it again." \
         "$output" "naming the record and the root" || return 1
+    assert_dir "$wt" "the worktree stays" || return 1
+    printf 'import\0' > "$manifest/roots"
+    head -c 20 "$manifest/files" > "$TEST_TMPDIR/torn" && mv "$TEST_TMPDIR/torn" "$manifest/files"
+    status=0
+    output=$("$CS_BIN" -rm "rec@task3" --force < /dev/null 2>&1) || status=$?
+    assert_eq "1" "$status" "a torn record refuses the removal: $output" || return 1
+    assert_eq "Error: The record cs keeps of the directories it copied into the feature, $manifest, has a files list cs cannot read, so nothing was removed. Delete $manifest to have cs -rm compare every ignored file of the feature with the base, then run it again." \
+        "$output" "naming the record and how to go on" || return 1
     assert_dir "$wt" "the worktree stays" || return 1
 }
 
@@ -688,6 +705,15 @@ _remove_case() {  # base_dir
 Add --delete-files to remove it with --force" "$output" "the refusal counts only the root file the feature changed" || return 1
     assert_eq ".env
 import/data/b.txt" "$(sed -n "s|^$wt/||p" "$TEST_TMPDIR/cmp.log" | LC_ALL=C sort)" "only that file and the file outside the roots are compared" || return 1
+    # A directory under a root that cs cannot read stops the removal, which
+    # says so, not that git could not list the files.
+    mkdir "$wt/import/secret" && chmod 000 "$wt/import/secret" || return 1
+    status=0
+    output=$("$CS_BIN" -rm "$name@task1" --force < /dev/null 2>&1) || status=$?
+    chmod 755 "$wt/import/secret" && rmdir "$wt/import/secret"
+    assert_eq "1" "$status" "an unreadable directory under a root refuses the removal: $output" || return 1
+    assert_eq "Error: cs could not tell which files under the import roots of $wt the feature changed since the copy, so nothing was removed." \
+        "$(printf '%s\n' "$output" | tail -1)" "saying what it could not do: $output" || return 1
     record="$base_dir/.cs/local/worktree-imports/task1"
     cp "$record/roots" "$TEST_TMPDIR/roots.kept" && printf 'import\0../victim\0' > "$record/roots" || return 1
     status=0
