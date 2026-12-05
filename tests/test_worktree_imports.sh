@@ -443,8 +443,8 @@ _remove_case() {  # base_dir
     output=$(PATH="$cmpbin:$PATH" "$CS_BIN" -rm "$name@task1" --force < /dev/null 2>&1) || status=$?
     assert_eq "1" "$status" "--force refuses the feature's own work: $output" || return 1
     assert_eq "Error: Worktree session '$name@task1' holds 1 file git does not track:
-    import/data/b.txt
-Add --delete-files to remove it with --force" "$output" "the refusal lists only the root file the feature changed" || return 1
+    import/  (1 file)
+Add --delete-files to remove it with --force" "$output" "the refusal counts only the root file the feature changed" || return 1
     assert_eq ".env
 import/data/b.txt" "$(sed -n "s|^$wt/||p" "$TEST_TMPDIR/cmp.log" | LC_ALL=C sort)" "only that file and the file outside the roots are compared" || return 1
     status=0
