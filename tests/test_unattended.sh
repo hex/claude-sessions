@@ -65,7 +65,34 @@ _unattended_brief() {  # path
         '## Report back' 'The run reports itself.' '' \
         '## Allowed commands' '- `wh * -- *`' '- `npm test`' '' \
         '## Sandbox' 'Hosts and folders the run reaches:' '- registry.npmjs.org' '- ~/.npm' '' \
-        '## Tasks' '- 7: tidy the README' '- 9: fix the flaky test' > "$1"
+        '## Tasks' '- 7: tidy the README' '- 9: fix the flaky test' '' \
+        '## Delivery' '- goal: branch' '- 7: branch' '- 9: analysis' > "$1"
+}
+
+# The brief at <path> with its ## Delivery, its last section, holding the
+# items of <items>, separated by ;.
+_with_delivery() {  # path, items
+    awk '$0 == "## Delivery" { exit } { print }' "$1" > "$1.cut"
+    printf '%s\n' '## Delivery' >> "$1.cut"
+    printf '%s\n' "$2" | tr ';' '\n' | sed '/^$/d; s/^/- /' >> "$1.cut"
+    mv "$1.cut" "$1"
+}
+
+# The brief at <path> with its ## Tasks holding the items of <items>,
+# separated by ;.
+_with_tasks() {  # path, items
+    awk -v items="$2" '
+        $0 == "## Tasks" { print; n = split(items, t, ";"); for (i = 1; i <= n; i++) if (t[i] != "") print "- " t[i]; print ""; skip = 1; next }
+        skip && /^## / { skip = 0 }
+        !skip { print }' "$1" > "$1.cut"
+    mv "$1.cut" "$1"
+}
+
+# cs -spawn --unattended accepts the brief at <path> as <name>; the seed it
+# stages is taken back, so a later spawn of the base is no second run.
+_spawn_accepts() {  # name, brief
+    _spawn_unattended "$1" "$2" > /dev/null 2>&1 || return 1
+    rm -f "$CS_SESSIONS_ROOT/.spawn/$1.seed"
 }
 
 # cs -spawn --unattended run from the base, the way the skill runs it.
@@ -228,7 +255,7 @@ test_spawn_unattended_stages_the_brief_behind_the_flag() {
     assert_eq "$UNATTENDED_MARK" "$(sed -n 3p "$seed")" "the flag is the line after the spawner" || return 1
     assert_eq "$SPAWN_MARK" "$(sed -n 4p "$seed")" "the brief marker follows the flag" || return 1
     assert_eq "$(cat "$brief")" "$(tail -n +5 "$seed")" "the brief follows verbatim" || return 1
-    assert_output_contains "$out" "base@feat: an unattended run with 2 base task(s), 2 allowed command pattern(s), 1 sandbox host(s) and 1 sandbox folder(s)" \
+    assert_output_contains "$out" "base@feat: an unattended run with 2 base task(s), 2 allowed command pattern(s), 1 sandbox host(s) and 1 sandbox folder(s); delivery: the goal as branch, and the tasks as 1 branch, 1 analysis and 0 options" \
         "the spawn says what it read from the brief" || return 1
 }
 
@@ -346,6 +373,48 @@ PATTERNS
     done
 }
 
+# Each item of an unattended run is delivered one way, which the brief's
+# ## Delivery gives: the goal by the id goal, and each ## Tasks item by the
+# text before its first colon, as facts.md names it. A ## Delivery the run
+# could not read so is refused, naming what is wrong, with nothing staged: no
+# item, an item that is not <id>: <mode>, a word that is no mode, an id no
+# ## Tasks item holds, an id given a mode twice, the goal or a task given
+# none, an id holding a / (it names a file under notes/deliver/), and the
+# task the goal is (the skill's sentence in ## Goal) given a mode other than
+# the goal's.
+test_spawn_unattended_refuses_a_delivery_it_cannot_read() {
+    local brief="$TEST_TMPDIR/brief.md" err items why
+    while IFS='|' read -r items why; do
+        [ -n "$why" ] || continue
+        _unattended_brief "$brief"
+        _with_delivery "$brief" "$items"
+        err=$(_spawn_unattended base@feat "$brief" 2>&1 >/dev/null) && { echo "  the delivery '$items' was accepted"; return 1; }
+        assert_eq "Error: cs -spawn --unattended: $why" "$err" "$items" || return 1
+        _nothing_staged || { echo "  a refused spawn staged a seed"; return 1; }
+    done <<CASES
+|$brief has no item under ## Delivery; give the goal and each ## Tasks id one delivery mode, branch, analysis or options, as - goal: branch
+goal branch;7: branch;9: branch|the ## Delivery item 'goal branch' in $brief is not <id>: <mode>
+goal: merge;7: branch;9: branch|the ## Delivery item 'goal: merge' in $brief names no delivery mode; the modes are branch, analysis and options
+goal:;7: branch;9: branch|the ## Delivery item 'goal:' in $brief names no delivery mode; the modes are branch, analysis and options
+goal: branch;7 :  merge;9: branch|the ## Delivery item '7 :  merge' in $brief names no delivery mode; the modes are branch, analysis and options
+goal: branch;7: branch;9: branch;8: options|the ## Delivery item '8: options' in $brief names 8, which no ## Tasks item holds before its colon; write each ## Tasks line as - <id>: <subject>, an id of its own before the first colon
+goal: branch;7: branch;7: analysis;9: branch|the ## Delivery of $brief gives 7 a mode twice
+goal: branch;7: branch|the ## Delivery of $brief gives no mode to 9; write each ## Tasks line as - <id>: <subject>, an id of its own before the first colon
+7: branch;9: branch|the ## Delivery of $brief gives no mode to the goal
+goal: branch;7: branch;9: branch;x/y: analysis|the ## Delivery item 'x/y: analysis' in $brief names x/y, which no ## Tasks item holds before its colon; write each ## Tasks line as - <id>: <subject>, an id of its own before the first colon
+CASES
+    _unattended_brief "$brief"
+    awk '$0 == "Ship it." { print "Tidy the README. Task 7 under the Tasks section is this goal: when its item comes, end it with the line cs-task-done."; next } { print }' \
+        "$brief" > "$brief.cut" && mv "$brief.cut" "$brief"
+    _with_delivery "$brief" "goal: branch;7: analysis;9: branch"
+    err=$(_spawn_unattended base@feat "$brief" 2>&1 >/dev/null) && { echo "  the goal's task with a mode of its own was accepted"; return 1; }
+    assert_eq "Error: cs -spawn --unattended: the ## Delivery of $brief gives 7, the task the goal is, the mode analysis, where the goal's is branch" \
+        "$err" "the goal's task takes the goal's mode" || return 1
+    _nothing_staged || { echo "  a refused spawn staged a seed"; return 1; }
+    _with_delivery "$brief" "goal: options;7:options;9 :  branch"
+    _spawn_unattended base@feat "$brief" > /dev/null 2>&1 || { echo "  a delivery spaced otherwise was refused"; return 1; }
+}
+
 # The launch reads the folders again from the seed it takes, so a seed that
 # names one cs -spawn would refuse starts nothing and writes nothing; in the
 # spawn's own window the seed is set aside, and spawning again with the
@@ -389,6 +458,82 @@ test_launch_refuses_a_seed_whose_wh_pattern_could_chain() {
     err=$(CS_SPAWN_TOKEN="$(sed -n 1p "$seed")" "$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on"; return 1; }
     assert_eq "Error: the ## Allowed commands pattern 'wh * -- make; *' in the seed's brief $(WH_PATTERN_REFUSAL)" \
         "$(printf '%s\n' "$err" | tail -1)" "the open names the pattern" || return 1
+    assert_not_exists "$seed" "the seed is not staged" || return 1
+    assert_file_exists "$seed.stale" "the seed is set aside" || return 1
+    assert_not_exists "$(RUN)" "no run folder written" || return 1
+    assert_not_exists "$TEST_TMPDIR/claude-args" "claude never starts" || return 1
+}
+
+# A ## Tasks id is the text before the item's first colon, or the whole
+# item, with the blanks around it dropped, as the run's hook reads it. The
+# id goal names the goal under ## Delivery, so no task holds it, and an
+# empty id names nothing. An analysis or options task's page is
+# notes/deliver/<id>.md, so its id holds no /; a branch task's id may, as
+# nothing names a file by it. Each refusal says how to rewrite the line.
+test_spawn_unattended_refuses_a_task_id_its_delivery_cannot_name() {
+    local brief="$TEST_TMPDIR/brief.md" err tasks items why hint
+    hint="write each ## Tasks line as - <id>: <subject>, an id of its own before the first colon"
+    while IFS='|' read -r tasks items why; do
+        [ -n "$why" ] || continue
+        _unattended_brief "$brief"
+        _with_tasks "$brief" "$tasks"
+        _with_delivery "$brief" "$items"
+        err=$(_spawn_unattended base@feat "$brief" 2>&1 >/dev/null) && { echo "  the tasks '$tasks' were accepted"; return 1; }
+        assert_eq "Error: cs -spawn --unattended: $why" "$err" "$tasks" || return 1
+        _nothing_staged || { echo "  a refused spawn staged a seed"; return 1; }
+    done <<CASES
+7: tidy;goal: do another thing|goal: branch;7: branch|the ## Tasks item 'goal: do another thing' in $brief has the id goal, which ## Delivery keeps for the goal; $hint
+7: tidy;: fix it|goal: branch;7: branch|the ## Tasks item ': fix it' in $brief has no id before its colon; $hint
+7: tidy;docs/x.md: rewrite|goal: branch;7: branch;docs/x.md: analysis|the ## Delivery item 'docs/x.md: analysis' in $brief gives docs/x.md the mode analysis, whose page is notes/deliver/<id>.md, and an id with a / names no file there; $hint, with no / in it
+CASES
+    _unattended_brief "$brief"
+    _with_tasks "$brief" "7: tidy;docs/x.md: rewrite"
+    _with_delivery "$brief" "goal: branch;7: branch;docs/x.md: branch"
+    _spawn_accepts base@slash "$brief" || { echo "  a branch task whose id holds a / was refused"; return 1; }
+    _unattended_brief "$brief"
+    _with_tasks "$brief" "7: tidy;Fix lib/foo.sh so it works"
+    _with_delivery "$brief" "goal: branch;7: branch;Fix lib/foo.sh so it works: branch"
+    _spawn_accepts base@whole "$brief" || { echo "  a branch task whose whole line is its id was refused"; return 1; }
+    _unattended_brief "$brief"
+    _with_tasks "$brief" "$(printf '7\f'): tidy"
+    _with_delivery "$brief" "$(printf 'goal:\fanalysis;7\f: analysis')"
+    _spawn_accepts base@blank "$brief" || { echo "  an id or a mode with a form feed beside it was refused"; return 1; }
+}
+
+# The task the goal is, which the skill names in ## Goal with "Task <id>
+# under the Tasks section is this goal", is read with the sentence wrapped
+# across lines, and must be a ## Tasks item.
+test_spawn_unattended_reads_the_goals_own_task_across_lines() {
+    local brief="$TEST_TMPDIR/brief.md" err
+    _unattended_brief "$brief"
+    awk '$0 == "Ship it." { print "Tidy the README. Task 7 under the Tasks"; print "section is this goal: when its item comes, end it with the line cs-task-done."; next } { print }' \
+        "$brief" > "$brief.cut" && mv "$brief.cut" "$brief"
+    _with_delivery "$brief" "goal: branch;7: analysis;9: branch"
+    err=$(_spawn_unattended base@feat "$brief" 2>&1 >/dev/null) && { echo "  the goal's task with a mode of its own was accepted"; return 1; }
+    assert_eq "Error: cs -spawn --unattended: the ## Delivery of $brief gives 7, the task the goal is, the mode analysis, where the goal's is branch" \
+        "$err" "the sentence is read across lines" || return 1
+    _with_tasks "$brief" "9: fix the flaky test"
+    _with_delivery "$brief" "goal: branch;9: branch"
+    err=$(_spawn_unattended base@feat "$brief" 2>&1 >/dev/null) && { echo "  a goal naming a task the brief does not hold was accepted"; return 1; }
+    assert_eq "Error: cs -spawn --unattended: the ## Goal of $brief says Task 7 under the Tasks section is this goal, and no ## Tasks item holds 7; write each ## Tasks line as - <id>: <subject>, an id of its own before the first colon" \
+        "$err" "the goal's task is a ## Tasks item" || return 1
+    _nothing_staged || { echo "  a refused spawn staged a seed"; return 1; }
+}
+
+# The launch reads the ## Delivery again from the seed it takes, so a seed
+# whose delivery cs -spawn would refuse starts nothing and writes nothing; in
+# the spawn's own window the seed is set aside.
+test_launch_refuses_a_seed_whose_delivery_cs_spawn_refuses() {
+    local seed="$CS_SESSIONS_ROOT/.spawn/base@feat.seed" err
+    _deploy_rail_files
+    _claude_records_its_args
+    create_test_session_with_git base > /dev/null
+    _unattended_brief "$TEST_TMPDIR/brief.md"
+    _spawn_unattended base@feat "$TEST_TMPDIR/brief.md" > /dev/null 2>&1 || { echo "  cs -spawn --unattended failed"; return 1; }
+    awk '$0 == "- 9: analysis" { print "- 9: merge"; next } { print }' "$seed" > "$seed.cut" && mv "$seed.cut" "$seed"
+    err=$(CS_SPAWN_TOKEN="$(sed -n 1p "$seed")" "$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on"; return 1; }
+    assert_eq "Error: the ## Delivery item '9: merge' in the seed's brief names no delivery mode; the modes are branch, analysis and options" \
+        "$(printf '%s\n' "$err" | tail -1)" "the open names the item" || return 1
     assert_not_exists "$seed" "the seed is not staged" || return 1
     assert_file_exists "$seed.stale" "the seed is set aside" || return 1
     assert_not_exists "$(RUN)" "no run folder written" || return 1
@@ -3174,6 +3319,9 @@ run_test test_spawn_unattended_refuses_a_brief_with_no_done_when_items
 run_test test_spawn_unattended_refuses_a_sandbox_item_that_is_no_host_or_folder
 run_test test_spawn_unattended_refuses_a_sandbox_folder_over_cs_or_claude_code
 run_test test_spawn_unattended_refuses_a_wh_pattern_that_could_chain
+run_test test_spawn_unattended_refuses_a_delivery_it_cannot_read
+run_test test_spawn_unattended_refuses_a_task_id_its_delivery_cannot_name
+run_test test_spawn_unattended_reads_the_goals_own_task_across_lines
 run_test test_spawn_unattended_refuses_a_leftover_run_folder
 run_test test_spawn_unattended_refuses_a_leftover_feature_branch
 run_test test_spawn_unattended_refuses_an_encrypted_base
@@ -3216,6 +3364,7 @@ run_test test_a_refused_spawn_window_nobody_hears_of_keeps_the_seed
 run_test test_a_seed_set_aside_keeps_an_earlier_one
 run_test test_launch_refuses_a_seed_whose_sandbox_folder_cs_spawn_refuses
 run_test test_launch_refuses_a_seed_whose_wh_pattern_could_chain
+run_test test_launch_refuses_a_seed_whose_delivery_cs_spawn_refuses
 run_test test_launch_refuses_an_unattended_seed_without_a_brief
 run_test test_launch_refuses_a_seed_over_a_recorded_run
 run_test test_the_seed_preview_lists_the_runs_goal_and_tasks

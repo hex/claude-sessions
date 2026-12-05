@@ -2899,6 +2899,42 @@ cs_brief_items() {  # file, title
             if ($0 != "") print
         }'
 }
+
+# The ## Delivery items on stdin, as cs_brief_items prints them, each read
+# as <id>: <mode> with the blanks of any kind around the id and the mode
+# dropped, and an item with no colon trimmed as it stands: one line out for
+# each line in. cs -spawn --unattended and the run's Stop hook read the
+# section through this one rule, so an item the spawn accepts is the one
+# the hook hands out.
+cs_delivery_trim() {
+    LC_ALL=C awk '
+        function trim(s) { gsub(/^[[:space:]]+|[[:space:]]+$/, "", s); return s }
+        {
+            c = index($0, ":")
+            if (c) print trim(substr($0, 1, c - 1)) ": " trim(substr($0, c + 1))
+            else print trim($0)
+        }'
+}
+
+# The id of the ## Tasks item that the ## Goal text <goal> says the goal is,
+# in the sentence the /unattended skill writes, "Task <id> under the Tasks
+# section is this goal", read with the line breaks and blanks in it as one
+# blank each; nothing when the text holds no such sentence. Here, beside the
+# brief readers, as cs -spawn --unattended and the run's Stop hook read it
+# alike.
+cs_brief_goal_task() {  # ## Goal section text
+    printf '%s\n' "$1" | LC_ALL=C awk '
+        { text = text " " $0 }
+        END {
+            gsub(/[[:space:]]+/, " ", text)
+            e = index(text, " under the Tasks section is this goal")
+            if (!e) exit
+            head = substr(text, 1, e - 1)
+            at = 0
+            while ((p = index(substr(head, at + 1), "Task ")) > 0) at += p
+            if (at) print substr(head, at + 5)
+        }'
+}
 # The allow-list, one record per key, in the order `cs -config list` prints:
 #   KEY|group|label|edit|check|choices|default|when|whenText|describe
 # edit is what the panel offers (flag toggles, choice asks with choices, text
@@ -12012,6 +12048,10 @@ $spawner
 #   ## Sandbox            one list item per host the run's shell may reach
 #                         (example.com, *.example.com) or folder outside the
 #                         worktree it may write (/path, ~/path).
+#   ## Delivery           one list item per item of the run, <id>: <mode>:
+#                         the goal by the id goal, each ## Tasks item by the
+#                         text before its first colon; the mode is branch,
+#                         analysis or options (_unattended_delivery_refusal).
 
 # The run's own directory, run/, for session <name>.
 _unattended_run_dir() {  # name
@@ -12659,8 +12699,94 @@ EOF
     done <<EOF
 $items
 EOF
+    why=$(_unattended_delivery_refusal "$brief" "$(cs_brief_goal_task "$(cs_brief_section "$brief" Goal)")" \
+        "$(cs_brief_items "$brief" Tasks)" "$(cs_brief_items "$brief" Delivery)" \
+        "$(cs_brief_items "$brief" Delivery | cs_delivery_trim)") \
+        || error "cs -spawn --unattended: could not read the ## Delivery of $brief"
+    [ -z "$why" ] || error "cs -spawn --unattended: $why"
     task_count=$(cs_brief_items "$brief" Tasks | awk 'END { print NR }')
-    _CS_UNATTENDED_SUMMARY="$name: an unattended run with $task_count base task(s), $allowed allowed command pattern(s), $hosts sandbox host(s) and $folders sandbox folder(s)"
+    _CS_UNATTENDED_SUMMARY="$name: an unattended run with $task_count base task(s), $allowed allowed command pattern(s), $hosts sandbox host(s) and $folders sandbox folder(s); delivery: $(cs_brief_items "$brief" Delivery | cs_delivery_trim | _unattended_delivery_counts)"
+}
+
+# Why the ## Delivery items of the brief at <where> do not give the run one
+# delivery mode for each of its items, as the end of a refusal; nothing when
+# they do. Each item is <id>: <mode>, blanks around either dropped. The ids are
+# goal and the id of each ## Tasks item, the text before its first colon or
+# the whole item, blanks around it dropped, as facts.md names the task; no
+# task holds the id goal or an empty one. The modes are branch (the work
+# committed to the run's branch), analysis and options (a page under
+# notes/deliver/<id>.md, which is why such a task's id holds no /). The task
+# the goal is, <own> (cs_brief_goal_task), is a ## Tasks item and takes the
+# goal's mode, as the run delivers it as the goal. A refusal that names a
+# task's id says how to rewrite its ## Tasks line.
+_unattended_delivery_refusal() {  # where, the goal's own task, ## Tasks items, ## Delivery items as written, the same through cs_delivery_trim
+    CS_WHERE="$1" CS_OWN="$2" CS_TASKS="$3" CS_WRITTEN="$4" CS_DELIVERY="$5" LC_ALL=C awk '
+        function trim(s) { gsub(/^[[:space:]]+|[[:space:]]+$/, "", s); return s }
+        function refuse(why) { print why; refused = 1 }
+        BEGIN {
+            where = ENVIRON["CS_WHERE"]
+            hint = "write each ## Tasks line as - <id>: <subject>, an id of its own before the first colon"
+            n = split(ENVIRON["CS_TASKS"], t, "\n")
+            for (i = 1; i <= n && !refused; i++) {
+                if (t[i] == "") continue
+                c = index(t[i], ":")
+                id = trim(c ? substr(t[i], 1, c - 1) : t[i])
+                if (id == "") { refuse("the ## Tasks item \047" t[i] "\047 in " where " has no id before its colon; " hint); break }
+                if (id == "goal") { refuse("the ## Tasks item \047" t[i] "\047 in " where " has the id goal, which ## Delivery keeps for the goal; " hint); break }
+                if (!(id in task)) { task[id] = 1; ids[++k] = id }
+            }
+            if (refused) exit
+            own = trim(ENVIRON["CS_OWN"])
+            if (own != "" && !(own in task)) {
+                refuse("the ## Goal of " where " says Task " own " under the Tasks section is this goal, and no ## Tasks item holds " own "; " hint)
+                exit
+            }
+            n = split(ENVIRON["CS_DELIVERY"], d, "\n")
+            split(ENVIRON["CS_WRITTEN"], w, "\n")
+            items = 0
+            for (i = 1; i <= n && !refused; i++) {
+                if (d[i] == "") continue
+                items++
+                c = index(d[i], ":")
+                id = trim(substr(d[i], 1, c - 1))
+                if (!c || id == "") { refuse("the ## Delivery item \047" w[i] "\047 in " where " is not <id>: <mode>"); break }
+                m = trim(substr(d[i], c + 1))
+                if (m != "branch" && m != "analysis" && m != "options") {
+                    refuse("the ## Delivery item \047" w[i] "\047 in " where " names no delivery mode; the modes are branch, analysis and options"); break
+                }
+                if (id != "goal" && !(id in task)) {
+                    refuse("the ## Delivery item \047" w[i] "\047 in " where " names " id ", which no ## Tasks item holds before its colon; " hint); break
+                }
+                if (index(id, "/") && m != "branch") {
+                    refuse("the ## Delivery item \047" w[i] "\047 in " where " gives " id " the mode " m ", whose page is notes/deliver/<id>.md, and an id with a / names no file there; " hint ", with no / in it"); break
+                }
+                if (id in mode) { refuse("the ## Delivery of " where " gives " id " a mode twice"); break }
+                mode[id] = m
+            }
+            if (refused) exit
+            if (!items) {
+                refuse(where " has no item under ## Delivery; give the goal and each ## Tasks id one delivery mode, branch, analysis or options, as - goal: branch")
+                exit
+            }
+            if (!("goal" in mode)) { refuse("the ## Delivery of " where " gives no mode to the goal"); exit }
+            for (i = 1; i <= k; i++)
+                if (!(ids[i] in mode)) { refuse("the ## Delivery of " where " gives no mode to " ids[i] "; " hint); exit }
+            if (own != "" && mode[own] != mode["goal"])
+                refuse("the ## Delivery of " where " gives " own ", the task the goal is, the mode " mode[own] ", where the goal\047s is " mode["goal"])
+        }'
+}
+
+# How the ## Delivery items on stdin, which _unattended_delivery_refusal
+# accepted, deliver the run: the goal's mode, then how many tasks take each.
+_unattended_delivery_counts() {
+    LC_ALL=C awk '
+        function trim(s) { gsub(/^[[:space:]]+|[[:space:]]+$/, "", s); return s }
+        {
+            c = index($0, ":")
+            id = trim(substr($0, 1, c - 1)); m = trim(substr($0, c + 1))
+            if (id == "goal") goal = m; else n[m]++
+        }
+        END { printf "the goal as %s, and the tasks as %d branch, %d analysis and %d options\n", goal, n["branch"], n["analysis"], n["options"] }'
 }
 
 # Whether a seed is an unattended run's: its flag line sits among the lines
@@ -12763,8 +12889,8 @@ UNATTENDED_GOAL_ITEM='Work the goal in .cs/brief.md until every item under its #
 # Refuse to take an unattended seed for session <name> that this open could
 # not guard, before anything is written: the guard or the policy not
 # deployed, a guard that is not executable, an encrypted session, a run
-# already recorded for the name, or a ## Sandbox item or an ## Allowed
-# commands pattern in the seed's brief (from the line after <mark> in
+# already recorded for the name, or a ## Sandbox item, an ## Allowed
+# commands pattern or a ## Delivery in the seed's brief (from the line after <mark> in
 # <claim>) that cs -spawn --unattended would refuse. The seed stays staged as <seed>, so the remedy for a bad item is
 # to remove it and spawn again.
 _unattended_launch_precheck() {  # name, session_dir, claim, mark, seed
@@ -12804,6 +12930,13 @@ EOF
     done <<EOF
 $items
 EOF
+    why=$(_unattended_delivery_refusal "the seed's brief" \
+        "$(cs_brief_goal_task "$(tail -n +"$(($4 + 1))" "$3" | cs_brief_section /dev/stdin Goal)")" \
+        "$(tail -n +"$(($4 + 1))" "$3" | cs_brief_items /dev/stdin Tasks)" \
+        "$(tail -n +"$(($4 + 1))" "$3" | cs_brief_items /dev/stdin Delivery)" \
+        "$(tail -n +"$(($4 + 1))" "$3" | cs_brief_items /dev/stdin Delivery | cs_delivery_trim)") \
+        || error "$1: could not read ## Delivery from the spawn seed's brief (seed kept; re-open the session to retry)"
+    [ -z "$why" ] || error "$why $fixed"
 }
 
 # The session whose unattended seed this open takes in the spawn's own

@@ -2049,7 +2049,7 @@ test_run_without_a_current_item_parks_the_run() {
     rm -f "$q/queue.current"
     out=$(_un_stop) || return 1
     assert_eq "block" "$(printf '%s' "$out" | jq -r '.decision')" "the Stop is blocked for the report" || return 1
-    assert_eq "cs unattended run: the run is parked: no record of which item was handed out ($q/queue.current). cs wrote its facts to $run/facts.md and mailed boss. Write $q/unattended/notes/report.md now: the decisions that cannot be undone, each parked item with the one action that unblocks it, and what is left. Then end your turn." \
+    assert_eq "cs unattended run: the run is parked: no record of which item was handed out ($q/queue.current). cs wrote its facts to $run/facts.md and mailed boss. Write $q/unattended/notes/report.md now, in four sections: ## Deliveries, each item with its delivery mode, its outcome and where its deliverable is, a commit range or a file; ## Open decisions, every entry of $q/unattended/notes/decisions.md with where it was made; ## Parked, each parked item with the one action that unblocks it; ## Left, what is left. Then end your turn." \
         "$(printf '%s' "$out" | jq -r '.reason')" "the reason names the missing record" || return 1
     assert_eq "parked" "$(cat "$run/state")" "the run is parked" || return 1
     assert_eq "1" "$(_un_mail_count)" "boss is mailed" || return 1
@@ -2081,7 +2081,7 @@ test_run_failure_line_while_verifying_parks_the_run() {
     out=$(_un_stop "could not verify
 cs-task-failed") || return 1
     assert_eq "block" "$(printf '%s' "$out" | jq -r '.decision')" "the Stop is blocked for the report" || return 1
-    assert_eq "cs unattended run: the run is parked: the turn ended on cs-task-failed while the run was verifying. cs wrote its facts to $run/facts.md and mailed boss. Write $q/unattended/notes/report.md now: the decisions that cannot be undone, each parked item with the one action that unblocks it, and what is left. Then end your turn." \
+    assert_eq "cs unattended run: the run is parked: the turn ended on cs-task-failed while the run was verifying. cs wrote its facts to $run/facts.md and mailed boss. Write $q/unattended/notes/report.md now, in four sections: ## Deliveries, each item with its delivery mode, its outcome and where its deliverable is, a commit range or a file; ## Open decisions, every entry of $q/unattended/notes/decisions.md with where it was made; ## Parked, each parked item with the one action that unblocks it; ## Left, what is left. Then end your turn." \
         "$(printf '%s' "$out" | jq -r '.reason')" "the reason names the failure line" || return 1
     assert_eq "parked" "$(cat "$run/state")" "the run is parked" || return 1
     assert_eq "1" "$(_un_mail_count)" "boss is mailed" || return 1
@@ -2392,7 +2392,7 @@ test_run_five_hour_window_parks_an_armed_run_before_its_first_item() {
     _arm_queue "item one" "item two"
     _un_five_hour 90
     out=$(_un_stop "I read the brief.") || return 1
-    assert_eq "cs unattended run: the run is parked: the five-hour window is at 90% (threshold 85%). cs wrote its facts to $run/facts.md and mailed boss. Write $q/unattended/notes/report.md now: the decisions that cannot be undone, each parked item with the one action that unblocks it, and what is left. Then end your turn." \
+    assert_eq "cs unattended run: the run is parked: the five-hour window is at 90% (threshold 85%). cs wrote its facts to $run/facts.md and mailed boss. Write $q/unattended/notes/report.md now, in four sections: ## Deliveries, each item with its delivery mode, its outcome and where its deliverable is, a commit range or a file; ## Open decisions, every entry of $q/unattended/notes/decisions.md with where it was made; ## Parked, each parked item with the one action that unblocks it; ## Left, what is left. Then end your turn." \
         "$(printf '%s' "$out" | jq -r '.reason')" "the first Stop parks the run" || return 1
     assert_eq "parked" "$(cat "$run/state")" "the run is parked" || return 1
     assert_not_exists "$q/queue.current" "no item is handed out" || return 1
@@ -3642,7 +3642,7 @@ test_run_end_whose_mail_cannot_be_kept_stays_pending() {
     assert_eq "0" "$(_inbox | jq -c 'select(.event == "unattended_finished")' | wc -l | tr -d ' ')" "nor logged as ended" || return 1
     rmdir "$run/mail"
     out=$(_un_stop "Back.") || return 1
-    assert_eq "cs unattended run: the run is parked: the five-hour window is at 90% (threshold 85%). cs wrote its facts to $run/facts.md and mailed boss. Write $q/unattended/notes/report.md now: the decisions that cannot be undone, each parked item with the one action that unblocks it, and what is left. Then end your turn." \
+    assert_eq "cs unattended run: the run is parked: the five-hour window is at 90% (threshold 85%). cs wrote its facts to $run/facts.md and mailed boss. Write $q/unattended/notes/report.md now, in four sections: ## Deliveries, each item with its delivery mode, its outcome and where its deliverable is, a commit range or a file; ## Open decisions, every entry of $q/unattended/notes/decisions.md with where it was made; ## Parked, each parked item with the one action that unblocks it; ## Left, what is left. Then end your turn." \
         "$(printf '%s' "$out" | jq -r '.reason')" "the next Stop finishes the end and mails" || return 1
     assert_eq "1" "$(_un_mail_count)" "boss is mailed once" || return 1
     assert_eq "parked" "$(cat "$run/state")" "the run is parked" || return 1
@@ -3685,7 +3685,7 @@ test_run_end_killed_in_its_mail_is_finished_by_the_next_stop() {
     assert_eq "0" "$(_un_mail_count)" "fixture: boss is not mailed" || return 1
     rm -f "$q/limits"
     out=$(_un_stop "Back.") || return 1
-    assert_eq "cs unattended run: the run is parked: the five-hour window is at 90% (threshold 85%). cs wrote its facts to $run/facts.md and mailed boss. Write $q/unattended/notes/report.md now: the decisions that cannot be undone, each parked item with the one action that unblocks it, and what is left. Then end your turn." \
+    assert_eq "cs unattended run: the run is parked: the five-hour window is at 90% (threshold 85%). cs wrote its facts to $run/facts.md and mailed boss. Write $q/unattended/notes/report.md now, in four sections: ## Deliveries, each item with its delivery mode, its outcome and where its deliverable is, a commit range or a file; ## Open decisions, every entry of $q/unattended/notes/decisions.md with where it was made; ## Parked, each parked item with the one action that unblocks it; ## Left, what is left. Then end your turn." \
         "$(printf '%s' "$out" | jq -r '.reason')" "the next Stop finishes the end and asks for the report" || return 1
     assert_eq "1" "$(_un_mail_count)" "boss is mailed" || return 1
     assert_not_exists "$q/spawned-by" "spawned-by goes with the mail" || return 1
@@ -3741,6 +3741,8 @@ test_run_end_mail_goes_past_an_earlier_runs_copy() {
 # verified the run's work, so a task done reads done, not verified. The mail
 # asks the base to mark completed the tasks listed done only at a done end;
 # at a parked end it asks the base to leave every task the run took pending.
+# A task the run delivered as options stays pending at a done end too, with
+# a note naming its page, until the user picks one of its options.
 test_run_end_lists_each_base_task_and_the_mail_says_what_to_mark() {
     local q run task4='4: match C:\new\table with \d+'
     _un_session "btd"
@@ -3758,9 +3760,9 @@ cs-task-failed" > /dev/null || return 1
     _un_verdict "PASS $(_un_head)"
     _un_stop "The verifier is done." > /dev/null || return 1
     assert_eq "done" "$(cat "$run/state")" "fixture: the run is done" || return 1
-    assert_eq "- 7: done
-- 9: parked
-- 4: done" "$(awk 'f && NF; /^## Base tasks$/ { f = 1 }' "$run/facts.md")" "a done end lists each base task with its item's end" || return 1
+    assert_eq "- 7 (mode not recorded): done, 0 commit(s)
+- 9 (mode not recorded): parked, 0 commit(s)
+- 4 (mode not recorded): done, 0 commit(s)" "$(awk 'f && NF; /^## Base tasks$/ { f = 1 }' "$run/facts.md")" "a done end lists each base task with its item's end" || return 1
     assert_eq "unattended run boss@btd is done: every check passed at $(_un_head) and the verifier said PASS. Facts: $run/facts.md. Report: $q/unattended/notes/report.md. Reconcile your task list with the Base tasks in the facts: mark completed each task they list as done, and leave the others pending." \
         "$(_un_mail_body)" "the mail of a done end asks the base to mark the tasks done" || return 1
 
@@ -3775,11 +3777,375 @@ cs-task-failed" > /dev/null || return 1
     _un_five_hour 90
     _un_stop "DELTA" > /dev/null || return 1
     assert_eq "parked" "$(cat "$run/state")" "fixture: the run is parked" || return 1
-    assert_eq "- 7: left
-- 9: not reached
-- 4: done, not verified" "$(awk 'f && NF; /^## Base tasks$/ { f = 1 }' "$run/facts.md")" "a parked end lists a done task as not verified" || return 1
+    assert_eq "- 7 (mode not recorded): left, 0 commit(s)
+- 9 (mode not recorded): not reached, 0 commit(s)
+- 4 (mode not recorded): done, not verified, 0 commit(s)" "$(awk 'f && NF; /^## Base tasks$/ { f = 1 }' "$run/facts.md")" "a parked end lists a done task as not verified" || return 1
     assert_eq "unattended run boss@btp is parked: the five-hour window is at 90% (threshold 85%). Facts: $run/facts.md. Report: $q/unattended/notes/report.md. Leave every task the run took pending until a person checks the run." \
         "$(_un_mail_body)" "the mail of a parked end asks the base to leave its tasks pending" || return 1
+
+    _un_session "bto"
+    rm -f "$CS_SESSIONS_ROOT/boss/.cs/local/mail/new"/*.json
+    q="$CLAUDE_SESSION_META_DIR/local"
+    run=$(_un_run)
+    _un_delivery_brief branch analysis options
+    _un_start "Work the goal in .cs/brief.md until every item under its ## Done when holds." "4: ask the team" "40: build it" || return 1
+    mkdir -p "$q/unattended/notes/deliver"
+    printf 'What the team said.\n' > "$q/unattended/notes/deliver/4.md"
+    printf '<p>Two ways to build it.</p>\n' > "$q/unattended/notes/deliver/40.html"
+    _un_stop "cs-task-done" > /dev/null || return 1
+    _un_stop "cs-task-done" > /dev/null || return 1
+    _un_stop "cs-task-done" > /dev/null || return 1
+    assert_eq "verifying" "$(cat "$run/state")" "fixture: every item of the options run ended" || return 1
+    _un_verdict "PASS $(_un_head)"
+    _un_stop "The verifier is done." > /dev/null || return 1
+    assert_eq "done" "$(cat "$run/state")" "fixture: the options run is done" || return 1
+    assert_eq "unattended run boss@bto is done: every check passed at $(_un_head) and the verifier said PASS. Facts: $run/facts.md. Report: $q/unattended/notes/report.md. Reconcile your task list with the Base tasks in the facts: mark completed each task they list as done, and leave the others pending. Leave task 40 pending too, as the run delivered it as options: add a note to it that its options are in $q/unattended/notes/deliver/40.html, and mark it completed only once the user picks one." \
+        "$(_un_mail_body)" "the mail of a done end keeps a task delivered as options pending, pointing at its page" || return 1
+
+    _un_session "btg"
+    rm -f "$CS_SESSIONS_ROOT/boss/.cs/local/mail/new"/*.json
+    q="$CLAUDE_SESSION_META_DIR/local"
+    run=$(_un_run)
+    printf '%s\n' '# feature' '' '## Goal' 'Say hello in the README. Task 4 under the Tasks' \
+        'section is this goal: when its item comes, end it with the line cs-task-done.' '' \
+        '## Done when' '- the README says hello' '' '## Tasks' '- 4: ask the team' '- 40: build it' '' \
+        '## Delivery' '- goal: options' '- 4: options' '- 40: options' > "$run/brief.md"
+    _un_start "Work the goal in .cs/brief.md until every item under its ## Done when holds." "4: ask the team" "40: build it" || return 1
+    mkdir -p "$q/unattended/notes/deliver"
+    printf '<p>Three ways to say hello.</p>\n' > "$q/unattended/notes/deliver/goal.html"
+    printf 'Two ways to build it.\n' > "$q/unattended/notes/deliver/40.md"
+    _un_stop "cs-task-done" > /dev/null || return 1
+    _un_stop "cs-task-done" > /dev/null || return 1
+    _un_stop "cs-task-done" > /dev/null || return 1
+    assert_eq "verifying" "$(cat "$run/state")" "fixture: every item of the goal's options run ended" || return 1
+    _un_verdict "PASS $(_un_head)"
+    _un_stop "The verifier is done." > /dev/null || return 1
+    assert_eq "done" "$(cat "$run/state")" "fixture: the goal's options run is done" || return 1
+    assert_eq "unattended run boss@btg is done: every check passed at $(_un_head) and the verifier said PASS. Facts: $run/facts.md. Report: $q/unattended/notes/report.md. Reconcile your task list with the Base tasks in the facts: mark completed each task they list as done, and leave the others pending. Leave task 4 pending too, as the run delivered it as options: add a note to it that its options are in $q/unattended/notes/deliver/goal.html, and mark it completed only once the user picks one. Leave task 40 pending too, as the run delivered it as options: add a note to it that its options are in $q/unattended/notes/deliver/40.md, and mark it completed only once the user picks one." \
+        "$(_un_mail_body)" "the mail points the goal's own options task at the goal's page, and a Markdown page at its .md" || return 1
+
+    _un_session "btn"
+    rm -f "$CS_SESSIONS_ROOT/boss/.cs/local/mail/new"/*.json
+    q="$CLAUDE_SESSION_META_DIR/local"
+    run=$(_un_run)
+    _un_delivery_brief branch analysis options
+    _un_start "Work the goal in .cs/brief.md until every item under its ## Done when holds." "4: ask the team" "40: build it" || return 1
+    mkdir -p "$q/unattended/notes/deliver"
+    printf 'What the team said.\n' > "$q/unattended/notes/deliver/4.md"
+    _un_stop "cs-task-done" > /dev/null || return 1
+    _un_stop "cs-task-done" > /dev/null || return 1
+    _un_stop "cs-task-done" > /dev/null || return 1
+    assert_eq "verifying" "$(cat "$run/state")" "fixture: every item of the pageless options run ended" || return 1
+    _un_verdict "PASS $(_un_head)"
+    _un_stop "The verifier is done." > /dev/null || return 1
+    assert_eq "done" "$(cat "$run/state")" "fixture: the pageless options run is done" || return 1
+    assert_eq "- 40 (options): done, 0 commit(s), no deliver file" "$(_un_facts_section "Base tasks" | grep '^- 40 ')" "fixture: facts.md says task 40 has no page" || return 1
+    assert_eq "unattended run boss@btn is done: every check passed at $(_un_head) and the verifier said PASS. Facts: $run/facts.md. Report: $q/unattended/notes/report.md. Reconcile your task list with the Base tasks in the facts: mark completed each task they list as done, and leave the others pending. Leave task 40 pending too, as the run delivered it as options: it wrote no options page for it, neither $q/unattended/notes/deliver/40.md nor $q/unattended/notes/deliver/40.html, so add a note to it that its options are missing." \
+        "$(_un_mail_body)" "the mail of a done end says an options task has no page when the run wrote none" || return 1
+}
+
+# The brief of a run whose ## Delivery gives the goal <goal mode>, task 4
+# <4's mode> and task 40 <40's mode>.
+_un_delivery_brief() {  # goal mode, 4's mode, 40's mode
+    printf '%s\n' '# feature' '' '## Goal' 'Say hello in the README.' '' '## Done when' '- the README says hello' '' \
+        '## Tasks' '- 4: ask the team' '- 40: build it' '' \
+        '## Delivery' "- goal: $1" "- 4: $2" "- 40: $3" > "$(_un_run)/brief.md"
+}
+
+# The lines of the Stop's block that say how to deliver its item.
+_un_delivery_lines() {  # Stop output
+    printf '%s' "$1" | jq -r '.reason' | { grep '^Deliver it as ' || [ $? -eq 1 ]; }
+}
+
+# Each item a run hands out, and hands back unfinished, says how to deliver
+# it, from the brief's ## Delivery: a ## Tasks item by its id, the text
+# before its first colon matched whole (4 is not 40), and any other item,
+# the goal and a failed round's gap alike, as the goal. The wake of a
+# rotation whose /clear never came hands the item back the same way. Blanks
+# of any kind around an id or a mode are dropped, as cs -spawn drops them. A
+# brief with no ## Delivery, as a run going when cs was updated has, says
+# nothing of it.
+test_run_hands_each_item_out_with_its_delivery() {
+    local q notes out err rc
+    _un_session "dm"
+    q="$CLAUDE_SESSION_META_DIR/local"
+    notes="$q/unattended/notes"
+    _un_delivery_brief options analysis branch
+    _arm_queue "Work the goal in .cs/brief.md until every item under its ## Done when holds." "4: ask the team" "40: build it" "the README does not say hello"
+    out=$(_un_stop) || return 1
+    assert_eq "Deliver it as options: lay out two to four alternatives in $notes/deliver/goal.md, or in $notes/deliver/goal.html as HTML that loads nothing from the network, each with what it looks like, recommend one, and apply none of them." \
+        "$(_un_delivery_lines "$out")" "the goal is handed out as options" || return 1
+    out=$(_un_stop "DELTA") || return 1
+    assert_output_contains "$out" "Keep working on it" "fixture: the goal is handed back" || return 1
+    assert_eq "Deliver it as options: lay out two to four alternatives in $notes/deliver/goal.md, or in $notes/deliver/goal.html as HTML that loads nothing from the network, each with what it looks like, recommend one, and apply none of them." \
+        "$(_un_delivery_lines "$out")" "the goal handed back says it too" || return 1
+    out=$(_un_stop "cs-task-done") || return 1
+    assert_eq "Deliver it as analysis: write what you found and what you recommend to $notes/deliver/4.md, and change no code." \
+        "$(_un_delivery_lines "$out")" "task 4 is handed out as analysis" || return 1
+    out=$(_un_stop "cs-task-done") || return 1
+    assert_eq "Deliver it as branch: commit the work to this branch, each commit with the trailer Task: 40." \
+        "$(_un_delivery_lines "$out")" "task 40 is handed out as branch, not as 4" || return 1
+    out=$(_un_stop "cs-task-done") || return 1
+    assert_eq "the README does not say hello" "$(_un_current)" "fixture: the item no task holds is current" || return 1
+    assert_eq "Deliver it as options: lay out two to four alternatives in $notes/deliver/goal.md, or in $notes/deliver/goal.html as HTML that loads nothing from the network, each with what it looks like, recommend one, and apply none of them." \
+        "$(_un_delivery_lines "$out")" "an item no task holds is delivered as the goal" || return 1
+
+    _un_session "dw"
+    q="$CLAUDE_SESSION_META_DIR/local"
+    notes="$q/unattended/notes"
+    _un_delivery_brief branch analysis branch
+    _arm_queue "Work the goal in .cs/brief.md until every item under its ## Done when holds." "4: ask the team" "40: build it"
+    _un_stop >/dev/null || return 1
+    _un_stop "cs-task-done" >/dev/null || return 1
+    assert_eq "4: ask the team" "$(_un_current)" "fixture: task 4 is current" || return 1
+    printf '%s\n%s\n0\n' "$UN_ID" "abcd1234" > "$q/rotation"
+    mkdir -p "$q/wake"
+    : > "$q/wake/rotation-abcd1234"
+    rc=0
+    err=$(_rot_wake "$UN_ID" rotation-abcd1234) || rc=$?
+    assert_eq "2" "$rc" "fixture: the rotation's deadline wakes the run" || return 1
+    assert_eq "Deliver it as analysis: write what you found and what you recommend to $notes/deliver/4.md, and change no code." \
+        "$(printf '%s\n' "$err" | { grep '^Deliver it as ' || [ $? -eq 1 ]; })" "the wake hands task 4 back as analysis" || return 1
+    assert_eq "" "$(printf '%s\n' "$err" | { grep 'command not found' || [ $? -eq 1 ]; })" "the wake runs no command it lacks" || return 1
+
+    _un_session "df"
+    q="$CLAUDE_SESSION_META_DIR/local"
+    notes="$q/unattended/notes"
+    printf '%s\n' '# feature' '' '## Goal' 'Say hello in the README.' '' '## Done when' '- the README says hello' '' \
+        '## Tasks' '- 4: ask the team' '' '## Delivery' "$(printf -- '- goal:\fanalysis')" "$(printf -- '- 4\f: options')" > "$(_un_run)/brief.md"
+    _arm_queue "Work the goal in .cs/brief.md until every item under its ## Done when holds." "4: ask the team"
+    out=$(_un_stop) || return 1
+    assert_eq "Deliver it as analysis: write what you found and what you recommend to $notes/deliver/goal.md, and change no code." \
+        "$(_un_delivery_lines "$out")" "a form feed before the goal's mode is a blank" || return 1
+    out=$(_un_stop "cs-task-done") || return 1
+    assert_eq "Deliver it as options: lay out two to four alternatives in $notes/deliver/4.md, or in $notes/deliver/4.html as HTML that loads nothing from the network, each with what it looks like, recommend one, and apply none of them." \
+        "$(_un_delivery_lines "$out")" "a form feed after a task's id is a blank" || return 1
+
+    _un_session "dn"
+    _un_brief '- the README says hello'
+    _arm_queue "Work the goal in .cs/brief.md until every item under its ## Done when holds." "7: tidy the README"
+    out=$(_un_stop) || return 1
+    assert_output_contains "$out" "First task:" "fixture: the goal is handed out" || return 1
+    assert_eq "" "$(_un_delivery_lines "$out")" "a brief with no ## Delivery gives no delivery" || return 1
+}
+
+# The non-blank lines of one section of the run's facts.md.
+_un_facts_section() {  # title
+    awk -v t="## $1" '/^## / { f = ($0 == t); next } f && NF' "$(_un_run)/facts.md"
+}
+
+# facts.md says how each item was to be delivered and what it left: the
+# goal and each base task with its mode and its commits since the start, a
+# commit counted by its Task trailer matched whole (Task: 400 is not 40), and
+# for analysis and options whether its page is in notes/deliver/, which cs
+# never reads through a link. The commits with no Task trailer are counted
+# too, so a count of 0 cannot hide work the trailer missed. A brief with no
+# ## Delivery says the mode was not recorded.
+test_run_facts_say_how_each_item_was_delivered() {
+    local q run notes
+    _un_session "fd"
+    q="$CLAUDE_SESSION_META_DIR/local"
+    run=$(_un_run)
+    notes="$q/unattended/notes"
+    _un_delivery_brief branch analysis options
+    _un_start "Work the goal in .cs/brief.md until every item under its ## Done when holds." "4: ask the team" "40: build it" || return 1
+    _un_git commit -q --allow-empty -m "Say hello" -m "Task: goal" || return 1
+    _un_stop "cs-task-done" > /dev/null || return 1
+    _un_git commit -q --allow-empty -m "Try the change the team asked about" -m "Task: 4" || return 1
+    mkdir -p "$notes/deliver"
+    printf 'What the team said.\n' > "$notes/deliver/4.md"
+    _un_stop "cs-task-done" > /dev/null || return 1
+    _un_git commit -q --allow-empty -m "Sketch an option" -m "Task: 40" || return 1
+    _un_git commit -q --allow-empty -m "A subagent's commit" || return 1
+    _un_git commit -q --allow-empty -m "Another task's commit" -m "Task: 400" || return 1
+    printf 'elsewhere\n' > "$TEST_TMPDIR/elsewhere.md"
+    ln -s "$TEST_TMPDIR/elsewhere.md" "$notes/deliver/40.md"
+    _un_five_hour 90
+    _un_stop "DELTA" > /dev/null || return 1
+    assert_eq "parked" "$(cat "$run/state")" "fixture: the run is parked" || return 1
+    assert_eq "- goal (branch): 1 commit(s)" "$(_un_facts_section Goal)" "the goal's mode and commits" || return 1
+    assert_eq "- 4 (analysis): done, not verified, 1 commit(s), deliver/4.md present
+- 40 (options): left, 1 commit(s), deliver/40.md is a link, which cs did not follow" \
+        "$(_un_facts_section "Base tasks")" "each task's mode, commits and page" || return 1
+    assert_eq "Commits with no Task trailer: 1." "$(_un_facts_section Branch | grep '^Commits with no Task trailer')" "the commits no trailer names" || return 1
+
+    _un_session "fn"
+    run=$(_un_run)
+    _un_brief '- the README says hello'
+    _un_start "Work the goal in .cs/brief.md until every item under its ## Done when holds." "7: tidy the README" || return 1
+    _un_git commit -q --allow-empty -m "Tidy" || return 1
+    _un_five_hour 90
+    _un_stop "DELTA" > /dev/null || return 1
+    assert_eq "parked" "$(cat "$run/state")" "fixture: the run is parked" || return 1
+    assert_eq "- goal (mode not recorded): 0 commit(s)" "$(_un_facts_section Goal)" "no ## Delivery: the goal's mode is not recorded" || return 1
+    assert_eq "- 7 (mode not recorded): left, 0 commit(s)
+- 9 (mode not recorded): not reached, 0 commit(s)" "$(_un_facts_section "Base tasks")" "no ## Delivery: each task's mode is not recorded" || return 1
+    assert_eq "Commits with no Task trailer: 1." "$(_un_facts_section Branch | grep '^Commits with no Task trailer')" "no ## Delivery: the commit is untagged" || return 1
+}
+
+# facts.md points at the judgment calls the run made on its own: how many
+# entries notes/decisions.md holds, each a heading ## D<n>, and where, or that
+# it holds none. The model writes notes/, so cs counts and copies nothing
+# through a link.
+test_run_facts_count_the_open_decisions() {
+    local notes case
+    for case in none two link; do
+        _un_session "od-$case"
+        notes="$CLAUDE_SESSION_META_DIR/local/unattended/notes"
+        _un_start "the goal" || return 1
+        case "$case" in
+            two) printf '%s\n' '# Decisions' '' '## D1 [goal] Which file says hello?' '- Choice: README.md' '## Dates' '' '## D2 [goal] Hello or hi?' '- Choice: hello' > "$notes/decisions.md" ;;
+            link) printf '## D1 [goal] elsewhere\n' > "$TEST_TMPDIR/decisions.md"
+                  ln -s "$TEST_TMPDIR/decisions.md" "$notes/decisions.md" ;;
+        esac
+        _un_five_hour 90
+        _un_stop "DELTA" > /dev/null || return 1
+        assert_eq "parked" "$(cat "$(_un_run)/state")" "fixture $case: the run is parked" || return 1
+        case "$case" in
+            none) assert_eq "- none recorded" "$(_un_facts_section "Open decisions")" "no decisions.md" || return 1 ;;
+            two) assert_eq "- 2 in $notes/decisions.md" "$(_un_facts_section "Open decisions")" "two entries" || return 1 ;;
+            link) assert_eq "- $notes/decisions.md is a link, which cs did not follow" "$(_un_facts_section "Open decisions")" "a link is not read" || return 1 ;;
+        esac
+    done
+}
+
+# The task the goal is, which the skill names in ## Goal with "Task <id>
+# under the Tasks section is this goal", wrapped across lines or not, is
+# the goal's work: it is handed out as the goal, its page is the goal's, and
+# facts.md counts the goal's commits for it, Task: goal and Task: <id> alike.
+test_run_delivers_the_goals_own_task_as_the_goal() {
+    local q notes out
+    _un_session "og"
+    q="$CLAUDE_SESSION_META_DIR/local"
+    notes="$q/unattended/notes"
+    printf '%s\n' '# feature' '' '## Goal' 'Say hello in the README. Task 4 under the Tasks' \
+        'section is this goal: when its item comes, end it with the line cs-task-done.' '' \
+        '## Done when' '- the README says hello' '' '## Tasks' '- 4: ask the team' '- 40: build it' '' \
+        '## Delivery' '- goal: analysis' '- 4: analysis' '- 40: branch' > "$(_un_run)/brief.md"
+    _un_start "Work the goal in .cs/brief.md until every item under its ## Done when holds." "4: ask the team" "40: build it" || return 1
+    out=$(_un_stop "cs-task-done") || return 1
+    assert_eq "4: ask the team" "$(_un_current)" "fixture: task 4 is current" || return 1
+    assert_eq "Deliver it as analysis: write what you found and what you recommend to $notes/deliver/goal.md, and change no code." \
+        "$(_un_delivery_lines "$out")" "the goal's task is handed out as the goal" || return 1
+    mkdir -p "$notes/deliver"
+    printf 'What the team said.\n' > "$notes/deliver/goal.md"
+    _un_git commit -q --allow-empty -m "Note the answer" -m "Task: goal" || return 1
+    _un_git commit -q --allow-empty -m "Note the source" -m "Task: 4" || return 1
+    _un_stop "cs-task-done" > /dev/null || return 1
+    _un_five_hour 90
+    _un_stop "DELTA" > /dev/null || return 1
+    assert_eq "parked" "$(cat "$(_un_run)/state")" "fixture: the run is parked" || return 1
+    assert_eq "- goal (analysis): 2 commit(s), deliver/goal.md present" "$(_un_facts_section Goal)" "the goal counts both trailers" || return 1
+    assert_eq "- 4 (analysis): done, not verified, 2 commit(s), deliver/goal.md present
+- 40 (branch): left, 0 commit(s)" "$(_un_facts_section "Base tasks")" "the goal's task reads as the goal's delivery" || return 1
+}
+
+# A commit whose Task trailer names no item of the run, a typo or another
+# task's id, is counted on a line of its own, so the counts of facts.md add
+# up to the commits since the start.
+test_run_facts_count_commits_whose_trailer_names_no_item() {
+    _un_session "fu"
+    _un_delivery_brief branch branch branch
+    _un_start "Work the goal in .cs/brief.md until every item under its ## Done when holds." "4: ask the team" "40: build it" || return 1
+    _un_git commit -q --allow-empty -m "Say hello" -m "Task: goal" || return 1
+    _un_git commit -q --allow-empty -m "Another task's commit" -m "Task: 400" || return 1
+    _un_git commit -q --allow-empty -m "A commit tagged in words" -m "Task: 4 (the team)" || return 1
+    _un_git commit -q --allow-empty -m "A subagent's commit" || return 1
+    _un_five_hour 90
+    _un_stop "DELTA" > /dev/null || return 1
+    assert_eq "parked" "$(cat "$(_un_run)/state")" "fixture: the run is parked" || return 1
+    assert_eq "Commits with no Task trailer: 1.
+Commits whose Task trailer names no item of the run: 2." "$(_un_facts_section Branch | grep '^Commits ')" "each commit is counted once" || return 1
+}
+
+# A Task trailer matches an id as text: 04 and 4.0 are not 4.
+test_run_facts_match_a_trailer_as_text() {
+    _un_session "ft"
+    _un_delivery_brief branch branch branch
+    _un_start "Work the goal in .cs/brief.md until every item under its ## Done when holds." "4: ask the team" "40: build it" || return 1
+    _un_git commit -q --allow-empty -m "Task four" -m "Task: 4" || return 1
+    _un_git commit -q --allow-empty -m "Zero four" -m "Task: 04" || return 1
+    _un_git commit -q --allow-empty -m "Four point oh" -m "Task: 4.0" || return 1
+    _un_five_hour 90
+    _un_stop "DELTA" > /dev/null || return 1
+    assert_eq "parked" "$(cat "$(_un_run)/state")" "fixture: the run is parked" || return 1
+    assert_eq "- 4 (branch): left, 1 commit(s)" "$(_un_facts_section "Base tasks" | grep '^- 4 ')" "only Task: 4 counts for 4" || return 1
+}
+
+# facts.md counts an entry of decisions.md at any heading depth from ## on,
+# indented up to three blanks, and none inside a fence, as an example is
+# not a decision, unless the fence never closes. A file that holds text and no such heading, as a run
+# started before the entries had a shape writes, says to read it rather
+# than that there are none.
+test_run_facts_count_decisions_the_way_the_run_writes_them() {
+    local notes case
+    for case in old mixed unclosed; do
+        _un_session "dw-$case"
+        notes="$CLAUDE_SESSION_META_DIR/local/unattended/notes"
+        _un_start "the goal" || return 1
+        case "$case" in
+            old) printf '%s\n' 'Picked README.md for the greeting: the docs folder has no index. Reversible.' > "$notes/decisions.md" ;;
+            mixed) printf '%s\n' '### D1 [goal] Which file?' '- Choice: README.md' '   ## D2 [goal] Hello or hi?' '```' '## D3 [goal] an example' '```' > "$notes/decisions.md" ;;
+            unclosed) printf '%s\n' '## D1 [goal] Which file?' '```sh' 'grep hello README.md' '## D2 [goal] Hello or hi?' '## D3 [goal] Where?' > "$notes/decisions.md" ;;
+        esac
+        _un_five_hour 90
+        _un_stop "DELTA" > /dev/null || return 1
+        assert_eq "parked" "$(cat "$(_un_run)/state")" "fixture $case: the run is parked" || return 1
+        case "$case" in
+            old) assert_eq "- $notes/decisions.md holds no ## D<n> heading cs can count; read it for the run's decisions" "$(_un_facts_section "Open decisions")" "a file of text is no none" || return 1 ;;
+            mixed) assert_eq "- 2 in $notes/decisions.md" "$(_un_facts_section "Open decisions")" "two entries, the fenced one left out" || return 1 ;;
+            unclosed) assert_eq "- 3 in $notes/decisions.md" "$(_un_facts_section "Open decisions")" "a fence never closed hides no entry" || return 1 ;;
+        esac
+    done
+}
+
+# A ## Tasks item wrapped in blanks inside its backticks is queued trimmed,
+# and is still handed out by its own id, not as the goal, and facts.md
+# finds its end by its trimmed line.
+test_run_reads_a_task_the_queue_trimmed_by_its_id() {
+    local q notes out
+    _un_session "tt"
+    q="$CLAUDE_SESSION_META_DIR/local"
+    notes="$q/unattended/notes"
+    printf '%s\n' '# feature' '' '## Goal' 'Say hello in the README.' '' '## Done when' '- the README says hello' '' \
+        '## Tasks' '- ` 4: ask the team `' '' '## Delivery' '- goal: branch' '- 4: analysis' > "$(_un_run)/brief.md"
+    _arm_queue "Work the goal in .cs/brief.md until every item under its ## Done when holds." "4: ask the team"
+    _un_stop > /dev/null || return 1
+    out=$(_un_stop "cs-task-done") || return 1
+    assert_eq "4: ask the team" "$(_un_current)" "fixture: task 4 is current" || return 1
+    assert_eq "Deliver it as analysis: write what you found and what you recommend to $notes/deliver/4.md, and change no code." \
+        "$(_un_delivery_lines "$out")" "the trimmed task is handed out by its id" || return 1
+    _un_five_hour 90
+    _un_stop "DELTA" > /dev/null || return 1
+    assert_eq "parked" "$(cat "$(_un_run)/state")" "fixture: the run is parked" || return 1
+    assert_eq "- 4 (analysis): left, 0 commit(s), no deliver file" "$(_un_facts_section "Base tasks")" "facts.md finds the trimmed task's end" || return 1
+}
+
+# facts.md looks through no folder that leads out of the session: neither a
+# notes/deliver/ nor a notes/ that is a link to a folder elsewhere.
+test_run_facts_look_through_no_folder_that_leads_out() {
+    local notes case
+    for case in deliver notes; do
+        _un_session "lo-$case"
+        notes="$CLAUDE_SESSION_META_DIR/local/unattended/notes"
+        _un_delivery_brief branch analysis branch
+        _un_start "Work the goal in .cs/brief.md until every item under its ## Done when holds." "4: ask the team" "40: build it" || return 1
+        mkdir -p "$TEST_TMPDIR/out-$case"
+        printf 'elsewhere\n' > "$TEST_TMPDIR/out-$case/4.md"
+        printf '## D1 [goal] elsewhere\n' > "$TEST_TMPDIR/out-$case/decisions.md"
+        case "$case" in
+            deliver) ln -s "$TEST_TMPDIR/out-$case" "$notes/deliver" ;;
+            notes) rm -rf "$notes" && ln -s "$TEST_TMPDIR/out-$case" "$notes" ;;
+        esac
+        _un_five_hour 90
+        _un_stop "DELTA" > /dev/null || return 1
+        assert_eq "parked" "$(cat "$(_un_run)/state")" "fixture $case: the run is parked" || return 1
+        case "$case" in
+            deliver) assert_eq "- 4 (analysis): left, 0 commit(s), $notes/deliver leads out of the session, so cs did not look" \
+                "$(_un_facts_section "Base tasks" | grep '^- 4 ')" "a linked deliver/ is not read" || return 1 ;;
+            notes) assert_eq "- $notes leads out of the session, so cs did not look" "$(_un_facts_section "Open decisions")" "a linked notes/ is not read" || return 1 ;;
+        esac
+    done
 }
 
 # The mail asks nothing of the base's task list when the brief took no task,
@@ -3830,7 +4196,7 @@ test_run_end_recorded_on_a_running_run_is_finished_by_the_next_stop() {
     assert_eq "running" "$(cat "$run/state")" "fixture: the state is not written" || return 1
     assert_not_exists "$run/item-stops" "fixture: no Stop is counted on the item" || return 1
     out=$(_un_stop "Back.") || return 1
-    assert_eq "cs unattended run: the run is parked: the five-hour window is at 90% (threshold 85%). cs wrote its facts to $run/facts.md and mailed boss. Write $q/unattended/notes/report.md now: the decisions that cannot be undone, each parked item with the one action that unblocks it, and what is left. Then end your turn." \
+    assert_eq "cs unattended run: the run is parked: the five-hour window is at 90% (threshold 85%). cs wrote its facts to $run/facts.md and mailed boss. Write $q/unattended/notes/report.md now, in four sections: ## Deliveries, each item with its delivery mode, its outcome and where its deliverable is, a commit range or a file; ## Open decisions, every entry of $q/unattended/notes/decisions.md with where it was made; ## Parked, each parked item with the one action that unblocks it; ## Left, what is left. Then end your turn." \
         "$(printf '%s' "$out" | jq -r '.reason')" "the Stop finishes the end and asks for the report" || return 1
     assert_eq "parked" "$(cat "$run/state")" "the run is parked" || return 1
     assert_not_exists "$run/end" "the end is finished" || return 1
@@ -3882,7 +4248,7 @@ test_run_end_cut_off_at_the_reports_ask_asks_again() {
     err=$(_un_stop_wake_event "stop-$nonce") || rc=$?
     assert_eq "2" "$rc" "the cut Stop's wake wakes the conversation" || return 1
     out=$(_un_stop "Back." . stop-after-cut.json) || return 1
-    assert_eq "cs unattended run: the run is parked: the five-hour window is at 90% (threshold 85%). cs wrote its facts to $run/facts.md. Write $q/unattended/notes/report.md now: the decisions that cannot be undone, each parked item with the one action that unblocks it, and what is left. Then end your turn." \
+    assert_eq "cs unattended run: the run is parked: the five-hour window is at 90% (threshold 85%). cs wrote its facts to $run/facts.md. Write $q/unattended/notes/report.md now, in four sections: ## Deliveries, each item with its delivery mode, its outcome and where its deliverable is, a commit range or a file; ## Open decisions, every entry of $q/unattended/notes/decisions.md with where it was made; ## Parked, each parked item with the one action that unblocks it; ## Left, what is left. Then end your turn." \
         "$(printf '%s' "$out" | jq -r '.reason')" "the next Stop asks for the report" || return 1
     assert_not_exists "$run/end" "the end is finished" || return 1
     assert_eq "" "$(_un_stop_wake)" "and leaves no wake" || return 1
@@ -4039,7 +4405,7 @@ test_run_fourth_stop_cut_off_in_a_row_gives_the_run_up() {
     _un_wake_file stop-0123456789abcdef
     err=$(_un_stop_wake_event stop-0123456789abcdef) || rc=$?
     assert_eq "2" "$rc" "the wake of a Stop cut off once the wakes are spent wakes the conversation" || return 1
-    assert_eq "cs unattended run: the 3 wakes that bring an unfinished Stop back are spent, and the run's Stops still did not finish, each cut off at its time limit or unable to write a file, so the run stops where it stands: its state still reads running, and cs wrote no facts. cs mailed boss. Write $q/unattended/notes/report.md now: what is done, what is left, and that the run's Stops did not finish. Then end your turn." \
+    assert_eq "cs unattended run: the 3 wakes that bring an unfinished Stop back are spent, and the run's Stops still did not finish, each cut off at its time limit or unable to write a file, so the run stops where it stands: its state still reads running, and cs wrote no facts. cs mailed boss. Write $q/unattended/notes/report.md now: what is done, what is left, every entry of $q/unattended/notes/decisions.md with where it was made, and that the run's Stops did not finish. Then end your turn." \
         "$err" "and gives the run up, saying why" || return 1
     assert_eq "unattended run boss@c4 stopped where it stands: the 3 wakes that bring an unfinished Stop back are spent, and the run's Stops still did not finish, each cut off at its time limit or unable to write a file. Its state still reads running, and cs wrote no facts." \
         "$(_un_mail_body)" "the mail says why" || return 1
@@ -4079,7 +4445,7 @@ test_run_stop_wake_that_cannot_be_counted_gives_the_run_up() {
     later=$(_un_stop "Wrote the report." . stop-after-cut.json) || { _allow_writes "$q/fixed"; return 1; }
     _allow_writes "$q/fixed"
     assert_eq "2" "$rc" "a wake that cannot be counted wakes the conversation" || return 1
-    assert_eq "cs unattended run: cs could not count the wake that brings an unfinished Stop back, as $q/stop-wake cannot be written, so the run stops where it stands: its state still reads running, and cs wrote no facts. cs mailed boss. Write $q/unattended/notes/report.md now: what is done, what is left, and that $q/stop-wake could not be written. Then end your turn." \
+    assert_eq "cs unattended run: cs could not count the wake that brings an unfinished Stop back, as $q/stop-wake cannot be written, so the run stops where it stands: its state still reads running, and cs wrote no facts. cs mailed boss. Write $q/unattended/notes/report.md now: what is done, what is left, every entry of $q/unattended/notes/decisions.md with where it was made, and that $q/stop-wake could not be written. Then end your turn." \
         "$err" "and gives the run up, saying why" || return 1
     assert_eq "unattended run boss@wc stopped where it stands: cs could not count the wake that brings an unfinished Stop back, as $q/stop-wake cannot be written. Its state still reads running, and cs wrote no facts." \
         "$(_un_mail_body)" "the mail says why" || return 1
@@ -4112,7 +4478,7 @@ test_run_give_up_goes_on_past_a_mail_that_hangs() {
     took=$((SECONDS - started))
     [ "$took" -lt 10 ] || { echo "  FAIL: the wake took ${took}s, past the FileChanged hook's 10 seconds, waiting on the mail"; return 1; }
     assert_eq "2" "$rc" "the wake wakes the conversation" || return 1
-    assert_eq "cs unattended run: the 3 wakes that bring an unfinished Stop back are spent, and the run's Stops still did not finish, each cut off at its time limit or unable to write a file, so the run stops where it stands: its state still reads running, and cs wrote no facts. The mail to boss could not be sent. Write $q/unattended/notes/report.md now: what is done, what is left, and that the run's Stops did not finish. Then end your turn." \
+    assert_eq "cs unattended run: the 3 wakes that bring an unfinished Stop back are spent, and the run's Stops still did not finish, each cut off at its time limit or unable to write a file, so the run stops where it stands: its state still reads running, and cs wrote no facts. The mail to boss could not be sent. Write $q/unattended/notes/report.md now: what is done, what is left, every entry of $q/unattended/notes/decisions.md with where it was made, and that the run's Stops did not finish. Then end your turn." \
         "$err" "and says the mail did not go" || return 1
     assert_eq "4" "$(sed -n 3p "$q/stop-wake")" "the give-up is on record" || return 1
 }
@@ -4220,7 +4586,7 @@ test_run_that_cannot_write_its_files_is_given_up_once_its_wakes_are_spent() {
     _allow_writes "$run"
     assert_eq "cs unattended run: could not write $run/progress, so the run stops here with nothing handed out" \
         "$(printf '%s' "$first" | jq -r '.systemMessage')" "the first Stop says which file, and its wake stands" || return 1
-    assert_eq "cs unattended run: cs could not write $run/progress, and the 3 wakes that bring an unfinished Stop back are spent, so the run stops where it stands: its state still reads running, and cs wrote no facts. cs mailed boss. Write $q/unattended/notes/report.md now: what is done, what is left, and that $run could not be written. Then end your turn." \
+    assert_eq "cs unattended run: cs could not write $run/progress, and the 3 wakes that bring an unfinished Stop back are spent, so the run stops where it stands: its state still reads running, and cs wrote no facts. cs mailed boss. Write $q/unattended/notes/report.md now: what is done, what is left, every entry of $q/unattended/notes/decisions.md with where it was made, and that $run could not be written. Then end your turn." \
         "$(printf '%s' "$given" | jq -r '.reason')" "the Stop the last wake brought gives the run up and says why" || return 1
     assert_eq "1" "$(_un_mail_count)" "boss is mailed once" || return 1
     assert_eq "unattended run boss@sg stopped where it stands: cs could not write $run/progress, and the 3 wakes that bring an unfinished Stop back are spent. Its state still reads running, and cs wrote no facts." \
@@ -4264,7 +4630,7 @@ test_run_stop_that_cannot_arm_its_wake_gives_the_run_up_at_once() {
         given=$(_un_stop) || { _allow_writes "$q/fixed"; return 1; }
         later=$(_un_stop "Wrote the report.") || { _allow_writes "$q/fixed"; return 1; }
         _allow_writes "$q/fixed"
-        assert_eq "cs unattended run: cs could not arm the wake that brings an unfinished Stop back, as $q/$what cannot be written, so the run stops where it stands: its state still reads running, and cs wrote no facts. cs mailed boss. Write $q/unattended/notes/report.md now: what is done, what is left, and that $q/$what could not be written. Then end your turn." \
+        assert_eq "cs unattended run: cs could not arm the wake that brings an unfinished Stop back, as $q/$what cannot be written, so the run stops where it stands: its state still reads running, and cs wrote no facts. cs mailed boss. Write $q/unattended/notes/report.md now: what is done, what is left, every entry of $q/unattended/notes/decisions.md with where it was made, and that $q/$what could not be written. Then end your turn." \
             "$(printf '%s' "$given" | jq -r '.reason')" "$what: the Stop gives the run up at once and says why" || return 1
         assert_eq "unattended run boss@na-$what stopped where it stands: cs could not arm the wake that brings an unfinished Stop back, as $q/$what cannot be written. Its state still reads running, and cs wrote no facts." \
             "$(_un_mail_body)" "$what: the mail says why" || return 1
@@ -4330,7 +4696,7 @@ test_run_queue_record_that_cannot_be_written_reaches_the_give_up() {
     printf '%s\n%s\n3\n' "$pid" "$nonce" > "$q/stop-wake"
     given=$(_un_stop "Back." . stop-after-cut.json) || { _allow_writes "$q/fixed"; return 1; }
     _allow_writes "$q/fixed"
-    assert_eq "cs unattended run: cs could not write $q/queue.current, and the 3 wakes that bring an unfinished Stop back are spent, so the run stops where it stands: its state still reads running, and cs wrote no facts. cs mailed boss. Write $q/unattended/notes/report.md now: what is done, what is left, and that $q could not be written. Then end your turn." \
+    assert_eq "cs unattended run: cs could not write $q/queue.current, and the 3 wakes that bring an unfinished Stop back are spent, so the run stops where it stands: its state still reads running, and cs wrote no facts. cs mailed boss. Write $q/unattended/notes/report.md now: what is done, what is left, every entry of $q/unattended/notes/decisions.md with where it was made, and that $q could not be written. Then end your turn." \
         "$(printf '%s' "$given" | jq -r '.reason')" "the Stop the last wake brought gives the run up" || return 1
     assert_eq "cs unattended run: could not write $q/queue.current, so the run stops here with nothing handed out" \
         "$(printf '%s' "$first" | jq -r '.systemMessage')" "the first Stop says which record" || return 1
@@ -4348,7 +4714,7 @@ test_run_queue_record_that_cannot_be_written_reaches_the_give_up() {
     printf '%s\n%s\n3\n' 99999999 0123456789abcdef > "$q/stop-wake"
     given=$(_un_stop "Back." . stop-after-cut.json) || { _allow_writes "$q/fixed"; return 1; }
     _allow_writes "$q/fixed"
-    assert_eq "cs unattended run: cs could not write $q/queue.state, and the 3 wakes that bring an unfinished Stop back are spent, so the run stops where it stands: its state still reads running, and cs wrote no facts. cs mailed boss. Write $q/unattended/notes/report.md now: what is done, what is left, and that $q could not be written. Then end your turn." \
+    assert_eq "cs unattended run: cs could not write $q/queue.state, and the 3 wakes that bring an unfinished Stop back are spent, so the run stops where it stands: its state still reads running, and cs wrote no facts. cs mailed boss. Write $q/unattended/notes/report.md now: what is done, what is left, every entry of $q/unattended/notes/decisions.md with where it was made, and that $q could not be written. Then end your turn." \
         "$(printf '%s' "$given" | jq -r '.reason')" "a queue state that cannot be written reaches the give-up too" || return 1
     assert_eq "1" "$(_un_mail_count)" "boss is mailed once" || return 1
 }
@@ -4539,7 +4905,7 @@ test_run_queue_linked_out_of_the_session_parks_the_run() {
         later=$(_un_stop "Wrote the report." 2>/dev/null) || return 1
         assert_eq "$before" "$(_un_folder_sum "$outside")" "$leg: nothing outside the session changes" || return 1
         assert_eq "parked" "$(cat "$run/state")" "$leg: the run parks" || return 1
-        assert_eq "cs unattended run: the run is parked: $why. cs wrote its facts to $run/facts.md and mailed boss. Write $q/unattended/notes/report.md now: the decisions that cannot be undone, each parked item with the one action that unblocks it, and what is left. Then end your turn." \
+        assert_eq "cs unattended run: the run is parked: $why. cs wrote its facts to $run/facts.md and mailed boss. Write $q/unattended/notes/report.md now, in four sections: ## Deliveries, each item with its delivery mode, its outcome and where its deliverable is, a commit range or a file; ## Open decisions, every entry of $q/unattended/notes/decisions.md with where it was made; ## Parked, each parked item with the one action that unblocks it; ## Left, what is left. Then end your turn." \
             "$(printf '%s' "$out" | jq -r '.reason')" "$leg: one block names the folder and asks for the report" || return 1
         assert_eq "unattended run $CLAUDE_SESSION_NAME is parked: $why. Facts: $run/facts.md. Report: $q/unattended/notes/report.md. Leave every task the run took pending until a person checks the run." \
             "$(_un_mail_body)" "$leg: the mail says why" || return 1
@@ -4805,6 +5171,15 @@ run_test test_run_end_killed_in_its_mail_is_finished_by_the_next_stop
 run_test test_run_end_killed_after_its_mail_went_does_not_send_it_again
 run_test test_run_end_mail_goes_past_an_earlier_runs_copy
 run_test test_run_end_lists_each_base_task_and_the_mail_says_what_to_mark
+run_test test_run_hands_each_item_out_with_its_delivery
+run_test test_run_facts_say_how_each_item_was_delivered
+run_test test_run_facts_count_the_open_decisions
+run_test test_run_delivers_the_goals_own_task_as_the_goal
+run_test test_run_facts_count_commits_whose_trailer_names_no_item
+run_test test_run_facts_match_a_trailer_as_text
+run_test test_run_facts_count_decisions_the_way_the_run_writes_them
+run_test test_run_reads_a_task_the_queue_trimmed_by_its_id
+run_test test_run_facts_look_through_no_folder_that_leads_out
 run_test test_run_end_mail_asks_no_reconcile_without_tasks_or_facts
 run_test test_run_end_recorded_on_a_running_run_is_finished_by_the_next_stop
 run_test test_run_end_cut_off_once_logged_is_logged_once

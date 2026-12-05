@@ -256,9 +256,9 @@ test_the_unattended_skill_carries_the_flag_and_the_docs_name_it() {
         grep -ohE 'cs_brief_(items|section) "[^"]*" ("[^"]+"|[A-Za-z]+)' "$REPO/lib/52-unattended.sh" \
             | sed -E 's/^cs_brief_[a-z]+ "[^"]*" //; s/"//g'
     } | sort -u)
-    # Reachability: six feature sections and Tasks, Allowed commands and Sandbox.
-    [ "$(printf '%s\n' "$sections" | grep -c .)" = 9 ] \
-        || { echo "  FAIL: read these sections from the code, not nine:"; printf '    %s\n' "$sections"; return 1; }
+    # Reachability: six feature sections and Tasks, Allowed commands, Sandbox and Delivery.
+    [ "$(printf '%s\n' "$sections" | grep -c .)" = 10 ] \
+        || { echo "  FAIL: read these sections from the code, not ten:"; printf '    %s\n' "$sections"; return 1; }
     while IFS= read -r section; do
         assert_file_contains "$skill" "^## $section\$" "the brief shape has a '## $section' line" || return 1
     done <<EOF

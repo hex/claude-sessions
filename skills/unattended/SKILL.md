@@ -1,6 +1,6 @@
 ---
 name: unattended
-description: Start an unattended run - draft a brief with the user, confirm in one question round which pending tasks the run takes, the commands the run's guard may approve and the hosts and folders its sandbox opens, then spawn a feature session that works the goal and those tasks to a verified done with nobody at the keyboard. Invoke when the user types /unattended with a goal.
+description: Start an unattended run - draft a brief with the user, confirm in one question round which pending tasks the run takes and how the run delivers each item, the commands the run's guard may approve and the hosts and folders its sandbox opens, then spawn a feature session that works the goal and those tasks to a verified done with nobody at the keyboard. Invoke when the user types /unattended with a goal.
 disable-model-invocation: true
 ---
 
@@ -10,8 +10,11 @@ asks nobody anything: it has no AskUserQuestion, its shell runs in a sandbox
 that keeps it off GitHub and every host the brief does not list, and a guard
 answers Claude Code's prompts from the brief's allowlist. It ends when every
 `## Done when` item holds at its `HEAD`, or when a breaker parks it; either way
-cs writes `facts.md`, the run writes `report.md`, and cs mails this
-session. The work stays on the feature branch until `/finish <task>`.
+cs writes `facts.md`, the run writes `report.md`, its open decisions in a
+section of their own, and cs mails this session. The run delivers each item
+the way the brief says: as commits on the run's branch, as a written analysis,
+or as a page of options for a choice left to the user. Nothing merges by
+itself: the work stays on the feature branch until `/finish <task>`.
 
 Ask every question the run could need here, before the user walks away, in
 one AskUserQuestion call. That call is the only ask for a goal clear enough
@@ -27,7 +30,8 @@ Do these steps in this order, every time, and skip none:
 2. Check the run's name (**Read**): free, or held only by a session a
    refused start left, not open and with no work of its own.
 3. Write the brief file (**Draft the brief**). Its `## Tasks` holds the task
-   the goal covers, or `none` when it covers no task; nothing else yet.
+   the goal covers, or `none` when it covers no task; nothing else yet. Its
+   `## Delivery` gives the goal a mode, and that task the same one.
 4. Read the file back and show it whole and unchanged in your reply. Then
    ask the one round (**Ask once**): question 1 asks about the brief you
    showed, and question 2 names the task the goal covers.
@@ -158,6 +162,10 @@ the mail.
 ## Sandbox
 - <host>
 - <folder>
+
+## Delivery
+- goal: <branch, analysis or options>
+- <id>: <branch, analysis or options>
 ```
 
 Keep every heading, each on its own line: `cs -spawn` refuses a feature
@@ -165,7 +173,8 @@ brief that lacks one of the first six and names it. Under `## Tasks`,
 `## Allowed commands` and `## Sandbox`, a section with nothing in it holds
 the bare word `none`, with no list marker: every line that starts with
 `-`, `*` or `+` is an item, so `- none` would queue a task named none or
-open a host named none.
+open a host named none. `## Delivery` is never `none`: it always gives the
+goal a mode.
 
 **`## Done when`.** Every line of the section is an item, so it holds no
 prose and no `none`, and at least one item. A check is a line that holds
@@ -194,6 +203,39 @@ ending with the sentence: "Task <id> under the Tasks section is this goal:
 when its item comes, end it with the line cs-task-done." The run then does the work
 once, in the goal, and the task still reaches `facts.md`, from which this
 session can reconcile it.
+
+**`## Delivery`.** One item per item of the run, `- <id>: <mode>`: the goal as
+`- goal: <mode>`, and each `## Tasks` line by its id, the text before its
+first colon. `cs -spawn` refuses a brief that leaves the goal or a task
+without a mode, names an id twice or one no `## Tasks` line holds, or names
+another mode than these three. It refuses a `## Tasks` id of `goal` or an
+empty one too, and a `/` in the id of an `analysis` or `options` task,
+whose page the id names; rewrite such a line as `- <id>: <subject>`:
+
+- `branch`: the run commits the work to its branch, each commit with the
+  trailer `Task: <id>` (`Task: goal` for the goal), so the user can read
+  each item's commits on their own. The branch lands only when the user runs
+  `/finish <task>`, and it lands whole: a task that must land on its own
+  needs a run of its own.
+- `analysis`: the run writes what it found and what it recommends to
+  `.cs/local/unattended/notes/deliver/<id>.md` and changes no code.
+- `options`: the run lays out two to four alternatives in the same file,
+  in Markdown, or in `deliver/<id>.html` as HTML that loads nothing from
+  the network, each with
+  what it looks like, recommends one and applies none. The page stays a
+  file the user opens; nothing hosts or publishes it.
+
+No mode merges, pushes or opens a pull request: the run cannot, and nothing
+here gives anyone leave to. Propose `options` for a task that holds an open
+UI or design choice, as a design trade-off waits for the user, and never
+`branch` for one; `analysis` for a question or an investigation; `branch`
+otherwise. The task the goal is or covers takes the goal's mode, and the
+run delivers it as the goal: its commits carry `Task: goal` and its page is
+the goal's. `cs -spawn` refuses another mode. A goal of
+`analysis` or `options` still needs a `## Done when` item: a check that its
+page exists, `` - `test -s .cs/local/unattended/notes/deliver/goal.md || test -s .cs/local/unattended/notes/deliver/goal.html` ``,
+and a statement the verifier judges, such as that the page recommends one
+of at least two alternatives.
 
 **`## Allowed commands`.** Patterns the guard approves when Claude Code
 would otherwise ask, and the only way a `wh` call runs. A pattern matches the
@@ -234,9 +276,10 @@ Show the brief file's text in your reply, whole and as written, then ask
 with one AskUserQuestion call, these questions in this order:
 
 1. **The brief.** "Does the run take this brief and the name <base>@<task>?"
-   Options: take it as drafted; do not spawn. Edits go in Other. Say in the
-   question that the `## Done when` commands run outside the sandbox, with
-   this machine's network and credentials, on code the run may change.
+   Options: take it as drafted; do not spawn. Edits go in Other, a mode of
+   `## Delivery` included. Say in the question that the `## Done when`
+   commands run outside the sandbox, with this machine's network and
+   credentials, on code the run may change.
 2. **The tasks.** "Which pending tasks does the run take after its goal?"
    A task the goal is or covers is not offered: the question names it, by
    its id and subject, as taken with the goal. Of the other pending tasks, with two to four:
@@ -245,6 +288,10 @@ with one AskUserQuestion call, these questions in this order:
    and exactly two options, `Take <id>: <subject>` and `Leave it here`;
    Claude Code refuses a question with one option. With more than four:
    list every one in your reply, and offer all or none, with the ids typed in Other for any other choice.
+   Each task's option description gives the mode you propose for it and
+   why (**Draft the brief**, `## Delivery`); with more than four, the list
+   in your reply does. The question says that another mode goes in Other,
+   as `<id> as analysis`.
    With none, leave this question out; `## Tasks` then holds the goal's
    task, or `none`.
 3. **The allowed commands.** "May the guard approve these patterns?" Options:
@@ -267,7 +314,8 @@ a missing answer as "as proposed".
 
 "Do not spawn" ends the skill: remove the brief file and say no run
 started. Otherwise apply the answers to the brief file: the tasks chosen go
-under `## Tasks`, the rest stay pending here; edits replace what they name.
+under `## Tasks`, each with its mode under `## Delivery`, the rest stay
+pending here; edits replace what they name.
 The file you spawn is the brief the user saw, with only these answers
 applied.
 Ask again only when you cannot read an answer as an edit, or it leaves
@@ -308,10 +356,10 @@ below). Sort a refusal by its subject:
 - **The brief's own text**: a section it lacks (`has no '## <section>'
   section`, which a code fence left open above that heading also causes),
   a `## Done when` with no item, a `## Sandbox` item, an
-  `## Allowed commands` pattern. Fix the brief file and spawn again. Ask one
-  more question first only when the fix changes something the user
-  confirmed: a task, a pattern, a host or folder, a `## Done when` item. A
-  heading or a fence needs no question.
+  `## Allowed commands` pattern, a `## Delivery` item. Fix the brief file
+  and spawn again. Ask one more question first only when the fix changes
+  something the user confirmed: a task, a pattern, a host or folder, a
+  `## Done when` item, a mode. A heading or a fence needs no question.
 - **Anything else**: a second run of the base, an encrypted session, a run
   folder or a `cs/<task>` branch left over, a session of the name that is
   open, a failed `tmux new-window`.
@@ -322,10 +370,13 @@ below). Sort a refusal by its subject:
 
 `cs -spawn` prints one line of what it read from the brief, before the
 attach hint: `<base>@<task>: an unattended run with N base task(s), N
-allowed command pattern(s), N sandbox host(s) and N sandbox folder(s)`.
-Compare each number with the brief the user confirmed: the items under
-`## Tasks` and `## Allowed commands`, and the hosts and the folders under
-`## Sandbox`, a section of `none` counting 0. When a number differs, cs
+allowed command pattern(s), N sandbox host(s) and N sandbox folder(s);
+delivery: the goal as <mode>, and the tasks as N branch, N analysis and N
+options`. Compare each number with the brief the user confirmed: the items
+under `## Tasks` and `## Allowed commands`, the hosts and the folders under
+`## Sandbox`, a section of `none` counting 0, and the goal's mode and how
+many tasks take each mode under `## Delivery`. When a number or the goal's
+mode differs, cs
 read the brief otherwise than the user saw it: keep the brief file, tell
 the user which count differs, both numbers and the brief file's path, and
 stop. The run is already going with what cs read; the user decides whether
@@ -353,17 +404,35 @@ with them. Reading the mail here (`cs -msg`) can raise a permission prompt,
 so the reconcile waits for a person where one shows.
 
 - **A done end** asks you to reconcile your task list. Read `facts.md`:
-  under `## Base tasks` it lists each task the run took by its id, with
-  `done`, `parked`, `left`, `not reached` or `not read`. Mark completed
-  (TaskUpdate) each task listed `done`, and leave every other one pending.
+  under `## Base tasks` it lists each task the run took by its id and its
+  mode, `- <id> (<mode>): <state>, ...`, the state `done`, `parked`,
+  `left`, `not reached` or `not read`. Mark completed
+  (TaskUpdate) each task listed `done`, and leave every other one pending,
+  except a task whose mode is `options`: the mail names it, and it stays
+  pending until the user picks one of its options. Add a note to it
+  (TaskUpdate, its description) naming the page the mail gives, and mark
+  it completed only once the user has picked. When the mail says the run
+  wrote no options page for it, note that its options are missing instead. `/finish` removes that page
+  with the worktree, so say so when you tell the user about the task.
 - **A parked end**, or an end whose `facts.md` cs could not write, asks you
   to leave every task the run took pending until a person checks the run.
   Mark nothing: nothing verified the work, and `facts.md` lists a task
   finished at a parked end as `done, not verified`.
 - **A run that took no task** asks nothing of your task list.
 
-Then tell the user the outcome, each parked item with the one action
-`report.md` says unblocks it, and that `/finish <task>` lands the branch.
+Then tell the user the outcome; each item with its mode and what it
+delivered, from `facts.md` (`## Goal` and `## Base tasks`: its commits,
+and whether the page of an `analysis` or `options` item is there); the
+open decisions, from the `## Open decisions` section of `report.md`, or,
+when the run wrote none, the count and path `facts.md` gives under
+`## Open decisions`, reading `decisions.md` yourself when `facts.md` says
+it holds no heading cs can count; the commits `facts.md` counts under
+`## Branch` as carrying no `Task` trailer or one that names no item, which
+no item's count holds; each parked item with the one action `report.md` says
+unblocks it; and that `/finish <task>` lands the branch. Say that
+`report.md`, `decisions.md` and the pages under `notes/deliver/` are in the
+run's worktree, at `.cs/local/unattended/notes/`, which `/finish` removes
+with the worktree: the user reads them before `/finish`.
 
 Two other mails ask nothing of your task list, and one kind of failed start
 sends none: leave the tasks pending.
