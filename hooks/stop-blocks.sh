@@ -2937,7 +2937,8 @@ _run_refs_snapshot() {
     own=$(awk '/^task_branch:/ { print $2; exit }' "$LOCAL/state" 2>/dev/null || true)
     [ -n "$own" ] || own="cs/${CLAUDE_SESSION_NAME#*@}"
     refs=$(git -C "$SESSION_DIR" for-each-ref --format='%(refname)%09%(objectname)' 2>/dev/null) || return 1
-    IFS= read -r head < "$common/HEAD" && [ -n "$head" ] || return 1
+    IFS= read -r head < "$common/HEAD" || [ -n "$head" ] || return 1
+    [ -n "$head" ] || return 1
     printf '%s\n' "$refs" | awk -F'\t' -v own="refs/heads/$own" '
         $1 == "" || $1 == own || $1 ~ /^refs\/(worktree|bisect|rewritten)\// { next }
         { print }'
@@ -2947,16 +2948,18 @@ _run_refs_snapshot() {
 # Compare the refs the round on record read before its check run
 # (refs-before in its results, _run_checks_start) with the refs now, read
 # into refs-after: each one that moved or went, the base checkout's HEAD
-# included, goes to run/refs-moved as a line of facts.md with the command
-# that puts it back, and RUN_REFS_MOVED names them. cs runs none of the
-# commands: a person working in the base while the checks ran moves its refs
-# too. A ref made since is no move, as the run's shell may make a new branch.
-# Returns 0 when nothing moved or the round has no refs-before (it started
-# no check run), 1 when a ref moved, and 2 when cs could not read or compare
-# the refs, with RUN_REFS_MOVED naming what failed and run/refs-moved saying
-# so.
+# included, is added to run/refs-moved as a line of facts.md with the command
+# that puts it back (_run_refs_moved_lines), which cs does not run. Only a
+# move of the base checkout's HEAD, or of the branch it had out before the
+# checks, counts against the run, and RUN_REFS_MOVED names those: a sibling
+# session's branch, a fetch or a stash in the base moves its refs whatever
+# the checks did. A ref made since is no move, as the run's shell may make a
+# new branch. Returns 0 when nothing moved or the round has no refs-before
+# (it started no check run, or its refs were compared and retired), 1 when
+# HEAD or its branch moved, 3 when only other refs moved, and 2 when cs could
+# not read or compare the refs, with RUN_REFS_MOVED naming what failed.
 _run_refs_compare() {
-    local common moved ref old new
+    local common moved ref old new head="" branch=""
     RUN_REFS_MOVED=""
     [ -n "$RUN_CHECKS" ] && [ -f "$RUN_CHECKS/refs-before" ] || return 0
     if ! common=$(git -C "$SESSION_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) \
@@ -2966,53 +2969,68 @@ _run_refs_compare() {
             !seen[$1] { print $1 "\t" $2 "\t"; next }
             now[$1] != $2 { print $1 "\t" $2 "\t" now[$1] }' "$RUN_CHECKS/refs-after" "$RUN_CHECKS/refs-before"); then
         RUN_REFS_MOVED="the refs of the repository $SESSION_DIR belongs to"
-        _run_set refs-moved "- cs could not read $RUN_REFS_MOVED after the Done when checks began, so it cannot say whether a check moved one."
+        _run_refs_moved_add "- cs could not read $RUN_REFS_MOVED while the Done when checks ran, so it cannot say whether one moved."
         return 2
     fi
     [ -n "$moved" ] || return 0
+    _run_refs_moved_add "$(_run_refs_moved_lines "$common" "$moved")"
+    head=$(awk -F'\t' '$1 == "HEAD" { print $2; exit }' "$RUN_CHECKS/refs-before")
+    case "$head" in 'ref: '*) branch="${head#ref: }" ;; esac
     while IFS=$'\t' read -r ref old new; do
+        [ "$ref" = HEAD ] || { [ -n "$branch" ] && [ "$ref" = "$branch" ]; } || continue
         RUN_REFS_MOVED="${RUN_REFS_MOVED:+$RUN_REFS_MOVED, }$ref"
     done <<EOF
 $moved
 EOF
+    [ -n "$RUN_REFS_MOVED" ] || return 3
     RUN_REFS_MOVED="$RUN_REFS_MOVED of the repository at $common"
-    _run_set refs-moved "$(_run_refs_moved_lines "$common" "$moved")"
     return 1
+}
+
+# Add <lines> to run/refs-moved, each line once: the refs every round's
+# checks moved, for facts.md.
+_run_refs_moved_add() {  # lines
+    local kept=""
+    [ ! -f "$RUN_DIR/refs-moved" ] || kept=$(cat "$RUN_DIR/refs-moved" 2>/dev/null || true)
+    _run_set refs-moved "$(printf '%s\n%s\n' "$kept" "$1" | awk 'NF && !seen[$0]++')"
 }
 
 # The facts.md line of each ref <moved> holds, as _run_refs_compare reads
 # them, "<ref><tab><old><tab><new>", with the command that puts it back in
-# the repository whose common folder is <common>.
+# the repository whose common folder is <common>, each value of it quoted, as
+# a branch name may hold shell syntax.
 _run_refs_moved_lines() {  # common, moved
     local ref old new
     while IFS=$'\t' read -r ref old new; do
         if [ "$ref" = HEAD ]; then
             case "$old" in
-                'ref: '*) printf -- '- HEAD of the base checkout moved from %s to %s. If the checks moved it, put it back with: git --git-dir=%q symbolic-ref HEAD %s\n' "$old" "${new:-nothing}" "$1" "${old#ref: }" ;;
-                *) printf -- '- HEAD of the base checkout moved from %s to %s. If the checks moved it, put it back with: git --git-dir=%q update-ref --no-deref HEAD %s\n' "$old" "${new:-nothing}" "$1" "$old" ;;
+                'ref: '*) printf -- '- HEAD of the base checkout moved from %s to %s while the checks ran. To put it back: git --git-dir=%q symbolic-ref HEAD %q\n' "$old" "${new:-nothing}" "$1" "${old#ref: }" ;;
+                *) printf -- '- HEAD of the base checkout moved from %s to %s while the checks ran. To put it back: git --git-dir=%q update-ref --no-deref HEAD %q\n' "$old" "${new:-nothing}" "$1" "$old" ;;
             esac
         elif [ -n "$new" ]; then
-            printf -- '- %s moved from %s to %s. If the checks moved it, put it back with: git --git-dir=%q update-ref %s %s %s\n' "$ref" "$old" "$new" "$1" "$ref" "$old" "$new"
+            printf -- '- %s moved from %s to %s while the checks ran. To put it back: git --git-dir=%q update-ref %q %q %q\n' "$ref" "$old" "$new" "$1" "$ref" "$old" "$new"
         else
-            printf -- '- %s went from %s. If the checks removed it, put it back with: git --git-dir=%q update-ref %s %s\n' "$ref" "$old" "$1" "$ref" "$old"
+            printf -- '- %s went from %s while the checks ran. To put it back: git --git-dir=%q update-ref %q %q\n' "$ref" "$old" "$1" "$ref" "$old"
         fi
     done <<EOF
 $2
 EOF
 }
 
-# A check run that moved a ref of the repository the run's shell may not
-# write parks the run (_run_refs_compare): once the round's checks are over,
-# and before a round's results are cleared for the next check run, so a
-# check that also moved HEAD, which starts a new round, is held to it too.
+# Hold the round's check run to the refs (_run_refs_compare), once its checks
+# are over, and before a round's results are cleared for the next check run,
+# so a check that also moved HEAD, which starts a new round, is held too. A
+# move of the base checkout's HEAD or its branch parks the run; any other
+# move is listed in facts.md alone. Then the round's refs are retired, so a
+# ref that moves while the run works on is no move of these checks.
 _run_refs_check() {
     local rc=0
     _run_refs_compare || rc=$?
     case "$rc" in
-        0) return 0 ;;
-        1) _run_end parked "the Done when checks moved $RUN_REFS_MOVED, which the run's shell may not write; cs left them as they are, and facts.md says how to put each back" ;;
-        *) _run_end parked "cs could not read $RUN_REFS_MOVED once the Done when checks had begun, so it cannot tell whether a check moved one" ;;
+        1) _run_end parked "$RUN_REFS_MOVED, the base checkout's HEAD or its branch, moved while the Done when checks ran; cs left the refs as they are, and facts.md lists each ref that moved with the command that puts it back" ;;
+        2) _run_end parked "cs could not read $RUN_REFS_MOVED while the Done when checks ran, so it cannot tell whether one moved" ;;
     esac
+    [ -z "$RUN_CHECKS" ] || rm -f "$RUN_CHECKS/refs-before" "$RUN_CHECKS/refs-after"
 }
 
 # Start the deadline timer of the round on record, which writes the round's
