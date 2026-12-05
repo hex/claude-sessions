@@ -686,7 +686,7 @@ test_statusline_records_need_a_folder() {
     assert_eq "" "$(jq -r '.statusLine.command // ""' "$claude/settings.json")" "disable strips the registration" || return 1
     assert_output_contains "$out" "Status line disabled, but the choice could not be recorded: HOME is not set and XDG_CONFIG_HOME is not an absolute path" \
         "disable says the choice went unrecorded and why" || return 1
-    assert_eq "" "$(ls "$TEST_TMPDIR" | grep -x rel)" "nothing is written under the folder cs ran in" || return 1
+    assert_not_exists "$TEST_TMPDIR/rel" "nothing is written under the folder cs ran in" || return 1
 }
 
 test_uninstall_removes_declined_marker() {
