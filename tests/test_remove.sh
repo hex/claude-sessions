@@ -909,14 +909,22 @@ Error: git worktree remove failed for $wt" "$out" "names git's refusal and no co
     assert_eq "# Report" "$(cat "$wt/.cs/local/unattended/notes/report.md")" "the notes stay" || return 1
 }
 
-# When git refuses a worktree whose registration is gone, what is left is no
-# checkout a later cs -rm can remove, so the copy of the run's files stays and
-# the error names it.
+# git worktree remove can forget the worktree and then fail; what is left is
+# then no checkout a later cs -rm can remove, so the copy of the run's files
+# stays and the error names it. A stand-in git does that to the removal.
 test_remove_feature_keeps_the_copy_when_no_checkout_is_left() {
-    local wt out rc=0 kept="$CS_SESSIONS_ROOT/uk8/.cs/local/unattended/t"
+    local wt out rc=0 kept="$CS_SESSIONS_ROOT/uk8/.cs/local/unattended/t" bin="$TEST_TMPDIR/stand-in-git"
     wt=$(_unattended_feature uk8)
-    rm -rf "$CS_SESSIONS_ROOT/uk8/.git/worktrees"
-    out=$("$CS_BIN" -rm uk8@t --force </dev/null 2>&1) || rc=$?
+    mkdir -p "$bin"
+    cat > "$bin/git" << STUB
+#!/usr/bin/env bash
+case " \$* " in
+    *" worktree remove "*) rm -rf "$CS_SESSIONS_ROOT/uk8/.git/worktrees"; exit 1 ;;
+esac
+exec "$(command -v git)" "\$@"
+STUB
+    chmod +x "$bin/git"
+    out=$(PATH="$bin:$PATH" "$CS_BIN" -rm uk8@t --force </dev/null 2>&1) || rc=$?
     assert_eq "1" "$rc" "the removal fails" || return 1
     assert_eq "The unattended run's notes/, facts.md and brief.md are kept at $kept." \
         "$(printf '%s\n' "$out" | tail -n 1)" "the error names the copy" || return 1
