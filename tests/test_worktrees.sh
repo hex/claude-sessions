@@ -1945,11 +1945,13 @@ test_stop_hook_keeps_a_stage_whose_run_restaged_behind_a_warning() {
     mkdir -p "${run%/*}"
     printf '%s\n' 999999 > "$run.run"
     printf 'Warning: something about the base\nstaged fix-auth %s: the conversation reopened its worktree (PID 1); the worktree and branch are removed from this session once that conversation closes\n' "$sha" > "$run.out"
+    printf '0\n' > "$run.rc"
     out=$(_base_stop "$base_dir")
     case "$out" in *retire*) echo "  a re-stage was reported as an outcome: $out"; return 1 ;; esac
     assert_file_exists "$stage" "stage kept" || return 1
     assert_not_exists "$run.run" "run record cleared" || return 1
     assert_not_exists "$run.out" "run output cleared" || return 1
+    assert_not_exists "$run.rc" "run status cleared" || return 1
     assert_dir "$CS_SESSIONS_ROOT/myproj@fix-auth" "worktree kept" || return 1
 }
 
@@ -1981,6 +1983,7 @@ test_stop_hook_reports_a_staged_success_that_outran_the_settle() {
     local run="$base_dir/.cs/local/retire-runs/fix-auth"
     mkdir -p "${run%/*}"
     "$CS_BIN" "myproj" -retire-feature "fix-auth" "$sha" --staged > "$run.out" 2>&1 || { echo "  FAIL: staged retire: $(cat "$run.out")"; return 1; }
+    printf '0\n' > "$run.rc"
     assert_file_exists "$stage" "a staged success leaves the stage for the hook" || return 1
     sleep 60 &
     sleeper=$!
@@ -1994,6 +1997,7 @@ test_stop_hook_reports_a_staged_success_that_outran_the_settle() {
     assert_not_exists "$stage" "stage dropped" || return 1
     assert_not_exists "$run.run" "run record dropped" || return 1
     assert_not_exists "$run.out" "run output dropped" || return 1
+    assert_not_exists "$run.rc" "run status dropped" || return 1
 }
 
 test_stop_hook_drops_an_unreadable_stage_and_says_so() {
