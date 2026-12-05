@@ -2509,7 +2509,7 @@ _run_options_pending() {  # ## Tasks lines
     while IFS= read -r task; do
         [ -n "$task" ] || continue
         id=$(_run_task_id "$task")
-        [ "$(_run_delivery_mode "$id")" = options ] && [ "$(_run_task_end "$task")" = done ] || continue
+        [ "$(_run_delivery_mode "$id")" = options ] && [ "$(_run_task_end "$task")" = "done" ] || continue
         page="$RUN_NOTES/deliver/$id"
         [ "$id" != "$own" ] || page="$RUN_NOTES/deliver/goal"
         if [ ! -f "$page.md" ] && [ -f "$page.html" ]; then page="$page.html"; else page="$page.md"; fi
