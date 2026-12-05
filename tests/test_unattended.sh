@@ -1635,8 +1635,8 @@ test_launch_git_folder_entries_are_denied_as_the_spec_lists_away_from_macos() {
     [ "$(printf '%s\n' "$rows" | wc -l)" -gt 100 ] || { echo "  fixture: the spec's table has $(printf '%s\n' "$rows" | wc -l) rows"; return 1; }
     while IFS=$'\t' read -r verdict path; do
         for scope in "" modules/sub/ modules/sub/modules/nested/ worktrees/sib/; do
-            [ "$(_git_layout_verdict "$verdict" "$scope" "$run")" = denied ] || continue
-            case "$scope$path" in shallow|commondir) continue ;; esac
+            [ "$(_git_layout_verdict "$verdict" "$scope" "$run")" = denied ] \
+                && [ "$scope$path" != shallow ] && [ "$scope$path" != commondir ] || continue
             target="$common/$scope$path"
             case "$path" in */) target="${target}probe" ;; esac
             mkdir -p "$(dirname "$target")"
@@ -1651,9 +1651,9 @@ EOF
     bad=$(while IFS=$'\t' read -r verdict path; do
             for scope in "" modules/sub/ modules/sub/modules/nested/ worktrees/sib/ "worktrees/$run/"; do
                 expect=$(_git_layout_verdict "$verdict" "$scope" "$run")
-                case "$scope$path" in shallow|commondir) continue ;; esac
+                [ "$scope$path" != shallow ] && [ "$scope$path" != commondir ] || continue
                 target="$common/$scope$path"
-                case "$path" in */) target="${target}probe" ;; esac
+                [ "${path%/}" = "$path" ] || target="${target}probe"
                 printf '%s\t%s\t%s\n' "$expect" "$target" "$scope$path"
             done
         done <<EOF | awk -F'\t' 'NR == FNR { denied[$0] = 1; next }
