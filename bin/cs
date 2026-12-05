@@ -8562,8 +8562,8 @@ _worktree_import_space() {  # base_dir roots dest_dir why
     free=${free%% *}
     left=$((free - need))
     if [ $((left * 10)) -lt "$total" ]; then
-        printf 'Copying the directories .worktreeinclude names (%s) would leave under 10%% of the volume at %s free (%s free of %s), and a copy it is, since %s; no feature was created. Free space there, or remove the lines from %s/.worktreeinclude, then create the feature again.\n' \
-            "$(_kib_human "$need")" "${space#* * }" "$(_kib_human "$free")" "$(_kib_human "$total")" "$4" "$1"
+        printf 'Copying the directories .worktreeinclude names (%s), since %s, would leave under 10%% of the volume at %s free (%s free of %s); no feature was created. Free space there, or remove the lines from %s/.worktreeinclude, then create the feature again.\n' \
+            "$(_kib_human "$need")" "$4" "${space#* * }" "$(_kib_human "$free")" "$(_kib_human "$total")" "$1"
         return 1
     fi
     printf 'Copying %s of the directories .worktreeinclude names into the feature, since %s\n' "$(_kib_human "$need")" "$4"

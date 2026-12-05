@@ -56,24 +56,27 @@ _tree_listing() {  # dir
     done)
 }
 
+# The mount point of the volume that holds the sessions root, from df.
+_sessions_mount_point() {
+    df -kP "$CS_SESSIONS_ROOT" | awk 'NR == 2 { for (i = 6; i <= NF; i++) printf "%s%s", $i, (i < NF ? " " : "") }'
+}
+
 # A directory to put first on PATH that makes the volume of the sessions root
 # one that cannot clone, with <free> KiB free of 1000000: a cp that answers
-# no --version (so cs reads it as BSD's), a mount table that names apfs as
-# hfs, and a df that reports those numbers. Every other use of the three
-# goes to the real ones.
+# no --version (so cs reads it as BSD's), a mount table whose one line names
+# that volume hfs, and a df that reports those numbers. Every other use of
+# cp and df goes to the real ones.
 _copy_volume_bin() {  # free
-    local bin="$TEST_TMPDIR/copy-volume-bin" cp_bin mount_bin df_bin
-    cp_bin=$(command -v cp) && mount_bin=$(command -v mount) && df_bin=$(command -v df) || return 1
+    local bin="$TEST_TMPDIR/copy-volume-bin" cp_bin df_bin
+    cp_bin=$(command -v cp) && df_bin=$(command -v df) || return 1
     mkdir -p "$bin"
     cat > "$bin/cp" << STUB
 #!/bin/sh
 [ "\$1" != --version ] || exit 1
 exec "$cp_bin" "\$@"
 STUB
-    cat > "$bin/mount" << STUB
-#!/bin/sh
-"$mount_bin" "\$@" | sed 's/(apfs/(hfs/'
-STUB
+    printf 'stub on %s (hfs, local)\n' "$(_sessions_mount_point)" > "$bin/table"
+    printf '#!/bin/sh\ncat "%s"\n' "$bin/table" > "$bin/mount"
     cat > "$bin/df" << STUB
 #!/bin/sh
 "$df_bin" "\$@" | awk 'NR == 1 { print; next } { \$2 = 1000000; \$4 = $1; print }'
@@ -168,7 +171,36 @@ Error: $base_dir/.worktreeinclude names the directory vendor/, which git does no
     done
 }
 
+# Where the volumes cannot clone, the roots are copied after a check of the
+# room it leaves: a copy that would leave under 10% of the volume free
+# refuses the feature before git worktree add, naming the sizes, and one
+# that leaves more goes ahead with a notice of its size and why it is no
+# clone.
+test_import_root_copy_checks_the_room_it_leaves() {
+    local base_dir="$CS_SESSIONS_ROOT/room" wt="$CS_SESSIONS_ROOT/room@task1" bin output status=0 mp
+    _import_base "room" ".env" "import/"
+    dd if=/dev/zero of="$base_dir/import/data/big.bin" bs=1024 count=2048 2>/dev/null
+    mp=$(_sessions_mount_point)
+    bin=$(_copy_volume_bin 50000) || { echo "  FAIL: could not stage the copy volume"; return 1; }
+    output=$(PATH="$bin:$PATH" "$CS_BIN" "room@task1" < /dev/null 2>&1) || status=$?
+    assert_eq "1" "$status" "the feature is refused: $output" || return 1
+    assert_eq "Error: Copying the directories .worktreeinclude names (2.0 MB), since $CS_SESSIONS_ROOT is on hfs, which cannot clone files, would leave under 10% of the volume at $mp free (48.8 MB free of 976.6 MB); no feature was created. Free space there, or remove the lines from $base_dir/.worktreeinclude, then create the feature again." \
+        "$output" "the refusal names the sizes and why it is a copy" || return 1
+    assert_not_exists "$wt" "no worktree is left" || return 1
+    assert_eq "" "$(git -C "$base_dir" branch --list cs/task1)" "and no branch" || return 1
+    assert_eq "" "$(cd "$CS_SESSIONS_ROOT" && find . -maxdepth 1 -name '.cs-clone-probe*')" "and no probe file" || return 1
+    rm -rf "$bin"
+    bin=$(_copy_volume_bin 900000) || { echo "  FAIL: could not stage the copy volume"; return 1; }
+    status=0
+    output=$(PATH="$bin:$PATH" "$CS_BIN" "room@task1" < /dev/null 2>&1) || status=$?
+    assert_eq "0" "$status" "with room enough the feature is created: $output" || return 1
+    assert_eq "Copying 2.0 MB of the directories .worktreeinclude names into the feature, since $CS_SESSIONS_ROOT is on hfs, which cannot clone files" \
+        "$(printf '%s\n' "$output" | grep -F 'Copying ')" "the launch says what it copies and why" || return 1
+    assert_eq "$(cksum < "$base_dir/import/data/big.bin")" "$(cksum < "$wt/import/data/big.bin")" "the copy holds the base's bytes" || return 1
+}
+
 run_test test_import_root_arrives_whole_and_private
 run_test test_import_root_refusals_come_before_the_worktree_exists
+run_test test_import_root_copy_checks_the_room_it_leaves
 
 report_results
