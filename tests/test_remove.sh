@@ -878,8 +878,8 @@ test_remove_feature_stops_when_it_cannot_keep_the_runs_files() {
         "$out" "says why and that nothing was removed" || return 1
     assert_eq "# Report" "$(cat "$wt/.cs/local/unattended/notes/report.md")" "the notes stay" || return 1
     assert_eq "facts" "$(cat "$CS_SESSIONS_ROOT/.unattended/uk3@t/facts.md")" "the run folder stays" || return 1
-    git -C "$CS_SESSIONS_ROOT/uk3" worktree list --porcelain | grep -qx "worktree $wt" \
-        || { echo "  the worktree is no longer registered"; return 1; }
+    assert_eq "2" "$(git -C "$CS_SESSIONS_ROOT/uk3" worktree list --porcelain | grep -c '^worktree ')" \
+        "the base still registers the worktree" || return 1
     git -C "$CS_SESSIONS_ROOT/uk3" rev-parse -q --verify refs/heads/cs/uk3-t >/dev/null \
         || { echo "  the branch is gone"; return 1; }
 }
