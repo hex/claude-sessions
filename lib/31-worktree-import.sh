@@ -353,28 +353,37 @@ _worktree_import_writable() {  # wt_dir roots
     done < "$2"
 }
 
-# Removes a feature that failed after git worktree add: the worktree, and the
-# branch when <made_branch> is 1, this create having made it. The one
+# Removes what a create that failed at or after git worktree add made: the
+# worktree, when <wt_dir> is given and something is there, and the branch
+# when <made_branch> is 1, this create having made it, when it exists. The one
 # rollback the create's later steps use (_create_worktree_exit). The roots
 # listed in <roots>, when given, are made removable first
 # (_worktree_import_writable). Says on stderr what it could not remove, with
 # the command that does.
-_worktree_abandon() {  # base_dir wt_dir branch made_branch [roots]
-    local said
-    if [ -s "${5:-}" ] && ! _worktree_import_writable "$2" "$5"; then
-        warn "cs could not give itself write access to the directories it copied into the half-made feature at $2, so removing it may fail" >&2
-    fi
-    if ! said=$(git -C "$1" worktree remove --force --force "$2" 2>&1); then
-        warn "cs could not remove the half-made feature at $2; remove it with: git -C \"$1\" worktree remove --force \"$2\"
+_worktree_abandon() {  # base_dir wt_dir|"" branch made_branch [roots]
+    local said status=0
+    if [ -n "$2" ]; then
+        if [ -s "${5:-}" ] && ! _worktree_import_writable "$2" "$5"; then
+            warn "cs could not give itself write access to the directories it copied into the half-made feature at $2, so removing it may fail" >&2
+        fi
+        # A failed add may have made no directory at all.
+        if [ -e "$2" ] || [ -L "$2" ]; then
+            if ! said=$(git -C "$1" worktree remove --force --force "$2" 2>&1); then
+                warn "cs could not remove the half-made feature at $2; remove it with: git -C \"$1\" worktree remove --force \"$2\"
 $said" >&2
-        return 1
+                status=1
+            fi
+        fi
+        git -C "$1" worktree prune >/dev/null 2>&1 || true
     fi
-    [ "$4" = 1 ] || return 0
-    if ! said=$(git -C "$1" branch -D "$3" 2>&1); then
-        warn "cs could not delete the branch $3 it made for the half-made feature; delete it with: git -C \"$1\" branch -D $3
+    if [ "$4" = 1 ] && git -C "$1" rev-parse -q --verify "refs/heads/$3" >/dev/null 2>&1; then
+        if ! said=$(git -C "$1" branch -D "$3" 2>&1); then
+            warn "cs could not delete the branch $3 it made for the half-made feature; delete it with: git -C \"$1\" branch -D $3
 $said" >&2
-        return 1
+            status=1
+        fi
     fi
+    return "$status"
 }
 
 # The files under the roots <record> names that changed since it was

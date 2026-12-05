@@ -1091,10 +1091,10 @@ create_worktree_session() {
     # (_worktree_import_roots), with what their copy costs: a refusal of
     # one comes before anything exists. This function runs
     # command-substituted, so the trap is its subshell's own: it removes the
-    # lists however the create ends, and abandons a create that fails after
-    # git worktree add (_create_worktree_exit). Globals, as the trap runs
+    # lists however the create ends, and abandons a create that fails at or
+    # after git worktree add (_create_worktree_exit). Globals, as the trap runs
     # after the locals are gone.
-    _CS_WORKTREEINCLUDE_LIST="" _CS_IMPORT_ROOTS="" _CS_WORKTREE_MADE=""
+    _CS_WORKTREEINCLUDE_LIST="" _CS_IMPORT_ROOTS="" _CS_WORKTREE_MADE="" _CS_WORKTREE_BRANCH_MADE=""
     trap '_create_worktree_exit' EXIT
     local capability="" import_notice="" refusal
     if [ -f "$base_dir/.worktreeinclude" ]; then
@@ -1121,21 +1121,26 @@ $_CS_WORKTREEINCLUDE_GIT_SAID"
 $_CS_WORKTREEINCLUDE_GIT_SAID" >&2
     fi
 
+    # What the add makes is the create's to remove when the add or a later
+    # step fails: the directory unless something was at its path already,
+    # the branch unless it existed. git can fail after making both, as it
+    # does when a post-checkout hook exits non-zero.
+    _CS_WORKTREE_BASE="$base_dir" _CS_WORKTREE_BRANCH="$branch"
+    [ -e "$wt_dir" ] || [ -L "$wt_dir" ] || _CS_WORKTREE_MADE="$wt_dir"
     if git -C "$base_dir" rev-parse -q --verify "refs/heads/$branch" >/dev/null 2>&1; then
         # The branch's own tip, not the base's HEAD, is where the feature
         # starts; say so, with how far behind the base that tip sits.
         local behind
         behind=$(git -C "$base_dir" rev-list --count "$branch..HEAD" 2>/dev/null) || behind="?"
         warn "Branch $branch already exists; the feature starts from its tip, $behind commit$([ "$behind" = 1 ] || printf s) behind $base_name" >&2
+        _CS_WORKTREE_BRANCH_MADE=0
         git -C "$base_dir" worktree add "$wt_dir" "$branch" >/dev/null \
             || error "git worktree add failed (is branch '$branch' checked out in another worktree?)"
-        _CS_WORKTREE_BRANCH_MADE=0
     else
+        _CS_WORKTREE_BRANCH_MADE=1
         git -C "$base_dir" worktree add -b "$branch" "$wt_dir" >/dev/null \
             || error "git worktree add failed"
-        _CS_WORKTREE_BRANCH_MADE=1
     fi
-    _CS_WORKTREE_MADE="$wt_dir" _CS_WORKTREE_BASE="$base_dir" _CS_WORKTREE_BRANCH="$branch"
     # The checkout can carry a committed link or per-actor state from the
     # base's history; refuse before the state writes below go through it.
     cs_assert_local_untracked "$wt_dir"
@@ -1229,19 +1234,19 @@ $_CS_WORKTREEINCLUDE_GIT_SAID" >&2
     _harden_session_meta "$wt_dir"
     chmod 700 "$wt_dir" 2>/dev/null || true
 
-    _CS_WORKTREE_MADE=""
+    _CS_WORKTREE_MADE="" _CS_WORKTREE_BRANCH_MADE=""
     echo "$wt_dir"
 }
 
 # The EXIT handler of create_worktree_session's subshell: removes the lists it
-# made, and abandons the feature (_worktree_abandon) when the create exits
-# non-zero after git worktree add. A subshell a step of the create runs in
+# made, and abandons what the add made (_worktree_abandon) when the create
+# exits non-zero at or after git worktree add. A subshell a step of the create runs in
 # does not run it: bash resets the trap there. Its own BASH_SUBSHELL is no
 # test of that, as bash 3.2 reads 0 in the trap of a command substitution
 # whose last command was the function.
 _create_worktree_exit() {
     local status=$?
-    if [ "$status" != 0 ] && [ -n "${_CS_WORKTREE_MADE:-}" ]; then
+    if [ "$status" != 0 ] && { [ -n "${_CS_WORKTREE_MADE:-}" ] || [ "${_CS_WORKTREE_BRANCH_MADE:-}" = 1 ]; }; then
         _worktree_abandon "$_CS_WORKTREE_BASE" "$_CS_WORKTREE_MADE" "$_CS_WORKTREE_BRANCH" "$_CS_WORKTREE_BRANCH_MADE" "${_CS_IMPORT_ROOTS:-}" || true
     fi
     rm -f "${_CS_WORKTREEINCLUDE_LIST:-}" "${_CS_IMPORT_ROOTS:-}"
