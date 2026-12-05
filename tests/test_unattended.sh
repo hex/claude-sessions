@@ -1402,6 +1402,49 @@ test_launch_stops_when_it_cannot_search_the_base_modules() {
     assert_eq "1" "$(wc -l < "$TEST_TMPDIR/claude-args" | tr -d ' ')" "claude started only the first time" || return 1
 }
 
+# A deny list past the size the system takes for one argument (128 KB on
+# Linux, 1 MB in all on macOS) is written whole: 3000 branches with names of
+# 200 characters, none holding a glob character.
+test_launch_writes_a_deny_list_past_the_argument_limit() {
+    local out base common long PATH="$PATH"
+    _stage_os Darwin
+    _deploy_rail_files
+    _claude_records_its_args
+    out=$(_start_run) || { echo "  $out"; return 1; }
+    base="$CS_SESSIONS_ROOT/base"
+    common=$(cd -P "$base/.git" && pwd -P)
+    long=$(printf '%0190d' 0)
+    awk -v sha="$(git -C "$base" rev-parse HEAD)" -v long="$long" 'BEGIN { for (i = 0; i < 3000; i++) printf "create refs/heads/many-%04d-%s %s\n", i, long, sha }' \
+        | git -C "$base" update-ref --stdin || { echo "  fixture: no branches"; return 1; }
+    "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 || { echo "  the reopen failed"; return 1; }
+    assert_eq "6000" "$(jq -r '.sandbox.filesystem.denyWrite[]' "$(RUN)/settings.json" | grep -c "^$common/refs/heads/many-")" "each branch and its lock is denied" || return 1
+    assert_eq "3000" "$(jq -r '.sandbox.filesystem.denyWrite[]' "$(RUN)/settings.json" | grep -c "^$common/logs/refs/heads/many-")" "each branch's reflog is denied" || return 1
+    assert_eq "2" "$(wc -l < "$TEST_TMPDIR/claude-args" | tr -d ' ')" "claude started again" || return 1
+}
+
+# A start whose sort of the deny list fails stops the open, naming it, both
+# when sort fails once and when it fails every time: a list sort cut short
+# would leave refs off it, or deny the whole git folder.
+test_launch_stops_when_it_cannot_sort_the_deny_list() {
+    local out err real
+    _deploy_rail_files
+    _claude_records_its_args
+    out=$(_start_run) || { echo "  $out"; return 1; }
+    real=$(command -v sort)
+    mkdir -p "$TEST_TMPDIR/nosort"
+    printf '#!/bin/bash\ninput=$(cat)\ncase "$input" in *refs/heads*)\n    [ -e %q ] || { : > %q; exit 2; } ;;\nesac\nprintf "%%s\\n" "$input" | %q "$@"\n' \
+        "$TEST_TMPDIR/sort-failed" "$TEST_TMPDIR/sort-failed" "$real" > "$TEST_TMPDIR/nosort/sort"
+    chmod +x "$TEST_TMPDIR/nosort/sort"
+    err=$(PATH="$TEST_TMPDIR/nosort:$PATH" "$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on after sort failed once"; return 1; }
+    assert_eq "Error: base@feat: the unattended run is running, and cs could not sort the deny list it builds for the repository $(WT) belongs to, so it cannot keep the run's shell off every ref but cs/feat. Check that sort runs, then reopen." \
+        "$(printf '%s\n' "$err" | tail -1)" "a sort that fails once stops the open" || return 1
+    printf '#!/bin/bash\ninput=$(cat)\ncase "$input" in *refs/heads*) exit 2 ;; esac\nprintf "%%s\\n" "$input" | %q "$@"\n' "$real" > "$TEST_TMPDIR/nosort/sort"
+    err=$(PATH="$TEST_TMPDIR/nosort:$PATH" "$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on when sort always fails"; return 1; }
+    assert_eq "Error: base@feat: the unattended run is running, and cs could not sort the deny list it builds for the repository $(WT) belongs to, so it cannot keep the run's shell off every ref but cs/feat. Check that sort runs, then reopen." \
+        "$(printf '%s\n' "$err" | tail -1)" "a sort that always fails stops the open" || return 1
+    assert_eq "1" "$(wc -l < "$TEST_TMPDIR/claude-args" | tr -d ' ')" "claude started only the first time" || return 1
+}
+
 # The deny list holds under Seatbelt as Claude Code writes it there (2.1.337
 # bundle: an entry holding * ? [ or ] is a glob, made a regex anchored at both
 # ends, **/ as (.*/)?, * as [^/]*, ? as [^/], a [..] set as written with . ^ $ + { } ( ) | and
@@ -3796,6 +3839,8 @@ run_test test_launch_denies_only_existing_ref_paths_away_from_macos
 run_test test_launch_leaves_shallow_writable_in_a_shallow_base
 run_test test_launch_stops_on_a_deny_entry_holding_glob_characters
 run_test test_launch_stops_when_it_cannot_search_the_base_modules
+run_test test_launch_writes_a_deny_list_past_the_argument_limit
+run_test test_launch_stops_when_it_cannot_sort_the_deny_list
 run_test test_launch_ref_denies_hold_under_seatbelt
 run_test test_launch_compares_joined_hosts_as_claude_code_does
 run_test test_launch_refuses_settings_that_turn_bypass_off
