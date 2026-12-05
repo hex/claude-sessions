@@ -1096,11 +1096,15 @@ create_worktree_session() {
     # after the locals are gone.
     _CS_WORKTREEINCLUDE_LIST="" _CS_IMPORT_ROOTS="" _CS_WORKTREE_MADE="" _CS_WORKTREE_BRANCH_MADE=""
     trap '_create_worktree_exit' EXIT
-    local capability="" import_notice="" refusal
+    local capability="" import_notice="" refusal line
     if [ -f "$base_dir/.worktreeinclude" ]; then
         _CS_IMPORT_ROOTS=$(mktemp "${TMPDIR:-/tmp}/cs-import-roots.XXXXXX") \
             || error "Could not make a file to list the directories that $base_dir/.worktreeinclude names, so no feature was created"
         refusal=$(_worktree_import_roots "$base_dir" "$_CS_IMPORT_ROOTS") || error "$refusal"
+        # What it prints on success says why a directory line is no root.
+        while IFS= read -r line; do
+            [ -z "$line" ] || info "$line" >&2
+        done <<< "$refusal"
         if [ -s "$_CS_IMPORT_ROOTS" ]; then
             capability=$(_worktree_import_capability "$base_dir" "$_CS_IMPORT_ROOTS" "$SESSIONS_ROOT") \
                 || error "$capability, so no feature was created"

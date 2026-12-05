@@ -172,20 +172,23 @@ _import_link_stays_in_checkout() {  # top link
 }
 
 # Writes to <out> the import roots of <base_dir>, each ended by a NUL: the
-# lines of its .worktreeinclude that end in "/", hold no glob and no "." or
-# ".." name, and name an existing directory under <base_dir> outside .cs.
+# lines of its .worktreeinclude that end in "/" (trailing spaces dropped, as
+# git drops them), hold no glob and no "." or ".." name, and name an
+# existing directory under <base_dir> outside .cs that git ignores whole.
 # Such a line means the whole directory, its links and empty directories
 # included, as the base holds it. A root inside another is left to it.
-# Prints why, and fails, when a root cannot be cloned as it is: git does not
-# ignore it (add -A in the feature would commit the copy), git tracks files
-# in it (the checkout already holds those), it is a link or under one (the
-# copy would be of another place), or a link inside it leads out of the
-# base's checkout (_import_link_stays_in_checkout: a write through the
-# feature's copy would land outside the feature). Runs
-# before git worktree add, so a refusal leaves nothing behind.
-# Runs command-substituted: never warns or exits.
+# Prints, one a line, why each other directory line is no root, which keeps
+# the file-by-file copy every line gets: it is a link or under one, git
+# tracks a file in it, or git does not ignore it or a file in it. Prints why,
+# and fails, when a root cannot be cloned as it is: it holds a nested
+# repository's .git (the copy would fork that repository, or share its git
+# directory), or a link inside it leads out of the base's checkout
+# (_import_link_stays_in_checkout: a write through the feature's copy would
+# land outside the feature). Runs before git worktree add, so a refusal
+# leaves nothing behind. Runs command-substituted: never warns or exits.
 _worktree_import_roots() {  # base_dir out
     local base="$1" list="$1/.worktreeinclude" line path said status tracked base_phys link links kept="" root other nl=$'\n'
+    local notes="" open repo
     local -a roots=()
     # A list cs cannot read names no root here; _worktree_included_list
     # refuses it with git's own words.
@@ -195,6 +198,7 @@ _worktree_import_roots() {  # base_dir out
     fi
     while IFS= read -r line || [ -n "$line" ]; do
         line=${line%$'\r'}
+        while [ "${line% }" != "$line" ]; do line=${line% }; done
         case "$line" in
             ""|"#"*|"!"*) continue ;;
             */) ;;
@@ -206,9 +210,9 @@ _worktree_import_roots() {  # base_dir out
         case "/$path/" in */./*|*/../*|//) continue ;; esac
         case "$path" in .cs|.cs/*) continue ;; esac
         if _path_goes_through_a_link "$base" "$path"; then
-            printf '%s names the directory %s, and %s is or goes through a link, so cs would copy another place than the directory itself. Name the directory the link leads to, or remove the line, then create the feature again; no feature was created.\n' \
-                "$list" "$(_printable_name "$line")" "$(_printable_name "$base/$path")"
-            return 1
+            notes="$notes$(printf '%s names the directory %s, and %s is or goes through a link, so it is no import root: cs copies the files in it that git ignores one by one.' \
+                "$list" "$(_printable_name "$line")" "$(_printable_name "$base/$path")")$nl"
+            continue
         fi
         [ -d "$base/$path" ] || continue
         if ! tracked=$( { git -C "$base" ls-files -z -- ":(literal)$path/" | _names_as_lines; } 2>&1); then
@@ -217,19 +221,41 @@ _worktree_import_roots() {  # base_dir out
             return 1
         fi
         if [ -n "$tracked" ]; then
-            printf '%s names the directory %s, which holds files git tracks, such as %s; the feature checks those out itself. Untrack them (git rm --cached) and commit that, or remove the line, then create the feature again; no feature was created.\n' \
-                "$list" "$(_printable_name "$line")" "$(_printable_name "$(printf '%b' "${tracked%%"$nl"*}")")"
-            return 1
+            notes="$notes$(printf '%s names the directory %s, which holds files git tracks, such as %s, so it is no import root: cs copies the files in it that git ignores one by one.' \
+                "$list" "$(_printable_name "$line")" "$(_printable_name "$(printf '%b' "${tracked%%"$nl"*}")")")$nl"
+            continue
         fi
         status=0
         said=$(git -C "$base" check-ignore -q -- "$path/" 2>&1) || status=$?
         if [ "$status" = 1 ]; then
-            printf "%s names the directory %s, which git does not ignore, so git add -A in the feature would commit its copy. Add %s to the base's .gitignore and commit that, or remove the line, then create the feature again; no feature was created.\n" \
-                "$list" "$(_printable_name "$line")" "$(_printable_name "$path/")"
-            return 1
+            notes="$notes$(printf '%s names the directory %s, which git does not ignore whole, so it is no import root: cs copies the files in it that git ignores one by one.' \
+                "$list" "$(_printable_name "$line")")$nl"
+            continue
         elif [ "$status" != 0 ]; then
             printf 'git could not say whether it ignores %s, which %s names, so no feature was created:\n%s\n' \
                 "$(_printable_name "$path/")" "$list" "$said"
+            return 1
+        fi
+        # Ignoring the directory's entries can still leave one of them out
+        # (a "!" line), which check-ignore of the directory does not see.
+        if ! open=$( { git -C "$base" ls-files -z --others --exclude-standard -- ":(literal)$path/" | _names_as_lines; } 2>&1); then
+            printf 'git could not list the files it does not ignore in %s, which %s names, so no feature was created:\n%s\n' \
+                "$(_printable_name "$path/")" "$list" "$open"
+            return 1
+        fi
+        if [ -n "$open" ]; then
+            notes="$notes$(printf '%s names the directory %s, which git does not ignore whole: it does not ignore %s, so it is no import root: cs copies the files in it that git ignores one by one.' \
+                "$list" "$(_printable_name "$line")" "$(_printable_name "$(printf '%b' "${open%%"$nl"*}")")")$nl"
+            continue
+        fi
+        if ! repo=$(find "$base/$path" -name .git -print -quit 2>&1); then
+            printf 'cs could not look for a nested repository in %s, which %s names, so no feature was created:\n%s\n' \
+                "$(_printable_name "$base/$path")" "$list" "$repo"
+            return 1
+        fi
+        if [ -n "$repo" ]; then
+            printf "%s names the directory %s, and %s in it belongs to a git repository nested there, which cs does not copy into a feature: the copy would fork that repository, or share its git directory with the base's copy. Move the repository out of the directory, or remove the line, then create the feature again; no feature was created.\n" \
+                "$list" "$(_printable_name "$line")" "$(_printable_name "${repo#"$base/"}")"
             return 1
         fi
         base_phys=$(cd -P -- "$base" && pwd -P) || {
@@ -260,6 +286,7 @@ _worktree_import_roots() {  # base_dir out
         kept="$kept$root$nl"
         printf '%s\0' "$root"
     done > "$2"
+    printf '%s' "$notes"
 }
 
 # Prints the notice a copy of the roots listed in <roots> from <base_dir>
@@ -334,6 +361,19 @@ _worktree_clone_roots() {  # base_dir wt_dir roots capability
         if ! said=$(mkdir -p -- "${dest%/*}" 2>&1 && "${copy[@]}" "$base/$root" "${dest%/*}/" 2>&1) || [ ! -d "$dest" ]; then
             printf 'Could not copy %s from %s into the feature, so no feature was created:\n%s\n' \
                 "$(_printable_name "$root/")" "$base" "${said:-cp left no copy}"
+            return 1
+        fi
+        # The feature's .gitignore can ignore the directory's entries and
+        # still leave one of them out (a "!" line), which check-ignore of
+        # the directory does not see.
+        if ! said=$( { git -C "$wt" ls-files -z --others --exclude-standard -- ":(literal)$root/" | _names_as_lines; } 2>&1); then
+            printf 'git could not list the files it does not ignore in the copy of %s, so no feature was created:\n%s\n' \
+                "$(_printable_name "$root/")" "$said"
+            return 1
+        fi
+        if [ -n "$said" ]; then
+            printf "git does not ignore %s in the feature's checkout, whose .gitignore differs, so git add -A in the feature would commit it; no feature was created. Ignore it on the feature's branch, or remove the line %s from .worktreeinclude, then create the feature again.\n" \
+                "$(_printable_name "$(printf '%b' "${said%%$'\n'*}")")" "$(_printable_name "$root/")"
             return 1
         fi
     done < "$3"

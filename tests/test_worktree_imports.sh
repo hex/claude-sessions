@@ -403,8 +403,6 @@ STUB
 test_import_root_retire_compares_only_what_changed_since_the_clone() {
     local base_dir="$CS_SESSIONS_ROOT/ret" wt="$CS_SESSIONS_ROOT/ret@task1" sha bin cmpbin output status=0 nested
     _import_base "ret" ".env" "import/"
-    (mkdir -p "$base_dir/import/nested" && cd "$base_dir/import/nested" && git init -q && printf 'n\n' > n.txt) || return 1
-    (mkdir -p "$base_dir/import/still" && cd "$base_dir/import/still" && git init -q && printf 's\n' > s.txt) || return 1
     cs_launch "ret@task1"
     assert_eq "notes" "$(cat "$wt/import/data/b.txt" 2>/dev/null)" "fixture: the create cloned the root" || return 1
     echo "done" > "$wt/result.txt"
@@ -420,7 +418,7 @@ test_import_root_retire_compares_only_what_changed_since_the_clone() {
         return 1
     fi
     printf 'new\n' > "$wt/import/new.txt"
-    printf 'mine\n' > "$wt/import/nested/n.txt"
+    (mkdir -p "$wt/import/nested" && cd "$wt/import/nested" && git init -q && printf 'n\n' > n.txt) || return 1
     nested=$(find "$wt/import/nested" ! -type d | wc -l)
     nested=${nested//[[:space:]]/}
     bin=$(fake_trash_bin moves trash)
