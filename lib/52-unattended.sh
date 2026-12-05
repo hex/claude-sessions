@@ -545,7 +545,11 @@ _unattended_new_namespace_denies() {
 # that git would then trip on, so on Linux a branch that only packed-refs
 # holds, a namespace no ref has made yet, and the base checkout's pseudo-refs
 # and sequencer and rebase folders while git has not made them stay
-# writable; Claude Code skips a glob there. Fails, printing nothing, when git cannot name the common folder or list the refs, and with
+# writable; Claude Code skips a glob there. Fails, printing nothing, when
+# git cannot name the common folder or list the refs; with status 3 when the
+# common folder's path holds [, ], * or ?, as Claude Code reads a denyWrite
+# entry holding one as a pattern (and skips it on Linux), and its settings
+# take each entry as a string, with no form that marks one literal; and with
 # status 2 when the repository keeps its refs in reftable, whose files hold
 # every ref at once, so no list of paths could leave the run's branch
 # writable: git names the format (rev-parse --show-ref-format, git 2.45 on);
@@ -554,6 +558,7 @@ _unattended_ref_denies() {  # dir, own ref
     local common refs list path format everywhere=""
     common=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
     common=$(cd -P -- "$common" 2>/dev/null && pwd -P) || return 1
+    case "$common" in *'['*|*']'*|*'*'*|*'?'*) return 3 ;; esac
     format=$(git -C "$1" rev-parse --show-ref-format 2>/dev/null) || format=""
     case "$format" in
         files|reftable) ;;
@@ -630,6 +635,8 @@ _unattended_write_ref_denies() {  # name, state
     denies=$(_unattended_ref_denies "$dir" "$branch") || rc=$?
     [ "$rc" != 2 ] \
         || error "$1: the unattended run is $2, and the repository $dir belongs to keeps its refs in reftable, which has no ref files the run's sandbox could deny, so cs cannot keep the run's shell off every ref but ${branch#refs/heads/}. Run it from a base whose refs are files, then reopen."
+    [ "$rc" != 3 ] \
+        || error "$1: the unattended run is $2, and the git folder of the repository $dir belongs to lies at a path holding [, ], * or ?, which Claude Code reads in a sandbox path as a pattern, so cs cannot keep the run's shell off every ref but ${branch#refs/heads/}. Move the repository to a path without them, then reopen."
     [ "$rc" = 0 ] && [ -n "$denies" ] \
         || error "$1: the unattended run is $2, and cs could not read the refs of the repository $dir belongs to, so it cannot keep the run's shell off every ref but ${branch#refs/heads/}. Fix the repository, then reopen."
     cs_write_atomic "$settings" jq --arg denies "$denies" \
