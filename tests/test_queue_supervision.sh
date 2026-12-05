@@ -3353,6 +3353,40 @@ timed out" "$(cat "$(_un_checks)/1")" "the item it left has timed out" || return
     assert_eq "running" "$(cat "$run/state")" "the round fails" || return 1
 }
 
+# The Done when checks run outside the run's sandbox, so a check could move a
+# ref of the repository the run's shell may not write. cs reads those refs
+# before the check run starts and once it is over: one that moved, or went,
+# parks the run, and facts.md names it with the command that puts it back,
+# which cs does not run. A ref the checks made is no move.
+test_run_ref_moved_by_the_checks_parks_the_run() {
+    _un_verifying "vr" '- `git update-ref refs/heads/rel HEAD && git update-ref -d refs/tags/v1 && git branch fresh && git symbolic-ref HEAD refs/heads/rel`' '- the README says hello'
+    local run old new common nonce branch
+    run=$(_un_run)
+    branch=$(_un_git symbolic-ref HEAD)
+    _un_git branch rel || return 1
+    _un_git tag v1 || return 1
+    old=$(_un_git rev-parse rel)
+    _un_git commit -q --allow-empty -m "two" || return 1
+    new=$(_un_head)
+    common=$(cd -P "$CLAUDE_SESSION_DIR/.git" && pwd -P)
+    _un_stop "Every item is done." > /dev/null || return 1
+    nonce=$(cat "$run/verify/nonce")
+    wait_until test -f "$run/verify/checks/$nonce/1" || { echo "  FAIL: the check never finished"; return 1; }
+    assert_eq "$new
+0" "$(cat "$run/verify/checks/$nonce/1")" "fixture: the check passed" || return 1
+    _un_verdict "PASS $new"
+    _un_stop "The verifier is done." > /dev/null || return 1
+    assert_eq "parked" "$(cat "$run/state")" "the run is parked" || return 1
+    assert_file_contains "$run/facts.md" "Outcome: parked, the Done when checks moved refs/heads/rel, refs/tags/v1, HEAD of the repository at $common, which the run's shell may not write; cs left them as they are, and facts.md says how to put each back." "facts.md says why" || return 1
+    assert_eq "## Refs moved during the checks
+
+- refs/heads/rel moved from $old to $new. If the checks moved it, put it back with: git --git-dir=$common update-ref refs/heads/rel $old $new
+- refs/tags/v1 went from $old. If the checks removed it, put it back with: git --git-dir=$common update-ref refs/tags/v1 $old
+- HEAD of the base checkout moved from ref: $branch to ref: refs/heads/rel. If the checks moved it, put it back with: git --git-dir=$common symbolic-ref HEAD $branch" \
+        "$(awk '/^## Refs moved during the checks$/ { on = 1 } on && /^## / && !/^## Refs/ { exit } on' "$run/facts.md" | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}')" "facts.md names each ref and its command" || return 1
+    assert_eq "$new" "$(_un_git rev-parse rel)" "cs leaves the ref where the checks put it" || return 1
+}
+
 # A round with no check run on record, as a hook killed between the round's
 # start and the check run's leaves it, starts its check run again.
 test_run_round_with_no_check_run_starts_one() {
@@ -5149,6 +5183,7 @@ run_test test_run_round_cut_off_before_its_timer_gets_one_at_the_next_stop
 run_test test_run_dead_check_run_fails_the_items_it_left
 run_test test_run_round_past_its_deadline_times_out
 run_test test_run_round_with_no_check_run_starts_one
+run_test test_run_ref_moved_by_the_checks_parks_the_run
 run_test test_run_check_run_started_by_v6_is_not_judged_in_the_same_stop
 run_test test_run_check_run_of_another_run_is_not_this_rounds
 run_test test_check_script_tells_an_exit_124_from_its_timeout
