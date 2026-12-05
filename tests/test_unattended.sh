@@ -144,15 +144,18 @@ _stage_os() {  # os
 
 # The paths of the base repository's .git that every start denies on macOS,
 # whatever refs the base holds: the base checkout's HEAD, index, reflog and
-# merge, cherry-pick, revert, rebase and fetch state, packed-refs, every ref
-# namespace but refs/heads, and, as Claude Code globs, any namespace no ref
-# has made yet whose name parts from heads at an ASCII character.
+# merge, cherry-pick, revert, rebase and fetch state, every top-level name
+# holding an underscore, as a Claude Code glob, packed-refs, shallow, info/,
+# the object store's alternates, the config and hooks, every ref namespace
+# but refs/heads, and, as Claude Code globs, any namespace no ref has made
+# yet whose name parts from heads at an ASCII character.
 _fixed_denies() {
     local prefix
     for prefix in refs logs/refs; do
         printf '%s\n' "$prefix/[!-.0-gi-~]*" "$prefix/h" "$prefix/h[!-.0-df-~]*" "$prefix/he" "$prefix"'/he[!-.0-`b-~]*' \
             "$prefix/hea" "$prefix/hea[!-.0-ce-~]*" "$prefix/head" "$prefix/head[!-.0-rt-~]*" "$prefix/heads[!-.0-~]*"
     done
+    printf '%s\n' '*_*' config config.lock hooks info objects/info/alternates objects/info/http-alternates shallow shallow.lock
     printf '%s\n' AUTO_MERGE AUTO_MERGE.lock CHERRY_PICK_HEAD CHERRY_PICK_HEAD.lock FETCH_HEAD FETCH_HEAD.lock \
         HEAD HEAD.lock MERGE_HEAD MERGE_HEAD.lock ORIG_HEAD ORIG_HEAD.lock REVERT_HEAD REVERT_HEAD.lock \
         index index.lock logs/HEAD packed-refs rebase-apply rebase-merge sequencer \
@@ -1282,11 +1285,102 @@ test_launch_denies_only_existing_ref_paths_away_from_macos() {
     git -C "$base" branch rel
     git -C "$base" pack-refs --all
     git -C "$base" commit -q --allow-empty -m "main moves on"
+    common=$(cd -P "$base/.git" && pwd -P)
+    printf 'git bisect start\n' > "$common/BISECT_LOG"
+    printf 'a merge\n' > "$common/MERGE_MSG"
     _stage_os Linux
     "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 || { echo "  the reopen failed"; return 1; }
-    common=$(cd -P "$base/.git" && pwd -P)
-    assert_eq "$(_under "$common" HEAD index logs/HEAD logs/refs/heads/main logs/refs/heads/rel packed-refs refs/heads/main refs/tags)" \
+    assert_eq "$(_under "$common" BISECT_LOG COMMIT_EDITMSG HEAD MERGE_MSG config hooks index info logs/HEAD logs/refs/heads/main logs/refs/heads/rel packed-refs refs/heads/main refs/tags)" \
         "$(jq -r '.sandbox.filesystem.denyWrite[]' "$(RUN)/settings.json")" "only the paths that exist are denied" || return 1
+}
+
+# The deny list holds under Seatbelt as Claude Code writes it there (2.1.337
+# bundle: an entry holding * ? [ or ] is a glob, made a regex anchored at both
+# ends, * as [^/]*, ? as [^/], a [..] set as written with . ^ $ + { } ( ) | and
+# \ escaped, the rest escaped, and (/.*)? after it; any other entry is a
+# subpath). Under sandbox-exec a write is refused at each name the list means
+# to deny, among them namespaces no ref has made yet, which Seatbelt matches
+# without regard to case, and the base's top-level state; the run's own
+# branch, a branch no ref has made yet, the worktree's own state under
+# worktrees/, the object store and packed-refs.lock take one. macOS only.
+test_launch_ref_denies_hold_under_seatbelt() {
+    local out base common profile path got="" PATH="$PATH"
+    if [ "$(/usr/bin/uname -s)" != Darwin ] || [ ! -x /usr/bin/sandbox-exec ]; then
+        SKIP_REASON="sandbox-exec, which enforces the deny list's Seatbelt rules, is macOS's"
+        echo "    SKIP: $SKIP_REASON"
+        return 77
+    fi
+    _stage_os Darwin
+    _deploy_rail_files
+    _claude_records_its_args
+    out=$(_start_run) || { echo "  $out"; return 1; }
+    base="$CS_SESSIONS_ROOT/base"
+    git -C "$base" branch -m main
+    git -C "$base" branch rel
+    "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 || { echo "  the reopen failed"; return 1; }
+    common=$(cd -P "$base/.git" && pwd -P)
+    profile="$TEST_TMPDIR/profile.sb"
+    { printf '(version 1)\n(allow default)\n(deny file-write*\n'
+      jq -r '.sandbox.filesystem.denyWrite[]' "$(RUN)/settings.json" | perl -ne '
+        chomp;
+        my $s = $_;
+        if ($s !~ /[*?\[\]]/) { $s =~ s/(["\\])/\\$1/g; print "  (subpath \"$s\")\n"; next }
+        my $r = "";
+        while (length $s) {
+            if ($s =~ s{^\*+}{}) { $r .= "[^/]*" }
+            elsif ($s =~ s{^\?}{}) { $r .= "[^/]" }
+            elsif ($s =~ s{^\[([^\]]*)\]}{}) { (my $m = $1) =~ s/([.^+{}()|\$\\])/\\$1/g; $r .= "[$m]" }
+            elsif ($s =~ s{^/}{}) { $r .= "/" }
+            else { $s =~ s{^([^*?\[/]+)}{}; (my $t = $1) =~ s/([.*+?^{}()|\$\[\]\\])/\\$1/g; $r .= $t }
+        }
+        $r = "^$r(/.*)?\$";
+        $r =~ s/(["\\])/\\$1/g;
+        print "  (regex \"$r\")\n"'
+      printf ')\n'; } > "$profile"
+    for path in refs/foo/x refs/Foo/x refs/h/x refs/H/x refs/heads2/x refs/HEADS2/x refs/hello/x refs/~x logs/refs/foo/x \
+        refs/heads/main refs/heads/rel refs/tags/v9 HEAD packed-refs ORIG_HEAD FOO_HEAD MERGE_MSG BISECT_LOG NOTES_MERGE_REF \
+        info/grafts objects/info/alternates config hooks/pre-commit shallow \
+        refs/heads/cs/feat logs/refs/heads/cs/feat refs/heads/fresh worktrees/feat/MERGE_HEAD objects/info/commit-graph packed-refs.lock; do
+        mkdir -p "$(dirname "$common/$path")"
+        if sandbox-exec -f "$profile" /bin/sh -c 'printf x > "$1"' sh "$common/$path" 2> /dev/null; then
+            got="$got$path written
+"
+        else
+            got="$got$path refused
+"
+        fi
+    done
+    assert_eq "refs/foo/x refused
+refs/Foo/x refused
+refs/h/x refused
+refs/H/x refused
+refs/heads2/x refused
+refs/HEADS2/x refused
+refs/hello/x refused
+refs/~x refused
+logs/refs/foo/x refused
+refs/heads/main refused
+refs/heads/rel refused
+refs/tags/v9 refused
+HEAD refused
+packed-refs refused
+ORIG_HEAD refused
+FOO_HEAD refused
+MERGE_MSG refused
+BISECT_LOG refused
+NOTES_MERGE_REF refused
+info/grafts refused
+objects/info/alternates refused
+config refused
+hooks/pre-commit refused
+shallow refused
+refs/heads/cs/feat written
+logs/refs/heads/cs/feat written
+refs/heads/fresh written
+worktrees/feat/MERGE_HEAD written
+objects/info/commit-graph written
+packed-refs.lock written
+" "$got" "Seatbelt refuses each name the list denies and takes the rest" || return 1
 }
 
 # Claude Code compares a host with a sandbox host pattern without regard to
@@ -3552,6 +3646,7 @@ run_test test_launch_stops_on_a_reftable_base
 run_test test_launch_stops_on_a_base_whose_git_folder_path_holds_glob_characters
 run_test test_launch_stops_when_it_cannot_read_the_base_refs
 run_test test_launch_denies_only_existing_ref_paths_away_from_macos
+run_test test_launch_ref_denies_hold_under_seatbelt
 run_test test_launch_compares_joined_hosts_as_claude_code_does
 run_test test_launch_refuses_settings_that_turn_bypass_off
 run_test test_launch_refuses_project_settings_that_turn_bypass_off
