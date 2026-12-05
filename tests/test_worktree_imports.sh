@@ -531,6 +531,39 @@ _nfc() {
     perl -CSD -MUnicode::Normalize -pe '$_ = NFC($_)'
 }
 
+# A file the base locked with a user flag (chflags uchg or uappnd), which
+# the copy keeps, would stop git worktree remove partway: the retire and
+# cs -rm clear those flags under the feature's roots first, and the base's
+# own copy keeps them.
+test_import_root_locked_file_is_unlocked_before_the_removal() {
+    require_tool chflags || return $?
+    local how base_dir wt sha bin output status rc=0
+    for how in retire rm; do
+        base_dir="$CS_SESSIONS_ROOT/lk-$how" wt="$CS_SESSIONS_ROOT/lk-$how@task1"
+        _import_base "lk-$how" ".env" "import/"
+        printf 'l\n' > "$base_dir/import/data/locked.txt" && printf 'a\n' > "$base_dir/import/data/append.txt" || return 1
+        chflags uchg "$base_dir/import/data/locked.txt" && chflags uappnd "$base_dir/import/data/append.txt" || return 1
+        cs_launch "lk-$how@task1"
+        assert_eq "uchg" "$(ls -lO "$wt/import/data/locked.txt" 2>/dev/null | awk '{ print $5 }')" "$how: fixture: the copy keeps the flag" || { rc=1; break; }
+        status=0
+        if [ "$how" = retire ]; then
+            echo "done" > "$wt/result.txt"
+            (cd "$wt" && git add result.txt && git commit -q -m "task")
+            sha=$(land_feature "lk-$how" task1) || { rc=1; echo "  FAIL: integrate fixture"; break; }
+            bin=$(fake_trash_bin moves trash)
+            output=$(PATH="$bin:$PATH" "$CS_BIN" "lk-$how" -retire-feature task1 "$sha" 2>&1) || status=$?
+        else
+            output=$("$CS_BIN" -rm "lk-$how@task1" --force --delete-files < /dev/null 2>&1) || status=$?
+        fi
+        assert_eq "0" "$status" "$how: the removal succeeds: $output" || { rc=1; break; }
+        assert_not_exists "$wt" "$how: the worktree is gone, its locked files with it" || { rc=1; break; }
+        assert_eq "uchg" "$(ls -lO "$base_dir/import/data/locked.txt" | awk '{ print $5 }')" "$how: the base's file keeps its flag" || { rc=1; break; }
+        assert_eq "uappnd" "$(ls -lO "$base_dir/import/data/append.txt" | awk '{ print $5 }')" "$how: as does the base's append-only one" || { rc=1; break; }
+    done
+    chflags -R nouchg,nouappnd "$CS_SESSIONS_ROOT" 2>/dev/null
+    return "$rc"
+}
+
 # What the feature can write decides nothing at the retire: a record of
 # roots in its own .cs/local, touched after its edits or naming a directory
 # outside it, neither hides an edit nor changes the modes outside. The
@@ -690,6 +723,7 @@ run_test test_import_root_volumes_are_read_where_links_lead
 run_test test_import_root_failure_after_the_add_removes_the_feature
 run_test test_import_root_retire_compares_only_what_changed_since_the_clone
 run_test test_import_root_changed_names_in_decomposed_form_are_compared
+run_test test_import_root_locked_file_is_unlocked_before_the_removal
 run_test test_import_root_record_the_feature_can_write_decides_nothing
 run_test test_import_root_with_a_directory_its_owner_cannot_write
 run_test test_import_root_remove_lists_only_what_changed_and_removes_locked_directories
