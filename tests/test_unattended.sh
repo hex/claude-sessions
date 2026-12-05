@@ -146,7 +146,8 @@ _stage_os() {  # os
 # whatever refs the base holds: the base checkout's HEAD, index, reflog and
 # merge, cherry-pick, revert, rebase and fetch state, every top-level name
 # holding an underscore, as a Claude Code glob, packed-refs, info/, the
-# object store's alternates, the config and hooks, every ref namespace
+# object store's alternates, the config and hooks, rr-cache/, the config and
+# hooks of every submodule's git folder under modules/, as globs, every ref namespace
 # but refs/heads, and, as Claude Code globs, any namespace no ref has made
 # yet whose name parts from heads at an ASCII character.
 _fixed_denies() {
@@ -155,7 +156,8 @@ _fixed_denies() {
         printf '%s\n' "$prefix/[!-.0-gi-~]*" "$prefix/h" "$prefix/h[!-.0-df-~]*" "$prefix/he" "$prefix"'/he[!-.0-`b-~]*' \
             "$prefix/hea" "$prefix/hea[!-.0-ce-~]*" "$prefix/head" "$prefix/head[!-.0-rt-~]*" "$prefix/heads[!-.0-~]*"
     done
-    printf '%s\n' '*_*' config config.lock hooks info objects/info/alternates objects/info/http-alternates
+    printf '%s\n' '*_*' config config.lock hooks info objects/info/alternates objects/info/http-alternates \
+        rr-cache 'modules/**/config' 'modules/**/config.lock' 'modules/**/hooks'
     printf '%s\n' AUTO_MERGE AUTO_MERGE.lock CHERRY_PICK_HEAD CHERRY_PICK_HEAD.lock FETCH_HEAD FETCH_HEAD.lock \
         HEAD HEAD.lock MERGE_HEAD MERGE_HEAD.lock ORIG_HEAD ORIG_HEAD.lock REVERT_HEAD REVERT_HEAD.lock \
         index index.lock logs/HEAD packed-refs rebase-apply rebase-merge sequencer \
@@ -1287,16 +1289,20 @@ test_launch_denies_only_existing_ref_paths_away_from_macos() {
     git -C "$base" commit -q --allow-empty -m "main moves on"
     common=$(cd -P "$base/.git" && pwd -P)
     printf 'git bisect start\n' > "$common/BISECT_LOG"
+    mkdir -p "$common/modules/sub/hooks" "$common/modules/sub/objects" "$common/modules/sub/modules/nested/hooks" \
+        "$common/modules/sub/modules/nested/objects" "$common/rr-cache"
+    printf '[core]\n' > "$common/modules/sub/config"
+    printf '[core]\n' > "$common/modules/sub/modules/nested/config"
     printf 'a merge\n' > "$common/MERGE_MSG"
     _stage_os Linux
     "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 || { echo "  the reopen failed"; return 1; }
-    assert_eq "$(_under "$common" BISECT_LOG COMMIT_EDITMSG HEAD MERGE_MSG config hooks index info logs/HEAD logs/refs/heads/main logs/refs/heads/rel packed-refs refs/heads/main refs/tags)" \
+    assert_eq "$(_under "$common" BISECT_LOG COMMIT_EDITMSG HEAD MERGE_MSG config hooks index info logs/HEAD logs/refs/heads/main logs/refs/heads/rel modules/sub/config modules/sub/hooks modules/sub/modules/nested/config modules/sub/modules/nested/hooks packed-refs refs/heads/main refs/tags rr-cache)" \
         "$(jq -r '.sandbox.filesystem.denyWrite[]' "$(RUN)/settings.json")" "only the paths that exist are denied" || return 1
 }
 
 # The deny list holds under Seatbelt as Claude Code writes it there (2.1.337
 # bundle: an entry holding * ? [ or ] is a glob, made a regex anchored at both
-# ends, * as [^/]*, ? as [^/], a [..] set as written with . ^ $ + { } ( ) | and
+# ends, **/ as (.*/)?, * as [^/]*, ? as [^/], a [..] set as written with . ^ $ + { } ( ) | and
 # \ escaped, the rest escaped, and (/.*)? after it; any other entry is a
 # subpath). Under sandbox-exec a write is refused at each name the list means
 # to deny, among them namespaces no ref has made yet, which Seatbelt matches
@@ -1328,7 +1334,9 @@ test_launch_ref_denies_hold_under_seatbelt() {
         if ($s !~ /[*?\[\]]/) { $s =~ s/(["\\])/\\$1/g; print "  (subpath \"$s\")\n"; next }
         my $r = "";
         while (length $s) {
-            if ($s =~ s{^\*+}{}) { $r .= "[^/]*" }
+            if ($s =~ s{^\*\*+/}{}) { $r .= "(.*/)?" }
+            elsif ($s =~ s{^\*\*+}{}) { $r .= ".*" }
+            elsif ($s =~ s{^\*}{}) { $r .= "[^/]*" }
             elsif ($s =~ s{^\?}{}) { $r .= "[^/]" }
             elsif ($s =~ s{^\[([^\]]*)\]}{}) { (my $m = $1) =~ s/([.^+{}()|\$\\])/\\$1/g; $r .= "[$m]" }
             elsif ($s =~ s{^/}{}) { $r .= "/" }
@@ -1341,6 +1349,8 @@ test_launch_ref_denies_hold_under_seatbelt() {
     for path in refs/foo/x refs/Foo/x refs/h/x refs/H/x refs/heads2/x refs/HEADS2/x refs/hello/x refs/~x logs/refs/foo/x \
         refs/heads/main refs/heads/rel refs/tags/v9 HEAD packed-refs ORIG_HEAD FOO_HEAD MERGE_MSG BISECT_LOG NOTES_MERGE_REF \
         info/grafts objects/info/alternates config hooks/pre-commit shallow \
+        modules/sub/config modules/sub/hooks/post-checkout modules/sub/modules/nested/config modules/sub/modules/nested/hooks/x \
+        rr-cache/x modules/sub/objects/x \
         refs/heads/cs/feat logs/refs/heads/cs/feat refs/heads/fresh worktrees/feat/MERGE_HEAD objects/info/commit-graph packed-refs.lock; do
         mkdir -p "$(dirname "$common/$path")"
         if sandbox-exec -f "$profile" /bin/sh -c 'printf x > "$1"' sh "$common/$path" 2> /dev/null; then
@@ -1375,6 +1385,12 @@ objects/info/alternates refused
 config refused
 hooks/pre-commit refused
 shallow written
+modules/sub/config refused
+modules/sub/hooks/post-checkout refused
+modules/sub/modules/nested/config refused
+modules/sub/modules/nested/hooks/x refused
+rr-cache/x refused
+modules/sub/objects/x written
 refs/heads/cs/feat written
 logs/refs/heads/cs/feat written
 refs/heads/fresh written
