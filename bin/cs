@@ -12128,7 +12128,9 @@ _unattended_run_dir() {  # name
 # _KEEP_REFUSED, one reason per line, its path as cs hands Claude a name
 # (_unattended_keep_shown), since the run chose the names; the rest is
 # copied. A copy that fails names the file the same way, with the tool's
-# reason alone (_unattended_keep_failed).
+# reason alone (_unattended_keep_failed). The run folder's kept file names
+# the folder, so a retry after a removal that failed part-way keeps into it
+# (_KEEP_REUSED) rather than at the next @<n>.
 # Leaves the folder it made in _RETIRE_KEPT and what it holds, as a phrase,
 # in _KEEP_WHAT; both are empty when the session ran no unattended run or
 # left nothing to keep, and then no folder is left made. False, with the
@@ -12138,7 +12140,7 @@ _unattended_keep_run() {  # name base_dir wt_dir
     local task="${1#*@}" wt="$3" files from notes run dir kept="" n=1 p f list err
     local notes_kept="" facts_kept="" brief_kept=""
     run=$(_unattended_run_dir "$1")
-    _RETIRE_KEPT="" _KEEP_WHAT="" _KEEP_REFUSED="" _KEEP_ERROR="" _KEEP_MADE=""
+    _RETIRE_KEPT="" _KEEP_WHAT="" _KEEP_REFUSED="" _KEEP_ERROR="" _KEEP_MADE="" _KEEP_REUSED=""
     if ! files=$(cs_private_dir "$3/.cs"); then
         [ -e "$run" ] || [ -L "$run" ] || return 0
         _KEEP_ERROR="$(_unattended_keep_shown "$3/.cs/private") is not a folder, so cs cannot read the run's notes"
@@ -12157,20 +12159,35 @@ _unattended_keep_run() {  # name base_dir wt_dir
     dir="$2/.cs/local/unattended"
     [ -d "$dir" ] && [ ! -L "$dir" ] || _KEEP_MADE="$dir"
     _KEEP_ERROR=$(cs_mkdir_inside "$dir" 2>&1) || { _KEEP_MADE=""; return 1; }
-    kept="$dir/$task"
-    while [ -e "$kept" ] || [ -L "$kept" ]; do
-        n=$((n + 1))
-        kept="$dir/$task@$n"
-    done
-    if ! err=$(mkdir "$kept" 2>&1); then
-        _unattended_keep_failed make "$kept" "$err"
-        _unattended_keep_unmake ""
-        return 1
+    # A retry after a removal that failed part-way keeps into the folder an
+    # earlier attempt kept, which run/kept names, so one run has one folder;
+    # it adds what that folder lacks and writes over nothing there.
+    p=""
+    [ ! -f "$run/kept" ] || [ -L "$run/kept" ] || IFS= read -r p < "$run/kept" || true
+    case "$p" in
+        "$task") ;;
+        "$task"@*) case "${p#"$task"@}" in ''|*[!0-9]*) p="" ;; esac ;;
+        *) p="" ;;
+    esac
+    if [ -n "$p" ] && [ -d "$dir/$p" ] && [ ! -L "$dir/$p" ]; then
+        kept="$dir/$p"
+        _KEEP_REUSED="$kept"
+    else
+        kept="$dir/$task"
+        while [ -e "$kept" ] || [ -L "$kept" ]; do
+            n=$((n + 1))
+            kept="$dir/$task@$n"
+        done
+        if ! err=$(mkdir "$kept" 2>&1); then
+            _unattended_keep_failed make "$kept" "$err"
+            _unattended_keep_unmake ""
+            return 1
+        fi
     fi
     if [ -n "$notes" ] && [ -d "$notes" ]; then
         list=$(mktemp "${TMPDIR:-/tmp}/cs-keep.XXXXXX") \
             || { _KEEP_ERROR="could not make a temporary file to list $(_unattended_keep_shown "$notes")"; _unattended_keep_unmake "$kept"; return 1; }
-        if ! err=$(mkdir "$kept/notes" 2>&1); then
+        if [ ! -d "$kept/notes" ] && ! err=$(mkdir "$kept/notes" 2>&1); then
             _unattended_keep_failed make "$kept/notes" "$err"
         elif ! err=$(find "$notes" -mindepth 1 -print0 2>&1 > "$list"); then
             _unattended_keep_failed list "$notes" "$err"
@@ -12186,6 +12203,15 @@ _unattended_keep_run() {  # name base_dir wt_dir
             p="$kept/notes/${f#"$notes"/}"
             if [ -L "$f" ]; then
                 _unattended_keep_refuse "$f" "is a link"
+            elif [ -e "$p" ] || [ -L "$p" ]; then
+                # Kept by an earlier attempt of this run, and written over by
+                # nothing; a folder of the run must meet a folder there.
+                if [ -d "$f" ] && { [ -L "$p" ] || [ ! -d "$p" ]; }; then
+                    _KEEP_ERROR="$(_unattended_keep_shown "$p") is not a folder"
+                    rm -f "$list"
+                    _unattended_keep_unmake "$kept"
+                    return 1
+                fi
             elif [ -d "$f" ]; then
                 err=$(mkdir "$p" 2>&1) || { _unattended_keep_failed make "$p" "$err"; rm -f "$list"; _unattended_keep_unmake "$kept"; return 1; }
             elif [ -f "$f" ]; then
@@ -12206,7 +12232,9 @@ _unattended_keep_run() {  # name base_dir wt_dir
             if [ -L "$run/$f" ]; then
                 _unattended_keep_refuse "$run/$f" "is a link"
             elif [ -f "$run/$f" ]; then
-                err=$(cp -p "$run/$f" "$kept/$f" 2>&1) || { _unattended_keep_failed copy "$run/$f" "$err"; _unattended_keep_unmake "$kept"; return 1; }
+                if [ ! -e "$kept/$f" ] && [ ! -L "$kept/$f" ]; then
+                    err=$(cp -p "$run/$f" "$kept/$f" 2>&1) || { _unattended_keep_failed copy "$run/$f" "$err"; _unattended_keep_unmake "$kept"; return 1; }
+                fi
                 case "$f" in facts.md) facts_kept=$f ;; *) brief_kept=$f ;; esac
             elif [ -e "$run/$f" ]; then
                 _unattended_keep_refuse "$run/$f" "is neither a file nor a folder"
@@ -12220,6 +12248,12 @@ _unattended_keep_run() {  # name base_dir wt_dir
         2) _KEEP_WHAT="$1 and $2 are" ;;
         *) _KEEP_WHAT="$1, $2 and $3 are" ;;
     esac
+    if [ -d "$run" ] && [ ! -L "$run" ] && ! err=$({ printf '%s\n' "${kept##*/}" > "$run/kept"; } 2>&1); then
+        _unattended_keep_failed "record the folder in" "$run/kept" "$err"
+        _KEEP_WHAT=""
+        _unattended_keep_unmake "$kept"
+        return 1
+    fi
     _RETIRE_KEPT="$kept"
 }
 
@@ -12267,9 +12301,11 @@ _unattended_keep_failed() {  # what path output
 
 # Delete the folder <kept> _unattended_keep_run made, when one is given, and
 # the unattended/ folder above it when the keep made that too and it is left
-# empty; a folder another keep made or that holds anything else stays.
+# empty; a folder another keep made or that holds anything else stays, and so
+# does the folder an earlier attempt of the run kept (_KEEP_REUSED), whatever
+# this one added to it.
 _unattended_keep_unmake() {  # kept
-    [ -z "$1" ] || rm -rf "$1"
+    [ -z "$1" ] || [ "$1" = "${_KEEP_REUSED:-}" ] || rm -rf "$1"
     [ -z "${_KEEP_MADE:-}" ] || rmdir "$_KEEP_MADE" 2>/dev/null || true
 }
 
