@@ -1979,6 +1979,7 @@ _un_session() {  # feature
     _un_brief '- `true`' '- the README says hello'
     _un_git rev-parse HEAD > "$run/start-sha"
     printf 'refs/heads/cs/%s\n' "$1" > "$run/branch"
+    (cd -P "$CLAUDE_SESSION_DIR/.git" && pwd -P) > "$run/common"
     printf 'running\n' > "$run/state"
     printf 'boss\n' > "$CLAUDE_SESSION_META_DIR/local/spawned-by"
 }
@@ -3589,6 +3590,7 @@ _un_linked_worktree() {  # feature
     mv "$TEST_TMPDIR/wt/.git" "$CLAUDE_SESSION_DIR/.git" || return 1
     printf '%s\n' "$CLAUDE_SESSION_DIR/.git" > "$base/.git/worktrees/wt/gitdir"
     git -C "$CLAUDE_SESSION_DIR" reset -q || return 1
+    (cd -P "$base/.git" && pwd -P) > "$(_un_run)/common"
 }
 
 test_run_base_branch_of_a_linked_worktree_moved_by_the_checks_parks_the_run() {
@@ -3609,6 +3611,32 @@ test_run_base_branch_of_a_linked_worktree_moved_by_the_checks_parks_the_run() {
     assert_eq "parked" "$(cat "$run/state")" "the run is parked" || return 1
     assert_file_contains "$run/facts.md" "^Outcome: parked, $trunk of the repository at $common, the base checkout's HEAD or its branch, moved while the Done when checks ran;" "facts.md names the base's branch" || return 1
     assert_eq "0" "$(grep -c 'refs/heads/cs/vl' "$run/facts.md")" "the run's own branch is no ref the checks are held to" || return 1
+}
+
+# The refs the checks are held to are those of the repository run/common
+# records, written at the run's first start where the run's shell cannot
+# write, not of the one the worktree's .git file names, which the run can
+# rewrite: a run that points its .git at a copy of the base still has a
+# check that moves the base's branch park it.
+test_run_refs_are_read_from_the_repository_the_first_start_recorded() {
+    local base="$TEST_TMPDIR/base-repo/.git"
+    _un_verifying "vr" '- `git --git-dir='"$base"' update-ref "$(git --git-dir='"$base"' symbolic-ref HEAD)" "$(git --git-dir='"$base"' -c user.name=alice -c user.email=alice@example.com commit-tree "$(git --git-dir='"$base"' rev-parse "HEAD^{tree}")" -p "$(git --git-dir='"$base"' rev-parse HEAD)" -m moved)"`' '- the README says hello'
+    local run common trunk head nonce
+    run=$(_un_run)
+    _un_linked_worktree "vr" || { echo "  fixture: no linked worktree"; return 1; }
+    common=$(cd -P "$base" && pwd -P)
+    trunk=$(git --git-dir="$common" symbolic-ref HEAD)
+    git clone -q "$TEST_TMPDIR/base-repo" "$TEST_TMPDIR/copy" || { echo "  fixture: no copy of the base"; return 1; }
+    printf 'gitdir: %s\n' "$TEST_TMPDIR/copy/.git" > "$CLAUDE_SESSION_DIR/.git"
+    assert_eq "$(cd -P "$TEST_TMPDIR/copy/.git" && pwd -P)" "$(cd -P "$(git -C "$CLAUDE_SESSION_DIR" rev-parse --git-common-dir)" && pwd -P)" "fixture: the worktree names the copy" || return 1
+    head=$(_un_head)
+    _un_stop "Every item is done." > /dev/null || return 1
+    nonce=$(cat "$run/verify/nonce")
+    wait_until test -f "$run/verify/checks/$nonce/1" || { echo "  FAIL: the check never finished"; return 1; }
+    _un_verdict "PASS $head"
+    _un_stop "The verifier is done." > /dev/null || return 1
+    assert_eq "parked" "$(cat "$run/state")" "the run is parked" || return 1
+    assert_file_contains "$run/facts.md" "^Outcome: parked, $trunk of the repository at $common, the base checkout's HEAD or its branch, moved while the Done when checks ran;" "facts.md names the base's branch" || return 1
 }
 
 # The refs a round's checks are held to are read again as soon as the check
@@ -3716,6 +3744,24 @@ test_run_branch_record_gone_mid_round_parks_naming_it() {
     _un_stop "The verifier is done." > /dev/null || return 1
     assert_eq "parked" "$(cat "$run/state")" "the run is parked" || return 1
     assert_file_contains "$run/facts.md" "Outcome: parked, $run/branch, where the run's first start recorded its branch, is missing or names no branch, so cs cannot tell which branch of the repository $CLAUDE_SESSION_DIR belongs to is the run's own\." "facts.md names the file" || return 1
+}
+
+# A run whose run/common goes while its check run is under way parks at the
+# compare, naming the file: cs reads the refs in no repository the worktree
+# names.
+test_run_common_record_gone_mid_round_parks_naming_it() {
+    _un_verifying "vc" '- `true`' '- the README says hello'
+    local run nonce head
+    run=$(_un_run)
+    head=$(_un_head)
+    _un_stop "Every item is done." > /dev/null || return 1
+    nonce=$(cat "$run/verify/nonce")
+    wait_until test -f "$run/verify/checks/$nonce/1" || { echo "  FAIL: the check never finished"; return 1; }
+    rm -f "$run/common"
+    _un_verdict "PASS $head"
+    _un_stop "The verifier is done." > /dev/null || return 1
+    assert_eq "parked" "$(cat "$run/state")" "the run is parked" || return 1
+    assert_file_contains "$run/facts.md" "Outcome: parked, $run/common, where the run's first start recorded the git folder of the repository $CLAUDE_SESSION_DIR belongs to, is missing or names no folder, so cs cannot tell which repository's refs the Done when checks are held to\." "facts.md names the file" || return 1
 }
 
 # A run with no command item and no run/branch parks too: no round goes
@@ -5550,11 +5596,13 @@ run_test test_run_end_before_the_refs_compare_still_reports_a_moved_ref
 run_test test_run_refs_unreadable_before_the_checks_parks_the_run
 run_test test_run_without_its_branch_record_parks_before_the_checks
 run_test test_run_base_branch_of_a_linked_worktree_moved_by_the_checks_parks_the_run
+run_test test_run_refs_are_read_from_the_repository_the_first_start_recorded
 run_test test_run_refs_are_read_when_the_check_script_ends
 run_test test_run_refs_of_a_check_run_stopped_mid_item_are_read_at_the_compare
 run_test test_run_refs_after_left_empty_by_the_check_script_parks_the_run
 run_test test_run_refs_without_refs_after_are_read_at_the_compare
 run_test test_run_branch_record_gone_mid_round_parks_naming_it
+run_test test_run_common_record_gone_mid_round_parks_naming_it
 run_test test_run_without_its_branch_record_and_no_command_item_parks
 run_test test_run_check_run_started_by_v6_is_not_judged_in_the_same_stop
 run_test test_run_check_run_of_another_run_is_not_this_rounds

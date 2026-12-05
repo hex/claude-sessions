@@ -1207,6 +1207,73 @@ test_launch_ref_denies_follow_the_branch_the_first_start_recorded() {
         "$(jq -r '.sandbox.filesystem.denyWrite[]' "$(RUN)/settings.json")" "topic is denied and cs/feat stays writable" || return 1
 }
 
+# The first start records, beside run/branch and where the run's shell
+# cannot write them, the git folder of the run's worktree and that of its
+# repository, each resolved: a restart builds the deny list from these, not
+# from the worktree's .git file or the commondir in its folder, which the run
+# can rewrite.
+test_launch_records_the_runs_git_folders() {
+    local out common
+    _deploy_rail_files
+    _claude_records_its_args
+    out=$(_start_run) || { echo "  $out"; return 1; }
+    common=$(cd -P "$CS_SESSIONS_ROOT/base/.git" && pwd -P)
+    assert_eq "$common" "$(cat "$(RUN)/common")" "run/common holds the repository's git folder" || return 1
+    assert_eq "$common/worktrees/base@feat" "$(cat "$(RUN)/gitdir")" "run/gitdir holds the worktree's git folder" || return 1
+}
+
+# A restart whose worktree's .git names another git folder than the one its
+# first start recorded, as a run that rewrote it to name a sibling
+# worktree's folder leaves it, stops the open, naming both, and leaves the
+# settings as the last start wrote them: the list would have left the
+# sibling's folder writable. So does one whose own folder's commondir names
+# another repository, as the list would have been built under that one.
+test_launch_stops_when_the_worktree_names_other_git_folders() {
+    local out err base common own sib decoy before
+    _deploy_rail_files
+    _claude_records_its_args
+    out=$(_start_run) || { echo "  $out"; return 1; }
+    base="$CS_SESSIONS_ROOT/base"
+    common=$(cd -P "$base/.git" && pwd -P)
+    own=$(cat "$(RUN)/gitdir")
+    git -C "$base" worktree add -q --detach "$TEST_TMPDIR/sib" || { echo "  fixture: no sibling worktree"; return 1; }
+    sib=$(cd -P "$common/worktrees/sib" && pwd -P)
+    before=$(jq -c '.sandbox.filesystem.denyWrite' "$(RUN)/settings.json")
+    printf 'gitdir: %s\n' "$sib" > "$(WT)/.git"
+    err=$("$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on with the worktree naming the sibling's folder"; return 1; }
+    assert_eq "Error: base@feat: the unattended run is running, and its worktree $(WT) names $sib as its git folder, where the run's first start recorded $own in $(RUN)/gitdir, so cs cannot tell which folders of the repository the run's shell may write. Point the worktree back at $own, then reopen." \
+        "$(printf '%s\n' "$err" | tail -1)" "the open names both git folders" || return 1
+    printf 'gitdir: %s\n' "$own" > "$(WT)/.git"
+    git init -q "$TEST_TMPDIR/decoy" || { echo "  fixture: no decoy"; return 1; }
+    decoy=$(cd -P "$TEST_TMPDIR/decoy/.git" && pwd -P)
+    printf '%s\n' "$decoy" > "$own/commondir"
+    err=$("$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on with the commondir naming a decoy"; return 1; }
+    assert_eq "Error: base@feat: the unattended run is running, and its worktree $(WT) names $decoy as its repository's git folder, where the run's first start recorded $common in $(RUN)/common, so cs cannot tell which folders of the repository the run's shell may write. Point the worktree back at $common, then reopen." \
+        "$(printf '%s\n' "$err" | tail -1)" "the open names both repositories" || return 1
+    assert_eq "$before" "$(jq -c '.sandbox.filesystem.denyWrite' "$(RUN)/settings.json")" "the last start's list stays" || return 1
+    assert_eq "1" "$(wc -l < "$TEST_TMPDIR/claude-args" | tr -d ' ')" "claude started only the first time" || return 1
+}
+
+# A restart without run/gitdir or run/common stops the open, naming the
+# file: cs reads neither from the worktree, which the run can rewrite.
+test_launch_stops_without_the_runs_git_folder_records() {
+    local out err
+    _deploy_rail_files
+    _claude_records_its_args
+    out=$(_start_run) || { echo "  $out"; return 1; }
+    cp "$(RUN)/common" "$TEST_TMPDIR/common"
+    rm -f "$(RUN)/gitdir"
+    err=$("$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on without run/gitdir"; return 1; }
+    assert_eq "Error: base@feat: the unattended run is running, and $(RUN)/gitdir, where its first start recorded the git folder of the run's worktree, is missing or empty, so cs cannot tell which folders of the repository the run's shell may write. Write the folder's path there, then reopen." \
+        "$(printf '%s\n' "$err" | tail -1)" "the open names run/gitdir" || return 1
+    : > "$(RUN)/common"
+    printf '%s\n' "$(cat "$TEST_TMPDIR/common")/worktrees/base@feat" > "$(RUN)/gitdir"
+    err=$("$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on with run/common empty"; return 1; }
+    assert_eq "Error: base@feat: the unattended run is running, and $(RUN)/common, where its first start recorded the git folder of the run's repository, is missing or empty, so cs cannot tell which folders of the repository the run's shell may write. Write the folder's path there, then reopen." \
+        "$(printf '%s\n' "$err" | tail -1)" "the open names run/common" || return 1
+    assert_eq "1" "$(wc -l < "$TEST_TMPDIR/claude-args" | tr -d ' ')" "claude started only the first time" || return 1
+}
+
 # A start of a run whose run/branch is gone or empty stops the open, naming
 # the file: cs would not know which branch the run's shell may write.
 test_launch_stops_without_the_runs_branch_record() {
@@ -1253,6 +1320,9 @@ test_launch_stops_on_a_base_whose_git_folder_path_holds_glob_characters() {
     mkdir -p "$odd"
     mv "$base/.git" "$odd/git" && ln -s "$odd/git" "$base/.git" || { echo "  fixture: could not move the base's .git"; return 1; }
     git -C "$(WT)" rev-parse --git-common-dir > /dev/null 2>&1 || { echo "  fixture: the worktree lost its repository"; return 1; }
+    # The user moved the repository and recorded its new place
+    printf '%s\n' "$odd/git" > "$(RUN)/common"
+    printf '%s\n' "$odd/git/worktrees/base@feat" > "$(RUN)/gitdir"
     err=$("$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on over a git folder path holding glob characters"; return 1; }
     assert_eq "Error: base@feat: the unattended run is running, and the git folder of the repository $(WT) belongs to lies at a path holding [, ], * or ?, which Claude Code reads in a sandbox path as a pattern, so cs cannot keep the run's shell off every ref but cs/feat. Move the repository to a path without them, then reopen." \
         "$(printf '%s\n' "$err" | tail -1)" "the open names the cause" || return 1
@@ -3832,6 +3902,9 @@ run_test test_launch_denies_the_hosts_claude_settings_join
 run_test test_launch_denies_the_runs_shell_every_ref_but_its_own
 run_test test_launch_ref_denies_follow_the_branch_the_first_start_recorded
 run_test test_launch_stops_without_the_runs_branch_record
+run_test test_launch_records_the_runs_git_folders
+run_test test_launch_stops_when_the_worktree_names_other_git_folders
+run_test test_launch_stops_without_the_runs_git_folder_records
 run_test test_launch_stops_on_a_reftable_base
 run_test test_launch_stops_on_a_base_whose_git_folder_path_holds_glob_characters
 run_test test_launch_stops_when_it_cannot_read_the_base_refs
