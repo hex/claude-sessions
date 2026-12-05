@@ -3801,6 +3801,28 @@ cs-task-failed" > /dev/null || return 1
     assert_eq "done" "$(cat "$run/state")" "fixture: the options run is done" || return 1
     assert_eq "unattended run boss@bto is done: every check passed at $(_un_head) and the verifier said PASS. Facts: $run/facts.md. Report: $q/unattended/notes/report.md. Reconcile your task list with the Base tasks in the facts: mark completed each task they list as done, and leave the others pending. Leave task 40 pending too, as the run delivered it as options: add a note to it that its options are in $q/unattended/notes/deliver/40.html, and mark it completed only once the user picks one." \
         "$(_un_mail_body)" "the mail of a done end keeps a task delivered as options pending, pointing at its page" || return 1
+
+    _un_session "btg"
+    rm -f "$CS_SESSIONS_ROOT/boss/.cs/local/mail/new"/*.json
+    q="$CLAUDE_SESSION_META_DIR/local"
+    run=$(_un_run)
+    printf '%s\n' '# feature' '' '## Goal' 'Say hello in the README. Task 4 under the Tasks' \
+        'section is this goal: when its item comes, end it with the line cs-task-done.' '' \
+        '## Done when' '- the README says hello' '' '## Tasks' '- 4: ask the team' '- 40: build it' '' \
+        '## Delivery' '- goal: options' '- 4: options' '- 40: options' > "$run/brief.md"
+    _un_start "Work the goal in .cs/brief.md until every item under its ## Done when holds." "4: ask the team" "40: build it" || return 1
+    mkdir -p "$q/unattended/notes/deliver"
+    printf '<p>Three ways to say hello.</p>\n' > "$q/unattended/notes/deliver/goal.html"
+    printf 'Two ways to build it.\n' > "$q/unattended/notes/deliver/40.md"
+    _un_stop "cs-task-done" > /dev/null || return 1
+    _un_stop "cs-task-done" > /dev/null || return 1
+    _un_stop "cs-task-done" > /dev/null || return 1
+    assert_eq "verifying" "$(cat "$run/state")" "fixture: every item of the goal's options run ended" || return 1
+    _un_verdict "PASS $(_un_head)"
+    _un_stop "The verifier is done." > /dev/null || return 1
+    assert_eq "done" "$(cat "$run/state")" "fixture: the goal's options run is done" || return 1
+    assert_eq "unattended run boss@btg is done: every check passed at $(_un_head) and the verifier said PASS. Facts: $run/facts.md. Report: $q/unattended/notes/report.md. Reconcile your task list with the Base tasks in the facts: mark completed each task they list as done, and leave the others pending. Leave task 4 pending too, as the run delivered it as options: add a note to it that its options are in $q/unattended/notes/deliver/goal.html, and mark it completed only once the user picks one. Leave task 40 pending too, as the run delivered it as options: add a note to it that its options are in $q/unattended/notes/deliver/40.md, and mark it completed only once the user picks one." \
+        "$(_un_mail_body)" "the mail points the goal's own options task at the goal's page, and a Markdown page at its .md" || return 1
 }
 
 # The brief of a run whose ## Delivery gives the goal <goal mode>, task 4
