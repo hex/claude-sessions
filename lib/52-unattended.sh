@@ -157,8 +157,8 @@ $2/.cs/local"
             elif [ -f "$f" ]; then
                 if [ -L "$p" ] || { [ -e "$p" ] && [ ! -f "$p" ]; }; then
                     _KEEP_ERROR="$(_unattended_keep_shown "$p") is not a file"
-                elif ! err=$(_unattended_keep_copy "$f" "$p" 2>&1); then
-                    _unattended_keep_failed copy "$f" "$err"
+                elif ! _unattended_keep_copy "$f" "$p"; then
+                    :
                 fi
             else
                 _unattended_keep_refuse "$f" "is neither a file nor a folder"
@@ -186,7 +186,7 @@ $2/.cs/local"
                     _unattended_keep_unmake "$kept"
                     return 1
                 fi
-                err=$(_unattended_keep_copy "$run/$f" "$kept/$f" 2>&1) || { _unattended_keep_failed copy "$run/$f" "$err"; _unattended_keep_unmake "$kept"; return 1; }
+                _unattended_keep_copy "$run/$f" "$kept/$f" || { _unattended_keep_unmake "$kept"; return 1; }
                 case "$f" in facts.md) facts_kept=$f ;; *) brief_kept=$f ;; esac
             elif [ -e "$run/$f" ]; then
                 _unattended_keep_refuse "$run/$f" "is neither a file nor a folder"
@@ -200,8 +200,7 @@ $2/.cs/local"
         2) _KEEP_WHAT="$1 and $2 are" ;;
         *) _KEEP_WHAT="$1, $2 and $3 are" ;;
     esac
-    if [ -d "$run" ] && [ ! -L "$run" ] && ! err=$(_unattended_keep_record "$run/kept" "${kept##*/}" 2>&1); then
-        _unattended_keep_failed "record the folder in" "$run/kept" "$err"
+    if [ -d "$run" ] && [ ! -L "$run" ] && ! _unattended_keep_record "$run/kept" "${kept##*/}"; then
         _KEEP_WHAT=""
         _unattended_keep_unmake "$kept"
         return 1
@@ -209,30 +208,59 @@ $2/.cs/local"
     _RETIRE_KEPT="$kept"
 }
 
-# Copy the file <src> to <dst> through a new file beside <dst>, renamed over
-# it once whole, so a copy an earlier attempt kept at <dst> stays until this
-# one replaces it, and stays when this one fails.
+# Copy the file <src> to <dst> through a new file beside <dst>
+# (_unattended_keep_new), renamed over it once whole, so a copy an earlier
+# attempt kept at <dst> stays until this one replaces it, and stays when this
+# one fails. The copy carries no file flag (chflags 0, where the system has
+# chflags): a locked copy could not be renamed into place, and would lock the
+# base's folder against the user and cs -rm. False, with _KEEP_ERROR set and
+# the new file removed, when it fails.
 _unattended_keep_copy() {  # src dst
-    local tmp
-    tmp=$(mktemp "$2.XXXXXX") || return 1
-    if cp -p "$1" "$tmp" && _unattended_keep_rename "$tmp" "$2"; then
+    local tmp err
+    tmp=$(_unattended_keep_new "$2") || { _unattended_keep_failed copy "$1" "$tmp"; return 1; }
+    if err=$({ cp -p "$1" "$tmp" && _unattended_keep_unflag "$tmp" && _unattended_keep_rename "$tmp" "$2"; } 2>&1); then
         return 0
     fi
-    rm -f "$tmp"
+    _unattended_keep_failed copy "$1" "$err"
+    _unattended_keep_drop "$tmp"
     return 1
 }
 
-# Write <line> to <path> through a new file beside it (mktemp makes it with
-# O_EXCL), renamed over <path>: a link at <path>, to /dev/null or to a
-# folder included, is replaced and never written through.
+# Write <line> to <path> through a new file beside it (_unattended_keep_new),
+# renamed over <path>: a link at <path>, to /dev/null or to a folder
+# included, is replaced and never written through. False, with _KEEP_ERROR
+# set and the new file removed, when it fails.
 _unattended_keep_record() {  # path line
-    local tmp
-    tmp=$(mktemp "$1.XXXXXX") || return 1
-    if printf '%s\n' "$2" > "$tmp" && _unattended_keep_rename "$tmp" "$1"; then
+    local tmp err
+    tmp=$(_unattended_keep_new "$1") || { _unattended_keep_failed "record the folder in" "$1" "$tmp"; return 1; }
+    if err=$({ printf '%s\n' "$2" > "$tmp" && _unattended_keep_rename "$tmp" "$1"; } 2>&1); then
         return 0
     fi
-    rm -f "$tmp"
+    _unattended_keep_failed "record the folder in" "$1" "$err"
+    _unattended_keep_drop "$tmp"
     return 1
+}
+
+# A new empty file in the folder of <path>, .cs-keep.<six characters>,
+# made by mktemp with O_EXCL: a short name of its own, so a name near the
+# 255-byte limit still keeps. Prints its path, or what mktemp said.
+_unattended_keep_new() {  # path
+    mktemp "${1%/*}/.cs-keep.XXXXXX" 2>&1
+}
+
+# Clear every file flag of <path> where the system has chflags.
+_unattended_keep_unflag() {  # path
+    ! command -v chflags >/dev/null 2>&1 || chflags 0 "$1"
+}
+
+# Remove the new file <path> a copy or a record failed with, its flags
+# cleared first; when it stays, add so to _KEEP_ERROR, the path as
+# _unattended_keep_shown prints it.
+_unattended_keep_drop() {  # path
+    local err
+    _unattended_keep_unflag "$1" >/dev/null 2>&1 || true
+    err=$(rm -f "$1" 2>&1) && return 0
+    _KEEP_ERROR="$_KEEP_ERROR; cs could not remove $(_unattended_keep_shown "$1"), the copy it was making: $(_unattended_keep_reason "$err")"
 }
 
 # rename(2) <from> over <to>, which replaces a link at <to> rather than
@@ -276,13 +304,18 @@ _unattended_keep_shown() {  # path
 # slashes and dashes: the tool's message carries the run's file name as it
 # is, so none of the rest of it is kept.
 _unattended_keep_failed() {  # what path output
+    _KEEP_ERROR="could not $1 $(_unattended_keep_shown "$2"): $(_unattended_keep_reason "$3")"
+}
+
+# The tool's reason in <output>, as _unattended_keep_failed reads it.
+_unattended_keep_reason() {  # output
     local nl=$'\n' reason
-    reason="${3##*"$nl"}"
+    reason="${1##*"$nl"}"
     reason="${reason##*: }"
     case "$reason" in
         ''|*[!A-Za-z\ ,\'/-]*) reason="it failed" ;;
     esac
-    _KEEP_ERROR="could not $1 $(_unattended_keep_shown "$2"): $reason"
+    printf '%s' "$reason"
 }
 
 # Delete the folder <kept> _unattended_keep_run made, when one is given, and
@@ -292,8 +325,13 @@ _unattended_keep_failed() {  # what path output
 # does the folder an earlier attempt of the run kept (_KEEP_REUSED), whatever
 # this one added to it.
 _unattended_keep_unmake() {  # kept
-    local made
-    [ -z "$1" ] || [ "$1" = "${_KEEP_REUSED:-}" ] || rm -rf "$1"
+    local made err msg
+    # rm's own words name the run's files as they are, so only its reason
+    # is kept, added to the keep's error, or printed when there is none.
+    if [ -n "$1" ] && [ "$1" != "${_KEEP_REUSED:-}" ] && ! err=$(rm -rf "$1" 2>&1); then
+        msg="cs could not delete $(_unattended_keep_shown "$1"): $(_unattended_keep_reason "$err")"
+        if [ -n "${_KEEP_ERROR:-}" ]; then _KEEP_ERROR="$_KEEP_ERROR; $msg"; else warn "$msg"; fi
+    fi
     while IFS= read -r made; do
         [ -z "$made" ] || rmdir "$made" 2>/dev/null || break
     done <<< "${_KEEP_MADE:-}"

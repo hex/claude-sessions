@@ -383,7 +383,7 @@ _submodule_others() {  # checkout_dir prefix
         if [ ! -e "$1/$sub/.git" ]; then
             [ -d "$1/$sub" ] && [ ! -L "$1/$sub" ] || continue
             at=$(printf '%s\0' "$sub" | _names_as_lines) || { rm -f "$gitlinks"; return 1; }
-            listing=$( (cd -- "$1/$sub" && find . ! -type d -print0) | _names_as_lines) || { rm -f "$gitlinks"; return 1; }
+            listing=$( (cd -- "$1/$sub" && _retire_plain_stderr "find said" find . ! -type d -print0) | _names_as_lines) || { rm -f "$gitlinks"; return 1; }
             if [ -n "$listing" ]; then
                 while IFS= read -r line; do
                     printf '%s%s/%s\n' "$2" "$at" "${line#./}"
@@ -640,14 +640,14 @@ _untracked_listing_render() {
 # repository cannot be read.
 _untracked_listing_input() {  # checkout_dir paths [staying_paths]
     local dir="$1" paths="$2" staying="${3:-}" tracked submodules nested="" repo name files
-    tracked=$(git -C "$dir" ls-files -z --recurse-submodules | _names_as_lines) || return 1
+    tracked=$(_retire_plain_stderr "git said" git -C "$dir" ls-files -z --recurse-submodules | _names_as_lines) || return 1
     submodules=$(_submodule_dirs "$dir" "") || return 1
     [ -z "$submodules" ] || tracked="${tracked:+$tracked$'\n'}$submodules"
     while IFS= read -r repo; do
         [ -n "$repo" ] || continue
         printf -v name '%b' "$repo"
         # One NUL per file: a path may hold a newline.
-        files=$(find "$dir/$name" ! -type d -print0 | env LC_ALL=C tr -dc '\0' | wc -c) || return 1
+        files=$(_retire_plain_stderr "find said" find "$dir/$name" ! -type d -print0 | env LC_ALL=C tr -dc '\0' | wc -c) || return 1
         nested="$nested${files//[[:space:]]/}"$'\t'"$repo"$'\n'
     done <<< "$(printf '%s\n' "$paths" | env LC_ALL=C grep '/$' || [ $? -eq 1 ])"
     [ -z "$tracked" ] || printf '%s\n' "$tracked"
@@ -1311,7 +1311,7 @@ ${listing#*"$nl"}"
         if ! trash_err=$("${trash_cmd[@]}" "${targets[@]:first:size}" 2>&1 >/dev/null); then
             # What the trash command said, as a line of its own.
             trash_err="${trash_cmd[0]}: ${trash_err:-exited with an error}"
-            [ -z "${_CS_PLAIN_NAMES:-}" ] || trash_err=$(_retire_shown "${trash_cmd[0]} said" "${trash_err#*: }")
+            [ -z "${_CS_PLAIN_NAMES:-}" ] || trash_err=$(_retire_shown "trash said" "${trash_err#*: }")
             [ "$first" -gt 0 ] \
                 || error "Could not move ${count% *} ignored ${count#* } to the system trash, so nothing was removed; anything the trash command did move is in the trash. Move or delete $them, then run /finish $task here again:
 ${listing#*"$nl"}
@@ -1380,6 +1380,24 @@ _retire_shown() {  # label text
         [ -z "$line" ] || out="${out:+$out$nl}$1 (plain): $(_cs_plain_name "$line")"
     done <<< "$2"
     printf '%s' "$out"
+}
+
+# Run <command> as it is, and when the retire is staged (_CS_PLAIN_NAMES),
+# with what it writes to stderr printed after it as _retire_shown prints it
+# under <label>: a tool's words name the run's files as they are. Keeps the
+# command's exit status.
+_retire_plain_stderr() {  # label command...
+    local label="$1" err rc=0
+    shift
+    if [ -z "${_CS_PLAIN_NAMES:-}" ]; then
+        "$@"
+        return
+    fi
+    err=$(mktemp "${TMPDIR:-/tmp}/cs-stderr.XXXXXX") || return 1
+    "$@" 2> "$err" || rc=$?
+    [ ! -s "$err" ] || printf '%s\n' "$(_retire_shown "$label" "$(cat "$err")")" >&2
+    rm -f "$err"
+    return "$rc"
 }
 
 # Delete the copy a tracked feature's retire made of its records, and the
@@ -3303,7 +3321,7 @@ fuse_session_records() {  # feature_meta base_meta task
                 info "The feature's $rel is kept at $dst/$_CS_FEATURE_DEST"
                 continue ;;
             *)
-                warn "$rel cannot be carried into the base without overwriting what is there"
+                warn "$(_printable_name "$rel") cannot be carried into the base without overwriting what is there"
                 rm -f "$plan"
                 return 1 ;;
         esac
