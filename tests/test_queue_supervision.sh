@@ -3933,6 +3933,138 @@ test_run_facts_count_the_open_decisions() {
     done
 }
 
+# The task the goal is, which the skill names in ## Goal with "Task <id>
+# under the Tasks section is this goal", wrapped across lines or not, is
+# the goal's work: it is handed out as the goal, its page is the goal's, and
+# facts.md counts the goal's commits for it, Task: goal and Task: <id> alike.
+test_run_delivers_the_goals_own_task_as_the_goal() {
+    local q notes out
+    _un_session "og"
+    q="$CLAUDE_SESSION_META_DIR/local"
+    notes="$q/unattended/notes"
+    printf '%s\n' '# feature' '' '## Goal' 'Say hello in the README. Task 4 under the Tasks' \
+        'section is this goal: when its item comes, end it with the line cs-task-done.' '' \
+        '## Done when' '- the README says hello' '' '## Tasks' '- 4: ask the team' '- 40: build it' '' \
+        '## Delivery' '- goal: analysis' '- 4: analysis' '- 40: branch' > "$(_un_run)/brief.md"
+    _un_start "Work the goal in .cs/brief.md until every item under its ## Done when holds." "4: ask the team" "40: build it" || return 1
+    out=$(_un_stop "cs-task-done") || return 1
+    assert_eq "4: ask the team" "$(_un_current)" "fixture: task 4 is current" || return 1
+    assert_eq "Deliver it as analysis: write what you found and what you recommend to $notes/deliver/goal.md, and change no code." \
+        "$(_un_delivery_lines "$out")" "the goal's task is handed out as the goal" || return 1
+    mkdir -p "$notes/deliver"
+    printf 'What the team said.\n' > "$notes/deliver/goal.md"
+    _un_git commit -q --allow-empty -m "Note the answer" -m "Task: goal" || return 1
+    _un_git commit -q --allow-empty -m "Note the source" -m "Task: 4" || return 1
+    _un_stop "cs-task-done" > /dev/null || return 1
+    _un_five_hour 90
+    _un_stop "DELTA" > /dev/null || return 1
+    assert_eq "parked" "$(cat "$(_un_run)/state")" "fixture: the run is parked" || return 1
+    assert_eq "- goal (analysis): 2 commit(s), deliver/goal.md present" "$(_un_facts_section Goal)" "the goal counts both trailers" || return 1
+    assert_eq "- 4 (analysis): done, not verified, 2 commit(s), deliver/goal.md present
+- 40 (branch): left, 0 commit(s)" "$(_un_facts_section "Base tasks")" "the goal's task reads as the goal's delivery" || return 1
+}
+
+# A commit whose Task trailer names no item of the run, a typo or another
+# task's id, is counted on a line of its own, so the counts of facts.md add
+# up to the commits since the start.
+test_run_facts_count_commits_whose_trailer_names_no_item() {
+    _un_session "fu"
+    _un_delivery_brief branch branch branch
+    _un_start "Work the goal in .cs/brief.md until every item under its ## Done when holds." "4: ask the team" "40: build it" || return 1
+    _un_git commit -q --allow-empty -m "Say hello" -m "Task: goal" || return 1
+    _un_git commit -q --allow-empty -m "Another task's commit" -m "Task: 400" || return 1
+    _un_git commit -q --allow-empty -m "A commit tagged in words" -m "Task: 4 (the team)" || return 1
+    _un_git commit -q --allow-empty -m "A subagent's commit" || return 1
+    _un_five_hour 90
+    _un_stop "DELTA" > /dev/null || return 1
+    assert_eq "parked" "$(cat "$(_un_run)/state")" "fixture: the run is parked" || return 1
+    assert_eq "Commits with no Task trailer: 1.
+Commits whose Task trailer names no item of the run: 2." "$(_un_facts_section Branch | grep '^Commits ')" "each commit is counted once" || return 1
+}
+
+# A Task trailer matches an id as text: 04 and 4.0 are not 4.
+test_run_facts_match_a_trailer_as_text() {
+    _un_session "ft"
+    _un_delivery_brief branch branch branch
+    _un_start "Work the goal in .cs/brief.md until every item under its ## Done when holds." "4: ask the team" "40: build it" || return 1
+    _un_git commit -q --allow-empty -m "Task four" -m "Task: 4" || return 1
+    _un_git commit -q --allow-empty -m "Zero four" -m "Task: 04" || return 1
+    _un_git commit -q --allow-empty -m "Four point oh" -m "Task: 4.0" || return 1
+    _un_five_hour 90
+    _un_stop "DELTA" > /dev/null || return 1
+    assert_eq "parked" "$(cat "$(_un_run)/state")" "fixture: the run is parked" || return 1
+    assert_eq "- 4 (branch): left, 1 commit(s)" "$(_un_facts_section "Base tasks" | grep '^- 4 ')" "only Task: 4 counts for 4" || return 1
+}
+
+# facts.md counts an entry of decisions.md at any heading depth from ## on,
+# indented up to three blanks, and none inside a fence, as an example is
+# not a decision. A file that holds text and no such heading, as a run
+# started before the entries had a shape writes, says to read it rather
+# than that there are none.
+test_run_facts_count_decisions_the_way_the_run_writes_them() {
+    local notes case
+    for case in old mixed; do
+        _un_session "dw-$case"
+        notes="$CLAUDE_SESSION_META_DIR/local/unattended/notes"
+        _un_start "the goal" || return 1
+        case "$case" in
+            old) printf '%s\n' 'Picked README.md for the greeting: the docs folder has no index. Reversible.' > "$notes/decisions.md" ;;
+            mixed) printf '%s\n' '### D1 [goal] Which file?' '- Choice: README.md' '   ## D2 [goal] Hello or hi?' '```' '## D3 [goal] an example' '```' > "$notes/decisions.md" ;;
+        esac
+        _un_five_hour 90
+        _un_stop "DELTA" > /dev/null || return 1
+        assert_eq "parked" "$(cat "$(_un_run)/state")" "fixture $case: the run is parked" || return 1
+        case "$case" in
+            old) assert_eq "- $notes/decisions.md holds no ## D<n> heading cs can count; read it for the run's decisions" "$(_un_facts_section "Open decisions")" "a file of text is no none" || return 1 ;;
+            mixed) assert_eq "- 2 in $notes/decisions.md" "$(_un_facts_section "Open decisions")" "two entries, the fenced one left out" || return 1 ;;
+        esac
+    done
+}
+
+# A ## Tasks item wrapped in blanks inside its backticks is queued trimmed,
+# and is still handed out by its own id, not as the goal.
+test_run_hands_out_a_task_the_queue_trimmed() {
+    local q notes out
+    _un_session "tt"
+    q="$CLAUDE_SESSION_META_DIR/local"
+    notes="$q/unattended/notes"
+    printf '%s\n' '# feature' '' '## Goal' 'Say hello in the README.' '' '## Done when' '- the README says hello' '' \
+        '## Tasks' '- ` 4: ask the team `' '' '## Delivery' '- goal: branch' '- 4: analysis' > "$(_un_run)/brief.md"
+    _arm_queue "Work the goal in .cs/brief.md until every item under its ## Done when holds." "4: ask the team"
+    _un_stop > /dev/null || return 1
+    out=$(_un_stop "cs-task-done") || return 1
+    assert_eq "4: ask the team" "$(_un_current)" "fixture: task 4 is current" || return 1
+    assert_eq "Deliver it as analysis: write what you found and what you recommend to $notes/deliver/4.md, and change no code." \
+        "$(_un_delivery_lines "$out")" "the trimmed task is handed out by its id" || return 1
+}
+
+# facts.md looks through no folder that leads out of the session: neither a
+# notes/deliver/ nor a notes/ that is a link to a folder elsewhere.
+test_run_facts_look_through_no_folder_that_leads_out() {
+    local notes case
+    for case in deliver notes; do
+        _un_session "lo-$case"
+        notes="$CLAUDE_SESSION_META_DIR/local/unattended/notes"
+        _un_delivery_brief branch analysis branch
+        _un_start "Work the goal in .cs/brief.md until every item under its ## Done when holds." "4: ask the team" "40: build it" || return 1
+        mkdir -p "$TEST_TMPDIR/out-$case"
+        printf 'elsewhere\n' > "$TEST_TMPDIR/out-$case/4.md"
+        printf '## D1 [goal] elsewhere\n' > "$TEST_TMPDIR/out-$case/decisions.md"
+        case "$case" in
+            deliver) ln -s "$TEST_TMPDIR/out-$case" "$notes/deliver" ;;
+            notes) rm -rf "$notes" && ln -s "$TEST_TMPDIR/out-$case" "$notes" ;;
+        esac
+        _un_five_hour 90
+        _un_stop "DELTA" > /dev/null || return 1
+        assert_eq "parked" "$(cat "$(_un_run)/state")" "fixture $case: the run is parked" || return 1
+        case "$case" in
+            deliver) assert_eq "- 4 (analysis): left, 0 commit(s), $notes/deliver leads out of the session, so cs did not look" \
+                "$(_un_facts_section "Base tasks" | grep '^- 4 ')" "a linked deliver/ is not read" || return 1 ;;
+            notes) assert_eq "- $notes leads out of the session, so cs did not look" "$(_un_facts_section "Open decisions")" "a linked notes/ is not read" || return 1 ;;
+        esac
+    done
+}
+
 # The mail asks nothing of the base's task list when the brief took no task,
 # and facts.md then lists none. When cs could not write facts.md, the mail
 # says so in place of its path and asks the base to leave the tasks pending,
@@ -4959,6 +5091,12 @@ run_test test_run_end_lists_each_base_task_and_the_mail_says_what_to_mark
 run_test test_run_hands_each_item_out_with_its_delivery
 run_test test_run_facts_say_how_each_item_was_delivered
 run_test test_run_facts_count_the_open_decisions
+run_test test_run_delivers_the_goals_own_task_as_the_goal
+run_test test_run_facts_count_commits_whose_trailer_names_no_item
+run_test test_run_facts_match_a_trailer_as_text
+run_test test_run_facts_count_decisions_the_way_the_run_writes_them
+run_test test_run_hands_out_a_task_the_queue_trimmed
+run_test test_run_facts_look_through_no_folder_that_leads_out
 run_test test_run_end_mail_asks_no_reconcile_without_tasks_or_facts
 run_test test_run_end_recorded_on_a_running_run_is_finished_by_the_next_stop
 run_test test_run_end_cut_off_once_logged_is_logged_once
