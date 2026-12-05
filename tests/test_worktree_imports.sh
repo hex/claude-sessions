@@ -148,9 +148,10 @@ test_import_root_arrives_whole_with_gnu_cp() {
 
 # Each root cs cannot clone as it is refuses the feature before git worktree
 # add, naming the line and why: one git does not ignore, one that holds
-# tracked files, one that is a link, and a link inside one that leads out of
-# it (by "..", through a link inside the root, or by an absolute path into
-# the base's own copy). No worktree and no branch is left.
+# tracked files, one that is a link, and a link inside one that would lead
+# out of the feature's checkout once copied (by ".." past the base's top,
+# through a link inside the root, or by an absolute path into the base's own
+# copy). No worktree and no branch is left.
 test_import_root_refusals_come_before_the_worktree_exists() {
     local case base_dir wt output status expected
     for case in not-ignored tracked root-link dotdot-link loop-link absolute-link; do
@@ -175,17 +176,17 @@ Error: $base_dir/.worktreeinclude names the directory vendor/, which git does no
                 (cd "$base_dir" && git add .gitignore .worktreeinclude && git commit -q -m list)
                 expected="Error: $base_dir/.worktreeinclude names the directory linked/, and $base_dir/linked is or goes through a link, so cs would copy another place than the directory itself. Name the directory the link leads to, or remove the line, then create the feature again; no feature was created." ;;
             dotdot-link)
-                ln -s ../../README.md "$base_dir/import/bin/readme"
-                expected="Error: $base_dir/.worktreeinclude names the directory import/, and import/bin/readme in it is a link to ../../README.md, outside it: a write through the feature's copy of the link would land outside the feature. Replace the link with what it leads to, or remove the line, then create the feature again; no feature was created." ;;
+                ln -s ../../../README.md "$base_dir/import/bin/readme"
+                expected="Error: $base_dir/.worktreeinclude names the directory import/, and import/bin/readme in it is a link to ../../../README.md, which from the feature's copy leads outside the feature's checkout, so a write through it would land outside the feature. Replace the link with what it leads to, or remove the line, then create the feature again; no feature was created." ;;
             loop-link)
-                # Read as written, self/self/../.. stays inside import/; self
+                # Read as written, self/self/../.. stays inside the base; self
                 # is import/ itself, so it really leads to the sessions root.
                 ln -s . "$base_dir/import/self"
                 ln -s self/self/../../README.md "$base_dir/import/up"
-                expected="Error: $base_dir/.worktreeinclude names the directory import/, and import/up in it is a link to self/self/../../README.md, outside it: a write through the feature's copy of the link would land outside the feature. Replace the link with what it leads to, or remove the line, then create the feature again; no feature was created." ;;
+                expected="Error: $base_dir/.worktreeinclude names the directory import/, and import/up in it is a link to self/self/../../README.md, which from the feature's copy leads outside the feature's checkout, so a write through it would land outside the feature. Replace the link with what it leads to, or remove the line, then create the feature again; no feature was created." ;;
             absolute-link)
                 ln -s "$base_dir/import/data/a.bin" "$base_dir/import/abs"
-                expected="Error: $base_dir/.worktreeinclude names the directory import/, and import/abs in it is a link to $base_dir/import/data/a.bin, outside it: a write through the feature's copy of the link would land outside the feature. Replace the link with what it leads to, or remove the line, then create the feature again; no feature was created." ;;
+                expected="Error: $base_dir/.worktreeinclude names the directory import/, and import/abs in it is a link to $base_dir/import/data/a.bin, which from the feature's copy leads outside the feature's checkout, so a write through it would land outside the feature. Replace the link with what it leads to, or remove the line, then create the feature again; no feature was created." ;;
         esac
         status=0
         output=$("$CS_BIN" "ref-$case@task1" < /dev/null 2>&1) || status=$?
@@ -194,6 +195,24 @@ Error: $base_dir/.worktreeinclude names the directory vendor/, which git does no
         assert_not_exists "$wt" "$case: no worktree is left" || return 1
         assert_eq "" "$(git -C "$base_dir" branch --list cs/task1)" "$case: and no branch" || return 1
     done
+}
+
+# A relative link in a root that leads elsewhere in the repository, as a
+# workspace's node_modules links lead to its packages, reaches the feature's
+# own checkout once copied: the feature is created, the link copied as it
+# is, and it leads to the feature's file, not the base's.
+test_import_root_link_into_the_repository_is_copied() {
+    local base_dir="$CS_SESSIONS_ROOT/ws" wt="$CS_SESSIONS_ROOT/ws@task1" output status=0
+    _import_base "ws" ".env" "import/"
+    mkdir -p "$base_dir/packages/foo" && printf 'base\n' > "$base_dir/packages/foo/index.js"
+    (cd "$base_dir" && git add packages && git commit -q -m "a package") || return 1
+    ln -s ../../packages/foo "$base_dir/import/bin/foo"
+    output=$("$CS_BIN" "ws@task1" < /dev/null 2>&1) || status=$?
+    assert_eq "0" "$status" "the feature is created: $output" || return 1
+    assert_eq "../../packages/foo" "$(readlink "$wt/import/bin/foo")" "the link is copied as it is" || return 1
+    assert_eq "$(cd -P "$wt/packages/foo" && pwd -P)" "$(cd -P "$wt/import/bin/foo" && pwd -P)" "and leads to the feature's own package" || return 1
+    printf 'feature\n' > "$wt/import/bin/foo/index.js"
+    assert_eq "base" "$(cat "$base_dir/packages/foo/index.js")" "a write through it leaves the base's file" || return 1
 }
 
 # Where the volumes cannot clone, the roots are copied after a check of the
@@ -407,13 +426,49 @@ test_import_root_with_a_directory_its_owner_cannot_write() {
     return "$status"
 }
 
+# cs -rm of a feature lists, and compares with the base, only the root files
+# the feature changed since the clone, as the retire does: one the base
+# changed since is no work of the feature's. It gives the owner write access
+# to a root's directories before git worktree remove, which a directory of
+# mode 555, kept by the copy, would stop partway.
+_remove_case() {  # base_dir
+    local base_dir="$1" wt="$1@task1" name="${1##*/}" cmpbin output status=0
+    _import_base "$name" ".env" "import/"
+    mkdir -p "$base_dir/import/locked" && printf 'l\n' > "$base_dir/import/locked/l.txt" && chmod 555 "$base_dir/import/locked"
+    cs_launch "$name@task1"
+    assert_eq "555" "$(_file_mode "$wt/import/locked" 2>/dev/null)" "fixture: the copy keeps the directory's mode" || return 1
+    printf 'changed in the base\n' > "$base_dir/import/data/a.bin"
+    printf 'mine\n' > "$wt/import/data/b.txt"
+    cmpbin=$(_logging_cmp_bin) || { echo "  FAIL: could not stage cmp"; return 1; }
+    output=$(PATH="$cmpbin:$PATH" "$CS_BIN" -rm "$name@task1" --force < /dev/null 2>&1) || status=$?
+    assert_eq "1" "$status" "--force refuses the feature's own work: $output" || return 1
+    assert_eq "Error: Worktree session '$name@task1' holds 1 file git does not track:
+    import/data/b.txt
+Add --delete-files to remove it with --force" "$output" "the refusal lists only the root file the feature changed" || return 1
+    assert_eq ".env
+import/data/b.txt" "$(sed -n "s|^$wt/||p" "$TEST_TMPDIR/cmp.log" | LC_ALL=C sort)" "only that file and the file outside the roots are compared" || return 1
+    status=0
+    output=$("$CS_BIN" -rm "$name@task1" --force --delete-files < /dev/null 2>&1) || status=$?
+    assert_eq "0" "$status" "--delete-files removes it: $output" || return 1
+    assert_not_exists "$wt" "the worktree is gone, the locked directory with it" || return 1
+}
+
+test_import_root_remove_lists_only_what_changed_and_removes_locked_directories() {
+    local base_dir="$CS_SESSIONS_ROOT/rmf" status=0
+    _remove_case "$base_dir" || status=$?
+    chmod -R u+w "$base_dir" "$base_dir@task1" 2>/dev/null
+    return "$status"
+}
+
 run_test test_import_root_arrives_whole_and_private
 run_test test_import_root_arrives_whole_with_gnu_cp
 run_test test_import_root_refusals_come_before_the_worktree_exists
+run_test test_import_root_link_into_the_repository_is_copied
 run_test test_import_root_copy_checks_the_room_it_leaves
 run_test test_import_root_holding_another_volume_is_copied_after_the_room_check
 run_test test_import_root_failure_after_the_add_removes_the_feature
 run_test test_import_root_retire_compares_only_what_changed_since_the_clone
 run_test test_import_root_with_a_directory_its_owner_cannot_write
+run_test test_import_root_remove_lists_only_what_changed_and_removes_locked_directories
 
 report_results
