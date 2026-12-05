@@ -1111,6 +1111,26 @@ test_remove_feature_keeps_a_locked_notes_file() {
     assert_not_exists "$wt" "the feature is removed" || return 1
 }
 
+# A chflags that fails while the copy still carries a lock stops the keep with
+# chflags' reason, and nothing is removed: only a volume without file flags,
+# where no flag stays set, lets a failing chflags pass.
+test_remove_feature_keep_stops_when_chflags_leaves_a_lock() {
+    local wt out rc=0 dir="$CS_SESSIONS_ROOT/ukr12/.cs/local/unattended" bin="$TEST_TMPDIR/flagless-bin" real
+    require_tool chflags || return $?
+    real=$(command -v chflags)
+    wt=$(_unattended_feature ukr12)
+    "$real" uchg "$wt/.cs/local/unattended/notes/report.md"
+    mkdir -p "$bin"
+    printf '%s\n' '#!/bin/sh' 'echo "chflags: $2: Operation not supported" >&2' 'exit 1' > "$bin/chflags"
+    chmod +x "$bin/chflags"
+    out=$(PATH="$bin:$PATH" "$CS_BIN" -rm ukr12@t --force </dev/null 2>&1) || rc=$?
+    "$real" -R nouchg "$wt" "$dir" 2>/dev/null || true
+    assert_eq "1" "$rc" "the keep fails: $out" || return 1
+    assert_eq "could not copy $wt/.cs/local/unattended/notes/report.md: Operation not supported" \
+        "$(printf '%s\n' "$out" | grep -o 'could not copy [^;]*' | head -n 1)" "names chflags' reason: $out" || return 1
+    assert_exists "$wt" "nothing is removed" || return 1
+}
+
 # A notes file with an ACL that denies its deletion (chmod +a, macOS) is
 # kept, and the feature is removed: the base's copy carries no ACL, so the
 # copy can be renamed into place, and cs clears the run's own file's ACL
@@ -1706,6 +1726,7 @@ run_test test_remove_feature_keeps_a_locked_notes_file
 run_test test_remove_feature_keeps_a_notes_file_with_a_long_name
 run_test test_remove_feature_keeps_a_notes_file_denied_deletion
 run_test test_remove_feature_keeps_notes_where_chflags_is_not_supported
+run_test test_remove_feature_keep_stops_when_chflags_leaves_a_lock
 run_test test_remove_base_session_drops_its_age_state
 run_test test_remove_base_session_without_age_state_prints_no_age_line
 run_test test_remove_worktree_session_keeps_the_base_age_state
