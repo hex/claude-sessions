@@ -407,7 +407,12 @@ so the reconcile waits for a person where one shows.
   under `## Base tasks` it lists each task the run took by its id and its
   mode, `- <id> (<mode>): <state>, ...`, the state `done`, `parked`,
   `left`, `not reached` or `not read`. Mark completed
-  (TaskUpdate) each task listed `done`, and leave every other one pending.
+  (TaskUpdate) each task listed `done`, and leave every other one pending,
+  except a task whose mode is `options`: the mail names it, and it stays
+  pending until the user picks one of its options. Add a note to it
+  (TaskUpdate, its description) naming the page the mail gives, and mark
+  it completed only once the user has picked. `/finish` removes that page
+  with the worktree, so say so when you tell the user about the task.
 - **A parked end**, or an end whose `facts.md` cs could not write, asks you
   to leave every task the run took pending until a person checks the run.
   Mark nothing: nothing verified the work, and `facts.md` lists a task
