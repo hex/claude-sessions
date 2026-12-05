@@ -146,8 +146,10 @@ _stage_os() {  # os
 # whatever refs the base holds: the base checkout's HEAD, index, reflog and
 # merge, cherry-pick, revert, rebase and fetch state, every top-level name
 # holding an underscore, as a Claude Code glob, packed-refs, info/, the
-# object store's alternates, the config and hooks, rr-cache/, the config and
-# hooks of every submodule's git folder under modules/, as globs, every ref namespace
+# object store's alternates, the config, config.worktree and hooks, rr-cache/,
+# shallow and its lock in a base that is not shallow, as no fixture's base is,
+# the config, config.worktree, hooks, HEAD, index, refs, packed-refs, info/ and
+# alternates of every submodule's git folder under modules/, as globs, every ref namespace
 # but refs/heads, and, as Claude Code globs, any namespace no ref has made
 # yet whose name parts from heads at an ASCII character.
 _fixed_denies() {
@@ -156,8 +158,10 @@ _fixed_denies() {
         printf '%s\n' "$prefix/[!-.0-gi-~]*" "$prefix/h" "$prefix/h[!-.0-df-~]*" "$prefix/he" "$prefix"'/he[!-.0-`b-~]*' \
             "$prefix/hea" "$prefix/hea[!-.0-ce-~]*" "$prefix/head" "$prefix/head[!-.0-rt-~]*" "$prefix/heads[!-.0-~]*"
     done
-    printf '%s\n' '*_*' config config.lock hooks info objects/info/alternates objects/info/http-alternates \
-        rr-cache 'modules/**/config' 'modules/**/config.lock' 'modules/**/hooks'
+    printf '%s\n' '*_*' config config.lock config.worktree hooks info objects/info/alternates objects/info/http-alternates \
+        rr-cache shallow shallow.lock 'modules/**/config' 'modules/**/config.lock' 'modules/**/hooks' \
+        'modules/**/HEAD' 'modules/**/index' 'modules/**/refs' 'modules/**/packed-refs' 'modules/**/info' \
+        'modules/**/objects/info/alternates' 'modules/**/config.worktree'
     printf '%s\n' AUTO_MERGE AUTO_MERGE.lock CHERRY_PICK_HEAD CHERRY_PICK_HEAD.lock FETCH_HEAD FETCH_HEAD.lock \
         HEAD HEAD.lock MERGE_HEAD MERGE_HEAD.lock ORIG_HEAD ORIG_HEAD.lock REVERT_HEAD REVERT_HEAD.lock \
         index index.lock logs/HEAD packed-refs rebase-apply rebase-merge sequencer \
@@ -1153,7 +1157,9 @@ test_launch_denies_the_hosts_claude_settings_join() {
 # writable: git takes it for every ref update, the run's own commits
 # included, and a rebase it is refused stops halfway (measured with git 2.54).
 # A name that is not a ref yet stays writable, as Claude Code makes the
-# branch of a subagent started with isolation "worktree".
+# branch of a subagent started with isolation "worktree". Each other
+# worktree's folder under the base's worktrees/ that exists at the start is
+# denied, the run's own is not.
 test_launch_denies_the_runs_shell_every_ref_but_its_own() {
     local out base common PATH="$PATH"
     _stage_os Darwin
@@ -1168,12 +1174,13 @@ test_launch_denies_the_runs_shell_every_ref_but_its_own() {
     git -C "$base" tag v1
     git -C "$base" update-ref refs/pull/1/head HEAD
     git -C "$base" pack-refs --all
+    git -C "$base" worktree add -q --detach "$TEST_TMPDIR/sib" || { echo "  fixture: no sibling worktree"; return 1; }
     "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 || { echo "  the reopen failed"; return 1; }
     common=$(cd -P "$base/.git" && pwd -P)
     assert_eq "$(_denies_under "$common" \
             logs/refs/heads/cs/other logs/refs/heads/feature logs/refs/heads/main logs/refs/heads/rel logs/refs/pull \
             refs/heads/cs/other refs/heads/cs/other.lock refs/heads/feature \
-            refs/heads/main refs/heads/main.lock refs/heads/rel refs/heads/rel.lock refs/pull)" \
+            refs/heads/main refs/heads/main.lock refs/heads/rel refs/heads/rel.lock refs/pull worktrees/sib)" \
         "$(jq -r '.sandbox.filesystem.denyWrite[]' "$(RUN)/settings.json")" "every ref of the base but cs/feat is denied" || return 1
 }
 
@@ -1276,9 +1283,10 @@ test_launch_stops_when_it_cannot_read_the_base_refs() {
 # mounting a placeholder there (2.1.337 bundle), which could leave an empty
 # lock or ref file in the base that git trips on. So away from macOS a start
 # lists only the paths that exist: a branch packed-refs alone holds, the
-# locks and a namespace no ref has made stay writable there. A submodule's git
-# folder under modules/ is one holding a HEAD file and an objects folder,
-# whatever the submodule's name, objects included.
+# locks, shallow and a namespace no ref has made stay writable there. A submodule's git
+# folder under modules/ is one holding a HEAD file, or a link named HEAD, and
+# an objects folder, whatever the submodule's name, objects included; another
+# worktree's folder is listed when it exists at the start.
 test_launch_denies_only_existing_ref_paths_away_from_macos() {
     local out base common PATH="$PATH"
     _deploy_rail_files
@@ -1299,15 +1307,94 @@ test_launch_denies_only_existing_ref_paths_away_from_macos() {
     mkdir -p "$common/modules/objects/objects" "$common/modules/objects/hooks"
     printf '[core]\n' > "$common/modules/objects/config"
     printf 'ref: refs/heads/main\n' > "$common/modules/objects/HEAD"
+    mkdir -p "$common/modules/sub/refs/heads" "$common/modules/sub/info" "$common/modules/sub/objects/info" "$common/modules/lnk/objects"
+    : > "$common/modules/sub/index"
+    : > "$common/modules/sub/packed-refs"
+    : > "$common/modules/sub/objects/info/alternates"
+    : > "$common/modules/sub/config.worktree"
+    printf '[core]\n' > "$common/modules/lnk/config"
+    ln -s ../sub/HEAD "$common/modules/lnk/HEAD"
+    printf '[core]\n' > "$common/config.worktree"
+    git -C "$base" worktree add -q --detach "$TEST_TMPDIR/sib" || { echo "  fixture: no sibling worktree"; return 1; }
     printf 'a merge\n' > "$common/MERGE_MSG"
     _stage_os Linux
     "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 || { echo "  the reopen failed"; return 1; }
-    assert_eq "$(_under "$common" BISECT_LOG COMMIT_EDITMSG HEAD MERGE_MSG config hooks index info logs/HEAD logs/refs/heads/main logs/refs/heads/rel modules/objects/config modules/objects/hooks modules/sub/config modules/sub/hooks modules/sub/modules/nested/config modules/sub/modules/nested/hooks packed-refs refs/heads/main refs/tags rr-cache)" \
+    assert_eq "$(_under "$common" BISECT_LOG COMMIT_EDITMSG HEAD MERGE_MSG config config.worktree hooks index info logs/HEAD logs/refs/heads/main logs/refs/heads/rel \
+            modules/lnk/HEAD modules/lnk/config modules/objects/HEAD modules/objects/config modules/objects/hooks \
+            modules/sub/HEAD modules/sub/config modules/sub/config.worktree modules/sub/hooks modules/sub/index modules/sub/info \
+            modules/sub/modules/nested/HEAD modules/sub/modules/nested/config modules/sub/modules/nested/hooks \
+            modules/sub/objects/info/alternates modules/sub/packed-refs modules/sub/refs packed-refs refs/heads/main refs/tags rr-cache worktrees/sib | LC_ALL=C sort)" \
         "$(jq -r '.sandbox.filesystem.denyWrite[]' "$(RUN)/settings.json")" "only the paths that exist are denied" || return 1
-    rm -rf "$common/modules/objects" "$common/modules/sub"
+    rm -rf "$common/modules/objects" "$common/modules/sub" "$common/modules/lnk"
     "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 || { echo "  the second reopen failed"; return 1; }
-    assert_eq "$(_under "$common" BISECT_LOG COMMIT_EDITMSG HEAD MERGE_MSG config hooks index info logs/HEAD logs/refs/heads/main logs/refs/heads/rel packed-refs refs/heads/main refs/tags rr-cache)" \
+    assert_eq "$(_under "$common" BISECT_LOG COMMIT_EDITMSG HEAD MERGE_MSG config config.worktree hooks index info logs/HEAD logs/refs/heads/main logs/refs/heads/rel packed-refs refs/heads/main refs/tags rr-cache worktrees/sib)" \
         "$(jq -r '.sandbox.filesystem.denyWrite[]' "$(RUN)/settings.json")" "a modules folder holding no git folder adds nothing" || return 1
+}
+
+# A shallow base keeps shallow and its lock writable: gc, prune, repack and a
+# deepening fetch in its worktree rewrite them. A base that is not shallow at
+# the start has both denied on macOS (_fixed_denies), where a shallow file
+# written there would cut the base's history short.
+test_launch_leaves_shallow_writable_in_a_shallow_base() {
+    local out base common PATH="$PATH"
+    _stage_os Darwin
+    _deploy_rail_files
+    _claude_records_its_args
+    out=$(_start_run) || { echo "  $out"; return 1; }
+    base="$CS_SESSIONS_ROOT/base"
+    common=$(cd -P "$base/.git" && pwd -P)
+    git -C "$base" rev-parse HEAD > "$common/shallow"
+    [ "$(git -C "$base" rev-parse --is-shallow-repository)" = true ] || { echo "  fixture: the base is not shallow"; return 1; }
+    "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 || { echo "  the reopen failed"; return 1; }
+    assert_eq "0" "$(jq -r '.sandbox.filesystem.denyWrite[]' "$(RUN)/settings.json" | grep -c '/shallow')" "neither shallow nor its lock is denied" || return 1
+    assert_eq "1" "$(jq -r '.sandbox.filesystem.denyWrite[]' "$(RUN)/settings.json" | grep -cx "$common/config.worktree")" "fixture: the list is the start's" || return 1
+}
+
+# A deny entry cs would list by name that holds [, ], * or ? stops the open,
+# naming it, on Linux and on macOS alike: Claude Code reads such an entry as a
+# pattern, which matches other names or, on Linux, is skipped.
+test_launch_stops_on_a_deny_entry_holding_glob_characters() {
+    local out err base common PATH="$PATH"
+    _deploy_rail_files
+    _claude_records_its_args
+    out=$(_start_run) || { echo "  $out"; return 1; }
+    base="$CS_SESSIONS_ROOT/base"
+    common=$(cd -P "$base/.git" && pwd -P)
+    mkdir -p "$common/modules/gl[o]b/objects"
+    printf 'ref: refs/heads/main\n' > "$common/modules/gl[o]b/HEAD"
+    _stage_os Linux
+    err=$("$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on over a submodule folder holding glob characters"; return 1; }
+    assert_eq "Error: base@feat: the unattended run is running, and the run's deny list for the repository $(WT) belongs to would name $common/modules/gl[o]b/HEAD, a path holding [, ], * or ?, which Claude Code reads in a sandbox path as a pattern, so cs cannot keep the run's shell off every ref but cs/feat. Rename or remove it, then reopen." \
+        "$(printf '%s\n' "$err" | tail -1)" "the open names the submodule's folder" || return 1
+    rm -rf "$common/modules"
+    git -C "$base" worktree add -q --detach "$TEST_TMPDIR/w[1]" || { echo "  fixture: no sibling worktree"; return 1; }
+    _stage_os Darwin
+    err=$("$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on over a worktree folder holding glob characters"; return 1; }
+    assert_eq "Error: base@feat: the unattended run is running, and the run's deny list for the repository $(WT) belongs to would name $common/worktrees/w[1], a path holding [, ], * or ?, which Claude Code reads in a sandbox path as a pattern, so cs cannot keep the run's shell off every ref but cs/feat. Rename or remove it, then reopen." \
+        "$(printf '%s\n' "$err" | tail -1)" "the open names the worktree's folder" || return 1
+    assert_eq "1" "$(wc -l < "$TEST_TMPDIR/claude-args" | tr -d ' ')" "claude started only the first time" || return 1
+}
+
+# Away from macOS a start that cannot search the base's modules/ for
+# submodule git folders stops the open: it could not list their config and
+# hooks.
+test_launch_stops_when_it_cannot_search_the_base_modules() {
+    local out err base common PATH="$PATH"
+    _deploy_rail_files
+    _claude_records_its_args
+    out=$(_start_run) || { echo "  $out"; return 1; }
+    base="$CS_SESSIONS_ROOT/base"
+    common=$(cd -P "$base/.git" && pwd -P)
+    mkdir -p "$common/modules/sub/objects"
+    printf 'ref: refs/heads/main\n' > "$common/modules/sub/HEAD"
+    mkdir -p "$TEST_TMPDIR/nofind"
+    printf '#!/bin/sh\necho "find: modules: Permission denied" >&2\nexit 1\n' > "$TEST_TMPDIR/nofind/find"
+    chmod +x "$TEST_TMPDIR/nofind/find"
+    _stage_os Linux
+    err=$(PATH="$TEST_TMPDIR/nofind:$PATH" "$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on without searching modules/"; return 1; }
+    assert_eq "Error: base@feat: the unattended run is running, and cs could not read the refs of the repository $(WT) belongs to, so it cannot keep the run's shell off every ref but cs/feat. Fix the repository, then reopen." \
+        "$(printf '%s\n' "$err" | tail -1)" "the open stops" || return 1
+    assert_eq "1" "$(wc -l < "$TEST_TMPDIR/claude-args" | tr -d ' ')" "claude started only the first time" || return 1
 }
 
 # The deny list holds under Seatbelt as Claude Code writes it there (2.1.337
@@ -1316,12 +1403,14 @@ test_launch_denies_only_existing_ref_paths_away_from_macos() {
 # \ escaped, the rest escaped, and (/.*)? after it; any other entry is a
 # subpath). Under sandbox-exec a write is refused at each name the list means
 # to deny, among them namespaces no ref has made yet, which Seatbelt matches
-# without regard to case, and the base's top-level state; the run's own
-# branch, a branch no ref has made yet, the worktree's own state under
-# worktrees/, the object store, shallow, which gc and prune rewrite in a
-# shallow clone, and packed-refs.lock take one. macOS only.
+# without regard to case, the base's top-level state, shallow in a base that
+# is not shallow, the state of the base checkout's submodules and the folder
+# of a worktree that existed at the start; the run's own branch, a branch no
+# ref has made yet, the run's worktree folder under worktrees/ and its
+# submodules there, a worktree folder made after the start, the object store
+# and packed-refs.lock take one. macOS only.
 test_launch_ref_denies_hold_under_seatbelt() {
-    local out base common profile path got="" PATH="$PATH"
+    local out base common own profile path got="" PATH="$PATH"
     if [ "$(/usr/bin/uname -s)" != Darwin ] || [ ! -x /usr/bin/sandbox-exec ]; then
         SKIP_REASON="sandbox-exec, which enforces the deny list's Seatbelt rules, is macOS's"
         echo "    SKIP: $SKIP_REASON"
@@ -1334,8 +1423,12 @@ test_launch_ref_denies_hold_under_seatbelt() {
     base="$CS_SESSIONS_ROOT/base"
     git -C "$base" branch -m main
     git -C "$base" branch rel
+    git -C "$base" worktree add -q --detach "$TEST_TMPDIR/sib" || { echo "  fixture: no sibling worktree"; return 1; }
     "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 || { echo "  the reopen failed"; return 1; }
     common=$(cd -P "$base/.git" && pwd -P)
+    own=$(cd -P "$(git -C "$(WT)" rev-parse --absolute-git-dir)" && pwd -P)
+    own=${own#"$common"/}
+    case "$own" in worktrees/?*) ;; *) echo "  fixture: the run's worktree folder is $own"; return 1 ;; esac
     profile="$TEST_TMPDIR/profile.sb"
     { printf '(version 1)\n(allow default)\n(deny file-write*\n'
       jq -r '.sandbox.filesystem.denyWrite[]' "$(RUN)/settings.json" | perl -ne '
@@ -1358,10 +1451,14 @@ test_launch_ref_denies_hold_under_seatbelt() {
       printf ')\n'; } > "$profile"
     for path in refs/foo/x refs/Foo/x refs/h/x refs/H/x refs/heads2/x refs/HEADS2/x refs/hello/x refs/~x logs/refs/foo/x \
         refs/heads/main refs/heads/rel refs/tags/v9 HEAD packed-refs ORIG_HEAD FOO_HEAD MERGE_MSG BISECT_LOG NOTES_MERGE_REF \
-        info/grafts objects/info/alternates config hooks/pre-commit shallow \
+        info/grafts objects/info/alternates config config.worktree hooks/pre-commit shallow shallow.lock \
         modules/sub/config modules/sub/hooks/post-checkout modules/sub/modules/nested/config modules/sub/modules/nested/hooks/x \
-        rr-cache/x modules/sub/objects/x \
-        refs/heads/cs/feat logs/refs/heads/cs/feat refs/heads/fresh worktrees/feat/MERGE_HEAD objects/info/commit-graph packed-refs.lock; do
+        modules/sub/HEAD modules/sub/index modules/sub/refs/heads/main modules/sub/packed-refs modules/sub/info/exclude \
+        modules/sub/objects/info/alternates modules/sub/config.worktree modules/sub/modules/nested/HEAD \
+        rr-cache/x worktrees/sib/HEAD worktrees/sib/commondir modules/sub/objects/x \
+        refs/heads/cs/feat logs/refs/heads/cs/feat refs/heads/fresh "$own/MERGE_HEAD" "$own/index" \
+        "$own/modules/sub/HEAD" "$own/modules/sub/index" "$own/modules/sub/config" "$own/modules/sub/refs/heads/main" \
+        worktrees/later/HEAD objects/info/commit-graph packed-refs.lock; do
         mkdir -p "$(dirname "$common/$path")"
         if sandbox-exec -f "$profile" /bin/sh -c 'printf x > "$1"' sh "$common/$path" 2> /dev/null; then
             got="$got$path written
@@ -1393,18 +1490,36 @@ NOTES_MERGE_REF refused
 info/grafts refused
 objects/info/alternates refused
 config refused
+config.worktree refused
 hooks/pre-commit refused
-shallow written
+shallow refused
+shallow.lock refused
 modules/sub/config refused
 modules/sub/hooks/post-checkout refused
 modules/sub/modules/nested/config refused
 modules/sub/modules/nested/hooks/x refused
+modules/sub/HEAD refused
+modules/sub/index refused
+modules/sub/refs/heads/main refused
+modules/sub/packed-refs refused
+modules/sub/info/exclude refused
+modules/sub/objects/info/alternates refused
+modules/sub/config.worktree refused
+modules/sub/modules/nested/HEAD refused
 rr-cache/x refused
+worktrees/sib/HEAD refused
+worktrees/sib/commondir refused
 modules/sub/objects/x written
 refs/heads/cs/feat written
 logs/refs/heads/cs/feat written
 refs/heads/fresh written
-worktrees/feat/MERGE_HEAD written
+$own/MERGE_HEAD written
+$own/index written
+$own/modules/sub/HEAD written
+$own/modules/sub/index written
+$own/modules/sub/config written
+$own/modules/sub/refs/heads/main written
+worktrees/later/HEAD written
 objects/info/commit-graph written
 packed-refs.lock written
 " "$got" "Seatbelt refuses each name the list denies and takes the rest" || return 1
@@ -3673,6 +3788,9 @@ run_test test_launch_stops_on_a_reftable_base
 run_test test_launch_stops_on_a_base_whose_git_folder_path_holds_glob_characters
 run_test test_launch_stops_when_it_cannot_read_the_base_refs
 run_test test_launch_denies_only_existing_ref_paths_away_from_macos
+run_test test_launch_leaves_shallow_writable_in_a_shallow_base
+run_test test_launch_stops_on_a_deny_entry_holding_glob_characters
+run_test test_launch_stops_when_it_cannot_search_the_base_modules
 run_test test_launch_ref_denies_hold_under_seatbelt
 run_test test_launch_compares_joined_hosts_as_claude_code_does
 run_test test_launch_refuses_settings_that_turn_bypass_off
