@@ -3632,6 +3632,44 @@ test_run_refs_are_read_when_the_check_script_ends() {
     assert_not_exists "$run/verify/checks/$nonce/refs-after" "the refs read after them are retired" || return 1
 }
 
+# The check script leaves refs-after empty when git cannot list the refs:
+# cs could not read them, and the run parks, naming them.
+test_run_refs_after_left_empty_by_the_check_script_parks_the_run() {
+    _un_verifying "vq" '- `true`' '- the README says hello'
+    local run nonce head
+    run=$(_un_run)
+    head=$(_un_head)
+    _un_stop "Every item is done." > /dev/null || return 1
+    nonce=$(cat "$run/verify/nonce")
+    wait_until test -f "$CLAUDE_SESSION_META_DIR/local/wake/checks-$nonce" || { echo "  FAIL: the check script never ended"; return 1; }
+    : > "$run/verify/checks/$nonce/refs-after"
+    _un_verdict "PASS $head"
+    _un_stop "The verifier is done." > /dev/null || return 1
+    assert_eq "parked" "$(cat "$run/state")" "the run is parked" || return 1
+    assert_file_contains "$run/facts.md" "^Outcome: parked, cs could not read the refs of the repository $CLAUDE_SESSION_DIR belongs to while the Done when checks ran, so it cannot tell whether one moved\.$" "facts.md says cs could not read the refs" || return 1
+}
+
+# A check run that wrote no refs-after, as one killed outright leaves it,
+# is held to the refs as the hook reads them at the compare.
+test_run_refs_without_refs_after_are_read_at_the_compare() {
+    _un_verifying "vn" '- `true`' '- the README says hello'
+    local run nonce head common moved
+    run=$(_un_run)
+    _un_git branch rel || return 1
+    head=$(_un_head)
+    common=$(cd -P "$CLAUDE_SESSION_DIR/.git" && pwd -P)
+    _un_stop "Every item is done." > /dev/null || return 1
+    nonce=$(cat "$run/verify/nonce")
+    wait_until test -f "$CLAUDE_SESSION_META_DIR/local/wake/checks-$nonce" || { echo "  FAIL: the check script never ended"; return 1; }
+    rm -f "$run/verify/checks/$nonce/refs-after"
+    moved=$(_un_git commit-tree "$head^{tree}" -p "$head" -m "rel moves once the script has ended")
+    _un_git update-ref refs/heads/rel "$moved" || return 1
+    _un_verdict "PASS $head"
+    _un_stop "The verifier is done." > /dev/null || return 1
+    assert_eq "done" "$(cat "$run/state")" "the run ends done" || return 1
+    assert_file_contains "$run/facts.md" "^- refs/heads/rel moved from $head to $moved while the checks ran\. To put it back: git --git-dir=$common update-ref refs/heads/rel $head $moved$" "facts.md lists the move the hook read" || return 1
+}
+
 # A run whose run/branch goes while its check run is under way parks at the
 # compare, naming the file.
 test_run_branch_record_gone_mid_round_parks_naming_it() {
@@ -5482,6 +5520,8 @@ run_test test_run_refs_unreadable_before_the_checks_parks_the_run
 run_test test_run_without_its_branch_record_parks_before_the_checks
 run_test test_run_base_branch_of_a_linked_worktree_moved_by_the_checks_parks_the_run
 run_test test_run_refs_are_read_when_the_check_script_ends
+run_test test_run_refs_after_left_empty_by_the_check_script_parks_the_run
+run_test test_run_refs_without_refs_after_are_read_at_the_compare
 run_test test_run_branch_record_gone_mid_round_parks_naming_it
 run_test test_run_without_its_branch_record_and_no_command_item_parks
 run_test test_run_check_run_started_by_v6_is_not_judged_in_the_same_stop
