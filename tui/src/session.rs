@@ -3307,6 +3307,169 @@ mod tests {
         let _ = fs::remove_dir_all(root.parent().unwrap());
     }
 
+    // A feature proj@task beside its base that ran an unattended run: notes/
+    // in the worktree's .cs/local, and facts.md, brief.md and state in its
+    // run folder. Gives the worktree path.
+    fn unattended_feature(root: &Path) -> PathBuf {
+        let _ = fs::remove_dir_all(root);
+        let wt = worktree_beside_base(root);
+        fs::create_dir_all(root.join("proj/.cs/local")).unwrap();
+        let notes = wt.join(".cs/local/unattended/notes");
+        fs::create_dir_all(notes.join("deliver")).unwrap();
+        fs::write(notes.join("report.md"), "# Report\n").unwrap();
+        fs::write(notes.join("deliver/1.md"), "Option A\n").unwrap();
+        let run = root.join(".unattended/proj@task");
+        fs::create_dir_all(&run).unwrap();
+        fs::write(run.join("facts.md"), "facts\n").unwrap();
+        fs::write(run.join("brief.md"), "brief\n").unwrap();
+        fs::write(run.join("state"), "done\n").unwrap();
+        wt
+    }
+
+    // Every path under `dir`, relative to it, sorted.
+    fn listing(dir: &Path) -> Vec<String> {
+        fn walk(top: &Path, dir: &Path, out: &mut Vec<String>) {
+            for entry in fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                out.push(path.strip_prefix(top).unwrap().to_string_lossy().into_owned());
+                if path.symlink_metadata().unwrap().is_dir() {
+                    walk(top, &path, out);
+                }
+            }
+        }
+        let mut out = Vec::new();
+        walk(dir, dir, &mut out);
+        out.sort();
+        out
+    }
+
+    // Removing a feature that ran an unattended run keeps its notes/,
+    // facts.md and brief.md in the base before anything goes, as `cs -rm`
+    // and /finish do, and says where they went.
+    #[test]
+    fn remove_session_path_keeps_an_unattended_runs_files_in_the_base() {
+        let root = std::env::temp_dir().join(format!("cs-keep-run-{}", std::process::id()));
+        let wt = unattended_feature(&root);
+        let kept = root.join("proj/.cs/local/unattended/task");
+
+        let got = remove_session_path(&root, "proj@task", &wt, RemoveGrants::default()).map_err(|e| e.to_string());
+
+        assert_eq!(got, Ok(vec![format!("The unattended run's notes/, facts.md and brief.md are kept at {}", kept.display())]));
+        assert!(!wt.exists(), "the worktree is removed");
+        assert!(!root.join(".unattended/proj@task").exists(), "the run folder is removed");
+        assert_eq!(listing(&kept), ["brief.md", "facts.md", "notes", "notes/deliver", "notes/deliver/1.md", "notes/report.md"]);
+        assert_eq!(fs::read_to_string(kept.join("notes/report.md")).unwrap(), "# Report\n");
+        assert_eq!(fs::read_to_string(kept.join("notes/deliver/1.md")).unwrap(), "Option A\n");
+        assert_eq!(fs::read_to_string(kept.join("facts.md")).unwrap(), "facts\n");
+        assert_eq!(fs::read_to_string(kept.join("brief.md")).unwrap(), "brief\n");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    // An earlier run of the same task kept at unattended/task/ stays as it
+    // is; this run's files go to task@2/.
+    #[test]
+    fn remove_session_path_keeps_a_second_run_of_a_task_apart() {
+        let root = std::env::temp_dir().join(format!("cs-keep-run-again-{}", std::process::id()));
+        let wt = unattended_feature(&root);
+        let dir = root.join("proj/.cs/local/unattended");
+        fs::create_dir_all(dir.join("task")).unwrap();
+        fs::write(dir.join("task/facts.md"), "earlier\n").unwrap();
+
+        let got = remove_session_path(&root, "proj@task", &wt, RemoveGrants::default()).map_err(|e| e.to_string());
+
+        assert_eq!(
+            got,
+            Ok(vec![format!("The unattended run's notes/, facts.md and brief.md are kept at {}", dir.join("task@2").display())])
+        );
+        assert_eq!(fs::read_to_string(dir.join("task/facts.md")).unwrap(), "earlier\n", "the earlier copy is untouched");
+        assert_eq!(fs::read_to_string(dir.join("task@2/facts.md")).unwrap(), "facts\n");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    // A keep that fails stops the removal before anything goes: the
+    // worktree, its registration, the notes, the run folder and its seed.
+    #[test]
+    fn remove_session_path_stops_when_it_cannot_keep_an_unattended_runs_files() {
+        let root = std::env::temp_dir().join(format!("cs-keep-run-fails-{}", std::process::id()));
+        let wt = unattended_feature(&root);
+        let dir = root.join("proj/.cs/local/unattended");
+        fs::write(&dir, "not a folder\n").unwrap();
+        fs::create_dir_all(root.join(".spawn")).unwrap();
+        fs::write(root.join(".spawn/proj@task.seed"), "spawner\n").unwrap();
+
+        let got = remove_session_path(&root, "proj@task", &wt, RemoveGrants::default()).map_err(|e| e.to_string());
+
+        assert_eq!(
+            got,
+            Err(format!("could not keep the unattended run's files, so nothing was removed: {} is not a folder", dir.display()))
+        );
+        assert!(wt.join(".git").is_file(), "the worktree stays");
+        assert_eq!(fs::read_to_string(wt.join(".cs/local/unattended/notes/report.md")).unwrap(), "# Report\n");
+        assert_eq!(fs::read_to_string(root.join(".unattended/proj@task/facts.md")).unwrap(), "facts\n");
+        assert!(root.join(".spawn/proj@task.seed").exists(), "a refused delete discards nothing");
+        let list = std::process::Command::new("git").arg("-C").arg(root.join("proj")).args(["worktree", "list"]).output().unwrap();
+        assert!(String::from_utf8_lossy(&list.stdout).contains("proj@task"), "the base still registers the worktree");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    // When git refuses the removal nothing went, so the copy is spare: it is
+    // dropped, with the unattended/ folder made for it.
+    #[test]
+    fn remove_session_path_drops_the_copy_when_git_refuses_the_removal() {
+        let root = std::env::temp_dir().join(format!("cs-keep-run-locked-{}", std::process::id()));
+        let wt = unattended_feature(&root);
+        git_in(&root.join("proj"), &["worktree", "lock", wt.to_str().unwrap()]);
+
+        let text = remove_session_path(&root, "proj@task", &wt, RemoveGrants::default()).unwrap_err().to_string();
+
+        assert!(text.starts_with(&format!("git worktree remove failed for {}: ", wt.display())), "got: {text}");
+        assert!(!text.contains("kept at"), "names no copy, got: {text}");
+        assert!(!root.join("proj/.cs/local/unattended").exists(), "the spare copy and its folder are dropped");
+        assert_eq!(fs::read_to_string(wt.join(".cs/local/unattended/notes/report.md")).unwrap(), "# Report\n");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    // A link among the notes may lead out of the session, so it is named and
+    // not copied; the rest is kept.
+    #[test]
+    fn remove_session_path_keeps_no_link_from_an_unattended_run() {
+        let root = std::env::temp_dir().join(format!("cs-keep-run-link-{}", std::process::id()));
+        let wt = unattended_feature(&root);
+        let link = wt.join(".cs/local/unattended/notes/leak.md");
+        std::os::unix::fs::symlink(root.join("proj/tracked.txt"), &link).unwrap();
+        let kept = root.join("proj/.cs/local/unattended/task");
+
+        let got = remove_session_path(&root, "proj@task", &wt, RemoveGrants::default()).map_err(|e| e.to_string());
+
+        assert_eq!(
+            got,
+            Ok(vec![
+                format!("The unattended run's {} is a link, so it is not kept.", link.display()),
+                format!("The unattended run's notes/, facts.md and brief.md are kept at {}", kept.display()),
+            ])
+        );
+        assert!(kept.join("notes/leak.md").symlink_metadata().is_err(), "the link is not copied");
+        assert_eq!(fs::read_to_string(kept.join("notes/report.md")).unwrap(), "# Report\n");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    // A feature that ran no unattended run keeps nothing and makes no folder
+    // in the base.
+    #[test]
+    fn remove_session_path_keeps_nothing_of_a_feature_that_ran_no_unattended_run() {
+        let root = std::env::temp_dir().join(format!("cs-keep-run-none-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let wt = worktree_beside_base(&root);
+        fs::create_dir_all(root.join("proj/.cs/local")).unwrap();
+
+        let got = remove_session_path(&root, "proj@task", &wt, RemoveGrants::default()).map_err(|e| e.to_string());
+
+        assert_eq!(got, Ok(vec![]));
+        assert!(!wt.exists(), "the worktree is removed");
+        assert!(!root.join("proj/.cs/local/unattended").exists(), "no folder is made in the base");
+        let _ = fs::remove_dir_all(&root);
+    }
+
     // A brief left behind would reach a later same-name spawn as a first
     // prompt nobody wrote for it, so it goes with the seed.
     #[test]
