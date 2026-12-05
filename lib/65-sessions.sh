@@ -737,8 +737,15 @@ Add --delete-files to remove $them with --force"
                     info "Cancelled"
                     return 0
                 fi
-                git -C "$wt_base_dir" worktree remove --force "$session_dir" \
-                    || error "git worktree remove failed for $session_dir"
+                # Before anything goes, as /finish keeps them: the notes an
+                # unattended run left, and its facts.md and brief.md, which
+                # _spawn_discard_seeds deletes with the run folder below.
+                _unattended_keep_run "$session_name" "$wt_base_dir" "$session_dir" \
+                    || error "cs could not keep the unattended run's files, so nothing was removed: $_KEEP_ERROR. Fix that, then run cs -rm $session_name again."
+                if ! git -C "$wt_base_dir" worktree remove --force "$session_dir"; then
+                    _retire_settle_kept "$session_dir" "$session_name"
+                    error "git worktree remove failed for $session_dir$(_retire_kept_note)"
+                fi
                 if [ -n "$wt_branch" ] \
                     && git -C "$wt_base_dir" rev-parse -q --verify "refs/heads/$wt_branch" >/dev/null 2>&1; then
                     if [ -n "$force" ]; then
@@ -752,6 +759,7 @@ Add --delete-files to remove $them with --force"
                     fi
                 fi
                 _spawn_discard_seeds "$session_name"
+                _retire_print_kept
                 info "Removed worktree session: $session_name"
                 return 0
             fi
