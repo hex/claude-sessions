@@ -253,9 +253,65 @@ test_import_root_failure_after_the_add_removes_the_feature() {
     done
 }
 
+# A cmp first on PATH that logs the first name each call compares, then
+# compares as the real one does. Prints the directory.
+_logging_cmp_bin() {
+    local bin="$TEST_TMPDIR/logging-cmp" real
+    real=$(command -v cmp) || return 1
+    mkdir -p "$bin"
+    cat > "$bin/cmp" << STUB
+#!/bin/sh
+for a in "\$@"; do
+    case "\$a" in -*) ;; *) printf '%s\n' "\$a" >> "$TEST_TMPDIR/cmp.log"; break ;; esac
+done
+exec "$real" "\$@"
+STUB
+    chmod +x "$bin/cmp"
+    printf '%s\n' "$bin"
+}
+
+# The retire compares with the base only the root files the feature changed
+# since the clone, and those go to the trash and its listing like any other
+# ignored work: one edited, one rewritten with its old modification time,
+# one new. The root's other files go with the worktree unread. A file
+# outside the roots is compared as ever.
+test_import_root_retire_compares_only_what_changed_since_the_clone() {
+    local base_dir="$CS_SESSIONS_ROOT/ret" wt="$CS_SESSIONS_ROOT/ret@task1" sha bin cmpbin output status=0
+    _import_base "ret" ".env" "import/"
+    cs_launch "ret@task1"
+    assert_eq "notes" "$(cat "$wt/import/data/b.txt" 2>/dev/null)" "fixture: the create cloned the root" || return 1
+    echo "done" > "$wt/result.txt"
+    (cd "$wt" && git add result.txt && git commit -q -m "task")
+    sha=$(land_feature ret task1) || { echo "  FAIL: integrate fixture"; return 1; }
+    printf 'mine\n' > "$wt/import/data/b.txt"
+    printf '#!/bin/sh\necho mine\n' > "$TEST_TMPDIR/tool"
+    chmod 755 "$TEST_TMPDIR/tool"
+    touch -r "$base_dir/import/bin/tool" "$TEST_TMPDIR/tool"
+    cp -p "$TEST_TMPDIR/tool" "$wt/import/bin/tool"
+    if [ "$wt/import/bin/tool" -nt "$wt/.cs/local/import-roots" ]; then
+        echo "  FAIL: fixture: the rewritten tool must keep a time older than the record"
+        return 1
+    fi
+    printf 'new\n' > "$wt/import/new.txt"
+    bin=$(fake_trash_bin moves trash)
+    cmpbin=$(_logging_cmp_bin) || { echo "  FAIL: could not stage cmp"; return 1; }
+    output=$(PATH="$cmpbin:$bin:$PATH" "$CS_BIN" ret -retire-feature task1 "$sha" 2>&1) || status=$?
+    assert_eq "0" "$status" "the retire succeeds: $output" || return 1
+    assert_eq "$wt/import/bin/tool
+$wt/import/data/b.txt
+$wt/import/new.txt" "$(LC_ALL=C sort "$TEST_TMPDIR/trash.log")" "the trash gets the three root files the feature changed and nothing else" || return 1
+    assert_output_contains "$output" "Moved 3 ignored files to the system trash:" "and the listing counts them" || return 1
+    assert_eq ".env
+import/bin/tool
+import/data/b.txt" "$(sed -n "s|^$wt/||p" "$TEST_TMPDIR/cmp.log" | LC_ALL=C sort)" "only the changed root files and the file outside the roots are compared" || return 1
+    assert_not_exists "$wt" "the worktree is retired" || return 1
+    assert_eq "notes" "$(cat "$base_dir/import/data/b.txt")" "the base keeps its own copy" || return 1
+}
+
 run_test test_import_root_arrives_whole_and_private
 run_test test_import_root_refusals_come_before_the_worktree_exists
 run_test test_import_root_copy_checks_the_room_it_leaves
 run_test test_import_root_failure_after_the_add_removes_the_feature
+run_test test_import_root_retire_compares_only_what_changed_since_the_clone
 
 report_results
