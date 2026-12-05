@@ -174,7 +174,19 @@ The common folder's `commondir` has git read the refs and objects of the folder 
 
 `tests/test_unattended.sh` reads this table: each row is probed under Seatbelt with the deny list a start writes (macOS), and checked against the list a Linux start writes for a base where the entry exists; a row whose verdict is neither denied nor needed, an entry denied that the start leaves writable, or one needed that it denies, fails the test.
 
-One class stays open: the run needs `objects/`, and git does not check an object's name against its content when it reads it, so the run can replace an existing loose object or pack and `git log` in the base shows what it wrote (measured: a commit file replaced by another commit's showed the planted message; `git fsck` reports a hash mismatch). No list of paths closes it.
+One class stays open: the run needs `objects/`, and git does not check an object's name against its content when it reads it, so the run can replace an existing loose object or pack and `git log` in the base shows what it wrote (measured: a commit file replaced by another commit's showed the planted message; `git fsck` reports a hash mismatch). No list of paths closes it. `lfs/`, which git-lfs writes as the run adds an LFS-tracked file, is the same class: the run can replace an existing LFS object.
+
+The records the first start writes, `run/gitdir` and `run/common`, are paths as `cd -P` and `pwd -P` print them. A start that finds a level of either leading through a link stops the open, and every Stop of the run parks it then, naming the record: a run that moves its own folder into its worktree and links `worktrees/<run>` to a sibling's folder would take the sibling off the list, and one that moves the repository and links it back would have cs read the folders it chose (`cs_folder_link_target`). The Stop hook and the autosave run git in the run's worktree with `GIT_DIR` and `GIT_COMMON_DIR` set from the records, so the worktree's `.git` file and the config it would lead to are never read there (`cs_run_git_folders`). git still reads the refs in the folder the `commondir` in `worktrees/<run>/` names whatever `GIT_COMMON_DIR` says (the files ref backend, git 2.54), so the hook runs no git there while that `commondir` names another folder than `run/common`, and the Stop parks the run, naming it.
+
+This guard is partial. A redesign that runs each unattended run in its own clone is to close what it leaves open:
+
+- the object store and `lfs/`, above;
+- on Linux, every entry the table denies that does not exist at a start (`commondir` in the common folder, `packed-refs`, `rr-cache/`, `shallow`, a namespace no ref has made, git stash's ref), writable until a later start lists it;
+- a branch the run makes whose name shadows one the base uses: `refs/heads/origin/master` (git reads `origin/master` as the branch before the remote-tracking ref), `refs/heads/v1.0` beside a tag of that name, and a branch file the run writes holding `ref: refs/heads/master`, which git follows as a symbolic ref;
+- a folder the run makes under `worktrees/` after the start, whose `HEAD` names a base branch and whose `gitdir` names a missing path: git then refuses to check that branch out or delete it in the base;
+- the session-start, session-end and scope hooks, and the `## Done when` commands, which run outside the sandbox and run git in the run's worktree through its `.git` file; the check commands run the run's code anyway;
+- the run's own `worktrees/<run>/config.worktree`, which git reads in the worktree, the hook's git included, when the base sets `extensions.worktreeConfig` (the hook's git turns `core.fsmonitor` off, nothing else);
+- a `commondir` the run's shell rewrites between the hook's check and its git call, which would have that call read another folder's refs.
 
 <!-- git-layout:start -->
 | Entry | Verdict | Source | Why |
