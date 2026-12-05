@@ -993,15 +993,14 @@ EOF
     printf 'goal'
 }
 
-# The mode the brief's ## Delivery gives <id>, matched whole; nothing when it
-# gives none, as for a brief written before cs read the section, which the
-# spawn now refuses.
+# The mode the brief's ## Delivery gives <id>, matched whole, read through
+# cs_brief_delivery as the spawn reads it; nothing when it gives none, as for
+# a brief written before cs read the section, which the spawn now refuses.
 _run_delivery_mode() {  # id
-    command -v cs_brief_items >/dev/null 2>&1 || return 0
-    cs_brief_items "$RUN_DIR/brief.md" Delivery 2>/dev/null | CS_RUN_ID="$1" LC_ALL=C awk '
-        function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
-        !found && index($0, ":") && trim(substr($0, 1, index($0, ":") - 1)) == ENVIRON["CS_RUN_ID"] {
-            print trim(substr($0, index($0, ":") + 1)); found = 1
+    command -v cs_brief_delivery >/dev/null 2>&1 || return 0
+    cs_brief_delivery "$RUN_DIR/brief.md" 2>/dev/null | CS_RUN_ID="$1" LC_ALL=C awk '
+        !found && index($0, ENVIRON["CS_RUN_ID"] ": ") == 1 {
+            print substr($0, length(ENVIRON["CS_RUN_ID"]) + 3); found = 1
         }' || true
 }
 
@@ -2239,7 +2238,8 @@ _run_commits_tagged() {  # trailers, ids, what: tagged, untagged or unknown
 
 # The judgment calls the run made on its own, for facts.md: how many entries
 # notes/decisions.md holds, each a heading of two or more # and D<n>, indented
-# up to three blanks and outside a fence, which holds examples, and where. A
+# up to three blanks and outside a fence, which holds examples, unless the
+# fence never closes, and where. A
 # file with text and no such heading, as a run started before the entries
 # had a shape writes, is to be read, not none. cs counts and copies none of
 # their text, and reads no decisions.md through a link or a folder that
@@ -2252,7 +2252,7 @@ _run_open_decisions() {
         printf -- '- %s leads out of the session, so cs did not look\n' "$RUN_NOTES"
     elif [ ! -f "$f" ]; then
         printf -- '- none recorded\n'
-    elif n=$(LC_ALL=C awk '/^ ? ? ?(```|~~~)/ { fence = !fence; next } !fence && /^ ? ? ?###* D[0-9]/ { n++ } END { print n + 0 }' "$f" 2>/dev/null); then
+    elif n=$(LC_ALL=C awk '/^ ? ? ?(```|~~~)/ { fence = !fence; held = 0; next } /^ ? ? ?###* D[0-9]/ { if (fence) held++; else n++ } END { print n + held }' "$f" 2>/dev/null); then
         if [ "$n" -gt 0 ]; then
             printf -- '- %s in %s\n' "$n" "$f"
         elif grep -q '[^[:space:]]' "$f" 2>/dev/null; then

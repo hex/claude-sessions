@@ -687,11 +687,11 @@ EOF
 $items
 EOF
     why=$(_unattended_delivery_refusal "$brief" "$(cs_brief_goal_task "$(cs_brief_section "$brief" Goal)")" \
-        "$(cs_brief_items "$brief" Tasks)" "$(cs_brief_items "$brief" Delivery)") \
+        "$(cs_brief_items "$brief" Tasks)" "$(cs_brief_delivery "$brief")") \
         || error "cs -spawn --unattended: could not read the ## Delivery of $brief"
     [ -z "$why" ] || error "cs -spawn --unattended: $why"
     task_count=$(cs_brief_items "$brief" Tasks | awk 'END { print NR }')
-    _CS_UNATTENDED_SUMMARY="$name: an unattended run with $task_count base task(s), $allowed allowed command pattern(s), $hosts sandbox host(s) and $folders sandbox folder(s); delivery: $(cs_brief_items "$brief" Delivery | _unattended_delivery_counts)"
+    _CS_UNATTENDED_SUMMARY="$name: an unattended run with $task_count base task(s), $allowed allowed command pattern(s), $hosts sandbox host(s) and $folders sandbox folder(s); delivery: $(cs_brief_delivery "$brief" | _unattended_delivery_counts)"
 }
 
 # Why the ## Delivery items of the brief at <where> do not give the run one
@@ -918,7 +918,7 @@ EOF
     why=$(_unattended_delivery_refusal "the seed's brief" \
         "$(cs_brief_goal_task "$(tail -n +"$(($4 + 1))" "$3" | cs_brief_section /dev/stdin Goal)")" \
         "$(tail -n +"$(($4 + 1))" "$3" | cs_brief_items /dev/stdin Tasks)" \
-        "$(tail -n +"$(($4 + 1))" "$3" | cs_brief_items /dev/stdin Delivery)") \
+        "$(tail -n +"$(($4 + 1))" "$3" | cs_brief_delivery /dev/stdin)") \
         || error "$1: could not read ## Delivery from the spawn seed's brief (seed kept; re-open the session to retry)"
     [ -z "$why" ] || error "$why $fixed"
 }

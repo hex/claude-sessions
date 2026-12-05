@@ -1384,6 +1384,21 @@ cs_brief_items() {  # file, title
         }'
 }
 
+# The ## Delivery items of the brief at <file> (cs_brief_items), each read
+# as <id>: <mode> with the blanks of any kind around the id and the mode
+# dropped, and an item with no colon trimmed as it stands. cs -spawn
+# --unattended and the run's Stop hook read the section through this one
+# rule, so an item the spawn accepts is the one the hook hands out.
+cs_brief_delivery() {  # file
+    cs_brief_items "$1" Delivery | LC_ALL=C awk '
+        function trim(s) { gsub(/^[[:space:]]+|[[:space:]]+$/, "", s); return s }
+        {
+            c = index($0, ":")
+            if (c) print trim(substr($0, 1, c - 1)) ": " trim(substr($0, c + 1))
+            else print trim($0)
+        }'
+}
+
 # The id of the ## Tasks item that the ## Goal text <goal> says the goal is,
 # in the sentence the /unattended skill writes, "Task <id> under the Tasks
 # section is this goal", read with the line breaks and blanks in it as one
