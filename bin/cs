@@ -12513,8 +12513,12 @@ _unattended_deny_joined_hosts() {  # name, state, joined
 # write-protects only its hooks, its config and the other worktrees' folders
 # there (read from the 2.1.337 bundle); a git command, a script or a plain
 # write could otherwise move main. Denied: the base checkout's HEAD, index
-# and reflog, packed-refs, every ref namespace but refs/heads (tags, notes,
-# replace, remotes, git stash's ref and any other a ref of the base names),
+# and reflog, its merge, cherry-pick, revert, fetch and rebase state
+# (MERGE_HEAD, which the base's next commit would take as a parent, and the
+# rest of its pseudo-refs, sequencer/, rebase-merge/ and rebase-apply/),
+# packed-refs, every ref namespace but refs/heads (tags, notes, replace,
+# remotes, git stash's ref, the base checkout's own refs/worktree,
+# refs/bisect and refs/rewritten, and any other a ref of the base names),
 # and each branch but <own ref>, at the first part of its name where it parts
 # from <own ref> (refs/heads/feature for feature/x and every name below it),
 # with its reflog and, for a branch named whole, its lock. Each lock denied
@@ -12523,20 +12527,33 @@ _unattended_deny_joined_hosts() {  # name, state, joined
 # writable: git takes it for every ref update, the run's own commits
 # included, and a rebase it is refused stops halfway. A name that is not a
 # ref yet stays writable: Claude Code makes the branch of a subagent started
-# with isolation "worktree", which commits there from the run's sandbox. The
-# worktree's own refs (refs/worktree, refs/bisect, refs/rewritten) live in its
-# folder under the base's worktrees/, which Claude Code keeps writable. On
+# with isolation "worktree", which commits there from the run's sandbox, and
+# so does a ref in a namespace no ref of the base has made yet (refs/foo/x):
+# the sandbox has no rule that denies a new folder under refs/ but heads/,
+# and such a ref moves nothing that existed. The run's worktree keeps its own
+# pseudo-refs and refs/worktree, refs/bisect and refs/rewritten in its folder
+# under the base's worktrees/, which Claude Code keeps writable. On
 # macOS a path that does not exist yet is denied too, as Seatbelt refuses its
 # creation; anywhere else only a path that exists is listed: Claude Code's
 # Linux sandbox blocks a missing path by mounting a placeholder there
 # (2.1.337 bundle), which could leave an empty lock or ref file in the base
 # that git would then trip on, so on Linux a branch that only packed-refs
 # holds, and a namespace no ref has made yet, stay writable. Fails, printing
-# nothing, when git cannot name the common folder or list the refs.
+# nothing, when git cannot name the common folder or list the refs, and with
+# status 2 when the repository keeps its refs in reftable, whose files hold
+# every ref at once, so no list of paths could leave the run's branch
+# writable: git names the format (rev-parse --show-ref-format, git 2.45 on);
+# an older git, which echoes the option back, reads extensions.refStorage.
 _unattended_ref_denies() {  # dir, own ref
-    local common refs list path everywhere=""
+    local common refs list path format everywhere=""
     common=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
     common=$(cd -P -- "$common" 2>/dev/null && pwd -P) || return 1
+    format=$(git -C "$1" rev-parse --show-ref-format 2>/dev/null) || format=""
+    case "$format" in
+        files|reftable) ;;
+        *) format=$(git -C "$1" config --get extensions.refStorage 2>/dev/null) || format=files ;;
+    esac
+    [ "$format" = files ] || return 2
     refs=$(git -C "$1" for-each-ref --format='%(refname)' 2>/dev/null) || return 1
     [ "$(uname -s)" != Darwin ] || everywhere=1
     list=$(_unattended_ref_deny_paths "$refs" "$2") || return 1
@@ -12552,8 +12569,12 @@ _unattended_ref_denies() {  # dir, own ref
 _unattended_ref_deny_paths() {  # refs, own ref
     local ref rest own_rest part own_part prefix
     printf '%s\n' HEAD HEAD.lock index index.lock logs/HEAD packed-refs \
+        AUTO_MERGE AUTO_MERGE.lock CHERRY_PICK_HEAD CHERRY_PICK_HEAD.lock FETCH_HEAD FETCH_HEAD.lock \
+        MERGE_HEAD MERGE_HEAD.lock ORIG_HEAD ORIG_HEAD.lock REVERT_HEAD REVERT_HEAD.lock \
+        rebase-apply rebase-merge sequencer \
         refs/tags logs/refs/tags refs/notes logs/refs/notes refs/replace logs/refs/replace \
-        refs/remotes logs/refs/remotes refs/stash refs/stash.lock logs/refs/stash
+        refs/remotes logs/refs/remotes refs/stash refs/stash.lock logs/refs/stash \
+        refs/worktree logs/refs/worktree refs/bisect logs/refs/bisect refs/rewritten logs/refs/rewritten
     while IFS= read -r ref; do
         case "$ref" in
             ''|"$2"|refs/worktree/*|refs/bisect/*|refs/rewritten/*) continue ;;
@@ -12584,15 +12605,25 @@ EOF
 # Write into run/settings.json's sandbox.filesystem.denyWrite the base
 # repository's ref storage the run of session <name>, whose state is
 # <state>, must not write (_unattended_ref_denies), read at each start, so a
-# branch made since the last one is denied too.
+# branch made since the last one is denied too. The run's own branch is the
+# one run/branch records, written at the run's first start, in the run folder
+# the run's shell cannot write: task_branch in the worktree's state is the
+# run's to change.
 _unattended_write_ref_denies() {  # name, state
-    local settings dir branch denies
-    settings="$(_unattended_run_dir "$1")/settings.json"
+    local run settings dir branch="" denies rc=0
+    run=$(_unattended_run_dir "$1")
+    settings="$run/settings.json"
     dir="$SESSIONS_ROOT/$1"
-    branch=$(_read_local_state "$dir/.cs/local/state" task_branch)
-    [ -n "$branch" ] || branch="cs/${1#*@}"
-    denies=$(_unattended_ref_denies "$dir" "refs/heads/$branch") && [ -n "$denies" ] \
-        || error "$1: the unattended run is $2, and cs could not read the refs of the repository $dir belongs to, so it cannot keep the run's shell off every ref but $branch. Fix the repository, then reopen."
+    [ ! -f "$run/branch" ] || IFS= read -r branch < "$run/branch" || true
+    case "$branch" in
+        refs/heads/?*) ;;
+        *) error "$1: the unattended run is $2, and $run/branch, where its first start recorded the run's branch, is missing or empty, so cs cannot tell which branch the run's shell may write. Write the branch's ref there (refs/heads/cs/${1#*@}, unless the worktree was made on another branch), then reopen." ;;
+    esac
+    denies=$(_unattended_ref_denies "$dir" "$branch") || rc=$?
+    [ "$rc" != 2 ] \
+        || error "$1: the unattended run is $2, and the repository $dir belongs to keeps its refs in reftable, which has no ref files the run's sandbox could deny, so cs cannot keep the run's shell off every ref but ${branch#refs/heads/}. Run it from a base whose refs are files, then reopen."
+    [ "$rc" = 0 ] && [ -n "$denies" ] \
+        || error "$1: the unattended run is $2, and cs could not read the refs of the repository $dir belongs to, so it cannot keep the run's shell off every ref but ${branch#refs/heads/}. Fix the repository, then reopen."
     cs_write_atomic "$settings" jq --arg denies "$denies" \
         '.sandbox.filesystem.denyWrite = ($denies | split("\n") | map(select(length > 0)))' "$settings" \
         || error "$1: could not write $settings, the run's settings, with the refs its shell must not write. Fix it, then reopen."
@@ -13313,10 +13344,11 @@ EOF
 # Write the run's files for session <name> from the claimed seed, all but
 # state, which the launch writes once the run's items are queued: run/brief.md
 # (the seed's brief from the line after <mark>), run/settings.json, start-sha
-# (HEAD now) and the notes folder in <files_dir>. Each write replaces what an
+# (HEAD now), branch (the ref of the branch the worktree has out now) and the
+# notes folder in <files_dir>. Each write replaces what an
 # earlier open of the same seed left before it failed, so a retry converges.
 _unattended_write_run() {  # name, session_dir, claim, mark, files_dir
-    local run sha
+    local run sha branch
     run=$(_unattended_run_dir "$1")
     mkdir -p "$run" \
         || error "could not make the run folder $run (seed kept; re-open the session to retry)"
@@ -13328,6 +13360,13 @@ _unattended_write_run() {  # name, session_dir, claim, mark, files_dir
         || error "could not read HEAD in $2 for the run's start-sha (seed kept; re-open the session to retry)"
     cs_write_atomic "$run/start-sha" printf '%s\n' "$sha" \
         || error "could not write the run's start-sha to $run/start-sha (seed kept; re-open the session to retry)"
+    # The run's branch, the one ref of the base its shell may write
+    # (_unattended_write_ref_denies), read from the worktree before the run
+    # has touched it and kept where the run cannot change it
+    branch=$(git -C "$2" symbolic-ref -q HEAD 2>/dev/null) \
+        || error "could not read the branch $2 has out for the run's branch record (seed kept; re-open the session to retry)"
+    cs_write_atomic "$run/branch" printf '%s\n' "$branch" \
+        || error "could not write the run's branch to $run/branch (seed kept; re-open the session to retry)"
     cs_mkdir_inside "$5/unattended/notes" \
         || error "could not make the run's notes folder $5/unattended/notes (seed kept; re-open the session to retry)"
 }
