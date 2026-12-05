@@ -969,6 +969,97 @@ test_remove_orphaned_feature_with_a_run_is_removed() {
     assert_not_exists "$CS_SESSIONS_ROOT/.unattended/uk7@t" "the run folder is removed" || return 1
 }
 
+# A retry keeps into the folder an earlier attempt of the run kept, and what
+# it keeps there is the run's files as they are now: a file that changed
+# since replaces the copy that attempt kept.
+test_remove_feature_retry_keeps_the_runs_files_as_they_are_now() {
+    local out rc=0 dir="$CS_SESSIONS_ROOT/ukr1/.cs/local/unattended"
+    _unattended_feature ukr1 >/dev/null
+    mkdir -p "$dir/t/notes"
+    printf '# Report v1\n' > "$dir/t/notes/report.md"
+    printf 'facts v1\n' > "$dir/t/facts.md"
+    printf 't\n' > "$CS_SESSIONS_ROOT/.unattended/ukr1@t/kept"
+    out=$("$CS_BIN" -rm ukr1@t --force </dev/null 2>&1) || rc=$?
+    assert_eq "0" "$rc" "the removal succeeds" || return 1
+    assert_eq "The unattended run's notes/, facts.md and brief.md are kept at $dir/t
+Removed worktree session: ukr1@t" "$out" "names the folder the earlier attempt kept" || return 1
+    assert_eq "# Report|Option A|facts|brief" \
+        "$(cat "$dir/t/notes/report.md")|$(cat "$dir/t/notes/deliver/1.md")|$(cat "$dir/t/facts.md")|$(cat "$dir/t/brief.md")" \
+        "keeps each file as the run left it" || return 1
+    assert_not_exists "$dir/t@2" "no second folder is made" || return 1
+}
+
+# A retry whose keep fails leaves the folder an earlier attempt of the run
+# kept as it was: that folder may be the only copy of what the attempt kept.
+test_remove_feature_failed_retry_leaves_the_folder_an_earlier_attempt_kept() {
+    local wt out rc=0 dir="$CS_SESSIONS_ROOT/ukr2/.cs/local/unattended"
+    wt=$(_unattended_feature ukr2)
+    mkdir -p "$dir/t/notes"
+    printf 'facts v1\n' > "$dir/t/facts.md"
+    printf 'in the way\n' > "$dir/t/notes/deliver"
+    printf 't\n' > "$CS_SESSIONS_ROOT/.unattended/ukr2@t/kept"
+    out=$("$CS_BIN" -rm ukr2@t --force </dev/null 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the removal fails" || return 1
+    assert_eq "Error: cs could not keep the unattended run's files, so nothing was removed: $dir/t/notes/deliver is not a folder. Fix that, then run cs -rm ukr2@t again." \
+        "$out" "says why and that nothing was removed" || return 1
+    assert_eq "facts v1|in the way" "$(cat "$dir/t/facts.md")|$(cat "$dir/t/notes/deliver")" \
+        "the earlier attempt's folder stays" || return 1
+    assert_dir "$wt" "the worktree stays" || return 1
+}
+
+# The folder an earlier attempt kept may hold a notes/ that is a link out of
+# the session: the keep refuses it and writes nothing through it.
+test_remove_feature_refuses_a_kept_notes_that_is_a_link() {
+    local wt out rc=0 dir="$CS_SESSIONS_ROOT/ukr3/.cs/local/unattended" outside="$TEST_TMPDIR/outside"
+    wt=$(_unattended_feature ukr3)
+    mkdir -p "$dir/t" "$outside"
+    ln -s "$outside" "$dir/t/notes"
+    printf 't\n' > "$CS_SESSIONS_ROOT/.unattended/ukr3@t/kept"
+    out=$("$CS_BIN" -rm ukr3@t --force </dev/null 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the removal fails" || return 1
+    assert_eq "Error: cs could not keep the unattended run's files, so nothing was removed: $dir/t/notes is a link. Fix that, then run cs -rm ukr3@t again." \
+        "$out" "names the link" || return 1
+    assert_eq "" "$(ls -A "$outside")" "nothing is written through the link" || return 1
+    assert_dir "$wt" "the worktree stays" || return 1
+}
+
+# The run folder's kept file is written as a file of its own: a link there
+# is replaced, and the file it named is left as it was.
+test_remove_feature_records_its_kept_folder_through_no_link() {
+    local out rc=0 dir="$CS_SESSIONS_ROOT/ukr4/.cs/local/unattended" target="$TEST_TMPDIR/kept-target"
+    _unattended_feature ukr4 >/dev/null
+    printf 'untouched\n' > "$target"
+    ln -s "$target" "$CS_SESSIONS_ROOT/.unattended/ukr4@t/kept"
+    out=$("$CS_BIN" -rm ukr4@t --force </dev/null 2>&1) || rc=$?
+    assert_eq "0" "$rc" "the removal succeeds: $out" || return 1
+    assert_eq "The unattended run's notes/, facts.md and brief.md are kept at $dir/t
+Removed worktree session: ukr4@t" "$out" "names the kept folder" || return 1
+    assert_eq "untouched" "$(cat "$target")" "the file the link named is untouched" || return 1
+}
+
+# A copy that fails names the tool's reason for it, a reason holding a "/"
+# included.
+test_remove_feature_names_a_copy_failure_by_the_tools_reason() {
+    local wt out rc=0 bin="$TEST_TMPDIR/stand-in-cp"
+    wt=$(_unattended_feature ukr5)
+    mkdir -p "$bin"
+    cat > "$bin/cp" << STUB
+#!/usr/bin/env bash
+src="" dst=""
+for a in "\$@"; do src="\$dst"; dst="\$a"; done
+case "\$src" in
+    */notes/report.md) printf 'cp: %s: Input/output error\n' "\$src" >&2; exit 1 ;;
+esac
+exec "$(command -v cp)" "\$@"
+STUB
+    chmod +x "$bin/cp"
+    out=$(PATH="$bin:$PATH" "$CS_BIN" -rm ukr5@t --force </dev/null 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the removal fails" || return 1
+    assert_eq "Error: cs could not keep the unattended run's files, so nothing was removed: could not copy $wt/.cs/local/unattended/notes/report.md: Input/output error. Fix that, then run cs -rm ukr5@t again." \
+        "$out" "names the tool's reason" || return 1
+    assert_dir "$wt" "the worktree stays" || return 1
+}
+
 test_remove_base_session_drops_its_age_state() {
     create_test_session agebase >/dev/null
     local age_dir="$HOME/.cs-secrets/sessions/agebase"
@@ -1474,6 +1565,11 @@ run_test test_remove_feature_keeps_the_copy_when_no_checkout_is_left
 run_test test_remove_feature_keeping_nothing_leaves_no_folder_it_made
 run_test test_remove_feature_without_a_run_keeps_nothing
 run_test test_remove_orphaned_feature_with_a_run_is_removed
+run_test test_remove_feature_retry_keeps_the_runs_files_as_they_are_now
+run_test test_remove_feature_failed_retry_leaves_the_folder_an_earlier_attempt_kept
+run_test test_remove_feature_refuses_a_kept_notes_that_is_a_link
+run_test test_remove_feature_records_its_kept_folder_through_no_link
+run_test test_remove_feature_names_a_copy_failure_by_the_tools_reason
 run_test test_remove_base_session_drops_its_age_state
 run_test test_remove_base_session_without_age_state_prints_no_age_line
 run_test test_remove_worktree_session_keeps_the_base_age_state
