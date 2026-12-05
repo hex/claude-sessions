@@ -71,7 +71,8 @@ NotebookEdit into it. Every start of the session while `state` reads
 `running` or `verifying` carries the run's rails. `/finish` and `cs -rm`
 remove the folder with the worktree once they have kept `facts.md` and
 `brief.md` in the base (`unattended/<task>/` below); the picker's delete
-keeps nothing, so it refuses a feature whose folder exists, names
+keeps nothing, so it refuses a feature whose folder exists or whose
+worktree holds the run's notes, names
 `/finish <task>` and `cs -rm <base>@<task>`, and deletes nothing. A
 feature whose base no longer exists has nowhere to keep them, so `cs -rm`
 and the picker's delete remove them with it. `cs -doctor` names a
