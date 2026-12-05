@@ -3644,20 +3644,20 @@ test_run_refs_of_a_check_run_stopped_mid_item_are_read_at_the_compare() {
     moved=$(_un_git commit-tree "$head^{tree}" -p "$head" -m "rel moves as the item dies")
     _un_round
     { _un_git for-each-ref --format='%(refname)%09%(objectname)'; printf 'HEAD\t%s\n' "$(cat "$CLAUDE_SESSION_DIR/.git/HEAD")"; } > "$(_un_checks)/refs-before"
-    printf '1\03720\037%s\n' "sleep 20 & s=\$!; trap 'kill \$s; sleep 1; git update-ref refs/heads/rel $moved; exit 1' TERM; wait" > "$run/verify/commands"
+    printf '1\03720\037%s\n' "trap 'kill \$s; sleep 1; git update-ref refs/heads/rel $moved; exit 1' TERM; sleep 20 & s=\$!; : > '$TEST_TMPDIR/armed'; wait" > "$run/verify/commands"
     mkdir -p "$CLAUDE_SESSION_META_DIR/local/wake"
     ( cd "$CLAUDE_SESSION_DIR" && exec perl -e 'use POSIX qw(setsid); setsid(); exec @ARGV or exit 127' \
         -- bash "$HOOKS_DIR/unattended-check.sh" "$run/verify" "$(_un_checks)" "$CLAUDE_SESSION_META_DIR/local/wake/checks-0123456789abcdef" ) \
         > /dev/null 2>&1 < /dev/null &
     pid=$!
     printf '%s\n' "$pid" > "$run/verify/pid"
-    wait_until test -s "$(_un_checks)/running" || { echo "  FAIL: the item never started"; return 1; }
+    wait_until test -f "$TEST_TMPDIR/armed" || { echo "  FAIL: the item never started"; return 1; }
     _un_wake_file checks-0123456789abcdef-late
     _un_check_wake checks-0123456789abcdef-late > /dev/null || rc=$?
     assert_eq "2" "$rc" "fixture: the late wake wakes the conversation" || return 1
     wait "$pid" 2>/dev/null
     assert_not_exists "$(_un_checks)/refs-after" "the stopped check run writes no refs-after" || return 1
-    wait_until test "$(_un_git rev-parse refs/heads/rel)" = "$moved" || { echo "  fixture: the dying item never moved rel"; return 1; }
+    wait_until sh -c 'test "$(git -C "$1" rev-parse refs/heads/rel)" = "$2"' sh "$CLAUDE_SESSION_DIR" "$moved" || { echo "  fixture: the dying item never moved rel"; return 1; }
     _un_verdict "PASS $head"
     _un_stop "The verifier is done." > /dev/null || return 1
     assert_file_contains "$run/refs-moved" "^- refs/heads/rel moved from $head to $moved while the checks ran\." "the move the dying item made is listed" || return 1
