@@ -155,6 +155,17 @@ _fixed_denies() {
         refs/tags logs/refs/tags refs/worktree logs/refs/worktree
 }
 
+# The deny list a macOS start writes for a base whose common folder is <dir>:
+# the fixed paths (_fixed_denies) and each <path> its refs add, each under
+# <dir>, in the order cs sorts them.
+_denies_under() {  # dir, paths...
+    local dir="$1" path
+    shift
+    { _fixed_denies; printf '%s\n' "$@"; } | LC_ALL=C sort | while IFS= read -r path; do
+        printf '%s/%s\n' "$dir" "$path"
+    done
+}
+
 # A claude that records each start, one line per start: the block cap it was
 # given, then its arguments, each in brackets so word boundaries show.
 _claude_records_its_args() {
@@ -728,8 +739,8 @@ test_shipped_settings_hold_the_guard_and_the_sandbox() {
     assert_eq '["wh *"]' "$(jq -c .sandbox.excludedCommands "$run/settings.json")" "wh * is the one excluded command" || return 1
     common=$(cd -P "$CS_SESSIONS_ROOT/base/.git" && pwd -P)
     trunk=$(git -C "$CS_SESSIONS_ROOT/base" symbolic-ref --short HEAD)
-    denies=$(_under "$common" $(_fixed_denies) "logs/refs/heads/$trunk" "refs/heads/$trunk" "refs/heads/$trunk.lock" \
-        | LC_ALL=C sort | jq -R . | jq -s -c .)
+    denies=$(_denies_under "$common" "logs/refs/heads/$trunk" "refs/heads/$trunk" "refs/heads/$trunk.lock" \
+        | jq -R . | jq -s -c .)
     expected=$(jq -S -n --arg npm "$HOME/.npm" --argjson denies "$denies" '{
         enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false,
         autoAllowBashIfSandboxed: true, excludedCommands: ["wh *"],
@@ -1148,10 +1159,10 @@ test_launch_denies_the_runs_shell_every_ref_but_its_own() {
     git -C "$base" pack-refs --all
     "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 || { echo "  the reopen failed"; return 1; }
     common=$(cd -P "$base/.git" && pwd -P)
-    assert_eq "$(_under "$common" $(_fixed_denies) \
+    assert_eq "$(_denies_under "$common" \
             logs/refs/heads/cs/other logs/refs/heads/feature logs/refs/heads/main logs/refs/heads/rel logs/refs/pull \
             refs/heads/cs/other refs/heads/cs/other.lock refs/heads/feature \
-            refs/heads/main refs/heads/main.lock refs/heads/rel refs/heads/rel.lock refs/pull | LC_ALL=C sort)" \
+            refs/heads/main refs/heads/main.lock refs/heads/rel refs/heads/rel.lock refs/pull)" \
         "$(jq -r '.sandbox.filesystem.denyWrite[]' "$(RUN)/settings.json")" "every ref of the base but cs/feat is denied" || return 1
 }
 
@@ -1173,8 +1184,8 @@ test_launch_ref_denies_follow_the_branch_the_first_start_recorded() {
     awk '/^task_branch:/ { print "task_branch: topic"; next } { print }' "$(WT)/.cs/local/state" > "$TEST_TMPDIR/state" && mv "$TEST_TMPDIR/state" "$(WT)/.cs/local/state"
     "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 || { echo "  the reopen failed"; return 1; }
     common=$(cd -P "$base/.git" && pwd -P)
-    assert_eq "$(_under "$common" $(_fixed_denies) logs/refs/heads/main logs/refs/heads/topic \
-            refs/heads/main refs/heads/main.lock refs/heads/topic refs/heads/topic.lock | LC_ALL=C sort)" \
+    assert_eq "$(_denies_under "$common" logs/refs/heads/main logs/refs/heads/topic \
+            refs/heads/main refs/heads/main.lock refs/heads/topic refs/heads/topic.lock)" \
         "$(jq -r '.sandbox.filesystem.denyWrite[]' "$(RUN)/settings.json")" "topic is denied and cs/feat stays writable" || return 1
 }
 
