@@ -2927,19 +2927,20 @@ _run_checks_start() {  # head
 # The refs of the repository the session belongs to that the run's shell may
 # not write, each as "<ref><tab><object>", then the base checkout's HEAD as
 # "HEAD<tab><what it holds>": what the Done when checks, which run outside the
-# run's sandbox, are held to (_run_refs_check). The run's branch, task_branch
-# in the session's state or else cs/<feature>, and the worktree's own refs
-# (refs/worktree, refs/bisect, refs/rewritten) are left out. Fails when git
+# run's sandbox, are held to (_run_refs_check). The run's branch, the ref
+# run/branch records (written at the run's first start, where the run's shell
+# cannot write), and the worktree's own refs (refs/worktree, refs/bisect,
+# refs/rewritten) are left out. Fails when run/branch names no branch, git
 # cannot name the common folder or list the refs, or HEAD cannot be read.
 _run_refs_snapshot() {
-    local common own refs head=""
+    local common own="" refs head=""
+    [ ! -f "$RUN_DIR/branch" ] || IFS= read -r own < "$RUN_DIR/branch" || true
+    case "$own" in refs/heads/?*) ;; *) return 1 ;; esac
     common=$(git -C "$SESSION_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
-    own=$(awk '/^task_branch:/ { print $2; exit }' "$LOCAL/state" 2>/dev/null || true)
-    [ -n "$own" ] || own="cs/${CLAUDE_SESSION_NAME#*@}"
     refs=$(git -C "$SESSION_DIR" for-each-ref --format='%(refname)%09%(objectname)' 2>/dev/null) || return 1
     IFS= read -r head < "$common/HEAD" || [ -n "$head" ] || return 1
     [ -n "$head" ] || return 1
-    printf '%s\n' "$refs" | awk -F'\t' -v own="refs/heads/$own" '
+    printf '%s\n' "$refs" | awk -F'\t' -v own="$own" '
         $1 == "" || $1 == own || $1 ~ /^refs\/(worktree|bisect|rewritten)\// { next }
         { print }'
     printf 'HEAD\t%s\n' "$head"
