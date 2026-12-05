@@ -501,15 +501,15 @@ The unattended run's facts.md and brief.md are kept at $kept" \
 # A copy that fails stops the retire before anything is deleted: the
 # worktree, its notes and the run folder stay, and no partial copy is left.
 test_retire_stops_when_it_cannot_keep_an_unattended_runs_notes() {
-    local wt="$CS_SESSIONS_ROOT/stuck@task1" run="$CS_SESSIONS_ROOT/.unattended/stuck@task1" sha output status=0 why
+    local wt="$CS_SESSIONS_ROOT/stuck@task1" run="$CS_SESSIONS_ROOT/.unattended/stuck@task1" sha output status=0
     _keep_fixture stuck tracked stuck || return 1
     chmod 000 "$wt/.cs/local/unattended/notes/report.md"
-    why=$(cp -p "$wt/.cs/local/unattended/notes/report.md" "$TEST_TMPDIR/probe.md" 2>&1) && { chmod 644 "$wt/.cs/local/unattended/notes/report.md"; echo "  SKIP: this user reads a file of mode 000"; return 77; }
+    cp -p "$wt/.cs/local/unattended/notes/report.md" "$TEST_TMPDIR/probe.md" 2>/dev/null && { chmod 644 "$wt/.cs/local/unattended/notes/report.md"; echo "  SKIP: this user reads a file of mode 000"; return 77; }
     sha=$(land_feature stuck task1) || { echo "  FAIL: integrate fixture"; return 1; }
     output=$("$CS_BIN" stuck -retire-feature "task1" "$sha" 2>&1) || status=$?
     chmod 644 "$wt/.cs/local/unattended/notes/report.md"
     assert_eq "1" "$status" "the retire refuses: $output" || return 1
-    assert_eq "Error: cs could not keep the unattended run's files, so nothing was removed: $why. Fix that, then run /finish task1 here again." \
+    assert_eq "Error: cs could not keep the unattended run's files, so nothing was removed: could not copy $wt/.cs/local/unattended/notes/report.md: Permission denied. Fix that, then run /finish task1 here again." \
         "$output" "the refusal names the copy that failed" || return 1
     assert_dir "$wt" "the worktree stays" || return 1
     assert_eq "same" "$(_keep_bytes "$wt/.cs/local/unattended/notes/report.md" "report of the stuck run")" "the notes stay" || return 1
