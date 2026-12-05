@@ -42,14 +42,15 @@ wake() {
     : > "$WAKE"
 }
 # The refs as the check run leaves them, written to <results dir>/refs-after
-# on the way out, before the wake, in the lines stop-blocks.sh reads before
-# the run (_run_refs_snapshot): each ref as "<ref><tab><object>", then the
-# base checkout's HEAD as "HEAD<tab><what it holds>". The hook holds the
-# checks to the refs as they stood when the last item ended, so a ref that
-# moves later, while the verifier runs, is no move of the checks. When git
-# cannot list them the file is written empty, which the hook reads as refs
-# it could not read; a run killed outright writes none, and the hook reads
-# the refs itself.
+# once the last item has ended, before the wake, in the lines stop-blocks.sh
+# reads before the run (_run_refs_snapshot): each ref as
+# "<ref><tab><object>", then the base checkout's HEAD as "HEAD<tab><what it
+# holds>". The hook holds the checks to the refs as they stood when the last
+# item ended, so a ref that moves later, while the verifier runs, is no move
+# of the checks. When git cannot list them the file is written empty, which
+# the hook reads as refs it could not read. A run cut short, by a signal or
+# killed outright, writes none, as its item may still be moving a ref: the
+# hook reads the refs itself at the compare.
 refs_after() {
     local common refs head=""
     { common=$(git rev-parse --path-format=absolute --git-common-dir 2> /dev/null) \
@@ -58,7 +59,7 @@ refs_after() {
         && printf '%s\nHEAD\t%s\n' "$refs" "$head"; } > "$RESULTS/refs-after.tmp" 2> /dev/null
     mv "$RESULTS/refs-after.tmp" "$RESULTS/refs-after"
 }
-trap 'refs_after 2>/dev/null; wake 2>/dev/null' EXIT
+trap 'wake 2>/dev/null' EXIT
 trap '[ -z "$CHILD" ] || kill -TERM "$CHILD" 2>/dev/null; exit 143' TERM
 trap '[ -z "$CHILD" ] || kill -TERM "$CHILD" 2>/dev/null; exit 130' INT
 
@@ -137,3 +138,4 @@ while IFS=$'\037' read -r n secs cmd; do
     printf '%s\n%s\n%s\n' "$SHA" "$rc" "$why" > "$RESULTS/$n.tmp" \
         && mv "$RESULTS/$n.tmp" "$RESULTS/$n"
 done < "$VERIFY/commands"
+refs_after 2>/dev/null
