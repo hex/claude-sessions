@@ -688,13 +688,19 @@ test_launch_queues_the_goal_then_each_base_task() {
 # (enableWeakerNetworkIsolation): a true in the user's settings is then
 # never read (bundle read).
 test_shipped_settings_hold_the_guard_and_the_sandbox() {
-    local out run wt guard expected
+    local out run wt guard expected common trunk denies
     _deploy_rail_files
     _claude_records_its_args
     out=$(_start_run) || { echo "  $out"; return 1; }
     run=$(RUN) wt=$(WT) guard="$CS_HOOKS_DIR/unattended-guard.sh"
     assert_eq '["wh *"]' "$(jq -c .sandbox.excludedCommands "$run/settings.json")" "wh * is the one excluded command" || return 1
-    expected=$(jq -S -n --arg npm "$HOME/.npm" '{
+    common=$(cd -P "$CS_SESSIONS_ROOT/base/.git" && pwd -P)
+    trunk=$(git -C "$CS_SESSIONS_ROOT/base" symbolic-ref --short HEAD)
+    denies=$(printf "$common/%s\n" HEAD HEAD.lock index index.lock logs/HEAD "logs/refs/heads/$trunk" \
+        logs/refs/notes logs/refs/remotes logs/refs/replace logs/refs/stash logs/refs/tags packed-refs \
+        "refs/heads/$trunk" "refs/heads/$trunk.lock" refs/notes refs/remotes refs/replace refs/stash refs/stash.lock refs/tags \
+        | jq -R . | jq -s -c .)
+    expected=$(jq -S -n --arg npm "$HOME/.npm" --argjson denies "$denies" '{
         enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false,
         autoAllowBashIfSandboxed: true, excludedCommands: ["wh *"],
         allowAppleEvents: false, enableWeakerNetworkIsolation: false,
@@ -702,7 +708,7 @@ test_shipped_settings_hold_the_guard_and_the_sandbox() {
         network: {strictAllowlist: true, allowedDomains: ["registry.npmjs.org"],
                   deniedDomains: ["github.com", "*.github.com"],
                   allowAllUnixSockets: false, allowLocalBinding: false},
-        filesystem: {allowWrite: [$npm]}}')
+        filesystem: {allowWrite: [$npm], denyWrite: $denies}}')
     assert_eq "$expected" "$(jq -S .sandbox "$run/settings.json")" "the sandbox block" || return 1
     expected=$(jq -S -n --arg pre "'$guard' pre '$run' '$wt'" --arg perm "'$guard' perm '$run' '$wt'" \
         --arg post "'$guard' post '$run' '$wt'" --arg skill "'$guard' skill '$run' '$wt'" '{
