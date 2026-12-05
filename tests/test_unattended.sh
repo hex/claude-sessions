@@ -8,6 +8,7 @@ source "$SCRIPT_DIR/test_lib.sh"
 CS_BIN="$SCRIPT_DIR/../bin/cs"
 HOOKS_DIR="$SCRIPT_DIR/../hooks"
 FIXTURES="$SCRIPT_DIR/fixtures/unattended"
+SPEC_FILE="$SCRIPT_DIR/../docs/superpowers/specs/2026-11-25-unattended-runs-design.md"
 export PATH="$SCRIPT_DIR/../bin:$PATH"
 SUITE_HOME="$HOME"
 
@@ -142,43 +143,102 @@ _stage_os() {  # os
     export PATH
 }
 
-# The paths of the base repository's .git that every start denies on macOS,
-# whatever refs the base holds: the base checkout's HEAD, index, reflog and
-# merge, cherry-pick, revert, rebase and fetch state, every top-level name
-# holding an underscore, as a Claude Code glob, packed-refs, info/, the
-# object store's alternates, the config, config.worktree and hooks, rr-cache/,
-# shallow and its lock in a base that is not shallow, as no fixture's base is,
-# the config, config.worktree, hooks, HEAD, index, refs, packed-refs, info/ and
-# alternates of every submodule's git folder under modules/, as globs, every ref namespace
-# but refs/heads, and, as Claude Code globs, any namespace no ref has made
-# yet whose name parts from heads at an ASCII character.
+# The literal paths of the base repository's .git that every start denies
+# on macOS, whatever refs the base holds, in a base that is not shallow, as
+# no fixture's base is: the object store's info folder and multi-pack index,
+# and each shorter start of a name the run keeps, by name (objects, refs,
+# logs, worktrees and packed-refs.lock at the top, refs in logs/, heads in
+# refs/ and logs/refs/). The globs beside them, which cover every other
+# name, are judged under Seatbelt (test_launch_ref_denies_hold_under_seatbelt,
+# test_launch_git_folder_entries_hold_as_the_spec_lists_under_seatbelt).
 _fixed_denies() {
-    local prefix
-    for prefix in refs logs/refs; do
-        printf '%s\n' "$prefix/[!-.0-gi-~]*" "$prefix/h" "$prefix/h[!-.0-df-~]*" "$prefix/he" "$prefix"'/he[!-.0-`b-~]*' \
-            "$prefix/hea" "$prefix/hea[!-.0-ce-~]*" "$prefix/head" "$prefix/head[!-.0-rt-~]*" "$prefix/heads[!-.0-~]*"
-    done
-    printf '%s\n' '*_*' config config.lock config.worktree hooks info objects/info/alternates objects/info/http-alternates \
-        rr-cache shallow shallow.lock 'modules/**/config' 'modules/**/config.lock' 'modules/**/hooks' \
-        'modules/**/HEAD' 'modules/**/index' 'modules/**/refs' 'modules/**/packed-refs' 'modules/**/info' \
-        'modules/**/objects/info/alternates' 'modules/**/config.worktree'
-    printf '%s\n' AUTO_MERGE AUTO_MERGE.lock CHERRY_PICK_HEAD CHERRY_PICK_HEAD.lock FETCH_HEAD FETCH_HEAD.lock \
-        HEAD HEAD.lock MERGE_HEAD MERGE_HEAD.lock ORIG_HEAD ORIG_HEAD.lock REVERT_HEAD REVERT_HEAD.lock \
-        index index.lock logs/HEAD packed-refs rebase-apply rebase-merge sequencer \
-        refs/bisect logs/refs/bisect refs/notes logs/refs/notes refs/remotes logs/refs/remotes \
-        refs/replace logs/refs/replace refs/rewritten logs/refs/rewritten refs/stash refs/stash.lock logs/refs/stash \
-        refs/tags logs/refs/tags refs/worktree logs/refs/worktree
+    printf '%s\n' l lo log o ob obj obje objec object \
+        p pa pac pack packe packed packed- packed-r packed-re packed-ref packed-refs packed-refs. packed-refs.l packed-refs.lo packed-refs.loc \
+        r re ref w wo wor work workt worktr worktre worktree \
+        logs/r logs/re logs/ref refs/h refs/he refs/hea refs/head logs/refs/h logs/refs/he logs/refs/hea logs/refs/head \
+        objects/info objects/pack/multi-pack-index objects/pack/multi-pack-index.d
 }
 
-# The deny list a macOS start writes for a base whose common folder is <dir>:
-# the fixed paths (_fixed_denies) and each <path> its refs add, each under
-# <dir>, in the order cs sorts them.
+# The literal paths of the deny list a macOS start writes for a base whose
+# common folder is <dir>: the fixed paths (_fixed_denies) and each <path>
+# its refs and worktrees add, each under <dir>, in the order cs sorts them.
 _denies_under() {  # dir, paths...
     local dir="$1" path
     shift
     { _fixed_denies; printf '%s\n' "$@"; } | LC_ALL=C sort | while IFS= read -r path; do
         printf '%s/%s\n' "$dir" "$path"
     done
+}
+
+# The entries of the run's deny list that hold no glob character, in its
+# order.
+_literal_denies() {
+    jq -r '.sandbox.filesystem.denyWrite[] | select(test("[][*?]") | not)' "$(RUN)/settings.json"
+}
+
+# Write to <file> the Seatbelt profile Claude Code builds from the run's
+# deny list (2.1.337 bundle: an entry holding * ? [ or ] is a glob, made a
+# regex anchored at both ends, **/ as (.*/)?, * as [^/]*, ? as [^/], a [..]
+# set as written with . ^ $ + { } ( ) | and \ escaped, the rest escaped, and
+# (/.*)? after it; any other entry is a subpath), with every other write
+# allowed.
+_seatbelt_profile() {  # file
+    { printf '(version 1)\n(allow default)\n(deny file-write*\n'
+      jq -r '.sandbox.filesystem.denyWrite[]' "$(RUN)/settings.json" | perl -ne '
+        chomp;
+        my $s = $_;
+        if ($s !~ /[*?\[\]]/) { $s =~ s/(["\\])/\\$1/g; print "  (subpath \"$s\")\n"; next }
+        my $r = "";
+        while (length $s) {
+            if ($s =~ s{^\*\*+/}{}) { $r .= "(.*/)?" }
+            elsif ($s =~ s{^\*\*+}{}) { $r .= ".*" }
+            elsif ($s =~ s{^\*}{}) { $r .= "[^/]*" }
+            elsif ($s =~ s{^\?}{}) { $r .= "[^/]" }
+            elsif ($s =~ s{^\[([^\]]*)\]}{}) { (my $m = $1) =~ s/([.^+{}()|\$\\])/\\$1/g; $r .= "[$m]" }
+            elsif ($s =~ s{^/}{}) { $r .= "/" }
+            else { $s =~ s{^([^*?\[/]+)}{}; (my $t = $1) =~ s/([.*+?^{}()|\$\[\]\\])/\\$1/g; $r .= $t }
+        }
+        $r = "^$r(/.*)?\$";
+        $r =~ s/(["\\])/\\$1/g;
+        print "  (regex \"$r\")\n"'
+      printf ')\n'; } > "$1"
+}
+
+# The rows of the table of the base's git folder in the unattended runs
+# spec, between its git-layout markers, one per line as
+# "<verdict><tab><path>", the path relative to the common folder with the
+# placeholders filled: the run's branch <own>, a branch no ref has made
+# <new>, another branch <other>, the run's worktree folder <run>, one made
+# after the start <later>, another worktree's folder <sib>, a submodule
+# <name> and an object name <sha>. A verdict cell is printed as it is, an
+# empty one included.
+_git_layout_rows() {  # own, new, other, run, later, sib, name
+    local verdict path
+    awk -F'|' '/<!-- git-layout:start -->/ { on = 1; next } /<!-- git-layout:end -->/ { on = 0 }
+        on && $2 ~ /^ `/ { e = $2; v = $3; gsub(/[ `]/, "", e); gsub(/ /, "", v); print v "\t" e }' "$SPEC_FILE" \
+        | while IFS=$'\t' read -r verdict path; do
+            path=${path//<own>/$1}
+            path=${path//<new>/$2}
+            path=${path//<other>/$3}
+            path=${path//<run>/$4}
+            path=${path//<later>/$5}
+            path=${path//<sib>/$6}
+            path=${path//<name>/$7}
+            path=${path//<sha>/0123456789abcdef0123456789abcdef01234567}
+            printf '%s\t%s\n' "$verdict" "$path"
+        done
+}
+
+# The verdict the table's row <verdict> means for its entry under <scope>, a
+# folder of the common folder (empty for the common folder itself): every
+# entry of a base submodule's git folder and of another worktree's folder
+# is denied, every entry of the run's own folder is needed.
+_git_layout_verdict() {  # verdict, scope, run
+    case "$2" in
+        '') printf '%s' "$1" ;;
+        modules/*|worktrees/sib/) printf denied ;;
+        "worktrees/$3/") printf needed ;;
+    esac
 }
 
 # A claude that records each start, one line per start: the block cap it was
@@ -765,7 +825,7 @@ test_shipped_settings_hold_the_guard_and_the_sandbox() {
                   deniedDomains: ["github.com", "*.github.com"],
                   allowAllUnixSockets: false, allowLocalBinding: false},
         filesystem: {allowWrite: [$npm], denyWrite: $denies}}')
-    assert_eq "$expected" "$(jq -S .sandbox "$run/settings.json")" "the sandbox block" || return 1
+    assert_eq "$expected" "$(jq -S '.sandbox | .filesystem.denyWrite |= map(select(test("[][*?]") | not))' "$run/settings.json")" "the sandbox block, the deny list's globs left out" || return 1
     expected=$(jq -S -n --arg pre "'$guard' pre '$run' '$wt'" --arg perm "'$guard' perm '$run' '$wt'" \
         --arg post "'$guard' post '$run' '$wt'" --arg skill "'$guard' skill '$run' '$wt'" '{
         PreToolUse: [{matcher: "Bash|Monitor|Write|Edit|NotebookEdit|Agent", hooks: [{type: "command", command: $pre, timeout: 10}]}],
@@ -1159,7 +1219,9 @@ test_launch_denies_the_hosts_claude_settings_join() {
 # A name that is not a ref yet stays writable, as Claude Code makes the
 # branch of a subagent started with isolation "worktree". Each other
 # worktree's folder under the base's worktrees/ that exists at the start is
-# denied, the run's own is not.
+# denied, the run's own is not. The list's literal entries are asserted
+# here; its globs, which deny the namespaces (refs/tags, refs/pull) and the
+# base checkout's state, are judged under Seatbelt.
 test_launch_denies_the_runs_shell_every_ref_but_its_own() {
     local out base common PATH="$PATH"
     _stage_os Darwin
@@ -1178,10 +1240,10 @@ test_launch_denies_the_runs_shell_every_ref_but_its_own() {
     "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 || { echo "  the reopen failed"; return 1; }
     common=$(cd -P "$base/.git" && pwd -P)
     assert_eq "$(_denies_under "$common" \
-            logs/refs/heads/cs/other logs/refs/heads/feature logs/refs/heads/main logs/refs/heads/rel logs/refs/pull \
+            logs/refs/heads/cs/other logs/refs/heads/feature logs/refs/heads/main logs/refs/heads/rel \
             refs/heads/cs/other refs/heads/cs/other.lock refs/heads/feature \
-            refs/heads/main refs/heads/main.lock refs/heads/rel refs/heads/rel.lock refs/pull worktrees/sib)" \
-        "$(jq -r '.sandbox.filesystem.denyWrite[]' "$(RUN)/settings.json")" "every ref of the base but cs/feat is denied" || return 1
+            refs/heads/main refs/heads/main.lock refs/heads/rel refs/heads/rel.lock worktrees/sib)" \
+        "$(_literal_denies)" "every ref of the base but cs/feat is denied" || return 1
 }
 
 # The run's branch is the one its first start recorded in run/branch, the
@@ -1204,7 +1266,7 @@ test_launch_ref_denies_follow_the_branch_the_first_start_recorded() {
     common=$(cd -P "$base/.git" && pwd -P)
     assert_eq "$(_denies_under "$common" logs/refs/heads/main logs/refs/heads/topic \
             refs/heads/main refs/heads/main.lock refs/heads/topic refs/heads/topic.lock)" \
-        "$(jq -r '.sandbox.filesystem.denyWrite[]' "$(RUN)/settings.json")" "topic is denied and cs/feat stays writable" || return 1
+        "$(_literal_denies)" "topic is denied and cs/feat stays writable" || return 1
 }
 
 # The first start records, beside run/branch and where the run's shell
@@ -1352,11 +1414,13 @@ test_launch_stops_when_it_cannot_read_the_base_refs() {
 # Claude Code's Linux sandbox blocks a deny path that does not exist by
 # mounting a placeholder there (2.1.337 bundle), which could leave an empty
 # lock or ref file in the base that git trips on. So away from macOS a start
-# lists only the paths that exist: a branch packed-refs alone holds, the
-# locks, shallow and a namespace no ref has made stay writable there. A submodule's git
-# folder under modules/ is one holding a HEAD file, or a link named HEAD, and
-# an objects folder, whatever the submodule's name, objects included; another
-# worktree's folder is listed when it exists at the start.
+# lists only the paths that exist, each by name, as Claude Code skips a glob
+# there: every top-level name but objects, refs, logs, worktrees and
+# packed-refs.lock, the base's submodules' folder modules/ whole, logs/HEAD,
+# each namespace but heads, each branch but the run's that has a file, its
+# reflog, objects/info and another worktree's folder. A branch packed-refs
+# alone holds, the locks, shallow and a namespace no ref has made stay
+# writable there.
 test_launch_denies_only_existing_ref_paths_away_from_macos() {
     local out base common PATH="$PATH"
     _deploy_rail_files
@@ -1369,41 +1433,22 @@ test_launch_denies_only_existing_ref_paths_away_from_macos() {
     git -C "$base" commit -q --allow-empty -m "main moves on"
     common=$(cd -P "$base/.git" && pwd -P)
     printf 'git bisect start\n' > "$common/BISECT_LOG"
-    mkdir -p "$common/modules/sub/hooks" "$common/modules/sub/objects" "$common/modules/sub/modules/nested/hooks" \
-        "$common/modules/sub/modules/nested/objects" "$common/rr-cache"
-    printf '[core]\n' > "$common/modules/sub/config"
-    printf '[core]\n' > "$common/modules/sub/modules/nested/config"
-    printf 'ref: refs/heads/main\n' | tee "$common/modules/sub/HEAD" > "$common/modules/sub/modules/nested/HEAD"
-    mkdir -p "$common/modules/objects/objects" "$common/modules/objects/hooks"
-    printf '[core]\n' > "$common/modules/objects/config"
-    printf 'ref: refs/heads/main\n' > "$common/modules/objects/HEAD"
-    mkdir -p "$common/modules/sub/refs/heads" "$common/modules/sub/info" "$common/modules/sub/objects/info" "$common/modules/lnk/objects"
-    : > "$common/modules/sub/index"
-    : > "$common/modules/sub/packed-refs"
-    : > "$common/modules/sub/objects/info/alternates"
-    : > "$common/modules/sub/config.worktree"
-    printf '[core]\n' > "$common/modules/lnk/config"
-    ln -s ../sub/HEAD "$common/modules/lnk/HEAD"
+    mkdir -p "$common/modules/sub/objects" "$common/rr-cache"
+    printf 'ref: refs/heads/main\n' > "$common/modules/sub/HEAD"
     printf '[core]\n' > "$common/config.worktree"
     git -C "$base" worktree add -q --detach "$TEST_TMPDIR/sib" || { echo "  fixture: no sibling worktree"; return 1; }
     printf 'a merge\n' > "$common/MERGE_MSG"
     _stage_os Linux
     "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 || { echo "  the reopen failed"; return 1; }
-    assert_eq "$(_under "$common" BISECT_LOG COMMIT_EDITMSG HEAD MERGE_MSG config config.worktree hooks index info logs/HEAD logs/refs/heads/main logs/refs/heads/rel \
-            modules/lnk/HEAD modules/lnk/config modules/objects/HEAD modules/objects/config modules/objects/hooks \
-            modules/sub/HEAD modules/sub/config modules/sub/config.worktree modules/sub/hooks modules/sub/index modules/sub/info \
-            modules/sub/modules/nested/HEAD modules/sub/modules/nested/config modules/sub/modules/nested/hooks \
-            modules/sub/objects/info/alternates modules/sub/packed-refs modules/sub/refs packed-refs refs/heads/main refs/tags rr-cache worktrees/sib | LC_ALL=C sort)" \
+    assert_eq "$(_under "$common" BISECT_LOG COMMIT_EDITMSG HEAD MERGE_MSG config config.worktree description hooks index info \
+            logs/HEAD logs/refs/heads/main logs/refs/heads/rel modules objects/info packed-refs refs/heads/main refs/tags rr-cache worktrees/sib | LC_ALL=C sort)" \
         "$(jq -r '.sandbox.filesystem.denyWrite[]' "$(RUN)/settings.json")" "only the paths that exist are denied" || return 1
-    rm -rf "$common/modules/objects" "$common/modules/sub" "$common/modules/lnk"
-    "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 || { echo "  the second reopen failed"; return 1; }
-    assert_eq "$(_under "$common" BISECT_LOG COMMIT_EDITMSG HEAD MERGE_MSG config config.worktree hooks index info logs/HEAD logs/refs/heads/main logs/refs/heads/rel packed-refs refs/heads/main refs/tags rr-cache worktrees/sib)" \
-        "$(jq -r '.sandbox.filesystem.denyWrite[]' "$(RUN)/settings.json")" "a modules folder holding no git folder adds nothing" || return 1
 }
 
 # A shallow base keeps shallow and its lock writable: gc, prune, repack and a
-# deepening fetch in its worktree rewrite them. A base that is not shallow at
-# the start has both denied on macOS (_fixed_denies), where a shallow file
+# deepening fetch in its worktree rewrite them; Seatbelt takes a write to
+# each, and still refuses another name starting with shallow. A base that is
+# not shallow at the start has both denied on macOS, where a shallow file
 # written there would cut the base's history short.
 test_launch_leaves_shallow_writable_in_a_shallow_base() {
     local out base common PATH="$PATH"
@@ -1416,8 +1461,17 @@ test_launch_leaves_shallow_writable_in_a_shallow_base() {
     git -C "$base" rev-parse HEAD > "$common/shallow"
     [ "$(git -C "$base" rev-parse --is-shallow-repository)" = true ] || { echo "  fixture: the base is not shallow"; return 1; }
     "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 || { echo "  the reopen failed"; return 1; }
-    assert_eq "0" "$(jq -r '.sandbox.filesystem.denyWrite[]' "$(RUN)/settings.json" | grep -c '/shallow')" "neither shallow nor its lock is denied" || return 1
-    assert_eq "1" "$(jq -r '.sandbox.filesystem.denyWrite[]' "$(RUN)/settings.json" | grep -cx "$common/config.worktree")" "fixture: the list is the start's" || return 1
+    assert_eq "0" "$(jq -r '.sandbox.filesystem.denyWrite[]' "$(RUN)/settings.json" | grep -cx -e "$common/shallow" -e "$common/shallow.lock")" "neither shallow nor its lock is denied by name" || return 1
+    assert_eq "1" "$(jq -r '.sandbox.filesystem.denyWrite[]' "$(RUN)/settings.json" | grep -cx "$common/objects/info")" "fixture: the list is the start's" || return 1
+    [ "$(/usr/bin/uname -s)" = Darwin ] && [ -x /usr/bin/sandbox-exec ] || return 0
+    _seatbelt_profile "$TEST_TMPDIR/profile.sb"
+    for path in shallow shallow.lock; do
+        sandbox-exec -f "$TEST_TMPDIR/profile.sb" /bin/sh -c 'printf x >> "$1"' sh "$common/$path" 2> /dev/null \
+            || { echo "  FAIL: Seatbelt refuses $path in a shallow base"; return 1; }
+    done
+    sandbox-exec -f "$TEST_TMPDIR/profile.sb" /bin/sh -c 'printf x > "$1"' sh "$common/shallowx" 2> /dev/null \
+        && { echo "  FAIL: Seatbelt takes shallowx, which the globs deny"; return 1; }
+    return 0
 }
 
 # A deny entry cs would list by name that holds [, ], * or ? stops the open,
@@ -1431,15 +1485,14 @@ test_launch_stops_on_a_deny_entry_holding_glob_characters() {
     out=$(_start_run) || { echo "  $out"; return 1; }
     base="$CS_SESSIONS_ROOT/base"
     common=$(cd -P "$base/.git" && pwd -P)
-    mkdir -p "$common/modules/gl[o]b/objects"
-    printf 'ref: refs/heads/main\n' > "$common/modules/gl[o]b/HEAD"
     awk -v sha="$(git -C "$base" rev-parse HEAD)" 'BEGIN { for (i = 0; i < 3000; i++) printf "create refs/heads/many-%04d %s\n", i, sha }' \
         | git -C "$base" update-ref --stdin || { echo "  fixture: no branches"; return 1; }
+    git -C "$base" branch 'zz]' || { echo "  fixture: no branch zz]"; return 1; }
     _stage_os Linux
-    err=$("$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on over a submodule folder holding glob characters"; return 1; }
-    assert_eq "Error: base@feat: the unattended run is running, and the run's deny list for the repository $(WT) belongs to would name $common/modules/gl[o]b/HEAD, a path holding [, ], * or ?, which Claude Code reads in a sandbox path as a pattern, so cs cannot keep the run's shell off every ref but cs/feat. Rename or remove it, then reopen." \
-        "$(printf '%s\n' "$err" | tail -1)" "the open names the submodule's folder" || return 1
-    rm -rf "$common/modules"
+    err=$("$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on over a branch holding a glob character"; return 1; }
+    assert_eq "Error: base@feat: the unattended run is running, and the run's deny list for the repository $(WT) belongs to would name $common/logs/refs/heads/zz], a path holding [, ], * or ?, which Claude Code reads in a sandbox path as a pattern, so cs cannot keep the run's shell off every ref but cs/feat. Rename or remove it, then reopen." \
+        "$(printf '%s\n' "$err" | tail -1)" "the open names the branch's reflog" || return 1
+    git -C "$base" branch -D 'zz]' > /dev/null || { echo "  fixture: zz] stays"; return 1; }
     git -C "$base" worktree add -q --detach "$TEST_TMPDIR/w[1]" || { echo "  fixture: no sibling worktree"; return 1; }
     sib=$(cd -P "$(git -C "$TEST_TMPDIR/w[1]" rev-parse --absolute-git-dir)" && pwd -P)
     case "${sib##*/}" in *']'*) ;; *) echo "  fixture: git named the worktree's folder ${sib##*/}"; return 1 ;; esac
@@ -1447,28 +1500,6 @@ test_launch_stops_on_a_deny_entry_holding_glob_characters() {
     err=$("$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on over a worktree folder holding glob characters"; return 1; }
     assert_eq "Error: base@feat: the unattended run is running, and the run's deny list for the repository $(WT) belongs to would name $sib, a path holding [, ], * or ?, which Claude Code reads in a sandbox path as a pattern, so cs cannot keep the run's shell off every ref but cs/feat. Rename or remove it, then reopen." \
         "$(printf '%s\n' "$err" | tail -1)" "the open names the worktree's folder" || return 1
-    assert_eq "1" "$(wc -l < "$TEST_TMPDIR/claude-args" | tr -d ' ')" "claude started only the first time" || return 1
-}
-
-# Away from macOS a start that cannot search the base's modules/ for
-# submodule git folders stops the open: it could not list their config and
-# hooks.
-test_launch_stops_when_it_cannot_search_the_base_modules() {
-    local out err base common PATH="$PATH"
-    _deploy_rail_files
-    _claude_records_its_args
-    out=$(_start_run) || { echo "  $out"; return 1; }
-    base="$CS_SESSIONS_ROOT/base"
-    common=$(cd -P "$base/.git" && pwd -P)
-    mkdir -p "$common/modules/sub/objects"
-    printf 'ref: refs/heads/main\n' > "$common/modules/sub/HEAD"
-    mkdir -p "$TEST_TMPDIR/nofind"
-    printf '#!/bin/sh\necho "find: modules: Permission denied" >&2\nexit 1\n' > "$TEST_TMPDIR/nofind/find"
-    chmod +x "$TEST_TMPDIR/nofind/find"
-    _stage_os Linux
-    err=$(PATH="$TEST_TMPDIR/nofind:$PATH" "$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on without searching modules/"; return 1; }
-    assert_eq "Error: base@feat: the unattended run is running, and cs could not read the refs of the repository $(WT) belongs to, so it cannot keep the run's shell off every ref but cs/feat. Fix the repository, then reopen." \
-        "$(printf '%s\n' "$err" | tail -1)" "the open stops" || return 1
     assert_eq "1" "$(wc -l < "$TEST_TMPDIR/claude-args" | tr -d ' ')" "claude started only the first time" || return 1
 }
 
@@ -1515,18 +1546,116 @@ test_launch_stops_when_it_cannot_sort_the_deny_list() {
     assert_eq "1" "$(wc -l < "$TEST_TMPDIR/claude-args" | tr -d ' ')" "claude started only the first time" || return 1
 }
 
-# The deny list holds under Seatbelt as Claude Code writes it there (2.1.337
-# bundle: an entry holding * ? [ or ] is a glob, made a regex anchored at both
-# ends, **/ as (.*/)?, * as [^/]*, ? as [^/], a [..] set as written with . ^ $ + { } ( ) | and
-# \ escaped, the rest escaped, and (/.*)? after it; any other entry is a
-# subpath). Under sandbox-exec a write is refused at each name the list means
-# to deny, among them namespaces no ref has made yet, which Seatbelt matches
-# without regard to case, the base's top-level state, shallow in a base that
-# is not shallow, the state of the base checkout's submodules and the folder
-# of a worktree that existed at the start; the run's own branch, a branch no
-# ref has made yet, the run's worktree folder under worktrees/ and its
-# submodules there, a worktree folder made after the start, the object store
-# and packed-refs.lock take one. macOS only.
+# Each entry of the base's git folder the spec's table lists (from
+# gitrepository-layout(5), the git binary's file names and git init's
+# templates) holds under Seatbelt as the table says, with the deny list a
+# start writes: denied refused, needed written, under the common folder by
+# the row's verdict, under a base submodule's git folder, a nested one and
+# another worktree's folder denied, under the run's own folder written. A
+# row whose verdict is neither denied nor needed fails. macOS only.
+test_launch_git_folder_entries_hold_as_the_spec_lists_under_seatbelt() {
+    local out base common run rows verdict path scope expect target got bad="" profile PATH="$PATH"
+    if [ "$(/usr/bin/uname -s)" != Darwin ] || [ ! -x /usr/bin/sandbox-exec ]; then
+        SKIP_REASON="sandbox-exec, which enforces the deny list's Seatbelt rules, is macOS's"
+        echo "    SKIP: $SKIP_REASON"
+        return 77
+    fi
+    _stage_os Darwin
+    _deploy_rail_files
+    _claude_records_its_args
+    out=$(_start_run) || { echo "  $out"; return 1; }
+    base="$CS_SESSIONS_ROOT/base"
+    git -C "$base" branch -m main
+    git -C "$base" worktree add -q --detach "$TEST_TMPDIR/sib" || { echo "  fixture: no sibling worktree"; return 1; }
+    "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 || { echo "  the reopen failed"; return 1; }
+    common=$(cd -P "$base/.git" && pwd -P)
+    run=$(cd -P "$(git -C "$(WT)" rev-parse --absolute-git-dir)" && pwd -P)
+    run=${run##*/}
+    rows=$(_git_layout_rows cs/feat fresh main "$run" later sib sub)
+    [ "$(printf '%s\n' "$rows" | wc -l)" -gt 100 ] || { echo "  fixture: the spec's table has $(printf '%s\n' "$rows" | wc -l) rows"; return 1; }
+    profile="$TEST_TMPDIR/profile.sb"
+    _seatbelt_profile "$profile"
+    while IFS=$'\t' read -r verdict path; do
+        for scope in "" modules/sub/ modules/sub/modules/nested/ worktrees/sib/ "worktrees/$run/"; do
+            expect=$(_git_layout_verdict "$verdict" "$scope" "$run")
+            target="$common/$scope$path"
+            case "$path" in */) target="${target}probe" ;; esac
+            mkdir -p "$(dirname "$target")"
+            got=denied
+            ! sandbox-exec -f "$profile" /bin/sh -c 'printf x > "$1"' sh "$target" 2> /dev/null || got=needed
+            [ "$got" = "$expect" ] || bad="$bad$scope$path: '$expect' in the table, $got under the profile
+"
+        done
+    done <<EOF
+$rows
+EOF
+    assert_eq "" "$bad" "every entry holds as the table says" || return 1
+}
+
+# Away from macOS a start denies each entry of the base's git folder the
+# spec's table denies once it exists, under the common folder, a base
+# submodule's git folder, a nested one and another worktree's folder, and
+# none the table needs: Claude Code's Linux sandbox blocks a missing path by
+# mounting a placeholder there, so the fixture makes each denied entry
+# first. shallow is left out: a shallow file makes the base shallow, where
+# it stays writable (test_launch_leaves_shallow_writable_in_a_shallow_base).
+test_launch_git_folder_entries_are_denied_as_the_spec_lists_away_from_macos() {
+    local out base common run rows verdict path scope expect target bad PATH="$PATH"
+    _deploy_rail_files
+    _claude_records_its_args
+    out=$(_start_run) || { echo "  $out"; return 1; }
+    base="$CS_SESSIONS_ROOT/base"
+    git -C "$base" branch -m main
+    git -C "$base" worktree add -q --detach "$TEST_TMPDIR/sib" || { echo "  fixture: no sibling worktree"; return 1; }
+    common=$(cd -P "$base/.git" && pwd -P)
+    run=$(cd -P "$(git -C "$(WT)" rev-parse --absolute-git-dir)" && pwd -P)
+    run=${run##*/}
+    rows=$(_git_layout_rows cs/feat fresh main "$run" later sib sub)
+    [ "$(printf '%s\n' "$rows" | wc -l)" -gt 100 ] || { echo "  fixture: the spec's table has $(printf '%s\n' "$rows" | wc -l) rows"; return 1; }
+    while IFS=$'\t' read -r verdict path; do
+        for scope in "" modules/sub/ modules/sub/modules/nested/ worktrees/sib/; do
+            [ "$(_git_layout_verdict "$verdict" "$scope" "$run")" = denied ] && [ "$scope$path" != shallow ] || continue
+            target="$common/$scope$path"
+            case "$path" in */) target="${target}probe" ;; esac
+            mkdir -p "$(dirname "$target")"
+            [ -e "$target" ] || : > "$target"
+        done
+    done <<EOF
+$rows
+EOF
+    printf '.\n' > "$common/commondir"
+    _stage_os Linux
+    "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 || { echo "  the reopen failed"; return 1; }
+    jq -r '.sandbox.filesystem.denyWrite[]' "$(RUN)/settings.json" > "$TEST_TMPDIR/denies"
+    bad=$(while IFS=$'\t' read -r verdict path; do
+            for scope in "" modules/sub/ modules/sub/modules/nested/ worktrees/sib/ "worktrees/$run/"; do
+                expect=$(_git_layout_verdict "$verdict" "$scope" "$run")
+                [ "$scope$path" != shallow ] || continue
+                target="$common/$scope$path"
+                case "$path" in */) target="${target}probe" ;; esac
+                printf '%s\t%s\t%s\n' "$expect" "$target" "$scope$path"
+            done
+        done <<EOF | awk -F'\t' 'NR == FNR { denied[$0] = 1; next }
+            { got = "needed"; p = $2
+              while (p != "") { if (p in denied) { got = "denied"; break } if (p !~ /\//) break; sub(/\/[^\/]*$/, "", p) }
+              if (got != $1) print $3 ": \047" $1 "\047 in the table, " got " in the list" }' "$TEST_TMPDIR/denies" -
+$rows
+EOF
+)
+    assert_eq "" "$bad" "every entry the table denies is listed and none it needs" || return 1
+}
+
+# The deny list holds under Seatbelt as Claude Code writes it there
+# (_seatbelt_profile). Under sandbox-exec a write is refused at each name the
+# list means to deny, among them namespaces no ref has made yet, which
+# Seatbelt matches without regard to case, the base's top-level state, a
+# top-level name that only starts like a kept one (objects2, ref, .hidden),
+# shallow in a base that is not shallow, the state and object store of the
+# base checkout's submodules, the commit-graph and the folder of a worktree
+# that existed at the start; the run's own branch, a branch no ref has made
+# yet, the run's worktree folder under worktrees/ and its submodules there,
+# a worktree folder made after the start, packed-refs.lock and Objects/,
+# which a disk that ignores case reads as objects/, take one. macOS only.
 test_launch_ref_denies_hold_under_seatbelt() {
     local out base common own profile path got="" PATH="$PATH"
     if [ "$(/usr/bin/uname -s)" != Darwin ] || [ ! -x /usr/bin/sandbox-exec ]; then
@@ -1548,25 +1677,7 @@ test_launch_ref_denies_hold_under_seatbelt() {
     own=${own#"$common"/}
     case "$own" in worktrees/?*) ;; *) echo "  fixture: the run's worktree folder is $own"; return 1 ;; esac
     profile="$TEST_TMPDIR/profile.sb"
-    { printf '(version 1)\n(allow default)\n(deny file-write*\n'
-      jq -r '.sandbox.filesystem.denyWrite[]' "$(RUN)/settings.json" | perl -ne '
-        chomp;
-        my $s = $_;
-        if ($s !~ /[*?\[\]]/) { $s =~ s/(["\\])/\\$1/g; print "  (subpath \"$s\")\n"; next }
-        my $r = "";
-        while (length $s) {
-            if ($s =~ s{^\*\*+/}{}) { $r .= "(.*/)?" }
-            elsif ($s =~ s{^\*\*+}{}) { $r .= ".*" }
-            elsif ($s =~ s{^\*}{}) { $r .= "[^/]*" }
-            elsif ($s =~ s{^\?}{}) { $r .= "[^/]" }
-            elsif ($s =~ s{^\[([^\]]*)\]}{}) { (my $m = $1) =~ s/([.^+{}()|\$\\])/\\$1/g; $r .= "[$m]" }
-            elsif ($s =~ s{^/}{}) { $r .= "/" }
-            else { $s =~ s{^([^*?\[/]+)}{}; (my $t = $1) =~ s/([.*+?^{}()|\$\[\]\\])/\\$1/g; $r .= $t }
-        }
-        $r = "^$r(/.*)?\$";
-        $r =~ s/(["\\])/\\$1/g;
-        print "  (regex \"$r\")\n"'
-      printf ')\n'; } > "$profile"
+    _seatbelt_profile "$profile"
     for path in refs/foo/x refs/Foo/x refs/h/x refs/H/x refs/heads2/x refs/HEADS2/x refs/hello/x refs/~x logs/refs/foo/x \
         refs/heads/main refs/heads/rel refs/tags/v9 HEAD packed-refs ORIG_HEAD FOO_HEAD MERGE_MSG BISECT_LOG NOTES_MERGE_REF \
         info/grafts objects/info/alternates config config.worktree hooks/pre-commit shallow shallow.lock \
@@ -1576,7 +1687,8 @@ test_launch_ref_denies_hold_under_seatbelt() {
         rr-cache/x worktrees/sib/HEAD worktrees/sib/commondir modules/sub/objects/x \
         refs/heads/cs/feat logs/refs/heads/cs/feat refs/heads/fresh "$own/MERGE_HEAD" "$own/index" \
         "$own/modules/sub/HEAD" "$own/modules/sub/index" "$own/modules/sub/config" "$own/modules/sub/refs/heads/main" \
-        worktrees/later/HEAD objects/info/commit-graph packed-refs.lock; do
+        worktrees/later/HEAD objects/info/commit-graph packed-refs.lock \
+        Objects/x objects2 ref refsx logsx logs/x worktreesx packed-refs.lockx .hidden; do
         mkdir -p "$(dirname "$common/$path")"
         if sandbox-exec -f "$profile" /bin/sh -c 'printf x > "$1"' sh "$common/$path" 2> /dev/null; then
             got="$got$path written
@@ -1627,7 +1739,7 @@ modules/sub/modules/nested/HEAD refused
 rr-cache/x refused
 worktrees/sib/HEAD refused
 worktrees/sib/commondir refused
-modules/sub/objects/x written
+modules/sub/objects/x refused
 refs/heads/cs/feat written
 logs/refs/heads/cs/feat written
 refs/heads/fresh written
@@ -1638,8 +1750,17 @@ $own/modules/sub/index written
 $own/modules/sub/config written
 $own/modules/sub/refs/heads/main written
 worktrees/later/HEAD written
-objects/info/commit-graph written
+objects/info/commit-graph refused
 packed-refs.lock written
+Objects/x written
+objects2 refused
+ref refused
+refsx refused
+logsx refused
+logs/x refused
+worktreesx refused
+packed-refs.lockx refused
+.hidden refused
 " "$got" "Seatbelt refuses each name the list denies and takes the rest" || return 1
 }
 
@@ -3911,10 +4032,11 @@ run_test test_launch_stops_when_it_cannot_read_the_base_refs
 run_test test_launch_denies_only_existing_ref_paths_away_from_macos
 run_test test_launch_leaves_shallow_writable_in_a_shallow_base
 run_test test_launch_stops_on_a_deny_entry_holding_glob_characters
-run_test test_launch_stops_when_it_cannot_search_the_base_modules
 run_test test_launch_writes_a_deny_list_past_the_argument_limit
 run_test test_launch_stops_when_it_cannot_sort_the_deny_list
 run_test test_launch_ref_denies_hold_under_seatbelt
+run_test test_launch_git_folder_entries_hold_as_the_spec_lists_under_seatbelt
+run_test test_launch_git_folder_entries_are_denied_as_the_spec_lists_away_from_macos
 run_test test_launch_compares_joined_hosts_as_claude_code_does
 run_test test_launch_refuses_settings_that_turn_bypass_off
 run_test test_launch_refuses_project_settings_that_turn_bypass_off
