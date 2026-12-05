@@ -2106,6 +2106,39 @@ mod tests {
         wt
     }
 
+    // The picker keeps none of an unattended run's files, so it refuses a
+    // feature whose run folder exists, whatever the grants, and names the two
+    // deletes that keep them. A feature whose base is gone goes as a plain
+    // directory, as `cs -rm` removes it.
+    #[test]
+    fn remove_session_path_refuses_a_feature_that_holds_an_unattended_runs_files() {
+        let root = std::env::temp_dir().join(format!("cs-refuse-run-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let wt = worktree_beside_base(&root);
+        fs::create_dir_all(wt.join(".cs/local/unattended/notes")).unwrap();
+        fs::write(wt.join(".cs/local/unattended/notes/report.md"), "# Report\n").unwrap();
+        let run = root.join(".unattended/proj@task");
+        fs::create_dir_all(&run).unwrap();
+        fs::write(run.join("facts.md"), "facts\n").unwrap();
+        let every = RemoveGrants { past_live_lock: true, unowned_files: true };
+
+        let refused = remove_session_path(&root, "proj@task", &wt, every).map_err(|e| e.to_string());
+
+        assert_eq!(
+            refused,
+            Err("proj@task holds an unattended run's files, which the picker does not keep; delete it with /finish task or cs -rm proj@task, which keep them in proj".to_string())
+        );
+        assert_eq!(fs::read_to_string(wt.join(".cs/local/unattended/notes/report.md")).unwrap(), "# Report\n");
+        assert_eq!(fs::read_to_string(run.join("facts.md")).unwrap(), "facts\n");
+        let list = std::process::Command::new("git").arg("-C").arg(root.join("proj")).args(["worktree", "list", "--porcelain"]).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&list.stdout).lines().filter(|l| l.starts_with("worktree ")).count(), 2, "the worktree stays registered");
+
+        fs::remove_dir_all(root.join("proj")).unwrap();
+        assert_eq!(remove_session_path(&root, "proj@task", &wt, every).map_err(|e| e.to_string()), Ok(()));
+        assert!(!wt.exists(), "a feature whose base is gone is removed");
+        let _ = fs::remove_dir_all(&root);
+    }
+
     // cs writes the root CLAUDE.local.md with its protocol sentinel; one
     // without it is the user's own, which retire refuses over and `cs -rm`
     // lists.

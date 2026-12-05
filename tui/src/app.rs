@@ -5953,6 +5953,58 @@ mod tests {
         std::fs::remove_dir_all(root.parent().unwrap()).ok();
     }
 
+    /// The picker keeps none of an unattended run's files: deleting a feature
+    /// whose run folder exists, alone or in a batch, deletes nothing and says
+    /// which deletes keep them.
+    #[test]
+    fn delete_of_a_feature_that_holds_an_unattended_runs_files_is_refused() {
+        use crate::session::test_root;
+        let git = |dir: &std::path::Path, args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .arg("-C")
+                .arg(dir)
+                .args(["-c", "user.email=t@example.com", "-c", "user.name=t"])
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        };
+        let reason = "proj@task holds an unattended run's files, which the picker does not keep; delete it with /finish task or cs -rm proj@task, which keep them in proj";
+        for batch in [false, true] {
+            let top = std::env::temp_dir().join(format!("cs-test-del-run-{batch}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&top);
+            let root = top.join("sessions");
+            let base = root.join("proj");
+            std::fs::create_dir_all(base.join(".cs/local")).unwrap();
+            std::fs::write(base.join(".gitignore"), ".cs/local/\n").unwrap();
+            git(&base, &["init", "-q"]);
+            git(&base, &["add", ".gitignore"]);
+            git(&base, &["commit", "-qm", "seed"]);
+            let wt = root.join("proj@task");
+            git(&base, &["worktree", "add", "-q", wt.to_str().unwrap(), "-b", "cs/task"]);
+            std::fs::create_dir_all(wt.join(".cs/local/unattended/notes")).unwrap();
+            std::fs::write(wt.join(".cs/local/unattended/notes/report.md"), "# Report\n").unwrap();
+            let run = root.join(".unattended/proj@task");
+            std::fs::create_dir_all(&run).unwrap();
+            std::fs::write(run.join("facts.md"), "facts\n").unwrap();
+            let _guard = test_root::scoped(root.clone());
+            let mut app = app_on(&root, "proj@task");
+
+            if batch {
+                app.execute_batch_delete(&["proj@task".to_string()], session::RemoveGrants::default());
+            } else {
+                app.execute_delete("proj@task", session::RemoveGrants::default());
+            }
+
+            let status = app.status_message.as_ref().map(|m| m.text.clone()).unwrap_or_default();
+            let expected = if batch { format!("Deleted 0, 1 failed — {reason}") } else { format!("Delete failed: {reason}") };
+            assert_eq!(status, expected, "batch: {batch}");
+            assert_eq!(std::fs::read_to_string(wt.join(".cs/local/unattended/notes/report.md")).unwrap(), "# Report\n", "batch: {batch}");
+            assert_eq!(std::fs::read_to_string(run.join("facts.md")).unwrap(), "facts\n", "batch: {batch}");
+            let _ = std::fs::remove_dir_all(&top);
+        }
+    }
+
     /// A base@task row uses its base's secrets: deleting it leaves the base's
     /// age state, and a feature name never reaches an age state path.
     #[test]
