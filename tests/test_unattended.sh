@@ -124,6 +124,37 @@ _deploy_rail_files() {
     printf 'the policy\n' > "$CS_HOOKS_DIR/unattended-policy.md"
 }
 
+# Each <path> under <dir>, one per line.
+_under() {  # dir, paths...
+    local dir="$1" path
+    shift
+    for path in "$@"; do printf '%s/%s\n' "$dir" "$path"; done
+}
+
+# Answer uname -s with <os> for the rest of the calling test, which declares
+# PATH local first: cs denies a missing ref path on macOS alone, so a test of
+# its deny list sets the platform it asserts, whatever machine runs it.
+_stage_os() {  # os
+    mkdir -p "$TEST_TMPDIR/os"
+    printf '#!/bin/sh\nif [ "$1" = -s ]; then echo %s; exit 0; fi\nexec /usr/bin/uname "$@"\n' "$1" > "$TEST_TMPDIR/os/uname"
+    chmod +x "$TEST_TMPDIR/os/uname"
+    PATH="$TEST_TMPDIR/os:$PATH"
+    export PATH
+}
+
+# The paths of the base repository's .git that every start denies on macOS,
+# whatever refs the base holds: the base checkout's HEAD, index, reflog and
+# merge, cherry-pick, revert, rebase and fetch state, packed-refs, and every
+# ref namespace but refs/heads.
+_fixed_denies() {
+    printf '%s\n' AUTO_MERGE AUTO_MERGE.lock CHERRY_PICK_HEAD CHERRY_PICK_HEAD.lock FETCH_HEAD FETCH_HEAD.lock \
+        HEAD HEAD.lock MERGE_HEAD MERGE_HEAD.lock ORIG_HEAD ORIG_HEAD.lock REVERT_HEAD REVERT_HEAD.lock \
+        index index.lock logs/HEAD packed-refs rebase-apply rebase-merge sequencer \
+        refs/bisect logs/refs/bisect refs/notes logs/refs/notes refs/remotes logs/refs/remotes \
+        refs/replace logs/refs/replace refs/rewritten logs/refs/rewritten refs/stash refs/stash.lock logs/refs/stash \
+        refs/tags logs/refs/tags refs/worktree logs/refs/worktree
+}
+
 # A claude that records each start, one line per start: the block cap it was
 # given, then its arguments, each in brackets so word boundaries show.
 _claude_records_its_args() {
@@ -688,7 +719,8 @@ test_launch_queues_the_goal_then_each_base_task() {
 # (enableWeakerNetworkIsolation): a true in the user's settings is then
 # never read (bundle read).
 test_shipped_settings_hold_the_guard_and_the_sandbox() {
-    local out run wt guard expected common trunk denies
+    local out run wt guard expected common trunk denies PATH="$PATH"
+    _stage_os Darwin
     _deploy_rail_files
     _claude_records_its_args
     out=$(_start_run) || { echo "  $out"; return 1; }
@@ -696,10 +728,8 @@ test_shipped_settings_hold_the_guard_and_the_sandbox() {
     assert_eq '["wh *"]' "$(jq -c .sandbox.excludedCommands "$run/settings.json")" "wh * is the one excluded command" || return 1
     common=$(cd -P "$CS_SESSIONS_ROOT/base/.git" && pwd -P)
     trunk=$(git -C "$CS_SESSIONS_ROOT/base" symbolic-ref --short HEAD)
-    denies=$(printf "$common/%s\n" HEAD HEAD.lock index index.lock logs/HEAD "logs/refs/heads/$trunk" \
-        logs/refs/notes logs/refs/remotes logs/refs/replace logs/refs/stash logs/refs/tags packed-refs \
-        "refs/heads/$trunk" "refs/heads/$trunk.lock" refs/notes refs/remotes refs/replace refs/stash refs/stash.lock refs/tags \
-        | jq -R . | jq -s -c .)
+    denies=$(_under "$common" $(_fixed_denies) "logs/refs/heads/$trunk" "refs/heads/$trunk" "refs/heads/$trunk.lock" \
+        | LC_ALL=C sort | jq -R . | jq -s -c .)
     expected=$(jq -S -n --arg npm "$HOME/.npm" --argjson denies "$denies" '{
         enabled: true, failIfUnavailable: true, allowUnsandboxedCommands: false,
         autoAllowBashIfSandboxed: true, excludedCommands: ["wh *"],
@@ -1103,7 +1133,8 @@ test_launch_denies_the_hosts_claude_settings_join() {
 # A name that is not a ref yet stays writable, as Claude Code makes the
 # branch of a subagent started with isolation "worktree".
 test_launch_denies_the_runs_shell_every_ref_but_its_own() {
-    local out base common
+    local out base common PATH="$PATH"
+    _stage_os Darwin
     _deploy_rail_files
     _claude_records_its_args
     out=$(_start_run) || { echo "  $out"; return 1; }
@@ -1117,24 +1148,24 @@ test_launch_denies_the_runs_shell_every_ref_but_its_own() {
     git -C "$base" pack-refs --all
     "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 || { echo "  the reopen failed"; return 1; }
     common=$(cd -P "$base/.git" && pwd -P)
-    assert_eq "$(printf "$common/%s\n" HEAD HEAD.lock index index.lock logs/HEAD \
-            logs/refs/heads/cs/other logs/refs/heads/feature logs/refs/heads/main logs/refs/heads/rel \
-            logs/refs/notes logs/refs/pull logs/refs/remotes logs/refs/replace logs/refs/stash logs/refs/tags \
-            packed-refs refs/heads/cs/other refs/heads/cs/other.lock refs/heads/feature \
-            refs/heads/main refs/heads/main.lock refs/heads/rel refs/heads/rel.lock \
-            refs/notes refs/pull refs/remotes refs/replace refs/stash refs/stash.lock refs/tags)" \
+    assert_eq "$(_under "$common" $(_fixed_denies) \
+            logs/refs/heads/cs/other logs/refs/heads/feature logs/refs/heads/main logs/refs/heads/rel logs/refs/pull \
+            refs/heads/cs/other refs/heads/cs/other.lock refs/heads/feature \
+            refs/heads/main refs/heads/main.lock refs/heads/rel refs/heads/rel.lock refs/pull | LC_ALL=C sort)" \
         "$(jq -r '.sandbox.filesystem.denyWrite[]' "$(RUN)/settings.json")" "every ref of the base but cs/feat is denied" || return 1
 }
 
-# The run's branch is task_branch in the session's state when it names one,
-# as cs records it for a feature session whose branch is not cs/<task>: that
-# branch stays writable, and cs/feat, the branch the name would give, is
-# denied with the rest.
-test_launch_ref_denies_follow_the_sessions_task_branch() {
-    local out base common
+# The run's branch is the one its first start recorded in run/branch, the
+# worktree's branch then, in the run folder, which the run's shell cannot
+# write. task_branch in the worktree's state, which it can, names nothing:
+# a run that set it to topic still has topic denied and cs/feat writable.
+test_launch_ref_denies_follow_the_branch_the_first_start_recorded() {
+    local out base common PATH="$PATH"
+    _stage_os Darwin
     _deploy_rail_files
     _claude_records_its_args
     out=$(_start_run) || { echo "  $out"; return 1; }
+    assert_eq "refs/heads/cs/feat" "$(cat "$(RUN)/branch")" "the first start records the worktree's branch" || return 1
     base="$CS_SESSIONS_ROOT/base"
     git -C "$base" branch -m main
     git -C "$base" branch topic
@@ -1142,11 +1173,42 @@ test_launch_ref_denies_follow_the_sessions_task_branch() {
     awk '/^task_branch:/ { print "task_branch: topic"; next } { print }' "$(WT)/.cs/local/state" > "$TEST_TMPDIR/state" && mv "$TEST_TMPDIR/state" "$(WT)/.cs/local/state"
     "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 || { echo "  the reopen failed"; return 1; }
     common=$(cd -P "$base/.git" && pwd -P)
-    assert_eq "$(printf "$common/%s\n" HEAD HEAD.lock index index.lock logs/HEAD logs/refs/heads/cs logs/refs/heads/main \
-            logs/refs/notes logs/refs/remotes logs/refs/replace logs/refs/stash logs/refs/tags \
-            packed-refs refs/heads/cs refs/heads/main refs/heads/main.lock \
-            refs/notes refs/remotes refs/replace refs/stash refs/stash.lock refs/tags)" \
-        "$(jq -r '.sandbox.filesystem.denyWrite[]' "$(RUN)/settings.json")" "topic stays writable and cs/feat is denied" || return 1
+    assert_eq "$(_under "$common" $(_fixed_denies) logs/refs/heads/main logs/refs/heads/topic \
+            refs/heads/main refs/heads/main.lock refs/heads/topic refs/heads/topic.lock | LC_ALL=C sort)" \
+        "$(jq -r '.sandbox.filesystem.denyWrite[]' "$(RUN)/settings.json")" "topic is denied and cs/feat stays writable" || return 1
+}
+
+# A start of a run whose run/branch is gone or empty stops the open, naming
+# the file: cs would not know which branch the run's shell may write.
+test_launch_stops_without_the_runs_branch_record() {
+    local out err
+    _deploy_rail_files
+    _claude_records_its_args
+    out=$(_start_run) || { echo "  $out"; return 1; }
+    rm -f "$(RUN)/branch"
+    err=$("$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on without the branch record"; return 1; }
+    assert_eq "Error: base@feat: the unattended run is running, and $(RUN)/branch, where its first start recorded the run's branch, is missing or empty, so cs cannot tell which branch the run's shell may write. Write the branch's ref there (refs/heads/cs/feat, unless the worktree was made on another branch), then reopen." \
+        "$(printf '%s\n' "$err" | tail -1)" "the open names the file" || return 1
+    assert_eq "1" "$(wc -l < "$TEST_TMPDIR/claude-args" | tr -d ' ')" "claude started only the first time" || return 1
+}
+
+# A base that keeps its refs in reftable has no ref files a deny list could
+# name, so a start stops the open, naming the repository, rather than start
+# the run with a list that protects nothing. git tells the format
+# (rev-parse --show-ref-format).
+test_launch_stops_on_a_reftable_base() {
+    local out err real
+    _deploy_rail_files
+    _claude_records_its_args
+    out=$(_start_run) || { echo "  $out"; return 1; }
+    real=$(command -v git)
+    mkdir -p "$TEST_TMPDIR/reftable"
+    printf '#!/bin/bash\ncase " $* " in *" --show-ref-format "*) echo reftable; exit 0 ;; esac\nexec %q "$@"\n' "$real" > "$TEST_TMPDIR/reftable/git"
+    chmod +x "$TEST_TMPDIR/reftable/git"
+    err=$(PATH="$TEST_TMPDIR/reftable:$PATH" "$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on over a reftable base"; return 1; }
+    assert_eq "Error: base@feat: the unattended run is running, and the repository $(WT) belongs to keeps its refs in reftable, which has no ref files the run's sandbox could deny, so cs cannot keep the run's shell off every ref but cs/feat. Run it from a base whose refs are files, then reopen." \
+        "$(printf '%s\n' "$err" | tail -1)" "the open names the format" || return 1
+    assert_eq "1" "$(wc -l < "$TEST_TMPDIR/claude-args" | tr -d ' ')" "claude started only the first time" || return 1
 }
 
 # A start that cannot list the base's refs stops the open, naming the
@@ -1175,7 +1237,7 @@ test_launch_stops_when_it_cannot_read_the_base_refs() {
 # lists only the paths that exist: a branch packed-refs alone holds, the
 # locks and a namespace no ref has made stay writable there.
 test_launch_denies_only_existing_ref_paths_away_from_macos() {
-    local out base common
+    local out base common PATH="$PATH"
     _deploy_rail_files
     _claude_records_its_args
     out=$(_start_run) || { echo "  $out"; return 1; }
@@ -1184,12 +1246,10 @@ test_launch_denies_only_existing_ref_paths_away_from_macos() {
     git -C "$base" branch rel
     git -C "$base" pack-refs --all
     git -C "$base" commit -q --allow-empty -m "main moves on"
-    mkdir -p "$TEST_TMPDIR/fakebin"
-    printf '#!/bin/bash\nif [ "$1" = -s ]; then echo Linux; exit 0; fi\nexec /usr/bin/uname "$@"\n' > "$TEST_TMPDIR/fakebin/uname"
-    chmod +x "$TEST_TMPDIR/fakebin/uname"
-    PATH="$TEST_TMPDIR/fakebin:$PATH" "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 || { echo "  the reopen failed"; return 1; }
+    _stage_os Linux
+    "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 || { echo "  the reopen failed"; return 1; }
     common=$(cd -P "$base/.git" && pwd -P)
-    assert_eq "$(printf "$common/%s\n" HEAD index logs/HEAD logs/refs/heads/main logs/refs/heads/rel packed-refs refs/heads/main refs/tags)" \
+    assert_eq "$(_under "$common" HEAD index logs/HEAD logs/refs/heads/main logs/refs/heads/rel packed-refs refs/heads/main refs/tags)" \
         "$(jq -r '.sandbox.filesystem.denyWrite[]' "$(RUN)/settings.json")" "only the paths that exist are denied" || return 1
 }
 
@@ -3450,7 +3510,9 @@ run_test test_launch_refuses_user_settings_that_widen_the_sandbox
 run_test test_launch_refuses_settings_that_grant_writes
 run_test test_launch_denies_the_hosts_claude_settings_join
 run_test test_launch_denies_the_runs_shell_every_ref_but_its_own
-run_test test_launch_ref_denies_follow_the_sessions_task_branch
+run_test test_launch_ref_denies_follow_the_branch_the_first_start_recorded
+run_test test_launch_stops_without_the_runs_branch_record
+run_test test_launch_stops_on_a_reftable_base
 run_test test_launch_stops_when_it_cannot_read_the_base_refs
 run_test test_launch_denies_only_existing_ref_paths_away_from_macos
 run_test test_launch_compares_joined_hosts_as_claude_code_does
