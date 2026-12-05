@@ -742,6 +742,8 @@ Add --delete-files to remove $them with --force"
                 # _spawn_discard_seeds deletes with the run folder below.
                 _unattended_keep_run "$session_name" "$wt_base_dir" "$session_dir" \
                     || error "cs could not keep the unattended run's files, so nothing was removed: $_KEEP_ERROR. Fix that, then run cs -rm $session_name again."
+                _unattended_notes_unlock "$session_dir" \
+                    || warn "cs could not unlock what the unattended run left in $session_dir, so git worktree remove may fail"
                 if ! git -C "$wt_base_dir" worktree remove --force "$session_dir"; then
                     # Spare only while a checkout is left for a later cs -rm.
                     ! _worktree_is_checkout "$session_dir" || _retire_settle_kept "$session_dir" "$session_name"

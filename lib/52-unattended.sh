@@ -211,14 +211,14 @@ $2/.cs/local"
 # Copy the file <src> to <dst> through a new file beside <dst>
 # (_unattended_keep_new), renamed over it once whole, so a copy an earlier
 # attempt kept at <dst> stays until this one replaces it, and stays when this
-# one fails. The copy carries no file flag (chflags 0, where the system has
-# chflags): a locked copy could not be renamed into place, and would lock the
-# base's folder against the user and cs -rm. False, with _KEEP_ERROR set and
-# the new file removed, when it fails.
+# one fails. The copy carries no file flag and no ACL (_unattended_keep_unlock):
+# a locked copy could not be renamed into place, and would lock the base's
+# folder against the user and cs -rm. False, with _KEEP_ERROR set and the new
+# file removed, when it fails.
 _unattended_keep_copy() {  # src dst
     local tmp err
     tmp=$(_unattended_keep_new "$2") || { _unattended_keep_failed copy "$1" "$tmp"; return 1; }
-    if err=$({ cp -p "$1" "$tmp" && _unattended_keep_unflag "$tmp" && _unattended_keep_rename "$tmp" "$2"; } 2>&1); then
+    if err=$({ cp -p "$1" "$tmp" && _unattended_keep_unlock "$tmp" && _unattended_keep_rename "$tmp" "$2"; } 2>&1); then
         return 0
     fi
     _unattended_keep_failed copy "$1" "$err"
@@ -248,17 +248,69 @@ _unattended_keep_new() {  # path
     mktemp "${1%/*}/.cs-keep.XXXXXX" 2>&1
 }
 
-# Clear every file flag of <path> where the system has chflags.
-_unattended_keep_unflag() {  # path
-    ! command -v chflags >/dev/null 2>&1 || chflags 0 "$1"
+# Clear every file flag and the ACL of <path>, a file cs made, where find
+# reads them (_unattended_lock_find). A volume without file flags refuses
+# chflags with none set, so a chflags that fails fails this only when one of
+# the locks uchg, uappnd, schg or sappnd stays set.
+_unattended_keep_unlock() {  # path
+    local finder err
+    finder=$(_unattended_lock_find) || return 0
+    if ! err=$(chflags 0 "$1" 2>&1) \
+        && [ -n "$("$finder" "$1" -prune -flags +uchg,uappnd,schg,sappnd -print 2>&1)" ]; then
+        printf '%s\n' "$err" >&2
+        return 1
+    fi
+    [ -z "$("$finder" "$1" -prune -acl -print 2>&1)" ] || /bin/chmod -N "$1"
 }
 
-# Remove the new file <path> a copy or a record failed with, its flags
-# cleared first; when it stays, add so to _KEEP_ERROR, the path as
+# Print the find that reads file flags and ACLs (BSD's -flags and -acl),
+# which may stand behind a GNU find on PATH. False where chflags or such a
+# find is missing, as on Linux, where the immutable attribute needs root and
+# no ACL governs the deletion of a file.
+_unattended_lock_find() {
+    local finder
+    command -v chflags >/dev/null 2>&1 || return 1
+    for finder in find /usr/bin/find; do
+        if "$finder" /dev/null -prune -flags -uchg -acl >/dev/null 2>&1; then
+            printf '%s\n' "$finder"
+            return 0
+        fi
+    done
+    return 1
+}
+
+# Unlock what an unattended run left in notes/ of the worktree <wt_dir>, found
+# as _unattended_keep_run finds it, for git worktree remove, which fails on a
+# locked entry having deleted part of the worktree: clear the user flags uchg
+# and uappnd and any ACL from each entry there that has one, an entry's own
+# and never what a link leads to (chflags -h, chmod -h), then give the owner
+# write access to each folder there that lacks it, which a locked folder
+# refuses until it is unlocked. Run after the keep, which copies the notes as
+# the run left them. Changes nothing when a level of the path is a link, which
+# the keep refused, nor any flag or ACL where find reads none
+# (_unattended_lock_find). False when find, chflags or chmod fails, which
+# says why on stderr.
+_unattended_notes_unlock() {  # wt_dir
+    local files notes p finder
+    files=$(cs_private_dir "$1/.cs") || return 0
+    notes="$files/unattended/notes"
+    for p in "$1/.cs" "$files" "$files/unattended" "$notes"; do
+        [ ! -L "$p" ] || return 0
+    done
+    [ -d "$notes" ] || return 0
+    if finder=$(_unattended_lock_find); then
+        "$finder" "$notes" \( -flags -uchg -o -flags -uappnd \) -exec chflags -h nouchg,nouappnd {} + || return 1
+        "$finder" "$notes" -acl -exec /bin/chmod -h -N {} + || return 1
+    fi
+    find "$notes" -type d ! -perm -200 -exec chmod u+w {} +
+}
+
+# Remove the new file <path> a copy or a record failed with, its flags and
+# ACL cleared first; when it stays, add so to _KEEP_ERROR, the path as
 # _unattended_keep_shown prints it.
 _unattended_keep_drop() {  # path
     local err
-    _unattended_keep_unflag "$1" >/dev/null 2>&1 || true
+    _unattended_keep_unlock "$1" >/dev/null 2>&1 || true
     err=$(rm -f "$1" 2>&1) && return 0
     _KEEP_ERROR="$_KEEP_ERROR; cs could not remove $(_unattended_keep_shown "$1"), the copy it was making: $(_unattended_keep_reason "$err")"
 }

@@ -358,6 +358,12 @@ _worktree_others() {  # wt_dir [--ignored]
     printf '%s\n' "$listing" | _without_cs_bookkeeping "$1"
 }
 
+# The path from <dir> of each entry under it that is not a folder, as
+# ./<path>, each ended by a NUL. Fails when cd or find does.
+_files_in_folder() {  # dir
+    (cd -- "$1" && find . ! -type d -print0)
+}
+
 # The untracked and ignored files inside every initialised submodule of a
 # checkout, at any depth, one per line (_names_as_lines), each path prefixed
 # with <prefix> and its submodule's path. git ls-files never lists the files
@@ -383,7 +389,7 @@ _submodule_others() {  # checkout_dir prefix
         if [ ! -e "$1/$sub/.git" ]; then
             [ -d "$1/$sub" ] && [ ! -L "$1/$sub" ] || continue
             at=$(printf '%s\0' "$sub" | _names_as_lines) || { rm -f "$gitlinks"; return 1; }
-            listing=$( (cd -- "$1/$sub" && _retire_plain_stderr "find said" find . ! -type d -print0) | _names_as_lines) || { rm -f "$gitlinks"; return 1; }
+            listing=$(_retire_plain_stderr "find said" _files_in_folder "$1/$sub" | _names_as_lines) || { rm -f "$gitlinks"; return 1; }
             if [ -n "$listing" ]; then
                 while IFS= read -r line; do
                     printf '%s%s/%s\n' "$2" "$at" "${line#./}"
@@ -1713,6 +1719,8 @@ $(_retire_shown rule "$missing")"
         _cs_unlock "$wt_dir/.cs/session.mutex.lock"
         error "cs could not keep the unattended run's files, so nothing was removed: $_KEEP_ERROR. Fix that, then run /finish $task here again."
     fi
+    _retire_plain_stderr "find said" _unattended_notes_unlock "$wt_dir" \
+        || warn "cs could not unlock what the unattended run left in $wt_dir, so git worktree remove may fail"
     _RETIRE_KEPT_SPARE="$_RETIRE_KEPT"
     trap '_finish_progress_exit "$?"; _retire_drop_copy' EXIT
     aside="$SESSIONS_ROOT/.retire-$wt_name.$$"
