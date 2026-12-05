@@ -224,6 +224,31 @@ test_import_root_copy_checks_the_room_it_leaves() {
     assert_eq "$(cksum < "$base_dir/import/data/big.bin")" "$(cksum < "$wt/import/data/big.bin")" "the copy holds the base's bytes" || return 1
 }
 
+# A root that holds another volume's mount point cannot be cloned whole even
+# where the sessions root's volume clones: the copy goes through the same
+# check of the room it leaves, naming the mount.
+test_import_root_holding_another_volume_is_copied_after_the_room_check() {
+    local base_dir="$CS_SESSIONS_ROOT/vol" wt="$CS_SESSIONS_ROOT/vol@task1" bin output status=0 mp
+    _import_base "vol" ".env" "import/"
+    dd if=/dev/zero of="$base_dir/import/data/big.bin" bs=1024 count=2048 2>/dev/null
+    mp=$(_sessions_mount_point)
+    bin=$(_copy_volume_bin 50000) || { echo "  FAIL: could not stage the copy volume"; return 1; }
+    printf 'stub on %s (apfs, local)\nother on %s (apfs, local)\n' "$mp" "$base_dir/import/data" > "$bin/table"
+    output=$(PATH="$bin:$PATH" "$CS_BIN" "vol@task1" < /dev/null 2>&1) || status=$?
+    assert_eq "1" "$status" "the feature is refused: $output" || return 1
+    assert_eq "Error: Copying the directories .worktreeinclude names (2.0 MB), since a volume is mounted at $base_dir/import/data, inside import/, would leave under 10% of the volume at $mp free (48.8 MB free of 976.6 MB); no feature was created. Free space there, or remove the lines from $base_dir/.worktreeinclude, then create the feature again." \
+        "$output" "the refusal names the mount" || return 1
+    assert_not_exists "$wt" "no worktree is left" || return 1
+    rm -rf "$bin"
+    bin=$(_copy_volume_bin 900000) || { echo "  FAIL: could not stage the copy volume"; return 1; }
+    printf 'stub on %s (apfs, local)\nother on %s (apfs, local)\n' "$mp" "$base_dir/import/data" > "$bin/table"
+    status=0
+    output=$(PATH="$bin:$PATH" "$CS_BIN" "vol@task1" < /dev/null 2>&1) || status=$?
+    assert_eq "0" "$status" "with room enough the feature is created: $output" || return 1
+    assert_eq "Copying 2.0 MB of the directories .worktreeinclude names into the feature, since a volume is mounted at $base_dir/import/data, inside import/" \
+        "$(printf '%s\n' "$output" | grep -F 'Copying ')" "the launch says why it copies" || return 1
+}
+
 # Commits on cs/task1 of <base>, made in a worktree of its own that is gone
 # afterwards: <commands> run in it (as $tmp).
 _branch_with() {  # base_dir commands
@@ -301,8 +326,10 @@ STUB
 # one new. The root's other files go with the worktree unread. A file
 # outside the roots is compared as ever.
 test_import_root_retire_compares_only_what_changed_since_the_clone() {
-    local base_dir="$CS_SESSIONS_ROOT/ret" wt="$CS_SESSIONS_ROOT/ret@task1" sha bin cmpbin output status=0
+    local base_dir="$CS_SESSIONS_ROOT/ret" wt="$CS_SESSIONS_ROOT/ret@task1" sha bin cmpbin output status=0 nested
     _import_base "ret" ".env" "import/"
+    (mkdir -p "$base_dir/import/nested" && cd "$base_dir/import/nested" && git init -q && printf 'n\n' > n.txt) || return 1
+    (mkdir -p "$base_dir/import/still" && cd "$base_dir/import/still" && git init -q && printf 's\n' > s.txt) || return 1
     cs_launch "ret@task1"
     assert_eq "notes" "$(cat "$wt/import/data/b.txt" 2>/dev/null)" "fixture: the create cloned the root" || return 1
     echo "done" > "$wt/result.txt"
@@ -318,14 +345,18 @@ test_import_root_retire_compares_only_what_changed_since_the_clone() {
         return 1
     fi
     printf 'new\n' > "$wt/import/new.txt"
+    printf 'mine\n' > "$wt/import/nested/n.txt"
+    nested=$(find "$wt/import/nested" ! -type d | wc -l)
+    nested=${nested//[[:space:]]/}
     bin=$(fake_trash_bin moves trash)
     cmpbin=$(_logging_cmp_bin) || { echo "  FAIL: could not stage cmp"; return 1; }
     output=$(PATH="$cmpbin:$bin:$PATH" "$CS_BIN" ret -retire-feature task1 "$sha" 2>&1) || status=$?
     assert_eq "0" "$status" "the retire succeeds: $output" || return 1
     assert_eq "$wt/import/bin/tool
 $wt/import/data/b.txt
-$wt/import/new.txt" "$(LC_ALL=C sort "$TEST_TMPDIR/trash.log")" "the trash gets the three root files the feature changed and nothing else" || return 1
-    assert_output_contains "$output" "Moved 3 ignored files to the system trash:" "and the listing counts them" || return 1
+$wt/import/nested
+$wt/import/new.txt" "$(LC_ALL=C sort "$TEST_TMPDIR/trash.log")" "the trash gets the three root files and the nested repository the feature changed, and nothing else" || return 1
+    assert_output_contains "$output" "Moved $((nested + 3)) ignored files to the system trash:" "and the listing counts them: $output" || return 1
     assert_eq ".env
 import/bin/tool
 import/data/b.txt" "$(sed -n "s|^$wt/||p" "$TEST_TMPDIR/cmp.log" | LC_ALL=C sort)" "only the changed root files and the file outside the roots are compared" || return 1
@@ -337,6 +368,7 @@ run_test test_import_root_arrives_whole_and_private
 run_test test_import_root_arrives_whole_with_gnu_cp
 run_test test_import_root_refusals_come_before_the_worktree_exists
 run_test test_import_root_copy_checks_the_room_it_leaves
+run_test test_import_root_holding_another_volume_is_copied_after_the_room_check
 run_test test_import_root_failure_after_the_add_removes_the_feature
 run_test test_import_root_retire_compares_only_what_changed_since_the_clone
 

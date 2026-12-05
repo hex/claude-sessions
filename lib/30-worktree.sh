@@ -1102,7 +1102,7 @@ create_worktree_session() {
             || error "Could not make a file to list the directories that $base_dir/.worktreeinclude names, so no feature was created"
         refusal=$(_worktree_import_roots "$base_dir" "$_CS_IMPORT_ROOTS") || error "$refusal"
         if [ -s "$_CS_IMPORT_ROOTS" ]; then
-            capability=$(_clone_capability "$base_dir" "$SESSIONS_ROOT") \
+            capability=$(_worktree_import_capability "$base_dir" "$_CS_IMPORT_ROOTS" "$SESSIONS_ROOT") \
                 || error "$capability, so no feature was created"
             case "$capability" in
                 clone) ;;
@@ -1241,10 +1241,10 @@ $_CS_WORKTREEINCLUDE_GIT_SAID" >&2
 # whose last command was the function.
 _create_worktree_exit() {
     local status=$?
-    rm -f "${_CS_WORKTREEINCLUDE_LIST:-}" "${_CS_IMPORT_ROOTS:-}"
     if [ "$status" != 0 ] && [ -n "${_CS_WORKTREE_MADE:-}" ]; then
-        _worktree_abandon "$_CS_WORKTREE_BASE" "$_CS_WORKTREE_MADE" "$_CS_WORKTREE_BRANCH" "$_CS_WORKTREE_BRANCH_MADE" || true
+        _worktree_abandon "$_CS_WORKTREE_BASE" "$_CS_WORKTREE_MADE" "$_CS_WORKTREE_BRANCH" "$_CS_WORKTREE_BRANCH_MADE" "${_CS_IMPORT_ROOTS:-}" || true
     fi
+    rm -f "${_CS_WORKTREEINCLUDE_LIST:-}" "${_CS_IMPORT_ROOTS:-}"
     return 0
 }
 
@@ -1715,6 +1715,13 @@ $missing"
                 || error "The feature's session records changed after cs checked them, so nothing was removed. Run /finish $task again."
             error "Could not copy the session records of $wt_dir; nothing was removed"
         fi
+    fi
+    # The copy kept the base's directory modes: a directory under a root the
+    # owner cannot write would stop both the trash step and git worktree
+    # remove partway.
+    if [ -f "$wt_dir/$CS_IMPORT_ROOTS_RECORD" ]; then
+        _worktree_import_writable "$wt_dir" "$wt_dir/$CS_IMPORT_ROOTS_RECORD" \
+            || error "Could not give the owner write access to the directories under the roots $wt_dir/$CS_IMPORT_ROOTS_RECORD names, which removing the worktree needs; nothing was removed"
     fi
     _retire_trash_ignored_work "$wt_dir" "$task" "$base_dir"
     local trashed nl=$'\n'

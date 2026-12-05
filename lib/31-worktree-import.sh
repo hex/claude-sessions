@@ -105,6 +105,27 @@ _clone_capability() {  # src_dir dest_dir
     fi
 }
 
+# Prints "clone" or "copy <why>" for copying every root listed in <roots>
+# from <base_dir> into <dest_dir>'s volume: a copy when a volume is mounted
+# at or under a root (_volume_mounted_under), since a clone cannot cross
+# volumes and cp copies such a mount's files in full, else what
+# _clone_capability says of the base. Fails, printing why, when it cannot
+# tell. Runs command-substituted: never warns or exits.
+_worktree_import_capability() {  # base_dir roots dest_dir
+    local root mounted
+    while IFS= read -r -d '' root; do
+        if ! mounted=$(_volume_mounted_under "$1/$root"); then
+            printf 'cs could not read the mount table to learn whether a volume is mounted inside %s/%s/\n' "$1" "$root"
+            return 1
+        fi
+        if [ -n "$mounted" ]; then
+            printf 'copy a volume is mounted at %s, inside %s/\n' "$mounted" "$root"
+            return 0
+        fi
+    done < "$2"
+    _clone_capability "$1" "$3"
+}
+
 # <kib> as a size a message prints: GB from 1 GB up, else MB, one decimal.
 _kib_human() {  # kib
     env LC_ALL=C awk -v k="$1" 'BEGIN {
@@ -314,12 +335,31 @@ _worktree_clone_roots() {  # base_dir wt_dir roots capability
     done < "$3"
 }
 
+# Gives the owner write access to every directory under the roots listed in
+# <roots> in <wt_dir> that lacks it, which the copy kept from the base: git
+# worktree remove cannot delete what such a directory holds, and fails
+# having deleted part of the worktree. Only directories change, so the
+# status of no file under a root does (_worktree_import_changed). Fails when
+# find or chmod does.
+_worktree_import_writable() {  # wt_dir roots
+    local root
+    while IFS= read -r -d '' root; do
+        [ -d "$1/$root" ] && [ ! -L "$1/$root" ] || continue
+        find "$1/$root" -type d ! -perm -200 -exec chmod u+w {} + || return 1
+    done < "$2"
+}
+
 # Removes a feature that failed after git worktree add: the worktree, and the
 # branch when <made_branch> is 1, this create having made it. The one
-# rollback the create's later steps use (_create_worktree_exit). Says on
-# stderr what it could not remove, with the command that does.
-_worktree_abandon() {  # base_dir wt_dir branch made_branch
+# rollback the create's later steps use (_create_worktree_exit). The roots
+# listed in <roots>, when given, are made removable first
+# (_worktree_import_writable). Says on stderr what it could not remove, with
+# the command that does.
+_worktree_abandon() {  # base_dir wt_dir branch made_branch [roots]
     local said
+    if [ -s "${5:-}" ] && ! _worktree_import_writable "$2" "$5"; then
+        warn "cs could not give itself write access to the directories it copied into the half-made feature at $2, so removing it may fail" >&2
+    fi
     if ! said=$(git -C "$1" worktree remove --force --force "$2" 2>&1); then
         warn "cs could not remove the half-made feature at $2; remove it with: git -C \"$1\" worktree remove --force \"$2\"
 $said" >&2
@@ -351,10 +391,11 @@ _worktree_import_changed() {  # wt_dir record
 # Each path given one per line on stdin (_names_as_lines), after "unchanged "
 # when it lies under one of the import roots of <wt_dir> and is no file the
 # feature changed since the clone (_worktree_import_changed), else after
-# "other ". The retire compares only the others with the base: an unchanged
-# one is the clone's, the base's at the feature's creation, and goes with
-# the worktree unread, even where the base has since changed or deleted its
-# own copy. Fails when the roots or the changed files cannot be listed.
+# "other ". A path ending in "/" is a nested repository git lists whole, and
+# it is unchanged only when no changed file lies inside it. The retire
+# compares only the others with the base: an unchanged one is the clone's,
+# the base's at the feature's creation, and goes with the worktree unread,
+# even where the base has since changed or deleted its own copy. Fails when the roots or the changed files cannot be listed.
 _worktree_import_unchanged() {  # wt_dir
     local record="$1/$CS_IMPORT_ROOTS_RECORD" roots changed
     roots=$(_names_as_lines < "$record") || return 1
@@ -370,6 +411,9 @@ _worktree_import_unchanged() {  # wt_dir
         {
             under = 0
             for (i = 1; i <= n; i++) if (index(name, roots[i]) == 1) { under = 1; break }
-            print ((under && !(name in changed)) ? "unchanged " : "other ") name
+            touched = (name in changed)
+            if (under && !touched && name ~ /\/$/)
+                for (c in changed) if (index(c, name) == 1) { touched = 1; break }
+            print ((under && !touched) ? "unchanged " : "other ") name
         }'
 }
