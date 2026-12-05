@@ -103,6 +103,14 @@ show_banner() {
     echo ""
 }
 
+# Everything below goes under HOME, and so do cs's records unless
+# XDG_CONFIG_HOME is an absolute path, so _cs_config_dir names a folder for
+# every record this installer keeps. With no HOME there is nowhere to install.
+if [ -z "${HOME:-}" ]; then
+    echo "install.sh: HOME is not set; cs installs under your home folder, so set HOME and run it again." >&2
+    exit 1
+fi
+
 # Configuration
 INSTALL_DIR="${HOME}/.local/bin"
 HOOKS_PARENT_DIR="${HOME}/.claude/hooks"
@@ -336,10 +344,39 @@ CS_MOD_FILES=(
 # shellcheck disable=SC2034,SC2088  # read by install.sh and run_uninstall; Claude Code expands the ~
 CS_TIPS_FILE="~/.claude/skills/cs/tips.json"
 
+# The folder of this machine's cs records: $XDG_CONFIG_HOME/cs, or
+# ~/.config/cs when XDG_CONFIG_HOME is unset, empty or relative. The XDG spec
+# calls a relative value invalid; read as given, it would name a folder under
+# wherever cs or the installer runs, and a record written there would be
+# missed from anywhere else. With HOME unset or empty too there is no folder:
+# it prints nothing and returns 1, and each caller records nothing (a path
+# built from the empty capture would land under /). KEEP IN SYNC with
+# _cs_config_dir_resolve in
+# lib/03-config.sh (the hooks and the status line read these files without
+# this fragment), machineConfigPath in mods/cs-filter-chat/hooks/session.ts,
+# readFilterChat in mods/cs/hooks/register.tsx and config_dir in
+# tui/src/session.rs.
+_cs_config_dir() {
+    case "${XDG_CONFIG_HOME:-}" in
+        /*) printf '%s\n' "$XDG_CONFIG_HOME/cs" ;;
+        *)
+            [ -n "${HOME:-}" ] || return 1
+            printf '%s\n' "$HOME/.config/cs"
+            ;;
+    esac
+}
+
+# Why a record went unkept when _cs_config_dir names no folder, for the
+# messages that say so.
+# shellcheck disable=SC2034  # read by lib/70-statusline.sh and lib/60-doctor.sh
+CS_NO_CONFIG_DIR="HOME is not set and XDG_CONFIG_HOME is not an absolute path"
+
 # Whether cs named its tips file, as install.sh records it: "named", or
 # "declined" once the person took the pointer out, so cs -update leaves it out.
 _cs_tips_record_file() {
-    echo "${XDG_CONFIG_HOME:-$HOME/.config}/cs/tips-file"
+    local dir
+    dir=$(_cs_config_dir) || return 1
+    echo "$dir/tips-file"
 }
 
 # Every file install.sh deploys from the repo, one repo path per line: the
@@ -475,7 +512,9 @@ _cs_keybindings_file() {
 # keys were Option+1 / Option+2, so a machine that said yes then gets the
 # chords on its next install.
 _cs_rotate_wrap_keys_answer_file() {
-    printf '%s\n' "${XDG_CONFIG_HOME:-$HOME/.config}/cs/option-keys"
+    local dir
+    dir=$(_cs_config_dir) || return 1
+    printf '%s\n' "$dir/option-keys"
 }
 
 # The startup file an interactive shell of the user's reads, where the line
@@ -536,8 +575,88 @@ _cs_shell_loads_shell_init() {  # zsh|bash
 # Where the installer records a no to its offer of the cs -shell-init line;
 # cs -uninstall removes it.
 _cs_shell_init_declined_file() {
-    printf '%s
-' "${XDG_CONFIG_HOME:-$HOME/.config}/cs/shell-init-declined"
+    local dir
+    dir=$(_cs_config_dir) || return 1
+    printf '%s\n' "$dir/shell-init-declined"
+}
+
+# Where the installer records a no to its offer of ripgrep; cs -uninstall
+# removes it.
+_cs_ripgrep_declined_file() {
+    local dir
+    dir=$(_cs_config_dir) || return 1
+    printf '%s\n' "$dir/ripgrep-declined"
+}
+
+# ripgrep's own page on installing it, for a machine with no package manager
+# cs knows.
+# shellcheck disable=SC2034  # read by install.sh and cs -doctor
+CS_RIPGREP_INSTALL_PAGE="https://github.com/BurntSushi/ripgrep#installation"
+
+# The one command that installs ripgrep with the package manager this machine
+# has, set in _CS_RG_INSTALL, with the manager's name in _CS_RG_MANAGER, where
+# it puts rg in _CS_RG_PATH, _CS_RG_SUDO set to 1 when the command runs
+# through sudo, and in _CS_RG_HOW the words that finish "To install it, ":
+# "run: <command>", "run as root: <command>" or "see <ripgrep's page>".
+# macOS: Homebrew, which puts rg beside brew. Linux: the first of apt-get,
+# dnf, pacman, zypper and apk found, through sudo unless run as root.
+# Returns 0 when this user can run the command; 2 when only root can, a user
+# who is not root having no sudo; 1 when there is no manager cs knows:
+# another system, or neither uname nor a manager on PATH.
+_cs_ripgrep_install_plan() {
+    local system manager brew
+    _CS_RG_INSTALL=() _CS_RG_MANAGER="" _CS_RG_PATH="" _CS_RG_SUDO=""
+    _CS_RG_HOW="see $CS_RIPGREP_INSTALL_PAGE"
+    # No uname answers as no system cs knows, which has no manager either.
+    system=$(uname -s 2>/dev/null) || system=""
+    case "$system" in
+        Darwin)
+            brew=$(command -v brew 2>/dev/null) || return 1
+            _CS_RG_INSTALL=(brew install ripgrep)
+            _CS_RG_MANAGER=Homebrew
+            _CS_RG_PATH="${brew%/*}/rg"
+            _CS_RG_HOW="run: ${_CS_RG_INSTALL[*]}"
+            return 0
+            ;;
+        Linux) ;;
+        *) return 1 ;;
+    esac
+    for manager in apt-get dnf pacman zypper apk; do
+        command -v "$manager" > /dev/null 2>&1 && break
+        manager=""
+    done
+    case "$manager" in
+        apt-get) _CS_RG_INSTALL=(apt-get install -y ripgrep); _CS_RG_MANAGER=apt ;;
+        dnf) _CS_RG_INSTALL=(dnf install -y ripgrep); _CS_RG_MANAGER=dnf ;;
+        pacman) _CS_RG_INSTALL=(pacman -S --noconfirm ripgrep); _CS_RG_MANAGER=pacman ;;
+        zypper) _CS_RG_INSTALL=(zypper --non-interactive install ripgrep); _CS_RG_MANAGER=zypper ;;
+        apk) _CS_RG_INSTALL=(apk add ripgrep); _CS_RG_MANAGER=apk ;;
+        "") return 1 ;;
+        *) echo "cs: no install command for package manager $manager" >&2; return 1 ;;
+    esac
+    _CS_RG_PATH=/usr/bin/rg
+    if [ "$(id -u 2>/dev/null)" = 0 ]; then
+        _CS_RG_HOW="run: ${_CS_RG_INSTALL[*]}"
+        return 0
+    fi
+    if ! command -v sudo > /dev/null 2>&1; then
+        _CS_RG_HOW="run as root: ${_CS_RG_INSTALL[*]}"
+        return 2
+    fi
+    _CS_RG_INSTALL=(sudo "${_CS_RG_INSTALL[@]}")
+    _CS_RG_SUDO=1
+    _CS_RG_HOW="run: ${_CS_RG_INSTALL[*]}"
+    return 0
+}
+
+# Prints the rg a command lookup finds, and fails when there is none or it is
+# not an executable file: with no other rg on PATH, the lookup still names a
+# mode-644 one, which cannot run.
+_cs_rg_on_path() {
+    local rg
+    rg=$(command -v rg 2>/dev/null) || return 1
+    [ -f "$rg" ] && [ -x "$rg" ] || return 1
+    printf '%s\n' "$rg"
 }
 
 # Whether a keybindings file has the shape cs reads and merges into: one JSON
@@ -1614,13 +1733,13 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "04d487eaa429740e860eb31d29ac6cc9c317d1c617af624964a9c83d116d80d1  bin/cs"
+    "bc0a8f1d5f412477e2ebb6bfadf3a41677bc7ce4254d80d73324b51d8793fc7a  bin/cs"
     "abdcf31484d4df77032a4d897139d5aaf3ddfb432d6972806a6cf0f1d6a414ca  bin/cs-secrets"
-    "e75ab0ab3b83d69ffbcd7554a823d9dcb1c95bcab4f28656f62c2f76817993ab  bin/cs-statusline"
+    "1dbc7234a13a2806b2a627c1725083046beaebba5b56226a675651a20bb079d1  bin/cs-statusline"
     "324691a50519294a125520ee96e279bb02a08b1a4c2e4804cf9347c617521044  bin/cs-subagent-statusline"
     "12d9604997a1b72088df338d259fbb475c13c3bedb0b611d91d50ebbab2914c5  hooks/cs-resolve.sh"
-    "860c632489aa0a3362d229a278542d97cb19836f3c00f294558d5cc4b7b51dfe  hooks/cs-shared.sh"
-    "b54e835f3fb98105cf78158c2d75e9123c57b19fe6a09f241ed8bcc8c1418c3a  hooks/cs-config.sh"
+    "17599f8f6068b650e71807771d04dc5e62eb9e243dff12223577c7e62eadc959  hooks/cs-shared.sh"
+    "697b03b24fb70cc331e367a27bffe20a35caa4d0e5263f1eb11bdc18d5519334  hooks/cs-config.sh"
     "50d63ce0995e68fddd8503700c15f9585d11938c9cd3872a883146de7707c765  hooks/cs-iterm-tab.py"
     "21988bf58bb6fea15c6435445f4abc3a38f4c4a9a7db78c4ff4797650709ba3f  hooks/memory-index-guard.sh"
     "0202455687b8c8a584cfc1ecf0439de03e8f70fcb0062e479484fdfeb4b83147  hooks/prompt-rewriter.sh"
@@ -1659,7 +1778,7 @@ CS_PAYLOAD_SHA256=(
     "a999b85473187e2d79fa94f8e3f5532a4510939114032f692e2e9003a155f40b  mods/cs/.claude-plugin/plugin.json"
     "529fd7aa9b22d012870c0a106899b65f6a37eac022c7ffb77898042038e03167  mods/cs/hooks/hooks.json"
     "acf1bbb3334ce6b4fd9b6e4041608bf4d58110ed4df6e336e799a6a4c49f57a7  mods/cs/hooks/cs-config.ts"
-    "569c84c4bbd049ece47470800ae9543d320285bdede27ce0858f62cfd97622e7  mods/cs/hooks/register.tsx"
+    "c677e181765496f164ed500de29e329e5032a6895c7e4160ba911abc43c849d2  mods/cs/hooks/register.tsx"
     "d9cd57929b4f8a3d3b3c456fff08c20be36163a7b78768dbc54ca30f20f8bd75  mods/cs/tips.json"
     "2f8d4b45beddd0b27b050f1c2eb08ebb25552b4dea5f33b9398318a2ef636985  mods/cs-update/.claude-plugin/plugin.json"
     "529fd7aa9b22d012870c0a106899b65f6a37eac022c7ffb77898042038e03167  mods/cs-update/hooks/hooks.json"
@@ -1686,7 +1805,7 @@ CS_PAYLOAD_SHA256=(
     "529fd7aa9b22d012870c0a106899b65f6a37eac022c7ffb77898042038e03167  mods/cs-filter-chat/hooks/hooks.json"
     "ac0f7f057e2be94717ab40a6a59f8576dc104a8ad157f1533e9c7329f7a89549  mods/cs-filter-chat/hooks/prompt-ink.ts"
     "13e145d35e410c22963e961551e3e5f2436389ab8ced6249b3748ab1a4b6966b  mods/cs-filter-chat/hooks/register.tsx"
-    "2290b17bd0f0f47461d8f9a785e3d4f739408bc6b1a562fab9618f292ae158bc  mods/cs-filter-chat/hooks/session.ts"
+    "f70b1b66b45227d70f4313bd2c82701bf2eccd29301da28f3dfa015c2e8fa0ae  mods/cs-filter-chat/hooks/session.ts"
     "e63e01810a76e64a1ddf729aa21b7ae46ad689de0a5ecfebdaf944edf6ee1b9d  mods/cs-filter-chat/hooks/settings.ts"
     "b587acc9f6327d6645d2b0baa389ab1542de5205ab07e269d9d7b8cdd26c5228  mods/cs-filter-chat/hooks/verdict.ts"
     "cef22e562812a337d9c8c75e353402bbcd27efff07453b14b590eb1e23e1d183  mods/cs-filter-chat/hooks/words.ts"
@@ -2608,7 +2727,7 @@ else
     # A "no" is remembered here so `cs -update` (which re-runs this installer)
     # stops asking on every release. `cs -statusline enable` clears it,
     # `cs -statusline disable` sets it (KEEP IN SYNC with lib/70-statusline.sh).
-    _statusline_declined="${XDG_CONFIG_HOME:-$HOME/.config}/cs/statusline-declined"
+    _statusline_declined="$(_cs_config_dir)/statusline-declined"
     # A preference memo must never take the install down with it. Both writes
     # below run under errexit and `touch` ends the && list, so a failure — an
     # unwritable ~/.config/cs, which an earlier root-run install leaves behind —
@@ -2765,7 +2884,7 @@ else
     # is per machine and `cs -statusline caps on|off|ask` rewrites it (KEEP
     # THE PATH IN SYNC with lib/70-statusline.sh and bin/cs-statusline).
     # Non-interactive installs write nothing and say how to answer later.
-    _statusline_caps="${XDG_CONFIG_HOME:-$HOME/.config}/cs/statusline-caps"
+    _statusline_caps="$(_cs_config_dir)/statusline-caps"
     if { [ -n "$_register_statusline" ] || _statusline_chains_to_cs "$_current_statusline"; } \
         && [ ! -f "$_statusline_caps" ]; then
         if [ -t 0 ]; then
@@ -3251,6 +3370,109 @@ if [ -n "$_shell_init_rc" ]; then
         echo ""
         warn "To have cs <name> move this shell into the session's folder, add to $_shell_init_rc_shown:"
         warn_more "  $_shell_init_line"
+    fi
+fi
+
+# Session history (the session-history skill, the Past conversations block
+# scope-prompt.sh adds and session-history-mirror.sh) runs ripgrep, which macOS
+# does not ship; without rg those three do nothing and say so to no one. With
+# an rg on PATH that can run nothing is said. Only on a terminal (stdin and
+# stdout both), with a command this user can run, the install explains in
+# full and offers to run the one command of the package manager it found. A
+# no is remembered. An explicit y or n only, as the shell-init and rotate/wrap
+# keys questions take: an Enter typed after one of the one-key questions
+# before it is still queued, and must not answer this one; Enter alone is
+# read past, and EOF leaves the question unanswered.
+# Where it cannot ask (no terminal, no package manager, a command only root
+# can run) a short note says how to install ripgrep and how to hide the note.
+# A failed or interrupted install is reported and the cs install carries on:
+# cs works without rg.
+if ! _cs_rg_on_path > /dev/null; then
+    _ripgrep_declined="$(_cs_ripgrep_declined_file)"
+    _ripgrep_plan=0
+    _cs_ripgrep_install_plan || _ripgrep_plan=$?
+    if [ -f "$_ripgrep_declined" ]; then
+        echo ""
+        info "Session history: ripgrep not installed (declined earlier). To install it, $_CS_RG_HOW"
+    elif [ "$_ripgrep_plan" != 0 ] || [ ! -t 0 ] || [ ! -t 1 ]; then
+        echo ""
+        warn "Session history needs ripgrep (rg), which is not on PATH; without it the session-history search, the Past conversations block and the search mirror do nothing."
+        warn_more "To install it, $_CS_RG_HOW"
+        warn_more "To hide this note, create the file $_ripgrep_declined"
+    else
+        _ripgrep_command="${_CS_RG_INSTALL[*]}"
+        echo ""
+        echo -e "   ${BOLD}Session history needs ripgrep (rg), which is not on PATH.${NC}"
+        echo "   Session history searches what you and Claude said in a session's earlier"
+        echo "   conversations. Three cs features run it, and all three need rg:"
+        echo "     - the session-history skill Claude uses to look up an earlier answer"
+        echo "     - the Past conversations block added to each prompt"
+        echo "     - the search mirror, which repeats Claude's searches of the session's"
+        echo "       notes over its earlier conversations"
+        echo "   Without rg these three do nothing; the rest of cs works the same."
+        echo "   A yes runs: $_ripgrep_command"
+        if [ -n "$_CS_RG_SUDO" ]; then
+            echo "   sudo may ask for your password. $_CS_RG_MANAGER puts rg in $_CS_RG_PATH."
+        else
+            echo "   $_CS_RG_MANAGER puts rg in $_CS_RG_PATH."
+        fi
+        _ripgrep_answer=""
+        while :; do
+            echo -en "   Install ripgrep? [y/n] "
+            if ! read -n 1 -r; then echo ""; break; fi
+            [ -z "$REPLY" ] || echo ""
+            case "$REPLY" in
+                [Yy]) _ripgrep_answer=yes; break ;;
+                [Nn]) _ripgrep_answer=no; break ;;
+            esac
+        done
+        case "$_ripgrep_answer" in
+            yes)
+                # On the terminal as it is: sudo may ask for a password and
+                # the manager shows its own progress. Ctrl-C reaches the
+                # manager and this shell alike; the trap, set for this one
+                # command only, keeps it from ending the cs install.
+                _ripgrep_rc=0
+                _ripgrep_interrupted=""
+                trap '_ripgrep_interrupted=1' INT
+                "${_CS_RG_INSTALL[@]}" || _ripgrep_rc=$?
+                trap - INT
+                hash -r
+                _ripgrep_dir="${_CS_RG_PATH%/*}"
+                # A manager that carried on past the Ctrl-C may have
+                # installed rg all the same: then it is installed.
+                if [ -n "$_ripgrep_interrupted" ] && _ripgrep_found=$(_cs_rg_on_path); then
+                    echo ""
+                    info "Installed ripgrep: rg is at $_ripgrep_found"
+                elif [ -n "$_ripgrep_interrupted" ]; then
+                    echo ""
+                    warn "$_ripgrep_command was interrupted. cs works without ripgrep; session history stays off."
+                    warn_more "To install it later, run: $_ripgrep_command"
+                elif [ "$_ripgrep_rc" != 0 ]; then
+                    warn "$_ripgrep_command failed (exit $_ripgrep_rc). cs works without ripgrep; session history stays off."
+                    warn_more "Its output above says why. To install ripgrep another way, see $CS_RIPGREP_INSTALL_PAGE"
+                elif _ripgrep_found=$(_cs_rg_on_path); then
+                    info "Installed ripgrep: rg is at $_ripgrep_found"
+                else
+                    warn "$_ripgrep_command finished, but rg is still not on PATH."
+                    case ":$PATH:" in
+                        *":$_ripgrep_dir:"*) warn_more "$_CS_RG_MANAGER puts rg in $_CS_RG_PATH, which is on PATH; its output above may say why rg is not there." ;;
+                        *) warn_more "$_CS_RG_MANAGER puts rg in $_CS_RG_PATH; add $_ripgrep_dir to PATH." ;;
+                    esac
+                fi
+                ;;
+            no)
+                if { mkdir -p "$(dirname "$_ripgrep_declined")" && : > "$_ripgrep_declined"; } 2>/dev/null; then
+                    info "Not installed. You won't be asked again; to be asked, remove $_ripgrep_declined and run cs -update."
+                else
+                    warn "Not installed. The answer could not be recorded in $_ripgrep_declined, so the next install asks again."
+                fi
+                info "To install it, $_CS_RG_HOW"
+                ;;
+            *)
+                info "Ripgrep: not installed; the next install asks again."
+                ;;
+        esac
     fi
 fi
 

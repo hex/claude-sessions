@@ -15,6 +15,9 @@ INSTALL_SH="$SCRIPT_DIR/../install.sh"
 _ROTATE_WRAP_ASK_RE='Ctrl\+X R.*\[y/n\]'
 # The installer's offer to add the cs -shell-init line, as an expect -re pattern.
 _SHELL_INIT_ASK_RE='Add them to .*\[y/n\]'
+# The installer's offer to install ripgrep, which asks only on a host with no
+# rg on PATH, as an expect -re pattern.
+_RIPGREP_ASK_RE='Install ripgrep\? \[y/n\]'
 
 # Override teardown: also reset HOME if a test set it.
 teardown() {
@@ -55,10 +58,11 @@ test_install_survives_an_unwritable_declined_marker_dir() {
 set timeout 120
 spawn env HOME=$fake_home bash $INSTALL_SH
 expect {
-    -re {status line.*\[y/N\]} { send "n\r"; exp_continue }
-    -re {status line.*\[Y/n\]} { send "n\r"; exp_continue }
+    -re {status line.*\[y/N\]} { send "n"; exp_continue }
+    -re {status line.*\[Y/n\]} { send "n"; exp_continue }
     -re {$_ROTATE_WRAP_ASK_RE} { send "n"; exp_continue }
     -re {$_SHELL_INIT_ASK_RE} { send "n"; exp_continue }
+    -re {$_RIPGREP_ASK_RE} { send "n"; exp_continue }
     eof
 }
 catch wait result
@@ -93,9 +97,10 @@ set timeout 120
 log_file -noappend $out
 spawn env HOME=$fake_home bash $INSTALL_SH
 expect {
-    -re {status line.*\[y/N\]} { send "n\r"; exp_continue }
+    -re {status line.*\[y/N\]} { send "n"; exp_continue }
     -re {$_ROTATE_WRAP_ASK_RE} { send "n"; exp_continue }
     -re {$_SHELL_INIT_ASK_RE} { send "n"; exp_continue }
+    -re {$_RIPGREP_ASK_RE} { send "n"; exp_continue }
     eof
 }
 EXPECT
@@ -130,10 +135,11 @@ set timeout 120
 log_file -noappend $out
 spawn env HOME=$fake_home bash $INSTALL_SH
 expect {
-    -re {status line.*\[Y/n\]} { send "n\r"; exp_continue }
+    -re {status line.*\[Y/n\]} { send "n"; exp_continue }
     -re {Complete|complete} { exp_continue }
     -re {$_ROTATE_WRAP_ASK_RE} { send "n"; exp_continue }
     -re {$_SHELL_INIT_ASK_RE} { send "n"; exp_continue }
+    -re {$_RIPGREP_ASK_RE} { send "n"; exp_continue }
     eof
 }
 EXPECT
@@ -223,14 +229,17 @@ test_enter_declines_the_same_as_an_explicit_n() {
         local fake_home="$TEST_TMPDIR/home-ans${ans:-enter}"
         mkdir -p "$fake_home/.claude"
         printf '{"statusLine":{"command":"/opt/other/bar"}}\n' > "$fake_home/.claude/settings.json"
-        local exp="$TEST_TMPDIR/ans${ans:-enter}.exp"
+        local exp="$TEST_TMPDIR/ans${ans:-enter}.exp" key='\r'
+        # One key: Enter alone, or n with no Enter after it.
+        [ -z "$ans" ] || key="$ans"
         cat > "$exp" <<EXPECT
 set timeout 120
 spawn env HOME=$fake_home bash $INSTALL_SH
 expect {
-    -re {status line.*\[y/N\]} { send "$ans\r"; exp_continue }
+    -re {status line.*\[y/N\]} { send "$key"; exp_continue }
     -re {$_ROTATE_WRAP_ASK_RE} { send "n"; exp_continue }
     -re {$_SHELL_INIT_ASK_RE} { send "n"; exp_continue }
+    -re {$_RIPGREP_ASK_RE} { send "n"; exp_continue }
     -re {Complete|complete} { exp_continue }
     eof
 }
@@ -246,7 +255,10 @@ EXPECT
 
 test_install_asks_caps_for_a_chaining_statusline() {
     require_tool expect || return $?
-    local state home exp caps rc output
+    local state home exp caps rc output staged="$TEST_TMPDIR/path-caps"
+    # With no rg on PATH the ripgrep offer comes last, so the arm that answers
+    # it is seen to fire; nothing else here sends a key that could answer it.
+    _stage_ripgrep_offer_path "$staged" || return 1
     for state in unrelated chains; do
         home="$TEST_TMPDIR/home-$state"
         exp="$TEST_TMPDIR/$state.exp"
@@ -266,6 +278,7 @@ expect {
     -re {rounded shapes.*\[y/n\]} { send "y"; exp_continue }
     -re {$_ROTATE_WRAP_ASK_RE} { send "n"; exp_continue }
     -re {$_SHELL_INIT_ASK_RE} { send "n"; exp_continue }
+    -re {$_RIPGREP_ASK_RE} { send "n"; exp_continue }
     timeout { exit 124 }
     eof
 }
@@ -273,8 +286,9 @@ catch wait result
 exit [lindex \$result 3]
 EXPECT
         rc=0
-        expect -f "$exp" > /dev/null 2>&1 || rc=$?
-        assert_eq 0 "$rc" "$state bridge install completes" || return 1
+        PATH="$staged/pm:$staged/bin" expect -f "$exp" > /dev/null 2>&1 || rc=$?
+        assert_eq 0 "$rc" "$state bridge install completes (124: a question went unanswered)" || return 1
+        assert_file_exists "$home/config/cs/ripgrep-declined" "$state: the ripgrep offer showed and took the no" || return 1
         output=$(sed $'s/\033\\[[0-9;]*m//g' "$TEST_TMPDIR/$state.out" | tr -d '\r')
         # shellcheck disable=SC2088  # the literal path is the value under test
         assert_eq '~/bridge.sh --example' \
@@ -606,6 +620,75 @@ test_statusline_disable_sets_and_enable_clears_declined_marker() {
     fi
 }
 
+# A relative XDG_CONFIG_HOME counts as unset, as the XDG spec has it, so the
+# declined marker lands in ~/.config/cs wherever cs runs: disable records it
+# from one folder, the installer honors it from another, and enable clears it
+# from a third.
+test_declined_marker_ignores_a_relative_xdg_config_home() {
+    local fake_home="$TEST_TMPDIR/home-sl-relxdg" out
+    local marker="$fake_home/.config/cs/statusline-declined"
+    mkdir -p "$fake_home/.claude" "$fake_home/.local/bin" "$TEST_TMPDIR/a" "$TEST_TMPDIR/b" "$TEST_TMPDIR/c"
+    echo '#!/bin/sh' > "$fake_home/.local/bin/cs-statusline"
+    chmod +x "$fake_home/.local/bin/cs-statusline"
+    echo '{}' > "$fake_home/.claude/settings.json"
+    (cd "$TEST_TMPDIR/a" && HOME="$fake_home" XDG_CONFIG_HOME=rel/cfg "$CS_BIN" -statusline disable) > /dev/null 2>&1 \
+        || { echo "  FAIL: cs -statusline disable exited non-zero"; return 1; }
+    assert_file_exists "$marker" "disable records the marker under ~/.config/cs" || return 1
+    assert_not_exists "$TEST_TMPDIR/a/rel" "disable writes nothing under the folder it ran in" || return 1
+    echo '{"statusLine":{"type":"command","command":"node /x/omc-hud.mjs"}}' > "$fake_home/.claude/settings.json"
+    out=$(cd "$TEST_TMPDIR/b" && HOME="$fake_home" XDG_CONFIG_HOME=rel/cfg bash "$INSTALL_SH" 2>&1 < /dev/null) \
+        || { echo "  FAIL: install.sh exited non-zero"; echo "$out"; return 1; }
+    assert_output_contains "$out" "declined earlier" "the installer from another folder finds the marker" || return 1
+    assert_not_exists "$TEST_TMPDIR/b/rel" "the installer writes nothing under the folder it ran in" || return 1
+    echo '{}' > "$fake_home/.claude/settings.json"
+    (cd "$TEST_TMPDIR/c" && HOME="$fake_home" XDG_CONFIG_HOME=rel/cfg "$CS_BIN" -statusline enable) > /dev/null 2>&1 \
+        || { echo "  FAIL: cs -statusline enable exited non-zero"; return 1; }
+    assert_not_exists "$marker" "enable from a third folder clears the marker" || return 1
+}
+
+# The caps answer follows the same rule: cs -statusline caps writes it under
+# ~/.config/cs, and the installer run from another folder finds it rather than
+# telling a machine that has answered to answer.
+test_caps_answer_ignores_a_relative_xdg_config_home_in_the_installer() {
+    local fake_home="$TEST_TMPDIR/home-caps-relxdg" out
+    mkdir -p "$fake_home/.claude" "$TEST_TMPDIR/a" "$TEST_TMPDIR/b"
+    echo '{"statusLine":{"type":"command","command":"/old/path/cs-statusline","refreshInterval":60}}' > "$fake_home/.claude/settings.json"
+    out=$(cd "$TEST_TMPDIR/b" && HOME="$fake_home" XDG_CONFIG_HOME=rel/cfg bash "$INSTALL_SH" 2>&1 < /dev/null) \
+        || { echo "  FAIL: install.sh exited non-zero"; echo "$out"; return 1; }
+    assert_output_contains "$out" "Capsule caps: square ends until you answer once with: cs -statusline caps ask" \
+        "with no answer recorded the installer says how to give one (sensitivity)" || return 1
+    (cd "$TEST_TMPDIR/a" && HOME="$fake_home" XDG_CONFIG_HOME=rel/cfg "$CS_BIN" -statusline caps on) > /dev/null 2>&1 \
+        || { echo "  FAIL: cs -statusline caps on exited non-zero"; return 1; }
+    assert_eq "on" "$(cat "$fake_home/.config/cs/statusline-caps" 2>/dev/null)" "caps on writes ~/.config/cs/statusline-caps" || return 1
+    assert_not_exists "$TEST_TMPDIR/a/rel" "caps on writes nothing under the folder it ran in" || return 1
+    echo '{"statusLine":{"type":"command","command":"/old/path/cs-statusline","refreshInterval":60}}' > "$fake_home/.claude/settings.json"
+    out=$(cd "$TEST_TMPDIR/b" && HOME="$fake_home" XDG_CONFIG_HOME=rel/cfg bash "$INSTALL_SH" 2>&1 < /dev/null) \
+        || { echo "  FAIL: install.sh exited non-zero"; echo "$out"; return 1; }
+    assert_output_not_contains "$out" "Capsule caps" "the installer finds the answer and asks for none" || return 1
+}
+
+# With HOME empty and no absolute XDG_CONFIG_HOME there is no folder for the
+# caps answer or the declined marker: caps says so and records nothing, and
+# disable still strips the registration and says the choice went unrecorded.
+test_statusline_records_need_a_folder() {
+    local claude="$TEST_TMPDIR/claude-nohome" out rc=0
+    mkdir -p "$claude"
+    out=$(cd "$TEST_TMPDIR" && HOME='' XDG_CONFIG_HOME=rel/cfg CS_CLAUDE_DIR="$claude" "$CS_BIN" -statusline caps on 2>&1) || rc=$?
+    out=$(sed $'s/\033\\[[0-9;]*m//g' <<< "$out")
+    assert_eq "1" "$rc" "caps with no folder fails" || { echo "$out"; return 1; }
+    assert_output_contains "$out" "Could not record the answer: HOME is not set and XDG_CONFIG_HOME is not an absolute path" \
+        "caps names why there is no folder" || return 1
+    printf '{"statusLine":{"type":"command","command":"/x/.local/bin/cs-statusline"}}\n' > "$claude/settings.json"
+    rc=0
+    out=$(cd "$TEST_TMPDIR" && HOME='' XDG_CONFIG_HOME=rel/cfg CS_CLAUDE_DIR="$claude" "$CS_BIN" -statusline disable 2>&1) || rc=$?
+    out=$(sed $'s/\033\\[[0-9;]*m//g' <<< "$out")
+    assert_eq "0" "$rc" "disable with no folder still succeeds" || { echo "$out"; return 1; }
+    assert_eq "" "$(jq -r '.statusLine.command // ""' "$claude/settings.json")" "disable strips the registration" || return 1
+    assert_output_contains "$out" "Status line disabled, but the choice could not be recorded: HOME is not set and XDG_CONFIG_HOME is not an absolute path" \
+        "disable says the choice went unrecorded and why" || return 1
+    assert_not_exists "$TEST_TMPDIR/rel" "nothing is written under the folder cs ran in" || return 1
+}
+
 test_uninstall_removes_declined_marker() {
     local fake_home="$TEST_TMPDIR/uninstall-sl-marker"
     local marker="$fake_home/.config/cs/statusline-declined"
@@ -665,4 +748,7 @@ run_test test_install_declined_marker_honors_xdg_and_foreign_statusline
 run_test test_install_refreshes_registered_statusline_despite_marker
 run_test test_statusline_disable_sets_and_enable_clears_declined_marker
 run_test test_uninstall_removes_declined_marker
+run_test test_declined_marker_ignores_a_relative_xdg_config_home
+run_test test_caps_answer_ignores_a_relative_xdg_config_home_in_the_installer
+run_test test_statusline_records_need_a_folder
 report_results

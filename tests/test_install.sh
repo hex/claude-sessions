@@ -16,6 +16,9 @@ INSTALL_SH="$SCRIPT_DIR/../install.sh"
 _ROTATE_WRAP_ASK_RE='Ctrl\+X R.*\[y/n\]'
 # The installer's offer to add the cs -shell-init line, as an expect -re pattern.
 _SHELL_INIT_ASK_RE='Add them to .*\[y/n\]'
+# The installer's offer to install ripgrep, which asks only on a host with no
+# rg on PATH, as an expect -re pattern.
+_RIPGREP_ASK_RE='Install ripgrep\? \[y/n\]'
 
 # Override teardown: also reset HOME if a test set it.
 teardown() {
@@ -1502,7 +1505,8 @@ test_a_retired_hook_known_by_its_record_survives_a_run_without_jq() {
 
 # Runs the installer over $1 (a HOME holding a registered bash-logger.sh cs
 # wrote) on a tty, and at the status line question runs shell command $2
-# with the hook's path as $0 before answering n. Returns the installer's
+# with the hook's path as $0 before answering n, one key and no Enter: the
+# question reads one key, and an Enter left over would be read by the next. Returns the installer's
 # exit status, or 99 when it is still running after 60 s.
 _install_swapping_retired_hook_at_question() {  # home, sh-command
     local exp="$TEST_TMPDIR/retired-swap.exp" f="$1/.claude/hooks/cs/bash-logger.sh" rc=0
@@ -1510,9 +1514,10 @@ _install_swapping_retired_hook_at_question() {  # home, sh-command
 set timeout 60
 spawn env HOME=$1 bash $INSTALL_SH
 expect {
-    -re {status line.*\[[yY]/[nN]\]} { exec sh -c {$2} $f; send "n\r"; exp_continue }
+    -re {status line.*\[[yY]/[nN]\]} { exec sh -c {$2} $f; send "n"; exp_continue }
     -re {$_ROTATE_WRAP_ASK_RE} { send "n"; exp_continue }
     -re {$_SHELL_INIT_ASK_RE} { send "n"; exp_continue }
+    -re {$_RIPGREP_ASK_RE} { send "n"; exp_continue }
     timeout { exit 99 }
     eof
 }
@@ -1541,8 +1546,14 @@ test_a_retired_hook_replaced_during_a_question_is_kept() {
     s="$home/.claude/settings.json"
     f="$home/.claude/hooks/cs/bash-logger.sh"
     _seed_registered_retired_hook "$home"
-    _install_swapping_retired_hook_at_question "$home" 'printf "my own logger\n" > "$0"' || rc=$?
+    # With no rg on PATH the ripgrep offer comes last, so the arm that answers
+    # it is seen to fire: the questions before it get one key each, so no key
+    # is left over to answer it.
+    local staged="$TEST_TMPDIR/path-retired-swap"
+    _stage_ripgrep_offer_path "$staged" || return 1
+    PATH="$staged/pm:$staged/bin" _install_swapping_retired_hook_at_question "$home" 'printf "my own logger\n" > "$0"' || rc=$?
     assert_eq "0" "$rc" "install exit status" || return 1
+    assert_file_exists "$home/.config/cs/ripgrep-declined" "the ripgrep offer showed and took the no" || return 1
     assert_eq "my own logger" "$(cat "$f" 2>/dev/null)" "the replaced hook keeps its content" || return 1
     assert_eq "1" "$(jq '[.hooks[][] | .hooks[]?.command | select(. == "~/.claude/hooks/cs/bash-logger.sh")] | length' "$s")" \
         "and its registration" || return 1
@@ -3290,6 +3301,24 @@ test_uninstall_removes_update_cache() {
 }
 
 
+
+# Everything cs installs goes under HOME, and so do its records when
+# XDG_CONFIG_HOME is not an absolute path: with HOME unset or empty the
+# installer says so and stops before it writes anything, rather than
+# installing under /.
+test_install_refuses_to_run_without_home() {
+    local out rc how
+    for how in unset empty; do
+        rc=0
+        if [ "$how" = unset ]; then
+            out=$(cd "$TEST_TMPDIR" && env -u HOME bash "$INSTALL_SH" 2>&1 < /dev/null) || rc=$?
+        else
+            out=$(cd "$TEST_TMPDIR" && HOME='' bash "$INSTALL_SH" 2>&1 < /dev/null) || rc=$?
+        fi
+        assert_eq "1|install.sh: HOME is not set; cs installs under your home folder, so set HOME and run it again." \
+            "$rc|$out" "HOME $how: the installer stops and says why" || return 1
+    done
+}
 run_test test_install_completes_when_zshrc_has_no_fpath
 run_test test_install_respects_custom_fpath_dir
 run_test test_manifest_arrays_in_sync
@@ -3501,4 +3530,5 @@ run_test test_install_and_uninstall_refuse_a_retired_hook_with_a_path
 run_test test_install_and_uninstall_refuse_a_retired_hook_that_names_no_file
 run_test test_install_and_uninstall_refuse_a_retired_skill_with_a_path
 run_test test_install_and_uninstall_refuse_a_retired_skill_that_names_no_directory
+run_test test_install_refuses_to_run_without_home
 report_results

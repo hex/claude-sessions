@@ -781,6 +781,15 @@ test_classifier_falls_back_to_grep_without_ripgrep() {
     fi
     assert_output_contains "$ac" "src/api.ts" \
         "and the grounded scan must still run, through the grep _scan" || return 1
+    # An rg file that is not executable cannot run, so the grep arm runs.
+    printf '#!/bin/sh\nexit 0\n' > "$p/rg"
+    chmod 644 "$p/rg"
+    out=$(_run_hook_on_path "$p" "implement a retry wrapper around the fetch call in src/api.ts") \
+        || { echo "  FAIL: the hook failed with an rg that is not executable"; return 1; }
+    ac=$(additional_context "$out")
+    grep -q "Scope (auto-grounded)" <<< "$ac" \
+        || { echo "  FAIL: an rg that is not executable must not count as ripgrep"; return 1; }
+    assert_output_contains "$ac" "src/api.ts" "the grep scan runs past an rg that is not executable" || return 1
 }
 
 # The other direction, and the reason the test above is a proof rather than half

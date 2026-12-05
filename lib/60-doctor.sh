@@ -325,14 +325,19 @@ _doctor_check_tui_build() {
 
 # The session-history skill's search, the past-conversations block and the
 # search mirror all run ripgrep; installed without it, they do nothing, and
-# the hooks say so to no one. Reported only when the skill is installed.
+# the hooks say so to no one. Reported only when the skill is installed, with
+# the command the installer would offer (one for root when this user has no
+# sudo), or ripgrep's page when this machine has no package manager cs knows.
+# An rg that is not an executable file counts as missing: nothing can run it.
 _doctor_check_session_history() {
     [ -f "${CS_SKILLS_DIR:-$HOME/.claude/skills}/session-history/scripts/search.sh" ] || return 0
-    if command -v rg >/dev/null 2>&1; then
+    if _cs_rg_on_path > /dev/null; then
         _doctor_ok "Session history: ripgrep (rg) found"
-    else
-        _doctor_warn "Session history: ripgrep (rg) is not on PATH, so the session-history search, the past-conversations block and the search mirror do nothing (install ripgrep)"
+        return 0
     fi
+    # Only the words in _CS_RG_HOW are wanted, whichever status the plan has.
+    _cs_ripgrep_install_plan || true
+    _doctor_warn "Session history: ripgrep (rg) is not on PATH, so the session-history search, the past-conversations block and the search mirror do nothing (to install it, $_CS_RG_HOW)"
 }
 
 # iTerm2 awareness, reported only when running inside iTerm2: the tab title
@@ -697,7 +702,10 @@ _doctor_statusline_caps_row() {
     # The rounded caps are drawn only once this machine has answered
     # the font question; until then the bar shows square ends.
     local caps_file caps=""
-    caps_file="$(_statusline_caps_file)"
+    if ! caps_file=$(_statusline_caps_file); then
+        _doctor_warn "Statusline caps: square, and no answer can be recorded: $CS_NO_CONFIG_DIR"
+        return 0
+    fi
     [ -f "$caps_file" ] && [ -r "$caps_file" ] && { IFS= read -r caps < "$caps_file"; } 2>/dev/null
     case "$caps" in
         on)  _doctor_ok "Statusline caps: rounded (this machine's font has the Powerline caps)" ;;
@@ -770,7 +778,8 @@ _doctor_check_statusline() {
 _doctor_check_rotate_wrap_keys() {
     local file answer_file answer status state key action prefix retired bound=0 misplaced=0 total=0 commands_bound=0
     file="$(_cs_keybindings_file)"
-    answer_file="$(_cs_rotate_wrap_keys_answer_file)"
+    # No folder for cs's records means no recorded answer: answer reads empty.
+    if ! answer_file=$(_cs_rotate_wrap_keys_answer_file); then answer_file=""; fi
     if ! command -v jq >/dev/null 2>&1; then
         _doctor_warn "Rotate/wrap keys: jq not installed; $file could not be read"
         return

@@ -229,6 +229,117 @@ _stub_tools() {  # dir, tools...
     return 0
 }
 
+# Stages $1/bin, every program on this PATH linked into one directory, the
+# first of a name winning as in a lookup, less rg, cs and every package
+# manager the installer knows, so no real one can run; and $1/pm, ahead of
+# it, for the stubs a test writes. The installer runs on "$1/pm:$1/bin".
+_stage_path_without_rg() {  # dir
+    local dir="$1" d tool
+    mkdir -p "$dir/bin" "$dir/pm" || return 1
+    local IFS=:
+    for d in $PATH; do
+        [ -d "$d" ] || continue
+        # A name an earlier directory already linked stays as it is; ln says
+        # so for each and exits 1, which is the lookup order, not a failure.
+        ln -s "$d"/* "$dir/bin/" 2>/dev/null || true
+    done
+    unset IFS
+    for tool in rg cs brew apt-get apt dnf yum pacman zypper apk sudo doas; do
+        rm -f "$dir/bin/$tool"
+    done
+    for tool in rg brew apt-get dnf pacman zypper apk sudo; do
+        if PATH="$dir/pm:$dir/bin" command -v "$tool" > /dev/null 2>&1; then
+            echo "  FAIL: $tool is still on the staged PATH"; return 1
+        fi
+    done
+    for tool in bash jq git perl; do
+        PATH="$dir/pm:$dir/bin" command -v "$tool" > /dev/null 2>&1 \
+            || { echo "  FAIL: $tool is missing from the staged PATH"; return 1; }
+    done
+}
+
+# Writes stub $2 into $1/pm: it appends its arguments, one call a line, to
+# $1/$2.log, prints a line as the real one would, and exits $3. With
+# "makes-rg" as $4 it puts an rg beside itself first, as an install does;
+# with "waits" it waits 20 seconds before it exits, for a test to interrupt;
+# with "outlives-int" it carries on past a Ctrl-C (waiting up to 20 seconds
+# for one) and then puts the rg there.
+_stub_manager() {  # dir, name, exit, [makes-rg|waits|outlives-int]
+    local dir="$1" name="$2" code="$3" make="" pre="" rg_line
+    rg_line="printf '#!/bin/sh\\necho ripgrep 15.1.0\\n' > '$dir/pm/rg' && chmod +x '$dir/pm/rg'"
+    [ "${4:-}" != waits ] || make="sleep 20"
+    [ "${4:-}" != makes-rg ] || make="$rg_line"
+    # The trap goes in before the line a test waits for to send the Ctrl-C.
+    if [ "${4:-}" = outlives-int ]; then
+        pre="got=''; trap 'got=1' INT"
+        make="n=0; while [ -z \"\$got\" ] && [ \$n -lt 200 ]; do sleep 0.1; n=\$((n + 1)); done; $rg_line"
+    fi
+    cat > "$dir/pm/$name" <<STUB
+#!/bin/sh
+printf '%s\n' "\$*" >> '$dir/$name.log'
+$pre
+echo "$name: installing ripgrep"
+$make
+exit $code
+STUB
+    chmod +x "$dir/pm/$name"
+}
+
+# Writes a uname into $1/pm that names system $2 for -s and asks the real
+# uname for anything else, so the package manager the installer picks does
+# not depend on the host.
+_stub_uname() {  # dir, system
+    local real
+    real=$(command -v uname) || return 1
+    cat > "$1/pm/uname" <<STUB
+#!/bin/sh
+if [ "\$1" = -s ]; then echo $2; exit 0; fi
+exec '$real' "\$@"
+STUB
+    chmod +x "$1/pm/uname"
+}
+
+# Writes an id into $1/pm that answers -u with $2 and asks the real id for
+# anything else, so whether the command needs sudo does not depend on who
+# runs the suite.
+_stub_id() {  # dir, uid
+    local real
+    real=$(command -v id) || return 1
+    cat > "$1/pm/id" <<STUB
+#!/bin/sh
+if [ "\$1" = -u ]; then echo $2; exit 0; fi
+exec '$real' "\$@"
+STUB
+    chmod +x "$1/pm/id"
+}
+
+# Writes a sudo into $1/pm that appends its arguments to $1/sudo.log and
+# runs them.
+_stub_sudo() {  # dir
+    cat > "$1/pm/sudo" <<STUB
+#!/bin/sh
+printf '%s\n' "\$*" >> '$1/sudo.log'
+exec "\$@"
+STUB
+    chmod +x "$1/pm/sudo"
+}
+
+# Stages under $1 a PATH, "$1/pm:$1/bin", on which the installer offers
+# ripgrep whatever the host: no rg, and a stub of the manager the host's
+# system uses (brew on macOS; elsewhere apt-get, run through a stub sudo),
+# which records its arguments in $1/<name>.log and installs nothing. A suite
+# whose expect script answers the offer runs one install on it, so its arm
+# for the offer is seen to fire.
+_stage_ripgrep_offer_path() {  # dir
+    _stage_path_without_rg "$1" || return 1
+    if [ "$(uname -s)" = Darwin ]; then
+        _stub_manager "$1" brew 0
+    else
+        _stub_manager "$1" apt-get 0
+        _stub_sudo "$1"
+    fi
+}
+
 # Name claude's per-project transcript dir for a cwd the way Claude Code does:
 # realpath it, then replace every character outside [A-Za-z0-9] with '-'
 # (2.1.289: `.replace(/[^a-zA-Z0-9]/g,"-")`). Tests seed transcripts at this

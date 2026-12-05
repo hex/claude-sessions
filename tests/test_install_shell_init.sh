@@ -11,6 +11,9 @@ INSTALL_SH="$SCRIPT_DIR/../install.sh"
 _ROTATE_WRAP_ASK_RE='Ctrl\+X R.*\[y/n\]'
 # The installer's offer to add the cs -shell-init line, as an expect -re pattern.
 _SHELL_INIT_ASK_RE='Add them to .*\[y/n\]'
+# The installer's offer to install ripgrep, which asks only on a host with no
+# rg on PATH, as an expect -re pattern.
+_RIPGREP_ASK_RE='Install ripgrep\? \[y/n\]'
 
 # Override teardown: also reset HOME if a test set it.
 teardown() {
@@ -41,6 +44,7 @@ expect {
     -re {status line.*\[Y/n\]} { send "n"; exp_continue }
     -re {$_ROTATE_WRAP_ASK_RE} { send "n"; exp_continue }
     -re {$_SHELL_INIT_ASK_RE} { $action }
+    -re {$_RIPGREP_ASK_RE} { send "n"; exp_continue }
     timeout { exit 124 }
     eof
 }
@@ -127,7 +131,12 @@ test_declining_the_shell_init_line_is_remembered() {
     mkdir -p "$home"
     printf 'export FOO=1\n' > "$home/.zshrc"
     cp "$home/.zshrc" "$TEST_TMPDIR/si-no.want"
-    _install_answering_shell_init "$home" /bin/zsh n si-no || return 1
+    # With no rg on PATH the ripgrep offer comes after this one, so the arm
+    # that answers it is seen to fire.
+    local staged="$TEST_TMPDIR/path-si-no"
+    _stage_ripgrep_offer_path "$staged" || return 1
+    PATH="$staged/pm:$staged/bin" _install_answering_shell_init "$home" /bin/zsh n si-no || return 1
+    assert_file_exists "$home/config/cs/ripgrep-declined" "the ripgrep offer showed and took the no" || return 1
     cmp -s "$TEST_TMPDIR/si-no.want" "$home/.zshrc" \
         || { echo "  FAIL: a no changed ~/.zshrc:"; cat "$home/.zshrc"; return 1; }
     assert_file_exists "$home/config/cs/shell-init-declined" "the no is recorded" || return 1

@@ -4698,6 +4698,7 @@ for (const [name, env, seeded, label] of [
   ['the last accepted line of the session file wins', {}, { '/work/.cs/local/config': 'CS_FILTER_CHAT=0\nCS_FILTER_CHAT=1\nCS_FILTER_CHAT=yes\n' }, 'filter chat ●'],
   ['this machine\'s file answers where the session file says nothing', { XDG_CONFIG_HOME: '/x' }, { '/x/cs/config': 'CS_FILTER_CHAT=1\n' }, 'filter chat ●'],
   ['the session file off outranks this machine\'s file', { XDG_CONFIG_HOME: '/x' }, { '/work/.cs/local/config': 'CS_FILTER_CHAT=0\n', '/x/cs/config': 'CS_FILTER_CHAT=1\n' }, 'filter chat ○'],
+  ['a relative XDG_CONFIG_HOME counts as unset, so this machine\'s file is under HOME', { XDG_CONFIG_HOME: 'rel/cfg' }, { '/home/.config/cs/config': 'CS_FILTER_CHAT=1\n', 'rel/cfg/cs/config': 'CS_FILTER_CHAT=0\n' }, 'filter chat ●'],
   ['no file says, so the key reads off', {}, {}, 'filter chat ○'],
 ] as const) test(`the filter chat key reads the setting as cs resolves it: ${name}`, async () => {
   enableFilterChat()

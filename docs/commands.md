@@ -32,7 +32,7 @@ Aliases include `-help`, `-version`, `-ls`, `-diag`, and `-remove`.
 | `cs -detect-theme` | Reports terminal theme detection. |
 | `cs -shell-init` | Prints a shell function that moves your shell into the folder of the session `cs <name>` opens, before Claude Code starts and after it exits. Load it with `eval "$(command cs -shell-init)"` in the startup file your shell reads; `cs -update` in a terminal offers to add that line and shows which file. |
 | `cs -rm <name>...` | Confirms each removal and names user files, including untracked worktree files. |
-| `cs -update [--check\|--force]` | Updates cs after SSH verification of `SHA256SUMS` and the installer's digest. `--check` checks without installing, and `--force` reinstalls the latest release with the same verification. |
+| `cs -update [--check\|--force]` | Updates cs after SSH verification of `SHA256SUMS` and the installer's digest. `--check` checks without installing, and `--force` reinstalls the latest release with the same verification. In a terminal with no `rg` on `PATH`, the installer it runs offers to install ripgrep, which session history needs ([ripgrep for session history](configuration.md#ripgrep-for-session-history)). |
 
 Updates require `ssh-keygen -Y verify` and refuse missing signatures, missing
 manifest entries, digest mismatches, and releases that drop revoked keys.

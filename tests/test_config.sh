@@ -125,6 +125,31 @@ CS_STATUSLINE_LAYOUT=band" "$(cat "$MCFG")" "other lines kept in order, the key 
     assert_eq "$before" "$(cat "$MCFG"; printf x)" "the same set twice leaves the same bytes" || return 1
 }
 
+# A relative XDG_CONFIG_HOME counts as unset, as the XDG spec has it: set
+# writes ~/.config/cs/config from any folder, and every reader run from
+# another folder (the loader the hooks and the status line carry, and cs
+# itself) reads that file.
+test_machine_file_ignores_a_relative_xdg_config_home() {
+    local probe="$TEST_TMPDIR/probe.sh" out rc=0
+    mkdir -p "$TEST_TMPDIR/a" "$TEST_TMPDIR/b"
+    (cd "$TEST_TMPDIR/a" && XDG_CONFIG_HOME=rel/cfg cs_plain -config set CS_STATUSLINE_LAYOUT band) > /dev/null \
+        || { echo "  FAIL: set exited non-zero"; return 1; }
+    assert_eq "CS_STATUSLINE_LAYOUT=band" "$(cat "$MCFG" 2>/dev/null)" "set writes ~/.config/cs/config" || return 1
+    assert_eq "" "$(ls "$TEST_TMPDIR/a")" "set writes nothing under the folder it ran in" || return 1
+    cat > "$probe" <<'EOF'
+set -euo pipefail
+. "$1"
+cs_config_source CS_STATUSLINE_LAYOUT
+printf '%s|%s\n' "${CS_STATUSLINE_LAYOUT-unset}" "$_CS_CFG_SOURCE"
+EOF
+    out=$(cd "$TEST_TMPDIR/b" && XDG_CONFIG_HOME=rel/cfg bash "$probe" "$HOOKS/cs-config.sh" 2>&1) || rc=$?
+    assert_eq "0|band|machine" "$rc|$out" "the hooks' loader from another folder reads the file" || return 1
+    out=$(cd "$TEST_TMPDIR/b" && XDG_CONFIG_HOME=rel/cfg cs_plain -config get CS_STATUSLINE_LAYOUT) || rc=$?
+    assert_eq "0|band" "$rc|$out" "cs from another folder reads the file" || return 1
+    out=$(cd "$TEST_TMPDIR/b" && env -u HOME XDG_CONFIG_HOME=rel/cfg bash "$probe" "$HOOKS/cs-config.sh" 2>&1) || rc=$?
+    assert_eq "0|unset|default" "$rc|$out" "no HOME and a relative XDG_CONFIG_HOME name no machine file" || return 1
+}
+
 # unset removes every line of the key and keeps the rest; a key the file
 # does not hold, or no file at all, changes nothing and is no error.
 test_unset_removes_every_line_of_the_key() {
@@ -906,6 +931,7 @@ echo ""
 
 run_test test_loader_reads_nothing_from_a_file_it_cannot_read
 run_test test_set_writes_a_new_machine_file
+run_test test_machine_file_ignores_a_relative_xdg_config_home
 run_test test_set_keeps_every_other_line
 run_test test_unset_removes_every_line_of_the_key
 run_test test_unset_refuses_a_file_it_cannot_read

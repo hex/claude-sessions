@@ -28,6 +28,25 @@ The installer deploys these components:
 
 See [hook and mod behavior](hooks.md) and [rotate and wrap keys](#rotate-and-wrap-keys).
 
+### Ripgrep for session history
+
+Session history needs ripgrep (`rg`): the [session-history](../skills/session-history/SKILL.md) skill's search, the Past conversations block `scope-prompt.sh` adds to each prompt, and the search mirror `session-history-mirror.sh` adds to each search of the session's notes. Without `rg` on `PATH` these three do nothing; the rest of cs works the same. macOS does not ship ripgrep.
+
+When no `rg` that can run is on `PATH` (a file named `rg` that is not executable does not count), the installer, and so `cs -update`, which runs it, names the one command that installs ripgrep:
+
+| System | Package manager found | Command | Where `rg` goes |
+|---|---|---|---|
+| macOS | `brew` | `brew install ripgrep` | beside `brew`: `/opt/homebrew/bin/rg` on Apple silicon, `/usr/local/bin/rg` on Intel |
+| Linux | the first of `apt-get`, `dnf`, `pacman`, `zypper`, `apk` | `sudo apt-get install -y ripgrep`, `sudo dnf install -y ripgrep`, `sudo pacman -S --noconfirm ripgrep`, `sudo zypper --non-interactive install ripgrep` or `sudo apk add ripgrep`; no `sudo` when run as root | `/usr/bin/rg` |
+
+- On a terminal (stdin and stdout both), with a command you can run, it explains what session history uses `rg` for and asks `Install ripgrep? [y/n]`. `y` runs the command on the terminal, where `sudo` may ask for a password, then checks that `rg` is on `PATH` and says where. A failed command prints its exit status and points at another way to install ripgrep; Ctrl-C stops the command, not the install, and the installer names the command to run later, or says where `rg` is when the command carried on past it and installed ripgrep. Either way the install carries on.
+- The installer records `n` in `~/.config/cs/ripgrep-declined` (`$XDG_CONFIG_HOME/cs/ripgrep-declined` when you set it to an absolute path), and neither the installer nor `cs -update` asks again; each prints one line naming the command instead. For the question again, remove the file and run `cs -update`. `cs -uninstall` removes it.
+- The question takes only `y` or `n`, as the shell-init and rotate and wrap keys questions do. Enter alone answers nothing, so an Enter typed after the question before it, still waiting in the input, cannot answer this one. End of input leaves the question unanswered, and the next install asks again.
+- Where it cannot ask, it prints a short note instead, with the command or page and the file that hides the note: with no terminal (a piped install, CI, an update run by Claude), with no package manager it knows (it points at [ripgrep's install page](https://github.com/BurntSushi/ripgrep#installation)), and on Linux as a user who is not root with no `sudo` (it names the command to run as root).
+- To hide the note, create `~/.config/cs/ripgrep-declined` (an empty file); every install then prints only the one line naming the command.
+- With `rg` on `PATH` it says nothing.
+- While `rg` is missing and the session-history skill is in place, `cs -doctor` warns and names the same command or page.
+
 ### Settings backups
 
 - Settings changes create sibling backups named `settings.json.cs-bak.<UTC stamp>` and preserve the original file mode.
@@ -412,7 +431,7 @@ export CS_PLATFORM_OVERRIDE="linux"   # macos, wsl, or linux
 ## Settings file
 
 Two files hold settings in one format: this machine's
-`~/.config/cs/config` (under `$XDG_CONFIG_HOME/cs/` when you set that), and a
+`~/.config/cs/config` (under `$XDG_CONFIG_HOME/cs/` when you set that to an absolute path), and a
 session's own `.cs/local/config`, which outranks it in that session. `cs
 -config` writes both:
 
@@ -615,7 +634,7 @@ release that mounts one takes the chord from the band without a warning.
   whose chord is taken keeps a key; a conflict on Ctrl+X 1 or Ctrl+X 2 does
   not keep them.
 - The installer records the answer in `~/.config/cs/option-keys` (`yes` or
-  `no`; `$XDG_CONFIG_HOME/cs/option-keys` when you set that). After a `no` it
+  `no`; `$XDG_CONFIG_HOME/cs/option-keys` when you set that to an absolute path). After a `no` it
   never asks again. After a `yes`, every install and `cs -update` adds any of
   the keys nothing binds, so a machine that bound Ctrl+X R and Ctrl+X W before
   gets Ctrl+X 1 and Ctrl+X 2 on its next update, without another
@@ -687,7 +706,7 @@ in `settings.json`:
 
 To turn cs's tips off, delete the `tipsFile` line or set it to `""`. The
 installer records each choice in `~/.config/cs/tips-file` (under
-`$XDG_CONFIG_HOME` when you set it): `named` after it names cs's file, and
+`$XDG_CONFIG_HOME` when you set it to an absolute path): `named` after it names cs's file, and
 `declined` after you take the file out. `cs -update` then leaves the setting
 alone. To get cs's tips back, delete `~/.config/cs/tips-file` and run
 `cs -update`. The installer reads a record that holds any other value as

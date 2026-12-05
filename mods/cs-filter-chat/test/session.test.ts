@@ -97,6 +97,7 @@ for (const [name, env, machine, session_, reply, vets] of [
   ['the machine file says on where the session file says nothing', { HOME: '/home/a' }, '/home/a/.config/cs/config', undefined, 'on', 1],
   ['the session file off outranks the machine file on', { HOME: '/home/a' }, '/home/a/.config/cs/config', 'CS_FILTER_CHAT=0\n', 'off', 0],
   ['XDG_CONFIG_HOME names the machine file', { XDG_CONFIG_HOME: '/x', HOME: '/home/a' }, '/x/cs/config', undefined, 'on', 1],
+  ['a relative XDG_CONFIG_HOME counts as unset', { XDG_CONFIG_HOME: 'rel/cfg', HOME: '/home/a' }, '/home/a/.config/cs/config', undefined, 'on', 1],
 ] as const) test(`${name}, as cs resolves a setting`, async ($, on) => {
   const files = new Map<string, string>()
   if (session_ !== undefined) files.set(FILTER_CHAT, session_)

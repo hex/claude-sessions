@@ -630,9 +630,9 @@ adopt_worktrees() {  # [--dry-run]
 # dotfiles manager's copy does not keep cs's keys. The recorded answer goes
 # too, so a later install asks again.
 _uninstall_rotate_wrap_keys() {
-    local file ours held stripped
+    local file ours held stripped answer_file
     file="$(_cs_keybindings_file)"
-    rm -f "$(_cs_rotate_wrap_keys_answer_file)"
+    if answer_file=$(_cs_rotate_wrap_keys_answer_file); then rm -f "$answer_file"; fi
     [ -e "$file" ] || return 0
     if ! command -v jq >/dev/null 2>&1; then
         warn "jq not found - cannot remove cs's rotate/wrap bindings from $file"
@@ -826,7 +826,12 @@ run_uninstall() {
         info "Removed cs-subagent-statusline registration from settings.json"
     fi
 
-    rm -f "$(_statusline_declined_marker)" "$(_cs_tips_record_file)" "$(_cs_shell_init_declined_file)"
+    # Each record path fails with no folder for cs's records, and then there
+    # is no record to remove.
+    local record_path record
+    for record_path in _statusline_declined_marker _cs_tips_record_file _cs_shell_init_declined_file _cs_ripgrep_declined_file; do
+        if record=$("$record_path"); then rm -f "$record"; fi
+    done
 
     # The .exe name is only ever a leftover from an install that predates
     # dropping Windows; remove it too so an upgrade leaves nothing behind.

@@ -208,10 +208,39 @@ CS_MOD_FILES=(
 # shellcheck disable=SC2034,SC2088  # read by install.sh and run_uninstall; Claude Code expands the ~
 CS_TIPS_FILE="~/.claude/skills/cs/tips.json"
 
+# The folder of this machine's cs records: $XDG_CONFIG_HOME/cs, or
+# ~/.config/cs when XDG_CONFIG_HOME is unset, empty or relative. The XDG spec
+# calls a relative value invalid; read as given, it would name a folder under
+# wherever cs or the installer runs, and a record written there would be
+# missed from anywhere else. With HOME unset or empty too there is no folder:
+# it prints nothing and returns 1, and each caller records nothing (a path
+# built from the empty capture would land under /). KEEP IN SYNC with
+# _cs_config_dir_resolve in
+# lib/03-config.sh (the hooks and the status line read these files without
+# this fragment), machineConfigPath in mods/cs-filter-chat/hooks/session.ts,
+# readFilterChat in mods/cs/hooks/register.tsx and config_dir in
+# tui/src/session.rs.
+_cs_config_dir() {
+    case "${XDG_CONFIG_HOME:-}" in
+        /*) printf '%s\n' "$XDG_CONFIG_HOME/cs" ;;
+        *)
+            [ -n "${HOME:-}" ] || return 1
+            printf '%s\n' "$HOME/.config/cs"
+            ;;
+    esac
+}
+
+# Why a record went unkept when _cs_config_dir names no folder, for the
+# messages that say so.
+# shellcheck disable=SC2034  # read by lib/70-statusline.sh and lib/60-doctor.sh
+CS_NO_CONFIG_DIR="HOME is not set and XDG_CONFIG_HOME is not an absolute path"
+
 # Whether cs named its tips file, as install.sh records it: "named", or
 # "declined" once the person took the pointer out, so cs -update leaves it out.
 _cs_tips_record_file() {
-    echo "${XDG_CONFIG_HOME:-$HOME/.config}/cs/tips-file"
+    local dir
+    dir=$(_cs_config_dir) || return 1
+    echo "$dir/tips-file"
 }
 
 # Every file install.sh deploys from the repo, one repo path per line: the
@@ -347,7 +376,9 @@ _cs_keybindings_file() {
 # keys were Option+1 / Option+2, so a machine that said yes then gets the
 # chords on its next install.
 _cs_rotate_wrap_keys_answer_file() {
-    printf '%s\n' "${XDG_CONFIG_HOME:-$HOME/.config}/cs/option-keys"
+    local dir
+    dir=$(_cs_config_dir) || return 1
+    printf '%s\n' "$dir/option-keys"
 }
 
 # The startup file an interactive shell of the user's reads, where the line
@@ -408,8 +439,88 @@ _cs_shell_loads_shell_init() {  # zsh|bash
 # Where the installer records a no to its offer of the cs -shell-init line;
 # cs -uninstall removes it.
 _cs_shell_init_declined_file() {
-    printf '%s
-' "${XDG_CONFIG_HOME:-$HOME/.config}/cs/shell-init-declined"
+    local dir
+    dir=$(_cs_config_dir) || return 1
+    printf '%s\n' "$dir/shell-init-declined"
+}
+
+# Where the installer records a no to its offer of ripgrep; cs -uninstall
+# removes it.
+_cs_ripgrep_declined_file() {
+    local dir
+    dir=$(_cs_config_dir) || return 1
+    printf '%s\n' "$dir/ripgrep-declined"
+}
+
+# ripgrep's own page on installing it, for a machine with no package manager
+# cs knows.
+# shellcheck disable=SC2034  # read by install.sh and cs -doctor
+CS_RIPGREP_INSTALL_PAGE="https://github.com/BurntSushi/ripgrep#installation"
+
+# The one command that installs ripgrep with the package manager this machine
+# has, set in _CS_RG_INSTALL, with the manager's name in _CS_RG_MANAGER, where
+# it puts rg in _CS_RG_PATH, _CS_RG_SUDO set to 1 when the command runs
+# through sudo, and in _CS_RG_HOW the words that finish "To install it, ":
+# "run: <command>", "run as root: <command>" or "see <ripgrep's page>".
+# macOS: Homebrew, which puts rg beside brew. Linux: the first of apt-get,
+# dnf, pacman, zypper and apk found, through sudo unless run as root.
+# Returns 0 when this user can run the command; 2 when only root can, a user
+# who is not root having no sudo; 1 when there is no manager cs knows:
+# another system, or neither uname nor a manager on PATH.
+_cs_ripgrep_install_plan() {
+    local system manager brew
+    _CS_RG_INSTALL=() _CS_RG_MANAGER="" _CS_RG_PATH="" _CS_RG_SUDO=""
+    _CS_RG_HOW="see $CS_RIPGREP_INSTALL_PAGE"
+    # No uname answers as no system cs knows, which has no manager either.
+    system=$(uname -s 2>/dev/null) || system=""
+    case "$system" in
+        Darwin)
+            brew=$(command -v brew 2>/dev/null) || return 1
+            _CS_RG_INSTALL=(brew install ripgrep)
+            _CS_RG_MANAGER=Homebrew
+            _CS_RG_PATH="${brew%/*}/rg"
+            _CS_RG_HOW="run: ${_CS_RG_INSTALL[*]}"
+            return 0
+            ;;
+        Linux) ;;
+        *) return 1 ;;
+    esac
+    for manager in apt-get dnf pacman zypper apk; do
+        command -v "$manager" > /dev/null 2>&1 && break
+        manager=""
+    done
+    case "$manager" in
+        apt-get) _CS_RG_INSTALL=(apt-get install -y ripgrep); _CS_RG_MANAGER=apt ;;
+        dnf) _CS_RG_INSTALL=(dnf install -y ripgrep); _CS_RG_MANAGER=dnf ;;
+        pacman) _CS_RG_INSTALL=(pacman -S --noconfirm ripgrep); _CS_RG_MANAGER=pacman ;;
+        zypper) _CS_RG_INSTALL=(zypper --non-interactive install ripgrep); _CS_RG_MANAGER=zypper ;;
+        apk) _CS_RG_INSTALL=(apk add ripgrep); _CS_RG_MANAGER=apk ;;
+        "") return 1 ;;
+        *) echo "cs: no install command for package manager $manager" >&2; return 1 ;;
+    esac
+    _CS_RG_PATH=/usr/bin/rg
+    if [ "$(id -u 2>/dev/null)" = 0 ]; then
+        _CS_RG_HOW="run: ${_CS_RG_INSTALL[*]}"
+        return 0
+    fi
+    if ! command -v sudo > /dev/null 2>&1; then
+        _CS_RG_HOW="run as root: ${_CS_RG_INSTALL[*]}"
+        return 2
+    fi
+    _CS_RG_INSTALL=(sudo "${_CS_RG_INSTALL[@]}")
+    _CS_RG_SUDO=1
+    _CS_RG_HOW="run: ${_CS_RG_INSTALL[*]}"
+    return 0
+}
+
+# Prints the rg a command lookup finds, and fails when there is none or it is
+# not an executable file: with no other rg on PATH, the lookup still names a
+# mode-644 one, which cannot run.
+_cs_rg_on_path() {
+    local rg
+    rg=$(command -v rg 2>/dev/null) || return 1
+    [ -f "$rg" ] && [ -x "$rg" ] || return 1
+    printf '%s\n' "$rg"
 }
 
 # Whether a keybindings file has the shape cs reads and merges into: one JSON

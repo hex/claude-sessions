@@ -217,8 +217,9 @@ echo ""
 
 # Uninstall does not edit the user's startup files, so a line still running
 # cs -shell-init is named with its file: left there, it errors in each new
-# shell once cs is gone. A file without the line is not named. The record of
-# a no to the installer's offer goes with the rest of cs's files.
+# shell once cs is gone. A file without the line is not named. The records of
+# a no to the installer's offers of the line and of ripgrep go with the rest
+# of cs's files.
 test_uninstall_names_a_startup_file_that_still_runs_shell_init() {
     local home="$TEST_TMPDIR/si-home" root="$TEST_TMPDIR/si-sessions" stub="$TEST_TMPDIR/si-mount-stub"
     _stage_install "$home"
@@ -227,6 +228,7 @@ test_uninstall_names_a_startup_file_that_still_runs_shell_init() {
     printf 'export FOO=1\n' > "$home/.bashrc"
     mkdir -p "$home/.config/cs"
     : > "$home/.config/cs/shell-init-declined"
+    : > "$home/.config/cs/ripgrep-declined"
     _stub_mount_table "$stub" "/dev/disk3s5 on /System/Volumes/Data (apfs, local, journaled)" || return 1
     local rc=0 out
     printf 'ynn' | HOME="$home" ZDOTDIR="$home/zdot" CS_SESSIONS_ROOT="$root" PATH="$stub:$PATH" "$CS_BIN" -uninstall \
@@ -237,6 +239,7 @@ test_uninstall_names_a_startup_file_that_still_runs_shell_init() {
         "$(printf '%s\n' "$out" | grep -F 'still runs cs -shell-init' | sed 's/^[^/]*//')" "only ZDOTDIR's .zshrc is named" || return 1
     assert_eq 'export FOO=1' "$(cat "$home/.bashrc")" "the .bashrc without the line is left as it was" || return 1
     assert_not_exists "$home/.config/cs/shell-init-declined" "the installer's record of a no to its offer is removed" || return 1
+    assert_not_exists "$home/.config/cs/ripgrep-declined" "the installer's record of a no to its ripgrep offer is removed" || return 1
 }
 
 run_test test_uninstall_with_a_live_session_removes_nothing

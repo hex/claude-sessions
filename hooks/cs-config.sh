@@ -370,9 +370,24 @@ _cs_config_see() {  # key
     _CS_CFG_SEEN="${_CS_CFG_SEEN-}$1 "
 }
 
+# The folder of this machine's cs files, in _CS_CONFIG_DIR: $XDG_CONFIG_HOME/cs
+# when that is an absolute path, else $HOME/.config/cs, else empty. A relative
+# XDG_CONFIG_HOME counts as unset, as the XDG spec has it: read as given, it
+# would name a folder under wherever the hook or the bar runs. No HOME (a hook
+# Claude Code runs with a bare environment) names no folder at all, rather
+# than /.config/cs. A variable, not a printed line, so a repaint pays for no
+# subshell. KEEP IN SYNC with _cs_config_dir in lib/01-manifests.sh, which
+# writes the records cs and the installer keep here.
+_cs_config_dir_resolve() {
+    case "${XDG_CONFIG_HOME:-}" in
+        /*) _CS_CONFIG_DIR="$XDG_CONFIG_HOME/cs" ;;
+        *) _CS_CONFIG_DIR="${HOME:+$HOME/.config/cs}" ;;
+    esac
+}
+
 # Fills each allowed key the environment does not pin from the session's file
 # (<session_dir>/.cs/local/config), else this machine's
-# (${XDG_CONFIG_HOME:-$HOME/.config}/cs/config), in this shell only: every
+# (<_CS_CONFIG_DIR>/config), in this shell only: every
 # fill is unexported, so a child reads the files itself and an edit reaches
 # the next repaint and the next hook, and nothing a launch hands claude can
 # pose as a pin. A flag's 0 fills as unset, so readers testing = "1" and
@@ -390,14 +405,8 @@ _cs_config_see() {  # key
 # _CS_CONFIG_IGNORED.
 cs_config_load() {  # [session_dir]
     local rec key arm src have from cand
-    # No XDG_CONFIG_HOME and no HOME (a hook Claude Code runs with a bare
-    # environment) names no machine file at all, rather than /.config.
-    _CS_CONFIG_MACHINE=""
-    if [ -n "${XDG_CONFIG_HOME:-}" ]; then
-        _CS_CONFIG_MACHINE="$XDG_CONFIG_HOME/cs/config"
-    elif [ -n "${HOME:-}" ]; then
-        _CS_CONFIG_MACHINE="$HOME/.config/cs/config"
-    fi
+    _cs_config_dir_resolve
+    _CS_CONFIG_MACHINE="${_CS_CONFIG_DIR:+$_CS_CONFIG_DIR/config}"
     _CS_CONFIG_SESSION=""
     [ -z "${1:-}" ] || _CS_CONFIG_SESSION="$1/.cs/local/config"
     _CS_CONFIG_IGNORED=""

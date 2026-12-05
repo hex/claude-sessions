@@ -11,7 +11,7 @@ _config_label() {  # file, [session name]
         return 0
     fi
     if [ -z "$1" ]; then
-        _CONFIG_LABEL="this machine's settings file (neither XDG_CONFIG_HOME nor HOME is set)"
+        _CONFIG_LABEL="this machine's settings file (HOME is not set, and XDG_CONFIG_HOME is not an absolute path)"
         return 0
     fi
     # shellcheck disable=SC2088  # a ~ for the person to read, never expanded
