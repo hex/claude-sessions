@@ -69,7 +69,9 @@ change what decides it: only cs and its hooks write there, the sandbox
 keeps the run's shell out, and the guard refuses every Write, Edit and
 NotebookEdit into it. Every start of the session while `state` reads
 `running` or `verifying` carries the run's rails. `cs -rm` and the
-picker's delete remove the folder with the session. `cs -doctor` names a
+picker's delete remove the folder with the session, and `/finish` removes
+it with the worktree once it has kept `facts.md` and `brief.md` in the
+base (`unattended/<task>/` below). `cs -doctor` names a
 folder whose session no longer exists, and `cs -spawn --unattended`
 refuses the name until you remove the folder.
 
@@ -214,7 +216,8 @@ removes anything, except the prompt hook's launch mark in `scope-prompt.trace`.
 | `vault-holders` | Process ids of every `cs` run that mounted or joined this session's vault. The volume unmounts only when none of them and no session lock is alive. A `cs` that adds or drops its line takes turns with the others through `vault-holders.mutex.lock`. |
 | `vault-waiter.pid` | The background waiter the SessionEnd hook leaves to unmount the vault once the lead conversation's Claude Code exits. An open that finds the vault mounted with nothing alive behind it stops this waiter first. |
 | `vault-detach.pid` | The `diskutil eject` that waiter started, so a reopen can stop an unmount in flight. |
-| `unattended/notes/` | What an unattended run's model writes: `decisions.md` (one `## D<n>` entry per judgment call, with where the run made it), `parked.md`, `report.md`, `deliver/<id>.md` (the page of an `analysis` or `options` item), and the verifier's `verdict`, which the guard lets only a subagent write. `/finish` removes them with the worktree. The open that takes an unattended seed makes the folder; the run's other files sit in `.unattended/<name>/` at the sessions root, described above. |
+| `unattended/notes/` | What an unattended run's model writes: `decisions.md` (one `## D<n>` entry per judgment call, with where the run made it), `parked.md`, `report.md`, `deliver/<id>.md` (the page of an `analysis` or `options` item), and the verifier's `verdict`, which the guard lets only a subagent write. `/finish` keeps them in the base before it removes the worktree (`unattended/<task>/`). The open that takes an unattended seed makes the folder; the run's other files sit in `.unattended/<name>/` at the sessions root, described above. |
+| `unattended/<task>/` | In a base session: what `/finish` kept of an unattended run of `<base>@<task>` before it removed the worktree and the run folder: `notes/` as the run left it, `facts.md` and `brief.md`. A later run of the same task gets `<task>-2/`, then `<task>-3/`, so `/finish` never writes over a kept copy, and it copies no link. Nothing reads the folder; it goes with the session (`cs -rm`). |
 | `queue/` | The walk-away task queue (`cs -queue`): one file per task, staged in `queue.tmp/` and renamed into place so the drain never reads a torn entry. The drain hands out the lexically first file and records its name in `queue.current`. When that task's turn ends, the drain pops the file `queue.current` names by moving it aside, so a second drain that races it loses the rename. |
 | `queue.state` | Drain state machine for the queue: `idle`, `armed`, or `draining`. [Queue states and transitions](#queue-states-and-transitions) lists what writes and reads it. |
 | `queue.mode` | How a started run hands over its tasks: `subagents` or `workflow`; absent runs them in the conversation. Written by `cs -queue start` with a mode. Removed by `cs -queue start` without one, by `cs -queue clear`, and by the drain when the run finishes. A run that parks for any reason, or loses its pop, keeps it until the next `cs -queue start` or `cs -queue clear`. The open of a `cs -spawn`ed session arms the queue without touching this file, so that run hands over its tasks in whatever mode the file still holds. |

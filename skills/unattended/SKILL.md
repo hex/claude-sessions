@@ -399,8 +399,8 @@ say what changed.
 cs mails this session from `<base>@<task>` when the run ends, `done` or
 `parked`. The body starts `unattended run <base>@<task> is done` or
 `... is parked`, then why, the path of `facts.md` or that cs could not
-write it, the path of `report.md` and, when the run took tasks, what to do
-with them. Reading the mail here (`cs -msg`) can raise a permission prompt,
+write it, the path of `report.md`, the folder of this session where
+`/finish` keeps them and, when the run took tasks, what to do with them. Reading the mail here (`cs -msg`) can raise a permission prompt,
 so the reconcile waits for a person where one shows.
 
 - **A done end** asks you to reconcile your task list. Read `facts.md`:
@@ -412,8 +412,10 @@ so the reconcile waits for a person where one shows.
   pending until the user picks one of its options. Add a note to it
   (TaskUpdate, its description) naming the page the mail gives, and mark
   it completed only once the user has picked. When the mail says the run
-  wrote no options page for it, note that its options are missing instead. `/finish` removes that page
-  with the worktree, so say so when you tell the user about the task.
+  wrote no options page for it, note that its options are missing instead.
+  `/finish` keeps the page in this session, under the folder the mail
+  names, `.cs/local/unattended/<task>/notes/deliver/` (or `<task>-2/` and
+  on): name that path in the note too.
 - **A parked end**, or an end whose `facts.md` cs could not write, asks you
   to leave every task the run took pending until a person checks the run.
   Mark nothing: nothing verified the work, and `facts.md` lists a task
@@ -431,8 +433,10 @@ it holds no heading cs can count; the commits `facts.md` counts under
 no item's count holds; each parked item with the one action `report.md` says
 unblocks it; and that `/finish <task>` lands the branch. Say that
 `report.md`, `decisions.md` and the pages under `notes/deliver/` are in the
-run's worktree, at `.cs/local/unattended/notes/`, which `/finish` removes
-with the worktree: the user reads them before `/finish`.
+run's worktree, at `.cs/local/unattended/notes/`, until `/finish`; it then
+keeps `notes/`, `facts.md` and `brief.md` in this session at the folder the
+mail names, `.cs/local/unattended/<task>/`, or `<task>-2/` and on when an
+earlier run's copy is there, and prints the folder it used.
 
 Two other mails ask nothing of your task list, and one kind of failed start
 sends none: leave the tasks pending.
