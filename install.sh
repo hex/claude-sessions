@@ -548,6 +548,7 @@ _cs_ripgrep_declined_file() {
 
 # ripgrep's own page on installing it, for a machine with no package manager
 # cs knows.
+# shellcheck disable=SC2034  # read by install.sh and cs -doctor
 CS_RIPGREP_INSTALL_PAGE="https://github.com/BurntSushi/ripgrep#installation"
 
 # The one command that installs ripgrep with the package manager this machine
@@ -1668,7 +1669,7 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "cf695c12a1b97a46b1abbddde95b2c9c96994244eaaeecb9520826f89852ec5a  bin/cs"
+    "6e45f6cb26a5eadda8496229f38a37c2ba6fa4210f024c8715e02f98f16251e3  bin/cs"
     "abdcf31484d4df77032a4d897139d5aaf3ddfb432d6972806a6cf0f1d6a414ca  bin/cs-secrets"
     "e75ab0ab3b83d69ffbcd7554a823d9dcb1c95bcab4f28656f62c2f76817993ab  bin/cs-statusline"
     "324691a50519294a125520ee96e279bb02a08b1a4c2e4804cf9347c617521044  bin/cs-subagent-statusline"

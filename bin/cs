@@ -459,6 +459,7 @@ _cs_ripgrep_declined_file() {
 
 # ripgrep's own page on installing it, for a machine with no package manager
 # cs knows.
+# shellcheck disable=SC2034  # read by install.sh and cs -doctor
 CS_RIPGREP_INSTALL_PAGE="https://github.com/BurntSushi/ripgrep#installation"
 
 # The one command that installs ripgrep with the package manager this machine
