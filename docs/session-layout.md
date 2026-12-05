@@ -57,7 +57,7 @@ guard's count of the run's tool calls) and `excluded` (the commands
 Claude Code's settings let out of the sandbox, which the guard denies,
 written at each start). The run's Stop hook adds `verify/` (each verify
 round's files and the results of its `## Done when` checks, with the
-refs read before and after them, `refs-before` and `refs-after`),
+refs read before them and as their script ended, `refs-before` and `refs-after`),
 `refs-moved` (the refs that moved while a round's checks ran, for `facts.md`),
 `verify-rounds` (the count of failed rounds), `progress` (the tool
 count, `HEAD` and a checksum of the tree outside `.cs/` at the last
