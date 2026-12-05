@@ -144,9 +144,15 @@ _stage_os() {  # os
 
 # The paths of the base repository's .git that every start denies on macOS,
 # whatever refs the base holds: the base checkout's HEAD, index, reflog and
-# merge, cherry-pick, revert, rebase and fetch state, packed-refs, and every
-# ref namespace but refs/heads.
+# merge, cherry-pick, revert, rebase and fetch state, packed-refs, every ref
+# namespace but refs/heads, and, as Claude Code globs, any namespace no ref
+# has made yet whose name parts from heads at an ASCII character.
 _fixed_denies() {
+    local prefix
+    for prefix in refs logs/refs; do
+        printf '%s\n' "$prefix/[!-.0-gi-~]*" "$prefix/h" "$prefix/h[!-.0-df-~]*" "$prefix/he" "$prefix"'/he[!-.0-`b-~]*' \
+            "$prefix/hea" "$prefix/hea[!-.0-ce-~]*" "$prefix/head" "$prefix/head[!-.0-rt-~]*" "$prefix/heads[!-.0-~]*"
+    done
     printf '%s\n' AUTO_MERGE AUTO_MERGE.lock CHERRY_PICK_HEAD CHERRY_PICK_HEAD.lock FETCH_HEAD FETCH_HEAD.lock \
         HEAD HEAD.lock MERGE_HEAD MERGE_HEAD.lock ORIG_HEAD ORIG_HEAD.lock REVERT_HEAD REVERT_HEAD.lock \
         index index.lock logs/HEAD packed-refs rebase-apply rebase-merge sequencer \
