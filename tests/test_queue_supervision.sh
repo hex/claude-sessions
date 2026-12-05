@@ -3691,6 +3691,61 @@ test_run_refs_of_a_check_run_stopped_mid_item_are_read_at_the_compare() {
     assert_file_contains "$run/refs-moved" "^- refs/heads/rel moved from $head to $moved while the checks ran\." "the move the dying item made is listed" || return 1
 }
 
+# An item that does not die on the TERM that stops its check run, and moves
+# a ref a second later, is seen by the Stop that comes at once: the hook's
+# read at the compare waits until the item cs stopped is gone.
+test_run_refs_read_at_the_compare_wait_for_the_stopped_item() {
+    _un_verifying "vw" '- `sleep 20`' '- the README says hello'
+    local run head moved pid rc=0
+    run=$(_un_run)
+    _un_git branch rel || return 1
+    head=$(_un_head)
+    moved=$(_un_git commit-tree "$head^{tree}" -p "$head" -m "rel moves a second after the stop")
+    _un_round
+    { _un_git for-each-ref --format='%(refname)%09%(objectname)'; printf 'HEAD\t%s\n' "$(cat "$CLAUDE_SESSION_DIR/.git/HEAD")"; } > "$(_un_checks)/refs-before"
+    printf '1\03720\037%s\n' "trap 'kill \$s; sleep 1; git update-ref refs/heads/rel $moved; exit 1' TERM; sleep 20 & s=\$!; : > '$TEST_TMPDIR/armed'; wait" > "$run/verify/commands"
+    mkdir -p "$CLAUDE_SESSION_META_DIR/local/wake"
+    ( cd "$CLAUDE_SESSION_DIR" && exec perl -e 'use POSIX qw(setsid); setsid(); exec @ARGV or exit 127' \
+        -- bash "$HOOKS_DIR/unattended-check.sh" "$run/verify" "$(_un_checks)" "$CLAUDE_SESSION_META_DIR/local/wake/checks-0123456789abcdef" ) \
+        > /dev/null 2>&1 < /dev/null &
+    pid=$!
+    printf '%s\n' "$pid" > "$run/verify/pid"
+    wait_until test -s "$(_un_checks)/running" || { echo "  FAIL: the item never started"; return 1; }
+    wait_until test -f "$TEST_TMPDIR/armed" || { echo "  FAIL: the item never armed"; return 1; }
+    _un_wake_file checks-0123456789abcdef-late
+    _un_check_wake checks-0123456789abcdef-late > /dev/null || rc=$?
+    assert_eq "2" "$rc" "fixture: the late wake wakes the conversation" || return 1
+    assert_eq "$head" "$(_un_git rev-parse refs/heads/rel)" "fixture: rel has not moved when the Stop comes" || return 1
+    _un_verdict "PASS $head"
+    _un_stop "The verifier is done." > /dev/null || return 1
+    wait "$pid" 2>/dev/null
+    assert_eq "$moved" "$(_un_git rev-parse refs/heads/rel)" "fixture: the stopped item moved rel" || return 1
+    assert_file_contains "$run/refs-moved" "^- refs/heads/rel moved from $head to $moved while the checks ran\." "the move the stopped item made a second on is listed" || return 1
+}
+
+# A check item still going when the hook's wait for it is over leaves refs
+# that may still move: cs could not read them, and the run parks, saying so.
+test_run_refs_compare_parks_when_the_stopped_item_outlives_the_wait() {
+    _un_verifying "vx" '- `true`' '- the README says hello'
+    local run nonce head item started
+    run=$(_un_run)
+    head=$(_un_head)
+    _un_stop "Every item is done." > /dev/null || return 1
+    nonce=$(cat "$run/verify/nonce")
+    wait_until test -f "$CLAUDE_SESSION_META_DIR/local/wake/checks-$nonce" || { echo "  FAIL: the check script never ended"; return 1; }
+    rm -f "$run/verify/checks/$nonce/refs-after"
+    item=$( (perl -e '$SIG{TERM} = "IGNORE"; sleep 60' > /dev/null 2>&1 < /dev/null & printf '%s\n' "$!") )
+    printf '%s\n%s\n' "$item" "$(LC_ALL=C ps -o lstart= -p "$item")" > "$run/verify/checks/$nonce/running"
+    _un_verdict "PASS $head"
+    started=$SECONDS
+    _un_stop "The verifier is done." > /dev/null || { kill -KILL "$item"; return 1; }
+    kill -KILL "$item" || return 1
+    [ $((SECONDS - started)) -ge 12 ] || { echo "  FAIL: the Stop did not wait for the item"; return 1; }
+    [ $((SECONDS - started)) -lt 20 ] || { echo "  FAIL: the Stop waited for the item more than once"; return 1; }
+    assert_eq "parked" "$(cat "$run/state")" "the run is parked" || return 1
+    assert_file_contains "$run/facts.md" "^Outcome: parked, cs could not read the refs of the repository $CLAUDE_SESSION_DIR belongs to once the check item it stopped ended, as it still ran 12 seconds on, so it cannot tell whether one moved while the Done when checks ran\.$" "facts.md says the item outlived the wait" || return 1
+}
+
 # The check script leaves refs-after empty when git cannot list the refs:
 # cs could not read them, and the run parks, naming them.
 test_run_refs_after_left_empty_by_the_check_script_parks_the_run() {
@@ -5599,6 +5654,8 @@ run_test test_run_base_branch_of_a_linked_worktree_moved_by_the_checks_parks_the
 run_test test_run_refs_are_read_from_the_repository_the_first_start_recorded
 run_test test_run_refs_are_read_when_the_check_script_ends
 run_test test_run_refs_of_a_check_run_stopped_mid_item_are_read_at_the_compare
+run_test test_run_refs_read_at_the_compare_wait_for_the_stopped_item
+run_test test_run_refs_compare_parks_when_the_stopped_item_outlives_the_wait
 run_test test_run_refs_after_left_empty_by_the_check_script_parks_the_run
 run_test test_run_refs_without_refs_after_are_read_at_the_compare
 run_test test_run_branch_record_gone_mid_round_parks_naming_it
