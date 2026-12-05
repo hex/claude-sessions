@@ -241,8 +241,13 @@ test_install_without_a_terminal_names_the_ripgrep_command() {
     assert_not_exists "$staged/brew.log" "no brew runs" || return 1
     assert_not_exists "$home/config/cs/ripgrep-declined" "no answer is recorded" || return 1
 
+    # The status line and rotate/wrap keys questions ask on a terminal stdin
+    # whatever stdout is, into the file where nobody sees them, so answers
+    # recorded beforehand keep them from asking.
+    : > "$home/config/cs/statusline-declined"
+    printf 'no\n' > "$home/config/cs/option-keys"
     cat > "$TEST_TMPDIR/rg-stdout.exp" <<EXPECT
-set timeout 120
+set timeout 60
 spawn env -u CLAUDE_CONFIG_DIR -u ZDOTDIR HOME=$home XDG_CONFIG_HOME=$home/config SHELL=/bin/zsh bash -c {bash "\$0" > "\$1" 2>&1} $INSTALL_SH $TEST_TMPDIR/rg-stdout.out
 expect {
     timeout { exit 124 }
