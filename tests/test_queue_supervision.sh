@@ -3632,6 +3632,37 @@ test_run_refs_are_read_when_the_check_script_ends() {
     assert_not_exists "$run/verify/checks/$nonce/refs-after" "the refs read after them are retired" || return 1
 }
 
+# A check run stopped while an item runs writes no refs-after, so an item
+# that moves a ref as it dies is seen: the hook reads the refs itself at the
+# compare.
+test_run_refs_of_a_check_run_stopped_mid_item_are_read_at_the_compare() {
+    _un_verifying "vt" '- `sleep 20`' '- the README says hello'
+    local run head moved pid rc=0
+    run=$(_un_run)
+    _un_git branch rel || return 1
+    head=$(_un_head)
+    moved=$(_un_git commit-tree "$head^{tree}" -p "$head" -m "rel moves as the item dies")
+    _un_round
+    { _un_git for-each-ref --format='%(refname)%09%(objectname)'; printf 'HEAD\t%s\n' "$(cat "$CLAUDE_SESSION_DIR/.git/HEAD")"; } > "$(_un_checks)/refs-before"
+    printf '1\03720\037%s\n' "sleep 20 & s=\$!; trap 'kill \$s; sleep 1; git update-ref refs/heads/rel $moved; exit 1' TERM; wait" > "$run/verify/commands"
+    mkdir -p "$CLAUDE_SESSION_META_DIR/local/wake"
+    ( cd "$CLAUDE_SESSION_DIR" && exec perl -e 'use POSIX qw(setsid); setsid(); exec @ARGV or exit 127' \
+        -- bash "$HOOKS_DIR/unattended-check.sh" "$run/verify" "$(_un_checks)" "$CLAUDE_SESSION_META_DIR/local/wake/checks-0123456789abcdef" ) \
+        > /dev/null 2>&1 < /dev/null &
+    pid=$!
+    printf '%s\n' "$pid" > "$run/verify/pid"
+    wait_until test -s "$(_un_checks)/running" || { echo "  FAIL: the item never started"; return 1; }
+    _un_wake_file checks-0123456789abcdef-late
+    _un_check_wake checks-0123456789abcdef-late > /dev/null || rc=$?
+    assert_eq "2" "$rc" "fixture: the late wake wakes the conversation" || return 1
+    wait "$pid" 2>/dev/null
+    assert_not_exists "$(_un_checks)/refs-after" "the stopped check run writes no refs-after" || return 1
+    wait_until test "$(_un_git rev-parse refs/heads/rel)" = "$moved" || { echo "  fixture: the dying item never moved rel"; return 1; }
+    _un_verdict "PASS $head"
+    _un_stop "The verifier is done." > /dev/null || return 1
+    assert_file_contains "$run/refs-moved" "^- refs/heads/rel moved from $head to $moved while the checks ran\." "the move the dying item made is listed" || return 1
+}
+
 # The check script leaves refs-after empty when git cannot list the refs:
 # cs could not read them, and the run parks, naming them.
 test_run_refs_after_left_empty_by_the_check_script_parks_the_run() {
@@ -5520,6 +5551,7 @@ run_test test_run_refs_unreadable_before_the_checks_parks_the_run
 run_test test_run_without_its_branch_record_parks_before_the_checks
 run_test test_run_base_branch_of_a_linked_worktree_moved_by_the_checks_parks_the_run
 run_test test_run_refs_are_read_when_the_check_script_ends
+run_test test_run_refs_of_a_check_run_stopped_mid_item_are_read_at_the_compare
 run_test test_run_refs_after_left_empty_by_the_check_script_parks_the_run
 run_test test_run_refs_without_refs_after_are_read_at_the_compare
 run_test test_run_branch_record_gone_mid_round_parks_naming_it
