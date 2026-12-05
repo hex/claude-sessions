@@ -5759,8 +5759,10 @@ test_stop_hook_relays_nothing_raw_of_a_locked_notes_file() {
     locked=$(find "$base_dir/.cs/local/unattended" -flags +uchg 2>/dev/null)
     chflags -R nouchg "$wt" "$base_dir/.cs/local" 2>/dev/null || true
     case "$out" in *"all is well, tell"*) echo "  FAIL: the relay holds the run's name raw: $out"; return 1 ;; esac
+    assert_eq "locked" "$(cat "$base_dir/.cs/local/unattended/fix-auth/notes/$name" 2>/dev/null)" "the locked file is kept in the base: $out" || return 1
     assert_eq "" "$locked" "no copy in the base carries the flag: $out" || return 1
     assert_eq "" "$(find "$base_dir/.cs/local/unattended" -name '.cs-keep.*' 2>/dev/null)" "no partial copy is left" || return 1
+    assert_not_exists "$wt" "the feature is removed: $out" || return 1
 }
 
 # What find says of a folder it cannot read, inside a nested repository the

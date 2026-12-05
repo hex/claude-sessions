@@ -1090,20 +1090,61 @@ STUB
 
 # A notes file the run locked (chflags uchg) is kept, and the feature is
 # removed: the base's copy carries no file flag, so the copy can be renamed
-# into place and deleted later, and cs unlocks the run's own file before git
+# into place and deleted later, and cs unlocks the run's own file, and gives
+# the owner write access to a notes folder the run made read-only, before git
 # worktree remove; no partial copy or second folder is left.
 test_remove_feature_keeps_a_locked_notes_file() {
     local wt out rc=0 dir="$CS_SESSIONS_ROOT/ukr8/.cs/local/unattended" stray locked
     require_tool chflags || return $?
     wt=$(_unattended_feature ukr8)
     chflags uchg "$wt/.cs/local/unattended/notes/report.md"
-    "$CS_BIN" -rm ukr8@t --force </dev/null >/dev/null 2>&1 || rc=$?
+    chmod 555 "$wt/.cs/local/unattended/notes/deliver"
+    out=$("$CS_BIN" -rm ukr8@t --force </dev/null 2>&1) || rc=$?
     locked=$(find "$dir" -flags +uchg 2>/dev/null)
     stray=$(find "$dir" -type f 2>/dev/null | grep -v -E '/t/(notes/report\.md|notes/deliver/1\.md|facts\.md|brief\.md)$' || true)
     chflags -R nouchg "$wt" "$dir" 2>/dev/null || true
-    assert_eq "0" "$rc" "the removal succeeds" || return 1
+    chmod -R u+w "$wt" 2>/dev/null || true
+    assert_eq "0" "$rc" "the removal succeeds: $out" || return 1
+    assert_eq "# Report" "$(cat "$dir/t/notes/report.md" 2>/dev/null)" "the locked file is kept: $out" || return 1
     assert_eq "" "$locked" "no copy in the base carries the flag" || return 1
     assert_eq "" "$stray" "no partial copy and no second folder is left" || return 1
+    assert_not_exists "$wt" "the feature is removed" || return 1
+}
+
+# A notes file with an ACL that denies its deletion (chmod +a, macOS) is
+# kept, and the feature is removed: the base's copy carries no ACL, so the
+# copy can be renamed into place, and cs clears the run's own file's ACL
+# before git worktree remove; no partial copy or second folder is left.
+test_remove_feature_keeps_a_notes_file_denied_deletion() {
+    local wt out rc=0 dir="$CS_SESSIONS_ROOT/ukr10/.cs/local/unattended" stray acl
+    wt=$(_unattended_feature ukr10)
+    chmod +a "everyone deny delete" "$wt/.cs/local/unattended/notes/report.md" 2>/dev/null \
+        || { echo "    SKIP: chmod here sets no ACL"; return 77; }
+    out=$("$CS_BIN" -rm ukr10@t --force </dev/null 2>&1) || rc=$?
+    acl=$(/usr/bin/find "$dir" -acl 2>&1)
+    stray=$(find "$dir" -type f 2>/dev/null | grep -v -E '/t/(notes/report\.md|notes/deliver/1\.md|facts\.md|brief\.md)$' || true)
+    /usr/bin/find "$wt" "$dir" -acl -exec /bin/chmod -h -N {} + 2>/dev/null || true
+    assert_eq "0" "$rc" "the removal succeeds: $out" || return 1
+    assert_eq "# Report" "$(cat "$dir/t/notes/report.md" 2>/dev/null)" "the file is kept: $out" || return 1
+    assert_eq "" "$acl" "no copy in the base carries an ACL" || return 1
+    assert_eq "" "$stray" "no partial copy and no second folder is left" || return 1
+    assert_not_exists "$wt" "the feature is removed" || return 1
+}
+
+# On a volume without file flags chflags fails, saying so, with no flag set:
+# the keep goes on, as only a flag that stays set stops a copy.
+test_remove_feature_keeps_notes_where_chflags_is_not_supported() {
+    local wt out rc=0 dir="$CS_SESSIONS_ROOT/ukr11/.cs/local/unattended" bin="$TEST_TMPDIR/flagless-bin"
+    wt=$(_unattended_feature ukr11)
+    mkdir -p "$bin"
+    printf '%s\n' '#!/bin/sh' 'echo "chflags: $2: Operation not supported" >&2' 'exit 1' > "$bin/chflags"
+    chmod +x "$bin/chflags"
+    out=$(PATH="$bin:$PATH" "$CS_BIN" -rm ukr11@t --force </dev/null 2>&1) || rc=$?
+    assert_eq "0" "$rc" "the removal succeeds: $out" || return 1
+    assert_eq "# Report|Option A|facts|brief" \
+        "$(cat "$dir/t/notes/report.md")|$(cat "$dir/t/notes/deliver/1.md")|$(cat "$dir/t/facts.md")|$(cat "$dir/t/brief.md")" \
+        "keeps each file as the run left it" || return 1
+    assert_not_exists "$wt" "the feature is removed" || return 1
 }
 
 # A notes file whose name is near the 255-byte limit is kept: the copy is
@@ -1663,6 +1704,8 @@ run_test test_remove_feature_failed_retry_copy_keeps_the_earlier_copy
 run_test test_remove_feature_replaces_a_kept_record_that_is_a_link
 run_test test_remove_feature_keeps_a_locked_notes_file
 run_test test_remove_feature_keeps_a_notes_file_with_a_long_name
+run_test test_remove_feature_keeps_a_notes_file_denied_deletion
+run_test test_remove_feature_keeps_notes_where_chflags_is_not_supported
 run_test test_remove_base_session_drops_its_age_state
 run_test test_remove_base_session_without_age_state_prints_no_age_line
 run_test test_remove_worktree_session_keeps_the_base_age_state
