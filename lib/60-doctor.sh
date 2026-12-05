@@ -326,19 +326,18 @@ _doctor_check_tui_build() {
 # The session-history skill's search, the past-conversations block and the
 # search mirror all run ripgrep; installed without it, they do nothing, and
 # the hooks say so to no one. Reported only when the skill is installed, with
-# the command the installer would offer, or ripgrep's page when this machine
-# has no package manager cs knows.
+# the command the installer would offer (one for root when this user has no
+# sudo), or ripgrep's page when this machine has no package manager cs knows.
+# An rg that is not an executable file counts as missing: nothing can run it.
 _doctor_check_session_history() {
     [ -f "${CS_SKILLS_DIR:-$HOME/.claude/skills}/session-history/scripts/search.sh" ] || return 0
-    if command -v rg >/dev/null 2>&1; then
+    if _cs_rg_on_path > /dev/null; then
         _doctor_ok "Session history: ripgrep (rg) found"
         return 0
     fi
-    local how="to install it, see $CS_RIPGREP_INSTALL_PAGE"
-    if _cs_ripgrep_install_plan; then
-        how="to install it, run: ${_CS_RG_INSTALL[*]}"
-    fi
-    _doctor_warn "Session history: ripgrep (rg) is not on PATH, so the session-history search, the past-conversations block and the search mirror do nothing ($how)"
+    # Only the words in _CS_RG_HOW are wanted, whichever status the plan has.
+    _cs_ripgrep_install_plan || true
+    _doctor_warn "Session history: ripgrep (rg) is not on PATH, so the session-history search, the past-conversations block and the search mirror do nothing (to install it, $_CS_RG_HOW)"
 }
 
 # iTerm2 awareness, reported only when running inside iTerm2: the tab title
