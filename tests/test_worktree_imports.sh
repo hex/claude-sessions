@@ -273,15 +273,18 @@ test_import_root_link_into_the_repository_is_copied() {
 # that leaves more goes ahead with a notice of its size and why it is no
 # clone.
 test_import_root_copy_checks_the_room_it_leaves() {
-    local base_dir="$CS_SESSIONS_ROOT/room" wt="$CS_SESSIONS_ROOT/room@task1" bin output status=0 mp
+    local base_dir="$CS_SESSIONS_ROOT/room" wt="$CS_SESSIONS_ROOT/room@task1" bin output status=0 mp sr
     _import_base "room" ".env" "import/"
     dd if=/dev/zero of="$base_dir/import/data/big.bin" bs=1024 count=2048 2>/dev/null
+    # BSD's cp -R makes each name of a hard link a file of its own.
+    ln "$base_dir/import/data/big.bin" "$base_dir/import/data/big-hard.bin"
     mp=$(_sessions_mount_point)
+    sr=$(cd -P "$CS_SESSIONS_ROOT" && pwd -P)
     bin=$(_copy_volume_bin 50000) || { echo "  FAIL: could not stage the copy volume"; return 1; }
     output=$(PATH="$bin:$PATH" "$CS_BIN" "room@task1" < /dev/null 2>&1) || status=$?
     assert_eq "1" "$status" "the feature is refused: $output" || return 1
-    assert_eq "Error: Copying the directories .worktreeinclude names (2.0 MB), since $CS_SESSIONS_ROOT is on hfs, which cannot clone files, would leave under 10% of the volume at $mp free (48.8 MB free of 976.6 MB); no feature was created. Free space there, or remove the lines from $base_dir/.worktreeinclude, then create the feature again." \
-        "$output" "the refusal names the sizes and why it is a copy" || return 1
+    assert_eq "Error: cs cannot clone the directories .worktreeinclude names into the feature, since $sr is on hfs, which cannot clone files, so it would copy them: 4.0 MB, and the volume at $mp has 48.8 MB free of 976.6 MB now, so the copy would leave under 10% of it free; no feature was created. Free space there, or remove the lines from $base_dir/.worktreeinclude, then create the feature again." \
+        "$output" "the refusal says why it is a copy, its size counting each name of a hard link, and the room there is now" || return 1
     assert_not_exists "$wt" "no worktree is left" || return 1
     assert_eq "" "$(git -C "$base_dir" branch --list cs/task1)" "and no branch" || return 1
     assert_eq "" "$(cd "$CS_SESSIONS_ROOT" && find . -maxdepth 1 -name '.cs-clone-probe*')" "and no probe file" || return 1
@@ -290,7 +293,7 @@ test_import_root_copy_checks_the_room_it_leaves() {
     status=0
     output=$(PATH="$bin:$PATH" "$CS_BIN" "room@task1" < /dev/null 2>&1) || status=$?
     assert_eq "0" "$status" "with room enough the feature is created: $output" || return 1
-    assert_eq "Copying 2.0 MB of the directories .worktreeinclude names into the feature, since $CS_SESSIONS_ROOT is on hfs, which cannot clone files" \
+    assert_eq "Copying 4.0 MB of the directories .worktreeinclude names into the feature, since $sr is on hfs, which cannot clone files" \
         "$(printf '%s\n' "$output" | grep -F 'Copying ')" "the launch says what it copies and why" || return 1
     assert_eq "$(cksum < "$base_dir/import/data/big.bin")" "$(cksum < "$wt/import/data/big.bin")" "the copy holds the base's bytes" || return 1
 }
@@ -307,7 +310,7 @@ test_import_root_holding_another_volume_is_copied_after_the_room_check() {
     printf 'stub on %s (apfs, local)\nother on %s (apfs, local)\n' "$mp" "$base_dir/import/data" > "$bin/table"
     output=$(PATH="$bin:$PATH" "$CS_BIN" "vol@task1" < /dev/null 2>&1) || status=$?
     assert_eq "1" "$status" "the feature is refused: $output" || return 1
-    assert_eq "Error: Copying the directories .worktreeinclude names (2.0 MB), since a volume is mounted at $base_dir/import/data, inside import/, would leave under 10% of the volume at $mp free (48.8 MB free of 976.6 MB); no feature was created. Free space there, or remove the lines from $base_dir/.worktreeinclude, then create the feature again." \
+    assert_eq "Error: cs cannot clone the directories .worktreeinclude names into the feature, since a volume is mounted at $base_dir/import/data, inside import/, so it would copy them: 2.0 MB, and the volume at $mp has 48.8 MB free of 976.6 MB now, so the copy would leave under 10% of it free; no feature was created. Free space there, or remove the lines from $base_dir/.worktreeinclude, then create the feature again." \
         "$output" "the refusal names the mount" || return 1
     assert_not_exists "$wt" "no worktree is left" || return 1
     rm -rf "$bin"
@@ -318,6 +321,39 @@ test_import_root_holding_another_volume_is_copied_after_the_room_check() {
     assert_eq "0" "$status" "with room enough the feature is created: $output" || return 1
     assert_eq "Copying 2.0 MB of the directories .worktreeinclude names into the feature, since a volume is mounted at $base_dir/import/data, inside import/" \
         "$(printf '%s\n' "$output" | grep -F 'Copying ')" "the launch says why it copies" || return 1
+}
+
+# A sessions root reached through a link, and a base adopted through one,
+# are on the volumes the links lead to: cs reads both where they lead, and
+# takes two mount points as two volumes even where the device numbers
+# match, as / and /System/Volumes/Data do on macOS. A stub df reports the
+# sessions root's own path, and only that spelling, as a volume of its own.
+test_import_root_volumes_are_read_where_links_lead() {
+    local real="$CS_SESSIONS_ROOT" link="$TEST_TMPDIR/sessions-link" far="$TEST_TMPDIR/far"
+    local sr bp bin df_bin output status=0
+    _import_base "lnk" ".env" "import/"
+    dd if=/dev/zero of="$real/lnk/import/data/big.bin" bs=1024 count=2048 2>/dev/null
+    mkdir -p "$far" && mv "$real/lnk" "$far/lnk" && ln -s "$far/lnk" "$real/lnk" || return 1
+    ln -s "$real" "$link" || return 1
+    sr=$(cd -P "$real" && pwd -P)
+    bp=$(cd -P "$far/lnk" && pwd -P)
+    df_bin=$(command -v df) || return 1
+    bin="$TEST_TMPDIR/far-volume-bin"
+    mkdir -p "$bin"
+    cat > "$bin/df" << STUB
+#!/bin/sh
+for a in "\$@"; do last="\$a"; done
+case "\$last" in
+    "$sr"|"$sr"/*) printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\nother 1000000 100000 900000 10%% /Volumes/Sessions\n' ;;
+    *) exec "$df_bin" "\$@" ;;
+esac
+STUB
+    chmod +x "$bin/df"
+    output=$(CS_SESSIONS_ROOT="$link" PATH="$bin:$PATH" "$CS_BIN" "lnk@task1" < /dev/null 2>&1) || status=$?
+    assert_eq "0" "$status" "the feature is created: $output" || return 1
+    assert_eq "Copying 2.0 MB of the directories .worktreeinclude names into the feature, since $sr is on another volume than $bp" \
+        "$(printf '%s\n' "$output" | grep -F 'Copying ')" "the copy is no clone, and says why" || return 1
+    assert_eq "notes" "$(cat "$real/lnk@task1/import/data/b.txt" 2>/dev/null)" "the root arrives" || return 1
 }
 
 # Commits on cs/task1 of <base>, made in a worktree of its own that is gone
@@ -522,6 +558,7 @@ run_test test_import_root_lines_that_do_not_qualify_keep_the_file_by_file_copy
 run_test test_import_root_line_with_trailing_spaces_is_read_as_git_reads_it
 run_test test_import_root_copy_checks_the_room_it_leaves
 run_test test_import_root_holding_another_volume_is_copied_after_the_room_check
+run_test test_import_root_volumes_are_read_where_links_lead
 run_test test_import_root_failure_after_the_add_removes_the_feature
 run_test test_import_root_retire_compares_only_what_changed_since_the_clone
 run_test test_import_root_with_a_directory_its_owner_cannot_write
