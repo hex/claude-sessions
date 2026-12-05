@@ -125,11 +125,11 @@ async function machineFlag(load: Load, $: $): Promise<boolean | undefined> {
   return path === undefined ? undefined : flagAt(load, $, path)
 }
 
-/** This machine's settings file as cs names it: `$XDG_CONFIG_HOME/cs/config`, else `$HOME/.config/cs/config`, else none. */
+/** This machine's settings file as cs names it: `$XDG_CONFIG_HOME/cs/config` when that is an absolute path (a relative one counts as unset, as the XDG spec has it), else `$HOME/.config/cs/config`, else none (KEEP IN SYNC with _cs_config_dir_resolve in lib/03-config.sh). */
 export async function machineConfigPath($: $): Promise<string | undefined> {
   const xdg = await $.env.get('XDG_CONFIG_HOME')
   const home = await $.env.get('HOME')
-  if (xdg) return `${xdg}/cs/config`
+  if (xdg?.startsWith('/')) return `${xdg}/cs/config`
   return home ? `${home}/.config/cs/config` : undefined
 }
 

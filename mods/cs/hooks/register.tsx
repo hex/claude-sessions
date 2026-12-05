@@ -2280,7 +2280,9 @@ async function readFilterChat($: EngineInterface): Promise<boolean> {
   if (pin) return pin === '1'
   const xdg = await $.env.get('XDG_CONFIG_HOME')
   const home = await $.env.get('HOME')
-  const machine = xdg ? `${xdg}/cs/config` : home ? `${home}/.config/cs/config` : undefined
+  // A relative XDG_CONFIG_HOME counts as unset, as the XDG spec has it (KEEP IN
+  // SYNC with _cs_config_dir_resolve in lib/03-config.sh).
+  const machine = xdg?.startsWith('/') ? `${xdg}/cs/config` : home ? `${home}/.config/cs/config` : undefined
   let complaint: string | undefined
   let on: boolean | undefined
   for (const path of [`${await $.session.cwd()}/.cs/local/config`, machine]) {
