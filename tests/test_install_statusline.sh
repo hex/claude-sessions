@@ -143,12 +143,7 @@ expect {
     eof
 }
 EXPECT
-    # With no rg on PATH the ripgrep offer comes last, so the arm that answers
-    # it is seen to fire.
-    local staged="$TEST_TMPDIR/path-preview"
-    _stage_ripgrep_offer_path "$staged" || return 1
-    PATH="$staged/pm:$staged/bin" expect -f "$exp" >/dev/null 2>&1 || true
-    assert_file_exists "$fake_home/.config/cs/ripgrep-declined" "the ripgrep offer showed and took the no" || return 1
+    expect -f "$exp" >/dev/null 2>&1 || true
     # Read the transcript as the screen shows it: the band layout colours
     # every cell on its own, so a word's letters sit between colour escapes.
     local esc; esc=$(printf '\033')
@@ -258,7 +253,10 @@ EXPECT
 
 test_install_asks_caps_for_a_chaining_statusline() {
     require_tool expect || return $?
-    local state home exp caps rc output
+    local state home exp caps rc output staged="$TEST_TMPDIR/path-caps"
+    # With no rg on PATH the ripgrep offer comes last, so the arm that answers
+    # it is seen to fire; nothing else here sends a key that could answer it.
+    _stage_ripgrep_offer_path "$staged" || return 1
     for state in unrelated chains; do
         home="$TEST_TMPDIR/home-$state"
         exp="$TEST_TMPDIR/$state.exp"
@@ -286,8 +284,9 @@ catch wait result
 exit [lindex \$result 3]
 EXPECT
         rc=0
-        expect -f "$exp" > /dev/null 2>&1 || rc=$?
-        assert_eq 0 "$rc" "$state bridge install completes" || return 1
+        PATH="$staged/pm:$staged/bin" expect -f "$exp" > /dev/null 2>&1 || rc=$?
+        assert_eq 0 "$rc" "$state bridge install completes (124: a question went unanswered)" || return 1
+        assert_file_exists "$home/config/cs/ripgrep-declined" "$state: the ripgrep offer showed and took the no" || return 1
         output=$(sed $'s/\033\\[[0-9;]*m//g' "$TEST_TMPDIR/$state.out" | tr -d '\r')
         # shellcheck disable=SC2088  # the literal path is the value under test
         assert_eq '~/bridge.sh --example' \

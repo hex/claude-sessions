@@ -1505,7 +1505,8 @@ test_a_retired_hook_known_by_its_record_survives_a_run_without_jq() {
 
 # Runs the installer over $1 (a HOME holding a registered bash-logger.sh cs
 # wrote) on a tty, and at the status line question runs shell command $2
-# with the hook's path as $0 before answering n. Returns the installer's
+# with the hook's path as $0 before answering n, one key and no Enter: the
+# question reads one key, and an Enter left over would be read by the next. Returns the installer's
 # exit status, or 99 when it is still running after 60 s.
 _install_swapping_retired_hook_at_question() {  # home, sh-command
     local exp="$TEST_TMPDIR/retired-swap.exp" f="$1/.claude/hooks/cs/bash-logger.sh" rc=0
@@ -1513,7 +1514,7 @@ _install_swapping_retired_hook_at_question() {  # home, sh-command
 set timeout 60
 spawn env HOME=$1 bash $INSTALL_SH
 expect {
-    -re {status line.*\[[yY]/[nN]\]} { exec sh -c {$2} $f; send "n\r"; exp_continue }
+    -re {status line.*\[[yY]/[nN]\]} { exec sh -c {$2} $f; send "n"; exp_continue }
     -re {$_ROTATE_WRAP_ASK_RE} { send "n"; exp_continue }
     -re {$_SHELL_INIT_ASK_RE} { send "n"; exp_continue }
     -re {$_RIPGREP_ASK_RE} { send "n"; exp_continue }
@@ -1546,7 +1547,8 @@ test_a_retired_hook_replaced_during_a_question_is_kept() {
     f="$home/.claude/hooks/cs/bash-logger.sh"
     _seed_registered_retired_hook "$home"
     # With no rg on PATH the ripgrep offer comes last, so the arm that answers
-    # it is seen to fire.
+    # it is seen to fire: the questions before it get one key each, so no key
+    # is left over to answer it.
     local staged="$TEST_TMPDIR/path-retired-swap"
     _stage_ripgrep_offer_path "$staged" || return 1
     PATH="$staged/pm:$staged/bin" _install_swapping_retired_hook_at_question "$home" 'printf "my own logger\n" > "$0"' || rc=$?
