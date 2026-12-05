@@ -1094,8 +1094,18 @@ create_worktree_session() {
     # lists however the create ends, and abandons a create that fails at or
     # after git worktree add (_create_worktree_exit). Globals, as the trap runs
     # after the locals are gone.
-    _CS_WORKTREEINCLUDE_LIST="" _CS_IMPORT_ROOTS="" _CS_WORKTREE_MADE="" _CS_WORKTREE_BRANCH_MADE=""
+    _CS_WORKTREEINCLUDE_LIST="" _CS_IMPORT_ROOTS="" _CS_WORKTREE_MADE="" _CS_WORKTREE_BRANCH_MADE="" _CS_IMPORT_RECORD_MADE=""
     trap '_create_worktree_exit' EXIT
+    # A record of a feature of this name that is gone would be read as this
+    # one's.
+    local stale_record
+    stale_record=$(_worktree_import_record "$base_dir" "$task")
+    if [ -e "$stale_record" ] || [ -L "$stale_record" ]; then
+        ! _path_goes_through_a_link "$base_dir" "$CS_IMPORT_RECORDS_DIR/$task" \
+            || error "cs keeps the record of the directories it copies into a feature at $stale_record, and a link is on that path, so no feature was created. Replace the link with a directory, then create the feature again."
+        rm -rf -- "$stale_record" \
+            || error "Could not delete $stale_record, the record of an earlier feature named $task, so no feature was created"
+    fi
     local capability="" import_notice="" refusal line
     if [ -f "$base_dir/.worktreeinclude" ]; then
         _CS_IMPORT_ROOTS=$(mktemp "${TMPDIR:-/tmp}/cs-import-roots.XXXXXX") \
@@ -1156,6 +1166,8 @@ $_CS_WORKTREEINCLUDE_GIT_SAID" >&2
     if [ -s "$_CS_IMPORT_ROOTS" ]; then
         [ -z "$import_notice" ] || info "$import_notice" >&2
         refusal=$(_worktree_clone_roots "$base_dir" "$wt_dir" "$_CS_IMPORT_ROOTS" "$capability") || error "$refusal"
+        _CS_IMPORT_RECORD_MADE=$(_worktree_import_record "$base_dir" "$task")
+        refusal=$(_worktree_import_record_write "$base_dir" "$task" "$wt_dir" "$_CS_IMPORT_ROOTS") || error "$refusal"
     fi
     [ -z "$_CS_WORKTREEINCLUDE_LIST" ] || _worktree_carry_included "$base_dir" "$wt_dir" "$_CS_WORKTREEINCLUDE_LIST" \
         || warn "Could not read the list cs made of the files $base_dir/.worktreeinclude names, so none of them was copied" >&2
@@ -1219,13 +1231,6 @@ $_CS_WORKTREEINCLUDE_GIT_SAID" >&2
     # base's .cs or HEAD does not hold a .cs the user has only staged. The
     # state writes below make only the last level.
     mkdir -p "$wt_dir/.cs/local" || error "could not create $wt_dir/.cs/local"
-    # Written, never copied with its times: its time must be later than the
-    # clone's, for the retire to read a root file whose status changed after
-    # it as one the feature changed (_worktree_import_changed).
-    if [ -s "$_CS_IMPORT_ROOTS" ]; then
-        cat "$_CS_IMPORT_ROOTS" > "$wt_dir/$CS_IMPORT_ROOTS_RECORD" \
-            || error "Could not record the directories $base_dir/.worktreeinclude names in $wt_dir/$CS_IMPORT_ROOTS_RECORD, so no feature was created"
-    fi
     local state="$wt_dir/.cs/local/state"
     _set_local_state "$state" claude_session_id "$(_alloc_uuid)"
     _set_local_state "$state" claude_session_color "$(_alloc_random_color)"
@@ -1243,7 +1248,7 @@ $_CS_WORKTREEINCLUDE_GIT_SAID" >&2
     _harden_session_meta "$wt_dir"
     chmod 700 "$wt_dir" 2>/dev/null || true
 
-    _CS_WORKTREE_MADE="" _CS_WORKTREE_BRANCH_MADE=""
+    _CS_WORKTREE_MADE="" _CS_WORKTREE_BRANCH_MADE="" _CS_IMPORT_RECORD_MADE=""
     echo "$wt_dir"
 }
 
@@ -1257,6 +1262,10 @@ _create_worktree_exit() {
     local status=$?
     if [ "$status" != 0 ] && { [ -n "${_CS_WORKTREE_MADE:-}" ] || [ "${_CS_WORKTREE_BRANCH_MADE:-}" = 1 ]; }; then
         _worktree_abandon "$_CS_WORKTREE_BASE" "$_CS_WORKTREE_MADE" "$_CS_WORKTREE_BRANCH" "$_CS_WORKTREE_BRANCH_MADE" "${_CS_IMPORT_ROOTS:-}" || true
+    fi
+    if [ "$status" != 0 ] && [ -n "${_CS_IMPORT_RECORD_MADE:-}" ]; then
+        rm -rf -- "$_CS_IMPORT_RECORD_MADE" \
+            || warn "cs could not delete $_CS_IMPORT_RECORD_MADE, the record of the half-made feature; delete it by hand" >&2
     fi
     rm -f "${_CS_WORKTREEINCLUDE_LIST:-}" "${_CS_IMPORT_ROOTS:-}"
     return 0
@@ -1343,10 +1352,11 @@ _retire_trash_ignored_work() {  # wt_dir task base_dir
     trash_paths=$(printf '%s\n' "$ignored" | _regenerable_filter other)
     [ -n "$trash_paths" ] || return 0
     regenerable=$(printf '%s\n' "$ignored" | _regenerable_filter regenerable)
-    local unchanged="" split
-    if [ -f "$wt_dir/$CS_IMPORT_ROOTS_RECORD" ]; then
-        split=$(printf '%s\n' "$trash_paths" | _worktree_import_unchanged "$wt_dir") \
-            || error "Could not list the files changed since the feature's creation in the directories $wt_dir/$CS_IMPORT_ROOTS_RECORD names; nothing was removed"
+    local unchanged="" split record
+    record=$(_worktree_import_record "$base_dir" "$task")
+    if [ -d "$record" ]; then
+        split=$(printf '%s\n' "$trash_paths" | _worktree_import_unchanged "$wt_dir" "$record") \
+            || error "Could not list the files changed since the feature's creation in the directories $record names; nothing was removed"
         unchanged=$(printf '%s\n' "$split" | env LC_ALL=C sed -n 's/^unchanged //p')
         trash_paths=$(printf '%s\n' "$split" | env LC_ALL=C sed -n 's/^other //p')
     fi
@@ -1732,10 +1742,19 @@ $missing"
     fi
     # The copy kept the base's directory modes: a directory under a root the
     # owner cannot write would stop both the trash step and git worktree
-    # remove partway.
-    if [ -f "$wt_dir/$CS_IMPORT_ROOTS_RECORD" ]; then
-        _worktree_import_writable "$wt_dir" "$wt_dir/$CS_IMPORT_ROOTS_RECORD" \
-            || error "Could not give the owner write access to the directories under the roots $wt_dir/$CS_IMPORT_ROOTS_RECORD names, which removing the worktree needs; nothing was removed"
+    # remove partway. The record's roots are checked before any mode
+    # changes.
+    local import_record bad_record
+    import_record=$(_worktree_import_record "$base_dir" "$task")
+    if [ -d "$import_record" ]; then
+        if ! bad_record=$(_worktree_import_record_check "$import_record" "$wt_dir"); then
+            _cs_unlock "$wt_dir/.cs/session.mutex.lock"
+            error "$bad_record, so nothing was removed. Delete $import_record to have the retire compare every ignored file of the feature with the base, then run /finish $task again."
+        fi
+        if ! _worktree_import_writable "$wt_dir" "$import_record/roots"; then
+            _cs_unlock "$wt_dir/.cs/session.mutex.lock"
+            error "Could not give the owner write access to the directories under the roots $import_record names, which removing the worktree needs; nothing was removed"
+        fi
     fi
     _retire_trash_ignored_work "$wt_dir" "$task" "$base_dir"
     local trashed nl=$'\n'
@@ -1796,6 +1815,8 @@ $remove_err${trashed:+$nl$trashed}"
         error "git worktree remove failed for $wt_dir; nothing was fused or deleted
 $remove_err${trashed:+$nl$trashed}"
     fi
+    [ ! -d "$import_record" ] || rm -rf -- "$import_record" \
+        || warn "Could not delete $import_record, the record of the directories cs copied into the retired feature; delete it by hand"
     _cs_unlock "$wt_dir/.cs/session.mutex.lock"
     ( fuse_session_records "$aside/cs" "$base_dir/.cs" "$task" ) \
         || error "The worktree $wt_dir is removed, but its session records could not be fused into $base_dir/.cs: they are at $aside/cs. Fuse what is missing by hand, $(_hand_fuse_rules "$base_dir" "$task"), then delete that directory.${trashed:+$nl$trashed}"

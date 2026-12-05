@@ -443,8 +443,13 @@ test_import_root_retire_compares_only_what_changed_since_the_clone() {
     # Made before the feature, so its file's status time is older than
     # anything the create writes.
     mkdir -p "$TEST_TMPDIR/moved" && printf 'w\n' > "$TEST_TMPDIR/moved/work.txt" || return 1
+    # A record left by an earlier feature of the same name, which the
+    # create replaces.
+    mkdir -p "$base_dir/.cs/local/worktree-imports/task1" && printf 'import\0' > "$base_dir/.cs/local/worktree-imports/task1/roots" \
+        && : > "$base_dir/.cs/local/worktree-imports/task1/files" || return 1
     cs_launch "ret@task1"
     assert_eq "notes" "$(cat "$wt/import/data/b.txt" 2>/dev/null)" "fixture: the create cloned the root" || return 1
+    assert_eq "import/data/b.txt" "$(tr '\0' '\n' < "$base_dir/.cs/local/worktree-imports/task1/files" | grep -o 'import/data/b.txt$')" "the create writes its own record over the earlier one" || return 1
     echo "done" > "$wt/result.txt"
     (cd "$wt" && git add result.txt && git commit -q -m "task")
     sha=$(land_feature ret task1) || { echo "  FAIL: integrate fixture"; return 1; }
@@ -476,6 +481,7 @@ $wt/import/new.txt" "$(LC_ALL=C sort "$TEST_TMPDIR/trash.log")" "the trash gets 
 import/bin/tool
 import/data/b.txt" "$(sed -n "s|^$wt/||p" "$TEST_TMPDIR/cmp.log" | LC_ALL=C sort)" "only the changed root files and the file outside the roots are compared" || return 1
     assert_not_exists "$wt" "the worktree is retired" || return 1
+    assert_not_exists "$base_dir/.cs/local/worktree-imports/task1" "and its record with it" || return 1
     assert_eq "notes" "$(cat "$base_dir/import/data/b.txt")" "the base keeps its own copy" || return 1
 }
 
@@ -504,7 +510,7 @@ test_import_root_record_the_feature_can_write_decides_nothing() {
     rm -f "$TEST_TMPDIR/trash.log"
     wt="$CS_SESSIONS_ROOT/rec@task2" manifest="$base_dir/.cs/local/worktree-imports/task2"
     cs_launch "rec@task2"
-    echo "done" > "$wt/result.txt"
+    echo "done 2" > "$wt/result.txt"
     (cd "$wt" && git add result.txt && git commit -q -m "task 2")
     sha=$(land_feature rec task2) || { chmod 755 "$victim"; echo "  FAIL: integrate fixture"; return 1; }
     printf 'import\0../victim\0' > "$manifest/roots"
@@ -566,7 +572,7 @@ test_import_root_with_a_directory_its_owner_cannot_write() {
 # to a root's directories before git worktree remove, which a directory of
 # mode 555, kept by the copy, would stop partway.
 _remove_case() {  # base_dir
-    local base_dir="$1" wt="$1@task1" name="${1##*/}" cmpbin output status=0
+    local base_dir="$1" wt="$1@task1" name="${1##*/}" cmpbin output status=0 record
     _import_base "$name" ".env" "import/"
     mkdir -p "$base_dir/import/locked" && printf 'l\n' > "$base_dir/import/locked/l.txt" && chmod 555 "$base_dir/import/locked"
     cs_launch "$name@task1"
@@ -581,10 +587,20 @@ _remove_case() {  # base_dir
 Add --delete-files to remove it with --force" "$output" "the refusal counts only the root file the feature changed" || return 1
     assert_eq ".env
 import/data/b.txt" "$(sed -n "s|^$wt/||p" "$TEST_TMPDIR/cmp.log" | LC_ALL=C sort)" "only that file and the file outside the roots are compared" || return 1
+    record="$base_dir/.cs/local/worktree-imports/task1"
+    cp "$record/roots" "$TEST_TMPDIR/roots.kept" && printf 'import\0../victim\0' > "$record/roots" || return 1
+    status=0
+    output=$("$CS_BIN" -rm "$name@task1" --force --delete-files < /dev/null 2>&1) || status=$?
+    assert_eq "1" "$status" "a record naming a root outside the feature refuses the removal: $output" || return 1
+    assert_eq "Error: The record cs keeps of the directories it copied into the feature, $record, names ../victim, which is no directory inside the feature, so nothing was removed. Delete $record to have cs -rm compare every ignored file of the feature with the base, then run it again." \
+        "$output" "naming the record and the root" || return 1
+    assert_dir "$wt" "the worktree stays" || return 1
+    cp "$TEST_TMPDIR/roots.kept" "$record/roots" || return 1
     status=0
     output=$("$CS_BIN" -rm "$name@task1" --force --delete-files < /dev/null 2>&1) || status=$?
     assert_eq "0" "$status" "--delete-files removes it: $output" || return 1
     assert_not_exists "$wt" "the worktree is gone, the locked directory with it" || return 1
+    assert_not_exists "$base_dir/.cs/local/worktree-imports/task1" "and its record with it" || return 1
 }
 
 test_import_root_remove_lists_only_what_changed_and_removes_locked_directories() {

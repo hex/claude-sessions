@@ -1,11 +1,101 @@
 # ABOUTME: Import roots: the directories a base's .worktreeinclude names whole, cloned into a new feature
 # ABOUTME: with one tree copy each, and the files in them a feature changed since, which its retire compares
 
-# The file under a feature's .cs/local that names its import roots, each
-# ended by a NUL. Written once the roots are in place: its time is the
-# clone's, and a file under a root whose status changed after it is one the
-# feature changed (_worktree_import_changed).
-CS_IMPORT_ROOTS_RECORD=".cs/local/import-roots"
+# The directory under a base's .cs/local that holds, for each feature, the
+# record of what cs copied into it (_worktree_import_record): <task>/roots,
+# the feature's import roots, each ended by a NUL, and <task>/files, each
+# file under them as the copy left it. The base's, never the feature's, so
+# nothing the feature writes decides what its retire reads as unchanged.
+CS_IMPORT_RECORDS_DIR=".cs/local/worktree-imports"
+
+# The perl program that lists each file under the roots named in <roots>,
+# below <top>, as "<inode> <status time to the microsecond>", a tab and its
+# path from <top>, ended by a NUL ("write"); or, given such a list as
+# <files>, the path of each file there that the list does not hold as it is
+# ("changed"): new, moved in, or with another inode or status time. Writing
+# a file's content or mode changes its status time and nothing sets it back.
+# A root that is a link or no directory holds nothing. Any warning, such as
+# a directory it cannot read, is fatal.
+_CS_IMPORT_FILES_PERL='
+use strict; use warnings; use File::Find (); use Time::HiRes (); use Fcntl qw(S_ISDIR);
+local $SIG{__WARN__} = sub { die "cs: $_[0]" };
+my ($mode, $top, $roots, $files) = @ARGV;
+local $/ = "\0";
+open(my $in, "<", $roots) or die "cs: cannot read $roots: $!\n";
+my @roots = <$in>;
+close $in;
+chomp @roots;
+my %was;
+if ($mode eq "changed") {
+    open(my $list, "<", $files) or die "cs: cannot read $files: $!\n";
+    while (my $record = <$list>) {
+        chomp $record;
+        my ($key, $path) = split /\t/, $record, 2;
+        $was{$path} = $key;
+    }
+    close $list;
+}
+binmode STDOUT;
+for my $root (@roots) {
+    my $dir = "$top/$root";
+    next if -l $dir || ! -d $dir;
+    File::Find::find({ no_chdir => 1, wanted => sub {
+        my @st = Time::HiRes::lstat($File::Find::name) or die "cs: cannot read $File::Find::name: $!\n";
+        return if S_ISDIR($st[2]);
+        my $path = substr($File::Find::name, length($top) + 1);
+        my $key = sprintf("%d %.6f", $st[1], $st[10]);
+        if ($mode eq "write") {
+            print "$key\t$path\0";
+        } elsif (!defined $was{$path} || $was{$path} ne $key) {
+            print "$path\0";
+        }
+    } }, $dir);
+}
+'
+
+# The record of the import roots cs copied into the feature <task> of
+# <base_dir> (CS_IMPORT_RECORDS_DIR).
+_worktree_import_record() {  # base_dir task
+    printf '%s/%s/%s\n' "$1" "$CS_IMPORT_RECORDS_DIR" "$2"
+}
+
+# Writes the record of the roots listed in <roots>, as the copy left them in
+# <wt_dir>, for the feature <task> of <base_dir>, replacing any record there
+# under that name. Prints why, and fails, when a link is on its path or it
+# cannot be written. Runs command-substituted: never warns or exits.
+_worktree_import_record_write() {  # base_dir task wt_dir roots
+    local record said
+    record=$(_worktree_import_record "$1" "$2")
+    if _path_goes_through_a_link "$1" "$CS_IMPORT_RECORDS_DIR/$2"; then
+        printf 'cs keeps the record of the directories it copies into a feature at %s, and a link is on that path, so no feature was created. Replace the link with a directory, then create the feature again.\n' "$record"
+        return 1
+    fi
+    if ! said=$( { rm -rf -- "$record" && mkdir -p -- "$record" && cat -- "$4" > "$record/roots" \
+            && perl -e "$_CS_IMPORT_FILES_PERL" write "$3" "$record/roots" > "$record/files"; } 2>&1); then
+        printf 'cs could not write the record of the directories it copied into the feature at %s, so no feature was created:\n%s\n' "$record" "$said"
+        return 1
+    fi
+}
+
+# Prints why, and fails, when <record> names a root that is no directory
+# inside <wt_dir>: an empty name, an absolute one, one holding a "." or ".."
+# name, or one on a path through a link. Every use of a record's roots, a
+# change of mode above all, asks this first. Runs command-substituted.
+_worktree_import_record_check() {  # record wt_dir
+    local root
+    if [ ! -f "$1/roots" ] || [ ! -f "$1/files" ]; then
+        printf 'The record cs keeps of the directories it copied into the feature, %s, lacks its roots or files list' "$1"
+        return 1
+    fi
+    while IFS= read -r -d '' root; do
+        case "/$root/" in
+            //|/[/]*|*/./*|*/../*) ;;
+            *) _path_goes_through_a_link "$2" "$root" || continue ;;
+        esac
+        printf 'The record cs keeps of the directories it copied into the feature, %s, names %s, which is no directory inside the feature' "$1" "$(_printable_name "$root")"
+        return 1
+    done < "$1/roots"
+}
 
 # Whether the cp on PATH is GNU's (or one that answers as it does), which
 # clones with --reflink=always; else it is BSD's, which clones with -c. Read
@@ -438,32 +528,29 @@ $said" >&2
     return "$status"
 }
 
-# The files under the roots <record> names that changed since it was
-# written, each relative to <wt_dir>, one per line (_names_as_lines): their
-# status changed after the record's time. A change of content or mode
-# changes a file's status time, and nothing sets it back, so a file
-# rewritten with its old modification time is listed too. Fails when a
-# listing fails.
+# The files under the roots <record> names that the copy did not leave as
+# they are (_CS_IMPORT_FILES_PERL), each relative to <wt_dir>, one per line
+# (_names_as_lines): edited, rewritten with an old modification time, new,
+# or moved in. Fails when a listing fails.
 _worktree_import_changed() {  # wt_dir record
-    local root
-    while IFS= read -r -d '' root; do
-        [ -d "$1/$root" ] && [ ! -L "$1/$root" ] || continue
-        find "$1/$root" ! -type d -cnewer "$2" -print0 || return 1
-    done < "$2" | CS_IMPORT_TOP="$1/" perl -0 -pe 'BEGIN { binmode STDIN; binmode STDOUT; $top = $ENV{CS_IMPORT_TOP} } s/^\Q$top\E//' \
-        | _names_as_lines
+    local listed
+    listed=$(perl -e "$_CS_IMPORT_FILES_PERL" changed "$1" "$2/roots" "$2/files" | _names_as_lines) || return 1
+    [ -z "$listed" ] || printf '%s\n' "$listed"
 }
 
 # Each path given one per line on stdin (_names_as_lines), after "unchanged "
-# when it lies under one of the import roots of <wt_dir> and is no file the
-# feature changed since the clone (_worktree_import_changed), else after
-# "other ". A path ending in "/" is a nested repository git lists whole, and
-# it is unchanged only when no changed file lies inside it. The retire
-# compares only the others with the base: an unchanged one is the clone's,
-# the base's at the feature's creation, and goes with the worktree unread,
-# even where the base has since changed or deleted its own copy. Fails when the roots or the changed files cannot be listed.
-_worktree_import_unchanged() {  # wt_dir
-    local record="$1/$CS_IMPORT_ROOTS_RECORD" roots changed
-    roots=$(_names_as_lines < "$record") || return 1
+# when it lies under one of the import roots <record> names for <wt_dir>
+# (checked, _worktree_import_record_check) and is no file the feature
+# changed since the copy (_worktree_import_changed), else after "other ". A
+# path ending in "/" is a nested repository git lists whole, and it is
+# unchanged only when no changed file lies inside it. The retire compares
+# only the others with the base: an unchanged one is the copy's, the base's
+# at the feature's creation, and goes with the worktree unread, even where
+# the base has since changed or deleted its own copy. Fails when the roots or
+# the changed files cannot be listed.
+_worktree_import_unchanged() {  # wt_dir record
+    local record="$2" roots changed
+    roots=$(_names_as_lines < "$record/roots") || return 1
     changed=$(_worktree_import_changed "$1" "$record") || return 1
     {
         [ -z "$roots" ] || printf '%s\n' "$roots" | sed 's/^/R /'
