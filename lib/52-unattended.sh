@@ -10,7 +10,9 @@
 #     brief.md       the frozen brief, the seed's brief verbatim
 #     settings.json  the guard's hook entries, the bypass consent, the switch
 #                    that turns a skill's inline shell commands off and the
-#                    sandbox block
+#                    sandbox block, whose filesystem.denyWrite, written at
+#                    each start, lists the base repository's ref storage the
+#                    run's shell must not write (_unattended_ref_denies)
 #     state          running, verifying, done or parked
 #     start-sha      HEAD when the run began
 #     tools          a count of the run's tool calls, kept by the guard

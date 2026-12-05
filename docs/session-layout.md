@@ -49,13 +49,16 @@ leaves.
 unattended run of feature session `<name>`, made by the open that takes
 the seed: `brief.md` (the seed's brief, frozen), `settings.json` (the
 guard's hook entries and the sandbox block, passed to claude with
-`--settings`), `state` (`running`, `verifying`, `done` or `parked`;
+`--settings`; its `filesystem.denyWrite`, written at each start, lists
+the base repository's refs the run's shell must not write), `state` (`running`, `verifying`, `done` or `parked`;
 a start refused once the open has recorded it `running` leaves it
 `parked`), `start-sha` (the commit the run began at), `tools` (the
 guard's count of the run's tool calls) and `excluded` (the commands
 Claude Code's settings let out of the sandbox, which the guard denies,
 written at each start). The run's Stop hook adds `verify/` (each verify
-round's files and the results of its `## Done when` checks),
+round's files and the results of its `## Done when` checks, with the
+refs read before and after them, `refs-before` and `refs-after`),
+`refs-moved` (the refs a round's checks moved, for `facts.md`),
 `verify-rounds` (the count of failed rounds), `progress` (the tool
 count, `HEAD` and a checksum of the tree outside `.cs/` at the last
 Stop), its counts (`stalls`, `item-stops`, `item-rotations` and
