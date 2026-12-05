@@ -2293,6 +2293,12 @@ _run_delivered() {  # page id, mode, trailers, ids
     printf '%s commit(s)%s' "$(_run_commits_tagged "$3" "$4" tagged)" "$page"
 }
 
+# The end run/items records for the item of the base task <line>, found by
+# the line trimmed as the run queued it; nothing when it records none.
+_run_task_end() {  # ## Tasks line
+    CS_RUN_TASK="$(_run_trim "$1")" awk -F'\t' 'substr($0, length($1) + 2) == ENVIRON["CS_RUN_TASK"] { s = $1 } END { print s }' "$RUN_DIR/items" 2>/dev/null || true
+}
+
 # The facts report: what the run's own files say, for _run_end to write. With
 # the queue folder refused (QREFUSED) it reads nothing of the queue and says
 # so, where an item left would otherwise go unlisted and a base task that was
@@ -2380,7 +2386,7 @@ EOF
         id=$(_run_task_id "$task")
         # The run queued the task trimmed, as cs trims every task it queues
         queued=$(_run_trim "$task")
-        state=$(CS_RUN_TASK="$queued" awk -F'\t' 'substr($0, length($1) + 2) == ENVIRON["CS_RUN_TASK"] { s = $1 } END { print s }' "$RUN_DIR/items" 2>/dev/null || true)
+        state=$(_run_task_end "$task")
         if [ -n "$QREFUSED" ]; then
             [ -n "$state" ] || state="not read"
         else
@@ -2492,14 +2498,36 @@ _run_end_finish() {
     exit 0
 }
 
+# For a done end's mail: each base task of <lines> the run finished and
+# delivered as options, which stays pending in the spawner's task list, with
+# a note naming the page that lays the options out, until the user picks
+# one. The page is the goal's for the task the goal is, and <id>.html when
+# only that one is there.
+_run_options_pending() {  # ## Tasks lines
+    local task id page own
+    own=$(_run_goal_task)
+    while IFS= read -r task; do
+        [ -n "$task" ] || continue
+        id=$(_run_task_id "$task")
+        [ "$(_run_delivery_mode "$id")" = options ] && [ "$(_run_task_end "$task")" = done ] || continue
+        page="$RUN_NOTES/deliver/$id"
+        [ "$id" != "$own" ] || page="$RUN_NOTES/deliver/goal"
+        if [ ! -f "$page.md" ] && [ -f "$page.html" ]; then page="$page.html"; else page="$page.md"; fi
+        printf ' Leave task %s pending too, as the run delivered it as options: add a note to it that its options are in %s, and mark it completed only once the user picks one.' "$id" "$page"
+    done <<EOF
+$1
+EOF
+}
+
 # Keep the end's mail to <spawner> in run/mail, below the epoch it is kept
 # at, unless one is kept already or there is no spawner. False when it cannot
 # be kept. The mail gives the outcome, the path of facts.md or that cs could
 # not write it, and the path of report.md. When the brief took base tasks it
 # tells the spawner's conversation what to do with them, as cs cannot reach
 # another conversation's task list: at a done end with facts.md written, mark
-# completed each task its Base tasks list as done; otherwise leave them all
-# pending, as nothing verified the work or nothing says which are done.
+# completed each task its Base tasks list as done, but a task done as options
+# (_run_options_pending); otherwise leave them all pending, as nothing
+# verified the work or nothing says which are done.
 _run_mail_keep() {  # spawner, outcome, why, what became of the facts
     local facts="Facts: $RUN_DIR/facts.md." ask="" tasks
     [ -n "$1" ] && [ ! -f "$RUN_DIR/mail" ] || return 0
@@ -2508,7 +2536,7 @@ _run_mail_keep() {  # spawner, outcome, why, what became of the facts
     if [ -n "$tasks" ]; then
         ask=" Leave every task the run took pending until a person checks the run."
         [ "$2" != "done" ] || [ "$facts" != "Facts: $RUN_DIR/facts.md." ] \
-            || ask=" Reconcile your task list with the Base tasks in the facts: mark completed each task they list as done, and leave the others pending."
+            || ask=" Reconcile your task list with the Base tasks in the facts: mark completed each task they list as done, and leave the others pending.$(_run_options_pending "$tasks")"
     fi
     cs_write_atomic "$RUN_DIR/mail" printf '%s\n' "$(date +%s)" "unattended run $CLAUDE_SESSION_NAME is $2: $3. $facts Report: $RUN_NOTES/report.md.$ask"
 }
