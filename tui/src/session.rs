@@ -3740,6 +3740,47 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 
+    // A keep that finds nothing to keep leaves no folder it made in the base,
+    // .cs/local included when the base had none.
+    #[test]
+    fn remove_session_path_keeping_nothing_leaves_no_folder_it_made() {
+        let root = std::env::temp_dir().join(format!("cs-keep-run-nothing-{}", std::process::id()));
+        let wt = unattended_feature(&root);
+        fs::remove_dir_all(wt.join(".cs/local/unattended")).unwrap();
+        fs::remove_dir_all(root.join("proj/.cs/local")).unwrap();
+        fs::remove_file(root.join(".unattended/proj@task/facts.md")).unwrap();
+        fs::remove_file(root.join(".unattended/proj@task/brief.md")).unwrap();
+
+        let got = remove_session_path(&root, "proj@task", &wt, RemoveGrants::default()).map_err(|e| e.to_string());
+
+        assert_eq!(got, Ok(vec![]));
+        assert!(!root.join("proj/.cs/local").exists(), "no .cs/local is left made in the base");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    // A retry after a removal that failed part-way keeps into the folder the
+    // run folder's kept file names, adding what it lacks and writing over
+    // nothing, so one run has one folder.
+    #[test]
+    fn remove_session_path_keeps_into_the_folder_an_earlier_attempt_kept() {
+        let root = std::env::temp_dir().join(format!("cs-keep-run-retry-{}", std::process::id()));
+        let wt = unattended_feature(&root);
+        let kept = root.join("proj/.cs/local/unattended/task");
+        fs::create_dir_all(kept.join("notes")).unwrap();
+        fs::write(kept.join("notes/report.md"), "# Report as first kept\n").unwrap();
+        fs::write(root.join(".unattended/proj@task/kept"), "task\n").unwrap();
+        fs::remove_file(wt.join(".cs/local/unattended/notes/report.md")).unwrap();
+
+        let got = remove_session_path(&root, "proj@task", &wt, RemoveGrants::default()).map_err(|e| e.to_string());
+
+        assert_eq!(got, Ok(vec![format!("The unattended run's notes/, facts.md and brief.md are kept at {}", kept.display())]));
+        assert!(!root.join("proj/.cs/local/unattended/task@2").exists(), "the run gets no second folder");
+        assert_eq!(fs::read_to_string(kept.join("notes/report.md")).unwrap(), "# Report as first kept\n", "nothing is written over");
+        assert_eq!(fs::read_to_string(kept.join("notes/deliver/1.md")).unwrap(), "Option A\n", "what the folder lacked is added");
+        assert_eq!(fs::read_to_string(kept.join("facts.md")).unwrap(), "facts\n");
+        let _ = fs::remove_dir_all(&root);
+    }
+
     // A brief left behind would reach a later same-name spawn as a first
     // prompt nobody wrote for it, so it goes with the seed.
     #[test]
