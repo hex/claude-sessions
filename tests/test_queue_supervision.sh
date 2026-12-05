@@ -3575,6 +3575,19 @@ test_run_refs_unreadable_before_the_checks_parks_the_run() {
     assert_eq "" "$(cat "$run/verify/pid" 2>/dev/null)" "no check run started" || return 1
 }
 
+# A run whose run/branch is gone parks before its check run, naming the file:
+# cs would not know which ref is the run's own, the one the checks may move.
+test_run_without_its_branch_record_parks_before_the_checks() {
+    _un_verifying "vw" '- `true`' '- the README says hello'
+    local run
+    run=$(_un_run)
+    rm -f "$run/branch"
+    _un_stop "Every item is done." > /dev/null || return 1
+    assert_eq "parked" "$(cat "$run/state")" "the run is parked" || return 1
+    assert_file_contains "$run/facts.md" "Outcome: parked, $run/branch, where the run's first start recorded its branch, is missing or names no branch, so cs cannot tell which branch of the repository $CLAUDE_SESSION_DIR belongs to is the run's own\." "facts.md names the file" || return 1
+    assert_eq "" "$(cat "$run/verify/pid" 2>/dev/null)" "no check run started" || return 1
+}
+
 # A round with no check run on record, as a hook killed between the round's
 # start and the check run's leaves it, starts its check run again.
 test_run_round_with_no_check_run_starts_one() {
@@ -5380,6 +5393,7 @@ run_test test_run_base_head_without_a_newline_reads_the_same
 run_test test_run_restore_command_quotes_the_ref
 run_test test_run_end_before_the_refs_compare_still_reports_a_moved_ref
 run_test test_run_refs_unreadable_before_the_checks_parks_the_run
+run_test test_run_without_its_branch_record_parks_before_the_checks
 run_test test_run_check_run_started_by_v6_is_not_judged_in_the_same_stop
 run_test test_run_check_run_of_another_run_is_not_this_rounds
 run_test test_check_script_tells_an_exit_124_from_its_timeout
