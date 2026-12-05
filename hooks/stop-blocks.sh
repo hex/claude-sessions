@@ -2976,22 +2976,29 @@ _run_refs_compare() {
 $moved
 EOF
     RUN_REFS_MOVED="$RUN_REFS_MOVED of the repository at $common"
-    _run_set refs-moved "$(while IFS=$'\t' read -r ref old new; do
+    _run_set refs-moved "$(_run_refs_moved_lines "$common" "$moved")"
+    return 1
+}
+
+# The facts.md line of each ref <moved> holds, as _run_refs_compare reads
+# them, "<ref><tab><old><tab><new>", with the command that puts it back in
+# the repository whose common folder is <common>.
+_run_refs_moved_lines() {  # common, moved
+    local ref old new
+    while IFS=$'\t' read -r ref old new; do
         if [ "$ref" = HEAD ]; then
             case "$old" in
-                'ref: '*) printf -- '- HEAD of the base checkout moved from %s to %s. If the checks moved it, put it back with: git --git-dir=%q symbolic-ref HEAD %s\n' "$old" "${new:-nothing}" "$common" "${old#ref: }" ;;
-                *) printf -- '- HEAD of the base checkout moved from %s to %s. If the checks moved it, put it back with: git --git-dir=%q update-ref --no-deref HEAD %s\n' "$old" "${new:-nothing}" "$common" "$old" ;;
+                'ref: '*) printf -- '- HEAD of the base checkout moved from %s to %s. If the checks moved it, put it back with: git --git-dir=%q symbolic-ref HEAD %s\n' "$old" "${new:-nothing}" "$1" "${old#ref: }" ;;
+                *) printf -- '- HEAD of the base checkout moved from %s to %s. If the checks moved it, put it back with: git --git-dir=%q update-ref --no-deref HEAD %s\n' "$old" "${new:-nothing}" "$1" "$old" ;;
             esac
         elif [ -n "$new" ]; then
-            printf -- '- %s moved from %s to %s. If the checks moved it, put it back with: git --git-dir=%q update-ref %s %s %s\n' "$ref" "$old" "$new" "$common" "$ref" "$old" "$new"
+            printf -- '- %s moved from %s to %s. If the checks moved it, put it back with: git --git-dir=%q update-ref %s %s %s\n' "$ref" "$old" "$new" "$1" "$ref" "$old" "$new"
         else
-            printf -- '- %s went from %s. If the checks removed it, put it back with: git --git-dir=%q update-ref %s %s\n' "$ref" "$old" "$common" "$ref" "$old"
+            printf -- '- %s went from %s. If the checks removed it, put it back with: git --git-dir=%q update-ref %s %s\n' "$ref" "$old" "$1" "$ref" "$old"
         fi
     done <<EOF
-$moved
+$2
 EOF
-)"
-    return 1
 }
 
 # A check run that moved a ref of the repository the run's shell may not
