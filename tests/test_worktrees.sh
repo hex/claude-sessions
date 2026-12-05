@@ -5573,6 +5573,37 @@ STUB
     printf '%s\n' "$bin"
 }
 
+# A removal that leaves no git checkout keeps the copy of the unattended
+# run's files and names it, whether the worktree still holds the notes
+# (tracked mode, where .cs stays in place) or the run left no notes/ (ignored
+# mode, where only the run folder can be compared): the run folder goes on
+# that arm, so the copy is then the only one of facts.md and brief.md.
+test_retire_keeps_the_copy_when_the_removal_leaves_no_checkout() {
+    local mode base wt kept sha bin output status
+    for mode in tracked ignored; do
+        base="dead-$mode"
+        wt="$CS_SESSIONS_ROOT/$base@task1"
+        kept="$CS_SESSIONS_ROOT/$base/.cs/local/unattended/task1"
+        _keep_fixture "$base" "$mode" "$mode" || return 1
+        [ "$mode" = tracked ] || rm -rf "$wt/.cs/local/unattended/notes"
+        sha=$(land_feature "$base" task1) || { echo "  FAIL: integrate fixture"; return 1; }
+        bin=$(_git_failing_removal "rm -f \"$wt/feature-$mode.txt\"; rm -rf \"$CS_SESSIONS_ROOT/$base/.git/worktrees\"")
+        status=0
+        output=$(PATH="$bin:$PATH" "$CS_BIN" "$base" -retire-feature task1 "$sha" 2>&1) || status=$?
+        assert_eq "1" "$status" "the $mode retire fails" || return 1
+        if [ "$mode" = tracked ]; then
+            assert_eq "The unattended run's notes/, facts.md and brief.md are kept at $kept." \
+                "$(printf '%s\n' "$output" | tail -n 1)" "the $mode refusal names the copy" || return 1
+            assert_eq "same" "$(_keep_bytes "$kept/notes/report.md" "report of the $mode run")" "$mode: the notes are kept" || return 1
+        else
+            assert_eq "The unattended run's facts.md and brief.md are kept at $kept." \
+                "$(printf '%s\n' "$output" | tail -n 1)" "the $mode refusal names the copy" || return 1
+        fi
+        assert_eq "same" "$(_keep_bytes "$kept/facts.md" "facts of the $mode run")" "$mode: facts.md is kept" || return 1
+        assert_eq "same" "$(_keep_bytes "$kept/brief.md" "brief of the $mode run")" "$mode: brief.md is kept" || return 1
+    done
+}
+
 # git worktree remove stops at the first file it cannot delete and forgets
 # the worktree all the same, so what is left can still hold every record and
 # be no checkout: no /finish runs there again. The refusal then says what cs
@@ -5600,6 +5631,7 @@ test_retire_tracked_mode_says_to_fuse_what_a_dead_checkout_still_holds() {
         "cs -doctor says the same of what is left" || return 1
 }
 
+run_test test_retire_keeps_the_copy_when_the_removal_leaves_no_checkout
 run_test test_retire_tracked_mode_says_to_fuse_what_a_dead_checkout_still_holds
 
 # A removal that deleted tracked files and left a checkout: the next /finish
