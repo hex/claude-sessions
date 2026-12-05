@@ -1088,20 +1088,20 @@ STUB
         "no temporary file is left, whichever file the keep reached first" || return 1
 }
 
-# A notes file the run locked (chflags uchg) is kept: the base's copy carries
-# no file flag, so the copy can be renamed into place and deleted later, and
-# no partial copy or second folder is left whatever the removal then does.
+# A notes file the run locked (chflags uchg) is kept, and the feature is
+# removed: the base's copy carries no file flag, so the copy can be renamed
+# into place and deleted later, and cs unlocks the run's own file before git
+# worktree remove; no partial copy or second folder is left.
 test_remove_feature_keeps_a_locked_notes_file() {
     local wt out rc=0 dir="$CS_SESSIONS_ROOT/ukr8/.cs/local/unattended" stray locked
     require_tool chflags || return $?
     wt=$(_unattended_feature ukr8)
     chflags uchg "$wt/.cs/local/unattended/notes/report.md"
     "$CS_BIN" -rm ukr8@t --force </dev/null >/dev/null 2>&1 || rc=$?
-    "$CS_BIN" -rm ukr8@t --force </dev/null >/dev/null 2>&1 || true
     locked=$(find "$dir" -flags +uchg 2>/dev/null)
     stray=$(find "$dir" -type f 2>/dev/null | grep -v -E '/t/(notes/report\.md|notes/deliver/1\.md|facts\.md|brief\.md)$' || true)
     chflags -R nouchg "$wt" "$dir" 2>/dev/null || true
-    assert_eq "1" "$rc" "git cannot remove the locked file" || return 1
+    assert_eq "0" "$rc" "the removal succeeds" || return 1
     assert_eq "" "$locked" "no copy in the base carries the flag" || return 1
     assert_eq "" "$stray" "no partial copy and no second folder is left" || return 1
 }
