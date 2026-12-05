@@ -528,8 +528,8 @@ _unattended_new_namespace_denies() {
 # for names in capitals would match config, objects and refs too), the
 # config and the hooks, which git outside the sandbox runs code from and
 # Claude Code write-protects too (2.1.337 bundle), info/, whose grafts
-# rewrite history as refs/replace does, shallow, the object store's
-# alternates, packed-refs, every ref namespace but refs/heads (tags, notes, replace,
+# rewrite history as refs/replace does, the object store's alternates,
+# packed-refs, every ref namespace but refs/heads (tags, notes, replace,
 # remotes, git stash's ref, the base checkout's own refs/worktree,
 # refs/bisect and refs/rewritten, and any other a ref of the base names),
 # and each branch but <own ref>, at the first part of its name where it parts
@@ -538,7 +538,9 @@ _unattended_new_namespace_denies() {
 # makes git fail there, naming the ref, and leaves no lock behind (measured
 # with git 2.54 in Claude Code 2.1.337's sandbox). packed-refs.lock stays
 # writable: git takes it for every ref update, the run's own commits
-# included, and a rebase it is refused stops halfway. A name that is not a
+# included, and a rebase it is refused stops halfway. shallow stays
+# writable too: gc, prune, repack and a deepening fetch in the worktree of a
+# shallow clone rewrite it (measured with sandbox-exec). A name that is not a
 # ref yet stays writable: Claude Code makes the branch of a subagent started
 # with isolation "worktree", which commits there from the run's sandbox. On
 # macOS a namespace no ref of the base has made yet (refs/foo/x) is denied
@@ -598,7 +600,7 @@ ${path##*/}"
 # ref>; unsorted, a path given as often as a ref leads to it.
 _unattended_ref_deny_paths() {  # refs, own ref
     local ref rest own_rest part own_part prefix
-    printf '%s\n' HEAD HEAD.lock index index.lock logs/HEAD packed-refs shallow shallow.lock \
+    printf '%s\n' HEAD HEAD.lock index index.lock logs/HEAD packed-refs \
         config config.lock hooks info objects/info/alternates objects/info/http-alternates \
         AUTO_MERGE AUTO_MERGE.lock CHERRY_PICK_HEAD CHERRY_PICK_HEAD.lock FETCH_HEAD FETCH_HEAD.lock \
         MERGE_HEAD MERGE_HEAD.lock ORIG_HEAD ORIG_HEAD.lock REVERT_HEAD REVERT_HEAD.lock \
