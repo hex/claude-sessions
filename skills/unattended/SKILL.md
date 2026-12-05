@@ -414,7 +414,7 @@ so the reconcile waits for a person where one shows.
   it completed only once the user has picked. When the mail says the run
   wrote no options page for it, note that its options are missing instead.
   `/finish` keeps the page in this session, under the folder the mail
-  names, `.cs/local/unattended/<task>/notes/deliver/` (or `<task>-2/` and
+  names, `.cs/local/unattended/<task>/notes/deliver/` (or `<task>@2/` and
   on): name that path in the note too.
 - **A parked end**, or an end whose `facts.md` cs could not write, asks you
   to leave every task the run took pending until a person checks the run.
@@ -435,7 +435,7 @@ unblocks it; and that `/finish <task>` lands the branch. Say that
 `report.md`, `decisions.md` and the pages under `notes/deliver/` are in the
 run's worktree, at `.cs/local/unattended/notes/`, until `/finish`; it then
 keeps `notes/`, `facts.md` and `brief.md` in this session at the folder the
-mail names, `.cs/local/unattended/<task>/`, or `<task>-2/` and on when an
+mail names, `.cs/local/unattended/<task>/`, or `<task>@2/` and on when an
 earlier run's copy is there, and prints the folder it used.
 
 Two other mails ask nothing of your task list, and one kind of failed start
