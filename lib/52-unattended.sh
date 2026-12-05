@@ -621,8 +621,8 @@ _unattended_existing_but() {  # common, dir, names...
 # git outside the sandbox runs code from; packed-refs; and modules/, the
 # git folders of the base's submodules, as the run's own submodules live
 # under its own folder), and in a base that is shallow at the start shallow
-# and its lock stay writable too: gc, prune, repack and a deepening fetch in
-# its worktree rewrite them (measured with sandbox-exec); in logs/ every
+# and its lock stay writable too: a deepening fetch (--deepen, --unshallow),
+# prune and repack in its worktree rewrite them (measured with sandbox-exec); in logs/ every
 # name but refs/; under refs/ and logs/refs/ every namespace but heads; each
 # branch but <own ref>, at the first part of its name where it parts from
 # <own ref> (refs/heads/feature for feature/x and every name below it), with
@@ -788,6 +788,12 @@ _unattended_check_git_folders() {  # name, state
         [ -n "$now" ] || now="no folder git can read"
         error "$1: the unattended run is $2, and its worktree $wt names $now as its $label, where the run's first start recorded $path in $run/$record, so cs cannot tell which folders of the repository the run's shell may write. Point the worktree back at $path, then reopen."
     done
+    # A commondir in the common folder has git read another folder's refs
+    # and objects in its place; git makes one only in a worktree's folder.
+    # A Linux start lists only paths that exist, so the run's shell can
+    # write one while the base has none.
+    [ ! -e "$path/commondir" ] && [ ! -L "$path/commondir" ] \
+        || error "$1: the unattended run is $2, and the repository's git folder $path holds commondir, which has git in the base checkout read the refs and objects of the folder it names in their place, so cs cannot tell which folders of the repository the run's shell may write. Remove $path/commondir once you have checked what it names, then reopen."
 }
 
 # Write into run/settings.json's sandbox.filesystem.denyWrite the base

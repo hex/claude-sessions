@@ -2969,6 +2969,29 @@ _run_own_common() {
     case "$common" in /?*) [ -d "$common" ] && printf '%s' "$common" ;; *) return 1 ;; esac
 }
 
+# True when the repository's git folder <common> holds a commondir, which
+# has git read the refs and objects of the folder it names in its place. git
+# makes one only in a worktree's folder, and a Linux start lists only paths
+# that exist, so the run's shell can write one while the base has none.
+_run_common_redirected() {  # common
+    [ -e "$1/commondir" ] || [ -L "$1/commondir" ]
+}
+
+# Why the run parks when the repository's git folder <common> holds a
+# commondir (_run_common_redirected).
+_run_common_redirected_why() {  # common
+    printf "the repository's git folder %s holds commondir, which has git in the base checkout read the refs and objects of the folder it names in their place; remove it once you have checked what it names" "$1"
+}
+
+# Park the run at any Stop once the repository's git folder run/common
+# records holds a commondir: the base checkout, the hook and the check script
+# would read another repository's refs from then on.
+_run_common_check() {
+    local common
+    common=$(_run_own_common) || return 0
+    ! _run_common_redirected "$common" || _run_end parked "$(_run_common_redirected_why "$common")"
+}
+
 # Park a run whose run/branch is missing or names no branch: without it cs
 # cannot tell the run's own branch from the refs its checks are held to.
 _run_end_without_branch() {
@@ -2985,6 +3008,7 @@ _run_end_without_branch() {
 _run_refs_snapshot() {
     local common refs head=""
     common=$(_run_own_common) || return 1
+    ! _run_common_redirected "$common" || return 1
     refs=$(git --git-dir="$common" for-each-ref --format='%(refname)%09%(objectname)' 2>/dev/null) || return 1
     IFS= read -r head < "$common/HEAD" || [ -n "$head" ] || return 1
     [ -n "$head" ] || return 1
@@ -3012,7 +3036,7 @@ _run_refs_snapshot() {
 # new branch. Returns 0 when nothing moved or the round has no refs-before
 # (it started no check run, or its refs were compared and retired), 1 when
 # HEAD or its branch moved, 3 when only other refs moved, 4 when run/branch
-# names no branch, 5 when run/common names no folder (_run_own_common), 6 when the item cs stopped still runs once the wait is over, and 2 when cs could not read or compare the refs, with
+# names no branch, 5 when run/common names no folder (_run_own_common), 6 when the item cs stopped still runs once the wait is over, 7 when that folder holds a commondir (_run_common_redirected), and 2 when cs could not read or compare the refs, with
 # RUN_REFS_MOVED naming what failed; refs-after without the HEAD line, as
 # the check run leaves it when git could not list the refs, is one cs could
 # not read.
@@ -3022,6 +3046,7 @@ _run_refs_compare() {
     [ -n "$RUN_CHECKS" ] && [ -f "$RUN_CHECKS/refs-before" ] || return 0
     own=$(_run_own_branch) || return 4
     common=$(_run_own_common) || return 5
+    ! _run_common_redirected "$common" || return 7
     if [ ! -f "$RUN_CHECKS/refs-after" ] && ! _run_item_gone "$RUN_NONCE"; then
         RUN_REFS_MOVED="the refs of the repository $SESSION_DIR belongs to once the check item it stopped ended, as it still ran $RUN_ITEM_GONE_SECS seconds on, so it cannot tell whether one moved while the Done when checks ran"
         _run_refs_moved_add "- cs could not read $RUN_REFS_MOVED."
@@ -3101,6 +3126,7 @@ _run_refs_check() {
         # Retired first, so the end does not wait for the item again
         6) rm -f "$RUN_CHECKS/refs-before" "$RUN_CHECKS/refs-after"
            _run_end parked "cs could not read $RUN_REFS_MOVED" ;;
+        7) _run_end parked "$(_run_common_redirected_why "$(_run_own_common)")" ;;
     esac
     [ -z "$RUN_CHECKS" ] || rm -f "$RUN_CHECKS/refs-before" "$RUN_CHECKS/refs-after"
 }
@@ -3516,6 +3542,7 @@ if [ -n "$RUN_STATE" ] && [ "$HOOK_EVENT" = "Stop" ] && [ -n "$QDIR" ] && _mail_
     case "$RUN_STATE" in
         running|verifying)
             [ ! -s "$RUN_DIR/end" ] || _run_end_finish
+            _run_common_check
             _run_progress
             QSTATE=$(cat "$QSTATE_FILE" 2>/dev/null | tr -d '[:space:]' || true)
             if [ "$QSTATE" != armed ] || [ "$(_qlen "$QUEUE")" -le 0 ]; then
