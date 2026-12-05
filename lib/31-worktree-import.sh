@@ -284,7 +284,8 @@ _kib_human() {  # kib
 # base. A name that is a link under <top> is followed by its own text the
 # same way, from its own directory; a name past what exists is taken as
 # written. An absolute target never stays: from the feature it still names
-# the base's file, and nor does a chain of more than 40 links. Prints that
+# the base's file. A chain of more than 40 links stays: it loops, or runs
+# past the 32 links the system follows, so no path through it opens. Prints that
 # link and its target, one per line as _names_as_lines writes them, and
 # exits 1; exits 0 when every link stays, and 2, saying why on stderr, when
 # it cannot read a link. One process for every link, however many a root
@@ -311,7 +312,7 @@ sub stays {
         push @at, $part;
         my $here = join "/", $top, @at;
         next unless -l $here;
-        return 0 if ++$hops > 40;
+        return 1 if ++$hops > 40;
         my $next = readlink($here);
         defined $next or die "cs: cannot read the link $here: $!\n";
         return 0 if $next =~ m{\A/};
@@ -341,13 +342,13 @@ exit 1;
 # Runs <command...>, setting the variable named <out> to what it prints on
 # stdout and the one named <err> to what it says on stderr, kept apart so a
 # warning (perl's, about a locale it cannot set) never reads as output.
-# Returns the command's status, or 1, saying why in <err>, when it cannot
+# Returns the command's status, or 2, saying why in <err>, when it cannot
 # make the file that holds stderr.
 _run_apart() {  # out err command...
     local apart_file apart_out apart_status=0
     apart_file=$(mktemp "${TMPDIR:-/tmp}/cs-stderr.XXXXXX") || {
         printf -v "$2" 'cs could not make a temporary file in %s' "${TMPDIR:-/tmp}"
-        return 1
+        return 2
     }
     apart_out=$("${@:3}" 2>"$apart_file") || apart_status=$?
     printf -v "$1" '%s' "$apart_out"
