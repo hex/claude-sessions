@@ -149,11 +149,13 @@ test_import_root_arrives_whole_with_gnu_cp() {
 # Each root cs cannot clone as it is refuses the feature before git worktree
 # add, naming the line and why: a link inside one that would lead out of the
 # feature's checkout once copied (by ".." past the base's top, through a
-# link inside the root, or by an absolute path into the base's own copy).
-# No worktree and no branch is left.
+# link inside the root, or by an absolute path into the base's own copy),
+# judged by its text: one that climbs out of the base and back in through
+# the base's own name leads into the base from the feature, however many
+# ".." it takes. No worktree and no branch is left.
 test_import_root_refusals_come_before_the_worktree_exists() {
-    local case base_dir wt output status expected
-    for case in dotdot-link loop-link absolute-link; do
+    local case base_dir wt output status expected up
+    for case in dotdot-link loop-link absolute-link back-in-link deep-back-in-link; do
         base_dir="$CS_SESSIONS_ROOT/ref-$case" wt="$CS_SESSIONS_ROOT/ref-$case@task1"
         _import_base "ref-$case" ".env" "import/"
         case "$case" in
@@ -169,6 +171,13 @@ test_import_root_refusals_come_before_the_worktree_exists() {
             absolute-link)
                 ln -s "$base_dir/import/data/a.bin" "$base_dir/import/abs"
                 expected="Error: $base_dir/.worktreeinclude names the directory import/, and import/abs in it is a link to $base_dir/import/data/a.bin, which from the feature's copy leads outside the feature's checkout, so a write through it would land outside the feature. Replace the link with what it leads to, or remove the line, then create the feature again; no feature was created." ;;
+            back-in-link)
+                ln -s ../../../ref-back-in-link/README.md "$base_dir/import/bin/back"
+                expected="Error: $base_dir/.worktreeinclude names the directory import/, and import/bin/back in it is a link to ../../../ref-back-in-link/README.md, which from the feature's copy leads outside the feature's checkout, so a write through it would land outside the feature. Replace the link with what it leads to, or remove the line, then create the feature again; no feature was created." ;;
+            deep-back-in-link)
+                up="../../../../../../../../../../../../.."
+                ln -s "$up$base_dir/README.md" "$base_dir/import/deep"
+                expected="Error: $base_dir/.worktreeinclude names the directory import/, and import/deep in it is a link to $up$base_dir/README.md, which from the feature's copy leads outside the feature's checkout, so a write through it would land outside the feature. Replace the link with what it leads to, or remove the line, then create the feature again; no feature was created." ;;
         esac
         status=0
         output=$("$CS_BIN" "ref-$case@task1" < /dev/null 2>&1) || status=$?
@@ -246,6 +255,17 @@ test_import_root_lines_that_do_not_qualify_keep_the_file_by_file_copy() {
         assert_eq "notes" "$(cat "$wt/import/data/b.txt" 2>/dev/null)" "$case: the root beside it is still copied whole" || return 1
         assert_eq "../data/a.bin" "$(readlink "$wt/import/bin/a-link" 2>/dev/null)" "$case: as one tree copy, its link with it" || return 1
     done
+}
+
+# A locale cs cannot set makes perl warn on stderr, which is no file git
+# tracks or link: the root is still one, and arrives whole.
+test_import_root_survives_a_locale_perl_warns_about() {
+    local wt="$CS_SESSIONS_ROOT/loc@task1" output status=0
+    _import_base "loc" ".env" "import/"
+    output=$(LC_ALL=xx_XX.UTF-8 "$CS_BIN" "loc@task1" < /dev/null 2>&1) || status=$?
+    assert_eq "0" "$status" "the feature is created: $output" || return 1
+    assert_eq "" "$(printf '%s\n' "$output" | grep -F 'is no import root')" "no line says the root is none" || return 1
+    assert_eq "../data/a.bin" "$(readlink "$wt/import/bin/a-link" 2>/dev/null)" "the root arrives whole, its link with it" || return 1
 }
 
 # A line read as git reads it: trailing spaces are no part of the name, so
@@ -534,7 +554,9 @@ _nfc() {
 # A file the base locked with a user flag (chflags uchg or uappnd), which
 # the copy keeps, would stop git worktree remove partway: the retire and
 # cs -rm clear those flags under the feature's roots first, and the base's
-# own copy keeps them.
+# own copy keeps them. So for a locked directory the owner cannot write,
+# and for a locked link, which loses its own flag, never its target's: a
+# link in the feature to the base's locked file leaves that file locked.
 test_import_root_locked_file_is_unlocked_before_the_removal() {
     require_tool chflags || return $?
     local how base_dir wt sha bin output status rc=0
@@ -543,8 +565,11 @@ test_import_root_locked_file_is_unlocked_before_the_removal() {
         _import_base "lk-$how" ".env" "import/"
         printf 'l\n' > "$base_dir/import/data/locked.txt" && printf 'a\n' > "$base_dir/import/data/append.txt" || return 1
         chflags uchg "$base_dir/import/data/locked.txt" && chflags uappnd "$base_dir/import/data/append.txt" || return 1
+        mkdir "$base_dir/import/frozen" && printf 'f\n' > "$base_dir/import/frozen/f.txt" && chmod 555 "$base_dir/import/frozen" \
+            && chflags uchg "$base_dir/import/frozen" || return 1
         cs_launch "lk-$how@task1"
         assert_eq "uchg" "$(ls -lO "$wt/import/data/locked.txt" 2>/dev/null | awk '{ print $5 }')" "$how: fixture: the copy keeps the flag" || { rc=1; break; }
+        ln -s "$base_dir/import/data/locked.txt" "$wt/import/to-base" && chflags -h uchg "$wt/import/to-base" || { rc=1; break; }
         status=0
         if [ "$how" = retire ]; then
             echo "done" > "$wt/result.txt"
@@ -560,7 +585,8 @@ test_import_root_locked_file_is_unlocked_before_the_removal() {
         assert_eq "uchg" "$(ls -lO "$base_dir/import/data/locked.txt" | awk '{ print $5 }')" "$how: the base's file keeps its flag" || { rc=1; break; }
         assert_eq "uappnd" "$(ls -lO "$base_dir/import/data/append.txt" | awk '{ print $5 }')" "$how: as does the base's append-only one" || { rc=1; break; }
     done
-    chflags -R nouchg,nouappnd "$CS_SESSIONS_ROOT" 2>/dev/null
+    chflags -R -h nouchg,nouappnd "$CS_SESSIONS_ROOT" 2>/dev/null
+    chmod -R u+w "$CS_SESSIONS_ROOT" 2>/dev/null
     return "$rc"
 }
 
@@ -743,6 +769,7 @@ run_test test_import_root_refusals_come_before_the_worktree_exists
 run_test test_import_root_link_into_the_repository_is_copied
 run_test test_import_root_lines_that_do_not_qualify_keep_the_file_by_file_copy
 run_test test_import_root_line_with_trailing_spaces_is_read_as_git_reads_it
+run_test test_import_root_survives_a_locale_perl_warns_about
 run_test test_import_root_copy_checks_the_room_it_leaves
 run_test test_import_root_holding_another_volume_is_copied_after_the_room_check
 run_test test_import_root_volumes_are_read_where_links_lead
