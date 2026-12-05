@@ -2299,7 +2299,7 @@ _run_delivered() {  # page id, mode, trailers, ids
 # never handed out would read as not reached. A base task done at a parked
 # end reads done, not verified, as nothing verified the run's work.
 _run_facts() {  # outcome, why
-    local start head kind secs text n=0 result sha rc why verdict="" task id state tasks trailers="" mode own known=goal
+    local start head kind secs text n=0 result sha rc why verdict="" task id state tasks trailers="" mode own known=goal queued
     _run_round_load
     start=$(tr -d '[:space:]' < "$RUN_DIR/start-sha" 2>/dev/null || true)
     head=$(git -C "$SESSION_DIR" rev-parse -q --verify HEAD 2>/dev/null || true)
@@ -2378,11 +2378,13 @@ EOF
     while IFS= read -r task; do
         [ -n "$task" ] || continue
         id=$(_run_task_id "$task")
-        state=$(CS_RUN_TASK="$task" awk -F'\t' 'substr($0, length($1) + 2) == ENVIRON["CS_RUN_TASK"] { s = $1 } END { print s }' "$RUN_DIR/items" 2>/dev/null || true)
+        # The run queued the task trimmed, as cs trims every task it queues
+        queued=$(_run_trim "$task")
+        state=$(CS_RUN_TASK="$queued" awk -F'\t' 'substr($0, length($1) + 2) == ENVIRON["CS_RUN_TASK"] { s = $1 } END { print s }' "$RUN_DIR/items" 2>/dev/null || true)
         if [ -n "$QREFUSED" ]; then
             [ -n "$state" ] || state="not read"
         else
-            [ -n "$state" ] || ! grep -qxF -- "$task" "$QUEUE"/* 2>/dev/null || state=left
+            [ -n "$state" ] || ! grep -qxF -- "$queued" "$QUEUE"/* 2>/dev/null || state=left
         fi
         [ "$state" != "done" ] || [ "$1" = "done" ] || state="done, not verified"
         mode=$(_run_delivery_mode "$id")
