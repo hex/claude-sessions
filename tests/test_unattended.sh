@@ -395,6 +395,8 @@ test_spawn_unattended_refuses_a_delivery_it_cannot_read() {
 |$brief has no item under ## Delivery; give the goal and each ## Tasks id one delivery mode, branch, analysis or options, as - goal: branch
 goal branch;7: branch;9: branch|the ## Delivery item 'goal branch' in $brief is not <id>: <mode>
 goal: merge;7: branch;9: branch|the ## Delivery item 'goal: merge' in $brief names no delivery mode; the modes are branch, analysis and options
+goal:;7: branch;9: branch|the ## Delivery item 'goal:' in $brief names no delivery mode; the modes are branch, analysis and options
+goal: branch;7 :  merge;9: branch|the ## Delivery item '7 :  merge' in $brief names no delivery mode; the modes are branch, analysis and options
 goal: branch;7: branch;9: branch;8: options|the ## Delivery item '8: options' in $brief names 8, which no ## Tasks item holds before its colon; write each ## Tasks line as - <id>: <subject>, an id of its own before the first colon
 goal: branch;7: branch;7: analysis;9: branch|the ## Delivery of $brief gives 7 a mode twice
 goal: branch;7: branch|the ## Delivery of $brief gives no mode to 9; write each ## Tasks line as - <id>: <subject>, an id of its own before the first colon
