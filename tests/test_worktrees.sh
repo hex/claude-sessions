@@ -466,9 +466,9 @@ test_retire_keeps_no_link_from_an_unattended_run() {
     ln -s "$TEST_TMPDIR/outside/file.md" "$run/brief.md"
     sha=$(land_feature linked task1) || { echo "  FAIL: integrate fixture"; return 1; }
     output=$("$CS_BIN" linked -retire-feature "task1" "$sha" 2>&1) || { echo "  FAIL: the retire failed: $output"; return 1; }
-    assert_eq "The unattended run's $wt/.cs/local/unattended/notes/deliver/shared is a link, so it is not kept.
+    assert_eq "The unattended run's $run/brief.md is a link, so it is not kept.
+The unattended run's $wt/.cs/local/unattended/notes/deliver/shared is a link, so it is not kept.
 The unattended run's $wt/.cs/local/unattended/notes/outside.md is a link, so it is not kept.
-The unattended run's $run/brief.md is a link, so it is not kept.
 The unattended run's notes/ and facts.md are kept at $kept" \
         "$(printf '%s\n' "$output" | grep "^The unattended run's" | LC_ALL=C sort)" "each link is named, and the rest is kept" || return 1
     assert_eq "./facts.md
