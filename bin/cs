@@ -6649,7 +6649,10 @@ $missing"
         local lacks
         lacks="$base_dir/.cs lacks (a file it has no copy of, or the lines of one that its copy lacks), $(_hand_fuse_rules "$base_dir" "$task")"
         local kept="The worktree still holds every session record the feature left uncommitted, so cs deleted the copy it made of them"
-        _retire_settle_kept "$wt_dir" "$wt_name"
+        # The copy of an unattended run's files is dropped as spare only on
+        # an arm that leaves a checkout, whose next /finish keeps its own: an
+        # arm that leaves none deletes the run folder below, so the copy is
+        # then the only one of facts.md and brief.md.
         if [ "$mode" = "ignored" ] && ! _worktree_is_checkout "$wt_dir"; then
             # The records moved out before the removal began, so $aside/cs
             # holds every one; what is left of the worktree takes none back,
@@ -6675,6 +6678,7 @@ $remove_err${trashed:+$nl$trashed}$(_retire_kept_note)"
             error "git worktree remove failed for $wt_dir after deleting part of it, and what is left is no git checkout, so /finish $task cannot run again and cs cannot tell which of the session records the feature left uncommitted are still there. The copy cs made of them is at $aside/cs, and the base's records are as they were. Fuse into $base_dir/.cs by hand what $held and $lacks, then delete $aside and what is left of $wt_dir. $by_hand
 $remove_err${trashed:+$nl$trashed}$(_retire_kept_note)"
         else
+            _retire_settle_kept "$wt_dir" "$wt_name"
             local spare=0 known="the worktree no longer holds every session record the feature left uncommitted"
             _retire_copy_is_spare "$wt_dir" "$base_dir/.cs" "$task" "$aside" || spare=$?
             [ "$spare" != 2 ] || known="cs could not copy the worktree's session records again, so it cannot tell whether the worktree still holds every one the feature left uncommitted"
@@ -18819,7 +18823,8 @@ Add --delete-files to remove $them with --force"
                 _unattended_keep_run "$session_name" "$wt_base_dir" "$session_dir" \
                     || error "cs could not keep the unattended run's files, so nothing was removed: $_KEEP_ERROR. Fix that, then run cs -rm $session_name again."
                 if ! git -C "$wt_base_dir" worktree remove --force "$session_dir"; then
-                    _retire_settle_kept "$session_dir" "$session_name"
+                    # Spare only while a checkout is left for a later cs -rm.
+                    ! _worktree_is_checkout "$session_dir" || _retire_settle_kept "$session_dir" "$session_name"
                     error "git worktree remove failed for $session_dir$(_retire_kept_note)"
                 fi
                 if [ -n "$wt_branch" ] \

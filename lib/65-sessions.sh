@@ -743,7 +743,8 @@ Add --delete-files to remove $them with --force"
                 _unattended_keep_run "$session_name" "$wt_base_dir" "$session_dir" \
                     || error "cs could not keep the unattended run's files, so nothing was removed: $_KEEP_ERROR. Fix that, then run cs -rm $session_name again."
                 if ! git -C "$wt_base_dir" worktree remove --force "$session_dir"; then
-                    _retire_settle_kept "$session_dir" "$session_name"
+                    # Spare only while a checkout is left for a later cs -rm.
+                    ! _worktree_is_checkout "$session_dir" || _retire_settle_kept "$session_dir" "$session_name"
                     error "git worktree remove failed for $session_dir$(_retire_kept_note)"
                 fi
                 if [ -n "$wt_branch" ] \
