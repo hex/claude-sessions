@@ -1083,6 +1083,43 @@ test_launch_denies_the_hosts_claude_settings_join() {
     assert_eq "2" "$(wc -l < "$TEST_TMPDIR/claude-args" | tr -d ' ')" "claude started twice" || return 1
 }
 
+# A linked worktree's commits write the base repository's .git, so Claude
+# Code makes that folder a write root of the run's sandbox, and write-protects
+# only its hooks, its config and the other worktrees' folders in it (read
+# from the 2.1.337 bundle). Each start writes into run/settings.json's
+# sandbox.filesystem.denyWrite the base's ref storage the run's shell must not
+# write: the base checkout's HEAD, index and reflog, packed-refs, every ref
+# namespace but the branches, git stash's ref, and each branch but the run's
+# own, by the first part of its name where it parts from the run's branch,
+# packed or loose, with its lock and its reflog. packed-refs.lock stays
+# writable: git takes it for every ref update, the run's own commits
+# included, and a rebase it is refused stops halfway (measured with git 2.54).
+# A name that is not a ref yet stays writable, as Claude Code makes the
+# branch of a subagent started with isolation "worktree".
+test_launch_denies_the_runs_shell_every_ref_but_its_own() {
+    local out base common
+    _deploy_rail_files
+    _claude_records_its_args
+    out=$(_start_run) || { echo "  $out"; return 1; }
+    base="$CS_SESSIONS_ROOT/base"
+    git -C "$base" branch -m main
+    git -C "$base" branch rel
+    git -C "$base" branch feature/x
+    git -C "$base" branch cs/other
+    git -C "$base" tag v1
+    git -C "$base" update-ref refs/pull/1/head HEAD
+    git -C "$base" pack-refs --all
+    "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 || { echo "  the reopen failed"; return 1; }
+    common=$(cd -P "$base/.git" && pwd -P)
+    assert_eq "$(printf "$common/%s\n" HEAD HEAD.lock index index.lock logs/HEAD \
+            logs/refs/heads/cs/other logs/refs/heads/feature logs/refs/heads/main logs/refs/heads/rel \
+            logs/refs/notes logs/refs/pull logs/refs/remotes logs/refs/replace logs/refs/stash logs/refs/tags \
+            packed-refs refs/heads/cs/other refs/heads/cs/other.lock refs/heads/feature \
+            refs/heads/main refs/heads/main.lock refs/heads/rel refs/heads/rel.lock \
+            refs/notes refs/pull refs/remotes refs/replace refs/stash refs/stash.lock refs/tags)" \
+        "$(jq -r '.sandbox.filesystem.denyWrite[]' "$(RUN)/settings.json")" "every ref of the base but cs/feat is denied" || return 1
+}
+
 # Claude Code compares a host with a sandbox host pattern without regard to
 # case, reads a pattern's :<port> as the one port it covers, and denies a
 # deniedDomains host written with trailing dots as the host without them
@@ -3339,6 +3376,7 @@ run_test test_launch_refuses_managed_settings_that_weaken_the_sandbox
 run_test test_launch_refuses_user_settings_that_widen_the_sandbox
 run_test test_launch_refuses_settings_that_grant_writes
 run_test test_launch_denies_the_hosts_claude_settings_join
+run_test test_launch_denies_the_runs_shell_every_ref_but_its_own
 run_test test_launch_compares_joined_hosts_as_claude_code_does
 run_test test_launch_refuses_settings_that_turn_bypass_off
 run_test test_launch_refuses_project_settings_that_turn_bypass_off
