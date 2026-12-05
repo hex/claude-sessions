@@ -1087,6 +1087,36 @@ STUB
     assert_eq "report.md" "$(ls -A "$dir/t/notes")" "no temporary file is left" || return 1
 }
 
+# A notes file the run locked (chflags uchg) is kept: the base's copy carries
+# no file flag, so the copy can be renamed into place and deleted later, and
+# no partial copy or second folder is left whatever the removal then does.
+test_remove_feature_keeps_a_locked_notes_file() {
+    local wt out rc=0 dir="$CS_SESSIONS_ROOT/ukr8/.cs/local/unattended" stray locked
+    command -v chflags >/dev/null 2>&1 || { echo "  SKIP: no chflags on this system"; return 77; }
+    wt=$(_unattended_feature ukr8)
+    chflags uchg "$wt/.cs/local/unattended/notes/report.md"
+    "$CS_BIN" -rm ukr8@t --force </dev/null >/dev/null 2>&1 || rc=$?
+    "$CS_BIN" -rm ukr8@t --force </dev/null >/dev/null 2>&1 || true
+    locked=$(find "$dir" -flags +uchg 2>/dev/null)
+    stray=$(find "$dir" -type f 2>/dev/null | grep -v -E '/t/(notes/report\.md|notes/deliver/1\.md|facts\.md|brief\.md)$' || true)
+    chflags -R nouchg "$wt" "$dir" 2>/dev/null || true
+    assert_eq "1" "$rc" "git cannot remove the locked file" || return 1
+    assert_eq "" "$locked" "no copy in the base carries the flag" || return 1
+    assert_eq "" "$stray" "no partial copy and no second folder is left" || return 1
+}
+
+# A notes file whose name is near the 255-byte limit is kept: the copy is
+# made under a short name of its own beside it.
+test_remove_feature_keeps_a_notes_file_with_a_long_name() {
+    local wt out rc=0 dir="$CS_SESSIONS_ROOT/ukr9/.cs/local/unattended" name
+    wt=$(_unattended_feature ukr9)
+    name="$(printf 'n%.0s' $(seq 1 248)).md"
+    printf 'long\n' > "$wt/.cs/local/unattended/notes/$name"
+    out=$("$CS_BIN" -rm ukr9@t --force </dev/null 2>&1) || rc=$?
+    assert_eq "0" "$rc" "the removal succeeds: $out" || return 1
+    assert_eq "long" "$(cat "$dir/t/notes/$name")" "the file is kept" || return 1
+}
+
 # The run folder's kept file is written to a file of its own and renamed into
 # place, so a link at that name, to /dev/null included, is replaced and never
 # written through, even one planted after cs removed what was there.
@@ -1630,6 +1660,8 @@ run_test test_remove_feature_records_its_kept_folder_through_no_link
 run_test test_remove_feature_names_a_copy_failure_by_the_tools_reason
 run_test test_remove_feature_failed_retry_copy_keeps_the_earlier_copy
 run_test test_remove_feature_replaces_a_kept_record_that_is_a_link
+run_test test_remove_feature_keeps_a_locked_notes_file
+run_test test_remove_feature_keeps_a_notes_file_with_a_long_name
 run_test test_remove_base_session_drops_its_age_state
 run_test test_remove_base_session_without_age_state_prints_no_age_line
 run_test test_remove_worktree_session_keeps_the_base_age_state
