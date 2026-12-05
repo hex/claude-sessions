@@ -909,6 +909,21 @@ Error: git worktree remove failed for $wt" "$out" "names git's refusal and no co
     assert_eq "# Report" "$(cat "$wt/.cs/local/unattended/notes/report.md")" "the notes stay" || return 1
 }
 
+# When git refuses a worktree whose registration is gone, what is left is no
+# checkout a later cs -rm can remove, so the copy of the run's files stays and
+# the error names it.
+test_remove_feature_keeps_the_copy_when_no_checkout_is_left() {
+    local wt out rc=0 kept="$CS_SESSIONS_ROOT/uk8/.cs/local/unattended/t"
+    wt=$(_unattended_feature uk8)
+    rm -rf "$CS_SESSIONS_ROOT/uk8/.git/worktrees"
+    out=$("$CS_BIN" -rm uk8@t --force </dev/null 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the removal fails" || return 1
+    assert_eq "The unattended run's notes/, facts.md and brief.md are kept at $kept." \
+        "$(printf '%s\n' "$out" | tail -n 1)" "the error names the copy" || return 1
+    assert_eq "# Report|facts|brief" "$(cat "$kept/notes/report.md")|$(cat "$kept/facts.md")|$(cat "$kept/brief.md")" \
+        "the copy stays whole" || return 1
+}
+
 # A feature that ran no unattended run leaves nothing in the base.
 test_remove_feature_without_a_run_keeps_nothing() {
     local wt out rc=0
@@ -1434,6 +1449,7 @@ run_test test_remove_feature_keeps_a_second_run_of_a_task_apart
 run_test test_remove_feature_stops_when_it_cannot_keep_the_runs_files
 run_test test_remove_feature_cancelled_keeps_nothing
 run_test test_remove_feature_git_refuses_drops_the_copy
+run_test test_remove_feature_keeps_the_copy_when_no_checkout_is_left
 run_test test_remove_feature_without_a_run_keeps_nothing
 run_test test_remove_orphaned_feature_with_a_run_is_removed
 run_test test_remove_base_session_drops_its_age_state
