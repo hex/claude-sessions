@@ -323,6 +323,18 @@ _doctor_check_tui_build() {
     fi
 }
 
+# The session-history skill's search, the past-conversations block and the
+# search mirror all run ripgrep; installed without it, they do nothing, and
+# the hooks say so to no one. Reported only when the skill is installed.
+_doctor_check_session_history() {
+    [ -f "${CS_SKILLS_DIR:-$HOME/.claude/skills}/session-history/scripts/search.sh" ] || return 0
+    if command -v rg >/dev/null 2>&1; then
+        _doctor_ok "Session history: ripgrep (rg) found"
+    else
+        _doctor_warn "Session history: ripgrep (rg) is not on PATH, so the session-history search, the past-conversations block and the search mirror do nothing (install ripgrep)"
+    fi
+}
+
 # iTerm2 awareness, reported only when running inside iTerm2: the tab title
 # ships via native escapes regardless; the attention dock bounce needs the
 # it2 utilities from iTerm2 shell integration (~/.iterm2, not on PATH).
@@ -986,6 +998,8 @@ _doctor_check_hook_authority() {
     _doctor_authority_row "date reminder" "scope-prompt"       'CS_DATE_REMINDER_DISABLE=1'     "${CS_DATE_REMINDER_DISABLE:-}" CS_DATE_REMINDER_DISABLE
     _doctor_authority_row "objective"     "scope-prompt"       'CS_OBJECTIVE_CAPTURE_DISABLE=1' "${CS_OBJECTIVE_CAPTURE_DISABLE:-}" CS_OBJECTIVE_CAPTURE_DISABLE
     _doctor_authority_row "narrative line" "scope-prompt"      'CS_NARRATIVE_PROMPT_DISABLE=1'  "${CS_NARRATIVE_PROMPT_DISABLE:-}" CS_NARRATIVE_PROMPT_DISABLE
+    _doctor_authority_row "past conversations" "scope-prompt"  'CS_HISTORY_PROMPT_DISABLE=1'    "${CS_HISTORY_PROMPT_DISABLE:-}" CS_HISTORY_PROMPT_DISABLE
+    _doctor_authority_row "search mirror" "session-history-mirror" 'CS_HISTORY_MIRROR_DISABLE=1' "${CS_HISTORY_MIRROR_DISABLE:-}" CS_HISTORY_MIRROR_DISABLE
     _doctor_authority_row "rewrite"       "prompt-rewriter"    'CS_REWRITE_DISABLE=1'           "${CS_REWRITE_DISABLE:-}" CS_REWRITE_DISABLE
     _doctor_authority_row "narrative"     "stop-notices"       '.cs/local/disabled'             ""
     _doctor_authority_row "council nudge" "stop-notices"       '.cs/local/disabled or uninstall the plugin' ""
@@ -1347,6 +1361,7 @@ run_doctor() {
     _doctor_check_subagent_statusline
     _doctor_check_rotate_wrap_keys
     _doctor_check_iterm2
+    _doctor_check_session_history
     _doctor_check_spawn
     _doctor_check_retire_asides
     _doctor_check_landing_asides

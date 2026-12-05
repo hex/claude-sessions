@@ -1637,16 +1637,17 @@ test_plaintext_mailbox_left_beside_private_refuses_open() {
 }
 
 # The queue, its run mode, its inbox, the traces, the pending-handoff marker,
-# the /finish progress record and the memory guard's two snapshots are cs
-# files too: each one left in .cs/local is named the same way.
+# the /finish progress record, the memory guard's two snapshots and the
+# session-history index are cs files too: each one left in .cs/local is named
+# the same way.
 test_plaintext_queue_files_left_beside_private_refuse_open() {
     _make_vaulted_session vt
     _make_vaulted_private vt
     local meta="$CS_SESSIONS_ROOT/vt/.cs" name out rc
     for name in queue queue.tmp queue.state queue.done queue.current queue.migrating \
                 notifications.jsonl notifications.seen failures rewrite.trace pending-handoff \
-                finish-progress.json queue.mode memory-index.snapshot memory-archive.snapshot; do
-        case "$name" in queue|queue.tmp) mkdir -p "$meta/local/$name" ;; *) printf 'x\n' > "$meta/local/$name" ;; esac
+                finish-progress.json queue.mode memory-index.snapshot memory-archive.snapshot conversation-index; do
+        case "$name" in queue|queue.tmp|conversation-index) mkdir -p "$meta/local/$name" ;; *) printf 'x\n' > "$meta/local/$name" ;; esac
         rc=0
         out=$("$CS_BIN" vt <<< "" 2>&1) || rc=$?
         assert_eq "1" "$rc" "cs should exit 1 on $name" || return 1

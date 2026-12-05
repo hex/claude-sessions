@@ -40,6 +40,7 @@ CS_HOOKS=(
     tool-failure-logger.sh
     session-auto-approve.sh
     scope-prompt.sh
+    session-history-mirror.sh
 )
 
 # Files under hooks/ that the hooks source, or that cs points other tools at,
@@ -98,6 +99,7 @@ CS_SKILLS=(
     feature
     unattended
     write-as-me
+    session-history
 )
 
 # Skills retired or renamed in past versions but possibly still installed from
@@ -147,6 +149,8 @@ CS_SKILL_FILES=(
     write-as-me/scripts/build-corpus.sh
     write-as-me/scripts/corpus-check.sh
     finish/scripts/finish.sh
+    session-history/scripts/search.sh
+    session-history/scripts/hook.sh
 )
 
 # Mod directories under mods/ the installer keeps out: experimental, their

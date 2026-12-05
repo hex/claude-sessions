@@ -3195,6 +3195,22 @@ test_session_start_narrative_is_per_actor() {
     session_start_teardown
 }
 
+# Beside the narrative, the key files point at the skill that searches the
+# session's earlier conversations, for what no file holds.
+test_session_start_names_the_session_history_skill() {
+    session_start_setup
+
+    local output context
+    output=$(echo '{"session_id":"test","source":"resume","cwd":"'"$CLAUDE_SESSION_DIR"'","hook_event_name":"SessionStart"}' \
+        | bash "$HOOKS_DIR/session-start.sh" 2>/dev/null)
+    context=$(echo "$output" | jq -r '.hookSpecificOutput.additionalContext')
+    assert_eq "- Earlier conversations: for a fact only one of them holds, search them with the session-history skill" \
+        "$(grep -F 'session-history skill' <<< "$context")" "the key files name the skill" \
+        || { session_start_teardown; return 1; }
+
+    session_start_teardown
+}
+
 test_session_start_secrets_guidance_is_stdin_and_backend_neutral() {
     session_start_setup
 
@@ -4577,6 +4593,7 @@ run_test test_session_start_crash_count_reflects_all_files
 run_test test_subagent_context_announces_worktree_task
 run_test test_subagent_context_deliverable_is_final_message
 run_test test_session_start_narrative_is_per_actor
+run_test test_session_start_names_the_session_history_skill
 run_test test_session_start_secrets_guidance_is_stdin_and_backend_neutral
 run_test test_resume_digest_reports_memory_activity
 run_test test_resume_digest_names_an_author_as_a_plain_name

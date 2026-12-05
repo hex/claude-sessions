@@ -168,6 +168,7 @@ CS_HOOKS=(
     tool-failure-logger.sh
     session-auto-approve.sh
     scope-prompt.sh
+    session-history-mirror.sh
 )
 
 # Files under hooks/ that the hooks source, or that cs points other tools at,
@@ -226,6 +227,7 @@ CS_SKILLS=(
     feature
     unattended
     write-as-me
+    session-history
 )
 
 # Skills retired or renamed in past versions but possibly still installed from
@@ -275,6 +277,8 @@ CS_SKILL_FILES=(
     write-as-me/scripts/build-corpus.sh
     write-as-me/scripts/corpus-check.sh
     finish/scripts/finish.sh
+    session-history/scripts/search.sh
+    session-history/scripts/hook.sh
 )
 
 # Mod directories under mods/ the installer keeps out: experimental, their
@@ -1610,13 +1614,13 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "210650b50238ddd628d2bb029d22e6122bbcb0027352985e5c0bd536d8c7eaf7  bin/cs"
+    "72576b28a286e664a07267570f2e78d9133830c9382231d0a9055d7867c2764c  bin/cs"
     "abdcf31484d4df77032a4d897139d5aaf3ddfb432d6972806a6cf0f1d6a414ca  bin/cs-secrets"
-    "358e8e932636bfa086ce22c72c7a53547206b5548269c373c6b1950b2db1fc33  bin/cs-statusline"
+    "e75ab0ab3b83d69ffbcd7554a823d9dcb1c95bcab4f28656f62c2f76817993ab  bin/cs-statusline"
     "324691a50519294a125520ee96e279bb02a08b1a4c2e4804cf9347c617521044  bin/cs-subagent-statusline"
     "12d9604997a1b72088df338d259fbb475c13c3bedb0b611d91d50ebbab2914c5  hooks/cs-resolve.sh"
-    "217dfa65cf60b9ca2dc77575bcf709ed569278bb3a2537df386b160404d5cb93  hooks/cs-shared.sh"
-    "04c534a4db8914bb043fe9624c8ac27fb0ceccd9944d652e6f3023c7738d4c78  hooks/cs-config.sh"
+    "d0e18bdabcdd64e24af7b0b18cdcab9a851c048818537cbe199674ebed0e2e36  hooks/cs-shared.sh"
+    "b54e835f3fb98105cf78158c2d75e9123c57b19fe6a09f241ed8bcc8c1418c3a  hooks/cs-config.sh"
     "50d63ce0995e68fddd8503700c15f9585d11938c9cd3872a883146de7707c765  hooks/cs-iterm-tab.py"
     "21988bf58bb6fea15c6435445f4abc3a38f4c4a9a7db78c4ff4797650709ba3f  hooks/memory-index-guard.sh"
     "0202455687b8c8a584cfc1ecf0439de03e8f70fcb0062e479484fdfeb4b83147  hooks/prompt-rewriter.sh"
@@ -1627,15 +1631,16 @@ CS_PAYLOAD_SHA256=(
     "70cdf69758d383a1a49a9dabb44ba4e43fd15ad4d64eb70d1f77f6b5deca7d32  hooks/unattended-guard.sh"
     "70cf7b9e400fb7942d0c9f50f2f363ee84375111f24545a354f2568054afc622  hooks/unattended-policy.md"
     "d25e6d176a030f4724931ab929265c790828b8cd4ddb0ceca7b05d05a98ede87  hooks/unattended-check.sh"
-    "a8bd812805e1c4863cf0ef3beb3a87a9c5aba7f1d1c130fd2ddaf031aa4ae222  hooks/session-start.sh"
+    "d999c1574fc5f375d471e528fdd847f7c58423c71eaece11cb7046160b2e0d0b  hooks/session-start.sh"
     "9cb8108b4382926d91929703a73cfa07304de0e0f6f8fcc01004010d8cac1fd8  hooks/autosave-commits.sh"
     "9d362f09df8f833e6e5d3de495d9790bc1ef8d2d944c81e620192ac5882f0726  hooks/stop-blocks.sh"
-    "73733088a8a86b2f7c3b367e0f6fb699dbf428c3421f7cd6d4daa02eac4b60a2  hooks/stop-notices.sh"
+    "db27ce31104a6ed6d083ce1c09d8ec9daa67782b795c23c18e552c65e4da2c39  hooks/stop-notices.sh"
     "2f256672f347530bc6824c8bc2e6a9f0272dd08b1839e198eff0e1b3d5a787ae  hooks/session-end.sh"
     "bf1cdbf270093f926a8cae23742f24d5b02b44322529cc33f22c7e99a0103bbd  hooks/subagent-context.sh"
     "53b16016dd6d087c3cc3db7e4acf8de6629e149e3b7f326f0731b36809574156  hooks/tool-failure-logger.sh"
     "2736fd914673827102dd9e1ec60b1c385d8cfef56bac3b8579fde953d22fdbcb  hooks/session-auto-approve.sh"
-    "68c76099cba2c4cff85321b35745bf148df18f6cc538743a31a424d250ef478d  hooks/scope-prompt.sh"
+    "5b699aaebaf2286d7a6226f93202b236f89b1bb60797f82145cae95602590f9a  hooks/scope-prompt.sh"
+    "168c8b675c33ed2b093effdf69d87ff9954608c182669960ccaf9f6e86993d19  hooks/session-history-mirror.sh"
     "9e06eaa16960dff49881234c8a479c2f8d2dd8d672283056e1591c4528e755ab  commands/checkpoint.md"
     "054454213cef99daeec0a56bc2b39496b7044e46795b0fca29be59101941e18a  commands/wrap.md"
     "08f416f3d67c183d466d02f3909c79f8cc00da9b9a396d3cafd77c438f33e898  skills/store-secret/SKILL.md"
@@ -1645,9 +1650,12 @@ CS_PAYLOAD_SHA256=(
     "938985c6dbc9166170d1e0d7e632cd3c4a4089d5cdd5b2cf5f0702600f29110f  skills/feature/SKILL.md"
     "4fabae1cc6e751dc2ac5b089734d254d717903c7569fa59c78aaff276bfff401  skills/unattended/SKILL.md"
     "470bbdd41fe312195f002bd68ef833b299c0bc2eae8ccb9f6891bfaac07c58c9  skills/write-as-me/SKILL.md"
+    "4f6dbff9af43bca68a8ef3db83051f2e08947b76002bd8000cbb7ab59ef1e986  skills/session-history/SKILL.md"
     "a8abe8e196ab085c28a30db08b3a52781d14c14ed1134cea5464a75ef03486b6  skills/write-as-me/scripts/build-corpus.sh"
     "a8a14c22510b49f89557b401730875996064682af719a85322215b61d046b054  skills/write-as-me/scripts/corpus-check.sh"
     "1eaad7ffaff943e06f5457c37298ad8ecf49ecde58a09ee39ad9793febd051cb  skills/finish/scripts/finish.sh"
+    "b74c1026702ae8a3c2d60c8b27f65506e4887169f55c59abb3d78d071e50b132  skills/session-history/scripts/search.sh"
+    "a058d60ecde48823a0cc6d4d0f99cb14e68638b7ec6c5915c10378a11e57c830  skills/session-history/scripts/hook.sh"
     "a999b85473187e2d79fa94f8e3f5532a4510939114032f692e2e9003a155f40b  mods/cs/.claude-plugin/plugin.json"
     "529fd7aa9b22d012870c0a106899b65f6a37eac022c7ffb77898042038e03167  mods/cs/hooks/hooks.json"
     "acf1bbb3334ce6b4fd9b6e4041608bf4d58110ed4df6e336e799a6a4c49f57a7  mods/cs/hooks/cs-config.ts"
@@ -2574,6 +2582,7 @@ else
     _register_cs_hooks() {
         _merge_cs_hook SessionStart       session-start.sh       30
         _merge_cs_hook PostToolUse        autosave-commits.sh    10 "Write|Edit" true
+        _merge_cs_hook PostToolUse        session-history-mirror.sh 10 "Grep|Bash"
         _merge_cs_hook Stop               stop-blocks.sh         30
         _merge_cs_hook Stop               stop-notices.sh        10 "" true
         _merge_cs_hook SessionEnd         session-end.sh         30
