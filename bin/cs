@@ -12506,6 +12506,25 @@ _unattended_deny_joined_hosts() {  # name, state, joined
         || error "$1: could not write $settings, the run's settings, with the hosts Claude Code's settings join to its sandbox. Fix it, then reopen."
 }
 
+# The deny entries, relative to the base's common folder, of every ref
+# namespace but heads, under refs/ and logs/refs/, that no ref has made yet,
+# for macOS: the sandbox has no rule for "every folder but this one", so each
+# is a glob Claude Code turns into a Seatbelt regex (2.1.337 bundle: a
+# denyWrite entry holding * ? [ or ] is a glob, a [..] set is a list of
+# characters and ranges, with no negation, a * stays within one folder, and
+# the rule covers what lies below the match). Together they match a name that
+# parts from heads at any printable ASCII character but /, which covers every
+# ASCII character git allows in a ref name, and the names h, he, hea and head; a name that parts from heads at
+# a character outside ASCII stays writable, as a set reaching past ASCII
+# matched nothing in Seatbelt (measured with sandbox-exec, macOS 27).
+_unattended_new_namespace_denies() {
+    local prefix
+    for prefix in refs logs/refs; do
+        printf '%s\n' "$prefix/[!-.0-gi-~]*" "$prefix/h" "$prefix/h[!-.0-df-~]*" "$prefix/he" "$prefix"'/he[!-.0-`b-~]*' \
+            "$prefix/hea" "$prefix/hea[!-.0-ce-~]*" "$prefix/head" "$prefix/head[!-.0-rt-~]*" "$prefix/heads[!-.0-~]*"
+    done
+}
+
 # The paths of the base repository's ref storage the run's shell must not
 # write, one per line, for the session at <dir> whose branch is <own ref>
 # (refs/heads/...). A commit in a linked worktree writes the base's .git, so
@@ -12527,10 +12546,9 @@ _unattended_deny_joined_hosts() {  # name, state, joined
 # writable: git takes it for every ref update, the run's own commits
 # included, and a rebase it is refused stops halfway. A name that is not a
 # ref yet stays writable: Claude Code makes the branch of a subagent started
-# with isolation "worktree", which commits there from the run's sandbox, and
-# so does a ref in a namespace no ref of the base has made yet (refs/foo/x):
-# the sandbox has no rule that denies a new folder under refs/ but heads/,
-# and such a ref moves nothing that existed. The run's worktree keeps its own
+# with isolation "worktree", which commits there from the run's sandbox. On
+# macOS a namespace no ref of the base has made yet (refs/foo/x) is denied
+# too (_unattended_new_namespace_denies). The run's worktree keeps its own
 # pseudo-refs and refs/worktree, refs/bisect and refs/rewritten in its folder
 # under the base's worktrees/, which Claude Code keeps writable. On
 # macOS a path that does not exist yet is denied too, as Seatbelt refuses its
@@ -12538,8 +12556,9 @@ _unattended_deny_joined_hosts() {  # name, state, joined
 # Linux sandbox blocks a missing path by mounting a placeholder there
 # (2.1.337 bundle), which could leave an empty lock or ref file in the base
 # that git would then trip on, so on Linux a branch that only packed-refs
-# holds, and a namespace no ref has made yet, stay writable. Fails, printing
-# nothing, when git cannot name the common folder or list the refs, and with
+# holds, a namespace no ref has made yet, and the base checkout's pseudo-refs
+# and sequencer and rebase folders while git has not made them stay
+# writable; Claude Code skips a glob there. Fails, printing nothing, when git cannot name the common folder or list the refs, and with
 # status 2 when the repository keeps its refs in reftable, whose files hold
 # every ref at once, so no list of paths could leave the run's branch
 # writable: git names the format (rev-parse --show-ref-format, git 2.45 on);
@@ -12557,6 +12576,8 @@ _unattended_ref_denies() {  # dir, own ref
     refs=$(git -C "$1" for-each-ref --format='%(refname)' 2>/dev/null) || return 1
     [ "$(uname -s)" != Darwin ] || everywhere=1
     list=$(_unattended_ref_deny_paths "$refs" "$2") || return 1
+    [ -z "$everywhere" ] || list="$list
+$(_unattended_new_namespace_denies)"
     printf '%s\n' "$list" | LC_ALL=C sort -u | while IFS= read -r path; do
         [ -z "$everywhere" ] && [ ! -e "$common/$path" ] && [ ! -L "$common/$path" ] && continue
         printf '%s/%s\n' "$common" "$path"
