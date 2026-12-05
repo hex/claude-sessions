@@ -412,6 +412,60 @@ _cs_shell_init_declined_file() {
 ' "${XDG_CONFIG_HOME:-$HOME/.config}/cs/shell-init-declined"
 }
 
+# Where the installer records a no to its offer of ripgrep; cs -uninstall
+# removes it.
+_cs_ripgrep_declined_file() {
+    printf '%s\n' "${XDG_CONFIG_HOME:-$HOME/.config}/cs/ripgrep-declined"
+}
+
+# ripgrep's own page on installing it, for a machine with no package manager
+# cs knows.
+CS_RIPGREP_INSTALL_PAGE="https://github.com/BurntSushi/ripgrep#installation"
+
+# The one command that installs ripgrep with the package manager this machine
+# has, set in _CS_RG_INSTALL, with the manager's name in _CS_RG_MANAGER, where
+# it puts rg in _CS_RG_PATH, and _CS_RG_SUDO set to 1 when the command runs
+# through sudo. macOS: Homebrew, which puts rg beside brew. Linux: the first of
+# apt-get, dnf, pacman, zypper and apk found, through sudo unless run as root.
+# Returns 1, setting nothing, when there is none: another system, or neither
+# uname nor a manager on PATH.
+_cs_ripgrep_install_plan() {
+    local system manager brew
+    _CS_RG_INSTALL=() _CS_RG_MANAGER="" _CS_RG_PATH="" _CS_RG_SUDO=""
+    # No uname answers as no system cs knows, which has no manager either.
+    system=$(uname -s 2>/dev/null) || system=""
+    case "$system" in
+        Darwin)
+            brew=$(command -v brew 2>/dev/null) || return 1
+            _CS_RG_INSTALL=(brew install ripgrep)
+            _CS_RG_MANAGER=Homebrew
+            _CS_RG_PATH="${brew%/*}/rg"
+            return 0
+            ;;
+        Linux) ;;
+        *) return 1 ;;
+    esac
+    for manager in apt-get dnf pacman zypper apk; do
+        command -v "$manager" > /dev/null 2>&1 && break
+        manager=""
+    done
+    case "$manager" in
+        apt-get) _CS_RG_INSTALL=(apt-get install -y ripgrep); _CS_RG_MANAGER=apt ;;
+        dnf) _CS_RG_INSTALL=(dnf install -y ripgrep); _CS_RG_MANAGER=dnf ;;
+        pacman) _CS_RG_INSTALL=(pacman -S --noconfirm ripgrep); _CS_RG_MANAGER=pacman ;;
+        zypper) _CS_RG_INSTALL=(zypper --non-interactive install ripgrep); _CS_RG_MANAGER=zypper ;;
+        apk) _CS_RG_INSTALL=(apk add ripgrep); _CS_RG_MANAGER=apk ;;
+        "") return 1 ;;
+        *) echo "cs: no install command for package manager $manager" >&2; return 1 ;;
+    esac
+    _CS_RG_PATH=/usr/bin/rg
+    if [ "$(id -u 2>/dev/null)" != 0 ]; then
+        _CS_RG_INSTALL=(sudo "${_CS_RG_INSTALL[@]}")
+        _CS_RG_SUDO=1
+    fi
+    return 0
+}
+
 # Whether a keybindings file has the shape cs reads and merges into: one JSON
 # object whose "bindings" is an array of context blocks, each an object whose
 # own "bindings", when present, is an object. Slurped, so a file holding two

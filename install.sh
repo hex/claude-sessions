@@ -540,6 +540,60 @@ _cs_shell_init_declined_file() {
 ' "${XDG_CONFIG_HOME:-$HOME/.config}/cs/shell-init-declined"
 }
 
+# Where the installer records a no to its offer of ripgrep; cs -uninstall
+# removes it.
+_cs_ripgrep_declined_file() {
+    printf '%s\n' "${XDG_CONFIG_HOME:-$HOME/.config}/cs/ripgrep-declined"
+}
+
+# ripgrep's own page on installing it, for a machine with no package manager
+# cs knows.
+CS_RIPGREP_INSTALL_PAGE="https://github.com/BurntSushi/ripgrep#installation"
+
+# The one command that installs ripgrep with the package manager this machine
+# has, set in _CS_RG_INSTALL, with the manager's name in _CS_RG_MANAGER, where
+# it puts rg in _CS_RG_PATH, and _CS_RG_SUDO set to 1 when the command runs
+# through sudo. macOS: Homebrew, which puts rg beside brew. Linux: the first of
+# apt-get, dnf, pacman, zypper and apk found, through sudo unless run as root.
+# Returns 1, setting nothing, when there is none: another system, or neither
+# uname nor a manager on PATH.
+_cs_ripgrep_install_plan() {
+    local system manager brew
+    _CS_RG_INSTALL=() _CS_RG_MANAGER="" _CS_RG_PATH="" _CS_RG_SUDO=""
+    # No uname answers as no system cs knows, which has no manager either.
+    system=$(uname -s 2>/dev/null) || system=""
+    case "$system" in
+        Darwin)
+            brew=$(command -v brew 2>/dev/null) || return 1
+            _CS_RG_INSTALL=(brew install ripgrep)
+            _CS_RG_MANAGER=Homebrew
+            _CS_RG_PATH="${brew%/*}/rg"
+            return 0
+            ;;
+        Linux) ;;
+        *) return 1 ;;
+    esac
+    for manager in apt-get dnf pacman zypper apk; do
+        command -v "$manager" > /dev/null 2>&1 && break
+        manager=""
+    done
+    case "$manager" in
+        apt-get) _CS_RG_INSTALL=(apt-get install -y ripgrep); _CS_RG_MANAGER=apt ;;
+        dnf) _CS_RG_INSTALL=(dnf install -y ripgrep); _CS_RG_MANAGER=dnf ;;
+        pacman) _CS_RG_INSTALL=(pacman -S --noconfirm ripgrep); _CS_RG_MANAGER=pacman ;;
+        zypper) _CS_RG_INSTALL=(zypper --non-interactive install ripgrep); _CS_RG_MANAGER=zypper ;;
+        apk) _CS_RG_INSTALL=(apk add ripgrep); _CS_RG_MANAGER=apk ;;
+        "") return 1 ;;
+        *) echo "cs: no install command for package manager $manager" >&2; return 1 ;;
+    esac
+    _CS_RG_PATH=/usr/bin/rg
+    if [ "$(id -u 2>/dev/null)" != 0 ]; then
+        _CS_RG_INSTALL=(sudo "${_CS_RG_INSTALL[@]}")
+        _CS_RG_SUDO=1
+    fi
+    return 0
+}
+
 # Whether a keybindings file has the shape cs reads and merges into: one JSON
 # object whose "bindings" is an array of context blocks, each an object whose
 # own "bindings", when present, is an object. Slurped, so a file holding two
@@ -1614,7 +1668,7 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "04d487eaa429740e860eb31d29ac6cc9c317d1c617af624964a9c83d116d80d1  bin/cs"
+    "acaa5ff83c747fdd466e1041332debed0fbd675ad9f0098293f4ee03784b0553  bin/cs"
     "abdcf31484d4df77032a4d897139d5aaf3ddfb432d6972806a6cf0f1d6a414ca  bin/cs-secrets"
     "e75ab0ab3b83d69ffbcd7554a823d9dcb1c95bcab4f28656f62c2f76817993ab  bin/cs-statusline"
     "324691a50519294a125520ee96e279bb02a08b1a4c2e4804cf9347c617521044  bin/cs-subagent-statusline"
@@ -3251,6 +3305,98 @@ if [ -n "$_shell_init_rc" ]; then
         echo ""
         warn "To have cs <name> move this shell into the session's folder, add to $_shell_init_rc_shown:"
         warn_more "  $_shell_init_line"
+    fi
+fi
+
+# Session history (the session-history skill, the Past conversations block
+# scope-prompt.sh adds and session-history-mirror.sh) runs ripgrep, which macOS
+# does not ship; without rg those three do nothing and say so to no one. With
+# rg on PATH nothing is said. Otherwise the install says why it matters, and
+# only on a terminal (stdin and stdout both) offers to run the one command of
+# the package manager it found, the answer defaulting to no. A no is
+# remembered; Enter alone, or EOF, is no answer, since an Enter typed after an
+# earlier one-key question is still queued and must not turn into a no for
+# good. A failed install is reported and the cs install carries on: cs works
+# without rg.
+if ! command -v rg > /dev/null 2>&1; then
+    _ripgrep_declined="$(_cs_ripgrep_declined_file)"
+    _ripgrep_planned=""
+    _cs_ripgrep_install_plan && _ripgrep_planned=1
+    if [ -n "$_ripgrep_planned" ]; then
+        _ripgrep_command="${_CS_RG_INSTALL[*]}"
+        _ripgrep_how="To install it, run: $_ripgrep_command"
+    else
+        _ripgrep_how="To install it, see $CS_RIPGREP_INSTALL_PAGE"
+    fi
+    if [ -f "$_ripgrep_declined" ]; then
+        echo ""
+        info "Session history: ripgrep not installed (declined earlier). $_ripgrep_how"
+    else
+        echo ""
+        echo -e "   ${BOLD}Session history needs ripgrep (rg), which is not on PATH.${NC}"
+        echo "   Session history searches what you and Claude said in a session's earlier"
+        echo "   conversations. Three cs features run it, and all three need rg:"
+        echo "     - the session-history skill Claude uses to look up an earlier answer"
+        echo "     - the Past conversations block added to each prompt"
+        echo "     - the search mirror, which repeats Claude's searches of the session's"
+        echo "       notes over its earlier conversations"
+        echo "   Without rg these three do nothing; the rest of cs works the same."
+        if [ -z "$_ripgrep_planned" ]; then
+            echo "   No package manager cs knows is here (brew on macOS; apt-get, dnf, pacman,"
+            echo "   zypper or apk on Linux). To install ripgrep, see"
+            echo "   $CS_RIPGREP_INSTALL_PAGE"
+        elif [ -t 0 ] && [ -t 1 ]; then
+            echo "   A yes runs: $_ripgrep_command"
+            if [ -n "$_CS_RG_SUDO" ]; then
+                echo "   sudo asks for your password. $_CS_RG_MANAGER puts rg in $_CS_RG_PATH."
+            else
+                echo "   $_CS_RG_MANAGER puts rg in $_CS_RG_PATH."
+            fi
+            _ripgrep_answer=""
+            while :; do
+                echo -en "   Install ripgrep? [y/N] "
+                if ! read -n 1 -r; then echo ""; break; fi
+                [ -z "$REPLY" ] || echo ""
+                case "$REPLY" in
+                    [Yy]) _ripgrep_answer=yes; break ;;
+                    [Nn]) _ripgrep_answer=no; break ;;
+                    "") break ;;
+                esac
+            done
+            case "$_ripgrep_answer" in
+                yes)
+                    # On the terminal as it is: sudo may ask for a password and
+                    # the manager shows its own progress.
+                    _ripgrep_rc=0
+                    "${_CS_RG_INSTALL[@]}" || _ripgrep_rc=$?
+                    hash -r
+                    if [ "$_ripgrep_rc" != 0 ]; then
+                        warn "$_ripgrep_command failed (exit $_ripgrep_rc). cs works without ripgrep; session history stays off."
+                        warn_more "To install it by hand, run: $_ripgrep_command"
+                        warn_more "or see $CS_RIPGREP_INSTALL_PAGE"
+                    elif _ripgrep_found=$(command -v rg); then
+                        info "Installed ripgrep: rg is at $_ripgrep_found"
+                    else
+                        warn "$_ripgrep_command finished, but rg is still not on PATH."
+                        warn_more "$_CS_RG_MANAGER puts it in $_CS_RG_PATH; add ${_CS_RG_PATH%/*} to PATH."
+                    fi
+                    ;;
+                no)
+                    if { mkdir -p "$(dirname "$_ripgrep_declined")" && : > "$_ripgrep_declined"; } 2>/dev/null; then
+                        info "Not installed. You won't be asked again; to be asked, remove $_ripgrep_declined and run cs -update."
+                    else
+                        warn "Not installed. The answer could not be recorded in $_ripgrep_declined, so the next install asks again."
+                    fi
+                    info "$_ripgrep_how"
+                    ;;
+                *)
+                    info "Ripgrep: not installed; the next install asks again."
+                    ;;
+            esac
+        else
+            echo "   $_ripgrep_how"
+            echo "   $_CS_RG_MANAGER puts rg in $_CS_RG_PATH."
+        fi
     fi
 fi
 
