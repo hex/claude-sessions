@@ -208,7 +208,9 @@ session can reconcile it.
 `- goal: <mode>`, and each `## Tasks` line by its id, the text before its
 first colon. `cs -spawn` refuses a brief that leaves the goal or a task
 without a mode, names an id twice or one no `## Tasks` line holds, or names
-another mode than these three:
+another mode than these three. It refuses a `## Tasks` id of `goal` or an
+empty one too, and a `/` in the id of an `analysis` or `options` task,
+whose page the id names; rewrite such a line as `- <id>: <subject>`:
 
 - `branch`: the run commits the work to its branch, each commit with the
   trailer `Task: <id>` (`Task: goal` for the goal), so the user can read
@@ -218,7 +220,8 @@ another mode than these three:
 - `analysis`: the run writes what it found and what it recommends to
   `.cs/local/unattended/notes/deliver/<id>.md` and changes no code.
 - `options`: the run lays out two to four alternatives in the same file,
-  in Markdown or in HTML that loads nothing from the network, each with
+  in Markdown, or in `deliver/<id>.html` as HTML that loads nothing from
+  the network, each with
   what it looks like, recommends one and applies none. The page stays a
   file the user opens; nothing hosts or publishes it.
 
@@ -226,10 +229,11 @@ No mode merges, pushes or opens a pull request: the run cannot, and nothing
 here gives anyone leave to. Propose `options` for a task that holds an open
 UI or design choice, as a design trade-off waits for the user, and never
 `branch` for one; `analysis` for a question or an investigation; `branch`
-otherwise. The task the goal is or covers takes the goal's mode, as its
-commits carry the goal's trailer: `cs -spawn` refuses another. A goal of
+otherwise. The task the goal is or covers takes the goal's mode, and the
+run delivers it as the goal: its commits carry `Task: goal` and its page is
+the goal's. `cs -spawn` refuses another mode. A goal of
 `analysis` or `options` still needs a `## Done when` item: a check that its
-page exists, `` - `test -s .cs/local/unattended/notes/deliver/goal.md` ``,
+page exists, `` - `test -s .cs/local/unattended/notes/deliver/goal.md || test -s .cs/local/unattended/notes/deliver/goal.html` ``,
 and a statement the verifier judges, such as that the page recommends one
 of at least two alternatives.
 
@@ -415,7 +419,10 @@ delivered, from `facts.md` (`## Goal` and `## Base tasks`: its commits,
 and whether the page of an `analysis` or `options` item is there); the
 open decisions, from the `## Open decisions` section of `report.md`, or,
 when the run wrote none, the count and path `facts.md` gives under
-`## Open decisions`; each parked item with the one action `report.md` says
+`## Open decisions`, reading `decisions.md` yourself when `facts.md` says
+it holds no heading cs can count; the commits `facts.md` counts under
+`## Branch` as carrying no `Task` trailer or one that names no item, which
+no item's count holds; each parked item with the one action `report.md` says
 unblocks it; and that `/finish <task>` lands the branch. Say that
 `report.md`, `decisions.md` and the pages under `notes/deliver/` are in the
 run's worktree, at `.cs/local/unattended/notes/`, which `/finish` removes

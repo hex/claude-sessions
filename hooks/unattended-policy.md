@@ -20,9 +20,9 @@ A choice that cannot be undone, or that falls outside the brief, is not yours: p
 
 The brief's ## Delivery gives the goal and each task one mode, and cs repeats it with each item it hands you:
 
-- branch: commit the work to this branch, each commit with the trailer `Task: <id>` (`Task: goal` for the goal and for the gaps a failed check hands back).
+- branch: commit the work to this branch, each commit with the trailer `Task: <id>` (`Task: goal` for the goal, for the task the goal is, and for the gaps a failed check hands back).
 - analysis: write what you found and what you recommend to .cs/local/unattended/notes/deliver/<id>.md, and change no code.
-- options: lay out two to four alternatives in .cs/local/unattended/notes/deliver/<id>.md, in Markdown or in HTML that loads nothing from the network, each with what it looks like, and recommend one. Apply none of them: the choice is the user's.
+- options: lay out two to four alternatives in .cs/local/unattended/notes/deliver/<id>.md as Markdown, or in .cs/local/unattended/notes/deliver/<id>.html as HTML that loads nothing from the network, each with what it looks like, and recommend one. Apply none of them: the choice is the user's.
 
 No mode lands the work: the branch waits for the user's /finish.
 
