@@ -63,20 +63,28 @@ _volume_fs_type() {  # dir
 }
 
 # Prints "clone" or "copy <why>" for copying from <src_dir> into <dest_dir>'s
-# volume, <why> a clause that follows "since". A clone needs one device for
-# both and a filesystem that clones: with GNU's cp, --reflink=always
+# volume, <why> a clause that follows "since"; both are read where they lead
+# (pwd -P), as a link can lead to another volume. A clone needs one device
+# and one mount point for both (two volumes can share a device number, as /
+# and /System/Volumes/Data do on macOS) and a filesystem that clones: with GNU's cp, --reflink=always
 # succeeding on a probe file in <dest_dir> (GNU refuses rather than copy);
 # with BSD's, apfs. cp -c's exit status is never read for this: BSD's cp
 # falls back to a full copy without a word where it cannot clone. Fails,
 # printing why, when it cannot tell. Runs command-substituted: never warns or
 # exits.
 _clone_capability() {  # src_dir dest_dir
-    local src_dev dest_dev probe fs
-    if ! src_dev=$(_device_of "$1") || ! dest_dev=$(_device_of "$2"); then
+    local src dest src_dev dest_dev src_space dest_space probe fs
+    if ! src=$(cd -P -- "$1" && pwd -P) || ! dest=$(cd -P -- "$2" && pwd -P); then
+        printf 'cs could not read where %s and %s lead\n' "$1" "$2"
+        return 1
+    fi
+    set -- "$src" "$dest"
+    if ! src_dev=$(_device_of "$1") || ! dest_dev=$(_device_of "$2") \
+        || ! src_space=$(_volume_space "$1") || ! dest_space=$(_volume_space "$2"); then
         printf 'cs could not read which volume holds %s and which holds %s\n' "$1" "$2"
         return 1
     fi
-    if [ "$src_dev" != "$dest_dev" ]; then
+    if [ "$src_dev" != "$dest_dev" ] || [ "${src_space#* * }" != "${dest_space#* * }" ]; then
         printf 'copy %s is on another volume than %s\n' "$2" "$1"
         return 0
     fi
@@ -292,12 +300,16 @@ _worktree_import_roots() {  # base_dir out
 # Prints the notice a copy of the roots listed in <roots> from <base_dir>
 # into <dest_dir>'s volume gives, <why> saying why it is no clone. Prints
 # why, and fails, when the copy would leave under 10% of that volume free
-# (du of the roots against df), or when either cannot be read. Runs
+# (du of the roots against df), or when either cannot be read. The size
+# counts each name of a hard link where the copy will: BSD's cp -R makes
+# each a file of its own, GNU's cp -a keeps them one. Runs
 # command-substituted: never warns or exits.
 _worktree_import_space() {  # base_dir roots dest_dir why
     local root need=0 kib space total free left
+    local -a size=(du -sk)
+    _cp_is_gnu || size=(du -skl)
     while IFS= read -r -d '' root; do
-        if ! kib=$(du -sk "$1/$root" | env LC_ALL=C awk '{ print $1 }') || [ -z "$kib" ]; then
+        if ! kib=$("${size[@]}" "$1/$root" | env LC_ALL=C awk '{ print $1 }') || [ -z "$kib" ]; then
             printf 'cs could not measure %s, which .worktreeinclude names, so no feature was created\n' "$(_printable_name "$1/$root")"
             return 1
         fi
@@ -312,8 +324,8 @@ _worktree_import_space() {  # base_dir roots dest_dir why
     free=${free%% *}
     left=$((free - need))
     if [ $((left * 10)) -lt "$total" ]; then
-        printf 'Copying the directories .worktreeinclude names (%s), since %s, would leave under 10%% of the volume at %s free (%s free of %s); no feature was created. Free space there, or remove the lines from %s/.worktreeinclude, then create the feature again.\n' \
-            "$(_kib_human "$need")" "$4" "${space#* * }" "$(_kib_human "$free")" "$(_kib_human "$total")" "$1"
+        printf 'cs cannot clone the directories .worktreeinclude names into the feature, since %s, so it would copy them: %s, and the volume at %s has %s free of %s now, so the copy would leave under 10%% of it free; no feature was created. Free space there, or remove the lines from %s/.worktreeinclude, then create the feature again.\n' \
+            "$4" "$(_kib_human "$need")" "${space#* * }" "$(_kib_human "$free")" "$(_kib_human "$total")" "$1"
         return 1
     fi
     printf 'Copying %s of the directories .worktreeinclude names into the feature, since %s\n' "$(_kib_human "$need")" "$4"

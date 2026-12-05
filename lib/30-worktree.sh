@@ -1106,11 +1106,16 @@ create_worktree_session() {
             [ -z "$line" ] || info "$line" >&2
         done <<< "$refusal"
         if [ -s "$_CS_IMPORT_ROOTS" ]; then
-            capability=$(_worktree_import_capability "$base_dir" "$_CS_IMPORT_ROOTS" "$SESSIONS_ROOT") \
+            # Where the sessions root leads, as a link can lead to another
+            # volume.
+            local import_dest
+            import_dest=$(cd -P -- "$SESSIONS_ROOT" && pwd -P) \
+                || error "cs could not read where $SESSIONS_ROOT leads, so no feature was created"
+            capability=$(_worktree_import_capability "$base_dir" "$_CS_IMPORT_ROOTS" "$import_dest") \
                 || error "$capability, so no feature was created"
             case "$capability" in
                 clone) ;;
-                "copy "*) import_notice=$(_worktree_import_space "$base_dir" "$_CS_IMPORT_ROOTS" "$SESSIONS_ROOT" "${capability#copy }") \
+                "copy "*) import_notice=$(_worktree_import_space "$base_dir" "$_CS_IMPORT_ROOTS" "$import_dest" "${capability#copy }") \
                     || error "$import_notice" ;;
                 *) error "cs read '$capability' as how to copy the directories $base_dir/.worktreeinclude names, and knows clone and copy, so no feature was created" ;;
             esac
