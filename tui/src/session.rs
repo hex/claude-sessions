@@ -2127,6 +2127,27 @@ mod tests {
         wt
     }
 
+    // A feature whose worktree holds an unattended run's notes is refused
+    // whether or not its run folder exists, as `cs -rm` keeps either.
+    #[test]
+    fn remove_session_path_refuses_a_feature_whose_worktree_holds_unattended_notes() {
+        let root = std::env::temp_dir().join(format!("cs-refuse-notes-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let wt = worktree_beside_base(&root);
+        fs::create_dir_all(wt.join(".cs/local/unattended/notes")).unwrap();
+        fs::write(wt.join(".cs/local/unattended/notes/report.md"), "# Report\n").unwrap();
+        let every = RemoveGrants { past_live_lock: true, unowned_files: true };
+
+        let refused = remove_session_path(&root, "proj@task", &wt, every).map_err(|e| e.to_string());
+
+        assert_eq!(
+            refused,
+            Err("proj@task holds an unattended run's files, which the picker does not keep; delete it with /finish task or cs -rm proj@task, which keep them in proj".to_string())
+        );
+        assert_eq!(fs::read_to_string(wt.join(".cs/local/unattended/notes/report.md")).unwrap(), "# Report\n");
+        let _ = fs::remove_dir_all(&root);
+    }
+
     // The picker keeps none of an unattended run's files, so it refuses a
     // feature whose run folder exists, whatever the grants, and names the two
     // deletes that keep them. A feature whose base is gone goes as a plain

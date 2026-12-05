@@ -1060,6 +1060,64 @@ STUB
     assert_dir "$wt" "the worktree stays" || return 1
 }
 
+# A retry whose copy fails leaves the copy the earlier attempt kept: the new
+# copy replaces it only once it is whole.
+test_remove_feature_failed_retry_copy_keeps_the_earlier_copy() {
+    local wt out rc=0 bin="$TEST_TMPDIR/stand-in-cp" dir="$CS_SESSIONS_ROOT/ukr6/.cs/local/unattended"
+    wt=$(_unattended_feature ukr6)
+    mkdir -p "$dir/t/notes"
+    printf '# Report v1\n' > "$dir/t/notes/report.md"
+    printf 't\n' > "$CS_SESSIONS_ROOT/.unattended/ukr6@t/kept"
+    mkdir -p "$bin"
+    cat > "$bin/cp" << STUB
+#!/usr/bin/env bash
+src="" dst=""
+for a in "\$@"; do src="\$dst"; dst="\$a"; done
+case "\$src" in
+    */notes/report.md) printf 'cp: %s: Input/output error\n' "\$src" >&2; exit 1 ;;
+esac
+exec "$(command -v cp)" "\$@"
+STUB
+    chmod +x "$bin/cp"
+    out=$(PATH="$bin:$PATH" "$CS_BIN" -rm ukr6@t --force </dev/null 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the removal fails" || return 1
+    assert_eq "Error: cs could not keep the unattended run's files, so nothing was removed: could not copy $wt/.cs/local/unattended/notes/report.md: Input/output error. Fix that, then run cs -rm ukr6@t again." \
+        "$out" "names the copy that failed" || return 1
+    assert_eq "# Report v1" "$(cat "$dir/t/notes/report.md")" "the earlier copy stays" || return 1
+    assert_eq "report.md" "$(ls -A "$dir/t/notes")" "no temporary file is left" || return 1
+}
+
+# The run folder's kept file is written to a file of its own and renamed into
+# place, so a link at that name, to /dev/null included, is replaced and never
+# written through, even one planted after cs removed what was there.
+test_remove_feature_replaces_a_kept_record_that_is_a_link() {
+    local out rc=0 bin="$TEST_TMPDIR/stand-ins" run="$CS_SESSIONS_ROOT/.unattended/ukr7@t" real_git real_rm
+    _unattended_feature ukr7 >/dev/null
+    ln -s /dev/null "$run/kept"
+    real_git=$(command -v git) real_rm=$(command -v rm)
+    mkdir -p "$bin"
+    cat > "$bin/git" << STUB
+#!/usr/bin/env bash
+case " \$* " in
+    *" worktree remove "*) echo "stand-in: worktree remove refused" >&2; exit 1 ;;
+esac
+exec "$real_git" "\$@"
+STUB
+    cat > "$bin/rm" << STUB
+#!/usr/bin/env bash
+"$real_rm" "\$@"; rc=\$?
+for a in "\$@"; do
+    case "\$a" in */.unattended/*/kept) ln -s /dev/null "\$a" ;; esac
+done
+exit \$rc
+STUB
+    chmod +x "$bin/git" "$bin/rm"
+    out=$(PATH="$bin:$PATH" "$CS_BIN" -rm ukr7@t --force </dev/null 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the stand-in git refuses the removal: $out" || return 1
+    [ ! -L "$run/kept" ] || { echo "  FAIL: run/kept is still a link: $(ls -l "$run/kept")"; return 1; }
+    assert_eq "t" "$(cat "$run/kept")" "run/kept names the kept folder" || return 1
+}
+
 test_remove_base_session_drops_its_age_state() {
     create_test_session agebase >/dev/null
     local age_dir="$HOME/.cs-secrets/sessions/agebase"
@@ -1570,6 +1628,8 @@ run_test test_remove_feature_failed_retry_leaves_the_folder_an_earlier_attempt_k
 run_test test_remove_feature_refuses_a_kept_notes_that_is_a_link
 run_test test_remove_feature_records_its_kept_folder_through_no_link
 run_test test_remove_feature_names_a_copy_failure_by_the_tools_reason
+run_test test_remove_feature_failed_retry_copy_keeps_the_earlier_copy
+run_test test_remove_feature_replaces_a_kept_record_that_is_a_link
 run_test test_remove_base_session_drops_its_age_state
 run_test test_remove_base_session_without_age_state_prints_no_age_line
 run_test test_remove_worktree_session_keeps_the_base_age_state
