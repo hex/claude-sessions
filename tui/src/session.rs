@@ -1683,8 +1683,9 @@ fn import_roots(record: &Path, wt: &Path) -> std::io::Result<Vec<PathBuf>> {
 }
 
 /// Clear the user flags uchg and uappnd from each entry under `dir` that has
-/// one, `dir` too, following no link (`_worktree_import_writable`): git
-/// cannot delete a locked file. macOS's find reads the flags; elsewhere there
+/// one, `dir` too, following no link, a link's own flags and never those of
+/// what it leads to (`_worktree_import_writable`): git cannot delete a
+/// locked entry. macOS's find reads the flags; elsewhere there
 /// are none to clear.
 fn clear_user_flags(dir: &Path) -> std::io::Result<()> {
     if !cfg!(target_os = "macos") {
@@ -1692,7 +1693,7 @@ fn clear_user_flags(dir: &Path) -> std::io::Result<()> {
     }
     let out = std::process::Command::new("/usr/bin/find")
         .arg(dir)
-        .args(["(", "-flags", "-uchg", "-o", "-flags", "-uappnd", ")", "-exec", "/usr/bin/chflags", "nouchg,nouappnd", "{}", "+"])
+        .args(["(", "-flags", "-uchg", "-o", "-flags", "-uappnd", ")", "-exec", "/usr/bin/chflags", "-h", "nouchg,nouappnd", "{}", "+"])
         .output()?;
     if !out.status.success() {
         return Err(std::io::Error::other(String::from_utf8_lossy(&out.stderr).trim().to_string()));
@@ -1724,8 +1725,8 @@ fn grant_owner_write(dir: &Path) -> std::io::Result<()> {
 /// plain directory removal when the base session is gone. When git refuses,
 /// its error is returned and nothing is deleted, as `cs -rm` stops there.
 /// The feature's import roots keep the base's directory modes and file
-/// flags, so first each directory under them gets owner write and each
-/// locked entry loses its user flags, as `cs -rm` does; the record cs keeps
+/// flags, so first each locked entry under them loses its user flags and
+/// then each directory gets owner write, as `cs -rm` does; the record cs keeps
 /// of them in the base goes with the worktree, and a record that outlives
 /// the worktree is the warning returned.
 fn remove_worktree_session(root: &Path, name: &str, path: &Path) -> std::io::Result<Option<String>> {
@@ -1739,7 +1740,7 @@ fn remove_worktree_session(root: &Path, name: &str, path: &Path) -> std::io::Res
     if has_record {
         for import_root in import_roots(&record, path)? {
             if fs::symlink_metadata(&import_root).is_ok_and(|m| m.is_dir()) {
-                grant_owner_write(&import_root).and_then(|_| clear_user_flags(&import_root)).map_err(|e| {
+                clear_user_flags(&import_root).and_then(|_| grant_owner_write(&import_root)).map_err(|e| {
                     std::io::Error::other(format!(
                         "Could not give the owner write access to the directories under {}, which removing the worktree needs; nothing was removed: {e}",
                         import_root.display()
@@ -2461,18 +2462,40 @@ mod tests {
         );
         fs::write(record.join("files"), "").unwrap();
 
-        // A file the base locked with a user flag, which the copy keeps.
+        // A file the base locked with a user flag, which the copy keeps; a
+        // locked directory its owner cannot write; and a locked link to a
+        // locked file in the base, which loses its own flag, never the
+        // file's.
+        let chflags = |args: &[&str], path: &Path| std::process::Command::new("/usr/bin/chflags").args(args).arg(path).status().unwrap().success();
+        let base_file = base.join("target.txt");
         #[cfg(target_os = "macos")]
         {
             fs::write(wt.join("import/flagged.txt"), "f").unwrap();
-            let locked = std::process::Command::new("/usr/bin/chflags").arg("uchg").arg(wt.join("import/flagged.txt")).status().unwrap();
-            assert!(locked.success(), "fixture: the file is locked");
+            assert!(chflags(&["uchg"], &wt.join("import/flagged.txt")), "fixture: the file is locked");
+            fs::create_dir_all(wt.join("import/frozen")).unwrap();
+            fs::write(wt.join("import/frozen/f.txt"), "f").unwrap();
+            fs::set_permissions(wt.join("import/frozen"), fs::Permissions::from_mode(0o555)).unwrap();
+            assert!(chflags(&["uchg"], &wt.join("import/frozen")), "fixture: the directory is locked");
+            fs::write(&base_file, "t").unwrap();
+            assert!(chflags(&["uchg"], &base_file), "fixture: the base's file is locked");
+            std::os::unix::fs::symlink(&base_file, wt.join("import/to-base")).unwrap();
+            assert!(chflags(&["-h", "uchg"], &wt.join("import/to-base")), "fixture: the link is locked");
         }
         let removed = remove_worktree_session(&root, "proj@task", &wt).map_err(|e| e.to_string());
+        #[cfg(target_os = "macos")]
+        let base_file_flags = std::process::Command::new("/bin/ls").arg("-lO").arg(&base_file).output().unwrap();
+        #[cfg(target_os = "macos")]
+        let base_file_kept_its_flag = String::from_utf8_lossy(&base_file_flags.stdout).split_whitespace().nth(4) == Some("uchg");
+        #[cfg(target_os = "macos")]
+        {
+            let _ = chflags(&["nouchg"], &base_file);
+        }
 
         assert_eq!(removed, Ok(None));
-        assert!(!wt.exists(), "the worktree is gone, the locked directory and file with it");
+        assert!(!wt.exists(), "the worktree is gone, the locked directory, file and link with it");
         assert!(!record.exists(), "and the record of its import roots");
+        #[cfg(target_os = "macos")]
+        assert!(base_file_kept_its_flag, "the base's file the link leads to keeps its flag");
         let _ = fs::remove_dir_all(&root);
     }
 
