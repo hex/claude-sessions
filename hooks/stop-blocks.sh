@@ -2502,7 +2502,7 @@ _run_end_finish() {
 # delivered as options, which stays pending in the spawner's task list, with
 # a note naming the page that lays the options out, until the user picks
 # one. The page is the goal's for the task the goal is, and <id>.html when
-# only that one is there.
+# only that one is there; when neither is, the mail says the run wrote none.
 _run_options_pending() {  # ## Tasks lines
     local task id page own
     own=$(_run_goal_task)
@@ -2512,7 +2512,11 @@ _run_options_pending() {  # ## Tasks lines
         [ "$(_run_delivery_mode "$id")" = options ] && [ "$(_run_task_end "$task")" = "done" ] || continue
         page="$RUN_NOTES/deliver/$id"
         [ "$id" != "$own" ] || page="$RUN_NOTES/deliver/goal"
-        if [ ! -f "$page.md" ] && [ -f "$page.html" ]; then page="$page.html"; else page="$page.md"; fi
+        if [ ! -f "$page.md" ] && [ ! -f "$page.html" ]; then
+            printf ' Leave task %s pending too, as the run delivered it as options: it wrote no options page for it, neither %s nor %s, so add a note to it that its options are missing.' "$id" "$page.md" "$page.html"
+            continue
+        fi
+        if [ ! -f "$page.md" ]; then page="$page.html"; else page="$page.md"; fi
         printf ' Leave task %s pending too, as the run delivered it as options: add a note to it that its options are in %s, and mark it completed only once the user picks one.' "$id" "$page"
     done <<EOF
 $1

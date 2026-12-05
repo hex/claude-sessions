@@ -411,7 +411,8 @@ so the reconcile waits for a person where one shows.
   except a task whose mode is `options`: the mail names it, and it stays
   pending until the user picks one of its options. Add a note to it
   (TaskUpdate, its description) naming the page the mail gives, and mark
-  it completed only once the user has picked. `/finish` removes that page
+  it completed only once the user has picked. When the mail says the run
+  wrote no options page for it, note that its options are missing instead. `/finish` removes that page
   with the worktree, so say so when you tell the user about the task.
 - **A parked end**, or an end whose `facts.md` cs could not write, asks you
   to leave every task the run took pending until a person checks the run.
