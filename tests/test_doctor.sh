@@ -2308,6 +2308,23 @@ test_doctor_names_rg_for_the_session_history_skill() {
     warn="Session history: ripgrep (rg) is not on PATH, so the session-history search, the past-conversations block and the search mirror do nothing (to install it, run: brew install ripgrep)"
     output=$(PATH="$d" CS_SKILLS_DIR="$skills" "$CS_BIN" -doctor 2>&1) || true
     assert_eq 1 "$(grep -cF "$warn" <<< "$output")" "on macOS with Homebrew, the command is named" || return 1
+    # On Linux as a user who is not root, with no sudo, the command is one
+    # for root to run.
+    local real_id
+    real_id=$(command -v id) || return 1
+    rm -f "$d/brew" "$d/id"
+    printf '#!/bin/sh\necho Linux\n' > "$d/uname"
+    printf '#!/bin/sh\nif [ "$1" = -u ]; then echo 1000; exit 0; fi\nexec %s "$@"\n' "$real_id" > "$d/id"
+    printf '#!/bin/sh\nexit 1\n' > "$d/apk"
+    chmod +x "$d/uname" "$d/id" "$d/apk"
+    warn="Session history: ripgrep (rg) is not on PATH, so the session-history search, the past-conversations block and the search mirror do nothing (to install it, run as root: apk add ripgrep)"
+    output=$(PATH="$d" CS_SKILLS_DIR="$skills" "$CS_BIN" -doctor 2>&1) || true
+    assert_eq 1 "$(grep -cF "$warn" <<< "$output")" "with no sudo, the command for root is named" || return 1
+    # An rg that is not executable cannot run, so it is no rg.
+    printf '#!/bin/sh\nexit 0\n' > "$d/rg"
+    chmod 644 "$d/rg"
+    output=$(PATH="$d" CS_SKILLS_DIR="$skills" "$CS_BIN" -doctor 2>&1) || true
+    assert_eq 1 "$(grep -cF "$warn" <<< "$output")" "an rg that is not executable counts as missing" || return 1
     if command -v rg >/dev/null 2>&1; then
         output=$(CS_SKILLS_DIR="$skills" "$CS_BIN" -doctor 2>&1) || true
         assert_output_contains "$output" "Session history: ripgrep (rg) found" "with rg, a quiet row" || return 1

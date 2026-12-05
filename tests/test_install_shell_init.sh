@@ -131,7 +131,12 @@ test_declining_the_shell_init_line_is_remembered() {
     mkdir -p "$home"
     printf 'export FOO=1\n' > "$home/.zshrc"
     cp "$home/.zshrc" "$TEST_TMPDIR/si-no.want"
-    _install_answering_shell_init "$home" /bin/zsh n si-no || return 1
+    # With no rg on PATH the ripgrep offer comes after this one, so the arm
+    # that answers it is seen to fire.
+    local staged="$TEST_TMPDIR/path-si-no"
+    _stage_ripgrep_offer_path "$staged" || return 1
+    PATH="$staged/pm:$staged/bin" _install_answering_shell_init "$home" /bin/zsh n si-no || return 1
+    assert_file_exists "$home/config/cs/ripgrep-declined" "the ripgrep offer showed and took the no" || return 1
     cmp -s "$TEST_TMPDIR/si-no.want" "$home/.zshrc" \
         || { echo "  FAIL: a no changed ~/.zshrc:"; cat "$home/.zshrc"; return 1; }
     assert_file_exists "$home/config/cs/shell-init-declined" "the no is recorded" || return 1

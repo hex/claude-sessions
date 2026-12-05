@@ -74,10 +74,14 @@ EXPECT
 # Chat before Global, and the answer is recorded for the next install.
 test_rotate_wrap_keys_yes_creates_the_file_with_only_cs_blocks() {
     _need_expect || return $?
-    local home="$TEST_TMPDIR/home-ok-create"
+    local home="$TEST_TMPDIR/home-ok-create" staged="$TEST_TMPDIR/path-ok-create"
     mkdir -p "$home"
-    _install_answering_rotate_wrap_keys ok-create "$home" y \
+    # With no rg on PATH the ripgrep offer comes last, so the arm that answers
+    # it is seen to fire.
+    _stage_ripgrep_offer_path "$staged" || return 1
+    PATH="$staged/pm:$staged/bin" _install_answering_rotate_wrap_keys ok-create "$home" y \
         || { echo "  FAIL: install.sh exited non-zero"; return 1; }
+    assert_file_exists "$home/.config/cs/ripgrep-declined" "the ripgrep offer showed and took the no" || return 1
     assert_eq "{\"bindings\":[$_OK_CS_BLOCKS]}" "$(jq -c . "$home/.claude/keybindings.json" 2>&1)" \
         "a new keybindings.json holds exactly cs's blocks" || return 1
     assert_eq "yes" "$(cat "$home/.config/cs/option-keys" 2>&1)" "the yes is recorded" || return 1

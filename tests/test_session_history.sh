@@ -388,6 +388,20 @@ test_the_prompt_hook_prints_nothing_without_hits() {
     assert_eq "0|" "$rc|$out" "exit 0 and no output" || return 1
 }
 
+# An rg file that is not executable cannot run, so it is no rg: the hook
+# stops as it does without one, with no output and nothing on stderr.
+test_the_prompt_hook_takes_an_rg_that_cannot_run_as_none() {
+    require_tool rg || return $?
+    _release_conversations || return 1
+    local staged="$TEST_TMPDIR/path-noexec" out rc=0
+    _stage_path_without_rg "$staged" || return 1
+    printf '#!/bin/sh\nexit 0\n' > "$staged/pm/rg"
+    chmod 644 "$staged/pm/rg"
+    out=$(PATH="$staged/pm:$staged/bin" bash "$HOOK_ENTRY" prompt <<< "$(_prompt_input "Where did we put the release_notes folder for v2026.12.2?")" \
+        2> "$TEST_TMPDIR/noexec.err") || rc=$?
+    assert_eq "0||" "$rc|$out|$(cat "$TEST_TMPDIR/noexec.err")" "exit 0, no output, nothing on stderr" || return 1
+}
+
 # CS_HISTORY_PROMPT_DISABLE turns the prompt search off, and so does
 # CS_SCOPE_DISABLE with the rest of the prompt grounding; a budget of 0 (the
 # scope hook's always-skip) gives up before reading anything. Each runs where
@@ -1139,6 +1153,7 @@ run_test test_a_hit_shows_the_text_around_a_match_deep_in_a_message
 run_test test_show_prints_the_messages_around_one
 run_test test_the_prompt_hook_adds_lines_that_share_its_words
 run_test test_the_prompt_hook_prints_nothing_without_hits
+run_test test_the_prompt_hook_takes_an_rg_that_cannot_run_as_none
 run_test test_the_prompt_hook_stays_silent_when_switched_off_or_out_of_time
 run_test test_the_mirror_repeats_a_search_of_the_notes
 run_test test_the_mirror_reads_the_pattern_as_the_command_would

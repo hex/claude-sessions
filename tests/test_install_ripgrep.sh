@@ -22,79 +22,6 @@ teardown() {
     unset CS_SESSIONS_ROOT CLAUDE_CODE_BIN CS_TRANSCRIPTS_DIR XDG_CONFIG_HOME
 }
 
-# Stages $1/bin, every program on this PATH linked into one directory, the
-# first of a name winning as in a lookup, less rg, cs and every package
-# manager the installer knows, so no real one can run; and $1/pm, ahead of
-# it, for the stubs a test writes. The installer runs on "$1/pm:$1/bin".
-_stage_path_without_rg() {  # dir
-    local dir="$1" d tool
-    mkdir -p "$dir/bin" "$dir/pm" || return 1
-    local IFS=:
-    for d in $PATH; do
-        [ -d "$d" ] || continue
-        # A name an earlier directory already linked stays as it is; ln says
-        # so for each and exits 1, which is the lookup order, not a failure.
-        ln -s "$d"/* "$dir/bin/" 2>/dev/null || true
-    done
-    unset IFS
-    for tool in rg cs brew apt-get apt dnf yum pacman zypper apk sudo doas; do
-        rm -f "$dir/bin/$tool"
-    done
-    for tool in rg brew apt-get dnf pacman zypper apk sudo; do
-        if PATH="$dir/pm:$dir/bin" command -v "$tool" > /dev/null 2>&1; then
-            echo "  FAIL: $tool is still on the staged PATH"; return 1
-        fi
-    done
-    for tool in bash jq git perl; do
-        PATH="$dir/pm:$dir/bin" command -v "$tool" > /dev/null 2>&1 \
-            || { echo "  FAIL: $tool is missing from the staged PATH"; return 1; }
-    done
-}
-
-# Writes stub $2 into $1/pm: it appends its arguments, one call a line, to
-# $1/$2.log, prints a line as the real one would, and exits $3. With
-# "makes-rg" as $4 it puts an rg beside itself first, as an install does.
-_stub_manager() {  # dir, name, exit, [makes-rg]
-    local dir="$1" name="$2" code="$3" make=""
-    [ "${4:-}" != makes-rg ] || make="printf '#!/bin/sh\\necho ripgrep 15.1.0\\n' > '$dir/pm/rg' && chmod +x '$dir/pm/rg'"
-    cat > "$dir/pm/$name" <<STUB
-#!/bin/sh
-printf '%s\n' "\$*" >> '$dir/$name.log'
-echo "$name: installing ripgrep"
-$make
-exit $code
-STUB
-    chmod +x "$dir/pm/$name"
-}
-
-# Writes a uname into $1/pm that names system $2 for -s and asks the real
-# uname for anything else, so the package manager the installer picks does
-# not depend on the host.
-_stub_uname() {  # dir, system
-    local real
-    real=$(command -v uname) || return 1
-    cat > "$1/pm/uname" <<STUB
-#!/bin/sh
-if [ "\$1" = -s ]; then echo $2; exit 0; fi
-exec '$real' "\$@"
-STUB
-    chmod +x "$1/pm/uname"
-}
-
-# Writes an id into $1/pm that answers -u with $2 and asks the real id for
-# anything else, so whether the command needs sudo does not depend on who
-# runs the suite.
-_stub_id() {  # dir, uid
-    local real
-    real=$(command -v id) || return 1
-    cat > "$1/pm/id" <<STUB
-#!/bin/sh
-if [ "\$1" = -u ]; then echo $2; exit 0; fi
-exec '$real' "\$@"
-STUB
-    chmod +x "$1/pm/id"
-}
-
 # Runs an install with no terminal, on the staged PATH in $2; its output
 # lands in $TEST_TMPDIR/<tag>.out.
 _install_without_a_terminal() {  # home, staged, tag
@@ -110,8 +37,10 @@ _install_without_a_terminal() {  # home, staged, tag
 # colour codes and carriage returns removed, lands in $TEST_TMPDIR/<tag>.out.
 _install_answering_ripgrep() {  # home, staged, answer, tag
     local home="$1" staged="$2" answer="$3" tag="$4" action rc=0
-    local rotate='send "n"'
+    local rotate='send "n"' interrupt=''
     case "$answer" in
+        # y, then Ctrl-C once the package manager prints its first line.
+        interrupt) action='send "y"; exp_continue'; interrupt='-re {: installing ripgrep} { send "\003"; exp_continue }' ;;
         none) action='exit 3' ;;
         # n and Enter to the rotate/wrap keys question, and nothing more: the
         # queued Enter is all the offer gets.
@@ -127,6 +56,7 @@ expect {
     -re {Ctrl\+X R.*\[y/n\]} { $rotate; exp_continue }
     -re {Add them to .*\[y/n\]} { send "n"; exp_continue }
     -re {$_RIPGREP_ASK_RE} { $action }
+    $interrupt
     timeout { exit 124 }
     eof
 }
@@ -144,6 +74,23 @@ EXPECT
 # transcript $1 shows them.
 _ripgrep_offer_block() {  # file
     sed -n '/Session history needs ripgrep/,/Install ripgrep?/p' "$1"
+}
+
+# The note an install that cannot ask prints: no terminal, no package
+# manager cs knows, or a command only root can run. $1 says how to install
+# ripgrep; $2 is the decline record.
+_ripgrep_note() {  # how, record
+    printf '%s\n' \
+        "   ▲ Session history needs ripgrep (rg), which is not on PATH; without it the session-history search, the Past conversations block and the search mirror do nothing." \
+        "     To install it, $1" \
+        "     To hide this note, create the file $2"
+}
+
+# Prints the plan lib/01-manifests.sh makes on the staged PATH $1, as
+# "<status>|<command>|<where rg goes>|<how>".
+_ripgrep_plan_on() {  # staged
+    PATH="$1/pm:$1/bin" bash -c '. "$1"; rc=0; _cs_ripgrep_install_plan || rc=$?; printf "%s|%s|%s|%s\n" "$rc" "${_CS_RG_INSTALL[*]}" "$_CS_RG_PATH" "$_CS_RG_HOW"' \
+        _ "$SCRIPT_DIR/../lib/01-manifests.sh"
 }
 
 # The explanation every offer starts with.
@@ -222,8 +169,9 @@ test_enter_alone_declines_the_ripgrep_offer() {
         || { echo "  FAIL: the install does not say the no is remembered"; cat "$TEST_TMPDIR/rg-enter.out"; return 1; }
 }
 
-# With no terminal nobody can answer: the install says why ripgrep matters
-# and the command to run, runs nothing and records nothing. The same holds
+# With no terminal nobody can answer: the install says in a short note why
+# ripgrep matters, the command to run and how to hide the note, runs nothing
+# and records nothing. The same holds
 # with stdin on a terminal and stdout going to a file nobody reads.
 test_install_without_a_terminal_names_the_ripgrep_command() {
     require_tool expect || return $?
@@ -234,10 +182,8 @@ test_install_without_a_terminal_names_the_ripgrep_command() {
     _stub_manager "$staged" brew 0 makes-rg
     _install_without_a_terminal "$home" "$staged" rg-notty || return 1
     local want
-    want="$(_ripgrep_why; printf '%s\n' \
-        "   To install it, run: brew install ripgrep" \
-        "   Homebrew puts rg in $staged/pm/rg.")"
-    assert_eq "$want" "$(grep -A9 -F 'Session history needs ripgrep' "$TEST_TMPDIR/rg-notty.out")" "the explanation and the command" || return 1
+    want="$(_ripgrep_note "run: brew install ripgrep" "$home/config/cs/ripgrep-declined")"
+    assert_eq "$want" "$(grep -A2 -F 'Session history needs ripgrep' "$TEST_TMPDIR/rg-notty.out")" "the note and the command" || return 1
     assert_not_exists "$staged/brew.log" "no brew runs" || return 1
     assert_not_exists "$home/config/cs/ripgrep-declined" "no answer is recorded" || return 1
 
@@ -258,11 +204,12 @@ exit [lindex \$result 3]
 EXPECT
     PATH="$staged/pm:$staged/bin" expect -f "$TEST_TMPDIR/rg-stdout.exp" > /dev/null 2>&1 || rc=$?
     assert_eq 0 "$rc" "with stdout in a file the install completes unasked (124: it waited for an answer)" || { cat "$TEST_TMPDIR/rg-stdout.out"; return 1; }
-    assert_eq "$want" "$(grep -A9 -F 'Session history needs ripgrep' "$TEST_TMPDIR/rg-stdout.out")" "the file holds the explanation and the command" || return 1
+    assert_eq "$want" "$(grep -A2 -F 'Session history needs ripgrep' "$TEST_TMPDIR/rg-stdout.out")" "the file holds the note and the command" || return 1
     assert_not_exists "$staged/brew.log" "no brew runs with stdout in a file" || return 1
 }
 
-# With rg on PATH the install says nothing of ripgrep and asks nothing.
+# With rg on PATH the install says nothing of ripgrep and asks nothing; an rg
+# file that is not executable does not count.
 test_install_with_rg_says_nothing_of_ripgrep() {
     require_tool expect || return $?
     local home="$TEST_TMPDIR/home-has" staged="$TEST_TMPDIR/path-has"
@@ -275,10 +222,16 @@ test_install_with_rg_says_nothing_of_ripgrep() {
     _install_answering_ripgrep "$home" "$staged" none rg-has || return 1
     assert_eq "" "$(grep -iE 'ripgrep|session history' "$TEST_TMPDIR/rg-has.out")" "no line names ripgrep" || return 1
     assert_not_exists "$staged/brew.log" "no brew runs" || return 1
+
+    # An rg that cannot run is no rg: the offer shows.
+    chmod 644 "$staged/pm/rg"
+    _install_answering_ripgrep "$home" "$staged" n rg-noexec || return 1
+    assert_file_exists "$home/config/cs/ripgrep-declined" "with an rg that is not executable the offer shows and takes the no" || return 1
 }
 
-# With no package manager cs knows, the install says why ripgrep matters and
-# points at ripgrep's own install page, on a terminal too, and asks nothing.
+# With no package manager cs knows, the install prints the short note with
+# ripgrep's own install page, on a terminal too, and asks nothing. With the
+# decline record there, one line names the page.
 test_install_without_a_package_manager_points_at_the_ripgrep_page() {
     require_tool expect || return $?
     local home="$TEST_TMPDIR/home-nopm" staged="$TEST_TMPDIR/path-nopm"
@@ -286,17 +239,21 @@ test_install_without_a_package_manager_points_at_the_ripgrep_page() {
     _stage_path_without_rg "$staged" || return 1
     _stub_uname "$staged" Darwin || return 1
     _install_answering_ripgrep "$home" "$staged" none rg-nopm || return 1
-    assert_eq "$(_ripgrep_why; printf '%s\n' \
-        "   No package manager cs knows is here (brew on macOS; apt-get, dnf, pacman," \
-        "   zypper or apk on Linux). To install ripgrep, see" \
-        "   https://github.com/BurntSushi/ripgrep#installation")" \
-        "$(grep -A10 -F 'Session history needs ripgrep' "$TEST_TMPDIR/rg-nopm.out")" "the explanation and the page" || return 1
+    assert_eq "$(_ripgrep_note "see https://github.com/BurntSushi/ripgrep#installation" "$home/config/cs/ripgrep-declined")" \
+        "$(grep -A2 -F 'Session history needs ripgrep' "$TEST_TMPDIR/rg-nopm.out")" "the note and the page" || return 1
     assert_not_exists "$home/config/cs/ripgrep-declined" "no answer is recorded" || return 1
+
+    # The record the note names hides it: one line names the page.
+    : > "$home/config/cs/ripgrep-declined"
+    _install_answering_ripgrep "$home" "$staged" none rg-nopm-declined || return 1
+    assert_eq "   · Session history: ripgrep not installed (declined earlier). To install it, see https://github.com/BurntSushi/ripgrep#installation" \
+        "$(grep -F 'Session history' "$TEST_TMPDIR/rg-nopm-declined.out")" "with the record, one line names the page" || return 1
 }
 
-# A yes whose install fails names the command and its exit and how to
-# install by hand, and the cs install still completes. One that exits 0 and
-# leaves no rg on PATH says so and names the directory to add.
+# A yes whose install fails names the command and its exit and points at
+# another way, and the cs install still completes. One that exits 0 and
+# leaves no rg on PATH says so, and names the folder to add when it is not on
+# PATH.
 test_a_failed_ripgrep_install_is_reported_and_the_install_completes() {
     require_tool expect || return $?
     local home="$TEST_TMPDIR/home-fail" staged="$TEST_TMPDIR/path-fail"
@@ -308,9 +265,8 @@ test_a_failed_ripgrep_install_is_reported_and_the_install_completes() {
     assert_eq "install ripgrep" "$(cat "$staged/brew.log" 2>&1)" "brew ran once" || return 1
     assert_eq "$(printf '%s\n' \
         "   ▲ brew install ripgrep failed (exit 1). cs works without ripgrep; session history stays off." \
-        "     To install it by hand, run: brew install ripgrep" \
-        "     or see https://github.com/BurntSushi/ripgrep#installation")" \
-        "$(grep -A2 -F 'brew install ripgrep failed' "$TEST_TMPDIR/rg-fail.out")" "the failure, its exit and the way by hand" || return 1
+        "     Its output above says why. To install ripgrep another way, see https://github.com/BurntSushi/ripgrep#installation")" \
+        "$(grep -A1 -F 'brew install ripgrep failed' "$TEST_TMPDIR/rg-fail.out")" "the failure, its exit and another way" || return 1
     grep -qE '^   ✓ cs .* installed' "$TEST_TMPDIR/rg-fail.out" \
         || { echo "  FAIL: the cs install does not complete"; cat "$TEST_TMPDIR/rg-fail.out"; return 1; }
     assert_file_exists "$home/.local/bin/cs" "cs is installed" || return 1
@@ -321,12 +277,103 @@ test_a_failed_ripgrep_install_is_reported_and_the_install_completes() {
     _install_answering_ripgrep "$home" "$staged" y rg-lost || return 1
     assert_eq "$(printf '%s\n' \
         "   ▲ brew install ripgrep finished, but rg is still not on PATH." \
-        "     Homebrew puts it in $staged/pm/rg; add $staged/pm to PATH.")" \
-        "$(grep -A1 -F 'brew install ripgrep finished' "$TEST_TMPDIR/rg-lost.out")" "an install that leaves no rg on PATH says so" || return 1
+        "     Homebrew puts rg in $staged/pm/rg, which is on PATH; its output above may say why rg is not there.")" \
+        "$(grep -A1 -F 'brew install ripgrep finished' "$TEST_TMPDIR/rg-lost.out")" "an install that leaves no rg in a folder on PATH says so" || return 1
+
+    # On Linux apt puts rg in /usr/bin, which this PATH does not hold.
+    local home2="$TEST_TMPDIR/home-lost-linux"
+    mkdir -p "$home2"
+    rm -f "$staged/pm/brew"
+    _stub_uname "$staged" Linux || return 1
+    _stub_id "$staged" 1000 || return 1
+    _stub_sudo "$staged"
+    _stub_manager "$staged" apt-get 0
+    _install_answering_ripgrep "$home2" "$staged" y rg-lost-linux || return 1
+    assert_eq "$(printf '%s\n' \
+        "   ▲ sudo apt-get install -y ripgrep finished, but rg is still not on PATH." \
+        "     apt puts rg in /usr/bin/rg; add /usr/bin to PATH.")" \
+        "$(grep -A1 -F 'ripgrep finished' "$TEST_TMPDIR/rg-lost-linux.out")" "a folder off PATH is named to add" || return 1
+}
+
+# Ctrl-C while the package manager runs stops it, not the cs install: the
+# install says the command was interrupted and how to run it later, and
+# finishes.
+test_an_interrupted_ripgrep_install_is_reported_and_the_install_completes() {
+    require_tool expect || return $?
+    local home="$TEST_TMPDIR/home-int" staged="$TEST_TMPDIR/path-int"
+    mkdir -p "$home"
+    _stage_path_without_rg "$staged" || return 1
+    _stub_uname "$staged" Darwin || return 1
+    _stub_manager "$staged" brew 0 waits
+    _install_answering_ripgrep "$home" "$staged" interrupt rg-int || return 1
+    assert_eq "install ripgrep" "$(cat "$staged/brew.log" 2>&1)" "brew ran once" || return 1
+    assert_eq "$(printf '%s\n' \
+        "   ▲ brew install ripgrep was interrupted. cs works without ripgrep; session history stays off." \
+        "     To install it later, run: brew install ripgrep")" \
+        "$(grep -A1 -F 'was interrupted' "$TEST_TMPDIR/rg-int.out")" "the interruption and the command for later" || return 1
+    grep -qE '^   ✓ cs .* installed' "$TEST_TMPDIR/rg-int.out" \
+        || { echo "  FAIL: the cs install does not complete"; cat "$TEST_TMPDIR/rg-int.out"; return 1; }
+    assert_not_exists "$home/config/cs/ripgrep-declined" "an interruption records no answer" || return 1
+}
+
+# The plan names one command for each package manager, through sudo for a
+# user who is not root, and plain for root. With no sudo, a user who is not
+# root is told what to run as root and offered nothing (status 2). No
+# manager, or a system cs has none for, points at ripgrep's page (status 1).
+test_the_ripgrep_plan_names_each_manager_and_who_runs_it() {
+    local staged="$TEST_TMPDIR/path-plan" manager want page="https://github.com/BurntSushi/ripgrep#installation"
+    _stage_path_without_rg "$staged" || return 1
+    for manager in apt-get dnf pacman zypper apk; do
+        rm -f "$staged"/pm/*
+        _stub_uname "$staged" Linux || return 1
+        _stub_id "$staged" 1000 || return 1
+        _stub_sudo "$staged"
+        _stub_manager "$staged" "$manager" 0
+        case "$manager" in
+            apt-get) want="apt-get install -y ripgrep" ;;
+            dnf) want="dnf install -y ripgrep" ;;
+            pacman) want="pacman -S --noconfirm ripgrep" ;;
+            zypper) want="zypper --non-interactive install ripgrep" ;;
+            apk) want="apk add ripgrep" ;;
+        esac
+        assert_eq "0|sudo $want|/usr/bin/rg|run: sudo $want" "$(_ripgrep_plan_on "$staged")" "$manager, not root, with sudo" || return 1
+        _stub_id "$staged" 0 || return 1
+        assert_eq "0|$want|/usr/bin/rg|run: $want" "$(_ripgrep_plan_on "$staged")" "$manager as root" || return 1
+        _stub_id "$staged" 1000 || return 1
+        rm -f "$staged/pm/sudo"
+        assert_eq "2|$want|/usr/bin/rg|run as root: $want" "$(_ripgrep_plan_on "$staged")" "$manager, not root, no sudo" || return 1
+    done
+    _stub_manager "$staged" apt-get 0
+    _stub_manager "$staged" dnf 0
+    _stub_sudo "$staged"
+    assert_eq "0|sudo apt-get install -y ripgrep|/usr/bin/rg|run: sudo apt-get install -y ripgrep" "$(_ripgrep_plan_on "$staged")" "apt-get comes before dnf" || return 1
+    rm -f "$staged"/pm/*
+    _stub_uname "$staged" Linux || return 1
+    assert_eq "1|||see $page" "$(_ripgrep_plan_on "$staged")" "Linux with no manager" || return 1
+    _stub_uname "$staged" Darwin || return 1
+    assert_eq "1|||see $page" "$(_ripgrep_plan_on "$staged")" "macOS with no brew" || return 1
+    _stub_manager "$staged" brew 0
+    assert_eq "0|brew install ripgrep|$staged/pm/rg|run: brew install ripgrep" "$(_ripgrep_plan_on "$staged")" "macOS with brew" || return 1
+    _stub_uname "$staged" FreeBSD || return 1
+    assert_eq "1|||see $page" "$(_ripgrep_plan_on "$staged")" "a system cs has no manager for" || return 1
+}
+
+# The installer's records live in $XDG_CONFIG_HOME/cs, or ~/.config/cs when
+# it is unset, empty or relative: the XDG spec calls a relative value invalid,
+# and read as given it names a folder under wherever the install runs.
+test_the_installers_records_ignore_a_relative_xdg_config_home() {
+    local lib="$SCRIPT_DIR/../lib/01-manifests.sh" got
+    got=$(cd "$TEST_TMPDIR" && HOME=/home/alice XDG_CONFIG_HOME=rel/cfg bash -c '. "$1"; _cs_ripgrep_declined_file; _cs_shell_init_declined_file; _cs_rotate_wrap_keys_answer_file; _cs_tips_record_file' _ "$lib")
+    assert_eq "$(printf '%s\n' /home/alice/.config/cs/ripgrep-declined /home/alice/.config/cs/shell-init-declined /home/alice/.config/cs/option-keys /home/alice/.config/cs/tips-file)" \
+        "$got" "a relative XDG_CONFIG_HOME counts as unset" || return 1
+    got=$(HOME=/home/alice XDG_CONFIG_HOME=/xdg bash -c '. "$1"; _cs_ripgrep_declined_file; _cs_shell_init_declined_file' _ "$lib")
+    assert_eq "$(printf '%s\n' /xdg/cs/ripgrep-declined /xdg/cs/shell-init-declined)" "$got" "an absolute one is used" || return 1
+    got=$(HOME=/home/alice XDG_CONFIG_HOME= bash -c '. "$1"; _cs_ripgrep_declined_file' _ "$lib")
+    assert_eq /home/alice/.config/cs/ripgrep-declined "$got" "an empty one counts as unset" || return 1
 }
 
 # On Linux the offer names the manager it found and sudo, before asking; a
-# yes runs the one command through sudo.
+# yes runs the one command through sudo. With no sudo it offers nothing.
 test_install_offers_ripgrep_through_apt_with_sudo_on_linux() {
     require_tool expect || return $?
     local home="$TEST_TMPDIR/home-apt" staged="$TEST_TMPDIR/path-apt"
@@ -335,20 +382,25 @@ test_install_offers_ripgrep_through_apt_with_sudo_on_linux() {
     _stub_uname "$staged" Linux || return 1
     _stub_id "$staged" 1000 || return 1
     _stub_manager "$staged" apt-get 0 makes-rg
-    cat > "$staged/pm/sudo" <<STUB
-#!/bin/sh
-printf '%s\n' "\$*" >> '$staged/sudo.log'
-exec "\$@"
-STUB
-    chmod +x "$staged/pm/sudo"
+    _stub_sudo "$staged"
     _install_answering_ripgrep "$home" "$staged" y rg-apt || return 1
     assert_eq "apt-get install -y ripgrep" "$(cat "$staged/sudo.log" 2>&1)" "sudo ran once, for apt-get" || return 1
     assert_eq "install -y ripgrep" "$(cat "$staged/apt-get.log" 2>&1)" "apt-get ran once" || return 1
     assert_eq "$(_ripgrep_why; printf '%s\n' \
         "   A yes runs: sudo apt-get install -y ripgrep" \
-        "   sudo asks for your password. apt puts rg in /usr/bin/rg." \
+        "   sudo may ask for your password. apt puts rg in /usr/bin/rg." \
         "   Install ripgrep? [y/N] y")" \
         "$(_ripgrep_offer_block "$TEST_TMPDIR/rg-apt.out")" "the offer names sudo and apt before asking" || return 1
+
+    # With no sudo, a user who is not root is offered nothing and told what
+    # to run as root.
+    local home2="$TEST_TMPDIR/home-apt-nosudo"
+    mkdir -p "$home2"
+    rm -f "$staged/pm/sudo" "$staged/pm/rg" "$staged/apt-get.log"
+    _install_answering_ripgrep "$home2" "$staged" none rg-apt-nosudo || return 1
+    assert_eq "$(_ripgrep_note "run as root: apt-get install -y ripgrep" "$home2/config/cs/ripgrep-declined")" \
+        "$(grep -A2 -F 'Session history needs ripgrep' "$TEST_TMPDIR/rg-apt-nosudo.out")" "the note names the command for root" || return 1
+    assert_not_exists "$staged/apt-get.log" "nothing runs" || return 1
 }
 
 run_test test_install_offers_ripgrep_through_brew_and_installs_it_on_a_yes
@@ -359,4 +411,7 @@ run_test test_install_with_rg_says_nothing_of_ripgrep
 run_test test_install_without_a_package_manager_points_at_the_ripgrep_page
 run_test test_a_failed_ripgrep_install_is_reported_and_the_install_completes
 run_test test_install_offers_ripgrep_through_apt_with_sudo_on_linux
+run_test test_an_interrupted_ripgrep_install_is_reported_and_the_install_completes
+run_test test_the_ripgrep_plan_names_each_manager_and_who_runs_it
+run_test test_the_installers_records_ignore_a_relative_xdg_config_home
 report_results

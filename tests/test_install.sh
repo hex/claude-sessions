@@ -1545,8 +1545,13 @@ test_a_retired_hook_replaced_during_a_question_is_kept() {
     s="$home/.claude/settings.json"
     f="$home/.claude/hooks/cs/bash-logger.sh"
     _seed_registered_retired_hook "$home"
-    _install_swapping_retired_hook_at_question "$home" 'printf "my own logger\n" > "$0"' || rc=$?
+    # With no rg on PATH the ripgrep offer comes last, so the arm that answers
+    # it is seen to fire.
+    local staged="$TEST_TMPDIR/path-retired-swap"
+    _stage_ripgrep_offer_path "$staged" || return 1
+    PATH="$staged/pm:$staged/bin" _install_swapping_retired_hook_at_question "$home" 'printf "my own logger\n" > "$0"' || rc=$?
     assert_eq "0" "$rc" "install exit status" || return 1
+    assert_file_exists "$home/.config/cs/ripgrep-declined" "the ripgrep offer showed and took the no" || return 1
     assert_eq "my own logger" "$(cat "$f" 2>/dev/null)" "the replaced hook keeps its content" || return 1
     assert_eq "1" "$(jq '[.hooks[][] | .hooks[]?.command | select(. == "~/.claude/hooks/cs/bash-logger.sh")] | length' "$s")" \
         "and its registration" || return 1

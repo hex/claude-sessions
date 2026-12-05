@@ -143,7 +143,12 @@ expect {
     eof
 }
 EXPECT
-    expect -f "$exp" >/dev/null 2>&1 || true
+    # With no rg on PATH the ripgrep offer comes last, so the arm that answers
+    # it is seen to fire.
+    local staged="$TEST_TMPDIR/path-preview"
+    _stage_ripgrep_offer_path "$staged" || return 1
+    PATH="$staged/pm:$staged/bin" expect -f "$exp" >/dev/null 2>&1 || true
+    assert_file_exists "$fake_home/.config/cs/ripgrep-declined" "the ripgrep offer showed and took the no" || return 1
     # Read the transcript as the screen shows it: the band layout colours
     # every cell on its own, so a word's letters sit between colour escapes.
     local esc; esc=$(printf '\033')
