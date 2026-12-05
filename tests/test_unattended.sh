@@ -1140,6 +1140,30 @@ test_launch_stops_when_it_cannot_read_the_base_refs() {
     assert_eq "1" "$(wc -l < "$TEST_TMPDIR/claude-args" | tr -d ' ')" "claude started only the first time" || return 1
 }
 
+# Claude Code's Linux sandbox blocks a deny path that does not exist by
+# mounting a placeholder there (2.1.337 bundle), which could leave an empty
+# lock or ref file in the base that git trips on. So away from macOS a start
+# lists only the paths that exist: a branch packed-refs alone holds, the
+# locks and a namespace no ref has made stay writable there.
+test_launch_denies_only_existing_ref_paths_away_from_macos() {
+    local out base common
+    _deploy_rail_files
+    _claude_records_its_args
+    out=$(_start_run) || { echo "  $out"; return 1; }
+    base="$CS_SESSIONS_ROOT/base"
+    git -C "$base" branch -m main
+    git -C "$base" branch rel
+    git -C "$base" pack-refs --all
+    git -C "$base" commit -q --allow-empty -m "main moves on"
+    mkdir -p "$TEST_TMPDIR/fakebin"
+    printf '#!/bin/bash\nif [ "$1" = -s ]; then echo Linux; exit 0; fi\nexec /usr/bin/uname "$@"\n' > "$TEST_TMPDIR/fakebin/uname"
+    chmod +x "$TEST_TMPDIR/fakebin/uname"
+    PATH="$TEST_TMPDIR/fakebin:$PATH" "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 || { echo "  the reopen failed"; return 1; }
+    common=$(cd -P "$base/.git" && pwd -P)
+    assert_eq "$(printf "$common/%s\n" HEAD index logs/HEAD logs/refs/heads/main logs/refs/heads/rel packed-refs refs/heads/main refs/tags)" \
+        "$(jq -r '.sandbox.filesystem.denyWrite[]' "$(RUN)/settings.json")" "only the paths that exist are denied" || return 1
+}
+
 # Claude Code compares a host with a sandbox host pattern without regard to
 # case, reads a pattern's :<port> as the one port it covers, and denies a
 # deniedDomains host written with trailing dots as the host without them
@@ -3398,6 +3422,7 @@ run_test test_launch_refuses_settings_that_grant_writes
 run_test test_launch_denies_the_hosts_claude_settings_join
 run_test test_launch_denies_the_runs_shell_every_ref_but_its_own
 run_test test_launch_stops_when_it_cannot_read_the_base_refs
+run_test test_launch_denies_only_existing_ref_paths_away_from_macos
 run_test test_launch_compares_joined_hosts_as_claude_code_does
 run_test test_launch_refuses_settings_that_turn_bypass_off
 run_test test_launch_refuses_project_settings_that_turn_bypass_off
