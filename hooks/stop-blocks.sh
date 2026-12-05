@@ -950,25 +950,42 @@ _run_base_tasks() {
     command -v cs_brief_items >/dev/null 2>&1 && cs_brief_items "$RUN_DIR/brief.md" Tasks
 }
 
+# <text> with the blanks of any kind around it dropped, as cs trims a task
+# it queues and cs -spawn --unattended trims an id.
+_run_trim() {  # text
+    local s="$1"
+    s="${s#"${s%%[![:space:]]*}"}"
+    printf '%s' "${s%"${s##*[![:space:]]}"}"
+}
+
 # The id of a base task's line, the text before its first colon with blanks
 # around it dropped, as cs -spawn --unattended reads it; the whole line when
 # it holds no colon.
 _run_task_id() {  # ## Tasks line
-    local id="${1%%:*}"
-    id="${id#"${id%%[![:space:]]*}"}"
-    printf '%s' "${id%"${id##*[![:space:]]}"}"
+    _run_trim "${1%%:*}"
+}
+
+# The id of the task the goal is, which the brief's ## Goal names as
+# cs_brief_goal_task reads it; nothing when it names none.
+_run_goal_task() {
+    command -v cs_brief_goal_task >/dev/null 2>&1 || return 0
+    cs_brief_goal_task "$(cs_brief_section "$RUN_DIR/brief.md" Goal 2>/dev/null)"
 }
 
 # The id the brief's ## Delivery gives the item of <text>: a base task's id
-# when the text is its ## Tasks line, as the run queues each task as written,
-# and goal for any other item, the goal and a failed round's gaps, which work
-# the goal.
+# when the text is its ## Tasks line, both trimmed as cs trims a task it
+# queues, and goal for any other item, the goal and a failed round's gaps,
+# which work the goal, and for the task the goal is, which the run delivers
+# as the goal.
 _run_item_id() {  # item text
-    local tasks task
+    local tasks task item id
+    item=$(_run_trim "$1")
     tasks=$(_run_base_tasks) || tasks=""
     while IFS= read -r task; do
-        [ -n "$task" ] && [ "$task" = "$1" ] || continue
-        _run_task_id "$task"
+        [ -n "$task" ] && [ "$(_run_trim "$task")" = "$item" ] || continue
+        id=$(_run_task_id "$task")
+        [ "$id" != "$(_run_goal_task)" ] || id=goal
+        printf '%s' "$id"
         return 0
     done <<EOF
 $tasks
@@ -1004,7 +1021,7 @@ _run_delivery_says() {  # item text
     case "$mode" in
         branch) printf '\n\nDeliver it as branch: commit the work to this branch, each commit with the trailer Task: %s.' "$id" ;;
         analysis) printf '\n\nDeliver it as analysis: write what you found and what you recommend to %s/deliver/%s.md, and change no code.' "$RUN_NOTES" "$id" ;;
-        options) printf '\n\nDeliver it as options: lay out two to four alternatives in %s/deliver/%s.md (Markdown, or HTML that loads nothing from the network), each with what it looks like, recommend one, and apply none of them.' "$RUN_NOTES" "$id" ;;
+        options) printf '\n\nDeliver it as options: lay out two to four alternatives in %s/deliver/%s.md, or in %s/deliver/%s.html as HTML that loads nothing from the network, each with what it looks like, recommend one, and apply none of them.' "$RUN_NOTES" "$id" "$RUN_NOTES" "$id" ;;
         *) ;;
     esac
 }
