@@ -1276,7 +1276,9 @@ test_launch_stops_when_it_cannot_read_the_base_refs() {
 # mounting a placeholder there (2.1.337 bundle), which could leave an empty
 # lock or ref file in the base that git trips on. So away from macOS a start
 # lists only the paths that exist: a branch packed-refs alone holds, the
-# locks and a namespace no ref has made stay writable there.
+# locks and a namespace no ref has made stay writable there. A submodule's git
+# folder under modules/ is one holding a HEAD file and an objects folder,
+# whatever the submodule's name, objects included.
 test_launch_denies_only_existing_ref_paths_away_from_macos() {
     local out base common PATH="$PATH"
     _deploy_rail_files
@@ -1293,11 +1295,19 @@ test_launch_denies_only_existing_ref_paths_away_from_macos() {
         "$common/modules/sub/modules/nested/objects" "$common/rr-cache"
     printf '[core]\n' > "$common/modules/sub/config"
     printf '[core]\n' > "$common/modules/sub/modules/nested/config"
+    printf 'ref: refs/heads/main\n' | tee "$common/modules/sub/HEAD" > "$common/modules/sub/modules/nested/HEAD"
+    mkdir -p "$common/modules/objects/objects" "$common/modules/objects/hooks"
+    printf '[core]\n' > "$common/modules/objects/config"
+    printf 'ref: refs/heads/main\n' > "$common/modules/objects/HEAD"
     printf 'a merge\n' > "$common/MERGE_MSG"
     _stage_os Linux
     "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 || { echo "  the reopen failed"; return 1; }
-    assert_eq "$(_under "$common" BISECT_LOG COMMIT_EDITMSG HEAD MERGE_MSG config hooks index info logs/HEAD logs/refs/heads/main logs/refs/heads/rel modules/sub/config modules/sub/hooks modules/sub/modules/nested/config modules/sub/modules/nested/hooks packed-refs refs/heads/main refs/tags rr-cache)" \
+    assert_eq "$(_under "$common" BISECT_LOG COMMIT_EDITMSG HEAD MERGE_MSG config hooks index info logs/HEAD logs/refs/heads/main logs/refs/heads/rel modules/objects/config modules/objects/hooks modules/sub/config modules/sub/hooks modules/sub/modules/nested/config modules/sub/modules/nested/hooks packed-refs refs/heads/main refs/tags rr-cache)" \
         "$(jq -r '.sandbox.filesystem.denyWrite[]' "$(RUN)/settings.json")" "only the paths that exist are denied" || return 1
+    rm -rf "$common/modules/objects" "$common/modules/sub"
+    "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 || { echo "  the second reopen failed"; return 1; }
+    assert_eq "$(_under "$common" BISECT_LOG COMMIT_EDITMSG HEAD MERGE_MSG config hooks index info logs/HEAD logs/refs/heads/main logs/refs/heads/rel packed-refs refs/heads/main refs/tags rr-cache)" \
+        "$(jq -r '.sandbox.filesystem.denyWrite[]' "$(RUN)/settings.json")" "a modules folder holding no git folder adds nothing" || return 1
 }
 
 # The deny list holds under Seatbelt as Claude Code writes it there (2.1.337
