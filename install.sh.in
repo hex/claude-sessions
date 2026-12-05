@@ -1701,9 +1701,11 @@ fi
 # does not ship; without rg those three do nothing and say so to no one. With
 # an rg on PATH that can run nothing is said. Only on a terminal (stdin and
 # stdout both), with a command this user can run, the install explains in
-# full and offers to run the one command of the package manager it found, the
-# answer defaulting to no. A no, Enter alone included, is remembered, as the
-# status line's replace question remembers one; EOF leaves it unanswered.
+# full and offers to run the one command of the package manager it found. A
+# no is remembered. An explicit y or n only, as the shell-init and rotate/wrap
+# keys questions take: an Enter typed after one of the one-key questions
+# before it is still queued, and must not answer this one; Enter alone is
+# read past, and EOF leaves the question unanswered.
 # Where it cannot ask (no terminal, no package manager, a command only root
 # can run) a short note says how to install ripgrep and how to hide the note.
 # A failed or interrupted install is reported and the cs install carries on:
@@ -1739,12 +1741,12 @@ if ! _cs_rg_on_path > /dev/null; then
         fi
         _ripgrep_answer=""
         while :; do
-            echo -en "   Install ripgrep? [y/N] "
+            echo -en "   Install ripgrep? [y/n] "
             if ! read -n 1 -r; then echo ""; break; fi
             [ -z "$REPLY" ] || echo ""
             case "$REPLY" in
                 [Yy]) _ripgrep_answer=yes; break ;;
-                [Nn]|"") _ripgrep_answer=no; break ;;
+                [Nn]) _ripgrep_answer=no; break ;;
             esac
         done
         case "$_ripgrep_answer" in
