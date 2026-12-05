@@ -500,6 +500,10 @@ RUN_STOP_WAKES=3
 # its wake file spent and no timer left, so the mail leaves it the time to
 # record the give-up and wake the conversation.
 RUN_GIVE_UP_MAIL_SECS=5
+# How long the Stop's read of the refs at the compare waits for a check item
+# cs stopped to be gone: its supervisor sends SIGKILL 10 seconds after the
+# TERM, and the wait fits in the Stop hook's 30 seconds.
+RUN_ITEM_GONE_SECS=12
 # How much of a failed check's output its gap carries: the last lines, and at
 # most this many characters of them.
 RUN_GAP_TAIL_LINES=5
@@ -646,12 +650,32 @@ _run_check_stop() {  # [nonce]
 # failed and its gaps handed out. The process is signalled only while it
 # started when the record says, as a pid can be reused.
 _run_item_stop() {  # nonce
-    local pid="" at=""
-    [ -n "${1:-}" ] || return 0
-    { IFS= read -r pid; IFS= read -r at; } 2>/dev/null < "$RUN_VERIFY/checks/$1/running" || true
-    case "$pid" in ''|*[!0-9]*|0|1) return 0 ;; esac
-    [ -n "$at" ] && [ "$(LC_ALL=C ps -o lstart= -p "$pid" 2>/dev/null || true)" = "$at" ] || return 0
-    kill -TERM "$pid" 2>/dev/null || true
+    _run_item_alive "${1:-}" || return 0
+    kill -TERM "$RUN_ITEM_PID" 2>/dev/null || true
+}
+
+# True while the process that supervises the item the check run of the round
+# of <nonce> has on record as running (checks/<nonce>/running) is alive and
+# started when the record says, as a pid can be reused; its pid goes to
+# RUN_ITEM_PID. The supervisor ends only once the item's process group has.
+_run_item_alive() {  # nonce
+    local at=""
+    RUN_ITEM_PID=""
+    [ -n "$1" ] || return 1
+    { IFS= read -r RUN_ITEM_PID; IFS= read -r at; } 2>/dev/null < "$RUN_VERIFY/checks/$1/running" || true
+    case "$RUN_ITEM_PID" in ''|*[!0-9]*|0|1) RUN_ITEM_PID=""; return 1 ;; esac
+    [ -n "$at" ] && [ "$(LC_ALL=C ps -o lstart= -p "$RUN_ITEM_PID" 2>/dev/null || true)" = "$at" ]
+}
+
+# Wait, at most RUN_ITEM_GONE_SECS seconds, until the item the check run of
+# the round of <nonce> has on record is gone (_run_item_alive). False when it
+# is still going then.
+_run_item_gone() {  # nonce
+    local until=$((SECONDS + RUN_ITEM_GONE_SECS))
+    while _run_item_alive "$1"; do
+        [ "$SECONDS" -lt "$until" ] || return 1
+        sleep 0.2
+    done
 }
 
 # Claim the one wake of the round of <nonce>: true for the first caller, by
@@ -2973,7 +2997,9 @@ _run_refs_snapshot() {
 # run left them: refs-after, which unattended-check.sh writes when its last
 # item ends, or, when the check run wrote none (a signal cut it short, it
 # was killed outright, or the round closes before it ended), the refs now,
-# read into refs-after. The
+# read into refs-after once the item cs stopped is gone (_run_item_gone): an
+# item that does not die on the TERM may still move a ref, until the SIGKILL
+# its supervisor sends 10 seconds on. The
 # run's own branch, the ref run/branch records, and the worktree's own refs
 # (refs/worktree, refs/bisect, refs/rewritten) are left out of both. Each
 # ref that moved or went, the base checkout's HEAD included, is added to
@@ -2986,7 +3012,7 @@ _run_refs_snapshot() {
 # new branch. Returns 0 when nothing moved or the round has no refs-before
 # (it started no check run, or its refs were compared and retired), 1 when
 # HEAD or its branch moved, 3 when only other refs moved, 4 when run/branch
-# names no branch, 5 when run/common names no folder (_run_own_common), and 2 when cs could not read or compare the refs, with
+# names no branch, 5 when run/common names no folder (_run_own_common), 6 when the item cs stopped still runs once the wait is over, and 2 when cs could not read or compare the refs, with
 # RUN_REFS_MOVED naming what failed; refs-after without the HEAD line, as
 # the check run leaves it when git could not list the refs, is one cs could
 # not read.
@@ -2996,6 +3022,11 @@ _run_refs_compare() {
     [ -n "$RUN_CHECKS" ] && [ -f "$RUN_CHECKS/refs-before" ] || return 0
     own=$(_run_own_branch) || return 4
     common=$(_run_own_common) || return 5
+    if [ ! -f "$RUN_CHECKS/refs-after" ] && ! _run_item_gone "$RUN_NONCE"; then
+        RUN_REFS_MOVED="the refs of the repository $SESSION_DIR belongs to once the check item it stopped ended, as it still ran $RUN_ITEM_GONE_SECS seconds on, so it cannot tell whether one moved while the Done when checks ran"
+        _run_refs_moved_add "- cs could not read $RUN_REFS_MOVED."
+        return 6
+    fi
     if ! { [ -f "$RUN_CHECKS/refs-after" ] || cs_write_atomic "$RUN_CHECKS/refs-after" _run_refs_snapshot; } \
         || ! awk -F'\t' '$1 == "HEAD" { found = 1 } END { exit !found }' "$RUN_CHECKS/refs-after" \
         || ! moved=$(awk -F'\t' -v own="$own" '
@@ -3067,6 +3098,9 @@ _run_refs_check() {
         2) _run_end parked "cs could not read $RUN_REFS_MOVED while the Done when checks ran, so it cannot tell whether one moved" ;;
         4) _run_end_without_branch ;;
         5) _run_end parked "$RUN_DIR/common, where the run's first start recorded the git folder of the repository $SESSION_DIR belongs to, is missing or names no folder, so cs cannot tell which repository's refs the Done when checks are held to" ;;
+        # Retired first, so the end does not wait for the item again
+        6) rm -f "$RUN_CHECKS/refs-before" "$RUN_CHECKS/refs-after"
+           _run_end parked "cs could not read $RUN_REFS_MOVED" ;;
     esac
     [ -z "$RUN_CHECKS" ] || rm -f "$RUN_CHECKS/refs-before" "$RUN_CHECKS/refs-after"
 }
