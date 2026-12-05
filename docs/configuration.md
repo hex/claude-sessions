@@ -32,18 +32,18 @@ See [hook and mod behavior](hooks.md) and [rotate and wrap keys](#rotate-and-wra
 
 Session history needs ripgrep (`rg`): the [session-history](../skills/session-history/SKILL.md) skill's search, the Past conversations block `scope-prompt.sh` adds to each prompt, and the search mirror `session-history-mirror.sh` adds to each search of the session's notes. Without `rg` on `PATH` these three do nothing; the rest of cs works the same. macOS does not ship ripgrep.
 
-When `rg` is not on `PATH`, the installer, and so `cs -update`, which runs it, explains this and names the one command that installs it:
+When no `rg` that can run is on `PATH` (a file named `rg` that is not executable does not count), the installer, and so `cs -update`, which runs it, names the one command that installs ripgrep:
 
 | System | Package manager found | Command | Where `rg` goes |
 |---|---|---|---|
 | macOS | `brew` | `brew install ripgrep` | beside `brew`: `/opt/homebrew/bin/rg` on Apple silicon, `/usr/local/bin/rg` on Intel |
-| Linux | the first of `apt-get`, `dnf`, `pacman`, `zypper`, `apk` | `sudo apt-get install -y ripgrep`, `sudo dnf install -y ripgrep`, `sudo pacman -S --noconfirm ripgrep`, `sudo zypper --non-interactive install ripgrep` or `sudo apk add ripgrep` (no `sudo` when run as root) | `/usr/bin/rg` |
+| Linux | the first of `apt-get`, `dnf`, `pacman`, `zypper`, `apk` | `sudo apt-get install -y ripgrep`, `sudo dnf install -y ripgrep`, `sudo pacman -S --noconfirm ripgrep`, `sudo zypper --non-interactive install ripgrep` or `sudo apk add ripgrep`; no `sudo` when run as root | `/usr/bin/rg` |
 
-- On a terminal (stdin and stdout both) it asks `Install ripgrep? [y/N]`. `y` runs the command on the terminal, where `sudo` can ask for a password, then checks that `rg` is on `PATH` and says where. A failed command prints its exit status and how to install by hand, and the install carries on.
-- The installer records `n`, or Enter alone, in `~/.config/cs/ripgrep-declined` (`$XDG_CONFIG_HOME/cs/ripgrep-declined` when you set that), and neither the installer nor `cs -update` asks again; each prints one line naming the command instead. For the question again, remove the file and run `cs -update`. `cs -uninstall` removes it.
+- On a terminal (stdin and stdout both), with a command you can run, it explains what session history uses `rg` for and asks `Install ripgrep? [y/N]`. `y` runs the command on the terminal, where `sudo` may ask for a password, then checks that `rg` is on `PATH` and says where. A failed command prints its exit status and points at another way to install ripgrep; Ctrl-C stops the command, not the install, and the installer names the command to run later. Either way the install carries on.
+- The installer records `n`, or Enter alone, in `~/.config/cs/ripgrep-declined` (`$XDG_CONFIG_HOME/cs/ripgrep-declined` when you set it to an absolute path), and neither the installer nor `cs -update` asks again; each prints one line naming the command instead. For the question again, remove the file and run `cs -update`. `cs -uninstall` removes it.
 - Enter alone takes the default, `n`, and the installer records it the same way. An Enter typed after the question before it waits in the input and answers this one too.
-- With no terminal (a piped install, CI, an update run by Claude), it explains and names the command, and asks nothing.
-- With no package manager it knows, it explains and points at [ripgrep's install page](https://github.com/BurntSushi/ripgrep#installation), and asks nothing.
+- Where it cannot ask, it prints a short note instead, with the command or page and the file that hides the note: with no terminal (a piped install, CI, an update run by Claude), with no package manager it knows (it points at [ripgrep's install page](https://github.com/BurntSushi/ripgrep#installation)), and on Linux as a user who is not root with no `sudo` (it names the command to run as root).
+- To hide the note, create `~/.config/cs/ripgrep-declined` (an empty file); every install then prints only the one line naming the command.
 - With `rg` on `PATH` it says nothing.
 - While `rg` is missing and the session-history skill is in place, `cs -doctor` warns and names the same command or page.
 
