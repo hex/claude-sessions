@@ -134,13 +134,16 @@ _kib_human() {  # kib
     }'
 }
 
-# Whether the link <link>, inside the directory <root> (a physical path),
-# leads to a place inside <root>. A target is followed one name at a time
-# from the link's own directory, each directory that exists resolved
-# physically, so a ".." that passes through another link counts where it
-# really leads; a name past what exists is taken as written. An absolute
-# target never stays: from the feature it still names the base's file.
-_import_link_stays_inside() {  # root link
+# Whether the link <link>, under the checkout <top> (a physical path), leads
+# to a place inside <top>: copied into a feature at the same path, it then
+# leads inside the feature's checkout, to the feature's own file, as a
+# workspace's link from node_modules to one of its packages does. A target
+# is followed one name at a time from the link's own directory, each
+# directory that exists resolved physically, so a ".." that passes through
+# another link counts where it really leads; a name past what exists is
+# taken as written. An absolute target never stays: from the feature it
+# still names the base's file.
+_import_link_stays_in_checkout() {  # top link
     local target at part rest
     target=$(readlink "$2") || return 1
     case "$target" in /*) return 1 ;; esac
@@ -176,12 +179,13 @@ _import_link_stays_inside() {  # root link
 # Prints why, and fails, when a root cannot be cloned as it is: git does not
 # ignore it (add -A in the feature would commit the copy), git tracks files
 # in it (the checkout already holds those), it is a link or under one (the
-# copy would be of another place), or a link inside it leads out of it (a
-# write through the feature's copy would land outside the feature). Runs
+# copy would be of another place), or a link inside it leads out of the
+# base's checkout (_import_link_stays_in_checkout: a write through the
+# feature's copy would land outside the feature). Runs
 # before git worktree add, so a refusal leaves nothing behind.
 # Runs command-substituted: never warns or exits.
 _worktree_import_roots() {  # base_dir out
-    local base="$1" list="$1/.worktreeinclude" line path said status tracked root_phys link links kept="" root other nl=$'\n'
+    local base="$1" list="$1/.worktreeinclude" line path said status tracked base_phys link links kept="" root other nl=$'\n'
     local -a roots=()
     # A list cs cannot read names no root here; _worktree_included_list
     # refuses it with git's own words.
@@ -228,8 +232,8 @@ _worktree_import_roots() {  # base_dir out
                 "$(_printable_name "$path/")" "$list" "$said"
             return 1
         fi
-        root_phys=$(cd -P -- "$base/$path" && pwd -P) || {
-            printf 'cs could not enter %s, which %s names, so no feature was created\n' "$(_printable_name "$base/$path")" "$list"
+        base_phys=$(cd -P -- "$base" && pwd -P) || {
+            printf 'cs could not enter %s, so no feature was created\n' "$(_printable_name "$base")"
             return 1
         }
         if ! links=$(find "$base/$path" -type l -print0 2>&1 | _names_as_lines); then
@@ -240,8 +244,8 @@ _worktree_import_roots() {  # base_dir out
         if [ -n "$links" ]; then
             while IFS= read -r link; do
                 printf -v link '%b' "$link"
-                _import_link_stays_inside "$root_phys" "$link" && continue
-                printf '%s names the directory %s, and %s in it is a link to %s, outside it: a write through the feature'"'"'s copy of the link would land outside the feature. Replace the link with what it leads to, or remove the line, then create the feature again; no feature was created.\n' \
+                _import_link_stays_in_checkout "$base_phys" "$link" && continue
+                printf '%s names the directory %s, and %s in it is a link to %s, which from the feature'"'"'s copy leads outside the feature'"'"'s checkout, so a write through it would land outside the feature. Replace the link with what it leads to, or remove the line, then create the feature again; no feature was created.\n' \
                     "$list" "$(_printable_name "$line")" "$(_printable_name "${link#"$base/"}")" "$(_printable_name "$(readlink "$link")")"
                 return 1
             done <<< "$links"
