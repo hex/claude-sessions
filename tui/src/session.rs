@@ -91,10 +91,16 @@ pub fn lock_marker() -> &'static str {
     lock_marker_for(env.as_deref(), answer.as_deref())
 }
 
+/// This machine's cs folder: `$XDG_CONFIG_HOME/cs` when that is an absolute
+/// path, else `$HOME/.config/cs`, else none. A relative or empty
+/// XDG_CONFIG_HOME counts as unset, as the XDG spec has it, and an empty HOME
+/// names no folder. KEEP IN SYNC with `_cs_config_dir_resolve` in
+/// lib/03-config.sh.
 fn config_dir(xdg: Option<&str>, home: Option<&str>) -> Option<PathBuf> {
-    xdg.map(PathBuf::from)
-        .or_else(|| home.map(|h| PathBuf::from(h).join(".config")))
-        .map(|dir| dir.join("cs"))
+    match xdg {
+        Some(dir) if dir.starts_with('/') => Some(PathBuf::from(dir).join("cs")),
+        _ => home.filter(|h| !h.is_empty()).map(|h| PathBuf::from(h).join(".config/cs")),
+    }
 }
 
 fn lock_marker_for(env: Option<&str>, caps_file: Option<&str>) -> &'static str {
