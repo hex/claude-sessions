@@ -283,10 +283,10 @@ _import_link_stays_in_checkout() {  # top link
 # included, as the base holds it. A root inside another is left to it.
 # Prints, one a line, why each other directory line is no root, which keeps
 # the file-by-file copy every line gets: it is a link or under one, git
-# tracks a file in it, or git does not ignore it or a file in it. Prints why,
-# and fails, when a root cannot be cloned as it is: it holds a nested
-# repository's .git (the copy would fork that repository, or share its git
-# directory), or a link inside it leads out of the base's checkout
+# tracks a file in it, git does not ignore it or a file in it, or it holds a
+# nested repository's .git (a tree copy would fork that repository, or share
+# its git directory). Prints why, and fails, when a root cannot be cloned as
+# it is: a link inside it leads out of the base's checkout
 # (_import_link_stays_in_checkout: a write through the feature's copy would
 # land outside the feature). Runs before git worktree add, so a refusal
 # leaves nothing behind. Runs command-substituted: never warns or exits.
@@ -358,9 +358,9 @@ _worktree_import_roots() {  # base_dir out
             return 1
         fi
         if [ -n "$repo" ]; then
-            printf "%s names the directory %s, and %s in it belongs to a git repository nested there, which cs does not copy into a feature: the copy would fork that repository, or share its git directory with the base's copy. Move the repository out of the directory, or remove the line, then create the feature again; no feature was created.\n" \
-                "$list" "$(_printable_name "$line")" "$(_printable_name "${repo#"$base/"}")"
-            return 1
+            notes="$notes$(printf '%s names the directory %s, and %s in it belongs to a git repository nested there, so it is no import root: cs copies the files in it that git ignores one by one.' \
+                "$list" "$(_printable_name "$line")" "$(_printable_name "${repo#"$base/"}")")$nl"
+            continue
         fi
         base_phys=$(cd -P -- "$base" && pwd -P) || {
             printf 'cs could not enter %s, so no feature was created\n' "$(_printable_name "$base")"
