@@ -1582,8 +1582,12 @@ struct KeptRun {
     folder: Option<PathBuf>,
     what: String,
     refused: Vec<String>,
-    /// The base's `unattended/` folder, when the keep made it.
-    made: Option<PathBuf>,
+    /// The levels of the base's `.cs/local/unattended/` the keep made, in the
+    /// order it made them.
+    made: Vec<PathBuf>,
+    /// The folder is one an earlier attempt of the run kept, which no
+    /// failure of this one deletes.
+    reused: bool,
     notes: Option<PathBuf>,
     run: PathBuf,
 }
@@ -1604,15 +1608,19 @@ impl KeptRun {
         lines
     }
 
-    /// Delete the folder, and the `unattended/` folder above it when the keep
-    /// made that and nothing else is in it. Best-effort, as
-    /// `_unattended_keep_unmake` is.
+    /// Delete the folder, unless an earlier attempt of the run kept it, and
+    /// each level above it the keep made, deepest first, while it is empty.
+    /// Best-effort, as `_unattended_keep_unmake` is.
     fn unmake(&mut self) {
         if let Some(folder) = self.folder.take() {
-            let _ = fs::remove_dir_all(folder);
+            if !self.reused {
+                let _ = fs::remove_dir_all(folder);
+            }
         }
-        if let Some(made) = &self.made {
-            let _ = fs::remove_dir(made);
+        for made in self.made.iter().rev() {
+            if fs::remove_dir(made).is_err() {
+                break;
+            }
         }
     }
 
@@ -1652,7 +1660,9 @@ impl KeptRun {
 /// ([`cs_files_dir`]), and facts.md and brief.md from the run folder, into
 /// `<base>/.cs/local/unattended/<task>/`, or `<task>@2/`, `<task>@3/` and on
 /// when a kept run holds that name, made exclusively so no copy is written
-/// over. No link is followed or copied, nor anything that is neither a file
+/// over; a retry after a removal that failed part-way keeps into the folder
+/// an earlier attempt kept ([`earlier_kept_folder`]), adding what it lacks.
+/// No link is followed or copied, nor anything that is neither a file
 /// nor a folder: each is named in `refused`. Nothing is left made when there
 /// was nothing to keep, or when a step fails, which gives the error. Twin of
 /// `_unattended_keep_run` (lib/52-unattended.sh).
@@ -1696,27 +1706,37 @@ fn keep_unattended_run(root: &Path, name: &str, base_dir: &Path, wt: &Path) -> R
         if level == base_dir.join(".cs") {
             return Err(format!("{} is not there", shown(&level)));
         }
-        fs::create_dir(&level).map_err(|e| format!("could not make {}: {e}", shown(&level)))?;
-        if level == dir {
-            keep.made = Some(dir.clone());
+        if let Err(e) = fs::create_dir(&level) {
+            let error = format!("could not make {}: {e}", shown(&level));
+            keep.unmake();
+            return Err(error);
         }
+        keep.made.push(level);
     }
-    let mut folder = dir.join(task);
-    let mut n = 1;
-    loop {
-        match fs::create_dir(&folder) {
-            Ok(()) => break,
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                n += 1;
-                folder = dir.join(format!("{task}@{n}"));
-            }
-            Err(e) => {
-                let error = format!("could not make {}: {e}", shown(&folder));
-                keep.unmake();
-                return Err(error);
+    let folder = match earlier_kept_folder(&run, &dir, task) {
+        Some(folder) => {
+            keep.reused = true;
+            folder
+        }
+        None => {
+            let mut folder = dir.join(task);
+            let mut n = 1;
+            loop {
+                match fs::create_dir(&folder) {
+                    Ok(()) => break folder,
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                        n += 1;
+                        folder = dir.join(format!("{task}@{n}"));
+                    }
+                    Err(e) => {
+                        let error = format!("could not make {}: {e}", shown(&folder));
+                        keep.unmake();
+                        return Err(error);
+                    }
+                }
             }
         }
-    }
+    };
     keep.folder = Some(folder.clone());
     match keep_unattended_files(&mut keep, &folder, &notes, &run) {
         Ok(kept) if kept.is_empty() => {
@@ -1730,6 +1750,18 @@ fn keep_unattended_run(root: &Path, name: &str, base_dir: &Path, wt: &Path) -> R
                 [one, two, three] => format!("{one}, {two} and {three} are"),
                 _ => unreachable!("at most notes/, facts.md and brief.md are kept"),
             };
+            // A retry after a removal that failed part-way keeps into this
+            // folder (earlier_kept_folder).
+            let record = run.join("kept");
+            let is_folder = run.symlink_metadata().is_ok_and(|m| m.is_dir());
+            if is_folder {
+                let name = folder.file_name().expect("the kept folder has a name").to_string_lossy();
+                if let Err(e) = fs::write(&record, format!("{name}\n")) {
+                    let error = format!("could not record the folder in {}: {e}", shown(&record));
+                    keep.unmake();
+                    return Err(error);
+                }
+            }
             Ok(keep)
         }
         Err(e) => {
@@ -1737,6 +1769,25 @@ fn keep_unattended_run(root: &Path, name: &str, base_dir: &Path, wt: &Path) -> R
             Err(e)
         }
     }
+}
+
+/// The folder in `dir` an earlier attempt of the run kept, which the run
+/// folder's `kept` file names: `<task>` or `<task>@<n>`, a folder and no
+/// link. None when there is no such file or it names nothing of the kind.
+fn earlier_kept_folder(run: &Path, dir: &Path, task: &str) -> Option<PathBuf> {
+    let record = run.join("kept");
+    if !record.symlink_metadata().ok()?.is_file() {
+        return None;
+    }
+    let text = fs::read_to_string(&record).ok()?;
+    let name = text.lines().next()?;
+    let ok = name == task
+        || name
+            .strip_prefix(task)
+            .and_then(|rest| rest.strip_prefix('@'))
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+    let folder = dir.join(name);
+    (ok && folder.symlink_metadata().ok()?.is_dir()).then_some(folder)
 }
 
 /// Copy the run's notes/, facts.md and brief.md into `folder`, refusing
@@ -1763,7 +1814,12 @@ fn keep_unattended_files(keep: &mut KeptRun, folder: &Path, notes: &Path, run: &
                 match file_kind(&from) {
                     Ok(kind) if kind.is_symlink() => keep.refuse(&from, "is a link"),
                     Ok(kind) if kind.is_file() => {
-                        copy_kept_file(&from, &folder.join(file))?;
+                        // One an earlier attempt of the run kept is written
+                        // over by nothing.
+                        let to = folder.join(file);
+                        if to.symlink_metadata().is_err() {
+                            copy_kept_file(&from, &to)?;
+                        }
                         kept.push(file);
                     }
                     Ok(_) => keep.refuse(&from, "is neither a file nor a folder"),
@@ -1776,12 +1832,17 @@ fn keep_unattended_files(keep: &mut KeptRun, folder: &Path, notes: &Path, run: &
     Ok(kept)
 }
 
-/// Copy the folder `from` to `to`, which it makes, entry by entry in name
-/// order: a folder is made and copied in turn, a file copied, and a link or
+/// Copy the folder `from` to `to`, which it makes unless an earlier attempt
+/// of the run made it, entry by entry in name order: a folder is made and
+/// copied in turn, a file copied unless one is there already, and a link or
 /// anything else named in `refused` and left out.
 fn copy_unattended_tree(keep: &mut KeptRun, from: &Path, to: &Path) -> Result<(), String> {
     let shown = |p: &Path| untracked::printed(&p.to_string_lossy());
-    fs::create_dir(to).map_err(|e| format!("could not make {}: {e}", shown(to)))?;
+    match to.symlink_metadata() {
+        Ok(meta) if meta.is_dir() => {}
+        Ok(_) => return Err(format!("{} is not a folder", shown(to))),
+        Err(_) => fs::create_dir(to).map_err(|e| format!("could not make {}: {e}", shown(to)))?,
+    }
     let mut entries: Vec<PathBuf> = fs::read_dir(from)
         .and_then(|listing| listing.map(|entry| entry.map(|e| e.path())).collect())
         .map_err(|e| format!("could not list {}: {e}", shown(from)))?;
@@ -1794,7 +1855,9 @@ fn copy_unattended_tree(keep: &mut KeptRun, from: &Path, to: &Path) -> Result<()
         } else if kind.is_dir() {
             copy_unattended_tree(keep, &entry, &target)?;
         } else if kind.is_file() {
-            copy_kept_file(&entry, &target)?;
+            if target.symlink_metadata().is_err() {
+                copy_kept_file(&entry, &target)?;
+            }
         } else {
             keep.refuse(&entry, "is neither a file nor a folder");
         }
