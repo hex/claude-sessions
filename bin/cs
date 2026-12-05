@@ -8887,18 +8887,30 @@ _worktree_clone_roots() {  # base_dir wt_dir roots capability
 }
 
 # Gives the owner write access to every directory under the roots listed in
-# <roots> in <wt_dir> that lacks it, which the copy kept from the base: git
-# worktree remove cannot delete what such a directory holds, and fails
-# having deleted part of the worktree. Only directories change, so the
-# status of no file under a root does (_worktree_import_unchanged). Fails when
-# a root is no directory path inside <wt_dir> (_worktree_import_root_inside),
-# leaving the roots after it as they were, or when find or chmod does.
+# <roots> in <wt_dir> that lacks it, and clears the user flags uchg and
+# uappnd from each entry under them that has one, all of which the copy kept
+# from the base: git worktree remove cannot delete what such a directory
+# holds or such an entry, and fails having deleted part of the worktree.
+# Only those entries change, so the status of no other file under a root
+# does (_worktree_import_unchanged); a file it unlocks reads as changed and
+# is compared. Flags are cleared where a find reads them (BSD's, -flags);
+# elsewhere there are none to clear. Fails when a root is no directory path
+# inside <wt_dir> (_worktree_import_root_inside), leaving the roots after it
+# as they were, or when find, chmod or chflags does.
 _worktree_import_writable() {  # wt_dir roots
-    local root
+    local root finder=""
+    if command -v chflags > /dev/null 2>&1; then
+        for finder in find /usr/bin/find ""; do
+            [ -n "$finder" ] || break
+            "$finder" /dev/null -prune -flags -uchg > /dev/null 2>&1 && break
+        done
+    fi
     while IFS= read -r -d '' root; do
         _worktree_import_root_inside "$1" "$root" || return 1
         [ -d "$1/$root" ] && [ ! -L "$1/$root" ] || continue
         find "$1/$root" -type d ! -perm -200 -exec chmod u+w {} + || return 1
+        [ -z "$finder" ] \
+            || "$finder" "$1/$root" \( -flags -uchg -o -flags -uappnd \) -exec chflags nouchg,nouappnd {} + || return 1
     done < "$2"
 }
 
