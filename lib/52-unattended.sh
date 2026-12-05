@@ -529,7 +529,8 @@ _unattended_new_namespace_denies() {
 # config and the hooks, which git outside the sandbox runs code from and
 # Claude Code write-protects too (2.1.337 bundle), the config, config.lock
 # and hooks of each submodule's git folder under modules/, nested ones too
-# (globs on macOS, each that exists elsewhere; git runs code from them in
+# (globs on macOS; elsewhere each folder under modules/ holding a HEAD file
+# and an objects folder, whatever its name; git runs code from them in
 # the base checkout's submodules, while the run's worktree keeps its own
 # submodules under worktrees/<name>/modules/), rr-cache/, whose recorded
 # resolutions git rerere applies to the base's next merge (a merge in the
@@ -571,7 +572,7 @@ _unattended_new_namespace_denies() {
 # writable: git names the format (rev-parse --show-ref-format, git 2.45 on);
 # an older git, which echoes the option back, reads extensions.refStorage.
 _unattended_ref_denies() {  # dir, own ref
-    local common refs list path format everywhere=""
+    local common refs list path heads format everywhere=""
     common=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
     common=$(cd -P -- "$common" 2>/dev/null && pwd -P) || return 1
     case "$common" in *'['*|*']'*|*'*'*|*'?'*) return 3 ;; esac
@@ -598,15 +599,17 @@ modules/**/hooks"
 ${path##*/}"
         done
         if [ -d "$common/modules" ]; then
+            heads=$(find "$common/modules" -type f -name HEAD) || return 1
             while IFS= read -r path; do
-                path="${path%/objects}"
+                path="${path%/HEAD}"
+                [ -d "$path/objects" ] || continue
                 path="${path#"$common"/}"
                 list="$list
 $path/config
 $path/config.lock
 $path/hooks"
             done <<EOF
-$(find "$common/modules" -type d -name objects -prune 2>/dev/null)
+$heads
 EOF
         fi
     fi
