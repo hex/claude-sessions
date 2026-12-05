@@ -186,7 +186,8 @@ This guard is partial. A redesign that runs each unattended run in its own clone
 - a folder the run makes under `worktrees/` after the start, whose `HEAD` names a base branch and whose `gitdir` names a missing path: git then refuses to check that branch out or delete it in the base;
 - the session-start, session-end and scope hooks, and the `## Done when` commands, which run outside the sandbox and run git in the run's worktree through its `.git` file; the check commands run the run's code anyway;
 - the run's own `worktrees/<run>/config.worktree`, which git reads in the worktree, the hook's git included, when the base sets `extensions.worktreeConfig` (the hook's git turns `core.fsmonitor` off, nothing else);
-- a `commondir` the run's shell rewrites between the hook's check and its git call, which would have that call read another folder's refs.
+- a `commondir` the run's shell rewrites between the hook's check and its git call, which would have that call read another folder's refs;
+- the git calls cs's own verbs make in the run's worktree (the reopen, `cs -rm`, `/finish`), not audited: the reopen's calls read before `_unattended_check_git_folders` (`branch --show-current`, `config merge.ours.driver`, an `ls-files` with `core.fsmonitor` off) run no program a config names.
 
 <!-- git-layout:start -->
 | Entry | Verdict | Source | Why |

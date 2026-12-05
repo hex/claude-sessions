@@ -52,7 +52,7 @@ guard's hook entries and the sandbox block, passed to claude with
 `--settings`; its `filesystem.denyWrite`, written at each start, lists
 the entries of the base repository's git folder the run's shell must not write), `state` (`running`, `verifying`, `done` or `parked`;
 a start refused once the open has recorded it `running` leaves it
-`parked`), `start-sha` (the commit the run began at), `branch` (the ref of the branch the worktree had out then: the one ref of the base the run's shell may write, read by every start and by the Stop hook), `gitdir` and `common` (the git folder of the run's worktree and its repository's, written at the first start: every start builds the deny list from them and stops when the worktree names others, and the Stop hook and the check script read the refs in `common`), `tools` (the
+`parked`), `start-sha` (the commit the run began at), `branch` (the ref of the branch the worktree had out then: the one ref of the base the run's shell may write, read by every start and by the Stop hook), `gitdir` and `common` (the git folder of the run's worktree and its repository's, written at the first start as `pwd -P` prints them: every start builds the deny list from them and stops when the worktree names others or a level of either leads through a link, the Stop hook and the check script read the refs in `common`, the Stop hook and the autosave run git in the worktree on both, and a Stop parks the run when either is missing, leads through a link, or the `commondir` in `gitdir` names another folder), `tools` (the
 guard's count of the run's tool calls) and `excluded` (the commands
 Claude Code's settings let out of the sandbox, which the guard denies,
 written at each start). The run's Stop hook adds `verify/` (each verify
