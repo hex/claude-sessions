@@ -1351,8 +1351,9 @@ test_launch_leaves_shallow_writable_in_a_shallow_base() {
 }
 
 # A deny entry cs would list by name that holds [, ], * or ? stops the open,
-# naming it, on Linux and on macOS alike: Claude Code reads such an entry as a
-# pattern, which matches other names or, on Linux, is skipped.
+# naming it, on Linux and on macOS alike, in a list past the 64 KB a pipe
+# holds too: Claude Code reads such an entry as a pattern, which matches
+# other names or, on Linux, is skipped.
 test_launch_stops_on_a_deny_entry_holding_glob_characters() {
     local out err base common sib PATH="$PATH"
     _deploy_rail_files
@@ -1362,6 +1363,8 @@ test_launch_stops_on_a_deny_entry_holding_glob_characters() {
     common=$(cd -P "$base/.git" && pwd -P)
     mkdir -p "$common/modules/gl[o]b/objects"
     printf 'ref: refs/heads/main\n' > "$common/modules/gl[o]b/HEAD"
+    awk -v sha="$(git -C "$base" rev-parse HEAD)" 'BEGIN { for (i = 0; i < 3000; i++) printf "create refs/heads/many-%04d %s\n", i, sha }' \
+        | git -C "$base" update-ref --stdin || { echo "  fixture: no branches"; return 1; }
     _stage_os Linux
     err=$("$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on over a submodule folder holding glob characters"; return 1; }
     assert_eq "Error: base@feat: the unattended run is running, and the run's deny list for the repository $(WT) belongs to would name $common/modules/gl[o]b/HEAD, a path holding [, ], * or ?, which Claude Code reads in a sandbox path as a pattern, so cs cannot keep the run's shell off every ref but cs/feat. Rename or remove it, then reopen." \
