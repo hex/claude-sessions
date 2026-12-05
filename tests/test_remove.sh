@@ -932,6 +932,19 @@ STUB
         "the copy stays whole" || return 1
 }
 
+# A keep that finds nothing to keep leaves no folder it made in the base,
+# .cs/local included when the base had none.
+test_remove_feature_keeping_nothing_leaves_no_folder_it_made() {
+    local wt out rc=0
+    wt=$(_unattended_feature uk9)
+    rm -rf "$wt/.cs/local/unattended" "$CS_SESSIONS_ROOT/uk9/.cs/local"
+    rm -f "$CS_SESSIONS_ROOT/.unattended/uk9@t/facts.md" "$CS_SESSIONS_ROOT/.unattended/uk9@t/brief.md"
+    out=$("$CS_BIN" -rm uk9@t --force </dev/null 2>&1) || rc=$?
+    assert_eq "0" "$rc" "the removal succeeds: $out" || return 1
+    assert_eq "Removed worktree session: uk9@t" "$out" "says only that it removed it" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/uk9/.cs/local" "no .cs/local is left made in the base" || return 1
+}
+
 # A feature that ran no unattended run leaves nothing in the base.
 test_remove_feature_without_a_run_keeps_nothing() {
     local wt out rc=0
@@ -1458,6 +1471,7 @@ run_test test_remove_feature_stops_when_it_cannot_keep_the_runs_files
 run_test test_remove_feature_cancelled_keeps_nothing
 run_test test_remove_feature_git_refuses_drops_the_copy
 run_test test_remove_feature_keeps_the_copy_when_no_checkout_is_left
+run_test test_remove_feature_keeping_nothing_leaves_no_folder_it_made
 run_test test_remove_feature_without_a_run_keeps_nothing
 run_test test_remove_orphaned_feature_with_a_run_is_removed
 run_test test_remove_base_session_drops_its_age_state
