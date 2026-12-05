@@ -3575,6 +3575,89 @@ test_run_refs_unreadable_before_the_checks_parks_the_run() {
     assert_eq "" "$(cat "$run/verify/pid" 2>/dev/null)" "no check run started" || return 1
 }
 
+# A run whose session is a linked worktree of a base on another branch: the
+# base's HEAD and its branch are the base checkout's, not the run's. A check
+# that moves the base's branch parks the run, naming it, while the run's own
+# branch, which the worktree has out, is no ref the checks are held to.
+_un_linked_worktree() {  # feature
+    local base="$TEST_TMPDIR/base-repo"
+    git clone -q "$CLAUDE_SESSION_DIR" "$base" || return 1
+    git -C "$base" worktree add -q --no-checkout -b "cs/$1" "$TEST_TMPDIR/wt" HEAD || return 1
+    rm -rf "$CLAUDE_SESSION_DIR/.git"
+    mv "$TEST_TMPDIR/wt/.git" "$CLAUDE_SESSION_DIR/.git" || return 1
+    printf '%s\n' "$CLAUDE_SESSION_DIR/.git" > "$base/.git/worktrees/wt/gitdir"
+    git -C "$CLAUDE_SESSION_DIR" reset -q || return 1
+}
+
+test_run_base_branch_of_a_linked_worktree_moved_by_the_checks_parks_the_run() {
+    _un_verifying "vl" '- `git update-ref "$(git --git-dir="$(git rev-parse --git-common-dir)" symbolic-ref HEAD)" "$(git -c user.name=alice -c user.email=alice@example.com commit-tree HEAD^{tree} -p HEAD -m moved)"`' '- the README says hello'
+    local run common trunk head nonce
+    run=$(_un_run)
+    _un_linked_worktree "vl" || { echo "  fixture: no linked worktree"; return 1; }
+    common=$(cd -P "$TEST_TMPDIR/base-repo/.git" && pwd -P)
+    trunk=$(git --git-dir="$common" symbolic-ref HEAD)
+    assert_eq "refs/heads/cs/vl" "$(git -C "$CLAUDE_SESSION_DIR" symbolic-ref HEAD)" "fixture: the worktree has the run's branch out" || return 1
+    [ "$trunk" != "refs/heads/cs/vl" ] || { echo "  fixture: the base has the run's branch out"; return 1; }
+    head=$(_un_head)
+    _un_stop "Every item is done." > /dev/null || return 1
+    nonce=$(cat "$run/verify/nonce")
+    wait_until test -f "$run/verify/checks/$nonce/1" || { echo "  FAIL: the check never finished"; return 1; }
+    _un_verdict "PASS $head"
+    _un_stop "The verifier is done." > /dev/null || return 1
+    assert_eq "parked" "$(cat "$run/state")" "the run is parked" || return 1
+    assert_file_contains "$run/facts.md" "^Outcome: parked, $trunk of the repository at $common, the base checkout's HEAD or its branch, moved while the Done when checks ran;" "facts.md names the base's branch" || return 1
+    assert_eq "0" "$(grep -c 'refs/heads/cs/vl' "$run/facts.md")" "the run's own branch is no ref the checks are held to" || return 1
+}
+
+# The refs a round's checks are held to are read again as soon as the check
+# script ends, so a ref that moves later, while the verifier runs, is no move
+# of the checks; and an end retires both reads.
+test_run_refs_are_read_when_the_check_script_ends() {
+    _un_verifying "va" '- `true`' '- the README says hello'
+    local run nonce head
+    run=$(_un_run)
+    _un_git branch rel || return 1
+    head=$(_un_head)
+    _un_stop "Every item is done." > /dev/null || return 1
+    nonce=$(cat "$run/verify/nonce")
+    wait_until test -f "$CLAUDE_SESSION_META_DIR/local/wake/checks-$nonce" || { echo "  FAIL: the check script never ended"; return 1; }
+    _un_git update-ref refs/heads/rel "$(_un_git commit-tree "$head^{tree}" -p "$head" -m "the user moves rel while the verifier runs")" || return 1
+    _un_verdict "PASS $head"
+    _un_stop "The verifier is done." > /dev/null || return 1
+    assert_eq "done" "$(cat "$run/state")" "the run ends done" || return 1
+    assert_eq "0" "$(grep -c '^## Refs moved during the checks$' "$run/facts.md")" "facts.md lists no ref" || return 1
+    assert_eq "" "$(ls "$run/verify/checks/$nonce" | grep '^refs-')" "the end retires both reads" || return 1
+}
+
+# A run whose run/branch goes while its check run is under way parks at the
+# compare, naming the file.
+test_run_branch_record_gone_mid_round_parks_naming_it() {
+    _un_verifying "vm" '- `true`' '- the README says hello'
+    local run nonce head
+    run=$(_un_run)
+    head=$(_un_head)
+    _un_stop "Every item is done." > /dev/null || return 1
+    nonce=$(cat "$run/verify/nonce")
+    wait_until test -f "$run/verify/checks/$nonce/1" || { echo "  FAIL: the check never finished"; return 1; }
+    rm -f "$run/branch"
+    _un_verdict "PASS $head"
+    _un_stop "The verifier is done." > /dev/null || return 1
+    assert_eq "parked" "$(cat "$run/state")" "the run is parked" || return 1
+    assert_file_contains "$run/facts.md" "Outcome: parked, $run/branch, where the run's first start recorded its branch, is missing or names no branch, so cs cannot tell which branch of the repository $CLAUDE_SESSION_DIR belongs to is the run's own\." "facts.md names the file" || return 1
+}
+
+# A run with no command item and no run/branch parks too: no round goes
+# without the record.
+test_run_without_its_branch_record_and_no_command_item_parks() {
+    _un_verifying "vy" '- the README says hello'
+    local run
+    run=$(_un_run)
+    rm -f "$run/branch"
+    _un_stop "Every item is done." > /dev/null || return 1
+    assert_eq "parked" "$(cat "$run/state")" "the run is parked" || return 1
+    assert_file_contains "$run/facts.md" "Outcome: parked, $run/branch, where the run's first start recorded its branch, is missing or names no branch" "facts.md names the file" || return 1
+}
+
 # A run whose run/branch is gone parks before its check run, naming the file:
 # cs would not know which ref is the run's own, the one the checks may move.
 test_run_without_its_branch_record_parks_before_the_checks() {
@@ -5394,6 +5477,10 @@ run_test test_run_restore_command_quotes_the_ref
 run_test test_run_end_before_the_refs_compare_still_reports_a_moved_ref
 run_test test_run_refs_unreadable_before_the_checks_parks_the_run
 run_test test_run_without_its_branch_record_parks_before_the_checks
+run_test test_run_base_branch_of_a_linked_worktree_moved_by_the_checks_parks_the_run
+run_test test_run_refs_are_read_when_the_check_script_ends
+run_test test_run_branch_record_gone_mid_round_parks_naming_it
+run_test test_run_without_its_branch_record_and_no_command_item_parks
 run_test test_run_check_run_started_by_v6_is_not_judged_in_the_same_stop
 run_test test_run_check_run_of_another_run_is_not_this_rounds
 run_test test_check_script_tells_an_exit_124_from_its_timeout
