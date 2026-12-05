@@ -3485,6 +3485,8 @@ test_run_end_before_the_refs_compare_still_reports_a_moved_ref() {
     _un_stop "The verifier is done." > /dev/null || return 1
     assert_file_contains "$run/facts.md" "^Outcome: parked, the five-hour window is at 90%" "fixture: the breaker parks the run" || return 1
     assert_file_contains "$run/facts.md" "^- refs/heads/rel moved from $old to $new while the checks ran\." "facts.md names the ref" || return 1
+    assert_not_exists "$run/verify/checks/$nonce/refs-before" "the end retires the refs read before the checks" || return 1
+    assert_not_exists "$run/verify/checks/$nonce/refs-after" "the end retires the refs read after them" || return 1
 }
 
 # The refs a round read before its checks are compared once, when the
@@ -3626,7 +3628,8 @@ test_run_refs_are_read_when_the_check_script_ends() {
     _un_stop "The verifier is done." > /dev/null || return 1
     assert_eq "done" "$(cat "$run/state")" "the run ends done" || return 1
     assert_eq "0" "$(grep -c '^## Refs moved during the checks$' "$run/facts.md")" "facts.md lists no ref" || return 1
-    assert_eq "" "$(ls "$run/verify/checks/$nonce" | grep '^refs-')" "the end retires both reads" || return 1
+    assert_not_exists "$run/verify/checks/$nonce/refs-before" "the refs read before the checks are retired" || return 1
+    assert_not_exists "$run/verify/checks/$nonce/refs-after" "the refs read after them are retired" || return 1
 }
 
 # A run whose run/branch goes while its check run is under way parks at the
