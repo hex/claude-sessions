@@ -3799,7 +3799,8 @@ _un_delivery_lines() {  # Stop output
 # it, from the brief's ## Delivery: a ## Tasks item by its id, the text
 # before its first colon matched whole (4 is not 40), and any other item,
 # the goal and a failed round's gap alike, as the goal. The wake of a
-# rotation whose /clear never came hands the item back the same way. A
+# rotation whose /clear never came hands the item back the same way. Blanks
+# of any kind around an id or a mode are dropped, as cs -spawn drops them. A
 # brief with no ## Delivery, as a run going when cs was updated has, says
 # nothing of it.
 test_run_hands_each_item_out_with_its_delivery() {
@@ -3844,6 +3845,19 @@ test_run_hands_each_item_out_with_its_delivery() {
     assert_eq "Deliver it as analysis: write what you found and what you recommend to $notes/deliver/4.md, and change no code." \
         "$(printf '%s\n' "$err" | { grep '^Deliver it as ' || [ $? -eq 1 ]; })" "the wake hands task 4 back as analysis" || return 1
     assert_eq "" "$(printf '%s\n' "$err" | { grep 'command not found' || [ $? -eq 1 ]; })" "the wake runs no command it lacks" || return 1
+
+    _un_session "df"
+    q="$CLAUDE_SESSION_META_DIR/local"
+    notes="$q/unattended/notes"
+    printf '%s\n' '# feature' '' '## Goal' 'Say hello in the README.' '' '## Done when' '- the README says hello' '' \
+        '## Tasks' '- 4: ask the team' '' '## Delivery' "$(printf -- '- goal:\fanalysis')" "$(printf -- '- 4\f: options')" > "$(_un_run)/brief.md"
+    _arm_queue "Work the goal in .cs/brief.md until every item under its ## Done when holds." "4: ask the team"
+    out=$(_un_stop) || return 1
+    assert_eq "Deliver it as analysis: write what you found and what you recommend to $notes/deliver/goal.md, and change no code." \
+        "$(_un_delivery_lines "$out")" "a form feed before the goal's mode is a blank" || return 1
+    out=$(_un_stop "cs-task-done") || return 1
+    assert_eq "Deliver it as options: lay out two to four alternatives in $notes/deliver/4.md, or in $notes/deliver/4.html as HTML that loads nothing from the network, each with what it looks like, recommend one, and apply none of them." \
+        "$(_un_delivery_lines "$out")" "a form feed after a task's id is a blank" || return 1
 
     _un_session "dn"
     _un_brief '- the README says hello'
@@ -3998,18 +4012,19 @@ test_run_facts_match_a_trailer_as_text() {
 
 # facts.md counts an entry of decisions.md at any heading depth from ## on,
 # indented up to three blanks, and none inside a fence, as an example is
-# not a decision. A file that holds text and no such heading, as a run
+# not a decision, unless the fence never closes. A file that holds text and no such heading, as a run
 # started before the entries had a shape writes, says to read it rather
 # than that there are none.
 test_run_facts_count_decisions_the_way_the_run_writes_them() {
     local notes case
-    for case in old mixed; do
+    for case in old mixed unclosed; do
         _un_session "dw-$case"
         notes="$CLAUDE_SESSION_META_DIR/local/unattended/notes"
         _un_start "the goal" || return 1
         case "$case" in
             old) printf '%s\n' 'Picked README.md for the greeting: the docs folder has no index. Reversible.' > "$notes/decisions.md" ;;
             mixed) printf '%s\n' '### D1 [goal] Which file?' '- Choice: README.md' '   ## D2 [goal] Hello or hi?' '```' '## D3 [goal] an example' '```' > "$notes/decisions.md" ;;
+            unclosed) printf '%s\n' '## D1 [goal] Which file?' '```sh' 'grep hello README.md' '## D2 [goal] Hello or hi?' '## D3 [goal] Where?' > "$notes/decisions.md" ;;
         esac
         _un_five_hour 90
         _un_stop "DELTA" > /dev/null || return 1
@@ -4017,6 +4032,7 @@ test_run_facts_count_decisions_the_way_the_run_writes_them() {
         case "$case" in
             old) assert_eq "- $notes/decisions.md holds no ## D<n> heading cs can count; read it for the run's decisions" "$(_un_facts_section "Open decisions")" "a file of text is no none" || return 1 ;;
             mixed) assert_eq "- 2 in $notes/decisions.md" "$(_un_facts_section "Open decisions")" "two entries, the fenced one left out" || return 1 ;;
+            unclosed) assert_eq "- 3 in $notes/decisions.md" "$(_un_facts_section "Open decisions")" "a fence never closed hides no entry" || return 1 ;;
         esac
     done
 }

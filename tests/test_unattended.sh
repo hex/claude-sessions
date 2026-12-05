@@ -494,8 +494,8 @@ CASES
     _spawn_accepts base@whole "$brief" || { echo "  a branch task whose whole line is its id was refused"; return 1; }
     _unattended_brief "$brief"
     _with_tasks "$brief" "$(printf '7\f'): tidy"
-    _with_delivery "$brief" "goal: branch;7: branch"
-    _spawn_accepts base@blank "$brief" || { echo "  an id with a form feed before its colon was refused"; return 1; }
+    _with_delivery "$brief" "$(printf 'goal:\fanalysis;7\f: analysis')"
+    _spawn_accepts base@blank "$brief" || { echo "  an id or a mode with a form feed beside it was refused"; return 1; }
 }
 
 # The task the goal is, which the skill names in ## Goal with "Task <id>
