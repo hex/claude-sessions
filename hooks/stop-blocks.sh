@@ -2960,8 +2960,9 @@ _run_refs_snapshot() {
 # Compare the refs the round on record read before its check run
 # (refs-before in its results, _run_checks_start) with the refs as its check
 # run left them: refs-after, which unattended-check.sh writes when its last
-# item ends, or, when the check run wrote none (it was killed outright, or
-# the round closes before it ended), the refs now, read into refs-after. The
+# item ends, or, when the check run wrote none (a signal cut it short, it
+# was killed outright, or the round closes before it ended), the refs now,
+# read into refs-after. The
 # run's own branch, the ref run/branch records, and the worktree's own refs
 # (refs/worktree, refs/bisect, refs/rewritten) are left out of both. Each
 # ref that moved or went, the base checkout's HEAD included, is added to

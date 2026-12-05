@@ -12613,7 +12613,7 @@ _unattended_ref_denies() {  # dir, own ref
     list=$(_unattended_ref_deny_paths "$refs" "$2") || return 1
     for path in "$common"/worktrees/*; do
         [ -e "$path" ] || [ -L "$path" ] || continue
-        [ "$path" != "$own" ] || continue
+        [ ! "$path" -ef "$own" ] || continue
         list="$list
 worktrees/${path##*/}"
     done
@@ -12654,10 +12654,17 @@ EOF
         [ -z "$everywhere" ] && [ ! -e "$common/$path" ] && [ ! -L "$common/$path" ] && continue
         printf '%s\n' "$path"
     done)
-    if path=$(printf '%s\n' "$literal" | grep -m 1 '[][*?]'); then
-        printf '%s/%s\n' "$common" "$path"
-        return 4
-    fi
+    case "$literal" in
+        *'['*|*']'*|*'*'*|*'?'*)
+            while IFS= read -r path; do
+                case "$path" in
+                    *'['*|*']'*|*'*'*|*'?'*) printf '%s/%s\n' "$common" "$path"; return 4 ;;
+                esac
+            done <<EOF
+$literal
+EOF
+            ;;
+    esac
     [ -z "$everywhere" ] || literal="$literal
 $(_unattended_new_namespace_denies)
 *_*
