@@ -1094,7 +1094,7 @@ create_worktree_session() {
     # lists however the create ends, and abandons a create that fails at or
     # after git worktree add (_create_worktree_exit). Globals, as the trap runs
     # after the locals are gone.
-    _CS_WORKTREEINCLUDE_LIST="" _CS_IMPORT_ROOTS="" _CS_WORKTREE_MADE="" _CS_WORKTREE_BRANCH_MADE="" _CS_IMPORT_RECORD_MADE=""
+    _CS_WORKTREEINCLUDE_LIST="" _CS_IMPORT_ROOTS="" _CS_IMPORT_STDERR="" _CS_WORKTREE_MADE="" _CS_WORKTREE_BRANCH_MADE="" _CS_IMPORT_RECORD_MADE=""
     trap '_create_worktree_exit' EXIT
     # A record of a feature of this name that is gone would be read as this
     # one's.
@@ -1106,11 +1106,17 @@ create_worktree_session() {
         rm -rf -- "$stale_record" \
             || error "Could not delete $stale_record, the record of an earlier feature named $task, so no feature was created"
     fi
-    local capability="" import_notice="" refusal line
+    local capability="" import_notice="" refusal line made
     if [ -f "$base_dir/.worktreeinclude" ]; then
-        _CS_IMPORT_ROOTS=$(mktemp "${TMPDIR:-/tmp}/cs-import-roots.XXXXXX") \
-            || error "Could not make a file to list the directories that $base_dir/.worktreeinclude names, so no feature was created"
-        refusal=$(_worktree_import_roots "$base_dir" "$_CS_IMPORT_ROOTS") || error "$refusal"
+        made=$(mktemp "${TMPDIR:-/tmp}/cs-stderr.XXXXXX" 2>&1) \
+            || error "Could not make a file to hold what git, find and perl say while cs reads the directories $base_dir/.worktreeinclude names, so no feature was created:
+$made"
+        _CS_IMPORT_STDERR=$made
+        made=$(mktemp "${TMPDIR:-/tmp}/cs-import-roots.XXXXXX" 2>&1) \
+            || error "Could not make a file to list the directories that $base_dir/.worktreeinclude names, so no feature was created:
+$made"
+        _CS_IMPORT_ROOTS=$made
+        refusal=$(_worktree_import_roots "$base_dir" "$_CS_IMPORT_ROOTS" "$_CS_IMPORT_STDERR") || error "$refusal"
         # What it prints on success says why a directory line is no root.
         while IFS= read -r line; do
             [ -z "$line" ] || info "$line" >&2
@@ -1165,7 +1171,7 @@ $_CS_WORKTREEINCLUDE_GIT_SAID" >&2
     cs_assert_local_untracked "$wt_dir"
     if [ -s "$_CS_IMPORT_ROOTS" ]; then
         [ -z "$import_notice" ] || info "$import_notice" >&2
-        refusal=$(_worktree_clone_roots "$base_dir" "$wt_dir" "$_CS_IMPORT_ROOTS" "$capability") || error "$refusal"
+        refusal=$(_worktree_clone_roots "$base_dir" "$wt_dir" "$_CS_IMPORT_ROOTS" "$capability" "$_CS_IMPORT_STDERR") || error "$refusal"
         _CS_IMPORT_RECORD_MADE=$(_worktree_import_record "$base_dir" "$task")
         refusal=$(_worktree_import_record_write "$base_dir" "$task" "$wt_dir" "$_CS_IMPORT_ROOTS") || error "$refusal"
     fi
@@ -1267,7 +1273,7 @@ _create_worktree_exit() {
         rm -rf -- "$_CS_IMPORT_RECORD_MADE" \
             || warn "cs could not delete $_CS_IMPORT_RECORD_MADE, the record of the half-made feature; delete it by hand" >&2
     fi
-    rm -f "${_CS_WORKTREEINCLUDE_LIST:-}" "${_CS_IMPORT_ROOTS:-}"
+    rm -f "${_CS_WORKTREEINCLUDE_LIST:-}" "${_CS_IMPORT_ROOTS:-}" "${_CS_IMPORT_STDERR:-}"
     return 0
 }
 

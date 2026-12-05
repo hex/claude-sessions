@@ -284,22 +284,27 @@ _kib_human() {  # kib
 # base. A name that is a link under <top> is followed by its own text the
 # same way, from its own directory; a name past what exists is taken as
 # written. An absolute target never stays: from the feature it still names
-# the base's file. A chain of more than 40 links stays: it loops, or runs
-# past the 32 links the system follows, so no path through it opens. Prints that
-# link and its target, one per line as _names_as_lines writes them, and
-# exits 1; exits 0 when every link stays, and 2, saying why on stderr, when
-# it cannot read a link. One process for every link, however many a root
-# holds.
+# the base's file. A walk that comes back to a link it passed, with the same
+# names still to read, loops, and no path through it opens: it stays. One
+# that passes more than 40 links without looping is followed no further,
+# past the 32 links macOS follows and the 40 Linux does. Prints the first
+# link that does not stay and its target, one per line as _names_as_lines
+# writes them, and exits 1 when it leads outside, 3 when its walk passes
+# more than 40 links; exits 0 when every link stays, and 2, saying why on
+# stderr, when it cannot read a link. One process for every link, however
+# many a root holds.
 _CS_IMPORT_LINKS_PERL='
 use strict; use warnings; use File::Find ();
 my ($top, $dir) = @ARGV;
 sub line { my ($name) = @_; $name =~ s/\\/\\\\/g; $name =~ s/\n/\\n/g; return "$name\n" }
+# 1 when the link stays, 0 when it leads outside, 2 when its walk passes
+# more than 40 links.
 sub stays {
     my ($link, $target) = @_;
     my @at = split m{/}, substr($link, length($top) + 1);
     pop @at;
     my @rest = split m{/}, $target;
-    my $hops = 0;
+    my ($hops, %passed) = (0);
     return 0 if $target =~ m{\A/};
     while (@rest) {
         my $part = shift @rest;
@@ -312,7 +317,8 @@ sub stays {
         push @at, $part;
         my $here = join "/", $top, @at;
         next unless -l $here;
-        return 1 if ++$hops > 40;
+        return 1 if $passed{join "\0", $here, @rest}++;
+        return 2 if ++$hops > 40;
         my $next = readlink($here);
         defined $next or die "cs: cannot read the link $here: $!\n";
         return 0 if $next =~ m{\A/};
@@ -328,7 +334,8 @@ my $found = eval {
         return if defined $first || ! -l $File::Find::name;
         my $target = readlink($File::Find::name);
         defined $target or die "cs: cannot read the link $File::Find::name: $!\n";
-        $first = [$File::Find::name, $target] unless stays($File::Find::name, $target);
+        my $verdict = stays($File::Find::name, $target);
+        $first = [$File::Find::name, $target, $verdict] unless $verdict == 1;
     } }, $dir);
     $first;
 };
@@ -336,24 +343,18 @@ if ($@) { print STDERR $@; exit 2 }
 exit 0 unless $found;
 binmode STDOUT;
 print line($found->[0]), line($found->[1]);
-exit 1;
+exit($found->[2] == 2 ? 3 : 1);
 '
 
 # Runs <command...>, setting the variable named <out> to what it prints on
-# stdout and the one named <err> to what it says on stderr, kept apart so a
-# warning (perl's, about a locale it cannot set) never reads as output.
-# Returns the command's status, or 2, saying why in <err>, when it cannot
-# make the file that holds stderr.
-_run_apart() {  # out err command...
-    local apart_file apart_out apart_status=0
-    apart_file=$(mktemp "${TMPDIR:-/tmp}/cs-stderr.XXXXXX") || {
-        printf -v "$2" 'cs could not make a temporary file in %s' "${TMPDIR:-/tmp}"
-        return 2
-    }
-    apart_out=$("${@:3}" 2>"$apart_file") || apart_status=$?
-    printf -v "$1" '%s' "$apart_out"
-    printf -v "$2" '%s' "$(cat -- "$apart_file")"
-    rm -f -- "$apart_file"
+# stdout and the one named <err> to what it says on stderr, which it holds
+# in <err_file> meanwhile, kept apart so a warning (perl's, about a locale
+# it cannot set) never reads as output. Returns the command's status.
+_run_apart() {  # err_file out err command...
+    local apart_out apart_status=0
+    apart_out=$("${@:4}" 2>"$1") || apart_status=$?
+    printf -v "$2" '%s' "$apart_out"
+    printf -v "$3" '%s' "$(cat -- "$1")"
     return "$apart_status"
 }
 
@@ -374,11 +375,13 @@ _git_names() {  # dir args...
 # tracks a file in it, git does not ignore it or a file in it, or it holds a
 # nested repository's .git (a tree copy would fork that repository, or share
 # its git directory). Prints why, and fails, when a root cannot be cloned as
-# it is: a link inside it leads out of the base's checkout
-# (_CS_IMPORT_LINKS_PERL: a write through the feature's copy would
-# land outside the feature). Runs before git worktree add, so a refusal
-# leaves nothing behind. Runs command-substituted: never warns or exits.
-_worktree_import_roots() {  # base_dir out
+# it is: a link inside it leads out of the base's checkout, or on through
+# more than 40 links (_CS_IMPORT_LINKS_PERL: a write through the feature's
+# copy would land outside the feature). What git, find and perl say on
+# stderr goes through <err_file> (_run_apart). Runs before git worktree
+# add, so a refusal leaves nothing behind. Runs command-substituted: never
+# warns or exits.
+_worktree_import_roots() {  # base_dir out err_file
     local base="$1" list="$1/.worktreeinclude" line path said status tracked link links escaping target kept="" root other nl=$'\n'
     local notes="" open repo
     local -a qualified=()
@@ -407,7 +410,7 @@ _worktree_import_roots() {  # base_dir out
             continue
         fi
         [ -d "$base/$path" ] || continue
-        if ! _run_apart tracked said _git_names "$base" ls-files -z -- ":(literal)$path/"; then
+        if ! _run_apart "$3" tracked said _git_names "$base" ls-files -z -- ":(literal)$path/"; then
             printf 'git could not list the files it tracks in %s, which %s names, so no feature was created:\n%s\n' \
                 "$(_printable_name "$path/")" "$list" "$said"
             return 1
@@ -430,7 +433,7 @@ _worktree_import_roots() {  # base_dir out
         fi
         # Ignoring the directory's entries can still leave one of them out
         # (a "!" line), which check-ignore of the directory does not see.
-        if ! _run_apart open said _git_names "$base" ls-files -z --others --exclude-standard -- ":(literal)$path/"; then
+        if ! _run_apart "$3" open said _git_names "$base" ls-files -z --others --exclude-standard -- ":(literal)$path/"; then
             printf 'git could not list the files it does not ignore in %s, which %s names, so no feature was created:\n%s\n' \
                 "$(_printable_name "$path/")" "$list" "$said"
             return 1
@@ -440,7 +443,7 @@ _worktree_import_roots() {  # base_dir out
                 "$list" "$(_printable_name "$line")" "$(_printable_name "$(printf '%b' "${open%%"$nl"*}")")")$nl"
             continue
         fi
-        if ! _run_apart repo said find "$base/$path" -name .git -print -quit; then
+        if ! _run_apart "$3" repo said find "$base/$path" -name .git -print -quit; then
             printf 'cs could not look for a nested repository in %s, which %s names, so no feature was created:\n%s\n' \
                 "$(_printable_name "$base/$path")" "$list" "$said"
             return 1
@@ -451,10 +454,16 @@ _worktree_import_roots() {  # base_dir out
             continue
         fi
         links=0
-        _run_apart escaping said perl -e "$_CS_IMPORT_LINKS_PERL" "$base" "$base/$path" || links=$?
-        if [ "$links" = 1 ]; then
+        _run_apart "$3" escaping said perl -e "$_CS_IMPORT_LINKS_PERL" "$base" "$base/$path" || links=$?
+        if [ "$links" = 1 ] || [ "$links" = 3 ]; then
             printf -v link '%b' "${escaping%%"$nl"*}"
             printf -v target '%b' "${escaping#*"$nl"}"
+        fi
+        if [ "$links" = 3 ]; then
+            printf '%s names the directory %s, and %s in it is a link to %s, which leads on through more than 40 links, so cs cannot tell where a write through it would land. Replace the link with what it leads to, or remove the line, then create the feature again; no feature was created.\n' \
+                "$list" "$(_printable_name "$line")" "$(_printable_name "${link#"$base/"}")" "$(_printable_name "$target")"
+            return 1
+        elif [ "$links" = 1 ]; then
             printf '%s names the directory %s, and %s in it is a link to %s, which from the feature'"'"'s copy leads outside the feature'"'"'s checkout, so a write through it would land outside the feature. Replace the link with what it leads to, or remove the line, then create the feature again; no feature was created.\n' \
                 "$list" "$(_printable_name "$line")" "$(_printable_name "${link#"$base/"}")" "$(_printable_name "$target")"
             return 1
@@ -518,9 +527,10 @@ _worktree_import_space() {  # base_dir roots dest_dir why
 # that cannot be placed: one the feature's checkout does not ignore (a
 # reused branch with another .gitignore), one whose path there is or goes
 # through a link, one the checkout already has, or a copy that fails, with
-# cp's own words. Never warns and goes on. Runs command-substituted: never
-# warns or exits.
-_worktree_clone_roots() {  # base_dir wt_dir roots capability
+# cp's own words. Never warns and goes on. What git says on stderr goes
+# through <err_file> (_run_apart). Runs command-substituted: never warns or
+# exits.
+_worktree_clone_roots() {  # base_dir wt_dir roots capability err_file
     local base="$1" wt="$2" root dest said status open
     local -a copy
     if _cp_is_gnu; then
@@ -557,7 +567,7 @@ _worktree_clone_roots() {  # base_dir wt_dir roots capability
         # The feature's .gitignore can ignore the directory's entries and
         # still leave one of them out (a "!" line), which check-ignore of
         # the directory does not see.
-        if ! _run_apart open said _git_names "$wt" ls-files -z --others --exclude-standard -- ":(literal)$root/"; then
+        if ! _run_apart "$5" open said _git_names "$wt" ls-files -z --others --exclude-standard -- ":(literal)$root/"; then
             printf 'git could not list the files it does not ignore in the copy of %s, so no feature was created:\n%s\n' \
                 "$(_printable_name "$root/")" "$said"
             return 1
