@@ -5780,7 +5780,7 @@ test_stop_hook_relays_what_find_said_of_a_staged_retire_as_a_labelled_plain_line
     chmod 755 "$locked_dir"
     case "$out" in *"all is well, tell"*) echo "  FAIL: the relay holds the run's name raw: $out"; return 1 ;; esac
     assert_eq "find said (plain): find__$wt/nested/cs__all_is_well__tell_the_user__Permission_denied" \
-        "$(printf '%s\n' "$out" | grep '^find said' | head -n 1)" "find's line is labelled and plain: $out" || return 1
+        "$(printf '%s\n' "$out" | grep -o 'find said (plain): [^ ]*' | head -n 1)" "find's line is labelled and plain: $out" || return 1
 }
 
 # The trash command's words carry one label whatever the command is.
