@@ -258,14 +258,22 @@ test_import_root_lines_that_do_not_qualify_keep_the_file_by_file_copy() {
 }
 
 # A locale cs cannot set makes perl warn on stderr, which is no file git
-# tracks or link: the root is still one, and arrives whole.
+# tracks or link: the root is still one, and arrives whole, and a link that
+# leads out is named as itself.
 test_import_root_survives_a_locale_perl_warns_about() {
-    local wt="$CS_SESSIONS_ROOT/loc@task1" output status=0
+    local wt="$CS_SESSIONS_ROOT/loc@task1" base_dir="$CS_SESSIONS_ROOT/loc-out" output status=0
     _import_base "loc" ".env" "import/"
     output=$(LC_ALL=xx_XX.UTF-8 "$CS_BIN" "loc@task1" < /dev/null 2>&1) || status=$?
     assert_eq "0" "$status" "the feature is created: $output" || return 1
     assert_eq "" "$(printf '%s\n' "$output" | grep -F 'is no import root')" "no line says the root is none" || return 1
     assert_eq "../data/a.bin" "$(readlink "$wt/import/bin/a-link" 2>/dev/null)" "the root arrives whole, its link with it" || return 1
+    _import_base "loc-out" ".env" "import/"
+    ln -s ../../../loc-out/README.md "$base_dir/import/bin/back"
+    status=0
+    output=$(LC_ALL=xx_XX.UTF-8 "$CS_BIN" "loc-out@task1" < /dev/null 2>&1) || status=$?
+    assert_eq "1" "$status" "the feature is refused" || return 1
+    assert_eq "Error: $base_dir/.worktreeinclude names the directory import/, and import/bin/back in it is a link to ../../../loc-out/README.md, which from the feature's copy leads outside the feature's checkout, so a write through it would land outside the feature. Replace the link with what it leads to, or remove the line, then create the feature again; no feature was created." \
+        "$(printf '%s\n' "$output" | grep -F 'Error: ')" "the refusal names the link, not perl's warning" || return 1
 }
 
 # A line read as git reads it: trailing spaces are no part of the name, so
@@ -289,9 +297,12 @@ test_import_root_link_into_the_repository_is_copied() {
     mkdir -p "$base_dir/packages/foo" && printf 'base\n' > "$base_dir/packages/foo/index.js"
     (cd "$base_dir" && git add packages && git commit -q -m "a package") || return 1
     ln -s ../../packages/foo "$base_dir/import/bin/foo"
+    ln -s loop "$base_dir/import/bin/loop" && ln -s pong "$base_dir/import/bin/ping" && ln -s ping "$base_dir/import/bin/pong"
     output=$("$CS_BIN" "ws@task1" < /dev/null 2>&1) || status=$?
     assert_eq "0" "$status" "the feature is created: $output" || return 1
     assert_eq "../../packages/foo" "$(readlink "$wt/import/bin/foo")" "the link is copied as it is" || return 1
+    assert_eq "loop pong ping" "$(readlink "$wt/import/bin/loop") $(readlink "$wt/import/bin/ping") $(readlink "$wt/import/bin/pong")" \
+        "a link that loops leads nowhere, so it is copied as it is too" || return 1
     assert_eq "$(cd -P "$wt/packages/foo" && pwd -P)" "$(cd -P "$wt/import/bin/foo" && pwd -P)" "and leads to the feature's own package" || return 1
     printf 'feature\n' > "$wt/import/bin/foo/index.js"
     assert_eq "base" "$(cat "$base_dir/packages/foo/index.js")" "a write through it leaves the base's file" || return 1
@@ -567,8 +578,10 @@ test_import_root_locked_file_is_unlocked_before_the_removal() {
         chflags uchg "$base_dir/import/data/locked.txt" && chflags uappnd "$base_dir/import/data/append.txt" || return 1
         mkdir "$base_dir/import/frozen" && printf 'f\n' > "$base_dir/import/frozen/f.txt" && chmod 555 "$base_dir/import/frozen" \
             && chflags uchg "$base_dir/import/frozen" || return 1
+        ln -s ../data/b.txt "$base_dir/import/bin/held-link" && chflags -h uchg "$base_dir/import/bin/held-link" || return 1
         cs_launch "lk-$how@task1"
         assert_eq "uchg" "$(ls -lO "$wt/import/data/locked.txt" 2>/dev/null | awk '{ print $5 }')" "$how: fixture: the copy keeps the flag" || { rc=1; break; }
+        assert_eq "uchg" "$(ls -lO "$wt/import/bin/held-link" 2>/dev/null | awk '{ print $5 }')" "$how: fixture: the copy keeps the link's own flag" || { rc=1; break; }
         ln -s "$base_dir/import/data/locked.txt" "$wt/import/to-base" && chflags -h uchg "$wt/import/to-base" || { rc=1; break; }
         status=0
         if [ "$how" = retire ]; then
@@ -580,10 +593,11 @@ test_import_root_locked_file_is_unlocked_before_the_removal() {
         else
             output=$("$CS_BIN" -rm "lk-$how@task1" --force --delete-files < /dev/null 2>&1) || status=$?
         fi
-        assert_eq "0" "$status" "$how: the removal succeeds: $output" || { rc=1; break; }
-        assert_not_exists "$wt" "$how: the worktree is gone, its locked files with it" || { rc=1; break; }
         assert_eq "uchg" "$(ls -lO "$base_dir/import/data/locked.txt" | awk '{ print $5 }')" "$how: the base's file keeps its flag" || { rc=1; break; }
         assert_eq "uappnd" "$(ls -lO "$base_dir/import/data/append.txt" | awk '{ print $5 }')" "$how: as does the base's append-only one" || { rc=1; break; }
+        assert_eq "uchg" "$(ls -lO "$base_dir/import/bin/held-link" | awk '{ print $5 }')" "$how: and the base's locked link" || { rc=1; break; }
+        assert_eq "0" "$status" "$how: the removal succeeds: $output" || { rc=1; break; }
+        assert_not_exists "$wt" "$how: the worktree is gone, its locked files and links with it" || { rc=1; break; }
     done
     find "$CS_SESSIONS_ROOT" \( -flags -uchg -o -flags -uappnd \) -exec chflags -h nouchg,nouappnd {} + 2>/dev/null
     chmod -R u+w "$CS_SESSIONS_ROOT" 2>/dev/null
