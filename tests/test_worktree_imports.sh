@@ -118,6 +118,57 @@ dir ./empty 755"
     done
 }
 
+# Each root cs cannot clone as it is refuses the feature before git worktree
+# add, naming the line and why: one git does not ignore, one that holds
+# tracked files, one that is a link, and a link inside one that leads out of
+# it (by "..", through a link inside the root, or by an absolute path into
+# the base's own copy). No worktree and no branch is left.
+test_import_root_refusals_come_before_the_worktree_exists() {
+    local case base_dir wt output status expected
+    for case in not-ignored tracked root-link dotdot-link loop-link absolute-link; do
+        base_dir="$CS_SESSIONS_ROOT/ref-$case" wt="$CS_SESSIONS_ROOT/ref-$case@task1"
+        _import_base "ref-$case" ".env" "import/"
+        case "$case" in
+            not-ignored)
+                mkdir -p "$base_dir/vendor" && echo v > "$base_dir/vendor/v.txt"
+                printf 'vendor/\n' >> "$base_dir/.worktreeinclude"
+                (cd "$base_dir" && git add .worktreeinclude && git commit -q -m list)
+                expected="Untracked files will not appear in the worktree:
+vendor/v.txt
+Error: $base_dir/.worktreeinclude names the directory vendor/, which git does not ignore, so git add -A in the feature would commit its copy. Add vendor/ to the base's .gitignore and commit that, or remove the line, then create the feature again; no feature was created." ;;
+            tracked)
+                echo kept > "$base_dir/import/kept.txt"
+                (cd "$base_dir" && git add -f import/kept.txt && git commit -q -m "track one")
+                expected="Error: $base_dir/.worktreeinclude names the directory import/, which holds files git tracks, such as import/kept.txt; the feature checks those out itself. Untrack them (git rm --cached) and commit that, or remove the line, then create the feature again; no feature was created." ;;
+            root-link)
+                ln -s import "$base_dir/linked"
+                printf 'linked\n' >> "$base_dir/.gitignore"
+                printf 'linked/\n' >> "$base_dir/.worktreeinclude"
+                (cd "$base_dir" && git add .gitignore .worktreeinclude && git commit -q -m list)
+                expected="Error: $base_dir/.worktreeinclude names the directory linked/, and $base_dir/linked is or goes through a link, so cs would copy another place than the directory itself. Name the directory the link leads to, or remove the line, then create the feature again; no feature was created." ;;
+            dotdot-link)
+                ln -s ../../README.md "$base_dir/import/bin/readme"
+                expected="Error: $base_dir/.worktreeinclude names the directory import/, and import/bin/readme in it is a link to ../../README.md, outside it: a write through the feature's copy of the link would land outside the feature. Replace the link with what it leads to, or remove the line, then create the feature again; no feature was created." ;;
+            loop-link)
+                # Read as written, self/self/../.. stays inside import/; self
+                # is import/ itself, so it really leads to the sessions root.
+                ln -s . "$base_dir/import/self"
+                ln -s self/self/../../README.md "$base_dir/import/up"
+                expected="Error: $base_dir/.worktreeinclude names the directory import/, and import/up in it is a link to self/self/../../README.md, outside it: a write through the feature's copy of the link would land outside the feature. Replace the link with what it leads to, or remove the line, then create the feature again; no feature was created." ;;
+            absolute-link)
+                ln -s "$base_dir/import/data/a.bin" "$base_dir/import/abs"
+                expected="Error: $base_dir/.worktreeinclude names the directory import/, and import/abs in it is a link to $base_dir/import/data/a.bin, outside it: a write through the feature's copy of the link would land outside the feature. Replace the link with what it leads to, or remove the line, then create the feature again; no feature was created." ;;
+        esac
+        status=0
+        output=$("$CS_BIN" "ref-$case@task1" < /dev/null 2>&1) || status=$?
+        assert_eq "1" "$status" "$case: the feature is refused: $output" || return 1
+        assert_eq "$expected" "$output" "$case: the refusal" || return 1
+        assert_not_exists "$wt" "$case: no worktree is left" || return 1
+        assert_eq "" "$(git -C "$base_dir" branch --list cs/task1)" "$case: and no branch" || return 1
+    done
+}
+
 run_test test_import_root_arrives_whole_and_private
+run_test test_import_root_refusals_come_before_the_worktree_exists
 
 report_results
