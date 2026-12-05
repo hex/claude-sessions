@@ -6040,7 +6040,6 @@ create_worktree_session() {
     # git worktree add (_create_worktree_exit). Globals, as the trap runs
     # after the locals are gone.
     _CS_WORKTREEINCLUDE_LIST="" _CS_IMPORT_ROOTS="" _CS_WORKTREE_MADE=""
-    _CS_WORKTREE_SUBSHELL=$BASH_SUBSHELL
     trap '_create_worktree_exit' EXIT
     local capability="" import_notice="" refusal
     if [ -f "$base_dir/.worktreeinclude" ]; then
@@ -6181,11 +6180,12 @@ $_CS_WORKTREEINCLUDE_GIT_SAID" >&2
 
 # The EXIT handler of create_worktree_session's subshell: removes the lists it
 # made, and abandons the feature (_worktree_abandon) when the create exits
-# non-zero after git worktree add. Acts only in that subshell, never in one
-# a step of the create runs in.
+# non-zero after git worktree add. A subshell a step of the create runs in
+# does not run it: bash resets the trap there. Its own BASH_SUBSHELL is no
+# test of that, as bash 3.2 reads 0 in the trap of a command substitution
+# whose last command was the function.
 _create_worktree_exit() {
     local status=$?
-    [ "$BASH_SUBSHELL" = "${_CS_WORKTREE_SUBSHELL:-}" ] || return 0
     rm -f "${_CS_WORKTREEINCLUDE_LIST:-}" "${_CS_IMPORT_ROOTS:-}"
     if [ "$status" != 0 ] && [ -n "${_CS_WORKTREE_MADE:-}" ]; then
         _worktree_abandon "$_CS_WORKTREE_BASE" "$_CS_WORKTREE_MADE" "$_CS_WORKTREE_BRANCH" "$_CS_WORKTREE_BRANCH_MADE" || true
