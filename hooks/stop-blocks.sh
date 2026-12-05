@@ -2885,7 +2885,7 @@ _run_round_start() {  # head
 # the check run's own wake never comes when it is killed outright. A run that
 # cannot start leaves each item a failed result saying so.
 _run_checks_start() {  # head
-    local nonce n secs cmd total=0 grace hook_dir
+    local nonce n secs cmd total=0 grace hook_dir own=""
     _run_round_close
     _run_refs_check
     rm -rf "$RUN_VERIFY/checks"
@@ -2905,7 +2905,12 @@ _run_checks_start() {  # head
     _run_stays "$QDIR/wake"
     if [ -n "$hook_dir" ] && [ -f "$hook_dir/unattended-check.sh" ] && cs_mkdir_inside "$QDIR/wake"; then
         # The refs the check run is held to, read before it starts
-        # (_run_refs_check)
+        # (_run_refs_check), all but the run's own branch, run/branch
+        [ ! -f "$RUN_DIR/branch" ] || IFS= read -r own < "$RUN_DIR/branch" || true
+        case "$own" in
+            refs/heads/?*) ;;
+            *) _run_end parked "$RUN_DIR/branch, where the run's first start recorded its branch, is missing or names no branch, so cs cannot tell which branch of the repository $SESSION_DIR belongs to is the run's own" ;;
+        esac
         cs_write_atomic "$RUN_CHECKS/refs-before" _run_refs_snapshot \
             || _run_end parked "cs could not read the refs of the repository $SESSION_DIR belongs to before the Done when checks, so it could not tell whether a check moves one"
         _run_set verify/deadline "$(( $(date +%s) + total + grace ))"
