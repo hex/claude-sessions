@@ -8367,30 +8367,44 @@ CS_IMPORT_RECORDS_DIR=".cs/local/worktree-imports"
 
 # The perl program that lists each file under the roots named in <roots>,
 # below <top>, as "<inode> <status time to the microsecond>", a tab and its
-# path from <top>, ended by a NUL ("write"); or, given such a list as
-# <files>, the path of each file there that the list does not hold as it is
-# ("changed"): new, moved in, or with another inode or status time. Writing
-# a file's content or mode changes its status time and nothing sets it back.
-# A root that is a link or no directory holds nothing. Any warning, such as
-# a directory it cannot read, is fatal.
+# path from <top>, ended by a NUL ("write"). Given such a list as <files>
+# ("classify"), it reads paths from <top> one per line on stdin
+# (_names_as_lines) and prints each after "unchanged " when it lies under a
+# root and the list holds it as it is, else after "other ": a file new,
+# moved in, or with another inode or status time is changed. Writing a
+# file's content or mode changes its status time and nothing sets it back.
+# A path ending in "/" is a nested repository git lists whole, unchanged
+# only when no changed file lies inside it. Paths compare in precomposed
+# form, since git lists names precomposed where the disk may hold them
+# decomposed; two names that differ only so compare as one, which can only
+# make a file read as changed. A root that is a link or no directory holds
+# nothing. Any warning, such as a directory it cannot read, is fatal.
 _CS_IMPORT_FILES_PERL='
 use strict; use warnings; use File::Find (); use Time::HiRes (); use Fcntl qw(S_ISDIR);
+use Encode (); use Unicode::Normalize ();
 local $SIG{__WARN__} = sub { die "cs: $_[0]" };
 my ($mode, $top, $roots, $files) = @ARGV;
-local $/ = "\0";
-open(my $in, "<", $roots) or die "cs: cannot read $roots: $!\n";
-my @roots = <$in>;
-close $in;
-chomp @roots;
-my %was;
-if ($mode eq "changed") {
-    open(my $list, "<", $files) or die "cs: cannot read $files: $!\n";
-    while (my $record = <$list>) {
-        chomp $record;
-        my ($key, $path) = split /\t/, $record, 2;
-        $was{$path} = $key;
+sub key {
+    my ($name) = @_;
+    my $text = eval { Encode::decode("UTF-8", $name, Encode::FB_CROAK | Encode::LEAVE_SRC) };
+    return defined $text ? Encode::encode("UTF-8", Unicode::Normalize::NFC($text)) : $name;
+}
+my (@roots, %was, %changed);
+{
+    local $/ = "\0";
+    open(my $in, "<", $roots) or die "cs: cannot read $roots: $!\n";
+    @roots = <$in>;
+    close $in;
+    chomp @roots;
+    if ($mode eq "classify") {
+        open(my $list, "<", $files) or die "cs: cannot read $files: $!\n";
+        while (my $record = <$list>) {
+            chomp $record;
+            my ($was_key, $path) = $record =~ /\A(\d+ \d+\.\d{6})\t(.+)\z/s or die "cs: $files holds a record cs cannot read\n";
+            $was{$path} = $was_key;
+        }
+        close $list;
     }
-    close $list;
 }
 binmode STDOUT;
 for my $root (@roots) {
@@ -8400,13 +8414,26 @@ for my $root (@roots) {
         my @st = Time::HiRes::lstat($File::Find::name) or die "cs: cannot read $File::Find::name: $!\n";
         return if S_ISDIR($st[2]);
         my $path = substr($File::Find::name, length($top) + 1);
-        my $key = sprintf("%d %.6f", $st[1], $st[10]);
+        my $now = sprintf("%d %.6f", $st[1], $st[10]);
         if ($mode eq "write") {
-            print "$key\t$path\0";
-        } elsif (!defined $was{$path} || $was{$path} ne $key) {
-            print "$path\0";
+            print "$now\t$path\0";
+        } elsif (!defined $was{$path} || $was{$path} ne $now) {
+            $changed{key($path)} = 1;
         }
     } }, $dir);
+}
+exit 0 if $mode eq "write";
+my @under = map { key($_) . "/" } @roots;
+while (my $line = <STDIN>) {
+    chomp $line;
+    (my $name = $line) =~ s/\\([\\n])/$1 eq "n" ? "\n" : "\\"/ge;
+    my $name_key = key($name);
+    my $inside = grep { index($name_key, $_) == 0 } @under;
+    my $touched = $changed{$name_key};
+    if ($inside && !$touched && $name_key =~ m{/\z}) {
+        $touched = grep { index($_, $name_key) == 0 } keys %changed;
+    }
+    print +($inside && !$touched ? "unchanged " : "other "), $line, "\n";
 }
 '
 
@@ -8848,7 +8875,7 @@ _worktree_clone_roots() {  # base_dir wt_dir roots capability
 # <roots> in <wt_dir> that lacks it, which the copy kept from the base: git
 # worktree remove cannot delete what such a directory holds, and fails
 # having deleted part of the worktree. Only directories change, so the
-# status of no file under a root does (_worktree_import_changed). Fails when
+# status of no file under a root does (_worktree_import_unchanged). Fails when
 # a root is no directory path inside <wt_dir> (_worktree_import_root_inside),
 # leaving the roots after it as they were, or when find or chmod does.
 _worktree_import_writable() {  # wt_dir roots
@@ -8893,46 +8920,16 @@ $said" >&2
     return "$status"
 }
 
-# The files under the roots <record> names that the copy did not leave as
-# they are (_CS_IMPORT_FILES_PERL), each relative to <wt_dir>, one per line
-# (_names_as_lines): edited, rewritten with an old modification time, new,
-# or moved in. Fails when a listing fails.
-_worktree_import_changed() {  # wt_dir record
-    local listed
-    listed=$(perl -e "$_CS_IMPORT_FILES_PERL" changed "$1" "$2/roots" "$2/files" | _names_as_lines) || return 1
-    [ -z "$listed" ] || printf '%s\n' "$listed"
-}
-
 # Each path given one per line on stdin (_names_as_lines), after "unchanged "
 # when it lies under one of the import roots <record> names for <wt_dir>
 # (checked, _worktree_import_record_check) and is no file the feature
-# changed since the copy (_worktree_import_changed), else after "other ". A
-# path ending in "/" is a nested repository git lists whole, and it is
-# unchanged only when no changed file lies inside it. The retire compares
-# only the others with the base: an unchanged one is the copy's, the base's
-# at the feature's creation, and goes with the worktree unread, even where
-# the base has since changed or deleted its own copy. Fails when the roots or
-# the changed files cannot be listed.
+# changed since the copy, else after "other " (_CS_IMPORT_FILES_PERL). The
+# retire compares only the others with the base: an unchanged one is the
+# copy's, the base's at the feature's creation, and goes with the worktree
+# unread, even where the base has since changed or deleted its own copy.
+# Fails when the files under the roots cannot be listed.
 _worktree_import_unchanged() {  # wt_dir record
-    local record="$2" roots changed
-    roots=$(_names_as_lines < "$record/roots") || return 1
-    changed=$(_worktree_import_changed "$1" "$record") || return 1
-    {
-        [ -z "$roots" ] || printf '%s\n' "$roots" | sed 's/^/R /'
-        [ -z "$changed" ] || printf '%s\n' "$changed" | sed 's/^/C /'
-        sed 's/^/P /'
-    } | env LC_ALL=C awk '
-        { kind = substr($0, 1, 1); name = substr($0, 3) }
-        kind == "R" { roots[++n] = name "/"; next }
-        kind == "C" { changed[name] = 1; next }
-        {
-            under = 0
-            for (i = 1; i <= n; i++) if (index(name, roots[i]) == 1) { under = 1; break }
-            touched = (name in changed)
-            if (under && !touched && name ~ /\/$/)
-                for (c in changed) if (index(c, name) == 1) { touched = 1; break }
-            print ((under && !touched) ? "unchanged " : "other ") name
-        }'
+    perl -e "$_CS_IMPORT_FILES_PERL" classify "$1" "$2/roots" "$2/files"
 }
 setup_auto_memory() {
     local session_dir="$1"
