@@ -1354,7 +1354,7 @@ test_launch_leaves_shallow_writable_in_a_shallow_base() {
 # naming it, on Linux and on macOS alike: Claude Code reads such an entry as a
 # pattern, which matches other names or, on Linux, is skipped.
 test_launch_stops_on_a_deny_entry_holding_glob_characters() {
-    local out err base common PATH="$PATH"
+    local out err base common sib PATH="$PATH"
     _deploy_rail_files
     _claude_records_its_args
     out=$(_start_run) || { echo "  $out"; return 1; }
@@ -1368,9 +1368,11 @@ test_launch_stops_on_a_deny_entry_holding_glob_characters() {
         "$(printf '%s\n' "$err" | tail -1)" "the open names the submodule's folder" || return 1
     rm -rf "$common/modules"
     git -C "$base" worktree add -q --detach "$TEST_TMPDIR/w[1]" || { echo "  fixture: no sibling worktree"; return 1; }
+    sib=$(cd -P "$(git -C "$TEST_TMPDIR/w[1]" rev-parse --absolute-git-dir)" && pwd -P)
+    case "${sib##*/}" in *']'*) ;; *) echo "  fixture: git named the worktree's folder ${sib##*/}"; return 1 ;; esac
     _stage_os Darwin
     err=$("$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on over a worktree folder holding glob characters"; return 1; }
-    assert_eq "Error: base@feat: the unattended run is running, and the run's deny list for the repository $(WT) belongs to would name $common/worktrees/w[1], a path holding [, ], * or ?, which Claude Code reads in a sandbox path as a pattern, so cs cannot keep the run's shell off every ref but cs/feat. Rename or remove it, then reopen." \
+    assert_eq "Error: base@feat: the unattended run is running, and the run's deny list for the repository $(WT) belongs to would name $sib, a path holding [, ], * or ?, which Claude Code reads in a sandbox path as a pattern, so cs cannot keep the run's shell off every ref but cs/feat. Rename or remove it, then reopen." \
         "$(printf '%s\n' "$err" | tail -1)" "the open names the worktree's folder" || return 1
     assert_eq "1" "$(wc -l < "$TEST_TMPDIR/claude-args" | tr -d ' ')" "claude started only the first time" || return 1
 }
