@@ -345,7 +345,7 @@ exit 1;
 _worktree_import_roots() {  # base_dir out
     local base="$1" list="$1/.worktreeinclude" line path said status tracked base_phys link links escaping target kept="" root other nl=$'\n'
     local notes="" open repo
-    local -a roots=()
+    local -a qualified=()
     # A list cs cannot read names no root here; _worktree_included_list
     # refuses it with git's own words.
     if [ ! -r "$list" ]; then
@@ -431,10 +431,10 @@ _worktree_import_roots() {  # base_dir out
                 "$(_printable_name "$base/$path")" "$list" "$escaping"
             return 1
         fi
-        roots+=("$path")
+        qualified+=("$path")
     done < "$list"
-    for root in ${roots[@]+"${roots[@]}"}; do
-        for other in "${roots[@]}"; do
+    for root in ${qualified[@]+"${qualified[@]}"}; do
+        for other in "${qualified[@]}"; do
             case "$root/" in "$other"/?*) continue 2 ;; esac
         done
         case "$nl$kept" in *"$nl$root$nl"*) continue ;; esac
