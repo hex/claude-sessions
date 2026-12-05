@@ -2176,14 +2176,16 @@ impl App {
         // An adopted link loses only the link; the age state is the project's.
         let was_link = is_symlink(&path);
         match session::remove_session_path(&root, name, &path, grants) {
-            Ok(_) => {
+            Ok(kept) => {
+                // Where an unattended run's files went, after what was deleted.
+                let kept: String = kept.iter().map(|line| format!(" · {line}")).collect();
                 match if was_link { Ok(None) } else { drop_age_state(name) } {
-                    Ok(None) => self.set_status(format!("Deleted: {}", name), StatusLevel::Success),
+                    Ok(None) => self.set_status(format!("Deleted: {}{}", name, kept), StatusLevel::Success),
                     Ok(Some(dir)) => self.set_status(
-                        format!("Deleted: {} · removed age state {}", name, dir.display()),
+                        format!("Deleted: {} · removed age state {}{}", name, dir.display(), kept),
                         StatusLevel::Success,
                     ),
-                    Err(e) => self.set_status(format!("Deleted: {}, but {}", name, e), StatusLevel::Error),
+                    Err(e) => self.set_status(format!("Deleted: {}{}, but {}", name, kept, e), StatusLevel::Error),
                 }
                 self.rescan_now();
             }
@@ -2201,6 +2203,7 @@ impl App {
         let mut reasons: Vec<String> = Vec::new();
         let mut aged: Vec<String> = Vec::new();
         let mut age_failures: Vec<String> = Vec::new();
+        let mut kept: Vec<String> = Vec::new();
         for name in names {
             // Resolved per name rather than from the selection: a batch mixes
             // states, and a row can take the lock between marking and confirming.
@@ -2215,7 +2218,8 @@ impl App {
             let was_link = is_symlink(&path);
             let result = session::remove_session_path(&root, name, &path, grants);
             match result {
-                Ok(_) => {
+                Ok(lines) => {
+                    kept.extend(lines);
                     deleted += 1;
                     self.flash_row(name.clone(), FlashKind::Success);
                     match if was_link { Ok(None) } else { drop_age_state(name) } {
@@ -2248,6 +2252,9 @@ impl App {
         if !aged.is_empty() {
             aged.sort();
             text.push_str(&format!(" · removed age state {}", aged.join(", ")));
+        }
+        for line in &kept {
+            text.push_str(&format!(" · {line}"));
         }
         if !age_failures.is_empty() {
             text.push_str(&format!(" — {}", age_failures.join("; ")));

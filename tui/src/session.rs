@@ -1531,15 +1531,285 @@ pub fn remove_session_path(root: &Path, name: &str, path: &Path, grants: RemoveG
             return Err(std::io::Error::other(refusal));
         }
     }
+    let mut kept = Vec::new();
     if is_link {
         fs::remove_file(path)?;
-    } else if worktree_parts(name).is_some() && path.join(".git").is_file() {
-        remove_worktree_session(root, name, path)?;
+    } else if let Some((base, _)) = worktree_parts(name).filter(|_| path.join(".git").is_file()) {
+        kept = remove_worktree_keeping_run(root, name, base, path)?;
     } else {
         fs::remove_dir_all(path)?;
     }
     discard_spawn_seeds(root, name);
-    Ok(Vec::new())
+    Ok(kept)
+}
+
+/// Remove the worktree session `name` at `path`, as `cs -rm` does: first
+/// keep in its base what an unattended run of it left ([`keep_unattended_run`]),
+/// since the run folder goes with the session, and stop with nothing removed
+/// when that fails. A copy that a refused removal left spare is dropped; one
+/// it did not is named in the error. A feature whose base is gone has nowhere
+/// to keep them, and is removed as a plain folder. Gives the lines that say
+/// what was kept.
+fn remove_worktree_keeping_run(root: &Path, name: &str, base: &str, path: &Path) -> std::io::Result<Vec<String>> {
+    let base_dir = root.join(base);
+    let mut kept = if base_dir.is_dir() {
+        keep_unattended_run(root, name, &base_dir, path).map_err(|e| {
+            std::io::Error::other(format!("could not keep the unattended run's files, so nothing was removed: {e}"))
+        })?
+    } else {
+        KeptRun::default()
+    };
+    if let Err(e) = remove_worktree_session(root, name, path) {
+        if kept.is_spare() {
+            kept.unmake();
+        }
+        let note = match &kept.folder {
+            Some(folder) => format!("; the unattended run's {} kept at {}", kept.what, folder.display()),
+            None => String::new(),
+        };
+        return Err(std::io::Error::other(format!("{e}{note}")));
+    }
+    Ok(kept.lines())
+}
+
+/// What a removal kept in the base of an unattended run's files: the folder
+/// (none when there was nothing to keep), what it holds as a phrase, each
+/// path not copied with the reason, as the listing prints a name, and where
+/// the copies came from, to tell a spare copy. Twin of the globals
+/// `_unattended_keep_run` leaves (lib/52-unattended.sh).
+#[derive(Debug, Default)]
+struct KeptRun {
+    folder: Option<PathBuf>,
+    what: String,
+    refused: Vec<String>,
+    /// The base's `unattended/` folder, when the keep made it.
+    made: Option<PathBuf>,
+    notes: Option<PathBuf>,
+    run: PathBuf,
+}
+
+impl KeptRun {
+    fn refuse(&mut self, path: &Path, why: &str) {
+        self.refused.push(format!("{} {why}", untracked::printed(&path.to_string_lossy())));
+    }
+
+    /// The lines `cs -rm` prints for it: one for each path not copied, then
+    /// the folder.
+    fn lines(&self) -> Vec<String> {
+        let mut lines: Vec<String> =
+            self.refused.iter().map(|r| format!("The unattended run's {r}, so it is not kept.")).collect();
+        if let Some(folder) = &self.folder {
+            lines.push(format!("The unattended run's {} kept at {}", self.what, folder.display()));
+        }
+        lines
+    }
+
+    /// Delete the folder, and the `unattended/` folder above it when the keep
+    /// made that and nothing else is in it. Best-effort, as
+    /// `_unattended_keep_unmake` is.
+    fn unmake(&mut self) {
+        if let Some(folder) = self.folder.take() {
+            let _ = fs::remove_dir_all(folder);
+        }
+        if let Some(made) = &self.made {
+            let _ = fs::remove_dir(made);
+        }
+    }
+
+    /// True when the worktree's notes and the run folder still hold every
+    /// file of the copy, byte for byte; false when one is missing or differs,
+    /// or the copy cannot be read. Twin of `_unattended_kept_is_spare`.
+    fn is_spare(&self) -> bool {
+        fn same(kept: &Path, from: &Path) -> bool {
+            let Ok(entries) = fs::read_dir(kept) else { return false };
+            entries.into_iter().all(|entry| {
+                let Ok(entry) = entry else { return false };
+                let Ok(kind) = entry.file_type() else { return false };
+                let from = from.join(entry.file_name());
+                if kind.is_dir() {
+                    same(&entry.path(), &from)
+                } else {
+                    matches!((fs::read(entry.path()), fs::read(&from)), (Ok(a), Ok(b)) if a == b)
+                }
+            })
+        }
+        let Some(folder) = &self.folder else { return true };
+        let Ok(entries) = fs::read_dir(folder) else { return false };
+        entries.into_iter().all(|entry| {
+            let Ok(entry) = entry else { return false };
+            if entry.file_name() == "notes" {
+                self.notes.as_ref().is_some_and(|notes| same(&entry.path(), notes))
+            } else {
+                matches!((fs::read(entry.path()), fs::read(self.run.join(entry.file_name()))), (Ok(a), Ok(b)) if a == b)
+            }
+        })
+    }
+}
+
+/// Copy what an unattended run of feature `name` left for a person into its
+/// base `base_dir` before the worktree `wt` and the run folder go: notes/
+/// from the unattended/ folder of the worktree's content files
+/// ([`cs_files_dir`]), and facts.md and brief.md from the run folder, into
+/// `<base>/.cs/local/unattended/<task>/`, or `<task>@2/`, `<task>@3/` and on
+/// when a kept run holds that name, made exclusively so no copy is written
+/// over. No link is followed or copied, nor anything that is neither a file
+/// nor a folder: each is named in `refused`. Nothing is left made when there
+/// was nothing to keep, or when a step fails, which gives the error. Twin of
+/// `_unattended_keep_run` (lib/52-unattended.sh).
+fn keep_unattended_run(root: &Path, name: &str, base_dir: &Path, wt: &Path) -> Result<KeptRun, String> {
+    let present = |p: &Path| p.symlink_metadata().is_ok();
+    let is_link = |p: &Path| p.symlink_metadata().is_ok_and(|m| m.file_type().is_symlink());
+    let shown = |p: &Path| untracked::printed(&p.to_string_lossy());
+    let task = worktree_parts(name).map_or(name, |(_, task)| task);
+    let run = root.join(".unattended").join(name);
+    let meta = wt.join(".cs");
+    let files = cs_files_dir(&meta);
+    if files == meta.join("private") && !files.is_dir() {
+        if !present(&run) {
+            return Ok(KeptRun::default());
+        }
+        return Err(format!("{} is not a folder, so cs cannot read the run's notes", shown(&files)));
+    }
+    let from = files.join("unattended");
+    let notes = from.join("notes");
+    if !present(&notes) && !present(&run) {
+        return Ok(KeptRun::default());
+    }
+    let mut keep = KeptRun { notes: Some(notes.clone()), run: run.clone(), ..KeptRun::default() };
+    if let Some(link) = [&meta, &files, &from, &notes].into_iter().find(|p| is_link(p)) {
+        keep.refuse(link, "is a link");
+        keep.notes = None;
+    }
+    // Each level is made on its own inside the base's .cs, and none may be a
+    // link, which could lead out of the session.
+    let dir = base_dir.join(".cs/local/unattended");
+    for level in [base_dir.join(".cs"), base_dir.join(".cs/local"), dir.clone()] {
+        if is_link(&level) {
+            return Err(format!("{} is a link", shown(&level)));
+        }
+        if present(&level) {
+            if !level.is_dir() {
+                return Err(format!("{} is not a folder", shown(&level)));
+            }
+            continue;
+        }
+        if level == base_dir.join(".cs") {
+            return Err(format!("{} is not there", shown(&level)));
+        }
+        fs::create_dir(&level).map_err(|e| format!("could not make {}: {e}", shown(&level)))?;
+        if level == dir {
+            keep.made = Some(dir.clone());
+        }
+    }
+    let mut folder = dir.join(task);
+    let mut n = 1;
+    loop {
+        match fs::create_dir(&folder) {
+            Ok(()) => break,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                n += 1;
+                folder = dir.join(format!("{task}@{n}"));
+            }
+            Err(e) => {
+                let error = format!("could not make {}: {e}", shown(&folder));
+                keep.unmake();
+                return Err(error);
+            }
+        }
+    }
+    keep.folder = Some(folder.clone());
+    match keep_unattended_files(&mut keep, &folder, &notes, &run) {
+        Ok(kept) if kept.is_empty() => {
+            keep.unmake();
+            Ok(keep)
+        }
+        Ok(kept) => {
+            keep.what = match kept.as_slice() {
+                [one] => format!("{one} is"),
+                [one, two] => format!("{one} and {two} are"),
+                [one, two, three] => format!("{one}, {two} and {three} are"),
+                _ => unreachable!("at most notes/, facts.md and brief.md are kept"),
+            };
+            Ok(keep)
+        }
+        Err(e) => {
+            keep.unmake();
+            Err(e)
+        }
+    }
+}
+
+/// Copy the run's notes/, facts.md and brief.md into `folder`, refusing
+/// links and anything that is neither a file nor a folder; gives the names of
+/// what it copied, in that order.
+fn keep_unattended_files(keep: &mut KeptRun, folder: &Path, notes: &Path, run: &Path) -> Result<Vec<&'static str>, String> {
+    let mut kept = Vec::new();
+    let file_kind = |p: &Path| p.symlink_metadata().map(|m| m.file_type());
+    if keep.notes.is_some() {
+        match file_kind(notes) {
+            Ok(kind) if kind.is_dir() => {
+                copy_unattended_tree(keep, notes, &folder.join("notes"))?;
+                kept.push("notes/");
+            }
+            Ok(_) => keep.refuse(notes, "is not a folder"),
+            Err(_) => {}
+        }
+    }
+    match file_kind(run) {
+        Ok(kind) if kind.is_symlink() => keep.refuse(run, "is a link"),
+        Ok(kind) if kind.is_dir() => {
+            for file in ["facts.md", "brief.md"] {
+                let from = run.join(file);
+                match file_kind(&from) {
+                    Ok(kind) if kind.is_symlink() => keep.refuse(&from, "is a link"),
+                    Ok(kind) if kind.is_file() => {
+                        copy_kept_file(&from, &folder.join(file))?;
+                        kept.push(file);
+                    }
+                    Ok(_) => keep.refuse(&from, "is neither a file nor a folder"),
+                    Err(_) => {}
+                }
+            }
+        }
+        _ => {}
+    }
+    Ok(kept)
+}
+
+/// Copy the folder `from` to `to`, which it makes, entry by entry in name
+/// order: a folder is made and copied in turn, a file copied, and a link or
+/// anything else named in `refused` and left out.
+fn copy_unattended_tree(keep: &mut KeptRun, from: &Path, to: &Path) -> Result<(), String> {
+    let shown = |p: &Path| untracked::printed(&p.to_string_lossy());
+    fs::create_dir(to).map_err(|e| format!("could not make {}: {e}", shown(to)))?;
+    let mut entries: Vec<PathBuf> = fs::read_dir(from)
+        .and_then(|listing| listing.map(|entry| entry.map(|e| e.path())).collect())
+        .map_err(|e| format!("could not list {}: {e}", shown(from)))?;
+    entries.sort();
+    for entry in entries {
+        let target = to.join(entry.file_name().expect("a listed entry has a name"));
+        let kind = entry.symlink_metadata().map_err(|e| format!("could not read {}: {e}", shown(&entry)))?.file_type();
+        if kind.is_symlink() {
+            keep.refuse(&entry, "is a link");
+        } else if kind.is_dir() {
+            copy_unattended_tree(keep, &entry, &target)?;
+        } else if kind.is_file() {
+            copy_kept_file(&entry, &target)?;
+        } else {
+            keep.refuse(&entry, "is neither a file nor a folder");
+        }
+    }
+    Ok(())
+}
+
+/// Copy the file `from` to `to` with its mode and modification time, as
+/// `cp -p` does.
+fn copy_kept_file(from: &Path, to: &Path) -> Result<(), String> {
+    let shown = |p: &Path| untracked::printed(&p.to_string_lossy());
+    let failed = |e: std::io::Error| format!("could not copy {} to {}: {e}", shown(from), shown(to));
+    fs::copy(from, to).map_err(failed)?;
+    let modified = fs::metadata(from).and_then(|m| m.modified()).map_err(failed)?;
+    fs::File::options().write(true).open(to).and_then(|f| f.set_modified(modified)).map_err(failed)
 }
 
 /// What `cs -spawn` stages under `$SESSIONS_ROOT/.spawn/` for a session name,
