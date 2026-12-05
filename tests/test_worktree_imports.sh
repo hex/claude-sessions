@@ -199,8 +199,63 @@ test_import_root_copy_checks_the_room_it_leaves() {
     assert_eq "$(cksum < "$base_dir/import/data/big.bin")" "$(cksum < "$wt/import/data/big.bin")" "the copy holds the base's bytes" || return 1
 }
 
+# Commits on cs/task1 of <base>, made in a worktree of its own that is gone
+# afterwards: <commands> run in it (as $tmp).
+_branch_with() {  # base_dir commands
+    local tmp="$TEST_TMPDIR/branch-${1##*/}"
+    git -C "$1" worktree add -q -b cs/task1 "$tmp" || return 1
+    (cd "$tmp" && eval "$2") || return 1
+    git -C "$1" worktree remove --force "$tmp"
+}
+
+# A create that fails after git worktree add removes the worktree, and the
+# branch only when it made it: a root whose copy fails (cp's words shown), a
+# reused branch whose .gitignore does not ignore the root, and one that
+# holds a link on the root's path.
+test_import_root_failure_after_the_add_removes_the_feature() {
+    local case base_dir wt output status expected tip=""
+    for case in copy-fails copy-fails-on-a-reused-branch not-ignored-there link-there; do
+        base_dir="$CS_SESSIONS_ROOT/fail-$case" wt="$CS_SESSIONS_ROOT/fail-$case@task1"
+        _import_base "fail-$case" ".env" "import/"
+        case "$case" in
+            copy-fails|copy-fails-on-a-reused-branch)
+                chmod 000 "$base_dir/import/data/b.txt"
+                if cat "$base_dir/import/data/b.txt" > /dev/null 2>&1; then
+                    chmod 640 "$base_dir/import/data/b.txt"
+                    echo "    SKIP (this process can read a file of mode 000)"
+                    return 77
+                fi
+                [ "$case" = copy-fails ] || git -C "$base_dir" branch -q cs/task1
+                expected="Error: Could not copy import/ from $base_dir into the feature, so no feature was created:" ;;
+            not-ignored-there)
+                _branch_with "$base_dir" 'printf ".cs/\n.env\n" > .gitignore && git commit -q -am "stop ignoring import"' || return 1
+                expected="Error: git ignores import/ in the base but not in the feature's checkout, whose .gitignore differs, so git add -A in the feature would commit its copy; no feature was created. Ignore it on the feature's branch, or remove the line, then create the feature again." ;;
+            link-there)
+                mkdir -p "$TEST_TMPDIR/outside-$case"
+                _branch_with "$base_dir" "ln -s \"$TEST_TMPDIR/outside-$case\" import && git add -f import && git commit -q -m link" || return 1
+                expected="Error: The feature's checkout has a link on the path of import/, which .worktreeinclude names, and a copy through it would land outside the feature, so no feature was created." ;;
+        esac
+        tip=$(git -C "$base_dir" rev-parse -q --verify refs/heads/cs/task1) || tip=""
+        status=0
+        output=$("$CS_BIN" "fail-$case@task1" < /dev/null 2>&1) || status=$?
+        chmod 640 "$base_dir/import/data/b.txt"
+        assert_eq "1" "$status" "$case: the create fails: $output" || return 1
+        assert_eq "$expected" "$(printf '%s\n' "$output" | grep -F 'Error:')" "$case: the error" || return 1
+        case "$case" in copy-fails*) assert_output_contains "$output" "Permission denied" "$case: with cp's own words" || return 1 ;; esac
+        assert_not_exists "$wt" "$case: the worktree is removed" || return 1
+        assert_eq "" "$(git -C "$base_dir" worktree list --porcelain | grep -F "$wt" || true)" "$case: and git has forgotten it" || return 1
+        if [ -z "$tip" ]; then
+            assert_eq "" "$(git -C "$base_dir" branch --list cs/task1)" "$case: the branch this create made is deleted" || return 1
+        else
+            assert_eq "$tip" "$(git -C "$base_dir" rev-parse refs/heads/cs/task1)" "$case: a branch that was there stays at its tip" || return 1
+        fi
+        case "$case" in link-there) assert_eq "" "$(ls -A "$TEST_TMPDIR/outside-$case")" "$case: nothing is written through the link" || return 1 ;; esac
+    done
+}
+
 run_test test_import_root_arrives_whole_and_private
 run_test test_import_root_refusals_come_before_the_worktree_exists
 run_test test_import_root_copy_checks_the_room_it_leaves
+run_test test_import_root_failure_after_the_add_removes_the_feature
 
 report_results
