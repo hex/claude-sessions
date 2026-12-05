@@ -50,7 +50,9 @@ _handoff_is_local() {  # handoff_file, session_dir
 # line's caps answer; an unwritable config dir prints the notice every launch
 # rather than aborting the launch, which is the harmless half of the trade.
 _rotate_force_notice_file() {
-    echo "$(_cs_config_dir)/rotate-force-notice"
+    local dir
+    dir=$(_cs_config_dir) || return 1
+    echo "$dir/rotate-force-notice"
 }
 
 # Mirrors forceThreshold() in mods/cs/hooks/register.tsx: unset is the
@@ -81,10 +83,13 @@ _rotate_force_notice() {
     case "${CLAUDE_CODE_ENABLE_FUNCTION_HOOKS:-}" in ''|0) return 0 ;; esac
     pct="$(_rotate_force_threshold)"
     [ -n "$pct" ] || return 0
-    f="$(_rotate_force_notice_file)"
-    [ -f "$f" ] && return 0
+    # No folder for cs's records leaves f empty: the notice prints at every
+    # launch, as it does when the folder cannot be written.
+    if ! f=$(_rotate_force_notice_file); then f=""; fi
+    [ -z "$f" ] || [ ! -f "$f" ] || return 0
     printf '%s\n' "cs now rotates a conversation on its own once it ends a turn past ${pct}% context: it writes a handoff, then counts down 20 seconds to the /clear (press Ctrl+X 1 to go now, type anything to stop it)."
     printf '%s\n' "To turn that off, export CS_ROTATE_FORCE_CTX=off; to move it, set a percentage. Said once per machine."
+    [ -n "$f" ] || return 0
     mkdir -p "$(dirname "$f")" 2>/dev/null && { printf '%s\n' "notified" > "$f"; } 2>/dev/null || true
 }
 

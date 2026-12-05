@@ -103,6 +103,14 @@ show_banner() {
     echo ""
 }
 
+# Everything below goes under HOME, and so do cs's records unless
+# XDG_CONFIG_HOME is an absolute path, so _cs_config_dir names a folder for
+# every record this installer keeps. With no HOME there is nowhere to install.
+if [ -z "${HOME:-}" ]; then
+    echo "install.sh: HOME is not set; cs installs under your home folder, so set HOME and run it again." >&2
+    exit 1
+fi
+
 # Configuration
 INSTALL_DIR="${HOME}/.local/bin"
 HOOKS_PARENT_DIR="${HOME}/.claude/hooks"
@@ -340,7 +348,10 @@ CS_TIPS_FILE="~/.claude/skills/cs/tips.json"
 # ~/.config/cs when XDG_CONFIG_HOME is unset, empty or relative. The XDG spec
 # calls a relative value invalid; read as given, it would name a folder under
 # wherever cs or the installer runs, and a record written there would be
-# missed from anywhere else. KEEP IN SYNC with _cs_config_dir_resolve in
+# missed from anywhere else. With HOME unset or empty too there is no folder:
+# it prints nothing and returns 1, and each caller records nothing (a path
+# built from the empty capture would land under /). KEEP IN SYNC with
+# _cs_config_dir_resolve in
 # lib/03-config.sh (the hooks and the status line read these files without
 # this fragment), machineConfigPath in mods/cs-filter-chat/hooks/session.ts,
 # readFilterChat in mods/cs/hooks/register.tsx and config_dir in
@@ -348,14 +359,24 @@ CS_TIPS_FILE="~/.claude/skills/cs/tips.json"
 _cs_config_dir() {
     case "${XDG_CONFIG_HOME:-}" in
         /*) printf '%s\n' "$XDG_CONFIG_HOME/cs" ;;
-        *) printf '%s\n' "$HOME/.config/cs" ;;
+        *)
+            [ -n "${HOME:-}" ] || return 1
+            printf '%s\n' "$HOME/.config/cs"
+            ;;
     esac
 }
+
+# Why a record went unkept when _cs_config_dir names no folder, for the
+# messages that say so.
+# shellcheck disable=SC2034  # read by lib/70-statusline.sh and lib/60-doctor.sh
+CS_NO_CONFIG_DIR="HOME is not set and XDG_CONFIG_HOME is not an absolute path"
 
 # Whether cs named its tips file, as install.sh records it: "named", or
 # "declined" once the person took the pointer out, so cs -update leaves it out.
 _cs_tips_record_file() {
-    echo "$(_cs_config_dir)/tips-file"
+    local dir
+    dir=$(_cs_config_dir) || return 1
+    echo "$dir/tips-file"
 }
 
 # Every file install.sh deploys from the repo, one repo path per line: the
@@ -491,7 +512,9 @@ _cs_keybindings_file() {
 # keys were Option+1 / Option+2, so a machine that said yes then gets the
 # chords on its next install.
 _cs_rotate_wrap_keys_answer_file() {
-    printf '%s\n' "$(_cs_config_dir)/option-keys"
+    local dir
+    dir=$(_cs_config_dir) || return 1
+    printf '%s\n' "$dir/option-keys"
 }
 
 # The startup file an interactive shell of the user's reads, where the line
@@ -552,13 +575,17 @@ _cs_shell_loads_shell_init() {  # zsh|bash
 # Where the installer records a no to its offer of the cs -shell-init line;
 # cs -uninstall removes it.
 _cs_shell_init_declined_file() {
-    printf '%s\n' "$(_cs_config_dir)/shell-init-declined"
+    local dir
+    dir=$(_cs_config_dir) || return 1
+    printf '%s\n' "$dir/shell-init-declined"
 }
 
 # Where the installer records a no to its offer of ripgrep; cs -uninstall
 # removes it.
 _cs_ripgrep_declined_file() {
-    printf '%s\n' "$(_cs_config_dir)/ripgrep-declined"
+    local dir
+    dir=$(_cs_config_dir) || return 1
+    printf '%s\n' "$dir/ripgrep-declined"
 }
 
 # ripgrep's own page on installing it, for a machine with no package manager
@@ -1706,7 +1733,7 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "0f79e3f35506a1416d967cef75cd2404f2e8e4510ce73b302221a3f18d2c1e78  bin/cs"
+    "bc0a8f1d5f412477e2ebb6bfadf3a41677bc7ce4254d80d73324b51d8793fc7a  bin/cs"
     "abdcf31484d4df77032a4d897139d5aaf3ddfb432d6972806a6cf0f1d6a414ca  bin/cs-secrets"
     "1dbc7234a13a2806b2a627c1725083046beaebba5b56226a675651a20bb079d1  bin/cs-statusline"
     "324691a50519294a125520ee96e279bb02a08b1a4c2e4804cf9347c617521044  bin/cs-subagent-statusline"
@@ -3412,7 +3439,12 @@ if ! _cs_rg_on_path > /dev/null; then
                 trap - INT
                 hash -r
                 _ripgrep_dir="${_CS_RG_PATH%/*}"
-                if [ -n "$_ripgrep_interrupted" ]; then
+                # A manager that carried on past the Ctrl-C may have
+                # installed rg all the same: then it is installed.
+                if [ -n "$_ripgrep_interrupted" ] && _ripgrep_found=$(_cs_rg_on_path); then
+                    echo ""
+                    info "Installed ripgrep: rg is at $_ripgrep_found"
+                elif [ -n "$_ripgrep_interrupted" ]; then
                     echo ""
                     warn "$_ripgrep_command was interrupted. cs works without ripgrep; session history stays off."
                     warn_more "To install it later, run: $_ripgrep_command"

@@ -29,7 +29,9 @@ _strip_subagent_statusline_registration() {
 # The installer remembers a declined status-line prompt here so `cs -update`
 # stops asking; enable clears it, disable sets it (KEEP IN SYNC with install.sh).
 _statusline_declined_marker() {
-    echo "$(_cs_config_dir)/statusline-declined"
+    local dir
+    dir=$(_cs_config_dir) || return 1
+    echo "$dir/statusline-declined"
 }
 
 # The rounded capsule caps are the bar's one private-use glyph, so nothing
@@ -37,15 +39,16 @@ _statusline_declined_marker() {
 # here, per machine; bin/cs-statusline reads it before every render (KEEP THE
 # PATH IN SYNC with _caps_file there and with install.sh).
 _statusline_caps_file() {
-    echo "$(_cs_config_dir)/statusline-caps"
+    local dir
+    dir=$(_cs_config_dir) || return 1
+    echo "$dir/statusline-caps"
 }
 
-# Record the answer; guarded like the declined marker so an unwritable config
-# dir reports instead of aborting under errexit. Prints nothing itself.
-_statusline_caps_write() {  # on|off -> 0 written, 1 not
-    local f
-    f="$(_statusline_caps_file)"
-    mkdir -p "$(dirname "$f")" 2>/dev/null && { printf '%s\n' "$1" > "$f"; } 2>/dev/null
+# Record the answer in the caps file; guarded like the declined marker so an
+# unwritable config dir reports instead of aborting under errexit. Prints
+# nothing itself.
+_statusline_caps_write() {  # on|off, caps file -> 0 written, 1 not
+    mkdir -p "$(dirname "$2")" 2>/dev/null && { printf '%s\n' "$1" > "$2"; } 2>/dev/null
 }
 
 # Show the caps and ask whether they render. Only for an attached terminal:
@@ -71,8 +74,10 @@ _statusline_caps_ask() {
 run_statusline_cmd() {
     local action="${1:-}"
     local settings="${CS_CLAUDE_DIR:-$HOME/.claude}/settings.json"
-    local declined
-    declined="$(_statusline_declined_marker)"
+    local declined=""
+    # With no folder for cs's records it stays empty: enable clears nothing
+    # and disable records nothing, and says so.
+    if ! declined=$(_statusline_declined_marker); then declined=""; fi
     local bin="$HOME/.local/bin/cs-statusline"
     local subbin="$HOME/.local/bin/cs-subagent-statusline"
     command -v jq >/dev/null 2>&1 || error "jq is required for cs -statusline"
@@ -89,7 +94,7 @@ run_statusline_cmd() {
                 '.statusLine = {type: "command", command: $cmd, refreshInterval: 60}
                  | .subagentStatusLine = {type: "command", command: $subcmd}' \
                 2>/dev/null; then
-                rm -f "$declined"
+                [ -z "$declined" ] || rm -f "$declined"
                 info "Registered cs-statusline as the Claude Code status line"
                 info "Registered cs-subagent-statusline for the agent panel rows"
                 info "Claude Code reads both at startup: restart it to see them."
@@ -122,7 +127,10 @@ run_statusline_cmd() {
             # errexit, so an unwritable config dir would abort after the
             # registration was already stripped, leaving the command half done
             # and exiting non-zero.
-            if mkdir -p "$(dirname "$declined")" 2>/dev/null \
+            if [ -z "$declined" ]; then
+                warn "Status line disabled, but the choice could not be recorded: $CS_NO_CONFIG_DIR"
+                warn "  cs -update will ask again next release."
+            elif mkdir -p "$(dirname "$declined")" 2>/dev/null \
                 && touch "$declined" 2>/dev/null; then
                 info "cs -update won't offer the status line again; cs -statusline enable re-registers it."
             else
@@ -142,11 +150,13 @@ run_statusline_cmd() {
                     ;;
                 *) error "Usage: cs -statusline caps on|off|ask" ;;
             esac
-            if _statusline_caps_write "$answer"; then
-                info "Capsule caps: $answer (recorded in $(_statusline_caps_file))"
+            local caps_file
+            caps_file=$(_statusline_caps_file) || error "Could not record the answer: $CS_NO_CONFIG_DIR"
+            if _statusline_caps_write "$answer" "$caps_file"; then
+                info "Capsule caps: $answer (recorded in $caps_file)"
                 info "Claude Code repaints the bar on its next refresh."
             else
-                error "Could not record the answer in $(_statusline_caps_file)"
+                error "Could not record the answer in $caps_file"
             fi
             ;;
         *)

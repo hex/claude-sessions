@@ -702,7 +702,10 @@ _doctor_statusline_caps_row() {
     # The rounded caps are drawn only once this machine has answered
     # the font question; until then the bar shows square ends.
     local caps_file caps=""
-    caps_file="$(_statusline_caps_file)"
+    if ! caps_file=$(_statusline_caps_file); then
+        _doctor_warn "Statusline caps: square, and no answer can be recorded: $CS_NO_CONFIG_DIR"
+        return 0
+    fi
     [ -f "$caps_file" ] && [ -r "$caps_file" ] && { IFS= read -r caps < "$caps_file"; } 2>/dev/null
     case "$caps" in
         on)  _doctor_ok "Statusline caps: rounded (this machine's font has the Powerline caps)" ;;
@@ -775,7 +778,8 @@ _doctor_check_statusline() {
 _doctor_check_rotate_wrap_keys() {
     local file answer_file answer status state key action prefix retired bound=0 misplaced=0 total=0 commands_bound=0
     file="$(_cs_keybindings_file)"
-    answer_file="$(_cs_rotate_wrap_keys_answer_file)"
+    # No folder for cs's records means no recorded answer: answer reads empty.
+    if ! answer_file=$(_cs_rotate_wrap_keys_answer_file); then answer_file=""; fi
     if ! command -v jq >/dev/null 2>&1; then
         _doctor_warn "Rotate/wrap keys: jq not installed; $file could not be read"
         return

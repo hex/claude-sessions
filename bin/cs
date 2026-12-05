@@ -251,7 +251,10 @@ CS_TIPS_FILE="~/.claude/skills/cs/tips.json"
 # ~/.config/cs when XDG_CONFIG_HOME is unset, empty or relative. The XDG spec
 # calls a relative value invalid; read as given, it would name a folder under
 # wherever cs or the installer runs, and a record written there would be
-# missed from anywhere else. KEEP IN SYNC with _cs_config_dir_resolve in
+# missed from anywhere else. With HOME unset or empty too there is no folder:
+# it prints nothing and returns 1, and each caller records nothing (a path
+# built from the empty capture would land under /). KEEP IN SYNC with
+# _cs_config_dir_resolve in
 # lib/03-config.sh (the hooks and the status line read these files without
 # this fragment), machineConfigPath in mods/cs-filter-chat/hooks/session.ts,
 # readFilterChat in mods/cs/hooks/register.tsx and config_dir in
@@ -259,14 +262,24 @@ CS_TIPS_FILE="~/.claude/skills/cs/tips.json"
 _cs_config_dir() {
     case "${XDG_CONFIG_HOME:-}" in
         /*) printf '%s\n' "$XDG_CONFIG_HOME/cs" ;;
-        *) printf '%s\n' "$HOME/.config/cs" ;;
+        *)
+            [ -n "${HOME:-}" ] || return 1
+            printf '%s\n' "$HOME/.config/cs"
+            ;;
     esac
 }
+
+# Why a record went unkept when _cs_config_dir names no folder, for the
+# messages that say so.
+# shellcheck disable=SC2034  # read by lib/70-statusline.sh and lib/60-doctor.sh
+CS_NO_CONFIG_DIR="HOME is not set and XDG_CONFIG_HOME is not an absolute path"
 
 # Whether cs named its tips file, as install.sh records it: "named", or
 # "declined" once the person took the pointer out, so cs -update leaves it out.
 _cs_tips_record_file() {
-    echo "$(_cs_config_dir)/tips-file"
+    local dir
+    dir=$(_cs_config_dir) || return 1
+    echo "$dir/tips-file"
 }
 
 # Every file install.sh deploys from the repo, one repo path per line: the
@@ -402,7 +415,9 @@ _cs_keybindings_file() {
 # keys were Option+1 / Option+2, so a machine that said yes then gets the
 # chords on its next install.
 _cs_rotate_wrap_keys_answer_file() {
-    printf '%s\n' "$(_cs_config_dir)/option-keys"
+    local dir
+    dir=$(_cs_config_dir) || return 1
+    printf '%s\n' "$dir/option-keys"
 }
 
 # The startup file an interactive shell of the user's reads, where the line
@@ -463,13 +478,17 @@ _cs_shell_loads_shell_init() {  # zsh|bash
 # Where the installer records a no to its offer of the cs -shell-init line;
 # cs -uninstall removes it.
 _cs_shell_init_declined_file() {
-    printf '%s\n' "$(_cs_config_dir)/shell-init-declined"
+    local dir
+    dir=$(_cs_config_dir) || return 1
+    printf '%s\n' "$dir/shell-init-declined"
 }
 
 # Where the installer records a no to its offer of ripgrep; cs -uninstall
 # removes it.
 _cs_ripgrep_declined_file() {
-    printf '%s\n' "$(_cs_config_dir)/ripgrep-declined"
+    local dir
+    dir=$(_cs_config_dir) || return 1
+    printf '%s\n' "$dir/ripgrep-declined"
 }
 
 # ripgrep's own page on installing it, for a machine with no package manager
@@ -16125,7 +16144,10 @@ _doctor_statusline_caps_row() {
     # The rounded caps are drawn only once this machine has answered
     # the font question; until then the bar shows square ends.
     local caps_file caps=""
-    caps_file="$(_statusline_caps_file)"
+    if ! caps_file=$(_statusline_caps_file); then
+        _doctor_warn "Statusline caps: square, and no answer can be recorded: $CS_NO_CONFIG_DIR"
+        return 0
+    fi
     [ -f "$caps_file" ] && [ -r "$caps_file" ] && { IFS= read -r caps < "$caps_file"; } 2>/dev/null
     case "$caps" in
         on)  _doctor_ok "Statusline caps: rounded (this machine's font has the Powerline caps)" ;;
@@ -16198,7 +16220,8 @@ _doctor_check_statusline() {
 _doctor_check_rotate_wrap_keys() {
     local file answer_file answer status state key action prefix retired bound=0 misplaced=0 total=0 commands_bound=0
     file="$(_cs_keybindings_file)"
-    answer_file="$(_cs_rotate_wrap_keys_answer_file)"
+    # No folder for cs's records means no recorded answer: answer reads empty.
+    if ! answer_file=$(_cs_rotate_wrap_keys_answer_file); then answer_file=""; fi
     if ! command -v jq >/dev/null 2>&1; then
         _doctor_warn "Rotate/wrap keys: jq not installed; $file could not be read"
         return
@@ -19021,7 +19044,9 @@ _strip_subagent_statusline_registration() {
 # The installer remembers a declined status-line prompt here so `cs -update`
 # stops asking; enable clears it, disable sets it (KEEP IN SYNC with install.sh).
 _statusline_declined_marker() {
-    echo "$(_cs_config_dir)/statusline-declined"
+    local dir
+    dir=$(_cs_config_dir) || return 1
+    echo "$dir/statusline-declined"
 }
 
 # The rounded capsule caps are the bar's one private-use glyph, so nothing
@@ -19029,15 +19054,16 @@ _statusline_declined_marker() {
 # here, per machine; bin/cs-statusline reads it before every render (KEEP THE
 # PATH IN SYNC with _caps_file there and with install.sh).
 _statusline_caps_file() {
-    echo "$(_cs_config_dir)/statusline-caps"
+    local dir
+    dir=$(_cs_config_dir) || return 1
+    echo "$dir/statusline-caps"
 }
 
-# Record the answer; guarded like the declined marker so an unwritable config
-# dir reports instead of aborting under errexit. Prints nothing itself.
-_statusline_caps_write() {  # on|off -> 0 written, 1 not
-    local f
-    f="$(_statusline_caps_file)"
-    mkdir -p "$(dirname "$f")" 2>/dev/null && { printf '%s\n' "$1" > "$f"; } 2>/dev/null
+# Record the answer in the caps file; guarded like the declined marker so an
+# unwritable config dir reports instead of aborting under errexit. Prints
+# nothing itself.
+_statusline_caps_write() {  # on|off, caps file -> 0 written, 1 not
+    mkdir -p "$(dirname "$2")" 2>/dev/null && { printf '%s\n' "$1" > "$2"; } 2>/dev/null
 }
 
 # Show the caps and ask whether they render. Only for an attached terminal:
@@ -19063,8 +19089,10 @@ _statusline_caps_ask() {
 run_statusline_cmd() {
     local action="${1:-}"
     local settings="${CS_CLAUDE_DIR:-$HOME/.claude}/settings.json"
-    local declined
-    declined="$(_statusline_declined_marker)"
+    local declined=""
+    # With no folder for cs's records it stays empty: enable clears nothing
+    # and disable records nothing, and says so.
+    if ! declined=$(_statusline_declined_marker); then declined=""; fi
     local bin="$HOME/.local/bin/cs-statusline"
     local subbin="$HOME/.local/bin/cs-subagent-statusline"
     command -v jq >/dev/null 2>&1 || error "jq is required for cs -statusline"
@@ -19081,7 +19109,7 @@ run_statusline_cmd() {
                 '.statusLine = {type: "command", command: $cmd, refreshInterval: 60}
                  | .subagentStatusLine = {type: "command", command: $subcmd}' \
                 2>/dev/null; then
-                rm -f "$declined"
+                [ -z "$declined" ] || rm -f "$declined"
                 info "Registered cs-statusline as the Claude Code status line"
                 info "Registered cs-subagent-statusline for the agent panel rows"
                 info "Claude Code reads both at startup: restart it to see them."
@@ -19114,7 +19142,10 @@ run_statusline_cmd() {
             # errexit, so an unwritable config dir would abort after the
             # registration was already stripped, leaving the command half done
             # and exiting non-zero.
-            if mkdir -p "$(dirname "$declined")" 2>/dev/null \
+            if [ -z "$declined" ]; then
+                warn "Status line disabled, but the choice could not be recorded: $CS_NO_CONFIG_DIR"
+                warn "  cs -update will ask again next release."
+            elif mkdir -p "$(dirname "$declined")" 2>/dev/null \
                 && touch "$declined" 2>/dev/null; then
                 info "cs -update won't offer the status line again; cs -statusline enable re-registers it."
             else
@@ -19134,11 +19165,13 @@ run_statusline_cmd() {
                     ;;
                 *) error "Usage: cs -statusline caps on|off|ask" ;;
             esac
-            if _statusline_caps_write "$answer"; then
-                info "Capsule caps: $answer (recorded in $(_statusline_caps_file))"
+            local caps_file
+            caps_file=$(_statusline_caps_file) || error "Could not record the answer: $CS_NO_CONFIG_DIR"
+            if _statusline_caps_write "$answer" "$caps_file"; then
+                info "Capsule caps: $answer (recorded in $caps_file)"
                 info "Claude Code repaints the bar on its next refresh."
             else
-                error "Could not record the answer in $(_statusline_caps_file)"
+                error "Could not record the answer in $caps_file"
             fi
             ;;
         *)
@@ -19395,7 +19428,9 @@ _handoff_is_local() {  # handoff_file, session_dir
 # line's caps answer; an unwritable config dir prints the notice every launch
 # rather than aborting the launch, which is the harmless half of the trade.
 _rotate_force_notice_file() {
-    echo "$(_cs_config_dir)/rotate-force-notice"
+    local dir
+    dir=$(_cs_config_dir) || return 1
+    echo "$dir/rotate-force-notice"
 }
 
 # Mirrors forceThreshold() in mods/cs/hooks/register.tsx: unset is the
@@ -19426,10 +19461,13 @@ _rotate_force_notice() {
     case "${CLAUDE_CODE_ENABLE_FUNCTION_HOOKS:-}" in ''|0) return 0 ;; esac
     pct="$(_rotate_force_threshold)"
     [ -n "$pct" ] || return 0
-    f="$(_rotate_force_notice_file)"
-    [ -f "$f" ] && return 0
+    # No folder for cs's records leaves f empty: the notice prints at every
+    # launch, as it does when the folder cannot be written.
+    if ! f=$(_rotate_force_notice_file); then f=""; fi
+    [ -z "$f" ] || [ ! -f "$f" ] || return 0
     printf '%s\n' "cs now rotates a conversation on its own once it ends a turn past ${pct}% context: it writes a handoff, then counts down 20 seconds to the /clear (press Ctrl+X 1 to go now, type anything to stop it)."
     printf '%s\n' "To turn that off, export CS_ROTATE_FORCE_CTX=off; to move it, set a percentage. Said once per machine."
+    [ -n "$f" ] || return 0
     mkdir -p "$(dirname "$f")" 2>/dev/null && { printf '%s\n' "notified" > "$f"; } 2>/dev/null || true
 }
 
@@ -21695,9 +21733,9 @@ adopt_worktrees() {  # [--dry-run]
 # dotfiles manager's copy does not keep cs's keys. The recorded answer goes
 # too, so a later install asks again.
 _uninstall_rotate_wrap_keys() {
-    local file ours held stripped
+    local file ours held stripped answer_file
     file="$(_cs_keybindings_file)"
-    rm -f "$(_cs_rotate_wrap_keys_answer_file)"
+    if answer_file=$(_cs_rotate_wrap_keys_answer_file); then rm -f "$answer_file"; fi
     [ -e "$file" ] || return 0
     if ! command -v jq >/dev/null 2>&1; then
         warn "jq not found - cannot remove cs's rotate/wrap bindings from $file"
@@ -21891,7 +21929,12 @@ run_uninstall() {
         info "Removed cs-subagent-statusline registration from settings.json"
     fi
 
-    rm -f "$(_statusline_declined_marker)" "$(_cs_tips_record_file)" "$(_cs_shell_init_declined_file)" "$(_cs_ripgrep_declined_file)"
+    # Each record path fails with no folder for cs's records, and then there
+    # is no record to remove.
+    local record_path record
+    for record_path in _statusline_declined_marker _cs_tips_record_file _cs_shell_init_declined_file _cs_ripgrep_declined_file; do
+        if record=$("$record_path"); then rm -f "$record"; fi
+    done
 
     # The .exe name is only ever a leftover from an install that predates
     # dropping Windows; remove it too so an upgrade leaves nothing behind.

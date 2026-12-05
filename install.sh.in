@@ -102,6 +102,14 @@ show_banner() {
     echo ""
 }
 
+# Everything below goes under HOME, and so do cs's records unless
+# XDG_CONFIG_HOME is an absolute path, so _cs_config_dir names a folder for
+# every record this installer keeps. With no HOME there is nowhere to install.
+if [ -z "${HOME:-}" ]; then
+    echo "install.sh: HOME is not set; cs installs under your home folder, so set HOME and run it again." >&2
+    exit 1
+fi
+
 # Configuration
 INSTALL_DIR="${HOME}/.local/bin"
 HOOKS_PARENT_DIR="${HOME}/.claude/hooks"
@@ -1762,7 +1770,12 @@ if ! _cs_rg_on_path > /dev/null; then
                 trap - INT
                 hash -r
                 _ripgrep_dir="${_CS_RG_PATH%/*}"
-                if [ -n "$_ripgrep_interrupted" ]; then
+                # A manager that carried on past the Ctrl-C may have
+                # installed rg all the same: then it is installed.
+                if [ -n "$_ripgrep_interrupted" ] && _ripgrep_found=$(_cs_rg_on_path); then
+                    echo ""
+                    info "Installed ripgrep: rg is at $_ripgrep_found"
+                elif [ -n "$_ripgrep_interrupted" ]; then
                     echo ""
                     warn "$_ripgrep_command was interrupted. cs works without ripgrep; session history stays off."
                     warn_more "To install it later, run: $_ripgrep_command"

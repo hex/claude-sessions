@@ -212,7 +212,10 @@ CS_TIPS_FILE="~/.claude/skills/cs/tips.json"
 # ~/.config/cs when XDG_CONFIG_HOME is unset, empty or relative. The XDG spec
 # calls a relative value invalid; read as given, it would name a folder under
 # wherever cs or the installer runs, and a record written there would be
-# missed from anywhere else. KEEP IN SYNC with _cs_config_dir_resolve in
+# missed from anywhere else. With HOME unset or empty too there is no folder:
+# it prints nothing and returns 1, and each caller records nothing (a path
+# built from the empty capture would land under /). KEEP IN SYNC with
+# _cs_config_dir_resolve in
 # lib/03-config.sh (the hooks and the status line read these files without
 # this fragment), machineConfigPath in mods/cs-filter-chat/hooks/session.ts,
 # readFilterChat in mods/cs/hooks/register.tsx and config_dir in
@@ -220,14 +223,24 @@ CS_TIPS_FILE="~/.claude/skills/cs/tips.json"
 _cs_config_dir() {
     case "${XDG_CONFIG_HOME:-}" in
         /*) printf '%s\n' "$XDG_CONFIG_HOME/cs" ;;
-        *) printf '%s\n' "$HOME/.config/cs" ;;
+        *)
+            [ -n "${HOME:-}" ] || return 1
+            printf '%s\n' "$HOME/.config/cs"
+            ;;
     esac
 }
+
+# Why a record went unkept when _cs_config_dir names no folder, for the
+# messages that say so.
+# shellcheck disable=SC2034  # read by lib/70-statusline.sh and lib/60-doctor.sh
+CS_NO_CONFIG_DIR="HOME is not set and XDG_CONFIG_HOME is not an absolute path"
 
 # Whether cs named its tips file, as install.sh records it: "named", or
 # "declined" once the person took the pointer out, so cs -update leaves it out.
 _cs_tips_record_file() {
-    echo "$(_cs_config_dir)/tips-file"
+    local dir
+    dir=$(_cs_config_dir) || return 1
+    echo "$dir/tips-file"
 }
 
 # Every file install.sh deploys from the repo, one repo path per line: the
@@ -363,7 +376,9 @@ _cs_keybindings_file() {
 # keys were Option+1 / Option+2, so a machine that said yes then gets the
 # chords on its next install.
 _cs_rotate_wrap_keys_answer_file() {
-    printf '%s\n' "$(_cs_config_dir)/option-keys"
+    local dir
+    dir=$(_cs_config_dir) || return 1
+    printf '%s\n' "$dir/option-keys"
 }
 
 # The startup file an interactive shell of the user's reads, where the line
@@ -424,13 +439,17 @@ _cs_shell_loads_shell_init() {  # zsh|bash
 # Where the installer records a no to its offer of the cs -shell-init line;
 # cs -uninstall removes it.
 _cs_shell_init_declined_file() {
-    printf '%s\n' "$(_cs_config_dir)/shell-init-declined"
+    local dir
+    dir=$(_cs_config_dir) || return 1
+    printf '%s\n' "$dir/shell-init-declined"
 }
 
 # Where the installer records a no to its offer of ripgrep; cs -uninstall
 # removes it.
 _cs_ripgrep_declined_file() {
-    printf '%s\n' "$(_cs_config_dir)/ripgrep-declined"
+    local dir
+    dir=$(_cs_config_dir) || return 1
+    printf '%s\n' "$dir/ripgrep-declined"
 }
 
 # ripgrep's own page on installing it, for a machine with no package manager
