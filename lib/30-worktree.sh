@@ -1309,11 +1309,13 @@ ${listing#*"$nl"}"
         || error "Could not size the calls of ${trash_cmd[0]} for $wt_dir; nothing was removed"
     while IFS= read -r size; do
         if ! trash_err=$("${trash_cmd[@]}" "${targets[@]:first:size}" 2>&1 >/dev/null); then
-            trash_err=$(_retire_shown "${trash_cmd[0]} said" "$trash_err")
+            # What the trash command said, as a line of its own.
+            trash_err="${trash_cmd[0]}: ${trash_err:-exited with an error}"
+            [ -z "${_CS_PLAIN_NAMES:-}" ] || trash_err=$(_retire_shown "${trash_cmd[0]} said" "${trash_err#*: }")
             [ "$first" -gt 0 ] \
                 || error "Could not move ${count% *} ignored ${count#* } to the system trash, so nothing was removed; anything the trash command did move is in the trash. Move or delete $them, then run /finish $task here again:
 ${listing#*"$nl"}
-${trash_cmd[0]}: ${trash_err:-exited with an error}"
+$trash_err"
             _retire_trashed_set "$wt_dir" "$(printf '%s\n' "$entries" | awk -v moved="$first" 'NR <= moved')"
             listing=$(printf '%s\n' "$entries" | tail -n "+$((first + 1))" | _untracked_listing_format 20)
             count="${listing%%"$nl"*}"
@@ -1321,7 +1323,7 @@ ${trash_cmd[0]}: ${trash_err:-exited with an error}"
             [ "$count" != "1 file" ] || them=it
             error "Could not move ${count% *} ignored ${count#* } to the system trash, so the worktree was not removed; anything the trash command did move is in the trash. Move or delete $them, then run /finish $task here again:
 ${listing#*"$nl"}
-${trash_cmd[0]}: ${trash_err:-exited with an error}
+$trash_err
 $(_retire_trashed_note " before this failed")"
         fi
         first=$((first + size))
