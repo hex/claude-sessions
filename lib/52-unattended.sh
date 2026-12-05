@@ -581,7 +581,8 @@ _unattended_new_namespace_denies() {
 # status 2 when the repository keeps its refs in reftable, whose files hold
 # every ref at once, so no list of paths could leave the run's branch
 # writable: git names the format (rev-parse --show-ref-format, git 2.45 on);
-# an older git, which echoes the option back, reads extensions.refStorage.
+# an older git, which echoes the option back, reads extensions.refStorage;
+# and with status 5 when sort fails on the list.
 _unattended_ref_denies() {  # dir, own ref
     local common own refs list literal path heads format everywhere=""
     common=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
@@ -637,10 +638,14 @@ $heads
 EOF
         fi
     fi
-    literal=$(printf '%s\n' "$list" | LC_ALL=C sort -u | while IFS= read -r path; do
+    list=$(printf '%s\n' "$list" | LC_ALL=C sort -u) || return 5
+    literal=$(while IFS= read -r path; do
         [ -z "$everywhere" ] && [ ! -e "$common/$path" ] && [ ! -L "$common/$path" ] && continue
         printf '%s\n' "$path"
-    done)
+    done <<EOF
+$list
+EOF
+)
     case "$literal" in
         *'['*|*']'*|*'*'*|*'?'*)
             while IFS= read -r path; do
@@ -665,9 +670,12 @@ modules/**/info
 modules/**/objects/info/alternates
 modules/**/packed-refs
 modules/**/refs"
-    printf '%s\n' "$literal" | LC_ALL=C sort -u | while IFS= read -r path; do
+    list=$(printf '%s\n' "$literal" | LC_ALL=C sort -u) || return 5
+    while IFS= read -r path; do
         printf '%s/%s\n' "$common" "$path"
-    done
+    done <<EOF
+$list
+EOF
 }
 
 # The paths, relative to the common folder, that _unattended_ref_denies
@@ -716,7 +724,8 @@ EOF
 # branch made since the last one is denied too. The run's own branch is the
 # one run/branch records, written at the run's first start, in the run folder
 # the run's shell cannot write: task_branch in the worktree's state is the
-# run's to change.
+# run's to change. jq reads the list from its input, as a list of thousands
+# of refs is past the size the system takes for one argument.
 _unattended_write_ref_denies() {  # name, state
     local run settings dir branch="" denies rc=0
     run=$(_unattended_run_dir "$1")
@@ -734,9 +743,11 @@ _unattended_write_ref_denies() {  # name, state
         || error "$1: the unattended run is $2, and the git folder of the repository $dir belongs to lies at a path holding [, ], * or ?, which Claude Code reads in a sandbox path as a pattern, so cs cannot keep the run's shell off every ref but ${branch#refs/heads/}. Move the repository to a path without them, then reopen."
     [ "$rc" != 4 ] \
         || error "$1: the unattended run is $2, and the run's deny list for the repository $dir belongs to would name $denies, a path holding [, ], * or ?, which Claude Code reads in a sandbox path as a pattern, so cs cannot keep the run's shell off every ref but ${branch#refs/heads/}. Rename or remove it, then reopen."
+    [ "$rc" != 5 ] \
+        || error "$1: the unattended run is $2, and cs could not sort the deny list it builds for the repository $dir belongs to, so it cannot keep the run's shell off every ref but ${branch#refs/heads/}. Check that sort runs, then reopen."
     [ "$rc" = 0 ] && [ -n "$denies" ] \
         || error "$1: the unattended run is $2, and cs could not read the refs of the repository $dir belongs to, so it cannot keep the run's shell off every ref but ${branch#refs/heads/}. Fix the repository, then reopen."
-    cs_write_atomic "$settings" jq --arg denies "$denies" \
+    printf '%s\n' "$denies" | cs_write_atomic "$settings" jq --rawfile denies /dev/stdin \
         '.sandbox.filesystem.denyWrite = ($denies | split("\n") | map(select(length > 0)))' "$settings" \
         || error "$1: could not write $settings, the run's settings, with the refs its shell must not write. Fix it, then reopen."
 }
