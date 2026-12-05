@@ -147,23 +147,16 @@ test_import_root_arrives_whole_with_gnu_cp() {
 }
 
 # Each root cs cannot clone as it is refuses the feature before git worktree
-# add, naming the line and why: one holding a nested repository's .git, a
-# directory or a file, and a link inside one that would lead out of the
-# feature's checkout once copied (by ".." past the base's top,
-# through a link inside the root, or by an absolute path into the base's own
-# copy). No worktree and no branch is left.
+# add, naming the line and why: a link inside one that would lead out of the
+# feature's checkout once copied (by ".." past the base's top, through a
+# link inside the root, or by an absolute path into the base's own copy).
+# No worktree and no branch is left.
 test_import_root_refusals_come_before_the_worktree_exists() {
     local case base_dir wt output status expected
-    for case in nested-repo git-file dotdot-link loop-link absolute-link; do
+    for case in dotdot-link loop-link absolute-link; do
         base_dir="$CS_SESSIONS_ROOT/ref-$case" wt="$CS_SESSIONS_ROOT/ref-$case@task1"
         _import_base "ref-$case" ".env" "import/"
         case "$case" in
-            nested-repo)
-                (mkdir -p "$base_dir/import/sub" && cd "$base_dir/import/sub" && git init -q) || return 1
-                expected="Error: $base_dir/.worktreeinclude names the directory import/, and import/sub/.git in it belongs to a git repository nested there, which cs does not copy into a feature: the copy would fork that repository, or share its git directory with the base's copy. Move the repository out of the directory, or remove the line, then create the feature again; no feature was created." ;;
-            git-file)
-                mkdir -p "$base_dir/import/linked-wt" && printf 'gitdir: %s\n' "$TEST_TMPDIR/elsewhere" > "$base_dir/import/linked-wt/.git"
-                expected="Error: $base_dir/.worktreeinclude names the directory import/, and import/linked-wt/.git in it belongs to a git repository nested there, which cs does not copy into a feature: the copy would fork that repository, or share its git directory with the base's copy. Move the repository out of the directory, or remove the line, then create the feature again; no feature was created." ;;
             dotdot-link)
                 ln -s ../../../README.md "$base_dir/import/bin/readme"
                 expected="Error: $base_dir/.worktreeinclude names the directory import/, and import/bin/readme in it is a link to ../../../README.md, which from the feature's copy leads outside the feature's checkout, so a write through it would land outside the feature. Replace the link with what it leads to, or remove the line, then create the feature again; no feature was created." ;;
@@ -189,11 +182,13 @@ test_import_root_refusals_come_before_the_worktree_exists() {
 # A directory line that is no import root keeps the file-by-file copy every
 # other line gets, with a line saying why it is no root: one that holds a
 # file git tracks, one git does not ignore, one with a file inside that git
-# does not ignore though it ignores the directory's entries, and one that is
-# a link.
+# does not ignore though it ignores the directory's entries, one that is a
+# link, and one holding a nested repository's .git, a directory or a file,
+# as a vendor directory of clones does. A clean root beside each still
+# arrives whole, its link with it.
 test_import_root_lines_that_do_not_qualify_keep_the_file_by_file_copy() {
-    local case base_dir wt output status expected line
-    for case in tracked not-ignored unignored-inside link; do
+    local case base_dir wt output status expected line vendor
+    for case in tracked not-ignored unignored-inside link nested-repo git-file; do
         base_dir="$CS_SESSIONS_ROOT/nq-$case" wt="$CS_SESSIONS_ROOT/nq-$case@task1"
         _import_base "nq-$case" ".env" "import/"
         case "$case" in
@@ -217,6 +212,17 @@ test_import_root_lines_that_do_not_qualify_keep_the_file_by_file_copy() {
                 printf 'linked\n' >> "$base_dir/.gitignore"
                 line="linked/"
                 expected="$base_dir/.worktreeinclude names the directory linked/, and $base_dir/linked is or goes through a link, so it is no import root: cs copies the files in it that git ignores one by one." ;;
+            nested-repo)
+                (mkdir -p "$base_dir/vendor/lib" && printf 't\n' > "$base_dir/vendor/top.txt" && cd "$base_dir/vendor/lib" && git init -q && printf 'c\n' > a.c) || return 1
+                printf 'vendor/\n' >> "$base_dir/.gitignore"
+                line="vendor/" vendor=". ./top.txt "
+                expected="$base_dir/.worktreeinclude names the directory vendor/, and vendor/lib/.git in it belongs to a git repository nested there, so it is no import root: cs copies the files in it that git ignores one by one." ;;
+            git-file)
+                mkdir -p "$base_dir/vendor/wt" && printf 't\n' > "$base_dir/vendor/top.txt" && printf 'x\n' > "$base_dir/vendor/wt/x.txt" \
+                    && printf 'gitdir: %s\n' "$TEST_TMPDIR/elsewhere" > "$base_dir/vendor/wt/.git" || return 1
+                printf 'vendor/\n' >> "$base_dir/.gitignore"
+                line="vendor/" vendor=". ./top.txt ./wt ./wt/x.txt "
+                expected="$base_dir/.worktreeinclude names the directory vendor/, and vendor/wt/.git in it belongs to a git repository nested there, so it is no import root: cs copies the files in it that git ignores one by one." ;;
         esac
         printf '%s\n' "$line" >> "$base_dir/.worktreeinclude"
         (cd "$base_dir" && git add .gitignore .worktreeinclude && { [ "$case" != tracked ] || git add -f build/.gitkeep; } && git commit -q -m "$case") || return 1
@@ -233,8 +239,12 @@ test_import_root_lines_that_do_not_qualify_keep_the_file_by_file_copy() {
                 assert_eq "b" "$(cat "$wt/cache/big.bin" 2>/dev/null)" "$case: the ignored file in it is copied" || return 1
                 assert_not_exists "$wt/cache/keep.txt" "$case: and the file git does not ignore is not" || return 1 ;;
             link) assert_not_exists "$wt/linked" "$case: nothing is copied through the link" || return 1 ;;
+            nested-repo|git-file)
+                assert_eq "t" "$(cat "$wt/vendor/top.txt" 2>/dev/null)" "$case: the ignored file in it is copied" || return 1
+                assert_eq "$vendor" "$(cd "$wt/vendor" 2>/dev/null && find . | LC_ALL=C sort | tr '\n' ' ')" "$case: and the rest as the file-by-file copy has it" || return 1 ;;
         esac
         assert_eq "notes" "$(cat "$wt/import/data/b.txt" 2>/dev/null)" "$case: the root beside it is still copied whole" || return 1
+        assert_eq "../data/a.bin" "$(readlink "$wt/import/bin/a-link" 2>/dev/null)" "$case: as one tree copy, its link with it" || return 1
     done
 }
 
