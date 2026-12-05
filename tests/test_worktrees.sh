@@ -1172,6 +1172,8 @@ test_worktree_creation_refuses_a_committed_cs_local_link() {
     assert_output_contains "$out" "Error: .cs/local is a symlink to ../payload (cs state must be a real directory inside the session). Delete .cs/local/pre-open unless you wrote it, replace the link with the directory, then reopen." \
         "creation should refuse the link right after the checkout" || return 1
     assert_not_exists "$wt/payload/state" "no state may be written behind the link" || return 1
+    assert_not_exists "$wt" "the refused feature's worktree is removed" || return 1
+    assert_eq "" "$(git -C "$base" branch --list cs/fix-auth)" "and the branch the create made" || return 1
 }
 
 test_worktree_launch_exports_base_identity() {
