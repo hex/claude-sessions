@@ -1701,11 +1701,10 @@ fi
 # does not ship; without rg those three do nothing and say so to no one. With
 # rg on PATH nothing is said. Otherwise the install says why it matters, and
 # only on a terminal (stdin and stdout both) offers to run the one command of
-# the package manager it found, the answer defaulting to no. A no is
-# remembered; Enter alone, or EOF, is no answer, since an Enter typed after an
-# earlier one-key question is still queued and must not turn into a no for
-# good. A failed install is reported and the cs install carries on: cs works
-# without rg.
+# the package manager it found, the answer defaulting to no. A no, Enter
+# alone included, is remembered, as the status line's replace question
+# remembers one; EOF leaves it unanswered. A failed install is reported and
+# the cs install carries on: cs works without rg.
 if ! command -v rg > /dev/null 2>&1; then
     _ripgrep_declined="$(_cs_ripgrep_declined_file)"
     _ripgrep_planned=""
@@ -1747,8 +1746,7 @@ if ! command -v rg > /dev/null 2>&1; then
                 [ -z "$REPLY" ] || echo ""
                 case "$REPLY" in
                     [Yy]) _ripgrep_answer=yes; break ;;
-                    [Nn]) _ripgrep_answer=no; break ;;
-                    "") break ;;
+                    [Nn]|"") _ripgrep_answer=no; break ;;
                 esac
             done
             case "$_ripgrep_answer" in

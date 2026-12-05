@@ -40,8 +40,8 @@ When `rg` is not on `PATH`, the installer, and so `cs -update`, which runs it, e
 | Linux | the first of `apt-get`, `dnf`, `pacman`, `zypper`, `apk` | `sudo apt-get install -y ripgrep`, `sudo dnf install -y ripgrep`, `sudo pacman -S --noconfirm ripgrep`, `sudo zypper --non-interactive install ripgrep` or `sudo apk add ripgrep` (no `sudo` when run as root) | `/usr/bin/rg` |
 
 - On a terminal (stdin and stdout both) it asks `Install ripgrep? [y/N]`. `y` runs the command on the terminal, where `sudo` can ask for a password, then checks that `rg` is on `PATH` and says where. A failed command prints its exit status and how to install by hand, and the install carries on.
-- The installer records `n` in `~/.config/cs/ripgrep-declined` (`$XDG_CONFIG_HOME/cs/ripgrep-declined` when you set that), and neither the installer nor `cs -update` asks again; each prints one line naming the command instead. For the question again, remove the file and run `cs -update`. `cs -uninstall` removes it.
-- Enter alone is no answer: nothing runs, the installer records nothing, and the next install asks again. An Enter typed after an earlier question would otherwise answer this one.
+- The installer records `n`, or Enter alone, in `~/.config/cs/ripgrep-declined` (`$XDG_CONFIG_HOME/cs/ripgrep-declined` when you set that), and neither the installer nor `cs -update` asks again; each prints one line naming the command instead. For the question again, remove the file and run `cs -update`. `cs -uninstall` removes it.
+- Enter alone takes the default, `n`, and the installer records it the same way. An Enter typed after the question before it is still waiting and answers this one too.
 - With no terminal (a piped install, CI, an update run by Claude), it explains and names the command, and asks nothing.
 - With no package manager it knows, it explains and points at [ripgrep's install page](https://github.com/BurntSushi/ripgrep#installation), and asks nothing.
 - With `rg` on `PATH` it says nothing.
