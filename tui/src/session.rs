@@ -2466,7 +2466,9 @@ mod tests {
         // locked directory its owner cannot write; and a locked link to a
         // locked file in the base, which loses its own flag, never the
         // file's.
+        #[cfg(target_os = "macos")]
         let chflags = |args: &[&str], path: &Path| std::process::Command::new("/usr/bin/chflags").args(args).arg(path).status().unwrap().success();
+        #[cfg(target_os = "macos")]
         let base_file = base.join("target.txt");
         #[cfg(target_os = "macos")]
         {
