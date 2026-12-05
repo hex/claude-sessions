@@ -3387,6 +3387,23 @@ test_run_ref_moved_by_the_checks_parks_the_run() {
     assert_eq "$new" "$(_un_git rev-parse rel)" "cs leaves the ref where the checks put it" || return 1
 }
 
+# A round whose refs cs cannot read before its check run parks the run
+# before any check runs: it could not tell afterwards whether a check moved
+# one.
+test_run_refs_unreadable_before_the_checks_parks_the_run() {
+    _un_verifying "vu" '- `true`' '- the README says hello'
+    local run bin
+    run=$(_un_run)
+    bin="$TEST_TMPDIR/norefs"
+    mkdir -p "$bin"
+    printf '#!/bin/bash\ncase " $* " in *" for-each-ref "*) exit 128 ;; esac\nexec %q "$@"\n' "$(command -v git)" > "$bin/git"
+    chmod +x "$bin/git"
+    UN_PATH="$bin:$SCRIPT_DIR/../bin:$PATH" _un_stop "Every item is done." > /dev/null || return 1
+    assert_eq "parked" "$(cat "$run/state")" "the run is parked" || return 1
+    assert_file_contains "$run/facts.md" "Outcome: parked, cs could not read the refs of the repository $CLAUDE_SESSION_DIR belongs to before the Done when checks, so it could not tell whether a check moves one." "facts.md says why" || return 1
+    assert_eq "" "$(cat "$run/verify/pid" 2>/dev/null)" "no check run started" || return 1
+}
+
 # A round with no check run on record, as a hook killed between the round's
 # start and the check run's leaves it, starts its check run again.
 test_run_round_with_no_check_run_starts_one() {
@@ -5184,6 +5201,7 @@ run_test test_run_dead_check_run_fails_the_items_it_left
 run_test test_run_round_past_its_deadline_times_out
 run_test test_run_round_with_no_check_run_starts_one
 run_test test_run_ref_moved_by_the_checks_parks_the_run
+run_test test_run_refs_unreadable_before_the_checks_parks_the_run
 run_test test_run_check_run_started_by_v6_is_not_judged_in_the_same_stop
 run_test test_run_check_run_of_another_run_is_not_this_rounds
 run_test test_check_script_tells_an_exit_124_from_its_timeout
