@@ -686,7 +686,7 @@ EOF
     done <<EOF
 $items
 EOF
-    why=$(_unattended_delivery_refusal "$brief" "$(cs_brief_section "$brief" Goal)" \
+    why=$(_unattended_delivery_refusal "$brief" "$(cs_brief_goal_task "$(cs_brief_section "$brief" Goal)")" \
         "$(cs_brief_items "$brief" Tasks)" "$(cs_brief_items "$brief" Delivery)") \
         || error "cs -spawn --unattended: could not read the ## Delivery of $brief"
     [ -z "$why" ] || error "cs -spawn --unattended: $why"
@@ -697,24 +697,35 @@ EOF
 # Why the ## Delivery items of the brief at <where> do not give the run one
 # delivery mode for each of its items, as the end of a refusal; nothing when
 # they do. Each item is <id>: <mode>, blanks around either dropped. The ids are
-# goal and the id of each ## Tasks item, the text before its first colon, as
-# facts.md names the task. The modes are branch (the work committed to the
-# run's branch), analysis and options (a page under notes/deliver/<id>.md,
-# which is why an id holds no /). The task the goal is, which the skill names
-# in ## Goal with "Task <id> under the Tasks section is this goal", takes the
-# goal's mode, as its commits carry the goal's trailer.
-_unattended_delivery_refusal() {  # where, ## Goal section, ## Tasks items, ## Delivery items
-    CS_WHERE="$1" CS_GOAL="$2" CS_TASKS="$3" CS_DELIVERY="$4" LC_ALL=C awk '
-        function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
+# goal and the id of each ## Tasks item, the text before its first colon or
+# the whole item, blanks around it dropped, as facts.md names the task; no
+# task holds the id goal or an empty one. The modes are branch (the work
+# committed to the run's branch), analysis and options (a page under
+# notes/deliver/<id>.md, which is why such a task's id holds no /). The task
+# the goal is, <own> (cs_brief_goal_task), is a ## Tasks item and takes the
+# goal's mode, as the run delivers it as the goal. A refusal that names a
+# task's id says how to rewrite its ## Tasks line.
+_unattended_delivery_refusal() {  # where, the goal's own task, ## Tasks items, ## Delivery items
+    CS_WHERE="$1" CS_OWN="$2" CS_TASKS="$3" CS_DELIVERY="$4" LC_ALL=C awk '
+        function trim(s) { gsub(/^[[:space:]]+|[[:space:]]+$/, "", s); return s }
         function refuse(why) { print why; refused = 1 }
         BEGIN {
             where = ENVIRON["CS_WHERE"]
+            hint = "write each ## Tasks line as - <id>: <subject>, an id of its own before the first colon"
             n = split(ENVIRON["CS_TASKS"], t, "\n")
-            for (i = 1; i <= n; i++) {
+            for (i = 1; i <= n && !refused; i++) {
                 if (t[i] == "") continue
                 c = index(t[i], ":")
                 id = trim(c ? substr(t[i], 1, c - 1) : t[i])
+                if (id == "") { refuse("the ## Tasks item \047" t[i] "\047 in " where " has no id before its colon; " hint); break }
+                if (id == "goal") { refuse("the ## Tasks item \047" t[i] "\047 in " where " has the id goal, which ## Delivery keeps for the goal; " hint); break }
                 if (!(id in task)) { task[id] = 1; ids[++k] = id }
+            }
+            if (refused) exit
+            own = trim(ENVIRON["CS_OWN"])
+            if (own != "" && !(own in task)) {
+                refuse("the ## Goal of " where " says Task " own " under the Tasks section is this goal, and no ## Tasks item holds " own "; " hint)
+                exit
             }
             n = split(ENVIRON["CS_DELIVERY"], d, "\n")
             items = 0
@@ -728,11 +739,11 @@ _unattended_delivery_refusal() {  # where, ## Goal section, ## Tasks items, ## D
                 if (m != "branch" && m != "analysis" && m != "options") {
                     refuse("the ## Delivery item \047" d[i] "\047 in " where " names no delivery mode; the modes are branch, analysis and options"); break
                 }
-                if (id == "" || index(id, "/")) {
-                    refuse("the ## Delivery item \047" d[i] "\047 in " where " names " id ", and an id holds no /, as it names a file under notes/deliver/"); break
-                }
                 if (id != "goal" && !(id in task)) {
-                    refuse("the ## Delivery item \047" d[i] "\047 in " where " names " id ", which no ## Tasks item holds before its colon"); break
+                    refuse("the ## Delivery item \047" d[i] "\047 in " where " names " id ", which no ## Tasks item holds before its colon; " hint); break
+                }
+                if (index(id, "/") && m != "branch") {
+                    refuse("the ## Delivery item \047" d[i] "\047 in " where " gives " id " the mode " m ", whose page is notes/deliver/<id>.md, and an id with a / names no file there; " hint ", with no / in it"); break
                 }
                 if (id in mode) { refuse("the ## Delivery of " where " gives " id " a mode twice"); break }
                 mode[id] = m
@@ -744,13 +755,9 @@ _unattended_delivery_refusal() {  # where, ## Goal section, ## Tasks items, ## D
             }
             if (!("goal" in mode)) { refuse("the ## Delivery of " where " gives no mode to the goal"); exit }
             for (i = 1; i <= k; i++)
-                if (!(ids[i] in mode)) { refuse("the ## Delivery of " where " gives no mode to " ids[i]); exit }
-            if (match(ENVIRON["CS_GOAL"], /Task [^ ]+ under the Tasks section is this goal/)) {
-                own = substr(ENVIRON["CS_GOAL"], RSTART + 5, RLENGTH - 5)
-                sub(/ under the Tasks section is this goal$/, "", own)
-                if ((own in mode) && mode[own] != mode["goal"])
-                    refuse("the ## Delivery of " where " gives " own ", the task the goal is, the mode " mode[own] ", where the goal\047s is " mode["goal"])
-            }
+                if (!(ids[i] in mode)) { refuse("the ## Delivery of " where " gives no mode to " ids[i] "; " hint); exit }
+            if (own != "" && mode[own] != mode["goal"])
+                refuse("the ## Delivery of " where " gives " own ", the task the goal is, the mode " mode[own] ", where the goal\047s is " mode["goal"])
         }'
 }
 
@@ -758,7 +765,7 @@ _unattended_delivery_refusal() {  # where, ## Goal section, ## Tasks items, ## D
 # accepted, deliver the run: the goal's mode, then how many tasks take each.
 _unattended_delivery_counts() {
     LC_ALL=C awk '
-        function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
+        function trim(s) { gsub(/^[[:space:]]+|[[:space:]]+$/, "", s); return s }
         {
             c = index($0, ":")
             id = trim(substr($0, 1, c - 1)); m = trim(substr($0, c + 1))
@@ -909,7 +916,7 @@ EOF
 $items
 EOF
     why=$(_unattended_delivery_refusal "the seed's brief" \
-        "$(tail -n +"$(($4 + 1))" "$3" | cs_brief_section /dev/stdin Goal)" \
+        "$(cs_brief_goal_task "$(tail -n +"$(($4 + 1))" "$3" | cs_brief_section /dev/stdin Goal)")" \
         "$(tail -n +"$(($4 + 1))" "$3" | cs_brief_items /dev/stdin Tasks)" \
         "$(tail -n +"$(($4 + 1))" "$3" | cs_brief_items /dev/stdin Delivery)") \
         || error "$1: could not read ## Delivery from the spawn seed's brief (seed kept; re-open the session to retry)"

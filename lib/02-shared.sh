@@ -1383,3 +1383,23 @@ cs_brief_items() {  # file, title
             if ($0 != "") print
         }'
 }
+
+# The id of the ## Tasks item that the ## Goal text <goal> says the goal is,
+# in the sentence the /unattended skill writes, "Task <id> under the Tasks
+# section is this goal", read with the line breaks and blanks in it as one
+# blank each; nothing when the text holds no such sentence. Here, beside the
+# brief readers, as cs -spawn --unattended and the run's Stop hook read it
+# alike.
+cs_brief_goal_task() {  # ## Goal section text
+    printf '%s\n' "$1" | LC_ALL=C awk '
+        { text = text " " $0 }
+        END {
+            gsub(/[[:space:]]+/, " ", text)
+            e = index(text, " under the Tasks section is this goal")
+            if (!e) exit
+            head = substr(text, 1, e - 1)
+            at = 0
+            while ((p = index(substr(head, at + 1), "Task ")) > 0) at += p
+            if (at) print substr(head, at + 5)
+        }'
+}
