@@ -147,12 +147,12 @@ _stage_os() {  # os
 # on macOS, whatever refs the base holds, in a base that is not shallow, as
 # no fixture's base is: the object store's info folder and multi-pack index,
 # and each shorter start of a name the run keeps, by name (objects, refs,
-# logs, worktrees and packed-refs.lock at the top, refs in logs/, heads in
+# logs, worktrees, packed-refs.lock and lfs at the top, refs in logs/, heads in
 # refs/ and logs/refs/). The globs beside them, which cover every other
 # name, are judged under Seatbelt (test_launch_ref_denies_hold_under_seatbelt,
 # test_launch_git_folder_entries_hold_as_the_spec_lists_under_seatbelt).
 _fixed_denies() {
-    printf '%s\n' l lo log o ob obj obje objec object \
+    printf '%s\n' l lf lo log o ob obj obje objec object \
         p pa pac pack packe packed packed- packed-r packed-re packed-ref packed-refs packed-refs. packed-refs.l packed-refs.lo packed-refs.loc \
         r re ref w wo wor work workt worktr worktre worktree \
         logs/r logs/re logs/ref refs/h refs/he refs/hea refs/head logs/refs/h logs/refs/he logs/refs/hea logs/refs/head \
@@ -1335,6 +1335,36 @@ test_launch_stops_when_the_repository_git_folder_holds_commondir() {
     assert_eq "1" "$(wc -l < "$TEST_TMPDIR/claude-args" | tr -d ' ')" "claude started only the first time" || return 1
 }
 
+# A restart whose recorded git folder leads through a link stops the open,
+# naming the record: a run that moves its own folder into its worktree and
+# links worktrees/<run> to a sibling's folder would get the sibling off the
+# list, and one that moves the repository and links it back would have cs
+# read the folders it chose. The records are compared as written, each level
+# a folder, never through a link.
+test_launch_stops_when_the_runs_git_folder_is_reached_through_a_link() {
+    local out err common own sib moved
+    _deploy_rail_files
+    _claude_records_its_args
+    out=$(_start_run) || { echo "  $out"; return 1; }
+    common=$(cat "$(RUN)/common")
+    own=$(cat "$(RUN)/gitdir")
+    git -C "$CS_SESSIONS_ROOT/base" worktree add -q --detach "$TEST_TMPDIR/sib" || { echo "  fixture: no sibling worktree"; return 1; }
+    sib=$(cd -P "$common/worktrees/sib" && pwd -P)
+    mv "$own" "$(WT)/moved" || return 1
+    ln -s "$sib" "$own" || return 1
+    err=$("$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on with the run's folder linked to the sibling's"; return 1; }
+    assert_eq "Error: base@feat: the unattended run is running, and $own, the git folder of the run's worktree its first start recorded in $(RUN)/gitdir, now leads through a link to $sib, so cs cannot tell which folders of the repository the run's shell may write. Put the folder back at $own, then reopen." \
+        "$(printf '%s\n' "$err" | tail -1)" "the open names the record and where it leads" || return 1
+    rm "$own" && mv "$(WT)/moved" "$own" || return 1
+    mv "$CS_SESSIONS_ROOT/base" "$TEST_TMPDIR/base-moved" || return 1
+    ln -s "$TEST_TMPDIR/base-moved" "$CS_SESSIONS_ROOT/base" || return 1
+    moved=$(cd -P "$own" && pwd -P)
+    err=$("$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on with the repository reached through a link"; return 1; }
+    assert_eq "Error: base@feat: the unattended run is running, and $own, the git folder of the run's worktree its first start recorded in $(RUN)/gitdir, now leads through a link to $moved, so cs cannot tell which folders of the repository the run's shell may write. Put the folder back at $own, then reopen." \
+        "$(printf '%s\n' "$err" | tail -1)" "a link above the record stops the open too" || return 1
+    assert_eq "1" "$(wc -l < "$TEST_TMPDIR/claude-args" | tr -d ' ')" "claude started only the first time" || return 1
+}
+
 # A restart without run/gitdir or run/common stops the open, naming the
 # file: cs reads neither from the worktree, which the run can rewrite.
 test_launch_stops_without_the_runs_git_folder_records() {
@@ -1402,8 +1432,8 @@ test_launch_stops_on_a_base_whose_git_folder_path_holds_glob_characters() {
     mv "$base/.git" "$odd/git" && ln -s "$odd/git" "$base/.git" || { echo "  fixture: could not move the base's .git"; return 1; }
     git -C "$(WT)" rev-parse --git-common-dir > /dev/null 2>&1 || { echo "  fixture: the worktree lost its repository"; return 1; }
     # The user moved the repository and recorded its new place
-    printf '%s\n' "$odd/git" > "$(RUN)/common"
-    printf '%s\n' "$odd/git/worktrees/base@feat" > "$(RUN)/gitdir"
+    (cd -P "$odd/git" && pwd -P) > "$(RUN)/common"
+    (cd -P "$odd/git/worktrees/base@feat" && pwd -P) > "$(RUN)/gitdir"
     err=$("$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on over a git folder path holding glob characters"; return 1; }
     assert_eq "Error: base@feat: the unattended run is running, and the git folder of the repository $(WT) belongs to lies at a path holding [, ], * or ?, which Claude Code reads in a sandbox path as a pattern, so cs cannot keep the run's shell off every ref but cs/feat. Move the repository to a path without them, then reopen." \
         "$(printf '%s\n' "$err" | tail -1)" "the open names the cause" || return 1
@@ -1609,6 +1639,53 @@ test_launch_git_folder_entries_hold_as_the_spec_lists_under_seatbelt() {
 $rows
 EOF
     assert_eq "" "$bad" "every entry holds as the table says" || return 1
+}
+
+# git-lfs keeps its objects and temporary files under lfs/ in the common
+# folder, which the table lists as needed: under Seatbelt with the list a
+# macOS start writes, and with the list a Linux start writes over a base
+# whose lfs/ exists, the run adds and commits an LFS-tracked file.
+test_launch_lets_git_lfs_store_its_objects_under_seatbelt() {
+    local out base os profile names PATH="$PATH"
+    require_tool git-lfs || return $?
+    if [ "$(/usr/bin/uname -s)" != Darwin ] || [ ! -x /usr/bin/sandbox-exec ]; then
+        SKIP_REASON="sandbox-exec, which enforces the deny list's Seatbelt rules, is macOS's"
+        echo "    SKIP: $SKIP_REASON"
+        return 77
+    fi
+    _deploy_rail_files
+    _claude_records_its_args
+    out=$(_start_run) || { echo "  $out"; return 1; }
+    base="$CS_SESSIONS_ROOT/base"
+    git -C "$base" lfs install --local > /dev/null || { echo "  fixture: git lfs install failed"; return 1; }
+    git -C "$base" lfs track '*.bin' > /dev/null || return 1
+    printf 'base\n' > "$base/base.bin"
+    git -C "$base" add .gitattributes base.bin && git -C "$base" commit -qm "an LFS file" || return 1
+    [ -d "$(cat "$(RUN)/common")/lfs/objects" ] || { echo "  fixture: the base has no lfs/objects"; return 1; }
+    profile="$TEST_TMPDIR/profile.sb"
+    for os in Darwin Linux; do
+        _stage_os "$os"
+        "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 || { echo "  the reopen under $os failed"; return 1; }
+        _seatbelt_profile "$profile"
+        (cd "$(WT)" && sandbox-exec -f "$profile" /bin/sh -c 'printf "%s\n" "$1" > "$1.bin" && git lfs track "*.bin" > /dev/null && git add .gitattributes "$1.bin" && git commit -qm "$1"' sh "$os") > "$TEST_TMPDIR/lfs.out" 2>&1 \
+            || { echo "  FAIL: the run's add and commit of an LFS file failed under the $os list:"; sed 's/^/    /' "$TEST_TMPDIR/lfs.out"; return 1; }
+    done
+    names=$(git -C "$(WT)" lfs ls-files --name-only | LC_ALL=C sort | tr '\n' ' ')
+    assert_eq "Darwin.bin Linux.bin " "$names" "both files went to LFS" || return 1
+}
+
+# The top-level names a start keeps writable (the keep list in
+# _unattended_ref_denies) are the table's needed rows at the top of the
+# common folder, both ways: a name kept with no row, or a needed row the
+# start denies, fails. shallow and its lock, kept only in a shallow base,
+# are rows the table denies (test_launch_leaves_shallow_writable_in_a_shallow_base).
+test_launch_keeps_writable_the_top_level_names_the_table_needs() {
+    local kept needed
+    kept=$(sed -n 's/^ *local -a keep=(\(.*\))$/\1/p' "$SCRIPT_DIR/../lib/52-unattended.sh" | tr ' ' '\n' | LC_ALL=C sort | tr '\n' ' ')
+    [ -n "$kept" ] || { echo "  fixture: no keep list in lib/52-unattended.sh"; return 1; }
+    needed=$(_git_layout_rows own new other run later sib name | awk -F'\t' '$1 == "needed" { sub(/\/.*/, "", $2); print $2 }' \
+        | LC_ALL=C sort -u | tr '\n' ' ')
+    assert_eq "$needed" "$kept" "the names kept are the table's needed top-level names" || return 1
 }
 
 # Away from macOS a start denies each entry of the base's git folder the
@@ -4047,6 +4124,7 @@ run_test test_launch_stops_without_the_runs_branch_record
 run_test test_launch_records_the_runs_git_folders
 run_test test_launch_stops_when_the_worktree_names_other_git_folders
 run_test test_launch_stops_when_the_repository_git_folder_holds_commondir
+run_test test_launch_stops_when_the_runs_git_folder_is_reached_through_a_link
 run_test test_launch_stops_without_the_runs_git_folder_records
 run_test test_launch_stops_on_a_reftable_base
 run_test test_launch_stops_on_a_base_whose_git_folder_path_holds_glob_characters
@@ -4059,6 +4137,8 @@ run_test test_launch_stops_when_it_cannot_sort_the_deny_list
 run_test test_launch_ref_denies_hold_under_seatbelt
 run_test test_launch_git_folder_entries_hold_as_the_spec_lists_under_seatbelt
 run_test test_launch_git_folder_entries_are_denied_as_the_spec_lists_away_from_macos
+run_test test_launch_lets_git_lfs_store_its_objects_under_seatbelt
+run_test test_launch_keeps_writable_the_top_level_names_the_table_needs
 run_test test_launch_compares_joined_hosts_as_claude_code_does
 run_test test_launch_refuses_settings_that_turn_bypass_off
 run_test test_launch_refuses_project_settings_that_turn_bypass_off

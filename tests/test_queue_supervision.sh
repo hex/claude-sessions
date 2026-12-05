@@ -1980,9 +1980,13 @@ _un_session() {  # feature
     _un_git rev-parse HEAD > "$run/start-sha"
     printf 'refs/heads/cs/%s\n' "$1" > "$run/branch"
     (cd -P "$CLAUDE_SESSION_DIR/.git" && pwd -P) > "$run/common"
+    (cd -P "$CLAUDE_SESSION_DIR/.git" && pwd -P) > "$run/gitdir"
     printf 'running\n' > "$run/state"
     printf 'boss\n' > "$CLAUDE_SESSION_META_DIR/local/spawned-by"
 }
+
+# Milliseconds since the epoch.
+_ms_now() { perl -MTime::HiRes=time -e 'printf "%d\n", time * 1000'; }
 
 # The hook runs with this checkout's cs first on PATH, or with UN_PATH. The
 # input is another captured Stop when one is named:
@@ -3591,6 +3595,7 @@ _un_linked_worktree() {  # feature
     printf '%s\n' "$CLAUDE_SESSION_DIR/.git" > "$base/.git/worktrees/wt/gitdir"
     git -C "$CLAUDE_SESSION_DIR" reset -q || return 1
     (cd -P "$base/.git" && pwd -P) > "$(_un_run)/common"
+    (cd -P "$base/.git/worktrees/wt" && pwd -P) > "$(_un_run)/gitdir"
 }
 
 test_run_base_branch_of_a_linked_worktree_moved_by_the_checks_parks_the_run() {
@@ -3725,23 +3730,29 @@ test_run_refs_read_at_the_compare_wait_for_the_stopped_item() {
 
 # A check item still going when the hook's wait for it is over leaves refs
 # that may still move: cs could not read them, and the run parks, saying so.
+# The Stop waits once: past the 12 seconds it takes no more than three times
+# what a Stop of the run took without the wait, a bound that grows with load.
 test_run_refs_compare_parks_when_the_stopped_item_outlives_the_wait() {
     _un_verifying "vx" '- `true`' '- the README says hello'
-    local run nonce head item started
+    local run nonce head item started alone took
     run=$(_un_run)
     head=$(_un_head)
+    started=$(_ms_now)
     _un_stop "Every item is done." > /dev/null || return 1
+    alone=$(( $(_ms_now) - started ))
+    [ "$alone" -ge 1000 ] || alone=1000
     nonce=$(cat "$run/verify/nonce")
     wait_until test -f "$CLAUDE_SESSION_META_DIR/local/wake/checks-$nonce" || { echo "  FAIL: the check script never ended"; return 1; }
     rm -f "$run/verify/checks/$nonce/refs-after"
     item=$( (perl -e '$SIG{TERM} = "IGNORE"; sleep 60' > /dev/null 2>&1 < /dev/null & printf '%s\n' "$!") )
     printf '%s\n%s\n' "$item" "$(LC_ALL=C ps -o lstart= -p "$item")" > "$run/verify/checks/$nonce/running"
     _un_verdict "PASS $head"
-    started=$SECONDS
+    started=$(_ms_now)
     _un_stop "The verifier is done." > /dev/null || { kill -KILL "$item"; return 1; }
+    took=$(( $(_ms_now) - started ))
     kill -KILL "$item" || return 1
-    [ $((SECONDS - started)) -ge 12 ] || { echo "  FAIL: the Stop did not wait for the item"; return 1; }
-    [ $((SECONDS - started)) -lt 20 ] || { echo "  FAIL: the Stop waited for the item more than once"; return 1; }
+    [ "$took" -ge 12000 ] || { echo "  FAIL: the Stop did not wait for the item ($took ms)"; return 1; }
+    [ $((took - 12000)) -lt $((3 * alone)) ] || { echo "  FAIL: the Stop waited for the item more than once ($took ms, a Stop alone $alone ms)"; return 1; }
     assert_eq "parked" "$(cat "$run/state")" "the run is parked" || return 1
     assert_file_contains "$run/facts.md" "^Outcome: parked, cs could not read the refs of the repository $CLAUDE_SESSION_DIR belongs to once the check item it stopped ended, as it still ran 12 seconds on, so it cannot tell whether one moved while the Done when checks ran\.$" "facts.md says the item outlived the wait" || return 1
 }
@@ -3801,6 +3812,18 @@ test_run_branch_record_gone_mid_round_parks_naming_it() {
     assert_file_contains "$run/facts.md" "Outcome: parked, $run/branch, where the run's first start recorded its branch, is missing or names no branch, so cs cannot tell which branch of the repository $CLAUDE_SESSION_DIR belongs to is the run's own\." "facts.md names the file" || return 1
 }
 
+# A run whose run/gitdir goes parks at its next Stop, naming the file: cs
+# runs git in the worktree on no git folder the worktree names.
+test_run_without_its_gitdir_record_parks_naming_it() {
+    _un_session "gd"
+    local run
+    run=$(_un_run)
+    rm -f "$run/gitdir"
+    _un_stop "Working." > /dev/null || return 1
+    assert_eq "parked" "$(cat "$run/state")" "the run is parked" || return 1
+    assert_file_contains "$run/facts.md" "^Outcome: parked, $run/gitdir, where the run's first start recorded the git folder of the run's worktree, is missing or names no folder, so cs cannot tell which git folders git in the worktree reads\.$" "facts.md names the file" || return 1
+}
+
 # A run whose run/common goes while its check run is under way parks at the
 # compare, naming the file: cs reads the refs in no repository the worktree
 # names.
@@ -3834,6 +3857,117 @@ test_run_parks_when_the_repository_git_folder_holds_commondir() {
     _un_stop "Working." > /dev/null || return 1
     assert_eq "parked" "$(cat "$run/state")" "the run is parked" || return 1
     assert_file_contains "$run/facts.md" "^Outcome: parked, the repository's git folder $common holds commondir, which has git in the base checkout read the refs and objects of the folder it names in their place; remove it once you have checked what it names\.$" "facts.md names the file" || return 1
+}
+
+# A git folder record that leads through a link once the run has started,
+# as one the run moved and linked back leaves it, parks the run at its next
+# Stop, naming the record: cs reads the records' paths as the first start
+# wrote them, each level a folder, never through a link.
+test_run_parks_when_its_git_folder_records_lead_through_a_link() {
+    _un_session "lk"
+    local run own sib
+    run=$(_un_run)
+    _un_linked_worktree "lk" || { echo "  fixture: no linked worktree"; return 1; }
+    own=$(cat "$run/gitdir")
+    git -C "$TEST_TMPDIR/base-repo" worktree add -q --detach "$TEST_TMPDIR/sib" || { echo "  fixture: no sibling worktree"; return 1; }
+    sib=$(cd -P "$TEST_TMPDIR/base-repo/.git/worktrees/sib" && pwd -P)
+    mv "$own" "$CLAUDE_SESSION_DIR/moved" || return 1
+    ln -s "$sib" "$own" || return 1
+    _un_stop "Working." > /dev/null || return 1
+    assert_eq "parked" "$(cat "$run/state")" "the run is parked" || return 1
+    assert_file_contains "$run/facts.md" "^Outcome: parked, $own, the git folder of the run's worktree its first start recorded in $run/gitdir, now leads through a link to $sib; put the folder back at $own\.$" "facts.md names the record and where it leads" || return 1
+}
+
+# The hook's git in the run's worktree reads the git folders the first start
+# recorded, never the ones the worktree's .git file names, which the run's
+# shell can rewrite: a .git file pointed at a copy of the run's git folder,
+# whose repository's config names an fsmonitor program and holds the run's
+# branch at another commit, runs nothing through the Stop, which reads HEAD
+# in the recorded folders.
+test_run_hook_git_reads_past_the_worktrees_git_file() {
+    _un_session "gf"
+    local run common decoy head other
+    run=$(_un_run)
+    _un_linked_worktree "gf" || { echo "  fixture: no linked worktree"; return 1; }
+    common=$(cat "$run/common")
+    decoy="$TEST_TMPDIR/decoy-git"
+    cp -R "$common" "$decoy" || return 1
+    printf '%s\n' "$decoy" > "$decoy/worktrees/wt/commondir"
+    printf '#!/bin/sh\n: > %q\n' "$TEST_TMPDIR/fsmonitor-ran" > "$TEST_TMPDIR/fsmonitor"
+    chmod +x "$TEST_TMPDIR/fsmonitor"
+    git --git-dir="$decoy" config core.fsmonitor "$TEST_TMPDIR/fsmonitor" || return 1
+    head=$(_un_head)
+    other=$(git --git-dir="$decoy" -c user.name=alice -c user.email=alice@example.com commit-tree "$head^{tree}" -p "$head" -m decoy) || return 1
+    git --git-dir="$decoy" update-ref refs/heads/cs/gf "$other" || return 1
+    printf 'gitdir: %s\n' "$decoy/worktrees/wt" > "$CLAUDE_SESSION_DIR/.git"
+    assert_eq "$other" "$(git -C "$CLAUDE_SESSION_DIR" rev-parse HEAD 2>/dev/null)" "fixture: git in the worktree reads the decoy's branch" || return 1
+    git -C "$CLAUDE_SESSION_DIR" status --porcelain > /dev/null 2>&1
+    assert_exists "$TEST_TMPDIR/fsmonitor-ran" "fixture: git in the worktree runs the planted program" || return 1
+    rm -f "$TEST_TMPDIR/fsmonitor-ran"
+    _un_stop "Working." > /dev/null || return 1
+    assert_not_exists "$TEST_TMPDIR/fsmonitor-ran" "the Stop ran nothing the planted config names" || return 1
+    assert_eq "$head" "$(sed -n 2p "$run/progress")" "the Stop read HEAD in the recorded folders" || return 1
+}
+
+# The autosave in a run's worktree reads the git folders the first start
+# recorded, never the ones the worktree's .git file names: a .git file
+# pointed at a copy of the run's git folder, whose repository's config names
+# a clean filter the worktree's .gitattributes asks for, runs nothing as the
+# autosave stages the tree, and the snapshot lands in the recorded folder.
+test_run_autosave_reads_the_recorded_git_folders() {
+    _un_session "as"
+    local run common decoy uuid=12345678-1234-1234-1234-123456789abc
+    run=$(_un_run)
+    _un_linked_worktree "as" || { echo "  fixture: no linked worktree"; return 1; }
+    common=$(cat "$run/common")
+    decoy="$TEST_TMPDIR/decoy-git"
+    cp -R "$common" "$decoy" || return 1
+    printf '%s\n' "$decoy" > "$decoy/worktrees/wt/commondir"
+    printf '#!/bin/sh\n: > %q\ncat\n' "$TEST_TMPDIR/filter-ran" > "$TEST_TMPDIR/filter"
+    chmod +x "$TEST_TMPDIR/filter"
+    git --git-dir="$decoy" config filter.planted.clean "$TEST_TMPDIR/filter" || return 1
+    printf '* filter=planted\n' > "$CLAUDE_SESSION_DIR/.gitattributes"
+    printf 'gitdir: %s\n' "$decoy/worktrees/wt" > "$CLAUDE_SESSION_DIR/.git"
+    GIT_INDEX_FILE="$TEST_TMPDIR/index" git -C "$CLAUDE_SESSION_DIR" add -A > /dev/null 2>&1
+    assert_exists "$TEST_TMPDIR/filter-ran" "fixture: git in the worktree runs the planted filter" || return 1
+    rm -f "$TEST_TMPDIR/filter-ran"
+    printf 'changed\n' > "$CLAUDE_SESSION_DIR/README.md"
+    printf '{"session_id":"%s","tool_name":"Edit","tool_input":{"file_path":"%s"}}' "$uuid" "$CLAUDE_SESSION_DIR/README.md" \
+        | CS_TEST_SYNC=1 bash "$HOOKS_DIR/autosave-commits.sh" || return 1
+    assert_not_exists "$TEST_TMPDIR/filter-ran" "the autosave ran nothing the planted config names" || return 1
+    assert_eq "changed" "$(GIT_DIR="$(cat "$run/gitdir")" git show "refs/worktree/cs/session/$uuid:README.md" 2>/dev/null)" "the snapshot is in the recorded git folder" || return 1
+}
+
+# The hook's git in the run's worktree reads the git folders the first start
+# recorded, never the worktree's own .git file or commondir, which the run's
+# shell can rewrite: a commondir pointed at a copy of the repository whose
+# config names an fsmonitor program, and where the run's branch is at another
+# commit, runs nothing through the Stop, which parks the run, naming it, as
+# git would read the refs there.
+test_run_hook_git_reads_the_recorded_git_folders() {
+    _un_session "fm"
+    local run common decoy head other
+    run=$(_un_run)
+    _un_linked_worktree "fm" || { echo "  fixture: no linked worktree"; return 1; }
+    common=$(cat "$run/common")
+    decoy="$TEST_TMPDIR/decoy-git"
+    cp -R "$common" "$decoy" || return 1
+    printf '#!/bin/sh\n: > %q\n' "$TEST_TMPDIR/fsmonitor-ran" > "$TEST_TMPDIR/fsmonitor"
+    chmod +x "$TEST_TMPDIR/fsmonitor"
+    git --git-dir="$decoy" config core.fsmonitor "$TEST_TMPDIR/fsmonitor" || return 1
+    head=$(_un_head)
+    other=$(git --git-dir="$decoy" -c user.name=alice -c user.email=alice@example.com commit-tree "$head^{tree}" -p "$head" -m decoy) || return 1
+    git --git-dir="$decoy" update-ref refs/heads/cs/fm "$other" || return 1
+    printf '%s\n' "$decoy" > "$(cat "$run/gitdir")/commondir"
+    assert_eq "$other" "$(git -C "$CLAUDE_SESSION_DIR" rev-parse HEAD 2>/dev/null)" "fixture: git in the worktree reads the decoy's branch" || return 1
+    git -C "$CLAUDE_SESSION_DIR" status --porcelain > /dev/null 2>&1
+    assert_exists "$TEST_TMPDIR/fsmonitor-ran" "fixture: git in the worktree runs the planted program" || return 1
+    rm -f "$TEST_TMPDIR/fsmonitor-ran"
+    _un_stop "Working." > /dev/null || return 1
+    assert_not_exists "$TEST_TMPDIR/fsmonitor-ran" "the Stop ran nothing the planted config names" || return 1
+    assert_eq "parked" "$(cat "$run/state")" "the run is parked" || return 1
+    assert_file_contains "$run/facts.md" "^Outcome: parked, the commondir in $(cat "$run/gitdir"), the git folder of the run's worktree, names $decoy, where the run's first start recorded $common in $run/common, and git in the worktree would read the refs there; point it back at $common\.$" "facts.md names the commondir" || return 1
+    assert_file_contains "$run/facts.md" "^no branch at no HEAD\." "facts.md reads no HEAD where the refs would be read elsewhere" || return 1
 }
 
 # A run with no command item and no run/branch parks too: no round goes
@@ -5677,7 +5811,12 @@ run_test test_run_refs_after_left_empty_by_the_check_script_parks_the_run
 run_test test_run_refs_without_refs_after_are_read_at_the_compare
 run_test test_run_branch_record_gone_mid_round_parks_naming_it
 run_test test_run_common_record_gone_mid_round_parks_naming_it
+run_test test_run_without_its_gitdir_record_parks_naming_it
 run_test test_run_parks_when_the_repository_git_folder_holds_commondir
+run_test test_run_parks_when_its_git_folder_records_lead_through_a_link
+run_test test_run_hook_git_reads_past_the_worktrees_git_file
+run_test test_run_autosave_reads_the_recorded_git_folders
+run_test test_run_hook_git_reads_the_recorded_git_folders
 run_test test_run_without_its_branch_record_and_no_command_item_parks
 run_test test_run_check_run_started_by_v6_is_not_judged_in_the_same_stop
 run_test test_run_check_run_of_another_run_is_not_this_rounds
