@@ -11,6 +11,9 @@ INSTALL_SH="$SCRIPT_DIR/../install.sh"
 _ROTATE_WRAP_ASK_RE='Ctrl\+X R.*\[y/n\]'
 # The installer's offer to add the cs -shell-init line, as an expect -re pattern.
 _SHELL_INIT_ASK_RE='Add them to .*\[y/n\]'
+# The installer's offer to install ripgrep, which asks only on a host with no
+# rg on PATH, as an expect -re pattern.
+_RIPGREP_ASK_RE='Install ripgrep\? \[y/N\]'
 
 # Override teardown: also reset HOME if a test set it.
 teardown() {
@@ -41,6 +44,7 @@ expect {
     -re {status line.*\[Y/n\]} { send "n"; exp_continue }
     -re {$_ROTATE_WRAP_ASK_RE} { send "n"; exp_continue }
     -re {$_SHELL_INIT_ASK_RE} { $action }
+    -re {$_RIPGREP_ASK_RE} { send "n"; exp_continue }
     timeout { exit 124 }
     eof
 }
