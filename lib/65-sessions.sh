@@ -626,8 +626,9 @@ _volume_mounted_under() {  # dir
 # feature has not changed since the copy (_worktree_import_unchanged, from
 # the base's record of the feature), which is never compared; one under a
 # regenerable directory is listed without that comparison, as the retire
-# does not trash it either. Fails when git cannot list them. The caller
-# checks the base's record first (_worktree_import_record_check).
+# does not trash it either. Fails when git cannot list them, and with 3 when
+# cs cannot tell which files under the import roots the feature changed.
+# The caller checks the base's record first (_worktree_import_record_check).
 _worktree_untracked_paths() {  # worktree_dir [base_dir]
     local listing more regenerable record name="${1##*/}"
     listing=$(_worktree_others "$1") || return 1
@@ -637,7 +638,7 @@ _worktree_untracked_paths() {  # worktree_dir [base_dir]
         more=$(printf '%s\n' "$more" | _regenerable_filter other) || return 1
         record=$(_worktree_import_record "$2" "${name#*@}")
         if [ -n "$more" ] && [ -d "$record" ]; then
-            more=$(printf '%s\n' "$more" | _worktree_import_unchanged "$1" "$record" | env LC_ALL=C sed -n 's/^other //p') || return 1
+            more=$(printf '%s\n' "$more" | _worktree_import_unchanged "$1" "$record" | env LC_ALL=C sed -n 's/^other //p') || return 3
         fi
         [ -z "$more" ] || more=$(printf '%s\n' "$more" | _mark_base_held "$1" "$2" | env LC_ALL=C sed -n 's/^other //p') || return 1
         [ -z "$regenerable" ] || more="$regenerable${more:+$'\n'$more}"
@@ -724,7 +725,11 @@ _remove_one_session() {
                 if [ -d "$import_record" ] && ! bad_record=$(_worktree_import_record_check "$import_record" "$session_dir"); then
                     error "$bad_record, so nothing was removed. Delete $import_record to have cs -rm compare every ignored file of the feature with the base, then run it again."
                 fi
-                untracked=$(_worktree_untracked_paths "$session_dir" "$wt_base_dir") \
+                local listed=0
+                untracked=$(_worktree_untracked_paths "$session_dir" "$wt_base_dir") || listed=$?
+                [ "$listed" != 3 ] \
+                    || error "cs could not tell which files under the import roots of $session_dir the feature changed since the copy, so nothing was removed."
+                [ "$listed" = 0 ] \
                     || error "git could not list the files in $session_dir; refusing to remove what it cannot list"
                 if [ -n "$untracked" ]; then
                     untracked_listing=$(_untracked_listing "$session_dir" "$untracked") \

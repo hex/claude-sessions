@@ -104,14 +104,23 @@ _worktree_import_record_write() {  # base_dir task wt_dir roots
     fi
 }
 
-# Prints why, and fails, when <record> names a root that is no directory
-# inside <wt_dir>: an empty name, an absolute one, one holding a "." or ".."
-# name, or one on a path through a link. Every use of a record's roots, a
+# Prints why, and fails, when <record> lacks its roots or files list, when
+# its files list is cut short or holds a record cs cannot read, or when it
+# names a root that is no directory inside <wt_dir>: an empty name, an
+# absolute one, one holding a "." or ".." name, or one on a path through a
+# link. Every use of a record's roots, a
 # change of mode above all, asks this first. Runs command-substituted.
 _worktree_import_record_check() {  # record wt_dir
     local root
     if [ ! -f "$1/roots" ] || [ ! -f "$1/files" ]; then
         printf 'The record cs keeps of the directories it copied into the feature, %s, lacks its roots or files list' "$1"
+        return 1
+    fi
+    # Each record of the files list as _CS_IMPORT_FILES_PERL writes it, the
+    # last one ended by its NUL too, so a list cut short is never read as a
+    # shorter one.
+    if ! perl -0 -ne 'chomp or exit 1; /\A\d+ \d+\.\d{6}\t./s or exit 1' -- "$1/files" 2> /dev/null; then
+        printf 'The record cs keeps of the directories it copied into the feature, %s, has a files list cs cannot read' "$1"
         return 1
     fi
     while IFS= read -r -d '' root; do

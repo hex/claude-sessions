@@ -8461,14 +8461,23 @@ _worktree_import_record_write() {  # base_dir task wt_dir roots
     fi
 }
 
-# Prints why, and fails, when <record> names a root that is no directory
-# inside <wt_dir>: an empty name, an absolute one, one holding a "." or ".."
-# name, or one on a path through a link. Every use of a record's roots, a
+# Prints why, and fails, when <record> lacks its roots or files list, when
+# its files list is cut short or holds a record cs cannot read, or when it
+# names a root that is no directory inside <wt_dir>: an empty name, an
+# absolute one, one holding a "." or ".." name, or one on a path through a
+# link. Every use of a record's roots, a
 # change of mode above all, asks this first. Runs command-substituted.
 _worktree_import_record_check() {  # record wt_dir
     local root
     if [ ! -f "$1/roots" ] || [ ! -f "$1/files" ]; then
         printf 'The record cs keeps of the directories it copied into the feature, %s, lacks its roots or files list' "$1"
+        return 1
+    fi
+    # Each record of the files list as _CS_IMPORT_FILES_PERL writes it, the
+    # last one ended by its NUL too, so a list cut short is never read as a
+    # shorter one.
+    if ! perl -0 -ne 'chomp or exit 1; /\A\d+ \d+\.\d{6}\t./s or exit 1' -- "$1/files" 2> /dev/null; then
+        printf 'The record cs keeps of the directories it copied into the feature, %s, has a files list cs cannot read' "$1"
         return 1
     fi
     while IFS= read -r -d '' root; do
@@ -19228,8 +19237,9 @@ _volume_mounted_under() {  # dir
 # feature has not changed since the copy (_worktree_import_unchanged, from
 # the base's record of the feature), which is never compared; one under a
 # regenerable directory is listed without that comparison, as the retire
-# does not trash it either. Fails when git cannot list them. The caller
-# checks the base's record first (_worktree_import_record_check).
+# does not trash it either. Fails when git cannot list them, and with 3 when
+# cs cannot tell which files under the import roots the feature changed.
+# The caller checks the base's record first (_worktree_import_record_check).
 _worktree_untracked_paths() {  # worktree_dir [base_dir]
     local listing more regenerable record name="${1##*/}"
     listing=$(_worktree_others "$1") || return 1
@@ -19239,7 +19249,7 @@ _worktree_untracked_paths() {  # worktree_dir [base_dir]
         more=$(printf '%s\n' "$more" | _regenerable_filter other) || return 1
         record=$(_worktree_import_record "$2" "${name#*@}")
         if [ -n "$more" ] && [ -d "$record" ]; then
-            more=$(printf '%s\n' "$more" | _worktree_import_unchanged "$1" "$record" | env LC_ALL=C sed -n 's/^other //p') || return 1
+            more=$(printf '%s\n' "$more" | _worktree_import_unchanged "$1" "$record" | env LC_ALL=C sed -n 's/^other //p') || return 3
         fi
         [ -z "$more" ] || more=$(printf '%s\n' "$more" | _mark_base_held "$1" "$2" | env LC_ALL=C sed -n 's/^other //p') || return 1
         [ -z "$regenerable" ] || more="$regenerable${more:+$'\n'$more}"
@@ -19326,7 +19336,11 @@ _remove_one_session() {
                 if [ -d "$import_record" ] && ! bad_record=$(_worktree_import_record_check "$import_record" "$session_dir"); then
                     error "$bad_record, so nothing was removed. Delete $import_record to have cs -rm compare every ignored file of the feature with the base, then run it again."
                 fi
-                untracked=$(_worktree_untracked_paths "$session_dir" "$wt_base_dir") \
+                local listed=0
+                untracked=$(_worktree_untracked_paths "$session_dir" "$wt_base_dir") || listed=$?
+                [ "$listed" != 3 ] \
+                    || error "cs could not tell which files under the import roots of $session_dir the feature changed since the copy, so nothing was removed."
+                [ "$listed" = 0 ] \
                     || error "git could not list the files in $session_dir; refusing to remove what it cannot list"
                 if [ -n "$untracked" ]; then
                     untracked_listing=$(_untracked_listing "$session_dir" "$untracked") \
