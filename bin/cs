@@ -8753,10 +8753,10 @@ _worktree_import_roots() {  # base_dir out
 # command-substituted: never warns or exits.
 _worktree_import_space() {  # base_dir roots dest_dir why
     local root need=0 kib space total free left
-    local -a size=(du -sk)
-    _cp_is_gnu || size=(du -skl)
+    local -a measure=(du -sk)
+    _cp_is_gnu || measure=(du -skl)
     while IFS= read -r -d '' root; do
-        if ! kib=$("${size[@]}" "$1/$root" | env LC_ALL=C awk '{ print $1 }') || [ -z "$kib" ]; then
+        if ! kib=$("${measure[@]}" "$1/$root" | env LC_ALL=C awk '{ print $1 }') || [ -z "$kib" ]; then
             printf 'cs could not measure %s, which .worktreeinclude names, so no feature was created\n' "$(_printable_name "$1/$root")"
             return 1
         fi
