@@ -3819,6 +3819,23 @@ test_run_common_record_gone_mid_round_parks_naming_it() {
     assert_file_contains "$run/facts.md" "Outcome: parked, $run/common, where the run's first start recorded the git folder of the repository $CLAUDE_SESSION_DIR belongs to, is missing or names no folder, so cs cannot tell which repository's refs the Done when checks are held to\." "facts.md names the file" || return 1
 }
 
+# A commondir in the repository's git folder, which a run's shell on Linux
+# can write while the base has none, parks the run at its next Stop, naming
+# it: git in the base checkout reads the refs and objects of the folder it
+# names, and so would the hook and the check script.
+test_run_parks_when_the_repository_git_folder_holds_commondir() {
+    _un_session "cd"
+    local run common decoy
+    run=$(_un_run)
+    common=$(cat "$run/common")
+    git init -q "$TEST_TMPDIR/decoy" || { echo "  fixture: no decoy"; return 1; }
+    decoy=$(cd -P "$TEST_TMPDIR/decoy/.git" && pwd -P)
+    printf '%s\n' "$decoy" > "$common/commondir"
+    _un_stop "Working." > /dev/null || return 1
+    assert_eq "parked" "$(cat "$run/state")" "the run is parked" || return 1
+    assert_file_contains "$run/facts.md" "^Outcome: parked, the repository's git folder $common holds commondir, which has git in the base checkout read the refs and objects of the folder it names in their place; remove it once you have checked what it names\.$" "facts.md names the file" || return 1
+}
+
 # A run with no command item and no run/branch parks too: no round goes
 # without the record.
 test_run_without_its_branch_record_and_no_command_item_parks() {
@@ -5660,6 +5677,7 @@ run_test test_run_refs_after_left_empty_by_the_check_script_parks_the_run
 run_test test_run_refs_without_refs_after_are_read_at_the_compare
 run_test test_run_branch_record_gone_mid_round_parks_naming_it
 run_test test_run_common_record_gone_mid_round_parks_naming_it
+run_test test_run_parks_when_the_repository_git_folder_holds_commondir
 run_test test_run_without_its_branch_record_and_no_command_item_parks
 run_test test_run_check_run_started_by_v6_is_not_judged_in_the_same_stop
 run_test test_run_check_run_of_another_run_is_not_this_rounds

@@ -1316,6 +1316,25 @@ test_launch_stops_when_the_worktree_names_other_git_folders() {
     assert_eq "1" "$(wc -l < "$TEST_TMPDIR/claude-args" | tr -d ' ')" "claude started only the first time" || return 1
 }
 
+# A start over a repository whose git folder holds commondir stops the open,
+# naming it: git in the base checkout then reads the refs and objects of
+# the folder it names, and a Linux start, which lists only paths that exist,
+# leaves the name writable while the base has none.
+test_launch_stops_when_the_repository_git_folder_holds_commondir() {
+    local out err common decoy
+    _deploy_rail_files
+    _claude_records_its_args
+    out=$(_start_run) || { echo "  $out"; return 1; }
+    common=$(cat "$(RUN)/common")
+    git init -q "$TEST_TMPDIR/decoy" || { echo "  fixture: no decoy"; return 1; }
+    decoy=$(cd -P "$TEST_TMPDIR/decoy/.git" && pwd -P)
+    printf '%s\n' "$decoy" > "$common/commondir"
+    err=$("$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on over a commondir in the repository's git folder"; return 1; }
+    assert_eq "Error: base@feat: the unattended run is running, and the repository's git folder $common holds commondir, which has git in the base checkout read the refs and objects of the folder it names in their place, so cs cannot tell which folders of the repository the run's shell may write. Remove $common/commondir once you have checked what it names, then reopen." \
+        "$(printf '%s\n' "$err" | tail -1)" "the open names the file" || return 1
+    assert_eq "1" "$(wc -l < "$TEST_TMPDIR/claude-args" | tr -d ' ')" "claude started only the first time" || return 1
+}
+
 # A restart without run/gitdir or run/common stops the open, naming the
 # file: cs reads neither from the worktree, which the run can rewrite.
 test_launch_stops_without_the_runs_git_folder_records() {
@@ -1445,8 +1464,8 @@ test_launch_denies_only_existing_ref_paths_away_from_macos() {
         "$(jq -r '.sandbox.filesystem.denyWrite[]' "$(RUN)/settings.json")" "only the paths that exist are denied" || return 1
 }
 
-# A shallow base keeps shallow and its lock writable: gc, prune, repack and a
-# deepening fetch in its worktree rewrite them; Seatbelt takes a write to
+# A shallow base keeps shallow and its lock writable: a deepening fetch
+# (--deepen, --unshallow), prune and repack in its worktree rewrite them; Seatbelt takes a write to
 # each, and still refuses another name starting with shallow. A base that is
 # not shallow at the start has both denied on macOS, where a shallow file
 # written there would cut the base's history short.
@@ -1598,7 +1617,9 @@ EOF
 # none the table needs: Claude Code's Linux sandbox blocks a missing path by
 # mounting a placeholder there, so the fixture makes each denied entry
 # first. shallow is left out: a shallow file makes the base shallow, where
-# it stays writable (test_launch_leaves_shallow_writable_in_a_shallow_base).
+# it stays writable (test_launch_leaves_shallow_writable_in_a_shallow_base);
+# so is the common folder's commondir, which stops the start
+# (test_launch_stops_when_the_repository_git_folder_holds_commondir).
 test_launch_git_folder_entries_are_denied_as_the_spec_lists_away_from_macos() {
     local out base common run rows verdict path scope expect target bad PATH="$PATH"
     _deploy_rail_files
@@ -1614,7 +1635,8 @@ test_launch_git_folder_entries_are_denied_as_the_spec_lists_away_from_macos() {
     [ "$(printf '%s\n' "$rows" | wc -l)" -gt 100 ] || { echo "  fixture: the spec's table has $(printf '%s\n' "$rows" | wc -l) rows"; return 1; }
     while IFS=$'\t' read -r verdict path; do
         for scope in "" modules/sub/ modules/sub/modules/nested/ worktrees/sib/; do
-            [ "$(_git_layout_verdict "$verdict" "$scope" "$run")" = denied ] && [ "$scope$path" != shallow ] || continue
+            [ "$(_git_layout_verdict "$verdict" "$scope" "$run")" = denied ] || continue
+            case "$scope$path" in shallow|commondir) continue ;; esac
             target="$common/$scope$path"
             case "$path" in */) target="${target}probe" ;; esac
             mkdir -p "$(dirname "$target")"
@@ -1623,14 +1645,13 @@ test_launch_git_folder_entries_are_denied_as_the_spec_lists_away_from_macos() {
     done <<EOF
 $rows
 EOF
-    printf '.\n' > "$common/commondir"
     _stage_os Linux
     "$CS_BIN" base@feat <<< "" > /dev/null 2>&1 || { echo "  the reopen failed"; return 1; }
     jq -r '.sandbox.filesystem.denyWrite[]' "$(RUN)/settings.json" > "$TEST_TMPDIR/denies"
     bad=$(while IFS=$'\t' read -r verdict path; do
             for scope in "" modules/sub/ modules/sub/modules/nested/ worktrees/sib/ "worktrees/$run/"; do
                 expect=$(_git_layout_verdict "$verdict" "$scope" "$run")
-                [ "$scope$path" != shallow ] || continue
+                case "$scope$path" in shallow|commondir) continue ;; esac
                 target="$common/$scope$path"
                 case "$path" in */) target="${target}probe" ;; esac
                 printf '%s\t%s\t%s\n' "$expect" "$target" "$scope$path"
@@ -4025,6 +4046,7 @@ run_test test_launch_ref_denies_follow_the_branch_the_first_start_recorded
 run_test test_launch_stops_without_the_runs_branch_record
 run_test test_launch_records_the_runs_git_folders
 run_test test_launch_stops_when_the_worktree_names_other_git_folders
+run_test test_launch_stops_when_the_repository_git_folder_holds_commondir
 run_test test_launch_stops_without_the_runs_git_folder_records
 run_test test_launch_stops_on_a_reftable_base
 run_test test_launch_stops_on_a_base_whose_git_folder_path_holds_glob_characters
