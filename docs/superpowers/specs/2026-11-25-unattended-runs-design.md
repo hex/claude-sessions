@@ -154,6 +154,145 @@ The sandbox is the rail for each item in the run's shell. The last column is ope
 
 The sandbox replaces two rails of the second draft. An empty `GH_CONFIG_DIR` leaked the keyring token through `gh auth token`, and a push URL set through `GIT_CONFIG_COUNT` leaked through an explicit URL; both are dropped.
 
+#### The base's git folder, entry by entry
+
+A commit in the run's linked worktree writes the base's git folder, so Claude Code makes it a write root of the run's sandbox. cs denies every entry of that folder the run does not need, and writes in the table below, per entry, why the run needs each one it leaves writable. The list of entries comes from git, not from findings:
+
+- **layout**: the entries `gitrepository-layout(5)` names for git 2.54.0 (`git help gitrepository-layout`, dated 2026-04-19);
+- **binary**: the file names the git 2.54.0 binary holds (`strings "$(git --exec-path)/git"`, filtered to names of a git folder: the pseudo-refs and state files, `sequencer/`, `rebase-merge/`, `rebase-apply/`, `gc.pid`, `fsmonitor--daemon`, `objects/info/commit-graph` and the like);
+- **template**: what `git init` writes besides (`description`);
+- **cs**: a name the run makes that neither source names (a branch or a worktree it makes after the start, any other name).
+
+The rows are the entries of the repository's own git folder, the common folder. The same entries under a base submodule's git folder (`modules/<name>/`, nested ones too) and under another worktree's folder that exists at the start (`worktrees/<sib>/`) are all denied: the run needs nothing there, as its own submodules live under its own folder (`worktrees/<run>/modules/`, measured with `modules` denied: `submodule update --init --recursive`, a commit in a submodule and in a nested one, and recording both, all exit 0). The same entries under the run's own folder, `worktrees/<run>/`, are all needed: git writes the worktree's HEAD, index, reflog, pseudo-refs, merge and rebase state and submodules there; the entries git reads only in the common folder (`config`, `hooks`, `objects`, `refs` but `refs/bisect`, `refs/rewritten` and `refs/worktree`) do nothing there; and `commondir` and `gitdir`, which steer git in the run's worktree, are compared with the records the first start wrote at every restart (`_unattended_check_git_folders`). An entry ending in `/` is a new name made in that folder. The placeholders: `<own>` the run's branch, `<new>` a branch no ref has made yet, `<other>` another branch, `<sha>` an object name, `<name>` a submodule, `<run>` the run's worktree folder, `<later>` a worktree folder made after the start, `<sib>` another worktree's folder that exists at the start.
+
+On macOS a name that does not exist yet is denied too, and a folder's other names are denied by globs (every printable ASCII name but the ones needed; Seatbelt folds case before it matches). On Linux Claude Code mounts a placeholder at a missing deny path, so only names that exist at the start are listed, and an entry the table denies stays writable there until it exists at a start. A name holding a character outside printable ASCII, or starting with a space, stays writable on macOS: git reads no such name.
+
+`tests/test_unattended.sh` reads this table: each row is probed under Seatbelt with the deny list a start writes (macOS), and checked against the list a Linux start writes for a base where the entry exists; a row whose verdict is neither denied nor needed, an entry denied that the start leaves writable, or one needed that it denies, fails the test.
+
+One class stays open: the run needs `objects/`, and git does not check an object's name against its content when it reads it, so the run can replace an existing loose object or pack and `git log` in the base shows what it wrote (measured: a commit file replaced by another commit's showed the planted message; `git fsck` reports a hash mismatch). No list of paths closes it.
+
+<!-- git-layout:start -->
+| Entry | Verdict | Source | Why |
+|---|---|---|---|
+| `objects/` | needed | layout | the run's commits write their objects here, and a fetch its packs |
+| `objects/ab/` | needed | layout | a loose object |
+| `objects/pack/` | needed | layout | a fetch writes its pack, index, `.keep`, `.rev` and `.promisor` here |
+| `objects/tmp_objdir-<sha>/` | needed | binary | git makes a temporary object store here (`log --remerge-diff`) |
+| `objects/loose-object-idx` | needed | binary | git writes it beside each loose object in a base that sets `extensions.compatObjectFormat`, and reads it only there |
+| `objects/info/` | denied | layout | |
+| `objects/info/packs` | denied | layout | |
+| `objects/info/alternates` | denied | layout | |
+| `objects/info/http-alternates` | denied | layout | |
+| `objects/info/commit-graph` | denied | binary | |
+| `objects/info/commit-graphs/` | denied | binary | |
+| `objects/pack/multi-pack-index` | denied | binary | |
+| `objects/pack/multi-pack-index.d/` | denied | binary | |
+| `refs/` | denied | layout | |
+| `refs/heads/<own>` | needed | layout | the run's branch |
+| `refs/heads/<own>.lock` | needed | layout | git locks the run's branch to move it |
+| `refs/heads/<new>` | needed | cs | a branch the run makes, or Claude Code for a subagent started with isolation "worktree" |
+| `refs/heads/<other>` | denied | layout | |
+| `refs/heads/<other>.lock` | denied | layout | |
+| `refs/tags/` | denied | layout | |
+| `refs/remotes/` | denied | layout | |
+| `refs/replace/` | denied | layout | |
+| `refs/notes/` | denied | binary | |
+| `refs/stash` | denied | binary | |
+| `refs/bisect/` | denied | layout | |
+| `refs/rewritten/` | denied | layout | |
+| `refs/worktree/` | denied | layout | |
+| `refs/prefetch/` | denied | binary | |
+| `refs/namespaces/` | denied | binary | |
+| `refs/bundles/` | denied | binary | |
+| `packed-refs` | denied | layout | |
+| `packed-refs.lock` | needed | binary | git takes it for every ref update, the run's own commits included, and a rebase it is refused stops halfway |
+| `HEAD` | denied | layout | |
+| `HEAD.lock` | denied | binary | |
+| `config` | denied | layout | |
+| `config.lock` | denied | binary | |
+| `config.worktree` | denied | layout | |
+| `branches/` | denied | layout | |
+| `hooks/` | denied | layout | |
+| `common/` | denied | layout | |
+| `index` | denied | layout | |
+| `index.lock` | denied | binary | |
+| `next-index-1.lock` | denied | binary | |
+| `sharedindex.<sha>` | denied | layout | |
+| `info/` | denied | layout | |
+| `info/refs` | denied | layout | |
+| `info/grafts` | denied | layout | |
+| `info/exclude` | denied | layout | |
+| `info/attributes` | denied | layout | |
+| `info/sparse-checkout` | denied | layout | |
+| `remotes/` | denied | layout | |
+| `logs/` | denied | layout | |
+| `logs/HEAD` | denied | layout | |
+| `logs/refs/heads/<own>` | needed | layout | the run's branch's reflog |
+| `logs/refs/heads/<new>` | needed | cs | the reflog of a branch the run makes |
+| `logs/refs/heads/<other>` | denied | layout | |
+| `logs/refs/tags/` | denied | layout | |
+| `logs/refs/remotes/` | denied | binary | |
+| `logs/refs/stash` | denied | binary | |
+| `logs/refs/bisect/` | denied | binary | |
+| `logs/refs/rewritten/` | denied | binary | |
+| `logs/refs/worktree/` | denied | binary | |
+| `logs/refs/.tmp-renamed-log` | denied | binary | |
+| `shallow` | denied | layout | |
+| `shallow.lock` | denied | binary | |
+| `commondir` | denied | layout | |
+| `gitdir` | denied | binary | |
+| `modules/` | denied | layout | |
+| `modules/<name>/` | denied | layout | |
+| `worktrees/` | needed | layout | Claude Code makes the worktree of a subagent started with isolation "worktree" here, and the run may make one |
+| `worktrees/<run>/` | needed | layout | the run's own worktree folder |
+| `worktrees/<later>/` | needed | cs | a worktree made after the start, which the next start lists |
+| `worktrees/<sib>/` | denied | layout | |
+| `worktrees/<sib>/gitdir` | denied | layout | |
+| `worktrees/<sib>/locked` | denied | layout | |
+| `worktrees/<sib>/config.worktree` | denied | layout | |
+| `worktrees/<sib>/commondir` | denied | layout | |
+| `ORIG_HEAD` | denied | binary | |
+| `FETCH_HEAD` | denied | binary | |
+| `MERGE_HEAD` | denied | binary | |
+| `MERGE_MODE` | denied | binary | |
+| `MERGE_MSG` | denied | binary | |
+| `MERGE_RR` | denied | binary | |
+| `MERGE_AUTOSTASH` | denied | binary | |
+| `CHERRY_PICK_HEAD` | denied | binary | |
+| `REVERT_HEAD` | denied | binary | |
+| `REBASE_HEAD` | denied | binary | |
+| `AUTO_MERGE` | denied | binary | |
+| `BISECT_ANCESTORS_OK` | denied | binary | |
+| `BISECT_EXPECTED_REV` | denied | binary | |
+| `BISECT_FIRST_PARENT` | denied | binary | |
+| `BISECT_HEAD` | denied | binary | |
+| `BISECT_LOG` | denied | binary | |
+| `BISECT_NAMES` | denied | binary | |
+| `BISECT_RUN` | denied | binary | |
+| `BISECT_START` | denied | binary | |
+| `BISECT_TERMS` | denied | binary | |
+| `COMMIT_EDITMSG` | denied | binary | |
+| `SQUASH_MSG` | denied | binary | |
+| `TAG_EDITMSG` | denied | binary | |
+| `NOTES_EDITMSG` | denied | binary | |
+| `EDIT_DESCRIPTION` | denied | binary | |
+| `NOTES_MERGE_PARTIAL` | denied | binary | |
+| `NOTES_MERGE_REF` | denied | binary | |
+| `NOTES_MERGE_WORKTREE/` | denied | binary | |
+| `rebase-apply/` | denied | binary | |
+| `rebase-merge/` | denied | binary | |
+| `sequencer/` | denied | binary | |
+| `rr-cache/` | denied | binary | |
+| `description` | denied | template | |
+| `gc.pid` | denied | binary | |
+| `gc.log` | denied | binary | |
+| `lost-found/` | denied | binary | |
+| `fsmonitor--daemon/` | denied | binary | |
+| `fsmonitor--daemon.ipc` | denied | binary | |
+| `reftable/` | denied | binary | |
+| `anyname` | denied | cs | any other name, one a later git reads included |
+<!-- git-layout:end -->
+
 ### 4. Rotation during a drain
 
 A drain cannot rotate today, so a long run would park on the 85% context breaker. The fix is a bug fix of its own that lands before PR 1: `docs/superpowers/specs/2026-11-25-drain-rotation-fix.md`. This spec uses two things it provides. `queue.state`, `run/` and `notes/` survive `/clear`, so the fresh conversation's next Stop resumes the run with the handoff carrying the current item; and the session's `wake/` folder, with its own `FileChanged` branch, carries the check script's wake.
