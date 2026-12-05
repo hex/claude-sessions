@@ -5685,6 +5685,26 @@ test_retire_keeps_the_copy_when_the_removal_leaves_no_checkout() {
     done
 }
 
+# A removal that deletes a notes file and fails leaves the copy it kept, as
+# the worktree no longer holds all of it; the retry keeps what is left into
+# that same folder, which the run folder records, so one run has one folder.
+test_retire_retry_keeps_into_the_folder_the_failed_attempt_kept() {
+    local base=partway wt="$CS_SESSIONS_ROOT/partway@task1" sha bin output status=0
+    local dir="$CS_SESSIONS_ROOT/partway/.cs/local/unattended"
+    _keep_fixture "$base" tracked partway || return 1
+    sha=$(land_feature "$base" task1) || { echo "  FAIL: integrate fixture"; return 1; }
+    bin=$(_git_failing_removal "rm -f \"$wt/.cs/local/unattended/notes/report.md\"")
+    output=$(PATH="$bin:$PATH" "$CS_BIN" "$base" -retire-feature task1 "$sha" 2>&1) || status=$?
+    assert_eq "1" "$status" "fixture: the first removal fails" || return 1
+    assert_eq "The unattended run's notes/, facts.md and brief.md are kept at $dir/task1." \
+        "$(printf '%s\n' "$output" | tail -n 1)" "fixture: the failed attempt names its copy" || return 1
+    output=$("$CS_BIN" "$base" -retire-feature task1 "$sha" 2>&1) || { echo "  FAIL: the retry failed: $output"; return 1; }
+    assert_eq "The unattended run's notes/, facts.md and brief.md are kept at $dir/task1" \
+        "$(printf '%s\n' "$output" | grep "^The unattended run's")" "the retry keeps into the same folder" || return 1
+    assert_not_exists "$dir/task1@2" "the run gets no second folder" || return 1
+    assert_eq "same" "$(_keep_bytes "$dir/task1/notes/report.md" "report of the partway run")" "the file the removal deleted is kept" || return 1
+}
+
 # git worktree remove stops at the first file it cannot delete and forgets
 # the worktree all the same, so what is left can still hold every record and
 # be no checkout: no /finish runs there again. The refusal then says what cs
@@ -5713,6 +5733,7 @@ test_retire_tracked_mode_says_to_fuse_what_a_dead_checkout_still_holds() {
 }
 
 run_test test_retire_keeps_the_copy_when_the_removal_leaves_no_checkout
+run_test test_retire_retry_keeps_into_the_folder_the_failed_attempt_kept
 run_test test_retire_tracked_mode_says_to_fuse_what_a_dead_checkout_still_holds
 
 # A removal that deleted tracked files and left a checkout: the next /finish
