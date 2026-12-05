@@ -2176,7 +2176,7 @@ impl App {
         // An adopted link loses only the link; the age state is the project's.
         let was_link = is_symlink(&path);
         match session::remove_session_path(&root, name, &path, grants) {
-            Ok(_) => {
+            Ok(()) => {
                 match if was_link { Ok(None) } else { drop_age_state(name) } {
                     Ok(None) => self.set_status(format!("Deleted: {}", name), StatusLevel::Success),
                     Ok(Some(dir)) => self.set_status(
@@ -2215,7 +2215,7 @@ impl App {
             let was_link = is_symlink(&path);
             let result = session::remove_session_path(&root, name, &path, grants);
             match result {
-                Ok(_) => {
+                Ok(()) => {
                     deleted += 1;
                     self.flash_row(name.clone(), FlashKind::Success);
                     match if was_link { Ok(None) } else { drop_age_state(name) } {

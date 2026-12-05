@@ -1484,9 +1484,8 @@ fn live_feature_of(root: &Path, name: &str) -> std::io::Result<Option<(String, u
 /// so, anywhere, is a session a `cs <name> --remote` server serves
 /// ([`served_refusal`]). A live session and one holding files beyond cs's
 /// own are refused unless `grants` allows them; a mounted vault or volume is
-/// refused always. Gives the lines that say what was kept of an unattended
-/// run's files, empty when nothing was.
-pub fn remove_session_path(root: &Path, name: &str, path: &Path, grants: RemoveGrants) -> std::io::Result<Vec<String>> {
+/// refused always.
+pub fn remove_session_path(root: &Path, name: &str, path: &Path, grants: RemoveGrants) -> std::io::Result<()> {
     if let Some(refusal) = caller_refusal(root, name, path)? {
         return Err(std::io::Error::other(refusal));
     }
@@ -1539,7 +1538,7 @@ pub fn remove_session_path(root: &Path, name: &str, path: &Path, grants: RemoveG
         fs::remove_dir_all(path)?;
     }
     discard_spawn_seeds(root, name);
-    Ok(Vec::new())
+    Ok(())
 }
 
 /// What `cs -spawn` stages under `$SESSIONS_ROOT/.spawn/` for a session name,
@@ -2272,7 +2271,7 @@ mod tests {
         let refused = remove_session_path(&root, "proj@task", &wt, RemoveGrants::default()).map_err(|e| e.to_string());
         assert_eq!(refused, Err("proj@task holds files cs did not create: notes.txt".to_string()));
         let granted = RemoveGrants { unowned_files: true, ..RemoveGrants::default() };
-        assert_eq!(remove_session_path(&root, "proj@task", &wt, granted).map_err(|e| e.to_string()), Ok(vec![]));
+        assert_eq!(remove_session_path(&root, "proj@task", &wt, granted).map_err(|e| e.to_string()), Ok(()));
         assert!(!wt.exists(), "the directory is removed");
         assert!(root.join("proj").is_dir(), "the base is left alone");
         let _ = fs::remove_dir_all(&root);
@@ -2297,7 +2296,7 @@ mod tests {
         assert_eq!(refused, Err("proj@task holds files cs did not create: notes.txt, tracked.txt".to_string()));
         assert!(wt.join("notes.txt").exists(), "a refused removal keeps the files");
         let granted = RemoveGrants { unowned_files: true, ..RemoveGrants::default() };
-        assert_eq!(remove_session_path(&root, "proj@task", &wt, granted).map_err(|e| e.to_string()), Ok(vec![]));
+        assert_eq!(remove_session_path(&root, "proj@task", &wt, granted).map_err(|e| e.to_string()), Ok(()));
         assert!(!wt.exists(), "the worktree directory is removed");
         let _ = fs::remove_dir_all(&root);
     }
