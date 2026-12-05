@@ -1356,12 +1356,14 @@ _retire_trashed_note() {  # heading_end
         "${_RETIRE_TRASHED_COUNT% *}" "${_RETIRE_TRASHED_COUNT#* }" "$1" "$_RETIRE_TRASHED_LINES"
 }
 
-# Delete the copy a tracked feature's retire made of its records, on any
-# exit before the worktree's removal begins: until then the worktree holds
-# every record the copy does. A global because an EXIT trap runs after the
-# function's locals are gone.
+# Delete the copy a tracked feature's retire made of its records, and the
+# copy of an unattended run's files it kept in the base (_unattended_keep_run),
+# on any exit before the worktree's removal begins: until then the worktree
+# and the run folder hold every file the copies do. Globals because an EXIT
+# trap runs after the function's locals are gone.
 _retire_drop_copy() {
     [ -z "${_RETIRE_COPY:-}" ] || rm -rf "$_RETIRE_COPY"
+    [ -z "${_RETIRE_KEPT_SPARE:-}" ] || rm -rf "$_RETIRE_KEPT_SPARE"
 }
 
 # Whether git reads <dir> as the top of a checkout. A directory whose removal
@@ -1628,6 +1630,16 @@ $missing"
             "$task" "$sha" "$wt_name" "$pid"
         return 0
     fi
+    # What an unattended run left for a person outlives the worktree and the
+    # run folder: copied into the base before anything is removed, and
+    # dropped again on any exit before the removal begins (_retire_drop_copy),
+    # as the worktree still holds all of it until then.
+    if ! _unattended_keep_run "$wt_name" "$base_dir" "$wt_dir"; then
+        _cs_unlock "$wt_dir/.cs/session.mutex.lock"
+        error "cs could not keep the unattended run's files, so nothing was removed: $_KEEP_ERROR. Fix that, then run /finish $task here again."
+    fi
+    _RETIRE_KEPT_SPARE="$_RETIRE_KEPT"
+    trap '_finish_progress_exit "$?"; _retire_drop_copy' EXIT
     aside="$SESSIONS_ROOT/.retire-$wt_name.$$"
     if [ "$mode" = "tracked" ]; then
         # Before the trash step, so this refusal too leaves every ignored
@@ -1656,7 +1668,7 @@ $missing"
     fi
     # From here the worktree may have lost records, so no exit deletes the
     # copy unasked.
-    _RETIRE_COPY=""
+    _RETIRE_COPY="" _RETIRE_KEPT_SPARE=""
     local remove_err
     if ! remove_err=$(git -C "$base_dir" worktree remove --force "$wt_dir" 2>&1); then
         local delete_flag=-d
@@ -1726,6 +1738,11 @@ $remove_err${trashed:+$nl$trashed}"
         '{ts: $ts, event: $event, task: $task}'
     _finish_progress_write retired
     _retire_trashed_note ""
+    local refused
+    while IFS= read -r refused; do
+        [ -z "$refused" ] || info "The unattended run's $refused, so it is not kept."
+    done <<< "$_KEEP_REFUSED"
+    [ -z "$_RETIRE_KEPT" ] || info "The unattended run's $_KEEP_WHAT kept at $_RETIRE_KEPT"
     # A staged run leaves the stage for the base's Stop hook, which reports
     # the outcome and drops it; a direct retire has no hook behind it.
     [ -n "$staged" ] || rm -f "$stage"
