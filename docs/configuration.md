@@ -28,6 +28,25 @@ The installer deploys these components:
 
 See [hook and mod behavior](hooks.md) and [rotate and wrap keys](#rotate-and-wrap-keys).
 
+### Ripgrep for session history
+
+Session history needs ripgrep (`rg`): the [session-history](../skills/session-history/SKILL.md) skill's search, the Past conversations block `scope-prompt.sh` adds to each prompt, and the search mirror `session-history-mirror.sh` adds to each search of the session's notes. Without `rg` on `PATH` these three do nothing; the rest of cs works the same. macOS does not ship ripgrep.
+
+When `rg` is not on `PATH`, the installer, and so `cs -update`, which runs it, explains this and names the one command that installs it:
+
+| System | Package manager found | Command | Where `rg` goes |
+|---|---|---|---|
+| macOS | `brew` | `brew install ripgrep` | beside `brew`: `/opt/homebrew/bin/rg` on Apple silicon, `/usr/local/bin/rg` on Intel |
+| Linux | the first of `apt-get`, `dnf`, `pacman`, `zypper`, `apk` | `sudo apt-get install -y ripgrep`, `sudo dnf install -y ripgrep`, `sudo pacman -S --noconfirm ripgrep`, `sudo zypper --non-interactive install ripgrep` or `sudo apk add ripgrep` (no `sudo` when run as root) | `/usr/bin/rg` |
+
+- On a terminal (stdin and stdout both) it asks `Install ripgrep? [y/N]`. `y` runs the command on the terminal, where `sudo` can ask for a password, then checks that `rg` is on `PATH` and says where. A failed command prints its exit status and how to install by hand, and the install carries on.
+- The installer records `n` in `~/.config/cs/ripgrep-declined` (`$XDG_CONFIG_HOME/cs/ripgrep-declined` when you set that), and neither the installer nor `cs -update` asks again; each prints one line naming the command instead. For the question again, remove the file and run `cs -update`. `cs -uninstall` removes it.
+- Enter alone is no answer: nothing runs, the installer records nothing, and the next install asks again. An Enter typed after an earlier question would otherwise answer this one.
+- With no terminal (a piped install, CI, an update run by Claude), it explains and names the command, and asks nothing.
+- With no package manager it knows, it explains and points at [ripgrep's install page](https://github.com/BurntSushi/ripgrep#installation), and asks nothing.
+- With `rg` on `PATH` it says nothing.
+- While `rg` is missing and the session-history skill is in place, `cs -doctor` warns and names the same command or page.
+
 ### Settings backups
 
 - Settings changes create sibling backups named `settings.json.cs-bak.<UTC stamp>` and preserve the original file mode.

@@ -7,6 +7,7 @@ cs creates persistent workspaces for [Claude Code](https://github.com/anthropics
 ## Install
 
 Requires macOS or Linux, Bash 3.2+, git, jq, perl, Claude Code, and a UTF-8 locale.
+Session history needs ripgrep (`rg`), which macOS does not ship; everything else works without it.
 Remote control needs Claude Code 2.1.299+.
 Non-UTF-8 locales such as `ja_JP.eucJP`, `ko_KR.eucKR`, and `zh_CN.eucCN` cause syntax errors in cs and two of its hooks.
 
@@ -24,6 +25,7 @@ cd claude-sessions
 
 Review [install.sh](install.sh) before running it. The piped command always installs the release, even inside a checkout. It and `cs -update` fetch the release's source archive in one download and check every file against the digests the installer carries; with no `tar`, or when the archive cannot be downloaded or unpacked, they fetch the files one by one ([release verification](docs/configuration.md#release-verification-and-notes)).
 The installer puts the commands in `~/.local/bin/`, registers hooks, and installs skills, mods, and Bash and Zsh completions.
+When `rg` is not on `PATH`, the installer and `cs -update` explain what session history uses it for and, on a terminal, offer to install it with Homebrew or the Linux package manager they find, naming the command and where `rg` goes; they record a no in `~/.config/cs/ripgrep-declined` and do not ask again ([ripgrep for session history](docs/configuration.md#ripgrep-for-session-history)).
 When `~/.claude/settings.json` names no spinner tips file, the installer names cs's there as `spinnerTipsOverride.tipsFile` ([spinner tip](docs/configuration.md#spinner-tip)).
 Updates and prebuilt picker downloads require `ssh-keygen` with `-Y verify` support to check the [signed release manifest](docs/configuration.md#release-verification-and-notes).
 
