@@ -205,10 +205,10 @@ test_declining_ripgrep_is_remembered() {
         "$(grep -F 'Session history' "$TEST_TMPDIR/rg-no-again.out")" "the next install names the earlier no in one line" || return 1
 }
 
-# An Enter typed after the one-key question before the offer is still queued
-# when the offer asks. It is no answer: nothing runs, nothing is recorded,
-# and the next install asks again.
-test_a_queued_enter_is_no_answer_to_the_ripgrep_offer() {
+# Enter alone takes the default, no: nothing runs and the no is recorded. An
+# Enter typed after the one-key question before the offer is still queued
+# when the offer asks, and answers it the same way.
+test_enter_alone_declines_the_ripgrep_offer() {
     require_tool expect || return $?
     local home="$TEST_TMPDIR/home-enter" staged="$TEST_TMPDIR/path-enter"
     mkdir -p "$home"
@@ -217,9 +217,9 @@ test_a_queued_enter_is_no_answer_to_the_ripgrep_offer() {
     _stub_manager "$staged" brew 0 makes-rg
     _install_answering_ripgrep "$home" "$staged" queued-enter rg-enter || return 1
     assert_not_exists "$staged/brew.log" "an Enter runs no brew" || return 1
-    assert_not_exists "$home/config/cs/ripgrep-declined" "an Enter records no answer" || return 1
-    grep -qxF "   · Ripgrep: not installed; the next install asks again." "$TEST_TMPDIR/rg-enter.out" \
-        || { echo "  FAIL: the install does not say the offer stays open"; cat "$TEST_TMPDIR/rg-enter.out"; return 1; }
+    assert_file_exists "$home/config/cs/ripgrep-declined" "an Enter records the no" || return 1
+    grep -qxF "   · Not installed. You won't be asked again; to be asked, remove $home/config/cs/ripgrep-declined and run cs -update." "$TEST_TMPDIR/rg-enter.out" \
+        || { echo "  FAIL: the install does not say the no is remembered"; cat "$TEST_TMPDIR/rg-enter.out"; return 1; }
 }
 
 # With no terminal nobody can answer: the install says why ripgrep matters
@@ -353,7 +353,7 @@ STUB
 
 run_test test_install_offers_ripgrep_through_brew_and_installs_it_on_a_yes
 run_test test_declining_ripgrep_is_remembered
-run_test test_a_queued_enter_is_no_answer_to_the_ripgrep_offer
+run_test test_enter_alone_declines_the_ripgrep_offer
 run_test test_install_without_a_terminal_names_the_ripgrep_command
 run_test test_install_with_rg_says_nothing_of_ripgrep
 run_test test_install_without_a_package_manager_points_at_the_ripgrep_page
