@@ -1786,6 +1786,60 @@ Give the user each line above the retired line as it is written, since those say
         "$out" "the Stop relays the kept folder line by line" || return 1
 }
 
+# A copy that fails names the file as a message hands Claude a name, and
+# only the tool's reason, never the tool's own text: a name the run chose
+# with a newline and a word the Stop hook reads as the retire's outcome
+# (retired, staged) cannot make a refused retire read as done or as staged
+# again. The worktree stays, and the Stop says the retire did not go through.
+test_stop_hook_reports_a_staged_retire_whose_keep_failed_on_a_run_chosen_name() {
+    local base_dir stage sha out word name probe wt="$CS_SESSIONS_ROOT/myproj@fix-auth" run="$CS_SESSIONS_ROOT/.unattended/myproj@fix-auth"
+    probe="$TEST_TMPDIR/probe-000"
+    : > "$probe"; chmod 000 "$probe"
+    if cat "$probe" > /dev/null 2>&1; then chmod 644 "$probe"; echo "  SKIP: this user reads a file of mode 000"; return 77; fi
+    chmod 644 "$probe"
+    for word in retired staged; do
+        rm -rf "$CS_SESSIONS_ROOT"/myproj* "$run"
+        base_dir=$(create_test_session_with_git "myproj")
+        { read -r stage; read -r sha; } < <(_staged_feature "$base_dir") || { echo "  FAIL: stage fixture"; return 1; }
+        mkdir -p "$wt/.cs/local/unattended/notes" "$run"
+        name="x
+$word fix-auth z"
+        printf 'unreadable\n' > "$wt/.cs/local/unattended/notes/$name"
+        chmod 000 "$wt/.cs/local/unattended/notes/$name"
+        printf 'facts of the staged run\n' > "$run/facts.md"
+        rm -f "$wt/.cs/session.lock"
+        out=$(_base_stop "$base_dir")
+        chmod 644 "$wt/.cs/local/unattended/notes/$name"
+        assert_eq "cs: the 'myproj@fix-auth' conversation closed, and the retire /finish staged did not go through: Error: cs could not keep the unattended run's files, so nothing was removed: could not copy $wt/.cs/local/unattended/notes/x_${word}_fix-auth_z: Permission denied. Fix that, then run /finish fix-auth here again. Tell the user, and run /finish fix-auth again once that is resolved." \
+            "$out" "a name holding '$word' leaves the refusal a refusal" || return 1
+        assert_dir "$wt" "the worktree stays ($word)" || return 1
+    done
+}
+
+# The Stop reads the staged retire's outcome from its exit status: output
+# that holds a retired or staged line still reads as a retire that did not go
+# through when cs exits non-zero. A stand-in cs prints such a line and fails.
+test_stop_hook_reads_a_staged_retires_outcome_from_its_exit_status() {
+    local base_dir stage sha out word bin="$TEST_TMPDIR/stand-in-cs" wt="$CS_SESSIONS_ROOT/myproj@fix-auth"
+    for word in retired staged; do
+        rm -rf "$CS_SESSIONS_ROOT"/myproj*
+        base_dir=$(create_test_session_with_git "myproj")
+        { read -r stage; read -r sha; } < <(_staged_feature "$base_dir") || { echo "  FAIL: stage fixture"; return 1; }
+        mkdir -p "$bin"
+        printf '#!/usr/bin/env bash\nprintf "%%s\\n" "%s fix-auth %s" "Error: it failed"\nexit 1\n' "$word" "$sha" > "$bin/cs"
+        chmod +x "$bin/cs"
+        rm -f "$wt/.cs/session.lock"
+        out=$(printf '{}\n' | CLAUDE_SESSION_NAME="myproj" CLAUDE_SESSION_DIR="$base_dir" \
+            CLAUDE_SESSION_META_DIR="$base_dir/.cs" CS_LEAD_PID=$$ CLAUDE_PID=$$ \
+            PATH="$bin:$(cd "$(dirname "$CS_BIN")" && pwd):$PATH" \
+            bash "$SCRIPT_DIR/../hooks/stop-blocks.sh" 2>/dev/null | jq -r '.reason // .systemMessage // ""')
+        assert_eq "cs: the 'myproj@fix-auth' conversation closed, and the retire /finish staged did not go through: $word fix-auth $sha
+Error: it failed Tell the user, and run /finish fix-auth again once that is resolved." \
+            "$out" "a failed retire printing a $word line reads as failed" || return 1
+        assert_not_exists "$stage" "the stage of the failed retire is dropped ($word)" || return 1
+    done
+}
+
 # The feature's close writes its timeline after the last commit anyone made,
 # so a staged retire always finds the worktree's records changed. It fuses
 # them and retires.
@@ -2869,6 +2923,8 @@ run_test test_features_reports_a_locked_worktree_with_a_stage_as_staged
 run_test test_stop_hook_leaves_a_staged_retire_while_the_feature_conversation_is_open
 run_test test_stop_hook_retires_a_staged_feature_once_its_conversation_closed
 run_test test_stop_hook_relays_where_a_staged_retire_kept_the_runs_files
+run_test test_stop_hook_reports_a_staged_retire_whose_keep_failed_on_a_run_chosen_name
+run_test test_stop_hook_reads_a_staged_retires_outcome_from_its_exit_status
 run_test test_stop_hook_retires_a_tracked_feature_after_its_close_writes_the_timeline
 run_test test_stop_hook_staged_retire_outlives_the_hooks_tree_kill
 run_test test_stop_hook_reports_a_staged_retire_the_entry_refuses_and_drops_the_stage
