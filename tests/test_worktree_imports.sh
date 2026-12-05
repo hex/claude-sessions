@@ -147,34 +147,23 @@ test_import_root_arrives_whole_with_gnu_cp() {
 }
 
 # Each root cs cannot clone as it is refuses the feature before git worktree
-# add, naming the line and why: one git does not ignore, one that holds
-# tracked files, one that is a link, and a link inside one that would lead
-# out of the feature's checkout once copied (by ".." past the base's top,
+# add, naming the line and why: one holding a nested repository's .git, a
+# directory or a file, and a link inside one that would lead out of the
+# feature's checkout once copied (by ".." past the base's top,
 # through a link inside the root, or by an absolute path into the base's own
 # copy). No worktree and no branch is left.
 test_import_root_refusals_come_before_the_worktree_exists() {
     local case base_dir wt output status expected
-    for case in not-ignored tracked root-link dotdot-link loop-link absolute-link; do
+    for case in nested-repo git-file dotdot-link loop-link absolute-link; do
         base_dir="$CS_SESSIONS_ROOT/ref-$case" wt="$CS_SESSIONS_ROOT/ref-$case@task1"
         _import_base "ref-$case" ".env" "import/"
         case "$case" in
-            not-ignored)
-                mkdir -p "$base_dir/vendor" && echo v > "$base_dir/vendor/v.txt"
-                printf 'vendor/\n' >> "$base_dir/.worktreeinclude"
-                (cd "$base_dir" && git add .worktreeinclude && git commit -q -m list)
-                expected="Untracked files will not appear in the worktree:
-vendor/v.txt
-Error: $base_dir/.worktreeinclude names the directory vendor/, which git does not ignore, so git add -A in the feature would commit its copy. Add vendor/ to the base's .gitignore and commit that, or remove the line, then create the feature again; no feature was created." ;;
-            tracked)
-                echo kept > "$base_dir/import/kept.txt"
-                (cd "$base_dir" && git add -f import/kept.txt && git commit -q -m "track one")
-                expected="Error: $base_dir/.worktreeinclude names the directory import/, which holds files git tracks, such as import/kept.txt; the feature checks those out itself. Untrack them (git rm --cached) and commit that, or remove the line, then create the feature again; no feature was created." ;;
-            root-link)
-                ln -s import "$base_dir/linked"
-                printf 'linked\n' >> "$base_dir/.gitignore"
-                printf 'linked/\n' >> "$base_dir/.worktreeinclude"
-                (cd "$base_dir" && git add .gitignore .worktreeinclude && git commit -q -m list)
-                expected="Error: $base_dir/.worktreeinclude names the directory linked/, and $base_dir/linked is or goes through a link, so cs would copy another place than the directory itself. Name the directory the link leads to, or remove the line, then create the feature again; no feature was created." ;;
+            nested-repo)
+                (mkdir -p "$base_dir/import/sub" && cd "$base_dir/import/sub" && git init -q) || return 1
+                expected="Error: $base_dir/.worktreeinclude names the directory import/, and import/sub/.git in it belongs to a git repository nested there, which cs does not copy into a feature: the copy would fork that repository, or share its git directory with the base's copy. Move the repository out of the directory, or remove the line, then create the feature again; no feature was created." ;;
+            git-file)
+                mkdir -p "$base_dir/import/linked-wt" && printf 'gitdir: %s\n' "$TEST_TMPDIR/elsewhere" > "$base_dir/import/linked-wt/.git"
+                expected="Error: $base_dir/.worktreeinclude names the directory import/, and import/linked-wt/.git in it belongs to a git repository nested there, which cs does not copy into a feature: the copy would fork that repository, or share its git directory with the base's copy. Move the repository out of the directory, or remove the line, then create the feature again; no feature was created." ;;
             dotdot-link)
                 ln -s ../../../README.md "$base_dir/import/bin/readme"
                 expected="Error: $base_dir/.worktreeinclude names the directory import/, and import/bin/readme in it is a link to ../../../README.md, which from the feature's copy leads outside the feature's checkout, so a write through it would land outside the feature. Replace the link with what it leads to, or remove the line, then create the feature again; no feature was created." ;;
@@ -195,6 +184,69 @@ Error: $base_dir/.worktreeinclude names the directory vendor/, which git does no
         assert_not_exists "$wt" "$case: no worktree is left" || return 1
         assert_eq "" "$(git -C "$base_dir" branch --list cs/task1)" "$case: and no branch" || return 1
     done
+}
+
+# A directory line that is no import root keeps the file-by-file copy every
+# other line gets, with a line saying why it is no root: one that holds a
+# file git tracks, one git does not ignore, one with a file inside that git
+# does not ignore though it ignores the directory's entries, and one that is
+# a link.
+test_import_root_lines_that_do_not_qualify_keep_the_file_by_file_copy() {
+    local case base_dir wt output status expected line
+    for case in tracked not-ignored unignored-inside link; do
+        base_dir="$CS_SESSIONS_ROOT/nq-$case" wt="$CS_SESSIONS_ROOT/nq-$case@task1"
+        _import_base "nq-$case" ".env" "import/"
+        case "$case" in
+            tracked)
+                mkdir -p "$base_dir/build" && : > "$base_dir/build/.gitkeep" && printf 'o\n' > "$base_dir/build/out.o"
+                printf 'build/*\n!build/.gitkeep\n' >> "$base_dir/.gitignore"
+                line="build/"
+                expected="$base_dir/.worktreeinclude names the directory build/, which holds files git tracks, such as build/.gitkeep, so it is no import root: cs copies the files in it that git ignores one by one." ;;
+            not-ignored)
+                mkdir -p "$base_dir/logs" && printf 'a\n' > "$base_dir/logs/a.log" && printf 'n\n' > "$base_dir/logs/notes.txt"
+                printf 'logs/*.log\n' >> "$base_dir/.gitignore"
+                line="logs/"
+                expected="$base_dir/.worktreeinclude names the directory logs/, which git does not ignore whole, so it is no import root: cs copies the files in it that git ignores one by one." ;;
+            unignored-inside)
+                mkdir -p "$base_dir/cache" && printf 'b\n' > "$base_dir/cache/big.bin" && printf 'k\n' > "$base_dir/cache/keep.txt"
+                printf 'cache/*\n!cache/keep.txt\n' >> "$base_dir/.gitignore"
+                line="cache/"
+                expected="$base_dir/.worktreeinclude names the directory cache/, which git does not ignore whole: it does not ignore cache/keep.txt, so it is no import root: cs copies the files in it that git ignores one by one." ;;
+            link)
+                ln -s import "$base_dir/linked"
+                printf 'linked\n' >> "$base_dir/.gitignore"
+                line="linked/"
+                expected="$base_dir/.worktreeinclude names the directory linked/, and $base_dir/linked is or goes through a link, so it is no import root: cs copies the files in it that git ignores one by one." ;;
+        esac
+        printf '%s\n' "$line" >> "$base_dir/.worktreeinclude"
+        (cd "$base_dir" && git add .gitignore .worktreeinclude && { [ "$case" != tracked ] || git add -f build/.gitkeep; } && git commit -q -m "$case") || return 1
+        status=0
+        output=$("$CS_BIN" "nq-$case@task1" < /dev/null 2>&1) || status=$?
+        assert_eq "0" "$status" "$case: the feature is created: $output" || return 1
+        assert_eq "$expected" "$(printf '%s\n' "$output" | grep -F 'is no import root')" "$case: the line says why it is no root" || return 1
+        case "$case" in
+            tracked) assert_eq "o" "$(cat "$wt/build/out.o" 2>/dev/null)" "$case: the ignored file in it is copied" || return 1 ;;
+            not-ignored)
+                assert_eq "a" "$(cat "$wt/logs/a.log" 2>/dev/null)" "$case: the ignored file in it is copied" || return 1
+                assert_not_exists "$wt/logs/notes.txt" "$case: and the file git does not ignore is not" || return 1 ;;
+            unignored-inside)
+                assert_eq "b" "$(cat "$wt/cache/big.bin" 2>/dev/null)" "$case: the ignored file in it is copied" || return 1
+                assert_not_exists "$wt/cache/keep.txt" "$case: and the file git does not ignore is not" || return 1 ;;
+            link) assert_not_exists "$wt/linked" "$case: nothing is copied through the link" || return 1 ;;
+        esac
+        assert_eq "notes" "$(cat "$wt/import/data/b.txt" 2>/dev/null)" "$case: the root beside it is still copied whole" || return 1
+    done
+}
+
+# A line read as git reads it: trailing spaces are no part of the name, so
+# "import/  " is the root import/.
+test_import_root_line_with_trailing_spaces_is_read_as_git_reads_it() {
+    local wt="$CS_SESSIONS_ROOT/sp@task1" output status=0
+    _import_base "sp" ".env" "import/  "
+    output=$("$CS_BIN" "sp@task1" < /dev/null 2>&1) || status=$?
+    assert_eq "0" "$status" "the feature is created: $output" || return 1
+    assert_eq "../data/a.bin" "$(readlink "$wt/import/bin/a-link" 2>/dev/null)" "the root arrives whole, its link with it" || return 1
+    assert_output_contains "$output" "Copied 1 ignored file that .worktreeinclude names" "and the per-file copy leaves it out" || return 1
 }
 
 # A relative link in a root that leads elsewhere in the repository, as a
@@ -279,11 +331,12 @@ _branch_with() {  # base_dir commands
 
 # A create that fails after git worktree add removes the worktree, and the
 # branch only when it made it: a root whose copy fails (cp's words shown), a
-# reused branch whose .gitignore does not ignore the root, and one that
-# holds a link on the root's path.
+# reused branch whose .gitignore does not ignore the root, one whose
+# .gitignore does not ignore a file in it, and one that holds a link on the
+# root's path.
 test_import_root_failure_after_the_add_removes_the_feature() {
     local case base_dir wt output status expected tip=""
-    for case in copy-fails copy-fails-on-a-reused-branch not-ignored-there link-there; do
+    for case in copy-fails copy-fails-on-a-reused-branch not-ignored-there unignored-inside-there link-there; do
         base_dir="$CS_SESSIONS_ROOT/fail-$case" wt="$CS_SESSIONS_ROOT/fail-$case@task1"
         _import_base "fail-$case" ".env" "import/"
         case "$case" in
@@ -299,6 +352,9 @@ test_import_root_failure_after_the_add_removes_the_feature() {
             not-ignored-there)
                 _branch_with "$base_dir" 'printf ".cs/\n.env\n" > .gitignore && git commit -q -am "stop ignoring import"' || return 1
                 expected="Error: git ignores import/ in the base but not in the feature's checkout, whose .gitignore differs, so git add -A in the feature would commit its copy; no feature was created. Ignore it on the feature's branch, or remove the line, then create the feature again." ;;
+            unignored-inside-there)
+                _branch_with "$base_dir" 'printf ".cs/\n.env\nimport/*\n!import/data/\n" > .gitignore && git commit -q -am "keep data"' || return 1
+                expected="Error: git does not ignore import/data/a-hard.bin in the feature's checkout, whose .gitignore differs, so git add -A in the feature would commit it; no feature was created. Ignore it on the feature's branch, or remove the line import/ from .worktreeinclude, then create the feature again." ;;
             link-there)
                 mkdir -p "$TEST_TMPDIR/outside-$case"
                 _branch_with "$base_dir" "ln -s \"$TEST_TMPDIR/outside-$case\" import && git add -f import && git commit -q -m link" || return 1
@@ -464,6 +520,8 @@ run_test test_import_root_arrives_whole_and_private
 run_test test_import_root_arrives_whole_with_gnu_cp
 run_test test_import_root_refusals_come_before_the_worktree_exists
 run_test test_import_root_link_into_the_repository_is_copied
+run_test test_import_root_lines_that_do_not_qualify_keep_the_file_by_file_copy
+run_test test_import_root_line_with_trailing_spaces_is_read_as_git_reads_it
 run_test test_import_root_copy_checks_the_room_it_leaves
 run_test test_import_root_holding_another_volume_is_copied_after_the_room_check
 run_test test_import_root_failure_after_the_add_removes_the_feature
