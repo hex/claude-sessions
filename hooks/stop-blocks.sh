@@ -2526,15 +2526,18 @@ EOF
 # Keep the end's mail to <spawner> in run/mail, below the epoch it is kept
 # at, unless one is kept already or there is no spawner. False when it cannot
 # be kept. The mail gives the outcome, the path of facts.md or that cs could
-# not write it, and the path of report.md. When the brief took base tasks it
+# not write it, the path of report.md, and the folder of the base where
+# /finish keeps facts.md, brief.md and notes/ once it removes the worktree
+# and the run folder (_unattended_keep_run in cs). When the brief took base tasks it
 # tells the spawner's conversation what to do with them, as cs cannot reach
 # another conversation's task list: at a done end with facts.md written, mark
 # completed each task its Base tasks list as done, but a task done as options
 # (_run_options_pending); otherwise leave them all pending, as nothing
 # verified the work or nothing says which are done.
 _run_mail_keep() {  # spawner, outcome, why, what became of the facts
-    local facts="Facts: $RUN_DIR/facts.md." ask="" tasks
+    local facts="Facts: $RUN_DIR/facts.md." ask="" tasks kept
     [ -n "$1" ] && [ ! -f "$RUN_DIR/mail" ] || return 0
+    kept="${RUN_DIR%/.unattended/*}/${CLAUDE_SESSION_NAME%%@*}/.cs/local/unattended/${CLAUDE_SESSION_NAME#*@}"
     [ "$4" = "cs wrote its facts to $RUN_DIR/facts.md" ] || facts="$4."
     tasks=$(_run_base_tasks) || tasks=""
     if [ -n "$tasks" ]; then
@@ -2542,7 +2545,7 @@ _run_mail_keep() {  # spawner, outcome, why, what became of the facts
         [ "$2" != "done" ] || [ "$facts" != "Facts: $RUN_DIR/facts.md." ] \
             || ask=" Reconcile your task list with the Base tasks in the facts: mark completed each task they list as done, and leave the others pending.$(_run_options_pending "$tasks")"
     fi
-    cs_write_atomic "$RUN_DIR/mail" printf '%s\n' "$(date +%s)" "unattended run $CLAUDE_SESSION_NAME is $2: $3. $facts Report: $RUN_NOTES/report.md.$ask"
+    cs_write_atomic "$RUN_DIR/mail" printf '%s\n' "$(date +%s)" "unattended run $CLAUDE_SESSION_NAME is $2: $3. $facts Report: $RUN_NOTES/report.md. /finish keeps facts.md, brief.md and notes/ at $kept, or at $kept-2 and on when an earlier run's copy is there.$ask"
 }
 
 # The one block a run's end asks the model with, for report.md: each item's
