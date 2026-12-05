@@ -18,7 +18,7 @@ _ROTATE_WRAP_ASK_RE='Ctrl\+X R.*\[y/n\]'
 _SHELL_INIT_ASK_RE='Add them to .*\[y/n\]'
 # The installer's offer to install ripgrep, which asks only on a host with no
 # rg on PATH, as an expect -re pattern.
-_RIPGREP_ASK_RE='Install ripgrep\? \[y/N\]'
+_RIPGREP_ASK_RE='Install ripgrep\? \[y/n\]'
 
 # Override teardown: also reset HOME if a test set it.
 teardown() {

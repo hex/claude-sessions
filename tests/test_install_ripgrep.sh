@@ -12,7 +12,7 @@ source "$SCRIPT_DIR/test_lib.sh"
 
 INSTALL_SH="$SCRIPT_DIR/../install.sh"
 # The installer's offer to install ripgrep, as an expect -re pattern.
-_RIPGREP_ASK_RE='Install ripgrep\? \[y/N\]'
+_RIPGREP_ASK_RE='Install ripgrep\? \[y/n\]'
 
 # Override teardown: also reset HOME if a test set it.
 teardown() {
@@ -42,9 +42,9 @@ _install_answering_ripgrep() {  # home, staged, answer, tag
         # y, then Ctrl-C once the package manager prints its first line.
         interrupt) action='send "y"; exp_continue'; interrupt='-re {: installing ripgrep} { send "\003"; exp_continue }' ;;
         none) action='exit 3' ;;
-        # n and Enter to the rotate/wrap keys question, and nothing more: the
-        # queued Enter is all the offer gets.
-        queued-enter) action='exp_continue'; rotate='send "n\r"' ;;
+        # n and Enter to the rotate/wrap keys question, so an Enter is queued
+        # when the offer asks, then n to the offer.
+        queued-enter) action='send "n"; exp_continue'; rotate='send "n\r"' ;;
         *) action="send \"$answer\"; exp_continue" ;;
     esac
     cat > "$TEST_TMPDIR/$tag.exp" <<EXPECT
@@ -120,7 +120,7 @@ test_install_offers_ripgrep_through_brew_and_installs_it_on_a_yes() {
     assert_eq "$(_ripgrep_why; printf '%s\n' \
         "   A yes runs: brew install ripgrep" \
         "   Homebrew puts rg in $staged/pm/rg." \
-        "   Install ripgrep? [y/N] y")" \
+        "   Install ripgrep? [y/n] y")" \
         "$(_ripgrep_offer_block "$TEST_TMPDIR/rg-yes.out")" "the offer says why, what runs and where rg goes" || return 1
     grep -qxF "brew: installing ripgrep" "$TEST_TMPDIR/rg-yes.out" \
         || { echo "  FAIL: the install does not show brew's output"; cat "$TEST_TMPDIR/rg-yes.out"; return 1; }
@@ -152,10 +152,11 @@ test_declining_ripgrep_is_remembered() {
         "$(grep -F 'Session history' "$TEST_TMPDIR/rg-no-again.out")" "the next install names the earlier no in one line" || return 1
 }
 
-# Enter alone takes the default, no: nothing runs and the no is recorded. An
-# Enter typed after the one-key question before the offer is still queued
-# when the offer asks, and answers it the same way.
-test_enter_alone_declines_the_ripgrep_offer() {
+# The offer takes an explicit y or n only. An Enter typed after the one-key
+# question before it is still queued when the offer asks: it answers nothing,
+# records nothing, and the question asks again, where the n that follows
+# declines and is recorded.
+test_enter_alone_does_not_answer_the_ripgrep_offer() {
     require_tool expect || return $?
     local home="$TEST_TMPDIR/home-enter" staged="$TEST_TMPDIR/path-enter"
     mkdir -p "$home"
@@ -163,8 +164,9 @@ test_enter_alone_declines_the_ripgrep_offer() {
     _stub_uname "$staged" Darwin || return 1
     _stub_manager "$staged" brew 0 makes-rg
     _install_answering_ripgrep "$home" "$staged" queued-enter rg-enter || return 1
-    assert_not_exists "$staged/brew.log" "an Enter runs no brew" || return 1
-    assert_file_exists "$home/config/cs/ripgrep-declined" "an Enter records the no" || return 1
+    assert_not_exists "$staged/brew.log" "no brew runs" || return 1
+    assert_eq 2 "$(grep -c 'Install ripgrep? \[y/n\]' "$TEST_TMPDIR/rg-enter.out")" "the Enter answers nothing, so the question asks again" || { cat "$TEST_TMPDIR/rg-enter.out"; return 1; }
+    assert_file_exists "$home/config/cs/ripgrep-declined" "the n after it records the no" || return 1
     grep -qxF "   · Not installed. You won't be asked again; to be asked, remove $home/config/cs/ripgrep-declined and run cs -update." "$TEST_TMPDIR/rg-enter.out" \
         || { echo "  FAIL: the install does not say the no is remembered"; cat "$TEST_TMPDIR/rg-enter.out"; return 1; }
 }
@@ -389,7 +391,7 @@ test_install_offers_ripgrep_through_apt_with_sudo_on_linux() {
     assert_eq "$(_ripgrep_why; printf '%s\n' \
         "   A yes runs: sudo apt-get install -y ripgrep" \
         "   sudo may ask for your password. apt puts rg in /usr/bin/rg." \
-        "   Install ripgrep? [y/N] y")" \
+        "   Install ripgrep? [y/n] y")" \
         "$(_ripgrep_offer_block "$TEST_TMPDIR/rg-apt.out")" "the offer names sudo and apt before asking" || return 1
 
     # With no sudo, a user who is not root is offered nothing and told what
@@ -405,7 +407,7 @@ test_install_offers_ripgrep_through_apt_with_sudo_on_linux() {
 
 run_test test_install_offers_ripgrep_through_brew_and_installs_it_on_a_yes
 run_test test_declining_ripgrep_is_remembered
-run_test test_enter_alone_declines_the_ripgrep_offer
+run_test test_enter_alone_does_not_answer_the_ripgrep_offer
 run_test test_install_without_a_terminal_names_the_ripgrep_command
 run_test test_install_with_rg_says_nothing_of_ripgrep
 run_test test_install_without_a_package_manager_points_at_the_ripgrep_page
