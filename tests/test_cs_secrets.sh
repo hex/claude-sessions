@@ -1406,6 +1406,17 @@ test_help_shows_usage() {
     local output
     output=$("$CS_SECRETS_BIN" --help 2>&1) || true
     assert_output_contains "$output" "Usage" "Should show usage" || return 1
+    # The -s entry says a write to another session is refused while it runs,
+    # and what to do instead.
+    local session_entry
+    session_entry=$(printf '%s\n' "$output" | sed -n '/^    -s, --session/,/^    -h, --help/p')
+    assert_eq "    -s, --session <name>    Specify session (default: \$CLAUDE_SESSION_NAME;
+                            interactive terminals are offered a session picker).
+                            From inside another cs session, a command that
+                            writes <name>'s secrets is refused while <name>, or
+                            a feature of it, is running: run it inside <name>
+                            (cs -secrets set NAME there), or close <name> first
+    -h, --help              Show this help message" "$session_entry" "the -s entry names the live refusal and the way round it" || return 1
 }
 
 # ============================================================================
