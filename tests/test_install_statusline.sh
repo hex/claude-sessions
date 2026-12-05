@@ -58,8 +58,8 @@ test_install_survives_an_unwritable_declined_marker_dir() {
 set timeout 120
 spawn env HOME=$fake_home bash $INSTALL_SH
 expect {
-    -re {status line.*\[y/N\]} { send "n\r"; exp_continue }
-    -re {status line.*\[Y/n\]} { send "n\r"; exp_continue }
+    -re {status line.*\[y/N\]} { send "n"; exp_continue }
+    -re {status line.*\[Y/n\]} { send "n"; exp_continue }
     -re {$_ROTATE_WRAP_ASK_RE} { send "n"; exp_continue }
     -re {$_SHELL_INIT_ASK_RE} { send "n"; exp_continue }
     -re {$_RIPGREP_ASK_RE} { send "n"; exp_continue }
@@ -97,7 +97,7 @@ set timeout 120
 log_file -noappend $out
 spawn env HOME=$fake_home bash $INSTALL_SH
 expect {
-    -re {status line.*\[y/N\]} { send "n\r"; exp_continue }
+    -re {status line.*\[y/N\]} { send "n"; exp_continue }
     -re {$_ROTATE_WRAP_ASK_RE} { send "n"; exp_continue }
     -re {$_SHELL_INIT_ASK_RE} { send "n"; exp_continue }
     -re {$_RIPGREP_ASK_RE} { send "n"; exp_continue }
@@ -135,7 +135,7 @@ set timeout 120
 log_file -noappend $out
 spawn env HOME=$fake_home bash $INSTALL_SH
 expect {
-    -re {status line.*\[Y/n\]} { send "n\r"; exp_continue }
+    -re {status line.*\[Y/n\]} { send "n"; exp_continue }
     -re {Complete|complete} { exp_continue }
     -re {$_ROTATE_WRAP_ASK_RE} { send "n"; exp_continue }
     -re {$_SHELL_INIT_ASK_RE} { send "n"; exp_continue }
@@ -229,12 +229,14 @@ test_enter_declines_the_same_as_an_explicit_n() {
         local fake_home="$TEST_TMPDIR/home-ans${ans:-enter}"
         mkdir -p "$fake_home/.claude"
         printf '{"statusLine":{"command":"/opt/other/bar"}}\n' > "$fake_home/.claude/settings.json"
-        local exp="$TEST_TMPDIR/ans${ans:-enter}.exp"
+        local exp="$TEST_TMPDIR/ans${ans:-enter}.exp" key='\r'
+        # One key: Enter alone, or n with no Enter after it.
+        [ -z "$ans" ] || key="$ans"
         cat > "$exp" <<EXPECT
 set timeout 120
 spawn env HOME=$fake_home bash $INSTALL_SH
 expect {
-    -re {status line.*\[y/N\]} { send "$ans\r"; exp_continue }
+    -re {status line.*\[y/N\]} { send "$key"; exp_continue }
     -re {$_ROTATE_WRAP_ASK_RE} { send "n"; exp_continue }
     -re {$_SHELL_INIT_ASK_RE} { send "n"; exp_continue }
     -re {$_RIPGREP_ASK_RE} { send "n"; exp_continue }
