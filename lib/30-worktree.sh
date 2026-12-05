@@ -980,16 +980,16 @@ _path_goes_through_a_link() {  # root, relative path
 # caller shows those words as git's.
 _worktree_included_list() {  # base_dir out [roots]
     local base="$1" named said status=0 nl=$'\n' root
-    local -a outside=()
+    local -a excluded=()
     if [ -n "${3:-}" ]; then
         while IFS= read -r -d '' root; do
-            outside+=(":(exclude,literal)$root/")
+            excluded+=(":(exclude,literal)$root/")
         done < "$3"
     fi
     _CS_WORKTREEINCLUDE_GIT_SAID=""
     named=$(mktemp "${TMPDIR:-/tmp}/cs-worktreeinclude.XXXXXX") || return 1
     if said=$(git -C "$base" ls-files -z --others --ignored \
-            --exclude-from="$base/.worktreeinclude" -- ${outside[@]+"${outside[@]}"} 2>&1 > "$named"); then
+            --exclude-from="$base/.worktreeinclude" -- ${excluded[@]+"${excluded[@]}"} 2>&1 > "$named"); then
         _CS_WORKTREEINCLUDE_GIT_SAID=$said
         # check-ignore exits 1 when it names no path.
         said=$(git -C "$base" check-ignore -z --stdin < "$named" 2>&1 > "$2") \
