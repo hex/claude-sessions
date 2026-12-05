@@ -2472,6 +2472,10 @@ _run_end_finish() {
     esac
     _run_round_close
     _run_rotation_timers_stop
+    # An end that comes while a round's checks run, or before their refs
+    # were compared, still reports a ref they moved
+    _run_round_load
+    _run_refs_compare || true
     cs_write_atomic "$RUN_DIR/facts.md" _run_facts "$outcome" "$why" \
         || facts="cs could not write its facts to $RUN_DIR/facts.md"
     [ ! -s "$LOCAL/spawned-by" ] || IFS= read -r spawner < "$LOCAL/spawned-by" || true
@@ -2860,6 +2864,7 @@ EOF
 # results and no check run on record, which V6 starts.
 _run_round_start() {  # head
     _run_round_close
+    _run_refs_check
     rm -rf "$RUN_VERIFY/checks"
     rm -f "$RUN_VERIFY/nonce" "$RUN_VERIFY/pid" "$RUN_VERIFY/deadline" \
         "$RUN_VERIFY/verifier-asked" "$RUN_VERIFY/verifier-seen"
@@ -2882,6 +2887,7 @@ _run_round_start() {  # head
 _run_checks_start() {  # head
     local nonce n secs cmd total=0 grace hook_dir
     _run_round_close
+    _run_refs_check
     rm -rf "$RUN_VERIFY/checks"
     rm -f "$RUN_VERIFY/pid" "$RUN_VERIFY/deadline"
     mkdir -p "$RUN_VERIFY/checks" 2>/dev/null || true
@@ -2938,31 +2944,38 @@ _run_refs_snapshot() {
     printf 'HEAD\t%s\n' "$head"
 }
 
-# A check run that moved a ref of the repository the run's shell may not
-# write parks the run, once the round's checks are over: the refs read before
-# it started (refs-before in the round's results, _run_checks_start) are read
-# again, and each one that moved or went, the base checkout's HEAD included,
-# goes to run/refs-moved as a line of facts.md with the command that puts it
-# back. cs runs none of them: a person working in the base while the checks
-# ran moves its refs too. A ref made since is no move, as the run's shell may
-# make a new branch. A round with no refs-before started no check run.
-_run_refs_check() {
-    local common moved refs="" ref old new
+# Compare the refs the round on record read before its check run
+# (refs-before in its results, _run_checks_start) with the refs now, read
+# into refs-after: each one that moved or went, the base checkout's HEAD
+# included, goes to run/refs-moved as a line of facts.md with the command
+# that puts it back, and RUN_REFS_MOVED names them. cs runs none of the
+# commands: a person working in the base while the checks ran moves its refs
+# too. A ref made since is no move, as the run's shell may make a new branch.
+# Returns 0 when nothing moved or the round has no refs-before (it started
+# no check run), 1 when a ref moved, and 2 when cs could not read or compare
+# the refs, with RUN_REFS_MOVED naming what failed and run/refs-moved saying
+# so.
+_run_refs_compare() {
+    local common moved ref old new
+    RUN_REFS_MOVED=""
     [ -n "$RUN_CHECKS" ] && [ -f "$RUN_CHECKS/refs-before" ] || return 0
-    common=$(git -C "$SESSION_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) \
-        && common=$(cd -P -- "$common" 2>/dev/null && pwd -P) \
-        && cs_write_atomic "$RUN_CHECKS/refs-after" _run_refs_snapshot \
-        || _run_end parked "cs could not read the refs of the repository $SESSION_DIR belongs to once the Done when checks were over, so it cannot tell whether a check moved one"
-    moved=$(awk -F'\t' 'NR == FNR { now[$1] = $2; seen[$1] = 1; next }
-        !seen[$1] { print $1 "\t" $2 "\t"; next }
-        now[$1] != $2 { print $1 "\t" $2 "\t" now[$1] }' "$RUN_CHECKS/refs-after" "$RUN_CHECKS/refs-before") \
-        || _run_end parked "cs could not compare the refs of the repository at $common from before and after the Done when checks"
+    if ! common=$(git -C "$SESSION_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) \
+        || ! common=$(cd -P -- "$common" 2>/dev/null && pwd -P) \
+        || ! cs_write_atomic "$RUN_CHECKS/refs-after" _run_refs_snapshot \
+        || ! moved=$(awk -F'\t' 'NR == FNR { now[$1] = $2; seen[$1] = 1; next }
+            !seen[$1] { print $1 "\t" $2 "\t"; next }
+            now[$1] != $2 { print $1 "\t" $2 "\t" now[$1] }' "$RUN_CHECKS/refs-after" "$RUN_CHECKS/refs-before"); then
+        RUN_REFS_MOVED="the refs of the repository $SESSION_DIR belongs to"
+        _run_set refs-moved "- cs could not read $RUN_REFS_MOVED after the Done when checks began, so it cannot say whether a check moved one."
+        return 2
+    fi
     [ -n "$moved" ] || return 0
     while IFS=$'\t' read -r ref old new; do
-        refs="${refs:+$refs, }$ref"
+        RUN_REFS_MOVED="${RUN_REFS_MOVED:+$RUN_REFS_MOVED, }$ref"
     done <<EOF
 $moved
 EOF
+    RUN_REFS_MOVED="$RUN_REFS_MOVED of the repository at $common"
     _run_set refs-moved "$(while IFS=$'\t' read -r ref old new; do
         if [ "$ref" = HEAD ]; then
             case "$old" in
@@ -2978,7 +2991,21 @@ EOF
 $moved
 EOF
 )"
-    _run_end parked "the Done when checks moved $refs of the repository at $common, which the run's shell may not write; cs left them as they are, and facts.md says how to put each back"
+    return 1
+}
+
+# A check run that moved a ref of the repository the run's shell may not
+# write parks the run (_run_refs_compare): once the round's checks are over,
+# and before a round's results are cleared for the next check run, so a
+# check that also moved HEAD, which starts a new round, is held to it too.
+_run_refs_check() {
+    local rc=0
+    _run_refs_compare || rc=$?
+    case "$rc" in
+        0) return 0 ;;
+        1) _run_end parked "the Done when checks moved $RUN_REFS_MOVED, which the run's shell may not write; cs left them as they are, and facts.md says how to put each back" ;;
+        *) _run_end parked "cs could not read $RUN_REFS_MOVED once the Done when checks had begun, so it cannot tell whether a check moved one" ;;
+    esac
 }
 
 # Start the deadline timer of the round on record, which writes the round's
