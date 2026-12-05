@@ -495,6 +495,42 @@ import/data/b.txt" "$(sed -n "s|^$wt/||p" "$TEST_TMPDIR/cmp.log" | LC_ALL=C sort
     assert_eq "notes" "$(cat "$base_dir/import/data/b.txt")" "the base keeps its own copy" || return 1
 }
 
+# A root file whose name the disk holds decomposed, an accent as a code
+# point of its own, is read as changed like any other, though git lists it
+# precomposed: one edited, one new. cs -rm counts and compares them, and the
+# retire sends them to the trash.
+test_import_root_changed_names_in_decomposed_form_are_compared() {
+    local base_dir="$CS_SESSIONS_ROOT/nfd" wt="$CS_SESSIONS_ROOT/nfd@task1" cafe naive sha bin cmpbin output status=0
+    cafe=$(printf 'cafe\314\201.txt') naive=$(printf 'nai\314\210ve.txt')
+    _import_base "nfd" ".env" "import/"
+    printf 'old\n' > "$base_dir/import/data/$cafe"
+    cs_launch "nfd@task1"
+    assert_eq "old" "$(cat "$wt/import/data/$cafe" 2>/dev/null)" "fixture: the create cloned the root" || return 1
+    echo "done" > "$wt/result.txt"
+    (cd "$wt" && git add result.txt && git commit -q -m "task")
+    sha=$(land_feature nfd task1) || { echo "  FAIL: integrate fixture"; return 1; }
+    printf 'mine\n' >> "$wt/import/data/$cafe"
+    printf 'new\n' > "$wt/import/data/$naive"
+    cmpbin=$(_logging_cmp_bin) || { echo "  FAIL: could not stage cmp"; return 1; }
+    output=$(PATH="$cmpbin:$PATH" "$CS_BIN" -rm "nfd@task1" --force < /dev/null 2>&1) || status=$?
+    assert_eq "1" "$status" "--force refuses the feature's own work: $output" || return 1
+    assert_output_contains "$output" "holds 2 files git does not track:" "cs -rm counts both: $output" || return 1
+    assert_eq ".env
+import/data/$(printf 'caf\303\251.txt')" "$(sed -n "s|^$wt/||p" "$TEST_TMPDIR/cmp.log" | _nfc | LC_ALL=C sort)" "and compares the edited one with the base" || return 1
+    bin=$(fake_trash_bin moves trash)
+    status=0
+    output=$(PATH="$bin:$PATH" "$CS_BIN" nfd -retire-feature task1 "$sha" 2>&1) || status=$?
+    assert_eq "0" "$status" "the retire succeeds: $output" || return 1
+    assert_eq "$wt/import/data/$(printf 'caf\303\251.txt')
+$wt/import/data/$(printf 'na\303\257ve.txt')" "$(_nfc < "$TEST_TMPDIR/trash.log" | LC_ALL=C sort)" "the retire sends both to the trash" || return 1
+}
+
+# Names in precomposed form, so a name the disk or git holds either way
+# compares as one.
+_nfc() {
+    perl -CSD -MUnicode::Normalize -pe '$_ = NFC($_)'
+}
+
 # What the feature can write decides nothing at the retire: a record of
 # roots in its own .cs/local, touched after its edits or naming a directory
 # outside it, neither hides an edit nor changes the modes outside. The
@@ -653,6 +689,7 @@ run_test test_import_root_holding_another_volume_is_copied_after_the_room_check
 run_test test_import_root_volumes_are_read_where_links_lead
 run_test test_import_root_failure_after_the_add_removes_the_feature
 run_test test_import_root_retire_compares_only_what_changed_since_the_clone
+run_test test_import_root_changed_names_in_decomposed_form_are_compared
 run_test test_import_root_record_the_feature_can_write_decides_nothing
 run_test test_import_root_with_a_directory_its_owner_cannot_write
 run_test test_import_root_remove_lists_only_what_changed_and_removes_locked_directories
