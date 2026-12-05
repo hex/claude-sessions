@@ -222,7 +222,9 @@ test_install_with_rg_says_nothing_of_ripgrep() {
     printf '#!/bin/sh\necho ripgrep 15.1.0\n' > "$staged/pm/rg"
     chmod +x "$staged/pm/rg"
     _install_answering_ripgrep "$home" "$staged" none rg-has || return 1
-    assert_eq "" "$(grep -iE 'ripgrep|session history' "$TEST_TMPDIR/rg-has.out")" "no line names ripgrep" || return 1
+    # expect logs its spawn line, which names the checkout's path, and a path
+    # may hold the word (a worktree named for this feature does).
+    assert_eq "" "$(grep -v '^spawn ' "$TEST_TMPDIR/rg-has.out" | grep -iE 'ripgrep|session history')" "no line names ripgrep" || return 1
     assert_not_exists "$staged/brew.log" "no brew runs" || return 1
 
     # An rg that cannot run is no rg: the offer shows.

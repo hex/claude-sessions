@@ -650,6 +650,11 @@ test_declined_marker_ignores_a_relative_xdg_config_home() {
 test_caps_answer_ignores_a_relative_xdg_config_home_in_the_installer() {
     local fake_home="$TEST_TMPDIR/home-caps-relxdg" out
     mkdir -p "$fake_home/.claude" "$TEST_TMPDIR/a" "$TEST_TMPDIR/b"
+    echo '{"statusLine":{"type":"command","command":"/old/path/cs-statusline","refreshInterval":60}}' > "$fake_home/.claude/settings.json"
+    out=$(cd "$TEST_TMPDIR/b" && HOME="$fake_home" XDG_CONFIG_HOME=rel/cfg bash "$INSTALL_SH" 2>&1 < /dev/null) \
+        || { echo "  FAIL: install.sh exited non-zero"; echo "$out"; return 1; }
+    assert_output_contains "$out" "Capsule caps: square ends until you answer once with: cs -statusline caps ask" \
+        "with no answer recorded the installer says how to give one (sensitivity)" || return 1
     (cd "$TEST_TMPDIR/a" && HOME="$fake_home" XDG_CONFIG_HOME=rel/cfg "$CS_BIN" -statusline caps on) > /dev/null 2>&1 \
         || { echo "  FAIL: cs -statusline caps on exited non-zero"; return 1; }
     assert_eq "on" "$(cat "$fake_home/.config/cs/statusline-caps" 2>/dev/null)" "caps on writes ~/.config/cs/statusline-caps" || return 1
@@ -657,7 +662,6 @@ test_caps_answer_ignores_a_relative_xdg_config_home_in_the_installer() {
     echo '{"statusLine":{"type":"command","command":"/old/path/cs-statusline","refreshInterval":60}}' > "$fake_home/.claude/settings.json"
     out=$(cd "$TEST_TMPDIR/b" && HOME="$fake_home" XDG_CONFIG_HOME=rel/cfg bash "$INSTALL_SH" 2>&1 < /dev/null) \
         || { echo "  FAIL: install.sh exited non-zero"; echo "$out"; return 1; }
-    assert_output_contains "$out" "cs-statusline" "the install ran its status line step (sensitivity)" || return 1
     assert_output_not_contains "$out" "Capsule caps" "the installer finds the answer and asks for none" || return 1
 }
 
