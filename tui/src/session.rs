@@ -1484,12 +1484,16 @@ fn live_feature_of(root: &Path, name: &str) -> std::io::Result<Option<(String, u
 /// so, anywhere, is a session a `cs <name> --remote` server serves
 /// ([`served_refusal`]). A live session and one holding files beyond cs's
 /// own are refused unless `grants` allows them; a mounted vault or volume is
-/// refused always.
+/// refused always, and so is a feature that holds an unattended run's files
+/// ([`unattended_run_refusal`]).
 pub fn remove_session_path(root: &Path, name: &str, path: &Path, grants: RemoveGrants) -> std::io::Result<()> {
     if let Some(refusal) = caller_refusal(root, name, path)? {
         return Err(std::io::Error::other(refusal));
     }
     if let Some(refusal) = served_refusal(name, path) {
+        return Err(std::io::Error::other(refusal));
+    }
+    if let Some(refusal) = unattended_run_refusal(root, name, path) {
         return Err(std::io::Error::other(refusal));
     }
     // Read the lock now, as `cs -rm`'s session_is_live does: the picker's row
@@ -1539,6 +1543,23 @@ pub fn remove_session_path(root: &Path, name: &str, path: &Path, grants: RemoveG
     }
     discard_spawn_seeds(root, name);
     Ok(())
+}
+
+/// Why the picker refuses to remove the feature `name` at `path`: its run
+/// folder `.unattended/<name>` exists, so an unattended run left files there
+/// and in the worktree that `cs -rm` and /finish keep in the base before
+/// anything goes, and the picker keeps none. Only a feature `cs -rm` removes
+/// as a worktree, one whose base is a folder and whose `.git` is a file; a
+/// feature whose base is gone goes as a plain directory there and here.
+fn unattended_run_refusal(root: &Path, name: &str, path: &Path) -> Option<String> {
+    let (base, task) = worktree_parts(name)?;
+    if !root.join(base).is_dir() || !path.join(".git").is_file() {
+        return None;
+    }
+    root.join(".unattended").join(name).symlink_metadata().ok()?;
+    Some(format!(
+        "{name} holds an unattended run's files, which the picker does not keep; delete it with /finish {task} or cs -rm {name}, which keep them in {base}"
+    ))
 }
 
 /// What `cs -spawn` stages under `$SESSIONS_ROOT/.spawn/` for a session name,
