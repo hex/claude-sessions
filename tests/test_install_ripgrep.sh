@@ -370,7 +370,7 @@ test_the_installers_records_ignore_a_relative_xdg_config_home() {
         "$got" "a relative XDG_CONFIG_HOME counts as unset" || return 1
     got=$(HOME=/home/alice XDG_CONFIG_HOME=/xdg bash -c '. "$1"; _cs_ripgrep_declined_file; _cs_shell_init_declined_file' _ "$lib")
     assert_eq "$(printf '%s\n' /xdg/cs/ripgrep-declined /xdg/cs/shell-init-declined)" "$got" "an absolute one is used" || return 1
-    got=$(HOME=/home/alice XDG_CONFIG_HOME= bash -c '. "$1"; _cs_ripgrep_declined_file' _ "$lib")
+    got=$(HOME=/home/alice XDG_CONFIG_HOME='' bash -c '. "$1"; _cs_ripgrep_declined_file' _ "$lib")
     assert_eq /home/alice/.config/cs/ripgrep-declined "$got" "an empty one counts as unset" || return 1
 }
 
