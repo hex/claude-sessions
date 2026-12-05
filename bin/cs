@@ -5516,9 +5516,10 @@ _untracked_entries() {
 # shown. With a number, at most that many entries, then how many are not
 # shown; with "all", every entry. An entry prints as its name as a message
 # prints it (printable in _CS_PRINTABLE_AWK), after the directory given as
-# $2, if any.
-_untracked_listing_format() {  # shown|all [directory]
-    env LC_ALL=C CS_LISTING_DIRECTORY="${2:-}" awk -v shown="$1" "$_CS_PRINTABLE_AWK"'
+# $2, if any; with "plain" as $3, as cs hands Claude a name (each byte
+# _cs_plain_name keeps, and "_" for every other).
+_untracked_listing_format() {  # shown|all [directory] [plain]
+    env LC_ALL=C CS_LISTING_DIRECTORY="${2:-}" awk -v shown="$1" -v plain="${3:-}" "$_CS_PRINTABLE_AWK"'
         function grouped(n,    s) {
             s = sprintf("%d", n)
             while (s ~ /[0-9][0-9][0-9][0-9]/) sub(/[0-9][0-9][0-9]($|,)/, ",&", s)
@@ -5534,7 +5535,9 @@ _untracked_listing_format() {  # shown|all [directory]
                 name = name substr(line, 1, at - 1) (substr(line, at + 1, 1) == "n" ? "?" : "\\")
                 line = substr(line, at + 2)
             }
-            return printable(name line)
+            name = printable(name line)
+            if (plain == "plain") gsub(/[^A-Za-z0-9._\/@-]/, "_", name)
+            return name
         }
         # The characters in a name, each taken as one column: names are bytes
         # here, and a UTF-8 character is every byte but those that continue
@@ -6224,7 +6227,7 @@ _retire_trash_ignored_work() {  # wt_dir task base_dir
     input=$(_untracked_listing_input "$wt_dir" "$trash_paths" "$regenerable") \
         && entries=$(printf '%s\n' "$input" | _untracked_entries) \
         || error "Could not count the ignored files in $wt_dir; nothing was removed"
-    listing=$(printf '%s\n' "$entries" | _untracked_listing_format 20)
+    listing=$(printf '%s\n' "$entries" | _untracked_listing_format 20 "" "${_RETIRE_PLAIN:-}")
     count="${listing%%"$nl"*}"
     [ "$count" != "1 file" ] || them=it
     local -a trash_cmd=() targets=()
@@ -6250,12 +6253,13 @@ ${listing#*"$nl"}"
         || error "Could not size the calls of ${trash_cmd[0]} for $wt_dir; nothing was removed"
     while IFS= read -r size; do
         if ! trash_err=$("${trash_cmd[@]}" "${targets[@]:first:size}" 2>&1 >/dev/null); then
+            trash_err=$(_retire_shown "$trash_err")
             [ "$first" -gt 0 ] \
                 || error "Could not move ${count% *} ignored ${count#* } to the system trash, so nothing was removed; anything the trash command did move is in the trash. Move or delete $them, then run /finish $task here again:
 ${listing#*"$nl"}
 ${trash_cmd[0]}: ${trash_err:-exited with an error}"
             _retire_trashed_set "$wt_dir" "$(printf '%s\n' "$entries" | awk -v moved="$first" 'NR <= moved')"
-            listing=$(printf '%s\n' "$entries" | tail -n "+$((first + 1))" | _untracked_listing_format 20)
+            listing=$(printf '%s\n' "$entries" | tail -n "+$((first + 1))" | _untracked_listing_format 20 "" "${_RETIRE_PLAIN:-}")
             count="${listing%%"$nl"*}"
             them=them
             [ "$count" != "1 file" ] || them=it
@@ -6288,7 +6292,7 @@ _retire_trash_call_sizes() {  # directory
 # from the worktree, for _retire_trashed_note.
 _retire_trashed_set() {  # wt_dir entries
     local listing nl=$'\n'
-    listing=$(printf '%s\n' "$2" | _untracked_listing_format all "$1/")
+    listing=$(printf '%s\n' "$2" | _untracked_listing_format all "$1/" "${_RETIRE_PLAIN:-}")
     _RETIRE_TRASHED_COUNT="${listing%%"$nl"*}"
     _RETIRE_TRASHED_LINES="${listing#*"$nl"}"
 }
@@ -6299,6 +6303,22 @@ _retire_trashed_note() {  # heading_end
     [ -n "${_RETIRE_TRASHED_COUNT:-}" ] || return 0
     printf 'Moved %s ignored %s to the system trash%s:\n%s\n' \
         "${_RETIRE_TRASHED_COUNT% *}" "${_RETIRE_TRASHED_COUNT#* }" "$1" "$_RETIRE_TRASHED_LINES"
+}
+
+# <text>, what a tool the retire ran said, as the retire prints it: as it is,
+# and each line a plain name (_cs_plain_name) when the retire is staged
+# (_RETIRE_PLAIN), as the base's Stop relays its output to Claude as it is
+# written and the text can hold names the run chose.
+_retire_shown() {  # text
+    local line out="" nl=$'\n'
+    if [ -z "${_RETIRE_PLAIN:-}" ]; then
+        printf '%s' "$1"
+        return 0
+    fi
+    while IFS= read -r line; do
+        out="${out:+$out$nl}$(_cs_plain_name "$line")"
+    done <<< "$1"
+    printf '%s' "$out"
 }
 
 # Delete the copy a tracked feature's retire made of its records, and the
@@ -6389,6 +6409,9 @@ retire_feature_worktree() {  # base_name task sha [--force] [--staged]
             *) error "$usage" ;;
         esac
     done
+    # The base's Stop relays a staged retire's output to Claude as it is
+    # written (_retire_shown), so names the run chose print as plain names.
+    _RETIRE_PLAIN="${staged:+plain}"
     local base_dir
     base_dir=$(_resolve_session_dir "$base_name")
     local wt_dir="$SESSIONS_ROOT/$base_name@$task"
@@ -6643,6 +6666,7 @@ $missing"
     _RETIRE_COPY="" _RETIRE_KEPT_SPARE=""
     local remove_err
     if ! remove_err=$(git -C "$base_dir" worktree remove --force "$wt_dir" 2>&1); then
+        remove_err=$(_retire_shown "$remove_err")
         local delete_flag=-d
         [ -z "$force" ] || delete_flag=-D
         local by_hand="Then run git -C \"$base_dir\" worktree prune and delete the branch with: git -C \"$base_dir\" branch $delete_flag $branch"
@@ -12121,8 +12145,8 @@ _unattended_run_dir() {  # name
 # .cs/local), and facts.md and brief.md from the run folder. The copy goes to
 # <base_dir>/.cs/local/unattended/<task>/, or to <task>@2/, <task>@3/ and on
 # when a kept run already holds that name: a task name never holds an @
-# (validate_session_name), so no kept copy is written over and no other
-# task's folder is taken. The folder is made only inside the base's session
+# (validate_session_name), so no other run's kept copy is written over and no
+# other task's folder is taken. The folder is made only inside the base's session
 # (cs_mkdir_inside). A link may lead out of the session, so none is copied,
 # nor anything that is neither a file nor a folder: each is named in
 # _KEEP_REFUSED, one reason per line, its path as cs hands Claude a name
@@ -12130,7 +12154,8 @@ _unattended_run_dir() {  # name
 # copied. A copy that fails names the file the same way, with the tool's
 # reason alone (_unattended_keep_failed). The run folder's kept file names
 # the folder, so a retry after a removal that failed part-way keeps into it
-# (_KEEP_REUSED) rather than at the next @<n>.
+# (_KEEP_REUSED) rather than at the next @<n>, the run's files as they are
+# now in place of the copies that attempt kept.
 # Leaves the folder it made in _RETIRE_KEPT and what it holds, as a phrase,
 # in _KEEP_WHAT; both are empty when the session ran no unattended run or
 # left nothing to keep, and then no folder is left made. False, with the
@@ -12164,7 +12189,8 @@ $2/.cs/local"
     _KEEP_ERROR=$(cs_mkdir_inside "$dir" 2>&1) || { _KEEP_MADE=""; return 1; }
     # A retry after a removal that failed part-way keeps into the folder an
     # earlier attempt kept, which run/kept names, so one run has one folder;
-    # it adds what that folder lacks and writes over nothing there.
+    # each file of the run replaces the copy that attempt kept of it, and
+    # what else the folder holds stays.
     p=""
     [ ! -f "$run/kept" ] || [ -L "$run/kept" ] || IFS= read -r p < "$run/kept" || true
     case "$p" in
@@ -12190,7 +12216,9 @@ $2/.cs/local"
     if [ -n "$notes" ] && [ -d "$notes" ]; then
         list=$(mktemp "${TMPDIR:-/tmp}/cs-keep.XXXXXX") \
             || { _KEEP_ERROR="could not make a temporary file to list $(_unattended_keep_shown "$notes")"; _unattended_keep_unmake "$kept"; return 1; }
-        if [ ! -d "$kept/notes" ] && ! err=$(mkdir "$kept/notes" 2>&1); then
+        if [ -L "$kept/notes" ]; then
+            _KEEP_ERROR="$(_unattended_keep_shown "$kept/notes") is a link"
+        elif [ ! -d "$kept/notes" ] && ! err=$(mkdir "$kept/notes" 2>&1); then
             _unattended_keep_failed make "$kept/notes" "$err"
         elif ! err=$(find "$notes" -mindepth 1 -print0 2>&1 > "$list"); then
             _unattended_keep_failed list "$notes" "$err"
@@ -12204,23 +12232,30 @@ $2/.cs/local"
         # link to one.
         while IFS= read -r -d '' f; do
             p="$kept/notes/${f#"$notes"/}"
+            # What an earlier attempt of this run kept at <p> is a folder
+            # where the run has one, and a file, which the run's file
+            # replaces, where it has a file; anything else stops the keep.
             if [ -L "$f" ]; then
                 _unattended_keep_refuse "$f" "is a link"
-            elif [ -e "$p" ] || [ -L "$p" ]; then
-                # Kept by an earlier attempt of this run, and written over by
-                # nothing; a folder of the run must meet a folder there.
-                if [ -d "$f" ] && { [ -L "$p" ] || [ ! -d "$p" ]; }; then
-                    _KEEP_ERROR="$(_unattended_keep_shown "$p") is not a folder"
-                    rm -f "$list"
-                    _unattended_keep_unmake "$kept"
-                    return 1
-                fi
             elif [ -d "$f" ]; then
-                err=$(mkdir "$p" 2>&1) || { _unattended_keep_failed make "$p" "$err"; rm -f "$list"; _unattended_keep_unmake "$kept"; return 1; }
+                if [ -L "$p" ] || { [ -e "$p" ] && [ ! -d "$p" ]; }; then
+                    _KEEP_ERROR="$(_unattended_keep_shown "$p") is not a folder"
+                elif [ ! -d "$p" ] && ! err=$(mkdir "$p" 2>&1); then
+                    _unattended_keep_failed make "$p" "$err"
+                fi
             elif [ -f "$f" ]; then
-                err=$(cp -p "$f" "$p" 2>&1) || { _unattended_keep_failed copy "$f" "$err"; rm -f "$list"; _unattended_keep_unmake "$kept"; return 1; }
+                if [ -L "$p" ] || { [ -e "$p" ] && [ ! -f "$p" ]; }; then
+                    _KEEP_ERROR="$(_unattended_keep_shown "$p") is not a file"
+                elif ! err=$(rm -f "$p" 2>&1 && cp -p "$f" "$p" 2>&1); then
+                    _unattended_keep_failed copy "$f" "$err"
+                fi
             else
                 _unattended_keep_refuse "$f" "is neither a file nor a folder"
+            fi
+            if [ -n "$_KEEP_ERROR" ]; then
+                rm -f "$list"
+                _unattended_keep_unmake "$kept"
+                return 1
             fi
         done < "$list"
         rm -f "$list"
@@ -12235,9 +12270,12 @@ $2/.cs/local"
             if [ -L "$run/$f" ]; then
                 _unattended_keep_refuse "$run/$f" "is a link"
             elif [ -f "$run/$f" ]; then
-                if [ ! -e "$kept/$f" ] && [ ! -L "$kept/$f" ]; then
-                    err=$(cp -p "$run/$f" "$kept/$f" 2>&1) || { _unattended_keep_failed copy "$run/$f" "$err"; _unattended_keep_unmake "$kept"; return 1; }
+                if [ -L "$kept/$f" ] || { [ -e "$kept/$f" ] && [ ! -f "$kept/$f" ]; }; then
+                    _KEEP_ERROR="$(_unattended_keep_shown "$kept/$f") is not a file"
+                    _unattended_keep_unmake "$kept"
+                    return 1
                 fi
+                err=$(rm -f "$kept/$f" 2>&1 && cp -p "$run/$f" "$kept/$f" 2>&1) || { _unattended_keep_failed copy "$run/$f" "$err"; _unattended_keep_unmake "$kept"; return 1; }
                 case "$f" in facts.md) facts_kept=$f ;; *) brief_kept=$f ;; esac
             elif [ -e "$run/$f" ]; then
                 _unattended_keep_refuse "$run/$f" "is neither a file nor a folder"
@@ -12251,7 +12289,9 @@ $2/.cs/local"
         2) _KEEP_WHAT="$1 and $2 are" ;;
         *) _KEEP_WHAT="$1, $2 and $3 are" ;;
     esac
-    if [ -d "$run" ] && [ ! -L "$run" ] && ! err=$({ printf '%s\n' "${kept##*/}" > "$run/kept"; } 2>&1); then
+    # Written as a new file, never through a link or into a file already
+    # there: noclobber makes bash create it with O_EXCL.
+    if [ -d "$run" ] && [ ! -L "$run" ] && ! err=$(rm -f "$run/kept" 2>&1 && { set -C; printf '%s\n' "${kept##*/}" > "$run/kept"; } 2>&1); then
         _unattended_keep_failed "record the folder in" "$run/kept" "$err"
         _KEEP_WHAT=""
         _unattended_keep_unmake "$kept"
@@ -12289,15 +12329,15 @@ _unattended_keep_shown() {  # path
 # Set _KEEP_ERROR to "could not <what> <path>: <reason>", the path as
 # _unattended_keep_shown prints it. The reason is what follows the last ": "
 # on the last line of <output>, the tool's own words for the error, and "it
-# failed" when that holds anything but letters, blanks, commas, apostrophes
-# and dashes: the tool's message carries the run's file name as it is, so
-# none of the rest of it is kept.
+# failed" when that holds anything but letters, blanks, commas, apostrophes,
+# slashes and dashes: the tool's message carries the run's file name as it
+# is, so none of the rest of it is kept.
 _unattended_keep_failed() {  # what path output
     local nl=$'\n' reason
     reason="${3##*"$nl"}"
     reason="${reason##*: }"
     case "$reason" in
-        ''|*[!A-Za-z\ ,\'-]*) reason="it failed" ;;
+        ''|*[!A-Za-z\ ,\'/-]*) reason="it failed" ;;
     esac
     _KEEP_ERROR="could not $1 $(_unattended_keep_shown "$2"): $reason"
 }

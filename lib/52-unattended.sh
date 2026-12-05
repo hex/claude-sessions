@@ -56,8 +56,8 @@ _unattended_run_dir() {  # name
 # .cs/local), and facts.md and brief.md from the run folder. The copy goes to
 # <base_dir>/.cs/local/unattended/<task>/, or to <task>@2/, <task>@3/ and on
 # when a kept run already holds that name: a task name never holds an @
-# (validate_session_name), so no kept copy is written over and no other
-# task's folder is taken. The folder is made only inside the base's session
+# (validate_session_name), so no other run's kept copy is written over and no
+# other task's folder is taken. The folder is made only inside the base's session
 # (cs_mkdir_inside). A link may lead out of the session, so none is copied,
 # nor anything that is neither a file nor a folder: each is named in
 # _KEEP_REFUSED, one reason per line, its path as cs hands Claude a name
@@ -65,7 +65,8 @@ _unattended_run_dir() {  # name
 # copied. A copy that fails names the file the same way, with the tool's
 # reason alone (_unattended_keep_failed). The run folder's kept file names
 # the folder, so a retry after a removal that failed part-way keeps into it
-# (_KEEP_REUSED) rather than at the next @<n>.
+# (_KEEP_REUSED) rather than at the next @<n>, the run's files as they are
+# now in place of the copies that attempt kept.
 # Leaves the folder it made in _RETIRE_KEPT and what it holds, as a phrase,
 # in _KEEP_WHAT; both are empty when the session ran no unattended run or
 # left nothing to keep, and then no folder is left made. False, with the
@@ -99,7 +100,8 @@ $2/.cs/local"
     _KEEP_ERROR=$(cs_mkdir_inside "$dir" 2>&1) || { _KEEP_MADE=""; return 1; }
     # A retry after a removal that failed part-way keeps into the folder an
     # earlier attempt kept, which run/kept names, so one run has one folder;
-    # it adds what that folder lacks and writes over nothing there.
+    # each file of the run replaces the copy that attempt kept of it, and
+    # what else the folder holds stays.
     p=""
     [ ! -f "$run/kept" ] || [ -L "$run/kept" ] || IFS= read -r p < "$run/kept" || true
     case "$p" in
@@ -125,7 +127,9 @@ $2/.cs/local"
     if [ -n "$notes" ] && [ -d "$notes" ]; then
         list=$(mktemp "${TMPDIR:-/tmp}/cs-keep.XXXXXX") \
             || { _KEEP_ERROR="could not make a temporary file to list $(_unattended_keep_shown "$notes")"; _unattended_keep_unmake "$kept"; return 1; }
-        if [ ! -d "$kept/notes" ] && ! err=$(mkdir "$kept/notes" 2>&1); then
+        if [ -L "$kept/notes" ]; then
+            _KEEP_ERROR="$(_unattended_keep_shown "$kept/notes") is a link"
+        elif [ ! -d "$kept/notes" ] && ! err=$(mkdir "$kept/notes" 2>&1); then
             _unattended_keep_failed make "$kept/notes" "$err"
         elif ! err=$(find "$notes" -mindepth 1 -print0 2>&1 > "$list"); then
             _unattended_keep_failed list "$notes" "$err"
@@ -139,23 +143,30 @@ $2/.cs/local"
         # link to one.
         while IFS= read -r -d '' f; do
             p="$kept/notes/${f#"$notes"/}"
+            # What an earlier attempt of this run kept at <p> is a folder
+            # where the run has one, and a file, which the run's file
+            # replaces, where it has a file; anything else stops the keep.
             if [ -L "$f" ]; then
                 _unattended_keep_refuse "$f" "is a link"
-            elif [ -e "$p" ] || [ -L "$p" ]; then
-                # Kept by an earlier attempt of this run, and written over by
-                # nothing; a folder of the run must meet a folder there.
-                if [ -d "$f" ] && { [ -L "$p" ] || [ ! -d "$p" ]; }; then
-                    _KEEP_ERROR="$(_unattended_keep_shown "$p") is not a folder"
-                    rm -f "$list"
-                    _unattended_keep_unmake "$kept"
-                    return 1
-                fi
             elif [ -d "$f" ]; then
-                err=$(mkdir "$p" 2>&1) || { _unattended_keep_failed make "$p" "$err"; rm -f "$list"; _unattended_keep_unmake "$kept"; return 1; }
+                if [ -L "$p" ] || { [ -e "$p" ] && [ ! -d "$p" ]; }; then
+                    _KEEP_ERROR="$(_unattended_keep_shown "$p") is not a folder"
+                elif [ ! -d "$p" ] && ! err=$(mkdir "$p" 2>&1); then
+                    _unattended_keep_failed make "$p" "$err"
+                fi
             elif [ -f "$f" ]; then
-                err=$(cp -p "$f" "$p" 2>&1) || { _unattended_keep_failed copy "$f" "$err"; rm -f "$list"; _unattended_keep_unmake "$kept"; return 1; }
+                if [ -L "$p" ] || { [ -e "$p" ] && [ ! -f "$p" ]; }; then
+                    _KEEP_ERROR="$(_unattended_keep_shown "$p") is not a file"
+                elif ! err=$(rm -f "$p" 2>&1 && cp -p "$f" "$p" 2>&1); then
+                    _unattended_keep_failed copy "$f" "$err"
+                fi
             else
                 _unattended_keep_refuse "$f" "is neither a file nor a folder"
+            fi
+            if [ -n "$_KEEP_ERROR" ]; then
+                rm -f "$list"
+                _unattended_keep_unmake "$kept"
+                return 1
             fi
         done < "$list"
         rm -f "$list"
@@ -170,9 +181,12 @@ $2/.cs/local"
             if [ -L "$run/$f" ]; then
                 _unattended_keep_refuse "$run/$f" "is a link"
             elif [ -f "$run/$f" ]; then
-                if [ ! -e "$kept/$f" ] && [ ! -L "$kept/$f" ]; then
-                    err=$(cp -p "$run/$f" "$kept/$f" 2>&1) || { _unattended_keep_failed copy "$run/$f" "$err"; _unattended_keep_unmake "$kept"; return 1; }
+                if [ -L "$kept/$f" ] || { [ -e "$kept/$f" ] && [ ! -f "$kept/$f" ]; }; then
+                    _KEEP_ERROR="$(_unattended_keep_shown "$kept/$f") is not a file"
+                    _unattended_keep_unmake "$kept"
+                    return 1
                 fi
+                err=$(rm -f "$kept/$f" 2>&1 && cp -p "$run/$f" "$kept/$f" 2>&1) || { _unattended_keep_failed copy "$run/$f" "$err"; _unattended_keep_unmake "$kept"; return 1; }
                 case "$f" in facts.md) facts_kept=$f ;; *) brief_kept=$f ;; esac
             elif [ -e "$run/$f" ]; then
                 _unattended_keep_refuse "$run/$f" "is neither a file nor a folder"
@@ -186,7 +200,9 @@ $2/.cs/local"
         2) _KEEP_WHAT="$1 and $2 are" ;;
         *) _KEEP_WHAT="$1, $2 and $3 are" ;;
     esac
-    if [ -d "$run" ] && [ ! -L "$run" ] && ! err=$({ printf '%s\n' "${kept##*/}" > "$run/kept"; } 2>&1); then
+    # Written as a new file, never through a link or into a file already
+    # there: noclobber makes bash create it with O_EXCL.
+    if [ -d "$run" ] && [ ! -L "$run" ] && ! err=$(rm -f "$run/kept" 2>&1 && { set -C; printf '%s\n' "${kept##*/}" > "$run/kept"; } 2>&1); then
         _unattended_keep_failed "record the folder in" "$run/kept" "$err"
         _KEEP_WHAT=""
         _unattended_keep_unmake "$kept"
@@ -224,15 +240,15 @@ _unattended_keep_shown() {  # path
 # Set _KEEP_ERROR to "could not <what> <path>: <reason>", the path as
 # _unattended_keep_shown prints it. The reason is what follows the last ": "
 # on the last line of <output>, the tool's own words for the error, and "it
-# failed" when that holds anything but letters, blanks, commas, apostrophes
-# and dashes: the tool's message carries the run's file name as it is, so
-# none of the rest of it is kept.
+# failed" when that holds anything but letters, blanks, commas, apostrophes,
+# slashes and dashes: the tool's message carries the run's file name as it
+# is, so none of the rest of it is kept.
 _unattended_keep_failed() {  # what path output
     local nl=$'\n' reason
     reason="${3##*"$nl"}"
     reason="${reason##*: }"
     case "$reason" in
-        ''|*[!A-Za-z\ ,\'-]*) reason="it failed" ;;
+        ''|*[!A-Za-z\ ,\'/-]*) reason="it failed" ;;
     esac
     _KEEP_ERROR="could not $1 $(_unattended_keep_shown "$2"): $reason"
 }
