@@ -2353,6 +2353,10 @@ EOF
     done <<EOF
 $(_run_done_items)
 EOF
+    if [ -s "$RUN_DIR/refs-moved" ]; then
+        printf '\n## Refs moved during the checks\n\n'
+        cat "$RUN_DIR/refs-moved" 2>/dev/null || printf -- '- %s could not be read\n' "$RUN_DIR/refs-moved"
+    fi
     printf '\n## Guard\n\n'
     if [ -s "$CS_FILES/notifications.jsonl" ]; then
         jq -rn --rawfile inbox "$CS_FILES/notifications.jsonl" '
@@ -2894,6 +2898,10 @@ _run_checks_start() {  # head
     hook_dir=$(cd -- "$_cs_hook_dir" 2>/dev/null && pwd -P) || hook_dir=""
     _run_stays "$QDIR/wake"
     if [ -n "$hook_dir" ] && [ -f "$hook_dir/unattended-check.sh" ] && cs_mkdir_inside "$QDIR/wake"; then
+        # The refs the check run is held to, read before it starts
+        # (_run_refs_check)
+        cs_write_atomic "$RUN_CHECKS/refs-before" _run_refs_snapshot \
+            || _run_end parked "cs could not read the refs of the repository $SESSION_DIR belongs to before the Done when checks, so it could not tell whether a check moves one"
         _run_set verify/deadline "$(( $(date +%s) + total + grace ))"
         # The check run records its own process in verify/pid before it
         # runs an item, so a hook cut off right after the start leaves it
@@ -2908,6 +2916,69 @@ _run_checks_start() {  # head
     while IFS=$'\037' read -r n secs cmd; do
         [ -z "$n" ] || _run_check_write "$n" "$1" "" "could not start, as cs found no unattended-check.sh beside this hook or no wake folder" || true
     done < "$RUN_VERIFY/commands"
+}
+
+# The refs of the repository the session belongs to that the run's shell may
+# not write, each as "<ref><tab><object>", then the base checkout's HEAD as
+# "HEAD<tab><what it holds>": what the Done when checks, which run outside the
+# run's sandbox, are held to (_run_refs_check). The run's branch, task_branch
+# in the session's state or else cs/<feature>, and the worktree's own refs
+# (refs/worktree, refs/bisect, refs/rewritten) are left out. Fails when git
+# cannot name the common folder or list the refs, or HEAD cannot be read.
+_run_refs_snapshot() {
+    local common own refs head=""
+    common=$(git -C "$SESSION_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
+    own=$(awk '/^task_branch:/ { print $2; exit }' "$LOCAL/state" 2>/dev/null || true)
+    [ -n "$own" ] || own="cs/${CLAUDE_SESSION_NAME#*@}"
+    refs=$(git -C "$SESSION_DIR" for-each-ref --format='%(refname)%09%(objectname)' 2>/dev/null) || return 1
+    IFS= read -r head < "$common/HEAD" && [ -n "$head" ] || return 1
+    printf '%s\n' "$refs" | awk -F'\t' -v own="refs/heads/$own" '
+        $1 == "" || $1 == own || $1 ~ /^refs\/(worktree|bisect|rewritten)\// { next }
+        { print }'
+    printf 'HEAD\t%s\n' "$head"
+}
+
+# A check run that moved a ref of the repository the run's shell may not
+# write parks the run, once the round's checks are over: the refs read before
+# it started (refs-before in the round's results, _run_checks_start) are read
+# again, and each one that moved or went, the base checkout's HEAD included,
+# goes to run/refs-moved as a line of facts.md with the command that puts it
+# back. cs runs none of them: a person working in the base while the checks
+# ran moves its refs too. A ref made since is no move, as the run's shell may
+# make a new branch. A round with no refs-before started no check run.
+_run_refs_check() {
+    local common moved refs="" ref old new
+    [ -n "$RUN_CHECKS" ] && [ -f "$RUN_CHECKS/refs-before" ] || return 0
+    common=$(git -C "$SESSION_DIR" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) \
+        && common=$(cd -P -- "$common" 2>/dev/null && pwd -P) \
+        && cs_write_atomic "$RUN_CHECKS/refs-after" _run_refs_snapshot \
+        || _run_end parked "cs could not read the refs of the repository $SESSION_DIR belongs to once the Done when checks were over, so it cannot tell whether a check moved one"
+    moved=$(awk -F'\t' 'NR == FNR { now[$1] = $2; seen[$1] = 1; next }
+        !seen[$1] { print $1 "\t" $2 "\t"; next }
+        now[$1] != $2 { print $1 "\t" $2 "\t" now[$1] }' "$RUN_CHECKS/refs-after" "$RUN_CHECKS/refs-before") \
+        || _run_end parked "cs could not compare the refs of the repository at $common from before and after the Done when checks"
+    [ -n "$moved" ] || return 0
+    while IFS=$'\t' read -r ref old new; do
+        refs="${refs:+$refs, }$ref"
+    done <<EOF
+$moved
+EOF
+    _run_set refs-moved "$(while IFS=$'\t' read -r ref old new; do
+        if [ "$ref" = HEAD ]; then
+            case "$old" in
+                'ref: '*) printf -- '- HEAD of the base checkout moved from %s to %s. If the checks moved it, put it back with: git --git-dir=%q symbolic-ref HEAD %s\n' "$old" "${new:-nothing}" "$common" "${old#ref: }" ;;
+                *) printf -- '- HEAD of the base checkout moved from %s to %s. If the checks moved it, put it back with: git --git-dir=%q update-ref --no-deref HEAD %s\n' "$old" "${new:-nothing}" "$common" "$old" ;;
+            esac
+        elif [ -n "$new" ]; then
+            printf -- '- %s moved from %s to %s. If the checks moved it, put it back with: git --git-dir=%q update-ref %s %s %s\n' "$ref" "$old" "$new" "$common" "$ref" "$old" "$new"
+        else
+            printf -- '- %s went from %s. If the checks removed it, put it back with: git --git-dir=%q update-ref %s %s\n' "$ref" "$old" "$common" "$ref" "$old"
+        fi
+    done <<EOF
+$moved
+EOF
+)"
+    _run_end parked "the Done when checks moved $refs of the repository at $common, which the run's shell may not write; cs left them as they are, and facts.md says how to put each back"
 }
 
 # Start the deadline timer of the round on record, which writes the round's
@@ -3158,6 +3229,8 @@ _run_verifying() {
             exit 0
         fi
     fi
+    # V6r: a check that moved a ref the run's shell may not write
+    _run_refs_check
     word=$(_run_verdict_at "$head") || word=""
     # V7, asked again once: a verifier no Stop saw running and no verdict is
     # a verifier that may never have been dispatched, as when the Stop that
