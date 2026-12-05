@@ -92,7 +92,10 @@ _unattended_keep_run() {  # name base_dir wt_dir
         fi
     done
     dir="$2/.cs/local/unattended"
+    # The levels the keep makes, deepest first, for _unattended_keep_unmake.
     [ -d "$dir" ] && [ ! -L "$dir" ] || _KEEP_MADE="$dir"
+    [ -d "$2/.cs/local" ] || [ -L "$2/.cs/local" ] || _KEEP_MADE="$dir
+$2/.cs/local"
     _KEEP_ERROR=$(cs_mkdir_inside "$dir" 2>&1) || { _KEEP_MADE=""; return 1; }
     # A retry after a removal that failed part-way keeps into the folder an
     # earlier attempt kept, which run/kept names, so one run has one folder;
@@ -235,13 +238,17 @@ _unattended_keep_failed() {  # what path output
 }
 
 # Delete the folder <kept> _unattended_keep_run made, when one is given, and
-# the unattended/ folder above it when the keep made that too and it is left
+# the unattended/ folder above it, and .cs/local above that, when the keep
+# made them too (_KEEP_MADE, one per line, deepest first) and each is left
 # empty; a folder another keep made or that holds anything else stays, and so
 # does the folder an earlier attempt of the run kept (_KEEP_REUSED), whatever
 # this one added to it.
 _unattended_keep_unmake() {  # kept
+    local made
     [ -z "$1" ] || [ "$1" = "${_KEEP_REUSED:-}" ] || rm -rf "$1"
-    [ -z "${_KEEP_MADE:-}" ] || rmdir "$_KEEP_MADE" 2>/dev/null || true
+    while IFS= read -r made; do
+        [ -z "$made" ] || rmdir "$made" 2>/dev/null || break
+    done <<< "${_KEEP_MADE:-}"
 }
 
 # True when the worktree <wt_dir> and the run folder of session <name> still
