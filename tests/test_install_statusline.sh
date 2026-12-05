@@ -618,6 +618,49 @@ test_statusline_disable_sets_and_enable_clears_declined_marker() {
     fi
 }
 
+# A relative XDG_CONFIG_HOME counts as unset, as the XDG spec has it, so the
+# declined marker lands in ~/.config/cs wherever cs runs: disable records it
+# from one folder, the installer honors it from another, and enable clears it
+# from a third.
+test_declined_marker_ignores_a_relative_xdg_config_home() {
+    local fake_home="$TEST_TMPDIR/home-sl-relxdg" out
+    local marker="$fake_home/.config/cs/statusline-declined"
+    mkdir -p "$fake_home/.claude" "$fake_home/.local/bin" "$TEST_TMPDIR/a" "$TEST_TMPDIR/b" "$TEST_TMPDIR/c"
+    echo '#!/bin/sh' > "$fake_home/.local/bin/cs-statusline"
+    chmod +x "$fake_home/.local/bin/cs-statusline"
+    echo '{}' > "$fake_home/.claude/settings.json"
+    (cd "$TEST_TMPDIR/a" && HOME="$fake_home" XDG_CONFIG_HOME=rel/cfg "$CS_BIN" -statusline disable) > /dev/null 2>&1 \
+        || { echo "  FAIL: cs -statusline disable exited non-zero"; return 1; }
+    assert_file_exists "$marker" "disable records the marker under ~/.config/cs" || return 1
+    assert_not_exists "$TEST_TMPDIR/a/rel" "disable writes nothing under the folder it ran in" || return 1
+    echo '{"statusLine":{"type":"command","command":"node /x/omc-hud.mjs"}}' > "$fake_home/.claude/settings.json"
+    out=$(cd "$TEST_TMPDIR/b" && HOME="$fake_home" XDG_CONFIG_HOME=rel/cfg bash "$INSTALL_SH" 2>&1 < /dev/null) \
+        || { echo "  FAIL: install.sh exited non-zero"; echo "$out"; return 1; }
+    assert_output_contains "$out" "declined earlier" "the installer from another folder finds the marker" || return 1
+    assert_not_exists "$TEST_TMPDIR/b/rel" "the installer writes nothing under the folder it ran in" || return 1
+    echo '{}' > "$fake_home/.claude/settings.json"
+    (cd "$TEST_TMPDIR/c" && HOME="$fake_home" XDG_CONFIG_HOME=rel/cfg "$CS_BIN" -statusline enable) > /dev/null 2>&1 \
+        || { echo "  FAIL: cs -statusline enable exited non-zero"; return 1; }
+    assert_not_exists "$marker" "enable from a third folder clears the marker" || return 1
+}
+
+# The caps answer follows the same rule: cs -statusline caps writes it under
+# ~/.config/cs, and the installer run from another folder finds it rather than
+# telling a machine that has answered to answer.
+test_caps_answer_ignores_a_relative_xdg_config_home_in_the_installer() {
+    local fake_home="$TEST_TMPDIR/home-caps-relxdg" out
+    mkdir -p "$fake_home/.claude" "$TEST_TMPDIR/a" "$TEST_TMPDIR/b"
+    (cd "$TEST_TMPDIR/a" && HOME="$fake_home" XDG_CONFIG_HOME=rel/cfg "$CS_BIN" -statusline caps on) > /dev/null 2>&1 \
+        || { echo "  FAIL: cs -statusline caps on exited non-zero"; return 1; }
+    assert_eq "on" "$(cat "$fake_home/.config/cs/statusline-caps" 2>/dev/null)" "caps on writes ~/.config/cs/statusline-caps" || return 1
+    assert_not_exists "$TEST_TMPDIR/a/rel" "caps on writes nothing under the folder it ran in" || return 1
+    echo '{"statusLine":{"type":"command","command":"/old/path/cs-statusline","refreshInterval":60}}' > "$fake_home/.claude/settings.json"
+    out=$(cd "$TEST_TMPDIR/b" && HOME="$fake_home" XDG_CONFIG_HOME=rel/cfg bash "$INSTALL_SH" 2>&1 < /dev/null) \
+        || { echo "  FAIL: install.sh exited non-zero"; echo "$out"; return 1; }
+    assert_output_contains "$out" "cs-statusline" "the install ran its status line step (sensitivity)" || return 1
+    assert_output_not_contains "$out" "Capsule caps" "the installer finds the answer and asks for none" || return 1
+}
+
 test_uninstall_removes_declined_marker() {
     local fake_home="$TEST_TMPDIR/uninstall-sl-marker"
     local marker="$fake_home/.config/cs/statusline-declined"
@@ -677,4 +720,6 @@ run_test test_install_declined_marker_honors_xdg_and_foreign_statusline
 run_test test_install_refreshes_registered_statusline_despite_marker
 run_test test_statusline_disable_sets_and_enable_clears_declined_marker
 run_test test_uninstall_removes_declined_marker
+run_test test_declined_marker_ignores_a_relative_xdg_config_home
+run_test test_caps_answer_ignores_a_relative_xdg_config_home_in_the_installer
 report_results

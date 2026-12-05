@@ -3544,6 +3544,22 @@ test_caps_path_that_is_a_directory_renders_square_and_silent() {
     assert_eq "" "$err" "nothing on stderr for a directory at the caps path" || return 1
 }
 
+# A relative XDG_CONFIG_HOME counts as unset, as the XDG spec has it: the
+# answer cs -statusline caps records from one folder is under ~/.config/cs,
+# and the bar painted from another folder reads it there.
+test_caps_answer_ignores_a_relative_xdg_config_home() {
+    export COLORTERM=truecolor
+    export CS_TERM_BG_RGB="253;246;227"
+    mkdir -p "$TEST_TMPDIR/a" "$TEST_TMPDIR/b"
+    (cd "$TEST_TMPDIR/a" && XDG_CONFIG_HOME=rel/cfg "$CS_BIN" -statusline caps on) > /dev/null 2>&1 \
+        || { echo "  FAIL: cs -statusline caps on exited non-zero"; return 1; }
+    assert_eq "on" "$(cat "$HOME/.config/cs/statusline-caps" 2>/dev/null)" "caps on writes ~/.config/cs/statusline-caps" || return 1
+    assert_eq "" "$(ls "$TEST_TMPDIR/a")" "caps on writes nothing under the folder it ran in" || return 1
+    local json='{"session_name":"s","workspace":{"current_dir":"/none"},"context_window":{"used_percentage":8}}'
+    local out; out=$(cd "$TEST_TMPDIR/b" && XDG_CONFIG_HOME=rel/cfg run_sl "$json")
+    assert_output_contains_f "$out" "$CAPL" "the bar from another folder reads the answer and draws the caps" || return 1
+}
+
 test_caps_file_off_renders_square() {
     export COLORTERM=truecolor
     export CS_TERM_BG_RGB="253;246;227"
@@ -3741,6 +3757,7 @@ run_test test_capsule_gap_one_cell_between_every_capsule
 run_test test_caps_unanswered_renders_square
 run_test test_caps_path_that_is_a_directory_renders_square_and_silent
 run_test test_caps_file_off_renders_square
+run_test test_caps_answer_ignores_a_relative_xdg_config_home
 run_test test_caps_env_overrides_file_both_ways
 run_test test_caps_off_gives_square_chips
 run_test test_line_ends_at_the_last_cap_regardless_of_columns

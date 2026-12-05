@@ -3242,6 +3242,26 @@ test_force_notice_prints_once_per_machine() {
     assert_file_exists "$home/.config/cs/rotate-force-notice" "the marker records it" || return 1
 }
 
+# A relative XDG_CONFIG_HOME counts as unset, as the XDG spec has it: the
+# marker lands in ~/.config/cs wherever cs launches, so a launch from another
+# folder finds it and stays quiet.
+test_force_notice_ignores_a_relative_xdg_config_home() {
+    local home="$TEST_TMPDIR/notice-relxdg" out
+    mkdir -p "$home" "$TEST_TMPDIR/a" "$TEST_TMPDIR/b"
+    out=$(cd "$TEST_TMPDIR/a" && HOME="$home" XDG_CONFIG_HOME=rel/cfg CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1 bash -c '
+        . "'"$SCRIPT_DIR"'/../lib/01-manifests.sh"
+        . "'"$SCRIPT_DIR"'/../lib/75-launch.sh"
+        _rotate_force_notice' 2>&1) || return 1
+    assert_output_contains "$out" "CS_ROTATE_FORCE_CTX=off" "the first launch announces the forcing" || return 1
+    assert_file_exists "$home/.config/cs/rotate-force-notice" "the marker is under ~/.config/cs" || return 1
+    assert_eq "" "$(ls "$TEST_TMPDIR/a")" "nothing is written under the folder the launch ran in" || return 1
+    out=$(cd "$TEST_TMPDIR/b" && HOME="$home" XDG_CONFIG_HOME=rel/cfg CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1 bash -c '
+        . "'"$SCRIPT_DIR"'/../lib/01-manifests.sh"
+        . "'"$SCRIPT_DIR"'/../lib/75-launch.sh"
+        _rotate_force_notice' 2>&1) || return 1
+    assert_eq "" "$out" "a launch from another folder finds the marker and stays quiet" || return 1
+}
+
 test_force_notice_is_silent_when_the_forcing_is_off() {
     local home="$TEST_TMPDIR/notice-off"
     mkdir -p "$home"
@@ -3329,6 +3349,7 @@ test_launch_prints_the_force_notice_once_and_only_with_hooks_on() {
 }
 
 run_test test_force_notice_prints_once_per_machine
+run_test test_force_notice_ignores_a_relative_xdg_config_home
 run_test test_force_notice_is_silent_when_the_forcing_is_off
 run_test test_force_notice_names_an_overridden_threshold
 run_test test_force_notice_is_silent_when_function_hooks_are_off

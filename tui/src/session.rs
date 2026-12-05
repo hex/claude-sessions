@@ -84,13 +84,17 @@ pub const ENCRYPTED_TAG: &str = "encrypted";
 /// KEEP IN SYNC with `_caps_wanted` and ICON_LOCK in bin/cs-statusline.
 pub fn lock_marker() -> &'static str {
     let env = std::env::var("CS_STATUSLINE_CAPS").ok();
-    let config = std::env::var("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .or_else(|_| std::env::var("HOME").map(|h| PathBuf::from(h).join(".config")));
-    let answer = config
-        .ok()
-        .and_then(|dir| fs::read_to_string(dir.join("cs/statusline-caps")).ok());
+    let xdg = std::env::var("XDG_CONFIG_HOME").ok();
+    let home = std::env::var("HOME").ok();
+    let answer = config_dir(xdg.as_deref(), home.as_deref())
+        .and_then(|dir| fs::read_to_string(dir.join("statusline-caps")).ok());
     lock_marker_for(env.as_deref(), answer.as_deref())
+}
+
+fn config_dir(xdg: Option<&str>, home: Option<&str>) -> Option<PathBuf> {
+    xdg.map(PathBuf::from)
+        .or_else(|| home.map(|h| PathBuf::from(h).join(".config")))
+        .map(|dir| dir.join("cs"))
 }
 
 fn lock_marker_for(env: Option<&str>, caps_file: Option<&str>) -> &'static str {
@@ -1911,6 +1915,17 @@ mod tests {
         assert_eq!(lock_marker_for(None, Some("off\n")), "enc");
         assert_eq!(lock_marker_for(Some("0"), Some("on\n")), "enc", "env 0 beats the file");
         assert_eq!(lock_marker_for(Some("1"), None), "\u{f023}", "env 1 beats a missing file");
+    }
+
+    #[test]
+    fn the_config_dir_takes_xdg_config_home_only_when_it_is_absolute() {
+        let alice = Some("/home/alice");
+        assert_eq!(config_dir(Some("/xdg"), alice), Some(PathBuf::from("/xdg/cs")));
+        assert_eq!(config_dir(None, alice), Some(PathBuf::from("/home/alice/.config/cs")));
+        assert_eq!(config_dir(Some("rel/cfg"), alice), Some(PathBuf::from("/home/alice/.config/cs")), "relative counts as unset");
+        assert_eq!(config_dir(Some(""), alice), Some(PathBuf::from("/home/alice/.config/cs")), "empty counts as unset");
+        assert_eq!(config_dir(Some("rel/cfg"), None), None, "no HOME names no folder");
+        assert_eq!(config_dir(None, Some("")), None, "an empty HOME names no folder");
     }
 
     #[test]
