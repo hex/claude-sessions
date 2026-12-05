@@ -14,7 +14,7 @@ while the feature conversation is still live the entry stages the retire in
 the base instead, and this session's Stop hook runs it by itself once that
 conversation closes; the user closes it when they are done there and nothing
 else is asked of them. Abandoning a feature instead is `cs -rm <base>@<task>`,
-the user's own call.
+the user's own call; it keeps an unattended run's files as the retire does.
 
 ## Detect the context
 

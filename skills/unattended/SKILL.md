@@ -450,7 +450,8 @@ sends none: leave the tasks pending.
   as running, as one over Claude Code's settings is, parks the run, and
   the base can spawn again: the run does not restart, its brief is
   `brief.md` in the run folder the mail names, and `cs -rm <base>@<task>`
-  deletes that folder with the session. A window that closes there with no
+  deletes that folder with the session once it has kept `brief.md` in this
+  session, at the folder it prints. A window that closes there with no
   refusal mails `the open stopped before claude started` and parks the
   same way. When cs cannot record the park, the mail says so instead: the
   run still reads running, and the base can spawn again only once

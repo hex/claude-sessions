@@ -50,7 +50,7 @@ _unattended_run_dir() {  # name
 }
 
 # Copy what an unattended run of session <name> leaves for a person into the
-# base, before /finish removes the worktree <wt_dir> and the run folder:
+# base, before /finish or cs -rm removes the worktree <wt_dir> and the run folder:
 # notes/ from where the run wrote it, the unattended/ folder of the worktree's
 # content files (cs_private_dir: .cs/private when there is one, else
 # .cs/local), and facts.md and brief.md from the run folder. The copy goes to

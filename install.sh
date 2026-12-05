@@ -1614,7 +1614,7 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "d080b16278176c85b865984c77cac0ce295f2b7c512a03ed20e204b7ef8c78e9  bin/cs"
+    "1c46fe8f0a2f0bf19ce944ee276c1fdd31f8268b18417e4b322c9c29b03d47e3  bin/cs"
     "abdcf31484d4df77032a4d897139d5aaf3ddfb432d6972806a6cf0f1d6a414ca  bin/cs-secrets"
     "e75ab0ab3b83d69ffbcd7554a823d9dcb1c95bcab4f28656f62c2f76817993ab  bin/cs-statusline"
     "324691a50519294a125520ee96e279bb02a08b1a4c2e4804cf9347c617521044  bin/cs-subagent-statusline"
@@ -1646,9 +1646,9 @@ CS_PAYLOAD_SHA256=(
     "08f416f3d67c183d466d02f3909c79f8cc00da9b9a396d3cafd77c438f33e898  skills/store-secret/SKILL.md"
     "eaf2ade4ce76f74b8d6ab979f536007606e77308a0c33dfedf28d31befd1eaec  skills/prose-hygiene/SKILL.md"
     "5bd65c11e7eebc96df8ada1e8d5db93a9a2bb613077ea8867fb30f80ccb9180f  skills/rotate/SKILL.md"
-    "4678f1eef65fc7db4b04b273e95918eda6c327403f9f88c23416d8e6270e651e  skills/finish/SKILL.md"
+    "1aab0a59e6fe3c42bebd522517df7b7ac0343ae4053e9f6d7fbdc94ab24c10eb  skills/finish/SKILL.md"
     "938985c6dbc9166170d1e0d7e632cd3c4a4089d5cdd5b2cf5f0702600f29110f  skills/feature/SKILL.md"
-    "8fd040017788eb814f56cbdb4f0d5d3975cc2186c7ca3b7488a76abfb958dc67  skills/unattended/SKILL.md"
+    "1ad68bfb4ac47d1f079a99162b5dabe2f46b5369cf7d04312e07dc31996c5a1d  skills/unattended/SKILL.md"
     "470bbdd41fe312195f002bd68ef833b299c0bc2eae8ccb9f6891bfaac07c58c9  skills/write-as-me/SKILL.md"
     "4f6dbff9af43bca68a8ef3db83051f2e08947b76002bd8000cbb7ab59ef1e986  skills/session-history/SKILL.md"
     "a8abe8e196ab085c28a30db08b3a52781d14c14ed1134cea5464a75ef03486b6  skills/write-as-me/scripts/build-corpus.sh"
