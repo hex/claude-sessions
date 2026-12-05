@@ -8632,39 +8632,50 @@ _kib_human() {  # kib
 }
 
 # The perl program that finds, under <dir>, the first link that would not
-# stay inside the checkout <top> (a physical path) once copied into a feature
-# at the same path: a link that stays leads to the feature's own file, as a
-# workspace's link from node_modules to one of its packages does. A target
-# is followed one name at a time from the link's own directory, each
-# directory that exists resolved physically, so a ".." that passes through
-# another link counts where it really leads; a name past what exists is
-# taken as written. An absolute target never stays: from the feature it
-# still names the base's file, and nor does one through a directory it
-# cannot resolve. Prints that link and its target, one per line as
-# _names_as_lines writes them, and exits 1; exits 0 when every link stays,
-# and 2, saying why on stderr, when it cannot read a link or a directory.
-# One process for every link, however many a root holds.
+# stay inside the checkout <top> once copied into a feature at the same
+# path: a link that stays leads to the feature's own file, as a workspace's
+# link from node_modules to one of its packages does. A link is judged by
+# its text, from its own directory under <top>, one name at a time: a ".."
+# above <top> leaves the checkout, even where later names would come back
+# in through the base's own name, since from the feature they lead into the
+# base. A name that is a link under <top> is followed by its own text the
+# same way, from its own directory; a name past what exists is taken as
+# written. An absolute target never stays: from the feature it still names
+# the base's file, and nor does a chain of more than 40 links. Prints that
+# link and its target, one per line as _names_as_lines writes them, and
+# exits 1; exits 0 when every link stays, and 2, saying why on stderr, when
+# it cannot read a link. One process for every link, however many a root
+# holds.
 _CS_IMPORT_LINKS_PERL='
-use strict; use warnings; use File::Find (); use Cwd ();
+use strict; use warnings; use File::Find ();
 my ($top, $dir) = @ARGV;
 sub line { my ($name) = @_; $name =~ s/\\/\\\\/g; $name =~ s/\n/\\n/g; return "$name\n" }
 sub stays {
     my ($link, $target) = @_;
+    my @at = split m{/}, substr($link, length($top) + 1);
+    pop @at;
+    my @rest = split m{/}, $target;
+    my $hops = 0;
     return 0 if $target =~ m{\A/};
-    (my $parent = $link) =~ s{/[^/]*\z}{};
-    my $at = Cwd::realpath($parent);
-    return 0 unless defined $at;
-    for my $part (split m{/}, $target) {
+    while (@rest) {
+        my $part = shift @rest;
         next if $part eq "" || $part eq ".";
-        if ($part eq "..") { $at =~ s{/[^/]*\z}{}; next }
-        if (-d "$at/$part") {
-            $at = Cwd::realpath("$at/$part");
-            return 0 unless defined $at;
-        } else {
-            $at = "$at/$part";
+        if ($part eq "..") {
+            return 0 unless @at;
+            pop @at;
+            next;
         }
+        push @at, $part;
+        my $here = join "/", $top, @at;
+        next unless -l $here;
+        return 0 if ++$hops > 40;
+        my $next = readlink($here);
+        defined $next or die "cs: cannot read the link $here: $!\n";
+        return 0 if $next =~ m{\A/};
+        pop @at;
+        unshift @rest, split m{/}, $next;
     }
-    return index("$at/", "$top/") == 0;
+    return 1;
 }
 my $found = eval {
     local $SIG{__WARN__} = sub { die "cs: $_[0]" };
@@ -8684,6 +8695,30 @@ print line($found->[0]), line($found->[1]);
 exit 1;
 '
 
+# Runs <command...>, setting the variable named <out> to what it prints on
+# stdout and the one named <err> to what it says on stderr, kept apart so a
+# warning (perl's, about a locale it cannot set) never reads as output.
+# Returns the command's status, or 1, saying why in <err>, when it cannot
+# make the file that holds stderr.
+_run_apart() {  # out err command...
+    local apart_file apart_out apart_status=0
+    apart_file=$(mktemp "${TMPDIR:-/tmp}/cs-stderr.XXXXXX") || {
+        printf -v "$2" 'cs could not make a temporary file in %s' "${TMPDIR:-/tmp}"
+        return 1
+    }
+    apart_out=$("${@:3}" 2>"$apart_file") || apart_status=$?
+    printf -v "$1" '%s' "$apart_out"
+    printf -v "$2" '%s' "$(cat -- "$apart_file")"
+    rm -f -- "$apart_file"
+    return "$apart_status"
+}
+
+# The names git, run in <dir> with <args...> and -z among them, prints, one
+# per line (_names_as_lines).
+_git_names() {  # dir args...
+    git -C "$1" "${@:2}" | _names_as_lines
+}
+
 # Writes to <out> the import roots of <base_dir>, each ended by a NUL: the
 # lines of its .worktreeinclude that end in "/" (trailing spaces dropped, as
 # git drops them), hold no glob and no "." or ".." name, and name an
@@ -8700,7 +8735,7 @@ exit 1;
 # land outside the feature). Runs before git worktree add, so a refusal
 # leaves nothing behind. Runs command-substituted: never warns or exits.
 _worktree_import_roots() {  # base_dir out
-    local base="$1" list="$1/.worktreeinclude" line path said status tracked base_phys link links escaping target kept="" root other nl=$'\n'
+    local base="$1" list="$1/.worktreeinclude" line path said status tracked link links escaping target kept="" root other nl=$'\n'
     local notes="" open repo
     local -a qualified=()
     # A list cs cannot read names no root here; _worktree_included_list
@@ -8728,9 +8763,9 @@ _worktree_import_roots() {  # base_dir out
             continue
         fi
         [ -d "$base/$path" ] || continue
-        if ! tracked=$( { git -C "$base" ls-files -z -- ":(literal)$path/" | _names_as_lines; } 2>&1); then
+        if ! _run_apart tracked said _git_names "$base" ls-files -z -- ":(literal)$path/"; then
             printf 'git could not list the files it tracks in %s, which %s names, so no feature was created:\n%s\n' \
-                "$(_printable_name "$path/")" "$list" "$tracked"
+                "$(_printable_name "$path/")" "$list" "$said"
             return 1
         fi
         if [ -n "$tracked" ]; then
@@ -8751,9 +8786,9 @@ _worktree_import_roots() {  # base_dir out
         fi
         # Ignoring the directory's entries can still leave one of them out
         # (a "!" line), which check-ignore of the directory does not see.
-        if ! open=$( { git -C "$base" ls-files -z --others --exclude-standard -- ":(literal)$path/" | _names_as_lines; } 2>&1); then
+        if ! _run_apart open said _git_names "$base" ls-files -z --others --exclude-standard -- ":(literal)$path/"; then
             printf 'git could not list the files it does not ignore in %s, which %s names, so no feature was created:\n%s\n' \
-                "$(_printable_name "$path/")" "$list" "$open"
+                "$(_printable_name "$path/")" "$list" "$said"
             return 1
         fi
         if [ -n "$open" ]; then
@@ -8761,9 +8796,9 @@ _worktree_import_roots() {  # base_dir out
                 "$list" "$(_printable_name "$line")" "$(_printable_name "$(printf '%b' "${open%%"$nl"*}")")")$nl"
             continue
         fi
-        if ! repo=$(find "$base/$path" -name .git -print -quit 2>&1); then
+        if ! _run_apart repo said find "$base/$path" -name .git -print -quit; then
             printf 'cs could not look for a nested repository in %s, which %s names, so no feature was created:\n%s\n' \
-                "$(_printable_name "$base/$path")" "$list" "$repo"
+                "$(_printable_name "$base/$path")" "$list" "$said"
             return 1
         fi
         if [ -n "$repo" ]; then
@@ -8771,12 +8806,8 @@ _worktree_import_roots() {  # base_dir out
                 "$list" "$(_printable_name "$line")" "$(_printable_name "${repo#"$base/"}")")$nl"
             continue
         fi
-        base_phys=$(cd -P -- "$base" && pwd -P) || {
-            printf 'cs could not enter %s, so no feature was created\n' "$(_printable_name "$base")"
-            return 1
-        }
         links=0
-        escaping=$(perl -e "$_CS_IMPORT_LINKS_PERL" "$base_phys" "$base/$path" 2>&1) || links=$?
+        _run_apart escaping said perl -e "$_CS_IMPORT_LINKS_PERL" "$base" "$base/$path" || links=$?
         if [ "$links" = 1 ]; then
             printf -v link '%b' "${escaping%%"$nl"*}"
             printf -v target '%b' "${escaping#*"$nl"}"
@@ -8785,7 +8816,7 @@ _worktree_import_roots() {  # base_dir out
             return 1
         elif [ "$links" != 0 ]; then
             printf 'cs could not check the links in %s, which %s names, so no feature was created:\n%s\n' \
-                "$(_printable_name "$base/$path")" "$list" "$escaping"
+                "$(_printable_name "$base/$path")" "$list" "$said"
             return 1
         fi
         qualified+=("$path")
@@ -8846,7 +8877,7 @@ _worktree_import_space() {  # base_dir roots dest_dir why
 # cp's own words. Never warns and goes on. Runs command-substituted: never
 # warns or exits.
 _worktree_clone_roots() {  # base_dir wt_dir roots capability
-    local base="$1" wt="$2" root dest said status
+    local base="$1" wt="$2" root dest said status open
     local -a copy
     if _cp_is_gnu; then
         copy=(cp -a)
@@ -8882,24 +8913,26 @@ _worktree_clone_roots() {  # base_dir wt_dir roots capability
         # The feature's .gitignore can ignore the directory's entries and
         # still leave one of them out (a "!" line), which check-ignore of
         # the directory does not see.
-        if ! said=$( { git -C "$wt" ls-files -z --others --exclude-standard -- ":(literal)$root/" | _names_as_lines; } 2>&1); then
+        if ! _run_apart open said _git_names "$wt" ls-files -z --others --exclude-standard -- ":(literal)$root/"; then
             printf 'git could not list the files it does not ignore in the copy of %s, so no feature was created:\n%s\n' \
                 "$(_printable_name "$root/")" "$said"
             return 1
         fi
-        if [ -n "$said" ]; then
+        if [ -n "$open" ]; then
             printf "git does not ignore %s in the feature's checkout, whose .gitignore differs, so git add -A in the feature would commit it; no feature was created. Ignore it on the feature's branch, or remove the line %s from .worktreeinclude, then create the feature again.\n" \
-                "$(_printable_name "$(printf '%b' "${said%%$'\n'*}")")" "$(_printable_name "$root/")"
+                "$(_printable_name "$(printf '%b' "${open%%$'\n'*}")")" "$(_printable_name "$root/")"
             return 1
         fi
     done < "$3"
 }
 
-# Gives the owner write access to every directory under the roots listed in
-# <roots> in <wt_dir> that lacks it, and clears the user flags uchg and
-# uappnd from each entry under them that has one, all of which the copy kept
-# from the base: git worktree remove cannot delete what such a directory
-# holds or such an entry, and fails having deleted part of the worktree.
+# Clears the user flags uchg and uappnd from each entry under the roots
+# listed in <roots> in <wt_dir> that has one, a link's own flags and never
+# those of what it leads to, then gives the owner write access to every
+# directory under them that lacks it (a locked directory refuses that
+# change until it is unlocked), all of which the copy kept from the base:
+# git worktree remove cannot delete what such a directory holds or such an
+# entry, and fails having deleted part of the worktree.
 # Only those entries change, so the status of no other file under a root
 # does (_worktree_import_unchanged); a file it unlocks reads as changed and
 # is compared. Flags are cleared where a find reads them (BSD's, -flags);
@@ -8917,9 +8950,9 @@ _worktree_import_writable() {  # wt_dir roots
     while IFS= read -r -d '' root; do
         _worktree_import_root_inside "$1" "$root" || return 1
         [ -d "$1/$root" ] && [ ! -L "$1/$root" ] || continue
-        find "$1/$root" -type d ! -perm -200 -exec chmod u+w {} + || return 1
         [ -z "$finder" ] \
-            || "$finder" "$1/$root" \( -flags -uchg -o -flags -uappnd \) -exec chflags nouchg,nouappnd {} + || return 1
+            || "$finder" "$1/$root" \( -flags -uchg -o -flags -uappnd \) -exec chflags -h nouchg,nouappnd {} + || return 1
+        find "$1/$root" -type d ! -perm -200 -exec chmod u+w {} + || return 1
     done < "$2"
 }
 
