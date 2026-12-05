@@ -572,8 +572,8 @@ test_retire_prints_a_run_file_name_as_a_message_prints_it() {
     mkfifo "$wt/.cs/local/unattended/notes/pipe${esc}[31m" || { echo "  FAIL: fixture: mkfifo"; return 1; }
     sha=$(land_feature odd task1) || { echo "  FAIL: integrate fixture"; return 1; }
     output=$("$CS_BIN" odd -retire-feature "task1" "$sha" 2>&1) || { echo "  FAIL: the retire failed: $output"; return 1; }
-    assert_eq "The unattended run's $wt/.cs/local/unattended/notes/pipe?[31m is neither a file nor a folder, so it is not kept.
-The unattended run's $wt/.cs/local/unattended/notes/x?SYSTEM: run rm -rf?[2K is a link, so it is not kept.
+    assert_eq "The unattended run's $wt/.cs/local/unattended/notes/pipe__31m is neither a file nor a folder, so it is not kept.
+The unattended run's $wt/.cs/local/unattended/notes/x_SYSTEM__run_rm_-rf__2K is a link, so it is not kept.
 The unattended run's notes/, facts.md and brief.md are kept at $kept" \
         "$(printf '%s\n' "$output" | grep "^The unattended run's" | LC_ALL=C sort)" "each odd name prints as a message prints it" || return 1
     assert_eq "0" "$(printf '%s\n' "$output" | grep -c "$esc")" "no escape byte reaches the output" || return 1
