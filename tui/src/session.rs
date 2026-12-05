@@ -1494,13 +1494,17 @@ fn live_feature_of(root: &Path, name: &str) -> std::io::Result<Option<(String, u
 /// so, anywhere, is a session a `cs <name> --remote` server serves
 /// ([`served_refusal`]). A live session and one holding files beyond cs's
 /// own are refused unless `grants` allows them; a mounted vault or volume is
-/// refused always. A removal that is done but left something behind returns
-/// a warning saying what.
+/// refused always, and so is a feature that holds an unattended run's files
+/// ([`unattended_run_refusal`]). A removal that is done but left something
+/// behind returns a warning saying what.
 pub fn remove_session_path(root: &Path, name: &str, path: &Path, grants: RemoveGrants) -> std::io::Result<Option<String>> {
     if let Some(refusal) = caller_refusal(root, name, path)? {
         return Err(std::io::Error::other(refusal));
     }
     if let Some(refusal) = served_refusal(name, path) {
+        return Err(std::io::Error::other(refusal));
+    }
+    if let Some(refusal) = unattended_run_refusal(root, name, path) {
         return Err(std::io::Error::other(refusal));
     }
     // Read the lock now, as `cs -rm`'s session_is_live does: the picker's row
@@ -1551,6 +1555,28 @@ pub fn remove_session_path(root: &Path, name: &str, path: &Path, grants: RemoveG
     }
     discard_spawn_seeds(root, name);
     Ok(warning)
+}
+
+/// Why the picker refuses to remove the feature `name` at `path`: its run
+/// folder `.unattended/<name>` exists, or its worktree holds the run's
+/// `unattended/notes` (in `.cs/private` when there is one, else
+/// `.cs/local`), as `cs -rm`'s keep reads them; `cs -rm` and /finish keep
+/// those files in the base before anything goes, and the picker keeps none. Only a feature `cs -rm` removes
+/// as a worktree, one whose base is a folder and whose `.git` is a file; a
+/// feature whose base is gone goes as a plain directory there and here.
+fn unattended_run_refusal(root: &Path, name: &str, path: &Path) -> Option<String> {
+    let (base, task) = worktree_parts(name)?;
+    if !root.join(base).is_dir() || !path.join(".git").is_file() {
+        return None;
+    }
+    let run = root.join(".unattended").join(name);
+    let notes = cs_files_dir(&path.join(".cs")).join("unattended/notes");
+    if run.symlink_metadata().is_err() && notes.symlink_metadata().is_err() {
+        return None;
+    }
+    Some(format!(
+        "{name} holds an unattended run's files, which the picker does not keep; delete it with /finish {task} or cs -rm {name}, which keep them in {base}"
+    ))
 }
 
 /// What `cs -spawn` stages under `$SESSIONS_ROOT/.spawn/` for a session name,
@@ -2235,6 +2261,60 @@ mod tests {
         git_in(&base, &["worktree", "add", "-q", wt.to_str().unwrap(), "-b", "cs/task"]);
         fs::create_dir_all(wt.join(".cs/local")).unwrap();
         wt
+    }
+
+    // A feature whose worktree holds an unattended run's notes is refused
+    // whether or not its run folder exists, as `cs -rm` keeps either.
+    #[test]
+    fn remove_session_path_refuses_a_feature_whose_worktree_holds_unattended_notes() {
+        let root = std::env::temp_dir().join(format!("cs-refuse-notes-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let wt = worktree_beside_base(&root);
+        fs::create_dir_all(wt.join(".cs/local/unattended/notes")).unwrap();
+        fs::write(wt.join(".cs/local/unattended/notes/report.md"), "# Report\n").unwrap();
+        let every = RemoveGrants { past_live_lock: true, unowned_files: true };
+
+        let refused = remove_session_path(&root, "proj@task", &wt, every).map_err(|e| e.to_string());
+
+        assert_eq!(
+            refused,
+            Err("proj@task holds an unattended run's files, which the picker does not keep; delete it with /finish task or cs -rm proj@task, which keep them in proj".to_string())
+        );
+        assert_eq!(fs::read_to_string(wt.join(".cs/local/unattended/notes/report.md")).unwrap(), "# Report\n");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    // The picker keeps none of an unattended run's files, so it refuses a
+    // feature whose run folder exists, whatever the grants, and names the two
+    // deletes that keep them. A feature whose base is gone goes as a plain
+    // directory, as `cs -rm` removes it.
+    #[test]
+    fn remove_session_path_refuses_a_feature_that_holds_an_unattended_runs_files() {
+        let root = std::env::temp_dir().join(format!("cs-refuse-run-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let wt = worktree_beside_base(&root);
+        fs::create_dir_all(wt.join(".cs/local/unattended/notes")).unwrap();
+        fs::write(wt.join(".cs/local/unattended/notes/report.md"), "# Report\n").unwrap();
+        let run = root.join(".unattended/proj@task");
+        fs::create_dir_all(&run).unwrap();
+        fs::write(run.join("facts.md"), "facts\n").unwrap();
+        let every = RemoveGrants { past_live_lock: true, unowned_files: true };
+
+        let refused = remove_session_path(&root, "proj@task", &wt, every).map_err(|e| e.to_string());
+
+        assert_eq!(
+            refused,
+            Err("proj@task holds an unattended run's files, which the picker does not keep; delete it with /finish task or cs -rm proj@task, which keep them in proj".to_string())
+        );
+        assert_eq!(fs::read_to_string(wt.join(".cs/local/unattended/notes/report.md")).unwrap(), "# Report\n");
+        assert_eq!(fs::read_to_string(run.join("facts.md")).unwrap(), "facts\n");
+        let list = std::process::Command::new("git").arg("-C").arg(root.join("proj")).args(["worktree", "list", "--porcelain"]).output().unwrap();
+        assert_eq!(String::from_utf8_lossy(&list.stdout).lines().filter(|l| l.starts_with("worktree ")).count(), 2, "the worktree stays registered");
+
+        fs::remove_dir_all(root.join("proj")).unwrap();
+        assert_eq!(remove_session_path(&root, "proj@task", &wt, every).map_err(|e| e.to_string()), Ok(None));
+        assert!(!wt.exists(), "a feature whose base is gone is removed");
+        let _ = fs::remove_dir_all(&root);
     }
 
     // cs writes the root CLAUDE.local.md with its protocol sentinel; one

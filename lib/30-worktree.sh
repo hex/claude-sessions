@@ -235,11 +235,15 @@ _names_as_lines() {
 # that starts none of those. Run under LC_ALL=C: names are bytes whatever
 # the locale, and each character past ASCII is matched by its whole UTF-8
 # sequence. _printable_name and _untracked_listing_format both print names
-# with it.
+# with it. With _CS_PLAIN_NAMES set, as a staged retire sets it, since the
+# base's Stop relays its output to Claude as it is written, every byte
+# _cs_plain_name does not keep prints as "_" too, spaces included, so no name
+# reads as a sentence.
 _CS_PRINTABLE_AWK='
 function printable(name) {
     gsub(/[[:cntrl:]]/, "?", name)
     gsub(/\302[\200-\237]|\342\200[\213-\217\252-\256]|\342\201[\240\246-\251]|\330\234|\357\273\277/, "?", name)
+    if (ENVIRON["_CS_PLAIN_NAMES"] != "") gsub(/[^A-Za-z0-9._\/@-]/, "_", name)
     return name
 }'
 
@@ -248,7 +252,7 @@ function printable(name) {
 # and each newline between them prints as "?", as printable prints it.
 _printable_name() {  # name
     printf '%s\n' "$1" | env LC_ALL=C awk "$_CS_PRINTABLE_AWK"'
-        { out = out (NR > 1 ? "?" : "") printable($0) }
+        { out = out (NR > 1 ? printable("?") : "") printable($0) }
         END { printf "%s", out }'
 }
 
@@ -354,6 +358,12 @@ _worktree_others() {  # wt_dir [--ignored]
     printf '%s\n' "$listing" | _without_cs_bookkeeping "$1"
 }
 
+# The path from <dir> of each entry under it that is not a folder, as
+# ./<path>, each ended by a NUL. Fails when cd or find does.
+_files_in_folder() {  # dir
+    (cd -- "$1" && find . ! -type d -print0)
+}
+
 # The untracked and ignored files inside every initialised submodule of a
 # checkout, at any depth, one per line (_names_as_lines), each path prefixed
 # with <prefix> and its submodule's path. git ls-files never lists the files
@@ -379,7 +389,7 @@ _submodule_others() {  # checkout_dir prefix
         if [ ! -e "$1/$sub/.git" ]; then
             [ -d "$1/$sub" ] && [ ! -L "$1/$sub" ] || continue
             at=$(printf '%s\0' "$sub" | _names_as_lines) || { rm -f "$gitlinks"; return 1; }
-            listing=$( (cd -- "$1/$sub" && find . ! -type d -print0) | _names_as_lines) || { rm -f "$gitlinks"; return 1; }
+            listing=$(_retire_plain_stderr "find said" _files_in_folder "$1/$sub" | _names_as_lines) || { rm -f "$gitlinks"; return 1; }
             if [ -n "$listing" ]; then
                 while IFS= read -r line; do
                     printf '%s%s/%s\n' "$2" "$at" "${line#./}"
@@ -636,14 +646,14 @@ _untracked_listing_render() {
 # repository cannot be read.
 _untracked_listing_input() {  # checkout_dir paths [staying_paths]
     local dir="$1" paths="$2" staying="${3:-}" tracked submodules nested="" repo name files
-    tracked=$(git -C "$dir" ls-files -z --recurse-submodules | _names_as_lines) || return 1
+    tracked=$(_retire_plain_stderr "git said" git -C "$dir" ls-files -z --recurse-submodules | _names_as_lines) || return 1
     submodules=$(_submodule_dirs "$dir" "") || return 1
     [ -z "$submodules" ] || tracked="${tracked:+$tracked$'\n'}$submodules"
     while IFS= read -r repo; do
         [ -n "$repo" ] || continue
         printf -v name '%b' "$repo"
         # One NUL per file: a path may hold a newline.
-        files=$(find "$dir/$name" ! -type d -print0 | env LC_ALL=C tr -dc '\0' | wc -c) || return 1
+        files=$(_retire_plain_stderr "find said" find "$dir/$name" ! -type d -print0 | env LC_ALL=C tr -dc '\0' | wc -c) || return 1
         nested="$nested${files//[[:space:]]/}"$'\t'"$repo"$'\n'
     done <<< "$(printf '%s\n' "$paths" | env LC_ALL=C grep '/$' || [ $? -eq 1 ])"
     [ -z "$tracked" ] || printf '%s\n' "$tracked"
@@ -1404,10 +1414,13 @@ ${listing#*"$nl"}"
         || error "Could not size the calls of ${trash_cmd[0]} for $wt_dir; nothing was removed"
     while IFS= read -r size; do
         if ! trash_err=$("${trash_cmd[@]}" "${targets[@]:first:size}" 2>&1 >/dev/null); then
+            # What the trash command said, as a line of its own.
+            trash_err="${trash_cmd[0]}: ${trash_err:-exited with an error}"
+            [ -z "${_CS_PLAIN_NAMES:-}" ] || trash_err=$(_retire_shown "trash said" "${trash_err#*: }")
             [ "$first" -gt 0 ] \
                 || error "Could not move ${count% *} ignored ${count#* } to the system trash, so nothing was removed; anything the trash command did move is in the trash. Move or delete $them, then run /finish $task here again:
 ${listing#*"$nl"}
-${trash_cmd[0]}: ${trash_err:-exited with an error}"
+$trash_err"
             _retire_trashed_set "$wt_dir" "$(printf '%s\n' "$entries" | awk -v moved="$first" 'NR <= moved')"
             listing=$(printf '%s\n' "$entries" | tail -n "+$((first + 1))" | _untracked_listing_format 20)
             count="${listing%%"$nl"*}"
@@ -1415,7 +1428,7 @@ ${trash_cmd[0]}: ${trash_err:-exited with an error}"
             [ "$count" != "1 file" ] || them=it
             error "Could not move ${count% *} ignored ${count#* } to the system trash, so the worktree was not removed; anything the trash command did move is in the trash. Move or delete $them, then run /finish $task here again:
 ${listing#*"$nl"}
-${trash_cmd[0]}: ${trash_err:-exited with an error}
+$trash_err
 $(_retire_trashed_note " before this failed")"
         fi
         first=$((first + size))
@@ -1455,12 +1468,78 @@ _retire_trashed_note() {  # heading_end
         "${_RETIRE_TRASHED_COUNT% *}" "${_RETIRE_TRASHED_COUNT#* }" "$1" "$_RETIRE_TRASHED_LINES"
 }
 
-# Delete the copy a tracked feature's retire made of its records, on any
-# exit before the worktree's removal begins: until then the worktree holds
-# every record the copy does. A global because an EXIT trap runs after the
-# function's locals are gone.
+# <text>, what a tool the retire ran said or a file the run could write
+# holds, as the retire prints it: as it is, and when the retire is staged
+# (_CS_PLAIN_NAMES), each line, its leading blanks dropped, as a plain name
+# (_cs_plain_name) after "<label> (plain): ", as the base's Stop relays the
+# output to Claude as it is written and the text can hold names the run
+# chose; the label says whose words the line holds.
+_retire_shown() {  # label text
+    local line out="" nl=$'\n'
+    if [ -z "${_CS_PLAIN_NAMES:-}" ]; then
+        printf '%s' "$2"
+        return 0
+    fi
+    while IFS= read -r line; do
+        line="${line#"${line%%[![:blank:]]*}"}"
+        [ -z "$line" ] || out="${out:+$out$nl}$1 (plain): $(_cs_plain_name "$line")"
+    done <<< "$2"
+    printf '%s' "$out"
+}
+
+# Run <command> as it is, and when the retire is staged (_CS_PLAIN_NAMES),
+# with what it writes to stderr printed after it as _retire_shown prints it
+# under <label>: a tool's words name the run's files as they are. Keeps the
+# command's exit status.
+_retire_plain_stderr() {  # label command...
+    local label="$1" err rc=0
+    shift
+    if [ -z "${_CS_PLAIN_NAMES:-}" ]; then
+        "$@"
+        return
+    fi
+    err=$(mktemp "${TMPDIR:-/tmp}/cs-stderr.XXXXXX") || return 1
+    "$@" 2> "$err" || rc=$?
+    [ ! -s "$err" ] || printf '%s\n' "$(_retire_shown "$label" "$(cat "$err")")" >&2
+    rm -f "$err"
+    return "$rc"
+}
+
+# Delete the copy a tracked feature's retire made of its records, and the
+# copy of an unattended run's files it kept in the base (_unattended_keep_run),
+# on any exit before the worktree's removal begins: until then the worktree
+# and the run folder hold every file the copies do. Globals because an EXIT
+# trap runs after the function's locals are gone.
 _retire_drop_copy() {
     [ -z "${_RETIRE_COPY:-}" ] || rm -rf "$_RETIRE_COPY"
+    [ -z "${_RETIRE_KEPT_SPARE:-}" ] || _unattended_keep_unmake "$_RETIRE_KEPT_SPARE"
+}
+
+# Drop the copy of an unattended run's files the retire kept in the base
+# (_unattended_keep_run) when the worktree <wt_dir> and the run folder of
+# <name> still hold every file of it: a removal that failed without deleting
+# them leaves the next /finish to keep its own, at <task>/ again.
+_retire_settle_kept() {  # wt_dir name
+    [ -n "${_RETIRE_KEPT:-}" ] || return 0
+    _unattended_kept_is_spare "$_RETIRE_KEPT" "$1" "$2" || return 0
+    _unattended_keep_unmake "$_RETIRE_KEPT"
+    _RETIRE_KEPT=""
+}
+
+# Where the retire kept an unattended run's files, as a line that starts with
+# a newline, for a refusal once the removal began; nothing when it kept none.
+_retire_kept_note() {
+    [ -z "${_RETIRE_KEPT:-}" ] || printf '\n%s' "The unattended run's $_KEEP_WHAT kept at $_RETIRE_KEPT."
+}
+
+# Print what the retire kept of an unattended run: a line for each file it
+# would not copy, then the folder.
+_retire_print_kept() {
+    local refused
+    while IFS= read -r refused; do
+        [ -z "$refused" ] || info "The unattended run's $refused, so it is not kept."
+    done <<< "$_KEEP_REFUSED"
+    [ -z "$_RETIRE_KEPT" ] || info "The unattended run's $_KEEP_WHAT kept at $_RETIRE_KEPT"
 }
 
 # Whether git reads <dir> as the top of a checkout. A directory whose removal
@@ -1514,6 +1593,10 @@ retire_feature_worktree() {  # base_name task sha [--force] [--staged]
             *) error "$usage" ;;
         esac
     done
+    # The base's Stop relays a staged retire's output to Claude as it is
+    # written, so every name the run chose prints as a plain name: each name
+    # printable prints (_CS_PRINTABLE_AWK), and the text _retire_shown labels.
+    [ -z "$staged" ] || export _CS_PLAIN_NAMES=1
     local base_dir
     base_dir=$(_resolve_session_dir "$base_name")
     local wt_dir="$SESSIONS_ROOT/$base_name@$task"
@@ -1691,7 +1774,7 @@ ${wt_listing#*"$nl"}"
             || error "Could not list the feature's permission rules that $link, a link, does not take; nothing was removed"
         [ -z "$missing" ] \
             || info "$link is a link, and cs writes nothing through it. Add by hand the feature's permission rules it lacks that the base needs:
-$missing"
+$(_retire_shown rule "$missing")"
     elif [ "$carried" = 0 ]; then
         for settings in "$wt_dir/.claude/settings.local.json" "$base_dir/.claude/settings.local.json"; do
             _settings_rules_readable "$settings" \
@@ -1727,6 +1810,18 @@ $missing"
             "$task" "$sha" "$wt_name" "$pid"
         return 0
     fi
+    # What an unattended run left for a person outlives the worktree and the
+    # run folder: copied into the base before anything is removed, and
+    # dropped again on any exit before the removal begins (_retire_drop_copy),
+    # as the worktree still holds all of it until then.
+    if ! _unattended_keep_run "$wt_name" "$base_dir" "$wt_dir"; then
+        _cs_unlock "$wt_dir/.cs/session.mutex.lock"
+        error "cs could not keep the unattended run's files, so nothing was removed: $_KEEP_ERROR. Fix that, then run /finish $task here again."
+    fi
+    _retire_plain_stderr "find said" _unattended_notes_unlock "$wt_dir" \
+        || warn "cs could not unlock what the unattended run left in $wt_dir, so git worktree remove may fail"
+    _RETIRE_KEPT_SPARE="$_RETIRE_KEPT"
+    trap '_finish_progress_exit "$?"; _retire_drop_copy' EXIT
     aside="$SESSIONS_ROOT/.retire-$wt_name.$$"
     if [ "$mode" = "tracked" ]; then
         # Before the trash step, so this refusal too leaves every ignored
@@ -1771,36 +1866,46 @@ $missing"
     fi
     # From here the worktree may have lost records, so no exit deletes the
     # copy unasked.
-    _RETIRE_COPY=""
+    _RETIRE_COPY="" _RETIRE_KEPT_SPARE=""
     local remove_err
     if ! remove_err=$(git -C "$base_dir" worktree remove --force "$wt_dir" 2>&1); then
+        remove_err=$(_retire_shown "git said" "$remove_err")
         local delete_flag=-d
         [ -z "$force" ] || delete_flag=-D
         local by_hand="Then run git -C \"$base_dir\" worktree prune and delete the branch with: git -C \"$base_dir\" branch $delete_flag $branch"
         local lacks
         lacks="$base_dir/.cs lacks (a file it has no copy of, or the lines of one that its copy lacks), $(_hand_fuse_rules "$base_dir" "$task")"
         local kept="The worktree still holds every session record the feature left uncommitted, so cs deleted the copy it made of them"
+        # The copy of an unattended run's files is dropped as spare only on
+        # an arm that leaves a checkout, whose next /finish keeps its own: an
+        # arm that leaves none deletes the run folder below, so the copy is
+        # then the only one of facts.md and brief.md.
         if [ "$mode" = "ignored" ] && ! _worktree_is_checkout "$wt_dir"; then
             # The records moved out before the removal began, so $aside/cs
             # holds every one; what is left of the worktree takes none back,
-            # since no /finish fuses from there again.
+            # since no /finish fuses from there again; nor does one remove
+            # the run folder, whose files the retire kept.
+            _spawn_discard_seeds "$wt_name"
             error "git worktree remove failed for $wt_dir after deleting part of it, and what is left is no git checkout, so /finish $task cannot run again. The feature's session records are all at $aside/cs, where cs set them aside before the removal, and the base's records are as they were. Fuse into $base_dir/.cs by hand what $aside/cs holds and $lacks, then delete $aside and what is left of $wt_dir. $by_hand
-$remove_err${trashed:+$nl$trashed}"
+$remove_err${trashed:+$nl$trashed}$(_retire_kept_note)"
         elif [ "$mode" = "ignored" ]; then
             mv "$aside/cs" "$wt_dir/.cs" \
                 || error "git worktree remove failed for $wt_dir, and its session records could not be put back: they are at $aside/cs (move that directory to $wt_dir/.cs by hand)
-$remove_err${trashed:+$nl$trashed}"
+$remove_err${trashed:+$nl$trashed}$(_retire_kept_note)"
             rmdir "$aside" 2>/dev/null
             kept="Its session records are back in $wt_dir/.cs"
+            _retire_settle_kept "$wt_dir" "$wt_name"
         elif ! _worktree_is_checkout "$wt_dir"; then
             # git forgets a worktree whose removal it began, whatever the
             # removal left: no /finish runs there again, so what its .cs
             # still holds reaches the base by hand or not at all.
             local held="$aside/cs holds"
             [ ! -d "$wt_dir/.cs" ] || held="$aside/cs or $wt_dir/.cs holds"
+            _spawn_discard_seeds "$wt_name"
             error "git worktree remove failed for $wt_dir after deleting part of it, and what is left is no git checkout, so /finish $task cannot run again and cs cannot tell which of the session records the feature left uncommitted are still there. The copy cs made of them is at $aside/cs, and the base's records are as they were. Fuse into $base_dir/.cs by hand what $held and $lacks, then delete $aside and what is left of $wt_dir. $by_hand
-$remove_err${trashed:+$nl$trashed}"
+$remove_err${trashed:+$nl$trashed}$(_retire_kept_note)"
         else
+            _retire_settle_kept "$wt_dir" "$wt_name"
             local spare=0 known="the worktree no longer holds every session record the feature left uncommitted"
             _retire_copy_is_spare "$wt_dir" "$base_dir/.cs" "$task" "$aside" || spare=$?
             [ "$spare" != 2 ] || known="cs could not copy the worktree's session records again, so it cannot tell whether the worktree still holds every one the feature left uncommitted"
@@ -1808,7 +1913,7 @@ $remove_err${trashed:+$nl$trashed}"
             # the only one of a record by now.
             [ "$spare" = 0 ] \
                 || error "git worktree remove failed for $wt_dir after deleting part of it, and $known. The copy cs made of them is at $aside/cs, and the base's records are as they were. Fuse into $base_dir/.cs by hand what $aside/cs holds and neither $base_dir/.cs nor $wt_dir/.cs does, $(_hand_fuse_rules "$base_dir" "$task"), then delete $aside. Then put back any tracked file the removal deleted, which leaves every other file as it is, and run /finish $task again: git -C \"$wt_dir\" ls-files -z --deleted | xargs -0 git -C \"$wt_dir\" checkout --
-$remove_err${trashed:+$nl$trashed}"
+$remove_err${trashed:+$nl$trashed}$(_retire_kept_note)"
             rm -rf "$aside"
         fi
         # A removal that deleted tracked files leaves the next /finish
@@ -1816,14 +1921,19 @@ $remove_err${trashed:+$nl$trashed}"
         local deleted
         if ! deleted=$(git -C "$wt_dir" ls-files --deleted 2>/dev/null) || [ -n "$deleted" ]; then
             error "git worktree remove failed for $wt_dir after deleting part of it. $kept, and the base's records are as they were. Put back any tracked file the removal deleted, which leaves every other file as it is, and run /finish $task again: git -C \"$wt_dir\" ls-files -z --deleted | xargs -0 git -C \"$wt_dir\" checkout --
-$remove_err${trashed:+$nl$trashed}"
+$remove_err${trashed:+$nl$trashed}$(_retire_kept_note)"
         fi
         error "git worktree remove failed for $wt_dir; nothing was fused or deleted
-$remove_err${trashed:+$nl$trashed}"
+$remove_err${trashed:+$nl$trashed}$(_retire_kept_note)"
     fi
     [ ! -d "$import_record" ] || rm -rf -- "$import_record" \
         || warn "Could not delete $import_record, the record of the directories cs copied into the retired feature; delete it by hand"
     _cs_unlock "$wt_dir/.cs/session.mutex.lock"
+    # The worktree is gone, so what the retire kept of an unattended run is
+    # named now, before a step below can fail, and the run folder, whose
+    # files it holds, goes with the worktree.
+    _retire_print_kept
+    _spawn_discard_seeds "$wt_name"
     ( fuse_session_records "$aside/cs" "$base_dir/.cs" "$task" ) \
         || error "The worktree $wt_dir is removed, but its session records could not be fused into $base_dir/.cs: they are at $aside/cs. Fuse what is missing by hand, $(_hand_fuse_rules "$base_dir" "$task"), then delete that directory.${trashed:+$nl$trashed}"
     rm -rf "$aside"
@@ -1834,7 +1944,6 @@ $remove_err${trashed:+$nl$trashed}"
         git -C "$base_dir" branch -d "$branch" >/dev/null 2>&1 \
             || warn "Branch $branch was not deleted (not fully merged?)"
     fi
-    _spawn_discard_seeds "$wt_name"
 
     _append_record "$base_dir/.cs/timeline.jsonl" \
            --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
@@ -3337,7 +3446,7 @@ fuse_session_records() {  # feature_meta base_meta task
                 info "The feature's $rel is kept at $dst/$_CS_FEATURE_DEST"
                 continue ;;
             *)
-                warn "$rel cannot be carried into the base without overwriting what is there"
+                warn "$(_printable_name "$rel") cannot be carried into the base without overwriting what is there"
                 rm -f "$plan"
                 return 1 ;;
         esac

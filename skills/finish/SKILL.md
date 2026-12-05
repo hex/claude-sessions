@@ -14,7 +14,7 @@ while the feature conversation is still live the entry stages the retire in
 the base instead, and this session's Stop hook runs it by itself once that
 conversation closes; the user closes it when they are done there and nothing
 else is asked of them. Abandoning a feature instead is `cs -rm <base>@<task>`,
-the user's own call.
+the user's own call; it keeps an unattended run's files as the retire does.
 
 ## Detect the context
 
@@ -180,6 +180,12 @@ what creates them and fold it into the gate: `-- sh -c 'npm ci && npm test'`.
    files went there. It may also print `The feature's
    <file> is kept at <path>` for the feature's README.md or summary.md:
    relay each such line, since that is where the feature's copy now lives.
+   For an unattended run's worktree it prints `The unattended run's notes/,
+   facts.md and brief.md are kept at <path>` (naming only what it kept), and
+   before it one `The unattended run's <path> is a link, so it is not kept.`
+   line for each link it left behind: relay them, since that folder is where
+   the run's report, decisions and pages now live. A staged retire's report
+   from the Stop hook carries the same lines and asks you to relay them.
    A refusal can carry the same block (`... before this failed:`); print it
    with the refusal. Print a refusal
    verbatim: it is written for the user. Never work around a

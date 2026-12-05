@@ -3722,7 +3722,7 @@ test_run_end_mail_goes_past_an_earlier_runs_copy() {
     local q="$CLAUDE_SESSION_META_DIR/local" run out
     run=$(_un_run)
     mkdir -p "$q/mail/out"
-    jq -nc --arg body "unattended run boss@eo is parked: the five-hour window is at 90% (threshold 85%). Facts: $run/facts.md. Report: $q/unattended/notes/report.md. Leave every task the run took pending until a person checks the run." \
+    jq -nc --arg body "unattended run boss@eo is parked: the five-hour window is at 90% (threshold 85%). Facts: $run/facts.md. Report: $q/unattended/notes/report.md. /finish keeps facts.md, brief.md and notes/ at $CS_SESSIONS_ROOT/boss/.cs/local/unattended/eo, or at $CS_SESSIONS_ROOT/boss/.cs/local/unattended/eo@2 and on when an earlier run's copy is there. Leave every task the run took pending until a person checks the run." \
         '{id: "1-1-1", ts: 1, thread: "t1", in_reply_to: null, to: "boss", from: "boss@eo", actor: "alice", kind: "notify", body: $body}' \
         > "$q/mail/out/0000000001-1-1-1.json"
     _un_start "item one" || return 1
@@ -3730,7 +3730,7 @@ test_run_end_mail_goes_past_an_earlier_runs_copy() {
     out=$(_un_stop) || return 1
     assert_output_contains "$out" "and mailed boss" "the end says the mail went" || return 1
     assert_eq "1" "$(_un_mail_count)" "boss is mailed" || return 1
-    assert_eq "unattended run boss@eo is parked: the five-hour window is at 90% (threshold 85%). Facts: $run/facts.md. Report: $q/unattended/notes/report.md. Leave every task the run took pending until a person checks the run." \
+    assert_eq "unattended run boss@eo is parked: the five-hour window is at 90% (threshold 85%). Facts: $run/facts.md. Report: $q/unattended/notes/report.md. /finish keeps facts.md, brief.md and notes/ at $CS_SESSIONS_ROOT/boss/.cs/local/unattended/eo, or at $CS_SESSIONS_ROOT/boss/.cs/local/unattended/eo@2 and on when an earlier run's copy is there. Leave every task the run took pending until a person checks the run." \
         "$(_un_mail_body)" "the mail carries this end" || return 1
 }
 
@@ -3763,7 +3763,7 @@ cs-task-failed" > /dev/null || return 1
     assert_eq "- 7 (mode not recorded): done, 0 commit(s)
 - 9 (mode not recorded): parked, 0 commit(s)
 - 4 (mode not recorded): done, 0 commit(s)" "$(awk 'f && NF; /^## Base tasks$/ { f = 1 }' "$run/facts.md")" "a done end lists each base task with its item's end" || return 1
-    assert_eq "unattended run boss@btd is done: every check passed at $(_un_head) and the verifier said PASS. Facts: $run/facts.md. Report: $q/unattended/notes/report.md. Reconcile your task list with the Base tasks in the facts: mark completed each task they list as done, and leave the others pending." \
+    assert_eq "unattended run boss@btd is done: every check passed at $(_un_head) and the verifier said PASS. Facts: $run/facts.md. Report: $q/unattended/notes/report.md. /finish keeps facts.md, brief.md and notes/ at $CS_SESSIONS_ROOT/boss/.cs/local/unattended/btd, or at $CS_SESSIONS_ROOT/boss/.cs/local/unattended/btd@2 and on when an earlier run's copy is there. Reconcile your task list with the Base tasks in the facts: mark completed each task they list as done, and leave the others pending." \
         "$(_un_mail_body)" "the mail of a done end asks the base to mark the tasks done" || return 1
 
     _un_session "btp"
@@ -3780,7 +3780,7 @@ cs-task-failed" > /dev/null || return 1
     assert_eq "- 7 (mode not recorded): left, 0 commit(s)
 - 9 (mode not recorded): not reached, 0 commit(s)
 - 4 (mode not recorded): done, not verified, 0 commit(s)" "$(awk 'f && NF; /^## Base tasks$/ { f = 1 }' "$run/facts.md")" "a parked end lists a done task as not verified" || return 1
-    assert_eq "unattended run boss@btp is parked: the five-hour window is at 90% (threshold 85%). Facts: $run/facts.md. Report: $q/unattended/notes/report.md. Leave every task the run took pending until a person checks the run." \
+    assert_eq "unattended run boss@btp is parked: the five-hour window is at 90% (threshold 85%). Facts: $run/facts.md. Report: $q/unattended/notes/report.md. /finish keeps facts.md, brief.md and notes/ at $CS_SESSIONS_ROOT/boss/.cs/local/unattended/btp, or at $CS_SESSIONS_ROOT/boss/.cs/local/unattended/btp@2 and on when an earlier run's copy is there. Leave every task the run took pending until a person checks the run." \
         "$(_un_mail_body)" "the mail of a parked end asks the base to leave its tasks pending" || return 1
 
     _un_session "bto"
@@ -3799,7 +3799,7 @@ cs-task-failed" > /dev/null || return 1
     _un_verdict "PASS $(_un_head)"
     _un_stop "The verifier is done." > /dev/null || return 1
     assert_eq "done" "$(cat "$run/state")" "fixture: the options run is done" || return 1
-    assert_eq "unattended run boss@bto is done: every check passed at $(_un_head) and the verifier said PASS. Facts: $run/facts.md. Report: $q/unattended/notes/report.md. Reconcile your task list with the Base tasks in the facts: mark completed each task they list as done, and leave the others pending. Leave task 40 pending too, as the run delivered it as options: add a note to it that its options are in $q/unattended/notes/deliver/40.html, and mark it completed only once the user picks one." \
+    assert_eq "unattended run boss@bto is done: every check passed at $(_un_head) and the verifier said PASS. Facts: $run/facts.md. Report: $q/unattended/notes/report.md. /finish keeps facts.md, brief.md and notes/ at $CS_SESSIONS_ROOT/boss/.cs/local/unattended/bto, or at $CS_SESSIONS_ROOT/boss/.cs/local/unattended/bto@2 and on when an earlier run's copy is there. Reconcile your task list with the Base tasks in the facts: mark completed each task they list as done, and leave the others pending. Leave task 40 pending too, as the run delivered it as options: add a note to it that its options are in $q/unattended/notes/deliver/40.html, and mark it completed only once the user picks one." \
         "$(_un_mail_body)" "the mail of a done end keeps a task delivered as options pending, pointing at its page" || return 1
 
     _un_session "btg"
@@ -3821,7 +3821,7 @@ cs-task-failed" > /dev/null || return 1
     _un_verdict "PASS $(_un_head)"
     _un_stop "The verifier is done." > /dev/null || return 1
     assert_eq "done" "$(cat "$run/state")" "fixture: the goal's options run is done" || return 1
-    assert_eq "unattended run boss@btg is done: every check passed at $(_un_head) and the verifier said PASS. Facts: $run/facts.md. Report: $q/unattended/notes/report.md. Reconcile your task list with the Base tasks in the facts: mark completed each task they list as done, and leave the others pending. Leave task 4 pending too, as the run delivered it as options: add a note to it that its options are in $q/unattended/notes/deliver/goal.html, and mark it completed only once the user picks one. Leave task 40 pending too, as the run delivered it as options: add a note to it that its options are in $q/unattended/notes/deliver/40.md, and mark it completed only once the user picks one." \
+    assert_eq "unattended run boss@btg is done: every check passed at $(_un_head) and the verifier said PASS. Facts: $run/facts.md. Report: $q/unattended/notes/report.md. /finish keeps facts.md, brief.md and notes/ at $CS_SESSIONS_ROOT/boss/.cs/local/unattended/btg, or at $CS_SESSIONS_ROOT/boss/.cs/local/unattended/btg@2 and on when an earlier run's copy is there. Reconcile your task list with the Base tasks in the facts: mark completed each task they list as done, and leave the others pending. Leave task 4 pending too, as the run delivered it as options: add a note to it that its options are in $q/unattended/notes/deliver/goal.html, and mark it completed only once the user picks one. Leave task 40 pending too, as the run delivered it as options: add a note to it that its options are in $q/unattended/notes/deliver/40.md, and mark it completed only once the user picks one." \
         "$(_un_mail_body)" "the mail points the goal's own options task at the goal's page, and a Markdown page at its .md" || return 1
 
     _un_session "btn"
@@ -3840,7 +3840,7 @@ cs-task-failed" > /dev/null || return 1
     _un_stop "The verifier is done." > /dev/null || return 1
     assert_eq "done" "$(cat "$run/state")" "fixture: the pageless options run is done" || return 1
     assert_eq "- 40 (options): done, 0 commit(s), no deliver file" "$(_un_facts_section "Base tasks" | grep '^- 40 ')" "fixture: facts.md says task 40 has no page" || return 1
-    assert_eq "unattended run boss@btn is done: every check passed at $(_un_head) and the verifier said PASS. Facts: $run/facts.md. Report: $q/unattended/notes/report.md. Reconcile your task list with the Base tasks in the facts: mark completed each task they list as done, and leave the others pending. Leave task 40 pending too, as the run delivered it as options: it wrote no options page for it, neither $q/unattended/notes/deliver/40.md nor $q/unattended/notes/deliver/40.html, so add a note to it that its options are missing." \
+    assert_eq "unattended run boss@btn is done: every check passed at $(_un_head) and the verifier said PASS. Facts: $run/facts.md. Report: $q/unattended/notes/report.md. /finish keeps facts.md, brief.md and notes/ at $CS_SESSIONS_ROOT/boss/.cs/local/unattended/btn, or at $CS_SESSIONS_ROOT/boss/.cs/local/unattended/btn@2 and on when an earlier run's copy is there. Reconcile your task list with the Base tasks in the facts: mark completed each task they list as done, and leave the others pending. Leave task 40 pending too, as the run delivered it as options: it wrote no options page for it, neither $q/unattended/notes/deliver/40.md nor $q/unattended/notes/deliver/40.html, so add a note to it that its options are missing." \
         "$(_un_mail_body)" "the mail of a done end says an options task has no page when the run wrote none" || return 1
 }
 
@@ -4163,7 +4163,7 @@ test_run_end_mail_asks_no_reconcile_without_tasks_or_facts() {
     _un_stop "DELTA" > /dev/null || return 1
     assert_eq "parked" "$(cat "$run/state")" "fixture: the run is parked" || return 1
     assert_eq "- none" "$(awk 'f && NF; /^## Base tasks$/ { f = 1 }' "$run/facts.md")" "facts.md lists no base task" || return 1
-    assert_eq "unattended run boss@bnt is parked: the five-hour window is at 90% (threshold 85%). Facts: $run/facts.md. Report: $q/unattended/notes/report.md." \
+    assert_eq "unattended run boss@bnt is parked: the five-hour window is at 90% (threshold 85%). Facts: $run/facts.md. Report: $q/unattended/notes/report.md. /finish keeps facts.md, brief.md and notes/ at $CS_SESSIONS_ROOT/boss/.cs/local/unattended/bnt, or at $CS_SESSIONS_ROOT/boss/.cs/local/unattended/bnt@2 and on when an earlier run's copy is there." \
         "$(_un_mail_body)" "the mail asks nothing of the task list" || return 1
 
     _un_session "bnf"
@@ -4179,7 +4179,7 @@ test_run_end_mail_asks_no_reconcile_without_tasks_or_facts() {
     _un_stop "The verifier is done." > /dev/null || return 1
     assert_eq "done" "$(cat "$run/state")" "fixture: the run is done" || return 1
     [ -d "$run/facts.md" ] || { echo "  FAIL: fixture: facts.md is no longer the folder that stops its write"; return 1; }
-    assert_eq "unattended run boss@bnf is done: every check passed at $(_un_head) and the verifier said PASS. cs could not write its facts to $run/facts.md. Report: $q/unattended/notes/report.md. Leave every task the run took pending until a person checks the run." \
+    assert_eq "unattended run boss@bnf is done: every check passed at $(_un_head) and the verifier said PASS. cs could not write its facts to $run/facts.md. Report: $q/unattended/notes/report.md. /finish keeps facts.md, brief.md and notes/ at $CS_SESSIONS_ROOT/boss/.cs/local/unattended/bnf, or at $CS_SESSIONS_ROOT/boss/.cs/local/unattended/bnf@2 and on when an earlier run's copy is there. Leave every task the run took pending until a person checks the run." \
         "$(_un_mail_body)" "the mail says the facts are missing and asks the base to leave its tasks pending" || return 1
 }
 
@@ -4907,7 +4907,7 @@ test_run_queue_linked_out_of_the_session_parks_the_run() {
         assert_eq "parked" "$(cat "$run/state")" "$leg: the run parks" || return 1
         assert_eq "cs unattended run: the run is parked: $why. cs wrote its facts to $run/facts.md and mailed boss. Write $q/unattended/notes/report.md now, in four sections: ## Deliveries, each item with its delivery mode, its outcome and where its deliverable is, a commit range or a file; ## Open decisions, every entry of $q/unattended/notes/decisions.md with where it was made; ## Parked, each parked item with the one action that unblocks it; ## Left, what is left. Then end your turn." \
             "$(printf '%s' "$out" | jq -r '.reason')" "$leg: one block names the folder and asks for the report" || return 1
-        assert_eq "unattended run $CLAUDE_SESSION_NAME is parked: $why. Facts: $run/facts.md. Report: $q/unattended/notes/report.md. Leave every task the run took pending until a person checks the run." \
+        assert_eq "unattended run $CLAUDE_SESSION_NAME is parked: $why. Facts: $run/facts.md. Report: $q/unattended/notes/report.md. /finish keeps facts.md, brief.md and notes/ at $CS_SESSIONS_ROOT/boss/.cs/local/unattended/${CLAUDE_SESSION_NAME#*@}, or at $CS_SESSIONS_ROOT/boss/.cs/local/unattended/${CLAUDE_SESSION_NAME#*@}@2 and on when an earlier run's copy is there. Leave every task the run took pending until a person checks the run." \
             "$(_un_mail_body)" "$leg: the mail says why" || return 1
         assert_eq "1" "$(_un_mail_count)" "$leg: boss is mailed once, the Stop after included" || return 1
         assert_eq "Outcome: parked, $why." "$(sed -n 3p "$run/facts.md")" "$leg: facts.md gives the outcome" || return 1

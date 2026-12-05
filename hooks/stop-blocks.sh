@@ -2526,15 +2526,18 @@ EOF
 # Keep the end's mail to <spawner> in run/mail, below the epoch it is kept
 # at, unless one is kept already or there is no spawner. False when it cannot
 # be kept. The mail gives the outcome, the path of facts.md or that cs could
-# not write it, and the path of report.md. When the brief took base tasks it
+# not write it, the path of report.md, and the folder of the base where
+# /finish keeps facts.md, brief.md and notes/ once it removes the worktree
+# and the run folder (_unattended_keep_run in cs). When the brief took base tasks it
 # tells the spawner's conversation what to do with them, as cs cannot reach
 # another conversation's task list: at a done end with facts.md written, mark
 # completed each task its Base tasks list as done, but a task done as options
 # (_run_options_pending); otherwise leave them all pending, as nothing
 # verified the work or nothing says which are done.
 _run_mail_keep() {  # spawner, outcome, why, what became of the facts
-    local facts="Facts: $RUN_DIR/facts.md." ask="" tasks
+    local facts="Facts: $RUN_DIR/facts.md." ask="" tasks kept
     [ -n "$1" ] && [ ! -f "$RUN_DIR/mail" ] || return 0
+    kept="${RUN_DIR%/.unattended/*}/${CLAUDE_SESSION_NAME%%@*}/.cs/local/unattended/${CLAUDE_SESSION_NAME#*@}"
     [ "$4" = "cs wrote its facts to $RUN_DIR/facts.md" ] || facts="$4."
     tasks=$(_run_base_tasks) || tasks=""
     if [ -n "$tasks" ]; then
@@ -2542,7 +2545,7 @@ _run_mail_keep() {  # spawner, outcome, why, what became of the facts
         [ "$2" != "done" ] || [ "$facts" != "Facts: $RUN_DIR/facts.md." ] \
             || ask=" Reconcile your task list with the Base tasks in the facts: mark completed each task they list as done, and leave the others pending.$(_run_options_pending "$tasks")"
     fi
-    cs_write_atomic "$RUN_DIR/mail" printf '%s\n' "$(date +%s)" "unattended run $CLAUDE_SESSION_NAME is $2: $3. $facts Report: $RUN_NOTES/report.md.$ask"
+    cs_write_atomic "$RUN_DIR/mail" printf '%s\n' "$(date +%s)" "unattended run $CLAUDE_SESSION_NAME is $2: $3. $facts Report: $RUN_NOTES/report.md. /finish keeps facts.md, brief.md and notes/ at $kept, or at $kept@2 and on when an earlier run's copy is there.$ask"
 }
 
 # The one block a run's end asks the model with, for report.md: each item's
@@ -3205,10 +3208,11 @@ _run_stop() {
 # Stop starts the entry the stage records, detached from this hook: a retire
 # that fuses records and trashes ignored files outran the Stop budget (12.6 s
 # measured against 10 s), and a hook killed mid-fuse stranded every record.
-# The run's pid lands in retire-runs/<task>.run and its output in
-# retire-runs/<task>.out, a directory of their own so a feature named x.run
-# can never be read as x's run; the Stop that finds the run ended reports the
-# outcome, drops the stage and both records, and takes the turn. One stage per
+# The run's pid lands in retire-runs/<task>.run, its output in
+# retire-runs/<task>.out and cs's exit status in retire-runs/<task>.rc, a
+# directory of their own so a feature named x.run can never be read as x's
+# run; the Stop that finds the run ended reports the outcome, drops the
+# stage and the records, and takes the turn. One stage per
 # Stop. A stage the lead cannot read is dropped and reported, never guessed
 # at. Lead only, for the reason the queue drain is: a teammate's Stop would
 # race the lead to the same removal.
@@ -3220,7 +3224,7 @@ _retire_report() {  # reason
 # conversation came back before the removal) keeps the stage and returns 1;
 # any other end drops the stage and reports it, taking the turn.
 _retire_settle() {  # stage task run
-    local pid out waited=0 wt_name="$CLAUDE_SESSION_NAME@$2"
+    local pid out rc last waited=0 wt_name="$CLAUDE_SESSION_NAME@$2"
     pid=$(tr -d '[:space:]' < "$3.run" 2>/dev/null || true)
     while [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && [ "$waited" -lt 12 ]; do
         sleep 0.5
@@ -3228,10 +3232,23 @@ _retire_settle() {  # stage task run
     done
     if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then return 1; fi
     out=$(cat "$3.out" 2>/dev/null || true)
-    rm -f "$3.run" "$3.out"
-    if grep -q "^staged $2 " <<< "$out"; then return 1; fi
+    # The outcome is cs's exit status and the line it ends on when it went
+    # through, never a line found anywhere in its output, which can hold
+    # names the run chose. A run with no status on record did not go through.
+    rc=$(tr -d '[:space:]' < "$3.rc" 2>/dev/null || true)
+    last=${out##*$'\n'}
+    rm -f "$3.run" "$3.out" "$3.rc"
+    if [ "$rc" = 0 ]; then
+        case "$last" in "staged $2 "*) return 1 ;; esac
+    fi
     rm -f "$1"
-    if grep -q "^retired $2 " <<< "$out"; then
+    if [ "$rc" = 0 ] && case "$last" in "retired $2 "*) true ;; *) false ;; esac; then
+        # Lines above the retired one say where the user's files went (the
+        # trash, a kept README.md, an unattended run's notes): handed on as
+        # written, not folded into one line.
+        [ "$(printf '%s\n' "$out" | grep -c .)" -le 1 ] || _retire_report "cs: the '$wt_name' conversation closed, and the retire /finish staged ran:
+$out
+Give the user each line above the retired line as it is written, since those say where their files went, and tell them the rest in one line."
         _retire_report "cs: the '$wt_name' conversation closed, and the retire /finish staged ran: $out Tell the user in one line."
     fi
     _retire_report "cs: the '$wt_name' conversation closed, and the retire /finish staged did not go through: $out Tell the user, and run /finish $2 again once that is resolved."
@@ -3275,12 +3292,15 @@ if [ "$HOOK_EVENT" = "Stop" ] && [ -d "$LOCAL/retire-staged" ] && _mail_is_lead 
         # budget, each process whose parent the hook is with it) never reaches
         # the retire. perl is what cs locks with, so it is present wherever
         # cs runs; it opens the run's output itself, as what _run_detached
-        # starts holds none of this hook's streams.
+        # starts holds none of this hook's streams, and writes cs's exit
+        # status to <run>.rc once cs ends, which is how _retire_settle tells
+        # how the retire went: the output can hold names the run chose.
         set -- "$CLAUDE_SESSION_NAME" -retire-feature "$_task" "$_sha" --staged
         [ "$_force" = 0 ] || set -- "$@" --force
         cs_mkdir_inside "$LOCAL/retire-runs" || _retire_report "cs: could not create $LOCAL/retire-runs to record the staged retire of $_task; run /finish $_task again. Tell the user in one line."
-        _run_detached perl -e 'use POSIX qw(setsid); setsid(); my $out = shift; open(STDOUT, ">", $out) or exit 126; open(STDERR, ">&", \*STDOUT) or exit 126; exec @ARGV or exit 127' \
-            -- "$_run.out" "$_cs" "$@" > "$_run.run"
+        rm -f "$_run.rc"
+        _run_detached perl -e 'use POSIX qw(setsid); setsid(); my $out = shift; my $rc = shift; open(STDOUT, ">", $out) or exit 126; open(STDERR, ">&", \*STDOUT) or exit 126; my $s = system { $ARGV[0] } @ARGV; my $code = $s == -1 ? 127 : ($s & 127) ? 128 + ($s & 127) : $s >> 8; open(my $f, ">", $rc) or exit 126; print $f "$code\n"; close($f) or exit 126; exit $code' \
+            -- "$_run.out" "$_run.rc" "$_cs" "$@" > "$_run.run"
         _run_kill_point retire-started
         # Most retires end within the wait; the report then takes this Stop.
         _retire_settle "$_stage" "$_task" "$_run" || continue

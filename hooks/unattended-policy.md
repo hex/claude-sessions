@@ -24,7 +24,7 @@ The brief's ## Delivery gives the goal and each task one mode, and cs repeats it
 - analysis: write what you found and what you recommend to .cs/local/unattended/notes/deliver/<id>.md, and change no code.
 - options: lay out two to four alternatives in .cs/local/unattended/notes/deliver/<id>.md as Markdown, or in .cs/local/unattended/notes/deliver/<id>.html as HTML that loads nothing from the network, each with what it looks like, and recommend one. Apply none of them: the choice is the user's, and the task stays pending in the user's task list until they make it.
 
-No mode lands the work: the branch waits for the user's /finish.
+No mode lands the work: the branch waits for the user's /finish, which keeps your notes in the base session before it removes this worktree.
 
 ## Park what you cannot finish
 

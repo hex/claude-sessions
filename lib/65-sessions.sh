@@ -755,6 +755,11 @@ Add --delete-files to remove $them with --force"
                     info "Cancelled"
                     return 0
                 fi
+                # Before anything goes, as /finish keeps them: the notes an
+                # unattended run left, and its facts.md and brief.md, which
+                # _spawn_discard_seeds deletes with the run folder below.
+                _unattended_keep_run "$session_name" "$wt_base_dir" "$session_dir" \
+                    || error "cs could not keep the unattended run's files, so nothing was removed: $_KEEP_ERROR. Fix that, then run cs -rm $session_name again."
                 # The copy kept the base's directory modes: a directory under
                 # a root the owner cannot write would stop the removal
                 # partway. The record's roots were checked above.
@@ -762,8 +767,13 @@ Add --delete-files to remove $them with --force"
                     _worktree_import_writable "$session_dir" "$import_record/roots" \
                         || error "Could not give the owner write access to the directories under the roots $import_record names, which removing the worktree needs; nothing was removed"
                 fi
-                git -C "$wt_base_dir" worktree remove --force "$session_dir" \
-                    || error "git worktree remove failed for $session_dir"
+                _unattended_notes_unlock "$session_dir" \
+                    || warn "cs could not unlock what the unattended run left in $session_dir, so git worktree remove may fail"
+                if ! git -C "$wt_base_dir" worktree remove --force "$session_dir"; then
+                    # Spare only while a checkout is left for a later cs -rm.
+                    ! _worktree_is_checkout "$session_dir" || _retire_settle_kept "$session_dir" "$session_name"
+                    error "git worktree remove failed for $session_dir$(_retire_kept_note)"
+                fi
                 [ ! -d "$import_record" ] || rm -rf -- "$import_record" \
                     || warn "Could not delete $import_record, the record of the directories cs copied into the removed feature; delete it by hand"
                 if [ -n "$wt_branch" ] \
@@ -779,6 +789,7 @@ Add --delete-files to remove $them with --force"
                     fi
                 fi
                 _spawn_discard_seeds "$session_name"
+                _retire_print_kept
                 info "Removed worktree session: $session_name"
                 return 0
             fi

@@ -808,6 +808,408 @@ Add --delete-files to remove them with --force" "$out" "the listing leaves out t
 # The pins and recipient digests `cs -secrets age add` keeps for a session
 # live under ~/.cs-secrets/sessions/<name>/, outside the session directory.
 # Removing a base session drops them and says so on one line naming the path.
+# A feature <base>@t of base <base> that ran an unattended run: notes/ in
+# the worktree's .cs/local, facts.md, brief.md and state in its run folder.
+# Echoes the worktree path.
+_unattended_feature() {  # base
+    local base="$CS_SESSIONS_ROOT/$1" wt="$CS_SESSIONS_ROOT/$1@t" run="$CS_SESSIONS_ROOT/.unattended/$1@t"
+    create_test_session "$1" >/dev/null
+    printf '.cs/local/\n' > "$base/.gitignore"
+    git -C "$base" init -q
+    git -C "$base" add CLAUDE.md .gitignore
+    git -C "$base" -c user.email=t@example.com -c user.name=t commit -qm seed
+    git -C "$base" worktree add -q "$wt" -b "cs/$1-t"
+    mkdir -p "$wt/.cs/local/unattended/notes/deliver" "$run"
+    printf '# Report\n' > "$wt/.cs/local/unattended/notes/report.md"
+    printf 'Option A\n' > "$wt/.cs/local/unattended/notes/deliver/1.md"
+    printf 'facts\n' > "$run/facts.md"
+    printf 'brief\n' > "$run/brief.md"
+    printf 'done\n' > "$run/state"
+    echo "$wt"
+}
+
+# cs -rm of a feature that ran an unattended run keeps its notes/, facts.md
+# and brief.md in the base before it removes anything, as /finish does, and
+# says where they went.
+test_remove_feature_keeps_its_unattended_runs_files() {
+    local wt out rc=0 kept="$CS_SESSIONS_ROOT/uk1/.cs/local/unattended/t"
+    wt=$(_unattended_feature uk1)
+    out=$("$CS_BIN" -rm uk1@t --force </dev/null 2>&1) || rc=$?
+    assert_eq "0" "$rc" "the removal succeeds" || return 1
+    assert_eq "The unattended run's notes/, facts.md and brief.md are kept at $kept
+Removed worktree session: uk1@t" "$out" "names the kept folder" || return 1
+    assert_not_exists "$wt" "the worktree is removed" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/.unattended/uk1@t" "the run folder is removed" || return 1
+    assert_eq "$kept/brief.md
+$kept/facts.md
+$kept/notes
+$kept/notes/deliver
+$kept/notes/deliver/1.md
+$kept/notes/report.md" "$(find "$kept" -mindepth 1 | LC_ALL=C sort)" "keeps every file of the run" || return 1
+    assert_eq "# Report|Option A|facts|brief" \
+        "$(cat "$kept/notes/report.md")|$(cat "$kept/notes/deliver/1.md")|$(cat "$kept/facts.md")|$(cat "$kept/brief.md")" \
+        "keeps each file's content" || return 1
+}
+
+# An earlier run of the same task already kept at unattended/t/ stays as it
+# is; this run's files go to t@2/.
+test_remove_feature_keeps_a_second_run_of_a_task_apart() {
+    local out rc=0 dir="$CS_SESSIONS_ROOT/uk2/.cs/local/unattended"
+    _unattended_feature uk2 >/dev/null
+    mkdir -p "$dir/t"
+    printf 'earlier\n' > "$dir/t/facts.md"
+    out=$("$CS_BIN" -rm uk2@t --force </dev/null 2>&1) || rc=$?
+    assert_eq "0" "$rc" "the removal succeeds" || return 1
+    assert_eq "The unattended run's notes/, facts.md and brief.md are kept at $dir/t@2
+Removed worktree session: uk2@t" "$out" "names the second folder" || return 1
+    assert_eq "earlier" "$(cat "$dir/t/facts.md")" "the earlier copy is untouched" || return 1
+    assert_eq "facts" "$(cat "$dir/t@2/facts.md")" "this run's facts go to t@2" || return 1
+}
+
+# A keep that fails stops cs -rm before anything is removed: the worktree,
+# its registration, its branch, the notes and the run folder all stay.
+test_remove_feature_stops_when_it_cannot_keep_the_runs_files() {
+    local wt out rc=0 dir="$CS_SESSIONS_ROOT/uk3/.cs/local/unattended"
+    wt=$(_unattended_feature uk3)
+    printf 'not a folder\n' > "$dir"
+    out=$("$CS_BIN" -rm uk3@t --force </dev/null 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the removal fails" || return 1
+    assert_eq "Error: cs could not keep the unattended run's files, so nothing was removed: cs_mkdir_inside: $dir is not a directory. Fix that, then run cs -rm uk3@t again." \
+        "$out" "says why and that nothing was removed" || return 1
+    assert_eq "# Report" "$(cat "$wt/.cs/local/unattended/notes/report.md")" "the notes stay" || return 1
+    assert_eq "facts" "$(cat "$CS_SESSIONS_ROOT/.unattended/uk3@t/facts.md")" "the run folder stays" || return 1
+    assert_eq "2" "$(git -C "$CS_SESSIONS_ROOT/uk3" worktree list --porcelain | grep -c '^worktree ')" \
+        "the base still registers the worktree" || return 1
+    git -C "$CS_SESSIONS_ROOT/uk3" rev-parse -q --verify refs/heads/cs/uk3-t >/dev/null \
+        || { echo "  the branch is gone"; return 1; }
+}
+
+# A removal the user cancels keeps nothing, so leaves no folder in the base.
+test_remove_feature_cancelled_keeps_nothing() {
+    local wt out
+    wt=$(_unattended_feature uk4)
+    out=$(printf 'n\n' | CS_ASSUME_TTY=1 "$CS_BIN" -rm uk4@t 2>/dev/null) || return 1
+    assert_eq "Cancelled" "$out" "the removal is cancelled" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/uk4/.cs/local/unattended" "no folder is made in the base" || return 1
+    assert_dir "$wt" "the worktree stays" || return 1
+}
+
+# When git refuses to remove the worktree, nothing was deleted, so the copy
+# is spare: cs -rm drops it, and the folder it made for it.
+test_remove_feature_git_refuses_drops_the_copy() {
+    local wt out rc=0
+    wt=$(_unattended_feature uk5)
+    git -C "$CS_SESSIONS_ROOT/uk5" worktree lock "$wt"
+    out=$("$CS_BIN" -rm uk5@t --force </dev/null 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the removal fails" || return 1
+    assert_eq "fatal: cannot remove a locked working tree;
+use 'remove -f -f' to override or unlock first
+Error: git worktree remove failed for $wt" "$out" "names git's refusal and no copy" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/uk5/.cs/local/unattended" "the spare copy and its folder are dropped" || return 1
+    assert_eq "# Report" "$(cat "$wt/.cs/local/unattended/notes/report.md")" "the notes stay" || return 1
+}
+
+# git worktree remove can forget the worktree and then fail; what is left is
+# then no checkout a later cs -rm can remove, so the copy of the run's files
+# stays and the error names it. A stand-in git does that to the removal.
+test_remove_feature_keeps_the_copy_when_no_checkout_is_left() {
+    local wt out rc=0 kept="$CS_SESSIONS_ROOT/uk8/.cs/local/unattended/t" bin="$TEST_TMPDIR/stand-in-git"
+    wt=$(_unattended_feature uk8)
+    mkdir -p "$bin"
+    cat > "$bin/git" << STUB
+#!/usr/bin/env bash
+case " \$* " in
+    *" worktree remove "*) rm -rf "$CS_SESSIONS_ROOT/uk8/.git/worktrees"; exit 1 ;;
+esac
+exec "$(command -v git)" "\$@"
+STUB
+    chmod +x "$bin/git"
+    out=$(PATH="$bin:$PATH" "$CS_BIN" -rm uk8@t --force </dev/null 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the removal fails" || return 1
+    assert_eq "The unattended run's notes/, facts.md and brief.md are kept at $kept." \
+        "$(printf '%s\n' "$out" | tail -n 1)" "the error names the copy" || return 1
+    assert_eq "# Report|facts|brief" "$(cat "$kept/notes/report.md")|$(cat "$kept/facts.md")|$(cat "$kept/brief.md")" \
+        "the copy stays whole" || return 1
+}
+
+# A keep that finds nothing to keep leaves no folder it made in the base,
+# .cs/local included when the base had none.
+test_remove_feature_keeping_nothing_leaves_no_folder_it_made() {
+    local wt out rc=0
+    wt=$(_unattended_feature uk9)
+    rm -rf "$wt/.cs/local/unattended" "$CS_SESSIONS_ROOT/uk9/.cs/local"
+    rm -f "$CS_SESSIONS_ROOT/.unattended/uk9@t/facts.md" "$CS_SESSIONS_ROOT/.unattended/uk9@t/brief.md"
+    out=$("$CS_BIN" -rm uk9@t --force </dev/null 2>&1) || rc=$?
+    assert_eq "0" "$rc" "the removal succeeds: $out" || return 1
+    assert_eq "Removed worktree session: uk9@t" "$out" "says only that it removed it" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/uk9/.cs/local" "no .cs/local is left made in the base" || return 1
+}
+
+# A feature that ran no unattended run leaves nothing in the base.
+test_remove_feature_without_a_run_keeps_nothing() {
+    local wt out rc=0
+    wt=$(_unattended_feature uk6)
+    rm -rf "$wt/.cs/local/unattended" "$CS_SESSIONS_ROOT/.unattended/uk6@t"
+    out=$("$CS_BIN" -rm uk6@t --force </dev/null 2>&1) || rc=$?
+    assert_eq "0" "$rc" "the removal succeeds" || return 1
+    assert_eq "Removed worktree session: uk6@t" "$out" "says only that it removed it" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/uk6/.cs/local/unattended" "no folder is made in the base" || return 1
+}
+
+# A feature whose base is gone has nowhere to keep the run's files, so cs -rm
+# removes it as a plain folder, as before, rather than refuse it for ever.
+test_remove_orphaned_feature_with_a_run_is_removed() {
+    local wt out rc=0
+    wt=$(_unattended_feature uk7)
+    rm -rf "$CS_SESSIONS_ROOT/uk7"
+    out=$("$CS_BIN" -rm uk7@t --force --delete-files </dev/null 2>&1) || rc=$?
+    assert_eq "0" "$rc" "the removal succeeds" || return 1
+    assert_eq "Removed session: uk7@t" "$out" "removes it as a plain folder" || return 1
+    assert_not_exists "$wt" "the feature is removed" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/.unattended/uk7@t" "the run folder is removed" || return 1
+}
+
+# A retry keeps into the folder an earlier attempt of the run kept, and what
+# it keeps there is the run's files as they are now: a file that changed
+# since replaces the copy that attempt kept.
+test_remove_feature_retry_keeps_the_runs_files_as_they_are_now() {
+    local out rc=0 dir="$CS_SESSIONS_ROOT/ukr1/.cs/local/unattended"
+    _unattended_feature ukr1 >/dev/null
+    mkdir -p "$dir/t/notes"
+    printf '# Report v1\n' > "$dir/t/notes/report.md"
+    printf 'facts v1\n' > "$dir/t/facts.md"
+    printf 't\n' > "$CS_SESSIONS_ROOT/.unattended/ukr1@t/kept"
+    out=$("$CS_BIN" -rm ukr1@t --force </dev/null 2>&1) || rc=$?
+    assert_eq "0" "$rc" "the removal succeeds" || return 1
+    assert_eq "The unattended run's notes/, facts.md and brief.md are kept at $dir/t
+Removed worktree session: ukr1@t" "$out" "names the folder the earlier attempt kept" || return 1
+    assert_eq "# Report|Option A|facts|brief" \
+        "$(cat "$dir/t/notes/report.md")|$(cat "$dir/t/notes/deliver/1.md")|$(cat "$dir/t/facts.md")|$(cat "$dir/t/brief.md")" \
+        "keeps each file as the run left it" || return 1
+    assert_not_exists "$dir/t@2" "no second folder is made" || return 1
+}
+
+# A retry whose keep fails leaves the folder an earlier attempt of the run
+# kept as it was: that folder may be the only copy of what the attempt kept.
+test_remove_feature_failed_retry_leaves_the_folder_an_earlier_attempt_kept() {
+    local wt out rc=0 dir="$CS_SESSIONS_ROOT/ukr2/.cs/local/unattended"
+    wt=$(_unattended_feature ukr2)
+    mkdir -p "$dir/t/notes"
+    printf 'facts v1\n' > "$dir/t/facts.md"
+    printf 'in the way\n' > "$dir/t/notes/deliver"
+    printf 't\n' > "$CS_SESSIONS_ROOT/.unattended/ukr2@t/kept"
+    out=$("$CS_BIN" -rm ukr2@t --force </dev/null 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the removal fails" || return 1
+    assert_eq "Error: cs could not keep the unattended run's files, so nothing was removed: $dir/t/notes/deliver is not a folder. Fix that, then run cs -rm ukr2@t again." \
+        "$out" "says why and that nothing was removed" || return 1
+    assert_eq "facts v1|in the way" "$(cat "$dir/t/facts.md")|$(cat "$dir/t/notes/deliver")" \
+        "the earlier attempt's folder stays" || return 1
+    assert_dir "$wt" "the worktree stays" || return 1
+}
+
+# The folder an earlier attempt kept may hold a notes/ that is a link out of
+# the session: the keep refuses it and writes nothing through it.
+test_remove_feature_refuses_a_kept_notes_that_is_a_link() {
+    local wt out rc=0 dir="$CS_SESSIONS_ROOT/ukr3/.cs/local/unattended" outside="$TEST_TMPDIR/outside"
+    wt=$(_unattended_feature ukr3)
+    mkdir -p "$dir/t" "$outside"
+    ln -s "$outside" "$dir/t/notes"
+    printf 't\n' > "$CS_SESSIONS_ROOT/.unattended/ukr3@t/kept"
+    out=$("$CS_BIN" -rm ukr3@t --force </dev/null 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the removal fails" || return 1
+    assert_eq "Error: cs could not keep the unattended run's files, so nothing was removed: $dir/t/notes is a link. Fix that, then run cs -rm ukr3@t again." \
+        "$out" "names the link" || return 1
+    assert_eq "" "$(ls -A "$outside")" "nothing is written through the link" || return 1
+    assert_dir "$wt" "the worktree stays" || return 1
+}
+
+# The run folder's kept file is written as a file of its own: a link there
+# is replaced, and the file it named is left as it was.
+test_remove_feature_records_its_kept_folder_through_no_link() {
+    local out rc=0 dir="$CS_SESSIONS_ROOT/ukr4/.cs/local/unattended" target="$TEST_TMPDIR/kept-target"
+    _unattended_feature ukr4 >/dev/null
+    printf 'untouched\n' > "$target"
+    ln -s "$target" "$CS_SESSIONS_ROOT/.unattended/ukr4@t/kept"
+    out=$("$CS_BIN" -rm ukr4@t --force </dev/null 2>&1) || rc=$?
+    assert_eq "0" "$rc" "the removal succeeds: $out" || return 1
+    assert_eq "The unattended run's notes/, facts.md and brief.md are kept at $dir/t
+Removed worktree session: ukr4@t" "$out" "names the kept folder" || return 1
+    assert_eq "untouched" "$(cat "$target")" "the file the link named is untouched" || return 1
+}
+
+# A copy that fails names the tool's reason for it, a reason holding a "/"
+# included.
+test_remove_feature_names_a_copy_failure_by_the_tools_reason() {
+    local wt out rc=0 bin="$TEST_TMPDIR/stand-in-cp"
+    wt=$(_unattended_feature ukr5)
+    mkdir -p "$bin"
+    cat > "$bin/cp" << STUB
+#!/usr/bin/env bash
+src="" dst=""
+for a in "\$@"; do src="\$dst"; dst="\$a"; done
+case "\$src" in
+    */notes/report.md) printf 'cp: %s: Input/output error\n' "\$src" >&2; exit 1 ;;
+esac
+exec "$(command -v cp)" "\$@"
+STUB
+    chmod +x "$bin/cp"
+    out=$(PATH="$bin:$PATH" "$CS_BIN" -rm ukr5@t --force </dev/null 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the removal fails" || return 1
+    assert_eq "Error: cs could not keep the unattended run's files, so nothing was removed: could not copy $wt/.cs/local/unattended/notes/report.md: Input/output error. Fix that, then run cs -rm ukr5@t again." \
+        "$out" "names the tool's reason" || return 1
+    assert_dir "$wt" "the worktree stays" || return 1
+}
+
+# A retry whose copy fails leaves the copy the earlier attempt kept: the new
+# copy replaces it only once it is whole.
+test_remove_feature_failed_retry_copy_keeps_the_earlier_copy() {
+    local wt out rc=0 bin="$TEST_TMPDIR/stand-in-cp" dir="$CS_SESSIONS_ROOT/ukr6/.cs/local/unattended"
+    wt=$(_unattended_feature ukr6)
+    mkdir -p "$dir/t/notes"
+    printf '# Report v1\n' > "$dir/t/notes/report.md"
+    printf 't\n' > "$CS_SESSIONS_ROOT/.unattended/ukr6@t/kept"
+    mkdir -p "$bin"
+    cat > "$bin/cp" << STUB
+#!/usr/bin/env bash
+src="" dst=""
+for a in "\$@"; do src="\$dst"; dst="\$a"; done
+case "\$src" in
+    */notes/report.md) printf 'cp: %s: Input/output error\n' "\$src" >&2; exit 1 ;;
+esac
+exec "$(command -v cp)" "\$@"
+STUB
+    chmod +x "$bin/cp"
+    out=$(PATH="$bin:$PATH" "$CS_BIN" -rm ukr6@t --force </dev/null 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the removal fails" || return 1
+    assert_eq "Error: cs could not keep the unattended run's files, so nothing was removed: could not copy $wt/.cs/local/unattended/notes/report.md: Input/output error. Fix that, then run cs -rm ukr6@t again." \
+        "$out" "names the copy that failed" || return 1
+    assert_eq "# Report v1" "$(cat "$dir/t/notes/report.md")" "the earlier copy stays" || return 1
+    assert_eq "" "$(find "$dir/t" -type f ! -path "$dir/t/notes/report.md" ! -path "$dir/t/notes/deliver/1.md")" \
+        "no temporary file is left, whichever file the keep reached first" || return 1
+}
+
+# A notes file the run locked (chflags uchg) is kept, and the feature is
+# removed: the base's copy carries no file flag, so the copy can be renamed
+# into place and deleted later, and cs unlocks the run's own file, and gives
+# the owner write access to a notes folder the run made read-only, before git
+# worktree remove; no partial copy or second folder is left.
+test_remove_feature_keeps_a_locked_notes_file() {
+    local wt out rc=0 dir="$CS_SESSIONS_ROOT/ukr8/.cs/local/unattended" stray locked
+    require_tool chflags || return $?
+    wt=$(_unattended_feature ukr8)
+    chflags uchg "$wt/.cs/local/unattended/notes/report.md"
+    chmod 555 "$wt/.cs/local/unattended/notes/deliver"
+    out=$("$CS_BIN" -rm ukr8@t --force </dev/null 2>&1) || rc=$?
+    locked=$(find "$dir" -flags +uchg 2>/dev/null)
+    stray=$(find "$dir" -type f 2>/dev/null | grep -v -E '/t/(notes/report\.md|notes/deliver/1\.md|facts\.md|brief\.md)$' || true)
+    chflags -R nouchg "$wt" "$dir" 2>/dev/null || true
+    chmod -R u+w "$wt" 2>/dev/null || true
+    assert_eq "0" "$rc" "the removal succeeds: $out" || return 1
+    assert_eq "# Report" "$(cat "$dir/t/notes/report.md" 2>/dev/null)" "the locked file is kept: $out" || return 1
+    assert_eq "" "$locked" "no copy in the base carries the flag" || return 1
+    assert_eq "" "$stray" "no partial copy and no second folder is left" || return 1
+    assert_not_exists "$wt" "the feature is removed" || return 1
+}
+
+# A chflags that fails while the copy still carries a lock stops the keep with
+# chflags' reason, and nothing is removed: only a volume without file flags,
+# where no flag stays set, lets a failing chflags pass.
+test_remove_feature_keep_stops_when_chflags_leaves_a_lock() {
+    local wt out rc=0 dir="$CS_SESSIONS_ROOT/ukr12/.cs/local/unattended" bin="$TEST_TMPDIR/flagless-bin" real
+    require_tool chflags || return $?
+    real=$(command -v chflags)
+    wt=$(_unattended_feature ukr12)
+    "$real" uchg "$wt/.cs/local/unattended/notes/report.md"
+    mkdir -p "$bin"
+    printf '%s\n' '#!/bin/sh' 'echo "chflags: $2: Operation not supported" >&2' 'exit 1' > "$bin/chflags"
+    chmod +x "$bin/chflags"
+    out=$(PATH="$bin:$PATH" "$CS_BIN" -rm ukr12@t --force </dev/null 2>&1) || rc=$?
+    "$real" -R nouchg "$wt" "$dir" 2>/dev/null || true
+    assert_eq "1" "$rc" "the keep fails: $out" || return 1
+    assert_eq "could not copy $wt/.cs/local/unattended/notes/report.md: Operation not supported" \
+        "$(printf '%s\n' "$out" | grep -o 'could not copy [^;]*' | head -n 1)" "names chflags' reason: $out" || return 1
+    assert_exists "$wt" "nothing is removed" || return 1
+}
+
+# A notes file with an ACL that denies its deletion (chmod +a, macOS) is
+# kept, and the feature is removed: the base's copy carries no ACL, so the
+# copy can be renamed into place, and cs clears the run's own file's ACL
+# before git worktree remove; no partial copy or second folder is left.
+test_remove_feature_keeps_a_notes_file_denied_deletion() {
+    local wt out rc=0 dir="$CS_SESSIONS_ROOT/ukr10/.cs/local/unattended" stray acl
+    wt=$(_unattended_feature ukr10)
+    chmod +a "everyone deny delete" "$wt/.cs/local/unattended/notes/report.md" 2>/dev/null \
+        || { echo "    SKIP: chmod here sets no ACL"; return 77; }
+    out=$("$CS_BIN" -rm ukr10@t --force </dev/null 2>&1) || rc=$?
+    acl=$(/usr/bin/find "$dir" -acl 2>&1)
+    stray=$(find "$dir" -type f 2>/dev/null | grep -v -E '/t/(notes/report\.md|notes/deliver/1\.md|facts\.md|brief\.md)$' || true)
+    /usr/bin/find "$wt" "$dir" -acl -exec /bin/chmod -h -N {} + 2>/dev/null || true
+    assert_eq "0" "$rc" "the removal succeeds: $out" || return 1
+    assert_eq "# Report" "$(cat "$dir/t/notes/report.md" 2>/dev/null)" "the file is kept: $out" || return 1
+    assert_eq "" "$acl" "no copy in the base carries an ACL" || return 1
+    assert_eq "" "$stray" "no partial copy and no second folder is left" || return 1
+    assert_not_exists "$wt" "the feature is removed" || return 1
+}
+
+# On a volume without file flags chflags fails, saying so, with no flag set:
+# the keep goes on, as only a flag that stays set stops a copy.
+test_remove_feature_keeps_notes_where_chflags_is_not_supported() {
+    local wt out rc=0 dir="$CS_SESSIONS_ROOT/ukr11/.cs/local/unattended" bin="$TEST_TMPDIR/flagless-bin"
+    wt=$(_unattended_feature ukr11)
+    mkdir -p "$bin"
+    printf '%s\n' '#!/bin/sh' 'echo "chflags: $2: Operation not supported" >&2' 'exit 1' > "$bin/chflags"
+    chmod +x "$bin/chflags"
+    out=$(PATH="$bin:$PATH" "$CS_BIN" -rm ukr11@t --force </dev/null 2>&1) || rc=$?
+    assert_eq "0" "$rc" "the removal succeeds: $out" || return 1
+    assert_eq "# Report|Option A|facts|brief" \
+        "$(cat "$dir/t/notes/report.md")|$(cat "$dir/t/notes/deliver/1.md")|$(cat "$dir/t/facts.md")|$(cat "$dir/t/brief.md")" \
+        "keeps each file as the run left it" || return 1
+    assert_not_exists "$wt" "the feature is removed" || return 1
+}
+
+# A notes file whose name is near the 255-byte limit is kept: the copy is
+# made under a short name of its own beside it.
+test_remove_feature_keeps_a_notes_file_with_a_long_name() {
+    local wt out rc=0 dir="$CS_SESSIONS_ROOT/ukr9/.cs/local/unattended" name
+    wt=$(_unattended_feature ukr9)
+    name="$(printf 'n%.0s' $(seq 1 248)).md"
+    printf 'long\n' > "$wt/.cs/local/unattended/notes/$name"
+    out=$("$CS_BIN" -rm ukr9@t --force </dev/null 2>&1) || rc=$?
+    assert_eq "0" "$rc" "the removal succeeds: $out" || return 1
+    assert_eq "long" "$(cat "$dir/t/notes/$name")" "the file is kept" || return 1
+}
+
+# The run folder's kept file is written to a file of its own and renamed into
+# place, so a link at that name, to /dev/null included, is replaced and never
+# written through, even one planted after cs removed what was there.
+test_remove_feature_replaces_a_kept_record_that_is_a_link() {
+    local out rc=0 bin="$TEST_TMPDIR/stand-ins" run="$CS_SESSIONS_ROOT/.unattended/ukr7@t" real_git real_rm
+    _unattended_feature ukr7 >/dev/null
+    ln -s /dev/null "$run/kept"
+    real_git=$(command -v git) real_rm=$(command -v rm)
+    mkdir -p "$bin"
+    cat > "$bin/git" << STUB
+#!/usr/bin/env bash
+case " \$* " in
+    *" worktree remove "*) echo "stand-in: worktree remove refused" >&2; exit 1 ;;
+esac
+exec "$real_git" "\$@"
+STUB
+    cat > "$bin/rm" << STUB
+#!/usr/bin/env bash
+"$real_rm" "\$@"; rc=\$?
+for a in "\$@"; do
+    case "\$a" in */.unattended/*/kept) ln -s /dev/null "\$a" ;; esac
+done
+exit \$rc
+STUB
+    chmod +x "$bin/git" "$bin/rm"
+    out=$(PATH="$bin:$PATH" "$CS_BIN" -rm ukr7@t --force </dev/null 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the stand-in git refuses the removal: $out" || return 1
+    [ ! -L "$run/kept" ] || { echo "  FAIL: run/kept is still a link: $(ls -l "$run/kept")"; return 1; }
+    assert_eq "t" "$(cat "$run/kept")" "run/kept names the kept folder" || return 1
+}
+
 test_remove_base_session_drops_its_age_state() {
     create_test_session agebase >/dev/null
     local age_dir="$HOME/.cs-secrets/sessions/agebase"
@@ -1304,6 +1706,27 @@ run_test test_remove_base_named_in_another_normalization_refused_while_its_featu
 run_test test_remove_base_not_held_by_another_base_live_feature
 run_test test_remove_from_inside_a_session_checks_every_name_first
 run_test test_remove_empty_name_rejected_before_any_deletion
+run_test test_remove_feature_keeps_its_unattended_runs_files
+run_test test_remove_feature_keeps_a_second_run_of_a_task_apart
+run_test test_remove_feature_stops_when_it_cannot_keep_the_runs_files
+run_test test_remove_feature_cancelled_keeps_nothing
+run_test test_remove_feature_git_refuses_drops_the_copy
+run_test test_remove_feature_keeps_the_copy_when_no_checkout_is_left
+run_test test_remove_feature_keeping_nothing_leaves_no_folder_it_made
+run_test test_remove_feature_without_a_run_keeps_nothing
+run_test test_remove_orphaned_feature_with_a_run_is_removed
+run_test test_remove_feature_retry_keeps_the_runs_files_as_they_are_now
+run_test test_remove_feature_failed_retry_leaves_the_folder_an_earlier_attempt_kept
+run_test test_remove_feature_refuses_a_kept_notes_that_is_a_link
+run_test test_remove_feature_records_its_kept_folder_through_no_link
+run_test test_remove_feature_names_a_copy_failure_by_the_tools_reason
+run_test test_remove_feature_failed_retry_copy_keeps_the_earlier_copy
+run_test test_remove_feature_replaces_a_kept_record_that_is_a_link
+run_test test_remove_feature_keeps_a_locked_notes_file
+run_test test_remove_feature_keeps_a_notes_file_with_a_long_name
+run_test test_remove_feature_keeps_a_notes_file_denied_deletion
+run_test test_remove_feature_keeps_notes_where_chflags_is_not_supported
+run_test test_remove_feature_keep_stops_when_chflags_leaves_a_lock
 run_test test_remove_base_session_drops_its_age_state
 run_test test_remove_base_session_without_age_state_prints_no_age_line
 run_test test_remove_worktree_session_keeps_the_base_age_state
