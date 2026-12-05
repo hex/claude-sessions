@@ -521,8 +521,15 @@ _unattended_new_namespace_denies() {
 # write could otherwise move main. Denied: the base checkout's HEAD, index
 # and reflog, its merge, cherry-pick, revert, fetch and rebase state
 # (MERGE_HEAD, which the base's next commit would take as a parent, and the
-# rest of its pseudo-refs, sequencer/, rebase-merge/ and rebase-apply/),
-# packed-refs, every ref namespace but refs/heads (tags, notes, replace,
+# rest of its pseudo-refs, sequencer/, rebase-merge/ and rebase-apply/), on
+# macOS every top-level name holding an underscore, as one glob (ORIG_HEAD,
+# MERGE_MSG, BISECT_LOG, NOTES_MERGE_REF, any <name>_HEAD; Seatbelt matches
+# a pattern without regard to case, measured with sandbox-exec, so a rule
+# for names in capitals would match config, objects and refs too), the
+# config and the hooks, which git outside the sandbox runs code from and
+# Claude Code write-protects too (2.1.337 bundle), info/, whose grafts
+# rewrite history as refs/replace does, shallow, the object store's
+# alternates, packed-refs, every ref namespace but refs/heads (tags, notes, replace,
 # remotes, git stash's ref, the base checkout's own refs/worktree,
 # refs/bisect and refs/rewritten, and any other a ref of the base names),
 # and each branch but <own ref>, at the first part of its name where it parts
@@ -543,9 +550,10 @@ _unattended_new_namespace_denies() {
 # Linux sandbox blocks a missing path by mounting a placeholder there
 # (2.1.337 bundle), which could leave an empty lock or ref file in the base
 # that git would then trip on, so on Linux a branch that only packed-refs
-# holds, a namespace no ref has made yet, and the base checkout's pseudo-refs
-# and sequencer and rebase folders while git has not made them stay
-# writable; Claude Code skips a glob there. Fails, printing nothing, when
+# holds, a namespace no ref has made yet, and the base checkout's pseudo-refs,
+# its other top-level names holding an underscore and its sequencer and
+# rebase folders while git has not made them stay writable; Claude Code
+# skips a glob there, so each such name that exists is listed by name. Fails, printing nothing, when
 # git cannot name the common folder or list the refs; with status 3 when the
 # common folder's path holds [, ], * or ?, as Claude Code reads a denyWrite
 # entry holding one as a pattern (and skips it on Linux), and its settings
@@ -568,8 +576,17 @@ _unattended_ref_denies() {  # dir, own ref
     refs=$(git -C "$1" for-each-ref --format='%(refname)' 2>/dev/null) || return 1
     [ "$(uname -s)" != Darwin ] || everywhere=1
     list=$(_unattended_ref_deny_paths "$refs" "$2") || return 1
-    [ -z "$everywhere" ] || list="$list
-$(_unattended_new_namespace_denies)"
+    if [ -n "$everywhere" ]; then
+        list="$list
+$(_unattended_new_namespace_denies)
+*_*"
+    else
+        for path in "$common"/*_*; do
+            [ -e "$path" ] || [ -L "$path" ] || continue
+            list="$list
+${path##*/}"
+        done
+    fi
     printf '%s\n' "$list" | LC_ALL=C sort -u | while IFS= read -r path; do
         [ -z "$everywhere" ] && [ ! -e "$common/$path" ] && [ ! -L "$common/$path" ] && continue
         printf '%s/%s\n' "$common" "$path"
@@ -581,7 +598,8 @@ $(_unattended_new_namespace_denies)"
 # ref>; unsorted, a path given as often as a ref leads to it.
 _unattended_ref_deny_paths() {  # refs, own ref
     local ref rest own_rest part own_part prefix
-    printf '%s\n' HEAD HEAD.lock index index.lock logs/HEAD packed-refs \
+    printf '%s\n' HEAD HEAD.lock index index.lock logs/HEAD packed-refs shallow shallow.lock \
+        config config.lock hooks info objects/info/alternates objects/info/http-alternates \
         AUTO_MERGE AUTO_MERGE.lock CHERRY_PICK_HEAD CHERRY_PICK_HEAD.lock FETCH_HEAD FETCH_HEAD.lock \
         MERGE_HEAD MERGE_HEAD.lock ORIG_HEAD ORIG_HEAD.lock REVERT_HEAD REVERT_HEAD.lock \
         rebase-apply rebase-merge sequencer \
