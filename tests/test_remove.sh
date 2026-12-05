@@ -808,6 +808,131 @@ Add --delete-files to remove them with --force" "$out" "the listing leaves out t
 # The pins and recipient digests `cs -secrets age add` keeps for a session
 # live under ~/.cs-secrets/sessions/<name>/, outside the session directory.
 # Removing a base session drops them and says so on one line naming the path.
+# A feature <base>@t of base <base> that ran an unattended run: notes/ in
+# the worktree's .cs/local, facts.md, brief.md and state in its run folder.
+# Echoes the worktree path.
+_unattended_feature() {  # base
+    local base="$CS_SESSIONS_ROOT/$1" wt="$CS_SESSIONS_ROOT/$1@t" run="$CS_SESSIONS_ROOT/.unattended/$1@t"
+    create_test_session "$1" >/dev/null
+    printf '.cs/local/\n' > "$base/.gitignore"
+    git -C "$base" init -q
+    git -C "$base" add CLAUDE.md .gitignore
+    git -C "$base" -c user.email=t@example.com -c user.name=t commit -qm seed
+    git -C "$base" worktree add -q "$wt" -b "cs/$1-t"
+    mkdir -p "$wt/.cs/local/unattended/notes/deliver" "$run"
+    printf '# Report\n' > "$wt/.cs/local/unattended/notes/report.md"
+    printf 'Option A\n' > "$wt/.cs/local/unattended/notes/deliver/1.md"
+    printf 'facts\n' > "$run/facts.md"
+    printf 'brief\n' > "$run/brief.md"
+    printf 'done\n' > "$run/state"
+    echo "$wt"
+}
+
+# cs -rm of a feature that ran an unattended run keeps its notes/, facts.md
+# and brief.md in the base before it removes anything, as /finish does, and
+# says where they went.
+test_remove_feature_keeps_its_unattended_runs_files() {
+    local wt out rc=0 kept="$CS_SESSIONS_ROOT/uk1/.cs/local/unattended/t"
+    wt=$(_unattended_feature uk1)
+    out=$("$CS_BIN" -rm uk1@t --force </dev/null 2>&1) || rc=$?
+    assert_eq "0" "$rc" "the removal succeeds" || return 1
+    assert_eq "The unattended run's notes/, facts.md and brief.md are kept at $kept
+Removed worktree session: uk1@t" "$out" "names the kept folder" || return 1
+    assert_not_exists "$wt" "the worktree is removed" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/.unattended/uk1@t" "the run folder is removed" || return 1
+    assert_eq "$kept/brief.md
+$kept/facts.md
+$kept/notes
+$kept/notes/deliver
+$kept/notes/deliver/1.md
+$kept/notes/report.md" "$(find "$kept" -mindepth 1 | LC_ALL=C sort)" "keeps every file of the run" || return 1
+    assert_eq "# Report|Option A|facts|brief" \
+        "$(cat "$kept/notes/report.md")|$(cat "$kept/notes/deliver/1.md")|$(cat "$kept/facts.md")|$(cat "$kept/brief.md")" \
+        "keeps each file's content" || return 1
+}
+
+# An earlier run of the same task already kept at unattended/t/ stays as it
+# is; this run's files go to t@2/.
+test_remove_feature_keeps_a_second_run_of_a_task_apart() {
+    local out rc=0 dir="$CS_SESSIONS_ROOT/uk2/.cs/local/unattended"
+    _unattended_feature uk2 >/dev/null
+    mkdir -p "$dir/t"
+    printf 'earlier\n' > "$dir/t/facts.md"
+    out=$("$CS_BIN" -rm uk2@t --force </dev/null 2>&1) || rc=$?
+    assert_eq "0" "$rc" "the removal succeeds" || return 1
+    assert_eq "The unattended run's notes/, facts.md and brief.md are kept at $dir/t@2
+Removed worktree session: uk2@t" "$out" "names the second folder" || return 1
+    assert_eq "earlier" "$(cat "$dir/t/facts.md")" "the earlier copy is untouched" || return 1
+    assert_eq "facts" "$(cat "$dir/t@2/facts.md")" "this run's facts go to t@2" || return 1
+}
+
+# A keep that fails stops cs -rm before anything is removed: the worktree,
+# its registration, its branch, the notes and the run folder all stay.
+test_remove_feature_stops_when_it_cannot_keep_the_runs_files() {
+    local wt out rc=0 dir="$CS_SESSIONS_ROOT/uk3/.cs/local/unattended"
+    wt=$(_unattended_feature uk3)
+    printf 'not a folder\n' > "$dir"
+    out=$("$CS_BIN" -rm uk3@t --force </dev/null 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the removal fails" || return 1
+    assert_eq "Error: cs could not keep the unattended run's files, so nothing was removed: cs_mkdir_inside: $dir is not a directory. Fix that, then run cs -rm uk3@t again." \
+        "$out" "says why and that nothing was removed" || return 1
+    assert_eq "# Report" "$(cat "$wt/.cs/local/unattended/notes/report.md")" "the notes stay" || return 1
+    assert_eq "facts" "$(cat "$CS_SESSIONS_ROOT/.unattended/uk3@t/facts.md")" "the run folder stays" || return 1
+    git -C "$CS_SESSIONS_ROOT/uk3" worktree list --porcelain | grep -qx "worktree $wt" \
+        || { echo "  the worktree is no longer registered"; return 1; }
+    git -C "$CS_SESSIONS_ROOT/uk3" rev-parse -q --verify refs/heads/cs/uk3-t >/dev/null \
+        || { echo "  the branch is gone"; return 1; }
+}
+
+# A removal the user cancels keeps nothing, so leaves no folder in the base.
+test_remove_feature_cancelled_keeps_nothing() {
+    local wt out
+    wt=$(_unattended_feature uk4)
+    out=$(printf 'n\n' | CS_ASSUME_TTY=1 "$CS_BIN" -rm uk4@t 2>/dev/null) || return 1
+    assert_eq "Cancelled" "$out" "the removal is cancelled" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/uk4/.cs/local/unattended" "no folder is made in the base" || return 1
+    assert_dir "$wt" "the worktree stays" || return 1
+}
+
+# When git refuses to remove the worktree, nothing was deleted, so the copy
+# is spare: cs -rm drops it, and the folder it made for it.
+test_remove_feature_git_refuses_drops_the_copy() {
+    local wt out rc=0
+    wt=$(_unattended_feature uk5)
+    git -C "$CS_SESSIONS_ROOT/uk5" worktree lock "$wt"
+    out=$("$CS_BIN" -rm uk5@t --force </dev/null 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the removal fails" || return 1
+    assert_eq "fatal: cannot remove a locked working tree;
+use 'remove -f -f' to override or unlock first
+Error: git worktree remove failed for $wt" "$out" "names git's refusal and no copy" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/uk5/.cs/local/unattended" "the spare copy and its folder are dropped" || return 1
+    assert_eq "# Report" "$(cat "$wt/.cs/local/unattended/notes/report.md")" "the notes stay" || return 1
+}
+
+# A feature that ran no unattended run leaves nothing in the base.
+test_remove_feature_without_a_run_keeps_nothing() {
+    local wt out rc=0
+    wt=$(_unattended_feature uk6)
+    rm -rf "$wt/.cs/local/unattended" "$CS_SESSIONS_ROOT/.unattended/uk6@t"
+    out=$("$CS_BIN" -rm uk6@t --force </dev/null 2>&1) || rc=$?
+    assert_eq "0" "$rc" "the removal succeeds" || return 1
+    assert_eq "Removed worktree session: uk6@t" "$out" "says only that it removed it" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/uk6/.cs/local/unattended" "no folder is made in the base" || return 1
+}
+
+# A feature whose base is gone has nowhere to keep the run's files, so cs -rm
+# removes it as a plain folder, as before, rather than refuse it for ever.
+test_remove_orphaned_feature_with_a_run_is_removed() {
+    local wt out rc=0
+    wt=$(_unattended_feature uk7)
+    rm -rf "$CS_SESSIONS_ROOT/uk7"
+    out=$("$CS_BIN" -rm uk7@t --force --delete-files </dev/null 2>&1) || rc=$?
+    assert_eq "0" "$rc" "the removal succeeds" || return 1
+    assert_eq "Removed session: uk7@t" "$out" "removes it as a plain folder" || return 1
+    assert_not_exists "$wt" "the feature is removed" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/.unattended/uk7@t" "the run folder is removed" || return 1
+}
+
 test_remove_base_session_drops_its_age_state() {
     create_test_session agebase >/dev/null
     local age_dir="$HOME/.cs-secrets/sessions/agebase"
@@ -1304,6 +1429,13 @@ run_test test_remove_base_named_in_another_normalization_refused_while_its_featu
 run_test test_remove_base_not_held_by_another_base_live_feature
 run_test test_remove_from_inside_a_session_checks_every_name_first
 run_test test_remove_empty_name_rejected_before_any_deletion
+run_test test_remove_feature_keeps_its_unattended_runs_files
+run_test test_remove_feature_keeps_a_second_run_of_a_task_apart
+run_test test_remove_feature_stops_when_it_cannot_keep_the_runs_files
+run_test test_remove_feature_cancelled_keeps_nothing
+run_test test_remove_feature_git_refuses_drops_the_copy
+run_test test_remove_feature_without_a_run_keeps_nothing
+run_test test_remove_orphaned_feature_with_a_run_is_removed
 run_test test_remove_base_session_drops_its_age_state
 run_test test_remove_base_session_without_age_state_prints_no_age_line
 run_test test_remove_worktree_session_keeps_the_base_age_state
