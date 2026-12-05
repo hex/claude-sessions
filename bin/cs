@@ -6258,7 +6258,9 @@ _finish_progress_exit() {  # exit status
 # Move the worktree's ignored files that are not regenerable to the system
 # trash, so retiring it deletes nothing git keeps no copy of; files under a
 # regenerable directory (CS_REGENERABLE_DIRS) go with the worktree, and so
-# does a file the base holds byte for byte (_mark_base_held). Leaves
+# does a file the base holds byte for byte (_mark_base_held), and a file
+# under an import root the feature has not changed since the clone
+# (_worktree_import_unchanged), which is never compared. Leaves
 # what it moved in _RETIRE_TRASHED_COUNT and _RETIRE_TRASHED_LINES (one line
 # per entry, by absolute path) for _retire_trashed_note. Refuses, having
 # removed nothing, when no trash command is installed or its first call
@@ -6272,10 +6274,21 @@ _retire_trash_ignored_work() {  # wt_dir task base_dir
     trash_paths=$(printf '%s\n' "$ignored" | _regenerable_filter other)
     [ -n "$trash_paths" ] || return 0
     regenerable=$(printf '%s\n' "$ignored" | _regenerable_filter regenerable)
-    marked=$(printf '%s\n' "$trash_paths" | _mark_base_held "$wt_dir" "$base_dir")
-    held=$(printf '%s\n' "$marked" | env LC_ALL=C sed -n 's/^held //p')
-    trash_paths=$(printf '%s\n' "$marked" | env LC_ALL=C sed -n 's/^other //p')
+    local unchanged="" split
+    if [ -f "$wt_dir/$CS_IMPORT_ROOTS_RECORD" ]; then
+        split=$(printf '%s\n' "$trash_paths" | _worktree_import_unchanged "$wt_dir") \
+            || error "Could not list the files changed since the feature's creation in the directories $wt_dir/$CS_IMPORT_ROOTS_RECORD names; nothing was removed"
+        unchanged=$(printf '%s\n' "$split" | env LC_ALL=C sed -n 's/^unchanged //p')
+        trash_paths=$(printf '%s\n' "$split" | env LC_ALL=C sed -n 's/^other //p')
+    fi
+    held=""
+    if [ -n "$trash_paths" ]; then
+        marked=$(printf '%s\n' "$trash_paths" | _mark_base_held "$wt_dir" "$base_dir")
+        held=$(printf '%s\n' "$marked" | env LC_ALL=C sed -n 's/^held //p')
+        trash_paths=$(printf '%s\n' "$marked" | env LC_ALL=C sed -n 's/^other //p')
+    fi
     [ -n "$trash_paths" ] || return 0
+    [ -z "$unchanged" ] || held="${held:+$held$nl}$unchanged"
     [ -z "$held" ] || regenerable="${regenerable:+$regenerable$nl}$held"
     input=$(_untracked_listing_input "$wt_dir" "$trash_paths" "$regenerable") \
         && entries=$(printf '%s\n' "$input" | _untracked_entries) \
