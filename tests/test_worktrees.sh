@@ -366,6 +366,44 @@ test_ignored_mode_worktree_retires_without_a_manual_exclude() {
     assert_not_exists "$wt" "the worktree is retired" || return 1
 }
 
+# An unattended run's notes (report.md, decisions.md and the deliver/ pages
+# the run wrote in its worktree) and its facts.md (in the run folder) are
+# kept when /finish retires the worktree, whether git tracks .cs or not:
+# each file is found once, byte for byte, under the sessions root after the
+# retire.
+test_retire_keeps_an_unattended_runs_notes() {
+    local base_dir wt sha output case name f copies
+    for case in tracked ignored; do
+        if [ "$case" = tracked ]; then
+            base_dir=$(create_test_session_with_git "keep-$case")
+        else
+            base_dir="$CS_SESSIONS_ROOT/keep-$case"
+            mkdir -p "$base_dir/.cs"/{memory,local}
+            echo "# Project readme" > "$base_dir/README.md"
+            (cd "$base_dir" && git init -q && git config core.autocrlf false \
+                && git add README.md && git commit -q -m init)
+        fi
+        cs_launch "keep-$case@task1"
+        wt="$CS_SESSIONS_ROOT/keep-$case@task1"
+        assert_file_contains "$wt/.cs/local/state" "^cs_mode: $case\$" "fixture: the feature is $case" || return 1
+        echo "feature" > "$wt/feature.txt"
+        (cd "$wt" && git add feature.txt && git commit -q -m "task work")
+        mkdir -p "$wt/.cs/local/unattended/notes/deliver" "$CS_SESSIONS_ROOT/.unattended/keep-$case@task1"
+        printf 'report of the %s run\n' "$case" > "$wt/.cs/local/unattended/notes/report.md"
+        printf '## D1 [goal] decision of the %s run\n' "$case" > "$wt/.cs/local/unattended/notes/decisions.md"
+        printf 'options of the %s run\n' "$case" > "$wt/.cs/local/unattended/notes/deliver/4.md"
+        printf 'facts of the %s run\n' "$case" > "$CS_SESSIONS_ROOT/.unattended/keep-$case@task1/facts.md"
+        printf 'done\n' > "$CS_SESSIONS_ROOT/.unattended/keep-$case@task1/state"
+        sha=$(land_feature "keep-$case" task1) || { echo "  FAIL: integrate fixture"; return 1; }
+        output=$("$CS_BIN" "keep-$case" -retire-feature "task1" "$sha" 2>&1 || true)
+        assert_not_exists "$wt" "fixture: the $case worktree is retired" || return 1
+        for name in "report of the" "## D1 [goal] decision of the" "options of the" "facts of the"; do
+            copies=$(grep -rlxF -- "$name $case run" "$CS_SESSIONS_ROOT" 2>/dev/null | wc -l | tr -d ' ')
+            assert_eq "1" "$copies" "the retire of the $case worktree keeps '$name $case run'" || return 1
+        done
+    done
+}
+
 test_retire_tolerates_a_worktree_predating_the_cs_exclude() {
     # A worktree created before cs excluded its own bookkeeping still has .cs/
     # untracked, and upgrading cs must unblock it without the user editing
@@ -2425,6 +2463,7 @@ run_test test_feature_of_a_base_with_no_recorded_mode_infers_it
 run_test test_feature_refuses_a_recorded_mode_it_does_not_know
 run_test test_feature_of_a_base_with_no_commit_is_refused
 run_test test_integrate_and_retire_refuse_a_base_with_no_commit
+run_test test_retire_keeps_an_unattended_runs_notes
 run_test test_retire_tolerates_a_worktree_predating_the_cs_exclude
 run_test test_retire_still_refuses_real_untracked_work
 run_test test_retire_moves_ignored_work_to_the_system_trash
