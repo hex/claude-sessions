@@ -8445,13 +8445,19 @@ _worktree_import_record_check() {  # record wt_dir
         return 1
     fi
     while IFS= read -r -d '' root; do
-        case "/$root/" in
-            //|/[/]*|*/./*|*/../*) ;;
-            *) _path_goes_through_a_link "$2" "$root" || continue ;;
-        esac
+        _worktree_import_root_inside "$2" "$root" && continue
         printf 'The record cs keeps of the directories it copied into the feature, %s, names %s, which is no directory inside the feature' "$1" "$(_printable_name "$root")"
         return 1
     done < "$1/roots"
+}
+
+# Whether <root> names a directory path inside <wt_dir>: not empty or
+# absolute, holding no "." or ".." name, and on no link.
+_worktree_import_root_inside() {  # wt_dir root
+    case "/$2/" in
+        //|/[/]*|*/./*|*/../*) return 1 ;;
+    esac
+    ! _path_goes_through_a_link "$1" "$2"
 }
 
 # Whether the cp on PATH is GNU's (or one that answers as it does), which
@@ -8843,10 +8849,12 @@ _worktree_clone_roots() {  # base_dir wt_dir roots capability
 # worktree remove cannot delete what such a directory holds, and fails
 # having deleted part of the worktree. Only directories change, so the
 # status of no file under a root does (_worktree_import_changed). Fails when
-# find or chmod does.
+# a root is no directory path inside <wt_dir> (_worktree_import_root_inside),
+# leaving the roots after it as they were, or when find or chmod does.
 _worktree_import_writable() {  # wt_dir roots
     local root
     while IFS= read -r -d '' root; do
+        _worktree_import_root_inside "$1" "$root" || return 1
         [ -d "$1/$root" ] && [ ! -L "$1/$root" ] || continue
         find "$1/$root" -type d ! -perm -200 -exec chmod u+w {} + || return 1
     done < "$2"
@@ -19196,9 +19204,8 @@ _volume_mounted_under() {  # dir
 # feature has not changed since the copy (_worktree_import_unchanged, from
 # the base's record of the feature), which is never compared; one under a
 # regenerable directory is listed without that comparison, as the retire
-# does not trash it either. Fails when git cannot list them; prints why,
-# and fails with 2, when the base's record names a root outside the
-# worktree (_worktree_import_record_check).
+# does not trash it either. Fails when git cannot list them. The caller
+# checks the base's record first (_worktree_import_record_check).
 _worktree_untracked_paths() {  # worktree_dir [base_dir]
     local listing more regenerable record name="${1##*/}"
     listing=$(_worktree_others "$1") || return 1
@@ -19208,7 +19215,6 @@ _worktree_untracked_paths() {  # worktree_dir [base_dir]
         more=$(printf '%s\n' "$more" | _regenerable_filter other) || return 1
         record=$(_worktree_import_record "$2" "${name#*@}")
         if [ -n "$more" ] && [ -d "$record" ]; then
-            _worktree_import_record_check "$record" "$1" || return 2
             more=$(printf '%s\n' "$more" | _worktree_import_unchanged "$1" "$record" | env LC_ALL=C sed -n 's/^other //p') || return 1
         fi
         [ -z "$more" ] || more=$(printf '%s\n' "$more" | _mark_base_held "$1" "$2" | env LC_ALL=C sed -n 's/^other //p') || return 1
@@ -19291,12 +19297,12 @@ _remove_one_session() {
                 local wt_branch
                 wt_branch=$(_read_local_state "$session_dir/.cs/local/state" task_branch)
                 local untracked untracked_listing="" nl=$'\n'
-                local listed=0 import_record
+                local import_record bad_record
                 import_record=$(_worktree_import_record "$wt_base_dir" "${session_name#*@}")
-                untracked=$(_worktree_untracked_paths "$session_dir" "$wt_base_dir") || listed=$?
-                [ "$listed" != 2 ] \
-                    || error "$untracked, so nothing was removed. Delete $import_record to have cs -rm compare every ignored file of the feature with the base, then run it again."
-                [ "$listed" = 0 ] \
+                if [ -d "$import_record" ] && ! bad_record=$(_worktree_import_record_check "$import_record" "$session_dir"); then
+                    error "$bad_record, so nothing was removed. Delete $import_record to have cs -rm compare every ignored file of the feature with the base, then run it again."
+                fi
+                untracked=$(_worktree_untracked_paths "$session_dir" "$wt_base_dir") \
                     || error "git could not list the files in $session_dir; refusing to remove what it cannot list"
                 if [ -n "$untracked" ]; then
                     untracked_listing=$(_untracked_listing "$session_dir" "$untracked") \

@@ -88,13 +88,19 @@ _worktree_import_record_check() {  # record wt_dir
         return 1
     fi
     while IFS= read -r -d '' root; do
-        case "/$root/" in
-            //|/[/]*|*/./*|*/../*) ;;
-            *) _path_goes_through_a_link "$2" "$root" || continue ;;
-        esac
+        _worktree_import_root_inside "$2" "$root" && continue
         printf 'The record cs keeps of the directories it copied into the feature, %s, names %s, which is no directory inside the feature' "$1" "$(_printable_name "$root")"
         return 1
     done < "$1/roots"
+}
+
+# Whether <root> names a directory path inside <wt_dir>: not empty or
+# absolute, holding no "." or ".." name, and on no link.
+_worktree_import_root_inside() {  # wt_dir root
+    case "/$2/" in
+        //|/[/]*|*/./*|*/../*) return 1 ;;
+    esac
+    ! _path_goes_through_a_link "$1" "$2"
 }
 
 # Whether the cp on PATH is GNU's (or one that answers as it does), which
@@ -486,10 +492,12 @@ _worktree_clone_roots() {  # base_dir wt_dir roots capability
 # worktree remove cannot delete what such a directory holds, and fails
 # having deleted part of the worktree. Only directories change, so the
 # status of no file under a root does (_worktree_import_changed). Fails when
-# find or chmod does.
+# a root is no directory path inside <wt_dir> (_worktree_import_root_inside),
+# leaving the roots after it as they were, or when find or chmod does.
 _worktree_import_writable() {  # wt_dir roots
     local root
     while IFS= read -r -d '' root; do
+        _worktree_import_root_inside "$1" "$root" || return 1
         [ -d "$1/$root" ] && [ ! -L "$1/$root" ] || continue
         find "$1/$root" -type d ! -perm -200 -exec chmod u+w {} + || return 1
     done < "$2"

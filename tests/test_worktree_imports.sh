@@ -493,6 +493,13 @@ import/data/b.txt" "$(sed -n "s|^$wt/||p" "$TEST_TMPDIR/cmp.log" | LC_ALL=C sort
 test_import_root_record_the_feature_can_write_decides_nothing() {
     local base_dir="$CS_SESSIONS_ROOT/rec" wt="$CS_SESSIONS_ROOT/rec@task1" victim="$CS_SESSIONS_ROOT/victim"
     local sha bin output status=0 manifest
+    # A record left by an earlier feature of the name is never read as a
+    # new one's, even one with no import root.
+    _import_base "plain" ".env"
+    mkdir -p "$CS_SESSIONS_ROOT/plain/.cs/local/worktree-imports/task1" && printf 'import\0' > "$CS_SESSIONS_ROOT/plain/.cs/local/worktree-imports/task1/roots" || return 1
+    cs_launch "plain@task1"
+    assert_dir "$CS_SESSIONS_ROOT/plain@task1" "fixture: the feature is created" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/plain/.cs/local/worktree-imports/task1" "the create deletes the record of an earlier feature of its name" || return 1
     _import_base "rec" ".env" "import/"
     mkdir -p "$victim" && chmod 555 "$victim"
     cs_launch "rec@task1"
