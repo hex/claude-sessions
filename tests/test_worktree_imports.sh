@@ -1,0 +1,840 @@
+#!/usr/bin/env bash
+# ABOUTME: Tests for the directories a base's .worktreeinclude names whole (import roots)
+# ABOUTME: Covers their clone into a new feature, the refusals, the copy fallback, the rollback and the retire
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/test_lib.sh"
+
+cs_launch() {
+    "$CS_BIN" "$1" < /dev/null > /dev/null 2>&1 || true
+}
+
+# Land the feature tip into the base through the integrate entry with a
+# trivial gate, the way /finish does before it retires; prints the sha.
+land_feature() {  # base task
+    local wt="$CS_SESSIONS_ROOT/$1@$2" sha
+    sha=$(git -C "$wt" rev-parse HEAD) || return 1
+    "$CS_BIN" "$1" -integrate-feature "$2" "$sha" -- true >/dev/null 2>&1 || return 1
+    printf '%s\n' "$sha"
+}
+
+# A base whose .gitignore hides .cs/, an env file and import/, with the given
+# .worktreeinclude committed beside a README. import/ holds a tool of mode
+# 755, a relative link to a file beside it, an empty directory, a hard-link
+# pair and a second data file.
+# In <dir>, the link l0 to chain/c1, and the links chain/c1 to chain/c<n>,
+# each to the next and the last to ../data/a.bin: from l0 the file is <n>
+# links on.
+_link_chain() {  # dir n
+    local i
+    mkdir -p "$1/chain" && ln -s chain/c1 "$1/l0" || return 1
+    for ((i = 1; i < $2; i++)); do
+        ln -s "c$((i + 1))" "$1/chain/c$i" || return 1
+    done
+    ln -s ../data/a.bin "$1/chain/c$2"
+}
+
+_import_base() {  # name, .worktreeinclude lines...
+    local base_dir="$CS_SESSIONS_ROOT/$1"
+    shift
+    mkdir -p "$base_dir/.cs"/{memory,local}
+    echo "# Project readme" > "$base_dir/README.md"
+    printf '.cs/\n.env\nimport/\n' > "$base_dir/.gitignore"
+    printf '%s\n' "$@" > "$base_dir/.worktreeinclude"
+    (cd "$base_dir" && git init -q && git config core.autocrlf false && git add -A && git commit -q -m init)
+    printf 'A=1\n' > "$base_dir/.env"
+    mkdir -p "$base_dir/import/bin" "$base_dir/import/empty" "$base_dir/import/data"
+    printf '#!/bin/sh\necho tool ran\n' > "$base_dir/import/bin/tool"
+    chmod 755 "$base_dir/import/bin/tool"
+    printf 'payload\n' > "$base_dir/import/data/a.bin"
+    ln "$base_dir/import/data/a.bin" "$base_dir/import/data/a-hard.bin"
+    printf 'notes\n' > "$base_dir/import/data/b.txt"
+    chmod 640 "$base_dir/import/data/b.txt"
+    ln -s ../data/a.bin "$base_dir/import/bin/a-link"
+}
+
+# Every entry under <dir>, one a line, sorted: its type, its path, and its
+# mode and checksum for a file, its mode for a directory, its target for a
+# link.
+_tree_listing() {  # dir
+    (cd "$1" && find . -print | LC_ALL=C sort | while IFS= read -r p; do
+        if [ -L "$p" ]; then
+            printf 'link %s -> %s\n' "$p" "$(readlink "$p")"
+        elif [ -d "$p" ]; then
+            printf 'dir %s %s\n' "$p" "$(_file_mode "$p")"
+        else
+            printf 'file %s %s %s\n' "$p" "$(_file_mode "$p")" "$(cksum < "$p" | awk '{print $1}')"
+        fi
+    done)
+}
+
+# The mount point of the volume that holds the sessions root, from df.
+_sessions_mount_point() {
+    df -kP "$CS_SESSIONS_ROOT" | awk 'NR == 2 { for (i = 6; i <= NF; i++) printf "%s%s", $i, (i < NF ? " " : "") }'
+}
+
+# A directory to put first on PATH that makes the volume of the sessions root
+# one that cannot clone, with <free> KiB free of 1000000: a cp that answers
+# no --version (so cs reads it as BSD's), a mount table whose one line names
+# that volume hfs, and a df that reports those numbers. Every other use of
+# cp and df goes to the real ones.
+_copy_volume_bin() {  # free
+    local bin="$TEST_TMPDIR/copy-volume-bin" cp_bin df_bin
+    cp_bin=$(command -v cp) && df_bin=$(command -v df) || return 1
+    mkdir -p "$bin"
+    cat > "$bin/cp" << STUB
+#!/bin/sh
+[ "\$1" != --version ] || exit 1
+exec "$cp_bin" "\$@"
+STUB
+    printf 'stub on %s (hfs, local)\n' "$(_sessions_mount_point)" > "$bin/table"
+    printf '#!/bin/sh\ncat "%s"\n' "$bin/table" > "$bin/mount"
+    cat > "$bin/df" << STUB
+#!/bin/sh
+"$df_bin" "\$@" | awk 'NR == 1 { print; next } { \$2 = 1000000; \$4 = $1; print }'
+STUB
+    chmod +x "$bin/cp" "$bin/mount" "$bin/df"
+    printf '%s\n' "$bin"
+}
+
+# A root arrives whole: the link, the empty directory, both files of the
+# hard-link pair, every mode; the tool runs from the feature, and a write
+# there leaves the base's file as it was. Files outside the roots are still
+# copied one by one, and no file inside a root is. Checked for a base named
+# imp-<label>, created with <bin> first on PATH when one is given.
+_assert_root_arrives_whole() {  # label [bin]
+    local label="$1" bin="${2:-}" output status=0 expected
+    local base_dir="$CS_SESSIONS_ROOT/imp-$1" wt="$CS_SESSIONS_ROOT/imp-$1@task1"
+    expected="dir . 755
+dir ./bin 755
+link ./bin/a-link -> ../data/a.bin
+file ./bin/tool 755 $(printf '#!/bin/sh\necho tool ran\n' | cksum | awk '{print $1}')
+dir ./data 755
+file ./data/a-hard.bin 644 $(printf 'payload\n' | cksum | awk '{print $1}')
+file ./data/a.bin 644 $(printf 'payload\n' | cksum | awk '{print $1}')
+file ./data/b.txt 640 $(printf 'notes\n' | cksum | awk '{print $1}')
+dir ./empty 755"
+    (umask 022 && _import_base "imp-$label" ".env" "import/")
+    output=$(PATH="${bin:+$bin:}$PATH" "$CS_BIN" "imp-$label@task1" < /dev/null 2>&1) || status=$?
+    assert_eq "0" "$status" "$label: the feature is created: $output" || return 1
+    assert_eq "$expected" "$(_tree_listing "$base_dir/import")" "$label: fixture: the base's import" || return 1
+    assert_eq "$expected" "$(_tree_listing "$wt/import")" "$label: the feature's import matches it entry for entry" || return 1
+    assert_eq "tool ran" "$("$wt/import/bin/tool")" "$label: the tool runs from the feature" || return 1
+    printf 'changed\n' > "$wt/import/data/b.txt"
+    assert_eq "notes" "$(cat "$base_dir/import/data/b.txt")" "$label: a write in the feature leaves the base's file" || return 1
+    assert_eq "A=1" "$(cat "$wt/.env" 2>/dev/null)" "$label: a file outside the roots is still copied" || return 1
+    assert_output_contains "$output" "Copied 1 ignored file that .worktreeinclude names" "$label: the per-file count leaves the root out" || return 1
+    assert_output_not_contains "$output" "Not copied" "$label: no file inside the root goes through the per-file copy" || return 1
+    assert_eq "" "$(git -C "$wt" status --porcelain)" "$label: the feature starts with nothing changed or untracked" || return 1
+}
+
+# On the volume as it is (a clone on APFS) and on one staged to copy.
+test_import_root_arrives_whole_and_private() {
+    local bin
+    _assert_root_arrives_whole volume || return 1
+    bin=$(_copy_volume_bin 900000) || { echo "  FAIL: could not stage the copy volume"; return 1; }
+    _assert_root_arrives_whole copy "$bin" || return 1
+}
+
+# With GNU's cp first on PATH, as Homebrew's gnubin puts it on a Mac and as a
+# Linux host has it: cs copies with cp -a, cloning with --reflink=always
+# where the volume clones.
+test_import_root_arrives_whole_with_gnu_cp() {
+    local c gnu="" bin="$TEST_TMPDIR/gnu-cp"
+    for c in gcp /opt/homebrew/opt/coreutils/libexec/gnubin/cp /usr/local/opt/coreutils/libexec/gnubin/cp cp; do
+        c=$(command -v "$c" 2>/dev/null) || continue
+        if "$c" --version 2>/dev/null | grep -q 'GNU coreutils'; then
+            gnu="$c"
+            break
+        fi
+    done
+    if [ -z "$gnu" ]; then
+        echo "    SKIP (no GNU cp on this machine)"
+        return 77
+    fi
+    mkdir -p "$bin"
+    printf '#!/bin/sh\nexec "%s" "$@"\n' "$gnu" > "$bin/cp"
+    chmod +x "$bin/cp"
+    _assert_root_arrives_whole gnu "$bin" || return 1
+}
+
+# Each root cs cannot clone as it is refuses the feature before git worktree
+# add, naming the line and why: a link inside one that would lead out of the
+# feature's checkout once copied (by ".." past the base's top, through a
+# link inside the root, or by an absolute path into the base's own copy),
+# judged by its text: one that climbs out of the base and back in through
+# the base's own name leads into the base from the feature, however many
+# ".." it takes, or a chain of more than 40 links that never comes back to
+# one it passed, which leads past where cs follows it. No worktree and no
+# branch is left.
+test_import_root_refusals_come_before_the_worktree_exists() {
+    local case base_dir wt output status expected up
+    for case in dotdot-link loop-link absolute-link back-in-link deep-back-in-link long-chain; do
+        base_dir="$CS_SESSIONS_ROOT/ref-$case" wt="$CS_SESSIONS_ROOT/ref-$case@task1"
+        _import_base "ref-$case" ".env" "import/"
+        case "$case" in
+            dotdot-link)
+                ln -s ../../../README.md "$base_dir/import/bin/readme"
+                expected="Error: $base_dir/.worktreeinclude names the directory import/, and import/bin/readme in it is a link to ../../../README.md, which from the feature's copy leads outside the feature's checkout, so a write through it would land outside the feature. Replace the link with what it leads to, or remove the line, then create the feature again; no feature was created." ;;
+            loop-link)
+                # Read as written, self/self/../.. stays inside the base; self
+                # is import/ itself, so it really leads to the sessions root.
+                ln -s . "$base_dir/import/self"
+                ln -s self/self/../../README.md "$base_dir/import/up"
+                expected="Error: $base_dir/.worktreeinclude names the directory import/, and import/up in it is a link to self/self/../../README.md, which from the feature's copy leads outside the feature's checkout, so a write through it would land outside the feature. Replace the link with what it leads to, or remove the line, then create the feature again; no feature was created." ;;
+            absolute-link)
+                ln -s "$base_dir/import/data/a.bin" "$base_dir/import/abs"
+                expected="Error: $base_dir/.worktreeinclude names the directory import/, and import/abs in it is a link to $base_dir/import/data/a.bin, which from the feature's copy leads outside the feature's checkout, so a write through it would land outside the feature. Replace the link with what it leads to, or remove the line, then create the feature again; no feature was created." ;;
+            back-in-link)
+                ln -s ../../../ref-back-in-link/README.md "$base_dir/import/bin/back"
+                expected="Error: $base_dir/.worktreeinclude names the directory import/, and import/bin/back in it is a link to ../../../ref-back-in-link/README.md, which from the feature's copy leads outside the feature's checkout, so a write through it would land outside the feature. Replace the link with what it leads to, or remove the line, then create the feature again; no feature was created." ;;
+            deep-back-in-link)
+                up="../../../../../../../../../../../../.."
+                ln -s "$up$base_dir/README.md" "$base_dir/import/deep"
+                expected="Error: $base_dir/.worktreeinclude names the directory import/, and import/deep in it is a link to $up$base_dir/README.md, which from the feature's copy leads outside the feature's checkout, so a write through it would land outside the feature. Replace the link with what it leads to, or remove the line, then create the feature again; no feature was created." ;;
+            long-chain)
+                _link_chain "$base_dir/import" 41
+                expected="Error: $base_dir/.worktreeinclude names the directory import/, and import/l0 in it is a link to chain/c1, which leads on through more than 40 links, so cs cannot tell where a write through it would land. Replace the link with what it leads to, or remove the line, then create the feature again; no feature was created." ;;
+        esac
+        status=0
+        output=$("$CS_BIN" "ref-$case@task1" < /dev/null 2>&1) || status=$?
+        assert_eq "1" "$status" "$case: the feature is refused: $output" || return 1
+        assert_eq "$expected" "$output" "$case: the refusal" || return 1
+        assert_not_exists "$wt" "$case: no worktree is left" || return 1
+        assert_eq "" "$(git -C "$base_dir" branch --list cs/task1)" "$case: and no branch" || return 1
+    done
+}
+
+# A directory line that is no import root keeps the file-by-file copy every
+# other line gets, with a line saying why it is no root: one that holds a
+# file git tracks, one git does not ignore, one with a file inside that git
+# does not ignore though it ignores the directory's entries, one that is a
+# link, and one holding a nested repository's .git, a directory or a file,
+# as a vendor directory of clones does. A clean root beside each still
+# arrives whole, its link with it.
+test_import_root_lines_that_do_not_qualify_keep_the_file_by_file_copy() {
+    local case base_dir wt output status expected line vendor
+    for case in tracked not-ignored unignored-inside link nested-repo git-file; do
+        base_dir="$CS_SESSIONS_ROOT/nq-$case" wt="$CS_SESSIONS_ROOT/nq-$case@task1"
+        _import_base "nq-$case" ".env" "import/"
+        case "$case" in
+            tracked)
+                mkdir -p "$base_dir/build" && : > "$base_dir/build/.gitkeep" && printf 'o\n' > "$base_dir/build/out.o"
+                printf 'build/*\n!build/.gitkeep\n' >> "$base_dir/.gitignore"
+                line="build/"
+                expected="$base_dir/.worktreeinclude names the directory build/, which holds files git tracks, such as build/.gitkeep, so it is no import root: cs copies the files in it that git ignores one by one." ;;
+            not-ignored)
+                mkdir -p "$base_dir/logs" && printf 'a\n' > "$base_dir/logs/a.log" && printf 'n\n' > "$base_dir/logs/notes.txt"
+                printf 'logs/*.log\n' >> "$base_dir/.gitignore"
+                line="logs/"
+                expected="$base_dir/.worktreeinclude names the directory logs/, which git does not ignore whole, so it is no import root: cs copies the files in it that git ignores one by one." ;;
+            unignored-inside)
+                mkdir -p "$base_dir/cache" && printf 'b\n' > "$base_dir/cache/big.bin" && printf 'k\n' > "$base_dir/cache/keep.txt"
+                printf 'cache/*\n!cache/keep.txt\n' >> "$base_dir/.gitignore"
+                line="cache/"
+                expected="$base_dir/.worktreeinclude names the directory cache/, which git does not ignore whole: it does not ignore cache/keep.txt, so it is no import root: cs copies the files in it that git ignores one by one." ;;
+            link)
+                ln -s import "$base_dir/linked"
+                printf 'linked\n' >> "$base_dir/.gitignore"
+                line="linked/"
+                expected="$base_dir/.worktreeinclude names the directory linked/, and $base_dir/linked is or goes through a link, so it is no import root: cs copies the files in it that git ignores one by one." ;;
+            nested-repo)
+                (mkdir -p "$base_dir/vendor/lib" && printf 't\n' > "$base_dir/vendor/top.txt" && cd "$base_dir/vendor/lib" && git init -q && printf 'c\n' > a.c) || return 1
+                printf 'vendor/\n' >> "$base_dir/.gitignore"
+                line="vendor/" vendor=". ./top.txt "
+                expected="$base_dir/.worktreeinclude names the directory vendor/, and vendor/lib/.git in it belongs to a git repository nested there, so it is no import root: cs copies the files in it that git ignores one by one." ;;
+            git-file)
+                mkdir -p "$base_dir/vendor/wt" && printf 't\n' > "$base_dir/vendor/top.txt" && printf 'x\n' > "$base_dir/vendor/wt/x.txt" \
+                    && printf 'gitdir: %s\n' "$TEST_TMPDIR/elsewhere" > "$base_dir/vendor/wt/.git" || return 1
+                printf 'vendor/\n' >> "$base_dir/.gitignore"
+                line="vendor/" vendor=". ./top.txt ./wt ./wt/x.txt "
+                expected="$base_dir/.worktreeinclude names the directory vendor/, and vendor/wt/.git in it belongs to a git repository nested there, so it is no import root: cs copies the files in it that git ignores one by one." ;;
+        esac
+        printf '%s\n' "$line" >> "$base_dir/.worktreeinclude"
+        (cd "$base_dir" && git add .gitignore .worktreeinclude && { [ "$case" != tracked ] || git add -f build/.gitkeep; } && git commit -q -m "$case") || return 1
+        status=0
+        output=$("$CS_BIN" "nq-$case@task1" < /dev/null 2>&1) || status=$?
+        assert_eq "0" "$status" "$case: the feature is created: $output" || return 1
+        assert_eq "$expected" "$(printf '%s\n' "$output" | grep -F 'is no import root')" "$case: the line says why it is no root" || return 1
+        case "$case" in
+            tracked) assert_eq "o" "$(cat "$wt/build/out.o" 2>/dev/null)" "$case: the ignored file in it is copied" || return 1 ;;
+            not-ignored)
+                assert_eq "a" "$(cat "$wt/logs/a.log" 2>/dev/null)" "$case: the ignored file in it is copied" || return 1
+                assert_not_exists "$wt/logs/notes.txt" "$case: and the file git does not ignore is not" || return 1 ;;
+            unignored-inside)
+                assert_eq "b" "$(cat "$wt/cache/big.bin" 2>/dev/null)" "$case: the ignored file in it is copied" || return 1
+                assert_not_exists "$wt/cache/keep.txt" "$case: and the file git does not ignore is not" || return 1 ;;
+            link) assert_not_exists "$wt/linked" "$case: nothing is copied through the link" || return 1 ;;
+            nested-repo|git-file)
+                assert_eq "t" "$(cat "$wt/vendor/top.txt" 2>/dev/null)" "$case: the ignored file in it is copied" || return 1
+                assert_eq "$vendor" "$(cd "$wt/vendor" 2>/dev/null && find . | LC_ALL=C sort | tr '\n' ' ')" "$case: and the rest as the file-by-file copy has it" || return 1 ;;
+        esac
+        assert_eq "notes" "$(cat "$wt/import/data/b.txt" 2>/dev/null)" "$case: the root beside it is still copied whole" || return 1
+        assert_eq "../data/a.bin" "$(readlink "$wt/import/bin/a-link" 2>/dev/null)" "$case: as one tree copy, its link with it" || return 1
+    done
+}
+
+# A file cs cannot make to hold what git, find and perl say while it reads
+# the roots refuses the feature, saying so in mktemp's own words, which reach
+# the terminal nowhere else. A stub mktemp fails for that file alone.
+test_import_root_needs_a_file_for_what_its_tools_say() {
+    local base_dir="$CS_SESSIONS_ROOT/tmpf" wt="$CS_SESSIONS_ROOT/tmpf@task1" bin="$TEST_TMPDIR/mktemp-bin" mktemp_bin output status=0
+    mktemp_bin=$(command -v mktemp) || return 1
+    mkdir -p "$bin"
+    cat > "$bin/mktemp" << STUB
+#!/bin/sh
+case "\$*" in *cs-stderr.*) echo "mktemp: stub refused \$*" >&2; exit 1 ;; esac
+exec "$mktemp_bin" "\$@"
+STUB
+    chmod +x "$bin/mktemp"
+    _import_base "tmpf" ".env" "import/"
+    output=$(PATH="$bin:$PATH" "$CS_BIN" "tmpf@task1" < /dev/null 2>&1) || status=$?
+    assert_eq "1" "$status" "the feature is refused" || return 1
+    assert_eq "Error: Could not make a file to hold what git, find and perl say while cs reads the directories $base_dir/.worktreeinclude names, so no feature was created:
+mktemp: stub refused ${TMPDIR:-/tmp}/cs-stderr.XXXXXX" "$output" "the refusal says why in mktemp's words, once" || return 1
+    assert_not_exists "$wt" "no worktree is made" || return 1
+}
+
+# A locale cs cannot set makes perl warn on stderr (PERL_BADLANG, unset
+# here, would silence it), which is no file git
+# tracks or link: the root is still one, and arrives whole, and a link that
+# leads out is named as itself.
+test_import_root_survives_a_locale_perl_warns_about() {
+    local wt="$CS_SESSIONS_ROOT/loc@task1" base_dir="$CS_SESSIONS_ROOT/loc-out" output status=0
+    _import_base "loc" ".env" "import/"
+    output=$(unset PERL_BADLANG; LC_ALL=xx_XX.UTF-8 "$CS_BIN" "loc@task1" < /dev/null 2>&1) || status=$?
+    assert_eq "0" "$status" "the feature is created: $output" || return 1
+    assert_eq "" "$(printf '%s\n' "$output" | grep -F 'is no import root')" "no line says the root is none" || return 1
+    assert_eq "../data/a.bin" "$(readlink "$wt/import/bin/a-link" 2>/dev/null)" "the root arrives whole, its link with it" || return 1
+    _import_base "loc-out" ".env" "import/"
+    ln -s ../../../loc-out/README.md "$base_dir/import/bin/back"
+    status=0
+    output=$(unset PERL_BADLANG; LC_ALL=xx_XX.UTF-8 "$CS_BIN" "loc-out@task1" < /dev/null 2>&1) || status=$?
+    assert_eq "1" "$status" "the feature is refused" || return 1
+    assert_eq "Error: $base_dir/.worktreeinclude names the directory import/, and import/bin/back in it is a link to ../../../loc-out/README.md, which from the feature's copy leads outside the feature's checkout, so a write through it would land outside the feature. Replace the link with what it leads to, or remove the line, then create the feature again; no feature was created." \
+        "$(printf '%s\n' "$output" | grep -F 'Error: ')" "the refusal names the link, not perl's warning" || return 1
+}
+
+# A line read as git reads it: trailing spaces are no part of the name, so
+# "import/  " is the root import/.
+test_import_root_line_with_trailing_spaces_is_read_as_git_reads_it() {
+    local wt="$CS_SESSIONS_ROOT/sp@task1" output status=0
+    _import_base "sp" ".env" "import/  "
+    output=$("$CS_BIN" "sp@task1" < /dev/null 2>&1) || status=$?
+    assert_eq "0" "$status" "the feature is created: $output" || return 1
+    assert_eq "../data/a.bin" "$(readlink "$wt/import/bin/a-link" 2>/dev/null)" "the root arrives whole, its link with it" || return 1
+    assert_output_contains "$output" "Copied 1 ignored file that .worktreeinclude names" "and the per-file copy leaves it out" || return 1
+}
+
+# A relative link in a root that leads elsewhere in the repository, as a
+# workspace's node_modules links lead to its packages, reaches the feature's
+# own checkout once copied: the feature is created, the link copied as it
+# is, and it leads to the feature's file, not the base's.
+test_import_root_link_into_the_repository_is_copied() {
+    local base_dir="$CS_SESSIONS_ROOT/ws" wt="$CS_SESSIONS_ROOT/ws@task1" output status=0
+    _import_base "ws" ".env" "import/"
+    mkdir -p "$base_dir/packages/foo" && printf 'base\n' > "$base_dir/packages/foo/index.js"
+    (cd "$base_dir" && git add packages && git commit -q -m "a package") || return 1
+    ln -s ../../packages/foo "$base_dir/import/bin/foo"
+    ln -s loop "$base_dir/import/bin/loop" && ln -s pong "$base_dir/import/bin/ping" && ln -s ping "$base_dir/import/bin/pong"
+    _link_chain "$base_dir/import" 40 || return 1
+    output=$("$CS_BIN" "ws@task1" < /dev/null 2>&1) || status=$?
+    assert_eq "0" "$status" "the feature is created: $output" || return 1
+    assert_eq "../../packages/foo" "$(readlink "$wt/import/bin/foo")" "the link is copied as it is" || return 1
+    assert_eq "loop pong ping" "$(readlink "$wt/import/bin/loop") $(readlink "$wt/import/bin/ping") $(readlink "$wt/import/bin/pong")" \
+        "a link that loops leads nowhere, so it is copied as it is too" || return 1
+    assert_eq "chain/c1" "$(readlink "$wt/import/l0")" "as is one 40 links from its file" || return 1
+    assert_eq "$(cd -P "$wt/packages/foo" && pwd -P)" "$(cd -P "$wt/import/bin/foo" && pwd -P)" "and leads to the feature's own package" || return 1
+    printf 'feature\n' > "$wt/import/bin/foo/index.js"
+    assert_eq "base" "$(cat "$base_dir/packages/foo/index.js")" "a write through it leaves the base's file" || return 1
+}
+
+# Where the volumes cannot clone, the roots are copied after a check of the
+# room it leaves: a copy that would leave under 10% of the volume free
+# refuses the feature before git worktree add, naming the sizes, and one
+# that leaves more goes ahead with a notice of its size and why it is no
+# clone.
+test_import_root_copy_checks_the_room_it_leaves() {
+    local base_dir="$CS_SESSIONS_ROOT/room" wt="$CS_SESSIONS_ROOT/room@task1" bin output status=0 mp sr
+    _import_base "room" ".env" "import/"
+    dd if=/dev/zero of="$base_dir/import/data/big.bin" bs=1024 count=2048 2>/dev/null
+    # BSD's cp -R makes each name of a hard link a file of its own.
+    ln "$base_dir/import/data/big.bin" "$base_dir/import/data/big-hard.bin"
+    mp=$(_sessions_mount_point)
+    sr=$(cd -P "$CS_SESSIONS_ROOT" && pwd -P)
+    bin=$(_copy_volume_bin 50000) || { echo "  FAIL: could not stage the copy volume"; return 1; }
+    output=$(PATH="$bin:$PATH" "$CS_BIN" "room@task1" < /dev/null 2>&1) || status=$?
+    assert_eq "1" "$status" "the feature is refused: $output" || return 1
+    assert_eq "Error: cs cannot clone the directories .worktreeinclude names into the feature, since $sr is on hfs, which cannot clone files, so it would copy them: 4.0 MB, and the volume at $mp has 48.8 MB free of 976.6 MB now, so the copy would leave under 10% of it free; no feature was created. Free space there, or remove the lines from $base_dir/.worktreeinclude, then create the feature again." \
+        "$output" "the refusal says why it is a copy, its size counting each name of a hard link, and the room there is now" || return 1
+    assert_not_exists "$wt" "no worktree is left" || return 1
+    assert_eq "" "$(git -C "$base_dir" branch --list cs/task1)" "and no branch" || return 1
+    assert_eq "" "$(cd "$CS_SESSIONS_ROOT" && find . -maxdepth 1 -name '.cs-clone-probe*')" "and no probe file" || return 1
+    rm -rf "$bin"
+    bin=$(_copy_volume_bin 900000) || { echo "  FAIL: could not stage the copy volume"; return 1; }
+    status=0
+    output=$(PATH="$bin:$PATH" "$CS_BIN" "room@task1" < /dev/null 2>&1) || status=$?
+    assert_eq "0" "$status" "with room enough the feature is created: $output" || return 1
+    assert_eq "Copying 4.0 MB of the directories .worktreeinclude names into the feature, since $sr is on hfs, which cannot clone files" \
+        "$(printf '%s\n' "$output" | grep -F 'Copying ')" "the launch says what it copies and why" || return 1
+    assert_eq "$(cksum < "$base_dir/import/data/big.bin")" "$(cksum < "$wt/import/data/big.bin")" "the copy holds the base's bytes" || return 1
+}
+
+# A root that holds another volume's mount point cannot be cloned whole even
+# where the sessions root's volume clones: the copy goes through the same
+# check of the room it leaves, naming the mount.
+test_import_root_holding_another_volume_is_copied_after_the_room_check() {
+    local base_dir="$CS_SESSIONS_ROOT/vol" wt="$CS_SESSIONS_ROOT/vol@task1" bin output status=0 mp
+    _import_base "vol" ".env" "import/"
+    dd if=/dev/zero of="$base_dir/import/data/big.bin" bs=1024 count=2048 2>/dev/null
+    mp=$(_sessions_mount_point)
+    bin=$(_copy_volume_bin 50000) || { echo "  FAIL: could not stage the copy volume"; return 1; }
+    printf 'stub on %s (apfs, local)\nother on %s (apfs, local)\n' "$mp" "$base_dir/import/data" > "$bin/table"
+    output=$(PATH="$bin:$PATH" "$CS_BIN" "vol@task1" < /dev/null 2>&1) || status=$?
+    assert_eq "1" "$status" "the feature is refused: $output" || return 1
+    assert_eq "Error: cs cannot clone the directories .worktreeinclude names into the feature, since a volume is mounted at $base_dir/import/data, inside import/, so it would copy them: 2.0 MB, and the volume at $mp has 48.8 MB free of 976.6 MB now, so the copy would leave under 10% of it free; no feature was created. Free space there, or remove the lines from $base_dir/.worktreeinclude, then create the feature again." \
+        "$output" "the refusal names the mount" || return 1
+    assert_not_exists "$wt" "no worktree is left" || return 1
+    rm -rf "$bin"
+    bin=$(_copy_volume_bin 900000) || { echo "  FAIL: could not stage the copy volume"; return 1; }
+    printf 'stub on %s (apfs, local)\nother on %s (apfs, local)\n' "$mp" "$base_dir/import/data" > "$bin/table"
+    status=0
+    output=$(PATH="$bin:$PATH" "$CS_BIN" "vol@task1" < /dev/null 2>&1) || status=$?
+    assert_eq "0" "$status" "with room enough the feature is created: $output" || return 1
+    assert_eq "Copying 2.0 MB of the directories .worktreeinclude names into the feature, since a volume is mounted at $base_dir/import/data, inside import/" \
+        "$(printf '%s\n' "$output" | grep -F 'Copying ')" "the launch says why it copies" || return 1
+}
+
+# A sessions root reached through a link, and a base adopted through one,
+# are on the volumes the links lead to: cs reads both where they lead, and
+# takes two mount points as two volumes even where the device numbers
+# match, as / and /System/Volumes/Data do on macOS. A stub df reports the
+# sessions root's own path, and only that spelling, as a volume of its own.
+test_import_root_volumes_are_read_where_links_lead() {
+    local real="$CS_SESSIONS_ROOT" link="$TEST_TMPDIR/sessions-link" far="$TEST_TMPDIR/far"
+    local sr bp bin df_bin output status=0
+    _import_base "lnk" ".env" "import/"
+    dd if=/dev/zero of="$real/lnk/import/data/big.bin" bs=1024 count=2048 2>/dev/null
+    mkdir -p "$far" && mv "$real/lnk" "$far/lnk" && ln -s "$far/lnk" "$real/lnk" || return 1
+    ln -s "$real" "$link" || return 1
+    sr=$(cd -P "$real" && pwd -P)
+    bp=$(cd -P "$far/lnk" && pwd -P)
+    df_bin=$(command -v df) || return 1
+    bin="$TEST_TMPDIR/far-volume-bin"
+    mkdir -p "$bin"
+    cat > "$bin/df" << STUB
+#!/bin/sh
+for a in "\$@"; do last="\$a"; done
+case "\$last" in
+    "$sr"|"$sr"/*) printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\nother 1000000 100000 900000 10%% /Volumes/Sessions\n' ;;
+    *) exec "$df_bin" "\$@" ;;
+esac
+STUB
+    chmod +x "$bin/df"
+    output=$(CS_SESSIONS_ROOT="$link" PATH="$bin:$PATH" "$CS_BIN" "lnk@task1" < /dev/null 2>&1) || status=$?
+    assert_eq "0" "$status" "the feature is created: $output" || return 1
+    assert_eq "Copying 2.0 MB of the directories .worktreeinclude names into the feature, since $sr is on another volume than $bp" \
+        "$(printf '%s\n' "$output" | grep -F 'Copying ')" "the copy is no clone, and says why" || return 1
+    assert_eq "notes" "$(cat "$real/lnk@task1/import/data/b.txt" 2>/dev/null)" "the root arrives" || return 1
+}
+
+# Commits on cs/task1 of <base>, made in a worktree of its own that is gone
+# afterwards: <commands> run in it (as $tmp).
+_branch_with() {  # base_dir commands
+    local tmp="$TEST_TMPDIR/branch-${1##*/}"
+    git -C "$1" worktree add -q -b cs/task1 "$tmp" || return 1
+    (cd "$tmp" && eval "$2") || return 1
+    git -C "$1" worktree remove --force "$tmp"
+}
+
+# A create that fails after git worktree add removes the worktree, and the
+# branch only when it made it: a root whose copy fails (cp's words shown), a
+# reused branch whose .gitignore does not ignore the root, one whose
+# .gitignore does not ignore a file in it, and one that holds a link on the
+# root's path.
+test_import_root_failure_after_the_add_removes_the_feature() {
+    local case base_dir wt output status expected tip=""
+    for case in copy-fails copy-fails-on-a-reused-branch not-ignored-there unignored-inside-there link-there; do
+        base_dir="$CS_SESSIONS_ROOT/fail-$case" wt="$CS_SESSIONS_ROOT/fail-$case@task1"
+        _import_base "fail-$case" ".env" "import/"
+        case "$case" in
+            copy-fails|copy-fails-on-a-reused-branch)
+                chmod 000 "$base_dir/import/data/b.txt"
+                if cat "$base_dir/import/data/b.txt" > /dev/null 2>&1; then
+                    chmod 640 "$base_dir/import/data/b.txt"
+                    echo "    SKIP (this process can read a file of mode 000)"
+                    return 77
+                fi
+                [ "$case" = copy-fails ] || git -C "$base_dir" branch -q cs/task1
+                expected="Error: Could not copy import/ from $base_dir into the feature, so no feature was created:" ;;
+            not-ignored-there)
+                _branch_with "$base_dir" 'printf ".cs/\n.env\n" > .gitignore && git commit -q -am "stop ignoring import"' || return 1
+                expected="Error: git ignores import/ in the base but not in the feature's checkout, whose .gitignore differs, so git add -A in the feature would commit its copy; no feature was created. Ignore it on the feature's branch, or remove the line, then create the feature again." ;;
+            unignored-inside-there)
+                _branch_with "$base_dir" 'printf ".cs/\n.env\nimport/*\n!import/data/\n" > .gitignore && git commit -q -am "keep data"' || return 1
+                expected="Error: git does not ignore import/data/a-hard.bin in the feature's checkout, whose .gitignore differs, so git add -A in the feature would commit it; no feature was created. Ignore it on the feature's branch, or remove the line import/ from .worktreeinclude, then create the feature again." ;;
+            link-there)
+                mkdir -p "$TEST_TMPDIR/outside-$case"
+                _branch_with "$base_dir" "ln -s \"$TEST_TMPDIR/outside-$case\" import && git add -f import && git commit -q -m link" || return 1
+                expected="Error: The feature's checkout has a link on the path of import/, which .worktreeinclude names, and a copy through it would land outside the feature, so no feature was created." ;;
+        esac
+        tip=$(git -C "$base_dir" rev-parse -q --verify refs/heads/cs/task1) || tip=""
+        status=0
+        output=$("$CS_BIN" "fail-$case@task1" < /dev/null 2>&1) || status=$?
+        chmod 640 "$base_dir/import/data/b.txt"
+        assert_eq "1" "$status" "$case: the create fails: $output" || return 1
+        assert_eq "$expected" "$(printf '%s\n' "$output" | grep -F 'Error:')" "$case: the error" || return 1
+        case "$case" in copy-fails*) assert_output_contains "$output" "Permission denied" "$case: with cp's own words" || return 1 ;; esac
+        assert_not_exists "$wt" "$case: the worktree is removed" || return 1
+        assert_eq "" "$(git -C "$base_dir" worktree list --porcelain | grep -F "$wt" || true)" "$case: and git has forgotten it" || return 1
+        if [ -z "$tip" ]; then
+            assert_eq "" "$(git -C "$base_dir" branch --list cs/task1)" "$case: the branch this create made is deleted" || return 1
+        else
+            assert_eq "$tip" "$(git -C "$base_dir" rev-parse refs/heads/cs/task1)" "$case: a branch that was there stays at its tip" || return 1
+        fi
+        case "$case" in link-there) assert_eq "" "$(ls -A "$TEST_TMPDIR/outside-$case")" "$case: nothing is written through the link" || return 1 ;; esac
+    done
+}
+
+# A cmp first on PATH that logs the first name each call compares, then
+# compares as the real one does. Prints the directory.
+_logging_cmp_bin() {
+    local bin="$TEST_TMPDIR/logging-cmp" real
+    real=$(command -v cmp) || return 1
+    mkdir -p "$bin"
+    cat > "$bin/cmp" << STUB
+#!/bin/sh
+for a in "\$@"; do
+    case "\$a" in -*) ;; *) printf '%s\n' "\$a" >> "$TEST_TMPDIR/cmp.log"; break ;; esac
+done
+exec "$real" "\$@"
+STUB
+    chmod +x "$bin/cmp"
+    printf '%s\n' "$bin"
+}
+
+# The retire compares with the base only the root files the feature changed
+# since the clone, and those go to the trash and its listing like any other
+# ignored work: one edited, one rewritten with its old modification time,
+# one new, a directory moved in (whose files keep their status times) and a
+# repository made in it. The root's other files go with the worktree unread.
+# A file outside the roots is compared as ever.
+test_import_root_retire_compares_only_what_changed_since_the_clone() {
+    local base_dir="$CS_SESSIONS_ROOT/ret" wt="$CS_SESSIONS_ROOT/ret@task1" sha bin cmpbin output status=0 nested
+    _import_base "ret" ".env" "import/"
+    # Made before the feature, so its file's status time is older than
+    # anything the create writes.
+    mkdir -p "$TEST_TMPDIR/moved" && printf 'w\n' > "$TEST_TMPDIR/moved/work.txt" || return 1
+    # A record left by an earlier feature of the same name, which the
+    # create replaces.
+    mkdir -p "$base_dir/.cs/local/worktree-imports/task1" && printf 'import\0' > "$base_dir/.cs/local/worktree-imports/task1/roots" \
+        && : > "$base_dir/.cs/local/worktree-imports/task1/files" || return 1
+    cs_launch "ret@task1"
+    assert_eq "notes" "$(cat "$wt/import/data/b.txt" 2>/dev/null)" "fixture: the create cloned the root" || return 1
+    assert_eq "import/data/b.txt" "$(tr '\0' '\n' < "$base_dir/.cs/local/worktree-imports/task1/files" | grep -o 'import/data/b.txt$')" "the create writes its own record over the earlier one" || return 1
+    echo "done" > "$wt/result.txt"
+    (cd "$wt" && git add result.txt && git commit -q -m "task")
+    sha=$(land_feature ret task1) || { echo "  FAIL: integrate fixture"; return 1; }
+    printf 'mine\n' > "$wt/import/data/b.txt"
+    printf '#!/bin/sh\necho mine\n' > "$TEST_TMPDIR/tool"
+    chmod 755 "$TEST_TMPDIR/tool"
+    touch -r "$base_dir/import/bin/tool" "$TEST_TMPDIR/tool"
+    cp -p "$TEST_TMPDIR/tool" "$wt/import/bin/tool"
+    if [ "$wt/import/bin/tool" -nt "$base_dir/import/bin/tool" ]; then
+        echo "  FAIL: fixture: the rewritten tool must keep the base's modification time"
+        return 1
+    fi
+    printf 'new\n' > "$wt/import/new.txt"
+    mv "$TEST_TMPDIR/moved" "$wt/import/moved" || return 1
+    (mkdir -p "$wt/import/nested" && cd "$wt/import/nested" && git init -q && printf 'n\n' > n.txt) || return 1
+    nested=$(find "$wt/import/nested" ! -type d | wc -l)
+    nested=${nested//[[:space:]]/}
+    bin=$(fake_trash_bin moves trash)
+    cmpbin=$(_logging_cmp_bin) || { echo "  FAIL: could not stage cmp"; return 1; }
+    output=$(PATH="$cmpbin:$bin:$PATH" "$CS_BIN" ret -retire-feature task1 "$sha" 2>&1) || status=$?
+    assert_eq "0" "$status" "the retire succeeds: $output" || return 1
+    assert_eq "$wt/import/bin/tool
+$wt/import/data/b.txt
+$wt/import/moved
+$wt/import/nested
+$wt/import/new.txt" "$(LC_ALL=C sort "$TEST_TMPDIR/trash.log")" "the trash gets the three root files, the directory moved in and the nested repository, and nothing else" || return 1
+    assert_output_contains "$output" "Moved $((nested + 4)) ignored files to the system trash:" "and the listing counts them: $output" || return 1
+    assert_eq ".env
+import/bin/tool
+import/data/b.txt" "$(sed -n "s|^$wt/||p" "$TEST_TMPDIR/cmp.log" | LC_ALL=C sort)" "only the changed root files and the file outside the roots are compared" || return 1
+    assert_not_exists "$wt" "the worktree is retired" || return 1
+    assert_not_exists "$base_dir/.cs/local/worktree-imports/task1" "and its record with it" || return 1
+    assert_eq "notes" "$(cat "$base_dir/import/data/b.txt")" "the base keeps its own copy" || return 1
+}
+
+# A root file whose name the disk holds decomposed, an accent as a code
+# point of its own, is read as changed like any other, though git lists it
+# precomposed: one edited, one new. cs -rm counts and compares them, and the
+# retire sends them to the trash.
+test_import_root_changed_names_in_decomposed_form_are_compared() {
+    local base_dir="$CS_SESSIONS_ROOT/nfd" wt="$CS_SESSIONS_ROOT/nfd@task1" cafe naive sha bin cmpbin output status=0
+    cafe=$(printf 'cafe\314\201.txt') naive=$(printf 'nai\314\210ve.txt')
+    _import_base "nfd" ".env" "import/"
+    printf 'old\n' > "$base_dir/import/data/$cafe"
+    cs_launch "nfd@task1"
+    assert_eq "old" "$(cat "$wt/import/data/$cafe" 2>/dev/null)" "fixture: the create cloned the root" || return 1
+    echo "done" > "$wt/result.txt"
+    (cd "$wt" && git add result.txt && git commit -q -m "task")
+    sha=$(land_feature nfd task1) || { echo "  FAIL: integrate fixture"; return 1; }
+    printf 'mine\n' >> "$wt/import/data/$cafe"
+    printf 'new\n' > "$wt/import/data/$naive"
+    cmpbin=$(_logging_cmp_bin) || { echo "  FAIL: could not stage cmp"; return 1; }
+    output=$(PATH="$cmpbin:$PATH" "$CS_BIN" -rm "nfd@task1" --force < /dev/null 2>&1) || status=$?
+    assert_eq "1" "$status" "--force refuses the feature's own work: $output" || return 1
+    assert_output_contains "$output" "holds 2 files git does not track:" "cs -rm counts both: $output" || return 1
+    assert_eq ".env
+import/data/$(printf 'caf\303\251.txt')" "$(sed -n "s|^$wt/||p" "$TEST_TMPDIR/cmp.log" | _nfc | LC_ALL=C sort)" "and compares the edited one with the base" || return 1
+    bin=$(fake_trash_bin moves trash)
+    status=0
+    output=$(PATH="$bin:$PATH" "$CS_BIN" nfd -retire-feature task1 "$sha" 2>&1) || status=$?
+    assert_eq "0" "$status" "the retire succeeds: $output" || return 1
+    assert_eq "$wt/import/data/$(printf 'caf\303\251.txt')
+$wt/import/data/$(printf 'na\303\257ve.txt')" "$(_nfc < "$TEST_TMPDIR/trash.log" | LC_ALL=C sort)" "the retire sends both to the trash" || return 1
+}
+
+# Names in precomposed form, so a name the disk or git holds either way
+# compares as one.
+_nfc() {
+    perl -CSD -MUnicode::Normalize -pe '$_ = NFC($_)'
+}
+
+# A file the base locked with a user flag (chflags uchg or uappnd), which
+# the copy keeps, would stop git worktree remove partway: the retire and
+# cs -rm clear those flags under the feature's roots first, and the base's
+# own copy keeps them. So for a locked directory the owner cannot write,
+# and for a locked link, which loses its own flag, never its target's: a
+# link in the feature to the base's locked file leaves that file locked.
+test_import_root_locked_file_is_unlocked_before_the_removal() {
+    require_tool chflags || return $?
+    local how base_dir wt sha bin output status rc=0
+    for how in retire rm; do
+        base_dir="$CS_SESSIONS_ROOT/lk-$how" wt="$CS_SESSIONS_ROOT/lk-$how@task1"
+        _import_base "lk-$how" ".env" "import/"
+        printf 'l\n' > "$base_dir/import/data/locked.txt" && printf 'a\n' > "$base_dir/import/data/append.txt" || return 1
+        chflags uchg "$base_dir/import/data/locked.txt" && chflags uappnd "$base_dir/import/data/append.txt" || return 1
+        mkdir "$base_dir/import/frozen" && printf 'f\n' > "$base_dir/import/frozen/f.txt" && chmod 555 "$base_dir/import/frozen" \
+            && chflags uchg "$base_dir/import/frozen" || return 1
+        ln -s ../data/b.txt "$base_dir/import/bin/held-link" && chflags -h uchg "$base_dir/import/bin/held-link" || return 1
+        cs_launch "lk-$how@task1"
+        assert_eq "uchg" "$(ls -lO "$wt/import/data/locked.txt" 2>/dev/null | awk '{ print $5 }')" "$how: fixture: the copy keeps the flag" || { rc=1; break; }
+        assert_eq "uchg" "$(ls -lO "$wt/import/bin/held-link" 2>/dev/null | awk '{ print $5 }')" "$how: fixture: the copy keeps the link's own flag" || { rc=1; break; }
+        ln -s "$base_dir/import/data/locked.txt" "$wt/import/to-base" && chflags -h uchg "$wt/import/to-base" || { rc=1; break; }
+        status=0
+        if [ "$how" = retire ]; then
+            echo "done" > "$wt/result.txt"
+            (cd "$wt" && git add result.txt && git commit -q -m "task")
+            sha=$(land_feature "lk-$how" task1) || { rc=1; echo "  FAIL: integrate fixture"; break; }
+            bin=$(fake_trash_bin moves trash)
+            output=$(PATH="$bin:$PATH" "$CS_BIN" "lk-$how" -retire-feature task1 "$sha" 2>&1) || status=$?
+        else
+            output=$("$CS_BIN" -rm "lk-$how@task1" --force --delete-files < /dev/null 2>&1) || status=$?
+        fi
+        assert_eq "uchg" "$(ls -lO "$base_dir/import/data/locked.txt" | awk '{ print $5 }')" "$how: the base's file keeps its flag" || { rc=1; break; }
+        assert_eq "uappnd" "$(ls -lO "$base_dir/import/data/append.txt" | awk '{ print $5 }')" "$how: as does the base's append-only one" || { rc=1; break; }
+        assert_eq "uchg" "$(ls -lO "$base_dir/import/bin/held-link" | awk '{ print $5 }')" "$how: and the base's locked link" || { rc=1; break; }
+        assert_eq "0" "$status" "$how: the removal succeeds: $output" || { rc=1; break; }
+        assert_not_exists "$wt" "$how: the worktree is gone, its locked files and links with it" || { rc=1; break; }
+    done
+    find "$CS_SESSIONS_ROOT" \( -flags -uchg -o -flags -uappnd \) -exec chflags -h nouchg,nouappnd {} + 2>/dev/null
+    chmod -R u+w "$CS_SESSIONS_ROOT" 2>/dev/null
+    return "$rc"
+}
+
+# What the feature can write decides nothing at the retire: a record of
+# roots in its own .cs/local, touched after its edits or naming a directory
+# outside it, neither hides an edit nor changes the modes outside. The
+# record cs keeps in the base's .cs/local is checked before use: one naming
+# a root outside the feature refuses the retire, having changed nothing.
+test_import_root_record_the_feature_can_write_decides_nothing() {
+    local base_dir="$CS_SESSIONS_ROOT/rec" wt="$CS_SESSIONS_ROOT/rec@task1" victim="$CS_SESSIONS_ROOT/victim"
+    local sha bin output status=0 manifest
+    # A record left by an earlier feature of the name is never read as a
+    # new one's, even one with no import root.
+    _import_base "plain" ".env"
+    mkdir -p "$CS_SESSIONS_ROOT/plain/.cs/local/worktree-imports/task1" && printf 'import\0' > "$CS_SESSIONS_ROOT/plain/.cs/local/worktree-imports/task1/roots" || return 1
+    cs_launch "plain@task1"
+    assert_dir "$CS_SESSIONS_ROOT/plain@task1" "fixture: the feature is created" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/plain/.cs/local/worktree-imports/task1" "the create deletes the record of an earlier feature of its name" || return 1
+    _import_base "rec" ".env" "import/"
+    mkdir -p "$victim" && chmod 555 "$victim"
+    cs_launch "rec@task1"
+    echo "done" > "$wt/result.txt"
+    (cd "$wt" && git add result.txt && git commit -q -m "task")
+    sha=$(land_feature rec task1) || { echo "  FAIL: integrate fixture"; return 1; }
+    printf 'mine\n' > "$wt/import/data/b.txt"
+    mkdir -p "$wt/.cs/local" && printf 'import\0../victim\0' > "$wt/.cs/local/import-roots"
+    touch "$wt/.cs/local/import-roots"
+    bin=$(fake_trash_bin moves trash)
+    output=$(PATH="$bin:$PATH" "$CS_BIN" rec -retire-feature task1 "$sha" 2>&1) || status=$?
+    assert_eq "0" "$status" "the retire succeeds: $output" || { chmod 755 "$victim"; return 1; }
+    assert_eq "$wt/import/data/b.txt" "$(cat "$TEST_TMPDIR/trash.log")" "the edit goes to the trash" || { chmod 755 "$victim"; return 1; }
+    assert_eq "555" "$(_file_mode "$victim")" "the directory outside the feature keeps its mode" || { chmod 755 "$victim"; return 1; }
+    rm -f "$TEST_TMPDIR/trash.log"
+    wt="$CS_SESSIONS_ROOT/rec@task2" manifest="$base_dir/.cs/local/worktree-imports/task2"
+    cs_launch "rec@task2"
+    echo "done 2" > "$wt/result.txt"
+    (cd "$wt" && git add result.txt && git commit -q -m "task 2")
+    sha=$(land_feature rec task2) || { chmod 755 "$victim"; echo "  FAIL: integrate fixture"; return 1; }
+    printf 'import\0../victim\0' > "$manifest/roots"
+    status=0
+    output=$(PATH="$bin:$PATH" "$CS_BIN" rec -retire-feature task2 "$sha" 2>&1) || status=$?
+    chmod 755 "$victim"
+    assert_eq "1" "$status" "a record naming a root outside the feature refuses the retire: $output" || return 1
+    assert_eq "Error: The record cs keeps of the directories it copied into the feature, $manifest, names ../victim, which is no directory inside the feature, so nothing was removed. Delete $manifest to have the retire compare every ignored file of the feature with the base, then run /finish task2 again." \
+        "$output" "naming the record and the root" || return 1
+    assert_dir "$wt" "the worktree stays" || return 1
+    # A files list cut short, as a full disk leaves it, refuses the same way.
+    printf 'import\0' > "$manifest/roots"
+    head -c 20 "$manifest/files" > "$TEST_TMPDIR/torn" && mv "$TEST_TMPDIR/torn" "$manifest/files"
+    status=0
+    output=$(PATH="$bin:$PATH" "$CS_BIN" rec -retire-feature task2 "$sha" 2>&1) || status=$?
+    assert_eq "1" "$status" "a torn record refuses the retire: $output" || return 1
+    assert_eq "Error: The record cs keeps of the directories it copied into the feature, $manifest, has a files list cs cannot read, so nothing was removed. Delete $manifest to have the retire compare every ignored file of the feature with the base, then run /finish task2 again." \
+        "$output" "naming the record and how to go on" || return 1
+    assert_dir "$wt" "the worktree stays" || return 1
+    # cs -rm checks the record even when the feature holds no ignored file
+    # for it to compare.
+    wt="$CS_SESSIONS_ROOT/rec@task3" manifest="$base_dir/.cs/local/worktree-imports/task3"
+    cs_launch "rec@task3"
+    rm -rf "$wt/import" "$wt/.env"
+    printf 'import\0../victim\0' > "$manifest/roots"
+    chmod 555 "$victim"
+    status=0
+    output=$("$CS_BIN" -rm "rec@task3" --force < /dev/null 2>&1) || status=$?
+    assert_eq "555" "$(_file_mode "$victim")" "cs -rm changes no mode outside the feature" || { chmod 755 "$victim"; return 1; }
+    chmod 755 "$victim"
+    assert_eq "1" "$status" "and refuses the removal: $output" || return 1
+    assert_eq "Error: The record cs keeps of the directories it copied into the feature, $manifest, names ../victim, which is no directory inside the feature, so nothing was removed. Delete $manifest to have cs -rm compare every ignored file of the feature with the base, then run it again." \
+        "$output" "naming the record and the root" || return 1
+    assert_dir "$wt" "the worktree stays" || return 1
+    printf 'import\0' > "$manifest/roots"
+    head -c 20 "$manifest/files" > "$TEST_TMPDIR/torn" && mv "$TEST_TMPDIR/torn" "$manifest/files"
+    status=0
+    output=$("$CS_BIN" -rm "rec@task3" --force < /dev/null 2>&1) || status=$?
+    assert_eq "1" "$status" "a torn record refuses the removal: $output" || return 1
+    assert_eq "Error: The record cs keeps of the directories it copied into the feature, $manifest, has a files list cs cannot read, so nothing was removed. Delete $manifest to have cs -rm compare every ignored file of the feature with the base, then run it again." \
+        "$output" "naming the record and how to go on" || return 1
+    assert_dir "$wt" "the worktree stays" || return 1
+}
+
+# A directory of mode 555 under a root, which the copy keeps: a create that
+# fails after the add still removes the feature, and a retire still trashes
+# a file the feature changed in it and removes the worktree.
+_read_only_directory_case() {  # base_dir
+    local base_dir="$1" wt="$1@task1" sha bin output status=0
+    _import_base "${base_dir##*/}" ".env" "import/"
+    mkdir -p "$base_dir/import/locked" && printf 'l\n' > "$base_dir/import/locked/l.txt" && chmod 555 "$base_dir/import/locked"
+    # A second root, after import/, whose copy fails once import/ is copied.
+    mkdir -p "$base_dir/zz" && printf 'z\n' > "$base_dir/zz/z.txt" && chmod 000 "$base_dir/zz/z.txt"
+    if cat "$base_dir/zz/z.txt" > /dev/null 2>&1; then
+        echo "    SKIP (this process can read a file of mode 000)"
+        return 77
+    fi
+    printf 'zz/\n' >> "$base_dir/.gitignore"
+    printf 'zz/\n' >> "$base_dir/.worktreeinclude"
+    (cd "$base_dir" && git commit -q -am "a second root") || return 1
+    output=$("$CS_BIN" "${base_dir##*/}@task1" < /dev/null 2>&1) || status=$?
+    chmod 644 "$base_dir/zz/z.txt"
+    assert_eq "1" "$status" "the create whose second root cannot be copied fails: $output" || return 1
+    assert_output_contains "$output" "Error: Could not copy zz/ from $base_dir into the feature, so no feature was created:" "naming that root" || return 1
+    assert_not_exists "$wt" "and its worktree is removed, the copied locked directory with it" || return 1
+    assert_eq "" "$(git -C "$base_dir" branch --list cs/task1)" "and its branch" || return 1
+    cs_launch "${base_dir##*/}@task1"
+    assert_eq "555" "$(_file_mode "$wt/import/locked")" "fixture: the copy keeps the directory's mode" || return 1
+    echo "done" > "$wt/result.txt"
+    (cd "$wt" && git add result.txt && git commit -q -m "task")
+    sha=$(land_feature "${base_dir##*/}" task1) || { echo "  FAIL: integrate fixture"; return 1; }
+    printf 'mine\n' > "$wt/import/locked/l.txt"
+    bin=$(fake_trash_bin moves trash)
+    status=0
+    output=$(PATH="$bin:$PATH" "$CS_BIN" "${base_dir##*/}" -retire-feature task1 "$sha" 2>&1) || status=$?
+    assert_eq "0" "$status" "the retire succeeds: $output" || return 1
+    assert_eq "$wt/import/locked" "$(cat "$TEST_TMPDIR/trash.log")" "the locked directory, its one file changed, goes to the trash as one entry" || return 1
+    assert_not_exists "$wt" "the worktree is removed" || return 1
+}
+
+test_import_root_with_a_directory_its_owner_cannot_write() {
+    local base_dir="$CS_SESSIONS_ROOT/locked" status=0
+    _read_only_directory_case "$base_dir" || status=$?
+    chmod -R u+w "$base_dir" "$base_dir@task1" 2>/dev/null
+    return "$status"
+}
+
+# cs -rm of a feature lists, and compares with the base, only the root files
+# the feature changed since the clone, as the retire does: one the base
+# changed since is no work of the feature's. It gives the owner write access
+# to a root's directories before git worktree remove, which a directory of
+# mode 555, kept by the copy, would stop partway.
+_remove_case() {  # base_dir
+    local base_dir="$1" wt="$1@task1" name="${1##*/}" cmpbin output status=0 record
+    _import_base "$name" ".env" "import/"
+    mkdir -p "$base_dir/import/locked" && printf 'l\n' > "$base_dir/import/locked/l.txt" && chmod 555 "$base_dir/import/locked"
+    cs_launch "$name@task1"
+    assert_eq "555" "$(_file_mode "$wt/import/locked" 2>/dev/null)" "fixture: the copy keeps the directory's mode" || return 1
+    printf 'changed in the base\n' > "$base_dir/import/data/a.bin"
+    printf 'mine\n' > "$wt/import/data/b.txt"
+    cmpbin=$(_logging_cmp_bin) || { echo "  FAIL: could not stage cmp"; return 1; }
+    output=$(PATH="$cmpbin:$PATH" "$CS_BIN" -rm "$name@task1" --force < /dev/null 2>&1) || status=$?
+    assert_eq "1" "$status" "--force refuses the feature's own work: $output" || return 1
+    assert_eq "Error: Worktree session '$name@task1' holds 1 file git does not track:
+    import/  (1 file)
+Add --delete-files to remove it with --force" "$output" "the refusal counts only the root file the feature changed" || return 1
+    assert_eq ".env
+import/data/b.txt" "$(sed -n "s|^$wt/||p" "$TEST_TMPDIR/cmp.log" | LC_ALL=C sort)" "only that file and the file outside the roots are compared" || return 1
+    # A directory under a root that cs cannot read stops the removal, which
+    # says so, not that git could not list the files.
+    mkdir "$wt/import/secret" && chmod 000 "$wt/import/secret" || return 1
+    status=0
+    output=$("$CS_BIN" -rm "$name@task1" --force < /dev/null 2>&1) || status=$?
+    chmod 755 "$wt/import/secret" && rmdir "$wt/import/secret"
+    assert_eq "1" "$status" "an unreadable directory under a root refuses the removal: $output" || return 1
+    assert_eq "Error: cs could not tell which files under the import roots of $wt the feature changed since the copy, so nothing was removed." \
+        "$(printf '%s\n' "$output" | tail -1)" "saying what it could not do: $output" || return 1
+    record="$base_dir/.cs/local/worktree-imports/task1"
+    cp "$record/roots" "$TEST_TMPDIR/roots.kept" && printf 'import\0../victim\0' > "$record/roots" || return 1
+    status=0
+    output=$("$CS_BIN" -rm "$name@task1" --force --delete-files < /dev/null 2>&1) || status=$?
+    assert_eq "1" "$status" "a record naming a root outside the feature refuses the removal: $output" || return 1
+    assert_eq "Error: The record cs keeps of the directories it copied into the feature, $record, names ../victim, which is no directory inside the feature, so nothing was removed. Delete $record to have cs -rm compare every ignored file of the feature with the base, then run it again." \
+        "$output" "naming the record and the root" || return 1
+    assert_dir "$wt" "the worktree stays" || return 1
+    cp "$TEST_TMPDIR/roots.kept" "$record/roots" || return 1
+    status=0
+    output=$("$CS_BIN" -rm "$name@task1" --force --delete-files < /dev/null 2>&1) || status=$?
+    assert_eq "0" "$status" "--delete-files removes it: $output" || return 1
+    assert_not_exists "$wt" "the worktree is gone, the locked directory with it" || return 1
+    assert_not_exists "$base_dir/.cs/local/worktree-imports/task1" "and its record with it" || return 1
+}
+
+test_import_root_remove_lists_only_what_changed_and_removes_locked_directories() {
+    local base_dir="$CS_SESSIONS_ROOT/rmf" status=0
+    _remove_case "$base_dir" || status=$?
+    chmod -R u+w "$base_dir" "$base_dir@task1" 2>/dev/null
+    return "$status"
+}
+
+run_test test_import_root_arrives_whole_and_private
+run_test test_import_root_arrives_whole_with_gnu_cp
+run_test test_import_root_refusals_come_before_the_worktree_exists
+run_test test_import_root_link_into_the_repository_is_copied
+run_test test_import_root_lines_that_do_not_qualify_keep_the_file_by_file_copy
+run_test test_import_root_line_with_trailing_spaces_is_read_as_git_reads_it
+run_test test_import_root_needs_a_file_for_what_its_tools_say
+run_test test_import_root_survives_a_locale_perl_warns_about
+run_test test_import_root_copy_checks_the_room_it_leaves
+run_test test_import_root_holding_another_volume_is_copied_after_the_room_check
+run_test test_import_root_volumes_are_read_where_links_lead
+run_test test_import_root_failure_after_the_add_removes_the_feature
+run_test test_import_root_retire_compares_only_what_changed_since_the_clone
+run_test test_import_root_changed_names_in_decomposed_form_are_compared
+run_test test_import_root_locked_file_is_unlocked_before_the_removal
+run_test test_import_root_record_the_feature_can_write_decides_nothing
+run_test test_import_root_with_a_directory_its_owner_cannot_write
+run_test test_import_root_remove_lists_only_what_changed_and_removes_locked_directories
+
+report_results

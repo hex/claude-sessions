@@ -1494,8 +1494,9 @@ fn live_feature_of(root: &Path, name: &str) -> std::io::Result<Option<(String, u
 /// so, anywhere, is a session a `cs <name> --remote` server serves
 /// ([`served_refusal`]). A live session and one holding files beyond cs's
 /// own are refused unless `grants` allows them; a mounted vault or volume is
-/// refused always.
-pub fn remove_session_path(root: &Path, name: &str, path: &Path, grants: RemoveGrants) -> std::io::Result<()> {
+/// refused always. A removal that is done but left something behind returns
+/// a warning saying what.
+pub fn remove_session_path(root: &Path, name: &str, path: &Path, grants: RemoveGrants) -> std::io::Result<Option<String>> {
     if let Some(refusal) = caller_refusal(root, name, path)? {
         return Err(std::io::Error::other(refusal));
     }
@@ -1540,15 +1541,16 @@ pub fn remove_session_path(root: &Path, name: &str, path: &Path, grants: RemoveG
             return Err(std::io::Error::other(refusal));
         }
     }
+    let mut warning = None;
     if is_link {
         fs::remove_file(path)?;
     } else if worktree_parts(name).is_some() && path.join(".git").is_file() {
-        remove_worktree_session(root, name, path)?;
+        warning = remove_worktree_session(root, name, path)?;
     } else {
         fs::remove_dir_all(path)?;
     }
     discard_spawn_seeds(root, name);
-    Ok(())
+    Ok(warning)
 }
 
 /// What `cs -spawn` stages under `$SESSIONS_ROOT/.spawn/` for a session name,
@@ -1646,16 +1648,116 @@ pub fn undo_spawn_moves(moved: &[(PathBuf, PathBuf)]) -> Result<(), String> {
     if left.is_empty() { Ok(()) } else { Err(left.join("; ")) }
 }
 
+/// The import roots named in the record cs keeps in a base of what it copied
+/// into the feature at `wt` (lib/31-worktree-import.sh
+/// `_worktree_import_record`), as paths in `wt`. Each must be a directory
+/// path inside the feature: not empty or absolute, holding no `.` or `..`
+/// name, and on no link (`_worktree_import_record_check`); the first that is
+/// not is the error, as are a record without its roots or files list and one
+/// that cannot be read.
+fn import_roots(record: &Path, wt: &Path) -> std::io::Result<Vec<PathBuf>> {
+    let refused = |what: String| {
+        std::io::Error::other(format!(
+            "The record cs keeps of the directories it copied into the feature, {}, {what}, so nothing was removed. Delete {}, then remove the session again.",
+            record.display(),
+            record.display()
+        ))
+    };
+    use std::os::unix::ffi::OsStrExt;
+    if !record.join("roots").is_file() || !record.join("files").is_file() {
+        return Err(refused("lacks its roots or files list".to_string()));
+    }
+    let listed = fs::read(record.join("roots")).map_err(|e| refused(format!("has no roots list cs can read ({e})")))?;
+    let mut roots = Vec::new();
+    // Each name is ended by a NUL, the last one too.
+    for name in listed.strip_suffix(b"\0").unwrap_or(&listed).split(|b| *b == 0).filter(|_| !listed.is_empty()) {
+        let relative = Path::new(std::ffi::OsStr::from_bytes(name));
+        let inside = !name.is_empty()
+            && !name.starts_with(b"/")
+            && !name.split(|b| *b == b'/').any(|part| part == b"." || part == b"..");
+        let mut at = wt.to_path_buf();
+        let mut through_link = false;
+        for part in relative.components() {
+            at.push(part);
+            if fs::symlink_metadata(&at).is_ok_and(|m| m.file_type().is_symlink()) {
+                through_link = true;
+                break;
+            }
+        }
+        if !inside || through_link {
+            return Err(refused(format!("names {}, which is no directory inside the feature", String::from_utf8_lossy(name))));
+        }
+        roots.push(wt.join(relative));
+    }
+    Ok(roots)
+}
+
+/// Clear the user flags uchg and uappnd from each entry under `dir` that has
+/// one, `dir` too, following no link, a link's own flags and never those of
+/// what it leads to (`_worktree_import_writable`): git cannot delete a
+/// locked entry. macOS's find reads the flags; elsewhere there
+/// are none to clear.
+fn clear_user_flags(dir: &Path) -> std::io::Result<()> {
+    if !cfg!(target_os = "macos") {
+        return Ok(());
+    }
+    let out = std::process::Command::new("/usr/bin/find")
+        .arg(dir)
+        .args(["(", "-flags", "-uchg", "-o", "-flags", "-uappnd", ")", "-exec", "/usr/bin/chflags", "-h", "nouchg,nouappnd", "{}", "+"])
+        .output()?;
+    if !out.status.success() {
+        return Err(std::io::Error::other(String::from_utf8_lossy(&out.stderr).trim().to_string()));
+    }
+    Ok(())
+}
+
+/// Give the owner write access to each directory under `dir` that lacks
+/// it, `dir` too, following no link (`_worktree_import_writable`).
+fn grant_owner_write(dir: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let meta = fs::symlink_metadata(dir)?;
+    if !meta.is_dir() {
+        return Ok(());
+    }
+    let mode = meta.permissions().mode();
+    if mode & 0o200 == 0 {
+        fs::set_permissions(dir, fs::Permissions::from_mode(mode | 0o200))?;
+    }
+    for entry in fs::read_dir(dir)? {
+        grant_owner_write(&entry?.path())?;
+    }
+    Ok(())
+}
+
 /// Remove a worktree session (`base@task`) through git so the base repo's
 /// worktree registration goes with it; the task branch is left alone,
 /// matching `cs -rm` when its branch prompt is declined. Falls back to
 /// plain directory removal when the base session is gone. When git refuses,
 /// its error is returned and nothing is deleted, as `cs -rm` stops there.
-fn remove_worktree_session(root: &Path, name: &str, path: &Path) -> std::io::Result<()> {
-    let base = worktree_parts(name).map(|(b, _)| b).unwrap_or(name);
+/// The feature's import roots keep the base's directory modes and file
+/// flags, so first each locked entry under them loses its user flags and
+/// then each directory gets owner write, as `cs -rm` does; the record cs keeps
+/// of them in the base goes with the worktree, and a record that outlives
+/// the worktree is the warning returned.
+fn remove_worktree_session(root: &Path, name: &str, path: &Path) -> std::io::Result<Option<String>> {
+    let (base, task) = worktree_parts(name).unwrap_or((name, ""));
     let base_dir = root.join(base);
     if !base_dir.is_dir() {
-        return fs::remove_dir_all(path);
+        return fs::remove_dir_all(path).map(|_| None);
+    }
+    let record = base_dir.join(".cs/local/worktree-imports").join(task);
+    let has_record = !task.is_empty() && fs::symlink_metadata(&record).is_ok_and(|m| m.is_dir());
+    if has_record {
+        for import_root in import_roots(&record, path)? {
+            if fs::symlink_metadata(&import_root).is_ok_and(|m| m.is_dir()) {
+                clear_user_flags(&import_root).and_then(|_| grant_owner_write(&import_root)).map_err(|e| {
+                    std::io::Error::other(format!(
+                        "Could not give the owner write access to the directories under {}, which removing the worktree needs; nothing was removed: {e}",
+                        import_root.display()
+                    ))
+                })?;
+            }
+        }
     }
     let out = std::process::Command::new("git")
         .arg("-C")
@@ -1670,7 +1772,15 @@ fn remove_worktree_session(root: &Path, name: &str, path: &Path) -> std::io::Res
             String::from_utf8_lossy(&out.stderr).trim()
         )));
     }
-    Ok(())
+    if has_record {
+        if let Err(e) = fs::remove_dir_all(&record) {
+            return Ok(Some(format!(
+                "could not delete {}, the record of the directories cs copied into it; delete it by hand: {e}",
+                record.display()
+            )));
+        }
+    }
+    Ok(None)
 }
 
 /// Unread cross-session mail: the documents in `mail/new/` (`cs -msg` moves
@@ -2292,7 +2402,7 @@ mod tests {
         let refused = remove_session_path(&root, "proj@task", &wt, RemoveGrants::default()).map_err(|e| e.to_string());
         assert_eq!(refused, Err("proj@task holds files cs did not create: notes.txt".to_string()));
         let granted = RemoveGrants { unowned_files: true, ..RemoveGrants::default() };
-        assert_eq!(remove_session_path(&root, "proj@task", &wt, granted).map_err(|e| e.to_string()), Ok(()));
+        assert_eq!(remove_session_path(&root, "proj@task", &wt, granted).map_err(|e| e.to_string()), Ok(None));
         assert!(!wt.exists(), "the directory is removed");
         assert!(root.join("proj").is_dir(), "the base is left alone");
         let _ = fs::remove_dir_all(&root);
@@ -2317,8 +2427,130 @@ mod tests {
         assert_eq!(refused, Err("proj@task holds files cs did not create: notes.txt, tracked.txt".to_string()));
         assert!(wt.join("notes.txt").exists(), "a refused removal keeps the files");
         let granted = RemoveGrants { unowned_files: true, ..RemoveGrants::default() };
-        assert_eq!(remove_session_path(&root, "proj@task", &wt, granted).map_err(|e| e.to_string()), Ok(()));
+        assert_eq!(remove_session_path(&root, "proj@task", &wt, granted).map_err(|e| e.to_string()), Ok(None));
         assert!(!wt.exists(), "the worktree directory is removed");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    // An import root keeps the base's directory modes, so a directory under
+    // it can lack owner write, which would stop git worktree remove partway:
+    // the removal gives the owner write on each first, as `cs -rm` does, and
+    // deletes the record cs keeps of the copy in the base. A record naming a
+    // root outside the feature refuses the removal and changes no mode.
+    #[test]
+    fn removing_a_worktree_with_import_roots_unlocks_them_and_drops_their_record() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("cs-import-roots-remove-{}", std::process::id()));
+        let wt = worktree_beside_base(&root);
+        let base = root.join("proj");
+        fs::write(base.join(".git/info/exclude"), "import/\n").unwrap();
+        fs::create_dir_all(wt.join("import/locked")).unwrap();
+        fs::write(wt.join("import/locked/a.txt"), "a").unwrap();
+        fs::set_permissions(wt.join("import/locked"), fs::Permissions::from_mode(0o555)).unwrap();
+        let record = base.join(".cs/local/worktree-imports/task");
+        fs::create_dir_all(&record).unwrap();
+        fs::write(record.join("files"), "").unwrap();
+        let victim = root.join("victim");
+        fs::create_dir_all(&victim).unwrap();
+        fs::set_permissions(&victim, fs::Permissions::from_mode(0o555)).unwrap();
+
+        fs::write(record.join("roots"), "import\0../victim\0").unwrap();
+        let refused = remove_worktree_session(&root, "proj@task", &wt).map_err(|e| e.to_string());
+        let victim_mode = fs::metadata(&victim).unwrap().permissions().mode() & 0o777;
+        fs::set_permissions(&victim, fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(
+            refused,
+            Err(format!(
+                "The record cs keeps of the directories it copied into the feature, {}, names ../victim, which is no directory inside the feature, so nothing was removed. Delete {}, then remove the session again.",
+                record.display(),
+                record.display()
+            ))
+        );
+        assert_eq!(victim_mode, 0o555, "the directory outside the feature keeps its mode");
+        assert!(wt.join("import/locked/a.txt").exists(), "a refused removal keeps the worktree");
+
+        // A record without its files list is refused as cs refuses it.
+        fs::write(record.join("roots"), "import\0").unwrap();
+        fs::remove_file(record.join("files")).unwrap();
+        let refused = remove_worktree_session(&root, "proj@task", &wt).map_err(|e| e.to_string());
+        assert_eq!(
+            refused,
+            Err(format!(
+                "The record cs keeps of the directories it copied into the feature, {}, lacks its roots or files list, so nothing was removed. Delete {}, then remove the session again.",
+                record.display(),
+                record.display()
+            ))
+        );
+        fs::write(record.join("files"), "").unwrap();
+
+        // A file the base locked with a user flag, which the copy keeps; a
+        // locked directory its owner cannot write; and a locked link to a
+        // locked file in the base, which loses its own flag, never the
+        // file's.
+        #[cfg(target_os = "macos")]
+        let chflags = |args: &[&str], path: &Path| std::process::Command::new("/usr/bin/chflags").args(args).arg(path).status().unwrap().success();
+        #[cfg(target_os = "macos")]
+        let base_file = base.join("target.txt");
+        #[cfg(target_os = "macos")]
+        {
+            fs::write(wt.join("import/flagged.txt"), "f").unwrap();
+            assert!(chflags(&["uchg"], &wt.join("import/flagged.txt")), "fixture: the file is locked");
+            fs::create_dir_all(wt.join("import/frozen")).unwrap();
+            fs::write(wt.join("import/frozen/f.txt"), "f").unwrap();
+            fs::set_permissions(wt.join("import/frozen"), fs::Permissions::from_mode(0o555)).unwrap();
+            assert!(chflags(&["uchg"], &wt.join("import/frozen")), "fixture: the directory is locked");
+            fs::write(&base_file, "t").unwrap();
+            assert!(chflags(&["uchg"], &base_file), "fixture: the base's file is locked");
+            std::os::unix::fs::symlink(&base_file, wt.join("import/to-base")).unwrap();
+            assert!(chflags(&["-h", "uchg"], &wt.join("import/to-base")), "fixture: the link is locked");
+        }
+        let removed = remove_worktree_session(&root, "proj@task", &wt).map_err(|e| e.to_string());
+        #[cfg(target_os = "macos")]
+        let base_file_flags = std::process::Command::new("/bin/ls").arg("-lO").arg(&base_file).output().unwrap();
+        #[cfg(target_os = "macos")]
+        let base_file_kept_its_flag = String::from_utf8_lossy(&base_file_flags.stdout).split_whitespace().nth(4) == Some("uchg");
+        #[cfg(target_os = "macos")]
+        {
+            let _ = chflags(&["nouchg"], &base_file);
+        }
+
+        assert_eq!(removed, Ok(None));
+        assert!(!wt.exists(), "the worktree is gone, the locked directory, file and link with it");
+        assert!(!record.exists(), "and the record of its import roots");
+        #[cfg(target_os = "macos")]
+        assert!(base_file_kept_its_flag, "the base's file the link leads to keeps its flag");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    // The worktree is gone by the time the record's delete fails, so the
+    // removal reports it as done, with a warning naming the record.
+    #[test]
+    fn a_record_that_outlives_its_worktree_is_a_warning() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("cs-import-record-kept-{}", std::process::id()));
+        let wt = worktree_beside_base(&root);
+        let base = root.join("proj");
+        fs::write(base.join(".git/info/exclude"), "import/\n").unwrap();
+        fs::create_dir_all(wt.join("import")).unwrap();
+        let record = base.join(".cs/local/worktree-imports/task");
+        fs::create_dir_all(&record).unwrap();
+        fs::write(record.join("roots"), "import\0").unwrap();
+        fs::write(record.join("files"), "").unwrap();
+        fs::set_permissions(record.parent().unwrap(), fs::Permissions::from_mode(0o555)).unwrap();
+
+        let removed = remove_worktree_session(&root, "proj@task", &wt).map_err(|e| e.to_string());
+        fs::set_permissions(record.parent().unwrap(), fs::Permissions::from_mode(0o755)).unwrap();
+
+        let warning = removed.expect("the removal succeeds").expect("with a warning");
+        assert!(
+            warning.starts_with(&format!(
+                "could not delete {}, the record of the directories cs copied into it; delete it by hand: ",
+                record.display()
+            )),
+            "{warning}"
+        );
+        assert!(!wt.exists(), "the worktree is gone");
+        assert!(record.exists(), "the record stays");
         let _ = fs::remove_dir_all(&root);
     }
 

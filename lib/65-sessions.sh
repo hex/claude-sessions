@@ -622,16 +622,25 @@ _volume_mounted_under() {  # dir
 # CLAUDE.local.md of the user's own and, in tracked mode, an untracked file
 # under .cs are listed. Given the base, an ignored file the base holds byte
 # for byte at the same path (_mark_base_held) is left out, as the retire
-# leaves it out of the trash; one under a regenerable directory is listed
-# without that comparison, as the retire does not trash it either. Fails when
-# git cannot list them.
+# leaves it out of the trash, and so is a file under an import root the
+# feature has not changed since the copy (_worktree_import_unchanged, from
+# the base's record of the feature), which is never compared; one under a
+# regenerable directory is listed without that comparison, as the retire
+# does not trash it either. Fails when git cannot list them, and with 3 when
+# cs cannot tell which files under the import roots the feature changed.
+# The caller checks the base's record first (_worktree_import_record_check).
 _worktree_untracked_paths() {  # worktree_dir [base_dir]
-    local listing more regenerable
+    local listing more regenerable record name="${1##*/}"
     listing=$(_worktree_others "$1") || return 1
     more=$(_worktree_others "$1" --ignored) || return 1
     if [ -n "$more" ] && [ -n "${2:-}" ]; then
         regenerable=$(printf '%s\n' "$more" | _regenerable_filter regenerable) || return 1
-        more=$(printf '%s\n' "$more" | _regenerable_filter other | _mark_base_held "$1" "$2" | env LC_ALL=C sed -n 's/^other //p') || return 1
+        more=$(printf '%s\n' "$more" | _regenerable_filter other) || return 1
+        record=$(_worktree_import_record "$2" "${name#*@}")
+        if [ -n "$more" ] && [ -d "$record" ]; then
+            more=$(printf '%s\n' "$more" | _worktree_import_unchanged "$1" "$record" | env LC_ALL=C sed -n 's/^other //p') || return 3
+        fi
+        [ -z "$more" ] || more=$(printf '%s\n' "$more" | _mark_base_held "$1" "$2" | env LC_ALL=C sed -n 's/^other //p') || return 1
         [ -z "$regenerable" ] || more="$regenerable${more:+$'\n'$more}"
     fi
     [ -z "$more" ] || listing="${listing:+$listing$'\n'}$more"
@@ -711,7 +720,16 @@ _remove_one_session() {
                 local wt_branch
                 wt_branch=$(_read_local_state "$session_dir/.cs/local/state" task_branch)
                 local untracked untracked_listing="" nl=$'\n'
-                untracked=$(_worktree_untracked_paths "$session_dir" "$wt_base_dir") \
+                local import_record bad_record
+                import_record=$(_worktree_import_record "$wt_base_dir" "${session_name#*@}")
+                if [ -d "$import_record" ] && ! bad_record=$(_worktree_import_record_check "$import_record" "$session_dir"); then
+                    error "$bad_record, so nothing was removed. Delete $import_record to have cs -rm compare every ignored file of the feature with the base, then run it again."
+                fi
+                local listed=0
+                untracked=$(_worktree_untracked_paths "$session_dir" "$wt_base_dir") || listed=$?
+                [ "$listed" != 3 ] \
+                    || error "cs could not tell which files under the import roots of $session_dir the feature changed since the copy, so nothing was removed."
+                [ "$listed" = 0 ] \
                     || error "git could not list the files in $session_dir; refusing to remove what it cannot list"
                 if [ -n "$untracked" ]; then
                     untracked_listing=$(_untracked_listing "$session_dir" "$untracked") \
@@ -737,8 +755,17 @@ Add --delete-files to remove $them with --force"
                     info "Cancelled"
                     return 0
                 fi
+                # The copy kept the base's directory modes: a directory under
+                # a root the owner cannot write would stop the removal
+                # partway. The record's roots were checked above.
+                if [ -d "$import_record" ]; then
+                    _worktree_import_writable "$session_dir" "$import_record/roots" \
+                        || error "Could not give the owner write access to the directories under the roots $import_record names, which removing the worktree needs; nothing was removed"
+                fi
                 git -C "$wt_base_dir" worktree remove --force "$session_dir" \
                     || error "git worktree remove failed for $session_dir"
+                [ ! -d "$import_record" ] || rm -rf -- "$import_record" \
+                    || warn "Could not delete $import_record, the record of the directories cs copied into the removed feature; delete it by hand"
                 if [ -n "$wt_branch" ] \
                     && git -C "$wt_base_dir" rev-parse -q --verify "refs/heads/$wt_branch" >/dev/null 2>&1; then
                     if [ -n "$force" ]; then

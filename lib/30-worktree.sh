@@ -970,18 +970,26 @@ _path_goes_through_a_link() {  # root, relative path
 }
 
 # Writes to <out> the base's files that its .worktreeinclude names and git
-# ignores, each ended by a NUL; one check-ignore answers for the whole list.
+# ignores, each ended by a NUL, leaving out every file under the import roots
+# listed in <roots> (_worktree_import_roots), which are copied whole; one
+# check-ignore answers for the whole list.
 # Leaves what git said in _CS_WORKTREEINCLUDE_GIT_SAID. Fails when git cannot
 # list them: an unreadable .worktreeinclude would otherwise read as one that
 # names nothing. Git can list the files, exit 0 and still have said
 # something, as it does for each directory of the base it cannot read; the
 # caller shows those words as git's.
-_worktree_included_list() {  # base_dir out
-    local base="$1" named said status=0 nl=$'\n'
+_worktree_included_list() {  # base_dir out [roots]
+    local base="$1" named said status=0 nl=$'\n' root
+    local -a excluded=()
+    if [ -n "${3:-}" ]; then
+        while IFS= read -r -d '' root; do
+            excluded+=(":(exclude,literal)$root/")
+        done < "$3"
+    fi
     _CS_WORKTREEINCLUDE_GIT_SAID=""
     named=$(mktemp "${TMPDIR:-/tmp}/cs-worktreeinclude.XXXXXX") || return 1
     if said=$(git -C "$base" ls-files -z --others --ignored \
-            --exclude-from="$base/.worktreeinclude" 2>&1 > "$named"); then
+            --exclude-from="$base/.worktreeinclude" -- ${excluded[@]+"${excluded[@]}"} 2>&1 > "$named"); then
         _CS_WORKTREEINCLUDE_GIT_SAID=$said
         # check-ignore exits 1 when it names no path.
         said=$(git -C "$base" check-ignore -z --stdin < "$named" 2>&1 > "$2") \
@@ -1079,15 +1087,58 @@ create_worktree_session() {
 
     # The files .worktreeinclude names are listed once, before the worktree
     # exists, so a listing git cannot make leaves nothing behind; the copy
-    # after the add reads that list. This function runs command-substituted,
-    # so the trap is its subshell's own and removes the list however the
-    # create ends; a global, as the trap runs after the locals are gone.
-    _CS_WORKTREEINCLUDE_LIST=""
+    # after the add reads that list. So are the directories it names whole
+    # (_worktree_import_roots), with what their copy costs: a refusal of
+    # one comes before anything exists. This function runs
+    # command-substituted, so the trap is its subshell's own: it removes the
+    # lists however the create ends, and abandons a create that fails at or
+    # after git worktree add (_create_worktree_exit). Globals, as the trap runs
+    # after the locals are gone.
+    _CS_WORKTREEINCLUDE_LIST="" _CS_IMPORT_ROOTS="" _CS_IMPORT_STDERR="" _CS_WORKTREE_MADE="" _CS_WORKTREE_BRANCH_MADE="" _CS_IMPORT_RECORD_MADE=""
+    trap '_create_worktree_exit' EXIT
+    # A record of a feature of this name that is gone would be read as this
+    # one's.
+    local stale_record
+    stale_record=$(_worktree_import_record "$base_dir" "$task")
+    if [ -e "$stale_record" ] || [ -L "$stale_record" ]; then
+        ! _path_goes_through_a_link "$base_dir" "$CS_IMPORT_RECORDS_DIR/$task" \
+            || error "cs keeps the record of the directories it copies into a feature at $stale_record, and a link is on that path, so no feature was created. Replace the link with a directory, then create the feature again."
+        rm -rf -- "$stale_record" \
+            || error "Could not delete $stale_record, the record of an earlier feature named $task, so no feature was created"
+    fi
+    local capability="" import_notice="" refusal line made
     if [ -f "$base_dir/.worktreeinclude" ]; then
+        made=$(mktemp "${TMPDIR:-/tmp}/cs-stderr.XXXXXX" 2>&1) \
+            || error "Could not make a file to hold what git, find and perl say while cs reads the directories $base_dir/.worktreeinclude names, so no feature was created:
+$made"
+        _CS_IMPORT_STDERR=$made
+        made=$(mktemp "${TMPDIR:-/tmp}/cs-import-roots.XXXXXX" 2>&1) \
+            || error "Could not make a file to list the directories that $base_dir/.worktreeinclude names, so no feature was created:
+$made"
+        _CS_IMPORT_ROOTS=$made
+        refusal=$(_worktree_import_roots "$base_dir" "$_CS_IMPORT_ROOTS" "$_CS_IMPORT_STDERR") || error "$refusal"
+        # What it prints on success says why a directory line is no root.
+        while IFS= read -r line; do
+            [ -z "$line" ] || info "$line" >&2
+        done <<< "$refusal"
+        if [ -s "$_CS_IMPORT_ROOTS" ]; then
+            # Where the sessions root leads, as a link can lead to another
+            # volume.
+            local import_dest
+            import_dest=$(cd -P -- "$SESSIONS_ROOT" && pwd -P) \
+                || error "cs could not read where $SESSIONS_ROOT leads, so no feature was created"
+            capability=$(_worktree_import_capability "$base_dir" "$_CS_IMPORT_ROOTS" "$import_dest") \
+                || error "$capability, so no feature was created"
+            case "$capability" in
+                clone) ;;
+                "copy "*) import_notice=$(_worktree_import_space "$base_dir" "$_CS_IMPORT_ROOTS" "$import_dest" "${capability#copy }") \
+                    || error "$import_notice" ;;
+                *) error "cs read '$capability' as how to copy the directories $base_dir/.worktreeinclude names, and knows clone and copy, so no feature was created" ;;
+            esac
+        fi
         _CS_WORKTREEINCLUDE_LIST=$(mktemp "${TMPDIR:-/tmp}/cs-worktreeinclude.XXXXXX") \
             || error "Could not make a file to list the files that $base_dir/.worktreeinclude names, so no feature was created"
-        trap 'rm -f "$_CS_WORKTREEINCLUDE_LIST"' EXIT
-        _worktree_included_list "$base_dir" "$_CS_WORKTREEINCLUDE_LIST" \
+        _worktree_included_list "$base_dir" "$_CS_WORKTREEINCLUDE_LIST" "$_CS_IMPORT_ROOTS" \
             || error "Could not list the files that $base_dir/.worktreeinclude names, so no feature was created:
 $_CS_WORKTREEINCLUDE_GIT_SAID"
         [ -z "$_CS_WORKTREEINCLUDE_GIT_SAID" ] \
@@ -1095,21 +1146,35 @@ $_CS_WORKTREEINCLUDE_GIT_SAID"
 $_CS_WORKTREEINCLUDE_GIT_SAID" >&2
     fi
 
+    # What the add makes is the create's to remove when the add or a later
+    # step fails: the directory unless something was at its path already,
+    # the branch unless it existed. git can fail after making both, as it
+    # does when a post-checkout hook exits non-zero.
+    _CS_WORKTREE_BASE="$base_dir" _CS_WORKTREE_BRANCH="$branch"
+    [ -e "$wt_dir" ] || [ -L "$wt_dir" ] || _CS_WORKTREE_MADE="$wt_dir"
     if git -C "$base_dir" rev-parse -q --verify "refs/heads/$branch" >/dev/null 2>&1; then
         # The branch's own tip, not the base's HEAD, is where the feature
         # starts; say so, with how far behind the base that tip sits.
         local behind
         behind=$(git -C "$base_dir" rev-list --count "$branch..HEAD" 2>/dev/null) || behind="?"
         warn "Branch $branch already exists; the feature starts from its tip, $behind commit$([ "$behind" = 1 ] || printf s) behind $base_name" >&2
+        _CS_WORKTREE_BRANCH_MADE=0
         git -C "$base_dir" worktree add "$wt_dir" "$branch" >/dev/null \
             || error "git worktree add failed (is branch '$branch' checked out in another worktree?)"
     else
+        _CS_WORKTREE_BRANCH_MADE=1
         git -C "$base_dir" worktree add -b "$branch" "$wt_dir" >/dev/null \
             || error "git worktree add failed"
     fi
     # The checkout can carry a committed link or per-actor state from the
     # base's history; refuse before the state writes below go through it.
     cs_assert_local_untracked "$wt_dir"
+    if [ -s "$_CS_IMPORT_ROOTS" ]; then
+        [ -z "$import_notice" ] || info "$import_notice" >&2
+        refusal=$(_worktree_clone_roots "$base_dir" "$wt_dir" "$_CS_IMPORT_ROOTS" "$capability" "$_CS_IMPORT_STDERR") || error "$refusal"
+        _CS_IMPORT_RECORD_MADE=$(_worktree_import_record "$base_dir" "$task")
+        refusal=$(_worktree_import_record_write "$base_dir" "$task" "$wt_dir" "$_CS_IMPORT_ROOTS") || error "$refusal"
+    fi
     [ -z "$_CS_WORKTREEINCLUDE_LIST" ] || _worktree_carry_included "$base_dir" "$wt_dir" "$_CS_WORKTREEINCLUDE_LIST" \
         || warn "Could not read the list cs made of the files $base_dir/.worktreeinclude names, so none of them was copied" >&2
 
@@ -1189,7 +1254,27 @@ $_CS_WORKTREEINCLUDE_GIT_SAID" >&2
     _harden_session_meta "$wt_dir"
     chmod 700 "$wt_dir" 2>/dev/null || true
 
+    _CS_WORKTREE_MADE="" _CS_WORKTREE_BRANCH_MADE="" _CS_IMPORT_RECORD_MADE=""
     echo "$wt_dir"
+}
+
+# The EXIT handler of create_worktree_session's subshell: removes the lists it
+# made, and abandons what the add made (_worktree_abandon) when the create
+# exits non-zero at or after git worktree add. A subshell a step of the create runs in
+# does not run it: bash resets the trap there. Its own BASH_SUBSHELL is no
+# test of that, as bash 3.2 reads 0 in the trap of a command substitution
+# whose last command was the function.
+_create_worktree_exit() {
+    local status=$?
+    if [ "$status" != 0 ] && { [ -n "${_CS_WORKTREE_MADE:-}" ] || [ "${_CS_WORKTREE_BRANCH_MADE:-}" = 1 ]; }; then
+        _worktree_abandon "$_CS_WORKTREE_BASE" "$_CS_WORKTREE_MADE" "$_CS_WORKTREE_BRANCH" "$_CS_WORKTREE_BRANCH_MADE" "${_CS_IMPORT_ROOTS:-}" || true
+    fi
+    if [ "$status" != 0 ] && [ -n "${_CS_IMPORT_RECORD_MADE:-}" ]; then
+        rm -rf -- "$_CS_IMPORT_RECORD_MADE" \
+            || warn "cs could not delete $_CS_IMPORT_RECORD_MADE, the record of the half-made feature; delete it by hand" >&2
+    fi
+    rm -f "${_CS_WORKTREEINCLUDE_LIST:-}" "${_CS_IMPORT_ROOTS:-}" "${_CS_IMPORT_STDERR:-}"
+    return 0
 }
 
 # The /finish progress record: one JSON object, replaced whole at each step of
@@ -1257,7 +1342,9 @@ _finish_progress_exit() {  # exit status
 # Move the worktree's ignored files that are not regenerable to the system
 # trash, so retiring it deletes nothing git keeps no copy of; files under a
 # regenerable directory (CS_REGENERABLE_DIRS) go with the worktree, and so
-# does a file the base holds byte for byte (_mark_base_held). Leaves
+# does a file the base holds byte for byte (_mark_base_held), and a file
+# under an import root the feature has not changed since the clone
+# (_worktree_import_unchanged), which is never compared. Leaves
 # what it moved in _RETIRE_TRASHED_COUNT and _RETIRE_TRASHED_LINES (one line
 # per entry, by absolute path) for _retire_trashed_note. Refuses, having
 # removed nothing, when no trash command is installed or its first call
@@ -1271,10 +1358,22 @@ _retire_trash_ignored_work() {  # wt_dir task base_dir
     trash_paths=$(printf '%s\n' "$ignored" | _regenerable_filter other)
     [ -n "$trash_paths" ] || return 0
     regenerable=$(printf '%s\n' "$ignored" | _regenerable_filter regenerable)
-    marked=$(printf '%s\n' "$trash_paths" | _mark_base_held "$wt_dir" "$base_dir")
-    held=$(printf '%s\n' "$marked" | env LC_ALL=C sed -n 's/^held //p')
-    trash_paths=$(printf '%s\n' "$marked" | env LC_ALL=C sed -n 's/^other //p')
+    local unchanged="" split record
+    record=$(_worktree_import_record "$base_dir" "$task")
+    if [ -d "$record" ]; then
+        split=$(printf '%s\n' "$trash_paths" | _worktree_import_unchanged "$wt_dir" "$record") \
+            || error "Could not list the files changed since the feature's creation in the directories $record names; nothing was removed"
+        unchanged=$(printf '%s\n' "$split" | env LC_ALL=C sed -n 's/^unchanged //p')
+        trash_paths=$(printf '%s\n' "$split" | env LC_ALL=C sed -n 's/^other //p')
+    fi
+    held=""
+    if [ -n "$trash_paths" ]; then
+        marked=$(printf '%s\n' "$trash_paths" | _mark_base_held "$wt_dir" "$base_dir")
+        held=$(printf '%s\n' "$marked" | env LC_ALL=C sed -n 's/^held //p')
+        trash_paths=$(printf '%s\n' "$marked" | env LC_ALL=C sed -n 's/^other //p')
+    fi
     [ -n "$trash_paths" ] || return 0
+    [ -z "$unchanged" ] || held="${held:+$held$nl}$unchanged"
     [ -z "$held" ] || regenerable="${regenerable:+$regenerable$nl}$held"
     input=$(_untracked_listing_input "$wt_dir" "$trash_paths" "$regenerable") \
         && entries=$(printf '%s\n' "$input" | _untracked_entries) \
@@ -1647,6 +1746,22 @@ $missing"
             error "Could not copy the session records of $wt_dir; nothing was removed"
         fi
     fi
+    # The copy kept the base's directory modes: a directory under a root the
+    # owner cannot write would stop both the trash step and git worktree
+    # remove partway. The record's roots are checked before any mode
+    # changes.
+    local import_record bad_record
+    import_record=$(_worktree_import_record "$base_dir" "$task")
+    if [ -d "$import_record" ]; then
+        if ! bad_record=$(_worktree_import_record_check "$import_record" "$wt_dir"); then
+            _cs_unlock "$wt_dir/.cs/session.mutex.lock"
+            error "$bad_record, so nothing was removed. Delete $import_record to have the retire compare every ignored file of the feature with the base, then run /finish $task again."
+        fi
+        if ! _worktree_import_writable "$wt_dir" "$import_record/roots"; then
+            _cs_unlock "$wt_dir/.cs/session.mutex.lock"
+            error "Could not give the owner write access to the directories under the roots $import_record names, which removing the worktree needs; nothing was removed"
+        fi
+    fi
     _retire_trash_ignored_work "$wt_dir" "$task" "$base_dir"
     local trashed nl=$'\n'
     trashed=$(_retire_trashed_note " before this failed")
@@ -1706,6 +1821,8 @@ $remove_err${trashed:+$nl$trashed}"
         error "git worktree remove failed for $wt_dir; nothing was fused or deleted
 $remove_err${trashed:+$nl$trashed}"
     fi
+    [ ! -d "$import_record" ] || rm -rf -- "$import_record" \
+        || warn "Could not delete $import_record, the record of the directories cs copied into the retired feature; delete it by hand"
     _cs_unlock "$wt_dir/.cs/session.mutex.lock"
     ( fuse_session_records "$aside/cs" "$base_dir/.cs" "$task" ) \
         || error "The worktree $wt_dir is removed, but its session records could not be fused into $base_dir/.cs: they are at $aside/cs. Fuse what is missing by hand, $(_hand_fuse_rules "$base_dir" "$task"), then delete that directory.${trashed:+$nl$trashed}"

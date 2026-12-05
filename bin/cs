@@ -6035,18 +6035,26 @@ _path_goes_through_a_link() {  # root, relative path
 }
 
 # Writes to <out> the base's files that its .worktreeinclude names and git
-# ignores, each ended by a NUL; one check-ignore answers for the whole list.
+# ignores, each ended by a NUL, leaving out every file under the import roots
+# listed in <roots> (_worktree_import_roots), which are copied whole; one
+# check-ignore answers for the whole list.
 # Leaves what git said in _CS_WORKTREEINCLUDE_GIT_SAID. Fails when git cannot
 # list them: an unreadable .worktreeinclude would otherwise read as one that
 # names nothing. Git can list the files, exit 0 and still have said
 # something, as it does for each directory of the base it cannot read; the
 # caller shows those words as git's.
-_worktree_included_list() {  # base_dir out
-    local base="$1" named said status=0 nl=$'\n'
+_worktree_included_list() {  # base_dir out [roots]
+    local base="$1" named said status=0 nl=$'\n' root
+    local -a excluded=()
+    if [ -n "${3:-}" ]; then
+        while IFS= read -r -d '' root; do
+            excluded+=(":(exclude,literal)$root/")
+        done < "$3"
+    fi
     _CS_WORKTREEINCLUDE_GIT_SAID=""
     named=$(mktemp "${TMPDIR:-/tmp}/cs-worktreeinclude.XXXXXX") || return 1
     if said=$(git -C "$base" ls-files -z --others --ignored \
-            --exclude-from="$base/.worktreeinclude" 2>&1 > "$named"); then
+            --exclude-from="$base/.worktreeinclude" -- ${excluded[@]+"${excluded[@]}"} 2>&1 > "$named"); then
         _CS_WORKTREEINCLUDE_GIT_SAID=$said
         # check-ignore exits 1 when it names no path.
         said=$(git -C "$base" check-ignore -z --stdin < "$named" 2>&1 > "$2") \
@@ -6144,15 +6152,58 @@ create_worktree_session() {
 
     # The files .worktreeinclude names are listed once, before the worktree
     # exists, so a listing git cannot make leaves nothing behind; the copy
-    # after the add reads that list. This function runs command-substituted,
-    # so the trap is its subshell's own and removes the list however the
-    # create ends; a global, as the trap runs after the locals are gone.
-    _CS_WORKTREEINCLUDE_LIST=""
+    # after the add reads that list. So are the directories it names whole
+    # (_worktree_import_roots), with what their copy costs: a refusal of
+    # one comes before anything exists. This function runs
+    # command-substituted, so the trap is its subshell's own: it removes the
+    # lists however the create ends, and abandons a create that fails at or
+    # after git worktree add (_create_worktree_exit). Globals, as the trap runs
+    # after the locals are gone.
+    _CS_WORKTREEINCLUDE_LIST="" _CS_IMPORT_ROOTS="" _CS_IMPORT_STDERR="" _CS_WORKTREE_MADE="" _CS_WORKTREE_BRANCH_MADE="" _CS_IMPORT_RECORD_MADE=""
+    trap '_create_worktree_exit' EXIT
+    # A record of a feature of this name that is gone would be read as this
+    # one's.
+    local stale_record
+    stale_record=$(_worktree_import_record "$base_dir" "$task")
+    if [ -e "$stale_record" ] || [ -L "$stale_record" ]; then
+        ! _path_goes_through_a_link "$base_dir" "$CS_IMPORT_RECORDS_DIR/$task" \
+            || error "cs keeps the record of the directories it copies into a feature at $stale_record, and a link is on that path, so no feature was created. Replace the link with a directory, then create the feature again."
+        rm -rf -- "$stale_record" \
+            || error "Could not delete $stale_record, the record of an earlier feature named $task, so no feature was created"
+    fi
+    local capability="" import_notice="" refusal line made
     if [ -f "$base_dir/.worktreeinclude" ]; then
+        made=$(mktemp "${TMPDIR:-/tmp}/cs-stderr.XXXXXX" 2>&1) \
+            || error "Could not make a file to hold what git, find and perl say while cs reads the directories $base_dir/.worktreeinclude names, so no feature was created:
+$made"
+        _CS_IMPORT_STDERR=$made
+        made=$(mktemp "${TMPDIR:-/tmp}/cs-import-roots.XXXXXX" 2>&1) \
+            || error "Could not make a file to list the directories that $base_dir/.worktreeinclude names, so no feature was created:
+$made"
+        _CS_IMPORT_ROOTS=$made
+        refusal=$(_worktree_import_roots "$base_dir" "$_CS_IMPORT_ROOTS" "$_CS_IMPORT_STDERR") || error "$refusal"
+        # What it prints on success says why a directory line is no root.
+        while IFS= read -r line; do
+            [ -z "$line" ] || info "$line" >&2
+        done <<< "$refusal"
+        if [ -s "$_CS_IMPORT_ROOTS" ]; then
+            # Where the sessions root leads, as a link can lead to another
+            # volume.
+            local import_dest
+            import_dest=$(cd -P -- "$SESSIONS_ROOT" && pwd -P) \
+                || error "cs could not read where $SESSIONS_ROOT leads, so no feature was created"
+            capability=$(_worktree_import_capability "$base_dir" "$_CS_IMPORT_ROOTS" "$import_dest") \
+                || error "$capability, so no feature was created"
+            case "$capability" in
+                clone) ;;
+                "copy "*) import_notice=$(_worktree_import_space "$base_dir" "$_CS_IMPORT_ROOTS" "$import_dest" "${capability#copy }") \
+                    || error "$import_notice" ;;
+                *) error "cs read '$capability' as how to copy the directories $base_dir/.worktreeinclude names, and knows clone and copy, so no feature was created" ;;
+            esac
+        fi
         _CS_WORKTREEINCLUDE_LIST=$(mktemp "${TMPDIR:-/tmp}/cs-worktreeinclude.XXXXXX") \
             || error "Could not make a file to list the files that $base_dir/.worktreeinclude names, so no feature was created"
-        trap 'rm -f "$_CS_WORKTREEINCLUDE_LIST"' EXIT
-        _worktree_included_list "$base_dir" "$_CS_WORKTREEINCLUDE_LIST" \
+        _worktree_included_list "$base_dir" "$_CS_WORKTREEINCLUDE_LIST" "$_CS_IMPORT_ROOTS" \
             || error "Could not list the files that $base_dir/.worktreeinclude names, so no feature was created:
 $_CS_WORKTREEINCLUDE_GIT_SAID"
         [ -z "$_CS_WORKTREEINCLUDE_GIT_SAID" ] \
@@ -6160,21 +6211,35 @@ $_CS_WORKTREEINCLUDE_GIT_SAID"
 $_CS_WORKTREEINCLUDE_GIT_SAID" >&2
     fi
 
+    # What the add makes is the create's to remove when the add or a later
+    # step fails: the directory unless something was at its path already,
+    # the branch unless it existed. git can fail after making both, as it
+    # does when a post-checkout hook exits non-zero.
+    _CS_WORKTREE_BASE="$base_dir" _CS_WORKTREE_BRANCH="$branch"
+    [ -e "$wt_dir" ] || [ -L "$wt_dir" ] || _CS_WORKTREE_MADE="$wt_dir"
     if git -C "$base_dir" rev-parse -q --verify "refs/heads/$branch" >/dev/null 2>&1; then
         # The branch's own tip, not the base's HEAD, is where the feature
         # starts; say so, with how far behind the base that tip sits.
         local behind
         behind=$(git -C "$base_dir" rev-list --count "$branch..HEAD" 2>/dev/null) || behind="?"
         warn "Branch $branch already exists; the feature starts from its tip, $behind commit$([ "$behind" = 1 ] || printf s) behind $base_name" >&2
+        _CS_WORKTREE_BRANCH_MADE=0
         git -C "$base_dir" worktree add "$wt_dir" "$branch" >/dev/null \
             || error "git worktree add failed (is branch '$branch' checked out in another worktree?)"
     else
+        _CS_WORKTREE_BRANCH_MADE=1
         git -C "$base_dir" worktree add -b "$branch" "$wt_dir" >/dev/null \
             || error "git worktree add failed"
     fi
     # The checkout can carry a committed link or per-actor state from the
     # base's history; refuse before the state writes below go through it.
     cs_assert_local_untracked "$wt_dir"
+    if [ -s "$_CS_IMPORT_ROOTS" ]; then
+        [ -z "$import_notice" ] || info "$import_notice" >&2
+        refusal=$(_worktree_clone_roots "$base_dir" "$wt_dir" "$_CS_IMPORT_ROOTS" "$capability" "$_CS_IMPORT_STDERR") || error "$refusal"
+        _CS_IMPORT_RECORD_MADE=$(_worktree_import_record "$base_dir" "$task")
+        refusal=$(_worktree_import_record_write "$base_dir" "$task" "$wt_dir" "$_CS_IMPORT_ROOTS") || error "$refusal"
+    fi
     [ -z "$_CS_WORKTREEINCLUDE_LIST" ] || _worktree_carry_included "$base_dir" "$wt_dir" "$_CS_WORKTREEINCLUDE_LIST" \
         || warn "Could not read the list cs made of the files $base_dir/.worktreeinclude names, so none of them was copied" >&2
 
@@ -6254,7 +6319,27 @@ $_CS_WORKTREEINCLUDE_GIT_SAID" >&2
     _harden_session_meta "$wt_dir"
     chmod 700 "$wt_dir" 2>/dev/null || true
 
+    _CS_WORKTREE_MADE="" _CS_WORKTREE_BRANCH_MADE="" _CS_IMPORT_RECORD_MADE=""
     echo "$wt_dir"
+}
+
+# The EXIT handler of create_worktree_session's subshell: removes the lists it
+# made, and abandons what the add made (_worktree_abandon) when the create
+# exits non-zero at or after git worktree add. A subshell a step of the create runs in
+# does not run it: bash resets the trap there. Its own BASH_SUBSHELL is no
+# test of that, as bash 3.2 reads 0 in the trap of a command substitution
+# whose last command was the function.
+_create_worktree_exit() {
+    local status=$?
+    if [ "$status" != 0 ] && { [ -n "${_CS_WORKTREE_MADE:-}" ] || [ "${_CS_WORKTREE_BRANCH_MADE:-}" = 1 ]; }; then
+        _worktree_abandon "$_CS_WORKTREE_BASE" "$_CS_WORKTREE_MADE" "$_CS_WORKTREE_BRANCH" "$_CS_WORKTREE_BRANCH_MADE" "${_CS_IMPORT_ROOTS:-}" || true
+    fi
+    if [ "$status" != 0 ] && [ -n "${_CS_IMPORT_RECORD_MADE:-}" ]; then
+        rm -rf -- "$_CS_IMPORT_RECORD_MADE" \
+            || warn "cs could not delete $_CS_IMPORT_RECORD_MADE, the record of the half-made feature; delete it by hand" >&2
+    fi
+    rm -f "${_CS_WORKTREEINCLUDE_LIST:-}" "${_CS_IMPORT_ROOTS:-}" "${_CS_IMPORT_STDERR:-}"
+    return 0
 }
 
 # The /finish progress record: one JSON object, replaced whole at each step of
@@ -6322,7 +6407,9 @@ _finish_progress_exit() {  # exit status
 # Move the worktree's ignored files that are not regenerable to the system
 # trash, so retiring it deletes nothing git keeps no copy of; files under a
 # regenerable directory (CS_REGENERABLE_DIRS) go with the worktree, and so
-# does a file the base holds byte for byte (_mark_base_held). Leaves
+# does a file the base holds byte for byte (_mark_base_held), and a file
+# under an import root the feature has not changed since the clone
+# (_worktree_import_unchanged), which is never compared. Leaves
 # what it moved in _RETIRE_TRASHED_COUNT and _RETIRE_TRASHED_LINES (one line
 # per entry, by absolute path) for _retire_trashed_note. Refuses, having
 # removed nothing, when no trash command is installed or its first call
@@ -6336,10 +6423,22 @@ _retire_trash_ignored_work() {  # wt_dir task base_dir
     trash_paths=$(printf '%s\n' "$ignored" | _regenerable_filter other)
     [ -n "$trash_paths" ] || return 0
     regenerable=$(printf '%s\n' "$ignored" | _regenerable_filter regenerable)
-    marked=$(printf '%s\n' "$trash_paths" | _mark_base_held "$wt_dir" "$base_dir")
-    held=$(printf '%s\n' "$marked" | env LC_ALL=C sed -n 's/^held //p')
-    trash_paths=$(printf '%s\n' "$marked" | env LC_ALL=C sed -n 's/^other //p')
+    local unchanged="" split record
+    record=$(_worktree_import_record "$base_dir" "$task")
+    if [ -d "$record" ]; then
+        split=$(printf '%s\n' "$trash_paths" | _worktree_import_unchanged "$wt_dir" "$record") \
+            || error "Could not list the files changed since the feature's creation in the directories $record names; nothing was removed"
+        unchanged=$(printf '%s\n' "$split" | env LC_ALL=C sed -n 's/^unchanged //p')
+        trash_paths=$(printf '%s\n' "$split" | env LC_ALL=C sed -n 's/^other //p')
+    fi
+    held=""
+    if [ -n "$trash_paths" ]; then
+        marked=$(printf '%s\n' "$trash_paths" | _mark_base_held "$wt_dir" "$base_dir")
+        held=$(printf '%s\n' "$marked" | env LC_ALL=C sed -n 's/^held //p')
+        trash_paths=$(printf '%s\n' "$marked" | env LC_ALL=C sed -n 's/^other //p')
+    fi
     [ -n "$trash_paths" ] || return 0
+    [ -z "$unchanged" ] || held="${held:+$held$nl}$unchanged"
     [ -z "$held" ] || regenerable="${regenerable:+$regenerable$nl}$held"
     input=$(_untracked_listing_input "$wt_dir" "$trash_paths" "$regenerable") \
         && entries=$(printf '%s\n' "$input" | _untracked_entries) \
@@ -6712,6 +6811,22 @@ $missing"
             error "Could not copy the session records of $wt_dir; nothing was removed"
         fi
     fi
+    # The copy kept the base's directory modes: a directory under a root the
+    # owner cannot write would stop both the trash step and git worktree
+    # remove partway. The record's roots are checked before any mode
+    # changes.
+    local import_record bad_record
+    import_record=$(_worktree_import_record "$base_dir" "$task")
+    if [ -d "$import_record" ]; then
+        if ! bad_record=$(_worktree_import_record_check "$import_record" "$wt_dir"); then
+            _cs_unlock "$wt_dir/.cs/session.mutex.lock"
+            error "$bad_record, so nothing was removed. Delete $import_record to have the retire compare every ignored file of the feature with the base, then run /finish $task again."
+        fi
+        if ! _worktree_import_writable "$wt_dir" "$import_record/roots"; then
+            _cs_unlock "$wt_dir/.cs/session.mutex.lock"
+            error "Could not give the owner write access to the directories under the roots $import_record names, which removing the worktree needs; nothing was removed"
+        fi
+    fi
     _retire_trash_ignored_work "$wt_dir" "$task" "$base_dir"
     local trashed nl=$'\n'
     trashed=$(_retire_trashed_note " before this failed")
@@ -6771,6 +6886,8 @@ $remove_err${trashed:+$nl$trashed}"
         error "git worktree remove failed for $wt_dir; nothing was fused or deleted
 $remove_err${trashed:+$nl$trashed}"
     fi
+    [ ! -d "$import_record" ] || rm -rf -- "$import_record" \
+        || warn "Could not delete $import_record, the record of the directories cs copied into the retired feature; delete it by hand"
     _cs_unlock "$wt_dir/.cs/session.mutex.lock"
     ( fuse_session_records "$aside/cs" "$base_dir/.cs" "$task" ) \
         || error "The worktree $wt_dir is removed, but its session records could not be fused into $base_dir/.cs: they are at $aside/cs. Fuse what is missing by hand, $(_hand_fuse_rules "$base_dir" "$task"), then delete that directory.${trashed:+$nl$trashed}"
@@ -8367,6 +8484,659 @@ run_features() {  # base_name [--porcelain]
 }
 
 # Ensure auto memory directory exists and migrate from default location
+# The directory under a base's .cs/local that holds, for each feature, the
+# record of what cs copied into it (_worktree_import_record): <task>/roots,
+# the feature's import roots, each ended by a NUL, and <task>/files, each
+# file under them as the copy left it. The base's, never the feature's, so
+# nothing the feature writes decides what its retire reads as unchanged.
+CS_IMPORT_RECORDS_DIR=".cs/local/worktree-imports"
+
+# The perl program that lists each file under the roots named in <roots>,
+# below <top>, as "<inode> <status time to the microsecond>", a tab and its
+# path from <top>, ended by a NUL ("write"). Given such a list as <files>
+# ("classify"), it reads paths from <top> one per line on stdin
+# (_names_as_lines) and prints each after "unchanged " when it lies under a
+# root and the list holds it as it is, else after "other ": a file new,
+# moved in, or with another inode or status time is changed. Writing a
+# file's content or mode changes its status time and nothing sets it back.
+# A path ending in "/" is a nested repository git lists whole, unchanged
+# only when no changed file lies inside it. Paths compare in precomposed
+# form, since git lists names precomposed where the disk may hold them
+# decomposed; two names that differ only so compare as one, which can only
+# make a file read as changed. A root that is a link or no directory holds
+# nothing. Any warning, such as a directory it cannot read, is fatal.
+_CS_IMPORT_FILES_PERL='
+use strict; use warnings; use File::Find (); use Time::HiRes (); use Fcntl qw(S_ISDIR);
+use Encode (); use Unicode::Normalize ();
+local $SIG{__WARN__} = sub { die "cs: $_[0]" };
+my ($mode, $top, $roots, $files) = @ARGV;
+sub key {
+    my ($name) = @_;
+    my $text = eval { Encode::decode("UTF-8", $name, Encode::FB_CROAK | Encode::LEAVE_SRC) };
+    return defined $text ? Encode::encode("UTF-8", Unicode::Normalize::NFC($text)) : $name;
+}
+my (@roots, %was, %changed);
+{
+    local $/ = "\0";
+    open(my $in, "<", $roots) or die "cs: cannot read $roots: $!\n";
+    @roots = <$in>;
+    close $in;
+    chomp @roots;
+    if ($mode eq "classify") {
+        open(my $list, "<", $files) or die "cs: cannot read $files: $!\n";
+        while (my $record = <$list>) {
+            chomp $record;
+            my ($was_key, $path) = $record =~ /\A(\d+ \d+\.\d{6})\t(.+)\z/s or die "cs: $files holds a record cs cannot read\n";
+            $was{$path} = $was_key;
+        }
+        close $list;
+    }
+}
+binmode STDOUT;
+for my $root (@roots) {
+    my $dir = "$top/$root";
+    next if -l $dir || ! -d $dir;
+    File::Find::find({ no_chdir => 1, wanted => sub {
+        my @st = Time::HiRes::lstat($File::Find::name) or die "cs: cannot read $File::Find::name: $!\n";
+        return if S_ISDIR($st[2]);
+        my $path = substr($File::Find::name, length($top) + 1);
+        my $now = sprintf("%d %.6f", $st[1], $st[10]);
+        if ($mode eq "write") {
+            print "$now\t$path\0";
+        } elsif (!defined $was{$path} || $was{$path} ne $now) {
+            $changed{key($path)} = 1;
+        }
+    } }, $dir);
+}
+exit 0 if $mode eq "write";
+my @under = map { key($_) . "/" } @roots;
+while (my $line = <STDIN>) {
+    chomp $line;
+    (my $name = $line) =~ s/\\([\\n])/$1 eq "n" ? "\n" : "\\"/ge;
+    my $name_key = key($name);
+    my $inside = grep { index($name_key, $_) == 0 } @under;
+    my $touched = $changed{$name_key};
+    if ($inside && !$touched && $name_key =~ m{/\z}) {
+        $touched = grep { index($_, $name_key) == 0 } keys %changed;
+    }
+    print +($inside && !$touched ? "unchanged " : "other "), $line, "\n";
+}
+'
+
+# The record of the import roots cs copied into the feature <task> of
+# <base_dir> (CS_IMPORT_RECORDS_DIR).
+_worktree_import_record() {  # base_dir task
+    printf '%s/%s/%s\n' "$1" "$CS_IMPORT_RECORDS_DIR" "$2"
+}
+
+# Writes the record of the roots listed in <roots>, as the copy left them in
+# <wt_dir>, for the feature <task> of <base_dir>, replacing any record there
+# under that name. Prints why, and fails, when a link is on its path or it
+# cannot be written. Runs command-substituted: never warns or exits.
+_worktree_import_record_write() {  # base_dir task wt_dir roots
+    local record said
+    record=$(_worktree_import_record "$1" "$2")
+    if _path_goes_through_a_link "$1" "$CS_IMPORT_RECORDS_DIR/$2"; then
+        printf 'cs keeps the record of the directories it copies into a feature at %s, and a link is on that path, so no feature was created. Replace the link with a directory, then create the feature again.\n' "$record"
+        return 1
+    fi
+    if ! said=$( { rm -rf -- "$record" && mkdir -p -- "$record" && cat -- "$4" > "$record/roots" \
+            && perl -e "$_CS_IMPORT_FILES_PERL" write "$3" "$record/roots" > "$record/files"; } 2>&1); then
+        printf 'cs could not write the record of the directories it copied into the feature at %s, so no feature was created:\n%s\n' "$record" "$said"
+        return 1
+    fi
+}
+
+# Prints why, and fails, when <record> lacks its roots or files list, when
+# its files list is cut short or holds a record cs cannot read, or when it
+# names a root that is no directory inside <wt_dir>: an empty name, an
+# absolute one, one holding a "." or ".." name, or one on a path through a
+# link. Every use of a record's roots, a
+# change of mode above all, asks this first. Runs command-substituted.
+_worktree_import_record_check() {  # record wt_dir
+    local root
+    if [ ! -f "$1/roots" ] || [ ! -f "$1/files" ]; then
+        printf 'The record cs keeps of the directories it copied into the feature, %s, lacks its roots or files list' "$1"
+        return 1
+    fi
+    # Each record of the files list as _CS_IMPORT_FILES_PERL writes it, the
+    # last one ended by its NUL too, so a list cut short is never read as a
+    # shorter one.
+    if ! perl -0 -ne 'chomp or exit 1; /\A\d+ \d+\.\d{6}\t./s or exit 1' -- "$1/files" 2> /dev/null; then
+        printf 'The record cs keeps of the directories it copied into the feature, %s, has a files list cs cannot read' "$1"
+        return 1
+    fi
+    while IFS= read -r -d '' root; do
+        _worktree_import_root_inside "$2" "$root" && continue
+        printf 'The record cs keeps of the directories it copied into the feature, %s, names %s, which is no directory inside the feature' "$1" "$(_printable_name "$root")"
+        return 1
+    done < "$1/roots"
+}
+
+# Whether <root> names a directory path inside <wt_dir>: not empty or
+# absolute, holding no "." or ".." name, and on no link.
+_worktree_import_root_inside() {  # wt_dir root
+    case "/$2/" in
+        //|/[/]*|*/./*|*/../*) return 1 ;;
+    esac
+    ! _path_goes_through_a_link "$1" "$2"
+}
+
+# Whether the cp on PATH is GNU's (or one that answers as it does), which
+# clones with --reflink=always; else it is BSD's, which clones with -c. Read
+# from what cp does: GNU's cp prints its version, BSD's refuses the option.
+_cp_is_gnu() {
+    cp --version >/dev/null 2>&1
+}
+
+# The device number of <path>, by behaviour: GNU stat's -c, then BSD stat's
+# -f, so a GNU stat first on a Mac's PATH answers too.
+_device_of() {  # path
+    stat -c %d "$1" 2>/dev/null || stat -f %d "$1" 2>/dev/null
+}
+
+# Prints "<total KiB> <free KiB> <mount point>" for the volume that holds
+# <dir>, from one df line. The numbers are found by their shape, so a
+# filesystem name or a mount point holding a space reads right. Fails when df
+# fails or prints no such line.
+_volume_space() {  # dir
+    local out
+    out=$(df -kP "$1") || return 1
+    printf '%s\n' "$out" | env LC_ALL=C awk '
+        NR > 1 && match($0, / [0-9]+ +[0-9]+ +[0-9]+ +[0-9]+% /) {
+            split(substr($0, RSTART, RLENGTH), f, " ")
+            point = substr($0, RSTART + RLENGTH)
+            sub(/^ +/, "", point)
+            line = f[1] " " f[3] " " point
+        }
+        END { if (line == "") exit 1; print line }'
+}
+
+# The filesystem type of the volume that holds <dir>: its mount point from
+# df, then that mount point's last line in the mount table, in BSD's form
+# ("<dev> on <point> (apfs, ...)") or Linux's ("<dev> on <point> type ext4
+# (...)"). Fails when either cannot be read or names no type.
+_volume_fs_type() {  # dir
+    local space table
+    space=$(_volume_space "$1") || return 1
+    table=$(mount) || return 1
+    printf '%s\n' "$table" | env LC_ALL=C CS_MOUNT_POINT="${space#* * }" awk '
+        {
+            bsd = " on " ENVIRON["CS_MOUNT_POINT"] " ("
+            gnu = " on " ENVIRON["CS_MOUNT_POINT"] " type "
+            if ((i = index($0, bsd)) > 0) {
+                rest = substr($0, i + length(bsd))
+                sub(/[,)].*/, "", rest)
+                fs = rest
+            } else if ((i = index($0, gnu)) > 0) {
+                rest = substr($0, i + length(gnu))
+                sub(/ .*/, "", rest)
+                fs = rest
+            }
+        }
+        END { if (fs == "") exit 1; print fs }'
+}
+
+# Prints "clone" or "copy <why>" for copying from <src_dir> into <dest_dir>'s
+# volume, <why> a clause that follows "since"; both are read where they lead
+# (pwd -P), as a link can lead to another volume. A clone needs one device
+# and one mount point for both (two volumes can share a device number, as /
+# and /System/Volumes/Data do on macOS) and a filesystem that clones: with GNU's cp, --reflink=always
+# succeeding on a probe file in <dest_dir> (GNU refuses rather than copy);
+# with BSD's, apfs. cp -c's exit status is never read for this: BSD's cp
+# falls back to a full copy without a word where it cannot clone. Fails,
+# printing why, when it cannot tell. Runs command-substituted: never warns or
+# exits.
+_clone_capability() {  # src_dir dest_dir
+    local src dest src_dev dest_dev src_space dest_space probe fs
+    if ! src=$(cd -P -- "$1" && pwd -P) || ! dest=$(cd -P -- "$2" && pwd -P); then
+        printf 'cs could not read where %s and %s lead\n' "$1" "$2"
+        return 1
+    fi
+    set -- "$src" "$dest"
+    if ! src_dev=$(_device_of "$1") || ! dest_dev=$(_device_of "$2") \
+        || ! src_space=$(_volume_space "$1") || ! dest_space=$(_volume_space "$2"); then
+        printf 'cs could not read which volume holds %s and which holds %s\n' "$1" "$2"
+        return 1
+    fi
+    if [ "$src_dev" != "$dest_dev" ] || [ "${src_space#* * }" != "${dest_space#* * }" ]; then
+        printf 'copy %s is on another volume than %s\n' "$2" "$1"
+        return 0
+    fi
+    if _cp_is_gnu; then
+        if ! probe=$(mktemp "$2/.cs-clone-probe.XXXXXX") || ! printf 'x\n' > "$probe"; then
+            [ -z "$probe" ] || rm -f "$probe"
+            printf 'cs could not write a file in %s to learn whether its volume clones files\n' "$2"
+            return 1
+        fi
+        if cp --reflink=always "$probe" "$probe.clone" 2>/dev/null; then
+            echo clone
+        else
+            printf 'copy the volume of %s cannot clone files\n' "$2"
+        fi
+        rm -f "$probe" "$probe.clone"
+        return 0
+    fi
+    if ! fs=$(_volume_fs_type "$2"); then
+        printf 'cs could not tell the filesystem of %s from df and mount\n' "$2"
+        return 1
+    fi
+    if [ "$fs" = apfs ]; then
+        echo clone
+    else
+        printf 'copy %s is on %s, which cannot clone files\n' "$2" "$fs"
+    fi
+}
+
+# Prints "clone" or "copy <why>" for copying every root listed in <roots>
+# from <base_dir> into <dest_dir>'s volume: a copy when a volume is mounted
+# at or under a root (_volume_mounted_under), since a clone cannot cross
+# volumes and cp copies such a mount's files in full, else what
+# _clone_capability says of the base. Fails, printing why, when it cannot
+# tell. Runs command-substituted: never warns or exits.
+_worktree_import_capability() {  # base_dir roots dest_dir
+    local root mounted
+    while IFS= read -r -d '' root; do
+        if ! mounted=$(_volume_mounted_under "$1/$root"); then
+            printf 'cs could not read the mount table to learn whether a volume is mounted inside %s/%s/\n' "$1" "$root"
+            return 1
+        fi
+        if [ -n "$mounted" ]; then
+            printf 'copy a volume is mounted at %s, inside %s/\n' "$mounted" "$root"
+            return 0
+        fi
+    done < "$2"
+    _clone_capability "$1" "$3"
+}
+
+# <kib> as a size a message prints: GB from 1 GB up, else MB, one decimal.
+_kib_human() {  # kib
+    env LC_ALL=C awk -v k="$1" 'BEGIN {
+        if (k >= 1048576) printf "%.1f GB", k / 1048576
+        else printf "%.1f MB", k / 1024
+    }'
+}
+
+# The perl program that finds, under <dir>, the first link that would not
+# stay inside the checkout <top> once copied into a feature at the same
+# path: a link that stays leads to the feature's own file, as a workspace's
+# link from node_modules to one of its packages does. A link is judged by
+# its text, from its own directory under <top>, one name at a time: a ".."
+# above <top> leaves the checkout, even where later names would come back
+# in through the base's own name, since from the feature they lead into the
+# base. A name that is a link under <top> is followed by its own text the
+# same way, from its own directory; a name past what exists is taken as
+# written. An absolute target never stays: from the feature it still names
+# the base's file. A walk that comes back to a link it passed, with the same
+# names still to read, loops, and no path through it opens: it stays. One
+# that passes more than 40 links without looping is followed no further,
+# past the 32 links macOS follows and the 40 Linux does. Prints the first
+# link that does not stay and its target, one per line as _names_as_lines
+# writes them, and exits 1 when it leads outside, 3 when its walk passes
+# more than 40 links; exits 0 when every link stays, and 2, saying why on
+# stderr, when it cannot read a link. One process for every link, however
+# many a root holds.
+_CS_IMPORT_LINKS_PERL='
+use strict; use warnings; use File::Find ();
+my ($top, $dir) = @ARGV;
+sub line { my ($name) = @_; $name =~ s/\\/\\\\/g; $name =~ s/\n/\\n/g; return "$name\n" }
+# 1 when the link stays, 0 when it leads outside, 2 when its walk passes
+# more than 40 links.
+sub stays {
+    my ($link, $target) = @_;
+    my @at = split m{/}, substr($link, length($top) + 1);
+    pop @at;
+    my @rest = split m{/}, $target;
+    my ($hops, %passed) = (0);
+    return 0 if $target =~ m{\A/};
+    while (@rest) {
+        my $part = shift @rest;
+        next if $part eq "" || $part eq ".";
+        if ($part eq "..") {
+            return 0 unless @at;
+            pop @at;
+            next;
+        }
+        push @at, $part;
+        my $here = join "/", $top, @at;
+        next unless -l $here;
+        return 1 if $passed{join "\0", $here, @rest}++;
+        return 2 if ++$hops > 40;
+        my $next = readlink($here);
+        defined $next or die "cs: cannot read the link $here: $!\n";
+        return 0 if $next =~ m{\A/};
+        pop @at;
+        unshift @rest, split m{/}, $next;
+    }
+    return 1;
+}
+my $found = eval {
+    local $SIG{__WARN__} = sub { die "cs: $_[0]" };
+    my $first;
+    File::Find::find({ no_chdir => 1, wanted => sub {
+        return if defined $first || ! -l $File::Find::name;
+        my $target = readlink($File::Find::name);
+        defined $target or die "cs: cannot read the link $File::Find::name: $!\n";
+        my $verdict = stays($File::Find::name, $target);
+        $first = [$File::Find::name, $target, $verdict] unless $verdict == 1;
+    } }, $dir);
+    $first;
+};
+if ($@) { print STDERR $@; exit 2 }
+exit 0 unless $found;
+binmode STDOUT;
+print line($found->[0]), line($found->[1]);
+exit($found->[2] == 2 ? 3 : 1);
+'
+
+# Runs <command...>, setting the variable named <out> to what it prints on
+# stdout and the one named <err> to what it says on stderr, which it holds
+# in <err_file> meanwhile, kept apart so a warning (perl's, about a locale
+# it cannot set) never reads as output. Returns the command's status.
+_run_apart() {  # err_file out err command...
+    local apart_out apart_status=0
+    apart_out=$("${@:4}" 2>"$1") || apart_status=$?
+    printf -v "$2" '%s' "$apart_out"
+    printf -v "$3" '%s' "$(cat -- "$1")"
+    return "$apart_status"
+}
+
+# The names git, run in <dir> with <args...> and -z among them, prints, one
+# per line (_names_as_lines).
+_git_names() {  # dir args...
+    git -C "$1" "${@:2}" | _names_as_lines
+}
+
+# Writes to <out> the import roots of <base_dir>, each ended by a NUL: the
+# lines of its .worktreeinclude that end in "/" (trailing spaces dropped, as
+# git drops them), hold no glob and no "." or ".." name, and name an
+# existing directory under <base_dir> outside .cs that git ignores whole.
+# Such a line means the whole directory, its links and empty directories
+# included, as the base holds it. A root inside another is left to it.
+# Prints, one a line, why each other directory line is no root, which keeps
+# the file-by-file copy every line gets: it is a link or under one, git
+# tracks a file in it, git does not ignore it or a file in it, or it holds a
+# nested repository's .git (a tree copy would fork that repository, or share
+# its git directory). Prints why, and fails, when a root cannot be cloned as
+# it is: a link inside it leads out of the base's checkout, or on through
+# more than 40 links (_CS_IMPORT_LINKS_PERL: a write through the feature's
+# copy would land outside the feature). What git, find and perl say on
+# stderr goes through <err_file> (_run_apart). Runs before git worktree
+# add, so a refusal leaves nothing behind. Runs command-substituted: never
+# warns or exits.
+_worktree_import_roots() {  # base_dir out err_file
+    local base="$1" list="$1/.worktreeinclude" line path said status tracked link links escaping target kept="" root other nl=$'\n'
+    local notes="" open repo
+    local -a qualified=()
+    # A list cs cannot read names no root here; _worktree_included_list
+    # refuses it with git's own words.
+    if [ ! -r "$list" ]; then
+        : > "$2"
+        return 0
+    fi
+    while IFS= read -r line || [ -n "$line" ]; do
+        line=${line%$'\r'}
+        while [ "${line% }" != "$line" ]; do line=${line% }; done
+        case "$line" in
+            ""|"#"*|"!"*) continue ;;
+            */) ;;
+            *) continue ;;
+        esac
+        case "$line" in *[*?[\\]*) continue ;; esac
+        path=${line#/}
+        path=${path%/}
+        case "/$path/" in */./*|*/../*|//) continue ;; esac
+        case "$path" in .cs|.cs/*) continue ;; esac
+        if _path_goes_through_a_link "$base" "$path"; then
+            notes="$notes$(printf '%s names the directory %s, and %s is or goes through a link, so it is no import root: cs copies the files in it that git ignores one by one.' \
+                "$list" "$(_printable_name "$line")" "$(_printable_name "$base/$path")")$nl"
+            continue
+        fi
+        [ -d "$base/$path" ] || continue
+        if ! _run_apart "$3" tracked said _git_names "$base" ls-files -z -- ":(literal)$path/"; then
+            printf 'git could not list the files it tracks in %s, which %s names, so no feature was created:\n%s\n' \
+                "$(_printable_name "$path/")" "$list" "$said"
+            return 1
+        fi
+        if [ -n "$tracked" ]; then
+            notes="$notes$(printf '%s names the directory %s, which holds files git tracks, such as %s, so it is no import root: cs copies the files in it that git ignores one by one.' \
+                "$list" "$(_printable_name "$line")" "$(_printable_name "$(printf '%b' "${tracked%%"$nl"*}")")")$nl"
+            continue
+        fi
+        status=0
+        said=$(git -C "$base" check-ignore -q -- "$path/" 2>&1) || status=$?
+        if [ "$status" = 1 ]; then
+            notes="$notes$(printf '%s names the directory %s, which git does not ignore whole, so it is no import root: cs copies the files in it that git ignores one by one.' \
+                "$list" "$(_printable_name "$line")")$nl"
+            continue
+        elif [ "$status" != 0 ]; then
+            printf 'git could not say whether it ignores %s, which %s names, so no feature was created:\n%s\n' \
+                "$(_printable_name "$path/")" "$list" "$said"
+            return 1
+        fi
+        # Ignoring the directory's entries can still leave one of them out
+        # (a "!" line), which check-ignore of the directory does not see.
+        if ! _run_apart "$3" open said _git_names "$base" ls-files -z --others --exclude-standard -- ":(literal)$path/"; then
+            printf 'git could not list the files it does not ignore in %s, which %s names, so no feature was created:\n%s\n' \
+                "$(_printable_name "$path/")" "$list" "$said"
+            return 1
+        fi
+        if [ -n "$open" ]; then
+            notes="$notes$(printf '%s names the directory %s, which git does not ignore whole: it does not ignore %s, so it is no import root: cs copies the files in it that git ignores one by one.' \
+                "$list" "$(_printable_name "$line")" "$(_printable_name "$(printf '%b' "${open%%"$nl"*}")")")$nl"
+            continue
+        fi
+        if ! _run_apart "$3" repo said find "$base/$path" -name .git -print -quit; then
+            printf 'cs could not look for a nested repository in %s, which %s names, so no feature was created:\n%s\n' \
+                "$(_printable_name "$base/$path")" "$list" "$said"
+            return 1
+        fi
+        if [ -n "$repo" ]; then
+            notes="$notes$(printf '%s names the directory %s, and %s in it belongs to a git repository nested there, so it is no import root: cs copies the files in it that git ignores one by one.' \
+                "$list" "$(_printable_name "$line")" "$(_printable_name "${repo#"$base/"}")")$nl"
+            continue
+        fi
+        links=0
+        _run_apart "$3" escaping said perl -e "$_CS_IMPORT_LINKS_PERL" "$base" "$base/$path" || links=$?
+        if [ "$links" = 1 ] || [ "$links" = 3 ]; then
+            printf -v link '%b' "${escaping%%"$nl"*}"
+            printf -v target '%b' "${escaping#*"$nl"}"
+        fi
+        if [ "$links" = 3 ]; then
+            printf '%s names the directory %s, and %s in it is a link to %s, which leads on through more than 40 links, so cs cannot tell where a write through it would land. Replace the link with what it leads to, or remove the line, then create the feature again; no feature was created.\n' \
+                "$list" "$(_printable_name "$line")" "$(_printable_name "${link#"$base/"}")" "$(_printable_name "$target")"
+            return 1
+        elif [ "$links" = 1 ]; then
+            printf '%s names the directory %s, and %s in it is a link to %s, which from the feature'"'"'s copy leads outside the feature'"'"'s checkout, so a write through it would land outside the feature. Replace the link with what it leads to, or remove the line, then create the feature again; no feature was created.\n' \
+                "$list" "$(_printable_name "$line")" "$(_printable_name "${link#"$base/"}")" "$(_printable_name "$target")"
+            return 1
+        elif [ "$links" != 0 ]; then
+            printf 'cs could not check the links in %s, which %s names, so no feature was created:\n%s\n' \
+                "$(_printable_name "$base/$path")" "$list" "$said"
+            return 1
+        fi
+        qualified+=("$path")
+    done < "$list"
+    for root in ${qualified[@]+"${qualified[@]}"}; do
+        for other in "${qualified[@]}"; do
+            case "$root/" in "$other"/?*) continue 2 ;; esac
+        done
+        case "$nl$kept" in *"$nl$root$nl"*) continue ;; esac
+        kept="$kept$root$nl"
+        printf '%s\0' "$root"
+    done > "$2"
+    printf '%s' "$notes"
+}
+
+# Prints the notice a copy of the roots listed in <roots> from <base_dir>
+# into <dest_dir>'s volume gives, <why> saying why it is no clone. Prints
+# why, and fails, when the copy would leave under 10% of that volume free
+# (du of the roots against df), or when either cannot be read. The size
+# counts each name of a hard link where the copy will: BSD's cp -R makes
+# each a file of its own, GNU's cp -a keeps them one. Runs
+# command-substituted: never warns or exits.
+_worktree_import_space() {  # base_dir roots dest_dir why
+    local root need=0 kib space total free left
+    local -a measure=(du -sk)
+    _cp_is_gnu || measure=(du -skl)
+    while IFS= read -r -d '' root; do
+        if ! kib=$("${measure[@]}" "$1/$root" | env LC_ALL=C awk '{ print $1 }') || [ -z "$kib" ]; then
+            printf 'cs could not measure %s, which .worktreeinclude names, so no feature was created\n' "$(_printable_name "$1/$root")"
+            return 1
+        fi
+        need=$((need + kib))
+    done < "$2"
+    if ! space=$(_volume_space "$3"); then
+        printf 'cs could not read how much room the volume of %s has, so no feature was created\n' "$3"
+        return 1
+    fi
+    total=${space%% *}
+    free=${space#* }
+    free=${free%% *}
+    left=$((free - need))
+    if [ $((left * 10)) -lt "$total" ]; then
+        printf 'cs cannot clone the directories .worktreeinclude names into the feature, since %s, so it would copy them: %s, and the volume at %s has %s free of %s now, so the copy would leave under 10%% of it free; no feature was created. Free space there, or remove the lines from %s/.worktreeinclude, then create the feature again.\n' \
+            "$4" "$(_kib_human "$need")" "${space#* * }" "$(_kib_human "$free")" "$(_kib_human "$total")" "$1"
+        return 1
+    fi
+    printf 'Copying %s of the directories .worktreeinclude names into the feature, since %s\n' "$(_kib_human "$need")" "$4"
+}
+
+# Clones each root listed in <roots> from <base_dir> into <wt_dir> with one
+# tree copy per root: cp -c -R -p with BSD's cp, cp -a --reflink=always with
+# GNU's; with capability "copy <why>", cp -R -p or cp -a. Each copy keeps
+# links as links, empty directories, modes and times; BSD's cp makes the two
+# names of a hard link two files. Prints why, and fails, on the first root
+# that cannot be placed: one the feature's checkout does not ignore (a
+# reused branch with another .gitignore), one whose path there is or goes
+# through a link, one the checkout already has, or a copy that fails, with
+# cp's own words. Never warns and goes on. What git says on stderr goes
+# through <err_file> (_run_apart). Runs command-substituted: never warns or
+# exits.
+_worktree_clone_roots() {  # base_dir wt_dir roots capability err_file
+    local base="$1" wt="$2" root dest said status open
+    local -a copy
+    if _cp_is_gnu; then
+        copy=(cp -a)
+        [ "$4" != clone ] || copy+=(--reflink=always)
+    else
+        copy=(cp -R -p)
+        [ "$4" != clone ] || copy+=(-c)
+    fi
+    while IFS= read -r -d '' root; do
+        dest="$wt/$root"
+        if _path_goes_through_a_link "$wt" "$root"; then
+            printf "The feature's checkout has a link on the path of %s, which .worktreeinclude names, and a copy through it would land outside the feature, so no feature was created.\n" \
+                "$(_printable_name "$root/")"
+            return 1
+        fi
+        if [ -e "$dest" ]; then
+            printf "The feature's checkout already has %s, which .worktreeinclude names, so no feature was created. The branch tracks something there: remove it from the branch, or remove the line, then create the feature again.\n" \
+                "$(_printable_name "$root/")"
+            return 1
+        fi
+        status=0
+        said=$(git -C "$wt" check-ignore -q -- "$root/" 2>&1) || status=$?
+        if [ "$status" != 0 ]; then
+            printf "git ignores %s in the base but not in the feature's checkout, whose .gitignore differs, so git add -A in the feature would commit its copy; no feature was created. Ignore it on the feature's branch, or remove the line, then create the feature again.%s\n" \
+                "$(_printable_name "$root/")" "${said:+$'\n'$said}"
+            return 1
+        fi
+        if ! said=$(mkdir -p -- "${dest%/*}" 2>&1 && "${copy[@]}" "$base/$root" "${dest%/*}/" 2>&1) || [ ! -d "$dest" ]; then
+            printf 'Could not copy %s from %s into the feature, so no feature was created:\n%s\n' \
+                "$(_printable_name "$root/")" "$base" "${said:-cp left no copy}"
+            return 1
+        fi
+        # The feature's .gitignore can ignore the directory's entries and
+        # still leave one of them out (a "!" line), which check-ignore of
+        # the directory does not see.
+        if ! _run_apart "$5" open said _git_names "$wt" ls-files -z --others --exclude-standard -- ":(literal)$root/"; then
+            printf 'git could not list the files it does not ignore in the copy of %s, so no feature was created:\n%s\n' \
+                "$(_printable_name "$root/")" "$said"
+            return 1
+        fi
+        if [ -n "$open" ]; then
+            printf "git does not ignore %s in the feature's checkout, whose .gitignore differs, so git add -A in the feature would commit it; no feature was created. Ignore it on the feature's branch, or remove the line %s from .worktreeinclude, then create the feature again.\n" \
+                "$(_printable_name "$(printf '%b' "${open%%$'\n'*}")")" "$(_printable_name "$root/")"
+            return 1
+        fi
+    done < "$3"
+}
+
+# Clears the user flags uchg and uappnd from each entry under the roots
+# listed in <roots> in <wt_dir> that has one, a link's own flags and never
+# those of what it leads to, then gives the owner write access to every
+# directory under them that lacks it (a locked directory refuses that
+# change until it is unlocked), all of which the copy kept from the base:
+# git worktree remove cannot delete what such a directory holds or such an
+# entry, and fails having deleted part of the worktree.
+# Only those entries change, so the status of no other file under a root
+# does (_worktree_import_unchanged); a file it unlocks reads as changed and
+# is compared. Flags are cleared where a find reads them (BSD's, -flags);
+# elsewhere there are none to clear. Fails when a root is no directory path
+# inside <wt_dir> (_worktree_import_root_inside), leaving the roots after it
+# as they were, or when find, chmod or chflags does.
+_worktree_import_writable() {  # wt_dir roots
+    local root finder=""
+    if command -v chflags > /dev/null 2>&1; then
+        for finder in find /usr/bin/find ""; do
+            [ -n "$finder" ] || break
+            "$finder" /dev/null -prune -flags -uchg > /dev/null 2>&1 && break
+        done
+    fi
+    while IFS= read -r -d '' root; do
+        _worktree_import_root_inside "$1" "$root" || return 1
+        [ -d "$1/$root" ] && [ ! -L "$1/$root" ] || continue
+        [ -z "$finder" ] \
+            || "$finder" "$1/$root" \( -flags -uchg -o -flags -uappnd \) -exec chflags -h nouchg,nouappnd {} + || return 1
+        find "$1/$root" -type d ! -perm -200 -exec chmod u+w {} + || return 1
+    done < "$2"
+}
+
+# Removes what a create that failed at or after git worktree add made: the
+# worktree, when <wt_dir> is given and something is there, and the branch
+# when <made_branch> is 1, this create having made it, when it exists. The one
+# rollback the create's later steps use (_create_worktree_exit). The roots
+# listed in <roots>, when given, are made removable first
+# (_worktree_import_writable). Says on stderr what it could not remove, with
+# the command that does.
+_worktree_abandon() {  # base_dir wt_dir|"" branch made_branch [roots]
+    local said status=0
+    if [ -n "$2" ]; then
+        if [ -s "${5:-}" ] && ! _worktree_import_writable "$2" "$5"; then
+            warn "cs could not give itself write access to the directories it copied into the half-made feature at $2, so removing it may fail" >&2
+        fi
+        # A failed add may have made no directory at all.
+        if [ -e "$2" ] || [ -L "$2" ]; then
+            if ! said=$(git -C "$1" worktree remove --force --force "$2" 2>&1); then
+                warn "cs could not remove the half-made feature at $2; remove it with: git -C \"$1\" worktree remove --force \"$2\"
+$said" >&2
+                status=1
+            fi
+        fi
+        git -C "$1" worktree prune >/dev/null 2>&1 || true
+    fi
+    if [ "$4" = 1 ] && git -C "$1" rev-parse -q --verify "refs/heads/$3" >/dev/null 2>&1; then
+        if ! said=$(git -C "$1" branch -D "$3" 2>&1); then
+            warn "cs could not delete the branch $3 it made for the half-made feature; delete it with: git -C \"$1\" branch -D $3
+$said" >&2
+            status=1
+        fi
+    fi
+    return "$status"
+}
+
+# Each path given one per line on stdin (_names_as_lines), after "unchanged "
+# when it lies under one of the import roots <record> names for <wt_dir>
+# (checked, _worktree_import_record_check) and is no file the feature
+# changed since the copy, else after "other " (_CS_IMPORT_FILES_PERL). The
+# retire compares only the others with the base: an unchanged one is the
+# copy's, the base's at the feature's creation, and goes with the worktree
+# unread, even where the base has since changed or deleted its own copy.
+# Fails when the files under the roots cannot be listed.
+_worktree_import_unchanged() {  # wt_dir record
+    perl -e "$_CS_IMPORT_FILES_PERL" classify "$1" "$2/roots" "$2/files"
+}
 setup_auto_memory() {
     local session_dir="$1"
     mkdir -p "$session_dir/.cs"/{memory,plans}
@@ -18642,16 +19412,25 @@ _volume_mounted_under() {  # dir
 # CLAUDE.local.md of the user's own and, in tracked mode, an untracked file
 # under .cs are listed. Given the base, an ignored file the base holds byte
 # for byte at the same path (_mark_base_held) is left out, as the retire
-# leaves it out of the trash; one under a regenerable directory is listed
-# without that comparison, as the retire does not trash it either. Fails when
-# git cannot list them.
+# leaves it out of the trash, and so is a file under an import root the
+# feature has not changed since the copy (_worktree_import_unchanged, from
+# the base's record of the feature), which is never compared; one under a
+# regenerable directory is listed without that comparison, as the retire
+# does not trash it either. Fails when git cannot list them, and with 3 when
+# cs cannot tell which files under the import roots the feature changed.
+# The caller checks the base's record first (_worktree_import_record_check).
 _worktree_untracked_paths() {  # worktree_dir [base_dir]
-    local listing more regenerable
+    local listing more regenerable record name="${1##*/}"
     listing=$(_worktree_others "$1") || return 1
     more=$(_worktree_others "$1" --ignored) || return 1
     if [ -n "$more" ] && [ -n "${2:-}" ]; then
         regenerable=$(printf '%s\n' "$more" | _regenerable_filter regenerable) || return 1
-        more=$(printf '%s\n' "$more" | _regenerable_filter other | _mark_base_held "$1" "$2" | env LC_ALL=C sed -n 's/^other //p') || return 1
+        more=$(printf '%s\n' "$more" | _regenerable_filter other) || return 1
+        record=$(_worktree_import_record "$2" "${name#*@}")
+        if [ -n "$more" ] && [ -d "$record" ]; then
+            more=$(printf '%s\n' "$more" | _worktree_import_unchanged "$1" "$record" | env LC_ALL=C sed -n 's/^other //p') || return 3
+        fi
+        [ -z "$more" ] || more=$(printf '%s\n' "$more" | _mark_base_held "$1" "$2" | env LC_ALL=C sed -n 's/^other //p') || return 1
         [ -z "$regenerable" ] || more="$regenerable${more:+$'\n'$more}"
     fi
     [ -z "$more" ] || listing="${listing:+$listing$'\n'}$more"
@@ -18731,7 +19510,16 @@ _remove_one_session() {
                 local wt_branch
                 wt_branch=$(_read_local_state "$session_dir/.cs/local/state" task_branch)
                 local untracked untracked_listing="" nl=$'\n'
-                untracked=$(_worktree_untracked_paths "$session_dir" "$wt_base_dir") \
+                local import_record bad_record
+                import_record=$(_worktree_import_record "$wt_base_dir" "${session_name#*@}")
+                if [ -d "$import_record" ] && ! bad_record=$(_worktree_import_record_check "$import_record" "$session_dir"); then
+                    error "$bad_record, so nothing was removed. Delete $import_record to have cs -rm compare every ignored file of the feature with the base, then run it again."
+                fi
+                local listed=0
+                untracked=$(_worktree_untracked_paths "$session_dir" "$wt_base_dir") || listed=$?
+                [ "$listed" != 3 ] \
+                    || error "cs could not tell which files under the import roots of $session_dir the feature changed since the copy, so nothing was removed."
+                [ "$listed" = 0 ] \
                     || error "git could not list the files in $session_dir; refusing to remove what it cannot list"
                 if [ -n "$untracked" ]; then
                     untracked_listing=$(_untracked_listing "$session_dir" "$untracked") \
@@ -18757,8 +19545,17 @@ Add --delete-files to remove $them with --force"
                     info "Cancelled"
                     return 0
                 fi
+                # The copy kept the base's directory modes: a directory under
+                # a root the owner cannot write would stop the removal
+                # partway. The record's roots were checked above.
+                if [ -d "$import_record" ]; then
+                    _worktree_import_writable "$session_dir" "$import_record/roots" \
+                        || error "Could not give the owner write access to the directories under the roots $import_record names, which removing the worktree needs; nothing was removed"
+                fi
                 git -C "$wt_base_dir" worktree remove --force "$session_dir" \
                     || error "git worktree remove failed for $session_dir"
+                [ ! -d "$import_record" ] || rm -rf -- "$import_record" \
+                    || warn "Could not delete $import_record, the record of the directories cs copied into the removed feature; delete it by hand"
                 if [ -n "$wt_branch" ] \
                     && git -C "$wt_base_dir" rev-parse -q --verify "refs/heads/$wt_branch" >/dev/null 2>&1; then
                     if [ -n "$force" ]; then
