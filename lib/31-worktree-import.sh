@@ -265,42 +265,58 @@ _kib_human() {  # kib
     }'
 }
 
-# Whether the link <link>, under the checkout <top> (a physical path), leads
-# to a place inside <top>: copied into a feature at the same path, it then
-# leads inside the feature's checkout, to the feature's own file, as a
+# The perl program that finds, under <dir>, the first link that would not
+# stay inside the checkout <top> (a physical path) once copied into a feature
+# at the same path: a link that stays leads to the feature's own file, as a
 # workspace's link from node_modules to one of its packages does. A target
 # is followed one name at a time from the link's own directory, each
 # directory that exists resolved physically, so a ".." that passes through
 # another link counts where it really leads; a name past what exists is
 # taken as written. An absolute target never stays: from the feature it
-# still names the base's file.
-_import_link_stays_in_checkout() {  # top link
-    local target at part rest
-    target=$(readlink "$2") || return 1
-    case "$target" in /*) return 1 ;; esac
-    at=$(cd -P -- "${2%/*}" && pwd -P) || return 1
-    rest="$target"
-    while [ -n "$rest" ]; do
-        part=${rest%%/*}
-        if [ "$part" = "$rest" ]; then
-            rest=""
-        else
-            rest=${rest#*/}
-        fi
-        case "$part" in
-            ""|.) ;;
-            ..) at=${at%/*} ;;
-            *)
-                if [ -d "$at/$part" ]; then
-                    at=$(cd -P -- "$at/$part" && pwd -P) || return 1
-                else
-                    at="$at/$part"
-                fi ;;
-        esac
-    done
-    case "$at/" in "$1"/*) return 0 ;; esac
-    return 1
+# still names the base's file, and nor does one through a directory it
+# cannot resolve. Prints that link and its target, one per line as
+# _names_as_lines writes them, and exits 1; exits 0 when every link stays,
+# and 2, saying why on stderr, when it cannot read a link or a directory.
+# One process for every link, however many a root holds.
+_CS_IMPORT_LINKS_PERL='
+use strict; use warnings; use File::Find (); use Cwd ();
+my ($top, $dir) = @ARGV;
+sub line { my ($name) = @_; $name =~ s/\\/\\\\/g; $name =~ s/\n/\\n/g; return "$name\n" }
+sub stays {
+    my ($link, $target) = @_;
+    return 0 if $target =~ m{\A/};
+    (my $parent = $link) =~ s{/[^/]*\z}{};
+    my $at = Cwd::realpath($parent);
+    return 0 unless defined $at;
+    for my $part (split m{/}, $target) {
+        next if $part eq "" || $part eq ".";
+        if ($part eq "..") { $at =~ s{/[^/]*\z}{}; next }
+        if (-d "$at/$part") {
+            $at = Cwd::realpath("$at/$part");
+            return 0 unless defined $at;
+        } else {
+            $at = "$at/$part";
+        }
+    }
+    return index("$at/", "$top/") == 0;
 }
+my $found = eval {
+    local $SIG{__WARN__} = sub { die "cs: $_[0]" };
+    my $first;
+    File::Find::find({ no_chdir => 1, wanted => sub {
+        return if defined $first || ! -l $File::Find::name;
+        my $target = readlink($File::Find::name);
+        defined $target or die "cs: cannot read the link $File::Find::name: $!\n";
+        $first = [$File::Find::name, $target] unless stays($File::Find::name, $target);
+    } }, $dir);
+    $first;
+};
+if ($@) { print STDERR $@; exit 2 }
+exit 0 unless $found;
+binmode STDOUT;
+print line($found->[0]), line($found->[1]);
+exit 1;
+'
 
 # Writes to <out> the import roots of <base_dir>, each ended by a NUL: the
 # lines of its .worktreeinclude that end in "/" (trailing spaces dropped, as
@@ -314,11 +330,11 @@ _import_link_stays_in_checkout() {  # top link
 # nested repository's .git (a tree copy would fork that repository, or share
 # its git directory). Prints why, and fails, when a root cannot be cloned as
 # it is: a link inside it leads out of the base's checkout
-# (_import_link_stays_in_checkout: a write through the feature's copy would
+# (_CS_IMPORT_LINKS_PERL: a write through the feature's copy would
 # land outside the feature). Runs before git worktree add, so a refusal
 # leaves nothing behind. Runs command-substituted: never warns or exits.
 _worktree_import_roots() {  # base_dir out
-    local base="$1" list="$1/.worktreeinclude" line path said status tracked base_phys link links kept="" root other nl=$'\n'
+    local base="$1" list="$1/.worktreeinclude" line path said status tracked base_phys link links escaping target kept="" root other nl=$'\n'
     local notes="" open repo
     local -a roots=()
     # A list cs cannot read names no root here; _worktree_included_list
@@ -393,19 +409,18 @@ _worktree_import_roots() {  # base_dir out
             printf 'cs could not enter %s, so no feature was created\n' "$(_printable_name "$base")"
             return 1
         }
-        if ! links=$(find "$base/$path" -type l -print0 2>&1 | _names_as_lines); then
-            printf 'cs could not list the links in %s, which %s names, so no feature was created:\n%s\n' \
-                "$(_printable_name "$base/$path")" "$list" "$links"
+        links=0
+        escaping=$(perl -e "$_CS_IMPORT_LINKS_PERL" "$base_phys" "$base/$path" 2>&1) || links=$?
+        if [ "$links" = 1 ]; then
+            printf -v link '%b' "${escaping%%"$nl"*}"
+            printf -v target '%b' "${escaping#*"$nl"}"
+            printf '%s names the directory %s, and %s in it is a link to %s, which from the feature'"'"'s copy leads outside the feature'"'"'s checkout, so a write through it would land outside the feature. Replace the link with what it leads to, or remove the line, then create the feature again; no feature was created.\n' \
+                "$list" "$(_printable_name "$line")" "$(_printable_name "${link#"$base/"}")" "$(_printable_name "$target")"
             return 1
-        fi
-        if [ -n "$links" ]; then
-            while IFS= read -r link; do
-                printf -v link '%b' "$link"
-                _import_link_stays_in_checkout "$base_phys" "$link" && continue
-                printf '%s names the directory %s, and %s in it is a link to %s, which from the feature'"'"'s copy leads outside the feature'"'"'s checkout, so a write through it would land outside the feature. Replace the link with what it leads to, or remove the line, then create the feature again; no feature was created.\n' \
-                    "$list" "$(_printable_name "$line")" "$(_printable_name "${link#"$base/"}")" "$(_printable_name "$(readlink "$link")")"
-                return 1
-            done <<< "$links"
+        elif [ "$links" != 0 ]; then
+            printf 'cs could not check the links in %s, which %s names, so no feature was created:\n%s\n' \
+                "$(_printable_name "$base/$path")" "$list" "$escaping"
+            return 1
         fi
         roots+=("$path")
     done < "$list"
