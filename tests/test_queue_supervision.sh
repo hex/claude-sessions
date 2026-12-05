@@ -3823,6 +3823,25 @@ cs-task-failed" > /dev/null || return 1
     assert_eq "done" "$(cat "$run/state")" "fixture: the goal's options run is done" || return 1
     assert_eq "unattended run boss@btg is done: every check passed at $(_un_head) and the verifier said PASS. Facts: $run/facts.md. Report: $q/unattended/notes/report.md. Reconcile your task list with the Base tasks in the facts: mark completed each task they list as done, and leave the others pending. Leave task 4 pending too, as the run delivered it as options: add a note to it that its options are in $q/unattended/notes/deliver/goal.html, and mark it completed only once the user picks one. Leave task 40 pending too, as the run delivered it as options: add a note to it that its options are in $q/unattended/notes/deliver/40.md, and mark it completed only once the user picks one." \
         "$(_un_mail_body)" "the mail points the goal's own options task at the goal's page, and a Markdown page at its .md" || return 1
+
+    _un_session "btn"
+    rm -f "$CS_SESSIONS_ROOT/boss/.cs/local/mail/new"/*.json
+    q="$CLAUDE_SESSION_META_DIR/local"
+    run=$(_un_run)
+    _un_delivery_brief branch analysis options
+    _un_start "Work the goal in .cs/brief.md until every item under its ## Done when holds." "4: ask the team" "40: build it" || return 1
+    mkdir -p "$q/unattended/notes/deliver"
+    printf 'What the team said.\n' > "$q/unattended/notes/deliver/4.md"
+    _un_stop "cs-task-done" > /dev/null || return 1
+    _un_stop "cs-task-done" > /dev/null || return 1
+    _un_stop "cs-task-done" > /dev/null || return 1
+    assert_eq "verifying" "$(cat "$run/state")" "fixture: every item of the pageless options run ended" || return 1
+    _un_verdict "PASS $(_un_head)"
+    _un_stop "The verifier is done." > /dev/null || return 1
+    assert_eq "done" "$(cat "$run/state")" "fixture: the pageless options run is done" || return 1
+    assert_eq "- 40 (options): done, 0 commit(s), no deliver file" "$(_un_facts_section "Base tasks" | grep '^- 40 ')" "fixture: facts.md says task 40 has no page" || return 1
+    assert_eq "unattended run boss@btn is done: every check passed at $(_un_head) and the verifier said PASS. Facts: $run/facts.md. Report: $q/unattended/notes/report.md. Reconcile your task list with the Base tasks in the facts: mark completed each task they list as done, and leave the others pending. Leave task 40 pending too, as the run delivered it as options: it wrote no options page for it, neither $q/unattended/notes/deliver/40.md nor $q/unattended/notes/deliver/40.html, so add a note to it that its options are missing." \
+        "$(_un_mail_body)" "the mail of a done end says an options task has no page when the run wrote none" || return 1
 }
 
 # The brief of a run whose ## Delivery gives the goal <goal mode>, task 4
