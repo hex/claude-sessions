@@ -340,7 +340,11 @@ CS_TIPS_FILE="~/.claude/skills/cs/tips.json"
 # ~/.config/cs when XDG_CONFIG_HOME is unset, empty or relative. The XDG spec
 # calls a relative value invalid; read as given, it would name a folder under
 # wherever cs or the installer runs, and a record written there would be
-# missed from anywhere else.
+# missed from anywhere else. KEEP IN SYNC with _cs_config_dir_resolve in
+# lib/03-config.sh (the hooks and the status line read these files without
+# this fragment), machineConfigPath in mods/cs-filter-chat/hooks/session.ts,
+# readFilterChat in mods/cs/hooks/register.tsx and config_dir in
+# tui/src/session.rs.
 _cs_config_dir() {
     case "${XDG_CONFIG_HOME:-}" in
         /*) printf '%s\n' "$XDG_CONFIG_HOME/cs" ;;
@@ -1702,13 +1706,13 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "cbd7c6f4bc9817319b420b19ac5ebcd78d804e6da5e0252c17b228566624251f  bin/cs"
+    "0f79e3f35506a1416d967cef75cd2404f2e8e4510ce73b302221a3f18d2c1e78  bin/cs"
     "abdcf31484d4df77032a4d897139d5aaf3ddfb432d6972806a6cf0f1d6a414ca  bin/cs-secrets"
-    "e75ab0ab3b83d69ffbcd7554a823d9dcb1c95bcab4f28656f62c2f76817993ab  bin/cs-statusline"
+    "1dbc7234a13a2806b2a627c1725083046beaebba5b56226a675651a20bb079d1  bin/cs-statusline"
     "324691a50519294a125520ee96e279bb02a08b1a4c2e4804cf9347c617521044  bin/cs-subagent-statusline"
     "12d9604997a1b72088df338d259fbb475c13c3bedb0b611d91d50ebbab2914c5  hooks/cs-resolve.sh"
-    "860c632489aa0a3362d229a278542d97cb19836f3c00f294558d5cc4b7b51dfe  hooks/cs-shared.sh"
-    "b54e835f3fb98105cf78158c2d75e9123c57b19fe6a09f241ed8bcc8c1418c3a  hooks/cs-config.sh"
+    "17599f8f6068b650e71807771d04dc5e62eb9e243dff12223577c7e62eadc959  hooks/cs-shared.sh"
+    "697b03b24fb70cc331e367a27bffe20a35caa4d0e5263f1eb11bdc18d5519334  hooks/cs-config.sh"
     "50d63ce0995e68fddd8503700c15f9585d11938c9cd3872a883146de7707c765  hooks/cs-iterm-tab.py"
     "21988bf58bb6fea15c6435445f4abc3a38f4c4a9a7db78c4ff4797650709ba3f  hooks/memory-index-guard.sh"
     "0202455687b8c8a584cfc1ecf0439de03e8f70fcb0062e479484fdfeb4b83147  hooks/prompt-rewriter.sh"
@@ -1747,7 +1751,7 @@ CS_PAYLOAD_SHA256=(
     "a999b85473187e2d79fa94f8e3f5532a4510939114032f692e2e9003a155f40b  mods/cs/.claude-plugin/plugin.json"
     "529fd7aa9b22d012870c0a106899b65f6a37eac022c7ffb77898042038e03167  mods/cs/hooks/hooks.json"
     "acf1bbb3334ce6b4fd9b6e4041608bf4d58110ed4df6e336e799a6a4c49f57a7  mods/cs/hooks/cs-config.ts"
-    "569c84c4bbd049ece47470800ae9543d320285bdede27ce0858f62cfd97622e7  mods/cs/hooks/register.tsx"
+    "c677e181765496f164ed500de29e329e5032a6895c7e4160ba911abc43c849d2  mods/cs/hooks/register.tsx"
     "d9cd57929b4f8a3d3b3c456fff08c20be36163a7b78768dbc54ca30f20f8bd75  mods/cs/tips.json"
     "2f8d4b45beddd0b27b050f1c2eb08ebb25552b4dea5f33b9398318a2ef636985  mods/cs-update/.claude-plugin/plugin.json"
     "529fd7aa9b22d012870c0a106899b65f6a37eac022c7ffb77898042038e03167  mods/cs-update/hooks/hooks.json"
@@ -1774,7 +1778,7 @@ CS_PAYLOAD_SHA256=(
     "529fd7aa9b22d012870c0a106899b65f6a37eac022c7ffb77898042038e03167  mods/cs-filter-chat/hooks/hooks.json"
     "ac0f7f057e2be94717ab40a6a59f8576dc104a8ad157f1533e9c7329f7a89549  mods/cs-filter-chat/hooks/prompt-ink.ts"
     "13e145d35e410c22963e961551e3e5f2436389ab8ced6249b3748ab1a4b6966b  mods/cs-filter-chat/hooks/register.tsx"
-    "2290b17bd0f0f47461d8f9a785e3d4f739408bc6b1a562fab9618f292ae158bc  mods/cs-filter-chat/hooks/session.ts"
+    "f70b1b66b45227d70f4313bd2c82701bf2eccd29301da28f3dfa015c2e8fa0ae  mods/cs-filter-chat/hooks/session.ts"
     "e63e01810a76e64a1ddf729aa21b7ae46ad689de0a5ecfebdaf944edf6ee1b9d  mods/cs-filter-chat/hooks/settings.ts"
     "b587acc9f6327d6645d2b0baa389ab1542de5205ab07e269d9d7b8cdd26c5228  mods/cs-filter-chat/hooks/verdict.ts"
     "cef22e562812a337d9c8c75e353402bbcd27efff07453b14b590eb1e23e1d183  mods/cs-filter-chat/hooks/words.ts"
@@ -2696,7 +2700,7 @@ else
     # A "no" is remembered here so `cs -update` (which re-runs this installer)
     # stops asking on every release. `cs -statusline enable` clears it,
     # `cs -statusline disable` sets it (KEEP IN SYNC with lib/70-statusline.sh).
-    _statusline_declined="${XDG_CONFIG_HOME:-$HOME/.config}/cs/statusline-declined"
+    _statusline_declined="$(_cs_config_dir)/statusline-declined"
     # A preference memo must never take the install down with it. Both writes
     # below run under errexit and `touch` ends the && list, so a failure — an
     # unwritable ~/.config/cs, which an earlier root-run install leaves behind —
@@ -2853,7 +2857,7 @@ else
     # is per machine and `cs -statusline caps on|off|ask` rewrites it (KEEP
     # THE PATH IN SYNC with lib/70-statusline.sh and bin/cs-statusline).
     # Non-interactive installs write nothing and say how to answer later.
-    _statusline_caps="${XDG_CONFIG_HOME:-$HOME/.config}/cs/statusline-caps"
+    _statusline_caps="$(_cs_config_dir)/statusline-caps"
     if { [ -n "$_register_statusline" ] || _statusline_chains_to_cs "$_current_statusline"; } \
         && [ ! -f "$_statusline_caps" ]; then
         if [ -t 0 ]; then

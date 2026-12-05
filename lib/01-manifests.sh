@@ -212,7 +212,11 @@ CS_TIPS_FILE="~/.claude/skills/cs/tips.json"
 # ~/.config/cs when XDG_CONFIG_HOME is unset, empty or relative. The XDG spec
 # calls a relative value invalid; read as given, it would name a folder under
 # wherever cs or the installer runs, and a record written there would be
-# missed from anywhere else.
+# missed from anywhere else. KEEP IN SYNC with _cs_config_dir_resolve in
+# lib/03-config.sh (the hooks and the status line read these files without
+# this fragment), machineConfigPath in mods/cs-filter-chat/hooks/session.ts,
+# readFilterChat in mods/cs/hooks/register.tsx and config_dir in
+# tui/src/session.rs.
 _cs_config_dir() {
     case "${XDG_CONFIG_HOME:-}" in
         /*) printf '%s\n' "$XDG_CONFIG_HOME/cs" ;;

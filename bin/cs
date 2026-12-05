@@ -251,7 +251,11 @@ CS_TIPS_FILE="~/.claude/skills/cs/tips.json"
 # ~/.config/cs when XDG_CONFIG_HOME is unset, empty or relative. The XDG spec
 # calls a relative value invalid; read as given, it would name a folder under
 # wherever cs or the installer runs, and a record written there would be
-# missed from anywhere else.
+# missed from anywhere else. KEEP IN SYNC with _cs_config_dir_resolve in
+# lib/03-config.sh (the hooks and the status line read these files without
+# this fragment), machineConfigPath in mods/cs-filter-chat/hooks/session.ts,
+# readFilterChat in mods/cs/hooks/register.tsx and config_dir in
+# tui/src/session.rs.
 _cs_config_dir() {
     case "${XDG_CONFIG_HOME:-}" in
         /*) printf '%s\n' "$XDG_CONFIG_HOME/cs" ;;
@@ -3390,9 +3394,24 @@ _cs_config_see() {  # key
     _CS_CFG_SEEN="${_CS_CFG_SEEN-}$1 "
 }
 
+# The folder of this machine's cs files, in _CS_CONFIG_DIR: $XDG_CONFIG_HOME/cs
+# when that is an absolute path, else $HOME/.config/cs, else empty. A relative
+# XDG_CONFIG_HOME counts as unset, as the XDG spec has it: read as given, it
+# would name a folder under wherever the hook or the bar runs. No HOME (a hook
+# Claude Code runs with a bare environment) names no folder at all, rather
+# than /.config/cs. A variable, not a printed line, so a repaint pays for no
+# subshell. KEEP IN SYNC with _cs_config_dir in lib/01-manifests.sh, which
+# writes the records cs and the installer keep here.
+_cs_config_dir_resolve() {
+    case "${XDG_CONFIG_HOME:-}" in
+        /*) _CS_CONFIG_DIR="$XDG_CONFIG_HOME/cs" ;;
+        *) _CS_CONFIG_DIR="${HOME:+$HOME/.config/cs}" ;;
+    esac
+}
+
 # Fills each allowed key the environment does not pin from the session's file
 # (<session_dir>/.cs/local/config), else this machine's
-# (${XDG_CONFIG_HOME:-$HOME/.config}/cs/config), in this shell only: every
+# (<_CS_CONFIG_DIR>/config), in this shell only: every
 # fill is unexported, so a child reads the files itself and an edit reaches
 # the next repaint and the next hook, and nothing a launch hands claude can
 # pose as a pin. A flag's 0 fills as unset, so readers testing = "1" and
@@ -3410,14 +3429,8 @@ _cs_config_see() {  # key
 # _CS_CONFIG_IGNORED.
 cs_config_load() {  # [session_dir]
     local rec key arm src have from cand
-    # No XDG_CONFIG_HOME and no HOME (a hook Claude Code runs with a bare
-    # environment) names no machine file at all, rather than /.config.
-    _CS_CONFIG_MACHINE=""
-    if [ -n "${XDG_CONFIG_HOME:-}" ]; then
-        _CS_CONFIG_MACHINE="$XDG_CONFIG_HOME/cs/config"
-    elif [ -n "${HOME:-}" ]; then
-        _CS_CONFIG_MACHINE="$HOME/.config/cs/config"
-    fi
+    _cs_config_dir_resolve
+    _CS_CONFIG_MACHINE="${_CS_CONFIG_DIR:+$_CS_CONFIG_DIR/config}"
     _CS_CONFIG_SESSION=""
     [ -z "${1:-}" ] || _CS_CONFIG_SESSION="$1/.cs/local/config"
     _CS_CONFIG_IGNORED=""
@@ -14820,7 +14833,7 @@ _config_label() {  # file, [session name]
         return 0
     fi
     if [ -z "$1" ]; then
-        _CONFIG_LABEL="this machine's settings file (neither XDG_CONFIG_HOME nor HOME is set)"
+        _CONFIG_LABEL="this machine's settings file (HOME is not set, and XDG_CONFIG_HOME is not an absolute path)"
         return 0
     fi
     # shellcheck disable=SC2088  # a ~ for the person to read, never expanded
@@ -19008,7 +19021,7 @@ _strip_subagent_statusline_registration() {
 # The installer remembers a declined status-line prompt here so `cs -update`
 # stops asking; enable clears it, disable sets it (KEEP IN SYNC with install.sh).
 _statusline_declined_marker() {
-    echo "${XDG_CONFIG_HOME:-$HOME/.config}/cs/statusline-declined"
+    echo "$(_cs_config_dir)/statusline-declined"
 }
 
 # The rounded capsule caps are the bar's one private-use glyph, so nothing
@@ -19016,7 +19029,7 @@ _statusline_declined_marker() {
 # here, per machine; bin/cs-statusline reads it before every render (KEEP THE
 # PATH IN SYNC with _caps_file there and with install.sh).
 _statusline_caps_file() {
-    echo "${XDG_CONFIG_HOME:-$HOME/.config}/cs/statusline-caps"
+    echo "$(_cs_config_dir)/statusline-caps"
 }
 
 # Record the answer; guarded like the declined marker so an unwritable config
@@ -19382,7 +19395,7 @@ _handoff_is_local() {  # handoff_file, session_dir
 # line's caps answer; an unwritable config dir prints the notice every launch
 # rather than aborting the launch, which is the harmless half of the trade.
 _rotate_force_notice_file() {
-    echo "${XDG_CONFIG_HOME:-$HOME/.config}/cs/rotate-force-notice"
+    echo "$(_cs_config_dir)/rotate-force-notice"
 }
 
 # Mirrors forceThreshold() in mods/cs/hooks/register.tsx: unset is the

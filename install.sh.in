@@ -1050,7 +1050,7 @@ else
     # A "no" is remembered here so `cs -update` (which re-runs this installer)
     # stops asking on every release. `cs -statusline enable` clears it,
     # `cs -statusline disable` sets it (KEEP IN SYNC with lib/70-statusline.sh).
-    _statusline_declined="${XDG_CONFIG_HOME:-$HOME/.config}/cs/statusline-declined"
+    _statusline_declined="$(_cs_config_dir)/statusline-declined"
     # A preference memo must never take the install down with it. Both writes
     # below run under errexit and `touch` ends the && list, so a failure — an
     # unwritable ~/.config/cs, which an earlier root-run install leaves behind —
@@ -1207,7 +1207,7 @@ else
     # is per machine and `cs -statusline caps on|off|ask` rewrites it (KEEP
     # THE PATH IN SYNC with lib/70-statusline.sh and bin/cs-statusline).
     # Non-interactive installs write nothing and say how to answer later.
-    _statusline_caps="${XDG_CONFIG_HOME:-$HOME/.config}/cs/statusline-caps"
+    _statusline_caps="$(_cs_config_dir)/statusline-caps"
     if { [ -n "$_register_statusline" ] || _statusline_chains_to_cs "$_current_statusline"; } \
         && [ ! -f "$_statusline_caps" ]; then
         if [ -t 0 ]; then

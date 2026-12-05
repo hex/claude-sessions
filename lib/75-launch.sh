@@ -50,7 +50,7 @@ _handoff_is_local() {  # handoff_file, session_dir
 # line's caps answer; an unwritable config dir prints the notice every launch
 # rather than aborting the launch, which is the harmless half of the trade.
 _rotate_force_notice_file() {
-    echo "${XDG_CONFIG_HOME:-$HOME/.config}/cs/rotate-force-notice"
+    echo "$(_cs_config_dir)/rotate-force-notice"
 }
 
 # Mirrors forceThreshold() in mods/cs/hooks/register.tsx: unset is the

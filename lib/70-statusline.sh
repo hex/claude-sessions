@@ -29,7 +29,7 @@ _strip_subagent_statusline_registration() {
 # The installer remembers a declined status-line prompt here so `cs -update`
 # stops asking; enable clears it, disable sets it (KEEP IN SYNC with install.sh).
 _statusline_declined_marker() {
-    echo "${XDG_CONFIG_HOME:-$HOME/.config}/cs/statusline-declined"
+    echo "$(_cs_config_dir)/statusline-declined"
 }
 
 # The rounded capsule caps are the bar's one private-use glyph, so nothing
@@ -37,7 +37,7 @@ _statusline_declined_marker() {
 # here, per machine; bin/cs-statusline reads it before every render (KEEP THE
 # PATH IN SYNC with _caps_file there and with install.sh).
 _statusline_caps_file() {
-    echo "${XDG_CONFIG_HOME:-$HOME/.config}/cs/statusline-caps"
+    echo "$(_cs_config_dir)/statusline-caps"
 }
 
 # Record the answer; guarded like the declined marker so an unwritable config

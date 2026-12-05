@@ -431,7 +431,7 @@ export CS_PLATFORM_OVERRIDE="linux"   # macos, wsl, or linux
 ## Settings file
 
 Two files hold settings in one format: this machine's
-`~/.config/cs/config` (under `$XDG_CONFIG_HOME/cs/` when you set that), and a
+`~/.config/cs/config` (under `$XDG_CONFIG_HOME/cs/` when you set that to an absolute path), and a
 session's own `.cs/local/config`, which outranks it in that session. `cs
 -config` writes both:
 
@@ -634,7 +634,7 @@ release that mounts one takes the chord from the band without a warning.
   whose chord is taken keeps a key; a conflict on Ctrl+X 1 or Ctrl+X 2 does
   not keep them.
 - The installer records the answer in `~/.config/cs/option-keys` (`yes` or
-  `no`; `$XDG_CONFIG_HOME/cs/option-keys` when you set that). After a `no` it
+  `no`; `$XDG_CONFIG_HOME/cs/option-keys` when you set that to an absolute path). After a `no` it
   never asks again. After a `yes`, every install and `cs -update` adds any of
   the keys nothing binds, so a machine that bound Ctrl+X R and Ctrl+X W before
   gets Ctrl+X 1 and Ctrl+X 2 on its next update, without another
@@ -706,7 +706,7 @@ in `settings.json`:
 
 To turn cs's tips off, delete the `tipsFile` line or set it to `""`. The
 installer records each choice in `~/.config/cs/tips-file` (under
-`$XDG_CONFIG_HOME` when you set it): `named` after it names cs's file, and
+`$XDG_CONFIG_HOME` when you set it to an absolute path): `named` after it names cs's file, and
 `declined` after you take the file out. `cs -update` then leaves the setting
 alone. To get cs's tips back, delete `~/.config/cs/tips-file` and run
 `cs -update`. The installer reads a record that holds any other value as

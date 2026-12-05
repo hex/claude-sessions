@@ -3233,6 +3233,7 @@ test_force_notice_prints_once_per_machine() {
     mkdir -p "$home"
     local out
     out=$(HOME="$home" XDG_CONFIG_HOME="$home/.config" CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1 bash -c '
+        . "'"$SCRIPT_DIR"'/../lib/01-manifests.sh"
         . "'"$SCRIPT_DIR"'/../lib/75-launch.sh"
         _rotate_force_notice; _rotate_force_notice' 2>&1) || return 1
     assert_output_contains "$out" "80%" "the notice names the threshold" || return 1
@@ -3267,6 +3268,7 @@ test_force_notice_is_silent_when_the_forcing_is_off() {
     mkdir -p "$home"
     local out
     out=$(HOME="$home" XDG_CONFIG_HOME="$home/.config" CS_ROTATE_FORCE_CTX=off bash -c '
+        . "'"$SCRIPT_DIR"'/../lib/01-manifests.sh"
         . "'"$SCRIPT_DIR"'/../lib/75-launch.sh"
         _rotate_force_notice' 2>&1) || return 1
     [ -z "$out" ] || { echo "  FAIL: a machine with the forcing off was told about it: $out"; return 1; }
@@ -3279,6 +3281,7 @@ test_force_notice_names_an_overridden_threshold() {
     mkdir -p "$home"
     local out
     out=$(HOME="$home" XDG_CONFIG_HOME="$home/.config" CS_ROTATE_FORCE_CTX=55 CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1 bash -c '
+        . "'"$SCRIPT_DIR"'/../lib/01-manifests.sh"
         . "'"$SCRIPT_DIR"'/../lib/75-launch.sh"
         _rotate_force_notice' 2>&1) || return 1
     assert_output_contains "$out" "55%" "the notice quotes the threshold in force" || return 1
@@ -3293,10 +3296,12 @@ test_force_notice_is_silent_when_function_hooks_are_off() {
     mkdir -p "$home"
     local out
     out=$(env -u CLAUDE_CODE_ENABLE_FUNCTION_HOOKS HOME="$home" XDG_CONFIG_HOME="$home/.config" bash -c '
+        . "'"$SCRIPT_DIR"'/../lib/01-manifests.sh"
         . "'"$SCRIPT_DIR"'/../lib/75-launch.sh"
         _rotate_force_notice' 2>&1) || return 1
     [ -z "$out" ] || { echo "  FAIL: flag unset: announced a rotation the mod cannot run: $out"; return 1; }
     out=$(CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=0 HOME="$home" XDG_CONFIG_HOME="$home/.config" bash -c '
+        . "'"$SCRIPT_DIR"'/../lib/01-manifests.sh"
         . "'"$SCRIPT_DIR"'/../lib/75-launch.sh"
         _rotate_force_notice' 2>&1) || return 1
     [ -z "$out" ] || { echo "  FAIL: flag 0: announced a rotation the mod cannot run: $out"; return 1; }

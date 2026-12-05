@@ -901,7 +901,7 @@ exported in the shell that launches cs, moves it, `CS_ROTATE_FORCE_CTX=off` (or 
 a typo, or a number past 100 — is the default rather than silence, since a value nobody can read must
 not quietly disable a rotation you are relying on. The first launch on a machine
 that has not been told prints one notice naming the threshold and the way out,
-and records it in `${XDG_CONFIG_HOME:-~/.config}/cs/rotate-force-notice`. The
+and records it in `~/.config/cs/rotate-force-notice` (`$XDG_CONFIG_HOME/cs/` when you set that to an absolute path). The
 end of a turn whose context reads at or past that percentage
 runs `/rotate` as if you had pressed Ctrl+X 1, once per conversation: the mod
 records the conversation id in `.cs/local/cs.forced` before it schedules
