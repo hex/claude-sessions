@@ -20,7 +20,8 @@
 #   (decisions.md, parked.md, report.md, the deliver/ pages and the
 #   verifier's verdict).
 # /finish keeps notes/, facts.md and brief.md in the base's
-# .cs/local/unattended/<task>/ before it removes both (_unattended_keep_run).
+# .cs/local/unattended/<task>/ (<task>@2/ and on) before it removes both
+# (_unattended_keep_run).
 #
 # Beside the six feature sections (_require_feature_brief), a run reads four
 # sections of its brief (cs_brief_section, cs_brief_items):
@@ -50,49 +51,57 @@ _unattended_run_dir() {  # name
 
 # Copy what an unattended run of session <name> leaves for a person into the
 # base, before /finish removes the worktree <wt_dir> and the run folder:
-# notes/ from the worktree's .cs/local/unattended/, and facts.md and brief.md
-# from the run folder. The copy goes to <base_dir>/.cs/local/unattended/<task>/,
-# or to <task>-2/, <task>-3/ and on when a kept run already holds that name,
-# so no kept copy is ever written over. A link may lead out of the session,
-# so none is copied, nor anything that is neither a file nor a folder: each
-# is named in _KEEP_REFUSED, one reason per line, and the rest is copied.
+# notes/ from where the run wrote it, the unattended/ folder of the worktree's
+# content files (cs_private_dir: .cs/private when there is one, else
+# .cs/local), and facts.md and brief.md from the run folder. The copy goes to
+# <base_dir>/.cs/local/unattended/<task>/, or to <task>@2/, <task>@3/ and on
+# when a kept run already holds that name: a task name never holds an @
+# (validate_session_name), so no kept copy is written over and no other
+# task's folder is taken. The folder is made only inside the base's session
+# (cs_mkdir_inside). A link may lead out of the session, so none is copied,
+# nor anything that is neither a file nor a folder: each is named in
+# _KEEP_REFUSED, one reason per line, its path as a message prints a name
+# (_printable_name), since the run chose the names; the rest is copied.
 # Leaves the folder it made in _RETIRE_KEPT and what it holds, as a phrase,
 # in _KEEP_WHAT; both are empty when the session ran no unattended run or
-# left nothing to keep. False, with the error in _KEEP_ERROR and the folder
-# it made deleted, when a copy fails. Globals, as the retire reads them after
-# its EXIT trap may need them.
+# left nothing to keep, and then no folder is left made. False, with the
+# error in _KEEP_ERROR and nothing left made, when a copy fails. Globals, as
+# the retire reads them from its EXIT trap and after its locals are gone.
 _unattended_keep_run() {  # name base_dir wt_dir
-    local task="${1#*@}" from="$3/.cs/local/unattended" notes run dir kept n=1 p f list nl=$'\n'
+    local task="${1#*@}" files from notes run dir kept n=1 p f list
     local notes_kept="" facts_kept="" brief_kept=""
-    notes="$from/notes"
     run=$(_unattended_run_dir "$1")
-    _RETIRE_KEPT="" _KEEP_WHAT="" _KEEP_REFUSED="" _KEEP_ERROR=""
+    _RETIRE_KEPT="" _KEEP_WHAT="" _KEEP_REFUSED="" _KEEP_ERROR="" _KEEP_MADE=""
+    if ! files=$(cs_private_dir "$3/.cs"); then
+        [ -e "$run" ] || [ -L "$run" ] || return 0
+        _KEEP_ERROR="$(_printable_name "$3/.cs/private") is not a folder, so cs cannot read the run's notes"
+        return 1
+    fi
+    from="$files/unattended"
+    notes="$from/notes"
     [ -e "$notes" ] || [ -L "$notes" ] || [ -e "$run" ] || [ -L "$run" ] || return 0
-    for p in "$3/.cs/local" "$from" "$notes"; do
+    for p in "$3/.cs" "$files" "$from" "$notes"; do
         if [ -L "$p" ]; then
-            _KEEP_REFUSED="${_KEEP_REFUSED:+$_KEEP_REFUSED$nl}$p is a link"
+            _unattended_keep_refuse "$p" "is a link"
             notes=""
             break
         fi
     done
     dir="$2/.cs/local/unattended"
-    if [ -L "$2/.cs/local" ] || [ -L "$dir" ]; then
-        _KEEP_ERROR="$dir is a link, and cs writes nothing through one"
-        return 1
-    fi
-    _KEEP_ERROR=$(mkdir -p "$dir" 2>&1) || return 1
+    [ -d "$dir" ] && [ ! -L "$dir" ] || _KEEP_MADE="$dir"
+    _KEEP_ERROR=$(cs_mkdir_inside "$dir" 2>&1) || { _KEEP_MADE=""; return 1; }
     kept="$dir/$task"
     while [ -e "$kept" ] || [ -L "$kept" ]; do
         n=$((n + 1))
-        kept="$dir/$task-$n"
+        kept="$dir/$task@$n"
     done
-    _KEEP_ERROR=$(mkdir "$kept" 2>&1) || return 1
+    _KEEP_ERROR=$(mkdir "$kept" 2>&1) || { _unattended_keep_unmake ""; return 1; }
     if [ -n "$notes" ] && [ -d "$notes" ]; then
         list=$(mktemp "${TMPDIR:-/tmp}/cs-keep.XXXXXX") \
-            || { _KEEP_ERROR="could not make a temporary file to list $notes"; rm -rf "$kept"; return 1; }
+            || { _KEEP_ERROR="could not make a temporary file to list $(_printable_name "$notes")"; _unattended_keep_unmake "$kept"; return 1; }
         if ! _KEEP_ERROR=$({ mkdir "$kept/notes" && find "$notes" -mindepth 1 -print0 > "$list"; } 2>&1); then
             rm -f "$list"
-            rm -rf "$kept"
+            _unattended_keep_unmake "$kept"
             return 1
         fi
         # find lists a folder before what it holds, and does not go into a
@@ -100,42 +109,77 @@ _unattended_keep_run() {  # name base_dir wt_dir
         while IFS= read -r -d '' f; do
             p="$kept/notes/${f#"$notes"/}"
             if [ -L "$f" ]; then
-                _KEEP_REFUSED="${_KEEP_REFUSED:+$_KEEP_REFUSED$nl}$f is a link"
+                _unattended_keep_refuse "$f" "is a link"
             elif [ -d "$f" ]; then
-                _KEEP_ERROR=$(mkdir "$p" 2>&1) || { rm -f "$list"; rm -rf "$kept"; return 1; }
+                _KEEP_ERROR=$(mkdir "$p" 2>&1) || { rm -f "$list"; _unattended_keep_unmake "$kept"; return 1; }
             elif [ -f "$f" ]; then
-                _KEEP_ERROR=$(cp -p "$f" "$p" 2>&1) || { rm -f "$list"; rm -rf "$kept"; return 1; }
+                _KEEP_ERROR=$(cp -p "$f" "$p" 2>&1) || { rm -f "$list"; _unattended_keep_unmake "$kept"; return 1; }
             else
-                _KEEP_REFUSED="${_KEEP_REFUSED:+$_KEEP_REFUSED$nl}$f is neither a file nor a folder"
+                _unattended_keep_refuse "$f" "is neither a file nor a folder"
             fi
         done < "$list"
         rm -f "$list"
         notes_kept="notes/"
     elif [ -n "$notes" ] && { [ -e "$notes" ] || [ -L "$notes" ]; }; then
-        _KEEP_REFUSED="${_KEEP_REFUSED:+$_KEEP_REFUSED$nl}$notes is not a folder"
+        _unattended_keep_refuse "$notes" "is not a folder"
     fi
     if [ -L "$run" ]; then
-        _KEEP_REFUSED="${_KEEP_REFUSED:+$_KEEP_REFUSED$nl}$run is a link"
+        _unattended_keep_refuse "$run" "is a link"
     elif [ -d "$run" ]; then
         for f in facts.md brief.md; do
             if [ -L "$run/$f" ]; then
-                _KEEP_REFUSED="${_KEEP_REFUSED:+$_KEEP_REFUSED$nl}$run/$f is a link"
+                _unattended_keep_refuse "$run/$f" "is a link"
             elif [ -f "$run/$f" ]; then
-                _KEEP_ERROR=$(cp -p "$run/$f" "$kept/$f" 2>&1) || { rm -rf "$kept"; return 1; }
+                _KEEP_ERROR=$(cp -p "$run/$f" "$kept/$f" 2>&1) || { _unattended_keep_unmake "$kept"; return 1; }
                 case "$f" in facts.md) facts_kept=$f ;; *) brief_kept=$f ;; esac
             elif [ -e "$run/$f" ]; then
-                _KEEP_REFUSED="${_KEEP_REFUSED:+$_KEEP_REFUSED$nl}$run/$f is neither a file nor a folder"
+                _unattended_keep_refuse "$run/$f" "is neither a file nor a folder"
             fi
         done
     fi
     set -- $notes_kept $facts_kept $brief_kept
     case $# in
-        0) rm -rf "$kept"; return 0 ;;
+        0) _unattended_keep_unmake "$kept"; return 0 ;;
         1) _KEEP_WHAT="$1 is" ;;
         2) _KEEP_WHAT="$1 and $2 are" ;;
         *) _KEEP_WHAT="$1, $2 and $3 are" ;;
     esac
     _RETIRE_KEPT="$kept"
+}
+
+# Add <path> <why> to _KEEP_REFUSED, the path as a message prints a name.
+_unattended_keep_refuse() {  # path why
+    local nl=$'\n'
+    _KEEP_REFUSED="${_KEEP_REFUSED:+$_KEEP_REFUSED$nl}$(_printable_name "$1") $2"
+}
+
+# Delete the folder <kept> _unattended_keep_run made, when one is given, and
+# the unattended/ folder above it when the keep made that too and it is left
+# empty; a folder another keep made or that holds anything else stays.
+_unattended_keep_unmake() {  # kept
+    [ -z "$1" ] || rm -rf "$1"
+    [ -z "${_KEEP_MADE:-}" ] || rmdir "$_KEEP_MADE" 2>/dev/null || true
+}
+
+# True when the worktree <wt_dir> and the run folder of session <name> still
+# hold every file of the copy <kept> holds, byte for byte: then the copy is
+# spare, and a retire that removed nothing drops it. False when one is
+# missing or differs, or when the copy cannot be listed.
+_unattended_kept_is_spare() {  # kept wt_dir name
+    local files notes run list f status=0
+    files=$(cs_private_dir "$2/.cs") || return 1
+    notes="$files/unattended/notes"
+    run=$(_unattended_run_dir "$3")
+    list=$(mktemp "${TMPDIR:-/tmp}/cs-keep.XXXXXX") || return 1
+    find "$1" -type f -print0 > "$list" 2>/dev/null || { rm -f "$list"; return 1; }
+    while IFS= read -r -d '' f; do
+        case "$f" in
+            "$1/notes/"*) cmp -s "$f" "$notes/${f#"$1/notes/"}" || status=1 ;;
+            *) cmp -s "$f" "$run/${f#"$1/"}" || status=1 ;;
+        esac
+    done < "$list"
+    rm -f "$list"
+    return "$status"
 }
 
 # The state a run's run/state records, its first line with trailing blanks

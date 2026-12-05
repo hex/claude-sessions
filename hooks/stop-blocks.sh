@@ -2545,7 +2545,7 @@ _run_mail_keep() {  # spawner, outcome, why, what became of the facts
         [ "$2" != "done" ] || [ "$facts" != "Facts: $RUN_DIR/facts.md." ] \
             || ask=" Reconcile your task list with the Base tasks in the facts: mark completed each task they list as done, and leave the others pending.$(_run_options_pending "$tasks")"
     fi
-    cs_write_atomic "$RUN_DIR/mail" printf '%s\n' "$(date +%s)" "unattended run $CLAUDE_SESSION_NAME is $2: $3. $facts Report: $RUN_NOTES/report.md. /finish keeps facts.md, brief.md and notes/ at $kept, or at $kept-2 and on when an earlier run's copy is there.$ask"
+    cs_write_atomic "$RUN_DIR/mail" printf '%s\n' "$(date +%s)" "unattended run $CLAUDE_SESSION_NAME is $2: $3. $facts Report: $RUN_NOTES/report.md. /finish keeps facts.md, brief.md and notes/ at $kept, or at $kept@2 and on when an earlier run's copy is there.$ask"
 }
 
 # The one block a run's end asks the model with, for report.md: each item's
@@ -3235,6 +3235,12 @@ _retire_settle() {  # stage task run
     if grep -q "^staged $2 " <<< "$out"; then return 1; fi
     rm -f "$1"
     if grep -q "^retired $2 " <<< "$out"; then
+        # Lines above the retired one say where the user's files went (the
+        # trash, a kept README.md, an unattended run's notes): handed on as
+        # written, not folded into one line.
+        [ "$(printf '%s\n' "$out" | grep -c .)" -le 1 ] || _retire_report "cs: the '$wt_name' conversation closed, and the retire /finish staged ran:
+$out
+Give the user each line above the retired line as it is written, since those say where their files went, and tell them the rest in one line."
         _retire_report "cs: the '$wt_name' conversation closed, and the retire /finish staged ran: $out Tell the user in one line."
     fi
     _retire_report "cs: the '$wt_name' conversation closed, and the retire /finish staged did not go through: $out Tell the user, and run /finish $2 again once that is resolved."

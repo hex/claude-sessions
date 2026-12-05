@@ -1363,7 +1363,34 @@ _retire_trashed_note() {  # heading_end
 # trap runs after the function's locals are gone.
 _retire_drop_copy() {
     [ -z "${_RETIRE_COPY:-}" ] || rm -rf "$_RETIRE_COPY"
-    [ -z "${_RETIRE_KEPT_SPARE:-}" ] || rm -rf "$_RETIRE_KEPT_SPARE"
+    [ -z "${_RETIRE_KEPT_SPARE:-}" ] || _unattended_keep_unmake "$_RETIRE_KEPT_SPARE"
+}
+
+# Drop the copy of an unattended run's files the retire kept in the base
+# (_unattended_keep_run) when the worktree <wt_dir> and the run folder of
+# <name> still hold every file of it: a removal that failed without deleting
+# them leaves the next /finish to keep its own, at <task>/ again.
+_retire_settle_kept() {  # wt_dir name
+    [ -n "${_RETIRE_KEPT:-}" ] || return 0
+    _unattended_kept_is_spare "$_RETIRE_KEPT" "$1" "$2" || return 0
+    _unattended_keep_unmake "$_RETIRE_KEPT"
+    _RETIRE_KEPT=""
+}
+
+# Where the retire kept an unattended run's files, as a line that starts with
+# a newline, for a refusal once the removal began; nothing when it kept none.
+_retire_kept_note() {
+    [ -z "${_RETIRE_KEPT:-}" ] || printf '\n%s' "The unattended run's $_KEEP_WHAT kept at $_RETIRE_KEPT."
+}
+
+# Print what the retire kept of an unattended run: a line for each file it
+# would not copy, then the folder.
+_retire_print_kept() {
+    local refused
+    while IFS= read -r refused; do
+        [ -z "$refused" ] || info "The unattended run's $refused, so it is not kept."
+    done <<< "$_KEEP_REFUSED"
+    [ -z "$_RETIRE_KEPT" ] || info "The unattended run's $_KEEP_WHAT kept at $_RETIRE_KEPT"
 }
 
 # Whether git reads <dir> as the top of a checkout. A directory whose removal
@@ -1677,26 +1704,31 @@ $missing"
         local lacks
         lacks="$base_dir/.cs lacks (a file it has no copy of, or the lines of one that its copy lacks), $(_hand_fuse_rules "$base_dir" "$task")"
         local kept="The worktree still holds every session record the feature left uncommitted, so cs deleted the copy it made of them"
+        _retire_settle_kept "$wt_dir" "$wt_name"
         if [ "$mode" = "ignored" ] && ! _worktree_is_checkout "$wt_dir"; then
             # The records moved out before the removal began, so $aside/cs
             # holds every one; what is left of the worktree takes none back,
-            # since no /finish fuses from there again.
+            # since no /finish fuses from there again; nor does one remove
+            # the run folder, whose files the retire kept.
+            _spawn_discard_seeds "$wt_name"
             error "git worktree remove failed for $wt_dir after deleting part of it, and what is left is no git checkout, so /finish $task cannot run again. The feature's session records are all at $aside/cs, where cs set them aside before the removal, and the base's records are as they were. Fuse into $base_dir/.cs by hand what $aside/cs holds and $lacks, then delete $aside and what is left of $wt_dir. $by_hand
-$remove_err${trashed:+$nl$trashed}"
+$remove_err${trashed:+$nl$trashed}$(_retire_kept_note)"
         elif [ "$mode" = "ignored" ]; then
             mv "$aside/cs" "$wt_dir/.cs" \
                 || error "git worktree remove failed for $wt_dir, and its session records could not be put back: they are at $aside/cs (move that directory to $wt_dir/.cs by hand)
-$remove_err${trashed:+$nl$trashed}"
+$remove_err${trashed:+$nl$trashed}$(_retire_kept_note)"
             rmdir "$aside" 2>/dev/null
             kept="Its session records are back in $wt_dir/.cs"
+            _retire_settle_kept "$wt_dir" "$wt_name"
         elif ! _worktree_is_checkout "$wt_dir"; then
             # git forgets a worktree whose removal it began, whatever the
             # removal left: no /finish runs there again, so what its .cs
             # still holds reaches the base by hand or not at all.
             local held="$aside/cs holds"
             [ ! -d "$wt_dir/.cs" ] || held="$aside/cs or $wt_dir/.cs holds"
+            _spawn_discard_seeds "$wt_name"
             error "git worktree remove failed for $wt_dir after deleting part of it, and what is left is no git checkout, so /finish $task cannot run again and cs cannot tell which of the session records the feature left uncommitted are still there. The copy cs made of them is at $aside/cs, and the base's records are as they were. Fuse into $base_dir/.cs by hand what $held and $lacks, then delete $aside and what is left of $wt_dir. $by_hand
-$remove_err${trashed:+$nl$trashed}"
+$remove_err${trashed:+$nl$trashed}$(_retire_kept_note)"
         else
             local spare=0 known="the worktree no longer holds every session record the feature left uncommitted"
             _retire_copy_is_spare "$wt_dir" "$base_dir/.cs" "$task" "$aside" || spare=$?
@@ -1705,7 +1737,7 @@ $remove_err${trashed:+$nl$trashed}"
             # the only one of a record by now.
             [ "$spare" = 0 ] \
                 || error "git worktree remove failed for $wt_dir after deleting part of it, and $known. The copy cs made of them is at $aside/cs, and the base's records are as they were. Fuse into $base_dir/.cs by hand what $aside/cs holds and neither $base_dir/.cs nor $wt_dir/.cs does, $(_hand_fuse_rules "$base_dir" "$task"), then delete $aside. Then put back any tracked file the removal deleted, which leaves every other file as it is, and run /finish $task again: git -C \"$wt_dir\" ls-files -z --deleted | xargs -0 git -C \"$wt_dir\" checkout --
-$remove_err${trashed:+$nl$trashed}"
+$remove_err${trashed:+$nl$trashed}$(_retire_kept_note)"
             rm -rf "$aside"
         fi
         # A removal that deleted tracked files leaves the next /finish
@@ -1713,12 +1745,17 @@ $remove_err${trashed:+$nl$trashed}"
         local deleted
         if ! deleted=$(git -C "$wt_dir" ls-files --deleted 2>/dev/null) || [ -n "$deleted" ]; then
             error "git worktree remove failed for $wt_dir after deleting part of it. $kept, and the base's records are as they were. Put back any tracked file the removal deleted, which leaves every other file as it is, and run /finish $task again: git -C \"$wt_dir\" ls-files -z --deleted | xargs -0 git -C \"$wt_dir\" checkout --
-$remove_err${trashed:+$nl$trashed}"
+$remove_err${trashed:+$nl$trashed}$(_retire_kept_note)"
         fi
         error "git worktree remove failed for $wt_dir; nothing was fused or deleted
-$remove_err${trashed:+$nl$trashed}"
+$remove_err${trashed:+$nl$trashed}$(_retire_kept_note)"
     fi
     _cs_unlock "$wt_dir/.cs/session.mutex.lock"
+    # The worktree is gone, so what the retire kept of an unattended run is
+    # named now, before a step below can fail, and the run folder, whose
+    # files it holds, goes with the worktree.
+    _retire_print_kept
+    _spawn_discard_seeds "$wt_name"
     ( fuse_session_records "$aside/cs" "$base_dir/.cs" "$task" ) \
         || error "The worktree $wt_dir is removed, but its session records could not be fused into $base_dir/.cs: they are at $aside/cs. Fuse what is missing by hand, $(_hand_fuse_rules "$base_dir" "$task"), then delete that directory.${trashed:+$nl$trashed}"
     rm -rf "$aside"
@@ -1729,7 +1766,6 @@ $remove_err${trashed:+$nl$trashed}"
         git -C "$base_dir" branch -d "$branch" >/dev/null 2>&1 \
             || warn "Branch $branch was not deleted (not fully merged?)"
     fi
-    _spawn_discard_seeds "$wt_name"
 
     _append_record "$base_dir/.cs/timeline.jsonl" \
            --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
@@ -1738,11 +1774,6 @@ $remove_err${trashed:+$nl$trashed}"
         '{ts: $ts, event: $event, task: $task}'
     _finish_progress_write retired
     _retire_trashed_note ""
-    local refused
-    while IFS= read -r refused; do
-        [ -z "$refused" ] || info "The unattended run's $refused, so it is not kept."
-    done <<< "$_KEEP_REFUSED"
-    [ -z "$_RETIRE_KEPT" ] || info "The unattended run's $_KEEP_WHAT kept at $_RETIRE_KEPT"
     # A staged run leaves the stage for the base's Stop hook, which reports
     # the outcome and drops it; a direct retire has no hook behind it.
     [ -n "$staged" ] || rm -f "$stage"
