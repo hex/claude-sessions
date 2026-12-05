@@ -4022,8 +4022,9 @@ test_run_facts_count_decisions_the_way_the_run_writes_them() {
 }
 
 # A ## Tasks item wrapped in blanks inside its backticks is queued trimmed,
-# and is still handed out by its own id, not as the goal.
-test_run_hands_out_a_task_the_queue_trimmed() {
+# and is still handed out by its own id, not as the goal, and facts.md
+# finds its end by its trimmed line.
+test_run_reads_a_task_the_queue_trimmed_by_its_id() {
     local q notes out
     _un_session "tt"
     q="$CLAUDE_SESSION_META_DIR/local"
@@ -4036,6 +4037,10 @@ test_run_hands_out_a_task_the_queue_trimmed() {
     assert_eq "4: ask the team" "$(_un_current)" "fixture: task 4 is current" || return 1
     assert_eq "Deliver it as analysis: write what you found and what you recommend to $notes/deliver/4.md, and change no code." \
         "$(_un_delivery_lines "$out")" "the trimmed task is handed out by its id" || return 1
+    _un_five_hour 90
+    _un_stop "DELTA" > /dev/null || return 1
+    assert_eq "parked" "$(cat "$(_un_run)/state")" "fixture: the run is parked" || return 1
+    assert_eq "- 4 (analysis): left, 0 commit(s), no deliver file" "$(_un_facts_section "Base tasks")" "facts.md finds the trimmed task's end" || return 1
 }
 
 # facts.md looks through no folder that leads out of the session: neither a
@@ -5095,7 +5100,7 @@ run_test test_run_delivers_the_goals_own_task_as_the_goal
 run_test test_run_facts_count_commits_whose_trailer_names_no_item
 run_test test_run_facts_match_a_trailer_as_text
 run_test test_run_facts_count_decisions_the_way_the_run_writes_them
-run_test test_run_hands_out_a_task_the_queue_trimmed
+run_test test_run_reads_a_task_the_queue_trimmed_by_its_id
 run_test test_run_facts_look_through_no_folder_that_leads_out
 run_test test_run_end_mail_asks_no_reconcile_without_tasks_or_facts
 run_test test_run_end_recorded_on_a_running_run_is_finished_by_the_next_stop
