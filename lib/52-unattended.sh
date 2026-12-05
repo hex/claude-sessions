@@ -527,7 +527,13 @@ _unattended_new_namespace_denies() {
 # a pattern without regard to case, measured with sandbox-exec, so a rule
 # for names in capitals would match config, objects and refs too), the
 # config and the hooks, which git outside the sandbox runs code from and
-# Claude Code write-protects too (2.1.337 bundle), info/, whose grafts
+# Claude Code write-protects too (2.1.337 bundle), the config, config.lock
+# and hooks of each submodule's git folder under modules/, nested ones too
+# (globs on macOS, each that exists elsewhere; git runs code from them in
+# the base checkout's submodules, while the run's worktree keeps its own
+# submodules under worktrees/<name>/modules/), rr-cache/, whose recorded
+# resolutions git rerere applies to the base's next merge (a merge in the
+# run then records none, and git prints an error saying so), info/, whose grafts
 # rewrite history as refs/replace does, the object store's alternates,
 # packed-refs, every ref namespace but refs/heads (tags, notes, replace,
 # remotes, git stash's ref, the base checkout's own refs/worktree,
@@ -581,13 +587,28 @@ _unattended_ref_denies() {  # dir, own ref
     if [ -n "$everywhere" ]; then
         list="$list
 $(_unattended_new_namespace_denies)
-*_*"
+*_*
+modules/**/config
+modules/**/config.lock
+modules/**/hooks"
     else
         for path in "$common"/*_*; do
             [ -e "$path" ] || [ -L "$path" ] || continue
             list="$list
 ${path##*/}"
         done
+        if [ -d "$common/modules" ]; then
+            while IFS= read -r path; do
+                path="${path%/objects}"
+                path="${path#"$common"/}"
+                list="$list
+$path/config
+$path/config.lock
+$path/hooks"
+            done <<EOF
+$(find "$common/modules" -type d -name objects -prune 2>/dev/null)
+EOF
+        fi
     fi
     printf '%s\n' "$list" | LC_ALL=C sort -u | while IFS= read -r path; do
         [ -z "$everywhere" ] && [ ! -e "$common/$path" ] && [ ! -L "$common/$path" ] && continue
@@ -601,7 +622,7 @@ ${path##*/}"
 _unattended_ref_deny_paths() {  # refs, own ref
     local ref rest own_rest part own_part prefix
     printf '%s\n' HEAD HEAD.lock index index.lock logs/HEAD packed-refs \
-        config config.lock hooks info objects/info/alternates objects/info/http-alternates \
+        config config.lock hooks info objects/info/alternates objects/info/http-alternates rr-cache \
         AUTO_MERGE AUTO_MERGE.lock CHERRY_PICK_HEAD CHERRY_PICK_HEAD.lock FETCH_HEAD FETCH_HEAD.lock \
         MERGE_HEAD MERGE_HEAD.lock ORIG_HEAD ORIG_HEAD.lock REVERT_HEAD REVERT_HEAD.lock \
         rebase-apply rebase-merge sequencer \
