@@ -12125,21 +12125,23 @@ _unattended_run_dir() {  # name
 # task's folder is taken. The folder is made only inside the base's session
 # (cs_mkdir_inside). A link may lead out of the session, so none is copied,
 # nor anything that is neither a file nor a folder: each is named in
-# _KEEP_REFUSED, one reason per line, its path as a message prints a name
-# (_printable_name), since the run chose the names; the rest is copied.
+# _KEEP_REFUSED, one reason per line, its path as cs hands Claude a name
+# (_unattended_keep_shown), since the run chose the names; the rest is
+# copied. A copy that fails names the file the same way, with the tool's
+# reason alone (_unattended_keep_failed).
 # Leaves the folder it made in _RETIRE_KEPT and what it holds, as a phrase,
 # in _KEEP_WHAT; both are empty when the session ran no unattended run or
 # left nothing to keep, and then no folder is left made. False, with the
 # error in _KEEP_ERROR and nothing left made, when a copy fails. Globals, as
 # the retire reads them from its EXIT trap and after its locals are gone.
 _unattended_keep_run() {  # name base_dir wt_dir
-    local task="${1#*@}" files from notes run dir kept n=1 p f list
+    local task="${1#*@}" wt="$3" files from notes run dir kept="" n=1 p f list err
     local notes_kept="" facts_kept="" brief_kept=""
     run=$(_unattended_run_dir "$1")
     _RETIRE_KEPT="" _KEEP_WHAT="" _KEEP_REFUSED="" _KEEP_ERROR="" _KEEP_MADE=""
     if ! files=$(cs_private_dir "$3/.cs"); then
         [ -e "$run" ] || [ -L "$run" ] || return 0
-        _KEEP_ERROR="$(_printable_name "$3/.cs/private") is not a folder, so cs cannot read the run's notes"
+        _KEEP_ERROR="$(_unattended_keep_shown "$3/.cs/private") is not a folder, so cs cannot read the run's notes"
         return 1
     fi
     from="$files/unattended"
@@ -12160,11 +12162,20 @@ _unattended_keep_run() {  # name base_dir wt_dir
         n=$((n + 1))
         kept="$dir/$task@$n"
     done
-    _KEEP_ERROR=$(mkdir "$kept" 2>&1) || { _unattended_keep_unmake ""; return 1; }
+    if ! err=$(mkdir "$kept" 2>&1); then
+        _unattended_keep_failed make "$kept" "$err"
+        _unattended_keep_unmake ""
+        return 1
+    fi
     if [ -n "$notes" ] && [ -d "$notes" ]; then
         list=$(mktemp "${TMPDIR:-/tmp}/cs-keep.XXXXXX") \
-            || { _KEEP_ERROR="could not make a temporary file to list $(_printable_name "$notes")"; _unattended_keep_unmake "$kept"; return 1; }
-        if ! _KEEP_ERROR=$({ mkdir "$kept/notes" && find "$notes" -mindepth 1 -print0 > "$list"; } 2>&1); then
+            || { _KEEP_ERROR="could not make a temporary file to list $(_unattended_keep_shown "$notes")"; _unattended_keep_unmake "$kept"; return 1; }
+        if ! err=$(mkdir "$kept/notes" 2>&1); then
+            _unattended_keep_failed make "$kept/notes" "$err"
+        elif ! err=$(find "$notes" -mindepth 1 -print0 2>&1 > "$list"); then
+            _unattended_keep_failed list "$notes" "$err"
+        fi
+        if [ -n "$_KEEP_ERROR" ]; then
             rm -f "$list"
             _unattended_keep_unmake "$kept"
             return 1
@@ -12176,9 +12187,9 @@ _unattended_keep_run() {  # name base_dir wt_dir
             if [ -L "$f" ]; then
                 _unattended_keep_refuse "$f" "is a link"
             elif [ -d "$f" ]; then
-                _KEEP_ERROR=$(mkdir "$p" 2>&1) || { rm -f "$list"; _unattended_keep_unmake "$kept"; return 1; }
+                err=$(mkdir "$p" 2>&1) || { _unattended_keep_failed make "$p" "$err"; rm -f "$list"; _unattended_keep_unmake "$kept"; return 1; }
             elif [ -f "$f" ]; then
-                _KEEP_ERROR=$(cp -p "$f" "$p" 2>&1) || { rm -f "$list"; _unattended_keep_unmake "$kept"; return 1; }
+                err=$(cp -p "$f" "$p" 2>&1) || { _unattended_keep_failed copy "$f" "$err"; rm -f "$list"; _unattended_keep_unmake "$kept"; return 1; }
             else
                 _unattended_keep_refuse "$f" "is neither a file nor a folder"
             fi
@@ -12195,7 +12206,7 @@ _unattended_keep_run() {  # name base_dir wt_dir
             if [ -L "$run/$f" ]; then
                 _unattended_keep_refuse "$run/$f" "is a link"
             elif [ -f "$run/$f" ]; then
-                _KEEP_ERROR=$(cp -p "$run/$f" "$kept/$f" 2>&1) || { _unattended_keep_unmake "$kept"; return 1; }
+                err=$(cp -p "$run/$f" "$kept/$f" 2>&1) || { _unattended_keep_failed copy "$run/$f" "$err"; _unattended_keep_unmake "$kept"; return 1; }
                 case "$f" in facts.md) facts_kept=$f ;; *) brief_kept=$f ;; esac
             elif [ -e "$run/$f" ]; then
                 _unattended_keep_refuse "$run/$f" "is neither a file nor a folder"
@@ -12212,10 +12223,46 @@ _unattended_keep_run() {  # name base_dir wt_dir
     _RETIRE_KEPT="$kept"
 }
 
-# Add <path> <why> to _KEEP_REFUSED, the path as a message prints a name.
+# Add <path> <why> to _KEEP_REFUSED, the path as _unattended_keep_shown
+# prints it.
 _unattended_keep_refuse() {  # path why
     local nl=$'\n'
-    _KEEP_REFUSED="${_KEEP_REFUSED:+$_KEEP_REFUSED$nl}$(_printable_name "$1") $2"
+    _KEEP_REFUSED="${_KEEP_REFUSED:+$_KEEP_REFUSED$nl}$(_unattended_keep_shown "$1") $2"
+}
+
+# <path> as cs hands Claude a name the run chose: the kept folder, run
+# folder or worktree it lies in as it is spelled, and the rest as a plain
+# name (_cs_plain_name, cut at 160), so no name breaks a line or reads as a
+# sentence. Reads the kept, run and wt of _unattended_keep_run.
+_unattended_keep_shown() {  # path
+    local top
+    for top in "${kept:-}" "${run:-}" "${wt:-}"; do
+        [ -n "$top" ] || continue
+        if [ "$1" = "$top" ]; then
+            printf '%s' "$top"
+            return 0
+        fi
+        case "$1" in
+            "$top"/*) printf '%s/%s' "$top" "$(_cs_plain_name "${1#"$top"/}" 160)"; return 0 ;;
+        esac
+    done
+    _cs_plain_name "$1" 160
+}
+
+# Set _KEEP_ERROR to "could not <what> <path>: <reason>", the path as
+# _unattended_keep_shown prints it. The reason is what follows the last ": "
+# on the last line of <output>, the tool's own words for the error, and "it
+# failed" when that holds anything but letters, blanks, commas, apostrophes
+# and dashes: the tool's message carries the run's file name as it is, so
+# none of the rest of it is kept.
+_unattended_keep_failed() {  # what path output
+    local nl=$'\n' reason
+    reason="${3##*"$nl"}"
+    reason="${reason##*: }"
+    case "$reason" in
+        ''|*[!A-Za-z\ ,\'-]*) reason="it failed" ;;
+    esac
+    _KEEP_ERROR="could not $1 $(_unattended_keep_shown "$2"): $reason"
 }
 
 # Delete the folder <kept> _unattended_keep_run made, when one is given, and
