@@ -1084,7 +1084,8 @@ STUB
     assert_eq "Error: cs could not keep the unattended run's files, so nothing was removed: could not copy $wt/.cs/local/unattended/notes/report.md: Input/output error. Fix that, then run cs -rm ukr6@t again." \
         "$out" "names the copy that failed" || return 1
     assert_eq "# Report v1" "$(cat "$dir/t/notes/report.md")" "the earlier copy stays" || return 1
-    assert_eq "report.md" "$(ls -A "$dir/t/notes")" "no temporary file is left" || return 1
+    assert_eq "" "$(find "$dir/t" -type f ! -path "$dir/t/notes/report.md" ! -path "$dir/t/notes/deliver/1.md")" \
+        "no temporary file is left, whichever file the keep reached first" || return 1
 }
 
 # A notes file the run locked (chflags uchg) is kept: the base's copy carries
