@@ -2213,27 +2213,37 @@ _run_done_items() {
 # How many of the commits <trailers> holds, one record each as _run_facts
 # reads them (the values of the commit's Task trailers, one a line, then a
 # record separator, so a commit with none is an empty record wherever it
-# falls), carry a Task trailer whose value is <id>, matched whole; with no
-# id, how many carry none.
-_run_commits_tagged() {  # trailers, id
-    printf '%s' "$1" | CS_RUN_ID="$2" LC_ALL=C awk 'BEGIN { RS = "\036" }
+# falls), are <what>: tagged, with a Task trailer whose value is one of
+# <ids>, one a line, matched as text (04 is not 4); untagged, with no Task
+# trailer; or unknown, with Task trailers none of whose values is in <ids>.
+_run_commits_tagged() {  # trailers, ids, what: tagged, untagged or unknown
+    printf '%s' "$1" | CS_RUN_IDS="$2" CS_RUN_WHAT="$3" LC_ALL=C awk '
+        BEGIN {
+            RS = "\036"
+            n = split(ENVIRON["CS_RUN_IDS"], v, "\n")
+            for (i = 1; i <= n; i++) if (v[i] != "") want[v[i]] = 1
+            what = ENVIRON["CS_RUN_WHAT"]
+        }
         {
             n = split($0, v, "\n"); any = 0; hit = 0
             for (i = 1; i <= n; i++) {
-                s = v[i]; gsub(/^[ \t]+|[ \t]+$/, "", s)
+                s = v[i]; gsub(/^[[:space:]]+|[[:space:]]+$/, "", s)
                 if (s == "") continue
                 any = 1
-                if (s == ENVIRON["CS_RUN_ID"]) hit = 1
+                if (s in want) hit = 1
             }
-            if (ENVIRON["CS_RUN_ID"] == "" ? !any : hit) c++
+            if (what == "untagged" ? !any : what == "unknown" ? any && !hit : hit) c++
         }
         END { print c + 0 }'
 }
 
 # The judgment calls the run made on its own, for facts.md: how many entries
-# notes/decisions.md holds, each a heading ## D<n>, and where. cs counts and
-# copies none of their text, and reads no decisions.md through a link or a
-# folder that leads out of the session, as the model writes notes/.
+# notes/decisions.md holds, each a heading of two or more # and D<n>, indented
+# up to three blanks and outside a fence, which holds examples, and where. A
+# file with text and no such heading, as a run started before the entries
+# had a shape writes, is to be read, not none. cs counts and copies none of
+# their text, and reads no decisions.md through a link or a folder that
+# leads out of the session, as the model writes notes/.
 _run_open_decisions() {
     local f="$RUN_NOTES/decisions.md" n
     if [ -L "$f" ]; then
@@ -2242,9 +2252,11 @@ _run_open_decisions() {
         printf -- '- %s leads out of the session, so cs did not look\n' "$RUN_NOTES"
     elif [ ! -f "$f" ]; then
         printf -- '- none recorded\n'
-    elif n=$(LC_ALL=C awk '/^## D[0-9]/ { n++ } END { print n + 0 }' "$f" 2>/dev/null); then
+    elif n=$(LC_ALL=C awk '/^ ? ? ?(```|~~~)/ { fence = !fence; next } !fence && /^ ? ? ?###* D[0-9]/ { n++ } END { print n + 0 }' "$f" 2>/dev/null); then
         if [ "$n" -gt 0 ]; then
             printf -- '- %s in %s\n' "$n" "$f"
+        elif grep -q '[^[:space:]]' "$f" 2>/dev/null; then
+            printf -- '- %s holds no ## D<n> heading cs can count; read it for the run'"'"'s decisions\n' "$f"
         else
             printf -- '- none recorded\n'
         fi
@@ -2253,12 +2265,13 @@ _run_open_decisions() {
     fi
 }
 
-# What the item <id> delivered, for its facts line: its commits, and for a
-# page mode whether notes/deliver/ holds its page, <id>.md or <id>.html. A
+# What the item whose page is <id> delivered, for its facts line: its
+# commits, those whose Task trailer is one of <ids>, and for a page mode
+# whether notes/deliver/ holds its page, <id>.md or <id>.html. A
 # link at the page's name, or a folder there that leads out of the session,
 # is not followed: the model writes notes/, and a link would have cs look
 # outside it.
-_run_delivered() {  # id, mode, trailers
+_run_delivered() {  # page id, mode, trailers, ids
     local page="" f
     case "$2" in
         analysis|options)
@@ -2277,7 +2290,7 @@ _run_delivered() {  # id, mode, trailers
             done ;;
         *) ;;
     esac
-    printf '%s commit(s)%s' "$(_run_commits_tagged "$3" "$1")" "$page"
+    printf '%s commit(s)%s' "$(_run_commits_tagged "$3" "$4" tagged)" "$page"
 }
 
 # The facts report: what the run's own files say, for _run_end to write. With
@@ -2286,7 +2299,7 @@ _run_delivered() {  # id, mode, trailers
 # never handed out would read as not reached. A base task done at a parked
 # end reads done, not verified, as nothing verified the run's work.
 _run_facts() {  # outcome, why
-    local start head kind secs text n=0 result sha rc why verdict="" task id state tasks trailers="" mode
+    local start head kind secs text n=0 result sha rc why verdict="" task id state tasks trailers="" mode own known=goal
     _run_round_load
     start=$(tr -d '[:space:]' < "$RUN_DIR/start-sha" 2>/dev/null || true)
     head=$(git -C "$SESSION_DIR" rev-parse -q --verify HEAD 2>/dev/null || true)
@@ -2300,9 +2313,19 @@ _run_facts() {  # outcome, why
     else
         printf -- '- none\n'
     fi
-    printf '\nCommits with no Task trailer: %s.\n' "$(_run_commits_tagged "$trailers" "")"
+    # The task the goal is reads as the goal, and its commits count for it
+    # under either trailer
+    own=$(_run_goal_task)
+    tasks=$(_run_base_tasks) || tasks=""
+    while IFS= read -r task; do
+        [ -z "$task" ] || known="$known$NL$(_run_task_id "$task")"
+    done <<EOF
+$tasks
+EOF
+    printf '\nCommits with no Task trailer: %s.\n' "$(_run_commits_tagged "$trailers" "" untagged)"
+    printf 'Commits whose Task trailer names no item of the run: %s.\n' "$(_run_commits_tagged "$trailers" "$known" unknown)"
     mode=$(_run_delivery_mode goal)
-    printf '\n## Goal\n\n- goal (%s): %s\n' "${mode:-mode not recorded}" "$(_run_delivered goal "$mode" "$trailers")"
+    printf '\n## Goal\n\n- goal (%s): %s\n' "${mode:-mode not recorded}" "$(_run_delivered goal "$mode" "$trailers" "goal$NL$own")"
     printf '\n## Done when\n\n'
     while IFS=$'\037' read -r kind secs text; do
         [ -n "$kind" ] || continue
@@ -2363,7 +2386,11 @@ EOF
         fi
         [ "$state" != "done" ] || [ "$1" = "done" ] || state="done, not verified"
         mode=$(_run_delivery_mode "$id")
-        printf -- '- %s (%s): %s, %s\n' "$id" "${mode:-mode not recorded}" "${state:-not reached}" "$(_run_delivered "$id" "$mode" "$trailers")"
+        if [ -n "$own" ] && [ "$id" = "$own" ]; then
+            printf -- '- %s (%s): %s, %s\n' "$id" "${mode:-mode not recorded}" "${state:-not reached}" "$(_run_delivered goal "$mode" "$trailers" "goal$NL$own")"
+        else
+            printf -- '- %s (%s): %s, %s\n' "$id" "${mode:-mode not recorded}" "${state:-not reached}" "$(_run_delivered "$id" "$mode" "$trailers" "$id")"
+        fi
     done <<EOF
 $tasks
 EOF
