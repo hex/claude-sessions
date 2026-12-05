@@ -145,8 +145,8 @@ _stage_os() {  # os
 # The paths of the base repository's .git that every start denies on macOS,
 # whatever refs the base holds: the base checkout's HEAD, index, reflog and
 # merge, cherry-pick, revert, rebase and fetch state, every top-level name
-# holding an underscore, as a Claude Code glob, packed-refs, shallow, info/,
-# the object store's alternates, the config and hooks, every ref namespace
+# holding an underscore, as a Claude Code glob, packed-refs, info/, the
+# object store's alternates, the config and hooks, every ref namespace
 # but refs/heads, and, as Claude Code globs, any namespace no ref has made
 # yet whose name parts from heads at an ASCII character.
 _fixed_denies() {
@@ -155,7 +155,7 @@ _fixed_denies() {
         printf '%s\n' "$prefix/[!-.0-gi-~]*" "$prefix/h" "$prefix/h[!-.0-df-~]*" "$prefix/he" "$prefix"'/he[!-.0-`b-~]*' \
             "$prefix/hea" "$prefix/hea[!-.0-ce-~]*" "$prefix/head" "$prefix/head[!-.0-rt-~]*" "$prefix/heads[!-.0-~]*"
     done
-    printf '%s\n' '*_*' config config.lock hooks info objects/info/alternates objects/info/http-alternates shallow shallow.lock
+    printf '%s\n' '*_*' config config.lock hooks info objects/info/alternates objects/info/http-alternates
     printf '%s\n' AUTO_MERGE AUTO_MERGE.lock CHERRY_PICK_HEAD CHERRY_PICK_HEAD.lock FETCH_HEAD FETCH_HEAD.lock \
         HEAD HEAD.lock MERGE_HEAD MERGE_HEAD.lock ORIG_HEAD ORIG_HEAD.lock REVERT_HEAD REVERT_HEAD.lock \
         index index.lock logs/HEAD packed-refs rebase-apply rebase-merge sequencer \
@@ -1302,7 +1302,8 @@ test_launch_denies_only_existing_ref_paths_away_from_macos() {
 # to deny, among them namespaces no ref has made yet, which Seatbelt matches
 # without regard to case, and the base's top-level state; the run's own
 # branch, a branch no ref has made yet, the worktree's own state under
-# worktrees/, the object store and packed-refs.lock take one. macOS only.
+# worktrees/, the object store, shallow, which gc and prune rewrite in a
+# shallow clone, and packed-refs.lock take one. macOS only.
 test_launch_ref_denies_hold_under_seatbelt() {
     local out base common profile path got="" PATH="$PATH"
     if [ "$(/usr/bin/uname -s)" != Darwin ] || [ ! -x /usr/bin/sandbox-exec ]; then
@@ -1373,7 +1374,7 @@ info/grafts refused
 objects/info/alternates refused
 config refused
 hooks/pre-commit refused
-shallow refused
+shallow written
 refs/heads/cs/feat written
 logs/refs/heads/cs/feat written
 refs/heads/fresh written
