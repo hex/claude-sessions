@@ -3355,14 +3355,16 @@ timed out" "$(cat "$(_un_checks)/1")" "the item it left has timed out" || return
 
 # The Done when checks run outside the run's sandbox, so a check could move a
 # ref of the repository the run's shell may not write. cs reads those refs
-# before the check run starts and once it is over: one that moved, or went,
-# parks the run, and facts.md names it with the command that puts it back,
-# which cs does not run. A ref the checks made is no move.
-test_run_ref_moved_by_the_checks_parks_the_run() {
-    _un_verifying "vr" '- `git update-ref refs/heads/rel HEAD && git update-ref -d refs/tags/v1 && git branch fresh && git symbolic-ref HEAD refs/heads/rel`' '- the README says hello'
-    local run old new common nonce branch
+# before the check run starts and once it is over, and facts.md names each
+# one that moved, or went, with the command that puts it back, which cs does
+# not run. A ref other than the base checkout's branch and HEAD, such as a
+# sibling session's branch, which its own session may have moved, does not
+# park the run: the run ends as its checks and verdict say. A ref the checks
+# made is no move.
+test_run_refs_moved_by_the_checks_are_listed_without_a_park() {
+    _un_verifying "vr" '- `git update-ref refs/heads/rel HEAD && git update-ref -d refs/tags/v1 && git branch fresh`' '- the README says hello'
+    local run old new common nonce
     run=$(_un_run)
-    branch=$(_un_git symbolic-ref HEAD)
     _un_git branch rel || return 1
     _un_git tag v1 || return 1
     old=$(_un_git rev-parse rel)
@@ -3376,25 +3378,52 @@ test_run_ref_moved_by_the_checks_parks_the_run() {
 0" "$(cat "$run/verify/checks/$nonce/1")" "fixture: the check passed" || return 1
     _un_verdict "PASS $new"
     _un_stop "The verifier is done." > /dev/null || return 1
-    assert_eq "parked" "$(cat "$run/state")" "the run is parked" || return 1
-    assert_file_contains "$run/facts.md" "Outcome: parked, the Done when checks moved refs/heads/rel, refs/tags/v1, HEAD of the repository at $common, which the run's shell may not write; cs left them as they are, and facts.md says how to put each back." "facts.md says why" || return 1
+    assert_eq "done" "$(cat "$run/state")" "the run ends done" || return 1
     assert_eq "## Refs moved during the checks
 
-- refs/heads/rel moved from $old to $new. If the checks moved it, put it back with: git --git-dir=$common update-ref refs/heads/rel $old $new
-- refs/tags/v1 went from $old. If the checks removed it, put it back with: git --git-dir=$common update-ref refs/tags/v1 $old
-- HEAD of the base checkout moved from ref: $branch to ref: refs/heads/rel. If the checks moved it, put it back with: git --git-dir=$common symbolic-ref HEAD $branch" \
+- refs/heads/rel moved from $old to $new while the checks ran. To put it back: git --git-dir=$common update-ref refs/heads/rel $old $new
+- refs/tags/v1 went from $old while the checks ran. To put it back: git --git-dir=$common update-ref refs/tags/v1 $old" \
         "$(awk '/^## Refs moved during the checks$/ { on = 1 } on && /^## / && !/^## Refs/ { exit } on' "$run/facts.md" | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}')" "facts.md names each ref and its command" || return 1
     assert_eq "$new" "$(_un_git rev-parse rel)" "cs leaves the ref where the checks put it" || return 1
 }
 
-# A check that moves a ref and commits as well moves HEAD, so the next Stop
-# starts a round at the new HEAD: the refs the last round read before its
-# checks are compared before the new round reads its own, and the moved ref
-# parks the run there.
-test_run_ref_moved_by_checks_that_commit_parks_the_run() {
-    _un_verifying "vc" '- `git update-ref refs/heads/rel HEAD && git -c user.name=alice -c user.email=alice@example.com commit -q --allow-empty -m three`' '- the README says hello'
-    local run old new nonce
+# A check that repoints the base checkout's HEAD parks the run, naming HEAD
+# alone; the other refs it moved are listed with it.
+test_run_base_head_moved_by_the_checks_parks_the_run() {
+    _un_verifying "vh" '- `git update-ref refs/heads/rel HEAD && git symbolic-ref HEAD refs/heads/rel`' '- the README says hello'
+    local run old new common nonce branch
     run=$(_un_run)
+    branch=$(_un_git symbolic-ref HEAD)
+    _un_git branch rel || return 1
+    old=$(_un_git rev-parse rel)
+    _un_git commit -q --allow-empty -m "two" || return 1
+    new=$(_un_head)
+    common=$(cd -P "$CLAUDE_SESSION_DIR/.git" && pwd -P)
+    _un_stop "Every item is done." > /dev/null || return 1
+    nonce=$(cat "$run/verify/nonce")
+    wait_until test -f "$run/verify/checks/$nonce/1" || { echo "  FAIL: the check never finished"; return 1; }
+    _un_verdict "PASS $new"
+    _un_stop "The verifier is done." > /dev/null || return 1
+    assert_eq "parked" "$(cat "$run/state")" "the run is parked" || return 1
+    assert_file_contains "$run/facts.md" "^Outcome: parked, HEAD of the repository at $common, the base checkout's HEAD or its branch, moved while the Done when checks ran; cs left the refs as they are, and facts.md lists each ref that moved with the command that puts it back\.$" "facts.md says why" || return 1
+    assert_eq "## Refs moved during the checks
+
+- refs/heads/rel moved from $old to $new while the checks ran. To put it back: git --git-dir=$common update-ref refs/heads/rel $old $new
+- HEAD of the base checkout moved from ref: $branch to ref: refs/heads/rel while the checks ran. To put it back: git --git-dir=$common symbolic-ref HEAD $branch" \
+        "$(awk '/^## Refs moved during the checks$/ { on = 1 } on && /^## / && !/^## Refs/ { exit } on' "$run/facts.md" | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}')" "facts.md names each ref and its command" || return 1
+}
+
+# A check that commits moves the branch the base checkout has out, main, and
+# moves HEAD, so the next Stop starts a round at the new HEAD: the refs the
+# last round read before its checks are compared before the new round reads
+# its own, and main's move parks the run there, naming main alone; the
+# sibling branch the check moved is listed with it.
+test_run_base_branch_moved_by_checks_that_commit_parks_the_run() {
+    _un_verifying "vc" '- `git update-ref refs/heads/rel HEAD && git -c user.name=alice -c user.email=alice@example.com commit -q --allow-empty -m three`' '- the README says hello'
+    local run old new nonce branch common
+    run=$(_un_run)
+    branch=$(_un_git symbolic-ref HEAD)
+    common=$(cd -P "$CLAUDE_SESSION_DIR/.git" && pwd -P)
     _un_git branch rel || return 1
     old=$(_un_git rev-parse rel)
     _un_git commit -q --allow-empty -m "two" || return 1
@@ -3405,7 +3434,9 @@ test_run_ref_moved_by_checks_that_commit_parks_the_run() {
     [ "$(_un_head)" != "$new" ] || { echo "  FAIL: fixture: the check did not commit"; return 1; }
     _un_stop "The verifier is done." > /dev/null || return 1
     assert_eq "parked" "$(cat "$run/state")" "the run is parked" || return 1
-    assert_file_contains "$run/facts.md" "^- refs/heads/rel moved from $old to $new\." "facts.md names the ref" || return 1
+    assert_file_contains "$run/facts.md" "^Outcome: parked, $branch of the repository at $common, the base checkout's HEAD or its branch, moved while the Done when checks ran;" "facts.md names main alone" || return 1
+    assert_file_contains "$run/facts.md" "^- refs/heads/rel moved from $old to $new while the checks ran\." "facts.md lists the sibling branch" || return 1
+    assert_file_contains "$run/facts.md" "^- $branch moved from $new to " "facts.md lists main" || return 1
 }
 
 # An end that comes before the round's refs are compared, a breaker's
@@ -3424,7 +3455,78 @@ test_run_end_before_the_refs_compare_still_reports_a_moved_ref() {
     _un_five_hour 90
     _un_stop "The verifier is done." > /dev/null || return 1
     assert_file_contains "$run/facts.md" "^Outcome: parked, the five-hour window is at 90%" "fixture: the breaker parks the run" || return 1
-    assert_file_contains "$run/facts.md" "^- refs/heads/rel moved from $old to $new\." "facts.md names the ref" || return 1
+    assert_file_contains "$run/facts.md" "^- refs/heads/rel moved from $old to $new while the checks ran\." "facts.md names the ref" || return 1
+}
+
+# The refs a round read before its checks are compared once, when the
+# checks are over, and then retired: a ref that moves while the run works a
+# failed round's gaps, hours later, is no move of the checks, and the next
+# round reads the refs afresh.
+test_run_refs_snapshot_is_retired_when_the_checks_are_over() {
+    _un_verifying "vt" '- `test -f ok`' '- the README says hello'
+    local run nonce sha
+    run=$(_un_run)
+    _un_git branch rel || return 1
+    sha=$(_un_head)
+    CS_UNATTENDED_CHECK_TIMEOUT=60 _un_stop "Every item is done." > /dev/null || return 1
+    nonce=$(cat "$run/verify/nonce")
+    wait_until test -f "$run/verify/checks/$nonce/1" || { echo "  FAIL: the check never finished"; return 1; }
+    _un_verdict "PASS $sha"
+    _un_stop "The verifier is done." > /dev/null || return 1
+    assert_eq "running" "$(cat "$run/state")" "fixture: the round fails" || return 1
+    _un_git commit -q --allow-empty -m "rel moves on" || return 1
+    _un_git update-ref refs/heads/rel HEAD || return 1
+    printf 'ok\n' > "$CLAUDE_SESSION_DIR/ok"
+    _un_git add ok && _un_git commit -qm "ok" || return 1
+    rm -f "$CLAUDE_SESSION_META_DIR/local/queue"/*
+    printf 'verifying\n' > "$run/state"
+    _un_stop "The gaps are done." > /dev/null || return 1
+    nonce=$(cat "$run/verify/nonce")
+    wait_until test -f "$run/verify/checks/$nonce/1" || { echo "  FAIL: the second check never finished"; return 1; }
+    _un_verdict "PASS $(_un_head)"
+    _un_stop "The verifier is done." > /dev/null || return 1
+    assert_eq "done" "$(cat "$run/state")" "the run ends done" || return 1
+    assert_eq "0" "$(grep -c '^## Refs moved during the checks$' "$run/facts.md")" "no ref moved while a round's checks ran" || return 1
+}
+
+# A check that leaves the base checkout's HEAD without its trailing newline
+# leaves HEAD where it was: the refs read the same, and the run ends done.
+test_run_base_head_without_a_newline_reads_the_same() {
+    _un_verifying "vn" '- `printf "ref: %s" "$(git symbolic-ref HEAD)" > .git/HEAD`' '- the README says hello'
+    local run nonce
+    run=$(_un_run)
+    _un_stop "Every item is done." > /dev/null || return 1
+    nonce=$(cat "$run/verify/nonce")
+    wait_until test -f "$run/verify/checks/$nonce/1" || { echo "  FAIL: the check never finished"; return 1; }
+    _un_verdict "PASS $(_un_head)"
+    _un_stop "The verifier is done." > /dev/null || return 1
+    assert_eq "done" "$(cat "$run/state")" "the run ends done" || return 1
+    assert_eq "0" "$(grep -c '^## Refs moved during the checks$' "$run/facts.md")" "no ref moved" || return 1
+}
+
+# The command that puts a moved ref back quotes every value: a branch name
+# git accepts that holds shell syntax runs as one word, so pasting the line
+# restores the ref and runs nothing else.
+test_run_restore_command_quotes_the_ref() {
+    _un_verifying "vq" '- `git update-ref "refs/heads/x;touch\${IFS}PWNED" HEAD`' '- the README says hello'
+    local run nonce old cmd here
+    run=$(_un_run)
+    _un_git update-ref 'refs/heads/x;touch${IFS}PWNED' HEAD || return 1
+    old=$(_un_head)
+    _un_git commit -q --allow-empty -m "two" || return 1
+    _un_stop "Every item is done." > /dev/null || return 1
+    nonce=$(cat "$run/verify/nonce")
+    wait_until test -f "$run/verify/checks/$nonce/1" || { echo "  FAIL: the check never finished"; return 1; }
+    assert_eq "$(_un_head)" "$(_un_git rev-parse 'refs/heads/x;touch${IFS}PWNED')" "fixture: the check moved the branch" || return 1
+    _un_verdict "PASS $(_un_head)"
+    _un_stop "The verifier is done." > /dev/null || return 1
+    cmd=$(sed -n 's/^- refs\/heads\/x;touch${IFS}PWNED moved from .* To put it back: //p' "$run/facts.md")
+    [ -n "$cmd" ] || { echo "  FAIL: facts.md has no restore command for the branch"; return 1; }
+    here="$TEST_TMPDIR/paste"
+    mkdir -p "$here"
+    ( cd "$here" && bash -c "$cmd" ) || { echo "  FAIL: the restore command failed: $cmd"; return 1; }
+    assert_eq "" "$(ls -A "$here")" "the pasted line ran nothing else" || return 1
+    assert_eq "$old" "$(_un_git rev-parse 'refs/heads/x;touch${IFS}PWNED')" "the pasted line put the branch back" || return 1
 }
 
 # A round whose refs cs cannot read before its check run parks the run
@@ -5240,8 +5342,12 @@ run_test test_run_round_cut_off_before_its_timer_gets_one_at_the_next_stop
 run_test test_run_dead_check_run_fails_the_items_it_left
 run_test test_run_round_past_its_deadline_times_out
 run_test test_run_round_with_no_check_run_starts_one
-run_test test_run_ref_moved_by_the_checks_parks_the_run
-run_test test_run_ref_moved_by_checks_that_commit_parks_the_run
+run_test test_run_refs_moved_by_the_checks_are_listed_without_a_park
+run_test test_run_base_head_moved_by_the_checks_parks_the_run
+run_test test_run_base_branch_moved_by_checks_that_commit_parks_the_run
+run_test test_run_refs_snapshot_is_retired_when_the_checks_are_over
+run_test test_run_base_head_without_a_newline_reads_the_same
+run_test test_run_restore_command_quotes_the_ref
 run_test test_run_end_before_the_refs_compare_still_reports_a_moved_ref
 run_test test_run_refs_unreadable_before_the_checks_parks_the_run
 run_test test_run_check_run_started_by_v6_is_not_judged_in_the_same_stop
