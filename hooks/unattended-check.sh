@@ -53,12 +53,15 @@ wake() {
 # hook reads the refs itself at the compare. Read in the git folder the run's
 # run/common records, the folder above <verify dir>, not in the one the
 # worktree's .git file names, which the run can rewrite; written empty when
-# that folder holds a commondir, as git would read another folder's refs.
+# that folder holds a commondir, as git would read another folder's refs, or
+# when its path leads through a link at any level, as a folder the run moved
+# and linked back would have git read the folder the run chose.
 refs_after() {
     local common="" refs head=""
     { IFS= read -r common < "$VERIFY/../common" && [ -d "$common" ] \
+        && [ "$(cd -P "$common" 2> /dev/null && pwd -P)" = "$common" ] \
         && [ ! -e "$common/commondir" ] && [ ! -L "$common/commondir" ] \
-        && refs=$(git --git-dir="$common" for-each-ref --format='%(refname)%09%(objectname)' 2> /dev/null) \
+        && refs=$(GIT_COMMON_DIR="$common" git --git-dir="$common" for-each-ref --format='%(refname)%09%(objectname)' 2> /dev/null) \
         && { IFS= read -r head < "$common/HEAD" || [ -n "$head" ]; } && [ -n "$head" ] \
         && printf '%s\nHEAD\t%s\n' "$refs" "$head"; } > "$RESULTS/refs-after.tmp" 2> /dev/null
     mv "$RESULTS/refs-after.tmp" "$RESULTS/refs-after"

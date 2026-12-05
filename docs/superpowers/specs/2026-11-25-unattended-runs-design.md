@@ -161,7 +161,8 @@ A commit in the run's linked worktree writes the base's git folder, so Claude Co
 - **layout**: the entries `gitrepository-layout(5)` names for git 2.54.0 (`git help gitrepository-layout`, dated 2026-04-19);
 - **binary**: the file names the git 2.54.0 binary holds (`strings "$(git --exec-path)/git"`, filtered to names of a git folder: the pseudo-refs and state files, `sequencer/`, `rebase-merge/`, `rebase-apply/`, `gc.pid`, `fsmonitor--daemon`, `objects/info/commit-graph` and the like);
 - **template**: what `git init` writes besides (`description`);
-- **cs**: a name the run makes that neither source names (a branch or a worktree it makes after the start, any other name).
+- **git-lfs**: what git-lfs 3 writes in the common folder as the run adds an LFS-tracked file (`lfs/objects/`, `lfs/tmp/`);
+- **cs**: a name the run makes that no other source names (a branch or a worktree it makes after the start, any other name).
 
 The rows are the entries of the repository's own git folder, the common folder. The same entries under a base submodule's git folder (`modules/<name>/`, nested ones too) and under another worktree's folder that exists at the start (`worktrees/<sib>/`) are all denied: the run needs nothing there, as its own submodules live under its own folder (`worktrees/<run>/modules/`, measured with `modules` denied: `submodule update --init --recursive`, a commit in a submodule and in a nested one, and recording both, all exit 0). The same entries under the run's own folder, `worktrees/<run>/`, are all needed: git writes the worktree's HEAD, index, reflog, pseudo-refs, merge and rebase state and submodules there; the entries git reads only in the common folder (`config`, `hooks`, `objects`, `refs` but `refs/bisect`, `refs/rewritten` and `refs/worktree`) do nothing there; and `commondir` and `gitdir`, which steer git in the run's worktree, are compared with the records the first start wrote at every restart (`_unattended_check_git_folders`). An entry ending in `/` is a new name made in that folder. The placeholders: `<own>` the run's branch, `<new>` a branch no ref has made yet, `<other>` another branch, `<sha>` an object name, `<name>` a submodule, `<run>` the run's worktree folder, `<later>` a worktree folder made after the start, `<sib>` another worktree's folder that exists at the start.
 
@@ -191,6 +192,7 @@ One class stays open: the run needs `objects/`, and git does not check an object
 | `objects/info/commit-graphs/` | denied | binary | |
 | `objects/pack/multi-pack-index` | denied | binary | |
 | `objects/pack/multi-pack-index.d/` | denied | binary | |
+| `lfs/` | needed | git-lfs | git-lfs writes an LFS-tracked file's object under `lfs/objects/` and its temporary files under `lfs/tmp/` as the run adds it; the run can replace an existing LFS object, the class `objects/` leaves open (below) |
 | `refs/` | denied | layout | |
 | `refs/heads/<own>` | needed | layout | the run's branch |
 | `refs/heads/<own>.lock` | needed | layout | git locks the run's branch to move it |

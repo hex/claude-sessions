@@ -636,7 +636,9 @@ _unattended_existing_but() {  # common, dir, names...
 # leaves no lock behind (measured with git 2.54 in Claude Code 2.1.337's
 # sandbox). packed-refs.lock stays writable: git takes it for every ref
 # update, the run's own commits included, and a rebase it is refused stops
-# halfway. A name that is not a ref yet stays writable: Claude Code makes
+# halfway. lfs/ stays writable: git-lfs writes the object of an LFS-tracked
+# file and its temporary files there as the run adds one. A name that is not
+# a ref yet stays writable: Claude Code makes
 # the branch of a subagent started with isolation "worktree", which commits
 # there from the run's sandbox. The run's worktree keeps its own pseudo-refs
 # and refs/worktree, refs/bisect and refs/rewritten in its own folder under
@@ -663,7 +665,7 @@ _unattended_existing_but() {  # common, dir, names...
 # status 5 when sort fails on the list.
 _unattended_ref_denies() {  # common, own git folder, own ref
     local common="$1" own="$2" refs list literal path format everywhere=""
-    local -a keep=(objects refs logs worktrees packed-refs.lock)
+    local -a keep=(objects refs logs worktrees packed-refs.lock lfs)
     case "$common" in *'['*|*']'*|*'*'*|*'?'*) return 3 ;; esac
     format=$(git --git-dir="$common" rev-parse --show-ref-format 2>/dev/null) || format=""
     case "$format" in
@@ -680,7 +682,7 @@ objects/pack/multi-pack-index
 objects/pack/multi-pack-index.d"
     for path in "$common"/worktrees/*; do
         [ -e "$path" ] || [ -L "$path" ] || continue
-        [ ! "$path" -ef "$own" ] || continue
+        [ "$path" != "$own" ] || continue
         list="$list
 worktrees/${path##*/}"
     done
@@ -775,6 +777,17 @@ _unattended_check_git_folders() {  # name, state
             /?*) ;;
             *) error "$1: the unattended run is $2, and $run/$record, where its first start recorded $what, is missing or empty, so cs cannot tell which folders of the repository the run's shell may write. Write the folder's path there, then reopen." ;;
         esac
+    done
+    # A record leads through a link when the run has moved a folder and
+    # linked it back, as worktrees/<run> linked to a sibling's folder, which
+    # would take the sibling off the list: each level must be the folder the
+    # first start recorded.
+    for record in gitdir common; do
+        IFS= read -r path < "$run/$record" || true
+        what="the git folder of the run's worktree"
+        [ "$record" = gitdir ] || what="the git folder of the run's repository"
+        now=$(cs_folder_link_target "$path") || continue
+        error "$1: the unattended run is $2, and $path, $what its first start recorded in $run/$record, now leads through a link to $now, so cs cannot tell which folders of the repository the run's shell may write. Put the folder back at $path, then reopen."
     done
     for record in gitdir common; do
         IFS= read -r path < "$run/$record" || true

@@ -2004,8 +2004,8 @@ _run_kill_point() {  # step
 # A checksum of the worktree's changes outside .cs/: the diff against HEAD and
 # the names of untracked files.
 _run_tree_sum() {
-    { git -C "$SESSION_DIR" diff HEAD -- . ':(exclude).cs' 2>/dev/null || true
-      git -C "$SESSION_DIR" ls-files -o --exclude-standard -- . ':(exclude).cs' 2>/dev/null || true
+    { _run_git diff HEAD -- . ':(exclude).cs' 2>/dev/null || true
+      _run_git ls-files -o --exclude-standard -- . ':(exclude).cs' 2>/dev/null || true
     } | cksum | awk '{ print $1 }'
 }
 
@@ -2017,7 +2017,7 @@ _run_tree_sum() {
 _run_progress() {
     local tools head tree old_tools="" old_head="" old_tree=""
     tools=$(_run_get tools)
-    head=$(git -C "$SESSION_DIR" rev-parse -q --verify HEAD 2>/dev/null || true)
+    head=$(_run_git rev-parse -q --verify HEAD 2>/dev/null || true)
     tree=$(_run_tree_sum)
     RUN_PROGRESS=1
     if [ -f "$RUN_DIR/progress" ]; then
@@ -2332,14 +2332,14 @@ _run_facts() {  # outcome, why
     local start head kind secs text n=0 result sha rc why verdict="" task id state tasks trailers="" mode own known=goal queued
     _run_round_load
     start=$(tr -d '[:space:]' < "$RUN_DIR/start-sha" 2>/dev/null || true)
-    head=$(git -C "$SESSION_DIR" rev-parse -q --verify HEAD 2>/dev/null || true)
+    head=$(_run_git rev-parse -q --verify HEAD 2>/dev/null || true)
     [ ! -f "$RUN_NOTES/verdict" ] || IFS= read -r verdict < "$RUN_NOTES/verdict" || true
     printf '# Unattended run %s\n\nOutcome: %s, %s.\n\n## Branch\n\n' "$CLAUDE_SESSION_NAME" "$1" "$2"
     printf '%s at %s. Commits since %s:\n\n' \
-        "$(git -C "$SESSION_DIR" rev-parse --abbrev-ref HEAD 2>/dev/null || printf 'no branch')" "${head:-no HEAD}" "${start:-the start}"
-    if [ -n "$start" ] && [ -n "$head" ] && [ -n "$(git -C "$SESSION_DIR" rev-list "$start..$head" 2>/dev/null)" ]; then
-        git -C "$SESSION_DIR" log --format='- %h %s' "$start..$head" 2>/dev/null || true
-        trailers=$(git -C "$SESSION_DIR" log --format='%(trailers:key=Task,valueonly)%x1e' "$start..$head" 2>/dev/null) || trailers=""
+        "$(_run_git rev-parse --abbrev-ref HEAD 2>/dev/null || printf 'no branch')" "${head:-no HEAD}" "${start:-the start}"
+    if [ -n "$start" ] && [ -n "$head" ] && [ -n "$(_run_git rev-list "$start..$head" 2>/dev/null)" ]; then
+        _run_git log --format='- %h %s' "$start..$head" 2>/dev/null || true
+        trailers=$(_run_git log --format='%(trailers:key=Task,valueonly)%x1e' "$start..$head" 2>/dev/null) || trailers=""
     else
         printf -- '- none\n'
     fi
@@ -2962,11 +2962,30 @@ _run_own_branch() {
 # records it, written at the run's first start where the run's shell cannot
 # write: the refs the checks are held to are read there, not from the
 # repository the worktree's .git file names, which the run can rewrite.
-# Fails when the file is missing or names no folder.
+# Fails when the file is missing, names no folder, or leads through a link
+# at any level of its path (_run_common_check).
 _run_own_common() {
     local common=""
     [ ! -f "$RUN_DIR/common" ] || IFS= read -r common < "$RUN_DIR/common" || true
-    case "$common" in /?*) [ -d "$common" ] && printf '%s' "$common" ;; *) return 1 ;; esac
+    case "$common" in /?*) ;; *) return 1 ;; esac
+    [ -d "$common" ] && ! cs_folder_link_target "$common" > /dev/null && printf '%s' "$common"
+}
+
+# Run git in the run's worktree on the git folders its first start recorded
+# (cs_run_git_folders), never on the ones the worktree's .git file and the
+# commondir in its folder name, which the run's shell can rewrite: a
+# commondir pointed at a copy of the repository whose config names an
+# fsmonitor program would have git here run it outside the sandbox.
+# core.fsmonitor is turned off as well, as a base that sets
+# extensions.worktreeConfig has git read the run's own config.worktree. The
+# variables are set for the one call, so a program the hook starts later
+# never inherits them. Fails, running nothing, when cs cannot trust the
+# records.
+_run_git() {  # git arguments...
+    local folders
+    folders=$(cs_run_git_folders "$RUN_DIR") || return 1
+    GIT_DIR="${folders%%"$NL"*}" GIT_COMMON_DIR="${folders#*"$NL"}" GIT_WORK_TREE="$SESSION_DIR" \
+        git -c core.fsmonitor= -C "$SESSION_DIR" "$@"
 }
 
 # True when the repository's git folder <common> holds a commondir, which
@@ -2983,13 +3002,43 @@ _run_common_redirected_why() {  # common
     printf "the repository's git folder %s holds commondir, which has git in the base checkout read the refs and objects of the folder it names in their place; remove it once you have checked what it names" "$1"
 }
 
-# Park the run at any Stop once the repository's git folder run/common
-# records holds a commondir: the base checkout, the hook and the check script
-# would read another repository's refs from then on.
+# Park the run at any Stop once a git folder its first start recorded,
+# run/gitdir or run/common, is missing, names no folder, or leads through a
+# link at any level of its path,
+# as one the run moved and linked back does, once the commondir in the
+# run's git folder names another folder than run/common, or once the
+# repository's git folder holds a commondir: the base checkout, the hook and
+# the check script would read folders the run chose from then on.
 _run_common_check() {
-    local common
-    common=$(_run_own_common) || return 0
+    local record path where what common
+    for record in gitdir common; do
+        path=""
+        [ ! -f "$RUN_DIR/$record" ] || IFS= read -r path < "$RUN_DIR/$record" || true
+        case "$path" in /?*) ;; *) continue ;; esac
+        where=$(cs_folder_link_target "$path") || continue
+        what="the git folder of the run's worktree"
+        [ "$record" = gitdir ] || what="the git folder of the run's repository"
+        _run_end parked "$path, $what its first start recorded in $RUN_DIR/$record, now leads through a link to $where; put the folder back at $path"
+    done
+    common=$(_run_own_common) || _run_end_without_common
+    path=""
+    [ ! -f "$RUN_DIR/gitdir" ] || IFS= read -r path < "$RUN_DIR/gitdir" || true
+    case "$path" in
+        /?*) [ -d "$path" ] || path="" ;;
+        *) path="" ;;
+    esac
+    [ -n "$path" ] || _run_end parked "$RUN_DIR/gitdir, where the run's first start recorded the git folder of the run's worktree, is missing or names no folder, so cs cannot tell which git folders git in the worktree reads"
+    if where=$(cs_commondir_stray "$path" "$common"); then
+        _run_end parked "the commondir in $path, the git folder of the run's worktree, names $where, where the run's first start recorded $common in $RUN_DIR/common, and git in the worktree would read the refs there; point it back at $common"
+    fi
     ! _run_common_redirected "$common" || _run_end parked "$(_run_common_redirected_why "$common")"
+}
+
+# Park a run whose run/common is missing or names no folder: without it cs
+# cannot tell which repository's refs the Done when checks are held to, nor
+# which git folders git in the run's worktree reads (cs_run_git_folders).
+_run_end_without_common() {
+    _run_end parked "$RUN_DIR/common, where the run's first start recorded the git folder of the repository $SESSION_DIR belongs to, is missing or names no folder, so cs cannot tell which repository's refs the Done when checks are held to"
 }
 
 # Park a run whose run/branch is missing or names no branch: without it cs
@@ -3122,7 +3171,7 @@ _run_refs_check() {
         1) _run_end parked "$RUN_REFS_MOVED, the base checkout's HEAD or its branch, moved while the Done when checks ran; cs left the refs as they are, and facts.md lists each ref that moved with the command that puts it back" ;;
         2) _run_end parked "cs could not read $RUN_REFS_MOVED while the Done when checks ran, so it cannot tell whether one moved" ;;
         4) _run_end_without_branch ;;
-        5) _run_end parked "$RUN_DIR/common, where the run's first start recorded the git folder of the repository $SESSION_DIR belongs to, is missing or names no folder, so cs cannot tell which repository's refs the Done when checks are held to" ;;
+        5) _run_end_without_common ;;
         # Retired first, so the end does not wait for the item again
         6) rm -f "$RUN_CHECKS/refs-before" "$RUN_CHECKS/refs-after"
            _run_end parked "cs could not read $RUN_REFS_MOVED" ;;
@@ -3318,12 +3367,12 @@ _run_verifying() {
         [ -z "$asked" ] || _run_set verify/verifier-seen "$asked"
         _qbg_pause "the run verifies once none is"
     fi
-    head=$(git -C "$SESSION_DIR" rev-parse -q --verify HEAD 2>/dev/null || true)
+    head=$(_run_git rev-parse -q --verify HEAD 2>/dev/null || true)
     [ -n "$head" ] || _run_end parked "HEAD of $SESSION_DIR could not be read"
     # V3: a status that fails is no clean tree. Untracked files are asked
     # for by name: status.showUntrackedFiles set to no would leave them out,
     # and a check could pass on a file HEAD does not hold
-    status=$(git -C "$SESSION_DIR" status --porcelain --untracked-files=all -- . ':(exclude).cs' 2>/dev/null) \
+    status=$(_run_git status --porcelain --untracked-files=all -- . ':(exclude).cs' 2>/dev/null) \
         || _run_end parked "git status failed in $SESSION_DIR, so cs cannot tell whether the tree is clean"
     [ -z "$status" ] \
         || _run_verify_block "cs unattended run: the tree has changes outside .cs/ that no commit holds. Commit them first: the checks and the verifier read HEAD. Then end your turn."

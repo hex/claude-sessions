@@ -1614,12 +1614,12 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "9aa4f830b14e6b7ff485a4ea4b912261ec63281909719801ee920cd34e9de2fe  bin/cs"
+    "0ed72644d213557b16a0db51f577826491fdcd18a8d9eab79b7d75e5dca08be7  bin/cs"
     "abdcf31484d4df77032a4d897139d5aaf3ddfb432d6972806a6cf0f1d6a414ca  bin/cs-secrets"
     "e75ab0ab3b83d69ffbcd7554a823d9dcb1c95bcab4f28656f62c2f76817993ab  bin/cs-statusline"
     "324691a50519294a125520ee96e279bb02a08b1a4c2e4804cf9347c617521044  bin/cs-subagent-statusline"
     "12d9604997a1b72088df338d259fbb475c13c3bedb0b611d91d50ebbab2914c5  hooks/cs-resolve.sh"
-    "860c632489aa0a3362d229a278542d97cb19836f3c00f294558d5cc4b7b51dfe  hooks/cs-shared.sh"
+    "1eef0fe00fc685abf6cc827081ddda9539bd133ab95e167db4dd86c8e541be21  hooks/cs-shared.sh"
     "b54e835f3fb98105cf78158c2d75e9123c57b19fe6a09f241ed8bcc8c1418c3a  hooks/cs-config.sh"
     "50d63ce0995e68fddd8503700c15f9585d11938c9cd3872a883146de7707c765  hooks/cs-iterm-tab.py"
     "21988bf58bb6fea15c6435445f4abc3a38f4c4a9a7db78c4ff4797650709ba3f  hooks/memory-index-guard.sh"
@@ -1630,10 +1630,10 @@ CS_PAYLOAD_SHA256=(
     "0d304935cf53b79ffa4fe35b1dc2eb7d64952f40f4bb632f642c494760e7ab9c  hooks/wrap-summary.md"
     "70cdf69758d383a1a49a9dabb44ba4e43fd15ad4d64eb70d1f77f6b5deca7d32  hooks/unattended-guard.sh"
     "566032fca23b44d61139a8fbb7ac453eeebdc856586db7a25eee7a1d64831c93  hooks/unattended-policy.md"
-    "43ff39417882ef94bb0ccd0e4924b4f0c15db9fda712df1b11e2f4f7aebcbbad  hooks/unattended-check.sh"
+    "e395840f6bf4968e389ef2a7d7cd402810f0c5a873e9a4804a711f6ca0feb582  hooks/unattended-check.sh"
     "d999c1574fc5f375d471e528fdd847f7c58423c71eaece11cb7046160b2e0d0b  hooks/session-start.sh"
-    "9cb8108b4382926d91929703a73cfa07304de0e0f6f8fcc01004010d8cac1fd8  hooks/autosave-commits.sh"
-    "67c0ba3cf99b8b889f62918543a2d69eb37f3ebc354b57b88c7f0082f7027824  hooks/stop-blocks.sh"
+    "d3eea4b7b5931b2a37c77b55fb5a81e3f2a48bd2b09ad26d13393683b7f66a79  hooks/autosave-commits.sh"
+    "bff5cf83d123b1e3c384608b492141bd3f4ccf1baf86560bf6f43432cdc9387c  hooks/stop-blocks.sh"
     "db27ce31104a6ed6d083ce1c09d8ec9daa67782b795c23c18e552c65e4da2c39  hooks/stop-notices.sh"
     "2f256672f347530bc6824c8bc2e6a9f0272dd08b1839e198eff0e1b3d5a787ae  hooks/session-end.sh"
     "bf1cdbf270093f926a8cae23742f24d5b02b44322529cc33f22c7e99a0103bbd  hooks/subagent-context.sh"
