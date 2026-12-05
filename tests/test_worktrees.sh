@@ -1176,6 +1176,32 @@ test_worktree_creation_refuses_a_committed_cs_local_link() {
     assert_eq "" "$(git -C "$base" branch --list cs/fix-auth)" "and the branch the create made" || return 1
 }
 
+# A git worktree add that fails after making the directory and the branch,
+# as one whose post-checkout hook exits 1 does, leaves neither. One that
+# fails on a path already taken leaves what was there, and the branch that
+# was there, as they were.
+test_worktree_create_rolls_back_a_failed_git_worktree_add() {
+    create_test_session_with_git "myproj" > /dev/null
+    local base="$CS_SESSIONS_ROOT/myproj" wt="$CS_SESSIONS_ROOT/myproj@fix-auth" out rc=0 tip
+    printf '#!/bin/sh\nexit 1\n' > "$base/.git/hooks/post-checkout"
+    chmod +x "$base/.git/hooks/post-checkout"
+    out=$("$CS_BIN" "myproj@fix-auth" < /dev/null 2>&1) || rc=$?
+    rm -f "$base/.git/hooks/post-checkout"
+    assert_eq "1" "$rc" "the create fails: $out" || return 1
+    assert_output_contains "$out" "Error: git worktree add failed" "naming the add" || return 1
+    assert_not_exists "$wt" "the directory the add made is removed" || return 1
+    assert_eq "" "$(git -C "$base" branch --list cs/fix-auth)" "and the branch it made" || return 1
+    assert_eq "" "$(git -C "$base" worktree list --porcelain | grep -F "$wt" || true)" "and git has forgotten the worktree" || return 1
+    git -C "$base" branch -q cs/fix-auth || return 1
+    tip=$(git -C "$base" rev-parse refs/heads/cs/fix-auth)
+    printf 'mine\n' > "$wt"
+    rc=0
+    out=$("$CS_BIN" "myproj@fix-auth" < /dev/null 2>&1) || rc=$?
+    assert_eq "1" "$rc" "a create on a path already taken fails: $out" || return 1
+    assert_eq "mine" "$(cat "$wt" 2>/dev/null)" "and leaves the file there" || return 1
+    assert_eq "$tip" "$(git -C "$base" rev-parse refs/heads/cs/fix-auth)" "and the branch that was there" || return 1
+}
+
 test_worktree_launch_exports_base_identity() {
     create_test_session_with_git "myproj" > /dev/null
     cs_launch "myproj@fix-auth"   # create first
@@ -2524,6 +2550,7 @@ run_test test_worktree_create_refuses_a_worktreeinclude_git_cannot_read
 run_test test_worktree_reopen_preserves_project_claude_md
 run_test test_worktree_reopen_refuses_a_symlinked_cs_local
 run_test test_worktree_creation_refuses_a_committed_cs_local_link
+run_test test_worktree_create_rolls_back_a_failed_git_worktree_add
 run_test test_worktree_launch_exports_base_identity
 run_test test_base_launch_drops_an_inherited_secrets_identity
 run_test test_launch_enables_the_task_tools_unless_opted_out
