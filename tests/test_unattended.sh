@@ -1120,6 +1120,26 @@ test_launch_denies_the_runs_shell_every_ref_but_its_own() {
         "$(jq -r '.sandbox.filesystem.denyWrite[]' "$(RUN)/settings.json")" "every ref of the base but cs/feat is denied" || return 1
 }
 
+# A start that cannot list the base's refs stops the open, naming the
+# repository, and leaves run/settings.json as the last start wrote it:
+# claude would otherwise start with its shell free to move main.
+test_launch_stops_when_it_cannot_read_the_base_refs() {
+    local out err real before
+    _deploy_rail_files
+    _claude_records_its_args
+    out=$(_start_run) || { echo "  $out"; return 1; }
+    before=$(jq -c '.sandbox.filesystem.denyWrite' "$(RUN)/settings.json")
+    real=$(command -v git)
+    mkdir -p "$TEST_TMPDIR/fakebin"
+    printf '#!/bin/bash\ncase " $* " in *" for-each-ref "*) echo "fatal: refs unreadable" >&2; exit 128 ;; esac\nexec %q "$@"\n' "$real" > "$TEST_TMPDIR/fakebin/git"
+    chmod +x "$TEST_TMPDIR/fakebin/git"
+    err=$(PATH="$TEST_TMPDIR/fakebin:$PATH" "$CS_BIN" base@feat <<< "" 2>&1 >/dev/null) && { echo "  the open went on without the refs"; return 1; }
+    assert_eq "Error: base@feat: the unattended run is running, and cs could not read the refs of the repository $(WT) belongs to, so it cannot keep the run's shell off every ref but cs/feat. Fix the repository, then reopen." \
+        "$(printf '%s\n' "$err" | tail -1)" "the open names the repository" || return 1
+    assert_eq "$before" "$(jq -c '.sandbox.filesystem.denyWrite' "$(RUN)/settings.json")" "the last start's list stays" || return 1
+    assert_eq "1" "$(wc -l < "$TEST_TMPDIR/claude-args" | tr -d ' ')" "claude started only the first time" || return 1
+}
+
 # Claude Code compares a host with a sandbox host pattern without regard to
 # case, reads a pattern's :<port> as the one port it covers, and denies a
 # deniedDomains host written with trailing dots as the host without them
@@ -3377,6 +3397,7 @@ run_test test_launch_refuses_user_settings_that_widen_the_sandbox
 run_test test_launch_refuses_settings_that_grant_writes
 run_test test_launch_denies_the_hosts_claude_settings_join
 run_test test_launch_denies_the_runs_shell_every_ref_but_its_own
+run_test test_launch_stops_when_it_cannot_read_the_base_refs
 run_test test_launch_compares_joined_hosts_as_claude_code_does
 run_test test_launch_refuses_settings_that_turn_bypass_off
 run_test test_launch_refuses_project_settings_that_turn_bypass_off
