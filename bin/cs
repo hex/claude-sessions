@@ -12585,10 +12585,12 @@ _unattended_new_namespace_denies() {
 # writable: git names the format (rev-parse --show-ref-format, git 2.45 on);
 # an older git, which echoes the option back, reads extensions.refStorage.
 _unattended_ref_denies() {  # dir, own ref
-    local common refs list path heads format everywhere=""
+    local common own refs list literal path heads format everywhere=""
     common=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1
     common=$(cd -P -- "$common" 2>/dev/null && pwd -P) || return 1
     case "$common" in *'['*|*']'*|*'*'*|*'?'*) return 3 ;; esac
+    own=$(git -C "$1" rev-parse --absolute-git-dir 2>/dev/null) || return 1
+    own=$(cd -P -- "$own" 2>/dev/null && pwd -P) || return 1
     format=$(git -C "$1" rev-parse --show-ref-format 2>/dev/null) || format=""
     case "$format" in
         files|reftable) ;;
@@ -12598,13 +12600,16 @@ _unattended_ref_denies() {  # dir, own ref
     refs=$(git -C "$1" for-each-ref --format='%(refname)' 2>/dev/null) || return 1
     [ "$(uname -s)" != Darwin ] || everywhere=1
     list=$(_unattended_ref_deny_paths "$refs" "$2") || return 1
-    if [ -n "$everywhere" ]; then
+    for path in "$common"/worktrees/*; do
+        [ -e "$path" ] || [ -L "$path" ] || continue
+        [ "$path" != "$own" ] || continue
         list="$list
-$(_unattended_new_namespace_denies)
-*_*
-modules/**/config
-modules/**/config.lock
-modules/**/hooks"
+worktrees/${path##*/}"
+    done
+    if [ -n "$everywhere" ]; then
+        [ -e "$common/shallow" ] || list="$list
+shallow
+shallow.lock"
     else
         for path in "$common"/*_*; do
             [ -e "$path" ] || [ -L "$path" ] || continue
@@ -12612,22 +12617,50 @@ modules/**/hooks"
 ${path##*/}"
         done
         if [ -d "$common/modules" ]; then
-            heads=$(find "$common/modules" -type f -name HEAD) || return 1
+            heads=$(find "$common/modules" -name HEAD \( -type f -o -type l \)) || return 1
             while IFS= read -r path; do
+                [ -n "$path" ] || continue
                 path="${path%/HEAD}"
                 [ -d "$path/objects" ] || continue
                 path="${path#"$common"/}"
                 list="$list
+$path/HEAD
 $path/config
 $path/config.lock
-$path/hooks"
+$path/config.worktree
+$path/hooks
+$path/index
+$path/info
+$path/objects/info/alternates
+$path/packed-refs
+$path/refs"
             done <<EOF
 $heads
 EOF
         fi
     fi
-    printf '%s\n' "$list" | LC_ALL=C sort -u | while IFS= read -r path; do
+    literal=$(printf '%s\n' "$list" | LC_ALL=C sort -u | while IFS= read -r path; do
         [ -z "$everywhere" ] && [ ! -e "$common/$path" ] && [ ! -L "$common/$path" ] && continue
+        printf '%s\n' "$path"
+    done)
+    if path=$(printf '%s\n' "$literal" | grep -m 1 '[][*?]'); then
+        printf '%s/%s\n' "$common" "$path"
+        return 4
+    fi
+    [ -z "$everywhere" ] || literal="$literal
+$(_unattended_new_namespace_denies)
+*_*
+modules/**/HEAD
+modules/**/config
+modules/**/config.lock
+modules/**/config.worktree
+modules/**/hooks
+modules/**/index
+modules/**/info
+modules/**/objects/info/alternates
+modules/**/packed-refs
+modules/**/refs"
+    printf '%s\n' "$literal" | LC_ALL=C sort -u | while IFS= read -r path; do
         printf '%s/%s\n' "$common" "$path"
     done
 }
@@ -12638,7 +12671,7 @@ EOF
 _unattended_ref_deny_paths() {  # refs, own ref
     local ref rest own_rest part own_part prefix
     printf '%s\n' HEAD HEAD.lock index index.lock logs/HEAD packed-refs \
-        config config.lock hooks info objects/info/alternates objects/info/http-alternates rr-cache \
+        config config.lock config.worktree hooks info objects/info/alternates objects/info/http-alternates rr-cache \
         AUTO_MERGE AUTO_MERGE.lock CHERRY_PICK_HEAD CHERRY_PICK_HEAD.lock FETCH_HEAD FETCH_HEAD.lock \
         MERGE_HEAD MERGE_HEAD.lock ORIG_HEAD ORIG_HEAD.lock REVERT_HEAD REVERT_HEAD.lock \
         rebase-apply rebase-merge sequencer \
@@ -12694,6 +12727,8 @@ _unattended_write_ref_denies() {  # name, state
         || error "$1: the unattended run is $2, and the repository $dir belongs to keeps its refs in reftable, which has no ref files the run's sandbox could deny, so cs cannot keep the run's shell off every ref but ${branch#refs/heads/}. Run it from a base whose refs are files, then reopen."
     [ "$rc" != 3 ] \
         || error "$1: the unattended run is $2, and the git folder of the repository $dir belongs to lies at a path holding [, ], * or ?, which Claude Code reads in a sandbox path as a pattern, so cs cannot keep the run's shell off every ref but ${branch#refs/heads/}. Move the repository to a path without them, then reopen."
+    [ "$rc" != 4 ] \
+        || error "$1: the unattended run is $2, and the run's deny list for the repository $dir belongs to would name $denies, a path holding [, ], * or ?, which Claude Code reads in a sandbox path as a pattern, so cs cannot keep the run's shell off every ref but ${branch#refs/heads/}. Rename or remove it, then reopen."
     [ "$rc" = 0 ] && [ -n "$denies" ] \
         || error "$1: the unattended run is $2, and cs could not read the refs of the repository $dir belongs to, so it cannot keep the run's shell off every ref but ${branch#refs/heads/}. Fix the repository, then reopen."
     cs_write_atomic "$settings" jq --arg denies "$denies" \
