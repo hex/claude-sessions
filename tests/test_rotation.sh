@@ -3266,17 +3266,27 @@ test_force_notice_ignores_a_relative_xdg_config_home() {
 # With HOME empty and no absolute XDG_CONFIG_HOME there is no folder for the
 # marker: the notice prints and the launch goes on, recording nothing.
 test_force_notice_with_no_folder_prints_and_records_nothing() {
-    local out rc=0
-    mkdir -p "$TEST_TMPDIR/nf"
-    out=$(cd "$TEST_TMPDIR/nf" && HOME='' XDG_CONFIG_HOME=rel/cfg CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1 bash -c '
+    local out rc how
+    local script='
         set -euo pipefail
         . "'"$SCRIPT_DIR"'/../lib/01-manifests.sh"
         . "'"$SCRIPT_DIR"'/../lib/75-launch.sh"
-        _rotate_force_notice; echo carried on' 2>&1) || rc=$?
-    assert_eq "0" "$rc" "the launch goes on" || { echo "$out"; return 1; }
-    assert_output_contains "$out" "CS_ROTATE_FORCE_CTX=off" "the notice prints" || return 1
-    assert_eq "carried on" "$(tail -1 <<< "$out")" "and nothing else is said" || return 1
-    assert_eq "" "$(ls "$TEST_TMPDIR/nf")" "nothing is written under the folder the launch ran in" || return 1
+        _rotate_force_notice; echo carried on'
+    mkdir -p "$TEST_TMPDIR/nf"
+    for how in unset empty; do
+        rc=0
+        if [ "$how" = unset ]; then
+            out=$(cd "$TEST_TMPDIR/nf" && env -u HOME XDG_CONFIG_HOME=rel/cfg CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1 bash -c "$script" 2>&1) || rc=$?
+        else
+            out=$(cd "$TEST_TMPDIR/nf" && HOME='' XDG_CONFIG_HOME=rel/cfg CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1 bash -c "$script" 2>&1) || rc=$?
+        fi
+        assert_eq "0" "$rc" "HOME $how: the launch goes on" || { echo "$out"; return 1; }
+        assert_eq "$(printf '%s\n' \
+            "cs now rotates a conversation on its own once it ends a turn past 80% context: it writes a handoff, then counts down 20 seconds to the /clear (press Ctrl+X 1 to go now, type anything to stop it)." \
+            "To turn that off, export CS_ROTATE_FORCE_CTX=off; to move it, set a percentage. Said once per machine." \
+            "carried on")" "$out" "HOME $how: the notice prints and nothing else is said" || return 1
+        assert_eq "" "$(ls "$TEST_TMPDIR/nf")" "HOME $how: nothing is written under the folder the launch ran in" || return 1
+    done
 }
 
 test_force_notice_is_silent_when_the_forcing_is_off() {
