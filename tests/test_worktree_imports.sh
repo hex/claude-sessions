@@ -22,6 +22,18 @@ land_feature() {  # base task
 # .worktreeinclude committed beside a README. import/ holds a tool of mode
 # 755, a relative link to a file beside it, an empty directory, a hard-link
 # pair and a second data file.
+# In <dir>, the link l0 to chain/c1, and the links chain/c1 to chain/c<n>,
+# each to the next and the last to ../data/a.bin: from l0 the file is <n>
+# links on.
+_link_chain() {  # dir n
+    local i
+    mkdir -p "$1/chain" && ln -s chain/c1 "$1/l0" || return 1
+    for ((i = 1; i < $2; i++)); do
+        ln -s "c$((i + 1))" "$1/chain/c$i" || return 1
+    done
+    ln -s ../data/a.bin "$1/chain/c$2"
+}
+
 _import_base() {  # name, .worktreeinclude lines...
     local base_dir="$CS_SESSIONS_ROOT/$1"
     shift
@@ -152,10 +164,12 @@ test_import_root_arrives_whole_with_gnu_cp() {
 # link inside the root, or by an absolute path into the base's own copy),
 # judged by its text: one that climbs out of the base and back in through
 # the base's own name leads into the base from the feature, however many
-# ".." it takes. No worktree and no branch is left.
+# ".." it takes, or a chain of more than 40 links that never comes back to
+# one it passed, which leads past where cs follows it. No worktree and no
+# branch is left.
 test_import_root_refusals_come_before_the_worktree_exists() {
     local case base_dir wt output status expected up
-    for case in dotdot-link loop-link absolute-link back-in-link deep-back-in-link; do
+    for case in dotdot-link loop-link absolute-link back-in-link deep-back-in-link long-chain; do
         base_dir="$CS_SESSIONS_ROOT/ref-$case" wt="$CS_SESSIONS_ROOT/ref-$case@task1"
         _import_base "ref-$case" ".env" "import/"
         case "$case" in
@@ -178,6 +192,9 @@ test_import_root_refusals_come_before_the_worktree_exists() {
                 up="../../../../../../../../../../../../.."
                 ln -s "$up$base_dir/README.md" "$base_dir/import/deep"
                 expected="Error: $base_dir/.worktreeinclude names the directory import/, and import/deep in it is a link to $up$base_dir/README.md, which from the feature's copy leads outside the feature's checkout, so a write through it would land outside the feature. Replace the link with what it leads to, or remove the line, then create the feature again; no feature was created." ;;
+            long-chain)
+                _link_chain "$base_dir/import" 41
+                expected="Error: $base_dir/.worktreeinclude names the directory import/, and import/l0 in it is a link to chain/c1, which leads on through more than 40 links, so cs cannot tell where a write through it would land. Replace the link with what it leads to, or remove the line, then create the feature again; no feature was created." ;;
         esac
         status=0
         output=$("$CS_BIN" "ref-$case@task1" < /dev/null 2>&1) || status=$?
@@ -257,20 +274,42 @@ test_import_root_lines_that_do_not_qualify_keep_the_file_by_file_copy() {
     done
 }
 
-# A locale cs cannot set makes perl warn on stderr, which is no file git
+# A file cs cannot make to hold what git, find and perl say while it reads
+# the roots refuses the feature, saying so in mktemp's own words, which reach
+# the terminal nowhere else. A stub mktemp fails for that file alone.
+test_import_root_needs_a_file_for_what_its_tools_say() {
+    local base_dir="$CS_SESSIONS_ROOT/tmpf" wt="$CS_SESSIONS_ROOT/tmpf@task1" bin="$TEST_TMPDIR/mktemp-bin" mktemp_bin output status=0
+    mktemp_bin=$(command -v mktemp) || return 1
+    mkdir -p "$bin"
+    cat > "$bin/mktemp" << STUB
+#!/bin/sh
+case "\$*" in *cs-stderr.*) echo "mktemp: stub refused \$*" >&2; exit 1 ;; esac
+exec "$mktemp_bin" "\$@"
+STUB
+    chmod +x "$bin/mktemp"
+    _import_base "tmpf" ".env" "import/"
+    output=$(PATH="$bin:$PATH" "$CS_BIN" "tmpf@task1" < /dev/null 2>&1) || status=$?
+    assert_eq "1" "$status" "the feature is refused" || return 1
+    assert_eq "Error: Could not make a file to hold what git, find and perl say while cs reads the directories $base_dir/.worktreeinclude names, so no feature was created:
+mktemp: stub refused ${TMPDIR:-/tmp}/cs-stderr.XXXXXX" "$output" "the refusal says why in mktemp's words, once" || return 1
+    assert_not_exists "$wt" "no worktree is made" || return 1
+}
+
+# A locale cs cannot set makes perl warn on stderr (PERL_BADLANG, unset
+# here, would silence it), which is no file git
 # tracks or link: the root is still one, and arrives whole, and a link that
 # leads out is named as itself.
 test_import_root_survives_a_locale_perl_warns_about() {
     local wt="$CS_SESSIONS_ROOT/loc@task1" base_dir="$CS_SESSIONS_ROOT/loc-out" output status=0
     _import_base "loc" ".env" "import/"
-    output=$(LC_ALL=xx_XX.UTF-8 "$CS_BIN" "loc@task1" < /dev/null 2>&1) || status=$?
+    output=$(unset PERL_BADLANG; LC_ALL=xx_XX.UTF-8 "$CS_BIN" "loc@task1" < /dev/null 2>&1) || status=$?
     assert_eq "0" "$status" "the feature is created: $output" || return 1
     assert_eq "" "$(printf '%s\n' "$output" | grep -F 'is no import root')" "no line says the root is none" || return 1
     assert_eq "../data/a.bin" "$(readlink "$wt/import/bin/a-link" 2>/dev/null)" "the root arrives whole, its link with it" || return 1
     _import_base "loc-out" ".env" "import/"
     ln -s ../../../loc-out/README.md "$base_dir/import/bin/back"
     status=0
-    output=$(LC_ALL=xx_XX.UTF-8 "$CS_BIN" "loc-out@task1" < /dev/null 2>&1) || status=$?
+    output=$(unset PERL_BADLANG; LC_ALL=xx_XX.UTF-8 "$CS_BIN" "loc-out@task1" < /dev/null 2>&1) || status=$?
     assert_eq "1" "$status" "the feature is refused" || return 1
     assert_eq "Error: $base_dir/.worktreeinclude names the directory import/, and import/bin/back in it is a link to ../../../loc-out/README.md, which from the feature's copy leads outside the feature's checkout, so a write through it would land outside the feature. Replace the link with what it leads to, or remove the line, then create the feature again; no feature was created." \
         "$(printf '%s\n' "$output" | grep -F 'Error: ')" "the refusal names the link, not perl's warning" || return 1
@@ -298,11 +337,13 @@ test_import_root_link_into_the_repository_is_copied() {
     (cd "$base_dir" && git add packages && git commit -q -m "a package") || return 1
     ln -s ../../packages/foo "$base_dir/import/bin/foo"
     ln -s loop "$base_dir/import/bin/loop" && ln -s pong "$base_dir/import/bin/ping" && ln -s ping "$base_dir/import/bin/pong"
+    _link_chain "$base_dir/import" 40 || return 1
     output=$("$CS_BIN" "ws@task1" < /dev/null 2>&1) || status=$?
     assert_eq "0" "$status" "the feature is created: $output" || return 1
     assert_eq "../../packages/foo" "$(readlink "$wt/import/bin/foo")" "the link is copied as it is" || return 1
     assert_eq "loop pong ping" "$(readlink "$wt/import/bin/loop") $(readlink "$wt/import/bin/ping") $(readlink "$wt/import/bin/pong")" \
         "a link that loops leads nowhere, so it is copied as it is too" || return 1
+    assert_eq "chain/c1" "$(readlink "$wt/import/l0")" "as is one 40 links from its file" || return 1
     assert_eq "$(cd -P "$wt/packages/foo" && pwd -P)" "$(cd -P "$wt/import/bin/foo" && pwd -P)" "and leads to the feature's own package" || return 1
     printf 'feature\n' > "$wt/import/bin/foo/index.js"
     assert_eq "base" "$(cat "$base_dir/packages/foo/index.js")" "a write through it leaves the base's file" || return 1
@@ -783,6 +824,7 @@ run_test test_import_root_refusals_come_before_the_worktree_exists
 run_test test_import_root_link_into_the_repository_is_copied
 run_test test_import_root_lines_that_do_not_qualify_keep_the_file_by_file_copy
 run_test test_import_root_line_with_trailing_spaces_is_read_as_git_reads_it
+run_test test_import_root_needs_a_file_for_what_its_tools_say
 run_test test_import_root_survives_a_locale_perl_warns_about
 run_test test_import_root_copy_checks_the_room_it_leaves
 run_test test_import_root_holding_another_volume_is_copied_after_the_room_check
