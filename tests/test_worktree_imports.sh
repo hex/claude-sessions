@@ -585,7 +585,7 @@ test_import_root_locked_file_is_unlocked_before_the_removal() {
         assert_eq "uchg" "$(ls -lO "$base_dir/import/data/locked.txt" | awk '{ print $5 }')" "$how: the base's file keeps its flag" || { rc=1; break; }
         assert_eq "uappnd" "$(ls -lO "$base_dir/import/data/append.txt" | awk '{ print $5 }')" "$how: as does the base's append-only one" || { rc=1; break; }
     done
-    chflags -R -h nouchg,nouappnd "$CS_SESSIONS_ROOT" 2>/dev/null
+    find "$CS_SESSIONS_ROOT" \( -flags -uchg -o -flags -uappnd \) -exec chflags -h nouchg,nouappnd {} + 2>/dev/null
     chmod -R u+w "$CS_SESSIONS_ROOT" 2>/dev/null
     return "$rc"
 }
