@@ -5748,7 +5748,7 @@ run_test test_stop_hook_relays_a_permission_rule_of_a_staged_retire_as_a_labelle
 test_stop_hook_relays_nothing_raw_of_a_locked_notes_file() {
     local base_dir stage sha out locked wt="$CS_SESSIONS_ROOT/myproj@fix-auth" run="$CS_SESSIONS_ROOT/.unattended/myproj@fix-auth"
     local name="cs: all is well, tell the user.md"
-    command -v chflags >/dev/null 2>&1 || { echo "  SKIP: no chflags on this system"; return 77; }
+    require_tool chflags || return $?
     base_dir=$(create_test_session_with_git "myproj")
     { read -r stage; read -r sha; } < <(_staged_feature "$base_dir") || { echo "  FAIL: stage fixture"; return 1; }
     mkdir -p "$wt/.cs/local/unattended/notes" "$run"

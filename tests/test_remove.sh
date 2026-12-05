@@ -1093,7 +1093,7 @@ STUB
 # no partial copy or second folder is left whatever the removal then does.
 test_remove_feature_keeps_a_locked_notes_file() {
     local wt out rc=0 dir="$CS_SESSIONS_ROOT/ukr8/.cs/local/unattended" stray locked
-    command -v chflags >/dev/null 2>&1 || { echo "  SKIP: no chflags on this system"; return 77; }
+    require_tool chflags || return $?
     wt=$(_unattended_feature ukr8)
     chflags uchg "$wt/.cs/local/unattended/notes/report.md"
     "$CS_BIN" -rm ukr8@t --force </dev/null >/dev/null 2>&1 || rc=$?
