@@ -502,99 +502,168 @@ _unattended_deny_joined_hosts() {  # name, state, joined
         || error "$1: could not write $settings, the run's settings, with the hosts Claude Code's settings join to its sandbox. Fix it, then reopen."
 }
 
-# The deny entries, relative to the base's common folder, of every ref
-# namespace but heads, under refs/ and logs/refs/, that no ref has made yet,
-# for macOS: the sandbox has no rule for "every folder but this one", so each
-# is a glob Claude Code turns into a Seatbelt regex (2.1.337 bundle: a
-# denyWrite entry holding * ? [ or ] is a glob, a [..] set is a list of
-# characters and ranges, with no negation, a * stays within one folder, and
-# the rule covers what lies below the match). Together they match a name that
-# parts from heads at any printable ASCII character but /, which covers every
-# ASCII character git allows in a ref name, and the names h, he, hea and head; a name that parts from heads at
-# a character outside ASCII stays writable, as a set reaching past ASCII
-# matched nothing in Seatbelt (measured with sandbox-exec, macOS 27).
-_unattended_new_namespace_denies() {
-    local prefix
-    for prefix in refs logs/refs; do
-        printf '%s\n' "$prefix/[!-.0-gi-~]*" "$prefix/h" "$prefix/h[!-.0-df-~]*" "$prefix/he" "$prefix"'/he[!-.0-`b-~]*' \
-            "$prefix/hea" "$prefix/hea[!-.0-ce-~]*" "$prefix/head" "$prefix/head[!-.0-rt-~]*" "$prefix/heads[!-.0-~]*"
+# The characters of a Claude Code glob set, [..], that match each printable
+# ASCII character but / and each of <chars>, as ranges. Claude Code copies a
+# set into the Seatbelt regex as written, with . ^ $ + { } ( ) | and \
+# escaped (2.1.337 bundle), and a set has no negation, so the characters
+# left out are left out of its ranges. Seatbelt folds case before it
+# matches, a set's ranges included ([A-Z] matched a name in lower case, and
+# [0-np-~] matched neither o nor O), so a letter left out is left out in
+# both cases. A range never starts or ends at -, which Seatbelt reads
+# otherwise ([!--0-~] matched . and not z): a - the set keeps goes last,
+# where it stands for itself (measured with sandbox-exec, macOS 27).
+_unattended_glob_set_but() {  # chars
+    local all='!"#$%&'"'"'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\]^_`abcdefghijklmnopqrstuvwxyz{|}~'
+    local i c start="" end="" set="" dash=""
+    for ((i = 0; i <= ${#all}; i++)); do
+        c="${all:i:1}"
+        if [ -n "$c" ] && [ "$c" != / ]; then
+            case "$1" in
+                *"$c"*) ;;
+                *) [ -n "$start" ] || start="$c"
+                   end="$c"
+                   continue ;;
+            esac
+        fi
+        [ -n "$start" ] || continue
+        if [ "$start" = - ] && [ "$end" = - ]; then
+            dash=-
+        else
+            [ "$start" != - ] || { dash=-; start=.; }
+            [ "$end" != - ] || { dash=-; end=,; }
+            if [ "$start" = "$end" ]; then set="$set$start"; else set="$set$start-$end"; fi
+        fi
+        start=""
+    done
+    printf '%s%s' "$set" "$dash"
+}
+
+# The deny entries, relative to the base's common folder, that cover every
+# name in its folder <dir> (empty for the common folder itself, else ending
+# in /) but each of <names> and what lies below them, for macOS, where the
+# sandbox has no rule for "every name but these": at each point where a
+# name parts from the names kept, a glob of the characters that part there
+# (_unattended_glob_set_but), and each shorter start of a kept name by name
+# (refs/h, refs/he, refs/hea and refs/head for heads). Together they cover
+# a name that parts from each kept one at a printable ASCII character; one
+# that parts at a character outside ASCII stays writable, as a set reaching
+# past ASCII matched nothing in Seatbelt (measured with sandbox-exec, macOS
+# 27), and so does one that parts at a space. git reads neither.
+_unattended_all_but() {  # dir, names...
+    local dir="$1"
+    shift
+    _unattended_all_but_from "$dir" "" "$@"
+}
+
+# _unattended_all_but for the names among <names>, each starting with
+# <prefix>, past <prefix>.
+_unattended_all_but_from() {  # dir, prefix, names...
+    local dir="$1" prefix="$2" name next chars="" kept="" i c
+    local -a longer
+    shift 2
+    for name in "$@"; do
+        if [ "$name" = "$prefix" ]; then
+            kept=1
+            continue
+        fi
+        next="${name:${#prefix}:1}"
+        case "$chars" in *"$next"*) ;; *) chars="$chars$next" ;; esac
+    done
+    [ -n "$kept" ] || [ -z "$prefix" ] || printf '%s\n' "$dir$prefix"
+    printf '%s[%s]*\n' "$dir$prefix" "$(_unattended_glob_set_but "$chars")"
+    for ((i = 0; i < ${#chars}; i++)); do
+        c="${chars:i:1}"
+        longer=()
+        for name in "$@"; do
+            case "$name" in "$prefix$c"*) longer+=("$name") ;; esac
+        done
+        _unattended_all_but_from "$dir" "$prefix$c" "${longer[@]}"
     done
 }
 
-# The paths of the base repository's ref storage the run's shell must not
+# Each name in the folder <dir> of the common folder <common> (empty for the
+# common folder itself, else ending in /) that exists, a name starting with
+# a dot included, but each of <names>, as a path relative to <common>, one
+# per line: away from macOS, where Claude Code skips a glob, the names
+# _unattended_all_but covers there.
+_unattended_existing_but() {  # common, dir, names...
+    local common="$1" dir="$2" path name keep
+    shift 2
+    for path in "$common/$dir"* "$common/$dir".[!.]* "$common/$dir"..?*; do
+        [ -e "$path" ] || [ -L "$path" ] || continue
+        name="${path##*/}"
+        for keep in "$@"; do
+            [ "$name" != "$keep" ] || continue 2
+        done
+        printf '%s%s\n' "$dir" "$name"
+    done
+}
+
+# The paths of the base repository's git folder the run's shell must not
 # write, one per line, for the repository whose git folder is <common>, the
 # run's worktree having its own at <own git folder> and its branch at <own
-# ref> (refs/heads/...), each as the run's first start recorded it. A commit in a linked worktree writes the base's .git, so
-# Claude Code makes that folder a write root of the run's sandbox and
-# write-protects only its hooks, its config and the other worktrees' folders
-# there (read from the 2.1.337 bundle); a git command, a script or a plain
-# write could otherwise move main. Denied: the base checkout's HEAD, index
-# and reflog, its merge, cherry-pick, revert, fetch and rebase state
-# (MERGE_HEAD, which the base's next commit would take as a parent, and the
-# rest of its pseudo-refs, sequencer/, rebase-merge/ and rebase-apply/), on
-# macOS every top-level name holding an underscore, as one glob (ORIG_HEAD,
-# MERGE_MSG, BISECT_LOG, NOTES_MERGE_REF, any <name>_HEAD; Seatbelt matches
-# a pattern without regard to case, measured with sandbox-exec, so a rule
-# for names in capitals would match config, objects and refs too), the
-# config, config.worktree and the hooks, which git outside the sandbox runs
-# code from and Claude Code write-protects too (2.1.337 bundle), the config,
-# config.lock, config.worktree, hooks, HEAD, index, refs, packed-refs, info/
-# and alternates of each submodule's git folder under modules/, nested ones
-# too (globs on macOS; elsewhere each folder under modules/ holding a HEAD
-# file, or a link named HEAD, and an objects folder, whatever its name; git
-# runs code from them in the base checkout's submodules, and a write to
-# their refs moves the base's submodules, while the run's worktree keeps its
-# own submodules under worktrees/<name>/modules/), the folder of each other
-# worktree under worktrees/ that exists at the start (its commondir and
-# pseudo-refs steer git there; a worktree made later stays writable until
-# the next start lists it, as the worktree Claude Code makes for a subagent
-# started with isolation "worktree" commits there from the run's sandbox),
-# on macOS in a base that is not shallow at the start shallow and its lock
-# (a shallow file written there would cut the base's history short; Linux
-# lists no missing path), rr-cache/, whose recorded
-# resolutions git rerere applies to the base's next merge (a merge in the
-# run then records none, and git prints an error saying so), info/, whose grafts
-# rewrite history as refs/replace does, the object store's alternates,
-# packed-refs, every ref namespace but refs/heads (tags, notes, replace,
-# remotes, git stash's ref, the base checkout's own refs/worktree,
-# refs/bisect and refs/rewritten, and any other a ref of the base names),
-# and each branch but <own ref>, at the first part of its name where it parts
-# from <own ref> (refs/heads/feature for feature/x and every name below it),
-# with its reflog and, for a branch named whole, its lock. Each lock denied
-# makes git fail there, naming the ref, and leaves no lock behind (measured
-# with git 2.54 in Claude Code 2.1.337's sandbox). packed-refs.lock stays
-# writable: git takes it for every ref update, the run's own commits
-# included, and a rebase it is refused stops halfway. A shallow base keeps
-# shallow writable: gc, prune, repack and a deepening fetch in the worktree
-# of a shallow clone rewrite it (measured with sandbox-exec). A name that is not a
-# ref yet stays writable: Claude Code makes the branch of a subagent started
-# with isolation "worktree", which commits there from the run's sandbox. On
-# macOS a namespace no ref of the base has made yet (refs/foo/x) is denied
-# too (_unattended_new_namespace_denies). The run's worktree keeps its own
-# pseudo-refs and refs/worktree, refs/bisect and refs/rewritten in its folder
-# under the base's worktrees/, which Claude Code keeps writable. On
-# macOS a path that does not exist yet is denied too, as Seatbelt refuses its
-# creation; anywhere else only a path that exists is listed: Claude Code's
-# Linux sandbox blocks a missing path by mounting a placeholder there
-# (2.1.337 bundle), which could leave an empty lock or ref file in the base
-# that git would then trip on, so on Linux a branch that only packed-refs
-# holds, a namespace no ref has made yet, and the base checkout's pseudo-refs,
-# its other top-level names holding an underscore and its sequencer and
-# rebase folders while git has not made them stay writable; Claude Code
-# skips a glob there, so each such name that exists is listed by name. Fails, printing nothing, when
-# git cannot list the refs; with status 3 when the
-# common folder's path holds [, ], * or ?, as Claude Code reads a denyWrite
-# entry holding one as a pattern (and skips it on Linux), and its settings
-# take each entry as a string, with no form that marks one literal; with
-# status 4, printing it, when an entry cs would list by name holds one of
-# them (a submodule's or a worktree's folder, a branch holding ]); and with
-# status 2 when the repository keeps its refs in reftable, whose files hold
-# every ref at once, so no list of paths could leave the run's branch
-# writable: git names the format (rev-parse --show-ref-format, git 2.45 on);
-# an older git, which echoes the option back, reads extensions.refStorage;
-# and with status 5 when sort fails on the list.
+# ref> (refs/heads/...), each as the run's first start recorded it. A commit
+# in a linked worktree writes the base's .git, so Claude Code makes that
+# folder a write root of the run's sandbox and write-protects only its
+# hooks, its config and the other worktrees' folders there (read from the
+# 2.1.337 bundle); a git command, a script or a plain write could otherwise
+# move main or have git in the base run code. So every entry of the folder
+# the run does not need is denied, as the spec's table lists them entry by
+# entry from git's own layout (docs/superpowers/specs/
+# 2026-11-25-unattended-runs-design.md, "The base's git folder, entry by
+# entry"): every top-level name but objects/, refs/, logs/, worktrees/ and
+# packed-refs.lock (the base checkout's HEAD, index and pseudo-refs, among
+# them MERGE_HEAD, which the base's next commit takes as a parent; its
+# sequencer and rebase state; rr-cache/, whose resolutions git rerere
+# applies to the base's next merge, a merge in the run then recording none
+# and git printing an error saying so; info/, whose grafts rewrite history
+# as refs/replace does; config, config.worktree, commondir and hooks, which
+# git outside the sandbox runs code from; packed-refs; and modules/, the
+# git folders of the base's submodules, as the run's own submodules live
+# under its own folder), and in a base that is shallow at the start shallow
+# and its lock stay writable too: gc, prune, repack and a deepening fetch in
+# its worktree rewrite them (measured with sandbox-exec); in logs/ every
+# name but refs/; under refs/ and logs/refs/ every namespace but heads; each
+# branch but <own ref>, at the first part of its name where it parts from
+# <own ref> (refs/heads/feature for feature/x and every name below it), with
+# its reflog and, for a branch named whole, its lock; objects/info/ and the
+# multi-pack index, which git trusts when it reads them; and the folder of
+# each other worktree under worktrees/ that exists at the start (its
+# commondir and pseudo-refs steer git there; a worktree made later stays
+# writable until the next start lists it, as the worktree Claude Code makes
+# for a subagent started with isolation "worktree" commits there from the
+# run's sandbox). Each lock denied makes git fail there, naming the ref, and
+# leaves no lock behind (measured with git 2.54 in Claude Code 2.1.337's
+# sandbox). packed-refs.lock stays writable: git takes it for every ref
+# update, the run's own commits included, and a rebase it is refused stops
+# halfway. A name that is not a ref yet stays writable: Claude Code makes
+# the branch of a subagent started with isolation "worktree", which commits
+# there from the run's sandbox. The run's worktree keeps its own pseudo-refs
+# and refs/worktree, refs/bisect and refs/rewritten in its own folder under
+# worktrees/, which stays writable. On macOS a path that does not exist yet
+# is denied too, as Seatbelt refuses its creation, and a folder's other
+# names are denied as globs (_unattended_all_but); anywhere else only a path
+# that exists is listed: Claude Code's Linux sandbox blocks a missing path
+# by mounting a placeholder there (2.1.337 bundle), which could leave an
+# empty lock or ref file in the base that git would then trip on, so on
+# Linux a branch that only packed-refs holds, a namespace no ref has made
+# yet, and each name the list denies while git has not made it stay
+# writable; Claude Code skips a glob there, so each name that exists is
+# listed by name (_unattended_existing_but). Fails, printing nothing, when
+# git cannot list the refs; with status 3 when the common folder's path
+# holds [, ], * or ?, as Claude Code reads a denyWrite entry holding one as
+# a pattern (and skips it on Linux), and its settings take each entry as a
+# string, with no form that marks one literal; with status 4, printing it,
+# when an entry cs would list by name holds one of them (a worktree's
+# folder, a branch holding ], on Linux any name of the folder); with status
+# 2 when the repository keeps its refs in reftable, whose files hold every
+# ref at once, so no list of paths could leave the run's branch writable:
+# git names the format (rev-parse --show-ref-format, git 2.45 on); an older
+# git, which echoes the option back, reads extensions.refStorage; and with
+# status 5 when sort fails on the list.
 _unattended_ref_denies() {  # common, own git folder, own ref
-    local common="$1" own="$2" refs list literal path heads format everywhere=""
+    local common="$1" own="$2" refs list literal path format everywhere=""
+    local -a keep=(objects refs logs worktrees packed-refs.lock)
     case "$common" in *'['*|*']'*|*'*'*|*'?'*) return 3 ;; esac
     format=$(git --git-dir="$common" rev-parse --show-ref-format 2>/dev/null) || format=""
     case "$format" in
@@ -604,48 +673,25 @@ _unattended_ref_denies() {  # common, own git folder, own ref
     [ "$format" = files ] || return 2
     refs=$(git --git-dir="$common" for-each-ref --format='%(refname)' 2>/dev/null) || return 1
     [ "$(uname -s)" != Darwin ] || everywhere=1
-    list=$(_unattended_ref_deny_paths "$refs" "$3") || return 1
+    [ ! -e "$common/shallow" ] && [ ! -L "$common/shallow" ] || keep+=(shallow shallow.lock)
+    list="$(_unattended_ref_deny_paths "$refs" "$3")
+objects/info
+objects/pack/multi-pack-index
+objects/pack/multi-pack-index.d"
     for path in "$common"/worktrees/*; do
         [ -e "$path" ] || [ -L "$path" ] || continue
         [ ! "$path" -ef "$own" ] || continue
         list="$list
 worktrees/${path##*/}"
     done
-    if [ -n "$everywhere" ]; then
-        [ -e "$common/shallow" ] || list="$list
-shallow
-shallow.lock"
-    else
-        for path in "$common"/*_*; do
-            [ -e "$path" ] || [ -L "$path" ] || continue
-            list="$list
-${path##*/}"
-        done
-        if [ -d "$common/modules" ]; then
-            heads=$(find "$common/modules" -name HEAD \( -type f -o -type l \)) || return 1
-            while IFS= read -r path; do
-                [ -n "$path" ] || continue
-                path="${path%/HEAD}"
-                [ -d "$path/objects" ] || continue
-                path="${path#"$common"/}"
-                list="$list
-$path/HEAD
-$path/config
-$path/config.lock
-$path/config.worktree
-$path/hooks
-$path/index
-$path/info
-$path/objects/info/alternates
-$path/packed-refs
-$path/refs"
-            done <<EOF
-$heads
-EOF
-        fi
-    fi
+    [ -n "$everywhere" ] || list="$list
+$(_unattended_existing_but "$common" "" "${keep[@]}")
+$(_unattended_existing_but "$common" logs/ refs)
+$(_unattended_existing_but "$common" refs/ heads)
+$(_unattended_existing_but "$common" logs/refs/ heads)"
     list=$(printf '%s\n' "$list" | LC_ALL=C sort -u) || return 5
     literal=$(while IFS= read -r path; do
+        [ -n "$path" ] || continue
         [ -z "$everywhere" ] && [ ! -e "$common/$path" ] && [ ! -L "$common/$path" ] && continue
         printf '%s\n' "$path"
     done <<EOF
@@ -664,43 +710,30 @@ EOF
             ;;
     esac
     [ -z "$everywhere" ] || literal="$literal
-$(_unattended_new_namespace_denies)
-*_*
-modules/**/HEAD
-modules/**/config
-modules/**/config.lock
-modules/**/config.worktree
-modules/**/hooks
-modules/**/index
-modules/**/info
-modules/**/objects/info/alternates
-modules/**/packed-refs
-modules/**/refs"
+$(_unattended_all_but "" "${keep[@]}")
+$(_unattended_all_but logs/ refs)
+$(_unattended_all_but refs/ heads)
+$(_unattended_all_but logs/refs/ heads)"
     list=$(printf '%s\n' "$literal" | LC_ALL=C sort -u) || return 5
     while IFS= read -r path; do
-        printf '%s/%s\n' "$common" "$path"
+        [ -z "$path" ] || printf '%s/%s\n' "$common" "$path"
     done <<EOF
 $list
 EOF
 }
 
-# The paths, relative to the common folder, that _unattended_ref_denies
-# denies for the refs <refs>, one per line, when the run's branch is <own
-# ref>; unsorted, a path given as often as a ref leads to it.
+# The paths, relative to the common folder, of the branches among <refs>
+# that _unattended_ref_denies denies when the run's branch is <own ref>:
+# each branch but it, at the first part of its name where it parts from
+# <own ref>, with its reflog and, for a branch named whole, its lock;
+# unsorted, a path given as often as a branch leads to it. The other refs
+# lie in namespaces the list denies whole.
 _unattended_ref_deny_paths() {  # refs, own ref
     local ref rest own_rest part own_part prefix
-    printf '%s\n' HEAD HEAD.lock index index.lock logs/HEAD packed-refs \
-        config config.lock config.worktree hooks info objects/info/alternates objects/info/http-alternates rr-cache \
-        AUTO_MERGE AUTO_MERGE.lock CHERRY_PICK_HEAD CHERRY_PICK_HEAD.lock FETCH_HEAD FETCH_HEAD.lock \
-        MERGE_HEAD MERGE_HEAD.lock ORIG_HEAD ORIG_HEAD.lock REVERT_HEAD REVERT_HEAD.lock \
-        rebase-apply rebase-merge sequencer \
-        refs/tags logs/refs/tags refs/notes logs/refs/notes refs/replace logs/refs/replace \
-        refs/remotes logs/refs/remotes refs/stash refs/stash.lock logs/refs/stash \
-        refs/worktree logs/refs/worktree refs/bisect logs/refs/bisect refs/rewritten logs/refs/rewritten
     while IFS= read -r ref; do
         case "$ref" in
-            ''|"$2"|refs/worktree/*|refs/bisect/*|refs/rewritten/*) continue ;;
             refs/heads/*)
+                [ "$ref" != "$2" ] || continue
                 rest="${ref#refs/heads/}"
                 own_rest="${2#refs/heads/}"
                 prefix=refs/heads
@@ -714,10 +747,6 @@ _unattended_ref_deny_paths() {  # refs, own ref
                 done
                 printf '%s\n%s\n' "$prefix" "logs/$prefix"
                 [ "$rest" != "$part" ] || printf '%s\n' "$prefix.lock" ;;
-            refs/*/*)
-                rest="${ref#refs/}"
-                printf '%s\n%s\n' "refs/${rest%%/*}" "logs/refs/${rest%%/*}" ;;
-            *) printf '%s\n%s\n%s\n' "$ref" "$ref.lock" "logs/$ref" ;;
         esac
     done <<EOF
 $1
