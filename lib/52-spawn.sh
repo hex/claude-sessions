@@ -129,18 +129,31 @@ _cs_tmux_managed() {
 }
 
 # Pre-window checks that must pass BEFORE the seed is written, so a refused
-# spawn never leaves a pending seed behind.
+# spawn never leaves a pending seed behind. Who writes in <name>'s checkout
+# is cs_checkout_writer's answer: a session running there, seen by its lock
+# or by ps, refuses the spawn.
 # The window to open is named <window>, the session name unless given, and
 # <asker> names the cs command that wants it (cs -spawn unless given).
 _spawn_precheck() {  # name, [window], [asker]
     local name="$1" window="${2:-$1}" asker="${3:-cs -spawn}"
     command -v "${CS_TMUX_BIN:-tmux}" >/dev/null 2>&1 || error "$asker needs tmux"
-    if session_is_live "$SESSIONS_ROOT/$name/.cs"; then
-        error "Session $name is already live"
-    fi
+    local writer rc=0
+    writer=$(cs_checkout_writer "$SESSIONS_ROOT/$name") || rc=$?
+    case "$rc" in
+        0)
+            case "$writer" in
+                "session"$'\037'"$name") error "Session $name is already live" ;;
+                "session"$'\037'*) error "Session ${writer#*$'\037'} is live in $name's checkout" ;;
+                *) error "cs could not read who writes in $SESSIONS_ROOT/$name: $writer" ;;
+            esac
+            ;;
+        1) ;;
+        2) error "cs could not tell who writes in $SESSIONS_ROOT/$name" ;;
+        *) error "cs could not tell who writes in $SESSIONS_ROOT/$name (status $rc)" ;;
+    esac
     if _tmux has-session -t =cs 2>/dev/null; then
         _cs_tmux_managed || error "A tmux session named 'cs' exists but was not created by cs; close or rename it"
-        # Best-effort tidiness check only. session_is_live above is the real
+        # Best-effort tidiness check only. cs_checkout_writer above is the real
         # guard against double-launching a session; tmux automatic-rename can
         # rename a window out from under this name match, and the only cost of a
         # miss is a duplicate window name in the cs session, never a second live

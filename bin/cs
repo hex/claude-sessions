@@ -12916,18 +12916,31 @@ _cs_tmux_managed() {
 }
 
 # Pre-window checks that must pass BEFORE the seed is written, so a refused
-# spawn never leaves a pending seed behind.
+# spawn never leaves a pending seed behind. Who writes in <name>'s checkout
+# is cs_checkout_writer's answer: a session running there, seen by its lock
+# or by ps, refuses the spawn.
 # The window to open is named <window>, the session name unless given, and
 # <asker> names the cs command that wants it (cs -spawn unless given).
 _spawn_precheck() {  # name, [window], [asker]
     local name="$1" window="${2:-$1}" asker="${3:-cs -spawn}"
     command -v "${CS_TMUX_BIN:-tmux}" >/dev/null 2>&1 || error "$asker needs tmux"
-    if session_is_live "$SESSIONS_ROOT/$name/.cs"; then
-        error "Session $name is already live"
-    fi
+    local writer rc=0
+    writer=$(cs_checkout_writer "$SESSIONS_ROOT/$name") || rc=$?
+    case "$rc" in
+        0)
+            case "$writer" in
+                "session"$'\037'"$name") error "Session $name is already live" ;;
+                "session"$'\037'*) error "Session ${writer#*$'\037'} is live in $name's checkout" ;;
+                *) error "cs could not read who writes in $SESSIONS_ROOT/$name: $writer" ;;
+            esac
+            ;;
+        1) ;;
+        2) error "cs could not tell who writes in $SESSIONS_ROOT/$name" ;;
+        *) error "cs could not tell who writes in $SESSIONS_ROOT/$name (status $rc)" ;;
+    esac
     if _tmux has-session -t =cs 2>/dev/null; then
         _cs_tmux_managed || error "A tmux session named 'cs' exists but was not created by cs; close or rename it"
-        # Best-effort tidiness check only. session_is_live above is the real
+        # Best-effort tidiness check only. cs_checkout_writer above is the real
         # guard against double-launching a session; tmux automatic-rename can
         # rename a window out from under this name match, and the only cost of a
         # miss is a duplicate window name in the cs session, never a second live
@@ -15551,6 +15564,69 @@ run_mail() {
         *)
             shift; _mail_send "$first" "$@";;
     esac
+}
+# Captured functions here print and return codes and never warn or exit; the
+# caller does. Printed records separate fields with \037 and never hold an
+# empty field.
+
+# The checkout <folder> lies in: git's toplevel when it is in a repository,
+# else <folder>, resolved with cd -P (fails, never falls back to the path as
+# given). Prints "<dev>-<ino>\037<physical toplevel>". stat is tried as
+# -c '%d-%i' first, then -f '%d-%i', by behaviour. Git runs with no
+# GIT_DIR, GIT_WORK_TREE or GIT_COMMON_DIR, so the folder alone decides.
+cs_checkout_key() {  # folder -> rc 0 printed; 1 folder missing or unreadable; 2 stat gave no key
+    local folder top key
+    folder=$(cd -P -- "$1" 2>/dev/null && pwd -P) || return 1
+    if top=$( (unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR; cd -- "$folder" && git rev-parse --show-toplevel) 2>/dev/null ) \
+        && [ -n "$top" ]; then
+        top=$(cd -P -- "$top" 2>/dev/null && pwd -P) || return 1
+    else
+        top="$folder"
+    fi
+    key=$(stat -c '%d-%i' "$top" 2>/dev/null) || key=""
+    _cs_checkout_key_ok "$key" || key=$(stat -f '%d-%i' "$top" 2>/dev/null) || key=""
+    _cs_checkout_key_ok "$key" || return 2
+    printf '%s\037%s\n' "$key" "$top"
+}
+
+# True when <key> is two decimal numbers joined by one dash.
+_cs_checkout_key_ok() {  # key
+    case "$1" in
+        '' | *[!0-9-]* | -* | *- | *-*-*) return 1 ;;
+        *-*) return 0 ;;
+    esac
+    return 1
+}
+
+# Who writes in <folder>'s checkout: a running session whose folder lies in
+# that checkout (cs_session_running), other than <except>, the caller.
+# Candidates are the sessions-root entries whose physical folder lies under
+# the toplevel by string, each confirmed by cs_checkout_key, so a feature
+# worktree inside its base's folder is not the base's writer; ps runs once.
+# Prints "session \037 <name>". A folder that does not exist yet (a new
+# session) has no writer; one whose checkout or ps cannot be read is rc 2.
+cs_checkout_writer() {  # folder, [except session] -> rc 0 writer; 1 none; 2 cannot tell
+    local folder="$1" except="${2:-}" rec top ps_out entry name phys
+    [ -e "$folder" ] || [ -L "$folder" ] || return 1
+    rec=$(cs_checkout_key "$folder") || return 2
+    top="${rec#*$'\037'}"
+    ps_out=$("${CS_PS_BIN:-ps}" -Ao args= 2>/dev/null) || return 2
+    for entry in "$SESSIONS_ROOT"/* "$SESSIONS_ROOT"/.[!.]* "$SESSIONS_ROOT"/..?*; do
+        [ -e "$entry" ] || continue
+        is_session_dir "$entry" || continue
+        name="${entry##*/}"
+        [ "$name" != "$except" ] || continue
+        phys=$(cd -P -- "$entry" 2>/dev/null && pwd -P) || continue
+        case "$phys/" in
+            "$top"/*) ;;
+            *) continue ;;
+        esac
+        [ "$(cs_checkout_key "$phys")" = "$rec" ] || continue
+        cs_session_running "$name" "$ps_out" || continue
+        printf 'session\037%s\n' "$name"
+        return 0
+    done
+    return 1
 }
 run_conversations() {
     [ $# -eq 0 ] || error "Usage: cs -conversations"
