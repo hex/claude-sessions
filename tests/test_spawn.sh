@@ -335,6 +335,32 @@ test_spawn_from_a_terminal_still_hands_an_existing_session_its_tasks() {
     assert_eq "solo" "$(sed -n 3p "$(SEED)")" "the task is staged" || return 1
 }
 
+# A feature hands work to its own base or to a sibling feature as task mail,
+# like any other session: only the base seeds its existing features.
+test_spawn_refuses_a_features_tasks_for_its_existing_base_or_sibling() {
+    create_test_session base >/dev/null
+    create_test_session base@y >/dev/null
+    local target out rc
+    for target in base base@y; do
+        rc=0
+        out=$(CLAUDE_SESSION_NAME="base@x" "$CS_BIN" -spawn "$target" --task "first job" 2>&1) || rc=$?
+        assert_eq "1" "$rc" "the spawn from base@x to $target exits 1" || return 1
+        assert_eq "Error: session base@x cannot hand work to the existing session $target; send it as task mail for $target's user to accept: cs -msg $target --kind task \"<task>\"" \
+            "$out" "the refusal for $target names the mail route" || return 1
+        assert_not_exists "$CS_SESSIONS_ROOT/.spawn/$target.seed" "no seed staged for $target" || return 1
+        assert_not_exists "$FAKE_TMUX_DIR/log" "no window opened for $target" || return 1
+    done
+}
+
+# Any session may start a feature that does not exist yet with its tasks.
+test_spawn_from_any_session_seeds_a_new_feature() {
+    create_test_session base >/dev/null
+    CLAUDE_SESSION_NAME="other" "$CS_BIN" -spawn base@z --task "first job" >/dev/null 2>&1 \
+        || { echo "  the spawn of a new feature from another session failed"; return 1; }
+    assert_eq "other" "$(sed -n 2p "$CS_SESSIONS_ROOT/.spawn/base@z.seed")" "the seed names its spawner" || return 1
+    assert_eq "first job" "$(sed -n 3p "$CS_SESSIONS_ROOT/.spawn/base@z.seed")" "the task is staged" || return 1
+}
+
 # A feature brief with every section the feature skill's shape names.
 _feature_brief() {  # path
     printf '# feature\n\n## Goal\nShip it.\n\n## Done when\n- green\n\n## Constraints\n- none\n\n## Context\n- base at abc123\n\n## Review\n- independent review before the result\n\n## Report back\ncs -msg base -k result "done"\n' > "$1"
@@ -1129,6 +1155,8 @@ run_test test_spawn_refuses_duplicate_window
 run_test test_spawn_window_command_is_quoted_absolute
 run_test test_spawn_refuses_another_sessions_tasks_for_an_existing_session
 run_test test_spawn_from_a_terminal_still_hands_an_existing_session_its_tasks
+run_test test_spawn_refuses_a_features_tasks_for_its_existing_base_or_sibling
+run_test test_spawn_from_any_session_seeds_a_new_feature
 run_test test_spawn_from_the_base_still_briefs_its_existing_feature
 run_test test_spawn_accepts_worktree_name
 run_test test_spawn_new_session_race_falls_through_to_new_window

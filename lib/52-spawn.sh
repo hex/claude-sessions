@@ -320,10 +320,11 @@ run_spawn() {
     # for a session that already exists is work handed to that session's
     # user. Another session's work goes through task mail they accept; a
     # terminal outside any session, and the base briefing one of its own
-    # features, are that user.
+    # features, are that user. A feature is not its base's user, nor a
+    # sibling's.
     if [ -n "$spawner" ] && { [ "${#tasks[@]}" -gt 0 ] || [ -n "$brief" ]; } \
         && is_session_dir "$SESSIONS_ROOT/$name" \
-        && [ "${spawner%%@*}" != "${name%%@*}" ]; then
+        && ! { [ "$name" != "${name%%@*}" ] && [ "$spawner" = "${name%%@*}" ]; }; then
         error "session $spawner cannot hand work to the existing session $name; send it as task mail for $name's user to accept: cs -msg $name --kind task \"<task>\""
     fi
     _spawn_precheck "$name"
