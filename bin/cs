@@ -15914,29 +15914,44 @@ _commit_paths_main() {
 
     _commit_paths_paths < "$tmp/before" > "$tmp/changed"
     _commit_paths_paths < "$tmp/snapshot" > "$tmp/dirty"
+    [ -s "$tmp/named" ] || error "no paths on stdin; nothing committed"
+    # The checks of the named paths, each over all of them in turn. Lists are
+    # compared sorted (_commit_paths_minus), never path by path through a file.
     while IFS= read -r -d '' p; do
         case "$p" in
             */) error "$p is a folder, not a file (an untracked repository?); nothing committed" ;;
         esac
-        _commit_paths_listed "$p" "$tmp/changed" \
-            || error "git does not list $p as changed under that exact name, and lists nothing under .cs/; nothing committed"
+    done < "$tmp/named"
+    _commit_paths_minus "$tmp/named" "$tmp/changed" > "$tmp/unlisted" \
+        || error "cs cannot compare the named paths with the ones git lists; nothing committed"
+    if IFS= read -r -d '' p < "$tmp/unlisted"; then
+        error "git does not list $p as changed under that exact name, and lists nothing under .cs/; nothing committed"
+    fi
+    while IFS= read -r -d '' p; do
         _commit_paths_in_set "$p" "${within[@]}" \
             || error "$p lies outside the write set; nothing committed"
-        if _commit_paths_listed "$p" "$tmp/dirty" && ! _commit_paths_included "$p"; then
-            error "$p was already changed when the work started (the snapshot lists it); nothing committed"
-        fi
     done < "$tmp/named"
-    [ -s "$tmp/named" ] || error "no paths on stdin; nothing committed"
+    _commit_paths_both "$tmp/named" "$tmp/dirty" > "$tmp/named_dirty" \
+        || error "cs cannot compare the named paths with the snapshot; nothing committed"
+    while IFS= read -r -d '' p; do
+        _commit_paths_included "$p" \
+            || error "$p was already changed when the work started (the snapshot lists it); nothing committed"
+    done < "$tmp/named_dirty"
 
     # Drift: every path in the write set that changed after the snapshot is
     # named, or left by the caller.
+    : > "$tmp/in_set"
     while IFS= read -r -d '' p; do
-        _commit_paths_in_set "$p" "${within[@]}" || continue
-        if ! _commit_paths_listed "$p" "$tmp/dirty" && ! _commit_paths_listed "$p" "$tmp/named" \
-            && ! _commit_paths_listed "$p" "$tmp/left"; then
-            error "$p changed in the write set after the work started and is not named; name it, or leave it with --leave-file; nothing committed"
+        if _commit_paths_in_set "$p" "${within[@]}"; then
+            printf '%s\0' "$p" >> "$tmp/in_set"
         fi
     done < "$tmp/changed"
+    cat -- "$tmp/dirty" "$tmp/named" "$tmp/left" > "$tmp/accounted" \
+        && _commit_paths_minus "$tmp/in_set" "$tmp/accounted" > "$tmp/drift" \
+        || error "cs cannot compare the paths that changed with the ones it was told of; nothing committed"
+    if IFS= read -r -d '' p < "$tmp/drift"; then
+        error "$p changed in the write set after the work started and is not named; name it, or leave it with --leave-file; nothing committed"
+    fi
 
     _commit_paths_commit_and_prove "$msg" "$tmp" "$head" "$startref" "$index"
 }
@@ -15952,8 +15967,10 @@ _commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, its bran
         || error "cannot make a copy of the index in the git folder of $PWD; nothing committed"
     _commit_paths_copy="$copy"
     cp -- "$index" "$copy" || error "cannot copy $index; nothing committed"
-    _commit_paths_untracked_named "$tmp/before" "$tmp/named" > "$tmp/untracked"
-    _commit_paths_others "$tmp/before" "$tmp/named" "$tmp/o.before" > "$tmp/others.before" \
+    _commit_paths_untracked "$tmp/before" > "$tmp/untracked_all"
+    _commit_paths_both "$tmp/named" "$tmp/untracked_all" > "$tmp/untracked" \
+        || error "cs cannot compare the named paths with the untracked ones; nothing committed"
+    _commit_paths_others "$tmp/before" "$tmp/o.before" > "$tmp/others.before" \
         || error "cannot read the files git lists as changed; nothing committed"
     if [ -s "$tmp/untracked" ] \
         && ! git --literal-pathspecs add -N --pathspec-from-file="$tmp/untracked" --pathspec-file-nul >&2; then
@@ -15982,13 +15999,15 @@ _commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, its bran
     # Proof 1: the commit's own diff names no path that was not named.
     git diff-tree -r --no-renames --name-only -z --no-commit-id "$prev" "$sha" > "$tmp/in_commit" \
         || _commit_paths_unproven "committed $sha, but git cannot list what it holds" "$sha"
-    _commit_paths_not_named "$tmp/in_commit" "$tmp/named" > "$tmp/extra"
+    _commit_paths_minus "$tmp/in_commit" "$tmp/named" > "$tmp/extra" \
+        || _commit_paths_unproven "committed $sha, but cs cannot compare what it holds with the named paths" "$sha"
     if [ -s "$tmp/extra" ]; then
         _commit_paths_undo "$tmp" "$prev" "$sha" "$index" "$copy"
     fi
     # Every named path is in the commit: one it does not hold was not
     # committed, whatever the caller asked.
-    _commit_paths_not_named "$tmp/named" "$tmp/in_commit" > "$tmp/missing"
+    _commit_paths_minus "$tmp/named" "$tmp/in_commit" > "$tmp/missing" \
+        || _commit_paths_unproven "committed $sha, but cs cannot compare the named paths with what it holds" "$sha"
     if [ -s "$tmp/missing" ]; then
         printf '%s\n' "committed $sha, but it does not hold these named paths, so what they held was not committed:" >&2
         _commit_paths_print "$tmp/missing"
@@ -15997,9 +16016,9 @@ _commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, its bran
 
     # Proof 2: no path that was not named changed in the index or on disk.
     cs_checkout_status "$PWD" "$tmp/after" || _commit_paths_unproven "committed $sha, but git status failed after it" "$sha"
-    _commit_paths_others "$tmp/after" "$tmp/named" "$tmp/o.after" > "$tmp/others.after" \
+    _commit_paths_others "$tmp/after" "$tmp/o.after" > "$tmp/others.after" \
         || _commit_paths_unproven "committed $sha, but cs cannot read the files git lists as changed after it" "$sha"
-    _commit_paths_entries_differ "$tmp/others.before" "$tmp/others.after" > "$tmp/changed_others" \
+    _commit_paths_others_changed "$tmp" > "$tmp/changed_others" \
         || _commit_paths_unproven "committed $sha, but cs cannot compare the files git lists as changed before and after it" "$sha"
     if [ -s "$tmp/changed_others" ]; then
         printf '%s\n' "committed $sha, but a hook changed these files or index entries that were not named:" >&2
@@ -16012,20 +16031,19 @@ _commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, its bran
     # path the commit deletes is never staged: a file there is a hook's.
     git diff-tree -r --no-renames --name-only -z --no-commit-id --diff-filter=D "$prev" "$sha" > "$tmp/deleted" \
         || _commit_paths_unproven "committed $sha, but git cannot list what it deletes" "$sha"
+    _commit_paths_paths < "$tmp/after" > "$tmp/changed_after"
     : > "$tmp/stale"
-    : > "$tmp/written_again"
-    while IFS= read -r -d '' rec; do
-        _commit_paths_listed "${rec:3}" "$tmp/named" || continue
-        if _commit_paths_listed "${rec:3}" "$tmp/deleted"; then
-            printf '%s\0' "${rec:3}" >> "$tmp/written_again"
+    _commit_paths_both "$tmp/named" "$tmp/changed_after" > "$tmp/named_after" \
+        && _commit_paths_both "$tmp/named_after" "$tmp/deleted" > "$tmp/written_again" \
+        && _commit_paths_minus "$tmp/named_after" "$tmp/deleted" > "$tmp/to_check" \
+        || _commit_paths_unproven "committed $sha, but cs cannot compare the named paths git lists after it" "$sha"
+    while IFS= read -r -d '' p; do
+        if git --no-optional-locks --literal-pathspecs diff --quiet "$sha" -- "$p" \
+            && git --literal-pathspecs add -- "$p" >&2; then
             continue
         fi
-        if git --no-optional-locks --literal-pathspecs diff --quiet "$sha" -- "${rec:3}" \
-            && git --literal-pathspecs add -- "${rec:3}" >&2; then
-            continue
-        fi
-        printf '%s\0' "${rec:3}" >> "$tmp/stale"
-    done < "$tmp/after"
+        printf '%s\0' "$p" >> "$tmp/stale"
+    done < "$tmp/to_check"
     if [ -s "$tmp/written_again" ]; then
         printf '%s\n' "committed $sha, which deletes these files, but a hook wrote them again; cs left them unstaged:" >&2
         _commit_paths_print "$tmp/written_again"
@@ -16064,8 +16082,8 @@ _commit_paths_undo() {  # tmp folder, prev, sha, index file, copy
 _commit_paths_print_others() {  # tmp folder
     local tmp="$1"
     if cs_checkout_status "$PWD" "$tmp/after" \
-        && _commit_paths_others "$tmp/after" "$tmp/named" "$tmp/o.after" > "$tmp/others.after" \
-        && _commit_paths_entries_differ "$tmp/others.before" "$tmp/others.after" > "$tmp/changed_others"; then
+        && _commit_paths_others "$tmp/after" "$tmp/o.after" > "$tmp/others.after" \
+        && _commit_paths_others_changed "$tmp" > "$tmp/changed_others"; then
         if [ -s "$tmp/changed_others" ]; then
             printf '%s\n' "a hook also changed these files that were not named; they stay as it left them:" >&2
             _commit_paths_print "$tmp/changed_others"
@@ -16207,15 +16225,46 @@ _commit_paths_print() {  # file
     done < "$1"
 }
 
-# The NUL-ended paths of <paths file> that <named file> does not hold.
-_commit_paths_not_named() {  # paths file, named file
-    local p
-    while IFS= read -r -d '' p; do
-        _commit_paths_listed "$p" "$2" || printf '%s\0' "$p"
-    done < "$1"
+# The entries of NUL-ended list <a> that are not in list <b>, NUL-ended, each
+# once, in byte order. In the sorted union of a, b and b again, each made
+# unique first, an entry only in a reads once and every other entry two or
+# three times. Fails when sort fails.
+_commit_paths_minus() {  # list a, list b
+    local o
+    o=$(mktemp "$_commit_paths_scratch/set.XXXXXX") || return 1
+    LC_ALL=C sort -z -u -- "$1" > "$o.a" && LC_ALL=C sort -z -u -- "$2" > "$o.b" \
+        && LC_ALL=C sort -z -- "$o.a" "$o.b" "$o.b" > "$o.s" || return 1
+    _commit_paths_once < "$o.s"
 }
 
-# NUL-ended records of the paths git lists that were not named, each
+# The entries of NUL-ended list <a> that are also in list <b>, NUL-ended,
+# each once, in byte order. Fails when sort fails.
+_commit_paths_both() {  # list a, list b
+    local o
+    o=$(mktemp "$_commit_paths_scratch/set.XXXXXX") || return 1
+    _commit_paths_minus "$1" "$2" > "$o" && _commit_paths_minus "$1" "$o"
+}
+
+# The NUL-ended entries of sorted stdin that occur there once, in order.
+_commit_paths_once() {
+    local e prev="" n=0
+    while IFS= read -r -d '' e; do
+        if [ "$n" -gt 0 ] && [ "$e" = "$prev" ]; then
+            n=$((n + 1))
+            continue
+        fi
+        if [ "$n" -eq 1 ]; then
+            printf '%s\0' "$prev"
+        fi
+        prev="$e"
+        n=1
+    done
+    if [ "$n" -eq 1 ]; then
+        printf '%s\0' "$prev"
+    fi
+}
+
+# NUL-ended records of the paths git lists, each
 # "<fact>\t<path>": one "w <hash> <XY>" per path, the hash of what is on disk
 # there (of a link's target text; "-" for nothing or a folder) and its status
 # letters, and its index entries as git ls-files -s prints them ("<mode>
@@ -16226,15 +16275,14 @@ _commit_paths_not_named() {  # paths file, named file
 # quote; a link, or a name that starts with a double quote or holds a
 # newline or a carriage return, is hashed alone. Fails when a file cannot be
 # read. Its lists are made at <scratch prefix>.*.
-_commit_paths_others() {  # status file, named file, scratch prefix
-    local rec p h xy pre="$3"
+_commit_paths_others() {  # status file, scratch prefix
+    local rec p h xy pre="$2"
     : > "$pre.batch"
     : > "$pre.codes"
     : > "$pre.paths"
     while IFS= read -r -d '' rec; do
         p="${rec:3}"
         xy="${rec:0:2}"
-        ! _commit_paths_listed "$p" "$2" || continue
         printf '%s\0' "$p" >> "$pre.paths"
         if [ -L "$p" ]; then
             h=$(readlink -- "$p" | git hash-object --stdin) || return 1
@@ -16268,37 +16316,27 @@ _commit_paths_others() {  # status file, named file, scratch prefix
     done 3< "$pre.batch" 4< "$pre.hashes" 5< "$pre.codes"
 }
 
-# The paths of the records in one of two _commit_paths_others outputs and not
-# the other, NUL-ended, each once, in byte order: in the sorted union of the
-# two, a record that did not change reads twice and one that changed once.
-# Fails when sort fails.
-_commit_paths_entries_differ() {  # records before, records after
-    local rec prev="" n=0 tab=$'\t'
-    LC_ALL=C sort -z -- "$1" "$2" > "$1.sorted" || return 1
-    : > "$1.once"
+# The paths that were not named whose record is in one of <tmp>/others.before
+# and <tmp>/others.after (_commit_paths_others) and not the other, NUL-ended,
+# each once, in byte order: in the sorted union of the two, a record that did
+# not change reads twice and one that changed once. Fails when sort fails.
+_commit_paths_others_changed() {  # tmp folder
+    local tmp="$1" rec tab=$'\t'
+    LC_ALL=C sort -z -- "$tmp/others.before" "$tmp/others.after" > "$tmp/others.sorted" || return 1
+    _commit_paths_once < "$tmp/others.sorted" > "$tmp/others.once"
+    : > "$tmp/others.paths"
     while IFS= read -r -d '' rec; do
-        if [ "$n" -gt 0 ] && [ "$rec" = "$prev" ]; then
-            n=$((n + 1))
-            continue
-        fi
-        if [ "$n" -eq 1 ]; then
-            printf '%s\0' "${prev#*$tab}" >> "$1.once"
-        fi
-        prev="$rec"
-        n=1
-    done < "$1.sorted"
-    if [ "$n" -eq 1 ]; then
-        printf '%s\0' "${prev#*$tab}" >> "$1.once"
-    fi
-    LC_ALL=C sort -z -u -- "$1.once"
+        printf '%s\0' "${rec#*$tab}" >> "$tmp/others.paths"
+    done < "$tmp/others.once"
+    _commit_paths_minus "$tmp/others.paths" "$tmp/named"
 }
 
-# The named paths that git lists as untracked, NUL-ended.
-_commit_paths_untracked_named() {  # status file, named file
+# The paths git lists as untracked in <status file>, NUL-ended.
+_commit_paths_untracked() {  # status file
     local rec
     while IFS= read -r -d '' rec; do
         case "$rec" in
-            '?? '*) ! _commit_paths_listed "${rec:3}" "$2" || printf '%s\0' "${rec:3}" ;;
+            '?? '*) printf '%s\0' "${rec:3}" ;;
         esac
     done < "$1"
 }
@@ -16359,15 +16397,6 @@ _commit_paths_git_path() {  # toplevel, name
         /*) printf '%s\n' "$p" ;;
         *) printf '%s\n' "$1/$p" ;;
     esac
-}
-
-# True when <path> is, byte for byte, one of the NUL-ended entries of <file>.
-_commit_paths_listed() {  # path, file
-    local entry
-    while IFS= read -r -d '' entry; do
-        [ "$entry" != "$1" ] || return 0
-    done < "$2"
-    return 1
 }
 run_conversations() {
     [ $# -eq 0 ] || error "Usage: cs -conversations"

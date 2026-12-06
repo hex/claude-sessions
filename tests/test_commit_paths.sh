@@ -966,6 +966,30 @@ test_runs_one_git_and_ignores_an_inherited_cs_git() {
     assert_eq "M	art/a.txt" "$(_head_changes)" "the commit holds the named path" || return 1
 }
 
+# 2000 files in the write set were already changed when the work started
+# (the snapshot lists them), and one path is named: the drift check and the
+# lookups compare sorted lists, so the call ends well inside the 30 s
+# another caller waits for the lock. The time is printed.
+test_two_thousand_changed_files_in_the_write_set_take_under_fifteen_seconds() {
+    _mk_repo
+    mkdir "$REPO/art/gen"
+    local i=1 t0 t1
+    while [ "$i" -le 2000 ]; do
+        echo "$i" > "$REPO/art/gen/f$i"
+        i=$((i + 1))
+    done
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    t0=$(date +%s)
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    t1=$(date +%s)
+    echo "  measured: $((t1 - t0)) s with 2000 changed files in the write set (bash $BASH_VERSION)"
+    assert_eq "0" "$RC" "the commit is made: $ERR" || return 1
+    assert_eq "M	art/a.txt" "$(_head_changes)" "the commit holds the named path only" || return 1
+    [ $((t1 - t0)) -lt 15 ] || { echo "  FAIL: the call took $((t1 - t0)) s, not under 15 s"; return 1; }
+}
+
 run_test test_commits_the_named_paths_and_nothing_else
 run_test test_runs_from_a_folder_below_the_toplevel
 run_test test_refuses_a_path_outside_the_write_set
@@ -1016,5 +1040,7 @@ run_test test_a_branch_from_before_the_call_is_never_moved
 run_test test_an_fsmonitor_hooks_background_child_does_not_hold_the_lock
 
 run_test test_runs_one_git_and_ignores_an_inherited_cs_git
+
+run_test test_two_thousand_changed_files_in_the_write_set_take_under_fifteen_seconds
 
 report_results
