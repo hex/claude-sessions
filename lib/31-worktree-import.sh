@@ -544,9 +544,12 @@ _import_offer_candidates() {  # base_dir declined err_file
     fi
     # git lists a directory that holds nothing but what it ignores beside
     # the directories it ignores; check-ignore keeps the latter.
-    listing=$(printf '%s\n' "$listing" \
-        | env LC_ALL=C awk '/\/$/ && index($0, "\\") == 0 && $0 !~ /^\.(cs|claude|git)\//' \
-        | _regenerable_filter other)
+    if ! listing=$(printf '%s\n' "$listing" \
+            | env LC_ALL=C awk '/\/$/ && index($0, "\\") == 0 && $0 !~ /^\.(cs|claude|git)\//' \
+            | _regenerable_filter other); then
+        printf 'cs could not sort the directories git ignores in %s, so no feature was created\n' "$base"
+        return 1
+    fi
     [ -n "$listing" ] || return 0
     status=0
     ignored=$(printf '%s\n' "$listing" | tr '\n' '\0' | git -C "$base" check-ignore -z --stdin 2> "$3" | tr '\0' '\n') || status=$?
