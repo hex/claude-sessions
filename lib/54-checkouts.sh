@@ -39,11 +39,20 @@ _cs_checkout_key_ok() {  # key
 #   claim \037 <group> \037 <job> \037 <member> \037 <taker session or -> \037 <claim dir>
 #   stale \037 <group> \037 <job> \037 <claim dir> \037 <why>   (ruling 13: group no session, or job folder gone)
 #   broken \037 <claim dir>                                    (claim unreadable, or a key line missing)
-# The taker is the session line of the claim folder's taken file.
+# The taker is the session line of the claim folder's taken file. A
+# .checkouts or claim folder that is a link, not a folder, or one cs cannot
+# list is broken, naming that folder: it may hold a claim cs cannot see.
 cs_checkout_claim() {  # folder -> rc 0 claim; 1 none, nothing printed; 3 stale; 2 broken, or no key
-    local rec dir line group="" job="" member="" path="" taker="-"
+    local rec dir f line group="" job="" member="" path="" taker="-"
     rec=$(cs_checkout_key "$1") || return 2
     dir="$SESSIONS_ROOT/.checkouts/${rec%%$'\037'*}"
+    for f in "$SESSIONS_ROOT/.checkouts" "$dir"; do
+        [ -e "$f" ] || [ -L "$f" ] || return 1
+        if [ -L "$f" ] || [ ! -d "$f" ] || [ ! -r "$f" ] || [ ! -x "$f" ]; then
+            printf 'broken\037%s\n' "$f"
+            return 2
+        fi
+    done
     [ -e "$dir/claim" ] || [ -L "$dir/claim" ] || return 1
     if [ -L "$dir/claim" ] || [ ! -f "$dir/claim" ] || [ ! -r "$dir/claim" ]; then
         printf 'broken\037%s\n' "$dir"

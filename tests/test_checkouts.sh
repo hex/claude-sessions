@@ -209,11 +209,36 @@ test_spawn_finds_a_running_session_through_another_letter_case() {
     assert_not_exists "$FAKE_TMUX_DIR/log" "no window opened" || return 1
 }
 
+# A claim folder cs cannot read is a claim it cannot judge: the spawn is
+# refused, naming the folder, rather than read as no claim at all.
+test_spawn_refuses_a_checkout_whose_claim_folder_cannot_be_read() {
+    local dir claim out rc=0
+    dir=$(create_test_session_with_git worker)
+    create_test_session studio > /dev/null
+    mkdir -p "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$JOB"
+    claim=$(_stage_claim studio "$JOB" worker "$dir")
+    chmod 000 "$claim"
+    if [ -r "$claim/claim" ]; then
+        chmod 700 "$claim"
+        SKIP_REASON="a mode-000 folder is readable here (running as root)"
+        echo "  SKIP: $SKIP_REASON"
+        return 77
+    fi
+    out=$(_spawn_from_terminal worker --task t 2>&1) || rc=$?
+    chmod 700 "$claim"
+    assert_eq "1" "$rc" "the spawn over an unreadable claim folder exits 1" || return 1
+    assert_eq "Error: cs could not tell who writes in $CS_SESSIONS_ROOT/worker: the claim in $claim is unreadable or lacks a line" \
+        "$out" "the refusal names the claim folder" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/.spawn/worker.seed" "no seed staged" || return 1
+    assert_not_exists "$FAKE_TMUX_DIR/log" "no window opened" || return 1
+}
+
 run_test test_spawn_refuses_a_session_a_lockless_claude_runs_in
 run_test test_spawn_refuses_a_checkout_a_job_holds
 run_test test_spawn_passes_a_stale_claim_and_names_it
 run_test test_spawn_reads_a_linked_session_by_the_folder_it_leads_to
 run_test test_spawn_reads_the_sessions_running_in_the_targets_checkout
 run_test test_spawn_finds_a_running_session_through_another_letter_case
+run_test test_spawn_refuses_a_checkout_whose_claim_folder_cannot_be_read
 
 report_results
