@@ -9093,7 +9093,9 @@ _worktree_import_line() {  # base_dir line err_file [list] [witness_file]
         return 3
     fi
     status=0
-    said=$(git -C "$base" check-ignore -q -- "$path/" 2>&1) || status=$?
+    # The "./" keeps git from reading a name that starts with ":" as
+    # pathspec magic, which check-ignore has no option to turn off.
+    said=$(git -C "$base" check-ignore -q -- "./$path/" 2>&1) || status=$?
     if [ "$status" = 1 ]; then
         printf '%s names the directory %s, which git does not ignore whole, so it is no import root: cs copies the files in it that git ignores one by one.' \
             "$list" "$(_printable_name "$line")"
@@ -9425,7 +9427,9 @@ _import_offer_candidates() {  # base_dir declined err_file start recorded witnes
     fi
     [ -n "$listing" ] || return 0
     status=0
-    ignored=$(printf '%s\n' "$listing" | tr '\n' '\0' | git -C "$base" check-ignore -z --stdin 2> "$3" | tr '\0' '\n') || status=$?
+    # Each name goes in after "./", which check-ignore prints back, so git
+    # reads none that starts with ":" as pathspec magic.
+    ignored=$(printf '%s\n' "$listing" | sed 's|^|./|' | tr '\n' '\0' | git -C "$base" check-ignore -z --stdin 2> "$3" | tr '\0' '\n' | sed 's|^\./||') || status=$?
     if [ "$status" != 0 ] && [ "$status" != 1 ]; then
         printf 'git could not say which directories it ignores in %s, so no feature was created:\n%s\n' "$base" "$(cat -- "$3")"
         return 1
@@ -9746,7 +9750,7 @@ _worktree_clone_roots() {  # base_dir wt_dir roots capability err_file
             return 1
         fi
         status=0
-        said=$(git -C "$wt" check-ignore -q -- "$root/" 2>&1) || status=$?
+        said=$(git -C "$wt" check-ignore -q -- "./$root/" 2>&1) || status=$?
         if [ "$status" != 0 ]; then
             printf "git ignores %s in the base but not in the feature's checkout, whose .gitignore differs, so git add -A in the feature would commit its copy; no feature was created. Ignore it on the feature's branch, or remove the line, then create the feature again.%s\n" \
                 "$(_printable_name "$root/")" "${said:+$'\n'$said}"

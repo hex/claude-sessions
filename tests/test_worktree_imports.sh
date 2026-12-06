@@ -915,31 +915,37 @@ test_import_offer_yes_writes_the_lines_and_clones_the_directories() {
     bin=$(_offer_du_bin) || { echo "  FAIL: could not stage du"; return 1; }
     _offer_base "$name" || return 1
     _offer_sizes "$name"
+    # A name git would read as pathspec magic is a directory like any other.
+    mkdir -p "$base_dir/:colon" && printf ':colon\n' > "$base_dir/:colon/f.bin" && printf ':colon/\n' >> "$base_dir/.git/info/exclude" || return 1
+    printf '122880\t/%s/:colon\n' "$name" >> "$TEST_TMPDIR/du.sizes"
     output=$(printf 'y\n' | PATH="$bin:$PATH" CS_ASSUME_TTY=1 "$CS_BIN" "$name@task1" 2>&1) || status=$?
     assert_eq "0" "$status" "the feature is created: $output" || return 1
     # The verb after "would" is the volume's: test_import_offer_no_is_remembered_and_measures_nothing_again
     # stages one that copies.
-    assert_eq "    cache/ is 100.0 MB and git ignores it: the line /cache/ in .worktreeinclude would
+    assert_eq "    :colon/ is 120.0 MB and git ignores it: the line /:colon/ in .worktreeinclude would
+    cache/ is 100.0 MB and git ignores it: the line /cache/ in .worktreeinclude would
     spikes/night-look/Library/ is 150.0 MB and git ignores it: the line /spikes/night-look/Library/ in .worktreeinclude would
     untr/deep/Library/ is 200.0 MB and git ignores it: the line /untr/deep/Library/ in .worktreeinclude would" \
         "$(grep -F 'and git ignores it' <<< "$output" | sed 's/ would .*/ would/')" "names each directory once, cache/ at exactly 100 MB, and nothing else: $output" || return 1
-    assert_eq "1" "$(grep -cF "    Add these 3 lines to $base_dir/.worktreeinclude?" <<< "$output")" "asks once" || return 1
+    assert_eq "1" "$(grep -cF "    Add these 4 lines to $base_dir/.worktreeinclude?" <<< "$output")" "asks once" || return 1
     assert_eq "cs does not offer to clone pend/big/ into features yet: the feature would start from the base's last commit, which does not hold pend/.gitignore as the base has it, so its checkout may not ignore the directory. cs offers the directory at a new feature once the two match." \
         "$(grep -F 'pend/big' <<< "$output")" "says why a directory an uncommitted .gitignore hides is not offered" || return 1
     assert_eq "2" "$(grep -cE '/(vendor|linkout)$' "$TEST_TMPDIR/du.log")" "a nested repository and a link out are measured, then found no root" || return 1
     assert_eq "# cs added the lines below when you agreed to clone each directory into every new feature
+/:colon/
 /cache/
 /spikes/night-look/Library/
 /untr/deep/Library/" "$(cat "$base_dir/.worktreeinclude" 2>/dev/null)" "the lines are written" || return 1
-    assert_output_contains "$output" "Added 3 lines to $base_dir/.worktreeinclude, so this feature and each new one get those directories. cs does not commit the file; commit it if you want it kept." "says it wrote the file and leaves the commit" || return 1
+    assert_output_contains "$output" "Added 4 lines to $base_dir/.worktreeinclude, so this feature and each new one get those directories. cs does not commit the file; commit it if you want it kept." "says it wrote the file and leaves the commit" || return 1
     assert_eq "pend/.gitignore
 untr/u.txt" "$(sed -n '/Untracked files will not appear in the worktree:/,$p' <<< "$output" | sed -n '2,3p')" "the files the feature starts without are named, the .worktreeinclude cs reads from the base not among them: $output" || return 1
     assert_eq "0" "$(grep -cxF '.worktreeinclude' <<< "$output")" "nor anywhere else on a line of its own" || return 1
-    assert_eq "cache
+    assert_eq ":colon
+cache
 spikes/night-look/Library
 untr/deep/Library" "$(tr '\0' '\n' < "$base_dir/.cs/local/worktree-imports/task1/roots" 2>/dev/null)" "this create copies each as an import root" || return 1
-    assert_eq "cache|spikes/night-look/Library|untr/deep/Library" \
-        "$(cat "$wt/cache/f.bin" "$wt/spikes/night-look/Library/f.bin" "$wt/untr/deep/Library/f.bin" 2>/dev/null | paste -sd '|' -)" "and each arrives" || return 1
+    assert_eq ":colon|cache|spikes/night-look/Library|untr/deep/Library" \
+        "$(cat "$wt/:colon/f.bin" "$wt/cache/f.bin" "$wt/spikes/night-look/Library/f.bin" "$wt/untr/deep/Library/f.bin" 2>/dev/null | paste -sd '|' -)" "and each arrives" || return 1
     assert_not_exists "$wt/other/Library" "a same-named small directory elsewhere is not copied" || return 1
     assert_not_exists "$wt/small" "nor the one a KiB short" || return 1
     assert_not_exists "$base_dir/.cs/local/worktree-imports-declined" "a yes records no decline" || return 1
