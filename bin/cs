@@ -12915,6 +12915,18 @@ _cs_tmux_managed() {
     [ "$(_tmux show-option -t cs -v @cs_managed 2>/dev/null || true)" = "1" ]
 }
 
+# True when two paths name one directory entry: the device and inode of
+# each path itself (lstat, a link not followed) are equal. stat is tried as
+# -c first, then -f, by behaviour.
+_spawn_same_entry() {  # path, path
+    local a b
+    a=$(stat -c '%d-%i' -- "$1" 2>/dev/null) || a=""
+    _cs_checkout_key_ok "$a" || a=$(stat -f '%d-%i' -- "$1" 2>/dev/null) || a=""
+    b=$(stat -c '%d-%i' -- "$2" 2>/dev/null) || b=""
+    _cs_checkout_key_ok "$b" || b=$(stat -f '%d-%i' -- "$2" 2>/dev/null) || b=""
+    _cs_checkout_key_ok "$a" && [ "$a" = "$b" ]
+}
+
 # Pre-window checks that must pass BEFORE the seed is written, so a refused
 # spawn never leaves a pending seed behind. Who writes in <name>'s checkout
 # is cs_checkout_writer's answer: a session running there, seen by its lock
@@ -12929,11 +12941,11 @@ _spawn_precheck() {  # name, [window], [asker]
     [ -z "$writer" ] || IFS=$'\037' read -r kind f1 f2 f3 f4 <<< "$writer"
     case "$rc:$kind" in
         0:session)
-            # The same entry, typed in another letter case on a volume that
-            # ignores case, is the target itself; an entry that is a link to
-            # the running session's folder is named by the session that runs.
-            if [ "$f1" = "$name" ] || { [ "$SESSIONS_ROOT/$f1" -ef "$SESSIONS_ROOT/$name" ] \
-                && [ ! -L "$SESSIONS_ROOT/$f1" ] && [ ! -L "$SESSIONS_ROOT/$name" ]; }; then
+            # The same sessions-root entry, typed in another letter case on a
+            # volume that ignores case, is the target itself, a link or not;
+            # another entry that is a link to the running session's folder is
+            # named by the session that runs.
+            if [ "$f1" = "$name" ] || _spawn_same_entry "$SESSIONS_ROOT/$f1" "$SESSIONS_ROOT/$name"; then
                 error "Session $name is already live"
             fi
             error "Session $f1 is live in $name's checkout"

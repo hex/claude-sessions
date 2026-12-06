@@ -331,6 +331,25 @@ test_spawn_into_a_link_to_a_running_session_names_the_session_that_runs() {
     assert_not_exists "$CS_SESSIONS_ROOT/.spawn/alias.seed" "no seed staged" || return 1
 }
 
+# A session that is a link, typed in another letter case on a volume that
+# ignores case, is the same sessions-root entry: the spawn into it is the
+# running session itself.
+test_spawn_into_a_linked_session_typed_in_another_case_is_the_session_itself() {
+    mkdir -p "$TEST_TMPDIR/apidir"
+    _linked_session "$TEST_TMPDIR/apidir" api
+    if [ ! -e "$CS_SESSIONS_ROOT/API" ]; then
+        SKIP_REASON="the volume tells letter case apart"
+        echo "  SKIP: $SKIP_REASON"
+        return 77
+    fi
+    printf '%s\n' "claude --name api" > "$TEST_TMPDIR/ps-lines"
+    local out rc=0
+    out=$(_spawn_from_terminal API --task t 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the spawn exits 1" || return 1
+    assert_eq "Error: Session API is already live" "$out" "the session itself is live" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/.spawn/API.seed" "no seed staged" || return 1
+}
+
 run_test test_spawn_refuses_a_session_a_lockless_claude_runs_in
 run_test test_spawn_refuses_a_checkout_a_job_holds
 run_test test_spawn_passes_a_stale_claim_and_names_it
@@ -343,5 +362,6 @@ run_test test_spawn_refuses_when_ps_cannot_list_processes
 run_test test_spawn_keys_sessions_linked_from_the_repository_around_the_root_by_its_toplevel
 run_test test_spawn_keys_sessions_linked_from_beside_the_root_by_their_toplevel
 run_test test_spawn_into_a_link_to_a_running_session_names_the_session_that_runs
+run_test test_spawn_into_a_linked_session_typed_in_another_case_is_the_session_itself
 
 report_results
