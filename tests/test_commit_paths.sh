@@ -634,6 +634,32 @@ test_a_whole_checkout_write_set_never_sees_cs() {
     _assert_refused "Error: git does not list .cs/README.md as changed under that exact name, and lists nothing under .cs/; nothing committed" || return 1
 }
 
+# A .cs folder at any depth, in any letter case, is a session's records (a
+# session folder inside the repository): never drift, never committed.
+test_a_cs_folder_at_any_depth_is_never_seen() {
+    _mk_repo
+    mkdir -p "$REPO/art/.cs"
+    echo r > "$REPO/art/.cs/README.md"
+    git -C "$REPO" add art/.cs/README.md
+    git -C "$REPO" commit -qm "a session's records"
+    _snap
+    echo r2 > "$REPO/art/.cs/README.md"
+    mkdir "$REPO/art/sub"
+    mkdir "$REPO/art/sub/.Cs"
+    echo n > "$REPO/art/sub/.Cs/narrative.md"
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    assert_eq "0" "$RC" "the records are not drift: $ERR" || return 1
+    assert_eq "M	art/a.txt" "$(_head_changes)" "the commit holds the named path only" || return 1
+    assert_eq " M art/.cs/README.md
+?? art/sub/.Cs/narrative.md" "$(git -C "$REPO" status --porcelain=v1 -uall)" "the records stay as they were" || return 1
+    _name art/.cs/README.md
+    _before
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    _assert_refused "Error: git does not list art/.cs/README.md as changed under that exact name, and lists nothing under .cs/; nothing committed" || return 1
+}
+
 run_test test_commits_the_named_paths_and_nothing_else
 run_test test_runs_from_a_folder_below_the_toplevel
 run_test test_refuses_a_path_outside_the_write_set
@@ -658,5 +684,7 @@ run_test test_a_head_moved_during_the_commit_is_not_undone
 run_test test_commits_odd_names_and_leaves_a_staged_rename_outside
 run_test test_takes_a_name_that_is_a_glob_literally
 run_test test_a_whole_checkout_write_set_never_sees_cs
+
+run_test test_a_cs_folder_at_any_depth_is_never_seen
 
 report_results

@@ -207,7 +207,7 @@ cs_checkout_key() {  # folder -> rc 0 printed; 1 folder missing or unreadable; 2
 }
 
 # git status of <toplevel> into <file>: --porcelain=v1 -z -uall --no-renames,
-# NUL-ended "XY path" records, every record whose path's first component is
+# NUL-ended "XY path" records, every record with any path component that is
 # .cs in any letter case dropped. Written by redirection, never held in a
 # variable. THE place .cs/ leaves the job machinery.
 cs_checkout_status() {  # toplevel, out file -> rc 0 written; 1 git failed (file removed)
@@ -627,5 +627,7 @@ Writer identity (lead decision, 2026-12-06, after batch A): a candidate session 
 Root inside a repository (lead decision, 2026-12-06, after batch A): a session whose git toplevel lies at or above the sessions root, because the root sits inside some repository, keys by its own folder, not that toplevel, so plain sessions there do not share one checkout. A session that is its own repository, or a feature worktree, keys by its toplevel as before.
 
 Root inside a repository, corrected (lead correction of ruling D, 2026-12-06, after the re-review of batch A): a session keys by its own folder only when its physical folder (`cd -P`) lies inside the sessions root and its git toplevel lies at or above the root. A session that is a link to a folder outside the root keys by its toplevel as before, so two sessions linked to folders of the repository that holds the root, or of one beside it, still share one checkout.
+
+Any .cs component (lead ruling, 2026-12-06, after the review of batch B): `cs_checkout_status` drops every record with any path component that is `.cs` in any letter case, not only the first, as design section 6 says the helper never judges a path under `.cs/` as drift and never commits one. A session folder inside the repository (a sessions root inside it, ruling D) keeps its `.cs/` below the toplevel, where a first-component test did not see it.
 
 Section 7.0 (lead decision, 2026-12-06, after batch A): it now holds the step 0 script as it ran on 2026-12-06 with claude 2.1.337: no `HOME` override, the mode list read across the three lines of `--help`, the cs session's variables unset first, and each run's start time printed. The sign-in note is kept in its prose.
