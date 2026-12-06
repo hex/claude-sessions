@@ -9240,7 +9240,8 @@ CS_IMPORT_NOT_OFFERED_FILE=".cs/local/worktree-imports-not-offered"
 # directory git ignores whole holds is copied with it. So the answer is the
 # base's when <start> holds each .gitignore above <path>, from the base's top
 # down to the directory that holds it, exactly as the base's checkout has it
-# (a regular file both sides, of one content as git stores it, or absent
+# (a regular file both sides, the base's as it lies being what a checkout
+# of <start> would write, line ends and filters applied, or absent
 # both sides), holds a directory or nothing at each name on the way, and
 # holds nothing at <path>. That is sufficient, never necessary: a .gitignore
 # that differs by a line that does not bear on <path> reads as one that
@@ -9285,9 +9286,13 @@ _import_offer_start_matches() {  # base_dir start path err_file
                 printf '%s' "$file"
                 return 3
             fi
-            if ! _run_apart "$4" now said git -C "$base" hash-object -- "$file"; then
-                printf 'git could not read %s to compare it with the one %s holds, so no feature was created:\n%s\n' \
-                    "$(_printable_name "$base/$file")" "$start" "$said"
+            # The file as a checkout of <start> would write it, line ends and
+            # filters applied, against the base's as it lies: hashed, both
+            # read to their ends.
+            if ! now=$(git -C "$base" hash-object --no-filters -- "$file" 2> "$4") \
+                    || ! sha=$(git -C "$base" cat-file --filters "$start:$file" 2> "$4" | git -C "$base" hash-object --no-filters --stdin 2>> "$4"); then
+                printf 'git could not compare %s with the one %s holds, so no feature was created:\n%s\n' \
+                    "$(_printable_name "$base/$file")" "$start" "$(cat -- "$4")"
                 return 1
             fi
             if [ "$now" != "$sha" ]; then

@@ -1299,6 +1299,20 @@ test_import_offer_leaves_out_what_the_feature_would_not_ignore() {
         assert_not_exists "$base_dir/.worktreeinclude" "$case: no .worktreeinclude is written" || return 1
         assert_not_exists "$CS_SESSIONS_ROOT/$name@task1/$big/f" "$case: the feature starts without the base's copy of the directory" || return 1
     done
+    # A .gitignore git calls clean is the one the feature checks out,
+    # whatever line ends git converts: one committed with CRLF line ends,
+    # under a setting that would now store them as LF, keeps its directory
+    # in the offer.
+    name=off-crlf base_dir="$CS_SESSIONS_ROOT/off-crlf"
+    _offer_plain_base "$name" || return 1
+    printf '.cs/\r\n.claude/\r\nBig/\r\n' > "$base_dir/.gitignore" && git -C "$base_dir" commit -q -am crlf \
+        && git -C "$base_dir" config core.autocrlf input && mkdir -p "$base_dir/Big" && printf 'f\n' > "$base_dir/Big/f" || return 1
+    assert_eq "" "$(git -C "$base_dir" status --short)" "crlf: git calls the base clean" || return 1
+    printf '300000\t/%s/Big\n' "$name" >> "$TEST_TMPDIR/du.sizes"
+    status=0
+    output=$(printf 'y\n' | PATH="$bin:$PATH" CS_ASSUME_TTY=1 "$CS_BIN" "$name@task1" 2>&1) || status=$?
+    assert_eq "0|1" "$status|$(grep -cF "Add this line to $base_dir/.worktreeinclude?" <<< "$output")" "crlf: the directory is offered: $output" || return 1
+    assert_eq "f" "$(cat "$CS_SESSIONS_ROOT/$name@task1/Big/f" 2>/dev/null)" "crlf: and arrives" || return 1
 }
 
 # A directory cs measures and cannot offer is recorded in the base's
