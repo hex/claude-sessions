@@ -6333,6 +6333,22 @@ $_CS_WORKTREEINCLUDE_GIT_SAID" >&2
     fi
     # The checkout can carry a committed link or per-actor state from the
     # base's history; refuse before the state writes below go through it.
+    # cs removes the checkout as it refuses, so the advice for a file git
+    # tracks under .cs/local names where the feature starts, not a checkout
+    # that is gone.
+    local tracked
+    if tracked=$(cs_tracked_files_notice "$wt_dir/.cs/local" "$wt_dir"); then
+        case "$tracked" in
+            *" Fix with: git -C "*)
+                tracked=${tracked%% Fix with: git -C *}
+                if [ "$_CS_WORKTREE_BRANCH_MADE" = 0 ]; then
+                    error "$tracked The branch $branch, where the feature starts, holds it, so no feature was created. Stop tracking it on that branch with git rm -r --cached and a commit, then create the feature again."
+                fi
+                error "$tracked The base's last commit, where the feature starts, holds it, so no feature was created. Stop tracking it in the base with git rm -r --cached and a commit, then create the feature again."
+                ;;
+            *) ;;
+        esac
+    fi
     cs_assert_local_untracked "$wt_dir"
     if [ -s "$_CS_IMPORT_ROOTS" ]; then
         [ -z "$import_notice" ] || info "$import_notice" >&2
@@ -9638,6 +9654,32 @@ $said"
 # list the directories, write the file through no link, or record the
 # answer or what it measured, through no link and in no .cs/local that
 # holds a file git tracks. cs never commits or adds the file.
+# What a yes to the offer wrote to the base's .worktreeinclude in this run,
+# less its last newline; empty when no yes wrote the file.
+_CS_IMPORT_OFFER_WROTE=""
+
+# Leaves the base as it was before a yes to the offer, for a create that
+# failed after it: removes the .worktreeinclude the yes wrote, which was not
+# there before (_offer_import_roots asks only of a base without one), and
+# says so on stderr in one line. A file that is no longer what the yes wrote,
+# or is a link now, is left, and cs says that instead. The records the
+# answer settled stay as they are: no line of them keeps the next create
+# from asking.
+_import_offer_take_back() {  # base_dir
+    local file="$1/.worktreeinclude" now said
+    [ -n "$_CS_IMPORT_OFFER_WROTE" ] || return 0
+    if [ -L "$file" ] || [ ! -f "$file" ] || ! now=$(cat -- "$file" 2> /dev/null) || [ "$now" != "$_CS_IMPORT_OFFER_WROTE" ]; then
+        warn "$file is not as cs wrote it at your yes, so cs leaves it as it is, though no feature was created." >&2
+        return 0
+    fi
+    if ! said=$(rm -f -- "$file" 2>&1); then
+        warn "cs could not remove $file, which it wrote at your yes, though no feature was created; remove it, or the next new feature gets the directories it names:
+$said" >&2
+        return 0
+    fi
+    info "cs removed $file, which it wrote at your yes, as no feature was created. cs asks again at the next new feature." >&2
+}
+
 _offer_import_roots() {  # base_dir unattended task
     local base="$1" record="$1/$CS_IMPORT_DECLINED_FILE" declined="" err candidates entry answer said i start=HEAD
     local not_offered_file="$1/$CS_IMPORT_NOT_OFFERED_FILE" not_offered="" kept="" settled="" witness_file person="" nl=$'\n' tab=$'\t'
@@ -9752,9 +9794,12 @@ $witness_file"
         _import_not_offered_write "$base" "$kept" "$settled"
         # set -C: the write fails rather than replace a file or follow a
         # link that appeared since the check.
-        said=$( { set -C; printf '%s\n' "# cs added the lines below when you agreed to clone each directory into every new feature" "${lines[@]}" > "$base/.worktreeinclude"; } 2>&1 ) \
-            || error "cs could not write $base/.worktreeinclude, so no feature was created:
+        _CS_IMPORT_OFFER_WROTE=$(printf '%s\n' "# cs added the lines below when you agreed to clone each directory into every new feature" "${lines[@]}")
+        said=$( { set -C; printf '%s\n' "$_CS_IMPORT_OFFER_WROTE" > "$base/.worktreeinclude"; } 2>&1 ) || {
+            _CS_IMPORT_OFFER_WROTE=""
+            error "cs could not write $base/.worktreeinclude, so no feature was created:
 $said"
+        }
         if [ "${#lines[@]}" = 1 ]; then
             info "Added 1 line to $base/.worktreeinclude, so this feature and each new one get that directory. cs does not commit the file; commit it if you want it kept."
         else
@@ -25206,7 +25251,10 @@ main() {
             confirm_clean_worktree_base "$base_dir" "$wt_base"
             _require_worktree_base "$base_dir" "$wt_base"
             _offer_import_roots "$base_dir" "$launch_unattended" "$wt_task"
-            session_dir=$(create_worktree_session "$base_dir" "$wt_base" "$wt_task") || exit 1
+            session_dir=$(create_worktree_session "$base_dir" "$wt_base" "$wt_task") || {
+                _import_offer_take_back "$base_dir"
+                exit 1
+            }
         else
             # No migrate_session on this path, so its refusal of committed or
             # linked per-actor state runs here, before any .cs/local read.

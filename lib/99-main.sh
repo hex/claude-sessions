@@ -676,7 +676,10 @@ main() {
             confirm_clean_worktree_base "$base_dir" "$wt_base"
             _require_worktree_base "$base_dir" "$wt_base"
             _offer_import_roots "$base_dir" "$launch_unattended" "$wt_task"
-            session_dir=$(create_worktree_session "$base_dir" "$wt_base" "$wt_task") || exit 1
+            session_dir=$(create_worktree_session "$base_dir" "$wt_base" "$wt_task") || {
+                _import_offer_take_back "$base_dir"
+                exit 1
+            }
         else
             # No migrate_session on this path, so its refusal of committed or
             # linked per-actor state runs here, before any .cs/local read.

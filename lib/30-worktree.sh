@@ -1210,6 +1210,22 @@ $_CS_WORKTREEINCLUDE_GIT_SAID" >&2
     fi
     # The checkout can carry a committed link or per-actor state from the
     # base's history; refuse before the state writes below go through it.
+    # cs removes the checkout as it refuses, so the advice for a file git
+    # tracks under .cs/local names where the feature starts, not a checkout
+    # that is gone.
+    local tracked
+    if tracked=$(cs_tracked_files_notice "$wt_dir/.cs/local" "$wt_dir"); then
+        case "$tracked" in
+            *" Fix with: git -C "*)
+                tracked=${tracked%% Fix with: git -C *}
+                if [ "$_CS_WORKTREE_BRANCH_MADE" = 0 ]; then
+                    error "$tracked The branch $branch, where the feature starts, holds it, so no feature was created. Stop tracking it on that branch with git rm -r --cached and a commit, then create the feature again."
+                fi
+                error "$tracked The base's last commit, where the feature starts, holds it, so no feature was created. Stop tracking it in the base with git rm -r --cached and a commit, then create the feature again."
+                ;;
+            *) ;;
+        esac
+    fi
     cs_assert_local_untracked "$wt_dir"
     if [ -s "$_CS_IMPORT_ROOTS" ]; then
         [ -z "$import_notice" ] || info "$import_notice" >&2

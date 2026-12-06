@@ -1376,6 +1376,64 @@ test_import_offer_leaves_out_what_the_feature_would_not_ignore() {
     done
 }
 
+# A create that fails after a yes wrote .worktreeinclude leaves the base
+# without the file, as it was before the yes, and says so in one line: the
+# reused branch or the base's last commit tracks a file under .cs/local, the
+# base commits .cs/local or .cs as a link, or, on a volume that folds case,
+# the reused branch tracks the directory under another case. The next
+# create at a terminal asks again.
+test_import_offer_yes_is_taken_back_when_the_create_fails() {
+    local case name bin output status base_dir answers refusal round
+    bin=$(_offer_du_bin) || { echo "  FAIL: could not stage du"; return 1; }
+    for case in branch-local head-local local-link cs-link case-branch; do
+        name="back-$case" base_dir="$CS_SESSIONS_ROOT/back-$case" answers='y\n'
+        _offer_plain_base "$name" Big/ || return 1
+        case "$case" in
+            branch-local)
+                git -C "$base_dir" checkout -q -b cs/task1 && printf 'x\n' > "$base_dir/.cs/local/x" \
+                    && git -C "$base_dir" add -f .cs/local/x && git -C "$base_dir" commit -q -m held \
+                    && git -C "$base_dir" checkout -q - || return 1
+                refusal="Error: .cs/local/x is tracked in git (per-actor state must stay local). The branch cs/task1, where the feature starts, holds it, so no feature was created. Stop tracking it on that branch with git rm -r --cached and a commit, then create the feature again." ;;
+            head-local)
+                printf 'x\n' > "$base_dir/.cs/local/x" && git -C "$base_dir" add -f .cs/local/x && git -C "$base_dir" commit -q -m held \
+                    && git -C "$base_dir" rm -q --cached .cs/local/x || return 1
+                answers='y\ny\n'
+                refusal="Error: .cs/local/x is tracked in git (per-actor state must stay local). The base's last commit, where the feature starts, holds it, so no feature was created. Stop tracking it in the base with git rm -r --cached and a commit, then create the feature again." ;;
+            local-link)
+                rmdir "$base_dir/.cs/local" && mkdir "$base_dir/payload" && ln -s ../payload "$base_dir/.cs/local" \
+                    && printf 'payload/\n' >> "$base_dir/.gitignore" && git -C "$base_dir" add -f .cs/local .gitignore \
+                    && git -C "$base_dir" commit -q -m link || return 1
+                refusal="Error: .cs/local is a symlink to ../payload (cs state must be a real directory inside the session). Delete .cs/local/pre-open unless you wrote it, replace the link with the directory, then reopen." ;;
+            cs-link)
+                mv "$base_dir/.cs" "$base_dir/meta" && ln -s meta "$base_dir/.cs" \
+                    && printf 'meta/\n' >> "$base_dir/.gitignore" && git -C "$base_dir" add -f .cs .gitignore \
+                    && git -C "$base_dir" commit -q -m link || return 1
+                refusal="Error: .cs is a symlink to meta (cs state must be a real directory inside the session). Delete .cs/local/pre-open unless you wrote it, replace the link with the directory, then reopen." ;;
+            case-branch)
+                # Only a volume that folds case puts the branch's big/ where
+                # the list's Big/ goes.
+                [ -e "$base_dir/README.MD" ] || continue
+                git -C "$base_dir" checkout -q -b cs/task1 && mkdir "$base_dir/big" && printf 't\n' > "$base_dir/big/t" \
+                    && git -C "$base_dir" add -f big/t && git -C "$base_dir" commit -q -m held \
+                    && git -C "$base_dir" checkout -q - || return 1
+                refusal="Error: The feature's checkout already has Big/, which .worktreeinclude names, so no feature was created. The branch tracks something there: remove it from the branch, or remove the line, then create the feature again." ;;
+        esac
+        mkdir -p "$base_dir/Big" && printf 'f\n' > "$base_dir/Big/f" || return 1
+        printf '300000\t/%s/Big\n' "$name" >> "$TEST_TMPDIR/du.sizes"
+        for round in first next; do
+            status=0
+            output=$(printf "$answers" | PATH="$bin:$PATH" CS_ASSUME_TTY=1 "$CS_BIN" "$name@task1" 2>&1) || status=$?
+            assert_eq "1|1" "$status|$(grep -cF "Add this line to $base_dir/.worktreeinclude?" <<< "$output")" "$case, $round create: cs asks, and the create fails: $output" || return 1
+            assert_eq "$refusal" "$(grep -o 'Error: .*' <<< "$output")" "$case, $round create: the refusal names no checkout cs removed" || return 1
+            assert_eq "cs removed $base_dir/.worktreeinclude, which it wrote at your yes, as no feature was created. cs asks again at the next new feature." \
+                "$(grep -o 'cs removed .*' <<< "$output")" "$case, $round create: cs says the file is gone again: $output" || return 1
+            [ ! -e "$base_dir/.worktreeinclude" ] && [ ! -L "$base_dir/.worktreeinclude" ] \
+                || { echo "  FAIL: $case, $round create: .worktreeinclude is still there"; return 1; }
+            assert_not_exists "$CS_SESSIONS_ROOT/$name@task1" "$case, $round create: no feature is left" || return 1
+        done
+    done
+}
+
 # A directory cs measures and cannot offer is recorded in the base's
 # .cs/local with what keeps it from the offer, and is not measured again
 # while that holds: a nested repository's .git, a link that leads out of the
@@ -1457,6 +1515,7 @@ run_test test_import_offer_no_is_remembered_and_measures_nothing_again
 run_test test_import_offer_without_a_person_names_each_directory_once
 run_test test_import_offer_writes_through_no_link
 run_test test_import_offer_asks_nothing_of_a_base_cs_refuses
+run_test test_import_offer_yes_is_taken_back_when_the_create_fails
 run_test test_import_offer_leaves_out_what_the_feature_would_not_ignore
 run_test test_import_offer_measures_once_what_it_cannot_offer
 

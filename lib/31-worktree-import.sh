@@ -956,6 +956,32 @@ $said"
 # list the directories, write the file through no link, or record the
 # answer or what it measured, through no link and in no .cs/local that
 # holds a file git tracks. cs never commits or adds the file.
+# What a yes to the offer wrote to the base's .worktreeinclude in this run,
+# less its last newline; empty when no yes wrote the file.
+_CS_IMPORT_OFFER_WROTE=""
+
+# Leaves the base as it was before a yes to the offer, for a create that
+# failed after it: removes the .worktreeinclude the yes wrote, which was not
+# there before (_offer_import_roots asks only of a base without one), and
+# says so on stderr in one line. A file that is no longer what the yes wrote,
+# or is a link now, is left, and cs says that instead. The records the
+# answer settled stay as they are: no line of them keeps the next create
+# from asking.
+_import_offer_take_back() {  # base_dir
+    local file="$1/.worktreeinclude" now said
+    [ -n "$_CS_IMPORT_OFFER_WROTE" ] || return 0
+    if [ -L "$file" ] || [ ! -f "$file" ] || ! now=$(cat -- "$file" 2> /dev/null) || [ "$now" != "$_CS_IMPORT_OFFER_WROTE" ]; then
+        warn "$file is not as cs wrote it at your yes, so cs leaves it as it is, though no feature was created." >&2
+        return 0
+    fi
+    if ! said=$(rm -f -- "$file" 2>&1); then
+        warn "cs could not remove $file, which it wrote at your yes, though no feature was created; remove it, or the next new feature gets the directories it names:
+$said" >&2
+        return 0
+    fi
+    info "cs removed $file, which it wrote at your yes, as no feature was created. cs asks again at the next new feature." >&2
+}
+
 _offer_import_roots() {  # base_dir unattended task
     local base="$1" record="$1/$CS_IMPORT_DECLINED_FILE" declined="" err candidates entry answer said i start=HEAD
     local not_offered_file="$1/$CS_IMPORT_NOT_OFFERED_FILE" not_offered="" kept="" settled="" witness_file person="" nl=$'\n' tab=$'\t'
@@ -1070,9 +1096,12 @@ $witness_file"
         _import_not_offered_write "$base" "$kept" "$settled"
         # set -C: the write fails rather than replace a file or follow a
         # link that appeared since the check.
-        said=$( { set -C; printf '%s\n' "# cs added the lines below when you agreed to clone each directory into every new feature" "${lines[@]}" > "$base/.worktreeinclude"; } 2>&1 ) \
-            || error "cs could not write $base/.worktreeinclude, so no feature was created:
+        _CS_IMPORT_OFFER_WROTE=$(printf '%s\n' "# cs added the lines below when you agreed to clone each directory into every new feature" "${lines[@]}")
+        said=$( { set -C; printf '%s\n' "$_CS_IMPORT_OFFER_WROTE" > "$base/.worktreeinclude"; } 2>&1 ) || {
+            _CS_IMPORT_OFFER_WROTE=""
+            error "cs could not write $base/.worktreeinclude, so no feature was created:
 $said"
+        }
         if [ "${#lines[@]}" = 1 ]; then
             info "Added 1 line to $base/.worktreeinclude, so this feature and each new one get that directory. cs does not commit the file; commit it if you want it kept."
         else
