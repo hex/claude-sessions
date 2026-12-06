@@ -1127,21 +1127,31 @@ _offer_some_base() {  # name not-offered|declined
 test_import_offer_writes_through_no_link() {
     local name bin output status base_dir answer file
     bin=$(_offer_du_bin) || { echo "  FAIL: could not stage du"; return 1; }
-    # The record of what cs measured and does not offer is written before
-    # the question, the decline after a no: a base with a directory cs
-    # cannot offer meets the first, one with none the second.
+    # A base that tracks a file in .cs/local is refused before cs measures,
+    # asks or writes anything, whatever the answer and with or without a
+    # terminal, whether its first write would be the record of what cs does
+    # not offer or the decline.
     for file in not-offered declined; do
         name="off-tracked-$file" base_dir="$CS_SESSIONS_ROOT/off-tracked-$file"
         _offer_some_base "$name" "$file" || return 1
         printf 'p\n' > "$base_dir/.cs/local/pinned" && git -C "$base_dir" add -f .cs/local/pinned && git -C "$base_dir" commit -q -m pin || return 1
-        status=0
-        output=$(printf 'n\n' | PATH="$bin:$PATH" CS_ASSUME_TTY=1 "$CS_BIN" "$name@task1" 2>&1) || status=$?
-        assert_eq "1" "$status" "tracked, $file: the feature is refused: $output" || return 1
-        assert_eq "1" "$(grep -o 'Error: .*' <<< "$output" | grep -cF '.cs/local/pinned')" "tracked, $file: naming the tracked file: $output" || return 1
-        assert_eq "$([ "$file" = declined ] && echo 1 || echo 0)" "$(grep -cF "$base_dir/.worktreeinclude?" <<< "$output")" "tracked, $file: after the question only for the decline" || return 1
-        assert_eq "pinned" "$(ls -A "$base_dir/.cs/local")" "tracked, $file: nothing is recorded" || return 1
-        assert_not_exists "$CS_SESSIONS_ROOT/$name@task1" "tracked, $file: no worktree is made" || return 1
-        assert_eq "" "$(git -C "$base_dir" branch --list cs/task1)" "tracked, $file: and no branch" || return 1
+        : > "$TEST_TMPDIR/du.log"
+        for answer in y n none; do
+            status=0
+            if [ "$answer" = none ]; then
+                output=$(PATH="$bin:$PATH" "$CS_BIN" "$name@task1" < /dev/null 2>&1) || status=$?
+            else
+                output=$(printf '%s\n' "$answer" | PATH="$bin:$PATH" CS_ASSUME_TTY=1 "$CS_BIN" "$name@task1" 2>&1) || status=$?
+            fi
+            assert_eq "1" "$status" "tracked, $file, $answer: the feature is refused: $output" || return 1
+            assert_eq "1" "$(grep -o 'Error: .*' <<< "$output" | grep -cF '.cs/local/pinned')" "tracked, $file, $answer: naming the tracked file: $output" || return 1
+            assert_eq "0" "$(grep -cF 'git ignores it' <<< "$output")" "tracked, $file, $answer: before anything is asked or named: $output" || return 1
+            assert_eq "" "$(cat "$TEST_TMPDIR/du.log")" "tracked, $file, $answer: or measured" || return 1
+            assert_not_exists "$base_dir/.worktreeinclude" "tracked, $file, $answer: no .worktreeinclude is written" || return 1
+            assert_eq "pinned" "$(ls -A "$base_dir/.cs/local")" "tracked, $file, $answer: nothing is recorded" || return 1
+            assert_not_exists "$CS_SESSIONS_ROOT/$name@task1" "tracked, $file, $answer: no worktree is made" || return 1
+            assert_eq "" "$(git -C "$base_dir" branch --list cs/task1)" "tracked, $file, $answer: and no branch" || return 1
+        done
     done
     name=off-link-not-offered base_dir="$CS_SESSIONS_ROOT/off-link-not-offered"
     _offer_some_base "$name" not-offered || return 1

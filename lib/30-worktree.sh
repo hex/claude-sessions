@@ -1057,8 +1057,9 @@ _worktree_carry_included() {  # base_dir wt_dir list
 
 # Refuses a base no feature can be created from, whatever a person would
 # answer: one with no git repository, one that is itself a worktree, one
-# with no commit, one with no branch checked out, and one whose recorded
-# cs_mode git's own state contradicts or cs does not know. Sets
+# with no commit, one with no branch checked out, one that tracks a file in
+# its .cs/local, and one whose recorded cs_mode git's own state contradicts
+# or cs does not know. Sets
 # _CS_WORKTREE_BASE_MODE to who carries .cs from a feature back to the base,
 # tracked or ignored. Runs as a bare statement, in the main shell before
 # anything is asked or written (_offer_import_roots) and in
@@ -1084,6 +1085,11 @@ _require_worktree_base() {  # base_dir base_name
     # record one, since they commit nothing), and only a base with no record
     # is inferred ignored.
     local state_file="$base_dir/.cs/local/state" recorded
+    # .cs/local is the machine's own. A feature's checkout would carry a
+    # file git tracks there, which the create refuses once the worktree
+    # exists (cs_assert_local_untracked), and cs writes its own records
+    # there before that.
+    ! recorded=$(cs_tracked_files_notice "$base_dir/.cs/local" "$base_dir") || error "$recorded"
     if [ -n "$(git -C "$base_dir" ls-files -- .cs 2>/dev/null)" ]; then
         _CS_WORKTREE_BASE_MODE="tracked"
     else
