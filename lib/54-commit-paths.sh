@@ -12,10 +12,13 @@
 #   1  nothing committed; HEAD, the index and every file read as before.
 #   2  nothing committed, and the index could not be restored; stderr names
 #      the copy of the index, which is kept.
-#   3  committed, then undone: a hook put unnamed paths in it.
+#   3  committed, then undone: a hook put unnamed paths in it, or a hook
+#      moved HEAD or switched its branch during the call, and HEAD, its
+#      branch and the index read as at the start again.
 #   4  committed, and it stands (stdout: the sha): a hook changed an unnamed
 #      path's index entry or file, or a named file now differs from the commit.
-#   5  committed with unnamed paths in it, and the undo failed.
+#   5  committed with unnamed paths in it, or HEAD moved or its branch
+#      changed, and the undo failed; stderr names what is left.
 # Runs in a subshell of its own, so its EXIT trap and its git variables stay
 # its own; cs exits with the subshell's status.
 run_commit_paths() {
@@ -154,6 +157,11 @@ _commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, its bran
         _commit_paths_rewind "$tmp" "$prev" "$startref" "$index" "$copy"
     fi
     sha=$(git rev-parse --verify -q HEAD) || _commit_paths_unproven "git committed, but cannot read HEAD after the commit" ""
+    rec=$(git symbolic-ref -q HEAD) || rec=""
+    if [ "$rec" != "$startref" ]; then
+        printf '%s\n' "committed $sha on ${rec:-a detached HEAD}, not on ${startref:-a detached HEAD}: a hook switched the branch during the call" >&2
+        _commit_paths_rewind "$tmp" "$prev" "$startref" "$index" "$copy"
+    fi
     parent=$(git rev-parse --verify -q "$sha^") || parent=""
     if [ "$parent" != "$prev" ]; then
         printf '%s\n' "HEAD moved during the commit: $sha is not a child of $prev, so cs cannot tell its commit apart; it checked and undid nothing" >&2

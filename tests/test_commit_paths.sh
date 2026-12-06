@@ -786,6 +786,30 @@ exit 0'
     assert_eq "sneaky" "$(git -C "$REPO" log -1 --format=%s)" "the hook's commit stands" || return 1
 }
 
+# A pre-commit hook switches to a new branch at the same commit, and the
+# commit lands there. The helper does not take that as its commit: it moves
+# the other branch back, makes HEAD name the start's branch and puts the
+# index back, and exits 3.
+test_a_branch_switched_during_the_call_is_put_back() {
+    _mk_repo
+    local start branch
+    start=$(git -C "$REPO" rev-parse HEAD)
+    branch=$(git -C "$REPO" symbolic-ref HEAD)
+    _hook pre-commit 'git checkout -q -b other'
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    _before
+    _commit_paths -m one --since "$start" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    assert_eq "3" "$RC" "the switched branch is put back: $ERR" || return 1
+    assert_eq "" "$OUT" "no sha on stdout" || return 1
+    _assert_refused_state || return 1
+    assert_eq "committed $(git -C "$REPO" rev-parse 'refs/heads/other@{1}') on refs/heads/other, not on $branch: a hook switched the branch during the call
+cs put HEAD back to $branch at $start and the index as it was: the call commits nothing" \
+        "$ERR" "the helper names the branch the commit landed on" || return 1
+    assert_eq "$start" "$(git -C "$REPO" rev-parse refs/heads/other)" "the other branch is back at the start" || return 1
+}
+
 run_test test_commits_the_named_paths_and_nothing_else
 run_test test_runs_from_a_folder_below_the_toplevel
 run_test test_refuses_a_path_outside_the_write_set
@@ -820,5 +844,7 @@ run_test test_a_hooks_background_child_does_not_hold_the_lock
 run_test test_refuses_a_snapshot_that_is_not_nul_ended_status_records
 
 run_test test_a_failed_commit_that_moved_head_is_put_back
+
+run_test test_a_branch_switched_during_the_call_is_put_back
 
 report_results
