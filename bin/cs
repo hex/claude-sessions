@@ -15679,9 +15679,10 @@ _cs_claim_field_ok() {  # value
 # record, or the broken record with rc 2. A folder that does not exist yet (a
 # new session) has no writer; one whose checkout or ps cannot be read is rc 2.
 cs_checkout_writer() {  # folder, [except session] -> rc 0 writer; 1 none; 3 none, stale claim printed; 2 cannot tell
-    local folder="$1" except="${2:-}" rec top ps_out entry name phys claim claim_rc=0 stale=""
+    local folder="$1" except="${2:-}" rec key top ps_out entry name phys claim claim_rc=0 stale=""
     [ -e "$folder" ] || [ -L "$folder" ] || return 1
     rec=$(cs_checkout_key "$folder") || return 2
+    key="${rec%%$'\037'*}"
     top="${rec#*$'\037'}"
     claim=$(cs_checkout_claim "$folder") || claim_rc=$?
     case "$claim_rc" in
@@ -15701,7 +15702,8 @@ cs_checkout_writer() {  # folder, [except session] -> rc 0 writer; 1 none; 3 non
             "$top"/*) ;;
             *) continue ;;
         esac
-        [ "$(cs_checkout_key "$phys")" = "$rec" ] || continue
+        rec=$(cs_checkout_key "$phys") || continue
+        [ "${rec%%$'\037'*}" = "$key" ] || continue
         cs_session_running "$name" "$ps_out" || continue
         printf 'session\037%s\n' "$name"
         return 0
