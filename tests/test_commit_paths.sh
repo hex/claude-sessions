@@ -1277,6 +1277,27 @@ cs could not put back where the work started, $branch at $start; left:
   the commit cs made is $own" "$ERR" "the helper names the branch and its worktree" || return 1
 }
 
+# A post-commit hook runs git reset --hard HEAD^: the call is undone, and the
+# caller's edit to the named file is gone from disk. The helper still exits 3
+# and names that file.
+test_an_undone_call_names_the_named_files_a_hook_reset() {
+    _mk_repo
+    local start branch
+    start=$(git -C "$REPO" rev-parse HEAD)
+    branch=$(git -C "$REPO" symbolic-ref HEAD)
+    _hook post-commit 'git rev-parse HEAD > .git/made
+git reset -q --hard HEAD^'
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    _commit_paths -m one --since "$start" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    assert_eq "3" "$RC" "the call is undone: $ERR" || return 1
+    assert_eq "git committed $(cat "$REPO/.git/made"), but a hook moved HEAD or a branch during the call:
+cs put HEAD back to $branch at $start and the index as it was: the call commits nothing
+these named files no longer hold on disk what they held at the call:
+  art/a.txt" "$ERR" "the helper names the file the hook reset" || return 1
+}
+
 run_test test_commits_the_named_paths_and_nothing_else
 run_test test_runs_from_a_folder_below_the_toplevel
 run_test test_refuses_a_path_outside_the_write_set
@@ -1348,4 +1369,5 @@ run_test test_a_branch_a_peer_moves_during_the_call_is_left_alone
 
 run_test test_a_branch_that_was_there_before_an_undone_call_stays
 run_test test_a_branch_a_hook_checks_out_in_a_new_worktree_stays
+run_test test_an_undone_call_names_the_named_files_a_hook_reset
 report_results

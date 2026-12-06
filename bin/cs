@@ -15813,7 +15813,9 @@ cs_checkout_writer() {  # folder, [except session] -> rc 0 writer; 1 none; 3 non
 #      the copy of the index, which is kept.
 #   3  committed, then undone: a hook put unnamed paths in it, or a hook
 #      moved HEAD or a branch during the call (a failed git commit included),
-#      and HEAD, its branch and the index read as at the start again.
+#      and HEAD, its branch and the index read as at the start again. After
+#      an undo (exit 3 or 5), stderr names each file a hook changed on disk,
+#      named or not, which stays as the hook left it.
 #   4  committed, and it stands (stdout: the sha): a hook changed an unnamed
 #      path's index entry or file; a named file now differs from the commit
 #      (a hook rewrote what was staged, as a formatter does: proof 3); or the
@@ -16094,6 +16096,7 @@ _commit_paths_undo() {  # tmp folder, prev, sha, index file, copy
     if ! git update-ref -m "cs -commit-paths: undo $sha" HEAD "$prev" "$sha" >&2; then
         printf '%s\n' "the commit $sha stands and holds paths that were not named, and cs could not undo it:" >&2
         _commit_paths_print "$tmp/extra"
+        _commit_paths_print_named_lost "$tmp"
         exit 5
     fi
     _commit_paths_restore_index "$index" "$copy" \
@@ -16101,6 +16104,7 @@ _commit_paths_undo() {  # tmp folder, prev, sha, index file, copy
     printf '%s\n' "undid the commit $sha: a hook put paths in it that were not named:" >&2
     _commit_paths_print "$tmp/extra"
     _commit_paths_print_others "$tmp"
+    _commit_paths_print_named_lost "$tmp"
     exit 3
 }
 
@@ -16198,6 +16202,7 @@ _commit_paths_rewind() {  # tmp folder, prev, start's branch or "", index file, 
     if [ -n "$head_ok" ] && [ -n "$index_ok" ] && [ ! -s "$left" ]; then
         printf '%s\n' "cs put HEAD back to $(_commit_paths_head_text "$startref" "$prev") and the index as it was: the call commits nothing" >&2
         _commit_paths_print_others "$tmp"
+        _commit_paths_print_named_lost "$tmp"
         exit 3
     fi
     printf '%s\n' "cs could not put back where the work started, $(_commit_paths_head_text "$startref" "$prev"); left:" >&2
@@ -16211,6 +16216,7 @@ _commit_paths_rewind() {  # tmp folder, prev, start's branch or "", index file, 
     if [ -n "$own" ]; then
         printf '  %s\n' "the commit cs made is $own" >&2
     fi
+    _commit_paths_print_named_lost "$tmp"
     exit 5
 }
 
@@ -16233,6 +16239,24 @@ _commit_paths_checked_out_elsewhere() {  # worktrees file, ref, top
         esac
     done < "$1"
     return 1
+}
+
+# After an undo: the named paths whose file on disk no longer holds what git
+# staged from it into the scratch index at the call (<tmp>/expected), as a
+# hook's git reset --hard leaves them, on stderr.
+_commit_paths_print_named_lost() {  # tmp folder
+    local tmp="$1"
+    if cp -- "$tmp/expected.index" "$tmp/now.index" \
+        && GIT_INDEX_FILE="$tmp/now.index" git --literal-pathspecs update-index --add --remove -z --stdin < "$tmp/named" >&2 \
+        && _commit_paths_entries "$tmp/now.index" "$tmp/named" > "$tmp/now" \
+        && _commit_paths_records_differ "$tmp/expected" "$tmp/now" > "$tmp/named_lost"; then
+        if [ -s "$tmp/named_lost" ]; then
+            printf '%s\n' "these named files no longer hold on disk what they held at the call:" >&2
+            _commit_paths_print "$tmp/named_lost"
+        fi
+    else
+        printf '%s\n' "cs cannot read the named files now, so it cannot say whether they still hold what they held at the call" >&2
+    fi
 }
 
 # The branches, one "<refname> <sha>" line each, sorted by name, into <file>.
