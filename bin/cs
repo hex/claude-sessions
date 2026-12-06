@@ -15816,7 +15816,7 @@ cs_checkout_writer() {  # folder, [except session] -> rc 0 writer; 1 none; 3 non
 #      branch and the index read as at the start again.
 #   4  committed, and it stands (stdout: the sha): a hook changed an unnamed
 #      path's index entry or file, a named file now differs from the commit,
-#      or the commit does not hold a named path.
+#      or the commit does not hold a named path as it read on disk at the call.
 #   5  committed with unnamed paths in it, or HEAD moved or its branch
 #      changed, and the undo failed; stderr names what is left.
 # Runs in a subshell of its own, so its EXIT trap and its git variables stay
@@ -15973,6 +15973,14 @@ _commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, its bran
         || error "cs cannot compare the named paths with the untracked ones; nothing committed"
     _commit_paths_others "$tmp/before" "$tmp/o.before" > "$tmp/others.before" \
         || error "cannot read the files git lists as changed; nothing committed"
+    # What the commit must hold for each named path: what git stages from
+    # disk now (its filters, file mode and links as git reads them; nothing
+    # for a path absent from disk), read from a scratch index the named paths
+    # are staged into before any hook runs.
+    cp -- "$index" "$tmp/expected.index" \
+        && GIT_INDEX_FILE="$tmp/expected.index" git --literal-pathspecs update-index --add --remove -z --stdin < "$tmp/named" >&2 \
+        && _commit_paths_entries "$tmp/expected.index" "$tmp/named" > "$tmp/expected" \
+        || error "git cannot read the named paths into a scratch index; nothing committed"
     if [ -s "$tmp/untracked" ] \
         && ! git --literal-pathspecs add -N --pathspec-from-file="$tmp/untracked" --pathspec-file-nul >&2; then
         _commit_paths_fail "$tmp" "$index" "$copy" "git add -N failed"
@@ -16005,12 +16013,19 @@ _commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, its bran
     if [ -s "$tmp/extra" ]; then
         _commit_paths_undo "$tmp" "$prev" "$sha" "$index" "$copy"
     fi
-    # Every named path is in the commit: one it does not hold was not
-    # committed, whatever the caller asked.
-    _commit_paths_minus "$tmp/named" "$tmp/in_commit" > "$tmp/missing" \
+    # Every named path reads in the commit as it read on disk at the call:
+    # the same entry, or none for a path that was absent from disk. A named
+    # path the commit changes from its parent but holds otherwise is a
+    # hook's rewrite (a formatter's), which proof 3 compares with the file;
+    # one the commit leaves as its parent has was not committed.
+    GIT_INDEX_FILE="$tmp/committed.index" git read-tree "$sha" \
+        && _commit_paths_entries "$tmp/committed.index" "$tmp/named" > "$tmp/committed" \
+        && _commit_paths_records_differ "$tmp/expected" "$tmp/committed" > "$tmp/not_as_on_disk" \
+        && _commit_paths_minus "$tmp/named" "$tmp/in_commit" > "$tmp/unchanged" \
+        && _commit_paths_both "$tmp/not_as_on_disk" "$tmp/unchanged" > "$tmp/missing" \
         || _commit_paths_unproven "committed $sha, but cs cannot compare the named paths with what it holds" "$sha"
     if [ -s "$tmp/missing" ]; then
-        printf '%s\n' "committed $sha, but it does not hold these named paths, so what they held was not committed:" >&2
+        printf '%s\n' "committed $sha, but for these named paths it does not hold what was on disk at the call:" >&2
         _commit_paths_print "$tmp/missing"
         rc=4
     fi
@@ -16333,14 +16348,30 @@ _commit_paths_others() {  # status file, scratch prefix
 # each once, in byte order: in the sorted union of the two, a record that did
 # not change reads twice and one that changed once. Fails when sort fails.
 _commit_paths_others_changed() {  # tmp folder
-    local tmp="$1" rec tab=$'\t'
-    LC_ALL=C sort -z -- "$tmp/others.before" "$tmp/others.after" > "$tmp/others.sorted" || return 1
-    _commit_paths_once < "$tmp/others.sorted" > "$tmp/others.once"
-    : > "$tmp/others.paths"
+    _commit_paths_records_differ "$1/others.before" "$1/others.after" > "$1/others.paths" \
+        && _commit_paths_minus "$1/others.paths" "$1/named"
+}
+
+# The paths whose NUL-ended "<fact>\t<path>" records are in one of two lists
+# and not the other, NUL-ended, each once, in byte order: in the sorted union
+# of the two, a record found in both reads twice and one that changed once.
+# Fails when sort fails.
+_commit_paths_records_differ() {  # records, records
+    local o rec tab=$'\t'
+    o=$(mktemp "$_commit_paths_scratch/set.XXXXXX") || return 1
+    LC_ALL=C sort -z -- "$1" "$2" > "$o.s" || return 1
+    _commit_paths_once < "$o.s" > "$o.once"
+    : > "$o.paths"
     while IFS= read -r -d '' rec; do
-        printf '%s\0' "${rec#*$tab}" >> "$tmp/others.paths"
-    done < "$tmp/others.once"
-    _commit_paths_minus "$tmp/others.paths" "$tmp/named"
+        printf '%s\0' "${rec#*$tab}" >> "$o.paths"
+    done < "$o.once"
+    LC_ALL=C sort -z -u -- "$o.paths"
+}
+
+# The entries of <index file> for the NUL-ended paths of <named file>, as git
+# ls-files -s -z prints them ("<mode> <blob> <stage>\t<path>").
+_commit_paths_entries() {  # index file, named file
+    GIT_INDEX_FILE="$1" xargs -0 "$_commit_paths_git" --literal-pathspecs ls-files -s -z -- < "$2" 9>&-
 }
 
 # The paths git lists as untracked in <status file>, NUL-ended.

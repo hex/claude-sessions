@@ -888,7 +888,7 @@ test_a_named_path_the_commit_does_not_hold_is_named() {
     _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
     assert_eq "4" "$RC" "the missing path is reported: $ERR" || return 1
     assert_eq "$(git -C "$REPO" rev-parse HEAD)" "$OUT" "the sha on stdout" || return 1
-    assert_eq "committed $OUT, but it does not hold these named paths, so what they held was not committed:
+    assert_eq "committed $OUT, but for these named paths it does not hold what was on disk at the call:
   art/a.txt" "$ERR" "the helper names the path" || return 1
     assert_eq "M	art/b.txt" "$(_head_changes)" "the commit holds art/b.txt only" || return 1
 }
@@ -1027,6 +1027,27 @@ Error: git commit failed; the index is as it was; nothing committed" "$ERR" "the
  M code/c.txt" "$(git -C "$REPO" status --porcelain=v1 -uall)" "the hook's edit stays" || return 1
 }
 
+# A named path git lists as AD (staged, then removed from disk) is absent from
+# disk at the call, so the commit holds nothing for it and the call exits 0.
+# A named path whose deletion is staged and that is gone from disk commits as
+# a deletion.
+test_a_named_path_added_then_removed_commits_nothing_for_it() {
+    _mk_repo
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    echo n > "$REPO/art/new.txt"
+    git -C "$REPO" add art/new.txt
+    rm "$REPO/art/new.txt"
+    git -C "$REPO" rm -q art/del.txt
+    _name art/a.txt art/new.txt art/del.txt
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    assert_eq "0" "$RC" "the commit stands with nothing for the AD path: $ERR" || return 1
+    assert_eq "$(git -C "$REPO" rev-parse HEAD)" "$OUT" "the sha on stdout" || return 1
+    assert_eq "M	art/a.txt
+D	art/del.txt" "$(_head_changes)" "the commit holds the edit and the deletion" || return 1
+    assert_eq "" "$(git -C "$REPO" status --porcelain=v1 -uall)" "nothing is left changed" || return 1
+}
+
 run_test test_commits_the_named_paths_and_nothing_else
 run_test test_runs_from_a_folder_below_the_toplevel
 run_test test_refuses_a_path_outside_the_write_set
@@ -1083,5 +1104,7 @@ run_test test_two_thousand_changed_files_in_the_write_set_take_under_fifteen_sec
 run_test test_a_hook_that_makes_an_unnamed_file_executable_leaves_the_commit_standing
 
 run_test test_a_failed_commit_names_the_files_a_hook_changed
+
+run_test test_a_named_path_added_then_removed_commits_nothing_for_it
 
 report_results
