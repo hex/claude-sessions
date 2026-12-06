@@ -854,6 +854,24 @@ test_a_hook_that_restages_an_unnamed_path_leaves_the_commit_standing() {
     assert_eq "MM code/c.txt" "$(git -C "$REPO" status --porcelain=v1 -uall)" "the status reads as before" || return 1
 }
 
+# A named deletion, and a post-commit hook writes the file again. The commit
+# deletes it and stands; the helper does not stage the hook's file, and exits
+# 4 naming it.
+test_a_deleted_path_a_hook_writes_again_is_not_staged() {
+    _mk_repo
+    _hook post-commit 'echo regenerated > art/del.txt'
+    _snap
+    rm "$REPO/art/del.txt"
+    _name art/del.txt
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    assert_eq "4" "$RC" "the file written again is reported: $ERR" || return 1
+    assert_eq "$(git -C "$REPO" rev-parse HEAD)" "$OUT" "the sha on stdout" || return 1
+    assert_eq "committed $OUT, which deletes these files, but a hook wrote them again; cs left them unstaged:
+  art/del.txt" "$ERR" "the helper names the path" || return 1
+    assert_eq "D	art/del.txt" "$(_head_changes)" "the commit deletes the file" || return 1
+    assert_eq "?? art/del.txt" "$(git -C "$REPO" status --porcelain=v1 -uall)" "the hook's file is not staged" || return 1
+}
+
 run_test test_commits_the_named_paths_and_nothing_else
 run_test test_runs_from_a_folder_below_the_toplevel
 run_test test_refuses_a_path_outside_the_write_set
@@ -894,5 +912,7 @@ run_test test_a_branch_switched_during_the_call_is_put_back
 run_test test_two_thousand_unnamed_changed_files_take_under_fifteen_seconds
 
 run_test test_a_hook_that_restages_an_unnamed_path_leaves_the_commit_standing
+
+run_test test_a_deleted_path_a_hook_writes_again_is_not_staged
 
 report_results

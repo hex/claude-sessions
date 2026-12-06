@@ -15986,16 +15986,29 @@ _commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, its bran
     fi
 
     # Proof 3: each named path git still lists reads the same in the commit
-    # and on disk; a stale index entry alone (a formatter's) is staged.
+    # and on disk; a stale index entry alone (a formatter's) is staged. A
+    # path the commit deletes is never staged: a file there is a hook's.
+    git diff-tree -r --no-renames --name-only -z --no-commit-id --diff-filter=D "$prev" "$sha" > "$tmp/deleted" \
+        || _commit_paths_unproven "committed $sha, but git cannot list what it deletes" "$sha"
     : > "$tmp/stale"
+    : > "$tmp/written_again"
     while IFS= read -r -d '' rec; do
         _commit_paths_listed "${rec:3}" "$tmp/named" || continue
+        if _commit_paths_listed "${rec:3}" "$tmp/deleted"; then
+            printf '%s\0' "${rec:3}" >> "$tmp/written_again"
+            continue
+        fi
         if git --no-optional-locks --literal-pathspecs diff --quiet "$sha" -- "${rec:3}" \
             && _commit_paths_git_hooks --literal-pathspecs add -- "${rec:3}" >&2; then
             continue
         fi
         printf '%s\0' "${rec:3}" >> "$tmp/stale"
     done < "$tmp/after"
+    if [ -s "$tmp/written_again" ]; then
+        printf '%s\n' "committed $sha, which deletes these files, but a hook wrote them again; cs left them unstaged:" >&2
+        _commit_paths_print "$tmp/written_again"
+        rc=4
+    fi
     if [ -s "$tmp/stale" ]; then
         printf '%s\n' "committed $sha, but a hook changed what was staged, so these files differ from the commit:" >&2
         _commit_paths_print "$tmp/stale"
