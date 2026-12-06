@@ -373,6 +373,8 @@ _git_names() {  # dir args...
 # the base holds it. Returns 2, printing nothing, for a line that names no
 # such directory. Returns 3, printing why in one line, for a directory line
 # that is no root, which keeps the file-by-file copy every line gets: it is
+# a .claude or a .cs below the base's top or lies in one (cs and Claude Code
+# keep their own records there, other worktrees among them), it is
 # a link or under one, git tracks a file in it, git does not ignore it or a
 # file in it, or it holds a nested repository's .git (a tree copy would fork
 # that repository, or share its git directory). Returns 4, printing why,
@@ -397,6 +399,13 @@ _worktree_import_line() {  # base_dir line err_file [list]
     path=${path%/}
     case "/$path/" in */./*|*/../*|//) return 2 ;; esac
     case "$path" in .cs|.cs/*) return 2 ;; esac
+    case "/$path/" in
+        */.cs/*|*/.claude/*)
+            printf '%s names the directory %s, which is or lies in a directory cs and Claude Code keep their own records in, so it is no import root: cs copies the files in it that git ignores one by one.' \
+                "$list" "$(_printable_name "$line")"
+            return 3
+            ;;
+    esac
     if _path_goes_through_a_link "$base" "$path"; then
         printf '%s names the directory %s, and %s is or goes through a link, so it is no import root: cs copies the files in it that git ignores one by one.' \
             "$list" "$(_printable_name "$line")" "$(_printable_name "$base/$path")"
@@ -545,7 +554,7 @@ _import_offer_candidates() {  # base_dir declined err_file
     # git lists a directory that holds nothing but what it ignores beside
     # the directories it ignores; check-ignore keeps the latter.
     if ! listing=$(printf '%s\n' "$listing" \
-            | env LC_ALL=C awk '/\/$/ && index($0, "\\") == 0 && $0 !~ /^\.(cs|claude|git)\//' \
+            | env LC_ALL=C awk '/\/$/ && index($0, "\\") == 0 && $0 !~ /(^|\/)\.(cs|claude|git)\//' \
             | _regenerable_filter other); then
         printf 'cs could not sort the directories git ignores in %s, so no feature was created\n' "$base"
         return 1

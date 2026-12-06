@@ -214,7 +214,7 @@ test_import_root_refusals_come_before_the_worktree_exists() {
 # arrives whole, its link with it.
 test_import_root_lines_that_do_not_qualify_keep_the_file_by_file_copy() {
     local case base_dir wt output status expected line vendor
-    for case in tracked not-ignored unignored-inside link nested-repo git-file; do
+    for case in tracked not-ignored unignored-inside link nested-repo git-file claude-dir; do
         base_dir="$CS_SESSIONS_ROOT/nq-$case" wt="$CS_SESSIONS_ROOT/nq-$case@task1"
         _import_base "nq-$case" ".env" "import/"
         case "$case" in
@@ -249,6 +249,11 @@ test_import_root_lines_that_do_not_qualify_keep_the_file_by_file_copy() {
                 printf 'vendor/\n' >> "$base_dir/.gitignore"
                 line="vendor/" vendor=". ./top.txt ./wt ./wt/x.txt "
                 expected="$base_dir/.worktreeinclude names the directory vendor/, and vendor/wt/.git in it belongs to a git repository nested there, so it is no import root: cs copies the files in it that git ignores one by one." ;;
+            claude-dir)
+                mkdir -p "$base_dir/pkg/.claude/empty" && printf 'n\n' > "$base_dir/pkg/.claude/notes.txt" || return 1
+                printf '.claude/\n' >> "$base_dir/.gitignore"
+                line="pkg/.claude/"
+                expected="$base_dir/.worktreeinclude names the directory pkg/.claude/, which is or lies in a directory cs and Claude Code keep their own records in, so it is no import root: cs copies the files in it that git ignores one by one." ;;
         esac
         printf '%s\n' "$line" >> "$base_dir/.worktreeinclude"
         (cd "$base_dir" && git add .gitignore .worktreeinclude && { [ "$case" != tracked ] || git add -f build/.gitkeep; } && git commit -q -m "$case") || return 1
@@ -265,6 +270,9 @@ test_import_root_lines_that_do_not_qualify_keep_the_file_by_file_copy() {
                 assert_eq "b" "$(cat "$wt/cache/big.bin" 2>/dev/null)" "$case: the ignored file in it is copied" || return 1
                 assert_not_exists "$wt/cache/keep.txt" "$case: and the file git does not ignore is not" || return 1 ;;
             link) assert_not_exists "$wt/linked" "$case: nothing is copied through the link" || return 1 ;;
+            claude-dir)
+                assert_eq "n" "$(cat "$wt/pkg/.claude/notes.txt" 2>/dev/null)" "$case: the ignored file in it is copied" || return 1
+                assert_not_exists "$wt/pkg/.claude/empty" "$case: and no empty directory, which only a tree copy brings" || return 1 ;;
             nested-repo|git-file)
                 assert_eq "t" "$(cat "$wt/vendor/top.txt" 2>/dev/null)" "$case: the ignored file in it is copied" || return 1
                 assert_eq "$vendor" "$(cd "$wt/vendor" 2>/dev/null && find . | LC_ALL=C sort | tr '\n' ' ')" "$case: and the rest as the file-by-file copy has it" || return 1 ;;
@@ -847,7 +855,8 @@ STUB
 
 # A base with no .worktreeinclude whose .gitignore hides .cs/, .claude/,
 # Library/, cache/, small/, node_modules/, build/, vendor/ and linkout/,
-# holding one file in each of those directories, in other/Library/ (whose
+# holding one file in each of those directories, in pkg/.claude/worktrees/
+# and pkg/.cs/local/ (beside a file git tracks), in other/Library/ (whose
 # parent git does not ignore, and holds nothing else), in untr/deep/Library/
 # (whose parent holds a file git does not ignore), and in pend/big/, which
 # only the untracked pend/.gitignore hides. build/ holds a file git tracks,
@@ -860,8 +869,9 @@ _offer_base() {  # name
     printf 'scene\n' > "$base_dir/spikes/night-look/scene.txt"
     printf '.cs/\n.claude/\nLibrary/\ncache/\nsmall/\nnode_modules/\nbuild/\nvendor/\nlinkout/\n' > "$base_dir/.gitignore"
     printf 'k\n' > "$base_dir/build/keep.txt"
+    mkdir -p "$base_dir/pkg" && printf 'p\n' > "$base_dir/pkg/p.txt" || return 1
     (cd "$base_dir" && git init -q && git config core.autocrlf false && git add -A && git add -f build/keep.txt && git commit -q -m init) || return 1
-    for d in spikes/night-look/Library cache small node_modules .claude/big other/Library untr/deep/Library build vendor/lib linkout pend/big; do
+    for d in spikes/night-look/Library cache small node_modules .claude/big other/Library untr/deep/Library build vendor/lib linkout pend/big pkg/.claude/worktrees pkg/.cs/local; do
         mkdir -p "$base_dir/$d" && printf '%s\n' "$d" > "$base_dir/$d/f.bin" || return 1
     done
     printf 'u\n' > "$base_dir/untr/u.txt"
@@ -873,7 +883,7 @@ _offer_base() {  # name
 # The sizes du reports for the directories of _offer_base <name>: three of
 # 100 MB or more that qualify (cache/ at exactly 100 MB), one a KiB short,
 # and larger ones cs never offers: a regenerable directory, one under
-# .claude/, one holding a file git tracks, one holding a nested repository,
+# .claude/, a .claude/ and a .cs/ below the top, one holding a file git tracks, one holding a nested repository,
 # one holding a link out of the base, and one an uncommitted .gitignore
 # hides. other/Library/ keeps its real, small size.
 _offer_sizes() {  # name
@@ -884,6 +894,8 @@ _offer_sizes() {  # name
         204800 "$1" untr/deep/Library \
         5242880 "$1" node_modules \
         5242880 "$1" .claude \
+        5242880 "$1" pkg/.claude \
+        5242880 "$1" pkg/.cs \
         5242880 "$1" build \
         5242880 "$1" vendor \
         5242880 "$1" linkout \
@@ -928,7 +940,9 @@ untr/deep/Library" "$(tr '\0' '\n' < "$base_dir/.cs/local/worktree-imports/task1
     assert_not_exists "$wt/other/Library" "a same-named small directory elsewhere is not copied" || return 1
     assert_not_exists "$wt/small" "nor the one a KiB short" || return 1
     assert_not_exists "$base_dir/.cs/local/worktree-imports-declined" "a yes records no decline" || return 1
-    assert_eq "" "$(grep -E '/(node_modules|\.claude)$' "$TEST_TMPDIR/du.log")" "the regenerable and .claude directories are never measured" || return 1
+    assert_eq "" "$(grep -E '/(node_modules|\.claude|\.cs)$' "$TEST_TMPDIR/du.log")" "the regenerable, .claude and .cs directories are never measured, at any depth" || return 1
+    assert_not_exists "$wt/pkg/.claude" "a .claude below the top is not copied" || return 1
+    assert_not_exists "$wt/pkg/.cs" "nor a .cs there" || return 1
     assert_output_contains "$(cat "$TEST_TMPDIR/du.log")" "-sk $base_dir/cache" "the offer measured with du" || return 1
     # A directory that appears later is not offered while the file exists,
     # nor measured.
