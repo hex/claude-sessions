@@ -142,7 +142,7 @@ _spawn_precheck() {  # name, [window], [asker]
     [ -z "$writer" ] || IFS=$'\037' read -r kind f1 f2 f3 f4 <<< "$writer"
     case "$rc:$kind" in
         0:session)
-            [ "$f1" != "$name" ] || error "Session $name is already live"
+            [ ! "$SESSIONS_ROOT/$f1" -ef "$SESSIONS_ROOT/$name" ] || error "Session $name is already live"
             error "Session $f1 is live in $name's checkout"
             ;;
         0:claim)

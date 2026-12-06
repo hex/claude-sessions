@@ -218,9 +218,11 @@ cs_checkout_claim() {  # folder -> rc 0 claim; 1 none, nothing printed; 3 stale;
 # Who writes in <folder>'s checkout: the claim; else a running session whose
 # folder lies in that checkout (cs_session_running), other than <except>,
 # the caller. Candidates are the sessions-root entries whose physical folder
-# lies under the toplevel by string, each confirmed by cs_checkout_key, so a
-# feature worktree inside its base's folder is not the base's writer; ps
-# runs once. Prints the claim record, or "session \037 <name>", or only the
+# lies in the toplevel by identity (a folder at or above it is -ef the
+# toplevel, never a string compare, so a name or a sessions root typed in
+# another letter case still finds the session), each confirmed by
+# cs_checkout_key, so a feature worktree inside its base's folder is not the
+# base's writer; ps runs once. Prints the claim record, or "session \037 <name>", or only the
 # stale record.
 cs_checkout_writer() {  # folder, [except session] -> rc 0 writer; 1 none; 3 none, stale claim printed; 2 cannot tell
 }
@@ -601,3 +603,5 @@ Fifteen in all: six that need a choice (1 to 6) and nine places where the sketch
 Choices 1-6 as recommended: step 0 runs with one sign-in probe from a scratch HOME and stops on failure, no retry; Shape B (running job records in the checkout folder, removed at close); read jobs take the claim; `cs <group> --remote` is refused; a mailed job names its brief's path; the launch asks only the claim half. Departures 7-16 accepted as written, 16 included (from a Codex side check, verified by the lead against this sketch). REVIEW.md's change in unit 4 was approved earlier (rulings 3 and 9) and is flagged in the change as editing its own check.
 
 Step 0 change (Alex, 2026-12-06, after the first run): claude 2.1.337 does not sign in under a scratch HOME (the probe printed `Not logged in`, exit 1; no retry). Step 0 runs instead with the user's real HOME, already signed in, from a scratch project folder, the rules under test passed with `--settings`; the user's own settings and hooks load too, which the bare and control arms account for. The mode list is read correctly: 2.1.337's `--permission-mode` choices wrap over three lines of `--help` and are `acceptEdits auto bypassPermissions manual dontAsk plan` (`manual`, not `default`).
+
+Writer identity (lead decision, 2026-12-06, after batch A): a candidate session lies in the toplevel when a folder at or above its physical folder is `-ef` the toplevel, never by string. `pwd -P` keeps the letter case that was typed while git prints the case on disk, so a string compare missed the running session when a session name or `CS_SESSIONS_ROOT` was typed in another case on a volume that ignores case.

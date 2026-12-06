@@ -12929,7 +12929,7 @@ _spawn_precheck() {  # name, [window], [asker]
     [ -z "$writer" ] || IFS=$'\037' read -r kind f1 f2 f3 f4 <<< "$writer"
     case "$rc:$kind" in
         0:session)
-            [ "$f1" != "$name" ] || error "Session $name is already live"
+            [ ! "$SESSIONS_ROOT/$f1" -ef "$SESSIONS_ROOT/$name" ] || error "Session $name is already live"
             error "Session $f1 is live in $name's checkout"
             ;;
         0:claim)
@@ -15669,12 +15669,29 @@ _cs_claim_field_ok() {  # value
     return 0
 }
 
+# True when <path> is <ancestor> or lies inside it, decided by identity: a
+# folder at or above <path> is the same folder as <ancestor> (-ef), never a
+# string compare, so a path typed in another letter case still counts.
+# Both are absolute.
+_cs_lies_within() {  # path, ancestor
+    local d="$1"
+    while :; do
+        [ ! "$d" -ef "$2" ] || return 0
+        case "$d" in
+            / | '') return 1 ;;
+        esac
+        d="${d%/*}"
+        [ -n "$d" ] || d=/
+    done
+}
+
 # Who writes in <folder>'s checkout: the claim (cs_checkout_claim); else a
 # running session whose folder lies in that checkout (cs_session_running),
 # other than <except>, the caller.
-# Candidates are the sessions-root entries whose physical folder lies under
-# the toplevel by string, each confirmed by cs_checkout_key, so a feature
-# worktree inside its base's folder is not the base's writer; ps runs once.
+# Candidates are the sessions-root entries whose physical folder lies in the
+# toplevel (_cs_lies_within, by identity), each confirmed by cs_checkout_key,
+# so a feature worktree inside its base's folder is not the base's writer;
+# ps runs once.
 # Prints the claim record, or "session \037 <name>", or only the stale
 # record, or the broken record with rc 2. A folder that does not exist yet (a
 # new session) has no writer; one whose checkout or ps cannot be read is rc 2.
@@ -15698,10 +15715,7 @@ cs_checkout_writer() {  # folder, [except session] -> rc 0 writer; 1 none; 3 non
         name="${entry##*/}"
         [ "$name" != "$except" ] || continue
         phys=$(cd -P -- "$entry" 2>/dev/null && pwd -P) || continue
-        case "$phys/" in
-            "$top"/*) ;;
-            *) continue ;;
-        esac
+        _cs_lies_within "$phys" "$top" || continue
         rec=$(cs_checkout_key "$phys") || continue
         [ "${rec%%$'\037'*}" = "$key" ] || continue
         cs_session_running "$name" "$ps_out" || continue

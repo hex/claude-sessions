@@ -182,10 +182,38 @@ test_spawn_reads_the_sessions_running_in_the_targets_checkout() {
     assert_file_exists "$CS_SESSIONS_ROOT/.spawn/base.seed" "the seed is staged" || return 1
 }
 
+# A session name, or the sessions root, typed in another letter case on a
+# volume that ignores case names the same folders, and the session running
+# there is found all the same: a session that is its own repository through
+# the root in capitals, one that is no repository through its name in
+# capitals.
+test_spawn_finds_a_running_session_through_another_letter_case() {
+    create_test_session_with_git worker > /dev/null
+    create_test_session plain > /dev/null
+    if [ ! -d "$TEST_TMPDIR/SESSIONS/WORKER" ]; then
+        SKIP_REASON="the volume tells letter case apart"
+        echo "  SKIP: $SKIP_REASON"
+        return 77
+    fi
+    printf '%s\n' "claude --name worker" "claude --name plain" > "$TEST_TMPDIR/ps-lines"
+    local out rc=0
+    out=$(CS_SESSIONS_ROOT="$TEST_TMPDIR/SESSIONS" _spawn_from_terminal worker --task t 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the spawn through a root typed in capitals exits 1" || return 1
+    assert_eq "Error: Session worker is already live" "$out" "the running session is found through the root in capitals" || return 1
+    rc=0
+    out=$(_spawn_from_terminal PLAIN --task t 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the spawn of the name in capitals exits 1" || return 1
+    assert_eq "Error: Session PLAIN is already live" "$out" "the running session is found through the name in capitals" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/.spawn/worker.seed" "no seed staged for worker" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/.spawn/plain.seed" "no seed staged for plain" || return 1
+    assert_not_exists "$FAKE_TMUX_DIR/log" "no window opened" || return 1
+}
+
 run_test test_spawn_refuses_a_session_a_lockless_claude_runs_in
 run_test test_spawn_refuses_a_checkout_a_job_holds
 run_test test_spawn_passes_a_stale_claim_and_names_it
 run_test test_spawn_reads_a_linked_session_by_the_folder_it_leads_to
 run_test test_spawn_reads_the_sessions_running_in_the_targets_checkout
+run_test test_spawn_finds_a_running_session_through_another_letter_case
 
 report_results
