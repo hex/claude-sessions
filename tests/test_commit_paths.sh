@@ -185,9 +185,126 @@ test_refuses_a_path_the_snapshot_lists() {
     assert_eq "M	art/a.txt" "$(_head_changes)" "the commit holds it" || return 1
 }
 
+# An ignored path is one git does not list: refused before any index write,
+# so a new file named beside it is not left added (git add -N stops at the
+# ignored path after adding the others).
+test_refuses_an_ignored_path_before_the_index_is_touched() {
+    _mk_repo
+    _snap
+    mkdir "$REPO/ignored"
+    echo x > "$REPO/ignored/x"
+    echo n > "$REPO/art/new.txt"
+    _name art/new.txt ignored/x
+    _before
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --within ignored/ --snapshot "$TEST_TMPDIR/snap"
+    _assert_refused "Error: git does not list ignored/x as changed under that exact name, and lists nothing under .cs/; nothing committed" || return 1
+}
+
+# git lists an untracked repository inside the checkout as a folder. Naming
+# the folder would commit a gitlink with no .gitmodules, and a file inside it
+# is not one git lists: both refused.
+test_refuses_an_untracked_nested_repository() {
+    _mk_repo
+    _snap
+    mkdir "$REPO/art/nested"
+    git -C "$REPO/art/nested" init -q .
+    echo f > "$REPO/art/nested/f"
+    git -C "$REPO/art/nested" add f
+    git -C "$REPO/art/nested" -c user.email=test@example.com -c user.name=test commit -qm nested
+    local head
+    head=$(git -C "$REPO" rev-parse HEAD)
+    _name art/nested/
+    _before
+    _commit_paths -m one --since "$head" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    _assert_refused "Error: art/nested/ is a folder, not a file (an untracked repository?); nothing committed" || return 1
+    _name art/nested/f
+    _commit_paths -m one --since "$head" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    _assert_refused "Error: git does not list art/nested/f as changed under that exact name, and lists nothing under .cs/; nothing committed" || return 1
+}
+
+# A volume that ignores case finds art/a.txt as Art/a.txt, and git add would
+# take it; the helper takes only git's own spelling.
+test_refuses_another_letter_case_of_a_tracked_path() {
+    _mk_repo
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    _name Art/a.txt
+    _before
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --within Art/ --snapshot "$TEST_TMPDIR/snap"
+    _assert_refused "Error: git does not list Art/a.txt as changed under that exact name, and lists nothing under .cs/; nothing committed" || return 1
+}
+
+# Drift: a path in the write set that changed after the snapshot and is not
+# named stops the commit, naming it; a path the caller leaves with
+# --leave-file is its own and stays uncommitted. A change outside the write
+# set is not drift.
+test_refuses_an_unnamed_change_in_the_write_set_unless_left() {
+    _mk_repo
+    local head
+    head=$(git -C "$REPO" rev-parse HEAD)
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    echo n > "$REPO/art/new.txt"
+    echo c2 > "$REPO/code/c.txt"
+    _name art/new.txt
+    _before
+    _commit_paths -m one --since "$head" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    _assert_refused "Error: art/a.txt changed in the write set after the work started and is not named; name it, or leave it with --leave-file; nothing committed" || return 1
+    printf 'art/a.txt\0' > "$TEST_TMPDIR/leave"
+    _commit_paths -m one --since "$head" --within art/ --snapshot "$TEST_TMPDIR/snap" --leave-file "$TEST_TMPDIR/leave"
+    assert_eq "0" "$RC" "the left path does not stop the commit: $ERR" || return 1
+    assert_eq "A	art/new.txt" "$(_head_changes)" "the commit holds the named path only" || return 1
+    assert_eq " M art/a.txt
+ M code/c.txt" "$(git -C "$REPO" status --porcelain=v1 -uall)" "the left path and the path outside stay changed" || return 1
+}
+
+# The work started at --since: a HEAD that moved since (a commit made
+# outside the helper), and a merge in progress, are refused.
+test_refuses_a_moved_head_and_a_merge_in_progress() {
+    _mk_repo
+    local head moved
+    head=$(git -C "$REPO" rev-parse HEAD)
+    _snap
+    echo c2 > "$REPO/code/c.txt"
+    git -C "$REPO" commit -qam "a peer's commit"
+    moved=$(git -C "$REPO" rev-parse HEAD)
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    _before
+    _commit_paths -m one --since "$head" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    _assert_refused "Error: HEAD is $moved, not $head, where the work started; nothing committed" || return 1
+    git -C "$REPO" checkout -q -b other "$head"
+    echo c3 > "$REPO/code/c.txt"
+    git -C "$REPO" commit -qam other
+    git -C "$REPO" checkout -q -
+    git -C "$REPO" merge -q other > /dev/null 2>&1 && { echo "  FAIL: the fixture's merge did not stop"; return 1; }
+    _before
+    _commit_paths -m one --since "$moved" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    _assert_refused "Error: a merge, rebase, cherry-pick, revert or bisect is in progress in $REPO; nothing committed" || return 1
+}
+
+# Another git command holds the index: refused before anything is written.
+test_refuses_a_held_index_lock() {
+    _mk_repo
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    _before
+    : > "$REPO/.git/index.lock"
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    _assert_refused "Error: $REPO/.git/index.lock exists: another git command holds the index, or one crashed; nothing committed" || return 1
+    assert_file_exists "$REPO/.git/index.lock" "the lock is left to its holder" || return 1
+}
+
 run_test test_commits_the_named_paths_and_nothing_else
 run_test test_refuses_a_path_outside_the_write_set
 run_test test_refuses_any_spelling_of_cs
 run_test test_refuses_a_path_the_snapshot_lists
+run_test test_refuses_an_ignored_path_before_the_index_is_touched
+run_test test_refuses_an_untracked_nested_repository
+run_test test_refuses_another_letter_case_of_a_tracked_path
+run_test test_refuses_an_unnamed_change_in_the_write_set_unless_left
+run_test test_refuses_a_moved_head_and_a_merge_in_progress
+run_test test_refuses_a_held_index_lock
 
 report_results
