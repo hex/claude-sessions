@@ -1104,7 +1104,9 @@ create_worktree_session() {
     # Dirty-state gating happens in the caller (confirm_clean_worktree_base):
     # this function runs command-substituted, where an exit cannot stop cs.
     local untracked
-    untracked=$(git -C "$base_dir" ls-files --others --exclude-standard 2>/dev/null | head -5 || true)
+    # The base's .worktreeinclude is read where it lies, never needed in the
+    # feature, so it is no file the feature lacks.
+    untracked=$(git -C "$base_dir" ls-files --others --exclude-standard -- . ':(exclude,top,literal).worktreeinclude' 2>/dev/null | head -5 || true)
     if [ -n "$untracked" ]; then
         warn "Untracked files will not appear in the worktree:" >&2
         printf '%s\n' "$untracked" >&2

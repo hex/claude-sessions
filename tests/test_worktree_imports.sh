@@ -932,6 +932,9 @@ test_import_offer_yes_writes_the_lines_and_clones_the_directories() {
 /spikes/night-look/Library/
 /untr/deep/Library/" "$(cat "$base_dir/.worktreeinclude" 2>/dev/null)" "the lines are written" || return 1
     assert_output_contains "$output" "Added 3 lines to $base_dir/.worktreeinclude, so this feature and each new one get those directories. cs does not commit the file; commit it if you want it kept." "says it wrote the file and leaves the commit" || return 1
+    assert_eq "pend/.gitignore
+untr/u.txt" "$(sed -n '/Untracked files will not appear in the worktree:/,$p' <<< "$output" | sed -n '2,3p')" "the files the feature starts without are named, the .worktreeinclude cs reads from the base not among them: $output" || return 1
+    assert_eq "0" "$(grep -cxF '.worktreeinclude' <<< "$output")" "nor anywhere else on a line of its own" || return 1
     assert_eq "cache
 spikes/night-look/Library
 untr/deep/Library" "$(tr '\0' '\n' < "$base_dir/.cs/local/worktree-imports/task1/roots" 2>/dev/null)" "this create copies each as an import root" || return 1
