@@ -155,6 +155,9 @@ _spawn_precheck() {  # name, [window], [asker]
         2:broken)
             error "cs could not tell who writes in $SESSIONS_ROOT/$name: the claim in $f1 is unreadable or lacks a line"
             ;;
+        2:ps)
+            error "cs could not list processes with ps, so it cannot tell who writes in $SESSIONS_ROOT/$name"
+            ;;
         *)
             error "cs could not tell who writes in $SESSIONS_ROOT/$name"
             ;;

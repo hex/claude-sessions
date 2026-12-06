@@ -136,8 +136,9 @@ _cs_lies_within() {  # path, ancestor
 # so a feature worktree inside its base's folder is not the base's writer;
 # ps runs once.
 # Prints the claim record, or "session \037 <name>", or only the stale
-# record, or the broken record with rc 2. A folder that does not exist yet (a
-# new session) has no writer; one whose checkout or ps cannot be read is rc 2.
+# record, or with rc 2 the broken record, or "ps \037 <ps command>" when ps
+# could not list processes. A folder that does not exist yet (a new session)
+# has no writer; one whose checkout or ps cannot be read is rc 2.
 cs_checkout_writer() {  # folder, [except session] -> rc 0 writer; 1 none; 3 none, stale claim printed; 2 cannot tell
     local folder="$1" except="${2:-}" rec key top ps_out entry name phys claim claim_rc=0 stale=""
     [ -e "$folder" ] || [ -L "$folder" ] || return 1
@@ -151,7 +152,10 @@ cs_checkout_writer() {  # folder, [except session] -> rc 0 writer; 1 none; 3 non
         3) stale="$claim" ;;
         *) [ -z "$claim" ] || printf '%s\n' "$claim"; return 2 ;;
     esac
-    ps_out=$("${CS_PS_BIN:-ps}" -Ao args= 2>/dev/null) || return 2
+    if ! ps_out=$("${CS_PS_BIN:-ps}" -Ao args= 2>/dev/null); then
+        printf 'ps\037%s\n' "${CS_PS_BIN:-ps}"
+        return 2
+    fi
     for entry in "$SESSIONS_ROOT"/* "$SESSIONS_ROOT"/.[!.]* "$SESSIONS_ROOT"/..?*; do
         [ -e "$entry" ] || continue
         is_session_dir "$entry" || continue

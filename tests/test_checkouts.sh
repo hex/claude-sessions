@@ -257,6 +257,21 @@ test_spawn_keys_a_plain_session_by_its_folder_under_a_root_in_a_repository() {
     assert_eq "Error: Session beta is already live" "$out" "beta is still seen running" || return 1
 }
 
+# When ps cannot list processes, cs cannot tell who writes in the checkout:
+# the spawn is refused, and the refusal names ps.
+test_spawn_refuses_when_ps_cannot_list_processes() {
+    create_test_session worker > /dev/null
+    local bad="$TEST_TMPDIR/failing-ps" out rc=0
+    printf '#!/bin/sh\necho "ps: no process table" >&2\nexit 1\n' > "$bad"
+    chmod +x "$bad"
+    out=$(CS_PS_BIN="$bad" _spawn_from_terminal worker --task t 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the spawn exits 1" || return 1
+    assert_eq "Error: cs could not list processes with ps, so it cannot tell who writes in $CS_SESSIONS_ROOT/worker" \
+        "$out" "the refusal names ps" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/.spawn/worker.seed" "no seed staged" || return 1
+    assert_not_exists "$FAKE_TMUX_DIR/log" "no window opened" || return 1
+}
+
 run_test test_spawn_refuses_a_session_a_lockless_claude_runs_in
 run_test test_spawn_refuses_a_checkout_a_job_holds
 run_test test_spawn_passes_a_stale_claim_and_names_it
@@ -265,5 +280,6 @@ run_test test_spawn_reads_the_sessions_running_in_the_targets_checkout
 run_test test_spawn_finds_a_running_session_through_another_letter_case
 run_test test_spawn_refuses_a_checkout_whose_claim_folder_cannot_be_read
 run_test test_spawn_keys_a_plain_session_by_its_folder_under_a_root_in_a_repository
+run_test test_spawn_refuses_when_ps_cannot_list_processes
 
 report_results
