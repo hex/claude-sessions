@@ -607,8 +607,9 @@ _import_offer_candidates() {  # base_dir declined err_file
 
 # At a new feature of <base_dir> that has no .worktreeinclude, offers once
 # to clone into each new feature every directory worth it
-# (_import_offer_candidates). A base that has the file is the user's to
-# write, and is offered nothing. On a terminal a person watches
+# (_import_offer_candidates). A base that has the file, or a link that leads
+# to one, is the user's to write, and is offered nothing; a link there that
+# leads to no file refuses the feature before anything is measured or asked. On a terminal a person watches
 # (cs_interactive, and no <unattended> mark from a window cs opened), asks
 # one question naming each directory, its size and the line it adds: y
 # writes those lines to a new .worktreeinclude, so this create and every
@@ -627,6 +628,11 @@ _offer_import_roots() {  # base_dir unattended
     local keys="[y/N]" verb=copy capability="" question
     local -a paths=() sizes=() lines=()
     [ -d "$base/.git" ] && [ ! -L "$base/.git" ] || return 0
+    # A link to a file is the list the user wrote, read as one. A link that
+    # leads to no file is no list, and a yes would write through it.
+    if [ -L "$base/.worktreeinclude" ] && [ ! -e "$base/.worktreeinclude" ]; then
+        error "$base/.worktreeinclude is a link that leads to no file, and cs writes no file through a link, so no feature was created. Replace the link with a file, or remove it, then create the feature again."
+    fi
     [ ! -e "$base/.worktreeinclude" ] || return 0
     if [ -f "$record" ]; then
         declined=$(cat -- "$record") \

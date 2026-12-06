@@ -1030,9 +1030,11 @@ test_import_offer_without_a_person_asks_and_writes_nothing() {
     done
 }
 
-# A yes over a .worktreeinclude that is a link, though it leads nowhere, and
-# a no over a decline record with a link on its path, refuse the feature
-# before git worktree add, naming the link, and write nothing through it.
+# A .worktreeinclude that is a link leading to no file refuses the feature
+# before cs measures or asks anything, whatever the answer would be, and a
+# no over a decline record with a link on its path refuses it before git
+# worktree add, each naming the link and writing nothing through it. A
+# .worktreeinclude that is a link to a file is read as the list it is.
 # So does a no over a .cs/local that holds a file git tracks, which would
 # carry the record to every other clone, naming that file.
 test_import_offer_writes_through_no_link() {
@@ -1058,12 +1060,20 @@ test_import_offer_writes_through_no_link() {
         else
             mkdir -p "$TEST_TMPDIR/elsewhere-$answer" && rm -rf "$base_dir/.cs/local" && ln -s "$TEST_TMPDIR/elsewhere-$answer" "$base_dir/.cs/local" || return 1
         fi
+        : > "$TEST_TMPDIR/du.log"
         status=0
         output=$(printf '%s\n' "$answer" | PATH="$bin:$PATH" CS_ASSUME_TTY=1 "$CS_BIN" "$name@task1" 2>&1) || status=$?
         assert_eq "1" "$status" "$answer: the feature is refused: $output" || return 1
         if [ "$answer" = y ]; then
-            assert_eq "Error: $base_dir/.worktreeinclude is a link, and cs writes no file through a link, so no feature was created. Replace the link with a file, or remove it, then create the feature again." \
+            assert_eq "Error: $base_dir/.worktreeinclude is a link that leads to no file, and cs writes no file through a link, so no feature was created. Replace the link with a file, or remove it, then create the feature again." \
                 "$(grep -o 'Error: .*' <<< "$output")" "y: naming the link" || return 1
+            assert_eq "0" "$(grep -cF 'git ignores it' <<< "$output")" "y: before anything is asked: $output" || return 1
+            assert_eq "" "$(cat "$TEST_TMPDIR/du.log")" "y: or measured" || return 1
+            status=0
+            output=$(printf 'n\n' | PATH="$bin:$PATH" CS_ASSUME_TTY=1 "$CS_BIN" "$name@task1" 2>&1) || status=$?
+            assert_eq "1|Error: $base_dir/.worktreeinclude is a link that leads to no file, and cs writes no file through a link, so no feature was created. Replace the link with a file, or remove it, then create the feature again." \
+                "$status|$(grep -o 'Error: .*' <<< "$output")" "y: a no is refused the same way" || return 1
+            assert_not_exists "$base_dir/.cs/local/worktree-imports-declined" "y: and records no decline" || return 1
         else
             assert_eq "Error: cs records the directories you decline to clone into features in $base_dir/.cs/local/worktree-imports-declined, and a link is on that path, so no feature was created. Replace the link with a directory or a file, then create the feature again." \
                 "$(grep -o 'Error: .*' <<< "$output")" "n: naming the link" || return 1
@@ -1072,6 +1082,21 @@ test_import_offer_writes_through_no_link() {
         assert_not_exists "$CS_SESSIONS_ROOT/$name@task1" "$answer: no worktree is made" || return 1
         assert_eq "" "$(git -C "$base_dir" branch --list cs/task1)" "$answer: and no branch" || return 1
     done
+    # A link that leads to a file is the list the user wrote: cs reads it,
+    # and offers and measures nothing.
+    name=off-link-file base_dir="$CS_SESSIONS_ROOT/off-link-file"
+    _offer_base "$name" || return 1
+    _offer_sizes "$name"
+    printf '/small/\ncache/f.bin\n' > "$TEST_TMPDIR/shared-list" && ln -s "$TEST_TMPDIR/shared-list" "$base_dir/.worktreeinclude" || return 1
+    : > "$TEST_TMPDIR/du.log"
+    status=0
+    output=$(printf 'y\n' | PATH="$bin:$PATH" CS_ASSUME_TTY=1 "$CS_BIN" "$name@task1" 2>&1) || status=$?
+    assert_eq "0" "$status" "file: the feature is created: $output" || return 1
+    assert_eq "0" "$(grep -cF 'git ignores it' <<< "$output")" "file: nothing is offered: $output" || return 1
+    assert_eq "" "$(grep -F -- '-sk' "$TEST_TMPDIR/du.log")" "file: or measured for the offer" || return 1
+    assert_eq "/small/
+cache/f.bin" "$(cat "$TEST_TMPDIR/shared-list")" "file: the list is left as it was" || return 1
+    assert_eq "small|cache" "$(cat "$CS_SESSIONS_ROOT/$name@task1/small/f.bin" "$CS_SESSIONS_ROOT/$name@task1/cache/f.bin" 2>/dev/null | paste -sd '|' -)" "file: and the directory and the file it names arrive" || return 1
 }
 
 # A create cs refuses whatever the answer, as of a base with no branch
