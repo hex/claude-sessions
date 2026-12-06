@@ -99,6 +99,27 @@ _assert_refused() {  # expected stderr
         || { echo "  FAIL: the index file changed"; return 1; }
 }
 
+# A pre-commit hook of <shell body>, run by git with sh.
+_hook() {  # hook name, shell body
+    printf '#!/bin/sh\n%s\n' "$2" > "$REPO/.git/hooks/$1"
+    chmod +x "$REPO/.git/hooks/$1"
+}
+
+# The commit the last undo moved HEAD away from: the reflog's previous HEAD.
+_undone_commit() {
+    git -C "$REPO" rev-parse 'HEAD@{1}'
+}
+
+# After an undo: HEAD, the status, the index entries and the index file as
+# _before found them.
+_assert_refused_state() {
+    _state "$TEST_TMPDIR/state.after"
+    cmp -s "$TEST_TMPDIR/state.before" "$TEST_TMPDIR/state.after" \
+        || { echo "  FAIL: HEAD, the status or the index entries changed"; return 1; }
+    cmp -s "$TEST_TMPDIR/index.before" "$REPO/.git/index" \
+        || { echo "  FAIL: the index file changed"; return 1; }
+}
+
 # A modified, a new and a deleted path in the write set are committed, and
 # nothing else: a peer's staged file stays staged and out of the commit.
 test_commits_the_named_paths_and_nothing_else() {
@@ -296,6 +317,232 @@ test_refuses_a_held_index_lock() {
     assert_file_exists "$REPO/.git/index.lock" "the lock is left to its holder" || return 1
 }
 
+# Design test 5: a pre-commit hook runs git add -u, and a peer's unstaged
+# edit enters the commit. The helper undoes its own commit: HEAD, the status,
+# the index's entries and the index file itself read as before the call, and
+# it exits 3 naming the commit and the path. A hook that adds an untracked
+# file outside the write set is undone the same way.
+test_undoes_a_commit_a_hook_put_unnamed_paths_in() {
+    _mk_repo
+    _hook pre-commit 'git add -u'
+    echo c2 > "$REPO/code/c.txt"
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    echo n > "$REPO/art/new.txt"
+    _name art/a.txt art/new.txt
+    _before
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    assert_eq "3" "$RC" "the polluted commit is undone: $ERR" || return 1
+    assert_eq "undid the commit $(_undone_commit): a hook put paths in it that were not named:
+  code/c.txt" "$ERR" "the undo names the commit and the path" || return 1
+    assert_eq "" "$OUT" "no sha on stdout" || return 1
+    _assert_refused_state || return 1
+    _hook pre-commit 'git add -- notes.txt'
+    echo note > "$REPO/notes.txt"
+    _snap
+    echo b > "$REPO/art/b.txt"
+    _name art/b.txt
+    _before
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    assert_eq "3" "$RC" "a hook adding another file is undone: $ERR" || return 1
+    assert_eq "undid the commit $(_undone_commit): a hook put paths in it that were not named:
+  notes.txt" "$ERR" "the undo names the added file" || return 1
+    _assert_refused_state || return 1
+}
+
+# The commit is judged by everything it holds, .cs/ included: a hook that
+# stages a tracked .cs/README.md the session changed is undone like any other.
+test_undoes_a_commit_a_hook_put_a_cs_path_in() {
+    _mk_repo
+    mkdir "$REPO/.cs"
+    echo r > "$REPO/.cs/README.md"
+    git -C "$REPO" add .cs/README.md
+    git -C "$REPO" commit -qm records
+    _hook pre-commit 'git add -u'
+    _snap
+    echo r2 > "$REPO/.cs/README.md"
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    _before
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within . --snapshot "$TEST_TMPDIR/snap"
+    assert_eq "3" "$RC" "the commit holding .cs/README.md is undone: $ERR" || return 1
+    assert_eq "undid the commit $(_undone_commit): a hook put paths in it that were not named:
+  .cs/README.md" "$ERR" "the undo names the .cs path" || return 1
+    _assert_refused_state || return 1
+}
+
+# 1.4 J: the hook also appends to a peer's file that was already modified.
+# git status reads the same for it before and after; the file's hash does
+# not, so the undo says the hook changed it on disk and leaves it so.
+test_an_undo_names_the_files_a_hook_changed_on_disk() {
+    _mk_repo
+    _hook pre-commit 'git add -u
+echo hooked >> code/c.txt'
+    echo c2 > "$REPO/code/c.txt"
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    local head
+    head=$(git -C "$REPO" rev-parse HEAD)
+    git -C "$REPO" status > /dev/null
+    cp "$REPO/.git/index" "$TEST_TMPDIR/index.before"
+    _commit_paths -m one --since "$head" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    assert_eq "3" "$RC" "the polluted commit is undone: $ERR" || return 1
+    assert_eq "undid the commit $(_undone_commit): a hook put paths in it that were not named:
+  code/c.txt
+a hook also changed these files that were not named; they stay as it left them:
+  code/c.txt" "$ERR" "the undo names the file the hook changed on disk" || return 1
+    assert_eq "$head" "$(git -C "$REPO" rev-parse HEAD)" "HEAD is back" || return 1
+    cmp -s "$TEST_TMPDIR/index.before" "$REPO/.git/index" || { echo "  FAIL: the index file changed"; return 1; }
+    assert_eq "c2
+hooked" "$(cat "$REPO/code/c.txt")" "the file is as the hook left it" || return 1
+}
+
+# Design test 6: a new file is named (git add -N stages it), a peer's file is
+# staged, and the pre-commit hook fails. Nothing is committed, and the index
+# file is byte for byte the one from before the call: the new file is
+# untracked again.
+test_a_failing_hook_leaves_the_index_byte_for_byte() {
+    _mk_repo
+    _hook pre-commit 'exit 1'
+    echo c2 > "$REPO/code/c.txt"
+    git -C "$REPO" add code/c.txt
+    _snap
+    echo n > "$REPO/art/new.txt"
+    _name art/new.txt
+    _before
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    _assert_refused "Error: git commit failed; the index is as it was; nothing committed" || return 1
+    assert_eq "M  code/c.txt
+?? art/new.txt" "$(git -C "$REPO" status --porcelain=v1 -uall)" "the peer's file is staged and the new file untracked" || return 1
+}
+
+# Exit 2: the hook fails and leaves index.lock held (a folder, which git's own
+# rollback cannot remove), so the index cannot be put back. The helper says
+# so and names the copy of the index from before the call, which it keeps.
+test_an_index_lock_held_at_the_restore_keeps_the_copy() {
+    _mk_repo
+    _hook pre-commit 'rm -f .git/index.lock
+mkdir .git/index.lock
+exit 1'
+    _snap
+    echo n > "$REPO/art/new.txt"
+    _name art/new.txt
+    _before
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    rmdir "$REPO/.git/index.lock"
+    assert_eq "2" "$RC" "the index could not be restored: $ERR" || return 1
+    local last copy
+    last=$(printf '%s\n' "$ERR" | tail -n 1)
+    copy=${last##* kept at }
+    assert_eq "Error: git commit failed, and the index could not be restored: $REPO/.git/index.lock is held; the index from before the call is kept at $copy" \
+        "$last" "the error names the kept copy" || return 1
+    assert_file_exists "$copy" "the copy is kept" || return 1
+    cmp -s "$TEST_TMPDIR/index.before" "$copy" || { echo "  FAIL: the copy is not the index from before the call"; return 1; }
+    assert_eq "$(git -C "$REPO" rev-parse 'HEAD')" "$(git -C "$REPO" rev-parse 'HEAD@{0}')" "nothing committed" || return 1
+}
+
+# 1.4 B: a formatter hook rewrites the committed file and stages it. The
+# commit holds the formatted text, and the file and the index agree with it.
+test_a_formatter_hook_that_stages_its_rewrite_ends_clean() {
+    _mk_repo
+    _hook pre-commit 'for f in $(git diff --cached --name-only); do tr a-z A-Z < "$f" > "$f.t" && mv "$f.t" "$f" && git add "$f"; done'
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    assert_eq "0" "$RC" "the formatted commit stands: $ERR" || return 1
+    assert_eq "$(git -C "$REPO" rev-parse HEAD)" "$OUT" "stdout is the sha" || return 1
+    assert_eq "A2" "$(git -C "$REPO" show HEAD:art/a.txt)" "the commit holds the formatted text" || return 1
+    assert_eq "" "$(git -C "$REPO" status --porcelain=v1 -uall)" "the file and the index agree with the commit" || return 1
+}
+
+# 1.4 B2: the hook rewrites only the staged copy, so the file on disk differs
+# from the commit. The commit stands (it holds the named path only), and the
+# helper exits 4 naming the path; the file stays as the caller wrote it.
+test_a_hook_that_rewrites_only_the_staged_copy_leaves_the_commit_standing() {
+    _mk_repo
+    _hook pre-commit 'echo FORMATTED > .git/f.tmp
+h=$(git hash-object -w .git/f.tmp)
+git update-index --cacheinfo 100644,$h,art/a.txt'
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    assert_eq "4" "$RC" "the commit stands, with a difference: $ERR" || return 1
+    assert_eq "$(git -C "$REPO" rev-parse HEAD)" "$OUT" "stdout is the sha" || return 1
+    assert_eq "committed $OUT, but a hook changed what was staged, so these files differ from the commit:
+  art/a.txt" "$ERR" "the path that differs is named" || return 1
+    assert_eq "M	art/a.txt" "$(_head_changes)" "the commit holds the named path only" || return 1
+    assert_eq "FORMATTED" "$(git -C "$REPO" show HEAD:art/a.txt)" "the commit holds the hook's text" || return 1
+    assert_eq "a2" "$(cat "$REPO/art/a.txt")" "the file is the caller's" || return 1
+}
+
+# Proof 2: the hook appends to a peer's already-modified file and stages
+# nothing. The commit holds only the named path, so it stands, and the helper
+# exits 4 naming the file the hook changed, which its status alone would not
+# show.
+test_a_hook_that_changes_an_unnamed_file_leaves_the_commit_standing() {
+    _mk_repo
+    _hook pre-commit 'echo hooked >> code/c.txt'
+    echo c2 > "$REPO/code/c.txt"
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    assert_eq "4" "$RC" "the commit stands, with a difference: $ERR" || return 1
+    assert_eq "$(git -C "$REPO" rev-parse HEAD)" "$OUT" "stdout is the sha" || return 1
+    assert_eq "committed $OUT, but a hook changed these files or index entries that were not named:
+  code/c.txt" "$ERR" "the changed file is named" || return 1
+    assert_eq "M	art/a.txt" "$(_head_changes)" "the commit holds the named path only" || return 1
+}
+
+# Exit 5: a hook puts a peer's edit in the commit, and the undo cannot move
+# HEAD back (a reference-transaction hook refuses any move to an ancestor).
+# The commit stands, and the helper says so, naming the paths it holds.
+test_a_failed_undo_says_the_commit_stands() {
+    _mk_repo
+    _hook pre-commit 'git add -u'
+    _hook reference-transaction '[ "$1" = prepared ] || exit 0
+while read -r old new ref; do
+    case "$old$new" in *0000000000000000000000000000000000000000*) continue ;; esac
+    [ "$old" != "$new" ] || continue
+    if git merge-base --is-ancestor "$new" "$old"; then exit 1; fi
+done
+exit 0'
+    echo c2 > "$REPO/code/c.txt"
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    assert_eq "5" "$RC" "the undo failed: $ERR" || return 1
+    local sha last
+    sha=$(git -C "$REPO" rev-parse HEAD)
+    last=$(printf '%s\n' "$ERR" | tail -n 2)
+    assert_eq "the commit $sha stands and holds paths that were not named, and cs could not undo it:
+  code/c.txt" "$last" "the helper says the commit stands" || return 1
+    assert_eq "M	art/a.txt
+M	code/c.txt" "$(_head_changes)" "the commit is the polluted one" || return 1
+}
+
+# A post-commit hook commits again: HEAD is no longer the helper's commit,
+# so it cannot tell its own commit apart, checks nothing and undoes nothing,
+# and exits 5 saying so; the hook's commit is not dropped.
+test_a_head_moved_during_the_commit_is_not_undone() {
+    _mk_repo
+    _hook post-commit 'git update-ref HEAD $(git commit-tree HEAD^{tree} -p HEAD -m extra)'
+    _snap
+    local head
+    head=$(git -C "$REPO" rev-parse HEAD)
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    _commit_paths -m one --since "$head" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    assert_eq "5" "$RC" "the moved HEAD is reported: $ERR" || return 1
+    assert_eq "HEAD moved during the commit: $(git -C "$REPO" rev-parse HEAD) is not a child of $head, so cs cannot tell its commit apart; it checked and undid nothing" \
+        "$ERR" "the helper says HEAD moved" || return 1
+    assert_eq "extra" "$(git -C "$REPO" log -1 --format=%s)" "the hook's commit stays" || return 1
+}
+
 run_test test_commits_the_named_paths_and_nothing_else
 run_test test_refuses_a_path_outside_the_write_set
 run_test test_refuses_any_spelling_of_cs
@@ -306,5 +553,15 @@ run_test test_refuses_another_letter_case_of_a_tracked_path
 run_test test_refuses_an_unnamed_change_in_the_write_set_unless_left
 run_test test_refuses_a_moved_head_and_a_merge_in_progress
 run_test test_refuses_a_held_index_lock
+run_test test_undoes_a_commit_a_hook_put_unnamed_paths_in
+run_test test_undoes_a_commit_a_hook_put_a_cs_path_in
+run_test test_an_undo_names_the_files_a_hook_changed_on_disk
+run_test test_a_failing_hook_leaves_the_index_byte_for_byte
+run_test test_an_index_lock_held_at_the_restore_keeps_the_copy
+run_test test_a_formatter_hook_that_stages_its_rewrite_ends_clean
+run_test test_a_hook_that_rewrites_only_the_staged_copy_leaves_the_commit_standing
+run_test test_a_hook_that_changes_an_unnamed_file_leaves_the_commit_standing
+run_test test_a_failed_undo_says_the_commit_stands
+run_test test_a_head_moved_during_the_commit_is_not_undone
 
 report_results

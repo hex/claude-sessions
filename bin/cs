@@ -15836,9 +15836,11 @@ _commit_paths_main() {
     cd -- "$top" || error "cannot enter $top"
 
     tmp=$(mktemp -d "${TMPDIR:-/tmp}/cs-commit-paths.XXXXXX") || error "cannot make a scratch folder"
-    # The trap runs after this function's locals are gone: it gets the path.
+    # The trap runs after this function's locals are gone: it reads globals.
     _commit_paths_scratch="$tmp"
-    trap 'rm -rf -- "$_commit_paths_scratch"' EXIT
+    _commit_paths_copy=""
+    _commit_paths_keep_copy=""
+    trap _commit_paths_cleanup EXIT
     {
         while IFS= read -r -d '' p || [ -n "$p" ]; do
             printf '%s\0' "$p"
@@ -15905,24 +15907,195 @@ _commit_paths_main() {
         fi
     done < "$tmp/changed"
 
-    _commit_paths_commit_and_prove "$msg" "$tmp" "$head"
+    _commit_paths_commit_and_prove "$msg" "$tmp" "$head" "$lockdir" "$index"
 }
 
-# The commit and its proofs: the only git commit in this file. Named paths
-# are in <tmp>/named, the status before in <tmp>/before. Returns the exit
-# code of the contract and prints the sha when the commit stands.
-_commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before
-    local msg="$1" tmp="$2" prev="$3" sha
+# The commit and its proofs: the only git commit in this file. The named
+# paths are in <tmp>/named and the status from before in <tmp>/before; the
+# caller holds <lock folder>/commit.lock. Exits with the contract's code,
+# printing the sha when the commit stands.
+_commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, lock folder, index file
+    local msg="$1" tmp="$2" prev="$3" lockdir="$4" index="$5" copy sha parent rec rc=0
+    copy=$(mktemp "$lockdir/index.XXXXXX") || error "cannot make a copy of the index in $lockdir; nothing committed"
+    _commit_paths_copy="$copy"
+    cp -- "$index" "$copy" || error "cannot copy $index; nothing committed"
     _commit_paths_untracked_named "$tmp/before" "$tmp/named" > "$tmp/untracked"
-    if [ -s "$tmp/untracked" ]; then
-        git --literal-pathspecs add -N --pathspec-from-file="$tmp/untracked" --pathspec-file-nul >&2 \
-            || error "git add -N failed"
+    _commit_paths_others "$tmp/before" "$tmp/named" > "$tmp/others.before"
+    if [ -s "$tmp/untracked" ] \
+        && ! git --literal-pathspecs add -N --pathspec-from-file="$tmp/untracked" --pathspec-file-nul >&2; then
+        _commit_paths_fail "$index" "$copy" "git add -N failed"
     fi
-    git --literal-pathspecs commit -q --only -m "$msg" \
-        --pathspec-from-file="$tmp/named" --pathspec-file-nul >&2 \
-        || error "git commit failed"
-    sha=$(git rev-parse --verify -q HEAD) || error "cannot read HEAD after the commit"
+    if ! git --literal-pathspecs commit -q --only -m "$msg" \
+        --pathspec-from-file="$tmp/named" --pathspec-file-nul >&2; then
+        _commit_paths_fail "$index" "$copy" "git commit failed"
+    fi
+    sha=$(git rev-parse --verify -q HEAD) || _commit_paths_unproven "git cannot read HEAD after the commit"
+    parent=$(git rev-parse --verify -q "$sha^") || parent=""
+    if [ "$parent" != "$prev" ]; then
+        printf '%s\n' "HEAD moved during the commit: $sha is not a child of $prev, so cs cannot tell its commit apart; it checked and undid nothing" >&2
+        exit 5
+    fi
+
+    # Proof 1: the commit's own diff names no path that was not named.
+    git diff-tree -r --no-renames --name-only -z --no-commit-id "$prev" "$sha" > "$tmp/in_commit" \
+        || _commit_paths_unproven "committed $sha, but git cannot list what it holds"
+    _commit_paths_not_named "$tmp/in_commit" "$tmp/named" > "$tmp/extra"
+    if [ -s "$tmp/extra" ]; then
+        _commit_paths_undo "$tmp" "$prev" "$sha" "$index" "$copy"
+    fi
+
+    # Proof 2: no path that was not named changed in the index or on disk.
+    cs_checkout_status "$PWD" "$tmp/after" || _commit_paths_unproven "committed $sha, but git status failed after it"
+    _commit_paths_others "$tmp/after" "$tmp/named" > "$tmp/others.after"
+    _commit_paths_entries_differ "$tmp/others.before" "$tmp/others.after" > "$tmp/changed_others"
+    if [ -s "$tmp/changed_others" ]; then
+        printf '%s\n' "committed $sha, but a hook changed these files or index entries that were not named:" >&2
+        _commit_paths_print "$tmp/changed_others"
+        rc=4
+    fi
+
+    # Proof 3: each named path git still lists reads the same in the commit
+    # and on disk; a stale index entry alone (a formatter's) is staged.
+    : > "$tmp/stale"
+    while IFS= read -r -d '' rec; do
+        _commit_paths_listed "${rec:3}" "$tmp/named" || continue
+        if git --no-optional-locks --literal-pathspecs diff --quiet "$sha" -- "${rec:3}" \
+            && git --literal-pathspecs add -- "${rec:3}" >&2; then
+            continue
+        fi
+        printf '%s\0' "${rec:3}" >> "$tmp/stale"
+    done < "$tmp/after"
+    if [ -s "$tmp/stale" ]; then
+        printf '%s\n' "committed $sha, but a hook changed what was staged, so these files differ from the commit:" >&2
+        _commit_paths_print "$tmp/stale"
+        rc=4
+    fi
     printf '%s\n' "$sha"
+    exit "$rc"
+}
+
+# A hook put unnamed paths (<tmp>/extra) in commit <sha>: move HEAD back to
+# <prev> only if it is still <sha>, put the index back from <copy>, and exit
+# 3; exit 5 when HEAD cannot be moved back, 2 when the index cannot be put
+# back. The undo leaves the files on disk as the hook left them and says so.
+_commit_paths_undo() {  # tmp folder, prev, sha, index file, copy
+    local tmp="$1" prev="$2" sha="$3" index="$4" copy="$5"
+    if ! git update-ref -m "cs -commit-paths: undo $sha" HEAD "$prev" "$sha" >&2; then
+        printf '%s\n' "the commit $sha stands and holds paths that were not named, and cs could not undo it:" >&2
+        _commit_paths_print "$tmp/extra"
+        exit 5
+    fi
+    _commit_paths_restore_index "$index" "$copy" \
+        || _commit_paths_index_lost "undid the commit $sha, which a hook filled with paths that were not named, but the index could not be restored: $index.lock is held" "$copy"
+    printf '%s\n' "undid the commit $sha: a hook put paths in it that were not named:" >&2
+    _commit_paths_print "$tmp/extra"
+    if cs_checkout_status "$PWD" "$tmp/after"; then
+        _commit_paths_others "$tmp/after" "$tmp/named" > "$tmp/others.after"
+        _commit_paths_entries_differ "$tmp/others.before" "$tmp/others.after" > "$tmp/changed_others"
+        if [ -s "$tmp/changed_others" ]; then
+            printf '%s\n' "a hook also changed these files that were not named; they stay as it left them:" >&2
+            _commit_paths_print "$tmp/changed_others"
+        fi
+    else
+        printf '%s\n' "git status failed after the undo, so cs cannot say whether a hook changed other files" >&2
+    fi
+    exit 3
+}
+
+# A git step failed after the copy: put the index back and exit 1, or exit 2
+# naming the copy when the index cannot be put back.
+_commit_paths_fail() {  # index file, copy, what failed
+    _commit_paths_restore_index "$1" "$2" \
+        || _commit_paths_index_lost "$3, and the index could not be restored: $1.lock is held" "$2"
+    error "$3; the index is as it was; nothing committed"
+}
+
+# Exit 2: the index could not be put back. The copy is kept and named.
+_commit_paths_index_lost() {  # message, copy
+    _commit_paths_keep_copy=1
+    printf "${RED}Error: %s${NC}\n" "$1; the index from before the call is kept at $2" >&2
+    exit 2
+}
+
+# The commit stands and cs cannot prove what it holds or left (git failed
+# reading it): exit 4, saying why.
+_commit_paths_unproven() {  # message
+    printf '%s\n' "$1" >&2
+    exit 4
+}
+
+# git's own protocol for replacing the index: write index.lock with an
+# exclusive create, then rename it over the index. Fails, holding nothing,
+# when index.lock exists.
+_commit_paths_restore_index() {  # index file, copy
+    ( set -C; cat -- "$2" > "$1.lock" ) 2>/dev/null || return 1
+    if ! mv -f -- "$1.lock" "$1"; then
+        rm -f -- "$1.lock"
+        return 1
+    fi
+}
+
+# Removes the scratch folder, and the copy of the index unless exit 2 keeps it.
+_commit_paths_cleanup() {
+    rm -rf -- "$_commit_paths_scratch"
+    [ -z "$_commit_paths_copy" ] || [ -n "$_commit_paths_keep_copy" ] || rm -f -- "$_commit_paths_copy"
+}
+
+# One line per NUL-ended path of <file>, indented, on stderr.
+_commit_paths_print() {  # file
+    local p
+    while IFS= read -r -d '' p; do
+        printf '  %s\n' "$p" >&2
+    done < "$1"
+}
+
+# The NUL-ended paths of <paths file> that <named file> does not hold.
+_commit_paths_not_named() {  # paths file, named file
+    local p
+    while IFS= read -r -d '' p; do
+        _commit_paths_listed "$p" "$2" || printf '%s\0' "$p"
+    done < "$1"
+}
+
+# One NUL-ended entry per status record of a path that was not named: the
+# hash of what is on disk there ("-" for nothing or a folder), a space and the
+# record. git status reads the same for a file modified before and after a
+# hook's edit; the hash does not.
+_commit_paths_others() {  # status file, named file
+    local rec p h
+    while IFS= read -r -d '' rec; do
+        p="${rec:3}"
+        ! _commit_paths_listed "$p" "$2" || continue
+        if [ -L "$p" ]; then
+            h=$(readlink -- "$p" | git hash-object --stdin) || h="?"
+        elif [ -f "$p" ]; then
+            h=$(git hash-object --no-filters -- "$p") || h="?"
+        else
+            h="-"
+        fi
+        printf '%s %s\0' "$h" "$rec"
+    done < "$1"
+}
+
+# The paths whose entry is in one of two _commit_paths_others files and not
+# the other, NUL-ended, each once.
+_commit_paths_entries_differ() {  # entries before, entries after
+    local e p seen="$1.seen"
+    : > "$seen"
+    for e in "$1" "$2"; do
+        while IFS= read -r -d '' p; do
+            if [ "$e" = "$1" ]; then
+                ! _commit_paths_listed "$p" "$2" || continue
+            else
+                ! _commit_paths_listed "$p" "$1" || continue
+            fi
+            p="${p#* }"
+            p="${p:3}"
+            ! _commit_paths_listed "$p" "$seen" || continue
+            printf '%s\0' "$p" >> "$seen"
+            printf '%s\0' "$p"
+        done < "$e"
+    done
 }
 
 # The named paths that git lists as untracked, NUL-ended.
