@@ -18,6 +18,7 @@ cs runs under `set -euo pipefail`, on bash 3.2 and on BSD as well as GNU userlan
 - A test that asserts conditional output and does not stage the condition. When the output depends on a binary on `PATH`, an env var or a key, the test must set that up itself, or it passes on one machine and fails on another.
 - An `assert_*` call without `|| return 1`. `run_test` calls each test as `"$test_name" || status=$?`, so errexit is off and a failed assert in the middle of a test prints `FAIL` while the test passes.
 - A new code path where cs commits or runs `git add` on files under `.cs/`. A session directory can be a user's own repository. The only git writes cs makes are the commit that creates a session, the `-finish` merge commit and the autosave shadow ref.
+- commit the named paths a caller asked for, never under .cs/
 - A new file write inside a session directory that is not classified for multi-user use. Per-machine values go in the untracked `.cs/local/`, append-only logs get `merge=union` in `setup_merge_attributes`, and a date in a tracked file comes from git history, never from the local clock.
 - A validation that checks the input and not the output of a transform. The name `path` passes an identifier check, and upper-casing turns it into `PATH`.
 
