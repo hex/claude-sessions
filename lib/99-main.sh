@@ -674,6 +674,7 @@ main() {
             # .cs/private made by hand.
             _refuse_unmounted_meta "$wt_base" "$base_dir"
             confirm_clean_worktree_base "$base_dir" "$wt_base"
+            _require_worktree_base "$base_dir" "$wt_base"
             _offer_import_roots "$base_dir" "$launch_unattended"
             session_dir=$(create_worktree_session "$base_dir" "$wt_base" "$wt_task") || exit 1
         else

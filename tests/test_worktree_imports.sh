@@ -1074,6 +1074,28 @@ test_import_offer_writes_through_no_link() {
     done
 }
 
+# A create cs refuses whatever the answer, as of a base with no branch
+# checked out, measures nothing, asks nothing and writes nothing.
+test_import_offer_asks_nothing_of_a_base_cs_refuses() {
+    local name=off-detached bin output status answer base_dir
+    base_dir="$CS_SESSIONS_ROOT/$name"
+    bin=$(_offer_du_bin) || { echo "  FAIL: could not stage du"; return 1; }
+    _offer_base "$name" || return 1
+    _offer_sizes "$name"
+    git -C "$base_dir" checkout -q --detach || return 1
+    for answer in y n; do
+        status=0
+        output=$(printf '%s\n' "$answer" | PATH="$bin:$PATH" CS_ASSUME_TTY=1 "$CS_BIN" "$name@task-$answer" 2>&1) || status=$?
+        assert_eq "1" "$status" "$answer: the feature is refused: $output" || return 1
+        assert_eq "Error: Session '$name' is detached (no branch checked out), so a feature would have no branch to land on. Check out the branch the feature should land on, then try again." \
+            "$(grep -o 'Error: .*' <<< "$output")" "$answer: for the base's missing branch" || return 1
+        assert_eq "0" "$(grep -cF 'git ignores it' <<< "$output")" "$answer: nothing is offered: $output" || return 1
+        assert_eq "" "$(cat "$TEST_TMPDIR/du.log")" "$answer: nothing is measured" || return 1
+        assert_not_exists "$base_dir/.worktreeinclude" "$answer: no .worktreeinclude is written" || return 1
+        assert_eq "" "$(ls -A "$base_dir/.cs/local")" "$answer: nor any record" || return 1
+    done
+}
+
 run_test test_import_root_arrives_whole_and_private
 run_test test_import_root_arrives_whole_with_gnu_cp
 run_test test_import_root_refusals_come_before_the_worktree_exists
@@ -1096,5 +1118,6 @@ run_test test_import_offer_yes_writes_the_lines_and_clones_the_directories
 run_test test_import_offer_no_is_remembered_and_measures_nothing_again
 run_test test_import_offer_without_a_person_asks_and_writes_nothing
 run_test test_import_offer_writes_through_no_link
+run_test test_import_offer_asks_nothing_of_a_base_cs_refuses
 
 report_results
