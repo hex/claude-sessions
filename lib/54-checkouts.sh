@@ -44,8 +44,9 @@ _cs_checkout_key_ok() {  # key
 
 # git status of <toplevel> into <file>: --porcelain=v1 -z -uall --no-renames,
 # NUL-ended "XY path" records, every record with a path component that is
-# .cs in any letter case dropped (a session's records, at any depth). Written by redirection, never held in a
-# variable, so a NUL or a newline in a name survives. THE place .cs/ leaves
+# .cs in any letter case dropped (a session's records, at any depth).
+# Written by redirection, never held in a variable, so a NUL or a newline in
+# a name survives. THE place .cs/ leaves
 # the job machinery. git reads the toplevel alone (no GIT_DIR, GIT_WORK_TREE,
 # GIT_COMMON_DIR or GIT_INDEX_FILE) and takes no optional lock, so a status
 # never rewrites the index.
