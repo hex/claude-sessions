@@ -142,7 +142,13 @@ _spawn_precheck() {  # name, [window], [asker]
     [ -z "$writer" ] || IFS=$'\037' read -r kind f1 f2 f3 f4 <<< "$writer"
     case "$rc:$kind" in
         0:session)
-            [ ! "$SESSIONS_ROOT/$f1" -ef "$SESSIONS_ROOT/$name" ] || error "Session $name is already live"
+            # The same entry, typed in another letter case on a volume that
+            # ignores case, is the target itself; an entry that is a link to
+            # the running session's folder is named by the session that runs.
+            if [ "$f1" = "$name" ] || { [ "$SESSIONS_ROOT/$f1" -ef "$SESSIONS_ROOT/$name" ] \
+                && [ ! -L "$SESSIONS_ROOT/$f1" ] && [ ! -L "$SESSIONS_ROOT/$name" ]; }; then
+                error "Session $name is already live"
+            fi
             error "Session $f1 is live in $name's checkout"
             ;;
         0:claim)

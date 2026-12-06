@@ -318,6 +318,19 @@ test_spawn_keys_sessions_linked_from_beside_the_root_by_their_toplevel() {
     assert_not_exists "$CS_SESSIONS_ROOT/.spawn/api.seed" "no seed staged" || return 1
 }
 
+# A sessions-root entry that is a link to a running session's folder is
+# that session's checkout: the refusal names the session that runs.
+test_spawn_into_a_link_to_a_running_session_names_the_session_that_runs() {
+    create_test_session alpha > /dev/null
+    ln -s "$CS_SESSIONS_ROOT/alpha" "$CS_SESSIONS_ROOT/alias"
+    printf '%s\n' "claude --name alpha" > "$TEST_TMPDIR/ps-lines"
+    local out rc=0
+    out=$(_spawn_from_terminal alias --task t 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the spawn into the link exits 1" || return 1
+    assert_eq "Error: Session alpha is live in alias's checkout" "$out" "the refusal names the session that runs" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/.spawn/alias.seed" "no seed staged" || return 1
+}
+
 run_test test_spawn_refuses_a_session_a_lockless_claude_runs_in
 run_test test_spawn_refuses_a_checkout_a_job_holds
 run_test test_spawn_passes_a_stale_claim_and_names_it
@@ -329,5 +342,6 @@ run_test test_spawn_keys_a_plain_session_by_its_folder_under_a_root_in_a_reposit
 run_test test_spawn_refuses_when_ps_cannot_list_processes
 run_test test_spawn_keys_sessions_linked_from_the_repository_around_the_root_by_its_toplevel
 run_test test_spawn_keys_sessions_linked_from_beside_the_root_by_their_toplevel
+run_test test_spawn_into_a_link_to_a_running_session_names_the_session_that_runs
 
 report_results
