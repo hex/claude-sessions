@@ -543,6 +543,72 @@ test_a_head_moved_during_the_commit_is_not_undone() {
     assert_eq "extra" "$(git -C "$REPO" log -1 --format=%s)" "the hook's commit stays" || return 1
 }
 
+# 1.4 F: names with a space and with a newline are committed as named, and a
+# peer's staged rename outside the write set stays staged as a deletion and
+# an addition.
+test_commits_odd_names_and_leaves_a_staged_rename_outside() {
+    _mk_repo
+    git -C "$REPO" mv code/c.txt code/d.txt
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    echo n > "$REPO/art/new.txt"
+    echo x > "$REPO/art/sp ace.txt"
+    echo y > "$REPO/art/new"$'\n'"line.txt"
+    _name art/a.txt art/new.txt "art/sp ace.txt" "art/new"$'\n'"line.txt"
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    assert_eq "0" "$RC" "the commit is made: $ERR" || return 1
+    assert_eq "art/a.txt|art/new"$'\n'"line.txt|art/new.txt|art/sp ace.txt|" \
+        "$(git -C "$REPO" diff-tree -r --no-commit-id --name-only -z HEAD | tr '\0' '|')" \
+        "the commit holds the four named paths" || return 1
+    assert_eq "D  code/c.txt
+A  code/d.txt" "$(git -C "$REPO" status --porcelain=v1 -uall --no-renames)" "the rename is still staged" || return 1
+}
+
+# A file named art/*.txt is that file, not a pattern: art/a.txt, changed
+# before the work started, stays out of the commit.
+test_takes_a_name_that_is_a_glob_literally() {
+    _mk_repo
+    echo user > "$REPO/art/a.txt"
+    _snap
+    echo star > "$REPO/art/*.txt"
+    _name 'art/*.txt'
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    assert_eq "0" "$RC" "the commit is made: $ERR" || return 1
+    assert_eq "A	art/*.txt" "$(_head_changes)" "the commit holds the file of that name only" || return 1
+    assert_eq " M art/a.txt" "$(git -C "$REPO" status --porcelain=v1 -uall)" "art/a.txt stays changed" || return 1
+}
+
+# 1.4 I: the write set is the whole checkout and .cs/ is tracked. The launch
+# wrote .cs/brief.md before the snapshot; the worker then edits
+# .cs/README.md and adds .cs/narrative.md. None of them is drift, the commit
+# holds the named path only, and they stay as they were; naming one of them
+# is refused.
+test_a_whole_checkout_write_set_never_sees_cs() {
+    _mk_repo
+    mkdir "$REPO/.cs"
+    echo r > "$REPO/.cs/README.md"
+    git -C "$REPO" add .cs/README.md
+    git -C "$REPO" commit -qm records
+    echo b > "$REPO/.cs/brief.md"
+    _snap
+    echo r2 > "$REPO/.cs/README.md"
+    echo n > "$REPO/.cs/narrative.md"
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    local head
+    head=$(git -C "$REPO" rev-parse HEAD)
+    _commit_paths -m one --since "$head" --within . --snapshot "$TEST_TMPDIR/snap"
+    assert_eq "0" "$RC" "the commit is made: $ERR" || return 1
+    assert_eq "M	art/a.txt" "$(_head_changes)" "the commit holds the named path only" || return 1
+    assert_eq " M .cs/README.md
+?? .cs/brief.md
+?? .cs/narrative.md" "$(git -C "$REPO" status --porcelain=v1 -uall)" "the .cs paths stay as they were" || return 1
+    _name .cs/README.md
+    _before
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within . --snapshot "$TEST_TMPDIR/snap"
+    _assert_refused "Error: git does not list .cs/README.md as changed under that exact name, and lists nothing under .cs/; nothing committed" || return 1
+}
+
 run_test test_commits_the_named_paths_and_nothing_else
 run_test test_refuses_a_path_outside_the_write_set
 run_test test_refuses_any_spelling_of_cs
@@ -563,5 +629,8 @@ run_test test_a_hook_that_rewrites_only_the_staged_copy_leaves_the_commit_standi
 run_test test_a_hook_that_changes_an_unnamed_file_leaves_the_commit_standing
 run_test test_a_failed_undo_says_the_commit_stands
 run_test test_a_head_moved_during_the_commit_is_not_undone
+run_test test_commits_odd_names_and_leaves_a_staged_rename_outside
+run_test test_takes_a_name_that_is_a_glob_literally
+run_test test_a_whole_checkout_write_set_never_sees_cs
 
 report_results
