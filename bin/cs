@@ -9160,6 +9160,175 @@ _worktree_import_roots() {  # base_dir out err_file
     printf '%s' "$notes"
 }
 
+# The size from which a directory git ignores whole is offered as an import
+# root at a new feature (_offer_import_roots), in KiB as du -sk counts them:
+# 100 MB.
+CS_IMPORT_OFFER_MIN_KIB=102400
+
+# The file in a base's machine-local .cs/local that names, one path from the
+# base a line, each directory a person declined to have cloned into features
+# (_offer_import_roots); cs never offers one of them again. Each machine's
+# person answers for their own disk.
+CS_IMPORT_DECLINED_FILE=".cs/local/worktree-imports-declined"
+
+# Prints, one a line as "<KiB> <path>", each directory under <base_dir> worth
+# offering as an import root: git ignores it whole, so the line "/<path>/"
+# names it as a root (_worktree_import_line), du -sk counts at least
+# CS_IMPORT_OFFER_MIN_KIB in it, it is none of .cs, .claude and .git, it is
+# no regenerable directory and lies under none (CS_REGENERABLE_DIRS: a build
+# or an install writes it again, or it holds absolute paths), and
+# <declined>, one path a line, does not name it. Every other check comes
+# before du's, so a base whose directories are all declined is not
+# measured, and the root checks, which walk the directory as du does, come
+# after it, for the ones big enough. A name that cannot be one line of
+# .worktreeinclude (a backslash, a newline) is not offered. A directory du
+# cannot measure is not offered, and why goes to stderr. Prints why, and
+# fails, when git cannot list or check the directories. What git, du, find
+# and perl say on stderr goes through <err_file> (_run_apart). Runs
+# command-substituted: never exits.
+_import_offer_candidates() {  # base_dir declined err_file
+    local base="$1" listing ignored said path kib status nl=$'\n'
+    if ! _run_apart "$3" listing said _git_names "$base" ls-files -z --others --ignored --exclude-standard --directory; then
+        printf 'git could not list the directories it ignores in %s, so no feature was created:\n%s\n' "$base" "$said"
+        return 1
+    fi
+    # git lists a directory that holds nothing but what it ignores beside
+    # the directories it ignores; check-ignore keeps the latter.
+    listing=$(printf '%s\n' "$listing" \
+        | env LC_ALL=C awk '/\/$/ && index($0, "\\") == 0 && $0 !~ /^\.(cs|claude|git)\//' \
+        | _regenerable_filter other)
+    [ -n "$listing" ] || return 0
+    status=0
+    ignored=$(printf '%s\n' "$listing" | tr '\n' '\0' | git -C "$base" check-ignore -z --stdin 2> "$3" | tr '\0' '\n') || status=$?
+    if [ "$status" != 0 ] && [ "$status" != 1 ]; then
+        printf 'git could not say which directories it ignores in %s, so no feature was created:\n%s\n' "$base" "$(cat -- "$3")"
+        return 1
+    fi
+    while IFS= read -r path; do
+        path=${path%/}
+        [ -n "$path" ] || continue
+        case "$nl$2$nl" in *"$nl$path$nl"*) continue ;; esac
+        if ! _run_apart "$3" kib said du -sk "$base/$path" || [ -z "${kib%%[!0-9]*}" ]; then
+            printf 'cs could not measure %s, so it does not offer to clone it into features:\n%s\n' \
+                "$(_printable_name "$base/$path")" "$said" >&2
+            continue
+        fi
+        kib=${kib%%[!0-9]*}
+        [ "$kib" -ge "$CS_IMPORT_OFFER_MIN_KIB" ] || continue
+        status=0
+        said=$(_worktree_import_line "$base" "/$path/" "$3" "the line cs would add to $base/.worktreeinclude") || status=$?
+        case "$status" in
+            0) printf '%s %s\n' "$kib" "$path" ;;
+            2|3|4) ;;
+            *)
+                printf '%s\n' "$said"
+                return 1
+                ;;
+        esac
+    done <<< "$ignored"
+}
+
+# At a new feature of <base_dir> that has no .worktreeinclude, offers once
+# to clone into each new feature every directory worth it
+# (_import_offer_candidates). A base that has the file is the user's to
+# write, and is offered nothing. On a terminal a person watches
+# (cs_interactive, and no <unattended> mark from a window cs opened), asks
+# one question naming each directory, its size and the line it adds: y
+# writes those lines to a new .worktreeinclude, so this create and every
+# later one clone them as import roots, and any other answer records them in
+# CS_IMPORT_DECLINED_FILE. Input that ends records nothing, and so does an
+# empty line after the update offer asked (UPDATE_OFFER_ASKED), which shows
+# the question again: the offer reads one key, and the Enter after it is no
+# answer here. Elsewhere it asks and writes nothing, and names on stderr each
+# directory, its size and the line to add. Runs in the main shell before the
+# create, which runs command-substituted, so the question reaches the
+# terminal and a refusal stops cs: it refuses the feature when it cannot
+# list the directories, write the file through no link, or record the
+# answer. cs never commits or adds the file.
+_offer_import_roots() {  # base_dir unattended
+    local base="$1" record="$1/$CS_IMPORT_DECLINED_FILE" declined="" err candidates entry answer said i
+    local keys="[y/N]" verb=copy capability="" question
+    local -a paths=() sizes=() lines=()
+    [ -d "$base/.git" ] && [ ! -L "$base/.git" ] || return 0
+    [ ! -e "$base/.worktreeinclude" ] || return 0
+    if [ -f "$record" ]; then
+        declined=$(cat -- "$record") \
+            || error "cs could not read $record, which lists the directories you declined to clone into features, so no feature was created"
+    fi
+    err=$(mktemp "${TMPDIR:-/tmp}/cs-stderr.XXXXXX" 2>&1) \
+        || error "Could not make a file to hold what git and du say while cs looks for directories to clone into features, so no feature was created:
+$err"
+    if ! candidates=$(_import_offer_candidates "$base" "$declined" "$err"); then
+        rm -f "$err"
+        error "$candidates"
+    fi
+    rm -f "$err"
+    [ -n "$candidates" ] || return 0
+    while IFS= read -r entry; do
+        sizes+=("${entry%% *}")
+        paths+=("${entry#* }")
+        lines+=("/${entry#* }/")
+    done <<< "$candidates"
+    if ! cs_interactive || [ -n "$2" ]; then
+        for i in "${!paths[@]}"; do
+            info "$(_printable_name "${paths[i]}/") is $(_kib_human "${sizes[i]}") and git ignores it, so this feature starts without it. To clone it into each new feature, add the line $(_printable_name "${lines[i]}") to $base/.worktreeinclude." >&2
+        done
+        return 0
+    fi
+    # A volume cs cannot read reads as one that copies.
+    if capability=$(_clone_capability "$base" "$SESSIONS_ROOT") && [ "$capability" = clone ]; then
+        verb=clone
+    fi
+    printf '\n'
+    for i in "${!paths[@]}"; do
+        printf '    %s is %s and git ignores it: the line %s in .worktreeinclude would %s it into each new feature.\n' \
+            "$(_printable_name "${paths[i]}/")" "$(_kib_human "${sizes[i]}")" "$(_printable_name "${lines[i]}")" "$verb"
+    done
+    case "$capability" in
+        "copy "*) printf '    cs cannot clone them here, since %s, so each new feature would get a full copy.\n' "${capability#copy }" ;;
+        *) ;;
+    esac
+    if [ "${#lines[@]}" = 1 ]; then
+        question="Add this line to $base/.worktreeinclude?"
+    else
+        question="Add these ${#lines[@]} lines to $base/.worktreeinclude?"
+    fi
+    [ -z "$UPDATE_OFFER_ASKED" ] || keys="[y/n]"
+    while :; do
+        printf '    %s  %b%s%b %b›%b ' "$question" "$DIM" "$keys" "$NC" "$GOLD" "$NC"
+        if ! read -r answer; then
+            printf '\n    No answer, so cs records nothing and asks again at the next new feature.\n'
+            return 0
+        fi
+        if [ -n "$answer" ] || [ -z "$UPDATE_OFFER_ASKED" ]; then
+            break
+        fi
+    done
+    if [[ "$answer" =~ ^[Yy]$ ]]; then
+        if [ -L "$base/.worktreeinclude" ]; then
+            error "$base/.worktreeinclude is a link, and cs writes no file through a link, so no feature was created. Replace the link with a file, or remove it, then create the feature again."
+        fi
+        # set -C: the write fails rather than replace a file or follow a
+        # link that appeared since the check.
+        said=$( { set -C; printf '%s\n' "# cs added the lines below when you agreed to clone each directory into every new feature" "${lines[@]}" > "$base/.worktreeinclude"; } 2>&1 ) \
+            || error "cs could not write $base/.worktreeinclude, so no feature was created:
+$said"
+        if [ "${#lines[@]}" = 1 ]; then
+            info "Added 1 line to $base/.worktreeinclude, so this feature and each new one get that directory. cs does not commit the file; commit it if you want it kept."
+        else
+            info "Added ${#lines[@]} lines to $base/.worktreeinclude, so this feature and each new one get those directories. cs does not commit the file; commit it if you want it kept."
+        fi
+        return 0
+    fi
+    if _path_goes_through_a_link "$base" "$CS_IMPORT_DECLINED_FILE"; then
+        error "cs records the directories you decline to clone into features in $record, and a link is on that path, so no feature was created. Replace the link with a directory or a file, then create the feature again."
+    fi
+    said=$( { mkdir -p -- "${record%/*}" && printf '%s\n' "${paths[@]}" >> "$record"; } 2>&1 ) \
+        || error "cs could not record your answer in $record, so no feature was created:
+$said"
+    info "cs will not offer these directories again; $record lists the ones you declined."
+}
+
 # Prints the notice a copy of the roots listed in <roots> from <base_dir>
 # into <dest_dir>'s volume gives, <why> saying why it is no clone. Prints
 # why, and fails, when the copy would leave under 10% of that volume free
@@ -24590,6 +24759,7 @@ main() {
             # .cs/private made by hand.
             _refuse_unmounted_meta "$wt_base" "$base_dir"
             confirm_clean_worktree_base "$base_dir" "$wt_base"
+            _offer_import_roots "$base_dir" "$launch_unattended"
             session_dir=$(create_worktree_session "$base_dir" "$wt_base" "$wt_task") || exit 1
         else
             # No migrate_session on this path, so its refusal of committed or

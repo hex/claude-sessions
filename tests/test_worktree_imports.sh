@@ -818,6 +818,116 @@ test_import_root_remove_lists_only_what_changed_and_removes_locked_directories()
     return "$status"
 }
 
+# A directory to put first on PATH whose du answers "du -sk <dir>" with the
+# KiB a line of $TEST_TMPDIR/du.sizes gives for a path ending as that
+# line's path does ("<kib><tab>/<base>/<path>"), and runs the real du for
+# anything else. It logs each call's arguments to $TEST_TMPDIR/du.log, one
+# call a line, so a test counts what cs measured.
+_offer_du_bin() {
+    local bin="$TEST_TMPDIR/offer-du-bin" du_bin
+    du_bin=$(command -v du) || return 1
+    mkdir -p "$bin"
+    : > "$TEST_TMPDIR/du.sizes"
+    : > "$TEST_TMPDIR/du.log"
+    cat > "$bin/du" << STUB
+#!/bin/sh
+printf '%s\n' "\$*" >> "$TEST_TMPDIR/du.log"
+if [ "\$#" = 2 ] && [ "\$1" = -sk ]; then
+    kib=\$(awk -F '\t' -v p="\$2" 'length(p) >= length(\$2) && substr(p, length(p) - length(\$2) + 1) == \$2 { print \$1 }' "$TEST_TMPDIR/du.sizes")
+    if [ -n "\$kib" ]; then
+        printf '%s\t%s\n' "\$kib" "\$2"
+        exit 0
+    fi
+fi
+exec "$du_bin" "\$@"
+STUB
+    chmod +x "$bin/du"
+    printf '%s\n' "$bin"
+}
+
+# A base with no .worktreeinclude whose .gitignore hides .cs/, .claude/,
+# Library/, cache/, small/, node_modules/ and build/, holding one file in
+# each of those directories, in other/Library/ (whose parent git does not
+# ignore, and holds nothing else), and in untr/deep/Library/ (whose parent
+# holds a file git does not ignore). build/ holds a file git tracks.
+_offer_base() {  # name
+    local base_dir="$CS_SESSIONS_ROOT/$1" d
+    mkdir -p "$base_dir/.cs"/{memory,local} "$base_dir/spikes/night-look" "$base_dir/build"
+    echo "# Project readme" > "$base_dir/README.md"
+    printf 'scene\n' > "$base_dir/spikes/night-look/scene.txt"
+    printf '.cs/\n.claude/\nLibrary/\ncache/\nsmall/\nnode_modules/\nbuild/\n' > "$base_dir/.gitignore"
+    printf 'k\n' > "$base_dir/build/keep.txt"
+    (cd "$base_dir" && git init -q && git config core.autocrlf false && git add -A && git add -f build/keep.txt && git commit -q -m init) || return 1
+    for d in spikes/night-look/Library cache small node_modules .claude/big other/Library untr/deep/Library build; do
+        mkdir -p "$base_dir/$d" && printf '%s\n' "$d" > "$base_dir/$d/f.bin" || return 1
+    done
+    printf 'u\n' > "$base_dir/untr/u.txt"
+}
+
+# The sizes du reports for the directories of _offer_base <name>: three of
+# 100 MB or more that qualify (cache/ at exactly 100 MB), one a KiB short,
+# and three larger ones cs never offers: a regenerable directory, one under
+# .claude/, and one holding a file git tracks. other/Library/ keeps its real,
+# small size.
+_offer_sizes() {  # name
+    printf '%s\t/%s/%s\n' \
+        1572864 "$1" spikes/night-look/Library \
+        102400 "$1" cache \
+        102399 "$1" small \
+        204800 "$1" untr/deep/Library \
+        5242880 "$1" node_modules \
+        5242880 "$1" .claude \
+        5242880 "$1" build >> "$TEST_TMPDIR/du.sizes"
+}
+
+# At a new feature of a base with no .worktreeinclude, cs asks once about
+# every directory git ignores whole that is 100 MB or more and could be an
+# import root, naming its size and the line it would add. A yes writes those
+# lines to the base's .worktreeinclude, anchored to the base's top, and this
+# create clones each as an import root, leaving a same-named small directory
+# elsewhere uncopied. The next create reads the file and asks nothing,
+# measuring nothing it did not name.
+test_import_offer_yes_writes_the_lines_and_clones_the_directories() {
+    local name=off-yes bin output status=0 base_dir wt
+    base_dir="$CS_SESSIONS_ROOT/$name" wt="$CS_SESSIONS_ROOT/$name@task1"
+    bin=$(_offer_du_bin) || { echo "  FAIL: could not stage du"; return 1; }
+    _offer_base "$name" || return 1
+    _offer_sizes "$name"
+    output=$(printf 'y\n' | PATH="$bin:$PATH" CS_ASSUME_TTY=1 "$CS_BIN" "$name@task1" 2>&1) || status=$?
+    assert_eq "0" "$status" "the feature is created: $output" || return 1
+    assert_output_contains "$output" "    cache/ is 100.0 MB and git ignores it: the line /cache/ in .worktreeinclude would clone it into each new feature." "names cache/ at exactly 100 MB" || return 1
+    assert_output_contains "$output" "    spikes/night-look/Library/ is 1.5 GB and git ignores it: the line /spikes/night-look/Library/ in .worktreeinclude would clone it into each new feature." "names the Library under a tracked parent" || return 1
+    assert_output_contains "$output" "    untr/deep/Library/ is 200.0 MB and git ignores it: the line /untr/deep/Library/ in .worktreeinclude would clone it into each new feature." "names the Library under an untracked parent" || return 1
+    assert_output_contains "$output" "    Add these 3 lines to $base_dir/.worktreeinclude?" "asks once" || return 1
+    assert_eq "3" "$(printf '%s\n' "$output" | grep -c 'and git ignores it')" "and offers nothing else: $output" || return 1
+    assert_eq "# cs added the lines below when you agreed to clone each directory into every new feature
+/cache/
+/spikes/night-look/Library/
+/untr/deep/Library/" "$(cat "$base_dir/.worktreeinclude" 2>/dev/null)" "the lines are written" || return 1
+    assert_output_contains "$output" "Added 3 lines to $base_dir/.worktreeinclude, so this feature and each new one get those directories. cs does not commit the file; commit it if you want it kept." "says it wrote the file and leaves the commit" || return 1
+    assert_eq "cache
+spikes/night-look/Library
+untr/deep/Library" "$(tr '\0' '\n' < "$base_dir/.cs/local/worktree-imports/task1/roots" 2>/dev/null)" "this create copies each as an import root" || return 1
+    assert_eq "cache|spikes/night-look/Library|untr/deep/Library" \
+        "$(cat "$wt/cache/f.bin" "$wt/spikes/night-look/Library/f.bin" "$wt/untr/deep/Library/f.bin" 2>/dev/null | paste -sd '|' -)" "and each arrives" || return 1
+    assert_not_exists "$wt/other/Library" "a same-named small directory elsewhere is not copied" || return 1
+    assert_not_exists "$wt/small" "nor the one a KiB short" || return 1
+    assert_not_exists "$base_dir/.cs/local/worktree-imports-declined" "a yes records no decline" || return 1
+    assert_eq "" "$(grep -E '/(node_modules|\.claude)$' "$TEST_TMPDIR/du.log")" "the regenerable and .claude directories are never measured" || return 1
+    assert_output_contains "$(cat "$TEST_TMPDIR/du.log")" "-sk $base_dir/cache" "the offer measured with du" || return 1
+    # A directory that appears later is not offered while the file exists,
+    # nor measured.
+    mkdir -p "$base_dir/late" && printf 'l\n' > "$base_dir/late/f.bin" && printf 'late/\n' >> "$base_dir/.git/info/exclude" || return 1
+    printf '5242880\t/%s/late\n' "$name" >> "$TEST_TMPDIR/du.sizes"
+    : > "$TEST_TMPDIR/du.log"
+    status=0
+    output=$(printf 'y\n' | PATH="$bin:$PATH" CS_ASSUME_TTY=1 "$CS_BIN" "$name@task2" 2>&1) || status=$?
+    assert_eq "0" "$status" "the next feature is created: $output" || return 1
+    assert_output_not_contains "$output" "git ignores it" "and asks nothing" || return 1
+    assert_eq "" "$(grep -F '/late' "$TEST_TMPDIR/du.log")" "nor measures a directory the file does not name" || return 1
+    assert_eq "spikes/night-look/Library" "$(cat "$CS_SESSIONS_ROOT/$name@task2/spikes/night-look/Library/f.bin" 2>/dev/null)" "it still clones the roots" || return 1
+}
+
 run_test test_import_root_arrives_whole_and_private
 run_test test_import_root_arrives_whole_with_gnu_cp
 run_test test_import_root_refusals_come_before_the_worktree_exists
@@ -836,5 +946,6 @@ run_test test_import_root_locked_file_is_unlocked_before_the_removal
 run_test test_import_root_record_the_feature_can_write_decides_nothing
 run_test test_import_root_with_a_directory_its_owner_cannot_write
 run_test test_import_root_remove_lists_only_what_changed_and_removes_locked_directories
+run_test test_import_offer_yes_writes_the_lines_and_clones_the_directories
 
 report_results
