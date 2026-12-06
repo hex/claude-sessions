@@ -139,10 +139,10 @@ _commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, index fi
     _commit_paths_others "$tmp/before" "$tmp/named" > "$tmp/others.before" \
         || error "cannot read the files git lists as changed; nothing committed"
     if [ -s "$tmp/untracked" ] \
-        && ! git --literal-pathspecs add -N --pathspec-from-file="$tmp/untracked" --pathspec-file-nul >&2; then
+        && ! _commit_paths_git_hooks --literal-pathspecs add -N --pathspec-from-file="$tmp/untracked" --pathspec-file-nul >&2; then
         _commit_paths_fail "$index" "$copy" "git add -N failed"
     fi
-    if ! git --literal-pathspecs commit -q --only -m "$msg" \
+    if ! _commit_paths_git_hooks --literal-pathspecs commit -q --only -m "$msg" \
         --pathspec-from-file="$tmp/named" --pathspec-file-nul >&2; then
         _commit_paths_fail "$index" "$copy" "git commit failed"
     fi
@@ -178,7 +178,7 @@ _commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, index fi
     while IFS= read -r -d '' rec; do
         _commit_paths_listed "${rec:3}" "$tmp/named" || continue
         if git --no-optional-locks --literal-pathspecs diff --quiet "$sha" -- "${rec:3}" \
-            && git --literal-pathspecs add -- "${rec:3}" >&2; then
+            && _commit_paths_git_hooks --literal-pathspecs add -- "${rec:3}" >&2; then
             continue
         fi
         printf '%s\0' "${rec:3}" >> "$tmp/stale"
@@ -198,7 +198,7 @@ _commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, index fi
 # back. The undo leaves the files on disk as the hook left them and says so.
 _commit_paths_undo() {  # tmp folder, prev, sha, index file, copy
     local tmp="$1" prev="$2" sha="$3" index="$4" copy="$5"
-    if ! git update-ref -m "cs -commit-paths: undo $sha" HEAD "$prev" "$sha" >&2; then
+    if ! _commit_paths_git_hooks update-ref -m "cs -commit-paths: undo $sha" HEAD "$prev" "$sha" >&2; then
         printf '%s\n' "the commit $sha stands and holds paths that were not named, and cs could not undo it:" >&2
         _commit_paths_print "$tmp/extra"
         exit 5
@@ -241,6 +241,13 @@ _commit_paths_unproven() {  # message, sha or ""
     printf '%s\n' "$1" >&2
     [ -z "$2" ] || printf '%s\n' "$2"
     exit 4
+}
+
+# git for a command that can run a hook (add, commit, update-ref), with the
+# lock's descriptor closed: a hook, or a child it leaves running, never holds
+# the helper's lock past the call.
+_commit_paths_git_hooks() {  # git arguments...
+    git "$@" 9>&-
 }
 
 # git's own protocol for replacing the index: write index.lock with an

@@ -684,6 +684,28 @@ test_its_own_files_never_show_in_the_checkout() {
     assert_eq "M	art/a.txt" "$(_head_changes)" "the second commit holds the named path only" || return 1
 }
 
+# A post-commit hook leaves a child running in the background. The child
+# must not inherit the helper's lock: the next call takes the lock at once.
+test_a_hooks_background_child_does_not_hold_the_lock() {
+    _mk_repo
+    mkfifo "$TEST_TMPDIR/fifo"
+    _hook post-commit "(cat '$TEST_TMPDIR/fifo' > /dev/null 2>&1 &)"
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    local first="$RC" t0 t1
+    _snap
+    echo a3 > "$REPO/art/a.txt"
+    t0=$(date +%s)
+    _commit_paths -m two --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    t1=$(date +%s)
+    : <> "$TEST_TMPDIR/fifo"
+    assert_eq "0" "$first" "the first call commits" || return 1
+    assert_eq "0" "$RC" "the second call is not held off by the hook's child: $ERR" || return 1
+    [ $((t1 - t0)) -lt 10 ] || { echo "  FAIL: the second call took $((t1 - t0)) s"; return 1; }
+}
+
 run_test test_commits_the_named_paths_and_nothing_else
 run_test test_runs_from_a_folder_below_the_toplevel
 run_test test_refuses_a_path_outside_the_write_set
@@ -712,5 +734,7 @@ run_test test_a_whole_checkout_write_set_never_sees_cs
 run_test test_a_cs_folder_at_any_depth_is_never_seen
 
 run_test test_its_own_files_never_show_in_the_checkout
+
+run_test test_a_hooks_background_child_does_not_hold_the_lock
 
 report_results
