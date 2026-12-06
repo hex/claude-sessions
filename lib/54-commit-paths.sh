@@ -150,7 +150,7 @@ _commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, lock fol
         --pathspec-from-file="$tmp/named" --pathspec-file-nul >&2; then
         _commit_paths_fail "$index" "$copy" "git commit failed"
     fi
-    sha=$(git rev-parse --verify -q HEAD) || _commit_paths_unproven "git cannot read HEAD after the commit"
+    sha=$(git rev-parse --verify -q HEAD) || _commit_paths_unproven "git committed, but cannot read HEAD after the commit" ""
     parent=$(git rev-parse --verify -q "$sha^") || parent=""
     if [ "$parent" != "$prev" ]; then
         printf '%s\n' "HEAD moved during the commit: $sha is not a child of $prev, so cs cannot tell its commit apart; it checked and undid nothing" >&2
@@ -159,14 +159,14 @@ _commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, lock fol
 
     # Proof 1: the commit's own diff names no path that was not named.
     git diff-tree -r --no-renames --name-only -z --no-commit-id "$prev" "$sha" > "$tmp/in_commit" \
-        || _commit_paths_unproven "committed $sha, but git cannot list what it holds"
+        || _commit_paths_unproven "committed $sha, but git cannot list what it holds" "$sha"
     _commit_paths_not_named "$tmp/in_commit" "$tmp/named" > "$tmp/extra"
     if [ -s "$tmp/extra" ]; then
         _commit_paths_undo "$tmp" "$prev" "$sha" "$index" "$copy"
     fi
 
     # Proof 2: no path that was not named changed in the index or on disk.
-    cs_checkout_status "$PWD" "$tmp/after" || _commit_paths_unproven "committed $sha, but git status failed after it"
+    cs_checkout_status "$PWD" "$tmp/after" || _commit_paths_unproven "committed $sha, but git status failed after it" "$sha"
     _commit_paths_others "$tmp/after" "$tmp/named" > "$tmp/others.after"
     _commit_paths_entries_differ "$tmp/others.before" "$tmp/others.after" > "$tmp/changed_others"
     if [ -s "$tmp/changed_others" ]; then
@@ -239,9 +239,10 @@ _commit_paths_index_lost() {  # message, copy
 }
 
 # The commit stands and cs cannot prove what it holds or left (git failed
-# reading it): exit 4, saying why.
-_commit_paths_unproven() {  # message
+# reading it): exit 4, saying why, with the sha on stdout when it is known.
+_commit_paths_unproven() {  # message, sha or ""
     printf '%s\n' "$1" >&2
+    [ -z "$2" ] || printf '%s\n' "$2"
     exit 4
 }
 
