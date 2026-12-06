@@ -16265,9 +16265,10 @@ _commit_paths_once() {
 }
 
 # NUL-ended records of the paths git lists, each
-# "<fact>\t<path>": one "w <hash> <XY>" per path, the hash of what is on disk
-# there (of a link's target text; "-" for nothing or a folder) and its status
-# letters, and its index entries as git ls-files -s prints them ("<mode>
+# "<fact>\t<path>": one "w <hash> <XY> <x>" per path, the hash of what is on
+# disk there (of a link's target text; "-" for nothing or a folder), its
+# status letters and "x" for a regular file with its executable bit set
+# ("-" otherwise), and its index entries as git ls-files -s prints them ("<mode>
 # <blob> <stage>"). git status reads the same for a file modified before and
 # after a hook's edit, or restaged; the hash and the entries do not.
 # The regular files are hashed in one git hash-object --stdin-paths call,
@@ -16286,9 +16287,16 @@ _commit_paths_others() {  # status file, scratch prefix
         printf '%s\0' "$p" >> "$pre.paths"
         if [ -L "$p" ]; then
             h=$(readlink -- "$p" | git hash-object --stdin) || return 1
+            xy="$xy -"
         elif [ ! -f "$p" ]; then
             h="-"
+            xy="$xy -"
         else
+            if [ -x "$p" ]; then
+                xy="$xy x"
+            else
+                xy="$xy -"
+            fi
             case "$p" in
                 '"'* | *$'\n'* | *$'\r'*)
                     h=$(git hash-object --no-filters -- "$p") || return 1

@@ -990,6 +990,23 @@ test_two_thousand_changed_files_in_the_write_set_take_under_fifteen_seconds() {
     [ $((t1 - t0)) -lt 15 ] || { echo "  FAIL: the call took $((t1 - t0)) s, not under 15 s"; return 1; }
 }
 
+# A peer's code/c.txt is modified, and a post-commit hook makes it
+# executable: its content and index entry read the same, its mode on disk
+# does not. The commit stands, and the helper exits 4 naming the path.
+test_a_hook_that_makes_an_unnamed_file_executable_leaves_the_commit_standing() {
+    _mk_repo
+    echo c2 > "$REPO/code/c.txt"
+    _hook post-commit 'chmod +x code/c.txt'
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    assert_eq "4" "$RC" "the mode change is reported: $ERR" || return 1
+    assert_eq "$(git -C "$REPO" rev-parse HEAD)" "$OUT" "the sha on stdout" || return 1
+    assert_eq "committed $OUT, but a hook changed these files or index entries that were not named:
+  code/c.txt" "$ERR" "the helper names the path" || return 1
+}
+
 run_test test_commits_the_named_paths_and_nothing_else
 run_test test_runs_from_a_folder_below_the_toplevel
 run_test test_refuses_a_path_outside_the_write_set
@@ -1042,5 +1059,7 @@ run_test test_an_fsmonitor_hooks_background_child_does_not_hold_the_lock
 run_test test_runs_one_git_and_ignores_an_inherited_cs_git
 
 run_test test_two_thousand_changed_files_in_the_write_set_take_under_fifteen_seconds
+
+run_test test_a_hook_that_makes_an_unnamed_file_executable_leaves_the_commit_standing
 
 report_results
