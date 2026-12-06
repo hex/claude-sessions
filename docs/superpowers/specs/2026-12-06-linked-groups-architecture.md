@@ -275,6 +275,8 @@ With --job, exits 4 and 5 write the paths to the claim's differs.
 
 With `--job`: the claim of the cwd's checkout must name that group and job and hold `taken` and `snapshot`; when `CLAUDE_SESSION_NAME` is set it must be the taker. The branch, head and snapshot come from the claim folder and the write set from the group's `job` (read only); a read job is refused. The rules are design section 6's 1 to 12, with two differences from the prototype. `.cs/` is never seen, because both status reads go through `cs_checkout_status`, so "a named path must be one git lists, byte for byte" refuses `.cs/x` and `.CS/x` with no second test. And the commit and its three proofs are one function, `_commit_paths_commit_and_prove`, the only `git commit` in the file. A write job needs a git checkout: `job-new --mode write` refuses a member that is not in one.
 
+Known limit: after a failed `git commit`, the helper cannot tell a commit a peer made on the checkout's branch in that window from one a hook made, so it treats both as a hook's and undoes one that sits one commit atop the start.
+
 ### 4.6 `lib/54-groups.sh`
 
 ```
