@@ -1138,6 +1138,54 @@ test_import_offer_asks_nothing_of_a_base_cs_refuses() {
     done
 }
 
+# A small base whose committed .gitignore hides .cs/ and .claude/ and the
+# lines given, for the cases that stage their own directories.
+_offer_plain_base() {  # name, .gitignore lines...
+    local base_dir="$CS_SESSIONS_ROOT/$1"
+    shift
+    mkdir -p "$base_dir/.cs"/{memory,local}
+    echo "# Project readme" > "$base_dir/README.md"
+    printf '%s\n' .cs/ .claude/ "$@" > "$base_dir/.gitignore"
+    (cd "$base_dir" && git init -q && git config core.autocrlf false && git add -A && git commit -q -m init)
+}
+
+# cs offers a directory only when the commit the feature starts from would
+# ignore it as the base does, so a yes never writes a line the create then
+# refuses: not one a .gitignore hides that ignores itself, nor one a
+# .gitignore git is told to skip hides, nor one hidden by a line the reused
+# branch cs/<feature> was made before. Each feature is created without it.
+test_import_offer_leaves_out_what_the_feature_would_not_ignore() {
+    local case name bin output status base_dir big
+    bin=$(_offer_du_bin) || { echo "  FAIL: could not stage du"; return 1; }
+    for case in self-ignored skip-worktree older-branch; do
+        name="off-$case" base_dir="$CS_SESSIONS_ROOT/off-$case" big=Big
+        case "$case" in
+            self-ignored)
+                _offer_plain_base "$name" || return 1
+                mkdir -p "$base_dir/sub/Big" && printf 't\n' > "$base_dir/sub/t.txt" && git -C "$base_dir" add sub/t.txt && git -C "$base_dir" commit -q -m sub || return 1
+                printf '.gitignore\nBig/\n' > "$base_dir/sub/.gitignore" && printf 'f\n' > "$base_dir/sub/Big/f" || return 1
+                big=sub/Big ;;
+            skip-worktree)
+                _offer_plain_base "$name" || return 1
+                git -C "$base_dir" update-index --skip-worktree .gitignore && printf 'Big/\n' >> "$base_dir/.gitignore" \
+                    && mkdir -p "$base_dir/Big" && printf 'f\n' > "$base_dir/Big/f" || return 1 ;;
+            older-branch)
+                _offer_plain_base "$name" || return 1
+                git -C "$base_dir" branch cs/task1 && printf 'Big/\n' >> "$base_dir/.gitignore" && git -C "$base_dir" commit -q -am ignore \
+                    && mkdir -p "$base_dir/Big" && printf 'f\n' > "$base_dir/Big/f" || return 1 ;;
+        esac
+        printf '300000\t/%s/%s\n' "$name" "$big" >> "$TEST_TMPDIR/du.sizes"
+        : > "$TEST_TMPDIR/du.log"
+        status=0
+        output=$(printf 'y\n' | PATH="$bin:$PATH" CS_ASSUME_TTY=1 "$CS_BIN" "$name@task1" 2>&1) || status=$?
+        assert_eq "0" "$status" "$case: the feature is created: $output" || return 1
+        assert_eq "-sk $base_dir/$big" "$(cat "$TEST_TMPDIR/du.log")" "$case: the directory is measured, so it is big enough to offer" || return 1
+        assert_eq "0" "$(grep -cF 'git ignores it' <<< "$output")" "$case: and is not offered: $output" || return 1
+        assert_not_exists "$base_dir/.worktreeinclude" "$case: no .worktreeinclude is written" || return 1
+        assert_not_exists "$CS_SESSIONS_ROOT/$name@task1/$big" "$case: the feature starts without the directory" || return 1
+    done
+}
+
 run_test test_import_root_arrives_whole_and_private
 run_test test_import_root_arrives_whole_with_gnu_cp
 run_test test_import_root_refusals_come_before_the_worktree_exists
@@ -1161,5 +1209,6 @@ run_test test_import_offer_no_is_remembered_and_measures_nothing_again
 run_test test_import_offer_without_a_person_asks_and_writes_nothing
 run_test test_import_offer_writes_through_no_link
 run_test test_import_offer_asks_nothing_of_a_base_cs_refuses
+run_test test_import_offer_leaves_out_what_the_feature_would_not_ignore
 
 report_results

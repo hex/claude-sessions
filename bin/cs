@@ -9197,23 +9197,112 @@ CS_IMPORT_OFFER_MIN_KIB=102400
 # person answers for their own disk.
 CS_IMPORT_DECLINED_FILE=".cs/local/worktree-imports-declined"
 
+# Whether a feature that starts at the commit <start> would ignore <path>
+# under <base_dir> as the base does. Git ignores a path by the .gitignore
+# files of the directories above it, by .git/info/exclude and by the user's
+# own excludes file; a feature shares the last two with its base, and what a
+# directory git ignores whole holds is copied with it. So the answer is the
+# base's when <start> holds each .gitignore above <path>, from the base's top
+# down to the directory that holds it, exactly as the base's checkout has it
+# (a regular file both sides, of one content as git stores it, or absent
+# both sides), holds a directory or nothing at each name on the way, and
+# holds nothing at <path>. That is sufficient, never necessary: a .gitignore
+# that differs by a line that does not bear on <path> reads as one that
+# differs. Returns 0 when it would; 3, printing the path from <base_dir> of
+# the first name that differs, when it may not; 1, printing why, when git
+# cannot say. What git says on stderr goes through <err_file> (_run_apart).
+# Runs command-substituted: never warns or exits.
+_import_offer_start_matches() {  # base_dir start path err_file
+    local base="$1" start="$2" path="$3" rest="$3" dir="" tree said entry name meta file sha now i
+    local -a dirs=() files=(.gitignore) held_names=() held_shas=()
+    while [ "$rest" != "${rest#*/}" ]; do
+        dir="$dir${rest%%/*}"
+        dirs+=("$dir")
+        files+=("$dir/.gitignore")
+        dir="$dir/"
+        rest=${rest#*/}
+    done
+    if ! _run_apart "$4" tree said _git_names "$base" ls-tree -z --full-tree "$start" -- "$path" ${dirs[@]+"${dirs[@]}"} "${files[@]}"; then
+        printf 'git could not read what %s holds on the way to %s, so no feature was created:\n%s\n' \
+            "$start" "$(_printable_name "$path/")" "$said"
+        return 1
+    fi
+    while IFS= read -r entry; do
+        [ -n "$entry" ] || continue
+        meta=${entry%%$'\t'*}
+        name=${entry#*$'\t'}
+        if [ "$name" = "$path" ]; then
+            printf '%s' "$name"
+            return 3
+        fi
+        for dir in ${dirs[@]+"${dirs[@]}"}; do
+            [ "$dir" = "$name" ] || continue
+            case "$meta" in
+                *" tree "*) continue 2 ;;
+                *)
+                    printf '%s' "$name"
+                    return 3
+                    ;;
+            esac
+        done
+        case "$meta" in
+            "100644 blob "*|"100755 blob "*) ;;
+            *)
+                printf '%s' "$name"
+                return 3
+                ;;
+        esac
+        held_names+=("$name")
+        held_shas+=("${meta##* }")
+    done <<< "$tree"
+    for file in "${files[@]}"; do
+        sha=""
+        for i in ${held_names[@]+"${!held_names[@]}"}; do
+            [ "${held_names[i]}" != "$file" ] || sha=${held_shas[i]}
+        done
+        if [ -L "$base/$file" ] || { [ -e "$base/$file" ] && [ ! -f "$base/$file" ]; }; then
+            printf '%s' "$file"
+            return 3
+        elif [ -f "$base/$file" ]; then
+            if [ -z "$sha" ]; then
+                printf '%s' "$file"
+                return 3
+            fi
+            if ! _run_apart "$4" now said git -C "$base" hash-object -- "$file"; then
+                printf 'git could not read %s to compare it with the one %s holds, so no feature was created:\n%s\n' \
+                    "$(_printable_name "$base/$file")" "$start" "$said"
+                return 1
+            fi
+            if [ "$now" != "$sha" ]; then
+                printf '%s' "$file"
+                return 3
+            fi
+        elif [ -n "$sha" ]; then
+            printf '%s' "$file"
+            return 3
+        fi
+    done
+}
+
 # Prints, one a line as "<KiB> <path>", each directory under <base_dir> worth
 # offering as an import root: git ignores it whole, so the line "/<path>/"
 # names it as a root (_worktree_import_line), du -sk counts at least
 # CS_IMPORT_OFFER_MIN_KIB in it, it is none of .cs, .claude and .git, it is
 # no regenerable directory and lies under none (CS_REGENERABLE_DIRS: a build
-# or an install writes it again, or it holds absolute paths), and
-# <declined>, one path a line, does not name it. Every other check comes
+# or an install writes it again, or it holds absolute paths), <declined>,
+# one path a line, does not name it, and a feature that starts at the commit
+# <start> would ignore it as the base does (_import_offer_start_matches).
+# Every other check but that last comes
 # before du's, so a base whose directories are all declined is not
-# measured, and the root checks, which walk the directory as du does, come
-# after it, for the ones big enough. A name that cannot be one line of
+# measured, and the root checks, which walk the directory as du does, and
+# that last come after it, for the ones big enough. A name that cannot be one line of
 # .worktreeinclude (a backslash, a newline) is not offered. A directory du
 # cannot measure is not offered, and why goes to stderr. Prints why, and
 # fails, when git cannot list or check the directories. What git, du, find
 # and perl say on stderr goes through <err_file> (_run_apart). Runs
 # command-substituted: never exits.
-_import_offer_candidates() {  # base_dir declined err_file
-    local base="$1" listing ignored unsettled="" unsettled_read="" source said path kib status nl=$'\n'
+_import_offer_candidates() {  # base_dir declined err_file start
+    local base="$1" listing ignored said path kib status nl=$'\n'
     if ! _run_apart "$3" listing said _git_names "$base" ls-files -z --others --ignored --exclude-standard --directory; then
         printf 'git could not list the directories it ignores in %s, so no feature was created:\n%s\n' "$base" "$said"
         return 1
@@ -9254,29 +9343,22 @@ _import_offer_candidates() {  # base_dir declined err_file
                 return 1
                 ;;
         esac
-        # A feature's checkout ignores a directory only by what the branch
-        # commits, so one the base ignores by a .gitignore that differs from
-        # HEAD, changed or untracked, could not be cloned there
-        # (_worktree_clone_roots). check-ignore -v names the file whose
-        # pattern ignores it. Asked only of a directory about to be offered.
-        if [ -z "$unsettled_read" ]; then
-            if ! unsettled=$( { git -C "$base" diff --name-only -z HEAD -- ':(glob)**/.gitignore' \
-                    && git -C "$base" ls-files -z --others --exclude-standard -- ':(glob)**/.gitignore'; } 2> "$3" | tr '\0' '\n'); then
-                printf 'git could not list the .gitignore files of %s that differ from its last commit, so no feature was created:\n%s\n' "$base" "$(cat -- "$3")"
-                return 1
-            fi
-            unsettled_read=1
-        fi
-        if ! source=$(printf '%s/\0' "$path" | git -C "$base" check-ignore -v -z --stdin 2> "$3" | tr '\0' '\n' | sed -n 1p); then
-            printf 'git could not say which file makes it ignore %s, so no feature was created:\n%s\n' "$(_printable_name "$path/")" "$(cat -- "$3")"
-            return 1
-        fi
-        case "$nl$unsettled$nl" in
-            *"$nl$source$nl"*)
+        # A feature's checkout ignores a directory only by what the commit it
+        # starts from holds, so one that commit would not ignore as the
+        # base does could not be cloned there (_worktree_clone_roots).
+        # Asked only of a directory about to be offered.
+        status=0
+        said=$(_import_offer_start_matches "$base" "$4" "$path" "$3") || status=$?
+        case "$status" in
+            0) printf '%s %s\n' "$kib" "$path" ;;
+            3)
                 printf 'cs does not offer to clone %s into features yet: a .gitignore line you have not committed hides it, and a feature'"'"'s checkout lacks that line. Commit it, and cs offers the directory at the next new feature.\n' \
                     "$(_printable_name "$path/")" >&2
                 ;;
-            *) printf '%s %s\n' "$kib" "$path" ;;
+            *)
+                printf '%s\n' "$said"
+                return 1
+                ;;
         esac
     done <<< "$ignored"
 }
@@ -9285,7 +9367,9 @@ _import_offer_candidates() {  # base_dir declined err_file
 # to clone into each new feature every directory worth it
 # (_import_offer_candidates). A base that has the file, or a link that leads
 # to one, is the user's to write, and is offered nothing; a link there that
-# leads to no file refuses the feature before anything is measured or asked. On a terminal a person watches
+# leads to no file refuses the feature before anything is measured or asked.
+# The feature <task> starts from its branch cs/<task> when the base has one,
+# else from the base's HEAD. On a terminal a person watches
 # (cs_interactive, and no <unattended> mark from a window cs opened), asks
 # one question naming each directory, its size and the line it adds: y
 # writes those lines to a new .worktreeinclude, so this create and every
@@ -9299,8 +9383,8 @@ _import_offer_candidates() {  # base_dir declined err_file
 # terminal and a refusal stops cs: it refuses the feature when it cannot
 # list the directories, write the file through no link, or record the
 # answer. cs never commits or adds the file.
-_offer_import_roots() {  # base_dir unattended
-    local base="$1" record="$1/$CS_IMPORT_DECLINED_FILE" declined="" err candidates entry answer said i
+_offer_import_roots() {  # base_dir unattended task
+    local base="$1" record="$1/$CS_IMPORT_DECLINED_FILE" declined="" err candidates entry answer said i start=HEAD
     local keys="[y/N]" verb=copy capability="" question
     local -a paths=() sizes=() lines=()
     [ -d "$base/.git" ] && [ ! -L "$base/.git" ] || return 0
@@ -9317,7 +9401,10 @@ _offer_import_roots() {  # base_dir unattended
     err=$(mktemp "${TMPDIR:-/tmp}/cs-stderr.XXXXXX" 2>&1) \
         || error "Could not make a file to hold what git and du say while cs looks for directories to clone into features, so no feature was created:
 $err"
-    if ! candidates=$(_import_offer_candidates "$base" "$declined" "$err"); then
+    if git -C "$base" rev-parse -q --verify "refs/heads/cs/$3^{commit}" >/dev/null 2>&1; then
+        start="refs/heads/cs/$3"
+    fi
+    if ! candidates=$(_import_offer_candidates "$base" "$declined" "$err" "$start"); then
         rm -f "$err"
         error "$candidates"
     fi
@@ -24821,7 +24908,7 @@ main() {
             _refuse_unmounted_meta "$wt_base" "$base_dir"
             confirm_clean_worktree_base "$base_dir" "$wt_base"
             _require_worktree_base "$base_dir" "$wt_base"
-            _offer_import_roots "$base_dir" "$launch_unattended"
+            _offer_import_roots "$base_dir" "$launch_unattended" "$wt_task"
             session_dir=$(create_worktree_session "$base_dir" "$wt_base" "$wt_task") || exit 1
         else
             # No migrate_session on this path, so its refusal of committed or
