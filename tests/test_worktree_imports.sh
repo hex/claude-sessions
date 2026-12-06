@@ -1028,8 +1028,9 @@ untr/deep/Library"
 # so with no terminal, as a script or cs -spawn without tmux runs it, and in
 # a window cs opened (CS_UNATTENDED), whose terminal nobody watches. It says
 # so once: it records each directory it named in the base's .cs/local, and a
-# later create, at a terminal too, neither measures nor names one again
-# until the record is deleted.
+# later create without a person neither measures nor names one again. A hint
+# is no decline: the next create at a terminal measures those directories
+# and asks, and its answer is recorded as any other.
 test_import_offer_without_a_person_names_each_directory_once() {
     local name bin output status case expected base_dir record
     bin=$(_offer_du_bin) || { echo "  FAIL: could not stage du"; return 1; }
@@ -1065,13 +1066,24 @@ $(printf 'hinted\t%s\n' cache spikes/night-look/Library untr/deep/Library)" "$(c
         assert_eq "0" "$status" "$case: the next feature is created: $output" || return 1
         assert_eq "0" "$(grep -cF 'git ignores it' <<< "$output")" "$case: and names no directory again: $output" || return 1
         assert_eq "" "$(grep -E '/(cache|Library|vendor|linkout|big)$' "$TEST_TMPDIR/du.log" | grep -vF /other/)" "$case: nor measures one" || return 1
+        # A hint is no decline: the next create at a terminal measures the
+        # directories cs named and asks about them, once.
         status=0
-        output=$(printf 'y\n' | PATH="$bin:$PATH" CS_ASSUME_TTY=1 "$CS_BIN" "$name@third" 2>&1) || status=$?
-        assert_eq "0|0" "$status|$(grep -cF 'git ignores it' <<< "$output")" "$case: a create at a terminal asks nothing of a directory already named: $output" || return 1
-        rm "$record" || return 1
+        output=$(printf 'n\n' | PATH="$bin:$PATH" CS_ASSUME_TTY=1 "$CS_BIN" "$name@third" 2>&1) || status=$?
+        assert_eq "0|1" "$status|$(grep -cF "Add these 3 lines to $base_dir/.worktreeinclude?" <<< "$output")" "$case: a create at a terminal asks about the directories cs named: $output" || return 1
+        assert_eq "-sk $base_dir/cache
+-sk $base_dir/spikes/night-look/Library
+-sk $base_dir/untr/deep/Library" "$(grep -E '/(cache|Library)$' "$TEST_TMPDIR/du.log" | grep -vF /other/)" "$case: having measured each" || return 1
+        assert_eq "cache
+spikes/night-look/Library
+untr/deep/Library" "$(cat "$base_dir/.cs/local/worktree-imports-declined" 2>/dev/null)" "$case: and the no is recorded as a decline" || return 1
+        : > "$TEST_TMPDIR/du.log"
         status=0
-        output=$(printf 'n\n' | PATH="$bin:$PATH" CS_ASSUME_TTY=1 "$CS_BIN" "$name@fourth" 2>&1) || status=$?
-        assert_eq "0|1" "$status|$(grep -cF "Add these 3 lines to $base_dir/.worktreeinclude?" <<< "$output")" "$case: with the record deleted, cs asks: $output" || return 1
+        output=$(printf 'y\n' | PATH="$bin:$PATH" CS_ASSUME_TTY=1 "$CS_BIN" "$name@fourth" 2>&1) || status=$?
+        assert_eq "0|0" "$status|$(grep -cF 'git ignores it' <<< "$output")" "$case: the create after that asks nothing: $output" || return 1
+        assert_eq "" "$(grep -E '/(cache|Library|vendor|linkout|big)$' "$TEST_TMPDIR/du.log" | grep -vF /other/)" "$case: and measures none of them" || return 1
+        assert_eq "$(printf '%s\t%s\t%s\n' link linkout linkout/out start pend/big pend/.gitignore repository vendor vendor/lib/.git)" \
+            "$(cat "$record" 2>/dev/null)" "$case: the record keeps only what cs cannot offer" || return 1
     done
 }
 
