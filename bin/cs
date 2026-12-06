@@ -9014,26 +9014,121 @@ _git_names() {  # dir args...
     git -C "$1" "${@:2}" | _names_as_lines
 }
 
+# What the line <line> of <base_dir>'s .worktreeinclude makes of the
+# directory it names. A line that ends in "/" (trailing spaces dropped, as
+# git drops them), holds no glob and no "." or ".." name, and names an
+# existing directory under <base_dir> outside .cs that git ignores whole is
+# an import root: prints its path from <base_dir> and returns 0. Such a line
+# means the whole directory, its links and empty directories included, as
+# the base holds it. Returns 2, printing nothing, for a line that names no
+# such directory. Returns 3, printing why in one line, for a directory line
+# that is no root, which keeps the file-by-file copy every line gets: it is
+# a link or under one, git tracks a file in it, git does not ignore it or a
+# file in it, or it holds a nested repository's .git (a tree copy would fork
+# that repository, or share its git directory). Returns 4, printing why,
+# when the root cannot be cloned as it is: a link inside it leads out of the
+# base's checkout, or on through more than 40 links (_CS_IMPORT_LINKS_PERL:
+# a write through the feature's copy would land outside the feature).
+# Returns 1, printing what they said, when git, find or perl cannot answer.
+# The messages name the line's source as <list>, by default the base's
+# .worktreeinclude. What git, find and perl say on stderr goes through
+# <err_file> (_run_apart). Runs command-substituted: never warns or exits.
+_worktree_import_line() {  # base_dir line err_file [list]
+    local base="$1" line="$2" list="${4:-$1/.worktreeinclude}" path said status tracked link links escaping target open repo nl=$'\n'
+    line=${line%$'\r'}
+    while [ "${line% }" != "$line" ]; do line=${line% }; done
+    case "$line" in
+        ""|"#"*|"!"*) return 2 ;;
+        */) ;;
+        *) return 2 ;;
+    esac
+    case "$line" in *[*?[\\]*) return 2 ;; esac
+    path=${line#/}
+    path=${path%/}
+    case "/$path/" in */./*|*/../*|//) return 2 ;; esac
+    case "$path" in .cs|.cs/*) return 2 ;; esac
+    if _path_goes_through_a_link "$base" "$path"; then
+        printf '%s names the directory %s, and %s is or goes through a link, so it is no import root: cs copies the files in it that git ignores one by one.' \
+            "$list" "$(_printable_name "$line")" "$(_printable_name "$base/$path")"
+        return 3
+    fi
+    [ -d "$base/$path" ] || return 2
+    if ! _run_apart "$3" tracked said _git_names "$base" ls-files -z -- ":(literal)$path/"; then
+        printf 'git could not list the files it tracks in %s, which %s names, so no feature was created:\n%s\n' \
+            "$(_printable_name "$path/")" "$list" "$said"
+        return 1
+    fi
+    if [ -n "$tracked" ]; then
+        printf '%s names the directory %s, which holds files git tracks, such as %s, so it is no import root: cs copies the files in it that git ignores one by one.' \
+            "$list" "$(_printable_name "$line")" "$(_printable_name "$(printf '%b' "${tracked%%"$nl"*}")")"
+        return 3
+    fi
+    status=0
+    said=$(git -C "$base" check-ignore -q -- "$path/" 2>&1) || status=$?
+    if [ "$status" = 1 ]; then
+        printf '%s names the directory %s, which git does not ignore whole, so it is no import root: cs copies the files in it that git ignores one by one.' \
+            "$list" "$(_printable_name "$line")"
+        return 3
+    elif [ "$status" != 0 ]; then
+        printf 'git could not say whether it ignores %s, which %s names, so no feature was created:\n%s\n' \
+            "$(_printable_name "$path/")" "$list" "$said"
+        return 1
+    fi
+    # Ignoring the directory's entries can still leave one of them out
+    # (a "!" line), which check-ignore of the directory does not see.
+    if ! _run_apart "$3" open said _git_names "$base" ls-files -z --others --exclude-standard -- ":(literal)$path/"; then
+        printf 'git could not list the files it does not ignore in %s, which %s names, so no feature was created:\n%s\n' \
+            "$(_printable_name "$path/")" "$list" "$said"
+        return 1
+    fi
+    if [ -n "$open" ]; then
+        printf '%s names the directory %s, which git does not ignore whole: it does not ignore %s, so it is no import root: cs copies the files in it that git ignores one by one.' \
+            "$list" "$(_printable_name "$line")" "$(_printable_name "$(printf '%b' "${open%%"$nl"*}")")"
+        return 3
+    fi
+    if ! _run_apart "$3" repo said find "$base/$path" -name .git -print -quit; then
+        printf 'cs could not look for a nested repository in %s, which %s names, so no feature was created:\n%s\n' \
+            "$(_printable_name "$base/$path")" "$list" "$said"
+        return 1
+    fi
+    if [ -n "$repo" ]; then
+        printf '%s names the directory %s, and %s in it belongs to a git repository nested there, so it is no import root: cs copies the files in it that git ignores one by one.' \
+            "$list" "$(_printable_name "$line")" "$(_printable_name "${repo#"$base/"}")"
+        return 3
+    fi
+    links=0
+    _run_apart "$3" escaping said perl -e "$_CS_IMPORT_LINKS_PERL" "$base" "$base/$path" || links=$?
+    if [ "$links" = 1 ] || [ "$links" = 3 ]; then
+        printf -v link '%b' "${escaping%%"$nl"*}"
+        printf -v target '%b' "${escaping#*"$nl"}"
+    fi
+    if [ "$links" = 3 ]; then
+        printf '%s names the directory %s, and %s in it is a link to %s, which leads on through more than 40 links, so cs cannot tell where a write through it would land. Replace the link with what it leads to, or remove the line, then create the feature again; no feature was created.\n' \
+            "$list" "$(_printable_name "$line")" "$(_printable_name "${link#"$base/"}")" "$(_printable_name "$target")"
+        return 4
+    elif [ "$links" = 1 ]; then
+        printf '%s names the directory %s, and %s in it is a link to %s, which from the feature'"'"'s copy leads outside the feature'"'"'s checkout, so a write through it would land outside the feature. Replace the link with what it leads to, or remove the line, then create the feature again; no feature was created.\n' \
+            "$list" "$(_printable_name "$line")" "$(_printable_name "${link#"$base/"}")" "$(_printable_name "$target")"
+        return 4
+    elif [ "$links" != 0 ]; then
+        printf 'cs could not check the links in %s, which %s names, so no feature was created:\n%s\n' \
+            "$(_printable_name "$base/$path")" "$list" "$said"
+        return 1
+    fi
+    printf '%s' "$path"
+}
+
 # Writes to <out> the import roots of <base_dir>, each ended by a NUL: the
-# lines of its .worktreeinclude that end in "/" (trailing spaces dropped, as
-# git drops them), hold no glob and no "." or ".." name, and name an
-# existing directory under <base_dir> outside .cs that git ignores whole.
-# Such a line means the whole directory, its links and empty directories
-# included, as the base holds it. A root inside another is left to it.
-# Prints, one a line, why each other directory line is no root, which keeps
-# the file-by-file copy every line gets: it is a link or under one, git
-# tracks a file in it, git does not ignore it or a file in it, or it holds a
-# nested repository's .git (a tree copy would fork that repository, or share
-# its git directory). Prints why, and fails, when a root cannot be cloned as
-# it is: a link inside it leads out of the base's checkout, or on through
-# more than 40 links (_CS_IMPORT_LINKS_PERL: a write through the feature's
-# copy would land outside the feature). What git, find and perl say on
-# stderr goes through <err_file> (_run_apart). Runs before git worktree
-# add, so a refusal leaves nothing behind. Runs command-substituted: never
-# warns or exits.
+# directories the lines of its .worktreeinclude name whole
+# (_worktree_import_line). A root inside another is left to it. Prints, one
+# a line, why each other directory line is no root. Prints why, and fails,
+# when a root cannot be cloned as it is, or when git, find or perl cannot
+# tell. What they say on stderr goes through <err_file> (_run_apart). Runs
+# before git worktree add, so a refusal leaves nothing behind. Runs
+# command-substituted: never warns or exits.
 _worktree_import_roots() {  # base_dir out err_file
-    local base="$1" list="$1/.worktreeinclude" line path said status tracked link links escaping target kept="" root other nl=$'\n'
-    local notes="" open repo
+    local base="$1" list="$1/.worktreeinclude" line said status kept="" root other nl=$'\n'
+    local notes=""
     local -a qualified=()
     # A list cs cannot read names no root here; _worktree_included_list
     # refuses it with git's own words.
@@ -9042,87 +9137,17 @@ _worktree_import_roots() {  # base_dir out err_file
         return 0
     fi
     while IFS= read -r line || [ -n "$line" ]; do
-        line=${line%$'\r'}
-        while [ "${line% }" != "$line" ]; do line=${line% }; done
-        case "$line" in
-            ""|"#"*|"!"*) continue ;;
-            */) ;;
-            *) continue ;;
-        esac
-        case "$line" in *[*?[\\]*) continue ;; esac
-        path=${line#/}
-        path=${path%/}
-        case "/$path/" in */./*|*/../*|//) continue ;; esac
-        case "$path" in .cs|.cs/*) continue ;; esac
-        if _path_goes_through_a_link "$base" "$path"; then
-            notes="$notes$(printf '%s names the directory %s, and %s is or goes through a link, so it is no import root: cs copies the files in it that git ignores one by one.' \
-                "$list" "$(_printable_name "$line")" "$(_printable_name "$base/$path")")$nl"
-            continue
-        fi
-        [ -d "$base/$path" ] || continue
-        if ! _run_apart "$3" tracked said _git_names "$base" ls-files -z -- ":(literal)$path/"; then
-            printf 'git could not list the files it tracks in %s, which %s names, so no feature was created:\n%s\n' \
-                "$(_printable_name "$path/")" "$list" "$said"
-            return 1
-        fi
-        if [ -n "$tracked" ]; then
-            notes="$notes$(printf '%s names the directory %s, which holds files git tracks, such as %s, so it is no import root: cs copies the files in it that git ignores one by one.' \
-                "$list" "$(_printable_name "$line")" "$(_printable_name "$(printf '%b' "${tracked%%"$nl"*}")")")$nl"
-            continue
-        fi
         status=0
-        said=$(git -C "$base" check-ignore -q -- "$path/" 2>&1) || status=$?
-        if [ "$status" = 1 ]; then
-            notes="$notes$(printf '%s names the directory %s, which git does not ignore whole, so it is no import root: cs copies the files in it that git ignores one by one.' \
-                "$list" "$(_printable_name "$line")")$nl"
-            continue
-        elif [ "$status" != 0 ]; then
-            printf 'git could not say whether it ignores %s, which %s names, so no feature was created:\n%s\n' \
-                "$(_printable_name "$path/")" "$list" "$said"
-            return 1
-        fi
-        # Ignoring the directory's entries can still leave one of them out
-        # (a "!" line), which check-ignore of the directory does not see.
-        if ! _run_apart "$3" open said _git_names "$base" ls-files -z --others --exclude-standard -- ":(literal)$path/"; then
-            printf 'git could not list the files it does not ignore in %s, which %s names, so no feature was created:\n%s\n' \
-                "$(_printable_name "$path/")" "$list" "$said"
-            return 1
-        fi
-        if [ -n "$open" ]; then
-            notes="$notes$(printf '%s names the directory %s, which git does not ignore whole: it does not ignore %s, so it is no import root: cs copies the files in it that git ignores one by one.' \
-                "$list" "$(_printable_name "$line")" "$(_printable_name "$(printf '%b' "${open%%"$nl"*}")")")$nl"
-            continue
-        fi
-        if ! _run_apart "$3" repo said find "$base/$path" -name .git -print -quit; then
-            printf 'cs could not look for a nested repository in %s, which %s names, so no feature was created:\n%s\n' \
-                "$(_printable_name "$base/$path")" "$list" "$said"
-            return 1
-        fi
-        if [ -n "$repo" ]; then
-            notes="$notes$(printf '%s names the directory %s, and %s in it belongs to a git repository nested there, so it is no import root: cs copies the files in it that git ignores one by one.' \
-                "$list" "$(_printable_name "$line")" "$(_printable_name "${repo#"$base/"}")")$nl"
-            continue
-        fi
-        links=0
-        _run_apart "$3" escaping said perl -e "$_CS_IMPORT_LINKS_PERL" "$base" "$base/$path" || links=$?
-        if [ "$links" = 1 ] || [ "$links" = 3 ]; then
-            printf -v link '%b' "${escaping%%"$nl"*}"
-            printf -v target '%b' "${escaping#*"$nl"}"
-        fi
-        if [ "$links" = 3 ]; then
-            printf '%s names the directory %s, and %s in it is a link to %s, which leads on through more than 40 links, so cs cannot tell where a write through it would land. Replace the link with what it leads to, or remove the line, then create the feature again; no feature was created.\n' \
-                "$list" "$(_printable_name "$line")" "$(_printable_name "${link#"$base/"}")" "$(_printable_name "$target")"
-            return 1
-        elif [ "$links" = 1 ]; then
-            printf '%s names the directory %s, and %s in it is a link to %s, which from the feature'"'"'s copy leads outside the feature'"'"'s checkout, so a write through it would land outside the feature. Replace the link with what it leads to, or remove the line, then create the feature again; no feature was created.\n' \
-                "$list" "$(_printable_name "$line")" "$(_printable_name "${link#"$base/"}")" "$(_printable_name "$target")"
-            return 1
-        elif [ "$links" != 0 ]; then
-            printf 'cs could not check the links in %s, which %s names, so no feature was created:\n%s\n' \
-                "$(_printable_name "$base/$path")" "$list" "$said"
-            return 1
-        fi
-        qualified+=("$path")
+        said=$(_worktree_import_line "$base" "$line" "$3") || status=$?
+        case "$status" in
+            0) qualified+=("$said") ;;
+            2) ;;
+            3) notes="$notes$said$nl" ;;
+            *)
+                printf '%s\n' "$said"
+                return 1
+                ;;
+        esac
     done < "$list"
     for root in ${qualified[@]+"${qualified[@]}"}; do
         for other in "${qualified[@]}"; do
