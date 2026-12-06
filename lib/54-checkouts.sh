@@ -7,15 +7,22 @@
 
 # The checkout <folder> lies in: git's toplevel when it is in a repository,
 # else <folder>, resolved with cd -P (fails, never falls back to the path as
-# given). Prints "<dev>-<ino>\037<physical toplevel>". stat is tried as
-# -c '%d-%i' first, then -f '%d-%i', by behaviour. Git runs with no
-# GIT_DIR, GIT_WORK_TREE or GIT_COMMON_DIR, so the folder alone decides.
+# given). A toplevel at or above the sessions root (the root lies inside some
+# repository) is not the session's checkout, so <folder> is used then: plain
+# sessions under such a root do not share one. Prints
+# "<dev>-<ino>\037<physical toplevel>". stat is tried as -c '%d-%i' first,
+# then -f '%d-%i', by behaviour. Git runs with no GIT_DIR, GIT_WORK_TREE or
+# GIT_COMMON_DIR, so the folder alone decides.
 cs_checkout_key() {  # folder -> rc 0 printed; 1 folder missing or unreadable; 2 stat gave no key
-    local folder top key
+    local folder top key root
     folder=$(cd -P -- "$1" 2>/dev/null && pwd -P) || return 1
     if top=$( (unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR; cd -- "$folder" && git rev-parse --show-toplevel) 2>/dev/null ) \
         && [ -n "$top" ]; then
         top=$(cd -P -- "$top" 2>/dev/null && pwd -P) || return 1
+        if root=$(cd -P -- "$SESSIONS_ROOT" 2>/dev/null && pwd -P) \
+            && _cs_lies_within "$root" "$top"; then
+            top="$folder"
+        fi
     else
         top="$folder"
     fi

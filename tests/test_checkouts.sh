@@ -235,6 +235,28 @@ test_spawn_refuses_a_checkout_whose_claim_folder_cannot_be_read() {
     assert_not_exists "$FAKE_TMUX_DIR/log" "no window opened" || return 1
 }
 
+# Sessions with no repository of their own, under a sessions root that lies
+# inside some repository, are each their own checkout: a claude running in
+# one does not hold off a spawn into another.
+test_spawn_keys_a_plain_session_by_its_folder_under_a_root_in_a_repository() {
+    unset GIT_CEILING_DIRECTORIES
+    git -C "$TEST_TMPDIR" init -q || { echo "  could not make the repository around the root"; return 1; }
+    create_test_session alpha > /dev/null
+    create_test_session beta > /dev/null
+    [ "$(git -C "$CS_SESSIONS_ROOT/alpha" rev-parse --show-toplevel)" -ef "$TEST_TMPDIR" ] \
+        || { echo "  alpha does not lie in the repository around the root"; return 1; }
+    printf '%s\n' "claude --name beta" > "$TEST_TMPDIR/ps-lines"
+    local out rc=0
+    out=$(_spawn_from_terminal alpha --task t 2>&1) || rc=$?
+    assert_eq "0" "$rc" "a claude running in beta does not hold off a spawn into alpha: $out" || return 1
+    assert_file_exists "$CS_SESSIONS_ROOT/.spawn/alpha.seed" "the seed is staged" || return 1
+    rm -f "$CS_SESSIONS_ROOT/.spawn/alpha.seed"
+    rc=0
+    out=$(_spawn_from_terminal beta --task t 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the spawn into beta itself is refused" || return 1
+    assert_eq "Error: Session beta is already live" "$out" "beta is still seen running" || return 1
+}
+
 run_test test_spawn_refuses_a_session_a_lockless_claude_runs_in
 run_test test_spawn_refuses_a_checkout_a_job_holds
 run_test test_spawn_passes_a_stale_claim_and_names_it
@@ -242,5 +264,6 @@ run_test test_spawn_reads_a_linked_session_by_the_folder_it_leads_to
 run_test test_spawn_reads_the_sessions_running_in_the_targets_checkout
 run_test test_spawn_finds_a_running_session_through_another_letter_case
 run_test test_spawn_refuses_a_checkout_whose_claim_folder_cannot_be_read
+run_test test_spawn_keys_a_plain_session_by_its_folder_under_a_root_in_a_repository
 
 report_results

@@ -196,8 +196,12 @@ Captured functions print and return codes and never warn or exit; the caller doe
 ```
 # The checkout <folder> lies in: git's toplevel when it is in a repository,
 # else <folder>, resolved with cd -P (fails, never falls back to the path as
-# given). Prints "<dev>-<ino>\037<physical toplevel>". stat is tried as
-# -c '%d-%i' first, then -f '%d-%i', by behaviour.
+# given). A toplevel at or above the sessions root (the root lies inside some
+# repository) keys the session by <folder> instead, so plain sessions there
+# do not share a checkout; a session that is its own repository, or a
+# feature worktree, keys by its toplevel as before. Prints
+# "<dev>-<ino>\037<physical toplevel>". stat is tried as -c '%d-%i' first,
+# then -f '%d-%i', by behaviour.
 cs_checkout_key() {  # folder -> rc 0 printed; 1 folder missing or unreadable; 2 stat gave no key
 }
 
@@ -605,3 +609,5 @@ Choices 1-6 as recommended: step 0 runs with one sign-in probe from a scratch HO
 Step 0 change (Alex, 2026-12-06, after the first run): claude 2.1.337 does not sign in under a scratch HOME (the probe printed `Not logged in`, exit 1; no retry). Step 0 runs instead with the user's real HOME, already signed in, from a scratch project folder, the rules under test passed with `--settings`; the user's own settings and hooks load too, which the bare and control arms account for. The mode list is read correctly: 2.1.337's `--permission-mode` choices wrap over three lines of `--help` and are `acceptEdits auto bypassPermissions manual dontAsk plan` (`manual`, not `default`).
 
 Writer identity (lead decision, 2026-12-06, after batch A): a candidate session lies in the toplevel when a folder at or above its physical folder is `-ef` the toplevel, never by string. `pwd -P` keeps the letter case that was typed while git prints the case on disk, so a string compare missed the running session when a session name or `CS_SESSIONS_ROOT` was typed in another case on a volume that ignores case.
+
+Root inside a repository (lead decision, 2026-12-06, after batch A): a session whose git toplevel lies at or above the sessions root, because the root sits inside some repository, keys by its own folder, not that toplevel, so plain sessions there do not share one checkout. A session that is its own repository, or a feature worktree, keys by its toplevel as before.
