@@ -1211,6 +1211,72 @@ test_a_branch_a_peer_moves_during_the_call_is_left_alone() {
     assert_eq "peer" "$(git -C "$REPO" log -1 --format=%s refs/heads/other)" "the peer's commit stays on its branch" || return 1
 }
 
+# A post-commit hook moves a branch that was at the start before the call and
+# resets HEAD's branch back, so the call is undone. A branch from before the
+# call, here one checked out in a sibling worktree (a peer's commit) and one
+# checked out nowhere, is never moved back: the helper names it, leaves it,
+# and exits 5.
+test_a_branch_that_was_there_before_an_undone_call_stays() {
+    _mk_repo
+    local start branch kind peer own where
+    start=$(git -C "$REPO" rev-parse HEAD)
+    branch=$(git -C "$REPO" symbolic-ref HEAD)
+    git -C "$REPO" worktree add -q -b sib "$TEST_TMPDIR/sib"
+    git -C "$REPO" branch plain
+    for kind in sib plain; do
+        _hook post-commit "git rev-parse HEAD > .git/made
+git update-ref refs/heads/$kind \"\$(git commit-tree -p refs/heads/$kind -m peer 'refs/heads/$kind^{tree}')\"
+git reset -q --soft HEAD^"
+        git -C "$REPO" checkout -q -- art/a.txt
+        _snap
+        echo "$kind" > "$REPO/art/a.txt"
+        _name art/a.txt
+        _before
+        _commit_paths -m one --since "$start" --within art/ --snapshot "$TEST_TMPDIR/snap"
+        peer=$(git -C "$REPO" rev-parse "refs/heads/$kind")
+        own=$(cat "$REPO/.git/made")
+        assert_eq "5" "$RC" "the branch is named and left ($kind): $ERR" || return 1
+        assert_eq "peer" "$(git -C "$REPO" log -1 --format=%s "refs/heads/$kind")" "the peer's commit stays ($kind)" || return 1
+        assert_eq "$start" "$(git -C "$REPO" rev-parse "$branch")" "HEAD's branch is at the start ($kind)" || return 1
+        case "$kind" in
+            sib) where="refs/heads/sib is at $peer and checked out in $TEST_TMPDIR/sib, so cs left it" ;;
+            plain) where="refs/heads/plain is at $peer; it was at the start before the call, so cs left it" ;;
+        esac
+        assert_eq "git committed $own, but a hook moved HEAD or a branch during the call:
+cs could not put back where the work started, $branch at $start; left:
+  $where
+  the commit cs made is $own" "$ERR" "the helper names the branch it left ($kind)" || return 1
+        git -C "$REPO" update-ref "refs/heads/$kind" "$start"
+    done
+}
+
+# A post-commit hook makes a branch in a new worktree, gives it a commit atop
+# the start and resets HEAD's branch back. The branch did not exist at the
+# start, but it is checked out in another worktree, so the helper leaves it.
+test_a_branch_a_hook_checks_out_in_a_new_worktree_stays() {
+    _mk_repo
+    local start branch own peer
+    start=$(git -C "$REPO" rev-parse HEAD)
+    branch=$(git -C "$REPO" symbolic-ref HEAD)
+    _hook post-commit "git rev-parse HEAD > .git/made
+unset GIT_INDEX_FILE
+git worktree add -q -b fresh '$TEST_TMPDIR/fresh' HEAD^
+git update-ref refs/heads/fresh \"\$(git commit-tree -p refs/heads/fresh -m peer 'refs/heads/fresh^{tree}')\"
+git reset -q --soft HEAD^"
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    _commit_paths -m one --since "$start" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    peer=$(git -C "$REPO" rev-parse refs/heads/fresh)
+    own=$(cat "$REPO/.git/made")
+    assert_eq "5" "$RC" "the branch is named and left: $ERR" || return 1
+    assert_eq "peer" "$(git -C "$REPO" log -1 --format=%s refs/heads/fresh)" "the branch keeps its commit" || return 1
+    assert_eq "git committed $own, but a hook moved HEAD or a branch during the call:
+cs could not put back where the work started, $branch at $start; left:
+  refs/heads/fresh is at $peer and checked out in $TEST_TMPDIR/fresh, so cs left it
+  the commit cs made is $own" "$ERR" "the helper names the branch and its worktree" || return 1
+}
+
 run_test test_commits_the_named_paths_and_nothing_else
 run_test test_runs_from_a_folder_below_the_toplevel
 run_test test_refuses_a_path_outside_the_write_set
@@ -1280,4 +1346,6 @@ run_test test_a_start_branch_a_hook_deletes_leaves_head_as_found
 
 run_test test_a_branch_a_peer_moves_during_the_call_is_left_alone
 
+run_test test_a_branch_that_was_there_before_an_undone_call_stays
+run_test test_a_branch_a_hook_checks_out_in_a_new_worktree_stays
 report_results

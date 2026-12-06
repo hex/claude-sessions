@@ -325,21 +325,28 @@ _commit_paths_print_others() {  # tmp folder, [the line that leads the list]
 # A hook moved HEAD or a branch during the call: put back where the work
 # started, deciding what to move from <tmp>/branches.before, the reading taken
 # before git commit ran, never from HEAD as hooks left it. A branch moves back
-# to <prev> only when that reading had it at <prev>, or had no such branch,
-# and its tip is now one commit whose only parent is <prev>; any other branch
-# that moved, or is gone, stays and is named. HEAD then names the start's
-# branch again (or <prev>, detached), unless that branch is gone, when HEAD
-# stays as found: cs never points HEAD at a branch that does not exist. The
+# to <prev> only when it is the start's branch or that reading had no such
+# branch, when no other worktree has it checked out (git worktree list, read
+# now), and when its tip is now one commit whose only parent is <prev>; any
+# other branch that moved, or is gone, stays and is named: a branch from
+# before the call may hold a peer's commit made in a sibling worktree. HEAD
+# then names the start's branch again (or <prev>, detached), unless that
+# branch is gone, when HEAD stays as found: cs never points HEAD at a branch
+# that does not exist. The
 # index is put back only when HEAD reads as at the start. Exits 3 when HEAD,
 # its branch and the index read as at the start and nothing is left; else 5,
 # naming what is left and <own>, the commit cs made, when it is known.
 _commit_paths_rewind() {  # tmp folder, prev, start's branch or "", index file, copy, own commit or ""
     local tmp="$1" prev="$2" startref="$3" index="$4" copy="$5" own="$6"
-    local ref old new nowref v startgone="" head_ok="" index_ok="" left="$tmp/rewind_left"
+    local ref old new nowref v top wt startgone="" head_ok="" index_ok="" left="$tmp/rewind_left"
     : > "$left"
     if ! _commit_paths_branches "$tmp/branches.after" \
         || ! _commit_paths_branch_changes "$tmp/branches.before" "$tmp/branches.after" > "$tmp/branch_changes"; then
         printf '  %s\n' "cs cannot list the branches, so it moved none" >> "$left"
+        : > "$tmp/branch_changes"
+    elif [ -s "$tmp/branch_changes" ] \
+        && ! { top=$(git rev-parse --show-toplevel) && git worktree list --porcelain -z > "$tmp/worktrees"; }; then
+        printf '  %s\n' "cs cannot list the worktrees, so it moved no branch" >> "$left"
         : > "$tmp/branch_changes"
     fi
     while read -r ref old new; do
@@ -348,10 +355,14 @@ _commit_paths_rewind() {  # tmp folder, prev, start's branch or "", index file, 
             if [ "$ref" = "$startref" ]; then
                 startgone=1
             fi
-        elif [ "$old" != - ] && [ "$old" != "$prev" ]; then
-            printf '  %s\n' "$ref is at $new; it was at $old, not at the start, so cs left it" >> "$left"
         elif [ "$new" = "$prev" ]; then
             :
+        elif wt=$(_commit_paths_checked_out_elsewhere "$tmp/worktrees" "$ref" "$top"); then
+            printf '  %s\n' "$ref is at $new and checked out in $wt, so cs left it" >> "$left"
+        elif [ "$old" != - ] && [ "$old" != "$prev" ]; then
+            printf '  %s\n' "$ref is at $new; it was at $old, not at the start, so cs left it" >> "$left"
+        elif [ "$old" != - ] && [ "$ref" != "$startref" ]; then
+            printf '  %s\n' "$ref is at $new; it was at the start before the call, so cs left it" >> "$left"
         elif _commit_paths_one_atop "$new" "$prev"; then
             if git update-ref -m "cs -commit-paths: undo $new" "$ref" "$prev" "$new" >&2; then
                 printf '  %s\n' "moved $ref back from $new to $prev" >&2
@@ -403,6 +414,27 @@ _commit_paths_rewind() {  # tmp folder, prev, start's branch or "", index file, 
         printf '  %s\n' "the commit cs made is $own" >&2
     fi
     exit 5
+}
+
+# The path of a worktree other than <top> that has <ref> checked out, from
+# the NUL-ended records of git worktree list --porcelain -z; fails when none
+# has.
+_commit_paths_checked_out_elsewhere() {  # worktrees file, ref, top
+    local rec path=""
+    while IFS= read -r -d '' rec; do
+        case "$rec" in
+            "worktree "*)
+                path="${rec#worktree }"
+                ;;
+            "branch $2")
+                if ! [ "$path" -ef "$3" ]; then
+                    printf '%s\n' "$path"
+                    return 0
+                fi
+                ;;
+        esac
+    done < "$1"
+    return 1
 }
 
 # The branches, one "<refname> <sha>" line each, sorted by name, into <file>.
