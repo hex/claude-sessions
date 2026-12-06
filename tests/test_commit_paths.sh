@@ -833,6 +833,27 @@ test_two_thousand_unnamed_changed_files_take_under_fifteen_seconds() {
     [ $((t1 - t0)) -lt 15 ] || { echo "  FAIL: the call took $((t1 - t0)) s, not under 15 s"; return 1; }
 }
 
+# A peer's code/c.txt is staged and changed again on disk (MM). A post-commit
+# hook stages other content for it: the status still reads MM and the file
+# on disk is the same, but its index entry changed. The commit stands, and
+# the helper exits 4 naming the path.
+test_a_hook_that_restages_an_unnamed_path_leaves_the_commit_standing() {
+    _mk_repo
+    echo c2 > "$REPO/code/c.txt"
+    git -C "$REPO" add code/c.txt
+    echo c3 > "$REPO/code/c.txt"
+    _hook post-commit 'b=$(printf "hook-B\n" | git hash-object -w --stdin); git update-index --cacheinfo 100644,$b,code/c.txt'
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    assert_eq "4" "$RC" "the restaged entry is reported: $ERR" || return 1
+    assert_eq "$(git -C "$REPO" rev-parse HEAD)" "$OUT" "the sha on stdout" || return 1
+    assert_eq "committed $OUT, but a hook changed these files or index entries that were not named:
+  code/c.txt" "$ERR" "the helper names the path" || return 1
+    assert_eq "MM code/c.txt" "$(git -C "$REPO" status --porcelain=v1 -uall)" "the status reads as before" || return 1
+}
+
 run_test test_commits_the_named_paths_and_nothing_else
 run_test test_runs_from_a_folder_below_the_toplevel
 run_test test_refuses_a_path_outside_the_write_set
@@ -871,5 +892,7 @@ run_test test_a_failed_commit_that_moved_head_is_put_back
 run_test test_a_branch_switched_during_the_call_is_put_back
 
 run_test test_two_thousand_unnamed_changed_files_take_under_fifteen_seconds
+
+run_test test_a_hook_that_restages_an_unnamed_path_leaves_the_commit_standing
 
 report_results

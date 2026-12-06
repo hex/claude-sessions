@@ -16178,10 +16178,12 @@ _commit_paths_not_named() {  # paths file, named file
     done < "$1"
 }
 
-# One NUL-ended record per path git lists that was not named, "w <hash>
-# <XY>\t<path>": the hash of what is on disk there (of a link's target text;
-# "-" for nothing or a folder) and its status letters. git status reads the
-# same for a file modified before and after a hook's edit; the hash does not.
+# NUL-ended records of the paths git lists that were not named, each
+# "<fact>\t<path>": one "w <hash> <XY>" per path, the hash of what is on disk
+# there (of a link's target text; "-" for nothing or a folder) and its status
+# letters, and its index entries as git ls-files -s prints them ("<mode>
+# <blob> <stage>"). git status reads the same for a file modified before and
+# after a hook's edit, or restaged; the hash and the entries do not.
 # The regular files are hashed in one git hash-object --stdin-paths call,
 # which reads a name per line and unquotes one that starts with a double
 # quote; a link, or a name that starts with a double quote or holds a
@@ -16191,10 +16193,12 @@ _commit_paths_others() {  # status file, named file, scratch prefix
     local rec p h xy pre="$3"
     : > "$pre.batch"
     : > "$pre.codes"
+    : > "$pre.paths"
     while IFS= read -r -d '' rec; do
         p="${rec:3}"
         xy="${rec:0:2}"
         ! _commit_paths_listed "$p" "$2" || continue
+        printf '%s\0' "$p" >> "$pre.paths"
         if [ -L "$p" ]; then
             h=$(readlink -- "$p" | git hash-object --stdin) || return 1
         elif [ ! -f "$p" ]; then
@@ -16213,6 +16217,9 @@ _commit_paths_others() {  # status file, named file, scratch prefix
         fi
         printf 'w %s %s\t%s\0' "$h" "$xy" "$p"
     done < "$1"
+    if [ -s "$pre.paths" ]; then
+        xargs -0 git --literal-pathspecs ls-files -s -z -- < "$pre.paths" || return 1
+    fi
     [ -s "$pre.batch" ] || return 0
     git hash-object --no-filters --stdin-paths < "$pre.batch" > "$pre.hashes" || return 1
     [ "$(wc -l < "$pre.batch")" -eq "$(wc -l < "$pre.hashes")" ] || return 1
