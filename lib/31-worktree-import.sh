@@ -632,7 +632,9 @@ _import_offer_start_matches() {  # base_dir start path err_file
             fi
             # git does not look at a file the index does not hold, or one it
             # is told to skip or to assume unchanged: that one is compared
-            # through an index apart that holds <start>'s blob alone.
+            # through an index apart that holds <start>'s blob alone, whole
+            # in its one file: a split one would leave its shared part in
+            # the base's git folder.
             index=""
             status=0
             if [ -n "$held" ] && [ "${entry%% *}" = H ]; then
@@ -640,8 +642,8 @@ _import_offer_start_matches() {  # base_dir start path err_file
             elif ! index=$(mktemp -d "${TMPDIR:-/tmp}/cs-offer-index.XXXXXX" 2> "$4"); then
                 status=2
             else
-                if GIT_INDEX_FILE="$index/index" git -C "$base" update-index --add --cacheinfo "$mode,$sha,$file" 2> "$4"; then
-                    GIT_INDEX_FILE="$index/index" GIT_OPTIONAL_LOCKS=0 git -C "$base" --literal-pathspecs -c diff.autoRefreshIndex=true diff --quiet --no-ext-diff -- "$file" 2> "$4" || status=$?
+                if GIT_INDEX_FILE="$index/index" git -C "$base" -c core.splitIndex=false update-index --add --cacheinfo "$mode,$sha,$file" 2> "$4"; then
+                    GIT_INDEX_FILE="$index/index" GIT_OPTIONAL_LOCKS=0 git -C "$base" --literal-pathspecs -c core.splitIndex=false -c diff.autoRefreshIndex=true diff --quiet --no-ext-diff -- "$file" 2> "$4" || status=$?
                 else
                     status=2
                 fi

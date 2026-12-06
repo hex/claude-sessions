@@ -1303,7 +1303,7 @@ _offer_plain_base() {  # name, .gitignore lines...
 # committed. cs names the file that differs and where the feature starts,
 # and each feature is created without the directory.
 test_import_offer_leaves_out_what_the_feature_would_not_ignore() {
-    local case name bin output status base_dir big differs start answers
+    local case name bin output status base_dir big differs start answers shared
     bin=$(_offer_du_bin) || { echo "  FAIL: could not stage du"; return 1; }
     for case in self-ignored skip-worktree assume-unchanged staged-line older-branch other-line magic-branch gitlink-branch; do
         name="off-$case" base_dir="$CS_SESSIONS_ROOT/off-$case" big=Big differs=.gitignore start="the base's last commit" answers='y\n'
@@ -1376,7 +1376,7 @@ test_import_offer_leaves_out_what_the_feature_would_not_ignore() {
     # ends where git would now write CRLF, when it was checked out with CRLF
     # line ends, and when a line with an LF end was added to such a file. So
     # does an unchanged one git is told to skip, committed as executable.
-    for case in crlf-blob lf-under-true true-set-later crlf-file-input eol-attribute crlf-file-lf-line skipped-executable no-refresh-rewritten no-refresh-skipped; do
+    for case in crlf-blob lf-under-true true-set-later crlf-file-input eol-attribute crlf-file-lf-line skipped-executable no-refresh-rewritten no-refresh-skipped split-index; do
         name="off-$case" base_dir="$CS_SESSIONS_ROOT/off-$case"
         case "$case" in
             crlf-blob)
@@ -1413,6 +1413,10 @@ test_import_offer_leaves_out_what_the_feature_would_not_ignore() {
             no-refresh-skipped)
                 _offer_plain_base "$name" Big/ || return 1
                 git -C "$base_dir" config diff.autoRefreshIndex false && git -C "$base_dir" update-index --skip-worktree .gitignore || return 1 ;;
+            split-index)
+                _offer_plain_base "$name" Big/ || return 1
+                git -C "$base_dir" config core.splitIndex true && git -C "$base_dir" update-index --split-index \
+                    && git -C "$base_dir" update-index --skip-worktree .gitignore || return 1 ;;
             skipped-executable)
                 _offer_plain_base "$name" Big/ || return 1
                 chmod +x "$base_dir/.gitignore" && git -C "$base_dir" update-index --chmod=+x .gitignore && git -C "$base_dir" commit -q -m executable \
@@ -1423,10 +1427,12 @@ test_import_offer_leaves_out_what_the_feature_would_not_ignore() {
         # a file made anew up to date.
         assert_eq "" "$(GIT_OPTIONAL_LOCKS=0 git -C "$base_dir" status --short)" "$case: git calls the base clean" || return 1
         printf '300000\t/%s/Big\n' "$name" >> "$TEST_TMPDIR/du.sizes"
+        shared=$(find "$base_dir/.git" -maxdepth 1 -name 'sharedindex.*' | wc -l | tr -d ' ')
         status=0
         output=$(printf 'y\n' | PATH="$bin:$PATH" CS_ASSUME_TTY=1 "$CS_BIN" "$name@task1" 2>&1) || status=$?
         assert_eq "0|1" "$status|$(grep -cF "Add this line to $base_dir/.worktreeinclude?" <<< "$output")" "$case: the directory is offered: $output" || return 1
         assert_eq "f" "$(cat "$CS_SESSIONS_ROOT/$name@task1/Big/f" 2>/dev/null)" "$case: and arrives" || return 1
+        assert_eq "$shared" "$(find "$base_dir/.git" -maxdepth 1 -name 'sharedindex.*' | wc -l | tr -d ' ')" "$case: the compare leaves no shared index of its own in the base's .git" || return 1
     done
 }
 
