@@ -728,6 +728,64 @@ test_refuses_a_snapshot_that_is_not_nul_ended_status_records() {
     assert_eq "0" "$RC" "well-formed records pass: $ERR" || return 1
 }
 
+# A hook moves HEAD or its branch and git commit then fails: a commit may
+# stand, HEAD may be another commit, or HEAD may name another branch. The
+# helper reads HEAD and its branch again, puts them and the index back where
+# the work started, and exits 3: HEAD, its branch, the status and the index
+# read as before the call.
+test_a_failed_commit_that_moved_head_is_put_back() {
+    _mk_repo
+    local start branch body
+    start=$(git -C "$REPO" rev-parse HEAD)
+    branch=$(git -C "$REPO" symbolic-ref HEAD)
+    for body in 'rm -f .git/index.lock' \
+        'git update-ref HEAD "$(git commit-tree -p HEAD -m sneaky "HEAD^{tree}")"' \
+        'git symbolic-ref HEAD refs/heads/other'; do
+        _hook pre-commit "$body"
+        git -C "$REPO" checkout -q -- art/a.txt
+        _snap
+        echo "$body" > "$REPO/art/a.txt"
+        _name art/a.txt
+        _before
+        _commit_paths -m one --since "$start" --within art/ --snapshot "$TEST_TMPDIR/snap"
+        assert_eq "3" "$RC" "the moved HEAD is put back ($body): $ERR" || return 1
+        assert_eq "" "$OUT" "no sha on stdout ($body)" || return 1
+        _assert_refused_state || return 1
+        case "$body" in
+            *symbolic-ref*)
+                assert_eq "git commit failed, and HEAD moved: it is refs/heads/other, which has no commit, not $branch at $start
+cs put HEAD back to $branch at $start and the index as it was: the call commits nothing" \
+                    "$(printf '%s\n' "$ERR" | tail -n 2)" "the helper says HEAD named another branch" || return 1
+                ;;
+            *)
+                assert_eq "git commit failed, and HEAD moved: it is $branch at $(_undone_commit), not $branch at $start
+cs put HEAD back to $branch at $start and the index as it was: the call commits nothing" \
+                    "$(printf '%s\n' "$ERR" | tail -n 2)" "the helper says HEAD moved ($body)" || return 1
+                ;;
+        esac
+    done
+    # A reference-transaction hook refuses every move to an ancestor: HEAD
+    # cannot be put back, and the helper exits 5 naming where HEAD is.
+    _hook pre-commit 'git update-ref HEAD "$(git commit-tree -p HEAD -m sneaky "HEAD^{tree}")"'
+    _hook reference-transaction '[ "$1" = prepared ] || exit 0
+while read -r old new ref; do
+    case "$old$new" in *0000000000000000000000000000000000000000*) continue ;; esac
+    [ "$old" != "$new" ] || continue
+    if git merge-base --is-ancestor "$new" "$old"; then exit 1; fi
+done
+exit 0'
+    git -C "$REPO" checkout -q -- art/a.txt
+    _snap
+    echo a5 > "$REPO/art/a.txt"
+    _name art/a.txt
+    _commit_paths -m one --since "$start" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    assert_eq "5" "$RC" "HEAD cannot be put back: $ERR" || return 1
+    assert_eq "cs could not put back where the work started, $branch at $start; left:
+  HEAD is $branch at $(git -C "$REPO" rev-parse HEAD)" \
+        "$(printf '%s\n' "$ERR" | tail -n 2)" "the helper names where HEAD is" || return 1
+    assert_eq "sneaky" "$(git -C "$REPO" log -1 --format=%s)" "the hook's commit stands" || return 1
+}
+
 run_test test_commits_the_named_paths_and_nothing_else
 run_test test_runs_from_a_folder_below_the_toplevel
 run_test test_refuses_a_path_outside_the_write_set
@@ -760,5 +818,7 @@ run_test test_its_own_files_never_show_in_the_checkout
 run_test test_a_hooks_background_child_does_not_hold_the_lock
 
 run_test test_refuses_a_snapshot_that_is_not_nul_ended_status_records
+
+run_test test_a_failed_commit_that_moved_head_is_put_back
 
 report_results

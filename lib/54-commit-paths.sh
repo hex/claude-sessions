@@ -27,7 +27,7 @@ _commit_paths_usage() {
 }
 
 _commit_paths_main() {
-    local msg="" since="" snap="" leave="" top head start index lock state tmp p
+    local msg="" since="" snap="" leave="" top head start startref index lock state tmp p
     local -a within=()
     _commit_paths_include_dirty=()
     while [ $# -gt 0 ]; do
@@ -88,6 +88,7 @@ _commit_paths_main() {
     head=$(git rev-parse --verify -q HEAD) || error "$top has no commit yet"
     start=$(git rev-parse --verify -q "$since^{commit}") || error "--since $since names no commit"
     [ "$head" = "$start" ] || error "HEAD is $head, not $start, where the work started; nothing committed"
+    startref=$(git symbolic-ref -q HEAD) || startref=""
     for state in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD BISECT_LOG rebase-merge rebase-apply; do
         state=$(git rev-parse --git-path "$state") || error "git cannot name $state in $top"
         if [ -e "$state" ]; then
@@ -123,15 +124,15 @@ _commit_paths_main() {
         fi
     done < "$tmp/changed"
 
-    _commit_paths_commit_and_prove "$msg" "$tmp" "$head" "$index"
+    _commit_paths_commit_and_prove "$msg" "$tmp" "$head" "$startref" "$index"
 }
 
 # The commit and its proofs: the only git commit in this file. The named
 # paths are in <tmp>/named and the status from before in <tmp>/before; the
 # caller holds the helper's lock. Exits with the contract's code, printing
 # the sha when the commit stands.
-_commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, index file
-    local msg="$1" tmp="$2" prev="$3" index="$4" copy sha parent rec rc=0
+_commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, its branch or "", index file
+    local msg="$1" tmp="$2" prev="$3" startref="$4" index="$5" copy sha parent rec rc=0
     copy=$(_commit_paths_git_path "$PWD" cs-commit-paths-index) \
         && copy=$(mktemp "$copy.XXXXXX") \
         || error "cannot make a copy of the index in the git folder of $PWD; nothing committed"
@@ -146,7 +147,11 @@ _commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, index fi
     fi
     if ! _commit_paths_git_hooks --literal-pathspecs commit -q --only -m "$msg" \
         --pathspec-from-file="$tmp/named" --pathspec-file-nul >&2; then
-        _commit_paths_fail "$index" "$copy" "git commit failed"
+        if _commit_paths_head_is "$prev" "$startref"; then
+            _commit_paths_fail "$index" "$copy" "git commit failed"
+        fi
+        printf '%s\n' "git commit failed, and HEAD moved: it is $(_commit_paths_head_now), not $(_commit_paths_head_text "$startref" "$prev")" >&2
+        _commit_paths_rewind "$tmp" "$prev" "$startref" "$index" "$copy"
     fi
     sha=$(git rev-parse --verify -q HEAD) || _commit_paths_unproven "git committed, but cannot read HEAD after the commit" ""
     parent=$(git rev-parse --verify -q "$sha^") || parent=""
@@ -209,6 +214,14 @@ _commit_paths_undo() {  # tmp folder, prev, sha, index file, copy
         || _commit_paths_index_lost "undid the commit $sha, which a hook filled with paths that were not named, but the index could not be restored: $index.lock is held" "$copy"
     printf '%s\n' "undid the commit $sha: a hook put paths in it that were not named:" >&2
     _commit_paths_print "$tmp/extra"
+    _commit_paths_print_others "$tmp"
+    exit 3
+}
+
+# After an undo: the files that were not named and that a hook changed on
+# disk, which stay as it left them, on stderr.
+_commit_paths_print_others() {  # tmp folder
+    local tmp="$1"
     if cs_checkout_status "$PWD" "$tmp/after" \
         && _commit_paths_others "$tmp/after" "$tmp/named" > "$tmp/others.after"; then
         _commit_paths_entries_differ "$tmp/others.before" "$tmp/others.after" > "$tmp/changed_others"
@@ -219,7 +232,81 @@ _commit_paths_undo() {  # tmp folder, prev, sha, index file, copy
     else
         printf '%s\n' "cs cannot read the checkout after the undo, so it cannot say whether a hook changed other files" >&2
     fi
-    exit 3
+}
+
+# A hook moved HEAD or switched its branch during the call: put back where
+# the work started. The start's branch, and the branch HEAD names now, each
+# move back to <prev> when they hold one commit atop it; HEAD names the
+# start's branch again (or <prev>, detached); the index is put back from
+# <copy>. A git step that fails here prints its own error and is caught by
+# the reading after it. Exits 3 when HEAD, its branch and the index then read
+# as at the start; else 5, naming what is left.
+_commit_paths_rewind() {  # tmp folder, prev, start's branch or "", index file, copy
+    local tmp="$1" prev="$2" startref="$3" index="$4" copy="$5" ref v now nowref index_ok=1
+    nowref=$(git symbolic-ref -q HEAD) || nowref=""
+    for ref in "$startref" "$nowref"; do
+        [ -n "$ref" ] || continue
+        v=$(git rev-parse --verify -q "$ref") || continue
+        [ "$v" != "$prev" ] || continue
+        [ "$(git rev-parse --verify -q "$v^")" = "$prev" ] || continue
+        _commit_paths_git_hooks update-ref -m "cs -commit-paths: undo $v" "$ref" "$prev" "$v" >&2 || :
+    done
+    if [ -n "$startref" ]; then
+        if [ "$nowref" != "$startref" ]; then
+            _commit_paths_git_hooks symbolic-ref -m "cs -commit-paths: back to $startref" HEAD "$startref" >&2 || :
+        fi
+    else
+        v=$(git rev-parse --verify -q HEAD) || v=""
+        if [ -n "$nowref" ] || { [ -n "$v" ] && [ "$v" != "$prev" ] \
+            && [ "$(git rev-parse --verify -q "$v^")" = "$prev" ]; }; then
+            _commit_paths_git_hooks update-ref --no-deref -m "cs -commit-paths: back to $prev" HEAD "$prev" >&2 || :
+        fi
+    fi
+    if ! _commit_paths_restore_index "$index" "$copy" || ! cmp -s -- "$index" "$copy"; then
+        index_ok=""
+    fi
+    if _commit_paths_head_is "$prev" "$startref" && [ -n "$index_ok" ]; then
+        printf '%s\n' "cs put HEAD back to $(_commit_paths_head_text "$startref" "$prev") and the index as it was: the call commits nothing" >&2
+        _commit_paths_print_others "$tmp"
+        exit 3
+    fi
+    printf '%s\n' "cs could not put back where the work started, $(_commit_paths_head_text "$startref" "$prev"); left:" >&2
+    now=$(_commit_paths_head_now)
+    if ! _commit_paths_head_is "$prev" "$startref"; then
+        printf '  %s\n' "HEAD is $now" >&2
+    fi
+    if [ -z "$index_ok" ]; then
+        _commit_paths_keep_copy=1
+        printf '  %s\n' "the index is not as it was; the index from before the call is kept at $copy" >&2
+    fi
+    exit 5
+}
+
+# True when HEAD is <sha> and names <branch> ("": detached).
+_commit_paths_head_is() {  # sha, branch or ""
+    local ref
+    ref=$(git symbolic-ref -q HEAD) || ref=""
+    [ "$ref" = "$2" ] && [ "$(git rev-parse --verify -q HEAD)" = "$1" ]
+}
+
+# HEAD as it reads now, in the words of _commit_paths_head_text.
+_commit_paths_head_now() {
+    local ref sha
+    ref=$(git symbolic-ref -q HEAD) || ref=""
+    sha=$(git rev-parse --verify -q HEAD) || sha=""
+    _commit_paths_head_text "$ref" "$sha"
+}
+
+# "<branch> at <sha>", "<branch>, which has no commit", or "a detached HEAD
+# at <sha>".
+_commit_paths_head_text() {  # branch or "", sha or ""
+    if [ -z "$1" ]; then
+        printf 'a detached HEAD at %s' "${2:-no commit}"
+    elif [ -z "$2" ]; then
+        printf '%s, which has no commit' "$1"
+    else
+        printf '%s at %s' "$1" "$2"
+    fi
 }
 
 # A git step failed after the copy: put the index back and exit 1, or exit 2
