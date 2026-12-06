@@ -374,7 +374,7 @@ The four-case deny list is a detail this sketch adds to design 3.3: `.cs` has tw
 # hold for a folder attached with --add-dir, in every permission mode?
 # Runs the real claude -p: billed, and claude reads its own credentials.
 # Run only with Alex's go-ahead:  /bin/bash step0.sh
-# Optional: STEP0_MODES="default acceptEdits" runs a subset of modes,
+# Optional: STEP0_MODES="manual acceptEdits" runs a subset of modes,
 #           STEP0_ARMS="control test" a subset of the three arms (bare control test),
 #           STEP0_MODEL=<alias> picks the model, STEP0_KEEP=1 keeps the scratch.
 # Never retried: the first run that fails to start or exits non-zero stops
