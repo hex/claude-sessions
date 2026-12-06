@@ -15807,7 +15807,8 @@ cs_checkout_writer() {  # folder, [except session] -> rc 0 writer; 1 none; 3 non
 # of the checkout it runs in. The rules are design section 6's; the exit
 # codes are architecture 4.5's:
 #   0  committed, the three proofs hold. stdout: the sha, one line.
-#   1  nothing committed; HEAD, the index and every file read as before.
+#   1  nothing committed; HEAD, its branch and the index read as before, and
+#      a file that was not named and that a hook changed is named on stderr.
 #   2  nothing committed, and the index could not be restored; stderr names
 #      the copy of the index, which is kept.
 #   3  committed, then undone: a hook put unnamed paths in it, or a hook
@@ -15974,12 +15975,12 @@ _commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, its bran
         || error "cannot read the files git lists as changed; nothing committed"
     if [ -s "$tmp/untracked" ] \
         && ! git --literal-pathspecs add -N --pathspec-from-file="$tmp/untracked" --pathspec-file-nul >&2; then
-        _commit_paths_fail "$index" "$copy" "git add -N failed"
+        _commit_paths_fail "$tmp" "$index" "$copy" "git add -N failed"
     fi
     if ! git --literal-pathspecs commit -q --only -m "$msg" \
         --pathspec-from-file="$tmp/named" --pathspec-file-nul >&2; then
         if _commit_paths_head_is "$prev" "$startref"; then
-            _commit_paths_fail "$index" "$copy" "git commit failed"
+            _commit_paths_fail "$tmp" "$index" "$copy" "git commit failed"
         fi
         printf '%s\n' "git commit failed, and HEAD moved: it is $(_commit_paths_head_now), not $(_commit_paths_head_text "$startref" "$prev")" >&2
         _commit_paths_rewind "$tmp" "$prev" "$startref" "$index" "$copy" ""
@@ -16077,19 +16078,19 @@ _commit_paths_undo() {  # tmp folder, prev, sha, index file, copy
     exit 3
 }
 
-# After an undo: the files that were not named and that a hook changed on
-# disk, which stay as it left them, on stderr.
-_commit_paths_print_others() {  # tmp folder
-    local tmp="$1"
+# After an undo or a failed git step: the files that were not named and that
+# a hook changed, which stay as it left them, on stderr.
+_commit_paths_print_others() {  # tmp folder, [the line that leads the list]
+    local tmp="$1" lead="${2:-a hook also changed these files that were not named; they stay as it left them:}"
     if cs_checkout_status "$PWD" "$tmp/after" \
         && _commit_paths_others "$tmp/after" "$tmp/o.after" > "$tmp/others.after" \
         && _commit_paths_others_changed "$tmp" > "$tmp/changed_others"; then
         if [ -s "$tmp/changed_others" ]; then
-            printf '%s\n' "a hook also changed these files that were not named; they stay as it left them:" >&2
+            printf '%s\n' "$lead" >&2
             _commit_paths_print "$tmp/changed_others"
         fi
     else
-        printf '%s\n' "cs cannot read the checkout after the undo, so it cannot say whether a hook changed other files" >&2
+        printf '%s\n' "cs cannot read the checkout now, so it cannot say whether a hook changed other files" >&2
     fi
 }
 
@@ -16177,12 +16178,15 @@ _commit_paths_head_text() {  # branch or "", sha or ""
     fi
 }
 
-# A git step failed after the copy: put the index back and exit 1, or exit 2
-# naming the copy when the index cannot be put back.
-_commit_paths_fail() {  # index file, copy, what failed
-    _commit_paths_restore_index "$1" "$2" \
-        || _commit_paths_index_lost "$3, and the index could not be restored: $1.lock is held" "$2"
-    error "$3; the index is as it was; nothing committed"
+# A git step failed after the copy, and HEAD and its branch read as at the
+# start: put the index back and exit 1, naming the files that were not named
+# and that a hook changed; or exit 2 naming the copy when the index cannot be
+# put back.
+_commit_paths_fail() {  # tmp folder, index file, copy, what failed
+    _commit_paths_restore_index "$2" "$3" \
+        || _commit_paths_index_lost "$4, and the index could not be restored: $2.lock is held" "$3"
+    _commit_paths_print_others "$1" "a hook changed these files that were not named; they stay as it left them:"
+    error "$4; the index is as it was; nothing committed"
 }
 
 # Exit 2: the index could not be put back. The copy is kept and named.

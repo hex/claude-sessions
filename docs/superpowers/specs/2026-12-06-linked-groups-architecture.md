@@ -253,9 +253,10 @@ cs -commit-paths -m <message> (--job <group>/<id> | --since <sha> --within <path
 The paths to commit come on stdin, NUL-separated; it runs in the checkout.
 
 exit 0  committed, the three proofs hold. stdout: the sha, one line.
-exit 1  nothing committed; HEAD, its branch, the index and every file read as
-        before (a refusal, or a failed git step after which HEAD and its branch
-        read as at the start and the index was restored).
+exit 1  nothing committed; HEAD, its branch and the index read as before (a
+        refusal, or a failed git step after which HEAD and its branch read as
+        at the start and the index was restored). A file that was not named
+        and that a hook changed is named on stderr and stays as it left it.
 exit 2  nothing committed, and the index could NOT be restored (index.lock held
         at the restore); stderr names the copy of the index, which is kept.
 exit 3  committed, then undone: a hook put unnamed paths in it, or a hook moved
