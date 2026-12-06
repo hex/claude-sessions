@@ -932,6 +932,8 @@ test_import_offer_yes_writes_the_lines_and_clones_the_directories() {
     # out, is a directory like any other.
     mkdir -p "$base_dir/:!colon" && printf ':!colon\n' > "$base_dir/:!colon/f.bin" && printf ':!colon/\n' >> "$base_dir/.git/info/exclude" || return 1
     printf '122880\t/%s/:!colon\n' "$name" >> "$TEST_TMPDIR/du.sizes"
+    # An earlier create without a terminal named two of the directories.
+    printf 'hinted\t%s\n' cache untr/deep/Library > "$base_dir/.cs/local/worktree-imports-not-offered"
     output=$(printf 'y\n' | PATH="$bin:$PATH" CS_ASSUME_TTY=1 "$CS_BIN" "$name@task1" 2>&1) || status=$?
     assert_eq "0" "$status" "the feature is created: $output" || return 1
     # The verb after "would" is the volume's: test_import_offer_no_is_remembered_and_measures_nothing_again
@@ -963,6 +965,8 @@ untr/deep/Library" "$(tr '\0' '\n' < "$base_dir/.cs/local/worktree-imports/task1
     assert_not_exists "$wt/other/Library" "a same-named small directory elsewhere is not copied" || return 1
     assert_not_exists "$wt/small" "nor the one a KiB short" || return 1
     assert_not_exists "$base_dir/.cs/local/worktree-imports-declined" "a yes records no decline" || return 1
+    assert_eq "$(printf '%s\t%s\t%s\n' link linkout linkout/out start pend/big pend/.gitignore repository vendor vendor/lib/.git)" \
+        "$(cat "$base_dir/.cs/local/worktree-imports-not-offered" 2>/dev/null)" "and settles the directories cs had only named, leaving the ones it cannot offer" || return 1
     assert_eq "" "$(grep -E '/(node_modules|\.claude|\.cs)$' "$TEST_TMPDIR/du.log")" "the regenerable, .claude and .cs directories are never measured, at any depth" || return 1
     assert_not_exists "$wt/pkg/.claude" "a .claude below the top is not copied" || return 1
     assert_not_exists "$wt/pkg/.cs" "nor a .cs there" || return 1
@@ -1091,6 +1095,8 @@ $(printf 'hinted\t%s\n' cache spikes/night-look/Library untr/deep/Library)" "$(c
         assert_eq "cache
 spikes/night-look/Library
 untr/deep/Library" "$(cat "$base_dir/.cs/local/worktree-imports-declined" 2>/dev/null)" "$case: and the no is recorded as a decline" || return 1
+        assert_eq "$(printf '%s\t%s\t%s\n' link linkout linkout/out start pend/big pend/.gitignore repository vendor vendor/lib/.git)" \
+            "$(cat "$record" 2>/dev/null)" "$case: which settles the directories cs had only named" || return 1
         : > "$TEST_TMPDIR/du.log"
         status=0
         output=$(printf 'y\n' | PATH="$bin:$PATH" CS_ASSUME_TTY=1 "$CS_BIN" "$name@fourth" 2>&1) || status=$?

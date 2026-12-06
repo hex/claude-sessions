@@ -9218,7 +9218,8 @@ CS_IMPORT_DECLINED_FILE=".cs/local/worktree-imports-declined"
 # path from the base and, for all kinds but hinted, the path from the base of
 # what keeps it out, with a tab between them:
 #   hinted      cs named it where nobody could answer: not measured or named
-#               again there, and measured and asked about at a terminal
+#               again there, and measured and asked about at a terminal,
+#               where a yes or a no removes the line
 #   start       the commit a feature starts from does not hold that
 #               .gitignore, or that name, as the base does
 #   repository  that .git of a nested repository lies in it
@@ -9547,6 +9548,30 @@ _import_offer_candidates() {  # base_dir declined err_file start recorded witnes
     printf '%s' "$out"
 }
 
+# Makes <now> the content of <base_dir>'s CS_IMPORT_NOT_OFFERED_FILE, which
+# holds <was>: writes nothing when they are one, and deletes the file when
+# <now> names no directory. Refuses the feature when a link is on the file's
+# path, when git tracks a file in that .cs/local, or when the write fails.
+# Runs as a bare statement in the main shell.
+_import_not_offered_write() {  # base_dir was now
+    local base="$1" file="$1/$CS_IMPORT_NOT_OFFERED_FILE" said
+    [ "$3" != "$2" ] || return 0
+    if _path_goes_through_a_link "$base" "$CS_IMPORT_NOT_OFFERED_FILE"; then
+        error "cs records the directories it measured and does not offer to clone into features in $file, and a link is on that path, so no feature was created. Replace the link with a directory or a file, then create the feature again."
+    fi
+    # .cs/local is the machine's own, which git must not carry to another.
+    ! said=$(cs_tracked_files_notice "$base/.cs/local" "$base") || error "$said"
+    if [ -n "$3" ]; then
+        said=$( { mkdir -p -- "${file%/*}" && printf '%s\n' "$3" > "$file"; } 2>&1 ) \
+            || error "cs could not record in $file the directories it does not offer to clone into features, so no feature was created:
+$said"
+    else
+        said=$(rm -f -- "$file" 2>&1) \
+            || error "cs could not delete $file, which names no directory any more, so no feature was created:
+$said"
+    fi
+}
+
 # At a new feature of <base_dir> that has no .worktreeinclude, offers once
 # to clone into each new feature every directory worth it
 # (_import_offer_candidates). A base that has the file, or a link that leads
@@ -9575,7 +9600,7 @@ _import_offer_candidates() {  # base_dir declined err_file start recorded witnes
 # holds a file git tracks. cs never commits or adds the file.
 _offer_import_roots() {  # base_dir unattended task
     local base="$1" record="$1/$CS_IMPORT_DECLINED_FILE" declined="" err candidates entry answer said i start=HEAD
-    local not_offered_file="$1/$CS_IMPORT_NOT_OFFERED_FILE" not_offered="" kept="" witness_file person="" nl=$'\n' tab=$'\t'
+    local not_offered_file="$1/$CS_IMPORT_NOT_OFFERED_FILE" not_offered="" kept="" settled="" witness_file person="" nl=$'\n' tab=$'\t'
     local keys="[y/N]" verb=copy capability="" question
     local -a paths=() sizes=() lines=()
     [ -d "$base/.git" ] && [ ! -L "$base/.git" ] || return 0
@@ -9633,22 +9658,7 @@ $witness_file"
     kept=${kept%"$nl"}
     # Written before the question and before the create, so no refusal that
     # follows loses what was measured.
-    if [ "$kept" != "$not_offered" ]; then
-        if _path_goes_through_a_link "$base" "$CS_IMPORT_NOT_OFFERED_FILE"; then
-            error "cs records the directories it measured and does not offer to clone into features in $not_offered_file, and a link is on that path, so no feature was created. Replace the link with a directory or a file, then create the feature again."
-        fi
-        # .cs/local is the machine's own, which git must not carry to another.
-        ! said=$(cs_tracked_files_notice "$base/.cs/local" "$base") || error "$said"
-        if [ -n "$kept" ]; then
-            said=$( { mkdir -p -- "${not_offered_file%/*}" && printf '%s\n' "$kept" > "$not_offered_file"; } 2>&1 ) \
-                || error "cs could not record in $not_offered_file the directories it does not offer to clone into features, so no feature was created:
-$said"
-        else
-            said=$(rm -f -- "$not_offered_file" 2>&1) \
-                || error "cs could not delete $not_offered_file, which names no directory any more, so no feature was created:
-$said"
-        fi
-    fi
+    _import_not_offered_write "$base" "$not_offered" "$kept"
     [ "${#paths[@]}" != 0 ] || return 0
     if [ -z "$person" ]; then
         for i in "${!paths[@]}"; do
@@ -9685,10 +9695,21 @@ $said"
             break
         fi
     done
+    # An answer settles each directory asked about: its hinted line, which
+    # kept it quiet where nobody could answer, goes before the answer is
+    # written, so a refusal of that write leaves no answer half recorded.
+    while IFS= read -r entry; do
+        for i in "${!paths[@]}"; do
+            [ "$entry" != "hinted$tab${paths[i]}" ] || continue 2
+        done
+        settled="$settled$entry$nl"
+    done <<< "$kept"
+    settled=${settled%"$nl"}
     if [[ "$answer" =~ ^[Yy]$ ]]; then
         if [ -L "$base/.worktreeinclude" ]; then
             error "$base/.worktreeinclude is a link, and cs writes no file through a link, so no feature was created. Replace the link with a file, or remove it, then create the feature again."
         fi
+        _import_not_offered_write "$base" "$kept" "$settled"
         # set -C: the write fails rather than replace a file or follow a
         # link that appeared since the check.
         said=$( { set -C; printf '%s\n' "# cs added the lines below when you agreed to clone each directory into every new feature" "${lines[@]}" > "$base/.worktreeinclude"; } 2>&1 ) \
@@ -9706,6 +9727,7 @@ $said"
     fi
     # .cs/local is the machine's own, which git must not carry to another.
     ! said=$(cs_tracked_files_notice "$base/.cs/local" "$base") || error "$said"
+    _import_not_offered_write "$base" "$kept" "$settled"
     said=$( { mkdir -p -- "${record%/*}" && printf '%s\n' "${paths[@]}" >> "$record"; } 2>&1 ) \
         || error "cs could not record your answer in $record, so no feature was created:
 $said"
