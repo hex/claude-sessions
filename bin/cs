@@ -9258,7 +9258,7 @@ CS_IMPORT_NOT_OFFERED_FILE=".cs/local/worktree-imports-not-offered"
 # cannot say. What git says on stderr goes through <err_file> (_run_apart).
 # Runs command-substituted: never warns or exits.
 _import_offer_start_matches() {  # base_dir start path err_file
-    local base="$1" start="$2" path="$3" rest="$3" dir="" file held said sha now status missing=""
+    local base="$1" start="$2" path="$3" rest="$3" dir="" file held said sha now status missing="" entry index
     if ! said=$(git -C "$base" rev-parse -q --verify "$start^{commit}" 2>&1); then
         printf 'git could not read %s, where the feature would start, so no feature was created:\n%s\n' "$start" "$said"
         return 1
@@ -9294,18 +9294,46 @@ _import_offer_start_matches() {  # base_dir start path err_file
                 printf '%s' "$file"
                 return 3
             fi
-            # The file as a checkout of <start> would write it, line ends and
-            # filters applied, against the base's as it lies: hashed, both
-            # read to their ends.
-            if ! now=$(git -C "$base" hash-object --no-filters -- "$file" 2> "$4") \
-                    || ! sha=$(git -C "$base" cat-file --filters "$start:$file" 2> "$4" | git -C "$base" hash-object --no-filters --stdin 2>> "$4"); then
+            # git says whether the file is the one <start> holds, line ends
+            # and filters being its to judge: the base's index holds
+            # <start>'s blob for the name, and git finds the file unchanged
+            # from it.
+            if ! _run_apart "$4" held said _git_names "$base" --literal-pathspecs ls-files -v -s -z -- "$file"; then
+                printf 'git could not read what the index of %s holds for %s, so no feature was created:\n%s\n' \
+                    "$(_printable_name "$base")" "$(_printable_name "$file")" "$said"
+                return 1
+            fi
+            # held is "<tag> <mode> <blob> <stage><TAB><name>", one line for
+            # each entry of the name.
+            entry=${held%%$'\t'*}
+            if [ -n "$held" ] && { [ "$held" != "${held%$'\n'*}" ] || [ "${entry#? * }" != "$sha 0" ]; }; then
+                printf '%s' "$file"
+                return 3
+            fi
+            # git does not look at a file the index does not hold, or one it
+            # is told to skip or to assume unchanged: that one is compared
+            # through an index apart that holds <start>'s blob alone.
+            index=""
+            status=0
+            if [ -n "$held" ] && [ "${entry%% *}" = H ]; then
+                GIT_OPTIONAL_LOCKS=0 git -C "$base" --literal-pathspecs diff --quiet --no-ext-diff -- "$file" 2> "$4" || status=$?
+            elif ! index=$(mktemp -d "${TMPDIR:-/tmp}/cs-offer-index.XXXXXX" 2> "$4"); then
+                status=2
+            else
+                if GIT_INDEX_FILE="$index/index" git -C "$base" update-index --add --cacheinfo "100644,$sha,$file" 2> "$4"; then
+                    GIT_INDEX_FILE="$index/index" GIT_OPTIONAL_LOCKS=0 git -C "$base" --literal-pathspecs diff --quiet --no-ext-diff -- "$file" 2> "$4" || status=$?
+                else
+                    status=2
+                fi
+                rm -f -- "$index/index" "$index/index.lock" 2>> "$4" && rmdir -- "$index" 2>> "$4" || status=2
+            fi
+            if [ "$status" = 1 ]; then
+                printf '%s' "$file"
+                return 3
+            elif [ "$status" != 0 ]; then
                 printf 'git could not compare %s with the one %s holds, so no feature was created:\n%s\n' \
                     "$(_printable_name "$base/$file")" "$start" "$(cat -- "$4")"
                 return 1
-            fi
-            if [ "$now" != "$sha" ]; then
-                printf '%s' "$file"
-                return 3
             fi
         elif [ -n "$sha" ]; then
             printf '%s' "$file"

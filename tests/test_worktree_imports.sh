@@ -1267,7 +1267,7 @@ _offer_plain_base() {  # name, .gitignore lines...
 test_import_offer_leaves_out_what_the_feature_would_not_ignore() {
     local case name bin output status base_dir big differs start answers
     bin=$(_offer_du_bin) || { echo "  FAIL: could not stage du"; return 1; }
-    for case in self-ignored skip-worktree older-branch other-line magic-branch; do
+    for case in self-ignored skip-worktree assume-unchanged staged-line older-branch other-line magic-branch; do
         name="off-$case" base_dir="$CS_SESSIONS_ROOT/off-$case" big=Big differs=.gitignore start="the base's last commit" answers='y\n'
         case "$case" in
             self-ignored)
@@ -1279,6 +1279,17 @@ test_import_offer_leaves_out_what_the_feature_would_not_ignore() {
                 _offer_plain_base "$name" || return 1
                 git -C "$base_dir" update-index --skip-worktree .gitignore && printf 'Big/\n' >> "$base_dir/.gitignore" \
                     && mkdir -p "$base_dir/Big" && printf 'f\n' > "$base_dir/Big/f" || return 1 ;;
+            assume-unchanged)
+                _offer_plain_base "$name" || return 1
+                git -C "$base_dir" update-index --assume-unchanged .gitignore && printf 'Big/\n' >> "$base_dir/.gitignore" \
+                    && mkdir -p "$base_dir/Big" && printf 'f\n' > "$base_dir/Big/f" || return 1 ;;
+            staged-line)
+                # The line is staged and not committed, and the dirty-base
+                # question comes first.
+                _offer_plain_base "$name" || return 1
+                printf 'Big/\n' >> "$base_dir/.gitignore" && git -C "$base_dir" add .gitignore \
+                    && mkdir -p "$base_dir/Big" && printf 'f\n' > "$base_dir/Big/f" || return 1
+                answers='y\ny\n' ;;
             older-branch)
                 _offer_plain_base "$name" || return 1
                 git -C "$base_dir" branch cs/task1 && printf 'Big/\n' >> "$base_dir/.gitignore" && git -C "$base_dir" commit -q -am ignore \
@@ -1312,19 +1323,48 @@ test_import_offer_leaves_out_what_the_feature_would_not_ignore() {
         assert_not_exists "$CS_SESSIONS_ROOT/$name@task1/$big/f" "$case: the feature starts without the base's copy of the directory" || return 1
     done
     # A .gitignore git calls clean is the one the feature checks out,
-    # whatever line ends git converts: one committed with CRLF line ends,
-    # under a setting that would now store them as LF, keeps its directory
-    # in the offer.
-    name=off-crlf base_dir="$CS_SESSIONS_ROOT/off-crlf"
-    _offer_plain_base "$name" || return 1
-    printf '.cs/\r\n.claude/\r\nBig/\r\n' > "$base_dir/.gitignore" && git -C "$base_dir" commit -q -am crlf \
-        && git -C "$base_dir" config core.autocrlf input && mkdir -p "$base_dir/Big" && printf 'f\n' > "$base_dir/Big/f" || return 1
-    assert_eq "" "$(git -C "$base_dir" status --short)" "crlf: git calls the base clean" || return 1
-    printf '300000\t/%s/Big\n' "$name" >> "$TEST_TMPDIR/du.sizes"
-    status=0
-    output=$(printf 'y\n' | PATH="$bin:$PATH" CS_ASSUME_TTY=1 "$CS_BIN" "$name@task1" 2>&1) || status=$?
-    assert_eq "0|1" "$status|$(grep -cF "Add this line to $base_dir/.worktreeinclude?" <<< "$output")" "crlf: the directory is offered: $output" || return 1
-    assert_eq "f" "$(cat "$CS_SESSIONS_ROOT/$name@task1/Big/f" 2>/dev/null)" "crlf: and arrives" || return 1
+    # whatever line ends git converts on the way in or out: its directory
+    # stays in the offer when the file was committed with CRLF line ends
+    # under a setting that would now store LF, when it lies with LF line
+    # ends where git would now write CRLF, when it was checked out with CRLF
+    # line ends, and when a line with an LF end was added to such a file.
+    for case in crlf-blob lf-under-true true-set-later crlf-file-input eol-attribute crlf-file-lf-line; do
+        name="off-$case" base_dir="$CS_SESSIONS_ROOT/off-$case"
+        case "$case" in
+            crlf-blob)
+                _offer_plain_base "$name" || return 1
+                printf '.cs/\r\n.claude/\r\nBig/\r\n' > "$base_dir/.gitignore" && git -C "$base_dir" commit -q -am crlf \
+                    && git -C "$base_dir" config core.autocrlf input || return 1 ;;
+            lf-under-true)
+                _offer_plain_base "$name" || return 1
+                git -C "$base_dir" config core.autocrlf true && printf 'Big/\n' >> "$base_dir/.gitignore" \
+                    && git -C "$base_dir" -c core.safecrlf=false commit -q -am lf || return 1 ;;
+            true-set-later)
+                _offer_plain_base "$name" Big/ || return 1
+                git -C "$base_dir" config core.autocrlf true || return 1 ;;
+            crlf-file-input)
+                _offer_plain_base "$name" Big/ || return 1
+                git -C "$base_dir" config core.autocrlf true && rm "$base_dir/.gitignore" && git -C "$base_dir" checkout -q -- .gitignore \
+                    && git -C "$base_dir" config core.autocrlf input || return 1
+                assert_eq "1" "$(grep -c $'Big/\r$' "$base_dir/.gitignore")" "$case: the file lies with CRLF line ends" || return 1 ;;
+            eol-attribute)
+                _offer_plain_base "$name" Big/ || return 1
+                printf '* text eol=crlf\n' > "$base_dir/.gitattributes" && git -C "$base_dir" add .gitattributes \
+                    && git -C "$base_dir" -c core.safecrlf=false commit -q -m attributes || return 1 ;;
+            crlf-file-lf-line)
+                _offer_plain_base "$name" || return 1
+                git -C "$base_dir" config core.autocrlf true && rm "$base_dir/.gitignore" && git -C "$base_dir" checkout -q -- .gitignore \
+                    && printf 'Big/\n' >> "$base_dir/.gitignore" && git -C "$base_dir" -c core.safecrlf=false commit -q -am mixed || return 1
+                assert_eq "2|1" "$(grep -c $'\r$' "$base_dir/.gitignore")|$(grep -c '^Big/$' "$base_dir/.gitignore")" "$case: the file lies with both line ends" || return 1 ;;
+        esac
+        mkdir -p "$base_dir/Big" && printf 'f\n' > "$base_dir/Big/f" || return 1
+        assert_eq "" "$(git -C "$base_dir" status --short)" "$case: git calls the base clean" || return 1
+        printf '300000\t/%s/Big\n' "$name" >> "$TEST_TMPDIR/du.sizes"
+        status=0
+        output=$(printf 'y\n' | PATH="$bin:$PATH" CS_ASSUME_TTY=1 "$CS_BIN" "$name@task1" 2>&1) || status=$?
+        assert_eq "0|1" "$status|$(grep -cF "Add this line to $base_dir/.worktreeinclude?" <<< "$output")" "$case: the directory is offered: $output" || return 1
+        assert_eq "f" "$(cat "$CS_SESSIONS_ROOT/$name@task1/Big/f" 2>/dev/null)" "$case: and arrives" || return 1
+    done
 }
 
 # A directory cs measures and cannot offer is recorded in the base's
