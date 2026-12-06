@@ -1212,9 +1212,10 @@ $_CS_WORKTREEINCLUDE_GIT_SAID" >&2
     # base's history; refuse before the state writes below go through it.
     # cs removes the checkout as it refuses, so the advice for a file git
     # tracks under .cs/local names where the feature starts, not a checkout
-    # that is gone.
+    # that is gone. A .cs or .cs/local that is a link is asked nothing here:
+    # the refusal below names the link.
     local tracked
-    if tracked=$(cs_tracked_files_notice "$wt_dir/.cs/local" "$wt_dir"); then
+    if [ ! -L "$wt_dir/.cs" ] && [ ! -L "$wt_dir/.cs/local" ] && tracked=$(cs_tracked_files_notice "$wt_dir/.cs/local" "$wt_dir"); then
         case "$tracked" in
             *" Fix with: git -C "*)
                 tracked=${tracked%% Fix with: git -C *}
