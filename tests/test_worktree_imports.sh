@@ -855,7 +855,9 @@ STUB
 
 # A base with no .worktreeinclude whose .gitignore hides .cs/, .claude/,
 # Library/, cache/, small/, node_modules/, build/, vendor/ and linkout/,
-# holding one file in each of those directories, in pkg/.claude/worktrees/
+# holding one file in each of those directories (spikes/night-look/Library/
+# lies beside the directory Assets/, which holds a file git tracks, as a
+# Unity project's does), in pkg/.claude/worktrees/
 # and pkg/.cs/local/ (beside a file git tracks), in other/Library/ (whose
 # parent git does not ignore, and holds nothing else), in untr/deep/Library/
 # (whose parent holds a file git does not ignore), and in pend/big/, which
@@ -867,6 +869,7 @@ _offer_base() {  # name
     mkdir -p "$base_dir/.cs"/{memory,local} "$base_dir/spikes/night-look" "$base_dir/build"
     echo "# Project readme" > "$base_dir/README.md"
     printf 'scene\n' > "$base_dir/spikes/night-look/scene.txt"
+    mkdir -p "$base_dir/spikes/night-look/Assets" && printf 's\n' > "$base_dir/spikes/night-look/Assets/s.txt" || return 1
     printf '.cs/\n.claude/\nLibrary/\ncache/\nsmall/\nnode_modules/\nbuild/\nvendor/\nlinkout/\n' > "$base_dir/.gitignore"
     printf 'k\n' > "$base_dir/build/keep.txt"
     mkdir -p "$base_dir/pkg" && printf 'p\n' > "$base_dir/pkg/p.txt" || return 1

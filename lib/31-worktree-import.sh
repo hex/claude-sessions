@@ -606,6 +606,12 @@ _import_offer_start_matches() {  # base_dir start path err_file
                     ;;
             esac
         done
+        # Asked about a directory and a file in it, git lists what else the
+        # directory holds, which the rule does not read.
+        for file in "${files[@]}"; do
+            [ "$file" != "$name" ] || break
+        done
+        [ "$file" = "$name" ] || continue
         case "$meta" in
             "100644 blob "*|"100755 blob "*) ;;
             *)
