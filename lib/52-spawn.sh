@@ -137,19 +137,27 @@ _cs_tmux_managed() {
 _spawn_precheck() {  # name, [window], [asker]
     local name="$1" window="${2:-$1}" asker="${3:-cs -spawn}"
     command -v "${CS_TMUX_BIN:-tmux}" >/dev/null 2>&1 || error "$asker needs tmux"
-    local writer rc=0
+    local writer rc=0 kind="" f1="" f2="" f3="" f4=""
     writer=$(cs_checkout_writer "$SESSIONS_ROOT/$name") || rc=$?
-    case "$rc" in
-        0)
-            case "$writer" in
-                "session"$'\037'"$name") error "Session $name is already live" ;;
-                "session"$'\037'*) error "Session ${writer#*$'\037'} is live in $name's checkout" ;;
-                *) error "cs could not read who writes in $SESSIONS_ROOT/$name: $writer" ;;
-            esac
+    [ -z "$writer" ] || IFS=$'\037' read -r kind f1 f2 f3 f4 <<< "$writer"
+    case "$rc:$kind" in
+        0:session)
+            [ "$f1" != "$name" ] || error "Session $name is already live"
+            error "Session $f1 is live in $name's checkout"
             ;;
-        1) ;;
-        2) error "cs could not tell who writes in $SESSIONS_ROOT/$name" ;;
-        *) error "cs could not tell who writes in $SESSIONS_ROOT/$name (status $rc)" ;;
+        0:claim)
+            error "Session $name's checkout is held by job $f1/$f2; it takes no other spawn until that job is closed (/job list in $f1)"
+            ;;
+        1:*) ;;
+        3:stale)
+            warn "The claim of job $f1/$f2 on $name's checkout is stale ($f4); remove it with: rm -r $f3"
+            ;;
+        2:broken)
+            error "cs could not tell who writes in $SESSIONS_ROOT/$name: the claim in $f1 is unreadable or lacks a line"
+            ;;
+        *)
+            error "cs could not tell who writes in $SESSIONS_ROOT/$name"
+            ;;
     esac
     if _tmux has-session -t =cs 2>/dev/null; then
         _cs_tmux_managed || error "A tmux session named 'cs' exists but was not created by cs; close or rename it"

@@ -34,18 +34,89 @@ _cs_checkout_key_ok() {  # key
     return 1
 }
 
-# Who writes in <folder>'s checkout: a running session whose folder lies in
-# that checkout (cs_session_running), other than <except>, the caller.
+# The claim on <folder>'s checkout, read from
+# $SESSIONS_ROOT/.checkouts/<key>/claim. Prints one record:
+#   claim \037 <group> \037 <job> \037 <member> \037 <taker session or -> \037 <claim dir>
+#   stale \037 <group> \037 <job> \037 <claim dir> \037 <why>   (ruling 13: group no session, or job folder gone)
+#   broken \037 <claim dir>                                    (claim unreadable, or a key line missing)
+# The taker is the session line of the claim folder's taken file.
+cs_checkout_claim() {  # folder -> rc 0 claim; 1 none, nothing printed; 3 stale; 2 broken, or no key
+    local rec dir line group="" job="" member="" path="" taker="-"
+    rec=$(cs_checkout_key "$1") || return 2
+    dir="$SESSIONS_ROOT/.checkouts/${rec%%$'\037'*}"
+    [ -e "$dir/claim" ] || [ -L "$dir/claim" ] || return 1
+    if [ -L "$dir/claim" ] || [ ! -f "$dir/claim" ] || [ ! -r "$dir/claim" ]; then
+        printf 'broken\037%s\n' "$dir"
+        return 2
+    fi
+    while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in
+            "group: "*) [ -n "$group" ] || group="${line#group: }" ;;
+            "job: "*) [ -n "$job" ] || job="${line#job: }" ;;
+            "member: "*) [ -n "$member" ] || member="${line#member: }" ;;
+            "path: "*) [ -n "$path" ] || path="${line#path: }" ;;
+        esac
+    done < "$dir/claim"
+    if [ -f "$dir/taken" ] && [ ! -L "$dir/taken" ]; then
+        while IFS= read -r line || [ -n "$line" ]; do
+            case "$line" in
+                "session: "?*) taker="${line#session: }"; break ;;
+            esac
+        done < "$dir/taken"
+    fi
+    if ! _cs_claim_field_ok "$group" || ! _cs_claim_field_ok "$member" \
+        || ! _cs_claim_field_ok "$taker" || [ -z "$path" ] \
+        || [ "${#job}" -gt 40 ]; then
+        printf 'broken\037%s\n' "$dir"
+        return 2
+    fi
+    case "$job" in
+        '' | . | .. | *[!A-Za-z0-9._-]*)
+            printf 'broken\037%s\n' "$dir"
+            return 2
+            ;;
+    esac
+    if ! is_session_dir "$SESSIONS_ROOT/$group"; then
+        printf 'stale\037%s\037%s\037%s\037%s\n' "$group" "$job" "$dir" "$group is not a session"
+        return 3
+    fi
+    if [ ! -d "$SESSIONS_ROOT/$group/.cs/local/jobs/$job" ]; then
+        printf 'stale\037%s\037%s\037%s\037%s\n' "$group" "$job" "$dir" "its job folder is gone"
+        return 3
+    fi
+    printf 'claim\037%s\037%s\037%s\037%s\037%s\n' "$group" "$job" "$member" "$taker" "$dir"
+}
+
+# True when a session name read from a claim can stand in a path and in a
+# record: not empty, no slash, not . or .., no \037.
+_cs_claim_field_ok() {  # value
+    case "$1" in
+        '' | . | .. | */* | *$'\037'*) return 1 ;;
+    esac
+    return 0
+}
+
+# Who writes in <folder>'s checkout: the claim (cs_checkout_claim); else a
+# running session whose folder lies in that checkout (cs_session_running),
+# other than <except>, the caller.
 # Candidates are the sessions-root entries whose physical folder lies under
 # the toplevel by string, each confirmed by cs_checkout_key, so a feature
 # worktree inside its base's folder is not the base's writer; ps runs once.
-# Prints "session \037 <name>". A folder that does not exist yet (a new
-# session) has no writer; one whose checkout or ps cannot be read is rc 2.
-cs_checkout_writer() {  # folder, [except session] -> rc 0 writer; 1 none; 2 cannot tell
-    local folder="$1" except="${2:-}" rec top ps_out entry name phys
+# Prints the claim record, or "session \037 <name>", or only the stale
+# record, or the broken record with rc 2. A folder that does not exist yet (a
+# new session) has no writer; one whose checkout or ps cannot be read is rc 2.
+cs_checkout_writer() {  # folder, [except session] -> rc 0 writer; 1 none; 3 none, stale claim printed; 2 cannot tell
+    local folder="$1" except="${2:-}" rec top ps_out entry name phys claim claim_rc=0 stale=""
     [ -e "$folder" ] || [ -L "$folder" ] || return 1
     rec=$(cs_checkout_key "$folder") || return 2
     top="${rec#*$'\037'}"
+    claim=$(cs_checkout_claim "$folder") || claim_rc=$?
+    case "$claim_rc" in
+        0) printf '%s\n' "$claim"; return 0 ;;
+        1) ;;
+        3) stale="$claim" ;;
+        *) [ -z "$claim" ] || printf '%s\n' "$claim"; return 2 ;;
+    esac
     ps_out=$("${CS_PS_BIN:-ps}" -Ao args= 2>/dev/null) || return 2
     for entry in "$SESSIONS_ROOT"/* "$SESSIONS_ROOT"/.[!.]* "$SESSIONS_ROOT"/..?*; do
         [ -e "$entry" ] || continue
@@ -62,5 +133,9 @@ cs_checkout_writer() {  # folder, [except session] -> rc 0 writer; 1 none; 2 can
         printf 'session\037%s\n' "$name"
         return 0
     done
+    if [ -n "$stale" ]; then
+        printf '%s\n' "$stale"
+        return 3
+    fi
     return 1
 }

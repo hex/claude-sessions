@@ -70,6 +70,68 @@ test_spawn_refuses_a_session_a_lockless_claude_runs_in() {
     assert_not_exists "$FAKE_TMUX_DIR/log" "no window opened" || return 1
 }
 
+# The key cs gives a checkout: its toplevel's device and inode, "<dev>-<ino>".
+_checkout_key() {  # physical toplevel
+    local k
+    k=$(stat -c '%d-%i' "$1" 2>/dev/null) || k=""
+    case "$k" in
+        '' | *[!0-9-]*) k=$(stat -f '%d-%i' "$1") ;;
+    esac
+    printf '%s' "$k"
+}
+
+# A job's claim on the checkout whose toplevel is <folder>, as the group's
+# job-send publishes it. Prints the claim folder.
+_stage_claim() {  # group, job, member, folder
+    local dir
+    dir="$CS_SESSIONS_ROOT/.checkouts/$(_checkout_key "$4")"
+    mkdir -p "$dir"
+    printf 'group: %s\njob: %s\nmember: %s\npath: %s\n' "$1" "$2" "$3" "$4" > "$dir/claim"
+    printf '%s' "$dir"
+}
+
+JOB=1765000000-4242-17
+
+# A job's claim on worker's checkout holds off every spawn but the job's own,
+# before anything is staged.
+test_spawn_refuses_a_checkout_a_job_holds() {
+    local dir out rc=0
+    dir=$(create_test_session_with_git worker)
+    create_test_session studio > /dev/null
+    mkdir -p "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$JOB"
+    _stage_claim studio "$JOB" worker "$dir" > /dev/null
+    out=$(_spawn_from_terminal worker --task t 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the spawn exits 1" || return 1
+    assert_eq "Error: Session worker's checkout is held by job studio/$JOB; it takes no other spawn until that job is closed (/job list in studio)" \
+        "$out" "the refusal names the job and where to see it" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/.spawn/worker.seed" "no seed staged" || return 1
+    assert_not_exists "$FAKE_TMUX_DIR/log" "no window opened" || return 1
+}
+
+# A claim whose group is no session, or whose job folder is gone, holds
+# nothing (ruling 13): the spawn goes on and names the claim and how to
+# remove it, once.
+test_spawn_passes_a_stale_claim_and_names_it() {
+    local dir claim out rc=0
+    dir=$(create_test_session_with_git worker)
+    claim=$(_stage_claim studio "$JOB" worker "$dir")
+    out=$(_spawn_from_terminal worker --task t 2>&1) || rc=$?
+    assert_eq "0" "$rc" "the spawn over a claim of no session exits 0: $out" || return 1
+    assert_eq "The claim of job studio/$JOB on worker's checkout is stale (studio is not a session); remove it with: rm -r $claim" \
+        "$(printf '%s\n' "$out" | grep -F 'is stale')" "one line names the stale claim" || return 1
+    assert_file_exists "$CS_SESSIONS_ROOT/.spawn/worker.seed" "the seed is staged" || return 1
+    rm -f "$CS_SESSIONS_ROOT/.spawn/worker.seed" "$FAKE_TMUX_DIR/log"
+    create_test_session studio > /dev/null
+    rc=0
+    out=$(_spawn_from_terminal worker --task t 2>&1) || rc=$?
+    assert_eq "0" "$rc" "the spawn over a claim whose job folder is gone exits 0: $out" || return 1
+    assert_eq "The claim of job studio/$JOB on worker's checkout is stale (its job folder is gone); remove it with: rm -r $claim" \
+        "$(printf '%s\n' "$out" | grep -F 'is stale')" "one line names the stale claim" || return 1
+    assert_file_exists "$CS_SESSIONS_ROOT/.spawn/worker.seed" "the seed is staged" || return 1
+}
+
 run_test test_spawn_refuses_a_session_a_lockless_claude_runs_in
+run_test test_spawn_refuses_a_checkout_a_job_holds
+run_test test_spawn_passes_a_stale_claim_and_names_it
 
 report_results
