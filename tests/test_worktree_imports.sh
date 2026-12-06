@@ -1267,7 +1267,7 @@ _offer_plain_base() {  # name, .gitignore lines...
 test_import_offer_leaves_out_what_the_feature_would_not_ignore() {
     local case name bin output status base_dir big differs start answers
     bin=$(_offer_du_bin) || { echo "  FAIL: could not stage du"; return 1; }
-    for case in self-ignored skip-worktree assume-unchanged staged-line older-branch other-line magic-branch; do
+    for case in self-ignored skip-worktree assume-unchanged staged-line older-branch other-line magic-branch gitlink-branch; do
         name="off-$case" base_dir="$CS_SESSIONS_ROOT/off-$case" big=Big differs=.gitignore start="the base's last commit" answers='y\n'
         case "$case" in
             self-ignored)
@@ -1303,6 +1303,15 @@ test_import_offer_leaves_out_what_the_feature_would_not_ignore() {
                     && git -C "$base_dir" --literal-pathspecs add -f ':Big/t' && git -C "$base_dir" commit -q -m held \
                     && git -C "$base_dir" checkout -q - && mkdir -p "$base_dir/:Big" && printf 'f\n' > "$base_dir/:Big/f" || return 1
                 big=':Big' differs=':Big' start="the branch cs/task1" ;;
+            gitlink-branch)
+                # The reused branch holds a submodule on the way to the
+                # directory, whose commit the base's repository does not hold.
+                _offer_plain_base "$name" Big/ || return 1
+                git -C "$base_dir" checkout -q -b cs/task1 \
+                    && git -C "$base_dir" update-index --add --cacheinfo 160000,1111111111111111111111111111111111111111,vendor \
+                    && git -C "$base_dir" commit -q -m held && git -C "$base_dir" checkout -q - \
+                    && mkdir -p "$base_dir/vendor/Big" && printf 'f\n' > "$base_dir/vendor/Big/f" || return 1
+                big=vendor/Big differs=vendor start="the branch cs/task1" ;;
             other-line)
                 # The line that hides the directory is committed; another,
                 # added since, is not, and the dirty-base question comes first.
