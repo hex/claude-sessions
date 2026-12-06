@@ -985,12 +985,13 @@ _path_goes_through_a_link() {  # root, relative path
 # check-ignore answers for the whole list.
 # Leaves what git said in _CS_WORKTREEINCLUDE_GIT_SAID. Fails when git cannot
 # list them: an unreadable .worktreeinclude would otherwise read as one that
-# names nothing. Git can list the files, exit 0 and still have said
+# names nothing. Fails too when a perl that marks the names for git does,
+# leaving there each failed perl's status and what perl said. Git can list the files, exit 0 and still have said
 # something, as it does for each directory of the base it cannot read; the
 # caller shows those words as git's.
 _worktree_included_list() {  # base_dir out [roots]
     local base="$1" named said status=0 nl=$'\n' root
-    local -a excluded=()
+    local -a excluded=() codes=()
     if [ -n "${3:-}" ]; then
         while IFS= read -r -d '' root; do
             excluded+=(":(exclude,literal)$root/")
@@ -1001,15 +1002,34 @@ _worktree_included_list() {  # base_dir out [roots]
     if said=$(git -C "$base" ls-files -z --others --ignored \
             --exclude-from="$base/.worktreeinclude" -- ${excluded[@]+"${excluded[@]}"} 2>&1 > "$named"); then
         _CS_WORKTREEINCLUDE_GIT_SAID=$said
-        # check-ignore exits 1 when it names no path.
-        said=$(git -C "$base" check-ignore -z --stdin < "$named" 2>&1 > "$2") \
-            || [ $? -eq 1 ] || status=1
-        [ -z "$said" ] || _CS_WORKTREEINCLUDE_GIT_SAID="${_CS_WORKTREEINCLUDE_GIT_SAID:+$_CS_WORKTREEINCLUDE_GIT_SAID$nl}$said"
+        # check-ignore exits 1 when it names no path. Each name goes in after
+        # "./", which check-ignore prints back, so git reads none that
+        # starts with ":" as pathspec magic. perl's words go to a file of
+        # their own: a perl that works may warn about a locale it cannot
+        # set, which is no word about the files, and one that fails fails
+        # the list with its status and its words, whatever git's status.
+        if perl -0 -pe 's|^|./|' < "$named" 2> "$named.perl" | git -C "$base" check-ignore -z --stdin 2> "$named.git" \
+                | perl -0 -pe 's|^\./||' 2>> "$named.perl" > "$2"; then
+            codes=(0 0 0)
+        else
+            codes=("${PIPESTATUS[@]}")
+        fi
+        said=""
+        [ "${codes[0]}" = 0 ] || said="perl exited with status ${codes[0]} before git read the names$nl"
+        [ "${codes[2]}" = 0 ] || said="${said}perl exited with status ${codes[2]} after git read the names$nl"
+        if [ -n "$said" ]; then
+            _CS_WORKTREEINCLUDE_GIT_SAID="$said$(cat -- "$named.perl")"
+            status=1
+        else
+            said=$(cat -- "$named.git")
+            [ -z "$said" ] || _CS_WORKTREEINCLUDE_GIT_SAID="${_CS_WORKTREEINCLUDE_GIT_SAID:+$_CS_WORKTREEINCLUDE_GIT_SAID$nl}$said"
+            [ "${codes[1]}" = 0 ] || [ "${codes[1]}" = 1 ] || status=1
+        fi
     else
         _CS_WORKTREEINCLUDE_GIT_SAID=$said
         status=1
     fi
-    rm -f "$named"
+    rm -f "$named" "$named.perl" "$named.git"
     return "$status"
 }
 
@@ -1053,11 +1073,19 @@ _worktree_carry_included() {  # base_dir wt_dir list
         || info "Copied $copied ignored file$([ "$copied" = 1 ] || printf s) that .worktreeinclude names" >&2
 }
 
-create_worktree_session() {
-    local base_dir="$1" base_name="$2" task="$3"
-    local wt_dir="$SESSIONS_ROOT/$base_name@$task"
-    local branch="cs/$task"
-
+# Refuses a base no feature can be created from, whatever a person would
+# answer: one with no git repository, one that is itself a worktree, one
+# with no commit, one with no branch checked out, one that tracks a file in
+# its .cs/local, and one whose recorded cs_mode git's own state contradicts
+# or cs does not know. Sets
+# _CS_WORKTREE_BASE_MODE to who carries .cs from a feature back to the base,
+# tracked or ignored. Runs as a bare statement, in the main shell before
+# anything is asked or written (_offer_import_roots) and in
+# create_worktree_session before the worktree exists: command-substituted,
+# its exit would leave only the subshell.
+_require_worktree_base() {  # base_dir base_name
+    local base_dir="$1" base_name="$2"
+    _CS_WORKTREE_BASE_MODE=""
     if ! git -C "$base_dir" rev-parse --git-dir >/dev/null 2>&1; then
         error "Session '$base_name' has no git repo; worktrees need one"
     fi
@@ -1074,22 +1102,42 @@ create_worktree_session() {
     # mode the base records decides (adopt and the flat-layout migration
     # record one, since they commit nothing), and only a base with no record
     # is inferred ignored.
-    # Decided before the worktree exists, so a refusal leaves nothing behind.
-    local mode state_file="$base_dir/.cs/local/state" recorded
+    local state_file="$base_dir/.cs/local/state" recorded
+    # .cs/local is the machine's own. A feature's checkout would carry a
+    # file git tracks there, which the create refuses once the worktree
+    # exists (cs_assert_local_untracked), and cs writes its own records
+    # there before that.
+    # A .cs or .cs/local that is a link is asked nothing here: what git
+    # tracks behind it is not the base's .cs/local, and the create refuses
+    # the link by name.
+    if [ ! -L "$base_dir/.cs" ] && [ ! -L "$base_dir/.cs/local" ]; then
+        ! recorded=$(cs_tracked_files_notice "$base_dir/.cs/local" "$base_dir") || error "$recorded"
+    fi
     if [ -n "$(git -C "$base_dir" ls-files -- .cs 2>/dev/null)" ]; then
-        mode="tracked"
+        _CS_WORKTREE_BASE_MODE="tracked"
     else
         recorded=$(_read_local_state "$state_file" cs_mode)
         case "$recorded" in
-            ""|ignored) mode="ignored" ;;
+            ""|ignored) _CS_WORKTREE_BASE_MODE="ignored" ;;
             tracked) error "Session '$base_name' expects git to carry .cs (cs_mode: tracked in $state_file), but git tracks nothing under .cs there. Commit it first (git add .cs .gitignore .gitattributes, then git commit, in $base_dir), or set that line to 'cs_mode: ignored' to keep .cs out of git, which features then hide through .git/info/exclude." ;;
             *) error "Session '$base_name' names cs_mode '$recorded' in $state_file; cs knows tracked and ignored. Fix that line, then create the feature again." ;;
         esac
     fi
+}
+
+create_worktree_session() {
+    local base_dir="$1" base_name="$2" task="$3"
+    local wt_dir="$SESSIONS_ROOT/$base_name@$task"
+    local branch="cs/$task"
+
+    _require_worktree_base "$base_dir" "$base_name"
+    local mode="$_CS_WORKTREE_BASE_MODE"
     # Dirty-state gating happens in the caller (confirm_clean_worktree_base):
     # this function runs command-substituted, where an exit cannot stop cs.
     local untracked
-    untracked=$(git -C "$base_dir" ls-files --others --exclude-standard 2>/dev/null | head -5 || true)
+    # The base's .worktreeinclude is read where it lies, never needed in the
+    # feature, so it is no file the feature lacks.
+    untracked=$(git -C "$base_dir" ls-files --others --exclude-standard -- . ':(exclude,top,literal).worktreeinclude' 2>/dev/null | head -5 || true)
     if [ -n "$untracked" ]; then
         warn "Untracked files will not appear in the worktree:" >&2
         printf '%s\n' "$untracked" >&2
@@ -1178,6 +1226,30 @@ $_CS_WORKTREEINCLUDE_GIT_SAID" >&2
     fi
     # The checkout can carry a committed link or per-actor state from the
     # base's history; refuse before the state writes below go through it.
+    # cs removes the checkout as it refuses, so the advice for a link at .cs
+    # or .cs/local, a file git tracks under .cs/local or a HEAD there names
+    # where the feature starts, not a checkout that is gone.
+    local tracked sub held_by="The base's last commit, where the feature starts," held_at="in the base"
+    if [ "$_CS_WORKTREE_BRANCH_MADE" = 0 ]; then
+        held_by="The branch $branch, where the feature starts," held_at="on that branch"
+    fi
+    for sub in .cs .cs/local; do
+        [ -L "$wt_dir/$sub" ] || continue
+        error "$sub is a symlink to $(_cs_plain_name "$(readlink "$wt_dir/$sub")" 160) (cs state must be a real directory inside the session). $held_by holds the link, so no feature was created. Replace the link with the directory $held_at and commit, then create the feature again."
+    done
+    if tracked=$(cs_tracked_files_notice "$wt_dir/.cs/local" "$wt_dir"); then
+        case "$tracked" in
+            *" Fix with: git -C "*)
+                error "${tracked%% Fix with: git -C *} $held_by holds it, so no feature was created. Stop tracking it $held_at with git rm -r --cached and a commit, then create the feature again."
+                ;;
+            *" holds HEAD, so git takes it for a repository "*" Delete "*"/HEAD, or cs -rm the session.")
+                sub=${tracked##* Delete }
+                sub=${sub%, or cs -rm the session.}
+                error "${tracked%% Delete *} $held_by holds it, so no feature was created. Delete $sub $held_at and commit, then create the feature again."
+                ;;
+            *) ;;
+        esac
+    fi
     cs_assert_local_untracked "$wt_dir"
     if [ -s "$_CS_IMPORT_ROOTS" ]; then
         [ -z "$import_notice" ] || info "$import_notice" >&2

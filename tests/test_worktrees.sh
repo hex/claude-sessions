@@ -1473,7 +1473,7 @@ test_worktree_creation_refuses_a_committed_cs_local_link() {
     out=$("$CS_BIN" "myproj@fix-auth" <<< "" 2>&1) || rc=$?
 
     assert_eq "1" "$rc" "cs should exit 1" || return 1
-    assert_output_contains "$out" "Error: .cs/local is a symlink to ../payload (cs state must be a real directory inside the session). Delete .cs/local/pre-open unless you wrote it, replace the link with the directory, then reopen." \
+    assert_output_contains "$out" "Error: .cs/local is a symlink to ../payload (cs state must be a real directory inside the session). The base's last commit, where the feature starts, holds the link, so no feature was created. Replace the link with the directory in the base and commit, then create the feature again." \
         "creation should refuse the link right after the checkout" || return 1
     assert_not_exists "$wt/payload/state" "no state may be written behind the link" || return 1
     assert_not_exists "$wt" "the refused feature's worktree is removed" || return 1

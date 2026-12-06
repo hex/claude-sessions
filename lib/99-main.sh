@@ -674,7 +674,33 @@ main() {
             # .cs/private made by hand.
             _refuse_unmounted_meta "$wt_base" "$base_dir"
             confirm_clean_worktree_base "$base_dir" "$wt_base"
-            session_dir=$(create_worktree_session "$base_dir" "$wt_base" "$wt_task") || exit 1
+            _require_worktree_base "$base_dir" "$wt_base"
+            _offer_import_roots "$base_dir" "$launch_unattended" "$wt_task"
+            # After a yes wrote .worktreeinclude, an interrupt during the
+            # create is only noted, for that long: bash runs the trap once
+            # the create has ended, and cs then takes the file back as for
+            # any create that failed and ends with the signal's status. The
+            # traps set before are put back.
+            local create_status=0 kept_int="" kept_term="" kept_hup=""
+            if [ -n "$_CS_IMPORT_OFFER_WROTE" ]; then
+                kept_int=$(trap -p INT) kept_term=$(trap -p TERM) kept_hup=$(trap -p HUP)
+                trap '_CS_IMPORT_OFFER_SIGNAL=130' INT
+                trap '_CS_IMPORT_OFFER_SIGNAL=143' TERM
+                trap '_CS_IMPORT_OFFER_SIGNAL=129' HUP
+            fi
+            session_dir=$(create_worktree_session "$base_dir" "$wt_base" "$wt_task") || create_status=$?
+            if [ -n "$_CS_IMPORT_OFFER_WROTE" ]; then
+                eval "${kept_int:-trap - INT}"
+                eval "${kept_term:-trap - TERM}"
+                eval "${kept_hup:-trap - HUP}"
+            fi
+            if [ "$create_status" != 0 ]; then
+                _import_offer_take_back "$base_dir"
+                exit "${_CS_IMPORT_OFFER_SIGNAL:-1}"
+            fi
+            # A create that ended well all the same leaves its feature and
+            # the file it was made with; the signal still ends cs.
+            [ -z "$_CS_IMPORT_OFFER_SIGNAL" ] || exit "$_CS_IMPORT_OFFER_SIGNAL"
         else
             # No migrate_session on this path, so its refusal of committed or
             # linked per-actor state runs here, before any .cs/local read.
