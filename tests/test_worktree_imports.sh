@@ -1017,64 +1017,117 @@ untr/deep/Library"
     assert_eq "l" "$(cat "$CS_SESSIONS_ROOT/$name@task4/late/f.bin" 2>/dev/null)" "and the directory is copied into the feature" || return 1
 }
 
-# Without a person at a terminal, cs asks nothing and writes nothing, and
-# names each directory, its size and the line to add: so with no terminal,
-# as a script or cs -spawn without tmux runs it, and in a window cs opened
-# (CS_UNATTENDED), whose terminal nobody watches.
-test_import_offer_without_a_person_asks_and_writes_nothing() {
-    local name=off-quiet bin output status case expected base_dir
-    base_dir="$CS_SESSIONS_ROOT/$name"
+# Without a person at a terminal, cs asks nothing and writes no
+# .worktreeinclude, and names each directory, its size and the line to add:
+# so with no terminal, as a script or cs -spawn without tmux runs it, and in
+# a window cs opened (CS_UNATTENDED), whose terminal nobody watches. It says
+# so once: it records each directory it named in the base's .cs/local, and a
+# later create, at a terminal too, neither measures nor names one again
+# until the record is deleted.
+test_import_offer_without_a_person_names_each_directory_once() {
+    local name bin output status case expected base_dir record
     bin=$(_offer_du_bin) || { echo "  FAIL: could not stage du"; return 1; }
-    _offer_base "$name" || return 1
-    _offer_sizes "$name"
-    expected="$(printf '%s is %s and git ignores it, so this feature starts without it. To clone it into each new feature, add the line %s to %s/.worktreeinclude.\n' \
-        cache/ "100.0 MB" /cache/ "$base_dir" \
-        spikes/night-look/Library/ "150.0 MB" /spikes/night-look/Library/ "$base_dir" \
-        untr/deep/Library/ "200.0 MB" /untr/deep/Library/ "$base_dir")"
     for case in no-terminal window; do
+        name="off-quiet-$case" base_dir="$CS_SESSIONS_ROOT/off-quiet-$case" record="$CS_SESSIONS_ROOT/off-quiet-$case/.cs/local/worktree-imports-not-offered"
+        _offer_base "$name" || return 1
+        _offer_sizes "$name"
+        expected="$(printf '%s is %s and git ignores it, so this feature starts without it. To clone it into each new feature, add the line %s to %s/.worktreeinclude.\n' \
+            cache/ "100.0 MB" /cache/ "$base_dir" \
+            spikes/night-look/Library/ "150.0 MB" /spikes/night-look/Library/ "$base_dir" \
+            untr/deep/Library/ "200.0 MB" /untr/deep/Library/ "$base_dir")"
         status=0
         if [ "$case" = no-terminal ]; then
-            output=$(printf 'y\n' | PATH="$bin:$PATH" "$CS_BIN" "$name@$case" 2>&1) || status=$?
+            output=$(printf 'y\n' | PATH="$bin:$PATH" "$CS_BIN" "$name@first" 2>&1) || status=$?
         else
-            output=$(printf 'y\n' | PATH="$bin:$PATH" CS_ASSUME_TTY=1 CS_UNATTENDED=1 "$CS_BIN" "$name@$case" 2>&1) || status=$?
+            output=$(printf 'y\n' | PATH="$bin:$PATH" CS_ASSUME_TTY=1 CS_UNATTENDED=1 "$CS_BIN" "$name@first" 2>&1) || status=$?
         fi
         assert_eq "0" "$status" "$case: the feature is created: $output" || return 1
         assert_eq "$expected" "$(grep -F 'git ignores it' <<< "$output")" "$case: one line names each directory, its size and the line to add" || return 1
         assert_eq "0" "$(grep -cF 'Add these' <<< "$output")" "$case: nothing is asked" || return 1
         assert_not_exists "$base_dir/.worktreeinclude" "$case: no .worktreeinclude is written" || return 1
         assert_not_exists "$base_dir/.cs/local/worktree-imports-declined" "$case: nor a decline" || return 1
-        assert_not_exists "$CS_SESSIONS_ROOT/$name@$case/cache" "$case: the feature starts without the directories" || return 1
+        assert_not_exists "$CS_SESSIONS_ROOT/$name@first/cache" "$case: the feature starts without the directories" || return 1
+        assert_eq "$(printf '%s\t%s\t%s\n' link linkout linkout/out start pend/big pend/.gitignore repository vendor vendor/lib/.git)
+$(printf 'hinted\t%s\n' cache spikes/night-look/Library untr/deep/Library)" "$(cat "$record" 2>/dev/null)" "$case: each directory cs named is recorded after the ones it cannot offer" || return 1
+        : > "$TEST_TMPDIR/du.log"
+        status=0
+        if [ "$case" = no-terminal ]; then
+            output=$(printf 'y\n' | PATH="$bin:$PATH" "$CS_BIN" "$name@second" 2>&1) || status=$?
+        else
+            output=$(printf 'y\n' | PATH="$bin:$PATH" CS_ASSUME_TTY=1 CS_UNATTENDED=1 "$CS_BIN" "$name@second" 2>&1) || status=$?
+        fi
+        assert_eq "0" "$status" "$case: the next feature is created: $output" || return 1
+        assert_eq "0" "$(grep -cF 'git ignores it' <<< "$output")" "$case: and names no directory again: $output" || return 1
+        assert_eq "" "$(grep -E '/(cache|Library|vendor|linkout|big)$' "$TEST_TMPDIR/du.log" | grep -vF /other/)" "$case: nor measures one" || return 1
+        status=0
+        output=$(printf 'y\n' | PATH="$bin:$PATH" CS_ASSUME_TTY=1 "$CS_BIN" "$name@third" 2>&1) || status=$?
+        assert_eq "0|0" "$status|$(grep -cF 'git ignores it' <<< "$output")" "$case: a create at a terminal asks nothing of a directory already named: $output" || return 1
+        rm "$record" || return 1
+        status=0
+        output=$(printf 'n\n' | PATH="$bin:$PATH" CS_ASSUME_TTY=1 "$CS_BIN" "$name@fourth" 2>&1) || status=$?
+        assert_eq "0|1" "$status|$(grep -cF "Add these 3 lines to $base_dir/.worktreeinclude?" <<< "$output")" "$case: with the record deleted, cs asks: $output" || return 1
     done
+}
+
+# A base to offer from whose first create writes the file named: not-offered
+# for _offer_base, which holds directories cs measures and cannot offer, and
+# declined for one that holds a single directory worth offering, so a no
+# writes the decline and nothing before it.
+_offer_some_base() {  # name not-offered|declined
+    case "$2" in
+        not-offered) _offer_base "$1" && _offer_sizes "$1" ;;
+        declined)
+            _offer_plain_base "$1" Big/ && mkdir -p "$CS_SESSIONS_ROOT/$1/Big" && printf 'f\n' > "$CS_SESSIONS_ROOT/$1/Big/f" \
+                && printf '300000\t/%s/Big\n' "$1" >> "$TEST_TMPDIR/du.sizes" ;;
+        *) return 1 ;;
+    esac
 }
 
 # A .worktreeinclude that is a link leading to no file refuses the feature
 # before cs measures or asks anything, whatever the answer would be, and a
 # no over a decline record with a link on its path refuses it before git
-# worktree add, each naming the link and writing nothing through it. A
-# .worktreeinclude that is a link to a file is read as the list it is.
+# worktree add, each naming the link and writing nothing through it; so
+# does a link on the path of the record of what cs measured and does not
+# offer, before the question. A .worktreeinclude that is a link to a file is
+# read as the list it is.
 # So does a no over a .cs/local that holds a file git tracks, which would
 # carry the record to every other clone, naming that file.
 test_import_offer_writes_through_no_link() {
-    local name bin output status base_dir answer
+    local name bin output status base_dir answer file
     bin=$(_offer_du_bin) || { echo "  FAIL: could not stage du"; return 1; }
-    name=off-tracked base_dir="$CS_SESSIONS_ROOT/off-tracked"
-    _offer_base "$name" || return 1
-    _offer_sizes "$name"
-    printf 'p\n' > "$base_dir/.cs/local/pinned" && git -C "$base_dir" add -f .cs/local/pinned && git -C "$base_dir" commit -q -m pin || return 1
+    # The record of what cs measured and does not offer is written before
+    # the question, the decline after a no: a base with a directory cs
+    # cannot offer meets the first, one with none the second.
+    for file in not-offered declined; do
+        name="off-tracked-$file" base_dir="$CS_SESSIONS_ROOT/off-tracked-$file"
+        _offer_some_base "$name" "$file" || return 1
+        printf 'p\n' > "$base_dir/.cs/local/pinned" && git -C "$base_dir" add -f .cs/local/pinned && git -C "$base_dir" commit -q -m pin || return 1
+        status=0
+        output=$(printf 'n\n' | PATH="$bin:$PATH" CS_ASSUME_TTY=1 "$CS_BIN" "$name@task1" 2>&1) || status=$?
+        assert_eq "1" "$status" "tracked, $file: the feature is refused: $output" || return 1
+        assert_eq "1" "$(grep -o 'Error: .*' <<< "$output" | grep -cF '.cs/local/pinned')" "tracked, $file: naming the tracked file: $output" || return 1
+        assert_eq "$([ "$file" = declined ] && echo 1 || echo 0)" "$(grep -cF "$base_dir/.worktreeinclude?" <<< "$output")" "tracked, $file: after the question only for the decline" || return 1
+        assert_eq "pinned" "$(ls -A "$base_dir/.cs/local")" "tracked, $file: nothing is recorded" || return 1
+        assert_not_exists "$CS_SESSIONS_ROOT/$name@task1" "tracked, $file: no worktree is made" || return 1
+        assert_eq "" "$(git -C "$base_dir" branch --list cs/task1)" "tracked, $file: and no branch" || return 1
+    done
+    name=off-link-not-offered base_dir="$CS_SESSIONS_ROOT/off-link-not-offered"
+    _offer_some_base "$name" not-offered || return 1
+    mkdir -p "$TEST_TMPDIR/elsewhere-r" && rm -rf "$base_dir/.cs/local" && ln -s "$TEST_TMPDIR/elsewhere-r" "$base_dir/.cs/local" || return 1
     status=0
     output=$(printf 'n\n' | PATH="$bin:$PATH" CS_ASSUME_TTY=1 "$CS_BIN" "$name@task1" 2>&1) || status=$?
-    assert_eq "1" "$status" "tracked: the feature is refused: $output" || return 1
-    assert_eq "1" "$(grep -o 'Error: .*' <<< "$output" | grep -cF '.cs/local/pinned')" "tracked: naming the tracked file: $output" || return 1
-    assert_not_exists "$base_dir/.cs/local/worktree-imports-declined" "tracked: no decline is recorded" || return 1
-    assert_not_exists "$CS_SESSIONS_ROOT/$name@task1" "tracked: no worktree is made" || return 1
-    assert_eq "" "$(git -C "$base_dir" branch --list cs/task1)" "tracked: and no branch" || return 1
+    assert_eq "1|Error: cs records the directories it measured and does not offer to clone into features in $base_dir/.cs/local/worktree-imports-not-offered, and a link is on that path, so no feature was created. Replace the link with a directory or a file, then create the feature again." \
+        "$status|$(grep -o 'Error: .*' <<< "$output")" "not-offered: the feature is refused, naming the link: $output" || return 1
+    assert_eq "0" "$(grep -cF "$base_dir/.worktreeinclude?" <<< "$output")" "not-offered: before the question" || return 1
+    assert_eq "" "$(ls -A "$TEST_TMPDIR/elsewhere-r" 2>/dev/null)" "not-offered: nothing is written through it" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/$name@task1" "not-offered: no worktree is made" || return 1
     for answer in y n; do
         name="off-link-$answer" base_dir="$CS_SESSIONS_ROOT/off-link-$answer"
-        _offer_base "$name" || return 1
-        _offer_sizes "$name"
         if [ "$answer" = y ]; then
+            _offer_some_base "$name" not-offered || return 1
             ln -s "$TEST_TMPDIR/elsewhere-$answer" "$base_dir/.worktreeinclude" || return 1
         else
+            _offer_some_base "$name" declined || return 1
             mkdir -p "$TEST_TMPDIR/elsewhere-$answer" && rm -rf "$base_dir/.cs/local" && ln -s "$TEST_TMPDIR/elsewhere-$answer" "$base_dir/.cs/local" || return 1
         fi
         : > "$TEST_TMPDIR/du.log"
@@ -1198,6 +1251,64 @@ test_import_offer_leaves_out_what_the_feature_would_not_ignore() {
     done
 }
 
+# A directory cs measures and cannot offer is recorded in the base's
+# .cs/local with what keeps it from the offer, and is not measured again
+# while that holds: a nested repository's .git, a link that leads out of the
+# base, a directory du cannot read, and a .gitignore the commit the feature
+# starts from does not hold. cs says why once. When what kept one out is
+# gone, cs measures it again and offers it.
+test_import_offer_measures_once_what_it_cannot_offer() {
+    local name=off-once bin output status=0 base_dir record recorded
+    base_dir="$CS_SESSIONS_ROOT/$name" record="$CS_SESSIONS_ROOT/$name/.cs/local/worktree-imports-not-offered"
+    bin=$(_offer_du_bin) || { echo "  FAIL: could not stage du"; return 1; }
+    _offer_base "$name" || return 1
+    _offer_sizes "$name"
+    mkdir -p "$base_dir/locked/in" && chmod 000 "$base_dir/locked/in" && printf 'locked/\n' >> "$base_dir/.git/info/exclude" || return 1
+    # Names no line of .worktreeinclude can name as a root are never measured.
+    mkdir -p "$base_dir/big-star*" "$base_dir/big-[br]" && printf 'f\n' > "$base_dir/big-star*/f" && printf 'f\n' > "$base_dir/big-[br]/f" \
+        && printf 'big-*/\n' >> "$base_dir/.git/info/exclude" || return 1
+    printf '5242880\t/%s/%s\n' "$name" 'big-star*' "$name" 'big-[br]' >> "$TEST_TMPDIR/du.sizes"
+    recorded="$(printf '%s\t%s\t%s\n' link linkout linkout/out unreadable locked locked/in start pend/big pend/.gitignore repository vendor vendor/lib/.git)"
+    output=$(printf 'n\n' | PATH="$bin:$PATH" CS_ASSUME_TTY=1 "$CS_BIN" "$name@task1" 2>&1) || status=$?
+    chmod 755 "$base_dir/locked/in"
+    assert_eq "0" "$status" "the feature is created: $output" || return 1
+    assert_eq "$recorded" "$(cat "$record" 2>/dev/null)" "each directory cs measured and cannot offer is recorded with what keeps it out" || return 1
+    assert_eq "" "$(grep -F '/big-' "$TEST_TMPDIR/du.log")" "a directory whose name holds a glob character is not measured" || return 1
+    assert_eq "cs could not measure $base_dir/locked, so it does not offer to clone it into features:" \
+        "$(grep -F 'could not measure' <<< "$output")" "cs names the directory du cannot read" || return 1
+    assert_eq "1" "$(grep -c 'cs does not offer to clone pend/big/' <<< "$output")" "and the one the feature would not ignore" || return 1
+    chmod 000 "$base_dir/locked/in"
+    : > "$TEST_TMPDIR/du.log"
+    status=0
+    output=$(printf 'n\n' | PATH="$bin:$PATH" CS_ASSUME_TTY=1 "$CS_BIN" "$name@task2" 2>&1) || status=$?
+    chmod 755 "$base_dir/locked/in"
+    assert_eq "0" "$status" "the next feature is created: $output" || return 1
+    assert_eq "-sk $base_dir/other/Library
+-sk $base_dir/small" "$(cat "$TEST_TMPDIR/du.log")" "the next create measures only the directories under the limit, which may have grown" || return 1
+    assert_eq "0" "$(grep -cE 'could not measure|does not offer|git ignores it' <<< "$output")" "and says nothing again: $output" || return 1
+    assert_eq "$recorded" "$(cat "$record" 2>/dev/null)" "the record stays as it was" || return 1
+    # What kept each out is gone.
+    rm "$base_dir/linkout/out" && rm -rf "$base_dir/vendor/lib/.git" \
+        && git -C "$base_dir" add pend/.gitignore && git -C "$base_dir" commit -q -m pend || return 1
+    printf '5242880\t/%s/locked\n' "$name" >> "$TEST_TMPDIR/du.sizes"
+    status=0
+    output=$(printf 'n\n' | PATH="$bin:$PATH" CS_ASSUME_TTY=1 "$CS_BIN" "$name@task3" 2>&1) || status=$?
+    assert_eq "0" "$status" "a later feature is created: $output" || return 1
+    assert_eq "    linkout/ is 5.0 GB and git ignores it: the line /linkout/ in .worktreeinclude would
+    locked/ is 5.0 GB and git ignores it: the line /locked/ in .worktreeinclude would
+    pend/big/ is 5.0 GB and git ignores it: the line /pend/big/ in .worktreeinclude would
+    vendor/ is 5.0 GB and git ignores it: the line /vendor/ in .worktreeinclude would" \
+        "$(grep -F 'and git ignores it' <<< "$output" | sed 's/ would .*/ would/')" "each is measured again and offered: $output" || return 1
+    assert_not_exists "$record" "and none is left in the record" || return 1
+    assert_eq "cache
+spikes/night-look/Library
+untr/deep/Library
+linkout
+locked
+pend/big
+vendor" "$(cat "$base_dir/.cs/local/worktree-imports-declined" 2>/dev/null)" "the no records them as declined" || return 1
+}
+
 run_test test_import_root_arrives_whole_and_private
 run_test test_import_root_arrives_whole_with_gnu_cp
 run_test test_import_root_refusals_come_before_the_worktree_exists
@@ -1218,9 +1329,10 @@ run_test test_import_root_with_a_directory_its_owner_cannot_write
 run_test test_import_root_remove_lists_only_what_changed_and_removes_locked_directories
 run_test test_import_offer_yes_writes_the_lines_and_clones_the_directories
 run_test test_import_offer_no_is_remembered_and_measures_nothing_again
-run_test test_import_offer_without_a_person_asks_and_writes_nothing
+run_test test_import_offer_without_a_person_names_each_directory_once
 run_test test_import_offer_writes_through_no_link
 run_test test_import_offer_asks_nothing_of_a_base_cs_refuses
 run_test test_import_offer_leaves_out_what_the_feature_would_not_ignore
+run_test test_import_offer_measures_once_what_it_cannot_offer
 
 report_results

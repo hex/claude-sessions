@@ -384,8 +384,11 @@ _git_names() {  # dir args...
 # Returns 1, printing what they said, when git, find or perl cannot answer.
 # The messages name the line's source as <list>, by default the base's
 # .worktreeinclude. What git, find and perl say on stderr goes through
-# <err_file> (_run_apart). Runs command-substituted: never warns or exits.
-_worktree_import_line() {  # base_dir line err_file [list]
+# <err_file> (_run_apart). Given <witness_file>, writes there the path from
+# <base_dir> of the nested repository's .git, or of the link that does not
+# stay, that it names in its message: while that entry is as it is, the
+# directory stays no root. Runs command-substituted: never warns or exits.
+_worktree_import_line() {  # base_dir line err_file [list] [witness_file]
     local base="$1" line="$2" list="${4:-$1/.worktreeinclude}" path said status tracked link links escaping target open repo nl=$'\n'
     line=${line%$'\r'}
     while [ "${line% }" != "$line" ]; do line=${line% }; done
@@ -451,6 +454,7 @@ _worktree_import_line() {  # base_dir line err_file [list]
         return 1
     fi
     if [ -n "$repo" ]; then
+        [ -z "${5:-}" ] || printf '%s' "${repo#"$base/"}" > "$5"
         printf '%s names the directory %s, and %s in it belongs to a git repository nested there, so it is no import root: cs copies the files in it that git ignores one by one.' \
             "$list" "$(_printable_name "$line")" "$(_printable_name "${repo#"$base/"}")"
         return 3
@@ -460,6 +464,7 @@ _worktree_import_line() {  # base_dir line err_file [list]
     if [ "$links" = 1 ] || [ "$links" = 3 ]; then
         printf -v link '%b' "${escaping%%"$nl"*}"
         printf -v target '%b' "${escaping#*"$nl"}"
+        [ -z "${5:-}" ] || printf '%s' "${link#"$base/"}" > "$5"
     fi
     if [ "$links" = 3 ]; then
         printf '%s names the directory %s, and %s in it is a link to %s, which leads on through more than 40 links, so cs cannot tell where a write through it would land. Replace the link with what it leads to, or remove the line, then create the feature again; no feature was created.\n' \
@@ -529,6 +534,26 @@ CS_IMPORT_OFFER_MIN_KIB=102400
 # (_offer_import_roots); cs never offers one of them again. Each machine's
 # person answers for their own disk.
 CS_IMPORT_DECLINED_FILE=".cs/local/worktree-imports-declined"
+
+# The file in a base's machine-local .cs/local that names each directory cs
+# measured for the offer (_offer_import_roots) and does not offer, so a later
+# create does not measure it again. One directory a line, as its kind, its
+# path from the base and, for all kinds but hinted, the path from the base of
+# what keeps it out, with a tab between them:
+#   hinted      cs named it where nobody could answer; never measured again
+#   start       the commit a feature starts from does not hold that
+#               .gitignore, or that name, as the base does
+#   repository  that .git of a nested repository lies in it
+#   link        that link in it leads out of the base
+#   unreadable  du cannot read that directory in it
+# A line counts only while what it names still keeps the directory out
+# (_import_offer_still_out), so a directory is measured again, and offered,
+# once that is gone. A directory under the size limit is in no line: only du
+# can tell that it grew. Nor is one whose path, or what keeps it out, holds a
+# tab or a newline, which no line can carry, nor one cs can name no single
+# entry for (a "!" exception, a file git tracks): each is measured at every
+# create.
+CS_IMPORT_NOT_OFFERED_FILE=".cs/local/worktree-imports-not-offered"
 
 # Whether a feature that starts at the commit <start> would ignore <path>
 # under <base_dir> as the base does. Git ignores a path by the .gitignore
@@ -617,25 +642,108 @@ _import_offer_start_matches() {  # base_dir start path err_file
     done
 }
 
-# Prints, one a line as "<KiB> <path>", each directory under <base_dir> worth
-# offering as an import root: git ignores it whole, so the line "/<path>/"
-# names it as a root (_worktree_import_line), du -sk counts at least
-# CS_IMPORT_OFFER_MIN_KIB in it, it is none of .cs, .claude and .git, it is
-# no regenerable directory and lies under none (CS_REGENERABLE_DIRS: a build
-# or an install writes it again, or it holds absolute paths), <declined>,
-# one path a line, does not name it, and a feature that starts at the commit
-# <start> would ignore it as the base does (_import_offer_start_matches).
-# Every other check but that last comes
-# before du's, so a base whose directories are all declined is not
-# measured, and the root checks, which walk the directory as du does, and
-# that last come after it, for the ones big enough. A name that cannot be one line of
-# .worktreeinclude (a backslash, a newline) is not offered. A directory du
-# cannot measure is not offered, and why goes to stderr. Prints why, and
+# Whether a kind, a path and what keeps the path out can be one line of
+# CS_IMPORT_NOT_OFFERED_FILE.
+_import_offer_recordable() {  # path witness
+    case "$1$2" in
+        *$'\t'*|*$'\n'*) return 1 ;;
+        *) return 0 ;;
+    esac
+}
+
+# Whether what a line of CS_IMPORT_NOT_OFFERED_FILE names (<kind>, <path>,
+# <witness>) still keeps <path> under <base_dir> from the offer at a feature
+# that starts at <start>. Returns 0 when it does, so the directory needs no
+# measuring; 1 when it may not, and for a line cs cannot read as one of its
+# own, so the directory is measured and checked in full; 2, printing why,
+# when git cannot say. Each answer of 0 is certain: a hinted directory stays
+# out until its line is deleted, the start check is the one the offer runs
+# (_import_offer_start_matches), a .git that still lies under the directory
+# with no link on the way is a nested repository's, the link is judged again
+# by the check that named it (_CS_IMPORT_LINKS_PERL, run on that one link),
+# and a directory its owner cannot read or enter still stops du. Runs
+# command-substituted: never warns or exits.
+_import_offer_still_out() {  # base_dir kind path witness start err_file
+    local base="$1" path="$3" witness="$4" status=0 said
+    case "$2" in
+        hinted) return 0 ;;
+        start)
+            said=$(_import_offer_start_matches "$base" "$5" "$path" "$6") || status=$?
+            case "$status" in
+                0) return 1 ;;
+                3) return 0 ;;
+                *)
+                    printf '%s\n' "$said"
+                    return 2
+                    ;;
+            esac
+            ;;
+        repository|link|unreadable) ;;
+        *) return 1 ;;
+    esac
+    case "/$witness/" in */../*|*/./*|*//*) return 1 ;; esac
+    case "$witness" in
+        "$path") ;;
+        "$path"/*) ! _path_goes_through_a_link "$base" "${witness%/*}" || return 1 ;;
+        *) return 1 ;;
+    esac
+    case "$2" in
+        repository)
+            [ "${witness##*/}" = .git ] || return 1
+            if [ -e "$base/$witness" ] || [ -L "$base/$witness" ]; then
+                return 0
+            fi
+            return 1
+            ;;
+        link)
+            # A link that is gone is no answer of perl's: File::Find would
+            # warn about the missing path.
+            [ -L "$base/$witness" ] || return 1
+            perl -e "$_CS_IMPORT_LINKS_PERL" "$base" "$base/$witness" > /dev/null 2> "$6" || status=$?
+            case "$status" in
+                1|3) return 0 ;;
+                *) return 1 ;;
+            esac
+            ;;
+        unreadable)
+            ! _path_goes_through_a_link "$base" "$witness" || return 1
+            if [ -d "$base/$witness" ] && { [ ! -r "$base/$witness" ] || [ ! -x "$base/$witness" ]; }; then
+                return 0
+            fi
+            return 1
+            ;;
+    esac
+}
+
+# Sorts the directories git ignores whole under <base_dir> for the offer at a
+# feature that starts at the commit <start>. Prints, one a line with a tab
+# between the parts, "offer <KiB> <path>" for each worth offering as an
+# import root, and "record <kind> <path> [<witness>]", a line of
+# CS_IMPORT_NOT_OFFERED_FILE, for each it does not offer and can say what
+# keeps out. One is worth offering when the line "/<path>/" names it as a
+# root (_worktree_import_line), du -sk counts at least
+# CS_IMPORT_OFFER_MIN_KIB in it, it is none of .cs, .claude and .git and
+# lies in none, it is no regenerable directory and lies under none
+# (CS_REGENERABLE_DIRS: a build or an install writes it again, or it holds
+# absolute paths), <declined>, one path a line, does not name it, and a
+# feature that starts at <start> would ignore it as the base does
+# (_import_offer_start_matches). A directory a line of <recorded>, the
+# content of CS_IMPORT_NOT_OFFERED_FILE, still keeps out
+# (_import_offer_still_out) is not measured, and its line is printed again;
+# a line that no longer holds is dropped, and its directory sorted as any
+# other. Every check by name comes before du's, so a base whose directories
+# are all declined or recorded is not measured, and the root checks, which
+# walk the directory as du does, and the start check come after it, for the
+# ones big enough. A name that cannot be one line of .worktreeinclude (a
+# backslash, a newline, a glob character) is not offered. A directory du
+# cannot measure is not offered, and why goes to stderr, as does why the
+# start keeps one out; a recorded directory is silent. Prints why alone, and
 # fails, when git cannot list or check the directories. What git, du, find
-# and perl say on stderr goes through <err_file> (_run_apart). Runs
-# command-substituted: never exits.
-_import_offer_candidates() {  # base_dir declined err_file start
-    local base="$1" listing ignored said path kib status from nl=$'\n'
+# and perl say on stderr goes through <err_file> (_run_apart), and what
+# keeps a directory from being a root through <witness_file>
+# (_worktree_import_line). Runs command-substituted: never exits.
+_import_offer_candidates() {  # base_dir declined err_file start recorded witness_file
+    local base="$1" listing ignored said path kib status from kind rpath witness kept out="" nl=$'\n' tab=$'\t'
     if ! _run_apart "$3" listing said _git_names "$base" ls-files -z --others --ignored --exclude-standard --directory; then
         printf 'git could not list the directories it ignores in %s, so no feature was created:\n%s\n' "$base" "$said"
         return 1
@@ -643,7 +751,7 @@ _import_offer_candidates() {  # base_dir declined err_file start
     # git lists a directory that holds nothing but what it ignores beside
     # the directories it ignores; check-ignore keeps the latter.
     if ! listing=$(printf '%s\n' "$listing" \
-            | env LC_ALL=C awk '/\/$/ && index($0, "\\") == 0 && $0 !~ /(^|\/)\.(cs|claude|git)\//' \
+            | env LC_ALL=C awk '/\/$/ && index($0, "\\") == 0 && $0 !~ /[*?[]/ && $0 !~ /(^|\/)\.(cs|claude|git)\//' \
             | _regenerable_filter other); then
         printf 'cs could not sort the directories git ignores in %s, so no feature was created\n' "$base"
         return 1
@@ -659,18 +767,57 @@ _import_offer_candidates() {  # base_dir declined err_file start
         path=${path%/}
         [ -n "$path" ] || continue
         case "$nl$2$nl" in *"$nl$path$nl"*) continue ;; esac
+        kept=""
+        while IFS=$tab read -r kind rpath witness; do
+            [ "$rpath" = "$path" ] || continue
+            status=0
+            said=$(_import_offer_still_out "$base" "$kind" "$path" "$witness" "$4" "$3") || status=$?
+            case "$status" in
+                0)
+                    out="${out}record$tab$kind$tab$path${witness:+$tab$witness}$nl"
+                    kept=1
+                    break
+                    ;;
+                1) ;;
+                *)
+                    printf '%s\n' "$said"
+                    return 1
+                    ;;
+            esac
+        done <<< "$5"
+        [ -z "$kept" ] || continue
         if ! _run_apart "$3" kib said du -sk "$base/$path" || [ -z "${kib%%[!0-9]*}" ]; then
             printf 'cs could not measure %s, so it does not offer to clone it into features:\n%s\n' \
                 "$(_printable_name "$base/$path")" "$said" >&2
+            # The first directory under it that its owner cannot read or
+            # enter, when that is what stopped du. A find that fails names
+            # none, and the directory is measured again at the next create.
+            witness=$(find "$base/$path" -type d ! -perm -500 -print -quit 2> /dev/null) || witness=""
+            witness=${witness#"$base/"}
+            if [ -n "$witness" ] && _import_offer_recordable "$path" "$witness" \
+                    && _import_offer_still_out "$base" unreadable "$path" "$witness" "$4" "$3"; then
+                out="${out}record${tab}unreadable$tab$path$tab$witness$nl"
+            fi
             continue
         fi
         kib=${kib%%[!0-9]*}
         [ "$kib" -ge "$CS_IMPORT_OFFER_MIN_KIB" ] || continue
+        : > "$6"
         status=0
-        said=$(_worktree_import_line "$base" "/$path/" "$3" "the line cs would add to $base/.worktreeinclude") || status=$?
+        said=$(_worktree_import_line "$base" "/$path/" "$3" "the line cs would add to $base/.worktreeinclude" "$6") || status=$?
         case "$status" in
             0) ;;
-            2|3|4) continue ;;
+            2) continue ;;
+            3|4)
+                witness=$(cat -- "$6")
+                kind="repository"
+                [ "$status" = 3 ] || kind="link"
+                if [ -n "$witness" ] && _import_offer_recordable "$path" "$witness" \
+                        && _import_offer_still_out "$base" "$kind" "$path" "$witness" "$4" "$3"; then
+                    out="${out}record$tab$kind$tab$path$tab$witness$nl"
+                fi
+                continue
+                ;;
             *)
                 printf '%s\n' "$said"
                 return 1
@@ -683,7 +830,7 @@ _import_offer_candidates() {  # base_dir declined err_file start
         status=0
         said=$(_import_offer_start_matches "$base" "$4" "$path" "$3") || status=$?
         case "$status" in
-            0) printf '%s %s\n' "$kib" "$path" ;;
+            0) out="${out}offer$tab$kib$tab$path$nl" ;;
             3)
                 case "$4" in
                     refs/heads/*) from="the branch ${4#refs/heads/}" ;;
@@ -691,6 +838,7 @@ _import_offer_candidates() {  # base_dir declined err_file start
                 esac
                 printf 'cs does not offer to clone %s into features yet: the feature would start from %s, which does not hold %s as the base has it, so its checkout may not ignore the directory. cs offers the directory at a new feature once the two match.\n' \
                     "$(_printable_name "$path/")" "$from" "$(_printable_name "$said")" >&2
+                ! _import_offer_recordable "$path" "$said" || out="${out}record${tab}start$tab$path$tab$said$nl"
                 ;;
             *)
                 printf '%s\n' "$said"
@@ -698,6 +846,7 @@ _import_offer_candidates() {  # base_dir declined err_file start
                 ;;
         esac
     done <<< "$ignored"
+    printf '%s' "$out"
 }
 
 # At a new feature of <base_dir> that has no .worktreeinclude, offers once
@@ -714,14 +863,19 @@ _import_offer_candidates() {  # base_dir declined err_file start
 # CS_IMPORT_DECLINED_FILE. Input that ends records nothing, and so does an
 # empty line after the update offer asked (UPDATE_OFFER_ASKED), which shows
 # the question again: the offer reads one key, and the Enter after it is no
-# answer here. Elsewhere it asks and writes nothing, and names on stderr each
-# directory, its size and the line to add. Runs in the main shell before the
+# answer here. Elsewhere it asks nothing and writes no .worktreeinclude, and
+# names on stderr each directory, its size and the line to add, once: it
+# records each as hinted in CS_IMPORT_NOT_OFFERED_FILE, which also takes each
+# directory measured and not offered, so no later create measures or names
+# one again while its line holds. Runs in the main shell before the
 # create, which runs command-substituted, so the question reaches the
 # terminal and a refusal stops cs: it refuses the feature when it cannot
 # list the directories, write the file through no link, or record the
-# answer. cs never commits or adds the file.
+# answer or what it measured, through no link and in no .cs/local that
+# holds a file git tracks. cs never commits or adds the file.
 _offer_import_roots() {  # base_dir unattended task
     local base="$1" record="$1/$CS_IMPORT_DECLINED_FILE" declined="" err candidates entry answer said i start=HEAD
+    local not_offered_file="$1/$CS_IMPORT_NOT_OFFERED_FILE" not_offered="" kept="" witness_file person="" nl=$'\n' tab=$'\t'
     local keys="[y/N]" verb=copy capability="" question
     local -a paths=() sizes=() lines=()
     [ -d "$base/.git" ] && [ ! -L "$base/.git" ] || return 0
@@ -735,24 +889,67 @@ _offer_import_roots() {  # base_dir unattended task
         declined=$(cat -- "$record") \
             || error "cs could not read $record, which lists the directories you declined to clone into features, so no feature was created"
     fi
+    if [ -f "$not_offered_file" ]; then
+        not_offered=$(cat -- "$not_offered_file") \
+            || error "cs could not read $not_offered_file, which lists the directories it measured and does not offer to clone into features, so no feature was created"
+    fi
     err=$(mktemp "${TMPDIR:-/tmp}/cs-stderr.XXXXXX" 2>&1) \
         || error "Could not make a file to hold what git and du say while cs looks for directories to clone into features, so no feature was created:
 $err"
+    if ! witness_file=$(mktemp "${TMPDIR:-/tmp}/cs-import-witness.XXXXXX" 2>&1); then
+        rm -f "$err"
+        error "Could not make a file to hold what keeps a directory from being cloned into features, so no feature was created:
+$witness_file"
+    fi
     if git -C "$base" rev-parse -q --verify "refs/heads/cs/$3^{commit}" >/dev/null 2>&1; then
         start="refs/heads/cs/$3"
     fi
-    if ! candidates=$(_import_offer_candidates "$base" "$declined" "$err" "$start"); then
-        rm -f "$err"
+    if ! candidates=$(_import_offer_candidates "$base" "$declined" "$err" "$start" "$not_offered" "$witness_file"); then
+        rm -f "$err" "$witness_file"
         error "$candidates"
     fi
-    rm -f "$err"
-    [ -n "$candidates" ] || return 0
+    rm -f "$err" "$witness_file"
     while IFS= read -r entry; do
-        sizes+=("${entry%% *}")
-        paths+=("${entry#* }")
-        lines+=("/${entry#* }/")
+        case "$entry" in
+            "") ;;
+            "offer$tab"*)
+                entry=${entry#"offer$tab"}
+                sizes+=("${entry%%"$tab"*}")
+                paths+=("${entry#*"$tab"}")
+                lines+=("/${entry#*"$tab"}/")
+                ;;
+            "record$tab"*) kept="$kept${entry#"record$tab"}$nl" ;;
+            *) error "cs read '$entry' where it sorts the directories to clone into features, and knows offer and record, so no feature was created" ;;
+        esac
     done <<< "$candidates"
-    if ! cs_interactive || [ -n "$2" ]; then
+    if cs_interactive && [ -z "$2" ]; then
+        person=1
+    elif [ "${#paths[@]}" != 0 ]; then
+        for entry in "${paths[@]}"; do
+            ! _import_offer_recordable "$entry" "" || kept="${kept}hinted$tab$entry$nl"
+        done
+    fi
+    kept=${kept%"$nl"}
+    # Written before the question and before the create, so no refusal that
+    # follows loses what was measured.
+    if [ "$kept" != "$not_offered" ]; then
+        if _path_goes_through_a_link "$base" "$CS_IMPORT_NOT_OFFERED_FILE"; then
+            error "cs records the directories it measured and does not offer to clone into features in $not_offered_file, and a link is on that path, so no feature was created. Replace the link with a directory or a file, then create the feature again."
+        fi
+        # .cs/local is the machine's own, which git must not carry to another.
+        ! said=$(cs_tracked_files_notice "$base/.cs/local" "$base") || error "$said"
+        if [ -n "$kept" ]; then
+            said=$( { mkdir -p -- "${not_offered_file%/*}" && printf '%s\n' "$kept" > "$not_offered_file"; } 2>&1 ) \
+                || error "cs could not record in $not_offered_file the directories it does not offer to clone into features, so no feature was created:
+$said"
+        else
+            said=$(rm -f -- "$not_offered_file" 2>&1) \
+                || error "cs could not delete $not_offered_file, which names no directory any more, so no feature was created:
+$said"
+        fi
+    fi
+    [ "${#paths[@]}" != 0 ] || return 0
+    if [ -z "$person" ]; then
         for i in "${!paths[@]}"; do
             info "$(_printable_name "${paths[i]}/") is $(_kib_human "${sizes[i]}") and git ignores it, so this feature starts without it. To clone it into each new feature, add the line $(_printable_name "${lines[i]}") to $base/.worktreeinclude." >&2
         done
