@@ -9187,7 +9187,7 @@ CS_IMPORT_DECLINED_FILE=".cs/local/worktree-imports-declined"
 # and perl say on stderr goes through <err_file> (_run_apart). Runs
 # command-substituted: never exits.
 _import_offer_candidates() {  # base_dir declined err_file
-    local base="$1" listing unsettled ignored entry said path kib status nl=$'\n'
+    local base="$1" listing ignored unsettled="" unsettled_read="" source said path kib status nl=$'\n'
     if ! _run_apart "$3" listing said _git_names "$base" ls-files -z --others --ignored --exclude-standard --directory; then
         printf 'git could not list the directories it ignores in %s, so no feature was created:\n%s\n' "$base" "$said"
         return 1
@@ -9201,37 +9201,15 @@ _import_offer_candidates() {  # base_dir declined err_file
         return 1
     fi
     [ -n "$listing" ] || return 0
-    # A feature's checkout ignores a directory only by what the branch
-    # commits, so one the base ignores by a .gitignore that differs from
-    # HEAD, changed or untracked, could not be cloned (_worktree_clone_roots).
-    if ! unsettled=$( { git -C "$base" diff --name-only -z HEAD -- ':(glob)**/.gitignore' \
-            && git -C "$base" ls-files -z --others --exclude-standard -- ':(glob)**/.gitignore'; } 2> "$3" | tr '\0' '\n'); then
-        printf 'git could not list the .gitignore files of %s that differ from its last commit, so no feature was created:\n%s\n' "$base" "$(cat -- "$3")"
-        return 1
-    fi
-    # Each directory git ignores, after "settled " or "uncommitted " for
-    # where the pattern that ignores it comes from: check-ignore -v names
-    # that file, and also prints a path a "!" pattern takes back, which git
-    # does not ignore.
     status=0
-    ignored=$(printf '%s\n' "$listing" | tr '\n' '\0' | git -C "$base" check-ignore -v -z --stdin 2> "$3" \
-        | perl -0 -e '
-            my %unsettled = map { $_ => 1 } split /\n/, shift;
-            while (defined(my $source = <STDIN>)) {
-                my ($line, $pattern, $path) = (scalar <STDIN>, scalar <STDIN>, scalar <STDIN>);
-                defined $path or die "cs: check-ignore -v printed a record cs cannot read\n";
-                chomp($source, $pattern, $path);
-                next if $pattern =~ /\A!/;
-                print(($unsettled{$source} ? "uncommitted " : "settled "), $path, "\n");
-            }' "$unsettled") || status=$?
+    ignored=$(printf '%s\n' "$listing" | tr '\n' '\0' | git -C "$base" check-ignore -z --stdin 2> "$3" | tr '\0' '\n') || status=$?
     if [ "$status" != 0 ] && [ "$status" != 1 ]; then
         printf 'git could not say which directories it ignores in %s, so no feature was created:\n%s\n' "$base" "$(cat -- "$3")"
         return 1
     fi
-    while IFS= read -r entry; do
-        [ -n "$entry" ] || continue
-        path=${entry#* }
+    while IFS= read -r path; do
         path=${path%/}
+        [ -n "$path" ] || continue
         case "$nl$2$nl" in *"$nl$path$nl"*) continue ;; esac
         if ! _run_apart "$3" kib said du -sk "$base/$path" || [ -z "${kib%%[!0-9]*}" ]; then
             printf 'cs could not measure %s, so it does not offer to clone it into features:\n%s\n' \
@@ -9242,18 +9220,37 @@ _import_offer_candidates() {  # base_dir declined err_file
         [ "$kib" -ge "$CS_IMPORT_OFFER_MIN_KIB" ] || continue
         status=0
         said=$(_worktree_import_line "$base" "/$path/" "$3" "the line cs would add to $base/.worktreeinclude") || status=$?
-        if [ "$status" = 0 ] && [ "${entry%% *}" = uncommitted ]; then
-            printf 'cs does not offer to clone %s into features yet: a .gitignore line you have not committed hides it, and a feature'"'"'s checkout lacks that line. Commit it, and cs offers the directory at the next new feature.\n' \
-                "$(_printable_name "$path/")" >&2
-            continue
-        fi
         case "$status" in
-            0) printf '%s %s\n' "$kib" "$path" ;;
-            2|3|4) ;;
+            0) ;;
+            2|3|4) continue ;;
             *)
                 printf '%s\n' "$said"
                 return 1
                 ;;
+        esac
+        # A feature's checkout ignores a directory only by what the branch
+        # commits, so one the base ignores by a .gitignore that differs from
+        # HEAD, changed or untracked, could not be cloned there
+        # (_worktree_clone_roots). check-ignore -v names the file whose
+        # pattern ignores it. Asked only of a directory about to be offered.
+        if [ -z "$unsettled_read" ]; then
+            if ! unsettled=$( { git -C "$base" diff --name-only -z HEAD -- ':(glob)**/.gitignore' \
+                    && git -C "$base" ls-files -z --others --exclude-standard -- ':(glob)**/.gitignore'; } 2> "$3" | tr '\0' '\n'); then
+                printf 'git could not list the .gitignore files of %s that differ from its last commit, so no feature was created:\n%s\n' "$base" "$(cat -- "$3")"
+                return 1
+            fi
+            unsettled_read=1
+        fi
+        if ! source=$(printf '%s/\0' "$path" | git -C "$base" check-ignore -v -z --stdin 2> "$3" | tr '\0' '\n' | sed -n 1p); then
+            printf 'git could not say which file makes it ignore %s, so no feature was created:\n%s\n' "$(_printable_name "$path/")" "$(cat -- "$3")"
+            return 1
+        fi
+        case "$nl$unsettled$nl" in
+            *"$nl$source$nl"*)
+                printf 'cs does not offer to clone %s into features yet: a .gitignore line you have not committed hides it, and a feature'"'"'s checkout lacks that line. Commit it, and cs offers the directory at the next new feature.\n' \
+                    "$(_printable_name "$path/")" >&2
+                ;;
+            *) printf '%s %s\n' "$kib" "$path" ;;
         esac
     done <<< "$ignored"
 }
