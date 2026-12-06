@@ -6349,19 +6349,26 @@ $_CS_WORKTREEINCLUDE_GIT_SAID" >&2
     fi
     # The checkout can carry a committed link or per-actor state from the
     # base's history; refuse before the state writes below go through it.
-    # cs removes the checkout as it refuses, so the advice for a file git
-    # tracks under .cs/local names where the feature starts, not a checkout
-    # that is gone. A .cs or .cs/local that is a link is asked nothing here:
-    # the refusal below names the link.
-    local tracked
-    if [ ! -L "$wt_dir/.cs" ] && [ ! -L "$wt_dir/.cs/local" ] && tracked=$(cs_tracked_files_notice "$wt_dir/.cs/local" "$wt_dir"); then
+    # cs removes the checkout as it refuses, so the advice for a link at .cs
+    # or .cs/local, a file git tracks under .cs/local or a HEAD there names
+    # where the feature starts, not a checkout that is gone.
+    local tracked sub held_by="The base's last commit, where the feature starts," held_at="in the base"
+    if [ "$_CS_WORKTREE_BRANCH_MADE" = 0 ]; then
+        held_by="The branch $branch, where the feature starts," held_at="on that branch"
+    fi
+    for sub in .cs .cs/local; do
+        [ -L "$wt_dir/$sub" ] || continue
+        error "$sub is a symlink to $(_cs_plain_name "$(readlink "$wt_dir/$sub")" 160) (cs state must be a real directory inside the session). $held_by holds the link, so no feature was created. Replace the link with the directory $held_at and commit, then create the feature again."
+    done
+    if tracked=$(cs_tracked_files_notice "$wt_dir/.cs/local" "$wt_dir"); then
         case "$tracked" in
             *" Fix with: git -C "*)
-                tracked=${tracked%% Fix with: git -C *}
-                if [ "$_CS_WORKTREE_BRANCH_MADE" = 0 ]; then
-                    error "$tracked The branch $branch, where the feature starts, holds it, so no feature was created. Stop tracking it on that branch with git rm -r --cached and a commit, then create the feature again."
-                fi
-                error "$tracked The base's last commit, where the feature starts, holds it, so no feature was created. Stop tracking it in the base with git rm -r --cached and a commit, then create the feature again."
+                error "${tracked%% Fix with: git -C *} $held_by holds it, so no feature was created. Stop tracking it $held_at with git rm -r --cached and a commit, then create the feature again."
+                ;;
+            *" holds HEAD, so git takes it for a repository "*" Delete "*"/HEAD, or cs -rm the session.")
+                sub=${tracked##* Delete }
+                sub=${sub%, or cs -rm the session.}
+                error "${tracked%% Delete *} $held_by holds it, so no feature was created. Delete $sub $held_at and commit, then create the feature again."
                 ;;
             *) ;;
         esac
@@ -9715,7 +9722,7 @@ _import_offer_take_back() {  # base_dir
 $said" >&2
         return 0
     fi
-    info "cs removed $file, which it wrote at your yes, as no feature was created. cs asks again at the next new feature." >&2
+    info "cs removed $file, which it wrote at your yes, as no feature was created. cs asks again at the next new feature; where the refusal above says to remove a line, answer n there." >&2
 }
 
 _offer_import_roots() {  # base_dir unattended task

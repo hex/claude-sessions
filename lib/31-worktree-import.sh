@@ -1000,7 +1000,7 @@ _import_offer_take_back() {  # base_dir
 $said" >&2
         return 0
     fi
-    info "cs removed $file, which it wrote at your yes, as no feature was created. cs asks again at the next new feature." >&2
+    info "cs removed $file, which it wrote at your yes, as no feature was created. cs asks again at the next new feature; where the refusal above says to remove a line, answer n there." >&2
 }
 
 _offer_import_roots() {  # base_dir unattended task
