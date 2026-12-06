@@ -15827,13 +15827,6 @@ _commit_paths_main() {
         esac
     done
     [ -n "$msg" ] && [ -n "$since" ] && [ -n "$snap" ] && [ ${#within[@]} -gt 0 ] || _commit_paths_usage
-    [ -f "$snap" ] && [ -r "$snap" ] || error "cannot read the snapshot $snap"
-    [ -z "$leave" ] || { [ -f "$leave" ] && [ -r "$leave" ]; } || error "cannot read the leave file $leave"
-
-    unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
-    top=$(git rev-parse --show-toplevel 2>/dev/null) && [ -n "$top" ] \
-        || error "$PWD is not in a git checkout"
-    cd -- "$top" || error "cannot enter $top"
 
     tmp=$(mktemp -d "${TMPDIR:-/tmp}/cs-commit-paths.XXXXXX") || error "cannot make a scratch folder"
     # The trap runs after this function's locals are gone: it reads globals.
@@ -15841,6 +15834,19 @@ _commit_paths_main() {
     _commit_paths_copy=""
     _commit_paths_keep_copy=""
     trap _commit_paths_cleanup EXIT
+    # Read where the caller named them, before the move to the toplevel.
+    { [ -f "$snap" ] && cp -- "$snap" "$tmp/snapshot"; } || error "cannot read the snapshot $snap"
+    if [ -n "$leave" ]; then
+        { [ -f "$leave" ] && cp -- "$leave" "$tmp/left"; } || error "cannot read the leave file $leave"
+    else
+        : > "$tmp/left"
+    fi
+
+    unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
+    top=$(git rev-parse --show-toplevel 2>/dev/null) && [ -n "$top" ] \
+        || error "$PWD is not in a git checkout"
+    cd -- "$top" || error "cannot enter $top"
+
     {
         while IFS= read -r -d '' p || [ -n "$p" ]; do
             printf '%s\0' "$p"
@@ -15877,7 +15883,7 @@ _commit_paths_main() {
     cs_checkout_status "$top" "$tmp/before" || error "git status failed in $top"
 
     _commit_paths_paths < "$tmp/before" > "$tmp/changed"
-    _commit_paths_paths < "$snap" > "$tmp/dirty"
+    _commit_paths_paths < "$tmp/snapshot" > "$tmp/dirty"
     while IFS= read -r -d '' p; do
         case "$p" in
             */) error "$p is a folder, not a file (an untracked repository?); nothing committed" ;;
@@ -15894,11 +15900,6 @@ _commit_paths_main() {
 
     # Drift: every path in the write set that changed after the snapshot is
     # named, or left by the caller.
-    if [ -n "$leave" ]; then
-        cp -- "$leave" "$tmp/left" || error "cannot read the leave file $leave"
-    else
-        : > "$tmp/left"
-    fi
     while IFS= read -r -d '' p; do
         _commit_paths_in_set "$p" "${within[@]}" || continue
         if ! _commit_paths_listed "$p" "$tmp/dirty" && ! _commit_paths_listed "$p" "$tmp/named" \
@@ -15920,7 +15921,8 @@ _commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, lock fol
     _commit_paths_copy="$copy"
     cp -- "$index" "$copy" || error "cannot copy $index; nothing committed"
     _commit_paths_untracked_named "$tmp/before" "$tmp/named" > "$tmp/untracked"
-    _commit_paths_others "$tmp/before" "$tmp/named" > "$tmp/others.before"
+    _commit_paths_others "$tmp/before" "$tmp/named" > "$tmp/others.before" \
+        || error "cannot read the files git lists as changed; nothing committed"
     if [ -s "$tmp/untracked" ] \
         && ! git --literal-pathspecs add -N --pathspec-from-file="$tmp/untracked" --pathspec-file-nul >&2; then
         _commit_paths_fail "$index" "$copy" "git add -N failed"
@@ -15946,7 +15948,8 @@ _commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, lock fol
 
     # Proof 2: no path that was not named changed in the index or on disk.
     cs_checkout_status "$PWD" "$tmp/after" || _commit_paths_unproven "committed $sha, but git status failed after it" "$sha"
-    _commit_paths_others "$tmp/after" "$tmp/named" > "$tmp/others.after"
+    _commit_paths_others "$tmp/after" "$tmp/named" > "$tmp/others.after" \
+        || _commit_paths_unproven "committed $sha, but cs cannot read the files git lists as changed after it" "$sha"
     _commit_paths_entries_differ "$tmp/others.before" "$tmp/others.after" > "$tmp/changed_others"
     if [ -s "$tmp/changed_others" ]; then
         printf '%s\n' "committed $sha, but a hook changed these files or index entries that were not named:" >&2
@@ -15989,15 +15992,15 @@ _commit_paths_undo() {  # tmp folder, prev, sha, index file, copy
         || _commit_paths_index_lost "undid the commit $sha, which a hook filled with paths that were not named, but the index could not be restored: $index.lock is held" "$copy"
     printf '%s\n' "undid the commit $sha: a hook put paths in it that were not named:" >&2
     _commit_paths_print "$tmp/extra"
-    if cs_checkout_status "$PWD" "$tmp/after"; then
-        _commit_paths_others "$tmp/after" "$tmp/named" > "$tmp/others.after"
+    if cs_checkout_status "$PWD" "$tmp/after" \
+        && _commit_paths_others "$tmp/after" "$tmp/named" > "$tmp/others.after"; then
         _commit_paths_entries_differ "$tmp/others.before" "$tmp/others.after" > "$tmp/changed_others"
         if [ -s "$tmp/changed_others" ]; then
             printf '%s\n' "a hook also changed these files that were not named; they stay as it left them:" >&2
             _commit_paths_print "$tmp/changed_others"
         fi
     else
-        printf '%s\n' "git status failed after the undo, so cs cannot say whether a hook changed other files" >&2
+        printf '%s\n' "cs cannot read the checkout after the undo, so it cannot say whether a hook changed other files" >&2
     fi
     exit 3
 }
@@ -16061,16 +16064,16 @@ _commit_paths_not_named() {  # paths file, named file
 # One NUL-ended entry per status record of a path that was not named: the
 # hash of what is on disk there ("-" for nothing or a folder), a space and the
 # record. git status reads the same for a file modified before and after a
-# hook's edit; the hash does not.
+# hook's edit; the hash does not. Fails when a file cannot be read.
 _commit_paths_others() {  # status file, named file
     local rec p h
     while IFS= read -r -d '' rec; do
         p="${rec:3}"
         ! _commit_paths_listed "$p" "$2" || continue
         if [ -L "$p" ]; then
-            h=$(readlink -- "$p" | git hash-object --stdin) || h="?"
+            h=$(readlink -- "$p" | git hash-object --stdin) || return 1
         elif [ -f "$p" ]; then
-            h=$(git hash-object --no-filters -- "$p") || h="?"
+            h=$(git hash-object --no-filters -- "$p") || return 1
         else
             h="-"
         fi

@@ -120,6 +120,12 @@ _assert_refused_state() {
         || { echo "  FAIL: the index file changed"; return 1; }
 }
 
+# The claim folder holds the helper's lock and nothing else once it ends:
+# the copy of the index is gone.
+_assert_no_copy_left() {
+    assert_eq "commit.lock" "$(ls -A "$CS_SESSIONS_ROOT/.checkouts"/*/)" "only the lock is left in the checkout's folder" || return 1
+}
+
 # A modified, a new and a deleted path in the write set are committed, and
 # nothing else: a peer's staged file stays staged and out of the commit.
 test_commits_the_named_paths_and_nothing_else() {
@@ -142,6 +148,23 @@ test_commits_the_named_paths_and_nothing_else() {
 D	art/del.txt
 A	art/new.txt" "$(_head_changes)" "the commit holds the three named paths only" || return 1
     assert_eq "M  code/c.txt" "$(git -C "$REPO" status --porcelain=v1 -uall)" "the peer's file is still staged, and nothing else is dirty" || return 1
+    _assert_no_copy_left || return 1
+}
+
+# Run from a folder below the toplevel, with a snapshot path relative to that
+# folder: the names are the toplevel's, as git lists them, and the snapshot is
+# the one the caller named.
+test_runs_from_a_folder_below_the_toplevel() {
+    _mk_repo
+    echo user > "$REPO/code/c.txt"
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    RC=0
+    (cd "$REPO/art" && "$CS_BIN" -commit-paths -m one --since "$(git rev-parse HEAD)" --within art/ --snapshot ../../snap) \
+        < "$TEST_TMPDIR/named" > "$TEST_TMPDIR/out" 2> "$TEST_TMPDIR/err" || RC=$?
+    assert_eq "0" "$RC" "the commit is made: $(cat "$TEST_TMPDIR/err")" || return 1
+    assert_eq "M	art/a.txt" "$(_head_changes)" "the commit holds the named path" || return 1
 }
 
 # A changed path outside every write-set entry is refused before anything is
@@ -369,6 +392,7 @@ test_undoes_a_commit_a_hook_put_a_cs_path_in() {
     assert_eq "undid the commit $(_undone_commit): a hook put paths in it that were not named:
   .cs/README.md" "$ERR" "the undo names the .cs path" || return 1
     _assert_refused_state || return 1
+    _assert_no_copy_left || return 1
 }
 
 # 1.4 J: the hook also appends to a peer's file that was already modified.
@@ -415,6 +439,7 @@ test_a_failing_hook_leaves_the_index_byte_for_byte() {
     _assert_refused "Error: git commit failed; the index is as it was; nothing committed" || return 1
     assert_eq "M  code/c.txt
 ?? art/new.txt" "$(git -C "$REPO" status --porcelain=v1 -uall)" "the peer's file is staged and the new file untracked" || return 1
+    _assert_no_copy_left || return 1
 }
 
 # Exit 2: the hook fails and leaves index.lock held (a folder, which git's own
@@ -610,6 +635,7 @@ test_a_whole_checkout_write_set_never_sees_cs() {
 }
 
 run_test test_commits_the_named_paths_and_nothing_else
+run_test test_runs_from_a_folder_below_the_toplevel
 run_test test_refuses_a_path_outside_the_write_set
 run_test test_refuses_any_spelling_of_cs
 run_test test_refuses_a_path_the_snapshot_lists
