@@ -260,22 +260,27 @@ exit 1  nothing committed; HEAD, its branch and the index read as before (a
 exit 2  nothing committed, and the index could NOT be restored (index.lock held
         at the restore); stderr names the copy of the index, which is kept.
 exit 3  committed, then undone: a hook put unnamed paths in it, or a hook moved
-        HEAD or switched its branch during the call (a failed git commit
-        included). HEAD, its branch and the index are back; files a hook changed
-        on disk are named and stay as it left them.
+        HEAD or a branch during the call (a failed git commit included). HEAD,
+        its branch and the index are back; files a hook changed on disk are
+        named and stay as it left them.
 exit 4  committed, and it stands (stdout: the sha): a hook changed an unnamed
         path's index entry or file, a named file now differs from the commit,
         or the commit leaves a named path as its parent has it although the
         path read otherwise on disk at the call (a path absent from disk then,
         an AD path, commits nothing and is not this case).
-exit 5  committed with unnamed paths in it, or HEAD moved or its branch changed,
-        and the undo failed; stderr names what is left.
+exit 5  committed with unnamed paths in it, or a hook moved HEAD or a branch
+        during the call, and cs could not put everything back: a branch it may
+        not move (one that was not at the start, or is not one commit atop
+        it), a start branch that is gone (HEAD stays as found), or a write
+        that failed; stderr names what is left and the commit cs made.
 With --job, exits 4 and 5 write the paths to the claim's differs.
 ```
 
 With `--job`: the claim of the cwd's checkout must name that group and job and hold `taken` and `snapshot`; when `CLAUDE_SESSION_NAME` is set it must be the taker. The branch, head and snapshot come from the claim folder and the write set from the group's `job` (read only); a read job is refused. The rules are design section 6's 1 to 12, with two differences from the prototype. `.cs/` is never seen, because both status reads go through `cs_checkout_status`, so "a named path must be one git lists, byte for byte" refuses `.cs/x` and `.CS/x` with no second test. And the commit and its three proofs are one function, `_commit_paths_commit_and_prove`, the only `git commit` in the file. A write job needs a git checkout: `job-new --mode write` refuses a member that is not in one.
 
-Known limit: after a failed `git commit`, the helper cannot tell a commit a peer made on the checkout's branch in that window from one a hook made, so it treats both as a hook's and undoes one that sits one commit atop the start.
+The undo decides what to move from the branches and `HEAD` read before `git commit` and its hooks ran: it moves a branch back to the start only when that reading had it at the start, or had no such branch, and its tip is now one commit whose only parent is the start; it names every other branch that moved and leaves it. A call whose commit is the tip of the branch `HEAD` named at the start, one commit atop the start, is not undone for another branch that moved.
+
+Known limit: when a call is undone (after a failed `git commit` too), the helper cannot tell a commit a peer made during the call from one a hook made, so it moves back any branch that was at the start, or was made during the call, and is now one commit atop the start, a peer's commit in a sibling worktree included; its lock is per worktree, so a helper in a sibling worktree does not wait for it.
 
 ### 4.6 `lib/54-groups.sh`
 

@@ -14,13 +14,16 @@
 #   2  nothing committed, and the index could not be restored; stderr names
 #      the copy of the index, which is kept.
 #   3  committed, then undone: a hook put unnamed paths in it, or a hook
-#      moved HEAD or switched its branch during the call, and HEAD, its
-#      branch and the index read as at the start again.
+#      moved HEAD or a branch during the call (a failed git commit included),
+#      and HEAD, its branch and the index read as at the start again.
 #   4  committed, and it stands (stdout: the sha): a hook changed an unnamed
 #      path's index entry or file, a named file now differs from the commit,
 #      or the commit does not hold a named path as it read on disk at the call.
-#   5  committed with unnamed paths in it, or HEAD moved or its branch
-#      changed, and the undo failed; stderr names what is left.
+#   5  committed with unnamed paths in it, or a hook moved HEAD or a branch
+#      during the call, and cs could not put everything back: a branch it may
+#      not move (one that was not at the start, or is not one commit atop
+#      it), a start branch that is gone, or a write that failed; stderr names
+#      what is left and the commit cs made.
 # Runs in a subshell of its own, so its EXIT trap and its git variables stay
 # its own; cs exits with the subshell's status.
 run_commit_paths() {
@@ -200,8 +203,8 @@ _commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, its bran
         _commit_paths_rewind "$tmp" "$prev" "$startref" "$index" "$copy" ""
     fi
     # The commit is the tip of what HEAD named at the start, one commit atop
-    # the start, with every branch that was there then where it was.
-    if ! sha=$(_commit_paths_landed "$tmp" "$prev" "$startref"); then
+    # the start.
+    if ! sha=$(_commit_paths_landed "$prev" "$startref"); then
         own=$(_commit_paths_own "$prev" "$startref")
         if [ -n "$own" ]; then
             printf '%s\n' "git committed $own, but a hook moved HEAD or a branch during the call:" >&2
@@ -432,21 +435,14 @@ _commit_paths_as_started() {  # tmp folder, prev, start's branch or ""
 }
 
 # The commit git made, when it landed as a plain commit does: HEAD names what
-# it named at the start, its tip is one commit atop <prev>, and every other
-# branch that was there then is where it was. Prints that tip.
-_commit_paths_landed() {  # tmp folder, prev, start's branch or ""
-    local nowref v ref old new
+# it named at the start and its tip is one commit atop <prev>. Prints that
+# tip. Another branch that moved during the call is not this call's: a peer
+# in a sibling worktree may have committed to it.
+_commit_paths_landed() {  # prev, start's branch or ""
+    local nowref v
     nowref=$(git symbolic-ref -q HEAD) || nowref=""
-    [ "$nowref" = "$3" ] || return 1
-    v=$(git rev-parse --verify -q HEAD) && _commit_paths_one_atop "$v" "$2" || return 1
-    _commit_paths_branches "$1/branches.after" \
-        && _commit_paths_branch_changes "$1/branches.before" "$1/branches.after" > "$1/branch_changes" || return 1
-    while read -r ref old new; do
-        if [ "$ref" = "$3" ] || [ "$old" = - ]; then
-            continue
-        fi
-        return 1
-    done < "$1/branch_changes"
+    [ "$nowref" = "$2" ] || return 1
+    v=$(git rev-parse --verify -q HEAD) && _commit_paths_one_atop "$v" "$1" || return 1
     printf '%s\n' "$v"
 }
 

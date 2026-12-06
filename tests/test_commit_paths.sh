@@ -1194,6 +1194,23 @@ cs could not put back where the work started, $branch at $start; left:
     done
 }
 
+# A branch other than HEAD's, at the start before the call, gains a commit
+# while the helper runs (a peer in a sibling worktree; here a post-commit
+# hook stands in). The helper's commit landed on HEAD's branch, so it stands
+# and the other branch keeps the peer's commit.
+test_a_branch_a_peer_moves_during_the_call_is_left_alone() {
+    _mk_repo
+    git -C "$REPO" branch other
+    _hook post-commit 'git update-ref refs/heads/other "$(git commit-tree -p refs/heads/other -m peer "HEAD^{tree}")"'
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    assert_eq "0" "$RC" "the commit stands: $ERR" || return 1
+    assert_eq "$(git -C "$REPO" rev-parse HEAD)" "$OUT" "the sha on stdout" || return 1
+    assert_eq "peer" "$(git -C "$REPO" log -1 --format=%s refs/heads/other)" "the peer's commit stays on its branch" || return 1
+}
+
 run_test test_commits_the_named_paths_and_nothing_else
 run_test test_runs_from_a_folder_below_the_toplevel
 run_test test_refuses_a_path_outside_the_write_set
@@ -1260,5 +1277,7 @@ run_test test_a_detached_start_leaves_a_branch_a_hook_checks_out_where_it_was
 run_test test_a_head_a_hook_leaves_unborn_is_put_back
 
 run_test test_a_start_branch_a_hook_deletes_leaves_head_as_found
+
+run_test test_a_branch_a_peer_moves_during_the_call_is_left_alone
 
 report_results
