@@ -1376,8 +1376,8 @@ test_import_offer_leaves_out_what_the_feature_would_not_ignore() {
     # ends where git would now write CRLF, when it was checked out with CRLF
     # line ends, and when a line with an LF end was added to such a file. So
     # does an unchanged one git is told to skip, committed as executable.
-    for case in crlf-blob lf-under-true true-set-later crlf-file-input eol-attribute crlf-file-lf-line skipped-executable no-refresh-rewritten no-refresh-skipped split-index; do
-        name="off-$case" base_dir="$CS_SESSIONS_ROOT/off-$case"
+    for case in crlf-blob lf-under-true true-set-later crlf-file-input eol-attribute crlf-file-lf-line skipped-executable no-refresh-rewritten no-refresh-skipped split-index intent-to-add; do
+        name="off-$case" base_dir="$CS_SESSIONS_ROOT/off-$case" big=Big answers='y\n' clean=1
         case "$case" in
             crlf-blob)
                 _offer_plain_base "$name" || return 1
@@ -1413,6 +1413,16 @@ test_import_offer_leaves_out_what_the_feature_would_not_ignore() {
             no-refresh-skipped)
                 _offer_plain_base "$name" Big/ || return 1
                 git -C "$base_dir" config diff.autoRefreshIndex false && git -C "$base_dir" update-index --skip-worktree .gitignore || return 1 ;;
+            intent-to-add)
+                # The reused branch holds the file; the base has the same
+                # bytes, added with intent only, and the dirty-base question
+                # comes first.
+                _offer_plain_base "$name" || return 1
+                mkdir "$base_dir/sub" && printf 't\n' > "$base_dir/sub/t.txt" && git -C "$base_dir" add sub/t.txt && git -C "$base_dir" commit -q -m sub \
+                    && git -C "$base_dir" checkout -q -b cs/task1 && printf 'Big/\n' > "$base_dir/sub/.gitignore" \
+                    && git -C "$base_dir" add sub/.gitignore && git -C "$base_dir" commit -q -m ignore && git -C "$base_dir" checkout -q - \
+                    && printf 'Big/\n' > "$base_dir/sub/.gitignore" && git -C "$base_dir" add -N sub/.gitignore || return 1
+                big=sub/Big answers='y\ny\n' clean="" ;;
             split-index)
                 _offer_plain_base "$name" Big/ || return 1
                 git -C "$base_dir" config core.splitIndex true && git -C "$base_dir" update-index --split-index \
@@ -1422,16 +1432,16 @@ test_import_offer_leaves_out_what_the_feature_would_not_ignore() {
                 chmod +x "$base_dir/.gitignore" && git -C "$base_dir" update-index --chmod=+x .gitignore && git -C "$base_dir" commit -q -m executable \
                     && git -C "$base_dir" update-index --skip-worktree .gitignore || return 1 ;;
         esac
-        mkdir -p "$base_dir/Big" && printf 'f\n' > "$base_dir/Big/f" || return 1
+        mkdir -p "$base_dir/$big" && printf 'f\n' > "$base_dir/$big/f" || return 1
         # Asked without a write of the index, which would bring its record of
         # a file made anew up to date.
-        assert_eq "" "$(GIT_OPTIONAL_LOCKS=0 git -C "$base_dir" status --short)" "$case: git calls the base clean" || return 1
-        printf '300000\t/%s/Big\n' "$name" >> "$TEST_TMPDIR/du.sizes"
+        [ -z "$clean" ] || assert_eq "" "$(GIT_OPTIONAL_LOCKS=0 git -C "$base_dir" status --short)" "$case: git calls the base clean" || return 1
+        printf '300000\t/%s/%s\n' "$name" "$big" >> "$TEST_TMPDIR/du.sizes"
         shared=$(find "$base_dir/.git" -maxdepth 1 -name 'sharedindex.*' | wc -l | tr -d ' ')
         status=0
-        output=$(printf 'y\n' | PATH="$bin:$PATH" CS_ASSUME_TTY=1 "$CS_BIN" "$name@task1" 2>&1) || status=$?
+        output=$(printf "$answers" | PATH="$bin:$PATH" CS_ASSUME_TTY=1 "$CS_BIN" "$name@task1" 2>&1) || status=$?
         assert_eq "0|1" "$status|$(grep -cF "Add this line to $base_dir/.worktreeinclude?" <<< "$output")" "$case: the directory is offered: $output" || return 1
-        assert_eq "f" "$(cat "$CS_SESSIONS_ROOT/$name@task1/Big/f" 2>/dev/null)" "$case: and arrives" || return 1
+        assert_eq "f" "$(cat "$CS_SESSIONS_ROOT/$name@task1/$big/f" 2>/dev/null)" "$case: and arrives" || return 1
         assert_eq "$shared" "$(find "$base_dir/.git" -maxdepth 1 -name 'sharedindex.*' | wc -l | tr -d ' ')" "$case: the compare leaves no shared index of its own in the base's .git" || return 1
     done
 }

@@ -9341,9 +9341,23 @@ _import_offer_start_matches() {  # base_dir start path err_file
             # held is "<tag> <mode> <blob> <stage><TAB><name>", one line for
             # each entry of the name.
             entry=${held%%$'\t'*}
-            if [ -n "$held" ] && { [ "$held" != "${held%$'\n'*}" ] || [ "${entry#? * }" != "$sha 0" ]; }; then
+            if [ -n "$held" ] && [ "$held" != "${held%$'\n'*}" ]; then
                 printf '%s' "$file"
                 return 3
+            elif [ -n "$held" ] && [ "${entry#? * }" != "$sha 0" ]; then
+                # An entry added with intent only holds no blob yet, and
+                # git diff-files lists it as a file to add: that one is
+                # compared as a file the index does not hold.
+                if ! _run_apart "$4" held said _git_names "$base" --literal-pathspecs diff-files --diff-filter=A --name-only -z -- "$file"; then
+                    printf 'git could not read what the index of %s holds for %s, so no feature was created:\n%s\n' \
+                        "$(_printable_name "$base")" "$(_printable_name "$file")" "$said"
+                    return 1
+                fi
+                if [ -z "$held" ]; then
+                    printf '%s' "$file"
+                    return 3
+                fi
+                held=""
             fi
             # git does not look at a file the index does not hold, or one it
             # is told to skip or to assume unchanged: that one is compared
