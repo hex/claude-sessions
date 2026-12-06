@@ -1733,12 +1733,12 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "da6d2c227a131388b5e04998d6366ae441132294c63f5d841a7b9060e7f6ffeb  bin/cs"
+    "4ae2a34f9d78f44eea208fedfd943b56d4e08262c8262d5e89098d77e84c1508  bin/cs"
     "01c7c1006d44995d7fa8699ba2606c711909bc57a583cf0fa21cbcbf38ec5784  bin/cs-secrets"
     "1dbc7234a13a2806b2a627c1725083046beaebba5b56226a675651a20bb079d1  bin/cs-statusline"
     "324691a50519294a125520ee96e279bb02a08b1a4c2e4804cf9347c617521044  bin/cs-subagent-statusline"
     "12d9604997a1b72088df338d259fbb475c13c3bedb0b611d91d50ebbab2914c5  hooks/cs-resolve.sh"
-    "183d7bc8c2667d725d2cfbd7cc6babd32537d7b72ea633a2a88985403d8b0c4b  hooks/cs-shared.sh"
+    "9cfec6e65f6122fd1581ce431755aa0d666814c2442a33b9147f2033abccd881  hooks/cs-shared.sh"
     "697b03b24fb70cc331e367a27bffe20a35caa4d0e5263f1eb11bdc18d5519334  hooks/cs-config.sh"
     "50d63ce0995e68fddd8503700c15f9585d11938c9cd3872a883146de7707c765  hooks/cs-iterm-tab.py"
     "21988bf58bb6fea15c6435445f4abc3a38f4c4a9a7db78c4ff4797650709ba3f  hooks/memory-index-guard.sh"
@@ -1749,7 +1749,7 @@ CS_PAYLOAD_SHA256=(
     "0d304935cf53b79ffa4fe35b1dc2eb7d64952f40f4bb632f642c494760e7ab9c  hooks/wrap-summary.md"
     "70cdf69758d383a1a49a9dabb44ba4e43fd15ad4d64eb70d1f77f6b5deca7d32  hooks/unattended-guard.sh"
     "58faf1a35e7b951b7706b273461cadf48ab5d4c3ca844223ed034f3f73c7518e  hooks/unattended-policy.md"
-    "e395840f6bf4968e389ef2a7d7cd402810f0c5a873e9a4804a711f6ca0feb582  hooks/unattended-check.sh"
+    "ac701e54fc516ff1ff45d7c429ac8567f48ad344050bfe614385c989252e2daa  hooks/unattended-check.sh"
     "d999c1574fc5f375d471e528fdd847f7c58423c71eaece11cb7046160b2e0d0b  hooks/session-start.sh"
     "d3eea4b7b5931b2a37c77b55fb5a81e3f2a48bd2b09ad26d13393683b7f66a79  hooks/autosave-commits.sh"
     "b41752ee6721d99d4af89f362c01ddf2a4a685997c241e7cf850ca9e67ffc740  hooks/stop-blocks.sh"
@@ -1774,7 +1774,7 @@ CS_PAYLOAD_SHA256=(
     "a8a14c22510b49f89557b401730875996064682af719a85322215b61d046b054  skills/write-as-me/scripts/corpus-check.sh"
     "1eaad7ffaff943e06f5457c37298ad8ecf49ecde58a09ee39ad9793febd051cb  skills/finish/scripts/finish.sh"
     "b74c1026702ae8a3c2d60c8b27f65506e4887169f55c59abb3d78d071e50b132  skills/session-history/scripts/search.sh"
-    "a058d60ecde48823a0cc6d4d0f99cb14e68638b7ec6c5915c10378a11e57c830  skills/session-history/scripts/hook.sh"
+    "5f7cc14b354f631ae4799dd2da41a66df2896d7ee4a8fe8d067052646a6efc7d  skills/session-history/scripts/hook.sh"
     "a999b85473187e2d79fa94f8e3f5532a4510939114032f692e2e9003a155f40b  mods/cs/.claude-plugin/plugin.json"
     "529fd7aa9b22d012870c0a106899b65f6a37eac022c7ffb77898042038e03167  mods/cs/hooks/hooks.json"
     "acf1bbb3334ce6b4fd9b6e4041608bf4d58110ed4df6e336e799a6a4c49f57a7  mods/cs/hooks/cs-config.ts"

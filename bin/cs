@@ -3056,7 +3056,7 @@ cs_brief_goal_task() {  # ## Goal section text
 # -ef, which follows a link to the folder it leads to.
 cs_folder_link_target() {  # folder
     local real
-    real=$(cd -P "$1" 2>/dev/null && pwd -P) || return 1
+    real=$(cd -P -- "$1" 2>/dev/null && pwd -P) || return 1
     [ "$real" != "$1" ] || return 1
     printf '%s' "$real"
 }
@@ -3075,7 +3075,7 @@ cs_commondir_stray() {  # gitdir, common
         /*) ;;
         *) named="$1/$named" ;;
     esac
-    [ "$(cd -P "$named" 2>/dev/null && pwd -P)" != "$2" ] || return 1
+    [ "$(cd -P -- "$named" 2>/dev/null && pwd -P)" != "$2" ] || return 1
     printf '%s' "$named"
 }
 
