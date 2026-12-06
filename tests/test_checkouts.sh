@@ -130,8 +130,32 @@ test_spawn_passes_a_stale_claim_and_names_it() {
     assert_file_exists "$CS_SESSIONS_ROOT/.spawn/worker.seed" "the seed is staged" || return 1
 }
 
+# A session linked into the sessions root (cs -adopt) whose folder is no
+# repository has the key of the folder the link leads to, so a claim made
+# on that folder holds the linked name too (finding 10).
+test_spawn_reads_a_linked_session_by_the_folder_it_leads_to() {
+    local target out rc=0
+    target="$TEST_TMPDIR/outside/member"
+    mkdir -p "$target/.cs/local"
+    printf '# Session\n' > "$target/CLAUDE.md"
+    ln -s "$target" "$CS_SESSIONS_ROOT/member"
+    export GIT_CEILING_DIRECTORIES="$TEST_TMPDIR"
+    ! git -C "$target" rev-parse --show-toplevel > /dev/null 2>&1 \
+        || { echo "  the target is inside a repository"; return 1; }
+    create_test_session studio > /dev/null
+    mkdir -p "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$JOB"
+    _stage_claim studio "$JOB" member "$target" > /dev/null
+    out=$(_spawn_from_terminal member --task t 2>&1) || rc=$?
+    unset GIT_CEILING_DIRECTORIES
+    assert_eq "1" "$rc" "the spawn into the linked name exits 1" || return 1
+    assert_eq "Error: Session member's checkout is held by job studio/$JOB; it takes no other spawn until that job is closed (/job list in studio)" \
+        "$out" "the claim on the link's folder holds the linked name" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/.spawn/member.seed" "no seed staged" || return 1
+}
+
 run_test test_spawn_refuses_a_session_a_lockless_claude_runs_in
 run_test test_spawn_refuses_a_checkout_a_job_holds
 run_test test_spawn_passes_a_stale_claim_and_names_it
+run_test test_spawn_reads_a_linked_session_by_the_folder_it_leads_to
 
 report_results
