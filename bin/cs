@@ -16241,6 +16241,9 @@ _commit_paths_others() {  # status file, named file, scratch prefix
         printf 'w %s %s\t%s\0' "$h" "$xy" "$p"
     done < "$1"
     if [ -s "$pre.paths" ]; then
+        # xargs runs the git on PATH, not the git function _cs_use_direct_git
+        # may define; both are the same git, as that function says.
+        # shellcheck disable=SC2033
         xargs -0 git --literal-pathspecs ls-files -s -z -- < "$pre.paths" || return 1
     fi
     [ -s "$pre.batch" ] || return 0
