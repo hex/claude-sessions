@@ -893,6 +893,35 @@ test_a_named_path_the_commit_does_not_hold_is_named() {
     assert_eq "M	art/b.txt" "$(_head_changes)" "the commit holds art/b.txt only" || return 1
 }
 
+# A branch that was there before the call, one commit atop the start, and a
+# pre-commit hook makes HEAD name it: git commit fails. The helper cannot
+# tell that branch's commit from one of its own, so it never moves it: HEAD
+# names the start's branch again, the index is put back, and it exits 5
+# naming the branch it left.
+test_a_branch_from_before_the_call_is_never_moved() {
+    _mk_repo
+    local start branch other body
+    start=$(git -C "$REPO" rev-parse HEAD)
+    branch=$(git -C "$REPO" symbolic-ref HEAD)
+    other=$(git -C "$REPO" commit-tree -p HEAD -m theirs "HEAD^{tree}")
+    git -C "$REPO" update-ref refs/heads/other "$other"
+    for body in 'git symbolic-ref HEAD refs/heads/other' 'git checkout -q other'; do
+        _hook pre-commit "$body"
+        git -C "$REPO" checkout -q -- art/a.txt
+        _snap
+        echo "$body" > "$REPO/art/a.txt"
+        _name art/a.txt
+        _before
+        _commit_paths -m one --since "$start" --within art/ --snapshot "$TEST_TMPDIR/snap"
+        assert_eq "5" "$RC" "the branch is named, not moved ($body): $ERR" || return 1
+        assert_eq "$other" "$(git -C "$REPO" rev-parse refs/heads/other)" "the other branch is where it was ($body)" || return 1
+        _assert_refused_state || return 1
+        assert_eq "cs could not put back where the work started, $branch at $start; left:
+  refs/heads/other is at $other, which cs cannot tell from a commit of its own; cs left it" \
+            "$(printf '%s\n' "$ERR" | tail -n 2)" "the helper names the branch it left ($body)" || return 1
+    done
+}
+
 run_test test_commits_the_named_paths_and_nothing_else
 run_test test_runs_from_a_folder_below_the_toplevel
 run_test test_refuses_a_path_outside_the_write_set
@@ -937,5 +966,7 @@ run_test test_a_hook_that_restages_an_unnamed_path_leaves_the_commit_standing
 run_test test_a_deleted_path_a_hook_writes_again_is_not_staged
 
 run_test test_a_named_path_the_commit_does_not_hold_is_named
+
+run_test test_a_branch_from_before_the_call_is_never_moved
 
 report_results
