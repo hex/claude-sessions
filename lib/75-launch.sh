@@ -326,49 +326,12 @@ launch_claude_code() {
     # --force overrides. Tests stub `ps` via CS_PS_BIN to inject canned output;
     # production runs the real `ps`. Best-effort — ps failures fall through.
     #
-    # The match uses a bash builtin (`[[ ... == *needle* ]]`) rather than
-    # piping ps to grep, to avoid the classic grep-finds-itself bug: with
-    # `ps -Ao args= | grep -F -- "$UUID"`, grep's own argv contains the
-    # UUID and ps sees it, producing a false-positive self-match. The
-    # builtin substring test runs entirely in-process and never exposes
-    # the UUID as a subprocess argv.
-    #
     # Skip when is_new=true: the UUID was just allocated by
     # create_session_structure milliseconds ago, so no other process can
     # be holding it. Spares the ps fork on fresh-spawn. An unbound session
     # has no UUID to match, so only the --name half runs for it.
     if [ "$force" != "true" ] && [ "$is_new" != "true" ]; then
-        local _ps_out
-        _ps_out=$("${CS_PS_BIN:-ps}" -Ao args= 2>/dev/null || true)
-        # An in-app /clear rebinds the recorded UUID while the live process's
-        # argv still names its launch UUID, so the UUID test alone goes blind.
-        # --name is stable for the process's whole life. The trailing delimiter
-        # keeps a name that prefixes another (sym vs sym-comfy-nodes) from
-        # matching; the appended newline covers --name being the final argument.
-        # The UUID counts only after a flag claude takes it with (--session-id
-        # at launch, --resume or -r on a continue, --parent-session-id on a
-        # teammate that outlived its lead and still writes to .cs/local/): a
-        # Bash-tool child carries the same UUID in the shell snapshot it is
-        # started from, and one left running in the background outlives the
-        # conversation as an orphan. Each flag in both spellings, with a space
-        # or with `=`.
-        _ps_out="$_ps_out"$'\n'
-        local _flag _hit=""
-        if [ -n "$claude_session_id" ]; then
-            for _flag in "--session-id " "--session-id=" "--resume " "--resume=" " -r " "--parent-session-id " "--parent-session-id="; do
-                if [[ "$_ps_out" == *"$_flag$claude_session_id "* ]] \
-                    || [[ "$_ps_out" == *"$_flag$claude_session_id"$'\n'* ]]; then
-                    _hit=1; break
-                fi
-            done
-        fi
-        # Both spellings of the name: a claude launched before cs mapped the
-        # '@' still runs under it (cs_claude_name).
-        if [ -n "$_hit" ] \
-            || [[ "$_ps_out" == *"--name $claude_name "* ]] \
-            || [[ "$_ps_out" == *"--name $claude_name"$'\n'* ]] \
-            || [[ "$_ps_out" == *"--name $session_name "* ]] \
-            || [[ "$_ps_out" == *"--name $session_name"$'\n'* ]]; then
+        if _cs_claude_process_running "$session_name" "$claude_session_id"; then
             error "Session $session_name is live elsewhere${claude_session_id:+ (UUID $claude_session_id)}. Use --force to override."
         fi
     fi
