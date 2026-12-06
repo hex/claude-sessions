@@ -1376,7 +1376,7 @@ test_import_offer_leaves_out_what_the_feature_would_not_ignore() {
     # ends where git would now write CRLF, when it was checked out with CRLF
     # line ends, and when a line with an LF end was added to such a file. So
     # does an unchanged one git is told to skip, committed as executable.
-    for case in crlf-blob lf-under-true true-set-later crlf-file-input eol-attribute crlf-file-lf-line skipped-executable; do
+    for case in crlf-blob lf-under-true true-set-later crlf-file-input eol-attribute crlf-file-lf-line skipped-executable no-refresh-rewritten no-refresh-skipped; do
         name="off-$case" base_dir="$CS_SESSIONS_ROOT/off-$case"
         case "$case" in
             crlf-blob)
@@ -1404,13 +1404,24 @@ test_import_offer_leaves_out_what_the_feature_would_not_ignore() {
                 git -C "$base_dir" config core.autocrlf true && rm "$base_dir/.gitignore" && git -C "$base_dir" checkout -q -- .gitignore \
                     && printf 'Big/\n' >> "$base_dir/.gitignore" && git -C "$base_dir" -c core.safecrlf=false commit -q -am mixed || return 1
                 assert_eq "2|1" "$(grep -c $'\r$' "$base_dir/.gitignore")|$(grep -c '^Big/$' "$base_dir/.gitignore")" "$case: the file lies with both line ends" || return 1 ;;
+            no-refresh-rewritten)
+                # The same bytes in a file made anew, where git diff is told
+                # not to refresh the index.
+                _offer_plain_base "$name" Big/ || return 1
+                git -C "$base_dir" config diff.autoRefreshIndex false && cp "$base_dir/.gitignore" "$base_dir/g.tmp" \
+                    && rm "$base_dir/.gitignore" && mv "$base_dir/g.tmp" "$base_dir/.gitignore" || return 1 ;;
+            no-refresh-skipped)
+                _offer_plain_base "$name" Big/ || return 1
+                git -C "$base_dir" config diff.autoRefreshIndex false && git -C "$base_dir" update-index --skip-worktree .gitignore || return 1 ;;
             skipped-executable)
                 _offer_plain_base "$name" Big/ || return 1
                 chmod +x "$base_dir/.gitignore" && git -C "$base_dir" update-index --chmod=+x .gitignore && git -C "$base_dir" commit -q -m executable \
                     && git -C "$base_dir" update-index --skip-worktree .gitignore || return 1 ;;
         esac
         mkdir -p "$base_dir/Big" && printf 'f\n' > "$base_dir/Big/f" || return 1
-        assert_eq "" "$(git -C "$base_dir" status --short)" "$case: git calls the base clean" || return 1
+        # Asked without a write of the index, which would bring its record of
+        # a file made anew up to date.
+        assert_eq "" "$(GIT_OPTIONAL_LOCKS=0 git -C "$base_dir" status --short)" "$case: git calls the base clean" || return 1
         printf '300000\t/%s/Big\n' "$name" >> "$TEST_TMPDIR/du.sizes"
         status=0
         output=$(printf 'y\n' | PATH="$bin:$PATH" CS_ASSUME_TTY=1 "$CS_BIN" "$name@task1" 2>&1) || status=$?

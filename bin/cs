@@ -9331,7 +9331,8 @@ _import_offer_start_matches() {  # base_dir start path err_file
             # git says whether the file is the one <start> holds, line ends
             # and filters being its to judge: the base's index holds
             # <start>'s blob for the name, and git finds the file unchanged
-            # from it.
+            # from it, reading the file where the index's record of it is
+            # out of date, whatever diff.autoRefreshIndex says.
             if ! _run_apart "$4" held said _git_names "$base" --literal-pathspecs ls-files -v -s -z -- "$file"; then
                 printf 'git could not read what the index of %s holds for %s, so no feature was created:\n%s\n' \
                     "$(_printable_name "$base")" "$(_printable_name "$file")" "$said"
@@ -9350,12 +9351,12 @@ _import_offer_start_matches() {  # base_dir start path err_file
             index=""
             status=0
             if [ -n "$held" ] && [ "${entry%% *}" = H ]; then
-                GIT_OPTIONAL_LOCKS=0 git -C "$base" --literal-pathspecs diff --quiet --no-ext-diff -- "$file" 2> "$4" || status=$?
+                GIT_OPTIONAL_LOCKS=0 git -C "$base" --literal-pathspecs -c diff.autoRefreshIndex=true diff --quiet --no-ext-diff -- "$file" 2> "$4" || status=$?
             elif ! index=$(mktemp -d "${TMPDIR:-/tmp}/cs-offer-index.XXXXXX" 2> "$4"); then
                 status=2
             else
                 if GIT_INDEX_FILE="$index/index" git -C "$base" update-index --add --cacheinfo "$mode,$sha,$file" 2> "$4"; then
-                    GIT_INDEX_FILE="$index/index" GIT_OPTIONAL_LOCKS=0 git -C "$base" --literal-pathspecs diff --quiet --no-ext-diff -- "$file" 2> "$4" || status=$?
+                    GIT_INDEX_FILE="$index/index" GIT_OPTIONAL_LOCKS=0 git -C "$base" --literal-pathspecs -c diff.autoRefreshIndex=true diff --quiet --no-ext-diff -- "$file" 2> "$4" || status=$?
                 else
                     status=2
                 fi
