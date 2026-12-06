@@ -110,14 +110,16 @@ test_spawn_refuses_a_checkout_a_job_holds() {
 
 # A claim whose group is no session, or whose job folder is gone, holds
 # nothing (ruling 13): the spawn goes on and names the claim and how to
-# remove it, once.
+# remove it, once, its path quoted for a shell (the root here holds a space).
 test_spawn_passes_a_stale_claim_and_names_it() {
     local dir claim out rc=0
+    export CS_SESSIONS_ROOT="$TEST_TMPDIR/my sessions"
+    mkdir -p "$CS_SESSIONS_ROOT"
     dir=$(create_test_session_with_git worker)
     claim=$(_stage_claim studio "$JOB" worker "$dir")
     out=$(_spawn_from_terminal worker --task t 2>&1) || rc=$?
     assert_eq "0" "$rc" "the spawn over a claim of no session exits 0: $out" || return 1
-    assert_eq "The claim of job studio/$JOB on worker's checkout is stale (studio is not a session); remove it with: rm -r $claim" \
+    assert_eq "The claim of job studio/$JOB on worker's checkout is stale (studio is not a session); remove it with: rm -r '$claim'" \
         "$(printf '%s\n' "$out" | grep -F 'is stale')" "one line names the stale claim" || return 1
     assert_file_exists "$CS_SESSIONS_ROOT/.spawn/worker.seed" "the seed is staged" || return 1
     rm -f "$CS_SESSIONS_ROOT/.spawn/worker.seed" "$FAKE_TMUX_DIR/log"
@@ -125,7 +127,7 @@ test_spawn_passes_a_stale_claim_and_names_it() {
     rc=0
     out=$(_spawn_from_terminal worker --task t 2>&1) || rc=$?
     assert_eq "0" "$rc" "the spawn over a claim whose job folder is gone exits 0: $out" || return 1
-    assert_eq "The claim of job studio/$JOB on worker's checkout is stale (its job folder is gone); remove it with: rm -r $claim" \
+    assert_eq "The claim of job studio/$JOB on worker's checkout is stale (its job folder is gone); remove it with: rm -r '$claim'" \
         "$(printf '%s\n' "$out" | grep -F 'is stale')" "one line names the stale claim" || return 1
     assert_file_exists "$CS_SESSIONS_ROOT/.spawn/worker.seed" "the seed is staged" || return 1
 }
