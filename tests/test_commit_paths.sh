@@ -810,6 +810,29 @@ cs put HEAD back to $branch at $start and the index as it was: the call commits 
     assert_eq "$start" "$(git -C "$REPO" rev-parse refs/heads/other)" "the other branch is back at the start" || return 1
 }
 
+# 2000 changed files outside the write set (a build's output, say): the
+# helper reads them in a bounded number of git calls, so the call ends well
+# inside the 30 s another caller waits for the lock. The time is printed.
+test_two_thousand_unnamed_changed_files_take_under_fifteen_seconds() {
+    _mk_repo
+    mkdir "$REPO/junk"
+    local i=1 t0 t1
+    while [ "$i" -le 2000 ]; do
+        echo "$i" > "$REPO/junk/f$i"
+        i=$((i + 1))
+    done
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    t0=$(date +%s)
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    t1=$(date +%s)
+    echo "  measured: $((t1 - t0)) s with 2000 unnamed changed files (bash $BASH_VERSION)"
+    assert_eq "0" "$RC" "the commit is made: $ERR" || return 1
+    assert_eq "M	art/a.txt" "$(_head_changes)" "the commit holds the named path only" || return 1
+    [ $((t1 - t0)) -lt 15 ] || { echo "  FAIL: the call took $((t1 - t0)) s, not under 15 s"; return 1; }
+}
+
 run_test test_commits_the_named_paths_and_nothing_else
 run_test test_runs_from_a_folder_below_the_toplevel
 run_test test_refuses_a_path_outside_the_write_set
@@ -846,5 +869,7 @@ run_test test_refuses_a_snapshot_that_is_not_nul_ended_status_records
 run_test test_a_failed_commit_that_moved_head_is_put_back
 
 run_test test_a_branch_switched_during_the_call_is_put_back
+
+run_test test_two_thousand_unnamed_changed_files_take_under_fifteen_seconds
 
 report_results

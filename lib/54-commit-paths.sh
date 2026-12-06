@@ -142,7 +142,7 @@ _commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, its bran
     _commit_paths_copy="$copy"
     cp -- "$index" "$copy" || error "cannot copy $index; nothing committed"
     _commit_paths_untracked_named "$tmp/before" "$tmp/named" > "$tmp/untracked"
-    _commit_paths_others "$tmp/before" "$tmp/named" > "$tmp/others.before" \
+    _commit_paths_others "$tmp/before" "$tmp/named" "$tmp/o.before" > "$tmp/others.before" \
         || error "cannot read the files git lists as changed; nothing committed"
     if [ -s "$tmp/untracked" ] \
         && ! _commit_paths_git_hooks --literal-pathspecs add -N --pathspec-from-file="$tmp/untracked" --pathspec-file-nul >&2; then
@@ -178,9 +178,10 @@ _commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, its bran
 
     # Proof 2: no path that was not named changed in the index or on disk.
     cs_checkout_status "$PWD" "$tmp/after" || _commit_paths_unproven "committed $sha, but git status failed after it" "$sha"
-    _commit_paths_others "$tmp/after" "$tmp/named" > "$tmp/others.after" \
+    _commit_paths_others "$tmp/after" "$tmp/named" "$tmp/o.after" > "$tmp/others.after" \
         || _commit_paths_unproven "committed $sha, but cs cannot read the files git lists as changed after it" "$sha"
-    _commit_paths_entries_differ "$tmp/others.before" "$tmp/others.after" > "$tmp/changed_others"
+    _commit_paths_entries_differ "$tmp/others.before" "$tmp/others.after" > "$tmp/changed_others" \
+        || _commit_paths_unproven "committed $sha, but cs cannot compare the files git lists as changed before and after it" "$sha"
     if [ -s "$tmp/changed_others" ]; then
         printf '%s\n' "committed $sha, but a hook changed these files or index entries that were not named:" >&2
         _commit_paths_print "$tmp/changed_others"
@@ -231,8 +232,8 @@ _commit_paths_undo() {  # tmp folder, prev, sha, index file, copy
 _commit_paths_print_others() {  # tmp folder
     local tmp="$1"
     if cs_checkout_status "$PWD" "$tmp/after" \
-        && _commit_paths_others "$tmp/after" "$tmp/named" > "$tmp/others.after"; then
-        _commit_paths_entries_differ "$tmp/others.before" "$tmp/others.after" > "$tmp/changed_others"
+        && _commit_paths_others "$tmp/after" "$tmp/named" "$tmp/o.after" > "$tmp/others.after" \
+        && _commit_paths_entries_differ "$tmp/others.before" "$tmp/others.after" > "$tmp/changed_others"; then
         if [ -s "$tmp/changed_others" ]; then
             printf '%s\n' "a hook also changed these files that were not named; they stay as it left them:" >&2
             _commit_paths_print "$tmp/changed_others"
@@ -380,45 +381,73 @@ _commit_paths_not_named() {  # paths file, named file
     done < "$1"
 }
 
-# One NUL-ended entry per status record of a path that was not named: the
-# hash of what is on disk there ("-" for nothing or a folder), a space and the
-# record. git status reads the same for a file modified before and after a
-# hook's edit; the hash does not. Fails when a file cannot be read.
-_commit_paths_others() {  # status file, named file
-    local rec p h
+# One NUL-ended record per path git lists that was not named, "w <hash>
+# <XY>\t<path>": the hash of what is on disk there (of a link's target text;
+# "-" for nothing or a folder) and its status letters. git status reads the
+# same for a file modified before and after a hook's edit; the hash does not.
+# The regular files are hashed in one git hash-object --stdin-paths call,
+# which reads a name per line and unquotes one that starts with a double
+# quote; a link, or a name that starts with a double quote or holds a
+# newline or a carriage return, is hashed alone. Fails when a file cannot be
+# read. Its lists are made at <scratch prefix>.*.
+_commit_paths_others() {  # status file, named file, scratch prefix
+    local rec p h xy pre="$3"
+    : > "$pre.batch"
+    : > "$pre.codes"
     while IFS= read -r -d '' rec; do
         p="${rec:3}"
+        xy="${rec:0:2}"
         ! _commit_paths_listed "$p" "$2" || continue
         if [ -L "$p" ]; then
             h=$(readlink -- "$p" | git hash-object --stdin) || return 1
-        elif [ -f "$p" ]; then
-            h=$(git hash-object --no-filters -- "$p") || return 1
-        else
+        elif [ ! -f "$p" ]; then
             h="-"
+        else
+            case "$p" in
+                '"'* | *$'\n'* | *$'\r'*)
+                    h=$(git hash-object --no-filters -- "$p") || return 1
+                    ;;
+                *)
+                    printf '%s\n' "$p" >> "$pre.batch"
+                    printf '%s\0' "$xy" >> "$pre.codes"
+                    continue
+                    ;;
+            esac
         fi
-        printf '%s %s\0' "$h" "$rec"
+        printf 'w %s %s\t%s\0' "$h" "$xy" "$p"
     done < "$1"
+    [ -s "$pre.batch" ] || return 0
+    git hash-object --no-filters --stdin-paths < "$pre.batch" > "$pre.hashes" || return 1
+    [ "$(wc -l < "$pre.batch")" -eq "$(wc -l < "$pre.hashes")" ] || return 1
+    while IFS= read -r p <&3; do
+        IFS= read -r h <&4 && IFS= read -r -d '' xy <&5 || return 1
+        printf 'w %s %s\t%s\0' "$h" "$xy" "$p"
+    done 3< "$pre.batch" 4< "$pre.hashes" 5< "$pre.codes"
 }
 
-# The paths whose entry is in one of two _commit_paths_others files and not
-# the other, NUL-ended, each once.
-_commit_paths_entries_differ() {  # entries before, entries after
-    local e p seen="$1.seen"
-    : > "$seen"
-    for e in "$1" "$2"; do
-        while IFS= read -r -d '' p; do
-            if [ "$e" = "$1" ]; then
-                ! _commit_paths_listed "$p" "$2" || continue
-            else
-                ! _commit_paths_listed "$p" "$1" || continue
-            fi
-            p="${p#* }"
-            p="${p:3}"
-            ! _commit_paths_listed "$p" "$seen" || continue
-            printf '%s\0' "$p" >> "$seen"
-            printf '%s\0' "$p"
-        done < "$e"
-    done
+# The paths of the records in one of two _commit_paths_others outputs and not
+# the other, NUL-ended, each once, in byte order: in the sorted union of the
+# two, a record that did not change reads twice and one that changed once.
+# Fails when sort fails.
+_commit_paths_entries_differ() {  # records before, records after
+    local rec prev="" n=0 tab=$'\t'
+    LC_ALL=C sort -z -- "$1" "$2" > "$1.sorted" || return 1
+    : > "$1.once"
+    while IFS= read -r -d '' rec; do
+        if [ "$n" -gt 0 ] && [ "$rec" = "$prev" ]; then
+            n=$((n + 1))
+            continue
+        fi
+        if [ "$n" -eq 1 ]; then
+            printf '%s\0' "${prev#*$tab}" >> "$1.once"
+        fi
+        prev="$rec"
+        n=1
+    done < "$1.sorted"
+    if [ "$n" -eq 1 ]; then
+        printf '%s\0' "${prev#*$tab}" >> "$1.once"
+    fi
+    LC_ALL=C sort -z -u -- "$1.once"
 }
 
 # The named paths that git lists as untracked, NUL-ended.
