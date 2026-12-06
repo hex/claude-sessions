@@ -1336,8 +1336,9 @@ test_import_offer_leaves_out_what_the_feature_would_not_ignore() {
     # stays in the offer when the file was committed with CRLF line ends
     # under a setting that would now store LF, when it lies with LF line
     # ends where git would now write CRLF, when it was checked out with CRLF
-    # line ends, and when a line with an LF end was added to such a file.
-    for case in crlf-blob lf-under-true true-set-later crlf-file-input eol-attribute crlf-file-lf-line; do
+    # line ends, and when a line with an LF end was added to such a file. So
+    # does an unchanged one git is told to skip, committed as executable.
+    for case in crlf-blob lf-under-true true-set-later crlf-file-input eol-attribute crlf-file-lf-line skipped-executable; do
         name="off-$case" base_dir="$CS_SESSIONS_ROOT/off-$case"
         case "$case" in
             crlf-blob)
@@ -1365,6 +1366,10 @@ test_import_offer_leaves_out_what_the_feature_would_not_ignore() {
                 git -C "$base_dir" config core.autocrlf true && rm "$base_dir/.gitignore" && git -C "$base_dir" checkout -q -- .gitignore \
                     && printf 'Big/\n' >> "$base_dir/.gitignore" && git -C "$base_dir" -c core.safecrlf=false commit -q -am mixed || return 1
                 assert_eq "2|1" "$(grep -c $'\r$' "$base_dir/.gitignore")|$(grep -c '^Big/$' "$base_dir/.gitignore")" "$case: the file lies with both line ends" || return 1 ;;
+            skipped-executable)
+                _offer_plain_base "$name" Big/ || return 1
+                chmod +x "$base_dir/.gitignore" && git -C "$base_dir" update-index --chmod=+x .gitignore && git -C "$base_dir" commit -q -m executable \
+                    && git -C "$base_dir" update-index --skip-worktree .gitignore || return 1 ;;
         esac
         mkdir -p "$base_dir/Big" && printf 'f\n' > "$base_dir/Big/f" || return 1
         assert_eq "" "$(git -C "$base_dir" status --short)" "$case: git calls the base clean" || return 1

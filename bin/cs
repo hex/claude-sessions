@@ -9274,7 +9274,7 @@ CS_IMPORT_NOT_OFFERED_FILE=".cs/local/worktree-imports-not-offered"
 # cannot say. What git says on stderr goes through <err_file> (_run_apart).
 # Runs command-substituted: never warns or exits.
 _import_offer_start_matches() {  # base_dir start path err_file
-    local base="$1" start="$2" path="$3" rest="$3" dir="" file held said sha now status missing="" entry index above
+    local base="$1" start="$2" path="$3" rest="$3" dir="" file held said sha now status missing="" entry index above mode
     if ! said=$(git -C "$base" rev-parse -q --verify "$start^{commit}" 2>&1); then
         printf 'git could not read %s, where the feature would start, so no feature was created:\n%s\n' "$start" "$said"
         return 1
@@ -9302,6 +9302,7 @@ _import_offer_start_matches() {  # base_dir start path err_file
         esac
         sha=${held%%$'\t'*}
         sha=${sha##* }
+        mode=${held%% *}
         if [ -L "$base/$file" ] || { [ -e "$base/$file" ] && [ ! -f "$base/$file" ]; }; then
             printf '%s' "$file"
             return 3
@@ -9336,7 +9337,7 @@ _import_offer_start_matches() {  # base_dir start path err_file
             elif ! index=$(mktemp -d "${TMPDIR:-/tmp}/cs-offer-index.XXXXXX" 2> "$4"); then
                 status=2
             else
-                if GIT_INDEX_FILE="$index/index" git -C "$base" update-index --add --cacheinfo "100644,$sha,$file" 2> "$4"; then
+                if GIT_INDEX_FILE="$index/index" git -C "$base" update-index --add --cacheinfo "$mode,$sha,$file" 2> "$4"; then
                     GIT_INDEX_FILE="$index/index" GIT_OPTIONAL_LOCKS=0 git -C "$base" --literal-pathspecs diff --quiet --no-ext-diff -- "$file" 2> "$4" || status=$?
                 else
                     status=2
