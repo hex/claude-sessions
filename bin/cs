@@ -6124,8 +6124,10 @@ _worktree_included_list() {  # base_dir out [roots]
     if said=$(git -C "$base" ls-files -z --others --ignored \
             --exclude-from="$base/.worktreeinclude" -- ${excluded[@]+"${excluded[@]}"} 2>&1 > "$named"); then
         _CS_WORKTREEINCLUDE_GIT_SAID=$said
-        # check-ignore exits 1 when it names no path.
-        said=$(git -C "$base" check-ignore -z --stdin < "$named" 2>&1 > "$2") \
+        # check-ignore exits 1 when it names no path. Each name goes in after
+        # "./", which check-ignore prints back, so git reads none that
+        # starts with ":" as pathspec magic.
+        said=$( { perl -0 -pe 's|^|./|' < "$named" | git -C "$base" check-ignore -z --stdin | perl -0 -pe 's|^\./||' > "$2"; } 2>&1 ) \
             || [ $? -eq 1 ] || status=1
         [ -z "$said" ] || _CS_WORKTREEINCLUDE_GIT_SAID="${_CS_WORKTREEINCLUDE_GIT_SAID:+$_CS_WORKTREEINCLUDE_GIT_SAID$nl}$said"
     else

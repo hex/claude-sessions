@@ -214,7 +214,7 @@ test_import_root_refusals_come_before_the_worktree_exists() {
 # arrives whole, its link with it.
 test_import_root_lines_that_do_not_qualify_keep_the_file_by_file_copy() {
     local case base_dir wt output status expected line vendor
-    for case in tracked not-ignored unignored-inside link nested-repo git-file claude-dir; do
+    for case in tracked not-ignored unignored-inside link nested-repo git-file claude-dir magic-name; do
         base_dir="$CS_SESSIONS_ROOT/nq-$case" wt="$CS_SESSIONS_ROOT/nq-$case@task1"
         _import_base "nq-$case" ".env" "import/"
         case "$case" in
@@ -249,6 +249,13 @@ test_import_root_lines_that_do_not_qualify_keep_the_file_by_file_copy() {
                 printf 'vendor/\n' >> "$base_dir/.gitignore"
                 line="vendor/" vendor=". ./top.txt ./wt ./wt/x.txt "
                 expected="$base_dir/.worktreeinclude names the directory vendor/, and vendor/wt/.git in it belongs to a git repository nested there, so it is no import root: cs copies the files in it that git ignores one by one." ;;
+            magic-name)
+                # Names git would read as pathspec magic: a file the list
+                # names, and a directory that is no root.
+                (mkdir -p "$base_dir/:vendor/lib" && printf 't\n' > "$base_dir/:vendor/top.txt" && cd "$base_dir/:vendor/lib" && git init -q) || return 1
+                printf 's\n' > "$base_dir/:secret" && printf ':vendor/\n:secret\n' >> "$base_dir/.gitignore" && printf ':secret\n' >> "$base_dir/.worktreeinclude" || return 1
+                line=":vendor/"
+                expected="$base_dir/.worktreeinclude names the directory :vendor/, and :vendor/lib/.git in it belongs to a git repository nested there, so it is no import root: cs copies the files in it that git ignores one by one." ;;
             claude-dir)
                 mkdir -p "$base_dir/pkg/.claude/empty" && printf 'n\n' > "$base_dir/pkg/.claude/notes.txt" || return 1
                 printf '.claude/\n' >> "$base_dir/.gitignore"
@@ -270,6 +277,9 @@ test_import_root_lines_that_do_not_qualify_keep_the_file_by_file_copy() {
                 assert_eq "b" "$(cat "$wt/cache/big.bin" 2>/dev/null)" "$case: the ignored file in it is copied" || return 1
                 assert_not_exists "$wt/cache/keep.txt" "$case: and the file git does not ignore is not" || return 1 ;;
             link) assert_not_exists "$wt/linked" "$case: nothing is copied through the link" || return 1 ;;
+            magic-name)
+                assert_eq "t" "$(cat "$wt/:vendor/top.txt" 2>/dev/null)" "$case: the ignored file in the directory is copied" || return 1
+                assert_eq "s" "$(cat "$wt/:secret" 2>/dev/null)" "$case: and so is the file the list names" || return 1 ;;
             claude-dir)
                 assert_eq "n" "$(cat "$wt/pkg/.claude/notes.txt" 2>/dev/null)" "$case: the ignored file in it is copied" || return 1
                 assert_not_exists "$wt/pkg/.claude/empty" "$case: and no empty directory, which only a tree copy brings" || return 1 ;;
