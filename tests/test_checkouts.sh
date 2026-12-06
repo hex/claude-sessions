@@ -153,9 +153,39 @@ test_spawn_reads_a_linked_session_by_the_folder_it_leads_to() {
     assert_not_exists "$CS_SESSIONS_ROOT/.spawn/member.seed" "no seed staged" || return 1
 }
 
+# Another session whose folder lies in worker's checkout and whose claude
+# runs refuses a spawn into worker; a running feature worktree inside its
+# base's folder is a checkout of its own and does not stop a spawn into the
+# base.
+test_spawn_reads_the_sessions_running_in_the_targets_checkout() {
+    local dir out rc=0
+    dir=$(create_test_session_with_git worker)
+    mkdir -p "$dir/sub/.cs/local"
+    printf '# Session\n' > "$dir/sub/CLAUDE.md"
+    ln -s "$dir/sub" "$CS_SESSIONS_ROOT/other"
+    printf '%s\n' "claude --name other" > "$TEST_TMPDIR/ps-lines"
+    out=$(_spawn_from_terminal worker --task t 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the spawn into a checkout another session runs in exits 1" || return 1
+    assert_eq "Error: Session other is live in worker's checkout" "$out" "the refusal names the running session" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/.spawn/worker.seed" "no seed staged" || return 1
+
+    local base
+    base=$(create_test_session_with_git base)
+    git -C "$base" worktree add -q "$base/.claude/worktrees/x" -b x > /dev/null 2>&1 \
+        || { echo "  could not add the feature worktree"; return 1; }
+    mkdir -p "$base/.claude/worktrees/x/.cs/local"
+    ln -s "$base/.claude/worktrees/x" "$CS_SESSIONS_ROOT/base@x"
+    printf '%s\n' "claude --name base+x" > "$TEST_TMPDIR/ps-lines"
+    rc=0
+    out=$(_spawn_from_terminal base --task t 2>&1) || rc=$?
+    assert_eq "0" "$rc" "a running feature does not stop a spawn into its base: $out" || return 1
+    assert_file_exists "$CS_SESSIONS_ROOT/.spawn/base.seed" "the seed is staged" || return 1
+}
+
 run_test test_spawn_refuses_a_session_a_lockless_claude_runs_in
 run_test test_spawn_refuses_a_checkout_a_job_holds
 run_test test_spawn_passes_a_stale_claim_and_names_it
 run_test test_spawn_reads_a_linked_session_by_the_folder_it_leads_to
+run_test test_spawn_reads_the_sessions_running_in_the_targets_checkout
 
 report_results
