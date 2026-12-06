@@ -7,9 +7,10 @@
 
 # The checkout <folder> lies in: git's toplevel when it is in a repository,
 # else <folder>, resolved with cd -P (fails, never falls back to the path as
-# given). A toplevel at or above the sessions root (the root lies inside some
-# repository) is not the session's checkout, so <folder> is used then: plain
-# sessions under such a root do not share one. Prints
+# given). A folder that lies inside the sessions root, under a toplevel at
+# or above that root (the root lies inside some repository), keys by itself:
+# plain sessions under such a root do not share one. A session linked to a
+# folder outside the root keys by its toplevel. Prints
 # "<dev>-<ino>\037<physical toplevel>". stat is tried as -c '%d-%i' first,
 # then -f '%d-%i', by behaviour. Git runs with no GIT_DIR, GIT_WORK_TREE or
 # GIT_COMMON_DIR, so the folder alone decides.
@@ -20,7 +21,7 @@ cs_checkout_key() {  # folder -> rc 0 printed; 1 folder missing or unreadable; 2
         && [ -n "$top" ]; then
         top=$(cd -P -- "$top" 2>/dev/null && pwd -P) || return 1
         if root=$(cd -P -- "$SESSIONS_ROOT" 2>/dev/null && pwd -P) \
-            && _cs_lies_within "$root" "$top"; then
+            && _cs_lies_within "$root" "$top" && _cs_lies_within "$folder" "$root"; then
             top="$folder"
         fi
     else

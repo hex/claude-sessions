@@ -272,6 +272,52 @@ test_spawn_refuses_when_ps_cannot_list_processes() {
     assert_not_exists "$FAKE_TMUX_DIR/log" "no window opened" || return 1
 }
 
+# A folder outside the sessions root holding a session's records, as a
+# session linked into the root has.
+_linked_session() {  # folder, session name
+    mkdir -p "$1/.cs/memory" "$1/.cs/local"
+    printf '# Session: %s\n' "$2" > "$1/.cs/README.md"
+    echo "# Session" > "$1/CLAUDE.md"
+    ln -s "$1" "$CS_SESSIONS_ROOT/$2"
+}
+
+# The root lies inside a repository, and two sessions are links to that
+# repository's toplevel and to a folder in it: their folders lie outside the
+# root, so they key by the toplevel and share one checkout.
+test_spawn_keys_sessions_linked_from_the_repository_around_the_root_by_its_toplevel() {
+    unset GIT_CEILING_DIRECTORIES
+    local proj="$TEST_TMPDIR/proj"
+    mkdir -p "$proj/docs"
+    git -C "$proj" init -q || { echo "  could not make the repository"; return 1; }
+    export CS_SESSIONS_ROOT="$proj/.sessions"
+    mkdir -p "$CS_SESSIONS_ROOT"
+    _linked_session "$proj" proj
+    _linked_session "$proj/docs" docs
+    printf '%s\n' "claude --name proj" > "$TEST_TMPDIR/ps-lines"
+    local out rc=0
+    out=$(_spawn_from_terminal docs --task t 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the spawn into the checkout proj runs in exits 1" || return 1
+    assert_eq "Error: Session proj is live in docs's checkout" "$out" "the refusal names the running session" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/.spawn/docs.seed" "no seed staged" || return 1
+}
+
+# The root's parent is a repository, and two sessions are links to two
+# sibling folders of it: one checkout, so a claude running in one holds off
+# a spawn into the other.
+test_spawn_keys_sessions_linked_from_beside_the_root_by_their_toplevel() {
+    unset GIT_CEILING_DIRECTORIES
+    git -C "$TEST_TMPDIR" init -q || { echo "  could not make the repository"; return 1; }
+    mkdir -p "$TEST_TMPDIR/docs" "$TEST_TMPDIR/api"
+    _linked_session "$TEST_TMPDIR/docs" docs
+    _linked_session "$TEST_TMPDIR/api" api
+    printf '%s\n' "claude --name docs" > "$TEST_TMPDIR/ps-lines"
+    local out rc=0
+    out=$(_spawn_from_terminal api --task t 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the spawn into the checkout docs runs in exits 1" || return 1
+    assert_eq "Error: Session docs is live in api's checkout" "$out" "the refusal names the running session" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/.spawn/api.seed" "no seed staged" || return 1
+}
+
 run_test test_spawn_refuses_a_session_a_lockless_claude_runs_in
 run_test test_spawn_refuses_a_checkout_a_job_holds
 run_test test_spawn_passes_a_stale_claim_and_names_it
@@ -281,5 +327,7 @@ run_test test_spawn_finds_a_running_session_through_another_letter_case
 run_test test_spawn_refuses_a_checkout_whose_claim_folder_cannot_be_read
 run_test test_spawn_keys_a_plain_session_by_its_folder_under_a_root_in_a_repository
 run_test test_spawn_refuses_when_ps_cannot_list_processes
+run_test test_spawn_keys_sessions_linked_from_the_repository_around_the_root_by_its_toplevel
+run_test test_spawn_keys_sessions_linked_from_beside_the_root_by_their_toplevel
 
 report_results

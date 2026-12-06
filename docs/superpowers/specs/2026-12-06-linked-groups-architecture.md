@@ -196,10 +196,11 @@ Captured functions print and return codes and never warn or exit; the caller doe
 ```
 # The checkout <folder> lies in: git's toplevel when it is in a repository,
 # else <folder>, resolved with cd -P (fails, never falls back to the path as
-# given). A toplevel at or above the sessions root (the root lies inside some
-# repository) keys the session by <folder> instead, so plain sessions there
-# do not share a checkout; a session that is its own repository, or a
-# feature worktree, keys by its toplevel as before. Prints
+# given). A folder whose physical path lies inside the sessions root, under
+# a toplevel at or above that root (the root lies inside some repository),
+# keys by <folder> instead, so plain sessions there do not share a checkout;
+# a session linked to a folder outside the root, a session that is its own
+# repository, and a feature worktree key by their toplevel. Prints
 # "<dev>-<ino>\037<physical toplevel>". stat is tried as -c '%d-%i' first,
 # then -f '%d-%i', by behaviour.
 cs_checkout_key() {  # folder -> rc 0 printed; 1 folder missing or unreadable; 2 stat gave no key
@@ -624,5 +625,7 @@ Step 0 change (Alex, 2026-12-06, after the first run): claude 2.1.337 does not s
 Writer identity (lead decision, 2026-12-06, after batch A): a candidate session lies in the toplevel when a folder at or above its physical folder is `-ef` the toplevel, never by string. `pwd -P` keeps the letter case that was typed while git prints the case on disk, so a string compare missed the running session when a session name or `CS_SESSIONS_ROOT` was typed in another case on a volume that ignores case.
 
 Root inside a repository (lead decision, 2026-12-06, after batch A): a session whose git toplevel lies at or above the sessions root, because the root sits inside some repository, keys by its own folder, not that toplevel, so plain sessions there do not share one checkout. A session that is its own repository, or a feature worktree, keys by its toplevel as before.
+
+Root inside a repository, corrected (lead correction of ruling D, 2026-12-06, after the re-review of batch A): a session keys by its own folder only when its physical folder (`cd -P`) lies inside the sessions root and its git toplevel lies at or above the root. A session that is a link to a folder outside the root keys by its toplevel as before, so two sessions linked to folders of the repository that holds the root, or of one beside it, still share one checkout.
 
 Section 7.0 (lead decision, 2026-12-06, after batch A): it now holds the step 0 script as it ran on 2026-12-06 with claude 2.1.337: no `HOME` override, the mode list read across the three lines of `--help`, the cs session's variables unset first, and each run's start time printed. The sign-in note is kept in its prose.
