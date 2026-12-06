@@ -59,7 +59,7 @@ wake() {
 refs_after() {
     local common="" refs head=""
     { IFS= read -r common < "$VERIFY/../common" && [ -d "$common" ] \
-        && [ "$(cd -P "$common" 2> /dev/null && pwd -P)" = "$common" ] \
+        && [ "$(cd -P -- "$common" 2> /dev/null && pwd -P)" = "$common" ] \
         && [ ! -e "$common/commondir" ] && [ ! -L "$common/commondir" ] \
         && refs=$(GIT_COMMON_DIR="$common" git --git-dir="$common" for-each-ref --format='%(refname)%09%(objectname)' 2> /dev/null) \
         && { IFS= read -r head < "$common/HEAD" || [ -n "$head" ]; } && [ -n "$head" ] \

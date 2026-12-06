@@ -20,7 +20,7 @@
 set -uo pipefail
 exec 2> /dev/null
 
-here=$(cd "$(dirname "$0")" && pwd) || exit 0
+here=$(cd -- "$(dirname -- "$0")" && pwd) || exit 0
 SEARCH="$here/search.sh"
 
 # Words too common to say anything about which conversation to look in.
