@@ -918,14 +918,15 @@ test_import_offer_yes_writes_the_lines_and_clones_the_directories() {
     bin=$(_offer_du_bin) || { echo "  FAIL: could not stage du"; return 1; }
     _offer_base "$name" || return 1
     _offer_sizes "$name"
-    # A name git would read as pathspec magic is a directory like any other.
-    mkdir -p "$base_dir/:colon" && printf ':colon\n' > "$base_dir/:colon/f.bin" && printf ':colon/\n' >> "$base_dir/.git/info/exclude" || return 1
-    printf '122880\t/%s/:colon\n' "$name" >> "$TEST_TMPDIR/du.sizes"
+    # A name git would read as pathspec magic, here one that would leave paths
+    # out, is a directory like any other.
+    mkdir -p "$base_dir/:!colon" && printf ':!colon\n' > "$base_dir/:!colon/f.bin" && printf ':!colon/\n' >> "$base_dir/.git/info/exclude" || return 1
+    printf '122880\t/%s/:!colon\n' "$name" >> "$TEST_TMPDIR/du.sizes"
     output=$(printf 'y\n' | PATH="$bin:$PATH" CS_ASSUME_TTY=1 "$CS_BIN" "$name@task1" 2>&1) || status=$?
     assert_eq "0" "$status" "the feature is created: $output" || return 1
     # The verb after "would" is the volume's: test_import_offer_no_is_remembered_and_measures_nothing_again
     # stages one that copies.
-    assert_eq "    :colon/ is 120.0 MB and git ignores it: the line /:colon/ in .worktreeinclude would
+    assert_eq "    :!colon/ is 120.0 MB and git ignores it: the line /:!colon/ in .worktreeinclude would
     cache/ is 100.0 MB and git ignores it: the line /cache/ in .worktreeinclude would
     spikes/night-look/Library/ is 150.0 MB and git ignores it: the line /spikes/night-look/Library/ in .worktreeinclude would
     untr/deep/Library/ is 200.0 MB and git ignores it: the line /untr/deep/Library/ in .worktreeinclude would" \
@@ -935,7 +936,7 @@ test_import_offer_yes_writes_the_lines_and_clones_the_directories() {
         "$(grep -F 'pend/big' <<< "$output")" "says why a directory an uncommitted .gitignore hides is not offered" || return 1
     assert_eq "2" "$(grep -cE '/(vendor|linkout)$' "$TEST_TMPDIR/du.log")" "a nested repository and a link out are measured, then found no root" || return 1
     assert_eq "# cs added the lines below when you agreed to clone each directory into every new feature
-/:colon/
+/:!colon/
 /cache/
 /spikes/night-look/Library/
 /untr/deep/Library/" "$(cat "$base_dir/.worktreeinclude" 2>/dev/null)" "the lines are written" || return 1
@@ -943,12 +944,12 @@ test_import_offer_yes_writes_the_lines_and_clones_the_directories() {
     assert_eq "pend/.gitignore
 untr/u.txt" "$(sed -n '/Untracked files will not appear in the worktree:/,$p' <<< "$output" | sed -n '2,3p')" "the files the feature starts without are named, the .worktreeinclude cs reads from the base not among them: $output" || return 1
     assert_eq "0" "$(grep -cxF '.worktreeinclude' <<< "$output")" "nor anywhere else on a line of its own" || return 1
-    assert_eq ":colon
+    assert_eq ":!colon
 cache
 spikes/night-look/Library
 untr/deep/Library" "$(tr '\0' '\n' < "$base_dir/.cs/local/worktree-imports/task1/roots" 2>/dev/null)" "this create copies each as an import root" || return 1
-    assert_eq ":colon|cache|spikes/night-look/Library|untr/deep/Library" \
-        "$(cat "$wt/:colon/f.bin" "$wt/cache/f.bin" "$wt/spikes/night-look/Library/f.bin" "$wt/untr/deep/Library/f.bin" 2>/dev/null | paste -sd '|' -)" "and each arrives" || return 1
+    assert_eq ":!colon|cache|spikes/night-look/Library|untr/deep/Library" \
+        "$(cat "$wt/:!colon/f.bin" "$wt/cache/f.bin" "$wt/spikes/night-look/Library/f.bin" "$wt/untr/deep/Library/f.bin" 2>/dev/null | paste -sd '|' -)" "and each arrives" || return 1
     assert_not_exists "$wt/other/Library" "a same-named small directory elsewhere is not copied" || return 1
     assert_not_exists "$wt/small" "nor the one a KiB short" || return 1
     assert_not_exists "$base_dir/.cs/local/worktree-imports-declined" "a yes records no decline" || return 1
@@ -1234,7 +1235,7 @@ _offer_plain_base() {  # name, .gitignore lines...
 test_import_offer_leaves_out_what_the_feature_would_not_ignore() {
     local case name bin output status base_dir big differs start answers
     bin=$(_offer_du_bin) || { echo "  FAIL: could not stage du"; return 1; }
-    for case in self-ignored skip-worktree older-branch other-line; do
+    for case in self-ignored skip-worktree older-branch other-line magic-branch; do
         name="off-$case" base_dir="$CS_SESSIONS_ROOT/off-$case" big=Big differs=.gitignore start="the base's last commit" answers='y\n'
         case "$case" in
             self-ignored)
@@ -1251,6 +1252,14 @@ test_import_offer_leaves_out_what_the_feature_would_not_ignore() {
                 git -C "$base_dir" branch cs/task1 && printf 'Big/\n' >> "$base_dir/.gitignore" && git -C "$base_dir" commit -q -am ignore \
                     && mkdir -p "$base_dir/Big" && printf 'f\n' > "$base_dir/Big/f" || return 1
                 start="the branch cs/task1" ;;
+            magic-branch)
+                # The reused branch holds a file in the directory, whose name
+                # git would read as pathspec magic.
+                _offer_plain_base "$name" ':Big/' || return 1
+                mkdir -p "$base_dir/:Big" && printf 't\n' > "$base_dir/:Big/t" && git -C "$base_dir" checkout -q -b cs/task1 \
+                    && git -C "$base_dir" --literal-pathspecs add -f ':Big/t' && git -C "$base_dir" commit -q -m held \
+                    && git -C "$base_dir" checkout -q - && mkdir -p "$base_dir/:Big" && printf 'f\n' > "$base_dir/:Big/f" || return 1
+                big=':Big' differs=':Big' start="the branch cs/task1" ;;
             other-line)
                 # The line that hides the directory is committed; another,
                 # added since, is not, and the dirty-base question comes first.
@@ -1268,7 +1277,7 @@ test_import_offer_leaves_out_what_the_feature_would_not_ignore() {
             "$(grep -o 'cs does not offer.*' <<< "$output")" "$case: cs says which file differs from where the feature starts" || return 1
         assert_eq "0" "$(grep -cF 'git ignores it' <<< "$output")" "$case: and is not offered: $output" || return 1
         assert_not_exists "$base_dir/.worktreeinclude" "$case: no .worktreeinclude is written" || return 1
-        assert_not_exists "$CS_SESSIONS_ROOT/$name@task1/$big" "$case: the feature starts without the directory" || return 1
+        assert_not_exists "$CS_SESSIONS_ROOT/$name@task1/$big/f" "$case: the feature starts without the base's copy of the directory" || return 1
     done
 }
 

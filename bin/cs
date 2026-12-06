@@ -9241,59 +9241,34 @@ CS_IMPORT_NOT_OFFERED_FILE=".cs/local/worktree-imports-not-offered"
 # cannot say. What git says on stderr goes through <err_file> (_run_apart).
 # Runs command-substituted: never warns or exits.
 _import_offer_start_matches() {  # base_dir start path err_file
-    local base="$1" start="$2" path="$3" rest="$3" dir="" tree said entry name meta file sha now i
-    local -a dirs=() files=(.gitignore) held_names=() held_shas=()
-    while [ "$rest" != "${rest#*/}" ]; do
-        dir="$dir${rest%%/*}"
-        dirs+=("$dir")
-        files+=("$dir/.gitignore")
-        dir="$dir/"
-        rest=${rest#*/}
-    done
-    if ! _run_apart "$4" tree said _git_names "$base" ls-tree -z --full-tree "$start" -- "$path" ${dirs[@]+"${dirs[@]}"} "${files[@]}"; then
-        printf 'git could not read what %s holds on the way to %s, so no feature was created:\n%s\n' \
-            "$start" "$(_printable_name "$path/")" "$said"
+    local base="$1" start="$2" path="$3" rest="$3" dir="" file held said sha now status missing=""
+    if ! said=$(git -C "$base" rev-parse -q --verify "$start^{commit}" 2>&1); then
+        printf 'git could not read %s, where the feature would start, so no feature was created:\n%s\n' "$start" "$said"
         return 1
     fi
-    while IFS= read -r entry; do
-        [ -n "$entry" ] || continue
-        meta=${entry%%$'\t'*}
-        name=${entry#*$'\t'}
-        if [ "$name" = "$path" ]; then
-            printf '%s' "$name"
-            return 3
+    # Each name is asked of git as "<start>:<name>", which git reads letter
+    # for letter: a pathspec would take a name that starts with ":" for
+    # magic. dir is each directory above <path> in turn, the base's top
+    # first, as "" or with its "/".
+    while :; do
+        file="$dir.gitignore"
+        held=""
+        if [ -z "$missing" ]; then
+            if ! _run_apart "$4" held said _git_names "$base" ls-tree -z "$start:${dir%/}" -- .gitignore; then
+                printf 'git could not read what %s holds in %s, so no feature was created:\n%s\n' \
+                    "$start" "$(_printable_name "${dir:-the top of the repository}")" "$said"
+                return 1
+            fi
         fi
-        for dir in ${dirs[@]+"${dirs[@]}"}; do
-            [ "$dir" = "$name" ] || continue
-            case "$meta" in
-                *" tree "*) continue 2 ;;
-                *)
-                    printf '%s' "$name"
-                    return 3
-                    ;;
-            esac
-        done
-        # Asked about a directory and a file in it, git lists what else the
-        # directory holds, which the rule does not read.
-        for file in "${files[@]}"; do
-            [ "$file" != "$name" ] || break
-        done
-        [ "$file" = "$name" ] || continue
-        case "$meta" in
-            "100644 blob "*|"100755 blob "*) ;;
+        case "$held" in
+            ""|"100644 blob "*|"100755 blob "*) ;;
             *)
-                printf '%s' "$name"
+                printf '%s' "$file"
                 return 3
                 ;;
         esac
-        held_names+=("$name")
-        held_shas+=("${meta##* }")
-    done <<< "$tree"
-    for file in "${files[@]}"; do
-        sha=""
-        for i in ${held_names[@]+"${!held_names[@]}"}; do
-            [ "${held_names[i]}" != "$file" ] || sha=${held_shas[i]}
-        done
+        sha=${held%%$'\t'*}
+        sha=${sha##* }
         if [ -L "$base/$file" ] || { [ -e "$base/$file" ] && [ ! -f "$base/$file" ]; }; then
             printf '%s' "$file"
             return 3
@@ -9315,7 +9290,29 @@ _import_offer_start_matches() {  # base_dir start path err_file
             printf '%s' "$file"
             return 3
         fi
+        [ "$rest" != "${rest#*/}" ] || break
+        dir="$dir${rest%%/*}/"
+        rest=${rest#*/}
+        [ -z "$missing" ] || continue
+        # What <start> holds at the next directory: nothing, so no
+        # .gitignore under it either, a directory, or something else.
+        status=0
+        sha=$(git -C "$base" rev-parse -q --verify "$start:${dir%/}" 2> "$4") || status=$?
+        if [ "$status" != 0 ]; then
+            missing=1
+        elif ! _run_apart "$4" now said git -C "$base" cat-file -t "$sha"; then
+            printf 'git could not read what %s holds at %s, so no feature was created:\n%s\n' \
+                "$start" "$(_printable_name "$dir")" "$said"
+            return 1
+        elif [ "$now" != tree ]; then
+            printf '%s' "${dir%/}"
+            return 3
+        fi
     done
+    if [ -z "$missing" ] && git -C "$base" rev-parse -q --verify "$start:$path" > /dev/null 2> "$4"; then
+        printf '%s' "$path"
+        return 3
+    fi
 }
 
 # Whether a kind, a path and what keeps the path out can be one line of
