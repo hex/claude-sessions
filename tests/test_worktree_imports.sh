@@ -324,6 +324,8 @@ test_import_root_survives_a_locale_perl_warns_about() {
     assert_eq "0" "$status" "the feature is created: $output" || return 1
     assert_eq "" "$(printf '%s\n' "$output" | grep -F 'is no import root')" "no line says the root is none" || return 1
     assert_eq "../data/a.bin" "$(readlink "$wt/import/bin/a-link" 2>/dev/null)" "the root arrives whole, its link with it" || return 1
+    assert_eq "0" "$(grep -cF 'git said this' <<< "$output")" "perl's warning is not shown as git's words about the files the list names: $output" || return 1
+    assert_eq "A=1" "$(cat "$wt/.env" 2>/dev/null)" "and the file the list names is copied" || return 1
     _import_base "loc-out" ".env" "import/"
     ln -s ../../../loc-out/README.md "$base_dir/import/bin/back"
     status=0

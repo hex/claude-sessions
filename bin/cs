@@ -6126,8 +6126,10 @@ _worktree_included_list() {  # base_dir out [roots]
         _CS_WORKTREEINCLUDE_GIT_SAID=$said
         # check-ignore exits 1 when it names no path. Each name goes in after
         # "./", which check-ignore prints back, so git reads none that
-        # starts with ":" as pathspec magic.
-        said=$( { perl -0 -pe 's|^|./|' < "$named" | git -C "$base" check-ignore -z --stdin | perl -0 -pe 's|^\./||' > "$2"; } 2>&1 ) \
+        # starts with ":" as pathspec magic. Only git's words are kept:
+        # perl warns about a locale it cannot set, which is no word about
+        # the files, and a perl that fails shows in the status.
+        said=$( { perl -0 -pe 's|^|./|' < "$named" 2> /dev/null | git -C "$base" check-ignore -z --stdin | perl -0 -pe 's|^\./||' 2> /dev/null > "$2"; } 2>&1 ) \
             || [ $? -eq 1 ] || status=1
         [ -z "$said" ] || _CS_WORKTREEINCLUDE_GIT_SAID="${_CS_WORKTREEINCLUDE_GIT_SAID:+$_CS_WORKTREEINCLUDE_GIT_SAID$nl}$said"
     else
