@@ -9302,7 +9302,7 @@ _import_offer_start_matches() {  # base_dir start path err_file
 # and perl say on stderr goes through <err_file> (_run_apart). Runs
 # command-substituted: never exits.
 _import_offer_candidates() {  # base_dir declined err_file start
-    local base="$1" listing ignored said path kib status nl=$'\n'
+    local base="$1" listing ignored said path kib status from nl=$'\n'
     if ! _run_apart "$3" listing said _git_names "$base" ls-files -z --others --ignored --exclude-standard --directory; then
         printf 'git could not list the directories it ignores in %s, so no feature was created:\n%s\n' "$base" "$said"
         return 1
@@ -9352,8 +9352,12 @@ _import_offer_candidates() {  # base_dir declined err_file start
         case "$status" in
             0) printf '%s %s\n' "$kib" "$path" ;;
             3)
-                printf 'cs does not offer to clone %s into features yet: a .gitignore line you have not committed hides it, and a feature'"'"'s checkout lacks that line. Commit it, and cs offers the directory at the next new feature.\n' \
-                    "$(_printable_name "$path/")" >&2
+                case "$4" in
+                    refs/heads/*) from="the branch ${4#refs/heads/}" ;;
+                    *) from="the base's last commit" ;;
+                esac
+                printf 'cs does not offer to clone %s into features yet: the feature would start from %s, which does not hold %s as the base has it, so its checkout may not ignore the directory. cs offers the directory at a new feature once the two match.\n' \
+                    "$(_printable_name "$path/")" "$from" "$(_printable_name "$said")" >&2
                 ;;
             *)
                 printf '%s\n' "$said"

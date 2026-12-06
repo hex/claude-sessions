@@ -924,7 +924,7 @@ test_import_offer_yes_writes_the_lines_and_clones_the_directories() {
     untr/deep/Library/ is 200.0 MB and git ignores it: the line /untr/deep/Library/ in .worktreeinclude would" \
         "$(grep -F 'and git ignores it' <<< "$output" | sed 's/ would .*/ would/')" "names each directory once, cache/ at exactly 100 MB, and nothing else: $output" || return 1
     assert_eq "1" "$(grep -cF "    Add these 3 lines to $base_dir/.worktreeinclude?" <<< "$output")" "asks once" || return 1
-    assert_eq "cs does not offer to clone pend/big/ into features yet: a .gitignore line you have not committed hides it, and a feature's checkout lacks that line. Commit it, and cs offers the directory at the next new feature." \
+    assert_eq "cs does not offer to clone pend/big/ into features yet: the feature would start from the base's last commit, which does not hold pend/.gitignore as the base has it, so its checkout may not ignore the directory. cs offers the directory at a new feature once the two match." \
         "$(grep -F 'pend/big' <<< "$output")" "says why a directory an uncommitted .gitignore hides is not offered" || return 1
     assert_eq "2" "$(grep -cE '/(vendor|linkout)$' "$TEST_TMPDIR/du.log")" "a nested repository and a link out are measured, then found no root" || return 1
     assert_eq "# cs added the lines below when you agreed to clone each directory into every new feature
@@ -1153,18 +1153,21 @@ _offer_plain_base() {  # name, .gitignore lines...
 # ignore it as the base does, so a yes never writes a line the create then
 # refuses: not one a .gitignore hides that ignores itself, nor one a
 # .gitignore git is told to skip hides, nor one hidden by a line the reused
-# branch cs/<feature> was made before. Each feature is created without it.
+# branch cs/<feature> was made before, nor, the rule being that each
+# .gitignore above it matches, one whose .gitignore has another line not
+# committed. cs names the file that differs and where the feature starts,
+# and each feature is created without the directory.
 test_import_offer_leaves_out_what_the_feature_would_not_ignore() {
-    local case name bin output status base_dir big
+    local case name bin output status base_dir big differs start answers
     bin=$(_offer_du_bin) || { echo "  FAIL: could not stage du"; return 1; }
-    for case in self-ignored skip-worktree older-branch; do
-        name="off-$case" base_dir="$CS_SESSIONS_ROOT/off-$case" big=Big
+    for case in self-ignored skip-worktree older-branch other-line; do
+        name="off-$case" base_dir="$CS_SESSIONS_ROOT/off-$case" big=Big differs=.gitignore start="the base's last commit" answers='y\n'
         case "$case" in
             self-ignored)
                 _offer_plain_base "$name" || return 1
                 mkdir -p "$base_dir/sub/Big" && printf 't\n' > "$base_dir/sub/t.txt" && git -C "$base_dir" add sub/t.txt && git -C "$base_dir" commit -q -m sub || return 1
                 printf '.gitignore\nBig/\n' > "$base_dir/sub/.gitignore" && printf 'f\n' > "$base_dir/sub/Big/f" || return 1
-                big=sub/Big ;;
+                big=sub/Big differs=sub/.gitignore ;;
             skip-worktree)
                 _offer_plain_base "$name" || return 1
                 git -C "$base_dir" update-index --skip-worktree .gitignore && printf 'Big/\n' >> "$base_dir/.gitignore" \
@@ -1172,14 +1175,23 @@ test_import_offer_leaves_out_what_the_feature_would_not_ignore() {
             older-branch)
                 _offer_plain_base "$name" || return 1
                 git -C "$base_dir" branch cs/task1 && printf 'Big/\n' >> "$base_dir/.gitignore" && git -C "$base_dir" commit -q -am ignore \
-                    && mkdir -p "$base_dir/Big" && printf 'f\n' > "$base_dir/Big/f" || return 1 ;;
+                    && mkdir -p "$base_dir/Big" && printf 'f\n' > "$base_dir/Big/f" || return 1
+                start="the branch cs/task1" ;;
+            other-line)
+                # The line that hides the directory is committed; another,
+                # added since, is not, and the dirty-base question comes first.
+                _offer_plain_base "$name" Big/ || return 1
+                printf '*.log\n' >> "$base_dir/.gitignore" && mkdir -p "$base_dir/Big" && printf 'f\n' > "$base_dir/Big/f" || return 1
+                answers='y\ny\n' ;;
         esac
         printf '300000\t/%s/%s\n' "$name" "$big" >> "$TEST_TMPDIR/du.sizes"
         : > "$TEST_TMPDIR/du.log"
         status=0
-        output=$(printf 'y\n' | PATH="$bin:$PATH" CS_ASSUME_TTY=1 "$CS_BIN" "$name@task1" 2>&1) || status=$?
+        output=$(printf "$answers" | PATH="$bin:$PATH" CS_ASSUME_TTY=1 "$CS_BIN" "$name@task1" 2>&1) || status=$?
         assert_eq "0" "$status" "$case: the feature is created: $output" || return 1
         assert_eq "-sk $base_dir/$big" "$(cat "$TEST_TMPDIR/du.log")" "$case: the directory is measured, so it is big enough to offer" || return 1
+        assert_eq "cs does not offer to clone $big/ into features yet: the feature would start from $start, which does not hold $differs as the base has it, so its checkout may not ignore the directory. cs offers the directory at a new feature once the two match." \
+            "$(grep -o 'cs does not offer.*' <<< "$output")" "$case: cs says which file differs from where the feature starts" || return 1
         assert_eq "0" "$(grep -cF 'git ignores it' <<< "$output")" "$case: and is not offered: $output" || return 1
         assert_not_exists "$base_dir/.worktreeinclude" "$case: no .worktreeinclude is written" || return 1
         assert_not_exists "$CS_SESSIONS_ROOT/$name@task1/$big" "$case: the feature starts without the directory" || return 1
