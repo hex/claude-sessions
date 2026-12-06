@@ -846,38 +846,48 @@ STUB
 }
 
 # A base with no .worktreeinclude whose .gitignore hides .cs/, .claude/,
-# Library/, cache/, small/, node_modules/ and build/, holding one file in
-# each of those directories, in other/Library/ (whose parent git does not
-# ignore, and holds nothing else), and in untr/deep/Library/ (whose parent
-# holds a file git does not ignore). build/ holds a file git tracks.
+# Library/, cache/, small/, node_modules/, build/, vendor/ and linkout/,
+# holding one file in each of those directories, in other/Library/ (whose
+# parent git does not ignore, and holds nothing else), in untr/deep/Library/
+# (whose parent holds a file git does not ignore), and in pend/big/, which
+# only the untracked pend/.gitignore hides. build/ holds a file git tracks,
+# so git never lists it whole; vendor/ holds a nested repository, and
+# linkout/ a link that leads out of the base.
 _offer_base() {  # name
     local base_dir="$CS_SESSIONS_ROOT/$1" d
     mkdir -p "$base_dir/.cs"/{memory,local} "$base_dir/spikes/night-look" "$base_dir/build"
     echo "# Project readme" > "$base_dir/README.md"
     printf 'scene\n' > "$base_dir/spikes/night-look/scene.txt"
-    printf '.cs/\n.claude/\nLibrary/\ncache/\nsmall/\nnode_modules/\nbuild/\n' > "$base_dir/.gitignore"
+    printf '.cs/\n.claude/\nLibrary/\ncache/\nsmall/\nnode_modules/\nbuild/\nvendor/\nlinkout/\n' > "$base_dir/.gitignore"
     printf 'k\n' > "$base_dir/build/keep.txt"
     (cd "$base_dir" && git init -q && git config core.autocrlf false && git add -A && git add -f build/keep.txt && git commit -q -m init) || return 1
-    for d in spikes/night-look/Library cache small node_modules .claude/big other/Library untr/deep/Library build; do
+    for d in spikes/night-look/Library cache small node_modules .claude/big other/Library untr/deep/Library build vendor/lib linkout pend/big; do
         mkdir -p "$base_dir/$d" && printf '%s\n' "$d" > "$base_dir/$d/f.bin" || return 1
     done
     printf 'u\n' > "$base_dir/untr/u.txt"
+    (cd "$base_dir/vendor/lib" && git init -q) || return 1
+    ln -s ../../outside "$base_dir/linkout/out" || return 1
+    printf 'big/\n' > "$base_dir/pend/.gitignore"
 }
 
 # The sizes du reports for the directories of _offer_base <name>: three of
 # 100 MB or more that qualify (cache/ at exactly 100 MB), one a KiB short,
-# and three larger ones cs never offers: a regenerable directory, one under
-# .claude/, and one holding a file git tracks. other/Library/ keeps its real,
-# small size.
+# and larger ones cs never offers: a regenerable directory, one under
+# .claude/, one holding a file git tracks, one holding a nested repository,
+# one holding a link out of the base, and one an uncommitted .gitignore
+# hides. other/Library/ keeps its real, small size.
 _offer_sizes() {  # name
     printf '%s\t/%s/%s\n' \
-        1572864 "$1" spikes/night-look/Library \
+        153600 "$1" spikes/night-look/Library \
         102400 "$1" cache \
         102399 "$1" small \
         204800 "$1" untr/deep/Library \
         5242880 "$1" node_modules \
         5242880 "$1" .claude \
-        5242880 "$1" build >> "$TEST_TMPDIR/du.sizes"
+        5242880 "$1" build \
+        5242880 "$1" vendor \
+        5242880 "$1" linkout \
+        5242880 "$1" pend/big >> "$TEST_TMPDIR/du.sizes"
 }
 
 # At a new feature of a base with no .worktreeinclude, cs asks once about
@@ -895,11 +905,16 @@ test_import_offer_yes_writes_the_lines_and_clones_the_directories() {
     _offer_sizes "$name"
     output=$(printf 'y\n' | PATH="$bin:$PATH" CS_ASSUME_TTY=1 "$CS_BIN" "$name@task1" 2>&1) || status=$?
     assert_eq "0" "$status" "the feature is created: $output" || return 1
-    assert_output_contains "$output" "    cache/ is 100.0 MB and git ignores it: the line /cache/ in .worktreeinclude would clone it into each new feature." "names cache/ at exactly 100 MB" || return 1
-    assert_output_contains "$output" "    spikes/night-look/Library/ is 1.5 GB and git ignores it: the line /spikes/night-look/Library/ in .worktreeinclude would clone it into each new feature." "names the Library under a tracked parent" || return 1
-    assert_output_contains "$output" "    untr/deep/Library/ is 200.0 MB and git ignores it: the line /untr/deep/Library/ in .worktreeinclude would clone it into each new feature." "names the Library under an untracked parent" || return 1
-    assert_output_contains "$output" "    Add these 3 lines to $base_dir/.worktreeinclude?" "asks once" || return 1
-    assert_eq "3" "$(printf '%s\n' "$output" | grep -c 'and git ignores it')" "and offers nothing else: $output" || return 1
+    # The verb after "would" is the volume's: test_import_offer_no_is_remembered_and_measures_nothing_again
+    # stages one that copies.
+    assert_eq "    cache/ is 100.0 MB and git ignores it: the line /cache/ in .worktreeinclude would
+    spikes/night-look/Library/ is 150.0 MB and git ignores it: the line /spikes/night-look/Library/ in .worktreeinclude would
+    untr/deep/Library/ is 200.0 MB and git ignores it: the line /untr/deep/Library/ in .worktreeinclude would" \
+        "$(grep -F 'and git ignores it' <<< "$output" | sed 's/ would .*/ would/')" "names each directory once, cache/ at exactly 100 MB, and nothing else: $output" || return 1
+    assert_eq "1" "$(grep -cF "    Add these 3 lines to $base_dir/.worktreeinclude?" <<< "$output")" "asks once" || return 1
+    assert_eq "cs does not offer to clone pend/big/ into features yet: a .gitignore line you have not committed hides it, and a feature's checkout lacks that line. Commit it, and cs offers the directory at the next new feature." \
+        "$(grep -F 'pend/big' <<< "$output")" "says why a directory an uncommitted .gitignore hides is not offered" || return 1
+    assert_eq "2" "$(grep -cE '/(vendor|linkout)$' "$TEST_TMPDIR/du.log")" "a nested repository and a link out are measured, then found no root" || return 1
     assert_eq "# cs added the lines below when you agreed to clone each directory into every new feature
 /cache/
 /spikes/night-look/Library/
@@ -997,7 +1012,7 @@ test_import_offer_without_a_person_asks_and_writes_nothing() {
     _offer_sizes "$name"
     expected="$(printf '%s is %s and git ignores it, so this feature starts without it. To clone it into each new feature, add the line %s to %s/.worktreeinclude.\n' \
         cache/ "100.0 MB" /cache/ "$base_dir" \
-        spikes/night-look/Library/ "1.5 GB" /spikes/night-look/Library/ "$base_dir" \
+        spikes/night-look/Library/ "150.0 MB" /spikes/night-look/Library/ "$base_dir" \
         untr/deep/Library/ "200.0 MB" /untr/deep/Library/ "$base_dir")"
     for case in no-terminal window; do
         status=0
@@ -1018,9 +1033,22 @@ test_import_offer_without_a_person_asks_and_writes_nothing() {
 # A yes over a .worktreeinclude that is a link, though it leads nowhere, and
 # a no over a decline record with a link on its path, refuse the feature
 # before git worktree add, naming the link, and write nothing through it.
+# So does a no over a .cs/local that holds a file git tracks, which would
+# carry the record to every other clone, naming that file.
 test_import_offer_writes_through_no_link() {
     local name bin output status base_dir answer
     bin=$(_offer_du_bin) || { echo "  FAIL: could not stage du"; return 1; }
+    name=off-tracked base_dir="$CS_SESSIONS_ROOT/off-tracked"
+    _offer_base "$name" || return 1
+    _offer_sizes "$name"
+    printf 'p\n' > "$base_dir/.cs/local/pinned" && git -C "$base_dir" add -f .cs/local/pinned && git -C "$base_dir" commit -q -m pin || return 1
+    status=0
+    output=$(printf 'n\n' | PATH="$bin:$PATH" CS_ASSUME_TTY=1 "$CS_BIN" "$name@task1" 2>&1) || status=$?
+    assert_eq "1" "$status" "tracked: the feature is refused: $output" || return 1
+    assert_eq "1" "$(grep -o 'Error: .*' <<< "$output" | grep -cF '.cs/local/pinned')" "tracked: naming the tracked file: $output" || return 1
+    assert_not_exists "$base_dir/.cs/local/worktree-imports-declined" "tracked: no decline is recorded" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/$name@task1" "tracked: no worktree is made" || return 1
+    assert_eq "" "$(git -C "$base_dir" branch --list cs/task1)" "tracked: and no branch" || return 1
     for answer in y n; do
         name="off-link-$answer" base_dir="$CS_SESSIONS_ROOT/off-link-$answer"
         _offer_base "$name" || return 1
