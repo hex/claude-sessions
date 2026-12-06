@@ -15815,8 +15815,12 @@ cs_checkout_writer() {  # folder, [except session] -> rc 0 writer; 1 none; 3 non
 #      moved HEAD or a branch during the call (a failed git commit included),
 #      and HEAD, its branch and the index read as at the start again.
 #   4  committed, and it stands (stdout: the sha): a hook changed an unnamed
-#      path's index entry or file, a named file now differs from the commit,
-#      or the commit does not hold a named path as it read on disk at the call.
+#      path's index entry or file; a named file now differs from the commit
+#      (a hook rewrote what was staged, as a formatter does: proof 3); or the
+#      commit leaves a named path as its parent had it, though the scratch
+#      index the helper stages the named paths into before any hook runs
+#      holds a change for it. A named path git lists as AD (in the index,
+#      gone from disk) commits nothing: exit 0.
 #   5  committed with unnamed paths in it, or a hook moved HEAD or a branch
 #      during the call, and cs could not put everything back: a branch it may
 #      not move (one that was not at the start, or is not one commit atop
@@ -15976,10 +15980,10 @@ _commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, its bran
         || error "cs cannot compare the named paths with the untracked ones; nothing committed"
     _commit_paths_others "$tmp/before" "$tmp/o.before" > "$tmp/others.before" \
         || error "cannot read the files git lists as changed; nothing committed"
-    # What the commit must hold for each named path: what git stages from
-    # disk now (its filters, file mode and links as git reads them; nothing
-    # for a path absent from disk), read from a scratch index the named paths
-    # are staged into before any hook runs.
+    # What git stages for each named path from disk now (its filters, file
+    # mode and links as git reads them; nothing for a path absent from disk),
+    # read from a scratch index the named paths are staged into before any
+    # hook runs. The commit is checked against it below.
     cp -- "$index" "$tmp/expected.index" \
         && GIT_INDEX_FILE="$tmp/expected.index" git --literal-pathspecs update-index --add --remove -z --stdin < "$tmp/named" >&2 \
         && _commit_paths_entries "$tmp/expected.index" "$tmp/named" > "$tmp/expected" \
@@ -16020,19 +16024,19 @@ _commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, its bran
     if [ -s "$tmp/extra" ]; then
         _commit_paths_undo "$tmp" "$prev" "$sha" "$index" "$copy"
     fi
-    # Every named path reads in the commit as it read on disk at the call:
-    # the same entry, or none for a path that was absent from disk. A named
-    # path the commit changes from its parent but holds otherwise is a
-    # hook's rewrite (a formatter's), which proof 3 compares with the file;
-    # one the commit leaves as its parent has was not committed.
+    # A named path the commit leaves as its parent had it, though the
+    # scratch index holds a change for it, was not committed. A named path
+    # the commit changes to other content than the scratch index holds is a
+    # hook's rewrite (a formatter's), which proof 3 compares with the file.
+    # An AD path has no entry in the scratch index, so it commits nothing.
     GIT_INDEX_FILE="$tmp/committed.index" git read-tree "$sha" \
         && _commit_paths_entries "$tmp/committed.index" "$tmp/named" > "$tmp/committed" \
-        && _commit_paths_records_differ "$tmp/expected" "$tmp/committed" > "$tmp/not_as_on_disk" \
+        && _commit_paths_records_differ "$tmp/expected" "$tmp/committed" > "$tmp/not_as_staged" \
         && _commit_paths_minus "$tmp/named" "$tmp/in_commit" > "$tmp/unchanged" \
-        && _commit_paths_both "$tmp/not_as_on_disk" "$tmp/unchanged" > "$tmp/missing" \
+        && _commit_paths_both "$tmp/not_as_staged" "$tmp/unchanged" > "$tmp/missing" \
         || _commit_paths_unproven "committed $sha, but cs cannot compare the named paths with what it holds" "$sha"
     if [ -s "$tmp/missing" ]; then
-        printf '%s\n' "committed $sha, but for these named paths it does not hold what was on disk at the call:" >&2
+        printf '%s\n' "committed $sha, but it leaves these named paths as its parent had them, though they had changed at the call:" >&2
         _commit_paths_print "$tmp/missing"
         rc=4
     fi

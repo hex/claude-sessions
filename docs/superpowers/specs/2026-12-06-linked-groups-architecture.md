@@ -264,10 +264,12 @@ exit 3  committed, then undone: a hook put unnamed paths in it, or a hook moved
         its branch and the index are back; files a hook changed on disk are
         named and stay as it left them.
 exit 4  committed, and it stands (stdout: the sha): a hook changed an unnamed
-        path's index entry or file, a named file now differs from the commit,
-        or the commit leaves a named path as its parent has it although the
-        path read otherwise on disk at the call (a path absent from disk then,
-        an AD path, commits nothing and is not this case).
+        path's index entry or file; a named file now differs from the commit
+        (a hook rewrote what was staged, as a formatter does: proof 3); or the
+        commit leaves a named path as its parent had it, though the scratch
+        index the helper stages the named paths into before any hook runs
+        holds a change for it. A named path git lists as AD (in the index,
+        gone from disk) commits nothing: exit 0.
 exit 5  committed with unnamed paths in it, or a hook moved HEAD or a branch
         during the call, and cs could not put everything back: a branch it may
         not move (one that was not at the start, or is not one commit atop

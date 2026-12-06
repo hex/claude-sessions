@@ -901,7 +901,7 @@ test_a_named_path_the_commit_does_not_hold_is_named() {
     _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
     assert_eq "4" "$RC" "the missing path is reported: $ERR" || return 1
     assert_eq "$(git -C "$REPO" rev-parse HEAD)" "$OUT" "the sha on stdout" || return 1
-    assert_eq "committed $OUT, but for these named paths it does not hold what was on disk at the call:
+    assert_eq "committed $OUT, but it leaves these named paths as its parent had them, though they had changed at the call:
   art/a.txt" "$ERR" "the helper names the path" || return 1
     assert_eq "M	art/b.txt" "$(_head_changes)" "the commit holds art/b.txt only" || return 1
 }
