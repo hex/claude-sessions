@@ -69,6 +69,18 @@ _commit_paths_main() {
         : > "$tmp/left"
     fi
 
+    # One git for every call: PATH's, found once, whatever _CS_GIT the caller
+    # handed down. Every call, and every hook it starts (fsmonitor on a status
+    # or a diff, the commit's hooks, reference-transaction), runs with the
+    # lock's descriptor 9 closed, so a child a hook leaves running never
+    # holds the lock past the call. The git function lives in this call's
+    # subshell only. It runs git by its path: bash 3.2 hands a command run
+    # through the command builtin a copy of a descriptor its redirection
+    # closes.
+    _commit_paths_git=$(type -P git) && [ -n "$_commit_paths_git" ] || error "git is not on PATH"
+    git() {
+        "$_commit_paths_git" "$@" 9>&-
+    }
     unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
     top=$(git rev-parse --show-toplevel 2>/dev/null) && [ -n "$top" ] \
         || error "$PWD is not in a git checkout"
@@ -86,20 +98,6 @@ _commit_paths_main() {
     lock=$(_commit_paths_git_path "$top" cs-commit-paths.lock) || error "git cannot name a lock in $top"
     _cs_lock "$lock" 30 \
         || error "another cs -commit-paths holds $lock; nothing committed, try again"
-    # From here every git call, and every hook it starts (fsmonitor on a
-    # status or a diff, the commit's hooks, reference-transaction), runs with
-    # the lock's descriptor 9 closed, so a child a hook leaves running never
-    # holds the lock past the call. The git function lives in this call's
-    # subshell only. It runs git by its path: bash 3.2 hands a command run
-    # through the command builtin a copy of a descriptor its redirection
-    # closes.
-    _commit_paths_git="${_CS_GIT:-}"
-    if [ -z "$_commit_paths_git" ]; then
-        _commit_paths_git=$(type -P git) && [ -n "$_commit_paths_git" ] || error "git is not on PATH"
-    fi
-    git() {
-        "$_commit_paths_git" "$@" 9>&-
-    }
     if [ -e "$index.lock" ] || [ -L "$index.lock" ]; then
         error "$index.lock exists: another git command holds the index, or one crashed; nothing committed"
     fi
@@ -459,10 +457,9 @@ _commit_paths_others() {  # status file, named file, scratch prefix
         printf 'w %s %s\t%s\0' "$h" "$xy" "$p"
     done < "$1"
     if [ -s "$pre.paths" ]; then
-        # xargs runs the git on PATH, not the helper's git function, so the
-        # lock's descriptor is closed here too.
-        # shellcheck disable=SC2033
-        xargs -0 git --literal-pathspecs ls-files -s -z -- < "$pre.paths" 9>&- || return 1
+        # xargs runs a program, not the git function: the same git, by its
+        # path, with the lock's descriptor closed here too.
+        xargs -0 "$_commit_paths_git" --literal-pathspecs ls-files -s -z -- < "$pre.paths" 9>&- || return 1
     fi
     [ -s "$pre.batch" ] || return 0
     git hash-object --no-filters --stdin-paths < "$pre.batch" > "$pre.hashes" || return 1

@@ -948,6 +948,24 @@ test_an_fsmonitor_hooks_background_child_does_not_hold_the_lock() {
     [ $((t1 - t0)) -lt 10 ] || { echo "  FAIL: the second call took $((t1 - t0)) s"; return 1; }
 }
 
+# The helper resolves git once, from PATH, and runs that git for every call:
+# a _CS_GIT handed down by the caller's environment is never run.
+test_runs_one_git_and_ignores_an_inherited_cs_git() {
+    _mk_repo
+    printf '#!/bin/sh\n: > %s\nexit 1\n' "'$TEST_TMPDIR/stray-git-ran'" > "$TEST_TMPDIR/stray-git"
+    chmod +x "$TEST_TMPDIR/stray-git"
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    RC=0
+    (cd "$REPO" && _CS_GIT="$TEST_TMPDIR/stray-git" "$CS_BIN" -commit-paths -m one --since "$(git rev-parse HEAD)" \
+        --within art/ --snapshot "$TEST_TMPDIR/snap") < "$TEST_TMPDIR/named" > "$TEST_TMPDIR/out" 2> "$TEST_TMPDIR/err" || RC=$?
+    ERR=$(cat "$TEST_TMPDIR/err")
+    assert_eq "0" "$RC" "the commit is made with PATH's git: $ERR" || return 1
+    assert_not_exists "$TEST_TMPDIR/stray-git-ran" "the inherited _CS_GIT never ran" || return 1
+    assert_eq "M	art/a.txt" "$(_head_changes)" "the commit holds the named path" || return 1
+}
+
 run_test test_commits_the_named_paths_and_nothing_else
 run_test test_runs_from_a_folder_below_the_toplevel
 run_test test_refuses_a_path_outside_the_write_set
@@ -996,5 +1014,7 @@ run_test test_a_named_path_the_commit_does_not_hold_is_named
 run_test test_a_branch_from_before_the_call_is_never_moved
 
 run_test test_an_fsmonitor_hooks_background_child_does_not_hold_the_lock
+
+run_test test_runs_one_git_and_ignores_an_inherited_cs_git
 
 report_results
