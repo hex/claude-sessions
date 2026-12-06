@@ -872,6 +872,27 @@ test_a_deleted_path_a_hook_writes_again_is_not_staged() {
     assert_eq "?? art/del.txt" "$(git -C "$REPO" status --porcelain=v1 -uall)" "the hook's file is not staged" || return 1
 }
 
+# A pre-commit hook puts a named file back as HEAD has it, so the commit does
+# not hold it and the edit to it is gone. The commit stands, and the helper
+# exits 4 naming the path.
+test_a_named_path_the_commit_does_not_hold_is_named() {
+    _mk_repo
+    echo b > "$REPO/art/b.txt"
+    git -C "$REPO" add art/b.txt
+    git -C "$REPO" commit -qm b
+    _hook pre-commit 'git checkout HEAD -- art/a.txt'
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    echo b2 > "$REPO/art/b.txt"
+    _name art/a.txt art/b.txt
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    assert_eq "4" "$RC" "the missing path is reported: $ERR" || return 1
+    assert_eq "$(git -C "$REPO" rev-parse HEAD)" "$OUT" "the sha on stdout" || return 1
+    assert_eq "committed $OUT, but it does not hold these named paths, so what they held was not committed:
+  art/a.txt" "$ERR" "the helper names the path" || return 1
+    assert_eq "M	art/b.txt" "$(_head_changes)" "the commit holds art/b.txt only" || return 1
+}
+
 run_test test_commits_the_named_paths_and_nothing_else
 run_test test_runs_from_a_folder_below_the_toplevel
 run_test test_refuses_a_path_outside_the_write_set
@@ -914,5 +935,7 @@ run_test test_two_thousand_unnamed_changed_files_take_under_fifteen_seconds
 run_test test_a_hook_that_restages_an_unnamed_path_leaves_the_commit_standing
 
 run_test test_a_deleted_path_a_hook_writes_again_is_not_staged
+
+run_test test_a_named_path_the_commit_does_not_hold_is_named
 
 report_results

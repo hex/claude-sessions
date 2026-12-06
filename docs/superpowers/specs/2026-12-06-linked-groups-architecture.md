@@ -263,7 +263,8 @@ exit 3  committed, then undone: a hook put unnamed paths in it, or a hook moved
         included). HEAD, its branch and the index are back; files a hook changed
         on disk are named and stay as it left them.
 exit 4  committed, and it stands (stdout: the sha): a hook changed an unnamed
-        path's index entry or file, or a named file now differs from the commit.
+        path's index entry or file, a named file now differs from the commit,
+        or the commit does not hold a named path.
 exit 5  committed with unnamed paths in it, or HEAD moved or its branch changed,
         and the undo failed; stderr names what is left.
 With --job, exits 4 and 5 write the paths to the claim's differs.

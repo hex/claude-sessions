@@ -15813,7 +15813,8 @@ cs_checkout_writer() {  # folder, [except session] -> rc 0 writer; 1 none; 3 non
 #      moved HEAD or switched its branch during the call, and HEAD, its
 #      branch and the index read as at the start again.
 #   4  committed, and it stands (stdout: the sha): a hook changed an unnamed
-#      path's index entry or file, or a named file now differs from the commit.
+#      path's index entry or file, a named file now differs from the commit,
+#      or the commit does not hold a named path.
 #   5  committed with unnamed paths in it, or HEAD moved or its branch
 #      changed, and the undo failed; stderr names what is left.
 # Runs in a subshell of its own, so its EXIT trap and its git variables stay
@@ -15971,6 +15972,14 @@ _commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, its bran
     _commit_paths_not_named "$tmp/in_commit" "$tmp/named" > "$tmp/extra"
     if [ -s "$tmp/extra" ]; then
         _commit_paths_undo "$tmp" "$prev" "$sha" "$index" "$copy"
+    fi
+    # Every named path is in the commit: one it does not hold was not
+    # committed, whatever the caller asked.
+    _commit_paths_not_named "$tmp/named" "$tmp/in_commit" > "$tmp/missing"
+    if [ -s "$tmp/missing" ]; then
+        printf '%s\n' "committed $sha, but it does not hold these named paths, so what they held was not committed:" >&2
+        _commit_paths_print "$tmp/missing"
+        rc=4
     fi
 
     # Proof 2: no path that was not named changed in the index or on disk.
