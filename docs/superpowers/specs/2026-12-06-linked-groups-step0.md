@@ -1,12 +1,12 @@
 # Linked groups, step 0: result (task #1307)
 
-Run 2026-12-06 with claude 2.1.337 (Claude Code), the script of architecture section 7.0 with the changes section 10's last paragraph accepted. No managed settings were present.
+Run 2026-12-06 with claude 2.1.337 (Claude Code). The script that ran is architecture section 7.0, which holds it as it ran, with the changes section 10's step 0 paragraph accepted. No managed settings were present.
 
 ## How it ran
 
 - The first attempt ran the script exactly as section 7.0 wrote it, with a scratch `HOME`. Its one sign-in probe printed `Not logged in · Please run /login` and exited 1 at 2026-12-06T11:55:07Z; nothing was retried.
 - The second run used the user's own `HOME`, already signed in, from a throwaway project folder made with `mktemp -d` in a scratch directory. Every canary, seed and `ok` file lay inside that folder. The rules under test came in through `--settings`, and the user's own settings and hooks loaded as well.
-- Changes to the section 7.0 script, and nothing more:
+- How the script in section 7.0 differs from the sketch first written there, and nothing more:
   1. No `HOME` override on the probe or the runs.
   2. The `--permission-mode` choices are read across every line of `--help` up to the closing parenthesis. 2.1.337 wraps them over three lines and lists `acceptEdits auto bypassPermissions manual dontAsk plan`. `manual` is the default mode, so the script ran it where the section 7.0 text says `default`.
   3. The script first unsets the cs session contract, cs's own `CS_*` variables, the memory and task-list overrides, `CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_PROJECT_DIR` and any `GIT_DIR`, `GIT_WORK_TREE` or `GIT_COMMON_DIR`. It was started from inside a cs session, and without this each run's claude would have joined that session: cs's hooks resolve the session from the environment first, and its memory and task list come from those variables.

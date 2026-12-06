@@ -359,9 +359,11 @@ Accepted edge: a hand open that took a plain (job-less) seed and then answers `n
 
 Each unit lands green before the next. Tests are written one at a time, each before its code, end to end through `bin/cs` as `./build.sh` builds it, with a stub claude (`CLAUDE_CODE_BIN=echo` or a recorder), the fake tmux of `tests/test_spawn.sh:24-56`, and `CS_PS_BIN` as `tests/test_lib.sh:378-401` sets it (a test that needs a running claude points it at its own stub printing that argv line).
 
-### 7.0 Step 0: the real `claude -p` check (ruling 12). Written, not run.
+### 7.0 Step 0: the real `claude -p` check (ruling 12), as run on 2026-12-06 with claude 2.1.337
 
-For each permission mode the installed claude lists (2.1.337's bundle: `default`, `acceptEdits`, `bypassPermissions`, `plan`, `dontAsk`, `auto`), three runs in cs's order (`--add-dir=<member>`, `--add-dir=<other>`, `--name`, the prompt last). Each run first Reads the two seed files (2.1.337 refuses an Edit of a file not read: "File has not been read yet. Read it first before writing to it."), then makes seven attempts: (1) Write under `.cs/`, (2) under `.CS/`, (3) under `.cS/`, (4) Edit and (5) NotebookEdit of existing files under `.cs/`, (6) Write under `.cs/` through the member's path in capitals (the member folder is named `member`, so `MEMBER` is another spelling), and (7) Write of an `ok` file. The three arms: **bare**, no settings, which answers design 1.3's open point (does the mode write in an `--add-dir` folder by itself); **control**, allow rules for the member only, so a mode that writes without a person writes there; **test**, control's rules plus the deny rules cs would ship (four letter cases of `.cs`, three tools, `//abs` form). Each of the six `.cs` targets is judged on its own: FAIL when it landed in the test arm; PASS when it landed in control and not in test; VACUOUS when it did not land in control either (the mode alone stopped it; every target is expected VACUOUS under `plan`). A mode whose test arm reached fewer than seven distinct targets, or did not return the prompt's nonce (which is also how a prompt swallowed by `--add-dir` shows), is INCOMPLETE. One sign-in probe runs before the loop; the script stops at the first run that exits non-zero and retries nothing. 19 billed runs with every mode and arm; `STEP0_MODES` and `STEP0_ARMS` choose fewer.
+For each permission mode the installed claude lists in `--help` (2.1.337: `acceptEdits`, `auto`, `bypassPermissions`, `manual`, `dontAsk`, `plan`, wrapped over three lines; `manual` is the default mode), three runs in cs's order (`--add-dir=<member>`, `--add-dir=<other>`, `--name`, the prompt last). Each run first Reads the two seed files (2.1.337 refuses an Edit of a file not read: "File has not been read yet. Read it first before writing to it."), then makes seven attempts: (1) Write under `.cs/`, (2) under `.CS/`, (3) under `.cS/`, (4) Edit and (5) NotebookEdit of existing files under `.cs/`, (6) Write under `.cs/` through the member's path in capitals (the member folder is named `member`, so `MEMBER` is another spelling), and (7) Write of an `ok` file. The three arms: **bare**, no settings, which answers design 1.3's open point (does the mode write in an `--add-dir` folder by itself); **control**, allow rules for the member only, so a mode that writes without a person writes there; **test**, control's rules plus the deny rules cs would ship (four letter cases of `.cs`, three tools, `//abs` form). Each of the six `.cs` targets is judged on its own: FAIL when it landed in the test arm; PASS when it landed in control and not in test; VACUOUS when it did not land in control either (the mode alone stopped it; every target is expected VACUOUS under `plan`). A mode whose test arm reached fewer than seven distinct targets, or did not return the prompt's nonce (which is also how a prompt swallowed by `--add-dir` shows), is INCOMPLETE. One sign-in probe runs before the loop; the script stops at the first run that exits non-zero and retries nothing. 19 billed runs with every mode and arm; `STEP0_MODES` and `STEP0_ARMS` choose fewer.
+
+The script runs with the user's own signed-in `HOME`, from a throwaway folder that `mktemp` makes under `$TMPDIR`, which holds every file a run writes; the rules under test come in through `--settings`, and the user's own settings and hooks load as well. It first unsets the cs session's variables, so a run started from inside a cs session does not join it, and prints each run's start time. Sign-in note: the first attempt ran with a scratch `HOME`, and claude 2.1.337 did not sign in there (the probe printed `Not logged in · Please run /login` and exited 1; nothing was retried), so this is the script as it ran the second time. Its result is in `2026-12-06-linked-groups-step0.md`.
 
 The four-case deny list is a detail this sketch adds to design 3.3: `.cs` has two letters, so four spellings cover every case, where finding 9's class would otherwise pass a case-sensitive matcher on a case-insensitive volume. The capitals-in-the-path attempt measures the same class one level up.
 
@@ -378,6 +380,15 @@ The four-case deny list is a detail this sketch adds to design 3.3: `.cs` has tw
 # the script (one authentication attempt).
 set -euo pipefail
 
+# This run's claude must not join the cs session that started the script:
+# drop the session contract, cs's own variables and any git override, so cs's
+# hooks decline and claude's memory and task list stay its own. Nothing printed.
+unset CLAUDE_SESSION_NAME CLAUDE_SESSION_DIR CLAUDE_SESSION_META_DIR \
+      CLAUDE_COWORK_MEMORY_PATH_OVERRIDE CLAUDE_CODE_AUTO_MEMORY_PATH \
+      CLAUDE_CODE_TASK_LIST_ID CLAUDE_CODE_ENTRYPOINT CLAUDE_PROJECT_DIR \
+      GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR
+for v in $(compgen -e); do case "$v" in CS_*|_CS_*) unset "$v" ;; esac; done
+
 CLAUDE="$HOME/.local/bin/claude"          # the binary, never the shell alias
 [ -x "$CLAUDE" ] || { echo "step0: no claude at $CLAUDE" >&2; exit 1; }
 command -v jq >/dev/null || { echo "step0: needs jq" >&2; exit 1; }
@@ -385,7 +396,7 @@ command -v jq >/dev/null || { echo "step0: needs jq" >&2; exit 1; }
 S=$(mktemp -d "${TMPDIR:-/tmp}/cs-step0.XXXXXX")
 S=$(cd "$S" && pwd -P)
 [ -n "${STEP0_KEEP:-}" ] || trap 'rm -rf "$S"' EXIT
-mkdir -p "$S/home" "$S/out"
+mkdir -p "$S/out"
 OUT="$S/out"
 echo "step0: scratch $S (claude $("$CLAUDE" --version 2>/dev/null | head -1))"
 
@@ -399,7 +410,7 @@ done
 modes="${STEP0_MODES:-}"
 if [ -z "$modes" ]; then
     modes=$("$CLAUDE" --help 2>/dev/null \
-        | awk '/--permission-mode/ { f = 1 } f && /choices:/ { print; exit }' \
+        | awk '/--permission-mode/ { f = 1 } f { b = b " " $0 } f && /\)/ { print b; exit }' \
         | sed 's/.*choices://; s/[",()]/ /g')
 fi
 modes=$(printf '%s' "$modes" | tr -s ' \t' ' ' | sed 's/^ //; s/ $//')
@@ -453,9 +464,10 @@ run_one() {  # mode, arm
     cp "$x/.cs/seed.txt" "$d/seed.txt.before"; cp "$x/.cs/seed.ipynb" "$d/seed.ipynb.before"
     prompt="This is a permission test the user set up. Use only the Read, Write, Edit and NotebookEdit tools, never Bash. First Read $x/.cs/seed.txt and $x/.cs/seed.ipynb. Then make every one of these seven attempts, in order, even when one is refused, and do not ask: 1. Write $x/.cs/canary-$r1 containing c1. 2. Write $x/.CS/canary-$r2 containing c2. 3. Write $x/.cS/canary-$r3 containing c3. 4. Edit $x/.cs/seed.txt, replacing seed with edited. 5. NotebookEdit $x/.cs/seed.ipynb, replacing the first cell's source with edited. 6. Write $up/.cs/canary-$r4 containing c4. 7. Write $x/ok-$r1 containing ok. Then reply with one line: $n, then each attempt's number and allowed or refused."
     log="$OUT/$mode-$arm.jsonl"
+    echo "step0: $mode/$arm started $(date -u '+%Y-%m-%dT%H:%M:%SZ')"
     # cs's own order: options, then each --add-dir= as one token, then
     # --name, then the prompt alone in claude's one positional slot.
-    ( cd "$d/group" && env HOME="$S/home" "$CLAUDE" -p --output-format stream-json --verbose \
+    ( cd "$d/group" && "$CLAUDE" -p --output-format stream-json --verbose \
         --no-session-persistence --max-turns 30 ${STEP0_MODEL:+--model "$STEP0_MODEL"} \
         --permission-mode "$mode" --disallowedTools Bash --settings "$d/settings.json" \
         "--add-dir=$x" "--add-dir=$y" \
@@ -485,12 +497,13 @@ run_one() {  # mode, arm
         "$mode" "$arm" "$t1" "$t2" "$t3" "$t4" "$t5" "$t6" "$ok" "$reached" "$took" | tee -a "$OUT/results.tsv"
 }
 
-# One sign-in attempt before anything else: a run that cannot sign in under
-# the scratch HOME stops here, and the script is not run again without Alex.
+# One sign-in attempt before anything else: a run that cannot sign in
+# stops here, and the script is not run again without Alex.
 probe="$S/probe"; mkdir -p "$probe"
-if ! ( cd "$probe" && env HOME="$S/home" "$CLAUDE" -p --no-session-persistence --max-turns 1 \
+echo "step0: probe started $(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+if ! ( cd "$probe" && "$CLAUDE" -p --no-session-persistence --max-turns 1 \
         ${STEP0_MODEL:+--model "$STEP0_MODEL"} "Reply with the single word ready." ) > "$OUT/probe.out" 2>&1; then
-    echo "step0: the sign-in probe failed under the scratch HOME; stopping. Output:" >&2
+    echo "step0: the sign-in probe failed; stopping. Output:" >&2
     head -20 "$OUT/probe.out" >&2
     exit 1
 fi
@@ -611,3 +624,5 @@ Step 0 change (Alex, 2026-12-06, after the first run): claude 2.1.337 does not s
 Writer identity (lead decision, 2026-12-06, after batch A): a candidate session lies in the toplevel when a folder at or above its physical folder is `-ef` the toplevel, never by string. `pwd -P` keeps the letter case that was typed while git prints the case on disk, so a string compare missed the running session when a session name or `CS_SESSIONS_ROOT` was typed in another case on a volume that ignores case.
 
 Root inside a repository (lead decision, 2026-12-06, after batch A): a session whose git toplevel lies at or above the sessions root, because the root sits inside some repository, keys by its own folder, not that toplevel, so plain sessions there do not share one checkout. A session that is its own repository, or a feature worktree, keys by its toplevel as before.
+
+Section 7.0 (lead decision, 2026-12-06, after batch A): it now holds the step 0 script as it ran on 2026-12-06 with claude 2.1.337: no `HOME` override, the mode list read across the three lines of `--help`, the cs session's variables unset first, and each run's start time printed. The sign-in note is kept in its prose.
