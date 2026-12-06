@@ -90,13 +90,15 @@ _commit_paths_main() {
     # status or a diff, the commit's hooks, reference-transaction), runs with
     # the lock's descriptor 9 closed, so a child a hook leaves running never
     # holds the lock past the call. The git function lives in this call's
-    # subshell only.
+    # subshell only. It runs git by its path: bash 3.2 hands a command run
+    # through the command builtin a copy of a descriptor its redirection
+    # closes.
+    _commit_paths_git="${_CS_GIT:-}"
+    if [ -z "$_commit_paths_git" ]; then
+        _commit_paths_git=$(type -P git) && [ -n "$_commit_paths_git" ] || error "git is not on PATH"
+    fi
     git() {
-        if [ -n "${_CS_GIT:-}" ]; then
-            "$_CS_GIT" "$@" 9>&-
-        else
-            command git "$@" 9>&-
-        fi
+        "$_commit_paths_git" "$@" 9>&-
     }
     if [ -e "$index.lock" ] || [ -L "$index.lock" ]; then
         error "$index.lock exists: another git command holds the index, or one crashed; nothing committed"
