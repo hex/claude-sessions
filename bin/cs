@@ -15854,6 +15854,8 @@ _commit_paths_main() {
     trap _commit_paths_cleanup EXIT
     # Read where the caller named them, before the move to the toplevel.
     { [ -f "$snap" ] && cp -- "$snap" "$tmp/snapshot"; } || error "cannot read the snapshot $snap"
+    _commit_paths_status_records < "$tmp/snapshot" \
+        || error "the snapshot $snap is not NUL-ended git status --porcelain=v1 records; nothing committed"
     if [ -n "$leave" ]; then
         { [ -f "$leave" ] && cp -- "$leave" "$tmp/left"; } || error "cannot read the leave file $leave"
     else
@@ -16145,6 +16147,19 @@ _commit_paths_in_set() {  # path, write-set entry...
         esac
     done
     return 1
+}
+
+# True when stdin is empty or NUL-ended git status --porcelain=v1 records,
+# each "XY path": two status letters, a space and a path.
+_commit_paths_status_records() {
+    local rec=""
+    while IFS= read -r -d '' rec; do
+        case "$rec" in
+            [\ MADRCUT?!][\ MADRCUT?!]\ ?*) ;;
+            *) return 1 ;;
+        esac
+    done
+    [ -z "$rec" ]
 }
 
 # The paths of the NUL-ended "XY path" status records on stdin, NUL-ended.

@@ -706,6 +706,28 @@ test_a_hooks_background_child_does_not_hold_the_lock() {
     [ $((t1 - t0)) -lt 10 ] || { echo "  FAIL: the second call took $((t1 - t0)) s"; return 1; }
 }
 
+# The snapshot is git status --porcelain=v1 -z output: a file in another
+# shape (newline-ended, or records that are not "XY path") is refused with
+# its name, before anything is read from it.
+test_refuses_a_snapshot_that_is_not_nul_ended_status_records() {
+    _mk_repo
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    printf ' M art/a.txt\n' > "$TEST_TMPDIR/snap"
+    _before
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    _assert_refused "Error: the snapshot $TEST_TMPDIR/snap is not NUL-ended git status --porcelain=v1 records; nothing committed" || return 1
+    printf 'art/a.txt\0' > "$TEST_TMPDIR/snap"
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    _assert_refused "Error: the snapshot $TEST_TMPDIR/snap is not NUL-ended git status --porcelain=v1 records; nothing committed" || return 1
+    printf ' M code/c.txt\0?? art/new.txt' > "$TEST_TMPDIR/snap"
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    _assert_refused "Error: the snapshot $TEST_TMPDIR/snap is not NUL-ended git status --porcelain=v1 records; nothing committed" || return 1
+    printf ' M code/c.txt\0?? art/new.txt\0' > "$TEST_TMPDIR/snap"
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    assert_eq "0" "$RC" "well-formed records pass: $ERR" || return 1
+}
+
 run_test test_commits_the_named_paths_and_nothing_else
 run_test test_runs_from_a_folder_below_the_toplevel
 run_test test_refuses_a_path_outside_the_write_set
@@ -736,5 +758,7 @@ run_test test_a_cs_folder_at_any_depth_is_never_seen
 run_test test_its_own_files_never_show_in_the_checkout
 
 run_test test_a_hooks_background_child_does_not_hold_the_lock
+
+run_test test_refuses_a_snapshot_that_is_not_nul_ended_status_records
 
 report_results
