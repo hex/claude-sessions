@@ -1125,7 +1125,7 @@ _offer_some_base() {  # name not-offered|declined
 # So does a no over a .cs/local that holds a file git tracks, which would
 # carry the record to every other clone, naming that file.
 test_import_offer_writes_through_no_link() {
-    local name bin output status base_dir answer file
+    local name bin copybin output status base_dir answer file
     bin=$(_offer_du_bin) || { echo "  FAIL: could not stage du"; return 1; }
     # A base that tracks a file in .cs/local is refused before cs measures,
     # asks or writes anything, whatever the answer and with or without a
@@ -1202,10 +1202,14 @@ test_import_offer_writes_through_no_link() {
     printf '/small/\ncache/f.bin\n' > "$TEST_TMPDIR/shared-list" && ln -s "$TEST_TMPDIR/shared-list" "$base_dir/.worktreeinclude" || return 1
     : > "$TEST_TMPDIR/du.log"
     status=0
-    output=$(printf 'y\n' | PATH="$bin:$PATH" CS_ASSUME_TTY=1 "$CS_BIN" "$name@task1" 2>&1) || status=$?
+    # On a volume that copies, staged here so the answer is one on every
+    # machine, the create measures the root the list names for its room
+    # check, with du -skl: that one call is all du is asked.
+    copybin=$(_copy_volume_bin 900000) || { echo "  FAIL: could not stage the copy volume"; return 1; }
+    output=$(printf 'y\n' | PATH="$bin:$copybin:$PATH" CS_ASSUME_TTY=1 "$CS_BIN" "$name@task1" 2>&1) || status=$?
     assert_eq "0" "$status" "file: the feature is created: $output" || return 1
     assert_eq "0" "$(grep -cF 'git ignores it' <<< "$output")" "file: nothing is offered: $output" || return 1
-    assert_eq "" "$(grep -F -- '-sk' "$TEST_TMPDIR/du.log")" "file: or measured for the offer" || return 1
+    assert_eq "-skl $base_dir/small" "$(cat "$TEST_TMPDIR/du.log")" "file: or measured for the offer, the room check's call being the only one" || return 1
     assert_eq "/small/
 cache/f.bin" "$(cat "$TEST_TMPDIR/shared-list")" "file: the list is left as it was" || return 1
     assert_eq "small|cache" "$(cat "$CS_SESSIONS_ROOT/$name@task1/small/f.bin" "$CS_SESSIONS_ROOT/$name@task1/cache/f.bin" 2>/dev/null | paste -sd '|' -)" "file: and the directory and the file it names arrive" || return 1
