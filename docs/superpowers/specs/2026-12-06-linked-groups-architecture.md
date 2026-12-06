@@ -178,7 +178,6 @@ at: 1765000200
 - `left`: paths the helper's `--leave-file` declared, NUL-ended, appended.
 - `differs`: paths a hook left differing from their commit (helper exit 4 or 5), NUL-ended; rewritten whole by the next helper call that ends 0.
 - `shared`: appended by the launch gate on a yes, `<session> <epoch>` per line.
-- `commit.lock`: the helper's `_cs_lock` file.
 
 The folder outlives no job: `_claim_release` removes each fact file by name, then `claim`, then the folder with `rmdir`. A folder without `claim` holds no claim; `_claim_publish` removes leftover fact files by name, under the mutex, before it publishes.
 
@@ -239,12 +238,12 @@ _claim_publish()        # key, toplevel, group, job, member: takes .checkouts/.m
 _claim_take()           # key, group, job, route, session: set -C on taken; refuses naming the take there
 _claim_snapshot()       # key, toplevel: nothing when snapshot exists
 _claim_mark_shared()    # key, session
-_claim_add_commit()     # key, sha: the caller holds commit.lock
+_claim_add_commit()     # key, sha: the caller holds the helper's lock
 _claim_release()        # key, group, job: refuses a claim naming another job; takes the mutex
 _claims_naming_member() # member -> prints "<group>/<job>" per live claim; rc 0 (captured)
 ```
 
-Lock order: `.checkouts/.mutex.lock` is taken only inside `_claim_publish` and `_claim_release`, never while another `_cs_lock` is held. So `_queue_accept` publishes and takes **before** it takes `queue.accept.mutex.lock`. The helper holds only `<key>/commit.lock`. The launch gate takes none: `_claim_mark_shared` appends with `cs_append_inside`, and one launch of a session runs at a time under its session lock.
+Lock order: `.checkouts/.mutex.lock` is taken only inside `_claim_publish` and `_claim_release`, never while another `_cs_lock` is held. So `_queue_accept` publishes and takes **before** it takes `queue.accept.mutex.lock`. The helper holds only its own lock, `cs-commit-paths.lock` in the checkout's git folder. The launch gate takes none: `_claim_mark_shared` appends with `cs_append_inside`, and one launch of a session runs at a time under its session lock.
 
 ### 4.5 `lib/54-commit-paths.sh`
 
@@ -629,5 +628,7 @@ Root inside a repository (lead decision, 2026-12-06, after batch A): a session w
 Root inside a repository, corrected (lead correction of ruling D, 2026-12-06, after the re-review of batch A): a session keys by its own folder only when its physical folder (`cd -P`) lies inside the sessions root and its git toplevel lies at or above the root. A session that is a link to a folder outside the root keys by its toplevel as before, so two sessions linked to folders of the repository that holds the root, or of one beside it, still share one checkout.
 
 Any .cs component (lead ruling, 2026-12-06, after the review of batch B): `cs_checkout_status` drops every record with any path component that is `.cs` in any letter case, not only the first, as design section 6 says the helper never judges a path under `.cs/` as drift and never commits one. A session folder inside the repository (a sessions root inside it, ruling D) keeps its `.cs/` below the toplevel, where a first-component test did not see it.
+
+The helper's own files (lead ruling, 2026-12-06, after the review of batch B): `cs -commit-paths` keeps its lock (`cs-commit-paths.lock`) and its copy of the index (`cs-commit-paths-index.XXXXXX`) in the checkout's git folder, named by `git rev-parse --git-path`, never in the working tree, so they never show in the status it reads; with a sessions root inside the repository, a lock in `.checkouts/<key>/` was itself drift. The claim and its facts stay in `.checkouts/<key>/` as section 4.3 says.
 
 Section 7.0 (lead decision, 2026-12-06, after batch A): it now holds the step 0 script as it ran on 2026-12-06 with claude 2.1.337: no `HOME` override, the mode list read across the three lines of `--help`, the cs session's variables unset first, and each run's start time printed. The sign-in note is kept in its prose.

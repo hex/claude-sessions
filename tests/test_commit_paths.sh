@@ -120,10 +120,11 @@ _assert_refused_state() {
         || { echo "  FAIL: the index file changed"; return 1; }
 }
 
-# The claim folder holds the helper's lock and nothing else once it ends:
-# the copy of the index is gone.
+# The helper's lock and its copy of the index live in the checkout's git
+# folder: nothing is made at the sessions root, and the copy is gone.
 _assert_no_copy_left() {
-    assert_eq "commit.lock" "$(ls -A "$CS_SESSIONS_ROOT/.checkouts"/*/)" "only the lock is left in the checkout's folder" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/.checkouts" "nothing is made at the sessions root" || return 1
+    assert_eq "" "$(cd "$REPO/.git" && ls -d cs-commit-paths-index.* 2>/dev/null)" "the copy of the index is gone" || return 1
 }
 
 # A modified, a new and a deleted path in the write set are committed, and
@@ -660,6 +661,29 @@ test_a_cs_folder_at_any_depth_is_never_seen() {
     _assert_refused "Error: git does not list art/.cs/README.md as changed under that exact name, and lists nothing under .cs/; nothing committed" || return 1
 }
 
+# The sessions root lies inside the repository: the helper's lock and its copy
+# of the index are made in the git folder, so they never show in the status
+# it reads, and a whole-checkout write set commits the named path.
+test_its_own_files_never_show_in_the_checkout() {
+    _mk_repo
+    export CS_SESSIONS_ROOT="$REPO/sessions"
+    mkdir -p "$CS_SESSIONS_ROOT"
+    echo "sessions/" >> "$REPO/.git/info/exclude"
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within . --snapshot "$TEST_TMPDIR/snap"
+    assert_eq "0" "$RC" "the commit is made: $ERR" || return 1
+    assert_eq "M	art/a.txt" "$(_head_changes)" "the commit holds the named path only" || return 1
+    _assert_no_copy_left || return 1
+    : > "$REPO/.git/info/exclude"
+    _snap
+    echo a3 > "$REPO/art/a.txt"
+    _commit_paths -m two --since "$(git -C "$REPO" rev-parse HEAD)" --within . --snapshot "$TEST_TMPDIR/snap"
+    assert_eq "0" "$RC" "a sessions root git lists is not drift either: $ERR" || return 1
+    assert_eq "M	art/a.txt" "$(_head_changes)" "the second commit holds the named path only" || return 1
+}
+
 run_test test_commits_the_named_paths_and_nothing_else
 run_test test_runs_from_a_folder_below_the_toplevel
 run_test test_refuses_a_path_outside_the_write_set
@@ -686,5 +710,7 @@ run_test test_takes_a_name_that_is_a_glob_literally
 run_test test_a_whole_checkout_write_set_never_sees_cs
 
 run_test test_a_cs_folder_at_any_depth_is_never_seen
+
+run_test test_its_own_files_never_show_in_the_checkout
 
 report_results
