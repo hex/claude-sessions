@@ -245,6 +245,11 @@ main() {
             run_spawn "$@"
             return 0
             ;;
+        -commit-paths) # hidden: run by a job's worker as its brief says, not typed by a user
+            shift
+            run_commit_paths "$@"
+            return 0
+            ;;
         -conversations)
             shift
             run_conversations "$@"

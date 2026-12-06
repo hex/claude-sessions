@@ -41,6 +41,35 @@ _cs_checkout_key_ok() {  # key
     return 1
 }
 
+# git status of <toplevel> into <file>: --porcelain=v1 -z -uall --no-renames,
+# NUL-ended "XY path" records, every record whose path's first component is
+# .cs in any letter case dropped. Written by redirection, never held in a
+# variable, so a NUL or a newline in a name survives. THE place .cs/ leaves
+# the job machinery. git reads the toplevel alone (no GIT_DIR, GIT_WORK_TREE,
+# GIT_COMMON_DIR or GIT_INDEX_FILE) and takes no optional lock, so a status
+# never rewrites the index.
+cs_checkout_status() {  # toplevel, out file -> rc 0 written; 1 git failed (file removed)
+    if ! (unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
+          cd -- "$1" && git --no-optional-locks status --porcelain=v1 -z -uall --no-renames) \
+        | _cs_status_drop_cs > "$2"; then
+        rm -f -- "$2"
+        return 1
+    fi
+}
+
+# The NUL-ended status records of stdin, but those under .cs/ in any letter case.
+_cs_status_drop_cs() {
+    local rec first
+    while IFS= read -r -d '' rec; do
+        first="${rec:3}"
+        first="${first%%/*}"
+        case "$first" in
+            .[cC][sS]) continue ;;
+        esac
+        printf '%s\0' "$rec"
+    done
+}
+
 # The claim on <folder>'s checkout, read from
 # $SESSIONS_ROOT/.checkouts/<key>/claim. Prints one record:
 #   claim \037 <group> \037 <job> \037 <member> \037 <taker session or -> \037 <claim dir>
