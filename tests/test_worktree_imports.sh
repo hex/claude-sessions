@@ -313,6 +313,44 @@ mktemp: stub refused ${TMPDIR:-/tmp}/cs-stderr.XXXXXX" "$output" "the refusal sa
     assert_not_exists "$wt" "no worktree is made" || return 1
 }
 
+# A perl that fails where cs lists the files .worktreeinclude names, before
+# git reads the names or after, refuses the feature in perl's words and with
+# its status, whatever that status is: no feature is created with the list
+# uncopied.
+test_worktreeinclude_list_refuses_when_perl_fails() {
+    local bin="$TEST_TMPDIR/perl-bin" real row first second name base_dir output status expected n=0
+    real=$(command -v perl) || { echo "  FAIL: no perl on PATH"; return 1; }
+    mkdir -p "$bin"
+    cat > "$bin/perl" << STUB
+#!/bin/sh
+case "\$*" in
+    *'s|^|./|'*) [ "\$STUB_PERL_FIRST" = real ] || { echo "stub perl: the first one failed" >&2; exit "\$STUB_PERL_FIRST"; } ;;
+    *'s|^\\./||'*) [ "\$STUB_PERL_SECOND" = real ] || { echo "stub perl: the second one failed" >&2; exit "\$STUB_PERL_SECOND"; } ;;
+esac
+exec "$real" "\$@"
+STUB
+    chmod +x "$bin/perl"
+    for row in 2:real 1:real real:1 1:1 real:2 2:2; do
+        first=${row%:*} second=${row#*:} n=$((n + 1))
+        name="perl-$n" base_dir="$CS_SESSIONS_ROOT/perl-$n"
+        _import_base "$name" ".env"
+        expected="Error: Could not list the files that $base_dir/.worktreeinclude names, so no feature was created:"
+        [ "$first" = real ] || expected="$expected
+perl exited with status $first before git read the names"
+        [ "$second" = real ] || expected="$expected
+perl exited with status $second after git read the names"
+        [ "$first" = real ] || expected="$expected
+stub perl: the first one failed"
+        [ "$second" = real ] || expected="$expected
+stub perl: the second one failed"
+        status=0
+        output=$(PATH="$bin:$PATH" STUB_PERL_FIRST="$first" STUB_PERL_SECOND="$second" "$CS_BIN" "$name@task1" < /dev/null 2>&1) || status=$?
+        assert_eq "1" "$status" "$row: the feature is refused: $output" || return 1
+        assert_eq "$expected" "$(sed -n '/^Error: /,$p' <<< "$output")" "$row: in perl's words, with its status" || return 1
+        assert_not_exists "$CS_SESSIONS_ROOT/$name@task1" "$row: no feature is made" || return 1
+    done
+}
+
 # A locale cs cannot set makes perl warn on stderr (PERL_BADLANG, unset
 # here, would silence it), which is no file git
 # tracks or link: the root is still one, and arrives whole, and a link that
@@ -1504,6 +1542,7 @@ run_test test_import_root_link_into_the_repository_is_copied
 run_test test_import_root_lines_that_do_not_qualify_keep_the_file_by_file_copy
 run_test test_import_root_line_with_trailing_spaces_is_read_as_git_reads_it
 run_test test_import_root_needs_a_file_for_what_its_tools_say
+run_test test_worktreeinclude_list_refuses_when_perl_fails
 run_test test_import_root_survives_a_locale_perl_warns_about
 run_test test_import_root_copy_checks_the_room_it_leaves
 run_test test_import_root_holding_another_volume_is_copied_after_the_room_check
