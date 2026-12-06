@@ -1504,6 +1504,46 @@ test_import_offer_yes_is_taken_back_when_the_create_fails() {
     done
 }
 
+# An interrupt during the create that follows a yes takes the file back as a
+# failed create does, and cs ends with the signal's status: a post-checkout
+# hook holds the create open while the interrupt reaches cs and all it runs,
+# as Ctrl-C does.
+test_import_offer_yes_is_taken_back_when_the_create_is_interrupted() {
+    local name=back-signal bin output status base_dir ready block
+    base_dir="$CS_SESSIONS_ROOT/$name" ready="$TEST_TMPDIR/hook-ready" block="$TEST_TMPDIR/hook-block"
+    bin=$(_offer_du_bin) || { echo "  FAIL: could not stage du"; return 1; }
+    _offer_plain_base "$name" Big/ || return 1
+    mkdir -p "$base_dir/Big" && printf 'f\n' > "$base_dir/Big/f" && mkfifo "$ready" "$block" || return 1
+    printf '300000\t/%s/Big\n' "$name" >> "$TEST_TMPDIR/du.sizes"
+    printf '#!/bin/sh\necho reached > "%s"\nexec cat "%s"\n' "$ready" "$block" > "$base_dir/.git/hooks/post-checkout" \
+        && chmod +x "$base_dir/.git/hooks/post-checkout" && printf 'y\n' > "$TEST_TMPDIR/answers" || return 1
+    # Job control gives cs a process group of its own to interrupt, and an
+    # INT it does not start out ignoring. The hook's word is read through a
+    # descriptor open both ways, so neither end waits on the other, for a
+    # minute at most.
+    status=$(
+        set -m
+        exec 9<> "$ready"
+        PATH="$bin:$PATH" CS_ASSUME_TTY=1 "$CS_BIN" "$name@task1" < "$TEST_TMPDIR/answers" > "$TEST_TMPDIR/signal.out" 2>&1 &
+        if ! IFS= read -r -t 60 -u 9 output; then
+            kill -TERM -- "-$!" 2> /dev/null
+            wait "$!" 2> /dev/null
+            echo "hook not reached"
+            exit 0
+        fi
+        kill -INT -- "-$!"
+        wait "$!" 2> /dev/null
+        echo "$?"
+    )
+    output=$(cat "$TEST_TMPDIR/signal.out")
+    assert_eq "130" "$status" "cs ends with the interrupt's status: $output" || return 1
+    assert_eq "1" "$(grep -cF "Add this line to $base_dir/.worktreeinclude?" <<< "$output")" "having asked: $output" || return 1
+    assert_eq "cs removed $base_dir/.worktreeinclude, which it wrote at your yes, as no feature was created. cs asks again at the next new feature." \
+        "$(grep -o 'cs removed .*' <<< "$output")" "cs says the file is gone again: $output" || return 1
+    [ ! -e "$base_dir/.worktreeinclude" ] && [ ! -L "$base_dir/.worktreeinclude" ] \
+        || { echo "  FAIL: .worktreeinclude is still there after the interrupt"; return 1; }
+}
+
 # A directory cs measures and cannot offer is recorded in the base's
 # .cs/local with what keeps it from the offer, and is not measured again
 # while that holds: a nested repository's .git, a link that leads out of the
@@ -1587,6 +1627,7 @@ run_test test_import_offer_without_a_person_names_each_directory_once
 run_test test_import_offer_writes_through_no_link
 run_test test_import_offer_asks_nothing_of_a_base_cs_refuses
 run_test test_import_offer_yes_is_taken_back_when_the_create_fails
+run_test test_import_offer_yes_is_taken_back_when_the_create_is_interrupted
 run_test test_import_offer_leaves_out_what_the_feature_would_not_ignore
 run_test test_import_offer_measures_once_what_it_cannot_offer
 

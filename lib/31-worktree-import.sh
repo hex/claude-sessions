@@ -977,6 +977,9 @@ $said"
 # What a yes to the offer wrote to the base's .worktreeinclude in this run,
 # less its last newline; empty when no yes wrote the file.
 _CS_IMPORT_OFFER_WROTE=""
+# The exit status of the signal that reached cs during the create after such
+# a yes (130 for INT, 143 for TERM, 129 for HUP); empty when none did.
+_CS_IMPORT_OFFER_SIGNAL=""
 
 # Leaves the base as it was before a yes to the offer, for a create that
 # failed after it: removes the .worktreeinclude the yes wrote, which was not
