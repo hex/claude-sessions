@@ -6212,7 +6212,12 @@ _require_worktree_base() {  # base_dir base_name
     # file git tracks there, which the create refuses once the worktree
     # exists (cs_assert_local_untracked), and cs writes its own records
     # there before that.
-    ! recorded=$(cs_tracked_files_notice "$base_dir/.cs/local" "$base_dir") || error "$recorded"
+    # A .cs or .cs/local that is a link is asked nothing here: what git
+    # tracks behind it is not the base's .cs/local, and the create refuses
+    # the link by name.
+    if [ ! -L "$base_dir/.cs" ] && [ ! -L "$base_dir/.cs/local" ]; then
+        ! recorded=$(cs_tracked_files_notice "$base_dir/.cs/local" "$base_dir") || error "$recorded"
+    fi
     if [ -n "$(git -C "$base_dir" ls-files -- .cs 2>/dev/null)" ]; then
         _CS_WORKTREE_BASE_MODE="tracked"
     else
