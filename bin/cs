@@ -15884,6 +15884,18 @@ _commit_paths_main() {
     lock=$(_commit_paths_git_path "$top" cs-commit-paths.lock) || error "git cannot name a lock in $top"
     _cs_lock "$lock" 30 \
         || error "another cs -commit-paths holds $lock; nothing committed, try again"
+    # From here every git call, and every hook it starts (fsmonitor on a
+    # status or a diff, the commit's hooks, reference-transaction), runs with
+    # the lock's descriptor 9 closed, so a child a hook leaves running never
+    # holds the lock past the call. The git function lives in this call's
+    # subshell only.
+    git() {
+        if [ -n "${_CS_GIT:-}" ]; then
+            "$_CS_GIT" "$@" 9>&-
+        else
+            command git "$@" 9>&-
+        fi
+    }
     if [ -e "$index.lock" ] || [ -L "$index.lock" ]; then
         error "$index.lock exists: another git command holds the index, or one crashed; nothing committed"
     fi
@@ -15944,10 +15956,10 @@ _commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, its bran
     _commit_paths_others "$tmp/before" "$tmp/named" "$tmp/o.before" > "$tmp/others.before" \
         || error "cannot read the files git lists as changed; nothing committed"
     if [ -s "$tmp/untracked" ] \
-        && ! _commit_paths_git_hooks --literal-pathspecs add -N --pathspec-from-file="$tmp/untracked" --pathspec-file-nul >&2; then
+        && ! git --literal-pathspecs add -N --pathspec-from-file="$tmp/untracked" --pathspec-file-nul >&2; then
         _commit_paths_fail "$index" "$copy" "git add -N failed"
     fi
-    if ! _commit_paths_git_hooks --literal-pathspecs commit -q --only -m "$msg" \
+    if ! git --literal-pathspecs commit -q --only -m "$msg" \
         --pathspec-from-file="$tmp/named" --pathspec-file-nul >&2; then
         if _commit_paths_head_is "$prev" "$startref"; then
             _commit_paths_fail "$index" "$copy" "git commit failed"
@@ -16009,7 +16021,7 @@ _commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, its bran
             continue
         fi
         if git --no-optional-locks --literal-pathspecs diff --quiet "$sha" -- "${rec:3}" \
-            && _commit_paths_git_hooks --literal-pathspecs add -- "${rec:3}" >&2; then
+            && git --literal-pathspecs add -- "${rec:3}" >&2; then
             continue
         fi
         printf '%s\0' "${rec:3}" >> "$tmp/stale"
@@ -16034,7 +16046,7 @@ _commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, its bran
 # back. The undo leaves the files on disk as the hook left them and says so.
 _commit_paths_undo() {  # tmp folder, prev, sha, index file, copy
     local tmp="$1" prev="$2" sha="$3" index="$4" copy="$5"
-    if ! _commit_paths_git_hooks update-ref -m "cs -commit-paths: undo $sha" HEAD "$prev" "$sha" >&2; then
+    if ! git update-ref -m "cs -commit-paths: undo $sha" HEAD "$prev" "$sha" >&2; then
         printf '%s\n' "the commit $sha stands and holds paths that were not named, and cs could not undo it:" >&2
         _commit_paths_print "$tmp/extra"
         exit 5
@@ -16077,25 +16089,25 @@ _commit_paths_rewind() {  # tmp folder, prev, start's branch or "", index file, 
     nowref=$(git symbolic-ref -q HEAD) || nowref=""
     if [ -n "$startref" ] && v=$(git rev-parse --verify -q "$startref") && [ "$v" != "$prev" ] \
         && [ "$(git rev-parse --verify -q "$v^")" = "$prev" ]; then
-        _commit_paths_git_hooks update-ref -m "cs -commit-paths: undo $v" "$startref" "$prev" "$v" >&2 || :
+        git update-ref -m "cs -commit-paths: undo $v" "$startref" "$prev" "$v" >&2 || :
     fi
     if [ -n "$nowref" ] && [ "$nowref" != "$startref" ] && v=$(git rev-parse --verify -q "$nowref") \
         && [ "$v" != "$prev" ]; then
         if [ -n "$sha" ] && [ "$v" = "$sha" ]; then
-            _commit_paths_git_hooks update-ref -m "cs -commit-paths: undo $sha" "$nowref" "$prev" "$sha" >&2 || :
+            git update-ref -m "cs -commit-paths: undo $sha" "$nowref" "$prev" "$sha" >&2 || :
         else
             left="$nowref is at $v, which cs cannot tell from a commit of its own; cs left it"
         fi
     fi
     if [ -n "$startref" ]; then
         if [ "$nowref" != "$startref" ]; then
-            _commit_paths_git_hooks symbolic-ref -m "cs -commit-paths: back to $startref" HEAD "$startref" >&2 || :
+            git symbolic-ref -m "cs -commit-paths: back to $startref" HEAD "$startref" >&2 || :
         fi
     else
         v=$(git rev-parse --verify -q HEAD) || v=""
         if [ -n "$nowref" ] || { [ -n "$v" ] && [ "$v" != "$prev" ] \
             && [ "$(git rev-parse --verify -q "$v^")" = "$prev" ]; }; then
-            _commit_paths_git_hooks update-ref --no-deref -m "cs -commit-paths: back to $prev" HEAD "$prev" >&2 || :
+            git update-ref --no-deref -m "cs -commit-paths: back to $prev" HEAD "$prev" >&2 || :
         fi
     fi
     if ! _commit_paths_restore_index "$index" "$copy" || ! cmp -s -- "$index" "$copy"; then
@@ -16168,13 +16180,6 @@ _commit_paths_unproven() {  # message, sha or ""
     printf '%s\n' "$1" >&2
     [ -z "$2" ] || printf '%s\n' "$2"
     exit 4
-}
-
-# git for a command that can run a hook (add, commit, update-ref), with the
-# lock's descriptor closed: a hook, or a child it leaves running, never holds
-# the helper's lock past the call.
-_commit_paths_git_hooks() {  # git arguments...
-    git "$@" 9>&-
 }
 
 # git's own protocol for replacing the index: write index.lock with an
@@ -16250,10 +16255,10 @@ _commit_paths_others() {  # status file, named file, scratch prefix
         printf 'w %s %s\t%s\0' "$h" "$xy" "$p"
     done < "$1"
     if [ -s "$pre.paths" ]; then
-        # xargs runs the git on PATH, not the git function _cs_use_direct_git
-        # may define; both are the same git, as that function says.
+        # xargs runs the git on PATH, not the helper's git function, so the
+        # lock's descriptor is closed here too.
         # shellcheck disable=SC2033
-        xargs -0 git --literal-pathspecs ls-files -s -z -- < "$pre.paths" || return 1
+        xargs -0 git --literal-pathspecs ls-files -s -z -- < "$pre.paths" 9>&- || return 1
     fi
     [ -s "$pre.batch" ] || return 0
     git hash-object --no-filters --stdin-paths < "$pre.batch" > "$pre.hashes" || return 1

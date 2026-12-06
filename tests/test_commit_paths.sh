@@ -922,6 +922,32 @@ test_a_branch_from_before_the_call_is_never_moved() {
     done
 }
 
+# An fsmonitor hook leaves a child running in the background each time git
+# runs it, and git status and git diff run it. The child must not inherit
+# the helper's lock: the next call takes the lock at once.
+test_an_fsmonitor_hooks_background_child_does_not_hold_the_lock() {
+    _mk_repo
+    mkfifo "$TEST_TMPDIR/fifo"
+    printf '#!/bin/sh\n(cat %s > /dev/null 2>&1 &)\nexit 1\n' "'$TEST_TMPDIR/fifo'" > "$TEST_TMPDIR/fsmonitor"
+    chmod +x "$TEST_TMPDIR/fsmonitor"
+    git -C "$REPO" config core.fsmonitor "$TEST_TMPDIR/fsmonitor"
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    local first="$RC" t0 t1
+    _snap
+    echo a3 > "$REPO/art/a.txt"
+    t0=$(date +%s)
+    _commit_paths -m two --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    t1=$(date +%s)
+    git -C "$REPO" config --unset core.fsmonitor
+    : <> "$TEST_TMPDIR/fifo"
+    assert_eq "0" "$first" "the first call commits" || return 1
+    assert_eq "0" "$RC" "the second call is not held off by the hook's child: $ERR" || return 1
+    [ $((t1 - t0)) -lt 10 ] || { echo "  FAIL: the second call took $((t1 - t0)) s"; return 1; }
+}
+
 run_test test_commits_the_named_paths_and_nothing_else
 run_test test_runs_from_a_folder_below_the_toplevel
 run_test test_refuses_a_path_outside_the_write_set
@@ -968,5 +994,7 @@ run_test test_a_deleted_path_a_hook_writes_again_is_not_staged
 run_test test_a_named_path_the_commit_does_not_hold_is_named
 
 run_test test_a_branch_from_before_the_call_is_never_moved
+
+run_test test_an_fsmonitor_hooks_background_child_does_not_hold_the_lock
 
 report_results
