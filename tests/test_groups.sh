@@ -188,10 +188,145 @@ test_a_group_is_not_served_with_remote() {
     assert_not_exists "$CS_SESSIONS_ROOT/studio/.cs/session.lock" "the lock was never taken" || return 1
 }
 
+# A group studio with the member game, a repository with one commit.
+_studio_with_game() {
+    create_test_session studio > /dev/null
+    create_test_session_with_git game > /dev/null
+    _in_group studio add game --consent no > /dev/null
+}
+
+# job-new writes the job record of architecture 4.3 byte for byte and prints
+# its id; the job's state is new until something takes it. A write job with
+# no --write takes the member's whole checkout.
+test_job_new_writes_the_record_and_jobs_lists_it() {
+    local id id2 before after created jobdir
+    _studio_with_game || return 1
+    printf '# Brief\n\nPaint the night sky.\n' > "$TEST_TMPDIR/brief.md"
+    before=$(date +%s)
+    id=$(_in_group studio job-new --member game --mode write --write art/ --write docs/gaps.md --brief "$TEST_TMPDIR/brief.md") || return 1
+    after=$(date +%s)
+    case "$id" in
+        [0-9]*-[0-9]*-[0-9]*) ;;
+        *) echo "  FAIL: job-new printed no id of the shape <epoch>-<pid>-<random>: $id"; return 1 ;;
+    esac
+    jobdir="$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id"
+    created=$(sed -n 's/^created: //p' "$jobdir/job")
+    [ "$created" -ge "$before" ] && [ "$created" -le "$after" ] \
+        || { echo "  FAIL: created is $created, not between $before and $after"; return 1; }
+    assert_eq "$(printf 'member: game\nmode: write\nself: no\nwrite: art/\nwrite: docs/gaps.md\ncreated: %s' "$created")" \
+        "$(cat "$jobdir/job")" "the job record" || return 1
+    cmp -s "$TEST_TMPDIR/brief.md" "$jobdir/brief.md" || { echo "  FAIL: brief.md is not the brief, byte for byte"; return 1; }
+    assert_not_exists "$jobdir/sent" "nothing sent yet" || return 1
+    id2=$(_in_group studio job-new --member game --mode write --brief "$TEST_TMPDIR/brief.md") || return 1
+    assert_eq "write: ." "$(grep '^write: ' "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id2/job")" "the default write set is the whole checkout" || return 1
+    assert_eq "$(printf '%s\037game\037new\037-\037-\n%s\037game\037new\037-\037-' "$id" "$id2" | env LC_ALL=C sort)" \
+        "$(_in_group studio jobs --porcelain | env LC_ALL=C sort)" "jobs lists both as new" || return 1
+}
+
+# job-new refuses, by name and writing no job: a member not on the roster,
+# a write set that leaves the checkout or names .cs in any case, a read job
+# given a write set, and a write job for a member that is no repository.
+test_job_new_refuses_a_job_it_cannot_record() {
+    local out rc args expected member mode write
+    _studio_with_game || return 1
+    create_test_session notes > /dev/null
+    _in_group studio add notes --consent no > /dev/null || return 1
+    create_test_session other > /dev/null
+    printf 'brief\n' > "$TEST_TMPDIR/brief.md"
+    for args in "other|write|art/" "game|write|../x" "game|write|/abs" "game|write|.CS/x" "game|read|art/" "notes|write|"; do
+        case "$args" in
+            other*) expected="Error: cs -group job-new: other is not a member of studio" ;;
+            *'|../x') expected="Error: cs -group job-new: ../x leaves the member's checkout; a write-set path is relative, with no .. component" ;;
+            *'|/abs') expected="Error: cs -group job-new: /abs leaves the member's checkout; a write-set path is relative, with no .. component" ;;
+            *'|.CS/x') expected="Error: cs -group job-new: .CS/x lies under .cs, the session's own records, which a job never commits" ;;
+            *'|read|'*) expected="Error: cs -group job-new: a read job has no write set; drop --write" ;;
+            notes*) expected="Error: cs -group job-new: notes is not in a git checkout; a write job needs one" ;;
+        esac
+        IFS='|' read -r member mode write <<< "$args"
+        rc=0
+        if [ -n "$write" ]; then
+            out=$(_in_group studio job-new --member "$member" --mode "$mode" --write "$write" --brief "$TEST_TMPDIR/brief.md" 2>&1) || rc=$?
+        else
+            out=$(_in_group studio job-new --member "$member" --mode "$mode" --brief "$TEST_TMPDIR/brief.md" 2>&1) || rc=$?
+        fi
+        assert_eq "1" "$rc" "job-new $args exits 1" || return 1
+        assert_eq "$expected" "$out" "job-new $args says why" || return 1
+    done
+    assert_not_exists "$CS_SESSIONS_ROOT/studio/.cs/local/jobs" "no job written" || return 1
+}
+
+# The key cs gives a checkout: its toplevel's device and inode.
+_checkout_key() {  # physical toplevel
+    local k
+    k=$(stat -c '%d-%i' "$1" 2>/dev/null) || k=""
+    case "$k" in
+        '' | *[!0-9-]*) k=$(stat -f '%d-%i' "$1") ;;
+    esac
+    printf '%s' "$k"
+}
+
+# The claim folder of the checkout whose physical toplevel is <folder>.
+_claim_dir() {  # folder
+    printf '%s/.checkouts/%s' "$CS_SESSIONS_ROOT" "$(_checkout_key "$1")"
+}
+
+# A coordinator edit job (--self) publishes and takes the claim on the
+# member's checkout and writes the snapshot at once; a second group's edit
+# job on that checkout is refused naming the first, while one on another
+# member's checkout goes ahead beside it (design test 3, second half).
+test_job_new_self_holds_the_checkout_for_one_job() {
+    local game backend id id2 id3 claim out rc=0
+    _studio_with_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    backend=$(create_test_session_with_git backend)
+    create_test_session band > /dev/null
+    _in_group band add game --consent no > /dev/null || return 1
+    _in_group band add backend --consent no > /dev/null || return 1
+    printf 'local edit\n' > "$game/notes.txt"
+    printf 'brief\n' > "$TEST_TMPDIR/brief.md"
+    id=$(_in_group studio job-new --member game --mode write --self --brief "$TEST_TMPDIR/brief.md") || return 1
+    claim=$(_claim_dir "$game")
+    assert_eq "$(printf 'group: studio\njob: %s\nmember: game\npath: %s' "$id" "$game")" "$(cat "$claim/claim")" "the claim" || return 1
+    assert_eq "route: self" "$(sed -n 1p "$claim/taken")" "taken by the self route" || return 1
+    assert_eq "session: studio" "$(sed -n 2p "$claim/taken")" "taken by the group's own session" || return 1
+    assert_eq "$(git -C "$game" rev-parse HEAD)" "$(cat "$claim/head")" "head is the commit HEAD names" || return 1
+    assert_eq "$(git -C "$game" symbolic-ref HEAD)" "$(cat "$claim/branch")" "branch is the ref HEAD names" || return 1
+    assert_eq "?? notes.txt" "$(tr '\0' '\n' < "$claim/snapshot")" "the snapshot holds the checkout's status" || return 1
+    assert_eq "$(printf '%s\037game\037taken\037self\037-' "$id")" "$(_in_group studio jobs --porcelain)" "jobs shows the job taken by the self route" || return 1
+
+    out=$(_in_group band job-new --member game --mode write --self --brief "$TEST_TMPDIR/brief.md" 2>&1) || rc=$?
+    assert_eq "1" "$rc" "a second group's edit job on game exits 1" || return 1
+    assert_eq "Error: cs -group job-new: game's checkout is held by job studio/$id; a coordinator edit job waits until that job is closed" \
+        "$out" "the refusal names the first job" || return 1
+    id3=$(_in_group band job-new --member backend --mode write --self --brief "$TEST_TMPDIR/brief.md") || return 1
+    assert_eq "$(printf 'group: band\njob: %s\nmember: backend\npath: %s' "$id3" "$backend")" "$(cat "$(_claim_dir "$backend")/claim")" "a job on another checkout goes ahead" || return 1
+    assert_eq "$id3" "$(ls "$CS_SESSIONS_ROOT/band/.cs/local/jobs")" "the refused job left no record" || return 1
+    assert_eq "$(printf 'group: studio\njob: %s\nmember: game\npath: %s' "$id" "$game")" "$(cat "$claim/claim")" "the first claim stands" || return 1
+}
+
+# An edit job needs the member's own session closed: with its lock naming a
+# live process, job-new --self exits 1 naming the session and leaves no
+# claim folder and no job.
+test_job_new_self_refuses_while_the_members_session_runs() {
+    local out rc=0
+    _studio_with_game || return 1
+    printf '%s\n' "$$" > "$CS_SESSIONS_ROOT/game/.cs/session.lock"
+    printf 'brief\n' > "$TEST_TMPDIR/brief.md"
+    out=$(_in_group studio job-new --member game --mode write --self --brief "$TEST_TMPDIR/brief.md" 2>&1) || rc=$?
+    assert_eq "1" "$rc" "job-new --self exits 1" || return 1
+    assert_eq "Error: cs -group job-new: session game runs in game's checkout; a coordinator edit job needs it closed first" "$out" "the refusal names the session" || return 1
+    assert_not_exists "$(_claim_dir "$CS_SESSIONS_ROOT/game")" "no claim folder" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/studio/.cs/local/jobs" "no job" || return 1
+}
+
 run_test test_opening_a_group_attaches_each_member_as_its_own_token
 run_test test_a_group_is_not_served_with_remote
 run_test test_group_add_refuses_what_cannot_be_a_member
 run_test test_group_add_and_rm_write_the_roster_and_the_consent
 run_test test_a_member_left_out_is_named_once_when_the_resume_fails
+run_test test_job_new_writes_the_record_and_jobs_lists_it
+run_test test_job_new_refuses_a_job_it_cannot_record
+run_test test_job_new_self_holds_the_checkout_for_one_job
+run_test test_job_new_self_refuses_while_the_members_session_runs
 
 report_results

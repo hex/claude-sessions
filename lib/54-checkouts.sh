@@ -205,3 +205,201 @@ cs_checkout_writer() {  # folder, [except session] -> rc 0 writer; 1 none; 3 non
     fi
     return 1
 }
+
+# The claim folder of <folder>'s checkout, printed, when its claim names job
+# <group>/<id>. rc 1 when there is no claim or it names another job (a stale
+# one included); rc 2 when cs cannot read it.
+_claim_of_job() {  # folder, group, id
+    local rec rc=0 g j
+    rec=$(cs_checkout_claim "$1") || rc=$?
+    case "$rc" in
+        0) ;;
+        1 | 3) return 1 ;;
+        *) return 2 ;;
+    esac
+    rec="${rec#claim$'\037'}"
+    g="${rec%%$'\037'*}"
+    rec="${rec#*$'\037'}"
+    j="${rec%%$'\037'*}"
+    [ "$g" = "$2" ] && [ "$j" = "$3" ] || return 1
+    printf '%s\n' "${rec##*$'\037'}"
+}
+
+# True when claim folder <dir> holds the fact file <name> (taken, snapshot,
+# head, branch, commits, left, differs, shared) as a regular file.
+_claim_has() {  # claim dir, fact
+    [ -f "$1/$2" ] && [ ! -L "$1/$2" ]
+}
+
+# The fact files a claim folder can hold beside claim, each removed by name.
+_CLAIM_FACTS="taken snapshot head branch commits left differs shared"
+
+# The group and job a claim file names, as "<group>\037<job>"; rc 1 when it
+# names none.
+_claim_names() {  # claim file
+    local line g="" j=""
+    [ -f "$1" ] && [ ! -L "$1" ] || return 1
+    while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in
+            "group: "?*) [ -n "$g" ] || g="${line#group: }" ;;
+            "job: "?*) [ -n "$j" ] || j="${line#job: }" ;;
+        esac
+    done < "$1"
+    [ -n "$g" ] && [ -n "$j" ] || return 1
+    printf '%s\037%s\n' "$g" "$j"
+}
+
+# The folder that holds every claim, made when missing; errors when it is a
+# link or no folder.
+_claims_root() {
+    local root="$SESSIONS_ROOT/.checkouts"
+    if [ -L "$root" ] || { [ -e "$root" ] && [ ! -d "$root" ]; }; then
+        error "$root is not a folder cs made; cs takes no claim through it"
+    fi
+    mkdir -p -- "$root" || error "cannot make $root"
+    printf '%s\n' "$root"
+}
+
+# Publishes job <group>/<job>'s claim on the checkout <key>, whose physical
+# toplevel is <toplevel>, for <member>. Passes when the claim there names
+# this same job; refuses any other claim there, a stale one included (cs
+# prints how to remove it), and another claim whose path is -ef <toplevel>
+# (a remounted device gives one checkout a second key). Holds
+# .checkouts/.mutex.lock; removes fact files a claim left behind by name;
+# the claim is staged, then published with ln, which refuses an existing
+# name. Called directly; each refusal is an error.
+_claim_publish() {  # key, toplevel, group, job, member
+    local key="$1" top="$2" root dir lock rec rc=0 c line path names stage f
+    _cs_checkout_key_ok "$key" || error "cs: $key is not a checkout key"
+    case "$top" in
+        /*) ;;
+        *) error "cs: the checkout $top is not an absolute path" ;;
+    esac
+    case "$top" in
+        *$'\n'*) error "the checkout $top holds a line break; cs records no claim on it" ;;
+    esac
+    root=$(_claims_root) || exit 1
+    lock="$root/.mutex.lock"
+    _cs_lock "$lock" 10 || error "another cs holds $lock; try again"
+    dir="$root/$key"
+    rec=$(cs_checkout_claim "$top") || rc=$?
+    case "$rc" in
+        0)
+            rec="${rec#claim$'\037'}"
+            if [ "${rec%%$'\037'*}/$(printf '%s' "$rec" | cut -d $'\037' -f 2)" = "$3/$4" ]; then
+                _cs_unlock "$lock"
+                return 0
+            fi
+            error "$top is held by job ${rec%%$'\037'*}/$(printf '%s' "$rec" | cut -d $'\037' -f 2); it takes no other job until that one is closed"
+            ;;
+        1) ;;
+        3)
+            rec="${rec#stale$'\037'}"
+            error "a stale claim of job ${rec%%$'\037'*}/$(printf '%s' "$rec" | cut -d $'\037' -f 2) holds $top ($(printf '%s' "$rec" | cut -d $'\037' -f 4)); remove it with: rm -r $(_sq "$(printf '%s' "$rec" | cut -d $'\037' -f 3)")"
+            ;;
+        *) error "cs cannot read the claim on $top${rec:+ ($rec)}" ;;
+    esac
+    for c in "$root"/*/claim; do
+        [ -e "$c" ] || continue
+        [ "$c" != "$dir/claim" ] || continue
+        path=""
+        while IFS= read -r line || [ -n "$line" ]; do
+            case "$line" in
+                "path: "?*) path="${line#path: }"; break ;;
+            esac
+        done < "$c"
+        if [ -n "$path" ] && [ "$path" -ef "$top" ]; then
+            names=$(_claim_names "$c") || names="?"
+            error "$top is held by job ${names%%$'\037'*}/${names#*$'\037'} under another key ($c); it takes no other job until that one is closed"
+        fi
+    done
+    mkdir -p -- "$dir" || error "cannot make $dir"
+    for f in $_CLAIM_FACTS; do
+        rm -f -- "${dir:?}/$f" || error "cannot remove the leftover $dir/$f"
+    done
+    stage=$(mktemp "$dir/.claim.XXXXXX") || error "cannot stage a claim in $dir"
+    if ! printf 'group: %s\njob: %s\nmember: %s\npath: %s\n' "$3" "$4" "$5" "$top" > "$stage" \
+        || ! ln -- "$stage" "$dir/claim" 2>/dev/null; then
+        rm -f -- "$stage"
+        error "cannot publish the claim of job $3/$4 in $dir"
+    fi
+    rm -f -- "$stage"
+    _cs_unlock "$lock"
+}
+
+# The take of job <group>/<job> on checkout <key>: taken, created with set -C,
+# so a second take fails on it. Refuses when the claim there names another
+# job, and names the take already there. Called directly.
+_claim_take() {  # key, group, job, route, session
+    local dir="$SESSIONS_ROOT/.checkouts/$1" names line route="" session=""
+    names=$(_claim_names "$dir/claim") || error "job $2/$3 has no claim on $dir to take"
+    [ "$names" = "$2"$'\037'"$3" ] \
+        || error "the claim in $dir is job ${names%%$'\037'*}/${names#*$'\037'}, not $2/$3"
+    if ! ( set -C; printf 'route: %s\nsession: %s\nat: %s\n' "$4" "$5" "$(date +%s)" > "$dir/taken" ) 2>/dev/null; then
+        if [ -f "$dir/taken" ]; then
+            while IFS= read -r line || [ -n "$line" ]; do
+                case "$line" in
+                    "route: "?*) route="${line#route: }" ;;
+                    "session: "?*) session="${line#session: }" ;;
+                esac
+            done < "$dir/taken"
+            error "job $2/$3 is already taken (route ${route:-?}, by session ${session:-?})"
+        fi
+        error "cannot write $dir/taken"
+    fi
+}
+
+# The checkout's state at the first moment the job's taker runs: head, the
+# commit HEAD names; branch, the ref HEAD names (HEAD when detached); and
+# snapshot, cs_checkout_status's records. snapshot is made last, by ln, so
+# once it exists so do the other two. Nothing when snapshot exists. Called
+# directly.
+_claim_snapshot() {  # key, toplevel
+    local dir="$SESSIONS_ROOT/.checkouts/$1" top="$2" head branch stage
+    ! _claim_has "$dir" snapshot || return 0
+    head=$( (unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR; cd -- "$top" && git rev-parse --verify -q HEAD) 2>/dev/null ) \
+        && [ -n "$head" ] || error "cs cannot read the commit HEAD names in $top"
+    branch=$( (unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR; cd -- "$top" && git symbolic-ref -q HEAD) 2>/dev/null ) || branch=HEAD
+    cs_write_atomic "$dir/head" printf '%s\n' "$head" || error "cannot write $dir/head"
+    cs_write_atomic "$dir/branch" printf '%s\n' "$branch" || error "cannot write $dir/branch"
+    stage=$(mktemp "$dir/.snapshot.XXXXXX") || error "cannot stage a snapshot in $dir"
+    if ! cs_checkout_status "$top" "$stage"; then
+        rm -f -- "$stage"
+        error "git status failed in $top; no snapshot taken"
+    fi
+    if ! ln -- "$stage" "$dir/snapshot" 2>/dev/null && ! _claim_has "$dir" snapshot; then
+        rm -f -- "$stage"
+        error "cannot write $dir/snapshot"
+    fi
+    rm -f -- "$stage"
+}
+
+# Appends <sha>, a commit cs -commit-paths made for the job, to commits. The
+# caller holds the helper's lock.
+_claim_add_commit() {  # key, sha
+    cs_append_inside "$SESSIONS_ROOT/.checkouts/$1/commits" printf '%s\n' "$2"
+}
+
+# Removes job <group>/<job>'s claim on checkout <key>: each fact file by
+# name, then claim, then the folder. Refuses a claim naming another job;
+# passes when there is none. Holds .checkouts/.mutex.lock. Called directly.
+_claim_release() {  # key, group, job
+    local root dir lock names f
+    root=$(_claims_root) || exit 1
+    dir="$root/$1"
+    lock="$root/.mutex.lock"
+    _cs_lock "$lock" 10 || error "another cs holds $lock; try again"
+    if [ -e "$dir/claim" ] || [ -L "$dir/claim" ]; then
+        names=$(_claim_names "$dir/claim") || error "cs cannot read the claim in $dir; it releases nothing"
+        [ "$names" = "$2"$'\037'"$3" ] \
+            || error "the claim in $dir is job ${names%%$'\037'*}/${names#*$'\037'}, not $2/$3; it stays"
+        for f in $_CLAIM_FACTS; do
+            rm -f -- "${dir:?}/$f" || error "cannot remove $dir/$f; the claim of job $2/$3 stays"
+        done
+        rm -f -- "$dir/claim" || error "cannot remove $dir/claim"
+    fi
+    if [ -d "$dir" ]; then
+        rmdir -- "$dir" 2>/dev/null || error "cannot remove $dir; something cs did not write is in it"
+    fi
+    _cs_unlock "$lock"
+}

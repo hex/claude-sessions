@@ -22,7 +22,12 @@ _group_require_current() {
 # cs -group add <member> --consent yes|no
 # cs -group rm <member>
 # cs -group list --porcelain   "<member>\037<yes|no>\037<attached, or not attached: why>"
-# Hidden: the user-only /group skill runs it inside the group's session.
+# cs -group job-new --member <m> --mode write|read (--write <path>)... [--self] --brief <file>
+#                              stdout: the job's id
+# cs -group jobs --porcelain   "<id>\037<member>\037<state>\037<last route or ->\037<outcome or ->"
+# cs -group job-close <id> --as done|failed|abandoned
+# Hidden: the user-only /group skill and the /job skill run it inside the
+# group's session.
 run_group() {
     local verb="${1:-}"
     [ $# -gt 0 ] && shift
@@ -30,7 +35,9 @@ run_group() {
         add) _group_require_current; _group_add "$@" ;;
         rm) _group_require_current; _group_rm "$@" ;;
         list) _group_require_current; _group_list "$@" ;;
-        *) error "Usage: cs -group add <member> --consent yes|no | rm <member> | list --porcelain" ;;
+        job-new) _group_require_current; _job_new "$@" ;;
+        jobs) _group_require_current; _job_list "$@" ;;
+        *) error "Usage: cs -group add <member> --consent yes|no | rm <member> | list --porcelain | job-new ... | jobs --porcelain | job-close <id> --as done|failed|abandoned" ;;
     esac
 }
 
@@ -241,4 +248,260 @@ _group_list() {  # --porcelain
         fi
         printf '%s\037%s\037%s\n' "$m" "$consent" "$out"
     done <<< "$members"
+}
+
+# True when <id> has a job id's shape: [A-Za-z0-9._-], 1 to 40 characters,
+# not . or .. (a folder name under jobs/).
+_job_id_ok() {  # id
+    case "$1" in
+        '' | . | .. | *[!A-Za-z0-9._-]*) return 1 ;;
+    esac
+    [ "${#1}" -le 40 ]
+}
+
+# The one reader of a job record, <group dir>/.cs/local/jobs/<id>/job. Sets
+# _JOB_MEMBER, _JOB_MODE, _JOB_SELF, _JOB_CREATED and _JOB_WRITES (an array,
+# empty for a read job). rc 1 when the record is missing or a line it must
+# hold is missing or malformed. Called directly; prints nothing.
+_job_record() {  # group dir, id
+    local file="$1/.cs/local/jobs/$2/job" line
+    _JOB_MEMBER="" _JOB_MODE="" _JOB_SELF="" _JOB_CREATED=""
+    _JOB_WRITES=()
+    _job_id_ok "$2" && [ -f "$file" ] && [ ! -L "$file" ] || return 1
+    while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in
+            "member: "?*) _JOB_MEMBER="${line#member: }" ;;
+            "mode: "?*) _JOB_MODE="${line#mode: }" ;;
+            "self: "?*) _JOB_SELF="${line#self: }" ;;
+            "write: "?*) _JOB_WRITES+=("${line#write: }") ;;
+            "created: "?*) _JOB_CREATED="${line#created: }" ;;
+        esac
+    done < "$file"
+    [ -n "$_JOB_MEMBER" ] && [ -n "$_JOB_CREATED" ] || return 1
+    case "$_JOB_MODE/$_JOB_SELF" in
+        write/yes | write/no) [ ${#_JOB_WRITES[@]} -gt 0 ] ;;
+        read/yes | read/no) [ ${#_JOB_WRITES[@]} -eq 0 ] ;;
+        *) return 1 ;;
+    esac
+}
+
+# Why <path> cannot be a write-set path, on stdout; nothing, rc 0, when it
+# can: relative, no .. component, no line break, and its first component is
+# not .cs in any letter case. "." is the whole checkout.
+_job_write_path_why() {  # path
+    case "$1" in
+        .) return 0 ;;
+        '') printf 'an empty path is no write-set path\n'; return 1 ;;
+        *$'\n'*) printf 'a write-set path holds no line break\n'; return 1 ;;
+        /* | .. | ../* | */.. | */../*) printf '%s leaves the member'"'"'s checkout; a write-set path is relative, with no .. component\n' "$1"; return 1 ;;
+        .[cC][sS] | .[cC][sS]/*) printf '%s lies under .cs, the session'"'"'s own records, which a job never commits\n' "$1"; return 1 ;;
+    esac
+}
+
+# The state of job <id> of the group in <group dir>, derived, never stored:
+# closed when outcome exists; taken when the claim on the member's checkout
+# names this job and holds taken; sent when sent has a line; else new.
+_job_state() {  # group dir, id
+    local dir="$1/.cs/local/jobs/$2" claim
+    [ ! -f "$dir/outcome" ] || { printf 'closed\n'; return 0; }
+    _job_record "$1" "$2" || return 1
+    if claim=$(_claim_of_job "$SESSIONS_ROOT/$_JOB_MEMBER" "${1##*/}" "$2") \
+        && _claim_has "$claim" taken; then
+        printf 'taken\n'
+    elif [ -s "$dir/sent" ]; then
+        printf 'sent\n'
+    else
+        printf 'new\n'
+    fi
+}
+
+# The route of a job's last send: the second field of the last line of sent,
+# "self" for a coordinator edit job, "-" for none.
+_job_last_route() {  # group dir, id
+    local line="" last=""
+    if [ "$_JOB_SELF" = yes ]; then
+        printf 'self\n'
+        return 0
+    fi
+    if [ -f "$1/.cs/local/jobs/$2/sent" ]; then
+        while IFS= read -r line || [ -n "$line" ]; do
+            [ -z "$line" ] || last="$line"
+        done < "$1/.cs/local/jobs/$2/sent"
+    fi
+    last="${last#*$'\t'}"
+    last="${last%%$'\t'*}"
+    printf '%s\n' "${last:--}"
+}
+
+_job_list() {  # --porcelain
+    local d id state route outcome line
+    [ $# -eq 1 ] && [ "$1" = --porcelain ] || error "Usage: cs -group jobs --porcelain"
+    for d in "$_GROUP_DIR/.cs/local/jobs"/*; do
+        [ -d "$d" ] || continue
+        id="${d##*/}"
+        if ! _job_record "$_GROUP_DIR" "$id"; then
+            printf '%s\037-\037broken\037-\037-\n' "$id"
+            continue
+        fi
+        state=$(_job_state "$_GROUP_DIR" "$id") || state=broken
+        route=$(_job_last_route "$_GROUP_DIR" "$id")
+        outcome=-
+        if [ -f "$d/outcome" ]; then
+            while IFS= read -r line || [ -n "$line" ]; do
+                case "$line" in
+                    "outcome: "?*) outcome="${line#outcome: }"; break ;;
+                esac
+            done < "$d/outcome"
+        fi
+        printf '%s\037%s\037%s\037%s\037%s\n' "$id" "$_JOB_MEMBER" "$state" "$route" "$outcome"
+    done
+}
+
+# The job file's text for a new job.
+_job_text() {  # member, mode, self, created, write-set path...
+    local w
+    printf 'member: %s\nmode: %s\nself: %s\n' "$1" "$2" "$3"
+    local created="$4"
+    shift 4
+    for w in "$@"; do
+        printf 'write: %s\n' "$w"
+    done
+    printf 'created: %s\n' "$created"
+}
+
+_job_new() {
+    local member="" mode="" self=no brief="" folder why top rel id jobdir now w rec key
+    local -a writes=()
+    local usage="Usage: cs -group job-new --member <m> --mode write|read (--write <path>)... [--self] --brief <file>"
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --member | --mode | --write | --brief)
+                [ $# -ge 2 ] || error "$usage"
+                case "$1" in
+                    --member) member="$2" ;;
+                    --mode) mode="$2" ;;
+                    --write) writes+=("$2") ;;
+                    --brief) brief="$2" ;;
+                esac
+                shift 2
+                ;;
+            --self) self=yes; shift ;;
+            *) error "$usage" ;;
+        esac
+    done
+    [ -n "$member" ] && [ -n "$brief" ] || error "$usage"
+    case "$mode" in
+        write | read) ;;
+        *) error "$usage" ;;
+    esac
+    _group_has_member "$member" || error "cs -group job-new: $member is not a member of $_GROUP_NAME"
+    folder=$(_group_member_folder "$member") || error "cs -group job-new: $member cannot take a job: $folder"
+    [ -f "$brief" ] && [ -r "$brief" ] || error "cs -group job-new: cannot read the brief $brief"
+    if [ "$mode" = read ]; then
+        [ ${#writes[@]} -eq 0 ] || error "cs -group job-new: a read job has no write set; drop --write"
+    else
+        for w in ${writes[@]+"${writes[@]}"}; do
+            why=$(_job_write_path_why "$w") || error "cs -group job-new: $why"
+        done
+        top=$( (unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR; cd -- "$folder" && git rev-parse --show-toplevel) 2>/dev/null ) \
+            && [ -n "$top" ] && top=$(cd -P -- "$top" 2>/dev/null && pwd -P) \
+            || error "cs -group job-new: $member is not in a git checkout; a write job needs one"
+        ( unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR; cd -- "$top" && git rev-parse --verify -q HEAD ) > /dev/null 2>&1 \
+            || error "cs -group job-new: $member's checkout $top has no commit yet; a write job needs one"
+        if [ ${#writes[@]} -eq 0 ]; then
+            if [ "$folder" -ef "$top" ]; then
+                writes=(.)
+            else
+                rel="${folder#"$top"/}"
+                [ "$rel" != "$folder" ] \
+                    || error "cs -group job-new: cs cannot tell where $member's folder lies in its checkout $top; name the write set with --write"
+                writes=("$rel/")
+            fi
+        fi
+    fi
+    if [ "$self" = yes ]; then
+        _job_refuse_writer "$member" "$folder"
+    fi
+
+    now=$(date +%s)
+    id="$now-$$-$RANDOM"
+    _job_id_ok "$id" || error "cs -group job-new: cs made a job id of the wrong shape: $id"
+    jobdir="$_GROUP_DIR/.cs/local/jobs/$id"
+    cs_mkdir_inside "$jobdir" || error "cs -group job-new: cannot make $jobdir"
+    if ! ( set -C; _job_text "$member" "$mode" "$self" "$now" ${writes[@]+"${writes[@]}"} > "$jobdir/job" ) 2>/dev/null; then
+        error "cs -group job-new: $jobdir/job exists or cannot be written; no job made"
+    fi
+    if ! cs_write_atomic "$jobdir/brief.md" cat -- "$brief"; then
+        _job_unmake "$jobdir"
+        error "cs -group job-new: cannot write $jobdir/brief.md; no job made"
+    fi
+    if [ "$self" = yes ]; then
+        rec=$(cs_checkout_key "$folder") || { _job_unmake "$jobdir"; error "cs -group job-new: cs cannot read the checkout of $folder; no job made"; }
+        key="${rec%%$'\037'*}"
+        if ! ( _claim_publish "$key" "${rec#*$'\037'}" "$_GROUP_NAME" "$id" "$member" ); then
+            _job_unmake "$jobdir"
+            error "cs -group job-new: no job made"
+        fi
+        if ! ( _job_check_takeable "$_GROUP_NAME" "$id" "$member" \
+               && _claim_take "$key" "$_GROUP_NAME" "$id" self "$_GROUP_NAME" \
+               && _claim_snapshot "$key" "$top" ); then
+            ( _claim_release "$key" "$_GROUP_NAME" "$id" ) || true
+            _job_unmake "$jobdir"
+            error "cs -group job-new: no job made"
+        fi
+    fi
+    printf '%s\n' "$id"
+}
+
+# Removes what job-new made in <job dir>, by name, when it cannot finish.
+_job_unmake() {  # job dir
+    rm -f -- "$1/job" "$1/brief.md"
+    rmdir -- "$1" 2>/dev/null || true
+}
+
+# A coordinator edit job (--self) needs nobody else writing in the member's
+# checkout: a job's claim, or any running session there but the group's own,
+# the member's own included. Errors naming the writer.
+_job_refuse_writer() {  # member, folder
+    local rec rc=0
+    rec=$(cs_checkout_writer "$2" "$_GROUP_NAME") || rc=$?
+    case "$rc" in
+        1) ;;
+        0)
+            case "$rec" in
+                claim$'\037'*)
+                    rec="${rec#claim$'\037'}"
+                    error "cs -group job-new: $1's checkout is held by job ${rec%%$'\037'*}/$(printf '%s' "$rec" | cut -d $'\037' -f 2); a coordinator edit job waits until that job is closed"
+                    ;;
+                session$'\037'*)
+                    error "cs -group job-new: session ${rec#session$'\037'} runs in $1's checkout; a coordinator edit job needs it closed first"
+                    ;;
+                *) error "cs -group job-new: cs could not tell who writes in $2" ;;
+            esac
+            ;;
+        3)
+            rec="${rec#stale$'\037'}"
+            error "cs -group job-new: a stale claim holds $1's checkout ($(printf '%s' "$rec" | cut -d $'\037' -f 4)); remove it with: rm -r $(_sq "$(printf '%s' "$rec" | cut -d $'\037' -f 3)")"
+            ;;
+        *) error "cs -group job-new: cs could not tell who writes in $2${rec:+ ($rec)}" ;;
+    esac
+}
+
+# Errors unless <group> is a base session whose roster names <member>, its
+# job <id> exists and names <member>, and the job has no outcome: the job a
+# seed, a mail or a coordinator take names is real and open.
+_job_check_takeable() {  # group, id, member
+    local gdir="$SESSIONS_ROOT/$1" members m found=""
+    case "$1" in
+        '' | *@* | */* | . | ..) error "job $1/$2: $1 is not a group" ;;
+    esac
+    is_session_dir "$gdir" || error "job $1/$2: $1 is not a session"
+    members=$(_group_members "$gdir") || error "job $1/$2: $1 has no members"
+    while IFS= read -r m; do
+        [ "$m" != "$3" ] || found=1
+    done <<< "$members"
+    [ -n "$found" ] || error "job $1/$2: $3 is not a member of $1"
+    _job_record "$gdir" "$2" || error "job $1/$2: $1 has no such job"
+    [ "$_JOB_MEMBER" = "$3" ] || error "job $1/$2 is for $_JOB_MEMBER, not $3"
+    [ ! -e "$gdir/.cs/local/jobs/$2/outcome" ] || error "job $1/$2 is closed"
 }
