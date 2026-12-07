@@ -395,7 +395,7 @@ cmd_report() {  # base task sha
             || echo "error: comparing the paths cs/$task changed with base HEAD failed (exit $status)"
         exit 1
     fi
-    checked=$(printf '%s\n' "$content" | LC_ALL=C sed -n 's/^content_paths_checked: //p')
+    checked=$(printf '%s\n' "$content" | env LC_ALL=C sed -n 's/^content_paths_checked: //p')
     # A check that counted nothing vouches for nothing.
     case "$checked" in
         none) ;;
@@ -403,7 +403,7 @@ cmd_report() {  # base task sha
             echo "error: comparing the paths cs/$task changed with base HEAD gave '$checked' as the path count, not none or a number"
             exit 1 ;;
     esac
-    differing=$(printf '%s\n' "$content" | LC_ALL=C sed -n 's/^content_differs: //p')
+    differing=$(printf '%s\n' "$content" | env LC_ALL=C sed -n 's/^content_differs: //p')
     if [ "$checked" != none ] && [ -z "$differing" ]; then
         # The entry refuses a tip past the captured commit under --force too.
         if [ "$n_after" != 0 ]; then
@@ -418,9 +418,9 @@ cmd_report() {  # base task sha
     echo "retire: not-landed"
     echo "retire_note: cs/$task is not an ancestor of base (a squash or rebase landing); retire with --force only on a MERGED pr_state"
     if [ -n "$differing" ]; then
-        n_differing=$(printf '%s\n' "$differing" | LC_ALL=C grep -c .)
+        n_differing=$(printf '%s\n' "$differing" | env LC_ALL=C grep -c .)
         echo "retire_paths_differing: $n_differing of $checked"
-        printf '%s\n' "$differing" | LC_ALL=C sed -n '1,10s/^/retire_differs: /p'
+        printf '%s\n' "$differing" | env LC_ALL=C sed -n '1,10s/^/retire_differs: /p'
         [ "$n_differing" -le 10 ] || echo "retire_differs_more: $((n_differing - 10))"
     fi
 }

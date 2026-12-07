@@ -664,7 +664,7 @@ _run_item_alive() {  # nonce
     [ -n "$1" ] || return 1
     { IFS= read -r RUN_ITEM_PID; IFS= read -r at; } 2>/dev/null < "$RUN_VERIFY/checks/$1/running" || true
     case "$RUN_ITEM_PID" in ''|*[!0-9]*|0|1) RUN_ITEM_PID=""; return 1 ;; esac
-    [ -n "$at" ] && [ "$(LC_ALL=C ps -o lstart= -p "$RUN_ITEM_PID" 2>/dev/null || true)" = "$at" ]
+    [ -n "$at" ] && [ "$(env LC_ALL=C ps -o lstart= -p "$RUN_ITEM_PID" 2>/dev/null || true)" = "$at" ]
 }
 
 # Wait, at most RUN_ITEM_GONE_SECS seconds, until the item the check run of
@@ -1022,7 +1022,7 @@ EOF
 # a brief written before cs read the section, which the spawn now refuses.
 _run_delivery_mode() {  # id
     command -v cs_delivery_trim >/dev/null 2>&1 || return 0
-    cs_brief_items "$RUN_DIR/brief.md" Delivery 2>/dev/null | cs_delivery_trim | CS_RUN_ID="$1" LC_ALL=C awk '
+    cs_brief_items "$RUN_DIR/brief.md" Delivery 2>/dev/null | cs_delivery_trim | env LC_ALL=C CS_RUN_ID="$1" awk '
         !found && index($0, ENVIRON["CS_RUN_ID"] ": ") == 1 {
             print substr($0, length(ENVIRON["CS_RUN_ID"]) + 3); found = 1
         }' || true
@@ -1660,7 +1660,7 @@ _handoff_armed() {
         marker="$META_DIR/${pair%%:*}"
         store="$META_DIR/${pair#*:}"
         [ -f "$marker" ] || continue
-        name=$(LC_ALL=C tr -d '[:space:]' < "$marker" 2>/dev/null) || continue
+        name=$(env LC_ALL=C tr -d '[:space:]' < "$marker" 2>/dev/null) || continue
         _cs_is_plain_name "$name" || return 1
         [ -f "$store/$name" ] && _handoff_is_unconsumed "$store/$name" && HANDOFF_ARMED="$name"
         return
@@ -2201,7 +2201,7 @@ _run_next() {
 # CS_UNATTENDED_CHECK_TIMEOUT seconds, 30 minutes by default.
 _run_done_items() {
     command -v cs_brief_section >/dev/null 2>&1 || return 0
-    cs_brief_section "$RUN_DIR/brief.md" "Done when" 2>/dev/null | LC_ALL=C awk \
+    cs_brief_section "$RUN_DIR/brief.md" "Done when" 2>/dev/null | env LC_ALL=C awk \
         -v dflt="$(_num_or "${CS_UNATTENDED_CHECK_TIMEOUT:-}" 1800)" '
         { sub(/^[ \t]+/, ""); sub(/^([-*+]|[0-9]+[.)])[ \t]+/, ""); sub(/^\[[ xX]\][ \t]+/, "") }
         $0 == "" { next }
@@ -2240,7 +2240,7 @@ _run_done_items() {
 # <ids>, one a line, matched as text (04 is not 4); untagged, with no Task
 # trailer; or unknown, with Task trailers none of whose values is in <ids>.
 _run_commits_tagged() {  # trailers, ids, what: tagged, untagged or unknown
-    printf '%s' "$1" | CS_RUN_IDS="$2" CS_RUN_WHAT="$3" LC_ALL=C awk '
+    printf '%s' "$1" | env LC_ALL=C CS_RUN_IDS="$2" CS_RUN_WHAT="$3" awk '
         BEGIN {
             RS = "\036"
             n = split(ENVIRON["CS_RUN_IDS"], v, "\n")
@@ -2276,7 +2276,7 @@ _run_open_decisions() {
         printf -- '- %s leads out of the session, so cs did not look\n' "$RUN_NOTES"
     elif [ ! -f "$f" ]; then
         printf -- '- none recorded\n'
-    elif n=$(LC_ALL=C awk '/^ ? ? ?(```|~~~)/ { fence = !fence; held = 0; next } /^ ? ? ?###* D[0-9]/ { if (fence) held++; else n++ } END { print n + held }' "$f" 2>/dev/null); then
+    elif n=$(env LC_ALL=C awk '/^ ? ? ?(```|~~~)/ { fence = !fence; held = 0; next } /^ ? ? ?###* D[0-9]/ { if (fence) held++; else n++ } END { print n + held }' "$f" 2>/dev/null); then
         if [ "$n" -gt 0 ]; then
             printf -- '- %s in %s\n' "$n" "$f"
         elif grep -q '[^[:space:]]' "$f" 2>/dev/null; then
@@ -2873,7 +2873,7 @@ _run_check_gaps() {  # head
         log="$RUN_CHECKS/$n.log"
         if [ -n "$RUN_CHECKS" ] && [ -f "$log" ]; then
             gap="$gap. Its output is in $log"
-            tail=$(tail -n "$RUN_GAP_TAIL_LINES" "$log" 2>/dev/null | LC_ALL=C awk -v max="$RUN_GAP_TAIL_CHARS" '
+            tail=$(tail -n "$RUN_GAP_TAIL_LINES" "$log" 2>/dev/null | env LC_ALL=C awk -v max="$RUN_GAP_TAIL_CHARS" '
                 { gsub(/[[:cntrl:]]/, " "); gsub(/^ +| +$/, ""); if ($0 != "") out = out (out == "" ? "" : " / ") $0 }
                 END { if (length(out) > max) out = "..." substr(out, length(out) - max + 1); print out }') || tail=""
             [ -z "$tail" ] || gap="$gap, ending: $tail"

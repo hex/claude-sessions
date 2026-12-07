@@ -61,7 +61,7 @@ add_release_hashes() {
             }
             printf '%s\n' "$digest"
         done < "$merged.files"
-    ) | LC_ALL=C sort -u > "$merged"
+    ) | env LC_ALL=C sort -u > "$merged"
     if grep -vqx '[0-9a-f]\{64\}' "$merged"; then
         echo "error: $table in $MANIFESTS_SRC holds an entry that is not a sha256: $(grep -vx '[0-9a-f]\{64\}' "$merged" | head -1)" >&2
         exit 1

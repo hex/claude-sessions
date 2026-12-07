@@ -1362,7 +1362,7 @@ _cs_prune_settings_backups() {  # file, [backup just written]
 # rather than beside _brief_sections because the unattended run's guard reads
 # its brief's ## Allowed commands too.
 cs_brief_section() {  # file, title
-    LC_ALL=C awk -v want="$2" '
+    env LC_ALL=C awk -v want="$2" '
         NR == 1 { sub(/^\xef\xbb\xbf/, "") }
         { sub(/\r$/, ""); sub(/[ \t]+$/, "") }
         /^(```|~~~)/ { fence = !fence }
@@ -1376,7 +1376,7 @@ cs_brief_section() {  # file, title
 # without one pair of backticks around the whole item. Any other line of the
 # section is prose, not an item.
 cs_brief_items() {  # file, title
-    cs_brief_section "$1" "$2" | LC_ALL=C awk '
+    cs_brief_section "$1" "$2" | env LC_ALL=C awk '
         /^[-*+][ \t]+/ {
             sub(/^[-*+][ \t]+/, "")
             if ($0 ~ /^`[^`]*`$/) $0 = substr($0, 2, length($0) - 2)
@@ -1391,7 +1391,7 @@ cs_brief_items() {  # file, title
 # section through this one rule, so an item the spawn accepts is the one
 # the hook hands out.
 cs_delivery_trim() {
-    LC_ALL=C awk '
+    env LC_ALL=C awk '
         function trim(s) { gsub(/^[[:space:]]+|[[:space:]]+$/, "", s); return s }
         {
             c = index($0, ":")
@@ -1407,7 +1407,7 @@ cs_delivery_trim() {
 # brief readers, as cs -spawn --unattended and the run's Stop hook read it
 # alike.
 cs_brief_goal_task() {  # ## Goal section text
-    printf '%s\n' "$1" | LC_ALL=C awk '
+    printf '%s\n' "$1" | env LC_ALL=C awk '
         { text = text " " $0 }
         END {
             gsub(/[[:space:]]+/, " ", text)

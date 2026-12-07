@@ -121,7 +121,7 @@ run_for() {  # secs, cmd
         ' "$1" bash -c "$2" < /dev/null &
     fi
     CHILD=$!
-    { printf '%s\n%s\n' "$CHILD" "$(LC_ALL=C ps -o lstart= -p "$CHILD")" > "$RESULTS/running.tmp" \
+    { printf '%s\n%s\n' "$CHILD" "$(env LC_ALL=C ps -o lstart= -p "$CHILD")" > "$RESULTS/running.tmp" \
         && mv "$RESULTS/running.tmp" "$RESULTS/running"; } 2> /dev/null
     wait "$CHILD" || rc=$?
     CHILD=""

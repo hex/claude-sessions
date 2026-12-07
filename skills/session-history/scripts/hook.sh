@@ -42,7 +42,7 @@ pick_keywords() {  # prompt
                 ident = ($0 ~ /[0-9_\/.-]/ || $0 ~ /[a-z][A-Z]/) ? 1 : 0
                 printf "%d\t%d\t%s\n", ident, length(w), w
             }' \
-        | LC_ALL=C sort -t "$(printf '\t')" -k1,1nr -k2,2nr -k3,3 \
+        | env LC_ALL=C sort -t "$(printf '\t')" -k1,1nr -k2,2nr -k3,3 \
         | awk -F '\t' 'NR <= 3 { print $3 }'
 }
 
@@ -59,7 +59,7 @@ cap_hits() {
 # characters four bytes wide would otherwise crowd out the scope block that
 # shares the hook's 8000-byte cap.
 cap_block() {
-    LC_ALL=C awk '{ n += length($0) + 1; if (n > 2000) exit; print }'
+    env LC_ALL=C awk '{ n += length($0) + 1; if (n > 2000) exit; print }'
 }
 
 # A budget in milliseconds: digits, at most seven of them, else the default.

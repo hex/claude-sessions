@@ -164,7 +164,7 @@ _closest_session_names() {  # name
                 d = edits(t, n)
                 if (d <= allowed || starts) printf "%d\t%s\n", d, $0
             }' \
-        | LC_ALL=C sort -t "$tab" -k1,1n -k2,2 \
+        | env LC_ALL=C sort -t "$tab" -k1,1n -k2,2 \
         | awk -F '\t' 'NR <= 3 { print $2 }'
 }
 
