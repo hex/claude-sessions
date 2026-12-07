@@ -687,6 +687,44 @@ test_a_whole_checkout_job_commits_with_the_sessions_root_inside_the_members_chec
     assert_not_exists "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/outcome.dirty" "nothing left dirty" || return 1
 }
 
+# cs -group add compares sessions by the folders they are, never by how the
+# name is spelled: a link to the group's own folder is the group itself, a
+# link to a member's folder is that member, and on a volume that ignores
+# letter case the group or a member typed in capitals is the same session.
+# The roster records the name on disk.
+test_group_add_compares_sessions_by_identity() {
+    local out rc=0
+    create_test_session studio > /dev/null
+    create_test_session game > /dev/null
+    ln -s "$CS_SESSIONS_ROOT/studio" "$CS_SESSIONS_ROOT/alias"
+    ln -s "$CS_SESSIONS_ROOT/game" "$CS_SESSIONS_ROOT/gamelink"
+    out=$(_in_group studio add alias --consent no 2>&1) || rc=$?
+    assert_eq "1" "$rc" "adding a link to the group's folder exits 1" || return 1
+    assert_eq "Error: cs -group add: alias is this group itself" "$out" "the link is the group itself" || return 1
+    _in_group studio add game --consent no > /dev/null || return 1
+    rc=0
+    out=$(_in_group studio add gamelink --consent yes 2>&1) || rc=$?
+    assert_eq "1" "$rc" "adding a link to a member's folder exits 1" || return 1
+    assert_eq "Error: cs -group add: gamelink is already a member of studio, as game; to change its consent, remove it with /group remove game and add it again" "$out" "the link is that member" || return 1
+    if [ ! -d "$CS_SESSIONS_ROOT/GAME" ]; then
+        SKIP_REASON="the volume tells letter case apart"
+        echo "  SKIP: $SKIP_REASON"
+        return 77
+    fi
+    rc=0
+    out=$(_in_group studio add STUDIO --consent no 2>&1) || rc=$?
+    assert_eq "1" "$rc" "adding the group in capitals exits 1" || return 1
+    assert_eq "Error: cs -group add: studio is this group itself" "$out" "the group in capitals is the group itself" || return 1
+    rc=0
+    out=$(_in_group studio add GAME --consent yes 2>&1) || rc=$?
+    assert_eq "1" "$rc" "adding a member in capitals exits 1" || return 1
+    assert_eq "Error: cs -group add: game is already a member of studio; to change its consent, remove it with /group remove game and add it again" "$out" "the member in capitals is that member" || return 1
+    create_test_session art > /dev/null
+    _in_group studio add Art --consent yes > /dev/null || return 1
+    assert_eq "$(printf 'game\nart')" "$(cat "$CS_SESSIONS_ROOT/studio/.cs/local/group/members")" "the roster records the name on disk" || return 1
+    assert_eq "art" "$(cat "$CS_SESSIONS_ROOT/.groups/consent/studio")" "and so does the consent file" || return 1
+}
+
 run_test test_opening_a_group_attaches_each_member_as_its_own_token
 run_test test_a_group_is_not_served_with_remote
 run_test test_group_add_refuses_what_cannot_be_a_member
@@ -710,5 +748,6 @@ run_test test_a_job_whose_member_folder_is_gone_closes
 run_test test_a_job_close_releases_its_claim_after_the_member_folder_is_made_again
 run_test test_a_read_job_closes_as_done_with_the_sessions_root_inside_a_repository
 run_test test_a_whole_checkout_job_commits_with_the_sessions_root_inside_the_members_checkout
+run_test test_group_add_compares_sessions_by_identity
 
 report_results

@@ -17373,8 +17373,27 @@ _group_has_member() {  # member
     return 1
 }
 
+# The roster entry of the current group that is session <name>'s folder
+# (-ef), printed; rc 1 when there is none. A link to a member's folder, or
+# the member typed in another letter case, is that member.
+_group_member_as() {  # name
+    local members r
+    members=$(_group_members "$_GROUP_DIR") || return 1
+    while IFS= read -r r; do
+        if [ "$r" = "$1" ] || [ "$SESSIONS_ROOT/$r" -ef "$SESSIONS_ROOT/$1" ]; then
+            printf '%s\n' "$r"
+            return 0
+        fi
+    done <<< "$members"
+    return 1
+}
+
+# Adds a member by the name its sessions-root entry has on disk, refusing a
+# feature, a name that is no session, a group, an encrypted session and the
+# group itself, and a session already on the roster; the last two are told
+# by the folders (-ef), never by how the name is spelled.
 _group_add() {  # member --consent yes|no
-    local m="${1:-}" consent="" roster consent_file lock
+    local m="${1:-}" consent="" roster consent_file lock same as=""
     [ $# -gt 0 ] && shift
     while [ $# -gt 0 ]; do
         case "$1" in
@@ -17396,7 +17415,8 @@ _group_add() {  # member --consent yes|no
     esac
     ( validate_session_name "$m" ) > /dev/null 2>&1 \
         || error "cs -group add: $m is not a session name"
-    [ "$m" != "$_GROUP_NAME" ] || error "cs -group add: $m is this group itself"
+    m=$(_on_disk_session_name "$m")
+    [ ! "$SESSIONS_ROOT/$m" -ef "$_GROUP_DIR" ] || error "cs -group add: $m is this group itself"
     is_session_dir "$SESSIONS_ROOT/$m" || error "cs -group add: $m is not a session"
     ! _group_members "$SESSIONS_ROOT/$m" > /dev/null \
         || error "cs -group add: $m is a group (it has members of its own); a member is not a group"
@@ -17408,9 +17428,10 @@ _group_add() {  # member --consent yes|no
     mkdir -p -- "$SESSIONS_ROOT/.groups/consent" || error "cs -group add: cannot make $SESSIONS_ROOT/.groups/consent"
     lock="$_GROUP_DIR/.cs/local/group/roster.lock"
     _cs_lock "$lock" 10 || error "cs -group add: another cs -group holds $lock; try again"
-    if _group_has_member "$m"; then
+    if same=$(_group_member_as "$m"); then
         _cs_unlock "$lock"
-        error "cs -group add: $m is already a member of $_GROUP_NAME; to change its consent, remove it with /group remove $m and add it again"
+        [ "$same" = "$m" ] || as=", as $same"
+        error "cs -group add: $m is already a member of $_GROUP_NAME$as; to change its consent, remove it with /group remove $same and add it again"
     fi
     if [ "$consent" = yes ]; then
         _group_rewrite add "$consent_file" "$m" || { _cs_unlock "$lock"; error "cs -group add: cannot write $consent_file"; }
