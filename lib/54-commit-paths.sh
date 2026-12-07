@@ -983,8 +983,13 @@ _commit_paths_from_job() {  # group/id
         || error "cs -commit-paths: --job takes <group>/<id>, not $1"
     # The taker is a session name, as the group is, before either is
     # resolved: a path that leads to the taker's folder is no taker.
-    if [ -n "${CLAUDE_SESSION_NAME:-}" ] && ! ( validate_session_name "$CLAUDE_SESSION_NAME" ) > /dev/null 2>&1; then
-        error "cs -commit-paths: CLAUDE_SESSION_NAME is not a session name: $CLAUDE_SESSION_NAME; nothing committed"
+    # A feature (<base>@<task>) is checked as a name that refers to a
+    # session, as validate_session_name admits no @.
+    if [ -n "${CLAUDE_SESSION_NAME:-}" ]; then
+        case "$CLAUDE_SESSION_NAME" in
+            *@*) ( validate_session_ref "$CLAUDE_SESSION_NAME" ) > /dev/null 2>&1 ;;
+            *) ( validate_session_name "$CLAUDE_SESSION_NAME" ) > /dev/null 2>&1 ;;
+        esac || error "cs -commit-paths: CLAUDE_SESSION_NAME is not a session name: $CLAUDE_SESSION_NAME; nothing committed"
     fi
     # The group and the taker are compared by their folder's one name, as
     # the claim records them, whatever spelling or link names them here. A

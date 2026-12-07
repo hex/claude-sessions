@@ -1287,8 +1287,8 @@ test_a_job_call_that_waits_for_the_lock_starts_from_the_head_the_call_before_it_
         "'$t/hook-held'" "'$t/hook-held'" "'$t/ready1'" "'$t/go'" > "$game/.git/hooks/pre-commit"
     chmod +x "$game/.git/hooks/pre-commit"
     mkdir -p "$t/perlbin"
-    printf '#!/bin/sh\ncase "$*" in *cs-commit-paths.lock*) printf x > %s ;; esac\nexec %s "$@"\n' \
-        "'$t/ready2'" "'$real_perl'" > "$t/perlbin/perl"
+    printf '#!/bin/sh\ncase "$*" in *cs-commit-paths.lock*) [ -e %s ] || { : > %s; printf x > %s; } ;; esac\nexec %s "$@"\n' \
+        "'$t/lock-reached'" "'$t/lock-reached'" "'$t/ready2'" "'$real_perl'" > "$t/perlbin/perl"
     chmod +x "$t/perlbin/perl"
     mkdir -p "$game/art"
     printf 'sky\n' > "$game/art/a.txt"
@@ -1317,7 +1317,8 @@ test_a_job_call_that_waits_for_the_lock_starts_from_the_head_the_call_before_it_
 
 # The taker is checked by name: a CLAUDE_SESSION_NAME that is no session
 # name (a path that leads to the taker's folder included) is refused before
-# it is resolved, and nothing is committed.
+# it is resolved, and nothing is committed; a feature's name is a session
+# name, refused as one that did not take the job.
 test_commit_paths_with_a_job_refuses_a_taker_that_is_no_session_name() {
     local game id name out rc
     _studio_with_game || return 1
@@ -1332,6 +1333,10 @@ test_commit_paths_with_a_job_refuses_a_taker_that_is_no_session_name() {
         assert_eq "Error: cs -commit-paths: CLAUDE_SESSION_NAME is not a session name: $name; nothing committed" \
             "$out" "the refusal names $name" || return 1
     done
+    rc=0
+    out=$(_commit_for_job game@x "studio/$id" "Paint the sky" art/a.txt 2>&1) || rc=$?
+    assert_eq "1" "$rc" "a feature that did not take the job exits 1" || return 1
+    assert_eq "Error: job studio/$id was taken by session studio, not game@x; nothing committed" "$out" "a feature is a session name, refused as no taker" || return 1
     assert_not_exists "$(_claim_dir "$game")/commits" "nothing committed" || return 1
 }
 
@@ -1481,7 +1486,8 @@ test_the_users_own_dot_files_at_a_sessions_root_at_a_repositorys_top_stay_change
 
 # With the sessions root at a repository's top, only the names cs makes
 # there leave the job machinery: a user's .landing-page/ and
-# .retire-notes.md are changed paths, while the folders /finish sets aside
+# .retire-notes.md (and a name that only looks like cs's, its pid empty)
+# are changed paths, while the folders /finish sets aside
 # (.landing-<worktree>.<pid>, .retire-<worktree>.<pid>), index.md and .voice
 # are cs's. A write set that names one of cs's records is refused, saying
 # cs keeps it; one that names the user's .landing-page/ commits there.
@@ -1504,12 +1510,13 @@ test_only_the_names_cs_makes_at_a_sessions_root_at_a_repositorys_top_are_cs_reco
     for w in index.md .landing-page/a.html .retire-notes.md .voice/mine.txt; do
         printf 'changed\n' >> "$root/$w"
     done
-    mkdir -p "$root/.landing-feat.4242" "$root/.retire-feat.4243"
+    mkdir -p "$root/.landing-feat.4242" "$root/.retire-feat.4243" "$root/.landing-feat.4244."
+    printf 'user\n' > "$root/.landing-feat.4244./z.txt"
     printf 'aside\n' > "$root/.landing-feat.4242/x.txt"
     printf 'aside\n' > "$root/.retire-feat.4243/y.txt"
     out=$(_in_group studio job-close "$id" --as "done" 2>&1) || rc=$?
     assert_eq "1" "$rc" "the user's files refuse done" || return 1
-    assert_eq "$(printf 'cs -group job-close: these paths changed after read job studio/%s started:\n  .landing-page/a.html\n  .retire-notes.md\nError: job studio/%s cannot close as done, as a read job changes nothing; undo those changes, or close it as failed or abandoned' "$id" "$id")" \
+    assert_eq "$(printf 'cs -group job-close: these paths changed after read job studio/%s started:\n  .landing-feat.4244./z.txt\n  .landing-page/a.html\n  .retire-notes.md\nError: job studio/%s cannot close as done, as a read job changes nothing; undo those changes, or close it as failed or abandoned' "$id" "$id")" \
         "$out" "the refusal lists the user's files alone" || return 1
     _in_group studio job-close "$id" --as abandoned > /dev/null || return 1
     git -C "$root" checkout -q -- index.md .landing-page/a.html .retire-notes.md .voice/mine.txt || return 1

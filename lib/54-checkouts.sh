@@ -102,7 +102,7 @@ _cs_root_record() {  # name
         esac
         pid="${1##*.}"
         case "$pid" in
-            *[!0-9]*) ;;
+            '' | *[!0-9]*) ;;
             *) return 0 ;;
         esac
     done
