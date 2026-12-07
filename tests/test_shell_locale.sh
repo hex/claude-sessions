@@ -26,7 +26,7 @@ _traced() {  # bash, shell code, args...
     env -i PATH="$PATH" HOME="$TEST_TMPDIR" ${utf8:+"LC_ALL=$utf8"} "$b" -c '
         lib="$1"; shift
         source "$lib/02-shared.sh"; source "$lib/30-worktree.sh"; source "$lib/40-state.sh"
-        source "$lib/65-sessions.sh"
+        source "$lib/54-commit-paths.sh"; source "$lib/65-sessions.sh"
         set -x
         '"$code" x "$LIB" "$@" 2>"$TEST_TMPDIR/trace"
 }
@@ -178,6 +178,57 @@ test_untracked_listing_input_counts_a_nested_repository_by_bytes() {
     done
 }
 
+# The branches cs -commit-paths reads before and after a commit are listed in
+# C-locale byte order (uppercase before "_" before lowercase), and joined in
+# that order: a branch on one side only gets "-" on the other.
+test_commit_paths_lists_and_joins_branches_in_byte_order() {
+    local r="$TEST_TMPDIR/r" b out sha
+    git -C "$TEST_TMPDIR" init -q r
+    git -C "$r" -c user.email=t@example.com -c user.name=t commit -q --allow-empty -m one
+    sha=$(git -C "$r" rev-parse HEAD)
+    git -C "$r" branch -q a
+    git -C "$r" branch -q B
+    git -C "$r" branch -q _x
+    git -C "$r" checkout -q --detach
+    git -C "$r" for-each-ref --format='%(refname:short)' refs/heads | grep -v -x -e a -e B -e _x \
+        | while IFS= read -r ref; do git -C "$r" branch -q -D "$ref"; done
+    printf 'refs/heads/B 1\nrefs/heads/a 2\n' > "$TEST_TMPDIR/before"
+    printf 'refs/heads/_x 3\nrefs/heads/a 4\n' > "$TEST_TMPDIR/after"
+    for b in $(every_bash); do
+        out="$(cd "$r" && _traced "$b" '_commit_paths_branches "$1" && cat "$1"' "$TEST_TMPDIR/branches")"
+        assert_eq "refs/heads/B $sha
+refs/heads/_x $sha
+refs/heads/a $sha" "$out" "$b: the branches, in byte order" || return 1
+        _assert_no_shell_locale "$b" _commit_paths_branches || return 1
+        out="$(_traced "$b" '_commit_paths_branch_changes "$1" "$2"' "$TEST_TMPDIR/before" "$TEST_TMPDIR/after")"
+        assert_eq "refs/heads/B 1 -
+refs/heads/_x - 3
+refs/heads/a 2 4" "$out" "$b: the branch changes, byte for byte" || return 1
+        _assert_no_shell_locale "$b" _commit_paths_branch_changes || return 1
+    done
+}
+
+# The set operations of cs -commit-paths sort NUL-ended names as bytes: what
+# is in one list and not the other, and the paths whose records differ, come
+# out in byte order, a multibyte name after the ASCII ones.
+test_commit_paths_set_operations_sort_names_as_bytes() {
+    local b out
+    printf '%s\0' B "$(printf 'caf\303\251')" _x a > "$TEST_TMPDIR/one"
+    printf '%s\0' _x > "$TEST_TMPDIR/two"
+    printf '%s\0' "w 1	B" "w 1	a" > "$TEST_TMPDIR/rec1"
+    printf '%s\0' "w 1	B" "w 2	a" "w 3	C" > "$TEST_TMPDIR/rec2"
+    for b in $(every_bash); do
+        out="$(_traced "$b" '_commit_paths_scratch="$3"; _commit_paths_minus "$1" "$2" | tr "\0" "\n"' \
+            "$TEST_TMPDIR/one" "$TEST_TMPDIR/two" "$TEST_TMPDIR")"
+        assert_eq "$(printf 'B\na\ncaf\303\251')" "$out" "$b: the names only in the first list, byte for byte" || return 1
+        _assert_no_shell_locale "$b" _commit_paths_minus || return 1
+        out="$(_traced "$b" '_commit_paths_scratch="$3"; _commit_paths_records_differ "$1" "$2" | tr "\0" "\n"' \
+            "$TEST_TMPDIR/rec1" "$TEST_TMPDIR/rec2" "$TEST_TMPDIR")"
+        assert_eq "$(printf 'C\na')" "$out" "$b: the paths whose records differ, byte for byte" || return 1
+        _assert_no_shell_locale "$b" _commit_paths_records_differ || return 1
+    done
+}
+
 echo ""
 echo "Shell locale tests"
 echo "=================="
@@ -191,5 +242,7 @@ run_test test_worktree_untracked_entries_sorts_in_byte_order
 run_test test_regenerable_filter_reads_paths_as_bytes
 run_test test_retire_trash_call_sizes_count_bytes
 run_test test_untracked_listing_input_counts_a_nested_repository_by_bytes
+run_test test_commit_paths_lists_and_joins_branches_in_byte_order
+run_test test_commit_paths_set_operations_sort_names_as_bytes
 
 report_results

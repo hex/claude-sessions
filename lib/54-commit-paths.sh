@@ -535,14 +535,14 @@ _commit_paths_stage_named() {  # index file, tmp folder
 # The branches, one "<refname> <sha>" line each, sorted by name, into <file>.
 _commit_paths_branches() {  # out file
     git for-each-ref --format='%(refname) %(objectname)' refs/heads > "$1.raw" \
-        && LC_ALL=C sort "$1.raw" > "$1"
+        && env LC_ALL=C sort "$1.raw" > "$1"
 }
 
 # The branches that differ between two _commit_paths_branches files, one
 # "<refname> <before> <after>" line each, "-" for a side that has no such
 # branch.
 _commit_paths_branch_changes() {  # before file, after file
-    LC_ALL=C join -a 1 -a 2 -e - -o 0,1.2,2.2 "$1" "$2" > "$1.joined" || return 1
+    env LC_ALL=C join -a 1 -a 2 -e - -o 0,1.2,2.2 "$1" "$2" > "$1.joined" || return 1
     awk '$2 != $3' "$1.joined"
 }
 
@@ -677,8 +677,8 @@ _commit_paths_print() {  # file
 _commit_paths_minus() {  # list a, list b
     local o
     o=$(mktemp "$_commit_paths_scratch/set.XXXXXX") || return 1
-    LC_ALL=C sort -z -u -- "$1" > "$o.a" && LC_ALL=C sort -z -u -- "$2" > "$o.b" \
-        && LC_ALL=C sort -z -- "$o.a" "$o.b" "$o.b" > "$o.s" || return 1
+    env LC_ALL=C sort -z -u -- "$1" > "$o.a" && env LC_ALL=C sort -z -u -- "$2" > "$o.b" \
+        && env LC_ALL=C sort -z -- "$o.a" "$o.b" "$o.b" > "$o.s" || return 1
     _commit_paths_once < "$o.s"
 }
 
@@ -785,13 +785,13 @@ _commit_paths_others_changed() {  # tmp folder
 _commit_paths_records_differ() {  # records, records
     local o rec tab=$'\t'
     o=$(mktemp "$_commit_paths_scratch/set.XXXXXX") || return 1
-    LC_ALL=C sort -z -- "$1" "$2" > "$o.s" || return 1
+    env LC_ALL=C sort -z -- "$1" "$2" > "$o.s" || return 1
     _commit_paths_once < "$o.s" > "$o.once"
     : > "$o.paths"
     while IFS= read -r -d '' rec; do
         printf '%s\0' "${rec#*$tab}" >> "$o.paths"
     done < "$o.once"
-    LC_ALL=C sort -z -u -- "$o.paths"
+    env LC_ALL=C sort -z -u -- "$o.paths"
 }
 
 # The entries of <index file> for the NUL-ended paths of <named file>, as git
