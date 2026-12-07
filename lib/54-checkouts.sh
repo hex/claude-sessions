@@ -388,7 +388,7 @@ _claims_root() {
 # the claim is staged, then published with ln, which refuses an existing
 # name. Called directly; each refusal is an error.
 _claim_publish() {  # key, toplevel, group, job, member
-    local key="$1" top="$2" root dir lock rec rc=0 c line path names stage f
+    local key="$1" top="$2" root dir lock rec rc=0 c line path names stage f foreign
     _cs_checkout_key_ok "$key" || error "cs: $key is not a checkout key"
     case "$top" in
         /*) ;;
@@ -436,6 +436,14 @@ _claim_publish() {  # key, toplevel, group, job, member
     for f in $_CLAIM_FACTS; do
         rm -f -- "${dir:?}/$f" || error "cannot remove the leftover $dir/$f"
     done
+    foreign=$(_claim_tidy "$dir") || error "cannot remove a file cs staged in $dir; no claim published"
+    if [ -n "$foreign" ]; then
+        case "$foreign" in
+            *", "*) foreign="$foreign, files" ;;
+            *) foreign="$foreign, a file" ;;
+        esac
+        printf '%s\n' "cs publishes the claim of job $3/$4 in $dir, which holds $foreign cs did not write" >&2
+    fi
     stage=$(mktemp "$dir/.claim.XXXXXX") || error "cannot stage a claim in $dir"
     if ! printf 'group: %s\njob: %s\nmember: %s\npath: %s\n' "$3" "$4" "$5" "$top" > "$stage" \
         || ! ln -- "$stage" "$dir/claim" 2>/dev/null; then
@@ -511,11 +519,51 @@ _claim_set_differs() {  # key, [file]
     cs_write_atomic "$f" env LC_ALL=C sort -z -u -- "$2"
 }
 
+# Removes from claim folder <dir> the stage files cs's writers leave when
+# they are killed: .claim.XXXXXX (_claim_publish), .snapshot.XXXXXX
+# (_claim_snapshot) and .cs-tmp.<fact>.XXXXXX (cs_write_atomic of a fact
+# file). Prints the names of the entries left that are neither claim, nor a
+# fact file, nor such a stage file, joined with ", ": files cs did not
+# write. rc 1 when a stage file cannot be removed. The caller holds
+# .checkouts/.mutex.lock.
+_claim_tidy() {  # claim dir
+    local e name f foreign=""
+    for e in "$1"/* "$1"/.[!.]* "$1"/..?*; do
+        [ -e "$e" ] || [ -L "$e" ] || continue
+        name="${e##*/}"
+        case "$name" in
+            claim) continue ;;
+            .claim.?????? | .snapshot.??????)
+                rm -f -- "$e" || return 1
+                continue
+                ;;
+            .cs-tmp.*.??????)
+                f="${name#.cs-tmp.}"
+                f="${f%.??????}"
+                case " $_CLAIM_FACTS " in
+                    *" $f "*)
+                        rm -f -- "$e" || return 1
+                        continue
+                        ;;
+                esac
+                ;;
+        esac
+        case " $_CLAIM_FACTS " in
+            *" $name "*) continue ;;
+        esac
+        foreign="${foreign:+$foreign, }$name"
+    done
+    [ -z "$foreign" ] || printf '%s\n' "$foreign"
+}
+
 # Removes job <group>/<job>'s claim on checkout <key>: each fact file by
-# name, then claim, then the folder. Refuses a claim naming another job;
-# passes when there is none. Holds .checkouts/.mutex.lock. Called directly.
+# name, then claim, then the stage files a killed writer left, then the
+# folder. A folder that holds a file cs did not write stays: the claim is
+# released all the same, and stderr names the file. Refuses a claim naming
+# another job; passes when there is none. Holds .checkouts/.mutex.lock.
+# Called directly.
 _claim_release() {  # key, group, job
-    local root dir lock names f
+    local root dir lock names f foreign
     root=$(_claims_root) || error "$SESSIONS_ROOT/.checkouts is not a folder cs can make or use; the claim of job $2/$3 stays"
     dir="$root/$1"
     lock="$root/.mutex.lock"
@@ -530,7 +578,12 @@ _claim_release() {  # key, group, job
         rm -f -- "$dir/claim" || error "cannot remove $dir/claim"
     fi
     if [ -d "$dir" ]; then
-        rmdir -- "$dir" 2>/dev/null || error "cannot remove $dir; something cs did not write is in it"
+        foreign=$(_claim_tidy "$dir") || error "cannot remove a file cs staged in $dir; the claim of job $2/$3 is released"
+        if [ -n "$foreign" ]; then
+            printf '%s\n' "cs released the claim of job $2/$3; $dir stays, as it holds $foreign, which cs did not write" >&2
+        else
+            rmdir -- "$dir" || error "cannot remove $dir; the claim of job $2/$3 is released"
+        fi
     fi
     _cs_unlock "$lock"
 }

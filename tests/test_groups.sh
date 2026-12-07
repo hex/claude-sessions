@@ -807,6 +807,34 @@ HOOK
     assert_not_exists "$claim/commits" "nothing was recorded in the other job's claim" || return 1
 }
 
+# The release removes the stage files a killed cs writer leaves in a claim
+# folder (.claim.*, .snapshot.*, .cs-tmp.<fact>.*), so the folder goes. A
+# file cs did not write keeps the folder: the close says the claim is
+# released and names the file, and the next job published there says so.
+test_a_claim_release_removes_cs_stage_files_and_names_a_foreign_file() {
+    local game id claim out id2
+    _studio_with_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    id=$(_self_job_on_game) || return 1
+    claim=$(_claim_dir "$game")
+    : > "$claim/.claim.Ab12Cd"
+    : > "$claim/.snapshot.Ef34Gh"
+    : > "$claim/.cs-tmp.head.Ij56Kl"
+    _in_group studio job-close "$id" --as abandoned > /dev/null || return 1
+    assert_not_exists "$claim" "the stage files went with the claim folder" || return 1
+
+    id=$(_self_job_on_game) || return 1
+    : > "$claim/notes.txt"
+    out=$(_in_group studio job-close "$id" --as abandoned 2>&1) || return 1
+    assert_eq "$(printf 'cs released the claim of job studio/%s; %s stays, as it holds notes.txt, which cs did not write\nstudio: job %s closed as abandoned.' "$id" "$claim" "$id")" \
+        "$out" "the close says what is true" || return 1
+    assert_eq "notes.txt" "$(ls -A "$claim")" "only the foreign file is left" || return 1
+    id2=$(_in_group studio job-new --member game --mode write --self --brief "$TEST_TMPDIR/brief.md" 2> "$TEST_TMPDIR/new.err") || return 1
+    assert_eq "cs publishes the claim of job studio/$id2 in $claim, which holds notes.txt, a file cs did not write" \
+        "$(cat "$TEST_TMPDIR/new.err")" "the publish names the file it finds" || return 1
+    assert_eq "studio" "$(sed -n 's/^group: //p' "$claim/claim")" "the new claim is published" || return 1
+}
+
 run_test test_opening_a_group_attaches_each_member_as_its_own_token
 run_test test_a_group_is_not_served_with_remote
 run_test test_group_add_refuses_what_cannot_be_a_member
@@ -834,5 +862,6 @@ run_test test_group_add_compares_sessions_by_identity
 run_test test_group_add_refuses_in_a_session_that_is_a_member
 run_test test_group_add_refuses_in_an_encrypted_session
 run_test test_a_job_commit_is_recorded_only_in_its_own_jobs_claim
+run_test test_a_claim_release_removes_cs_stage_files_and_names_a_foreign_file
 
 report_results
