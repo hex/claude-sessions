@@ -359,7 +359,7 @@ _commit_paths_rewind() {  # tmp folder, prev, start's branch or "", index file, 
             if [ "$ref" = "$startref" ]; then
                 startgone=1
             fi
-        elif [ "$new" = "$prev" ]; then
+        elif [ "$new" = "$prev" ] && [ "$old" = - ]; then
             :
         elif wt=$(_commit_paths_checked_out_elsewhere "$tmp/worktrees" "$ref" "$top"); then
             printf '  %s\n' "$ref is at $new and checked out in $wt, so cs left it" >> "$left"

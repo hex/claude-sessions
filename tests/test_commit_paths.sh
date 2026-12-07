@@ -1319,6 +1319,34 @@ these named files no longer hold on disk what they held at the call:
   art/a.txt" "$ERR" "the helper names the file the hook reset" || return 1
 }
 
+# A branch that was one commit atop the start before the call, and a
+# post-commit hook forces it onto the start and detaches HEAD. The branch
+# existed before the call, so the undo names it and leaves it, and exits 5.
+test_a_branch_a_hook_forces_onto_the_start_is_named() {
+    _mk_repo
+    local start branch ahead own
+    start=$(git -C "$REPO" rev-parse HEAD)
+    branch=$(git -C "$REPO" symbolic-ref HEAD)
+    ahead=$(git -C "$REPO" commit-tree -p HEAD -m ahead "HEAD^{tree}")
+    git -C "$REPO" update-ref refs/heads/ahead "$ahead"
+    _hook post-commit 'git rev-parse HEAD > .git/made
+git branch -q -f ahead HEAD^
+git checkout -q --detach'
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    _commit_paths -m one --since "$start" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    own=$(cat "$REPO/.git/made")
+    assert_eq "5" "$RC" "the forced branch is named: $ERR" || return 1
+    assert_eq "$start" "$(git -C "$REPO" rev-parse refs/heads/ahead)" "the branch stays where the hook put it" || return 1
+    assert_eq "git committed $own, but a hook moved HEAD or a branch during the call:
+  moved $branch back from $own to $start
+  pointed HEAD at $branch again
+cs could not put back where the work started, $branch at $start; left:
+  refs/heads/ahead is at $start; it was at $ahead, not at the start, so cs left it
+  the commit cs made is $own" "$ERR" "the helper names the branch it left" || return 1
+}
+
 run_test test_commits_the_named_paths_and_nothing_else
 run_test test_runs_from_a_folder_below_the_toplevel
 run_test test_refuses_a_path_outside_the_write_set
@@ -1391,4 +1419,5 @@ run_test test_a_branch_a_peer_moves_during_the_call_is_left_alone
 run_test test_a_branch_that_was_there_before_an_undone_call_stays
 run_test test_a_branch_a_hook_checks_out_in_a_new_worktree_stays
 run_test test_an_undone_call_names_the_named_files_a_hook_reset
+run_test test_a_branch_a_hook_forces_onto_the_start_is_named
 report_results
