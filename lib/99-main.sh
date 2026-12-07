@@ -250,6 +250,11 @@ main() {
             run_commit_paths "$@"
             return 0
             ;;
+        -group) # hidden: run by the /group skill inside a group's session, not typed by a user
+            shift
+            run_group "$@"
+            return 0
+            ;;
         -conversations)
             shift
             run_conversations "$@"

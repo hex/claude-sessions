@@ -1224,8 +1224,8 @@ EOF
 }
 
 # claude's arguments for one start, in _CS_CLAUDE_ARGS: the rails of the
-# session's unattended run while it is going (_unattended_add_rails), then the
-# site's own arguments, then the launch prompt when there is one, in claude's
+# session's unattended run while it is going (_unattended_add_rails), then a
+# group's member folders (_group_attach_args), then the site's own arguments, then the launch prompt when there is one, in claude's
 # one positional slot. Every site that starts claude builds its command line
 # here, so none can start a going run without its rails. A start of a going
 # run, fresh or a resume, whose launch prompt is none, or only the /color
@@ -1244,6 +1244,7 @@ _claude_launch_args() {  # session_name, launch_prompt, site arguments...
     shift 2
     _CS_CLAUDE_ARGS=()
     _unattended_add_rails "$name"
+    _group_attach_args "$name"
     _CS_CLAUDE_ARGS+=("$@")
     case "$prompt" in
         ''|'/color '*)
