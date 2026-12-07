@@ -17273,7 +17273,7 @@ _commit_paths_git_path() {  # toplevel, name
 # session than the taker runs it, when the job is closed or a read job, and
 # when the claim holds shared without <accept shared>.
 _commit_paths_from_job() {  # group/id, accept shared ("" or 1)
-    local group="${1%%/*}" id="${1#*/}" rec top dir rc=0 line taker="" head="" shared
+    local group="${1%%/*}" id="${1#*/}" rec top dir rc=0 line taker="" head="" shared one
     case "$1" in
         */*) ;;
         *) error "cs -commit-paths: --job takes <group>/<id>, not $1" ;;
@@ -17281,8 +17281,11 @@ _commit_paths_from_job() {  # group/id, accept shared ("" or 1)
     { ( validate_session_name "$group" ) > /dev/null 2>&1 && _job_id_ok "$id"; } \
         || error "cs -commit-paths: --job takes <group>/<id>, not $1"
     # The group and the taker are compared by their folder's one name, as
-    # the claim records them, whatever spelling or link names them here.
-    group=$(_session_entry_name "$group")
+    # the claim records them, whatever spelling or link names them here. A
+    # group whose folder only links reach has no one name, and is refused.
+    one=$(_session_entry_name "$group") \
+        || error "cs -commit-paths: the group $(_session_link_only_why "$group"); nothing committed"
+    group="$one"
     rec=$(cs_checkout_key "$PWD") || error "cs cannot read the checkout of $PWD; nothing committed"
     top="${rec#*$'\037'}"
     dir=$(_claim_of_job "$PWD" "$group" "$id") || rc=$?
@@ -17295,7 +17298,7 @@ _commit_paths_from_job() {  # group/id, accept shared ("" or 1)
         _claim_has "$dir" "$line" || error "job $1 has no $line in $dir yet; nothing committed"
     done
     taker=$(_claim_taken_field "$dir" session)
-    if [ -n "${CLAUDE_SESSION_NAME:-}" ] && [ "$(_session_entry_name "$CLAUDE_SESSION_NAME")" != "$taker" ]; then
+    if [ -n "${CLAUDE_SESSION_NAME:-}" ] && [ "$(_session_entry_name "$CLAUDE_SESSION_NAME" || :)" != "$taker" ]; then
         error "job $1 was taken by session ${taker:-?}, not $CLAUDE_SESSION_NAME; nothing committed"
     fi
     _job_record "$SESSIONS_ROOT/$group" "$id" || error "group $group has no job $id; nothing committed"
@@ -17462,9 +17465,10 @@ run_session_history_dirs() {
 # hidden verb runs in: a base session. Sets _GROUP_NAME and _GROUP_DIR. The
 # name is its folder's one name (_session_entry_name), whatever spelling or
 # link the session was opened as, so a claim, a take or a consent file never
-# records a name the group's claims are not found by.
+# records a name the group's claims are not found by. A session whose folder
+# only links reach has no one name, and is refused.
 _group_require_current() {
-    local name="${CLAUDE_SESSION_NAME:-}"
+    local name="${CLAUDE_SESSION_NAME:-}" one
     [ -n "$name" ] || error "cs -group runs inside the group's own session; CLAUDE_SESSION_NAME is not set"
     case "$name" in
         *@*) error "cs -group: $name is a feature; a group is a base session" ;;
@@ -17472,9 +17476,9 @@ _group_require_current() {
     ( validate_session_name "$name" ) > /dev/null 2>&1 \
         || error "cs -group: CLAUDE_SESSION_NAME is not a session name: $name"
     is_session_dir "$SESSIONS_ROOT/$name" || error "cs -group: $name is not a session"
-    name=$(_session_entry_name "$name")
-    _GROUP_NAME="$name"
-    _GROUP_DIR="$SESSIONS_ROOT/$name"
+    one=$(_session_entry_name "$name") || error "cs -group: $(_session_link_only_why "$name")"
+    _GROUP_NAME="$one"
+    _GROUP_DIR="$SESSIONS_ROOT/$one"
 }
 
 # cs -group add <member> --consent yes|no
@@ -22584,23 +22588,36 @@ _on_disk_session_name() {  # name
 # The one name of the session the sessions-root entry <name> leads to: the
 # entry that is that folder itself, no link, and the same folder (-ef), as
 # the root lists it, so the name typed in another letter case or a link to
-# the folder gives the folder's own name. When the folder lies outside the
-# root, so only links lead to it, the first of those links in byte order.
-# <name> itself when no entry leads anywhere under that name.
+# the folder gives the folder's own name. <name> itself when no entry leads
+# anywhere under that name. rc 1, printing nothing, when only links lead to
+# the folder (it lies outside the root, or deeper in it): it has no entry of
+# its own, so no one name.
 _session_entry_name() {  # name
-    local want="$SESSIONS_ROOT/$1" e real="" links=""
+    local want="$SESSIONS_ROOT/$1" e real="" linked=""
     [ -e "$want" ] || { printf '%s\n' "$1"; return 0; }
     for e in "$SESSIONS_ROOT"/*; do
         [ "$e" -ef "$want" ] || continue
         if [ -L "$e" ]; then
-            links="$links${e##*/}"$'\n'
+            linked=1
         else
             real="$real${e##*/}"$'\n'
         fi
     done
-    [ -n "$real" ] || real="$links"
-    [ -n "$real" ] || { printf '%s\n' "$1"; return 0; }
+    if [ -z "$real" ]; then
+        [ -z "$linked" ] || return 1
+        printf '%s\n' "$1"
+        return 0
+    fi
     printf '%s' "$real" | env LC_ALL=C sort | sed -n 1p
+}
+
+# Why the session <name> cannot be a group: only links lead to its folder
+# (_session_entry_name rc 1), so it has no one name a claim could record.
+# One line, naming the folder.
+_session_link_only_why() {  # name
+    local phys
+    phys=$(cd -P -- "$SESSIONS_ROOT/$1" 2>/dev/null && pwd -P) || phys="$SESSIONS_ROOT/$1"
+    printf '%s is a link to %s, a folder with no entry of its own under %s; a group must be a session under the sessions root\n' "$1" "$phys" "$SESSIONS_ROOT"
 }
 
 # Up to three existing sessions whose names are close to <name>, one per

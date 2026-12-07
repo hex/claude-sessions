@@ -125,23 +125,36 @@ _on_disk_session_name() {  # name
 # The one name of the session the sessions-root entry <name> leads to: the
 # entry that is that folder itself, no link, and the same folder (-ef), as
 # the root lists it, so the name typed in another letter case or a link to
-# the folder gives the folder's own name. When the folder lies outside the
-# root, so only links lead to it, the first of those links in byte order.
-# <name> itself when no entry leads anywhere under that name.
+# the folder gives the folder's own name. <name> itself when no entry leads
+# anywhere under that name. rc 1, printing nothing, when only links lead to
+# the folder (it lies outside the root, or deeper in it): it has no entry of
+# its own, so no one name.
 _session_entry_name() {  # name
-    local want="$SESSIONS_ROOT/$1" e real="" links=""
+    local want="$SESSIONS_ROOT/$1" e real="" linked=""
     [ -e "$want" ] || { printf '%s\n' "$1"; return 0; }
     for e in "$SESSIONS_ROOT"/*; do
         [ "$e" -ef "$want" ] || continue
         if [ -L "$e" ]; then
-            links="$links${e##*/}"$'\n'
+            linked=1
         else
             real="$real${e##*/}"$'\n'
         fi
     done
-    [ -n "$real" ] || real="$links"
-    [ -n "$real" ] || { printf '%s\n' "$1"; return 0; }
+    if [ -z "$real" ]; then
+        [ -z "$linked" ] || return 1
+        printf '%s\n' "$1"
+        return 0
+    fi
     printf '%s' "$real" | env LC_ALL=C sort | sed -n 1p
+}
+
+# Why the session <name> cannot be a group: only links lead to its folder
+# (_session_entry_name rc 1), so it has no one name a claim could record.
+# One line, naming the folder.
+_session_link_only_why() {  # name
+    local phys
+    phys=$(cd -P -- "$SESSIONS_ROOT/$1" 2>/dev/null && pwd -P) || phys="$SESSIONS_ROOT/$1"
+    printf '%s is a link to %s, a folder with no entry of its own under %s; a group must be a session under the sessions root\n' "$1" "$phys" "$SESSIONS_ROOT"
 }
 
 # Up to three existing sessions whose names are close to <name>, one per

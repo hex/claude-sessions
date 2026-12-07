@@ -957,7 +957,7 @@ _commit_paths_git_path() {  # toplevel, name
 # session than the taker runs it, when the job is closed or a read job, and
 # when the claim holds shared without <accept shared>.
 _commit_paths_from_job() {  # group/id, accept shared ("" or 1)
-    local group="${1%%/*}" id="${1#*/}" rec top dir rc=0 line taker="" head="" shared
+    local group="${1%%/*}" id="${1#*/}" rec top dir rc=0 line taker="" head="" shared one
     case "$1" in
         */*) ;;
         *) error "cs -commit-paths: --job takes <group>/<id>, not $1" ;;
@@ -965,8 +965,11 @@ _commit_paths_from_job() {  # group/id, accept shared ("" or 1)
     { ( validate_session_name "$group" ) > /dev/null 2>&1 && _job_id_ok "$id"; } \
         || error "cs -commit-paths: --job takes <group>/<id>, not $1"
     # The group and the taker are compared by their folder's one name, as
-    # the claim records them, whatever spelling or link names them here.
-    group=$(_session_entry_name "$group")
+    # the claim records them, whatever spelling or link names them here. A
+    # group whose folder only links reach has no one name, and is refused.
+    one=$(_session_entry_name "$group") \
+        || error "cs -commit-paths: the group $(_session_link_only_why "$group"); nothing committed"
+    group="$one"
     rec=$(cs_checkout_key "$PWD") || error "cs cannot read the checkout of $PWD; nothing committed"
     top="${rec#*$'\037'}"
     dir=$(_claim_of_job "$PWD" "$group" "$id") || rc=$?
@@ -979,7 +982,7 @@ _commit_paths_from_job() {  # group/id, accept shared ("" or 1)
         _claim_has "$dir" "$line" || error "job $1 has no $line in $dir yet; nothing committed"
     done
     taker=$(_claim_taken_field "$dir" session)
-    if [ -n "${CLAUDE_SESSION_NAME:-}" ] && [ "$(_session_entry_name "$CLAUDE_SESSION_NAME")" != "$taker" ]; then
+    if [ -n "${CLAUDE_SESSION_NAME:-}" ] && [ "$(_session_entry_name "$CLAUDE_SESSION_NAME" || :)" != "$taker" ]; then
         error "job $1 was taken by session ${taker:-?}, not $CLAUDE_SESSION_NAME; nothing committed"
     fi
     _job_record "$SESSIONS_ROOT/$group" "$id" || error "group $group has no job $id; nothing committed"

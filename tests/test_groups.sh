@@ -1245,11 +1245,9 @@ test_a_job_commit_moves_head_and_a_refused_accept_head_records_nothing() {
 # the claim, the take and the consent file record the name of the
 # sessions-root entry that is the folder itself (no link), so the group finds
 # its job whatever it was opened as, the job's own calls made under the
-# link's name commit, and the close releases the claim. A group whose folder
-# lies outside the root, reached through two links, records the first of
-# them in byte order, whichever it was opened as.
+# link's name commit, and the close releases the claim.
 test_a_group_opened_through_a_link_records_its_folders_name() {
-    local game id claim sha ext
+    local game id claim sha
     _studio_with_game || return 1
     game="$CS_SESSIONS_ROOT/game"
     ln -s studio "$CS_SESSIONS_ROOT/alias"
@@ -1274,17 +1272,42 @@ test_a_group_opened_through_a_link_records_its_folders_name() {
     assert_not_exists "$claim" "the close releases the claim" || return 1
     _in_group band job-new --member game --mode write --write art/ --self --brief "$TEST_TMPDIR/brief.md" > /dev/null || return 1
     _in_group band job-close "$(ls "$CS_SESSIONS_ROOT/band/.cs/local/jobs")" --as abandoned > /dev/null || return 1
+}
 
+# A session whose folder has no entry of its own under the sessions root,
+# only links to it, has no one name a claim could record: every group verb
+# refuses it, as does cs -commit-paths --job naming it, each naming the
+# folder; nothing is written for it.
+test_a_group_whose_folder_only_links_reach_is_refused() {
+    local ext game out rc args expected
+    create_test_session_with_git game > /dev/null
+    game="$CS_SESSIONS_ROOT/game"
     ext="$TEST_TMPDIR/elsewhere/crew"
     mkdir -p "${ext%/*}"
     mv "$(create_test_session crew)" "$ext"
     ln -s "$ext" "$CS_SESSIONS_ROOT/zeta"
     ln -s "$ext" "$CS_SESSIONS_ROOT/beta"
-    _in_group zeta add game --consent no > /dev/null || return 1
-    id=$(_in_group zeta job-new --member game --mode write --write art/ --self --brief "$TEST_TMPDIR/brief.md") || return 1
-    assert_eq "group: beta" "$(sed -n 1p "$claim/claim")" "the first link in byte order names the group" || return 1
-    _in_group zeta job-close "$id" --as abandoned > /dev/null || return 1
-    assert_not_exists "$claim" "the close releases that claim" || return 1
+    printf 'brief\n' > "$TEST_TMPDIR/brief.md"
+    expected="Error: cs -group: zeta is a link to $ext, a folder with no entry of its own under $CS_SESSIONS_ROOT; a group must be a session under the sessions root"
+    for args in "add game --consent no" "rm game" "list --porcelain" \
+        "job-new --member game --mode write --write art/ --self --brief $TEST_TMPDIR/brief.md" \
+        "jobs --porcelain" "job-close 1765000000-1-1 --as abandoned"; do
+        rc=0
+        # shellcheck disable=SC2086 # each verb's words, split on purpose
+        out=$(_in_group zeta $args 2>&1) || rc=$?
+        assert_eq "1" "$rc" "cs -group $args exits 1" || return 1
+        assert_eq "$expected" "$out" "cs -group $args names the folder" || return 1
+    done
+    assert_not_exists "$ext/.cs/local/group" "no roster written" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/.groups" "no consent written" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/.checkouts" "no claim written" || return 1
+    mkdir -p "$game/art"
+    printf 'sky\n' > "$game/art/a.txt"
+    rc=0
+    out=$(_commit_for_job zeta "zeta/1765000000-1-1" "Paint the sky" art/a.txt 2>&1) || rc=$?
+    assert_eq "1" "$rc" "cs -commit-paths --job zeta/... exits 1" || return 1
+    assert_eq "Error: cs -commit-paths: the group zeta is a link to $ext, a folder with no entry of its own under $CS_SESSIONS_ROOT; a group must be a session under the sessions root; nothing committed" \
+        "$out" "cs -commit-paths names the folder" || return 1
 }
 
 # With the sessions root at a repository's top, the user's own dot files
@@ -1506,6 +1529,7 @@ run_test test_job_close_releases_every_claim_that_names_the_job
 run_test test_accept_head_re_records_head_and_branch_and_keeps_the_commits
 run_test test_a_job_commit_moves_head_and_a_refused_accept_head_records_nothing
 run_test test_a_group_opened_through_a_link_records_its_folders_name
+run_test test_a_group_whose_folder_only_links_reach_is_refused
 run_test test_the_users_own_dot_files_at_a_sessions_root_at_a_repositorys_top_stay_changed_paths
 run_test test_a_claim_folder_under_a_name_that_is_no_key_holds_nothing
 run_test test_job_new_refuses_beside_a_claim_under_another_key_it_cannot_read

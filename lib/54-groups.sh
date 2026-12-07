@@ -8,9 +8,10 @@
 # hidden verb runs in: a base session. Sets _GROUP_NAME and _GROUP_DIR. The
 # name is its folder's one name (_session_entry_name), whatever spelling or
 # link the session was opened as, so a claim, a take or a consent file never
-# records a name the group's claims are not found by.
+# records a name the group's claims are not found by. A session whose folder
+# only links reach has no one name, and is refused.
 _group_require_current() {
-    local name="${CLAUDE_SESSION_NAME:-}"
+    local name="${CLAUDE_SESSION_NAME:-}" one
     [ -n "$name" ] || error "cs -group runs inside the group's own session; CLAUDE_SESSION_NAME is not set"
     case "$name" in
         *@*) error "cs -group: $name is a feature; a group is a base session" ;;
@@ -18,9 +19,9 @@ _group_require_current() {
     ( validate_session_name "$name" ) > /dev/null 2>&1 \
         || error "cs -group: CLAUDE_SESSION_NAME is not a session name: $name"
     is_session_dir "$SESSIONS_ROOT/$name" || error "cs -group: $name is not a session"
-    name=$(_session_entry_name "$name")
-    _GROUP_NAME="$name"
-    _GROUP_DIR="$SESSIONS_ROOT/$name"
+    one=$(_session_entry_name "$name") || error "cs -group: $(_session_link_only_why "$name")"
+    _GROUP_NAME="$one"
+    _GROUP_DIR="$SESSIONS_ROOT/$one"
 }
 
 # cs -group add <member> --consent yes|no
