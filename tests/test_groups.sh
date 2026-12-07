@@ -441,6 +441,7 @@ test_job_close_gives_done_unverified_when_a_hook_left_a_path_differing() {
     assert_eq "4" "$rc" "the helper exits 4" || return 1
     assert_eq "art/a.txt" "$(tr '\0' '\n' < "$(_claim_dir "$game")/differs")" "differs names the path" || return 1
     assert_eq "$sha" "$(cat "$(_claim_dir "$game")/commits")" "the standing commit is recorded" || return 1
+    assert_eq "$sha" "$(cat "$(_claim_dir "$game")/head")" "head moves to the standing commit" || return 1
     rm -f "$game/.git/hooks/pre-commit"
     git -C "$game" checkout -q -- art/a.txt
     _in_group studio job-close "$id" --as "done" > /dev/null || return 1

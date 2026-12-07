@@ -141,7 +141,7 @@ _session_entry_name() {  # name
     done
     [ -n "$real" ] || real="$links"
     [ -n "$real" ] || { printf '%s\n' "$1"; return 0; }
-    printf '%s' "$real" | env LC_ALL=C sort | head -n 1
+    printf '%s' "$real" | env LC_ALL=C sort | sed -n 1p
 }
 
 # Up to three existing sessions whose names are close to <name>, one per
