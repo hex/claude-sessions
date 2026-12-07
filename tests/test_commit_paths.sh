@@ -150,6 +150,27 @@ D	art/del.txt
 A	art/new.txt" "$(_head_changes)" "the commit holds the three named paths only" || return 1
     assert_eq "M  code/c.txt" "$(git -C "$REPO" status --porcelain=v1 -uall)" "the peer's file is still staged, and nothing else is dirty" || return 1
     _assert_no_copy_left || return 1
+    # A tracked folder replaced by a link and another by a file are committed
+    # as those replacements.
+    mkdir -p "$REPO/art/linked" "$REPO/art/filed"
+    echo x > "$REPO/art/linked/x.txt"
+    echo y > "$REPO/art/filed/y.txt"
+    git -C "$REPO" add art/linked art/filed
+    git -C "$REPO" commit -qm folders -- art/linked art/filed
+    head=$(git -C "$REPO" rev-parse HEAD)
+    _snap
+    rm -r "$REPO/art/linked" "$REPO/art/filed"
+    ln -s ../code/c.txt "$REPO/art/linked"
+    echo f > "$REPO/art/filed"
+    _name art/linked art/linked/x.txt art/filed art/filed/y.txt
+    _commit_paths -m "job two" --since "$head" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    assert_eq "0" "$RC" "the replacements are committed: $ERR" || return 1
+    assert_eq "A	art/filed
+A	art/linked
+D	art/filed/y.txt
+D	art/linked/x.txt" "$(_head_changes | LC_ALL=C sort)" "the commit holds each replacement" || return 1
+    assert_eq "120000" "$(git -C "$REPO" ls-tree HEAD art/linked | cut -c1-6)" "the link is committed as a link" || return 1
+    assert_eq "M  code/c.txt" "$(git -C "$REPO" status --porcelain=v1 -uall)" "nothing else is dirty after the replacements" || return 1
 }
 
 # Run from a folder below the toplevel, with a snapshot path relative to that

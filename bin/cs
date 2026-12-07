@@ -15987,7 +15987,7 @@ _commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, its bran
     # read from a scratch index the named paths are staged into before any
     # hook runs. The commit is checked against it below.
     cp -- "$index" "$tmp/expected.index" \
-        && GIT_INDEX_FILE="$tmp/expected.index" git --literal-pathspecs update-index --add --remove -z --stdin < "$tmp/named" >&2 \
+        && _commit_paths_stage_named "$tmp/expected.index" "$tmp" \
         && _commit_paths_entries "$tmp/expected.index" "$tmp/named" > "$tmp/expected" \
         || error "git cannot read the named paths into a scratch index; nothing committed"
     # The branches and HEAD before any hook can run: the undo moves only
@@ -16247,7 +16247,7 @@ _commit_paths_checked_out_elsewhere() {  # worktrees file, ref, top
 _commit_paths_print_named_lost() {  # tmp folder
     local tmp="$1"
     if cp -- "$tmp/expected.index" "$tmp/now.index" \
-        && GIT_INDEX_FILE="$tmp/now.index" git --literal-pathspecs update-index --add --remove -z --stdin < "$tmp/named" >&2 \
+        && _commit_paths_stage_named "$tmp/now.index" "$tmp" \
         && _commit_paths_entries "$tmp/now.index" "$tmp/named" > "$tmp/now" \
         && _commit_paths_records_differ "$tmp/expected" "$tmp/now" > "$tmp/named_lost"; then
         if [ -s "$tmp/named_lost" ]; then
@@ -16257,6 +16257,25 @@ _commit_paths_print_named_lost() {  # tmp folder
     else
         printf '%s\n' "cs cannot read the named files now, so it cannot say whether they still hold what they held at the call" >&2
     fi
+}
+
+# Stages the named paths (<tmp>/named) into <index file> as git commit --only
+# does: a path lstat cannot find, one beyond a link included, leaves the
+# index; any other is added with its filters, file mode and link, a file or a
+# link taking the place of a tracked folder (--replace).
+_commit_paths_stage_named() {  # index file, tmp folder
+    local p
+    : > "$2/named.absent"
+    : > "$2/named.present"
+    while IFS= read -r -d '' p; do
+        if [ -e "$p" ] || [ -L "$p" ]; then
+            printf '%s\0' "$p" >> "$2/named.present"
+        else
+            printf '%s\0' "$p" >> "$2/named.absent"
+        fi
+    done < "$2/named"
+    GIT_INDEX_FILE="$1" git --literal-pathspecs update-index --force-remove -z --stdin < "$2/named.absent" >&2 \
+        && GIT_INDEX_FILE="$1" git --literal-pathspecs update-index --add --remove --replace -z --stdin < "$2/named.present" >&2
 }
 
 # The branches, one "<refname> <sha>" line each, sorted by name, into <file>.
