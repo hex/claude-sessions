@@ -5432,7 +5432,7 @@ test_run_check_run_killed_outright_has_its_item_stopped() {
     local bin tool path leg=0 run pid item out started gone
     bin="$TEST_TMPDIR/no-timeout"
     mkdir -p "$bin"
-    for tool in bash perl mv sleep ps; do ln -s "$(command -v "$tool")" "$bin/$tool"; done
+    for tool in bash perl mv sleep ps env; do ln -s "$(command -v "$tool")" "$bin/$tool"; done
     for path in "$bin" "$PATH"; do
         leg=$((leg + 1))
         _un_verifying "ck$leg" '- `sleep 60`' '- the README says hello'
