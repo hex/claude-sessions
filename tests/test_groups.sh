@@ -888,6 +888,34 @@ test_a_refused_close_leaves_no_child_holding_the_helpers_lock() {
     [ $((t1 - t0)) -lt 10 ] || { echo "  FAIL: the helper took $((t1 - t0)) s"; return 1; }
 }
 
+# A close that cannot make the helper's lock file (the checkout's git folder
+# takes no new file) is no close under a running helper call, as no call
+# can hold that file either: it goes ahead, says on stderr which file it
+# could not make and why, and the member can then leave the roster.
+test_job_close_goes_ahead_when_it_cannot_make_the_helpers_lock() {
+    local game id out rc=0
+    _studio_with_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    printf 'brief\n' > "$TEST_TMPDIR/brief.md"
+    id=$(_in_group studio job-new --member game --mode read --self --brief "$TEST_TMPDIR/brief.md") || return 1
+    chmod a-w "$game/.git"
+    if { : > "$game/.git/probe"; } 2> /dev/null; then
+        rm -f "$game/.git/probe"
+        chmod u+w "$game/.git"
+        SKIP_REASON="this user writes in a folder with no write permission"
+        echo "  SKIP: $SKIP_REASON"
+        return 77
+    fi
+    out=$(_in_group studio job-close "$id" --as abandoned 2>&1) || rc=$?
+    chmod u+w "$game/.git"
+    assert_eq "0" "$rc" "the close exits 0: $out" || return 1
+    assert_eq "$(printf 'cs -group job-close: cs cannot make %s (Permission denied), so no cs -commit-paths call holds it; the close goes on without it\nstudio: job %s closed as abandoned.' "$game/.git/cs-commit-paths.lock" "$id")" \
+        "$out" "the close names the file it could not make and why" || return 1
+    assert_eq "outcome: abandoned" "$(cat "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/outcome")" "the outcome" || return 1
+    assert_not_exists "$(_claim_dir "$game")" "the claim is released" || return 1
+    _in_group studio rm game > /dev/null || return 1
+}
+
 run_test test_opening_a_group_attaches_each_member_as_its_own_token
 run_test test_a_group_is_not_served_with_remote
 run_test test_group_add_refuses_what_cannot_be_a_member
@@ -918,5 +946,6 @@ run_test test_a_job_commit_is_recorded_only_in_its_own_jobs_claim
 run_test test_a_claim_release_removes_cs_stage_files_and_names_a_foreign_file
 run_test test_job_new_self_replaces_a_stale_claim
 run_test test_a_refused_close_leaves_no_child_holding_the_helpers_lock
+run_test test_job_close_goes_ahead_when_it_cannot_make_the_helpers_lock
 
 report_results

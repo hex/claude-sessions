@@ -593,6 +593,15 @@ _job_close_verb() {  # <id> --as done|failed|abandoned
     _job_close "$_GROUP_NAME" "$id" "$asked"
 }
 
+# Why the lock file <lock> cannot be made or opened, in the OS's words,
+# printed; rc 1, printing nothing, when cs can open it to read and write.
+# Opening makes the file when it is missing, as _cs_lock does.
+_job_close_unopenable() {  # lock file
+    local err
+    ! err=$( { : 8<>"$1"; } 2>&1 ) || return 1
+    printf '%s\n' "${err##*: }"
+}
+
 # Closes job <id> of <group> as <asked>, design 4.4's rules: reads the
 # claim's facts and git, read only; writes outcome.dirty (the paths that
 # changed after the snapshot, NUL-ended, when there are any), then outcome;
@@ -610,7 +619,7 @@ _job_close_verb() {  # <id> --as done|failed|abandoned
 # scratch folder's trap stays its own; called directly.
 _job_close() (  # group, id, asked outcome
     local group="$1" id="$2" asked="$3" gdir="$SESSIONS_ROOT/$1" jobdir dir="" rc=0 top="" ctop gone="" lock=""
-    local key="" outcome reasons="" sha p line n=0 shown
+    local key="" outcome reasons="" sha p line n=0 shown why
     jobdir="$gdir/.cs/local/jobs/$id"
     unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
     # Every git the close runs, and every child its hooks leave running (an
@@ -635,9 +644,17 @@ _job_close() (  # group, id, asked outcome
     # claim's facts until outcome is written, then lets it go, so the
     # release in a subshell can take the claims' mutex. A checkout that is
     # gone, or no git checkout, has no helper call to wait for.
+    # A lock file cs cannot make or open is one no helper call holds
+    # either, as the helper takes the same file: the close goes on without it.
     if [ -n "$dir" ] && ctop=$(_claim_checkout "$dir") && lock=$(_commit_paths_lock_of "$ctop"); then
-        _cs_lock "$lock" 10 \
-            || error "cs -group job-close: a cs -commit-paths call holds $lock in $_JOB_MEMBER's checkout; job $group/$id stays open, try again once it ends"
+        if ! _cs_lock "$lock" 10; then
+            if why=$(_job_close_unopenable "$lock"); then
+                printf '%s\n' "cs -group job-close: cs cannot make $lock ($why), so no cs -commit-paths call holds it; the close goes on without it" >&2
+                lock=""
+            else
+                error "cs -group job-close: a cs -commit-paths call holds $lock in $_JOB_MEMBER's checkout; job $group/$id stays open, try again once it ends"
+            fi
+        fi
     else
         lock=""
     fi
