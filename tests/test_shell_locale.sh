@@ -187,6 +187,13 @@ test_untracked_listing_input_counts_a_nested_repository_by_bytes() {
 # assignment with no command after it. Lines ending in a backslash are joined
 # first, so an argument of an env that starts the line above is read as one;
 # the line number is the one the command starts on. Comment lines are skipped.
+# It reads lines, not shell grammar, so some prefixes go unseen: one behind a
+# redirection or an option (<in LC_ALL=C cmd, time -p LC_ALL=C cmd), a value
+# holding $( ), an escaped space or +=, a redirection between the assignment
+# and the command, one inside a quoted string or an eval or trap body, and a
+# line joined to a comment above it that ends in a backslash. Text that only
+# looks like a prefix (a trailing comment, a quoted string, a heredoc line, an
+# awk program) is reported.
 locale_prefixes() {  # bash file...
     awk '
         BEGIN {
