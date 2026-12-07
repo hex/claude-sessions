@@ -85,6 +85,8 @@ _cs_root_record() {  # name
     while [ -n "$rest" ]; do
         pat="${rest%% *}"
         rest="${rest#* }"
+        # The list's entries are patterns (.landing-*), matched as globs.
+        # shellcheck disable=SC2254
         case "$1" in
             $pat) return 0 ;;
         esac
