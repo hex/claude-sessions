@@ -628,7 +628,7 @@ _job_close() (  # group, id, asked outcome
     case "$rc" in
         0) key="${dir##*/}" ;;
         1) dir="" ;;
-        *) error "cs -group job-close: cs cannot read the claims, as $dir cannot be read; job $group/$id stays open" ;;
+        *) error "cs -group job-close: cs cannot read the claims in $SESSIONS_ROOT/.checkouts; job $group/$id stays open" ;;
     esac
     # A cs -commit-paths call holds the checkout's helper lock until its
     # commit is recorded; the close holds it from before it reads the

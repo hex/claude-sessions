@@ -856,6 +856,31 @@ test_job_new_self_replaces_a_stale_claim() {
     assert_eq "$(printf '%s\037game\037taken\037self\037-' "$id2")" "$(_in_group studio jobs --porcelain)" "the new job is taken" || return 1
 }
 
+# A close runs git status, and an fsmonitor hook leaves a child running in
+# the background each time git runs it: the child must not inherit the
+# helper's lock the close holds, so after a refused close the helper takes
+# the lock at once.
+test_a_refused_close_leaves_no_child_holding_the_helpers_lock() {
+    local game id t0 t1 rc=0 out
+    _studio_with_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    id=$(_self_job_on_game) || return 1
+    mkdir -p "$game/art"
+    printf 'sky\n' > "$game/art/a.txt"
+    mkfifo "$TEST_TMPDIR/fifo"
+    printf '#!/bin/sh\n(cat %s > /dev/null 2>&1 &)\nexit 1\n' "'$TEST_TMPDIR/fifo'" > "$TEST_TMPDIR/fsmonitor"
+    chmod +x "$TEST_TMPDIR/fsmonitor"
+    git -C "$game" config core.fsmonitor "$TEST_TMPDIR/fsmonitor"
+    _in_group studio job-close "$id" --as "done" > /dev/null 2>&1 && { echo "  FAIL: the close over a dirty path gave done"; return 1; }
+    t0=$(date +%s)
+    out=$(_commit_for_job studio "studio/$id" "Paint the sky" art/a.txt 2>&1) || rc=$?
+    t1=$(date +%s)
+    git -C "$game" config --unset core.fsmonitor
+    : <> "$TEST_TMPDIR/fifo"
+    assert_eq "0" "$rc" "the helper is not held off by the close's git child: $out" || return 1
+    [ $((t1 - t0)) -lt 10 ] || { echo "  FAIL: the helper took $((t1 - t0)) s"; return 1; }
+}
+
 run_test test_opening_a_group_attaches_each_member_as_its_own_token
 run_test test_a_group_is_not_served_with_remote
 run_test test_group_add_refuses_what_cannot_be_a_member
@@ -885,5 +910,6 @@ run_test test_group_add_refuses_in_an_encrypted_session
 run_test test_a_job_commit_is_recorded_only_in_its_own_jobs_claim
 run_test test_a_claim_release_removes_cs_stage_files_and_names_a_foreign_file
 run_test test_job_new_self_replaces_a_stale_claim
+run_test test_a_refused_close_leaves_no_child_holding_the_helpers_lock
 
 report_results
