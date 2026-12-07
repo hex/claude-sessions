@@ -1093,20 +1093,26 @@ test_a_claim_cs_cannot_read_makes_the_job_state_unknown() {
 }
 
 # Two claims naming one job (a claim folder copied by hand): the close
-# releases both and says how many, so no claim of a closed job holds a
-# checkout; a close that finds the job closed already does the same.
+# judges the job by the claim on its checkout, releases both and says how
+# many, so no claim of a closed job holds a checkout; a close that finds the
+# job closed already does the same.
 test_job_close_releases_every_claim_that_names_the_job() {
-    local game id claim out
+    local game id claim out sha
     _studio_with_game || return 1
     game="$CS_SESSIONS_ROOT/game"
     create_test_session band > /dev/null
     _in_group band add game --consent no > /dev/null || return 1
     id=$(_self_job_on_game) || return 1
     claim=$(_claim_dir "$game")
+    mkdir -p "$game/art"
+    printf 'sky\n' > "$game/art/a.txt"
+    sha=$(_commit_for_job studio "studio/$id" "Paint the sky" art/a.txt) || return 1
     cp -R "$claim" "$CS_SESSIONS_ROOT/.checkouts/1-1"
-    out=$(_in_group studio job-close "$id" --as abandoned 2>&1) || return 1
-    assert_eq "$(printf 'studio: job %s closed as abandoned.\nstudio: cs released the 2 claims that named job %s.' "$id" "$id")" \
+    out=$(_in_group studio job-close "$id" --as "done" 2>&1) || return 1
+    assert_eq "$(printf 'studio: job %s closed as done.\nstudio: cs released the 2 claims that named job %s.' "$id" "$id")" \
         "$out" "the close says how many claims it released" || return 1
+    assert_eq "$(printf 'outcome: done\ncommit: %s' "$sha")" "$(cat "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/outcome")" \
+        "the facts come from the claim on game's checkout, not the copy that sorts first" || return 1
     assert_not_exists "$claim" "the claim on game's checkout is released" || return 1
     assert_not_exists "$CS_SESSIONS_ROOT/.checkouts/1-1" "the copy is released" || return 1
     _in_group band job-new --member game --mode write --self --brief "$TEST_TMPDIR/brief.md" > /dev/null || return 1
