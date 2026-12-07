@@ -611,7 +611,7 @@ _job_close_verb() {  # <id> --as done|failed|abandoned
 # the close reads no status and refuses done. Runs in a subshell, so its
 # scratch folder's trap stays its own; called directly.
 _job_close() (  # group, id, asked outcome
-    local group="$1" id="$2" asked="$3" gdir="$SESSIONS_ROOT/$1" jobdir dir="" rc=0 top="" ctop gone=""
+    local group="$1" id="$2" asked="$3" gdir="$SESSIONS_ROOT/$1" jobdir dir="" rc=0 top="" ctop gone="" lock=""
     local key="" outcome reasons="" sha p line n=0 shown
     jobdir="$gdir/.cs/local/jobs/$id"
     unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
@@ -622,9 +622,21 @@ _job_close() (  # group, id, asked outcome
         1) dir="" ;;
         *) error "cs -group job-close: cs cannot read the claims in $SESSIONS_ROOT/.checkouts; job $group/$id stays open" ;;
     esac
+    # A cs -commit-paths call holds the checkout's helper lock until its
+    # commit is recorded; the close holds it from before it reads the
+    # claim's facts until outcome is written, then lets it go, so the
+    # release in a subshell can take the claims' mutex. A checkout that is
+    # gone, or no git checkout, has no helper call to wait for.
+    if [ -n "$dir" ] && ctop=$(_claim_checkout "$dir") && lock=$(_commit_paths_lock_of "$ctop"); then
+        _cs_lock "$lock" 10 \
+            || error "cs -group job-close: a cs -commit-paths call holds $lock in $_JOB_MEMBER's checkout; job $group/$id stays open, try again once it ends"
+    else
+        lock=""
+    fi
     if [ -f "$jobdir/outcome" ]; then
         outcome=$(_job_outcome_of "$jobdir")
         [ -n "$dir" ] || error "cs -group job-close: job $group/$id is closed already, as ${outcome:-?}"
+        _cs_unlock "$lock"
         ( _claim_release "$key" "$group" "$id" ) \
             || error "job $group/$id is closed as ${outcome:-?}, but its claim on $_JOB_MEMBER's checkout stays; run cs -group job-close $id again to release it"
         info "$group: job $id was closed as ${outcome:-?}; cs released its claim on $_JOB_MEMBER's checkout now."
@@ -747,6 +759,7 @@ _job_close() (  # group, id, asked outcome
     fi
     cs_write_atomic "$jobdir/outcome" cat -- "$tmp/outcome" \
         || error "cs -group job-close: cannot write $jobdir/outcome; job $group/$id stays open and holds its claim"
+    _cs_unlock "$lock"
     if [ -n "$dir" ]; then
         ( _claim_release "$key" "$group" "$id" ) \
             || error "job $group/$id is closed as $outcome, but its claim on $_JOB_MEMBER's checkout stays; run cs -group job-close $id again to release it"

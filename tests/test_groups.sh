@@ -757,6 +757,56 @@ test_group_add_refuses_in_an_encrypted_session() {
     assert_not_exists "$CS_SESSIONS_ROOT/studio/.cs/local/group/members" "studio gets no roster" || return 1
 }
 
+# A helper call for a job holds the checkout's helper lock until its commit
+# is recorded, and a close of that job waits for the lock: a close tried
+# from inside the commit's hook cannot release the claim under the call, so
+# no other job takes the checkout and the commit lands in its own job's
+# claim. A claim that no longer names the call's job gets nothing recorded.
+test_a_job_commit_is_recorded_only_in_its_own_jobs_claim() {
+    local game id claim sha out rc=0
+    _studio_with_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    id=$(_self_job_on_game) || return 1
+    claim=$(_claim_dir "$game")
+    cat > "$game/.git/hooks/pre-commit" << HOOK
+#!/bin/bash
+cd "$TEST_TMPDIR"
+rc=0
+CLAUDE_SESSION_NAME=studio CLAUDE_SESSION_DIR="$CS_SESSIONS_ROOT/studio" CLAUDE_SESSION_META_DIR="$CS_SESSIONS_ROOT/studio/.cs" \
+    "$CS_BIN" -group job-close "$id" --as abandoned > "$TEST_TMPDIR/close.out" 2>&1 || rc=\$?
+echo "\$rc" > "$TEST_TMPDIR/close.rc"
+rc=0
+CLAUDE_SESSION_NAME=studio CLAUDE_SESSION_DIR="$CS_SESSIONS_ROOT/studio" CLAUDE_SESSION_META_DIR="$CS_SESSIONS_ROOT/studio/.cs" \
+    "$CS_BIN" -group job-new --member game --mode write --self --brief "$TEST_TMPDIR/brief.md" > "$TEST_TMPDIR/new.out" 2>&1 || rc=\$?
+echo "\$rc" > "$TEST_TMPDIR/new.rc"
+exit 0
+HOOK
+    chmod +x "$game/.git/hooks/pre-commit"
+    mkdir -p "$game/art"
+    printf 'sky\n' > "$game/art/a.txt"
+    sha=$(_commit_for_job studio "studio/$id" "Paint the sky" art/a.txt) || return 1
+    rm -f "$game/.git/hooks/pre-commit"
+    assert_eq "1" "$(cat "$TEST_TMPDIR/close.rc")" "the close under the call exits 1" || return 1
+    assert_eq "Error: cs -group job-close: a cs -commit-paths call holds $game/.git/cs-commit-paths.lock in game's checkout; job studio/$id stays open, try again once it ends" \
+        "$(cat "$TEST_TMPDIR/close.out")" "the close says the helper holds the checkout" || return 1
+    assert_eq "1" "$(cat "$TEST_TMPDIR/new.rc")" "no other job takes the checkout under the call" || return 1
+    assert_eq "$sha" "$(cat "$claim/commits")" "the commit is recorded in its job's claim" || return 1
+    _in_group studio job-close "$id" --as "done" > /dev/null || return 1
+    assert_eq "$(printf 'outcome: done\ncommit: %s' "$sha")" "$(cat "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/outcome")" "the job closes as done with its commit" || return 1
+
+    id=$(_self_job_on_game) || return 1
+    claim=$(_claim_dir "$game")
+    printf '#!/bin/sh\nprintf "group: studio\\njob: 0000000000-1-1\\nmember: game\\npath: %s\\n" > "%s/claim"\n' "$game" "$claim" > "$game/.git/hooks/pre-commit"
+    chmod +x "$game/.git/hooks/pre-commit"
+    printf 'moon\n' > "$game/art/b.txt"
+    out=$(_commit_for_job studio "studio/$id" "Paint the moon" art/b.txt 2>&1) || rc=$?
+    assert_eq "0" "$rc" "the commit stands: $out" || return 1
+    sha=$(git -C "$game" rev-parse HEAD)
+    assert_eq "$(printf '%s\ncs recorded nothing in %s: its claim no longer names job studio/%s, so the commit %s is not among the job'"'"'s commits' "$sha" "$claim" "$id" "$sha")" \
+        "$out" "the helper says it recorded nothing" || return 1
+    assert_not_exists "$claim/commits" "nothing was recorded in the other job's claim" || return 1
+}
+
 run_test test_opening_a_group_attaches_each_member_as_its_own_token
 run_test test_a_group_is_not_served_with_remote
 run_test test_group_add_refuses_what_cannot_be_a_member
@@ -783,5 +833,6 @@ run_test test_a_whole_checkout_job_commits_with_the_sessions_root_inside_the_mem
 run_test test_group_add_compares_sessions_by_identity
 run_test test_group_add_refuses_in_a_session_that_is_a_member
 run_test test_group_add_refuses_in_an_encrypted_session
+run_test test_a_job_commit_is_recorded_only_in_its_own_jobs_claim
 
 report_results

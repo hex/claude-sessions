@@ -152,9 +152,14 @@ _commit_paths_main() {
     # One helper at a time in a checkout. Its lock and its copy of the index
     # live in the checkout's git folder, so they never show in its status.
     index=$(_commit_paths_git_path "$top" index) || error "git cannot name the index of $top"
-    lock=$(_commit_paths_git_path "$top" cs-commit-paths.lock) || error "git cannot name a lock in $top"
+    lock=$(_commit_paths_lock_of "$top") || error "git cannot name a lock in $top"
     _cs_lock "$lock" 30 \
         || error "another cs -commit-paths holds $lock; nothing committed, try again"
+    # job-close holds the same lock while it judges a job, so a call that
+    # waited behind a close finds its job closed and commits nothing.
+    if [ -n "$_commit_paths_claim" ] && ! _commit_paths_job_open; then
+        error "job $job was closed, or its claim released, while this call waited for $lock; nothing committed"
+    fi
     if [ -e "$index.lock" ] || [ -L "$index.lock" ]; then
         error "$index.lock exists: another git command holds the index, or one crashed; nothing committed"
     fi
@@ -895,6 +900,28 @@ _commit_paths_included() {  # path
     return 1
 }
 
+# The helper's lock of the checkout <folder> lies in: cs-commit-paths.lock
+# in its git folder (git rev-parse --git-path, read in <folder>), absolute.
+# One helper call at a time holds it, from before it reads the checkout
+# until its EXIT trap has recorded a job's commit; job-close holds it while
+# it judges a job, so no commit lands in a claim being closed.
+_commit_paths_lock_of() {  # folder in the checkout
+    local p
+    p=$( (unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE; cd -- "$1" && git rev-parse --git-path cs-commit-paths.lock) 2>/dev/null ) \
+        && [ -n "$p" ] || return 1
+    case "$p" in
+        /*) printf '%s\n' "$p" ;;
+        *) printf '%s\n' "$1/$p" ;;
+    esac
+}
+
+# True when the claim the --job call read still names its job and the job
+# has no outcome.
+_commit_paths_job_open() {
+    [ "$(_claim_names "$_commit_paths_claim/claim")" = "$_commit_paths_job_names" ] \
+        && [ ! -e "$_commit_paths_job_outcome" ]
+}
+
 # The absolute path of <name> in the git folder of the checkout at
 # <toplevel> (git rev-parse --git-path).
 _commit_paths_git_path() {  # toplevel, name
@@ -949,16 +976,30 @@ _commit_paths_from_job() {  # group/id, accept shared ("" or 1)
     fi
     _commit_paths_job_branch=$(_claim_line_fact "$dir" branch) || error "cs cannot read $dir/branch; nothing committed"
     _commit_paths_job_since="$last"
+    _commit_paths_job_names="$group"$'\037'"$id"
+    _commit_paths_job_outcome="$SESSIONS_ROOT/$group/.cs/local/jobs/$id/outcome"
+    _commit_paths_job_label="$1"
     _commit_paths_claim="$dir"
 }
 
-# At the exit of a --job call, in the EXIT trap, holding the helper's lock:
-# a commit that stands (exit 0 or 4) goes to the claim's commits and the
+# At the exit of a --job call, in the EXIT trap, holding the helper's lock,
+# when the claim still names the call's job (else nothing is recorded, and
+# stderr says so): a commit that stands (exit 0 or 4) goes to the claim's commits and the
 # leave file's paths to its left; exits 4 and 5 write the paths they named
 # to differs; exit 0 empties a differs there is. A write that fails is named
 # on stderr; the exit code stays the contract's.
 _commit_paths_record_job() {  # exit code
     local dir="$_commit_paths_claim" tmp="$_commit_paths_scratch"
+    local lost=""
+    if [ "$(_claim_names "$dir/claim")" != "$_commit_paths_job_names" ]; then
+        [ -z "$_commit_paths_sha" ] || lost=", so the commit $_commit_paths_sha is not among the job's commits"
+        case "$1" in
+            0 | 4 | 5)
+                printf '%s\n' "cs recorded nothing in $dir: its claim no longer names job $_commit_paths_job_label$lost" >&2
+                ;;
+        esac
+        return 0
+    fi
     case "$1" in
         0 | 4)
             if [ -n "$_commit_paths_sha" ] && ! _claim_add_commit "${dir##*/}" "$_commit_paths_sha"; then
