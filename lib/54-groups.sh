@@ -6,8 +6,9 @@
 
 # The group's own name and folder, from the environment of the session the
 # hidden verb runs in: a base session. Sets _GROUP_NAME and _GROUP_DIR. The
-# name is the one its sessions-root entry has on disk, so a claim or a job
-# never records a spelling the group's claims are not found by.
+# name is its folder's one name (_session_entry_name), whatever spelling or
+# link the session was opened as, so a claim, a take or a consent file never
+# records a name the group's claims are not found by.
 _group_require_current() {
     local name="${CLAUDE_SESSION_NAME:-}"
     [ -n "$name" ] || error "cs -group runs inside the group's own session; CLAUDE_SESSION_NAME is not set"
@@ -17,7 +18,7 @@ _group_require_current() {
     ( validate_session_name "$name" ) > /dev/null 2>&1 \
         || error "cs -group: CLAUDE_SESSION_NAME is not a session name: $name"
     is_session_dir "$SESSIONS_ROOT/$name" || error "cs -group: $name is not a session"
-    name=$(_on_disk_session_name "$name")
+    name=$(_session_entry_name "$name")
     _GROUP_NAME="$name"
     _GROUP_DIR="$SESSIONS_ROOT/$name"
 }

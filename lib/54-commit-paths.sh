@@ -964,6 +964,9 @@ _commit_paths_from_job() {  # group/id, accept shared ("" or 1)
     esac
     { ( validate_session_name "$group" ) > /dev/null 2>&1 && _job_id_ok "$id"; } \
         || error "cs -commit-paths: --job takes <group>/<id>, not $1"
+    # The group and the taker are compared by their folder's one name, as
+    # the claim records them, whatever spelling or link names them here.
+    group=$(_session_entry_name "$group")
     rec=$(cs_checkout_key "$PWD") || error "cs cannot read the checkout of $PWD; nothing committed"
     top="${rec#*$'\037'}"
     dir=$(_claim_of_job "$PWD" "$group" "$id") || rc=$?
@@ -976,7 +979,7 @@ _commit_paths_from_job() {  # group/id, accept shared ("" or 1)
         _claim_has "$dir" "$line" || error "job $1 has no $line in $dir yet; nothing committed"
     done
     taker=$(_claim_taken_field "$dir" session)
-    if [ -n "${CLAUDE_SESSION_NAME:-}" ] && [ "$CLAUDE_SESSION_NAME" != "$taker" ]; then
+    if [ -n "${CLAUDE_SESSION_NAME:-}" ] && [ "$(_session_entry_name "$CLAUDE_SESSION_NAME")" != "$taker" ]; then
         error "job $1 was taken by session ${taker:-?}, not $CLAUDE_SESSION_NAME; nothing committed"
     fi
     _job_record "$SESSIONS_ROOT/$group" "$id" || error "group $group has no job $id; nothing committed"

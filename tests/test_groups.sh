@@ -1240,6 +1240,52 @@ test_a_job_commit_moves_head_and_a_refused_accept_head_records_nothing() {
     assert_eq "Error: HEAD is $moved2, not $sha2, where the work started; nothing committed" "$out" "the plain call starts from head" || return 1
 }
 
+# A group opened through a link to its folder is one group with one name:
+# the claim, the take and the consent file record the name of the
+# sessions-root entry that is the folder itself (no link), so the group finds
+# its job whatever it was opened as, the job's own calls made under the
+# link's name commit, and the close releases the claim. A group whose folder
+# lies outside the root, reached through two links, records the first of
+# them in byte order, whichever it was opened as.
+test_a_group_opened_through_a_link_records_its_folders_name() {
+    local game id claim sha ext
+    _studio_with_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    ln -s studio "$CS_SESSIONS_ROOT/alias"
+    create_test_session band > /dev/null
+    _in_group band add game --consent no > /dev/null || return 1
+    create_test_session art > /dev/null
+    _in_group alias add art --consent yes > /dev/null || return 1
+    assert_eq "art" "$(cat "$CS_SESSIONS_ROOT/.groups/consent/studio")" "the consent file has the folder's name" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/.groups/consent/alias" "and none under the link's" || return 1
+    printf 'brief\n' > "$TEST_TMPDIR/brief.md"
+    id=$(_in_group alias job-new --member game --mode write --write art/ --self --brief "$TEST_TMPDIR/brief.md") || return 1
+    claim=$(_claim_dir "$game")
+    assert_eq "group: studio" "$(sed -n 1p "$claim/claim")" "the claim records the folder's name" || return 1
+    assert_eq "session: studio" "$(sed -n 2p "$claim/taken")" "the take records the folder's name" || return 1
+    assert_eq "$(printf '%s\037game\037taken\037self\037-' "$id")" "$(_in_group studio jobs --porcelain)" "the group finds its job by its folder's name" || return 1
+    assert_eq "$(printf '%s\037game\037taken\037self\037-' "$id")" "$(_in_group alias jobs --porcelain)" "and by the link's" || return 1
+    mkdir -p "$game/art"
+    printf 'sky\n' > "$game/art/a.txt"
+    sha=$(_commit_for_job alias "alias/$id" "Paint the sky" art/a.txt) || return 1
+    _in_group alias job-close "$id" --as "done" > /dev/null || return 1
+    assert_eq "$(printf 'outcome: done\ncommit: %s' "$sha")" "$(cat "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/outcome")" "the close judges the job" || return 1
+    assert_not_exists "$claim" "the close releases the claim" || return 1
+    _in_group band job-new --member game --mode write --write art/ --self --brief "$TEST_TMPDIR/brief.md" > /dev/null || return 1
+    _in_group band job-close "$(ls "$CS_SESSIONS_ROOT/band/.cs/local/jobs")" --as abandoned > /dev/null || return 1
+
+    ext="$TEST_TMPDIR/elsewhere/crew"
+    mkdir -p "${ext%/*}"
+    mv "$(create_test_session crew)" "$ext"
+    ln -s "$ext" "$CS_SESSIONS_ROOT/zeta"
+    ln -s "$ext" "$CS_SESSIONS_ROOT/beta"
+    _in_group zeta add game --consent no > /dev/null || return 1
+    id=$(_in_group zeta job-new --member game --mode write --write art/ --self --brief "$TEST_TMPDIR/brief.md") || return 1
+    assert_eq "group: beta" "$(sed -n 1p "$claim/claim")" "the first link in byte order names the group" || return 1
+    _in_group zeta job-close "$id" --as abandoned > /dev/null || return 1
+    assert_not_exists "$claim" "the close releases that claim" || return 1
+}
+
 run_test test_opening_a_group_attaches_each_member_as_its_own_token
 run_test test_a_group_is_not_served_with_remote
 run_test test_group_add_refuses_what_cannot_be_a_member
@@ -1279,5 +1325,6 @@ run_test test_a_claim_cs_cannot_read_makes_the_job_state_unknown
 run_test test_job_close_releases_every_claim_that_names_the_job
 run_test test_accept_head_re_records_head_and_branch_and_keeps_the_commits
 run_test test_a_job_commit_moves_head_and_a_refused_accept_head_records_nothing
+run_test test_a_group_opened_through_a_link_records_its_folders_name
 
 report_results

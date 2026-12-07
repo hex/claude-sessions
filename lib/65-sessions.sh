@@ -122,6 +122,28 @@ _on_disk_session_name() {  # name
         END { print (exact || found == "") ? name : found }'
 }
 
+# The one name of the session the sessions-root entry <name> leads to: the
+# entry that is that folder itself, no link, and the same folder (-ef), as
+# the root lists it, so the name typed in another letter case or a link to
+# the folder gives the folder's own name. When the folder lies outside the
+# root, so only links lead to it, the first of those links in byte order.
+# <name> itself when no entry leads anywhere under that name.
+_session_entry_name() {  # name
+    local want="$SESSIONS_ROOT/$1" e real="" links=""
+    [ -e "$want" ] || { printf '%s\n' "$1"; return 0; }
+    for e in "$SESSIONS_ROOT"/*; do
+        [ "$e" -ef "$want" ] || continue
+        if [ -L "$e" ]; then
+            links="$links${e##*/}"$'\n'
+        else
+            real="$real${e##*/}"$'\n'
+        fi
+    done
+    [ -n "$real" ] || real="$links"
+    [ -n "$real" ] || { printf '%s\n' "$1"; return 0; }
+    printf '%s' "$real" | env LC_ALL=C sort | head -n 1
+}
+
 # Up to three existing sessions whose names are close to <name>, one per
 # line, closest first. A name is close when it is at most one edit from a
 # <name> under five characters, or two from a longer one (inserting,
