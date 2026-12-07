@@ -319,6 +319,51 @@ test_job_new_self_refuses_while_the_members_session_runs() {
     assert_not_exists "$CS_SESSIONS_ROOT/studio/.cs/local/jobs" "no job" || return 1
 }
 
+# cs -commit-paths --job run in the member's checkout as the job's taker,
+# the paths on stdin.
+_commit_for_job() {  # session, job, message, path...
+    local session="$1" job="$2" msg="$3"
+    shift 3
+    (cd "$CS_SESSIONS_ROOT/game" && printf '%s\0' "$@" \
+        | CLAUDE_SESSION_NAME="$session" "$CS_BIN" -commit-paths -m "$msg" --job "$job")
+}
+
+# With --job, the helper takes the branch, the head, the snapshot and the
+# write set from the job and its claim: with the whole checkout as the write
+# set it commits a named path while .cs/README.md is modified and
+# .cs/brief.md is new, records each commit in the claim, and takes a second
+# commit atop the first (design test 8, first half).
+test_commit_paths_with_a_job_commits_and_records_each_commit() {
+    local game id claim sha1 sha2 out rc=0
+    _studio_with_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    printf 'brief\n' > "$TEST_TMPDIR/brief.md"
+    id=$(_in_group studio job-new --member game --mode write --self --brief "$TEST_TMPDIR/brief.md") || return 1
+    claim=$(_claim_dir "$game")
+    printf 'worker notes\n' >> "$game/.cs/README.md"
+    printf 'the brief\n' > "$game/.cs/brief.md"
+    mkdir -p "$game/art"
+    printf 'sky\n' > "$game/art/a.txt"
+    sha1=$(_commit_for_job studio "studio/$id" "Paint the sky" art/a.txt) || return 1
+    assert_eq "$(git -C "$game" rev-parse HEAD)" "$sha1" "the helper prints the commit it made" || return 1
+    assert_eq "art/a.txt" "$(git -C "$game" diff-tree -r --no-commit-id --name-only "$sha1")" "the commit holds the named path alone" || return 1
+    assert_eq "$(printf ' M .cs/README.md\n?? .cs/brief.md')" "$(git -C "$game" status --porcelain=v1 -uall)" "the session's records stay as they were" || return 1
+    printf 'moon\n' > "$game/art/b.txt"
+    sha2=$(_commit_for_job studio "studio/$id" "Paint the moon" art/b.txt) || return 1
+    assert_eq "$sha1" "$(git -C "$game" rev-parse "$sha2^")" "the second commit sits atop the first" || return 1
+    assert_eq "$(printf '%s\n%s' "$sha1" "$sha2")" "$(cat "$claim/commits")" "the claim records both commits" || return 1
+
+    printf 'stars\n' > "$game/art/c.txt"
+    out=$(_commit_for_job game "studio/$id" "Stars" art/c.txt 2>&1) || rc=$?
+    assert_eq "1" "$rc" "a session that did not take the job exits 1" || return 1
+    assert_eq "Error: job studio/$id was taken by session studio, not game; nothing committed" "$out" "the refusal names the taker" || return 1
+    rc=0
+    out=$(_commit_for_job studio "studio/0000000000-1-1" "Stars" art/c.txt 2>&1) || rc=$?
+    assert_eq "1" "$rc" "a job the claim does not name exits 1" || return 1
+    assert_eq "Error: the claim on $game is not job studio/0000000000-1-1's; nothing committed" "$out" "the refusal names the job" || return 1
+    assert_eq "$sha2" "$(git -C "$game" rev-parse HEAD)" "nothing more was committed" || return 1
+}
+
 run_test test_opening_a_group_attaches_each_member_as_its_own_token
 run_test test_a_group_is_not_served_with_remote
 run_test test_group_add_refuses_what_cannot_be_a_member
@@ -328,5 +373,6 @@ run_test test_job_new_writes_the_record_and_jobs_lists_it
 run_test test_job_new_refuses_a_job_it_cannot_record
 run_test test_job_new_self_holds_the_checkout_for_one_job
 run_test test_job_new_self_refuses_while_the_members_session_runs
+run_test test_commit_paths_with_a_job_commits_and_records_each_commit
 
 report_results

@@ -1,10 +1,20 @@
 # ABOUTME: cs -commit-paths (hidden): commit exactly the paths a caller names, inside its write
 # ABOUTME: set, then prove what the commit holds and what it left, undoing a commit a hook polluted.
 
-# cs -commit-paths -m <message> --since <sha> --within <path>... --snapshot <file>
-#                  [--leave-file <file>] [--include-dirty <path>]...
+# cs -commit-paths -m <message> (--job <group>/<id> | --since <sha> --within <path>... --snapshot <file>)
+#                  [--leave-file <file>] [--include-dirty <path>]... [--accept-shared]
 # A leave file holds NUL-ended paths the caller changed and leaves
 # uncommitted (build output, say).
+# With --job, the claim on the checkout it runs in must name that job, hold
+# its take and its snapshot, and, when CLAUDE_SESSION_NAME is set, have been
+# taken by that session. The start is the last commit the claim records, else
+# its head; HEAD must name the branch the claim recorded; the snapshot is the
+# claim's; the write set is the job's (a read job commits nothing); the
+# paths the claim's left file holds count as left. A claim holding shared (a
+# second session was let into the checkout) refuses unless --accept-shared.
+# A commit that stands (exit 0 or 4) is appended to the claim's commits and
+# the leave file's paths to its left; exits 4 and 5 write the paths they
+# name to its differs, which an exit 0 empties.
 # The paths to commit come on stdin, NUL-separated, relative to the toplevel
 # of the checkout it runs in. The rules are design section 6's; the exit
 # codes are architecture 4.5's:
@@ -55,16 +65,18 @@ run_commit_paths() {
 }
 
 _commit_paths_usage() {
-    error "Usage: cs -commit-paths -m <message> --since <sha> --within <path>... --snapshot <file> [--leave-file <file>] [--include-dirty <path>]..., the paths on stdin, NUL-separated"
+    error "Usage: cs -commit-paths -m <message> (--job <group>/<id> | --since <sha> --within <path>... --snapshot <file>) [--leave-file <file>] [--include-dirty <path>]... [--accept-shared], the paths on stdin, NUL-separated"
 }
 
 _commit_paths_main() {
-    local msg="" since="" snap="" leave="" top head start startref index lock state tmp p
+    local msg="" since="" snap="" leave="" job="" accept_shared="" top head start startref index lock state tmp p cur
     local -a within=()
     _commit_paths_include_dirty=()
+    _commit_paths_claim=""
+    _commit_paths_sha=""
     while [ $# -gt 0 ]; do
         case "$1" in
-            -m | --since | --within | --snapshot | --leave-file | --include-dirty)
+            -m | --since | --within | --snapshot | --leave-file | --include-dirty | --job)
                 [ $# -ge 2 ] || _commit_paths_usage
                 case "$1" in
                     -m) msg="$2" ;;
@@ -73,12 +85,21 @@ _commit_paths_main() {
                     --snapshot) snap="$2" ;;
                     --leave-file) leave="$2" ;;
                     --include-dirty) _commit_paths_include_dirty+=("$2") ;;
+                    --job) job="$2" ;;
                 esac
                 shift 2
                 ;;
+            --accept-shared) accept_shared=1; shift ;;
             *) _commit_paths_usage ;;
         esac
     done
+    if [ -n "$job" ]; then
+        [ -z "$since" ] && [ -z "$snap" ] && [ ${#within[@]} -eq 0 ] || _commit_paths_usage
+        _commit_paths_from_job "$job" "$accept_shared"
+        since="$_commit_paths_job_since"
+        snap="$_commit_paths_claim/snapshot"
+        within=("${_JOB_WRITES[@]}")
+    fi
     [ -n "$msg" ] && [ -n "$since" ] && [ -n "$snap" ] && [ ${#within[@]} -gt 0 ] || _commit_paths_usage
 
     tmp=$(mktemp -d "${TMPDIR:-/tmp}/cs-commit-paths.XXXXXX") || error "cannot make a scratch folder"
@@ -95,6 +116,10 @@ _commit_paths_main() {
         { [ -f "$leave" ] && cp -- "$leave" "$tmp/left"; } || error "cannot read the leave file $leave"
     else
         : > "$tmp/left"
+    fi
+    cp -- "$tmp/left" "$tmp/left_new" || error "cannot copy the leave file into $tmp"
+    if [ -n "$_commit_paths_claim" ] && _claim_has "$_commit_paths_claim" left; then
+        cat -- "$_commit_paths_claim/left" >> "$tmp/left" || error "cannot read $_commit_paths_claim/left"
     fi
 
     # One git for every call: PATH's, found once, whatever _CS_GIT the caller
@@ -133,6 +158,11 @@ _commit_paths_main() {
     start=$(git rev-parse --verify -q "$since^{commit}") || error "--since $since names no commit"
     [ "$head" = "$start" ] || error "HEAD is $head, not $start, where the work started; nothing committed"
     startref=$(git symbolic-ref -q HEAD) || startref=""
+    if [ -n "$_commit_paths_claim" ]; then
+        cur="${startref:-HEAD}"
+        [ "$cur" = "$_commit_paths_job_branch" ] \
+            || error "HEAD names $cur, not $_commit_paths_job_branch, where job $job started; nothing committed"
+    fi
     for state in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD BISECT_LOG rebase-merge rebase-apply; do
         state=$(git rev-parse --git-path "$state") || error "git cannot name $state in $top"
         if [ -e "$state" ]; then
@@ -236,6 +266,7 @@ _commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, its bran
         printf '%s\n' "git committed $own, but a hook moved HEAD or a branch during the call:" >&2
         _commit_paths_rewind "$tmp" "$prev" "$startref" "$index" "$copy" "$own"
     fi
+    _commit_paths_sha="$sha"
 
     # Proof 1: the commit's own diff names no path that was not named.
     git diff-tree -r --no-renames --name-only -z --no-commit-id "$prev" "$sha" > "$tmp/in_commit" \
@@ -658,6 +689,8 @@ _commit_paths_restore_index() {  # index file, copy
 
 # Removes the scratch folder, and the copy of the index unless exit 2 keeps it.
 _commit_paths_cleanup() {
+    local rc=$?
+    [ -z "$_commit_paths_claim" ] || _commit_paths_record_job "$rc"
     rm -rf -- "$_commit_paths_scratch"
     [ -z "$_commit_paths_copy" ] || [ -n "$_commit_paths_keep_copy" ] || rm -f -- "$_commit_paths_copy"
 }
@@ -668,6 +701,7 @@ _commit_paths_print() {  # file
     while IFS= read -r -d '' p; do
         printf '  %s\n' "$p" >&2
     done < "$1"
+    [ -z "$_commit_paths_claim" ] || cat -- "$1" >> "$_commit_paths_scratch/printed"
 }
 
 # The entries of NUL-ended list <a> that are not in list <b>, NUL-ended, each
@@ -865,5 +899,91 @@ _commit_paths_git_path() {  # toplevel, name
     case "$p" in
         /*) printf '%s\n' "$p" ;;
         *) printf '%s\n' "$1/$p" ;;
+    esac
+}
+
+# --job <group>/<id>: the facts the call takes from the job and the claim on
+# the checkout it runs in. Sets _commit_paths_claim (the claim folder),
+# _commit_paths_job_since, _commit_paths_job_branch and, through
+# _job_record, _JOB_WRITES. Errors, committing nothing, when the claim does
+# not name the job or does not hold its take and snapshot, when another
+# session than the taker runs it, when the job is closed or a read job, and
+# when the claim holds shared without <accept shared>.
+_commit_paths_from_job() {  # group/id, accept shared ("" or 1)
+    local group="${1%%/*}" id="${1#*/}" rec top dir rc=0 line taker="" last=""
+    case "$1" in
+        */*) ;;
+        *) error "cs -commit-paths: --job takes <group>/<id>, not $1" ;;
+    esac
+    { ( validate_session_name "$group" ) > /dev/null 2>&1 && _job_id_ok "$id"; } \
+        || error "cs -commit-paths: --job takes <group>/<id>, not $1"
+    rec=$(cs_checkout_key "$PWD") || error "cs cannot read the checkout of $PWD; nothing committed"
+    top="${rec#*$'\037'}"
+    dir=$(_claim_of_job "$PWD" "$group" "$id") || rc=$?
+    case "$rc" in
+        0) ;;
+        1) error "the claim on $top is not job $1's; nothing committed" ;;
+        *) error "cs cannot read the claim on $top; nothing committed" ;;
+    esac
+    for line in taken snapshot head branch; do
+        _claim_has "$dir" "$line" || error "job $1 has no $line in $dir yet; nothing committed"
+    done
+    while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in
+            "session: "?*) taker="${line#session: }"; break ;;
+        esac
+    done < "$dir/taken"
+    if [ -n "${CLAUDE_SESSION_NAME:-}" ] && [ "$CLAUDE_SESSION_NAME" != "$taker" ]; then
+        error "job $1 was taken by session ${taker:-?}, not $CLAUDE_SESSION_NAME; nothing committed"
+    fi
+    _job_record "$SESSIONS_ROOT/$group" "$id" || error "group $group has no job $id; nothing committed"
+    [ ! -e "$SESSIONS_ROOT/$group/.cs/local/jobs/$id/outcome" ] || error "job $1 is closed; nothing committed"
+    [ "$_JOB_MODE" = write ] || error "job $1 is a read job; it commits nothing"
+    if [ -z "$2" ] && _claim_has "$dir" shared && [ -s "$dir/shared" ]; then
+        error "another session was let into the checkout while job $1 holds it ($dir/shared); nothing committed. Pass --accept-shared only on the user's word: the job then closes as done-unverified"
+    fi
+    if _claim_has "$dir" commits; then
+        while IFS= read -r line || [ -n "$line" ]; do
+            [ -z "$line" ] || last="$line"
+        done < "$dir/commits"
+    fi
+    if [ -z "$last" ]; then
+        IFS= read -r last < "$dir/head" || [ -n "$last" ] || error "cs cannot read $dir/head; nothing committed"
+    fi
+    IFS= read -r _commit_paths_job_branch < "$dir/branch" || [ -n "$_commit_paths_job_branch" ] \
+        || error "cs cannot read $dir/branch; nothing committed"
+    _commit_paths_job_since="$last"
+    _commit_paths_claim="$dir"
+}
+
+# At the exit of a --job call, in the EXIT trap, holding the helper's lock:
+# a commit that stands (exit 0 or 4) goes to the claim's commits and the
+# leave file's paths to its left; exits 4 and 5 write the paths they named
+# to differs; exit 0 empties a differs there is. A write that fails is named
+# on stderr; the exit code stays the contract's.
+_commit_paths_record_job() {  # exit code
+    local dir="$_commit_paths_claim" tmp="$_commit_paths_scratch"
+    case "$1" in
+        0 | 4)
+            if [ -n "$_commit_paths_sha" ] && ! _claim_add_commit "${dir##*/}" "$_commit_paths_sha"; then
+                printf '%s\n' "cs could not record the commit $_commit_paths_sha in $dir/commits; the job's next call and its close will not see it" >&2
+            fi
+            if [ -s "$tmp/left_new" ] && ! cs_append_inside "$dir/left" cat -- "$tmp/left_new"; then
+                printf '%s\n' "cs could not record the leave file's paths in $dir/left" >&2
+            fi
+            ;;
+    esac
+    case "$1" in
+        0)
+            if [ -e "$dir/differs" ] && ! cs_write_atomic "$dir/differs" true; then
+                printf '%s\n' "cs could not empty $dir/differs" >&2
+            fi
+            ;;
+        4 | 5)
+            [ -e "$tmp/printed" ] || : > "$tmp/printed"
+            if ! cs_write_atomic "$dir/differs" env LC_ALL=C sort -z -u -- "$tmp/printed"; then
+                printf '%s\n' "cs could not record the paths it named in $dir/differs" >&2
+            fi
+            ;;
     esac
 }
