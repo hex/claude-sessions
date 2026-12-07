@@ -15902,8 +15902,22 @@ _claim_of_job() {  # folder, group, id
     printf '%s\n' "${rec##*$'\037'}"
 }
 
+# The entries under .checkouts that can hold a claim, one per line, in name
+# order: those whose name is a checkout key (_cs_checkout_key_ok). An entry
+# under any other name (a claim folder copied by hand to <key>.bak) holds no
+# claim any reader sees. The one list of them, which _claim_naming_job and
+# _claim_publish's -ef pass both read.
+_claim_folders() {
+    local d
+    for d in "$SESSIONS_ROOT/.checkouts"/*; do
+        [ -e "$d" ] || [ -L "$d" ] || continue
+        _cs_checkout_key_ok "${d##*/}" || continue
+        printf '%s\n' "$d"
+    done
+}
+
 # The claim folders whose claims name job <group>/<id>, one per line, in
-# name order, whatever checkout each lies on: a member folder deleted, or
+# name order (_claim_folders), whatever checkout each lies on: a member folder deleted, or
 # deleted and made again, no longer leads to them. One is the rule; more
 # come from a claim folder copied by hand. rc 1 when no claim names the
 # job; rc 2, printing
@@ -15918,9 +15932,8 @@ _claim_naming_job() {  # group, id
         printf '%s\n' "$root"
         return 2
     fi
-    for d in "$root"/*; do
-        [ -e "$d" ] || [ -L "$d" ] || continue
-        _cs_checkout_key_ok "${d##*/}" || continue
+    while IFS= read -r d; do
+        [ -n "$d" ] || continue
         if [ -L "$d" ] || [ ! -d "$d" ] || [ ! -r "$d" ] || [ ! -x "$d" ]; then
             printf '%s\n' "$d"
             return 2
@@ -15934,7 +15947,7 @@ _claim_naming_job() {  # group, id
         if [ "$(_claim_names "$c")" = "$1"$'\037'"$2" ]; then
             found="$found$d"$'\n'
         fi
-    done
+    done <<< "$(_claim_folders)"
     [ -n "$found" ] || return 1
     printf '%s' "$found"
 }
@@ -16073,8 +16086,8 @@ _claim_refuse_stale() {  # toplevel, stale record
 
 # Publishes job <group>/<job>'s claim on the checkout <key>, whose physical
 # toplevel is <toplevel>, for <member>. Passes when the claim there names
-# this same job; refuses any other live claim there, and another claim whose
-# path is -ef <toplevel> (a remounted device gives one checkout a second
+# this same job; refuses any other live claim there, and another claim
+# (_claim_folders) whose path is -ef <toplevel> (a remounted device gives one checkout a second
 # key). A stale claim there or under another key is refused too
 # (_claim_refuse_stale), and stays. Holds
 # .checkouts/.mutex.lock; removes fact files a claim left behind by name;
@@ -16108,7 +16121,9 @@ _claim_publish() {  # key, toplevel, group, job, member
         3) _claim_refuse_stale "$top" "$rec" ;;
         *) error "cs cannot read the claim on $top${rec:+ ($rec)}" ;;
     esac
-    for c in "$root"/*/claim; do
+    while IFS= read -r c; do
+        [ -n "$c" ] || continue
+        c="$c/claim"
         [ -e "$c" ] || continue
         [ "$c" != "$dir/claim" ] || continue
         path=""
@@ -16124,7 +16139,7 @@ _claim_publish() {  # key, toplevel, group, job, member
             names=$(_claim_names "$c") || names="?"
             error "$top is held by job ${names%%$'\037'*}/${names#*$'\037'} under another key ($c); it takes no other job until that one is closed"
         fi
-    done
+    done <<< "$(_claim_folders)"
     mkdir -p -- "$dir" || error "cannot make $dir"
     for f in $_CLAIM_FACTS; do
         rm -f -- "${dir:?}/$f" || error "cannot remove the leftover $dir/$f"

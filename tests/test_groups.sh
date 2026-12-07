@@ -1324,6 +1324,25 @@ test_the_users_own_dot_files_at_a_sessions_root_at_a_repositorys_top_stay_change
     assert_eq "$(printf 'outcome: done\ncommit: %s' "$sha")" "$(cat "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/outcome")" "the write job closes as done" || return 1
 }
 
+# A copy of a claim folder under a name that is no checkout key holds no
+# claim: no reader of the claims reads it, so the close releases the job's
+# own claim alone, and another group's job on the checkout goes ahead.
+test_a_claim_folder_under_a_name_that_is_no_key_holds_nothing() {
+    local game id claim out
+    _studio_with_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    create_test_session band > /dev/null
+    _in_group band add game --consent no > /dev/null || return 1
+    printf 'brief\n' > "$TEST_TMPDIR/brief.md"
+    id=$(_in_group studio job-new --member game --mode write --write art/ --self --brief "$TEST_TMPDIR/brief.md") || return 1
+    claim=$(_claim_dir "$game")
+    cp -R "$claim" "$claim.bak"
+    out=$(_in_group studio job-close "$id" --as abandoned 2>&1) || return 1
+    assert_eq "studio: job $id closed as abandoned." "$out" "the close releases one claim" || return 1
+    assert_not_exists "$claim" "the job's claim is released" || return 1
+    _in_group band job-new --member game --mode write --write art/ --self --brief "$TEST_TMPDIR/brief.md" > /dev/null || return 1
+}
+
 run_test test_opening_a_group_attaches_each_member_as_its_own_token
 run_test test_a_group_is_not_served_with_remote
 run_test test_group_add_refuses_what_cannot_be_a_member
@@ -1365,5 +1384,6 @@ run_test test_accept_head_re_records_head_and_branch_and_keeps_the_commits
 run_test test_a_job_commit_moves_head_and_a_refused_accept_head_records_nothing
 run_test test_a_group_opened_through_a_link_records_its_folders_name
 run_test test_the_users_own_dot_files_at_a_sessions_root_at_a_repositorys_top_stay_changed_paths
+run_test test_a_claim_folder_under_a_name_that_is_no_key_holds_nothing
 
 report_results
