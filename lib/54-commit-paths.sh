@@ -7,19 +7,21 @@
 # uncommitted (build output, say).
 # With --job, the claim on the checkout it runs in must name that job, hold
 # its take and its snapshot, and, when CLAUDE_SESSION_NAME is set, have been
-# taken by that session. The start is the last commit the claim records, else
-# its head; HEAD must name the branch the claim recorded; the snapshot is the
-# claim's; the write set is the job's (a read job commits nothing); the
+# taken by that session. The start is the claim's head; HEAD must name the
+# branch the claim recorded; the snapshot is the claim's; the write set is the job's (a read job commits nothing); the
 # paths the claim's left file holds count as left. A claim holding shared (a
 # second session was let into the checkout) refuses unless --accept-shared.
 # --accept-head, with --job only, given once the user has looked at a HEAD
-# that moved off where the job's work stands: after the job's checks, under
-# the helper's lock, the claim's head and branch are re-recorded from the
-# checkout as it is now and the call starts there; the recorded commits are
-# kept, so a done close still needs each reachable from HEAD.
-# A commit that stands (exit 0 or 4) is appended to the claim's commits and
-# the leave file's paths to its left; exits 4 and 5 write the paths they
-# name to its differs, which an exit 0 empties.
+# that moved off where the job's work stands: the call starts from HEAD and
+# the branch HEAD names as they are now, in place of the claim's head and
+# branch, and writes no claim fact until it commits; the recorded commits
+# are kept, so a done close still needs each reachable from HEAD.
+# A commit that stands (exit 0 or 4) is appended to the claim's commits,
+# the claim's head moves to it and its branch to the one HEAD names
+# (design section 6, rule 12), and the leave file's paths go to its left;
+# exits 4 and 5 write the paths they name to its differs, which an exit 0
+# empties. A call that commits nothing that stands changes none of head,
+# branch and commits.
 # The paths to commit come on stdin, NUL-separated, relative to the toplevel
 # of the checkout it runs in. The rules are design section 6's; the exit
 # codes are architecture 4.5's:
@@ -79,6 +81,7 @@ _commit_paths_main() {
     _commit_paths_include_dirty=()
     _commit_paths_claim=""
     _commit_paths_sha=""
+    _commit_paths_startref=""
     while [ $# -gt 0 ]; do
         case "$1" in
             -m | --since | --within | --snapshot | --leave-file | --include-dirty | --job)
@@ -169,11 +172,8 @@ _commit_paths_main() {
         error "job $job was closed, or its claim released, while this call waited for $lock; nothing committed"
     fi
     if [ -n "$accept_head" ]; then
-        _claim_record_head "${_commit_paths_claim##*/}" "$top"
-        since=$(_claim_line_fact "$_commit_paths_claim" head) \
-            || error "cs cannot read $_commit_paths_claim/head; nothing committed"
-        _commit_paths_job_branch=$(_claim_line_fact "$_commit_paths_claim" branch) \
-            || error "cs cannot read $_commit_paths_claim/branch; nothing committed"
+        since=$(git rev-parse --verify -q HEAD) || error "$top has no commit yet"
+        _commit_paths_job_branch=$(git symbolic-ref -q HEAD) || _commit_paths_job_branch=HEAD
     fi
     if [ -e "$index.lock" ] || [ -L "$index.lock" ]; then
         error "$index.lock exists: another git command holds the index, or one crashed; nothing committed"
@@ -182,6 +182,7 @@ _commit_paths_main() {
     start=$(git rev-parse --verify -q "$since^{commit}") || error "--since $since names no commit"
     [ "$head" = "$start" ] || error "HEAD is $head, not $start, where the work started; nothing committed"
     startref=$(git symbolic-ref -q HEAD) || startref=""
+    _commit_paths_startref="$startref"
     if [ -n "$_commit_paths_claim" ]; then
         cur="${startref:-HEAD}"
         [ "$cur" = "$_commit_paths_job_branch" ] \
@@ -956,7 +957,7 @@ _commit_paths_git_path() {  # toplevel, name
 # session than the taker runs it, when the job is closed or a read job, and
 # when the claim holds shared without <accept shared>.
 _commit_paths_from_job() {  # group/id, accept shared ("" or 1)
-    local group="${1%%/*}" id="${1#*/}" rec top dir rc=0 line taker="" last="" shared
+    local group="${1%%/*}" id="${1#*/}" rec top dir rc=0 line taker="" head="" shared
     case "$1" in
         */*) ;;
         *) error "cs -commit-paths: --job takes <group>/<id>, not $1" ;;
@@ -985,12 +986,9 @@ _commit_paths_from_job() {  # group/id, accept shared ("" or 1)
     if [ -z "$2" ] && [ -n "$shared" ]; then
         error "another session was let into the checkout while job $1 holds it ($dir/shared); nothing committed. Pass --accept-shared only on the user's word: the job then closes as done-unverified"
     fi
-    last=$(_claim_commits "$dir" | tail -n 1)
-    if [ -z "$last" ]; then
-        last=$(_claim_line_fact "$dir" head) || error "cs cannot read $dir/head; nothing committed"
-    fi
+    head=$(_claim_line_fact "$dir" head) || error "cs cannot read $dir/head; nothing committed"
     _commit_paths_job_branch=$(_claim_line_fact "$dir" branch) || error "cs cannot read $dir/branch; nothing committed"
-    _commit_paths_job_since="$last"
+    _commit_paths_job_since="$head"
     _commit_paths_job_names="$group"$'\037'"$id"
     _commit_paths_job_outcome="$SESSIONS_ROOT/$group/.cs/local/jobs/$id/outcome"
     _commit_paths_job_label="$1"
@@ -1018,7 +1016,11 @@ _commit_paths_record_job() {  # exit code
     case "$1" in
         0 | 4)
             if [ -n "$_commit_paths_sha" ] && ! _claim_add_commit "${dir##*/}" "$_commit_paths_sha"; then
-                printf '%s\n' "cs could not record the commit $_commit_paths_sha in $dir/commits; the job's next call and its close will not see it" >&2
+                printf '%s\n' "cs could not record the commit $_commit_paths_sha in $dir/commits; the job's close will not see it" >&2
+            fi
+            if [ -n "$_commit_paths_sha" ] \
+                && ! _claim_record_head "${dir##*/}" "$_commit_paths_sha" "${_commit_paths_startref:-HEAD}"; then
+                printf '%s\n' "cs could not move $dir/head to the commit $_commit_paths_sha; the job's next call is refused unless it passes --accept-head" >&2
             fi
             if [ -s "$tmp/left_new" ] && ! _claim_add_left "${dir##*/}" "$tmp/left_new"; then
                 printf '%s\n' "cs could not record the leave file's paths in $dir/left" >&2

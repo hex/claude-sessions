@@ -1131,8 +1131,9 @@ test_job_close_releases_every_claim_that_names_the_job() {
 
 # HEAD moved off where a job's work stands (here onto another branch made
 # where the job started, so its first commit is off HEAD): cs -commit-paths
-# --job refuses, and with --accept-head re-records head and branch from the
-# checkout as it is now, keeps the recorded commits and commits. A done
+# --job refuses, and with --accept-head starts from the checkout as it is
+# now, keeps the recorded commits, commits, and records head (its commit)
+# and branch anew. A done
 # close still checks every recorded commit from the new HEAD. --accept-head
 # re-records nothing for a read job, which the helper refuses, and is no
 # flag of a call without --job.
@@ -1156,7 +1157,7 @@ test_accept_head_re_records_head_and_branch_and_keeps_the_commits() {
         | CLAUDE_SESSION_NAME=studio "$CS_BIN" -commit-paths -m "Paint the moon" --job "studio/$id" --accept-head) || return 1
     assert_eq "$sha2" "$(git -C "$game" rev-parse HEAD)" "--accept-head commits" || return 1
     assert_eq "$head0" "$(git -C "$game" rev-parse "$sha2^")" "the commit sits atop HEAD as it was" || return 1
-    assert_eq "$head0" "$(cat "$claim/head")" "head is re-recorded" || return 1
+    assert_eq "$sha2" "$(cat "$claim/head")" "head is re-recorded, at the commit" || return 1
     assert_eq "refs/heads/side" "$(cat "$claim/branch")" "branch is re-recorded" || return 1
     assert_eq "$(printf '%s\n%s' "$sha1" "$sha2")" "$(cat "$claim/commits")" "the recorded commits are kept" || return 1
     _in_group studio job-close "$id" --as "done" > /dev/null || return 1
@@ -1178,6 +1179,65 @@ test_accept_head_re_records_head_and_branch_and_keeps_the_commits() {
     assert_eq "1" "$rc" "--accept-head without --job exits 1" || return 1
     assert_eq "Error: Usage: cs -commit-paths -m <message> (--job <group>/<id> | --since <sha> --within <path>... --snapshot <file>) [--leave-file <file>] [--include-dirty <path>]... [--accept-shared] [--accept-head, with --job only], the paths on stdin, NUL-separated" \
         "$out" "the usage says --accept-head goes with --job" || return 1
+}
+
+# Each commit a job's call makes moves the claim's head to it, and every
+# call starts there (design section 6, rule 12). An --accept-head call
+# records head and branch anew only with the commit it makes: refused, with
+# no commit recorded yet and with one, it leaves head, branch and commits
+# byte for byte, and the plain call after it is refused again.
+test_a_job_commit_moves_head_and_a_refused_accept_head_records_nothing() {
+    local game id claim head0 branch moved moved2 sha1 sha2 out rc f
+    _studio_with_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    id=$(_self_job_on_game) || return 1
+    claim=$(_claim_dir "$game")
+    head0=$(git -C "$game" rev-parse HEAD)
+    branch=$(git -C "$game" symbolic-ref HEAD)
+    git -C "$game" commit -q --allow-empty -m "moved" || return 1
+    moved=$(git -C "$game" rev-parse HEAD)
+    mkdir -p "$game/art"
+    printf 'sky\n' > "$game/art/a.txt"
+    for f in head branch; do cp "$claim/$f" "$TEST_TMPDIR/$f.before"; done
+    rc=0
+    out=$(cd "$game" && printf 'art/typo.txt\0' \
+        | CLAUDE_SESSION_NAME=studio "$CS_BIN" -commit-paths -m "Typo" --job "studio/$id" --accept-head 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the accepting call naming no changed path exits 1" || return 1
+    assert_eq "Error: git does not list art/typo.txt as changed under that exact name, and lists nothing under .cs/; nothing committed" \
+        "$out" "the refusal names the path" || return 1
+    for f in head branch; do
+        cmp -s "$TEST_TMPDIR/$f.before" "$claim/$f" || { echo "  FAIL: the refused accepting call changed $f, with no commit recorded"; return 1; }
+    done
+    assert_not_exists "$claim/commits" "no commit recorded" || return 1
+    rc=0
+    out=$(_commit_for_job studio "studio/$id" "Paint the sky" art/a.txt 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the plain call after it exits 1" || return 1
+    assert_eq "Error: HEAD is $moved, not $head0, where the work started; nothing committed" "$out" "the plain call starts from head" || return 1
+
+    sha1=$(cd "$game" && printf 'art/a.txt\0' \
+        | CLAUDE_SESSION_NAME=studio "$CS_BIN" -commit-paths -m "Paint the sky" --job "studio/$id" --accept-head) || return 1
+    assert_eq "$sha1" "$(cat "$claim/head")" "head moves to the accepting call's commit" || return 1
+    assert_eq "$branch" "$(cat "$claim/branch")" "branch is the one HEAD names" || return 1
+    printf 'moon\n' > "$game/art/b.txt"
+    sha2=$(_commit_for_job studio "studio/$id" "Paint the moon" art/b.txt) || return 1
+    assert_eq "$sha1" "$(git -C "$game" rev-parse "$sha2^")" "the next call starts from head" || return 1
+    assert_eq "$sha2" "$(cat "$claim/head")" "head moves to each commit" || return 1
+
+    git -C "$game" commit -q --allow-empty -m "moved again" || return 1
+    moved2=$(git -C "$game" rev-parse HEAD)
+    printf 'stars\n' > "$game/art/c.txt"
+    for f in head branch commits; do cp "$claim/$f" "$TEST_TMPDIR/$f.before"; done
+    rc=0
+    out=$(cd "$game" && printf 'art/typo.txt\0' \
+        | CLAUDE_SESSION_NAME=studio "$CS_BIN" -commit-paths -m "Typo" --job "studio/$id" --accept-head 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the accepting call exits 1 with commits recorded" || return 1
+    for f in head branch commits; do
+        cmp -s "$TEST_TMPDIR/$f.before" "$claim/$f" || { echo "  FAIL: the refused accepting call changed $f, with commits recorded"; return 1; }
+    done
+    rc=0
+    out=$(_commit_for_job studio "studio/$id" "Stars" art/c.txt 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the plain call after it exits 1 with commits recorded" || return 1
+    assert_eq "Error: HEAD is $moved2, not $sha2, where the work started; nothing committed" "$out" "the plain call starts from head" || return 1
 }
 
 run_test test_opening_a_group_attaches_each_member_as_its_own_token
@@ -1218,5 +1278,6 @@ run_test test_a_group_named_in_another_letter_case_records_its_on_disk_name
 run_test test_a_claim_cs_cannot_read_makes_the_job_state_unknown
 run_test test_job_close_releases_every_claim_that_names_the_job
 run_test test_accept_head_re_records_head_and_branch_and_keeps_the_commits
+run_test test_a_job_commit_moves_head_and_a_refused_accept_head_records_nothing
 
 report_results
