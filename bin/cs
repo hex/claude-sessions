@@ -15700,7 +15700,7 @@ _cs_status_drop_own() {  # toplevel
 # .checkouts or claim folder that is a link, not a folder, or one cs cannot
 # list is broken, naming that folder: it may hold a claim cs cannot see.
 cs_checkout_claim() {  # folder -> rc 0 claim; 1 none, nothing printed; 3 stale; 2 broken, or no key
-    local rec dir f line group="" job="" member="" path="" taker="-"
+    local rec dir f
     rec=$(cs_checkout_key "$1") || return 2
     dir="$SESSIONS_ROOT/.checkouts/${rec%%$'\037'*}"
     for f in "$SESSIONS_ROOT/.checkouts" "$dir"; do
@@ -15710,6 +15710,14 @@ cs_checkout_claim() {  # folder -> rc 0 claim; 1 none, nothing printed; 3 stale;
             return 2
         fi
     done
+    _claim_read "$dir"
+}
+
+# The claim in claim folder <dir>, as cs_checkout_claim prints it: claim,
+# stale (ruling 13) or broken record. rc 0 claim; 1 none, nothing printed;
+# 3 stale; 2 broken.
+_claim_read() {  # claim dir
+    local dir="$1" line group="" job="" member="" path="" taker="-"
     [ -e "$dir/claim" ] || [ -L "$dir/claim" ] || return 1
     if [ -L "$dir/claim" ] || [ ! -f "$dir/claim" ] || [ ! -r "$dir/claim" ]; then
         printf 'broken\037%s\n' "$dir"
@@ -15984,12 +15992,28 @@ _claims_root() {
     printf '%s\n' "$root"
 }
 
+# Refuses a job on the checkout <toplevel> over the stale claim the stale
+# record <rec> names (ruling 13): one line naming the stale job, why it is
+# stale, and the rm -r that removes its claim folder. cs removes nothing:
+# a claim whose group only looks gone (a folder away for a moment) may
+# still hold an open job's commits.
+_claim_refuse_stale() {  # toplevel, stale record
+    local rec="${2#stale$'\037'}" group job dir why
+    group="${rec%%$'\037'*}"
+    rec="${rec#*$'\037'}"
+    job="${rec%%$'\037'*}"
+    rec="${rec#*$'\037'}"
+    dir="${rec%%$'\037'*}"
+    why="${rec#*$'\037'}"
+    error "the claim of job $group/$job on $1 is stale ($why), and cs removes no claim, so it takes no job until that claim is gone; remove it with: rm -r $(_sq "$dir")"
+}
+
 # Publishes job <group>/<job>'s claim on the checkout <key>, whose physical
 # toplevel is <toplevel>, for <member>. Passes when the claim there names
 # this same job; refuses any other live claim there, and another claim whose
 # path is -ef <toplevel> (a remounted device gives one checkout a second
-# key). A stale claim there counts as none (ruling 13): its claim and fact
-# files are removed and the new claim published, and stderr says so. Holds
+# key). A stale claim there or under another key is refused too
+# (_claim_refuse_stale), and stays. Holds
 # .checkouts/.mutex.lock; removes fact files a claim left behind by name;
 # the claim is staged, then published with ln, which refuses an existing
 # name. Called directly; each refusal is an error.
@@ -16018,11 +16042,7 @@ _claim_publish() {  # key, toplevel, group, job, member
             error "$top is held by job ${rec%%$'\037'*}/$(printf '%s' "$rec" | cut -d $'\037' -f 2); it takes no other job until that one is closed"
             ;;
         1) ;;
-        3)
-            rec="${rec#stale$'\037'}"
-            rm -f -- "$dir/claim" || error "cannot remove the stale claim $dir/claim"
-            printf '%s\n' "the claim of job ${rec%%$'\037'*}/$(printf '%s' "$rec" | cut -d $'\037' -f 2) on $top is stale ($(printf '%s' "$rec" | cut -d $'\037' -f 4)); cs publishes job $3/$4's over it" >&2
-            ;;
+        3) _claim_refuse_stale "$top" "$rec" ;;
         *) error "cs cannot read the claim on $top${rec:+ ($rec)}" ;;
     esac
     for c in "$root"/*/claim; do
@@ -16035,6 +16055,9 @@ _claim_publish() {  # key, toplevel, group, job, member
             esac
         done < "$c"
         if [ -n "$path" ] && [ "$path" -ef "$top" ]; then
+            rc=0
+            rec=$(_claim_read "${c%/claim}") || rc=$?
+            [ "$rc" != 3 ] || _claim_refuse_stale "$top" "$rec"
             names=$(_claim_names "$c") || names="?"
             error "$top is held by job ${names%%$'\037'*}/${names#*$'\037'} under another key ($c); it takes no other job until that one is closed"
         fi
@@ -17847,8 +17870,9 @@ _job_unmake() {  # job dir
 
 # A coordinator edit job (--self) needs nobody else writing in the member's
 # checkout: a job's claim, or any running session there but the group's own,
-# the member's own included. Errors naming the writer. A stale claim counts
-# as none (ruling 13): _claim_publish replaces it and says so.
+# the member's own included. Errors naming the writer. A stale claim is let
+# through here: _claim_publish refuses it with the line that says how to
+# remove it (ruling 13), as it does a stale claim under another key.
 _job_refuse_writer() {  # member, folder
     local rec rc=0
     rec=$(cs_checkout_writer "$2" "$_GROUP_NAME") || rc=$?

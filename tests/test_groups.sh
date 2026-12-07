@@ -843,24 +843,89 @@ test_a_claim_release_removes_cs_stage_files_and_names_a_foreign_file() {
     assert_eq "studio" "$(sed -n 's/^group: //p' "$claim/claim")" "the new claim is published" || return 1
 }
 
-# A stale claim counts as no claim (ruling 13): an edit job on a checkout
-# that holds only a stale claim goes ahead, publishing its own claim over it
-# and saying so; nothing of the stale job's take or commits carries over.
-test_job_new_self_replaces_a_stale_claim() {
-    local game id id2 claim
+# A stale claim is printed, never obeyed and never removed by cs (ruling
+# 13): an edit job on a checkout that holds one is refused with one line
+# naming the stale job, why it is stale and the rm -r that removes it; the
+# claim and its facts stay as they were.
+test_job_new_self_refuses_a_stale_claim() {
+    local game id claim before out rc=0
     _studio_with_game || return 1
     game="$CS_SESSIONS_ROOT/game"
     id=$(_self_job_on_game) || return 1
     claim=$(_claim_dir "$game")
     printf '0123456789abcdef0123456789abcdef01234567\n' > "$claim/commits"
     rm -rf "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id"
-    id2=$(_in_group studio job-new --member game --mode write --self --brief "$TEST_TMPDIR/brief.md" 2> "$TEST_TMPDIR/new.err") || { cat "$TEST_TMPDIR/new.err"; return 1; }
-    assert_eq "the claim of job studio/$id on $game is stale (its job folder is gone); cs publishes job studio/$id2's over it" \
-        "$(cat "$TEST_TMPDIR/new.err")" "job-new names the stale claim it replaces" || return 1
-    assert_eq "$(printf 'group: studio\njob: %s\nmember: game\npath: %s' "$id2" "$game")" "$(cat "$claim/claim")" "the new claim" || return 1
-    assert_eq "session: studio" "$(sed -n 2p "$claim/taken")" "taken by the new job" || return 1
-    assert_not_exists "$claim/commits" "the stale job's commits do not carry over" || return 1
-    assert_eq "$(printf '%s\037game\037taken\037self\037-' "$id2")" "$(_in_group studio jobs --porcelain)" "the new job is taken" || return 1
+    before=$(cd "$claim" && cat claim commits taken head branch)
+    out=$(_in_group studio job-new --member game --mode write --self --brief "$TEST_TMPDIR/brief.md" 2>&1) || rc=$?
+    assert_eq "1" "$rc" "job-new over a stale claim exits 1" || return 1
+    assert_eq "$(printf "Error: the claim of job studio/%s on %s is stale (its job folder is gone), and cs removes no claim, so it takes no job until that claim is gone; remove it with: rm -r '%s'\nError: cs -group job-new: no job made" "$id" "$game" "$claim")" \
+        "$out" "job-new names the stale claim and how to remove it" || return 1
+    assert_eq "$before" "$(cd "$claim" && cat claim commits taken head branch)" "the stale claim and its facts stay" || return 1
+    assert_eq "" "$(ls "$CS_SESSIONS_ROOT/studio/.cs/local/jobs")" "no job made" || return 1
+}
+
+# A group that is a link to a folder away for a moment (an unmounted
+# volume) reads as no session, so its open job's claim reads as stale:
+# another group's edit job is refused with the rm -r line and removes
+# nothing, so once the folder is back the first job still holds its claim
+# and its commit, and closes as done with it.
+test_a_stale_looking_claim_keeps_its_commits_through_another_groups_job_new() {
+    local game id claim sha before out rc=0
+    create_test_session studio > /dev/null
+    mkdir -p "$TEST_TMPDIR/ext"
+    mv "$CS_SESSIONS_ROOT/studio" "$TEST_TMPDIR/ext/studio"
+    ln -s "$TEST_TMPDIR/ext/studio" "$CS_SESSIONS_ROOT/studio"
+    create_test_session_with_git game > /dev/null
+    create_test_session band > /dev/null
+    game="$CS_SESSIONS_ROOT/game"
+    _in_group studio add game --consent no > /dev/null || return 1
+    _in_group band add game --consent no > /dev/null || return 1
+    id=$(_self_job_on_game) || return 1
+    claim=$(_claim_dir "$game")
+    mkdir -p "$game/art"
+    printf 'sky\n' > "$game/art/a.txt"
+    sha=$(_commit_for_job studio "studio/$id" "Paint the sky" art/a.txt) || return 1
+    before=$(cd "$claim" && cat claim commits taken head branch snapshot)
+    mv "$TEST_TMPDIR/ext" "$TEST_TMPDIR/ext.away"
+    out=$(_in_group band job-new --member game --mode write --self --brief "$TEST_TMPDIR/brief.md" 2>&1) || rc=$?
+    mv "$TEST_TMPDIR/ext.away" "$TEST_TMPDIR/ext"
+    assert_eq "1" "$rc" "the second group's job-new exits 1" || return 1
+    assert_eq "$(printf "Error: the claim of job studio/%s on %s is stale (studio is not a session), and cs removes no claim, so it takes no job until that claim is gone; remove it with: rm -r '%s'\nError: cs -group job-new: no job made" "$id" "$game" "$claim")" \
+        "$out" "the refusal names the claim and how to remove it" || return 1
+    assert_eq "$before" "$(cd "$claim" && cat claim commits taken head branch snapshot)" "the first job's claim and commit stay" || return 1
+    assert_eq "" "$(ls "$CS_SESSIONS_ROOT/band/.cs/local/jobs")" "the second group made no job" || return 1
+    assert_eq "$(printf '%s\037game\037taken\037self\037-' "$id")" "$(_in_group studio jobs --porcelain)" "the first job is still taken" || return 1
+    _in_group studio job-close "$id" --as "done" > /dev/null || return 1
+    assert_eq "$(printf 'outcome: done\ncommit: %s' "$sha")" "$(cat "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/outcome")" "the first job closes as done with its commit" || return 1
+}
+
+# A stale claim found under another key (the member folder was deleted and
+# made again, and the claim's group is gone) is refused the same way, with
+# the rm -r of the folder it lies in, never with an order to close a job
+# that cannot be closed.
+test_job_new_self_names_a_stale_claim_under_another_key() {
+    local game id claim out rc=0
+    _studio_with_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    create_test_session band > /dev/null
+    _in_group band add game --consent no > /dev/null || return 1
+    id=$(_self_job_on_game) || return 1
+    claim=$(_claim_dir "$game")
+    rm -rf "$game"
+    create_test_session_with_git game > /dev/null
+    if [ "$(_claim_dir "$game")" = "$claim" ]; then
+        SKIP_REASON="the folder made again got the first one's device and inode"
+        echo "  SKIP: $SKIP_REASON"
+        return 77
+    fi
+    rm -rf "$CS_SESSIONS_ROOT/studio"
+    out=$(_in_group band job-new --member game --mode write --self --brief "$TEST_TMPDIR/brief.md" 2>&1) || rc=$?
+    assert_eq "1" "$rc" "job-new exits 1" || return 1
+    assert_eq "$(printf "Error: the claim of job studio/%s on %s is stale (studio is not a session), and cs removes no claim, so it takes no job until that claim is gone; remove it with: rm -r '%s'\nError: cs -group job-new: no job made" "$id" "$game" "$claim")" \
+        "$out" "the refusal names the stale claim under the other key" || return 1
+    assert_file_exists "$claim/claim" "the stale claim stays" || return 1
+    rm -r "$claim"
+    _in_group band job-new --member game --mode write --self --brief "$TEST_TMPDIR/brief.md" > /dev/null || return 1
 }
 
 # A close runs git status, and an fsmonitor hook leaves a child running in
@@ -944,7 +1009,9 @@ run_test test_group_add_refuses_in_a_session_that_is_a_member
 run_test test_group_add_refuses_in_an_encrypted_session
 run_test test_a_job_commit_is_recorded_only_in_its_own_jobs_claim
 run_test test_a_claim_release_removes_cs_stage_files_and_names_a_foreign_file
-run_test test_job_new_self_replaces_a_stale_claim
+run_test test_job_new_self_refuses_a_stale_claim
+run_test test_a_stale_looking_claim_keeps_its_commits_through_another_groups_job_new
+run_test test_job_new_self_names_a_stale_claim_under_another_key
 run_test test_a_refused_close_leaves_no_child_holding_the_helpers_lock
 run_test test_job_close_goes_ahead_when_it_cannot_make_the_helpers_lock
 

@@ -536,8 +536,9 @@ _job_unmake() {  # job dir
 
 # A coordinator edit job (--self) needs nobody else writing in the member's
 # checkout: a job's claim, or any running session there but the group's own,
-# the member's own included. Errors naming the writer. A stale claim counts
-# as none (ruling 13): _claim_publish replaces it and says so.
+# the member's own included. Errors naming the writer. A stale claim is let
+# through here: _claim_publish refuses it with the line that says how to
+# remove it (ruling 13), as it does a stale claim under another key.
 _job_refuse_writer() {  # member, folder
     local rec rc=0
     rec=$(cs_checkout_writer "$2" "$_GROUP_NAME") || rc=$?
