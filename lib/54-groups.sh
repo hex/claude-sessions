@@ -383,13 +383,23 @@ _job_state() {  # group dir, id
         printf '%s\n' "$claim"
         return 2
     fi
-    if [ "$rc" = 0 ] && _claim_has "$claim" taken; then
+    if [ "$rc" = 0 ] && _job_claims_taken "$claim"; then
         printf 'taken\n'
     elif [ -s "$dir/sent" ]; then
         printf 'sent\n'
     else
         printf 'new\n'
     fi
+}
+
+# True when one of the claim folders <claims> lists, one per line, holds
+# taken.
+_job_claims_taken() {  # claim folders
+    local d
+    while IFS= read -r d; do
+        [ -z "$d" ] || ! _claim_has "$d" taken || return 0
+    done <<< "$1"
+    return 1
 }
 
 # The outcome line of the job in <job dir>'s outcome file, "?" when it has
@@ -609,6 +619,18 @@ _job_close_verb() {  # <id> --as done|failed|abandoned
     _job_close "$_GROUP_NAME" "$id" "$asked"
 }
 
+# Releases each claim folder <claims> lists, one per line, as the claims of
+# job <group>/<id>, closed as <outcome>; errors at the first that stays, so
+# the next close of the job releases the rest.
+_job_close_release_all() {  # group, id, outcome, claims
+    local d
+    while IFS= read -r d; do
+        [ -n "$d" ] || continue
+        ( _claim_release "${d##*/}" "$1" "$2" ) \
+            || error "job $1/$2 is closed as $3, but its claim on $_JOB_MEMBER's checkout stays; run cs -group job-close $2 again to release it"
+    done <<< "$4"
+}
+
 # Why the lock file <lock> cannot be made or opened, in the OS's words,
 # printed; rc 1, printing nothing, when cs can open it to read and write.
 # Opening makes the file when it is missing, as _cs_lock does.
@@ -628,14 +650,15 @@ _job_close_unopenable() {  # lock file
 # left refuses it, as does any changed path for a read job. done becomes
 # done-unverified, with the reason, when a commit is not reachable from HEAD
 # or changes a path outside the write set, when the helper left paths
-# differing from their commit, or when the checkout was shared. The claim
-# is the one that names the job (_claim_naming_job), wherever the member's
-# folder now leads; when the checkout it names is gone or was made again,
-# the close reads no status and refuses done. Runs in a subshell, so its
+# differing from their commit, or when the checkout was shared. The claims
+# are the ones that name the job (_claim_naming_job), wherever the member's
+# folder now leads; the facts come from the one whose path still keys to
+# its folder, and every one is released. When the checkout it names is
+# gone or was made again, the close reads no status and refuses done. Runs in a subshell, so its
 # scratch folder's trap stays its own; called directly.
 _job_close() (  # group, id, asked outcome
     local group="$1" id="$2" asked="$3" gdir="$SESSIONS_ROOT/$1" jobdir dir="" rc=0 top="" ctop gone="" lock=""
-    local key="" outcome reasons="" sha p line n=0 shown why
+    local key="" outcome reasons="" sha p line n=0 shown why claims="" d nclaims=0
     jobdir="$gdir/.cs/local/jobs/$id"
     unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
     # Every git the close runs, and every child its hooks leave running (an
@@ -649,12 +672,23 @@ _job_close() (  # group, id, asked outcome
         }
     fi
     _job_record "$gdir" "$id" || error "cs -group job-close: $group has no job $id"
-    dir=$(_claim_naming_job "$group" "$id") || rc=$?
+    claims=$(_claim_naming_job "$group" "$id") || rc=$?
     case "$rc" in
-        0) key="${dir##*/}" ;;
-        1) dir="" ;;
-        *) error "cs -group job-close: cs cannot read the claims, as $dir cannot be read; job $group/$id stays open" ;;
+        0) ;;
+        1) claims="" ;;
+        *) error "cs -group job-close: cs cannot read the claims, as $claims cannot be read; job $group/$id stays open" ;;
     esac
+    # The facts come from the claim whose path still keys to its folder,
+    # else the first; every claim naming the job is released.
+    while IFS= read -r d; do
+        [ -n "$d" ] || continue
+        nclaims=$((nclaims + 1))
+        [ -n "$dir" ] || dir="$d"
+        if [ "$dir" != "$d" ] && ! _claim_checkout "$dir" > /dev/null && _claim_checkout "$d" > /dev/null; then
+            dir="$d"
+        fi
+    done <<< "$claims"
+    [ -z "$dir" ] || key="${dir##*/}"
     # A cs -commit-paths call holds the checkout's helper lock until its
     # commit is recorded; the close holds it from before it reads the
     # claim's facts until outcome is written, then lets it go, so the
@@ -678,9 +712,9 @@ _job_close() (  # group, id, asked outcome
         outcome=$(_job_outcome_of "$jobdir")
         [ -n "$dir" ] || error "cs -group job-close: job $group/$id is closed already, as ${outcome:-?}"
         _cs_unlock "$lock"
-        ( _claim_release "$key" "$group" "$id" ) \
-            || error "job $group/$id is closed as ${outcome:-?}, but its claim on $_JOB_MEMBER's checkout stays; run cs -group job-close $id again to release it"
+        _job_close_release_all "$group" "$id" "${outcome:-?}" "$claims"
         info "$group: job $id was closed as ${outcome:-?}; cs released its claim on $_JOB_MEMBER's checkout now."
+        [ "$nclaims" -le 1 ] || info "$group: cs released the $nclaims claims that named job $id."
         return 0
     fi
 
@@ -801,11 +835,9 @@ _job_close() (  # group, id, asked outcome
     cs_write_atomic "$jobdir/outcome" cat -- "$tmp/outcome" \
         || error "cs -group job-close: cannot write $jobdir/outcome; job $group/$id stays open and holds its claim"
     _cs_unlock "$lock"
-    if [ -n "$dir" ]; then
-        ( _claim_release "$key" "$group" "$id" ) \
-            || error "job $group/$id is closed as $outcome, but its claim on $_JOB_MEMBER's checkout stays; run cs -group job-close $id again to release it"
-    fi
+    _job_close_release_all "$group" "$id" "$outcome" "$claims"
     info "$group: job $id closed as $outcome."
+    [ "$nclaims" -le 1 ] || info "$group: cs released the $nclaims claims that named job $id."
     if [ -s "$tmp/outside" ]; then
         printf '%s\n' "These paths outside the job's write set changed while it ran; outcome.dirty keeps them:"
         while IFS= read -r -d '' p; do

@@ -260,9 +260,11 @@ _claim_of_job() {  # folder, group, id
     printf '%s\n' "${rec##*$'\037'}"
 }
 
-# The claim folder whose claim names job <group>/<id>, printed, whatever
-# checkout it lies on: a member folder deleted, or deleted and made again,
-# no longer leads to it. rc 1 when no claim names the job; rc 2, printing
+# The claim folders whose claims name job <group>/<id>, one per line, in
+# name order, whatever checkout each lies on: a member folder deleted, or
+# deleted and made again, no longer leads to them. One is the rule; more
+# come from a claim folder copied by hand. rc 1 when no claim names the
+# job; rc 2, printing
 # what it cannot read, when cs cannot read the claims: .checkouts is a link
 # or no folder, a claim folder there is a link, no folder or one cs cannot
 # list, or a claim file is not a regular file it can read. Every claim is
@@ -287,12 +289,12 @@ _claim_naming_job() {  # group, id
             printf '%s\n' "$c"
             return 2
         fi
-        if [ -z "$found" ] && [ "$(_claim_names "$c")" = "$1"$'\037'"$2" ]; then
-            found="$d"
+        if [ "$(_claim_names "$c")" = "$1"$'\037'"$2" ]; then
+            found="$found$d"$'\n'
         fi
     done
     [ -n "$found" ] || return 1
-    printf '%s\n' "$found"
+    printf '%s' "$found"
 }
 
 # The checkout the claim in claim folder <dir> holds, as its path line

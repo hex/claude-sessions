@@ -1084,6 +1084,37 @@ test_a_claim_cs_cannot_read_makes_the_job_state_unknown() {
     assert_eq "$(printf '%s\037game\037taken\037self\037-' "$id")" "$(_in_group studio jobs --porcelain)" "the job is still taken" || return 1
 }
 
+# Two claims naming one job (a claim folder copied by hand): the close
+# releases both and says how many, so no claim of a closed job holds a
+# checkout; a close that finds the job closed already does the same.
+test_job_close_releases_every_claim_that_names_the_job() {
+    local game id claim out
+    _studio_with_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    create_test_session band > /dev/null
+    _in_group band add game --consent no > /dev/null || return 1
+    id=$(_self_job_on_game) || return 1
+    claim=$(_claim_dir "$game")
+    cp -R "$claim" "$CS_SESSIONS_ROOT/.checkouts/1-1"
+    out=$(_in_group studio job-close "$id" --as abandoned 2>&1) || return 1
+    assert_eq "$(printf 'studio: job %s closed as abandoned.\nstudio: cs released the 2 claims that named job %s.' "$id" "$id")" \
+        "$out" "the close says how many claims it released" || return 1
+    assert_not_exists "$claim" "the claim on game's checkout is released" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/.checkouts/1-1" "the copy is released" || return 1
+    _in_group band job-new --member game --mode write --self --brief "$TEST_TMPDIR/brief.md" > /dev/null || return 1
+
+    _in_group band job-close "$(ls "$CS_SESSIONS_ROOT/band/.cs/local/jobs")" --as abandoned > /dev/null || return 1
+    id=$(_self_job_on_game) || return 1
+    claim=$(_claim_dir "$game")
+    cp -R "$claim" "$CS_SESSIONS_ROOT/.checkouts/1-1"
+    printf 'outcome: failed\n' > "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/outcome"
+    out=$(_in_group studio job-close "$id" --as abandoned 2>&1) || return 1
+    assert_eq "$(printf "studio: job %s was closed as failed; cs released its claim on game's checkout now.\nstudio: cs released the 2 claims that named job %s." "$id" "$id")" \
+        "$out" "the second close says how many claims it released" || return 1
+    assert_not_exists "$claim" "the claim on game's checkout is released" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/.checkouts/1-1" "the copy is released" || return 1
+}
+
 run_test test_opening_a_group_attaches_each_member_as_its_own_token
 run_test test_a_group_is_not_served_with_remote
 run_test test_group_add_refuses_what_cannot_be_a_member
@@ -1120,5 +1151,6 @@ run_test test_job_close_goes_ahead_when_it_cannot_make_the_helpers_lock
 run_test test_a_read_job_closes_as_done_over_cs_records_under_a_sessions_root_in_a_repository
 run_test test_a_group_named_in_another_letter_case_records_its_on_disk_name
 run_test test_a_claim_cs_cannot_read_makes_the_job_state_unknown
+run_test test_job_close_releases_every_claim_that_names_the_job
 
 report_results
