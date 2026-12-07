@@ -1241,6 +1241,43 @@ test_a_job_commit_moves_head_and_a_refused_accept_head_records_nothing() {
     assert_eq "Error: HEAD is $moved2, not $sha2, where the work started; nothing committed" "$out" "the plain call starts from head" || return 1
 }
 
+# The append to commits and the move of head are one step (design section
+# 6, rule 12): when the append fails, the commit stands and the call exits
+# 0, but head stays where it was and the warning says so, so the next plain
+# call is refused, as HEAD no longer reads as head.
+test_a_commit_the_claim_cannot_record_leaves_head_where_it_was() {
+    local game id claim sha1 sha2 out rc=0
+    _studio_with_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    id=$(_self_job_on_game) || return 1
+    claim=$(_claim_dir "$game")
+    mkdir -p "$game/art"
+    printf 'sky\n' > "$game/art/a.txt"
+    sha1=$(_commit_for_job studio "studio/$id" "Paint the sky" art/a.txt) || return 1
+    chmod 444 "$claim/commits"
+    if { : >> "$claim/commits"; } 2> /dev/null; then
+        chmod 644 "$claim/commits"
+        SKIP_REASON="this user writes a file with no write permission"
+        echo "  SKIP: $SKIP_REASON"
+        return 77
+    fi
+    printf 'moon\n' > "$game/art/b.txt"
+    out=$(_commit_for_job studio "studio/$id" "Paint the moon" art/b.txt 2> "$TEST_TMPDIR/err") || rc=$?
+    chmod 644 "$claim/commits"
+    sha2=$(git -C "$game" rev-parse HEAD)
+    assert_eq "0" "$rc" "the commit stands: $(cat "$TEST_TMPDIR/err")" || return 1
+    assert_eq "$sha2" "$out" "the helper prints the commit" || return 1
+    assert_eq "cs could not record the commit $sha2 in $claim/commits, so the job's close will not see it, and $claim/head stays at $sha1: the job's next call is refused unless it passes --accept-head" \
+        "$(tail -n 1 "$TEST_TMPDIR/err")" "the warning, after the OS's, says head stays" || return 1
+    assert_eq "$sha1" "$(cat "$claim/head")" "head stays where it was" || return 1
+    assert_eq "$sha1" "$(cat "$claim/commits")" "commits holds the first commit alone" || return 1
+    printf 'stars\n' > "$game/art/c.txt"
+    rc=0
+    out=$(_commit_for_job studio "studio/$id" "Stars" art/c.txt 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the next plain call exits 1" || return 1
+    assert_eq "Error: HEAD is $sha2, not $sha1, where the work started; nothing committed" "$out" "the next plain call is refused" || return 1
+}
+
 # A group opened through a link to its folder is one group with one name:
 # the claim, the take and the consent file record the name of the
 # sessions-root entry that is the folder itself (no link), so the group finds
@@ -1528,6 +1565,7 @@ run_test test_a_claim_cs_cannot_read_makes_the_job_state_unknown
 run_test test_job_close_releases_every_claim_that_names_the_job
 run_test test_accept_head_re_records_head_and_branch_and_keeps_the_commits
 run_test test_a_job_commit_moves_head_and_a_refused_accept_head_records_nothing
+run_test test_a_commit_the_claim_cannot_record_leaves_head_where_it_was
 run_test test_a_group_opened_through_a_link_records_its_folders_name
 run_test test_a_group_whose_folder_only_links_reach_is_refused
 run_test test_the_users_own_dot_files_at_a_sessions_root_at_a_repositorys_top_stay_changed_paths

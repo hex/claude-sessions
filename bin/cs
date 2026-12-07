@@ -16334,7 +16334,9 @@ _claim_release() {  # key, group, job
 # are kept, so a done close still needs each reachable from HEAD.
 # A commit that stands (exit 0 or 4) is appended to the claim's commits,
 # the claim's head moves to it and its branch to the one HEAD names
-# (design section 6, rule 12), and the leave file's paths go to its left;
+# (design section 6, rule 12: one step, so a commit the append fails to
+# record leaves head and branch where they were, and the next call is
+# refused unless it passes --accept-head), and the leave file's paths go to its left;
 # exits 4 and 5 write the paths they name to its differs, which an exit 0
 # empties. A call that commits nothing that stands changes none of head,
 # branch and commits.
@@ -17337,11 +17339,13 @@ _commit_paths_record_job() {  # exit code
     fi
     case "$1" in
         0 | 4)
-            if [ -n "$_commit_paths_sha" ] && ! _claim_add_commit "${dir##*/}" "$_commit_paths_sha"; then
-                printf '%s\n' "cs could not record the commit $_commit_paths_sha in $dir/commits; the job's close will not see it" >&2
-            fi
-            if [ -n "$_commit_paths_sha" ] \
-                && ! _claim_record_head "${dir##*/}" "$_commit_paths_sha" "${_commit_paths_startref:-HEAD}"; then
+            # The append and the move of head are one step (rule 12): a
+            # commit the append fails to record leaves head where it was.
+            if [ -z "$_commit_paths_sha" ]; then
+                :
+            elif ! _claim_add_commit "${dir##*/}" "$_commit_paths_sha"; then
+                printf '%s\n' "cs could not record the commit $_commit_paths_sha in $dir/commits, so the job's close will not see it, and $dir/head stays at $(_claim_line_fact "$dir" head || printf '%s' '?'): the job's next call is refused unless it passes --accept-head" >&2
+            elif ! _claim_record_head "${dir##*/}" "$_commit_paths_sha" "${_commit_paths_startref:-HEAD}"; then
                 printf '%s\n' "cs could not move $dir/head to the commit $_commit_paths_sha; the job's next call is refused unless it passes --accept-head" >&2
             fi
             if [ -s "$tmp/left_new" ] && ! _claim_add_left "${dir##*/}" "$tmp/left_new"; then
