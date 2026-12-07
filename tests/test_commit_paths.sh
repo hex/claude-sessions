@@ -1086,6 +1086,18 @@ test_a_named_path_added_then_removed_commits_nothing_for_it() {
     assert_eq "M	art/a.txt
 D	art/del.txt" "$(_head_changes)" "the commit holds the edit and the deletion" || return 1
     assert_eq "" "$(git -C "$REPO" status --porcelain=v1 -uall)" "nothing is left changed" || return 1
+    # Every named path AD: git commit has nothing to commit, so nothing is
+    # committed and the call exits 1.
+    _snap
+    echo m > "$REPO/art/more.txt"
+    git -C "$REPO" add art/more.txt
+    rm "$REPO/art/more.txt"
+    _name art/more.txt
+    _commit_paths -m two --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    assert_eq "1" "$RC" "an AD path alone commits nothing: $ERR" || return 1
+    assert_eq "Error: git commit failed; the index is as it was; nothing committed" \
+        "$(printf '%s\n' "$ERR" | tail -n 1)" "the helper says nothing was committed" || return 1
+    assert_eq "AD art/more.txt" "$(git -C "$REPO" status --porcelain=v1 -uall)" "the AD path stays as it was" || return 1
 }
 
 # A post-commit hook checks out keep, an orphan branch that was there before

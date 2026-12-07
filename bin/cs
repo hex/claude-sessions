@@ -15823,12 +15823,25 @@ cs_checkout_writer() {  # folder, [except session] -> rc 0 writer; 1 none; 3 non
 #      commit leaves a named path as its parent had it, though the scratch
 #      index the helper stages the named paths into before any hook runs
 #      holds a change for it. A named path git lists as AD (in the index,
-#      gone from disk) commits nothing: exit 0.
-#   5  committed with unnamed paths in it, or a hook moved HEAD or a branch
-#      during the call, and cs could not put everything back: a branch it may
-#      not move (one that was not at the start, or is not one commit atop
-#      it), a start branch that is gone, or a write that failed; stderr names
-#      what is left and the commit cs made.
+#      gone from disk) commits nothing: the call exits 0 when another named
+#      path commits, and 1 when every named path is AD, as git commit then
+#      has nothing to commit.
+#   5  git committed, and cs could not put back where the work started:
+#      - a hook put unnamed paths in the commit, and HEAD could not be moved
+#        back;
+#      - a hook moved HEAD or a branch during the call (a failed git commit
+#        included), and the undo left something: a branch it may not move
+#        (one from before the call that moved, onto the start included; one
+#        checked out in another worktree; one not one commit atop the
+#        start), a start branch that is gone (HEAD stays as found), a HEAD
+#        it could not put back, or a write that failed;
+#      - the undo cannot list the branches or the worktrees, or cannot tell
+#        its own commit (the start's branch, or a HEAD still detached, is not
+#        one commit atop the start): it moves nothing.
+#      stderr names what is left (HEAD, the start's branch, each branch left,
+#      the index, and the commit cs made when it can tell), the unnamed files
+#      a hook changed (when HEAD is back at the start) and the named files
+#      whose content on disk a hook changed.
 # Runs in a subshell of its own, so its EXIT trap and its git variables stay
 # its own; cs exits with the subshell's status.
 run_commit_paths() {

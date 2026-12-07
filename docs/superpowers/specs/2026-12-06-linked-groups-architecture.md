@@ -270,18 +270,28 @@ exit 4  committed, and it stands (stdout: the sha): a hook changed an unnamed
         commit leaves a named path as its parent had it, though the scratch
         index the helper stages the named paths into before any hook runs
         holds a change for it. A named path git lists as AD (in the index,
-        gone from disk) commits nothing: exit 0.
-exit 5  committed with unnamed paths in it, or a hook moved HEAD or a branch
-        during the call, and cs could not put everything back: a branch it may
-        not move (one that was not at the start, or is not one commit atop
-        it), a start branch that is gone (HEAD stays as found), or a write
-        that failed; stderr names what is left and the commit cs made.
+        gone from disk) commits nothing: the call exits 0 when another named
+        path commits, and 1 when every named path is AD, as git commit then
+        has nothing to commit.
+exit 5  git committed, and cs could not put back where the work started: a
+        hook put unnamed paths in the commit and HEAD could not be moved
+        back; or a hook moved HEAD or a branch during the call (a failed git
+        commit included) and the undo left something (a branch it may not
+        move: one from before the call that moved, onto the start included,
+        one checked out in another worktree, one not one commit atop the
+        start; a start branch that is gone, HEAD staying as found; a HEAD it
+        could not put back; a write that failed); or the undo cannot list
+        the branches or the worktrees, or cannot tell its own commit, and
+        moves nothing. stderr names what is left (HEAD, the start's branch,
+        each branch left, the index, and the commit cs made when it can
+        tell), the unnamed files a hook changed (when HEAD is back at the
+        start) and the named files whose content on disk a hook changed.
 With --job, exits 4 and 5 write the paths to the claim's differs.
 ```
 
 With `--job`: the claim of the cwd's checkout must name that group and job and hold `taken` and `snapshot`; when `CLAUDE_SESSION_NAME` is set it must be the taker. The branch, head and snapshot come from the claim folder and the write set from the group's `job` (read only); a read job is refused. The rules are design section 6's 1 to 12, with two differences from the prototype. `.cs/` is never seen, because both status reads go through `cs_checkout_status`, so "a named path must be one git lists, byte for byte" refuses `.cs/x` and `.CS/x` with no second test. And the commit and its three proofs are one function, `_commit_paths_commit_and_prove`, the only `git commit` in the file. A write job needs a git checkout: `job-new --mode write` refuses a member that is not in one.
 
-The undo decides what to move from the branches and `HEAD` read before `git commit` and its hooks ran: it moves back to the start only the start's branch and a branch that did not exist then, never one that `git worktree list`, read after the commit, shows checked out in another worktree, and only when its tip is now one commit whose only parent is the start. Every other branch that moved, a branch from before the call that was at the start included, is named and left, and the call exits 5. An undo that ends in exit 3 or 5 also names each named path whose file on disk no longer holds what the scratch index took from it at the call (a hook's `git reset --hard`), and leaves it. A call whose commit is the tip of the branch `HEAD` named at the start, one commit atop the start, is not undone for another branch that moved.
+The undo decides what to move from the branches and `HEAD` read before `git commit` and its hooks ran: it moves back to the start only the start's branch and a branch that did not exist then, never one that `git worktree list`, read after the commit, shows checked out in another worktree, and only when its tip is now one commit whose only parent is the start. Every other branch that moved, a branch from before the call that was at the start included, is named and left, and the call exits 5. An undo that ends in exit 3 or 5 also names each named path whose file on disk no longer holds what the scratch index took from it at the call (a hook's `git reset --hard`), and leaves it. A call whose commit is the tip of the branch `HEAD` named at the start, one commit atop the start, is not undone for another branch that moved. The helper names its own commit only that way (the start's branch, or a `HEAD` still detached, one commit atop the start); when it cannot, and when it cannot list the branches or the worktrees, it moves nothing and exits 5.
 
 Known limit: the helper cannot tell a commit a peer made during the call from one a hook made, so when a call is undone (after a failed `git commit` too) it moves back a branch made during the call and checked out in no other worktree that holds one commit atop the start, whoever made that commit; its lock is per worktree, so a helper in a sibling worktree does not wait for it.
 
