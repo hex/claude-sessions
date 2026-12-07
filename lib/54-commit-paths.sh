@@ -51,8 +51,10 @@
 #      gone from disk) commits nothing: the call exits 0 when another named
 #      path commits, and 1 when every named path is AD, as git commit then
 #      has nothing to commit.
-#   5  cs could not put back where the work started; git committed, or,
-#      after a failed git commit, nothing is committed:
+#   5  cs could not put back where the work started (with --job, the
+#      claim's unrestored records the call, and the job cannot close as
+#      done); git committed, or, after a failed git commit, nothing is
+#      committed:
 #      - a hook put unnamed paths in the commit, and HEAD could not be moved
 #        back;
 #      - a hook moved HEAD or a branch during the call (a failed git commit
@@ -87,6 +89,7 @@ _commit_paths_main() {
     _commit_paths_include_dirty=()
     _commit_paths_claim=""
     _commit_paths_sha=""
+    _commit_paths_own=""
     _commit_paths_startref=""
     while [ $# -gt 0 ]; do
         case "$1" in
@@ -430,6 +433,7 @@ _commit_paths_print_others() {  # tmp folder, [the line that leads the list]
 _commit_paths_rewind() {  # tmp folder, prev, start's branch or "", index file, copy, own commit or ""
     local tmp="$1" prev="$2" startref="$3" index="$4" copy="$5" own="$6"
     local ref old new nowref v top wt startgone="" head_ok="" index_ok="" left="$tmp/rewind_left"
+    _commit_paths_own="$own"
     : > "$left"
     if ! _commit_paths_branches "$tmp/branches.after" \
         || ! _commit_paths_branch_changes "$tmp/branches.before" "$tmp/branches.after" > "$tmp/branch_changes"; then
@@ -520,6 +524,7 @@ _commit_paths_rewind() {  # tmp folder, prev, start's branch or "", index file, 
 # exits 5 naming them and <own>, the commit cs made, when it is known.
 _commit_paths_leave_as_found() {  # tmp folder, prev, start's branch or "", own commit or "", what cs cannot read
     local tmp="$1" prev="$2" startref="$3" own="$4" v
+    _commit_paths_own="$own"
     printf '%s\n' "cs put nothing back, as it cannot $5; left:" >&2
     printf '  %s\n' "HEAD is $(_commit_paths_head_now)" >&2
     if [ -n "$startref" ]; then
@@ -1029,8 +1034,10 @@ _commit_paths_job_facts() {  # accept shared ("" or 1)
 # when the claim still names the call's job (else nothing is recorded, and
 # stderr says so): a commit that stands (exit 0 or 4) goes to the claim's commits and the
 # leave file's paths to its left; exits 4 and 5 write the paths they named
-# to differs; exit 0 empties a differs there is. A write that fails is named
-# on stderr; the exit code stays the contract's.
+# to differs; exit 0 empties a differs there is; exit 5 appends the call's
+# time and the commit cs made (- when it named none) to unrestored, which
+# keeps the job's close from saying done. A write that fails is named on
+# stderr; the exit code stays the contract's.
 _commit_paths_record_job() {  # exit code
     local dir="$_commit_paths_claim" tmp="$_commit_paths_scratch"
     local lost=""
@@ -1059,6 +1066,9 @@ _commit_paths_record_job() {  # exit code
             fi
             ;;
     esac
+    if [ "$1" = 5 ] && ! _claim_add_unrestored "${dir##*/}" "$(date +%s)" "${_commit_paths_sha:-${_commit_paths_own:--}}"; then
+        printf '%s\n' "cs could not record in $dir/unrestored that this call could not put back where the work started; the job's close will not see it" >&2
+    fi
     case "$1" in
         0)
             if ! _claim_set_differs "${dir##*/}"; then

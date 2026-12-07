@@ -406,7 +406,7 @@ _claim_checkout() {  # claim dir
 }
 
 # True when claim folder <dir> holds the fact file <name> (taken, snapshot,
-# head, branch, commits, left, differs, shared) as a regular file.
+# head, branch, commits, left, differs, shared, unrestored) as a regular file.
 _claim_has() {  # claim dir, fact
     [ -f "$1/$2" ] && [ ! -L "$1/$2" ]
 }
@@ -474,7 +474,7 @@ _claim_shared() {  # claim dir
 }
 
 # The fact files a claim folder can hold beside claim, each removed by name.
-_CLAIM_FACTS="taken snapshot head branch commits left differs shared"
+_CLAIM_FACTS="taken snapshot head branch commits left differs shared unrestored"
 
 # The group and job a claim file names, as "<group>\037<job>"; rc 1 when it
 # names none.
@@ -657,6 +657,25 @@ _claim_snapshot() {  # key, toplevel
 # caller holds the helper's lock.
 _claim_add_commit() {  # key, sha
     cs_append_inside "$SESSIONS_ROOT/.checkouts/$1/commits" printf '%s\n' "$2"
+}
+
+# Appends to unrestored "<epoch> <sha>" (<sha> - when cs cannot name it): a
+# cs -commit-paths call of the job that exited 5, as it could not put back
+# where the work started, and the commit it made. The one writer of
+# unrestored; the caller holds the helper's lock.
+_claim_add_unrestored() {  # key, epoch, sha or -
+    cs_append_inside "$SESSIONS_ROOT/.checkouts/$1/unrestored" printf '%s %s\n' "$2" "$3"
+}
+
+# The lines of claim folder <dir>'s unrestored file, "<epoch> <sha or ->"
+# each, in the order the calls exited 5; nothing when it has none. rc 1 when
+# it cannot be read. The one reader of unrestored.
+_claim_unrestored() {  # claim dir
+    local line
+    _claim_has "$1" unrestored || return 0
+    while IFS= read -r line || [ -n "$line" ]; do
+        [ -z "$line" ] || printf '%s\n' "$line"
+    done < "$1/unrestored"
 }
 
 # Appends the NUL-ended paths of <file>, which cs -commit-paths was told the

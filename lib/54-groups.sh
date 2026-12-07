@@ -685,7 +685,8 @@ _job_close_lock_state() {  # lock file
 # left refuses it, as does any changed path for a read job. done becomes
 # done-unverified, with the reason, when a commit is not reachable from HEAD
 # or changes a path outside the write set, when the helper left paths
-# differing from their commit, or when the checkout was shared. The claims
+# differing from their commit, when a helper call exited 5 (it could not put
+# back where the work started), or when the checkout was shared. The claims
 # are the ones that name the job (_claim_naming_job), wherever the member's
 # folder now leads; the facts come from the one whose path still keys to
 # its folder, and every one is released. When the checkout it names is
@@ -797,9 +798,12 @@ _job_close() (  # group, id, asked outcome
     fi
     : > "$tmp/shared"
     : > "$tmp/differs"
+    : > "$tmp/unrestored"
     if [ -n "$dir" ]; then
         _claim_shared "$dir" > "$tmp/shared" \
             || error "cs -group job-close: cs cannot read $dir/shared; job $group/$id stays open"
+        _claim_unrestored "$dir" > "$tmp/unrestored" \
+            || error "cs -group job-close: cs cannot read $dir/unrestored; job $group/$id stays open"
         _claim_paths_fact "$dir" differs > "$tmp/differs" \
             || error "cs -group job-close: cs cannot read $dir/differs; job $group/$id stays open"
     fi
@@ -859,6 +863,13 @@ _job_close() (  # group, id, asked outcome
         while IFS= read -r line; do
             reasons="${reasons}reason: the checkout was shared with session ${line% *} at ${line##* }"$'\n'
         done < "$tmp/shared"
+        while IFS= read -r line; do
+            if [ "${line##* }" = - ]; then
+                reasons="${reasons}reason: the cs -commit-paths call at ${line%% *} could not put back where the work started (exit 5), and named no commit of its own"$'\n'
+            else
+                reasons="${reasons}reason: the cs -commit-paths call at ${line%% *} could not put back where the work started (exit 5); the commit it made is ${line##* }"$'\n'
+            fi
+        done < "$tmp/unrestored"
         [ -z "$reasons" ] || outcome=done-unverified
     fi
 

@@ -1241,6 +1241,39 @@ test_a_job_commit_moves_head_and_a_refused_accept_head_records_nothing() {
     assert_eq "Error: HEAD is $moved2, not $sha2, where the work started; nothing committed" "$out" "the plain call starts from head" || return 1
 }
 
+# A call that exits 5 (cs could not put back where the work started: here a
+# post-commit hook commits again, so cs cannot name its own commit) leaves
+# a mark in the claim naming the call; the job's close then cannot say
+# done, even after a later call commits: done-unverified, naming that call.
+test_a_job_call_that_exits_5_keeps_the_close_from_saying_done() {
+    local game id claim before after at sha rc=0
+    _studio_with_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    id=$(_self_job_on_game) || return 1
+    claim=$(_claim_dir "$game")
+    printf '#!/bin/sh\ngit update-ref HEAD "$(git commit-tree "HEAD^{tree}" -p HEAD -m extra)"\n' > "$game/.git/hooks/post-commit"
+    chmod +x "$game/.git/hooks/post-commit"
+    mkdir -p "$game/art"
+    printf 'moon\n' > "$game/art/b.txt"
+    before=$(date +%s)
+    _commit_for_job studio "studio/$id" "Paint the moon" art/b.txt > /dev/null 2>&1 || rc=$?
+    after=$(date +%s)
+    assert_eq "5" "$rc" "the helper exits 5" || return 1
+    at=$(cut -d ' ' -f 1 "$claim/unrestored")
+    [ "$at" -ge "$before" ] && [ "$at" -le "$after" ] \
+        || { echo "  FAIL: the mark's time is $at, not between $before and $after"; return 1; }
+    assert_eq "$at -" "$(cat "$claim/unrestored")" "the mark names the call's time, and no commit cs could name" || return 1
+    assert_not_exists "$claim/commits" "no commit recorded" || return 1
+    rm -f "$game/.git/hooks/post-commit"
+    printf 'stars\n' > "$game/art/c.txt"
+    sha=$(cd "$game" && printf 'art/c.txt\0' \
+        | CLAUDE_SESSION_NAME=studio "$CS_BIN" -commit-paths -m "Stars" --job "studio/$id" --accept-head) || return 1
+    _in_group studio job-close "$id" --as "done" > /dev/null || return 1
+    assert_eq "$(printf 'outcome: done-unverified\nreason: the cs -commit-paths call at %s could not put back where the work started (exit 5), and named no commit of its own\ncommit: %s' "$at" "$sha")" \
+        "$(cat "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/outcome")" "the close names the call that exited 5" || return 1
+    assert_not_exists "$claim" "the claim is released, the mark with it" || return 1
+}
+
 # A call of a job that waits for the helper's lock behind another call of
 # the same job reads the claim's facts once it holds the lock, so it starts
 # from the head the first call left and commits atop its commit. A perl
@@ -1682,6 +1715,7 @@ run_test test_job_close_releases_every_claim_that_names_the_job
 run_test test_accept_head_re_records_head_and_branch_and_keeps_the_commits
 run_test test_a_job_commit_moves_head_and_a_refused_accept_head_records_nothing
 run_test test_a_job_call_that_waits_for_the_lock_starts_from_the_head_the_call_before_it_left
+run_test test_a_job_call_that_exits_5_keeps_the_close_from_saying_done
 run_test test_commit_paths_with_a_job_refuses_a_taker_that_is_no_session_name
 run_test test_a_commit_the_claim_cannot_record_leaves_head_where_it_was
 run_test test_a_group_opened_through_a_link_records_its_folders_name
