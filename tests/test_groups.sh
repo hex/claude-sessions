@@ -725,6 +725,20 @@ test_group_add_compares_sessions_by_identity() {
     assert_eq "art" "$(cat "$CS_SESSIONS_ROOT/.groups/consent/studio")" "and so does the consent file" || return 1
 }
 
+# A session that is a member of a group does not become a group: its first
+# add is refused, naming the group it belongs to.
+test_group_add_refuses_in_a_session_that_is_a_member() {
+    local out rc=0
+    create_test_session studio > /dev/null
+    create_test_session band > /dev/null
+    create_test_session drums > /dev/null
+    _in_group studio add band --consent no > /dev/null || return 1
+    out=$(_in_group band add drums --consent no 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the add in a member exits 1" || return 1
+    assert_eq "Error: cs -group add: band is a member of the group studio; a member is not a group" "$out" "the refusal names the group" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/band/.cs/local/group/members" "band gets no roster" || return 1
+}
+
 run_test test_opening_a_group_attaches_each_member_as_its_own_token
 run_test test_a_group_is_not_served_with_remote
 run_test test_group_add_refuses_what_cannot_be_a_member
@@ -749,5 +763,6 @@ run_test test_a_job_close_releases_its_claim_after_the_member_folder_is_made_aga
 run_test test_a_read_job_closes_as_done_with_the_sessions_root_inside_a_repository
 run_test test_a_whole_checkout_job_commits_with_the_sessions_root_inside_the_members_checkout
 run_test test_group_add_compares_sessions_by_identity
+run_test test_group_add_refuses_in_a_session_that_is_a_member
 
 report_results

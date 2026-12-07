@@ -183,10 +183,29 @@ _group_member_as() {  # name
     return 1
 }
 
+# The name of a group whose roster names the session whose folder is
+# <dir> (-ef, so a member typed in another letter case or a link to its
+# folder counts), the first in name order; rc 1 when no group does.
+_group_holding() {  # session dir
+    local entry r members
+    for entry in "$SESSIONS_ROOT"/* "$SESSIONS_ROOT"/.[!.]* "$SESSIONS_ROOT"/..?*; do
+        [ -f "$entry/.cs/local/group/members" ] || continue
+        members=$(_group_members "$entry") || continue
+        while IFS= read -r r; do
+            if [ "$SESSIONS_ROOT/$r" -ef "$1" ]; then
+                printf '%s\n' "${entry##*/}"
+                return 0
+            fi
+        done <<< "$members"
+    done
+    return 1
+}
+
 # Adds a member by the name its sessions-root entry has on disk, refusing a
 # feature, a name that is no session, a group, an encrypted session and the
 # group itself, and a session already on the roster; the last two are told
-# by the folders (-ef), never by how the name is spelled.
+# by the folders (-ef), never by how the name is spelled. A group is no
+# member of another group: the add is refused in a session a roster names.
 _group_add() {  # member --consent yes|no
     local m="${1:-}" consent="" roster consent_file lock same as=""
     [ $# -gt 0 ] && shift
@@ -205,6 +224,9 @@ _group_add() {  # member --consent yes|no
         yes | no) ;;
         *) error "Usage: cs -group add <member> --consent yes|no" ;;
     esac
+    if same=$(_group_holding "$_GROUP_DIR"); then
+        error "cs -group add: $_GROUP_NAME is a member of the group $same; a member is not a group"
+    fi
     case "$m" in
         *@*) error "cs -group add: $m is a feature; a member is a base session" ;;
     esac
