@@ -16009,12 +16009,11 @@ _commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, its bran
     # The commit is the tip of what HEAD named at the start, one commit atop
     # the start.
     if ! sha=$(_commit_paths_landed "$prev" "$startref"); then
-        own=$(_commit_paths_own "$prev" "$startref")
-        if [ -n "$own" ]; then
-            printf '%s\n' "git committed $own, but a hook moved HEAD or a branch during the call:" >&2
-        else
+        if ! own=$(_commit_paths_own "$prev" "$startref"); then
             printf '%s\n' "git committed, but a hook moved HEAD or a branch during the call, and cs cannot name its commit:" >&2
+            _commit_paths_leave_as_found "$tmp" "$prev" "$startref" "" "tell which commit is its own"
         fi
+        printf '%s\n' "git committed $own, but a hook moved HEAD or a branch during the call:" >&2
         _commit_paths_rewind "$tmp" "$prev" "$startref" "$index" "$copy" "$own"
     fi
 
@@ -16357,36 +16356,18 @@ _commit_paths_landed() {  # prev, start's branch or ""
     printf '%s\n' "$v"
 }
 
-# The commit cs made, for a message: the tip of what HEAD named at the start
-# when it is one commit atop <prev>; else the newest commit HEAD's reflog
-# records made atop <prev>; else nothing.
+# The commit cs made: the tip of what HEAD named at the start (the start's
+# branch, or a HEAD still detached) when it is one commit atop <prev>. Fails
+# when it is not: cs then cannot tell its own commit and undoes nothing.
 _commit_paths_own() {  # prev, start's branch or ""
-    local v="" log line old rest found="" tab=$'\t'
+    local v=""
     if [ -n "$2" ]; then
         v=$(git rev-parse --verify -q "$2") || v=""
     elif ! git symbolic-ref -q HEAD > /dev/null; then
         v=$(git rev-parse --verify -q HEAD) || v=""
     fi
-    if _commit_paths_one_atop "$v" "$1"; then
-        printf '%s\n' "$v"
-        return 0
-    fi
-    log=$(_commit_paths_git_path "$PWD" logs/HEAD) || return 0
-    [ -f "$log" ] || return 0
-    while IFS= read -r line; do
-        old="${line%% *}"
-        rest="${line#* }"
-        case "${line#*$tab}" in
-            commit*)
-                if [ "$old" = "$1" ]; then
-                    found="${rest%% *}"
-                fi
-                ;;
-        esac
-    done < "$log"
-    if [ -n "$found" ]; then
-        printf '%s\n' "$found"
-    fi
+    _commit_paths_one_atop "$v" "$1" || return 1
+    printf '%s\n' "$v"
 }
 
 # True when HEAD is <sha> and names <branch> ("": detached).

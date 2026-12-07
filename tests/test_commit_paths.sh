@@ -574,9 +574,9 @@ a hook also changed these files that were not named; they stay as it left them:
 M	code/c.txt" "$(_head_changes)" "the commit is the polluted one" || return 1
 }
 
-# A post-commit hook commits again: HEAD is no longer the helper's commit,
-# so it cannot tell its own commit apart, checks nothing and undoes nothing,
-# and exits 5 saying so; the hook's commit is not dropped.
+# A post-commit hook commits again: the start's branch is two commits atop
+# the start, so the helper cannot tell its own commit, checks nothing and
+# undoes nothing, and exits 5 naming what it left; the hook's commit stays.
 test_a_head_moved_during_the_commit_is_not_undone() {
     _mk_repo
     _hook post-commit 'git update-ref HEAD $(git commit-tree HEAD^{tree} -p HEAD -m extra)'
@@ -589,12 +589,11 @@ test_a_head_moved_during_the_commit_is_not_undone() {
     assert_eq "5" "$RC" "the moved HEAD is reported: $ERR" || return 1
     local tip
     tip=$(git -C "$REPO" rev-parse HEAD)
-    assert_eq "git committed $(git -C "$REPO" rev-parse HEAD^), but a hook moved HEAD or a branch during the call:
-cs could not put back where the work started, $(git -C "$REPO" symbolic-ref HEAD) at $head; left:
-  $(git -C "$REPO" symbolic-ref HEAD) is at $tip, not one commit atop the start, so cs left it
+    assert_eq "git committed, but a hook moved HEAD or a branch during the call, and cs cannot name its commit:
+cs put nothing back, as it cannot tell which commit is its own; left:
   HEAD is $(git -C "$REPO" symbolic-ref HEAD) at $tip
+  $(git -C "$REPO" symbolic-ref HEAD) is at $tip
   the index is as git left it
-  the commit cs made is $(git -C "$REPO" rev-parse HEAD^)
 HEAD is not where the work started, so cs cannot say whether a hook changed files that were not named" \
         "$ERR" "the helper says what it left" || return 1
     assert_eq "extra" "$(git -C "$REPO" log -1 --format=%s)" "the hook's commit stays" || return 1
@@ -823,10 +822,10 @@ HEAD is not where the work started, so cs cannot say whether a hook changed file
 }
 
 # A pre-commit hook switches to a new branch at the same commit, and the
-# commit lands there. The helper does not take that as its commit: it moves
-# the other branch back, makes HEAD name the start's branch and puts the
-# index back, and exits 3.
-test_a_branch_switched_during_the_call_is_put_back() {
+# commit lands there. The start's branch did not move, so the helper cannot
+# tell which commit is its own: it moves nothing and exits 5 naming HEAD and
+# the start's branch.
+test_a_branch_switched_during_the_call_is_left_as_found() {
     _mk_repo
     local start branch
     start=$(git -C "$REPO" rev-parse HEAD)
@@ -837,15 +836,18 @@ test_a_branch_switched_during_the_call_is_put_back() {
     _name art/a.txt
     _before
     _commit_paths -m one --since "$start" --within art/ --snapshot "$TEST_TMPDIR/snap"
-    assert_eq "3" "$RC" "the switched branch is put back: $ERR" || return 1
+    local landed
+    landed=$(git -C "$REPO" rev-parse refs/heads/other)
+    assert_eq "5" "$RC" "nothing is undone: $ERR" || return 1
     assert_eq "" "$OUT" "no sha on stdout" || return 1
-    _assert_refused_state || return 1
-    assert_eq "git committed $(git -C "$REPO" rev-parse 'refs/heads/other@{1}'), but a hook moved HEAD or a branch during the call:
-  moved refs/heads/other back from $(git -C "$REPO" rev-parse 'refs/heads/other@{1}') to $start
-  pointed HEAD at $branch again
-cs put HEAD back to $branch at $start and the index as it was: the call commits nothing" \
-        "$ERR" "the helper names its commit and each move" || return 1
-    assert_eq "$start" "$(git -C "$REPO" rev-parse refs/heads/other)" "the other branch is back at the start" || return 1
+    assert_eq "$start" "$(git -C "$REPO" rev-parse "$landed^")" "the commit landed on the other branch" || return 1
+    assert_eq "refs/heads/other" "$(git -C "$REPO" symbolic-ref HEAD)" "HEAD still names the other branch" || return 1
+    assert_eq "git committed, but a hook moved HEAD or a branch during the call, and cs cannot name its commit:
+cs put nothing back, as it cannot tell which commit is its own; left:
+  HEAD is refs/heads/other at $landed
+  $branch is at $start
+  the index is as git left it
+HEAD is not where the work started, so cs cannot say whether a hook changed files that were not named" "$ERR" "the helper names what it left" || return 1
 }
 
 # 2000 changed files outside the write set (a build's output, say): the
@@ -1120,8 +1122,10 @@ cs put HEAD back to $branch at $start and the index as it was: the call commits 
 }
 
 # The work starts on a detached HEAD at S, and main is at T, a child of S. A
-# post-commit hook checks out main. main stays at T, HEAD is detached at S
-# again, the index is put back, and the helper exits 3.
+# post-commit hook checks out main, so HEAD no longer holds the helper's
+# commit and it cannot tell which commit is its own: main stays at T, HEAD
+# names main, and the helper exits 5, naming the named file the checkout
+# rewrote.
 test_a_detached_start_leaves_a_branch_a_hook_checks_out_where_it_was() {
     _mk_repo
     local start tip own
@@ -1139,15 +1143,15 @@ test_a_detached_start_leaves_a_branch_a_hook_checks_out_where_it_was() {
     local ref
     ref=$(git -C "$REPO" for-each-ref --format='%(refname)' refs/heads)
     assert_eq "$tip" "$(git -C "$REPO" rev-parse "$ref")" "the branch stays at T" || return 1
-    assert_eq "" "$(git -C "$REPO" symbolic-ref -q HEAD)" "HEAD is detached again" || return 1
-    assert_eq "$start" "$(git -C "$REPO" rev-parse HEAD)" "HEAD is at the start" || return 1
-    cmp -s "$TEST_TMPDIR/index.before" "$REPO/.git/index" || { echo "  FAIL: the index file changed"; return 1; }
-    assert_eq "3" "$RC" "the call is undone: $ERR" || return 1
-    own=$(git -C "$REPO" log -g -1 --format=%H --grep='^one$' HEAD)
-    assert_eq "git committed $own, but a hook moved HEAD or a branch during the call:
-  moved HEAD back to $start
-cs put HEAD back to a detached HEAD at $start and the index as it was: the call commits nothing" \
-        "$(printf '%s\n' "$ERR" | head -n 3)" "the helper names its commit and the move" || return 1
+    assert_eq "$ref" "$(git -C "$REPO" symbolic-ref -q HEAD)" "HEAD names the branch the hook checked out" || return 1
+    assert_eq "5" "$RC" "nothing is undone: $ERR" || return 1
+    assert_eq "git committed, but a hook moved HEAD or a branch during the call, and cs cannot name its commit:
+cs put nothing back, as it cannot tell which commit is its own; left:
+  HEAD is $ref at $tip
+  the index is as git left it
+HEAD is not where the work started, so cs cannot say whether a hook changed files that were not named
+these named files no longer hold on disk what they held at the call:
+  art/a.txt" "$ERR" "the helper names what it left" || return 1
 }
 
 # A post-commit hook makes HEAD name an orphan branch with no commit, so HEAD
@@ -1178,7 +1182,8 @@ cs put HEAD back to $branch at $start and the index as it was: the call commits 
 # names the missing branch) or before it (pre-commit, the commit lands on a
 # detached HEAD). cs never points HEAD at a branch that does not exist: it
 # leaves HEAD as it found it and exits 5, naming its commit and the branch
-# that is gone.
+# that is gone; with the start's branch gone it cannot tell which commit is
+# its own, so it moves nothing.
 test_a_start_branch_a_hook_deletes_leaves_head_as_found() {
     local start branch own hook head
     for hook in post-commit pre-commit; do
@@ -1210,13 +1215,12 @@ test_a_start_branch_a_hook_deletes_leaves_head_as_found() {
                 ;;
         esac
         assert_eq "5" "$RC" "the call cannot be put back ($hook): $ERR" || return 1
-        assert_eq "git committed $own, but a hook moved HEAD or a branch during the call:
-cs could not put back where the work started, $branch at $start; left:
-  $branch is gone; it was at $start
+        assert_eq "git committed, but a hook moved HEAD or a branch during the call, and cs cannot name its commit:
+cs put nothing back, as it cannot tell which commit is its own; left:
   HEAD is $head
+  $branch is gone
   the index is as git left it
-  the commit cs made is $own
-HEAD is not where the work started, so cs cannot say whether a hook changed files that were not named" "$ERR" "the helper names its commit and the missing branch ($hook)" || return 1
+HEAD is not where the work started, so cs cannot say whether a hook changed files that were not named" "$ERR" "the helper names HEAD and the missing branch ($hook)" || return 1
     done
 }
 
@@ -1238,7 +1242,7 @@ test_a_branch_a_peer_moves_during_the_call_is_left_alone() {
 }
 
 # A post-commit hook moves a branch that was at the start before the call and
-# resets HEAD's branch back, so the call is undone. A branch from before the
+# detaches HEAD, so the call is undone. A branch from before the
 # call, here one checked out in a sibling worktree (a peer's commit) and one
 # checked out nowhere, is never moved back: the helper names it, leaves it,
 # and exits 5.
@@ -1252,7 +1256,7 @@ test_a_branch_that_was_there_before_an_undone_call_stays() {
     for kind in sib plain; do
         _hook post-commit "git rev-parse HEAD > .git/made
 git update-ref refs/heads/$kind \"\$(git commit-tree -p refs/heads/$kind -m peer 'refs/heads/$kind^{tree}')\"
-git reset -q --soft HEAD^"
+git checkout -q --detach"
         git -C "$REPO" checkout -q -- art/a.txt
         _snap
         echo "$kind" > "$REPO/art/a.txt"
@@ -1269,6 +1273,8 @@ git reset -q --soft HEAD^"
             plain) where="refs/heads/plain is at $peer; it was at the start before the call, so cs left it" ;;
         esac
         assert_eq "git committed $own, but a hook moved HEAD or a branch during the call:
+  moved $branch back from $own to $start
+  pointed HEAD at $branch again
 cs could not put back where the work started, $branch at $start; left:
   $where
   the commit cs made is $own" "$ERR" "the helper names the branch it left ($kind)" || return 1
@@ -1277,7 +1283,7 @@ cs could not put back where the work started, $branch at $start; left:
 }
 
 # A post-commit hook makes a branch in a new worktree, gives it a commit atop
-# the start and resets HEAD's branch back. The branch did not exist at the
+# the start and detaches HEAD. The branch did not exist at the
 # start, but it is checked out in another worktree, so the helper leaves it.
 test_a_branch_a_hook_checks_out_in_a_new_worktree_stays() {
     _mk_repo
@@ -1288,7 +1294,7 @@ test_a_branch_a_hook_checks_out_in_a_new_worktree_stays() {
 unset GIT_INDEX_FILE
 git worktree add -q -b fresh '$TEST_TMPDIR/fresh' HEAD^
 git update-ref refs/heads/fresh \"\$(git commit-tree -p refs/heads/fresh -m peer 'refs/heads/fresh^{tree}')\"
-git reset -q --soft HEAD^"
+git checkout -q --detach"
     _snap
     echo a2 > "$REPO/art/a.txt"
     _name art/a.txt
@@ -1298,15 +1304,18 @@ git reset -q --soft HEAD^"
     assert_eq "5" "$RC" "the branch is named and left: $ERR" || return 1
     assert_eq "peer" "$(git -C "$REPO" log -1 --format=%s refs/heads/fresh)" "the branch keeps its commit" || return 1
     assert_eq "git committed $own, but a hook moved HEAD or a branch during the call:
+  moved $branch back from $own to $start
+  pointed HEAD at $branch again
 cs could not put back where the work started, $branch at $start; left:
   refs/heads/fresh is at $peer and checked out in $TEST_TMPDIR/fresh, so cs left it
   the commit cs made is $own" "$ERR" "the helper names the branch and its worktree" || return 1
 }
 
-# A post-commit hook runs git reset --hard HEAD^: the call is undone, and the
-# caller's edit to the named file is gone from disk. The helper still exits 3
-# and names that file.
-test_an_undone_call_names_the_named_files_a_hook_reset() {
+# A post-commit hook runs git reset --hard HEAD^: the start's branch is back
+# at the start, so the helper cannot tell which commit is its own and moves
+# nothing, and the caller's edit to the named file is gone from disk. The
+# helper exits 5 and names that file.
+test_a_hook_that_resets_the_commit_away_names_the_named_files_it_reset() {
     _mk_repo
     local start branch
     start=$(git -C "$REPO" rev-parse HEAD)
@@ -1317,9 +1326,12 @@ git reset -q --hard HEAD^'
     echo a2 > "$REPO/art/a.txt"
     _name art/a.txt
     _commit_paths -m one --since "$start" --within art/ --snapshot "$TEST_TMPDIR/snap"
-    assert_eq "3" "$RC" "the call is undone: $ERR" || return 1
-    assert_eq "git committed $(cat "$REPO/.git/made"), but a hook moved HEAD or a branch during the call:
-cs put HEAD back to $branch at $start and the index as it was: the call commits nothing
+    assert_eq "5" "$RC" "nothing is undone: $ERR" || return 1
+    assert_eq "git committed, but a hook moved HEAD or a branch during the call, and cs cannot name its commit:
+cs put nothing back, as it cannot tell which commit is its own; left:
+  HEAD is $branch at $start
+  $branch is at $start
+  the index is as git left it
 these named files no longer hold on disk what they held at the call:
   art/a.txt" "$ERR" "the helper names the file the hook reset" || return 1
 }
@@ -1467,7 +1479,7 @@ run_test test_refuses_a_snapshot_that_is_not_nul_ended_status_records
 
 run_test test_a_failed_commit_that_moved_head_is_put_back
 
-run_test test_a_branch_switched_during_the_call_is_put_back
+run_test test_a_branch_switched_during_the_call_is_left_as_found
 
 run_test test_two_thousand_unnamed_changed_files_take_under_fifteen_seconds
 
@@ -1503,7 +1515,7 @@ run_test test_a_branch_a_peer_moves_during_the_call_is_left_alone
 
 run_test test_a_branch_that_was_there_before_an_undone_call_stays
 run_test test_a_branch_a_hook_checks_out_in_a_new_worktree_stays
-run_test test_an_undone_call_names_the_named_files_a_hook_reset
+run_test test_a_hook_that_resets_the_commit_away_names_the_named_files_it_reset
 run_test test_a_branch_a_hook_forces_onto_the_start_is_named
 run_test test_an_undo_that_ends_in_exit_5_names_the_files_a_hook_changed
 run_test test_an_undo_that_cannot_read_the_branches_moves_nothing
