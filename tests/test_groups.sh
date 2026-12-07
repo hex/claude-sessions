@@ -14,6 +14,9 @@ setup() {
     mkdir -p "$HOME"
     export CS_SESSIONS_ROOT="$TEST_TMPDIR/sessions"
     mkdir -p "$CS_SESSIONS_ROOT"
+    # git looks for no repository above the test folder, so a folder that is
+    # no checkout stays none wherever the suite runs.
+    export GIT_CEILING_DIRECTORIES="$TEST_TMPDIR"
     export CS_NO_UPDATE_CHECK=1 CS_NO_ITERM2=1
     export CS_TRANSCRIPTS_DIR="$TEST_TMPDIR/claude-projects"
     mkdir -p "$CS_TRANSCRIPTS_DIR"
@@ -230,6 +233,8 @@ test_job_new_refuses_a_job_it_cannot_record() {
     local out rc args expected member mode write
     _studio_with_game || return 1
     create_test_session notes > /dev/null
+    ! git -C "$CS_SESSIONS_ROOT/notes" rev-parse --show-toplevel > /dev/null 2>&1 \
+        || { echo "  notes is inside a repository"; return 1; }
     _in_group studio add notes --consent no > /dev/null || return 1
     create_test_session other > /dev/null
     printf 'brief\n' > "$TEST_TMPDIR/brief.md"
@@ -484,6 +489,52 @@ test_group_rm_refuses_a_member_with_an_open_job() {
     assert_not_exists "$CS_SESSIONS_ROOT/studio/.cs/local/group/members" "game is off the roster" || return 1
 }
 
+# A coordinator read job holds the checkout like an edit job; any path that
+# changed after it started refuses done and is listed, and once the checkout
+# is back as it was the close gives done with no commit.
+test_job_close_of_a_read_job_refuses_done_over_a_changed_path() {
+    local game id out rc=0
+    _studio_with_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    printf 'brief\n' > "$TEST_TMPDIR/brief.md"
+    id=$(_in_group studio job-new --member game --mode read --self --brief "$TEST_TMPDIR/brief.md") || return 1
+    assert_file_exists "$(_claim_dir "$game")/snapshot" "the read job holds a snapshot" || return 1
+    printf 'scratch\n' > "$game/scratch.txt"
+    out=$(_in_group studio job-close "$id" --as "done" 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the close as done exits 1" || return 1
+    assert_eq "$(printf 'cs -group job-close: these paths changed after read job studio/%s started:\n  scratch.txt\nError: job studio/%s cannot close as done, as a read job changes nothing; undo those changes, or close it as failed or abandoned' "$id" "$id")" \
+        "$out" "the refusal lists the path" || return 1
+    rm "$game/scratch.txt"
+    _in_group studio job-close "$id" --as "done" > /dev/null || return 1
+    assert_eq "outcome: done" "$(cat "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/outcome")" "the outcome" || return 1
+    assert_not_exists "$(_claim_dir "$game")" "the claim folder is gone" || return 1
+}
+
+# A claim that holds shared (a second session was let into the checkout)
+# refuses the helper unless --accept-shared; the commit made with it stands,
+# and the close gives done-unverified, naming the session in a reason line
+# and a shared line.
+test_a_shared_checkout_needs_accept_shared_and_closes_done_unverified() {
+    local game id claim sha out rc=0
+    _studio_with_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    id=$(_self_job_on_game) || return 1
+    claim=$(_claim_dir "$game")
+    printf 'helper 1796000000\n' > "$claim/shared"
+    mkdir -p "$game/art"
+    printf 'sky\n' > "$game/art/a.txt"
+    out=$(_commit_for_job studio "studio/$id" "Paint the sky" art/a.txt 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the helper without --accept-shared exits 1" || return 1
+    assert_eq "Error: another session was let into the checkout while job studio/$id holds it ($claim/shared); nothing committed. Pass --accept-shared only on the user's word: the job then closes as done-unverified" \
+        "$out" "the refusal says why" || return 1
+    sha=$(cd "$game" && printf 'art/a.txt\0' \
+        | CLAUDE_SESSION_NAME=studio "$CS_BIN" -commit-paths -m "Paint the sky" --job "studio/$id" --accept-shared) || return 1
+    assert_eq "$sha" "$(git -C "$game" rev-parse HEAD)" "--accept-shared commits" || return 1
+    _in_group studio job-close "$id" --as "done" > /dev/null || return 1
+    assert_eq "$(printf 'outcome: done-unverified\nreason: the checkout was shared with session helper at 1796000000\ncommit: %s\nshared: helper 1796000000' "$sha")" \
+        "$(cat "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/outcome")" "the outcome names the session" || return 1
+}
+
 run_test test_opening_a_group_attaches_each_member_as_its_own_token
 run_test test_a_group_is_not_served_with_remote
 run_test test_group_add_refuses_what_cannot_be_a_member
@@ -499,5 +550,7 @@ run_test test_job_close_refuses_done_over_an_unnamed_dirty_path
 run_test test_job_close_gives_done_unverified_when_a_hook_left_a_path_differing
 run_test test_job_close_writes_the_outcome_before_it_releases_the_claim
 run_test test_group_rm_refuses_a_member_with_an_open_job
+run_test test_job_close_of_a_read_job_refuses_done_over_a_changed_path
+run_test test_a_shared_checkout_needs_accept_shared_and_closes_done_unverified
 
 report_results

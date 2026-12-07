@@ -15698,12 +15698,9 @@ cs_checkout_claim() {  # folder -> rc 0 claim; 1 none, nothing printed; 3 stale;
             "path: "*) [ -n "$path" ] || path="${line#path: }" ;;
         esac
     done < "$dir/claim"
-    if [ -f "$dir/taken" ] && [ ! -L "$dir/taken" ]; then
-        while IFS= read -r line || [ -n "$line" ]; do
-            case "$line" in
-                "session: "?*) taker="${line#session: }"; break ;;
-            esac
-        done < "$dir/taken"
+    if _claim_has "$dir" taken; then
+        taker=$(_claim_taken_field "$dir" session)
+        [ -n "$taker" ] || taker="-"
     fi
     if ! _cs_claim_field_ok "$group" || ! _cs_claim_field_ok "$member" \
         || ! _cs_claim_field_ok "$taker" || [ -z "$path" ] \
@@ -15826,6 +15823,28 @@ _claim_has() {  # claim dir, fact
     [ -f "$1/$2" ] && [ ! -L "$1/$2" ]
 }
 
+# The value of the "<field>: " line (route, session or at) of claim folder
+# <dir>'s taken file; nothing when it has none. The one reader of taken.
+_claim_taken_field() {  # claim dir, field
+    local line
+    _claim_has "$1" taken || return 0
+    while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in
+            "$2: "?*) printf '%s\n' "${line#"$2: "}"; return 0 ;;
+        esac
+    done < "$1/taken"
+}
+
+# The commits claim folder <dir> records for its job, one sha per line, in
+# the order they were made. The one reader of commits.
+_claim_commits() {  # claim dir
+    local sha
+    _claim_has "$1" commits || return 0
+    while IFS= read -r sha || [ -n "$sha" ]; do
+        [ -z "$sha" ] || printf '%s\n' "$sha"
+    done < "$1/commits"
+}
+
 # The fact files a claim folder can hold beside claim, each removed by name.
 _CLAIM_FACTS="taken snapshot head branch commits left differs shared"
 
@@ -15844,14 +15863,14 @@ _claim_names() {  # claim file
     printf '%s\037%s\n' "$g" "$j"
 }
 
-# The folder that holds every claim, made when missing; errors when it is a
-# link or no folder.
+# The folder that holds every claim, made when missing, printed. rc 1, with
+# nothing printed, when it is a link or no folder, or cannot be made.
 _claims_root() {
     local root="$SESSIONS_ROOT/.checkouts"
     if [ -L "$root" ] || { [ -e "$root" ] && [ ! -d "$root" ]; }; then
-        error "$root is not a folder cs made; cs takes no claim through it"
+        return 1
     fi
-    mkdir -p -- "$root" || error "cannot make $root"
+    mkdir -p -- "$root" 2>/dev/null || return 1
     printf '%s\n' "$root"
 }
 
@@ -15873,7 +15892,7 @@ _claim_publish() {  # key, toplevel, group, job, member
     case "$top" in
         *$'\n'*) error "the checkout $top holds a line break; cs records no claim on it" ;;
     esac
-    root=$(_claims_root) || exit 1
+    root=$(_claims_root) || error "$SESSIONS_ROOT/.checkouts is not a folder cs can make or use; cs takes no claim through it"
     lock="$root/.mutex.lock"
     _cs_lock "$lock" 10 || error "another cs holds $lock; try again"
     dir="$root/$key"
@@ -15926,19 +15945,13 @@ _claim_publish() {  # key, toplevel, group, job, member
 # so a second take fails on it. Refuses when the claim there names another
 # job, and names the take already there. Called directly.
 _claim_take() {  # key, group, job, route, session
-    local dir="$SESSIONS_ROOT/.checkouts/$1" names line route="" session=""
+    local dir="$SESSIONS_ROOT/.checkouts/$1" names
     names=$(_claim_names "$dir/claim") || error "job $2/$3 has no claim on $dir to take"
     [ "$names" = "$2"$'\037'"$3" ] \
         || error "the claim in $dir is job ${names%%$'\037'*}/${names#*$'\037'}, not $2/$3"
     if ! ( set -C; printf 'route: %s\nsession: %s\nat: %s\n' "$4" "$5" "$(date +%s)" > "$dir/taken" ) 2>/dev/null; then
-        if [ -f "$dir/taken" ]; then
-            while IFS= read -r line || [ -n "$line" ]; do
-                case "$line" in
-                    "route: "?*) route="${line#route: }" ;;
-                    "session: "?*) session="${line#session: }" ;;
-                esac
-            done < "$dir/taken"
-            error "job $2/$3 is already taken (route ${route:-?}, by session ${session:-?})"
+        if _claim_has "$dir" taken; then
+            error "job $2/$3 is already taken (route $(_claim_taken_field "$dir" route), by session $(_claim_taken_field "$dir" session))"
         fi
         error "cannot write $dir/taken"
     fi
@@ -15975,12 +15988,30 @@ _claim_add_commit() {  # key, sha
     cs_append_inside "$SESSIONS_ROOT/.checkouts/$1/commits" printf '%s\n' "$2"
 }
 
+# Appends the NUL-ended paths of <file>, which cs -commit-paths was told the
+# caller leaves uncommitted, to left. The caller holds the helper's lock.
+_claim_add_left() {  # key, file
+    cs_append_inside "$SESSIONS_ROOT/.checkouts/$1/left" cat -- "$2"
+}
+
+# Writes differs whole: the NUL-ended paths of <file>, sorted, each once (the
+# paths a cs -commit-paths exit 4 or 5 named); with no file, empties a
+# differs there is. The caller holds the helper's lock.
+_claim_set_differs() {  # key, [file]
+    local f="$SESSIONS_ROOT/.checkouts/$1/differs"
+    if [ $# -lt 2 ]; then
+        [ ! -e "$f" ] || cs_write_atomic "$f" true
+        return
+    fi
+    cs_write_atomic "$f" env LC_ALL=C sort -z -u -- "$2"
+}
+
 # Removes job <group>/<job>'s claim on checkout <key>: each fact file by
 # name, then claim, then the folder. Refuses a claim naming another job;
 # passes when there is none. Holds .checkouts/.mutex.lock. Called directly.
 _claim_release() {  # key, group, job
     local root dir lock names f
-    root=$(_claims_root) || exit 1
+    root=$(_claims_root) || error "$SESSIONS_ROOT/.checkouts is not a folder cs can make or use; the claim of job $2/$3 stays"
     dir="$root/$1"
     lock="$root/.mutex.lock"
     _cs_lock "$lock" 10 || error "another cs holds $lock; try again"
@@ -16925,11 +16956,7 @@ _commit_paths_from_job() {  # group/id, accept shared ("" or 1)
     for line in taken snapshot head branch; do
         _claim_has "$dir" "$line" || error "job $1 has no $line in $dir yet; nothing committed"
     done
-    while IFS= read -r line || [ -n "$line" ]; do
-        case "$line" in
-            "session: "?*) taker="${line#session: }"; break ;;
-        esac
-    done < "$dir/taken"
+    taker=$(_claim_taken_field "$dir" session)
     if [ -n "${CLAUDE_SESSION_NAME:-}" ] && [ "$CLAUDE_SESSION_NAME" != "$taker" ]; then
         error "job $1 was taken by session ${taker:-?}, not $CLAUDE_SESSION_NAME; nothing committed"
     fi
@@ -16939,11 +16966,7 @@ _commit_paths_from_job() {  # group/id, accept shared ("" or 1)
     if [ -z "$2" ] && _claim_has "$dir" shared && [ -s "$dir/shared" ]; then
         error "another session was let into the checkout while job $1 holds it ($dir/shared); nothing committed. Pass --accept-shared only on the user's word: the job then closes as done-unverified"
     fi
-    if _claim_has "$dir" commits; then
-        while IFS= read -r line || [ -n "$line" ]; do
-            [ -z "$line" ] || last="$line"
-        done < "$dir/commits"
-    fi
+    last=$(_claim_commits "$dir" | tail -n 1)
     if [ -z "$last" ]; then
         IFS= read -r last < "$dir/head" || [ -n "$last" ] || error "cs cannot read $dir/head; nothing committed"
     fi
@@ -16965,20 +16988,20 @@ _commit_paths_record_job() {  # exit code
             if [ -n "$_commit_paths_sha" ] && ! _claim_add_commit "${dir##*/}" "$_commit_paths_sha"; then
                 printf '%s\n' "cs could not record the commit $_commit_paths_sha in $dir/commits; the job's next call and its close will not see it" >&2
             fi
-            if [ -s "$tmp/left_new" ] && ! cs_append_inside "$dir/left" cat -- "$tmp/left_new"; then
+            if [ -s "$tmp/left_new" ] && ! _claim_add_left "${dir##*/}" "$tmp/left_new"; then
                 printf '%s\n' "cs could not record the leave file's paths in $dir/left" >&2
             fi
             ;;
     esac
     case "$1" in
         0)
-            if [ -e "$dir/differs" ] && ! cs_write_atomic "$dir/differs" true; then
+            if ! _claim_set_differs "${dir##*/}"; then
                 printf '%s\n' "cs could not empty $dir/differs" >&2
             fi
             ;;
         4 | 5)
             [ -e "$tmp/printed" ] || : > "$tmp/printed"
-            if ! cs_write_atomic "$dir/differs" env LC_ALL=C sort -z -u -- "$tmp/printed"; then
+            if ! _claim_set_differs "${dir##*/}" "$tmp/printed"; then
                 printf '%s\n' "cs could not record the paths it named in $dir/differs" >&2
             fi
             ;;
@@ -17539,7 +17562,8 @@ _job_new() {
     if [ "$self" = yes ]; then
         rec=$(cs_checkout_key "$folder") || { _job_unmake "$jobdir"; error "cs -group job-new: cs cannot read the checkout of $folder; no job made"; }
         key="${rec%%$'\037'*}"
-        if ! ( _claim_publish "$key" "${rec#*$'\037'}" "$_GROUP_NAME" "$id" "$member" ); then
+        top="${rec#*$'\037'}"
+        if ! ( _claim_publish "$key" "$top" "$_GROUP_NAME" "$id" "$member" ); then
             _job_unmake "$jobdir"
             error "cs -group job-new: no job made"
         fi
@@ -17674,11 +17698,8 @@ _job_close() (  # group, id, asked outcome
         cat -- "$tmp/snap.paths" "$tmp/left" > "$tmp/accounted" \
             && _commit_paths_minus "$tmp/now.paths" "$tmp/accounted" > "$tmp/new" \
             || error "cs -group job-close: cs cannot compare the checkout with the job's snapshot; job $group/$id stays open"
-        if _claim_has "$dir" commits; then
-            while IFS= read -r sha || [ -n "$sha" ]; do
-                [ -z "$sha" ] || printf '%s\n' "$sha"
-            done < "$dir/commits" > "$tmp/commits"
-        fi
+        _claim_commits "$dir" > "$tmp/commits" \
+            || error "cs -group job-close: cs cannot read $dir/commits; job $group/$id stays open"
     fi
     : > "$tmp/blocking"
     : > "$tmp/outside"
@@ -17706,6 +17727,9 @@ _job_close() (  # group, id, asked outcome
             while IFS= read -r -d '' p; do
                 printf '  %s\n' "$p" >&2
             done < "$tmp/blocking"
+            if [ "$_JOB_MODE" = read ]; then
+                error "job $group/$id cannot close as done, as a read job changes nothing; undo those changes, or close it as failed or abandoned"
+            fi
             error "job $group/$id cannot close as done; commit those paths, or close it as failed or abandoned"
         fi
         while IFS= read -r sha; do

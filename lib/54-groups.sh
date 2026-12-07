@@ -461,7 +461,8 @@ _job_new() {
     if [ "$self" = yes ]; then
         rec=$(cs_checkout_key "$folder") || { _job_unmake "$jobdir"; error "cs -group job-new: cs cannot read the checkout of $folder; no job made"; }
         key="${rec%%$'\037'*}"
-        if ! ( _claim_publish "$key" "${rec#*$'\037'}" "$_GROUP_NAME" "$id" "$member" ); then
+        top="${rec#*$'\037'}"
+        if ! ( _claim_publish "$key" "$top" "$_GROUP_NAME" "$id" "$member" ); then
             _job_unmake "$jobdir"
             error "cs -group job-new: no job made"
         fi
@@ -596,11 +597,8 @@ _job_close() (  # group, id, asked outcome
         cat -- "$tmp/snap.paths" "$tmp/left" > "$tmp/accounted" \
             && _commit_paths_minus "$tmp/now.paths" "$tmp/accounted" > "$tmp/new" \
             || error "cs -group job-close: cs cannot compare the checkout with the job's snapshot; job $group/$id stays open"
-        if _claim_has "$dir" commits; then
-            while IFS= read -r sha || [ -n "$sha" ]; do
-                [ -z "$sha" ] || printf '%s\n' "$sha"
-            done < "$dir/commits" > "$tmp/commits"
-        fi
+        _claim_commits "$dir" > "$tmp/commits" \
+            || error "cs -group job-close: cs cannot read $dir/commits; job $group/$id stays open"
     fi
     : > "$tmp/blocking"
     : > "$tmp/outside"
@@ -628,6 +626,9 @@ _job_close() (  # group, id, asked outcome
             while IFS= read -r -d '' p; do
                 printf '  %s\n' "$p" >&2
             done < "$tmp/blocking"
+            if [ "$_JOB_MODE" = read ]; then
+                error "job $group/$id cannot close as done, as a read job changes nothing; undo those changes, or close it as failed or abandoned"
+            fi
             error "job $group/$id cannot close as done; commit those paths, or close it as failed or abandoned"
         fi
         while IFS= read -r sha; do

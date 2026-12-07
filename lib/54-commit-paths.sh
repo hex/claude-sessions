@@ -928,11 +928,7 @@ _commit_paths_from_job() {  # group/id, accept shared ("" or 1)
     for line in taken snapshot head branch; do
         _claim_has "$dir" "$line" || error "job $1 has no $line in $dir yet; nothing committed"
     done
-    while IFS= read -r line || [ -n "$line" ]; do
-        case "$line" in
-            "session: "?*) taker="${line#session: }"; break ;;
-        esac
-    done < "$dir/taken"
+    taker=$(_claim_taken_field "$dir" session)
     if [ -n "${CLAUDE_SESSION_NAME:-}" ] && [ "$CLAUDE_SESSION_NAME" != "$taker" ]; then
         error "job $1 was taken by session ${taker:-?}, not $CLAUDE_SESSION_NAME; nothing committed"
     fi
@@ -942,11 +938,7 @@ _commit_paths_from_job() {  # group/id, accept shared ("" or 1)
     if [ -z "$2" ] && _claim_has "$dir" shared && [ -s "$dir/shared" ]; then
         error "another session was let into the checkout while job $1 holds it ($dir/shared); nothing committed. Pass --accept-shared only on the user's word: the job then closes as done-unverified"
     fi
-    if _claim_has "$dir" commits; then
-        while IFS= read -r line || [ -n "$line" ]; do
-            [ -z "$line" ] || last="$line"
-        done < "$dir/commits"
-    fi
+    last=$(_claim_commits "$dir" | tail -n 1)
     if [ -z "$last" ]; then
         IFS= read -r last < "$dir/head" || [ -n "$last" ] || error "cs cannot read $dir/head; nothing committed"
     fi
@@ -968,20 +960,20 @@ _commit_paths_record_job() {  # exit code
             if [ -n "$_commit_paths_sha" ] && ! _claim_add_commit "${dir##*/}" "$_commit_paths_sha"; then
                 printf '%s\n' "cs could not record the commit $_commit_paths_sha in $dir/commits; the job's next call and its close will not see it" >&2
             fi
-            if [ -s "$tmp/left_new" ] && ! cs_append_inside "$dir/left" cat -- "$tmp/left_new"; then
+            if [ -s "$tmp/left_new" ] && ! _claim_add_left "${dir##*/}" "$tmp/left_new"; then
                 printf '%s\n' "cs could not record the leave file's paths in $dir/left" >&2
             fi
             ;;
     esac
     case "$1" in
         0)
-            if [ -e "$dir/differs" ] && ! cs_write_atomic "$dir/differs" true; then
+            if ! _claim_set_differs "${dir##*/}"; then
                 printf '%s\n' "cs could not empty $dir/differs" >&2
             fi
             ;;
         4 | 5)
             [ -e "$tmp/printed" ] || : > "$tmp/printed"
-            if ! cs_write_atomic "$dir/differs" env LC_ALL=C sort -z -u -- "$tmp/printed"; then
+            if ! _claim_set_differs "${dir##*/}" "$tmp/printed"; then
                 printf '%s\n' "cs could not record the paths it named in $dir/differs" >&2
             fi
             ;;
