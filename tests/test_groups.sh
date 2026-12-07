@@ -364,6 +364,110 @@ test_commit_paths_with_a_job_commits_and_records_each_commit() {
     assert_eq "$sha2" "$(git -C "$game" rev-parse HEAD)" "nothing more was committed" || return 1
 }
 
+# A coordinator edit job on game's whole checkout; prints its id.
+_self_job_on_game() {
+    printf 'brief\n' > "$TEST_TMPDIR/brief.md"
+    _in_group studio job-new --member game --mode write --self --brief "$TEST_TMPDIR/brief.md"
+}
+
+# A worker that follows the session protocol writes .cs/README.md, and the
+# launch wrote .cs/brief.md: neither blocks the close, which gives done with
+# the job's commit, writes outcome, and only then releases the claim (design
+# test 8, second half).
+test_job_close_gives_done_and_releases_the_claim() {
+    local game id sha
+    _studio_with_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    id=$(_self_job_on_game) || return 1
+    printf 'worker notes\n' >> "$game/.cs/README.md"
+    printf 'the brief\n' > "$game/.cs/brief.md"
+    mkdir -p "$game/art"
+    printf 'sky\n' > "$game/art/a.txt"
+    sha=$(_commit_for_job studio "studio/$id" "Paint the sky" art/a.txt) || return 1
+    _in_group studio job-close "$id" --as "done" > /dev/null || return 1
+    assert_eq "$(printf 'outcome: done\ncommit: %s' "$sha")" "$(cat "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/outcome")" "the outcome" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/outcome.dirty" "nothing left dirty" || return 1
+    assert_not_exists "$(_claim_dir "$game")" "the claim folder is gone" || return 1
+    assert_eq "$(printf '%s\037game\037closed\037self\037done' "$id")" "$(_in_group studio jobs --porcelain)" "jobs shows the job closed as done" || return 1
+}
+
+# A path in the write set that changed after the snapshot and is neither
+# committed nor left refuses done and is listed; the job stays open and
+# holds its claim. Closed as failed, the path is kept in outcome.dirty.
+test_job_close_refuses_done_over_an_unnamed_dirty_path() {
+    local game id sha out rc=0
+    _studio_with_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    id=$(_self_job_on_game) || return 1
+    mkdir -p "$game/art"
+    printf 'sky\n' > "$game/art/a.txt"
+    sha=$(_commit_for_job studio "studio/$id" "Paint the sky" art/a.txt) || return 1
+    printf 'stray\n' > "$game/art/stray.txt"
+    out=$(_in_group studio job-close "$id" --as "done" 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the close as done exits 1" || return 1
+    assert_eq "$(printf 'cs -group job-close: these paths in job studio/%s'"'"'s write set changed after it started and are neither committed nor left:\n  art/stray.txt\nError: job studio/%s cannot close as done; commit those paths, or close it as failed or abandoned' "$id" "$id")" \
+        "$out" "the refusal lists the path" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/outcome" "no outcome" || return 1
+    assert_file_exists "$(_claim_dir "$game")/claim" "the claim stays" || return 1
+    _in_group studio job-close "$id" --as failed > /dev/null || return 1
+    assert_eq "$(printf 'outcome: failed\ncommit: %s' "$sha")" "$(cat "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/outcome")" "the outcome" || return 1
+    assert_eq "art/stray.txt" "$(tr '\0' '\n' < "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/outcome.dirty")" "outcome.dirty keeps the path" || return 1
+    assert_not_exists "$(_claim_dir "$game")" "the claim folder is gone" || return 1
+}
+
+# A hook that rewrote a named file after it was staged leaves it differing
+# from the commit (helper exit 4): the helper writes it to the claim's
+# differs, and the close gives done-unverified with the reason.
+test_job_close_gives_done_unverified_when_a_hook_left_a_path_differing() {
+    local game id sha rc=0
+    _studio_with_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    id=$(_self_job_on_game) || return 1
+    printf '#!/bin/sh\nprintf "formatted\\n" >> art/a.txt\n' > "$game/.git/hooks/pre-commit"
+    chmod +x "$game/.git/hooks/pre-commit"
+    mkdir -p "$game/art"
+    printf 'sky\n' > "$game/art/a.txt"
+    sha=$(_commit_for_job studio "studio/$id" "Paint the sky" art/a.txt 2>/dev/null) || rc=$?
+    assert_eq "4" "$rc" "the helper exits 4" || return 1
+    assert_eq "art/a.txt" "$(tr '\0' '\n' < "$(_claim_dir "$game")/differs")" "differs names the path" || return 1
+    assert_eq "$sha" "$(cat "$(_claim_dir "$game")/commits")" "the standing commit is recorded" || return 1
+    rm -f "$game/.git/hooks/pre-commit"
+    git -C "$game" checkout -q -- art/a.txt
+    _in_group studio job-close "$id" --as "done" > /dev/null || return 1
+    assert_eq "$(printf 'outcome: done-unverified\nreason: cs -commit-paths named 1 path a hook left differing from the job'"'"'s commits\ncommit: %s' "$sha")" \
+        "$(cat "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/outcome")" "the outcome says why it is unverified" || return 1
+}
+
+# outcome is written before the claim is released: a close that cannot write
+# outcome leaves the claim; a close that wrote outcome and cannot release
+# leaves both, and the next close finishes the release.
+test_job_close_writes_the_outcome_before_it_releases_the_claim() {
+    local game id jobdir claim out rc=0
+    _studio_with_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    id=$(_self_job_on_game) || return 1
+    jobdir="$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id"
+    claim=$(_claim_dir "$game")
+    _deny_writes "$jobdir" || return 77
+    out=$(_in_group studio job-close "$id" --as abandoned 2>&1) || rc=$?
+    _allow_writes "$jobdir"
+    assert_eq "1" "$rc" "a close that cannot write outcome exits 1: $out" || return 1
+    assert_not_exists "$jobdir/outcome" "no outcome" || return 1
+    assert_file_exists "$claim/claim" "the claim stays" || return 1
+    _deny_writes "$claim" || return 77
+    rc=0
+    out=$(_in_group studio job-close "$id" --as abandoned 2>&1) || rc=$?
+    _allow_writes "$claim"
+    assert_eq "1" "$rc" "a close that cannot release exits 1: $out" || return 1
+    assert_eq "outcome: abandoned" "$(cat "$jobdir/outcome")" "the outcome is written" || return 1
+    assert_file_exists "$claim/claim" "the claim stays" || return 1
+    assert_eq "Error: job studio/$id is closed as abandoned, but its claim on game's checkout stays; run cs -group job-close $id again to release it" \
+        "$(printf '%s\n' "$out" | tail -n 1)" "the close says how to finish" || return 1
+    _in_group studio job-close "$id" --as abandoned > /dev/null || return 1
+    assert_not_exists "$claim" "the next close releases the claim" || return 1
+    assert_eq "outcome: abandoned" "$(cat "$jobdir/outcome")" "the outcome stays as written" || return 1
+}
+
 run_test test_opening_a_group_attaches_each_member_as_its_own_token
 run_test test_a_group_is_not_served_with_remote
 run_test test_group_add_refuses_what_cannot_be_a_member
@@ -374,5 +478,9 @@ run_test test_job_new_refuses_a_job_it_cannot_record
 run_test test_job_new_self_holds_the_checkout_for_one_job
 run_test test_job_new_self_refuses_while_the_members_session_runs
 run_test test_commit_paths_with_a_job_commits_and_records_each_commit
+run_test test_job_close_gives_done_and_releases_the_claim
+run_test test_job_close_refuses_done_over_an_unnamed_dirty_path
+run_test test_job_close_gives_done_unverified_when_a_hook_left_a_path_differing
+run_test test_job_close_writes_the_outcome_before_it_releases_the_claim
 
 report_results

@@ -17115,6 +17115,7 @@ run_group() {
         list) _group_require_current; _group_list "$@" ;;
         job-new) _group_require_current; _job_new "$@" ;;
         jobs) _group_require_current; _job_list "$@" ;;
+        job-close) _group_require_current; _job_close_verb "$@" ;;
         *) error "Usage: cs -group add <member> --consent yes|no | rm <member> | list --porcelain | job-new ... | jobs --porcelain | job-close <id> --as done|failed|abandoned" ;;
     esac
 }
@@ -17393,6 +17394,18 @@ _job_state() {  # group dir, id
     fi
 }
 
+# The outcome line of the job in <job dir>'s outcome file, "?" when it has
+# none.
+_job_outcome_of() {  # job dir
+    local line
+    while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in
+            "outcome: "?*) printf '%s\n' "${line#outcome: }"; return 0 ;;
+        esac
+    done < "$1/outcome"
+    printf '?\n'
+}
+
 # The route of a job's last send: the second field of the last line of sent,
 # "self" for a coordinator edit job, "-" for none.
 _job_last_route() {  # group dir, id
@@ -17412,7 +17425,7 @@ _job_last_route() {  # group dir, id
 }
 
 _job_list() {  # --porcelain
-    local d id state route outcome line
+    local d id state route outcome
     [ $# -eq 1 ] && [ "$1" = --porcelain ] || error "Usage: cs -group jobs --porcelain"
     for d in "$_GROUP_DIR/.cs/local/jobs"/*; do
         [ -d "$d" ] || continue
@@ -17424,13 +17437,7 @@ _job_list() {  # --porcelain
         state=$(_job_state "$_GROUP_DIR" "$id") || state=broken
         route=$(_job_last_route "$_GROUP_DIR" "$id")
         outcome=-
-        if [ -f "$d/outcome" ]; then
-            while IFS= read -r line || [ -n "$line" ]; do
-                case "$line" in
-                    "outcome: "?*) outcome="${line#outcome: }"; break ;;
-                esac
-            done < "$d/outcome"
-        fi
+        [ ! -f "$d/outcome" ] || outcome=$(_job_outcome_of "$d")
         printf '%s\037%s\037%s\037%s\037%s\n' "$id" "$_JOB_MEMBER" "$state" "$route" "$outcome"
     done
 }
@@ -17583,6 +17590,166 @@ _job_check_takeable() {  # group, id, member
     [ "$_JOB_MEMBER" = "$3" ] || error "job $1/$2 is for $_JOB_MEMBER, not $3"
     [ ! -e "$gdir/.cs/local/jobs/$2/outcome" ] || error "job $1/$2 is closed"
 }
+
+_job_close_verb() {  # <id> --as done|failed|abandoned
+    local id="${1:-}" asked=""
+    local usage="Usage: cs -group job-close <id> --as done|failed|abandoned"
+    [ $# -eq 3 ] && [ "$2" = --as ] || error "$usage"
+    asked="$3"
+    case "$asked" in
+        done | failed | abandoned) ;;
+        *) error "$usage" ;;
+    esac
+    _job_id_ok "$id" && _job_record "$_GROUP_DIR" "$id" \
+        || error "cs -group job-close: $_GROUP_NAME has no job $id"
+    _job_close "$_GROUP_NAME" "$id" "$asked"
+}
+
+# Closes job <id> of <group> as <asked>, design 4.4's rules: reads the
+# claim's facts and git, read only; writes outcome.dirty (the paths that
+# changed after the snapshot, NUL-ended, when there are any), then outcome;
+# then releases the claim. A close that dies between the two leaves an
+# outcome and a claim, and the next close of that job finishes the release.
+# done needs the job taken and, for a write job, a commit; a path in the
+# write set that changed after the snapshot and is neither committed nor
+# left refuses it, as does any changed path for a read job. done becomes
+# done-unverified, with the reason, when a commit is not reachable from HEAD
+# or changes a path outside the write set, when the helper left paths
+# differing from their commit, or when the checkout was shared. Runs in a
+# subshell, so its scratch folder's trap stays its own; called directly.
+_job_close() (  # group, id, asked outcome
+    local group="$1" id="$2" asked="$3" gdir="$SESSIONS_ROOT/$1" jobdir dir="" rc=0 folder top=""
+    local key="" outcome reasons="" sha p line n=0 shown
+    jobdir="$gdir/.cs/local/jobs/$id"
+    unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
+    _job_record "$gdir" "$id" || error "cs -group job-close: $group has no job $id"
+    folder="$SESSIONS_ROOT/$_JOB_MEMBER"
+    dir=$(_claim_of_job "$folder" "$group" "$id") || rc=$?
+    case "$rc" in
+        0) key="${dir##*/}" ;;
+        1) dir="" ;;
+        *) error "cs -group job-close: cs cannot read the claim on $_JOB_MEMBER's checkout; job $group/$id stays open" ;;
+    esac
+    if [ -f "$jobdir/outcome" ]; then
+        outcome=$(_job_outcome_of "$jobdir")
+        [ -n "$dir" ] || error "cs -group job-close: job $group/$id is closed already, as ${outcome:-?}"
+        ( _claim_release "$key" "$group" "$id" ) \
+            || error "job $group/$id is closed as ${outcome:-?}, but its claim on $_JOB_MEMBER's checkout stays; run cs -group job-close $id again to release it"
+        info "$group: job $id was closed as ${outcome:-?}; cs released its claim on $_JOB_MEMBER's checkout now."
+        return 0
+    fi
+
+    # _commit_paths_minus, shared with cs -commit-paths, makes its sorted
+    # lists in _commit_paths_scratch.
+    _commit_paths_scratch=$(mktemp -d "${TMPDIR:-/tmp}/cs-job-close.XXXXXX") || error "cannot make a scratch folder"
+    trap 'rm -rf -- "$_commit_paths_scratch"' EXIT
+    local tmp="$_commit_paths_scratch"
+    : > "$tmp/new"
+    : > "$tmp/commits"
+    if [ -n "$dir" ] && _claim_has "$dir" taken && _claim_has "$dir" snapshot; then
+        top=$(cd -- "$folder" && git rev-parse --show-toplevel 2>/dev/null) && [ -n "$top" ] \
+            || error "cs -group job-close: cs cannot read git in $folder; job $group/$id stays open"
+        cs_checkout_status "$top" "$tmp/now" \
+            || error "cs -group job-close: git status failed in $top; job $group/$id stays open"
+        _commit_paths_paths < "$tmp/now" > "$tmp/now.paths"
+        _commit_paths_paths < "$dir/snapshot" > "$tmp/snap.paths"
+        : > "$tmp/left"
+        ! _claim_has "$dir" left || cat -- "$dir/left" > "$tmp/left"
+        cat -- "$tmp/snap.paths" "$tmp/left" > "$tmp/accounted" \
+            && _commit_paths_minus "$tmp/now.paths" "$tmp/accounted" > "$tmp/new" \
+            || error "cs -group job-close: cs cannot compare the checkout with the job's snapshot; job $group/$id stays open"
+        if _claim_has "$dir" commits; then
+            while IFS= read -r sha || [ -n "$sha" ]; do
+                [ -z "$sha" ] || printf '%s\n' "$sha"
+            done < "$dir/commits" > "$tmp/commits"
+        fi
+    fi
+    : > "$tmp/blocking"
+    : > "$tmp/outside"
+    while IFS= read -r -d '' p; do
+        if [ "$_JOB_MODE" = read ] || _commit_paths_in_set "$p" "${_JOB_WRITES[@]}"; then
+            printf '%s\0' "$p" >> "$tmp/blocking"
+        else
+            printf '%s\0' "$p" >> "$tmp/outside"
+        fi
+    done < "$tmp/new"
+
+    outcome="$asked"
+    if [ "$asked" = "done" ]; then
+        [ -n "$top" ] \
+            || error "job $group/$id was never taken, so nothing shows it done; close it as failed or abandoned"
+        if [ "$_JOB_MODE" = write ] && [ ! -s "$tmp/commits" ]; then
+            error "job $group/$id has no commit, so nothing shows it done; close it as failed or abandoned"
+        fi
+        if [ -s "$tmp/blocking" ]; then
+            if [ "$_JOB_MODE" = read ]; then
+                printf '%s\n' "cs -group job-close: these paths changed after read job $group/$id started:" >&2
+            else
+                printf '%s\n' "cs -group job-close: these paths in job $group/$id's write set changed after it started and are neither committed nor left:" >&2
+            fi
+            while IFS= read -r -d '' p; do
+                printf '  %s\n' "$p" >&2
+            done < "$tmp/blocking"
+            error "job $group/$id cannot close as done; commit those paths, or close it as failed or abandoned"
+        fi
+        while IFS= read -r sha; do
+            if ! (cd -- "$top" && git merge-base --is-ancestor "$sha" HEAD) 2>/dev/null; then
+                reasons="${reasons}reason: commit $sha is not reachable from HEAD"$'\n'
+                continue
+            fi
+            (cd -- "$top" && git diff-tree -r --no-renames --no-commit-id --name-only -z "$sha") > "$tmp/in_commit" \
+                || error "cs -group job-close: git cannot list what commit $sha holds; job $group/$id stays open"
+            while IFS= read -r -d '' p; do
+                if ! _commit_paths_in_set "$p" "${_JOB_WRITES[@]}"; then
+                    reasons="${reasons}reason: commit $sha changes paths outside the write set"$'\n'
+                    break
+                fi
+            done < "$tmp/in_commit"
+        done < "$tmp/commits"
+        if _claim_has "$dir" differs && [ -s "$dir/differs" ]; then
+            n=$(tr -cd '\000' < "$dir/differs" | wc -c | tr -d ' ')
+            shown="paths"
+            [ "$n" != 1 ] || shown="path"
+            reasons="${reasons}reason: cs -commit-paths named $n $shown a hook left differing from the job's commits"$'\n'
+        fi
+        if _claim_has "$dir" shared; then
+            while IFS= read -r line || [ -n "$line" ]; do
+                [ -z "$line" ] || reasons="${reasons}reason: the checkout was shared with session ${line% *} at ${line##* }"$'\n'
+            done < "$dir/shared"
+        fi
+        [ -z "$reasons" ] || outcome=done-unverified
+    fi
+
+    {
+        printf 'outcome: %s\n' "$outcome"
+        printf '%s' "$reasons"
+        while IFS= read -r sha; do
+            printf 'commit: %s\n' "$sha"
+        done < "$tmp/commits"
+        if [ -n "$dir" ] && _claim_has "$dir" shared; then
+            while IFS= read -r line || [ -n "$line" ]; do
+                [ -z "$line" ] || printf 'shared: %s\n' "$line"
+            done < "$dir/shared"
+        fi
+    } > "$tmp/outcome"
+    if [ -s "$tmp/new" ]; then
+        cs_write_atomic "$jobdir/outcome.dirty" cat -- "$tmp/new" \
+            || error "cs -group job-close: cannot write $jobdir/outcome.dirty; job $group/$id stays open"
+    fi
+    cs_write_atomic "$jobdir/outcome" cat -- "$tmp/outcome" \
+        || error "cs -group job-close: cannot write $jobdir/outcome; job $group/$id stays open and holds its claim"
+    if [ -n "$dir" ]; then
+        ( _claim_release "$key" "$group" "$id" ) \
+            || error "job $group/$id is closed as $outcome, but its claim on $_JOB_MEMBER's checkout stays; run cs -group job-close $id again to release it"
+    fi
+    info "$group: job $id closed as $outcome."
+    if [ -s "$tmp/outside" ]; then
+        printf '%s\n' "These paths outside the job's write set changed while it ran; outcome.dirty keeps them:"
+        while IFS= read -r -d '' p; do
+            printf '  %s\n' "$p"
+        done < "$tmp/outside"
+    fi
+)
 _queue_set_state() {  # atomic single-word write; "" removes the file
     local qdir="$1" val="$2"
     cs_mkdir_inside "$qdir"
