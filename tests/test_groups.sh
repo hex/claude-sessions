@@ -639,6 +639,54 @@ test_a_job_close_releases_its_claim_after_the_member_folder_is_made_again() {
     assert_eq "$(printf 'group: band\njob: %s\nmember: game\npath: %s' "$id2" "$game")" "$(cat "$(_claim_dir "$game")/claim")" "a new job holds the folder made again" || return 1
 }
 
+# A repository with one commit at <folder>, its identity in its own config.
+_repo_with_a_commit() {  # folder
+    mkdir -p "$1"
+    git -C "$1" init -q || return 1
+    git -C "$1" config user.name tester
+    git -C "$1" config user.email tester@example.com
+    git -C "$1" commit -q --allow-empty -m init
+}
+
+# With the sessions root inside a repository (ruling D), the claim's own
+# files under the root's .checkouts are never a changed path: a read job on
+# a plain session there closes as done.
+test_a_read_job_closes_as_done_with_the_sessions_root_inside_a_repository() {
+    local host="$TEST_TMPDIR/host" id
+    _repo_with_a_commit "$host" || return 1
+    export CS_SESSIONS_ROOT="$host/sessions"
+    mkdir -p "$CS_SESSIONS_ROOT"
+    create_test_session studio > /dev/null
+    create_test_session game > /dev/null
+    _in_group studio add game --consent no > /dev/null || return 1
+    printf 'brief\n' > "$TEST_TMPDIR/brief.md"
+    id=$(_in_group studio job-new --member game --mode read --self --brief "$TEST_TMPDIR/brief.md") || return 1
+    _in_group studio job-close "$id" --as "done" > /dev/null || return 1
+    assert_eq "outcome: done" "$(cat "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/outcome")" "the read job closes as done" || return 1
+}
+
+# With the sessions root inside the member's own checkout, a job on the
+# whole checkout commits through the helper and closes as done: the
+# claim's files are neither drift nor dirty.
+test_a_whole_checkout_job_commits_with_the_sessions_root_inside_the_members_checkout() {
+    local host="$TEST_TMPDIR/host" id sha
+    _repo_with_a_commit "$host" || return 1
+    export CS_SESSIONS_ROOT="$host/sessions"
+    mkdir -p "$CS_SESSIONS_ROOT" "$host/.cs/local"
+    printf '# Session\n' > "$host/CLAUDE.md"
+    ln -s "$host" "$CS_SESSIONS_ROOT/game"
+    create_test_session studio > /dev/null
+    _in_group studio add game --consent no > /dev/null || return 1
+    id=$(_self_job_on_game) || return 1
+    assert_eq "write: ." "$(grep '^write: ' "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/job")" "the write set is the whole checkout" || return 1
+    mkdir -p "$host/art"
+    printf 'sky\n' > "$host/art/a.txt"
+    sha=$(_commit_for_job studio "studio/$id" "Paint the sky" art/a.txt) || return 1
+    _in_group studio job-close "$id" --as "done" > /dev/null || return 1
+    assert_eq "$(printf 'outcome: done\ncommit: %s' "$sha")" "$(cat "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/outcome")" "the job closes as done" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/outcome.dirty" "nothing left dirty" || return 1
+}
+
 run_test test_opening_a_group_attaches_each_member_as_its_own_token
 run_test test_a_group_is_not_served_with_remote
 run_test test_group_add_refuses_what_cannot_be_a_member
@@ -660,5 +708,7 @@ run_test test_job_close_gives_done_unverified_for_a_commit_off_head_or_outside_t
 run_test test_commit_paths_with_a_job_refuses_a_read_job_and_another_branch
 run_test test_a_job_whose_member_folder_is_gone_closes
 run_test test_a_job_close_releases_its_claim_after_the_member_folder_is_made_again
+run_test test_a_read_job_closes_as_done_with_the_sessions_root_inside_a_repository
+run_test test_a_whole_checkout_job_commits_with_the_sessions_root_inside_the_members_checkout
 
 report_results

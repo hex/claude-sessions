@@ -44,7 +44,9 @@ _cs_checkout_key_ok() {  # key
 
 # git status of <toplevel> into <file>: --porcelain=v1 -z -uall --no-renames,
 # NUL-ended "XY path" records, every record with a path component that is
-# .cs in any letter case dropped (a session's records, at any depth).
+# .cs in any letter case dropped (a session's records, at any depth), and
+# every record under the sessions root's .checkouts (the claims and their
+# facts), which a sessions root inside the checkout puts in its status.
 # Written by redirection, never held in a variable, so a NUL or a newline in
 # a name survives. THE place .cs/ leaves
 # the job machinery. git reads the toplevel alone (no GIT_DIR, GIT_WORK_TREE,
@@ -53,20 +55,35 @@ _cs_checkout_key_ok() {  # key
 cs_checkout_status() {  # toplevel, out file -> rc 0 written; 1 git failed (file removed)
     if ! (unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
           cd -- "$1" && git --no-optional-locks status --porcelain=v1 -z -uall --no-renames) \
-        | _cs_status_drop_cs > "$2"; then
+        | _cs_status_drop_own "$1" > "$2"; then
         rm -f -- "$2"
         return 1
     fi
 }
 
-# The NUL-ended status records of stdin, but those with a .cs component in
-# any letter case.
-_cs_status_drop_cs() {
-    local rec
+# The NUL-ended status records of stdin, read in the checkout at
+# <toplevel>, but those of cs's own files: a path with a .cs component in any
+# letter case, and a path under $SESSIONS_ROOT/.checkouts, told by identity:
+# the folder the path names up to one of its .checkouts components is -ef
+# that folder.
+_cs_status_drop_own() {  # toplevel
+    local rec rest head seen claims="$SESSIONS_ROOT/.checkouts"
     while IFS= read -r -d '' rec; do
         case "/${rec:3}/" in
             */.[cC][sS]/*) continue ;;
         esac
+        rest="/${rec:3}"
+        seen=""
+        while :; do
+            case "$rest" in
+                */.checkouts/*) ;;
+                *) break ;;
+            esac
+            head="${rest%%/.checkouts/*}"
+            [ ! "$1$seen$head/.checkouts" -ef "$claims" ] || continue 2
+            seen="$seen$head/.checkouts"
+            rest="${rest#"$head"/.checkouts}"
+        done
         printf '%s\0' "$rec"
     done
 }
