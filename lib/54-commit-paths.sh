@@ -109,7 +109,11 @@ _commit_paths_main() {
     _commit_paths_keep_copy=""
     trap _commit_paths_cleanup EXIT
     # Read where the caller named them, before the move to the toplevel.
-    { [ -f "$snap" ] && cp -- "$snap" "$tmp/snapshot"; } || error "cannot read the snapshot $snap"
+    if [ -n "$_commit_paths_claim" ]; then
+        _claim_paths_fact "$_commit_paths_claim" snapshot > "$tmp/snapshot" || error "cannot read the snapshot $snap"
+    else
+        { [ -f "$snap" ] && cp -- "$snap" "$tmp/snapshot"; } || error "cannot read the snapshot $snap"
+    fi
     _commit_paths_status_records < "$tmp/snapshot" \
         || error "the snapshot $snap is not NUL-ended git status --porcelain=v1 records; nothing committed"
     if [ -n "$leave" ]; then
@@ -118,8 +122,8 @@ _commit_paths_main() {
         : > "$tmp/left"
     fi
     cp -- "$tmp/left" "$tmp/left_new" || error "cannot copy the leave file into $tmp"
-    if [ -n "$_commit_paths_claim" ] && _claim_has "$_commit_paths_claim" left; then
-        cat -- "$_commit_paths_claim/left" >> "$tmp/left" || error "cannot read $_commit_paths_claim/left"
+    if [ -n "$_commit_paths_claim" ]; then
+        _claim_paths_fact "$_commit_paths_claim" left >> "$tmp/left" || error "cannot read $_commit_paths_claim/left"
     fi
 
     # One git for every call: PATH's, found once, whatever _CS_GIT the caller
@@ -910,7 +914,7 @@ _commit_paths_git_path() {  # toplevel, name
 # session than the taker runs it, when the job is closed or a read job, and
 # when the claim holds shared without <accept shared>.
 _commit_paths_from_job() {  # group/id, accept shared ("" or 1)
-    local group="${1%%/*}" id="${1#*/}" rec top dir rc=0 line taker="" last=""
+    local group="${1%%/*}" id="${1#*/}" rec top dir rc=0 line taker="" last="" shared
     case "$1" in
         */*) ;;
         *) error "cs -commit-paths: --job takes <group>/<id>, not $1" ;;
@@ -935,15 +939,15 @@ _commit_paths_from_job() {  # group/id, accept shared ("" or 1)
     _job_record "$SESSIONS_ROOT/$group" "$id" || error "group $group has no job $id; nothing committed"
     [ ! -e "$SESSIONS_ROOT/$group/.cs/local/jobs/$id/outcome" ] || error "job $1 is closed; nothing committed"
     [ "$_JOB_MODE" = write ] || error "job $1 is a read job; it commits nothing"
-    if [ -z "$2" ] && _claim_has "$dir" shared && [ -s "$dir/shared" ]; then
+    shared=$(_claim_shared "$dir") || error "cs cannot read $dir/shared; nothing committed"
+    if [ -z "$2" ] && [ -n "$shared" ]; then
         error "another session was let into the checkout while job $1 holds it ($dir/shared); nothing committed. Pass --accept-shared only on the user's word: the job then closes as done-unverified"
     fi
     last=$(_claim_commits "$dir" | tail -n 1)
     if [ -z "$last" ]; then
-        IFS= read -r last < "$dir/head" || [ -n "$last" ] || error "cs cannot read $dir/head; nothing committed"
+        last=$(_claim_line_fact "$dir" head) || error "cs cannot read $dir/head; nothing committed"
     fi
-    IFS= read -r _commit_paths_job_branch < "$dir/branch" || [ -n "$_commit_paths_job_branch" ] \
-        || error "cs cannot read $dir/branch; nothing committed"
+    _commit_paths_job_branch=$(_claim_line_fact "$dir" branch) || error "cs cannot read $dir/branch; nothing committed"
     _commit_paths_job_since="$last"
     _commit_paths_claim="$dir"
 }

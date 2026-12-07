@@ -591,14 +591,24 @@ _job_close() (  # group, id, asked outcome
         cs_checkout_status "$top" "$tmp/now" \
             || error "cs -group job-close: git status failed in $top; job $group/$id stays open"
         _commit_paths_paths < "$tmp/now" > "$tmp/now.paths"
-        _commit_paths_paths < "$dir/snapshot" > "$tmp/snap.paths"
-        : > "$tmp/left"
-        ! _claim_has "$dir" left || cat -- "$dir/left" > "$tmp/left"
+        _claim_paths_fact "$dir" snapshot > "$tmp/snapshot" \
+            || error "cs -group job-close: cs cannot read the snapshot in $dir; job $group/$id stays open"
+        _commit_paths_paths < "$tmp/snapshot" > "$tmp/snap.paths"
+        _claim_paths_fact "$dir" left > "$tmp/left" \
+            || error "cs -group job-close: cs cannot read the left paths in $dir; job $group/$id stays open"
         cat -- "$tmp/snap.paths" "$tmp/left" > "$tmp/accounted" \
             && _commit_paths_minus "$tmp/now.paths" "$tmp/accounted" > "$tmp/new" \
             || error "cs -group job-close: cs cannot compare the checkout with the job's snapshot; job $group/$id stays open"
         _claim_commits "$dir" > "$tmp/commits" \
             || error "cs -group job-close: cs cannot read $dir/commits; job $group/$id stays open"
+    fi
+    : > "$tmp/shared"
+    : > "$tmp/differs"
+    if [ -n "$dir" ]; then
+        _claim_shared "$dir" > "$tmp/shared" \
+            || error "cs -group job-close: cs cannot read $dir/shared; job $group/$id stays open"
+        _claim_paths_fact "$dir" differs > "$tmp/differs" \
+            || error "cs -group job-close: cs cannot read $dir/differs; job $group/$id stays open"
     fi
     : > "$tmp/blocking"
     : > "$tmp/outside"
@@ -645,17 +655,15 @@ _job_close() (  # group, id, asked outcome
                 fi
             done < "$tmp/in_commit"
         done < "$tmp/commits"
-        if _claim_has "$dir" differs && [ -s "$dir/differs" ]; then
-            n=$(tr -cd '\000' < "$dir/differs" | wc -c | tr -d ' ')
+        if [ -s "$tmp/differs" ]; then
+            n=$(tr -cd '\000' < "$tmp/differs" | wc -c | tr -d ' ')
             shown="paths"
             [ "$n" != 1 ] || shown="path"
             reasons="${reasons}reason: cs -commit-paths named $n $shown a hook left differing from the job's commits"$'\n'
         fi
-        if _claim_has "$dir" shared; then
-            while IFS= read -r line || [ -n "$line" ]; do
-                [ -z "$line" ] || reasons="${reasons}reason: the checkout was shared with session ${line% *} at ${line##* }"$'\n'
-            done < "$dir/shared"
-        fi
+        while IFS= read -r line; do
+            reasons="${reasons}reason: the checkout was shared with session ${line% *} at ${line##* }"$'\n'
+        done < "$tmp/shared"
         [ -z "$reasons" ] || outcome=done-unverified
     fi
 
@@ -665,11 +673,9 @@ _job_close() (  # group, id, asked outcome
         while IFS= read -r sha; do
             printf 'commit: %s\n' "$sha"
         done < "$tmp/commits"
-        if [ -n "$dir" ] && _claim_has "$dir" shared; then
-            while IFS= read -r line || [ -n "$line" ]; do
-                [ -z "$line" ] || printf 'shared: %s\n' "$line"
-            done < "$dir/shared"
-        fi
+        while IFS= read -r line; do
+            printf 'shared: %s\n' "$line"
+        done < "$tmp/shared"
     } > "$tmp/outcome"
     if [ -s "$tmp/new" ]; then
         cs_write_atomic "$jobdir/outcome.dirty" cat -- "$tmp/new" \

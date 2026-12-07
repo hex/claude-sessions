@@ -250,6 +250,46 @@ _claim_commits() {  # claim dir
     done < "$1/commits"
 }
 
+# The bytes of claim folder <dir>'s fact file <fact>: snapshot (the NUL-ended
+# records cs_checkout_status wrote), left or differs (NUL-ended paths).
+# Nothing when the claim holds no such file; rc 1 when it cannot be read.
+# The one reader of those three.
+_claim_paths_fact() {  # claim dir, snapshot|left|differs
+    case "$2" in
+        snapshot | left | differs) ;;
+        *) return 1 ;;
+    esac
+    _claim_has "$1" "$2" || return 0
+    cat -- "$1/$2"
+}
+
+# The line claim folder <dir>'s head (a sha) or branch (refs/heads/<name>,
+# or HEAD when detached) holds. rc 1, printing nothing, when the file is
+# missing, unreadable or empty. The one reader of head and branch.
+_claim_line_fact() {  # claim dir, head|branch
+    local line=""
+    case "$2" in
+        head | branch) ;;
+        *) return 1 ;;
+    esac
+    _claim_has "$1" "$2" || return 1
+    { IFS= read -r line || [ -n "$line" ]; } < "$1/$2" || return 1
+    printf '%s
+' "$line"
+}
+
+# The lines of claim folder <dir>'s shared file, "<session> <epoch>" each, in
+# the order the launch gate appended them; nothing when it has none. rc 1
+# when it cannot be read. The one reader of shared.
+_claim_shared() {  # claim dir
+    local line
+    _claim_has "$1" shared || return 0
+    while IFS= read -r line || [ -n "$line" ]; do
+        [ -z "$line" ] || printf '%s
+' "$line"
+    done < "$1/shared"
+}
+
 # The fact files a claim folder can hold beside claim, each removed by name.
 _CLAIM_FACTS="taken snapshot head branch commits left differs shared"
 
