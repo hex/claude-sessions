@@ -16346,10 +16346,14 @@ _claim_release() {  # key, group, job
 # uncommitted (build output, say).
 # With --job, the claim on the checkout it runs in must name that job, hold
 # its take and its snapshot, and, when CLAUDE_SESSION_NAME is set (a session
-# name, refused when it is none), have been taken by that session. The start is the claim's head; HEAD must name the
-# branch the claim recorded; the snapshot is the claim's; the write set is the job's (a read job commits nothing); the
-# paths the claim's left file holds count as left. A claim holding shared (a
-# second session was let into the checkout) refuses unless --accept-shared.
+# name, refused when it is none), have been taken by that session. The
+# start is the claim's head; HEAD must name the branch the claim recorded;
+# the snapshot is the claim's; the write set is the job's (a read job
+# commits nothing); the paths the claim's left file holds count as left. A
+# claim holding shared (a second session was let into the checkout) refuses
+# unless --accept-shared. The claim's head, branch, shared, snapshot and
+# left are read holding the helper's lock, so a call that waited there
+# behind another call of the job starts from what that call recorded.
 # --accept-head, with --job only, given once the user has looked at a HEAD
 # that moved off where the job's work stands: the call starts from HEAD and
 # the branch HEAD names as they are now, in place of the claim's head and
@@ -16445,14 +16449,13 @@ _commit_paths_main() {
     done
     if [ -n "$job" ]; then
         [ -z "$since" ] && [ -z "$snap" ] && [ ${#within[@]} -eq 0 ] || _commit_paths_usage
-        _commit_paths_from_job "$job" "$accept_shared"
-        since="$_commit_paths_job_since"
-        snap="$_commit_paths_claim/snapshot"
+        _commit_paths_from_job "$job"
         within=("${_JOB_WRITES[@]}")
     elif [ -n "$accept_head" ]; then
         _commit_paths_usage
     fi
-    [ -n "$msg" ] && [ -n "$since" ] && [ -n "$snap" ] && [ ${#within[@]} -gt 0 ] || _commit_paths_usage
+    [ -n "$msg" ] && [ ${#within[@]} -gt 0 ] || _commit_paths_usage
+    [ -n "$job" ] || { [ -n "$since" ] && [ -n "$snap" ]; } || _commit_paths_usage
 
     tmp=$(mktemp -d "${TMPDIR:-/tmp}/cs-commit-paths.XXXXXX") || error "cannot make a scratch folder"
     # The trap runs after this function's locals are gone: it reads globals.
@@ -16460,23 +16463,19 @@ _commit_paths_main() {
     _commit_paths_copy=""
     _commit_paths_keep_copy=""
     trap _commit_paths_cleanup EXIT
-    # Read where the caller named them, before the move to the toplevel.
-    if [ -n "$_commit_paths_claim" ]; then
-        _claim_paths_fact "$_commit_paths_claim" snapshot > "$tmp/snapshot" || error "cannot read the snapshot $snap"
-    else
+    # Read where the caller named them, before the move to the toplevel. A
+    # job's snapshot and left are the claim's, read under the lock below.
+    if [ -z "$_commit_paths_claim" ]; then
         { [ -f "$snap" ] && cp -- "$snap" "$tmp/snapshot"; } || error "cannot read the snapshot $snap"
+        _commit_paths_status_records < "$tmp/snapshot" \
+            || error "the snapshot $snap is not NUL-ended git status --porcelain=v1 records; nothing committed"
     fi
-    _commit_paths_status_records < "$tmp/snapshot" \
-        || error "the snapshot $snap is not NUL-ended git status --porcelain=v1 records; nothing committed"
     if [ -n "$leave" ]; then
         { [ -f "$leave" ] && cp -- "$leave" "$tmp/left"; } || error "cannot read the leave file $leave"
     else
         : > "$tmp/left"
     fi
     cp -- "$tmp/left" "$tmp/left_new" || error "cannot copy the leave file into $tmp"
-    if [ -n "$_commit_paths_claim" ]; then
-        _claim_paths_fact "$_commit_paths_claim" left >> "$tmp/left" || error "cannot read $_commit_paths_claim/left"
-    fi
 
     # One git for every call: PATH's, found once, whatever _CS_GIT the caller
     # handed down. Every call, and every hook it starts (fsmonitor on a status
@@ -16511,6 +16510,18 @@ _commit_paths_main() {
     # waited behind a close finds its job closed and commits nothing.
     if [ -n "$_commit_paths_claim" ] && ! _commit_paths_job_open; then
         error "job $job was closed, or its claim released, while this call waited for $lock; nothing committed"
+    fi
+    # Every claim fact the checks below use is read under the lock, so a
+    # call that waited behind another call of the job starts from what that
+    # call recorded.
+    if [ -n "$_commit_paths_claim" ]; then
+        _commit_paths_job_facts "$accept_shared"
+        since="$_commit_paths_job_since"
+        snap="$_commit_paths_claim/snapshot"
+        _claim_paths_fact "$_commit_paths_claim" snapshot > "$tmp/snapshot" || error "cannot read the snapshot $snap"
+        _commit_paths_status_records < "$tmp/snapshot" \
+            || error "the snapshot $snap is not NUL-ended git status --porcelain=v1 records; nothing committed"
+        _claim_paths_fact "$_commit_paths_claim" left >> "$tmp/left" || error "cannot read $_commit_paths_claim/left"
     fi
     if [ -n "$accept_head" ]; then
         since=$(git rev-parse --verify -q HEAD) || error "$top has no commit yet"
@@ -17290,15 +17301,14 @@ _commit_paths_git_path() {  # toplevel, name
     esac
 }
 
-# --job <group>/<id>: the facts the call takes from the job and the claim on
-# the checkout it runs in. Sets _commit_paths_claim (the claim folder),
-# _commit_paths_job_since, _commit_paths_job_branch and, through
-# _job_record, _JOB_WRITES. Errors, committing nothing, when the claim does
-# not name the job or does not hold its take and snapshot, when another
-# session than the taker runs it, when the job is closed or a read job, and
-# when the claim holds shared without <accept shared>.
-_commit_paths_from_job() {  # group/id, accept shared ("" or 1)
-    local group="${1%%/*}" id="${1#*/}" rec top dir rc=0 line taker="" head="" shared one
+# --job <group>/<id>: the job and the claim on the checkout it runs in.
+# Sets _commit_paths_claim (the claim folder) and, through _job_record,
+# _JOB_WRITES. Errors, committing nothing, when the claim does not name the
+# job or does not hold its take and snapshot, when another session than
+# the taker runs it, and when the job is closed or a read job. The claim's
+# facts are read later, under the helper's lock (_commit_paths_job_facts).
+_commit_paths_from_job() {  # group/id
+    local group="${1%%/*}" id="${1#*/}" rec top dir rc=0 line taker="" one
     case "$1" in
         */*) ;;
         *) error "cs -commit-paths: --job takes <group>/<id>, not $1" ;;
@@ -17334,17 +17344,24 @@ _commit_paths_from_job() {  # group/id, accept shared ("" or 1)
     _job_record "$SESSIONS_ROOT/$group" "$id" || error "group $group has no job $id; nothing committed"
     [ ! -e "$SESSIONS_ROOT/$group/.cs/local/jobs/$id/outcome" ] || error "job $1 is closed; nothing committed"
     [ "$_JOB_MODE" = write ] || error "job $1 is a read job; it commits nothing"
-    shared=$(_claim_shared "$dir") || error "cs cannot read $dir/shared; nothing committed"
-    if [ -z "$2" ] && [ -n "$shared" ]; then
-        error "another session was let into the checkout while job $1 holds it ($dir/shared); nothing committed. Pass --accept-shared only on the user's word: the job then closes as done-unverified"
-    fi
-    head=$(_claim_line_fact "$dir" head) || error "cs cannot read $dir/head; nothing committed"
-    _commit_paths_job_branch=$(_claim_line_fact "$dir" branch) || error "cs cannot read $dir/branch; nothing committed"
-    _commit_paths_job_since="$head"
     _commit_paths_job_names="$group"$'\037'"$id"
     _commit_paths_job_outcome="$SESSIONS_ROOT/$group/.cs/local/jobs/$id/outcome"
     _commit_paths_job_label="$1"
     _commit_paths_claim="$dir"
+}
+
+# The claim's facts a --job call starts from, read holding the helper's
+# lock: sets _commit_paths_job_since (head) and _commit_paths_job_branch.
+# Errors, committing nothing, when one cannot be read, and when the claim
+# holds shared without <accept shared>.
+_commit_paths_job_facts() {  # accept shared ("" or 1)
+    local dir="$_commit_paths_claim" shared
+    shared=$(_claim_shared "$dir") || error "cs cannot read $dir/shared; nothing committed"
+    if [ -z "$1" ] && [ -n "$shared" ]; then
+        error "another session was let into the checkout while job $_commit_paths_job_label holds it ($dir/shared); nothing committed. Pass --accept-shared only on the user's word: the job then closes as done-unverified"
+    fi
+    _commit_paths_job_since=$(_claim_line_fact "$dir" head) || error "cs cannot read $dir/head; nothing committed"
+    _commit_paths_job_branch=$(_claim_line_fact "$dir" branch) || error "cs cannot read $dir/branch; nothing committed"
 }
 
 # At the exit of a --job call, in the EXIT trap, holding the helper's lock,

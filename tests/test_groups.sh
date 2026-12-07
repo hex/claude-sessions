@@ -1241,6 +1241,50 @@ test_a_job_commit_moves_head_and_a_refused_accept_head_records_nothing() {
     assert_eq "Error: HEAD is $moved2, not $sha2, where the work started; nothing committed" "$out" "the plain call starts from head" || return 1
 }
 
+# A call of a job that waits for the helper's lock behind another call of
+# the same job reads the claim's facts once it holds the lock, so it starts
+# from the head the first call left and commits atop its commit. A perl
+# first on the second call's PATH says when that call reaches the lock.
+test_a_job_call_that_waits_for_the_lock_starts_from_the_head_the_call_before_it_left() {
+    local game id claim real_perl sha1 sha2 t="$TEST_TMPDIR"
+    _studio_with_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    id=$(_self_job_on_game) || return 1
+    claim=$(_claim_dir "$game")
+    real_perl=$(type -P perl) || { echo "  FAIL: no perl"; return 1; }
+    mkfifo "$t/ready1" "$t/ready2" "$t/go"
+    printf '#!/bin/sh\n[ ! -e %s ] || exit 0\n: > %s\nprintf x > %s\ncat %s > /dev/null\n' \
+        "'$t/hook-held'" "'$t/hook-held'" "'$t/ready1'" "'$t/go'" > "$game/.git/hooks/pre-commit"
+    chmod +x "$game/.git/hooks/pre-commit"
+    mkdir -p "$t/perlbin"
+    printf '#!/bin/sh\ncase "$*" in *cs-commit-paths.lock*) printf x > %s ;; esac\nexec %s "$@"\n' \
+        "'$t/ready2'" "'$real_perl'" > "$t/perlbin/perl"
+    chmod +x "$t/perlbin/perl"
+    mkdir -p "$game/art"
+    printf 'sky\n' > "$game/art/a.txt"
+    printf 'moon\n' > "$game/art/b.txt"
+    printf 'art/b.txt\0' > "$t/leave"
+    (cd "$game" && printf 'art/a.txt\0' | CLAUDE_SESSION_NAME=studio "$CS_BIN" -commit-paths -m "Paint the sky" \
+        --job "studio/$id" --leave-file "$t/leave" > "$t/out1" 2>&1; echo "$?" > "$t/rc1") &
+    perl -e 'alarm 30; exec @ARGV' sh -c 'cat "$1" > /dev/null' _ "$t/ready1" \
+        || { echo "  FAIL: the first call never reached its hook: $(cat "$t/out1")"; return 1; }
+    (cd "$game" && printf 'art/b.txt\0' | PATH="$t/perlbin:$PATH" CLAUDE_SESSION_NAME=studio "$CS_BIN" -commit-paths \
+        -m "Paint the moon" --job "studio/$id" > "$t/out2" 2>&1; echo "$?" > "$t/rc2") &
+    perl -e 'alarm 30; exec @ARGV' sh -c 'cat "$1" > /dev/null' _ "$t/ready2" \
+        || { echo "  FAIL: the second call never reached the lock: $(cat "$t/out2")"; return 1; }
+    perl -e 'alarm 30; exec @ARGV' sh -c 'printf x > "$1"' _ "$t/go" \
+        || { echo "  FAIL: the first call's hook never took the go"; return 1; }
+    wait
+    assert_eq "0" "$(cat "$t/rc1")" "the first call commits: $(cat "$t/out1")" || return 1
+    assert_eq "0" "$(cat "$t/rc2")" "the call that waited commits: $(cat "$t/out2")" || return 1
+    sha1=$(cat "$t/out1")
+    sha2=$(cat "$t/out2")
+    assert_eq "$sha2" "$(git -C "$game" rev-parse HEAD)" "HEAD is the second commit" || return 1
+    assert_eq "$sha1" "$(git -C "$game" rev-parse "$sha2^")" "the second commit sits atop the first" || return 1
+    assert_eq "$(printf '%s\n%s' "$sha1" "$sha2")" "$(cat "$claim/commits")" "the claim records both" || return 1
+    assert_eq "$sha2" "$(cat "$claim/head")" "head is the second commit" || return 1
+}
+
 # The taker is checked by name: a CLAUDE_SESSION_NAME that is no session
 # name (a path that leads to the taker's folder included) is refused before
 # it is resolved, and nothing is committed.
@@ -1637,6 +1681,7 @@ run_test test_a_claim_cs_cannot_read_makes_the_job_state_unknown
 run_test test_job_close_releases_every_claim_that_names_the_job
 run_test test_accept_head_re_records_head_and_branch_and_keeps_the_commits
 run_test test_a_job_commit_moves_head_and_a_refused_accept_head_records_nothing
+run_test test_a_job_call_that_waits_for_the_lock_starts_from_the_head_the_call_before_it_left
 run_test test_commit_paths_with_a_job_refuses_a_taker_that_is_no_session_name
 run_test test_a_commit_the_claim_cannot_record_leaves_head_where_it_was
 run_test test_a_group_opened_through_a_link_records_its_folders_name
