@@ -249,18 +249,20 @@ _claim_of_job() {  # folder, group, id
 
 # The claim folder whose claim names job <group>/<id>, printed, whatever
 # checkout it lies on: a member folder deleted, or deleted and made again,
-# no longer leads to it. rc 1 when no claim names the job; rc 2 when cs
-# cannot read the claims (.checkouts is a link or no folder, or a claim file
-# there is not a regular file it can read).
+# no longer leads to it. rc 1 when no claim names the job; rc 2, printing
+# what it cannot read, when cs cannot read the claims (.checkouts is a link
+# or no folder, or a claim file there is not a regular file it can read).
 _claim_naming_job() {  # group, id
     local root="$SESSIONS_ROOT/.checkouts" c
     [ -e "$root" ] || [ -L "$root" ] || return 1
     if [ -L "$root" ] || [ ! -d "$root" ] || [ ! -r "$root" ] || [ ! -x "$root" ]; then
+        printf '%s\n' "$root"
         return 2
     fi
     for c in "$root"/*/claim; do
         [ -e "$c" ] || [ -L "$c" ] || continue
         if [ -L "$c" ] || [ ! -f "$c" ] || [ ! -r "$c" ]; then
+            printf '%s\n' "$c"
             return 2
         fi
         if [ "$(_claim_names "$c")" = "$1"$'\037'"$2" ]; then
