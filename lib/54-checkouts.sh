@@ -53,15 +53,23 @@ _cs_checkout_key_ok() {  # key
 # GIT_COMMON_DIR or GIT_INDEX_FILE) and takes no optional lock, so a status
 # never rewrites the index.
 cs_checkout_status() {  # toplevel, out file -> rc 0 written; 1 git failed (file removed)
+    local gtop
+    # git prints paths from its own toplevel, which lies above <toplevel>
+    # when a claim keys a session folder under a root inside a repository.
+    if ! gtop=$( (unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
+                  cd -- "$1" && git rev-parse --show-toplevel) 2>/dev/null ) || [ -z "$gtop" ]; then
+        rm -f -- "$2"
+        return 1
+    fi
     if ! (unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
           cd -- "$1" && git --no-optional-locks status --porcelain=v1 -z -uall --no-renames) \
-        | _cs_status_drop_own "$1" > "$2"; then
+        | _cs_status_drop_own "$gtop" > "$2"; then
         rm -f -- "$2"
         return 1
     fi
 }
 
-# The NUL-ended status records of stdin, read in the checkout at
+# The NUL-ended status records of stdin, whose paths run from git's
 # <toplevel>, but those of cs's own files: a path with a .cs component in any
 # letter case, and a path under $SESSIONS_ROOT/.checkouts, told by identity:
 # the folder the path names up to one of its .checkouts components is -ef

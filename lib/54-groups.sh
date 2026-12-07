@@ -613,12 +613,22 @@ _job_close() (  # group, id, asked outcome
     local key="" outcome reasons="" sha p line n=0 shown
     jobdir="$gdir/.cs/local/jobs/$id"
     unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
+    # Every git the close runs, and every child its hooks leave running (an
+    # fsmonitor hook's), runs with descriptor 9 closed: once the close holds
+    # the helper's lock there, nothing may outlive the close holding it. git
+    # runs by its path, as bash 3.2 hands a command run through the command
+    # builtin a copy of a descriptor its redirection closes.
+    if _job_close_git=$(type -P git) && [ -n "$_job_close_git" ]; then
+        git() {
+            "$_job_close_git" "$@" 9>&-
+        }
+    fi
     _job_record "$gdir" "$id" || error "cs -group job-close: $group has no job $id"
     dir=$(_claim_naming_job "$group" "$id") || rc=$?
     case "$rc" in
         0) key="${dir##*/}" ;;
         1) dir="" ;;
-        *) error "cs -group job-close: cs cannot read the claims in $SESSIONS_ROOT/.checkouts; job $group/$id stays open" ;;
+        *) error "cs -group job-close: cs cannot read the claims, as $dir cannot be read; job $group/$id stays open" ;;
     esac
     # A cs -commit-paths call holds the checkout's helper lock until its
     # commit is recorded; the close holds it from before it reads the

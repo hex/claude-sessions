@@ -15648,15 +15648,23 @@ _cs_checkout_key_ok() {  # key
 # GIT_COMMON_DIR or GIT_INDEX_FILE) and takes no optional lock, so a status
 # never rewrites the index.
 cs_checkout_status() {  # toplevel, out file -> rc 0 written; 1 git failed (file removed)
+    local gtop
+    # git prints paths from its own toplevel, which lies above <toplevel>
+    # when a claim keys a session folder under a root inside a repository.
+    if ! gtop=$( (unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
+                  cd -- "$1" && git rev-parse --show-toplevel) 2>/dev/null ) || [ -z "$gtop" ]; then
+        rm -f -- "$2"
+        return 1
+    fi
     if ! (unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
           cd -- "$1" && git --no-optional-locks status --porcelain=v1 -z -uall --no-renames) \
-        | _cs_status_drop_own "$1" > "$2"; then
+        | _cs_status_drop_own "$gtop" > "$2"; then
         rm -f -- "$2"
         return 1
     fi
 }
 
-# The NUL-ended status records of stdin, read in the checkout at
+# The NUL-ended status records of stdin, whose paths run from git's
 # <toplevel>, but those of cs's own files: a path with a .cs component in any
 # letter case, and a path under $SESSIONS_ROOT/.checkouts, told by identity:
 # the folder the path names up to one of its .checkouts components is -ef
@@ -17914,12 +17922,22 @@ _job_close() (  # group, id, asked outcome
     local key="" outcome reasons="" sha p line n=0 shown
     jobdir="$gdir/.cs/local/jobs/$id"
     unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
+    # Every git the close runs, and every child its hooks leave running (an
+    # fsmonitor hook's), runs with descriptor 9 closed: once the close holds
+    # the helper's lock there, nothing may outlive the close holding it. git
+    # runs by its path, as bash 3.2 hands a command run through the command
+    # builtin a copy of a descriptor its redirection closes.
+    if _job_close_git=$(type -P git) && [ -n "$_job_close_git" ]; then
+        git() {
+            "$_job_close_git" "$@" 9>&-
+        }
+    fi
     _job_record "$gdir" "$id" || error "cs -group job-close: $group has no job $id"
     dir=$(_claim_naming_job "$group" "$id") || rc=$?
     case "$rc" in
         0) key="${dir##*/}" ;;
         1) dir="" ;;
-        *) error "cs -group job-close: cs cannot read the claims in $SESSIONS_ROOT/.checkouts; job $group/$id stays open" ;;
+        *) error "cs -group job-close: cs cannot read the claims, as $dir cannot be read; job $group/$id stays open" ;;
     esac
     # A cs -commit-paths call holds the checkout's helper lock until its
     # commit is recorded; the close holds it from before it reads the

@@ -666,6 +666,7 @@ test_a_read_job_closes_as_done_with_the_sessions_root_inside_a_repository() {
     _in_group studio add game --consent no > /dev/null || return 1
     printf 'brief\n' > "$TEST_TMPDIR/brief.md"
     id=$(_in_group studio job-new --member game --mode read --self --brief "$TEST_TMPDIR/brief.md") || return 1
+    assert_eq "" "$(tr '\0' '\n' < "$(_claim_dir "$CS_SESSIONS_ROOT/game")/snapshot" | grep -F .checkouts)" "the snapshot holds no claim file" || return 1
     _in_group studio job-close "$id" --as "done" > /dev/null || return 1
     assert_eq "outcome: done" "$(cat "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/outcome")" "the read job closes as done" || return 1
 }
