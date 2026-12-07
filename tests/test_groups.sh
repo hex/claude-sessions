@@ -1017,6 +1017,32 @@ test_a_read_job_closes_as_done_over_cs_records_under_a_sessions_root_in_a_reposi
         "$out" "the refusal lists both" || return 1
 }
 
+# The group's own name, read from CLAUDE_SESSION_NAME, is the name its
+# folder has on disk: on a volume that ignores letter case, a job made with
+# the name typed in capitals records the claim under the on-disk name, so
+# the group finds it, and its close releases it.
+test_a_group_named_in_another_letter_case_records_its_on_disk_name() {
+    local game id claim
+    _studio_with_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    if [ ! -d "$CS_SESSIONS_ROOT/STUDIO" ]; then
+        SKIP_REASON="this volume tells letter case apart"
+        echo "  SKIP: $SKIP_REASON"
+        return 77
+    fi
+    create_test_session band > /dev/null
+    _in_group band add game --consent no > /dev/null || return 1
+    printf 'brief\n' > "$TEST_TMPDIR/brief.md"
+    id=$(_in_group STUDIO job-new --member game --mode write --write art/ --self --brief "$TEST_TMPDIR/brief.md") || return 1
+    claim=$(_claim_dir "$game")
+    assert_eq "group: studio" "$(sed -n 1p "$claim/claim")" "the claim records the on-disk name" || return 1
+    assert_eq "session: studio" "$(sed -n 2p "$claim/taken")" "the take records the on-disk name" || return 1
+    assert_eq "$(printf '%s\037game\037taken\037self\037-' "$id")" "$(_in_group studio jobs --porcelain)" "the group finds its job taken" || return 1
+    _in_group studio job-close "$id" --as abandoned > /dev/null || return 1
+    assert_not_exists "$claim" "the close releases the claim" || return 1
+    _in_group band job-new --member game --mode write --write art/ --self --brief "$TEST_TMPDIR/brief.md" > /dev/null || return 1
+}
+
 run_test test_opening_a_group_attaches_each_member_as_its_own_token
 run_test test_a_group_is_not_served_with_remote
 run_test test_group_add_refuses_what_cannot_be_a_member
@@ -1051,5 +1077,6 @@ run_test test_job_new_self_names_a_stale_claim_under_another_key
 run_test test_a_refused_close_leaves_no_child_holding_the_helpers_lock
 run_test test_job_close_goes_ahead_when_it_cannot_make_the_helpers_lock
 run_test test_a_read_job_closes_as_done_over_cs_records_under_a_sessions_root_in_a_repository
+run_test test_a_group_named_in_another_letter_case_records_its_on_disk_name
 
 report_results
