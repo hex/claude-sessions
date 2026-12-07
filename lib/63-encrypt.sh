@@ -21,6 +21,8 @@ _encrypt_refuse() {  # session_name
     cs_interactive || error "cs -encrypt asks for the vault password; run it from a terminal."
     meta="$dir/.cs"
     session_is_live "$meta" && error "$name: the session is live; close it, then encrypt."
+    ! _group_members "$dir" > /dev/null \
+        || error "$name: the session is a group (it has members); cs -encrypt does not take a group, as its members' folders lie outside any vault."
     for sub in $CS_VAULT_LINKS; do
         [ -L "$meta/$sub" ] && error "$name: .cs/$sub is already a link; the session is encrypted, or half set up by hand."
     done

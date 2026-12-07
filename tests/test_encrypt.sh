@@ -124,6 +124,20 @@ test_encrypt_refuses_a_live_session() {
     _assert_nothing_written enc || return 1
 }
 
+# A group's roster names the member folders its claude is given, which no
+# vault covers: cs -encrypt refuses a session with members, writing nothing.
+test_encrypt_refuses_a_group() {
+    _stubs
+    create_test_session enc >/dev/null
+    create_test_session game >/dev/null
+    CLAUDE_SESSION_NAME=enc "$CS_BIN" -group add game --consent no >/dev/null || return 1
+    local out rc=0
+    out=$(_encrypt enc 2>&1) || rc=$?
+    assert_eq "1" "$rc" "non-zero exit" || return 1
+    assert_output_contains "$out" "enc: the session is a group (it has members); cs -encrypt does not take a group, as its members' folders lie outside any vault." "names the group" || return 1
+    _assert_nothing_written enc || return 1
+}
+
 test_encrypt_refuses_an_unknown_session() {
     _stubs
     local out rc=0
@@ -1854,6 +1868,7 @@ test_session_end_waiter_leaves_a_busy_vault_mounted() {
 run_test test_encrypt_refuses_off_macos
 run_test test_encrypt_refuses_without_a_terminal
 run_test test_encrypt_refuses_a_live_session
+run_test test_encrypt_refuses_a_group
 run_test test_encrypt_refuses_an_unknown_session
 run_test test_encrypt_refuses_an_adopted_session
 run_test test_encrypt_refuses_a_feature_worktree_name
