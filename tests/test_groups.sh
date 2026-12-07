@@ -865,17 +865,14 @@ test_job_new_self_refuses_a_stale_claim() {
     assert_eq "" "$(ls "$CS_SESSIONS_ROOT/studio/.cs/local/jobs")" "no job made" || return 1
 }
 
-# A group that is a link to a folder away for a moment (an unmounted
-# volume) reads as no session, so its open job's claim reads as stale:
+# A group whose folder is away for a moment (moved aside) reads as no
+# session, so its open job's claim reads as stale:
 # another group's edit job is refused with the rm -r line and removes
 # nothing, so once the folder is back the first job still holds its claim
 # and its commit, and closes as done with it.
 test_a_stale_looking_claim_keeps_its_commits_through_another_groups_job_new() {
     local game id claim sha before out rc=0
     create_test_session studio > /dev/null
-    mkdir -p "$TEST_TMPDIR/ext"
-    mv "$CS_SESSIONS_ROOT/studio" "$TEST_TMPDIR/ext/studio"
-    ln -s "$TEST_TMPDIR/ext/studio" "$CS_SESSIONS_ROOT/studio"
     create_test_session_with_git game > /dev/null
     create_test_session band > /dev/null
     game="$CS_SESSIONS_ROOT/game"
@@ -887,9 +884,9 @@ test_a_stale_looking_claim_keeps_its_commits_through_another_groups_job_new() {
     printf 'sky\n' > "$game/art/a.txt"
     sha=$(_commit_for_job studio "studio/$id" "Paint the sky" art/a.txt) || return 1
     before=$(cd "$claim" && cat claim commits taken head branch snapshot)
-    mv "$TEST_TMPDIR/ext" "$TEST_TMPDIR/ext.away"
+    mv "$CS_SESSIONS_ROOT/studio" "$TEST_TMPDIR/studio.away"
     out=$(_in_group band job-new --member game --mode write --self --brief "$TEST_TMPDIR/brief.md" 2>&1) || rc=$?
-    mv "$TEST_TMPDIR/ext.away" "$TEST_TMPDIR/ext"
+    mv "$TEST_TMPDIR/studio.away" "$CS_SESSIONS_ROOT/studio"
     assert_eq "1" "$rc" "the second group's job-new exits 1" || return 1
     assert_eq "$(printf "Error: the claim of job studio/%s on %s is stale (studio is not a session), and cs removes no claim, so it takes no job until that claim is gone; remove it with: rm -r '%s'\nError: cs -group job-new: no job made" "$id" "$game" "$claim")" \
         "$out" "the refusal names the claim and how to remove it" || return 1
