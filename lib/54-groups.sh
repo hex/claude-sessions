@@ -536,7 +536,8 @@ _job_unmake() {  # job dir
 
 # A coordinator edit job (--self) needs nobody else writing in the member's
 # checkout: a job's claim, or any running session there but the group's own,
-# the member's own included. Errors naming the writer.
+# the member's own included. Errors naming the writer. A stale claim counts
+# as none (ruling 13): _claim_publish replaces it and says so.
 _job_refuse_writer() {  # member, folder
     local rec rc=0
     rec=$(cs_checkout_writer "$2" "$_GROUP_NAME") || rc=$?
@@ -554,10 +555,7 @@ _job_refuse_writer() {  # member, folder
                 *) error "cs -group job-new: cs could not tell who writes in $2" ;;
             esac
             ;;
-        3)
-            rec="${rec#stale$'\037'}"
-            error "cs -group job-new: a stale claim holds $1's checkout ($(printf '%s' "$rec" | cut -d $'\037' -f 4)); remove it with: rm -r $(_sq "$(printf '%s' "$rec" | cut -d $'\037' -f 3)")"
-            ;;
+        3) ;;
         *) error "cs -group job-new: cs could not tell who writes in $2${rec:+ ($rec)}" ;;
     esac
 }

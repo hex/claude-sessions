@@ -835,6 +835,26 @@ test_a_claim_release_removes_cs_stage_files_and_names_a_foreign_file() {
     assert_eq "studio" "$(sed -n 's/^group: //p' "$claim/claim")" "the new claim is published" || return 1
 }
 
+# A stale claim counts as no claim (ruling 13): an edit job on a checkout
+# that holds only a stale claim goes ahead, publishing its own claim over it
+# and saying so; nothing of the stale job's take or commits carries over.
+test_job_new_self_replaces_a_stale_claim() {
+    local game id id2 claim
+    _studio_with_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    id=$(_self_job_on_game) || return 1
+    claim=$(_claim_dir "$game")
+    printf '0123456789abcdef0123456789abcdef01234567\n' > "$claim/commits"
+    rm -rf "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id"
+    id2=$(_in_group studio job-new --member game --mode write --self --brief "$TEST_TMPDIR/brief.md" 2> "$TEST_TMPDIR/new.err") || { cat "$TEST_TMPDIR/new.err"; return 1; }
+    assert_eq "the claim of job studio/$id on $game is stale (its job folder is gone); cs publishes job studio/$id2's over it" \
+        "$(cat "$TEST_TMPDIR/new.err")" "job-new names the stale claim it replaces" || return 1
+    assert_eq "$(printf 'group: studio\njob: %s\nmember: game\npath: %s' "$id2" "$game")" "$(cat "$claim/claim")" "the new claim" || return 1
+    assert_eq "session: studio" "$(sed -n 2p "$claim/taken")" "taken by the new job" || return 1
+    assert_not_exists "$claim/commits" "the stale job's commits do not carry over" || return 1
+    assert_eq "$(printf '%s\037game\037taken\037self\037-' "$id2")" "$(_in_group studio jobs --porcelain)" "the new job is taken" || return 1
+}
+
 run_test test_opening_a_group_attaches_each_member_as_its_own_token
 run_test test_a_group_is_not_served_with_remote
 run_test test_group_add_refuses_what_cannot_be_a_member
@@ -863,5 +883,6 @@ run_test test_group_add_refuses_in_a_session_that_is_a_member
 run_test test_group_add_refuses_in_an_encrypted_session
 run_test test_a_job_commit_is_recorded_only_in_its_own_jobs_claim
 run_test test_a_claim_release_removes_cs_stage_files_and_names_a_foreign_file
+run_test test_job_new_self_replaces_a_stale_claim
 
 report_results

@@ -381,9 +381,10 @@ _claims_root() {
 
 # Publishes job <group>/<job>'s claim on the checkout <key>, whose physical
 # toplevel is <toplevel>, for <member>. Passes when the claim there names
-# this same job; refuses any other claim there, a stale one included (cs
-# prints how to remove it), and another claim whose path is -ef <toplevel>
-# (a remounted device gives one checkout a second key). Holds
+# this same job; refuses any other live claim there, and another claim whose
+# path is -ef <toplevel> (a remounted device gives one checkout a second
+# key). A stale claim there counts as none (ruling 13): its claim and fact
+# files are removed and the new claim published, and stderr says so. Holds
 # .checkouts/.mutex.lock; removes fact files a claim left behind by name;
 # the claim is staged, then published with ln, which refuses an existing
 # name. Called directly; each refusal is an error.
@@ -414,7 +415,8 @@ _claim_publish() {  # key, toplevel, group, job, member
         1) ;;
         3)
             rec="${rec#stale$'\037'}"
-            error "a stale claim of job ${rec%%$'\037'*}/$(printf '%s' "$rec" | cut -d $'\037' -f 2) holds $top ($(printf '%s' "$rec" | cut -d $'\037' -f 4)); remove it with: rm -r $(_sq "$(printf '%s' "$rec" | cut -d $'\037' -f 3)")"
+            rm -f -- "$dir/claim" || error "cannot remove the stale claim $dir/claim"
+            printf '%s\n' "the claim of job ${rec%%$'\037'*}/$(printf '%s' "$rec" | cut -d $'\037' -f 2) on $top is stale ($(printf '%s' "$rec" | cut -d $'\037' -f 4)); cs publishes job $3/$4's over it" >&2
             ;;
         *) error "cs cannot read the claim on $top${rec:+ ($rec)}" ;;
     esac
