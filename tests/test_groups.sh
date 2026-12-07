@@ -580,17 +580,20 @@ test_commit_paths_with_a_job_refuses_a_read_job_and_another_branch() {
     _studio_with_game || return 1
     game="$CS_SESSIONS_ROOT/game"
     printf 'brief\n' > "$TEST_TMPDIR/brief.md"
+    id=$(_in_group studio job-new --member game --mode read --self --brief "$TEST_TMPDIR/brief.md") || return 1
     mkdir -p "$game/art"
     printf 'sky\n' > "$game/art/a.txt"
-    id=$(_in_group studio job-new --member game --mode read --self --brief "$TEST_TMPDIR/brief.md") || return 1
     out=$(_commit_for_job studio "studio/$id" "Paint the sky" art/a.txt 2>&1) || rc=$?
     assert_eq "1" "$rc" "the helper for a read job exits 1" || return 1
     assert_eq "Error: job studio/$id is a read job; it commits nothing" "$out" "the refusal says why" || return 1
     _in_group studio job-close "$id" --as abandoned > /dev/null || return 1
+    rm -rf "$game/art"
 
     branch=$(git -C "$game" symbolic-ref HEAD)
     id=$(_self_job_on_game) || return 1
     git -C "$game" checkout -q -b other || return 1
+    mkdir -p "$game/art"
+    printf 'sky\n' > "$game/art/a.txt"
     rc=0
     out=$(_commit_for_job studio "studio/$id" "Paint the sky" art/a.txt 2>&1) || rc=$?
     assert_eq "1" "$rc" "the helper on another branch exits 1" || return 1
@@ -637,7 +640,11 @@ test_a_job_close_releases_its_claim_after_the_member_folder_is_made_again() {
     claim=$(_claim_dir "$game")
     rm -rf "$game"
     create_test_session_with_git game > /dev/null
-    [ "$(_claim_dir "$game")" != "$claim" ] || { echo "  the folder made again has the first one's key"; return 77; }
+    if [ "$(_claim_dir "$game")" = "$claim" ]; then
+        SKIP_REASON="the folder made again got the first one's device and inode"
+        echo "  SKIP: $SKIP_REASON"
+        return 77
+    fi
     _in_group studio job-close "$id" --as abandoned > /dev/null || return 1
     assert_not_exists "$claim" "the first checkout's claim is released" || return 1
     id2=$(_in_group band job-new --member game --mode write --self --brief "$TEST_TMPDIR/brief.md") || return 1
