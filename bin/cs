@@ -16000,7 +16000,8 @@ _commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, its bran
     # mode and links as git reads them; nothing for a path absent from disk),
     # read from a scratch index the named paths are staged into before any
     # hook runs. The commit is checked against it below.
-    cp -- "$index" "$tmp/expected.index" \
+    cp -- "$index" "$tmp/base.index" \
+        && cp -- "$tmp/base.index" "$tmp/expected.index" \
         && _commit_paths_stage_named "$tmp/expected.index" "$tmp" \
         && _commit_paths_entries "$tmp/expected.index" "$tmp/named" > "$tmp/expected" \
         || error "git cannot read the named paths into a scratch index; nothing committed"
@@ -16291,10 +16292,11 @@ _commit_paths_checked_out_elsewhere() {  # worktrees file, ref, top
 # After an undo or a failed git step: the named paths whose file on disk no
 # longer holds what git staged from it into the scratch index at the call
 # (<tmp>/expected), as a hook's edit or git reset --hard leaves them, on
-# stderr.
+# stderr. It stages them again from the same index the first staging started
+# from (<tmp>/base.index), so a shape git took then reads the same now.
 _commit_paths_print_named_lost() {  # tmp folder
     local tmp="$1"
-    if cp -- "$tmp/expected.index" "$tmp/now.index" \
+    if cp -- "$tmp/base.index" "$tmp/now.index" \
         && _commit_paths_stage_named "$tmp/now.index" "$tmp" \
         && _commit_paths_entries "$tmp/now.index" "$tmp/named" > "$tmp/now" \
         && _commit_paths_records_differ "$tmp/expected" "$tmp/now" > "$tmp/named_lost"; then
@@ -16303,7 +16305,7 @@ _commit_paths_print_named_lost() {  # tmp folder
             _commit_paths_print "$tmp/named_lost"
         fi
     else
-        printf '%s\n' "cs cannot read the named files now, so it cannot say whether they still hold what they held at the call" >&2
+        printf '%s\n' "git cannot stage the named files as they are on disk now, so cs cannot say whether they still hold what they held at the call" >&2
     fi
 }
 

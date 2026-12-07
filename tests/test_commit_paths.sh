@@ -1472,6 +1472,34 @@ test_a_failed_commit_names_the_named_files_a_hook_edited() {
   art/a.txt
 Error: git commit failed; the index is as it was; nothing committed" "$ERR" "the helper names the named file the hook edited" || return 1
     cmp -s "$TEST_TMPDIR/index.before" "$REPO/.git/index" || { echo "  FAIL: the index file changed"; return 1; }
+    # No hook, and a tracked file replaced by a folder, named as the file and
+    # the folder's file in either order: git refuses the shape, the call
+    # exits 1, and the helper names nothing a hook did and says nothing it
+    # could not read.
+    local order last
+    for order in file-first inner-first; do
+        rm -rf "$REPO"
+        _mk_repo
+        _snap
+        rm "$REPO/art/del.txt"
+        mkdir "$REPO/art/del.txt"
+        echo in > "$REPO/art/del.txt/inner"
+        case "$order" in
+            file-first) _name art/del.txt art/del.txt/inner ;;
+            inner-first) _name art/del.txt/inner art/del.txt ;;
+        esac
+        _before
+        _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+        assert_eq "1" "$RC" "nothing is committed ($order): $ERR" || return 1
+        case "$order" in
+            file-first) last="Error: git commit failed; the index is as it was; nothing committed" ;;
+            inner-first) last="Error: git cannot read the named paths into a scratch index; nothing committed" ;;
+        esac
+        assert_eq "$last" "$(printf '%s\n' "$ERR" | tail -n 1)" "the call ends with git's refusal ($order)" || return 1
+        assert_eq "0" "$(printf '%s\n' "$ERR" | grep -c -e '^cs cannot' -e 'no longer hold on disk' -e 'a hook changed')" \
+            "no line blames a hook or says cs could not read ($order): $ERR" || return 1
+        cmp -s "$TEST_TMPDIR/index.before" "$REPO/.git/index" || { echo "  FAIL: the index file changed ($order)"; return 1; }
+    done
 }
 
 run_test test_commits_the_named_paths_and_nothing_else
