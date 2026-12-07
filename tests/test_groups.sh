@@ -1343,6 +1343,41 @@ test_a_claim_folder_under_a_name_that_is_no_key_holds_nothing() {
     _in_group band job-new --member game --mode write --write art/ --self --brief "$TEST_TMPDIR/brief.md" > /dev/null || return 1
 }
 
+# A claim under another key that cs cannot read may hold the checkout: a
+# job-new on it refuses, naming the claim file or the claim folder it cannot
+# read, and publishes no second claim beside it.
+test_job_new_refuses_beside_a_claim_under_another_key_it_cannot_read() {
+    local game id moved out rc bad
+    _studio_with_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    create_test_session band > /dev/null
+    _in_group band add game --consent no > /dev/null || return 1
+    printf 'brief\n' > "$TEST_TMPDIR/brief.md"
+    id=$(_in_group studio job-new --member game --mode write --write art/ --self --brief "$TEST_TMPDIR/brief.md") || return 1
+    moved="$CS_SESSIONS_ROOT/.checkouts/1-1"
+    mv "$(_claim_dir "$game")" "$moved"
+    chmod 000 "$moved/claim"
+    if [ -r "$moved/claim" ]; then
+        chmod 644 "$moved/claim"
+        SKIP_REASON="this user reads a file with no read permission"
+        echo "  SKIP: $SKIP_REASON"
+        return 77
+    fi
+    for bad in "$moved/claim" "$moved"; do
+        chmod 000 "$bad"
+        rc=0
+        out=$(_in_group band job-new --member game --mode write --write art/ --self --brief "$TEST_TMPDIR/brief.md" 2>&1) || rc=$?
+        chmod u+rwx "$bad"
+        assert_eq "1" "$rc" "job-new exits 1 beside $bad" || return 1
+        assert_eq "$(printf 'Error: cs cannot read the claims, as %s cannot be read, so it cannot tell whether one holds %s; it publishes no claim\nError: cs -group job-new: no job made' "$bad" "$game")" \
+            "$out" "job-new names $bad" || return 1
+        assert_not_exists "$(_claim_dir "$game")" "no second claim" || return 1
+        assert_eq "" "$(ls "$CS_SESSIONS_ROOT/band/.cs/local/jobs")" "no job made" || return 1
+    done
+    chmod 644 "$moved/claim"
+    assert_eq "$(printf 'group: studio\njob: %s\nmember: game\npath: %s' "$id" "$game")" "$(cat "$moved/claim")" "the claim stays" || return 1
+}
+
 run_test test_opening_a_group_attaches_each_member_as_its_own_token
 run_test test_a_group_is_not_served_with_remote
 run_test test_group_add_refuses_what_cannot_be_a_member
@@ -1385,5 +1420,6 @@ run_test test_a_job_commit_moves_head_and_a_refused_accept_head_records_nothing
 run_test test_a_group_opened_through_a_link_records_its_folders_name
 run_test test_the_users_own_dot_files_at_a_sessions_root_at_a_repositorys_top_stay_changed_paths
 run_test test_a_claim_folder_under_a_name_that_is_no_key_holds_nothing
+run_test test_job_new_refuses_beside_a_claim_under_another_key_it_cannot_read
 
 report_results
