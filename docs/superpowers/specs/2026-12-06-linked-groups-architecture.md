@@ -262,8 +262,9 @@ exit 2  nothing committed, and the index could NOT be restored (index.lock held
         at the restore); stderr names the copy of the index, which is kept.
 exit 3  committed, then undone: a hook put unnamed paths in it, or a hook moved
         HEAD or a branch during the call (a failed git commit included). HEAD,
-        its branch and the index are back; files a hook changed on disk are
-        named and stay as it left them.
+        its branch and the index are back; the named files whose content on
+        disk a hook changed and the unnamed files a hook changed are named and
+        stay as it left them.
 exit 4  committed, and it stands (stdout: the sha): a hook changed an unnamed
         path's index entry or file; a named file now differs from the commit
         (a hook rewrote what was staged, as a formatter does: proof 3); or the
@@ -273,19 +274,21 @@ exit 4  committed, and it stands (stdout: the sha): a hook changed an unnamed
         gone from disk) commits nothing: the call exits 0 when another named
         path commits, and 1 when every named path is AD, as git commit then
         has nothing to commit.
-exit 5  git committed, and cs could not put back where the work started: a
-        hook put unnamed paths in the commit and HEAD could not be moved
-        back; or a hook moved HEAD or a branch during the call (a failed git
-        commit included) and the undo left something (a branch it may not
-        move: one from before the call that moved, onto the start included,
-        one checked out in another worktree, one not one commit atop the
-        start; a start branch that is gone, HEAD staying as found; a HEAD it
+exit 5  cs could not put back where the work started; git committed, or,
+        after a failed git commit, nothing is committed. A hook put unnamed
+        paths in the commit and HEAD could not be moved back; or a hook moved
+        HEAD or a branch during the call (a failed git commit included) and
+        the undo left something (a branch it may not move: one from before
+        the call that moved, onto the start included, one checked out in
+        another worktree, one not one commit atop the start; a branch a hook
+        deleted, and when it is the start's, HEAD stays as found; a HEAD it
         could not put back; a write that failed); or the undo cannot list
         the branches or the worktrees, or cannot tell its own commit, and
         moves nothing. stderr names what is left (HEAD, the start's branch,
-        each branch left, the index, and the commit cs made when it can
-        tell), the unnamed files a hook changed (when HEAD is back at the
-        start) and the named files whose content on disk a hook changed.
+        each branch left or gone, the index, and the commit cs made when
+        there is one it can tell) and the named files whose content on disk
+        a hook changed. It names the unnamed files a hook changed only when
+        HEAD is back at the start; otherwise it says it cannot tell.
 With --job, exits 4 and 5 write the paths to the claim's differs.
 ```
 
