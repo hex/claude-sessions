@@ -44,8 +44,10 @@
 #      stderr names what is left (HEAD, the start's branch, each branch left
 #      or gone, the index, and the commit cs made when there is one it can
 #      tell) and the named files whose content on disk a hook changed. It
-#      names the unnamed files a hook changed only when HEAD is back at the
-#      start; otherwise it says it cannot tell.
+#      names the unnamed files a hook changed when HEAD is back at the start,
+#      and when HEAD could not be moved off a commit a hook filled with
+#      unnamed paths (git status then reads against that commit); when a
+#      HEAD or branch undo leaves HEAD elsewhere, it says it cannot tell.
 # Runs in a subshell of its own, so its EXIT trap and its git variables stay
 # its own; cs exits with the subshell's status.
 run_commit_paths() {
