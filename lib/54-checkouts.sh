@@ -46,7 +46,7 @@ _cs_checkout_key_ok() {  # key
 # NUL-ended "XY path" records, every record with a path component that is
 # .cs in any letter case dropped (a session's records, at any depth), and
 # every record in an entry right under the sessions root that cs keeps there
-# (_CS_ROOT_RECORDS: the claims and their facts, the consent files, ...),
+# (_cs_root_record: the claims and their facts, the consent files, ...),
 # which a sessions root inside the checkout puts in its status.
 # Written by redirection, never held in a variable, so a NUL or a newline in
 # a name survives. THE place .cs/ leaves
@@ -70,34 +70,57 @@ cs_checkout_status() {  # toplevel, out file -> rc 0 written; 1 git failed (file
     fi
 }
 
-# The entries cs itself keeps right under the sessions root, as patterns:
-# the claims, the consent files, spawn seeds, unattended runs, the status
-# line's usage cache, the voice corpus, the folders /finish sets aside, and
-# the sessions index. The one list of them: cs_checkout_status drops these
-# and nothing else under the root, so a user's own files there (a root that
-# is a repository's top: .gitignore, .github/, .env) stay changed paths.
-# tests/test_checkouts.sh fails when cs's code writes an entry it lacks.
-_CS_ROOT_RECORDS='.checkouts .groups .spawn .unattended .usage .voice .landing-* .retire-* index.md'
+# The entries cs itself keeps right under the sessions root, by name: the
+# claims, the consent files, spawn seeds, unattended runs, the status line's
+# usage cache, the voice corpus and the sessions index; and the folders
+# /finish sets aside, by the prefix of their names, each
+# <prefix><worktree>.<pid> (lib/30-worktree.sh). The one list of them:
+# cs_checkout_status drops these and nothing else under the root, so a
+# user's own files there (a root that is a repository's top: .gitignore,
+# .github/, .env, .landing-page/, .retire-notes.md) stay changed paths.
+# tests/test_checkouts.sh fails when cs's code writes an entry they lack.
+_CS_ROOT_RECORDS='.checkouts .groups .spawn .unattended .usage .voice index.md'
+_CS_ROOT_ASIDES='.landing- .retire-'
 
-# True when <name> matches a pattern of _CS_ROOT_RECORDS.
+# True when <name> is an entry of _CS_ROOT_RECORDS, or a prefix of
+# _CS_ROOT_ASIDES followed by a worktree name, a dot and a pid (digits).
 _cs_root_record() {  # name
-    local rest="$_CS_ROOT_RECORDS " pat
+    local rest e pid
+    rest="$_CS_ROOT_RECORDS "
     while [ -n "$rest" ]; do
-        pat="${rest%% *}"
+        e="${rest%% *}"
         rest="${rest#* }"
-        # The list's entries are patterns (.landing-*), matched as globs.
-        # shellcheck disable=SC2254
+        [ "$1" != "$e" ] || return 0
+    done
+    rest="$_CS_ROOT_ASIDES "
+    while [ -n "$rest" ]; do
+        e="${rest%% *}"
+        rest="${rest#* }"
         case "$1" in
-            $pat) return 0 ;;
+            "$e"?*.?*) ;;
+            *) continue ;;
+        esac
+        pid="${1##*.}"
+        case "$pid" in
+            *[!0-9]*) ;;
+            *) return 0 ;;
         esac
     done
     return 1
 }
 
+# True when cs_checkout_status drops <path>, relative to git's toplevel
+# <toplevel>: a path in one of cs's own records (_cs_status_drop_own).
+_cs_status_drops() {  # git toplevel, path
+    local kept
+    kept=$(printf '?? %s\0' "$2" | _cs_status_drop_own "$1" | tr -d '\000' | wc -c | tr -d ' ')
+    [ "$kept" = 0 ]
+}
+
 # The NUL-ended status records of stdin, whose paths run from git's
 # <toplevel>, but those of cs's own files: a path with a .cs component in any
 # letter case, and a path whose component right under the sessions root is
-# one of _CS_ROOT_RECORDS, told by identity: the folder the path names up to
+# one of cs's (_cs_root_record), told by identity: the folder the path names up to
 # that component is -ef the sessions root. Only the component as many
 # folders down as the root lies below <toplevel> can be one, so each path is
 # read that deep, and a folder found -ef the root is remembered by its

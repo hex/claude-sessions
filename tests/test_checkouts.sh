@@ -353,8 +353,11 @@ test_spawn_into_a_linked_session_typed_in_another_case_is_the_session_itself() {
 # Every entry cs keeps right under the sessions root is in the one list of
 # them that cs_checkout_status drops (_CS_ROOT_RECORDS, lib/54-checkouts.sh):
 # each name cs's code writes after the root, in lib/, hooks/, skills/ and
-# the scripts of bin/ that are not built from lib/, is one of its patterns
-# (. and .., which only start a glob of the root's dot entries, aside).
+# the scripts of bin/ that are not built from lib/, is one of its names
+# (. and .., which only start a glob of the root's dot entries, aside). A
+# folder /finish sets aside is written from variables (.landing-$wt.$$) or
+# read through a glob (.landing-*.*), so the scan reads its prefix, alone or
+# followed by *.*: that prefix must be one of _CS_ROOT_ASIDES.
 test_every_record_cs_keeps_under_the_sessions_root_is_one_status_drops() {
     local repo names name missing=""
     repo=$(cd "$SCRIPT_DIR/.." && pwd)
@@ -366,7 +369,7 @@ test_every_record_cs_keeps_under_the_sessions_root_is_one_status_drops() {
         *) echo "  FAIL: the scan found no .checkouts, so it reads no code: $names"; return 1 ;;
     esac
     while IFS= read -r name; do
-        bash -c 'source "$1/lib/54-checkouts.sh" && _cs_root_record "$2"' _ "$repo" "$name" \
+        bash -c 'source "$1/lib/54-checkouts.sh" && { _cs_root_record "$2" || case " $_CS_ROOT_ASIDES " in *" ${2%"*.*"} "*) true ;; *) false ;; esac; }' _ "$repo" "$name" \
             || missing="$missing $name"
     done <<< "$names"
     assert_eq "" "$missing" "entries cs writes under the sessions root that the list lacks" || return 1

@@ -1004,7 +1004,7 @@ test_a_read_job_closes_as_done_over_cs_records_under_a_sessions_root_in_a_reposi
     assert_file_exists "$CS_SESSIONS_ROOT/.groups/consent/studio" "the add wrote the consent file after the job started" || return 1
     mkdir -p "$CS_SESSIONS_ROOT/.unattended"
     printf 'run\n' > "$CS_SESSIONS_ROOT/.unattended/run.log"
-    printf 'aside\n' > "$CS_SESSIONS_ROOT/.landing-aside"
+    printf 'aside\n' > "$CS_SESSIONS_ROOT/.landing-aside.4242"
     _in_group studio job-close "$id" --as "done" > /dev/null || return 1
     assert_eq "outcome: done" "$(cat "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/outcome")" "the read job closes as done" || return 1
 
@@ -1385,6 +1385,58 @@ test_the_users_own_dot_files_at_a_sessions_root_at_a_repositorys_top_stay_change
     assert_eq "$(printf 'outcome: done\ncommit: %s' "$sha")" "$(cat "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/outcome")" "the write job closes as done" || return 1
 }
 
+# With the sessions root at a repository's top, only the names cs makes
+# there leave the job machinery: a user's .landing-page/ and
+# .retire-notes.md are changed paths, while the folders /finish sets aside
+# (.landing-<worktree>.<pid>, .retire-<worktree>.<pid>), index.md and .voice
+# are cs's. A write set that names one of cs's records is refused, saying
+# cs keeps it; one that names the user's .landing-page/ commits there.
+test_only_the_names_cs_makes_at_a_sessions_root_at_a_repositorys_top_are_cs_records() {
+    local root="$TEST_TMPDIR/top" id out rc=0 sha w
+    _repo_with_a_commit "$root" || return 1
+    mkdir -p "$root/.landing-page" "$root/.voice"
+    printf 'home\n' > "$root/index.md"
+    printf 'page\n' > "$root/.landing-page/a.html"
+    printf 'notes\n' > "$root/.retire-notes.md"
+    printf 'mine\n' > "$root/.voice/mine.txt"
+    git -C "$root" add index.md .landing-page/a.html .retire-notes.md .voice/mine.txt \
+        && git -C "$root" commit -q -m "user files" || return 1
+    export CS_SESSIONS_ROOT="$root"
+    create_test_session studio > /dev/null
+    create_test_session game > /dev/null
+    _in_group studio add game --consent no > /dev/null || return 1
+    printf 'brief\n' > "$TEST_TMPDIR/brief.md"
+    id=$(_in_group studio job-new --member game --mode read --self --brief "$TEST_TMPDIR/brief.md") || return 1
+    for w in index.md .landing-page/a.html .retire-notes.md .voice/mine.txt; do
+        printf 'changed\n' >> "$root/$w"
+    done
+    mkdir -p "$root/.landing-feat.4242" "$root/.retire-feat.4243"
+    printf 'aside\n' > "$root/.landing-feat.4242/x.txt"
+    printf 'aside\n' > "$root/.retire-feat.4243/y.txt"
+    out=$(_in_group studio job-close "$id" --as "done" 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the user's files refuse done" || return 1
+    assert_eq "$(printf 'cs -group job-close: these paths changed after read job studio/%s started:\n  .landing-page/a.html\n  .retire-notes.md\nError: job studio/%s cannot close as done, as a read job changes nothing; undo those changes, or close it as failed or abandoned' "$id" "$id")" \
+        "$out" "the refusal lists the user's files alone" || return 1
+    _in_group studio job-close "$id" --as abandoned > /dev/null || return 1
+    git -C "$root" checkout -q -- index.md .landing-page/a.html .retire-notes.md .voice/mine.txt || return 1
+
+    for w in index.md .voice/ .voice/mine.txt .landing-feat.4242/x.txt; do
+        rc=0
+        out=$(_in_group studio job-new --member game --mode write --write "$w" --self --brief "$TEST_TMPDIR/brief.md" 2>&1) || rc=$?
+        assert_eq "1" "$rc" "a write set naming $w exits 1" || return 1
+        assert_eq "Error: cs -group job-new: $w lies in a record cs keeps under the sessions root ($root), which a job never commits" \
+            "$out" "the refusal says cs keeps $w" || return 1
+    done
+    assert_eq "$id" "$(ls "$CS_SESSIONS_ROOT/studio/.cs/local/jobs")" "no job made but the closed one" || return 1
+    id=$(_in_group studio job-new --member game --mode write --write .landing-page/ --self --brief "$TEST_TMPDIR/brief.md") || return 1
+    printf 'more\n' >> "$root/.landing-page/a.html"
+    sha=$(cd "$CS_SESSIONS_ROOT/game" && printf '.landing-page/a.html\0' \
+        | CLAUDE_SESSION_NAME=studio "$CS_BIN" -commit-paths -m "Page" --job "studio/$id") || return 1
+    assert_eq ".landing-page/a.html" "$(git -C "$root" diff-tree -r --no-commit-id --name-only "$sha")" "the commit holds the user's file" || return 1
+    _in_group studio job-close "$id" --as "done" > /dev/null || return 1
+    assert_eq "$(printf 'outcome: done\ncommit: %s' "$sha")" "$(cat "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/outcome")" "the write job closes as done" || return 1
+}
+
 # A copy of a claim folder under a name that is no checkout key holds no
 # claim: no reader of the claims reads it, so the close releases the job's
 # own claim alone, and another group's job on the checkout goes ahead.
@@ -1569,6 +1621,7 @@ run_test test_a_commit_the_claim_cannot_record_leaves_head_where_it_was
 run_test test_a_group_opened_through_a_link_records_its_folders_name
 run_test test_a_group_whose_folder_only_links_reach_is_refused
 run_test test_the_users_own_dot_files_at_a_sessions_root_at_a_repositorys_top_stay_changed_paths
+run_test test_only_the_names_cs_makes_at_a_sessions_root_at_a_repositorys_top_are_cs_records
 run_test test_a_claim_folder_under_a_name_that_is_no_key_holds_nothing
 run_test test_job_new_refuses_beside_a_claim_under_another_key_it_cannot_read
 run_test test_job_close_refuses_over_a_helpers_lock_it_cannot_open

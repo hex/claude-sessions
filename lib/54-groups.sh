@@ -522,6 +522,13 @@ _job_new() {
                 writes=("$rel/")
             fi
         fi
+        # The helper never sees a path cs_checkout_status drops (a sessions
+        # root inside the checkout puts cs's records in it), so it could
+        # never commit one.
+        for w in "${writes[@]}"; do
+            ! _cs_status_drops "$top" "$w" \
+                || error "cs -group job-new: $w lies in a record cs keeps under the sessions root ($SESSIONS_ROOT), which a job never commits"
+        done
     fi
     if [ "$self" = yes ]; then
         _job_refuse_writer "$member" "$folder"
