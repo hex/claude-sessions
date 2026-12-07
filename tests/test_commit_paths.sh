@@ -565,9 +565,11 @@ exit 0'
     assert_eq "5" "$RC" "the undo failed: $ERR" || return 1
     local sha last
     sha=$(git -C "$REPO" rev-parse HEAD)
-    last=$(printf '%s\n' "$ERR" | tail -n 2)
+    last=$(printf '%s\n' "$ERR" | tail -n 4)
     assert_eq "the commit $sha stands and holds paths that were not named, and cs could not undo it:
-  code/c.txt" "$last" "the helper says the commit stands" || return 1
+  code/c.txt
+a hook also changed these files that were not named; they stay as it left them:
+  code/c.txt" "$last" "the helper says the commit stands and names the file the hook staged" || return 1
     assert_eq "M	art/a.txt
 M	code/c.txt" "$(_head_changes)" "the commit is the polluted one" || return 1
 }
@@ -592,7 +594,8 @@ cs could not put back where the work started, $(git -C "$REPO" symbolic-ref HEAD
   $(git -C "$REPO" symbolic-ref HEAD) is at $tip, not one commit atop the start, so cs left it
   HEAD is $(git -C "$REPO" symbolic-ref HEAD) at $tip
   the index is as git left it
-  the commit cs made is $(git -C "$REPO" rev-parse HEAD^)" \
+  the commit cs made is $(git -C "$REPO" rev-parse HEAD^)
+HEAD is not where the work started, so cs cannot say whether a hook changed files that were not named" \
         "$ERR" "the helper says what it left" || return 1
     assert_eq "extra" "$(git -C "$REPO" log -1 --format=%s)" "the hook's commit stays" || return 1
 }
@@ -813,8 +816,9 @@ exit 0'
     assert_eq "cs could not put back where the work started, $branch at $start; left:
   $branch is at $(git -C "$REPO" rev-parse HEAD); cs could not move it back
   HEAD is $branch at $(git -C "$REPO" rev-parse HEAD)
-  the index is as git left it" \
-        "$(printf '%s\n' "$ERR" | tail -n 4)" "the helper names where HEAD is" || return 1
+  the index is as git left it
+HEAD is not where the work started, so cs cannot say whether a hook changed files that were not named" \
+        "$(printf '%s\n' "$ERR" | tail -n 5)" "the helper names where HEAD is" || return 1
     assert_eq "sneaky" "$(git -C "$REPO" log -1 --format=%s)" "the hook's commit stands" || return 1
 }
 
@@ -1211,7 +1215,8 @@ cs could not put back where the work started, $branch at $start; left:
   $branch is gone; it was at $start
   HEAD is $head
   the index is as git left it
-  the commit cs made is $own" "$ERR" "the helper names its commit and the missing branch ($hook)" || return 1
+  the commit cs made is $own
+HEAD is not where the work started, so cs cannot say whether a hook changed files that were not named" "$ERR" "the helper names its commit and the missing branch ($hook)" || return 1
     done
 }
 
@@ -1347,6 +1352,38 @@ cs could not put back where the work started, $branch at $start; left:
   the commit cs made is $own" "$ERR" "the helper names the branch it left" || return 1
 }
 
+# A post-commit hook edits a peer's file, forces a branch from before the
+# call onto the start and detaches HEAD. The undo ends in exit 5, and it
+# names the peer's file the hook changed, which stays as the hook left it.
+test_an_undo_that_ends_in_exit_5_names_the_files_a_hook_changed() {
+    _mk_repo
+    local start branch ahead own
+    start=$(git -C "$REPO" rev-parse HEAD)
+    branch=$(git -C "$REPO" symbolic-ref HEAD)
+    ahead=$(git -C "$REPO" commit-tree -p HEAD -m ahead "HEAD^{tree}")
+    git -C "$REPO" update-ref refs/heads/ahead "$ahead"
+    _hook post-commit 'git rev-parse HEAD > .git/made
+echo hooked >> code/c.txt
+git branch -q -f ahead HEAD^
+git checkout -q --detach'
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    _commit_paths -m one --since "$start" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    own=$(cat "$REPO/.git/made")
+    assert_eq "5" "$RC" "the undo ends in exit 5: $ERR" || return 1
+    assert_eq "git committed $own, but a hook moved HEAD or a branch during the call:
+  moved $branch back from $own to $start
+  pointed HEAD at $branch again
+cs could not put back where the work started, $branch at $start; left:
+  refs/heads/ahead is at $start; it was at $ahead, not at the start, so cs left it
+  the commit cs made is $own
+a hook also changed these files that were not named; they stay as it left them:
+  code/c.txt" "$ERR" "the helper names the file the hook changed" || return 1
+    assert_eq "c
+hooked" "$(cat "$REPO/code/c.txt")" "the file stays as the hook left it" || return 1
+}
+
 run_test test_commits_the_named_paths_and_nothing_else
 run_test test_runs_from_a_folder_below_the_toplevel
 run_test test_refuses_a_path_outside_the_write_set
@@ -1420,4 +1457,5 @@ run_test test_a_branch_that_was_there_before_an_undone_call_stays
 run_test test_a_branch_a_hook_checks_out_in_a_new_worktree_stays
 run_test test_an_undone_call_names_the_named_files_a_hook_reset
 run_test test_a_branch_a_hook_forces_onto_the_start_is_named
+run_test test_an_undo_that_ends_in_exit_5_names_the_files_a_hook_changed
 report_results

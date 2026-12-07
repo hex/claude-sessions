@@ -16096,6 +16096,7 @@ _commit_paths_undo() {  # tmp folder, prev, sha, index file, copy
     if ! git update-ref -m "cs -commit-paths: undo $sha" HEAD "$prev" "$sha" >&2; then
         printf '%s\n' "the commit $sha stands and holds paths that were not named, and cs could not undo it:" >&2
         _commit_paths_print "$tmp/extra"
+        _commit_paths_print_others "$tmp"
         _commit_paths_print_named_lost "$tmp"
         exit 5
     fi
@@ -16215,6 +16216,13 @@ _commit_paths_rewind() {  # tmp folder, prev, start's branch or "", index file, 
     fi
     if [ -n "$own" ]; then
         printf '  %s\n' "the commit cs made is $own" >&2
+    fi
+    # git status reads against HEAD: with HEAD elsewhere every file it lists
+    # would read as a hook's change.
+    if [ -n "$head_ok" ]; then
+        _commit_paths_print_others "$tmp"
+    else
+        printf '%s\n' "HEAD is not where the work started, so cs cannot say whether a hook changed files that were not named" >&2
     fi
     _commit_paths_print_named_lost "$tmp"
     exit 5
