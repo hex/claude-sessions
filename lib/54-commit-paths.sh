@@ -10,7 +10,8 @@
 # codes are architecture 4.5's:
 #   0  committed, the three proofs hold. stdout: the sha, one line.
 #   1  nothing committed; HEAD, its branch and the index read as before, and
-#      a file that was not named and that a hook changed is named on stderr.
+#      stderr names a file that was not named and that a hook changed, and a
+#      named file whose content on disk a hook changed.
 #   2  nothing committed, and the index could not be restored; stderr names
 #      the copy of the index, which is kept.
 #   3  committed, then undone: a hook put unnamed paths in it, or a hook
@@ -476,9 +477,10 @@ _commit_paths_checked_out_elsewhere() {  # worktrees file, ref, top
     return 1
 }
 
-# After an undo: the named paths whose file on disk no longer holds what git
-# staged from it into the scratch index at the call (<tmp>/expected), as a
-# hook's git reset --hard leaves them, on stderr.
+# After an undo or a failed git step: the named paths whose file on disk no
+# longer holds what git staged from it into the scratch index at the call
+# (<tmp>/expected), as a hook's edit or git reset --hard leaves them, on
+# stderr.
 _commit_paths_print_named_lost() {  # tmp folder
     local tmp="$1"
     if cp -- "$tmp/expected.index" "$tmp/now.index" \
@@ -607,6 +609,7 @@ _commit_paths_fail() {  # tmp folder, index file, copy, what failed
     _commit_paths_restore_index "$2" "$3" \
         || _commit_paths_index_lost "$4, and the index could not be restored: $2.lock is held" "$3"
     _commit_paths_print_others "$1" "a hook changed these files that were not named; they stay as it left them:"
+    _commit_paths_print_named_lost "$1"
     error "$4; the index is as it was; nothing committed"
 }
 

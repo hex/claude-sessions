@@ -1444,6 +1444,24 @@ HEAD is not where the work started, so cs cannot say whether a hook changed file
     done
 }
 
+# A pre-commit hook appends to the named file and fails. Nothing is
+# committed: the helper exits 1 and names the named file, whose content on
+# disk is no longer what the call was asked to commit.
+test_a_failed_commit_names_the_named_files_a_hook_edited() {
+    _mk_repo
+    _hook pre-commit 'echo hook >> art/a.txt; exit 1'
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    _before
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    assert_eq "1" "$RC" "nothing is committed: $ERR" || return 1
+    assert_eq "these named files no longer hold on disk what they held at the call:
+  art/a.txt
+Error: git commit failed; the index is as it was; nothing committed" "$ERR" "the helper names the named file the hook edited" || return 1
+    cmp -s "$TEST_TMPDIR/index.before" "$REPO/.git/index" || { echo "  FAIL: the index file changed"; return 1; }
+}
+
 run_test test_commits_the_named_paths_and_nothing_else
 run_test test_runs_from_a_folder_below_the_toplevel
 run_test test_refuses_a_path_outside_the_write_set
@@ -1519,4 +1537,5 @@ run_test test_a_hook_that_resets_the_commit_away_names_the_named_files_it_reset
 run_test test_a_branch_a_hook_forces_onto_the_start_is_named
 run_test test_an_undo_that_ends_in_exit_5_names_the_files_a_hook_changed
 run_test test_an_undo_that_cannot_read_the_branches_moves_nothing
+run_test test_a_failed_commit_names_the_named_files_a_hook_edited
 report_results

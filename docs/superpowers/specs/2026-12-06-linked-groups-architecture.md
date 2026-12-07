@@ -256,7 +256,8 @@ exit 0  committed, the three proofs hold. stdout: the sha, one line.
 exit 1  nothing committed; HEAD, its branch and the index read as before (a
         refusal, or a failed git step after which HEAD and its branch read as
         at the start and the index was restored). A file that was not named
-        and that a hook changed is named on stderr and stays as it left it.
+        and that a hook changed, and a named file whose content on disk a hook
+        changed, are named on stderr and stay as it left them.
 exit 2  nothing committed, and the index could NOT be restored (index.lock held
         at the restore); stderr names the copy of the index, which is kept.
 exit 3  committed, then undone: a hook put unnamed paths in it, or a hook moved
