@@ -227,8 +227,10 @@ test_job_new_writes_the_record_and_jobs_lists_it() {
 }
 
 # job-new refuses, by name and writing no job: a member not on the roster,
-# a write set that leaves the checkout or names .cs in any case, a read job
-# given a write set, and a write job for a member that is no repository.
+# a write set that leaves the checkout, holds a . or an empty component (git
+# lists no path so spelled, so the helper could match nothing), or names
+# .cs in any case at any depth, a read job given a write set, and a write
+# job for a member that is no repository.
 test_job_new_refuses_a_job_it_cannot_record() {
     local out rc args expected member mode write
     _studio_with_game || return 1
@@ -238,12 +240,15 @@ test_job_new_refuses_a_job_it_cannot_record() {
     _in_group studio add notes --consent no > /dev/null || return 1
     create_test_session other > /dev/null
     printf 'brief\n' > "$TEST_TMPDIR/brief.md"
-    for args in "other|write|art/" "game|write|../x" "game|write|/abs" "game|write|.CS/x" "game|read|art/" "notes|write|"; do
+    for args in "other|write|art/" "game|write|../x" "game|write|/abs" "game|write|.CS/x" "game|write|./art/" "game|write|./" "game|write|art/./x" "game|write|art//x" "game|write|art/.cs/x" "game|read|art/" "notes|write|"; do
         case "$args" in
             other*) expected="Error: cs -group job-new: other is not a member of studio" ;;
             *'|../x') expected="Error: cs -group job-new: ../x leaves the member's checkout; a write-set path is relative, with no .. component" ;;
             *'|/abs') expected="Error: cs -group job-new: /abs leaves the member's checkout; a write-set path is relative, with no .. component" ;;
             *'|.CS/x') expected="Error: cs -group job-new: .CS/x lies under .cs, the session's own records, which a job never commits" ;;
+            *'|./art/' | *'|./' | *'|art/./x' | *'|art//x')
+                expected="Error: cs -group job-new: ${args##*|} has a . or an empty component; write a write-set path from the checkout's top without one (the whole checkout is .)" ;;
+            *'|art/.cs/x') expected="Error: cs -group job-new: art/.cs/x lies under .cs, the session's own records, which a job never commits" ;;
             *'|read|'*) expected="Error: cs -group job-new: a read job has no write set; drop --write" ;;
             notes*) expected="Error: cs -group job-new: notes is not in a git checkout; a write job needs one" ;;
         esac

@@ -17554,15 +17554,20 @@ _job_record() {  # group dir, id
 }
 
 # Why <path> cannot be a write-set path, on stdout; nothing, rc 0, when it
-# can: relative, no .. component, no line break, and its first component is
-# not .cs in any letter case. "." is the whole checkout.
+# can: relative, no line break, no . or .. or empty component (one trailing
+# slash marks a folder), so it is spelled as git lists paths and
+# _commit_paths_in_set can match it, and no component that is .cs in any
+# letter case. "." alone is the whole checkout.
 _job_write_path_why() {  # path
     case "$1" in
         .) return 0 ;;
         '') printf 'an empty path is no write-set path\n'; return 1 ;;
         *$'\n'*) printf 'a write-set path holds no line break\n'; return 1 ;;
         /* | .. | ../* | */.. | */../*) printf '%s leaves the member'"'"'s checkout; a write-set path is relative, with no .. component\n' "$1"; return 1 ;;
-        .[cC][sS] | .[cC][sS]/*) printf '%s lies under .cs, the session'"'"'s own records, which a job never commits\n' "$1"; return 1 ;;
+    esac
+    case "/${1%/}/" in
+        */./* | *//*) printf '%s has a . or an empty component; write a write-set path from the checkout'"'"'s top without one (the whole checkout is .)\n' "$1"; return 1 ;;
+        */.[cC][sS]/*) printf '%s lies under .cs, the session'"'"'s own records, which a job never commits\n' "$1"; return 1 ;;
     esac
 }
 
