@@ -250,6 +250,12 @@ launch_claude_code() {
     local _spawn_token="${CS_SPAWN_TOKEN:-}"
     unset CS_SPAWN_TOKEN
 
+    # claude remote-control builds no claude command line, so a group's
+    # members (_group_attach_args) would not be attached.
+    if [ -n "$remote_mode" ] && _group_members "$session_dir" > /dev/null; then
+        error "$session_name is a group: claude remote-control attaches none of its members' folders, so cs does not serve it with --remote. Open it with: cs $session_name"
+    fi
+
     # Acquire session lock before anything else
     acquire_session_lock "$session_dir/.cs" "$force" "$session_name" "${remote_mode:+remote}" "$resume_flag"
     # A force chosen at the collision menu is equivalent to --force for the

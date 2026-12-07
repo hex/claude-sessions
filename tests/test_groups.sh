@@ -172,7 +172,24 @@ test_group_add_and_rm_write_the_roster_and_the_consent() {
     assert_eq "Error: cs -group add: game is already a member of studio; to change its consent, remove it with /group remove game and add it again" "$out" "and says how to change the consent" || return 1
 }
 
+# claude remote-control builds no claude command line, so a group served
+# with --remote would start with no member attached: cs refuses it before
+# the open takes the session's lock (architecture 9.4).
+test_a_group_is_not_served_with_remote() {
+    local out rc=0
+    create_test_session studio > /dev/null
+    create_test_session game > /dev/null
+    _in_group studio add game --consent no > /dev/null || return 1
+    out=$("$CS_BIN" studio --remote < /dev/null 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the remote open exits 1: $out" || return 1
+    assert_eq "Error: studio is a group: claude remote-control attaches none of its members' folders, so cs does not serve it with --remote. Open it with: cs studio" \
+        "$(printf '%s\n' "$out" | grep -F 'Error:')" "the refusal names the group and the open to use" || return 1
+    assert_not_exists "$TEST_TMPDIR/argv" "claude never started" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/studio/.cs/session.lock" "the lock was never taken" || return 1
+}
+
 run_test test_opening_a_group_attaches_each_member_as_its_own_token
+run_test test_a_group_is_not_served_with_remote
 run_test test_group_add_refuses_what_cannot_be_a_member
 run_test test_group_add_and_rm_write_the_roster_and_the_consent
 run_test test_a_member_left_out_is_named_once_when_the_resume_fails
