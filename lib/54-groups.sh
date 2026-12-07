@@ -217,8 +217,20 @@ _group_add() {  # member --consent yes|no
     info "$_GROUP_NAME: added $m (consent to be spawned with a job: $consent). It is attached at $_GROUP_NAME's next start."
 }
 
+# The id of a job of the current group for <member> with no outcome, the
+# first in name order; rc 1 when there is none.
+_group_open_job_for() {  # member
+    local d
+    for d in "$_GROUP_DIR/.cs/local/jobs"/*; do
+        [ -d "$d" ] && [ ! -e "$d/outcome" ] || continue
+        _job_record "$_GROUP_DIR" "${d##*/}" || continue
+        [ "$_JOB_MEMBER" != "$1" ] || { printf '%s\n' "${d##*/}"; return 0; }
+    done
+    return 1
+}
+
 _group_rm() {  # member
-    local m="${1:-}" roster consent_file lock
+    local m="${1:-}" roster consent_file lock open
     [ $# -eq 1 ] && [ -n "$m" ] || error "Usage: cs -group rm <member>"
     roster="$_GROUP_DIR/.cs/local/group/members"
     consent_file="$SESSIONS_ROOT/.groups/consent/$_GROUP_NAME"
@@ -228,6 +240,10 @@ _group_rm() {  # member
     if ! _group_has_member "$m"; then
         _cs_unlock "$lock"
         error "cs -group rm: $m is not a member of $_GROUP_NAME"
+    fi
+    if open=$(_group_open_job_for "$m"); then
+        _cs_unlock "$lock"
+        error "cs -group rm: job $_GROUP_NAME/$open for $m is open; close it with /job close $open first"
     fi
     _group_rewrite rm "$roster" "$m" || { _cs_unlock "$lock"; error "cs -group rm: cannot write $roster"; }
     _group_rewrite rm "$consent_file" "$m" || { _cs_unlock "$lock"; error "cs -group rm: cannot write $consent_file"; }

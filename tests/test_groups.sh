@@ -468,6 +468,22 @@ test_job_close_writes_the_outcome_before_it_releases_the_claim() {
     assert_eq "outcome: abandoned" "$(cat "$jobdir/outcome")" "the outcome stays as written" || return 1
 }
 
+# /group remove refuses a member while the group has a job for it with no
+# outcome, naming the job; once the job is closed the member goes.
+test_group_rm_refuses_a_member_with_an_open_job() {
+    local id out rc=0
+    _studio_with_game || return 1
+    printf 'brief\n' > "$TEST_TMPDIR/brief.md"
+    id=$(_in_group studio job-new --member game --mode read --brief "$TEST_TMPDIR/brief.md") || return 1
+    out=$(_in_group studio rm game 2>&1) || rc=$?
+    assert_eq "1" "$rc" "rm exits 1" || return 1
+    assert_eq "Error: cs -group rm: job studio/$id for game is open; close it with /job close $id first" "$out" "the refusal names the job" || return 1
+    assert_eq "game" "$(cat "$CS_SESSIONS_ROOT/studio/.cs/local/group/members")" "game stays on the roster" || return 1
+    _in_group studio job-close "$id" --as abandoned > /dev/null || return 1
+    _in_group studio rm game > /dev/null || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/studio/.cs/local/group/members" "game is off the roster" || return 1
+}
+
 run_test test_opening_a_group_attaches_each_member_as_its_own_token
 run_test test_a_group_is_not_served_with_remote
 run_test test_group_add_refuses_what_cannot_be_a_member
@@ -482,5 +498,6 @@ run_test test_job_close_gives_done_and_releases_the_claim
 run_test test_job_close_refuses_done_over_an_unnamed_dirty_path
 run_test test_job_close_gives_done_unverified_when_a_hook_left_a_path_differing
 run_test test_job_close_writes_the_outcome_before_it_releases_the_claim
+run_test test_group_rm_refuses_a_member_with_an_open_job
 
 report_results
