@@ -1241,6 +1241,26 @@ test_a_job_commit_moves_head_and_a_refused_accept_head_records_nothing() {
     assert_eq "Error: HEAD is $moved2, not $sha2, where the work started; nothing committed" "$out" "the plain call starts from head" || return 1
 }
 
+# The taker is checked by name: a CLAUDE_SESSION_NAME that is no session
+# name (a path that leads to the taker's folder included) is refused before
+# it is resolved, and nothing is committed.
+test_commit_paths_with_a_job_refuses_a_taker_that_is_no_session_name() {
+    local game id name out rc
+    _studio_with_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    id=$(_self_job_on_game) || return 1
+    mkdir -p "$game/art"
+    printf 'sky\n' > "$game/art/a.txt"
+    for name in studio/ ./studio studio/. game/../studio; do
+        rc=0
+        out=$(_commit_for_job "$name" "studio/$id" "Paint the sky" art/a.txt 2>&1) || rc=$?
+        assert_eq "1" "$rc" "the taker $name exits 1" || return 1
+        assert_eq "Error: cs -commit-paths: CLAUDE_SESSION_NAME is not a session name: $name; nothing committed" \
+            "$out" "the refusal names $name" || return 1
+    done
+    assert_not_exists "$(_claim_dir "$game")/commits" "nothing committed" || return 1
+}
+
 # The append to commits and the move of head are one step (design section
 # 6, rule 12): when the append fails, the commit stands and the call exits
 # 0, but head stays where it was and the warning says so, so the next plain
@@ -1617,6 +1637,7 @@ run_test test_a_claim_cs_cannot_read_makes_the_job_state_unknown
 run_test test_job_close_releases_every_claim_that_names_the_job
 run_test test_accept_head_re_records_head_and_branch_and_keeps_the_commits
 run_test test_a_job_commit_moves_head_and_a_refused_accept_head_records_nothing
+run_test test_commit_paths_with_a_job_refuses_a_taker_that_is_no_session_name
 run_test test_a_commit_the_claim_cannot_record_leaves_head_where_it_was
 run_test test_a_group_opened_through_a_link_records_its_folders_name
 run_test test_a_group_whose_folder_only_links_reach_is_refused

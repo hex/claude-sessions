@@ -6,8 +6,8 @@
 # A leave file holds NUL-ended paths the caller changed and leaves
 # uncommitted (build output, say).
 # With --job, the claim on the checkout it runs in must name that job, hold
-# its take and its snapshot, and, when CLAUDE_SESSION_NAME is set, have been
-# taken by that session. The start is the claim's head; HEAD must name the
+# its take and its snapshot, and, when CLAUDE_SESSION_NAME is set (a session
+# name, refused when it is none), have been taken by that session. The start is the claim's head; HEAD must name the
 # branch the claim recorded; the snapshot is the claim's; the write set is the job's (a read job commits nothing); the
 # paths the claim's left file holds count as left. A claim holding shared (a
 # second session was let into the checkout) refuses unless --accept-shared.
@@ -966,6 +966,11 @@ _commit_paths_from_job() {  # group/id, accept shared ("" or 1)
     esac
     { ( validate_session_name "$group" ) > /dev/null 2>&1 && _job_id_ok "$id"; } \
         || error "cs -commit-paths: --job takes <group>/<id>, not $1"
+    # The taker is a session name, as the group is, before either is
+    # resolved: a path that leads to the taker's folder is no taker.
+    if [ -n "${CLAUDE_SESSION_NAME:-}" ] && ! ( validate_session_name "$CLAUDE_SESSION_NAME" ) > /dev/null 2>&1; then
+        error "cs -commit-paths: CLAUDE_SESSION_NAME is not a session name: $CLAUDE_SESSION_NAME; nothing committed"
+    fi
     # The group and the taker are compared by their folder's one name, as
     # the claim records them, whatever spelling or link names them here. A
     # group whose folder only links reach has no one name, and is refused.
