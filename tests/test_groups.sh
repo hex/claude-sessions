@@ -1439,6 +1439,32 @@ test_job_close_refuses_a_link_where_the_helpers_lock_goes() {
     done
 }
 
+# A claim on the member's own checkout that cs cannot read leaves job-new
+# unable to tell who writes there: it refuses in words, naming the claim
+# folder, and makes no job.
+test_job_new_names_a_claim_on_the_checkout_it_cannot_read() {
+    local game id claim out rc=0
+    _studio_with_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    create_test_session band > /dev/null
+    _in_group band add game --consent no > /dev/null || return 1
+    id=$(_self_job_on_game) || return 1
+    claim=$(_claim_dir "$game")
+    chmod 000 "$claim/claim"
+    if [ -r "$claim/claim" ]; then
+        chmod 644 "$claim/claim"
+        SKIP_REASON="this user reads a file with no read permission"
+        echo "  SKIP: $SKIP_REASON"
+        return 77
+    fi
+    out=$(_in_group band job-new --member game --mode write --write art/ --self --brief "$TEST_TMPDIR/brief.md" 2>&1) || rc=$?
+    chmod 644 "$claim/claim"
+    assert_eq "1" "$rc" "job-new exits 1" || return 1
+    assert_eq "Error: cs -group job-new: cs could not tell who writes in $game: the claim in $claim is unreadable or lacks a line" \
+        "$out" "job-new names the claim folder in words" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/band/.cs/local/jobs" "no job made" || return 1
+}
+
 run_test test_opening_a_group_attaches_each_member_as_its_own_token
 run_test test_a_group_is_not_served_with_remote
 run_test test_group_add_refuses_what_cannot_be_a_member
@@ -1484,5 +1510,6 @@ run_test test_a_claim_folder_under_a_name_that_is_no_key_holds_nothing
 run_test test_job_new_refuses_beside_a_claim_under_another_key_it_cannot_read
 run_test test_job_close_refuses_over_a_helpers_lock_it_cannot_open
 run_test test_job_close_refuses_a_link_where_the_helpers_lock_goes
+run_test test_job_new_names_a_claim_on_the_checkout_it_cannot_read
 
 report_results

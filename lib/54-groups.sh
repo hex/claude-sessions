@@ -586,7 +586,13 @@ _job_refuse_writer() {  # member, folder
             esac
             ;;
         3) ;;
-        *) error "cs -group job-new: cs could not tell who writes in $2${rec:+ ($rec)}" ;;
+        *)
+            case "$rec" in
+                broken$'\037'*) error "cs -group job-new: cs could not tell who writes in $2: the claim in ${rec#broken$'\037'} is unreadable or lacks a line" ;;
+                ps$'\037'*) error "cs -group job-new: cs could not list processes with ps, so it cannot tell who writes in $2" ;;
+            esac
+            error "cs -group job-new: cs could not tell who writes in $2"
+            ;;
     esac
 }
 

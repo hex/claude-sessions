@@ -528,7 +528,12 @@ _claim_publish() {  # key, toplevel, group, job, member
             ;;
         1) ;;
         3) _claim_refuse_stale "$top" "$rec" ;;
-        *) error "cs cannot read the claim on $top${rec:+ ($rec)}" ;;
+        *)
+            case "$rec" in
+                broken$'\037'*) error "cs cannot read the claim on $top: the claim in ${rec#broken$'\037'} is unreadable or lacks a line" ;;
+            esac
+            error "cs cannot read the claim on $top"
+            ;;
     esac
     folders=$(_claim_folders) \
         || error "cs cannot read the claims, as $folders cannot be read, so it cannot tell whether one holds $top; it publishes no claim"
