@@ -981,6 +981,42 @@ test_job_close_goes_ahead_when_it_cannot_make_the_helpers_lock() {
     _in_group studio rm game > /dev/null || return 1
 }
 
+# With the sessions root inside a repository (ruling D), every record cs
+# keeps under the root, in an entry whose name starts with a dot (no
+# session's can), is never a changed path: the consent file an add writes
+# after a read job started, a run's file under .unattended, or a file
+# right under the root, lets it
+# close as done. Another session's files still block it, a dot folder
+# inside a session's folder included.
+test_a_read_job_closes_as_done_over_cs_records_under_a_sessions_root_in_a_repository() {
+    local host="$TEST_TMPDIR/host" id id2 out rc=0
+    _repo_with_a_commit "$host" || return 1
+    export CS_SESSIONS_ROOT="$host/sessions"
+    mkdir -p "$CS_SESSIONS_ROOT"
+    create_test_session studio > /dev/null
+    create_test_session game > /dev/null
+    create_test_session art > /dev/null
+    _in_group studio add game --consent no > /dev/null || return 1
+    printf 'brief\n' > "$TEST_TMPDIR/brief.md"
+    id=$(_in_group studio job-new --member game --mode read --self --brief "$TEST_TMPDIR/brief.md") || return 1
+    _in_group studio add art --consent yes > /dev/null || return 1
+    assert_file_exists "$CS_SESSIONS_ROOT/.groups/consent/studio" "the add wrote the consent file after the job started" || return 1
+    mkdir -p "$CS_SESSIONS_ROOT/.unattended"
+    printf 'run\n' > "$CS_SESSIONS_ROOT/.unattended/run.log"
+    printf 'aside\n' > "$CS_SESSIONS_ROOT/.landing-aside"
+    _in_group studio job-close "$id" --as "done" > /dev/null || return 1
+    assert_eq "outcome: done" "$(cat "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/outcome")" "the read job closes as done" || return 1
+
+    id2=$(_in_group studio job-new --member game --mode read --self --brief "$TEST_TMPDIR/brief.md") || return 1
+    mkdir -p "$CS_SESSIONS_ROOT/art/.notes"
+    printf 'note\n' > "$CS_SESSIONS_ROOT/art/.notes/x"
+    printf 'note\n' > "$CS_SESSIONS_ROOT/studio/notes.md"
+    out=$(_in_group studio job-close "$id2" --as "done" 2>&1) || rc=$?
+    assert_eq "1" "$rc" "another session's files refuse done" || return 1
+    assert_eq "$(printf 'cs -group job-close: these paths changed after read job studio/%s started:\n  sessions/art/.notes/x\n  sessions/studio/notes.md\nError: job studio/%s cannot close as done, as a read job changes nothing; undo those changes, or close it as failed or abandoned' "$id2" "$id2")" \
+        "$out" "the refusal lists both" || return 1
+}
+
 run_test test_opening_a_group_attaches_each_member_as_its_own_token
 run_test test_a_group_is_not_served_with_remote
 run_test test_group_add_refuses_what_cannot_be_a_member
@@ -1014,5 +1050,6 @@ run_test test_a_stale_looking_claim_keeps_its_commits_through_another_groups_job
 run_test test_job_new_self_names_a_stale_claim_under_another_key
 run_test test_a_refused_close_leaves_no_child_holding_the_helpers_lock
 run_test test_job_close_goes_ahead_when_it_cannot_make_the_helpers_lock
+run_test test_a_read_job_closes_as_done_over_cs_records_under_a_sessions_root_in_a_repository
 
 report_results
