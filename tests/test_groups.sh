@@ -1044,12 +1044,15 @@ test_a_group_named_in_another_letter_case_records_its_on_disk_name() {
 }
 
 # A claim folder or a claim cs cannot read makes the job's state unknown,
-# wherever it sorts among the claims: jobs and job-close both refuse,
-# naming the path cs cannot read, and the job stays open.
+# wherever it sorts among the claims: jobs (printing no row, not even a
+# closed job's) and job-close both refuse, naming the path cs cannot read,
+# and the job stays open.
 test_a_claim_cs_cannot_read_makes_the_job_state_unknown() {
-    local game id claim bad out rc
+    local game id0 id claim bad out rc
     _studio_with_game || return 1
     game="$CS_SESSIONS_ROOT/game"
+    id0=$(_self_job_on_game) || return 1
+    _in_group studio job-close "$id0" --as abandoned > /dev/null || return 1
     id=$(_self_job_on_game) || return 1
     claim=$(_claim_dir "$game")
     for bad in "$CS_SESSIONS_ROOT/.checkouts/1-1/claim" "$CS_SESSIONS_ROOT/.checkouts/9999999999-9/claim"; do
@@ -1075,13 +1078,18 @@ test_a_claim_cs_cannot_read_makes_the_job_state_unknown() {
         return 77
     fi
     rc=0
+    out=$(_in_group studio jobs --porcelain 2>&1) || rc=$?
+    assert_eq "1:Error: cs -group jobs: cs cannot read the claims, as $claim cannot be read, so the state of job $id is unknown" \
+        "$rc:$out" "jobs names the claim folder it cannot enter" || { chmod 755 "$claim"; return 1; }
+    rc=0
     out=$(_in_group studio job-close "$id" --as abandoned 2>&1) || rc=$?
     chmod 755 "$claim"
     assert_eq "1" "$rc" "the close exits 1 over a claim folder it cannot enter" || return 1
     assert_eq "Error: cs -group job-close: cs cannot read the claims, as $claim cannot be read; job studio/$id stays open" \
         "$out" "the close names the folder" || return 1
     assert_file_exists "$claim/claim" "the claim stays" || return 1
-    assert_eq "$(printf '%s\037game\037taken\037self\037-' "$id")" "$(_in_group studio jobs --porcelain)" "the job is still taken" || return 1
+    assert_eq "$(printf '%s\037game\037closed\037self\037abandoned\n%s\037game\037taken\037self\037-' "$id0" "$id" | env LC_ALL=C sort)" \
+        "$(_in_group studio jobs --porcelain | env LC_ALL=C sort)" "the job is still taken" || return 1
 }
 
 # Two claims naming one job (a claim folder copied by hand): the close

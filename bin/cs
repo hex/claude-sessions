@@ -17805,14 +17805,16 @@ _job_last_route() {  # group dir, id
     printf '%s\n' "${last:--}"
 }
 
+# The rows are printed once every job's state is known, so a refusal
+# prints none.
 _job_list() {  # --porcelain
-    local d id state route outcome rc
+    local d id state route outcome rc rows=""
     [ $# -eq 1 ] && [ "$1" = --porcelain ] || error "Usage: cs -group jobs --porcelain"
     for d in "$_GROUP_DIR/.cs/local/jobs"/*; do
         [ -d "$d" ] || continue
         id="${d##*/}"
         if ! _job_record "$_GROUP_DIR" "$id"; then
-            printf '%s\037-\037broken\037-\037-\n' "$id"
+            rows="$rows$(printf '%s\037-\037broken\037-\037-' "$id")"$'\n'
             continue
         fi
         rc=0
@@ -17825,8 +17827,9 @@ _job_list() {  # --porcelain
         route=$(_job_last_route "$_GROUP_DIR" "$id")
         outcome=-
         [ ! -f "$d/outcome" ] || outcome=$(_job_outcome_of "$d")
-        printf '%s\037%s\037%s\037%s\037%s\n' "$id" "$_JOB_MEMBER" "$state" "$route" "$outcome"
+        rows="$rows$(printf '%s\037%s\037%s\037%s\037%s' "$id" "$_JOB_MEMBER" "$state" "$route" "$outcome")"$'\n'
     done
+    printf '%s' "$rows"
 }
 
 # The job file's text for a new job.
