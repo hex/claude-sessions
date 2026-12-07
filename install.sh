@@ -1733,12 +1733,12 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "3da8ae0dc35730e7ecc96cb8afaf85fe5fde9b511c388fb152254d754f50aab2  bin/cs"
+    "8592ce5f30cddd9447cf34e8dfe0ef5814c40b001fac257a5bbf36f39351c196  bin/cs"
     "01c7c1006d44995d7fa8699ba2606c711909bc57a583cf0fa21cbcbf38ec5784  bin/cs-secrets"
     "1dbc7234a13a2806b2a627c1725083046beaebba5b56226a675651a20bb079d1  bin/cs-statusline"
     "324691a50519294a125520ee96e279bb02a08b1a4c2e4804cf9347c617521044  bin/cs-subagent-statusline"
     "12d9604997a1b72088df338d259fbb475c13c3bedb0b611d91d50ebbab2914c5  hooks/cs-resolve.sh"
-    "9cfec6e65f6122fd1581ce431755aa0d666814c2442a33b9147f2033abccd881  hooks/cs-shared.sh"
+    "24d11fcb4cb6afe02cb430be82f506feb817d8a54f983b02bb7caa7997f3a881  hooks/cs-shared.sh"
     "697b03b24fb70cc331e367a27bffe20a35caa4d0e5263f1eb11bdc18d5519334  hooks/cs-config.sh"
     "50d63ce0995e68fddd8503700c15f9585d11938c9cd3872a883146de7707c765  hooks/cs-iterm-tab.py"
     "21988bf58bb6fea15c6435445f4abc3a38f4c4a9a7db78c4ff4797650709ba3f  hooks/memory-index-guard.sh"
@@ -1749,10 +1749,10 @@ CS_PAYLOAD_SHA256=(
     "0d304935cf53b79ffa4fe35b1dc2eb7d64952f40f4bb632f642c494760e7ab9c  hooks/wrap-summary.md"
     "70cdf69758d383a1a49a9dabb44ba4e43fd15ad4d64eb70d1f77f6b5deca7d32  hooks/unattended-guard.sh"
     "58faf1a35e7b951b7706b273461cadf48ab5d4c3ca844223ed034f3f73c7518e  hooks/unattended-policy.md"
-    "ac701e54fc516ff1ff45d7c429ac8567f48ad344050bfe614385c989252e2daa  hooks/unattended-check.sh"
+    "96456fdef85868b4473ffd483a6ee97a4cede8bdda026d3f67ed431cdab635a3  hooks/unattended-check.sh"
     "d999c1574fc5f375d471e528fdd847f7c58423c71eaece11cb7046160b2e0d0b  hooks/session-start.sh"
     "d3eea4b7b5931b2a37c77b55fb5a81e3f2a48bd2b09ad26d13393683b7f66a79  hooks/autosave-commits.sh"
-    "b41752ee6721d99d4af89f362c01ddf2a4a685997c241e7cf850ca9e67ffc740  hooks/stop-blocks.sh"
+    "4e93babba52abadba4f1c10dcc9c4eb6240d16977316355237b2d4ac40b0b1fd  hooks/stop-blocks.sh"
     "db27ce31104a6ed6d083ce1c09d8ec9daa67782b795c23c18e552c65e4da2c39  hooks/stop-notices.sh"
     "2f256672f347530bc6824c8bc2e6a9f0272dd08b1839e198eff0e1b3d5a787ae  hooks/session-end.sh"
     "bf1cdbf270093f926a8cae23742f24d5b02b44322529cc33f22c7e99a0103bbd  hooks/subagent-context.sh"
@@ -1772,9 +1772,9 @@ CS_PAYLOAD_SHA256=(
     "4f6dbff9af43bca68a8ef3db83051f2e08947b76002bd8000cbb7ab59ef1e986  skills/session-history/SKILL.md"
     "a8abe8e196ab085c28a30db08b3a52781d14c14ed1134cea5464a75ef03486b6  skills/write-as-me/scripts/build-corpus.sh"
     "a8a14c22510b49f89557b401730875996064682af719a85322215b61d046b054  skills/write-as-me/scripts/corpus-check.sh"
-    "1eaad7ffaff943e06f5457c37298ad8ecf49ecde58a09ee39ad9793febd051cb  skills/finish/scripts/finish.sh"
-    "b74c1026702ae8a3c2d60c8b27f65506e4887169f55c59abb3d78d071e50b132  skills/session-history/scripts/search.sh"
-    "5f7cc14b354f631ae4799dd2da41a66df2896d7ee4a8fe8d067052646a6efc7d  skills/session-history/scripts/hook.sh"
+    "4dc82da7181c60dfe5358899b35cc70630091ce3f0e5777c026b8bae1cd95382  skills/finish/scripts/finish.sh"
+    "188c25267b77e990bf97b14aad8483d21549dbb551a1ce68079924bfca7163d4  skills/session-history/scripts/search.sh"
+    "4797ace7c7103454fad9841d79796432f85ba260d3285d762c188a95db2ab706  skills/session-history/scripts/hook.sh"
     "a999b85473187e2d79fa94f8e3f5532a4510939114032f692e2e9003a155f40b  mods/cs/.claude-plugin/plugin.json"
     "529fd7aa9b22d012870c0a106899b65f6a37eac022c7ffb77898042038e03167  mods/cs/hooks/hooks.json"
     "acf1bbb3334ce6b4fd9b6e4041608bf4d58110ed4df6e336e799a6a4c49f57a7  mods/cs/hooks/cs-config.ts"
@@ -2127,7 +2127,7 @@ if [ "$INSTALL_METHOD" = "web" ]; then
     _step "Downloading release"
     _dl_start=$SECONDS
     if _fetch_payload_archive; then
-        _dl_size=$(wc -c < "$STAGE_DIR/payload.tar.gz" | LC_ALL=C awk '{ printf "%.1f MB", $1 / 1048576 }')
+        _dl_size=$(wc -c < "$STAGE_DIR/payload.tar.gz" | env LC_ALL=C awk '{ printf "%.1f MB", $1 / 1048576 }')
         _done "Downloaded release" "$_dl_size · $((SECONDS - _dl_start)) s"
         _step "Verifying files"
         _verified=0

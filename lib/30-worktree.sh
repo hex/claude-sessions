@@ -3040,7 +3040,7 @@ _fuse_plan() {  # feature_meta base_meta out task
     # same on every filesystem (pipefail keeps a failed find failing).
     if ! (cd -- "$1" && find . -mindepth 1 \( -path ./local -prune \) \
             -o \( -type d -exec test -e '{}/.git' \; -prune -print0 \) \
-            -o \( ! -type d -print0 \) | LC_ALL=C sort -z) > "$list"; then
+            -o \( ! -type d -print0 \) | env LC_ALL=C sort -z) > "$list"; then
         rm -f "$list"
         return 1
     fi

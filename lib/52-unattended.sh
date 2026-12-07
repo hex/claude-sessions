@@ -823,7 +823,7 @@ _unattended_write_excluded() {  # name, state
 "
     done
     _unattended_deny_joined_hosts "$1" "$2" "$joined"
-    entries=$(printf '%s' "$entries" | awk 'NF && !seen[$1 " " $2]++' | LC_ALL=C sort)
+    entries=$(printf '%s' "$entries" | awk 'NF && !seen[$1 " " $2]++' | env LC_ALL=C sort)
     cs_write_atomic "$run/excluded" printf '%s' "${entries:+$entries
 }" \
         || error "$1: could not write $run/excluded, the commands the run's guard keeps in the sandbox, so its guard would deny every command. Fix it, then reopen."
@@ -1056,7 +1056,7 @@ $(_unattended_existing_but "$common" "" "${keep[@]}")
 $(_unattended_existing_but "$common" logs/ refs)
 $(_unattended_existing_but "$common" refs/ heads)
 $(_unattended_existing_but "$common" logs/refs/ heads)"
-    list=$(printf '%s\n' "$list" | LC_ALL=C sort -u) || return 5
+    list=$(printf '%s\n' "$list" | env LC_ALL=C sort -u) || return 5
     literal=$(while IFS= read -r path; do
         [ -n "$path" ] || continue
         [ -z "$everywhere" ] && [ ! -e "$common/$path" ] && [ ! -L "$common/$path" ] && continue
@@ -1081,7 +1081,7 @@ $(_unattended_all_but "" "${keep[@]}")
 $(_unattended_all_but logs/ refs)
 $(_unattended_all_but refs/ heads)
 $(_unattended_all_but logs/refs/ heads)"
-    list=$(printf '%s\n' "$literal" | LC_ALL=C sort -u) || return 5
+    list=$(printf '%s\n' "$literal" | env LC_ALL=C sort -u) || return 5
     while IFS= read -r path; do
         [ -z "$path" ] || printf '%s/%s\n' "$common" "$path"
     done <<EOF
@@ -1427,7 +1427,7 @@ EOF
 # goal's mode, as the run delivers it as the goal. A refusal that names a
 # task's id says how to rewrite its ## Tasks line.
 _unattended_delivery_refusal() {  # where, the goal's own task, ## Tasks items, ## Delivery items as written, the same through cs_delivery_trim
-    CS_WHERE="$1" CS_OWN="$2" CS_TASKS="$3" CS_WRITTEN="$4" CS_DELIVERY="$5" LC_ALL=C awk '
+    env LC_ALL=C CS_WHERE="$1" CS_OWN="$2" CS_TASKS="$3" CS_WRITTEN="$4" CS_DELIVERY="$5" awk '
         function trim(s) { gsub(/^[[:space:]]+|[[:space:]]+$/, "", s); return s }
         function refuse(why) { print why; refused = 1 }
         BEGIN {
@@ -1486,7 +1486,7 @@ _unattended_delivery_refusal() {  # where, the goal's own task, ## Tasks items, 
 # How the ## Delivery items on stdin, which _unattended_delivery_refusal
 # accepted, deliver the run: the goal's mode, then how many tasks take each.
 _unattended_delivery_counts() {
-    LC_ALL=C awk '
+    env LC_ALL=C awk '
         function trim(s) { gsub(/^[[:space:]]+|[[:space:]]+$/, "", s); return s }
         {
             c = index($0, ":")

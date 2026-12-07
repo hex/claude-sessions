@@ -213,7 +213,7 @@ Report back"
 # locale: under a UTF-8 locale awk reads the mark as characters and the
 # byte comparison below misses it.
 _brief_sections() {  # file
-    LC_ALL=C awk '
+    env LC_ALL=C awk '
         NR == 1 { sub(/^\xef\xbb\xbf/, "") }
         { sub(/\r$/, ""); sub(/[ \t]+$/, "") }
         /^(```|~~~)/ { fence = !fence; next }

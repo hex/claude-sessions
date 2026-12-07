@@ -512,7 +512,7 @@ search_regex() {  # regex
     [ -z "$budget" ] || args+=(--max-count "$max_hits")
     run_bounded "$work/hits" rg "${args[@]}" -e "$1" -- "$index" || status=$?
     rg_finished "$status" "$work/hits.err" "the pattern"
-    LC_ALL=C awk -v max="$max_hits" -v width="$width" "$WINDOW_AWK"'
+    env LC_ALL=C awk -v max="$max_hits" -v width="$width" "$WINDOW_AWK"'
         NR > max { more++; next }
         {
             p = index($0, ".txt:"); file = substr($0, 1, p + 3); text = substr($0, p + 5)
@@ -544,7 +544,7 @@ search_words() {  # word...
     [ "$status" -ne 124 ] || { echo "session-history: gave up after $budget ms" >&2; exit 0; }
     [ "$status" -eq 0 ] || die "awk failed counting the words (exit $status): $(head -c 600 "$work/held.err")"
     [ -s "$work/held" ] || return 0
-    LC_ALL=C sort -n -k1,1 "$work/held" > "$work/counts"
+    env LC_ALL=C sort -n -k1,1 "$work/held" > "$work/counts"
     local fetch=() total=0
     while read -r n w; do
         [ "${#fetch[@]}" -eq 0 ] || [ $((total + n)) -le 200 ] || break
@@ -554,7 +554,7 @@ search_words() {  # word...
     status=0
     run_bounded "$work/lines" rg "${base[@]}" --sortr path --line-number "${fetch[@]}" -- "$index" || status=$?
     rg_finished "$status" "$work/lines.err" "the words"
-    LC_ALL=C awk -v max="$max_hits" -v width="$width" -v counts="$work/counts" "$WINDOW_AWK"'
+    env LC_ALL=C awk -v max="$max_hits" -v width="$width" -v counts="$work/counts" "$WINDOW_AWK"'
         BEGIN { while ((getline row < counts) > 0) { p = index(row, " "); m++; word[m] = substr(row, p + 1); held[m] = substr(row, 1, p - 1) } }
         NR > 200 { exit }
         {
