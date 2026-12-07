@@ -535,6 +535,64 @@ test_a_shared_checkout_needs_accept_shared_and_closes_done_unverified() {
         "$(cat "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/outcome")" "the outcome names the session" || return 1
 }
 
+# A job's commit that HEAD no longer reaches (the branch was reset past it)
+# closes the job as done-unverified, naming the commit; so does a recorded
+# commit that changes a path outside the write set. The helper never records
+# such a commit (its first proof undoes one), so the test writes its sha into
+# the claim's commits as a commit made outside cs would stand there.
+test_job_close_gives_done_unverified_for_a_commit_off_head_or_outside_the_write_set() {
+    local game id sha sha2
+    _studio_with_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    printf 'brief\n' > "$TEST_TMPDIR/brief.md"
+    id=$(_in_group studio job-new --member game --mode write --write art/ --self --brief "$TEST_TMPDIR/brief.md") || return 1
+    mkdir -p "$game/art"
+    printf 'sky\n' > "$game/art/a.txt"
+    sha=$(_commit_for_job studio "studio/$id" "Paint the sky" art/a.txt) || return 1
+    git -C "$game" reset -q --hard HEAD^ || return 1
+    _in_group studio job-close "$id" --as "done" > /dev/null || return 1
+    assert_eq "$(printf 'outcome: done-unverified\nreason: commit %s is not reachable from HEAD\ncommit: %s' "$sha" "$sha")" \
+        "$(cat "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/outcome")" "the outcome names the commit HEAD does not reach" || return 1
+
+    id=$(_in_group studio job-new --member game --mode write --write art/ --self --brief "$TEST_TMPDIR/brief.md") || return 1
+    mkdir -p "$game/art" "$game/docs"
+    printf 'moon\n' > "$game/art/b.txt"
+    sha=$(_commit_for_job studio "studio/$id" "Paint the moon" art/b.txt) || return 1
+    printf 'gap\n' > "$game/docs/gaps.md"
+    git -C "$game" add docs/gaps.md || return 1
+    git -C "$game" -c user.name=tester -c user.email=tester@example.com commit -q -m "Note a gap" || return 1
+    sha2=$(git -C "$game" rev-parse HEAD)
+    printf '%s\n' "$sha2" >> "$(_claim_dir "$game")/commits"
+    _in_group studio job-close "$id" --as "done" > /dev/null || return 1
+    assert_eq "$(printf 'outcome: done-unverified\nreason: commit %s changes paths outside the write set\ncommit: %s\ncommit: %s' "$sha2" "$sha" "$sha2")" \
+        "$(cat "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/outcome")" "the outcome names the commit that leaves the write set" || return 1
+}
+
+# The helper commits nothing for a read job, and nothing while HEAD names
+# another branch than the one the job started on.
+test_commit_paths_with_a_job_refuses_a_read_job_and_another_branch() {
+    local game id branch out rc=0
+    _studio_with_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    printf 'brief\n' > "$TEST_TMPDIR/brief.md"
+    mkdir -p "$game/art"
+    printf 'sky\n' > "$game/art/a.txt"
+    id=$(_in_group studio job-new --member game --mode read --self --brief "$TEST_TMPDIR/brief.md") || return 1
+    out=$(_commit_for_job studio "studio/$id" "Paint the sky" art/a.txt 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the helper for a read job exits 1" || return 1
+    assert_eq "Error: job studio/$id is a read job; it commits nothing" "$out" "the refusal says why" || return 1
+    _in_group studio job-close "$id" --as abandoned > /dev/null || return 1
+
+    branch=$(git -C "$game" symbolic-ref HEAD)
+    id=$(_self_job_on_game) || return 1
+    git -C "$game" checkout -q -b other || return 1
+    rc=0
+    out=$(_commit_for_job studio "studio/$id" "Paint the sky" art/a.txt 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the helper on another branch exits 1" || return 1
+    assert_eq "Error: HEAD names refs/heads/other, not $branch, where job studio/$id started; nothing committed" "$out" "the refusal names both branches" || return 1
+    assert_eq "" "$(git -C "$game" log --oneline "$branch"..other)" "nothing was committed" || return 1
+}
+
 run_test test_opening_a_group_attaches_each_member_as_its_own_token
 run_test test_a_group_is_not_served_with_remote
 run_test test_group_add_refuses_what_cannot_be_a_member
@@ -552,5 +610,7 @@ run_test test_job_close_writes_the_outcome_before_it_releases_the_claim
 run_test test_group_rm_refuses_a_member_with_an_open_job
 run_test test_job_close_of_a_read_job_refuses_done_over_a_changed_path
 run_test test_a_shared_checkout_needs_accept_shared_and_closes_done_unverified
+run_test test_job_close_gives_done_unverified_for_a_commit_off_head_or_outside_the_write_set
+run_test test_commit_paths_with_a_job_refuses_a_read_job_and_another_branch
 
 report_results
