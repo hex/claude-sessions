@@ -982,8 +982,8 @@ test_job_close_goes_ahead_when_it_cannot_make_the_helpers_lock() {
 }
 
 # With the sessions root inside a repository (ruling D), every record cs
-# keeps under the root, in an entry whose name starts with a dot (no
-# session's can), is never a changed path: the consent file an add writes
+# keeps in an entry right under the root (_CS_ROOT_RECORDS) is never a
+# changed path: the consent file an add writes
 # after a read job started, a run's file under .unattended, or a file
 # right under the root, lets it
 # close as done. Another session's files still block it, a dot folder
@@ -1286,6 +1286,44 @@ test_a_group_opened_through_a_link_records_its_folders_name() {
     assert_not_exists "$claim" "the close releases that claim" || return 1
 }
 
+# With the sessions root at a repository's top, the user's own dot files
+# there (.gitignore, .github/, .env) are changed paths like any other: a read
+# job is refused done over them, and a write job whose write set is .github/
+# commits there and closes as done. Only the records cs keeps under the
+# root leave the job machinery.
+test_the_users_own_dot_files_at_a_sessions_root_at_a_repositorys_top_stay_changed_paths() {
+    local root="$TEST_TMPDIR/top" id out rc=0 sha
+    _repo_with_a_commit "$root" || return 1
+    mkdir -p "$root/.github"
+    printf '*.log\n' > "$root/.gitignore"
+    printf 'ci\n' > "$root/.github/ci.yml"
+    git -C "$root" add .gitignore .github/ci.yml && git -C "$root" commit -q -m dots || return 1
+    export CS_SESSIONS_ROOT="$root"
+    create_test_session studio > /dev/null
+    create_test_session game > /dev/null
+    _in_group studio add game --consent no > /dev/null || return 1
+    printf 'brief\n' > "$TEST_TMPDIR/brief.md"
+    id=$(_in_group studio job-new --member game --mode read --self --brief "$TEST_TMPDIR/brief.md") || return 1
+    printf 'changed\n' >> "$root/.gitignore"
+    printf 'changed\n' >> "$root/.github/ci.yml"
+    printf 'new\n' > "$root/.env"
+    out=$(_in_group studio job-close "$id" --as "done" 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the user's dot files refuse done" || return 1
+    assert_eq "$(printf 'cs -group job-close: these paths changed after read job studio/%s started:\n  .env\n  .github/ci.yml\n  .gitignore\nError: job studio/%s cannot close as done, as a read job changes nothing; undo those changes, or close it as failed or abandoned' "$id" "$id")" \
+        "$out" "the refusal lists them" || return 1
+    _in_group studio job-close "$id" --as abandoned > /dev/null || return 1
+    git -C "$root" checkout -q -- .gitignore .github/ci.yml || return 1
+    rm -f "$root/.env"
+
+    id=$(_in_group studio job-new --member game --mode write --write .github/ --self --brief "$TEST_TMPDIR/brief.md") || return 1
+    printf 'more\n' >> "$root/.github/ci.yml"
+    sha=$(cd "$CS_SESSIONS_ROOT/game" && printf '.github/ci.yml\0' \
+        | CLAUDE_SESSION_NAME=studio "$CS_BIN" -commit-paths -m "CI" --job "studio/$id") || return 1
+    assert_eq ".github/ci.yml" "$(git -C "$root" diff-tree -r --no-commit-id --name-only "$sha")" "the commit holds the named path" || return 1
+    _in_group studio job-close "$id" --as "done" > /dev/null || return 1
+    assert_eq "$(printf 'outcome: done\ncommit: %s' "$sha")" "$(cat "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/outcome")" "the write job closes as done" || return 1
+}
+
 run_test test_opening_a_group_attaches_each_member_as_its_own_token
 run_test test_a_group_is_not_served_with_remote
 run_test test_group_add_refuses_what_cannot_be_a_member
@@ -1326,5 +1364,6 @@ run_test test_job_close_releases_every_claim_that_names_the_job
 run_test test_accept_head_re_records_head_and_branch_and_keeps_the_commits
 run_test test_a_job_commit_moves_head_and_a_refused_accept_head_records_nothing
 run_test test_a_group_opened_through_a_link_records_its_folders_name
+run_test test_the_users_own_dot_files_at_a_sessions_root_at_a_repositorys_top_stay_changed_paths
 
 report_results

@@ -350,6 +350,28 @@ test_spawn_into_a_linked_session_typed_in_another_case_is_the_session_itself() {
     assert_not_exists "$CS_SESSIONS_ROOT/.spawn/API.seed" "no seed staged" || return 1
 }
 
+# Every entry cs keeps right under the sessions root is in the one list of
+# them that cs_checkout_status drops (_CS_ROOT_RECORDS, lib/54-checkouts.sh):
+# each name cs's code writes after the root, in lib/, hooks/, skills/ and
+# the scripts of bin/ that are not built from lib/, is one of its patterns
+# (. and .., which only start a glob of the root's dot entries, aside).
+test_every_record_cs_keeps_under_the_sessions_root_is_one_status_drops() {
+    local repo names name missing=""
+    repo=$(cd "$SCRIPT_DIR/.." && pwd)
+    names=$(grep -rhoE '(SESSIONS_ROOT|\.claude-sessions)[}"]*/[.A-Za-z][A-Za-z0-9_.*-]*' \
+        "$repo/lib" "$repo/hooks" "$repo/skills" "$repo/bin/cs-secrets" "$repo/bin/cs-statusline" "$repo/bin/cs-subagent-statusline" \
+        | sed 's|.*/||' | grep -vxE '\.\.?' | env LC_ALL=C sort -u)
+    case "$names" in
+        *.checkouts*) ;;
+        *) echo "  FAIL: the scan found no .checkouts, so it reads no code: $names"; return 1 ;;
+    esac
+    while IFS= read -r name; do
+        bash -c 'source "$1/lib/54-checkouts.sh" && _cs_root_record "$2"' _ "$repo" "$name" \
+            || missing="$missing $name"
+    done <<< "$names"
+    assert_eq "" "$missing" "entries cs writes under the sessions root that the list lacks" || return 1
+}
+
 run_test test_spawn_refuses_a_session_a_lockless_claude_runs_in
 run_test test_spawn_refuses_a_checkout_a_job_holds
 run_test test_spawn_passes_a_stale_claim_and_names_it
@@ -363,5 +385,6 @@ run_test test_spawn_keys_sessions_linked_from_the_repository_around_the_root_by_
 run_test test_spawn_keys_sessions_linked_from_beside_the_root_by_their_toplevel
 run_test test_spawn_into_a_link_to_a_running_session_names_the_session_that_runs
 run_test test_spawn_into_a_linked_session_typed_in_another_case_is_the_session_itself
+run_test test_every_record_cs_keeps_under_the_sessions_root_is_one_status_drops
 
 report_results

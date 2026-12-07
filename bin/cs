@@ -15640,8 +15640,8 @@ _cs_checkout_key_ok() {  # key
 # git status of <toplevel> into <file>: --porcelain=v1 -z -uall --no-renames,
 # NUL-ended "XY path" records, every record with a path component that is
 # .cs in any letter case dropped (a session's records, at any depth), and
-# every record cs keeps under the sessions root in an entry whose name
-# starts with a dot (the claims and their facts, the consent files, ...),
+# every record in an entry right under the sessions root that cs keeps there
+# (_CS_ROOT_RECORDS: the claims and their facts, the consent files, ...),
 # which a sessions root inside the checkout puts in its status.
 # Written by redirection, never held in a variable, so a NUL or a newline in
 # a name survives. THE place .cs/ leaves
@@ -15665,33 +15665,80 @@ cs_checkout_status() {  # toplevel, out file -> rc 0 written; 1 git failed (file
     fi
 }
 
+# The entries cs itself keeps right under the sessions root, as patterns:
+# the claims, the consent files, spawn seeds, unattended runs, the status
+# line's usage cache, the voice corpus, the folders /finish sets aside, and
+# the sessions index. The one list of them: cs_checkout_status drops these
+# and nothing else under the root, so a user's own files there (a root that
+# is a repository's top: .gitignore, .github/, .env) stay changed paths.
+# tests/test_checkouts.sh fails when cs's code writes an entry it lacks.
+_CS_ROOT_RECORDS='.checkouts .groups .spawn .unattended .usage .voice .landing-* .retire-* index.md'
+
+# True when <name> matches a pattern of _CS_ROOT_RECORDS.
+_cs_root_record() {  # name
+    local rest="$_CS_ROOT_RECORDS " pat
+    while [ -n "$rest" ]; do
+        pat="${rest%% *}"
+        rest="${rest#* }"
+        case "$1" in
+            $pat) return 0 ;;
+        esac
+    done
+    return 1
+}
+
 # The NUL-ended status records of stdin, whose paths run from git's
 # <toplevel>, but those of cs's own files: a path with a .cs component in any
-# letter case, and a path whose first component under the sessions root
-# starts with a dot (.checkouts, .groups, .spawn, .unattended and every
-# other record cs keeps there; no session name starts with one,
-# validate_session_name), told by identity: the folder the path names up
-# to that component is -ef the sessions root.
+# letter case, and a path whose component right under the sessions root is
+# one of _CS_ROOT_RECORDS, told by identity: the folder the path names up to
+# that component is -ef the sessions root. Only the component as many
+# folders down as the root lies below <toplevel> can be one, so each path is
+# read that deep, and a folder found -ef the root is remembered by its
+# spelling.
 _cs_status_drop_own() {  # toplevel
-    local rec rest head seen
+    local rec rest seen depth="" d n=0 i root_seen="" root_known=""
+    if d=$(cd -P -- "$SESSIONS_ROOT" 2>/dev/null && pwd -P); then
+        while :; do
+            if [ "$d" -ef "$1" ]; then
+                depth=$n
+                break
+            fi
+            case "$d" in
+                / | '') break ;;
+            esac
+            d="${d%/*}"
+            [ -n "$d" ] || d=/
+            n=$((n + 1))
+        done
+    fi
     while IFS= read -r -d '' rec; do
         case "/${rec:3}/" in
             */.[cC][sS]/*) continue ;;
         esac
-        rest="/${rec:3}"
-        seen=""
-        while :; do
-            case "$rest" in
-                /.*) [ ! "$1$seen" -ef "$SESSIONS_ROOT" ] || continue 2 ;;
-            esac
-            head="${rest#/}"
-            case "$head" in
-                */*) head="/${head%%/*}" ;;
-                *) break ;;
-            esac
-            seen="$seen$head"
-            rest="${rest#"$head"}"
-        done
+        if [ -n "$depth" ]; then
+            rest="${rec:3}"
+            seen=""
+            i=0
+            while [ "$i" -lt "$depth" ]; do
+                case "$rest" in
+                    */*) ;;
+                    *) break ;;
+                esac
+                seen="$seen/${rest%%/*}"
+                rest="${rest#*/}"
+                i=$((i + 1))
+            done
+            if [ "$i" = "$depth" ] && _cs_root_record "${rest%%/*}"; then
+                if [ -n "$root_known" ] && [ "$seen" = "$root_seen" ]; then
+                    continue
+                fi
+                if [ "$1$seen" -ef "$SESSIONS_ROOT" ]; then
+                    root_seen="$seen"
+                    root_known=1
+                    continue
+                fi
+            fi
+        fi
         printf '%s\0' "$rec"
     done
 }
