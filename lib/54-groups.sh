@@ -635,13 +635,28 @@ _job_close_release_all() {  # group, id, outcome, claims
     done <<< "$4"
 }
 
-# Why the lock file <lock> cannot be made or opened, in the OS's words,
-# printed; rc 1, printing nothing, when cs can open it to read and write.
-# Opening makes the file when it is missing, as _cs_lock does.
-_job_close_unopenable() {  # lock file
+# What stands at the helper's lock file <lock>, which _cs_lock could not
+# take, read without making anything there but the lock file itself:
+#   rc 0  nothing, and no file can be made there (the OS's words printed):
+#         no cs -commit-paths call can hold it either
+#   1     a regular file cs opens: a call holds it
+#   2     something that is no regular file
+#   3     a file cs cannot open (the OS's words printed): a call that
+#         opened it earlier may hold it
+#   5     nothing, and cs made the file now, as _cs_lock does: it cannot
+#         tell why the lock was not taken
+# The file is made with set -C, which makes nothing when the name exists.
+_job_close_lock_state() {  # lock file
     local err
-    ! err=$( { : 8<>"$1"; } 2>&1 ) || return 1
+    if [ -e "$1" ]; then
+        [ -f "$1" ] || return 2
+        err=$( { : 8<>"$1"; } 2>&1 ) && return 1
+        printf '%s\n' "${err##*: }"
+        return 3
+    fi
+    err=$( { set -C; : > "$1"; } 2>&1 ) && return 5
     printf '%s\n' "${err##*: }"
+    return 0
 }
 
 # Closes job <id> of <group> as <asked>, design 4.4's rules: reads the
@@ -698,16 +713,24 @@ _job_close() (  # group, id, asked outcome
     # claim's facts until outcome is written, then lets it go, so the
     # release in a subshell can take the claims' mutex. A checkout that is
     # gone, or no git checkout, has no helper call to wait for.
-    # A lock file cs cannot make or open is one no helper call holds
-    # either, as the helper takes the same file: the close goes on without it.
+    # Only a lock file that is not there and cannot be made is one no
+    # helper call holds either, as the helper takes the same file: the
+    # close goes on without it. One cs cannot open may be held.
     if [ -n "$dir" ] && ctop=$(_claim_checkout "$dir") && lock=$(_commit_paths_lock_of "$ctop"); then
         if ! _cs_lock "$lock" 10; then
-            if why=$(_job_close_unopenable "$lock"); then
-                printf '%s\n' "cs -group job-close: cs cannot make $lock ($why), so no cs -commit-paths call holds it; the close goes on without it" >&2
-                lock=""
-            else
-                error "cs -group job-close: a cs -commit-paths call holds $lock in $_JOB_MEMBER's checkout; job $group/$id stays open, try again once it ends"
-            fi
+            rc=0
+            why=$(_job_close_lock_state "$lock") || rc=$?
+            case "$rc" in
+                0)
+                    printf '%s\n' "cs -group job-close: cs cannot make $lock ($why), so no cs -commit-paths call holds it; the close goes on without it" >&2
+                    lock=""
+                    ;;
+                1) error "cs -group job-close: a cs -commit-paths call holds $lock in $_JOB_MEMBER's checkout; job $group/$id stays open, try again once it ends" ;;
+                2) error "cs -group job-close: $lock in $_JOB_MEMBER's checkout is no regular file, so cs cannot tell whether a cs -commit-paths call holds it; job $group/$id stays open" ;;
+                3) error "cs -group job-close: cs cannot open $lock in $_JOB_MEMBER's checkout ($why), so it cannot tell whether a cs -commit-paths call holds it; job $group/$id stays open" ;;
+                *) error "cs -group job-close: cs could not take $lock in $_JOB_MEMBER's checkout; job $group/$id stays open, try again" ;;
+            esac
+            rc=0
         fi
     else
         lock=""

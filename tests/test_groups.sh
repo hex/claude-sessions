@@ -1378,6 +1378,44 @@ test_job_new_refuses_beside_a_claim_under_another_key_it_cannot_read() {
     assert_eq "$(printf 'group: studio\njob: %s\nmember: game\npath: %s' "$id" "$game")" "$(cat "$moved/claim")" "the claim stays" || return 1
 }
 
+# A helper's lock file that exists but cs cannot open is a lock cs cannot
+# judge, as a call that opened it earlier may hold it: the close refuses,
+# naming the file and the OS error, and the job stays open. A folder where
+# the lock file goes is refused the same way; once the lock file is one cs
+# can open, the close goes ahead.
+test_job_close_refuses_over_a_helpers_lock_it_cannot_open() {
+    local game id lock out rc
+    _studio_with_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    id=$(_self_job_on_game) || return 1
+    lock="$game/.git/cs-commit-paths.lock"
+    : > "$lock"
+    chmod 000 "$lock"
+    if { : < "$lock"; } 2> /dev/null; then
+        chmod 644 "$lock"
+        SKIP_REASON="this user reads a file with no read permission"
+        echo "  SKIP: $SKIP_REASON"
+        return 77
+    fi
+    rc=0
+    out=$(_in_group studio job-close "$id" --as abandoned 2>&1) || rc=$?
+    chmod 644 "$lock"
+    assert_eq "1" "$rc" "the close exits 1 over a lock file it cannot open" || return 1
+    assert_eq "Error: cs -group job-close: cs cannot open $lock in game's checkout (Permission denied), so it cannot tell whether a cs -commit-paths call holds it; job studio/$id stays open" \
+        "$out" "the close names the file and the OS error" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/outcome" "the job stays open" || return 1
+    rm -f "$lock"
+    mkdir "$lock"
+    rc=0
+    out=$(_in_group studio job-close "$id" --as abandoned 2>&1) || rc=$?
+    rmdir "$lock"
+    assert_eq "1" "$rc" "the close exits 1 over a folder where the lock goes" || return 1
+    assert_eq "$(printf "cs: cannot lock %s: not a regular file\nError: cs -group job-close: %s in game's checkout is no regular file, so cs cannot tell whether a cs -commit-paths call holds it; job studio/%s stays open" "$lock" "$lock" "$id")" \
+        "$out" "the close says the lock is no regular file" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/outcome" "the job stays open" || return 1
+    _in_group studio job-close "$id" --as abandoned > /dev/null || return 1
+}
+
 run_test test_opening_a_group_attaches_each_member_as_its_own_token
 run_test test_a_group_is_not_served_with_remote
 run_test test_group_add_refuses_what_cannot_be_a_member
@@ -1421,5 +1459,6 @@ run_test test_a_group_opened_through_a_link_records_its_folders_name
 run_test test_the_users_own_dot_files_at_a_sessions_root_at_a_repositorys_top_stay_changed_paths
 run_test test_a_claim_folder_under_a_name_that_is_no_key_holds_nothing
 run_test test_job_new_refuses_beside_a_claim_under_another_key_it_cannot_read
+run_test test_job_close_refuses_over_a_helpers_lock_it_cannot_open
 
 report_results
