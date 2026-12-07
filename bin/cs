@@ -18090,11 +18090,13 @@ _job_close_release_all() {  # group, id, outcome, claims
 #   2     something that is no regular file
 #   3     a file cs cannot open (the OS's words printed): a call that
 #         opened it earlier may hold it
+#   4     a link, which cs follows nowhere, wherever it leads
 #   5     nothing, and cs made the file now, as _cs_lock does: it cannot
 #         tell why the lock was not taken
 # The file is made with set -C, which makes nothing when the name exists.
 _job_close_lock_state() {  # lock file
     local err
+    [ ! -L "$1" ] || return 4
     if [ -e "$1" ]; then
         [ -f "$1" ] || return 2
         err=$( { : 8<>"$1"; } 2>&1 ) && return 1
@@ -18175,6 +18177,7 @@ _job_close() (  # group, id, asked outcome
                 1) error "cs -group job-close: a cs -commit-paths call holds $lock in $_JOB_MEMBER's checkout; job $group/$id stays open, try again once it ends" ;;
                 2) error "cs -group job-close: $lock in $_JOB_MEMBER's checkout is no regular file, so cs cannot tell whether a cs -commit-paths call holds it; job $group/$id stays open" ;;
                 3) error "cs -group job-close: cs cannot open $lock in $_JOB_MEMBER's checkout ($why), so it cannot tell whether a cs -commit-paths call holds it; job $group/$id stays open" ;;
+                4) error "cs -group job-close: $lock in $_JOB_MEMBER's checkout is a link, not the helper's lock file, and cs follows no link there; job $group/$id stays open" ;;
                 *) error "cs -group job-close: cs could not take $lock in $_JOB_MEMBER's checkout; job $group/$id stays open, try again" ;;
             esac
             rc=0

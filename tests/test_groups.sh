@@ -1416,6 +1416,29 @@ test_job_close_refuses_over_a_helpers_lock_it_cannot_open() {
     _in_group studio job-close "$id" --as abandoned > /dev/null || return 1
 }
 
+# A link where the helper's lock file goes is no lock file: the close's
+# probe follows no link and makes nothing through it, and the close refuses
+# saying it is a link, whether it leads to a file that is not there or into
+# a folder that is not there; the job stays open.
+test_job_close_refuses_a_link_where_the_helpers_lock_goes() {
+    local game id lock target out rc
+    _studio_with_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    id=$(_self_job_on_game) || return 1
+    lock="$game/.git/cs-commit-paths.lock"
+    for target in "$TEST_TMPDIR/elsewhere.txt" "$TEST_TMPDIR/nowhere/x"; do
+        ln -s "$target" "$lock"
+        rc=0
+        out=$(_in_group studio job-close "$id" --as abandoned 2>&1) || rc=$?
+        rm -f "$lock"
+        assert_eq "1" "$rc" "the close exits 1 over a link to $target" || return 1
+        assert_eq "$(printf "cs: cannot lock %s: not a regular file\nError: cs -group job-close: %s in game's checkout is a link, not the helper's lock file, and cs follows no link there; job studio/%s stays open" "$lock" "$lock" "$id")" \
+            "$out" "the close says the lock is a link" || return 1
+        assert_not_exists "$target" "nothing is made through the link" || return 1
+        assert_not_exists "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/outcome" "the job stays open" || return 1
+    done
+}
+
 run_test test_opening_a_group_attaches_each_member_as_its_own_token
 run_test test_a_group_is_not_served_with_remote
 run_test test_group_add_refuses_what_cannot_be_a_member
@@ -1460,5 +1483,6 @@ run_test test_the_users_own_dot_files_at_a_sessions_root_at_a_repositorys_top_st
 run_test test_a_claim_folder_under_a_name_that_is_no_key_holds_nothing
 run_test test_job_new_refuses_beside_a_claim_under_another_key_it_cannot_read
 run_test test_job_close_refuses_over_a_helpers_lock_it_cannot_open
+run_test test_job_close_refuses_a_link_where_the_helpers_lock_goes
 
 report_results
