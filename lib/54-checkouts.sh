@@ -263,27 +263,36 @@ _claim_of_job() {  # folder, group, id
 # The claim folder whose claim names job <group>/<id>, printed, whatever
 # checkout it lies on: a member folder deleted, or deleted and made again,
 # no longer leads to it. rc 1 when no claim names the job; rc 2, printing
-# what it cannot read, when cs cannot read the claims (.checkouts is a link
-# or no folder, or a claim file there is not a regular file it can read).
+# what it cannot read, when cs cannot read the claims: .checkouts is a link
+# or no folder, a claim folder there is a link, no folder or one cs cannot
+# list, or a claim file is not a regular file it can read. Every claim is
+# read before it answers, so one it cannot read decides wherever it sorts.
 _claim_naming_job() {  # group, id
-    local root="$SESSIONS_ROOT/.checkouts" c
+    local root="$SESSIONS_ROOT/.checkouts" d c found=""
     [ -e "$root" ] || [ -L "$root" ] || return 1
     if [ -L "$root" ] || [ ! -d "$root" ] || [ ! -r "$root" ] || [ ! -x "$root" ]; then
         printf '%s\n' "$root"
         return 2
     fi
-    for c in "$root"/*/claim; do
+    for d in "$root"/*; do
+        [ -e "$d" ] || [ -L "$d" ] || continue
+        _cs_checkout_key_ok "${d##*/}" || continue
+        if [ -L "$d" ] || [ ! -d "$d" ] || [ ! -r "$d" ] || [ ! -x "$d" ]; then
+            printf '%s\n' "$d"
+            return 2
+        fi
+        c="$d/claim"
         [ -e "$c" ] || [ -L "$c" ] || continue
         if [ -L "$c" ] || [ ! -f "$c" ] || [ ! -r "$c" ]; then
             printf '%s\n' "$c"
             return 2
         fi
-        if [ "$(_claim_names "$c")" = "$1"$'\037'"$2" ]; then
-            printf '%s\n' "${c%/claim}"
-            return 0
+        if [ -z "$found" ] && [ "$(_claim_names "$c")" = "$1"$'\037'"$2" ]; then
+            found="$d"
         fi
     done
-    return 1
+    [ -n "$found" ] || return 1
+    printf '%s\n' "$found"
 }
 
 # The checkout the claim in claim folder <dir> holds, as its path line

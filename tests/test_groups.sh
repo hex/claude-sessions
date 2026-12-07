@@ -1043,6 +1043,47 @@ test_a_group_named_in_another_letter_case_records_its_on_disk_name() {
     _in_group band job-new --member game --mode write --write art/ --self --brief "$TEST_TMPDIR/brief.md" > /dev/null || return 1
 }
 
+# A claim folder or a claim cs cannot read makes the job's state unknown,
+# wherever it sorts among the claims: jobs and job-close both refuse,
+# naming the path cs cannot read, and the job stays open.
+test_a_claim_cs_cannot_read_makes_the_job_state_unknown() {
+    local game id claim bad out rc
+    _studio_with_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    id=$(_self_job_on_game) || return 1
+    claim=$(_claim_dir "$game")
+    for bad in "$CS_SESSIONS_ROOT/.checkouts/1-1/claim" "$CS_SESSIONS_ROOT/.checkouts/9999999999-9/claim"; do
+        mkdir -p "$bad"
+        rc=0
+        out=$(_in_group studio jobs --porcelain 2>&1) || rc=$?
+        assert_eq "1" "$rc" "jobs exits 1 over $bad" || return 1
+        assert_eq "Error: cs -group jobs: cs cannot read the claims, as $bad cannot be read, so the state of job $id is unknown" \
+            "$out" "jobs names $bad" || return 1
+        rc=0
+        out=$(_in_group studio job-close "$id" --as abandoned 2>&1) || rc=$?
+        assert_eq "1" "$rc" "the close exits 1 over $bad" || return 1
+        assert_eq "Error: cs -group job-close: cs cannot read the claims, as $bad cannot be read; job studio/$id stays open" \
+            "$out" "the close names $bad" || return 1
+        assert_not_exists "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/outcome" "the job stays open" || return 1
+        rmdir "$bad" "${bad%/claim}"
+    done
+    chmod 000 "$claim"
+    if [ -r "$claim" ]; then
+        chmod 755 "$claim"
+        SKIP_REASON="this user reads a folder with no read permission"
+        echo "  SKIP: $SKIP_REASON"
+        return 77
+    fi
+    rc=0
+    out=$(_in_group studio job-close "$id" --as abandoned 2>&1) || rc=$?
+    chmod 755 "$claim"
+    assert_eq "1" "$rc" "the close exits 1 over a claim folder it cannot enter" || return 1
+    assert_eq "Error: cs -group job-close: cs cannot read the claims, as $claim cannot be read; job studio/$id stays open" \
+        "$out" "the close names the folder" || return 1
+    assert_file_exists "$claim/claim" "the claim stays" || return 1
+    assert_eq "$(printf '%s\037game\037taken\037self\037-' "$id")" "$(_in_group studio jobs --porcelain)" "the job is still taken" || return 1
+}
+
 run_test test_opening_a_group_attaches_each_member_as_its_own_token
 run_test test_a_group_is_not_served_with_remote
 run_test test_group_add_refuses_what_cannot_be_a_member
@@ -1078,5 +1119,6 @@ run_test test_a_refused_close_leaves_no_child_holding_the_helpers_lock
 run_test test_job_close_goes_ahead_when_it_cannot_make_the_helpers_lock
 run_test test_a_read_job_closes_as_done_over_cs_records_under_a_sessions_root_in_a_repository
 run_test test_a_group_named_in_another_letter_case_records_its_on_disk_name
+run_test test_a_claim_cs_cannot_read_makes_the_job_state_unknown
 
 report_results

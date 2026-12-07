@@ -15858,27 +15858,36 @@ _claim_of_job() {  # folder, group, id
 # The claim folder whose claim names job <group>/<id>, printed, whatever
 # checkout it lies on: a member folder deleted, or deleted and made again,
 # no longer leads to it. rc 1 when no claim names the job; rc 2, printing
-# what it cannot read, when cs cannot read the claims (.checkouts is a link
-# or no folder, or a claim file there is not a regular file it can read).
+# what it cannot read, when cs cannot read the claims: .checkouts is a link
+# or no folder, a claim folder there is a link, no folder or one cs cannot
+# list, or a claim file is not a regular file it can read. Every claim is
+# read before it answers, so one it cannot read decides wherever it sorts.
 _claim_naming_job() {  # group, id
-    local root="$SESSIONS_ROOT/.checkouts" c
+    local root="$SESSIONS_ROOT/.checkouts" d c found=""
     [ -e "$root" ] || [ -L "$root" ] || return 1
     if [ -L "$root" ] || [ ! -d "$root" ] || [ ! -r "$root" ] || [ ! -x "$root" ]; then
         printf '%s\n' "$root"
         return 2
     fi
-    for c in "$root"/*/claim; do
+    for d in "$root"/*; do
+        [ -e "$d" ] || [ -L "$d" ] || continue
+        _cs_checkout_key_ok "${d##*/}" || continue
+        if [ -L "$d" ] || [ ! -d "$d" ] || [ ! -r "$d" ] || [ ! -x "$d" ]; then
+            printf '%s\n' "$d"
+            return 2
+        fi
+        c="$d/claim"
         [ -e "$c" ] || [ -L "$c" ] || continue
         if [ -L "$c" ] || [ ! -f "$c" ] || [ ! -r "$c" ]; then
             printf '%s\n' "$c"
             return 2
         fi
-        if [ "$(_claim_names "$c")" = "$1"$'\037'"$2" ]; then
-            printf '%s\n' "${c%/claim}"
-            return 0
+        if [ -z "$found" ] && [ "$(_claim_names "$c")" = "$1"$'\037'"$2" ]; then
+            found="$d"
         fi
     done
-    return 1
+    [ -n "$found" ] || return 1
+    printf '%s\n' "$found"
 }
 
 # The checkout the claim in claim folder <dir> holds, as its path line
@@ -17710,13 +17719,19 @@ _job_write_path_why() {  # path
 
 # The state of job <id> of the group in <group dir>, derived, never stored:
 # closed when outcome exists; taken when the claim that names this job
-# holds taken; sent when sent has a line; else new.
+# holds taken; sent when sent has a line; else new. rc 1 when the job record
+# is broken; rc 2, printing the path cs cannot read, when the claims cannot
+# be read, as the state is then unknown.
 _job_state() {  # group dir, id
-    local dir="$1/.cs/local/jobs/$2" claim
+    local dir="$1/.cs/local/jobs/$2" claim rc=0
     [ ! -f "$dir/outcome" ] || { printf 'closed\n'; return 0; }
     _job_record "$1" "$2" || return 1
-    if claim=$(_claim_naming_job "${1##*/}" "$2") \
-        && _claim_has "$claim" taken; then
+    claim=$(_claim_naming_job "${1##*/}" "$2") || rc=$?
+    if [ "$rc" = 2 ]; then
+        printf '%s\n' "$claim"
+        return 2
+    fi
+    if [ "$rc" = 0 ] && _claim_has "$claim" taken; then
         printf 'taken\n'
     elif [ -s "$dir/sent" ]; then
         printf 'sent\n'
@@ -17756,7 +17771,7 @@ _job_last_route() {  # group dir, id
 }
 
 _job_list() {  # --porcelain
-    local d id state route outcome
+    local d id state route outcome rc
     [ $# -eq 1 ] && [ "$1" = --porcelain ] || error "Usage: cs -group jobs --porcelain"
     for d in "$_GROUP_DIR/.cs/local/jobs"/*; do
         [ -d "$d" ] || continue
@@ -17765,7 +17780,13 @@ _job_list() {  # --porcelain
             printf '%s\037-\037broken\037-\037-\n' "$id"
             continue
         fi
-        state=$(_job_state "$_GROUP_DIR" "$id") || state=broken
+        rc=0
+        state=$(_job_state "$_GROUP_DIR" "$id") || rc=$?
+        case "$rc" in
+            0) ;;
+            2) error "cs -group jobs: cs cannot read the claims, as $state cannot be read, so the state of job $id is unknown" ;;
+            *) state=broken ;;
+        esac
         route=$(_job_last_route "$_GROUP_DIR" "$id")
         outcome=-
         [ ! -f "$d/outcome" ] || outcome=$(_job_outcome_of "$d")

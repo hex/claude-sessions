@@ -371,13 +371,19 @@ _job_write_path_why() {  # path
 
 # The state of job <id> of the group in <group dir>, derived, never stored:
 # closed when outcome exists; taken when the claim that names this job
-# holds taken; sent when sent has a line; else new.
+# holds taken; sent when sent has a line; else new. rc 1 when the job record
+# is broken; rc 2, printing the path cs cannot read, when the claims cannot
+# be read, as the state is then unknown.
 _job_state() {  # group dir, id
-    local dir="$1/.cs/local/jobs/$2" claim
+    local dir="$1/.cs/local/jobs/$2" claim rc=0
     [ ! -f "$dir/outcome" ] || { printf 'closed\n'; return 0; }
     _job_record "$1" "$2" || return 1
-    if claim=$(_claim_naming_job "${1##*/}" "$2") \
-        && _claim_has "$claim" taken; then
+    claim=$(_claim_naming_job "${1##*/}" "$2") || rc=$?
+    if [ "$rc" = 2 ]; then
+        printf '%s\n' "$claim"
+        return 2
+    fi
+    if [ "$rc" = 0 ] && _claim_has "$claim" taken; then
         printf 'taken\n'
     elif [ -s "$dir/sent" ]; then
         printf 'sent\n'
@@ -417,7 +423,7 @@ _job_last_route() {  # group dir, id
 }
 
 _job_list() {  # --porcelain
-    local d id state route outcome
+    local d id state route outcome rc
     [ $# -eq 1 ] && [ "$1" = --porcelain ] || error "Usage: cs -group jobs --porcelain"
     for d in "$_GROUP_DIR/.cs/local/jobs"/*; do
         [ -d "$d" ] || continue
@@ -426,7 +432,13 @@ _job_list() {  # --porcelain
             printf '%s\037-\037broken\037-\037-\n' "$id"
             continue
         fi
-        state=$(_job_state "$_GROUP_DIR" "$id") || state=broken
+        rc=0
+        state=$(_job_state "$_GROUP_DIR" "$id") || rc=$?
+        case "$rc" in
+            0) ;;
+            2) error "cs -group jobs: cs cannot read the claims, as $state cannot be read, so the state of job $id is unknown" ;;
+            *) state=broken ;;
+        esac
         route=$(_job_last_route "$_GROUP_DIR" "$id")
         outcome=-
         [ ! -f "$d/outcome" ] || outcome=$(_job_outcome_of "$d")
