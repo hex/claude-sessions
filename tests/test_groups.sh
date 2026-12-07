@@ -1115,6 +1115,57 @@ test_job_close_releases_every_claim_that_names_the_job() {
     assert_not_exists "$CS_SESSIONS_ROOT/.checkouts/1-1" "the copy is released" || return 1
 }
 
+# HEAD moved off where a job's work stands (here onto another branch made
+# where the job started, so its first commit is off HEAD): cs -commit-paths
+# --job refuses, and with --accept-head re-records head and branch from the
+# checkout as it is now, keeps the recorded commits and commits. A done
+# close still checks every recorded commit from the new HEAD. --accept-head
+# re-records nothing for a read job, which the helper refuses, and is no
+# flag of a call without --job.
+test_accept_head_re_records_head_and_branch_and_keeps_the_commits() {
+    local game id claim head0 sha1 sha2 out rc=0 rid
+    _studio_with_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    id=$(_self_job_on_game) || return 1
+    claim=$(_claim_dir "$game")
+    head0=$(git -C "$game" rev-parse HEAD)
+    mkdir -p "$game/art"
+    printf 'sky\n' > "$game/art/a.txt"
+    sha1=$(_commit_for_job studio "studio/$id" "Paint the sky" art/a.txt) || return 1
+    git -C "$game" checkout -q -b side "$head0" || return 1
+    mkdir -p "$game/art"
+    printf 'moon\n' > "$game/art/b.txt"
+    out=$(_commit_for_job studio "studio/$id" "Paint the moon" art/b.txt 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the helper exits 1 with HEAD moved" || return 1
+    assert_eq "Error: HEAD is $head0, not $sha1, where the work started; nothing committed" "$out" "the refusal names both commits" || return 1
+    sha2=$(cd "$game" && printf 'art/b.txt\0' \
+        | CLAUDE_SESSION_NAME=studio "$CS_BIN" -commit-paths -m "Paint the moon" --job "studio/$id" --accept-head) || return 1
+    assert_eq "$sha2" "$(git -C "$game" rev-parse HEAD)" "--accept-head commits" || return 1
+    assert_eq "$head0" "$(git -C "$game" rev-parse "$sha2^")" "the commit sits atop HEAD as it was" || return 1
+    assert_eq "$head0" "$(cat "$claim/head")" "head is re-recorded" || return 1
+    assert_eq "refs/heads/side" "$(cat "$claim/branch")" "branch is re-recorded" || return 1
+    assert_eq "$(printf '%s\n%s' "$sha1" "$sha2")" "$(cat "$claim/commits")" "the recorded commits are kept" || return 1
+    _in_group studio job-close "$id" --as "done" > /dev/null || return 1
+    assert_eq "$(printf 'outcome: done-unverified\nreason: commit %s is not reachable from HEAD\ncommit: %s\ncommit: %s' "$sha1" "$sha1" "$sha2")" \
+        "$(cat "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/outcome")" "the close checks the commits from the new HEAD" || return 1
+
+    printf 'brief\n' > "$TEST_TMPDIR/brief.md"
+    rid=$(_in_group studio job-new --member game --mode read --self --brief "$TEST_TMPDIR/brief.md") || return 1
+    git -C "$game" commit -q --allow-empty -m "moved" || return 1
+    rc=0
+    out=$(cd "$game" && printf 'art/b.txt\0' \
+        | CLAUDE_SESSION_NAME=studio "$CS_BIN" -commit-paths -m "Read" --job "studio/$rid" --accept-head 2>&1) || rc=$?
+    assert_eq "1" "$rc" "a read job is refused" || return 1
+    assert_eq "Error: job studio/$rid is a read job; it commits nothing" "$out" "the refusal says why" || return 1
+    assert_eq "$sha2" "$(cat "$claim/head")" "the read job's head is not re-recorded" || return 1
+    rc=0
+    out=$(cd "$game" && printf 'art/b.txt\0' \
+        | "$CS_BIN" -commit-paths -m "Plain" --since HEAD --within art/ --snapshot "$claim/snapshot" --accept-head 2>&1) || rc=$?
+    assert_eq "1" "$rc" "--accept-head without --job exits 1" || return 1
+    assert_eq "Error: Usage: cs -commit-paths -m <message> (--job <group>/<id> | --since <sha> --within <path>... --snapshot <file>) [--leave-file <file>] [--include-dirty <path>]... [--accept-shared] [--accept-head, with --job only], the paths on stdin, NUL-separated" \
+        "$out" "the usage says --accept-head goes with --job" || return 1
+}
+
 run_test test_opening_a_group_attaches_each_member_as_its_own_token
 run_test test_a_group_is_not_served_with_remote
 run_test test_group_add_refuses_what_cannot_be_a_member
@@ -1152,5 +1203,6 @@ run_test test_a_read_job_closes_as_done_over_cs_records_under_a_sessions_root_in
 run_test test_a_group_named_in_another_letter_case_records_its_on_disk_name
 run_test test_a_claim_cs_cannot_read_makes_the_job_state_unknown
 run_test test_job_close_releases_every_claim_that_names_the_job
+run_test test_accept_head_re_records_head_and_branch_and_keeps_the_commits
 
 report_results

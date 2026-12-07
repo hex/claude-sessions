@@ -2,7 +2,7 @@
 # ABOUTME: set, then prove what the commit holds and what it left, undoing a commit a hook polluted.
 
 # cs -commit-paths -m <message> (--job <group>/<id> | --since <sha> --within <path>... --snapshot <file>)
-#                  [--leave-file <file>] [--include-dirty <path>]... [--accept-shared]
+#                  [--leave-file <file>] [--include-dirty <path>]... [--accept-shared] [--accept-head]
 # A leave file holds NUL-ended paths the caller changed and leaves
 # uncommitted (build output, say).
 # With --job, the claim on the checkout it runs in must name that job, hold
@@ -12,6 +12,11 @@
 # claim's; the write set is the job's (a read job commits nothing); the
 # paths the claim's left file holds count as left. A claim holding shared (a
 # second session was let into the checkout) refuses unless --accept-shared.
+# --accept-head, with --job only, given once the user has looked at a HEAD
+# that moved off where the job's work stands: after the job's checks, under
+# the helper's lock, the claim's head and branch are re-recorded from the
+# checkout as it is now and the call starts there; the recorded commits are
+# kept, so a done close still needs each reachable from HEAD.
 # A commit that stands (exit 0 or 4) is appended to the claim's commits and
 # the leave file's paths to its left; exits 4 and 5 write the paths they
 # name to its differs, which an exit 0 empties.
@@ -65,11 +70,11 @@ run_commit_paths() {
 }
 
 _commit_paths_usage() {
-    error "Usage: cs -commit-paths -m <message> (--job <group>/<id> | --since <sha> --within <path>... --snapshot <file>) [--leave-file <file>] [--include-dirty <path>]... [--accept-shared], the paths on stdin, NUL-separated"
+    error "Usage: cs -commit-paths -m <message> (--job <group>/<id> | --since <sha> --within <path>... --snapshot <file>) [--leave-file <file>] [--include-dirty <path>]... [--accept-shared] [--accept-head, with --job only], the paths on stdin, NUL-separated"
 }
 
 _commit_paths_main() {
-    local msg="" since="" snap="" leave="" job="" accept_shared="" top head start startref index lock state tmp p cur
+    local msg="" since="" snap="" leave="" job="" accept_shared="" accept_head="" top head start startref index lock state tmp p cur
     local -a within=()
     _commit_paths_include_dirty=()
     _commit_paths_claim=""
@@ -90,6 +95,7 @@ _commit_paths_main() {
                 shift 2
                 ;;
             --accept-shared) accept_shared=1; shift ;;
+            --accept-head) accept_head=1; shift ;;
             *) _commit_paths_usage ;;
         esac
     done
@@ -99,6 +105,8 @@ _commit_paths_main() {
         since="$_commit_paths_job_since"
         snap="$_commit_paths_claim/snapshot"
         within=("${_JOB_WRITES[@]}")
+    elif [ -n "$accept_head" ]; then
+        _commit_paths_usage
     fi
     [ -n "$msg" ] && [ -n "$since" ] && [ -n "$snap" ] && [ ${#within[@]} -gt 0 ] || _commit_paths_usage
 
@@ -159,6 +167,13 @@ _commit_paths_main() {
     # waited behind a close finds its job closed and commits nothing.
     if [ -n "$_commit_paths_claim" ] && ! _commit_paths_job_open; then
         error "job $job was closed, or its claim released, while this call waited for $lock; nothing committed"
+    fi
+    if [ -n "$accept_head" ]; then
+        _claim_record_head "${_commit_paths_claim##*/}" "$top"
+        since=$(_claim_line_fact "$_commit_paths_claim" head) \
+            || error "cs cannot read $_commit_paths_claim/head; nothing committed"
+        _commit_paths_job_branch=$(_claim_line_fact "$_commit_paths_claim" branch) \
+            || error "cs cannot read $_commit_paths_claim/branch; nothing committed"
     fi
     if [ -e "$index.lock" ] || [ -L "$index.lock" ]; then
         error "$index.lock exists: another git command holds the index, or one crashed; nothing committed"

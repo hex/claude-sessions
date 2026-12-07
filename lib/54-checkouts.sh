@@ -521,19 +521,27 @@ _claim_take() {  # key, group, job, route, session
     fi
 }
 
-# The checkout's state at the first moment the job's taker runs: head, the
-# commit HEAD names; branch, the ref HEAD names (HEAD when detached); and
-# snapshot, cs_checkout_status's records. snapshot is made last, by ln, so
-# once it exists so do the other two. Nothing when snapshot exists. Called
-# directly.
-_claim_snapshot() {  # key, toplevel
-    local dir="$SESSIONS_ROOT/.checkouts/$1" top="$2" head branch stage
-    ! _claim_has "$dir" snapshot || return 0
+# Writes claim folder <key>'s head, the commit HEAD names in <toplevel>
+# now, and branch, the ref HEAD names (HEAD when detached), each whole. The
+# one writer of both: _claim_snapshot at the take, and cs -commit-paths
+# --accept-head, which holds the helper's lock. Called directly; errors.
+_claim_record_head() {  # key, toplevel
+    local dir="$SESSIONS_ROOT/.checkouts/$1" top="$2" head branch
     head=$( (unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR; cd -- "$top" && git rev-parse --verify -q HEAD) 2>/dev/null ) \
         && [ -n "$head" ] || error "cs cannot read the commit HEAD names in $top"
     branch=$( (unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR; cd -- "$top" && git symbolic-ref -q HEAD) 2>/dev/null ) || branch=HEAD
     cs_write_atomic "$dir/head" printf '%s\n' "$head" || error "cannot write $dir/head"
     cs_write_atomic "$dir/branch" printf '%s\n' "$branch" || error "cannot write $dir/branch"
+}
+
+# The checkout's state at the first moment the job's taker runs: head and
+# branch (_claim_record_head), and snapshot, cs_checkout_status's records.
+# snapshot is made last, by ln, so once it exists so do the other two.
+# Nothing when snapshot exists. Called directly.
+_claim_snapshot() {  # key, toplevel
+    local dir="$SESSIONS_ROOT/.checkouts/$1" top="$2" stage
+    ! _claim_has "$dir" snapshot || return 0
+    _claim_record_head "$1" "$top"
     stage=$(mktemp "$dir/.snapshot.XXXXXX") || error "cannot stage a snapshot in $dir"
     if ! cs_checkout_status "$top" "$stage"; then
         rm -f -- "$stage"
