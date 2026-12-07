@@ -17410,7 +17410,8 @@ _group_holding() {  # session dir
 # feature, a name that is no session, a group, an encrypted session and the
 # group itself, and a session already on the roster; the last two are told
 # by the folders (-ef), never by how the name is spelled. A group is no
-# member of another group: the add is refused in a session a roster names.
+# member of another group: the add is refused in a session a roster names,
+# and in an encrypted session (design F15).
 _group_add() {  # member --consent yes|no
     local m="${1:-}" consent="" roster consent_file lock same as=""
     [ $# -gt 0 ] && shift
@@ -17429,6 +17430,8 @@ _group_add() {  # member --consent yes|no
         yes | no) ;;
         *) error "Usage: cs -group add <member> --consent yes|no" ;;
     esac
+    ! _unattended_session_encrypted "$_GROUP_DIR" \
+        || error "cs -group add: $_GROUP_NAME is encrypted; an encrypted session is no group, as its jobs' briefs would be kept in plaintext"
     if same=$(_group_holding "$_GROUP_DIR"); then
         error "cs -group add: $_GROUP_NAME is a member of the group $same; a member is not a group"
     fi

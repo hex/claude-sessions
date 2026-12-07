@@ -739,6 +739,19 @@ test_group_add_refuses_in_a_session_that_is_a_member() {
     assert_not_exists "$CS_SESSIONS_ROOT/band/.cs/local/group/members" "band gets no roster" || return 1
 }
 
+# An encrypted session is no group: its jobs' briefs would sit in plaintext
+# under .cs/local/jobs (design F15), so cs -group add refuses in one.
+test_group_add_refuses_in_an_encrypted_session() {
+    local out rc=0
+    create_test_session studio > /dev/null
+    create_test_session game > /dev/null
+    : > "$CS_SESSIONS_ROOT/studio/.cs/local/vault"
+    out=$(_in_group studio add game --consent no 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the add in an encrypted session exits 1" || return 1
+    assert_eq "Error: cs -group add: studio is encrypted; an encrypted session is no group, as its jobs' briefs would be kept in plaintext" "$out" "the refusal says why" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/studio/.cs/local/group/members" "studio gets no roster" || return 1
+}
+
 run_test test_opening_a_group_attaches_each_member_as_its_own_token
 run_test test_a_group_is_not_served_with_remote
 run_test test_group_add_refuses_what_cannot_be_a_member
@@ -764,5 +777,6 @@ run_test test_a_read_job_closes_as_done_with_the_sessions_root_inside_a_reposito
 run_test test_a_whole_checkout_job_commits_with_the_sessions_root_inside_the_members_checkout
 run_test test_group_add_compares_sessions_by_identity
 run_test test_group_add_refuses_in_a_session_that_is_a_member
+run_test test_group_add_refuses_in_an_encrypted_session
 
 report_results
