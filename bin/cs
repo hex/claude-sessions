@@ -15817,6 +15817,49 @@ _claim_of_job() {  # folder, group, id
     printf '%s\n' "${rec##*$'\037'}"
 }
 
+# The claim folder whose claim names job <group>/<id>, printed, whatever
+# checkout it lies on: a member folder deleted, or deleted and made again,
+# no longer leads to it. rc 1 when no claim names the job; rc 2 when cs
+# cannot read the claims (.checkouts is a link or no folder, or a claim file
+# there is not a regular file it can read).
+_claim_naming_job() {  # group, id
+    local root="$SESSIONS_ROOT/.checkouts" c
+    [ -e "$root" ] || [ -L "$root" ] || return 1
+    if [ -L "$root" ] || [ ! -d "$root" ] || [ ! -r "$root" ] || [ ! -x "$root" ]; then
+        return 2
+    fi
+    for c in "$root"/*/claim; do
+        [ -e "$c" ] || [ -L "$c" ] || continue
+        if [ -L "$c" ] || [ ! -f "$c" ] || [ ! -r "$c" ]; then
+            return 2
+        fi
+        if [ "$(_claim_names "$c")" = "$1"$'\037'"$2" ]; then
+            printf '%s\n' "${c%/claim}"
+            return 0
+        fi
+    done
+    return 1
+}
+
+# The checkout the claim in claim folder <dir> holds, as its path line
+# names it, printed whenever the claim names one. rc 0 when that path still
+# keys to <dir>; rc 1 when the checkout is gone, or was deleted and made
+# again (another device and inode); rc 2, printing nothing, when the claim
+# names no path.
+_claim_checkout() {  # claim dir
+    local line path="" rec
+    [ -f "$1/claim" ] && [ ! -L "$1/claim" ] || return 2
+    while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in
+            "path: "?*) path="${line#path: }"; break ;;
+        esac
+    done < "$1/claim"
+    [ -n "$path" ] || return 2
+    printf '%s\n' "$path"
+    rec=$(cs_checkout_key "$path") || return 1
+    [ "${rec%%$'\037'*}" = "${1##*/}" ]
+}
+
 # True when claim folder <dir> holds the fact file <name> (taken, snapshot,
 # head, branch, commits, left, differs, shared) as a regular file.
 _claim_has() {  # claim dir, fact
@@ -17461,13 +17504,13 @@ _job_write_path_why() {  # path
 }
 
 # The state of job <id> of the group in <group dir>, derived, never stored:
-# closed when outcome exists; taken when the claim on the member's checkout
-# names this job and holds taken; sent when sent has a line; else new.
+# closed when outcome exists; taken when the claim that names this job
+# holds taken; sent when sent has a line; else new.
 _job_state() {  # group dir, id
     local dir="$1/.cs/local/jobs/$2" claim
     [ ! -f "$dir/outcome" ] || { printf 'closed\n'; return 0; }
     _job_record "$1" "$2" || return 1
-    if claim=$(_claim_of_job "$SESSIONS_ROOT/$_JOB_MEMBER" "${1##*/}" "$2") \
+    if claim=$(_claim_naming_job "${1##*/}" "$2") \
         && _claim_has "$claim" taken; then
         printf 'taken\n'
     elif [ -s "$dir/sent" ]; then
@@ -17699,20 +17742,22 @@ _job_close_verb() {  # <id> --as done|failed|abandoned
 # left refuses it, as does any changed path for a read job. done becomes
 # done-unverified, with the reason, when a commit is not reachable from HEAD
 # or changes a path outside the write set, when the helper left paths
-# differing from their commit, or when the checkout was shared. Runs in a
-# subshell, so its scratch folder's trap stays its own; called directly.
+# differing from their commit, or when the checkout was shared. The claim
+# is the one that names the job (_claim_naming_job), wherever the member's
+# folder now leads; when the checkout it names is gone or was made again,
+# the close reads no status and refuses done. Runs in a subshell, so its
+# scratch folder's trap stays its own; called directly.
 _job_close() (  # group, id, asked outcome
-    local group="$1" id="$2" asked="$3" gdir="$SESSIONS_ROOT/$1" jobdir dir="" rc=0 folder top=""
+    local group="$1" id="$2" asked="$3" gdir="$SESSIONS_ROOT/$1" jobdir dir="" rc=0 top="" ctop gone=""
     local key="" outcome reasons="" sha p line n=0 shown
     jobdir="$gdir/.cs/local/jobs/$id"
     unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
     _job_record "$gdir" "$id" || error "cs -group job-close: $group has no job $id"
-    folder="$SESSIONS_ROOT/$_JOB_MEMBER"
-    dir=$(_claim_of_job "$folder" "$group" "$id") || rc=$?
+    dir=$(_claim_naming_job "$group" "$id") || rc=$?
     case "$rc" in
         0) key="${dir##*/}" ;;
         1) dir="" ;;
-        *) error "cs -group job-close: cs cannot read the claim on $_JOB_MEMBER's checkout; job $group/$id stays open" ;;
+        *) error "cs -group job-close: cs cannot read the claims in $SESSIONS_ROOT/.checkouts; job $group/$id stays open" ;;
     esac
     if [ -f "$jobdir/outcome" ]; then
         outcome=$(_job_outcome_of "$jobdir")
@@ -17730,9 +17775,20 @@ _job_close() (  # group, id, asked outcome
     local tmp="$_commit_paths_scratch"
     : > "$tmp/new"
     : > "$tmp/commits"
+    rc=0
     if [ -n "$dir" ] && _claim_has "$dir" taken && _claim_has "$dir" snapshot; then
-        top=$(cd -- "$folder" && git rev-parse --show-toplevel 2>/dev/null) && [ -n "$top" ] \
-            || error "cs -group job-close: cs cannot read git in $folder; job $group/$id stays open"
+        _claim_commits "$dir" > "$tmp/commits" \
+            || error "cs -group job-close: cs cannot read $dir/commits; job $group/$id stays open"
+        ctop=$(_claim_checkout "$dir") || rc=$?
+        case "$rc" in
+            0) ;;
+            1) gone="$ctop" ;;
+            *) error "cs -group job-close: the claim in $dir names no checkout; job $group/$id stays open" ;;
+        esac
+    fi
+    if [ -n "$dir" ] && [ -z "$gone" ] && _claim_has "$dir" taken && _claim_has "$dir" snapshot; then
+        top=$(cd -- "$ctop" && git rev-parse --show-toplevel 2>/dev/null) && [ -n "$top" ] \
+            || error "cs -group job-close: cs cannot read git in $ctop; job $group/$id stays open"
         cs_checkout_status "$top" "$tmp/now" \
             || error "cs -group job-close: git status failed in $top; job $group/$id stays open"
         _commit_paths_paths < "$tmp/now" > "$tmp/now.paths"
@@ -17744,8 +17800,6 @@ _job_close() (  # group, id, asked outcome
         cat -- "$tmp/snap.paths" "$tmp/left" > "$tmp/accounted" \
             && _commit_paths_minus "$tmp/now.paths" "$tmp/accounted" > "$tmp/new" \
             || error "cs -group job-close: cs cannot compare the checkout with the job's snapshot; job $group/$id stays open"
-        _claim_commits "$dir" > "$tmp/commits" \
-            || error "cs -group job-close: cs cannot read $dir/commits; job $group/$id stays open"
     fi
     : > "$tmp/shared"
     : > "$tmp/differs"
@@ -17767,6 +17821,8 @@ _job_close() (  # group, id, asked outcome
 
     outcome="$asked"
     if [ "$asked" = "done" ]; then
+        [ -z "$gone" ] \
+            || error "job $group/$id cannot close as done: the checkout its claim names, $gone, is gone; close it as failed or abandoned"
         [ -n "$top" ] \
             || error "job $group/$id was never taken, so nothing shows it done; close it as failed or abandoned"
         if [ "$_JOB_MODE" = write ] && [ ! -s "$tmp/commits" ]; then

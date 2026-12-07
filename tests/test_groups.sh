@@ -593,6 +593,52 @@ test_commit_paths_with_a_job_refuses_a_read_job_and_another_branch() {
     assert_eq "" "$(git -C "$game" log --oneline "$branch"..other)" "nothing was committed" || return 1
 }
 
+# A job whose member folder is gone still closes: one never taken has no
+# claim, and one whose claim names a checkout that is gone closes as failed
+# or abandoned, releasing that claim, though not as done, which nothing can
+# show; then the member leaves the roster.
+test_a_job_whose_member_folder_is_gone_closes() {
+    local game id0 id1 claim out rc=0
+    _studio_with_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    printf 'brief\n' > "$TEST_TMPDIR/brief.md"
+    id0=$(_in_group studio job-new --member game --mode write --brief "$TEST_TMPDIR/brief.md") || return 1
+    id1=$(_self_job_on_game) || return 1
+    claim=$(_claim_dir "$game")
+    rm -rf "$game"
+    _in_group studio job-close "$id0" --as abandoned > /dev/null || return 1
+    assert_eq "outcome: abandoned" "$(cat "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id0/outcome")" "the job never taken closes" || return 1
+    out=$(_in_group studio job-close "$id1" --as "done" 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the close as done exits 1" || return 1
+    assert_eq "Error: job studio/$id1 cannot close as done: the checkout its claim names, $game, is gone; close it as failed or abandoned" "$out" "the refusal says why" || return 1
+    assert_file_exists "$claim/claim" "the claim stays" || return 1
+    _in_group studio job-close "$id1" --as abandoned > /dev/null || return 1
+    assert_eq "outcome: abandoned" "$(cat "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id1/outcome")" "the taken job closes as abandoned" || return 1
+    assert_not_exists "$claim" "its claim is released" || return 1
+    _in_group studio rm game > /dev/null || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/studio/.cs/local/group/members" "game leaves the roster" || return 1
+}
+
+# A member folder deleted and made again at the same path is another
+# checkout: the close of the job that held the first one releases that
+# claim, and a new job on the folder made again goes ahead.
+test_a_job_close_releases_its_claim_after_the_member_folder_is_made_again() {
+    local game id claim id2
+    _studio_with_game || return 1
+    create_test_session band > /dev/null
+    _in_group band add game --consent no > /dev/null || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    id=$(_self_job_on_game) || return 1
+    claim=$(_claim_dir "$game")
+    rm -rf "$game"
+    create_test_session_with_git game > /dev/null
+    [ "$(_claim_dir "$game")" != "$claim" ] || { echo "  the folder made again has the first one's key"; return 77; }
+    _in_group studio job-close "$id" --as abandoned > /dev/null || return 1
+    assert_not_exists "$claim" "the first checkout's claim is released" || return 1
+    id2=$(_in_group band job-new --member game --mode write --self --brief "$TEST_TMPDIR/brief.md") || return 1
+    assert_eq "$(printf 'group: band\njob: %s\nmember: game\npath: %s' "$id2" "$game")" "$(cat "$(_claim_dir "$game")/claim")" "a new job holds the folder made again" || return 1
+}
+
 run_test test_opening_a_group_attaches_each_member_as_its_own_token
 run_test test_a_group_is_not_served_with_remote
 run_test test_group_add_refuses_what_cannot_be_a_member
@@ -612,5 +658,7 @@ run_test test_job_close_of_a_read_job_refuses_done_over_a_changed_path
 run_test test_a_shared_checkout_needs_accept_shared_and_closes_done_unverified
 run_test test_job_close_gives_done_unverified_for_a_commit_off_head_or_outside_the_write_set
 run_test test_commit_paths_with_a_job_refuses_a_read_job_and_another_branch
+run_test test_a_job_whose_member_folder_is_gone_closes
+run_test test_a_job_close_releases_its_claim_after_the_member_folder_is_made_again
 
 report_results

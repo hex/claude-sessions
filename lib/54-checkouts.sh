@@ -222,6 +222,49 @@ _claim_of_job() {  # folder, group, id
     printf '%s\n' "${rec##*$'\037'}"
 }
 
+# The claim folder whose claim names job <group>/<id>, printed, whatever
+# checkout it lies on: a member folder deleted, or deleted and made again,
+# no longer leads to it. rc 1 when no claim names the job; rc 2 when cs
+# cannot read the claims (.checkouts is a link or no folder, or a claim file
+# there is not a regular file it can read).
+_claim_naming_job() {  # group, id
+    local root="$SESSIONS_ROOT/.checkouts" c
+    [ -e "$root" ] || [ -L "$root" ] || return 1
+    if [ -L "$root" ] || [ ! -d "$root" ] || [ ! -r "$root" ] || [ ! -x "$root" ]; then
+        return 2
+    fi
+    for c in "$root"/*/claim; do
+        [ -e "$c" ] || [ -L "$c" ] || continue
+        if [ -L "$c" ] || [ ! -f "$c" ] || [ ! -r "$c" ]; then
+            return 2
+        fi
+        if [ "$(_claim_names "$c")" = "$1"$'\037'"$2" ]; then
+            printf '%s\n' "${c%/claim}"
+            return 0
+        fi
+    done
+    return 1
+}
+
+# The checkout the claim in claim folder <dir> holds, as its path line
+# names it, printed whenever the claim names one. rc 0 when that path still
+# keys to <dir>; rc 1 when the checkout is gone, or was deleted and made
+# again (another device and inode); rc 2, printing nothing, when the claim
+# names no path.
+_claim_checkout() {  # claim dir
+    local line path="" rec
+    [ -f "$1/claim" ] && [ ! -L "$1/claim" ] || return 2
+    while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in
+            "path: "?*) path="${line#path: }"; break ;;
+        esac
+    done < "$1/claim"
+    [ -n "$path" ] || return 2
+    printf '%s\n' "$path"
+    rec=$(cs_checkout_key "$path") || return 1
+    [ "${rec%%$'\037'*}" = "${1##*/}" ]
+}
+
 # True when claim folder <dir> holds the fact file <name> (taken, snapshot,
 # head, branch, commits, left, differs, shared) as a regular file.
 _claim_has() {  # claim dir, fact
