@@ -347,12 +347,11 @@ _commit_paths_rewind() {  # tmp folder, prev, start's branch or "", index file, 
     : > "$left"
     if ! _commit_paths_branches "$tmp/branches.after" \
         || ! _commit_paths_branch_changes "$tmp/branches.before" "$tmp/branches.after" > "$tmp/branch_changes"; then
-        printf '  %s\n' "cs cannot list the branches, so it moved none" >> "$left"
-        : > "$tmp/branch_changes"
-    elif [ -s "$tmp/branch_changes" ] \
+        _commit_paths_leave_as_found "$tmp" "$prev" "$startref" "$own" "list the branches"
+    fi
+    if [ -s "$tmp/branch_changes" ] \
         && ! { top=$(git rev-parse --show-toplevel) && git worktree list --porcelain -z > "$tmp/worktrees"; }; then
-        printf '  %s\n' "cs cannot list the worktrees, so it moved no branch" >> "$left"
-        : > "$tmp/branch_changes"
+        _commit_paths_leave_as_found "$tmp" "$prev" "$startref" "$own" "list the worktrees"
     fi
     while read -r ref old new; do
         if [ "$new" = - ]; then
@@ -422,6 +421,33 @@ _commit_paths_rewind() {  # tmp folder, prev, start's branch or "", index file, 
     # git status reads against HEAD: with HEAD elsewhere every file it lists
     # would read as a hook's change.
     if [ -n "$head_ok" ]; then
+        _commit_paths_print_others "$tmp"
+    else
+        printf '%s\n' "HEAD is not where the work started, so cs cannot say whether a hook changed files that were not named" >&2
+    fi
+    _commit_paths_print_named_lost "$tmp"
+    exit 5
+}
+
+# The undo cannot read what it needs to decide what it may move: it moves
+# nothing, leaving HEAD, the branches and the index as git left them, and
+# exits 5 naming them and <own>, the commit cs made, when it is known.
+_commit_paths_leave_as_found() {  # tmp folder, prev, start's branch or "", own commit or "", what cs cannot read
+    local tmp="$1" prev="$2" startref="$3" own="$4" v
+    printf '%s\n' "cs put nothing back, as it cannot $5; left:" >&2
+    printf '  %s\n' "HEAD is $(_commit_paths_head_now)" >&2
+    if [ -n "$startref" ]; then
+        if v=$(git rev-parse --verify -q "$startref"); then
+            printf '  %s\n' "$startref is at $v" >&2
+        else
+            printf '  %s\n' "$startref is gone" >&2
+        fi
+    fi
+    printf '  %s\n' "the index is as git left it" >&2
+    if [ -n "$own" ]; then
+        printf '  %s\n' "the commit cs made is $own" >&2
+    fi
+    if _commit_paths_head_is "$prev" "$startref"; then
         _commit_paths_print_others "$tmp"
     else
         printf '%s\n' "HEAD is not where the work started, so cs cannot say whether a hook changed files that were not named" >&2

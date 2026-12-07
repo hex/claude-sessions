@@ -1384,6 +1384,54 @@ a hook also changed these files that were not named; they stay as it left them:
 hooked" "$(cat "$REPO/code/c.txt")" "the file stays as the hook left it" || return 1
 }
 
+# A post-commit hook checks out a new branch, and git then fails to list the
+# branches, or the worktrees. The helper cannot tell what it may move, so it
+# moves nothing: HEAD, the branches and the index stay as git left them, and
+# it exits 5 naming them and its commit.
+test_an_undo_that_cannot_read_the_branches_moves_nothing() {
+    _mk_repo
+    local start branch own what real oldpath
+    start=$(git -C "$REPO" rev-parse HEAD)
+    branch=$(git -C "$REPO" symbolic-ref HEAD)
+    real=$(type -P git)
+    mkdir -p "$TEST_TMPDIR/bin"
+    printf '#!/bin/bash\nfor a in "$@"; do\n    if [ -e "%s/fail-$a" ]; then exit 1; fi\ndone\nexec "%s" "$@"\n' \
+        "$TEST_TMPDIR" "$real" > "$TEST_TMPDIR/bin/git"
+    chmod +x "$TEST_TMPDIR/bin/git"
+    for what in for-each-ref worktree; do
+        rm -f "$TEST_TMPDIR"/fail-*
+        git -C "$REPO" checkout -q "${branch#refs/heads/}"
+        git -C "$REPO" branch -q -D other 2>/dev/null || true
+        git -C "$REPO" update-ref "$branch" "$start"
+        git -C "$REPO" reset -q --hard
+        _hook post-commit "git rev-parse HEAD > .git/made
+touch '$TEST_TMPDIR/fail-$what'
+git checkout -q -b other"
+        _snap
+        echo "$what" > "$REPO/art/a.txt"
+        _name art/a.txt
+        oldpath=$PATH
+        PATH="$TEST_TMPDIR/bin:$PATH"
+        _commit_paths -m one --since "$start" --within art/ --snapshot "$TEST_TMPDIR/snap"
+        PATH=$oldpath
+        own=$(cat "$REPO/.git/made")
+        assert_eq "5" "$RC" "nothing is undone ($what): $ERR" || return 1
+        assert_eq "refs/heads/other" "$(git -C "$REPO" symbolic-ref HEAD)" "HEAD stays as the hook left it ($what)" || return 1
+        assert_eq "$own" "$(git -C "$REPO" rev-parse "$branch")" "the start's branch keeps the commit ($what)" || return 1
+        case "$what" in
+            for-each-ref) what="list the branches" ;;
+            worktree) what="list the worktrees" ;;
+        esac
+        assert_eq "git committed $own, but a hook moved HEAD or a branch during the call:
+cs put nothing back, as it cannot $what; left:
+  HEAD is refs/heads/other at $own
+  $branch is at $own
+  the index is as git left it
+  the commit cs made is $own
+HEAD is not where the work started, so cs cannot say whether a hook changed files that were not named" "$ERR" "the helper names the state ($what)" || return 1
+    done
+}
+
 run_test test_commits_the_named_paths_and_nothing_else
 run_test test_runs_from_a_folder_below_the_toplevel
 run_test test_refuses_a_path_outside_the_write_set
@@ -1458,4 +1506,5 @@ run_test test_a_branch_a_hook_checks_out_in_a_new_worktree_stays
 run_test test_an_undone_call_names_the_named_files_a_hook_reset
 run_test test_a_branch_a_hook_forces_onto_the_start_is_named
 run_test test_an_undo_that_ends_in_exit_5_names_the_files_a_hook_changed
+run_test test_an_undo_that_cannot_read_the_branches_moves_nothing
 report_results
