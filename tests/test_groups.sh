@@ -2187,6 +2187,51 @@ test_the_checkout_gate_names_a_stale_claim_and_refuses_a_broken_one() {
     assert_not_exists "$TEST_TMPDIR/argv" "claude never started" || return 1
 }
 
+# job-send to a member that runs (here seen by ps alone, with no lock), or
+# that never said yes to being spawned with a job, sends the job as task
+# mail: from the group, carrying the job, with the one-line body that names
+# the brief, the helper and the report; sent records the mail's id, and the
+# job is sent, by mail. No claim is published and no seed staged until the
+# member's user accepts it; a plain spawn of the running member is refused
+# as live (architecture 4.6, 5.7; design test 4).
+test_job_send_mails_a_running_or_unconsenting_member() {
+    local id idb game doc tab=$'\t' out rc=0 at mid member
+    _studio_with_consenting_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    printf '# Brief\n\nPaint the sky.\n' > "$TEST_TMPDIR/brief.md"
+    id=$(_in_group studio job-new --member game --mode write --write art/ --brief "$TEST_TMPDIR/brief.md") || return 1
+    idb=$(_in_group studio job-new --member backend --mode write --write art/ --brief "$TEST_TMPDIR/brief.md") || return 1
+    printf '%s\n' "claude --name game" > "$TEST_TMPDIR/ps-lines"
+    for member in game backend; do
+        [ "$member" = game ] || id="$idb"
+        out=$(_in_group studio job-send "$id" 2>&1) || { printf '%s\n' "$out"; return 1; }
+        doc=$(cat "$CS_SESSIONS_ROOT/$member/.cs/local/mail/new"/*.json)
+        mid=$(printf '%s' "$doc" | jq -r .id)
+        assert_eq "studio|$member|task|$id" "$(printf '%s' "$doc" | jq -r '[.from, .to, .kind, .job] | join("|")')" "the mail to $member is the group's task, carrying the job" || return 1
+        assert_eq "Job studio/$id: read the brief at $CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/brief.md, change only its write set, commit only with cs -commit-paths --job studio/$id, then report with cs -msg studio -k result \"$id: <what landed>\"" \
+            "$(printf '%s' "$doc" | jq -r .body)" "the body names the brief, the helper and the report" || return 1
+        at=$(cut -f 1 "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/sent")
+        assert_eq "$at${tab}mail${tab}$mid" "$(cat "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/sent")" "sent records the mail's id" || return 1
+        assert_not_exists "$(_claim_dir "$CS_SESSIONS_ROOT/$member")" "no claim on $member until it is accepted" || return 1
+        assert_eq "" "$(ls -A "$CS_SESSIONS_ROOT/.spawn" 2> /dev/null)" "no seed for $member" || return 1
+    done
+    assert_eq "$(printf '%s\037game\037sent\037mail\037-\n%s\037backend\037sent\037mail\037-' "$(sed -n 1p <<< "$(_in_group studio jobs --porcelain | cut -d $'\037' -f 1)")" "$idb")" \
+        "$(_in_group studio jobs --porcelain)" "both jobs are sent, by mail" || return 1
+    out=$(env -u CLAUDE_SESSION_NAME "$CS_BIN" -spawn game --task t 2>&1) || rc=$?
+    assert_eq "1|Error: Session game is already live" "$rc|$out" "a plain spawn of the running member is refused as live" || return 1
+    assert_not_exists "$FAKE_TMUX_DIR/log" "and opens no window" || return 1
+}
+
+# Only job-send puts a job on a mail: cs -msg, with _MAIL_JOB_ID in its
+# environment, sends a plain task (architecture 5.7).
+test_cs_msg_never_takes_a_job_from_the_environment() {
+    _studio_with_consenting_game || return 1
+    _MAIL_JOB_ID=1765000000-4242-17 CLAUDE_SESSION_NAME=studio "$CS_BIN" -msg game -k task "paint the sky" > /dev/null 2>&1 || return 1
+    assert_eq "studio|task|paint the sky|false" \
+        "$(jq -r '[.from, .kind, .body, has("job")] | map(tostring) | join("|")' "$CS_SESSIONS_ROOT/game/.cs/local/mail/new"/*.json)" \
+        "the mail carries no job" || return 1
+}
+
 run_test test_opening_a_group_attaches_each_member_as_its_own_token
 run_test test_a_group_is_not_served_with_remote
 run_test test_group_add_refuses_what_cannot_be_a_member
@@ -2251,5 +2296,7 @@ run_test test_the_checkout_gate_refuses_an_open_of_a_member_a_job_holds
 run_test test_the_checkout_gate_shares_the_checkout_on_y
 run_test test_the_checkout_gate_asks_before_a_remote_serve
 run_test test_the_checkout_gate_names_a_stale_claim_and_refuses_a_broken_one
+run_test test_job_send_mails_a_running_or_unconsenting_member
+run_test test_cs_msg_never_takes_a_job_from_the_environment
 
 report_results
