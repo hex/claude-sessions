@@ -12984,9 +12984,10 @@ _spawn_refuse_unclaimed_job() {  # name, group/id
 _spawn_precheck() {  # name, [window], [asker], [job]
     local name="$1" window="${2:-$1}" asker="${3:-cs -spawn}" job="${4:-}"
     command -v "${CS_TMUX_BIN:-tmux}" >/dev/null 2>&1 || error "$asker needs tmux"
-    local writer rc=0 kind="" f1="" f2="" f3="" f4="" f5=""
+    local writer rc=0 kind="" f1="" f2="" f3="" f4=""
     writer=$(cs_checkout_writer "$SESSIONS_ROOT/$name") || rc=$?
-    [ -z "$writer" ] || IFS=$'\037' read -r kind f1 f2 f3 f4 f5 <<< "$writer"
+    # The sixth field, a claim's folder, is read into _ so f4 is the taker.
+    [ -z "$writer" ] || IFS=$'\037' read -r kind f1 f2 f3 f4 _ <<< "$writer"
     case "$rc:$kind" in
         0:session)
             # The same sessions-root entry, typed in another letter case on a

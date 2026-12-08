@@ -1904,7 +1904,7 @@ _studio_with_consenting_game() {
 # run, a feature and a job with no brief are refused by name; none stages
 # a seed or opens a window (architecture 5.4).
 test_a_job_spawn_carries_its_job_on_seed_line_2_with_the_members_consent() {
-    local id idb out rc seed="$CS_SESSIONS_ROOT/.spawn/game.seed" tab=$'\t' args expected
+    local id idb out rc seed="$CS_SESSIONS_ROOT/.spawn/game.seed" tab=$'\t' args expected member job extra
     _studio_with_consenting_game || return 1
     printf '# Brief\n\nPaint the sky.\n' > "$TEST_TMPDIR/brief.md"
     id=$(_in_group studio job-new --member game --mode write --write art/ --brief "$TEST_TMPDIR/brief.md") || return 1
@@ -1918,12 +1918,12 @@ test_a_job_spawn_carries_its_job_on_seed_line_2_with_the_members_consent() {
             *"|--unattended") expected="Error: cs -spawn --job: a job is no unattended run; drop --unattended" ;;
             *"|nobrief") expected="Error: cs -spawn --job needs --brief <file>, the job's brief" ;;
         esac
-        set -- $(printf '%s' "$args" | tr '|' ' ')
+        IFS='|' read -r member job extra <<< "$args"
         rc=0
-        case "${3:-}" in
-            nobrief) out=$(CLAUDE_SESSION_NAME=studio "$CS_BIN" -spawn "$1" --job "$2" --task t 2>&1) || rc=$? ;;
-            --unattended) out=$(CLAUDE_SESSION_NAME=studio "$CS_BIN" -spawn "$1" --job "$2" --unattended --brief "$TEST_TMPDIR/brief.md" 2>&1) || rc=$? ;;
-            *) out=$(CLAUDE_SESSION_NAME=studio "$CS_BIN" -spawn "$1" --job "$2" --brief "$TEST_TMPDIR/brief.md" 2>&1) || rc=$? ;;
+        case "$extra" in
+            nobrief) out=$(CLAUDE_SESSION_NAME=studio "$CS_BIN" -spawn "$member" --job "$job" --task t 2>&1) || rc=$? ;;
+            --unattended) out=$(CLAUDE_SESSION_NAME=studio "$CS_BIN" -spawn "$member" --job "$job" --unattended --brief "$TEST_TMPDIR/brief.md" 2>&1) || rc=$? ;;
+            *) out=$(CLAUDE_SESSION_NAME=studio "$CS_BIN" -spawn "$member" --job "$job" --brief "$TEST_TMPDIR/brief.md" 2>&1) || rc=$? ;;
         esac
         assert_eq "1" "$rc" "cs -spawn $args exits 1: $out" || return 1
         assert_eq "$expected" "$out" "cs -spawn $args says why" || return 1
