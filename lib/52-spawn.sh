@@ -140,14 +140,31 @@ _spawn_same_entry() {  # path, path
     _cs_checkout_key_ok "$a" && [ "$a" = "$b" ]
 }
 
+# True when <group> is a base session whose roster names <member> and whose
+# consent file holds the member's yes to being spawned with a job.
+_spawn_job_consented() {  # group, member
+    local members m
+    case "$1" in
+        '' | *@* | */* | . | ..) return 1 ;;
+    esac
+    is_session_dir "$SESSIONS_ROOT/$1" || return 1
+    members=$(_group_members "$SESSIONS_ROOT/$1") || return 1
+    while IFS= read -r m; do
+        [ "$m" != "$2" ] || { _group_consents "$1" "$2"; return; }
+    done <<< "$members"
+    return 1
+}
+
 # Pre-window checks that must pass BEFORE the seed is written, so a refused
 # spawn never leaves a pending seed behind. Who writes in <name>'s checkout
 # is cs_checkout_writer's answer: a session running there, seen by its lock
-# or by ps, refuses the spawn.
+# or by ps, refuses the spawn, and so does a job's claim there, but the
+# claim of <job> (<group>/<id>, the job a cs -spawn --job carries) that no
+# session has taken yet.
 # The window to open is named <window>, the session name unless given, and
 # <asker> names the cs command that wants it (cs -spawn unless given).
-_spawn_precheck() {  # name, [window], [asker]
-    local name="$1" window="${2:-$1}" asker="${3:-cs -spawn}"
+_spawn_precheck() {  # name, [window], [asker], [job]
+    local name="$1" window="${2:-$1}" asker="${3:-cs -spawn}" job="${4:-}"
     command -v "${CS_TMUX_BIN:-tmux}" >/dev/null 2>&1 || error "$asker needs tmux"
     local writer rc=0 kind="" f1="" f2="" f3="" f4=""
     writer=$(cs_checkout_writer "$SESSIONS_ROOT/$name") || rc=$?
@@ -164,7 +181,10 @@ _spawn_precheck() {  # name, [window], [asker]
             error "Session $f1 is live in $name's checkout"
             ;;
         0:claim)
-            error "Session $name's checkout is held by job $f1/$f2; it takes no other spawn until that job is closed (/job list in $f1)"
+            if [ -z "$job" ] || [ "$f1/$f2" != "$job" ]; then
+                error "Session $name's checkout is held by job $f1/$f2; it takes no other spawn until that job is closed (/job list in $f1)"
+            fi
+            [ "$f4" = - ] || error "job $job is already taken by session $f4; it takes no second spawn"
             ;;
         1:*) ;;
         3:stale)
@@ -277,7 +297,7 @@ EOF
 }
 
 run_spawn() {
-    local name="" brief="" unattended=""
+    local name="" brief="" unattended="" job=""
     local usage='Usage: cs -spawn <name> [--brief <file> [--unattended]] [--task "..."] ...'
     local tasks
     tasks=()
@@ -303,6 +323,11 @@ run_spawn() {
                 [ -s "$1" ] || error "cs -spawn --brief: $1 is empty"
                 brief="$1";;
             --unattended) unattended=1;;
+            --job)
+                [ $# -ge 2 ] || error "--job needs a job id"
+                shift
+                [ -z "$job" ] || error "cs -spawn takes one --job"
+                job="$1";;
             -*) error "Unknown option: $1. $usage";;
             *)
                 [ -z "$name" ] || error "cs -spawn takes exactly one session name"
@@ -317,6 +342,15 @@ run_spawn() {
         cs_split_worktree_name "$name" || error "cs -spawn --unattended needs a feature name, <base>@<task>: $name"
         [ -n "$brief" ] || error "cs -spawn --unattended needs --brief <file>"
         [ "${#tasks[@]}" -eq 0 ] || error "cs -spawn --unattended takes its tasks from the brief's ## Tasks; drop --task"
+    fi
+    # A job (lib/54-groups.sh) is a group's work for a base session on its
+    # roster, carried by the job's brief; its id rides on line 2 of the seed.
+    if [ -n "$job" ]; then
+        _job_id_ok "$job" || error "cs -spawn --job: $job is not a job id"
+        [ -z "$unattended" ] || error "cs -spawn --job: a job is no unattended run; drop --unattended"
+        ! cs_split_worktree_name "$name" \
+            || error "cs -spawn --job: $name is a feature; a job goes to a base session on the group's roster"
+        [ -n "$brief" ] || error "cs -spawn --job needs --brief <file>, the job's brief"
     fi
     if cs_split_worktree_name "$name"; then
         [ -z "$brief" ] || _require_feature_brief "$brief"
@@ -342,13 +376,20 @@ run_spawn() {
     # user. Another session's work goes through task mail they accept; a
     # terminal outside any session, and the base briefing one of its own
     # features, are that user. A feature is not its base's user, nor a
-    # sibling's.
-    if [ -n "$spawner" ] && { [ "${#tasks[@]}" -gt 0 ] || [ -n "$brief" ]; } \
+    # sibling's. A group's job reaches a member of its roster that said yes,
+    # at /group add, to being spawned with one (_group_consents), and only
+    # while the job is open (_job_check_takeable).
+    local refusal="session $spawner cannot hand work to the existing session $name; send it as task mail for $name's user to accept: cs -msg $name --kind task \"<task>\""
+    if [ -n "$job" ]; then
+        [ -n "$spawner" ] || error "cs -spawn --job runs inside the group's own session; CLAUDE_SESSION_NAME is not set"
+        _spawn_job_consented "$spawner" "$name" || error "$refusal"
+        _job_check_takeable "$spawner" "$job" "$name"
+    elif [ -n "$spawner" ] && { [ "${#tasks[@]}" -gt 0 ] || [ -n "$brief" ]; } \
         && is_session_dir "$SESSIONS_ROOT/$name" \
         && ! { [ "$name" != "${name%%@*}" ] && [ "$spawner" = "${name%%@*}" ]; }; then
-        error "session $spawner cannot hand work to the existing session $name; send it as task mail for $name's user to accept: cs -msg $name --kind task \"<task>\""
+        error "$refusal"
     fi
-    _spawn_precheck "$name"
+    _spawn_precheck "$name" "$name" "cs -spawn" "${job:+$spawner/$job}"
     # One token per spawn, for the window command and the seed alike. The
     # launch consumes the seed unasked only when the two match.
     local token
@@ -374,9 +415,9 @@ run_spawn() {
         # One printf for the lines before the brief, so one status covers
         # them: a brace group reports only its LAST command. An empty array is
         # unbound under bash 3.2's set -u; the guard expands to nothing then.
-        local _payload _t
+        local _payload _t _tab=$'\t'
         _payload="$token
-$spawner
+$spawner${job:+$_tab$job}
 "
         for _t in ${tasks[@]+"${tasks[@]}"}; do _payload="$_payload$_t
 "; done
