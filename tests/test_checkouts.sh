@@ -351,25 +351,33 @@ test_spawn_into_a_linked_session_typed_in_another_case_is_the_session_itself() {
 }
 
 # Every entry cs keeps right under the sessions root is in the one list of
-# them that cs_checkout_status drops (_CS_ROOT_RECORDS, lib/54-checkouts.sh):
-# each name cs's code writes after the root, in lib/, hooks/, skills/ and
-# the scripts of bin/ that are not built from lib/, is one of its names
-# (. and .., which only start a glob of the root's dot entries, aside). A
-# folder /finish sets aside is written from variables (.landing-$wt.$$) or
-# read through a glob (.landing-*.*), so the scan reads its prefix, alone or
-# followed by *.*: that prefix must be one of _CS_ROOT_ASIDES.
+# them that cs_checkout_status drops (_CS_ROOT_RECORDS and _CS_ROOT_ASIDES,
+# lib/54-checkouts.sh): each name cs's code writes after the root, in lib/,
+# hooks/, skills/ and the scripts of bin/ that are not built from lib/
+# (comment lines aside), is one of its names (. and .., which only start a
+# glob of the root's dot entries, aside). A name built from variables is
+# read with $$ as a pid and every other variable as a worktree's name, so
+# the folder /finish sets aside, .landing-$wt.$$, is one, and .landing-$wt
+# or .retire-$wt.log is none. A glob of those folders is one of the
+# _CS_ROOT_ASIDES prefixes followed by *.* (.landing-*.*).
 test_every_record_cs_keeps_under_the_sessions_root_is_one_status_drops() {
-    local repo names name missing=""
+    local repo names name made missing=""
     repo=$(cd "$SCRIPT_DIR/.." && pwd)
-    names=$(grep -rhoE '(SESSIONS_ROOT|\.claude-sessions)[}"]*/[.A-Za-z][A-Za-z0-9_.*-]*' \
+    names=$(grep -rhE '(SESSIONS_ROOT|\.claude-sessions)[}"]*/[.A-Za-z]' \
         "$repo/lib" "$repo/hooks" "$repo/skills" "$repo/bin/cs-secrets" "$repo/bin/cs-statusline" "$repo/bin/cs-subagent-statusline" \
+        | grep -vE '^[[:space:]]*#' \
+        | grep -oE '(SESSIONS_ROOT|\.claude-sessions)[}"]*/[.A-Za-z]([A-Za-z0-9_.*-]|[$][{][A-Za-z0-9_]*[}]|[$][A-Za-z0-9_$]+)*' \
         | sed 's|.*/||' | grep -vxE '\.\.?' | env LC_ALL=C sort -u)
     case "$names" in
         *.checkouts*) ;;
         *) echo "  FAIL: the scan found no .checkouts, so it reads no code: $names"; return 1 ;;
     esac
     while IFS= read -r name; do
-        bash -c 'source "$1/lib/54-checkouts.sh" && { _cs_root_record "$2" || case " $_CS_ROOT_ASIDES " in *" ${2%"*.*"} "*) true ;; *) false ;; esac; }' _ "$repo" "$name" \
+        made=$(printf '%s' "$name" | sed -e 's/[$][$]/4242/g' -e 's/[$][{][A-Za-z0-9_]*[}]/wt/g' -e 's/[$][A-Za-z0-9_]*/wt/g')
+        bash -c 'source "$1/lib/54-checkouts.sh" && case "$2" in
+                *"*.*") case " $_CS_ROOT_ASIDES " in *" ${2%"*.*"} "*) true ;; *) false ;; esac ;;
+                *) _cs_root_record "$3" ;;
+            esac' _ "$repo" "$name" "$made" \
             || missing="$missing $name"
     done <<< "$names"
     assert_eq "" "$missing" "entries cs writes under the sessions root that the list lacks" || return 1
