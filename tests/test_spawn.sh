@@ -134,6 +134,16 @@ test_a_task_shaped_like_a_job_leaves_seed_line_2_the_bare_spawner() {
     assert_not_exists "$CS_SESSIONS_ROOT/.checkouts" "no job is taken" || return 1
 }
 
+# A spawn draws its own token: one named in the environment is never used,
+# so nobody outside cs can pick the token a seed is taken by.
+test_a_spawn_never_takes_its_token_from_the_environment() {
+    _SPAWN_GIVEN_TOKEN=00000000000000000000000000000000 CLAUDE_SESSION_NAME="boss" "$CS_BIN" -spawn worker --task t > /dev/null 2>&1 || return 1
+    case "$(sed -n 1p "$(SEED)")" in
+        00000000000000000000000000000000 | '') echo "  FAIL: the seed's token is '$(sed -n 1p "$(SEED)")'"; return 1 ;;
+    esac
+    assert_eq "32" "$(sed -n 1p "$(SEED)" | tr -d '\n' | wc -c | tr -d ' ')" "the token is 32 hex digits" || return 1
+}
+
 test_spawn_tmux_targets_are_exact_match_anchored() {
     "$CS_BIN" -spawn worker >/dev/null 2>&1 || return 1
     # Resolver commands must anchor with =; the options commands must NOT
@@ -1151,6 +1161,7 @@ run_test test_spawn_rejects_bad_names_and_missing_tmux
 run_test test_spawn_rejects_live_target
 run_test test_spawn_writes_seed_and_opens_window
 run_test test_a_task_shaped_like_a_job_leaves_seed_line_2_the_bare_spawner
+run_test test_a_spawn_never_takes_its_token_from_the_environment
 run_test test_spawn_without_task_writes_no_seed
 run_test test_spawn_rejects_an_invalid_spawner_name
 run_test test_spawn_stages_the_brief_inside_the_seed
