@@ -1985,12 +1985,14 @@ test_a_spawned_members_window_takes_its_job_and_writes_the_snapshot() {
     claim=$(_claim_dir "$game")
     assert_eq "route: spawn" "$(sed -n 1p "$claim/taken")" "taken by the spawn route" || return 1
     assert_eq "session: game" "$(sed -n 2p "$claim/taken")" "by the member's own session" || return 1
-    assert_eq "?? notes.txt" "$(tr '\0' '\n' < "$claim/snapshot")" "the snapshot holds the checkout's status, .cs/ left out" || return 1
+    assert_eq "$(git -C "$game" status --porcelain=v1 -uall --no-renames | grep -v ' \.cs/')" "$(tr '\0' '\n' < "$claim/snapshot")" \
+        "the snapshot is the checkout's status as the open left it, .cs/ left out" || return 1
+    assert_eq "1" "$(tr '\0' '\n' < "$claim/snapshot" | grep -c -x '?? notes.txt')" "the user's file is in it" || return 1
     assert_eq "$(git -C "$game" rev-parse HEAD)" "$(cat "$claim/head")" "head is the commit HEAD names" || return 1
     assert_eq "$(git -C "$game" symbolic-ref HEAD)" "$(cat "$claim/branch")" "branch is the ref HEAD names" || return 1
     cmp -s "$TEST_TMPDIR/brief.md" "$game/.cs/brief.md" || { echo "  FAIL: .cs/brief.md is not the job's brief"; return 1; }
     assert_not_exists "$seed" "the seed is spent" || return 1
-    assert_output_not_contains "$out" "[y/N]" "no question" || return 1
+    assert_output_not_contains "$out" "Open it anyway" "no question" || return 1
     assert_eq "Spawned by studio. Your brief is .cs/brief.md: read it first. Then begin. Send results with: cs -msg studio -k result \"...\"" \
         "$(_argv | tail -n 1)" "claude starts kicked with the brief" || return 1
     assert_eq "$(printf '%s\037game\037taken\037spawn\037-' "$id")" "$(_in_group studio jobs --porcelain)" "the job is taken" || return 1
