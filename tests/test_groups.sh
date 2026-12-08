@@ -2128,7 +2128,8 @@ test_the_checkout_gate_shares_the_checkout_on_y() {
     local game id claim out before after line sha rc=0
     _studio_with_game || return 1
     game="$CS_SESSIONS_ROOT/game"
-    id=$(_self_job_on_game) || return 1
+    printf 'brief\n' > "$TEST_TMPDIR/brief.md"
+    id=$(_in_group studio job-new --member game --mode write --write art/ --self --brief "$TEST_TMPDIR/brief.md") || return 1
     claim=$(_claim_dir "$game")
     before=$(date +%s)
     out=$(_cs_on_tty y game) || { printf '%s\n' "$out"; return 1; }
@@ -2140,6 +2141,8 @@ test_the_checkout_gate_shares_the_checkout_on_y() {
     mkdir -p "$game/art" && printf 'sky\n' > "$game/art/sky.txt"
     out=$(cd "$game" && printf 'art/sky.txt\0' | CLAUDE_SESSION_NAME=studio "$CS_BIN" -commit-paths -m "Paint the sky" --job "studio/$id" 2>&1) || rc=$?
     assert_eq "1" "$rc" "the helper refuses without --accept-shared: $out" || return 1
+    assert_eq "Error: another session was let into the checkout while job studio/$id holds it ($claim/shared); nothing committed. Pass --accept-shared only on the user's word: the job then closes as done-unverified" \
+        "$out" "and says the checkout was shared" || return 1
     sha=$(cd "$game" && printf 'art/sky.txt\0' | CLAUDE_SESSION_NAME=studio "$CS_BIN" -commit-paths -m "Paint the sky" --job "studio/$id" --accept-shared) || return 1
     _in_group studio job-close "$id" --as "done" > /dev/null || return 1
     assert_eq "$(printf 'outcome: done-unverified\nreason: the checkout was shared with session game at %s\ncommit: %s\nshared: %s' "${line##* }" "$sha" "$line")" \
