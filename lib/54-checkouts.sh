@@ -659,17 +659,60 @@ _claim_add_commit() {  # key, sha
     cs_append_inside "$SESSIONS_ROOT/.checkouts/$1/commits" printf '%s\n' "$2"
 }
 
-# Appends to unrestored "<epoch> <sha>" (<sha> - when cs cannot name it): a
-# cs -commit-paths call of the job that exited 5, as it could not put back
-# where the work started, and the commit it made. The one writer of
-# unrestored; the caller holds the helper's lock.
-_claim_add_unrestored() {  # key, epoch, sha or -
-    cs_append_inside "$SESSIONS_ROOT/.checkouts/$1/unrestored" printf '%s %s\n' "$2" "$3"
+# The one writer of unrestored, whose lines name cs -commit-paths calls of
+# the job that cs cannot say put back where the work started, in the order
+# they began: "<epoch> ? <pid>", the mark a call writes before it changes
+# anything, which stays when the call never says how it ended (it was
+# killed, or cs could not write its end); and "<epoch> <sha>", a call that
+# exited 5, naming the commit it made (- when cs cannot name one). <op>:
+#   begin <epoch> <pid>          appends the call's mark
+#   exit5 <epoch> <pid> <sha|->  rewrites the mark as the call's exit-5 line
+#   drop <epoch> <pid>           takes the mark back; removes unrestored
+#                                when no line is left
+# A rewrite writes the file whole. rc 1 when a write fails, the file then as
+# it was. The caller holds the helper's lock.
+_claim_set_unrestored() {  # key, begin|exit5|drop, epoch, pid, [sha or -]
+    local dir="$SESSIONS_ROOT/.checkouts/$1" mark="$3 ? $4" rest
+    case "$2" in
+        begin) cs_append_inside "$dir/unrestored" printf '%s\n' "$mark" ;;
+        exit5)
+            rest=$(_claim_unrestored_rewrite "$dir" "$mark" "$3 $5") || return 1
+            cs_write_atomic "$dir/unrestored" printf '%s\n' "$rest"
+            ;;
+        drop)
+            rest=$(_claim_unrestored_rewrite "$dir" "$mark" "") || return 1
+            if [ -n "$rest" ]; then
+                cs_write_atomic "$dir/unrestored" printf '%s\n' "$rest"
+            else
+                rm -f -- "$dir/unrestored"
+            fi
+            ;;
+        *) return 1 ;;
+    esac
 }
 
-# The lines of claim folder <dir>'s unrestored file, "<epoch> <sha or ->"
-# each, in the order the calls exited 5; nothing when it has none. rc 1 when
-# it cannot be read. The one reader of unrestored.
+# The lines of claim folder <dir>'s unrestored, its line <mark> replaced by
+# <line> (left out when <line> is empty; added last when <mark> is not
+# there). rc 1 when it cannot be read.
+_claim_unrestored_rewrite() {  # claim dir, mark, line or ""
+    local lines l found=""
+    lines=$(_claim_unrestored "$1") || return 1
+    while IFS= read -r l; do
+        [ -n "$l" ] || continue
+        if [ "$l" != "$2" ]; then
+            printf '%s\n' "$l"
+        elif [ -z "$found" ]; then
+            found=1
+            [ -z "$3" ] || printf '%s\n' "$3"
+        fi
+    done <<< "$lines"
+    [ -n "$found" ] || [ -z "$3" ] || printf '%s\n' "$3"
+}
+
+# The lines of claim folder <dir>'s unrestored file (_claim_set_unrestored),
+# "<epoch> ? <pid>" or "<epoch> <sha or ->" each, in the order the calls
+# began; nothing when it has none. rc 1 when it cannot be read. The one
+# reader of unrestored.
 _claim_unrestored() {  # claim dir
     local line
     _claim_has "$1" unrestored || return 0

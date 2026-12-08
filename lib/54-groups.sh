@@ -686,7 +686,9 @@ _job_close_lock_state() {  # lock file
 # done-unverified, with the reason, when a commit is not reachable from HEAD
 # or changes a path outside the write set, when the helper left paths
 # differing from their commit, when a helper call exited 5 (it could not put
-# back where the work started), or when the checkout was shared. The claims
+# back where the work started) or left its mark with no word of how it ended
+# (it was killed, or cs could not write its end), or when the checkout was
+# shared. The claims
 # are the ones that name the job (_claim_naming_job), wherever the member's
 # folder now leads; the facts come from the one whose path still keys to
 # its folder, and every one is released. When the checkout it names is
@@ -864,6 +866,12 @@ _job_close() (  # group, id, asked outcome
             reasons="${reasons}reason: the checkout was shared with session ${line% *} at ${line##* }"$'\n'
         done < "$tmp/shared"
         while IFS= read -r line; do
+            case "$line" in
+                *" ? "*)
+                    reasons="${reasons}reason: the cs -commit-paths call at ${line%% *} (pid ${line##* }) did not record how it ended (it was killed, or cs could not write its end), so cs cannot tell what it committed or whether it put back where the work started"$'\n'
+                    continue
+                    ;;
+            esac
             if [ "${line##* }" = - ]; then
                 reasons="${reasons}reason: the cs -commit-paths call at ${line%% *} could not put back where the work started (exit 5), and named no commit of its own"$'\n'
             else

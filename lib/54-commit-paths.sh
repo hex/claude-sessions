@@ -27,7 +27,11 @@
 # refused unless it passes --accept-head), and the leave file's paths go to its left;
 # exits 4 and 5 write the paths they name to its differs, which an exit 0
 # empties. A call that commits nothing that stands changes none of head,
-# branch and commits.
+# branch and commits. Before it changes anything, a --job call writes a mark
+# in the claim's unrestored (refused, nothing committed, when it cannot);
+# exit 5 turns it into the call's line there, every other exit code below
+# takes it back, and a call that is killed, or that cannot rewrite or take
+# it back, leaves it: the job's close then cannot say done.
 # The paths to commit come on stdin, NUL-separated, relative to the toplevel
 # of the checkout it runs in. The rules are design section 6's; the exit
 # codes are architecture 4.5's:
@@ -84,13 +88,14 @@ _commit_paths_usage() {
 }
 
 _commit_paths_main() {
-    local msg="" since="" snap="" leave="" job="" accept_shared="" accept_head="" top head start startref index lock state tmp p cur
+    local msg="" since="" snap="" leave="" job="" accept_shared="" accept_head="" top head start startref index lock state tmp p cur began
     local -a within=()
     _commit_paths_include_dirty=()
     _commit_paths_claim=""
     _commit_paths_sha=""
     _commit_paths_own=""
     _commit_paths_startref=""
+    _commit_paths_mark=""
     while [ $# -gt 0 ]; do
         case "$1" in
             -m | --since | --within | --snapshot | --leave-file | --include-dirty | --job)
@@ -127,6 +132,14 @@ _commit_paths_main() {
     _commit_paths_copy=""
     _commit_paths_keep_copy=""
     trap _commit_paths_cleanup EXIT
+    # A signal that ends the call exits with its own code, never one of the
+    # contract's: the EXIT trap of a shell a signal ends reads the status of
+    # its last command, so a job's mark (_commit_paths_record_job) would be
+    # taken back for a call that never said how it ended.
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 141' PIPE
+    trap 'exit 143' TERM
     # Read where the caller named them, before the move to the toplevel. A
     # job's snapshot and left are the claim's, read under the lock below.
     if [ -z "$_commit_paths_claim" ]; then
@@ -254,6 +267,15 @@ _commit_paths_main() {
         error "$p changed in the write set after the work started and is not named; name it, or leave it with --leave-file; nothing committed"
     fi
 
+    # The mark that this call has begun is on disk before anything changes,
+    # so a call that is killed, or whose end cs cannot write, still keeps
+    # the job's close from saying done (_commit_paths_record_job).
+    if [ -n "$_commit_paths_claim" ]; then
+        began=$(date +%s)
+        _claim_set_unrestored "${_commit_paths_claim##*/}" begin "$began" "$$" \
+            || error "cs cannot write $_commit_paths_claim/unrestored, where a --job call marks that it has begun; nothing committed"
+        _commit_paths_mark="$began $$"
+    fi
     _commit_paths_commit_and_prove "$msg" "$tmp" "$head" "$startref" "$index"
 }
 
@@ -1039,10 +1061,12 @@ _commit_paths_job_facts() {  # accept shared ("" or 1)
 # when the claim still names the call's job (else nothing is recorded, and
 # stderr says so): a commit that stands (exit 0 or 4) goes to the claim's commits and the
 # leave file's paths to its left; exits 4 and 5 write the paths they named
-# to differs; exit 0 empties a differs there is; exit 5 appends the call's
-# time and the commit cs made (- when it named none) to unrestored, which
-# keeps the job's close from saying done. A write that fails is named on
-# stderr; the exit code stays the contract's.
+# to differs; exit 0 empties a differs there is. The mark the call wrote in
+# unrestored before it changed anything becomes, at exit 5, the call's time
+# and the commit cs made (- when it named none), which keeps the job's close
+# from saying done; any other exit 0 to 4 takes it back; a call a signal
+# ended keeps it. A write that fails is named on stderr, and a mark it could
+# not rewrite or take back stays; the exit code stays the contract's.
 _commit_paths_record_job() {  # exit code
     local dir="$_commit_paths_claim" tmp="$_commit_paths_scratch"
     local lost=""
@@ -1071,8 +1095,22 @@ _commit_paths_record_job() {  # exit code
             fi
             ;;
     esac
-    if [ "$1" = 5 ] && ! _claim_add_unrestored "${dir##*/}" "$(date +%s)" "${_commit_paths_sha:-${_commit_paths_own:--}}"; then
-        printf '%s\n' "cs could not record in $dir/unrestored that this call could not put back where the work started; the job's close will not see it" >&2
+    # The mark written before the call changed anything: exit 5 rewrites it
+    # as the call's line; every other exit of the contract takes it back; a
+    # call a signal ended keeps it, as cs cannot tell what it left.
+    if [ -n "$_commit_paths_mark" ]; then
+        case "$1" in
+            5)
+                if ! _claim_set_unrestored "${dir##*/}" exit5 "${_commit_paths_mark% *}" "${_commit_paths_mark#* }" "${_commit_paths_sha:-${_commit_paths_own:--}}"; then
+                    printf '%s\n' "cs could not record in $dir/unrestored how this call ended; the mark it wrote there before it began stays, so the job's close still cannot say done" >&2
+                fi
+                ;;
+            0 | 1 | 2 | 3 | 4)
+                if ! _claim_set_unrestored "${dir##*/}" drop "${_commit_paths_mark% *}" "${_commit_paths_mark#* }"; then
+                    printf '%s\n' "cs could not take back the mark this call wrote in $dir/unrestored before it began, so the job's close cannot say done" >&2
+                fi
+                ;;
+        esac
     fi
     case "$1" in
         0)

@@ -1271,6 +1271,107 @@ test_a_job_call_that_exits_5_keeps_the_close_from_saying_done() {
     assert_not_exists "$claim" "the claim is released, the mark with it" || return 1
 }
 
+# A --job call writes a mark in the claim's unrestored before it changes
+# anything; a call that cannot write it is refused, with nothing committed.
+# A call that exits 5 and then cannot write how it ended (its post-commit
+# hook commits again, so cs cannot name its own commit, and makes the claim
+# folder read-only) leaves that mark, so the job's close still cannot say
+# done once a later call commits.
+test_a_job_call_whose_end_cs_cannot_record_keeps_the_close_from_saying_done() {
+    local game id claim head before after line at pid sha out rc=0
+    _studio_with_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    id=$(_self_job_on_game) || return 1
+    claim=$(_claim_dir "$game")
+    mkdir -p "$game/art"
+    printf 'moon\n' > "$game/art/b.txt"
+    head=$(git -C "$game" rev-parse HEAD)
+    chmod 555 "$claim"
+    if { : > "$claim/probe"; } 2> /dev/null; then
+        rm -f "$claim/probe"
+        chmod 755 "$claim"
+        SKIP_REASON="this user writes in a folder with no write permission"
+        echo "  SKIP: $SKIP_REASON"
+        return 77
+    fi
+    out=$(_commit_for_job studio "studio/$id" "Paint the moon" art/b.txt 2>&1) || rc=$?
+    chmod 755 "$claim"
+    assert_eq "1" "$rc" "a call that cannot write its mark exits 1" || return 1
+    assert_eq "Error: cs cannot write $claim/unrestored, where a --job call marks that it has begun; nothing committed" \
+        "$(printf '%s\n' "$out" | tail -n 1)" "the refusal, after the OS's, names the mark" || return 1
+    assert_eq "$head" "$(git -C "$game" rev-parse HEAD)" "nothing committed" || return 1
+    assert_not_exists "$claim/unrestored" "no mark written" || return 1
+
+    printf '#!/bin/sh\ngit update-ref HEAD "$(git commit-tree "HEAD^{tree}" -p HEAD -m extra)"\nchmod 555 %s\n' "'$claim'" > "$game/.git/hooks/post-commit"
+    chmod +x "$game/.git/hooks/post-commit"
+    before=$(date +%s)
+    rc=0
+    _commit_for_job studio "studio/$id" "Paint the moon" art/b.txt > /dev/null 2> "$TEST_TMPDIR/err" || rc=$?
+    after=$(date +%s)
+    chmod 755 "$claim"
+    assert_eq "5" "$rc" "the helper exits 5: $(cat "$TEST_TMPDIR/err")" || return 1
+    assert_eq "cs could not record in $claim/unrestored how this call ended; the mark it wrote there before it began stays, so the job's close still cannot say done" \
+        "$(grep -F "$claim/unrestored" "$TEST_TMPDIR/err" | tail -n 1)" "the warning says the mark stays" || return 1
+    line=$(cat "$claim/unrestored")
+    at="${line%% *}"
+    pid="${line##* }"
+    assert_eq "$at ? $pid" "$line" "unrestored holds the mark alone" || return 1
+    case "$pid" in
+        '' | *[!0-9]*) echo "  FAIL: the mark names no pid: $line"; return 1 ;;
+    esac
+    [ "$at" -ge "$before" ] && [ "$at" -le "$after" ] \
+        || { echo "  FAIL: the mark's time is $at, not between $before and $after"; return 1; }
+    rm -f "$game/.git/hooks/post-commit"
+    printf 'stars\n' > "$game/art/c.txt"
+    sha=$(cd "$game" && printf 'art/c.txt\0' \
+        | CLAUDE_SESSION_NAME=studio "$CS_BIN" -commit-paths -m "Stars" --job "studio/$id" --accept-head) || return 1
+    assert_eq "$line" "$(cat "$claim/unrestored")" "a later call keeps the mark" || return 1
+    _in_group studio job-close "$id" --as "done" > /dev/null || return 1
+    assert_eq "$(printf 'outcome: done-unverified\nreason: the cs -commit-paths call at %s (pid %s) did not record how it ended (it was killed, or cs could not write its end), so cs cannot tell what it committed or whether it put back where the work started\ncommit: %s' "$at" "$pid" "$sha")" \
+        "$(cat "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/outcome")" "the close names the call whose end is unknown" || return 1
+    assert_not_exists "$claim" "the claim is released, the mark with it" || return 1
+}
+
+# A call killed after its commit (its post-commit hook kills the call's
+# whole process group, with SIGKILL, which no trap sees, and with SIGTERM)
+# never says how it ended: its mark stays in the claim's unrestored, so the
+# job's close cannot say done, though the one commit the claim records is
+# reachable and the checkout is clean.
+test_a_killed_job_call_keeps_the_close_from_saying_done() {
+    local game id claim sha1 sha2 line at pid sig code rc
+    _studio_with_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    mkdir -p "$game/art"
+    for sig in KILL TERM; do
+        id=$(_self_job_on_game) || return 1
+        claim=$(_claim_dir "$game")
+        printf 'sky %s\n' "$sig" > "$game/art/a.txt"
+        sha1=$(_commit_for_job studio "studio/$id" "Paint the sky" art/a.txt) || return 1
+        assert_not_exists "$claim/unrestored" "a call that exits 0 takes its mark back" || return 1
+        printf '#!/bin/sh\nkill -%s 0\n' "$sig" > "$game/.git/hooks/post-commit"
+        chmod +x "$game/.git/hooks/post-commit"
+        printf 'moon %s\n' "$sig" > "$game/art/b.txt"
+        rc=0
+        (cd "$game" && printf 'art/b.txt\0' \
+            | CLAUDE_SESSION_NAME=studio TMPDIR="$TEST_TMPDIR" perl -e 'setpgrp(0, 0); exec @ARGV or die' \
+                "$CS_BIN" -commit-paths -m "Paint the moon" --job "studio/$id") > "$TEST_TMPDIR/killed" 2>&1 || rc=$?
+        rm -f "$game/.git/hooks/post-commit"
+        code=137
+        [ "$sig" = KILL ] || code=143
+        assert_eq "$code" "$rc" "the call is ended by SIG$sig: $(cat "$TEST_TMPDIR/killed")" || return 1
+        sha2=$(git -C "$game" rev-parse HEAD)
+        assert_eq "$sha1" "$(git -C "$game" rev-parse "$sha2^")" "the commit of the call ended by SIG$sig stands atop the first" || return 1
+        assert_eq "$sha1" "$(cat "$claim/commits")" "the claim records the first commit alone (SIG$sig)" || return 1
+        line=$(cat "$claim/unrestored")
+        at="${line%% *}"
+        pid="${line##* }"
+        assert_eq "$at ? $pid" "$line" "the mark of the call ended by SIG$sig stays" || return 1
+        _in_group studio job-close "$id" --as "done" > /dev/null || return 1
+        assert_eq "$(printf 'outcome: done-unverified\nreason: the cs -commit-paths call at %s (pid %s) did not record how it ended (it was killed, or cs could not write its end), so cs cannot tell what it committed or whether it put back where the work started\ncommit: %s' "$at" "$pid" "$sha1")" \
+            "$(cat "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/outcome")" "the close names the call ended by SIG$sig" || return 1
+    done
+}
+
 # A call of a job that waits for the helper's lock behind another call of
 # the same job reads the claim's facts once it holds the lock, so it starts
 # from the head the first call left and commits atop its commit. A perl
@@ -1720,6 +1821,8 @@ run_test test_accept_head_re_records_head_and_branch_and_keeps_the_commits
 run_test test_a_job_commit_moves_head_and_a_refused_accept_head_records_nothing
 run_test test_a_job_call_that_waits_for_the_lock_starts_from_the_head_the_call_before_it_left
 run_test test_a_job_call_that_exits_5_keeps_the_close_from_saying_done
+run_test test_a_job_call_whose_end_cs_cannot_record_keeps_the_close_from_saying_done
+run_test test_a_killed_job_call_keeps_the_close_from_saying_done
 run_test test_commit_paths_with_a_job_refuses_a_taker_that_is_no_session_name
 run_test test_a_commit_the_claim_cannot_record_leaves_head_where_it_was
 run_test test_a_group_opened_through_a_link_records_its_folders_name
