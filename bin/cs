@@ -12967,6 +12967,12 @@ _spawn_job_consented() {  # group, member
     return 1
 }
 
+# A job's spawn needs the job's claim on <name>'s checkout, which job-send
+# publishes: the window takes that claim, and with none it could not.
+_spawn_refuse_unclaimed_job() {  # name, group/id
+    error "cs -spawn --job: job $2 holds no claim on $1's checkout; send it with cs -group job-send ${2#*/} inside ${2%%/*}"
+}
+
 # Pre-window checks that must pass BEFORE the seed is written, so a refused
 # spawn never leaves a pending seed behind. Who writes in <name>'s checkout
 # is cs_checkout_writer's answer: a session running there, seen by its lock
@@ -12997,9 +13003,15 @@ _spawn_precheck() {  # name, [window], [asker], [job]
                 error "Session $name's checkout is held by job $f1/$f2; it takes no other spawn until that job is closed (/job list in $f1)"
             fi
             [ "$f4" = - ] || error "job $job is already taken by session $f4; it takes no second spawn"
+            # The job's own claim stands in front of the session check, so
+            # it is asked here: a running member takes its job by mail.
+            ! cs_session_running "$name" || error "Session $name is already live"
             ;;
-        1:*) ;;
+        1:*)
+            [ -z "$job" ] || _spawn_refuse_unclaimed_job "$name" "$job"
+            ;;
         3:stale)
+            [ -z "$job" ] || _spawn_refuse_unclaimed_job "$name" "$job"
             warn "The claim of job $f1/$f2 on $name's checkout is stale ($f4); remove it with: rm -r $(_sq "$f3")"
             ;;
         2:broken)
@@ -18358,12 +18370,13 @@ _job_new() {
 }
 
 # Sends job <id> to its member (architecture 4.6). The member's checkout
-# with no writer, or held only by this job's claim, and the member's yes
-# to being spawned with a job: spawn. Otherwise mail (_job_send_mail). The group publishes the job's claim,
-# records the send in sent with the spawn's token, then runs cs -spawn
-# --job in the group's own name; a spawn that fails releases the claim this
-# call published while nobody has taken it. A job taken or closed is
-# refused. A send again of a job nobody has taken first takes back the seed
+# with no writer, or held only by this job's claim with no session running
+# behind it, and the member's yes to being spawned with a job: spawn.
+# Otherwise mail (_job_send_mail). A spawn publishes the job's claim, runs
+# cs -spawn --job in the group's own name, then records the send in sent
+# with the spawn's token; a spawn that fails releases the claim this call
+# published while nobody has taken it, and records nothing. A job taken or
+# closed is refused. A send again of a job nobody has taken first takes back the seed
 # its last spawn staged that no open has read (matched by the token in
 # sent), then sends again; a claim the job already holds stays.
 _job_send() {  # id
@@ -18387,7 +18400,12 @@ _job_send() {  # id
     writer=$(cs_checkout_writer "$folder" "$_GROUP_NAME") || wrc=$?
     case "$wrc:$writer" in
         1:* | 3:*) spawn=1 ;;
-        0:claim$'\037'"$_GROUP_NAME"$'\037'"$id"$'\037'*) spawn=1; held=1 ;;
+        0:claim$'\037'"$_GROUP_NAME"$'\037'"$id"$'\037'*)
+            # The job's own claim stands in front of the session check in
+            # cs_checkout_writer: a member that runs behind it gets mail.
+            held=1
+            cs_session_running "$_JOB_MEMBER" || spawn=1
+            ;;
         0:*) ;;
         *) error "cs -group job-send: cs could not tell who writes in $folder; job $id is not sent" ;;
     esac
@@ -18405,16 +18423,14 @@ _job_send() {  # id
         _job_send_unpublish "$held" "$folder" "$key" "$id"
         error "cs -group job-send: cs could not read 16 random bytes from /dev/urandom; job $id is not sent"
     fi
-    if ! cs_append_inside "$jobdir/sent" printf '%s\t%s\t%s\n' "$(date +%s)" spawn "$token"; then
-        _job_send_unpublish "$held" "$folder" "$key" "$id"
-        error "cs -group job-send: cannot write $jobdir/sent; job $id is not sent"
-    fi
     if ! ( _SPAWN_GIVEN_TOKEN="$token"
            export CLAUDE_SESSION_NAME="$_GROUP_NAME"
            run_spawn "$_JOB_MEMBER" --job "$id" --brief "$jobdir/brief.md" ); then
         _job_send_unpublish "$held" "$folder" "$key" "$id"
         error "cs -group job-send: the spawn of $_JOB_MEMBER failed; job $id is not taken, and job-send $id sends it again"
     fi
+    cs_append_inside "$jobdir/sent" printf '%s\t%s\t%s\n' "$(date +%s)" spawn "$token" \
+        || error "cs -group job-send: $_JOB_MEMBER is spawned, but cs cannot write $jobdir/sent, so the job still shows as new, and a send again cannot take back the seed staged at $SESSIONS_ROOT/.spawn/$_JOB_MEMBER.seed"
     info "$_GROUP_NAME: job $id sent to $_JOB_MEMBER by spawn."
 }
 

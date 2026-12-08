@@ -179,6 +179,12 @@ _spawn_job_consented() {  # group, member
     return 1
 }
 
+# A job's spawn needs the job's claim on <name>'s checkout, which job-send
+# publishes: the window takes that claim, and with none it could not.
+_spawn_refuse_unclaimed_job() {  # name, group/id
+    error "cs -spawn --job: job $2 holds no claim on $1's checkout; send it with cs -group job-send ${2#*/} inside ${2%%/*}"
+}
+
 # Pre-window checks that must pass BEFORE the seed is written, so a refused
 # spawn never leaves a pending seed behind. Who writes in <name>'s checkout
 # is cs_checkout_writer's answer: a session running there, seen by its lock
@@ -209,9 +215,15 @@ _spawn_precheck() {  # name, [window], [asker], [job]
                 error "Session $name's checkout is held by job $f1/$f2; it takes no other spawn until that job is closed (/job list in $f1)"
             fi
             [ "$f4" = - ] || error "job $job is already taken by session $f4; it takes no second spawn"
+            # The job's own claim stands in front of the session check, so
+            # it is asked here: a running member takes its job by mail.
+            ! cs_session_running "$name" || error "Session $name is already live"
             ;;
-        1:*) ;;
+        1:*)
+            [ -z "$job" ] || _spawn_refuse_unclaimed_job "$name" "$job"
+            ;;
         3:stale)
+            [ -z "$job" ] || _spawn_refuse_unclaimed_job "$name" "$job"
             warn "The claim of job $f1/$f2 on $name's checkout is stale ($f4); remove it with: rm -r $(_sq "$f3")"
             ;;
         2:broken)
