@@ -2233,6 +2233,90 @@ test_cs_msg_never_takes_a_job_from_the_environment() {
         "the mail carries no job" || return 1
 }
 
+# The member's user accepts the job mail on a terminal: the accept checks
+# the job, publishes its claim, takes it by the mail route for the member
+# and queues the task; into a running member (seen by ps alone) it writes
+# the snapshot too, while into a closed one it leaves the snapshot to the
+# gate at the next open. The claim then holds the closed member's checkout
+# against a coordinator edit job (architecture 5.7; design test 4).
+test_accepting_job_mail_takes_the_job_before_it_queues_the_task() {
+    local id idb game backend claim mid out rc=0
+    _studio_with_consenting_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    backend="$CS_SESSIONS_ROOT/backend"
+    printf '# Brief\n\nPaint the sky.\n' > "$TEST_TMPDIR/brief.md"
+    id=$(_in_group studio job-new --member game --mode write --write art/ --brief "$TEST_TMPDIR/brief.md") || return 1
+    printf '%s\n' "claude --name game" > "$TEST_TMPDIR/ps-lines"
+    _in_group studio job-send "$id" > /dev/null 2>&1 || return 1
+    mid=$(jq -r .id "$game/.cs/local/mail/new"/*.json)
+    out=$(env -u CLAUDE_SESSION_NAME "$CS_BIN" game -queue accept "$mid" 2>&1) || { printf '%s\n' "$out"; return 1; }
+    claim=$(_claim_dir "$game")
+    assert_eq "$(printf 'group: studio\njob: %s\nmember: game\npath: %s' "$id" "$game")" "$(cat "$claim/claim")" "the accept publishes the job's claim" || return 1
+    assert_eq "route: mail|session: game" "$(sed -n 1p "$claim/taken")|$(sed -n 2p "$claim/taken")" "and takes it by mail, for game" || return 1
+    assert_eq "$(git -C "$game" rev-parse HEAD)" "$(cat "$claim/head")" "the running member's snapshot is written: head" || return 1
+    assert_file_exists "$claim/snapshot" "the running member's snapshot is written" || return 1
+    assert_eq "$(jq -r .body "$game/.cs/local/mail/cur"/*.json)" "$(cat "$game/.cs/local/queue"/*)" "the task is queued as mailed" || return 1
+    assert_eq "$(printf '%s\037game\037taken\037mail\037-' "$id")" "$(_in_group studio jobs --porcelain)" "the job is taken, by mail" || return 1
+
+    : > "$TEST_TMPDIR/ps-lines"
+    idb=$(_in_group studio job-new --member backend --mode write --write art/ --brief "$TEST_TMPDIR/brief.md") || return 1
+    _in_group studio job-send "$idb" > /dev/null 2>&1 || return 1
+    mid=$(jq -r .id "$backend/.cs/local/mail/new"/*.json)
+    out=$(env -u CLAUDE_SESSION_NAME "$CS_BIN" backend -queue accept "$mid" 2>&1) || { printf '%s\n' "$out"; return 1; }
+    claim=$(_claim_dir "$backend")
+    assert_eq "route: mail|session: backend" "$(sed -n 1p "$claim/taken")|$(sed -n 2p "$claim/taken")" "the closed member's job is taken" || return 1
+    assert_not_exists "$claim/snapshot" "with no snapshot until the gate's open" || return 1
+    out=$(_in_group studio job-new --member backend --mode write --write art/ --self --brief "$TEST_TMPDIR/brief.md" 2>&1) || rc=$?
+    assert_eq "1|Error: cs -group job-new: backend's checkout is held by job studio/$idb; a coordinator edit job waits until that job is closed" \
+        "$rc|$out" "a coordinator edit job on the closed member is refused" || return 1
+}
+
+# Mail a session writes by hand cannot take a job: one naming a closed job,
+# a job of another member, a group that is no session, or no job id at all
+# is refused by the accept with nothing queued, nothing recorded as
+# accepted and no claim (architecture 5.7, chokepoint _job_check_takeable).
+test_accepting_forged_job_mail_is_refused_with_nothing_queued() {
+    local idc idb game n=0 from job expected out rc mail="$CS_SESSIONS_ROOT/game/.cs/local/mail/new"
+    _studio_with_consenting_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    printf '# Brief\n\nPaint the sky.\n' > "$TEST_TMPDIR/brief.md"
+    idc=$(_in_group studio job-new --member game --mode write --write art/ --brief "$TEST_TMPDIR/brief.md") || return 1
+    _in_group studio job-close "$idc" --as abandoned > /dev/null || return 1
+    idb=$(_in_group studio job-new --member backend --mode write --write art/ --brief "$TEST_TMPDIR/brief.md") || return 1
+    mkdir -p "$mail"
+    for from in "studio|$idc" "studio|$idb" "gone|$idb" "studio|../x"; do
+        n=$((n + 1))
+        job="${from#*|}"
+        from="${from%%|*}"
+        jq -cn --arg id "1765000000-4242-$n" --arg from "$from" --arg job "$job" \
+            '{id:$id, ts:1765000000, thread:$id, in_reply_to:null, to:"game", from:$from, actor:"x", kind:"task", body:"paint", job:$job}' \
+            > "$mail/1765000000-1765000000-4242-$n.json"
+        case "$job" in
+            "$idc") expected="Error: job studio/$idc is closed" ;;
+            "$idb")
+                if [ "$from" = gone ]; then
+                    expected="Error: job gone/$idb: gone is not a session"
+                else
+                    expected="Error: job studio/$idb is for backend, not game"
+                fi
+                ;;
+            *) expected="Error: message 1765000000-4242-$n names a job that is no job id: ../x; nothing queued" ;;
+        esac
+        case "$job" in
+            ../x) ;;
+            *) expected="$expected
+Error: message 1765000000-4242-$n carries job $from/$job, which game cannot take; nothing queued" ;;
+        esac
+        rc=0
+        out=$(env -u CLAUDE_SESSION_NAME "$CS_BIN" game -queue accept "1765000000-4242-$n" 2>&1) || rc=$?
+        assert_eq "1" "$rc" "the accept of a mail from $from naming $job exits 1: $out" || return 1
+        assert_eq "$expected" "$out" "and says why" || return 1
+        assert_eq "" "$(ls -A "$game/.cs/local/queue" 2> /dev/null)" "nothing is queued" || return 1
+        assert_not_exists "$game/.cs/local/queue.accepted" "nothing is recorded as accepted" || return 1
+        assert_not_exists "$(_claim_dir "$game")" "no claim" || return 1
+    done
+}
+
 run_test test_opening_a_group_attaches_each_member_as_its_own_token
 run_test test_a_group_is_not_served_with_remote
 run_test test_group_add_refuses_what_cannot_be_a_member
@@ -2299,5 +2383,7 @@ run_test test_the_checkout_gate_asks_before_a_remote_serve
 run_test test_the_checkout_gate_names_a_stale_claim_and_refuses_a_broken_one
 run_test test_job_send_mails_a_running_or_unconsenting_member
 run_test test_cs_msg_never_takes_a_job_from_the_environment
+run_test test_accepting_job_mail_takes_the_job_before_it_queues_the_task
+run_test test_accepting_forged_job_mail_is_refused_with_nothing_queued
 
 report_results
