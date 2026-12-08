@@ -1436,8 +1436,11 @@ test_a_killed_job_call_keeps_the_close_from_saying_done() {
 # an exit code. A perl parent outside that group reads the wait status; the
 # call starts with each signal at its default, whatever the suite inherited.
 test_a_call_without_a_job_dies_by_the_signal_that_ends_it() {
-    local game since sig n want
+    local game since sig n want cs_bash
     game=$(create_test_session_with_git game)
+    # cs starts with #!/usr/bin/env bash, so the bash on PATH runs it,
+    # which need not be the bash running this suite.
+    cs_bash=$(env bash -c 'printf %s "$BASH_VERSION"') || return 1
     for sig in INT TERM HUP; do
         since=$(git -C "$game" rev-parse HEAD)
         (cd "$game" && git status --porcelain=v1 -z) > "$TEST_TMPDIR/snap"
@@ -1457,7 +1460,7 @@ test_a_call_without_a_job_dies_by_the_signal_that_ends_it() {
         assert_eq "signaled=$n exit=0" "$(cat "$TEST_TMPDIR/wait")" "the call is ended by SIG$sig itself" || return 1
         # bash 3.2 reports the git child the signal ended, as a shell with no
         # trap of its own does; a later bash dies without a word.
-        case "$sig $BASH_VERSION" in
+        case "$sig $cs_bash" in
             INT* | *" "[4-9].*) want="" ;;
             TERM*) want="$CS_BIN: line L: P Terminated: 15" ;;
             HUP*) want="$CS_BIN: line L: P Hangup: 1" ;;
