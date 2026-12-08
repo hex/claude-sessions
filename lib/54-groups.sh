@@ -524,9 +524,10 @@ _job_new() {
         fi
         # The helper never sees a path cs_checkout_status drops (a sessions
         # root inside the checkout puts cs's records in it), so it could
-        # never commit one.
+        # never commit one, nor one that reaches such a record through a
+        # link or by another letter case, as git lists neither.
         for w in "${writes[@]}"; do
-            ! _cs_status_drops "$top" "$w" \
+            ! _cs_path_in_root_record "$top" "$w" \
                 || error "cs -group job-new: $w lies in a record cs keeps under the sessions root ($SESSIONS_ROOT), which a job never commits"
         done
     fi

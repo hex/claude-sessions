@@ -117,6 +117,45 @@ _cs_status_drops() {  # git toplevel, path
     [ "$kept" = 0 ]
 }
 
+# True when the write-set path <path>, relative to git's toplevel
+# <toplevel>, lies in a record cs keeps under the sessions root:
+# cs_checkout_status drops it (_cs_status_drops), or, told by identity, the
+# path up to one of its components is -ef an entry of the root that is one
+# of cs's (_cs_root_record): its name in another letter case on a volume
+# that ignores case, or a path through a link to it. Only an entry that
+# exists can be told by identity. The path's last component is compared
+# only when it is no link: a link there is a file of the checkout's own,
+# which git commits as a link.
+_cs_path_in_root_record() {  # git toplevel, path
+    local e prefix records="" rest c p="$1"
+    ! _cs_status_drops "$1" "$2" || return 0
+    for e in $_CS_ROOT_RECORDS; do
+        [ ! -e "$SESSIONS_ROOT/$e" ] || records="$records$SESSIONS_ROOT/$e"$'\n'
+    done
+    for prefix in $_CS_ROOT_ASIDES; do
+        for e in "$SESSIONS_ROOT/$prefix"*; do
+            [ -e "$e" ] && _cs_root_record "${e##*/}" || continue
+            records="$records$e"$'\n'
+        done
+    done
+    [ -n "$records" ] || return 1
+    rest="${2%/}"
+    [ "$rest" != . ] || return 1
+    while [ -n "$rest" ]; do
+        c="${rest%%/*}"
+        case "$rest" in
+            */*) rest="${rest#*/}" ;;
+            *) rest="" ;;
+        esac
+        p="$p/$c"
+        [ -n "$rest" ] || [ ! -L "$p" ] || return 1
+        while IFS= read -r e; do
+            [ -z "$e" ] || [ ! "$p" -ef "$e" ] || return 0
+        done <<< "$records"
+    done
+    return 1
+}
+
 # The NUL-ended status records of stdin, whose paths run from git's
 # <toplevel>, but those of cs's own files: a path with a .cs component in any
 # letter case, and a path whose component right under the sessions root is

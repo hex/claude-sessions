@@ -1639,6 +1639,43 @@ test_only_the_names_cs_makes_at_a_sessions_root_at_a_repositorys_top_are_cs_reco
     assert_eq "$(printf 'outcome: done\ncommit: %s' "$sha")" "$(cat "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/outcome")" "the write job closes as done" || return 1
 }
 
+# With the sessions root at a repository's top, a write set that names a
+# record cs keeps there through a link (lnk/index.md, lnk a link to the
+# root), or, on a volume that ignores letter case, in another case
+# (INDEX.md, .VOICE/), names that record, told by identity, and is refused
+# as one naming it by its own name is; the user's own link to a record,
+# named as the link itself, is the user's file and is no record of cs's.
+test_job_new_refuses_a_record_cs_keeps_named_through_a_link_or_another_case() {
+    local root="$TEST_TMPDIR/top" w out rc id
+    _repo_with_a_commit "$root" || return 1
+    mkdir -p "$root/.voice"
+    printf 'home\n' > "$root/index.md"
+    printf 'mine\n' > "$root/.voice/mine.txt"
+    ln -s . "$root/lnk"
+    ln -s .voice "$root/cfg"
+    git -C "$root" add index.md .voice/mine.txt lnk cfg \
+        && git -C "$root" commit -q -m "user files" || return 1
+    export CS_SESSIONS_ROOT="$root"
+    create_test_session studio > /dev/null
+    create_test_session game > /dev/null
+    _in_group studio add game --consent no > /dev/null || return 1
+    printf 'brief\n' > "$TEST_TMPDIR/brief.md"
+    set -- lnk/index.md lnk/.voice/ lnk/.voice/mine.txt
+    if [ -e "$root/INDEX.md" ]; then
+        set -- "$@" INDEX.md .VOICE/ .VOICE/mine.txt
+    fi
+    for w in "$@"; do
+        rc=0
+        out=$(_in_group studio job-new --member game --mode write --write "$w" --self --brief "$TEST_TMPDIR/brief.md" 2>&1) || rc=$?
+        assert_eq "1" "$rc" "a write set naming $w exits 1" || return 1
+        assert_eq "Error: cs -group job-new: $w lies in a record cs keeps under the sessions root ($root), which a job never commits" \
+            "$out" "the refusal says cs keeps $w" || return 1
+    done
+    assert_eq "" "$(ls -A "$CS_SESSIONS_ROOT/studio/.cs/local/jobs" 2> /dev/null)" "no job made" || return 1
+    id=$(_in_group studio job-new --member game --mode write --write cfg --self --brief "$TEST_TMPDIR/brief.md") || return 1
+    _in_group studio job-close "$id" --as abandoned > /dev/null || return 1
+}
+
 # A copy of a claim folder under a name that is no checkout key holds no
 # claim: no reader of the claims reads it, so the close releases the job's
 # own claim alone, and another group's job on the checkout goes ahead.
@@ -1829,6 +1866,7 @@ run_test test_a_group_opened_through_a_link_records_its_folders_name
 run_test test_a_group_whose_folder_only_links_reach_is_refused
 run_test test_the_users_own_dot_files_at_a_sessions_root_at_a_repositorys_top_stay_changed_paths
 run_test test_only_the_names_cs_makes_at_a_sessions_root_at_a_repositorys_top_are_cs_records
+run_test test_job_new_refuses_a_record_cs_keeps_named_through_a_link_or_another_case
 run_test test_a_claim_folder_under_a_name_that_is_no_key_holds_nothing
 run_test test_job_new_refuses_beside_a_claim_under_another_key_it_cannot_read
 run_test test_job_close_refuses_over_a_helpers_lock_it_cannot_open
