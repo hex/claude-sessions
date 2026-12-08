@@ -1381,6 +1381,43 @@ test_a_killed_job_call_keeps_the_close_from_saying_done() {
     done
 }
 
+# A call without --job that a signal ends dies by that signal, as before
+# --job calls trapped signals: a post-commit hook that sends INT, TERM or
+# HUP to the call's process group leaves a caller that sees the signal, not
+# an exit code. A perl parent outside that group reads the wait status; the
+# call starts with each signal at its default, whatever the suite inherited.
+test_a_call_without_a_job_dies_by_the_signal_that_ends_it() {
+    local game since sig n want
+    game=$(create_test_session_with_git game)
+    for sig in INT TERM HUP; do
+        since=$(git -C "$game" rev-parse HEAD)
+        (cd "$game" && git status --porcelain=v1 -z) > "$TEST_TMPDIR/snap"
+        printf '#!/bin/sh\nkill -%s 0\n' "$sig" > "$game/.git/hooks/post-commit"
+        chmod +x "$game/.git/hooks/post-commit"
+        printf '%s\n' "$sig" > "$game/$sig.txt"
+        (cd "$game" && printf '%s.txt\0' "$sig" \
+            | perl -e 'my $f = shift; my $pid = fork; defined $pid or die "fork: $!";
+                if (!$pid) { $SIG{$_} = "DEFAULT" for qw(INT HUP TERM); setpgrp(0, 0); exec @ARGV or die "exec: $!" }
+                alarm 60; waitpid($pid, 0) == $pid or die "wait: $!";
+                open my $o, ">", $f or die "$f: $!"; printf $o "signaled=%d exit=%d\n", $? & 127, $? >> 8;' \
+                "$TEST_TMPDIR/wait" "$CS_BIN" -commit-paths -m "$sig" --since "$since" \
+                --snapshot "$TEST_TMPDIR/snap" --within .) > "$TEST_TMPDIR/out" 2> "$TEST_TMPDIR/err" \
+            || { echo "  FAIL: the perl parent failed: $(cat "$TEST_TMPDIR/err")"; return 1; }
+        rm -f "$game/.git/hooks/post-commit"
+        case "$sig" in INT) n=2 ;; TERM) n=15 ;; HUP) n=1 ;; esac
+        assert_eq "signaled=$n exit=0" "$(cat "$TEST_TMPDIR/wait")" "the call is ended by SIG$sig itself" || return 1
+        # bash 3.2 reports the git child the signal ended, as a shell with no
+        # trap of its own does; a later bash dies without a word.
+        case "$sig $BASH_VERSION" in
+            INT* | *" "[4-9].*) want="" ;;
+            TERM*) want="$CS_BIN: line L: P Terminated: 15" ;;
+            HUP*) want="$CS_BIN: line L: P Hangup: 1" ;;
+        esac
+        assert_eq "$want" "$(sed -E 's/: line [0-9]+: [0-9]+ (Terminated: 15|Hangup: 1) .*$/: line L: P \1/' "$TEST_TMPDIR/err")" \
+            "stderr when SIG$sig ends the call" || return 1
+    done
+}
+
 # A call of a job that waits for the helper's lock behind another call of
 # the same job reads the claim's facts once it holds the lock, so it starts
 # from the head the first call left and commits atop its commit. A perl
@@ -1913,6 +1950,7 @@ run_test test_a_job_call_that_waits_for_the_lock_starts_from_the_head_the_call_b
 run_test test_a_job_call_that_exits_5_keeps_the_close_from_saying_done
 run_test test_a_job_call_whose_end_cs_cannot_record_keeps_the_close_from_saying_done
 run_test test_a_killed_job_call_keeps_the_close_from_saying_done
+run_test test_a_call_without_a_job_dies_by_the_signal_that_ends_it
 run_test test_commit_paths_with_a_job_refuses_a_taker_that_is_no_session_name
 run_test test_a_commit_the_claim_cannot_record_leaves_head_where_it_was
 run_test test_a_group_opened_through_a_link_records_its_folders_name

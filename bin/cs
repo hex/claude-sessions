@@ -16587,14 +16587,17 @@ _commit_paths_main() {
     _commit_paths_copy=""
     _commit_paths_keep_copy=""
     trap _commit_paths_cleanup EXIT
-    # A signal that ends the call exits with its own code, never one of the
-    # contract's: the EXIT trap of a shell a signal ends reads the status of
-    # its last command, so a job's mark (_commit_paths_record_job) would be
-    # taken back for a call that never said how it ended.
-    trap 'exit 129' HUP
-    trap 'exit 130' INT
-    trap 'exit 141' PIPE
-    trap 'exit 143' TERM
+    # A signal that ends a --job call exits with its own code, never one of
+    # the contract's: the EXIT trap of a shell a signal ends reads the status
+    # of its last command, so the job's mark (_commit_paths_record_job) would
+    # be taken back for a call that never said how it ended. A call without
+    # --job keeps no mark, and a signal ends it as it ends any shell.
+    if [ -n "$_commit_paths_claim" ]; then
+        trap 'exit 129' HUP
+        trap 'exit 130' INT
+        trap 'exit 141' PIPE
+        trap 'exit 143' TERM
+    fi
     # Read where the caller named them, before the move to the toplevel. A
     # job's snapshot and left are the claim's, read under the lock below.
     if [ -z "$_commit_paths_claim" ]; then
