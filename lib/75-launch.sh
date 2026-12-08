@@ -256,16 +256,44 @@ _launch_seed_job_over() {  # group, id
 # (_claim_snapshot): nothing between here and claude's start writes outside
 # .cs/, which cs_checkout_status leaves out.
 _launch_checkout_gate() {  # session_name, session_dir, unattended
-    local name="$1" dir="$2" rec rc=0 cdir taker top
+    local name="$1" dir="$2" unattended="${3:-}" rec rc=0 kind group job member taker cdir why top held answer=""
     rec=$(cs_checkout_claim "$dir") || rc=$?
-    [ "$rc" = 0 ] || return 0
-    cdir="${rec##*$'\037'}"
-    taker="${rec%$'\037'*}"
-    taker="${taker##*$'\037'}"
+    case "$rc" in
+        0) IFS=$'\037' read -r kind group job member taker cdir <<< "$rec" ;;
+        1) return 0 ;;
+        3)
+            # A stale claim holds nothing (ruling 13): named once, and the
+            # open goes on; cs removes no claim.
+            IFS=$'\037' read -r kind group job cdir why <<< "$rec"
+            warn "The claim of job $group/$job on $name's checkout is stale ($why); remove it with: rm -r $(_sq "$cdir")"
+            return 0
+            ;;
+        *)
+            [ -n "$rec" ] \
+                || error "cs could not tell whether a job holds $name's checkout: cs cannot read the checkout of $dir"
+            error "cs could not tell whether a job holds $name's checkout: the claim in ${rec#broken$'\037'} is unreadable or lacks a line"
+            ;;
+    esac
     if [ "$taker" != - ] && { [ "$taker" = "$name" ] || [ "$SESSIONS_ROOT/$taker" -ef "$SESSIONS_ROOT/$name" ]; }; then
         top=$(cs_checkout_key "$dir") || error "cs cannot read the checkout of $dir, so it cannot write the job's snapshot"
         _claim_snapshot "${cdir##*/}" "${top#*$'\037'}"
+        return 0
     fi
+    # Any other open asks the user, as one writer at a time is the rule
+    # the claim keeps (ruling 5). Nobody sits at an unattended open, and
+    # the answer is a keypress on a terminal, never redirected stdin.
+    held="$name's checkout is held by job $group/$job ($member)"
+    [ -z "$unattended" ] || error "$held; an open nobody sits at asks no question, so cs does not open it"
+    [ -t 0 ] || error "$held; open it on a terminal to be asked whether to open it anyway"
+    printf '%s. Open it anyway? [y/N] ' "$held"
+    IFS= read -rsn1 answer || answer=""
+    echo
+    case "$answer" in
+        y | Y) ;;
+        *) error "$held; not opened" ;;
+    esac
+    _claim_mark_shared "${cdir##*/}" "$name" \
+        || error "$held, and cs cannot record in $cdir/shared that $name shares it; not opened"
 }
 
 launch_claude_code() {

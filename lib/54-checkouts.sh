@@ -504,6 +504,16 @@ _claim_line_fact() {  # claim dir, head|branch
 # The lines of claim folder <dir>'s shared file, "<session> <epoch>" each, in
 # the order the launch gate appended them; nothing when it has none. rc 1
 # when it cannot be read. The one reader of shared.
+# Records, in the claim <key>, that <session> was let into the checkout
+# while the job holds it: one line, <session> <epoch>, which the helper
+# refuses a job's commit over unless --accept-shared and the job's close
+# names (architecture 4.1, ruling 5). rc 1 when it cannot be written.
+_claim_mark_shared() {  # key, session
+    local dir="$SESSIONS_ROOT/.checkouts/$1"
+    [ -d "$dir" ] && [ ! -L "$dir" ] || return 1
+    cs_append_inside "$dir/shared" printf '%s %s\n' "$2" "$(date +%s)"
+}
+
 _claim_shared() {  # claim dir
     local line
     _claim_has "$1" shared || return 0
