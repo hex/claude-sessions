@@ -24694,15 +24694,15 @@ _launch_seed_job_over() {  # group, id
 # (_claim_snapshot): nothing between here and claude's start writes outside
 # .cs/, which cs_checkout_status leaves out.
 _launch_checkout_gate() {  # session_name, session_dir, unattended
-    local name="$1" dir="$2" unattended="${3:-}" rec rc=0 kind group job member taker cdir why top held answer=""
+    local name="$1" dir="$2" unattended="${3:-}" rec rc=0 group job member taker cdir why top held answer=""
     rec=$(cs_checkout_claim "$dir") || rc=$?
     case "$rc" in
-        0) IFS=$'\037' read -r kind group job member taker cdir <<< "$rec" ;;
+        0) IFS=$'\037' read -r _ group job member taker cdir <<< "$rec" ;;
         1) return 0 ;;
         3)
             # A stale claim holds nothing (ruling 13): named once, and the
             # open goes on; cs removes no claim.
-            IFS=$'\037' read -r kind group job cdir why <<< "$rec"
+            IFS=$'\037' read -r _ group job cdir why <<< "$rec"
             warn "The claim of job $group/$job on $name's checkout is stale ($why); remove it with: rm -r $(_sq "$cdir")"
             return 0
             ;;
