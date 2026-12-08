@@ -44,11 +44,26 @@ done
 exec /bin/ps "\$@"
 PSSTUB
     chmod +x "$CS_PS_BIN"
+    # A tmux that records its argv: no session exists, and a new one or a
+    # new window prints an id. A spawn refused before its window leaves no log.
+    export CS_TMUX_BIN="$TEST_TMPDIR/fake-tmux"
+    export FAKE_TMUX_DIR="$TEST_TMPDIR/tmux-state"
+    mkdir -p "$FAKE_TMUX_DIR"
+    cat > "$CS_TMUX_BIN" << 'FAKE'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$FAKE_TMUX_DIR/log"
+case "$1" in
+    has-session) exit 1 ;;
+    new-session|new-window) case "$*" in *" -P "*) echo '@0' ;; esac ;;
+esac
+exit 0
+FAKE
+    chmod +x "$CS_TMUX_BIN"
 }
 
 teardown() {
     [ -n "${TEST_TMPDIR:-}" ] && [ -d "$TEST_TMPDIR" ] && rm -rf "$TEST_TMPDIR"
-    unset CS_SESSIONS_ROOT CLAUDE_CODE_BIN CS_TRANSCRIPTS_DIR CS_NO_UPDATE_CHECK CS_NO_ITERM2 2>/dev/null || true
+    unset CS_SESSIONS_ROOT CLAUDE_CODE_BIN CS_TRANSCRIPTS_DIR CS_NO_UPDATE_CHECK CS_NO_ITERM2 CS_TMUX_BIN FAKE_TMUX_DIR 2>/dev/null || true
     export CS_PS_BIN="$CS_PS_STUB"
 }
 
@@ -1870,6 +1885,57 @@ test_job_new_names_a_claim_on_the_checkout_it_cannot_read() {
     assert_not_exists "$CS_SESSIONS_ROOT/band/.cs/local/jobs" "no job made" || return 1
 }
 
+# A group studio with the members game, which said yes at /group add to
+# being spawned with a job, and backend, which said no; both repositories
+# with one commit.
+_studio_with_consenting_game() {
+    create_test_session studio > /dev/null
+    create_test_session_with_git game > /dev/null
+    create_test_session_with_git backend > /dev/null
+    _in_group studio add game --consent yes > /dev/null && _in_group studio add backend --consent no > /dev/null
+}
+
+# cs -spawn --job from the group puts the job on line 2 of the seed, after
+# a TAB, only for a member on the group's roster that consented and a job
+# of that member that is open; a member that did not consent is refused
+# with the message any session gets for handing work to an existing one,
+# and a job of another member, an id of the wrong shape, an unattended
+# run, a feature and a job with no brief are refused by name; none stages
+# a seed or opens a window (architecture 5.4).
+test_a_job_spawn_carries_its_job_on_seed_line_2_with_the_members_consent() {
+    local id idb out rc seed="$CS_SESSIONS_ROOT/.spawn/game.seed" tab=$'\t' args expected
+    _studio_with_consenting_game || return 1
+    printf '# Brief\n\nPaint the sky.\n' > "$TEST_TMPDIR/brief.md"
+    id=$(_in_group studio job-new --member game --mode write --write art/ --brief "$TEST_TMPDIR/brief.md") || return 1
+    idb=$(_in_group studio job-new --member backend --mode write --write art/ --brief "$TEST_TMPDIR/brief.md") || return 1
+    for args in "backend|$idb" "game|$idb" "game|bad/id" "game@x|$id" "game|$id|--unattended" "game|$id|nobrief"; do
+        case "$args" in
+            "backend|"*) expected="Error: session studio cannot hand work to the existing session backend; send it as task mail for backend's user to accept: cs -msg backend --kind task \"<task>\"" ;;
+            "game|$idb") expected="Error: job studio/$idb is for backend, not game" ;;
+            *"|bad/id") expected="Error: cs -spawn --job: bad/id is not a job id" ;;
+            "game@x|"*) expected="Error: cs -spawn --job: game@x is a feature; a job goes to a base session on the group's roster" ;;
+            *"|--unattended") expected="Error: cs -spawn --job: a job is no unattended run; drop --unattended" ;;
+            *"|nobrief") expected="Error: cs -spawn --job needs --brief <file>, the job's brief" ;;
+        esac
+        set -- $(printf '%s' "$args" | tr '|' ' ')
+        rc=0
+        case "${3:-}" in
+            nobrief) out=$(CLAUDE_SESSION_NAME=studio "$CS_BIN" -spawn "$1" --job "$2" --task t 2>&1) || rc=$? ;;
+            --unattended) out=$(CLAUDE_SESSION_NAME=studio "$CS_BIN" -spawn "$1" --job "$2" --unattended --brief "$TEST_TMPDIR/brief.md" 2>&1) || rc=$? ;;
+            *) out=$(CLAUDE_SESSION_NAME=studio "$CS_BIN" -spawn "$1" --job "$2" --brief "$TEST_TMPDIR/brief.md" 2>&1) || rc=$? ;;
+        esac
+        assert_eq "1" "$rc" "cs -spawn $args exits 1: $out" || return 1
+        assert_eq "$expected" "$out" "cs -spawn $args says why" || return 1
+        assert_eq "" "$(ls -A "$CS_SESSIONS_ROOT/.spawn" 2> /dev/null)" "cs -spawn $args stages no seed" || return 1
+        assert_not_exists "$FAKE_TMUX_DIR/log" "cs -spawn $args opens no window" || return 1
+    done
+    out=$(CLAUDE_SESSION_NAME=studio "$CS_BIN" -spawn game --job "$id" --brief "$TEST_TMPDIR/brief.md" 2>&1) || { printf '%s\n' "$out"; return 1; }
+    assert_eq "studio${tab}$id" "$(sed -n 2p "$seed")" "line 2 is the spawner, a TAB and the job" || return 1
+    assert_eq "--- cs-spawn-brief ---" "$(sed -n 3p "$seed")" "the brief marker follows" || return 1
+    assert_eq "$(cat "$TEST_TMPDIR/brief.md")" "$(sed -n '4,$p' "$seed")" "the brief rides in the seed" || return 1
+    assert_file_contains "$FAKE_TMUX_DIR/log" "'CS_SPAWN_TOKEN=$(sed -n 1p "$seed")'" "the window carries the seed's token" || return 1
+}
+
 run_test test_opening_a_group_attaches_each_member_as_its_own_token
 run_test test_a_group_is_not_served_with_remote
 run_test test_group_add_refuses_what_cannot_be_a_member
@@ -1926,5 +1992,6 @@ run_test test_job_new_refuses_beside_a_claim_under_another_key_it_cannot_read
 run_test test_job_close_refuses_over_a_helpers_lock_it_cannot_open
 run_test test_job_close_refuses_a_link_where_the_helpers_lock_goes
 run_test test_job_new_names_a_claim_on_the_checkout_it_cannot_read
+run_test test_a_job_spawn_carries_its_job_on_seed_line_2_with_the_members_consent
 
 report_results
