@@ -12928,6 +12928,30 @@ _spawn_same_entry() {  # path, path
     _cs_checkout_key_ok "$a" && [ "$a" = "$b" ]
 }
 
+# 32 hex digits from 16 random bytes: a spawn's token. rc 1 when fewer
+# came.
+_spawn_new_token() {
+    local token
+    token=$(od -An -tx1 -N16 /dev/urandom | tr -d ' \n')
+    [ "${#token}" -eq 32 ] || return 1
+    printf '%s\n' "$token"
+}
+
+# The token run_spawn uses instead of drawing one, set only by a caller in
+# this process (job-send); never taken from the environment.
+_SPAWN_GIVEN_TOKEN=""
+
+# Removes the seed staged for <name> when its line 1 is <token>: the seed of
+# that spawn, not yet read by an open (which renames it first). Nothing when
+# there is none or it is another spawn's. rc 1 when it cannot be removed.
+_spawn_take_back_seed() {  # name, token
+    local seed="$SESSIONS_ROOT/.spawn/$1.seed" first=""
+    [ -f "$seed" ] && [ ! -L "$seed" ] || return 0
+    { IFS= read -r first || [ -n "$first" ]; } < "$seed" || return 0
+    [ "$first" = "$2" ] || return 0
+    rm -f -- "$seed"
+}
+
 # True when <group> is a base session whose roster names <member> and whose
 # consent file holds the member's yes to being spawned with a job.
 _spawn_job_consented() {  # group, member
@@ -12954,9 +12978,9 @@ _spawn_job_consented() {  # group, member
 _spawn_precheck() {  # name, [window], [asker], [job]
     local name="$1" window="${2:-$1}" asker="${3:-cs -spawn}" job="${4:-}"
     command -v "${CS_TMUX_BIN:-tmux}" >/dev/null 2>&1 || error "$asker needs tmux"
-    local writer rc=0 kind="" f1="" f2="" f3="" f4=""
+    local writer rc=0 kind="" f1="" f2="" f3="" f4="" f5=""
     writer=$(cs_checkout_writer "$SESSIONS_ROOT/$name") || rc=$?
-    [ -z "$writer" ] || IFS=$'\037' read -r kind f1 f2 f3 f4 <<< "$writer"
+    [ -z "$writer" ] || IFS=$'\037' read -r kind f1 f2 f3 f4 f5 <<< "$writer"
     case "$rc:$kind" in
         0:session)
             # The same sessions-root entry, typed in another letter case on a
@@ -13179,10 +13203,13 @@ run_spawn() {
     fi
     _spawn_precheck "$name" "$name" "cs -spawn" "${job:+$spawner/$job}"
     # One token per spawn, for the window command and the seed alike. The
-    # launch consumes the seed unasked only when the two match.
-    local token
-    token=$(od -An -tx1 -N16 /dev/urandom | tr -d ' \n')
-    [ "${#token}" -eq 32 ] || error "cs -spawn: could not read 16 random bytes from /dev/urandom"
+    # launch consumes the seed unasked only when the two match. A group's
+    # job-send draws it first (_SPAWN_GIVEN_TOKEN), as its sent file records
+    # it before the spawn.
+    local token="$_SPAWN_GIVEN_TOKEN"
+    if [ -z "$token" ]; then
+        token=$(_spawn_new_token) || error "cs -spawn: could not read 16 random bytes from /dev/urandom"
+    fi
     # A brief is staged with a seed even when there are no tasks: the seed
     # carries the spawner, which the brief's report-back line needs.
     if [ "${#tasks[@]}" -gt 0 ] || [ -n "$brief" ]; then
@@ -17773,6 +17800,7 @@ _group_link_only_why_open() {  # name
 # cs -group job-new --member <m> --mode write|read (--write <path>)... [--self] --brief <file>
 #                              stdout: the job's id
 # cs -group jobs --porcelain   "<id>\037<member>\037<state>\037<last route or ->\037<outcome or ->"
+# cs -group job-send <id>
 # cs -group job-close <id> --as done|failed|abandoned
 # Hidden: the user-only /group skill and the /job skill run it inside the
 # group's session.
@@ -17784,9 +17812,10 @@ run_group() {
         rm) _group_require_current; _group_rm "$@" ;;
         list) _group_require_current; _group_list "$@" ;;
         job-new) _group_require_current; _job_new "$@" ;;
+        job-send) _group_require_current; _job_send "$@" ;;
         jobs) _group_require_current jobs; _job_list "$@" ;;
         job-close) _group_require_current jobs; _job_close_verb "$@" ;;
-        *) error "Usage: cs -group add <member> --consent yes|no | rm <member> | list --porcelain | job-new ... | jobs --porcelain | job-close <id> --as done|failed|abandoned" ;;
+        *) error "Usage: cs -group add <member> --consent yes|no | rm <member> | list --porcelain | job-new ... | job-send <id> | jobs --porcelain | job-close <id> --as done|failed|abandoned" ;;
     esac
 }
 
@@ -18307,6 +18336,97 @@ _job_new() {
         fi
     fi
     printf '%s\n' "$id"
+}
+
+# Sends job <id> to its member (architecture 4.6). The member's checkout
+# with no writer, or held only by this job's claim, and the member's yes
+# to being spawned with a job: spawn. The group publishes the job's claim,
+# records the send in sent with the spawn's token, then runs cs -spawn
+# --job in the group's own name; a spawn that fails releases the claim this
+# call published while nobody has taken it. A job taken or closed is
+# refused. A send again of a job nobody has taken first takes back the seed
+# its last spawn staged that no open has read (matched by the token in
+# sent), then sends again; a claim the job already holds stays.
+_job_send() {  # id
+    local id="${1:-}" jobdir state rc=0 folder writer wrc=0 spawn="" held="" rec key top token
+    [ $# -eq 1 ] && _job_id_ok "$id" || error "Usage: cs -group job-send <id>"
+    _job_record "$_GROUP_DIR" "$id" || error "cs -group job-send: $_GROUP_NAME has no job $id"
+    jobdir="$_GROUP_DIR/.cs/local/jobs/$id"
+    state=$(_job_state "$_GROUP_DIR" "$id") || rc=$?
+    case "$rc" in
+        0) ;;
+        2) error "cs -group job-send: cs cannot read the claims, as $state cannot be read, so the state of job $id is unknown" ;;
+        *) error "cs -group job-send: the record of job $id is broken" ;;
+    esac
+    case "$state" in
+        closed) error "cs -group job-send: job $_GROUP_NAME/$id is closed" ;;
+        taken) error "cs -group job-send: job $_GROUP_NAME/$id is taken; a job is sent until one session takes it" ;;
+    esac
+    _group_has_member "$_JOB_MEMBER" || error "cs -group job-send: $_JOB_MEMBER is not a member of $_GROUP_NAME"
+    folder=$(_group_member_folder "$_JOB_MEMBER") || error "cs -group job-send: $_JOB_MEMBER cannot take a job: $folder"
+    _job_send_take_back_seed "$jobdir" "$_JOB_MEMBER"
+    writer=$(cs_checkout_writer "$folder" "$_GROUP_NAME") || wrc=$?
+    case "$wrc:$writer" in
+        1:* | 3:*) spawn=1 ;;
+        0:claim$'\037'"$_GROUP_NAME"$'\037'"$id"$'\037'*) spawn=1; held=1 ;;
+        0:*) ;;
+        *) error "cs -group job-send: cs could not tell who writes in $folder; job $id is not sent" ;;
+    esac
+    _group_consents "$_GROUP_NAME" "$_JOB_MEMBER" || spawn=""
+    [ -n "$spawn" ] \
+        || error "cs -group job-send: $_JOB_MEMBER runs or another writer holds its checkout, or it did not say yes to being spawned with a job; job $id is not sent"
+    rec=$(cs_checkout_key "$folder") || error "cs -group job-send: cs cannot read the checkout of $folder; job $id is not sent"
+    key="${rec%%$'\037'*}"
+    top="${rec#*$'\037'}"
+    ( _claim_publish "$key" "$top" "$_GROUP_NAME" "$id" "$_JOB_MEMBER" ) \
+        || error "cs -group job-send: job $id is not sent"
+    if ! token=$(_spawn_new_token); then
+        _job_send_unpublish "$held" "$folder" "$key" "$id"
+        error "cs -group job-send: cs could not read 16 random bytes from /dev/urandom; job $id is not sent"
+    fi
+    if ! cs_append_inside "$jobdir/sent" printf '%s\t%s\t%s\n' "$(date +%s)" spawn "$token"; then
+        _job_send_unpublish "$held" "$folder" "$key" "$id"
+        error "cs -group job-send: cannot write $jobdir/sent; job $id is not sent"
+    fi
+    if ! ( _SPAWN_GIVEN_TOKEN="$token"
+           export CLAUDE_SESSION_NAME="$_GROUP_NAME"
+           run_spawn "$_JOB_MEMBER" --job "$id" --brief "$jobdir/brief.md" ); then
+        _job_send_unpublish "$held" "$folder" "$key" "$id"
+        error "cs -group job-send: the spawn of $_JOB_MEMBER failed; job $id is not taken, and job-send $id sends it again"
+    fi
+    info "$_GROUP_NAME: job $id sent to $_JOB_MEMBER by spawn."
+}
+
+# Takes back the seed the last spawn of the job in <job dir> staged for
+# <member>, matched by the token its last spawn line in sent records, when
+# no open has read it yet (_spawn_take_back_seed).
+_job_send_take_back_seed() {  # job dir, member
+    local line last=""
+    [ -f "$1/sent" ] || return 0
+    while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in
+            *$'\t'spawn$'\t'?*) last="${line##*$'\t'}" ;;
+        esac
+    done < "$1/sent"
+    [ -n "$last" ] || return 0
+    _spawn_take_back_seed "$2" "$last" \
+        || error "cs -group job-send: cannot remove the seed job-send staged for $2 before; job not sent again"
+}
+
+# Releases the claim of job <id> on the checkout <key> that job-send
+# published for a send that failed, unless the job held it before the call
+# (<held>) or a session took it meanwhile. A release that fails is said.
+_job_send_unpublish() {  # held, folder, key, id
+    local rec rc=0
+    [ -z "$1" ] || return 0
+    rec=$(cs_checkout_claim "$2") || rc=$?
+    [ "$rc" = 0 ] || return 0
+    case "$rec" in
+        claim$'\037'"$_GROUP_NAME"$'\037'"$4"$'\037'*$'\037'-$'\037'*) ;;
+        *) return 0 ;;
+    esac
+    ( _claim_release "$3" "$_GROUP_NAME" "$4" ) \
+        || printf '%s\n' "cs -group job-send: the claim job $_GROUP_NAME/$4 published on $2 stays; close the job to release it" >&2
 }
 
 # Removes what job-new made in <job dir>, by name, when it cannot finish.

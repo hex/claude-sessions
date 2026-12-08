@@ -140,6 +140,30 @@ _spawn_same_entry() {  # path, path
     _cs_checkout_key_ok "$a" && [ "$a" = "$b" ]
 }
 
+# 32 hex digits from 16 random bytes: a spawn's token. rc 1 when fewer
+# came.
+_spawn_new_token() {
+    local token
+    token=$(od -An -tx1 -N16 /dev/urandom | tr -d ' \n')
+    [ "${#token}" -eq 32 ] || return 1
+    printf '%s\n' "$token"
+}
+
+# The token run_spawn uses instead of drawing one, set only by a caller in
+# this process (job-send); never taken from the environment.
+_SPAWN_GIVEN_TOKEN=""
+
+# Removes the seed staged for <name> when its line 1 is <token>: the seed of
+# that spawn, not yet read by an open (which renames it first). Nothing when
+# there is none or it is another spawn's. rc 1 when it cannot be removed.
+_spawn_take_back_seed() {  # name, token
+    local seed="$SESSIONS_ROOT/.spawn/$1.seed" first=""
+    [ -f "$seed" ] && [ ! -L "$seed" ] || return 0
+    { IFS= read -r first || [ -n "$first" ]; } < "$seed" || return 0
+    [ "$first" = "$2" ] || return 0
+    rm -f -- "$seed"
+}
+
 # True when <group> is a base session whose roster names <member> and whose
 # consent file holds the member's yes to being spawned with a job.
 _spawn_job_consented() {  # group, member
@@ -166,9 +190,9 @@ _spawn_job_consented() {  # group, member
 _spawn_precheck() {  # name, [window], [asker], [job]
     local name="$1" window="${2:-$1}" asker="${3:-cs -spawn}" job="${4:-}"
     command -v "${CS_TMUX_BIN:-tmux}" >/dev/null 2>&1 || error "$asker needs tmux"
-    local writer rc=0 kind="" f1="" f2="" f3="" f4=""
+    local writer rc=0 kind="" f1="" f2="" f3="" f4="" f5=""
     writer=$(cs_checkout_writer "$SESSIONS_ROOT/$name") || rc=$?
-    [ -z "$writer" ] || IFS=$'\037' read -r kind f1 f2 f3 f4 <<< "$writer"
+    [ -z "$writer" ] || IFS=$'\037' read -r kind f1 f2 f3 f4 f5 <<< "$writer"
     case "$rc:$kind" in
         0:session)
             # The same sessions-root entry, typed in another letter case on a
@@ -391,10 +415,13 @@ run_spawn() {
     fi
     _spawn_precheck "$name" "$name" "cs -spawn" "${job:+$spawner/$job}"
     # One token per spawn, for the window command and the seed alike. The
-    # launch consumes the seed unasked only when the two match.
-    local token
-    token=$(od -An -tx1 -N16 /dev/urandom | tr -d ' \n')
-    [ "${#token}" -eq 32 ] || error "cs -spawn: could not read 16 random bytes from /dev/urandom"
+    # launch consumes the seed unasked only when the two match. A group's
+    # job-send draws it first (_SPAWN_GIVEN_TOKEN), as its sent file records
+    # it before the spawn.
+    local token="$_SPAWN_GIVEN_TOKEN"
+    if [ -z "$token" ]; then
+        token=$(_spawn_new_token) || error "cs -spawn: could not read 16 random bytes from /dev/urandom"
+    fi
     # A brief is staged with a seed even when there are no tasks: the seed
     # carries the spawner, which the brief's report-back line needs.
     if [ "${#tasks[@]}" -gt 0 ] || [ -n "$brief" ]; then
