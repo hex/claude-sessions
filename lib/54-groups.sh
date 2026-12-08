@@ -596,7 +596,7 @@ _job_new() {
 
 # Sends job <id> to its member (architecture 4.6). The member's checkout
 # with no writer, or held only by this job's claim, and the member's yes
-# to being spawned with a job: spawn. The group publishes the job's claim,
+# to being spawned with a job: spawn. Otherwise mail (_job_send_mail). The group publishes the job's claim,
 # records the send in sent with the spawn's token, then runs cs -spawn
 # --job in the group's own name; a spawn that fails releases the claim this
 # call published while nobody has taken it. A job taken or closed is
@@ -629,8 +629,10 @@ _job_send() {  # id
         *) error "cs -group job-send: cs could not tell who writes in $folder; job $id is not sent" ;;
     esac
     _group_consents "$_GROUP_NAME" "$_JOB_MEMBER" || spawn=""
-    [ -n "$spawn" ] \
-        || error "cs -group job-send: $_JOB_MEMBER runs or another writer holds its checkout, or it did not say yes to being spawned with a job; job $id is not sent"
+    if [ -z "$spawn" ]; then
+        _job_send_mail "$jobdir" "$id"
+        return 0
+    fi
     rec=$(cs_checkout_key "$folder") || error "cs -group job-send: cs cannot read the checkout of $folder; job $id is not sent"
     key="${rec%%$'\037'*}"
     top="${rec#*$'\037'}"
@@ -651,6 +653,23 @@ _job_send() {  # id
         error "cs -group job-send: the spawn of $_JOB_MEMBER failed; job $id is not taken, and job-send $id sends it again"
     fi
     info "$_GROUP_NAME: job $id sent to $_JOB_MEMBER by spawn."
+}
+
+# Mails job <id> to its member as the group's task mail carrying the job
+# (_MAIL_JOB_ID), its one line naming the brief, the helper and the report
+# (architecture 4.3, 5.7), from the group's own folder name, and records
+# the mail's id in sent. The member's user accepts it (cs -queue accept),
+# which takes the job. A send that fails exits in _mail_send, before sent.
+_job_send_mail() {  # job dir, id
+    local body
+    body="Job $_GROUP_NAME/$2: read the brief at $1/brief.md, change only its write set, commit only with cs -commit-paths --job $_GROUP_NAME/$2, then report with cs -msg $_GROUP_NAME -k result \"$2: <what landed>\""
+    _MAIL_SENT_ID=""
+    _MAIL_JOB_ID="$2"
+    CLAUDE_SESSION_NAME="$_GROUP_NAME" _mail_send "$_JOB_MEMBER" --kind task "$body"
+    _MAIL_JOB_ID=""
+    [ -n "$_MAIL_SENT_ID" ] || error "cs -group job-send: the mail to $_JOB_MEMBER named no id; job $2 is not sent"
+    cs_append_inside "$1/sent" printf '%s\t%s\t%s\n' "$(date +%s)" mail "$_MAIL_SENT_ID" \
+        || error "cs -group job-send: the mail $_MAIL_SENT_ID went to $_JOB_MEMBER, but cs cannot write $1/sent, so the job still shows as new"
 }
 
 # Takes back the seed the last spawn of the job in <job dir> staged for
