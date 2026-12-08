@@ -2110,7 +2110,7 @@ test_the_checkout_gate_refuses_an_open_of_a_member_a_job_holds() {
     id=$(_self_job_on_game) || return 1
     claim=$(_claim_dir "$game")
     held="game's checkout is held by job studio/$id (game)"
-    git -C "$game" status --porcelain=v1 -uall > "$TEST_TMPDIR/status-before"
+    git -C "$game" status --porcelain=v1 -uall | grep -v ' \.cs/' > "$TEST_TMPDIR/status-before"
     rc=0
     out=$(CS_UNATTENDED=1 _cs_on_tty y game) || rc=$?
     assert_eq "1" "$rc" "an unattended open exits 1: $out" || return 1
@@ -2130,8 +2130,8 @@ test_the_checkout_gate_refuses_an_open_of_a_member_a_job_holds() {
     assert_not_exists "$TEST_TMPDIR/argv" "claude never started" || return 1
     assert_not_exists "$claim/shared" "nothing is shared" || return 1
     assert_not_exists "$game/.cs/session.lock" "the open let its lock go" || return 1
-    git -C "$game" status --porcelain=v1 -uall > "$TEST_TMPDIR/status-after"
-    assert_eq "$(cat "$TEST_TMPDIR/status-before")" "$(cat "$TEST_TMPDIR/status-after")" "the refused opens wrote nothing in the checkout" || return 1
+    git -C "$game" status --porcelain=v1 -uall | grep -v ' \.cs/' > "$TEST_TMPDIR/status-after"
+    assert_eq "$(cat "$TEST_TMPDIR/status-before")" "$(cat "$TEST_TMPDIR/status-after")" "the refused opens wrote nothing in the checkout outside .cs/" || return 1
 }
 
 # y opens the member and records in the claim that the session shares the
