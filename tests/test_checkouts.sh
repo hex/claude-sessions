@@ -351,11 +351,12 @@ test_spawn_into_a_linked_session_typed_in_another_case_is_the_session_itself() {
 }
 
 # Whether line <n> of <file>, a line led by #, is a comment line: bash -n of
-# the lines before it with a ) in its place stops at that ), as it does only
-# where bash reads code, not inside a string, a here-document or a $( ).
+# the lines before it with a ; in its place stops at that ;, as it does only
+# where bash reads code, not inside a string or a here-document (nor, on
+# bash 3.2, inside a $( ), whose text it does not parse until it runs).
 _is_a_comment_line() {  # file, line number
-    case "$({ awk -v n="$2" 'NR < n' "$1"; printf ')\n'; } | env LC_ALL=C "$BASH" -n 2>&1)" in
-        *"syntax error near unexpected token \`)'"*) return 0 ;;
+    case "$({ awk -v n="$2" 'NR < n' "$1"; printf ';\n'; } | env LC_ALL=C "$BASH" -n 2>&1)" in
+        *"syntax error near unexpected token \`;'"*) return 0 ;;
     esac
     return 1
 }
@@ -371,7 +372,7 @@ _is_a_comment_line() {  # file, line number
 # or .retire-$wt.log is none. A glob of those folders is one of the
 # _CS_ROOT_ASIDES prefixes followed by *.* (.landing-*.*). A line led by
 # # is a comment line only where bash reads code (_is_a_comment_line), so a
-# # line inside a string, a here-document or a $( ) is read.
+# # line inside a string or a here-document is read.
 test_every_record_cs_keeps_under_the_sessions_root_is_one_status_drops() {
     local repo names name made hit file n missing=""
     repo=$(cd "$SCRIPT_DIR/.." && pwd)
