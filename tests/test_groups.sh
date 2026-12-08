@@ -2025,7 +2025,7 @@ test_a_seed_whose_job_is_over_is_dropped_and_a_wrong_one_stops_the_open() {
         mkdir -p "$CS_SESSIONS_ROOT/.spawn"
         printf '%s\n%s\n%s\n%s' "$tok" "$line2" "--- cs-spawn-brief ---" "brief" > "$seed"
         rc=0
-        out=$(CS_UNATTENDED=1 CS_SPAWN_TOKEN="$tok" "$CS_BIN" game < /dev/null 2>&1) || rc=$?
+        out=$(CS_UNATTENDED=1 CS_SPAWN_TOKEN="$tok" "$CS_BIN" game <<< "" 2>&1) || rc=$?
         case "$line2" in
             gone*)
                 assert_eq "0" "$rc" "a seed of a group that is no session is dropped: $out" || return 1
