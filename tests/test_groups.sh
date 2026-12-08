@@ -1301,6 +1301,15 @@ test_a_job_call_whose_end_cs_cannot_record_keeps_the_close_from_saying_done() {
         "$(printf '%s\n' "$out" | tail -n 1)" "the refusal, after the OS's, names the mark" || return 1
     assert_eq "$head" "$(git -C "$game" rev-parse HEAD)" "nothing committed" || return 1
     assert_not_exists "$claim/unrestored" "no mark written" || return 1
+    ln -s "$TEST_TMPDIR/elsewhere" "$claim/unrestored"
+    rc=0
+    out=$(_commit_for_job studio "studio/$id" "Paint the moon" art/b.txt 2>&1) || rc=$?
+    rm "$claim/unrestored"
+    assert_eq "1" "$rc" "a call whose unrestored is a link exits 1" || return 1
+    assert_eq "Error: cs cannot write $claim/unrestored, where a --job call marks that it has begun; nothing committed" \
+        "$out" "the refusal names the mark" || return 1
+    assert_eq "$head" "$(git -C "$game" rev-parse HEAD)" "nothing committed through the link" || return 1
+    assert_not_exists "$TEST_TMPDIR/elsewhere" "nothing written where the link leads" || return 1
 
     printf '#!/bin/sh\ngit update-ref HEAD "$(git commit-tree "HEAD^{tree}" -p HEAD -m extra)"\nchmod 555 %s\n' "'$claim'" > "$game/.git/hooks/post-commit"
     chmod +x "$game/.git/hooks/post-commit"
@@ -1687,7 +1696,8 @@ test_only_the_names_cs_makes_at_a_sessions_root_at_a_repositorys_top_are_cs_reco
 # root), or, on a volume that ignores letter case, in another case
 # (INDEX.md, .VOICE/), names that record, told by identity, and is refused
 # as one naming it by its own name is; the user's own link to a record,
-# named as the link itself, is the user's file and is no record of cs's.
+# named as the link itself, is the user's file and is no record of cs's,
+# while the same link named as a folder (cfg/) names the record.
 test_job_new_refuses_a_record_cs_keeps_named_through_a_link_or_another_case() {
     local root="$TEST_TMPDIR/top" w out rc id
     _repo_with_a_commit "$root" || return 1
@@ -1703,7 +1713,7 @@ test_job_new_refuses_a_record_cs_keeps_named_through_a_link_or_another_case() {
     create_test_session game > /dev/null
     _in_group studio add game --consent no > /dev/null || return 1
     printf 'brief\n' > "$TEST_TMPDIR/brief.md"
-    set -- lnk/index.md lnk/.voice/ lnk/.voice/mine.txt
+    set -- lnk/index.md lnk/.voice/ lnk/.voice/mine.txt cfg/ cfg/mine.txt
     if [ -e "$root/INDEX.md" ]; then
         set -- "$@" INDEX.md .VOICE/ .VOICE/mine.txt
     fi

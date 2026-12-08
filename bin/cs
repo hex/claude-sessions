@@ -15718,11 +15718,11 @@ _cs_status_drops() {  # git toplevel, path
 # path up to one of its components is -ef an entry of the root that is one
 # of cs's (_cs_root_record): its name in another letter case on a volume
 # that ignores case, or a path through a link to it. Only an entry that
-# exists can be told by identity. The path's last component is compared
-# only when it is no link: a link there is a file of the checkout's own,
-# which git commits as a link.
+# exists can be told by identity. The path's last component, unless the
+# path ends in / (a folder), is compared only when it is no link: a link
+# there is a file of the checkout's own, which git commits as a link.
 _cs_path_in_root_record() {  # git toplevel, path
-    local e prefix records="" rest c p="$1"
+    local e prefix records="" rest c p="$1" folder=""
     ! _cs_status_drops "$1" "$2" || return 0
     for e in $_CS_ROOT_RECORDS; do
         [ ! -e "$SESSIONS_ROOT/$e" ] || records="$records$SESSIONS_ROOT/$e"$'\n'
@@ -15735,6 +15735,7 @@ _cs_path_in_root_record() {  # git toplevel, path
     done
     [ -n "$records" ] || return 1
     rest="${2%/}"
+    [ "$rest" = "$2" ] || folder=1
     [ "$rest" != . ] || return 1
     while [ -n "$rest" ]; do
         c="${rest%%/*}"
@@ -15743,7 +15744,7 @@ _cs_path_in_root_record() {  # git toplevel, path
             *) rest="" ;;
         esac
         p="$p/$c"
-        [ -n "$rest" ] || [ ! -L "$p" ] || return 1
+        [ -n "$rest" ] || [ -n "$folder" ] || [ ! -L "$p" ] || return 1
         while IFS= read -r e; do
             [ -z "$e" ] || [ ! "$p" -ef "$e" ] || return 0
         done <<< "$records"
@@ -16299,7 +16300,9 @@ _claim_add_commit() {  # key, sha
 # anything, which stays when the call never says how it ended (it was
 # killed, or cs could not write its end); and "<epoch> <sha>", a call that
 # exited 5, naming the commit it made (- when cs cannot name one). <op>:
-#   begin <epoch> <pid>          appends the call's mark
+#   begin <epoch> <pid>          appends the call's mark (rc 1 when unrestored
+#                                is no regular file, or the reader does not
+#                                then find the mark)
 #   exit5 <epoch> <pid> <sha|->  rewrites the mark as the call's exit-5 line
 #   drop <epoch> <pid>           takes the mark back; removes unrestored
 #                                when no line is left
@@ -16308,7 +16311,19 @@ _claim_add_commit() {  # key, sha
 _claim_set_unrestored() {  # key, begin|exit5|drop, epoch, pid, [sha or -]
     local dir="$SESSIONS_ROOT/.checkouts/$1" mark="$3 ? $4" rest
     case "$2" in
-        begin) cs_append_inside "$dir/unrestored" printf '%s\n' "$mark" ;;
+        begin)
+            # Written only to a regular file there, or a new one, and read
+            # back through the one reader, so the mark is one the close sees.
+            if [ -e "$dir/unrestored" ] || [ -L "$dir/unrestored" ]; then
+                _claim_has "$dir" unrestored || return 1
+            fi
+            cs_append_inside "$dir/unrestored" printf '%s\n' "$mark" || return 1
+            rest=$(_claim_unrestored "$dir") || return 1
+            case $'\n'"$rest"$'\n' in
+                *$'\n'"$mark"$'\n'*) ;;
+                *) return 1 ;;
+            esac
+            ;;
         exit5)
             rest=$(_claim_unrestored_rewrite "$dir" "$mark" "$3 $5") || return 1
             cs_write_atomic "$dir/unrestored" printf '%s\n' "$rest"
