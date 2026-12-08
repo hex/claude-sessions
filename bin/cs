@@ -17455,9 +17455,10 @@ _commit_paths_from_job() {  # group/id
     fi
     # The group and the taker are compared by their folder's one name, as
     # the claim records them, whatever spelling or link names them here. A
-    # group whose folder only links reach has no one name, and is refused.
+    # group whose folder only links reach has no one name, and is refused,
+    # saying how to finish an open job of it.
     one=$(_session_entry_name "$group") \
-        || error "cs -commit-paths: the group $(_session_link_only_why "$group"); nothing committed"
+        || error "cs -commit-paths: the group $(_group_link_only_why_open "$group"); nothing committed"
     group="$one"
     rec=$(cs_checkout_key "$PWD") || error "cs cannot read the checkout of $PWD; nothing committed"
     top="${rec#*$'\037'}"
@@ -17669,8 +17670,10 @@ run_session_history_dirs() {
 # name is its folder's one name (_session_entry_name), whatever spelling or
 # link the session was opened as, so a claim, a take or a consent file never
 # records a name the group's claims are not found by. A session whose folder
-# only links reach has no one name, and is refused.
-_group_require_current() {
+# only links reach has no one name, and is refused; with "jobs" (a verb that
+# lists or closes jobs) the refusal also says how to finish an open job
+# (_group_link_only_why_open).
+_group_require_current() {  # [jobs]
     local name="${CLAUDE_SESSION_NAME:-}" one
     [ -n "$name" ] || error "cs -group runs inside the group's own session; CLAUDE_SESSION_NAME is not set"
     case "$name" in
@@ -17679,9 +17682,33 @@ _group_require_current() {
     ( validate_session_name "$name" ) > /dev/null 2>&1 \
         || error "cs -group: CLAUDE_SESSION_NAME is not a session name: $name"
     is_session_dir "$SESSIONS_ROOT/$name" || error "cs -group: $name is not a session"
-    one=$(_session_entry_name "$name") || error "cs -group: $(_session_link_only_why "$name")"
+    if ! one=$(_session_entry_name "$name"); then
+        [ "${1:-}" != jobs ] || error "cs -group: $(_group_link_only_why_open "$name")"
+        error "cs -group: $(_session_link_only_why "$name")"
+    fi
     _GROUP_NAME="$one"
     _GROUP_DIR="$SESSIONS_ROOT/$one"
+}
+
+# Why the session <name> cannot be a group, as _session_link_only_why says,
+# and, when the folder its link leads to holds an open job (a job file and
+# no outcome), how to finish that job: put the folder back under the
+# sessions root, then close the job. One line (captured).
+_group_link_only_why_open() {  # name
+    local why phys d open="" n=0
+    why=$(_session_link_only_why "$1")
+    if phys=$(cd -P -- "$SESSIONS_ROOT/$1" 2> /dev/null && pwd -P); then
+        for d in "$phys/.cs/local/jobs"/*; do
+            [ -f "$d/job" ] && [ ! -e "$d/outcome" ] && _job_id_ok "${d##*/}" || continue
+            open="${open:+$open, }${d##*/}"
+            n=$((n + 1))
+        done
+    fi
+    case "$n" in
+        0) printf '%s\n' "$why" ;;
+        1) printf '%s; job %s is open: to finish it, put the folder back under the sessions root, then close the job\n' "$why" "$open" ;;
+        *) printf '%s; jobs %s are open: to finish them, put the folder back under the sessions root, then close the jobs\n' "$why" "$open" ;;
+    esac
 }
 
 # cs -group add <member> --consent yes|no
@@ -17701,8 +17728,8 @@ run_group() {
         rm) _group_require_current; _group_rm "$@" ;;
         list) _group_require_current; _group_list "$@" ;;
         job-new) _group_require_current; _job_new "$@" ;;
-        jobs) _group_require_current; _job_list "$@" ;;
-        job-close) _group_require_current; _job_close_verb "$@" ;;
+        jobs) _group_require_current jobs; _job_list "$@" ;;
+        job-close) _group_require_current jobs; _job_close_verb "$@" ;;
         *) error "Usage: cs -group add <member> --consent yes|no | rm <member> | list --porcelain | job-new ... | jobs --porcelain | job-close <id> --as done|failed|abandoned" ;;
     esac
 }

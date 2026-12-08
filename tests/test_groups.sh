@@ -1547,6 +1547,49 @@ test_a_group_whose_folder_only_links_reach_is_refused() {
         "$out" "cs -commit-paths names the folder" || return 1
 }
 
+# An open job whose group's folder has become one only a link reaches (the
+# folder moved out of the sessions root, a link left in its place) is
+# finished by putting the folder back: jobs, job-close and cs -commit-paths
+# --job each refuse the link-only group as before and also say so, naming
+# the open job; a verb that does not deal with jobs refuses as before. With
+# the folder back under the root, the close finishes and releases the claim.
+test_an_open_job_of_a_group_that_became_link_only_says_how_to_finish() {
+    local game id claim ext why args out rc
+    _studio_with_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    id=$(_self_job_on_game) || return 1
+    claim=$(_claim_dir "$game")
+    ext="$TEST_TMPDIR/elsewhere/studio"
+    mkdir -p "${ext%/*}"
+    mv "$CS_SESSIONS_ROOT/studio" "$ext"
+    ln -s "$ext" "$CS_SESSIONS_ROOT/studio"
+    why="studio is a link to $ext, a folder with no entry of its own under $CS_SESSIONS_ROOT; a group must be a session under the sessions root"
+    for args in "jobs --porcelain" "job-close $id --as abandoned"; do
+        rc=0
+        # shellcheck disable=SC2086 # each verb's words, split on purpose
+        out=$(_in_group studio $args 2>&1) || rc=$?
+        assert_eq "1" "$rc" "cs -group $args exits 1" || return 1
+        assert_eq "Error: cs -group: $why; job $id is open: to finish it, put the folder back under the sessions root, then close the job" \
+            "$out" "cs -group $args says how to finish the job" || return 1
+    done
+    rc=0
+    out=$(_in_group studio list --porcelain 2>&1) || rc=$?
+    assert_eq "1" "$rc" "cs -group list exits 1" || return 1
+    assert_eq "Error: cs -group: $why" "$out" "list refuses as before" || return 1
+    mkdir -p "$game/art"
+    printf 'sky\n' > "$game/art/a.txt"
+    rc=0
+    out=$(_commit_for_job studio "studio/$id" "Paint the sky" art/a.txt 2>&1) || rc=$?
+    assert_eq "1" "$rc" "cs -commit-paths --job exits 1" || return 1
+    assert_eq "Error: cs -commit-paths: the group $why; job $id is open: to finish it, put the folder back under the sessions root, then close the job; nothing committed" \
+        "$out" "cs -commit-paths says how to finish the job" || return 1
+    rm "$CS_SESSIONS_ROOT/studio"
+    mv "$ext" "$CS_SESSIONS_ROOT/studio"
+    _in_group studio job-close "$id" --as abandoned > /dev/null || return 1
+    assert_eq "outcome: abandoned" "$(cat "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/outcome")" "the close finishes" || return 1
+    assert_not_exists "$claim" "the close releases the claim" || return 1
+}
+
 # With the sessions root at a repository's top, the user's own dot files
 # there (.gitignore, .github/, .env) are changed paths like any other: a read
 # job is refused done over them, and a write job whose write set is .github/
@@ -1864,6 +1907,7 @@ run_test test_commit_paths_with_a_job_refuses_a_taker_that_is_no_session_name
 run_test test_a_commit_the_claim_cannot_record_leaves_head_where_it_was
 run_test test_a_group_opened_through_a_link_records_its_folders_name
 run_test test_a_group_whose_folder_only_links_reach_is_refused
+run_test test_an_open_job_of_a_group_that_became_link_only_says_how_to_finish
 run_test test_the_users_own_dot_files_at_a_sessions_root_at_a_repositorys_top_stay_changed_paths
 run_test test_only_the_names_cs_makes_at_a_sessions_root_at_a_repositorys_top_are_cs_records
 run_test test_job_new_refuses_a_record_cs_keeps_named_through_a_link_or_another_case

@@ -1015,9 +1015,10 @@ _commit_paths_from_job() {  # group/id
     fi
     # The group and the taker are compared by their folder's one name, as
     # the claim records them, whatever spelling or link names them here. A
-    # group whose folder only links reach has no one name, and is refused.
+    # group whose folder only links reach has no one name, and is refused,
+    # saying how to finish an open job of it.
     one=$(_session_entry_name "$group") \
-        || error "cs -commit-paths: the group $(_session_link_only_why "$group"); nothing committed"
+        || error "cs -commit-paths: the group $(_group_link_only_why_open "$group"); nothing committed"
     group="$one"
     rec=$(cs_checkout_key "$PWD") || error "cs cannot read the checkout of $PWD; nothing committed"
     top="${rec#*$'\037'}"
