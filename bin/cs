@@ -25199,7 +25199,7 @@ EOF
                 _take_rec=$(cs_checkout_key "$session_dir") \
                     || error "Spawn seed $_seed: cs cannot read the checkout of $session_dir, so job $_spawner/$_seed_job is not taken (seed kept)"
                 ( _claim_take "${_take_rec%%$'\037'*}" "$_spawner" "$_seed_job" spawn "$session_name" ) \
-                    || error "Spawn seed $_seed: job $_spawner/$_seed_job is not taken (seed kept)"
+                    || error "Spawn seed $_seed: this open does not take job $_spawner/$_seed_job (seed kept)"
             fi
             # The brief is written in before any task is queued, and a write
             # that fails stops the launch with the seed still staged, so the

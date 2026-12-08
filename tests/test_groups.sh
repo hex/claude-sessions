@@ -2352,7 +2352,7 @@ test_a_job_sent_by_mail_and_by_spawn_is_taken_once() {
             env -u CLAUDE_SESSION_NAME "$CS_BIN" game -queue accept "$mid" > /dev/null 2>&1 || return 1
             out=$(CS_UNATTENDED=1 CS_SPAWN_TOKEN="$tok" "$CS_BIN" game <<< "" 2>&1) || rc=$?
             assert_eq "1" "$rc" "the spawned window over a job taken by mail exits 1: $out" || return 1
-            assert_eq "$(printf 'Error: job studio/%s is already taken (route mail, by session game)\nError: Spawn seed %s: job studio/%s is not taken (seed kept)' "$id" "$seed" "$id")" \
+            assert_eq "$(printf 'Error: job studio/%s is already taken (route mail, by session game)\nError: Spawn seed %s: this open does not take job studio/%s (seed kept)' "$id" "$seed" "$id")" \
                 "$(printf '%s\n' "$out" | grep -F 'Error:')" "it names the take that won" || return 1
             assert_eq "studio"$'\t'"$id" "$(sed -n 2p "$seed")" "the seed stays staged" || return 1
             assert_not_exists "$game/.cs/brief.md" "no brief" || return 1
