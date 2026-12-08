@@ -2195,7 +2195,7 @@ test_the_checkout_gate_names_a_stale_claim_and_refuses_a_broken_one() {
 # member's user accepts it; a plain spawn of the running member is refused
 # as live (architecture 4.6, 5.7; design test 4).
 test_job_send_mails_a_running_or_unconsenting_member() {
-    local id idb game doc tab=$'\t' out rc=0 at mid member
+    local id idb game doc tab=$'\t' out rc=0 at mid member j
     _studio_with_consenting_game || return 1
     game="$CS_SESSIONS_ROOT/game"
     printf '# Brief\n\nPaint the sky.\n' > "$TEST_TMPDIR/brief.md"
@@ -2203,19 +2203,20 @@ test_job_send_mails_a_running_or_unconsenting_member() {
     idb=$(_in_group studio job-new --member backend --mode write --write art/ --brief "$TEST_TMPDIR/brief.md") || return 1
     printf '%s\n' "claude --name game" > "$TEST_TMPDIR/ps-lines"
     for member in game backend; do
-        [ "$member" = game ] || id="$idb"
-        out=$(_in_group studio job-send "$id" 2>&1) || { printf '%s\n' "$out"; return 1; }
+        j="$id"
+        [ "$member" = game ] || j="$idb"
+        out=$(_in_group studio job-send "$j" 2>&1) || { printf '%s\n' "$out"; return 1; }
         doc=$(cat "$CS_SESSIONS_ROOT/$member/.cs/local/mail/new"/*.json)
         mid=$(printf '%s' "$doc" | jq -r .id)
-        assert_eq "studio|$member|task|$id" "$(printf '%s' "$doc" | jq -r '[.from, .to, .kind, .job] | join("|")')" "the mail to $member is the group's task, carrying the job" || return 1
-        assert_eq "Job studio/$id: read the brief at $CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/brief.md, change only its write set, commit only with cs -commit-paths --job studio/$id, then report with cs -msg studio -k result \"$id: <what landed>\"" \
+        assert_eq "studio|$member|task|$j" "$(printf '%s' "$doc" | jq -r '[.from, .to, .kind, .job] | join("|")')" "the mail to $member is the group's task, carrying the job" || return 1
+        assert_eq "Job studio/$j: read the brief at $CS_SESSIONS_ROOT/studio/.cs/local/jobs/$j/brief.md, change only its write set, commit only with cs -commit-paths --job studio/$j, then report with cs -msg studio -k result \"$j: <what landed>\"" \
             "$(printf '%s' "$doc" | jq -r .body)" "the body names the brief, the helper and the report" || return 1
-        at=$(cut -f 1 "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/sent")
-        assert_eq "$at${tab}mail${tab}$mid" "$(cat "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/sent")" "sent records the mail's id" || return 1
+        at=$(cut -f 1 "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$j/sent")
+        assert_eq "$at${tab}mail${tab}$mid" "$(cat "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$j/sent")" "sent records the mail's id" || return 1
         assert_not_exists "$(_claim_dir "$CS_SESSIONS_ROOT/$member")" "no claim on $member until it is accepted" || return 1
         assert_eq "" "$(ls -A "$CS_SESSIONS_ROOT/.spawn" 2> /dev/null)" "no seed for $member" || return 1
     done
-    assert_eq "$(printf '%s\037game\037sent\037mail\037-\n%s\037backend\037sent\037mail\037-' "$(sed -n 1p <<< "$(_in_group studio jobs --porcelain | cut -d $'\037' -f 1)")" "$idb")" \
+    assert_eq "$(printf '%s\037game\037sent\037mail\037-\n%s\037backend\037sent\037mail\037-' "$id" "$idb")" \
         "$(_in_group studio jobs --porcelain)" "both jobs are sent, by mail" || return 1
     out=$(env -u CLAUDE_SESSION_NAME "$CS_BIN" -spawn game --task t 2>&1) || rc=$?
     assert_eq "1|Error: Session game is already live" "$rc|$out" "a plain spawn of the running member is refused as live" || return 1
