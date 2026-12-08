@@ -1385,7 +1385,7 @@ test_a_job_call_that_cannot_read_its_mark_back_leaves_no_line_of_its_own() {
     assert_eq "" "$(cat "$claim/unrestored")" "neither refused call left a line in unrestored" || return 1
     sha=$(_commit_for_job studio "studio/$id" "Paint the moon" art/b.txt) || return 1
     assert_not_exists "$claim/unrestored" "the call that commits takes its own mark back" || return 1
-    _in_group studio job-close "$id" --as done > /dev/null || return 1
+    _in_group studio job-close "$id" --as "done" > /dev/null || return 1
     assert_eq "$(printf 'outcome: done\ncommit: %s' "$sha")" \
         "$(cat "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/outcome")" "the close says done and names no refused call" || return 1
 }
