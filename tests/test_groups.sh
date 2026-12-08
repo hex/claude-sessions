@@ -1341,6 +1341,55 @@ test_a_job_call_whose_end_cs_cannot_record_keeps_the_close_from_saying_done() {
     assert_not_exists "$claim" "the claim is released, the mark with it" || return 1
 }
 
+# A --job call that cannot read back the mark it would write in the claim's
+# unrestored (the file is there but write-only) is refused with nothing
+# committed and leaves no line of its own there, so once unrestored can be
+# read again the job's close names no call of those that committed nothing.
+test_a_job_call_that_cannot_read_its_mark_back_leaves_no_line_of_its_own() {
+    local game id claim head sha out n rc
+    _studio_with_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    id=$(_self_job_on_game) || return 1
+    claim=$(_claim_dir "$game")
+    mkdir -p "$game/art"
+    printf 'moon\n' > "$game/art/b.txt"
+    head=$(git -C "$game" rev-parse HEAD)
+    # A last line with no newline end: the mark appended to it is no line
+    # of its own, so the reader does not find it, and the call takes it
+    # back, leaving the line as it was.
+    printf '1796000000 -' > "$claim/unrestored"
+    rc=0
+    out=$(_commit_for_job studio "studio/$id" "Paint the moon" art/b.txt 2>&1) || rc=$?
+    assert_eq "1" "$rc" "a call that does not find its mark exits 1" || return 1
+    assert_eq "Error: cs cannot write $claim/unrestored, where a --job call marks that it has begun; nothing committed" \
+        "$out" "the refusal names the mark" || return 1
+    assert_eq "$head" "$(git -C "$game" rev-parse HEAD)" "the call commits nothing" || return 1
+    assert_eq "1796000000 -" "$(cat "$claim/unrestored")" "the line is as it was, with no mark joined to it" || return 1
+    : > "$claim/unrestored"
+    chmod 200 "$claim/unrestored"
+    if cat "$claim/unrestored" > /dev/null 2>&1; then
+        chmod 644 "$claim/unrestored"
+        SKIP_REASON="this user reads a file with no read permission"
+        echo "  SKIP: $SKIP_REASON"
+        return 77
+    fi
+    for n in 1 2; do
+        rc=0
+        out=$(_commit_for_job studio "studio/$id" "Paint the moon" art/b.txt 2>&1) || rc=$?
+        assert_eq "1" "$rc" "call $n, which cannot read unrestored, exits 1" || { chmod 644 "$claim/unrestored"; return 1; }
+        assert_eq "Error: cs cannot write $claim/unrestored, where a --job call marks that it has begun; nothing committed" \
+            "$(printf '%s\n' "$out" | tail -n 1)" "the refusal of call $n, after the OS's, names the mark" || { chmod 644 "$claim/unrestored"; return 1; }
+        assert_eq "$head" "$(git -C "$game" rev-parse HEAD)" "call $n commits nothing" || { chmod 644 "$claim/unrestored"; return 1; }
+    done
+    chmod 644 "$claim/unrestored"
+    assert_eq "" "$(cat "$claim/unrestored")" "neither refused call left a line in unrestored" || return 1
+    sha=$(_commit_for_job studio "studio/$id" "Paint the moon" art/b.txt) || return 1
+    assert_not_exists "$claim/unrestored" "the call that commits takes its own mark back" || return 1
+    _in_group studio job-close "$id" --as done > /dev/null || return 1
+    assert_eq "$(printf 'outcome: done\ncommit: %s' "$sha")" \
+        "$(cat "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/outcome")" "the close says done and names no refused call" || return 1
+}
+
 # A call killed after its commit (its post-commit hook kills the call's
 # whole process group, with SIGKILL, which no trap sees, and with SIGTERM)
 # never says how it ended: its mark stays in the claim's unrestored, so the
@@ -1949,6 +1998,7 @@ run_test test_a_job_commit_moves_head_and_a_refused_accept_head_records_nothing
 run_test test_a_job_call_that_waits_for_the_lock_starts_from_the_head_the_call_before_it_left
 run_test test_a_job_call_that_exits_5_keeps_the_close_from_saying_done
 run_test test_a_job_call_whose_end_cs_cannot_record_keeps_the_close_from_saying_done
+run_test test_a_job_call_that_cannot_read_its_mark_back_leaves_no_line_of_its_own
 run_test test_a_killed_job_call_keeps_the_close_from_saying_done
 run_test test_a_call_without_a_job_dies_by_the_signal_that_ends_it
 run_test test_commit_paths_with_a_job_refuses_a_taker_that_is_no_session_name

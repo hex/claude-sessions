@@ -705,29 +705,41 @@ _claim_add_commit() {  # key, sha
 # anything, which stays when the call never says how it ended (it was
 # killed, or cs could not write its end); and "<epoch> <sha>", a call that
 # exited 5, naming the commit it made (- when cs cannot name one). <op>:
-#   begin <epoch> <pid>          appends the call's mark (rc 1 when unrestored
-#                                is no regular file, or the reader does not
-#                                then find the mark)
+#   begin <epoch> <pid>          appends the call's mark (rc 1, unrestored
+#                                as it was, when it is no regular file, when
+#                                the reader cannot read it, or when the
+#                                reader does not then find the mark, which
+#                                is taken back)
 #   exit5 <epoch> <pid> <sha|->  rewrites the mark as the call's exit-5 line
 #   drop <epoch> <pid>           takes the mark back; removes unrestored
 #                                when no line is left
 # A rewrite writes the file whole. rc 1 when a write fails, the file then as
 # it was. The caller holds the helper's lock.
 _claim_set_unrestored() {  # key, begin|exit5|drop, epoch, pid, [sha or -]
-    local dir="$SESSIONS_ROOT/.checkouts/$1" mark="$3 ? $4" rest
+    local dir="$SESSIONS_ROOT/.checkouts/$1" mark="$3 ? $4" rest before
     case "$2" in
         begin)
-            # Written only to a regular file there, or a new one, and read
-            # back through the one reader, so the mark is one the close sees.
+            # Written only to a regular file there, or a new one, that the
+            # one reader reads, and read back through it, so the mark is one
+            # the close sees; a mark it does not find is taken back, so a
+            # refused call leaves no line the close would name.
             if [ -e "$dir/unrestored" ] || [ -L "$dir/unrestored" ]; then
                 _claim_has "$dir" unrestored || return 1
             fi
+            before=$(_claim_unrestored "$dir") || return 1
             cs_append_inside "$dir/unrestored" printf '%s\n' "$mark" || return 1
-            rest=$(_claim_unrestored "$dir") || return 1
-            case $'\n'"$rest"$'\n' in
-                *$'\n'"$mark"$'\n'*) ;;
-                *) return 1 ;;
-            esac
+            if rest=$(_claim_unrestored "$dir"); then
+                case $'\n'"$rest"$'\n' in
+                    *$'\n'"$mark"$'\n'*) return 0 ;;
+                esac
+            fi
+            if [ -n "$before" ]; then
+                cs_write_atomic "$dir/unrestored" printf '%s\n' "$before" && return 1
+            else
+                rm -f -- "$dir/unrestored" && return 1
+            fi
+            printf '%s\n' "cs could not take back the mark it wrote in $dir/unrestored, so the job's close names this call, which commits nothing" >&2
+            return 1
             ;;
         exit5)
             rest=$(_claim_unrestored_rewrite "$dir" "$mark" "$3 $5") || return 1
