@@ -13124,13 +13124,6 @@ run_spawn() {
         shift
     done
     [ -n "$name" ] || error "$usage"
-    # An unattended run is a feature of its base, works its brief, and takes
-    # its tasks from the brief's ## Tasks alone.
-    if [ -n "$unattended" ]; then
-        cs_split_worktree_name "$name" || error "cs -spawn --unattended needs a feature name, <base>@<task>: $name"
-        [ -n "$brief" ] || error "cs -spawn --unattended needs --brief <file>"
-        [ "${#tasks[@]}" -eq 0 ] || error "cs -spawn --unattended takes its tasks from the brief's ## Tasks; drop --task"
-    fi
     # A job (lib/54-groups.sh) is a group's work for a base session on its
     # roster, carried by the job's brief; its id rides on line 2 of the seed.
     if [ -n "$job" ]; then
@@ -13139,6 +13132,13 @@ run_spawn() {
         ! cs_split_worktree_name "$name" \
             || error "cs -spawn --job: $name is a feature; a job goes to a base session on the group's roster"
         [ -n "$brief" ] || error "cs -spawn --job needs --brief <file>, the job's brief"
+    fi
+    # An unattended run is a feature of its base, works its brief, and takes
+    # its tasks from the brief's ## Tasks alone.
+    if [ -n "$unattended" ]; then
+        cs_split_worktree_name "$name" || error "cs -spawn --unattended needs a feature name, <base>@<task>: $name"
+        [ -n "$brief" ] || error "cs -spawn --unattended needs --brief <file>"
+        [ "${#tasks[@]}" -eq 0 ] || error "cs -spawn --unattended takes its tasks from the brief's ## Tasks; drop --task"
     fi
     if cs_split_worktree_name "$name"; then
         [ -z "$brief" ] || _require_feature_brief "$brief"
