@@ -350,6 +350,16 @@ test_spawn_into_a_linked_session_typed_in_another_case_is_the_session_itself() {
     assert_not_exists "$CS_SESSIONS_ROOT/.spawn/API.seed" "no seed staged" || return 1
 }
 
+# Whether line <n> of <file>, a line led by #, is a comment line: bash -n of
+# the lines before it with a ) in its place stops at that ), as it does only
+# where bash reads code, not inside a string, a here-document or a $( ).
+_is_a_comment_line() {  # file, line number
+    case "$({ awk -v n="$2" 'NR < n' "$1"; printf ')\n'; } | env LC_ALL=C "$BASH" -n 2>&1)" in
+        *"syntax error near unexpected token \`)'"*) return 0 ;;
+    esac
+    return 1
+}
+
 # Every entry cs keeps right under the sessions root is in the one list of
 # them that cs_checkout_status drops (_CS_ROOT_RECORDS and _CS_ROOT_ASIDES,
 # lib/54-checkouts.sh): each name cs's code writes after the root, in lib/,
@@ -359,13 +369,24 @@ test_spawn_into_a_linked_session_typed_in_another_case_is_the_session_itself() {
 # read with $$ as a pid and every other variable as a worktree's name, so
 # the folder /finish sets aside, .landing-$wt.$$, is one, and .landing-$wt
 # or .retire-$wt.log is none. A glob of those folders is one of the
-# _CS_ROOT_ASIDES prefixes followed by *.* (.landing-*.*).
+# _CS_ROOT_ASIDES prefixes followed by *.* (.landing-*.*). A line led by
+# # is a comment line only where bash reads code (_is_a_comment_line), so a
+# # line inside a string, a here-document or a $( ) is read.
 test_every_record_cs_keeps_under_the_sessions_root_is_one_status_drops() {
-    local repo names name made missing=""
+    local repo names name made hit file n missing=""
     repo=$(cd "$SCRIPT_DIR/.." && pwd)
-    names=$(grep -rhE '(SESSIONS_ROOT|\.claude-sessions)[}"]*/[.A-Za-z]' \
+    names=$(grep -rnE '(SESSIONS_ROOT|\.claude-sessions)[}"]*/[.A-Za-z]' \
         "$repo/lib" "$repo/hooks" "$repo/skills" "$repo/bin/cs-secrets" "$repo/bin/cs-statusline" "$repo/bin/cs-subagent-statusline" \
-        | grep -vE '^[[:space:]]*#' \
+        | while IFS= read -r hit; do
+            file="${hit%%:*}"
+            hit="${hit#*:}"
+            n="${hit%%:*}"
+            hit="${hit#*:}"
+            if [[ "$hit" =~ ^[[:space:]]*# ]] && _is_a_comment_line "$file" "$n"; then
+                continue
+            fi
+            printf '%s\n' "$hit"
+        done \
         | grep -oE '(SESSIONS_ROOT|\.claude-sessions)[}"]*/[.A-Za-z]([A-Za-z0-9_.*-]|[$][{][A-Za-z0-9_]*[}]|[$][A-Za-z0-9_$]+)*' \
         | sed 's|.*/||' | grep -vxE '\.\.?' | env LC_ALL=C sort -u)
     case "$names" in
