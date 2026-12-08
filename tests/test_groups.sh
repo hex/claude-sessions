@@ -2046,6 +2046,143 @@ test_a_seed_whose_job_is_over_is_dropped_and_a_wrong_one_stops_the_open() {
     done
 }
 
+# cs <args> on a terminal: the checkout gate reads a keypress from a tty,
+# never from redirected stdin, so cs runs on a pty and <keys> are typed once
+# the question appears (or after 8 s when it never does). Prints what the
+# terminal showed, CRLF folded, with the colours taken out; exits as cs did.
+_cs_on_tty() {  # keys, cs args...
+    local keys="$1"
+    shift
+    python3 - "$keys" "$CS_BIN" "$@" << 'PY' | sed 's/\x1b\[[0-9;]*[A-Za-z]//g'
+import os, pty, select, sys, time
+keys = sys.argv[1].encode()
+cmd = sys.argv[2:]
+pid, fd = pty.fork()
+if pid == 0:
+    os.execvp(cmd[0], cmd)
+out = b""
+sent = False
+start = time.time()
+while True:
+    ready, _, _ = select.select([fd], [], [], 0.2)
+    if ready:
+        try:
+            data = os.read(fd, 65536)
+        except OSError:
+            break
+        if not data:
+            break
+        out += data
+    if not sent and (b"[y/N]" in out or time.time() - start > 8):
+        if keys:
+            os.write(fd, keys)
+        sent = True
+    if time.time() - start > 30:
+        os.kill(pid, 9)
+        break
+_, status = os.waitpid(pid, 0)
+sys.stdout.buffer.write(out.replace(b"\r\n", b"\n"))
+sys.exit(os.WEXITSTATUS(status) if os.WIFEXITED(status) else 1)
+PY
+    return "${PIPESTATUS[0]}"
+}
+
+# An open of a member whose checkout a job holds, other than the job's own
+# taker's, asks on a terminal whether to open it anyway (ruling 5): n, or
+# any key but y, refuses and starts no claude; with no terminal, and under
+# CS_UNATTENDED (every window cs opens) even on a terminal where y is
+# typed, it refuses without asking. Nothing is written to the claim.
+test_the_checkout_gate_refuses_an_open_of_a_member_a_job_holds() {
+    local game id claim held out rc
+    _studio_with_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    id=$(_self_job_on_game) || return 1
+    claim=$(_claim_dir "$game")
+    held="game's checkout is held by job studio/$id (game)"
+    rc=0
+    out=$(CS_UNATTENDED=1 _cs_on_tty y game) || rc=$?
+    assert_eq "1" "$rc" "an unattended open exits 1: $out" || return 1
+    assert_eq "Error: $held; an open nobody sits at asks no question, so cs does not open it" \
+        "$(printf '%s\n' "$out" | grep -F 'Error:')" "it refuses without asking, though y was typed" || return 1
+    assert_output_not_contains "$out" "Open it anyway" "no question" || return 1
+    rc=0
+    out=$("$CS_BIN" game < /dev/null 2>&1) || rc=$?
+    assert_eq "1" "$rc" "an open with no terminal exits 1: $out" || return 1
+    assert_eq "Error: $held; open it on a terminal to be asked whether to open it anyway" \
+        "$(printf '%s\n' "$out" | grep -F 'Error:')" "it says where it would ask" || return 1
+    rc=0
+    out=$(_cs_on_tty n game) || rc=$?
+    assert_eq "1" "$rc" "n on a terminal exits 1: $out" || return 1
+    assert_eq "1" "$(printf '%s\n' "$out" | grep -c -F "$held. Open it anyway? [y/N]")" "the question names the job" || return 1
+    assert_eq "Error: $held; not opened" "$(printf '%s\n' "$out" | grep -F 'Error:')" "n refuses" || return 1
+    assert_not_exists "$TEST_TMPDIR/argv" "claude never started" || return 1
+    assert_not_exists "$claim/shared" "nothing is shared" || return 1
+    assert_not_exists "$game/.cs/session.lock" "the open let its lock go" || return 1
+}
+
+# y opens the member and records in the claim that the session shares the
+# checkout; the helper then refuses the job's commit unless
+# --accept-shared, and the close says done-unverified (ruling 5).
+test_the_checkout_gate_shares_the_checkout_on_y() {
+    local game id claim out before after line sha rc=0
+    _studio_with_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    id=$(_self_job_on_game) || return 1
+    claim=$(_claim_dir "$game")
+    before=$(date +%s)
+    out=$(_cs_on_tty y game) || { printf '%s\n' "$out"; return 1; }
+    after=$(date +%s)
+    assert_file_exists "$TEST_TMPDIR/argv" "claude started" || return 1
+    line=$(cat "$claim/shared")
+    [ "${line% *}" = game ] && [ "${line##* }" -ge "$before" ] && [ "${line##* }" -le "$after" ] \
+        || { echo "  FAIL: shared is '$line', not game and a time between $before and $after"; return 1; }
+    mkdir -p "$game/art" && printf 'sky\n' > "$game/art/sky.txt"
+    out=$(cd "$game" && printf 'art/sky.txt\0' | CLAUDE_SESSION_NAME=studio "$CS_BIN" -commit-paths -m "Paint the sky" --job "studio/$id" 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the helper refuses without --accept-shared: $out" || return 1
+    sha=$(cd "$game" && printf 'art/sky.txt\0' | CLAUDE_SESSION_NAME=studio "$CS_BIN" -commit-paths -m "Paint the sky" --job "studio/$id" --accept-shared) || return 1
+    _in_group studio job-close "$id" --as "done" > /dev/null || return 1
+    assert_eq "$(printf 'outcome: done-unverified\nreason: the checkout was shared with session game at %s\ncommit: %s\nshared: %s' "${line##* }" "$sha" "$line")" \
+        "$(cat "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/outcome")" "the close says done-unverified" || return 1
+}
+
+# cs <member> --remote over a job's claim meets the same question before
+# it serves: n refuses and remote-control never starts.
+test_the_checkout_gate_asks_before_a_remote_serve() {
+    local game id out rc=0
+    _studio_with_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    id=$(_self_job_on_game) || return 1
+    out=$(_cs_on_tty n game --remote) || rc=$?
+    assert_eq "1" "$rc" "the remote open exits 1: $out" || return 1
+    assert_eq "1" "$(printf '%s\n' "$out" | grep -c -F "game's checkout is held by job studio/$id (game). Open it anyway? [y/N]")" "the question is asked" || return 1
+    assert_eq "Error: game's checkout is held by job studio/$id (game); not opened" "$(printf '%s\n' "$out" | grep -F 'Error:')" "n refuses" || return 1
+    assert_not_exists "$TEST_TMPDIR/argv" "remote-control never started" || return 1
+}
+
+# A stale claim on the member's checkout holds nothing (ruling 13): the open
+# names it and how to remove it, once, and goes on; a claim cs cannot read
+# refuses the open, naming the claim folder.
+test_the_checkout_gate_names_a_stale_claim_and_refuses_a_broken_one() {
+    local game id claim out rc=0
+    _studio_with_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    id=$(_self_job_on_game) || return 1
+    claim=$(_claim_dir "$game")
+    mv "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id" "$TEST_TMPDIR/job-aside"
+    out=$("$CS_BIN" game < /dev/null 2>&1) || { printf '%s\n' "$out"; return 1; }
+    assert_eq "The claim of job studio/$id on game's checkout is stale (its job folder is gone); remove it with: rm -r '$claim'" \
+        "$(printf '%s\n' "$out" | grep -F 'is stale')" "one line names the stale claim" || return 1
+    assert_file_exists "$TEST_TMPDIR/argv" "claude started" || return 1
+    rm -f "$TEST_TMPDIR/argv"
+    mv "$TEST_TMPDIR/job-aside" "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id"
+    printf 'group: studio\n' > "$claim/claim"
+    out=$("$CS_BIN" game < /dev/null 2>&1) || rc=$?
+    assert_eq "1" "$rc" "an open over a broken claim exits 1: $out" || return 1
+    assert_eq "Error: cs could not tell whether a job holds game's checkout: the claim in $claim is unreadable or lacks a line" \
+        "$(printf '%s\n' "$out" | grep -F 'Error:')" "the refusal names the claim folder" || return 1
+    assert_not_exists "$TEST_TMPDIR/argv" "claude never started" || return 1
+}
+
 run_test test_opening_a_group_attaches_each_member_as_its_own_token
 run_test test_a_group_is_not_served_with_remote
 run_test test_group_add_refuses_what_cannot_be_a_member
@@ -2106,5 +2243,9 @@ run_test test_a_job_spawn_carries_its_job_on_seed_line_2_with_the_members_consen
 run_test test_job_send_spawns_a_consenting_closed_member_over_the_jobs_claim
 run_test test_a_spawned_members_window_takes_its_job_and_writes_the_snapshot
 run_test test_a_seed_whose_job_is_over_is_dropped_and_a_wrong_one_stops_the_open
+run_test test_the_checkout_gate_refuses_an_open_of_a_member_a_job_holds
+run_test test_the_checkout_gate_shares_the_checkout_on_y
+run_test test_the_checkout_gate_asks_before_a_remote_serve
+run_test test_the_checkout_gate_names_a_stale_claim_and_refuses_a_broken_one
 
 report_results
