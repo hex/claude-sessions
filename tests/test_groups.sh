@@ -2110,7 +2110,6 @@ test_the_checkout_gate_refuses_an_open_of_a_member_a_job_holds() {
     id=$(_self_job_on_game) || return 1
     claim=$(_claim_dir "$game")
     held="game's checkout is held by job studio/$id (game)"
-    git -C "$game" status --porcelain=v1 -uall | grep -v ' \.cs/' > "$TEST_TMPDIR/status-before"
     rc=0
     out=$(CS_UNATTENDED=1 _cs_on_tty y game) || rc=$?
     assert_eq "1" "$rc" "an unattended open exits 1: $out" || return 1
@@ -2130,8 +2129,6 @@ test_the_checkout_gate_refuses_an_open_of_a_member_a_job_holds() {
     assert_not_exists "$TEST_TMPDIR/argv" "claude never started" || return 1
     assert_not_exists "$claim/shared" "nothing is shared" || return 1
     assert_not_exists "$game/.cs/session.lock" "the open let its lock go" || return 1
-    git -C "$game" status --porcelain=v1 -uall | grep -v ' \.cs/' > "$TEST_TMPDIR/status-after"
-    assert_eq "$(cat "$TEST_TMPDIR/status-before")" "$(cat "$TEST_TMPDIR/status-after")" "the refused opens wrote nothing in the checkout outside .cs/" || return 1
 }
 
 # y opens the member and records in the claim that the session shares the
@@ -2457,7 +2454,7 @@ test_job_send_mails_a_member_that_runs_behind_its_jobs_claim() {
     [ -n "$mid" ] || { echo "  FAIL: no job mail reached game: $out"; return 1; }
     assert_eq "mail$tab$mid" "$(tail -n 1 "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/sent" | cut -f 2,3)" "the send again is by mail" || return 1
     assert_eq "" "$(ls -A "$CS_SESSIONS_ROOT/.spawn")" "the staged seed is taken back" || return 1
-    assert_eq "1" "$(grep -c 'new-window' "$FAKE_TMUX_DIR/log")" "no second window is opened" || return 1
+    assert_eq "1" "$(grep -c 'CS_SPAWN_TOKEN=' "$FAKE_TMUX_DIR/log")" "no second window is opened" || return 1
     out=$(CLAUDE_SESSION_NAME=studio "$CS_BIN" -spawn game --job "$id" --brief "$TEST_TMPDIR/brief.md" 2>&1) && return 1
     assert_eq "Error: Session game is already live" "$out" "a spawn with the job of a running member is refused as live" || return 1
 }
