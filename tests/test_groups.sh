@@ -1998,6 +1998,54 @@ test_a_spawned_members_window_takes_its_job_and_writes_the_snapshot() {
     assert_eq "$(printf '%s\037game\037taken\037spawn\037-' "$id")" "$(_in_group studio jobs --porcelain)" "the job is taken" || return 1
 }
 
+# A job's seed whose job is over by the time it is opened (closed, or its
+# group or job record gone) is dropped with one line, and the open goes on
+# with no brief and no take; a seed whose job is another member's, or whose
+# job is no job id, stops the open and stays staged (architecture 9.16).
+test_a_seed_whose_job_is_over_is_dropped_and_a_wrong_one_stops_the_open() {
+    local id idb game seed="$CS_SESSIONS_ROOT/.spawn/game.seed" tok out rc tab=$'\t' line2 expected
+    _studio_with_consenting_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    printf '# Brief\n\nPaint the sky.\n' > "$TEST_TMPDIR/brief.md"
+    id=$(_in_group studio job-new --member game --mode write --write art/ --brief "$TEST_TMPDIR/brief.md") || return 1
+    _in_group studio job-send "$id" > /dev/null 2>&1 || return 1
+    tok=$(sed -n 1p "$seed")
+    _in_group studio job-close "$id" --as abandoned > /dev/null || return 1
+    out=$(CS_UNATTENDED=1 CS_SPAWN_TOKEN="$tok" "$CS_BIN" game < /dev/null 2>&1) || { printf '%s\n' "$out"; return 1; }
+    assert_eq "Spawn seed for job studio/$id dropped: it is closed as abandoned; game opens without its brief" \
+        "$(printf '%s\n' "$out" | grep -F 'dropped')" "one line names the job and its outcome" || return 1
+    assert_eq "" "$(ls -A "$CS_SESSIONS_ROOT/.spawn")" "the seed is gone, not set aside" || return 1
+    assert_not_exists "$game/.cs/brief.md" "no brief" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/.checkouts" "no take" || return 1
+    assert_not_exists "$game/.cs/local/spawned-by" "no report-back wiring" || return 1
+    assert_output_not_contains "$(_argv | tail -n 1)" "Spawned by" "claude starts with no kick" || return 1
+
+    idb=$(_in_group studio job-new --member backend --mode write --write art/ --brief "$TEST_TMPDIR/brief.md") || return 1
+    for line2 in "studio${tab}$idb" "studio${tab}bad/id" "gone${tab}$idb"; do
+        mkdir -p "$CS_SESSIONS_ROOT/.spawn"
+        printf '%s\n%s\n%s\n%s' "$tok" "$line2" "--- cs-spawn-brief ---" "brief" > "$seed"
+        rc=0
+        out=$(CS_UNATTENDED=1 CS_SPAWN_TOKEN="$tok" "$CS_BIN" game < /dev/null 2>&1) || rc=$?
+        case "$line2" in
+            gone*)
+                assert_eq "0" "$rc" "a seed of a group that is no session is dropped: $out" || return 1
+                assert_eq "Spawn seed for job gone/$idb dropped: gone is no session; game opens without its brief" \
+                    "$(printf '%s\n' "$out" | grep -F 'dropped')" "one line says the group is gone" || return 1
+                assert_not_exists "$seed" "the seed is gone" || return 1
+                continue
+                ;;
+            *bad/id) expected="Error: Spawn seed $seed names a job that is no job id: bad/id (seed kept; remove it with rm '$seed', then re-open the session)" ;;
+            *) expected="$(printf 'Error: job studio/%s is for backend, not game\nError: Spawn seed %s: job studio/%s cannot be taken here (seed kept)' "$idb" "$seed" "$idb")" ;;
+        esac
+        assert_eq "1" "$rc" "the open over $line2 exits 1" || return 1
+        assert_eq "$expected" "$(printf '%s\n' "$out" | grep -F 'Error:')" "the open over $line2 says why" || return 1
+        assert_eq "$line2" "$(sed -n 2p "$seed")" "the seed over $line2 stays staged" || return 1
+        assert_not_exists "$game/.cs/brief.md" "no brief over $line2" || return 1
+        assert_not_exists "$CS_SESSIONS_ROOT/.checkouts" "no take over $line2" || return 1
+        rm -f "$seed"
+    done
+}
+
 run_test test_opening_a_group_attaches_each_member_as_its_own_token
 run_test test_a_group_is_not_served_with_remote
 run_test test_group_add_refuses_what_cannot_be_a_member
@@ -2057,5 +2105,6 @@ run_test test_job_new_names_a_claim_on_the_checkout_it_cannot_read
 run_test test_a_job_spawn_carries_its_job_on_seed_line_2_with_the_members_consent
 run_test test_job_send_spawns_a_consenting_closed_member_over_the_jobs_claim
 run_test test_a_spawned_members_window_takes_its_job_and_writes_the_snapshot
+run_test test_a_seed_whose_job_is_over_is_dropped_and_a_wrong_one_stops_the_open
 
 report_results
