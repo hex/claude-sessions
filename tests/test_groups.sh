@@ -2016,7 +2016,7 @@ test_a_seed_whose_job_is_over_is_dropped_and_a_wrong_one_stops_the_open() {
         "$(printf '%s\n' "$out" | grep -F 'dropped')" "one line names the job and its outcome" || return 1
     assert_eq "" "$(ls -A "$CS_SESSIONS_ROOT/.spawn")" "the seed is gone, not set aside" || return 1
     assert_not_exists "$game/.cs/brief.md" "no brief" || return 1
-    assert_not_exists "$CS_SESSIONS_ROOT/.checkouts" "no take" || return 1
+    assert_not_exists "$(_claim_dir "$game")" "no take" || return 1
     assert_not_exists "$game/.cs/local/spawned-by" "no report-back wiring" || return 1
     assert_output_not_contains "$(_argv | tail -n 1)" "Spawned by" "claude starts with no kick" || return 1
 
@@ -2041,7 +2041,7 @@ test_a_seed_whose_job_is_over_is_dropped_and_a_wrong_one_stops_the_open() {
         assert_eq "$expected" "$(printf '%s\n' "$out" | grep -F 'Error:')" "the open over $line2 says why" || return 1
         assert_eq "$line2" "$(sed -n 2p "$seed")" "the seed over $line2 stays staged" || return 1
         assert_not_exists "$game/.cs/brief.md" "no brief over $line2" || return 1
-        assert_not_exists "$CS_SESSIONS_ROOT/.checkouts" "no take over $line2" || return 1
+        assert_not_exists "$(_claim_dir "$game")" "no take over $line2" || return 1
         rm -f "$seed"
     done
 }
