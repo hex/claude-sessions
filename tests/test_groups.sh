@@ -2049,12 +2049,13 @@ test_a_seed_whose_job_is_over_is_dropped_and_a_wrong_one_stops_the_open() {
 # cs <args> on a terminal: the checkout gate reads a keypress from a tty,
 # never from redirected stdin, so cs runs on a pty and <keys> are typed once
 # the question appears (or after 8 s when it never does). Prints what the
-# terminal showed, CRLF folded, with the colours taken out; exits as cs did.
+# terminal showed, CRLF folded, with the terminal's escape sequences taken
+# out; exits as cs did.
 _cs_on_tty() {  # keys, cs args...
     local keys="$1"
     shift
-    python3 - "$keys" "$CS_BIN" "$@" << 'PY' | sed 's/\x1b\[[0-9;]*[A-Za-z]//g'
-import os, pty, select, sys, time
+    python3 - "$keys" "$CS_BIN" "$@" << 'PY'
+import os, pty, re, select, sys, time
 keys = sys.argv[1].encode()
 cmd = sys.argv[2:]
 pid, fd = pty.fork()
@@ -2078,13 +2079,13 @@ while True:
             os.write(fd, keys)
         sent = True
     if time.time() - start > 30:
-        os.kill(pid, 9)
+        os.killpg(pid, 9)
         break
 _, status = os.waitpid(pid, 0)
+out = re.sub(rb"\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b\[[0-9;?]*[A-Za-z]", b"", out)
 sys.stdout.buffer.write(out.replace(b"\r\n", b"\n"))
 sys.exit(os.WEXITSTATUS(status) if os.WIFEXITED(status) else 1)
 PY
-    return "${PIPESTATUS[0]}"
 }
 
 # An open of a member whose checkout a job holds, other than the job's own
