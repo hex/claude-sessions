@@ -2363,6 +2363,36 @@ test_a_job_sent_by_mail_and_by_spawn_is_taken_once() {
     done
 }
 
+# A group opened through a link sends a job by either route in its folder's
+# name: the seed's line 2 and the mail's from are studio, so the spawned
+# window and the mail's accept each take the job for the real group.
+test_a_group_opened_through_a_link_sends_jobs_in_its_folders_name() {
+    local id idb game backend seed="$CS_SESSIONS_ROOT/.spawn/game.seed" tab=$'\t' tok mid out
+    create_test_session studio > /dev/null
+    create_test_session_with_git game > /dev/null
+    create_test_session_with_git backend > /dev/null
+    ln -s studio "$CS_SESSIONS_ROOT/alias"
+    _in_group alias add game --consent yes > /dev/null && _in_group alias add backend --consent no > /dev/null || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    backend="$CS_SESSIONS_ROOT/backend"
+    printf '# Brief\n\nPaint the sky.\n' > "$TEST_TMPDIR/brief.md"
+    id=$(_in_group alias job-new --member game --mode write --write art/ --brief "$TEST_TMPDIR/brief.md") || return 1
+    idb=$(_in_group alias job-new --member backend --mode write --write art/ --brief "$TEST_TMPDIR/brief.md") || return 1
+    _in_group alias job-send "$id" > /dev/null 2>&1 || return 1
+    assert_eq "studio${tab}$id" "$(sed -n 2p "$seed")" "the seed names the group by its folder's name" || return 1
+    tok=$(sed -n 1p "$seed")
+    out=$(CS_UNATTENDED=1 CS_SPAWN_TOKEN="$tok" "$CS_BIN" game < /dev/null 2>&1) || { printf '%s\n' "$out"; return 1; }
+    assert_eq "route: spawn|session: game" "$(sed -n 1p "$(_claim_dir "$game")/taken")|$(sed -n 2p "$(_claim_dir "$game")/taken")" "the window takes the job" || return 1
+    assert_eq "studio" "$(cat "$game/.cs/local/spawned-by")" "and reports to the group's folder name" || return 1
+    _in_group alias job-send "$idb" > /dev/null 2>&1 || return 1
+    assert_eq "studio|$idb" "$(jq -r '[.from, .job] | join("|")' "$backend/.cs/local/mail/new"/*.json)" "the mail is from the group's folder name" || return 1
+    mid=$(jq -r .id "$backend/.cs/local/mail/new"/*.json)
+    out=$(env -u CLAUDE_SESSION_NAME "$CS_BIN" backend -queue accept "$mid" 2>&1) || { printf '%s\n' "$out"; return 1; }
+    assert_eq "group: studio" "$(sed -n 1p "$(_claim_dir "$backend")/claim")" "the accept's claim names the group's folder" || return 1
+    assert_eq "$(printf '%s\037game\037taken\037spawn\037-\n%s\037backend\037taken\037mail\037-' "$id" "$idb")" \
+        "$(_in_group studio jobs --porcelain)" "both jobs are taken" || return 1
+}
+
 run_test test_opening_a_group_attaches_each_member_as_its_own_token
 run_test test_a_group_is_not_served_with_remote
 run_test test_group_add_refuses_what_cannot_be_a_member
@@ -2432,5 +2462,6 @@ run_test test_cs_msg_never_takes_a_job_from_the_environment
 run_test test_accepting_job_mail_takes_the_job_before_it_queues_the_task
 run_test test_accepting_forged_job_mail_is_refused_with_nothing_queued
 run_test test_a_job_sent_by_mail_and_by_spawn_is_taken_once
+run_test test_a_group_opened_through_a_link_sends_jobs_in_its_folders_name
 
 report_results
