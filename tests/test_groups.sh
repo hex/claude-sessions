@@ -2317,6 +2317,52 @@ Error: message 1765000000-4242-$n carries job $from/$job, which game cannot take
     done
 }
 
+# One job reaches a member by both routes, mail while it runs and a spawn
+# once it is closed, and either take refuses the other: an accept of the
+# mail before the spawned window opens leaves that window refused with its
+# seed kept and no brief, and a window that opened first leaves the mail's
+# accept refused with nothing queued (design test 2, mail half; one take
+# per job, set -C on taken).
+test_a_job_sent_by_mail_and_by_spawn_is_taken_once() {
+    local id game seed="$CS_SESSIONS_ROOT/.spawn/game.seed" tok mid out rc claim
+    _studio_with_consenting_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    printf '# Brief\n\nPaint the sky.\n' > "$TEST_TMPDIR/brief.md"
+    for order in mail-first spawn-first; do
+        id=$(_in_group studio job-new --member game --mode write --write art/ --brief "$TEST_TMPDIR/brief.md") || return 1
+        printf '%s\n' "claude --name game" > "$TEST_TMPDIR/ps-lines"
+        _in_group studio job-send "$id" > /dev/null 2>&1 || return 1
+        mid=$(jq -r --arg id "$id" 'select(.job == $id) | .id' "$game/.cs/local/mail/new"/*.json)
+        : > "$TEST_TMPDIR/ps-lines"
+        _in_group studio job-send "$id" > /dev/null 2>&1 || return 1
+        tok=$(sed -n 1p "$seed")
+        claim=$(_claim_dir "$game")
+        rc=0
+        if [ "$order" = mail-first ]; then
+            env -u CLAUDE_SESSION_NAME "$CS_BIN" game -queue accept "$mid" > /dev/null 2>&1 || return 1
+            out=$(CS_UNATTENDED=1 CS_SPAWN_TOKEN="$tok" "$CS_BIN" game <<< "" 2>&1) || rc=$?
+            assert_eq "1" "$rc" "the spawned window over a job taken by mail exits 1: $out" || return 1
+            assert_eq "$(printf 'Error: job studio/%s is already taken (route mail, by session game)\nError: Spawn seed %s: job studio/%s is not taken (seed kept)' "$id" "$seed" "$id")" \
+                "$(printf '%s\n' "$out" | grep -F 'Error:')" "it names the take that won" || return 1
+            assert_eq "studio"$'\t'"$id" "$(sed -n 2p "$seed")" "the seed stays staged" || return 1
+            assert_not_exists "$game/.cs/brief.md" "no brief" || return 1
+            assert_eq "route: mail" "$(sed -n 1p "$claim/taken")" "the mail's take stands" || return 1
+            rm -f "$seed"
+            _in_group studio job-close "$id" --as abandoned > /dev/null || return 1
+            rm -f "$game/.cs/local/queue"/*
+        else
+            out=$(CS_UNATTENDED=1 CS_SPAWN_TOKEN="$tok" "$CS_BIN" game <<< "" 2>&1) || { printf '%s\n' "$out"; return 1; }
+            out=$(env -u CLAUDE_SESSION_NAME "$CS_BIN" game -queue accept "$mid" 2>&1) || rc=$?
+            assert_eq "1" "$rc" "the accept of the mail of a job the spawn took exits 1: $out" || return 1
+            assert_eq "$(printf 'Error: job studio/%s is already taken (route spawn, by session game)\nError: message %s carries job studio/%s, which is not taken; nothing queued' "$id" "$mid" "$id")" \
+                "$out" "it names the take that won" || return 1
+            assert_eq "" "$(ls -A "$game/.cs/local/queue" 2> /dev/null)" "nothing is queued" || return 1
+            assert_eq "1" "$(grep -c . "$game/.cs/local/queue.accepted")" "only the first round's accept is recorded" || return 1
+            assert_eq "route: spawn" "$(sed -n 1p "$claim/taken")" "the spawn's take stands" || return 1
+        fi
+    done
+}
+
 run_test test_opening_a_group_attaches_each_member_as_its_own_token
 run_test test_a_group_is_not_served_with_remote
 run_test test_group_add_refuses_what_cannot_be_a_member
@@ -2385,5 +2431,6 @@ run_test test_job_send_mails_a_running_or_unconsenting_member
 run_test test_cs_msg_never_takes_a_job_from_the_environment
 run_test test_accepting_job_mail_takes_the_job_before_it_queues_the_task
 run_test test_accepting_forged_job_mail_is_refused_with_nothing_queued
+run_test test_a_job_sent_by_mail_and_by_spawn_is_taken_once
 
 report_results
