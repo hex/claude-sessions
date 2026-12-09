@@ -395,7 +395,9 @@ make_temp_dir() {  # name
 # registered wins — a trap installed at source time is silently replaced, then
 # fires in whichever suite did not, where `set -u` makes the expansion fatal.
 # report_results, which every suite calls after its last test
-# (test_suite_guards.sh holds them to it), removes it instead.
+# (test_suite_guards.sh holds them to it), removes it instead. A suite that
+# exits before report_results, on a test that calls exit or a teardown that
+# fails, leaves it in TMPDIR.
 _CS_TEST_SUITE_DIR="$(make_temp_dir cs-test-suite)" || exit 1
 
 # cs's live-duplicate guard scans the machine's whole process table for the
