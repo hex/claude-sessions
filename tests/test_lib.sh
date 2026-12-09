@@ -573,12 +573,22 @@ _cs_test_total() {
 }
 
 run_test() {
-    local test_name="$1" status=0
+    local test_name="$1" status=0 test_dir
     TESTS_RUN=$((TESTS_RUN + 1))
     SKIP_REASON=""
     echo "  [$TESTS_RUN/$(_cs_test_total)] $test_name..."
     setup
+    test_dir="$TEST_TMPDIR"
     "$test_name" 2>&1 || status=$?
+    teardown
+    # The temp dir setup made must be gone once teardown has run, or every run
+    # of the suite leaves one more in TMPDIR. A helper that calls setup again
+    # inside the test is how it stays: the second call replaces TEST_TMPDIR,
+    # and teardown removes that one instead.
+    if [ -n "$test_dir" ] && [ -e "$test_dir" ]; then
+        echo "  FAIL: $test_name left $test_dir, the temp dir setup made for it, behind after teardown"
+        status=1
+    fi
     if [ "$status" -eq 0 ]; then
         TESTS_PASSED=$((TESTS_PASSED + 1))
         echo "    OK"
@@ -592,13 +602,15 @@ run_test() {
         TESTS_FAILED=$((TESTS_FAILED + 1))
         FAILURES+=("$test_name")
     fi
-    teardown
 }
 
 # --- Result Reporting ---
 
 report_results() {
     local skip_column=""
+    # What sourcing this file made for the suite: the ps stub, its HOME and
+    # the trash guard. HOME itself may name a test's dir by now.
+    [ -z "$_CS_TEST_SUITE_DIR" ] || rm -rf "$_CS_TEST_SUITE_DIR"
     [[ ${TESTS_SKIPPED:-0} -gt 0 ]] && skip_column=", $TESTS_SKIPPED skipped"
     echo ""
     echo "Results: $TESTS_PASSED/$TESTS_RUN passed, $TESTS_FAILED failed$skip_column"
