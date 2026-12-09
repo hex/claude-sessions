@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # ABOUTME: Tests that every bash file cs keeps, shipped or test, gives mktemp a template under
 # ABOUTME: ${TMPDIR:-/tmp}, so its temp files land where TMPDIR says, inside a sandbox too.
+# ABOUTME: hooks/prompt-rewriter-model.sh is the one exception: its run dir names the per-user folder.
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/test_lib.sh"
@@ -12,53 +13,99 @@ teardown() {
     [ -n "${TEST_TMPDIR:-}" ] && [ -d "$TEST_TMPDIR" ] && rm -rf "$TEST_TMPDIR"
 }
 
-# Prints "file:line: text" for each mktemp in the bash files $@ that names no
-# template: one followed only by options and redirections before the command
-# ends ("mktemp", "mktemp -d", "mktemp -u 2>/dev/null"). macOS's mktemp puts
-# such a file under the per-user directory confstr names, whatever TMPDIR
-# says, and a sandbox that grants TMPDIR alone refuses it there. A "mktemp -u"
-# is reported too: it makes nothing, but names a path in that same directory.
+# Prints "file:line: text" for each mktemp in the files $@ that names no
+# template or passes -t: one followed only by options and redirections before
+# the command ends ("mktemp", "mktemp -d", "mktemp -u 2>/dev/null"), and any
+# "mktemp -t prefix", "-dt" or "-td". macOS's mktemp puts such a file under
+# the per-user directory confstr names, whatever TMPDIR says, and a sandbox
+# that grants TMPDIR alone refuses it there; -t is BSD-only as well. A
+# "mktemp -u" is reported too: it makes nothing, but names a path in that same
+# directory. GNU's --tmpdir, which honours TMPDIR, is not reported.
 # mktemp counts as a command where a command can start: the start of the
-# line, after ( (so after $( as well), ; | & ` { or !, and after then, do,
-# else, if, elif, while, until and time. Lines ending in a backslash are
-# joined first; the line number is the one the command starts on. Comment
-# lines are skipped. It reads lines, not shell grammar, so some calls go
-# unseen: one behind an assignment prefix or a command word (TMPDIR=x mktemp,
-# exec mktemp), one whose name is built at run time, and one inside an eval or
-# trap body. A templateless mktemp in a trailing comment or a quoted string
+# line, after ( or ) (so after $( and a case pattern as well), ; | & ` { or !,
+# and after then, do, else, if, elif, while, until and time, named bare or by
+# a path (/usr/bin/mktemp). Its arguments are read as words, quoted ones
+# included, so a redirection to a quoted path is skipped as one. A comment
+# line is skipped before lines ending in a backslash are joined, since such a
+# backslash continues nothing; the line number is the one the command starts
+# on. A .md file is read only inside its bash, sh and shell code fences.
+# It reads lines, not shell grammar, so some calls go unseen: one behind an
+# assignment prefix or a command word (TMPDIR=x mktemp, command mktemp, exec
+# mktemp), one whose name is a variable or is built at run time, one quoted as
+# a command name ("$bin/mktemp" -d), one inside a quoted string run by sh -c,
+# an eval or a trap body, one whose options come from a variable ($opts, read
+# as the template), one in a markdown fence that is unlabelled, labelled
+# otherwise or opened with ~~~, and GNU's -p DIR with no template. A template
+# is not checked to sit under TMPDIR: "mktemp -d /tmp/x.XXXXXX" passes. A
+# templateless mktemp in a trailing comment, a heredoc body or a quoted string
 # that looks like a command is reported.
-templateless_mktemps() {  # bash file...
+templateless_mktemps() {  # file...
     awk '
         BEGIN {
-            before = "(^|[;&|(`{!]|(^|[ \t;&|(])(then|do|else|if|elif|while|until|time))[ \t]*$"
-            arg = "[ \t]+(-[-A-Za-z]*|[0-9]*(<|>|>>)&?[ \t]*[^ \t;|&)<>]+)"
-            bare = "^(" arg ")*[ \t]*([);|&`#]|$)"
+            before = "(^|[;&|()`{!]|(^|[ \t;&|(])(then|do|else|if|elif|while|until|time))[ \t]*$"
+            path = "[^ \t;&|()<>`\"\047]*/$"
+            word = "^([^ \t;&|()<>`\"\047]|\"[^\"]*\"|\047[^\047]*\047)+"
+            redirect = "^[0-9]*(<>|>>|>\\||&>>|&>|[<>]&?)"
         }
-        FNR == 1 { held = "" }
+        # 1 when the arguments that open s name no template or pass -t.
+        function templateless(s,    w) {
+            while (1) {
+                sub(/^[ \t]+/, "", s)
+                if (match(s, redirect)) {
+                    s = substr(s, RLENGTH + 1)
+                    sub(/^[ \t]+/, "", s)
+                    if (!match(s, word)) return 1
+                    s = substr(s, RLENGTH + 1)
+                    continue
+                }
+                if (!match(s, word)) return 1
+                w = substr(s, 1, RLENGTH)
+                s = substr(s, RLENGTH + 1)
+                if (w ~ /^#/) return 1
+                if (w ~ /^--tmpdir(=|$)/) return 0
+                if (w ~ /^-[A-Za-z]*t/) return 1
+                if (w !~ /^-/) return 0
+            }
+        }
+        FNR == 1 { held = ""; fenced = 0; shell = 0 }
+        FILENAME ~ /\.md$/ {
+            if ($0 ~ /^[ \t]*```/) {
+                if (fenced) { fenced = 0; shell = 0 }
+                else { fenced = 1; shell = ($0 ~ /^[ \t]*```(bash|sh|shell)[ \t]*$/) }
+                held = ""
+                next
+            }
+            if (!shell) next
+        }
         {
-            if (held == "") at = FNR
+            if (held == "") {
+                at = FNR
+                if ($0 ~ /^[ \t]*#/) next
+            }
             if (sub(/\\$/, "")) { held = held $0; next }
             line = held $0; held = ""
-            if (line ~ /^[ \t]*#/) next
             seen = ""; rest = line
-            while (match(rest, /mktemp([ \t);|&`]|$)/)) {
+            while (match(rest, /mktemp([ \t);|&`<>]|$)/)) {
                 pre = seen substr(rest, 1, RSTART - 1)
                 after = substr(rest, RSTART + 6)
-                if (pre ~ before && after ~ bare) { print FILENAME ":" at ": " line; break }
+                command = pre
+                sub(path, "", command)
+                if (command ~ before && templateless(after)) { print FILENAME ":" at ": " line; break }
                 seen = pre "mktemp"; rest = after
             }
         }
     ' "$@"
 }
 
-# Every bash file cs keeps, as paths from the top of the checkout: each
+# Every file the scan reads, as paths from the top of the checkout: each
 # tracked .sh (lib fragments, hooks, skill scripts, tests, the installer,
 # build.sh), the commands under bin/ that carry no .sh, the installer's
-# template and the bash completion.
-kept_bash_files() {
+# template, the bash completion, and the command and skill files whose shell
+# blocks the model is told to run.
+scanned_files() {
     (
         cd "$SCRIPT_DIR/.." || exit 1
-        git ls-files '*.sh' || exit 1
+        git ls-files '*.sh' 'commands/*.md' '.claude/commands/*.md' 'skills/*SKILL.md' || exit 1
         ls bin/cs bin/cs-secrets bin/cs-statusline bin/cs-subagent-statusline install.sh.in completions/cs.bash
     )
 }
@@ -81,6 +128,16 @@ q="TEST_TMPDIR=\\"\\\$($m -d)\\""
 if $m -d >/dev/null; then :; fi
 a=\$($m -d \\
     2>&1)
+$m -t cs
+d=\$($m -d -t cs)
+d=\$($m -dt cs)
+d=\$($m -td "\${TMPDIR:-/tmp}/cs.XXXXXX")
+p=\$(/usr/bin/$m -d)
+case \$1 in x) $m -d ;; esac
+# a comment line that ends in a backslash \\
+$m -d
+$m>/dev/null
+x=\$($m -d 2>"/a b/err")
 d=\$($m -d "\${TMPDIR:-/tmp}/name.XXXXXX")
 f=\$($m "\$dir/.name.XXXXXX") || exit 1
 g=\$($m -d \\
@@ -91,6 +148,8 @@ cat > "\$bin/$m" <<STUB
 for tool in sed $m mv; do :; done
 echo "$m: stub refused"
 exec "\$${m}_bin" "\\\$@"
+$m --tmpdir
+/usr/bin/$m -d "\${TMPDIR:-/tmp}/name.XXXXXX"
 FIXTURE
     out="$(templateless_mktemps "$f")"
     assert_eq "$f:1: $m
@@ -103,21 +162,52 @@ $f:7: s=\"\$($m).ps1\"
 $f:8: t=\`$m -d\`
 $f:9: q=\"TEST_TMPDIR=\\\"\\\$($m -d)\\\"\"
 $f:10: if $m -d >/dev/null; then :; fi
-$f:11: a=\$($m -d     2>&1)" "$out" "the scan's findings on the fixture" || return 1
+$f:11: a=\$($m -d     2>&1)
+$f:13: $m -t cs
+$f:14: d=\$($m -d -t cs)
+$f:15: d=\$($m -dt cs)
+$f:16: d=\$($m -td \"\${TMPDIR:-/tmp}/cs.XXXXXX\")
+$f:17: p=\$(/usr/bin/$m -d)
+$f:18: case \$1 in x) $m -d ;; esac
+$f:20: $m -d
+$f:21: $m>/dev/null
+$f:22: x=\$($m -d 2>\"/a b/err\")" "$out" "the scan's findings on the fixture" || return 1
 }
 
-# No bash file cs keeps calls mktemp without a template.
-test_no_kept_bash_file_calls_mktemp_without_a_template() {
+# In a markdown file the scan reads the bash, sh and shell code fences only,
+# indented ones too, and nothing in prose or in a fence of another language.
+test_mktemp_scan_reads_only_the_shell_fences_of_a_markdown_file() {
+    local f="$TEST_TMPDIR/fixture.md" m=mktemp out
+    cat > "$f" <<FIXTURE
+Run \`$m\` in prose.
+\`\`\`bash
+d=\$($m -d)
+\`\`\`
+\`\`\`text
+$m
+\`\`\`
+   \`\`\`sh
+   f=\$($m)
+   \`\`\`
+FIXTURE
+    out="$(templateless_mktemps "$f")" || return 1
+    assert_eq "$f:3: d=\$($m -d)
+$f:9:    f=\$($m)" "$out" "the scan's findings on the markdown fixture" || return 1
+}
+
+# No file the scan reads calls mktemp without a template.
+test_no_scanned_file_calls_mktemp_without_a_template() {
     local files f
-    files="$(kept_bash_files)" || return 1
+    files="$(scanned_files)" || return 1
     for f in hooks/prompt-rewriter-vendor.sh hooks/prompt-rewriter-model.sh bin/cs bin/cs-secrets \
         skills/write-as-me/scripts/build-corpus.sh build.sh install.sh.in tests/test_lib.sh \
-        tests/run_all.sh tests/test_shell_mktemp.sh completions/cs.bash; do
+        tests/run_all.sh tests/test_shell_mktemp.sh completions/cs.bash .claude/commands/release.md \
+        skills/store-secret/SKILL.md; do
         assert_eq "$f" "$(printf '%s\n' "$files" | grep -x -F -- "$f")" "the scan covers $f" || return 1
     done
-    # shellcheck disable=SC2086  # one file a word: no kept path holds a space
+    # shellcheck disable=SC2086  # one file a word: no scanned path holds a space
     assert_eq "" "$(cd "$SCRIPT_DIR/.." && templateless_mktemps $files)" \
-        'every mktemp names a template under the temp directory (mktemp -d "${TMPDIR:-/tmp}/name.XXXXXX")' || return 1
+        'every mktemp names a template (mktemp -d "${TMPDIR:-/tmp}/name.XXXXXX"; hooks/prompt-rewriter-model.sh names the per-user folder instead of TMPDIR)' || return 1
 }
 
 echo ""
@@ -126,6 +216,7 @@ echo "=================="
 echo ""
 
 run_test test_mktemp_scan_flags_a_call_without_a_template_only
-run_test test_no_kept_bash_file_calls_mktemp_without_a_template
+run_test test_mktemp_scan_reads_only_the_shell_fences_of_a_markdown_file
+run_test test_no_scanned_file_calls_mktemp_without_a_template
 
 report_results
