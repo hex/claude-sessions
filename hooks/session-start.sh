@@ -307,7 +307,8 @@ if git -C "$SESSION_DIR" rev-parse --git-dir >/dev/null 2>&1; then
             # (autosave-commits.sh) and SessionEnd deletes it. Its commands name
             # a pin on the snapshot instead, refs/worktree/cs/parked/<commit>,
             # which neither moves nor deletes; the parked restore and discard
-            # commands remove it, and nothing else does.
+            # commands remove it, and so does removing the worktree, whose
+            # refs/worktree/ refs go with it.
             CRASH_REF="$SHADOW_REF"
             CRASH_ASK="IMPORTANT: Before starting any other work, ask the user (use AskUserQuestion) whether to restore or discard these changes."
             if [ -n "$RUN_GOING" ]; then
