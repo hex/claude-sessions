@@ -81,7 +81,7 @@ test_verify_checksum_present_in_source() {
 
 test_verify_checksum_catches_mismatch() {
     local tmpdir
-    tmpdir="$(make_temp_dir test_auto_update-checksum)"
+    tmpdir="$(make_temp_dir test_auto_update-checksum)" || return 1
     echo "hello world" > "$tmpdir/test.txt"
     echo "0000000000000000000000000000000000000000000000000000000000000000  test.txt" > "$tmpdir/test.txt.sha256"
 
@@ -99,7 +99,7 @@ test_verify_checksum_catches_mismatch() {
 
 test_verify_checksum_accepts_match() {
     local tmpdir
-    tmpdir="$(make_temp_dir test_auto_update-checksum)"
+    tmpdir="$(make_temp_dir test_auto_update-checksum)" || return 1
     echo "hello world" > "$tmpdir/test.txt"
 
     if command -v sha256sum &>/dev/null; then

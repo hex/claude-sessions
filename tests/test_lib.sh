@@ -370,6 +370,28 @@ _stub_mount_unreadable() {  # dir
 }
 
 
+# Makes a private directory named $1.XXXXXX under the temp directory TMPDIR
+# names (/tmp when it is unset) and prints its path. macOS ends TMPDIR in "/",
+# which is dropped: a doubled slash would make the path differ from the one
+# pwd prints for the same directory. When mktemp fails it prints nothing on
+# stdout, names TMPDIR and mktemp's error on stderr and returns 1. It always
+# runs inside a capture, which cannot stop the suite, so the caller acts on
+# that status: a plain assignment does under the errexit this file sets, an
+# export or a local masks it.
+make_temp_dir() {  # name
+    local root="${TMPDIR:-/tmp}" dir
+    dir="$(mktemp -d "${root%/}/$1.XXXXXX" 2>&1)" || {
+        printf 'test_lib: cannot make a temp dir under TMPDIR=%s: %s\n' "${TMPDIR-(unset)}" "$dir" >&2
+        return 1
+    }
+    printf '%s\n' "$dir"
+}
+
+# The suite's private root, which HOME goes under below. Made before anything
+# else is written under TMPDIR, so a TMPDIR mktemp cannot use stops the suite
+# here, naming it, before any test or setup runs.
+_CS_TEST_ROOT="$(make_temp_dir cs-test-home)" || exit 1
+
 # cs's live-duplicate guard scans the machine's whole process table for the
 # session name or its UUID. The gate runs suites in parallel and many of them
 # launch a session called test-session, so a suite reading the real `ps` sees a
@@ -405,15 +427,6 @@ export CS_PS_BIN="$CS_PS_STUB"
 # one small file under the temp dir the OS reclaims; leaking it beats owning an
 # exit path that belongs to the suite.
 
-# Makes a private directory named $1.XXXXXX under the temp directory TMPDIR
-# names (/tmp when it is unset) and prints its path. macOS ends TMPDIR in "/",
-# which is dropped: a doubled slash would make the path differ from the one
-# pwd prints for the same directory.
-make_temp_dir() {  # name
-    local root="${TMPDIR:-/tmp}"
-    mktemp -d "${root%/}/$1.XXXXXX"
-}
-
 # --- Suite-wide isolation, applied when this file is sourced ---
 #
 # At source time rather than in setup(): 22 suites define their own setup()
@@ -430,7 +443,7 @@ make_temp_dir() {  # name
 export GIT_AUTHOR_NAME="${GIT_AUTHOR_NAME:-$(git config --global user.name 2>/dev/null || echo cs-test)}"
 export GIT_AUTHOR_EMAIL="${GIT_AUTHOR_EMAIL:-$(git config --global user.email 2>/dev/null || echo cs-test@example.com)}"
 export GIT_COMMITTER_NAME="$GIT_AUTHOR_NAME" GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EMAIL"
-export HOME="$(make_temp_dir cs-test-home)/home"
+export HOME="$_CS_TEST_ROOT/home"
 mkdir -p "$HOME"
 # XDG_DATA_HOME inherited from the developer's shell would point the install
 # and uninstall tests at the real data directory, whatever HOME says. Scoped
