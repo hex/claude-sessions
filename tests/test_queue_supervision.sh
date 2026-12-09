@@ -2507,6 +2507,21 @@ test_run_turn_without_the_done_line_is_handed_back() {
     assert_eq "0" "$(cat "$run/stalls")" "a turn with a tool call is no stall" || return 1
 }
 
+# U6: the hand-out and the block that hands an item back name the limits the
+# run's breakers park at, the failure and five-hour ones as the settings give
+# them, once each.
+test_run_hand_out_and_hand_back_name_the_breaker_limits() {
+    _un_session "u6l"
+    local out limits="As backstops, cs parks the item after 3 Stops in a row make no progress on it, after 40 Stops on it without the done line, or once 7 tool calls on it have failed, and parks the run after 6 Stops of the run make no progress or once the five-hour usage reading reaches 90%; use the time you need."
+    _arm_queue "item one" "item two"
+    out=$(CS_QUEUE_MAX_FAILURES=7 CS_QUEUE_MAX_5H=90 _un_stop) || return 1
+    assert_eq "1" "$(printf '%s' "$out" | jq -r '.reason' | grep -cF "$limits")" "the hand-out names the limits once" || return 1
+    _un_tool || return 1
+    out=$(CS_QUEUE_MAX_FAILURES=7 CS_QUEUE_MAX_5H=90 _un_stop "I edited the README.") || return 1
+    assert_output_contains "$out" "Keep working on it; decide, do not ask." "fixture: the item is handed back" || return 1
+    assert_eq "1" "$(printf '%s' "$out" | jq -r '.reason' | grep -cF "$limits")" "the hand-back names the limits once" || return 1
+}
+
 # U6: three Stops in a row whose turns called no tool and left HEAD and the
 # tree as they were park the item; the second does not.
 test_run_three_stalls_park_the_item() {
@@ -2942,7 +2957,7 @@ cs-task-done") || return 1
 # hook off with.
 test_run_failed_round_cut_off_is_finished_once_by_the_next_stop() {
     local sig point run out lead
-    local hints="When the item is done, commit it and put a line reading exactly cs-task-done in your final message: until a turn ends with that line, the item stays yours. If you cannot finish an item, write what stopped it to .cs/local/unattended/notes/parked.md and put a line reading exactly cs-task-failed in your final message: the item is then parked and the next one starts."
+    local hints="When the item is done, commit it and put a line reading exactly cs-task-done in your final message: until a turn ends with that line, the item stays yours. If you cannot finish an item, write what stopped it to .cs/local/unattended/notes/parked.md and put a line reading exactly cs-task-failed in your final message: the item is then parked and the next one starts. As backstops, cs parks the item after 3 Stops in a row make no progress on it, after 40 Stops on it without the done line, or once 5 tool calls on it have failed, and parks the run after 6 Stops of the run make no progress or once the five-hour usage reading reaches 85%; use the time you need."
     local item='<cs_task id="ID">
 the README does not say hello
 </cs_task id="ID">
@@ -5757,6 +5772,7 @@ run_test test_run_unfinished_item_rotates_and_its_third_rotation_parks_it
 run_test test_run_rotation_that_cannot_begin_is_not_counted
 run_test test_run_rotates_at_90_where_the_context_breaker_would_park
 run_test test_run_turn_without_the_done_line_is_handed_back
+run_test test_run_hand_out_and_hand_back_name_the_breaker_limits
 run_test test_run_three_stalls_park_the_item
 run_test test_run_tool_call_resets_the_stall_count
 run_test test_run_forty_stops_park_the_item

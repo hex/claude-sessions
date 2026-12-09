@@ -185,6 +185,12 @@ NL='
 _num_or() {  # value, default -> prints value if a plain integer, else default
     case "${1:-}" in ''|*[!0-9]*|????????????????*) echo "$2";; *) echo "$((10#$1))";; esac
 }
+# Sets the named variable to what _num_or would print, with no fork. _num_or
+# is word for word the one stop-notices.sh holds, which tests/test_hooks.sh
+# checks, so this one does not call it.
+_num_set() {  # variable, value, default
+    case "${2:-}" in ''|*[!0-9]*|????????????????*) printf -v "$1" '%s' "$3";; *) printf -v "$1" '%s' "$((10#$2))";; esac
+}
 # The key stop-notices.sh and this hook share for one Stop, from cs-shared.sh,
 # which says why it is built as it is; the copy serves a partial install
 # without the library, and tests/test_hooks.sh holds the three to one text.
@@ -490,6 +496,14 @@ RUN_ITEM_ROTATIONS=3
 RUN_VERIFY_BLOCKS=5
 RUN_VERIFY_ROUNDS=3
 RUN_VERIFY_ROTATIONS=3
+# The tool failures on one item and the five-hour reading, in percent, that a
+# drain and a run stop at (CS_QUEUE_MAX_FAILURES, 5 by default;
+# CS_QUEUE_MAX_5H, 85 by default): resolved once, with no fork, for the
+# breakers and for the hand-outs that name them.
+QUEUE_MAX_FAILURES=""
+QUEUE_MAX_5H=""
+_num_set QUEUE_MAX_FAILURES "${CS_QUEUE_MAX_FAILURES:-}" 5
+_num_set QUEUE_MAX_5H "${CS_QUEUE_MAX_5H:-}" 85
 # The Stop's wake: the seconds after a Stop of the run starts that its timer
 # writes wake/stop-<nonce>, past the Stop hook's 30-second budget, and the
 # wakes delivered in a row with no Stop finishing between them.
@@ -906,7 +920,7 @@ _run_give_up() {  # cause, what the report says of it
 
 case "$RUN_STATE" in
     running|verifying)
-        QFAIL_HINT="If you cannot finish an item, write what stopped it to .cs/local/unattended/notes/parked.md and put a line reading exactly $QFAIL_LINE in your final message: the item is then parked and the next one starts."
+        QFAIL_HINT="If you cannot finish an item, write what stopped it to .cs/local/unattended/notes/parked.md and put a line reading exactly $QFAIL_LINE in your final message: the item is then parked and the next one starts. As backstops, cs parks the item after $RUN_ITEM_STALLS Stops in a row make no progress on it, after $RUN_ITEM_STOPS Stops on it without the done line, or once $QUEUE_MAX_FAILURES tool calls on it have failed, and parks the run after $RUN_BLOCKS Stops of the run make no progress or once the five-hour usage reading reaches $QUEUE_MAX_5H%; use the time you need."
         QDONE_HINT="When the item is done, commit it and put a line reading exactly $QDONE_LINE in your final message: until a turn ends with that line, the item stays yours."
         ;;
 esac
@@ -1546,7 +1560,7 @@ _breaker_check() {
 # returns 1 otherwise. A drain parks the queue on it, and a run the item (U2).
 _failures_check() {
     local max_fail fails
-    max_fail=$(_num_or "${CS_QUEUE_MAX_FAILURES:-}" 5)
+    max_fail=$QUEUE_MAX_FAILURES
     fails=$(_num_or "$(cat "$QDIR/failures" 2>/dev/null | tr -d '[:space:]')" 0)
     [ "$fails" -ge "$max_fail" ] || return 1
     echo "failures $fails $max_fail"
@@ -1557,7 +1571,7 @@ _failures_check() {
 # CS_QUEUE_MAX_5H; returns 1 otherwise, and with no fresh reading.
 _five_hour_check() {
     local max_5h fiveh stamped now
-    max_5h=$(_num_or "${CS_QUEUE_MAX_5H:-}" 85)
+    max_5h=$QUEUE_MAX_5H
     [ -f "$LOCAL/limits" ] || return 1
     fiveh=$(awk -F': ' '/^five_hour_used_pct:/ {print $2; exit}' "$LOCAL/limits" 2>/dev/null | tr -d '[:space:]')
     stamped=$(awk -F': ' '/^stamped_at:/ {print $2; exit}' "$LOCAL/limits" 2>/dev/null | tr -d '[:space:]')
