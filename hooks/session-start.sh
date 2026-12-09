@@ -308,13 +308,17 @@ if git -C "$SESSION_DIR" rev-parse --git-dir >/dev/null 2>&1; then
             # a pin on the snapshot instead, refs/worktree/cs/parked/<commit>,
             # which neither moves nor deletes; the parked restore and discard
             # commands remove it, and so does removing the worktree, whose
-            # refs/worktree/ refs go with it.
+            # refs/worktree/ refs go with it. The pin is written with a
+            # reflog: a git gc run from the base or another worktree counts a
+            # ref of this worktree alone as no root and would prune the
+            # snapshot once it is two weeks old (gc.pruneExpire), and counts
+            # the reflog entry until gc.reflogExpire, 90 days by default.
             CRASH_REF="$SHADOW_REF"
             CRASH_ASK="IMPORTANT: Before starting any other work, ask the user (use AskUserQuestion) whether to restore or discard these changes."
             if [ -n "$RUN_GOING" ]; then
                 CRASH_ASK="IMPORTANT: nobody can answer in this unattended run whether to restore or discard these changes, so do neither: write them, with the commands below, to .cs/local/unattended/notes/parked.md, then go on with the work."
                 _crash_commit=$(git -C "$SESSION_DIR" rev-parse -q --verify "$SHADOW_REF^{commit}" 2>/dev/null || true)
-                if [ -n "$_crash_commit" ] && git -C "$SESSION_DIR" update-ref "refs/worktree/cs/parked/$_crash_commit" "$_crash_commit" 2>/dev/null; then
+                if [ -n "$_crash_commit" ] && git -C "$SESSION_DIR" update-ref --create-reflog "refs/worktree/cs/parked/$_crash_commit" "$_crash_commit" 2>/dev/null; then
                     CRASH_REF="refs/worktree/cs/parked/$_crash_commit"
                 else
                     CRASH_ASK="$CRASH_ASK cs could not pin the snapshot (commit ${_crash_commit:-unknown}), so the commands below restore it only until this run's next write moves $SHADOW_REF: write that to parked.md too."
