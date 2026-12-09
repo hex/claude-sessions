@@ -1774,7 +1774,6 @@ test_failure_handles_missing_error() {
 
 # Setup for session-start tests needs CS_SESSIONS_ROOT with sibling sessions
 session_start_setup() {
-    setup
     # Isolate from an ambient CS_FRESH_REBIND (set when the suite runs from inside
     # a freshly-rebound cs session); the positive test re-supplies it inline.
     # CS_RESOLVED_FROM=walk is what a tmux teammate inherits; it empties the
@@ -3527,7 +3526,6 @@ test_session_start_rebind_declines_when_neither_pid_is_set() {
 
 # Setup for index tests: need SESSIONS_ROOT with sessions that have frontmatter
 index_setup() {
-    setup
     export CS_SESSIONS_ROOT="$TEST_TMPDIR/sessions"
     mkdir -p "$CS_SESSIONS_ROOT"
 

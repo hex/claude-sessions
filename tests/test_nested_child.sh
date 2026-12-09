@@ -8,7 +8,6 @@ source "$SCRIPT_DIR/test_lib.sh"
 HOOKS_DIR="$SCRIPT_DIR/../hooks"
 
 _nested_setup() {
-    setup
     export CLAUDE_SESSION_DIR="$CS_SESSIONS_ROOT/nested"
     export CLAUDE_SESSION_META_DIR="$CLAUDE_SESSION_DIR/.cs"
     export CLAUDE_SESSION_NAME="nested"
