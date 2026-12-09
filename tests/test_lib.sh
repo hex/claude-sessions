@@ -384,8 +384,8 @@ make_temp_dir() {  # name
 # No EXIT trap removes it: several suites set their own, and the last one
 # registered wins — a trap installed at source time is silently replaced, then
 # fires in whichever suite did not, where `set -u` makes the expansion fatal.
-# report_results, the last call of every suite (test_suite_guards.sh holds
-# them to it), removes it instead.
+# report_results, which every suite calls after its last test
+# (test_suite_guards.sh holds them to it), removes it instead.
 _CS_TEST_SUITE_DIR="$(make_temp_dir cs-test-suite)"
 
 # cs's live-duplicate guard scans the machine's whole process table for the
