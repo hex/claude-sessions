@@ -269,7 +269,7 @@ echo "running $total suites at $jobs_n jobs" >&2
 # abandons a command whose redirection fails, and the missing log then reads as
 # a suite that produced no output and did not fail. The gate would report every
 # suite passing having run none of them.
-logdir="$(mktemp -d)" || { echo "cannot create a scratch directory for the test logs" >&2; exit 2; }
+logdir="$(mktemp -d "${TMPDIR:-/tmp}/run_all-logs.XXXXXX")" || { echo "cannot create a scratch directory for the test logs" >&2; exit 2; }
 trap 'rm -rf "$logdir"; _release_lock' EXIT
 donefile="$logdir/done"
 : > "$donefile"

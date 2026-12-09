@@ -9,7 +9,7 @@ HOOKS_DIR="$SCRIPT_DIR/../hooks"
 
 # Override setup for hook testing
 setup() {
-    TEST_TMPDIR="$(mktemp -d)"
+    TEST_TMPDIR="$(make_temp_dir test_hooks)"
     # CS_ACTOR is the top-precedence actor override, so an exported one on the
     # developer's machine would decide the identity these tests pin.
     unset CS_ACTOR

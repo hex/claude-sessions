@@ -8,7 +8,7 @@ CS_BIN="$SCRIPT_DIR/../bin/cs"
 HOOKS_DIR="$SCRIPT_DIR/../hooks"
 
 setup() {
-    TEST_TMPDIR="$(mktemp -d)"
+    TEST_TMPDIR="$(make_temp_dir test_msg)"
     export CS_SESSIONS_ROOT="$TEST_TMPDIR/sessions"
     export CLAUDE_SESSION_NAME="sender"
     export CLAUDE_SESSION_DIR="$CS_SESSIONS_ROOT/sender"

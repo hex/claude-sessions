@@ -23,7 +23,7 @@ setup() {
             CS_*|CLAUDE_SESSION_*|CLAUDE_CODE_ENABLE_*|COLORFGBG|COLORTERM|TERM_PROGRAM|ITERM_PROFILE|NO_COLOR) unset "$_v" 2>/dev/null || true ;;
         esac
     done < <(env)
-    TEST_TMPDIR="$(mktemp -d)"
+    TEST_TMPDIR="$(make_temp_dir test_config)"
     export HOME="$TEST_TMPDIR/home"
     mkdir -p "$HOME"
     unset XDG_CONFIG_HOME

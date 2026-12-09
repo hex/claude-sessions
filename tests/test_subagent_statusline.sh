@@ -15,7 +15,7 @@ FIXTURE_ONE='{"columns":96,"tasks":[{"id":"t1","name":"bundle-recon","type":"gen
 FIXTURE_EMPTY='{"columns":96,"tasks":[]}'
 
 setup() {
-    TEST_TMPDIR="$(mktemp -d)"
+    TEST_TMPDIR="$(make_temp_dir test_subagent_statusline)"
     local _v
     while IFS='=' read -r _v _; do
         case "$_v" in

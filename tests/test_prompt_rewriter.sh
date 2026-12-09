@@ -8,7 +8,7 @@ source "$SCRIPT_DIR/test_lib.sh"
 SHIM="$SCRIPT_DIR/../hooks/prompt-rewriter.sh"
 
 setup() {
-    TEST_TMPDIR="$(mktemp -d)"
+    TEST_TMPDIR="$(make_temp_dir test_prompt_rewriter)"
     local _v
     while IFS='=' read -r _v _; do
         case "$_v" in CS_*|CLAUDE_*) unset "$_v" 2>/dev/null || true ;; esac

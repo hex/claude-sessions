@@ -9,7 +9,7 @@ CS_SECRETS_BIN="$SCRIPT_DIR/../bin/cs-secrets"
 
 # Override setup to use encrypted backend with a test-scoped secrets dir
 setup() {
-    TEST_TMPDIR="$(mktemp -d)"
+    TEST_TMPDIR="$(make_temp_dir test_cs_secrets_concurrency)"
     export CS_SESSIONS_ROOT="$TEST_TMPDIR/sessions"
     export CLAUDE_CODE_BIN="echo"
     export CS_SECRETS_BACKEND="encrypted"

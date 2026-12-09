@@ -12,7 +12,7 @@ HOOKS_DIR="$SCRIPT_DIR/../hooks"
 export PATH="$SCRIPT_DIR/../bin:$PATH"
 
 setup() {
-    TEST_TMPDIR="$(mktemp -d)"
+    TEST_TMPDIR="$(make_temp_dir test_spawn)"
     export CS_SESSIONS_ROOT="$TEST_TMPDIR/sessions"
     mkdir -p "$CS_SESSIONS_ROOT"
     export CLAUDE_CODE_BIN="echo"

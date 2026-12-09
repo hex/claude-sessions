@@ -12,7 +12,7 @@ PLACEHOLDER="[Describe what you're trying to accomplish in this session]"
 # --- Hook-specific setup / teardown (overrides test_lib's) ---
 
 setup() {
-    TEST_TMPDIR="$(mktemp -d)"
+    TEST_TMPDIR="$(make_temp_dir test_objective_capture)"
     # Drop ambient cs/Claude env so a live session can't leak values the hook reads.
     local _v
     while IFS='=' read -r _v _; do

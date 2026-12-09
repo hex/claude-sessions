@@ -405,6 +405,15 @@ export CS_PS_BIN="$CS_PS_STUB"
 # one small file under the temp dir the OS reclaims; leaking it beats owning an
 # exit path that belongs to the suite.
 
+# Makes a private directory named $1.XXXXXX under the temp directory TMPDIR
+# names (/tmp when it is unset) and prints its path. macOS ends TMPDIR in "/",
+# which is dropped: a doubled slash would make the path differ from the one
+# pwd prints for the same directory.
+make_temp_dir() {  # name
+    local root="${TMPDIR:-/tmp}"
+    mktemp -d "${root%/}/$1.XXXXXX"
+}
+
 # --- Suite-wide isolation, applied when this file is sourced ---
 #
 # At source time rather than in setup(): 22 suites define their own setup()
@@ -421,7 +430,7 @@ export CS_PS_BIN="$CS_PS_STUB"
 export GIT_AUTHOR_NAME="${GIT_AUTHOR_NAME:-$(git config --global user.name 2>/dev/null || echo cs-test)}"
 export GIT_AUTHOR_EMAIL="${GIT_AUTHOR_EMAIL:-$(git config --global user.email 2>/dev/null || echo cs-test@example.com)}"
 export GIT_COMMITTER_NAME="$GIT_AUTHOR_NAME" GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EMAIL"
-export HOME="$(mktemp -d)/home"
+export HOME="$(make_temp_dir cs-test-home)/home"
 mkdir -p "$HOME"
 # XDG_DATA_HOME inherited from the developer's shell would point the install
 # and uninstall tests at the real data directory, whatever HOME says. Scoped
@@ -499,7 +508,7 @@ fake_trash_bin() {  # moves|fails trash|gio
 # --- Setup / Teardown ---
 
 setup() {
-    TEST_TMPDIR="$(mktemp -d)"
+    TEST_TMPDIR="$(make_temp_dir cs-test)"
     export HOME="$TEST_TMPDIR/home"
     mkdir -p "$HOME"
     export CS_SESSIONS_ROOT="$TEST_TMPDIR/sessions"

@@ -383,7 +383,7 @@ test_each_test_line_counts_its_place_in_the_suite() {
 # runs before each test body. Both variables must still reach require_tool and
 # run_test there. This setup scrubs exactly as those suites do.
 SCRUBBING_SETUP="setup() {
-    TEST_TMPDIR=\"\$(mktemp -d)\"
+    TEST_TMPDIR=\"\$(make_temp_dir throwaway)\"
     local _v
     while IFS='=' read -r _v _; do
         case \"\$_v\" in CS_*|CLAUDE_*) unset \"\$_v\" 2>/dev/null || true ;; esac

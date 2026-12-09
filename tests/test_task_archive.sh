@@ -9,7 +9,7 @@ source "$SCRIPT_DIR/test_lib.sh"
 # way Claude Code's file store writes it: one <id>.json per row, a .lock anchor
 # and (once a row has been deleted or the list reset) a .highwatermark.
 setup() {
-    TEST_TMPDIR="$(mktemp -d)"
+    TEST_TMPDIR="$(make_temp_dir test_task_archive)"
     export HOME="$TEST_TMPDIR/home"
     mkdir -p "$HOME"
     export CS_SESSIONS_ROOT="$TEST_TMPDIR/sessions"
