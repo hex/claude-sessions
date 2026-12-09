@@ -617,10 +617,14 @@ run_test() {
 # --- Result Reporting ---
 
 report_results() {
-    local skip_column=""
+    local skip_column="" suite_dir_left="" rm_error=""
     # What sourcing this file made for the suite: the ps stub, its HOME and
-    # the trash guard. HOME itself may name a test's dir by now.
-    [ -z "$_CS_TEST_SUITE_DIR" ] || rm -rf "$_CS_TEST_SUITE_DIR"
+    # the trash guard. HOME itself may name a test's dir by now. A dir rm
+    # cannot remove fails the suite after the tally, named once with rm's
+    # first error: a green run must not leave one in TMPDIR unsaid.
+    if [ -n "$_CS_TEST_SUITE_DIR" ]; then
+        rm_error="$(rm -rf "$_CS_TEST_SUITE_DIR" 2>&1)" || suite_dir_left=1
+    fi
     [[ ${TESTS_SKIPPED:-0} -gt 0 ]] && skip_column=", $TESTS_SKIPPED skipped"
     echo ""
     echo "Results: $TESTS_PASSED/$TESTS_RUN passed, $TESTS_FAILED failed$skip_column"
@@ -635,6 +639,11 @@ report_results() {
         for f in "${FAILURES[@]}"; do
             echo "  - $f"
         done
+    fi
+    if [ -n "$suite_dir_left" ]; then
+        echo "FAIL: report_results could not remove the suite's temp dir $_CS_TEST_SUITE_DIR: ${rm_error%%$'\n'*}"
+    fi
+    if [[ ${#FAILURES[@]} -gt 0 ]] || [ -n "$suite_dir_left" ]; then
         exit 1
     fi
     echo ""

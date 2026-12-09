@@ -429,6 +429,32 @@ run_test test_ok' "PATH=$stubs:$PATH" "TMPDIR=$TEST_TMPDIR")"
         "the suite's whole output" || return 1
 }
 
+# A suite whose temp dir report_results cannot remove still prints its tally,
+# then names the dir on one line with rm's first error, and exits 1: a green
+# tally over a dir left in TMPDIR must not read as a clean run. The dir holds
+# a read-only folder with a file in it, which rm cannot empty unless it runs
+# as root. The throwaway suite's TMPDIR is this test's own, made writable
+# again before any assert so teardown can remove it.
+test_a_suite_fails_when_its_temp_dir_cannot_be_removed() {
+    local tmp="$TEST_TMPDIR/tmp" out dir
+    if [ "$(id -u)" -eq 0 ]; then
+        echo "    SKIP (root removes a file from a read-only folder)"
+        SKIP_REASON="root removes a file from a read-only folder"
+        return 77
+    fi
+    mkdir "$tmp" || return 1
+    out="$(run_throwaway_suite 'trap '\''echo "exit=$?"'\'' EXIT
+test_stuck() { mkdir "$_CS_TEST_SUITE_DIR/ro" && : > "$_CS_TEST_SUITE_DIR/ro/f" && chmod 555 "$_CS_TEST_SUITE_DIR/ro"; }
+run_test test_stuck' "TMPDIR=$tmp")"
+    dir="$(echo "$tmp"/cs-test-suite.*)"
+    chmod -R u+w "$tmp"
+    assert_output_contains "$out" '^Results: 1/1 passed, 0 failed$' "the tally still prints: $out" || return 1
+    assert_output_contains "$out" "^FAIL: report_results could not remove the suite's temp dir $dir: rm: .*Permission denied\$" \
+        "the dir is named with rm's error: $out" || return 1
+    assert_eq 1 "$(grep -c -F -- "$dir" <<< "$out")" "the dir is named on one line: $out" || return 1
+    assert_output_contains "$out" '^exit=1$' "the suite exits 1: $out" || return 1
+}
+
 run_test test_output_contains_survives_an_early_match_in_a_large_output
 run_test test_output_not_contains_survives_a_large_output
 run_test test_output_contains_still_fails_on_a_real_miss
@@ -454,4 +480,5 @@ run_test test_each_test_line_counts_its_place_in_the_suite
 run_test test_a_suite_that_scrubs_cs_variables_still_fails_a_declared_missing_tool
 run_test test_a_suite_that_scrubs_cs_variables_still_records_its_skips
 run_test test_a_suite_stops_when_its_temp_root_cannot_be_made
+run_test test_a_suite_fails_when_its_temp_dir_cannot_be_removed
 report_results
