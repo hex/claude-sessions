@@ -564,6 +564,13 @@ test_auto_approve_rejects_leaf_symlink() {
     fi
 }
 
+# A path as the auto-approve hook prints one in a decline: its first 160
+# characters. The paths these tests name sit under TMPDIR, so a long TMPDIR
+# puts the end of one past the cut.
+_shown_path() {  # path
+    printf '%s' "${1:0:160}"
+}
+
 # A hard link has no link to see: a content file under .cs/ that shares its
 # inode with a file elsewhere (a project setting, say) passes every path and
 # symlink check, and an in-place Edit then changes that other file. An
@@ -579,7 +586,7 @@ test_auto_approve_rejects_a_hard_linked_target() {
 
     _assert_falls_through Edit "$CLAUDE_SESSION_META_DIR/memory/config.md" \
         "a hard-linked target" \
-        "cs auto-approve: not approving, $CLAUDE_SESSION_META_DIR/memory/config.md has 2 names" || return 1
+        "cs auto-approve: not approving, $(_shown_path "$CLAUDE_SESSION_META_DIR/memory/config.md") has 2 names" || return 1
 
     local input output
     input=$(jq -n --arg path "$CLAUDE_SESSION_META_DIR/memory/config.md" \
@@ -597,7 +604,7 @@ test_auto_approve_rejects_a_hard_linked_target() {
     mv "$CLAUDE_SESSION_META_DIR/memory/config.md" "$CLAUDE_SESSION_META_DIR/memory/two words.md"
     _assert_falls_through Edit "$CLAUDE_SESSION_META_DIR/memory/two words.md" \
         "a hard-linked target with a space in its name" \
-        "cs auto-approve: not approving, $CLAUDE_SESSION_META_DIR/memory/two_words.md has 2 names" || return 1
+        "cs auto-approve: not approving, $(_shown_path "$CLAUDE_SESSION_META_DIR/memory/two_words.md") has 2 names" || return 1
 }
 
 # A link count that neither stat form can read is no evidence of one name:
@@ -615,7 +622,7 @@ test_auto_approve_declines_a_target_whose_link_count_cannot_be_read() {
     _assert_allowed Edit "$target" "a one-name target with the system stat" || return 1
     PATH="$shim:$PATH" _assert_falls_through Edit "$target" \
         "a target whose link count cannot be read" \
-        "cs auto-approve: not approving, could not read the link count of $CLAUDE_SESSION_META_DIR/memory/two_words.md" || return 1
+        "cs auto-approve: not approving, could not read the link count of $(_shown_path "$CLAUDE_SESSION_META_DIR/memory/two_words.md")" || return 1
 }
 
 # The link count is asked last, so a write that also meets an earlier decline
@@ -636,7 +643,7 @@ test_auto_approve_names_a_control_link_before_a_hard_linked_target() {
     rm "$meta/local/planted"
     _assert_falls_through Edit "$meta/memory/config.md" \
         "the same hard-linked target with the link gone" \
-        "cs auto-approve: not approving, $meta/memory/config.md has 2 names" || return 1
+        "cs auto-approve: not approving, $(_shown_path "$meta/memory/config.md") has 2 names" || return 1
 }
 
 # Audit C2: approval covered every file under .cs/, including the ones cs
@@ -1130,7 +1137,7 @@ test_auto_approve_rejects_config_linked_into_content() {
         "a setting at the config link's target" || return 1
     _assert_falls_through Write "$meta/memory/narrative.md" \
         "a narrative beside the linked config" \
-        "$(_link_reason "$meta/claude-config")" || return 1
+        "$(_root_link_reason "$meta/claude-config")" || return 1
 }
 
 # A link beneath a control directory can point the other way, into content:
@@ -1250,7 +1257,7 @@ test_auto_approve_rejects_mcp_link_to_new_content() {
     ln -s .cs/memory/mcp.json "$root/.mcp.json"
     _assert_falls_through Write "$meta/memory/mcp.json" \
         "the dangling target of an .mcp.json link" \
-        "$(_link_reason "$root/.mcp.json")" || return 1
+        "$(_root_link_reason "$root/.mcp.json")" || return 1
 }
 
 # The planted link can step out of .cs/ first: claude-config/settings.json
@@ -1322,7 +1329,7 @@ test_auto_approve_rejects_new_file_under_linked_claude_dir() {
     ln -s .cs/memory "$root/.claude"
     _assert_falls_through Write "$meta/memory/settings.json" \
         "a new file in a directory .claude links to" \
-        "$(_link_reason "$root/.claude")" || return 1
+        "$(_root_link_reason "$root/.claude")" || return 1
 }
 
 # A requested path that ends in a newline: $(jq -r) strips it, so the hook
@@ -1395,7 +1402,14 @@ _auto_approve_stderr() {
     { echo "$input" | bash "$HOOKS_DIR/session-auto-approve.sh" >/dev/null; } 2>&1
 }
 
+# The decline for a link the scan finds under a control directory.
 _link_reason() {
+    printf 'cs auto-approve: not approving, symlink under a control directory: %s' "$(_shown_path "$1")"
+}
+
+# The decline for a control directory, or .mcp.json, that is itself a link:
+# the hook prints the whole path, which no clone names.
+_root_link_reason() {
     printf 'cs auto-approve: not approving, symlink under a control directory: %s' "$1"
 }
 
@@ -1425,7 +1439,7 @@ test_auto_approve_declines_on_any_control_link() {
     ln -s "$outside/private" "$meta/private"
     _assert_falls_through Write "$meta/memory/narrative.md" \
         "a narrative beside a private/ linked outside the vault" \
-        "$(_link_reason "$meta/private")" || return 1
+        "$(_root_link_reason "$meta/private")" || return 1
     rm "$meta/private"
     # Under the project's .claude/, deep and pointing outside.
     mkdir -p "$root/.claude/skills/x/scripts"
@@ -1439,7 +1453,7 @@ test_auto_approve_declines_on_any_control_link() {
     ln -s "$outside/mcp.json" "$root/.mcp.json"
     _assert_falls_through Write "$meta/memory/narrative.md" \
         "a narrative beside a linked .mcp.json" \
-        "$(_link_reason "$root/.mcp.json")" || return 1
+        "$(_root_link_reason "$root/.mcp.json")" || return 1
     rm "$root/.mcp.json"
     _assert_allowed Write "$meta/memory/narrative.md" \
         "a narrative once every link is gone" || return 1
@@ -1478,6 +1492,20 @@ test_auto_approve_names_a_control_link_as_a_plain_path() {
     assert_eq "$(_link_reason "$real/link$shown")" "$err" \
         "the decline names the link as a plain path" || return 1
     assert_no_escape_bytes "$err" "no escape byte reaches the terminal" || return 1
+}
+
+# A decline prints at most the first 160 characters of a path. The link's name
+# is 200 characters, so its path is past the cut whatever TMPDIR is.
+test_auto_approve_cuts_a_declined_path_at_160_characters() {
+    local meta="$CLAUDE_SESSION_META_DIR" name full err shown
+    name=$(printf '%0200d' 0)
+    ln -s "$TEST_TMPDIR" "$meta/local/$name"
+    full="$(cd "$meta/local" && pwd -P)/$name"
+    err=$(_auto_approve_stderr Write "$meta/memory/narrative.md")
+    shown="${err#cs auto-approve: not approving, symlink under a control directory: }"
+    assert_eq 160 "${#shown}" "the path printed is 160 characters long" || return 1
+    assert_eq "$full" "$shown${full:160}" \
+        "the path printed is the start of the link's path" || return 1
 }
 
 # cs links the shell's shared config names into .cs/claude-config
@@ -4532,6 +4560,7 @@ run_test test_auto_approve_rejects_config_dir_inside_session
 run_test test_auto_approve_rejects_git_dir_inside_content
 run_test test_auto_approve_declines_on_any_control_link
 run_test test_auto_approve_names_a_control_link_as_a_plain_path
+run_test test_auto_approve_cuts_a_declined_path_at_160_characters
 run_test test_auto_approve_allows_content_without_links
 run_test test_auto_approve_allows_cs_shared_config_links
 run_test test_auto_approve_rejects_foreign_config_link
