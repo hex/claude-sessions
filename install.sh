@@ -1766,7 +1766,7 @@ CS_PAYLOAD_SHA256=(
     "eaf2ade4ce76f74b8d6ab979f536007606e77308a0c33dfedf28d31befd1eaec  skills/prose-hygiene/SKILL.md"
     "5bd65c11e7eebc96df8ada1e8d5db93a9a2bb613077ea8867fb30f80ccb9180f  skills/rotate/SKILL.md"
     "1aab0a59e6fe3c42bebd522517df7b7ac0343ae4053e9f6d7fbdc94ab24c10eb  skills/finish/SKILL.md"
-    "938985c6dbc9166170d1e0d7e632cd3c4a4089d5cdd5b2cf5f0702600f29110f  skills/feature/SKILL.md"
+    "eb6c790ce1cc813f5745de49e399a4f71f6b4db425d2d51881bb2904a8161762  skills/feature/SKILL.md"
     "9f9dbb57e42d9fcb8a9f97e85ac5c61685e024f0e4a31e953ef35e00d4fdf5a4  skills/unattended/SKILL.md"
     "470bbdd41fe312195f002bd68ef833b299c0bc2eae8ccb9f6891bfaac07c58c9  skills/write-as-me/SKILL.md"
     "4f6dbff9af43bca68a8ef3db83051f2e08947b76002bd8000cbb7ab59ef1e986  skills/session-history/SKILL.md"
