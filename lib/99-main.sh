@@ -752,6 +752,11 @@ main() {
         # migrate_session would write cs's files into one.
         is_session_dir "$session_dir" \
             || error "$session_dir is not a cs session (no .cs/ directory); cs will not write session files into it. Move it out of $SESSIONS_ROOT or open another name."
+        # A job that holds this session's checkout refuses the open, or
+        # asks, before the open writes anything there: the pre-open
+        # command, the migration and the lock all come after. The spawn
+        # token is read here, not taken: launch_claude_code takes it.
+        _launch_checkout_gate "$session_name" "$session_dir" "$launch_unattended" first "${CS_SPAWN_TOKEN:-}"
         _run_pre_open "$session_name" "$session_dir"
         _refuse_unmounted_meta "$session_name" "$session_dir"
         # Before migrate binds the conversation, so it binds one in the vault.

@@ -2250,6 +2250,70 @@ test_the_checkout_gate_shares_the_checkout_on_y() {
         "$(cat "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/outcome")" "the close says done-unverified" || return 1
 }
 
+# Every file, folder and link of <folder> but its .git, by name, with the
+# checksum of each file, and the status git gives the checkout.
+_folder_as_it_is() {  # folder
+    (cd "$1" && find . -path ./.git -prune -o -print | LC_ALL=C sort \
+        && find . -path ./.git -prune -o -type f -exec cksum {} + | LC_ALL=C sort \
+        && git status --porcelain=v1 -uall --no-renames)
+}
+
+# An open the checkout gate refuses writes nothing in the member: the
+# refusal comes before the open's own writes (the .gitignore rules and
+# .gitattributes a first open adds, its records under .cs/, its lock), so a
+# read job on a member this cs never opened still closes as done after an
+# unattended open, an open with no terminal and an n on a terminal were
+# each refused. An open that passes the gate writes both files as before.
+test_an_open_the_checkout_gate_refuses_writes_nothing_in_the_member() {
+    local game id before out rc mode
+    _studio_with_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    printf 'brief\n' > "$TEST_TMPDIR/brief.md"
+    id=$(_in_group studio job-new --member game --mode read --self --brief "$TEST_TMPDIR/brief.md") || return 1
+    before=$(_folder_as_it_is "$game")
+    for mode in unattended no-terminal n; do
+        rc=0
+        case "$mode" in
+            unattended) out=$(CS_UNATTENDED=1 _cs_on_tty y game) || rc=$? ;;
+            no-terminal) out=$("$CS_BIN" game < /dev/null 2>&1) || rc=$? ;;
+            n) out=$(_cs_on_tty n game) || rc=$? ;;
+        esac
+        assert_eq "1" "$rc" "the $mode open is refused: $out" || return 1
+        assert_eq "1" "$(printf '%s\n' "$out" | grep -c -F "Error: game's checkout is held by job studio/$id (game)")" "the $mode open names the job: $out" || return 1
+        assert_eq "$before" "$(_folder_as_it_is "$game")" "the refused $mode open wrote nothing in game" || return 1
+    done
+    assert_not_exists "$TEST_TMPDIR/argv" "claude never started" || return 1
+    out=$(_in_group studio job-close "$id" --as "done" 2>&1) || { printf '%s\n' "$out"; return 1; }
+    assert_eq "outcome: done" "$(sed -n 1p "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/outcome")" "the read job closes as done" || return 1
+    out=$("$CS_BIN" game < /dev/null 2>&1) || { printf '%s\n' "$out"; return 1; }
+    assert_eq "$(printf ' M .gitignore\n?? .gitattributes')" "$(git -C "$game" status --porcelain=v1 -uall --no-renames -- .gitignore .gitattributes)" \
+        "an open that passes the gate writes .gitignore and .gitattributes" || return 1
+}
+
+# A hand open of a member whose job's seed is staged and not yet taken is
+# asked about the held checkout first, before the open writes anything, and
+# then about the seed: taking the seed takes the job, so the session is the
+# job's taker and nothing records it as sharing the checkout.
+test_a_hand_open_that_takes_the_jobs_seed_shares_nothing() {
+    local id game claim seed="$CS_SESSIONS_ROOT/.spawn/game.seed" out gate_at seed_at
+    _studio_with_consenting_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    printf '# Brief\n\nPaint the sky.\n' > "$TEST_TMPDIR/brief.md"
+    id=$(_in_group studio job-new --member game --mode write --write art/ --brief "$TEST_TMPDIR/brief.md") || return 1
+    _in_group studio job-send "$id" > /dev/null 2>&1 || return 1
+    out=$(_cs_on_tty yy game) || { printf '%s\n' "$out"; return 1; }
+    gate_at=$(printf '%s\n' "$out" | grep -n -F "game's checkout is held by job studio/$id (game). Open it anyway? [y/N]" | cut -d : -f 1)
+    seed_at=$(printf '%s\n' "$out" | grep -n -F "Take the seed? [Y/n]" | cut -d : -f 1)
+    [ -n "$gate_at" ] && [ -n "$seed_at" ] && [ "$gate_at" -lt "$seed_at" ] \
+        || { echo "  FAIL: the held checkout is not asked about before the seed (lines '$gate_at', '$seed_at'): $out"; return 1; }
+    claim=$(_claim_dir "$game")
+    assert_eq "route: spawn|session: game" "$(sed -n 1p "$claim/taken")|$(sed -n 2p "$claim/taken")" "the hand open took the job with the seed" || return 1
+    assert_not_exists "$claim/shared" "the taker is not recorded as sharing the checkout" || return 1
+    assert_file_exists "$claim/snapshot" "the taker's snapshot is written" || return 1
+    assert_not_exists "$seed" "the seed is spent" || return 1
+    cmp -s "$TEST_TMPDIR/brief.md" "$game/.cs/brief.md" || { echo "  FAIL: the brief was not delivered"; return 1; }
+}
+
 # cs <member> --remote over a job's claim meets the same question before
 # it serves: n refuses and remote-control never starts.
 test_the_checkout_gate_asks_before_a_remote_serve() {
@@ -2758,6 +2822,8 @@ run_test test_a_spawned_members_window_takes_its_job_and_writes_the_snapshot
 run_test test_a_seed_whose_job_is_over_is_dropped_and_a_wrong_one_stops_the_open
 run_test test_the_checkout_gate_refuses_an_open_of_a_member_a_job_holds
 run_test test_the_checkout_gate_shares_the_checkout_on_y
+run_test test_an_open_the_checkout_gate_refuses_writes_nothing_in_the_member
+run_test test_a_hand_open_that_takes_the_jobs_seed_shares_nothing
 run_test test_the_checkout_gate_asks_before_a_remote_serve
 run_test test_the_checkout_gate_names_a_stale_claim_and_refuses_a_broken_one
 run_test test_job_send_mails_a_running_or_unconsenting_member

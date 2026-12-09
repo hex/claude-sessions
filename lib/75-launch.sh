@@ -276,22 +276,55 @@ _launch_seed_job_taken() {  # group, id, session, session dir, token
     esac
 }
 
-# Every open of <session> but its own spawned job window's asks here, before
-# claude starts, whether a job's claim holds the checkout its folder lies in
-# (architecture 5.6). The claim a session took for its own job (the spawned
-# window, or the member reopened while its job runs) passes in silence, and
-# its snapshot, head and branch are written now if they are not yet
-# (_claim_snapshot): nothing between here and claude's start writes outside
-# .cs/, which cs_checkout_status leaves out.
-_launch_checkout_gate() {  # session_name, session_dir, unattended
-    local name="$1" dir="$2" unattended="${3:-}" rec rc=0 group job member taker cdir why top held answer=""
+# True when the seed staged for <session> is the one this open's window was
+# spawned with (<token>, the window's CS_SPAWN_TOKEN, is its line 1), names
+# job <group>/<id> on line 2, and is not past the hour after which the seed
+# block sets a seed aside: the open of the job's own spawned window, which
+# takes the job in the seed block.
+_launch_seed_is_the_jobs_own() {  # session, group, id, token
+    local seed="$SESSIONS_ROOT/.spawn/$1.seed" first="" second="" now
+    [ -n "$4" ] && [ -f "$seed" ] && [ ! -L "$seed" ] || return 1
+    { IFS= read -r first && IFS= read -r second; } < "$seed" || return 1
+    [ "$first" = "$4" ] && [ "$second" = "$2"$'\t'"$3" ] || return 1
+    now=$(date +%s)
+    [ "$(( now - $(_epoch_mtime "$seed") ))" -le 3600 ] || return 1
+}
+
+# The job, <group>/<id>, whose hold on the checkout the person at the
+# terminal said yes to opening over, at the gate's first call. A shell
+# variable, never exported: it is this open's answer alone.
+_CS_GATE_YES=""
+
+# Every open of <session> but its own spawned job window's asks here whether
+# a job's claim holds the checkout its folder lies in (architecture 5.6),
+# at two calls.
+# The first (<first> set), before the open writes anything in the session's
+# folder, refuses or asks, so an open that is refused leaves the checkout
+# and its .cs/ as they were: an open nobody sits at and one with no
+# terminal are refused, and a terminal is asked. It lets through the
+# session that took the claim's job, and the job's own spawned window
+# (_launch_seed_is_the_jobs_own), which takes it in the seed block. A yes
+# is kept in _CS_GATE_YES and records nothing yet.
+# The second, after the seed block and before claude starts: the claim a
+# session took for its own job (the spawned window, a hand open that took
+# the job's seed, or the member reopened while its job runs) passes in
+# silence, and its snapshot, head and branch are written now if they are
+# not yet (_claim_snapshot): nothing between here and claude's start writes
+# outside .cs/, which cs_checkout_status leaves out. Any other open of a
+# held checkout is recorded in the claim's shared, on the yes the first
+# call got; a claim that came to hold the checkout since that call is
+# asked about here.
+_launch_checkout_gate() {  # session_name, session_dir, unattended, [first, spawn token]
+    local name="$1" dir="$2" unattended="${3:-}" first="${4:-}" token="${5:-}"
+    local rec rc=0 group job member taker cdir why top held answer=""
     rec=$(cs_checkout_claim "$dir") || rc=$?
     case "$rc" in
         0) IFS=$'\037' read -r _ group job member taker cdir <<< "$rec" ;;
         1) return 0 ;;
         3)
-            # A stale claim holds nothing (ruling 13): named once, and the
-            # open goes on; cs removes no claim.
+            # A stale claim holds nothing (ruling 13): named once, at the
+            # second call, and the open goes on; cs removes no claim.
+            [ -z "$first" ] || return 0
             IFS=$'\037' read -r _ group job cdir why <<< "$rec"
             warn "The claim of job $group/$job on $name's checkout is stale ($why); remove it with: rm -r $(_sq "$cdir")"
             return 0
@@ -303,23 +336,33 @@ _launch_checkout_gate() {  # session_name, session_dir, unattended
             ;;
     esac
     if [ "$taker" != - ] && { [ "$taker" = "$name" ] || [ "$SESSIONS_ROOT/$taker" -ef "$SESSIONS_ROOT/$name" ]; }; then
+        [ -z "$first" ] || return 0
         top=$(cs_checkout_key "$dir") || error "cs cannot read the checkout of $dir, so it cannot write the job's snapshot"
         _claim_snapshot "${cdir##*/}" "${top#*$'\037'}"
+        return 0
+    fi
+    if [ -n "$first" ] && [ "$taker" = - ] && _launch_seed_is_the_jobs_own "$name" "$group" "$job" "$token"; then
         return 0
     fi
     # Any other open asks the user, as one writer at a time is the rule
     # the claim keeps (ruling 5). Nobody sits at an unattended open, and
     # the answer is a keypress on a terminal, never redirected stdin.
     held="$name's checkout is held by job $group/$job ($member)"
-    [ -z "$unattended" ] || error "$held; an open nobody sits at asks no question, so cs does not open it"
-    [ -t 0 ] || error "$held; open it on a terminal to be asked whether to open it anyway"
-    printf '%s. Open it anyway? [y/N] ' "$held"
-    IFS= read -rsn1 answer || answer=""
-    echo
-    case "$answer" in
-        y | Y) ;;
-        *) error "$held; not opened" ;;
-    esac
+    if [ -n "$first" ] || [ "$_CS_GATE_YES" != "$group/$job" ]; then
+        [ -z "$unattended" ] || error "$held; an open nobody sits at asks no question, so cs does not open it"
+        [ -t 0 ] || error "$held; open it on a terminal to be asked whether to open it anyway"
+        printf '%s. Open it anyway? [y/N] ' "$held"
+        IFS= read -rsn1 answer || answer=""
+        echo
+        case "$answer" in
+            y | Y) ;;
+            *) error "$held; not opened" ;;
+        esac
+    fi
+    if [ -n "$first" ]; then
+        _CS_GATE_YES="$group/$job"
+        return 0
+    fi
     _claim_mark_shared "${cdir##*/}" "$name" \
         || error "$held, and cs cannot record in $cdir/shared that $name shares it; not opened"
 }
