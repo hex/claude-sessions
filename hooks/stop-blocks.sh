@@ -937,10 +937,10 @@ _qrun_notes() {
     # Each handed task carries it; no mode file runs them in the conversation.
     QMODE=$(cat "$QDIR/queue.mode" 2>/dev/null | tr -d '[:space:]' || true)
     case "$QMODE" in
-        subagents) RUN_MODE="Run mode, chosen by the user for this run: hand this task to a subagent with the Agent tool. Give it the task text and the scope paragraph below verbatim, and tell it its final message is the deliverable. Check what it reports against the repository yourself before you mark the task completed.
+        subagents) RUN_MODE="Run mode, chosen by the user for this run: hand this task to a subagent with the Agent tool. Give it the task text and the scope paragraph below verbatim, and tell it its final message is the deliverable. Check its report against the task's Done when, or against the task text when it has none, without redoing its work, before you mark the task completed.
 
 " ;;
-        workflow) RUN_MODE="Run mode, chosen by the user for this run, which is your opt-in to the Workflow tool: run this task as a workflow with the Workflow tool. Load the workflow-authoring skill, write a script for this task, run it, and check its result against the repository yourself before you mark the task completed.
+        workflow) RUN_MODE="Run mode, chosen by the user for this run, which is your opt-in to the Workflow tool: run this task as a workflow with the Workflow tool. Load the workflow-authoring skill, write a script for this task, run it, and check its result against the task's Done when, or against the task text when it has none, without redoing the workflow's work, before you mark the task completed.
 
 " ;;
         *) RUN_MODE="" ;;
@@ -1181,7 +1181,13 @@ if [ "$HOOK_EVENT" = "FileChanged" ] && [ "${FC_PATH%/*.kick}" != "$FC_PATH" ]; 
     # above (library source, session resolution: ~1 s idle) to trail instance
     # k+1's by more than the CS_ROTATION_KICK_DELAY between writes. Measured
     # one wake in 12/12 at 0-2 s staggers. Benign by design; do not add a lock.
-    printf '%s\n' "The rotation is loaded and nothing has run yet. First reconcile your native task list, which carried over from the previous conversation, with the handoff, then execute the handoff's next-step section now and report what you did, without re-summarising it or asking which part to start with. If the user has already sent a message of their own, theirs wins — do what they asked and treat this wake as spent. Ask first only where you normally would: the handoff is missing, unreadable, or genuinely ambiguous, or its next step is destructive or irreversible." >&2
+    # A going unattended run has nobody to answer, so what would need an
+    # answer is written to parked.md and not acted on.
+    _kick_ask="Ask first only where you normally would: the handoff is missing, unreadable, or genuinely ambiguous, or its next step is destructive or irreversible."
+    case "$RUN_STATE" in
+        running|verifying) _kick_ask="Nobody can answer a question in this unattended run: where the handoff is missing, unreadable, or genuinely ambiguous, or its next step is destructive or irreversible, do not take that step; write it to .cs/local/unattended/notes/parked.md." ;;
+    esac
+    printf '%s\n' "The rotation is loaded and nothing has run yet. First reconcile your native task list, which carried over from the previous conversation, with the handoff, then execute the handoff's next-step section now and report what you did, without re-summarising it or asking which part to start with. If the user has already sent a message of their own, theirs wins — do what they asked and treat this wake as spent. $_kick_ask" >&2
     cs_write_atomic "$_kick_dir/delivered" : || true
     exit 2
 fi

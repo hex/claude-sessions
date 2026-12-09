@@ -301,7 +301,11 @@ if git -C "$SESSION_DIR" rev-parse --git-dir >/dev/null 2>&1; then
             AUTO_MSG=$(git -C "$SESSION_DIR" log -1 --format=%B "$SHADOW_REF" 2>/dev/null || true)
             RECORDED_BASE=$(printf '%s\n' "$AUTO_MSG" | sed -n 's/^cs-base:[[:space:]]*//p')
 
-            CRASH_HEAD="CRASH RECOVERY: The previous session ended without saving (crash or timeout). Autosaved changes were found in ${CRASH_FILE_COUNT} file(s)${CRASH_LIST_NOTE}:\n\n${CRASH_FILES}\n\nDiff summary:\n${CRASH_DIFF}\n\nIMPORTANT: Before starting any other work, ask the user (use AskUserQuestion) whether to restore or discard these changes."
+            # A going unattended run has nobody to answer, so it parks the choice
+            # and leaves the snapshot as it is.
+            CRASH_ASK="IMPORTANT: Before starting any other work, ask the user (use AskUserQuestion) whether to restore or discard these changes."
+            [ -z "$RUN_GOING" ] || CRASH_ASK="IMPORTANT: nobody can answer in this unattended run whether to restore or discard these changes, so do neither: write them, with the commands below, to .cs/local/unattended/notes/parked.md, then go on with the work."
+            CRASH_HEAD="CRASH RECOVERY: The previous session ended without saving (crash or timeout). Autosaved changes were found in ${CRASH_FILE_COUNT} file(s)${CRASH_LIST_NOTE}:\n\n${CRASH_FILES}\n\nDiff summary:\n${CRASH_DIFF}\n\n${CRASH_ASK}"
             if [ -n "$RECORDED_BASE" ] && [ -n "$CURRENT_HEAD" ] && [ "$RECORDED_BASE" = "$CURRENT_HEAD" ]; then
                 # The restore runs later (after the user answers), by which time
                 # HEAD may have moved. Bake the base check into the command so it
@@ -1032,6 +1036,16 @@ else
     ROTATION_START="A hook can inject context but cannot start a turn, so the first message comes from the user."
 fi
 
+# Where the handoff needs an answer: asked of the user, or, in a going
+# unattended run, where nobody can answer, written to parked.md and not
+# acted on. The same holds for a consumed flip that failed.
+ROTATION_ASK="Ask first only where you normally would: the handoff is missing, unreadable, or genuinely ambiguous, or its next step is destructive or irreversible."
+ROTATION_FLIP_TELL="Tell the user before anything else, with that reason. To stop the retry instead, set its \`status:\` to \`consumed\` and remove the marker by hand."
+if [ -n "$RUN_GOING" ]; then
+    ROTATION_ASK="Nobody can answer a question in this unattended run: where the handoff is missing, unreadable, or genuinely ambiguous, or its next step is destructive or irreversible, do not take that step; write it to .cs/local/unattended/notes/parked.md."
+    ROTATION_FLIP_TELL="Nobody can answer in this unattended run, so do not act on it: write it, with that reason, to .cs/local/unattended/notes/parked.md. Leave the handoff and the marker as they are: the person who checks the run stops the retry by setting its \`status:\` to \`consumed\` and removing the marker by hand."
+fi
+
 # The rotation preamble and the fresh-conversation notice are mutually
 # exclusive: the rotate path is also a fresh start, and "clean break" plus
 # "continue per the handoff" would contradict each other.
@@ -1041,13 +1055,13 @@ if [ -n "$ROTATION_HANDOFF" ]; then
 --- Conversation Rotation ---
 This fresh conversation continues rotated work. Read $HANDOFF_REL/$ROTATION_HANDOFF_SHOWN FIRST — it is the previous conversation's handoff; the prior transcript is not loaded, and the handoff plus your own .cs/memory/narrative.$ACTOR_SLUG.md carry the context.
 
-Nothing has run yet. $ROTATION_START A BARE NUDGE — \"go\", \"continue\", \"ok\" — means begin: reconcile your native task list, which carried over from the previous conversation, with the handoff (mark what it says is done, add any next-step step that is missing, one task per step), then execute the next step and report what you did, without re-summarising it or asking which part to start with. A first message carrying its own content takes precedence over the handoff; answer that instead. Ask first only where you normally would: the handoff is missing, unreadable, or genuinely ambiguous, or its next step is destructive or irreversible.
+Nothing has run yet. $ROTATION_START A BARE NUDGE — \"go\", \"continue\", \"ok\" — means begin: reconcile your native task list, which carried over from the previous conversation, with the handoff (mark what it says is done, add any next-step step that is missing, one task per step), then execute the next step and report what you did, without re-summarising it or asking which part to start with. A first message carrying its own content takes precedence over the handoff; answer that instead. $ROTATION_ASK
 
 Once that next step is done, append a \`## Successor report\` section to the end of $HANDOFF_REL/$ROTATION_HANDOFF_SHOWN: each thing you had to look up again, re-derive, or found wrong in the handoff, with how you found out, or \`none\`. Append only; never rewrite what the previous conversation wrote."
     if [ -n "$ROTATION_FLIP_REFUSAL" ]; then
         CONTEXT="${CONTEXT}
 
-WARNING: cs could not mark $HANDOFF_REL/$ROTATION_HANDOFF_SHOWN consumed: $ROTATION_FLIP_REFUSAL. Its frontmatter still says \`status: unconsumed\` and the marker .cs/${PENDING_MARKER#"$META_DIR"/} stays armed, so the next startup or /clear of this session will load this same handoff again and retry the flip. Tell the user before anything else, with that reason. To stop the retry instead, set its \`status:\` to \`consumed\` and remove the marker by hand."
+WARNING: cs could not mark $HANDOFF_REL/$ROTATION_HANDOFF_SHOWN consumed: $ROTATION_FLIP_REFUSAL. Its frontmatter still says \`status: unconsumed\` and the marker .cs/${PENDING_MARKER#"$META_DIR"/} stays armed, so the next startup or /clear of this session will load this same handoff again and retry the flip. $ROTATION_FLIP_TELL"
     fi
 elif [ -n "$FRESH_NOTICE" ]; then
     CONTEXT="${CONTEXT}

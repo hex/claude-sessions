@@ -1113,6 +1113,32 @@ test_drain_leaves_a_queue_linked_out_of_the_session_alone() {
         "$(cat "$err")" "one warning names the link" || return 1
 }
 
+# A rotation's kick in a session whose unattended run is going asks nothing:
+# nobody can answer, so a step that would need an answer is written to
+# parked.md and not taken. A run done or parked keeps the ask, as a person may
+# be back.
+test_kick_wake_in_a_going_run_parks_what_needs_an_answer() {
+    local kick="$CLAUDE_SESSION_META_DIR/local/rotation-kick" run="$CS_SESSIONS_ROOT/.unattended/$CLAUDE_SESSION_NAME" state wake rc
+    mkdir -p "$kick" "$run"
+    for state in running verifying done parked; do
+        printf '%s\n' "$state" > "$run/state"
+        rm -f "$kick/delivered"
+        : > "$kick/rotation.kick"
+        rc=0
+        wake=$(jq -nc --arg p "$kick/rotation.kick" '{hook_event_name: "FileChanged", file_path: $p, event: "add"}' \
+            | { CS_LEAD_PID=$$ CLAUDE_PID=$$ bash "$HOOKS_DIR/stop-blocks.sh" >/dev/null; } 2>&1) || rc=$?
+        assert_eq "2" "$rc" "$state: fixture: the kick wakes the session" || return 1
+        assert_output_contains "$wake" "The rotation is loaded and nothing has run yet." "$state: fixture: the wake text" || return 1
+        case "$state" in
+            running|verifying)
+                assert_output_contains "$wake" "Nobody can answer a question in this unattended run: where the handoff is missing, unreadable, or genuinely ambiguous, or its next step is destructive or irreversible, do not take that step; write it to .cs/local/unattended/notes/parked.md." "$state: the step is parked, not asked about" || return 1
+                assert_output_not_contains "$wake" "Ask first" "$state: no ask" || return 1 ;;
+            *)
+                assert_output_contains "$wake" "Ask first only where you normally would" "$state: a run that ended keeps the ask" || return 1 ;;
+        esac
+    done
+}
+
 # The same link under a rotation's kick: the wake's stderr is the text the
 # model is woken with, so the refusal that names the link stays off it.
 test_kick_wake_past_a_linked_out_queue_carries_only_the_wake() {
@@ -1448,6 +1474,8 @@ test_drain_hands_each_task_to_a_subagent_when_chosen() {
     printf 'subagents\n' > "$(QDIR)/queue.mode"
     local out; out=$(drain)
     assert_output_contains "$out" "hand this task to a subagent with the Agent tool" "the first task goes to a subagent" || return 1
+    assert_output_contains "$out" "Check its report against the task's Done when, or against the task text when it has none, without redoing its work, before you mark the task completed." "the report is checked against what the task asks, not redone" || return 1
+    assert_output_not_contains "$out" "against the repository yourself" "no second pass over the repository" || return 1
     out=$(drain)
     assert_output_contains "$out" "task two" "draining injects the next task" || return 1
     assert_output_contains "$out" "hand this task to a subagent with the Agent tool" "the next task goes to a subagent" || return 1
@@ -1460,6 +1488,8 @@ test_drain_runs_each_task_as_a_workflow_when_chosen() {
     local out; out=$(drain)
     assert_output_contains "$out" "run this task as a workflow with the Workflow tool" "the first task runs as a workflow" || return 1
     assert_output_contains "$out" "your opt-in to the Workflow tool" "the choice is the user's opt-in" || return 1
+    assert_output_contains "$out" "check its result against the task's Done when, or against the task text when it has none, without redoing the workflow's work, before you mark the task completed." "the result is checked against what the task asks, not redone" || return 1
+    assert_output_not_contains "$out" "against the repository yourself" "no second pass over the repository" || return 1
     out=$(drain)
     assert_output_contains "$out" "run this task as a workflow with the Workflow tool" "the next task runs as a workflow" || return 1
 }
@@ -1517,6 +1547,7 @@ run_test test_drain_draining_pops_and_injects_next
 run_test test_drain_skips_a_done_log_linked_out_of_the_session
 run_test test_drain_leaves_a_queue_linked_out_of_the_session_alone
 run_test test_kick_wake_past_a_linked_out_queue_carries_only_the_wake
+run_test test_kick_wake_in_a_going_run_parks_what_needs_an_answer
 run_test test_drain_hands_out_nothing_from_a_queue_git_tracks
 run_test test_drain_hands_out_nothing_from_a_private_queue_git_tracks
 run_test test_queue_verbs_refuse_a_queue_git_tracks

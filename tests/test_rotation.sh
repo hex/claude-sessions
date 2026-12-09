@@ -2176,6 +2176,38 @@ test_rotation_preamble_reconciles_the_inherited_native_tasks() {
         "the successor must append what it had to re-derive or found wrong" || return 1
 }
 
+# A going unattended run has nobody to answer, so the preamble's ask and the
+# failed flip's "tell the user" take their run form: what needs an answer is
+# written to parked.md and not acted on. A run done or parked keeps both asks,
+# as a person may be back.
+test_rotation_preamble_in_a_going_run_parks_what_needs_an_answer() {
+    local state out run
+    for state in running verifying done parked; do
+        _rot_hook_session "rot-run-$state"
+        _seed_handoff "$CLAUDE_SESSION_DIR" "2026-07-16-test.md" "unconsumed"
+        printf '%s\n' "2026-07-16-test.md" > "$CLAUDE_SESSION_META_DIR/local/pending-handoff"
+        printf 'claude_session_id: %s\n' "$UUID_A" > "$CLAUDE_SESSION_META_DIR/local/state"
+        run="$CS_SESSIONS_ROOT/.unattended/$CLAUDE_SESSION_NAME"
+        mkdir -p "$run"
+        printf '%s\n' "$state" > "$run/state"
+        chmod 555 "$CLAUDE_SESSION_META_DIR/handoffs"
+        out=$(_start_hook "$UUID_B" clear)
+        chmod 755 "$CLAUDE_SESSION_META_DIR/handoffs"
+        assert_output_contains "$out" "Conversation Rotation" "$state: fixture: the rotation loads" || return 1
+        assert_output_contains "$out" "could not mark .cs/handoffs/2026-07-16-test.md consumed" "$state: fixture: the flip failed" || return 1
+        case "$state" in
+            running|verifying)
+                assert_output_contains "$out" "Nobody can answer a question in this unattended run: where the handoff is missing, unreadable, or genuinely ambiguous, or its next step is destructive or irreversible, do not take that step; write it to .cs/local/unattended/notes/parked.md." "$state: the step is parked, not asked about" || return 1
+                assert_output_contains "$out" "Nobody can answer in this unattended run, so do not act on it: write it, with that reason, to .cs/local/unattended/notes/parked.md. Leave the handoff and the marker as they are" "$state: the failed flip is parked" || return 1
+                assert_output_not_contains "$out" "Ask first only where" "$state: no ask" || return 1
+                assert_output_not_contains "$out" "Tell the user before anything else" "$state: nobody to tell" || return 1 ;;
+            *)
+                assert_output_contains "$out" "Ask first only where you normally would" "$state: a run that ended keeps the ask" || return 1
+                assert_output_contains "$out" "Tell the user before anything else, with that reason." "$state: and the tell" || return 1 ;;
+        esac
+    done
+}
+
 test_rotation_preamble_makes_the_first_message_mean_begin() {
     _rot_hook_session "rot-preamble"
     _seed_handoff "$CLAUDE_SESSION_DIR" "2026-07-16-test.md" "unconsumed"
@@ -2646,6 +2678,7 @@ run_test test_rotation_tells_the_user_one_message_starts_it
 run_test test_rotation_does_not_load_a_handoff_whose_name_is_not_plain
 run_test test_plain_clear_says_nothing_to_the_user
 run_test test_startup_rotation_does_not_tell_the_user_to_send_a_message
+run_test test_rotation_preamble_in_a_going_run_parks_what_needs_an_answer
 run_test test_rotation_preamble_makes_the_first_message_mean_begin
 run_test test_rotation_preamble_reconciles_the_inherited_native_tasks
 run_test test_clear_does_not_emit_a_dead_autostart_field

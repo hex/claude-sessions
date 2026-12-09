@@ -339,6 +339,45 @@ test_recovery_detects_crash_and_injects_context() {
     git -C "$CLAUDE_SESSION_DIR" update-ref -d refs/worktree/cs/session/10000000-0000-0000-0000-000000000001 2>/dev/null || true
 }
 
+# A going unattended run has nobody to answer whether to restore or discard,
+# so the crash context asks nothing and has the run park the choice, keeping
+# the commands for the person who checks the run; it neither restores nor
+# discards. A run done or parked asks, as a person may be back.
+test_recovery_in_a_going_run_parks_the_choice() {
+    local ref=refs/worktree/cs/session/10000000-0000-0000-0000-000000000001 run state output
+    run="$CS_SESSIONS_ROOT/.unattended/$CLAUDE_SESSION_NAME"
+    mkdir -p "$run"
+    for state in running verifying done parked; do
+        printf '%s\n' "$state" > "$run/state"
+        (
+            cd "$CLAUDE_SESSION_DIR"
+            echo "recovered content" > recovered.txt
+            TEMP_INDEX=$(mktemp)
+            cp .git/index "$TEMP_INDEX"
+            GIT_INDEX_FILE="$TEMP_INDEX" git add recovered.txt
+            tree=$(GIT_INDEX_FILE="$TEMP_INDEX" git write-tree)
+            rm -f "$TEMP_INDEX"
+            commit=$(printf 'autosave\n\ncs-base: %s\n' "$(git rev-parse HEAD)" | git commit-tree "$tree")
+            git update-ref "$ref" "$commit"
+            rm recovered.txt
+        )
+        output=$(echo '{"session_id":"10000000-0000-0000-0000-000000000001","source":"resume","cwd":"'"$CLAUDE_SESSION_DIR"'","hook_event_name":"SessionStart"}' \
+            | bash "$HOOKS_DIR/session-start.sh" 2>/dev/null)
+        assert_output_contains "$output" "CRASH RECOVERY" "$state: fixture: the crash is found" || return 1
+        assert_output_contains "$output" "To restore, run:" "$state: the restore command is still given" || return 1
+        [ ! -e "$CLAUDE_SESSION_DIR/recovered.txt" ] || { echo "  FAIL: $state: the snapshot was restored"; return 1; }
+        git -C "$CLAUDE_SESSION_DIR" rev-parse -q --verify "$ref" > /dev/null || { echo "  FAIL: $state: the snapshot was discarded"; return 1; }
+        case "$state" in
+            running|verifying)
+                assert_output_contains "$output" "IMPORTANT: nobody can answer in this unattended run whether to restore or discard these changes, so do neither: write them, with the commands below, to .cs/local/unattended/notes/parked.md, then go on with the work." "$state: the choice is parked" || return 1
+                assert_output_not_contains "$output" "AskUserQuestion" "$state: no ask" || return 1 ;;
+            *)
+                assert_output_contains "$output" "ask the user (use AskUserQuestion) whether to restore or discard these changes" "$state: a run that ended asks" || return 1 ;;
+        esac
+        git -C "$CLAUDE_SESSION_DIR" update-ref -d "$ref"
+    done
+}
+
 # The data-safety guard: when HEAD has moved off the snapshot's recorded base
 # (the commit/rebase-in-the-meantime case), the blanket `checkout <ref> -- .`
 # would splice a stale snapshot over diverged history. Recovery must refuse it.
@@ -990,6 +1029,7 @@ run_test test_autosave_skips_malformed_session_id
 run_test test_session_end_deletes_shadow_ref
 run_test test_session_end_deletes_only_own_conversation_ref
 run_test test_recovery_detects_crash_and_injects_context
+run_test test_recovery_in_a_going_run_parks_the_choice
 run_test test_recovery_refuses_blanket_restore_when_head_moved
 run_test test_recovery_offers_restore_when_base_matches
 run_test test_recovery_offered_restore_refuses_when_head_moves_after_scan
