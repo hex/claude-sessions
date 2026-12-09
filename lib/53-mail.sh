@@ -106,6 +106,13 @@ EOF
     printf '%s\037%s' "$peer" "$parent"
 }
 
+# The job a group's job-send mails (architecture 5.7): set only by
+# job-send in this process, never by an argument or the environment, and
+# read by the jq call below alone. _MAIL_SENT_ID is the id of the mail
+# _mail_send last delivered, for job-send's sent record.
+_MAIL_JOB_ID=""
+_MAIL_SENT_ID=""
+
 _mail_send() {  # target, [--kind|-k KIND] [--reply THREAD] body
     local target="$1"; shift
     local kind="text" body="" reply_thread="" reply_parent=""
@@ -220,10 +227,11 @@ _mail_send() {  # target, [--kind|-k KIND] [--reply THREAD] body
     if ! line=$(printf '%s' "$body" | jq -cn --rawfile body /dev/stdin --arg id "$id" --argjson ts "$now" \
         --arg thread "$thread" --arg to "$target" --arg parent "$reply_parent" \
         --arg from "${CLAUDE_SESSION_NAME:-}" --arg actor "$(cs_actor_slug)" \
-        --arg kind "$kind" \
+        --arg kind "$kind" --arg job "$_MAIL_JOB_ID" \
         '{id:$id, ts:$ts, thread:$thread,
           in_reply_to:(if $parent == "" then null else $parent end),
-          to:$to, from:$from, actor:$actor, kind:$kind, body:$body}'); then
+          to:$to, from:$from, actor:$actor, kind:$kind, body:$body}
+         + (if $job == "" then {} else {job:$job} end)'); then
         error "Failed to compose the message for $target"
     fi
     # Zero-padded epoch keeps lexical order aligned with time order; NOT a
@@ -236,6 +244,7 @@ _mail_send() {  # target, [--kind|-k KIND] [--reply THREAD] body
         error "Failed to write to ${target}'s mailbox"
     fi
     _mail_keep_sent "$line" "$fname"
+    _MAIL_SENT_ID="$id"
     if [ "$kind" = "task" ]; then
         info "sent to $target (thread $thread); queued only once its user accepts it (cs -queue accept $id)"
     else

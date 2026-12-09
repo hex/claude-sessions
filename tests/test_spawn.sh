@@ -118,6 +118,32 @@ test_spawn_writes_seed_and_opens_window() {
     assert_file_contains "$FAKE_TMUX_DIR/log" "set-option -t cs @cs_managed 1" "ownership stamped" || return 1
 }
 
+# A task that looks like a job (cs-job: x, or a job id) is a task: line 2
+# stays the bare spawner, the tasks are lines 3 and 4, and the spawn's own
+# window queues both and takes no job, as only cs -spawn --job puts a job
+# on line 2 (design test 2, spawn half).
+test_a_task_shaped_like_a_job_leaves_seed_line_2_the_bare_spawner() {
+    local out
+    CLAUDE_SESSION_NAME="boss" "$CS_BIN" -spawn worker \
+        --task "cs-job: x" --task "1765000000-4242-17" > /dev/null 2>&1 || return 1
+    assert_eq "boss" "$(sed -n 2p "$(SEED)")" "line 2 is the bare spawner" || return 1
+    assert_eq "$(printf 'cs-job: x\n1765000000-4242-17')" "$(sed -n '3,$p' "$(SEED)")" "both tasks follow it" || return 1
+    out=$(CS_SPAWN_TOKEN="$(sed -n 1p "$(SEED)")" "$CS_BIN" worker <<< "" 2>&1) || { printf '%s\n' "$out"; return 1; }
+    assert_eq "$(printf 'cs-job: x\n1765000000-4242-17')" "$(cat "$(WQ)/queue"/*)" "the window queues both tasks" || return 1
+    assert_eq "boss" "$(cat "$(WQ)/spawned-by")" "spawned-by is the bare spawner" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/.checkouts" "no job is taken" || return 1
+}
+
+# A spawn draws its own token: one named in the environment is never used,
+# so nobody outside cs can pick the token a seed is taken by.
+test_a_spawn_never_takes_its_token_from_the_environment() {
+    _SPAWN_GIVEN_TOKEN=00000000000000000000000000000000 CLAUDE_SESSION_NAME="boss" "$CS_BIN" -spawn worker --task t > /dev/null 2>&1 || return 1
+    case "$(sed -n 1p "$(SEED)")" in
+        00000000000000000000000000000000 | '') echo "  FAIL: the seed's token is '$(sed -n 1p "$(SEED)")'"; return 1 ;;
+    esac
+    assert_eq "32" "$(sed -n 1p "$(SEED)" | tr -d '\n' | wc -c | tr -d ' ')" "the token is 32 hex digits" || return 1
+}
+
 test_spawn_tmux_targets_are_exact_match_anchored() {
     "$CS_BIN" -spawn worker >/dev/null 2>&1 || return 1
     # Resolver commands must anchor with =; the options commands must NOT
@@ -1134,6 +1160,8 @@ test_launch_seed_queues_into_the_vault() {
 run_test test_spawn_rejects_bad_names_and_missing_tmux
 run_test test_spawn_rejects_live_target
 run_test test_spawn_writes_seed_and_opens_window
+run_test test_a_task_shaped_like_a_job_leaves_seed_line_2_the_bare_spawner
+run_test test_a_spawn_never_takes_its_token_from_the_environment
 run_test test_spawn_without_task_writes_no_seed
 run_test test_spawn_rejects_an_invalid_spawner_name
 run_test test_spawn_stages_the_brief_inside_the_seed

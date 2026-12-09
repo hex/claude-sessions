@@ -44,11 +44,26 @@ done
 exec /bin/ps "\$@"
 PSSTUB
     chmod +x "$CS_PS_BIN"
+    # A tmux that records its argv: no session exists, and a new one or a
+    # new window prints an id. A spawn refused before its window leaves no log.
+    export CS_TMUX_BIN="$TEST_TMPDIR/fake-tmux"
+    export FAKE_TMUX_DIR="$TEST_TMPDIR/tmux-state"
+    mkdir -p "$FAKE_TMUX_DIR"
+    cat > "$CS_TMUX_BIN" << 'FAKE'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$FAKE_TMUX_DIR/log"
+case "$1" in
+    has-session) exit 1 ;;
+    new-session|new-window) case "$*" in *" -P "*) echo '@0' ;; esac ;;
+esac
+exit 0
+FAKE
+    chmod +x "$CS_TMUX_BIN"
 }
 
 teardown() {
     [ -n "${TEST_TMPDIR:-}" ] && [ -d "$TEST_TMPDIR" ] && rm -rf "$TEST_TMPDIR"
-    unset CS_SESSIONS_ROOT CLAUDE_CODE_BIN CS_TRANSCRIPTS_DIR CS_NO_UPDATE_CHECK CS_NO_ITERM2 2>/dev/null || true
+    unset CS_SESSIONS_ROOT CLAUDE_CODE_BIN CS_TRANSCRIPTS_DIR CS_NO_UPDATE_CHECK CS_NO_ITERM2 CS_TMUX_BIN FAKE_TMUX_DIR 2>/dev/null || true
     export CS_PS_BIN="$CS_PS_STUB"
 }
 
@@ -1959,6 +1974,580 @@ test_job_new_names_a_claim_on_the_checkout_it_cannot_read() {
     assert_not_exists "$CS_SESSIONS_ROOT/band/.cs/local/jobs" "no job made" || return 1
 }
 
+# A group studio with the members game, which said yes at /group add to
+# being spawned with a job, and backend, which said no; both repositories
+# with one commit.
+_studio_with_consenting_game() {
+    create_test_session studio > /dev/null
+    create_test_session_with_git game > /dev/null
+    create_test_session_with_git backend > /dev/null
+    _in_group studio add game --consent yes > /dev/null && _in_group studio add backend --consent no > /dev/null
+}
+
+# cs -spawn --job from the group puts the job on line 2 of the seed, after
+# a TAB, only for a member on the group's roster that consented and a job
+# of that member that is open and holds its claim (job-send publishes it);
+# a member that did not consent is refused
+# with the message any session gets for handing work to an existing one,
+# and a job of another member, an id of the wrong shape, an unattended
+# run, a feature and a job with no brief are refused by name; none stages
+# a seed or opens a window (architecture 5.4).
+test_a_job_spawn_carries_its_job_on_seed_line_2_with_the_members_consent() {
+    local id idb out rc seed="$CS_SESSIONS_ROOT/.spawn/game.seed" tab=$'\t' args expected member job extra
+    _studio_with_consenting_game || return 1
+    printf '# Brief\n\nPaint the sky.\n' > "$TEST_TMPDIR/brief.md"
+    id=$(_in_group studio job-new --member game --mode write --write art/ --brief "$TEST_TMPDIR/brief.md") || return 1
+    idb=$(_in_group studio job-new --member backend --mode write --write art/ --brief "$TEST_TMPDIR/brief.md") || return 1
+    for args in "backend|$idb" "game|$idb" "game|bad/id" "game@x|$id" "game|$id|--unattended" "game|$id|nobrief"; do
+        case "$args" in
+            "backend|"*) expected="Error: session studio cannot hand work to the existing session backend; send it as task mail for backend's user to accept: cs -msg backend --kind task \"<task>\"" ;;
+            "game|$idb") expected="Error: job studio/$idb is for backend, not game" ;;
+            *"|bad/id") expected="Error: cs -spawn --job: bad/id is not a job id" ;;
+            "game@x|"*) expected="Error: cs -spawn --job: game@x is a feature; a job goes to a base session on the group's roster" ;;
+            *"|--unattended") expected="Error: cs -spawn --job: a job is no unattended run; drop --unattended" ;;
+            *"|nobrief") expected="Error: cs -spawn --job needs --brief <file>, the job's brief" ;;
+        esac
+        IFS='|' read -r member job extra <<< "$args"
+        rc=0
+        case "$extra" in
+            nobrief) out=$(CLAUDE_SESSION_NAME=studio "$CS_BIN" -spawn "$member" --job "$job" --task t 2>&1) || rc=$? ;;
+            --unattended) out=$(CLAUDE_SESSION_NAME=studio "$CS_BIN" -spawn "$member" --job "$job" --unattended --brief "$TEST_TMPDIR/brief.md" 2>&1) || rc=$? ;;
+            *) out=$(CLAUDE_SESSION_NAME=studio "$CS_BIN" -spawn "$member" --job "$job" --brief "$TEST_TMPDIR/brief.md" 2>&1) || rc=$? ;;
+        esac
+        assert_eq "1" "$rc" "cs -spawn $args exits 1: $out" || return 1
+        assert_eq "$expected" "$out" "cs -spawn $args says why" || return 1
+        assert_eq "" "$(ls -A "$CS_SESSIONS_ROOT/.spawn" 2> /dev/null)" "cs -spawn $args stages no seed" || return 1
+        assert_not_exists "$FAKE_TMUX_DIR/log" "cs -spawn $args opens no window" || return 1
+    done
+    rc=0
+    out=$(CLAUDE_SESSION_NAME=studio "$CS_BIN" -spawn game --job "$id" --brief "$TEST_TMPDIR/brief.md" 2>&1) || rc=$?
+    assert_eq "1|Error: cs -spawn --job: job studio/$id holds no claim on game's checkout; send it with cs -group job-send $id inside studio" \
+        "$rc|$out" "a job with no claim on the member is refused, as its window could not take it" || return 1
+    assert_eq "" "$(ls -A "$CS_SESSIONS_ROOT/.spawn" 2> /dev/null)" "and stages no seed" || return 1
+    _in_group studio job-send "$id" > /dev/null 2>&1 || return 1
+    assert_eq "studio${tab}$id" "$(sed -n 2p "$seed")" "line 2 is the spawner, a TAB and the job" || return 1
+    assert_eq "--- cs-spawn-brief ---" "$(sed -n 3p "$seed")" "the brief marker follows" || return 1
+    assert_eq "$(cat "$TEST_TMPDIR/brief.md")" "$(sed -n '4,$p' "$seed")" "the brief rides in the seed" || return 1
+    assert_file_contains "$FAKE_TMUX_DIR/log" "'CS_SPAWN_TOKEN=$(sed -n 1p "$seed")'" "the window carries the seed's token" || return 1
+}
+
+# job-send to a member that is closed and said yes to being spawned with a
+# job: the group publishes the job's claim on the member's checkout, stages
+# a seed whose line 2 is the group, a TAB and the job, opens the member's
+# window, and records the send in sent, its token the seed's; the job is
+# then sent, by spawn. A plain cs -spawn of the member over that claim is
+# refused before it stages anything (design test 3, first half).
+test_job_send_spawns_a_consenting_closed_member_over_the_jobs_claim() {
+    local id game claim seed="$CS_SESSIONS_ROOT/.spawn/game.seed" tab=$'\t' tok out rc=0 before after at
+    _studio_with_consenting_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    printf '# Brief\n\nPaint the sky.\n' > "$TEST_TMPDIR/brief.md"
+    id=$(_in_group studio job-new --member game --mode write --write art/ --brief "$TEST_TMPDIR/brief.md") || return 1
+    before=$(date +%s)
+    out=$(_in_group studio job-send "$id" 2>&1) || { printf '%s\n' "$out"; return 1; }
+    after=$(date +%s)
+    claim=$(_claim_dir "$game")
+    assert_eq "$(printf 'group: studio\njob: %s\nmember: game\npath: %s' "$id" "$game")" "$(cat "$claim/claim")" "the job's claim is published" || return 1
+    assert_not_exists "$claim/taken" "nobody has taken it yet" || return 1
+    assert_eq "studio${tab}$id" "$(sed -n 2p "$seed")" "the seed carries the job" || return 1
+    tok=$(sed -n 1p "$seed")
+    at=$(cut -f 1 "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/sent")
+    [ "$at" -ge "$before" ] && [ "$at" -le "$after" ] || { echo "  FAIL: the send's time $at is not between $before and $after"; return 1; }
+    assert_eq "$at${tab}spawn${tab}$tok" "$(cat "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/sent")" "sent records the spawn and its token" || return 1
+    assert_file_contains "$FAKE_TMUX_DIR/log" "'CS_SPAWN_TOKEN=$tok'" "the member's window is opened" || return 1
+    assert_eq "$(printf '%s\037game\037sent\037spawn\037-' "$id")" "$(_in_group studio jobs --porcelain)" "the job is sent, by spawn" || return 1
+    out=$(env -u CLAUDE_SESSION_NAME "$CS_BIN" -spawn game --task t 2>&1) || rc=$?
+    assert_eq "1" "$rc" "a plain spawn over the claim exits 1" || return 1
+    assert_eq "Error: Session game's checkout is held by job studio/$id; it takes no other spawn until that job is closed (/job list in studio)" "$out" "and names the job" || return 1
+    assert_eq "studio${tab}$id" "$(sed -n 2p "$seed")" "the job's seed stays as it was" || return 1
+}
+
+# The window job-send opened takes the job with no question: the launch
+# writes taken (route spawn, by the member) before the brief, delivers the
+# brief, and the gate then writes the snapshot, head and branch of the
+# member's checkout; claude starts kicked with the brief (design test 3,
+# first half).
+test_a_spawned_members_window_takes_its_job_and_writes_the_snapshot() {
+    local id game claim seed="$CS_SESSIONS_ROOT/.spawn/game.seed" tok out
+    _studio_with_consenting_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    printf '# Brief\n\nPaint the sky.\n' > "$TEST_TMPDIR/brief.md"
+    id=$(_in_group studio job-new --member game --mode write --write art/ --brief "$TEST_TMPDIR/brief.md") || return 1
+    _in_group studio job-send "$id" > /dev/null 2>&1 || return 1
+    tok=$(sed -n 1p "$seed")
+    printf 'mine\n' > "$game/notes.txt"
+    out=$(CS_UNATTENDED=1 CS_SPAWN_TOKEN="$tok" "$CS_BIN" game < /dev/null 2>&1) || { printf '%s\n' "$out"; return 1; }
+    claim=$(_claim_dir "$game")
+    assert_eq "route: spawn" "$(sed -n 1p "$claim/taken")" "taken by the spawn route" || return 1
+    assert_eq "session: game" "$(sed -n 2p "$claim/taken")" "by the member's own session" || return 1
+    assert_eq "$(git -C "$game" status --porcelain=v1 -uall --no-renames | grep -v ' \.cs/')" "$(tr '\0' '\n' < "$claim/snapshot")" \
+        "the snapshot is the checkout's status as the open left it, .cs/ left out" || return 1
+    assert_eq "1" "$(tr '\0' '\n' < "$claim/snapshot" | grep -c -x '?? notes.txt')" "the user's file is in it" || return 1
+    assert_eq "$(git -C "$game" rev-parse HEAD)" "$(cat "$claim/head")" "head is the commit HEAD names" || return 1
+    assert_eq "$(git -C "$game" symbolic-ref HEAD)" "$(cat "$claim/branch")" "branch is the ref HEAD names" || return 1
+    cmp -s "$TEST_TMPDIR/brief.md" "$game/.cs/brief.md" || { echo "  FAIL: .cs/brief.md is not the job's brief"; return 1; }
+    assert_not_exists "$seed" "the seed is spent" || return 1
+    assert_output_not_contains "$out" "Open it anyway" "no question" || return 1
+    assert_eq "Spawned by studio. Your brief is .cs/brief.md: read it first. Then begin. Send results with: cs -msg studio -k result \"...\"" \
+        "$(_argv | tail -n 1)" "claude starts kicked with the brief" || return 1
+    assert_eq "$(printf '%s\037game\037taken\037spawn\037-' "$id")" "$(_in_group studio jobs --porcelain)" "the job is taken" || return 1
+    cp "$claim/snapshot" "$TEST_TMPDIR/snapshot-first"
+    mkdir -p "$game/art" && printf 'sky\n' > "$game/art/sky.txt"
+    out=$(CS_UNATTENDED=1 "$CS_BIN" game <<< "" 2>&1) || { printf '%s\n' "$out"; return 1; }
+    cmp -s "$TEST_TMPDIR/snapshot-first" "$claim/snapshot" || { echo "  FAIL: the taker's reopen rewrote the snapshot"; return 1; }
+}
+
+# A job's seed whose job is over by the time it is opened (closed, or its
+# group or job record gone) is dropped with one line, and the open goes on
+# with no brief and no take; a seed whose job is another member's, or whose
+# job is no job id, stops the open and stays staged (architecture 9.16).
+test_a_seed_whose_job_is_over_is_dropped_and_a_wrong_one_stops_the_open() {
+    local id idb game seed="$CS_SESSIONS_ROOT/.spawn/game.seed" tok out rc tab=$'\t' line2 expected
+    _studio_with_consenting_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    printf '# Brief\n\nPaint the sky.\n' > "$TEST_TMPDIR/brief.md"
+    id=$(_in_group studio job-new --member game --mode write --write art/ --brief "$TEST_TMPDIR/brief.md") || return 1
+    _in_group studio job-send "$id" > /dev/null 2>&1 || return 1
+    tok=$(sed -n 1p "$seed")
+    _in_group studio job-close "$id" --as abandoned > /dev/null || return 1
+    out=$(CS_UNATTENDED=1 CS_SPAWN_TOKEN="$tok" "$CS_BIN" game < /dev/null 2>&1) || { printf '%s\n' "$out"; return 1; }
+    assert_eq "Spawn seed for job studio/$id dropped: it is closed as abandoned; game opens without its brief" \
+        "$(printf '%s\n' "$out" | grep -F 'dropped')" "one line names the job and its outcome" || return 1
+    assert_eq "" "$(ls -A "$CS_SESSIONS_ROOT/.spawn")" "the seed is gone, not set aside" || return 1
+    assert_not_exists "$game/.cs/brief.md" "no brief" || return 1
+    assert_not_exists "$(_claim_dir "$game")" "no take" || return 1
+    assert_not_exists "$game/.cs/local/spawned-by" "no report-back wiring" || return 1
+    assert_output_not_contains "$(_argv | tail -n 1)" "Spawned by" "claude starts with no kick" || return 1
+
+    idb=$(_in_group studio job-new --member backend --mode write --write art/ --brief "$TEST_TMPDIR/brief.md") || return 1
+    for line2 in "studio${tab}$idb" "studio${tab}bad/id" "gone${tab}$idb"; do
+        mkdir -p "$CS_SESSIONS_ROOT/.spawn"
+        printf '%s\n%s\n%s\n%s' "$tok" "$line2" "--- cs-spawn-brief ---" "brief" > "$seed"
+        rc=0
+        out=$(CS_UNATTENDED=1 CS_SPAWN_TOKEN="$tok" "$CS_BIN" game <<< "" 2>&1) || rc=$?
+        case "$line2" in
+            gone*)
+                assert_eq "0" "$rc" "a seed of a group that is no session is dropped: $out" || return 1
+                assert_eq "Spawn seed for job gone/$idb dropped: gone is no session; game opens without its brief" \
+                    "$(printf '%s\n' "$out" | grep -F 'dropped')" "one line says the group is gone" || return 1
+                assert_not_exists "$seed" "the seed is gone" || return 1
+                continue
+                ;;
+            *bad/id) expected="Error: Spawn seed $seed names a job that is no job id: bad/id (seed kept; remove it with rm '$seed', then re-open the session)" ;;
+            *) expected="$(printf 'Error: job studio/%s is for backend, not game\nError: Spawn seed %s: job studio/%s cannot be taken here (seed kept)' "$idb" "$seed" "$idb")" ;;
+        esac
+        assert_eq "1" "$rc" "the open over $line2 exits 1" || return 1
+        assert_eq "$expected" "$(printf '%s\n' "$out" | grep -F 'Error:')" "the open over $line2 says why" || return 1
+        assert_eq "$line2" "$(sed -n 2p "$seed")" "the seed over $line2 stays staged" || return 1
+        assert_not_exists "$game/.cs/brief.md" "no brief over $line2" || return 1
+        assert_not_exists "$(_claim_dir "$game")" "no take over $line2" || return 1
+        rm -f "$seed"
+    done
+}
+
+# cs <args> on a terminal: the checkout gate reads a keypress from a tty,
+# never from redirected stdin, so cs runs on a pty and <keys> are typed once
+# the question appears (or after 8 s when it never does). Prints what the
+# terminal showed, CRLF folded, with the terminal's escape sequences taken
+# out; exits as cs did.
+_cs_on_tty() {  # keys, cs args...
+    local keys="$1"
+    shift
+    python3 - "$keys" "$CS_BIN" "$@" << 'PY'
+import os, pty, re, select, sys, time
+keys = sys.argv[1].encode()
+cmd = sys.argv[2:]
+pid, fd = pty.fork()
+if pid == 0:
+    os.execvp(cmd[0], cmd)
+out = b""
+sent = False
+start = time.time()
+while True:
+    ready, _, _ = select.select([fd], [], [], 0.2)
+    if ready:
+        try:
+            data = os.read(fd, 65536)
+        except OSError:
+            break
+        if not data:
+            break
+        out += data
+    if not sent and (b"[y/N]" in out or time.time() - start > 8):
+        if keys:
+            os.write(fd, keys)
+        sent = True
+    if time.time() - start > 30:
+        os.killpg(pid, 9)
+        break
+_, status = os.waitpid(pid, 0)
+out = re.sub(rb"\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b\[[0-9;?]*[A-Za-z]", b"", out)
+sys.stdout.buffer.write(out.replace(b"\r\n", b"\n"))
+sys.exit(os.WEXITSTATUS(status) if os.WIFEXITED(status) else 1)
+PY
+}
+
+# An open of a member whose checkout a job holds, other than the job's own
+# taker's, asks on a terminal whether to open it anyway (ruling 5): n, or
+# any key but y, refuses and starts no claude; with no terminal, and under
+# CS_UNATTENDED (every window cs opens) even on a terminal where y is
+# typed, it refuses without asking. Nothing is written to the claim.
+test_the_checkout_gate_refuses_an_open_of_a_member_a_job_holds() {
+    local game id claim held out rc
+    _studio_with_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    id=$(_self_job_on_game) || return 1
+    claim=$(_claim_dir "$game")
+    held="game's checkout is held by job studio/$id (game)"
+    rc=0
+    out=$(CS_UNATTENDED=1 _cs_on_tty y game) || rc=$?
+    assert_eq "1" "$rc" "an unattended open exits 1: $out" || return 1
+    assert_eq "Error: $held; an open nobody sits at asks no question, so cs does not open it" \
+        "$(printf '%s\n' "$out" | grep -F 'Error:')" "it refuses without asking, though y was typed" || return 1
+    assert_output_not_contains "$out" "Open it anyway" "no question" || return 1
+    rc=0
+    out=$("$CS_BIN" game < /dev/null 2>&1) || rc=$?
+    assert_eq "1" "$rc" "an open with no terminal exits 1: $out" || return 1
+    assert_eq "Error: $held; open it on a terminal to be asked whether to open it anyway" \
+        "$(printf '%s\n' "$out" | grep -F 'Error:')" "it says where it would ask" || return 1
+    rc=0
+    out=$(_cs_on_tty n game) || rc=$?
+    assert_eq "1" "$rc" "n on a terminal exits 1: $out" || return 1
+    assert_eq "1" "$(printf '%s\n' "$out" | grep -c -F "$held. Open it anyway? [y/N]")" "the question names the job" || return 1
+    assert_eq "Error: $held; not opened" "$(printf '%s\n' "$out" | grep -F 'Error:')" "n refuses" || return 1
+    assert_not_exists "$TEST_TMPDIR/argv" "claude never started" || return 1
+    assert_not_exists "$claim/shared" "nothing is shared" || return 1
+    assert_not_exists "$game/.cs/session.lock" "the open let its lock go" || return 1
+}
+
+# y opens the member and records in the claim that the session shares the
+# checkout; the helper then refuses the job's commit unless
+# --accept-shared, and the close says done-unverified (ruling 5).
+test_the_checkout_gate_shares_the_checkout_on_y() {
+    local game id claim out before after line sha rc=0
+    _studio_with_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    printf 'brief\n' > "$TEST_TMPDIR/brief.md"
+    id=$(_in_group studio job-new --member game --mode write --write art/ --self --brief "$TEST_TMPDIR/brief.md") || return 1
+    claim=$(_claim_dir "$game")
+    before=$(date +%s)
+    out=$(_cs_on_tty y game) || { printf '%s\n' "$out"; return 1; }
+    after=$(date +%s)
+    assert_file_exists "$TEST_TMPDIR/argv" "claude started" || return 1
+    line=$(cat "$claim/shared")
+    [ "${line% *}" = game ] && [ "${line##* }" -ge "$before" ] && [ "${line##* }" -le "$after" ] \
+        || { echo "  FAIL: shared is '$line', not game and a time between $before and $after"; return 1; }
+    mkdir -p "$game/art" && printf 'sky\n' > "$game/art/sky.txt"
+    out=$(cd "$game" && printf 'art/sky.txt\0' | CLAUDE_SESSION_NAME=studio "$CS_BIN" -commit-paths -m "Paint the sky" --job "studio/$id" 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the helper refuses without --accept-shared: $out" || return 1
+    assert_eq "Error: another session was let into the checkout while job studio/$id holds it ($claim/shared); nothing committed. Pass --accept-shared only on the user's word: the job then closes as done-unverified" \
+        "$out" "and says the checkout was shared" || return 1
+    sha=$(cd "$game" && printf 'art/sky.txt\0' | CLAUDE_SESSION_NAME=studio "$CS_BIN" -commit-paths -m "Paint the sky" --job "studio/$id" --accept-shared) || return 1
+    _in_group studio job-close "$id" --as "done" > /dev/null || return 1
+    assert_eq "$(printf 'outcome: done-unverified\nreason: the checkout was shared with session game at %s\ncommit: %s\nshared: %s' "${line##* }" "$sha" "$line")" \
+        "$(cat "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/outcome")" "the close says done-unverified" || return 1
+}
+
+# cs <member> --remote over a job's claim meets the same question before
+# it serves: n refuses and remote-control never starts.
+test_the_checkout_gate_asks_before_a_remote_serve() {
+    local game id out rc=0
+    _studio_with_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    id=$(_self_job_on_game) || return 1
+    out=$(_cs_on_tty n game --remote) || rc=$?
+    assert_eq "1" "$rc" "the remote open exits 1: $out" || return 1
+    assert_eq "1" "$(printf '%s\n' "$out" | grep -c -F "game's checkout is held by job studio/$id (game). Open it anyway? [y/N]")" "the question is asked" || return 1
+    assert_eq "Error: game's checkout is held by job studio/$id (game); not opened" "$(printf '%s\n' "$out" | grep -F 'Error:')" "n refuses" || return 1
+    assert_not_exists "$TEST_TMPDIR/argv" "remote-control never started" || return 1
+}
+
+# A stale claim on the member's checkout holds nothing (ruling 13): the open
+# names it and how to remove it, once, and goes on; a claim cs cannot read
+# refuses the open, naming the claim folder.
+test_the_checkout_gate_names_a_stale_claim_and_refuses_a_broken_one() {
+    local game id claim out rc=0
+    _studio_with_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    id=$(_self_job_on_game) || return 1
+    claim=$(_claim_dir "$game")
+    mv "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id" "$TEST_TMPDIR/job-aside"
+    out=$("$CS_BIN" game < /dev/null 2>&1) || { printf '%s\n' "$out"; return 1; }
+    assert_eq "The claim of job studio/$id on game's checkout is stale (its job folder is gone); remove it with: rm -r '$claim'" \
+        "$(printf '%s\n' "$out" | grep -F 'is stale')" "one line names the stale claim" || return 1
+    assert_file_exists "$TEST_TMPDIR/argv" "claude started" || return 1
+    rm -f "$TEST_TMPDIR/argv"
+    mv "$TEST_TMPDIR/job-aside" "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id"
+    printf 'group: studio\n' > "$claim/claim"
+    out=$("$CS_BIN" game < /dev/null 2>&1) || rc=$?
+    assert_eq "1" "$rc" "an open over a broken claim exits 1: $out" || return 1
+    assert_eq "Error: cs could not tell whether a job holds game's checkout: the claim in $claim is unreadable or lacks a line" \
+        "$(printf '%s\n' "$out" | grep -F 'Error:')" "the refusal names the claim folder" || return 1
+    assert_not_exists "$TEST_TMPDIR/argv" "claude never started" || return 1
+}
+
+# job-send to a member that runs (here seen by ps alone, with no lock), or
+# that never said yes to being spawned with a job, sends the job as task
+# mail: from the group, carrying the job, with the one-line body that names
+# the brief, the helper and the report; sent records the mail's id, and the
+# job is sent, by mail. No claim is published and no seed staged until the
+# member's user accepts it; a plain spawn of the running member is refused
+# as live (architecture 4.6, 5.7; design test 4).
+test_job_send_mails_a_running_or_unconsenting_member() {
+    local id idb game doc tab=$'\t' out rc=0 at mid member j
+    _studio_with_consenting_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    printf '# Brief\n\nPaint the sky.\n' > "$TEST_TMPDIR/brief.md"
+    id=$(_in_group studio job-new --member game --mode write --write art/ --brief "$TEST_TMPDIR/brief.md") || return 1
+    idb=$(_in_group studio job-new --member backend --mode write --write art/ --brief "$TEST_TMPDIR/brief.md") || return 1
+    printf '%s\n' "claude --name game" > "$TEST_TMPDIR/ps-lines"
+    for member in game backend; do
+        j="$id"
+        [ "$member" = game ] || j="$idb"
+        out=$(_in_group studio job-send "$j" 2>&1) || { printf '%s\n' "$out"; return 1; }
+        doc=$(cat "$CS_SESSIONS_ROOT/$member/.cs/local/mail/new"/*.json)
+        mid=$(printf '%s' "$doc" | jq -r .id)
+        assert_eq "studio|$member|task|$j" "$(printf '%s' "$doc" | jq -r '[.from, .to, .kind, .job] | join("|")')" "the mail to $member is the group's task, carrying the job" || return 1
+        assert_eq "Job studio/$j: read the brief at $CS_SESSIONS_ROOT/studio/.cs/local/jobs/$j/brief.md, change only its write set, commit only with cs -commit-paths --job studio/$j, then report with cs -msg studio -k result \"$j: <what landed>\"" \
+            "$(printf '%s' "$doc" | jq -r .body)" "the body names the brief, the helper and the report" || return 1
+        at=$(cut -f 1 "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$j/sent")
+        assert_eq "$at${tab}mail${tab}$mid" "$(cat "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$j/sent")" "sent records the mail's id" || return 1
+        assert_not_exists "$(_claim_dir "$CS_SESSIONS_ROOT/$member")" "no claim on $member until it is accepted" || return 1
+        assert_eq "" "$(ls -A "$CS_SESSIONS_ROOT/.spawn" 2> /dev/null)" "no seed for $member" || return 1
+    done
+    assert_eq "$(printf '%s\037game\037sent\037mail\037-\n%s\037backend\037sent\037mail\037-' "$id" "$idb")" \
+        "$(_in_group studio jobs --porcelain)" "both jobs are sent, by mail" || return 1
+    out=$(env -u CLAUDE_SESSION_NAME "$CS_BIN" -spawn game --task t 2>&1) || rc=$?
+    assert_eq "1|Error: Session game is already live" "$rc|$out" "a plain spawn of the running member is refused as live" || return 1
+    assert_not_exists "$FAKE_TMUX_DIR/log" "and opens no window" || return 1
+}
+
+# Only job-send puts a job on a mail: cs -msg, with _MAIL_JOB_ID in its
+# environment, sends a plain task (architecture 5.7).
+test_cs_msg_never_takes_a_job_from_the_environment() {
+    _studio_with_consenting_game || return 1
+    _MAIL_JOB_ID=1765000000-4242-17 CLAUDE_SESSION_NAME=studio "$CS_BIN" -msg game -k task "paint the sky" > /dev/null 2>&1 || return 1
+    assert_eq "studio|task|paint the sky|false" \
+        "$(jq -r '[.from, .kind, .body, has("job")] | map(tostring) | join("|")' "$CS_SESSIONS_ROOT/game/.cs/local/mail/new"/*.json)" \
+        "the mail carries no job" || return 1
+}
+
+# The member's user accepts the job mail on a terminal: the accept checks
+# the job, publishes its claim, takes it by the mail route for the member
+# and queues the task; into a running member (seen by ps alone) it writes
+# the snapshot too, while into a closed one it leaves the snapshot to the
+# gate at the next open. The claim then holds the closed member's checkout
+# against a coordinator edit job (architecture 5.7; design test 4).
+test_accepting_job_mail_takes_the_job_before_it_queues_the_task() {
+    local id idb game backend claim mid out rc=0
+    _studio_with_consenting_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    backend="$CS_SESSIONS_ROOT/backend"
+    printf '# Brief\n\nPaint the sky.\n' > "$TEST_TMPDIR/brief.md"
+    id=$(_in_group studio job-new --member game --mode write --write art/ --brief "$TEST_TMPDIR/brief.md") || return 1
+    printf '%s\n' "claude --name game" > "$TEST_TMPDIR/ps-lines"
+    _in_group studio job-send "$id" > /dev/null 2>&1 || return 1
+    mid=$(jq -r .id "$game/.cs/local/mail/new"/*.json)
+    out=$(env -u CLAUDE_SESSION_NAME "$CS_BIN" game -queue accept "$mid" 2>&1) || { printf '%s\n' "$out"; return 1; }
+    claim=$(_claim_dir "$game")
+    assert_eq "$(printf 'group: studio\njob: %s\nmember: game\npath: %s' "$id" "$game")" "$(cat "$claim/claim")" "the accept publishes the job's claim" || return 1
+    assert_eq "route: mail|session: game" "$(sed -n 1p "$claim/taken")|$(sed -n 2p "$claim/taken")" "and takes it by mail, for game" || return 1
+    assert_eq "$(git -C "$game" rev-parse HEAD)" "$(cat "$claim/head")" "the running member's snapshot is written: head" || return 1
+    assert_file_exists "$claim/snapshot" "the running member's snapshot is written" || return 1
+    assert_eq "$(jq -r .body "$game/.cs/local/mail/cur"/*.json)" "$(cat "$game/.cs/local/queue"/*)" "the task is queued as mailed" || return 1
+    assert_eq "$(printf '%s\037game\037taken\037mail\037-' "$id")" "$(_in_group studio jobs --porcelain)" "the job is taken, by mail" || return 1
+
+    : > "$TEST_TMPDIR/ps-lines"
+    idb=$(_in_group studio job-new --member backend --mode write --write art/ --brief "$TEST_TMPDIR/brief.md") || return 1
+    _in_group studio job-send "$idb" > /dev/null 2>&1 || return 1
+    mid=$(jq -r .id "$backend/.cs/local/mail/new"/*.json)
+    out=$(env -u CLAUDE_SESSION_NAME "$CS_BIN" backend -queue accept "$mid" 2>&1) || { printf '%s\n' "$out"; return 1; }
+    claim=$(_claim_dir "$backend")
+    assert_eq "route: mail|session: backend" "$(sed -n 1p "$claim/taken")|$(sed -n 2p "$claim/taken")" "the closed member's job is taken" || return 1
+    assert_not_exists "$claim/snapshot" "with no snapshot until the gate's open" || return 1
+    out=$(_in_group studio job-new --member backend --mode write --write art/ --self --brief "$TEST_TMPDIR/brief.md" 2>&1) || rc=$?
+    assert_eq "1|Error: cs -group job-new: backend's checkout is held by job studio/$idb; a coordinator edit job waits until that job is closed" \
+        "$rc|$out" "a coordinator edit job on the closed member is refused" || return 1
+}
+
+# Mail a session writes by hand cannot take a job: one naming a closed job,
+# a job of another member, a group that is no session, or no job id at all
+# is refused by the accept with nothing queued, nothing recorded as
+# accepted and no claim (architecture 5.7, chokepoint _job_check_takeable).
+test_accepting_forged_job_mail_is_refused_with_nothing_queued() {
+    local idc idb game n=0 from job expected out rc mail="$CS_SESSIONS_ROOT/game/.cs/local/mail/new"
+    _studio_with_consenting_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    printf '# Brief\n\nPaint the sky.\n' > "$TEST_TMPDIR/brief.md"
+    idc=$(_in_group studio job-new --member game --mode write --write art/ --brief "$TEST_TMPDIR/brief.md") || return 1
+    _in_group studio job-close "$idc" --as abandoned > /dev/null || return 1
+    idb=$(_in_group studio job-new --member backend --mode write --write art/ --brief "$TEST_TMPDIR/brief.md") || return 1
+    mkdir -p "$mail"
+    for from in "studio|$idc" "studio|$idb" "gone|$idb" "studio|../x"; do
+        n=$((n + 1))
+        job="${from#*|}"
+        from="${from%%|*}"
+        jq -cn --arg id "1765000000-4242-$n" --arg from "$from" --arg job "$job" \
+            '{id:$id, ts:1765000000, thread:$id, in_reply_to:null, to:"game", from:$from, actor:"x", kind:"task", body:"paint", job:$job}' \
+            > "$mail/1765000000-1765000000-4242-$n.json"
+        case "$job" in
+            "$idc") expected="Error: job studio/$idc is closed" ;;
+            "$idb")
+                if [ "$from" = gone ]; then
+                    expected="Error: job gone/$idb: gone is not a session"
+                else
+                    expected="Error: job studio/$idb is for backend, not game"
+                fi
+                ;;
+            *) expected="Error: message 1765000000-4242-$n names a job that is no job id: ../x; nothing queued" ;;
+        esac
+        case "$job" in
+            ../x) ;;
+            *) expected="$expected
+Error: message 1765000000-4242-$n carries job $from/$job, which game cannot take; nothing queued" ;;
+        esac
+        rc=0
+        out=$(env -u CLAUDE_SESSION_NAME "$CS_BIN" game -queue accept "1765000000-4242-$n" 2>&1) || rc=$?
+        assert_eq "1" "$rc" "the accept of a mail from $from naming $job exits 1: $out" || return 1
+        assert_eq "$expected" "$out" "and says why" || return 1
+        assert_eq "" "$(ls -A "$game/.cs/local/queue" 2> /dev/null)" "nothing is queued" || return 1
+        assert_not_exists "$game/.cs/local/queue.accepted" "nothing is recorded as accepted" || return 1
+        assert_not_exists "$(_claim_dir "$game")" "no claim" || return 1
+    done
+}
+
+# One job reaches a member by both routes, mail while it runs and a spawn
+# once it is closed, and either take refuses the other: an accept of the
+# mail before the spawned window opens leaves that window refused with its
+# seed kept and no brief, and a window that opened first leaves the mail's
+# accept refused with nothing queued (design test 2, mail half; one take
+# per job, set -C on taken).
+test_a_job_sent_by_mail_and_by_spawn_is_taken_once() {
+    local id game seed="$CS_SESSIONS_ROOT/.spawn/game.seed" tok mid out rc claim
+    _studio_with_consenting_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    printf '# Brief\n\nPaint the sky.\n' > "$TEST_TMPDIR/brief.md"
+    for order in mail-first spawn-first; do
+        id=$(_in_group studio job-new --member game --mode write --write art/ --brief "$TEST_TMPDIR/brief.md") || return 1
+        printf '%s\n' "claude --name game" > "$TEST_TMPDIR/ps-lines"
+        _in_group studio job-send "$id" > /dev/null 2>&1 || return 1
+        mid=$(jq -r --arg id "$id" 'select(.job == $id) | .id' "$game/.cs/local/mail/new"/*.json)
+        : > "$TEST_TMPDIR/ps-lines"
+        _in_group studio job-send "$id" > /dev/null 2>&1 || return 1
+        tok=$(sed -n 1p "$seed")
+        claim=$(_claim_dir "$game")
+        rc=0
+        if [ "$order" = mail-first ]; then
+            env -u CLAUDE_SESSION_NAME "$CS_BIN" game -queue accept "$mid" > /dev/null 2>&1 || return 1
+            out=$(CS_UNATTENDED=1 CS_SPAWN_TOKEN="$tok" "$CS_BIN" game <<< "" 2>&1) || rc=$?
+            assert_eq "1" "$rc" "the spawned window over a job taken by mail exits 1: $out" || return 1
+            assert_eq "$(printf 'Error: job studio/%s is already taken (route mail, by session game)\nError: Spawn seed %s: this open does not take job studio/%s (seed kept)' "$id" "$seed" "$id")" \
+                "$(printf '%s\n' "$out" | grep -F 'Error:')" "it names the take that won" || return 1
+            assert_eq "studio"$'\t'"$id" "$(sed -n 2p "$seed")" "the seed stays staged" || return 1
+            assert_not_exists "$game/.cs/brief.md" "no brief" || return 1
+            assert_eq "route: mail" "$(sed -n 1p "$claim/taken")" "the mail's take stands" || return 1
+            rm -f "$seed"
+            _in_group studio job-close "$id" --as abandoned > /dev/null || return 1
+            rm -f "$game/.cs/local/queue"/*
+        else
+            out=$(CS_UNATTENDED=1 CS_SPAWN_TOKEN="$tok" "$CS_BIN" game <<< "" 2>&1) || { printf '%s\n' "$out"; return 1; }
+            out=$(env -u CLAUDE_SESSION_NAME "$CS_BIN" game -queue accept "$mid" 2>&1) || rc=$?
+            assert_eq "1" "$rc" "the accept of the mail of a job the spawn took exits 1: $out" || return 1
+            assert_eq "$(printf 'Error: job studio/%s is already taken (route spawn, by session game)\nError: message %s carries job studio/%s, which is not taken; nothing queued' "$id" "$mid" "$id")" \
+                "$out" "it names the take that won" || return 1
+            assert_eq "" "$(ls -A "$game/.cs/local/queue" 2> /dev/null)" "nothing is queued" || return 1
+            assert_eq "1" "$(grep -c . "$game/.cs/local/queue.accepted")" "only the first round's accept is recorded" || return 1
+            assert_eq "route: spawn" "$(sed -n 1p "$claim/taken")" "the spawn's take stands" || return 1
+        fi
+    done
+}
+
+# A group opened through a link sends a job by either route in its folder's
+# name: the seed's line 2 and the mail's from are studio, so the spawned
+# window and the mail's accept each take the job for the real group.
+test_a_group_opened_through_a_link_sends_jobs_in_its_folders_name() {
+    local id idb game backend seed="$CS_SESSIONS_ROOT/.spawn/game.seed" tab=$'\t' tok mid out
+    create_test_session studio > /dev/null
+    create_test_session_with_git game > /dev/null
+    create_test_session_with_git backend > /dev/null
+    ln -s studio "$CS_SESSIONS_ROOT/alias"
+    _in_group alias add game --consent yes > /dev/null && _in_group alias add backend --consent no > /dev/null || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    backend="$CS_SESSIONS_ROOT/backend"
+    printf '# Brief\n\nPaint the sky.\n' > "$TEST_TMPDIR/brief.md"
+    id=$(_in_group alias job-new --member game --mode write --write art/ --brief "$TEST_TMPDIR/brief.md") || return 1
+    idb=$(_in_group alias job-new --member backend --mode write --write art/ --brief "$TEST_TMPDIR/brief.md") || return 1
+    out=$(_in_group alias job-send "$id" 2>&1) || { printf '%s\n' "$out"; return 1; }
+    assert_eq "studio${tab}$id" "$(sed -n 2p "$seed")" "the seed names the group by its folder's name" || return 1
+    tok=$(sed -n 1p "$seed")
+    out=$(CS_UNATTENDED=1 CS_SPAWN_TOKEN="$tok" "$CS_BIN" game < /dev/null 2>&1) || { printf '%s\n' "$out"; return 1; }
+    assert_eq "route: spawn|session: game" "$(sed -n 1p "$(_claim_dir "$game")/taken")|$(sed -n 2p "$(_claim_dir "$game")/taken")" "the window takes the job" || return 1
+    assert_eq "studio" "$(cat "$game/.cs/local/spawned-by")" "and reports to the group's folder name" || return 1
+    _in_group alias job-send "$idb" > /dev/null 2>&1 || return 1
+    assert_eq "studio|$idb" "$(jq -r '[.from, .job] | join("|")' "$backend/.cs/local/mail/new"/*.json)" "the mail is from the group's folder name" || return 1
+    mid=$(jq -r .id "$backend/.cs/local/mail/new"/*.json)
+    out=$(env -u CLAUDE_SESSION_NAME "$CS_BIN" backend -queue accept "$mid" 2>&1) || { printf '%s\n' "$out"; return 1; }
+    assert_eq "group: studio" "$(sed -n 1p "$(_claim_dir "$backend")/claim")" "the accept's claim names the group's folder" || return 1
+    assert_eq "$(printf '%s\037game\037taken\037spawn\037-\n%s\037backend\037taken\037mail\037-' "$id" "$idb")" \
+        "$(_in_group studio jobs --porcelain)" "both jobs are taken" || return 1
+}
+
+# A send again of a job nobody has taken takes back the seed its last spawn
+# staged and spawns once more over the claim it already holds; a spawn that
+# fails releases the claim the call published, so the job holds nothing
+# (architecture 4.6).
+test_job_send_again_replaces_its_own_seed_and_a_failed_spawn_releases_its_claim() {
+    local id game seed="$CS_SESSIONS_ROOT/.spawn/game.seed" tok1 tok2 claim1 out rc=0
+    _studio_with_consenting_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    printf '# Brief\n\nPaint the sky.\n' > "$TEST_TMPDIR/brief.md"
+    id=$(_in_group studio job-new --member game --mode write --write art/ --brief "$TEST_TMPDIR/brief.md") || return 1
+    rc=0
+    out=$(CS_TMUX_BIN="$TEST_TMPDIR/no-tmux" _in_group studio job-send "$id" 2>&1) || rc=$?
+    assert_eq "1" "$rc" "a send whose spawn fails exits 1: $out" || return 1
+    assert_eq "$(printf 'Error: cs -spawn needs tmux\nError: cs -group job-send: the spawn of game failed; job %s is not taken, and job-send %s sends it again' "$id" "$id")" \
+        "$out" "it says the job is not taken" || return 1
+    assert_not_exists "$(_claim_dir "$game")" "the claim it published is released" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/sent" "and nothing is recorded as sent" || return 1
+    assert_eq "$(printf '%s\037game\037new\037-\037-' "$id")" "$(_in_group studio jobs --porcelain)" "the job is still new" || return 1
+    out=$(_in_group studio job-send "$id" 2>&1) || { printf '%s\n' "$out"; return 1; }
+    tok1=$(sed -n 1p "$seed")
+    claim1=$(cat "$(_claim_dir "$game")/claim")
+    out=$(_in_group studio job-send "$id" 2>&1) || { printf '%s\n' "$out"; return 1; }
+    tok2=$(sed -n 1p "$seed")
+    [ -n "$tok2" ] && [ "$tok1" != "$tok2" ] || { echo "  FAIL: the second send staged no seed of its own ($tok1, $tok2)"; return 1; }
+    assert_eq "game.seed" "$(ls -A "$CS_SESSIONS_ROOT/.spawn")" "one seed is staged" || return 1
+    assert_eq "$claim1" "$(cat "$(_claim_dir "$game")/claim")" "the claim stays as published" || return 1
+    assert_not_exists "$(_claim_dir "$game")/taken" "and untaken" || return 1
+    assert_eq "$(printf 'spawn %s\nspawn %s' "$tok1" "$tok2")" \
+        "$(cut -f 2,3 "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/sent" | tr '\t' ' ')" "sent records each spawn's token" || return 1
+    rc=0
+    out=$(CS_SPAWN_TOKEN="$tok1" CS_UNATTENDED=1 "$CS_BIN" game < /dev/null 2>&1) || rc=$?
+    assert_not_exists "$(_claim_dir "$game")/taken" "the first spawn's window takes nothing: $out" || return 1
+}
+
+# A member that runs while its job's own untaken claim holds its checkout
+# (a spawn staged, then the member opened by hand) gets the job by mail on a
+# send again, and the seed is taken back: a second window would only meet
+# the running session (architecture 4.6).
+test_job_send_mails_a_member_that_runs_behind_its_jobs_claim() {
+    local id game out mid tab=$'\t'
+    _studio_with_consenting_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    printf '# Brief\n\nPaint the sky.\n' > "$TEST_TMPDIR/brief.md"
+    id=$(_in_group studio job-new --member game --mode write --write art/ --brief "$TEST_TMPDIR/brief.md") || return 1
+    out=$(_in_group studio job-send "$id" 2>&1) || { printf '%s\n' "$out"; return 1; }
+    printf '%s\n' "claude --name game" > "$TEST_TMPDIR/ps-lines"
+    out=$(_in_group studio job-send "$id" 2>&1) || { printf '%s\n' "$out"; return 1; }
+    mid=$(jq -r --arg id "$id" 'select(.job == $id) | .id' "$game/.cs/local/mail/new"/*.json)
+    [ -n "$mid" ] || { echo "  FAIL: no job mail reached game: $out"; return 1; }
+    assert_eq "mail$tab$mid" "$(tail -n 1 "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/sent" | cut -f 2,3)" "the send again is by mail" || return 1
+    assert_eq "" "$(ls -A "$CS_SESSIONS_ROOT/.spawn")" "the staged seed is taken back" || return 1
+    assert_eq "1" "$(grep -c 'CS_SPAWN_TOKEN=' "$FAKE_TMUX_DIR/log")" "no second window is opened" || return 1
+    out=$(CLAUDE_SESSION_NAME=studio "$CS_BIN" -spawn game --job "$id" --brief "$TEST_TMPDIR/brief.md" 2>&1) && return 1
+    assert_eq "Error: Session game is already live" "$out" "a spawn with the job of a running member is refused as live" || return 1
+}
+
 run_test test_opening_a_group_attaches_each_member_as_its_own_token
 run_test test_a_group_is_not_served_with_remote
 run_test test_group_add_refuses_what_cannot_be_a_member
@@ -2017,5 +2606,21 @@ run_test test_job_new_refuses_beside_a_claim_under_another_key_it_cannot_read
 run_test test_job_close_refuses_over_a_helpers_lock_it_cannot_open
 run_test test_job_close_refuses_a_link_where_the_helpers_lock_goes
 run_test test_job_new_names_a_claim_on_the_checkout_it_cannot_read
+run_test test_a_job_spawn_carries_its_job_on_seed_line_2_with_the_members_consent
+run_test test_job_send_spawns_a_consenting_closed_member_over_the_jobs_claim
+run_test test_a_spawned_members_window_takes_its_job_and_writes_the_snapshot
+run_test test_a_seed_whose_job_is_over_is_dropped_and_a_wrong_one_stops_the_open
+run_test test_the_checkout_gate_refuses_an_open_of_a_member_a_job_holds
+run_test test_the_checkout_gate_shares_the_checkout_on_y
+run_test test_the_checkout_gate_asks_before_a_remote_serve
+run_test test_the_checkout_gate_names_a_stale_claim_and_refuses_a_broken_one
+run_test test_job_send_mails_a_running_or_unconsenting_member
+run_test test_cs_msg_never_takes_a_job_from_the_environment
+run_test test_accepting_job_mail_takes_the_job_before_it_queues_the_task
+run_test test_accepting_forged_job_mail_is_refused_with_nothing_queued
+run_test test_a_job_sent_by_mail_and_by_spawn_is_taken_once
+run_test test_a_group_opened_through_a_link_sends_jobs_in_its_folders_name
+run_test test_job_send_again_replaces_its_own_seed_and_a_failed_spawn_releases_its_claim
+run_test test_job_send_mails_a_member_that_runs_behind_its_jobs_claim
 
 report_results

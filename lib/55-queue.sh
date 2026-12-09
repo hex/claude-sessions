@@ -144,7 +144,7 @@ _queue_write_task() {  # qdir, text
 # kill after the receipt loses the queued copy instead, which the error names
 # and the user can redo by hand; a lost copy is visible, a replay is not.
 _queue_accept() {  # qdir, message id
-    local qdir="$1" id="$2" f found="" matches=0 kind body
+    local qdir="$1" id="$2" f found="" matches=0 kind body job from after=""
     [ -n "$id" ] || error "cs -queue accept needs a message id (shown by cs -msg)"
     # The shape the digest and the listing offer an accept command for: an id
     # outside it was never shown whole, so nobody can have agreed to its mail.
@@ -181,27 +181,37 @@ _queue_accept() {  # qdir, message id
     # already accepted.
     cs_mkdir_inside "$qdir/queue" && cs_mkdir_inside "$qdir/queue.tmp" \
         && cs_mkdir_inside "$qdir/mail/new" && cs_mkdir_inside "$qdir/mail/cur" || return 1
+    # A group's job mail (architecture 5.7) takes its job first, outside
+    # the accept's lock, as _cs_lock holds one lock per process and the
+    # claim's publish and take hold their own. From the take on, a failure
+    # says the job is taken but its task is not queued.
+    job=$(jq -r '(.job // "") | if type == "string" then . else "-" end' "$found")
+    if [ -n "$job" ]; then
+        from=$(jq -r '(.from // "") | if type == "string" then . else "" end' "$found")
+        _queue_accept_take_job "$id" "$from" "$job"
+        after="; job $from/$job is taken but its task is not queued: queue it with cs -queue add"
+    fi
     local lock="$qdir/queue.accept.mutex.lock" fname
-    _cs_lock "$lock" || error "another cs -queue accept holds $lock; retry in a moment"
+    _cs_lock "$lock" || error "another cs -queue accept holds $lock; retry in a moment$after"
     if [ -f "$qdir/queue.accepted" ] && grep -qxF -- "$id" "$qdir/queue.accepted"; then
         _cs_unlock "$lock"
-        error "message $id was already accepted into the queue (if no copy is queued or done, an earlier accept was interrupted: cs -queue add it by hand)"
+        error "message $id was already accepted into the queue (if no copy is queued or done, an earlier accept was interrupted: cs -queue add it by hand)$after"
     fi
     for f in "$qdir"/queue/*-accept-"$id"; do
         [ -f "$f" ] || continue
         _cs_unlock "$lock"
-        error "message $id is already in the queue"
+        error "message $id is already in the queue$after"
     done
     fname="$(printf '%010d' "$(date +%s)")-accept-$id"
     if ! cs_append_inside "$qdir/queue.accepted" printf '%s\n' "$id"; then
         _cs_unlock "$lock"
-        error "could not record the accept in $qdir/queue.accepted"
+        error "could not record the accept in $qdir/queue.accepted$after"
     fi
     if ! { printf '%s\n' "$body" > "$qdir/queue.tmp/$fname" \
             && mv "$qdir/queue.tmp/$fname" "$qdir/queue/$fname"; }; then
         rm -f "$qdir/queue.tmp/$fname"
         _cs_unlock "$lock"
-        error "could not write the task into $qdir/queue; its accept is recorded, so re-queue it with: cs -queue add"
+        error "could not write the task into $qdir/queue; its accept is recorded, so re-queue it with: cs -queue add$after"
     fi
     _cs_unlock "$lock"
     # Accepting is reading: the message leaves new/ so it neither wakes nor
@@ -213,6 +223,52 @@ _queue_accept() {  # qdir, message id
     # The body is another session's text on its way to this terminal: shown
     # scrubbed, while the queued file keeps it as mailed.
     info "queued: $(printf '%s' "$body" | _scrub_controls)"
+}
+
+# Takes job <group>/<job>, which mail <id> carries, for the accepting
+# session (CLAUDE_SESSION_NAME): the job must be open and this member's
+# (_job_check_takeable); a session running in the checkout, or another
+# job's claim, refuses it, while this job's claim that nobody took passes.
+# The claim is published when there is none and taken by the mail route;
+# the snapshot is written now only when the member runs, else the checkout
+# gate writes it at the member's next open. A take that fails releases a
+# claim this call published.
+_queue_accept_take_job() {  # message id, group, job
+    local member="${CLAUDE_SESSION_NAME:-}" folder rec rc=0 kind f1 f2 key top published=""
+    _job_id_ok "$3" || error "message $1 names a job that is no job id: $(_cs_plain_name "$3" 60); nothing queued"
+    [ -n "$member" ] || error "message $1 carries job $2/$3, and cs cannot tell which session accepts it; nothing queued"
+    ( _job_check_takeable "$2" "$3" "$member" ) \
+        || error "message $1 carries job $2/$3, which $member cannot take; nothing queued"
+    folder="$SESSIONS_ROOT/$member"
+    rec=$(cs_checkout_writer "$folder" "$member") || rc=$?
+    kind="" f1="" f2=""
+    [ -z "$rec" ] || IFS=$'\037' read -r kind f1 f2 _ <<< "$rec"
+    case "$rc:$kind" in
+        0:session) error "message $1 carries job $2/$3, but session $f1 runs in $member's checkout; nothing queued" ;;
+        0:claim)
+            [ "$f1/$f2" = "$2/$3" ] \
+                || error "message $1 carries job $2/$3, but $member's checkout is held by job $f1/$f2 until that job is closed; nothing queued"
+            ;;
+        1:* | 3:*) published=1 ;;
+        *) error "message $1 carries job $2/$3, but cs could not tell who writes in $folder; nothing queued" ;;
+    esac
+    rec=$(cs_checkout_key "$folder") \
+        || error "message $1 carries job $2/$3, but cs cannot read the checkout of $folder; nothing queued"
+    key="${rec%%$'\037'*}"
+    top="${rec#*$'\037'}"
+    if [ -n "$published" ]; then
+        ( _claim_publish "$key" "$top" "$2" "$3" "$member" ) \
+            || error "message $1 carries job $2/$3, which cs could not claim on $member's checkout; nothing queued"
+    fi
+    if ! ( _claim_take "$key" "$2" "$3" mail "$member" ); then
+        [ -z "$published" ] || ( _claim_release "$key" "$2" "$3" ) \
+            || printf '%s\n' "cs: the claim of job $2/$3 this accept published on $top stays; close the job to release it" >&2
+        error "message $1 carries job $2/$3, which is not taken; nothing queued"
+    fi
+    if cs_session_running "$member"; then
+        ( _claim_snapshot "$key" "$top" ) \
+            || error "job $2/$3 is taken, but cs could not write its snapshot; its task is not queued: queue it with cs -queue add"
+    fi
 }
 
 # Count of queued task files ([ -f ] also guards bash 3.2's literal

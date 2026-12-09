@@ -226,6 +226,76 @@ _resume_menu_row() {  # key color label consequence
         "$BOLD" "$2" "$1" "$NC" "$WHITE" "$3" "$NC" "$DIM" "$4" "$NC"
 }
 
+# Why job <group>/<id>, which a spawn seed names, is over, on stdout: it is
+# closed (its outcome named), its group is no session, or its record is
+# gone. rc 1, printing nothing, while the job is open, and for a spawner
+# that is no session name, which the take refuses (captured).
+_launch_seed_job_over() {  # group, id
+    local jobdir="$SESSIONS_ROOT/$1/.cs/local/jobs/$2"
+    case "$1" in
+        '' | *@* | */* | . | ..) return 1 ;;
+    esac
+    ( validate_session_name "$1" ) > /dev/null 2>&1 || return 1
+    if ! is_session_dir "$SESSIONS_ROOT/$1"; then
+        printf '%s is no session\n' "$1"
+        return 0
+    fi
+    if [ ! -d "$jobdir" ]; then
+        printf 'the record of the job is gone from %s\n' "$1"
+        return 0
+    fi
+    [ -f "$jobdir/outcome" ] || return 1
+    printf 'it is closed as %s\n' "$(_job_outcome_of "$jobdir")"
+}
+
+# Every open of <session> but its own spawned job window's asks here, before
+# claude starts, whether a job's claim holds the checkout its folder lies in
+# (architecture 5.6). The claim a session took for its own job (the spawned
+# window, or the member reopened while its job runs) passes in silence, and
+# its snapshot, head and branch are written now if they are not yet
+# (_claim_snapshot): nothing between here and claude's start writes outside
+# .cs/, which cs_checkout_status leaves out.
+_launch_checkout_gate() {  # session_name, session_dir, unattended
+    local name="$1" dir="$2" unattended="${3:-}" rec rc=0 group job member taker cdir why top held answer=""
+    rec=$(cs_checkout_claim "$dir") || rc=$?
+    case "$rc" in
+        0) IFS=$'\037' read -r _ group job member taker cdir <<< "$rec" ;;
+        1) return 0 ;;
+        3)
+            # A stale claim holds nothing (ruling 13): named once, and the
+            # open goes on; cs removes no claim.
+            IFS=$'\037' read -r _ group job cdir why <<< "$rec"
+            warn "The claim of job $group/$job on $name's checkout is stale ($why); remove it with: rm -r $(_sq "$cdir")"
+            return 0
+            ;;
+        *)
+            [ -n "$rec" ] \
+                || error "cs could not tell whether a job holds $name's checkout: cs cannot read the checkout of $dir"
+            error "cs could not tell whether a job holds $name's checkout: the claim in ${rec#broken$'\037'} is unreadable or lacks a line"
+            ;;
+    esac
+    if [ "$taker" != - ] && { [ "$taker" = "$name" ] || [ "$SESSIONS_ROOT/$taker" -ef "$SESSIONS_ROOT/$name" ]; }; then
+        top=$(cs_checkout_key "$dir") || error "cs cannot read the checkout of $dir, so it cannot write the job's snapshot"
+        _claim_snapshot "${cdir##*/}" "${top#*$'\037'}"
+        return 0
+    fi
+    # Any other open asks the user, as one writer at a time is the rule
+    # the claim keeps (ruling 5). Nobody sits at an unattended open, and
+    # the answer is a keypress on a terminal, never redirected stdin.
+    held="$name's checkout is held by job $group/$job ($member)"
+    [ -z "$unattended" ] || error "$held; an open nobody sits at asks no question, so cs does not open it"
+    [ -t 0 ] || error "$held; open it on a terminal to be asked whether to open it anyway"
+    printf '%s. Open it anyway? [y/N] ' "$held"
+    IFS= read -rsn1 answer || answer=""
+    echo
+    case "$answer" in
+        y | Y) ;;
+        *) error "$held; not opened" ;;
+    esac
+    _claim_mark_shared "${cdir##*/}" "$name" \
+        || error "$held, and cs cannot record in $cdir/shared that $name shares it; not opened"
+}
+
 launch_claude_code() {
     local session_name="$1"
     local session_dir="$2"
@@ -240,6 +310,9 @@ launch_claude_code() {
     # the sessions it starts. Empty for every other open.
     local remote_mode="${6:-}"
     local resume_flag="${7:-}"
+    # Set when the open runs where nobody sits (CS_UNATTENDED, which every
+    # window cs opens carries): the checkout gate asks no question there.
+    local launch_unattended="${8:-}"
 
     # The spawn token (see the seed consumer below) proves THIS window to
     # THIS session only. Taken into a plain variable and dropped from the
@@ -482,6 +555,7 @@ launch_claude_code() {
     if [ -n "$remote_mode" ]; then
         [ ! -f "$SESSIONS_ROOT/.spawn/$session_name.seed" ] \
             || warn "A spawn seed is staged for $session_name; it stays staged for the next cs $session_name, since claude remote-control takes no prompt to start it with."
+        _launch_checkout_gate "$session_name" "$session_dir" "$launch_unattended"
         _serve_remote "$session_name" "$session_dir" "$remote_mode"
     fi
 
@@ -516,7 +590,7 @@ launch_claude_code() {
             # _queue_add trims and then errors on an empty body, which under
             # errexit would abort the whole session launch over a stray space
             # in a hand-edited seed.
-            local _seed_token="" _spawner="" _line _lineno=0 _n=0 _mark _unattended=0
+            local _seed_token="" _spawner="" _line _lineno=0 _n=0 _mark _unattended=0 _seed_job="" _seed_has_job=""
             local _tasks
             _tasks=()
             # Everything below reads the seed under a name this open owns
@@ -536,7 +610,16 @@ launch_claude_code() {
                 [ "$_lineno" != "$_mark" ] || break
                 case "$_lineno" in
                     1) _seed_token="$_line"; continue ;;
-                    2) _spawner="$_line"; continue ;;
+                    2)
+                        # <spawner>, or <spawner><TAB><job id> from cs
+                        # -spawn --job: split here, so every later use of
+                        # the spawner reads the bare name.
+                        _spawner="${_line%%$'\t'*}"
+                        if [ "$_spawner" != "$_line" ]; then
+                            _seed_has_job=1
+                            _seed_job="${_line#*$'\t'}"
+                        fi
+                        continue ;;
                 esac
                 # The flag marks an unattended run's seed and is never a task.
                 if [ "$_line" = "$SPAWN_UNATTENDED_MARK" ]; then
@@ -547,6 +630,9 @@ launch_claude_code() {
                 _tasks+=("$_line")
                 _n=$((_n + 1))
             done < "$_claim"
+            if [ -n "$_seed_has_job" ] && ! _job_id_ok "$_seed_job"; then
+                error "Spawn seed $_seed names a job that is no job id: $(_cs_plain_name "$_seed_job" 80) (seed kept; remove it with rm $(_sq "$_seed"), then re-open the session)"
+            fi
             # Never empty-equals-empty: a seed with no token line (older cs,
             # or hand-written) is foreign to every open.
             local _consume=1
@@ -623,6 +709,16 @@ EOF
                 fi
             fi
         fi
+        # A job's seed whose job is over (closed, or its group or record
+        # gone) has nothing left to take: it is dropped with one line, and
+        # the open goes on with no brief (architecture 9.16).
+        local _over
+        if [ "${_consume:-0}" = 1 ] && [ -n "$_seed_has_job" ] && _over=$(_launch_seed_job_over "$_spawner" "$_seed_job"); then
+            _CS_SPAWN_CLAIM=""
+            rm -f "$_claim"
+            _consume=0
+            warn "Spawn seed for job $_spawner/$_seed_job dropped: $_over; $session_name opens without its brief"
+        fi
         if [ "${_consume:-0}" = 1 ]; then
             local _has_brief=0 _qdir
             # The spawner becomes the worker's report-back address, in
@@ -653,6 +749,20 @@ EOF
                 [ -n "$_mark" ] \
                     || error "Spawn seed $_seed starts an unattended run but carries no brief (seed kept; remove it with rm $(_sq "$_seed"), then run cs -spawn --unattended again)"
                 _unattended_launch_precheck "$session_name" "$session_dir" "$_claim" "$_mark" "$_seed"
+            fi
+            # A job's seed takes the job before anything is written: the
+            # job must be open and this member's (_job_check_takeable), and
+            # taken is created once (_claim_take), so a second route to the
+            # same job is refused. A refusal stops the open; the trap puts
+            # the seed back.
+            if [ -n "$_seed_has_job" ]; then
+                local _take_rec
+                ( _job_check_takeable "$_spawner" "$_seed_job" "$session_name" ) \
+                    || error "Spawn seed $_seed: job $_spawner/$_seed_job cannot be taken here (seed kept)"
+                _take_rec=$(cs_checkout_key "$session_dir") \
+                    || error "Spawn seed $_seed: cs cannot read the checkout of $session_dir, so job $_spawner/$_seed_job is not taken (seed kept)"
+                ( _claim_take "${_take_rec%%$'\037'*}" "$_spawner" "$_seed_job" spawn "$session_name" ) \
+                    || error "Spawn seed $_seed: this open does not take job $_spawner/$_seed_job (seed kept)"
             fi
             # The brief is written in before any task is queued, and a write
             # that fails stops the launch with the seed still staged, so the
@@ -762,6 +872,8 @@ EOF
             fi
         fi
     fi
+    _launch_checkout_gate "$session_name" "$session_dir" "$launch_unattended"
+
     # Arming the ritual is an explicit action the user took seconds ago, so it
     # outranks a spawn seed staged earlier. The queue is already armed by this
     # point, so nothing is lost — but the drain is the Stop hook, which fires
