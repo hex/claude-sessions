@@ -547,6 +547,10 @@ fi
 # From $CS_FILES, not $QDIR: the notes stay the run's when its queue folder is
 # refused and QDIR is empty.
 RUN_NOTES="$CS_FILES/unattended/notes"
+# The section of report.md every ask for it ends with (_run_report_ask,
+# _run_give_up): where cs's hooks, the guard, the sandbox or a tool got in the
+# run's way, each traced to one moment.
+RUN_REPORT_HARNESS="## Harness problems, each place where cs's hooks, the guard, the sandbox or a tool got in the way of the work, naming its moment: the command, the denial or the error line; discard any you cannot trace to one moment, and write none when nothing got in the way"
 
 # The run's shell can write the session's folders, and this hook runs outside
 # the sandbox that holds it there: a folder under the session the shell made
@@ -895,7 +899,7 @@ _run_give_up() {  # cause, what the report says of it
     cs_write_atomic "$RUN_WAKE_FILE" printf '%s\n%s\n%s\n' "$pid" "$nonce" "$((RUN_STOP_WAKES + 1))" \
         || cs_write_atomic "$RUN_DIR/given-up" date +%s || rc=1
     _run_wake_stop "$pid" "$nonce"
-    RUN_GIVE_UP_SAYS="cs unattended run: $1, so the run stops where it stands: its state still reads ${state:-$RUN_STATE}$facts.$RUN_GIVE_UP_MAILED Write $RUN_NOTES/report.md now: what is done, what is left, every entry of $RUN_NOTES/decisions.md with where it was made, and $2. Then end your turn."
+    RUN_GIVE_UP_SAYS="cs unattended run: $1, so the run stops where it stands: its state still reads ${state:-$RUN_STATE}$facts.$RUN_GIVE_UP_MAILED Write $RUN_NOTES/report.md now: what is done, what is left, every entry of $RUN_NOTES/decisions.md with where it was made, and $2. Close it with the section $RUN_REPORT_HARNESS. Then end your turn."
     return "$rc"
 }
 
@@ -2582,10 +2586,10 @@ _run_mail_keep() {  # spawner, outcome, why, what became of the facts
 }
 
 # The one block a run's end asks the model with, for report.md: each item's
-# delivery, the open decisions apart from the rest, the parked items and
-# what is left.
+# delivery, the open decisions apart from the rest, the parked items, what
+# is left and the harness problems.
 _run_report_ask() {  # outcome, why, what became of the facts, what became of the mail
-    _stop_block_print "cs unattended run: the run is $1: $2. $3$4. Write $RUN_NOTES/report.md now, in four sections: ## Deliveries, each item with its delivery mode, its outcome and where its deliverable is, a commit range or a file; ## Open decisions, every entry of $RUN_NOTES/decisions.md with where it was made; ## Parked, each parked item with the one action that unblocks it; ## Left, what is left. Then end your turn."
+    _stop_block_print "cs unattended run: the run is $1: $2. $3$4. Write $RUN_NOTES/report.md now, in five sections: ## Deliveries, each item with its delivery mode, its outcome and where its deliverable is, a commit range or a file; ## Open decisions, every entry of $RUN_NOTES/decisions.md with where it was made; ## Parked, each parked item with the one action that unblocks it; ## Left, what is left; $RUN_REPORT_HARNESS. Then end your turn."
 }
 
 # Send the end's mail that run/mail holds, below the epoch it was kept at, to
