@@ -378,6 +378,61 @@ test_recovery_in_a_going_run_parks_the_choice() {
     done
 }
 
+# A going run goes on writing after it parks the crash choice: each write
+# moves the conversation's autosave ref and SessionEnd deletes it. The
+# commands the run parks must still restore the crashed snapshot after both,
+# the blanket restore while HEAD sits on the snapshot's base and the per-file
+# one once the run has committed, and a restore removes what kept it.
+test_recovery_parked_by_a_going_run_restores_after_the_run_writes_and_ends() {
+    local uuid=10000000-0000-0000-0000-000000000001 run head context cmd case_
+    run="$CS_SESSIONS_ROOT/.unattended/$CLAUDE_SESSION_NAME"
+    mkdir -p "$run"
+    printf 'running\n' > "$run/state"
+    for case_ in base moved; do
+        head=$(git -C "$CLAUDE_SESSION_DIR" rev-parse HEAD)
+        (
+            cd "$CLAUDE_SESSION_DIR"
+            echo "recovered content" > recovered.txt
+            TEMP_INDEX=$(mktemp)
+            cp .git/index "$TEMP_INDEX"
+            GIT_INDEX_FILE="$TEMP_INDEX" git add recovered.txt
+            tree=$(GIT_INDEX_FILE="$TEMP_INDEX" git write-tree)
+            rm -f "$TEMP_INDEX"
+            commit=$(printf 'autosave\n\ncs-base: %s\n' "$head" | git commit-tree "$tree")
+            git update-ref "refs/worktree/cs/session/$uuid" "$commit"
+            rm recovered.txt
+        )
+        [ "$case_" = base ] || (cd "$CLAUDE_SESSION_DIR" && echo "$case_" >> README.md && git commit -qam "the run's commit")
+        context=$(echo '{"session_id":"'"$uuid"'","source":"resume","cwd":"'"$CLAUDE_SESSION_DIR"'","hook_event_name":"SessionStart"}' \
+            | bash "$HOOKS_DIR/session-start.sh" 2>/dev/null | jq -r '.hookSpecificOutput.additionalContext')
+        assert_output_contains "$context" "nobody can answer in this unattended run" "$case_: fixture: the choice is parked" || return 1
+
+        echo "the run's work" > "$CLAUDE_SESSION_DIR/work-$case_.txt"
+        echo '{"session_id":"'"$uuid"'","tool_name":"Write","tool_input":{"file_path":"'"$CLAUDE_SESSION_DIR/work-$case_.txt"'"}}' \
+            | bash "$HOOKS_DIR/autosave-commits.sh"
+        echo '{"session_id":"'"$uuid"'","cwd":"'"$CLAUDE_SESSION_DIR"'","source":"user_exit","hook_event_name":"SessionEnd"}' \
+            | bash "$HOOKS_DIR/session-end.sh" > /dev/null 2>&1
+        ! git -C "$CLAUDE_SESSION_DIR" rev-parse -q --verify "refs/worktree/cs/session/$uuid" > /dev/null \
+            || { echo "  FAIL: $case_: fixture: SessionEnd deletes the autosave ref"; return 1; }
+
+        case "$case_" in
+            base) cmd=$(sed -n 's/.*To restore, run: //p' <<< "$context") ;;
+            moved) cmd=$(sed -n 's/.*Inspect and restore per file, e.g.: .* then //p' <<< "$context"); cmd=${cmd//<file>/recovered.txt} ;;
+        esac
+        [ -n "$cmd" ] || { echo "  FAIL: $case_: no restore command in the context"; return 1; }
+        bash -c "$cmd" > /dev/null 2>&1 || true
+        assert_eq "recovered content" "$(cat "$CLAUDE_SESSION_DIR/recovered.txt" 2>/dev/null)" "$case_: the parked command restores the crashed snapshot" || return 1
+        if [ "$case_" = base ]; then
+            assert_eq "" "$(git -C "$CLAUDE_SESSION_DIR" for-each-ref --format='%(refname)' refs/worktree/cs/)" "$case_: the restore leaves no ref behind" || return 1
+        else
+            cmd=$(sed -n 's/.*To discard the snapshot once reviewed, run: //p' <<< "$context")
+            bash -c "$cmd" > /dev/null 2>&1 || true
+            assert_eq "" "$(git -C "$CLAUDE_SESSION_DIR" for-each-ref --format='%(refname)' refs/worktree/cs/)" "$case_: the discard leaves no ref behind" || return 1
+        fi
+        rm -f "$CLAUDE_SESSION_DIR/recovered.txt"
+    done
+}
+
 # The data-safety guard: when HEAD has moved off the snapshot's recorded base
 # (the commit/rebase-in-the-meantime case), the blanket `checkout <ref> -- .`
 # would splice a stale snapshot over diverged history. Recovery must refuse it.
@@ -1030,6 +1085,7 @@ run_test test_session_end_deletes_shadow_ref
 run_test test_session_end_deletes_only_own_conversation_ref
 run_test test_recovery_detects_crash_and_injects_context
 run_test test_recovery_in_a_going_run_parks_the_choice
+run_test test_recovery_parked_by_a_going_run_restores_after_the_run_writes_and_ends
 run_test test_recovery_refuses_blanket_restore_when_head_moved
 run_test test_recovery_offers_restore_when_base_matches
 run_test test_recovery_offered_restore_refuses_when_head_moves_after_scan

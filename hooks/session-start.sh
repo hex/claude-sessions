@@ -301,17 +301,31 @@ if git -C "$SESSION_DIR" rev-parse --git-dir >/dev/null 2>&1; then
             AUTO_MSG=$(git -C "$SESSION_DIR" log -1 --format=%B "$SHADOW_REF" 2>/dev/null || true)
             RECORDED_BASE=$(printf '%s\n' "$AUTO_MSG" | sed -n 's/^cs-base:[[:space:]]*//p')
 
-            # A going unattended run has nobody to answer, so it parks the choice
-            # and leaves the snapshot as it is.
+            # The commands below name the snapshot as CRASH_REF. A going
+            # unattended run has nobody to answer, so it parks the choice and
+            # goes on writing, and each write moves the autosave ref
+            # (autosave-commits.sh) and SessionEnd deletes it. Its commands name
+            # a pin on the snapshot instead, refs/worktree/cs/parked/<commit>,
+            # which neither moves nor deletes; the parked restore and discard
+            # commands remove it, and nothing else does.
+            CRASH_REF="$SHADOW_REF"
             CRASH_ASK="IMPORTANT: Before starting any other work, ask the user (use AskUserQuestion) whether to restore or discard these changes."
-            [ -z "$RUN_GOING" ] || CRASH_ASK="IMPORTANT: nobody can answer in this unattended run whether to restore or discard these changes, so do neither: write them, with the commands below, to .cs/local/unattended/notes/parked.md, then go on with the work."
+            if [ -n "$RUN_GOING" ]; then
+                CRASH_ASK="IMPORTANT: nobody can answer in this unattended run whether to restore or discard these changes, so do neither: write them, with the commands below, to .cs/local/unattended/notes/parked.md, then go on with the work."
+                _crash_commit=$(git -C "$SESSION_DIR" rev-parse -q --verify "$SHADOW_REF^{commit}" 2>/dev/null || true)
+                if [ -n "$_crash_commit" ] && git -C "$SESSION_DIR" update-ref "refs/worktree/cs/parked/$_crash_commit" "$_crash_commit" 2>/dev/null; then
+                    CRASH_REF="refs/worktree/cs/parked/$_crash_commit"
+                else
+                    CRASH_ASK="$CRASH_ASK cs could not pin the snapshot (commit ${_crash_commit:-unknown}), so the commands below restore it only until this run's next write moves $SHADOW_REF: write that to parked.md too."
+                fi
+            fi
             CRASH_HEAD="CRASH RECOVERY: The previous session ended without saving (crash or timeout). Autosaved changes were found in ${CRASH_FILE_COUNT} file(s)${CRASH_LIST_NOTE}:\n\n${CRASH_FILES}\n\nDiff summary:\n${CRASH_DIFF}\n\n${CRASH_ASK}"
             if [ -n "$RECORDED_BASE" ] && [ -n "$CURRENT_HEAD" ] && [ "$RECORDED_BASE" = "$CURRENT_HEAD" ]; then
                 # The restore runs later (after the user answers), by which time
                 # HEAD may have moved. Bake the base check into the command so it
                 # re-verifies at execution and refuses rather than splicing a
                 # stale snapshot over moved history.
-                CRASH_CONTEXT="${CRASH_HEAD} Warning: restoring overwrites any current uncommitted changes to the listed files. To restore, run: git -C \"$SESSION_DIR\" rev-parse HEAD | grep -qx $RECORDED_BASE && git -C \"$SESSION_DIR\" checkout $SHADOW_REF -- . && git -C \"$SESSION_DIR\" update-ref -d $SHADOW_REF || echo \"REFUSED: HEAD moved since the snapshot; restore per file with: git -C $SESSION_DIR checkout $SHADOW_REF -- <file>\"\nTo discard, run: git -C \"$SESSION_DIR\" update-ref -d $SHADOW_REF"
+                CRASH_CONTEXT="${CRASH_HEAD} Warning: restoring overwrites any current uncommitted changes to the listed files. To restore, run: git -C \"$SESSION_DIR\" rev-parse HEAD | grep -qx $RECORDED_BASE && git -C \"$SESSION_DIR\" checkout $CRASH_REF -- . && git -C \"$SESSION_DIR\" update-ref -d $CRASH_REF || echo \"REFUSED: HEAD moved since the snapshot; restore per file with: git -C $SESSION_DIR checkout $CRASH_REF -- <file>\"\nTo discard, run: git -C \"$SESSION_DIR\" update-ref -d $CRASH_REF"
             else
                 # Distinguish a genuinely moved HEAD from a snapshot whose base
                 # is simply unrecorded (a pre-upgrade autosave): claiming "HEAD
@@ -321,7 +335,7 @@ if git -C "$SESSION_DIR" rev-parse --git-dir >/dev/null 2>&1; then
                 else
                     CRASH_WHY="HEAD has moved since this snapshot was taken (recorded base ${RECORDED_BASE}, current HEAD ${CURRENT_HEAD:-unknown})."
                 fi
-                CRASH_CONTEXT="${CRASH_HEAD} WARNING: ${CRASH_WHY} A blanket restore would overwrite committed work with a divergent snapshot, so it is NOT offered. Inspect and restore per file, e.g.: git -C \"$SESSION_DIR\" diff HEAD $SHADOW_REF -- <file> then git -C \"$SESSION_DIR\" checkout $SHADOW_REF -- <file>\nTo discard the snapshot once reviewed, run: git -C \"$SESSION_DIR\" update-ref -d $SHADOW_REF"
+                CRASH_CONTEXT="${CRASH_HEAD} WARNING: ${CRASH_WHY} A blanket restore would overwrite committed work with a divergent snapshot, so it is NOT offered. Inspect and restore per file, e.g.: git -C \"$SESSION_DIR\" diff HEAD $CRASH_REF -- <file> then git -C \"$SESSION_DIR\" checkout $CRASH_REF -- <file>\nTo discard the snapshot once reviewed, run: git -C \"$SESSION_DIR\" update-ref -d $CRASH_REF"
             fi
             cs_append_inside "$SESSION_LOG" \
                 echo "[$(date '+%Y-%m-%d %H:%M:%S')] Crash recovery: found ${CRASH_FILE_COUNT} unsaved file(s), awaiting user decision" || true
