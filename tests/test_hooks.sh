@@ -3143,7 +3143,7 @@ test_session_start_sibling_block_stays_out_while_this_sessions_run_is_going() {
     create_sibling_session "other-work" "Some other work"
     local run="$CS_SESSIONS_ROOT/.unattended/$CLAUDE_SESSION_NAME" state context
     mkdir -p "$run"
-    for state in running verifying done parked; do
+    for state in running verifying 'done' parked; do
         printf '%s\n' "$state" > "$run/state"
         context=$(echo '{"session_id":"test","source":"resume","cwd":"'"$CLAUDE_SESSION_DIR"'","hook_event_name":"SessionStart"}' \
             | bash "$HOOKS_DIR/session-start.sh" 2>/dev/null | jq -r '.hookSpecificOutput.additionalContext')

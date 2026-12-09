@@ -1120,7 +1120,7 @@ test_drain_leaves_a_queue_linked_out_of_the_session_alone() {
 test_kick_wake_in_a_going_run_parks_what_needs_an_answer() {
     local kick="$CLAUDE_SESSION_META_DIR/local/rotation-kick" run="$CS_SESSIONS_ROOT/.unattended/$CLAUDE_SESSION_NAME" state wake rc
     mkdir -p "$kick" "$run"
-    for state in running verifying done parked; do
+    for state in running verifying 'done' parked; do
         printf '%s\n' "$state" > "$run/state"
         rm -f "$kick/delivered"
         : > "$kick/rotation.kick"

@@ -347,7 +347,7 @@ test_recovery_in_a_going_run_parks_the_choice() {
     local ref=refs/worktree/cs/session/10000000-0000-0000-0000-000000000001 run state output
     run="$CS_SESSIONS_ROOT/.unattended/$CLAUDE_SESSION_NAME"
     mkdir -p "$run"
-    for state in running verifying done parked; do
+    for state in running verifying 'done' parked; do
         printf '%s\n' "$state" > "$run/state"
         (
             cd "$CLAUDE_SESSION_DIR"

@@ -2182,7 +2182,7 @@ test_rotation_preamble_reconciles_the_inherited_native_tasks() {
 # as a person may be back.
 test_rotation_preamble_in_a_going_run_parks_what_needs_an_answer() {
     local state out run
-    for state in running verifying done parked; do
+    for state in running verifying 'done' parked; do
         _rot_hook_session "rot-run-$state"
         _seed_handoff "$CLAUDE_SESSION_DIR" "2026-07-16-test.md" "unconsumed"
         printf '%s\n' "2026-07-16-test.md" > "$CLAUDE_SESSION_META_DIR/local/pending-handoff"

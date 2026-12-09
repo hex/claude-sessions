@@ -226,7 +226,7 @@ test_guideline_stays_out_while_this_sessions_run_is_going() {
     mkdir -p "$run" "$CS_SESSIONS_ROOT/.unattended/other"
     printf 'running\n' > "$CS_SESSIONS_ROOT/.unattended/other/state"
     printf 'running\n' > "$TEST_TMPDIR/running-state"
-    for state in running verifying done parked bogus link none; do
+    for state in running verifying 'done' parked bogus link none; do
         rm -f "$run/state"
         case "$state" in
             link) ln -s "$TEST_TMPDIR/running-state" "$run/state" ;;

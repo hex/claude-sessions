@@ -1488,6 +1488,7 @@ cs_run_git_folders() {  # run dir
 # the run, so a run that ended reads done or parked. Read with the read
 # builtin alone, no fork: scope-prompt.sh asks on every prompt and
 # stop-blocks.sh on every Stop of every session. Returns 0 whatever it finds.
+# shellcheck disable=SC2034  # CS_RUN_STATE is read by the hooks that call it
 cs_run_state() {  # session name
     local f line=""
     CS_RUN_STATE=""
