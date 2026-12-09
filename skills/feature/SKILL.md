@@ -103,7 +103,9 @@ Run each line on its own, with the path in place of `$brief`.
 Add `--task "..."` lines only for work that is a checklist item on its own;
 the brief already carries the feature. Let the permission prompt on
 `cs -spawn` stand: that prompt is the user's confirmation that a worktree, a
-branch and a window are about to exist. Never work around it.
+branch and a window are about to exist. Never work around it. When the user
+denies it, the skill stops: remove the brief file (`rm -f` and its path) and
+say no feature session started.
 
 cs refuses when the name is invalid, the brief lacks one of its sections,
 tmux is missing, the session is already live, or a pending spawn for the
