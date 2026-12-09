@@ -110,6 +110,19 @@ scanned_files() {
     )
 }
 
+# Fails when a file in $@, a path from the top of the checkout, calls mktemp
+# without a template, naming each call, or when the scan cannot read one of
+# them: a file it could not open has no findings to show.
+files_hold_no_templateless_mktemp() {  # file...
+    local out err="$TEST_TMPDIR/scan-errors"
+    out="$(cd "$SCRIPT_DIR/.." && templateless_mktemps "$@" 2>"$err")" || {
+        echo "  FAIL: the scan could not read every file it was given: $(cat "$err")"
+        return 1
+    }
+    assert_eq "" "$out" \
+        'every mktemp names a template (mktemp -d "${TMPDIR:-/tmp}/name.XXXXXX"; hooks/prompt-rewriter-model.sh names the per-user folder instead of TMPDIR)' || return 1
+}
+
 # The scan names a templateless mktemp wherever a command can start, and
 # nothing else. The fixture spells mktemp through $m, so this file holds no
 # call of the kind it looks for.
@@ -151,7 +164,7 @@ exec "\$${m}_bin" "\\\$@"
 $m --tmpdir
 /usr/bin/$m -d "\${TMPDIR:-/tmp}/name.XXXXXX"
 FIXTURE
-    out="$(templateless_mktemps "$f")"
+    out="$(templateless_mktemps "$f")" || return 1
     assert_eq "$f:1: $m
 $f:2: d=\$($m -d)
 $f:3: f=\$($m) || exit 1
@@ -195,6 +208,16 @@ FIXTURE
 $f:9:    f=\$($m)" "$out" "the scan's findings on the markdown fixture" || return 1
 }
 
+# A file the scan cannot open fails the check: it has no findings to show, and
+# an empty list must not read as a clean one.
+test_the_check_fails_on_a_file_the_scan_cannot_read() {
+    local out status=0
+    out="$(files_hold_no_templateless_mktemp "$TEST_TMPDIR/missing.sh")" || status=$?
+    assert_eq 1 "$status" "the check's exit status on a missing file" || return 1
+    assert_output_contains "$out" "^  FAIL: the scan could not read every file it was given: .*missing\.sh" \
+        "the failure names the file the scan could not open" || return 1
+}
+
 # No file the scan reads calls mktemp without a template.
 test_no_scanned_file_calls_mktemp_without_a_template() {
     local files f
@@ -206,8 +229,7 @@ test_no_scanned_file_calls_mktemp_without_a_template() {
         assert_eq "$f" "$(printf '%s\n' "$files" | grep -x -F -- "$f")" "the scan covers $f" || return 1
     done
     # shellcheck disable=SC2086  # one file a word: no scanned path holds a space
-    assert_eq "" "$(cd "$SCRIPT_DIR/.." && templateless_mktemps $files)" \
-        'every mktemp names a template (mktemp -d "${TMPDIR:-/tmp}/name.XXXXXX"; hooks/prompt-rewriter-model.sh names the per-user folder instead of TMPDIR)' || return 1
+    files_hold_no_templateless_mktemp $files || return 1
 }
 
 echo ""
@@ -217,6 +239,7 @@ echo ""
 
 run_test test_mktemp_scan_flags_a_call_without_a_template_only
 run_test test_mktemp_scan_reads_only_the_shell_fences_of_a_markdown_file
+run_test test_the_check_fails_on_a_file_the_scan_cannot_read
 run_test test_no_scanned_file_calls_mktemp_without_a_template
 
 report_results
