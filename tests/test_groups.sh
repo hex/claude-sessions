@@ -1480,7 +1480,7 @@ test_a_call_without_a_job_dies_by_the_signal_that_ends_it() {
             TERM*) want="$CS_BIN: line L: P Terminated: 15" ;;
             HUP*) want="$CS_BIN: line L: P Hangup: 1" ;;
         esac
-        assert_eq "$want" "$(sed -E 's/: line [0-9]+: [0-9]+ (Terminated: 15|Hangup: 1) .*$/: line L: P \1/' "$TEST_TMPDIR/err")" \
+        assert_eq "$want" "$(sed -E 's/: line [0-9]+: +[0-9]+ (Terminated: 15|Hangup: 1) .*$/: line L: P \1/' "$TEST_TMPDIR/err")" \
             "stderr when SIG$sig ends the call" || return 1
     done
 }
