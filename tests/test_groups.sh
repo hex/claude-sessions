@@ -2515,7 +2515,7 @@ test_a_job_sent_by_mail_and_by_spawn_is_taken_once() {
             assert_not_exists "$game/.cs/brief.md" "no brief" || return 1
             cmp -s "$TEST_TMPDIR/taken-by-mail" "$claim/taken" || { echo "  FAIL: the mail's take did not stand as written"; return 1; }
             assert_eq "route: mail" "$(sed -n 1p "$claim/taken")" "the mail's take stands" || return 1
-            assert_eq "1" "$(ls "$game/.cs/local/queue" | grep -c .)" "the queue holds the task once" || return 1
+            assert_eq "1" "$(ls -A "$game/.cs/local/queue" | wc -l | tr -d ' ')" "the queue holds the task once" || return 1
             assert_output_not_contains "$(_argv | tail -n 1)" "Spawned by" "claude starts with no kick" || return 1
             _in_group studio job-close "$id" --as abandoned > /dev/null || return 1
             rm -f "$game/.cs/local/queue"/*
