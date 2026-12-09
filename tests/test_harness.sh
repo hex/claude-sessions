@@ -455,6 +455,24 @@ run_test test_stuck' "TMPDIR=$tmp")"
     assert_output_contains "$out" '^exit=1$' "the suite exits 1: $out" || return 1
 }
 
+# run_test fails a test whose setup temp dir is still there after teardown,
+# naming the dir. Here a helper calls setup again inside the test, so teardown
+# removes the second dir and the first stays. The throwaway suite's TMPDIR is
+# this test's own, so the dir left behind goes with it.
+test_a_test_whose_setup_temp_dir_outlives_teardown_fails() {
+    local tmp="$TEST_TMPDIR/tmp" out left
+    mkdir "$tmp" || return 1
+    out="$(run_throwaway_suite 'seed() { setup; }
+test_leaves() { seed; }
+test_ok() { return 0; }
+run_test test_leaves
+run_test test_ok' "TMPDIR=$tmp")"
+    left="$(echo "$tmp"/cs-test.*)"
+    assert_eq "  FAIL: test_leaves left $left, the temp dir setup made for it, behind after teardown" \
+        "$(grep -F 'behind after teardown' <<< "$out")" "the failure names the dir left behind: $out" || return 1
+    assert_output_contains "$out" '^Results: 1/2 passed, 1 failed$' "the leak fails its test only: $out" || return 1
+}
+
 run_test test_output_contains_survives_an_early_match_in_a_large_output
 run_test test_output_not_contains_survives_a_large_output
 run_test test_output_contains_still_fails_on_a_real_miss
@@ -481,4 +499,5 @@ run_test test_a_suite_that_scrubs_cs_variables_still_fails_a_declared_missing_to
 run_test test_a_suite_that_scrubs_cs_variables_still_records_its_skips
 run_test test_a_suite_stops_when_its_temp_root_cannot_be_made
 run_test test_a_suite_fails_when_its_temp_dir_cannot_be_removed
+run_test test_a_test_whose_setup_temp_dir_outlives_teardown_fails
 report_results
