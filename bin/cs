@@ -19079,7 +19079,8 @@ _queue_accept() {  # qdir, message id
 # The claim is published when there is none and taken by the mail route;
 # the snapshot is written now only when the member runs, else the checkout
 # gate writes it at the member's next open. A take that fails releases a
-# claim this call published.
+# claim this call published, when it still names this job and nobody took
+# it: one a session took meanwhile is that session's.
 _queue_accept_take_job() {  # message id, group, job
     local member="${CLAUDE_SESSION_NAME:-}" folder rec rc=0 kind f1 f2 key top published=""
     _job_id_ok "$3" || error "message $1 names a job that is no job id: $(_cs_plain_name "$3" 60); nothing queued"
@@ -19108,8 +19109,17 @@ _queue_accept_take_job() {  # message id, group, job
             || error "message $1 carries job $2/$3, which cs could not claim on $member's checkout; nothing queued"
     fi
     if ! ( _claim_take "$key" "$2" "$3" mail "$member" ); then
-        [ -z "$published" ] || ( _claim_release "$key" "$2" "$3" ) \
-            || printf '%s\n' "cs: the claim of job $2/$3 this accept published on $top stays; close the job to release it" >&2
+        if [ -n "$published" ]; then
+            rc=0
+            rec=$(cs_checkout_claim "$folder") || rc=$?
+            case "$rc:$rec" in
+                0:claim$'\037'"$2"$'\037'"$3"$'\037'*$'\037'-$'\037'*)
+                    ( _claim_release "$key" "$2" "$3" ) \
+                        || printf '%s\n' "cs: the claim of job $2/$3 this accept published on $top stays; close the job to release it" >&2
+                    ;;
+                *) ;;
+            esac
+        fi
         error "message $1 carries job $2/$3, which is not taken; nothing queued"
     fi
     if cs_session_running "$member"; then

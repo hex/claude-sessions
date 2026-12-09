@@ -2462,6 +2462,59 @@ test_a_job_sent_by_mail_and_by_spawn_is_taken_once() {
     done
 }
 
+# An accept that loses the take leaves the winner's claim alone. Between the
+# accept's read of who writes in the checkout and its publish, the group
+# sends the job again by spawn and the member's window takes it (run here
+# from inside the accept's own ps scan): the accept is refused, and the
+# window's claim, take, snapshot, head and branch stand, so the worker's
+# commit for the job still lands.
+test_an_accept_that_loses_the_take_keeps_the_winners_claim() {
+    local id game claim mid out rc=0 sha
+    _studio_with_consenting_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    printf '# Brief\n\nPaint the sky.\n' > "$TEST_TMPDIR/brief.md"
+    id=$(_in_group studio job-new --member game --mode write --write art/ --brief "$TEST_TMPDIR/brief.md") || return 1
+    printf '%s\n' "claude --name game" > "$TEST_TMPDIR/ps-lines"
+    _in_group studio job-send "$id" > /dev/null 2>&1 || return 1
+    mid=$(jq -r .id "$game/.cs/local/mail/new"/*.json)
+    : > "$TEST_TMPDIR/ps-lines"
+    cat > "$TEST_TMPDIR/racing-ps" << PSSTUB
+#!/bin/bash
+for _arg in "\$@"; do
+    case "\$_arg" in
+        -*A*o|-Ao|args=)
+            if [ ! -e "$TEST_TMPDIR/raced" ]; then
+                : > "$TEST_TMPDIR/raced"
+                (
+                    export CS_PS_BIN="$TEST_TMPDIR/fake-ps"
+                    unset CLAUDE_SESSION_NAME CLAUDE_SESSION_DIR CLAUDE_SESSION_META_DIR
+                    CLAUDE_SESSION_NAME=studio CLAUDE_SESSION_DIR="$CS_SESSIONS_ROOT/studio" \\
+                        CLAUDE_SESSION_META_DIR="$CS_SESSIONS_ROOT/studio/.cs" "$CS_BIN" -group job-send "$id" || exit 1
+                    CS_UNATTENDED=1 CS_SPAWN_TOKEN="\$(sed -n 1p "$CS_SESSIONS_ROOT/.spawn/game.seed")" "$CS_BIN" game < /dev/null
+                ) > "$TEST_TMPDIR/raced.log" 2>&1 || echo "failed: \$?" >> "$TEST_TMPDIR/raced.log"
+            fi
+            exec cat "$TEST_TMPDIR/ps-lines" ;;
+    esac
+done
+exec /bin/ps "\$@"
+PSSTUB
+    chmod +x "$TEST_TMPDIR/racing-ps"
+    out=$(CS_PS_BIN="$TEST_TMPDIR/racing-ps" env -u CLAUDE_SESSION_NAME "$CS_BIN" game -queue accept "$mid" 2>&1) || rc=$?
+    assert_file_exists "$TEST_TMPDIR/raced" "the send and the window ran inside the accept" || return 1
+    assert_output_not_contains "$(cat "$TEST_TMPDIR/raced.log")" "failed:" "and both went through" || return 1
+    assert_eq "1" "$rc" "the accept exits 1: $out" || return 1
+    assert_eq "$(printf 'Error: job studio/%s is already taken (route spawn, by session game)\nError: message %s carries job studio/%s, which is not taken; nothing queued' "$id" "$mid" "$id")" \
+        "$out" "it names the take that won" || return 1
+    claim=$(_claim_dir "$game")
+    assert_eq "branch claim head snapshot taken" "$(ls "$claim" | tr '\n' ' ' | sed 's/ $//')" "the window's claim and its facts stand" || return 1
+    assert_eq "route: spawn|session: game" "$(sed -n 1p "$claim/taken")|$(sed -n 2p "$claim/taken")" "the take is the window's" || return 1
+    assert_eq "$(printf '%s\037game\037taken\037spawn\037-' "$id")" "$(_in_group studio jobs --porcelain)" "the job is taken, by spawn" || return 1
+    assert_eq "" "$(ls -A "$game/.cs/local/queue" 2> /dev/null)" "nothing is queued" || return 1
+    mkdir -p "$game/art" && printf 'sky\n' > "$game/art/sky.txt"
+    sha=$(_commit_for_job game "studio/$id" "Paint the sky" art/sky.txt) || return 1
+    assert_eq "$sha" "$(git -C "$game" rev-parse HEAD)" "the worker's commit for the job lands" || return 1
+}
+
 # A group opened through a link sends a job by either route in its folder's
 # name: the seed's line 2 and the mail's from are studio, so the spawned
 # window and the mail's accept each take the job for the real group.
@@ -2661,6 +2714,7 @@ run_test test_cs_msg_never_takes_a_job_from_the_environment
 run_test test_accepting_job_mail_takes_the_job_before_it_queues_the_task
 run_test test_accepting_forged_job_mail_is_refused_with_nothing_queued
 run_test test_a_job_sent_by_mail_and_by_spawn_is_taken_once
+run_test test_an_accept_that_loses_the_take_keeps_the_winners_claim
 run_test test_a_group_opened_through_a_link_sends_jobs_in_its_folders_name
 run_test test_job_send_again_replaces_its_own_seed_and_a_failed_spawn_releases_its_claim
 run_test test_job_send_again_follows_a_spawn_that_failed_after_staging_its_seed
