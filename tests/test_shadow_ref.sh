@@ -393,7 +393,7 @@ test_recovery_parked_by_a_going_run_restores_after_the_run_writes_and_ends() {
         (
             cd "$CLAUDE_SESSION_DIR"
             echo "recovered content" > recovered.txt
-            TEMP_INDEX=$(mktemp)
+            TEMP_INDEX=$(mktemp "${TMPDIR:-/tmp}/cs-autosave-index.XXXXXX")
             cp .git/index "$TEMP_INDEX"
             GIT_INDEX_FILE="$TEMP_INDEX" git add recovered.txt
             tree=$(GIT_INDEX_FILE="$TEMP_INDEX" git write-tree)
