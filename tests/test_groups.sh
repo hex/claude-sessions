@@ -2098,9 +2098,10 @@ test_a_spawned_members_window_takes_its_job_and_writes_the_snapshot() {
 }
 
 # A job's seed whose job is over by the time it is opened (closed, or its
-# group or job record gone) is dropped with one line, and the open goes on
-# with no brief and no take; a seed whose job is another member's, or whose
-# job is no job id, stops the open and stays staged (architecture 9.16).
+# group no session) is dropped with one line, and the open goes on with no
+# brief and no take; a seed whose job is another member's, whose job is no
+# job id, or whose job its group, still a session, has no record of, stops
+# the open and stays staged (architecture 9.16).
 test_a_seed_whose_job_is_over_is_dropped_and_a_wrong_one_stops_the_open() {
     local id idb game seed="$CS_SESSIONS_ROOT/.spawn/game.seed" tok out rc tab=$'\t' line2 expected
     _studio_with_consenting_game || return 1
@@ -2120,7 +2121,7 @@ test_a_seed_whose_job_is_over_is_dropped_and_a_wrong_one_stops_the_open() {
     assert_output_not_contains "$(_argv | tail -n 1)" "Spawned by" "claude starts with no kick" || return 1
 
     idb=$(_in_group studio job-new --member backend --mode write --write art/ --brief "$TEST_TMPDIR/brief.md") || return 1
-    for line2 in "studio${tab}$idb" "studio${tab}bad/id" "gone${tab}$idb"; do
+    for line2 in "studio${tab}$idb" "studio${tab}bad/id" "studio${tab}1765000000-1-1" "gone${tab}$idb"; do
         mkdir -p "$CS_SESSIONS_ROOT/.spawn"
         printf '%s\n%s\n%s\n%s' "$tok" "$line2" "--- cs-spawn-brief ---" "brief" > "$seed"
         rc=0
@@ -2134,6 +2135,7 @@ test_a_seed_whose_job_is_over_is_dropped_and_a_wrong_one_stops_the_open() {
                 continue
                 ;;
             *bad/id) expected="Error: Spawn seed $seed names a job that is no job id: bad/id (seed kept; remove it with rm '$seed', then re-open the session)" ;;
+            *1765000000-1-1) expected="$(printf 'Error: job studio/1765000000-1-1: studio has no such job\nError: Spawn seed %s: job studio/1765000000-1-1 cannot be taken here (seed kept)' "$seed")" ;;
             *) expected="$(printf 'Error: job studio/%s is for backend, not game\nError: Spawn seed %s: job studio/%s cannot be taken here (seed kept)' "$idb" "$seed" "$idb")" ;;
         esac
         assert_eq "1" "$rc" "the open over $line2 exits 1" || return 1

@@ -227,9 +227,11 @@ _resume_menu_row() {  # key color label consequence
 }
 
 # Why job <group>/<id>, which a spawn seed names, is over, on stdout: it is
-# closed (its outcome named), its group is no session, or its record is
-# gone. rc 1, printing nothing, while the job is open, and for a spawner
-# that is no session name, which the take refuses (captured).
+# closed (its outcome named), or its group is no session. rc 1, printing
+# nothing, while the job is open, for a spawner that is no session name,
+# and for a job its group, still a session, has no record of (one the
+# group never made, or a record removed by hand): the take refuses each
+# (captured).
 _launch_seed_job_over() {  # group, id
     local jobdir="$SESSIONS_ROOT/$1/.cs/local/jobs/$2"
     case "$1" in
@@ -238,10 +240,6 @@ _launch_seed_job_over() {  # group, id
     ( validate_session_name "$1" ) > /dev/null 2>&1 || return 1
     if ! is_session_dir "$SESSIONS_ROOT/$1"; then
         printf '%s is no session\n' "$1"
-        return 0
-    fi
-    if [ ! -d "$jobdir" ]; then
-        printf 'the record of the job is gone from %s\n' "$1"
         return 0
     fi
     [ -f "$jobdir/outcome" ] || return 1
@@ -709,9 +707,9 @@ EOF
                 fi
             fi
         fi
-        # A job's seed whose job is over (closed, or its group or record
-        # gone) has nothing left to take: it is dropped with one line, and
-        # the open goes on with no brief (architecture 9.16).
+        # A job's seed whose job is over (closed, or its group no session)
+        # has nothing left to take: it is dropped with one line, and the
+        # open goes on with no brief (architecture 9.16).
         local _over
         if [ "${_consume:-0}" = 1 ] && [ -n "$_seed_has_job" ] && _over=$(_launch_seed_job_over "$_spawner" "$_seed_job"); then
             _CS_SPAWN_CLAIM=""
