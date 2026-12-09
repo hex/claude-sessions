@@ -79,7 +79,7 @@ LOOKS_SECRET_DEF='
                  and (([match("/"; "g")] | length) <= 1)));
 '
 
-workdir="$(mktemp -d)"
+workdir="$(mktemp -d "${TMPDIR:-/tmp}/write-as-me-corpus.XXXXXX")"
 trap 'rm -rf "$workdir"' EXIT
 
 # Transcripts sit one level deep (<project>/<session>.jsonl). Subagent

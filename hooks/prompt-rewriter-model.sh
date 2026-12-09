@@ -49,7 +49,7 @@ cfg="${XDG_CACHE_HOME:-$HOME/.cache}/cs/rewrite-config"
 # into the composer, that would let a local user choose the prompt this user's
 # agent then runs: a worse defect than the leak this fix exists to close. mktemp
 # creates with mode 700, so the call runs somewhere private either way.
-_rundir=$(mktemp -d 2>/dev/null) || _rundir=""
+_rundir=$(mktemp -d "${TMPDIR:-/tmp}/cs-rewrite-run.XXXXXX" 2>/dev/null) || _rundir=""
 if [ -n "$_rundir" ]; then
     trap 'rm -rf "$_rundir" 2>/dev/null || true' EXIT
 else

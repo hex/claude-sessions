@@ -8,7 +8,7 @@ source "$SCRIPT_DIR/test_lib.sh"
 VENDOR="$SCRIPT_DIR/../hooks/prompt-rewriter-vendor.sh"
 
 setup() {
-    TEST_TMPDIR="$(mktemp -d)"
+    TEST_TMPDIR="$(make_temp_dir test_prompt_rewriter_vendor)"
     local _v
     while IFS='=' read -r _v _; do
         case "$_v" in
@@ -239,25 +239,25 @@ _group_runs_curl() {  # pgid
     [ -n "$(pgrep -g "$1" -f 'sleep 30' 2>/dev/null)" ]
 }
 
+# Exits 0 once process group <pgid> has no process left.
+_group_gone() {  # pgid
+    [ -z "$(pgrep -g "$1" 2>/dev/null)" ]
+}
+
 # The shim's cancel handler signals the rewriter's whole process group, so this
 # script is killed mid-call as a matter of routine, not as an edge case. Cleaning
 # up only on the way out of the normal path leaves the mode-600 config file
 # behind — and that file holds the API key.
 #
-# BSD mktemp ignores TMPDIR (it resolves the per-user directory through confstr),
-# so the temp files cannot be redirected into the test's own tree. The assertion
-# diffs the real temp directory instead and inspects only what this run added.
+# The temp files land under TMPDIR, so the run points TMPDIR at a directory of
+# its own. The key is seen there while curl runs, which shows the files are
+# watched where they are made, and nothing is left there once the run is killed.
 test_a_killed_rewrite_leaves_no_credential_on_disk() {
-    # Unique per run: the temp directory is shared machine-wide, so a concurrent
-    # run of this same suite would otherwise leave a file carrying the identical
-    # key and this run would read it as its own leak.
     local fake_key
     fake_key="AIza""SyNotAReal$$"
     fake_bin curl 'sleep 30'
-    local tmproot before after leaked
-    tmproot=$(dirname "$(mktemp -u)")
-    before="$TEST_TMPDIR/before"
-    ls -A "$tmproot" > "$before" 2>/dev/null
+    local tmp="$TEST_TMPDIR/tmp"
+    mkdir -p "$tmp"
 
     # Job control for the fork alone, so the rewriter and its curl land in one
     # process group this test can address as a unit — exactly what the shim does
@@ -265,11 +265,13 @@ test_a_killed_rewrite_leaves_no_credential_on_disk() {
     # process on the machine matching it, including a concurrent run of this very
     # suite, and the two would kill each other's processes.
     set -m
-    ( printf 'fix the login thing' | CS_REWRITE_PROVIDER=gemini \
+    ( printf 'fix the login thing' | TMPDIR="$tmp" CS_REWRITE_PROVIDER=gemini \
         GEMINI_API_KEY="$fake_key" "$VENDOR" >/dev/null 2>&1 ) &
     local pid=$!
     set +m
     wait_until _group_runs_curl "$pid" || { echo "the API arm never reached curl"; return 1; }
+    local made
+    made=$(grep -l -F -- "$fake_key" "$tmp"/* 2>/dev/null | wc -l | tr -d ' ')
 
     # The whole group, exactly as the shim's cancel handler does. Signalling the
     # script alone would leave it blocked in curl with the cleanup unreached,
@@ -277,21 +279,12 @@ test_a_killed_rewrite_leaves_no_credential_on_disk() {
     # production never produces.
     kill -TERM "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null
     wait "$pid" 2>/dev/null
+    # That wait reaps the subshell around the pipeline, which dies at the
+    # signal; the rewriter runs its cleanup after it, so the group must empty.
+    wait_until _group_gone "$pid" || { echo "the rewriter outlived the signal"; return 1; }
 
-    # Only files this run created are inspected; the shared temp directory holds
-    # other processes' files and none of them are ours to read.
-    after="$TEST_TMPDIR/after"
-    ls -A "$tmproot" > "$after" 2>/dev/null
-    leaked=0
-    while IFS= read -r f; do
-        [ -f "$tmproot/$f" ] || continue
-        if grep -ql "$fake_key" "$tmproot/$f" 2>/dev/null; then
-            echo "a killed rewrite left the API key in $tmproot/$f"
-            rm -f "$tmproot/$f"
-            leaked=1
-        fi
-    done < <(comm -13 "$before" "$after" 2>/dev/null)
-    [ "$leaked" -eq 0 ]
+    assert_eq 1 "$made" "the file holding the key is made under TMPDIR" || return 1
+    assert_eq "" "$(ls -A "$tmp")" "a killed rewrite leaves no temp file, the one holding the key included" || return 1
 }
 
 # The shim paints its header before the rewrite starts, so it has to know which
