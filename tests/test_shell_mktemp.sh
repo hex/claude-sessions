@@ -43,7 +43,7 @@ templateless_mktemps() {  # file...
     awk '
         BEGIN {
             before = "(^|[;&|()`{!]|(^|[ \t;&|(])(then|do|else|if|elif|while|until|time))[ \t]*$"
-            path = "[^ \t;&|()<>`\"\047]*/$"
+            path = "[^ \t;&|()<>`\"\047=]*/$"
             word = "^([^ \t;&|()<>`\"\047]|\"[^\"]*\"|\047[^\047]*\047)+"
             redirect = "^[0-9]*(<>|>>|>\\||&>>|&>|[<>]&?)"
         }
@@ -163,6 +163,7 @@ echo "$m: stub refused"
 exec "\$${m}_bin" "\\\$@"
 $m --tmpdir
 /usr/bin/$m -d "\${TMPDIR:-/tmp}/name.XXXXXX"
+x=/usr/bin/$m
 FIXTURE
     out="$(templateless_mktemps "$f")" || return 1
     assert_eq "$f:1: $m
