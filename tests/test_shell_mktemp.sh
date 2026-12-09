@@ -31,14 +31,20 @@ teardown() {
 # on. A .md file is read only inside its bash, sh and shell code fences.
 # It reads lines, not shell grammar, so some calls go unseen: one behind an
 # assignment prefix or a command word (TMPDIR=x mktemp, command mktemp, exec
-# mktemp), one whose name is a variable or is built at run time, one quoted as
-# a command name ("$bin/mktemp" -d), one inside a quoted string run by sh -c,
-# an eval or a trap body, one whose options come from a variable ($opts, read
-# as the template), one in a markdown fence that is unlabelled, labelled
-# otherwise or opened with ~~~, and GNU's -p DIR with no template. A template
-# is not checked to sit under TMPDIR: "mktemp -d /tmp/x.XXXXXX" passes. A
-# templateless mktemp in a trailing comment, a heredoc body or a quoted string
-# that looks like a command is reported.
+# mktemp, env mktemp, sudo mktemp, xargs mktemp, coproc mktemp), one named
+# behind a backslash (\mktemp -d), one whose name is a variable or is built at
+# run time, one quoted as a command name ("$bin/mktemp" -d), one whose option
+# is quoted (mktemp "-d", and mktemp '-t' prefix: the quoted option is read as
+# the template), one inside a quoted string run by sh -c, an eval or a trap
+# body, one whose options come from a variable ($opts, read as the template),
+# one in a markdown fence that is unlabelled, opened with ~~~, set in a
+# blockquote (> ```bash), nested in a four-backtick fence, or labelled with
+# anything but bash, sh or shell alone (zsh, BASH, a space before bash, bash
+# title="x"), and GNU's -p DIR with no template. A template is not checked to
+# sit under TMPDIR: "mktemp -d /tmp/x.XXXXXX" passes. A templateless mktemp in
+# a trailing comment, a heredoc body or a quoted string that looks like a
+# command is reported, and so is "mktemp -- -t", where -t is the template and
+# the scan reads it as the option.
 templateless_mktemps() {  # file...
     awk '
         BEGIN {
