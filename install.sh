@@ -1743,7 +1743,7 @@ CS_PAYLOAD_SHA256=(
     "50d63ce0995e68fddd8503700c15f9585d11938c9cd3872a883146de7707c765  hooks/cs-iterm-tab.py"
     "21988bf58bb6fea15c6435445f4abc3a38f4c4a9a7db78c4ff4797650709ba3f  hooks/memory-index-guard.sh"
     "0202455687b8c8a584cfc1ecf0439de03e8f70fcb0062e479484fdfeb4b83147  hooks/prompt-rewriter.sh"
-    "55495c9365654522af07b975d1f75486c98be1c46f8d3cbdf28de93a791f688f  hooks/prompt-rewriter-model.sh"
+    "5754901b0bc83696164d9f127adcdb85a637af0da68988801cfb5532bdd2a7a3  hooks/prompt-rewriter-model.sh"
     "12f652d5dde509f2d6ed9922153210509e1dc3a809a6fe8abaca8d429b9f5910  hooks/prompt-rewriter-vendor.sh"
     "293b6da5250820f2247d1ba122cf4c732f0e987bc80cb8e7fe3500917d4f373f  hooks/wrap-sweep.md"
     "0d304935cf53b79ffa4fe35b1dc2eb7d64952f40f4bb632f642c494760e7ab9c  hooks/wrap-summary.md"
