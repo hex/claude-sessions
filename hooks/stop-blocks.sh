@@ -126,15 +126,28 @@ if ! command -v _cs_terminate_jsonl >/dev/null 2>&1; then
         cs_append_inside "$1" printf '\n' || true
     }
 fi
-# Nor can a run's state be read without the library's reader: a run whose
-# state file is there reads as unreadable, which parks it, rather than as no
-# run, which would leave it going with its rails off.
+# A library older than its run-state reader, under this hook, gets the
+# library's cs_run_state word for word, which tests/test_hooks.sh holds to the
+# library's text, so a run reads as it does with the reader. With no library
+# at all cs_private_dir answers nothing, the queue folder (QDIR) is empty, and
+# the run's Stop below is skipped whole: the Stop is let through and the run's
+# state is left as it is.
 if ! command -v cs_run_state >/dev/null 2>&1; then
-    cs_run_state() {  # session name
-        local f="${CS_SESSIONS_ROOT:-${HOME:-/nonexistent}/.claude-sessions}/.unattended/${1:-}/state"
-        CS_RUN_STATE=""
-        if [ -n "${1:-}" ] && { [ -e "$f" ] || [ -L "$f" ]; }; then CS_RUN_STATE=unreadable; fi
-    }
+cs_run_state() {  # session name
+    local f line=""
+    CS_RUN_STATE=""
+    [ -n "${1:-}" ] || return 0
+    f="${CS_SESSIONS_ROOT:-${HOME:-/nonexistent}/.claude-sessions}/.unattended/$1/state"
+    { [ -e "$f" ] || [ -L "$f" ]; } || return 0
+    CS_RUN_STATE=unreadable
+    if [ -f "$f" ] && [ ! -L "$f" ] \
+        && { IFS= read -r line < "$f" || [ -n "$line" ]; } 2>/dev/null; then
+        case "${line%%[[:space:]]*}" in
+            running|verifying|done|parked) CS_RUN_STATE="${line%%[[:space:]]*}" ;;
+        esac
+    fi
+    return 0
+}
 fi
 # Only run in cs sessions
 if ! cs_resolve_session ""; then
