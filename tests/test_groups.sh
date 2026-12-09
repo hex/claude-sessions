@@ -2419,11 +2419,11 @@ Error: message 1765000000-4242-$n carries job $from/$job, which game cannot take
 }
 
 # One job reaches a member by both routes, mail while it runs and a spawn
-# once it is closed, and either take refuses the other: an accept of the
-# mail before the spawned window opens leaves that window refused with its
-# seed kept and no brief, and a window that opened first leaves the mail's
-# accept refused with nothing queued (design test 2, mail half; one take
-# per job, set -C on taken).
+# once it is closed, and it is taken once: after an accept of the mail, the
+# spawned window drops its seed with one line naming the job and the mail
+# route, and opens with no brief, the queue holding the task once; a window
+# that opened first leaves the mail's accept refused with nothing queued
+# (design test 2, mail half; one take per job, set -C on taken).
 test_a_job_sent_by_mail_and_by_spawn_is_taken_once() {
     local id game seed="$CS_SESSIONS_ROOT/.spawn/game.seed" tok mid out rc claim
     _studio_with_consenting_game || return 1
@@ -2441,14 +2441,18 @@ test_a_job_sent_by_mail_and_by_spawn_is_taken_once() {
         rc=0
         if [ "$order" = mail-first ]; then
             env -u CLAUDE_SESSION_NAME "$CS_BIN" game -queue accept "$mid" > /dev/null 2>&1 || return 1
+            cp "$claim/taken" "$TEST_TMPDIR/taken-by-mail"
             out=$(CS_UNATTENDED=1 CS_SPAWN_TOKEN="$tok" "$CS_BIN" game <<< "" 2>&1) || rc=$?
-            assert_eq "1" "$rc" "the spawned window over a job taken by mail exits 1: $out" || return 1
-            assert_eq "$(printf 'Error: job studio/%s is already taken (route mail, by session game)\nError: Spawn seed %s: this open does not take job studio/%s (seed kept)' "$id" "$seed" "$id")" \
-                "$(printf '%s\n' "$out" | grep -F 'Error:')" "it names the take that won" || return 1
-            assert_eq "studio"$'\t'"$id" "$(sed -n 2p "$seed")" "the seed stays staged" || return 1
+            assert_eq "0" "$rc" "the spawned window over a job taken by mail opens: $out" || return 1
+            assert_eq "Spawn seed for job studio/$id dropped: it is taken by mail, by session game; game opens without its brief" \
+                "$(printf '%s\n' "$out" | grep -F 'dropped')" "one line names the job and the route that took it" || return 1
+            assert_eq "" "$(printf '%s\n' "$out" | grep -F 'Error:')" "and nothing is refused" || return 1
+            assert_eq "" "$(ls -A "$CS_SESSIONS_ROOT/.spawn")" "the seed is gone, not staged" || return 1
             assert_not_exists "$game/.cs/brief.md" "no brief" || return 1
+            cmp -s "$TEST_TMPDIR/taken-by-mail" "$claim/taken" || { echo "  FAIL: the mail's take did not stand as written"; return 1; }
             assert_eq "route: mail" "$(sed -n 1p "$claim/taken")" "the mail's take stands" || return 1
-            rm -f "$seed"
+            assert_eq "1" "$(ls "$game/.cs/local/queue" | grep -c .)" "the queue holds the task once" || return 1
+            assert_output_not_contains "$(_argv | tail -n 1)" "Spawned by" "claude starts with no kick" || return 1
             _in_group studio job-close "$id" --as abandoned > /dev/null || return 1
             rm -f "$game/.cs/local/queue"/*
         else
@@ -2515,6 +2519,51 @@ PSSTUB
     mkdir -p "$game/art" && printf 'sky\n' > "$game/art/sky.txt"
     sha=$(_commit_for_job game "studio/$id" "Paint the sky" art/sky.txt) || return 1
     assert_eq "$sha" "$(git -C "$game" rev-parse HEAD)" "the worker's commit for the job lands" || return 1
+}
+
+# An open that took its job with a seed and then stopped before the brief
+# arrived (here .cs/brief.md is a directory) keeps the seed, and the retry
+# its error names delivers the brief under the take it already holds: the
+# seed is the one job-send staged last (its token is the last in sent), so
+# taken is not written a second time. Another seed naming the same job is
+# still refused, as any second take is (design 4.3, design test 2).
+test_an_open_that_took_its_job_and_stopped_delivers_the_brief_on_the_retry() {
+    local id game claim seed="$CS_SESSIONS_ROOT/.spawn/game.seed" tab=$'\t' tok out rc=0
+    _studio_with_consenting_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    printf '# Brief\n\nPaint the sky.\n' > "$TEST_TMPDIR/brief.md"
+    id=$(_in_group studio job-new --member game --mode write --write art/ --brief "$TEST_TMPDIR/brief.md") || return 1
+    _in_group studio job-send "$id" > /dev/null 2>&1 || return 1
+    tok=$(sed -n 1p "$seed")
+    mkdir "$game/.cs/brief.md"
+    out=$(CS_UNATTENDED=1 CS_SPAWN_TOKEN="$tok" "$CS_BIN" game < /dev/null 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the open whose brief cannot be written exits 1: $out" || return 1
+    assert_eq "Error: Spawn brief could not be delivered: $game/.cs/brief.md is a directory (seed kept; remove it and re-open the session to retry)" \
+        "$(printf '%s\n' "$out" | grep -F 'Error:')" "it says how to retry" || return 1
+    claim=$(_claim_dir "$game")
+    assert_eq "route: spawn|session: game" "$(sed -n 1p "$claim/taken")|$(sed -n 2p "$claim/taken")" "the job is taken by then" || return 1
+    assert_eq "studio${tab}$id" "$(sed -n 2p "$seed")" "and the seed is kept" || return 1
+    cp "$claim/taken" "$TEST_TMPDIR/taken-first"
+    rmdir "$game/.cs/brief.md"
+    out=$(CS_UNATTENDED=1 CS_SPAWN_TOKEN="$tok" "$CS_BIN" game < /dev/null 2>&1) || { printf '%s\n' "$out"; return 1; }
+    cmp -s "$TEST_TMPDIR/brief.md" "$game/.cs/brief.md" || { echo "  FAIL: the retry did not deliver the job's brief: $out"; return 1; }
+    cmp -s "$TEST_TMPDIR/taken-first" "$claim/taken" || { echo "  FAIL: the retry wrote taken again"; return 1; }
+    assert_not_exists "$seed" "the seed is spent" || return 1
+    assert_file_exists "$claim/snapshot" "the gate wrote the taker's snapshot" || return 1
+    assert_eq "Spawned by studio. Your brief is .cs/brief.md: read it first. Then begin. Send results with: cs -msg studio -k result \"...\"" \
+        "$(_argv | tail -n 1)" "claude starts kicked with the brief" || return 1
+    assert_eq "$(printf '%s\037game\037taken\037spawn\037-' "$id")" "$(_in_group studio jobs --porcelain)" "the job is taken once, by spawn" || return 1
+
+    mkdir -p "$CS_SESSIONS_ROOT/.spawn"
+    printf '%s\n%s\n%s\n%s' "00000000000000000000000000000000" "studio${tab}$id" "--- cs-spawn-brief ---" "another brief" > "$seed"
+    rc=0
+    out=$(CS_UNATTENDED=1 CS_SPAWN_TOKEN="00000000000000000000000000000000" "$CS_BIN" game < /dev/null 2>&1) || rc=$?
+    assert_eq "1" "$rc" "another seed for the taken job exits 1: $out" || return 1
+    assert_eq "$(printf 'Error: job studio/%s is already taken (route spawn, by session game)\nError: Spawn seed %s: this open does not take job studio/%s (seed kept)' "$id" "$seed" "$id")" \
+        "$(printf '%s\n' "$out" | grep -F 'Error:')" "it names the take that stands" || return 1
+    assert_eq "studio${tab}$id" "$(sed -n 2p "$seed")" "that seed stays staged" || return 1
+    cmp -s "$TEST_TMPDIR/brief.md" "$game/.cs/brief.md" || { echo "  FAIL: the refused seed's brief replaced the job's"; return 1; }
+    cmp -s "$TEST_TMPDIR/taken-first" "$claim/taken" || { echo "  FAIL: the refused seed wrote taken"; return 1; }
 }
 
 # A group opened through a link sends a job by either route in its folder's
@@ -2717,6 +2766,7 @@ run_test test_accepting_job_mail_takes_the_job_before_it_queues_the_task
 run_test test_accepting_forged_job_mail_is_refused_with_nothing_queued
 run_test test_a_job_sent_by_mail_and_by_spawn_is_taken_once
 run_test test_an_accept_that_loses_the_take_keeps_the_winners_claim
+run_test test_an_open_that_took_its_job_and_stopped_delivers_the_brief_on_the_retry
 run_test test_a_group_opened_through_a_link_sends_jobs_in_its_folders_name
 run_test test_job_send_again_replaces_its_own_seed_and_a_failed_spawn_releases_its_claim
 run_test test_job_send_again_follows_a_spawn_that_failed_after_staging_its_seed

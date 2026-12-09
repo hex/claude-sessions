@@ -682,10 +682,10 @@ _job_send_mail() {  # job dir, id
         || error "cs -group job-send: the mail $_MAIL_SENT_ID went to $_JOB_MEMBER, but cs cannot write $1/sent, so the job still shows as new"
 }
 
-# Takes back the seed the last spawn of the job in <job dir> staged for
-# <member>, matched by the token its last spawn line in sent records, when
-# no open has read it yet (_spawn_take_back_seed).
-_job_send_take_back_seed() {  # job dir, member
+# The token of the last spawn attempt the sent file of the job in <job dir>
+# records: line 1 of the seed that spawn staged. Nothing when sent records
+# no spawn. The one reader of a spawn's token (captured).
+_job_last_spawn_token() {  # job dir
     local line last=""
     [ -f "$1/sent" ] || return 0
     while IFS= read -r line || [ -n "$line" ]; do
@@ -693,6 +693,15 @@ _job_send_take_back_seed() {  # job dir, member
             *$'\t'spawn$'\t'?*) last="${line##*$'\t'}" ;;
         esac
     done < "$1/sent"
+    [ -z "$last" ] || printf '%s\n' "$last"
+}
+
+# Takes back the seed the last spawn of the job in <job dir> staged for
+# <member>, matched by the token its last spawn line in sent records, when
+# no open has read it yet (_spawn_take_back_seed).
+_job_send_take_back_seed() {  # job dir, member
+    local last
+    last=$(_job_last_spawn_token "$1")
     [ -n "$last" ] || return 0
     _spawn_take_back_seed "$2" "$last" \
         || error "cs -group job-send: cannot remove the seed job-send staged for $2 before; job not sent again"

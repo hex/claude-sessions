@@ -246,6 +246,36 @@ _launch_seed_job_over() {  # group, id
     printf 'it is closed as %s\n' "$(_job_outcome_of "$jobdir")"
 }
 
+# Who took job <group>/<id>, which the seed with line 1 <token> names for
+# <session>, when the claim on the checkout of <session dir> names that job
+# and holds a take, on stdout:
+#   own                  this session took it by the spawn route and the seed
+#                        is the one the group's job-send staged last (its
+#                        token is the last spawn's in the job's sent): an
+#                        open that took the job with this seed and stopped
+#                        before the seed was spent
+#   <route> \037 <session>   another route took it (mail, self)
+# rc 1, printing nothing, for everything else: no claim, another job's, a
+# claim nobody took, and a spawn-route take this seed cannot show as its
+# own, which _claim_take then refuses or makes (captured).
+_launch_seed_job_taken() {  # group, id, session, session dir, token
+    local rec rc=0 g j taker cdir route
+    rec=$(cs_checkout_claim "$4") || rc=$?
+    [ "$rc" = 0 ] || return 1
+    IFS=$'\037' read -r _ g j _ taker cdir <<< "$rec"
+    [ "$g" = "$1" ] && [ "$j" = "$2" ] && [ "$taker" != - ] || return 1
+    route=$(_claim_taken_field "$cdir" route)
+    case "$route" in
+        spawn)
+            [ "$taker" = "$3" ] || [ "$SESSIONS_ROOT/$taker" -ef "$SESSIONS_ROOT/$3" ] || return 1
+            [ -n "$5" ] && [ "$5" = "$(_job_last_spawn_token "$SESSIONS_ROOT/$1/.cs/local/jobs/$2")" ] || return 1
+            printf 'own\n'
+            ;;
+        mail | self) printf '%s\037%s\n' "$route" "$taker" ;;
+        *) return 1 ;;
+    esac
+}
+
 # Every open of <session> but its own spawned job window's asks here, before
 # claude starts, whether a job's claim holds the checkout its folder lies in
 # (architecture 5.6). The claim a session took for its own job (the spawned
@@ -710,12 +740,23 @@ EOF
         # A job's seed whose job is over (closed, or its group no session)
         # has nothing left to take: it is dropped with one line, and the
         # open goes on with no brief (architecture 9.16).
-        local _over
+        local _over _seed_taken=""
         if [ "${_consume:-0}" = 1 ] && [ -n "$_seed_has_job" ] && _over=$(_launch_seed_job_over "$_spawner" "$_seed_job"); then
             _CS_SPAWN_CLAIM=""
             rm -f "$_claim"
             _consume=0
             warn "Spawn seed for job $_spawner/$_seed_job dropped: $_over; $session_name opens without its brief"
+        fi
+        # So has one whose job another route took (the member's user
+        # accepted its mail first): the take stands, and a seed kept would
+        # refuse every later open that takes it.
+        if [ "${_consume:-0}" = 1 ] && [ -n "$_seed_has_job" ] \
+            && _seed_taken=$(_launch_seed_job_taken "$_spawner" "$_seed_job" "$session_name" "$session_dir" "$_seed_token") \
+            && [ "$_seed_taken" != own ]; then
+            _CS_SPAWN_CLAIM=""
+            rm -f "$_claim"
+            _consume=0
+            warn "Spawn seed for job $_spawner/$_seed_job dropped: it is taken by ${_seed_taken%%$'\037'*}, by session ${_seed_taken#*$'\037'}; $session_name opens without its brief"
         fi
         if [ "${_consume:-0}" = 1 ]; then
             local _has_brief=0 _qdir
@@ -752,15 +793,19 @@ EOF
             # job must be open and this member's (_job_check_takeable), and
             # taken is created once (_claim_take), so a second route to the
             # same job is refused. A refusal stops the open; the trap puts
-            # the seed back.
+            # the seed back. An open that took the job with this seed and
+            # stopped before the seed was spent holds the take already
+            # (_launch_seed_job_taken), and goes on under it.
             if [ -n "$_seed_has_job" ]; then
                 local _take_rec
                 ( _job_check_takeable "$_spawner" "$_seed_job" "$session_name" ) \
                     || error "Spawn seed $_seed: job $_spawner/$_seed_job cannot be taken here (seed kept)"
-                _take_rec=$(cs_checkout_key "$session_dir") \
-                    || error "Spawn seed $_seed: cs cannot read the checkout of $session_dir, so job $_spawner/$_seed_job is not taken (seed kept)"
-                ( _claim_take "${_take_rec%%$'\037'*}" "$_spawner" "$_seed_job" spawn "$session_name" ) \
-                    || error "Spawn seed $_seed: this open does not take job $_spawner/$_seed_job (seed kept)"
+                if [ "$_seed_taken" != own ]; then
+                    _take_rec=$(cs_checkout_key "$session_dir") \
+                        || error "Spawn seed $_seed: cs cannot read the checkout of $session_dir, so job $_spawner/$_seed_job is not taken (seed kept)"
+                    ( _claim_take "${_take_rec%%$'\037'*}" "$_spawner" "$_seed_job" spawn "$session_name" ) \
+                        || error "Spawn seed $_seed: this open does not take job $_spawner/$_seed_job (seed kept)"
+                fi
             fi
             # The brief is written in before any task is queued, and a write
             # that fails stops the launch with the seed still staged, so the
