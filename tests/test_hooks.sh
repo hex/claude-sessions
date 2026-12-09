@@ -35,6 +35,10 @@ teardown() {
     if [[ -n "$TEST_TMPDIR" ]] && [[ -d "$TEST_TMPDIR" ]]; then
         rm -rf "$TEST_TMPDIR"
     fi
+    if [[ -n "${TT_SOCK_DIR:-}" ]]; then
+        rm -rf "$TT_SOCK_DIR"
+        TT_SOCK_DIR=""
+    fi
     unset CLAUDE_SESSION_NAME CLAUDE_SESSION_DIR CLAUDE_SESSION_META_DIR 2>/dev/null || true
 }
 
@@ -1968,9 +1972,20 @@ test_session_start_reasserts_tab_title_through_tmux() {
 # Naming a window takes a lock file under TMPDIR that cs never removes, so the
 # server (whose panes inherit its environment) and every hook run against it
 # get the test's own directory as TMPDIR, which teardown removes.
+# A Unix socket's path holds 103 bytes on macOS and 107 on Linux. Under a
+# TMPDIR too long for the test's own directory to hold the socket, it goes in
+# a directory of its own under /tmp, which teardown removes too.
 _real_tmux_window() {
     require_tool tmux || return $?
     TT_SOCK="$TEST_TMPDIR/tt.sock"
+    if [ "${#TT_SOCK}" -gt 100 ]; then
+        TT_SOCK_DIR=$(mktemp -d "/tmp/cs-test-tmux.XXXXXX" 2>/dev/null) || {
+            echo "    SKIP (TMPDIR is too long for a tmux socket, and /tmp is not writable here)"
+            SKIP_REASON="TMPDIR is too long for a tmux socket, and /tmp is not writable here"
+            return 77
+        }
+        TT_SOCK="$TT_SOCK_DIR/tt.sock"
+    fi
     TT_PANE_A=$(TMPDIR="$TEST_TMPDIR" tmux -S "$TT_SOCK" -f /dev/null new-session -d -P -F '#{pane_id}' -x 120 -y 30 'sleep 600') || return 1
     TT_PANE_B=$(tmux -S "$TT_SOCK" split-window -d -h -P -F '#{pane_id}' -t "$TT_PANE_A" 'sleep 600') || return 1
 }
