@@ -480,6 +480,39 @@ test_recovery_pin_holds_the_snapshot_against_a_gc_from_the_base() {
         || { echo "  FAIL: the restore leaves the pin's reflog behind"; return 1; }
 }
 
+# The blanket restore names why it refuses. With the pin gone, as after a
+# discard, it says the snapshot is gone, restores nothing and does not blame
+# HEAD, which still sits on the snapshot's base.
+test_recovery_restore_says_the_snapshot_is_gone_when_its_pin_is() {
+    local uuid=10000000-0000-0000-0000-000000000001 run head commit pin context cmd said
+    run="$CS_SESSIONS_ROOT/.unattended/$CLAUDE_SESSION_NAME"
+    mkdir -p "$run"
+    printf 'running\n' > "$run/state"
+    head=$(git -C "$CLAUDE_SESSION_DIR" rev-parse HEAD)
+    commit=$(
+        cd "$CLAUDE_SESSION_DIR" || exit 1
+        echo "recovered content" > recovered.txt
+        TEMP_INDEX=$(mktemp "${TMPDIR:-/tmp}/cs-autosave-index.XXXXXX")
+        cp .git/index "$TEMP_INDEX"
+        GIT_INDEX_FILE="$TEMP_INDEX" git add recovered.txt
+        tree=$(GIT_INDEX_FILE="$TEMP_INDEX" git write-tree)
+        rm -f "$TEMP_INDEX" recovered.txt
+        printf 'autosave\n\ncs-base: %s\n' "$head" | git commit-tree "$tree"
+    )
+    git -C "$CLAUDE_SESSION_DIR" update-ref "refs/worktree/cs/session/$uuid" "$commit"
+    context=$(echo '{"session_id":"'"$uuid"'","source":"resume","cwd":"'"$CLAUDE_SESSION_DIR"'","hook_event_name":"SessionStart"}' \
+        | bash "$HOOKS_DIR/session-start.sh" 2>/dev/null | jq -r '.hookSpecificOutput.additionalContext')
+    pin="refs/worktree/cs/parked/$commit"
+    assert_eq "$commit" "$(git -C "$CLAUDE_SESSION_DIR" rev-parse -q --verify "$pin")" "fixture: the hook pins the snapshot" || return 1
+    assert_eq "$head" "$(git -C "$CLAUDE_SESSION_DIR" rev-parse HEAD)" "fixture: HEAD sits on the snapshot's base" || return 1
+    git -C "$CLAUDE_SESSION_DIR" update-ref -d "$pin"
+    cmd=$(sed -n 's/.*To restore, run: //p' <<< "$context")
+    [ -n "$cmd" ] || { echo "  FAIL: no restore command in the context"; return 1; }
+    said=$(bash -c "$cmd" 2>&1)
+    assert_eq "REFUSED: the snapshot is gone: $pin no longer names a commit, so there is nothing to restore" "$said" "the restore names the missing pin" || return 1
+    assert_not_exists "$CLAUDE_SESSION_DIR/recovered.txt" "nothing is restored" || return 1
+}
+
 # The data-safety guard: when HEAD has moved off the snapshot's recorded base
 # (the commit/rebase-in-the-meantime case), the blanket `checkout <ref> -- .`
 # would splice a stale snapshot over diverged history. Recovery must refuse it.
@@ -1134,6 +1167,7 @@ run_test test_recovery_detects_crash_and_injects_context
 run_test test_recovery_in_a_going_run_parks_the_choice
 run_test test_recovery_parked_by_a_going_run_restores_after_the_run_writes_and_ends
 run_test test_recovery_pin_holds_the_snapshot_against_a_gc_from_the_base
+run_test test_recovery_restore_says_the_snapshot_is_gone_when_its_pin_is
 run_test test_recovery_refuses_blanket_restore_when_head_moved
 run_test test_recovery_offers_restore_when_base_matches
 run_test test_recovery_offered_restore_refuses_when_head_moves_after_scan

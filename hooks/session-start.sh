@@ -329,8 +329,11 @@ if git -C "$SESSION_DIR" rev-parse --git-dir >/dev/null 2>&1; then
                 # The restore runs later (after the user answers), by which time
                 # HEAD may have moved. Bake the base check into the command so it
                 # re-verifies at execution and refuses rather than splicing a
-                # stale snapshot over moved history.
-                CRASH_CONTEXT="${CRASH_HEAD} Warning: restoring overwrites any current uncommitted changes to the listed files. To restore, run: git -C \"$SESSION_DIR\" rev-parse HEAD | grep -qx $RECORDED_BASE && git -C \"$SESSION_DIR\" checkout $CRASH_REF -- . && git -C \"$SESSION_DIR\" update-ref -d $CRASH_REF || echo \"REFUSED: HEAD moved since the snapshot; restore per file with: git -C $SESSION_DIR checkout $CRASH_REF -- <file>\"\nTo discard, run: git -C \"$SESSION_DIR\" update-ref -d $CRASH_REF"
+                # stale snapshot over moved history. Each refusal names its
+                # own cause: a snapshot whose ref no longer names a commit is
+                # said to be gone before HEAD is read, and a checkout that
+                # fails prints git's own error.
+                CRASH_CONTEXT="${CRASH_HEAD} Warning: restoring overwrites any current uncommitted changes to the listed files. To restore, run: if ! git -C \"$SESSION_DIR\" rev-parse -q --verify \"$CRASH_REF^{commit}\" > /dev/null; then echo \"REFUSED: the snapshot is gone: $CRASH_REF no longer names a commit, so there is nothing to restore\"; elif ! git -C \"$SESSION_DIR\" rev-parse HEAD | grep -qx $RECORDED_BASE; then echo \"REFUSED: HEAD moved since the snapshot; restore per file with: git -C $SESSION_DIR checkout $CRASH_REF -- <file>\"; else git -C \"$SESSION_DIR\" checkout $CRASH_REF -- . && git -C \"$SESSION_DIR\" update-ref -d $CRASH_REF; fi\nTo discard, run: git -C \"$SESSION_DIR\" update-ref -d $CRASH_REF"
             else
                 # Distinguish a genuinely moved HEAD from a snapshot whose base
                 # is simply unrecorded (a pre-upgrade autosave): claiming "HEAD
