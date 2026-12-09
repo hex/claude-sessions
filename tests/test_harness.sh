@@ -66,6 +66,7 @@ test_process_table_isolation_survives_a_suite_that_overrides_setup() {
     cat > "$probe" <<PROBE
 #!/usr/bin/env bash
 SCRIPT_DIR="$SCRIPT_DIR"
+export TMPDIR=$(printf '%q' "$TEST_TMPDIR")
 source "\$SCRIPT_DIR/test_lib.sh"
 setup() { :; }   # the pattern 24 suites use
 setup
@@ -106,11 +107,14 @@ test_setup_isolates_the_process_table() {
 
 # Write a throwaway suite that sources test_lib.sh and replaces setup(), the
 # way 24 suites do, then runs the given body. Prints the suite's path; the
-# caller runs it with the environment it wants the suite to inherit.
+# caller runs it with the environment it wants the suite to inherit. The
+# probe never reaches report_results, so what sourcing test_lib.sh makes goes
+# under the test's own TMPDIR, which teardown removes.
 _overriding_suite() {  # body, as bash source
     local probe="$TEST_TMPDIR/probe.sh"
     {
         printf 'SCRIPT_DIR=%q\n' "$SCRIPT_DIR"
+        printf 'export TMPDIR=%q\n' "$TEST_TMPDIR"
         printf 'source %q\n' "$SCRIPT_DIR/test_lib.sh"
         printf 'setup() { :; }\nsetup\n'
         printf 'TEST_TMPDIR=%q\n' "$TEST_TMPDIR"

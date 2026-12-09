@@ -1897,7 +1897,9 @@ EOF
 # test_lib scopes both at source time, so no suite has to remember to.
 test_test_lib_drops_an_inherited_tmux_and_routes_the_title_to_a_file() {
     local seen
-    seen=$(TMUX="/tmp/tmux-1000/default,1234,0" TMUX_PANE="%7" bash -c 'SCRIPT_DIR="$(dirname "$1")"; source "$1" >/dev/null 2>&1; printf "%s|%s|%s" "${TMUX:-unset}" "${TMUX_PANE:-unset}" "${CS_TITLE_TTY:-unset}"' _ "$SCRIPT_DIR/test_lib.sh")
+    # Sourcing test_lib.sh makes a HOME and a ps stub under TMPDIR, and this
+    # shell never reaches report_results to remove them; teardown does.
+    seen=$(TMPDIR="$TEST_TMPDIR" TMUX="/tmp/tmux-1000/default,1234,0" TMUX_PANE="%7" bash -c 'SCRIPT_DIR="$(dirname "$1")"; source "$1" >/dev/null 2>&1; printf "%s|%s|%s" "${TMUX:-unset}" "${TMUX_PANE:-unset}" "${CS_TITLE_TTY:-unset}"' _ "$SCRIPT_DIR/test_lib.sh")
     assert_eq "unset|unset" "${seen%|*}" "test_lib must unset an inherited TMUX and TMUX_PANE" || return 1
     case "${seen##*|}" in
         unset|/dev/tty) echo "  FAIL: CS_TITLE_TTY must point at a scratch file, got '${seen##*|}'"; return 1 ;;
