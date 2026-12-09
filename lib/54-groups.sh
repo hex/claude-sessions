@@ -597,13 +597,15 @@ _job_new() {
 # Sends job <id> to its member (architecture 4.6). The member's checkout
 # with no writer, or held only by this job's claim with no session running
 # behind it, and the member's yes to being spawned with a job: spawn.
-# Otherwise mail (_job_send_mail). A spawn publishes the job's claim, runs
-# cs -spawn --job in the group's own name, then records the send in sent
-# with the spawn's token; a spawn that fails releases the claim this call
-# published while nobody has taken it, and records nothing. A job taken or
+# Otherwise mail (_job_send_mail). A spawn publishes the job's claim,
+# records the attempt in sent with the token it drew for the spawn, then
+# runs cs -spawn --job in the group's own name with that token; a spawn
+# that fails releases the claim this call published while nobody has taken
+# it, and its line in sent stays, as the attempt it was. A job taken or
 # closed is refused. A send again of a job nobody has taken first takes back the seed
 # its last spawn staged that no open has read (matched by the token in
-# sent), then sends again; a claim the job already holds stays.
+# sent), a failed spawn's included, then sends again; a claim the job
+# already holds stays.
 _job_send() {  # id
     local id="${1:-}" jobdir state rc=0 folder writer wrc=0 spawn="" held="" rec key top token
     [ $# -eq 1 ] && _job_id_ok "$id" || error "Usage: cs -group job-send <id>"
@@ -648,14 +650,18 @@ _job_send() {  # id
         _job_send_unpublish "$held" "$folder" "$key" "$id"
         error "cs -group job-send: cs could not read 16 random bytes from /dev/urandom; job $id is not sent"
     fi
+    # The attempt and its token are in sent before anything is staged, so
+    # a send again finds the seed of a spawn that stopped anywhere after.
+    if ! cs_append_inside "$jobdir/sent" printf '%s\t%s\t%s\n' "$(date +%s)" spawn "$token"; then
+        _job_send_unpublish "$held" "$folder" "$key" "$id"
+        error "cs -group job-send: cs cannot write $jobdir/sent; job $id is not sent"
+    fi
     if ! ( _SPAWN_GIVEN_TOKEN="$token"
            export CLAUDE_SESSION_NAME="$_GROUP_NAME"
            run_spawn "$_JOB_MEMBER" --job "$id" --brief "$jobdir/brief.md" ); then
         _job_send_unpublish "$held" "$folder" "$key" "$id"
         error "cs -group job-send: the spawn of $_JOB_MEMBER failed; job $id is not taken, and job-send $id sends it again"
     fi
-    cs_append_inside "$jobdir/sent" printf '%s\t%s\t%s\n' "$(date +%s)" spawn "$token" \
-        || error "cs -group job-send: $_JOB_MEMBER is spawned, but cs cannot write $jobdir/sent, so the job still shows as new, and a send again cannot take back the seed staged at $SESSIONS_ROOT/.spawn/$_JOB_MEMBER.seed"
     info "$_GROUP_NAME: job $id sent to $_JOB_MEMBER by spawn."
 }
 
