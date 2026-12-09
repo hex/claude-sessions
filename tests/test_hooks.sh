@@ -3134,6 +3134,30 @@ test_session_start_sibling_block_mandates_asking() {
     session_start_teardown
 }
 
+# A going unattended run of this session has nobody to answer the hand-over
+# question, so the block stays out while run/state reads running or
+# verifying. A run done or parked keeps it: the state file outlives the run,
+# and a person may be back at the keyboard.
+test_session_start_sibling_block_stays_out_while_this_sessions_run_is_going() {
+    session_start_setup
+    create_sibling_session "other-work" "Some other work"
+    local run="$CS_SESSIONS_ROOT/.unattended/$CLAUDE_SESSION_NAME" state context
+    mkdir -p "$run"
+    for state in running verifying done parked; do
+        printf '%s\n' "$state" > "$run/state"
+        context=$(echo '{"session_id":"test","source":"resume","cwd":"'"$CLAUDE_SESSION_DIR"'","hook_event_name":"SessionStart"}' \
+            | bash "$HOOKS_DIR/session-start.sh" 2>/dev/null | jq -r '.hookSpecificOutput.additionalContext')
+        assert_output_contains "$context" "The conversation before this one may have finished actions" "$state: fixture: the hook printed its context" || return 1
+        case "$state" in
+            running|verifying)
+                assert_output_not_contains "$context" "Other Sessions" "$state: a going run gets no hand-over ask" || return 1 ;;
+            *)
+                assert_output_contains "$context" "Other Sessions — when a request substantially matches" "$state: a run that ended keeps the hand-over ask" || return 1 ;;
+        esac
+    done
+    session_start_teardown
+}
+
 test_session_start_sibling_line_carries_the_send_syntax() {
     # Naming the verb without its syntax is worse than saying nothing: it tells
     # the reader a capability exists and forces a `cs --help` call to use it.
@@ -4616,6 +4640,7 @@ run_test test_resume_digest_silent_when_nothing_changed
 run_test test_session_start_includes_sibling_sessions
 run_test test_session_start_excludes_current_session
 run_test test_session_start_sibling_block_mandates_asking
+run_test test_session_start_sibling_block_stays_out_while_this_sessions_run_is_going
 run_test test_session_start_sibling_line_carries_the_send_syntax
 run_test test_session_start_shows_objectives
 run_test test_session_start_limits_sibling_count

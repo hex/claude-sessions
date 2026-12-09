@@ -116,6 +116,16 @@ cs_resolve_session "$INPUT" || exit 0
 SESSION_DIR="${CLAUDE_SESSION_DIR:-}"
 META_DIR="${CLAUDE_SESSION_META_DIR:-$SESSION_DIR/.cs}"
 
+# Whether this session's unattended run is going: its run/state reads running
+# or verifying. Nobody answers a question in a going run, so the asks below
+# stay out or take their run form. A run done or parked has a person back at
+# the keyboard, as the state file outlives the run. Without the library's
+# reader the asks stay.
+CS_RUN_STATE=""
+! command -v cs_run_state >/dev/null 2>&1 || cs_run_state "${CLAUDE_SESSION_NAME:-}"
+RUN_GOING=""
+case "$CS_RUN_STATE" in running|verifying) RUN_GOING=1 ;; esac
+
 # Build the surface-once digest from unseen inbox lines. Sets DIGEST (may be
 # empty) and DIGEST_PENDING, the cursor value that _commit_digest spends once
 # the digest has actually been printed — surfacing is at-most-once even when
@@ -789,8 +799,10 @@ NUMSTAT
     fi
 
     # Cross-session awareness: show most recently active sibling sessions
+    # A going unattended run gets none: the block asks the user whether to hand
+    # a request over, and a run may not send the cs -msg it names.
     SESSIONS_ROOT="${CS_SESSIONS_ROOT:-$HOME/.claude-sessions}"
-    if [ -d "$SESSIONS_ROOT" ]; then
+    if [ -d "$SESSIONS_ROOT" ] && [ -z "$RUN_GOING" ]; then
         SIBLINGS=""
         SIBLING_COUNT=0
         seen_siblings=""

@@ -214,6 +214,36 @@ test_emits_exactly_one_object_with_all_parts() {
         || { echo "  FAIL: components out of order (want digest, clarify, scope)"; return 1; }
 }
 
+# A going unattended run has nobody to answer a question, so the guideline
+# stays out while this session's run/state reads running or verifying. A run
+# done or parked keeps it, as the state file outlives the run and a person may
+# be back; so do a state cs cannot read (a link, text that is no state),
+# another session's going run, and no run at all.
+test_guideline_stays_out_while_this_sessions_run_is_going() {
+    seed_repo "src/api.ts"
+    export CS_SESSIONS_ROOT="$TEST_TMPDIR/sessions"
+    local run="$CS_SESSIONS_ROOT/.unattended/test-clarify" state ctx
+    mkdir -p "$run" "$CS_SESSIONS_ROOT/.unattended/other"
+    printf 'running\n' > "$CS_SESSIONS_ROOT/.unattended/other/state"
+    printf 'running\n' > "$TEST_TMPDIR/running-state"
+    for state in running verifying done parked bogus link none; do
+        rm -f "$run/state"
+        case "$state" in
+            link) ln -s "$TEST_TMPDIR/running-state" "$run/state" ;;
+            none) ;;
+            *) printf '%s\n' "$state" > "$run/state" ;;
+        esac
+        ctx=$(run_hook "implement a retry wrapper in src/api.ts" | emitted_context)
+        assert_output_contains "$ctx" "Scope (auto-grounded)" "$state: fixture: the hook grounded the prompt" || return 1
+        case "$state" in
+            running|verifying)
+                assert_output_not_contains "$ctx" "## Clarify" "$state: a going run gets no clarify ask" || return 1 ;;
+            *)
+                assert_output_contains "$ctx" "## Clarify" "$state: the clarify ask stays" || return 1 ;;
+        esac
+    done
+}
+
 run_test test_guideline_injected_on_scope_firing_prompt
 run_test test_scope_block_survives_an_erroring_rg
 run_test test_guideline_injected_on_vague_prompt
@@ -226,5 +256,6 @@ run_test test_empty_prompt_skipped
 run_test test_opt_out_via_disable_env
 run_test test_scope_disable_does_not_suppress_clarify
 run_test test_emits_exactly_one_object_with_all_parts
+run_test test_guideline_stays_out_while_this_sessions_run_is_going
 
 report_results

@@ -126,6 +126,16 @@ if ! command -v _cs_terminate_jsonl >/dev/null 2>&1; then
         cs_append_inside "$1" printf '\n' || true
     }
 fi
+# Nor can a run's state be read without the library's reader: a run whose
+# state file is there reads as unreadable, which parks it, rather than as no
+# run, which would leave it going with its rails off.
+if ! command -v cs_run_state >/dev/null 2>&1; then
+    cs_run_state() {  # session name
+        local f="${CS_SESSIONS_ROOT:-${HOME:-/nonexistent}/.claude-sessions}/.unattended/${1:-}/state"
+        CS_RUN_STATE=""
+        if [ -n "${1:-}" ] && { [ -e "$f" ] || [ -L "$f" ]; }; then CS_RUN_STATE=unreadable; fi
+    }
+fi
 # Only run in cs sessions
 if ! cs_resolve_session ""; then
     echo '{"decision": "approve"}'
@@ -530,8 +540,9 @@ QDONE_LINE="cs-task-done"
 QDONE_HINT=""
 # The run of this session: run/state is there from the launch on, and a
 # folder without it is a launch that did not finish, whose rails never went
-# on. Read with no fork, as every Stop of every session asks. Anything there
-# but one of the four states reads as unreadable, which parks the run.
+# on. Read with no fork, as every Stop of every session asks (cs_run_state,
+# the one reader the hooks share). Anything there but one of the four states
+# reads as unreadable, which parks the run.
 RUN_DIR="${CS_SESSIONS_ROOT:-${HOME:-/nonexistent}/.claude-sessions}/.unattended/${CLAUDE_SESSION_NAME:-}"
 RUN_VERIFY="$RUN_DIR/verify"
 RUN_NONCE=""
@@ -547,17 +558,8 @@ RUN_WAKE_ARMED=""
 # Set by a Stop at an end it chose, a block or a Stop let through, once its
 # answer is printed. The Stop's wake is taken back only then (_run_wake_arm).
 RUN_STOP_ENDED=""
-RUN_STATE=""
-if [ -n "${CLAUDE_SESSION_NAME:-}" ] && { [ -e "$RUN_DIR/state" ] || [ -L "$RUN_DIR/state" ]; }; then
-    RUN_STATE=unreadable
-    _run_line=""
-    if [ -f "$RUN_DIR/state" ] && [ ! -L "$RUN_DIR/state" ] \
-        && { IFS= read -r _run_line < "$RUN_DIR/state" || [ -n "$_run_line" ]; } 2>/dev/null; then
-        case "${_run_line%%[[:space:]]*}" in
-            running|verifying|done|parked) RUN_STATE="${_run_line%%[[:space:]]*}" ;;
-        esac
-    fi
-fi
+cs_run_state "${CLAUDE_SESSION_NAME:-}"
+RUN_STATE="$CS_RUN_STATE"
 # From $CS_FILES, not $QDIR: the notes stay the run's when its queue folder is
 # refused and QDIR is empty.
 RUN_NOTES="$CS_FILES/unattended/notes"

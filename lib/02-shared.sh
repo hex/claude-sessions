@@ -1477,3 +1477,27 @@ cs_run_git_folders() {  # run dir
     ! cs_commondir_stray "$gitdir" "$common" > /dev/null || return 1
     printf '%s\n%s\n' "$gitdir" "$common"
 }
+
+# The state of session <name>'s unattended run, in CS_RUN_STATE: running,
+# verifying, done or parked as the first word of its run/state records it,
+# at .unattended/<name>/ under the sessions root; unreadable when the file is
+# there but is a link (a dangling one too), no plain file, cannot be read or
+# starts with anything else; empty with no name or no file. The file outlives
+# the run, so a run that ended reads done or parked. Read with the read
+# builtin alone, no fork: scope-prompt.sh asks on every prompt and
+# stop-blocks.sh on every Stop of every session. Returns 0 whatever it finds.
+cs_run_state() {  # session name
+    local f line=""
+    CS_RUN_STATE=""
+    [ -n "${1:-}" ] || return 0
+    f="${CS_SESSIONS_ROOT:-${HOME:-/nonexistent}/.claude-sessions}/.unattended/$1/state"
+    { [ -e "$f" ] || [ -L "$f" ]; } || return 0
+    CS_RUN_STATE=unreadable
+    if [ -f "$f" ] && [ ! -L "$f" ] \
+        && { IFS= read -r line < "$f" || [ -n "$line" ]; } 2>/dev/null; then
+        case "${line%%[[:space:]]*}" in
+            running|verifying|done|parked) CS_RUN_STATE="${line%%[[:space:]]*}" ;;
+        esac
+    fi
+    return 0
+}
