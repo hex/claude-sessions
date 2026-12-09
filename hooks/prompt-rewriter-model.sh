@@ -48,8 +48,12 @@ cfg="${XDG_CACHE_HOME:-$HOME/.cache}/cs/rewrite-config"
 # can drop a CLAUDE.md into. Since the rewrite's output is substituted straight
 # into the composer, that would let a local user choose the prompt this user's
 # agent then runs: a worse defect than the leak this fix exists to close. mktemp
-# creates with mode 700, so the call runs somewhere private either way.
-_rundir=$(mktemp -d "${TMPDIR:-/tmp}/cs-rewrite-run.XXXXXX" 2>/dev/null) || _rundir=""
+# creates with mode 700, so the call runs somewhere private either way. With
+# TMPDIR unset, macOS still names a per-user temp folder that getconf reports;
+# only where there is none does the run fall back to /tmp.
+_tmpbase=${TMPDIR:-$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null)}
+_tmpbase=${_tmpbase:-/tmp}
+_rundir=$(mktemp -d "${_tmpbase%/}/cs-rewrite-run.XXXXXX" 2>/dev/null) || _rundir=""
 if [ -n "$_rundir" ]; then
     trap 'rm -rf "$_rundir" 2>/dev/null || true' EXIT
 else

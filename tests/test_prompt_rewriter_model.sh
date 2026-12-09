@@ -52,6 +52,7 @@ for _a in "$@"; do
     case "$_a" in --system-prompt) _skip_next=1; printf 'ARG=--system-prompt\n' >> "$CS_TEST_ENV_DUMP"; continue ;; esac
     printf 'ARG=%s\n' "$_a" >> "$CS_TEST_ENV_DUMP"
 done
+printf 'CWD=%s\n' "$PWD" >> "$CS_TEST_ENV_DUMP"
 case "$PWD/" in
     "${HOME:-/nonexistent}"/*) printf 'CWD_UNDER_HOME=yes\n' >> "$CS_TEST_ENV_DUMP" ;;
     *) printf 'CWD_UNDER_HOME=no\n' >> "$CS_TEST_ENV_DUMP" ;;
@@ -109,6 +110,27 @@ _assert_cwd_outside() {  # home_dir
     assert_exists "$ENV_DUMP" "the nested claude ran" || return 1
     assert_file_contains "$ENV_DUMP" '^CWD_UNDER_HOME=no' \
         "the child must not run under HOME, where the CLAUDE.md walk reaches it" || return 1
+}
+
+# Claude Code loads a CLAUDE.md from every folder above the working directory,
+# so the run dir must sit where only this user can write. With TMPDIR unset,
+# macOS still gives each login a private temp folder; /tmp is anyone's.
+test_the_nested_call_runs_in_the_private_temp_dir_without_tmpdir() {
+    local private
+    private=$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null) || private=""
+    if [ -z "$private" ]; then
+        echo "    SKIP (no per-user temp folder on this host)"
+        SKIP_REASON="no per-user temp folder on this host"
+        return 77
+    fi
+    ( unset TMPDIR; run_rewrite >/dev/null )
+    assert_exists "$ENV_DUMP" "the nested claude ran" || return 1
+    local cwd
+    cwd=$(sed -n 's/^CWD=//p' "$ENV_DUMP")
+    case "$cwd" in
+        "${private%/}"/cs-rewrite-run.*) ;;
+        *) echo "  FAIL: the run dir $cwd is not in the per-user temp folder ${private%/}"; return 1 ;;
+    esac
 }
 
 # The rewriter transforms text and needs no tools. Left armed, the tool
@@ -336,6 +358,7 @@ echo "==========================="
 echo ""
 
 run_test test_the_nested_call_runs_outside_home
+run_test test_the_nested_call_runs_in_the_private_temp_dir_without_tmpdir
 run_test test_the_nested_call_arms_no_tools
 run_test test_the_api_key_is_not_handed_to_the_nested_call
 run_test test_the_auth_token_is_left_alone
