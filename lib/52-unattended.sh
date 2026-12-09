@@ -445,14 +445,14 @@ _unattended_warn_parked_pins() {  # wt_dir, kept folder or ""
     return 0
 }
 
-# The state a run's run/state records, its first line with trailing blanks
-# dropped; nothing when there is no run or no state.
+# The state a run's run/state records, as the hooks read it (cs_run_state,
+# which reads the file _unattended_run_dir names): running, verifying, done
+# or parked; unreadable when the file is a link, no plain file, cannot be
+# read or starts with any other word; nothing when there is no run or no
+# state.
 _unattended_state() {  # name
-    local f s=""
-    f="$(_unattended_run_dir "$1")/state"
-    [ -f "$f" ] || return 0
-    IFS= read -r s < "$f" || true
-    printf '%s\n' "${s%%[[:space:]]*}"
+    cs_run_state "$1"
+    printf '%s\n' "$CS_RUN_STATE"
 }
 
 # Whether the rails are on for session <name>: its run is running or

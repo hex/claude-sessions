@@ -749,6 +749,30 @@ test_spawn_unattended_refuses_while_the_base_has_a_run_going() {
     assert_not_exists "$CS_SESSIONS_ROOT/.spawn/base@feat.seed" "nothing staged for the refused name" || return 1
 }
 
+# The CLI reads run/state as the hooks do (cs_run_state): a state file that
+# is a link, whatever it leads to, or that starts with a word cs does not
+# write, records no going run, as the run's own Stop hook parks a run on
+# reading either. So neither refuses a spawn on the base.
+test_spawn_unattended_reads_a_linked_or_unknown_state_as_no_going_run() {
+    local brief="$TEST_TMPDIR/brief.md" other="$CS_SESSIONS_ROOT/.unattended/base@other" err case_
+    _unattended_brief "$brief"
+    for case_ in link word; do
+        mkdir -p "$other"
+        if [ "$case_" = link ]; then
+            printf 'running\n' > "$TEST_TMPDIR/elsewhere"
+            ln -s "$TEST_TMPDIR/elsewhere" "$other/state"
+            assert_eq "running" "$(cat "$other/state")" "fixture: the link leads to a state that reads running" || return 1
+        else
+            printf 'paused\n' > "$other/state"
+        fi
+        err=$(_spawn_unattended "base@feat-$case_" "$brief" 2>&1 >/dev/null) \
+            || { echo "  FAIL: $case_: the spawn was refused: $err"; return 1; }
+        assert_file_exists "$CS_SESSIONS_ROOT/.spawn/base@feat-$case_.seed" "$case_: the spawn staged its seed" || return 1
+        rm -rf "$CS_SESSIONS_ROOT/.spawn" "$other" "$TEST_TMPDIR/tmux.log"
+        mkdir -p "$CS_SESSIONS_ROOT/.spawn"
+    done
+}
+
 # --- the launch ---
 
 # The spawn's own window writes the run's files before claude starts: the
@@ -4105,6 +4129,7 @@ run_test test_spawn_unattended_refuses_a_leftover_run_folder
 run_test test_spawn_unattended_refuses_a_leftover_feature_branch
 run_test test_spawn_unattended_refuses_an_encrypted_base
 run_test test_spawn_unattended_refuses_while_the_base_has_a_run_going
+run_test test_spawn_unattended_reads_a_linked_or_unknown_state_as_no_going_run
 run_test test_launch_writes_the_run_files_from_the_seed
 run_test test_launch_queues_the_goal_then_each_base_task
 run_test test_shipped_settings_hold_the_guard_and_the_sandbox
