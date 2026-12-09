@@ -149,7 +149,11 @@ test_the_nested_call_runs_in_the_per_user_temp_folder_whatever_tmpdir_says() {
     fi
     _skip_unless_the_per_user_folder_is_writable || return $?
     private="${private%/}"
-    shared=$(mktemp -d "/tmp/cs-test-shared.XXXXXX") || return 1
+    shared=$(mktemp -d "/tmp/cs-test-shared.XXXXXX" 2>/dev/null) || {
+        echo "    SKIP (/tmp is not writable here)"
+        SKIP_REASON="/tmp is not writable here"
+        return 77
+    }
     mkdir -p "$TEST_TMPDIR/project/relative-tmp"
 
     ( unset TMPDIR; run_rewrite >/dev/null )
