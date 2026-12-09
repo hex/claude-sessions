@@ -1935,17 +1935,20 @@ test_session_start_reasserts_tab_title_through_tmux() {
 # is the tab's title under iTerm's tmux integration. Each pane records the
 # session it runs; the window is named after all of them, in pane order. Real
 # tmux on a private socket, so the developer's server is never touched.
+# Naming a window takes a lock file under TMPDIR that cs never removes, so the
+# server (whose panes inherit its environment) and every hook run against it
+# get the test's own directory as TMPDIR, which teardown removes.
 _real_tmux_window() {
     require_tool tmux || return $?
     TT_SOCK="$TEST_TMPDIR/tt.sock"
-    TT_PANE_A=$(tmux -S "$TT_SOCK" -f /dev/null new-session -d -P -F '#{pane_id}' -x 120 -y 30 'sleep 600') || return 1
+    TT_PANE_A=$(TMPDIR="$TEST_TMPDIR" tmux -S "$TT_SOCK" -f /dev/null new-session -d -P -F '#{pane_id}' -x 120 -y 30 'sleep 600') || return 1
     TT_PANE_B=$(tmux -S "$TT_SOCK" split-window -d -h -P -F '#{pane_id}' -t "$TT_PANE_A" 'sleep 600') || return 1
 }
 _tt() { tmux -S "$TT_SOCK" "$@"; }
 _tt_window_name() { _tt display-message -p -t "$TT_PANE_A" '#{window_name}'; }
 _tt_hook() {  # hook, pane, session name, source
     echo '{"session_id":"s","source":"'"$4"'","cwd":"'"$CLAUDE_SESSION_DIR"'","hook_event_name":"x"}' \
-        | TMUX="$TT_SOCK,1,0" TMUX_PANE="$2" CLAUDE_SESSION_NAME="$3" \
+        | TMPDIR="$TEST_TMPDIR" TMUX="$TT_SOCK,1,0" TMUX_PANE="$2" CLAUDE_SESSION_NAME="$3" \
           bash "$HOOKS_DIR/$1" >/dev/null 2>&1
 }
 
@@ -2012,7 +2015,7 @@ EOF
 _tt_tab_hook() {  # hook, pane, session name, LC_TERMINAL, CS_NO_ITERM2; prints the hook's output
     echo '{"session_id":"s","source":"startup","cwd":"'"$CLAUDE_SESSION_DIR"'","hook_event_name":"x"}' \
         | env -u CS_NO_ITERM2 ${5:+CS_NO_ITERM2="$5"} PATH="$FAKE_PY_PATH:$PATH" CS_HOOKS_DIR="$HOOKS_DIR" \
-          TMUX="$TT_SOCK,1,0" TMUX_PANE="$2" CLAUDE_SESSION_NAME="$3" LC_TERMINAL="$4" \
+          TMPDIR="$TEST_TMPDIR" TMUX="$TT_SOCK,1,0" TMUX_PANE="$2" CLAUDE_SESSION_NAME="$3" LC_TERMINAL="$4" \
           bash "$HOOKS_DIR/$1" 2>&1
 }
 # The tab helper starts in the background, and a loaded machine can start it
@@ -2239,14 +2242,14 @@ test_concurrent_claims_leave_the_name_the_claims_make() {
         i=0
         for p in $panes; do
             i=$((i + 1))
-            ( TMUX="$TT_SOCK,1,0" bash -c '. "$1"; cs_tmux_title_window "$2" "$3"' _ "$HOOKS_DIR/cs-shared.sh" "$p" "s$i" ) &
+            ( TMPDIR="$TEST_TMPDIR" TMUX="$TT_SOCK,1,0" bash -c '. "$1"; cs_tmux_title_window "$2" "$3"' _ "$HOOKS_DIR/cs-shared.sh" "$p" "s$i" ) &
         done
         wait
         want="cs: $(_tt list-panes -t "$TT_PANE_A" -F '#{@cs_session}' | awk '{ out = out (NR > 1 ? " | " : "") $0 } END { print out }')"
         got=$(_tt_window_name)
         assert_eq "$want" "$got" "round $round: concurrent claims name the window after every claim" || { _tt kill-server; return 1; }
         for p in $panes; do
-            ( TMUX="$TT_SOCK,1,0" bash -c '. "$1"; cs_tmux_title_window "$2" ""' _ "$HOOKS_DIR/cs-shared.sh" "$p" ) &
+            ( TMPDIR="$TEST_TMPDIR" TMUX="$TT_SOCK,1,0" bash -c '. "$1"; cs_tmux_title_window "$2" ""' _ "$HOOKS_DIR/cs-shared.sh" "$p" ) &
         done
         wait
         assert_eq "on" "$(_tt show-window-options -v -t "$TT_PANE_A" automatic-rename)" \
@@ -2331,7 +2334,7 @@ test_a_non_lead_end_leaves_the_pane_claimed() {
     _real_tmux_window || return $?
     _tt_hook session-start.sh "$TT_PANE_A" current-session startup
     echo '{"session_id":"s","source":"other","cwd":"'"$CLAUDE_SESSION_DIR"'","hook_event_name":"SessionEnd"}' \
-        | TMUX="$TT_SOCK,1,0" TMUX_PANE="$TT_PANE_A" CS_LEAD_PID=1 CLAUDE_PID=99999 \
+        | TMPDIR="$TEST_TMPDIR" TMUX="$TT_SOCK,1,0" TMUX_PANE="$TT_PANE_A" CS_LEAD_PID=1 CLAUDE_PID=99999 \
           bash "$HOOKS_DIR/session-end.sh" >/dev/null 2>&1 || { _tt kill-server; return 1; }
     assert_eq "cs: current-session" "$(_tt_window_name)" \
         "the lead's session still names the window" || { _tt kill-server; return 1; }
