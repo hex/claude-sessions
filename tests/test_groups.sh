@@ -2253,8 +2253,8 @@ test_the_checkout_gate_shares_the_checkout_on_y() {
 # Every file, folder and link of <folder> but its .git, by name, with the
 # checksum of each file, and the status git gives the checkout.
 _folder_as_it_is() {  # folder
-    (cd "$1" && find . -path ./.git -prune -o -print | LC_ALL=C sort \
-        && find . -path ./.git -prune -o -type f -exec cksum {} + | LC_ALL=C sort \
+    (cd "$1" && find . -path ./.git -prune -o -print | env LC_ALL=C sort \
+        && find . -path ./.git -prune -o -type f -exec cksum {} + | env LC_ALL=C sort \
         && git status --porcelain=v1 -uall --no-renames)
 }
 
@@ -2715,6 +2715,17 @@ esac
 exit 0
 FAKE
     chmod +x "$TEST_TMPDIR/tmux-no-window"
+    # A sent cs cannot write stops the send before anything is staged.
+    mkdir "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/sent"
+    out=$(_in_group studio job-send "$id" 2>&1) || rc=$?
+    assert_eq "1" "$rc" "a send that cannot record its attempt exits 1: $out" || return 1
+    assert_eq "Error: cs -group job-send: cs cannot write $CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/sent; job $id is not sent" \
+        "$(printf '%s\n' "$out" | grep -F 'Error:')" "it says the job is not sent" || return 1
+    assert_eq "" "$(ls -A "$CS_SESSIONS_ROOT/.spawn" 2> /dev/null)" "no seed is staged" || return 1
+    assert_not_exists "$(_claim_dir "$game")" "the claim the send published is released" || return 1
+    assert_not_exists "$FAKE_TMUX_DIR/log" "and no window is opened" || return 1
+    rmdir "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/sent"
+    rc=0
     out=$(CS_TMUX_BIN="$TEST_TMPDIR/tmux-no-window" _in_group studio job-send "$id" 2>&1) || rc=$?
     assert_eq "1" "$rc" "a send whose window does not open exits 1: $out" || return 1
     assert_eq "$(printf 'Error: tmux new-window failed for game\nError: cs -group job-send: the spawn of game failed; job %s is not taken, and job-send %s sends it again' "$id" "$id")" \
