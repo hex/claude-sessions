@@ -433,6 +433,36 @@ test_retire_keeps_an_unattended_runs_notes() {
     done
 }
 
+# A going unattended run pins a crash snapshot it parked,
+# refs/worktree/cs/parked/<commit>, a ref of its worktree alone, so removing
+# the worktree removes the pin. The retire and cs -rm each say so before the
+# removal, one line per pin, naming the commit and the kept parked.md that
+# holds the commands naming the pin, and still remove the worktree. A ref
+# there whose name is no commit id is not cs's pin and is not named.
+test_removing_a_worktree_names_the_parked_pins_it_takes() {
+    local how base wt kept commit sha output
+    for how in retire rm; do
+        base="pin-$how"
+        wt="$CS_SESSIONS_ROOT/$base@task1"
+        kept="$CS_SESSIONS_ROOT/$base/.cs/local/unattended/task1"
+        _keep_fixture "$base" ignored "$how" || return 1
+        commit=$(git -C "$wt" rev-parse HEAD)
+        git -C "$wt" update-ref --create-reflog "refs/worktree/cs/parked/$commit" "$commit" || { echo "  FAIL: fixture: no pin"; return 1; }
+        git -C "$wt" update-ref refs/worktree/cs/parked/other "$commit" || { echo "  FAIL: fixture: no second ref"; return 1; }
+        printf 'restore or discard, by the pin\n' > "$wt/.cs/local/unattended/notes/parked.md"
+        if [ "$how" = retire ]; then
+            sha=$(land_feature "$base" task1) || { echo "  FAIL: integrate fixture"; return 1; }
+            output=$("$CS_BIN" "$base" -retire-feature task1 "$sha" 2>&1) || { echo "  FAIL: the retire failed: $output"; return 1; }
+        else
+            output=$("$CS_BIN" -rm "$base@task1" --force < /dev/null 2>&1) || { echo "  FAIL: cs -rm failed: $output"; return 1; }
+        fi
+        assert_eq "Removing $wt removes the pin refs/worktree/cs/parked/$commit of a crash snapshot an unattended run parked there (commit $commit). The restore and discard commands the run parked name that pin; they are in $kept/notes/parked.md" \
+            "$(printf '%s\n' "$output" | grep 'removes the pin')" "$how: one line names the pin and the kept commands" || return 1
+        assert_not_exists "$wt" "$how: the worktree is still removed" || return 1
+        assert_eq "same" "$(_keep_bytes "$kept/notes/parked.md" "restore or discard, by the pin")" "$how: parked.md is kept where the line says" || return 1
+    done
+}
+
 # A second run of the same task never writes over the first one's kept
 # files, whether git tracks .cs or not: it gets <task>@2/. A task name
 # never holds an @ (validate_session_name), so no other task's folder can
@@ -2855,6 +2885,7 @@ run_test test_feature_refuses_a_recorded_mode_it_does_not_know
 run_test test_feature_of_a_base_with_no_commit_is_refused
 run_test test_integrate_and_retire_refuse_a_base_with_no_commit
 run_test test_retire_keeps_an_unattended_runs_notes
+run_test test_removing_a_worktree_names_the_parked_pins_it_takes
 run_test test_retire_keeps_a_second_run_of_a_task_apart
 run_test test_retire_keeps_no_link_from_an_unattended_run
 run_test test_retire_stops_when_it_cannot_keep_an_unattended_runs_notes

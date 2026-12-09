@@ -7088,6 +7088,7 @@ $(_retire_shown rule "$missing")"
     # copy unasked.
     _RETIRE_COPY="" _RETIRE_KEPT_SPARE=""
     local remove_err
+    _unattended_warn_parked_pins "$wt_dir" "${_RETIRE_KEPT:-}"
     if ! remove_err=$(git -C "$base_dir" worktree remove --force "$wt_dir" 2>&1); then
         remove_err=$(_retire_shown "git said" "$remove_err")
         local delete_flag=-d
@@ -14242,6 +14243,33 @@ _unattended_kept_is_spare() {  # kept wt_dir name
     return "$status"
 }
 
+# Say which crash snapshots lose their pin when the worktree <wt_dir> is
+# removed: one line per refs/worktree/cs/parked/<commit> a going unattended
+# run's SessionStart wrote there (hooks/session-start.sh), naming the commit
+# and the file that holds the restore and discard commands the run parked,
+# which name the pin: parked.md under <kept>/notes when the removal kept the
+# run's notes there, else where the run writes it in the worktree. Called
+# just before git removes the worktree, whose refs/worktree/ refs go with
+# it. It stops nothing, and a ref whose last part is no commit id is not
+# cs's pin and is not named.
+_unattended_warn_parked_pins() {  # wt_dir, kept folder or ""
+    local refs ref commit files where
+    refs=$(git -C "$1" for-each-ref --format='%(refname)' refs/worktree/cs/parked/ 2>/dev/null) || return 0
+    [ -n "$refs" ] || return 0
+    if [ -n "$2" ] && [ -f "$2/notes/parked.md" ]; then
+        where="$2/notes/parked.md"
+    else
+        files=$(cs_private_dir "$1/.cs" 2>/dev/null) || files="$1/.cs/local"
+        where="$files/unattended/notes/parked.md"
+    fi
+    while IFS= read -r ref; do
+        commit="${ref#refs/worktree/cs/parked/}"
+        case "$commit" in ''|*[!0-9a-f]*) continue ;; esac
+        warn "Removing $1 removes the pin $ref of a crash snapshot an unattended run parked there (commit $commit). The restore and discard commands the run parked name that pin; they are in $where"
+    done <<< "$refs"
+    return 0
+}
+
 # The state a run's run/state records, its first line with trailing blanks
 # dropped; nothing when there is no run or no state.
 _unattended_state() {  # name
@@ -21223,6 +21251,7 @@ Add --delete-files to remove $them with --force"
                 fi
                 _unattended_notes_unlock "$session_dir" \
                     || warn "cs could not unlock what the unattended run left in $session_dir, so git worktree remove may fail"
+                _unattended_warn_parked_pins "$session_dir" "${_RETIRE_KEPT:-}"
                 if ! git -C "$wt_base_dir" worktree remove --force "$session_dir"; then
                     # Spare only while a checkout is left for a later cs -rm.
                     ! _worktree_is_checkout "$session_dir" || _retire_settle_kept "$session_dir" "$session_name"
