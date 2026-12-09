@@ -412,6 +412,23 @@ run_test test_needs_it" "CS_TEST_SKIP_LOG=$record")"
         "the scrub must not hide the skip log: $out" || return 1
 }
 
+# A suite whose temp root mktemp cannot make stops while it sources
+# test_lib.sh, naming TMPDIR and mktemp's error, and runs no test. Left to run
+# on, HOME would become /home and the suite would set up under the root. The
+# stand-in mkdir refuses, so a suite that runs on fails here instead of making
+# anything.
+test_a_suite_stops_when_its_temp_root_cannot_be_made() {
+    local stubs="$TEST_TMPDIR/stubs" out
+    mkdir -p "$stubs"
+    printf '#!/bin/sh\necho "mktemp: stand-in failure" >&2\nexit 1\n' > "$stubs/mktemp"
+    printf '#!/bin/sh\necho "mkdir: stand-in refused $*" >&2\nexit 1\n' > "$stubs/mkdir"
+    chmod +x "$stubs/mktemp" "$stubs/mkdir"
+    out="$(run_throwaway_suite 'test_ok() { echo BODY-RAN; }
+run_test test_ok' "PATH=$stubs:$PATH" "TMPDIR=$TEST_TMPDIR")"
+    assert_eq "test_lib: cannot make a temp dir under TMPDIR=$TEST_TMPDIR: mktemp: stand-in failure" "$out" \
+        "the suite's whole output" || return 1
+}
+
 run_test test_output_contains_survives_an_early_match_in_a_large_output
 run_test test_output_not_contains_survives_a_large_output
 run_test test_output_contains_still_fails_on_a_real_miss
@@ -436,4 +453,5 @@ run_test test_a_skip_is_recorded_with_its_reason
 run_test test_each_test_line_counts_its_place_in_the_suite
 run_test test_a_suite_that_scrubs_cs_variables_still_fails_a_declared_missing_tool
 run_test test_a_suite_that_scrubs_cs_variables_still_records_its_skips
+run_test test_a_suite_stops_when_its_temp_root_cannot_be_made
 report_results

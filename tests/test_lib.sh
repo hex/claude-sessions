@@ -373,20 +373,30 @@ _stub_mount_unreadable() {  # dir
 # Makes a private directory named $1.XXXXXX under the temp directory TMPDIR
 # names (/tmp when it is unset) and prints its path. macOS ends TMPDIR in "/",
 # which is dropped: a doubled slash would make the path differ from the one
-# pwd prints for the same directory.
+# pwd prints for the same directory. When mktemp fails it prints nothing on
+# stdout, names TMPDIR and mktemp's error on stderr and returns 1. It always
+# runs inside a capture, which cannot stop the suite, so the caller acts on
+# that status: a plain assignment does under the errexit this file sets, an
+# export or a local masks it.
 make_temp_dir() {  # name
-    local root="${TMPDIR:-/tmp}"
-    mktemp -d "${root%/}/$1.XXXXXX"
+    local root="${TMPDIR:-/tmp}" dir
+    dir="$(mktemp -d "${root%/}/$1.XXXXXX" 2>&1)" || {
+        printf 'test_lib: cannot make a temp dir under TMPDIR=%s: %s\n' "${TMPDIR-(unset)}" "$dir" >&2
+        return 1
+    }
+    printf '%s\n' "$dir"
 }
 
 # What this file makes for the suite process when it is sourced (the ps stub,
-# HOME and the trash guard below) lives in one directory of its own.
+# HOME and the trash guard below) lives in one directory of its own. It is made
+# before anything else is written under TMPDIR, so a TMPDIR mktemp cannot use
+# stops the suite here, naming it, before any test or setup runs.
 # No EXIT trap removes it: several suites set their own, and the last one
 # registered wins — a trap installed at source time is silently replaced, then
 # fires in whichever suite did not, where `set -u` makes the expansion fatal.
 # report_results, which every suite calls after its last test
 # (test_suite_guards.sh holds them to it), removes it instead.
-_CS_TEST_SUITE_DIR="$(make_temp_dir cs-test-suite)"
+_CS_TEST_SUITE_DIR="$(make_temp_dir cs-test-suite)" || exit 1
 
 # cs's live-duplicate guard scans the machine's whole process table for the
 # session name or its UUID. The gate runs suites in parallel and many of them
