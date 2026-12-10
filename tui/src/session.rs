@@ -1496,8 +1496,8 @@ fn live_feature_of(root: &Path, name: &str) -> std::io::Result<Option<(String, u
 /// own are refused unless `grants` allows them; a mounted vault or volume is
 /// refused always, and so is a feature that holds an unattended run's files
 /// ([`unattended_run_refusal`]). A removal that is done but left something
-/// behind returns a warning saying what.
-pub fn remove_session_path(root: &Path, name: &str, path: &Path, grants: RemoveGrants) -> std::io::Result<Vec<String>> {
+/// behind, or took a crash snapshot's pin with it, returns a note for each.
+pub fn remove_session_path(root: &Path, name: &str, path: &Path, grants: RemoveGrants) -> std::io::Result<Vec<RemovalNote>> {
     if let Some(refusal) = caller_refusal(root, name, path)? {
         return Err(std::io::Error::other(refusal));
     }
@@ -1545,16 +1545,46 @@ pub fn remove_session_path(root: &Path, name: &str, path: &Path, grants: RemoveG
             return Err(std::io::Error::other(refusal));
         }
     }
-    let mut warnings = Vec::new();
+    let mut notes = Vec::new();
     if is_link {
         fs::remove_file(path)?;
     } else if worktree_parts(name).is_some() && path.join(".git").is_file() {
-        warnings = remove_worktree_session(root, name, path)?;
+        notes = remove_worktree_session(root, name, path)?;
     } else {
         fs::remove_dir_all(path)?;
     }
     discard_spawn_seeds(root, name);
-    Ok(warnings)
+    Ok(notes)
+}
+
+/// What a removal that is done has to tell the user.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RemovalNote {
+    /// A crash snapshot whose pin went with the worktree: the first 12
+    /// characters of its commit id, which git resolves and a status row
+    /// has room for.
+    TookCrashSnapshot(String),
+    /// Something the removal left behind, in words that follow "but".
+    LeftBehind(String),
+}
+
+impl RemovalNote {
+    /// The picker's status line for a crash snapshot the removal of `name`
+    /// took; `None` for a note that is no snapshot.
+    pub fn took_line(&self, name: &str) -> Option<String> {
+        match self {
+            RemovalNote::TookCrashSnapshot(commit) => Some(format!("Deleted {name}; it took crash snapshot {commit}")),
+            RemovalNote::LeftBehind(_) => None,
+        }
+    }
+
+    /// What the removal left behind; `None` for a snapshot it took.
+    pub fn left_behind(&self) -> Option<&str> {
+        match self {
+            RemovalNote::TookCrashSnapshot(_) => None,
+            RemovalNote::LeftBehind(what) => Some(what),
+        }
+    }
 }
 
 /// Why the picker refuses to remove the feature `name` at `path`: its run
@@ -1764,9 +1794,9 @@ fn grant_owner_write(dir: &Path) -> std::io::Result<()> {
 /// flags, so first each locked entry under them loses its user flags and
 /// then each directory gets owner write, as `cs -rm` does; the record cs keeps
 /// of them in the base goes with the worktree, and a record that outlives
-/// the worktree is a warning returned, after one line for each crash
-/// snapshot pin the removal took (`parked_pin_warnings`).
-fn remove_worktree_session(root: &Path, name: &str, path: &Path) -> std::io::Result<Vec<String>> {
+/// the worktree is a note returned, after one for each crash snapshot pin
+/// the removal took (`parked_pin_warnings`).
+fn remove_worktree_session(root: &Path, name: &str, path: &Path) -> std::io::Result<Vec<RemovalNote>> {
     let (base, task) = worktree_parts(name).unwrap_or((name, ""));
     let base_dir = root.join(base);
     if !base_dir.is_dir() {
@@ -1802,24 +1832,25 @@ fn remove_worktree_session(root: &Path, name: &str, path: &Path) -> std::io::Res
     }
     if has_record {
         if let Err(e) = fs::remove_dir_all(&record) {
-            warnings.push(format!(
+            warnings.push(RemovalNote::LeftBehind(format!(
                 "could not delete {}, the record of the directories cs copied into it; delete it by hand: {e}",
                 record.display()
-            ));
+            )));
         }
     }
     Ok(warnings)
 }
 
 /// Which crash snapshots lose their pin when the worktree at `path` is
-/// removed, in `cs -rm`'s words (`_unattended_warn_parked_pins`): one line
-/// per `refs/worktree/cs/parked/<commit>` a going unattended run's
-/// SessionStart wrote there, naming the commit and the parked.md where the
-/// run writes the restore and discard commands, which name the pin. Read
+/// removed: one note per `refs/worktree/cs/parked/<commit>` a going
+/// unattended run's SessionStart wrote there, with the commit. It names no
+/// parked.md, as `cs -rm` does for one it kept
+/// (`_unattended_warn_parked_pins`): the picker keeps none, and removes no
+/// worktree that holds the run's notes ([`unattended_run_refusal`]). Read
 /// before git removes the worktree, whose `refs/worktree/` refs go with it.
 /// A ref whose last part is no commit id is not cs's pin and is not named,
 /// and a listing git cannot give names none.
-fn parked_pin_warnings(path: &Path) -> Vec<String> {
+fn parked_pin_warnings(path: &Path) -> Vec<RemovalNote> {
     const PINS: &str = "refs/worktree/cs/parked/";
     let Ok(out) = std::process::Command::new("git")
         .arg("-C")
@@ -1832,9 +1863,6 @@ fn parked_pin_warnings(path: &Path) -> Vec<String> {
     if !out.status.success() {
         return Vec::new();
     }
-    let private = path.join(".cs/private");
-    let files = if private.is_dir() { private } else { path.join(".cs/local") };
-    let parked = files.join("unattended/notes/parked.md");
     String::from_utf8_lossy(&out.stdout)
         .lines()
         .filter_map(|pin| {
@@ -1842,11 +1870,7 @@ fn parked_pin_warnings(path: &Path) -> Vec<String> {
             if commit.is_empty() || !commit.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
                 return None;
             }
-            Some(format!(
-                "Removing {} removes the pin {pin} of a crash snapshot an unattended run parked there (commit {commit}). The restore and discard commands the run parked name that pin; they are in {}",
-                path.display(),
-                parked.display()
-            ))
+            Some(RemovalNote::TookCrashSnapshot(commit.chars().take(12).collect()))
         })
         .collect()
 }
@@ -2665,7 +2689,7 @@ mod tests {
 
         let warnings = removed.expect("the removal succeeds");
         assert_eq!(warnings.len(), 1, "with one warning: {warnings:?}");
-        let warning = &warnings[0];
+        let RemovalNote::LeftBehind(warning) = &warnings[0] else { panic!("something left behind: {warnings:?}") };
         assert!(
             warning.starts_with(&format!(
                 "could not delete {}, the record of the directories cs copied into it; delete it by hand: ",
@@ -2680,10 +2704,9 @@ mod tests {
 
     // Removing a worktree removes its refs/worktree/ refs, the pins a going
     // unattended run's SessionStart put on crash snapshots among them. The
-    // removal goes through and returns `cs -rm`'s line for each pin, naming
-    // its commit and the parked.md that holds the restore and discard
-    // commands; a ref whose last part is no commit id is not cs's pin and
-    // gets no line.
+    // removal goes through and returns a note for each pin, whose status
+    // line names the first 12 characters of its commit and no parked.md; a
+    // ref whose last part is no commit id is not cs's pin and gets no note.
     #[test]
     fn removing_a_worktree_names_each_crash_snapshot_pin_it_removes() {
         let root = std::env::temp_dir().join(format!("cs-parked-pins-{}", std::process::id()));
@@ -2705,13 +2728,9 @@ mod tests {
 
         let removed = remove_worktree_session(&root, "proj@task", &wt).map_err(|e| e.to_string());
 
-        let line = |commit: &str| {
-            format!(
-                "Removing {wt} removes the pin refs/worktree/cs/parked/{commit} of a crash snapshot an unattended run parked there (commit {commit}). The restore and discard commands the run parked name that pin; they are in {wt}/.cs/local/unattended/notes/parked.md",
-                wt = wt.display()
-            )
-        };
-        assert_eq!(removed, Ok(vec![line(&pinned[0]), line(&pinned[1])]));
+        let lines = removed.map(|notes| notes.iter().map(|note| note.took_line("proj@task")).collect::<Vec<_>>());
+        let line = |commit: &str| Some(format!("Deleted proj@task; it took crash snapshot {}", &commit[..12]));
+        assert_eq!(lines, Ok(vec![line(&pinned[0]), line(&pinned[1])]));
         assert!(!wt.exists(), "the worktree is gone");
         let _ = fs::remove_dir_all(&root);
     }
