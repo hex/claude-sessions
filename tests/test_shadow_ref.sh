@@ -9,7 +9,7 @@ HOOKS_DIR="$SCRIPT_DIR/../hooks"
 
 # Override setup for shadow ref testing (git repo with specific config)
 setup() {
-    TEST_TMPDIR="$(mktemp -d)"
+    TEST_TMPDIR="$(make_temp_dir test_shadow_ref)"
     export CLAUDE_SESSION_NAME="test-session"
     export CLAUDE_SESSION_DIR="$TEST_TMPDIR/session"
     export CLAUDE_SESSION_META_DIR="$CLAUDE_SESSION_DIR/.cs"
@@ -301,7 +301,7 @@ test_recovery_detects_crash_and_injects_context() {
     (
         cd "$CLAUDE_SESSION_DIR"
         echo "recovered content" > recovered.txt
-        TEMP_INDEX=$(mktemp)
+        TEMP_INDEX=$(mktemp "${TMPDIR:-/tmp}/cs-autosave-index.XXXXXX")
         cp .git/index "$TEMP_INDEX"
         GIT_INDEX_FILE="$TEMP_INDEX" git add recovered.txt
         tree=$(GIT_INDEX_FILE="$TEMP_INDEX" git write-tree)
@@ -350,7 +350,7 @@ test_recovery_refuses_blanket_restore_when_head_moved() {
     (
         cd "$CLAUDE_SESSION_DIR"
         echo "in-flight work" > wip.txt
-        TEMP_INDEX=$(mktemp)
+        TEMP_INDEX=$(mktemp "${TMPDIR:-/tmp}/cs-autosave-index.XXXXXX")
         cp .git/index "$TEMP_INDEX"
         GIT_INDEX_FILE="$TEMP_INDEX" git add wip.txt
         tree=$(GIT_INDEX_FILE="$TEMP_INDEX" git write-tree)
@@ -392,7 +392,7 @@ test_recovery_offers_restore_when_base_matches() {
     (
         cd "$CLAUDE_SESSION_DIR"
         echo "in-flight work" > wip.txt
-        TEMP_INDEX=$(mktemp)
+        TEMP_INDEX=$(mktemp "${TMPDIR:-/tmp}/cs-autosave-index.XXXXXX")
         cp .git/index "$TEMP_INDEX"
         GIT_INDEX_FILE="$TEMP_INDEX" git add wip.txt
         tree=$(GIT_INDEX_FILE="$TEMP_INDEX" git write-tree)
@@ -429,7 +429,7 @@ test_recovery_offered_restore_refuses_when_head_moves_after_scan() {
     (
         cd "$CLAUDE_SESSION_DIR"
         echo "snapshot-only" > toctou_wip.txt
-        TEMP_INDEX=$(mktemp)
+        TEMP_INDEX=$(mktemp "${TMPDIR:-/tmp}/cs-autosave-index.XXXXXX")
         cp .git/index "$TEMP_INDEX"
         GIT_INDEX_FILE="$TEMP_INDEX" git add toctou_wip.txt
         tree=$(GIT_INDEX_FILE="$TEMP_INDEX" git write-tree)
@@ -472,7 +472,7 @@ test_recovery_offered_restore_executes_when_base_matches() {
     (
         cd "$CLAUDE_SESSION_DIR"
         echo "restore-me" > happy_wip.txt
-        TEMP_INDEX=$(mktemp)
+        TEMP_INDEX=$(mktemp "${TMPDIR:-/tmp}/cs-autosave-index.XXXXXX")
         cp .git/index "$TEMP_INDEX"
         GIT_INDEX_FILE="$TEMP_INDEX" git add happy_wip.txt
         tree=$(GIT_INDEX_FILE="$TEMP_INDEX" git write-tree)
@@ -511,7 +511,7 @@ test_recovery_legacy_ref_warns_unverifiable_not_moved() {
     (
         cd "$CLAUDE_SESSION_DIR"
         echo "legacy work" > legacy.txt
-        TEMP_INDEX=$(mktemp)
+        TEMP_INDEX=$(mktemp "${TMPDIR:-/tmp}/cs-autosave-index.XXXXXX")
         cp .git/index "$TEMP_INDEX"
         GIT_INDEX_FILE="$TEMP_INDEX" git add legacy.txt
         tree=$(GIT_INDEX_FILE="$TEMP_INDEX" git write-tree)
@@ -550,7 +550,7 @@ test_recovery_ignores_sibling_conversation_ref() {
     (
         cd "$CLAUDE_SESSION_DIR"
         echo "sibling wip" > sib.txt
-        TEMP_INDEX=$(mktemp); cp .git/index "$TEMP_INDEX"
+        TEMP_INDEX=$(mktemp "${TMPDIR:-/tmp}/cs-autosave-index.XXXXXX"); cp .git/index "$TEMP_INDEX"
         GIT_INDEX_FILE="$TEMP_INDEX" git add sib.txt
         tree=$(GIT_INDEX_FILE="$TEMP_INDEX" git write-tree); rm -f "$TEMP_INDEX"
         commit=$(printf 'autosave\n\ncs-base: %s\n' "$head" | git commit-tree "$tree")
@@ -578,7 +578,7 @@ test_recovery_detects_own_conversation_crash() {
     (
         cd "$CLAUDE_SESSION_DIR"
         echo "my wip" > mine.txt
-        TEMP_INDEX=$(mktemp); cp .git/index "$TEMP_INDEX"
+        TEMP_INDEX=$(mktemp "${TMPDIR:-/tmp}/cs-autosave-index.XXXXXX"); cp .git/index "$TEMP_INDEX"
         GIT_INDEX_FILE="$TEMP_INDEX" git add mine.txt
         tree=$(GIT_INDEX_FILE="$TEMP_INDEX" git write-tree); rm -f "$TEMP_INDEX"
         commit=$(printf 'autosave\n\ncs-base: %s\n' "$head" | git commit-tree "$tree")
@@ -662,7 +662,7 @@ test_rebind_does_not_clobber_existing_destination_ref() {
     x_sha=$(
         cd "$CLAUDE_SESSION_DIR"
         echo "X work" > x_work.txt
-        TEMP_INDEX=$(mktemp); cp .git/index "$TEMP_INDEX"
+        TEMP_INDEX=$(mktemp "${TMPDIR:-/tmp}/cs-autosave-index.XXXXXX"); cp .git/index "$TEMP_INDEX"
         GIT_INDEX_FILE="$TEMP_INDEX" git add x_work.txt
         tree=$(GIT_INDEX_FILE="$TEMP_INDEX" git write-tree); rm -f "$TEMP_INDEX"
         echo autosave | git commit-tree "$tree"
@@ -702,7 +702,7 @@ test_rebind_does_not_touch_sibling_ref() {
     my_sha=$(
         cd "$CLAUDE_SESSION_DIR"
         echo "mine" > mine_sib.txt
-        TEMP_INDEX=$(mktemp); cp .git/index "$TEMP_INDEX"
+        TEMP_INDEX=$(mktemp "${TMPDIR:-/tmp}/cs-autosave-index.XXXXXX"); cp .git/index "$TEMP_INDEX"
         GIT_INDEX_FILE="$TEMP_INDEX" git add mine_sib.txt
         tree=$(GIT_INDEX_FILE="$TEMP_INDEX" git write-tree); rm -f "$TEMP_INDEX"
         echo autosave | git commit-tree "$tree"
@@ -734,7 +734,7 @@ test_legacy_shared_ref_claimed_into_conversation_ref() {
     sha=$(
         cd "$CLAUDE_SESSION_DIR"
         echo "legacy work" > legacy.txt
-        TEMP_INDEX=$(mktemp); cp .git/index "$TEMP_INDEX"
+        TEMP_INDEX=$(mktemp "${TMPDIR:-/tmp}/cs-autosave-index.XXXXXX"); cp .git/index "$TEMP_INDEX"
         GIT_INDEX_FILE="$TEMP_INDEX" git add legacy.txt
         tree=$(GIT_INDEX_FILE="$TEMP_INDEX" git write-tree); rm -f "$TEMP_INDEX"
         echo autosave | git commit-tree "$tree"
@@ -769,7 +769,7 @@ test_claimed_legacy_ref_gets_fresh_tip_date() {
     legacy_sha=$(
         cd "$CLAUDE_SESSION_DIR"
         echo "legacy work" > oldwork.txt
-        TEMP_INDEX=$(mktemp); cp .git/index "$TEMP_INDEX"
+        TEMP_INDEX=$(mktemp "${TMPDIR:-/tmp}/cs-autosave-index.XXXXXX"); cp .git/index "$TEMP_INDEX"
         GIT_INDEX_FILE="$TEMP_INDEX" git add oldwork.txt
         tree=$(GIT_INDEX_FILE="$TEMP_INDEX" git write-tree); rm -f "$TEMP_INDEX"
         GIT_COMMITTER_DATE="@$old_epoch" git commit-tree "$tree" -m "legacy autosave"
@@ -802,7 +802,7 @@ test_legacy_claim_keeps_newer_when_both_present() {
     sha_w=$(
         cd "$CLAUDE_SESSION_DIR"
         echo "worktree work" > wt.txt
-        TEMP_INDEX=$(mktemp); cp .git/index "$TEMP_INDEX"
+        TEMP_INDEX=$(mktemp "${TMPDIR:-/tmp}/cs-autosave-index.XXXXXX"); cp .git/index "$TEMP_INDEX"
         GIT_INDEX_FILE="$TEMP_INDEX" git add wt.txt
         tree=$(GIT_INDEX_FILE="$TEMP_INDEX" git write-tree); rm -f "$TEMP_INDEX"
         echo autosave | git commit-tree "$tree"
@@ -846,7 +846,7 @@ test_gc_prunes_stale_foreign_refs_only() {
     mine_tree=$(
         cd "$CLAUDE_SESSION_DIR"
         echo "my work" > mine_gc.txt
-        TEMP_INDEX=$(mktemp); cp .git/index "$TEMP_INDEX"
+        TEMP_INDEX=$(mktemp "${TMPDIR:-/tmp}/cs-autosave-index.XXXXXX"); cp .git/index "$TEMP_INDEX"
         GIT_INDEX_FILE="$TEMP_INDEX" git add mine_gc.txt
         GIT_INDEX_FILE="$TEMP_INDEX" git write-tree; rm -f "$TEMP_INDEX"
     )

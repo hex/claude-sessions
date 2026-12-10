@@ -12,7 +12,7 @@ export CS_BIN
 SEARCH="$SCRIPT_DIR/../skills/session-history/scripts/search.sh"
 
 setup() {
-    TEST_TMPDIR="$(mktemp -d)"
+    TEST_TMPDIR="$(make_temp_dir test_session_history)"
     export HOME="$TEST_TMPDIR/home"
     mkdir -p "$HOME"
     export CS_SESSIONS_ROOT="$TEST_TMPDIR/sessions"

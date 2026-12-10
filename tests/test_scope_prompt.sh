@@ -42,7 +42,7 @@ CORPUS
 # --- Hook-specific setup / teardown (overrides test_lib's) ---
 
 setup() {
-    TEST_TMPDIR="$(mktemp -d)"
+    TEST_TMPDIR="$(make_temp_dir test_scope_prompt)"
     # Clean slate: drop ANY ambient cs/Claude env FIRST, so running these tests from inside a
     # live cs session (which exports CLAUDE_SESSION_*/CS_SCOPE_DISABLE/etc.) can't leak a value
     # the hook reads. We then set exactly the vars the hook keys off. This isolates the suite

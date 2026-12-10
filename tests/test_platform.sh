@@ -12,7 +12,7 @@ CS_SECRETS_BIN="$SCRIPT_DIR/../bin/cs-secrets"
 # the only thing the platform value is used for, so these assert the behaviour
 # rather than the mechanism that produces it.
 setup() {
-    TEST_TMPDIR="$(mktemp -d)"
+    TEST_TMPDIR="$(make_temp_dir test_platform)"
     export HOME="$TEST_TMPDIR/home"
     export CLAUDE_SESSION_NAME="test-session"
     unset CS_SECRETS_BACKEND CS_PLATFORM_OVERRIDE WSL_DISTRO_NAME 2>/dev/null || true

@@ -7,7 +7,7 @@ source "$SCRIPT_DIR/test_lib.sh"
 CS_BIN="$SCRIPT_DIR/../bin/cs"
 
 setup() {
-    TEST_TMPDIR="$(mktemp -d)"
+    TEST_TMPDIR="$(make_temp_dir test_presence)"
     export CS_SESSIONS_ROOT="$TEST_TMPDIR/sessions"
     export CLAUDE_CODE_BIN="echo"
     export CLAUDE_SESSION_NAME="test-session"

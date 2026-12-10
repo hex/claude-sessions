@@ -8,7 +8,7 @@ source "$SCRIPT_DIR/test_lib.sh"
 MODEL="$SCRIPT_DIR/../hooks/prompt-rewriter-model.sh"
 
 setup() {
-    TEST_TMPDIR="$(mktemp -d)"
+    TEST_TMPDIR="$(make_temp_dir test_prompt_rewriter_model)"
     local _v
     while IFS='=' read -r _v _; do
         case "$_v" in CS_*|CLAUDE_*|ANTHROPIC_*) unset "$_v" 2>/dev/null || true ;; esac
@@ -52,6 +52,7 @@ for _a in "$@"; do
     case "$_a" in --system-prompt) _skip_next=1; printf 'ARG=--system-prompt\n' >> "$CS_TEST_ENV_DUMP"; continue ;; esac
     printf 'ARG=%s\n' "$_a" >> "$CS_TEST_ENV_DUMP"
 done
+printf 'CWD=%s\n' "$PWD" >> "$CS_TEST_ENV_DUMP"
 case "$PWD/" in
     "${HOME:-/nonexistent}"/*) printf 'CWD_UNDER_HOME=yes\n' >> "$CS_TEST_ENV_DUMP" ;;
     *) printf 'CWD_UNDER_HOME=no\n' >> "$CS_TEST_ENV_DUMP" ;;
@@ -80,6 +81,7 @@ run_rewrite() {  # [prompt]
 # inputs the model obeyed them and answered the user instead of rewriting. The
 # config dir may stay where it is; the working directory is the vector.
 test_the_nested_call_runs_outside_home() {
+    _skip_unless_the_per_user_folder_is_writable || return $?
     # The default fixture points XDG_CACHE_HOME at a temp dir, so the hermetic
     # dir already sits outside $HOME and the assertion would pass without
     # exercising anything. Reproduce the shipped layout instead: no
@@ -109,6 +111,89 @@ _assert_cwd_outside() {  # home_dir
     assert_exists "$ENV_DUMP" "the nested claude ran" || return 1
     assert_file_contains "$ENV_DUMP" '^CWD_UNDER_HOME=no' \
         "the child must not run under HOME, where the CLAUDE.md walk reaches it" || return 1
+}
+
+# Skips the calling test (77) where macOS names a per-user temp folder this
+# process cannot write, as in a sandbox that grants TMPDIR alone: the rewriter
+# then runs from its config dir, and a test of where the run dir sits would
+# observe that fallback. Where no folder is named (Linux) the test runs.
+_skip_unless_the_per_user_folder_is_writable() {
+    local private probe
+    private=$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null) || return 0
+    [ -n "$private" ] || return 0
+    probe=$(mktemp -d "${private%/}/cs-test-probe.XXXXXX" 2>/dev/null) || {
+        echo "    SKIP (the per-user temp folder ${private%/} is not writable here)"
+        SKIP_REASON="the per-user temp folder is not writable here"
+        return 77
+    }
+    rmdir "$probe"
+}
+
+# The working directory the nested claude was started in, as it recorded it.
+_run_dir() {
+    sed -n 's/^CWD=//p' "$ENV_DUMP"
+}
+
+# Claude Code loads a CLAUDE.md from every folder above the working directory,
+# so the run dir must sit where only this user can write, whatever TMPDIR
+# says: unset, naming a folder under the world-writable /tmp, or relative,
+# which would put the run dir inside the project the user typed in. macOS
+# gives each login a private temp folder, and the run dir goes there.
+test_the_nested_call_runs_in_the_per_user_temp_folder_whatever_tmpdir_says() {
+    local private shared cwd
+    private=$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null) || private=""
+    if [ -z "$private" ]; then
+        echo "    SKIP (no per-user temp folder on this host)"
+        SKIP_REASON="no per-user temp folder on this host"
+        return 77
+    fi
+    _skip_unless_the_per_user_folder_is_writable || return $?
+    private="${private%/}"
+    shared=$(mktemp -d "/tmp/cs-test-shared.XXXXXX" 2>/dev/null) || {
+        echo "    SKIP (/tmp is not writable here)"
+        SKIP_REASON="/tmp is not writable here"
+        return 77
+    }
+    mkdir -p "$TEST_TMPDIR/project/relative-tmp"
+
+    ( unset TMPDIR; run_rewrite >/dev/null )
+    cwd=$(_run_dir)
+    case "$cwd" in
+        "$private"/cs-rewrite-run.*) ;;
+        *) echo "  FAIL: with TMPDIR unset the run dir $cwd is not in the per-user temp folder $private"; rm -rf "$shared"; return 1 ;;
+    esac
+
+    rm -f "$ENV_DUMP"
+    ( TMPDIR="$shared" run_rewrite >/dev/null )
+    cwd=$(_run_dir)
+    rm -rf "$shared"
+    case "$cwd" in
+        "$private"/cs-rewrite-run.*) ;;
+        *) echo "  FAIL: with TMPDIR=$shared the run dir $cwd is not in the per-user temp folder $private"; return 1 ;;
+    esac
+
+    rm -f "$ENV_DUMP"
+    ( cd "$TEST_TMPDIR/project" && TMPDIR=relative-tmp run_rewrite >/dev/null )
+    cwd=$(_run_dir)
+    case "$cwd" in
+        "$private"/cs-rewrite-run.*) ;;
+        *) echo "  FAIL: with a relative TMPDIR the run dir $cwd is not in the per-user temp folder $private"; return 1 ;;
+    esac
+}
+
+# Where getconf names no per-user folder (Linux), the run dir goes under
+# TMPDIR, as mktemp -d puts it there.
+test_without_a_per_user_folder_the_nested_call_runs_under_tmpdir() {
+    local nofolder="$TEST_TMPDIR/no-per-user-folder" tmp="$TEST_TMPDIR/tmp" cwd
+    mkdir -p "$nofolder" "$tmp"
+    printf '#!/bin/sh\necho "getconf: Unrecognized variable" >&2\nexit 1\n' > "$nofolder/getconf"
+    chmod +x "$nofolder/getconf"
+    ( PATH="$nofolder:$PATH" TMPDIR="$tmp" run_rewrite >/dev/null )
+    cwd=$(_run_dir)
+    case "$cwd" in
+        "$tmp"/cs-rewrite-run.*) ;;
+        *) echo "  FAIL: with no per-user folder the run dir $cwd is not under TMPDIR $tmp"; return 1 ;;
+    esac
 }
 
 # The rewriter transforms text and needs no tools. Left armed, the tool
@@ -336,6 +421,8 @@ echo "==========================="
 echo ""
 
 run_test test_the_nested_call_runs_outside_home
+run_test test_the_nested_call_runs_in_the_per_user_temp_folder_whatever_tmpdir_says
+run_test test_without_a_per_user_folder_the_nested_call_runs_under_tmpdir
 run_test test_the_nested_call_arms_no_tools
 run_test test_the_api_key_is_not_handed_to_the_nested_call
 run_test test_the_auth_token_is_left_alone

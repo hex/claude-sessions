@@ -21,7 +21,7 @@ FIXTURE_DOCS='{"cwd":"/current/working/directory","session_id":"abc123","session
 # --- Setup / teardown: isolate from ambient cs/Claude env and terminal vars ---
 
 setup() {
-    TEST_TMPDIR="$(mktemp -d)"
+    TEST_TMPDIR="$(make_temp_dir test_statusline)"
     local _v
     while IFS='=' read -r _v _; do
         case "$_v" in

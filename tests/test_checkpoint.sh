@@ -7,7 +7,7 @@ source "$SCRIPT_DIR/test_lib.sh"
 
 # Override setup to provide a full session environment
 setup() {
-    TEST_TMPDIR="$(mktemp -d)"
+    TEST_TMPDIR="$(make_temp_dir test_checkpoint)"
     export CS_SESSIONS_ROOT="$TEST_TMPDIR/sessions"
     export CLAUDE_CODE_BIN="echo"
     mkdir -p "$CS_SESSIONS_ROOT"
