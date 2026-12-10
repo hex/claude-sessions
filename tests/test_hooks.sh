@@ -1499,11 +1499,15 @@ test_auto_approve_names_a_control_link_as_a_plain_path() {
 }
 
 # A decline prints at most the first 160 characters of a path. The link's name
-# is 200 characters, so its path is past the cut whatever TMPDIR is.
+# is 200 characters, so its path is past the cut wherever the link can be
+# made; a TMPDIR near 900 characters leaves no room for the name. The path
+# printed is compared with the path itself, which holds for a TMPDIR of
+# letters, digits and . _ / @ - alone: the hook prints any other character
+# as _.
 test_auto_approve_cuts_a_declined_path_at_160_characters() {
     local meta="$CLAUDE_SESSION_META_DIR" name full err shown
     name=$(printf '%0200d' 0)
-    ln -s "$TEST_TMPDIR" "$meta/local/$name"
+    ln -s "$TEST_TMPDIR" "$meta/local/$name" || return 1
     full="$(cd "$meta/local" && pwd -P)/$name"
     err=$(_auto_approve_stderr Write "$meta/memory/narrative.md")
     shown="${err#cs auto-approve: not approving, symlink under a control directory: }"
