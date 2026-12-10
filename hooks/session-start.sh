@@ -312,7 +312,8 @@ if git -C "$SESSION_DIR" rev-parse --git-dir >/dev/null 2>&1; then
             # reflog: a git gc run from the base or another worktree counts a
             # ref of this worktree alone as no root and would prune the
             # snapshot once it is two weeks old (gc.pruneExpire), and counts
-            # the reflog entry until gc.reflogExpire, 90 days by default.
+            # the reflog entry until it ages out: about 30 days by default,
+            # longer when gc.reflogExpire is set.
             CRASH_REF="$SHADOW_REF"
             CRASH_ASK="IMPORTANT: Before starting any other work, ask the user (use AskUserQuestion) whether to restore or discard these changes."
             if [ -n "$RUN_GOING" ]; then
