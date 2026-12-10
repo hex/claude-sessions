@@ -418,14 +418,42 @@ _unattended_kept_is_spare() {  # kept wt_dir name
     return "$status"
 }
 
-# The state a run's run/state records, its first line with trailing blanks
-# dropped; nothing when there is no run or no state.
+# Say which crash snapshots lose their pin when the worktree <wt_dir> is
+# removed: one line per refs/worktree/cs/parked/<commit> a going unattended
+# run's SessionStart wrote there (hooks/session-start.sh), naming the
+# commit and giving the command that keeps the commit from git gc, run from
+# <base_dir>: a branch cs-rescue/<the commit id's first 12 characters>.
+# When the removal kept the run's notes with a parked.md, under
+# <kept>/notes, the line names that file as the record of what the run
+# parked: the restore and discard commands in it name the worktree and the
+# pin, and run no more once both are gone. Called just before git
+# removes the worktree, whose refs/worktree/ refs go with it. It stops
+# nothing, and a ref whose last part is no commit id is not cs's pin and is
+# not named.
+_unattended_warn_parked_pins() {  # wt_dir, kept folder or "", base_dir
+    local refs ref commit record
+    refs=$(git -C "$1" for-each-ref --format='%(refname)' refs/worktree/cs/parked/ 2>/dev/null) || return 0
+    [ -n "$refs" ] || return 0
+    while IFS= read -r ref; do
+        commit="${ref#refs/worktree/cs/parked/}"
+        case "$commit" in ''|*[!0-9a-f]*) continue ;; esac
+        record=""
+        if [ -n "$2" ] && [ -f "$2/notes/parked.md" ]; then
+            record=" $2/notes/parked.md records what the run parked; its commands name the removed worktree and no longer run."
+        fi
+        warn "Removing $1 removes the pin $ref of a crash snapshot an unattended run parked there (commit $commit).$record To keep that commit from git gc, run: git -C $(_sq "$3") branch cs-rescue/${commit:0:12} $commit"
+    done <<< "$refs"
+    return 0
+}
+
+# The state a run's run/state records, as the hooks read it (cs_run_state,
+# which reads the file _unattended_run_dir names): running, verifying, done
+# or parked; unreadable when the file is a link, no plain file, cannot be
+# read or starts with any other word; nothing when there is no run or no
+# state.
 _unattended_state() {  # name
-    local f s=""
-    f="$(_unattended_run_dir "$1")/state"
-    [ -f "$f" ] || return 0
-    IFS= read -r s < "$f" || true
-    printf '%s\n' "${s%%[[:space:]]*}"
+    cs_run_state "$1"
+    printf '%s\n' "$CS_RUN_STATE"
 }
 
 # Whether the rails are on for session <name>: its run is running or

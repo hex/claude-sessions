@@ -1940,6 +1940,7 @@ $(_retire_shown rule "$missing")"
     # copy unasked.
     _RETIRE_COPY="" _RETIRE_KEPT_SPARE=""
     local remove_err
+    _unattended_warn_parked_pins "$wt_dir" "${_RETIRE_KEPT:-}" "$base_dir"
     if ! remove_err=$(git -C "$base_dir" worktree remove --force "$wt_dir" 2>&1); then
         remove_err=$(_retire_shown "git said" "$remove_err")
         local delete_flag=-d

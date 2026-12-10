@@ -126,6 +126,29 @@ if ! command -v _cs_terminate_jsonl >/dev/null 2>&1; then
         cs_append_inside "$1" printf '\n' || true
     }
 fi
+# A library older than its run-state reader, under this hook, gets the
+# library's cs_run_state word for word, which tests/test_hooks.sh holds to the
+# library's text, so a run reads as it does with the reader. With no library
+# at all cs_private_dir answers nothing, the queue folder (QDIR) is empty, and
+# the run's Stop below is skipped whole: the Stop is let through and the run's
+# state is left as it is.
+if ! command -v cs_run_state >/dev/null 2>&1; then
+cs_run_state() {  # session name
+    local f line=""
+    CS_RUN_STATE=""
+    [ -n "${1:-}" ] || return 0
+    f="${CS_SESSIONS_ROOT:-${HOME:-/nonexistent}/.claude-sessions}/.unattended/$1/state"
+    { [ -e "$f" ] || [ -L "$f" ]; } || return 0
+    CS_RUN_STATE=unreadable
+    if [ -f "$f" ] && [ ! -L "$f" ] \
+        && { IFS= read -r line < "$f" || [ -n "$line" ]; } 2>/dev/null; then
+        case "${line%%[[:space:]]*}" in
+            running|verifying|done|parked) CS_RUN_STATE="${line%%[[:space:]]*}" ;;
+        esac
+    fi
+    return 0
+}
+fi
 # Only run in cs sessions
 if ! cs_resolve_session ""; then
     echo '{"decision": "approve"}'
@@ -184,6 +207,12 @@ NL='
 # stop-notices.sh carries the same helper, for the reason it gives there.
 _num_or() {  # value, default -> prints value if a plain integer, else default
     case "${1:-}" in ''|*[!0-9]*|????????????????*) echo "$2";; *) echo "$((10#$1))";; esac
+}
+# Sets the named variable to what _num_or would print, with no fork. _num_or
+# is word for word the one stop-notices.sh holds, which tests/test_hooks.sh
+# checks, so this one does not call it.
+_num_set() {  # variable, value, default
+    case "${2:-}" in ''|*[!0-9]*|????????????????*) printf -v "$1" '%s' "$3";; *) printf -v "$1" '%s' "$((10#$2))";; esac
 }
 # The key stop-notices.sh and this hook share for one Stop, from cs-shared.sh,
 # which says why it is built as it is; the copy serves a partial install
@@ -490,6 +519,14 @@ RUN_ITEM_ROTATIONS=3
 RUN_VERIFY_BLOCKS=5
 RUN_VERIFY_ROUNDS=3
 RUN_VERIFY_ROTATIONS=3
+# The tool failures on one item and the five-hour reading, in percent, that a
+# drain and a run stop at (CS_QUEUE_MAX_FAILURES, 5 by default;
+# CS_QUEUE_MAX_5H, 85 by default): resolved once, with no fork, for the
+# breakers and for the hand-outs that name them.
+QUEUE_MAX_FAILURES=""
+QUEUE_MAX_5H=""
+_num_set QUEUE_MAX_FAILURES "${CS_QUEUE_MAX_FAILURES:-}" 5
+_num_set QUEUE_MAX_5H "${CS_QUEUE_MAX_5H:-}" 85
 # The Stop's wake: the seconds after a Stop of the run starts that its timer
 # writes wake/stop-<nonce>, past the Stop hook's 30-second budget, and the
 # wakes delivered in a row with no Stop finishing between them.
@@ -516,8 +553,9 @@ QDONE_LINE="cs-task-done"
 QDONE_HINT=""
 # The run of this session: run/state is there from the launch on, and a
 # folder without it is a launch that did not finish, whose rails never went
-# on. Read with no fork, as every Stop of every session asks. Anything there
-# but one of the four states reads as unreadable, which parks the run.
+# on. Read with no fork, as every Stop of every session asks (cs_run_state,
+# the one reader the hooks share). Anything there but one of the four states
+# reads as unreadable, which parks the run.
 RUN_DIR="${CS_SESSIONS_ROOT:-${HOME:-/nonexistent}/.claude-sessions}/.unattended/${CLAUDE_SESSION_NAME:-}"
 RUN_VERIFY="$RUN_DIR/verify"
 RUN_NONCE=""
@@ -533,20 +571,15 @@ RUN_WAKE_ARMED=""
 # Set by a Stop at an end it chose, a block or a Stop let through, once its
 # answer is printed. The Stop's wake is taken back only then (_run_wake_arm).
 RUN_STOP_ENDED=""
-RUN_STATE=""
-if [ -n "${CLAUDE_SESSION_NAME:-}" ] && { [ -e "$RUN_DIR/state" ] || [ -L "$RUN_DIR/state" ]; }; then
-    RUN_STATE=unreadable
-    _run_line=""
-    if [ -f "$RUN_DIR/state" ] && [ ! -L "$RUN_DIR/state" ] \
-        && { IFS= read -r _run_line < "$RUN_DIR/state" || [ -n "$_run_line" ]; } 2>/dev/null; then
-        case "${_run_line%%[[:space:]]*}" in
-            running|verifying|done|parked) RUN_STATE="${_run_line%%[[:space:]]*}" ;;
-        esac
-    fi
-fi
+cs_run_state "${CLAUDE_SESSION_NAME:-}"
+RUN_STATE="$CS_RUN_STATE"
 # From $CS_FILES, not $QDIR: the notes stay the run's when its queue folder is
 # refused and QDIR is empty.
 RUN_NOTES="$CS_FILES/unattended/notes"
+# The section of report.md every ask for it ends with (_run_report_ask,
+# _run_give_up): where cs's hooks, the guard, the sandbox or a tool got in the
+# run's way, each traced to one moment.
+RUN_REPORT_HARNESS="## Harness problems, each place where cs's hooks, the guard, the sandbox or a tool got in the way of the work, naming its moment: the command, the denial or the error line; discard any you cannot trace to one moment, and write none when nothing got in the way"
 
 # The run's shell can write the session's folders, and this hook runs outside
 # the sandbox that holds it there: a folder under the session the shell made
@@ -895,14 +928,14 @@ _run_give_up() {  # cause, what the report says of it
     cs_write_atomic "$RUN_WAKE_FILE" printf '%s\n%s\n%s\n' "$pid" "$nonce" "$((RUN_STOP_WAKES + 1))" \
         || cs_write_atomic "$RUN_DIR/given-up" date +%s || rc=1
     _run_wake_stop "$pid" "$nonce"
-    RUN_GIVE_UP_SAYS="cs unattended run: $1, so the run stops where it stands: its state still reads ${state:-$RUN_STATE}$facts.$RUN_GIVE_UP_MAILED Write $RUN_NOTES/report.md now: what is done, what is left, every entry of $RUN_NOTES/decisions.md with where it was made, and $2. Then end your turn."
+    RUN_GIVE_UP_SAYS="cs unattended run: $1, so the run stops where it stands: its state still reads ${state:-$RUN_STATE}$facts.$RUN_GIVE_UP_MAILED Write $RUN_NOTES/report.md now: what is done, what is left, every entry of $RUN_NOTES/decisions.md with where it was made, and $2. Close it with the section $RUN_REPORT_HARNESS. Then end your turn."
     return "$rc"
 }
 
 
 case "$RUN_STATE" in
     running|verifying)
-        QFAIL_HINT="If you cannot finish an item, write what stopped it to .cs/local/unattended/notes/parked.md and put a line reading exactly $QFAIL_LINE in your final message: the item is then parked and the next one starts."
+        QFAIL_HINT="If you cannot finish an item, write what stopped it to .cs/local/unattended/notes/parked.md and put a line reading exactly $QFAIL_LINE in your final message: the item is then parked and the next one starts. As backstops, cs parks the item after $RUN_ITEM_STALLS Stops in a row make no progress on it, after $RUN_ITEM_STOPS Stops on it without the done line, or once $QUEUE_MAX_FAILURES tool calls on it have failed, and parks the run after $RUN_BLOCKS Stops of the run make no progress or once the five-hour usage reading reaches $QUEUE_MAX_5H%; use the time you need."
         QDONE_HINT="When the item is done, commit it and put a line reading exactly $QDONE_LINE in your final message: until a turn ends with that line, the item stays yours."
         ;;
 esac
@@ -917,10 +950,10 @@ _qrun_notes() {
     # Each handed task carries it; no mode file runs them in the conversation.
     QMODE=$(cat "$QDIR/queue.mode" 2>/dev/null | tr -d '[:space:]' || true)
     case "$QMODE" in
-        subagents) RUN_MODE="Run mode, chosen by the user for this run: hand this task to a subagent with the Agent tool. Give it the task text and the scope paragraph below verbatim, and tell it its final message is the deliverable. Check what it reports against the repository yourself before you mark the task completed.
+        subagents) RUN_MODE="Run mode, chosen by the user for this run: hand this task to a subagent with the Agent tool. Give it the task text and the scope paragraph below verbatim, and tell it its final message is the deliverable. Check its report against the task's Done when, or against the task text when it has none, without redoing its work, before you mark the task completed.
 
 " ;;
-        workflow) RUN_MODE="Run mode, chosen by the user for this run, which is your opt-in to the Workflow tool: run this task as a workflow with the Workflow tool. Load the workflow-authoring skill, write a script for this task, run it, and check its result against the repository yourself before you mark the task completed.
+        workflow) RUN_MODE="Run mode, chosen by the user for this run, which is your opt-in to the Workflow tool: run this task as a workflow with the Workflow tool. Load the workflow-authoring skill, write a script for this task, run it, and check its result against the task's Done when, or against the task text when it has none, without redoing the workflow's work, before you mark the task completed.
 
 " ;;
         *) RUN_MODE="" ;;
@@ -1161,7 +1194,13 @@ if [ "$HOOK_EVENT" = "FileChanged" ] && [ "${FC_PATH%/*.kick}" != "$FC_PATH" ]; 
     # above (library source, session resolution: ~1 s idle) to trail instance
     # k+1's by more than the CS_ROTATION_KICK_DELAY between writes. Measured
     # one wake in 12/12 at 0-2 s staggers. Benign by design; do not add a lock.
-    printf '%s\n' "The rotation is loaded and nothing has run yet. First reconcile your native task list, which carried over from the previous conversation, with the handoff, then execute the handoff's next-step section now and report what you did, without re-summarising it or asking which part to start with. If the user has already sent a message of their own, theirs wins — do what they asked and treat this wake as spent. Ask first only where you normally would: the handoff is missing, unreadable, or genuinely ambiguous, or its next step is destructive or irreversible." >&2
+    # A going unattended run has nobody to answer, so what would need an
+    # answer is written to parked.md and not acted on.
+    _kick_ask="Ask first only where you normally would: the handoff is missing, unreadable, or genuinely ambiguous, or its next step is destructive or irreversible."
+    case "$RUN_STATE" in
+        running|verifying) _kick_ask="Nobody can answer a question in this unattended run: where the handoff is missing, unreadable, or genuinely ambiguous, or its next step is destructive or irreversible, do not take that step; write it to .cs/local/unattended/notes/parked.md." ;;
+    esac
+    printf '%s\n' "The rotation is loaded and nothing has run yet. First reconcile your native task list, which carried over from the previous conversation, with the handoff, then execute the handoff's next-step section now and report what you did, without re-summarising it or asking which part to start with. If the user has already sent a message of their own, theirs wins — do what they asked and treat this wake as spent. $_kick_ask" >&2
     cs_write_atomic "$_kick_dir/delivered" : || true
     exit 2
 fi
@@ -1542,7 +1581,7 @@ _breaker_check() {
 # returns 1 otherwise. A drain parks the queue on it, and a run the item (U2).
 _failures_check() {
     local max_fail fails
-    max_fail=$(_num_or "${CS_QUEUE_MAX_FAILURES:-}" 5)
+    max_fail=$QUEUE_MAX_FAILURES
     fails=$(_num_or "$(cat "$QDIR/failures" 2>/dev/null | tr -d '[:space:]')" 0)
     [ "$fails" -ge "$max_fail" ] || return 1
     echo "failures $fails $max_fail"
@@ -1553,7 +1592,7 @@ _failures_check() {
 # CS_QUEUE_MAX_5H; returns 1 otherwise, and with no fresh reading.
 _five_hour_check() {
     local max_5h fiveh stamped now
-    max_5h=$(_num_or "${CS_QUEUE_MAX_5H:-}" 85)
+    max_5h=$QUEUE_MAX_5H
     [ -f "$LOCAL/limits" ] || return 1
     fiveh=$(awk -F': ' '/^five_hour_used_pct:/ {print $2; exit}' "$LOCAL/limits" 2>/dev/null | tr -d '[:space:]')
     stamped=$(awk -F': ' '/^stamped_at:/ {print $2; exit}' "$LOCAL/limits" 2>/dev/null | tr -d '[:space:]')
@@ -2582,10 +2621,10 @@ _run_mail_keep() {  # spawner, outcome, why, what became of the facts
 }
 
 # The one block a run's end asks the model with, for report.md: each item's
-# delivery, the open decisions apart from the rest, the parked items and
-# what is left.
+# delivery, the open decisions apart from the rest, the parked items, what
+# is left and the harness problems.
 _run_report_ask() {  # outcome, why, what became of the facts, what became of the mail
-    _stop_block_print "cs unattended run: the run is $1: $2. $3$4. Write $RUN_NOTES/report.md now, in four sections: ## Deliveries, each item with its delivery mode, its outcome and where its deliverable is, a commit range or a file; ## Open decisions, every entry of $RUN_NOTES/decisions.md with where it was made; ## Parked, each parked item with the one action that unblocks it; ## Left, what is left. Then end your turn."
+    _stop_block_print "cs unattended run: the run is $1: $2. $3$4. Write $RUN_NOTES/report.md now, in five sections: ## Deliveries, each item with its delivery mode, its outcome and where its deliverable is, a commit range or a file; ## Open decisions, every entry of $RUN_NOTES/decisions.md with where it was made; ## Parked, each parked item with the one action that unblocks it; ## Left, what is left; $RUN_REPORT_HARNESS. Then end your turn."
 }
 
 # Send the end's mail that run/mail holds, below the epoch it was kept at, to

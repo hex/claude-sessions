@@ -431,7 +431,8 @@ when the run wrote none, the count and path `facts.md` gives under
 it holds no heading cs can count; the commits `facts.md` counts under
 `## Branch` as carrying no `Task` trailer or one that names no item, which
 no item's count holds; each parked item with the one action `report.md` says
-unblocks it; and that `/finish <task>` lands the branch. Say that
+unblocks it; what `report.md` lists under `## Harness problems`, each place
+cs's hooks, the guard, the sandbox or a tool got in the run's way; and that `/finish <task>` lands the branch. Say that
 `report.md`, `decisions.md` and the pages under `notes/deliver/` are in the
 run's worktree, at `.cs/local/unattended/notes/`, until `/finish`; it then
 keeps `notes/`, `facts.md` and `brief.md` in this session at the folder the

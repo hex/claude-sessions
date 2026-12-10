@@ -3104,6 +3104,31 @@ cs_run_git_folders() {  # run dir
     ! cs_commondir_stray "$gitdir" "$common" > /dev/null || return 1
     printf '%s\n%s\n' "$gitdir" "$common"
 }
+
+# The state of session <name>'s unattended run, in CS_RUN_STATE: running,
+# verifying, done or parked as the first word of its run/state records it,
+# at .unattended/<name>/ under the sessions root; unreadable when the file is
+# there but is a link (a dangling one too), no plain file, cannot be read or
+# starts with anything else; empty with no name or no file. The file outlives
+# the run, so a run that ended reads done or parked. Read with the read
+# builtin alone, no fork: scope-prompt.sh asks on every prompt and
+# stop-blocks.sh on every Stop of every session. Returns 0 whatever it finds.
+# shellcheck disable=SC2034  # CS_RUN_STATE is read by the hooks that call it
+cs_run_state() {  # session name
+    local f line=""
+    CS_RUN_STATE=""
+    [ -n "${1:-}" ] || return 0
+    f="${CS_SESSIONS_ROOT:-${HOME:-/nonexistent}/.claude-sessions}/.unattended/$1/state"
+    { [ -e "$f" ] || [ -L "$f" ]; } || return 0
+    CS_RUN_STATE=unreadable
+    if [ -f "$f" ] && [ ! -L "$f" ] \
+        && { IFS= read -r line < "$f" || [ -n "$line" ]; } 2>/dev/null; then
+        case "${line%%[[:space:]]*}" in
+            running|verifying|done|parked) CS_RUN_STATE="${line%%[[:space:]]*}" ;;
+        esac
+    fi
+    return 0
+}
 # The allow-list, one record per key, in the order `cs -config list` prints:
 #   KEY|group|label|edit|check|choices|default|when|whenText|describe
 # edit is what the panel offers (flag toggles, choice asks with choices, text
@@ -7063,6 +7088,7 @@ $(_retire_shown rule "$missing")"
     # copy unasked.
     _RETIRE_COPY="" _RETIRE_KEPT_SPARE=""
     local remove_err
+    _unattended_warn_parked_pins "$wt_dir" "${_RETIRE_KEPT:-}" "$base_dir"
     if ! remove_err=$(git -C "$base_dir" worktree remove --force "$wt_dir" 2>&1); then
         remove_err=$(_retire_shown "git said" "$remove_err")
         local delete_flag=-d
@@ -14217,14 +14243,42 @@ _unattended_kept_is_spare() {  # kept wt_dir name
     return "$status"
 }
 
-# The state a run's run/state records, its first line with trailing blanks
-# dropped; nothing when there is no run or no state.
+# Say which crash snapshots lose their pin when the worktree <wt_dir> is
+# removed: one line per refs/worktree/cs/parked/<commit> a going unattended
+# run's SessionStart wrote there (hooks/session-start.sh), naming the
+# commit and giving the command that keeps the commit from git gc, run from
+# <base_dir>: a branch cs-rescue/<the commit id's first 12 characters>.
+# When the removal kept the run's notes with a parked.md, under
+# <kept>/notes, the line names that file as the record of what the run
+# parked: the restore and discard commands in it name the worktree and the
+# pin, and run no more once both are gone. Called just before git
+# removes the worktree, whose refs/worktree/ refs go with it. It stops
+# nothing, and a ref whose last part is no commit id is not cs's pin and is
+# not named.
+_unattended_warn_parked_pins() {  # wt_dir, kept folder or "", base_dir
+    local refs ref commit record
+    refs=$(git -C "$1" for-each-ref --format='%(refname)' refs/worktree/cs/parked/ 2>/dev/null) || return 0
+    [ -n "$refs" ] || return 0
+    while IFS= read -r ref; do
+        commit="${ref#refs/worktree/cs/parked/}"
+        case "$commit" in ''|*[!0-9a-f]*) continue ;; esac
+        record=""
+        if [ -n "$2" ] && [ -f "$2/notes/parked.md" ]; then
+            record=" $2/notes/parked.md records what the run parked; its commands name the removed worktree and no longer run."
+        fi
+        warn "Removing $1 removes the pin $ref of a crash snapshot an unattended run parked there (commit $commit).$record To keep that commit from git gc, run: git -C $(_sq "$3") branch cs-rescue/${commit:0:12} $commit"
+    done <<< "$refs"
+    return 0
+}
+
+# The state a run's run/state records, as the hooks read it (cs_run_state,
+# which reads the file _unattended_run_dir names): running, verifying, done
+# or parked; unreadable when the file is a link, no plain file, cannot be
+# read or starts with any other word; nothing when there is no run or no
+# state.
 _unattended_state() {  # name
-    local f s=""
-    f="$(_unattended_run_dir "$1")/state"
-    [ -f "$f" ] || return 0
-    IFS= read -r s < "$f" || true
-    printf '%s\n' "${s%%[[:space:]]*}"
+    cs_run_state "$1"
+    printf '%s\n' "$CS_RUN_STATE"
 }
 
 # Whether the rails are on for session <name>: its run is running or
@@ -21198,6 +21252,7 @@ Add --delete-files to remove $them with --force"
                 fi
                 _unattended_notes_unlock "$session_dir" \
                     || warn "cs could not unlock what the unattended run left in $session_dir, so git worktree remove may fail"
+                _unattended_warn_parked_pins "$session_dir" "${_RETIRE_KEPT:-}" "$wt_base_dir"
                 if ! git -C "$wt_base_dir" worktree remove --force "$session_dir"; then
                     # Spare only while a checkout is left for a later cs -rm.
                     ! _worktree_is_checkout "$session_dir" || _retire_settle_kept "$session_dir" "$session_name"

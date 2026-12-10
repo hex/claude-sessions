@@ -2176,7 +2176,7 @@ impl App {
         // An adopted link loses only the link; the age state is the project's.
         let was_link = is_symlink(&path);
         match session::remove_session_path(&root, name, &path, grants) {
-            Ok(warning) => {
+            Ok(notes) => {
                 match if was_link { Ok(None) } else { drop_age_state(name) } {
                     Ok(None) => self.set_status(format!("Deleted: {}", name), StatusLevel::Success),
                     Ok(Some(dir)) => self.set_status(
@@ -2185,8 +2185,14 @@ impl App {
                     ),
                     Err(e) => self.set_status(format!("Deleted: {}, but {}", name, e), StatusLevel::Error),
                 }
-                if let Some(w) = warning {
-                    self.set_status(format!("Deleted: {}, but {}", name, w), StatusLevel::Error);
+                let left: Vec<&str> = notes.iter().filter_map(|note| note.left_behind()).collect();
+                let mut parts = Vec::new();
+                if !left.is_empty() {
+                    parts.push(format!("Deleted: {}, but {}", name, left.join("; ")));
+                }
+                parts.extend(notes.iter().filter_map(|note| note.took_line(name)));
+                if !parts.is_empty() {
+                    self.set_status(parts.join("; "), StatusLevel::Error);
                 }
                 self.rescan_now();
             }
@@ -2204,6 +2210,7 @@ impl App {
         let mut reasons: Vec<String> = Vec::new();
         let mut aged: Vec<String> = Vec::new();
         let mut age_failures: Vec<String> = Vec::new();
+        let mut took: Vec<String> = Vec::new();
         for name in names {
             // Resolved per name rather than from the selection: a batch mixes
             // states, and a row can take the lock between marking and confirming.
@@ -2218,7 +2225,7 @@ impl App {
             let was_link = is_symlink(&path);
             let result = session::remove_session_path(&root, name, &path, grants);
             match result {
-                Ok(warning) => {
+                Ok(notes) => {
                     deleted += 1;
                     self.flash_row(name.clone(), FlashKind::Success);
                     match if was_link { Ok(None) } else { drop_age_state(name) } {
@@ -2226,8 +2233,11 @@ impl App {
                         Ok(Some(dir)) => aged.push(dir.display().to_string()),
                         Err(e) => age_failures.push(format!("{} deleted, but {}", name, e)),
                     }
-                    if let Some(w) = warning {
-                        age_failures.push(format!("{} deleted, but {}", name, w));
+                    for note in &notes {
+                        if let Some(what) = note.left_behind() {
+                            age_failures.push(format!("{} deleted, but {}", name, what));
+                        }
+                        took.extend(note.took_line(name));
                     }
                 }
                 Err(e) => {
@@ -2258,7 +2268,10 @@ impl App {
         if !age_failures.is_empty() {
             text.push_str(&format!(" — {}", age_failures.join("; ")));
         }
-        let level = if errors == 0 && age_failures.is_empty() { StatusLevel::Success } else { StatusLevel::Error };
+        if !took.is_empty() {
+            text.push_str(&format!(" — {}", took.join("; ")));
+        }
+        let level = if errors == 0 && age_failures.is_empty() && took.is_empty() { StatusLevel::Success } else { StatusLevel::Error };
         self.set_status(text, level);
     }
 
@@ -6007,6 +6020,66 @@ mod tests {
             assert_eq!(status, expected, "batch: {batch}");
             assert_eq!(std::fs::read_to_string(wt.join(".cs/local/unattended/notes/report.md")).unwrap(), "# Report\n", "batch: {batch}");
             assert_eq!(std::fs::read_to_string(run.join("facts.md")).unwrap(), "facts\n", "batch: {batch}");
+            let _ = std::fs::remove_dir_all(&top);
+        }
+    }
+
+    /// Removing a worktree removes the pins an unattended run put on crash
+    /// snapshots. The delete goes through, alone or in a batch, and its
+    /// status says so in one short line per pin, with the first 12
+    /// characters of the snapshot's commit id.
+    #[test]
+    fn delete_of_a_worktree_names_each_crash_snapshot_it_took() {
+        use crate::session::test_root;
+        let git = |dir: &std::path::Path, args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .arg("-C")
+                .arg(dir)
+                .args(["-c", "user.email=t@example.com", "-c", "user.name=t"])
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+            String::from_utf8(out.stdout).unwrap().trim().to_string()
+        };
+        for batch in [false, true] {
+            let top = std::env::temp_dir().join(format!("cs-test-del-pins-{batch}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&top);
+            let root = top.join("sessions");
+            let base = root.join("proj");
+            std::fs::create_dir_all(base.join(".cs/local")).unwrap();
+            std::fs::write(base.join(".gitignore"), ".cs/local/\n").unwrap();
+            git(&base, &["init", "-q"]);
+            git(&base, &["add", ".gitignore"]);
+            git(&base, &["commit", "-qm", "seed"]);
+            let wt = root.join("proj@task");
+            git(&base, &["worktree", "add", "-q", wt.to_str().unwrap(), "-b", "cs/task"]);
+            let first = git(&wt, &["rev-parse", "HEAD"]);
+            git(&wt, &["commit", "-q", "--allow-empty", "-m", "second"]);
+            let second = git(&wt, &["rev-parse", "HEAD"]);
+            for commit in [&first, &second] {
+                git(&wt, &["update-ref", "--create-reflog", &format!("refs/worktree/cs/parked/{commit}"), commit]);
+            }
+            let mut pinned = [first, second];
+            pinned.sort();
+            let _guard = test_root::scoped(root.clone());
+            let mut app = app_on(&root, "proj@task");
+
+            if batch {
+                app.execute_batch_delete(&["proj@task".to_string()], session::RemoveGrants::default());
+            } else {
+                app.execute_delete("proj@task", session::RemoveGrants::default());
+            }
+
+            let status = app.status_message.as_ref().map(|m| m.text.clone()).unwrap_or_default();
+            let lines = format!(
+                "Deleted proj@task; it took crash snapshot {}; Deleted proj@task; it took crash snapshot {}",
+                &pinned[0][..12],
+                &pinned[1][..12]
+            );
+            let expected = if batch { format!("Deleted 1 sessions — {lines}") } else { lines };
+            assert_eq!(status, expected, "batch: {batch}");
+            assert!(!wt.exists(), "batch: {batch}: the worktree is gone");
             let _ = std::fs::remove_dir_all(&top);
         }
     }

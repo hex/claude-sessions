@@ -184,7 +184,16 @@ what creates them and fold it into the gate: `-- sh -c 'npm ci && npm test'`.
    facts.md and brief.md are kept at <path>` (naming only what it kept), and
    before it one `The unattended run's <path> is a link, so it is not kept.`
    line for each link it left behind: relay them, since that folder is where
-   the run's report, decisions and pages now live. A staged retire's report
+   the run's report, decisions and pages now live. For each crash snapshot
+   an unattended run parked in the worktree it prints one `Removing <worktree>
+   removes the pin <ref> of a crash snapshot an unattended run parked there
+   (commit <commit>).` line, which ends with `To keep that commit from git
+   gc, run: git -C '<base>' branch cs-rescue/<first 12 of the commit>
+   <commit>`: relay each whole, command included, since the snapshot holds
+   changes the run never restored, the pin went with the worktree, and that
+   command is what keeps them; whether to run it is the user's call. When
+   the line names a kept `parked.md`, say that file records what the run
+   parked and that the commands in it no longer run. A staged retire's report
    from the Stop hook carries the same lines and asks you to relay them.
    A refusal can carry the same block (`... before this failed:`); print it
    with the refusal. Print a refusal

@@ -479,6 +479,17 @@ test_stop_hooks_key_a_stop_alike() {
     assert_eq "$lib" "$b" "stop-notices.sh's copy is the library's" || return 1
 }
 
+# stop-blocks.sh carries a copy of cs-shared.sh's cs_run_state for a library
+# older than the reader. A copy that drifts reads a run's state another way
+# than the hooks that call the library's, and parks or frees the run for it.
+test_stop_blocks_reads_a_run_state_as_the_library_does() {
+    local lib a
+    lib=$(sed -n '/^cs_run_state() {/,/^}/p' "$HOOKS_DIR/cs-shared.sh")
+    a=$(sed -n '/^cs_run_state() {/,/^}/p' "$HOOKS_DIR/stop-blocks.sh")
+    [ -n "$lib" ] || { echo "  FAIL: no cs_run_state in cs-shared.sh"; return 1; }
+    assert_eq "$lib" "$a" "stop-blocks.sh's copy is the library's" || return 1
+}
+
 # ============================================================================
 # session-auto-approve.sh
 # ============================================================================
@@ -3268,6 +3279,30 @@ test_session_start_sibling_block_mandates_asking() {
     session_start_teardown
 }
 
+# A going unattended run of this session has nobody to answer the hand-over
+# question, so the block stays out while run/state reads running or
+# verifying. A run done or parked keeps it: the state file outlives the run,
+# and a person may be back at the keyboard.
+test_session_start_sibling_block_stays_out_while_this_sessions_run_is_going() {
+    session_start_setup
+    create_sibling_session "other-work" "Some other work"
+    local run="$CS_SESSIONS_ROOT/.unattended/$CLAUDE_SESSION_NAME" state context
+    mkdir -p "$run"
+    for state in running verifying 'done' parked; do
+        printf '%s\n' "$state" > "$run/state"
+        context=$(echo '{"session_id":"test","source":"resume","cwd":"'"$CLAUDE_SESSION_DIR"'","hook_event_name":"SessionStart"}' \
+            | bash "$HOOKS_DIR/session-start.sh" 2>/dev/null | jq -r '.hookSpecificOutput.additionalContext')
+        assert_output_contains "$context" "The conversation before this one may have finished actions" "$state: fixture: the hook printed its context" || return 1
+        case "$state" in
+            running|verifying)
+                assert_output_not_contains "$context" "Other Sessions" "$state: a going run gets no hand-over ask" || return 1 ;;
+            *)
+                assert_output_contains "$context" "Other Sessions — when a request substantially matches" "$state: a run that ended keeps the hand-over ask" || return 1 ;;
+        esac
+    done
+    session_start_teardown
+}
+
 test_session_start_sibling_line_carries_the_send_syntax() {
     # Naming the verb without its syntax is worse than saying nothing: it tells
     # the reader a capability exists and forces a `cs --help` call to use it.
@@ -4126,6 +4161,7 @@ run_test test_stop_hooks_parse_a_library_again_once_it_changes
 run_test test_path_helpers_print_what_dirname_and_basename_print
 run_test test_dir_lock_claim_survives_a_mkdir_that_lies
 run_test test_stop_hooks_key_a_stop_alike
+run_test test_stop_blocks_reads_a_run_state_as_the_library_does
 
 # --- The verdict handshake between the two Stop hooks -----------------------
 # stop-blocks.sh posts its verdict for the Stop to .cs/local/stop-verdict
@@ -4751,6 +4787,7 @@ run_test test_resume_digest_silent_when_nothing_changed
 run_test test_session_start_includes_sibling_sessions
 run_test test_session_start_excludes_current_session
 run_test test_session_start_sibling_block_mandates_asking
+run_test test_session_start_sibling_block_stays_out_while_this_sessions_run_is_going
 run_test test_session_start_sibling_line_carries_the_send_syntax
 run_test test_session_start_shows_objectives
 run_test test_session_start_limits_sibling_count
@@ -5394,10 +5431,30 @@ test_session_end_without_the_lock_rule_leaves_the_lock() {
     assert_eq "$$" "$(cat "$proj/.cs/session.lock" 2>/dev/null)" "the live lock is left as it was" || return 1
 }
 
+# A cs-shared.sh from before cs_run_state shipped in it, under a newer
+# stop-blocks.sh, reads a run's state with the hook's own copy of the reader:
+# a run that ended, done or parked, is left as it is, as any session's Stop.
+test_stop_without_the_run_state_reader_leaves_an_ended_run_as_it_is() {
+    local partial="$TEST_TMPDIR/partial-hooks" run="$TEST_TMPDIR/sessions/.unattended/$CLAUDE_SESSION_NAME" state i out
+    mkdir -p "$partial" "$run"
+    cp "$HOOKS_DIR"/*.sh "$partial/"
+    printf '\nunset -f cs_run_state\n' >> "$partial/cs-shared.sh"
+    for state in 'done' parked; do
+        printf '%s\n' "$state" > "$run/state"
+        for i in 1 2 3; do
+            out=$(echo '{}' | HOME="$TEST_TMPDIR" CS_SESSIONS_ROOT="$TEST_TMPDIR/sessions" CS_LEAD_PID=$$ CLAUDE_PID=$$ \
+                CLAUDE_CONFIG_DIR="$TEST_TMPDIR/no-plugins" bash "$partial/stop-blocks.sh" 2>/dev/null)
+            assert_eq '{"decision": "approve"}' "$out" "$state: Stop $i is let through" || return 1
+            assert_eq "$state" "$(cat "$run/state")" "$state: Stop $i leaves the state as it is" || return 1
+        done
+    done
+}
+
 run_test test_session_end_spares_a_live_sessions_lock
 run_test test_session_end_clears_a_stale_lock
 run_test test_session_end_reads_the_lock_by_the_one_lock_rule
 run_test test_session_end_without_the_lock_rule_leaves_the_lock
+run_test test_stop_without_the_run_state_reader_leaves_an_ended_run_as_it_is
 
 # `cs -rm <name> --force` can land while the claude it removes is still ending:
 # its SessionEnd has already found the session directory and goes on writing.

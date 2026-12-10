@@ -326,8 +326,16 @@ CLARIFY_TEXT='## Clarify
 
 Before acting on this request, judge whether it is actionable as written. If you genuinely cannot determine the intended outcome, target, or scope — or it could mean materially different things ("it", "that thing", "make it better") — do not guess. Ask first: one AskUserQuestion call with 1-3 targeted questions, offering your best-guess interpretation as the first option, marked (Recommended). If intent is clear from the prompt plus conversation and repo context, proceed without asking — do not ask confirmation questions about requests you already understand, and never ask more than once per request. A prompt beginning with `~` is an explicit opt-out of this check: treat the `~` as noise and proceed without asking.'
 
+# A going unattended run of this session has nobody to answer a question, so
+# the guideline stays out while its run/state reads running or verifying. A
+# run done or parked keeps it: the state file outlives the run, and a person
+# back at the keyboard can answer. Without the library's reader it stays too.
+CS_RUN_STATE=""
+! command -v cs_run_state >/dev/null 2>&1 || cs_run_state "${CLAUDE_SESSION_NAME:-}"
+_run_going=""
+case "$CS_RUN_STATE" in running|verifying) _run_going=1 ;; esac
 CLARIFY=""
-if [ "${CS_CLARIFY_DISABLE:-}" != "1" ] && [ -n "$PROMPT" ]; then
+if [ "${CS_CLARIFY_DISABLE:-}" != "1" ] && [ -n "$PROMPT" ] && [ -z "$_run_going" ]; then
     # Fork-free leading-whitespace strip, so " ~foo" still reads as opted out.
     _clarify_lead=${PROMPT#"${PROMPT%%[![:space:]]*}"}
     # Slash commands and shell passthrough carry their own instructions, which a
