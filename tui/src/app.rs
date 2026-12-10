@@ -2176,7 +2176,7 @@ impl App {
         // An adopted link loses only the link; the age state is the project's.
         let was_link = is_symlink(&path);
         match session::remove_session_path(&root, name, &path, grants) {
-            Ok(warning) => {
+            Ok(warnings) => {
                 match if was_link { Ok(None) } else { drop_age_state(name) } {
                     Ok(None) => self.set_status(format!("Deleted: {}", name), StatusLevel::Success),
                     Ok(Some(dir)) => self.set_status(
@@ -2185,8 +2185,8 @@ impl App {
                     ),
                     Err(e) => self.set_status(format!("Deleted: {}, but {}", name, e), StatusLevel::Error),
                 }
-                if let Some(w) = warning {
-                    self.set_status(format!("Deleted: {}, but {}", name, w), StatusLevel::Error);
+                if !warnings.is_empty() {
+                    self.set_status(format!("Deleted: {}, but {}", name, warnings.join("; ")), StatusLevel::Error);
                 }
                 self.rescan_now();
             }
@@ -2218,7 +2218,7 @@ impl App {
             let was_link = is_symlink(&path);
             let result = session::remove_session_path(&root, name, &path, grants);
             match result {
-                Ok(warning) => {
+                Ok(warnings) => {
                     deleted += 1;
                     self.flash_row(name.clone(), FlashKind::Success);
                     match if was_link { Ok(None) } else { drop_age_state(name) } {
@@ -2226,7 +2226,7 @@ impl App {
                         Ok(Some(dir)) => aged.push(dir.display().to_string()),
                         Err(e) => age_failures.push(format!("{} deleted, but {}", name, e)),
                     }
-                    if let Some(w) = warning {
+                    for w in warnings {
                         age_failures.push(format!("{} deleted, but {}", name, w));
                     }
                 }

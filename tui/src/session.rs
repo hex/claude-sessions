@@ -1497,7 +1497,7 @@ fn live_feature_of(root: &Path, name: &str) -> std::io::Result<Option<(String, u
 /// refused always, and so is a feature that holds an unattended run's files
 /// ([`unattended_run_refusal`]). A removal that is done but left something
 /// behind returns a warning saying what.
-pub fn remove_session_path(root: &Path, name: &str, path: &Path, grants: RemoveGrants) -> std::io::Result<Option<String>> {
+pub fn remove_session_path(root: &Path, name: &str, path: &Path, grants: RemoveGrants) -> std::io::Result<Vec<String>> {
     if let Some(refusal) = caller_refusal(root, name, path)? {
         return Err(std::io::Error::other(refusal));
     }
@@ -1545,16 +1545,16 @@ pub fn remove_session_path(root: &Path, name: &str, path: &Path, grants: RemoveG
             return Err(std::io::Error::other(refusal));
         }
     }
-    let mut warning = None;
+    let mut warnings = Vec::new();
     if is_link {
         fs::remove_file(path)?;
     } else if worktree_parts(name).is_some() && path.join(".git").is_file() {
-        warning = remove_worktree_session(root, name, path)?;
+        warnings = remove_worktree_session(root, name, path)?;
     } else {
         fs::remove_dir_all(path)?;
     }
     discard_spawn_seeds(root, name);
-    Ok(warning)
+    Ok(warnings)
 }
 
 /// Why the picker refuses to remove the feature `name` at `path`: its run
@@ -1764,12 +1764,12 @@ fn grant_owner_write(dir: &Path) -> std::io::Result<()> {
 /// flags, so first each locked entry under them loses its user flags and
 /// then each directory gets owner write, as `cs -rm` does; the record cs keeps
 /// of them in the base goes with the worktree, and a record that outlives
-/// the worktree is the warning returned.
-fn remove_worktree_session(root: &Path, name: &str, path: &Path) -> std::io::Result<Option<String>> {
+/// the worktree is a warning returned.
+fn remove_worktree_session(root: &Path, name: &str, path: &Path) -> std::io::Result<Vec<String>> {
     let (base, task) = worktree_parts(name).unwrap_or((name, ""));
     let base_dir = root.join(base);
     if !base_dir.is_dir() {
-        return fs::remove_dir_all(path).map(|_| None);
+        return fs::remove_dir_all(path).map(|_| Vec::new());
     }
     let record = base_dir.join(".cs/local/worktree-imports").join(task);
     let has_record = !task.is_empty() && fs::symlink_metadata(&record).is_ok_and(|m| m.is_dir());
@@ -1800,13 +1800,13 @@ fn remove_worktree_session(root: &Path, name: &str, path: &Path) -> std::io::Res
     }
     if has_record {
         if let Err(e) = fs::remove_dir_all(&record) {
-            return Ok(Some(format!(
+            return Ok(vec![format!(
                 "could not delete {}, the record of the directories cs copied into it; delete it by hand: {e}",
                 record.display()
-            )));
+            )]);
         }
     }
-    Ok(None)
+    Ok(Vec::new())
 }
 
 /// Unread cross-session mail: the documents in `mail/new/` (`cs -msg` moves
@@ -2312,7 +2312,7 @@ mod tests {
         assert_eq!(String::from_utf8_lossy(&list.stdout).lines().filter(|l| l.starts_with("worktree ")).count(), 2, "the worktree stays registered");
 
         fs::remove_dir_all(root.join("proj")).unwrap();
-        assert_eq!(remove_session_path(&root, "proj@task", &wt, every).map_err(|e| e.to_string()), Ok(None));
+        assert_eq!(remove_session_path(&root, "proj@task", &wt, every).map_err(|e| e.to_string()), Ok(Vec::new()));
         assert!(!wt.exists(), "a feature whose base is gone is removed");
         let _ = fs::remove_dir_all(&root);
     }
@@ -2482,7 +2482,7 @@ mod tests {
         let refused = remove_session_path(&root, "proj@task", &wt, RemoveGrants::default()).map_err(|e| e.to_string());
         assert_eq!(refused, Err("proj@task holds files cs did not create: notes.txt".to_string()));
         let granted = RemoveGrants { unowned_files: true, ..RemoveGrants::default() };
-        assert_eq!(remove_session_path(&root, "proj@task", &wt, granted).map_err(|e| e.to_string()), Ok(None));
+        assert_eq!(remove_session_path(&root, "proj@task", &wt, granted).map_err(|e| e.to_string()), Ok(Vec::new()));
         assert!(!wt.exists(), "the directory is removed");
         assert!(root.join("proj").is_dir(), "the base is left alone");
         let _ = fs::remove_dir_all(&root);
@@ -2507,7 +2507,7 @@ mod tests {
         assert_eq!(refused, Err("proj@task holds files cs did not create: notes.txt, tracked.txt".to_string()));
         assert!(wt.join("notes.txt").exists(), "a refused removal keeps the files");
         let granted = RemoveGrants { unowned_files: true, ..RemoveGrants::default() };
-        assert_eq!(remove_session_path(&root, "proj@task", &wt, granted).map_err(|e| e.to_string()), Ok(None));
+        assert_eq!(remove_session_path(&root, "proj@task", &wt, granted).map_err(|e| e.to_string()), Ok(Vec::new()));
         assert!(!wt.exists(), "the worktree directory is removed");
         let _ = fs::remove_dir_all(&root);
     }
@@ -2594,7 +2594,7 @@ mod tests {
             let _ = chflags(&["nouchg"], &base_file);
         }
 
-        assert_eq!(removed, Ok(None));
+        assert_eq!(removed, Ok(Vec::new()));
         assert!(!wt.exists(), "the worktree is gone, the locked directory, file and link with it");
         assert!(!record.exists(), "and the record of its import roots");
         #[cfg(target_os = "macos")]
@@ -2621,7 +2621,9 @@ mod tests {
         let removed = remove_worktree_session(&root, "proj@task", &wt).map_err(|e| e.to_string());
         fs::set_permissions(record.parent().unwrap(), fs::Permissions::from_mode(0o755)).unwrap();
 
-        let warning = removed.expect("the removal succeeds").expect("with a warning");
+        let warnings = removed.expect("the removal succeeds");
+        assert_eq!(warnings.len(), 1, "with one warning: {warnings:?}");
+        let warning = &warnings[0];
         assert!(
             warning.starts_with(&format!(
                 "could not delete {}, the record of the directories cs copied into it; delete it by hand: ",
