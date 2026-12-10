@@ -2297,7 +2297,7 @@ prompt_as_receiver() {
 # Drive the UserPromptSubmit hook the way a WAKE does. A wake reaches the model
 # as a turn of its own, and that turn runs this hook with no prompt in it — the
 # shape every wake-turn trace in the wild has: input, digest, objective, exit,
-# never reaching the classifier.
+# never reaching the past-conversations search.
 wake_turn_as_receiver() {
     (
         export CLAUDE_SESSION_NAME=receiver
