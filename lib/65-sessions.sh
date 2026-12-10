@@ -769,7 +769,7 @@ Add --delete-files to remove $them with --force"
                 fi
                 _unattended_notes_unlock "$session_dir" \
                     || warn "cs could not unlock what the unattended run left in $session_dir, so git worktree remove may fail"
-                _unattended_warn_parked_pins "$session_dir" "${_RETIRE_KEPT:-}"
+                _unattended_warn_parked_pins "$session_dir" "${_RETIRE_KEPT:-}" "$wt_base_dir"
                 if ! git -C "$wt_base_dir" worktree remove --force "$session_dir"; then
                     # Spare only while a checkout is left for a later cs -rm.
                     ! _worktree_is_checkout "$session_dir" || _retire_settle_kept "$session_dir" "$session_name"
