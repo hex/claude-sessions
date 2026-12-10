@@ -14266,7 +14266,7 @@ _unattended_warn_parked_pins() {  # wt_dir, kept folder or "", base_dir
         if [ -n "$2" ] && [ -f "$2/notes/parked.md" ]; then
             record=" $2/notes/parked.md records what the run parked; its commands name the removed worktree and no longer run."
         fi
-        warn "Removing $1 removes the pin $ref of a crash snapshot an unattended run parked there (commit $commit).$record To keep that commit from git gc, run: git -C \"$3\" branch cs-rescue/${commit:0:12} $commit"
+        warn "Removing $1 removes the pin $ref of a crash snapshot an unattended run parked there (commit $commit).$record To keep that commit from git gc, run: git -C $(_sq "$3") branch cs-rescue/${commit:0:12} $commit"
     done <<< "$refs"
     return 0
 }

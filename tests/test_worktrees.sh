@@ -467,7 +467,7 @@ test_removing_a_worktree_names_the_parked_pins_it_takes() {
         else
             output=$("$CS_BIN" -rm "$base@task1" --force < /dev/null 2>&1) || { echo "  FAIL: cs -rm failed: $output"; return 1; }
         fi
-        assert_eq "Removing $wt removes the pin refs/worktree/cs/parked/$commit of a crash snapshot an unattended run parked there (commit $commit). $kept/notes/parked.md records what the run parked; its commands name the removed worktree and no longer run. To keep that commit from git gc, run: git -C \"$base_dir\" branch cs-rescue/${commit:0:12} $commit" \
+        assert_eq "Removing $wt removes the pin refs/worktree/cs/parked/$commit of a crash snapshot an unattended run parked there (commit $commit). $kept/notes/parked.md records what the run parked; its commands name the removed worktree and no longer run. To keep that commit from git gc, run: git -C '$base_dir' branch cs-rescue/${commit:0:12} $commit" \
             "$(printf '%s\n' "$output" | grep 'removes the pin')" "$how: one line names the pin, the kept record and the command that keeps the commit" || return 1
         assert_not_exists "$wt" "$how: the worktree is still removed" || return 1
         assert_eq "same" "$(_keep_bytes "$kept/notes/parked.md" "restore or discard, by the pin")" "$how: parked.md is kept where the line says" || return 1
@@ -497,12 +497,32 @@ test_removing_a_worktree_gives_the_command_that_keeps_a_snapshot_with_no_kept_co
             output=$("$CS_BIN" -rm "$base@task1" --force < /dev/null 2>&1) || { echo "  FAIL: cs -rm failed: $output"; return 1; }
         fi
         assert_not_exists "$kept/notes/parked.md" "$how: fixture: no parked.md is kept" || return 1
-        assert_eq "Removing $wt removes the pin refs/worktree/cs/parked/$commit of a crash snapshot an unattended run parked there (commit $commit). To keep that commit from git gc, run: git -C \"$base_dir\" branch cs-rescue/${commit:0:12} $commit" \
+        assert_eq "Removing $wt removes the pin refs/worktree/cs/parked/$commit of a crash snapshot an unattended run parked there (commit $commit). To keep that commit from git gc, run: git -C '$base_dir' branch cs-rescue/${commit:0:12} $commit" \
             "$(printf '%s\n' "$output" | grep 'removes the pin')" "$how: one line gives the commit and the command that keeps it" || return 1
         assert_not_exists "$wt" "$how: the worktree is still removed" || return 1
         _run_the_printed_command "$output" || { echo "  FAIL: $how: the printed command does not run"; return 1; }
         assert_eq "$commit" "$(git -C "$base_dir" rev-parse "refs/heads/cs-rescue/${commit:0:12}")" "$how: the branch holds the snapshot" || return 1
     done
+}
+
+# The base path in the printed command is quoted for the shell: from a base
+# whose path holds a $ and a double quote, the line bash runs still makes
+# the branch at the snapshot.
+test_the_command_that_keeps_a_snapshot_runs_from_a_base_path_holding_a_dollar_and_a_quote() {
+    local base=quoted base_dir wt commit output
+    export CS_SESSIONS_ROOT="$TEST_TMPDIR/ses\$sions \"root"
+    mkdir -p "$CS_SESSIONS_ROOT"
+    base_dir="$CS_SESSIONS_ROOT/$base"
+    wt="$CS_SESSIONS_ROOT/$base@task1"
+    _keep_fixture "$base" ignored quoted || return 1
+    commit=$(git -C "$wt" commit-tree -p HEAD -m snapshot 'HEAD^{tree}') || { echo "  FAIL: fixture: no snapshot commit"; return 1; }
+    git -C "$wt" update-ref --create-reflog "refs/worktree/cs/parked/$commit" "$commit" || { echo "  FAIL: fixture: no pin"; return 1; }
+    output=$("$CS_BIN" -rm "$base@task1" --force < /dev/null 2>&1) || { echo "  FAIL: cs -rm failed: $output"; return 1; }
+    assert_not_exists "$wt" "the worktree is removed" || return 1
+    _run_the_printed_command "$output" || { echo "  FAIL: the printed command does not run"; return 1; }
+    assert_eq "$commit" "$(git -C "$base_dir" rev-parse "refs/heads/cs-rescue/${commit:0:12}")" "the branch holds the snapshot" || return 1
+    assert_eq "Removing $wt removes the pin refs/worktree/cs/parked/$commit of a crash snapshot an unattended run parked there (commit $commit). To keep that commit from git gc, run: git -C '$base_dir' branch cs-rescue/${commit:0:12} $commit" \
+        "$(printf '%s\n' "$output" | grep 'removes the pin')" "the line gives the base path in single quotes" || return 1
 }
 
 # A second run of the same task never writes over the first one's kept
@@ -2929,6 +2949,7 @@ run_test test_integrate_and_retire_refuse_a_base_with_no_commit
 run_test test_retire_keeps_an_unattended_runs_notes
 run_test test_removing_a_worktree_names_the_parked_pins_it_takes
 run_test test_removing_a_worktree_gives_the_command_that_keeps_a_snapshot_with_no_kept_commands
+run_test test_the_command_that_keeps_a_snapshot_runs_from_a_base_path_holding_a_dollar_and_a_quote
 run_test test_retire_keeps_a_second_run_of_a_task_apart
 run_test test_retire_keeps_no_link_from_an_unattended_run
 run_test test_retire_stops_when_it_cannot_keep_an_unattended_runs_notes
