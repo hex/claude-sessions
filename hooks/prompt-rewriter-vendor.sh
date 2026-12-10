@@ -166,9 +166,9 @@ trap '_cleanup; exit 1' INT TERM
 trap _cleanup EXIT
 
 _make_temps() {
-    _cfg_file=$(mktemp) || return 1
+    _cfg_file=$(mktemp "${TMPDIR:-/tmp}/cs-rewrite-config.XXXXXX") || return 1
     chmod 600 "$_cfg_file" 2>/dev/null || return 1
-    _body_file=$(mktemp) || return 1
+    _body_file=$(mktemp "${TMPDIR:-/tmp}/cs-rewrite-body.XXXXXX") || return 1
 }
 
 # The key travels in the mode-600 config file and the payload in a file of its

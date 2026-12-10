@@ -370,6 +370,36 @@ _stub_mount_unreadable() {  # dir
 }
 
 
+# Makes a private directory named $1.XXXXXX under the temp directory TMPDIR
+# names (/tmp when it is unset) and prints its path. macOS ends TMPDIR in "/",
+# which is dropped: a doubled slash would make the path differ from the one
+# pwd prints for the same directory. When mktemp fails it prints nothing on
+# stdout, names TMPDIR and mktemp's error on stderr and returns 1. It always
+# runs inside a capture, which cannot stop the suite, so the caller acts on
+# that status: a plain assignment does under the errexit this file sets, an
+# export or a local masks it.
+make_temp_dir() {  # name
+    local root="${TMPDIR:-/tmp}" dir
+    dir="$(mktemp -d "${root%/}/$1.XXXXXX" 2>&1)" || {
+        printf 'test_lib: cannot make a temp dir under TMPDIR=%s: %s\n' "${TMPDIR-(unset)}" "$dir" >&2
+        return 1
+    }
+    printf '%s\n' "$dir"
+}
+
+# What this file makes for the suite process when it is sourced (the ps stub,
+# HOME and the trash guard below) lives in one directory of its own. It is made
+# before anything else is written under TMPDIR, so a TMPDIR mktemp cannot use
+# stops the suite here, naming it, before any test or setup runs.
+# No EXIT trap removes it: several suites set their own, and the last one
+# registered wins — a trap installed at source time is silently replaced, then
+# fires in whichever suite did not, where `set -u` makes the expansion fatal.
+# report_results, which every suite calls after its last test
+# (test_suite_guards.sh holds them to it), removes it instead. A suite that
+# exits before report_results, on a test that calls exit or a teardown that
+# fails, leaves it in TMPDIR.
+_CS_TEST_SUITE_DIR="$(make_temp_dir cs-test-suite)" || exit 1
+
 # cs's live-duplicate guard scans the machine's whole process table for the
 # session name or its UUID. The gate runs suites in parallel and many of them
 # launch a session called test-session, so a suite reading the real `ps` sees a
@@ -386,7 +416,7 @@ _stub_mount_unreadable() {  # dir
 # `-o pid=,lstart=` to join against recycled pids. Answering those with silence
 # would make the ancestry walk fail closed and the presence join find nothing,
 # so a test touching either would pass or fail on the stub's invention.
-CS_PS_STUB="${TMPDIR:-/tmp}/cs-test-ps-stub.$$"
+CS_PS_STUB="$_CS_TEST_SUITE_DIR/ps-stub"
 cat > "$CS_PS_STUB" <<'PSSTUB'
 #!/bin/sh
 for _arg in "$@"; do
@@ -399,11 +429,6 @@ PSSTUB
 chmod +x "$CS_PS_STUB"
 export CS_PS_STUB
 export CS_PS_BIN="$CS_PS_STUB"
-# No EXIT trap here: several suites set their own, and the last one registered
-# wins — a trap installed at source time is silently replaced, then fires in
-# whichever suite did not, where `set -u` makes the expansion fatal. The stub is
-# one small file under the temp dir the OS reclaims; leaking it beats owning an
-# exit path that belongs to the suite.
 
 # --- Suite-wide isolation, applied when this file is sourced ---
 #
@@ -421,7 +446,7 @@ export CS_PS_BIN="$CS_PS_STUB"
 export GIT_AUTHOR_NAME="${GIT_AUTHOR_NAME:-$(git config --global user.name 2>/dev/null || echo cs-test)}"
 export GIT_AUTHOR_EMAIL="${GIT_AUTHOR_EMAIL:-$(git config --global user.email 2>/dev/null || echo cs-test@example.com)}"
 export GIT_COMMITTER_NAME="$GIT_AUTHOR_NAME" GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EMAIL"
-export HOME="$(mktemp -d)/home"
+export HOME="$_CS_TEST_SUITE_DIR/home"
 mkdir -p "$HOME"
 # XDG_DATA_HOME inherited from the developer's shell would point the install
 # and uninstall tests at the real data directory, whatever HOME says. Scoped
@@ -499,7 +524,7 @@ fake_trash_bin() {  # moves|fails trash|gio
 # --- Setup / Teardown ---
 
 setup() {
-    TEST_TMPDIR="$(mktemp -d)"
+    TEST_TMPDIR="$(make_temp_dir cs-test)"
     export HOME="$TEST_TMPDIR/home"
     mkdir -p "$HOME"
     export CS_SESSIONS_ROOT="$TEST_TMPDIR/sessions"
@@ -560,12 +585,22 @@ _cs_test_total() {
 }
 
 run_test() {
-    local test_name="$1" status=0
+    local test_name="$1" status=0 test_dir
     TESTS_RUN=$((TESTS_RUN + 1))
     SKIP_REASON=""
     echo "  [$TESTS_RUN/$(_cs_test_total)] $test_name..."
     setup
+    test_dir="$TEST_TMPDIR"
     "$test_name" 2>&1 || status=$?
+    teardown
+    # The temp dir setup made must be gone once teardown has run, or every run
+    # of the suite leaves one more in TMPDIR. A helper that calls setup again
+    # inside the test is how it stays: the second call replaces TEST_TMPDIR,
+    # and teardown removes that one instead.
+    if [ -n "$test_dir" ] && [ -e "$test_dir" ]; then
+        echo "  FAIL: $test_name left $test_dir, the temp dir setup made for it, behind after teardown"
+        status=1
+    fi
     if [ "$status" -eq 0 ]; then
         TESTS_PASSED=$((TESTS_PASSED + 1))
         echo "    OK"
@@ -579,13 +614,19 @@ run_test() {
         TESTS_FAILED=$((TESTS_FAILED + 1))
         FAILURES+=("$test_name")
     fi
-    teardown
 }
 
 # --- Result Reporting ---
 
 report_results() {
-    local skip_column=""
+    local skip_column="" suite_dir_left="" rm_error=""
+    # What sourcing this file made for the suite: the ps stub, its HOME and
+    # the trash guard. HOME itself may name a test's dir by now. A dir rm
+    # cannot remove fails the suite after the tally, named once with rm's
+    # first error: a green run must not leave one in TMPDIR unsaid.
+    if [ -n "$_CS_TEST_SUITE_DIR" ]; then
+        rm_error="$(rm -rf "$_CS_TEST_SUITE_DIR" 2>&1)" || suite_dir_left=1
+    fi
     [[ ${TESTS_SKIPPED:-0} -gt 0 ]] && skip_column=", $TESTS_SKIPPED skipped"
     echo ""
     echo "Results: $TESTS_PASSED/$TESTS_RUN passed, $TESTS_FAILED failed$skip_column"
@@ -600,6 +641,11 @@ report_results() {
         for f in "${FAILURES[@]}"; do
             echo "  - $f"
         done
+    fi
+    if [ -n "$suite_dir_left" ]; then
+        echo "FAIL: report_results could not remove the suite's temp dir $_CS_TEST_SUITE_DIR: ${rm_error%%$'\n'*}"
+    fi
+    if [[ ${#FAILURES[@]} -gt 0 ]] || [ -n "$suite_dir_left" ]; then
         exit 1
     fi
     echo ""

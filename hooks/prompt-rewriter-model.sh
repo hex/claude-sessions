@@ -49,7 +49,15 @@ cfg="${XDG_CACHE_HOME:-$HOME/.cache}/cs/rewrite-config"
 # into the composer, that would let a local user choose the prompt this user's
 # agent then runs: a worse defect than the leak this fix exists to close. mktemp
 # creates with mode 700, so the call runs somewhere private either way.
-_rundir=$(mktemp -d 2>/dev/null) || _rundir=""
+# For the same reason this is the one temp dir cs makes that does not follow
+# TMPDIR wherever the system names a per-user temp folder: a TMPDIR under
+# /tmp would put a folder anyone can write above the run dir, and a relative
+# one would put the run dir inside the user's project, under its CLAUDE.md.
+# macOS names that folder through getconf DARWIN_USER_TEMP_DIR; where none is
+# named (Linux), the run dir goes under ${TMPDIR:-/tmp}, where mktemp -d puts it.
+_tmpbase=$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null) || _tmpbase=""
+_tmpbase=${_tmpbase:-${TMPDIR:-/tmp}}
+_rundir=$(mktemp -d "${_tmpbase%/}/cs-rewrite-run.XXXXXX" 2>/dev/null) || _rundir=""
 if [ -n "$_rundir" ]; then
     trap 'rm -rf "$_rundir" 2>/dev/null || true' EXIT
 else

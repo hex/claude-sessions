@@ -1734,7 +1734,7 @@ CS_KNOWN_SHA256=(
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
     "07a999d0cf1c94b80d9fd77369cd973d7328927ba43f602feb5095b7ac8b3f2b  bin/cs"
-    "01c7c1006d44995d7fa8699ba2606c711909bc57a583cf0fa21cbcbf38ec5784  bin/cs-secrets"
+    "3cc289d03f2a0884f369afe29a9c9bb2a3a5fdcf538fd762283d7463625905f6  bin/cs-secrets"
     "1dbc7234a13a2806b2a627c1725083046beaebba5b56226a675651a20bb079d1  bin/cs-statusline"
     "324691a50519294a125520ee96e279bb02a08b1a4c2e4804cf9347c617521044  bin/cs-subagent-statusline"
     "12d9604997a1b72088df338d259fbb475c13c3bedb0b611d91d50ebbab2914c5  hooks/cs-resolve.sh"
@@ -1743,8 +1743,8 @@ CS_PAYLOAD_SHA256=(
     "50d63ce0995e68fddd8503700c15f9585d11938c9cd3872a883146de7707c765  hooks/cs-iterm-tab.py"
     "21988bf58bb6fea15c6435445f4abc3a38f4c4a9a7db78c4ff4797650709ba3f  hooks/memory-index-guard.sh"
     "0202455687b8c8a584cfc1ecf0439de03e8f70fcb0062e479484fdfeb4b83147  hooks/prompt-rewriter.sh"
-    "e6a9a79ff1b7342171f69c406d601d1bbd8dc631293e368ab8deaafef2d9d27a  hooks/prompt-rewriter-model.sh"
-    "8be7cf198e9e950cb11eeb5d02231bb3e168aa078018495a1a8832186334bbc2  hooks/prompt-rewriter-vendor.sh"
+    "ef8919b2b8eb32d126fbde185ae5169c66d59d2620487d1dbb68beb351bbca3a  hooks/prompt-rewriter-model.sh"
+    "12f652d5dde509f2d6ed9922153210509e1dc3a809a6fe8abaca8d429b9f5910  hooks/prompt-rewriter-vendor.sh"
     "293b6da5250820f2247d1ba122cf4c732f0e987bc80cb8e7fe3500917d4f373f  hooks/wrap-sweep.md"
     "0d304935cf53b79ffa4fe35b1dc2eb7d64952f40f4bb632f642c494760e7ab9c  hooks/wrap-summary.md"
     "70cdf69758d383a1a49a9dabb44ba4e43fd15ad4d64eb70d1f77f6b5deca7d32  hooks/unattended-guard.sh"
@@ -1770,7 +1770,7 @@ CS_PAYLOAD_SHA256=(
     "9f9dbb57e42d9fcb8a9f97e85ac5c61685e024f0e4a31e953ef35e00d4fdf5a4  skills/unattended/SKILL.md"
     "470bbdd41fe312195f002bd68ef833b299c0bc2eae8ccb9f6891bfaac07c58c9  skills/write-as-me/SKILL.md"
     "4f6dbff9af43bca68a8ef3db83051f2e08947b76002bd8000cbb7ab59ef1e986  skills/session-history/SKILL.md"
-    "a8abe8e196ab085c28a30db08b3a52781d14c14ed1134cea5464a75ef03486b6  skills/write-as-me/scripts/build-corpus.sh"
+    "8d685eaad30fb421eb4e5dc93a081f2574f5a3315d3e874dea7f95c4421a3b49  skills/write-as-me/scripts/build-corpus.sh"
     "a8a14c22510b49f89557b401730875996064682af719a85322215b61d046b054  skills/write-as-me/scripts/corpus-check.sh"
     "4dc82da7181c60dfe5358899b35cc70630091ce3f0e5777c026b8bae1cd95382  skills/finish/scripts/finish.sh"
     "188c25267b77e990bf97b14aad8483d21549dbb551a1ce68079924bfca7163d4  skills/session-history/scripts/search.sh"

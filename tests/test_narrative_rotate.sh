@@ -9,7 +9,7 @@ source "$SCRIPT_DIR/test_lib.sh"
 # the top-precedence identity override, so the machine's git identity never
 # leaks into the file name under test.
 setup() {
-    TEST_TMPDIR="$(mktemp -d)"
+    TEST_TMPDIR="$(make_temp_dir test_narrative_rotate)"
     export CS_SESSIONS_ROOT="$TEST_TMPDIR/sessions"
     export CLAUDE_CODE_BIN="echo"
     export CS_ACTOR="alice"

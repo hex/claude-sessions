@@ -121,7 +121,7 @@ setup() {
     # test_name is run_test's local, visible here because bash scopes
     # dynamically.
     SUITE_PHASE="setup of ${test_name:-a test}"
-    TEST_TMPDIR="$(mktemp -d)"
+    TEST_TMPDIR="$(make_temp_dir test_remote)"
     export HOME="$TEST_TMPDIR/home"
     mkdir -p "$HOME"
     export CS_SESSIONS_ROOT="$TEST_TMPDIR/sessions"

@@ -7,7 +7,7 @@ source "$SCRIPT_DIR/test_lib.sh"
 LIB="$SCRIPT_DIR/../lib"
 
 setup() {
-    TEST_TMPDIR="$(mktemp -d)"
+    TEST_TMPDIR="$(make_temp_dir test_shell_locale)"
 }
 teardown() {
     [ -n "${TEST_TMPDIR:-}" ] && [ -d "$TEST_TMPDIR" ] && rm -rf "$TEST_TMPDIR"

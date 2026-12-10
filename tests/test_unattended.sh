@@ -13,7 +13,7 @@ export PATH="$SCRIPT_DIR/../bin:$PATH"
 SUITE_HOME="$HOME"
 
 setup() {
-    TEST_TMPDIR="$(mktemp -d)"
+    TEST_TMPDIR="$(make_temp_dir test_unattended)"
     export CS_SESSIONS_ROOT="$TEST_TMPDIR/sessions"
     mkdir -p "$CS_SESSIONS_ROOT"
     export CLAUDE_CODE_BIN="echo"

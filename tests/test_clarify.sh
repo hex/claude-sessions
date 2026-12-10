@@ -10,7 +10,7 @@ HOOK="$SCRIPT_DIR/../hooks/scope-prompt.sh"
 # --- Hook-specific setup / teardown (overrides test_lib's) ---
 
 setup() {
-    TEST_TMPDIR="$(mktemp -d)"
+    TEST_TMPDIR="$(make_temp_dir test_clarify)"
     # Drop ambient cs/Claude env FIRST, so running these tests from inside a live
     # cs session can't leak a value the hook reads.
     local _v
