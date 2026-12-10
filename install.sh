@@ -1733,13 +1733,13 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "7cec06c47ddd05c9aae4a9f6d7fdfff1245b61db59e567268700b03b71974e2a  bin/cs"
+    "fced298a04a9099fbbe02e293c0b5e7bf080fd025f16936ec519104af68bb341  bin/cs"
     "3cc289d03f2a0884f369afe29a9c9bb2a3a5fdcf538fd762283d7463625905f6  bin/cs-secrets"
-    "1dbc7234a13a2806b2a627c1725083046beaebba5b56226a675651a20bb079d1  bin/cs-statusline"
+    "bcd5dbf8328ea1991a871ecb19a5ffd84b94aeb0526d2da2f6e5f1d94f363818  bin/cs-statusline"
     "324691a50519294a125520ee96e279bb02a08b1a4c2e4804cf9347c617521044  bin/cs-subagent-statusline"
     "12d9604997a1b72088df338d259fbb475c13c3bedb0b611d91d50ebbab2914c5  hooks/cs-resolve.sh"
-    "6de6512342198baf12a0432a38b13d0218c21967d8b4a912747ee146c30bb5bb  hooks/cs-shared.sh"
-    "697b03b24fb70cc331e367a27bffe20a35caa4d0e5263f1eb11bdc18d5519334  hooks/cs-config.sh"
+    "57cc0d266a41c6d745610e4e2ae7c36ca36056264b54ff3f94db96d7c722beb1  hooks/cs-shared.sh"
+    "6109246aae2e2db7e1f447dd5a4d8a496557ab068a17695ea48e453ff5379afe  hooks/cs-config.sh"
     "50d63ce0995e68fddd8503700c15f9585d11938c9cd3872a883146de7707c765  hooks/cs-iterm-tab.py"
     "21988bf58bb6fea15c6435445f4abc3a38f4c4a9a7db78c4ff4797650709ba3f  hooks/memory-index-guard.sh"
     "0202455687b8c8a584cfc1ecf0439de03e8f70fcb0062e479484fdfeb4b83147  hooks/prompt-rewriter.sh"
@@ -1799,7 +1799,7 @@ CS_PAYLOAD_SHA256=(
     "8aaadea0975e0ccbeadb995515245a9b3a2651f84626c9ba6806a57da3b5ac53  mods/cs-panel/.claude-plugin/plugin.json"
     "529fd7aa9b22d012870c0a106899b65f6a37eac022c7ffb77898042038e03167  mods/cs-panel/hooks/hooks.json"
     "6909b481962cddcd80bf35f3c2424bedf5861549f7fd490b9791e352ac7c640f  mods/cs-panel/hooks/register.tsx"
-    "0fd3e92677d367a1a78108acbbe6edea55272646583ccbb9f4ad94d868df58ab  mods/cs-panel/hooks/settings.ts"
+    "7422aa602a01ede7eeb11a64d025e0ede0a05273f397bf2fab35521d150ac989  mods/cs-panel/hooks/settings.ts"
     "cc34939c470679a8a9aec93d11a96806c4fdd83a55224cd530c587d9b8b398f1  mods/cs-panel/hooks/draw.tsx"
     "3bb05d1f53a22286fe02a4eedc1ce2ff883a6fd529e4789b3f097c09d1e679cb  mods/cs-filter-chat/.claude-plugin/plugin.json"
     "529fd7aa9b22d012870c0a106899b65f6a37eac022c7ffb77898042038e03167  mods/cs-filter-chat/hooks/hooks.json"

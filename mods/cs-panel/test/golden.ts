@@ -10,12 +10,11 @@ CS_STATUSLINE_CTX_WARN	Status line	Context warn %	text	-	40	now	applies at the n
 CS_STATUSLINE_CTX_CRIT	Status line	Context critical %	text	-	60	now	applies at the next repaint	-	default	-	Context use at which the gauge turns to its critical colour.
 CS_USAGE_NO_REFRESH	Status line	Usage refresh	flagoff	-	off	now	applies at the next repaint	-	default	-	Fetches your Fable usage for the status line; off, it shows only what is already cached.
 CS_SUBAGENT_STATUSLINE_DISABLE	Status line	Subagent rows	flagoff	-	off	now	applies at the next repaint	-	default	-	Styles the rows Claude Code shows for running subagents to match the status line.
-CS_SCOPE_DISABLE	Prompts	Scope grounding	flagoff	-	off	now	applies at your next prompt	1	session	-	Adds a short summary of the relevant code to each prompt that asks for code work.
 CS_SCOPE_TRACE_DISABLE	Prompts	Scope trace	flagoff	-	off	now	applies at your next prompt	-	default	-	Logs how long each step cs runs on your prompt takes, to find a slow or stuck one.
-CS_SCOPE_BUDGET_MS	Prompts	Scope scan budget (ms)	text	-	1500	now	applies at your next prompt	-	default	-	If the first steps on a prompt take longer than this, cs skips its code scan; 0 always skips it.
+CS_SCOPE_BUDGET_MS	Prompts	Prompt hook budget (ms)	text	-	1500	now	applies at your next prompt	-	default	-	The most time the search of past conversations may take on each prompt; 0 skips that search.
 CS_OBJECTIVE_CAPTURE_DISABLE	Prompts	Objective capture	flagoff	-	off	now	applies at your next prompt	-	default	-	Records the first real prompt of a session as its objective in .cs/README.md.
 CS_DATE_REMINDER_DISABLE	Prompts	Date reminder	flagoff	-	off	now	applies at your next prompt	-	default	-	Tells Claude the new date when a conversation runs past midnight.
-CS_CLARIFY_DISABLE	Prompts	Clarifying questions	flagoff	-	off	now	applies at your next prompt	-	default	-	Asks Claude to question an unclear request instead of guessing; a leading ~ skips one prompt.
+CS_CLARIFY_DISABLE	Prompts	Clarifying questions	flagoff	-	off	now	applies at your next prompt	1	session	-	Asks Claude to question an unclear request instead of guessing; a leading ~ skips one prompt.
 CS_NARRATIVE_PROMPT_DISABLE	Prompts	Narrative line	flagoff	-	off	now	applies at your next prompt	-	default	-	Asks Claude, on each prompt, to note a finding in its narrative before it answers.
 CS_HISTORY_PROMPT_DISABLE	Prompts	Past conversations	flagoff	-	off	now	applies at your next prompt	-	default	-	Adds to each prompt the lines of earlier conversations in this session that share its rarest words.
 CS_HISTORY_MIRROR_DISABLE	Prompts	Search mirror	flagoff	-	off	now	applies at the next search of the notes	-	default	-	When Claude searches the session notes, runs the same search over earlier conversations and adds the hits.

@@ -939,7 +939,9 @@ _doctor_check_narrative_size() {
 # cs's settings files, as the loader bin/cs ran when it started read them
 # (with this session's file when CLAUDE_SESSION_DIR names one): how many
 # settings each holds, every line the readers skip and why, and every value
-# the environment hides, which no edit of the file can change.
+# the environment hides, which no edit of the file can change. CS_SCOPE_DISABLE
+# is not a cs setting: a file that holds it is a skipped line, and the
+# environment, where no file shows it, gets a line of its own.
 _doctor_check_config() {
     local mlabel slabel row rec key scope n text why v
     _config_label "$_CS_CONFIG_MACHINE"
@@ -972,6 +974,9 @@ _doctor_check_config() {
             _doctor_info "config: $key=${!key//[[:cntrl:]]/?} in your environment hides ${!v} in $mlabel"
         fi
     done
+    if [ -n "${CS_SCOPE_DISABLE+x}" ]; then
+        _doctor_warn "config: CS_SCOPE_DISABLE=${CS_SCOPE_DISABLE//[[:cntrl:]]/?} in your environment is not a cs setting and does nothing; remove it where your shell sets it"
+    fi
 }
 
 # Every place cs changes what the model sees, with the switch that turns
@@ -1002,7 +1007,6 @@ _doctor_check_hook_authority() {
         fi
         printf "    %-4s %-22s %-20s off: %s%s\n" "$state" "$1" "$2" "$3" "$from"
     }
-    _doctor_authority_row "grounding"     "scope-prompt"       'CS_SCOPE_DISABLE=1'             "${CS_SCOPE_DISABLE:-}" CS_SCOPE_DISABLE
     _doctor_authority_row "clarify"       "scope-prompt"       'CS_CLARIFY_DISABLE=1'           "${CS_CLARIFY_DISABLE:-}" CS_CLARIFY_DISABLE
     _doctor_authority_row "date reminder" "scope-prompt"       'CS_DATE_REMINDER_DISABLE=1'     "${CS_DATE_REMINDER_DISABLE:-}" CS_DATE_REMINDER_DISABLE
     _doctor_authority_row "objective"     "scope-prompt"       'CS_OBJECTIVE_CAPTURE_DISABLE=1' "${CS_OBJECTIVE_CAPTURE_DISABLE:-}" CS_OBJECTIVE_CAPTURE_DISABLE

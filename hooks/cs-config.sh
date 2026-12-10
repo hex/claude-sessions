@@ -24,9 +24,8 @@ _CS_CONFIG_SPEC=(
     'CS_STATUSLINE_CTX_CRIT|Status line|Context critical %|text|num|-|60|now|applies at the next repaint|Context use at which the gauge turns to its critical colour.'
     'CS_USAGE_NO_REFRESH|Status line|Usage refresh|flagoff|flag|-|off|now|applies at the next repaint|Fetches your Fable usage for the status line; off, it shows only what is already cached.'
     'CS_SUBAGENT_STATUSLINE_DISABLE|Status line|Subagent rows|flagoff|flag|-|off|now|applies at the next repaint|Styles the rows Claude Code shows for running subagents to match the status line.'
-    'CS_SCOPE_DISABLE|Prompts|Scope grounding|flagoff|flag|-|off|now|applies at your next prompt|Adds a short summary of the relevant code to each prompt that asks for code work.'
     'CS_SCOPE_TRACE_DISABLE|Prompts|Scope trace|flagoff|flag|-|off|now|applies at your next prompt|Logs how long each step cs runs on your prompt takes, to find a slow or stuck one.'
-    'CS_SCOPE_BUDGET_MS|Prompts|Scope scan budget (ms)|text|ms|-|1500|now|applies at your next prompt|If the first steps on a prompt take longer than this, cs skips its code scan; 0 always skips it.'
+    'CS_SCOPE_BUDGET_MS|Prompts|Prompt hook budget (ms)|text|ms|-|1500|now|applies at your next prompt|The most time the search of past conversations may take on each prompt; 0 skips that search.'
     'CS_OBJECTIVE_CAPTURE_DISABLE|Prompts|Objective capture|flagoff|flag|-|off|now|applies at your next prompt|Records the first real prompt of a session as its objective in .cs/README.md.'
     'CS_DATE_REMINDER_DISABLE|Prompts|Date reminder|flagoff|flag|-|off|now|applies at your next prompt|Tells Claude the new date when a conversation runs past midnight.'
     'CS_CLARIFY_DISABLE|Prompts|Clarifying questions|flagoff|flag|-|off|now|applies at your next prompt|Asks Claude to question an unclear request instead of guessing; a leading ~ skips one prompt.'
@@ -210,7 +209,7 @@ _cs_config_why() {  # arm, choices
         flag) _CS_CONFIG_WHY="1 (on) or 0 (off)" ;;
         enum) _cs_config_or_list "$2" ;;
         num) _CS_CONFIG_WHY="a whole number of 1 to 3 digits" ;;
-        ms) _CS_CONFIG_WHY="a whole number of milliseconds of 1 to 7 digits (0 skips the scan)" ;;
+        ms) _CS_CONFIG_WHY="a whole number of milliseconds of 1 to 7 digits (0 skips the past-conversations search)" ;;
         secs) _CS_CONFIG_WHY="a whole number of seconds of 1 to 7 digits" ;;
         cols) _CS_CONFIG_WHY="a column count from 1 to 9999" ;;
         imagecols) _CS_CONFIG_WHY="a whole number from 8 to 180" ;;
