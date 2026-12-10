@@ -2636,6 +2636,44 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 
+    // Removing a worktree removes its refs/worktree/ refs, the pins a going
+    // unattended run's SessionStart put on crash snapshots among them. The
+    // removal goes through and returns `cs -rm`'s line for each pin, naming
+    // its commit and the parked.md that holds the restore and discard
+    // commands; a ref whose last part is no commit id is not cs's pin and
+    // gets no line.
+    #[test]
+    fn removing_a_worktree_names_each_crash_snapshot_pin_it_removes() {
+        let root = std::env::temp_dir().join(format!("cs-parked-pins-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let wt = worktree_beside_base(&root);
+        let head = |dir: &Path| {
+            let out = std::process::Command::new("git").arg("-C").arg(dir).args(["rev-parse", "HEAD"]).output().unwrap();
+            String::from_utf8(out.stdout).unwrap().trim().to_string()
+        };
+        let first = head(&wt);
+        git_in(&wt, &["commit", "-q", "--allow-empty", "-m", "second"]);
+        let second = head(&wt);
+        for commit in [&first, &second] {
+            git_in(&wt, &["update-ref", "--create-reflog", &format!("refs/worktree/cs/parked/{commit}"), commit]);
+        }
+        git_in(&wt, &["update-ref", "refs/worktree/cs/parked/kept-by-hand", &first]);
+        let mut pinned = [first, second];
+        pinned.sort();
+
+        let removed = remove_worktree_session(&root, "proj@task", &wt).map_err(|e| e.to_string());
+
+        let line = |commit: &str| {
+            format!(
+                "Removing {wt} removes the pin refs/worktree/cs/parked/{commit} of a crash snapshot an unattended run parked there (commit {commit}). The restore and discard commands the run parked name that pin; they are in {wt}/.cs/local/unattended/notes/parked.md",
+                wt = wt.display()
+            )
+        };
+        assert_eq!(removed, Ok(vec![line(&pinned[0]), line(&pinned[1])]));
+        assert!(!wt.exists(), "the worktree is gone");
+        let _ = fs::remove_dir_all(&root);
+    }
+
     fn setup_session(root: &Path, name: &str) -> PathBuf {
         let dir = root.join(name);
         fs::create_dir_all(dir.join(".cs/local")).unwrap();
