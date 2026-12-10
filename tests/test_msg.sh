@@ -1539,8 +1539,8 @@ test_mail_bounded_at_five() {
 }
 
 # The bound is on MESSAGES, not on files opened. One document holding many JSON
-# lines must still render at most five, because the digest is prepended after
-# the scope cap and nothing downstream would trim it — an unbounded document
+# lines must still render at most five, because nothing downstream of the
+# digest trims it — an unbounded document
 # would inject unbounded context on every prompt. The seven-file fixture above
 # cannot reach this: the file window alone satisfies it.
 test_mail_digest_bounds_messages_not_files() {
@@ -2297,7 +2297,7 @@ prompt_as_receiver() {
 # Drive the UserPromptSubmit hook the way a WAKE does. A wake reaches the model
 # as a turn of its own, and that turn runs this hook with no prompt in it — the
 # shape every wake-turn trace in the wild has: input, digest, objective, exit,
-# never reaching the classifier.
+# never reaching the past-conversations search.
 wake_turn_as_receiver() {
     (
         export CLAUDE_SESSION_NAME=receiver

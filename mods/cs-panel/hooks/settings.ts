@@ -17,7 +17,7 @@ export type Source = 'shell' | 'launch' | 'session' | 'machine' | 'default'
 
 // What a row offers: a toggle, a pick, a typed value, or nothing (changed from
 // a shell). The `off` forms are flags whose 1 turns off what the label names:
-// `Scope grounding` is on while CS_SCOPE_DISABLE is unset.
+// `Clarifying questions` is on while CS_CLARIFY_DISABLE is unset.
 export type Edit = 'flag' | 'flagoff' | 'choice' | 'text' | 'shell' | 'shelloff'
 
 export const turnsOff = (edit: Edit): boolean => edit === 'flagoff' || edit === 'shelloff'

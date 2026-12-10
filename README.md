@@ -77,7 +77,7 @@ The [statusline guide](docs/statusline.md) covers the quiet default layout, the 
 | Encrypted sessions | Keeps notes, transcripts, plans, and private state in a vault on macOS. | [Encrypted sessions](docs/session-layout.md#encrypted-sessions) |
 | Statusline | Shows session, git, model, context, queue, mail, and rate limits. | [Statusline guide](docs/statusline.md) |
 | Prompt rail | With the cs setting `CS_BAND_PROMPTS` on (in `/cs`, or `cs -config set CS_BAND_PROMPTS 1`), the band above the prompt draws a bar per prompt. A press on a bar, or `/cs next`, `prev`, `first`, `last` or a prompt number, scrolls the transcript to that prompt. After `/cs `, typing a word lists the prompts whose first line holds it. | [cs mod band](docs/hooks.md#cs-not-a-hook-script--a-claude-code-mod) |
-| Prompt grounding | Adds matching files, recent commits, changes, and clarification guidance to code-work prompts. | [Scope hook](docs/hooks.md#scope-promptsh-userpromptsubmit) |
+| Prompt context | Adds clarification guidance, the queue and mail digests, and lines from the session's earlier conversations to prompts. | [Scope hook](docs/hooks.md#scope-promptsh-userpromptsubmit) |
 | Prompt rewriting | Ctrl+G rewrites a draft in the composer for you to review before sending. | [Prompt rewriter](docs/hooks.md#prompt-rewritersh-not-a-hook--an-editor-shim) |
 | Writing skills | Judges prose or drafts from a writing profile. | [Skills](docs/hooks.md#skills) |
 | Session history | The `session-history` skill searches the words of the session's earlier conversations, including ones whose transcripts Claude Code has deleted. Each prompt, and each search of the session's notes, brings matching lines from them unasked. | [Skills](docs/hooks.md#skills) |
