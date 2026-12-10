@@ -453,15 +453,15 @@ mkdir -p "$HOME"
 # here, at source time, as HOME is. XDG_CONFIG_HOME does the same to cs's
 # per-machine preferences, which an uninstall under test deletes.
 unset XDG_DATA_HOME XDG_CONFIG_HOME
-# The scope-prompt hook's own deadline (CS_SCOPE_BUDGET_MS) is off the table
+# The scope-prompt hook's own budget (CS_SCOPE_BUDGET_MS) is off the table
 # for every suite that drives the hook: tests time nothing, and a loaded
-# runner must not turn a scan assertion into a skip. The deadline tests in
-# test_scope_prompt.sh set their own budgets per run.
+# runner must not cut its past-conversations search short. The budget tests
+# in test_scope_prompt.sh set their own budgets per run.
 # Eight suites unset every CS_* variable in their own setup(): clarify,
 # objective_capture, prompt_rewriter, prompt_rewriter_model,
 # prompt_rewriter_vendor, scope_prompt, statusline and subagent_statusline.
-# The two that assert on the scope block (test_clarify.sh,
-# test_scope_prompt.sh) set it again there. The same loop drops CS_PS_BIN,
+# The one that asserts on the past-conversations search
+# (test_scope_prompt.sh) sets it again there. The same loop drops CS_PS_BIN,
 # CS_TITLE_TTY and CS_NO_UPDATE_CHECK, which costs nothing: none of the eight
 # reaches the code that reads them (the lock walk, presence, launch, the
 # update check and the SessionStart hook). Do not re-fix; a suite that

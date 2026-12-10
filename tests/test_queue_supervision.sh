@@ -505,46 +505,33 @@ test_digest_at_session_start_skips_a_line_that_is_not_an_object() {
         "the cursor moves past the lines the shown digest covered" || return 1
 }
 
-test_digest_on_code_prompt_splices_with_scope_block() {
-    _qs_session "dgc"
-    # A real git repo with a token-matching file so scope grounding has
-    # something to inject (the splice needs both payloads present).
-    (cd "$CLAUDE_SESSION_DIR" && git init -q && echo x > login.ts \
-        && git add login.ts && git commit -qm init) 2>/dev/null
-    _arm_queue "only task"
-    _stop_turn >/dev/null || return 1
-    _stop_turn >/dev/null || return 1
-    # A prompt that classifies positive for scope grounding (work verb).
-    local out
-    out=$(_prompt_turn "fix the login bug") || return 1
-    assert_output_contains "$out" "while you were away" "digest present on code prompts" || return 1
-    assert_output_contains "$out" "Scope (auto-grounded)" "scope block still present (spliced, not replaced)" || return 1
-}
-
 test_killed_prompt_hook_does_not_swallow_the_digest() {
     _qs_session "dgk"
-    (cd "$CLAUDE_SESSION_DIR" && git init -q && echo x > login.ts \
-        && git add login.ts && git commit -qm init) 2>/dev/null
     _arm_queue "only task"
     _stop_turn >/dev/null || return 1
     _stop_turn >/dev/null || return 1
 
-    # Stall the hook PAST the point where the digest is built. git is the first
-    # command the grounded scan runs, and only a positively-classified prompt
-    # gets that far, so a git that blocks parks the hook exactly where the 3s
-    # UserPromptSubmit timeout parks it in production.
-    local stub="$CLAUDE_SESSION_DIR/stub" marker="$CLAUDE_SESSION_META_DIR/local/stub-reached"
+    # Stall the hook PAST the point where the digest is built: a jq that
+    # blocks on the emission's `jq -n` parks it after the digest is built and
+    # before it is printed, where the UserPromptSubmit timeout parks a stalled
+    # run in production. Every other jq call goes to the real jq.
+    local stub="$CLAUDE_SESSION_DIR/stub" marker="$CLAUDE_SESSION_META_DIR/local/stub-reached" real_jq
+    real_jq=$(command -v jq)
     mkdir -p "$stub"
-    cat > "$stub/git" <<'STUB'
+    cat > "$stub/jq" <<'STUB'
 #!/bin/sh
-printf 'reached\n' > "$STUB_MARKER"
-sleep 5
+if [ "$1" = -n ]; then
+    printf 'reached\n' > "$STUB_MARKER"
+    sleep 5
+    exit 1
+fi
+exec "$STUB_REAL_JQ" "$@"
 STUB
-    chmod +x "$stub/git"
+    chmod +x "$stub/jq"
     rm -f "$marker"
 
     printf '{"prompt": "fix the login bug"}' \
-        | STUB_MARKER="$marker" PATH="$stub:$PATH" bash "$HOOKS_DIR/scope-prompt.sh" \
+        | STUB_MARKER="$marker" STUB_REAL_JQ="$real_jq" PATH="$stub:$PATH" bash "$HOOKS_DIR/scope-prompt.sh" \
         >/dev/null 2>&1 &
     local pid=$!
     # The hook reaches the stub later on a loaded machine; wait for the stub's
@@ -552,8 +539,8 @@ STUB
     wait_until test -f "$marker"
     kill -9 "$pid" 2>/dev/null
     wait "$pid" 2>/dev/null
-    pkill -f "$stub/git" 2>/dev/null
-    [ -f "$marker" ] || { echo "  FAIL: hook never reached the grounded scan"; return 1; }
+    pkill -f "$stub/jq" 2>/dev/null
+    [ -f "$marker" ] || { echo "  FAIL: hook never reached its emission"; return 1; }
 
     # The notifications that run never printed must still be pending.
     local out
@@ -670,7 +657,6 @@ run_test test_digest_includes_breaker_reason
 run_test test_declined_only_inbox_stays_silent_but_cursor_advances
 run_test test_digest_at_prompt_skips_a_line_that_is_not_an_object
 run_test test_digest_at_session_start_skips_a_line_that_is_not_an_object
-run_test test_digest_on_code_prompt_splices_with_scope_block
 run_test test_killed_prompt_hook_does_not_swallow_the_digest
 run_test test_digest_at_session_start
 run_test test_digest_cursor_advances_past_a_stale_tmp_at_prompt
