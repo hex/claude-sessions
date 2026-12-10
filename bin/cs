@@ -14246,28 +14246,27 @@ _unattended_kept_is_spare() {  # kept wt_dir name
 # Say which crash snapshots lose their pin when the worktree <wt_dir> is
 # removed: one line per refs/worktree/cs/parked/<commit> a going unattended
 # run's SessionStart wrote there (hooks/session-start.sh), naming the
-# commit. When the removal kept the run's notes with a parked.md, under
-# <kept>/notes, the line names that file, which holds the restore and
-# discard commands the run parked, which name the pin. When it kept none,
-# no file left after the removal holds them, so the line gives the command
-# that keeps the commit from git gc, run from <base_dir>: a branch
-# cs-rescue/<the commit id's first 12 characters>. Called just before git
+# commit and giving the command that keeps the commit from git gc, run from
+# <base_dir>: a branch cs-rescue/<the commit id's first 12 characters>.
+# When the removal kept the run's notes with a parked.md, under
+# <kept>/notes, the line names that file as the record of what the run
+# parked: the restore and discard commands in it name the worktree and the
+# pin, and run no more once both are gone. Called just before git
 # removes the worktree, whose refs/worktree/ refs go with it. It stops
 # nothing, and a ref whose last part is no commit id is not cs's pin and is
 # not named.
 _unattended_warn_parked_pins() {  # wt_dir, kept folder or "", base_dir
-    local refs ref commit after
+    local refs ref commit record
     refs=$(git -C "$1" for-each-ref --format='%(refname)' refs/worktree/cs/parked/ 2>/dev/null) || return 0
     [ -n "$refs" ] || return 0
     while IFS= read -r ref; do
         commit="${ref#refs/worktree/cs/parked/}"
         case "$commit" in ''|*[!0-9a-f]*) continue ;; esac
+        record=""
         if [ -n "$2" ] && [ -f "$2/notes/parked.md" ]; then
-            after="The restore and discard commands the run parked name that pin; they are in $2/notes/parked.md"
-        else
-            after="To keep that commit from git gc, run: git -C \"$3\" branch cs-rescue/${commit:0:12} $commit"
+            record=" $2/notes/parked.md records what the run parked; its commands name the removed worktree and no longer run."
         fi
-        warn "Removing $1 removes the pin $ref of a crash snapshot an unattended run parked there (commit $commit). $after"
+        warn "Removing $1 removes the pin $ref of a crash snapshot an unattended run parked there (commit $commit).$record To keep that commit from git gc, run: git -C \"$3\" branch cs-rescue/${commit:0:12} $commit"
     done <<< "$refs"
     return 0
 }
