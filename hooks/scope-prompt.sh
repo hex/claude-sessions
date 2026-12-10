@@ -598,11 +598,7 @@ _trace objective
 
 # --- Past conversations (every prompt) ---
 
-# The search needs a prompt and the session's folder; a mail wake carries no
-# prompt.
-SESSION_DIR="${CLAUDE_SESSION_DIR:-}"
-[ -n "$SESSION_DIR" ] && [ -d "$SESSION_DIR" ] || _digest_exit
-
+# The search needs a prompt; a mail wake carries none.
 [ -n "$PROMPT" ] || _digest_exit
 
 # --- The hook's own budget ---
