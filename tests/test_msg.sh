@@ -1539,8 +1539,8 @@ test_mail_bounded_at_five() {
 }
 
 # The bound is on MESSAGES, not on files opened. One document holding many JSON
-# lines must still render at most five, because the digest is prepended after
-# the scope cap and nothing downstream would trim it — an unbounded document
+# lines must still render at most five, because nothing downstream of the
+# digest trims it — an unbounded document
 # would inject unbounded context on every prompt. The seven-file fixture above
 # cannot reach this: the file window alone satisfies it.
 test_mail_digest_bounds_messages_not_files() {
