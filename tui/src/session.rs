@@ -1764,7 +1764,8 @@ fn grant_owner_write(dir: &Path) -> std::io::Result<()> {
 /// flags, so first each locked entry under them loses its user flags and
 /// then each directory gets owner write, as `cs -rm` does; the record cs keeps
 /// of them in the base goes with the worktree, and a record that outlives
-/// the worktree is a warning returned.
+/// the worktree is a warning returned, after one line for each crash
+/// snapshot pin the removal took (`parked_pin_warnings`).
 fn remove_worktree_session(root: &Path, name: &str, path: &Path) -> std::io::Result<Vec<String>> {
     let (base, task) = worktree_parts(name).unwrap_or((name, ""));
     let base_dir = root.join(base);
@@ -1785,6 +1786,7 @@ fn remove_worktree_session(root: &Path, name: &str, path: &Path) -> std::io::Res
             }
         }
     }
+    let mut warnings = parked_pin_warnings(path);
     let out = std::process::Command::new("git")
         .arg("-C")
         .arg(&base_dir)
@@ -1800,13 +1802,53 @@ fn remove_worktree_session(root: &Path, name: &str, path: &Path) -> std::io::Res
     }
     if has_record {
         if let Err(e) = fs::remove_dir_all(&record) {
-            return Ok(vec![format!(
+            warnings.push(format!(
                 "could not delete {}, the record of the directories cs copied into it; delete it by hand: {e}",
                 record.display()
-            )]);
+            ));
         }
     }
-    Ok(Vec::new())
+    Ok(warnings)
+}
+
+/// Which crash snapshots lose their pin when the worktree at `path` is
+/// removed, in `cs -rm`'s words (`_unattended_warn_parked_pins`): one line
+/// per `refs/worktree/cs/parked/<commit>` a going unattended run's
+/// SessionStart wrote there, naming the commit and the parked.md where the
+/// run writes the restore and discard commands, which name the pin. Read
+/// before git removes the worktree, whose `refs/worktree/` refs go with it.
+/// A ref whose last part is no commit id is not cs's pin and is not named,
+/// and a listing git cannot give names none.
+fn parked_pin_warnings(path: &Path) -> Vec<String> {
+    const PINS: &str = "refs/worktree/cs/parked/";
+    let Ok(out) = std::process::Command::new("git")
+        .arg("-C")
+        .arg(path)
+        .args(["for-each-ref", "--format=%(refname)", PINS])
+        .output()
+    else {
+        return Vec::new();
+    };
+    if !out.status.success() {
+        return Vec::new();
+    }
+    let private = path.join(".cs/private");
+    let files = if private.is_dir() { private } else { path.join(".cs/local") };
+    let parked = files.join("unattended/notes/parked.md");
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|pin| {
+            let commit = pin.strip_prefix(PINS)?;
+            if commit.is_empty() || !commit.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
+                return None;
+            }
+            Some(format!(
+                "Removing {} removes the pin {pin} of a crash snapshot an unattended run parked there (commit {commit}). The restore and discard commands the run parked name that pin; they are in {}",
+                path.display(),
+                parked.display()
+            ))
+        })
+        .collect()
 }
 
 /// Unread cross-session mail: the documents in `mail/new/` (`cs -msg` moves
