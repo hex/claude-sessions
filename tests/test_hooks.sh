@@ -1989,12 +1989,96 @@ _real_tmux_window() {
     TT_PANE_A=$(TMPDIR="$TEST_TMPDIR" tmux -S "$TT_SOCK" -f /dev/null new-session -d -P -F '#{pane_id}' -x 120 -y 30 'sleep 600') || return 1
     TT_PANE_B=$(tmux -S "$TT_SOCK" split-window -d -h -P -F '#{pane_id}' -t "$TT_PANE_A" 'sleep 600') || return 1
 }
+# A suite stopped by a signal runs no teardown (run_all.sh's watchdog sends
+# TERM to a suite past CS_TEST_SUITE_TIMEOUT), and the tmux server is a daemon
+# that outlives it. So on HUP, INT or TERM the suite stops the server on its
+# own socket, never another, removes the socket's directory under /tmp when it
+# made one, and then dies of that signal.
+_tt_stop_on_signal() {  # signal
+    if [ -n "${TT_SOCK:-}" ]; then
+        tmux -S "$TT_SOCK" kill-server 2>/dev/null
+    fi
+    if [ -n "${TT_SOCK_DIR:-}" ]; then
+        rm -rf "$TT_SOCK_DIR"
+    fi
+    trap - "$1"
+    kill -s "$1" "$$"
+}
+trap '_tt_stop_on_signal HUP' HUP
+trap '_tt_stop_on_signal INT' INT
+trap '_tt_stop_on_signal TERM' TERM
 _tt() { tmux -S "$TT_SOCK" "$@"; }
 _tt_window_name() { _tt display-message -p -t "$TT_PANE_A" '#{window_name}'; }
 _tt_hook() {  # hook, pane, session name, source
     echo '{"session_id":"s","source":"'"$4"'","cwd":"'"$CLAUDE_SESSION_DIR"'","hook_event_name":"x"}' \
         | TMPDIR="$TEST_TMPDIR" TMUX="$TT_SOCK,1,0" TMUX_PANE="$2" CLAUDE_SESSION_NAME="$3" \
           bash "$HOOKS_DIR/$1" >/dev/null 2>&1
+}
+
+# The suite as its own file runs it, with its run_test lines and
+# report_results left out and one test of the caller's run in their place.
+_suite_running_only() {  # the test's name, its definition as bash source; prints the file
+    local probe="$TEST_TMPDIR/probe.sh"
+    {
+        printf 'SCRIPT_DIR=%q\n' "$SCRIPT_DIR"
+        grep -v -e '^SCRIPT_DIR=' -e '^run_test ' -e '^report_results$' "$SCRIPT_DIR/test_hooks.sh"
+        printf '%s\nrun_test %s\n' "$2" "$1"
+    } > "$probe"
+    echo "$probe"
+}
+
+# A suite stopped by a signal leaves no tmux server running and no socket
+# directory under /tmp. The suite here starts its server and sends itself the
+# signal; its TMPDIR is long enough to put the socket under /tmp. What it left
+# is read, then removed, before any assert, so a failure here leaves nothing
+# either. A run started with HUP or INT ignored (a background job's INT is)
+# cannot be stopped by that signal, so that signal is passed over.
+test_a_suite_stopped_by_a_signal_leaves_no_tmux_server() {
+    require_tool tmux || return $?
+    local tmp facts="$TEST_TMPDIR/facts" probe out rc sig died sock dir pid tries server left
+    tmp="$TEST_TMPDIR/$(printf '%0100d' 0)"
+    mkdir "$tmp" || return 1
+    probe=$(_suite_running_only test_stopped 'test_stopped() {
+    _real_tmux_window || return $?
+    printf "%s\n" "$TT_SOCK" "${TT_SOCK_DIR:-}" "$(_tt display-message -p "#{pid}")" > "$PROBE_FACTS"
+    kill -s "$PROBE_SIGNAL" "$$"
+    echo SIGNAL-IGNORED
+    _tt kill-server
+}') || return 1
+    for sig in TERM HUP INT; do
+        case "$sig" in TERM) died=143 ;; HUP) died=129 ;; INT) died=130 ;; esac
+        rm -f "$facts"
+        rc=0
+        out=$(env -u CS_TEST_REQUIRE_TOOLS -u CS_TEST_SKIP_LOG TMPDIR="$tmp" PROBE_FACTS="$facts" PROBE_SIGNAL="$sig" \
+            bash "$probe" 2>&1) || rc=$?
+        if [ ! -f "$facts" ]; then
+            case "$out" in *"/tmp is not writable here"*)
+                echo "    SKIP (/tmp is not writable here)"
+                SKIP_REASON="/tmp is not writable here"
+                return 77 ;;
+            esac
+            echo "  FAIL: the suite never started its tmux server: $out"
+            return 1
+        fi
+        { read -r sock; read -r dir; read -r pid; } < "$facts"
+        server=stopped left=nothing tries=0
+        while kill -0 "$pid" 2>/dev/null; do
+            tries=$((tries + 1))
+            [ "$tries" -lt 50 ] || { server=running; break; }
+            sleep 0.1
+        done
+        [ ! -e "$dir" ] || left="$dir"
+        [ "$server" = stopped ] || tmux -S "$sock" kill-server 2>/dev/null
+        case "$dir" in /tmp/cs-test-tmux.*) rm -rf "$dir" ;; esac
+        assert_eq "/tmp/cs-test-tmux." "${dir:0:18}" "the suite's socket went under /tmp" || return 1
+        if [ "$sig" != TERM ] && [[ "$out" == *SIGNAL-IGNORED* ]]; then
+            echo "    ($sig is ignored in this run, so it cannot stop a suite)"
+            continue
+        fi
+        assert_eq "$died" "$rc" "the suite dies of $sig: $out" || return 1
+        assert_eq stopped "$server" "$sig stops the suite's tmux server" || return 1
+        assert_eq nothing "$left" "$sig leaves no socket directory under /tmp" || return 1
+    done
 }
 
 test_two_cs_sessions_in_one_window_name_it_after_both() {
@@ -4604,6 +4688,7 @@ run_test test_failure_handles_missing_error
 run_test test_test_lib_drops_an_inherited_tmux_and_routes_the_title_to_a_file
 run_test test_session_start_teardown_keeps_the_title_off_the_terminal
 run_test test_session_start_reasserts_tab_title_through_tmux
+run_test test_a_suite_stopped_by_a_signal_leaves_no_tmux_server
 run_test test_two_cs_sessions_in_one_window_name_it_after_both
 run_test test_each_pane_is_titled_with_its_own_session_alone
 run_test test_a_claim_in_iterm_hands_the_window_to_the_tab_helper
