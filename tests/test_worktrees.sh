@@ -463,6 +463,35 @@ test_removing_a_worktree_names_the_parked_pins_it_takes() {
     done
 }
 
+# When no parked.md is kept, nothing left after the removal holds the
+# commands, so the line names no file: it gives the commit and the command
+# that keeps it from git gc, run from the base, and that command makes a
+# branch at the snapshot once the worktree is gone.
+test_removing_a_worktree_gives_the_command_that_keeps_a_snapshot_with_no_kept_commands() {
+    local how base base_dir wt kept commit sha output
+    for how in retire rm; do
+        base="unkept-$how"
+        base_dir="$CS_SESSIONS_ROOT/$base"
+        wt="$CS_SESSIONS_ROOT/$base@task1"
+        kept="$base_dir/.cs/local/unattended/task1"
+        _keep_fixture "$base" ignored "$how" || return 1
+        commit=$(git -C "$wt" commit-tree -p HEAD -m snapshot 'HEAD^{tree}') || { echo "  FAIL: fixture: no snapshot commit"; return 1; }
+        git -C "$wt" update-ref --create-reflog "refs/worktree/cs/parked/$commit" "$commit" || { echo "  FAIL: fixture: no pin"; return 1; }
+        if [ "$how" = retire ]; then
+            sha=$(land_feature "$base" task1) || { echo "  FAIL: integrate fixture"; return 1; }
+            output=$("$CS_BIN" "$base" -retire-feature task1 "$sha" 2>&1) || { echo "  FAIL: the retire failed: $output"; return 1; }
+        else
+            output=$("$CS_BIN" -rm "$base@task1" --force < /dev/null 2>&1) || { echo "  FAIL: cs -rm failed: $output"; return 1; }
+        fi
+        assert_not_exists "$kept/notes/parked.md" "$how: fixture: no parked.md is kept" || return 1
+        assert_eq "Removing $wt removes the pin refs/worktree/cs/parked/$commit of a crash snapshot an unattended run parked there (commit $commit). To keep that commit from git gc, run: git -C \"$base_dir\" branch cs-rescue/${commit:0:12} $commit" \
+            "$(printf '%s\n' "$output" | grep 'removes the pin')" "$how: one line gives the commit and the command that keeps it" || return 1
+        assert_not_exists "$wt" "$how: the worktree is still removed" || return 1
+        git -C "$base_dir" branch "cs-rescue/${commit:0:12}" "$commit" || { echo "  FAIL: $how: the command does not run"; return 1; }
+        assert_eq "$commit" "$(git -C "$base_dir" rev-parse "refs/heads/cs-rescue/${commit:0:12}")" "$how: the branch holds the snapshot" || return 1
+    done
+}
+
 # A second run of the same task never writes over the first one's kept
 # files, whether git tracks .cs or not: it gets <task>@2/. A task name
 # never holds an @ (validate_session_name), so no other task's folder can
@@ -2886,6 +2915,7 @@ run_test test_feature_of_a_base_with_no_commit_is_refused
 run_test test_integrate_and_retire_refuse_a_base_with_no_commit
 run_test test_retire_keeps_an_unattended_runs_notes
 run_test test_removing_a_worktree_names_the_parked_pins_it_takes
+run_test test_removing_a_worktree_gives_the_command_that_keeps_a_snapshot_with_no_kept_commands
 run_test test_retire_keeps_a_second_run_of_a_task_apart
 run_test test_retire_keeps_no_link_from_an_unattended_run
 run_test test_retire_stops_when_it_cannot_keep_an_unattended_runs_notes
