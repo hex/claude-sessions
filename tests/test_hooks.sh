@@ -1500,10 +1500,9 @@ test_auto_approve_names_a_control_link_as_a_plain_path() {
 
 # A decline prints at most the first 160 characters of a path. The link's name
 # is 200 characters, so its path is past the cut wherever the link can be
-# made; a TMPDIR near 900 characters leaves no room for the name. The path
-# printed is compared with the path itself, which holds for a TMPDIR of
-# letters, digits and . _ / @ - alone: the hook prints any other character
-# as _.
+# made. The path printed is compared with the path itself, which holds while
+# the first 160 characters of the link's path, as pwd -P gives it, are
+# letters, digits and . _ / @ - alone: the hook prints any other as _.
 test_auto_approve_cuts_a_declined_path_at_160_characters() {
     local meta="$CLAUDE_SESSION_META_DIR" name full err shown
     name=$(printf '%0200d' 0)
