@@ -1676,6 +1676,46 @@ test_export_refuses_a_link_at_this_machines_post_quantum_key() {
     done
 }
 
+# A machine that joins a session to receive its secrets has none of its own,
+# and its first export still publishes its post-quantum key: A pins B and
+# refuses to export until B's .pq is there; B, with an empty store, pins A
+# and exports, which publishes bob.pq and bob.pq.sig beside the bob.pub A
+# wrote; A's export then succeeds, and B imports A's secret.
+test_a_joining_machine_with_no_secrets_publishes_its_post_quantum_key() {
+    _use_real_age || return $?
+    _use_real_ssh_keygen || return $?
+    local dir="$CS_SESSIONS_ROOT/test-session/.cs/age-recipients" bob_home="$TEST_TMPDIR/bob-home" out rc=0
+    mkdir -p "$bob_home" || return 1
+    "$CS_SECRETS_BIN" set api_key "sk_123" >/dev/null 2>&1 || return 1
+    "$CS_SECRETS_BIN" export-file >/dev/null 2>&1 || { echo "  FAIL: fixture: A's first export failed"; return 1; }
+    USER=bob HOME="$bob_home" "$CS_SECRETS_BIN" age init >/dev/null 2>&1 || { echo "  FAIL: fixture: B's age init failed"; return 1; }
+    USER=bob HOME="$bob_home" "$CS_SECRETS_BIN" age pubkey > "$TEST_TMPDIR/bob.pub" 2>/dev/null || return 1
+    "$CS_SECRETS_BIN" age add "$TEST_TMPDIR/bob.pub" >/dev/null 2>&1 || { echo "  FAIL: fixture: A could not pin B"; return 1; }
+
+    out=$("$CS_SECRETS_BIN" export-file 2>&1) || rc=$?
+    assert_eq "1" "$rc" "A's export refuses while B has no .pq: $out" || return 1
+    assert_eq "Error: refusing to export secrets for session 'test-session': cs encrypts sync files only to post-quantum keys.
+These recipients have no post-quantum key signed by their ssh key:
+  bob
+The machine that owns each must run 'cs -secrets export-file' with a cs that publishes a post-quantum key. To stop sharing with one instead:
+  cs -secrets --session test-session age remove bob" "$out" "A's refusal names B" || return 1
+
+    USER=bob HOME="$bob_home" "$CS_SECRETS_BIN" age add "$dir/$(_machine_id).pub" >/dev/null 2>&1 || { echo "  FAIL: B could not pin A"; return 1; }
+    rc=0
+    out=$(USER=bob HOME="$bob_home" "$CS_SECRETS_BIN" export-file 2>&1) || rc=$?
+    assert_eq "0" "$rc" "B's export with no secrets exits 0: $out" || return 1
+    assert_eq "Published this machine's post-quantum key as bob.pq
+No secrets to export for session: test-session" "$out" "B's export publishes its post-quantum key and says it has no secrets" || return 1
+    _ssh_signature_verifies "$dir/bob.pq" "$(cat "$TEST_TMPDIR/bob.pub")" "cs-secrets-pq" \
+        || { echo "  FAIL: bob.pq.sig is not B's ssh key's signature over bob.pq"; return 1; }
+
+    rc=0
+    out=$("$CS_SECRETS_BIN" export-file 2>&1) || rc=$?
+    assert_eq "0" "$rc" "A's export succeeds once B's .pq is there: $out" || return 1
+    USER=bob HOME="$bob_home" "$CS_SECRETS_BIN" import-file >/dev/null 2>&1 || { echo "  FAIL: B's import failed"; return 1; }
+    assert_eq "sk_123" "$(USER=bob HOME="$bob_home" "$CS_SECRETS_BIN" get api_key 2>&1)" "B reads A's secret" || return 1
+}
+
 # The pin is checked on the very key the export read from <name>.pub and
 # verified the .pq against. A local writer that swaps the .pub to its own key
 # for that read, and back before any later read, gets nothing encrypted to its
@@ -4919,8 +4959,9 @@ test_encrypted_stale_lock_fails_loud_not_reaped() {
 # encrypted backend's ~/.cs-secrets. A keychain store is atomic per credential
 # and never needed the store lock. Narrowed by batch 1 (Codex round 2): the age
 # recipients lock and pin list live under ~/.cs-secrets on every backend, taken
-# once there is something to export, so the guarantee that remains is that an
-# export with nothing to export touches nothing. Block the path with a plain
+# once there is something to export or to publish, so the guarantee that
+# remains is that an export with nothing to export, on a machine with no age
+# or in a session with no recipient, touches nothing. Block the path with a plain
 # file where the dir would go and confirm an empty-store keychain export still
 # works.
 test_keychain_export_does_not_require_cs_secrets_dir() {
@@ -6142,6 +6183,7 @@ run_test test_import_file_refuses_an_age_older_than_1_3_0_for_an_age_file
 run_test test_first_export_publishes_this_machines_post_quantum_key
 run_test test_export_encrypts_to_a_peers_certified_post_quantum_key
 run_test test_export_refuses_a_link_at_this_machines_post_quantum_key
+run_test test_a_joining_machine_with_no_secrets_publishes_its_post_quantum_key
 run_test test_export_checks_the_pin_on_the_key_it_verified_the_pq_against
 run_test test_export_takes_a_pq_file_whose_line_ends_in_cr_lf
 run_test test_export_refuses_a_post_quantum_key_its_ssh_key_did_not_sign

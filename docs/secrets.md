@@ -158,10 +158,18 @@ cs -secrets import-file
 **Adding collaborators:**
 
 ```bash
-# Add a collaborator's public key. Exports encrypt to an ssh key's
-# post-quantum key, so they refuse until the collaborator's machine has
-# exported once in this session and pushed its <name>.pq and <name>.pq.sig
+# Add a collaborator's public key: the line `cs -secrets age pubkey` prints
+# on their machine after `cs -secrets age init`. Exports encrypt to an ssh
+# key's post-quantum key, so they refuse until the collaborator's machine
+# publishes its <name>.pq and <name>.pq.sig
 cs -secrets age add colleague.pub
+
+# On the collaborator's machine, after a pull: pin your key, then export.
+# The export publishes its post-quantum key even with no secrets stored there
+# yet. Once it pushes what the export wrote in .cs/age-recipients/, your next
+# export encrypts to it, and its import-file takes your secrets
+cs -secrets age add .cs/age-recipients/<your-machine-id>.pub
+cs -secrets export-file
 
 # Or add a raw key directly (quote an ssh key: it has a space in it). An
 # age1pq1 key from age-keygen -pq is encrypted to as it is
@@ -234,6 +242,9 @@ cs -secrets export-file
   export writes `<name>.pq` and `<name>.pq.sig` when they are missing, hold
   another key or no longer verify, and keeps them even when it then refuses,
   so peers waiting on this machine's post-quantum key find it after the push.
+  An export with no secrets to export does this too, in a session that has a
+  recipient, and then prints `No secrets to export for session: <session>`:
+  a machine joining a session to receive its secrets has none of its own.
   It refuses a link at either name
 - Each machine encrypts only to the recipients it has pinned in
   `~/.cs-secrets/sessions/<session>/age-trusted`; `age add` pins a key, `age remove`
