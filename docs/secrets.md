@@ -119,6 +119,8 @@ cs -secrets --session old-name rename new-name
 
 `rename` refuses while the sessions root still has the old name, when it does not have the new one, when either name is a feature session (`<base>@<task>`), which keeps its base's secrets, and when the new name already has Keychain secrets, an encrypted store or age state. It never merges or overwrites. It takes the same per-session locks as `set`, `rm`, `purge`, `export-file`, `age add` and `age remove`, for both names, so a write that lands during a rename moves with the session or waits for the move. An `age add`, `age remove` or `export-file` for the old name that waited then refuses it, since that session no longer exists. On a Mac it reads and moves Keychain entries on either backend, since the Keychain keeps what a session stored there after you switch to the encrypted backend, and it refuses when it cannot read the Keychain. Elsewhere it reads the Keychain only on the Keychain backend.
 
+Each machine signs its `.pq` in a namespace that names the session (`cs-secrets-pq@<session>`), so a move leaves every `.pq.sig` signed for the old name. Once every value is under the new name, `rename` signs this machine's `.pq` again for the new name, from `~/.cs-secrets/age-pq.key` and never from the `.pq` it finds, when this machine already has its ssh and post-quantum keys; it makes no key. For each other recipient whose `.pq.sig` verified for the old name and does not for the new one, it prints `Warning: <name>'s post-quantum key is signed for session '<old>'; the machine that owns <name> must run 'cs -secrets export-file' in session '<new>' before the next export here succeeds.` on stderr. Until then an export under the new name refuses that recipient. Neither step can make `rename` exit nonzero: it names on stderr any step it cannot do.
+
 A move that fails, or gets a Ctrl-C or `kill`, puts back what it moved and exits with an error. Once every value is under the new name, neither Ctrl-C, `kill` nor a lock file it cannot remove stops it: it finishes and exits 0, names any such lock file on stderr for you to remove, and the picker never moves the directory back away from its secrets. A move that `kill -9` ends, or that cannot put a value back, still loses no secret. `rename` stores every Keychain entry under the new name and reads it back before it deletes any old entry, and links each file under the new name before it unlinks the old one. `~/.cs-secrets/.rename.<old>` records the move until it finishes, so running the same command again completes it. While that file exists, `rename` refuses to move the old name to any other name and prints the command that finishes the first move. `rename` reads the file only once it holds both names' write locks, so a second `rename` that waited on the first finds it.
 
 ### No session name?
@@ -185,11 +187,17 @@ cs -secrets export-file
   `age-keygen -pq` makes its post-quantum age identity, `~/.cs-secrets/age-pq.key`,
   mode 600, using the `age-keygen` beside the age binary cs uses, else the one
   on `PATH`. Exports encrypt to the post-quantum key, and imports decrypt with it
-- cs needs age 1.3.0 or later. `export-file`, `import-file`, `age init`,
-  `age pubkey` and `age add` refuse an older age they find on `PATH` or in
-  `~/.local/bin`, naming its version and path; an export never falls back to
-  a password file in its place. `age init` offers to download age 1.4.0, checked
-  against a pinned sha256, only when it finds no age at all
+- cs needs age 1.3.0 or later. `age init`, `age pubkey` and `age add`
+  refuse an older age they find on `PATH` or in `~/.local/bin`, naming its
+  version and path. `export-file` and `import-file` refuse it too when they touch an
+  age file or this machine's age keys: an import when a sync file it would
+  read is an `.age` file, and an export when this machine holds an age key
+  (`id_ed25519`, `age-pq.key` or `age.key`), the session has a recipient,
+  this machine's sync file in the session is an `.age` file, or the output
+  file named on the command line ends in `.age`. Such an export never falls back to a password file in
+  its place. Elsewhere an older age counts as none: an import of password files
+  and a password export proceed. `age init` offers to download age 1.4.0,
+  checked against a pinned sha256, only when it finds no age at all
 - Session recipients are stored in `<session>/.cs/age-recipients/*.pub`. A
   recipient is an `ssh-ed25519` key or an `age1pq1...` key. cs stores an ssh key
   as its type and key, without the comment, so a copy with another comment is
@@ -199,8 +207,9 @@ cs -secrets export-file
   line and `<name>.pq.sig` is the ssh key's signature over it, in the
   namespace `cs-secrets-pq@<session>`. An export encrypts to the `.pq` key only
   when the signature verifies against the pinned ssh key, so a pusher who
-  swaps `.pq` cannot read the secrets. The signature names the session, so a
-  renamed session's `.pq.sig` stops verifying until its owner exports again
+  swaps `.pq` cannot read the secrets. The signature names the session, so
+  `rename` signs this machine's `.pq` again for the new name and names each
+  peer whose `.pq.sig` no longer verifies (see Renaming a session)
 - An export encrypts to an `age1pq1...` key added directly as it stands. The
   key signs nothing, so no import takes a sync file on its account
 - cs encrypts to no classic key. `age add` refuses a classic `age1...`
@@ -340,7 +349,12 @@ A cs from before post-quantum keys encrypts to each recipient's ssh key or
 A recipient that never publishes a `.pq`, such as an ssh key of a person's
 own, or a classic `age1...` key, blocks the export until you `age remove` it.
 Sync files written before keep importing: an import offers this machine's
-post-quantum key, its ssh key and `age.key`, each one it has.
+post-quantum key, its ssh key and `age.key`, each one it has. age 1.4 prints a
+warning on stderr when it opens a file encrypted to a classic key. An import
+prints what age writes to stderr, unchanged, for a file that decrypts, and
+nothing of it for a file this machine cannot decrypt, which is another
+machine's. An export that checks whether its own sync file changed keeps
+age's stderr to itself.
 
 ### Password-Based Encryption (Legacy)
 
