@@ -1870,8 +1870,10 @@ test_import_file_reads_a_classic_file_an_older_cs_wrote() {
     read -r key_type key_body rest < "$TEST_TMPDIR/peer.ssh.pub"
     printf '%s %s\n' "$key_type" "$key_body" > "$TEST_TMPDIR/peer.pub"
     "$CS_SECRETS_BIN" age add "$TEST_TMPDIR/peer.pub" >/dev/null 2>&1 || { echo "  FAIL: fixture: age add"; return 1; }
-    printf '%s\n' '{"from_older":"vo"}' | age -r "$(cat "$HOME/.cs-secrets/id_ed25519.pub")" -o "$f" \
-        || { echo "  FAIL: fixture: age could not encrypt to the ssh key"; return 1; }
+    # age 1.4 warns on stderr when it encrypts to a classic key; that is kept
+    # out of the test output unless the encryption fails.
+    printf '%s\n' '{"from_older":"vo"}' | age -r "$(cat "$HOME/.cs-secrets/id_ed25519.pub")" -o "$f" 2>"$TEST_TMPDIR/age.err" \
+        || { echo "  FAIL: fixture: age could not encrypt to the ssh key: $(cat "$TEST_TMPDIR/age.err")"; return 1; }
     assert_eq "ssh-ed25519" "$(_age_stanza_types "$f")" "fixture: the file is encrypted to the classic ssh key" || return 1
     ssh-keygen -q -Y sign -f "$TEST_TMPDIR/peer.ssh" -n cs-secrets@test-session "$f" </dev/null 2>/dev/null \
         || { echo "  FAIL: fixture: could not sign the sync file"; return 1; }
@@ -2683,9 +2685,11 @@ test_import_file_reads_a_file_encrypted_to_this_machines_ssh_key() {
     _use_real_ssh_keygen || return $?
     local meta="$CS_SESSIONS_ROOT/test-session/.cs"
     _stage_machine_ssh_key || { echo "  FAIL: could not stage the machine ssh key"; return 1; }
+    # age 1.4 warns on stderr when it encrypts to a classic key; that is kept
+    # out of the test output unless the encryption fails.
     printf '%s\n' '{"from_peer":"vp"}' \
-        | age -r "$(cat "$HOME/.cs-secrets/id_ed25519.pub")" -o "$meta/secrets.peer@example.age" \
-        || { echo "  FAIL: fixture: age could not encrypt to the ssh key"; return 1; }
+        | age -r "$(cat "$HOME/.cs-secrets/id_ed25519.pub")" -o "$meta/secrets.peer@example.age" 2>"$TEST_TMPDIR/age.err" \
+        || { echo "  FAIL: fixture: age could not encrypt to the ssh key: $(cat "$TEST_TMPDIR/age.err")"; return 1; }
 
     # Made by hand, so unsigned: this test is about which key decrypts.
     local out rc=0
