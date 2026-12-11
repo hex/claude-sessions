@@ -296,15 +296,83 @@ _group_add() {  # member --consent yes|no
     info "$_GROUP_NAME: added $m (consent to be spawned with a job: $consent). It is attached at $_GROUP_NAME's next start."
 }
 
+# The jobs of the group whose folder is <group dir> that have a record and
+# no outcome, one "<id>\037<member>" line each, in name order.
+_group_open_jobs() {  # group dir
+    local d
+    for d in "$1/.cs/local/jobs"/*; do
+        [ -d "$d" ] && [ ! -e "$d/outcome" ] || continue
+        _job_record "$1" "${d##*/}" || continue
+        printf '%s\037%s\n' "${d##*/}" "$_JOB_MEMBER"
+    done
+}
+
+# The group that cs -rm takes with the sessions-root entry <name>: prints
+# the folder's one name (_session_entry_name), which its jobs' claims and
+# its consent file use. rc 1 when <name> is a link to a folder another
+# entry is: that entry, and the group, stay. rc 2 when only links reach the
+# folder, so it has no one name.
+_group_removed_by() {  # name
+    local one
+    one=$(_session_entry_name "$1") || return 2
+    [ "$one" = "$(_on_disk_session_name "$1")" ] || return 1
+    printf '%s\n' "$one"
+}
+
+# Refuses cs -rm of the entry <name> while the group it takes has jobs with
+# no outcome (architecture 5.8), naming each; cs -rm --force closes them
+# instead (_group_abandon_jobs). Called directly.
+_refuse_group_with_open_jobs() {  # name
+    local jobs line group rc=0 listed=""
+    jobs=$(_group_open_jobs "$SESSIONS_ROOT/$1")
+    [ -n "$jobs" ] || return 0
+    group=$(_group_removed_by "$1") || rc=$?
+    case "$rc" in
+        0) ;;
+        1) return 0 ;;
+        *) error "cs -rm: $(_group_link_only_why_open "$1")" ;;
+    esac
+    while IFS= read -r line; do
+        listed="${listed:+$listed, }$group/${line%%$'\037'*} (${line#*$'\037'})"
+    done <<< "$jobs"
+    error "cs -rm: $1 has jobs with no outcome: $listed; close each with /job close <id> in $1, or add --force to close each as abandoned"
+}
+
+# Closes as abandoned each job with no outcome of the group cs -rm --force
+# takes with the entry <name> (_job_close, which releases its claim), before
+# the group goes. Called directly: a close that fails stops the removal.
+_group_abandon_jobs() {  # name
+    local jobs line group rc=0
+    jobs=$(_group_open_jobs "$SESSIONS_ROOT/$1")
+    [ -n "$jobs" ] || return 0
+    group=$(_group_removed_by "$1") || rc=$?
+    case "$rc" in
+        0) ;;
+        1) return 0 ;;
+        *) error "cs -rm: $(_group_link_only_why_open "$1")" ;;
+    esac
+    while IFS= read -r line; do
+        _job_close "$group" "${line%%$'\037'*}" abandoned
+    done <<< "$jobs"
+}
+
+# Removes the consent file of group <group> once cs -rm removed it, so a
+# session given its name later is spawned by no member's word.
+_group_forget() {  # group
+    rm -f -- "$SESSIONS_ROOT/.groups/consent/$1" \
+        || error "cs -rm removed $1, but not its consent file $SESSIONS_ROOT/.groups/consent/$1; delete it by hand"
+}
+
 # The id of a job of the current group for <member> with no outcome, the
 # first in name order; rc 1 when there is none.
 _group_open_job_for() {  # member
-    local d
-    for d in "$_GROUP_DIR/.cs/local/jobs"/*; do
-        [ -d "$d" ] && [ ! -e "$d/outcome" ] || continue
-        _job_record "$_GROUP_DIR" "${d##*/}" || continue
-        [ "$_JOB_MEMBER" != "$1" ] || { printf '%s\n' "${d##*/}"; return 0; }
-    done
+    local jobs line
+    jobs=$(_group_open_jobs "$_GROUP_DIR")
+    while IFS= read -r line; do
+        [ -n "$line" ] && [ "${line#*$'\037'}" = "$1" ] || continue
+        printf '%s\n' "${line%%$'\037'*}"
+        return 0
+    done <<< "$jobs"
     return 1
 }
 

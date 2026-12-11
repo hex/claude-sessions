@@ -557,6 +557,7 @@ remove_session() {
         _refuse_base_with_live_feature "$_name" remove
         _remote_refuse_live "$_name" "$SESSIONS_ROOT/$_name/.cs" ""
         _refuse_claimed_member "$_name"
+        [ -n "$force" ] || _refuse_group_with_open_jobs "$_name"
     done
     for _name in "${names[@]}"; do
         _remove_one_session "$_name" "$force" "$delete_files"
@@ -892,6 +893,17 @@ Add --delete-files to remove $them with --force"
         return 0
     fi
 
+    # A group goes with its jobs closed: --force closes each as abandoned;
+    # without it, a job made while the confirm waited still refuses. Its
+    # consent file goes once the session has.
+    local group_gone="" group_rc=0
+    group_gone=$(_group_removed_by "$session_name") || group_rc=$?
+    if [ -n "$force" ]; then
+        _group_abandon_jobs "$session_name"
+    else
+        _refuse_group_with_open_jobs "$session_name"
+    fi
+
     local drop_age_state=""
     if [ -L "$session_dir" ]; then
         rm "$session_dir"
@@ -909,6 +921,7 @@ Add --delete-files to remove $them with --force"
             *) drop_age_state="true" ;;
         esac
     fi
+    [ "$group_rc" != 0 ] || _group_forget "$group_gone"
     _spawn_discard_seeds "$session_name"
     if [ -n "$drop_age_state" ]; then
         _drop_session_age_state "$session_name" || age_state_left="true"

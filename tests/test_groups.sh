@@ -2258,6 +2258,13 @@ _folder_as_it_is() {  # folder
         && git status --porcelain=v1 -uall --no-renames)
 }
 
+# Every path under <folder> and the checksum of each file in it, for a
+# folder that is no git checkout.
+_files_as_they_are() {  # folder
+    (cd "$1" && find . -print | env LC_ALL=C sort \
+        && find . -type f -exec cksum {} + | env LC_ALL=C sort)
+}
+
 # An open the checkout gate refuses writes nothing in the member: the
 # refusal comes before the open's own writes (the .gitignore rules and
 # .gitattributes a first open adds, its records under .cs/, its lock), so a
@@ -2791,6 +2798,73 @@ test_cs_rm_refuses_a_member_a_live_claim_names() {
     assert_not_exists "$game" "a stale claim holds nothing, and game goes" || return 1
 }
 
+# cs -rm of a group that has jobs with no outcome is refused, naming each,
+# before it asks anything; the group, its jobs and every member folder stay
+# as they were (design test 10, architecture 5.8).
+test_cs_rm_refuses_a_group_with_open_jobs() {
+    local game art id1 id2 game_before art_before studio_before out rc=0 listed d
+    _studio_with_game || return 1
+    art=$(create_test_session_with_git art)
+    game="$CS_SESSIONS_ROOT/game"
+    _in_group studio add art --consent yes > /dev/null || return 1
+    id1=$(_self_job_on_game) || return 1
+    printf 'brief\n' > "$TEST_TMPDIR/brief.md"
+    id2=$(_in_group studio job-new --member art --mode read --brief "$TEST_TMPDIR/brief.md") || return 1
+    game_before=$(_folder_as_it_is "$game")
+    art_before=$(_folder_as_it_is "$art")
+    studio_before=$(_files_as_they_are "$CS_SESSIONS_ROOT/studio")
+    out=$("$CS_BIN" -rm studio <<< y 2>&1) || rc=$?
+    assert_eq "1" "$rc" "cs -rm of the group exits 1: $out" || return 1
+    # The jobs in the order the folder lists them.
+    listed=""
+    for d in "$CS_SESSIONS_ROOT/studio/.cs/local/jobs"/*; do
+        case "${d##*/}" in
+            "$id1") listed="${listed:+$listed, }studio/$id1 (game)" ;;
+            "$id2") listed="${listed:+$listed, }studio/$id2 (art)" ;;
+        esac
+    done
+    assert_eq "Error: cs -rm: studio has jobs with no outcome: $listed; close each with /job close <id> in studio, or add --force to close each as abandoned" \
+        "$out" "the refusal names each open job" || return 1
+    assert_eq "$studio_before" "$(_files_as_they_are "$CS_SESSIONS_ROOT/studio")" "the group stays as it was" || return 1
+    assert_eq "$game_before" "$(_folder_as_it_is "$game")" "game stays as it was" || return 1
+    assert_eq "$art_before" "$(_folder_as_it_is "$art")" "art stays as it was" || return 1
+    assert_file_exists "$CS_SESSIONS_ROOT/.groups/consent/studio" "the consent file stays" || return 1
+    # A link to the group's folder goes alone: the group stays, and so do
+    # its jobs and its consent file.
+    ln -s "$CS_SESSIONS_ROOT/studio" "$CS_SESSIONS_ROOT/alias"
+    out=$("$CS_BIN" -rm alias --force < /dev/null 2>&1) || { printf '%s\n' "$out"; return 1; }
+    assert_not_exists "$CS_SESSIONS_ROOT/alias" "the link is removed" || return 1
+    assert_eq "$studio_before" "$(_files_as_they_are "$CS_SESSIONS_ROOT/studio")" "the group and its open jobs stay as they were" || return 1
+    assert_file_exists "$CS_SESSIONS_ROOT/.groups/consent/studio" "the consent file stays" || return 1
+}
+
+# cs -rm --force of a group closes each job with no outcome as abandoned,
+# which releases its claim, then removes the group and its consent file;
+# every member folder is byte for byte as before (design test 10,
+# architecture 5.8).
+test_cs_rm_force_abandons_a_groups_open_jobs() {
+    local game art id1 id2 claim game_before art_before out
+    _studio_with_game || return 1
+    art=$(create_test_session_with_git art)
+    game="$CS_SESSIONS_ROOT/game"
+    _in_group studio add art --consent yes > /dev/null || return 1
+    id1=$(_self_job_on_game) || return 1
+    claim=$(_claim_dir "$game")
+    printf 'brief\n' > "$TEST_TMPDIR/brief.md"
+    id2=$(_in_group studio job-new --member art --mode read --brief "$TEST_TMPDIR/brief.md") || return 1
+    assert_file_exists "$claim/taken" "the edit job holds game's checkout" || return 1
+    game_before=$(_folder_as_it_is "$game")
+    art_before=$(_folder_as_it_is "$art")
+    out=$("$CS_BIN" -rm studio --force < /dev/null 2>&1) || { printf '%s\n' "$out"; return 1; }
+    assert_eq "1" "$(printf '%s\n' "$out" | grep -c -F "studio: job $id1 closed as abandoned.")" "the edit job is closed as abandoned: $out" || return 1
+    assert_eq "1" "$(printf '%s\n' "$out" | grep -c -F "studio: job $id2 closed as abandoned.")" "the read job is closed as abandoned: $out" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/studio" "the group is removed" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/.groups/consent/studio" "its consent file is removed" || return 1
+    assert_not_exists "$claim" "the edit job's claim is released" || return 1
+    assert_eq "$game_before" "$(_folder_as_it_is "$game")" "game is as it was" || return 1
+    assert_eq "$art_before" "$(_folder_as_it_is "$art")" "art is as it was" || return 1
+}
+
 run_test test_opening_a_group_attaches_each_member_as_its_own_token
 run_test test_a_group_is_not_served_with_remote
 run_test test_group_add_refuses_what_cannot_be_a_member
@@ -2871,4 +2945,6 @@ run_test test_job_send_again_replaces_its_own_seed_and_a_failed_spawn_releases_i
 run_test test_job_send_again_follows_a_spawn_that_failed_after_staging_its_seed
 run_test test_job_send_mails_a_member_that_runs_behind_its_jobs_claim
 run_test test_cs_rm_refuses_a_member_a_live_claim_names
+run_test test_cs_rm_refuses_a_group_with_open_jobs
+run_test test_cs_rm_force_abandons_a_groups_open_jobs
 report_results
