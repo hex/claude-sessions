@@ -1864,7 +1864,9 @@ test_import_file_reads_a_classic_file_an_older_cs_wrote() {
     local meta="$CS_SESSIONS_ROOT/test-session/.cs" f out rc=0 key_type key_body rest
     f="$meta/secrets.peer@example.age"
     "$CS_SECRETS_BIN" age init >/dev/null 2>&1 || { echo "  FAIL: fixture: age init"; return 1; }
-    age-keygen -o "$HOME/.cs-secrets/age.key" 2>/dev/null || return 1
+    # The earlier age key is classic; age 1.4's age-keygen makes post-quantum
+    # keys unless given -pq=false.
+    age-keygen -pq=false -o "$HOME/.cs-secrets/age.key" 2>/dev/null || return 1
     assert_file_exists "$HOME/.cs-secrets/age-pq.key" "fixture: this machine has a post-quantum key" || return 1
     _make_ssh_identity peer || return 1
     read -r key_type key_body rest < "$TEST_TMPDIR/peer.ssh.pub"
@@ -2702,10 +2704,12 @@ test_import_file_still_reads_a_file_encrypted_to_the_earlier_age_key() {
     _use_real_ssh_keygen || return $?
     local meta="$CS_SESSIONS_ROOT/test-session/.cs"
     _stage_machine_ssh_key || { echo "  FAIL: could not stage the machine ssh key"; return 1; }
-    age-keygen -o "$HOME/.cs-secrets/age.key" 2>/dev/null || { echo "  FAIL: fixture: age-keygen failed"; return 1; }
+    # The earlier age key is classic; age 1.4's age-keygen makes post-quantum
+    # keys unless given -pq=false, and warns on stderr when encrypting to one.
+    age-keygen -pq=false -o "$HOME/.cs-secrets/age.key" 2>/dev/null || { echo "  FAIL: fixture: age-keygen failed"; return 1; }
     printf '%s\n' '{"from_before":"vb"}' \
-        | age -r "$(age-keygen -y "$HOME/.cs-secrets/age.key")" -o "$meta/secrets.peer@example.age" \
-        || { echo "  FAIL: fixture: age could not encrypt to the age key"; return 1; }
+        | age -r "$(age-keygen -y "$HOME/.cs-secrets/age.key")" -o "$meta/secrets.peer@example.age" 2>"$TEST_TMPDIR/age.err" \
+        || { echo "  FAIL: fixture: age could not encrypt to the age key: $(cat "$TEST_TMPDIR/age.err")"; return 1; }
 
     local out rc=0
     out=$("$CS_SECRETS_BIN" import-file --allow-unsigned 2>&1) || rc=$?
