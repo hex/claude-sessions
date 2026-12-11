@@ -135,12 +135,18 @@ _group_member_folder() {  # member
 # _CS_CLAUDE_ARGS after the rails and before the site's arguments, each
 # folder in the = form so the prompt after the options is never read as one
 # more folder. Then --settings and the group's deny.json, written whole at
-# this start (_group_deny_json), as two tokens. A member left out is named
-# on one line, once per process (the resume that fails starts claude a
-# second time), and gets no rule. Anything else attaches nothing.
+# this start (_group_deny_json), as two tokens. Its rules cover each
+# attached member's physical folder and, when the sessions root spells the
+# member's path another way ($SESSIONS_ROOT/<member> through a link), that
+# spelling too, after the physical one. A spelling holding [, ], *, ? or a
+# line break gets no rule, as a rule would read it as a pattern; member
+# names hold none, so only the root can, and one line says so. A member
+# left out is named on one line and gets no rule. Each line is printed once
+# per process (the resume that fails starts claude a second time).
+# Anything else attaches nothing.
 _GROUP_ATTACH_NAMED=""
 _group_attach_args() {  # session name
-    local name="$1" members m out folders="" deny
+    local name="$1" members m out folders="" deny spelled unruled=""
     case "$name" in
         *@*) return 0 ;;
     esac
@@ -149,10 +155,20 @@ _group_attach_args() {  # session name
         if out=$(_group_member_folder "$m"); then
             _CS_CLAUDE_ARGS+=("--add-dir=$out")
             folders="$folders$out"$'\n'
+            spelled="$SESSIONS_ROOT/$m"
+            if [ "$spelled" != "$out" ]; then
+                case "$spelled" in
+                    *[][*?]* | *$'\n'*) unruled=1 ;;
+                    *) folders="$folders$spelled"$'\n' ;;
+                esac
+            fi
         elif [ -z "$_GROUP_ATTACH_NAMED" ]; then
             warn "$name: member $m is not attached: $out. Remove it with /group remove $m, or fix it and reopen."
         fi
     done <<< "$members"
+    if [ -n "$unruled" ] && [ -z "$_GROUP_ATTACH_NAMED" ]; then
+        warn "$name: the sessions root $SESSIONS_ROOT holds [, ], *, ? or a line break, so its claude is denied its members' .cs folders by their physical paths only. Reach the sessions root by a path without them."
+    fi
     _GROUP_ATTACH_NAMED=1
     deny="$SESSIONS_ROOT/$name/.cs/local/group/deny.json"
     cs_write_atomic "$deny" _group_deny_json "$folders" \
@@ -166,8 +182,9 @@ _group_attach_args() {  # session name
 # .Cs, .CS), on that folder's .cs/**. Each folder is absolute, so "/" before
 # it makes the //abs form, which Claude Code roots at /; a single leading /
 # roots a rule at the settings file's folder. The folders hold no [, ], *, ?
-# or line break (_group_member_folder), which a rule would read as a
-# pattern.
+# or line break (_group_member_folder for a physical folder,
+# _group_attach_args for the sessions root's spelling), which a rule would
+# read as a pattern.
 _group_deny_json() {  # folders
     jq -n --arg folders "$1" '
         {permissions: {deny: [

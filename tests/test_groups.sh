@@ -158,6 +158,55 @@ test_a_group_start_denies_its_claude_each_members_records() {
         "$(jq -r '.permissions.deny[]' "$file")" "the next start rewrites the file whole, with no rule for the member left out" || return 1
 }
 
+# A sessions root reached through a link spells a member's folder two ways:
+# by the link and by the physical path. Each start denies both, the physical
+# folder's twelve rules first, and --add-dir keeps the physical folder
+# (design 3.3, architecture 7.10).
+test_a_group_start_denies_both_spellings_of_a_member_behind_a_linked_root() {
+    local real="$TEST_TMPDIR/sessions" link="$TEST_TMPDIR/root" file out
+    ln -s "$real" "$link"
+    CS_SESSIONS_ROOT="$link"
+    create_test_session studio > /dev/null
+    create_test_session game > /dev/null
+    _in_group studio add game --consent no > /dev/null || return 1
+    file="$link/studio/.cs/local/group/deny.json"
+    out=$("$CS_BIN" studio < /dev/null 2>&1) || { printf '%s\n' "$out"; return 1; }
+    assert_eq "0" "$(printf '%s\n' "$out" | grep -c -e 'is not attached' -e 'by their physical paths only')" "the open names no member left out and no rule left out: $out" || return 1
+    assert_eq "$(printf '%s\n' "--add-dir=$real/game" --settings "$file" --name)" "$(_argv | sed -n 1,4p)" \
+        "the member is attached by its physical folder, then --settings and its file" || return 1
+    assert_eq "$(printf '%s\n' \
+        "Edit(/$real/game/.cs/**)" "Edit(/$real/game/.cS/**)" "Edit(/$real/game/.Cs/**)" "Edit(/$real/game/.CS/**)" \
+        "Write(/$real/game/.cs/**)" "Write(/$real/game/.cS/**)" "Write(/$real/game/.Cs/**)" "Write(/$real/game/.CS/**)" \
+        "NotebookEdit(/$real/game/.cs/**)" "NotebookEdit(/$real/game/.cS/**)" "NotebookEdit(/$real/game/.Cs/**)" "NotebookEdit(/$real/game/.CS/**)" \
+        "Edit(/$link/game/.cs/**)" "Edit(/$link/game/.cS/**)" "Edit(/$link/game/.Cs/**)" "Edit(/$link/game/.CS/**)" \
+        "Write(/$link/game/.cs/**)" "Write(/$link/game/.cS/**)" "Write(/$link/game/.Cs/**)" "Write(/$link/game/.CS/**)" \
+        "NotebookEdit(/$link/game/.cs/**)" "NotebookEdit(/$link/game/.cS/**)" "NotebookEdit(/$link/game/.Cs/**)" "NotebookEdit(/$link/game/.CS/**)")" \
+        "$(jq -r '.permissions.deny[]' "$file")" "twenty-four rules: the physical folder's twelve, then the linked root's twelve" || return 1
+}
+
+# A linked root whose path holds [, ], *, ? or a line break would make its
+# rules patterns: the member keeps its physical folder's twelve rules, and
+# the open says on one line that its records are denied there only.
+test_a_linked_root_that_reads_as_a_pattern_keeps_the_physical_rules() {
+    local real="$TEST_TMPDIR/sessions" link="$TEST_TMPDIR/ro[ot]" file out
+    ln -s "$real" "$link"
+    CS_SESSIONS_ROOT="$link"
+    create_test_session studio > /dev/null
+    create_test_session game > /dev/null
+    _in_group studio add game --consent no > /dev/null || return 1
+    file="$link/studio/.cs/local/group/deny.json"
+    out=$("$CS_BIN" studio < /dev/null 2>&1) || { printf '%s\n' "$out"; return 1; }
+    assert_eq "studio: the sessions root $link holds [, ], *, ? or a line break, so its claude is denied its members' .cs folders by their physical paths only. Reach the sessions root by a path without them." \
+        "$(printf '%s\n' "$out" | grep -F 'or a line break, so')" "one line says the linked spelling gets no rule" || return 1
+    assert_eq "$(printf '%s\n' "--add-dir=$real/game" --settings "$file" --name)" "$(_argv | sed -n 1,4p)" \
+        "the member is still attached by its physical folder" || return 1
+    assert_eq "$(printf '%s\n' \
+        "Edit(/$real/game/.cs/**)" "Edit(/$real/game/.cS/**)" "Edit(/$real/game/.Cs/**)" "Edit(/$real/game/.CS/**)" \
+        "Write(/$real/game/.cs/**)" "Write(/$real/game/.cS/**)" "Write(/$real/game/.Cs/**)" "Write(/$real/game/.CS/**)" \
+        "NotebookEdit(/$real/game/.cs/**)" "NotebookEdit(/$real/game/.cS/**)" "NotebookEdit(/$real/game/.Cs/**)" "NotebookEdit(/$real/game/.CS/**)")" \
+        "$(jq -r '.permissions.deny[]' "$file")" "the physical folder's twelve rules and no rule on the linked spelling" || return 1
+}
+
 # A resume that fails starts claude a second time in the same open; the
 # member left out is named once, and both starts get the other member.
 test_a_member_left_out_is_named_once_when_the_resume_fails() {
@@ -2911,6 +2960,8 @@ test_cs_rm_force_abandons_a_groups_open_jobs() {
 
 run_test test_opening_a_group_attaches_each_member_as_its_own_token
 run_test test_a_group_start_denies_its_claude_each_members_records
+run_test test_a_group_start_denies_both_spellings_of_a_member_behind_a_linked_root
+run_test test_a_linked_root_that_reads_as_a_pattern_keeps_the_physical_rules
 run_test test_a_group_is_not_served_with_remote
 run_test test_group_add_refuses_what_cannot_be_a_member
 run_test test_group_add_and_rm_write_the_roster_and_the_consent
