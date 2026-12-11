@@ -1939,21 +1939,108 @@ test_age_list_shows_each_recipients_post_quantum_state() {
   - older: ssh-ed25519 AAAAC3Nz... (no verified post-quantum key: export refused)" "$out" "age list shows each recipient's state" || return 1
 }
 
+# An age older than 1.3.0, which encrypts to no post-quantum key, in
+# $TEST_TMPDIR/old-age: it answers every call, --version included, with
+# v1.2.1. CS_AGE_BIN must be unset where it runs, so the PATH lookup finds it.
+_make_old_age() {
+    mkdir -p "$TEST_TMPDIR/old-age" || return 1
+    printf '#!/bin/sh\necho v1.2.1\n' > "$TEST_TMPDIR/old-age/age"
+    chmod +x "$TEST_TMPDIR/old-age/age"
+}
+
+# What cs says when it refuses the age _make_old_age makes.
+_old_age_refusal() {
+    printf '%s' "Error: age at $TEST_TMPDIR/old-age/age is version v1.2.1; cs encrypts sync files only to post-quantum keys, which need age 1.3.0 or later. Upgrade it (brew upgrade age, or a release from https://github.com/FiloSottile/age/releases), or remove it and run 'cs -secrets age init' to install age 1.4.0."
+}
+
 # cs encrypts only to post-quantum keys, which age 1.3.0 brought. An older
-# age on PATH is refused by its version and path, and the export does not
-# fall back to a password file in its place. CS_AGE_BIN is unset so the PATH
-# lookup is the one that finds it.
+# age on PATH is refused by its version and path on a machine that holds an
+# age key, and the export does not fall back to a password file in its
+# place.
 test_export_refuses_an_age_older_than_1_3_0() {
-    local bindir="$TEST_TMPDIR/old-age" out rc=0
-    mkdir -p "$bindir"
-    printf '#!/bin/sh\necho v1.2.1\n' > "$bindir/age"
-    chmod +x "$bindir/age"
+    _use_real_ssh_keygen || return $?
+    local out rc=0
+    _make_old_age || return 1
+    _stage_machine_ssh_key || { echo "  FAIL: could not stage the machine ssh key"; return 1; }
     "$CS_SECRETS_BIN" set api_key "sk_123" >/dev/null 2>&1 || return 1
-    out=$(unset CS_AGE_BIN; PATH="$bindir:$PATH" "$CS_SECRETS_BIN" export-file 2>&1) || rc=$?
+    out=$(unset CS_AGE_BIN; PATH="$TEST_TMPDIR/old-age:$PATH" "$CS_SECRETS_BIN" export-file 2>&1) || rc=$?
     assert_eq "1" "$rc" "the export exits 1: $out" || return 1
-    assert_eq "Error: age at $bindir/age is version v1.2.1; cs encrypts sync files only to post-quantum keys, which need age 1.3.0 or later. Upgrade it (brew upgrade age, or a release from https://github.com/FiloSottile/age/releases), or remove it and run 'cs -secrets age init' to install age 1.4.0." \
+    assert_eq "$(_old_age_refusal)" \
         "$out" "the refusal names the version and the path" || return 1
     assert_eq "" "$(find "$CS_SESSIONS_ROOT/test-session/.cs" -maxdepth 1 -name 'secrets.*')" "no sync file of either kind is written" || return 1
+}
+
+# The export refuses an older age wherever it would write an age file, not
+# only on a machine with an age key: the session has a recipient, this
+# machine's sync file in the session is an age file, or the FILE named ends
+# in .age. It writes nothing in any of them, and makes no age key.
+test_export_refuses_an_age_older_than_1_3_0_wherever_it_would_write_an_age_file() {
+    local meta="$CS_SESSIONS_ROOT/test-session/.cs" state target out rc
+    _make_old_age || return 1
+    "$CS_SECRETS_BIN" set api_key "sk_123" >/dev/null 2>&1 || return 1
+    for state in recipient own-age-file age-file-named; do
+        rm -rf "$meta/age-recipients"
+        rm -f "$meta"/secrets.* "$TEST_TMPDIR/out.age"
+        target=""
+        case "$state" in
+            recipient)
+                mkdir -p "$meta/age-recipients"
+                printf 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl\n' > "$meta/age-recipients/peer.pub" ;;
+            own-age-file) printf 'planted\n' > "$meta/secrets.$(_machine_id).age" ;;
+            age-file-named) target="$TEST_TMPDIR/out.age" ;;
+        esac
+        rc=0
+        out=$(unset CS_AGE_BIN; PATH="$TEST_TMPDIR/old-age:$PATH" \
+            "$CS_SECRETS_BIN" export-file ${target:+"$target"} 2>&1) || rc=$?
+        assert_eq "1" "$rc" "$state: the export exits 1: $out" || return 1
+        assert_eq "$(_old_age_refusal)" "$out" "$state: the refusal names the version and the path" || return 1
+        assert_eq "" "$(find "$meta" -maxdepth 1 -name 'secrets.*.enc')" "$state: no password file is written" || return 1
+        assert_not_exists "$TEST_TMPDIR/out.age" "$state: the FILE named is not written" || return 1
+        assert_not_exists "$HOME/.cs-secrets/id_ed25519" "$state: no machine key is made" || return 1
+    done
+}
+
+# An older age counts as none for a machine and a session that have never
+# used age, when there is a password: the export writes the password file it
+# would write with no age at all, and makes no age key.
+test_export_writes_a_password_file_beside_an_age_older_than_1_3_0() {
+    local meta="$CS_SESSIONS_ROOT/test-session/.cs" out rc=0
+    _make_old_age || return 1
+    "$CS_SECRETS_BIN" set api_key "sk_123" >/dev/null 2>&1 || return 1
+    out=$(unset CS_AGE_BIN; PATH="$TEST_TMPDIR/old-age:$PATH" "$CS_SECRETS_BIN" export-file 2>&1) || rc=$?
+    assert_eq "0" "$rc" "the export exits 0: $out" || return 1
+    assert_eq "Exported 1 secret(s) to: $meta/secrets.$(_machine_id).enc (password encrypted)" "$out" "it writes the password file" || return 1
+    assert_eq "" "$(find "$meta" -maxdepth 1 -name 'secrets.*.age')" "no age file is written" || return 1
+    assert_not_exists "$HOME/.cs-secrets/id_ed25519" "no machine key is made" || return 1
+    assert_not_exists "$HOME/.cs-secrets/age-pq.key" "no post-quantum key is made" || return 1
+}
+
+# An import of password files alone reads none with age, so an older age
+# does not stop it.
+test_import_file_reads_password_files_beside_an_age_older_than_1_3_0() {
+    local meta="$CS_SESSIONS_ROOT/test-session/.cs" out rc=0
+    _make_old_age || return 1
+    _seed_enc_sync_file "$meta/secrets.peer@example.enc" '{"from_peer":"vp"}' || return 1
+    out=$(unset CS_AGE_BIN; PATH="$TEST_TMPDIR/old-age:$PATH" "$CS_SECRETS_BIN" import-file 2>&1) || rc=$?
+    assert_eq "0" "$rc" "the import exits 0: $out" || return 1
+    assert_eq "Imported 1 secret(s) from 1 sync file(s)." "$out" "it reports the one file" || return 1
+    assert_eq "vp" "$("$CS_SECRETS_BIN" get from_peer 2>&1)" "the secret is imported" || return 1
+}
+
+# An import that would decrypt an age file refuses an older age by its
+# version and path before it reads any file, the session's or one named.
+test_import_file_refuses_an_age_older_than_1_3_0_for_an_age_file() {
+    local meta="$CS_SESSIONS_ROOT/test-session/.cs" out rc named
+    _make_old_age || return 1
+    _seed_enc_sync_file "$meta/secrets.peer@example.enc" '{"from_peer":"vp"}' || return 1
+    printf 'planted\n' > "$meta/secrets.other@example.age"
+    for named in "" "$meta/secrets.other@example.age"; do
+        rc=0
+        out=$(unset CS_AGE_BIN; PATH="$TEST_TMPDIR/old-age:$PATH" "$CS_SECRETS_BIN" import-file ${named:+"$named"} 2>&1) || rc=$?
+        assert_eq "1" "$rc" "${named:-the session}: the import exits 1: $out" || return 1
+        assert_eq "$(_old_age_refusal)" "$out" "${named:-the session}: the refusal names the version and the path" || return 1
+        _assert_secret_absent from_peer "${named:-the session}: nothing is imported" || return 1
+    done
 }
 
 # Codex (batch 1, round 2): the pin list lived at .cs/local/age-trusted, inside
@@ -5951,6 +6038,10 @@ run_test test_keychain_export_file_keeps_values_off_argv
 
 # age recipients
 run_test test_export_refuses_an_age_older_than_1_3_0
+run_test test_export_refuses_an_age_older_than_1_3_0_wherever_it_would_write_an_age_file
+run_test test_export_writes_a_password_file_beside_an_age_older_than_1_3_0
+run_test test_import_file_reads_password_files_beside_an_age_older_than_1_3_0
+run_test test_import_file_refuses_an_age_older_than_1_3_0_for_an_age_file
 run_test test_first_export_publishes_this_machines_post_quantum_key
 run_test test_export_encrypts_to_a_peers_certified_post_quantum_key
 run_test test_export_refuses_a_link_at_this_machines_post_quantum_key
