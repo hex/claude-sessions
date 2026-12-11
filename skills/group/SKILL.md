@@ -6,8 +6,9 @@ disable-model-invocation: true
 
 A group is an ordinary base session with a roster of other base sessions,
 its members. Each time the group starts, cs gives its claude every member's
-folder (`--add-dir`), so it can read them. It hands work to a member as a
-job (`/job`), never by editing the member's files on its own.
+folder (`--add-dir`), so it can read them, and settings that deny Edit,
+Write and NotebookEdit under each member's `.cs`. It hands work to a member
+as a job (`/job`), never by editing the member's files on its own.
 
 Run every command below in this session. `cs -group` reads the group's
 name from the session it runs in.
@@ -33,9 +34,11 @@ runs now.
 
 ## /group remove <member>
 
-Run `cs -group rm <member>` and relay what it printed. cs leaves the
-member's own folder and records as they are. The claude that runs now keeps
-the member's folder until this session starts again.
+Run `cs -group rm <member>` and relay what it printed. cs refuses while
+the member has a job with no outcome, naming it; close that job with
+`/job close <id>` first. cs leaves the member's own folder and records as
+they are. The claude that runs now keeps the member's folder until this
+session starts again.
 
 ## /group list
 
