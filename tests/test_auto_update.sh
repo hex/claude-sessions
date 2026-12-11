@@ -81,7 +81,7 @@ test_verify_checksum_present_in_source() {
 
 test_verify_checksum_catches_mismatch() {
     local tmpdir
-    tmpdir="$(mktemp -d)"
+    tmpdir="$(make_temp_dir test_auto_update-checksum)" || return 1
     echo "hello world" > "$tmpdir/test.txt"
     echo "0000000000000000000000000000000000000000000000000000000000000000  test.txt" > "$tmpdir/test.txt.sha256"
 
@@ -99,7 +99,7 @@ test_verify_checksum_catches_mismatch() {
 
 test_verify_checksum_accepts_match() {
     local tmpdir
-    tmpdir="$(mktemp -d)"
+    tmpdir="$(make_temp_dir test_auto_update-checksum)" || return 1
     echo "hello world" > "$tmpdir/test.txt"
 
     if command -v sha256sum &>/dev/null; then
@@ -451,11 +451,12 @@ STUB
 
 # Prints every copy of label $1's fixture installer left in a temp dir after
 # the update: under the TMPDIR the update ran with, and under the system's
-# default temp dir, which BSD `mktemp -d` uses whatever TMPDIR says.
+# default temp dir, which a BSD `mktemp -d` with no template uses whatever
+# TMPDIR says: the per-user directory getconf names on macOS, /tmp elsewhere.
 _update_leftovers() {  # label
     local token sysdir f
     token=$(sed -n 2p "$TEST_TMPDIR/$1-install.sh")
-    sysdir=$(dirname "$(mktemp -u)")
+    sysdir=$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null) || sysdir=/tmp
     for f in "$TEST_TMPDIR/$1-tmp"/*/install.sh "$sysdir"/*/install.sh; do
         [ -f "$f" ] || continue
         if grep -qxF "$token" "$f" 2>/dev/null; then

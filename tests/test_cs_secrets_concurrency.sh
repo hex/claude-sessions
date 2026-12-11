@@ -9,7 +9,7 @@ CS_SECRETS_BIN="$SCRIPT_DIR/../bin/cs-secrets"
 
 # Override setup to use encrypted backend with a test-scoped secrets dir
 setup() {
-    TEST_TMPDIR="$(mktemp -d)"
+    TEST_TMPDIR="$(make_temp_dir test_cs_secrets_concurrency)"
     export CS_SESSIONS_ROOT="$TEST_TMPDIR/sessions"
     export CLAUDE_CODE_BIN="echo"
     export CS_SECRETS_BACKEND="encrypted"
@@ -511,7 +511,7 @@ test_export_holds_the_lock_across_encrypt_and_digest_on_every_backend() {
             CS_SECRETS_BACKEND=keychain CLAUDE_SESSION_NAME="$sess" CS_AGE_BIN="${KC_AGE:-$age_bin}" \
             "$CS_SECRETS_BIN" "$@"
     }
-    "$keygen_bin" -o "$TEST_TMPDIR/r.key" 2>/dev/null || { echo "  FAIL: age-keygen"; return 1; }
+    "$keygen_bin" -pq -o "$TEST_TMPDIR/r.key" 2>/dev/null || { echo "  FAIL: age-keygen"; return 1; }
     "$keygen_bin" -y "$TEST_TMPDIR/r.key" > "$TEST_TMPDIR/r.pub" || return 1
     kc age init >/dev/null 2>&1 || { echo "  FAIL: age init"; return 1; }
     kc set api_key sk_123 >/dev/null 2>&1 || { echo "  FAIL: set"; return 1; }
@@ -548,7 +548,7 @@ SHIM
         echo "  FAIL: the sync file left behind by the race still decrypts with the revoked key"
         return 1
     fi
-    if ! "$age_bin" -d -i "$HOME/.cs-secrets/id_ed25519" < "$sync" 2>/dev/null | grep -qF sk_456; then
+    if ! "$age_bin" -d -i "$HOME/.cs-secrets/age-pq.key" < "$sync" 2>/dev/null | grep -qF sk_456; then
         echo "  FAIL: this machine's own key must decrypt the final export to the latest value"
         return 1
     fi
@@ -593,6 +593,46 @@ SHIM
     assert_eq "Public key: $kept" "$(grep '^Public key:' "$TEST_TMPDIR/second.out" | tail -1)" \
         "the second process reports the same key" || return 1
     assert_eq "" "$(find "$HOME/.cs-secrets" -name '.keygen.*')" "no staging directory is left" || return 1
+}
+
+# The same holds for the post-quantum identity: two first runs that both make
+# one keep the identity that landed first. The age-keygen shim delays each
+# generation by a different amount, so both are under way before either
+# lands.
+test_two_first_runs_keep_one_post_quantum_identity() {
+    local age_bin real_keygen
+    require_tool age age-keygen ssh-keygen || return $?
+    age_bin=$(command -v age)
+    real_keygen=$(command -v age-keygen)
+    local shim="$TEST_TMPDIR/pq-keygen-shim" log="$TEST_TMPDIR/pq-keygen.log"
+    mkdir -p "$shim"
+    # The shim stands beside a copy of age, so cs takes it as the age-keygen
+    # of the age binary it uses.
+    cat > "$shim/age-keygen" <<SHIM
+#!/bin/bash
+case " \$* " in
+    *" -pq "*) echo generate >> "$log"; sleep "\${SHIM_SLEEP:-0}" ;;
+esac
+exec "$real_keygen" "\$@"
+SHIM
+    chmod +x "$shim/age-keygen"
+    ln -s "$age_bin" "$shim/age"
+
+    SHIM_SLEEP=2 CS_AGE_BIN="$shim/age" "$CS_SECRETS_BIN" age init > "$TEST_TMPDIR/first.out" 2>&1 &
+    local first_pid=$!
+    SHIM_SLEEP=5 CS_AGE_BIN="$shim/age" "$CS_SECRETS_BIN" age init > "$TEST_TMPDIR/second.out" 2>&1 &
+    local second_pid=$!
+    wait "$first_pid" || { echo "  FAIL: the first age init failed: $(cat "$TEST_TMPDIR/first.out")"; wait "$second_pid"; return 1; }
+    wait "$second_pid" || { echo "  FAIL: the second age init failed: $(cat "$TEST_TMPDIR/second.out")"; return 1; }
+
+    assert_eq "2" "$(grep -c generate "$log")" "both processes generated a post-quantum key (the race ran)" || return 1
+    local kept
+    kept=$("$real_keygen" -y "$HOME/.cs-secrets/age-pq.key")
+    assert_eq "Post-quantum key: $kept" "$(grep '^Post-quantum key:' "$TEST_TMPDIR/first.out")" \
+        "the key the first process reported is the one kept" || return 1
+    assert_eq "Post-quantum key: $kept" "$(grep '^Post-quantum key:' "$TEST_TMPDIR/second.out")" \
+        "the second process reports the same key" || return 1
+    assert_eq "" "$(find "$HOME/.cs-secrets" -name '.pqkeygen.*')" "no staging directory is left" || return 1
 }
 
 # A Keychain set that passed its session check before the picker moved the
@@ -923,9 +963,11 @@ test-session" "$(ls -A "$CS_SESSIONS_ROOT")" "no lock is left in the sessions ro
 # marker shows the command is waiting on it.
 test_a_command_waiting_on_the_age_lock_takes_it_once_a_rename_removed_its_directory() {
     local shim="$TEST_TMPDIR/sleep-shim" age="$HOME/.cs-secrets/sessions/bravo" real_sleep cmd pid rc expected age_bin
-    local key="age1qyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqs3290gq"
+    local key
     # age add needs age; the export runs without it, so it takes the password path.
-    require_tool age || return $?
+    require_tool age age-keygen || return $?
+    # A post-quantum key: cs refuses a classic one.
+    key=$(age-keygen -pq 2>/dev/null | age-keygen -y) || { echo "  FAIL: fixture: age-keygen"; return 1; }
     age_bin=$(command -v age)
     real_sleep=$(command -v sleep)
     mkdir -p "$CS_SESSIONS_ROOT/bravo/.cs" "$shim"
@@ -980,9 +1022,11 @@ test-session" "$(ls -A "$CS_SESSIONS_ROOT")" "no lock is left in the sessions ro
 # once the sleep shim's marker shows the command is waiting.
 test_a_command_waiting_on_the_age_lock_through_a_rename_refuses_the_old_name() {
     local shim="$TEST_TMPDIR/sleep-shim" age="$HOME/.cs-secrets/sessions/alpha" real_sleep cmd pid rc age_bin
-    local key="age1qyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqs3290gq"
+    local key
     # age add needs age; remove and the export run without it.
-    require_tool age || return $?
+    require_tool age age-keygen || return $?
+    # A post-quantum key: cs refuses a classic one.
+    key=$(age-keygen -pq 2>/dev/null | age-keygen -y) || { echo "  FAIL: fixture: age-keygen"; return 1; }
     age_bin=$(command -v age)
     real_sleep=$(command -v sleep)
     mkdir -p "$shim" "$HOME/.cs-secrets"
@@ -1049,9 +1093,11 @@ test-session" "$(ls -A "$CS_SESSIONS_ROOT")" "no lock is left in the sessions ro
 # directory, lock and all, and then runs the real chmod on what is left.
 test_a_rename_between_making_the_age_directory_and_setting_its_mode_is_waited_through() {
     local shim="$TEST_TMPDIR/race-shim" age="$HOME/.cs-secrets/sessions/alpha" real_sleep real_chmod cmd rc age_bin
-    local key="age1qyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqs3290gq"
+    local key
     # age add needs age; remove and the export run without it.
-    require_tool age || return $?
+    require_tool age age-keygen || return $?
+    # A post-quantum key: cs refuses a classic one.
+    key=$(age-keygen -pq 2>/dev/null | age-keygen -y) || { echo "  FAIL: fixture: age-keygen"; return 1; }
     age_bin=$(command -v age)
     real_sleep=$(command -v sleep)
     real_chmod=$(command -v chmod)
@@ -1218,7 +1264,7 @@ done
 exec "$age_bin" "\$@"
 SHIM
     chmod +x "$slow"
-    "$keygen_bin" -o "$TEST_TMPDIR/r.key" 2>/dev/null || { echo "  FAIL: fixture: age-keygen"; return 1; }
+    "$keygen_bin" -pq -o "$TEST_TMPDIR/r.key" 2>/dev/null || { echo "  FAIL: fixture: age-keygen"; return 1; }
     "$keygen_bin" -y "$TEST_TMPDIR/r.key" > "$TEST_TMPDIR/r.pub" || return 1
     key=$(cat "$TEST_TMPDIR/r.pub")
     CS_AGE_BIN="$age_bin" "$CS_SECRETS_BIN" age init >/dev/null 2>&1 || { echo "  FAIL: fixture: age init"; return 1; }
@@ -1311,6 +1357,7 @@ run_test test_migrate_delete_source_preserves_concurrent_store
 run_test test_migrate_delete_source_tolerates_concurrently_deleted_key
 run_test test_export_holds_the_lock_across_encrypt_and_digest_on_every_backend
 run_test test_two_first_runs_keep_one_machine_key
+run_test test_two_first_runs_keep_one_post_quantum_identity
 run_test test_keychain_set_during_a_rename_is_moved_with_the_session
 run_test test_a_set_that_waited_on_the_write_lock_refuses_a_session_moved_away
 run_test test_a_term_keeps_the_write_lock_until_the_keychain_write_finishes

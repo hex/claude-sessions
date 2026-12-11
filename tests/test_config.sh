@@ -23,7 +23,7 @@ setup() {
             CS_*|CLAUDE_SESSION_*|CLAUDE_CODE_ENABLE_*|COLORFGBG|COLORTERM|TERM_PROGRAM|ITERM_PROFILE|NO_COLOR) unset "$_v" 2>/dev/null || true ;;
         esac
     done < <(env)
-    TEST_TMPDIR="$(mktemp -d)"
+    TEST_TMPDIR="$(make_temp_dir test_config)"
     export HOME="$TEST_TMPDIR/home"
     mkdir -p "$HOME"
     unset XDG_CONFIG_HOME
@@ -110,13 +110,13 @@ test_set_writes_a_new_machine_file() {
 # Every line a person typed stays, in order; the key's lines collapse into one,
 # at the end; the same set again leaves the same bytes.
 test_set_keeps_every_other_line() {
-    machine_cfg '# my settings' 'CS_STATUSLINE_LAYOUT=capsules' '' 'CS_FOO=1' 'export CS_SCOPE_DISABLE=1' \
+    machine_cfg '# my settings' 'CS_STATUSLINE_LAYOUT=capsules' '' 'CS_FOO=1' 'export CS_CLARIFY_DISABLE=1' \
         'CS_STATUSLINE_CTX_WARN=45' 'CS_STATUSLINE_LAYOUT=quiet'
     cs_plain -config set CS_STATUSLINE_LAYOUT band > /dev/null || { echo "  FAIL: set exited non-zero"; return 1; }
     assert_eq "# my settings
 
 CS_FOO=1
-export CS_SCOPE_DISABLE=1
+export CS_CLARIFY_DISABLE=1
 CS_STATUSLINE_CTX_WARN=45
 CS_STATUSLINE_LAYOUT=band" "$(cat "$MCFG")" "other lines kept in order, the key once at the end" || return 1
     local before
@@ -195,22 +195,22 @@ _porcelain_value() {  # key, [session name]
 # remove, or no file, changes nothing, makes nothing and needs no --yes.
 test_reset_removes_every_setting_line_and_keeps_the_rest() {
     local out rc=0
-    machine_cfg '# my settings' 'CS_STATUSLINE_LAYOUT=capsules' '' 'CS_FOO=1' 'export CS_SCOPE_DISABLE=1' \
+    machine_cfg '# my settings' 'CS_STATUSLINE_LAYOUT=capsules' '' 'CS_FOO=1' 'export CS_CLARIFY_DISABLE=1' \
         ' CS_STATUSLINE_CTX_WARN=45' 'CS_STATUSLINE_CTX_WARN=45' 'CS_SECRETS_PASSWORD=x' 'CS_STATUSLINE_LAYOUT=bands' \
-        'not a setting' 'CS_SCOPE_DISABLE=1'
+        'not a setting' 'CS_CLARIFY_DISABLE=1'
     assert_eq "capsules|machine" "$(_porcelain_value CS_STATUSLINE_LAYOUT)" "before the reset the file's value applies" || return 1
     out=$(cs_plain -config reset --yes) || rc=$?
     assert_eq "0|3 settings removed from ~/.config/cs/config" "$rc|$out" "reset counts the settings it removed" || return 1
     assert_eq "# my settings
 
 CS_FOO=1
-export CS_SCOPE_DISABLE=1
+export CS_CLARIFY_DISABLE=1
  CS_STATUSLINE_CTX_WARN=45
 CS_SECRETS_PASSWORD=x
 not a setting
 x" "$(cat "$MCFG"; printf x)" "every line of a setting went, every other line stayed as typed" || return 1
     assert_eq "-|default" "$(_porcelain_value CS_STATUSLINE_LAYOUT)" "readers see the default again" || return 1
-    assert_eq "-|default" "$(_porcelain_value CS_SCOPE_DISABLE)" "a flag too" || return 1
+    assert_eq "-|default" "$(_porcelain_value CS_CLARIFY_DISABLE)" "a flag too" || return 1
     local before
     before=$(cat "$MCFG"; printf x)
     rc=0
@@ -228,7 +228,7 @@ x" "$(cat "$MCFG"; printf x)" "every line of a setting went, every other line st
 # reset, asks nothing.
 test_reset_asks_on_a_terminal_and_refuses_without_one() {
     local out rc=0 before
-    machine_cfg 'CS_SCOPE_DISABLE=1' '# keep' 'CS_STATUSLINE_LAYOUT=band'
+    machine_cfg 'CS_CLARIFY_DISABLE=1' '# keep' 'CS_STATUSLINE_LAYOUT=band'
     before=$(cat "$MCFG"; printf x)
     out=$(cs_plain -config reset < /dev/null) || rc=$?
     assert_eq "2|Error: cs -config reset needs --yes without a terminal" "$rc|$out" "no terminal and no --yes" || return 1
@@ -247,30 +247,30 @@ test_reset_asks_on_a_terminal_and_refuses_without_one() {
     out=$(printf 'Y\n' | CS_ASSUME_TTY=1 cs_plain -config reset) || rc=$?
     assert_eq "0|Remove 2 settings from ~/.config/cs/config? [y/N] 2 settings removed from ~/.config/cs/config" "$rc|$out" "Y removes" || return 1
     assert_eq "# keep" "$(cat "$MCFG")" "the comment stayed" || return 1
-    machine_cfg 'CS_SCOPE_DISABLE=1'
+    machine_cfg 'CS_CLARIFY_DISABLE=1'
     out=$(printf 'y\n' | CS_ASSUME_TTY=1 cs_plain -config reset) || rc=$?
     assert_eq "0|Remove 1 setting from ~/.config/cs/config? [y/N] 1 setting removed from ~/.config/cs/config" "$rc|$out" "y removes, one setting" || return 1
     assert_eq "" "$(cat "$MCFG")" "the file is empty" || return 1
     local form
     for form in 'reset -y' '--yes reset' '-y reset'; do
-        machine_cfg 'CS_SCOPE_DISABLE=1'
+        machine_cfg 'CS_CLARIFY_DISABLE=1'
         # shellcheck disable=SC2086  # the form is two words
         out=$(cs_plain -config $form < /dev/null) || rc=$?
         assert_eq "0|1 setting removed from ~/.config/cs/config" "$rc|$out" "cs -config $form asks nothing" || return 1
     done
-    machine_cfg 'CS_SCOPE_DISABLE=1'
+    machine_cfg 'CS_CLARIFY_DISABLE=1'
     _refused "Usage: cs [<name>] -config list [--porcelain] | get <KEY> | set <KEY> <value> | unset <KEY> | reset [--yes]" \
         -config reset --force || return 1
     _refused "Usage: cs [<name>] -config list [--porcelain] | get <KEY> | set <KEY> <value> | unset <KEY> | reset [--yes]" \
-        -config reset --yes CS_SCOPE_DISABLE || return 1
-    assert_eq "CS_SCOPE_DISABLE=1" "$(cat "$MCFG")" "a refused form wrote nothing" || return 1
+        -config reset --yes CS_CLARIFY_DISABLE || return 1
+    assert_eq "CS_CLARIFY_DISABLE=1" "$(cat "$MCFG")" "a refused form wrote nothing" || return 1
 }
 
 # A key the environment also sets keeps the environment's value after a reset,
 # and reset says so on stderr, as set does.
 test_reset_names_a_key_the_environment_still_sets() {
     local rc=0
-    machine_cfg 'CS_STATUSLINE_LAYOUT=capsules' 'CS_SCOPE_DISABLE=1'
+    machine_cfg 'CS_STATUSLINE_LAYOUT=capsules' 'CS_CLARIFY_DISABLE=1'
     CS_STATUSLINE_LAYOUT=band "$CS_BIN" -config reset --yes > "$TEST_TMPDIR/out" 2> "$TEST_TMPDIR/err" || rc=$?
     assert_eq "0|2 settings removed from ~/.config/cs/config" "$rc|$(cat "$TEST_TMPDIR/out")" "stdout is the count" || return 1
     assert_eq "CS_STATUSLINE_LAYOUT is also set in your environment (band), which wins until you unset it there" \
@@ -284,28 +284,28 @@ test_named_reset_touches_only_the_session_file() {
     local dir out rc=0
     dir=$(create_test_session_with_git alpha)
     machine_cfg 'CS_STATUSLINE_LAYOUT=band'
-    session_cfg "$dir" 'CS_STATUSLINE_LAYOUT=capsules' '# mine' 'CS_SCOPE_DISABLE=1'
+    session_cfg "$dir" 'CS_STATUSLINE_LAYOUT=capsules' '# mine' 'CS_CLARIFY_DISABLE=1'
     assert_eq "capsules|session" "$(_porcelain_value CS_STATUSLINE_LAYOUT alpha)" "before the reset the session's value applies" || return 1
     out=$(cs_plain alpha -config reset --yes) || rc=$?
     assert_eq "0|2 settings removed from alpha/.cs/local/config" "$rc|$out" "the named reset says the session's file" || return 1
     assert_eq "# mine" "$(cat "$dir/.cs/local/config")" "the session's file keeps its comment" || return 1
     assert_eq "CS_STATUSLINE_LAYOUT=band" "$(cat "$MCFG")" "the machine's file is untouched" || return 1
     assert_eq "band|machine" "$(_porcelain_value CS_STATUSLINE_LAYOUT alpha)" "the session sees the machine's value" || return 1
-    assert_eq "-|default" "$(_porcelain_value CS_SCOPE_DISABLE alpha)" "and the default where the machine sets none" || return 1
+    assert_eq "-|default" "$(_porcelain_value CS_CLARIFY_DISABLE alpha)" "and the default where the machine sets none" || return 1
     local beta
     beta=$(create_test_session beta)
     out=$(cs_plain beta -config reset < /dev/null) || rc=$?
     assert_eq "0|no settings file at beta/.cs/local/config; nothing to reset" "$rc|$out" "a session with no file" || return 1
     assert_not_exists "$beta/.cs/local/config" "reset makes no session file" || return 1
     _refused "No such session: nosuch" nosuch -config reset --yes || return 1
-    session_cfg "$dir" 'CS_SCOPE_DISABLE=1'
+    session_cfg "$dir" 'CS_CLARIFY_DISABLE=1'
     printf 'x\n' > "$dir/.cs/local/state"
     (cd "$dir" && git add -f .cs/local/state && git commit -q -m "track local state")
     rc=0
     out=$(printf 'y\n' | CS_ASSUME_TTY=1 cs_plain alpha -config reset) || rc=$?
     assert_eq "1|Error: .cs/local/state is tracked in git (per-actor state must stay local). Fix with: git -C $dir --literal-pathspecs rm -r --cached -- .cs/local && git -C $dir commit -m 'stop tracking .cs/local'" \
         "$rc|$out" "a session whose .cs/local git tracks is refused before the question" || return 1
-    assert_eq "CS_SCOPE_DISABLE=1" "$(cat "$dir/.cs/local/config")" "and nothing is written" || return 1
+    assert_eq "CS_CLARIFY_DISABLE=1" "$(cat "$dir/.cs/local/config")" "and nothing is written" || return 1
 }
 
 # Each refusal names the key and what it takes, exits 1 and writes nothing.
@@ -343,7 +343,7 @@ EOF2
     _refused "CS_STATUSLINE_BAND is a palette name, brand, periwinkle, session, none or r;g;b; got magenta" -config set CS_STATUSLINE_BAND magenta || return 1
     _refused "CS_STATUSLINE_COLS is a column count from 1 to 9999; got 080" -config set CS_STATUSLINE_COLS 080 || return 1
     _refused "CS_STATUSLINE_CTX_WARN is a whole number of 1 to 3 digits; got 1000" -config set CS_STATUSLINE_CTX_WARN 1000 || return 1
-    _refused "CS_SCOPE_BUDGET_MS is a whole number of milliseconds of 1 to 7 digits (0 skips the scan); got 12345678" \
+    _refused "CS_SCOPE_BUDGET_MS is a whole number of milliseconds of 1 to 7 digits (0 skips the past-conversations search); got 12345678" \
         -config set CS_SCOPE_BUDGET_MS 12345678 || return 1
     _refused "CS_NARRATIVE_MAX_BYTES is a byte count above 0 of at most 15 digits; got 0" -config set CS_NARRATIVE_MAX_BYTES 0 || return 1
     _refused "CS_ROTATE_FORCE_CTX is off, 0 or a percentage from 1 to 100; got 101" -config set CS_ROTATE_FORCE_CTX 101 || return 1
@@ -352,19 +352,19 @@ EOF2
     _refused "CS_REWRITE_MODEL is a model name of letters, digits and . _ : / -, starting with a letter or digit, at most 128 characters; got -x" \
         -config set CS_REWRITE_MODEL -x || return 1
     _refused "CS_TERM_BG_RGB is r;g;b, each 0 to 255; got 1;2;256" -config set CS_TERM_BG_RGB '1;2;256' || return 1
-    _refused "CS_SCOPE_DISABLE is 1 (on) or 0 (off); got yes" -config set CS_SCOPE_DISABLE yes || return 1
+    _refused "CS_CLARIFY_DISABLE is 1 (on) or 0 (off); got yes" -config set CS_CLARIFY_DISABLE yes || return 1
     _refused "CS_REWRITE_TIMEOUT is a whole number of seconds of 1 to 7 digits; got 2s" -config set CS_REWRITE_TIMEOUT 2s || return 1
     _refused "CS_IMAGE_COLUMNS is a whole number from 8 to 180; got 7" -config set CS_IMAGE_COLUMNS 7 || return 1
     _refused "CS_IMAGE_COLUMNS is a whole number from 8 to 180; got 181" -config set CS_IMAGE_COLUMNS 181 || return 1
     _refused "CS_IMAGE_COLUMNS is a whole number from 8 to 180; got 0180" -config set CS_IMAGE_COLUMNS 0180 || return 1
     _refused "CS_IMAGE_COLUMNS is a whole number from 8 to 180; got 1e2" -config set CS_IMAGE_COLUMNS 1e2 || return 1
-    _refused "CS_SCOPE_DISABLE takes a value; cs -config unset CS_SCOPE_DISABLE removes it" -config set CS_SCOPE_DISABLE '' || return 1
+    _refused "CS_CLARIFY_DISABLE takes a value; cs -config unset CS_CLARIFY_DISABLE removes it" -config set CS_CLARIFY_DISABLE '' || return 1
     _refused "CS_STATUSLINE_BAND is a palette name, brand, periwinkle, session, none or r;g;b; got red?x" \
         -config set CS_STATUSLINE_BAND "red$(printf '\t')x" || return 1
     _refused "CS_STATUSLINE_BAND is a palette name, brand, periwinkle, session, none or r;g;b; got red?x" \
         -config set CS_STATUSLINE_BAND "red
 x" || return 1
-    _refused "Usage: cs [<name>] -config list [--porcelain] | get <KEY> | set <KEY> <value> | unset <KEY> | reset [--yes]" -config set CS_SCOPE_DISABLE || return 1
+    _refused "Usage: cs [<name>] -config list [--porcelain] | get <KEY> | set <KEY> <value> | unset <KEY> | reset [--yes]" -config set CS_CLARIFY_DISABLE || return 1
     _refused "Usage: cs [<name>] -config list [--porcelain] | get <KEY> | set <KEY> <value> | unset <KEY> | reset [--yes]" -config || return 1
     _refused "CS_FOO is not a cs setting; cs -config list names every one" -config get CS_FOO || return 1
     _refused "CS_ACTOR is not kept in cs's config: identity has its own per-session file, .cs/local/identity, which outranks a machine-wide name. Export it in your shell." \
@@ -390,15 +390,15 @@ test_set_takes_image_columns_from_8_to_180() {
 test_named_set_writes_the_session_file() {
     local dir out rc=0 outside="$TEST_TMPDIR/outside"
     dir=$(create_test_session_with_git alpha)
-    out=$(cs_plain alpha -config set CS_SCOPE_DISABLE 1) || rc=$?
-    assert_eq "0|CS_SCOPE_DISABLE=1 in alpha/.cs/local/config: applies at your next prompt" "$rc|$out" "the named set says the session's file" || return 1
-    assert_eq "CS_SCOPE_DISABLE=1" "$(cat "$dir/.cs/local/config")" "the session's file holds the line" || return 1
+    out=$(cs_plain alpha -config set CS_CLARIFY_DISABLE 1) || rc=$?
+    assert_eq "0|CS_CLARIFY_DISABLE=1 in alpha/.cs/local/config: applies at your next prompt" "$rc|$out" "the named set says the session's file" || return 1
+    assert_eq "CS_CLARIFY_DISABLE=1" "$(cat "$dir/.cs/local/config")" "the session's file holds the line" || return 1
     assert_not_exists "$MCFG" "the machine's file is not written" || return 1
-    _refused "No such session: nosuch" nosuch -config set CS_SCOPE_DISABLE 1 || return 1
+    _refused "No such session: nosuch" nosuch -config set CS_CLARIFY_DISABLE 1 || return 1
     rm "$dir/.cs/local/config"
     printf 'theirs\n' > "$outside"
     ln -s "$outside" "$dir/.cs/local/config"
-    out=$(cs_plain alpha -config set CS_SCOPE_DISABLE 1) || rc=$?
+    out=$(cs_plain alpha -config set CS_CLARIFY_DISABLE 1) || rc=$?
     assert_eq "1" "$rc" "a config linked out of the session is refused; output: $out" || return 1
     assert_eq "Error: .cs/local/config is a symlink to $outside, outside the session, and cs writes through it. Replace it with a real file or directory, or cs -rm the session." "$out" \
         "the vet names the link" || return 1
@@ -407,7 +407,7 @@ test_named_set_writes_the_session_file() {
     printf 'x\n' > "$dir/.cs/local/state"
     (cd "$dir" && git add -f .cs/local/state && git commit -q -m "track local state")
     rc=0
-    out=$(cs_plain alpha -config set CS_SCOPE_DISABLE 1) || rc=$?
+    out=$(cs_plain alpha -config set CS_CLARIFY_DISABLE 1) || rc=$?
     assert_eq "1" "$rc" "a session whose .cs/local git tracks is refused; output: $out" || return 1
     assert_eq "Error: .cs/local/state is tracked in git (per-actor state must stay local). Fix with: git -C $dir --literal-pathspecs rm -r --cached -- .cs/local && git -C $dir commit -m 'stop tracking .cs/local'" "$out" \
         "the refusal names the tracked file and the fix" || return 1
@@ -489,7 +489,7 @@ _porcelain_world() {
     dir=$(create_test_session alpha)
     machine_cfg '# machine settings' 'CS_STATUSLINE_LAYOUT=band' 'CS_STATUSLINE_CTX_WARN=45' \
         'CS_STATUSLINE_BAND=magenta' 'CS_NO_MAIL_WAKE=1' 'CS_FOO=1'
-    session_cfg "$dir" 'CS_STATUSLINE_CTX_WARN=50' 'CS_NO_MAIL_WAKE=0' 'CS_SCOPE_DISABLE=1' 'CS_ROTATE_FORCE_CTX=101'
+    session_cfg "$dir" 'CS_STATUSLINE_CTX_WARN=50' 'CS_NO_MAIL_WAKE=0' 'CS_CLARIFY_DISABLE=1' 'CS_ROTATE_FORCE_CTX=101'
 }
 
 test_list_porcelain_equals_the_golden_record() {
@@ -499,7 +499,7 @@ test_list_porcelain_equals_the_golden_record() {
     assert_eq "0" "$rc" "list --porcelain exits 0" || return 1
     assert_eq "" "$(cat "$TEST_TMPDIR/err")" "and says nothing on stderr" || return 1
     assert_eq "$(cat "$SCRIPT_DIR/fixtures/config-porcelain.txt")" "$out" "stdout is the golden record" || return 1
-    assert_eq "51" "$(printf '%s\n' "$out" | awk -F'\t' 'NF == 12' | wc -l | tr -d ' ')" "51 records of 12 fields" || return 1
+    assert_eq "50" "$(printf '%s\n' "$out" | awk -F'\t' 'NF == 12' | wc -l | tr -d ' ')" "50 records of 12 fields" || return 1
 }
 
 # A key that turns something off (*_NO_*, *_DISABLE) has an inverted edit
@@ -533,8 +533,8 @@ test_list_prints_the_table_and_the_skipped_lines() {
         "$(printf '%s\n' "$out" | grep '^  CS_STATUSLINE_LAYOUT ')" "a machine row" || return 1
     assert_eq "  CS_STATUSLINE_CTX_WARN          60            shell    now        (alpha/.cs/local/config has 50; your environment wins)" \
         "$(printf '%s\n' "$out" | grep '^  CS_STATUSLINE_CTX_WARN ')" "a shell row hiding a session value" || return 1
-    assert_eq "  CS_SCOPE_DISABLE                1             session  now" \
-        "$(printf '%s\n' "$out" | grep '^  CS_SCOPE_DISABLE ')" "a session row" || return 1
+    assert_eq "  CS_CLARIFY_DISABLE              1             session  now" \
+        "$(printf '%s\n' "$out" | grep '^  CS_CLARIFY_DISABLE ')" "a session row" || return 1
     assert_eq "  CS_STATUSLINE_BAND              session       default  now" \
         "$(printf '%s\n' "$out" | grep '^  CS_STATUSLINE_BAND ')" "a default row shows the default" || return 1
     assert_eq "Ignored in ~/.config/cs/config
@@ -556,11 +556,11 @@ Ignored in alpha/.cs/local/config
 test_concurrent_sets_both_land() {
     "$CS_BIN" -config set CS_STATUSLINE_LAYOUT band > /dev/null 2>&1 &
     local a=$!
-    "$CS_BIN" -config set CS_SCOPE_DISABLE 1 > /dev/null 2>&1 &
+    "$CS_BIN" -config set CS_CLARIFY_DISABLE 1 > /dev/null 2>&1 &
     local b=$!
     wait "$a" || { echo "  FAIL: the first set failed"; return 1; }
     wait "$b" || { echo "  FAIL: the second set failed"; return 1; }
-    assert_eq "CS_SCOPE_DISABLE=1
+    assert_eq "CS_CLARIFY_DISABLE=1
 CS_STATUSLINE_LAYOUT=band" "$(LC_ALL=C sort "$MCFG")" "both lines landed" || return 1
 }
 
@@ -793,7 +793,7 @@ test_the_picker_gets_the_theme_from_a_file() {
 test_every_reader_loads_the_settings_before_its_first_read() {
     local keys f got read load bad=""
     keys=$(sed -n "/^_CS_CONFIG_SPEC=(/,/^)/s/^    '\(CS_[A-Z0-9_]*\)|.*/\1/p" "$REPO/lib/03-config.sh" | paste -sd'|' -)
-    assert_eq "51" "$(printf '%s\n' "$keys" | awk -F'|' '{ print NF }')" "the allow-list's 51 keys" || return 1
+    assert_eq "50" "$(printf '%s\n' "$keys" | awk -F'|' '{ print NF }')" "the allow-list's 50 keys" || return 1
     for f in "$REPO"/hooks/*.sh "$REPO"/bin/cs-statusline "$REPO"/bin/cs-subagent-statusline "$REPO"/bin/cs-secrets; do
         case "${f##*/}" in cs-config.sh|cs-shared.sh) continue ;; esac
         got=$(awk -v keys="$keys" '
@@ -821,21 +821,42 @@ test_doctor_names_skipped_lines_and_hidden_values() {
     local dir out
     dir=$(create_test_session alpha)
     machine_cfg 'CS_STATUSLINE_BAND=magenta' 'CS_STATUSLINE_CTX_WARN=45' 'CS_NO_MAIL_WAKE=1'
-    session_cfg "$dir" 'CS_SCOPE_DISABLE=1'
+    session_cfg "$dir" 'CS_OBJECTIVE_CAPTURE_DISABLE=1'
     out=$(CS_STATUSLINE_CTX_WARN=50 CLAUDE_SESSION_DIR="$dir" CLAUDE_SESSION_META_DIR="$dir/.cs" CLAUDE_SESSION_NAME=alpha \
         cs_plain -doctor) || true
     assert_eq "  [ OK ] config: 2 settings in ~/.config/cs/config, 1 in this session's
   [WARN] config: ~/.config/cs/config line 1: CS_STATUSLINE_BAND=magenta: not a palette name, brand, periwinkle, session, none or r;g;b (skipped)
   [INFO] config: CS_STATUSLINE_CTX_WARN=50 in your environment hides 45 in ~/.config/cs/config" \
         "$(printf '%s\n' "$out" | grep -E '^  \[[A-Z ]{4}\] config: ')" "the config rows" || return 1
-    assert_eq "off grounding scope-prompt off: CS_SCOPE_DISABLE=1 (this session's config)" \
-        "$(printf '%s\n' "$out" | awk '$2 == "grounding" {$1=$1; print}')" "the Authority row names the session's file" || return 1
+    assert_eq "off objective scope-prompt off: CS_OBJECTIVE_CAPTURE_DISABLE=1 (this session's config)" \
+        "$(printf '%s\n' "$out" | awk '$2 == "objective" {$1=$1; print}')" "the Authority row names the session's file" || return 1
     assert_eq "on clarify scope-prompt off: CS_CLARIFY_DISABLE=1" \
         "$(printf '%s\n' "$out" | awk '$2 == "clarify" {$1=$1; print}')" "a default row names no source" || return 1
     rm "$MCFG" "$dir/.cs/local/config"
     out=$(cs_plain -doctor) || true
     assert_eq "  [ OK ] config: no ~/.config/cs/config (cs -config set keeps one)" \
         "$(printf '%s\n' "$out" | grep -E '^  \[[A-Z ]{4}\] config: ')" "no file, outside a session" || return 1
+}
+
+# CS_SCOPE_DISABLE is not a cs setting: doctor says so where it is set. In a
+# file it is a skipped line like any other key cs does not know; exported from
+# a shell, no file holds it, so doctor names the environment.
+test_doctor_names_a_stale_scope_disable_where_it_is_set() {
+    local dir out
+    dir=$(create_test_session alpha)
+    session_cfg "$dir" 'CS_SCOPE_DISABLE=1'
+    out=$(CLAUDE_SESSION_DIR="$dir" CLAUDE_SESSION_META_DIR="$dir/.cs" CLAUDE_SESSION_NAME=alpha cs_plain -doctor) || true
+    assert_eq "  [ OK ] config: no ~/.config/cs/config (cs -config set keeps one), 0 in this session's
+  [WARN] config: alpha/.cs/local/config line 1: CS_SCOPE_DISABLE=1: not a cs setting (skipped)" \
+        "$(printf '%s\n' "$out" | grep -E '^  \[[A-Z ]{4}\] config: ')" "a file's line is skipped as not a cs setting" || return 1
+    rm "$dir/.cs/local/config"
+    out=$(CS_SCOPE_DISABLE=1 cs_plain -doctor) || true
+    assert_eq "  [ OK ] config: no ~/.config/cs/config (cs -config set keeps one)
+  [WARN] config: CS_SCOPE_DISABLE=1 in your environment is not a cs setting and does nothing; remove it where your shell sets it" \
+        "$(printf '%s\n' "$out" | grep -E '^  \[[A-Z ]{4}\] config: ')" "the environment's value is named" || return 1
+    out=$(cs_plain -doctor) || true
+    assert_eq "  [ OK ] config: no ~/.config/cs/config (cs -config set keeps one)" \
+        "$(printf '%s\n' "$out" | grep -E '^  \[[A-Z ]{4}\] config: ')" "unset, doctor says nothing of it" || return 1
 }
 
 # Uninstall keeps the settings file, as it keeps statusline-caps: a reinstall
@@ -961,6 +982,7 @@ run_test test_the_launch_hands_claude_no_file_value
 run_test test_the_picker_gets_the_theme_from_a_file
 run_test test_every_reader_loads_the_settings_before_its_first_read
 run_test test_doctor_names_skipped_lines_and_hidden_values
+run_test test_doctor_names_a_stale_scope_disable_where_it_is_set
 run_test test_uninstall_keeps_the_settings_file
 run_test test_build_splices_the_fragment_into_the_status_line
 run_test test_build_copies_the_mod_settings_reader_into_each_mod_that_imports_it

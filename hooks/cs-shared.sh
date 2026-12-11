@@ -1364,7 +1364,7 @@ _cs_prune_settings_backups() {  # file, [backup just written]
 # rather than beside _brief_sections because the unattended run's guard reads
 # its brief's ## Allowed commands too.
 cs_brief_section() {  # file, title
-    LC_ALL=C awk -v want="$2" '
+    env LC_ALL=C awk -v want="$2" '
         NR == 1 { sub(/^\xef\xbb\xbf/, "") }
         { sub(/\r$/, ""); sub(/[ \t]+$/, "") }
         /^(```|~~~)/ { fence = !fence }
@@ -1378,7 +1378,7 @@ cs_brief_section() {  # file, title
 # without one pair of backticks around the whole item. Any other line of the
 # section is prose, not an item.
 cs_brief_items() {  # file, title
-    cs_brief_section "$1" "$2" | LC_ALL=C awk '
+    cs_brief_section "$1" "$2" | env LC_ALL=C awk '
         /^[-*+][ \t]+/ {
             sub(/^[-*+][ \t]+/, "")
             if ($0 ~ /^`[^`]*`$/) $0 = substr($0, 2, length($0) - 2)
@@ -1393,7 +1393,7 @@ cs_brief_items() {  # file, title
 # section through this one rule, so an item the spawn accepts is the one
 # the hook hands out.
 cs_delivery_trim() {
-    LC_ALL=C awk '
+    env LC_ALL=C awk '
         function trim(s) { gsub(/^[[:space:]]+|[[:space:]]+$/, "", s); return s }
         {
             c = index($0, ":")
@@ -1409,7 +1409,7 @@ cs_delivery_trim() {
 # brief readers, as cs -spawn --unattended and the run's Stop hook read it
 # alike.
 cs_brief_goal_task() {  # ## Goal section text
-    printf '%s\n' "$1" | LC_ALL=C awk '
+    printf '%s\n' "$1" | env LC_ALL=C awk '
         { text = text " " $0 }
         END {
             gsub(/[[:space:]]+/, " ", text)
@@ -1431,7 +1431,7 @@ cs_brief_goal_task() {  # ## Goal section text
 # -ef, which follows a link to the folder it leads to.
 cs_folder_link_target() {  # folder
     local real
-    real=$(cd -P "$1" 2>/dev/null && pwd -P) || return 1
+    real=$(cd -P -- "$1" 2>/dev/null && pwd -P) || return 1
     [ "$real" != "$1" ] || return 1
     printf '%s' "$real"
 }
@@ -1450,7 +1450,7 @@ cs_commondir_stray() {  # gitdir, common
         /*) ;;
         *) named="$1/$named" ;;
     esac
-    [ "$(cd -P "$named" 2>/dev/null && pwd -P)" != "$2" ] || return 1
+    [ "$(cd -P -- "$named" 2>/dev/null && pwd -P)" != "$2" ] || return 1
     printf '%s' "$named"
 }
 
@@ -1479,6 +1479,31 @@ cs_run_git_folders() {  # run dir
     ! cs_commondir_stray "$gitdir" "$common" > /dev/null || return 1
     printf '%s\n%s\n' "$gitdir" "$common"
 }
+
+# The state of session <name>'s unattended run, in CS_RUN_STATE: running,
+# verifying, done or parked as the first word of its run/state records it,
+# at .unattended/<name>/ under the sessions root; unreadable when the file is
+# there but is a link (a dangling one too), no plain file, cannot be read or
+# starts with anything else; empty with no name or no file. The file outlives
+# the run, so a run that ended reads done or parked. Read with the read
+# builtin alone, no fork: scope-prompt.sh asks on every prompt and
+# stop-blocks.sh on every Stop of every session. Returns 0 whatever it finds.
+# shellcheck disable=SC2034  # CS_RUN_STATE is read by the hooks that call it
+cs_run_state() {  # session name
+    local f line=""
+    CS_RUN_STATE=""
+    [ -n "${1:-}" ] || return 0
+    f="${CS_SESSIONS_ROOT:-${HOME:-/nonexistent}/.claude-sessions}/.unattended/$1/state"
+    { [ -e "$f" ] || [ -L "$f" ]; } || return 0
+    CS_RUN_STATE=unreadable
+    if [ -f "$f" ] && [ ! -L "$f" ] \
+        && { IFS= read -r line < "$f" || [ -n "$line" ]; } 2>/dev/null; then
+        case "${line%%[[:space:]]*}" in
+            running|verifying|done|parked) CS_RUN_STATE="${line%%[[:space:]]*}" ;;
+        esac
+    fi
+    return 0
+}
 # ABOUTME: cs's settings files: the allow-list of CS_* keys a file may set, the value checker, the
 # ABOUTME: KEY=value reader and the loader that fills unpinned keys. build.sh folds this into bin/cs and delivers it to hooks/cs-config.sh, hooks/cs-shared.sh and bin/cs-statusline.
 
@@ -1503,9 +1528,8 @@ _CS_CONFIG_SPEC=(
     'CS_STATUSLINE_CTX_CRIT|Status line|Context critical %|text|num|-|60|now|applies at the next repaint|Context use at which the gauge turns to its critical colour.'
     'CS_USAGE_NO_REFRESH|Status line|Usage refresh|flagoff|flag|-|off|now|applies at the next repaint|Fetches your Fable usage for the status line; off, it shows only what is already cached.'
     'CS_SUBAGENT_STATUSLINE_DISABLE|Status line|Subagent rows|flagoff|flag|-|off|now|applies at the next repaint|Styles the rows Claude Code shows for running subagents to match the status line.'
-    'CS_SCOPE_DISABLE|Prompts|Scope grounding|flagoff|flag|-|off|now|applies at your next prompt|Adds a short summary of the relevant code to each prompt that asks for code work.'
     'CS_SCOPE_TRACE_DISABLE|Prompts|Scope trace|flagoff|flag|-|off|now|applies at your next prompt|Logs how long each step cs runs on your prompt takes, to find a slow or stuck one.'
-    'CS_SCOPE_BUDGET_MS|Prompts|Scope scan budget (ms)|text|ms|-|1500|now|applies at your next prompt|If the first steps on a prompt take longer than this, cs skips its code scan; 0 always skips it.'
+    'CS_SCOPE_BUDGET_MS|Prompts|Prompt hook budget (ms)|text|ms|-|1500|now|applies at your next prompt|The most time the search of past conversations may take on each prompt; 0 skips that search.'
     'CS_OBJECTIVE_CAPTURE_DISABLE|Prompts|Objective capture|flagoff|flag|-|off|now|applies at your next prompt|Records the first real prompt of a session as its objective in .cs/README.md.'
     'CS_DATE_REMINDER_DISABLE|Prompts|Date reminder|flagoff|flag|-|off|now|applies at your next prompt|Tells Claude the new date when a conversation runs past midnight.'
     'CS_CLARIFY_DISABLE|Prompts|Clarifying questions|flagoff|flag|-|off|now|applies at your next prompt|Asks Claude to question an unclear request instead of guessing; a leading ~ skips one prompt.'
@@ -1689,7 +1713,7 @@ _cs_config_why() {  # arm, choices
         flag) _CS_CONFIG_WHY="1 (on) or 0 (off)" ;;
         enum) _cs_config_or_list "$2" ;;
         num) _CS_CONFIG_WHY="a whole number of 1 to 3 digits" ;;
-        ms) _CS_CONFIG_WHY="a whole number of milliseconds of 1 to 7 digits (0 skips the scan)" ;;
+        ms) _CS_CONFIG_WHY="a whole number of milliseconds of 1 to 7 digits (0 skips the past-conversations search)" ;;
         secs) _CS_CONFIG_WHY="a whole number of seconds of 1 to 7 digits" ;;
         cols) _CS_CONFIG_WHY="a column count from 1 to 9999" ;;
         imagecols) _CS_CONFIG_WHY="a whole number from 8 to 180" ;;

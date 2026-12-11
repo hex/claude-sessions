@@ -9,7 +9,7 @@ HOOKS_DIR="$SCRIPT_DIR/../hooks"
 
 # Override setup for hook testing
 setup() {
-    TEST_TMPDIR="$(mktemp -d)"
+    TEST_TMPDIR="$(make_temp_dir test_hooks)"
     # CS_ACTOR is the top-precedence actor override, so an exported one on the
     # developer's machine would decide the identity these tests pin.
     unset CS_ACTOR
@@ -34,6 +34,10 @@ setup() {
 teardown() {
     if [[ -n "$TEST_TMPDIR" ]] && [[ -d "$TEST_TMPDIR" ]]; then
         rm -rf "$TEST_TMPDIR"
+    fi
+    if [[ -n "${TT_SOCK_DIR:-}" ]]; then
+        rm -rf "$TT_SOCK_DIR"
+        TT_SOCK_DIR=""
     fi
     unset CLAUDE_SESSION_NAME CLAUDE_SESSION_DIR CLAUDE_SESSION_META_DIR 2>/dev/null || true
 }
@@ -475,6 +479,17 @@ test_stop_hooks_key_a_stop_alike() {
     assert_eq "$lib" "$b" "stop-notices.sh's copy is the library's" || return 1
 }
 
+# stop-blocks.sh carries a copy of cs-shared.sh's cs_run_state for a library
+# older than the reader. A copy that drifts reads a run's state another way
+# than the hooks that call the library's, and parks or frees the run for it.
+test_stop_blocks_reads_a_run_state_as_the_library_does() {
+    local lib a
+    lib=$(sed -n '/^cs_run_state() {/,/^}/p' "$HOOKS_DIR/cs-shared.sh")
+    a=$(sed -n '/^cs_run_state() {/,/^}/p' "$HOOKS_DIR/stop-blocks.sh")
+    [ -n "$lib" ] || { echo "  FAIL: no cs_run_state in cs-shared.sh"; return 1; }
+    assert_eq "$lib" "$a" "stop-blocks.sh's copy is the library's" || return 1
+}
+
 # ============================================================================
 # session-auto-approve.sh
 # ============================================================================
@@ -564,6 +579,13 @@ test_auto_approve_rejects_leaf_symlink() {
     fi
 }
 
+# A path as the auto-approve hook prints one in a decline: its first 160
+# characters. The paths these tests name sit under TMPDIR, so a long TMPDIR
+# puts the end of one past the cut.
+_shown_path() {  # path
+    printf '%s' "${1:0:160}"
+}
+
 # A hard link has no link to see: a content file under .cs/ that shares its
 # inode with a file elsewhere (a project setting, say) passes every path and
 # symlink check, and an in-place Edit then changes that other file. An
@@ -579,7 +601,7 @@ test_auto_approve_rejects_a_hard_linked_target() {
 
     _assert_falls_through Edit "$CLAUDE_SESSION_META_DIR/memory/config.md" \
         "a hard-linked target" \
-        "cs auto-approve: not approving, $CLAUDE_SESSION_META_DIR/memory/config.md has 2 names" || return 1
+        "cs auto-approve: not approving, $(_shown_path "$CLAUDE_SESSION_META_DIR/memory/config.md") has 2 names" || return 1
 
     local input output
     input=$(jq -n --arg path "$CLAUDE_SESSION_META_DIR/memory/config.md" \
@@ -597,7 +619,7 @@ test_auto_approve_rejects_a_hard_linked_target() {
     mv "$CLAUDE_SESSION_META_DIR/memory/config.md" "$CLAUDE_SESSION_META_DIR/memory/two words.md"
     _assert_falls_through Edit "$CLAUDE_SESSION_META_DIR/memory/two words.md" \
         "a hard-linked target with a space in its name" \
-        "cs auto-approve: not approving, $CLAUDE_SESSION_META_DIR/memory/two_words.md has 2 names" || return 1
+        "cs auto-approve: not approving, $(_shown_path "$CLAUDE_SESSION_META_DIR/memory/two_words.md") has 2 names" || return 1
 }
 
 # A link count that neither stat form can read is no evidence of one name:
@@ -615,7 +637,7 @@ test_auto_approve_declines_a_target_whose_link_count_cannot_be_read() {
     _assert_allowed Edit "$target" "a one-name target with the system stat" || return 1
     PATH="$shim:$PATH" _assert_falls_through Edit "$target" \
         "a target whose link count cannot be read" \
-        "cs auto-approve: not approving, could not read the link count of $CLAUDE_SESSION_META_DIR/memory/two_words.md" || return 1
+        "cs auto-approve: not approving, could not read the link count of $(_shown_path "$CLAUDE_SESSION_META_DIR/memory/two_words.md")" || return 1
 }
 
 # The link count is asked last, so a write that also meets an earlier decline
@@ -636,7 +658,7 @@ test_auto_approve_names_a_control_link_before_a_hard_linked_target() {
     rm "$meta/local/planted"
     _assert_falls_through Edit "$meta/memory/config.md" \
         "the same hard-linked target with the link gone" \
-        "cs auto-approve: not approving, $meta/memory/config.md has 2 names" || return 1
+        "cs auto-approve: not approving, $(_shown_path "$meta/memory/config.md") has 2 names" || return 1
 }
 
 # Audit C2: approval covered every file under .cs/, including the ones cs
@@ -1130,7 +1152,7 @@ test_auto_approve_rejects_config_linked_into_content() {
         "a setting at the config link's target" || return 1
     _assert_falls_through Write "$meta/memory/narrative.md" \
         "a narrative beside the linked config" \
-        "$(_link_reason "$meta/claude-config")" || return 1
+        "$(_root_link_reason "$meta/claude-config")" || return 1
 }
 
 # A link beneath a control directory can point the other way, into content:
@@ -1250,7 +1272,7 @@ test_auto_approve_rejects_mcp_link_to_new_content() {
     ln -s .cs/memory/mcp.json "$root/.mcp.json"
     _assert_falls_through Write "$meta/memory/mcp.json" \
         "the dangling target of an .mcp.json link" \
-        "$(_link_reason "$root/.mcp.json")" || return 1
+        "$(_root_link_reason "$root/.mcp.json")" || return 1
 }
 
 # The planted link can step out of .cs/ first: claude-config/settings.json
@@ -1322,7 +1344,7 @@ test_auto_approve_rejects_new_file_under_linked_claude_dir() {
     ln -s .cs/memory "$root/.claude"
     _assert_falls_through Write "$meta/memory/settings.json" \
         "a new file in a directory .claude links to" \
-        "$(_link_reason "$root/.claude")" || return 1
+        "$(_root_link_reason "$root/.claude")" || return 1
 }
 
 # A requested path that ends in a newline: $(jq -r) strips it, so the hook
@@ -1395,7 +1417,14 @@ _auto_approve_stderr() {
     { echo "$input" | bash "$HOOKS_DIR/session-auto-approve.sh" >/dev/null; } 2>&1
 }
 
+# The decline for a link the scan finds under a control directory.
 _link_reason() {
+    printf 'cs auto-approve: not approving, symlink under a control directory: %s' "$(_shown_path "$1")"
+}
+
+# The decline for a control directory, or .mcp.json, that is itself a link:
+# the hook prints the whole path, which no clone names.
+_root_link_reason() {
     printf 'cs auto-approve: not approving, symlink under a control directory: %s' "$1"
 }
 
@@ -1425,7 +1454,7 @@ test_auto_approve_declines_on_any_control_link() {
     ln -s "$outside/private" "$meta/private"
     _assert_falls_through Write "$meta/memory/narrative.md" \
         "a narrative beside a private/ linked outside the vault" \
-        "$(_link_reason "$meta/private")" || return 1
+        "$(_root_link_reason "$meta/private")" || return 1
     rm "$meta/private"
     # Under the project's .claude/, deep and pointing outside.
     mkdir -p "$root/.claude/skills/x/scripts"
@@ -1439,7 +1468,7 @@ test_auto_approve_declines_on_any_control_link() {
     ln -s "$outside/mcp.json" "$root/.mcp.json"
     _assert_falls_through Write "$meta/memory/narrative.md" \
         "a narrative beside a linked .mcp.json" \
-        "$(_link_reason "$root/.mcp.json")" || return 1
+        "$(_root_link_reason "$root/.mcp.json")" || return 1
     rm "$root/.mcp.json"
     _assert_allowed Write "$meta/memory/narrative.md" \
         "a narrative once every link is gone" || return 1
@@ -1478,6 +1507,23 @@ test_auto_approve_names_a_control_link_as_a_plain_path() {
     assert_eq "$(_link_reason "$real/link$shown")" "$err" \
         "the decline names the link as a plain path" || return 1
     assert_no_escape_bytes "$err" "no escape byte reaches the terminal" || return 1
+}
+
+# A decline prints at most the first 160 characters of a path. The link's name
+# is 200 characters, so its path is past the cut wherever the link can be
+# made. The path printed is compared with the path itself, which holds while
+# the first 160 characters of the link's path, as pwd -P gives it, are
+# letters, digits and . _ / @ - alone: the hook prints any other as _.
+test_auto_approve_cuts_a_declined_path_at_160_characters() {
+    local meta="$CLAUDE_SESSION_META_DIR" name full err shown
+    name=$(printf '%0200d' 0)
+    ln -s "$TEST_TMPDIR" "$meta/local/$name" || return 1
+    full="$(cd "$meta/local" && pwd -P)/$name"
+    err=$(_auto_approve_stderr Write "$meta/memory/narrative.md")
+    shown="${err#cs auto-approve: not approving, symlink under a control directory: }"
+    assert_eq 160 "${#shown}" "the path printed is 160 characters long" || return 1
+    assert_eq "$full" "$shown${full:160}" \
+        "the path printed is the start of the link's path" || return 1
 }
 
 # cs links the shell's shared config names into .cs/claude-config
@@ -1774,7 +1820,6 @@ test_failure_handles_missing_error() {
 
 # Setup for session-start tests needs CS_SESSIONS_ROOT with sibling sessions
 session_start_setup() {
-    setup
     # Isolate from an ambient CS_FRESH_REBIND (set when the suite runs from inside
     # a freshly-rebound cs session); the positive test re-supplies it inline.
     # CS_RESOLVED_FROM=walk is what a tmux teammate inherits; it empties the
@@ -1898,7 +1943,9 @@ EOF
 # test_lib scopes both at source time, so no suite has to remember to.
 test_test_lib_drops_an_inherited_tmux_and_routes_the_title_to_a_file() {
     local seen
-    seen=$(TMUX="/tmp/tmux-1000/default,1234,0" TMUX_PANE="%7" bash -c 'SCRIPT_DIR="$(dirname "$1")"; source "$1" >/dev/null 2>&1; printf "%s|%s|%s" "${TMUX:-unset}" "${TMUX_PANE:-unset}" "${CS_TITLE_TTY:-unset}"' _ "$SCRIPT_DIR/test_lib.sh")
+    # Sourcing test_lib.sh makes a HOME and a ps stub under TMPDIR, and this
+    # shell never reaches report_results to remove them; teardown does.
+    seen=$(TMPDIR="$TEST_TMPDIR" TMUX="/tmp/tmux-1000/default,1234,0" TMUX_PANE="%7" bash -c 'SCRIPT_DIR="$(dirname "$1")"; source "$1" >/dev/null 2>&1; printf "%s|%s|%s" "${TMUX:-unset}" "${TMUX_PANE:-unset}" "${CS_TITLE_TTY:-unset}"' _ "$SCRIPT_DIR/test_lib.sh")
     assert_eq "unset|unset" "${seen%|*}" "test_lib must unset an inherited TMUX and TMUX_PANE" || return 1
     case "${seen##*|}" in
         unset|/dev/tty) echo "  FAIL: CS_TITLE_TTY must point at a scratch file, got '${seen##*|}'"; return 1 ;;
@@ -1936,18 +1983,116 @@ test_session_start_reasserts_tab_title_through_tmux() {
 # is the tab's title under iTerm's tmux integration. Each pane records the
 # session it runs; the window is named after all of them, in pane order. Real
 # tmux on a private socket, so the developer's server is never touched.
+# Naming a window takes a lock file under TMPDIR that cs never removes, so the
+# server (whose panes inherit its environment) and every hook run against it
+# get the test's own directory as TMPDIR, which teardown removes.
+# A Unix socket's path holds 103 bytes on macOS and 107 on Linux. Under a
+# TMPDIR too long for the test's own directory to hold the socket, it goes in
+# a directory of its own under /tmp, which teardown removes too.
 _real_tmux_window() {
     require_tool tmux || return $?
     TT_SOCK="$TEST_TMPDIR/tt.sock"
-    TT_PANE_A=$(tmux -S "$TT_SOCK" -f /dev/null new-session -d -P -F '#{pane_id}' -x 120 -y 30 'sleep 600') || return 1
+    if [ "${#TT_SOCK}" -gt 100 ]; then
+        TT_SOCK_DIR=$(mktemp -d "/tmp/cs-test-tmux.XXXXXX" 2>/dev/null) || {
+            echo "    SKIP (TMPDIR is too long for a tmux socket, and /tmp is not writable here)"
+            SKIP_REASON="TMPDIR is too long for a tmux socket, and /tmp is not writable here"
+            return 77
+        }
+        TT_SOCK="$TT_SOCK_DIR/tt.sock"
+    fi
+    TT_PANE_A=$(TMPDIR="$TEST_TMPDIR" tmux -S "$TT_SOCK" -f /dev/null new-session -d -P -F '#{pane_id}' -x 120 -y 30 'sleep 600') || return 1
     TT_PANE_B=$(tmux -S "$TT_SOCK" split-window -d -h -P -F '#{pane_id}' -t "$TT_PANE_A" 'sleep 600') || return 1
 }
+# A suite stopped by a signal runs no teardown (run_all.sh's watchdog sends
+# TERM to a suite past CS_TEST_SUITE_TIMEOUT), and the tmux server is a daemon
+# that outlives it. So on HUP, INT or TERM the suite stops the server on its
+# own socket, never another, removes the socket's directory under /tmp when it
+# made one, and then dies of that signal.
+_tt_stop_on_signal() {  # signal
+    if [ -n "${TT_SOCK:-}" ]; then
+        tmux -S "$TT_SOCK" kill-server 2>/dev/null
+    fi
+    if [ -n "${TT_SOCK_DIR:-}" ]; then
+        rm -rf "$TT_SOCK_DIR"
+    fi
+    trap - "$1"
+    kill -s "$1" "$$"
+}
+trap '_tt_stop_on_signal HUP' HUP
+trap '_tt_stop_on_signal INT' INT
+trap '_tt_stop_on_signal TERM' TERM
 _tt() { tmux -S "$TT_SOCK" "$@"; }
 _tt_window_name() { _tt display-message -p -t "$TT_PANE_A" '#{window_name}'; }
 _tt_hook() {  # hook, pane, session name, source
     echo '{"session_id":"s","source":"'"$4"'","cwd":"'"$CLAUDE_SESSION_DIR"'","hook_event_name":"x"}' \
-        | TMUX="$TT_SOCK,1,0" TMUX_PANE="$2" CLAUDE_SESSION_NAME="$3" \
+        | TMPDIR="$TEST_TMPDIR" TMUX="$TT_SOCK,1,0" TMUX_PANE="$2" CLAUDE_SESSION_NAME="$3" \
           bash "$HOOKS_DIR/$1" >/dev/null 2>&1
+}
+
+# The suite as its own file runs it, with its run_test lines and
+# report_results left out and one test of the caller's run in their place.
+_suite_running_only() {  # the test's name, its definition as bash source; prints the file
+    local probe="$TEST_TMPDIR/probe.sh"
+    {
+        printf 'SCRIPT_DIR=%q\n' "$SCRIPT_DIR"
+        grep -v -e '^SCRIPT_DIR=' -e '^run_test ' -e '^report_results$' "$SCRIPT_DIR/test_hooks.sh"
+        printf '%s\nrun_test %s\n' "$2" "$1"
+    } > "$probe"
+    echo "$probe"
+}
+
+# A suite stopped by a signal leaves no tmux server running and no socket
+# directory under /tmp. The suite here starts its server and sends itself the
+# signal; its TMPDIR is long enough to put the socket under /tmp. What it left
+# is read, then removed, before any assert, so a failure here leaves nothing
+# either. A run started with HUP or INT ignored (a background job's INT is)
+# cannot be stopped by that signal, so that signal is passed over.
+test_a_suite_stopped_by_a_signal_leaves_no_tmux_server() {
+    require_tool tmux || return $?
+    local tmp facts="$TEST_TMPDIR/facts" probe out rc sig died sock dir pid tries server left
+    tmp="$TEST_TMPDIR/$(printf '%0100d' 0)"
+    mkdir "$tmp" || return 1
+    probe=$(_suite_running_only test_stopped 'test_stopped() {
+    _real_tmux_window || return $?
+    printf "%s\n" "$TT_SOCK" "${TT_SOCK_DIR:-}" "$(_tt display-message -p "#{pid}")" > "$PROBE_FACTS"
+    kill -s "$PROBE_SIGNAL" "$$"
+    echo SIGNAL-IGNORED
+    _tt kill-server
+}') || return 1
+    for sig in TERM HUP INT; do
+        case "$sig" in TERM) died=143 ;; HUP) died=129 ;; INT) died=130 ;; esac
+        rm -f "$facts"
+        rc=0
+        out=$(env -u CS_TEST_REQUIRE_TOOLS -u CS_TEST_SKIP_LOG TMPDIR="$tmp" PROBE_FACTS="$facts" PROBE_SIGNAL="$sig" \
+            bash "$probe" 2>&1) || rc=$?
+        if [ ! -f "$facts" ]; then
+            case "$out" in *"/tmp is not writable here"*)
+                echo "    SKIP (/tmp is not writable here)"
+                SKIP_REASON="/tmp is not writable here"
+                return 77 ;;
+            esac
+            echo "  FAIL: the suite never started its tmux server: $out"
+            return 1
+        fi
+        { read -r sock; read -r dir; read -r pid; } < "$facts"
+        server=stopped left=nothing tries=0
+        while kill -0 "$pid" 2>/dev/null; do
+            tries=$((tries + 1))
+            [ "$tries" -lt 50 ] || { server=running; break; }
+            sleep 0.1
+        done
+        [ ! -e "$dir" ] || left="$dir"
+        [ "$server" = stopped ] || tmux -S "$sock" kill-server 2>/dev/null
+        case "$dir" in /tmp/cs-test-tmux.*) rm -rf "$dir" ;; esac
+        assert_eq "/tmp/cs-test-tmux." "${dir:0:18}" "the suite's socket went under /tmp" || return 1
+        if [ "$sig" != TERM ] && [[ "$out" == *SIGNAL-IGNORED* ]]; then
+            echo "    ($sig is ignored in this run, so it cannot stop a suite)"
+            continue
+        fi
+        assert_eq "$died" "$rc" "the suite dies of $sig: $out" || return 1
+        assert_eq stopped "$server" "$sig stops the suite's tmux server" || return 1
+        assert_eq nothing "$left" "$sig leaves no socket directory under /tmp" || return 1
+    done
 }
 
 test_two_cs_sessions_in_one_window_name_it_after_both() {
@@ -2013,7 +2158,7 @@ EOF
 _tt_tab_hook() {  # hook, pane, session name, LC_TERMINAL, CS_NO_ITERM2; prints the hook's output
     echo '{"session_id":"s","source":"startup","cwd":"'"$CLAUDE_SESSION_DIR"'","hook_event_name":"x"}' \
         | env -u CS_NO_ITERM2 ${5:+CS_NO_ITERM2="$5"} PATH="$FAKE_PY_PATH:$PATH" CS_HOOKS_DIR="$HOOKS_DIR" \
-          TMUX="$TT_SOCK,1,0" TMUX_PANE="$2" CLAUDE_SESSION_NAME="$3" LC_TERMINAL="$4" \
+          TMPDIR="$TEST_TMPDIR" TMUX="$TT_SOCK,1,0" TMUX_PANE="$2" CLAUDE_SESSION_NAME="$3" LC_TERMINAL="$4" \
           bash "$HOOKS_DIR/$1" 2>&1
 }
 # The tab helper starts in the background, and a loaded machine can start it
@@ -2240,14 +2385,14 @@ test_concurrent_claims_leave_the_name_the_claims_make() {
         i=0
         for p in $panes; do
             i=$((i + 1))
-            ( TMUX="$TT_SOCK,1,0" bash -c '. "$1"; cs_tmux_title_window "$2" "$3"' _ "$HOOKS_DIR/cs-shared.sh" "$p" "s$i" ) &
+            ( TMPDIR="$TEST_TMPDIR" TMUX="$TT_SOCK,1,0" bash -c '. "$1"; cs_tmux_title_window "$2" "$3"' _ "$HOOKS_DIR/cs-shared.sh" "$p" "s$i" ) &
         done
         wait
         want="cs: $(_tt list-panes -t "$TT_PANE_A" -F '#{@cs_session}' | awk '{ out = out (NR > 1 ? " | " : "") $0 } END { print out }')"
         got=$(_tt_window_name)
         assert_eq "$want" "$got" "round $round: concurrent claims name the window after every claim" || { _tt kill-server; return 1; }
         for p in $panes; do
-            ( TMUX="$TT_SOCK,1,0" bash -c '. "$1"; cs_tmux_title_window "$2" ""' _ "$HOOKS_DIR/cs-shared.sh" "$p" ) &
+            ( TMPDIR="$TEST_TMPDIR" TMUX="$TT_SOCK,1,0" bash -c '. "$1"; cs_tmux_title_window "$2" ""' _ "$HOOKS_DIR/cs-shared.sh" "$p" ) &
         done
         wait
         assert_eq "on" "$(_tt show-window-options -v -t "$TT_PANE_A" automatic-rename)" \
@@ -2332,7 +2477,7 @@ test_a_non_lead_end_leaves_the_pane_claimed() {
     _real_tmux_window || return $?
     _tt_hook session-start.sh "$TT_PANE_A" current-session startup
     echo '{"session_id":"s","source":"other","cwd":"'"$CLAUDE_SESSION_DIR"'","hook_event_name":"SessionEnd"}' \
-        | TMUX="$TT_SOCK,1,0" TMUX_PANE="$TT_PANE_A" CS_LEAD_PID=1 CLAUDE_PID=99999 \
+        | TMPDIR="$TEST_TMPDIR" TMUX="$TT_SOCK,1,0" TMUX_PANE="$TT_PANE_A" CS_LEAD_PID=1 CLAUDE_PID=99999 \
           bash "$HOOKS_DIR/session-end.sh" >/dev/null 2>&1 || { _tt kill-server; return 1; }
     assert_eq "cs: current-session" "$(_tt_window_name)" \
         "the lead's session still names the window" || { _tt kill-server; return 1; }
@@ -3134,6 +3279,30 @@ test_session_start_sibling_block_mandates_asking() {
     session_start_teardown
 }
 
+# A going unattended run of this session has nobody to answer the hand-over
+# question, so the block stays out while run/state reads running or
+# verifying. A run done or parked keeps it: the state file outlives the run,
+# and a person may be back at the keyboard.
+test_session_start_sibling_block_stays_out_while_this_sessions_run_is_going() {
+    session_start_setup
+    create_sibling_session "other-work" "Some other work"
+    local run="$CS_SESSIONS_ROOT/.unattended/$CLAUDE_SESSION_NAME" state context
+    mkdir -p "$run"
+    for state in running verifying 'done' parked; do
+        printf '%s\n' "$state" > "$run/state"
+        context=$(echo '{"session_id":"test","source":"resume","cwd":"'"$CLAUDE_SESSION_DIR"'","hook_event_name":"SessionStart"}' \
+            | bash "$HOOKS_DIR/session-start.sh" 2>/dev/null | jq -r '.hookSpecificOutput.additionalContext')
+        assert_output_contains "$context" "The conversation before this one may have finished actions" "$state: fixture: the hook printed its context" || return 1
+        case "$state" in
+            running|verifying)
+                assert_output_not_contains "$context" "Other Sessions" "$state: a going run gets no hand-over ask" || return 1 ;;
+            *)
+                assert_output_contains "$context" "Other Sessions — when a request substantially matches" "$state: a run that ended keeps the hand-over ask" || return 1 ;;
+        esac
+    done
+    session_start_teardown
+}
+
 test_session_start_sibling_line_carries_the_send_syntax() {
     # Naming the verb without its syntax is worse than saying nothing: it tells
     # the reader a capability exists and forces a `cs --help` call to use it.
@@ -3527,7 +3696,6 @@ test_session_start_rebind_declines_when_neither_pid_is_set() {
 
 # Setup for index tests: need SESSIONS_ROOT with sessions that have frontmatter
 index_setup() {
-    setup
     export CS_SESSIONS_ROOT="$TEST_TMPDIR/sessions"
     mkdir -p "$CS_SESSIONS_ROOT"
 
@@ -3993,6 +4161,7 @@ run_test test_stop_hooks_parse_a_library_again_once_it_changes
 run_test test_path_helpers_print_what_dirname_and_basename_print
 run_test test_dir_lock_claim_survives_a_mkdir_that_lies
 run_test test_stop_hooks_key_a_stop_alike
+run_test test_stop_blocks_reads_a_run_state_as_the_library_does
 
 # --- The verdict handshake between the two Stop hooks -----------------------
 # stop-blocks.sh posts its verdict for the Stop to .cs/local/stop-verdict
@@ -4529,6 +4698,7 @@ run_test test_auto_approve_rejects_config_dir_inside_session
 run_test test_auto_approve_rejects_git_dir_inside_content
 run_test test_auto_approve_declines_on_any_control_link
 run_test test_auto_approve_names_a_control_link_as_a_plain_path
+run_test test_auto_approve_cuts_a_declined_path_at_160_characters
 run_test test_auto_approve_allows_content_without_links
 run_test test_auto_approve_allows_cs_shared_config_links
 run_test test_auto_approve_rejects_foreign_config_link
@@ -4557,6 +4727,7 @@ run_test test_failure_handles_missing_error
 run_test test_test_lib_drops_an_inherited_tmux_and_routes_the_title_to_a_file
 run_test test_session_start_teardown_keeps_the_title_off_the_terminal
 run_test test_session_start_reasserts_tab_title_through_tmux
+run_test test_a_suite_stopped_by_a_signal_leaves_no_tmux_server
 run_test test_two_cs_sessions_in_one_window_name_it_after_both
 run_test test_each_pane_is_titled_with_its_own_session_alone
 run_test test_a_claim_in_iterm_hands_the_window_to_the_tab_helper
@@ -4616,6 +4787,7 @@ run_test test_resume_digest_silent_when_nothing_changed
 run_test test_session_start_includes_sibling_sessions
 run_test test_session_start_excludes_current_session
 run_test test_session_start_sibling_block_mandates_asking
+run_test test_session_start_sibling_block_stays_out_while_this_sessions_run_is_going
 run_test test_session_start_sibling_line_carries_the_send_syntax
 run_test test_session_start_shows_objectives
 run_test test_session_start_limits_sibling_count
@@ -5259,10 +5431,30 @@ test_session_end_without_the_lock_rule_leaves_the_lock() {
     assert_eq "$$" "$(cat "$proj/.cs/session.lock" 2>/dev/null)" "the live lock is left as it was" || return 1
 }
 
+# A cs-shared.sh from before cs_run_state shipped in it, under a newer
+# stop-blocks.sh, reads a run's state with the hook's own copy of the reader:
+# a run that ended, done or parked, is left as it is, as any session's Stop.
+test_stop_without_the_run_state_reader_leaves_an_ended_run_as_it_is() {
+    local partial="$TEST_TMPDIR/partial-hooks" run="$TEST_TMPDIR/sessions/.unattended/$CLAUDE_SESSION_NAME" state i out
+    mkdir -p "$partial" "$run"
+    cp "$HOOKS_DIR"/*.sh "$partial/"
+    printf '\nunset -f cs_run_state\n' >> "$partial/cs-shared.sh"
+    for state in 'done' parked; do
+        printf '%s\n' "$state" > "$run/state"
+        for i in 1 2 3; do
+            out=$(echo '{}' | HOME="$TEST_TMPDIR" CS_SESSIONS_ROOT="$TEST_TMPDIR/sessions" CS_LEAD_PID=$$ CLAUDE_PID=$$ \
+                CLAUDE_CONFIG_DIR="$TEST_TMPDIR/no-plugins" bash "$partial/stop-blocks.sh" 2>/dev/null)
+            assert_eq '{"decision": "approve"}' "$out" "$state: Stop $i is let through" || return 1
+            assert_eq "$state" "$(cat "$run/state")" "$state: Stop $i leaves the state as it is" || return 1
+        done
+    done
+}
+
 run_test test_session_end_spares_a_live_sessions_lock
 run_test test_session_end_clears_a_stale_lock
 run_test test_session_end_reads_the_lock_by_the_one_lock_rule
 run_test test_session_end_without_the_lock_rule_leaves_the_lock
+run_test test_stop_without_the_run_state_reader_leaves_an_ended_run_as_it_is
 
 # `cs -rm <name> --force` can land while the claude it removes is still ending:
 # its SessionEnd has already found the session directory and goes on writing.

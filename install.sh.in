@@ -458,7 +458,7 @@ if [ "$INSTALL_METHOD" = "web" ]; then
     _step "Downloading release"
     _dl_start=$SECONDS
     if _fetch_payload_archive; then
-        _dl_size=$(wc -c < "$STAGE_DIR/payload.tar.gz" | LC_ALL=C awk '{ printf "%.1f MB", $1 / 1048576 }')
+        _dl_size=$(wc -c < "$STAGE_DIR/payload.tar.gz" | env LC_ALL=C awk '{ printf "%.1f MB", $1 / 1048576 }')
         _done "Downloaded release" "$_dl_size · $((SECONDS - _dl_start)) s"
         _step "Verifying files"
         _verified=0

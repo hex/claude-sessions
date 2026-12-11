@@ -12,7 +12,7 @@ export CS_BIN
 SEARCH="$SCRIPT_DIR/../skills/session-history/scripts/search.sh"
 
 setup() {
-    TEST_TMPDIR="$(mktemp -d)"
+    TEST_TMPDIR="$(make_temp_dir test_session_history)"
     export HOME="$TEST_TMPDIR/home"
     mkdir -p "$HOME"
     export CS_SESSIONS_ROOT="$TEST_TMPDIR/sessions"
@@ -402,10 +402,9 @@ test_the_prompt_hook_takes_an_rg_that_cannot_run_as_none() {
     assert_eq "0||" "$rc|$out|$(cat "$TEST_TMPDIR/noexec.err")" "exit 0, no output, nothing on stderr" || return 1
 }
 
-# CS_HISTORY_PROMPT_DISABLE turns the prompt search off, and so does
-# CS_SCOPE_DISABLE with the rest of the prompt grounding; a budget of 0 (the
-# scope hook's always-skip) gives up before reading anything. Each runs where
-# the plain hook finds hits.
+# CS_HISTORY_PROMPT_DISABLE turns the prompt search off, and CS_SCOPE_DISABLE,
+# which a shell may still export, leaves it on; a budget of 0 gives up before
+# reading anything. Each runs where the plain hook finds hits.
 test_the_prompt_hook_stays_silent_when_switched_off_or_out_of_time() {
     require_tool rg || return $?
     _release_conversations || return 1
@@ -413,10 +412,11 @@ test_the_prompt_hook_stays_silent_when_switched_off_or_out_of_time() {
     input=$(_prompt_input "Where did we put the release_notes folder for v2026.12.2?")
     out=$(bash "$HOOK_ENTRY" prompt <<< "$input")
     [ -n "$out" ] || { echo "  FAIL: the plain hook found nothing, so the switches prove nothing"; return 1; }
+    local plain="$out"
     out=$(CS_HISTORY_PROMPT_DISABLE=1 bash "$HOOK_ENTRY" prompt <<< "$input") || return 1
     assert_eq "" "$out" "CS_HISTORY_PROMPT_DISABLE=1" || return 1
     out=$(CS_SCOPE_DISABLE=1 bash "$HOOK_ENTRY" prompt <<< "$input") || return 1
-    assert_eq "" "$out" "CS_SCOPE_DISABLE=1" || return 1
+    assert_eq "$plain" "$out" "CS_SCOPE_DISABLE=1 leaves the search on" || return 1
     rm -rf "$INDEX"
     out=$(CS_SCOPE_BUDGET_MS=0 bash "$HOOK_ENTRY" prompt <<< "$input") || return 1
     assert_eq "" "$out" "a spent budget" || return 1

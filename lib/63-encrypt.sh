@@ -491,7 +491,7 @@ _plain_claude_writer() {  # session_dir, plain_dir
         fi
         { IFS= read -r sid; IFS= read -r recorded; IFS= read -r cwd; } <<< "$CS_CLAUDE_PROCESS_FIELDS" || true
         if [ -n "$recorded" ]; then
-            started=$(LC_ALL=C TZ=UTC "${CS_PS_BIN:-ps}" -o lstart= -p "$pid" 2>/dev/null | sed 's/^ *//; s/ *$//') || started=""
+            started=$(env LC_ALL=C TZ=UTC "${CS_PS_BIN:-ps}" -o lstart= -p "$pid" 2>/dev/null | sed 's/^ *//; s/ *$//') || started=""
             [ -z "$started" ] || [ "$started" = "$recorded" ] || continue
         fi
         [ "$cwd" = "$1" ] || [ "$cwd" -ef "$1" ] \
@@ -567,7 +567,7 @@ _foreign_conversation_refusal() {  # session_dir, plain_dir
         [ -f "$f" ] || continue
         # Each cwd as the JSON string the line holds, once; jq then reads
         # those few, where a whole conversation would be megabytes.
-        tokens=$(LC_ALL=C grep -o -E '"cwd":"([^"\\]|\\.)*"' "$f" 2>/dev/null | sort -u) || tokens=""
+        tokens=$(env LC_ALL=C grep -o -E '"cwd":"([^"\\]|\\.)*"' "$f" 2>/dev/null | sort -u) || tokens=""
         [ -n "$tokens" ] || continue
         cwds=$(printf '%s\n' "$tokens" | sed 's/^"cwd"://' | jq -r '"cwd:" + gsub("[\n\r]"; " ")' 2>&1) \
             || cwds=${cwds:-jq failed and said nothing}

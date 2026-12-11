@@ -9,7 +9,7 @@ HOOKS_DIR="$SCRIPT_DIR/../hooks"
 RESOLVER="$HOOKS_DIR/cs-resolve.sh"
 
 setup() {
-    TEST_TMPDIR="$(mktemp -d)"
+    TEST_TMPDIR="$(make_temp_dir test_resolve)"
     # CS_ACTOR and the session env are the inputs under test; a developer's
     # exported ones would decide the result instead of the fixture.
     unset CS_ACTOR CLAUDE_SESSION_NAME CLAUDE_SESSION_DIR CLAUDE_SESSION_META_DIR

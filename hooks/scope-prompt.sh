@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# ABOUTME: UserPromptSubmit hook: records the first prompt as the session Objective, then
-# ABOUTME: grounds code-work prompts in a bounded "Scope (auto-grounded)" block, and names the day when it changed
+# ABOUTME: UserPromptSubmit hook: records the first prompt as the session Objective, names the day when it changed,
+# ABOUTME: and adds the queue and mail digests, the clarify guideline, the narrative line and past conversations
 
 # No `set -e`: this hook must NEVER block the prompt. Every error path exits 0.
 set -uo pipefail
@@ -196,9 +196,8 @@ _trace_open() {  # meta_local_dir
     fi
     # The start mark carries the origin every later mark is relative to, so one
     # run reads as elapsed time and the file as a history. It also names the
-    # directory the run stood in: the scan's cost depends on what git is asked
-    # to walk, and a kill from deep inside a tree and one at its root are not
-    # the same event. The directory is the rest of the line, never a field —
+    # directory the run stood in, so a slow run can be read against where it
+    # ran. The directory is the rest of the line, never a field —
     # paths hold spaces. A newline in one would split the mark in two, so it
     # collapses to a space (a shell substitution: still no fork).
     cs_append_inside "$_TRACE" printf '%s %s start %s\n' "$$" "$_TRACE_T0" "${PWD//$'\n'/ }" || true
@@ -211,14 +210,12 @@ _trace() {  # stage
 }
 
 # The hook's own clock, kept apart from the trace's (which a session can opt
-# out of): the deadline below reads it. It starts here, after the library
-# parse checks and the session resolve above, so what those forks cost under
-# load is not counted; the registered timeout counts it, and is the backstop.
+# out of): the past-conversations budget below reads it. It starts here, after
+# the library parse checks and the session resolve above, so what those forks
+# cost under load is not counted; the registered timeout counts it, and is the
+# backstop.
 _now_ms
 _T0=$_MS
-# What the deadline below says when it fires; every exit emits it in the scope
-# block's place, and it is empty on every run that reaches the scan.
-SKIP_NOTE=""
 
 if [ -n "${CLAUDE_SESSION_META_DIR:-}" ] && _trace_dir=$(cs_private_dir "$CLAUDE_SESSION_META_DIR"); then
     _trace_open "$_trace_dir"
@@ -313,12 +310,10 @@ _trace date
 
 # --- Clarify guideline (every prompt; the model judges ambiguity, not a regex) ---
 
-# Injected on every prompt rather than gated by a classifier. The work-verb
-# classifier below guards EXPENSIVE git work, which is what earns its
-# false-positive risk; this guards a few hundred bytes of text, so a gate would
-# buy nothing and pay for itself in misclassification. Vagueness is a semantic
-# judgement and the model is the only component here that can make it — which is
-# also why this sits above the classifier: a vague prompt carries no work verb.
+# Injected on every prompt rather than gated by a classifier: this is a few
+# hundred bytes of text, so a gate would buy nothing and pay for itself in
+# misclassification. Vagueness is a semantic judgement and the model is the
+# only component here that can make it.
 #
 # Single-quoted, so the body must stay free of apostrophes; a heredoc would cost
 # a fork on a path that runs for every prompt.
@@ -326,8 +321,16 @@ CLARIFY_TEXT='## Clarify
 
 Before acting on this request, judge whether it is actionable as written. If you genuinely cannot determine the intended outcome, target, or scope — or it could mean materially different things ("it", "that thing", "make it better") — do not guess. Ask first: one AskUserQuestion call with 1-3 targeted questions, offering your best-guess interpretation as the first option, marked (Recommended). If intent is clear from the prompt plus conversation and repo context, proceed without asking — do not ask confirmation questions about requests you already understand, and never ask more than once per request. A prompt beginning with `~` is an explicit opt-out of this check: treat the `~` as noise and proceed without asking.'
 
+# A going unattended run of this session has nobody to answer a question, so
+# the guideline stays out while its run/state reads running or verifying. A
+# run done or parked keeps it: the state file outlives the run, and a person
+# back at the keyboard can answer. Without the library's reader it stays too.
+CS_RUN_STATE=""
+! command -v cs_run_state >/dev/null 2>&1 || cs_run_state "${CLAUDE_SESSION_NAME:-}"
+_run_going=""
+case "$CS_RUN_STATE" in running|verifying) _run_going=1 ;; esac
 CLARIFY=""
-if [ "${CS_CLARIFY_DISABLE:-}" != "1" ] && [ -n "$PROMPT" ]; then
+if [ "${CS_CLARIFY_DISABLE:-}" != "1" ] && [ -n "$PROMPT" ] && [ -z "$_run_going" ]; then
     # Fork-free leading-whitespace strip, so " ~foo" still reads as opted out.
     _clarify_lead=${PROMPT#"${PROMPT%%[![:space:]]*}"}
     # Slash commands and shell passthrough carry their own instructions, which a
@@ -346,11 +349,10 @@ _trace clarify
 # the user leaves is lost unless the model writes it during that turn. One
 # sentence on every prompt asks for it there. The lead's alone: a tmux
 # teammate and a nested `claude -p` are not cs_is_lead and get nothing.
-# CS_SCOPE_DISABLE silences it with the rest of the grounding.
 NARRATIVE_LINE=""
 # The past-conversations block, filled below the opt-outs; every exit carries it.
 HISTORY=""
-if [ "${CS_NARRATIVE_PROMPT_DISABLE:-}" != "1" ] && [ "${CS_SCOPE_DISABLE:-}" != "1" ] \
+if [ "${CS_NARRATIVE_PROMPT_DISABLE:-}" != "1" ] \
     && command -v cs_is_lead >/dev/null 2>&1 && cs_is_lead; then
     NARRATIVE_LINE="If this turn produces a finding worth keeping (a decision and its reason, a measured fact, a failed approach, a preference the user states), append it to your own narrative before your final answer; routine work is not a finding."
 fi
@@ -456,8 +458,7 @@ _build_mail_digest() {  # cs files dir: .cs/local, or .cs/private in an encrypte
         # Bound the RENDERED MESSAGES, not the files opened: one document is
         # normally one message, but a hand-written file can hold many lines,
         # and rendering all of them would inject unbounded context every
-        # prompt (this digest is prepended after the scope cap, so nothing
-        # downstream would trim it).
+        # prompt (nothing downstream trims this digest).
         [$docs | split("\n")[] | select(length > 0) | (fromjson? // empty) | select(type == "object")][0:5] as $m |
         # The header shows even when nothing in the window parsed: staying
         # silent while the badge counts N unread is the one outcome this
@@ -546,7 +547,7 @@ $part"
 
 _digest_exit() {
     local _emitted=0
-    _emit_context "$DATE_NOTE" "$DIGEST" "$CLARIFY" "$NARRATIVE_LINE" "$HISTORY" "$SKIP_NOTE" || _emitted=$?
+    _emit_context "$DATE_NOTE" "$DIGEST" "$CLARIFY" "$NARRATIVE_LINE" "$HISTORY" || _emitted=$?
     # An emission that failed left the digest and the note unheard; the cursor
     # and the stamp wait for the next prompt to carry them.
     if [ "$_emitted" -eq 0 ]; then
@@ -557,7 +558,7 @@ _digest_exit() {
     exit 0
 }
 
-# --- Objective capture (independent of the scope grounding below) ---
+# --- Objective capture ---
 # Record the first substantive prompt as the session Objective, but only while
 # the Objective is still a template placeholder — a whole line wrapped in [...].
 # Matching the bracket SHAPE (not the exact template wording) stays robust if the
@@ -595,58 +596,48 @@ if [ "${CS_OBJECTIVE_CAPTURE_DISABLE:-}" != "1" ] \
 fi
 _trace objective
 
-# --- Scope grounding (code-work prompts only) ---
+# --- Past conversations (every prompt) ---
 
-# Per-session opt-out.
-[ "${CS_SCOPE_DISABLE:-}" = "1" ] && _digest_exit
-
-SESSION_DIR="${CLAUDE_SESSION_DIR:-}"
-[ -n "$SESSION_DIR" ] && [ -d "$SESSION_DIR" ] || _digest_exit
-
+# The search needs a prompt; a mail wake carries none.
 [ -n "$PROMPT" ] || _digest_exit
 
-# --- The hook's own deadline ---
+# --- The hook's own budget ---
 # Claude Code kills this hook where it stands when it overruns its registered
 # timeout, and everything built so far dies with it: the queue and mail
-# digests, the date note, the clarify guideline. The cheap front half takes
-# well under 300 ms on an idle machine and 1.7 s under a load of 25 (a full
-# test suite beside it); the scan stages below are what runs the rest of the
-# way into the kill. So the hook checks its own clock once, after the
-# classifier, through the same builtins the trace reads: past the budget it gives up the scope block,
-# says so in one line, and still delivers the rest. CS_SCOPE_BUDGET_MS moves
-# the budget; anything that is not a number of at most seven digits is the
-# default, so a typo cannot silence grounding on every prompt, and a number
-# past the shell's arithmetic cannot wrap to a zero that would. The registered
-# timeout stays the backstop for a scan that is itself slow.
+# digests, the date note, the clarify guideline. The front half takes well
+# under 300 ms on an idle machine and 1.7 s under a load of 25 (a full test
+# suite beside it). So the past-conversations search below spends only what is
+# left of a budget the hook counts on its own clock, through the same builtins
+# the trace reads, and the rest still arrives when it runs out.
+# CS_SCOPE_BUDGET_MS moves the budget; anything that is not a number of at
+# most seven digits is the default, so a typo cannot silence the search on
+# every prompt, and a number past the shell's arithmetic cannot wrap to a zero
+# that would. The registered timeout stays the backstop for a search that is
+# itself slow.
 _BUDGET_MS="${CS_SCOPE_BUDGET_MS:-1500}"
 # 10# forces base 10 once the value is known to be digits, so a budget written
-# 0100 is a hundred milliseconds rather than an invalid octal — and the note
-# below quotes the number the hook actually used.
+# 0100 is a hundred milliseconds rather than an invalid octal.
 case "$_BUDGET_MS" in ''|*[!0-9]*|????????*) _BUDGET_MS=1500 ;; *) _BUDGET_MS=$(( 10#$_BUDGET_MS )) ;; esac
 # A shell without $EPOCHREALTIME counts in whole seconds, so the first tick
-# after the hook started reads as 1000 ms however little was spent, and the
-# check below is `-ge`: any budget at or under a tick would drop the scan on
-# that boundary alone, 1000 included. Only the default sits above one tick, so
-# a positive budget of a tick or less takes it. Zero is left alone: it is the
-# always-skip stub, not a duration.
+# after the hook started reads as 1000 ms however little was spent, and a
+# budget at or under a tick would leave the search nothing on that boundary
+# alone, 1000 included. Only the default sits above one tick, so a positive
+# budget of a tick or less takes it. Zero is left alone: it skips the search.
 if [ -z "$_EPOCH_CLOCK" ] && [ "$_BUDGET_MS" -gt 0 ] && [ "$_BUDGET_MS" -le 1000 ]; then
     _BUDGET_MS=1500
 fi
 _trace "budget=$_BUDGET_MS"
 
-# --- Past conversations (every prompt) ---
-
 # Lines from the session's earlier conversations that share the prompt's most
 # distinctive words, from the session-history skill's hook.sh (which picks the
-# words and runs the skill's search). Every prompt gets it, code work or not:
-# "what did we decide about X" is the question it answers. It spends at most
-# half of what is left of the budget, so the scope scan keeps the rest, and
-# gives up silently past it. The transcripts are the folder Claude Code names
-# in transcript_path; the index is the session's private one (the vault, when
-# encrypted), so a locked vault searches nothing. The search only reads the
-# index, never refreshes it (the Stop hook, stop-notices.sh, does), and each
-# of its steps over the index stops at the deadline. hook.sh leaves out the conversation asking, whose
-# own prompt would answer every search.
+# words and runs the skill's search). Every prompt gets it: "what did we decide
+# about X" is the question it answers. It spends what is left of the budget
+# and gives up silently past it. The transcripts are the folder Claude Code
+# names in transcript_path; the index is the session's private one (the vault,
+# when encrypted), so a locked vault searches nothing. The search only reads
+# the index, never refreshes it (the Stop hook, stop-notices.sh, does), and
+# each of its steps over the index stops at the deadline. hook.sh leaves out
+# the conversation asking, whose own prompt would answer every search.
 # CS_HISTORY_PROMPT_DISABLE turns it off.
 _hist_hook="$(dirname "$0")/../skills/session-history/scripts/hook.sh"
 [ -f "$_hist_hook" ] || _hist_hook="$HOME/.claude/skills/session-history/scripts/hook.sh"
@@ -659,7 +650,7 @@ if [ "${CS_HISTORY_PROMPT_DISABLE:-}" != "1" ] && [ -f "$_hist_hook" ] \
     && _hist_index="$_hist_index/conversation-index" \
     && [ -d "$_hist_index" ]; then
     _now_ms
-    _hist_budget=$(( (_BUDGET_MS - (_MS - _T0)) / 2 ))
+    _hist_budget=$(( _BUDGET_MS - (_MS - _T0) ))
     if [ "$_hist_budget" -gt 0 ]; then
         HISTORY=$(bash "$_hist_hook" block --dirs "$_hist_transcripts" "$_hist_index" \
             --budget-ms "$_hist_budget" <<< "$INPUT" 2>/dev/null) || HISTORY=""
@@ -667,215 +658,4 @@ if [ "${CS_HISTORY_PROMPT_DISABLE:-}" != "1" ] && [ -f "$_hist_hook" ] \
 fi
 _trace history
 
-# --- Classifier: positive iff a base-form work verb OR a source-file extension appears ---
-
-VERB_RE='\b(implement|add|fix|refactor|debug|edit|modify|rename|remove|delete|write|build|create|update|change|extract|inline|split|merge|migrate|port|wire|hook up|optimize)\b'
-EXT_RE='\.(ts|tsx|js|jsx|py|sh|bash|md|json|yaml|yml|toml|rs|go|swift|java|c|cpp|h|hpp)\b'
-
-# Prefer ripgrep, but fall back to grep -E so scope grounding still works on a
-# stock macOS/BSD box without ripgrep installed (rather than silently classifying
-# every prompt negative). Both accept the -q/-v/-i flags used below; the
-# classifier's inline (?i:) group becomes two grep passes in the fallback.
-_rg_rc=127
-if command -v rg >/dev/null 2>&1; then
-    # Verbs match case-insensitively via (?i:); extensions stay case-sensitive.
-    # Herestring, not a pipe: -q exits at the first match, which leaves the
-    # writer holding a closed fd, and `set -o pipefail` promotes that SIGPIPE
-    # (141) to the pipeline's status — read as "no match".
-    # A prompt bigger than the 64KB pipe buffer outlives the match, so pasted
-    # logs classified negative and got no grounding at all.
-    _rg_rc=0
-    # --no-config: the person's rg config (RIPGREP_CONFIG_PATH) could make the
-    # pattern literal (--fixed-strings) or cut the lines the scan reads
-    # (--max-columns), and change what the prompt classifies as.
-    rg --no-config -q "(?i:$VERB_RE)|$EXT_RE" <<< "$PROMPT" 2>/dev/null || _rg_rc=$?
-    # Only 1 is "no match". rg exits 2 on an error and 126/127 when it cannot
-    # be run (a failed fork under load); those take the grep arm below, for
-    # the classifier and the scan alike, rather than drop the scope block.
-    [ "$_rg_rc" -eq 1 ] && _digest_exit   # negative classification: silent pass-through
-fi
-if [ "$_rg_rc" -eq 0 ]; then
-    _scan() { rg --no-config "$@"; }
-else
-    _scan() { grep -E "$@"; }
-    if ! { grep -qiE "$VERB_RE" <<< "$PROMPT" 2>/dev/null \
-        || grep -qE "$EXT_RE" <<< "$PROMPT" 2>/dev/null; }; then
-        _digest_exit   # negative classification: silent pass-through
-    fi
-fi
-_trace classify
-
-# --- The deadline's check (the budget is parsed above) ---
-_now_ms
-_ELAPSED_MS=$(( _MS - _T0 ))
-if [ "$_ELAPSED_MS" -ge "$_BUDGET_MS" ]; then
-    SKIP_NOTE="Scope: skipped, slow machine (this hook's front half took ${_ELAPSED_MS} ms of its ${_BUDGET_MS} ms budget, so the grounded scan was not run; locate the relevant files yourself)"
-    _trace skip
-    _digest_exit
-fi
-
-# No cache: a grounding hook must reflect the CURRENT tree. A prompt-only cache key served
-# stale ground after commits/edits, and a repo-state-aware key would almost never hit in an
-# active session — so the scan (bounded, read-only) just runs every time.
-
-# --- Grounded scan (all bounded; all read-only git) ---
-
-# Stoplist of common function words (anchored, case-insensitive). Applied to the camelCase/
-# snake sub-parts of bare-word tokens; path-like tokens are explicit and never stoplisted
-# (a stopword cannot contain an interior . or /, so none ever takes the path route).
-STOP_RE='^(the|this|that|with|from|into|when|then|than|will|just|some|like|need|want|have|been|and|but|for|not|all|any|its|use|via|new|old|fix|add|set|get|to|of|in|on|by|is|as|it|or|if|so|do)$'
-
-# Tokens: word-ish fragments of the prompt. Strip leading/trailing . / _ - so a sentence-final
-# period ("...the api.") doesn't fake an explicit-path token and silently kill recall — only an
-# INTERIOR . or / marks a path. Keep tokens >= 2 chars that contain a letter (the letter rule
-# defuses the lone-'.'/'/' scan bomb — punctuation has no letter).
-TOKENS=$(printf '%s' "$PROMPT" \
-    | tr -cs '[:alnum:]_/.-' '\n' \
-    | sed -E 's#^[./_-]+##; s#[./_-]+$##' \
-    | _scan -v '^.{0,1}$' 2>/dev/null \
-    | _scan '[a-zA-Z]' 2>/dev/null \
-    | sort -u)
-
-# Hybrid matching. Path-like tokens (containing / or .) are explicit paths/filenames and match
-# as ordered SUBSTRINGS — this keeps "src/api.ts" from also matching "api/src/x.ts". Bare words
-# match by path-COMPONENT equality, so "api" grounds api/handler.ts and apiHandler.ts but "me"
-# does NOT ground README.md. Bare words are first split on camelCase + _ - into parts, refiltered.
-PATH_TOKENS=$(printf '%s' "$TOKENS" | _scan '[/.]' 2>/dev/null || true)
-WORD_PARTS=$(printf '%s' "$TOKENS" | _scan -v '[/.]' 2>/dev/null \
-    | sed -E 's/([a-z0-9])([A-Z])/\1 \2/g' \
-    | tr '_-' '  ' | tr '[:upper:]' '[:lower:]' | tr ' ' '\n' \
-    | _scan -v '^.{0,1}$' 2>/dev/null | _scan '[a-z]' 2>/dev/null \
-    | _scan -vi "$STOP_RE" 2>/dev/null | sort -u || true)
-_trace tokens
-
-# Build/vendor/meta dirs that must never be injected. The \.cs/ entry is load-bearing:
-# without it /scope would surface the session's own metadata (memory, narrative, ...).
-EXCLUDE_RE='(^|/)(node_modules|target|dist|build|\.next|coverage|\.cs)/|(^|/)\.git/'
-
-# Known, deliberately-accepted limitations of this matcher (not bugs):
-#  - Multi-part bare tokens OR-match each part, so "getUserData" (parts user, data) surfaces
-#    *Data.ts neighbours alongside userData.ts. Accepted recall/precision trade — stoplisting
-#    "data" would hurt prompts that legitimately want data-handling code. Revisit if noisy.
-#  - Non-English tokens are mangled: `tr -cs '[:alnum:]'` splits at non-ASCII letters in the C
-#    locale, so "münchen" won't match "café/münchen.ts". Known gap; non-English was never a goal.
-#  - The awk pass is ~255ms on a 10k-file tree (vs ~137ms for the old rg -iF) — bounded and well
-#    under the scan's 1500 ms default budget (CS_SCOPE_BUDGET_MS).
-RELEVANT_FILES=""
-if [ -n "$PATH_TOKENS" ] || [ -n "$WORD_PARTS" ]; then
-    # splitcamel() is a hand-rolled char loop ON PURPOSE: BSD awk (macOS) has no gensub /
-    # backreferences, so the GNU `gsub(/.../, "\\1 \\2")` trick is non-portable. Do not simplify.
-    RELEVANT_FILES=$(git -C "$SESSION_DIR" ls-files 2>/dev/null \
-        | _scan -v "$EXCLUDE_RE" 2>/dev/null \
-        | awk -v ptoks="${PATH_TOKENS//$'\n'/ }" \
-              -v wtoks="${WORD_PARTS//$'\n'/ }" '
-            function splitcamel(s,   out, i, c, p, n) {
-                out = ""; p = "";
-                for (i = 1; i <= length(s); i++) {
-                    c = substr(s, i, 1);
-                    n = (i < length(s)) ? substr(s, i + 1, 1) : "";
-                    if (p ~ /[a-z0-9]/ && c ~ /[A-Z]/) out = out " ";                   # word -> Word
-                    else if (p ~ /[A-Z]/ && c ~ /[A-Z]/ && n ~ /[a-z]/) out = out " ";  # ACRONYM -> Word (APIClient -> API Client)
-                    out = out c; p = c;
-                }
-                return out;
-            }
-            BEGIN {
-                np = split(ptoks, pa, " "); for (i = 1; i <= np; i++) PT[i] = tolower(pa[i]);
-                nw = split(wtoks, wa, " "); for (i = 1; i <= nw; i++) WT[wa[i]] = 1;
-            }
-            {
-                lp = tolower($0);
-                for (i = 1; i <= np; i++) if (PT[i] != "" && index(lp, PT[i]) > 0) { print; if (++matched >= 30) exit; next }
-                comp = splitcamel($0); gsub(/[\/._-]/, " ", comp);
-                m = split(tolower(comp), parts, " ");
-                for (i = 1; i <= m; i++) if (parts[i] in WT) { print; if (++matched >= 30) exit; next }
-            }')
-fi
-_trace scan
-
-# --- Build the scope block ---
-
-TOMBSTONE='Scope: no tracked files matched — locate the relevant files yourself before editing.'
-
-if [ -n "$RELEVANT_FILES" ]; then
-    BLOCK="## Scope (auto-grounded)
-Keyword matches from your prompt — orientation, not a task boundary or a complete list. Ignore anything off-target.
-
-### Relevant files
-$RELEVANT_FILES"
-
-    # Pass paths as quoted argv (an array), so a tracked filename with a space or glob char
-    # can't split into bogus pathspecs. The count guard keeps "${arr[@]}" safe under set -u
-    # on bash 3.2 (macOS) when the array is empty.
-    RECENT_COMMITS=""
-    REL_PATHS=()
-    while IFS= read -r _f; do [ -n "$_f" ] && REL_PATHS+=("$_f"); done <<< "$RELEVANT_FILES"
-    [ "${#REL_PATHS[@]}" -gt 0 ] && RECENT_COMMITS=$(git -C "$SESSION_DIR" log --oneline -5 --no-merges -- "${REL_PATHS[@]}" 2>/dev/null)
-    _trace gitlog
-    [ -n "$RECENT_COMMITS" ] && BLOCK="$BLOCK
-
-### Recent commits
-$RECENT_COMMITS"
-
-    # `tail -10` bounds the diff, but silently dropping leading stat lines would let Claude
-    # read a file absent from the list as unmodified. Flag the truncation in the header so an
-    # absent file reads as "maybe cut", not "clean".
-    _full_diff=$(git -C "$SESSION_DIR" diff --stat HEAD 2>/dev/null)
-    _trace gitdiff
-    if [ -n "$_full_diff" ]; then
-        LATEST_DIFF=$(printf '%s\n' "$_full_diff" | tail -10)
-        _wt_header="### Working tree"
-        [ "$(printf '%s\n' "$_full_diff" | awk 'END{print NR}')" -gt 10 ] \
-            && _wt_header="$_wt_header (truncated to last 10 lines)"
-        BLOCK="$BLOCK
-
-$_wt_header
-$LATEST_DIFF"
-    fi
-else
-    BLOCK="## Scope (auto-grounded)
-
-$TOMBSTONE"
-fi
-
-# Token cap: keep the injected context bounded (better thin signal than none). When the block
-# overflows, cut back to the last whole line (so no path/commit is severed mid-token) and append
-# an explicit marker — a truncated tail must never read as a real, complete list. Reserve headroom
-# for the marker so the result still fits the 8000-byte cap.
-#
-# The cap is a contract on what the hook EMITS, and the clarify guideline rides in
-# the same emission, so its bytes come out of the same budget. The scan output is
-# the elastic part and absorbs the cost; truncating the guideline instead would
-# emit half an instruction, which is worse than a shorter file list. Measured with
-# wc -c, not ${#CLARIFY}, because the guideline carries multi-byte em dashes and
-# the cap is counted in bytes.
-CAP=8000
-if [ -n "$CLARIFY" ]; then
-    CAP=$(( CAP - $(printf '%s' "$CLARIFY" | wc -c | tr -d ' ') - 2 ))
-fi
-# The narrative line is ASCII, so its length in characters is its byte count.
-if [ -n "$NARRATIVE_LINE" ]; then
-    CAP=$(( CAP - ${#NARRATIVE_LINE} - 2 ))
-fi
-# The past-conversations block quotes the conversations, any bytes at all.
-if [ -n "$HISTORY" ]; then
-    CAP=$(( CAP - $(printf '%s' "$HISTORY" | wc -c | tr -d ' ') - 2 ))
-fi
-if [ "$(printf '%s' "$BLOCK" | wc -c | tr -d ' ')" -gt "$CAP" ]; then
-    BLOCK=$(printf '%s' "$BLOCK" | head -c "$(( CAP - 100 ))")
-    BLOCK="${BLOCK%$'\n'*}
-[scope block truncated]"
-fi
-
-# News, then instruction, then the orientation the instruction operates on. The
-# scope block goes LAST because a truncated one must end with its truncation
-# marker — nothing severed may read as a complete path, and anything appended
-# after the marker breaks that.
-_emitted=0
-_emit_context "$DATE_NOTE" "$DIGEST" "$CLARIFY" "$NARRATIVE_LINE" "$HISTORY" "$BLOCK" || _emitted=$?
-if [ "$_emitted" -eq 0 ]; then
-    _commit_digest "$DIGEST_DIR"
-    _commit_date_stamp "${CLAUDE_SESSION_META_DIR:-}"
-fi
-_trace emit
-exit 0
+_digest_exit

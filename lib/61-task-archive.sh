@@ -52,7 +52,7 @@ _task_archive_forced() {  # meta_dir
 _task_store_dir() {
     local id="${CLAUDE_CODE_TASK_LIST_ID:-}"
     [ -n "$id" ] || error "CLAUDE_CODE_TASK_LIST_ID is not set, so the session's task list is unknown; nothing archived"
-    id=$(printf '%s' "$id" | LC_ALL=C tr -c 'a-zA-Z0-9_-' '-')
+    id=$(printf '%s' "$id" | env LC_ALL=C tr -c 'a-zA-Z0-9_-' '-')
     printf '%s\n' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/tasks/$id"
 }
 

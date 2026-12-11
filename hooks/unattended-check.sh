@@ -59,7 +59,7 @@ wake() {
 refs_after() {
     local common="" refs head=""
     { IFS= read -r common < "$VERIFY/../common" && [ -d "$common" ] \
-        && [ "$(cd -P "$common" 2> /dev/null && pwd -P)" = "$common" ] \
+        && [ "$(cd -P -- "$common" 2> /dev/null && pwd -P)" = "$common" ] \
         && [ ! -e "$common/commondir" ] && [ ! -L "$common/commondir" ] \
         && refs=$(GIT_COMMON_DIR="$common" git --git-dir="$common" for-each-ref --format='%(refname)%09%(objectname)' 2> /dev/null) \
         && { IFS= read -r head < "$common/HEAD" || [ -n "$head" ]; } && [ -n "$head" ] \
@@ -121,7 +121,7 @@ run_for() {  # secs, cmd
         ' "$1" bash -c "$2" < /dev/null &
     fi
     CHILD=$!
-    { printf '%s\n%s\n' "$CHILD" "$(LC_ALL=C ps -o lstart= -p "$CHILD")" > "$RESULTS/running.tmp" \
+    { printf '%s\n%s\n' "$CHILD" "$(env LC_ALL=C ps -o lstart= -p "$CHILD")" > "$RESULTS/running.tmp" \
         && mv "$RESULTS/running.tmp" "$RESULTS/running"; } 2> /dev/null
     wait "$CHILD" || rc=$?
     CHILD=""

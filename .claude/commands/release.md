@@ -509,7 +509,7 @@ tag=vX.Y.Z
 git fetch origin "refs/tags/${tag}:refs/tags/${tag}"
 test "$(git rev-parse "$tag^{commit}")" = "$SHA"
 test "$(git show "${tag}:lib/00-header.sh" | grep -m1 '^VERSION=' | cut -d'"' -f2)" = "${tag#v}"
-release_dir=$(mktemp -d)
+release_dir=$(mktemp -d "${TMPDIR:-/tmp}/cs-release-verify.XXXXXX")
 gh release download "$tag" -p SHA256SUMS -p install.sh -p 'cs-tui-*' -D "$release_dir"
 (
   cd "$release_dir"

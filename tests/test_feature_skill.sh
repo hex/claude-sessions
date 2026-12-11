@@ -65,10 +65,15 @@ test_feature_skill_brief_shape_carries_context_and_review() {
     assert_file_contains "$SKILL" "refuses a feature brief that lacks one" "the skill says the spawner refuses an incomplete brief" || return 1
 }
 
-# The brief is written to a scratch file the skill removes: the spawner copies
-# it into staging, so nothing of the skill's own lingers in the session.
+# The brief is drafted as /unattended drafts its own: a file of its own in the
+# session's .cs/local/, which git ignores and which lies inside the
+# conversation's folder, its path written out in each later command, read
+# before it is written, and removed once the spawner has copied it.
 test_feature_skill_brief_is_a_temporary_file() {
-    assert_file_contains "$SKILL" "mktemp" "the brief is written to a temp file" || return 1
+    assert_file_contains "$SKILL" 'mktemp "\$CLAUDE_SESSION_DIR/\.cs/local/feature-brief\.XXXXXX"' "the brief is a file of its own in .cs/local" || return 1
+    assert_file_not_contains "$SKILL" "TMPDIR" "the brief is not drafted outside the session" || return 1
+    assert_file_contains "$SKILL" "does not outlast its Bash call" "the path is written out in each command" || return 1
+    assert_file_contains "$SKILL" "call Read on it" "the new file is read before it is written" || return 1
     assert_file_contains "$SKILL" "rm -f" "the temp file is removed afterwards" || return 1
 }
 

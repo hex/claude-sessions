@@ -181,19 +181,16 @@ export CS_USAGE_NO_REFRESH="1"
 # Every switch below that silences something the model would otherwise see is
 # listed by `cs -doctor` under "Authority", with its live on/off state.
 
-# Opt a session out of the scope-prompt auto-grounding hook
-export CS_SCOPE_DISABLE="1"
-
 # Opt a session out of the scope-prompt stage trace (see hooks.md)
 export CS_SCOPE_TRACE_DISABLE="1"
 
-# Milliseconds the scope-prompt hook allows its cheap front half before it
-# skips the grounded scan on a slow machine (default 1500), so the digests,
-# the date note and the clarify guideline reach the model instead of dying
-# with a scan the registered timeout kills. 0 skips the scan on every prompt;
-# a value that is not a number, or longer than seven digits, is the default; so
-# is a value of 1000 or less on a shell whose clock ticks in whole seconds
-# (bash 3.2), which cannot judge a budget of one tick.
+# Milliseconds the scope-prompt hook may spend on a prompt (default 1500). The
+# search of past conversations runs last and gets what the steps before it
+# leave, so a slow search is cut short and the digests, the date note, the
+# clarify guideline and the narrative line still reach the model. 0 skips the
+# search on every prompt; a value that is not a number, or longer than seven
+# digits, is the default; so is a value of 1000 or less on a shell whose clock
+# ticks in whole seconds (bash 3.2), which cannot judge a budget of one tick.
 export CS_SCOPE_BUDGET_MS="1500"
 
 # Opt a session out of first-prompt Objective capture (see hooks.md)
@@ -205,18 +202,17 @@ export CS_OBJECTIVE_CAPTURE_DISABLE="1"
 export CS_DATE_REMINDER_DISABLE="1"
 
 # Opt a session out of the clarify guideline (see hooks.md).
-# Separate from CS_SCOPE_DISABLE on purpose: silencing grounding should not
-# silence the questions. Skip a single turn instead with a leading ~ .
+# Skip a single turn instead with a leading ~ .
 export CS_CLARIFY_DISABLE="1"
 
 # Opt a session out of the narrative line: the one sentence scope-prompt adds to
 # the lead's every prompt, asking Claude to note a finding in its own narrative
-# before its final answer (see hooks.md). CS_SCOPE_DISABLE silences it too.
+# before its final answer (see hooks.md).
 export CS_NARRATIVE_PROMPT_DISABLE="1"
 
 # Opt a session out of past conversations: the lines from the session's earlier
 # conversations that scope-prompt adds when they share the prompt's words (see
-# hooks.md). CS_SCOPE_DISABLE silences them too.
+# hooks.md).
 export CS_HISTORY_PROMPT_DISABLE="1"
 
 # Opt a session out of the search mirror: the hits from the session's earlier
@@ -447,8 +443,8 @@ cs <name> -config list|get|set|unset|reset   the same, for that session's own fi
 ```
 $ cs -config set CS_STATUSLINE_LAYOUT band
 CS_STATUSLINE_LAYOUT=band in ~/.config/cs/config: applies at the next repaint
-$ cs my-session -config set CS_SCOPE_DISABLE 1
-CS_SCOPE_DISABLE=1 in my-session/.cs/local/config: applies at your next prompt
+$ cs my-session -config set CS_CLARIFY_DISABLE 1
+CS_CLARIFY_DISABLE=1 in my-session/.cs/local/config: applies at your next prompt
 $ cs -config reset
 Remove 2 settings from ~/.config/cs/config? [y/N] y
 2 settings removed from ~/.config/cs/config
@@ -472,7 +468,7 @@ means none, and the last field is never `-`.
 7. When a change applies: `now`, `/clear`, `launch` or `now+launch`.
 8. When a change applies, in words.
 9. The value readers see. For a `flagoff` key this is the key's own value:
-   `CS_SCOPE_DISABLE=1` is `1`, and the pane shows Scope grounding off.
+   `CS_CLARIFY_DISABLE=1` is `1`, and the pane shows Clarifying questions off.
 10. Where that value comes from: `default`, `machine`, `session`, `shell` or
     `launch`.
 11. A file's value that readers skip and that would otherwise apply: `session`
@@ -544,9 +540,8 @@ stays with its session.
 | `CS_STATUSLINE_CTX_CRIT` | a whole number of 1 to 3 digits | 60 | at the next repaint |
 | `CS_USAGE_NO_REFRESH` | `1` (on) or `0` (off) | off | at the next repaint |
 | `CS_SUBAGENT_STATUSLINE_DISABLE` | `1` (on) or `0` (off) | off | at the next repaint |
-| `CS_SCOPE_DISABLE` | `1` (on) or `0` (off) | off | at your next prompt |
 | `CS_SCOPE_TRACE_DISABLE` | `1` (on) or `0` (off) | off | at your next prompt |
-| `CS_SCOPE_BUDGET_MS` | milliseconds, 1 to 7 digits (0 skips the scan) | 1500 | at your next prompt |
+| `CS_SCOPE_BUDGET_MS` | milliseconds, 1 to 7 digits (0 skips the past-conversations search) | 1500 | at your next prompt |
 | `CS_OBJECTIVE_CAPTURE_DISABLE` | `1` (on) or `0` (off) | off | at your next prompt |
 | `CS_DATE_REMINDER_DISABLE` | `1` (on) or `0` (off) | off | at your next prompt |
 | `CS_CLARIFY_DISABLE` | `1` (on) or `0` (off) | off | at your next prompt |
@@ -797,3 +792,18 @@ process and its hooks can find the session:
 - `CS_UPDATE_AVAILABLE` - Exported by a cs launch, never set by hand: the version a newer cs was found at. The cs-update mod reads it to draw the release-notes pane, and the settings pane (cs-panel) to name it on a second line of its masthead, `cs <version> available · run cs -update`. Absent when nothing is pending
 - `CS_UPDATE_DECLINED` - Exported by a cs launch, never set by hand: the pending version, when you declined it at a launch's offer to update. The cs-update mod then says in one line that the release is there instead of opening its pane. Absent otherwise
 - `CS_LIVE_LOCK_PID` - Set only for `.cs/local/pre-open`, never by hand: the pid in `.cs/session.lock` when that pid is a running process, empty otherwise. A pre-open reads it to tell whether the session is running instead of reading the lock (see [session-layout.md](session-layout.md))
+
+## Variables cs does not pass on
+
+As it starts, cs un-exports each inherited variable whose all-lowercase name
+a local variable of cs's bash code also uses, such as `out`, `name` or
+`line`. `./build.sh` collects the names from `lib/`, the hooks, the skills'
+scripts and the scripts beside `bin/cs`, and writes the list into `bin/cs`.
+The list can hold a few words that `local` precedes in a multi-line string or a
+here-document, such as `die` and `confirmed`. bash gives a
+local the export attribute of an exported variable of the same name, so
+without this a value cs keeps in such a local would reach every program cs
+runs while the local lives, and a long one makes the next of them fail with
+"Argument list too long". cs keeps the variable's value; claude, its hooks and
+every other program cs starts do not see it. Uppercase variables are never
+touched.

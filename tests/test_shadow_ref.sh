@@ -9,7 +9,7 @@ HOOKS_DIR="$SCRIPT_DIR/../hooks"
 
 # Override setup for shadow ref testing (git repo with specific config)
 setup() {
-    TEST_TMPDIR="$(mktemp -d)"
+    TEST_TMPDIR="$(make_temp_dir test_shadow_ref)"
     export CLAUDE_SESSION_NAME="test-session"
     export CLAUDE_SESSION_DIR="$TEST_TMPDIR/session"
     export CLAUDE_SESSION_META_DIR="$CLAUDE_SESSION_DIR/.cs"
@@ -301,7 +301,7 @@ test_recovery_detects_crash_and_injects_context() {
     (
         cd "$CLAUDE_SESSION_DIR"
         echo "recovered content" > recovered.txt
-        TEMP_INDEX=$(mktemp)
+        TEMP_INDEX=$(mktemp "${TMPDIR:-/tmp}/cs-autosave-index.XXXXXX")
         cp .git/index "$TEMP_INDEX"
         GIT_INDEX_FILE="$TEMP_INDEX" git add recovered.txt
         tree=$(GIT_INDEX_FILE="$TEMP_INDEX" git write-tree)
@@ -339,6 +339,180 @@ test_recovery_detects_crash_and_injects_context() {
     git -C "$CLAUDE_SESSION_DIR" update-ref -d refs/worktree/cs/session/10000000-0000-0000-0000-000000000001 2>/dev/null || true
 }
 
+# A going unattended run has nobody to answer whether to restore or discard,
+# so the crash context asks nothing and has the run park the choice, keeping
+# the commands for the person who checks the run; it neither restores nor
+# discards. A run done or parked asks, as a person may be back.
+test_recovery_in_a_going_run_parks_the_choice() {
+    local ref=refs/worktree/cs/session/10000000-0000-0000-0000-000000000001 run state output
+    run="$CS_SESSIONS_ROOT/.unattended/$CLAUDE_SESSION_NAME"
+    mkdir -p "$run"
+    for state in running verifying 'done' parked; do
+        printf '%s\n' "$state" > "$run/state"
+        (
+            cd "$CLAUDE_SESSION_DIR"
+            echo "recovered content" > recovered.txt
+            TEMP_INDEX=$(mktemp "${TMPDIR:-/tmp}/cs-autosave-index.XXXXXX")
+            cp .git/index "$TEMP_INDEX"
+            GIT_INDEX_FILE="$TEMP_INDEX" git add recovered.txt
+            tree=$(GIT_INDEX_FILE="$TEMP_INDEX" git write-tree)
+            rm -f "$TEMP_INDEX"
+            commit=$(printf 'autosave\n\ncs-base: %s\n' "$(git rev-parse HEAD)" | git commit-tree "$tree")
+            git update-ref "$ref" "$commit"
+            rm recovered.txt
+        )
+        output=$(echo '{"session_id":"10000000-0000-0000-0000-000000000001","source":"resume","cwd":"'"$CLAUDE_SESSION_DIR"'","hook_event_name":"SessionStart"}' \
+            | bash "$HOOKS_DIR/session-start.sh" 2>/dev/null)
+        assert_output_contains "$output" "CRASH RECOVERY" "$state: fixture: the crash is found" || return 1
+        assert_output_contains "$output" "To restore, run:" "$state: the restore command is still given" || return 1
+        [ ! -e "$CLAUDE_SESSION_DIR/recovered.txt" ] || { echo "  FAIL: $state: the snapshot was restored"; return 1; }
+        git -C "$CLAUDE_SESSION_DIR" rev-parse -q --verify "$ref" > /dev/null || { echo "  FAIL: $state: the snapshot was discarded"; return 1; }
+        case "$state" in
+            running|verifying)
+                assert_output_contains "$output" "IMPORTANT: nobody can answer in this unattended run whether to restore or discard these changes, so do neither: write them, with the commands below, to .cs/local/unattended/notes/parked.md, then go on with the work." "$state: the choice is parked" || return 1
+                assert_output_not_contains "$output" "AskUserQuestion" "$state: no ask" || return 1 ;;
+            *)
+                assert_output_contains "$output" "ask the user (use AskUserQuestion) whether to restore or discard these changes" "$state: a run that ended asks" || return 1 ;;
+        esac
+        git -C "$CLAUDE_SESSION_DIR" update-ref -d "$ref"
+    done
+}
+
+# A going run goes on writing after it parks the crash choice: each write
+# moves the conversation's autosave ref and SessionEnd deletes it. The
+# commands the run parks must still restore the crashed snapshot after both,
+# the blanket restore while HEAD sits on the snapshot's base and the per-file
+# one once the run has committed, and a restore removes what kept it.
+test_recovery_parked_by_a_going_run_restores_after_the_run_writes_and_ends() {
+    local uuid=10000000-0000-0000-0000-000000000001 run head context cmd case_
+    run="$CS_SESSIONS_ROOT/.unattended/$CLAUDE_SESSION_NAME"
+    mkdir -p "$run"
+    printf 'running\n' > "$run/state"
+    for case_ in base moved; do
+        head=$(git -C "$CLAUDE_SESSION_DIR" rev-parse HEAD)
+        (
+            cd "$CLAUDE_SESSION_DIR"
+            echo "recovered content" > recovered.txt
+            TEMP_INDEX=$(mktemp "${TMPDIR:-/tmp}/cs-autosave-index.XXXXXX")
+            cp .git/index "$TEMP_INDEX"
+            GIT_INDEX_FILE="$TEMP_INDEX" git add recovered.txt
+            tree=$(GIT_INDEX_FILE="$TEMP_INDEX" git write-tree)
+            rm -f "$TEMP_INDEX"
+            commit=$(printf 'autosave\n\ncs-base: %s\n' "$head" | git commit-tree "$tree")
+            git update-ref "refs/worktree/cs/session/$uuid" "$commit"
+            rm recovered.txt
+        )
+        [ "$case_" = base ] || (cd "$CLAUDE_SESSION_DIR" && echo "$case_" >> README.md && git commit -qam "the run's commit")
+        context=$(echo '{"session_id":"'"$uuid"'","source":"resume","cwd":"'"$CLAUDE_SESSION_DIR"'","hook_event_name":"SessionStart"}' \
+            | bash "$HOOKS_DIR/session-start.sh" 2>/dev/null | jq -r '.hookSpecificOutput.additionalContext')
+        assert_output_contains "$context" "nobody can answer in this unattended run" "$case_: fixture: the choice is parked" || return 1
+
+        echo "the run's work" > "$CLAUDE_SESSION_DIR/work-$case_.txt"
+        echo '{"session_id":"'"$uuid"'","tool_name":"Write","tool_input":{"file_path":"'"$CLAUDE_SESSION_DIR/work-$case_.txt"'"}}' \
+            | bash "$HOOKS_DIR/autosave-commits.sh"
+        echo '{"session_id":"'"$uuid"'","cwd":"'"$CLAUDE_SESSION_DIR"'","source":"user_exit","hook_event_name":"SessionEnd"}' \
+            | bash "$HOOKS_DIR/session-end.sh" > /dev/null 2>&1
+        ! git -C "$CLAUDE_SESSION_DIR" rev-parse -q --verify "refs/worktree/cs/session/$uuid" > /dev/null \
+            || { echo "  FAIL: $case_: fixture: SessionEnd deletes the autosave ref"; return 1; }
+
+        case "$case_" in
+            base) cmd=$(sed -n 's/.*To restore, run: //p' <<< "$context") ;;
+            moved) cmd=$(sed -n 's/.*Inspect and restore per file, e.g.: .* then //p' <<< "$context"); cmd=${cmd//<file>/recovered.txt} ;;
+        esac
+        [ -n "$cmd" ] || { echo "  FAIL: $case_: no restore command in the context"; return 1; }
+        bash -c "$cmd" > /dev/null 2>&1 || true
+        assert_eq "recovered content" "$(cat "$CLAUDE_SESSION_DIR/recovered.txt" 2>/dev/null)" "$case_: the parked command restores the crashed snapshot" || return 1
+        if [ "$case_" = base ]; then
+            assert_eq "" "$(git -C "$CLAUDE_SESSION_DIR" for-each-ref --format='%(refname)' refs/worktree/cs/)" "$case_: the restore leaves no ref behind" || return 1
+        else
+            cmd=$(sed -n 's/.*To discard the snapshot once reviewed, run: //p' <<< "$context")
+            bash -c "$cmd" > /dev/null 2>&1 || true
+            assert_eq "" "$(git -C "$CLAUDE_SESSION_DIR" for-each-ref --format='%(refname)' refs/worktree/cs/)" "$case_: the discard leaves no ref behind" || return 1
+        fi
+        rm -f "$CLAUDE_SESSION_DIR/recovered.txt"
+    done
+}
+
+# The pin is a ref of the run's worktree alone, which a git gc run from the
+# base checkout counts as no root. The pin's reflog is what that gc does
+# count: with it the crashed snapshot outlives a gc from the base that prunes
+# every unreachable object older than two weeks, and the parked restore still
+# finds it.
+test_recovery_pin_holds_the_snapshot_against_a_gc_from_the_base() {
+    local uuid=10000000-0000-0000-0000-000000000001 base="$CLAUDE_SESSION_DIR" wt="$TEST_TMPDIR/wt" run head commit context cmd
+    git -C "$base" config core.logAllRefUpdates true
+    git -C "$base" worktree add -q -b cs/task "$wt" || { echo "  FAIL: fixture: no worktree"; return 1; }
+    mkdir -p "$wt/.cs/local"
+    run="$CS_SESSIONS_ROOT/.unattended/$CLAUDE_SESSION_NAME"
+    mkdir -p "$run"
+    printf 'running\n' > "$run/state"
+    head=$(git -C "$wt" rev-parse HEAD)
+    commit=$(
+        cd "$wt" || exit 1
+        echo "recovered content" > recovered.txt
+        TEMP_INDEX=$(mktemp "${TMPDIR:-/tmp}/cs-autosave-index.XXXXXX")
+        cp "$(git rev-parse --git-dir)/index" "$TEMP_INDEX"
+        GIT_INDEX_FILE="$TEMP_INDEX" git add recovered.txt
+        tree=$(GIT_INDEX_FILE="$TEMP_INDEX" git write-tree)
+        rm -f "$TEMP_INDEX" recovered.txt
+        printf 'autosave\n\ncs-base: %s\n' "$head" | git commit-tree "$tree"
+    )
+    git -C "$wt" update-ref "refs/worktree/cs/session/$uuid" "$commit" || { echo "  FAIL: fixture: no autosave ref"; return 1; }
+    context=$(echo '{"session_id":"'"$uuid"'","source":"resume","cwd":"'"$wt"'","hook_event_name":"SessionStart"}' \
+        | CLAUDE_SESSION_DIR="$wt" CLAUDE_SESSION_META_DIR="$wt/.cs" bash "$HOOKS_DIR/session-start.sh" 2>/dev/null \
+        | jq -r '.hookSpecificOutput.additionalContext')
+    assert_output_contains "$context" "nobody can answer in this unattended run" "fixture: the choice is parked" || return 1
+    assert_eq "$commit" "$(git -C "$wt" rev-parse -q --verify "refs/worktree/cs/parked/$commit")" "fixture: the hook pins the snapshot" || return 1
+    # The run wrote on and ended, so its autosave ref is gone, and every
+    # object is older than gc's two weeks. Nothing writes an object after
+    # the backdating: a fresh one would keep what it names.
+    git -C "$wt" update-ref -d "refs/worktree/cs/session/$uuid"
+    find "$base/.git/objects" -type f -exec touch -t 200001010000 {} +
+    git -C "$base" -c gc.pruneExpire=2.weeks.ago -c gc.reflogExpire=90.days -c gc.reflogExpireUnreachable=30.days gc -q \
+        || { echo "  FAIL: fixture: git gc in the base failed"; return 1; }
+    assert_eq "commit" "$(git -C "$wt" cat-file -t "$commit" 2>/dev/null)" "the snapshot outlives a gc from the base" || return 1
+    cmd=$(sed -n 's/.*To restore, run: //p' <<< "$context")
+    [ -n "$cmd" ] || { echo "  FAIL: no restore command in the context"; return 1; }
+    bash -c "$cmd" > /dev/null 2>&1 || true
+    assert_eq "recovered content" "$(cat "$wt/recovered.txt" 2>/dev/null)" "the parked command restores the snapshot after the gc" || return 1
+    assert_eq "" "$(git -C "$wt" for-each-ref --format='%(refname)' refs/worktree/cs/)" "the restore leaves no ref behind" || return 1
+    [ ! -e "$(git -C "$wt" rev-parse --git-path "logs/refs/worktree/cs/parked/$commit")" ] \
+        || { echo "  FAIL: the restore leaves the pin's reflog behind"; return 1; }
+}
+
+# The blanket restore names why it refuses. With the pin gone, as after a
+# discard, it says the snapshot is gone, restores nothing and does not blame
+# HEAD, which still sits on the snapshot's base.
+test_recovery_restore_says_the_snapshot_is_gone_when_its_pin_is() {
+    local uuid=10000000-0000-0000-0000-000000000001 run head commit pin context cmd said
+    run="$CS_SESSIONS_ROOT/.unattended/$CLAUDE_SESSION_NAME"
+    mkdir -p "$run"
+    printf 'running\n' > "$run/state"
+    head=$(git -C "$CLAUDE_SESSION_DIR" rev-parse HEAD)
+    commit=$(
+        cd "$CLAUDE_SESSION_DIR" || exit 1
+        echo "recovered content" > recovered.txt
+        TEMP_INDEX=$(mktemp "${TMPDIR:-/tmp}/cs-autosave-index.XXXXXX")
+        cp .git/index "$TEMP_INDEX"
+        GIT_INDEX_FILE="$TEMP_INDEX" git add recovered.txt
+        tree=$(GIT_INDEX_FILE="$TEMP_INDEX" git write-tree)
+        rm -f "$TEMP_INDEX" recovered.txt
+        printf 'autosave\n\ncs-base: %s\n' "$head" | git commit-tree "$tree"
+    )
+    git -C "$CLAUDE_SESSION_DIR" update-ref "refs/worktree/cs/session/$uuid" "$commit"
+    context=$(echo '{"session_id":"'"$uuid"'","source":"resume","cwd":"'"$CLAUDE_SESSION_DIR"'","hook_event_name":"SessionStart"}' \
+        | bash "$HOOKS_DIR/session-start.sh" 2>/dev/null | jq -r '.hookSpecificOutput.additionalContext')
+    pin="refs/worktree/cs/parked/$commit"
+    assert_eq "$commit" "$(git -C "$CLAUDE_SESSION_DIR" rev-parse -q --verify "$pin")" "fixture: the hook pins the snapshot" || return 1
+    assert_eq "$head" "$(git -C "$CLAUDE_SESSION_DIR" rev-parse HEAD)" "fixture: HEAD sits on the snapshot's base" || return 1
+    git -C "$CLAUDE_SESSION_DIR" update-ref -d "$pin"
+    cmd=$(sed -n 's/.*To restore, run: //p' <<< "$context")
+    [ -n "$cmd" ] || { echo "  FAIL: no restore command in the context"; return 1; }
+    said=$(bash -c "$cmd" 2>&1)
+    assert_eq "REFUSED: the snapshot is gone: $pin no longer names a commit, so there is nothing to restore" "$said" "the restore names the missing pin" || return 1
+    assert_not_exists "$CLAUDE_SESSION_DIR/recovered.txt" "nothing is restored" || return 1
+}
+
 # The data-safety guard: when HEAD has moved off the snapshot's recorded base
 # (the commit/rebase-in-the-meantime case), the blanket `checkout <ref> -- .`
 # would splice a stale snapshot over diverged history. Recovery must refuse it.
@@ -350,7 +524,7 @@ test_recovery_refuses_blanket_restore_when_head_moved() {
     (
         cd "$CLAUDE_SESSION_DIR"
         echo "in-flight work" > wip.txt
-        TEMP_INDEX=$(mktemp)
+        TEMP_INDEX=$(mktemp "${TMPDIR:-/tmp}/cs-autosave-index.XXXXXX")
         cp .git/index "$TEMP_INDEX"
         GIT_INDEX_FILE="$TEMP_INDEX" git add wip.txt
         tree=$(GIT_INDEX_FILE="$TEMP_INDEX" git write-tree)
@@ -392,7 +566,7 @@ test_recovery_offers_restore_when_base_matches() {
     (
         cd "$CLAUDE_SESSION_DIR"
         echo "in-flight work" > wip.txt
-        TEMP_INDEX=$(mktemp)
+        TEMP_INDEX=$(mktemp "${TMPDIR:-/tmp}/cs-autosave-index.XXXXXX")
         cp .git/index "$TEMP_INDEX"
         GIT_INDEX_FILE="$TEMP_INDEX" git add wip.txt
         tree=$(GIT_INDEX_FILE="$TEMP_INDEX" git write-tree)
@@ -429,7 +603,7 @@ test_recovery_offered_restore_refuses_when_head_moves_after_scan() {
     (
         cd "$CLAUDE_SESSION_DIR"
         echo "snapshot-only" > toctou_wip.txt
-        TEMP_INDEX=$(mktemp)
+        TEMP_INDEX=$(mktemp "${TMPDIR:-/tmp}/cs-autosave-index.XXXXXX")
         cp .git/index "$TEMP_INDEX"
         GIT_INDEX_FILE="$TEMP_INDEX" git add toctou_wip.txt
         tree=$(GIT_INDEX_FILE="$TEMP_INDEX" git write-tree)
@@ -472,7 +646,7 @@ test_recovery_offered_restore_executes_when_base_matches() {
     (
         cd "$CLAUDE_SESSION_DIR"
         echo "restore-me" > happy_wip.txt
-        TEMP_INDEX=$(mktemp)
+        TEMP_INDEX=$(mktemp "${TMPDIR:-/tmp}/cs-autosave-index.XXXXXX")
         cp .git/index "$TEMP_INDEX"
         GIT_INDEX_FILE="$TEMP_INDEX" git add happy_wip.txt
         tree=$(GIT_INDEX_FILE="$TEMP_INDEX" git write-tree)
@@ -511,7 +685,7 @@ test_recovery_legacy_ref_warns_unverifiable_not_moved() {
     (
         cd "$CLAUDE_SESSION_DIR"
         echo "legacy work" > legacy.txt
-        TEMP_INDEX=$(mktemp)
+        TEMP_INDEX=$(mktemp "${TMPDIR:-/tmp}/cs-autosave-index.XXXXXX")
         cp .git/index "$TEMP_INDEX"
         GIT_INDEX_FILE="$TEMP_INDEX" git add legacy.txt
         tree=$(GIT_INDEX_FILE="$TEMP_INDEX" git write-tree)
@@ -550,7 +724,7 @@ test_recovery_ignores_sibling_conversation_ref() {
     (
         cd "$CLAUDE_SESSION_DIR"
         echo "sibling wip" > sib.txt
-        TEMP_INDEX=$(mktemp); cp .git/index "$TEMP_INDEX"
+        TEMP_INDEX=$(mktemp "${TMPDIR:-/tmp}/cs-autosave-index.XXXXXX"); cp .git/index "$TEMP_INDEX"
         GIT_INDEX_FILE="$TEMP_INDEX" git add sib.txt
         tree=$(GIT_INDEX_FILE="$TEMP_INDEX" git write-tree); rm -f "$TEMP_INDEX"
         commit=$(printf 'autosave\n\ncs-base: %s\n' "$head" | git commit-tree "$tree")
@@ -578,7 +752,7 @@ test_recovery_detects_own_conversation_crash() {
     (
         cd "$CLAUDE_SESSION_DIR"
         echo "my wip" > mine.txt
-        TEMP_INDEX=$(mktemp); cp .git/index "$TEMP_INDEX"
+        TEMP_INDEX=$(mktemp "${TMPDIR:-/tmp}/cs-autosave-index.XXXXXX"); cp .git/index "$TEMP_INDEX"
         GIT_INDEX_FILE="$TEMP_INDEX" git add mine.txt
         tree=$(GIT_INDEX_FILE="$TEMP_INDEX" git write-tree); rm -f "$TEMP_INDEX"
         commit=$(printf 'autosave\n\ncs-base: %s\n' "$head" | git commit-tree "$tree")
@@ -662,7 +836,7 @@ test_rebind_does_not_clobber_existing_destination_ref() {
     x_sha=$(
         cd "$CLAUDE_SESSION_DIR"
         echo "X work" > x_work.txt
-        TEMP_INDEX=$(mktemp); cp .git/index "$TEMP_INDEX"
+        TEMP_INDEX=$(mktemp "${TMPDIR:-/tmp}/cs-autosave-index.XXXXXX"); cp .git/index "$TEMP_INDEX"
         GIT_INDEX_FILE="$TEMP_INDEX" git add x_work.txt
         tree=$(GIT_INDEX_FILE="$TEMP_INDEX" git write-tree); rm -f "$TEMP_INDEX"
         echo autosave | git commit-tree "$tree"
@@ -702,7 +876,7 @@ test_rebind_does_not_touch_sibling_ref() {
     my_sha=$(
         cd "$CLAUDE_SESSION_DIR"
         echo "mine" > mine_sib.txt
-        TEMP_INDEX=$(mktemp); cp .git/index "$TEMP_INDEX"
+        TEMP_INDEX=$(mktemp "${TMPDIR:-/tmp}/cs-autosave-index.XXXXXX"); cp .git/index "$TEMP_INDEX"
         GIT_INDEX_FILE="$TEMP_INDEX" git add mine_sib.txt
         tree=$(GIT_INDEX_FILE="$TEMP_INDEX" git write-tree); rm -f "$TEMP_INDEX"
         echo autosave | git commit-tree "$tree"
@@ -734,7 +908,7 @@ test_legacy_shared_ref_claimed_into_conversation_ref() {
     sha=$(
         cd "$CLAUDE_SESSION_DIR"
         echo "legacy work" > legacy.txt
-        TEMP_INDEX=$(mktemp); cp .git/index "$TEMP_INDEX"
+        TEMP_INDEX=$(mktemp "${TMPDIR:-/tmp}/cs-autosave-index.XXXXXX"); cp .git/index "$TEMP_INDEX"
         GIT_INDEX_FILE="$TEMP_INDEX" git add legacy.txt
         tree=$(GIT_INDEX_FILE="$TEMP_INDEX" git write-tree); rm -f "$TEMP_INDEX"
         echo autosave | git commit-tree "$tree"
@@ -769,7 +943,7 @@ test_claimed_legacy_ref_gets_fresh_tip_date() {
     legacy_sha=$(
         cd "$CLAUDE_SESSION_DIR"
         echo "legacy work" > oldwork.txt
-        TEMP_INDEX=$(mktemp); cp .git/index "$TEMP_INDEX"
+        TEMP_INDEX=$(mktemp "${TMPDIR:-/tmp}/cs-autosave-index.XXXXXX"); cp .git/index "$TEMP_INDEX"
         GIT_INDEX_FILE="$TEMP_INDEX" git add oldwork.txt
         tree=$(GIT_INDEX_FILE="$TEMP_INDEX" git write-tree); rm -f "$TEMP_INDEX"
         GIT_COMMITTER_DATE="@$old_epoch" git commit-tree "$tree" -m "legacy autosave"
@@ -802,7 +976,7 @@ test_legacy_claim_keeps_newer_when_both_present() {
     sha_w=$(
         cd "$CLAUDE_SESSION_DIR"
         echo "worktree work" > wt.txt
-        TEMP_INDEX=$(mktemp); cp .git/index "$TEMP_INDEX"
+        TEMP_INDEX=$(mktemp "${TMPDIR:-/tmp}/cs-autosave-index.XXXXXX"); cp .git/index "$TEMP_INDEX"
         GIT_INDEX_FILE="$TEMP_INDEX" git add wt.txt
         tree=$(GIT_INDEX_FILE="$TEMP_INDEX" git write-tree); rm -f "$TEMP_INDEX"
         echo autosave | git commit-tree "$tree"
@@ -846,7 +1020,7 @@ test_gc_prunes_stale_foreign_refs_only() {
     mine_tree=$(
         cd "$CLAUDE_SESSION_DIR"
         echo "my work" > mine_gc.txt
-        TEMP_INDEX=$(mktemp); cp .git/index "$TEMP_INDEX"
+        TEMP_INDEX=$(mktemp "${TMPDIR:-/tmp}/cs-autosave-index.XXXXXX"); cp .git/index "$TEMP_INDEX"
         GIT_INDEX_FILE="$TEMP_INDEX" git add mine_gc.txt
         GIT_INDEX_FILE="$TEMP_INDEX" git write-tree; rm -f "$TEMP_INDEX"
     )
@@ -990,6 +1164,10 @@ run_test test_autosave_skips_malformed_session_id
 run_test test_session_end_deletes_shadow_ref
 run_test test_session_end_deletes_only_own_conversation_ref
 run_test test_recovery_detects_crash_and_injects_context
+run_test test_recovery_in_a_going_run_parks_the_choice
+run_test test_recovery_parked_by_a_going_run_restores_after_the_run_writes_and_ends
+run_test test_recovery_pin_holds_the_snapshot_against_a_gc_from_the_base
+run_test test_recovery_restore_says_the_snapshot_is_gone_when_its_pin_is
 run_test test_recovery_refuses_blanket_restore_when_head_moved
 run_test test_recovery_offers_restore_when_base_matches
 run_test test_recovery_offered_restore_refuses_when_head_moves_after_scan

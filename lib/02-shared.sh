@@ -1362,7 +1362,7 @@ _cs_prune_settings_backups() {  # file, [backup just written]
 # rather than beside _brief_sections because the unattended run's guard reads
 # its brief's ## Allowed commands too.
 cs_brief_section() {  # file, title
-    LC_ALL=C awk -v want="$2" '
+    env LC_ALL=C awk -v want="$2" '
         NR == 1 { sub(/^\xef\xbb\xbf/, "") }
         { sub(/\r$/, ""); sub(/[ \t]+$/, "") }
         /^(```|~~~)/ { fence = !fence }
@@ -1376,7 +1376,7 @@ cs_brief_section() {  # file, title
 # without one pair of backticks around the whole item. Any other line of the
 # section is prose, not an item.
 cs_brief_items() {  # file, title
-    cs_brief_section "$1" "$2" | LC_ALL=C awk '
+    cs_brief_section "$1" "$2" | env LC_ALL=C awk '
         /^[-*+][ \t]+/ {
             sub(/^[-*+][ \t]+/, "")
             if ($0 ~ /^`[^`]*`$/) $0 = substr($0, 2, length($0) - 2)
@@ -1391,7 +1391,7 @@ cs_brief_items() {  # file, title
 # section through this one rule, so an item the spawn accepts is the one
 # the hook hands out.
 cs_delivery_trim() {
-    LC_ALL=C awk '
+    env LC_ALL=C awk '
         function trim(s) { gsub(/^[[:space:]]+|[[:space:]]+$/, "", s); return s }
         {
             c = index($0, ":")
@@ -1407,7 +1407,7 @@ cs_delivery_trim() {
 # brief readers, as cs -spawn --unattended and the run's Stop hook read it
 # alike.
 cs_brief_goal_task() {  # ## Goal section text
-    printf '%s\n' "$1" | LC_ALL=C awk '
+    printf '%s\n' "$1" | env LC_ALL=C awk '
         { text = text " " $0 }
         END {
             gsub(/[[:space:]]+/, " ", text)
@@ -1429,7 +1429,7 @@ cs_brief_goal_task() {  # ## Goal section text
 # -ef, which follows a link to the folder it leads to.
 cs_folder_link_target() {  # folder
     local real
-    real=$(cd -P "$1" 2>/dev/null && pwd -P) || return 1
+    real=$(cd -P -- "$1" 2>/dev/null && pwd -P) || return 1
     [ "$real" != "$1" ] || return 1
     printf '%s' "$real"
 }
@@ -1448,7 +1448,7 @@ cs_commondir_stray() {  # gitdir, common
         /*) ;;
         *) named="$1/$named" ;;
     esac
-    [ "$(cd -P "$named" 2>/dev/null && pwd -P)" != "$2" ] || return 1
+    [ "$(cd -P -- "$named" 2>/dev/null && pwd -P)" != "$2" ] || return 1
     printf '%s' "$named"
 }
 
@@ -1476,4 +1476,29 @@ cs_run_git_folders() {  # run dir
     { [ ! -e "$common/commondir" ] && [ ! -L "$common/commondir" ]; } || return 1
     ! cs_commondir_stray "$gitdir" "$common" > /dev/null || return 1
     printf '%s\n%s\n' "$gitdir" "$common"
+}
+
+# The state of session <name>'s unattended run, in CS_RUN_STATE: running,
+# verifying, done or parked as the first word of its run/state records it,
+# at .unattended/<name>/ under the sessions root; unreadable when the file is
+# there but is a link (a dangling one too), no plain file, cannot be read or
+# starts with anything else; empty with no name or no file. The file outlives
+# the run, so a run that ended reads done or parked. Read with the read
+# builtin alone, no fork: scope-prompt.sh asks on every prompt and
+# stop-blocks.sh on every Stop of every session. Returns 0 whatever it finds.
+# shellcheck disable=SC2034  # CS_RUN_STATE is read by the hooks that call it
+cs_run_state() {  # session name
+    local f line=""
+    CS_RUN_STATE=""
+    [ -n "${1:-}" ] || return 0
+    f="${CS_SESSIONS_ROOT:-${HOME:-/nonexistent}/.claude-sessions}/.unattended/$1/state"
+    { [ -e "$f" ] || [ -L "$f" ]; } || return 0
+    CS_RUN_STATE=unreadable
+    if [ -f "$f" ] && [ ! -L "$f" ] \
+        && { IFS= read -r line < "$f" || [ -n "$line" ]; } 2>/dev/null; then
+        case "${line%%[[:space:]]*}" in
+            running|verifying|done|parked) CS_RUN_STATE="${line%%[[:space:]]*}" ;;
+        esac
+    fi
+    return 0
 }

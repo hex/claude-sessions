@@ -79,9 +79,17 @@ session's own docs, so do not repeat those. If the user's request is too
 thin to write a "Done when", ask one question first rather than inventing
 outcomes.
 
-Write it to a temp file outside the workspace:
-`brief=$(mktemp "${TMPDIR:-/tmp}/cs-brief.XXXXXX")`. The spawner copies it
-into place, so nothing of yours stays in the session tree.
+Write the brief to a file of its own in this session's `.cs/local/`, the
+machine-local folder git ignores, inside this conversation's working
+folder. This command makes the file and prints its path:
+`mktemp "$CLAUDE_SESSION_DIR/.cs/local/feature-brief.XXXXXX"`. Each run
+of the skill gets a name of its own, so a second feature started in this
+session never writes over the first one's brief. Keep that path, and write
+it out in each later command where `$brief` stands below: a shell variable
+does not outlast its Bash call. Claude Code refuses a Write to a file this
+conversation has not read, and the new file is one, so call Read on it
+first, then Write the brief into it. The spawner copies the brief into
+place, and the `rm -f` below removes the file.
 
 ## Spawn
 
@@ -90,16 +98,21 @@ cs -spawn <base>@<feature> --brief "$brief"
 rm -f "$brief"
 ```
 
+Run each line on its own, with the path in place of `$brief`.
+
 Add `--task "..."` lines only for work that is a checklist item on its own;
 the brief already carries the feature. Let the permission prompt on
 `cs -spawn` stand: that prompt is the user's confirmation that a worktree, a
-branch and a window are about to exist. Never work around it.
+branch and a window are about to exist. Never work around it. When the user
+denies it, the skill stops: remove the brief file (`rm -f` and its path) and
+say no feature session started.
 
 cs refuses when the name is invalid, the brief lacks one of its sections,
 tmux is missing, the session is already live, or a pending spawn for the
 name exists (cs keeps the earlier brief and refuses the new one). A missing
 section is yours to add; print any other refusal verbatim and stop, and do
-not retry with a different name on your own.
+not retry with a different name on your own. When you stop, remove the
+brief file too (`rm -f` and its path).
 
 ## Report
 

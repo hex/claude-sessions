@@ -7,7 +7,7 @@ source "$SCRIPT_DIR/test_lib.sh"
 LIB="$SCRIPT_DIR/../lib"
 
 setup() {
-    TEST_TMPDIR="$(mktemp -d)"
+    TEST_TMPDIR="$(make_temp_dir test_shell_locale)"
 }
 teardown() {
     [ -n "${TEST_TMPDIR:-}" ] && [ -d "$TEST_TMPDIR" ] && rm -rf "$TEST_TMPDIR"
@@ -229,6 +229,109 @@ test_commit_paths_set_operations_sort_names_as_bytes() {
     done
 }
 
+# Prints "file:line: text" for each command in the bash files $@ that carries
+# a locale variable (LC_*, LANG, LANGUAGE) as a temporary assignment in front
+# of the command word: "LC_ALL=C sort", "X=1 LANG=C awk". The shell makes such
+# an assignment itself, in the copy of itself it forks for the command, which
+# is where a bash linked against libintl can crash. Silent on a locale handed
+# over as an argument of env, on export, local and their like, and on an
+# assignment with no command after it. Lines ending in a backslash are joined
+# first, so an argument of an env that starts the line above is read as one;
+# the line number is the one the command starts on. Comment lines are skipped.
+# It reads lines, not shell grammar, so some prefixes go unseen: one behind a
+# redirection or an option (<in LC_ALL=C cmd, time -p LC_ALL=C cmd), a value
+# holding $( ), an escaped space or +=, a redirection between the assignment
+# and the command, one inside a quoted string or an eval or trap body, and a
+# line joined to a comment above it that ends in a backslash. Text that only
+# looks like a prefix (a trailing comment, a quoted string, a heredoc line, an
+# awk program) is reported.
+locale_prefixes() {  # bash file...
+    awk '
+        BEGIN {
+            val = "([^ \t\"\047;|&()<>]|\"[^\"]*\"|\047[^\047]*\047)*"
+            name = "[A-Za-z_][A-Za-z0-9_]*"
+            locale = "(LC_[A-Z_]+|LANG|LANGUAGE)"
+            start = "(^[ \t]*|[;&|(){!`)][ \t]*|(^|[ \t;&|(])(then|do|else|if|elif|while|until|time)[ \t]+)"
+            prefix = start "(" name "=" val "[ \t]+)*" locale "=" val "([ \t]+" name "=" val ")*[ \t]+[^ \t#;|&)<>]"
+        }
+        FNR == 1 { held = "" }
+        {
+            if (held == "") at = FNR
+            if (sub(/\\$/, "")) { held = held $0; next }
+            line = held $0; held = ""
+            if (line ~ /^[ \t]*#/) next
+            if (line ~ prefix) print FILENAME ":" at ": " line
+        }
+    ' "$@"
+}
+
+# The bash files cs ships, as paths from the top of the checkout: the lib
+# fragments and what build.sh makes of them, the hooks, the other commands
+# under bin/, both forms of the installer, the scripts the skills run, and
+# the bash completion. build.sh is here too: cs does not install it, and the
+# same bash runs it.
+shipped_bash_files() {
+    (
+        cd "$SCRIPT_DIR/.." || exit 1
+        ls lib/*.sh hooks/*.sh skills/*/scripts/*.sh bin/cs bin/cs-secrets bin/cs-statusline \
+            bin/cs-subagent-statusline install.sh install.sh.in completions/cs.bash build.sh
+    )
+}
+
+# The scan names the prefix form wherever a command can start, and nothing else.
+test_locale_prefix_scan_flags_the_prefix_form_only() {
+    local f="$TEST_TMPDIR/fixture.sh" out
+    cat > "$f" <<'FIXTURE'
+LC_ALL=C sort
+printf x | LC_ALL=C sort -u
+x=$(LANG=C ps -o lstart= -p 1)
+CS_X="$1 a" LC_ALL=C awk '{ print }'
+LC_ALL=C TZ=UTC "${BIN:-ps}" -o lstart=
+if LC_COLLATE=C sort a; then :; fi
+{ LC_ALL=C grep x || true; }
+a) LC_ALL=C sort ;;
+env -u LANGUAGE \
+    LC_ALL=C git status
+CS_Y=1 \
+    LC_ALL=C awk 1
+# LC_ALL=C sort in a comment
+echo x  # one-command LC_ALL=C in a function
+printf x | env LC_ALL=C sort
+env LC_ALL=C X="${2:-}" awk 1
+env X=1 LC_ALL=C awk 1
+export LC_ALL=C LANG=C
+local LC_ALL=C
+LC_ALL=C
+LC_ALL=C; sort
+LC_ALL=C  # then a note
+x=$(LC_ALL=C)
+FIXTURE
+    out="$(locale_prefixes "$f")"
+    assert_eq "$f:1: LC_ALL=C sort
+$f:2: printf x | LC_ALL=C sort -u
+$f:3: x=\$(LANG=C ps -o lstart= -p 1)
+$f:4: CS_X=\"\$1 a\" LC_ALL=C awk '{ print }'
+$f:5: LC_ALL=C TZ=UTC \"\${BIN:-ps}\" -o lstart=
+$f:6: if LC_COLLATE=C sort a; then :; fi
+$f:7: { LC_ALL=C grep x || true; }
+$f:8: a) LC_ALL=C sort ;;
+$f:11: CS_Y=1     LC_ALL=C awk 1" "$out" "the scan's findings on the fixture" || return 1
+}
+
+# No shipped bash file hands a command its locale as a temporary assignment
+# of the shell's: env carries it. The list scanned holds the built files too.
+test_no_shipped_bash_file_prefixes_a_command_with_a_locale() {
+    local files f
+    files="$(shipped_bash_files)" || return 1
+    for f in lib/02-shared.sh lib/30-worktree.sh hooks/cs-shared.sh hooks/stop-blocks.sh bin/cs \
+        install.sh install.sh.in skills/finish/scripts/finish.sh completions/cs.bash; do
+        assert_eq "$f" "$(printf '%s\n' "$files" | grep -x -F -- "$f")" "the scan covers $f" || return 1
+    done
+    # shellcheck disable=SC2086  # one file a word: no shipped path holds a space
+    assert_eq "" "$(cd "$SCRIPT_DIR/.." && locale_prefixes $files)" \
+        "a locale reaches a command as an argument of env (env LC_ALL=C cmd), never as the shell's own temporary assignment" || return 1
+}
+
 echo ""
 echo "Shell locale tests"
 echo "=================="
@@ -244,5 +347,8 @@ run_test test_retire_trash_call_sizes_count_bytes
 run_test test_untracked_listing_input_counts_a_nested_repository_by_bytes
 run_test test_commit_paths_lists_and_joins_branches_in_byte_order
 run_test test_commit_paths_set_operations_sort_names_as_bytes
+
+run_test test_locale_prefix_scan_flags_the_prefix_form_only
+run_test test_no_shipped_bash_file_prefixes_a_command_with_a_locale
 
 report_results

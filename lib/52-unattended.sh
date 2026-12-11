@@ -418,14 +418,42 @@ _unattended_kept_is_spare() {  # kept wt_dir name
     return "$status"
 }
 
-# The state a run's run/state records, its first line with trailing blanks
-# dropped; nothing when there is no run or no state.
+# Say which crash snapshots lose their pin when the worktree <wt_dir> is
+# removed: one line per refs/worktree/cs/parked/<commit> a going unattended
+# run's SessionStart wrote there (hooks/session-start.sh), naming the
+# commit and giving the command that keeps the commit from git gc, run from
+# <base_dir>: a branch cs-rescue/<the commit id's first 12 characters>.
+# When the removal kept the run's notes with a parked.md, under
+# <kept>/notes, the line names that file as the record of what the run
+# parked: the restore and discard commands in it name the worktree and the
+# pin, and run no more once both are gone. Called just before git
+# removes the worktree, whose refs/worktree/ refs go with it. It stops
+# nothing, and a ref whose last part is no commit id is not cs's pin and is
+# not named.
+_unattended_warn_parked_pins() {  # wt_dir, kept folder or "", base_dir
+    local refs ref commit record
+    refs=$(git -C "$1" for-each-ref --format='%(refname)' refs/worktree/cs/parked/ 2>/dev/null) || return 0
+    [ -n "$refs" ] || return 0
+    while IFS= read -r ref; do
+        commit="${ref#refs/worktree/cs/parked/}"
+        case "$commit" in ''|*[!0-9a-f]*) continue ;; esac
+        record=""
+        if [ -n "$2" ] && [ -f "$2/notes/parked.md" ]; then
+            record=" $2/notes/parked.md records what the run parked; its commands name the removed worktree and no longer run."
+        fi
+        warn "Removing $1 removes the pin $ref of a crash snapshot an unattended run parked there (commit $commit).$record To keep that commit from git gc, run: git -C $(_sq "$3") branch cs-rescue/${commit:0:12} $commit"
+    done <<< "$refs"
+    return 0
+}
+
+# The state a run's run/state records, as the hooks read it (cs_run_state,
+# which reads the file _unattended_run_dir names): running, verifying, done
+# or parked; unreadable when the file is a link, no plain file, cannot be
+# read or starts with any other word; nothing when there is no run or no
+# state.
 _unattended_state() {  # name
-    local f s=""
-    f="$(_unattended_run_dir "$1")/state"
-    [ -f "$f" ] || return 0
-    IFS= read -r s < "$f" || true
-    printf '%s\n' "${s%%[[:space:]]*}"
+    cs_run_state "$1"
+    printf '%s\n' "$CS_RUN_STATE"
 }
 
 # Whether the rails are on for session <name>: its run is running or
@@ -823,7 +851,7 @@ _unattended_write_excluded() {  # name, state
 "
     done
     _unattended_deny_joined_hosts "$1" "$2" "$joined"
-    entries=$(printf '%s' "$entries" | awk 'NF && !seen[$1 " " $2]++' | LC_ALL=C sort)
+    entries=$(printf '%s' "$entries" | awk 'NF && !seen[$1 " " $2]++' | env LC_ALL=C sort)
     cs_write_atomic "$run/excluded" printf '%s' "${entries:+$entries
 }" \
         || error "$1: could not write $run/excluded, the commands the run's guard keeps in the sandbox, so its guard would deny every command. Fix it, then reopen."
@@ -1056,7 +1084,7 @@ $(_unattended_existing_but "$common" "" "${keep[@]}")
 $(_unattended_existing_but "$common" logs/ refs)
 $(_unattended_existing_but "$common" refs/ heads)
 $(_unattended_existing_but "$common" logs/refs/ heads)"
-    list=$(printf '%s\n' "$list" | LC_ALL=C sort -u) || return 5
+    list=$(printf '%s\n' "$list" | env LC_ALL=C sort -u) || return 5
     literal=$(while IFS= read -r path; do
         [ -n "$path" ] || continue
         [ -z "$everywhere" ] && [ ! -e "$common/$path" ] && [ ! -L "$common/$path" ] && continue
@@ -1081,7 +1109,7 @@ $(_unattended_all_but "" "${keep[@]}")
 $(_unattended_all_but logs/ refs)
 $(_unattended_all_but refs/ heads)
 $(_unattended_all_but logs/refs/ heads)"
-    list=$(printf '%s\n' "$literal" | LC_ALL=C sort -u) || return 5
+    list=$(printf '%s\n' "$literal" | env LC_ALL=C sort -u) || return 5
     while IFS= read -r path; do
         [ -z "$path" ] || printf '%s/%s\n' "$common" "$path"
     done <<EOF
@@ -1427,7 +1455,7 @@ EOF
 # goal's mode, as the run delivers it as the goal. A refusal that names a
 # task's id says how to rewrite its ## Tasks line.
 _unattended_delivery_refusal() {  # where, the goal's own task, ## Tasks items, ## Delivery items as written, the same through cs_delivery_trim
-    CS_WHERE="$1" CS_OWN="$2" CS_TASKS="$3" CS_WRITTEN="$4" CS_DELIVERY="$5" LC_ALL=C awk '
+    env LC_ALL=C CS_WHERE="$1" CS_OWN="$2" CS_TASKS="$3" CS_WRITTEN="$4" CS_DELIVERY="$5" awk '
         function trim(s) { gsub(/^[[:space:]]+|[[:space:]]+$/, "", s); return s }
         function refuse(why) { print why; refused = 1 }
         BEGIN {
@@ -1486,7 +1514,7 @@ _unattended_delivery_refusal() {  # where, the goal's own task, ## Tasks items, 
 # How the ## Delivery items on stdin, which _unattended_delivery_refusal
 # accepted, deliver the run: the goal's mode, then how many tasks take each.
 _unattended_delivery_counts() {
-    LC_ALL=C awk '
+    env LC_ALL=C awk '
         function trim(s) { gsub(/^[[:space:]]+|[[:space:]]+$/, "", s); return s }
         {
             c = index($0, ":")

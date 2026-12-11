@@ -14,7 +14,7 @@ _mode() {  # path -> octal, e.g. 700
 }
 
 setup() {
-    TEST_TMPDIR="$(mktemp -d)"
+    TEST_TMPDIR="$(make_temp_dir test_permissions)"
     export CS_SESSIONS_ROOT="$TEST_TMPDIR/sessions"
     export CLAUDE_CODE_BIN="echo"
     mkdir -p "$CS_SESSIONS_ROOT"

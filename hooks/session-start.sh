@@ -116,6 +116,16 @@ cs_resolve_session "$INPUT" || exit 0
 SESSION_DIR="${CLAUDE_SESSION_DIR:-}"
 META_DIR="${CLAUDE_SESSION_META_DIR:-$SESSION_DIR/.cs}"
 
+# Whether this session's unattended run is going: its run/state reads running
+# or verifying. Nobody answers a question in a going run, so the asks below
+# stay out or take their run form. A run done or parked has a person back at
+# the keyboard, as the state file outlives the run. Without the library's
+# reader the asks stay.
+CS_RUN_STATE=""
+! command -v cs_run_state >/dev/null 2>&1 || cs_run_state "${CLAUDE_SESSION_NAME:-}"
+RUN_GOING=""
+case "$CS_RUN_STATE" in running|verifying) RUN_GOING=1 ;; esac
+
 # Build the surface-once digest from unseen inbox lines. Sets DIGEST (may be
 # empty) and DIGEST_PENDING, the cursor value that _commit_digest spends once
 # the digest has actually been printed — surfacing is at-most-once even when
@@ -291,13 +301,40 @@ if git -C "$SESSION_DIR" rev-parse --git-dir >/dev/null 2>&1; then
             AUTO_MSG=$(git -C "$SESSION_DIR" log -1 --format=%B "$SHADOW_REF" 2>/dev/null || true)
             RECORDED_BASE=$(printf '%s\n' "$AUTO_MSG" | sed -n 's/^cs-base:[[:space:]]*//p')
 
-            CRASH_HEAD="CRASH RECOVERY: The previous session ended without saving (crash or timeout). Autosaved changes were found in ${CRASH_FILE_COUNT} file(s)${CRASH_LIST_NOTE}:\n\n${CRASH_FILES}\n\nDiff summary:\n${CRASH_DIFF}\n\nIMPORTANT: Before starting any other work, ask the user (use AskUserQuestion) whether to restore or discard these changes."
+            # The commands below name the snapshot as CRASH_REF. A going
+            # unattended run has nobody to answer, so it parks the choice and
+            # goes on writing, and each write moves the autosave ref
+            # (autosave-commits.sh) and SessionEnd deletes it. Its commands name
+            # a pin on the snapshot instead, refs/worktree/cs/parked/<commit>,
+            # which neither moves nor deletes; the parked restore and discard
+            # commands remove it, and so does removing the worktree, whose
+            # refs/worktree/ refs go with it. The pin is written with a
+            # reflog: a git gc run from the base or another worktree counts a
+            # ref of this worktree alone as no root and would prune the
+            # snapshot once it is two weeks old (gc.pruneExpire), and counts
+            # the reflog entry until it ages out: about 30 days by default,
+            # longer when gc.reflogExpire is set.
+            CRASH_REF="$SHADOW_REF"
+            CRASH_ASK="IMPORTANT: Before starting any other work, ask the user (use AskUserQuestion) whether to restore or discard these changes."
+            if [ -n "$RUN_GOING" ]; then
+                CRASH_ASK="IMPORTANT: nobody can answer in this unattended run whether to restore or discard these changes, so do neither: write them, with the commands below, to .cs/local/unattended/notes/parked.md, then go on with the work."
+                _crash_commit=$(git -C "$SESSION_DIR" rev-parse -q --verify "$SHADOW_REF^{commit}" 2>/dev/null || true)
+                if [ -n "$_crash_commit" ] && git -C "$SESSION_DIR" update-ref --create-reflog "refs/worktree/cs/parked/$_crash_commit" "$_crash_commit" 2>/dev/null; then
+                    CRASH_REF="refs/worktree/cs/parked/$_crash_commit"
+                else
+                    CRASH_ASK="$CRASH_ASK cs could not pin the snapshot (commit ${_crash_commit:-unknown}), so the commands below restore it only until this run's next write moves $SHADOW_REF: write that to parked.md too."
+                fi
+            fi
+            CRASH_HEAD="CRASH RECOVERY: The previous session ended without saving (crash or timeout). Autosaved changes were found in ${CRASH_FILE_COUNT} file(s)${CRASH_LIST_NOTE}:\n\n${CRASH_FILES}\n\nDiff summary:\n${CRASH_DIFF}\n\n${CRASH_ASK}"
             if [ -n "$RECORDED_BASE" ] && [ -n "$CURRENT_HEAD" ] && [ "$RECORDED_BASE" = "$CURRENT_HEAD" ]; then
                 # The restore runs later (after the user answers), by which time
                 # HEAD may have moved. Bake the base check into the command so it
                 # re-verifies at execution and refuses rather than splicing a
-                # stale snapshot over moved history.
-                CRASH_CONTEXT="${CRASH_HEAD} Warning: restoring overwrites any current uncommitted changes to the listed files. To restore, run: git -C \"$SESSION_DIR\" rev-parse HEAD | grep -qx $RECORDED_BASE && git -C \"$SESSION_DIR\" checkout $SHADOW_REF -- . && git -C \"$SESSION_DIR\" update-ref -d $SHADOW_REF || echo \"REFUSED: HEAD moved since the snapshot; restore per file with: git -C $SESSION_DIR checkout $SHADOW_REF -- <file>\"\nTo discard, run: git -C \"$SESSION_DIR\" update-ref -d $SHADOW_REF"
+                # stale snapshot over moved history. Each refusal names its
+                # own cause: a snapshot whose ref no longer names a commit is
+                # said to be gone before HEAD is read, and a checkout that
+                # fails prints git's own error.
+                CRASH_CONTEXT="${CRASH_HEAD} Warning: restoring overwrites any current uncommitted changes to the listed files. To restore, run: if ! git -C \"$SESSION_DIR\" rev-parse -q --verify \"$CRASH_REF^{commit}\" > /dev/null; then echo \"REFUSED: the snapshot is gone: $CRASH_REF no longer names a commit, so there is nothing to restore\"; elif [ \"\$(git -C \"$SESSION_DIR\" rev-parse HEAD)\" != $RECORDED_BASE ]; then echo \"REFUSED: HEAD moved since the snapshot; restore per file with: git -C $SESSION_DIR checkout $CRASH_REF -- <file>\"; else git -C \"$SESSION_DIR\" checkout $CRASH_REF -- . && git -C \"$SESSION_DIR\" update-ref -d $CRASH_REF; fi\nTo discard, run: git -C \"$SESSION_DIR\" update-ref -d $CRASH_REF"
             else
                 # Distinguish a genuinely moved HEAD from a snapshot whose base
                 # is simply unrecorded (a pre-upgrade autosave): claiming "HEAD
@@ -307,7 +344,7 @@ if git -C "$SESSION_DIR" rev-parse --git-dir >/dev/null 2>&1; then
                 else
                     CRASH_WHY="HEAD has moved since this snapshot was taken (recorded base ${RECORDED_BASE}, current HEAD ${CURRENT_HEAD:-unknown})."
                 fi
-                CRASH_CONTEXT="${CRASH_HEAD} WARNING: ${CRASH_WHY} A blanket restore would overwrite committed work with a divergent snapshot, so it is NOT offered. Inspect and restore per file, e.g.: git -C \"$SESSION_DIR\" diff HEAD $SHADOW_REF -- <file> then git -C \"$SESSION_DIR\" checkout $SHADOW_REF -- <file>\nTo discard the snapshot once reviewed, run: git -C \"$SESSION_DIR\" update-ref -d $SHADOW_REF"
+                CRASH_CONTEXT="${CRASH_HEAD} WARNING: ${CRASH_WHY} A blanket restore would overwrite committed work with a divergent snapshot, so it is NOT offered. Inspect and restore per file, e.g.: git -C \"$SESSION_DIR\" diff HEAD $CRASH_REF -- <file> then git -C \"$SESSION_DIR\" checkout $CRASH_REF -- <file>\nTo discard the snapshot once reviewed, run: git -C \"$SESSION_DIR\" update-ref -d $CRASH_REF"
             fi
             cs_append_inside "$SESSION_LOG" \
                 echo "[$(date '+%Y-%m-%d %H:%M:%S')] Crash recovery: found ${CRASH_FILE_COUNT} unsaved file(s), awaiting user decision" || true
@@ -789,8 +826,10 @@ NUMSTAT
     fi
 
     # Cross-session awareness: show most recently active sibling sessions
+    # A going unattended run gets none: the block asks the user whether to hand
+    # a request over, and a run may not send the cs -msg it names.
     SESSIONS_ROOT="${CS_SESSIONS_ROOT:-$HOME/.claude-sessions}"
-    if [ -d "$SESSIONS_ROOT" ]; then
+    if [ -d "$SESSIONS_ROOT" ] && [ -z "$RUN_GOING" ]; then
         SIBLINGS=""
         SIBLING_COUNT=0
         seen_siblings=""
@@ -1020,6 +1059,16 @@ else
     ROTATION_START="A hook can inject context but cannot start a turn, so the first message comes from the user."
 fi
 
+# Where the handoff needs an answer: asked of the user, or, in a going
+# unattended run, where nobody can answer, written to parked.md and not
+# acted on. The same holds for a consumed flip that failed.
+ROTATION_ASK="Ask first only where you normally would: the handoff is missing, unreadable, or genuinely ambiguous, or its next step is destructive or irreversible."
+ROTATION_FLIP_TELL="Tell the user before anything else, with that reason. To stop the retry instead, set its \`status:\` to \`consumed\` and remove the marker by hand."
+if [ -n "$RUN_GOING" ]; then
+    ROTATION_ASK="Nobody can answer a question in this unattended run: where the handoff is missing, unreadable, or genuinely ambiguous, or its next step is destructive or irreversible, do not take that step; write it to .cs/local/unattended/notes/parked.md."
+    ROTATION_FLIP_TELL="Nobody can answer in this unattended run, so do not act on it: write it, with that reason, to .cs/local/unattended/notes/parked.md. Leave the handoff and the marker as they are: the person who checks the run stops the retry by setting its \`status:\` to \`consumed\` and removing the marker by hand."
+fi
+
 # The rotation preamble and the fresh-conversation notice are mutually
 # exclusive: the rotate path is also a fresh start, and "clean break" plus
 # "continue per the handoff" would contradict each other.
@@ -1029,13 +1078,13 @@ if [ -n "$ROTATION_HANDOFF" ]; then
 --- Conversation Rotation ---
 This fresh conversation continues rotated work. Read $HANDOFF_REL/$ROTATION_HANDOFF_SHOWN FIRST — it is the previous conversation's handoff; the prior transcript is not loaded, and the handoff plus your own .cs/memory/narrative.$ACTOR_SLUG.md carry the context.
 
-Nothing has run yet. $ROTATION_START A BARE NUDGE — \"go\", \"continue\", \"ok\" — means begin: reconcile your native task list, which carried over from the previous conversation, with the handoff (mark what it says is done, add any next-step step that is missing, one task per step), then execute the next step and report what you did, without re-summarising it or asking which part to start with. A first message carrying its own content takes precedence over the handoff; answer that instead. Ask first only where you normally would: the handoff is missing, unreadable, or genuinely ambiguous, or its next step is destructive or irreversible.
+Nothing has run yet. $ROTATION_START A BARE NUDGE — \"go\", \"continue\", \"ok\" — means begin: reconcile your native task list, which carried over from the previous conversation, with the handoff (mark what it says is done, add any next-step step that is missing, one task per step), then execute the next step and report what you did, without re-summarising it or asking which part to start with. A first message carrying its own content takes precedence over the handoff; answer that instead. $ROTATION_ASK
 
 Once that next step is done, append a \`## Successor report\` section to the end of $HANDOFF_REL/$ROTATION_HANDOFF_SHOWN: each thing you had to look up again, re-derive, or found wrong in the handoff, with how you found out, or \`none\`. Append only; never rewrite what the previous conversation wrote."
     if [ -n "$ROTATION_FLIP_REFUSAL" ]; then
         CONTEXT="${CONTEXT}
 
-WARNING: cs could not mark $HANDOFF_REL/$ROTATION_HANDOFF_SHOWN consumed: $ROTATION_FLIP_REFUSAL. Its frontmatter still says \`status: unconsumed\` and the marker .cs/${PENDING_MARKER#"$META_DIR"/} stays armed, so the next startup or /clear of this session will load this same handoff again and retry the flip. Tell the user before anything else, with that reason. To stop the retry instead, set its \`status:\` to \`consumed\` and remove the marker by hand."
+WARNING: cs could not mark $HANDOFF_REL/$ROTATION_HANDOFF_SHOWN consumed: $ROTATION_FLIP_REFUSAL. Its frontmatter still says \`status: unconsumed\` and the marker .cs/${PENDING_MARKER#"$META_DIR"/} stays armed, so the next startup or /clear of this session will load this same handoff again and retry the flip. $ROTATION_FLIP_TELL"
     fi
 elif [ -n "$FRESH_NOTICE" ]; then
     CONTEXT="${CONTEXT}
