@@ -164,7 +164,8 @@ cs -secrets import-file
 # publishes its <name>.pq and <name>.pq.sig
 cs -secrets age add colleague.pub
 
-# On the collaborator's machine, after a pull: pin your key, then export.
+# On the collaborator's machine, in the session directory after a pull: pin
+# your key, then export.
 # The export publishes its post-quantum key even with no secrets stored there
 # yet. Once it pushes what the export wrote in .cs/age-recipients/, your next
 # export encrypts to it, and its import-file takes your secrets
