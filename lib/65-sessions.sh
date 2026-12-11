@@ -556,11 +556,30 @@ remove_session() {
         _refuse_live_other_session "$_name" "$SESSIONS_ROOT/$_name/.cs" remove
         _refuse_base_with_live_feature "$_name" remove
         _remote_refuse_live "$_name" "$SESSIONS_ROOT/$_name/.cs" ""
+        _refuse_claimed_member "$_name"
     done
     for _name in "${names[@]}"; do
         _remove_one_session "$_name" "$force" "$delete_files"
     done
     [ -z "$age_state_left" ] || return 1
+}
+
+# Refuses cs -rm of session <name>, --force or not, while a live claim names
+# it as a job's member (_claims_naming_member, architecture 5.8): the job
+# holds its checkout until the group closes it. Names the first such job
+# and its claim folder. Called directly.
+_refuse_claimed_member() {  # name
+    local dir="$SESSIONS_ROOT/$1" named rc=0 group job
+    [ -e "$dir" ] || return 0
+    named=$(_claims_naming_member "$dir") || rc=$?
+    [ "$rc" = 0 ] \
+        || error "cs -rm: cs cannot read the claims ($named), so it cannot tell whether a job holds $1's checkout; nothing was removed"
+    [ -n "$named" ] || return 0
+    named="${named%%$'\n'*}"
+    group="${named%%$'\037'*}"
+    named="${named#*$'\037'}"
+    job="${named%%$'\037'*}"
+    error "cs -rm: job $group/$job holds $1's checkout (claim ${named#*$'\037'}); close it with /job close $job in $group, then remove $1"
 }
 
 # Top-level entries of a session root that cs did not put there, one name

@@ -426,6 +426,48 @@ _claim_naming_job() {  # group, id
     printf '%s' "$found"
 }
 
+# The live claims whose member is the session whose folder is <dir>, one
+# "<group>\037<job>\037<claim dir>" line each, in name order
+# (_claim_folders). The member is that session when its sessions-root entry
+# is the same folder (-ef), so a name typed in another letter case or a
+# link to the folder counts. A stale claim (ruling 13) holds nothing and is
+# left out. rc 2, printing what it cannot read, when cs cannot read the
+# claims, or when a claim it cannot read names no member or this one.
+_claims_naming_member() {  # session dir
+    local folders d rec rc line group job member found=""
+    folders=$(_claim_folders) || { printf '%s\n' "$folders"; return 2; }
+    while IFS= read -r d; do
+        [ -n "$d" ] || continue
+        rc=0
+        rec=$(_claim_read "$d") || rc=$?
+        case "$rc" in
+            0)
+                rec="${rec#claim$'\037'}"
+                group="${rec%%$'\037'*}"
+                rec="${rec#*$'\037'}"
+                job="${rec%%$'\037'*}"
+                rec="${rec#*$'\037'}"
+                member="${rec%%$'\037'*}"
+                [ ! "$SESSIONS_ROOT/$member" -ef "$1" ] || found="$found$group"$'\037'"$job"$'\037'"$d"$'\n'
+                ;;
+            1 | 3) ;;
+            *)
+                member=""
+                while IFS= read -r line || [ -n "$line" ]; do
+                    case "$line" in
+                        "member: "?*) member="${line#member: }"; break ;;
+                    esac
+                done < "$d/claim"
+                if [ -z "$member" ] || ! _cs_claim_field_ok "$member" || [ "$SESSIONS_ROOT/$member" -ef "$1" ]; then
+                    printf '%s\n' "$d"
+                    return 2
+                fi
+                ;;
+        esac
+    done <<< "$folders"
+    printf '%s' "$found"
+}
+
 # The checkout the claim in claim folder <dir> holds, as its path line
 # names it, printed whenever the claim names one. rc 0 when that path still
 # keys to <dir>; rc 1 when the checkout is gone, or was deleted and made

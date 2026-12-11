@@ -2769,6 +2769,28 @@ test_job_send_mails_a_member_that_runs_behind_its_jobs_claim() {
     assert_eq "Error: Session game is already live" "$out" "a spawn with the job of a running member is refused as live" || return 1
 }
 
+# cs -rm of a member that a live claim names is refused, --force or not,
+# naming the job and its claim folder, and the member's folder stays as it
+# was; a stale claim (its job folder gone) holds nothing, and the member
+# goes (design test 10, architecture 5.8).
+test_cs_rm_refuses_a_member_a_live_claim_names() {
+    local game id claim before out rc=0
+    _studio_with_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    id=$(_self_job_on_game) || return 1
+    claim=$(_claim_dir "$game")
+    before=$(_folder_as_it_is "$game")
+    out=$("$CS_BIN" -rm game --force --delete-files 2>&1) || rc=$?
+    assert_eq "1" "$rc" "cs -rm of the member exits 1: $out" || return 1
+    assert_eq "Error: cs -rm: job studio/$id holds game's checkout (claim $claim); close it with /job close $id in studio, then remove game" \
+        "$out" "the refusal names the job and the claim folder" || return 1
+    assert_eq "$before" "$(_folder_as_it_is "$game")" "the refused removal left game as it was" || return 1
+    assert_file_exists "$claim/claim" "the claim stays" || return 1
+    mv "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id" "$TEST_TMPDIR/job-aside"
+    out=$("$CS_BIN" -rm game --force --delete-files 2>&1) || { printf '%s\n' "$out"; return 1; }
+    assert_not_exists "$game" "a stale claim holds nothing, and game goes" || return 1
+}
+
 run_test test_opening_a_group_attaches_each_member_as_its_own_token
 run_test test_a_group_is_not_served_with_remote
 run_test test_group_add_refuses_what_cannot_be_a_member
@@ -2848,5 +2870,5 @@ run_test test_a_group_opened_through_a_link_sends_jobs_in_its_folders_name
 run_test test_job_send_again_replaces_its_own_seed_and_a_failed_spawn_releases_its_claim
 run_test test_job_send_again_follows_a_spawn_that_failed_after_staging_its_seed
 run_test test_job_send_mails_a_member_that_runs_behind_its_jobs_claim
-
+run_test test_cs_rm_refuses_a_member_a_live_claim_names
 report_results
