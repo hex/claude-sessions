@@ -477,10 +477,7 @@ test_build_generates_install_sh_from_its_template() {
 # user's terminal instead.
 test_build_refuses_a_template_without_the_marker() {
     local repo="$TEST_TMPDIR/build-repo3" real="$SCRIPT_DIR/.."
-    mkdir -p "$repo/bin" "$repo/hooks"
-    cp -R "$real/lib" "$repo/lib"
-    cp "$real/build.sh" "$repo/"
-    cp -p "$real/bin/cs-statusline" "$repo/bin/"
+    _copy_build_inputs "$repo"
     grep -v '^# @@CS_MANIFESTS@@$' "$real/install.sh.in" > "$repo/install.sh.in"
     local out
     if out=$(cd "$repo" && bash build.sh 2>&1); then
@@ -494,11 +491,8 @@ test_build_refuses_a_template_without_the_marker() {
 # installer with no manifests passes bash -n, so the build has to check for the
 # source itself or publish an installer that deploys nothing.
 test_build_refuses_a_missing_manifests_source() {
-    local repo="$TEST_TMPDIR/build-repo4" real="$SCRIPT_DIR/.."
-    mkdir -p "$repo/bin" "$repo/hooks"
-    cp -R "$real/lib" "$repo/lib"
-    cp "$real/build.sh" "$real/install.sh.in" "$repo/"
-    cp -p "$real/bin/cs-statusline" "$repo/bin/"
+    local repo="$TEST_TMPDIR/build-repo4"
+    _copy_build_inputs "$repo"
     rm "$repo/lib/01-manifests.sh"
     local out
     if out=$(cd "$repo" && bash build.sh 2>&1); then
