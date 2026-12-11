@@ -202,7 +202,8 @@ cs -secrets export-file
   the same recipient
 - An export reaches an ssh recipient through the post-quantum key it certifies:
   beside `<name>.pub`, `<name>.pq` holds that machine's `age1pq1...` key on one
-  line and `<name>.pq.sig` is the ssh key's signature over it, in the
+  line, which may end in CR LF, and `<name>.pq.sig` is the ssh key's signature
+  over the key and one newline, in the
   namespace `cs-secrets-pq`. An export encrypts to the `.pq` key only
   when the signature verifies against the pinned ssh key, so a pusher who
   swaps `.pq` cannot read the secrets. The namespace names no session: a

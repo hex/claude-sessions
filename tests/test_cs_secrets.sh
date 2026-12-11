@@ -1676,6 +1676,24 @@ test_export_refuses_a_link_at_this_machines_post_quantum_key() {
     done
 }
 
+# A checkout can rewrite line ends to CR LF. The signature covers the key and
+# one newline, the line cs writes, so a .pq whose line ends in CR LF still
+# certifies the key its ssh key signed.
+test_export_takes_a_pq_file_whose_line_ends_in_cr_lf() {
+    _use_real_age || return $?
+    _use_real_ssh_keygen || return $?
+    local meta="$CS_SESSIONS_ROOT/test-session/.cs" f out rc=0
+    local dir="$CS_SESSIONS_ROOT/test-session/.cs/age-recipients"
+    f="$meta/secrets.$(_machine_id).age"
+    "$CS_SECRETS_BIN" set api_key "sk_123" >/dev/null 2>&1 || return 1
+    _stage_pq_peer peer || { echo "  FAIL: fixture: could not stage the peer"; return 1; }
+    printf '%s\r\n' "$(age-keygen -y "$TEST_TMPDIR/peer.pq.key")" > "$dir/peer.pq" || return 1
+    out=$("$CS_SECRETS_BIN" export-file 2>&1) || rc=$?
+    assert_eq "0" "$rc" "the export exits 0: $out" || return 1
+    _age_decrypts_to "$TEST_TMPDIR/peer.pq.key" "$f" "sk_123" \
+        || { echo "  FAIL: the peer's post-quantum identity cannot decrypt the export"; return 1; }
+}
+
 # Whoever can push can replace a peer's .pq. A key the peer's pinned ssh key
 # did not sign, whether another key signed it or nothing did, is refused like
 # a missing one, and never encrypted to: the sync file stays as it was.
@@ -6057,6 +6075,7 @@ run_test test_import_file_refuses_an_age_older_than_1_3_0_for_an_age_file
 run_test test_first_export_publishes_this_machines_post_quantum_key
 run_test test_export_encrypts_to_a_peers_certified_post_quantum_key
 run_test test_export_refuses_a_link_at_this_machines_post_quantum_key
+run_test test_export_takes_a_pq_file_whose_line_ends_in_cr_lf
 run_test test_export_refuses_a_post_quantum_key_its_ssh_key_did_not_sign
 run_test test_export_refuses_a_signed_pq_file_that_is_not_one_post_quantum_key
 run_test test_export_switches_a_classic_earlier_age_key_to_post_quantum
