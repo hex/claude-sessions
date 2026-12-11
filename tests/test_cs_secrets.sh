@@ -3158,10 +3158,11 @@ _peer_recipient_file() {
     printf '%s' "$CS_SESSIONS_ROOT"/test-session/.cs/age-recipients/peer@*.pub
 }
 # A sync file someone who can push made by hand: encrypted to this machine's
-# key under the given file name, with no signature.
+# post-quantum key under the given file name, with no signature. That is the
+# key sync files are encrypted to, and no age version warns on it.
 _plant_unsigned_sync_file() {  # file name, json
     "$CS_SECRETS_BIN" age init >/dev/null 2>&1 || return 1
-    printf '%s\n' "$2" | age -r "$(cat "$HOME/.cs-secrets/id_ed25519.pub")" \
+    printf '%s\n' "$2" | age -r "$(age-keygen -y "$HOME/.cs-secrets/age-pq.key")" \
         -o "$CS_SESSIONS_ROOT/test-session/.cs/$1" || return 1
 }
 
@@ -3309,7 +3310,7 @@ SHIM
     chmod +x "$1/ssh-keygen"
 }
 _plant_unsigned_replacement() {  # output file, json
-    printf '%s\n' "$2" | age -r "$(cat "$HOME/.cs-secrets/id_ed25519.pub")" -o "$1"
+    printf '%s\n' "$2" | age -r "$(age-keygen -y "$HOME/.cs-secrets/age-pq.key")" -o "$1"
 }
 
 test_import_file_decrypts_the_bytes_it_verified() {
