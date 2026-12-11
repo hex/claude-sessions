@@ -204,7 +204,7 @@ _CS_LOCAL_NAMES='
 _cs_exported=$(compgen -e)
 for _cs_name in $_cs_exported; do
     case "$_CS_LOCAL_NAMES" in
-        *[[:space:]]"$_cs_name"[[:space:]]*) export -n "$_cs_name" ;;
+        *[[:space:]]"$_cs_name"[[:space:]]*) export -n "${_cs_name?}" ;;
     esac
 done
 unset _cs_name _cs_exported _CS_LOCAL_NAMES

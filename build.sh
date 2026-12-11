@@ -182,7 +182,7 @@ local_names_block() {
     echo '_cs_exported=$(compgen -e)'
     echo 'for _cs_name in $_cs_exported; do'
     echo '    case "$_CS_LOCAL_NAMES" in'
-    echo '        *[[:space:]]"$_cs_name"[[:space:]]*) export -n "$_cs_name" ;;'
+    echo '        *[[:space:]]"$_cs_name"[[:space:]]*) export -n "${_cs_name?}" ;;'
     echo '    esac'
     echo 'done'
     echo 'unset _cs_name _cs_exported _CS_LOCAL_NAMES'
