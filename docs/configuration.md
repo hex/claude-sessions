@@ -792,3 +792,18 @@ process and its hooks can find the session:
 - `CS_UPDATE_AVAILABLE` - Exported by a cs launch, never set by hand: the version a newer cs was found at. The cs-update mod reads it to draw the release-notes pane, and the settings pane (cs-panel) to name it on a second line of its masthead, `cs <version> available · run cs -update`. Absent when nothing is pending
 - `CS_UPDATE_DECLINED` - Exported by a cs launch, never set by hand: the pending version, when you declined it at a launch's offer to update. The cs-update mod then says in one line that the release is there instead of opening its pane. Absent otherwise
 - `CS_LIVE_LOCK_PID` - Set only for `.cs/local/pre-open`, never by hand: the pid in `.cs/session.lock` when that pid is a running process, empty otherwise. A pre-open reads it to tell whether the session is running instead of reading the lock (see [session-layout.md](session-layout.md))
+
+## Variables cs does not pass on
+
+As it starts, cs un-exports each inherited variable whose all-lowercase name
+a local variable of cs's bash code also uses, such as `out`, `name` or
+`line`. `./build.sh` collects the names from `lib/`, the hooks, the skills'
+scripts and the scripts beside `bin/cs`, and writes the list into `bin/cs`.
+The list can hold a few words that `local` precedes in a multi-line string or a
+here-document, such as `die` and `confirmed`. bash gives a
+local the export attribute of an exported variable of the same name, so
+without this a value cs keeps in such a local would reach every program cs
+runs while the local lives, and a long one makes the next of them fail with
+"Argument list too long". cs keeps the variable's value; claude, its hooks and
+every other program cs starts do not see it. Uppercase variables are never
+touched.

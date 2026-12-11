@@ -220,7 +220,10 @@ test_remove_force_refuses_when_session_holds_files_cs_did_not_create() {
 # A root can hold thousands of files cs did not create. The refusal names
 # every one on its one line however long that line gets: here 4,500 names of
 # 240 bytes, over a megabyte, more than one exec's arguments and environment
-# may carry on macOS or Linux.
+# may carry on macOS or Linux. cs runs with the names of the locals that hold
+# those names exported, as a user's shell may export them: a bash local takes
+# the export attribute of the variable it shadows, so each would carry the
+# megabyte into the environment of the next program cs runs.
 test_remove_force_refusal_names_every_foreign_entry_of_a_large_root() {
     local dir pad i=1 name names=() expected out rc=0
     dir=$(create_test_session f9)
@@ -233,7 +236,8 @@ test_remove_force_refusal_names_every_foreign_entry_of_a_large_root() {
     done
     expected=$(printf '%s, ' "${names[@]}")
     expected="${expected%, }"
-    out=$("$CS_BIN" -rm f9 --force </dev/null 2>&1) || rc=$?
+    out=$(env out=x foreign=x foreign_line=x line=x name=x \
+        "$CS_BIN" -rm f9 --force </dev/null 2>&1) || rc=$?
     assert_eq "1" "$rc" "--force refuses the session" || return 1
     assert_eq "Error: Session 'f9' holds files cs did not create: $expected. Add --delete-files to remove them with --force" \
         "$out" "the refusal names all 4,500 entries" || return 1
