@@ -235,6 +235,7 @@ CS_SKILLS=(
     feature
     unattended
     group
+    job
     write-as-me
     session-history
 )
@@ -1734,7 +1735,7 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "23fe72a032a447cb50b3ed7d7e036f8559da310ccd09d93e10d07cf37217a779  bin/cs"
+    "ad24a8b2a6cf963ee18d7ddddbb4befe1bc63ae3c7bc3c56a443857700fa7a80  bin/cs"
     "403dbe41b970d6a527072096f38ceb9ac54b9982439f2dba6bf52e7d2082ff68  bin/cs-secrets"
     "bcd5dbf8328ea1991a871ecb19a5ffd84b94aeb0526d2da2f6e5f1d94f363818  bin/cs-statusline"
     "324691a50519294a125520ee96e279bb02a08b1a4c2e4804cf9347c617521044  bin/cs-subagent-statusline"
@@ -1770,6 +1771,7 @@ CS_PAYLOAD_SHA256=(
     "582cfc190e91481e329e224f8b0a5bb68cb07cd6c84055502c876302478d80a3  skills/feature/SKILL.md"
     "9f9dbb57e42d9fcb8a9f97e85ac5c61685e024f0e4a31e953ef35e00d4fdf5a4  skills/unattended/SKILL.md"
     "4b124ccd6f923de4732e2c3c1053178ddd951f89ccc58288a9074efa6da03d01  skills/group/SKILL.md"
+    "12a42f5a13d62a1424d73ebbdeccf6de4ac1eb175fe8aacc30fc3ee2ae975572  skills/job/SKILL.md"
     "470bbdd41fe312195f002bd68ef833b299c0bc2eae8ccb9f6891bfaac07c58c9  skills/write-as-me/SKILL.md"
     "4f6dbff9af43bca68a8ef3db83051f2e08947b76002bd8000cbb7ab59ef1e986  skills/session-history/SKILL.md"
     "8d685eaad30fb421eb4e5dc93a081f2574f5a3315d3e874dea7f95c4421a3b49  skills/write-as-me/scripts/build-corpus.sh"
