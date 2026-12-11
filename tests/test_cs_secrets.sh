@@ -1566,6 +1566,23 @@ _age_decrypts_to() {
     grep -qF -- "$expected" <<< "$plain"
 }
 
+# cs encrypts only to post-quantum keys, which age 1.3.0 brought. An older
+# age on PATH is refused by its version and path, and the export does not
+# fall back to a password file in its place. CS_AGE_BIN is unset so the PATH
+# lookup is the one that finds it.
+test_export_refuses_an_age_older_than_1_3_0() {
+    local bindir="$TEST_TMPDIR/old-age" out rc=0
+    mkdir -p "$bindir"
+    printf '#!/bin/sh\necho v1.2.1\n' > "$bindir/age"
+    chmod +x "$bindir/age"
+    "$CS_SECRETS_BIN" set api_key "sk_123" >/dev/null 2>&1 || return 1
+    out=$(unset CS_AGE_BIN; PATH="$bindir:$PATH" "$CS_SECRETS_BIN" export-file 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the export exits 1: $out" || return 1
+    assert_eq "Error: age at $bindir/age is version v1.2.1; cs encrypts sync files only to post-quantum keys, which need age 1.3.0 or later. Upgrade it (brew upgrade age, or a release from https://github.com/FiloSottile/age/releases), or remove it and run 'cs -secrets age init' to install age 1.4.0." \
+        "$out" "the refusal names the version and the path" || return 1
+    assert_eq "" "$(ls "$CS_SESSIONS_ROOT/test-session/.cs" | grep '^secrets\.')" "no sync file of either kind is written" || return 1
+}
+
 # Codex (batch 1, round 2): the pin list lived at .cs/local/age-trusted, inside
 # the checkout. .cs/local is gitignored, but `git add -f` is not, so a push
 # carrying attacker.pub plus a pin list naming its fingerprint made a fresh
@@ -5487,6 +5504,7 @@ run_test test_sync_export_import_keep_values_off_argv
 run_test test_keychain_export_file_keeps_values_off_argv
 
 # age recipients
+run_test test_export_refuses_an_age_older_than_1_3_0
 run_test test_age_export_skips_rewrite_when_nothing_changed
 run_test test_age_recipient_digest_leaves_the_shells_own_locale_alone
 run_test test_age_add_reencrypts_an_unchanged_store
