@@ -1734,7 +1734,7 @@ CS_KNOWN_SHA256=(
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
     "fced298a04a9099fbbe02e293c0b5e7bf080fd025f16936ec519104af68bb341  bin/cs"
-    "0695f1daaa50db4e4b9f0ad11ffd85c120df5544b098eb5169e7c3b36e398112  bin/cs-secrets"
+    "e757b86d875d7d48c13e923ec2e4555b1a13e3b2bd74f225a286f8bdfe32a7a2  bin/cs-secrets"
     "bcd5dbf8328ea1991a871ecb19a5ffd84b94aeb0526d2da2f6e5f1d94f363818  bin/cs-statusline"
     "324691a50519294a125520ee96e279bb02a08b1a4c2e4804cf9347c617521044  bin/cs-subagent-statusline"
     "12d9604997a1b72088df338d259fbb475c13c3bedb0b611d91d50ebbab2914c5  hooks/cs-resolve.sh"

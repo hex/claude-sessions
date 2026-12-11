@@ -277,7 +277,8 @@ cs -secrets export-file
   that check when `cs -rm` removes the session can still write its files back
 - A `.pub` that arrives some other way, such as a `git pull` of someone's push,
   makes `export-file` refuse and print the `age add` command that pins it; pin it
-  only if you trust the key, otherwise delete the file
+  only if you trust the key, otherwise delete the file. The refusal lists a
+  `.pub` whose first line holds no key the same way, an empty file included
 - Nothing is pinned without an `age add` on this machine, except this
   machine's own key, which is pinned by its content whenever it is a
   recipient. A machine that exported before pinning existed and a fresh clone

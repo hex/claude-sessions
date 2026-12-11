@@ -2341,6 +2341,35 @@ test_export_refuses_an_unpinned_pushed_recipient() {
     assert_file_not_exists "$meta/secrets.$(_machine_id).enc" "the refusal must not fall back to a password export" || return 1
 }
 
+# A recipient file whose first line holds no key, a blank line or nothing at
+# all, is no key the export can encrypt to. The export names it as it names
+# a key this machine has not pinned, rather than leave it out unseen.
+test_export_names_a_recipient_file_whose_first_line_holds_no_key() {
+    _use_real_age || return $?
+    local meta="$CS_SESSIONS_ROOT/test-session/.cs"
+    local dir="$CS_SESSIONS_ROOT/test-session/.cs/age-recipients" f out rc=0
+    f="$meta/secrets.$(_machine_id).age"
+    _make_age_identity peer || { echo "  FAIL: could not create a test identity"; return 1; }
+    "$CS_SECRETS_BIN" set api_key "sk_123" >/dev/null 2>&1 || return 1
+    "$CS_SECRETS_BIN" export-file >/dev/null 2>&1 || { echo "  FAIL: first export failed"; return 1; }
+    cp "$f" "$TEST_TMPDIR/before.age"
+    { echo; cat "$TEST_TMPDIR/peer.pub"; } > "$dir/blank-first.pub"
+    : > "$dir/empty.pub"
+    out=$("$CS_SECRETS_BIN" export-file 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the export is refused: $out" || return 1
+    assert_eq "Error: refusing to export secrets for session 'test-session': these age recipients are not pinned on this machine:
+  blank-first.pub
+  empty.pub
+A recipient file can arrive with a git pull. If you trust a key, pin it with:
+$(printf '  cs -secrets --session %q age add %q' test-session "$dir/blank-first.pub")
+$(printf '  cs -secrets --session %q age add %q' test-session "$dir/empty.pub")
+Otherwise delete the file." "$out" "the refusal names both files" || return 1
+    if ! cmp -s "$f" "$TEST_TMPDIR/before.age"; then
+        echo "  FAIL: the refused export rewrote the age sync file"
+        return 1
+    fi
+}
+
 # A clone chooses the name of a recipient file it pushes. The export's refusal
 # lists it, age list names it and age add, given the pin command's path,
 # reports it, each as a plain name: each character a plain name lacks becomes _.
@@ -6201,6 +6230,7 @@ run_test test_age_recipient_digest_leaves_the_shells_own_locale_alone
 run_test test_age_add_reencrypts_an_unchanged_store
 run_test test_age_remove_reencrypts_an_unchanged_store
 run_test test_export_refuses_an_unpinned_pushed_recipient
+run_test test_export_names_a_recipient_file_whose_first_line_holds_no_key
 run_test test_recipient_names_a_clone_chose_print_as_plain_names
 run_test test_age_list_preview_drops_control_bytes
 run_test test_age_list_previews_only_a_recipient_files_first_line
