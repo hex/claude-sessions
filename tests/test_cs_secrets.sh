@@ -1676,6 +1676,64 @@ test_export_refuses_a_link_at_this_machines_post_quantum_key() {
     done
 }
 
+# The pin is checked on the very key the export read from <name>.pub and
+# verified the .pq against. A local writer that swaps the .pub to its own key
+# for that read, and back before any later read, gets nothing encrypted to its
+# post-quantum key: the fake ssh-keygen swaps zz-victim.pub to the attacker's
+# key before this machine's own .pq is verified in the recipient pass, which
+# comes just before zz-victim's, and puts the victim's back once zz-victim's
+# .pq is verified. zz-victim.pq is the attacker's, signed by the attacker.
+test_export_checks_the_pin_on_the_key_it_verified_the_pq_against() {
+    _use_real_age || return $?
+    _use_real_ssh_keygen || return $?
+    local meta="$CS_SESSIONS_ROOT/test-session/.cs" f out rc=0 key_type key_body rest name
+    local dir="$CS_SESSIONS_ROOT/test-session/.cs/age-recipients" fake="$TEST_TMPDIR/fake-bin"
+    f="$meta/secrets.$(_machine_id).age"
+    "$CS_SECRETS_BIN" set api_key "sk_123" >/dev/null 2>&1 || return 1
+    for name in victim attacker; do
+        _make_ssh_identity "$name" || return 1
+        read -r key_type key_body rest < "$TEST_TMPDIR/$name.ssh.pub"
+        printf '%s %s\n' "$key_type" "$key_body" > "$TEST_TMPDIR/$name.pub"
+    done
+    cp "$TEST_TMPDIR/victim.pub" "$TEST_TMPDIR/zz-victim.pub"
+    "$CS_SECRETS_BIN" age add "$TEST_TMPDIR/zz-victim.pub" >/dev/null 2>&1 || { echo "  FAIL: fixture: age add"; return 1; }
+    age-keygen -pq -o "$TEST_TMPDIR/attacker.pq.key" 2>/dev/null || return 1
+    age-keygen -y "$TEST_TMPDIR/attacker.pq.key" > "$dir/zz-victim.pq" || return 1
+    ssh-keygen -q -Y sign -f "$TEST_TMPDIR/attacker.ssh" -n cs-secrets-pq < "$dir/zz-victim.pq" > "$dir/zz-victim.pq.sig" 2>/dev/null || return 1
+    # Publishes this machine's .pq, so the export below verifies it first.
+    "$CS_SECRETS_BIN" export-file >/dev/null 2>&1 && { echo "  FAIL: fixture: the first export took the attacker's .pq"; return 1; }
+    assert_file_exists "$dir/$(_machine_id).pq.sig" "fixture: this machine's .pq is published" || return 1
+
+    mkdir -p "$fake" || return 1
+    cat > "$fake/ssh-keygen" <<FAKE
+#!/bin/bash
+if [ "\$1" = -Y ] && [ "\$2" = verify ]; then
+    n=\$(( \$(cat "$TEST_TMPDIR/verify-calls" 2>/dev/null || echo 0) + 1 ))
+    echo "\$n" > "$TEST_TMPDIR/verify-calls"
+    [ "\$n" -eq 2 ] && cp "$TEST_TMPDIR/attacker.pub" "$dir/zz-victim.pub"
+    prev="" allowed=""
+    for a in "\$@"; do [ "\$prev" = -f ] && allowed="\$a"; prev="\$a"; done
+    grep -qF "$(cut -d' ' -f2 "$TEST_TMPDIR/attacker.pub")" "\$allowed" && touch "$TEST_TMPDIR/verified-against-attacker"
+    "$(command -v ssh-keygen)" "\$@"
+    rc=\$?
+    [ "\$n" -eq 3 ] && cp "$TEST_TMPDIR/victim.pub" "$dir/zz-victim.pub"
+    exit \$rc
+fi
+exec "$(command -v ssh-keygen)" "\$@"
+FAKE
+    chmod +x "$fake/ssh-keygen" || return 1
+    out=$(PATH="$fake:$PATH" "$CS_SECRETS_BIN" export-file 2>&1) || rc=$?
+    assert_file_exists "$TEST_TMPDIR/verified-against-attacker" "the swap reached the verify of zz-victim's .pq: $out" || return 1
+    assert_eq "$(cat "$TEST_TMPDIR/victim.pub")" "$(cat "$dir/zz-victim.pub")" "zz-victim.pub holds the victim's key again" || return 1
+    assert_eq "1" "$rc" "the export refuses: $out" || return 1
+    assert_eq "Error: refusing to export secrets for session 'test-session': these age recipients are not pinned on this machine:
+  zz-victim.pub
+A recipient file can arrive with a git pull. If you trust a key, pin it with:
+$(printf '  cs -secrets --session %q age add %q' test-session "$dir/zz-victim.pub")
+Otherwise delete the file." "$out" "the refusal names the file whose key was not pinned when it was read" || return 1
+    assert_file_not_exists "$f" "no sync file is written" || return 1
+}
+
 # A checkout can rewrite line ends to CR LF. The signature covers the key and
 # one newline, the line cs writes, so a .pq whose line ends in CR LF still
 # certifies the key its ssh key signed.
@@ -6075,6 +6133,7 @@ run_test test_import_file_refuses_an_age_older_than_1_3_0_for_an_age_file
 run_test test_first_export_publishes_this_machines_post_quantum_key
 run_test test_export_encrypts_to_a_peers_certified_post_quantum_key
 run_test test_export_refuses_a_link_at_this_machines_post_quantum_key
+run_test test_export_checks_the_pin_on_the_key_it_verified_the_pq_against
 run_test test_export_takes_a_pq_file_whose_line_ends_in_cr_lf
 run_test test_export_refuses_a_post_quantum_key_its_ssh_key_did_not_sign
 run_test test_export_refuses_a_signed_pq_file_that_is_not_one_post_quantum_key
