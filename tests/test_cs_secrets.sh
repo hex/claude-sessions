@@ -1585,7 +1585,7 @@ _age_stanza_types() {  # file
 # This machine gets a post-quantum key beside its ssh key, and the first
 # export publishes it next to the recipient file that holds the ssh key: the
 # public key in <name>.pq and the ssh key's signature over it in
-# <name>.pq.sig, in the session's cs-secrets-pq namespace.
+# <name>.pq.sig, in the cs-secrets-pq namespace.
 test_first_export_publishes_this_machines_post_quantum_key() {
     _use_real_age || return $?
     _use_real_ssh_keygen || return $?
@@ -1602,19 +1602,19 @@ test_first_export_publishes_this_machines_post_quantum_key() {
         *) echo "  FAIL: the published key is not an age1pq1 key"; return 1 ;;
     esac
     ssh_key=$(cat "$dir/$(_machine_id).pub")
-    _ssh_signature_verifies "$dir/$(_machine_id).pq" "$ssh_key" "cs-secrets-pq@test-session" \
-        || { echo "  FAIL: the .pq.sig is not this machine's ssh key's signature in the cs-secrets-pq@test-session namespace"; return 1; }
+    _ssh_signature_verifies "$dir/$(_machine_id).pq" "$ssh_key" "cs-secrets-pq" \
+        || { echo "  FAIL: the .pq.sig is not this machine's ssh key's signature in the cs-secrets-pq namespace"; return 1; }
 }
 
 # What a peer's cs publishes beside the recipient file <recipient>.pub: a
 # new post-quantum identity in $TEST_TMPDIR/<name>.pq.key, its public key in
 # <recipient>.pq, and in <recipient>.pq.sig the signature over it by the ssh
-# key in <signer>, in the session's cs-secrets-pq namespace.
+# key in <signer>, in the cs-secrets-pq namespace.
 _publish_pq_key() {  # name, recipient, signer ssh key file
     local dir="$CS_SESSIONS_ROOT/test-session/.cs/age-recipients"
     age-keygen -pq -o "$TEST_TMPDIR/$1.pq.key" 2>/dev/null || return 1
     age-keygen -y "$TEST_TMPDIR/$1.pq.key" > "$dir/$2.pq" || return 1
-    ssh-keygen -q -Y sign -f "$3" -n cs-secrets-pq@test-session < "$dir/$2.pq" > "$dir/$2.pq.sig" 2>/dev/null || return 1
+    ssh-keygen -q -Y sign -f "$3" -n cs-secrets-pq < "$dir/$2.pq" > "$dir/$2.pq.sig" 2>/dev/null || return 1
 }
 
 # A peer machine as a cs that publishes post-quantum keys leaves it, built
@@ -1701,7 +1701,7 @@ The machine that owns each must run 'cs -secrets export-file' with a cs that pub
   cs -secrets --session test-session age remove peer"
     for signer in intruder unsigned; do
         if [ "$signer" = intruder ]; then
-            ssh-keygen -q -Y sign -f "$TEST_TMPDIR/intruder.ssh" -n cs-secrets-pq@test-session < "$dir/peer.pq" > "$dir/peer.pq.sig" 2>/dev/null || return 1
+            ssh-keygen -q -Y sign -f "$TEST_TMPDIR/intruder.ssh" -n cs-secrets-pq < "$dir/peer.pq" > "$dir/peer.pq.sig" 2>/dev/null || return 1
         else
             rm -f "$dir/peer.pq.sig"
         fi
@@ -1737,7 +1737,7 @@ test_export_refuses_a_signed_pq_file_that_is_not_one_post_quantum_key() {
             classic) printf '%s\n' "$classic" > "$dir/peer.pq" ;;
             two-lines) printf '%s\n%s\n' "$(age-keygen -y "$TEST_TMPDIR/peer.pq.key")" "$classic" > "$dir/peer.pq" ;;
         esac
-        ssh-keygen -q -Y sign -f "$TEST_TMPDIR/peer.ssh" -n cs-secrets-pq@test-session < "$dir/peer.pq" > "$dir/peer.pq.sig" 2>/dev/null || return 1
+        ssh-keygen -q -Y sign -f "$TEST_TMPDIR/peer.ssh" -n cs-secrets-pq < "$dir/peer.pq" > "$dir/peer.pq.sig" 2>/dev/null || return 1
         rc=0
         out=$("$CS_SECRETS_BIN" export-file 2>&1) || rc=$?
         assert_eq "1" "$rc" "$content: the export exits 1" || return 1
@@ -1799,7 +1799,7 @@ These recipients have no post-quantum key signed by their ssh key:
 The machine that owns each must run 'cs -secrets export-file' with a cs that publishes a post-quantum key. To stop sharing with one instead:
   cs -secrets --session test-session age remove older" "$out" "the refusal names the peer" || return 1
     assert_eq "" "$(find "$meta" -maxdepth 1 -name 'secrets.*')" "no sync file is written" || return 1
-    _ssh_signature_verifies "$dir/$(_machine_id).pq" "$(cat "$dir/$(_machine_id).pub")" "cs-secrets-pq@test-session" \
+    _ssh_signature_verifies "$dir/$(_machine_id).pq" "$(cat "$dir/$(_machine_id).pub")" "cs-secrets-pq" \
         || { echo "  FAIL: the refused export left no verified post-quantum key of this machine's"; return 1; }
 }
 
@@ -1912,7 +1912,7 @@ test_export_reencrypts_when_a_peers_post_quantum_key_changes() {
     mv "$TEST_TMPDIR/peer.pq.key" "$TEST_TMPDIR/peer.old.pq.key"
     age-keygen -pq -o "$TEST_TMPDIR/peer.pq.key" 2>/dev/null || return 1
     age-keygen -y "$TEST_TMPDIR/peer.pq.key" > "$dir/peer.pq" || return 1
-    ssh-keygen -q -Y sign -f "$TEST_TMPDIR/peer.ssh" -n cs-secrets-pq@test-session < "$dir/peer.pq" > "$dir/peer.pq.sig" 2>/dev/null || return 1
+    ssh-keygen -q -Y sign -f "$TEST_TMPDIR/peer.ssh" -n cs-secrets-pq < "$dir/peer.pq" > "$dir/peer.pq.sig" 2>/dev/null || return 1
     "$CS_SECRETS_BIN" export-file >/dev/null 2>&1 || { echo "  FAIL: export after the re-key failed"; return 1; }
     _age_decrypts_to "$TEST_TMPDIR/peer.pq.key" "$f" "sk_123" \
         || { echo "  FAIL: the peer's new post-quantum key cannot decrypt the export"; return 1; }
@@ -3154,7 +3154,7 @@ _peer_exports() {  # secret name, value
     "$CS_SECRETS_BIN" age init >/dev/null 2>&1 || return 1
     USER=peer HOME="$peer_home" "$CS_SECRETS_BIN" age add "$own_pubkey" >/dev/null 2>&1 || return 1
     age-keygen -y "$HOME/.cs-secrets/age-pq.key" > "$dir/id_ed25519.pq" || return 1
-    ssh-keygen -q -Y sign -f "$HOME/.cs-secrets/id_ed25519" -n cs-secrets-pq@test-session \
+    ssh-keygen -q -Y sign -f "$HOME/.cs-secrets/id_ed25519" -n cs-secrets-pq \
         < "$dir/id_ed25519.pq" > "$dir/id_ed25519.pq.sig" 2>/dev/null || return 1
     USER=peer HOME="$peer_home" "$CS_SECRETS_BIN" set "$1" "$2" >/dev/null 2>&1 || return 1
     USER=peer HOME="$peer_home" "$CS_SECRETS_BIN" export-file >/dev/null 2>&1 || return 1
@@ -5647,61 +5647,6 @@ _mac_encrypted_secrets() {
         "$CS_SECRETS_BIN" "$@"
 }
 
-# Session <name> as a machine leaves it after an export with a pinned peer:
-# a secret E1, and in its recipients this machine's .pq and the peer's, each
-# signed for <name>. The peer's ssh key is $TEST_TMPDIR/peer.ssh.
-_stage_session_with_a_post_quantum_peer() {  # session
-    local dir="$CS_SESSIONS_ROOT/$1/.cs/age-recipients" key_type key_body rest
-    mkdir -p "$dir"
-    "$CS_SECRETS_BIN" --session "$1" set E1 "value-enc" >/dev/null 2>&1 || return 1
-    [ -f "$TEST_TMPDIR/peer.ssh" ] || _make_ssh_identity peer || return 1
-    read -r key_type key_body rest < "$TEST_TMPDIR/peer.ssh.pub"
-    printf '%s %s\n' "$key_type" "$key_body" > "$TEST_TMPDIR/peer.pub"
-    "$CS_SECRETS_BIN" --session "$1" age add "$TEST_TMPDIR/peer.pub" >/dev/null 2>&1 || return 1
-    [ -f "$TEST_TMPDIR/peer.pq.key" ] || age-keygen -pq -o "$TEST_TMPDIR/peer.pq.key" 2>/dev/null || return 1
-    age-keygen -y "$TEST_TMPDIR/peer.pq.key" > "$dir/peer.pq" || return 1
-    ssh-keygen -q -Y sign -f "$TEST_TMPDIR/peer.ssh" -n "cs-secrets-pq@$1" < "$dir/peer.pq" > "$dir/peer.pq.sig" 2>/dev/null || return 1
-    "$CS_SECRETS_BIN" --session "$1" export-file >/dev/null 2>&1
-}
-
-# A .pq.sig is made in a namespace that names the session, so a rename leaves
-# every one signed for the old name. rename signs this machine's own
-# post-quantum key again for the new name, and names each peer whose
-# signature no longer verifies: an export under the new name refuses that
-# peer until its machine exports in the renamed session. With no age to read
-# this machine's post-quantum key, it says it could not sign it, and the
-# rename still exits 0 with every value moved.
-test_rename_signs_this_machines_post_quantum_key_again_and_names_peers_signed_for_the_old_name() {
-    _use_real_age || return $?
-    _use_real_ssh_keygen || return $?
-    local dir="$CS_SESSIONS_ROOT/bravo/.cs/age-recipients" out rc=0 own_ssh
-    _RN_BIN=$(_make_fake_security)
-    _stage_session_with_a_post_quantum_peer alpha || { echo "  FAIL: fixture: could not stage alpha"; return 1; }
-    mv "$CS_SESSIONS_ROOT/alpha" "$CS_SESSIONS_ROOT/bravo"
-
-    out=$(_mac_encrypted_secrets --session alpha rename bravo 2>&1) || rc=$?
-    assert_eq "0" "$rc" "rename exits 0: $out" || return 1
-    assert_eq "Published this machine's post-quantum key as $(_machine_id).pq
-Warning: peer's post-quantum key is signed for session 'alpha'; the machine that owns peer must run 'cs -secrets export-file' in session 'bravo' before the next export here succeeds.
-Moved the secrets of session 'alpha' to 'bravo'" "$out" "rename signs this machine's key again and names the peer" || return 1
-    own_ssh=$(cat "$dir/$(_machine_id).pub")
-    assert_eq "$(age-keygen -y "$HOME/.cs-secrets/age-pq.key")" "$(cat "$dir/$(_machine_id).pq")" \
-        "this machine's .pq holds its post-quantum key" || return 1
-    _ssh_signature_verifies "$dir/$(_machine_id).pq" "$own_ssh" "cs-secrets-pq@bravo" \
-        || { echo "  FAIL: this machine's .pq.sig does not verify in the cs-secrets-pq@bravo namespace"; return 1; }
-
-    _stage_session_with_a_post_quantum_peer charlie || { echo "  FAIL: fixture: could not stage charlie"; return 1; }
-    mv "$CS_SESSIONS_ROOT/charlie" "$CS_SESSIONS_ROOT/delta"
-    rc=0
-    out=$(CS_AGE_BIN="$TEST_TMPDIR/no-such-age" _mac_encrypted_secrets --session charlie rename delta 2>&1) || rc=$?
-    assert_eq "0" "$rc" "with no age, rename exits 0: $out" || return 1
-    assert_eq "Error: age not found. Run: cs -secrets age init
-Warning: could not sign this machine's post-quantum key $(_machine_id).pq for session 'delta'; the next export there signs it
-Warning: peer's post-quantum key is signed for session 'charlie'; the machine that owns peer must run 'cs -secrets export-file' in session 'delta' before the next export here succeeds.
-Moved the secrets of session 'charlie' to 'delta'" "$out" "with no age, rename says it could not sign this machine's key" || return 1
-    assert_eq "value-enc" "$("$CS_SECRETS_BIN" --session delta get E1 2>&1)" "with no age, the encrypted store moved" || return 1
-}
-
 test_rename_on_the_encrypted_backend_moves_the_keychain_entries() {
     _seed_renamed_session || { echo "  FAIL: fixture: could not seed alpha's stores"; return 1; }
     local out rc=0
@@ -6167,7 +6112,6 @@ run_test test_rename_takes_the_new_name_literally
 run_test test_rename_refuses_a_second_name
 run_test test_rename_refuses_while_the_old_session_directory_exists
 run_test test_rename_on_the_encrypted_backend_moves_the_keychain_entries
-run_test test_rename_signs_this_machines_post_quantum_key_again_and_names_peers_signed_for_the_old_name
 run_test test_rename_on_the_encrypted_backend_refuses_what_the_keychain_holds_or_hides
 run_test test_rename_that_fails_partway_puts_every_value_back_under_the_old_name
 run_test test_rename_that_cannot_put_a_failed_move_back_keeps_the_marker

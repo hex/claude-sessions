@@ -119,8 +119,6 @@ cs -secrets --session old-name rename new-name
 
 `rename` refuses while the sessions root still has the old name, when it does not have the new one, when either name is a feature session (`<base>@<task>`), which keeps its base's secrets, and when the new name already has Keychain secrets, an encrypted store or age state. It never merges or overwrites. It takes the same per-session locks as `set`, `rm`, `purge`, `export-file`, `age add` and `age remove`, for both names, so a write that lands during a rename moves with the session or waits for the move. An `age add`, `age remove` or `export-file` for the old name that waited then refuses it, since that session no longer exists. On a Mac it reads and moves Keychain entries on either backend, since the Keychain keeps what a session stored there after you switch to the encrypted backend, and it refuses when it cannot read the Keychain. Elsewhere it reads the Keychain only on the Keychain backend.
 
-Each machine signs its `.pq` in a namespace that names the session (`cs-secrets-pq@<session>`), so a move leaves every `.pq.sig` signed for the old name. Once every value is under the new name, `rename` signs this machine's `.pq` again for the new name, from `~/.cs-secrets/age-pq.key` and never from the `.pq` it finds, when this machine already has its ssh and post-quantum keys; it makes no key. For each other recipient whose `.pq.sig` verified for the old name and does not for the new one, it prints `Warning: <name>'s post-quantum key is signed for session '<old>'; the machine that owns <name> must run 'cs -secrets export-file' in session '<new>' before the next export here succeeds.` on stderr. Until then an export under the new name refuses that recipient. Neither step can make `rename` exit nonzero: it names on stderr any step it cannot do.
-
 A move that fails, or gets a Ctrl-C or `kill`, puts back what it moved and exits with an error. Once every value is under the new name, neither Ctrl-C, `kill` nor a lock file it cannot remove stops it: it finishes and exits 0, names any such lock file on stderr for you to remove, and the picker never moves the directory back away from its secrets. A move that `kill -9` ends, or that cannot put a value back, still loses no secret. `rename` stores every Keychain entry under the new name and reads it back before it deletes any old entry, and links each file under the new name before it unlinks the old one. `~/.cs-secrets/.rename.<old>` records the move until it finishes, so running the same command again completes it. While that file exists, `rename` refuses to move the old name to any other name and prints the command that finishes the first move. `rename` reads the file only once it holds both names' write locks, so a second `rename` that waited on the first finds it.
 
 ### No session name?
@@ -205,11 +203,12 @@ cs -secrets export-file
 - An export reaches an ssh recipient through the post-quantum key it certifies:
   beside `<name>.pub`, `<name>.pq` holds that machine's `age1pq1...` key on one
   line and `<name>.pq.sig` is the ssh key's signature over it, in the
-  namespace `cs-secrets-pq@<session>`. An export encrypts to the `.pq` key only
+  namespace `cs-secrets-pq`. An export encrypts to the `.pq` key only
   when the signature verifies against the pinned ssh key, so a pusher who
-  swaps `.pq` cannot read the secrets. The signature names the session, so
-  `rename` signs this machine's `.pq` again for the new name and names each
-  peer whose `.pq.sig` no longer verifies (see Renaming a session)
+  swaps `.pq` cannot read the secrets. The namespace names no session: a
+  machine has one post-quantum key for every session, so machines that name
+  the same repo's session differently accept each other's `.pq`, and a
+  `rename` leaves every `.pq.sig` valid
 - An export encrypts to an `age1pq1...` key added directly as it stands. The
   key signs nothing, so no import takes a sync file on its account
 - cs encrypts to no classic key. `age add` refuses a classic `age1...`
