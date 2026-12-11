@@ -8,7 +8,7 @@ source "$SCRIPT_DIR/test_lib.sh"
 CS_BIN="$SCRIPT_DIR/../bin/cs"
 
 setup() {
-    TEST_TMPDIR="$(mktemp -d)"
+    TEST_TMPDIR="$(make_temp_dir test_commit_paths)"
     TEST_TMPDIR="$(cd "$TEST_TMPDIR" && pwd -P)"
     export HOME="$TEST_TMPDIR/home"
     mkdir -p "$HOME"
