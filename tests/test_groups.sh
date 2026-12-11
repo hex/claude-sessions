@@ -99,7 +99,7 @@ test_opening_a_group_attaches_each_member_as_its_own_token() {
     assert_eq "0" "$rc" "the group opens: $out" || return 1
     assert_eq "--add-dir=$game" "$(_argv | sed -n 1p)" "the first member is the first argument, one token" || return 1
     assert_eq "--add-dir=$backend" "$(_argv | sed -n 2p)" "the second member is its own token, the folder its link leads to" || return 1
-    assert_eq "--name" "$(_argv | sed -n 3p)" "--name follows the members" || return 1
+    assert_eq "--name" "$(_argv | sed -n 5p)" "--name follows the members and the group's --settings <file>" || return 1
     assert_eq "/color red" "$(_argv | tail -n 1)" "the launch prompt is last and unchanged" || return 1
     assert_eq "2" "$(_argv | grep -c '^--add-dir=')" "one --add-dir per member" || return 1
 
@@ -112,6 +112,50 @@ test_opening_a_group_attaches_each_member_as_its_own_token() {
     assert_eq "--add-dir=$backend" "$(_argv | sed -n 1p)" "the other member is still attached" || return 1
     assert_eq "1" "$(_argv | grep -c '^--add-dir=')" "the removed member gets no --add-dir" || return 1
     assert_eq "/color red" "$(_argv | tail -n 1)" "the launch prompt is still last" || return 1
+}
+
+# Each start of a group writes .cs/local/group/deny.json whole: its deny
+# rules are Edit, Write and NotebookEdit under each attached member's .cs,
+# in four letter cases, rooted at / (the //abs form), and claude gets the
+# file with --settings, two tokens after the --add-dir tokens and before
+# --name. A member left out gets no rule, and the next start rewrites the
+# file without it (architecture 5.1, 7.10; step 0).
+test_a_group_start_denies_its_claude_each_members_records() {
+    local game backend file out
+    create_test_session studio > /dev/null
+    game=$(create_test_session_with_git game)
+    backend=$(create_test_session backend)
+    _in_group studio add game --consent no > /dev/null || return 1
+    _in_group studio add backend --consent no > /dev/null || return 1
+    printf 'claude_session_color: red\n' >> "$CS_SESSIONS_ROOT/studio/.cs/local/state"
+    file="$CS_SESSIONS_ROOT/studio/.cs/local/group/deny.json"
+    out=$("$CS_BIN" studio < /dev/null 2>&1) || { printf '%s\n' "$out"; return 1; }
+    assert_eq "$(printf '%s\n' "--add-dir=$game" "--add-dir=$backend" --settings "$file" --name)" "$(_argv | sed -n 1,5p)" \
+        "the members, then --settings and its file as two tokens, then --name" || return 1
+    assert_eq "/color red" "$(_argv | tail -n 1)" "the launch prompt is last and unchanged" || return 1
+    assert_eq "$(printf '%s\n' \
+        "Edit(/$game/.cs/**)" "Edit(/$game/.cS/**)" "Edit(/$game/.Cs/**)" "Edit(/$game/.CS/**)" \
+        "Write(/$game/.cs/**)" "Write(/$game/.cS/**)" "Write(/$game/.Cs/**)" "Write(/$game/.CS/**)" \
+        "NotebookEdit(/$game/.cs/**)" "NotebookEdit(/$game/.cS/**)" "NotebookEdit(/$game/.Cs/**)" "NotebookEdit(/$game/.CS/**)" \
+        "Edit(/$backend/.cs/**)" "Edit(/$backend/.cS/**)" "Edit(/$backend/.Cs/**)" "Edit(/$backend/.CS/**)" \
+        "Write(/$backend/.cs/**)" "Write(/$backend/.cS/**)" "Write(/$backend/.Cs/**)" "Write(/$backend/.CS/**)" \
+        "NotebookEdit(/$backend/.cs/**)" "NotebookEdit(/$backend/.cS/**)" "NotebookEdit(/$backend/.Cs/**)" "NotebookEdit(/$backend/.CS/**)")" \
+        "$(jq -r '.permissions.deny[]' "$file")" "twelve rules per member, each path rooted at / by a leading //" || return 1
+    case "$(sed -n 1p "$file" | cut -c1-1)$(jq -r '.permissions.deny[0]' "$file" | cut -c1-7)" in
+        '{Edit(//') ;;
+        *) echo "  FAIL: the rules are not in the //abs form: $(cat "$file")"; return 1 ;;
+    esac
+    assert_eq '{"permissions":{}}' "$(jq -c 'del(.permissions.deny)' "$file")" "the file holds the deny rules and nothing else" || return 1
+
+    rm -rf "$backend"
+    out=$("$CS_BIN" studio <<< n 2>&1) || { printf '%s\n' "$out"; return 1; }
+    assert_eq "$(printf '%s\n' "--add-dir=$game" --settings "$file" --name)" "$(_argv | sed -n 1,4p)" \
+        "the member left out has no --add-dir, and --settings stays" || return 1
+    assert_eq "$(printf '%s\n' \
+        "Edit(/$game/.cs/**)" "Edit(/$game/.cS/**)" "Edit(/$game/.Cs/**)" "Edit(/$game/.CS/**)" \
+        "Write(/$game/.cs/**)" "Write(/$game/.cS/**)" "Write(/$game/.Cs/**)" "Write(/$game/.CS/**)" \
+        "NotebookEdit(/$game/.cs/**)" "NotebookEdit(/$game/.cS/**)" "NotebookEdit(/$game/.Cs/**)" "NotebookEdit(/$game/.CS/**)")" \
+        "$(jq -r '.permissions.deny[]' "$file")" "the next start rewrites the file whole, with no rule for the member left out" || return 1
 }
 
 # A resume that fails starts claude a second time in the same open; the
@@ -2866,6 +2910,7 @@ test_cs_rm_force_abandons_a_groups_open_jobs() {
 }
 
 run_test test_opening_a_group_attaches_each_member_as_its_own_token
+run_test test_a_group_start_denies_its_claude_each_members_records
 run_test test_a_group_is_not_served_with_remote
 run_test test_group_add_refuses_what_cannot_be_a_member
 run_test test_group_add_and_rm_write_the_roster_and_the_consent

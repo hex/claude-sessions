@@ -134,12 +134,13 @@ _group_member_folder() {  # member
 # gets one --add-dir=<folder> token per member it can attach, appended to
 # _CS_CLAUDE_ARGS after the rails and before the site's arguments, each
 # folder in the = form so the prompt after the options is never read as one
-# more folder. A member left out is named on one line, once per process (the
-# resume that fails starts claude a second time). Anything else attaches
-# nothing.
+# more folder. Then --settings and the group's deny.json, written whole at
+# this start (_group_deny_json), as two tokens. A member left out is named
+# on one line, once per process (the resume that fails starts claude a
+# second time), and gets no rule. Anything else attaches nothing.
 _GROUP_ATTACH_NAMED=""
 _group_attach_args() {  # session name
-    local name="$1" members m out
+    local name="$1" members m out folders="" deny
     case "$name" in
         *@*) return 0 ;;
     esac
@@ -147,11 +148,34 @@ _group_attach_args() {  # session name
     while IFS= read -r m; do
         if out=$(_group_member_folder "$m"); then
             _CS_CLAUDE_ARGS+=("--add-dir=$out")
+            folders="$folders$out"$'\n'
         elif [ -z "$_GROUP_ATTACH_NAMED" ]; then
             warn "$name: member $m is not attached: $out. Remove it with /group remove $m, or fix it and reopen."
         fi
     done <<< "$members"
     _GROUP_ATTACH_NAMED=1
+    deny="$SESSIONS_ROOT/$name/.cs/local/group/deny.json"
+    cs_write_atomic "$deny" _group_deny_json "$folders" \
+        || error "$name: cs cannot write $deny, so its claude would start free to write in its members' .cs folders. Fix it, then reopen."
+    _CS_CLAUDE_ARGS+=(--settings "$deny")
+}
+
+# The settings a group's claude starts with (architecture 7.10, design 3.3,
+# step 0): for each member folder of <folders>, one per line, a deny rule
+# per tool (Edit, Write, NotebookEdit) and per letter case of .cs (.cs, .cS,
+# .Cs, .CS), on that folder's .cs/**. Each folder is absolute, so "/" before
+# it makes the //abs form, which Claude Code roots at /; a single leading /
+# roots a rule at the settings file's folder. The folders hold no [, ], *, ?
+# or line break (_group_member_folder), which a rule would read as a
+# pattern.
+_group_deny_json() {  # folders
+    jq -n --arg folders "$1" '
+        {permissions: {deny: [
+            $folders | split("\n")[] | select(length > 0) as $x
+            | ("Edit", "Write", "NotebookEdit") as $tool
+            | (".cs", ".cS", ".Cs", ".CS") as $spell
+            | "\($tool)(/\($x)/\($spell)/**)"
+        ]}}'
 }
 
 # <file>'s lines, then <line> when it is not among them.
