@@ -2621,6 +2621,55 @@ test_import_file_still_reads_a_file_encrypted_to_the_earlier_age_key() {
     assert_eq "vb" "$("$CS_SECRETS_BIN" get from_before 2>&1)" "the secret is imported (import said: $rc $out)" || return 1
 }
 
+# age writes warnings to stderr; age 1.4 warns on a file encrypted to a
+# classic key. An import passes age's stderr through unchanged when the file
+# decrypts, and prints none of it when the file does not: that one is another
+# machine's. The export's check of its own unchanged file keeps it too. The
+# age cs finds is a wrapper that writes a known line to stderr on every run
+# and records its arguments, so the case that prints nothing shows age ran.
+test_import_file_passes_age_stderr_through_only_when_the_file_decrypts() {
+    _use_real_age || return $?
+    _use_real_ssh_keygen || return $?
+    local meta="$CS_SESSIONS_ROOT/test-session/.cs" bindir="$TEST_TMPDIR/warning-age" real_age out rc=0
+    real_age=$(command -v age)
+    mkdir -p "$bindir"
+    cat > "$bindir/age" <<EOF
+#!/bin/sh
+printf '%s\n' "\$*" >> '$bindir/argv'
+echo "age: warning: test-warning-line" >&2
+exec '$real_age' "\$@"
+EOF
+    chmod +x "$bindir/age"
+    _plant_unsigned_sync_file "secrets.peer@example.age" '{"from_peer":"vp"}' \
+        || { echo "  FAIL: fixture: could not plant the sync file"; return 1; }
+
+    out=$(unset CS_AGE_BIN; PATH="$bindir:$PATH" "$CS_SECRETS_BIN" import-file --allow-unsigned 2>&1) || rc=$?
+    assert_eq "0" "$rc" "the import exits 0: $out" || return 1
+    assert_eq "age: warning: test-warning-line
+Imported 1 secret(s) from 1 sync file(s)." "$out" "age's stderr is printed for a file that decrypts" || return 1
+
+    rm -f "$meta/secrets.peer@example.age" "$bindir/argv"
+    _make_age_identity other || return 1
+    printf '%s\n' '{"from_other":"vo"}' | age -r "$(cat "$TEST_TMPDIR/other.pub")" -o "$meta/secrets.other@example.age" || return 1
+    rc=0
+    out=$(unset CS_AGE_BIN; PATH="$bindir:$PATH" "$CS_SECRETS_BIN" import-file --allow-unsigned 2>&1) || rc=$?
+    assert_eq "0" "$rc" "the import exits 0: $out" || return 1
+    assert_eq "No decryptable sync files found in: $meta
+Skipped 1 undecryptable file(s) (need this machine's age key or CS_SECRETS_PASSWORD)." "$out" "age's stderr is not printed for a file that does not decrypt" || return 1
+    grep -q -- '^-d ' "$bindir/argv" || { echo "  FAIL: the wrapper never ran age -d: $(cat "$bindir/argv" 2>&1)"; return 1; }
+
+    rm -f "$meta/secrets.other@example.age"
+    (unset CS_AGE_BIN; PATH="$bindir:$PATH" "$CS_SECRETS_BIN" export-file >/dev/null 2>&1) \
+        || { echo "  FAIL: fixture: the first export failed"; return 1; }
+    rm -f "$bindir/argv"
+    rc=0
+    out=$(unset CS_AGE_BIN; PATH="$bindir:$PATH" "$CS_SECRETS_BIN" export-file 2>&1) || rc=$?
+    assert_eq "0" "$rc" "the export exits 0: $out" || return 1
+    assert_eq "No secret changes to export for session: test-session (secrets.$(_machine_id).age is up to date)" \
+        "$out" "an export that decrypts its own file to compare prints none of age's stderr" || return 1
+    grep -q -- '^-d ' "$bindir/argv" || { echo "  FAIL: the export never ran age -d: $(cat "$bindir/argv" 2>&1)"; return 1; }
+}
+
 # This machine has one key, an ssh-ed25519 pair cs keeps under ~/.cs-secrets:
 # never the user's own ~/.ssh keys, and no passphrase, since exports run
 # unattended.
@@ -5941,6 +5990,7 @@ run_test test_age_add_without_age_points_at_age_init
 run_test test_age_add_refuses_what_is_not_a_key
 run_test test_import_file_reads_a_file_encrypted_to_this_machines_ssh_key
 run_test test_import_file_still_reads_a_file_encrypted_to_the_earlier_age_key
+run_test test_import_file_passes_age_stderr_through_only_when_the_file_decrypts
 run_test test_age_init_creates_this_machines_ssh_key
 run_test test_age_init_names_a_missing_ssh_keygen
 run_test test_first_export_makes_this_machines_ssh_key_the_recipient
