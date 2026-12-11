@@ -158,10 +158,13 @@ cs -secrets import-file
 **Adding collaborators:**
 
 ```bash
-# Add a collaborator's public key
+# Add a collaborator's public key. Exports encrypt to an ssh key's
+# post-quantum key, so they refuse until the collaborator's machine has
+# exported once in this session and pushed its <name>.pq and <name>.pq.sig
 cs -secrets age add colleague.pub
 
-# Or add a raw key directly (quote an ssh key: it has a space in it)
+# Or add a raw key directly (quote an ssh key: it has a space in it). An
+# age1pq1 key from age-keygen -pq is encrypted to as it is
 cs -secrets age add "ssh-ed25519 AAAAC3..."
 cs -secrets age add age1pq1abc123...
 
