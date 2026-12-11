@@ -2903,8 +2903,11 @@ test_export_switch_names_a_recipient_file_as_a_plain_name() {
     cp "$meta/age-recipients/$mid.pub" "$meta/age-recipients/c$bad.pub" || return 1
     out=$("$CS_SECRETS_BIN" export-file 2>&1) || rc=$?
     assert_eq "0" "$rc" "the export exits 0: $out" || return 1
+    # The machine's own recipient file is switched too; its line is left out
+    # by exact match, so a machine name that starts with c cannot pass for it.
     assert_eq "Switched c$shown.pub from this machine's age key to its ssh key." \
-        "$(grep '^Switched c' <<< "$out")" "the switch names the recipient file as a plain name" || return 1
+        "$(grep '^Switched ' <<< "$out" | grep -v -x -F "Switched $mid.pub from this machine's age key to its ssh key.")" \
+        "the switch names the recipient file as a plain name" || return 1
     assert_no_escape_bytes "$out" "no escape byte reaches the terminal" || return 1
 }
 
