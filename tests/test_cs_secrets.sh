@@ -688,7 +688,7 @@ test_purge_removes_all() {
 test_purge_drops_the_sessions_age_state() {
     _use_real_age || return $?
     local state="$HOME/.cs-secrets/sessions/test-session"
-    printf 'age1qyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqs3290gq\n' > "$TEST_TMPDIR/peer.pub"
+    age-keygen -pq 2>/dev/null | age-keygen -y > "$TEST_TMPDIR/peer.pub" || { echo "  FAIL: fixture: age-keygen"; return 1; }
     "$CS_SECRETS_BIN" set api_key "sk_123" >/dev/null 2>&1 || return 1
     "$CS_SECRETS_BIN" age add "$TEST_TMPDIR/peer.pub" >/dev/null 2>&1 || { echo "  FAIL: age add failed"; return 1; }
     assert_file_exists "$state/age-trusted" "fixture: age add wrote the pin list" || return 1
@@ -1551,10 +1551,12 @@ _use_real_age() {
     export CS_AGE_BIN
 }
 
-# Generate a throwaway age identity in the test dir: <name>.key and <name>.pub.
+# Generate a throwaway post-quantum age identity in the test dir: <name>.key
+# and <name>.pub, the age1pq1 key cs encrypts to. -pq is explicit: age 1.3
+# makes classic keys by default, which cs refuses.
 _make_age_identity() {
     local name="$1"
-    age-keygen -o "$TEST_TMPDIR/$name.key" 2>/dev/null || return 1
+    age-keygen -pq -o "$TEST_TMPDIR/$name.key" 2>/dev/null || return 1
     age-keygen -y "$TEST_TMPDIR/$name.key" > "$TEST_TMPDIR/$name.pub" || return 1
 }
 
@@ -1564,6 +1566,640 @@ _age_decrypts_to() {
     local key="$1" file="$2" expected="$3" plain
     plain=$(age -d -i "$key" < "$file" 2>/dev/null) || return 1
     grep -qF -- "$expected" <<< "$plain"
+}
+
+# True when <file>.sig is <ssh public key>'s signature over <file> in the
+# namespace given, checked by ssh-keygen itself.
+_ssh_signature_verifies() {  # file, ssh public key, namespace
+    local allowed="$TEST_TMPDIR/allowed-signers.$$"
+    printf 'probe %s\n' "$2" > "$allowed"
+    ssh-keygen -Y verify -f "$allowed" -I probe -n "$3" -s "$1.sig" < "$1" >/dev/null 2>&1
+}
+
+# The stanza types in an age file's header, one per line, sorted and unique:
+# which kinds of key the file is encrypted to.
+_age_stanza_types() {  # file
+    LC_ALL=C sed -n '/^---/q; s/^-> \([^ ]*\).*/\1/p' "$1" | LC_ALL=C sort -u
+}
+
+# This machine gets a post-quantum key beside its ssh key, and the first
+# export publishes it next to the recipient file that holds the ssh key: the
+# public key in <name>.pq and the ssh key's signature over it in
+# <name>.pq.sig, in the cs-secrets-pq namespace.
+test_first_export_publishes_this_machines_post_quantum_key() {
+    _use_real_age || return $?
+    _use_real_ssh_keygen || return $?
+    local dir="$CS_SESSIONS_ROOT/test-session/.cs/age-recipients" out rc=0 ssh_key
+    "$CS_SECRETS_BIN" set api_key "sk_123" >/dev/null 2>&1 || return 1
+    out=$("$CS_SECRETS_BIN" export-file 2>&1) || rc=$?
+    assert_eq "0" "$rc" "the export exits 0: $out" || return 1
+    assert_file_exists "$HOME/.cs-secrets/age-pq.key" "this machine's post-quantum identity exists" || return 1
+    assert_eq "600" "$(_file_mode "$HOME/.cs-secrets/age-pq.key")" "the identity is owner-only" || return 1
+    assert_eq "$(age-keygen -y "$HOME/.cs-secrets/age-pq.key")" "$(cat "$dir/$(_machine_id).pq")" \
+        "the .pq file holds this machine's post-quantum public key" || return 1
+    case "$(cat "$dir/$(_machine_id).pq")" in
+        age1pq1*) ;;
+        *) echo "  FAIL: the published key is not an age1pq1 key"; return 1 ;;
+    esac
+    ssh_key=$(cat "$dir/$(_machine_id).pub")
+    _ssh_signature_verifies "$dir/$(_machine_id).pq" "$ssh_key" "cs-secrets-pq" \
+        || { echo "  FAIL: the .pq.sig is not this machine's ssh key's signature in the cs-secrets-pq namespace"; return 1; }
+}
+
+# What a peer's cs publishes beside the recipient file <recipient>.pub: a
+# new post-quantum identity in $TEST_TMPDIR/<name>.pq.key, its public key in
+# <recipient>.pq, and in <recipient>.pq.sig the signature over it by the ssh
+# key in <signer>, in the cs-secrets-pq namespace.
+_publish_pq_key() {  # name, recipient, signer ssh key file
+    local dir="$CS_SESSIONS_ROOT/test-session/.cs/age-recipients"
+    age-keygen -pq -o "$TEST_TMPDIR/$1.pq.key" 2>/dev/null || return 1
+    age-keygen -y "$TEST_TMPDIR/$1.pq.key" > "$dir/$2.pq" || return 1
+    ssh-keygen -q -Y sign -f "$3" -n cs-secrets-pq < "$dir/$2.pq" > "$dir/$2.pq.sig" 2>/dev/null || return 1
+}
+
+# A peer machine as a cs that publishes post-quantum keys leaves it, built
+# with ssh-keygen and age-keygen alone: its ssh key in $TEST_TMPDIR/<name>.ssh
+# (+ .pub), pinned with age add as <name>.pub, and its post-quantum key
+# published beside it (_publish_pq_key), signed with <signer>'s ssh key (the
+# peer's own by default).
+_stage_pq_peer() {  # name [signer ssh key file]
+    local name="$1" signer="${2:-$TEST_TMPDIR/$1.ssh}" key_type key_body rest
+    _make_ssh_identity "$name" || return 1
+    read -r key_type key_body rest < "$TEST_TMPDIR/$name.ssh.pub"
+    printf '%s %s\n' "$key_type" "$key_body" > "$TEST_TMPDIR/$name.pub"
+    "$CS_SECRETS_BIN" age add "$TEST_TMPDIR/$name.pub" >/dev/null 2>&1 || return 1
+    _publish_pq_key "$name" "$name" "$signer"
+}
+
+# An export encrypts to the post-quantum key a pinned peer's ssh key signed,
+# and to this machine's own, and to nothing else: every stanza in the file is
+# a post-quantum one, and the peer's ssh key alone cannot open it.
+test_export_encrypts_to_a_peers_certified_post_quantum_key() {
+    _use_real_age || return $?
+    _use_real_ssh_keygen || return $?
+    local meta="$CS_SESSIONS_ROOT/test-session/.cs" f out rc=0
+    f="$meta/secrets.$(_machine_id).age"
+    "$CS_SECRETS_BIN" set api_key "sk_123" >/dev/null 2>&1 || return 1
+    _stage_pq_peer peer || { echo "  FAIL: fixture: could not stage the peer"; return 1; }
+    out=$("$CS_SECRETS_BIN" export-file 2>&1) || rc=$?
+    assert_eq "0" "$rc" "the export exits 0: $out" || return 1
+    assert_eq "mlkem768x25519" "$(_age_stanza_types "$f")" "the file is encrypted to post-quantum keys only" || return 1
+    _age_decrypts_to "$TEST_TMPDIR/peer.pq.key" "$f" "sk_123" \
+        || { echo "  FAIL: the peer's post-quantum identity cannot decrypt the export"; return 1; }
+    _age_decrypts_to "$HOME/.cs-secrets/age-pq.key" "$f" "sk_123" \
+        || { echo "  FAIL: this machine's post-quantum identity cannot decrypt its own export"; return 1; }
+    if _age_decrypts_to "$TEST_TMPDIR/peer.ssh" "$f" "sk_123"; then
+        echo "  FAIL: the peer's ssh key decrypts the export, so it was encrypted to a classic key"
+        return 1
+    fi
+}
+
+# A push can put a link where this machine's .pq or .pq.sig goes. The export
+# refuses rather than write through it, and the file it leads to is left as
+# it was.
+test_export_refuses_a_link_at_this_machines_post_quantum_key() {
+    _use_real_age || return $?
+    _use_real_ssh_keygen || return $?
+    local dir="$CS_SESSIONS_ROOT/test-session/.cs/age-recipients" out rc name
+    "$CS_SECRETS_BIN" set api_key "sk_123" >/dev/null 2>&1 || return 1
+    "$CS_SECRETS_BIN" export-file >/dev/null 2>&1 || { echo "  FAIL: fixture: first export failed"; return 1; }
+    for name in "$(_machine_id).pq" "$(_machine_id).pq.sig"; do
+        rm -f "$dir/$(_machine_id).pq" "$dir/$(_machine_id).pq.sig"
+        printf 'outside\n' > "$TEST_TMPDIR/outside"
+        ln -s "$TEST_TMPDIR/outside" "$dir/$name"
+        rc=0
+        out=$("$CS_SECRETS_BIN" export-file 2>&1) || rc=$?
+        assert_eq "1" "$rc" "$name: the export exits 1" || return 1
+        assert_eq "Error: refusing to publish this machine's post-quantum key: $(_machine_id).pq or $(_machine_id).pq.sig in $dir is a link. Delete the link and export again." \
+            "$out" "$name: the refusal names the link" || return 1
+        assert_eq "outside" "$(cat "$TEST_TMPDIR/outside")" "$name: the file the link leads to is untouched" || return 1
+    done
+}
+
+# An export with no secrets in a session that has a recipient publishes this
+# machine's key and post-quantum key, which needs age 1.3.0 or later. Without
+# one it says why it publishes nothing, still says there is nothing to export
+# and exits 0, as an empty store does, writing no key and no file.
+test_empty_store_export_says_why_it_publishes_nothing_without_a_usable_age() {
+    local meta="$CS_SESSIONS_ROOT/test-session/.cs" state out err="$TEST_TMPDIR/stderr" rc refusal reason
+    _make_old_age || return 1
+    refusal=$(_old_age_refusal)
+    mkdir -p "$meta/age-recipients" || return 1
+    printf 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl\n' > "$meta/age-recipients/peer.pub"
+    for state in old-age no-age; do
+        rc=0
+        case "$state" in
+            old-age)
+                reason=${refusal#Error: }
+                out=$(unset CS_AGE_BIN; PATH="$TEST_TMPDIR/old-age:$PATH" "$CS_SECRETS_BIN" export-file 2>"$err") || rc=$? ;;
+            no-age)
+                reason="age binary not found. Run: cs -secrets age init"
+                out=$("$CS_SECRETS_BIN" export-file 2>"$err") || rc=$? ;;
+        esac
+        assert_eq "0" "$rc" "$state: the export exits 0: $out $(cat "$err")" || return 1
+        assert_eq "Warning: not publishing this machine's key and post-quantum key in session 'test-session': $reason" \
+            "$(cat "$err")" "$state: stderr says why the export publishes nothing" || return 1
+        assert_eq "No secrets to export for session: test-session" "$out" "$state: stdout says there is nothing to export" || return 1
+        assert_eq "peer.pub" "$(ls "$meta/age-recipients")" "$state: no recipient file is written" || return 1
+        assert_eq "" "$(find "$meta" -maxdepth 1 -name 'secrets.*')" "$state: no sync file is written" || return 1
+        assert_not_exists "$HOME/.cs-secrets/id_ed25519" "$state: no machine key is made" || return 1
+    done
+}
+
+# A machine that joins a session to receive its secrets has none of its own,
+# and its first export still publishes its post-quantum key: A pins B and
+# refuses to export until B's .pq is there; B, with an empty store, pins A
+# and exports, which publishes bob.pq and bob.pq.sig beside the bob.pub A
+# wrote; A's export then succeeds, and B imports A's secret.
+test_a_joining_machine_with_no_secrets_publishes_its_post_quantum_key() {
+    _use_real_age || return $?
+    _use_real_ssh_keygen || return $?
+    local dir="$CS_SESSIONS_ROOT/test-session/.cs/age-recipients" bob_home="$TEST_TMPDIR/bob-home" out rc=0
+    mkdir -p "$bob_home" || return 1
+    "$CS_SECRETS_BIN" set api_key "sk_123" >/dev/null 2>&1 || return 1
+    "$CS_SECRETS_BIN" export-file >/dev/null 2>&1 || { echo "  FAIL: fixture: A's first export failed"; return 1; }
+    USER=bob HOME="$bob_home" "$CS_SECRETS_BIN" age init >/dev/null 2>&1 || { echo "  FAIL: fixture: B's age init failed"; return 1; }
+    USER=bob HOME="$bob_home" "$CS_SECRETS_BIN" age pubkey > "$TEST_TMPDIR/bob.pub" 2>/dev/null || return 1
+    "$CS_SECRETS_BIN" age add "$TEST_TMPDIR/bob.pub" >/dev/null 2>&1 || { echo "  FAIL: fixture: A could not pin B"; return 1; }
+
+    out=$("$CS_SECRETS_BIN" export-file 2>&1) || rc=$?
+    assert_eq "1" "$rc" "A's export refuses while B has no .pq: $out" || return 1
+    assert_eq "Error: refusing to export secrets for session 'test-session': cs encrypts sync files only to post-quantum keys.
+These recipients have no post-quantum key signed by their ssh key:
+  bob
+The machine that owns each must run 'cs -secrets export-file' with a cs that publishes a post-quantum key. To stop sharing with one instead:
+  cs -secrets --session test-session age remove bob" "$out" "A's refusal names B" || return 1
+
+    USER=bob HOME="$bob_home" "$CS_SECRETS_BIN" age add "$dir/$(_machine_id).pub" >/dev/null 2>&1 || { echo "  FAIL: B could not pin A"; return 1; }
+    rc=0
+    out=$(USER=bob HOME="$bob_home" "$CS_SECRETS_BIN" export-file 2>&1) || rc=$?
+    assert_eq "0" "$rc" "B's export with no secrets exits 0: $out" || return 1
+    assert_eq "Published this machine's post-quantum key as bob.pq
+No secrets to export for session: test-session" "$out" "B's export publishes its post-quantum key and says it has no secrets" || return 1
+    _ssh_signature_verifies "$dir/bob.pq" "$(cat "$TEST_TMPDIR/bob.pub")" "cs-secrets-pq" \
+        || { echo "  FAIL: bob.pq.sig is not B's ssh key's signature over bob.pq"; return 1; }
+
+    rc=0
+    out=$("$CS_SECRETS_BIN" export-file 2>&1) || rc=$?
+    assert_eq "0" "$rc" "A's export succeeds once B's .pq is there: $out" || return 1
+    USER=bob HOME="$bob_home" "$CS_SECRETS_BIN" import-file >/dev/null 2>&1 || { echo "  FAIL: B's import failed"; return 1; }
+    assert_eq "sk_123" "$(USER=bob HOME="$bob_home" "$CS_SECRETS_BIN" get api_key 2>&1)" "B reads A's secret" || return 1
+}
+
+# The pin is checked on the very key the export read from <name>.pub and
+# verified the .pq against. A local writer that swaps the .pub to its own key
+# for that read, and back before any later read, gets nothing encrypted to its
+# post-quantum key: the fake ssh-keygen swaps zz-victim.pub to the attacker's
+# key before this machine's own .pq is verified in the recipient pass, which
+# comes just before zz-victim's, and puts the victim's back once zz-victim's
+# .pq is verified. zz-victim.pq is the attacker's, signed by the attacker.
+test_export_checks_the_pin_on_the_key_it_verified_the_pq_against() {
+    _use_real_age || return $?
+    _use_real_ssh_keygen || return $?
+    local meta="$CS_SESSIONS_ROOT/test-session/.cs" f out rc=0 key_type key_body rest name
+    local dir="$CS_SESSIONS_ROOT/test-session/.cs/age-recipients" fake="$TEST_TMPDIR/fake-bin"
+    f="$meta/secrets.$(_machine_id).age"
+    "$CS_SECRETS_BIN" set api_key "sk_123" >/dev/null 2>&1 || return 1
+    for name in victim attacker; do
+        _make_ssh_identity "$name" || return 1
+        read -r key_type key_body rest < "$TEST_TMPDIR/$name.ssh.pub"
+        printf '%s %s\n' "$key_type" "$key_body" > "$TEST_TMPDIR/$name.pub"
+    done
+    cp "$TEST_TMPDIR/victim.pub" "$TEST_TMPDIR/zz-victim.pub"
+    "$CS_SECRETS_BIN" age add "$TEST_TMPDIR/zz-victim.pub" >/dev/null 2>&1 || { echo "  FAIL: fixture: age add"; return 1; }
+    age-keygen -pq -o "$TEST_TMPDIR/attacker.pq.key" 2>/dev/null || return 1
+    age-keygen -y "$TEST_TMPDIR/attacker.pq.key" > "$dir/zz-victim.pq" || return 1
+    ssh-keygen -q -Y sign -f "$TEST_TMPDIR/attacker.ssh" -n cs-secrets-pq < "$dir/zz-victim.pq" > "$dir/zz-victim.pq.sig" 2>/dev/null || return 1
+    # Publishes this machine's .pq, so the export below verifies it first.
+    "$CS_SECRETS_BIN" export-file >/dev/null 2>&1 && { echo "  FAIL: fixture: the first export took the attacker's .pq"; return 1; }
+    assert_file_exists "$dir/$(_machine_id).pq.sig" "fixture: this machine's .pq is published" || return 1
+
+    mkdir -p "$fake" || return 1
+    cat > "$fake/ssh-keygen" <<FAKE
+#!/bin/bash
+if [ "\$1" = -Y ] && [ "\$2" = verify ]; then
+    n=\$(( \$(cat "$TEST_TMPDIR/verify-calls" 2>/dev/null || echo 0) + 1 ))
+    echo "\$n" > "$TEST_TMPDIR/verify-calls"
+    [ "\$n" -eq 2 ] && cp "$TEST_TMPDIR/attacker.pub" "$dir/zz-victim.pub"
+    prev="" allowed=""
+    for a in "\$@"; do [ "\$prev" = -f ] && allowed="\$a"; prev="\$a"; done
+    grep -qF "$(cut -d' ' -f2 "$TEST_TMPDIR/attacker.pub")" "\$allowed" && touch "$TEST_TMPDIR/verified-against-attacker"
+    "$(command -v ssh-keygen)" "\$@"
+    rc=\$?
+    [ "\$n" -eq 3 ] && cp "$TEST_TMPDIR/victim.pub" "$dir/zz-victim.pub"
+    exit \$rc
+fi
+exec "$(command -v ssh-keygen)" "\$@"
+FAKE
+    chmod +x "$fake/ssh-keygen" || return 1
+    out=$(PATH="$fake:$PATH" "$CS_SECRETS_BIN" export-file 2>&1) || rc=$?
+    assert_file_exists "$TEST_TMPDIR/verified-against-attacker" "the swap reached the verify of zz-victim's .pq: $out" || return 1
+    assert_eq "$(cat "$TEST_TMPDIR/victim.pub")" "$(cat "$dir/zz-victim.pub")" "zz-victim.pub holds the victim's key again" || return 1
+    assert_eq "1" "$rc" "the export refuses: $out" || return 1
+    assert_eq "Error: refusing to export secrets for session 'test-session': these age recipients are not pinned on this machine:
+  zz-victim.pub
+A recipient file can arrive with a git pull. If you trust a key, pin it with:
+$(printf '  cs -secrets --session %q age add %q' test-session "$dir/zz-victim.pub")
+Otherwise delete the file." "$out" "the refusal names the file whose key was not pinned when it was read" || return 1
+    assert_file_not_exists "$f" "no sync file is written" || return 1
+}
+
+# A checkout can rewrite line ends to CR LF. The signature covers the key and
+# one newline, the line cs writes, so a .pq whose line ends in CR LF still
+# certifies the key its ssh key signed.
+test_export_takes_a_pq_file_whose_line_ends_in_cr_lf() {
+    _use_real_age || return $?
+    _use_real_ssh_keygen || return $?
+    local meta="$CS_SESSIONS_ROOT/test-session/.cs" f out rc=0
+    local dir="$CS_SESSIONS_ROOT/test-session/.cs/age-recipients"
+    f="$meta/secrets.$(_machine_id).age"
+    "$CS_SECRETS_BIN" set api_key "sk_123" >/dev/null 2>&1 || return 1
+    _stage_pq_peer peer || { echo "  FAIL: fixture: could not stage the peer"; return 1; }
+    printf '%s\r\n' "$(age-keygen -y "$TEST_TMPDIR/peer.pq.key")" > "$dir/peer.pq" || return 1
+    out=$("$CS_SECRETS_BIN" export-file 2>&1) || rc=$?
+    assert_eq "0" "$rc" "the export exits 0: $out" || return 1
+    _age_decrypts_to "$TEST_TMPDIR/peer.pq.key" "$f" "sk_123" \
+        || { echo "  FAIL: the peer's post-quantum identity cannot decrypt the export"; return 1; }
+}
+
+# Whoever can push can replace a peer's .pq. A key the peer's pinned ssh key
+# did not sign is never encrypted to, and the sync file stays as it was. A
+# .pq.sig that another key made is refused as a key the ssh key did not sign;
+# a .pq with no .pq.sig, like a missing one.
+test_export_refuses_a_post_quantum_key_its_ssh_key_did_not_sign() {
+    _use_real_age || return $?
+    _use_real_ssh_keygen || return $?
+    local meta="$CS_SESSIONS_ROOT/test-session/.cs" f out rc expected
+    local dir="$CS_SESSIONS_ROOT/test-session/.cs/age-recipients"
+    f="$meta/secrets.$(_machine_id).age"
+    "$CS_SECRETS_BIN" set api_key "sk_123" >/dev/null 2>&1 || return 1
+    _stage_pq_peer peer || { echo "  FAIL: fixture: could not stage the peer"; return 1; }
+    "$CS_SECRETS_BIN" export-file >/dev/null 2>&1 || { echo "  FAIL: fixture: first export failed"; return 1; }
+    cp "$f" "$TEST_TMPDIR/before.age"
+    "$CS_SECRETS_BIN" set api_key "sk_456" >/dev/null 2>&1 || return 1
+
+    _make_ssh_identity intruder || return 1
+    age-keygen -pq -o "$TEST_TMPDIR/intruder.pq.key" 2>/dev/null || return 1
+    age-keygen -y "$TEST_TMPDIR/intruder.pq.key" > "$dir/peer.pq" || return 1
+    for signer in intruder unsigned; do
+        if [ "$signer" = intruder ]; then
+            ssh-keygen -q -Y sign -f "$TEST_TMPDIR/intruder.ssh" -n cs-secrets-pq < "$dir/peer.pq" > "$dir/peer.pq.sig" 2>/dev/null || return 1
+            expected="Error: refusing to export secrets for session 'test-session': cs encrypts sync files only to post-quantum keys.
+These recipients have a post-quantum key their ssh key did not sign, so nothing is encrypted to it:
+  peer
+Check with the machine that owns each: its 'cs -secrets export-file' signs its own post-quantum key again. To stop sharing with one instead:
+  cs -secrets --session test-session age remove peer"
+        else
+            rm -f "$dir/peer.pq.sig"
+            expected="Error: refusing to export secrets for session 'test-session': cs encrypts sync files only to post-quantum keys.
+These recipients have no post-quantum key signed by their ssh key:
+  peer
+The machine that owns each must run 'cs -secrets export-file' with a cs that publishes a post-quantum key. To stop sharing with one instead:
+  cs -secrets --session test-session age remove peer"
+        fi
+        rc=0
+        out=$("$CS_SECRETS_BIN" export-file 2>&1) || rc=$?
+        assert_eq "1" "$rc" "$signer: the export exits 1" || return 1
+        assert_eq "$expected" "$out" "$signer: the refusal names the peer" || return 1
+        cmp -s "$f" "$TEST_TMPDIR/before.age" || { echo "  FAIL: $signer: the refused export rewrote the sync file"; return 1; }
+        if _age_decrypts_to "$TEST_TMPDIR/intruder.pq.key" "$f" "sk_"; then
+            echo "  FAIL: $signer: the swapped key decrypts the sync file"
+            return 1
+        fi
+    done
+}
+
+# A pinned ssh key can sign anything. A .pq it signed that holds a classic
+# key, or a post-quantum key with a second line after it, certifies nothing:
+# the export refuses as for a missing one, and the sync file stays as it was.
+test_export_refuses_a_signed_pq_file_that_is_not_one_post_quantum_key() {
+    _use_real_age || return $?
+    _use_real_ssh_keygen || return $?
+    local meta="$CS_SESSIONS_ROOT/test-session/.cs" f out rc content
+    local dir="$CS_SESSIONS_ROOT/test-session/.cs/age-recipients"
+    local classic=age1qyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqs3290gq
+    f="$meta/secrets.$(_machine_id).age"
+    "$CS_SECRETS_BIN" set api_key "sk_123" >/dev/null 2>&1 || return 1
+    _stage_pq_peer peer || { echo "  FAIL: fixture: could not stage the peer"; return 1; }
+    "$CS_SECRETS_BIN" export-file >/dev/null 2>&1 || { echo "  FAIL: fixture: first export failed"; return 1; }
+    cp "$f" "$TEST_TMPDIR/before.age"
+    "$CS_SECRETS_BIN" set api_key "sk_456" >/dev/null 2>&1 || return 1
+    for content in classic two-lines; do
+        case "$content" in
+            classic) printf '%s\n' "$classic" > "$dir/peer.pq" ;;
+            two-lines) printf '%s\n%s\n' "$(age-keygen -y "$TEST_TMPDIR/peer.pq.key")" "$classic" > "$dir/peer.pq" ;;
+        esac
+        ssh-keygen -q -Y sign -f "$TEST_TMPDIR/peer.ssh" -n cs-secrets-pq < "$dir/peer.pq" > "$dir/peer.pq.sig" 2>/dev/null || return 1
+        rc=0
+        out=$("$CS_SECRETS_BIN" export-file 2>&1) || rc=$?
+        assert_eq "1" "$rc" "$content: the export exits 1" || return 1
+        assert_eq "Error: refusing to export secrets for session 'test-session': cs encrypts sync files only to post-quantum keys.
+These recipients have no post-quantum key signed by their ssh key:
+  peer
+The machine that owns each must run 'cs -secrets export-file' with a cs that publishes a post-quantum key. To stop sharing with one instead:
+  cs -secrets --session test-session age remove peer" "$out" "$content: the refusal names the peer" || return 1
+        cmp -s "$f" "$TEST_TMPDIR/before.age" || { echo "  FAIL: $content: the refused export rewrote the sync file"; return 1; }
+    done
+}
+
+# The earlier age key a cs from before the ssh key made is a classic X25519
+# key. The export switches this machine's recipient file from it to the ssh
+# key before any classic key is refused, so that session exports, to
+# post-quantum keys only. The switch reads the earlier key from age.pub, so
+# the fixture needs no private key.
+test_export_switches_a_classic_earlier_age_key_to_post_quantum() {
+    _use_real_age || return $?
+    _use_real_ssh_keygen || return $?
+    local meta="$CS_SESSIONS_ROOT/test-session/.cs" f out rc=0 key_type key_body rest
+    local classic=age1qyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqs3290gq
+    f="$meta/secrets.$(_machine_id).age"
+    mkdir -p "$HOME/.cs-secrets/sessions/test-session" "$meta/age-recipients" || return 1
+    chmod 700 "$HOME/.cs-secrets"
+    printf '%s\n' "$classic" > "$HOME/.cs-secrets/age.pub"
+    printf '%s\n' "$classic" > "$meta/age-recipients/$(_machine_id).pub"
+    printf '%s' "$classic" | shasum -a 256 | cut -d' ' -f1 > "$HOME/.cs-secrets/sessions/test-session/age-trusted"
+    "$CS_SECRETS_BIN" set api_key "sk_123" >/dev/null 2>&1 || return 1
+    out=$("$CS_SECRETS_BIN" export-file 2>&1) || rc=$?
+    assert_eq "0" "$rc" "the export exits 0: $out" || return 1
+    read -r key_type key_body rest < "$HOME/.cs-secrets/id_ed25519.pub"
+    assert_eq "$key_type $key_body" "$(cat "$meta/age-recipients/$(_machine_id).pub")" \
+        "this machine's recipient file holds its ssh key" || return 1
+    assert_eq "mlkem768x25519" "$(_age_stanza_types "$f")" "the file is encrypted to post-quantum keys only" || return 1
+}
+
+# A pinned peer whose cs publishes no post-quantum key stops the export, named
+# with what its owner can do and how to stop sharing with it instead. This
+# machine's own post-quantum key is published all the same, so the peer finds
+# it once it upgrades, and two machines never each wait on the other.
+test_export_refuses_a_pinned_peer_with_no_post_quantum_key() {
+    _use_real_age || return $?
+    _use_real_ssh_keygen || return $?
+    local meta="$CS_SESSIONS_ROOT/test-session/.cs" out rc=0 key_type key_body rest
+    local dir="$CS_SESSIONS_ROOT/test-session/.cs/age-recipients"
+    "$CS_SECRETS_BIN" set api_key "sk_123" >/dev/null 2>&1 || return 1
+    _make_ssh_identity older || return 1
+    read -r key_type key_body rest < "$TEST_TMPDIR/older.ssh.pub"
+    printf '%s %s\n' "$key_type" "$key_body" > "$TEST_TMPDIR/older.pub"
+    "$CS_SECRETS_BIN" age add "$TEST_TMPDIR/older.pub" >/dev/null 2>&1 || { echo "  FAIL: fixture: age add"; return 1; }
+    out=$("$CS_SECRETS_BIN" export-file 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the export exits 1: $out" || return 1
+    assert_eq "Added this machine's key to the session's recipients ($(_machine_id))
+Published this machine's post-quantum key as $(_machine_id).pq
+Error: refusing to export secrets for session 'test-session': cs encrypts sync files only to post-quantum keys.
+These recipients have no post-quantum key signed by their ssh key:
+  older
+The machine that owns each must run 'cs -secrets export-file' with a cs that publishes a post-quantum key. To stop sharing with one instead:
+  cs -secrets --session test-session age remove older" "$out" "the refusal names the peer" || return 1
+    assert_eq "" "$(find "$meta" -maxdepth 1 -name 'secrets.*')" "no sync file is written" || return 1
+    _ssh_signature_verifies "$dir/$(_machine_id).pq" "$(cat "$dir/$(_machine_id).pub")" "cs-secrets-pq" \
+        || { echo "  FAIL: the refused export left no verified post-quantum key of this machine's"; return 1; }
+}
+
+# cs encrypts only to post-quantum keys: age add refuses a classic age1 key,
+# and a classic key a recipient file already holds (from a cs that took them)
+# stops the export, the file named with the command that removes it.
+test_classic_age_keys_are_refused() {
+    _use_real_age || return $?
+    _use_real_ssh_keygen || return $?
+    local meta="$CS_SESSIONS_ROOT/test-session/.cs" out rc=0
+    local dir="$CS_SESSIONS_ROOT/test-session/.cs/age-recipients"
+    local classic=age1qyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqs3290gq
+    "$CS_SECRETS_BIN" set api_key "sk_123" >/dev/null 2>&1 || return 1
+    printf '%s\n' "$classic" > "$TEST_TMPDIR/laptop.pub"
+    out=$("$CS_SECRETS_BIN" age add "$TEST_TMPDIR/laptop.pub" 2>&1) || rc=$?
+    assert_eq "1" "$rc" "age add exits 1" || return 1
+    assert_eq "Error: refusing to add a classic age key: cs encrypts sync files only to post-quantum keys. Make one with 'age-keygen -pq' and add the age1pq1... public key it prints." \
+        "$out" "age add names why and what to add instead" || return 1
+    assert_not_exists "$dir/laptop.pub" "no recipient file is written" || return 1
+
+    # What a cs that took classic keys left: the file, and its pin.
+    mkdir -p "$dir" "$HOME/.cs-secrets/sessions/test-session"
+    printf '%s\n' "$classic" > "$dir/laptop.pub"
+    printf '%s' "$classic" | shasum -a 256 | cut -d' ' -f1 >> "$HOME/.cs-secrets/sessions/test-session/age-trusted"
+    rc=0
+    out=$("$CS_SECRETS_BIN" export-file 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the export exits 1: $out" || return 1
+    assert_eq "Added this machine's key to the session's recipients ($(_machine_id))
+Published this machine's post-quantum key as $(_machine_id).pq
+Error: refusing to export secrets for session 'test-session': cs encrypts sync files only to post-quantum keys.
+These recipient files hold a classic age key:
+  laptop.pub
+Remove each, then add the recipient's post-quantum key (age-keygen -pq makes one) with 'cs -secrets age add':
+  cs -secrets --session test-session age remove laptop" "$out" "the refusal names the file and how to remove it" || return 1
+    assert_eq "" "$(find "$meta" -maxdepth 1 -name 'secrets.*')" "no sync file is written" || return 1
+}
+
+# A post-quantum key added directly is a recipient to encrypt to. It signs
+# nothing, so it is never what makes a sync file importable.
+test_export_encrypts_to_a_directly_added_post_quantum_key() {
+    _use_real_age || return $?
+    _use_real_ssh_keygen || return $?
+    local meta="$CS_SESSIONS_ROOT/test-session/.cs" f out rc=0
+    f="$meta/secrets.$(_machine_id).age"
+    age-keygen -pq -o "$TEST_TMPDIR/colleague.key" 2>/dev/null || return 1
+    "$CS_SECRETS_BIN" set api_key "sk_123" >/dev/null 2>&1 || return 1
+    "$CS_SECRETS_BIN" age add "$(age-keygen -y "$TEST_TMPDIR/colleague.key")" >/dev/null 2>&1 \
+        || { echo "  FAIL: age add of an age1pq1 key failed"; return 1; }
+    out=$("$CS_SECRETS_BIN" export-file 2>&1) || rc=$?
+    assert_eq "0" "$rc" "the export exits 0: $out" || return 1
+    assert_eq "mlkem768x25519" "$(_age_stanza_types "$f")" "the file is encrypted to post-quantum keys only" || return 1
+    _age_decrypts_to "$TEST_TMPDIR/colleague.key" "$f" "sk_123" \
+        || { echo "  FAIL: the directly added post-quantum key cannot decrypt the export"; return 1; }
+}
+
+# A sync file a peer's older cs wrote, encrypted to this machine's ssh key and
+# signed with the peer's, still imports on a machine that holds all three of
+# its identities: the post-quantum key, the ssh key and the earlier age key.
+test_import_file_reads_a_classic_file_an_older_cs_wrote() {
+    _use_real_age || return $?
+    _use_real_ssh_keygen || return $?
+    local meta="$CS_SESSIONS_ROOT/test-session/.cs" f out rc=0 key_type key_body rest
+    f="$meta/secrets.peer@example.age"
+    "$CS_SECRETS_BIN" age init >/dev/null 2>&1 || { echo "  FAIL: fixture: age init"; return 1; }
+    # The earlier age key is classic; age 1.4's age-keygen makes post-quantum
+    # keys unless given -pq=false.
+    age-keygen -pq=false -o "$HOME/.cs-secrets/age.key" 2>/dev/null || return 1
+    assert_file_exists "$HOME/.cs-secrets/age-pq.key" "fixture: this machine has a post-quantum key" || return 1
+    _make_ssh_identity peer || return 1
+    read -r key_type key_body rest < "$TEST_TMPDIR/peer.ssh.pub"
+    printf '%s %s\n' "$key_type" "$key_body" > "$TEST_TMPDIR/peer.pub"
+    "$CS_SECRETS_BIN" age add "$TEST_TMPDIR/peer.pub" >/dev/null 2>&1 || { echo "  FAIL: fixture: age add"; return 1; }
+    # age 1.4 warns on stderr when it encrypts to a classic key; that is kept
+    # out of the test output unless the encryption fails.
+    printf '%s\n' '{"from_older":"vo"}' | age -r "$(cat "$HOME/.cs-secrets/id_ed25519.pub")" -o "$f" 2>"$TEST_TMPDIR/age.err" \
+        || { echo "  FAIL: fixture: age could not encrypt to the ssh key: $(cat "$TEST_TMPDIR/age.err")"; return 1; }
+    assert_eq "ssh-ed25519" "$(_age_stanza_types "$f")" "fixture: the file is encrypted to the classic ssh key" || return 1
+    ssh-keygen -q -Y sign -f "$TEST_TMPDIR/peer.ssh" -n cs-secrets@test-session "$f" </dev/null 2>/dev/null \
+        || { echo "  FAIL: fixture: could not sign the sync file"; return 1; }
+    out=$("$CS_SECRETS_BIN" import-file 2>&1) || rc=$?
+    assert_eq "0" "$rc" "the import exits 0: $out" || return 1
+    assert_eq "vo" "$("$CS_SECRETS_BIN" get from_older 2>&1)" "the secret is imported" || return 1
+}
+
+# age remove takes the recipient's post-quantum key and its signature with it.
+test_age_remove_deletes_the_recipients_post_quantum_key() {
+    _use_real_age || return $?
+    _use_real_ssh_keygen || return $?
+    local dir="$CS_SESSIONS_ROOT/test-session/.cs/age-recipients" out rc=0
+    _stage_pq_peer peer || { echo "  FAIL: fixture: could not stage the peer"; return 1; }
+    out=$("$CS_SECRETS_BIN" age remove peer 2>&1) || rc=$?
+    assert_eq "0" "$rc" "age remove exits 0: $out" || return 1
+    assert_not_exists "$dir/peer.pub" "the recipient file is gone" || return 1
+    assert_not_exists "$dir/peer.pq" "the post-quantum key is gone" || return 1
+    assert_not_exists "$dir/peer.pq.sig" "its signature is gone" || return 1
+}
+
+# A peer that makes its post-quantum key anew publishes it signed by the same
+# pinned ssh key. The secrets are unchanged, yet the next export re-encrypts:
+# the old key must lose access and the new one gain it.
+test_export_reencrypts_when_a_peers_post_quantum_key_changes() {
+    _use_real_age || return $?
+    _use_real_ssh_keygen || return $?
+    local meta="$CS_SESSIONS_ROOT/test-session/.cs" f
+    local dir="$CS_SESSIONS_ROOT/test-session/.cs/age-recipients"
+    f="$meta/secrets.$(_machine_id).age"
+    "$CS_SECRETS_BIN" set api_key "sk_123" >/dev/null 2>&1 || return 1
+    _stage_pq_peer peer || { echo "  FAIL: fixture: could not stage the peer"; return 1; }
+    "$CS_SECRETS_BIN" export-file >/dev/null 2>&1 || { echo "  FAIL: first export failed"; return 1; }
+    mv "$TEST_TMPDIR/peer.pq.key" "$TEST_TMPDIR/peer.old.pq.key"
+    age-keygen -pq -o "$TEST_TMPDIR/peer.pq.key" 2>/dev/null || return 1
+    age-keygen -y "$TEST_TMPDIR/peer.pq.key" > "$dir/peer.pq" || return 1
+    ssh-keygen -q -Y sign -f "$TEST_TMPDIR/peer.ssh" -n cs-secrets-pq < "$dir/peer.pq" > "$dir/peer.pq.sig" 2>/dev/null || return 1
+    "$CS_SECRETS_BIN" export-file >/dev/null 2>&1 || { echo "  FAIL: export after the re-key failed"; return 1; }
+    _age_decrypts_to "$TEST_TMPDIR/peer.pq.key" "$f" "sk_123" \
+        || { echo "  FAIL: the peer's new post-quantum key cannot decrypt the export"; return 1; }
+    if _age_decrypts_to "$TEST_TMPDIR/peer.old.pq.key" "$f" "sk_123"; then
+        echo "  FAIL: the peer's replaced post-quantum key still decrypts the export"
+        return 1
+    fi
+}
+
+# age list says of each recipient what an export makes of it.
+test_age_list_shows_each_recipients_post_quantum_state() {
+    _use_real_age || return $?
+    _use_real_ssh_keygen || return $?
+    local dir="$CS_SESSIONS_ROOT/test-session/.cs/age-recipients" out key_type key_body rest pq
+    _stage_pq_peer certified || { echo "  FAIL: fixture: could not stage the peer"; return 1; }
+    _make_ssh_identity intruder || return 1
+    _stage_pq_peer swapped "$TEST_TMPDIR/intruder.ssh" || { echo "  FAIL: fixture: could not stage the swapped peer"; return 1; }
+    _make_ssh_identity older || return 1
+    read -r key_type key_body rest < "$TEST_TMPDIR/older.ssh.pub"
+    printf '%s %s\n' "$key_type" "$key_body" > "$dir/older.pub"
+    age-keygen -pq -o "$TEST_TMPDIR/direct.key" 2>/dev/null || return 1
+    pq=$(age-keygen -y "$TEST_TMPDIR/direct.key")
+    printf '%s\n' "$pq" > "$dir/direct.pub"
+    printf '%s\n' age1qyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqs3290gq > "$dir/laptop.pub"
+    out=$("$CS_SECRETS_BIN" age list 2>&1) || return 1
+    assert_eq "Recipients for session: test-session
+  - certified: ssh-ed25519 AAAAC3Nz... (post-quantum key verified)
+  - direct: ${pq:0:20}... (post-quantum key)
+  - laptop: age1qyqszqgpqyqszqgp... (classic key: export refused)
+  - older: ssh-ed25519 AAAAC3Nz... (no verified post-quantum key: export refused)
+  - swapped: ssh-ed25519 AAAAC3Nz... (post-quantum key not signed by its ssh key: export refused)" "$out" "age list shows each recipient's state" || return 1
+}
+
+# An age older than 1.3.0, which encrypts to no post-quantum key, in
+# $TEST_TMPDIR/old-age: it answers every call, --version included, with
+# v1.2.1. CS_AGE_BIN must be unset where it runs, so the PATH lookup finds it.
+_make_old_age() {
+    mkdir -p "$TEST_TMPDIR/old-age" || return 1
+    printf '#!/bin/sh\necho v1.2.1\n' > "$TEST_TMPDIR/old-age/age"
+    chmod +x "$TEST_TMPDIR/old-age/age"
+}
+
+# What cs says when it refuses the age _make_old_age makes.
+_old_age_refusal() {
+    printf '%s' "Error: age at $TEST_TMPDIR/old-age/age is version v1.2.1; cs encrypts sync files only to post-quantum keys, which need age 1.3.0 or later. Upgrade it (brew upgrade age, or a release from https://github.com/FiloSottile/age/releases), or remove it and run 'cs -secrets age init' to install age 1.4.0."
+}
+
+# cs encrypts only to post-quantum keys, which age 1.3.0 brought. An older
+# age on PATH is refused by its version and path on a machine that holds an
+# age key, and the export does not fall back to a password file in its
+# place.
+test_export_refuses_an_age_older_than_1_3_0() {
+    _use_real_ssh_keygen || return $?
+    local out rc=0
+    _make_old_age || return 1
+    _stage_machine_ssh_key || { echo "  FAIL: could not stage the machine ssh key"; return 1; }
+    "$CS_SECRETS_BIN" set api_key "sk_123" >/dev/null 2>&1 || return 1
+    out=$(unset CS_AGE_BIN; PATH="$TEST_TMPDIR/old-age:$PATH" "$CS_SECRETS_BIN" export-file 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the export exits 1: $out" || return 1
+    assert_eq "$(_old_age_refusal)" \
+        "$out" "the refusal names the version and the path" || return 1
+    assert_eq "" "$(find "$CS_SESSIONS_ROOT/test-session/.cs" -maxdepth 1 -name 'secrets.*')" "no sync file of either kind is written" || return 1
+}
+
+# The export refuses an older age wherever it would write an age file, not
+# only on a machine with an age key: the session has a recipient, this
+# machine's sync file in the session is an age file, or the FILE named ends
+# in .age. It writes nothing in any of them, and makes no age key.
+test_export_refuses_an_age_older_than_1_3_0_wherever_it_would_write_an_age_file() {
+    local meta="$CS_SESSIONS_ROOT/test-session/.cs" state target out rc
+    _make_old_age || return 1
+    "$CS_SECRETS_BIN" set api_key "sk_123" >/dev/null 2>&1 || return 1
+    for state in recipient own-age-file age-file-named; do
+        rm -rf "$meta/age-recipients"
+        rm -f "$meta"/secrets.* "$TEST_TMPDIR/out.age"
+        target=""
+        case "$state" in
+            recipient)
+                mkdir -p "$meta/age-recipients"
+                printf 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl\n' > "$meta/age-recipients/peer.pub" ;;
+            own-age-file) printf 'planted\n' > "$meta/secrets.$(_machine_id).age" ;;
+            age-file-named) target="$TEST_TMPDIR/out.age" ;;
+        esac
+        rc=0
+        out=$(unset CS_AGE_BIN; PATH="$TEST_TMPDIR/old-age:$PATH" \
+            "$CS_SECRETS_BIN" export-file ${target:+"$target"} 2>&1) || rc=$?
+        assert_eq "1" "$rc" "$state: the export exits 1: $out" || return 1
+        assert_eq "$(_old_age_refusal)" "$out" "$state: the refusal names the version and the path" || return 1
+        assert_eq "" "$(find "$meta" -maxdepth 1 -name 'secrets.*.enc')" "$state: no password file is written" || return 1
+        assert_not_exists "$TEST_TMPDIR/out.age" "$state: the FILE named is not written" || return 1
+        assert_not_exists "$HOME/.cs-secrets/id_ed25519" "$state: no machine key is made" || return 1
+    done
+}
+
+# An older age counts as none for a machine and a session that have never
+# used age, when there is a password: the export writes the password file it
+# would write with no age at all, and makes no age key.
+test_export_writes_a_password_file_beside_an_age_older_than_1_3_0() {
+    local meta="$CS_SESSIONS_ROOT/test-session/.cs" out rc=0
+    _make_old_age || return 1
+    "$CS_SECRETS_BIN" set api_key "sk_123" >/dev/null 2>&1 || return 1
+    out=$(unset CS_AGE_BIN; PATH="$TEST_TMPDIR/old-age:$PATH" "$CS_SECRETS_BIN" export-file 2>&1) || rc=$?
+    assert_eq "0" "$rc" "the export exits 0: $out" || return 1
+    assert_eq "Exported 1 secret(s) to: $meta/secrets.$(_machine_id).enc (password encrypted)" "$out" "it writes the password file" || return 1
+    assert_eq "" "$(find "$meta" -maxdepth 1 -name 'secrets.*.age')" "no age file is written" || return 1
+    assert_not_exists "$HOME/.cs-secrets/id_ed25519" "no machine key is made" || return 1
+    assert_not_exists "$HOME/.cs-secrets/age-pq.key" "no post-quantum key is made" || return 1
+}
+
+# An import of password files alone reads none with age, so an older age
+# does not stop it.
+test_import_file_reads_password_files_beside_an_age_older_than_1_3_0() {
+    local meta="$CS_SESSIONS_ROOT/test-session/.cs" out rc=0
+    _make_old_age || return 1
+    _seed_enc_sync_file "$meta/secrets.peer@example.enc" '{"from_peer":"vp"}' || return 1
+    out=$(unset CS_AGE_BIN; PATH="$TEST_TMPDIR/old-age:$PATH" "$CS_SECRETS_BIN" import-file 2>&1) || rc=$?
+    assert_eq "0" "$rc" "the import exits 0: $out" || return 1
+    assert_eq "Imported 1 secret(s) from 1 sync file(s)." "$out" "it reports the one file" || return 1
+    assert_eq "vp" "$("$CS_SECRETS_BIN" get from_peer 2>&1)" "the secret is imported" || return 1
+}
+
+# An import that would decrypt an age file refuses an older age by its
+# version and path before it reads any file, the session's or one named.
+test_import_file_refuses_an_age_older_than_1_3_0_for_an_age_file() {
+    local meta="$CS_SESSIONS_ROOT/test-session/.cs" out rc named
+    _make_old_age || return 1
+    _seed_enc_sync_file "$meta/secrets.peer@example.enc" '{"from_peer":"vp"}' || return 1
+    printf 'planted\n' > "$meta/secrets.other@example.age"
+    for named in "" "$meta/secrets.other@example.age"; do
+        rc=0
+        out=$(unset CS_AGE_BIN; PATH="$TEST_TMPDIR/old-age:$PATH" "$CS_SECRETS_BIN" import-file ${named:+"$named"} 2>&1) || rc=$?
+        assert_eq "1" "$rc" "${named:-the session}: the import exits 1: $out" || return 1
+        assert_eq "$(_old_age_refusal)" "$out" "${named:-the session}: the refusal names the version and the path" || return 1
+        _assert_secret_absent from_peer "${named:-the session}: nothing is imported" || return 1
+    done
 }
 
 # Codex (batch 1, round 2): the pin list lived at .cs/local/age-trusted, inside
@@ -1699,8 +2335,8 @@ test_age_remove_reencrypts_an_unchanged_store() {
         echo "  FAIL: the removed recipient still decrypts the re-exported file"
         return 1
     fi
-    if ! _age_decrypts_to "$HOME/.cs-secrets/id_ed25519" "$f" "sk_123"; then
-        echo "  FAIL: this machine's own key no longer decrypts the re-exported file"
+    if ! _age_decrypts_to "$HOME/.cs-secrets/age-pq.key" "$f" "sk_123"; then
+        echo "  FAIL: this machine's own post-quantum key no longer decrypts the re-exported file"
         return 1
     fi
 }
@@ -1735,6 +2371,35 @@ test_export_refuses_an_unpinned_pushed_recipient() {
     assert_file_not_exists "$meta/secrets.$(_machine_id).enc" "the refusal must not fall back to a password export" || return 1
 }
 
+# A recipient file whose first line holds no key, a blank line or nothing at
+# all, is no key the export can encrypt to. The export names it as it names
+# a key this machine has not pinned, rather than leave it out unseen.
+test_export_names_a_recipient_file_whose_first_line_holds_no_key() {
+    _use_real_age || return $?
+    local meta="$CS_SESSIONS_ROOT/test-session/.cs"
+    local dir="$CS_SESSIONS_ROOT/test-session/.cs/age-recipients" f out rc=0
+    f="$meta/secrets.$(_machine_id).age"
+    _make_age_identity peer || { echo "  FAIL: could not create a test identity"; return 1; }
+    "$CS_SECRETS_BIN" set api_key "sk_123" >/dev/null 2>&1 || return 1
+    "$CS_SECRETS_BIN" export-file >/dev/null 2>&1 || { echo "  FAIL: first export failed"; return 1; }
+    cp "$f" "$TEST_TMPDIR/before.age"
+    { echo; cat "$TEST_TMPDIR/peer.pub"; } > "$dir/blank-first.pub"
+    : > "$dir/empty.pub"
+    out=$("$CS_SECRETS_BIN" export-file 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the export is refused: $out" || return 1
+    assert_eq "Error: refusing to export secrets for session 'test-session': these age recipients are not pinned on this machine:
+  blank-first.pub
+  empty.pub
+A recipient file can arrive with a git pull. If you trust a key, pin it with:
+$(printf '  cs -secrets --session %q age add %q' test-session "$dir/blank-first.pub")
+$(printf '  cs -secrets --session %q age add %q' test-session "$dir/empty.pub")
+Otherwise delete the file." "$out" "the refusal names both files" || return 1
+    if ! cmp -s "$f" "$TEST_TMPDIR/before.age"; then
+        echo "  FAIL: the refused export rewrote the age sync file"
+        return 1
+    fi
+}
+
 # A clone chooses the name of a recipient file it pushes. The export's refusal
 # lists it, age list names it and age add, given the pin command's path,
 # reports it, each as a plain name: each character a plain name lacks becomes _.
@@ -1754,7 +2419,7 @@ test_recipient_names_a_clone_chose_print_as_plain_names() {
         "the refusal lists the recipient file as a plain name" || return 1
     assert_no_escape_bytes "$out" "no escape byte reaches the terminal from the refusal" || return 1
     out=$("$CS_SECRETS_BIN" age list 2>&1) || return 1
-    assert_eq "  - i$shown: ${key:0:20}..." "$(grep '^  - i' <<< "$out")" \
+    assert_eq "  - i$shown: ${key:0:20}... (post-quantum key)" "$(grep '^  - i' <<< "$out")" \
         "age list names the recipient as a plain name" || return 1
     assert_no_escape_bytes "$out" "no escape byte reaches the terminal from age list" || return 1
     out=$("$CS_SECRETS_BIN" age add "$meta/age-recipients/i$bad.pub" 2>&1) || return 1
@@ -1763,6 +2428,17 @@ Public key: $key" "$out" "age add names the recipient as a plain name" || return
     out=$("$CS_SECRETS_BIN" age add "$key" 2>&1) || return 1
     assert_eq "Added recipient: i$shown
 Public key: $key" "$out" "age add of the raw key names the file that holds it as a plain name" || return 1
+
+    # A classic key under such a name: the refusal names the file plain, and
+    # says to delete it by hand, since age remove refuses a control byte.
+    printf '%s\n' age1qyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqs3290gq > "$meta/age-recipients/c$bad.pub"
+    rc=0
+    out=$("$CS_SECRETS_BIN" export-file 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the export with a classic key is refused" || return 1
+    assert_eq "  c$shown.pub
+  delete c$shown.pub from $meta/age-recipients by hand" "$(grep '^  \(delete \)\?c' <<< "$out")" \
+        "the classic-key refusal names the file plain and how to remove it" || return 1
+    assert_no_escape_bytes "$out" "no escape byte reaches the terminal from the classic-key refusal" || return 1
 }
 
 # A clone chooses what a recipient file holds. age list shows the first 20
@@ -1937,11 +2613,12 @@ test_age_add_takes_an_ssh_ed25519_key_file() {
     assert_eq "0" "$rc" "age add accepts the key file: $out" || return 1
     assert_eq "$key_type $key_body" "$(cat "$meta/age-recipients/colleague.ssh.pub")" \
         "the recipient file holds the key without its comment" || return 1
+    _publish_pq_key colleague colleague.ssh "$TEST_TMPDIR/colleague.ssh" || { echo "  FAIL: fixture: could not publish the colleague's post-quantum key"; return 1; }
     rc=0
     out=$("$CS_SECRETS_BIN" export-file 2>&1) || rc=$?
     assert_eq "0" "$rc" "the export encrypts to it: $out" || return 1
-    _age_decrypts_to "$TEST_TMPDIR/colleague.ssh" "$f" "sk_123" \
-        || { echo "  FAIL: the ssh identity cannot decrypt the sync file"; return 1; }
+    _age_decrypts_to "$TEST_TMPDIR/colleague.pq.key" "$f" "sk_123" \
+        || { echo "  FAIL: the post-quantum key the ssh key signed cannot decrypt the sync file"; return 1; }
 }
 
 test_age_add_takes_a_raw_ssh_ed25519_key() {
@@ -1958,16 +2635,18 @@ test_age_add_takes_a_raw_ssh_ed25519_key() {
     assert_eq "0" "$rc" "age add accepts the quoted key: $out" || return 1
     added=$(cat "$meta"/age-recipients/recipient-*.pub)
     assert_eq "$key_type $key_body" "$added" "the recipient file holds the key without its comment" || return 1
+    _publish_pq_key colleague "$(basename "$meta"/age-recipients/recipient-*.pub .pub)" "$TEST_TMPDIR/colleague.ssh" \
+        || { echo "  FAIL: fixture: could not publish the colleague's post-quantum key"; return 1; }
     "$CS_SECRETS_BIN" export-file >/dev/null 2>&1 || { echo "  FAIL: export failed"; return 1; }
-    _age_decrypts_to "$TEST_TMPDIR/colleague.ssh" "$f" "sk_123" \
-        || { echo "  FAIL: the ssh identity cannot decrypt the sync file"; return 1; }
+    _age_decrypts_to "$TEST_TMPDIR/colleague.pq.key" "$f" "sk_123" \
+        || { echo "  FAIL: the post-quantum key the ssh key signed cannot decrypt the sync file"; return 1; }
 }
 
 # Only the two key forms are recipients. Anything else is refused before a
 # file or a pin is written.
 test_age_add_refuses_what_is_not_a_key() {
     local meta="$CS_SESSIONS_ROOT/test-session/.cs"
-    local refusal="Error: Invalid public key. Must be a file, an age1... key or a quoted \"ssh-ed25519 <key>\""
+    local refusal="Error: Invalid public key. Must be a file, an age1pq1... key or a quoted \"ssh-ed25519 <key>\""
     local candidate out rc
     printf 'not a key\n' > "$TEST_TMPDIR/junk.pub"
     for candidate in "hello" "ssh-ed25519" "ssh-ed25519 " "ssh-ed25519 not*base64" "ssh-rsa AAAAB3NzaC1yc2E" "$TEST_TMPDIR/junk.pub"; do
@@ -1988,8 +2667,8 @@ test_age_add_refuses_a_different_key_under_a_recipient_name_in_use() {
     _use_real_age || return $?
     local dir="$CS_SESSIONS_ROOT/test-session/.cs/age-recipients" out rc=0 k1 k2 fp2
     mkdir -p "$TEST_TMPDIR/first" "$TEST_TMPDIR/second"
-    age-keygen 2>/dev/null | age-keygen -y > "$TEST_TMPDIR/first/laptop.pub" || { echo "  FAIL: fixture: age-keygen"; return 1; }
-    age-keygen 2>/dev/null | age-keygen -y > "$TEST_TMPDIR/second/laptop.pub" || { echo "  FAIL: fixture: age-keygen"; return 1; }
+    age-keygen -pq 2>/dev/null | age-keygen -y > "$TEST_TMPDIR/first/laptop.pub" || { echo "  FAIL: fixture: age-keygen"; return 1; }
+    age-keygen -pq 2>/dev/null | age-keygen -y > "$TEST_TMPDIR/second/laptop.pub" || { echo "  FAIL: fixture: age-keygen"; return 1; }
     k1=$(cat "$TEST_TMPDIR/first/laptop.pub"); k2=$(cat "$TEST_TMPDIR/second/laptop.pub")
     fp2=$(printf '%s' "$k2" | shasum -a 256 | cut -d' ' -f1)
     "$CS_SECRETS_BIN" age add "$TEST_TMPDIR/first/laptop.pub" >/dev/null 2>&1 || { echo "  FAIL: fixture: the first age add failed"; return 1; }
@@ -2021,8 +2700,8 @@ test_age_add_refusal_suggests_age_remove_only_for_a_plain_name() {
     local dir="$CS_SESSIONS_ROOT/test-session/.cs/age-recipients" out rc=0 k1 k2
     local bad=$'e\033[1mb\007\\e[0m' shown=e__1mb__e_0m
     mkdir -p "$dir" "$TEST_TMPDIR/second"
-    age-keygen 2>/dev/null | age-keygen -y > "$dir/i$bad.pub" || { echo "  FAIL: fixture: age-keygen"; return 1; }
-    age-keygen 2>/dev/null | age-keygen -y > "$TEST_TMPDIR/second/i$bad.pub" || { echo "  FAIL: fixture: age-keygen"; return 1; }
+    age-keygen -pq 2>/dev/null | age-keygen -y > "$dir/i$bad.pub" || { echo "  FAIL: fixture: age-keygen"; return 1; }
+    age-keygen -pq 2>/dev/null | age-keygen -y > "$TEST_TMPDIR/second/i$bad.pub" || { echo "  FAIL: fixture: age-keygen"; return 1; }
     k1=$(cat "$dir/i$bad.pub"); k2=$(cat "$TEST_TMPDIR/second/i$bad.pub")
     out=$("$CS_SECRETS_BIN" age add "$TEST_TMPDIR/second/i$bad.pub" 2>&1) || rc=$?
     assert_eq "1" "$rc" "a second key under the name in use is refused" || return 1
@@ -2041,14 +2720,15 @@ test_age_add_refusal_suggests_age_remove_only_for_a_plain_name() {
     assert_no_escape_bytes "$out" "no escape byte reaches the terminal from what the file holds" || return 1
 }
 
-# An age1... key age cannot encrypt to is refused at `age add`, before it is
-# written or pinned: pinned, it made every later export of the session fail.
-# One key is not bech32 at all; the other has the right shape and characters
-# and fails only its checksum.
+# An age1pq1... key age cannot encrypt to is refused at `age add`, before it
+# is written or pinned: pinned, it made every later export of the session
+# fail. One key is not bech32 at all; the other is a real key with its last
+# six characters, the checksum, replaced, so it fails only its checksum.
 test_age_add_refuses_an_age_key_age_does_not_accept() {
     _use_real_age || return $?
-    local meta="$CS_SESSIONS_ROOT/test-session/.cs" candidate out rc
-    for candidate in age1notakey age1qyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpq0000000; do
+    local meta="$CS_SESSIONS_ROOT/test-session/.cs" candidate out rc good
+    good=$(age-keygen -pq 2>/dev/null | age-keygen -y) || { echo "  FAIL: fixture: age-keygen"; return 1; }
+    for candidate in age1pq1notakey "${good%??????}qqqqqq"; do
         rc=0
         out=$("$CS_SECRETS_BIN" age add "$candidate" 2>&1) || rc=$?
         assert_eq "1" "$rc" "age add exits 1 for '$candidate'" || return 1
@@ -2088,7 +2768,8 @@ test_export_fails_when_age_cannot_encrypt() {
     _use_real_age || return $?
     local meta="$CS_SESSIONS_ROOT/test-session/.cs" f bad err rc=0 fp age_said
     f="$meta/secrets.$(_machine_id).age"
-    bad="age1qyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpq0000000"
+    bad=$(age-keygen -pq 2>/dev/null | age-keygen -y) || { echo "  FAIL: fixture: age-keygen"; return 1; }
+    bad="${bad%??????}qqqqqq"
     "$CS_SECRETS_BIN" set api_key "v1" >/dev/null 2>&1 || return 1
     "$CS_SECRETS_BIN" export-file >/dev/null 2>&1 || { echo "  FAIL: fixture: the first export failed"; return 1; }
     cp "$f" "$TEST_TMPDIR/before.age"
@@ -2125,7 +2806,7 @@ exec "$real_date" "\$@"
 SHIM
     chmod +x "$shim/date"
     for n in 1 2 3; do
-        age-keygen 2>/dev/null | age-keygen -y > "$TEST_TMPDIR/k$n" || { echo "  FAIL: fixture: age-keygen"; return 1; }
+        age-keygen -pq 2>/dev/null | age-keygen -y > "$TEST_TMPDIR/k$n" || { echo "  FAIL: fixture: age-keygen"; return 1; }
     done
     k1=$(cat "$TEST_TMPDIR/k1"); k2=$(cat "$TEST_TMPDIR/k2"); k3=$(cat "$TEST_TMPDIR/k3")
     printf '1700000000\n' > "$TEST_TMPDIR/now"
@@ -2169,7 +2850,7 @@ test_age_add_without_age_points_at_age_init() {
     mkdir -p "$netbin"
     printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s"\nexit 1\n' "$TEST_TMPDIR/curl-argv" > "$netbin/curl"
     chmod +x "$netbin/curl"
-    out=$(PATH="$netbin:$PATH" "$CS_SECRETS_BIN" age add age1qyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqs3290gq 2>&1) || rc=$?
+    out=$(PATH="$netbin:$PATH" "$CS_SECRETS_BIN" age add age1pq1qyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqs3290gq 2>&1) || rc=$?
     assert_eq "1" "$rc" "age add exits 1 with no age binary" || return 1
     assert_eq "Error: age binary not found. Run: cs -secrets age init" "$out" "the refusal points at age init and offers no download" || return 1
     assert_not_exists "$TEST_TMPDIR/curl-argv" "age add reaches for no network" || return 1
@@ -2190,9 +2871,11 @@ test_import_file_reads_a_file_encrypted_to_this_machines_ssh_key() {
     _use_real_ssh_keygen || return $?
     local meta="$CS_SESSIONS_ROOT/test-session/.cs"
     _stage_machine_ssh_key || { echo "  FAIL: could not stage the machine ssh key"; return 1; }
+    # age 1.4 warns on stderr when it encrypts to a classic key; that is kept
+    # out of the test output unless the encryption fails.
     printf '%s\n' '{"from_peer":"vp"}' \
-        | age -r "$(cat "$HOME/.cs-secrets/id_ed25519.pub")" -o "$meta/secrets.peer@example.age" \
-        || { echo "  FAIL: fixture: age could not encrypt to the ssh key"; return 1; }
+        | age -r "$(cat "$HOME/.cs-secrets/id_ed25519.pub")" -o "$meta/secrets.peer@example.age" 2>"$TEST_TMPDIR/age.err" \
+        || { echo "  FAIL: fixture: age could not encrypt to the ssh key: $(cat "$TEST_TMPDIR/age.err")"; return 1; }
 
     # Made by hand, so unsigned: this test is about which key decrypts.
     local out rc=0
@@ -2205,14 +2888,65 @@ test_import_file_still_reads_a_file_encrypted_to_the_earlier_age_key() {
     _use_real_ssh_keygen || return $?
     local meta="$CS_SESSIONS_ROOT/test-session/.cs"
     _stage_machine_ssh_key || { echo "  FAIL: could not stage the machine ssh key"; return 1; }
-    age-keygen -o "$HOME/.cs-secrets/age.key" 2>/dev/null || { echo "  FAIL: fixture: age-keygen failed"; return 1; }
+    # The earlier age key is classic; age 1.4's age-keygen makes post-quantum
+    # keys unless given -pq=false, and warns on stderr when encrypting to one.
+    age-keygen -pq=false -o "$HOME/.cs-secrets/age.key" 2>/dev/null || { echo "  FAIL: fixture: age-keygen failed"; return 1; }
     printf '%s\n' '{"from_before":"vb"}' \
-        | age -r "$(age-keygen -y "$HOME/.cs-secrets/age.key")" -o "$meta/secrets.peer@example.age" \
-        || { echo "  FAIL: fixture: age could not encrypt to the age key"; return 1; }
+        | age -r "$(age-keygen -y "$HOME/.cs-secrets/age.key")" -o "$meta/secrets.peer@example.age" 2>"$TEST_TMPDIR/age.err" \
+        || { echo "  FAIL: fixture: age could not encrypt to the age key: $(cat "$TEST_TMPDIR/age.err")"; return 1; }
 
     local out rc=0
     out=$("$CS_SECRETS_BIN" import-file --allow-unsigned 2>&1) || rc=$?
     assert_eq "vb" "$("$CS_SECRETS_BIN" get from_before 2>&1)" "the secret is imported (import said: $rc $out)" || return 1
+}
+
+# age writes warnings to stderr; age 1.4 warns on a file encrypted to a
+# classic key. An import passes age's stderr through unchanged when the file
+# decrypts, and prints none of it when the file does not: that one is another
+# machine's. The export's check of its own unchanged file keeps it too. The
+# age cs finds is a wrapper that writes a known line to stderr on every run
+# and records its arguments, so the case that prints nothing shows age ran.
+test_import_file_passes_age_stderr_through_only_when_the_file_decrypts() {
+    _use_real_age || return $?
+    _use_real_ssh_keygen || return $?
+    local meta="$CS_SESSIONS_ROOT/test-session/.cs" bindir="$TEST_TMPDIR/warning-age" real_age out rc=0
+    real_age=$(command -v age)
+    mkdir -p "$bindir"
+    cat > "$bindir/age" <<EOF
+#!/bin/sh
+printf '%s\n' "\$*" >> '$bindir/argv'
+echo "age: warning: test-warning-line" >&2
+exec '$real_age' "\$@"
+EOF
+    chmod +x "$bindir/age"
+    _plant_unsigned_sync_file "secrets.peer@example.age" '{"from_peer":"vp"}' \
+        || { echo "  FAIL: fixture: could not plant the sync file"; return 1; }
+
+    out=$(unset CS_AGE_BIN; PATH="$bindir:$PATH" "$CS_SECRETS_BIN" import-file --allow-unsigned 2>&1) || rc=$?
+    assert_eq "0" "$rc" "the import exits 0: $out" || return 1
+    assert_eq "age: warning: test-warning-line
+Imported 1 secret(s) from 1 sync file(s)." "$out" "age's stderr is printed for a file that decrypts" || return 1
+
+    rm -f "$meta/secrets.peer@example.age" "$bindir/argv"
+    _make_age_identity other || return 1
+    printf '%s\n' '{"from_other":"vo"}' | age -r "$(cat "$TEST_TMPDIR/other.pub")" -o "$meta/secrets.other@example.age" || return 1
+    rc=0
+    out=$(unset CS_AGE_BIN; PATH="$bindir:$PATH" "$CS_SECRETS_BIN" import-file --allow-unsigned 2>&1) || rc=$?
+    assert_eq "0" "$rc" "the import exits 0: $out" || return 1
+    assert_eq "No decryptable sync files found in: $meta
+Skipped 1 undecryptable file(s) (need this machine's age key or CS_SECRETS_PASSWORD)." "$out" "age's stderr is not printed for a file that does not decrypt" || return 1
+    grep -q -- '^-d ' "$bindir/argv" || { echo "  FAIL: the wrapper never ran age -d: $(cat "$bindir/argv" 2>&1)"; return 1; }
+
+    rm -f "$meta/secrets.other@example.age"
+    (unset CS_AGE_BIN; PATH="$bindir:$PATH" "$CS_SECRETS_BIN" export-file >/dev/null 2>&1) \
+        || { echo "  FAIL: fixture: the first export failed"; return 1; }
+    rm -f "$bindir/argv"
+    rc=0
+    out=$(unset CS_AGE_BIN; PATH="$bindir:$PATH" "$CS_SECRETS_BIN" export-file 2>&1) || rc=$?
+    assert_eq "0" "$rc" "the export exits 0: $out" || return 1
+    assert_eq "No secret changes to export for session: test-session (secrets.$(_machine_id).age is up to date)" \
+        "$out" "an export that decrypts its own file to compare prints none of age's stderr" || return 1
+    grep -q -- '^-d ' "$bindir/argv" || { echo "  FAIL: the export never ran age -d: $(cat "$bindir/argv" 2>&1)"; return 1; }
 }
 
 # This machine has one key, an ssh-ed25519 pair cs keeps under ~/.cs-secrets:
@@ -2262,28 +2996,27 @@ test_first_export_makes_this_machines_ssh_key_the_recipient() {
     read -r key_type key_body key_comment < "$HOME/.cs-secrets/id_ed25519.pub"
     assert_eq "$key_type $key_body" "$(cat "$meta/age-recipients/$(_machine_id).pub")" \
         "this machine's recipient file holds its ssh key" || return 1
-    _age_decrypts_to "$HOME/.cs-secrets/id_ed25519" "$f" "sk_123" \
-        || { echo "  FAIL: this machine's ssh key cannot decrypt its own sync file"; return 1; }
+    _age_decrypts_to "$HOME/.cs-secrets/age-pq.key" "$f" "sk_123" \
+        || { echo "  FAIL: this machine's post-quantum key cannot decrypt its own sync file"; return 1; }
     assert_not_exists "$HOME/.cs-secrets/age.key" "no age key is created" || return 1
 }
 
-# Machines upgrade one at a time, so one sync file is encrypted to age keys
-# and ssh keys together.
+# One sync file is encrypted to an age1pq1 key added directly and to an ssh
+# recipient's certified post-quantum key together.
 test_export_encrypts_to_age_and_ssh_recipients_together() {
     _use_real_age || return $?
     _use_real_ssh_keygen || return $?
     local meta="$CS_SESSIONS_ROOT/test-session/.cs"
     local f; f="$meta/secrets.$(_machine_id).age"
     _make_age_identity older || { echo "  FAIL: could not create a test age identity"; return 1; }
-    _make_ssh_identity newer || { echo "  FAIL: could not create a test ssh identity"; return 1; }
     "$CS_SECRETS_BIN" set api_key "sk_123" >/dev/null 2>&1 || return 1
     "$CS_SECRETS_BIN" export-file >/dev/null 2>&1 || { echo "  FAIL: first export failed"; return 1; }
     "$CS_SECRETS_BIN" age add "$TEST_TMPDIR/older.pub" >/dev/null 2>&1 || { echo "  FAIL: age add of the age key failed"; return 1; }
-    "$CS_SECRETS_BIN" age add "$TEST_TMPDIR/newer.ssh.pub" >/dev/null 2>&1 || { echo "  FAIL: age add of the ssh key failed"; return 1; }
+    _stage_pq_peer newer || { echo "  FAIL: fixture: could not stage the ssh recipient"; return 1; }
     "$CS_SECRETS_BIN" export-file >/dev/null 2>&1 || { echo "  FAIL: export to both failed"; return 1; }
     _age_decrypts_to "$TEST_TMPDIR/older.key" "$f" "sk_123" || { echo "  FAIL: the age recipient cannot decrypt"; return 1; }
-    _age_decrypts_to "$TEST_TMPDIR/newer.ssh" "$f" "sk_123" || { echo "  FAIL: the ssh recipient cannot decrypt"; return 1; }
-    _age_decrypts_to "$HOME/.cs-secrets/id_ed25519" "$f" "sk_123" || { echo "  FAIL: this machine cannot decrypt its own file"; return 1; }
+    _age_decrypts_to "$TEST_TMPDIR/newer.pq.key" "$f" "sk_123" || { echo "  FAIL: the ssh recipient's post-quantum key cannot decrypt"; return 1; }
+    _age_decrypts_to "$HOME/.cs-secrets/age-pq.key" "$f" "sk_123" || { echo "  FAIL: this machine cannot decrypt its own file"; return 1; }
 }
 
 # A session the way a cs from before the ssh key left it on this machine: an
@@ -2293,7 +3026,9 @@ _stage_session_from_before_the_ssh_key() {
     local meta="$CS_SESSIONS_ROOT/test-session/.cs" age_pub
     mkdir -p "$HOME/.cs-secrets/sessions/test-session" "$meta/age-recipients" || return 1
     chmod 700 "$HOME/.cs-secrets"
-    age-keygen -o "$HOME/.cs-secrets/age.key" 2>/dev/null || return 1
+    # -pq: the switch compares keys, not kinds, and age 1.3 and 1.4 make
+    # different kinds by default.
+    age-keygen -pq -o "$HOME/.cs-secrets/age.key" 2>/dev/null || return 1
     age_pub=$(age-keygen -y "$HOME/.cs-secrets/age.key") || return 1
     printf '%s\n' "$age_pub" > "$HOME/.cs-secrets/age.pub"
     printf '%s\n' "$age_pub" > "$meta/age-recipients/$(_machine_id).pub"
@@ -2331,8 +3066,8 @@ test_export_switches_this_machine_to_its_ssh_key() {
     read -r key_type key_body key_comment < "$HOME/.cs-secrets/id_ed25519.pub"
     assert_eq "$key_type $key_body" "$(cat "$meta/age-recipients/$mid.pub")" \
         "this machine's recipient file holds its ssh key" || return 1
-    _age_decrypts_to "$HOME/.cs-secrets/id_ed25519" "$f" "sk_123" \
-        || { echo "  FAIL: the ssh key cannot decrypt the sync file"; return 1; }
+    _age_decrypts_to "$HOME/.cs-secrets/age-pq.key" "$f" "sk_123" \
+        || { echo "  FAIL: this machine's post-quantum key cannot decrypt the sync file"; return 1; }
     if _age_decrypts_to "$HOME/.cs-secrets/age.key" "$f" "sk_123"; then
         echo "  FAIL: the sync file is still encrypted to the earlier age key"
         return 1
@@ -2360,8 +3095,11 @@ test_export_switch_names_a_recipient_file_as_a_plain_name() {
     cp "$meta/age-recipients/$mid.pub" "$meta/age-recipients/c$bad.pub" || return 1
     out=$("$CS_SECRETS_BIN" export-file 2>&1) || rc=$?
     assert_eq "0" "$rc" "the export exits 0: $out" || return 1
+    # The machine's own recipient file is switched too; its line is left out
+    # by exact match, so a machine name that starts with c cannot pass for it.
     assert_eq "Switched c$shown.pub from this machine's age key to its ssh key." \
-        "$(grep '^Switched c' <<< "$out")" "the switch names the recipient file as a plain name" || return 1
+        "$(grep '^Switched ' <<< "$out" | grep -v -x -F "Switched $mid.pub from this machine's age key to its ssh key.")" \
+        "the switch names the recipient file as a plain name" || return 1
     assert_no_escape_bytes "$out" "no escape byte reaches the terminal" || return 1
 }
 
@@ -2439,7 +3177,7 @@ test_export_replaces_a_signature_that_does_not_verify() {
     assert_eq "0" "$rc" "the export after a stale signature exits 0: $out" || return 1
     _sync_file_is_signed_by "$HOME/.cs-secrets/id_ed25519.pub" "$f" test-session \
         || { echo "  FAIL: a stale signature was not replaced: $out"; return 1; }
-    assert_eq "sk_123" "$(age -d -i "$HOME/.cs-secrets/id_ed25519" < "$f" | jq -r .api_key)" "the secret is still the same" || return 1
+    assert_eq "sk_123" "$(age -d -i "$HOME/.cs-secrets/age-pq.key" < "$f" | jq -r .api_key)" "the secret is still the same" || return 1
 }
 
 # A peer checks a sync file's signature against the public keys in
@@ -2462,7 +3200,7 @@ test_export_adds_this_machine_to_a_session_that_has_recipients() {
     read -r key_type key_body key_comment < "$HOME/.cs-secrets/id_ed25519.pub"
     assert_file_exists "$meta/age-recipients/$mid.pub" "this machine has a recipient file" || return 1
     assert_eq "$key_type $key_body" "$(cat "$meta/age-recipients/$mid.pub")" "it holds this machine's key" || return 1
-    _age_decrypts_to "$HOME/.cs-secrets/id_ed25519" "$f" "sk_123" || { echo "  FAIL: this machine cannot decrypt its own file"; return 1; }
+    _age_decrypts_to "$HOME/.cs-secrets/age-pq.key" "$f" "sk_123" || { echo "  FAIL: this machine cannot decrypt its own file"; return 1; }
     _age_decrypts_to "$TEST_TMPDIR/colleague.key" "$f" "sk_123" || { echo "  FAIL: the colleague cannot decrypt"; return 1; }
     _sync_file_is_signed_by "$meta/age-recipients/$mid.pub" "$f" test-session \
         || { echo "  FAIL: the signature does not verify with the published key"; return 1; }
@@ -2589,12 +3327,19 @@ test_export_refuses_a_directory_where_the_signature_goes() {
 
 # Another machine in the session, with its own HOME and user name. It pins
 # this machine's key, stores one secret and exports: the session then holds
-# secrets.peer@<host>.age, its signature and the peer's recipient file.
+# secrets.peer@<host>.age, its signature and the peer's recipient file. The
+# peer encrypts to the post-quantum key this machine's ssh key certifies, so
+# beside the recipient file the peer's age add writes (id_ed25519.pub) goes
+# the .pq and .pq.sig this machine's cs publishes, made here by hand.
 _peer_exports() {  # secret name, value
     local peer_home="$TEST_TMPDIR/peer-home" own_pubkey="$HOME/.cs-secrets/id_ed25519.pub"
+    local dir="$CS_SESSIONS_ROOT/test-session/.cs/age-recipients"
     mkdir -p "$peer_home"
     "$CS_SECRETS_BIN" age init >/dev/null 2>&1 || return 1
     USER=peer HOME="$peer_home" "$CS_SECRETS_BIN" age add "$own_pubkey" >/dev/null 2>&1 || return 1
+    age-keygen -y "$HOME/.cs-secrets/age-pq.key" > "$dir/id_ed25519.pq" || return 1
+    ssh-keygen -q -Y sign -f "$HOME/.cs-secrets/id_ed25519" -n cs-secrets-pq \
+        < "$dir/id_ed25519.pq" > "$dir/id_ed25519.pq.sig" 2>/dev/null || return 1
     USER=peer HOME="$peer_home" "$CS_SECRETS_BIN" set "$1" "$2" >/dev/null 2>&1 || return 1
     USER=peer HOME="$peer_home" "$CS_SECRETS_BIN" export-file >/dev/null 2>&1 || return 1
 }
@@ -2605,10 +3350,11 @@ _peer_recipient_file() {
     printf '%s' "$CS_SESSIONS_ROOT"/test-session/.cs/age-recipients/peer@*.pub
 }
 # A sync file someone who can push made by hand: encrypted to this machine's
-# key under the given file name, with no signature.
+# post-quantum key under the given file name, with no signature. That is the
+# key sync files are encrypted to, and no age version warns on it.
 _plant_unsigned_sync_file() {  # file name, json
     "$CS_SECRETS_BIN" age init >/dev/null 2>&1 || return 1
-    printf '%s\n' "$2" | age -r "$(cat "$HOME/.cs-secrets/id_ed25519.pub")" \
+    printf '%s\n' "$2" | age -r "$(age-keygen -y "$HOME/.cs-secrets/age-pq.key")" \
         -o "$CS_SESSIONS_ROOT/test-session/.cs/$1" || return 1
 }
 
@@ -2756,7 +3502,7 @@ SHIM
     chmod +x "$1/ssh-keygen"
 }
 _plant_unsigned_replacement() {  # output file, json
-    printf '%s\n' "$2" | age -r "$(cat "$HOME/.cs-secrets/id_ed25519.pub")" -o "$1"
+    printf '%s\n' "$2" | age -r "$(age-keygen -y "$HOME/.cs-secrets/age-pq.key")" -o "$1"
 }
 
 test_import_file_decrypts_the_bytes_it_verified() {
@@ -4272,8 +5018,9 @@ test_encrypted_stale_lock_fails_loud_not_reaped() {
 # encrypted backend's ~/.cs-secrets. A keychain store is atomic per credential
 # and never needed the store lock. Narrowed by batch 1 (Codex round 2): the age
 # recipients lock and pin list live under ~/.cs-secrets on every backend, taken
-# once there is something to export, so the guarantee that remains is that an
-# export with nothing to export touches nothing. Block the path with a plain
+# once there is something to export or to publish, so the guarantee that
+# remains is that an export with nothing to export, on a machine with no age
+# or in a session with no recipient, touches nothing. Block the path with a plain
 # file where the dir would go and confirm an empty-store keychain export still
 # works.
 test_keychain_export_does_not_require_cs_secrets_dir() {
@@ -5487,11 +6234,34 @@ run_test test_sync_export_import_keep_values_off_argv
 run_test test_keychain_export_file_keeps_values_off_argv
 
 # age recipients
+run_test test_export_refuses_an_age_older_than_1_3_0
+run_test test_export_refuses_an_age_older_than_1_3_0_wherever_it_would_write_an_age_file
+run_test test_export_writes_a_password_file_beside_an_age_older_than_1_3_0
+run_test test_import_file_reads_password_files_beside_an_age_older_than_1_3_0
+run_test test_import_file_refuses_an_age_older_than_1_3_0_for_an_age_file
+run_test test_first_export_publishes_this_machines_post_quantum_key
+run_test test_export_encrypts_to_a_peers_certified_post_quantum_key
+run_test test_export_refuses_a_link_at_this_machines_post_quantum_key
+run_test test_a_joining_machine_with_no_secrets_publishes_its_post_quantum_key
+run_test test_empty_store_export_says_why_it_publishes_nothing_without_a_usable_age
+run_test test_export_checks_the_pin_on_the_key_it_verified_the_pq_against
+run_test test_export_takes_a_pq_file_whose_line_ends_in_cr_lf
+run_test test_export_refuses_a_post_quantum_key_its_ssh_key_did_not_sign
+run_test test_export_refuses_a_signed_pq_file_that_is_not_one_post_quantum_key
+run_test test_export_switches_a_classic_earlier_age_key_to_post_quantum
+run_test test_export_refuses_a_pinned_peer_with_no_post_quantum_key
+run_test test_classic_age_keys_are_refused
+run_test test_export_encrypts_to_a_directly_added_post_quantum_key
+run_test test_import_file_reads_a_classic_file_an_older_cs_wrote
+run_test test_age_remove_deletes_the_recipients_post_quantum_key
+run_test test_export_reencrypts_when_a_peers_post_quantum_key_changes
+run_test test_age_list_shows_each_recipients_post_quantum_state
 run_test test_age_export_skips_rewrite_when_nothing_changed
 run_test test_age_recipient_digest_leaves_the_shells_own_locale_alone
 run_test test_age_add_reencrypts_an_unchanged_store
 run_test test_age_remove_reencrypts_an_unchanged_store
 run_test test_export_refuses_an_unpinned_pushed_recipient
+run_test test_export_names_a_recipient_file_whose_first_line_holds_no_key
 run_test test_recipient_names_a_clone_chose_print_as_plain_names
 run_test test_age_list_preview_drops_control_bytes
 run_test test_age_list_previews_only_a_recipient_files_first_line
@@ -5513,6 +6283,7 @@ run_test test_age_add_without_age_points_at_age_init
 run_test test_age_add_refuses_what_is_not_a_key
 run_test test_import_file_reads_a_file_encrypted_to_this_machines_ssh_key
 run_test test_import_file_still_reads_a_file_encrypted_to_the_earlier_age_key
+run_test test_import_file_passes_age_stderr_through_only_when_the_file_decrypts
 run_test test_age_init_creates_this_machines_ssh_key
 run_test test_age_init_names_a_missing_ssh_keygen
 run_test test_first_export_makes_this_machines_ssh_key_the_recipient

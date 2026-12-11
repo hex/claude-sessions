@@ -138,10 +138,10 @@ There are two ways to sync secrets: **age encryption** (recommended) or **passwo
 
 ### Age Encryption (Recommended)
 
-[age](https://github.com/FiloSottile/age) provides modern public-key encryption - no shared password needed:
+[age](https://github.com/FiloSottile/age) provides modern public-key encryption - no shared password needed. cs encrypts sync files only to post-quantum (ML-KEM-768 + X25519) keys, which need age 1.3.0 or later:
 
 ```bash
-# Create this machine's key (downloads age if needed; needs ssh-keygen)
+# Create this machine's keys (downloads age if needed; needs ssh-keygen)
 cs -secrets age init
 
 # Show your public key (share this with collaborators)
@@ -158,14 +158,26 @@ cs -secrets import-file
 **Adding collaborators:**
 
 ```bash
-# Add a collaborator's public key
+# Add a collaborator's public key: the line `cs -secrets age pubkey` prints
+# on their machine after `cs -secrets age init`. Exports encrypt to an ssh
+# key's post-quantum key, so they refuse until the collaborator's machine
+# publishes its <name>.pq and <name>.pq.sig
 cs -secrets age add colleague.pub
 
-# Or add a raw key directly (quote an ssh key: it has a space in it)
-cs -secrets age add "ssh-ed25519 AAAAC3..."
-cs -secrets age add age1abc123...
+# On the collaborator's machine, in the session directory after a pull: pin
+# your key, then export.
+# The export publishes its post-quantum key even with no secrets stored there
+# yet. Once it pushes what the export wrote in .cs/age-recipients/, your next
+# export encrypts to it, and its import-file takes your secrets
+cs -secrets age add .cs/age-recipients/<your-machine-id>.pub
+cs -secrets export-file
 
-# List who can decrypt
+# Or add a raw key directly (quote an ssh key: it has a space in it). An
+# age1pq1 key from age-keygen -pq is encrypted to as it is
+cs -secrets age add "ssh-ed25519 AAAAC3..."
+cs -secrets age add age1pq1abc123...
+
+# List who can decrypt, and whether each has a post-quantum key
 cs -secrets age list
 
 # Revoke access (the next export re-encrypts without them)
@@ -174,26 +186,74 @@ cs -secrets export-file
 ```
 
 **How it works:**
-- Each machine has one ssh-ed25519 key pair, `~/.cs-secrets/id_ed25519` and
-  `id_ed25519.pub`. cs makes it with `ssh-keygen` on the first `age init` or
-  export, with no passphrase (exports run unattended) and mode 600. cs never
-  uses one of your `~/.ssh` keys. age encrypts to it and decrypts with it,
-  and `ssh-keygen` signs with it, so making the key and signing need
-  `ssh-keygen` from OpenSSH 8.0 or later
+- Each machine has two keys, which cs makes on the first `age init` or
+  export. `ssh-keygen` makes its ssh-ed25519 key pair, `~/.cs-secrets/id_ed25519`
+  and `id_ed25519.pub`, with no passphrase (exports run unattended) and mode
+  600. cs never uses one of your `~/.ssh` keys. `ssh-keygen` signs with it,
+  so making the key and signing need `ssh-keygen` from OpenSSH 8.0 or later.
+  `age-keygen -pq` makes its post-quantum age identity, `~/.cs-secrets/age-pq.key`,
+  mode 600, using the `age-keygen` beside the age binary cs uses, else the one
+  on `PATH`. Exports encrypt to the post-quantum key, and imports decrypt with it
+- cs needs age 1.3.0 or later. `age init`, `age pubkey` and `age add`
+  refuse an older age they find on `PATH` or in `~/.local/bin`, naming its
+  version and path. `export-file` and `import-file` refuse it too when they touch an
+  age file or this machine's age keys: an import when a sync file it would
+  read is an `.age` file, and an export when this machine holds an age key
+  (`id_ed25519`, `age-pq.key` or `age.key`), the session has a recipient,
+  this machine's sync file in the session is an `.age` file, or the output
+  file named on the command line ends in `.age`. Such an export never falls back to a password file in
+  its place. An export with no secrets to export writes no sync file, so it refuses
+  no age (see the `.pq` publish below). Elsewhere an older age counts as none: an import of password files
+  and a password export proceed. `age init` offers to download age 1.4.0,
+  checked against a pinned sha256, only when it finds no age at all
 - Session recipients are stored in `<session>/.cs/age-recipients/*.pub`. A
-  recipient is an `ssh-ed25519` key or an `age1...` key. cs stores an ssh key
+  recipient is an `ssh-ed25519` key or an `age1pq1...` key. cs stores an ssh key
   as its type and key, without the comment, so a copy with another comment is
   the same recipient
+- An export reaches an ssh recipient through the post-quantum key it certifies:
+  beside `<name>.pub`, `<name>.pq` holds that machine's `age1pq1...` key on one
+  line, which may end in CR LF, and `<name>.pq.sig` is the ssh key's signature
+  over the key and one newline, in the
+  namespace `cs-secrets-pq`. An export encrypts to the `.pq` key only
+  when the signature verifies against the pinned ssh key, so a pusher who
+  swaps `.pq` cannot read the secrets. The namespace names no session: a
+  machine has one post-quantum key for every session, so machines that name
+  the same repo's session differently accept each other's `.pq`, and a
+  `rename` leaves every `.pq.sig` valid
+- An export encrypts to an `age1pq1...` key added directly as it stands. The
+  key signs nothing, so no import takes a sync file on its account
+- cs encrypts to no classic key. `age add` refuses a classic `age1...`
+  key (one that is not `age1pq1...`) and says to make a post-quantum one with
+  `age-keygen -pq`. An export refuses, naming each one and the `age remove`
+  that drops it, when a pinned ssh recipient has no `.pq` its key signed (the
+  machine that owns it must export with a cs that publishes one), when its
+  `.pq` and `.pq.sig` are there and the signature does not verify against it
+  (the refusal says the key is not signed by its ssh key: the owner's export
+  signs its own key again), and when any recipient file holds a classic
+  `age1...` key
+- `age list` ends each recipient's line with what an export makes of it:
+  `post-quantum key verified`, `post-quantum key` for a direct one, `no verified
+  post-quantum key: export refused`, `post-quantum key not signed by its ssh
+  key: export refused` or `classic key: export refused`
 - An export puts this machine's key in `age-recipients/<machine-id>.pub` when no
   recipient file holds it yet, in a new session and in one that already has
-  recipients. Other machines encrypt to that file and check this machine's
-  signatures against it. When `<machine-id>.pub` already holds a different key
-  (two machines with one user and host name, or a key pair you made again),
-  the export stops and names the file
+  recipients. Other machines check this machine's signatures against it.
+  When `<machine-id>.pub` already holds a different key (two machines with one
+  user and host name, or a key pair you made again), the export stops and
+  names the file. Beside whichever file holds this machine's ssh key, the
+  export writes `<name>.pq` and `<name>.pq.sig` when they are missing, hold
+  another key or no longer verify, and keeps them even when it then refuses,
+  so peers waiting on this machine's post-quantum key find it after the push.
+  An export with no secrets to export does this too, in a session that has a
+  recipient, and then prints `No secrets to export for session: <session>`:
+  a machine joining a session to receive its secrets has none of its own.
+  That needs age 1.3.0 or later: with no age, or an older one, it publishes
+  nothing, says why on stderr, prints the same line and exits 0.
+  It refuses a link at either name
 - Each machine encrypts only to the recipients it has pinned in
   `~/.cs-secrets/sessions/<session>/age-trusted`; `age add` pins a key, `age remove`
-  unpins it. A pin means two things: encrypt to this key, and accept sync
-  files this key signed. The pin list, the per-file recipient digests (`age-exported-to`)
+  unpins it. A pin means two things: encrypt to this key (for an ssh key, to
+  the post-quantum key it signed), and accept sync files this key signed. The pin list, the per-file recipient digests (`age-exported-to`)
   and their lock (`.age.lock`) live under `~/.cs-secrets`, outside the checkout:
   `.cs/local` is gitignored, but `git add -f` is not, and a pushed pin list must
   never be read
@@ -204,13 +264,14 @@ cs -secrets export-file
   a feature session uses its base's secrets. Neither touches the stored secrets
   in the Keychain or the encrypted store; `cs -secrets purge` removes those
 - `age add` needs the age binary and never downloads one; without it, it says to run
-  `cs -secrets age init`. It asks age whether it can encrypt to the key before it writes or
+  `cs -secrets age init`. It refuses a classic `age1...` key. It asks age whether it can encrypt to the key before it writes or
   pins it, and refuses a key file whose name already belongs to a recipient with a different
   key. A raw key gets the name `recipient-<seconds>`, with `-2`, `-3` added while another
   recipient has that name; a raw key some recipient file already holds is that recipient.
   It refuses a key file whose name without `.pub` starts with a `.`, a recipient that
   `age list`, every export and `age remove` would skip
-- `age remove` refuses a recipient name with a `/`, a control character or a leading
+- `age remove` deletes the recipient's `.pq` and `.pq.sig` with its `.pub`.
+  It refuses a recipient name with a `/`, a control character or a leading
   `.`, and refuses a link at `.cs`, `.cs/age-recipients` or the recipient file, naming
   it; either way it removes nothing
 - `age add`, `age remove`, `export-file` and `import-file` refuse a session name the sessions
@@ -219,7 +280,8 @@ cs -secrets export-file
   that check when `cs -rm` removes the session can still write its files back
 - A `.pub` that arrives some other way, such as a `git pull` of someone's push,
   makes `export-file` refuse and print the `age add` command that pins it; pin it
-  only if you trust the key, otherwise delete the file
+  only if you trust the key, otherwise delete the file. The refusal lists a
+  `.pub` whose first line holds no key the same way, an empty file included
 - Nothing is pinned without an `age add` on this machine, except this
   machine's own key, which is pinned by its content whenever it is a
   recipient. A machine that exported before pinning existed and a fresh clone
@@ -288,6 +350,31 @@ an ssh key in `age add`. cs keeps `age.key` and still decrypts with it, so
 files other machines encrypted to the old key stay readable. Until a machine
 has exported with the new cs its sync file has no signature, and the others
 import it only with `--allow-unsigned`.
+
+### Upgrading to post-quantum keys
+
+A cs from before post-quantum keys encrypts to each recipient's ssh key or
+`age1...` key. A machine moves on its first export with this cs:
+
+1. `cs -secrets export-file` makes `~/.cs-secrets/age-pq.key` and publishes
+   `<name>.pq` and `<name>.pq.sig` beside this machine's recipient file. If
+   another pinned machine has no `.pq` yet, the export refuses and names it,
+   but it keeps what it published
+2. Commit and push `.cs/age-recipients/`
+3. Each other machine does the same. Once every pinned machine's `.pq` is
+   there, each export encrypts to post-quantum keys only. Nobody runs `age add`
+   again: the pin on a machine's ssh key carries to the post-quantum key it
+   signed
+
+A recipient that never publishes a `.pq`, such as an ssh key of a person's
+own, or a classic `age1...` key, blocks the export until you `age remove` it.
+Sync files written before keep importing: an import offers this machine's
+post-quantum key, its ssh key and `age.key`, each one it has. age 1.4 prints a
+warning on stderr when it opens a file encrypted to a classic key. An import
+prints what age writes to stderr, unchanged, for a file that decrypts, and
+nothing of it for a file this machine cannot decrypt, which is another
+machine's. An export that checks whether its own sync file changed keeps
+age's stderr to itself.
 
 ### Password-Based Encryption (Legacy)
 
@@ -359,8 +446,8 @@ file whose directory is the local store, `~/.cs-secrets`.
 The names of sync files and recipient files come from the session's
 repository, so cs-secrets prints each one with every character other than
 letters, digits and `._/@-` replaced by `_`, cut at 160 characters: in the
-import's skip lines, the export's list of unpinned keys, `age list` and
-`age add`. The key preview `age list` shows, and the key `age add` reports
+import's skip lines, the export's lists of unpinned keys and of recipients
+with no post-quantum key, `age list` and `age add`. The key preview `age list` shows, and the key `age add` reports
 when it refuses to replace a recipient, have their control characters removed.
 
 An import checks every name before it stores any. It stores nothing and
@@ -412,15 +499,15 @@ A key name is sensitive when one of its name segments says so. migrate reads onl
 ## Age Commands Reference
 
 ```bash
-# Create this machine's ssh-ed25519 key (downloads the age binary if
-# needed; needs ssh-keygen)
+# Create this machine's ssh-ed25519 key and post-quantum age key (downloads
+# the age binary if needed; needs ssh-keygen)
 cs -secrets age init
 
 # Print your public key for sharing
 cs -secrets age pubkey
 
 # Add recipient to current session and pin it
-cs -secrets age add <file.pub|"ssh-ed25519 ..."|age1...>
+cs -secrets age add <file.pub|"ssh-ed25519 ..."|age1pq1...>
 
 # List recipients who can decrypt session secrets
 cs -secrets age list
