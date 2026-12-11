@@ -202,7 +202,8 @@ cs -secrets export-file
   (`id_ed25519`, `age-pq.key` or `age.key`), the session has a recipient,
   this machine's sync file in the session is an `.age` file, or the output
   file named on the command line ends in `.age`. Such an export never falls back to a password file in
-  its place. Elsewhere an older age counts as none: an import of password files
+  its place. An export with no secrets to export writes no sync file, so it refuses
+  no age (see the `.pq` publish below). Elsewhere an older age counts as none: an import of password files
   and a password export proceed. `age init` offers to download age 1.4.0,
   checked against a pinned sha256, only when it finds no age at all
 - Session recipients are stored in `<session>/.cs/age-recipients/*.pub`. A
@@ -246,6 +247,8 @@ cs -secrets export-file
   An export with no secrets to export does this too, in a session that has a
   recipient, and then prints `No secrets to export for session: <session>`:
   a machine joining a session to receive its secrets has none of its own.
+  That needs age 1.3.0 or later: with no age, or an older one, it publishes
+  nothing, says why on stderr, prints the same line and exits 0.
   It refuses a link at either name
 - Each machine encrypts only to the recipients it has pinned in
   `~/.cs-secrets/sessions/<session>/age-trusted`; `age add` pins a key, `age remove`

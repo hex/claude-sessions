@@ -1676,6 +1676,36 @@ test_export_refuses_a_link_at_this_machines_post_quantum_key() {
     done
 }
 
+# An export with no secrets in a session that has a recipient publishes this
+# machine's key and post-quantum key, which needs age 1.3.0 or later. Without
+# one it says why it publishes nothing, still says there is nothing to export
+# and exits 0, as an empty store does, writing no key and no file.
+test_empty_store_export_says_why_it_publishes_nothing_without_a_usable_age() {
+    local meta="$CS_SESSIONS_ROOT/test-session/.cs" state out err="$TEST_TMPDIR/stderr" rc refusal reason
+    _make_old_age || return 1
+    refusal=$(_old_age_refusal)
+    mkdir -p "$meta/age-recipients" || return 1
+    printf 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl\n' > "$meta/age-recipients/peer.pub"
+    for state in old-age no-age; do
+        rc=0
+        case "$state" in
+            old-age)
+                reason=${refusal#Error: }
+                out=$(unset CS_AGE_BIN; PATH="$TEST_TMPDIR/old-age:$PATH" "$CS_SECRETS_BIN" export-file 2>"$err") || rc=$? ;;
+            no-age)
+                reason="age binary not found. Run: cs -secrets age init"
+                out=$("$CS_SECRETS_BIN" export-file 2>"$err") || rc=$? ;;
+        esac
+        assert_eq "0" "$rc" "$state: the export exits 0: $out $(cat "$err")" || return 1
+        assert_eq "Warning: not publishing this machine's key and post-quantum key in session 'test-session': $reason" \
+            "$(cat "$err")" "$state: stderr says why the export publishes nothing" || return 1
+        assert_eq "No secrets to export for session: test-session" "$out" "$state: stdout says there is nothing to export" || return 1
+        assert_eq "peer.pub" "$(ls "$meta/age-recipients")" "$state: no recipient file is written" || return 1
+        assert_eq "" "$(find "$meta" -maxdepth 1 -name 'secrets.*')" "$state: no sync file is written" || return 1
+        assert_not_exists "$HOME/.cs-secrets/id_ed25519" "$state: no machine key is made" || return 1
+    done
+}
+
 # A machine that joins a session to receive its secrets has none of its own,
 # and its first export still publishes its post-quantum key: A pins B and
 # refuses to export until B's .pq is there; B, with an empty store, pins A
@@ -6213,6 +6243,7 @@ run_test test_first_export_publishes_this_machines_post_quantum_key
 run_test test_export_encrypts_to_a_peers_certified_post_quantum_key
 run_test test_export_refuses_a_link_at_this_machines_post_quantum_key
 run_test test_a_joining_machine_with_no_secrets_publishes_its_post_quantum_key
+run_test test_empty_store_export_says_why_it_publishes_nothing_without_a_usable_age
 run_test test_export_checks_the_pin_on_the_key_it_verified_the_pq_against
 run_test test_export_takes_a_pq_file_whose_line_ends_in_cr_lf
 run_test test_export_refuses_a_post_quantum_key_its_ssh_key_did_not_sign
