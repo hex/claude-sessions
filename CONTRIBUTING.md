@@ -20,9 +20,11 @@ then rebuild and commit the regenerated `bin/cs`:
 CI rebuilds and fails if the committed `bin/cs` is out of sync with `lib/`. Each
 fragment has a numeric prefix (`00`, `05`, …, `99`) that fixes its position.
 After `lib/00-header.sh` the build adds one generated block: the list of
-lowercase names cs's bash code declares `local`, and the loop that un-exports
-an inherited variable of any of those names at startup (see
-[configuration.md](docs/configuration.md#variables-cs-does-not-pass-on)). Hooks live in `hooks/`, commands in `commands/`,
+lowercase names declared `local` in `lib/`, the hooks, the skills' scripts and
+the scripts beside `bin/cs`, and the loop that un-exports an inherited variable
+of any of those names at startup (see
+[configuration.md](docs/configuration.md#variables-cs-does-not-pass-on)). A new
+`local` in any of those files changes `bin/cs`, so rebuild after adding one. Hooks live in `hooks/`, commands in `commands/`,
 and tests in `tests/`.
 
 ## Running Tests

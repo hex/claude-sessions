@@ -112,7 +112,7 @@ jobs:
         run: |
           bash build.sh
           git diff --exit-code bin/cs hooks/cs-shared.sh hooks/cs-config.sh bin/cs-statusline install.sh mods/*/hooks/cs-config.ts \
-            || { echo "::error::bin/cs, hooks/cs-shared.sh, hooks/cs-config.sh, bin/cs-statusline, install.sh or a mod's hooks/cs-config.ts is out of sync with lib/ or install.sh.in. Run ./build.sh and commit them all."; exit 1; }
+            || { echo "::error::bin/cs, hooks/cs-shared.sh, hooks/cs-config.sh, bin/cs-statusline, install.sh or a mod's hooks/cs-config.ts is out of sync with lib/ or install.sh.in, or bin/cs lacks a lowercase local name declared in a hook, a skill's script or a script beside bin/cs. Run ./build.sh and commit them all."; exit 1; }
           git ls-files --error-unmatch hooks/cs-config.sh > /dev/null \
             || { echo "::error::hooks/cs-config.sh is built but not committed. Run ./build.sh and commit it."; exit 1; }
 

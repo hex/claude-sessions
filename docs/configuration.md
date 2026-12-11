@@ -795,10 +795,12 @@ process and its hooks can find the session:
 
 ## Variables cs does not pass on
 
-As it starts, cs un-exports each inherited variable whose name a local
-variable of cs's bash code also uses: a lowercase name such as `out`, `name` or
-`line`. `./build.sh` collects the names from `lib/`, the hooks and the
-scripts beside `bin/cs`, and writes the list into `bin/cs`. bash gives a
+As it starts, cs un-exports each inherited variable whose all-lowercase name
+a local variable of cs's bash code also uses, such as `out`, `name` or
+`line`. `./build.sh` collects the names from `lib/`, the hooks, the skills'
+scripts and the scripts beside `bin/cs`, and writes the list into `bin/cs`.
+The list can hold a few words that `local` precedes in a multi-line string or a
+here-document, such as `die` and `confirmed`. bash gives a
 local the export attribute of an exported variable of the same name, so
 without this a value cs keeps in such a local would reach every program cs
 runs while the local lives, and a long one makes the next of them fail with
