@@ -1717,6 +1717,64 @@ The machine that owns each must run 'cs -secrets export-file' with a cs that pub
     done
 }
 
+# A pinned ssh key can sign anything. A .pq it signed that holds a classic
+# key, or a post-quantum key with a second line after it, certifies nothing:
+# the export refuses as for a missing one, and the sync file stays as it was.
+test_export_refuses_a_signed_pq_file_that_is_not_one_post_quantum_key() {
+    _use_real_age || return $?
+    _use_real_ssh_keygen || return $?
+    local meta="$CS_SESSIONS_ROOT/test-session/.cs" f out rc content
+    local dir="$CS_SESSIONS_ROOT/test-session/.cs/age-recipients"
+    local classic=age1qyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqs3290gq
+    f="$meta/secrets.$(_machine_id).age"
+    "$CS_SECRETS_BIN" set api_key "sk_123" >/dev/null 2>&1 || return 1
+    _stage_pq_peer peer || { echo "  FAIL: fixture: could not stage the peer"; return 1; }
+    "$CS_SECRETS_BIN" export-file >/dev/null 2>&1 || { echo "  FAIL: fixture: first export failed"; return 1; }
+    cp "$f" "$TEST_TMPDIR/before.age"
+    "$CS_SECRETS_BIN" set api_key "sk_456" >/dev/null 2>&1 || return 1
+    for content in classic two-lines; do
+        case "$content" in
+            classic) printf '%s\n' "$classic" > "$dir/peer.pq" ;;
+            two-lines) printf '%s\n%s\n' "$(age-keygen -y "$TEST_TMPDIR/peer.pq.key")" "$classic" > "$dir/peer.pq" ;;
+        esac
+        ssh-keygen -q -Y sign -f "$TEST_TMPDIR/peer.ssh" -n cs-secrets-pq@test-session < "$dir/peer.pq" > "$dir/peer.pq.sig" 2>/dev/null || return 1
+        rc=0
+        out=$("$CS_SECRETS_BIN" export-file 2>&1) || rc=$?
+        assert_eq "1" "$rc" "$content: the export exits 1" || return 1
+        assert_eq "Error: refusing to export secrets for session 'test-session': cs encrypts sync files only to post-quantum keys.
+These recipients have no post-quantum key signed by their ssh key:
+  peer
+The machine that owns each must run 'cs -secrets export-file' with a cs that publishes a post-quantum key. To stop sharing with one instead:
+  cs -secrets --session test-session age remove peer" "$out" "$content: the refusal names the peer" || return 1
+        cmp -s "$f" "$TEST_TMPDIR/before.age" || { echo "  FAIL: $content: the refused export rewrote the sync file"; return 1; }
+    done
+}
+
+# The earlier age key a cs from before the ssh key made is a classic X25519
+# key. The export switches this machine's recipient file from it to the ssh
+# key before any classic key is refused, so that session exports, to
+# post-quantum keys only. The switch reads the earlier key from age.pub, so
+# the fixture needs no private key.
+test_export_switches_a_classic_earlier_age_key_to_post_quantum() {
+    _use_real_age || return $?
+    _use_real_ssh_keygen || return $?
+    local meta="$CS_SESSIONS_ROOT/test-session/.cs" f out rc=0 key_type key_body rest
+    local classic=age1qyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqszqgpqyqs3290gq
+    f="$meta/secrets.$(_machine_id).age"
+    mkdir -p "$HOME/.cs-secrets/sessions/test-session" "$meta/age-recipients" || return 1
+    chmod 700 "$HOME/.cs-secrets"
+    printf '%s\n' "$classic" > "$HOME/.cs-secrets/age.pub"
+    printf '%s\n' "$classic" > "$meta/age-recipients/$(_machine_id).pub"
+    printf '%s' "$classic" | shasum -a 256 | cut -d' ' -f1 > "$HOME/.cs-secrets/sessions/test-session/age-trusted"
+    "$CS_SECRETS_BIN" set api_key "sk_123" >/dev/null 2>&1 || return 1
+    out=$("$CS_SECRETS_BIN" export-file 2>&1) || rc=$?
+    assert_eq "0" "$rc" "the export exits 0: $out" || return 1
+    read -r key_type key_body rest < "$HOME/.cs-secrets/id_ed25519.pub"
+    assert_eq "$key_type $key_body" "$(cat "$meta/age-recipients/$(_machine_id).pub")" \
+        "this machine's recipient file holds its ssh key" || return 1
+    assert_eq "mlkem768x25519" "$(_age_stanza_types "$f")" "the file is encrypted to post-quantum keys only" || return 1
+}
+
 # A pinned peer whose cs publishes no post-quantum key stops the export, named
 # with what its owner can do and how to stop sharing with it instead. This
 # machine's own post-quantum key is published all the same, so the peer finds
@@ -5848,6 +5906,8 @@ run_test test_first_export_publishes_this_machines_post_quantum_key
 run_test test_export_encrypts_to_a_peers_certified_post_quantum_key
 run_test test_export_refuses_a_link_at_this_machines_post_quantum_key
 run_test test_export_refuses_a_post_quantum_key_its_ssh_key_did_not_sign
+run_test test_export_refuses_a_signed_pq_file_that_is_not_one_post_quantum_key
+run_test test_export_switches_a_classic_earlier_age_key_to_post_quantum
 run_test test_export_refuses_a_pinned_peer_with_no_post_quantum_key
 run_test test_classic_age_keys_are_refused
 run_test test_export_encrypts_to_a_directly_added_post_quantum_key
