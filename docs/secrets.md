@@ -216,11 +216,15 @@ cs -secrets export-file
   key (one that is not `age1pq1...`) and says to make a post-quantum one with
   `age-keygen -pq`. An export refuses, naming each one and the `age remove`
   that drops it, when a pinned ssh recipient has no `.pq` its key signed (the
-  machine that owns it must export with a cs that publishes one), and when any
-  recipient file holds a classic `age1...` key
+  machine that owns it must export with a cs that publishes one), when its
+  `.pq` and `.pq.sig` are there and the signature does not verify against it
+  (the refusal says the key is not signed by its ssh key: the owner's export
+  signs its own key again), and when any recipient file holds a classic
+  `age1...` key
 - `age list` ends each recipient's line with what an export makes of it:
   `post-quantum key verified`, `post-quantum key` for a direct one, `no verified
-  post-quantum key: export refused` or `classic key: export refused`
+  post-quantum key: export refused`, `post-quantum key not signed by its ssh
+  key: export refused` or `classic key: export refused`
 - An export puts this machine's key in `age-recipients/<machine-id>.pub` when no
   recipient file holds it yet, in a new session and in one that already has
   recipients. Other machines check this machine's signatures against it.

@@ -1753,8 +1753,9 @@ test_export_takes_a_pq_file_whose_line_ends_in_cr_lf() {
 }
 
 # Whoever can push can replace a peer's .pq. A key the peer's pinned ssh key
-# did not sign, whether another key signed it or nothing did, is refused like
-# a missing one, and never encrypted to: the sync file stays as it was.
+# did not sign is never encrypted to, and the sync file stays as it was. A
+# .pq.sig that another key made is refused as a key the ssh key did not sign;
+# a .pq with no .pq.sig, like a missing one.
 test_export_refuses_a_post_quantum_key_its_ssh_key_did_not_sign() {
     _use_real_age || return $?
     _use_real_ssh_keygen || return $?
@@ -1770,16 +1771,21 @@ test_export_refuses_a_post_quantum_key_its_ssh_key_did_not_sign() {
     _make_ssh_identity intruder || return 1
     age-keygen -pq -o "$TEST_TMPDIR/intruder.pq.key" 2>/dev/null || return 1
     age-keygen -y "$TEST_TMPDIR/intruder.pq.key" > "$dir/peer.pq" || return 1
-    expected="Error: refusing to export secrets for session 'test-session': cs encrypts sync files only to post-quantum keys.
+    for signer in intruder unsigned; do
+        if [ "$signer" = intruder ]; then
+            ssh-keygen -q -Y sign -f "$TEST_TMPDIR/intruder.ssh" -n cs-secrets-pq < "$dir/peer.pq" > "$dir/peer.pq.sig" 2>/dev/null || return 1
+            expected="Error: refusing to export secrets for session 'test-session': cs encrypts sync files only to post-quantum keys.
+These recipients have a post-quantum key their ssh key did not sign, so nothing is encrypted to it:
+  peer
+Check with the machine that owns each: its 'cs -secrets export-file' signs its own post-quantum key again. To stop sharing with one instead:
+  cs -secrets --session test-session age remove peer"
+        else
+            rm -f "$dir/peer.pq.sig"
+            expected="Error: refusing to export secrets for session 'test-session': cs encrypts sync files only to post-quantum keys.
 These recipients have no post-quantum key signed by their ssh key:
   peer
 The machine that owns each must run 'cs -secrets export-file' with a cs that publishes a post-quantum key. To stop sharing with one instead:
   cs -secrets --session test-session age remove peer"
-    for signer in intruder unsigned; do
-        if [ "$signer" = intruder ]; then
-            ssh-keygen -q -Y sign -f "$TEST_TMPDIR/intruder.ssh" -n cs-secrets-pq < "$dir/peer.pq" > "$dir/peer.pq.sig" 2>/dev/null || return 1
-        else
-            rm -f "$dir/peer.pq.sig"
         fi
         rc=0
         out=$("$CS_SECRETS_BIN" export-file 2>&1) || rc=$?
@@ -2004,6 +2010,8 @@ test_age_list_shows_each_recipients_post_quantum_state() {
     _use_real_ssh_keygen || return $?
     local dir="$CS_SESSIONS_ROOT/test-session/.cs/age-recipients" out key_type key_body rest pq
     _stage_pq_peer certified || { echo "  FAIL: fixture: could not stage the peer"; return 1; }
+    _make_ssh_identity intruder || return 1
+    _stage_pq_peer swapped "$TEST_TMPDIR/intruder.ssh" || { echo "  FAIL: fixture: could not stage the swapped peer"; return 1; }
     _make_ssh_identity older || return 1
     read -r key_type key_body rest < "$TEST_TMPDIR/older.ssh.pub"
     printf '%s %s\n' "$key_type" "$key_body" > "$dir/older.pub"
@@ -2016,7 +2024,8 @@ test_age_list_shows_each_recipients_post_quantum_state() {
   - certified: ssh-ed25519 AAAAC3Nz... (post-quantum key verified)
   - direct: ${pq:0:20}... (post-quantum key)
   - laptop: age1qyqszqgpqyqszqgp... (classic key: export refused)
-  - older: ssh-ed25519 AAAAC3Nz... (no verified post-quantum key: export refused)" "$out" "age list shows each recipient's state" || return 1
+  - older: ssh-ed25519 AAAAC3Nz... (no verified post-quantum key: export refused)
+  - swapped: ssh-ed25519 AAAAC3Nz... (post-quantum key not signed by its ssh key: export refused)" "$out" "age list shows each recipient's state" || return 1
 }
 
 # An age older than 1.3.0, which encrypts to no post-quantum key, in
