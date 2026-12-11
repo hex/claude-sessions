@@ -125,12 +125,17 @@ esac
 # one made the next exec fail with "Argument list too long", and any child can
 # read what it holds. So cs un-exports, before any function runs, each
 # inherited variable named like a local of cs's bash programs: its fragments,
-# its hooks and the scripts cs and Claude Code run beside them. claude, its
+# its hooks, its skills' scripts and the scripts cs and Claude Code run beside
+# them. claude, its
 # hooks and every other child cs starts then never see those names; every
 # other variable reaches them as before. Only lowercase names are taken: they
 # are the locals' convention, and no uppercase environment variable (PATH,
 # HOME, TMPDIR, a CS_ setting) can be un-exported by a word that happens to
-# follow "local" somewhere. hooks/cs-shared.sh and hooks/cs-config.sh are
+# follow "local" somewhere. The loop skips a name holding an uppercase letter,
+# spelled out because a range such as A-Z takes in lowercase letters in some
+# locales, before the slower match against the list: most inherited names are
+# uppercase, and an exported BASHOPTS=nocasematch then turns the loop off
+# rather than let it match PATH to path. hooks/cs-shared.sh and hooks/cs-config.sh are
 # copies of fragments this script writes later, and so is the settings block
 # spliced into bin/cs-statusline, so neither is read: a stale copy would make
 # two builds differ.
@@ -148,7 +153,7 @@ local_names_block() {
     echo "# carries its value into a child's environment."
     echo "_CS_LOCAL_NAMES='"
     {
-        cat "$LIB_DIR"/[0-9]*-*.sh "${hooks[@]}" bin/cs-secrets bin/cs-subagent-statusline
+        cat "$LIB_DIR"/[0-9]*-*.sh "${hooks[@]}" skills/*/scripts/*.sh bin/cs-secrets bin/cs-subagent-statusline
         awk -v begin="$CONFIG_BEGIN" -v end="$CONFIG_END" \
             '$0 == begin { skip = 1 } !skip { print } $0 == end { skip = 0 }' "$STATUSLINE"
     } | awk '
@@ -161,6 +166,9 @@ local_names_block() {
             if (line ~ /^[[:space:]]*#/) next
             gsub(/"([^"\\]|\\.)*"/, "\"\"", line)
             gsub(/'"'"'[^'"'"']*'"'"'/, "", line)
+            gsub(/\$\{[^}]*\}/, "", line)
+            gsub(/\$\(\([^)]*\)\)/, "", line)
+            sub(/(^|[[:space:]])#.*/, "", line)
             while (match(line, /(^|[[:space:];{(&|])local[[:space:]]+/)) {
                 line = substr(line, RSTART + RLENGTH)
                 rest = line
@@ -181,6 +189,7 @@ local_names_block() {
     echo "'"
     echo '_cs_exported=$(compgen -e)'
     echo 'for _cs_name in $_cs_exported; do'
+    echo '    case "$_cs_name" in *[ABCDEFGHIJKLMNOPQRSTUVWXYZ]*) continue ;; esac'
     echo '    case "$_CS_LOCAL_NAMES" in'
     echo '        *[[:space:]]"$_cs_name"[[:space:]]*) export -n "${_cs_name?}" ;;'
     echo '    esac'
