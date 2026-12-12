@@ -651,11 +651,12 @@ test_a_shared_checkout_needs_accept_shared_and_closes_done_unverified() {
 
 # A job's commit that HEAD no longer reaches (the branch was reset past it)
 # closes the job as done-unverified, naming the commit; so does a recorded
-# commit that changes a path outside the write set. The helper never records
-# such a commit (its first proof undoes one), so the test writes its sha into
-# the claim's commits as a commit made outside cs would stand there.
+# commit that changes a path outside the write set, a merge and a root commit
+# included, whose changes git lists only when asked for them. The helper never
+# records such a commit (its first proof undoes one), so the test writes its
+# sha into the claim's commits as a commit made outside cs would stand there.
 test_job_close_gives_done_unverified_for_a_commit_off_head_or_outside_the_write_set() {
-    local game id sha sha2
+    local game id sha sha2 merge root
     _studio_with_game || return 1
     game="$CS_SESSIONS_ROOT/game"
     printf 'brief\n' > "$TEST_TMPDIR/brief.md"
@@ -680,6 +681,22 @@ test_job_close_gives_done_unverified_for_a_commit_off_head_or_outside_the_write_
     _in_group studio job-close "$id" --as "done" > /dev/null || return 1
     assert_eq "$(printf 'outcome: done-unverified\nreason: commit %s changes paths outside the write set\ncommit: %s\ncommit: %s' "$sha2" "$sha" "$sha2")" \
         "$(cat "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/outcome")" "the outcome names the commit that leaves the write set" || return 1
+
+    id=$(_in_group studio job-new --member game --mode write --write art/ --self --brief "$TEST_TMPDIR/brief.md") || return 1
+    printf 'comet\n' > "$game/art/c.txt"
+    sha=$(_commit_for_job studio "studio/$id" "Paint a comet" art/c.txt) || return 1
+    git -C "$game" checkout -q -b side || return 1
+    printf 'side\n' > "$game/docs/side.md"
+    git -C "$game" add docs/side.md || return 1
+    git -C "$game" -c user.name=tester -c user.email=tester@example.com commit -q -m "Note a side" || return 1
+    git -C "$game" checkout -q - || return 1
+    git -C "$game" -c user.name=tester -c user.email=tester@example.com merge -q --no-ff -m "Merge the side" side || return 1
+    merge=$(git -C "$game" rev-parse HEAD)
+    root=$(git -C "$game" rev-list --max-parents=0 HEAD)
+    printf '%s\n%s\n' "$merge" "$root" >> "$(_claim_dir "$game")/commits"
+    _in_group studio job-close "$id" --as "done" > /dev/null || return 1
+    assert_eq "$(printf 'outcome: done-unverified\nreason: commit %s changes paths outside the write set\nreason: commit %s changes paths outside the write set\ncommit: %s\ncommit: %s\ncommit: %s' "$merge" "$root" "$sha" "$merge" "$root")" \
+        "$(cat "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/outcome")" "the outcome names the merge and the root commit that leave the write set" || return 1
 }
 
 # The helper commits nothing for a read job, and nothing while HEAD names
