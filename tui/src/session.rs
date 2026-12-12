@@ -3870,6 +3870,44 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 
+    // A `job` entry that is a link, even to a whole record, or a folder is
+    // no record `_job_record` reads, yet it could stand for a job with no
+    // outcome, so the picker refuses the group, naming it.
+    #[test]
+    fn remove_session_path_refuses_a_group_whose_job_record_is_no_regular_file() {
+        let root = std::env::temp_dir().join(format!("cs-rm-group-shape-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let link_job = root.join("studio/.cs/local/jobs/1765000000-4242-16");
+        let folder_job = root.join("crew/.cs/local/jobs/1765000000-4242-16");
+        for job_dir in [&link_job, &folder_job] {
+            fs::create_dir_all(job_dir).unwrap();
+        }
+        let whole = root.join("record");
+        fs::write(&whole, "member: game\nmode: read\nself: no\ncreated: 1765000000\n").unwrap();
+        std::os::unix::fs::symlink(&whole, link_job.join("job")).unwrap();
+        fs::create_dir(folder_job.join("job")).unwrap();
+        let every = RemoveGrants { past_live_lock: true, unowned_files: true };
+
+        let removals: Vec<_> = ["studio", "crew"]
+            .iter()
+            .map(|group| remove_session_path(&root, group, &root.join(group), every).map_err(|e| e.to_string()))
+            .collect();
+
+        let refusals: Vec<Result<Vec<RemovalNote>, String>> = [("studio", &link_job), ("crew", &folder_job)]
+            .iter()
+            .map(|(group, job_dir)| {
+                Err(format!(
+                    "cs -rm: cs cannot read or make out the job record {}, so it cannot tell whether {group} has a job with no outcome; fix that record, or remove its job folder {}, by hand; nothing was removed",
+                    job_dir.join("job").display(),
+                    job_dir.display()
+                ))
+            })
+            .collect();
+        assert_eq!(removals, refusals);
+        assert!(link_job.join("job").is_symlink() && folder_job.join("job").is_dir(), "the refused groups are left whole");
+        let _ = fs::remove_dir_all(&root);
+    }
+
     /// A fresh sessions root under the temp dir holding `live` as sessions
     /// whose lock this test process holds and `dormant` as sessions with no
     /// lock, each with only cs's own files.
