@@ -1160,6 +1160,21 @@ test_autosave_keeps_edits_when_the_vault_can_be_listed_but_not_searched() {
     _check_autosave_with_vault_mode 600 "the snapshot must leave out the mode 600 vault" || return $?
 }
 
+test_autosave_uses_bin_pwd_when_path_has_no_pwd() {
+    local bin="$TEST_TMPDIR/no-pwd"
+    if [ ! -x /bin/pwd ]; then
+        SKIP_REASON="this host has no executable /bin/pwd"
+        return 77
+    fi
+    link_path_without "$bin" pwd || return 1
+    if PATH="$bin" type -P pwd >/dev/null; then
+        echo "  FAIL: the fixture PATH still contains pwd"
+        return 1
+    fi
+    PATH="$bin" _assert_autosave_without_vault vault ../vault \
+        $'.cs/memory/narrative.md\n.cs/private\nREADME.md' || return 1
+}
+
 test_autosave_when_git_ignores_the_vault_parent() {
     printf 'priv/\n' > "$CLAUDE_SESSION_DIR/.gitignore" || return 1
     _assert_autosave_without_vault priv/vault ../priv/vault \
@@ -1321,6 +1336,7 @@ run_test test_autosave_never_stages_encrypted_storage
 run_test test_autosave_keeps_edits_when_the_vault_cannot_be_entered
 run_test test_autosave_skips_a_vault_link_through_an_unsearchable_parent
 run_test test_autosave_keeps_edits_when_the_vault_can_be_listed_but_not_searched
+run_test test_autosave_uses_bin_pwd_when_path_has_no_pwd
 run_test test_autosave_when_git_ignores_the_vault_parent
 run_test test_autosave_excludes_the_vault_when_git_ignores_cs
 run_test test_autosave_excludes_a_vault_linked_in_another_case
