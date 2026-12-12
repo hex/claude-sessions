@@ -177,10 +177,12 @@ autosave_to_shadow_ref() {
         # excluded here. An exclude cannot drop a path the index
         # already tracks; a freshly mounted volume is untracked.
         vault_dirs=(.cs/vault-mnt)
-        top=$(pwd -P)
+        # On APFS bash's pwd -P can keep the case typed in a link.
+        # /bin/pwd -P gives both paths the spelling git lists on disk.
+        top=$(/bin/pwd -P 2>/dev/null) || { rm -f "$TEMP_INDEX"; exit 0; }
         for sub in $CS_VAULT_LINKS; do
-            [ -L "$META_DIR/$sub" ] || continue
-            target=$(cd -- "$META_DIR/$sub" 2>/dev/null && pwd -P) || continue
+            [ -L "$META_DIR/$sub" ] && [ -d "$META_DIR/$sub" ] || continue
+            target=$(cd -- "$META_DIR/$sub" 2>/dev/null && /bin/pwd -P 2>/dev/null) || { rm -f "$TEMP_INDEX"; exit 0; }
             case "$target" in "$top"/*) vault_dirs+=("${target#"$top"/}") ;; esac
         done
         # git add treats an ignored directory in a pathspec's literal
