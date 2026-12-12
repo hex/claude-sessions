@@ -1818,10 +1818,11 @@ fn job_member(job_dir: &Path) -> Result<Option<String>, PathBuf> {
 /// the picker offers no force. A link to a folder another entry of `root`
 /// is goes alone, and the group with that entry stays. Twin of
 /// `_refuse_group_with_open_jobs`, `_group_open_jobs` and
-/// `_group_removed_by` in lib/54-groups.sh. A job with no outcome whose
-/// record the picker cannot read or make out ([`job_member`]) refuses the
-/// group too, naming the record and the jobs with no outcome beside it,
-/// though `cs -rm` skips it; `/job close` cannot close such a job, so the
+/// `_group_removed_by` in lib/54-groups.sh. A job folder with no outcome
+/// file the picker can see, whose record it cannot read or make out
+/// ([`job_member`]; a folder it cannot search is one), refuses the group
+/// too, naming the record and the jobs with no outcome beside it, though
+/// `cs -rm` skips it; `/job close` cannot close such a job, so the
 /// refusal names fixing the record or removing its folder by hand. Errors
 /// when `root` cannot be listed, so an entry that keeps the group is never
 /// missed.
@@ -1869,7 +1870,7 @@ fn open_jobs_refusal(root: &Path, name: &str, path: &Path) -> std::io::Result<Op
             format!("{name} also has jobs with no outcome: {}; close each with /job close <id> in {name}; ", open.join(", "))
         };
         return Ok(Some(format!(
-            "cs -rm: {name} has a job record cs cannot read or make out, {}; fix that record, or remove its job folder {}, by hand; {open_too}nothing was removed",
+            "cs -rm: {name} has a job folder whose record cs cannot read or make out, {}; fix that record, or remove its job folder {}, by hand; {open_too}nothing was removed",
             record.display(),
             record.parent().expect("a job record lies in its job folder").display()
         )));
@@ -3873,7 +3874,7 @@ mod tests {
         fs::write(&record, "member: game\nmode: read\nself: no\ncreated: 1765000000\n").unwrap();
         let every = RemoveGrants { past_live_lock: true, unowned_files: true };
         let refusal = format!(
-            "cs -rm: studio has a job record cs cannot read or make out, {}; fix that record, or remove its job folder {}, by hand; nothing was removed",
+            "cs -rm: studio has a job folder whose record cs cannot read or make out, {}; fix that record, or remove its job folder {}, by hand; nothing was removed",
             record.display(),
             record.parent().unwrap().display()
         );
@@ -3895,7 +3896,7 @@ mod tests {
         assert_eq!(
             err.to_string(),
             format!(
-                "cs -rm: studio has a job record cs cannot read or make out, {}; fix that record, or remove its job folder {}, by hand; studio also has jobs with no outcome: studio/1765000002-4244-18 (art); close each with /job close <id> in studio; nothing was removed",
+                "cs -rm: studio has a job folder whose record cs cannot read or make out, {}; fix that record, or remove its job folder {}, by hand; studio also has jobs with no outcome: studio/1765000002-4244-18 (art); close each with /job close <id> in studio; nothing was removed",
                 record.display(),
                 record.parent().unwrap().display()
             ),
@@ -3944,7 +3945,7 @@ mod tests {
             .iter()
             .map(|(group, job_dir)| {
                 Err(format!(
-                    "cs -rm: {group} has a job record cs cannot read or make out, {}; fix that record, or remove its job folder {}, by hand; nothing was removed",
+                    "cs -rm: {group} has a job folder whose record cs cannot read or make out, {}; fix that record, or remove its job folder {}, by hand; nothing was removed",
                     job_dir.join("job").display(),
                     job_dir.display()
                 ))
