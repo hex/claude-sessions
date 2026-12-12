@@ -1112,11 +1112,44 @@ _assert_autosave_tree() {  # expected tree, message
     assert_eq "$1" "$files" "$2" || return 1
 }
 
-_assert_autosave_skipped() {
+_assert_autosave_skipped() {  # message
     local s="$CLAUDE_SESSION_DIR" uuid=22222222-2222-2222-2222-222222222222 refs
     _autosave_readme_edit "$uuid" || return 1
     refs=$(git -C "$s" for-each-ref --format='%(refname)' "refs/worktree/cs/session/$uuid") || return 1
-    assert_eq "" "$refs" "autosave must skip a vault link through an unsearchable parent" || return 1
+    assert_eq "" "$refs" "$1" || return 1
+}
+
+test_autosave_skips_a_vault_above_the_session() {
+    printf 'private notes\n' > "$CLAUDE_SESSION_DIR/secret.txt" || return 1
+    ln -s ../.. "$CLAUDE_SESSION_DIR/.cs/private" || return 1
+    _assert_autosave_skipped "autosave must skip a vault above the session" || return 1
+}
+
+test_autosave_excludes_a_vault_ending_in_a_newline() {
+    _assert_autosave_without_vault $'vault\n' $'../vault\n' \
+        $'.cs/memory/narrative.md\n.cs/private\nREADME.md' \
+        "the snapshot must exclude a vault ending in a newline" || return 1
+}
+
+test_autosave_excludes_a_vault_beside_a_nested_session() {
+    local repo="$TEST_TMPDIR/repo" uuid=22222222-2222-2222-2222-222222222222
+    local s="$repo/sess" ref="refs/worktree/cs/session/$uuid" files
+    mkdir -p "$s/.cs/memory" "$s/.cs/vault-mnt" "$repo/vault" || return 1
+    git -C "$repo" init -q || return 1
+    git -C "$repo" config user.name Test || return 1
+    git -C "$repo" config user.email a@example.com || return 1
+    printf 'initial\n' > "$s/README.md" || return 1
+    printf 'notes\n' > "$s/.cs/memory/narrative.md" || return 1
+    git -C "$repo" add sess/README.md sess/.cs/memory/narrative.md || return 1
+    git -C "$repo" commit -qm "Start a nested session" || return 1
+    printf 'private notes\n' > "$repo/vault/secret.txt" || return 1
+    printf 'mounted notes\n' > "$s/.cs/vault-mnt/extra" || return 1
+    ln -s ../../vault "$s/.cs/private" || return 1
+    CLAUDE_SESSION_DIR="$s" CLAUDE_SESSION_META_DIR="$s/.cs" _autosave_readme_edit "$uuid" || return 1
+    git -C "$repo" show "$ref:sess/README.md" | cmp - <(printf 'edited\n') || return 1
+    files=$(git -C "$repo" ls-tree -r --name-only "$ref") || return 1
+    assert_eq $'sess/.cs/memory/narrative.md\nsess/.cs/private\nsess/README.md' "$files" \
+        "the snapshot must exclude the sibling vault from the repository root" || return 1
 }
 
 test_autosave_skips_a_vault_link_through_an_unsearchable_parent() {
@@ -1129,7 +1162,7 @@ test_autosave_skips_a_vault_link_through_an_unsearchable_parent() {
         SKIP_REASON="the process can search a directory with mode 000"
         rc=77
     else
-        _assert_autosave_skipped || rc=$?
+        _assert_autosave_skipped "autosave must skip a vault link through an unsearchable parent" || rc=$?
     fi
     chmod 700 "$s/locked" || return 1
     return "$rc"
@@ -1335,6 +1368,9 @@ run_test test_autosave_logs_per_actor_narrative_edit
 run_test test_autosave_never_stages_encrypted_storage
 run_test test_autosave_keeps_edits_when_the_vault_cannot_be_entered
 run_test test_autosave_skips_a_vault_link_through_an_unsearchable_parent
+run_test test_autosave_skips_a_vault_above_the_session
+run_test test_autosave_excludes_a_vault_ending_in_a_newline
+run_test test_autosave_excludes_a_vault_beside_a_nested_session
 run_test test_autosave_keeps_edits_when_the_vault_can_be_listed_but_not_searched
 run_test test_autosave_uses_bin_pwd_when_path_has_no_pwd
 run_test test_autosave_when_git_ignores_the_vault_parent
