@@ -3914,7 +3914,10 @@ mod tests {
 
     // A `job` entry that is a link, even to a whole record, or a folder is
     // no record `_job_record` reads, yet it could stand for a job with no
-    // outcome, so the picker refuses the group, naming it.
+    // outcome, so the picker refuses the group, naming it. The link is the
+    // case that needs `job_member` to look at the entry itself: followed, it
+    // reads as a whole record. A folder is refused either way, as reading it
+    // fails too.
     #[test]
     fn remove_session_path_refuses_a_group_whose_job_record_is_no_regular_file() {
         let root = std::env::temp_dir().join(format!("cs-rm-group-shape-{}", std::process::id()));
