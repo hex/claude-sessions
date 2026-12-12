@@ -3737,6 +3737,7 @@ mod tests {
             fs::create_dir_all(root.join(group).join(".cs/local")).unwrap();
             fs::write(consents.join(group), "game\n").unwrap();
         }
+        fs::write(consents.join("alias"), "game\n").unwrap();
         let studio = root.join("studio");
         let every = RemoveGrants { past_live_lock: true, unowned_files: true };
 
@@ -3745,6 +3746,7 @@ mod tests {
         remove_session_path(&root, "alias", &alias, every).unwrap();
         assert!(alias.symlink_metadata().is_err(), "the link goes");
         assert!(consents.join("studio").is_file(), "a link to the group's folder keeps its consent file");
+        assert!(consents.join("alias").is_file(), "a link's delete takes no consent file of its own name");
 
         assert_eq!(remove_session_path(&root, "studio", &studio, every).unwrap(), Vec::new());
         assert!(!studio.exists(), "the group goes");
