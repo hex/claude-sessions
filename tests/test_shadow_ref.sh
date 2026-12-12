@@ -1138,14 +1138,32 @@ test_autosave_excludes_the_vault_when_git_ignores_cs() {
     _assert_autosave_without_vault vault ../vault $'.gitignore\nREADME.md' || return 1
 }
 
-test_autosave_excludes_a_vault_linked_in_another_case() {
+_require_case_insensitive_vault() {
     local s="$CLAUDE_SESSION_DIR"
     mkdir "$s/vault" || return 1
     if [ ! "$s/VAULT" -ef "$s/vault" ]; then
         SKIP_REASON="the vault link needs a case-insensitive filesystem"
         return 77
     fi
+}
+
+test_autosave_excludes_a_vault_linked_in_another_case() {
+    _require_case_insensitive_vault || return $?
     _assert_autosave_without_vault vault ../VAULT \
+        $'.cs/memory/narrative.md\n.cs/private\nREADME.md' || return 1
+}
+
+test_autosave_excludes_an_absolute_vault_link_in_another_case() {
+    _require_case_insensitive_vault || return $?
+    _assert_autosave_without_vault vault "$CLAUDE_SESSION_DIR/VAULT" \
+        $'.cs/memory/narrative.md\n.cs/private\nREADME.md' || return 1
+}
+
+test_autosave_excludes_an_absolute_vault_link_when_the_session_root_changes_case() {
+    local link="$CLAUDE_SESSION_DIR/vault"
+    _require_case_insensitive_vault || return $?
+    CLAUDE_SESSION_DIR="$TEST_TMPDIR/SESSION" CLAUDE_SESSION_META_DIR="$TEST_TMPDIR/SESSION/.cs" \
+        _assert_autosave_without_vault vault "$link" \
         $'.cs/memory/narrative.md\n.cs/private\nREADME.md' || return 1
 }
 
@@ -1269,6 +1287,8 @@ run_test test_autosave_keeps_edits_when_the_vault_cannot_be_entered
 run_test test_autosave_when_git_ignores_the_vault_parent
 run_test test_autosave_excludes_the_vault_when_git_ignores_cs
 run_test test_autosave_excludes_a_vault_linked_in_another_case
+run_test test_autosave_excludes_an_absolute_vault_link_in_another_case
+run_test test_autosave_excludes_an_absolute_vault_link_when_the_session_root_changes_case
 run_test test_autosave_refs_isolated_per_worktree
 # The lock is per-CHECKOUT: a feature worktree keeps snapshotting while its
 # base is being landed on, and stops only for a lock in its OWN gitdir. A
