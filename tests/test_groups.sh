@@ -388,6 +388,36 @@ _claim_dir() {  # folder
     printf '%s/.checkouts/%s' "$CS_SESSIONS_ROOT" "$(_checkout_key "$1")"
 }
 
+# job-new holds the group's roster lock from its membership check to the
+# job record, as cs -group rm holds it from its open-job check to the
+# roster, so neither can slip between the other's check and write: while
+# another cs -group holds the lock, job-new waits, then refuses, and makes
+# no job.
+test_job_new_waits_for_the_roster_lock_and_refuses_without_it() {
+    local lock holder i=0 out rc=0
+    _studio_with_game || return 1
+    lock="$CS_SESSIONS_ROOT/studio/.cs/local/group/roster.lock"
+    printf 'brief\n' > "$TEST_TMPDIR/brief.md"
+    perl -e 'use Fcntl qw(:flock); open(my $f, ">>", $ARGV[0]) or die; flock($f, LOCK_EX) or die; open(my $h, ">", $ARGV[1]) or die; close $h; sleep 30' \
+        "$lock" "$TEST_TMPDIR/held" &
+    holder=$!
+    until [ -e "$TEST_TMPDIR/held" ]; do
+        i=$((i + 1))
+        if [ "$i" -gt 100 ]; then
+            kill "$holder" 2> /dev/null
+            echo "  FAIL: the holder never took the lock"
+            return 1
+        fi
+        sleep 0.1
+    done
+    out=$(_in_group studio job-new --member game --mode read --brief "$TEST_TMPDIR/brief.md" 2>&1) || rc=$?
+    kill "$holder" 2> /dev/null
+    wait "$holder" 2> /dev/null
+    assert_eq "1" "$rc" "job-new exits 1: $out" || return 1
+    assert_eq "Error: cs -group job-new: another cs -group holds $lock; try again" "$out" "the refusal names the lock" || return 1
+    assert_eq "" "$(ls -A "$CS_SESSIONS_ROOT/studio/.cs/local/jobs" 2> /dev/null)" "no job is made" || return 1
+}
+
 # A coordinator edit job (--self) publishes and takes the claim on the
 # member's checkout and writes the snapshot at once; a second group's edit
 # job on that checkout is refused naming the first, while one on another
@@ -3097,6 +3127,7 @@ run_test test_group_add_and_rm_write_the_roster_and_the_consent
 run_test test_a_member_left_out_is_named_once_when_the_resume_fails
 run_test test_job_new_writes_the_record_and_jobs_lists_it
 run_test test_job_new_refuses_a_job_it_cannot_record
+run_test test_job_new_waits_for_the_roster_lock_and_refuses_without_it
 run_test test_job_new_self_holds_the_checkout_for_one_job
 run_test test_job_new_self_refuses_while_the_members_session_runs
 run_test test_commit_paths_with_a_job_commits_and_records_each_commit
