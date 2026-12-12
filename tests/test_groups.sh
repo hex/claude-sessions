@@ -2943,6 +2943,24 @@ test_cs_rm_refuses_a_member_a_live_claim_names() {
     assert_not_exists "$game" "a stale claim holds nothing, and game goes" || return 1
 }
 
+# A claim holding a NUL byte reads as "member: game" to bash 5 and as
+# "member: ga" to bash 3.2, so cs -rm counts it as broken and refuses the
+# removal, --force or not, naming its folder; the member stays.
+test_cs_rm_refuses_a_member_while_a_claim_holds_a_nul() {
+    local game claim out rc=0
+    _studio_with_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    _self_job_on_game > /dev/null || return 1
+    claim=$(_claim_dir "$game")
+    { grep -v '^member: ' "$claim/claim"; printf 'member: ga\000me\n'; } > "$TEST_TMPDIR/claim" || return 1
+    mv "$TEST_TMPDIR/claim" "$claim/claim" || return 1
+    out=$("$CS_BIN" -rm game --force --delete-files 2>&1) || rc=$?
+    assert_eq "1" "$rc" "cs -rm exits 1: $out" || return 1
+    assert_eq "Error: cs -rm: cs cannot read the claims ($claim), so it cannot tell whether a job holds game's checkout; nothing was removed" \
+        "$out" "the refusal names the claim folder" || return 1
+    assert_file_exists "$game/.cs/README.md" "game stays" || return 1
+}
+
 # A claim published on a member while cs -rm's confirm waits refuses the
 # removal once the answer comes, as one published before the question does:
 # the member stays. The listing of the files cs did not create is printed
@@ -3131,6 +3149,7 @@ run_test test_job_send_again_follows_a_spawn_that_failed_after_staging_its_seed
 run_test test_job_send_mails_a_member_that_runs_behind_its_jobs_claim
 run_test test_cs_rm_refuses_a_member_a_live_claim_names
 run_test test_cs_rm_refuses_a_member_a_claim_names_once_its_confirm_is_answered
+run_test test_cs_rm_refuses_a_member_while_a_claim_holds_a_nul
 run_test test_cs_rm_refuses_a_group_with_open_jobs
 run_test test_cs_rm_force_abandons_a_groups_open_jobs
 report_results

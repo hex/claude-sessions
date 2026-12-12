@@ -3650,6 +3650,39 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 
+    // A claim holding a NUL byte reads one way to bash 5 (it drops the
+    // byte), another to bash 3.2 (it ends the line there) and a third to
+    // the picker, so `cs -rm` counts it as broken and refuses, naming its
+    // folder (_claim_read, lib/54-checkouts.sh), and so does the picker.
+    #[test]
+    fn remove_session_path_refuses_a_member_when_a_claim_holds_a_nul() {
+        let root = std::env::temp_dir().join(format!("cs-rm-claim-nul-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let game = root.join("game");
+        fs::create_dir_all(game.join(".cs/local")).unwrap();
+        fs::create_dir_all(root.join("studio/.cs/local/jobs/1765000000-4242-17")).unwrap();
+        let claim = root.join(".checkouts/16777220-12345");
+        fs::create_dir_all(&claim).unwrap();
+        fs::write(
+            claim.join("claim"),
+            format!("group: studio\njob: 1765000000-4242-17\nmember: ga\0me\npath: {}\n", game.display()),
+        )
+        .unwrap();
+        let every = RemoveGrants { past_live_lock: true, unowned_files: true };
+
+        let result = remove_session_path(&root, "game", &game, every);
+
+        assert_eq!(
+            result.map_err(|e| e.to_string()),
+            Err(format!(
+                "cs -rm: cs cannot read the claims ({}), so it cannot tell whether a job holds game's checkout; nothing was removed",
+                claim.display()
+            ))
+        );
+        assert!(game.join(".cs/local").is_dir(), "the member is left whole");
+        let _ = fs::remove_dir_all(&root);
+    }
+
     // A claim folder cs cannot list or search could hold a live claim on the
     // member, so `cs -rm` refuses it, naming the folder (_claim_folders,
     // lib/54-checkouts.sh), and so does the picker, in its words; a claim
