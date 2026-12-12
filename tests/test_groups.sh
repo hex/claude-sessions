@@ -3216,34 +3216,6 @@ test_cs_rm_names_why_it_cannot_take_the_claims_lock() {
     [ -d "$CS_SESSIONS_ROOT/s2/.cs" ] || { echo "  FAIL: s2 was removed"; return 1; }
 }
 
-# cs -rm moves a session aside, into a hidden folder of the sessions root,
-# holding the claims' mutex, and deletes it there once it lets it go: a
-# part it cannot delete stays only in that folder, which cs names with the
-# command that removes it, and the run ends non-zero.
-test_cs_rm_names_the_folder_it_could_not_delete() {
-    local out rc=0 aside n=0 d
-    create_test_session s3 > /dev/null
-    mkdir -p "$CS_SESSIONS_ROOT/s3/stuck" || return 1
-    : > "$CS_SESSIONS_ROOT/s3/stuck/f"
-    chmod 555 "$CS_SESSIONS_ROOT/s3/stuck"
-    if rm -f "$CS_SESSIONS_ROOT/s3/stuck/f" 2> /dev/null; then
-        chmod 755 "$CS_SESSIONS_ROOT/s3/stuck"
-        return 77
-    fi
-    out=$("$CS_BIN" -rm s3 --force --delete-files 2>&1) || rc=$?
-    for d in "$CS_SESSIONS_ROOT"/.removing.*; do
-        [ -d "$d" ] || continue
-        aside="$d"
-        n=$((n + 1))
-        chmod -R u+w "$d"
-    done
-    assert_eq "1" "$rc" "cs -rm exits 1: $out" || return 1
-    assert_eq "1" "$n" "one folder is left aside" || return 1
-    assert_eq "cs -rm: cs could not delete all of $aside, where it moved s3; remove it with: rm -rf '$aside'" \
-        "$(printf '%s\n' "$out" | tail -n 1)" "the warning names the folder and its command" || return 1
-    assert_file_exists "$aside/s3/stuck/f" "the part cs could not delete is in that folder" || return 1
-    [ ! -e "$CS_SESSIONS_ROOT/s3" ] || { echo "  FAIL: s3 is still in the sessions root"; return 1; }
-}
 
 # The worktree arm takes the claims' mutex once its confirm is answered,
 # before it keeps, unlocks or warns about anything: while another cs holds
@@ -3449,7 +3421,6 @@ run_test test_cs_rm_refuses_a_member_a_claim_names_once_its_confirm_is_answered
 run_test test_cs_rm_waits_for_the_claims_lock_and_refuses_without_it
 run_test test_cs_rm_refuses_a_worktree_a_claim_names_once_its_confirm_is_answered
 run_test test_cs_rm_names_why_it_cannot_take_the_claims_lock
-run_test test_cs_rm_names_the_folder_it_could_not_delete
 run_test test_cs_rm_of_a_worktree_takes_the_claims_lock_before_anything_else
 run_test test_cs_rm_refuses_a_member_while_a_claim_holds_a_nul
 run_test test_cs_rm_refuses_a_group_with_open_jobs

@@ -547,10 +547,6 @@ remove_session() {
     # Set by _remove_one_session when a session went but its age state did
     # not: the other names still go, and the run ends non-zero.
     local age_state_left=""
-    # Set by _remove_one_session when a session it moved aside could not be
-    # deleted whole: it is gone from the sessions root, and the run ends
-    # non-zero.
-    local removal_left=""
     # Before any name goes: a live session of another conversation's user,
     # or a base with a live feature when the caller is not that base, stops
     # the whole run, so none of the names before it is removed either. So
@@ -566,9 +562,7 @@ remove_session() {
     for _name in "${names[@]}"; do
         _remove_one_session "$_name" "$force" "$delete_files"
     done
-    if [ -n "$age_state_left" ] || [ -n "$removal_left" ]; then
-        return 1
-    fi
+    [ -z "$age_state_left" ] || return 1
 }
 
 # Refuses cs -rm of session <name>, --force or not, while a live claim names
@@ -933,8 +927,8 @@ Add --delete-files to remove $them with --force"
     # without it, a job made while the confirm waited still refuses. Its
     # consent file goes once the session has. A claim placed on the session
     # while the confirm waited refuses, as one before it did; the check holds
-    # the claims' mutex until the session is moved aside. A member is no
-    # group, so no job of its own closes before that check.
+    # the claims' mutex through the removal. A member is no group, so no job
+    # of its own closes before that check.
     local group_gone="" group_rc=0
     group_gone=$(_group_removed_by "$session_name") || group_rc=$?
     if [ -n "$force" ]; then
@@ -950,24 +944,9 @@ Add --delete-files to remove $them with --force"
         _cs_unlock "$SESSIONS_ROOT/.checkouts/.mutex.lock"
         info "Removed session link: $session_name (project directory preserved)"
     else
-        # Moved aside holding the claims' mutex, a rename that takes no
-        # time, so the mutex goes before the delete, however long it runs.
-        # perl renames or fails; mv would copy across filesystems.
-        local aside err
-        aside=$(mktemp -d "$SESSIONS_ROOT/.removing.XXXXXX") \
-            || error "cs -rm: cs cannot make a folder in $SESSIONS_ROOT to move $session_name aside; $session_name stays"
-        if ! err=$(perl -e 'rename($ARGV[0], $ARGV[1]) or die "$!\n"' "$session_dir" "$aside/$session_name" 2>&1); then
-            rmdir -- "$aside"
-            error "cs -rm: cs cannot move $session_dir aside ($err); $session_name stays"
-        fi
+        rm -rf "$session_dir"
         _cs_unlock "$SESSIONS_ROOT/.checkouts/.mutex.lock"
-        local deleted=true
-        rm -rf -- "$aside" || deleted=""
         info "Removed session: $session_name"
-        if [ -z "$deleted" ]; then
-            warn "cs -rm: cs could not delete all of $aside, where it moved $session_name; remove it with: rm -rf $(_sq "$aside")"
-            removal_left="true"
-        fi
         # Gated on the name, not the branch taken: a base@task whose base is
         # gone falls through to the rm -rf above, and a feature session uses
         # its base's secrets (CS_SECRETS_SESSION), so the state is the base's.

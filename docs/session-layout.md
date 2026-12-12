@@ -105,11 +105,8 @@ call that could not put back where it started, or whose commit stands
 but whose proof git could not run) and `shared` (each
 session let in at the checkout gate, with when). Publishing and releasing
 a claim take turns on `.checkouts/.mutex.lock`. `cs -rm` holds it from
-its last check of the claims until it has moved the session into a
-hidden `.removing.XXXXXX` folder of the sessions root (a worktree: until
-git has removed it), making a missing `.checkouts` first, and deletes that
-folder once it lets the lock go; a part it cannot delete stays there, and
-cs names the folder. The picker's delete holds the lock through the delete. Closing the job removes each fact by name,
+its last check of the claims through the removal, making a missing
+`.checkouts` first, and so does the picker's delete. Closing the job removes each fact by name,
 then `claim`, then the folder. A claim whose group is no longer a
 session, or whose job folder no longer exists, is stale and holds nothing; cs
 names it with the `rm -r` that removes it and removes nothing itself.
