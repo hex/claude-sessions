@@ -1153,7 +1153,7 @@ _check_autosave_with_vault_mode() {  # mode, message
 }
 
 test_autosave_keeps_edits_when_the_vault_cannot_be_entered() {
-    _check_autosave_with_vault_mode 000 "the snapshot must leave out the unreadable vault" || return $?
+    _check_autosave_with_vault_mode 000 "autosave must keep the README edit when the vault has mode 000" || return $?
 }
 
 test_autosave_keeps_edits_when_the_vault_can_be_listed_but_not_searched() {
