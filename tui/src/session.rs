@@ -3764,6 +3764,29 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 
+    // A job whose outcome is a folder is no closed job: `cs -group job-close`
+    // writes outcome as a file, and `cs -group jobs` lists it as open, so
+    // `cs -rm` and the picker refuse its group, naming it.
+    #[test]
+    fn remove_session_path_refuses_a_group_whose_job_outcome_is_a_folder() {
+        let root = std::env::temp_dir().join(format!("cs-rm-group-outcome-folder-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let studio = root.join("studio");
+        let job = studio.join(".cs/local/jobs/1765000000-4242-17");
+        fs::create_dir_all(job.join("outcome")).unwrap();
+        fs::write(job.join("job"), "member: game\nmode: read\nself: no\ncreated: 1765000000\n").unwrap();
+        let every = RemoveGrants { past_live_lock: true, unowned_files: true };
+
+        let result = remove_session_path(&root, "studio", &studio, every);
+
+        assert_eq!(
+            result.map_err(|e| e.to_string()),
+            Err("cs -rm: studio has jobs with no outcome: studio/1765000000-4242-17 (game); close each with /job close <id> in studio, or remove it with cs -rm studio --force, which closes each as abandoned".to_owned())
+        );
+        assert!(job.join("job").is_file(), "the refused group is left whole");
+        let _ = fs::remove_dir_all(&root);
+    }
+
     // `cs -rm` refuses a group whose jobs have no outcome; only its --force
     // closes them, and the picker offers no force, so it refuses whatever it
     // is granted, naming each open job. A closed job, a link to the group's

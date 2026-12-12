@@ -3037,6 +3037,29 @@ test_cs_rm_refuses_a_group_with_open_jobs() {
     assert_file_exists "$CS_SESSIONS_ROOT/.groups/consent/studio" "the consent file stays" || return 1
 }
 
+# A job whose outcome is a folder is no closed job (job-close writes
+# outcome as a file): cs -rm refuses its group, naming it, as it refuses any
+# job with no outcome; --force cannot close it, so the removal stops at the
+# close's refusal and the group stays.
+test_cs_rm_refuses_a_group_whose_job_outcome_is_a_folder() {
+    local id jobdir out rc=0
+    _studio_with_game || return 1
+    id=$(_self_job_on_game) || return 1
+    jobdir="$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id"
+    mkdir "$jobdir/outcome" || return 1
+    out=$(printf 'y\n' | CS_ASSUME_TTY=1 "$CS_BIN" -rm studio 2>&1) || rc=$?
+    assert_eq "1" "$rc" "cs -rm of the group exits 1: $out" || return 1
+    assert_eq "Error: cs -rm: studio has jobs with no outcome: studio/$id (game); close each with /job close <id> in studio, or add --force to close each as abandoned" \
+        "$out" "the refusal names the job" || return 1
+    assert_file_exists "$jobdir/job" "the group stays" || return 1
+    rc=0
+    out=$("$CS_BIN" -rm studio --force < /dev/null 2>&1) || rc=$?
+    assert_eq "1" "$rc" "cs -rm --force of the group exits 1: $out" || return 1
+    assert_eq "Error: cs -group job-close: cannot write $jobdir/outcome; job studio/$id stays open and holds its claim" \
+        "$(printf '%s\n' "$out" | tail -n 1)" "the close's refusal stops the removal" || return 1
+    assert_file_exists "$jobdir/job" "the group stays after --force" || return 1
+}
+
 # cs -rm --force of a group closes each job with no outcome as abandoned,
 # which releases its claim, then removes the group and its consent file;
 # every member folder is byte for byte as before (design test 10,
@@ -3152,4 +3175,5 @@ run_test test_cs_rm_refuses_a_member_a_claim_names_once_its_confirm_is_answered
 run_test test_cs_rm_refuses_a_member_while_a_claim_holds_a_nul
 run_test test_cs_rm_refuses_a_group_with_open_jobs
 run_test test_cs_rm_force_abandons_a_groups_open_jobs
+run_test test_cs_rm_refuses_a_group_whose_job_outcome_is_a_folder
 report_results
