@@ -1118,7 +1118,7 @@ pub fn unowned_entries(name: &str, path: &Path) -> Result<UnownedEntries, String
     if path.symlink_metadata().map(|m| m.file_type().is_symlink()).unwrap_or(false) {
         return Ok(UnownedEntries::NotCreatedByCs(Vec::new()));
     }
-    if is_worktree_beside_its_base(name, path) {
+    if path.parent().is_some_and(|root| is_worktree_beside_its_base(root, name, path)) {
         return worktree_untracked(path).map(UnownedEntries::NotTrackedByGit);
     }
     let entries = match fs::read_dir(path) {
@@ -1141,14 +1141,15 @@ pub fn unowned_entries(name: &str, path: &Path) -> Result<UnownedEntries, String
     Ok(UnownedEntries::NotCreatedByCs(names))
 }
 
-/// Whether session `name` at `path` is a worktree git can list: a
-/// `<base>@<task>` checkout with its `.git` file, beside a base directory (a
-/// link to one followed). `cs -rm` asks the same before it lists with git
-/// (lib/65-sessions.sh `_remove_one_session`); a worktree whose base is gone
-/// has no repository to ask, so both list it as a plain directory.
-fn is_worktree_beside_its_base(name: &str, path: &Path) -> bool {
+/// Whether session `name` at `path` is a worktree git can list and remove:
+/// a `<base>@<task>` checkout with its `.git` file, whose base `root/<base>`
+/// is a directory (a link to one followed). `cs -rm` asks the same before it
+/// lists and removes with git (lib/65-sessions.sh `_remove_one_session`); a
+/// worktree whose base is gone has no repository to ask, so both take it as a
+/// plain directory.
+fn is_worktree_beside_its_base(root: &Path, name: &str, path: &Path) -> bool {
     let Some((base, _)) = worktree_parts(name) else { return false };
-    path.join(".git").is_file() && path.parent().is_some_and(|root| root.join(base).is_dir())
+    path.join(".git").is_file() && root.join(base).is_dir()
 }
 
 /// The NUL-separated paths `git ls-files <args>` prints in `path`.
@@ -1558,7 +1559,7 @@ pub fn remove_session_path(root: &Path, name: &str, path: &Path, grants: RemoveG
     let mut notes = Vec::new();
     if is_link {
         fs::remove_file(path)?;
-    } else if worktree_parts(name).is_some_and(|(base, _)| root.join(base).is_dir()) && path.join(".git").is_file() {
+    } else if is_worktree_beside_its_base(root, name, path) {
         notes = remove_worktree_session(root, name, path)?;
     } else {
         fs::remove_dir_all(path)?;
@@ -1622,7 +1623,7 @@ impl RemovalNote {
 /// feature whose base is gone goes as a plain directory there and here.
 fn unattended_run_refusal(root: &Path, name: &str, path: &Path) -> Option<String> {
     let (base, task) = worktree_parts(name)?;
-    if !root.join(base).is_dir() || !path.join(".git").is_file() {
+    if !is_worktree_beside_its_base(root, name, path) {
         return None;
     }
     let run = root.join(".unattended").join(name);
