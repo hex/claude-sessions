@@ -580,23 +580,27 @@ _cs_tmux_title_lock_path() {  # pane
 #   chooses, since a launch or a hook must never stall on a lock a stray
 #   process holds.
 # - Without perl nothing is locked, and a line on stderr says so.
-# Returns 0 holding the lock, 1 holding nothing.
+# Returns 0 holding the lock; 1 when a live holder kept it past the wait;
+# 2 when cs cannot lock it at all. A line on stderr gives the reason for a
+# lock that is no regular file, a missing perl, or a lock this process
+# already holds; a lock file that cannot be opened, a perl that fails, and
+# a path that kept naming another file return 2 with nothing printed.
 _cs_lock() {  # lock file, [seconds to wait for a live holder]
     local lock="$1" wait="${2:-5}" rc
     if [ -n "${_CS_LOCK_HELD:-}" ]; then
         echo "cs: cannot lock $lock: this process already holds $_CS_LOCK_HELD" >&2
-        return 1
+        return 2
     fi
     if ! command -v perl >/dev/null 2>&1; then
         echo "cs: cannot lock $lock: perl not found" >&2
-        return 1
+        return 2
     fi
     for _ in 1 2 3; do
         if [ -L "$lock" ] || { [ -e "$lock" ] && [ ! -f "$lock" ]; }; then
             echo "cs: cannot lock $lock: not a regular file" >&2
-            return 1
+            return 2
         fi
-        { exec 9<>"$lock"; } 2>/dev/null || return 1
+        { exec 9<>"$lock"; } 2>/dev/null || return 2
         rc=0
         perl -e "$_CS_LOCK_PERL" "$wait" "$lock" || rc=$?
         case "$rc" in
@@ -605,19 +609,23 @@ _cs_lock() {  # lock file, [seconds to wait for a live holder]
                 _CS_LOCK_SUBSHELL=$BASH_SUBSHELL
                 return 0
                 ;;
+            1)
+                exec 9<&-
+                return 1
+                ;;
             2)
                 exec 9<&-
                 echo "cs: cannot lock $lock: not a regular file" >&2
-                return 1
+                return 2
                 ;;
             3) exec 9<&- ;;
             *)
                 exec 9<&-
-                return 1
+                return 2
                 ;;
         esac
     done
-    return 1
+    return 2
 }
 
 # _cs_lock's perl, run on the lock file with bash's fd 9 open on it. Exits 0
@@ -625,7 +633,7 @@ _cs_lock() {  # lock file, [seconds to wait for a live holder]
 # ($ARGV[1], last so a test can tell this perl by its argument) is
 # not the regular file fd 9 has open (a link, or another type); 3 when the
 # path names another regular file than fd 9 has, or nothing at all, so the
-# caller opens the path again. The seconds are read from the clock, not
+# caller opens the path again; 4 when it cannot use fd 9. The seconds are read from the clock, not
 # counted in polls: a starved CPU wakes each 50 ms poll late, and a hundred
 # late polls would wait twice as long as promised. The clock is the
 # monotonic one, so a wall-clock step during the wait (NTP, a manual date
@@ -634,7 +642,7 @@ _CS_LOCK_PERL='
 use Fcntl qw(:flock);
 use Time::HiRes qw(clock_gettime CLOCK_MONOTONIC);
 sub now { return clock_gettime(CLOCK_MONOTONIC); }
-open(my $fd, "+<&=", 9) or exit 1;
+open(my $fd, "+<&=", 9) or exit 4;
 my @held = stat($fd);
 exit 2 unless @held && -f _;
 sub path_names_held {
@@ -666,6 +674,23 @@ _cs_unlock() {  # lock file ("" when none was held)
         || echo "cs: could not unlock $1; closing it instead" >&2
     exec 9<&-
     _CS_LOCK_HELD=""
+}
+
+# The OS's words for why lock file <lock>, which _cs_lock could not take
+# and printed no reason for, cannot be opened or made: nothing for a link
+# or a path that is no regular file, about which _cs_lock says why itself,
+# nor for one that opens. Makes nothing but the lock file itself.
+_cs_lock_open_error() {  # lock file
+    local err
+    if [ -L "$1" ]; then
+        return 0
+    elif [ -e "$1" ]; then
+        [ -f "$1" ] || return 0
+        err=$( { : 8<>"$1"; } 2>&1 ) && return 0
+    else
+        err=$( { set -C; : > "$1"; } 2>&1 ) && return 0
+    fi
+    printf '%s\n' "${err##*: }"
 }
 
 # Print the PID recorded in a session's lock file (empty if none). Arg: meta_dir.

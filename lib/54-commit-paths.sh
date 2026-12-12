@@ -29,9 +29,10 @@
 # empties. A call that commits nothing that stands changes none of head,
 # branch and commits. Before it changes anything, a --job call writes a mark
 # in the claim's unrestored (refused, nothing committed, when it cannot);
-# exit 5 turns it into the call's line there, every other exit code below
-# takes it back, and a call that is killed, or that cannot rewrite or take
-# it back, leaves it: the job's close then cannot say done.
+# exit 5 turns it into the call's line there, and so does an exit 4 whose
+# proof git could not run; every other exit code below takes it back, and a
+# call that is killed, or that cannot rewrite or take it back, leaves it:
+# the job's close then cannot say done.
 # The paths to commit come on stdin, NUL-separated, relative to the toplevel
 # of the checkout it runs in. The rules are design section 6's; the exit
 # codes are architecture 4.5's:
@@ -96,6 +97,7 @@ _commit_paths_main() {
     _commit_paths_own=""
     _commit_paths_startref=""
     _commit_paths_mark=""
+    _commit_paths_unproven_call=""
     while [ $# -gt 0 ]; do
         case "$1" in
             -m | --since | --within | --snapshot | --leave-file | --include-dirty | --job)
@@ -738,7 +740,10 @@ _commit_paths_index_lost() {  # message, copy
 
 # The commit stands and cs cannot prove what it holds or left (git failed
 # reading it): exit 4, saying why, with the sha on stdout when it is known.
+# With --job, the call's mark becomes a line naming the commit
+# (_commit_paths_record_job), which keeps the job's close from saying done.
 _commit_paths_unproven() {  # message, sha or ""
+    _commit_paths_unproven_call=1
     printf '%s\n' "$1" >&2
     [ -z "$2" ] || printf '%s\n' "$2"
     exit 4
@@ -978,7 +983,7 @@ _commit_paths_lock_of() {  # folder in the checkout
 # has no outcome.
 _commit_paths_job_open() {
     [ "$(_claim_names "$_commit_paths_claim/claim")" = "$_commit_paths_job_names" ] \
-        && [ ! -e "$_commit_paths_job_outcome" ]
+        && ! _job_closed "$_commit_paths_job_dir"
 }
 
 # The absolute path of <name> in the git folder of the checkout at
@@ -1039,10 +1044,10 @@ _commit_paths_from_job() {  # group/id
         error "job $1 was taken by session ${taker:-?}, not $CLAUDE_SESSION_NAME; nothing committed"
     fi
     _job_record "$SESSIONS_ROOT/$group" "$id" || error "group $group has no job $id; nothing committed"
-    [ ! -e "$SESSIONS_ROOT/$group/.cs/local/jobs/$id/outcome" ] || error "job $1 is closed; nothing committed"
+    ! _job_closed "$SESSIONS_ROOT/$group/.cs/local/jobs/$id" || error "job $1 is closed; nothing committed"
     [ "$_JOB_MODE" = write ] || error "job $1 is a read job; it commits nothing"
     _commit_paths_job_names="$group"$'\037'"$id"
-    _commit_paths_job_outcome="$SESSIONS_ROOT/$group/.cs/local/jobs/$id/outcome"
+    _commit_paths_job_dir="$SESSIONS_ROOT/$group/.cs/local/jobs/$id"
     _commit_paths_job_label="$1"
     _commit_paths_claim="$dir"
 }
@@ -1067,9 +1072,10 @@ _commit_paths_job_facts() {  # accept shared ("" or 1)
 # leave file's paths to its left; exits 4 and 5 write the paths they named
 # to differs; exit 0 empties a differs there is. The mark the call wrote in
 # unrestored before it changed anything becomes, at exit 5, the call's time
-# and the commit cs made (- when it named none), which keeps the job's close
-# from saying done; any other exit 0 to 4 takes it back; a call a signal
-# ended keeps it. A write that fails is named on stderr, and a mark it could
+# and the commit cs made (- when it named none), and at an exit 4 whose proof
+# git could not run, the call's time and its commit; either keeps the job's
+# close from saying done. Any other exit 0 to 4 takes it back; a call a
+# signal ended keeps it. A write that fails is named on stderr, and a mark it could
 # not rewrite or take back stays; the exit code stays the contract's.
 _commit_paths_record_job() {  # exit code
     local dir="$_commit_paths_claim" tmp="$_commit_paths_scratch"
@@ -1103,13 +1109,18 @@ _commit_paths_record_job() {  # exit code
     # as the call's line; every other exit of the contract takes it back; a
     # call a signal ended keeps it, as cs cannot tell what it left.
     if [ -n "$_commit_paths_mark" ]; then
-        case "$1" in
-            5)
+        case "$1:$_commit_paths_unproven_call" in
+            5:*)
                 if ! _claim_set_unrestored "${dir##*/}" exit5 "${_commit_paths_mark% *}" "${_commit_paths_mark#* }" "${_commit_paths_sha:-${_commit_paths_own:--}}"; then
                     printf '%s\n' "cs could not record in $dir/unrestored how this call ended; the mark it wrote there before it began stays, so the job's close still cannot say done" >&2
                 fi
                 ;;
-            0 | 1 | 2 | 3 | 4)
+            4:1)
+                if ! _claim_set_unrestored "${dir##*/}" unproven "${_commit_paths_mark% *}" "${_commit_paths_mark#* }" "$_commit_paths_sha"; then
+                    printf '%s\n' "cs could not record in $dir/unrestored that this call could not prove its commit; the mark it wrote there before it began stays, so the job's close still cannot say done" >&2
+                fi
+                ;;
+            0:* | 1:* | 2:* | 3:* | 4:*)
                 if ! _claim_set_unrestored "${dir##*/}" drop "${_commit_paths_mark% *}" "${_commit_paths_mark#* }"; then
                     printf '%s\n' "cs could not take back the mark this call wrote in $dir/unrestored before it began, so the job's close cannot say done" >&2
                 fi

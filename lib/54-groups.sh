@@ -38,7 +38,7 @@ _group_link_only_why_open() {  # name
     why=$(_session_link_only_why "$1")
     if phys=$(cd -P -- "$SESSIONS_ROOT/$1" 2> /dev/null && pwd -P); then
         for d in "$phys/.cs/local/jobs"/*; do
-            [ -f "$d/job" ] && [ ! -e "$d/outcome" ] && _job_id_ok "${d##*/}" || continue
+            [ -f "$d/job" ] && ! _job_closed "$d" && _job_id_ok "${d##*/}" || continue
             open="${open:+$open, }${d##*/}"
             n=$((n + 1))
         done
@@ -99,13 +99,22 @@ _group_consents() {  # group, member
     return 1
 }
 
+# True when <path> is valid UTF-8: jq reads --arg as UTF-8 and writes
+# each byte that is not as U+FFFD, so a deny rule it wrote for such a path
+# would name another one. rc 1 when it is not; rc 2 when jq fails.
+_group_utf8_ok() {  # path
+    local out
+    out=$(jq -rn --arg path "$1" '$path') || return 2
+    [ "$out" = "$1" ]
+}
+
 # The folder a member's claude is given: the physical folder its
 # sessions-root entry leads to (cd -P). rc 1 prints why it cannot be given:
-# its name, a folder that is gone, no session there, a locked vault, or a
-# path Claude Code would read as a pattern ([, ], *, ?) or that holds a line
-# break.
+# its name, a folder that is gone, no session there, a locked vault, a path
+# Claude Code would read as a pattern ([, ], *, ?) or that holds a line
+# break, or one that is not valid UTF-8 (_group_utf8_ok).
 _group_member_folder() {  # member
-    local m="$1" dir phys sub
+    local m="$1" dir phys sub rc=0
     case "$m" in
         *@* | */* | . | ..) printf 'its name is not a base session name\n'; return 1 ;;
     esac
@@ -127,6 +136,12 @@ _group_member_folder() {  # member
     case "$phys" in
         *[][*?]* | *$'\n'*) printf 'its path holds [, ], *, ? or a line break\n'; return 1 ;;
     esac
+    _group_utf8_ok "$phys" || rc=$?
+    case "$rc" in
+        0) ;;
+        1) printf 'its path is not valid UTF-8\n'; return 1 ;;
+        *) printf 'cs cannot run jq to check its path\n'; return 1 ;;
+    esac
     printf '%s\n' "$phys"
 }
 
@@ -139,14 +154,15 @@ _group_member_folder() {  # member
 # attached member's physical folder and, when the sessions root spells the
 # member's path another way ($SESSIONS_ROOT/<member> through a link), that
 # spelling too, after the physical one. A spelling holding [, ], *, ? or a
-# line break gets no rule, as a rule would read it as a pattern; member
-# names hold none, so only the root can, and one line says so. A member
+# line break gets no rule, as a rule would read it as a pattern, and nor
+# does one that is not valid UTF-8 (_group_utf8_ok); member names hold
+# neither, so only the root can, and one line says so. A member
 # left out is named on one line and gets no rule. Each line is printed once
 # per process (the resume that fails starts claude a second time).
 # Anything else attaches nothing.
 _GROUP_ATTACH_NAMED=""
 _group_attach_args() {  # session name
-    local name="$1" members m out folders="" deny spelled unruled=""
+    local name="$1" members m out folders="" deny spelled unruled="" not_utf8="" utf8_rc
     case "$name" in
         *@*) return 0 ;;
     esac
@@ -159,7 +175,15 @@ _group_attach_args() {  # session name
             if [ "$spelled" != "$out" ]; then
                 case "$spelled" in
                     *[][*?]* | *$'\n'*) unruled=1 ;;
-                    *) folders="$folders$spelled"$'\n' ;;
+                    *)
+                        utf8_rc=0
+                        _group_utf8_ok "$spelled" || utf8_rc=$?
+                        case "$utf8_rc" in
+                            0) folders="$folders$spelled"$'\n' ;;
+                            1) not_utf8=1 ;;
+                            *) error "$name: cs cannot run jq to check the sessions root's spelling $spelled of member $m, so it cannot write its claude's deny rules. Fix jq, then reopen." ;;
+                        esac
+                        ;;
                 esac
             fi
         elif [ -z "$_GROUP_ATTACH_NAMED" ]; then
@@ -168,6 +192,9 @@ _group_attach_args() {  # session name
     done <<< "$members"
     if [ -n "$unruled" ] && [ -z "$_GROUP_ATTACH_NAMED" ]; then
         warn "$name: the sessions root $SESSIONS_ROOT holds [, ], *, ? or a line break, so its claude is denied its members' .cs folders by their physical paths only. Reach the sessions root by a path without them."
+    fi
+    if [ -n "$not_utf8" ] && [ -z "$_GROUP_ATTACH_NAMED" ]; then
+        warn "$name: the sessions root $SESSIONS_ROOT is not valid UTF-8, so its claude is denied its members' .cs folders by their physical paths only. Reach the sessions root by a path that is."
     fi
     _GROUP_ATTACH_NAMED=1
     deny="$SESSIONS_ROOT/$name/.cs/local/group/deny.json"
@@ -182,9 +209,9 @@ _group_attach_args() {  # session name
 # .Cs, .CS), on that folder's .cs/**. Each folder is absolute, so "/" before
 # it makes the //abs form, which Claude Code roots at /; a single leading /
 # roots a rule at the settings file's folder. The folders hold no [, ], *, ?
-# or line break (_group_member_folder for a physical folder,
-# _group_attach_args for the sessions root's spelling), which a rule would
-# read as a pattern.
+# or line break, which a rule would read as a pattern, and each is valid
+# UTF-8, which jq would rewrite (_group_member_folder for a physical folder,
+# _group_attach_args for the sessions root's spelling).
 _group_deny_json() {  # folders
     jq -n --arg folders "$1" '
         {permissions: {deny: [
@@ -282,7 +309,7 @@ _group_holding() {  # session dir
 # member of another group: the add is refused in a session a roster names,
 # and in an encrypted session (design F15).
 _group_add() {  # member --consent yes|no
-    local m="${1:-}" consent="" roster consent_file lock same as=""
+    local m="${1:-}" consent="" roster consent_file lock same as="" lock_rc=0 lock_why
     [ $# -gt 0 ] && shift
     while [ $# -gt 0 ]; do
         case "$1" in
@@ -321,7 +348,15 @@ _group_add() {  # member --consent yes|no
     cs_mkdir_inside "$_GROUP_DIR/.cs/local/group" || error "cs -group add: cannot make $_GROUP_DIR/.cs/local/group"
     mkdir -p -- "$SESSIONS_ROOT/.groups/consent" || error "cs -group add: cannot make $SESSIONS_ROOT/.groups/consent"
     lock="$_GROUP_DIR/.cs/local/group/roster.lock"
-    _cs_lock "$lock" 10 || error "cs -group add: another cs -group holds $lock; try again"
+    _cs_lock "$lock" 10 || lock_rc=$?
+    case "$lock_rc" in
+        0) ;;
+        1) error "cs -group add: another cs -group holds $lock; try again" ;;
+        *)
+            lock_why=$(_cs_lock_open_error "$lock")
+            error "cs -group add: cs cannot take $lock${lock_why:+ ($lock_why)}; $m is not added to $_GROUP_NAME"
+            ;;
+    esac
     if same=$(_group_member_as "$m"); then
         _cs_unlock "$lock"
         [ "$same" = "$m" ] || as=", as $same"
@@ -337,12 +372,19 @@ _group_add() {  # member --consent yes|no
     info "$_GROUP_NAME: added $m (consent to be spawned with a job: $consent). It is attached at $_GROUP_NAME's next start."
 }
 
+# True when the job whose folder is <job dir> is closed: its outcome is a
+# file, as job-close writes it. Anything else there (a folder, a link to
+# none) leaves the job open, to every reader alike.
+_job_closed() {  # job dir
+    [ -f "$1/outcome" ]
+}
+
 # The jobs of the group whose folder is <group dir> that have a record and
 # no outcome, one "<id>\037<member>" line each, in name order.
 _group_open_jobs() {  # group dir
     local d
     for d in "$1/.cs/local/jobs"/*; do
-        [ -d "$d" ] && [ ! -e "$d/outcome" ] || continue
+        [ -d "$d" ] && ! _job_closed "$d" || continue
         _job_record "$1" "${d##*/}" || continue
         printf '%s\037%s\n' "${d##*/}" "$_JOB_MEMBER"
     done
@@ -418,13 +460,21 @@ _group_open_job_for() {  # member
 }
 
 _group_rm() {  # member
-    local m="${1:-}" roster consent_file lock open
+    local m="${1:-}" roster consent_file lock open lock_rc=0 lock_why
     [ $# -eq 1 ] && [ -n "$m" ] || error "Usage: cs -group rm <member>"
     roster="$_GROUP_DIR/.cs/local/group/members"
     consent_file="$SESSIONS_ROOT/.groups/consent/$_GROUP_NAME"
     lock="$_GROUP_DIR/.cs/local/group/roster.lock"
     [ -d "$_GROUP_DIR/.cs/local/group" ] || error "cs -group rm: $m is not a member of $_GROUP_NAME"
-    _cs_lock "$lock" 10 || error "cs -group rm: another cs -group holds $lock; try again"
+    _cs_lock "$lock" 10 || lock_rc=$?
+    case "$lock_rc" in
+        0) ;;
+        1) error "cs -group rm: another cs -group holds $lock; try again" ;;
+        *)
+            lock_why=$(_cs_lock_open_error "$lock")
+            error "cs -group rm: cs cannot take $lock${lock_why:+ ($lock_why)}; $m stays a member of $_GROUP_NAME"
+            ;;
+    esac
     if ! _group_has_member "$m"; then
         _cs_unlock "$lock"
         error "cs -group rm: $m is not a member of $_GROUP_NAME"
@@ -509,13 +559,13 @@ _job_write_path_why() {  # path
 }
 
 # The state of job <id> of the group in <group dir>, derived, never stored:
-# closed when outcome exists; taken when the claim that names this job
+# closed when its outcome is a file (_job_closed); taken when the claim that names this job
 # holds taken; sent when sent has a line; else new. rc 1 when the job record
 # is broken; rc 2, printing the path cs cannot read, when the claims cannot
 # be read, as the state is then unknown.
 _job_state() {  # group dir, id
     local dir="$1/.cs/local/jobs/$2" claim rc=0
-    [ ! -f "$dir/outcome" ] || { printf 'closed\n'; return 0; }
+    ! _job_closed "$dir" || { printf 'closed\n'; return 0; }
     _job_record "$1" "$2" || return 1
     claim=$(_claim_naming_job "${1##*/}" "$2") || rc=$?
     if [ "$rc" = 2 ]; then
@@ -592,7 +642,7 @@ _job_list() {  # --porcelain
         esac
         route=$(_job_last_route "$_GROUP_DIR" "$id")
         outcome=-
-        [ ! -f "$d/outcome" ] || outcome=$(_job_outcome_of "$d")
+        ! _job_closed "$d" || outcome=$(_job_outcome_of "$d")
         rows="$rows$(printf '%s\037%s\037%s\037%s\037%s' "$id" "$_JOB_MEMBER" "$state" "$route" "$outcome")"$'\n'
     done
     printf '%s' "$rows"
@@ -611,7 +661,7 @@ _job_text() {  # member, mode, self, created, write-set path...
 }
 
 _job_new() {
-    local member="" mode="" self=no brief="" folder why top rel id jobdir now w rec key
+    local member="" mode="" self=no brief="" folder why top rel id jobdir now w rec key lock lock_rc=0 lock_why
     local -a writes=()
     local usage="Usage: cs -group job-new --member <m> --mode write|read (--write <path>)... [--self] --brief <file>"
     while [ $# -gt 0 ]; do
@@ -676,10 +726,32 @@ _job_new() {
     id="$now-$$-$RANDOM"
     _job_id_ok "$id" || error "cs -group job-new: cs made a job id of the wrong shape: $id"
     jobdir="$_GROUP_DIR/.cs/local/jobs/$id"
-    cs_mkdir_inside "$jobdir" || error "cs -group job-new: cannot make $jobdir"
+    # The roster lock, held from the membership check to the job record, as
+    # cs -group rm holds it from its open-job check to the roster: a removal
+    # either sees this job and refuses, or goes first and this check refuses.
+    lock="$_GROUP_DIR/.cs/local/group/roster.lock"
+    _cs_lock "$lock" 10 || lock_rc=$?
+    case "$lock_rc" in
+        0) ;;
+        1) error "cs -group job-new: another cs -group holds $lock; try again" ;;
+        *)
+            lock_why=$(_cs_lock_open_error "$lock")
+            error "cs -group job-new: cs cannot take $lock${lock_why:+ ($lock_why)}; no job made"
+            ;;
+    esac
+    if ! _group_has_member "$member"; then
+        _cs_unlock "$lock"
+        error "cs -group job-new: $member is not a member of $_GROUP_NAME"
+    fi
+    if ! cs_mkdir_inside "$jobdir"; then
+        _cs_unlock "$lock"
+        error "cs -group job-new: cannot make $jobdir"
+    fi
     if ! ( set -C; _job_text "$member" "$mode" "$self" "$now" ${writes[@]+"${writes[@]}"} > "$jobdir/job" ) 2>/dev/null; then
+        _cs_unlock "$lock"
         error "cs -group job-new: $jobdir/job exists or cannot be written; no job made"
     fi
+    _cs_unlock "$lock"
     if ! cs_write_atomic "$jobdir/brief.md" cat -- "$brief"; then
         _job_unmake "$jobdir"
         error "cs -group job-new: cannot write $jobdir/brief.md; no job made"
@@ -887,7 +959,7 @@ _job_check_takeable() {  # group, id, member
     [ -n "$found" ] || error "job $1/$2: $3 is not a member of $1"
     _job_record "$gdir" "$2" || error "job $1/$2: $1 has no such job"
     [ "$_JOB_MEMBER" = "$3" ] || error "job $1/$2 is for $_JOB_MEMBER, not $3"
-    [ ! -e "$gdir/.cs/local/jobs/$2/outcome" ] || error "job $1/$2 is closed"
+    ! _job_closed "$gdir/.cs/local/jobs/$2" || error "job $1/$2 is closed"
 }
 
 _job_close_verb() {  # <id> --as done|failed|abandoned
@@ -1022,7 +1094,7 @@ _job_close() (  # group, id, asked outcome
     else
         lock=""
     fi
-    if [ -f "$jobdir/outcome" ]; then
+    if _job_closed "$jobdir"; then
         outcome=$(_job_outcome_of "$jobdir")
         [ -n "$dir" ] || error "cs -group job-close: job $group/$id is closed already, as ${outcome:-?}"
         _cs_unlock "$lock"
@@ -1114,7 +1186,7 @@ _job_close() (  # group, id, asked outcome
                 reasons="${reasons}reason: commit $sha is not reachable from HEAD"$'\n'
                 continue
             fi
-            (cd -- "$top" && git diff-tree -r --no-renames --no-commit-id --name-only -z "$sha") > "$tmp/in_commit" \
+            (cd -- "$top" && git diff-tree -r --root -m --no-renames --no-commit-id --name-only -z "$sha") > "$tmp/in_commit" \
                 || error "cs -group job-close: git cannot list what commit $sha holds; job $group/$id stays open"
             while IFS= read -r -d '' p; do
                 if ! _commit_paths_in_set "$p" "${_JOB_WRITES[@]}"; then
@@ -1136,6 +1208,10 @@ _job_close() (  # group, id, asked outcome
             case "$line" in
                 *" ? "*)
                     reasons="${reasons}reason: the cs -commit-paths call at ${line%% *} (pid ${line##* }) did not record how it ended (it was killed, or cs could not write its end), so cs cannot tell what it committed or whether it put back where the work started"$'\n'
+                    continue
+                    ;;
+                *" ! "*)
+                    reasons="${reasons}reason: the cs -commit-paths call at ${line%% *} committed ${line##* }, but cs could not prove what it holds or leaves (exit 4)"$'\n'
                     continue
                     ;;
             esac

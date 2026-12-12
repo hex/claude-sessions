@@ -235,13 +235,20 @@ cs_checkout_claim() {  # folder -> rc 0 claim; 1 none, nothing printed; 3 stale;
     _claim_read "$dir"
 }
 
+# True when <file> holds a NUL byte. bash 5 drops a NUL from a line it
+# reads and bash 3.2 ends the line there, so such a claim names no member
+# cs can tell; its readers count it as broken.
+_claim_holds_nul() {  # file
+    [ "$(env LC_ALL=C tr -cd '\000' 2>/dev/null < "$1" | wc -c | tr -d ' ')" != 0 ]
+}
+
 # The claim in claim folder <dir>, as cs_checkout_claim prints it: claim,
-# stale (ruling 13) or broken record. rc 0 claim; 1 none, nothing printed;
-# 3 stale; 2 broken.
+# stale (ruling 13) or broken record (one holding a NUL byte included). rc 0
+# claim; 1 none, nothing printed; 3 stale; 2 broken.
 _claim_read() {  # claim dir
     local dir="$1" line group="" job="" member="" path="" taker="-"
     [ -e "$dir/claim" ] || [ -L "$dir/claim" ] || return 1
-    if [ -L "$dir/claim" ] || [ ! -f "$dir/claim" ] || [ ! -r "$dir/claim" ]; then
+    if [ -L "$dir/claim" ] || [ ! -f "$dir/claim" ] || [ ! -r "$dir/claim" ] || _claim_holds_nul "$dir/claim"; then
         printf 'broken\037%s\n' "$dir"
         return 2
     fi
@@ -432,7 +439,8 @@ _claim_naming_job() {  # group, id
 # is the same folder (-ef), so a name typed in another letter case or a
 # link to the folder counts. A stale claim (ruling 13) holds nothing and is
 # left out. rc 2, printing what it cannot read, when cs cannot read the
-# claims, or when a claim it cannot read names no member or this one.
+# claims, when a claim holds a NUL byte, or when a claim it cannot read
+# names no member or this one.
 _claims_naming_member() {  # session dir
     local folders d rec rc line group job member found=""
     folders=$(_claim_folders) || { printf '%s\n' "$folders"; return 2; }
@@ -452,6 +460,10 @@ _claims_naming_member() {  # session dir
                 ;;
             1 | 3) ;;
             *)
+                if _claim_holds_nul "$d/claim"; then
+                    printf '%s\n' "$d"
+                    return 2
+                fi
                 member=""
                 while IFS= read -r line || [ -n "$line" ]; do
                     case "$line" in
@@ -620,7 +632,7 @@ _claim_refuse_stale() {  # toplevel, stale record
 # the claim is staged, then published with ln, which refuses an existing
 # name. Called directly; each refusal is an error.
 _claim_publish() {  # key, toplevel, group, job, member
-    local key="$1" top="$2" root dir lock rec rc=0 c line path names stage f foreign folders
+    local key="$1" top="$2" root dir lock rec rc=0 c line path names stage f foreign folders lock_rc=0
     _cs_checkout_key_ok "$key" || error "cs: $key is not a checkout key"
     case "$top" in
         /*) ;;
@@ -631,7 +643,15 @@ _claim_publish() {  # key, toplevel, group, job, member
     esac
     root=$(_claims_root) || error "$SESSIONS_ROOT/.checkouts is not a folder cs can make or use; cs takes no claim through it"
     lock="$root/.mutex.lock"
-    _cs_lock "$lock" 10 || error "another cs holds $lock; try again"
+    _cs_lock "$lock" 10 || lock_rc=$?
+    case "$lock_rc" in
+        0) ;;
+        1) error "another cs holds $lock; try again" ;;
+        *)
+            rec=$(_cs_lock_open_error "$lock")
+            error "cs cannot take $lock${rec:+ ($rec)}; it publishes no claim"
+            ;;
+    esac
     dir="$root/$key"
     rec=$(cs_checkout_claim "$top") || rc=$?
     case "$rc" in
@@ -755,19 +775,22 @@ _claim_add_commit() {  # key, sha
 # the job that cs cannot say put back where the work started, in the order
 # they began: "<epoch> ? <pid>", the mark a call writes before it changes
 # anything, which stays when the call never says how it ended (it was
-# killed, or cs could not write its end); and "<epoch> <sha>", a call that
-# exited 5, naming the commit it made (- when cs cannot name one). <op>:
+# killed, or cs could not write its end); "<epoch> <sha>", a call that
+# exited 5, naming the commit it made (- when cs cannot name one); and
+# "<epoch> ! <sha>", a call that exited 4 because git could not run its
+# proof, naming the commit that stands. <op>:
 #   begin <epoch> <pid>          appends the call's mark (rc 1, unrestored
 #                                as it was, when it is no regular file, when
 #                                the reader cannot read it, or when the
 #                                reader does not then find the mark, which
 #                                is taken back)
 #   exit5 <epoch> <pid> <sha|->  rewrites the mark as the call's exit-5 line
+#   unproven <epoch> <pid> <sha> rewrites the mark as the call's unproven line
 #   drop <epoch> <pid>           takes the mark back; removes unrestored
 #                                when no line is left
 # A rewrite writes the file whole. rc 1 when a write fails, the file then as
 # it was. The caller holds the helper's lock.
-_claim_set_unrestored() {  # key, begin|exit5|drop, epoch, pid, [sha or -]
+_claim_set_unrestored() {  # key, begin|exit5|unproven|drop, epoch, pid, [sha or -]
     local dir="$SESSIONS_ROOT/.checkouts/$1" mark="$3 ? $4" rest before
     case "$2" in
         begin)
@@ -795,6 +818,10 @@ _claim_set_unrestored() {  # key, begin|exit5|drop, epoch, pid, [sha or -]
             ;;
         exit5)
             rest=$(_claim_unrestored_rewrite "$dir" "$mark" "$3 $5") || return 1
+            cs_write_atomic "$dir/unrestored" printf '%s\n' "$rest"
+            ;;
+        unproven)
+            rest=$(_claim_unrestored_rewrite "$dir" "$mark" "$3 ! $5") || return 1
             cs_write_atomic "$dir/unrestored" printf '%s\n' "$rest"
             ;;
         drop)
@@ -828,8 +855,8 @@ _claim_unrestored_rewrite() {  # claim dir, mark, line or ""
 }
 
 # The lines of claim folder <dir>'s unrestored file (_claim_set_unrestored),
-# "<epoch> ? <pid>" or "<epoch> <sha or ->" each, in the order the calls
-# began; nothing when it has none. rc 1 when it cannot be read. The one
+# "<epoch> ? <pid>", "<epoch> <sha or ->" or "<epoch> ! <sha>" each, in
+# the order the calls began; nothing when it has none. rc 1 when it cannot be read. The one
 # reader of unrestored.
 _claim_unrestored() {  # claim dir
     local line
@@ -901,11 +928,19 @@ _claim_tidy() {  # claim dir
 # another job; passes when there is none. Holds .checkouts/.mutex.lock.
 # Called directly.
 _claim_release() {  # key, group, job
-    local root dir lock names f foreign
+    local root dir lock names f foreign lock_rc=0
     root=$(_claims_root) || error "$SESSIONS_ROOT/.checkouts is not a folder cs can make or use; the claim of job $2/$3 stays"
     dir="$root/$1"
     lock="$root/.mutex.lock"
-    _cs_lock "$lock" 10 || error "another cs holds $lock; try again"
+    _cs_lock "$lock" 10 || lock_rc=$?
+    case "$lock_rc" in
+        0) ;;
+        1) error "another cs holds $lock; try again" ;;
+        *)
+            names=$(_cs_lock_open_error "$lock")
+            error "cs cannot take $lock${names:+ ($names)}; the claim of job $2/$3 stays"
+            ;;
+    esac
     if [ -e "$dir/claim" ] || [ -L "$dir/claim" ]; then
         names=$(_claim_names "$dir/claim") || error "cs cannot read the claim in $dir; it releases nothing"
         [ "$names" = "$2"$'\037'"$3" ] \

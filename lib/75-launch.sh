@@ -242,7 +242,7 @@ _launch_seed_job_over() {  # group, id
         printf '%s is no session\n' "$1"
         return 0
     fi
-    [ -f "$jobdir/outcome" ] || return 1
+    _job_closed "$jobdir" || return 1
     printf 'it is closed as %s\n' "$(_job_outcome_of "$jobdir")"
 }
 

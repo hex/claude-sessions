@@ -1515,6 +1515,13 @@ pub fn remove_session_path(root: &Path, name: &str, path: &Path, grants: RemoveG
     if let Some(refusal) = claimed_member_refusal(root, name, path) {
         return Err(std::io::Error::other(refusal));
     }
+    // Held to the end, through the delete, as `cs -rm` holds it, and the
+    // claims read again under it, so no claim lands between the check and
+    // the delete.
+    let _claims = take_claims_lock(root, name).map_err(std::io::Error::other)?;
+    if let Some(refusal) = claimed_member_refusal(root, name, path) {
+        return Err(std::io::Error::other(refusal));
+    }
     if let Some(refusal) = open_jobs_refusal(root, name, path)? {
         return Err(std::io::Error::other(refusal));
     }
@@ -1693,8 +1700,8 @@ fn first_field<'a>(text: &'a str, key: &str) -> &'a str {
 /// whose group is no session or whose job folder is gone, holds nothing.
 /// `Err` names what cs cannot read: `.checkouts` or a claim folder that is a
 /// link, no folder or one cs cannot list or search, a claim that is no
-/// regular file or cannot be read, or
-/// a broken claim that names no member or this one. Twin of
+/// regular file or cannot be read, a claim holding a NUL byte (its folder),
+/// or a broken claim that names no member or this one. Twin of
 /// `_claims_naming_member` in lib/54-checkouts.sh, through `_claim_folders`
 /// and `_claim_read`.
 fn claim_naming_member(root: &Path, path: &Path) -> Result<Option<(String, String, PathBuf)>, PathBuf> {
@@ -1726,6 +1733,11 @@ fn claim_naming_member(root: &Path, path: &Path) -> Result<Option<(String, Strin
             return Err(claim);
         }
         let text = fs::read_to_string(&claim).map_err(|_| claim.clone())?;
+        // bash 5 drops a NUL from a line it reads and bash 3.2 ends the line
+        // there, so cs cannot tell which member such a claim names.
+        if text.contains('\0') {
+            return Err(dir);
+        }
         let (group, job, member) = (first_field(&text, "group: "), first_field(&text, "job: "), first_field(&text, "member: "));
         let taken = dir.join("taken");
         let taker = match taken.symlink_metadata() {
@@ -1751,6 +1763,71 @@ fn claim_naming_member(root: &Path, path: &Path) -> Result<Option<(String, Strin
         }
     }
     Ok(None)
+}
+
+/// The claims' mutex, `.checkouts/.mutex.lock` at the sessions root, held
+/// until dropped. `cs` takes it to place or release a claim and to remove a
+/// session (_claim_publish, _claim_release, _remove_hold_claims in lib/), so
+/// a claim never lands between a delete's claim check and the delete.
+struct ClaimsLock {
+    _file: fs::File,
+}
+
+/// Takes the claims' mutex as `cs -rm` does: makes `.checkouts` when it
+/// is missing, refuses a link or anything but a regular file at the lock
+/// path, and waits up to ten seconds for another holder. Err is the
+/// refusal, naming the session that stays.
+fn take_claims_lock(root: &Path, name: &str) -> Result<ClaimsLock, String> {
+    use std::os::unix::fs::MetadataExt;
+    let dir = root.join(".checkouts");
+    match dir.symlink_metadata() {
+        Ok(m) if m.is_dir() => {}
+        Ok(_) => {
+            return Err(format!(
+                "{} is not a folder cs can make or use, so cs cannot tell whether a job holds {name}'s checkout; {name} stays",
+                dir.display()
+            ))
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            fs::create_dir(&dir).map_err(|e| format!("cs cannot make {} ({e}); {name} stays", dir.display()))?
+        }
+        Err(e) => return Err(format!("cs cannot read {} ({e}); {name} stays", dir.display())),
+    }
+    let lock = dir.join(".mutex.lock");
+    let not_regular = || format!("cs cannot take {}: not a regular file; {name} stays", lock.display());
+    if let Ok(m) = lock.symlink_metadata() {
+        if !m.file_type().is_file() {
+            return Err(not_regular());
+        }
+    }
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&lock)
+        .map_err(|e| format!("cs cannot take {} ({e}); {name} stays", lock.display()))?;
+    // A link swapped in between the check and the open is not the lock.
+    let held = file.metadata().map_err(|e| format!("cs cannot take {} ({e}); {name} stays", lock.display()))?;
+    match lock.symlink_metadata() {
+        Ok(m) if m.file_type().is_file() && m.dev() == held.dev() && m.ino() == held.ino() => {}
+        _ => return Err(not_regular()),
+    }
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(ClaimsLock { _file: file }),
+            Err(fs::TryLockError::WouldBlock) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(std::time::Duration::from_millis(50))
+            }
+            Err(fs::TryLockError::WouldBlock) => {
+                return Err(format!("another cs holds {}; {name} stays, try again", lock.display()))
+            }
+            Err(fs::TryLockError::Error(e)) => {
+                return Err(format!("cs cannot take {} ({e}); {name} stays", lock.display()))
+            }
+        }
+    }
 }
 
 /// Why `cs -rm` refuses, whatever it is granted, to remove session `name` at
@@ -1832,7 +1909,7 @@ fn open_jobs_refusal(root: &Path, name: &str, path: &Path) -> std::io::Result<Op
     ids.sort();
     let jobs = path.join(".cs/local/jobs");
     let (mut open, mut unread) = (Vec::new(), None);
-    for id in ids.iter().filter(|id| job_id_ok(id) && jobs.join(id).is_dir() && !jobs.join(id).join("outcome").exists()) {
+    for id in ids.iter().filter(|id| job_id_ok(id) && jobs.join(id).is_dir() && !jobs.join(id).join("outcome").is_file()) {
         match job_member(&jobs.join(id)) {
             Ok(Some(member)) => open.push(format!("{name}/{id} ({member})")),
             Ok(None) => {}
@@ -3650,6 +3727,66 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 
+    // A claim holding a NUL byte reads one way to bash 5 (it drops the
+    // byte), another to bash 3.2 (it ends the line there) and a third to
+    // the picker, so `cs -rm` counts it as broken and refuses, naming its
+    // folder (_claim_read, lib/54-checkouts.sh), and so does the picker.
+    #[test]
+    fn remove_session_path_refuses_a_member_when_a_claim_holds_a_nul() {
+        let root = std::env::temp_dir().join(format!("cs-rm-claim-nul-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let game = root.join("game");
+        fs::create_dir_all(game.join(".cs/local")).unwrap();
+        fs::create_dir_all(root.join("studio/.cs/local/jobs/1765000000-4242-17")).unwrap();
+        let claim = root.join(".checkouts/16777220-12345");
+        fs::create_dir_all(&claim).unwrap();
+        fs::write(
+            claim.join("claim"),
+            format!("group: studio\njob: 1765000000-4242-17\nmember: ga\0me\npath: {}\n", game.display()),
+        )
+        .unwrap();
+        let every = RemoveGrants { past_live_lock: true, unowned_files: true };
+
+        let result = remove_session_path(&root, "game", &game, every);
+
+        assert_eq!(
+            result.map_err(|e| e.to_string()),
+            Err(format!(
+                "cs -rm: cs cannot read the claims ({}), so it cannot tell whether a job holds game's checkout; nothing was removed",
+                claim.display()
+            ))
+        );
+        assert!(game.join(".cs/local").is_dir(), "the member is left whole");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    // The picker's delete takes the claims' mutex, .checkouts/.mutex.lock,
+    // as `cs -rm` does, so no claim lands between its check and the delete:
+    // while another holds it past the wait, the delete refuses and the
+    // session stays.
+    #[test]
+    fn remove_session_path_refuses_while_another_holds_the_claims_lock() {
+        let root = std::env::temp_dir().join(format!("cs-rm-claims-lock-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let game = root.join("game");
+        fs::create_dir_all(game.join(".cs/local")).unwrap();
+        fs::create_dir_all(root.join(".checkouts")).unwrap();
+        let lock = root.join(".checkouts/.mutex.lock");
+        let holder = fs::File::create(&lock).unwrap();
+        holder.lock().unwrap();
+        let every = RemoveGrants { past_live_lock: true, unowned_files: true };
+
+        let result = remove_session_path(&root, "game", &game, every);
+
+        assert_eq!(
+            result.map_err(|e| e.to_string()),
+            Err(format!("another cs holds {}; game stays, try again", lock.display()))
+        );
+        assert!(game.join(".cs/local").is_dir(), "the session is left whole");
+        drop(holder);
+        let _ = fs::remove_dir_all(&root);
+    }
+
     // A claim folder cs cannot list or search could hold a live claim on the
     // member, so `cs -rm` refuses it, naming the folder (_claim_folders,
     // lib/54-checkouts.sh), and so does the picker, in its words; a claim
@@ -3723,6 +3860,29 @@ mod tests {
 
         remove_session_path(&root, "game", &game, every).unwrap();
         assert!(!game.exists(), "a searchable .checkouts with no claim holds nothing, and the member goes");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    // A job whose outcome is a folder is no closed job: `cs -group job-close`
+    // writes outcome as a file, and `cs -group jobs` lists it as open, so
+    // `cs -rm` and the picker refuse its group, naming it.
+    #[test]
+    fn remove_session_path_refuses_a_group_whose_job_outcome_is_a_folder() {
+        let root = std::env::temp_dir().join(format!("cs-rm-group-outcome-folder-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let studio = root.join("studio");
+        let job = studio.join(".cs/local/jobs/1765000000-4242-17");
+        fs::create_dir_all(job.join("outcome")).unwrap();
+        fs::write(job.join("job"), "member: game\nmode: read\nself: no\ncreated: 1765000000\n").unwrap();
+        let every = RemoveGrants { past_live_lock: true, unowned_files: true };
+
+        let result = remove_session_path(&root, "studio", &studio, every);
+
+        assert_eq!(
+            result.map_err(|e| e.to_string()),
+            Err("cs -rm: studio has jobs with no outcome: studio/1765000000-4242-17 (game); close each with /job close <id> in studio, or remove it with cs -rm studio --force, which closes each as abandoned".to_owned())
+        );
+        assert!(job.join("job").is_file(), "the refused group is left whole");
         let _ = fs::remove_dir_all(&root);
     }
 
