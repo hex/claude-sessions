@@ -1086,12 +1086,12 @@ test_autosave_logs_per_actor_narrative_edit() {
         "autosave should log the per-actor narrative heading" || return 1
 }
 
-_assert_autosave_without_vault() {  # vault folder, link text, expected tree
+_assert_autosave_without_vault() {  # vault folder, link text, expected tree, [message]
     local s="$CLAUDE_SESSION_DIR"
     mkdir -p "$s/$1" || return 1
     printf 'private notes\n' > "$s/$1/secret.txt" || return 1
     ln -s "$2" "$s/.cs/private" || return 1
-    _assert_autosave_tree "$3" "the snapshot must leave out $1/secret.txt through the link to $2" || return 1
+    _assert_autosave_tree "$3" "${4:-the snapshot must leave out $1/secret.txt through the link to $2}" || return 1
 }
 
 _assert_autosave_tree() {  # expected tree, message
@@ -1128,7 +1128,8 @@ test_autosave_keeps_edits_when_the_vault_cannot_be_entered() {
 test_autosave_when_git_ignores_the_vault_parent() {
     printf 'priv/\n' > "$CLAUDE_SESSION_DIR/.gitignore" || return 1
     _assert_autosave_without_vault priv/vault ../priv/vault \
-        $'.cs/memory/narrative.md\n.cs/private\n.gitignore\nREADME.md' || return 1
+        $'.cs/memory/narrative.md\n.cs/private\n.gitignore\nREADME.md' \
+        "the snapshot must contain the expected files when git ignores priv/" || return 1
 }
 
 test_autosave_excludes_the_vault_when_git_ignores_cs() {
