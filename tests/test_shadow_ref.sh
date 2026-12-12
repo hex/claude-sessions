@@ -1086,6 +1086,35 @@ test_autosave_logs_per_actor_narrative_edit() {
         "autosave should log the per-actor narrative heading" || return 1
 }
 
+_assert_autosave_without_vault() {  # vault folder, link text, expected tree
+    local s="$CLAUDE_SESSION_DIR" uuid=22222222-2222-2222-2222-222222222222
+    local ref="refs/worktree/cs/session/$uuid" files
+    mkdir -p "$s/$1" || return 1
+    printf 'private notes\n' > "$s/$1/secret.txt" || return 1
+    ln -s "$2" "$s/.cs/private" || return 1
+    printf 'edited\n' > "$s/README.md" || return 1
+
+    echo '{"session_id":"'"$uuid"'","tool_name":"Write","tool_input":{"file_path":"'"$s/README.md"'"}}' \
+        | bash "$HOOKS_DIR/autosave-commits.sh" || return 1
+
+    git -C "$s" show "$ref:README.md" | cmp - <(printf 'edited\n') \
+        || { echo "  FAIL: the snapshot must hold the README edit"; return 1; }
+    files=$(git -C "$s" ls-tree -r --name-only "$ref") || return 1
+    assert_eq "$3" "$files" "the snapshot must leave out $1/secret.txt through the link to $2" || return 1
+}
+
+test_autosave_when_git_ignores_the_vault_parent() {
+    printf 'priv/\n' > "$CLAUDE_SESSION_DIR/.gitignore" || return 1
+    _assert_autosave_without_vault priv/vault ../priv/vault \
+        $'.cs/memory/narrative.md\n.cs/private\n.gitignore\nREADME.md' || return 1
+}
+
+test_autosave_excludes_the_vault_when_git_ignores_cs() {
+    git -C "$CLAUDE_SESSION_DIR" rm -q --cached .cs/memory/narrative.md || return 1
+    printf '.cs/\n' > "$CLAUDE_SESSION_DIR/.gitignore" || return 1
+    _assert_autosave_without_vault vault ../vault $'.gitignore\nREADME.md' || return 1
+}
+
 # An encrypted session keeps .cs/memory and friends as links into a mounted
 # volume. The snapshot's `git add -A` must not stage what the volume holds:
 # the blobs would sit in plaintext .git/objects, pinned by the autosave ref.
@@ -1202,6 +1231,8 @@ run_test test_gc_prunes_stale_foreign_refs_only
 run_test test_shadow_ref_not_pushed
 run_test test_autosave_logs_per_actor_narrative_edit
 run_test test_autosave_never_stages_encrypted_storage
+run_test test_autosave_when_git_ignores_the_vault_parent
+run_test test_autosave_excludes_the_vault_when_git_ignores_cs
 run_test test_autosave_refs_isolated_per_worktree
 # The lock is per-CHECKOUT: a feature worktree keeps snapshotting while its
 # base is being landed on, and stops only for a lock in its OWN gitdir. A
