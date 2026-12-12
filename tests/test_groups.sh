@@ -207,6 +207,60 @@ test_a_linked_root_that_reads_as_a_pattern_keeps_the_physical_rules() {
         "$(jq -r '.permissions.deny[]' "$file")" "the physical folder's twelve rules and no rule on the linked spelling" || return 1
 }
 
+# A member whose physical folder's path is not valid UTF-8 is left out,
+# named on one line, as jq would write its deny rules for another path
+# (each byte that is not UTF-8 turned into U+FFFD). Only a filesystem that
+# takes such a name can stage it (APFS refuses one).
+test_a_member_whose_path_is_not_utf8_is_left_out() {
+    local odd file out
+    odd="$TEST_TMPDIR/$(printf 'g\377me')"
+    if ! mkdir "$odd" 2> /dev/null; then
+        SKIP_REASON="this filesystem refuses a name that is not valid UTF-8"
+        echo "  SKIP: $SKIP_REASON"
+        return 77
+    fi
+    rmdir "$odd"
+    create_test_session studio > /dev/null
+    create_test_session game > /dev/null
+    _in_group studio add game --consent no > /dev/null || return 1
+    mv "$CS_SESSIONS_ROOT/game" "$odd" || return 1
+    ln -s "$odd" "$CS_SESSIONS_ROOT/game"
+    file="$CS_SESSIONS_ROOT/studio/.cs/local/group/deny.json"
+    out=$("$CS_BIN" studio < /dev/null 2>&1) || { printf '%s\n' "$out"; return 1; }
+    assert_eq "studio: member game is not attached: its path is not valid UTF-8. Remove it with /group remove game, or fix it and reopen." \
+        "$(printf '%s\n' "$out" | grep -F 'member game is not attached')" "one line names the member left out" || return 1
+    assert_eq "$(printf '%s\n' --settings "$file" --name)" "$(_argv | sed -n 1,3p)" "no folder is attached" || return 1
+    assert_eq "" "$(jq -r '.permissions.deny[]' "$file")" "no rule names a path the member's is not" || return 1
+}
+
+# A sessions root reached through a link whose path is not valid UTF-8
+# gets no rule on that spelling, as jq would write it as another path; the
+# member keeps its physical folder's rules, and one line says so.
+test_a_linked_root_that_is_not_utf8_keeps_the_physical_rules() {
+    local real="$TEST_TMPDIR/sessions" link file out
+    link="$TEST_TMPDIR/$(printf 'r\377oot')"
+    if ! ln -s "$real" "$link" 2> /dev/null; then
+        SKIP_REASON="this filesystem refuses a name that is not valid UTF-8"
+        echo "  SKIP: $SKIP_REASON"
+        return 77
+    fi
+    CS_SESSIONS_ROOT="$link"
+    create_test_session studio > /dev/null
+    create_test_session game > /dev/null
+    _in_group studio add game --consent no > /dev/null || return 1
+    file="$link/studio/.cs/local/group/deny.json"
+    out=$("$CS_BIN" studio < /dev/null 2>&1) || { printf '%s\n' "$out"; return 1; }
+    assert_eq "studio: the sessions root $link is not valid UTF-8, so its claude is denied its members' .cs folders by their physical paths only. Reach the sessions root by a path that is." \
+        "$(printf '%s\n' "$out" | grep -F 'is not valid UTF-8, so')" "one line says the linked spelling gets no rule" || return 1
+    assert_eq "$(printf '%s\n' "--add-dir=$real/game" --settings "$file" --name)" "$(_argv | sed -n 1,4p)" \
+        "the member is still attached by its physical folder" || return 1
+    assert_eq "$(printf '%s\n' \
+        "Edit(/$real/game/.cs/**)" "Edit(/$real/game/.cS/**)" "Edit(/$real/game/.Cs/**)" "Edit(/$real/game/.CS/**)" \
+        "Write(/$real/game/.cs/**)" "Write(/$real/game/.cS/**)" "Write(/$real/game/.Cs/**)" "Write(/$real/game/.CS/**)" \
+        "NotebookEdit(/$real/game/.cs/**)" "NotebookEdit(/$real/game/.cS/**)" "NotebookEdit(/$real/game/.Cs/**)" "NotebookEdit(/$real/game/.CS/**)")" \
+        "$(jq -r '.permissions.deny[]' "$file")" "the physical folder's twelve rules and no rule on the linked spelling" || return 1
+}
+
 # A resume that fails starts claude a second time in the same open; the
 # member left out is named once, and both starts get the other member.
 test_a_member_left_out_is_named_once_when_the_resume_fails() {
@@ -3121,6 +3175,8 @@ run_test test_opening_a_group_attaches_each_member_as_its_own_token
 run_test test_a_group_start_denies_its_claude_each_members_records
 run_test test_a_group_start_denies_both_spellings_of_a_member_behind_a_linked_root
 run_test test_a_linked_root_that_reads_as_a_pattern_keeps_the_physical_rules
+run_test test_a_member_whose_path_is_not_utf8_is_left_out
+run_test test_a_linked_root_that_is_not_utf8_keeps_the_physical_rules
 run_test test_a_group_is_not_served_with_remote
 run_test test_group_add_refuses_what_cannot_be_a_member
 run_test test_group_add_and_rm_write_the_roster_and_the_consent
