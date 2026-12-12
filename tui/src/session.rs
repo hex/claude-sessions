@@ -1869,7 +1869,7 @@ fn open_jobs_refusal(root: &Path, name: &str, path: &Path) -> std::io::Result<Op
             format!("{name} also has jobs with no outcome: {}; close each with /job close <id> in {name}; ", open.join(", "))
         };
         return Ok(Some(format!(
-            "cs -rm: cs cannot read or make out the job record {} of a job with no outcome; fix that record, or remove its job folder {}, by hand; {open_too}nothing was removed",
+            "cs -rm: cs cannot read or make out the job record {}; fix that record, or remove its job folder {}, by hand; {open_too}nothing was removed",
             record.display(),
             record.parent().expect("a job record lies in its job folder").display()
         )));
@@ -3873,7 +3873,7 @@ mod tests {
         fs::write(&record, "member: game\nmode: read\nself: no\ncreated: 1765000000\n").unwrap();
         let every = RemoveGrants { past_live_lock: true, unowned_files: true };
         let refusal = format!(
-            "cs -rm: cs cannot read or make out the job record {} of a job with no outcome; fix that record, or remove its job folder {}, by hand; nothing was removed",
+            "cs -rm: cs cannot read or make out the job record {}; fix that record, or remove its job folder {}, by hand; nothing was removed",
             record.display(),
             record.parent().unwrap().display()
         );
@@ -3895,7 +3895,7 @@ mod tests {
         assert_eq!(
             err.to_string(),
             format!(
-                "cs -rm: cs cannot read or make out the job record {} of a job with no outcome; fix that record, or remove its job folder {}, by hand; studio also has jobs with no outcome: studio/1765000002-4244-18 (art); close each with /job close <id> in studio; nothing was removed",
+                "cs -rm: cs cannot read or make out the job record {}; fix that record, or remove its job folder {}, by hand; studio also has jobs with no outcome: studio/1765000002-4244-18 (art); close each with /job close <id> in studio; nothing was removed",
                 record.display(),
                 record.parent().unwrap().display()
             ),
@@ -3916,7 +3916,7 @@ mod tests {
 
     // A `job` entry that is a link, even to a whole record, or a folder is
     // no record `_job_record` reads, yet it could stand for a job with no
-    // outcome, so the picker refuses the group, naming it. The link is the
+    // outcome, so the picker refuses the group, naming the entry. The link is the
     // case that needs `job_member` to look at the entry itself: followed, it
     // reads as a whole record. A folder is refused either way, as reading it
     // fails too.
@@ -3944,7 +3944,7 @@ mod tests {
             .iter()
             .map(|job_dir| {
                 Err(format!(
-                    "cs -rm: cs cannot read or make out the job record {} of a job with no outcome; fix that record, or remove its job folder {}, by hand; nothing was removed",
+                    "cs -rm: cs cannot read or make out the job record {}; fix that record, or remove its job folder {}, by hand; nothing was removed",
                     job_dir.join("job").display(),
                     job_dir.display()
                 ))
