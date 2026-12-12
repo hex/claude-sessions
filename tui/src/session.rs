@@ -3811,6 +3811,28 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 
+    // `cs -rm`'s worktree arm returns before `_group_forget`, so a feature git
+    // removes keeps a consent file of its name, and so does the picker's delete.
+    #[test]
+    fn remove_session_path_keeps_the_consent_file_of_a_feature_git_removes() {
+        let root = std::env::temp_dir().join(format!("cs-rm-consent-feature-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let wt = worktree_beside_base(&root);
+        let consents = root.join(".groups/consent");
+        fs::create_dir_all(&consents).unwrap();
+        fs::write(consents.join("proj@task"), "game\n").unwrap();
+        let every = RemoveGrants { past_live_lock: true, unowned_files: true };
+
+        assert_eq!(remove_session_path(&root, "proj@task", &wt, every).map_err(|e| e.to_string()), Ok(Vec::new()));
+        assert!(!wt.exists(), "the feature goes");
+        assert_eq!(
+            fs::read_to_string(consents.join("proj@task")).map_err(|e| e.to_string()),
+            Ok("game\n".to_string()),
+            "the consent file of its name stays"
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
     // A feature whose base is gone is no worktree git can remove, so `cs -rm`
     // removes its folder as a plain session's and takes the consent file of
     // its name with it (_group_forget), and so does the picker.
