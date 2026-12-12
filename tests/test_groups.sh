@@ -1397,7 +1397,7 @@ test_a_job_call_that_exits_5_keeps_the_close_from_saying_done() {
 }
 
 # A --job call whose commit stands but whose proof git cannot run (its
-# post-commit hook spoils the index, so git status fails after the commit)
+# post-commit hook spoils the index, so git fails at the first proof)
 # exits 4 and turns its mark into a line naming the commit; a later call
 # that exits 0 keeps it, so the job's close names that call and gives
 # done-unverified.
@@ -1415,7 +1415,7 @@ test_a_job_call_that_cannot_prove_its_commit_keeps_the_close_from_saying_done() 
     sha=$(_commit_for_job studio "studio/$id" "Paint the moon" art/b.txt 2> "$TEST_TMPDIR/err") || rc=$?
     after=$(date +%s)
     assert_eq "4" "$rc" "the helper exits 4: $(cat "$TEST_TMPDIR/err")" || return 1
-    assert_eq "committed $sha, but git status failed after it" "$(tail -n 1 "$TEST_TMPDIR/err")" "stderr says the proof could not run" || return 1
+    assert_eq "committed $sha, but git cannot list what it holds" "$(tail -n 1 "$TEST_TMPDIR/err")" "stderr says the proof could not run" || return 1
     assert_eq "$sha" "$(cat "$claim/commits")" "the standing commit is recorded" || return 1
     at=$(cut -d ' ' -f 1 "$claim/unrestored")
     [ "$at" -ge "$before" ] && [ "$at" -le "$after" ] \
@@ -2953,7 +2953,7 @@ test_cs_rm_refuses_a_member_a_claim_names_once_its_confirm_is_answered() {
     game="$CS_SESSIONS_ROOT/game"
     printf 'mine\n' > "$game/notes.txt"
     mkfifo "$TEST_TMPDIR/answer" || return 1
-    "$CS_BIN" -rm game < "$TEST_TMPDIR/answer" > "$TEST_TMPDIR/rm.out" 2>&1 &
+    CS_ASSUME_TTY=1 "$CS_BIN" -rm game < "$TEST_TMPDIR/answer" > "$TEST_TMPDIR/rm.out" 2>&1 &
     pid=$!
     exec 7> "$TEST_TMPDIR/answer"
     until grep -q -F "Also deletes files cs did not create:" "$TEST_TMPDIR/rm.out"; do
