@@ -164,6 +164,15 @@ autosave_to_shadow_ref() {
 
         TIMESTAMP=$(date '+%Y-%m-%d %H:%M:%S')
 
+        # On APFS bash's pwd -P can keep the case typed in a link. The
+        # external pwd gives both paths the spelling git lists on disk.
+        # NixOS and Guix provide pwd on PATH without a /bin/pwd.
+        if [[ -x /bin/pwd ]]; then
+            PHYSICAL_PWD=/bin/pwd
+        else
+            PHYSICAL_PWD=$(type -P pwd) || exit 0
+        fi
+
         # Create temporary index from current index
         TEMP_INDEX=$(mktemp "${TMPDIR:-/tmp}/cs-autosave.XXXXXX")
         cp "$GIT_DIR/index" "$TEMP_INDEX"
@@ -177,12 +186,10 @@ autosave_to_shadow_ref() {
         # excluded here. An exclude cannot drop a path the index
         # already tracks; a freshly mounted volume is untracked.
         vault_dirs=(.cs/vault-mnt)
-        # On APFS bash's pwd -P can keep the case typed in a link.
-        # /bin/pwd -P gives both paths the spelling git lists on disk.
-        top=$(/bin/pwd -P 2>/dev/null) || { rm -f "$TEMP_INDEX"; exit 0; }
+        top=$("$PHYSICAL_PWD" -P 2>/dev/null) || { rm -f "$TEMP_INDEX"; exit 0; }
         for sub in $CS_VAULT_LINKS; do
             [ -L "$META_DIR/$sub" ] && [ -d "$META_DIR/$sub" ] || continue
-            target=$(cd -- "$META_DIR/$sub" 2>/dev/null && /bin/pwd -P 2>/dev/null) || { rm -f "$TEMP_INDEX"; exit 0; }
+            target=$(cd -- "$META_DIR/$sub" 2>/dev/null && "$PHYSICAL_PWD" -P 2>/dev/null) || { rm -f "$TEMP_INDEX"; exit 0; }
             case "$target" in "$top"/*) vault_dirs+=("${target#"$top"/}") ;; esac
         done
         # git add treats an ignored directory in a pathspec's literal
