@@ -59,6 +59,21 @@ test_autosave_creates_shadow_ref() {
     fi
 }
 
+test_autosave_keeps_edits_when_git_ignores_cs() {
+    local s="$CLAUDE_SESSION_DIR" uuid=22222222-2222-2222-2222-222222222222
+    git -C "$s" rm -q --cached .cs/memory/narrative.md || return 1
+    printf '.cs/\n' > "$s/.gitignore" || return 1
+    git -C "$s" add .gitignore || return 1
+    git -C "$s" -c user.email=a@example.com commit -qm "Ignore session files" || return 1
+    printf 'edited before the crash\n' > "$s/README.md" || return 1
+
+    echo '{"session_id":"'"$uuid"'","tool_name":"Write","tool_input":{"file_path":"'"$s/README.md"'"}}' \
+        | bash "$HOOKS_DIR/autosave-commits.sh" || return 1
+
+    git -C "$s" show "refs/worktree/cs/session/$uuid:README.md" | cmp - <(printf 'edited before the crash\n') \
+        || { echo "  FAIL: the autosave must hold the exact README edit when git ignores .cs/"; return 1; }
+}
+
 test_autosave_does_not_touch_main() {
     local head_before head_after
     head_before=$(git -C "$CLAUDE_SESSION_DIR" rev-parse HEAD)
@@ -1152,6 +1167,7 @@ echo "============================="
 echo ""
 
 run_test test_autosave_creates_shadow_ref
+run_test test_autosave_keeps_edits_when_git_ignores_cs
 run_test test_autosave_does_not_touch_main
 run_test test_autosave_chains_multiple_saves
 run_test test_autosave_stamps_base_head
