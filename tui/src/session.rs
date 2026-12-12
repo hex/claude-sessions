@@ -1744,19 +1744,24 @@ fn claimed_member_refusal(root: &Path, name: &str, path: &Path) -> Option<String
     }
 }
 
-/// The member of the job in `job_dir` when its record is whole, as
-/// `_job_record` (lib/54-groups.sh) reads it: a regular `job` file holding a
-/// member and a created line, and a mode and self that agree with its write
-/// set (a write job has one, a read job none).
-fn job_member(job_dir: &Path) -> Option<String> {
+/// The member of the job in `job_dir`, read from its record as
+/// `_job_record` (lib/54-groups.sh) reads it, as bytes: a regular `job` file
+/// holding a member and a created line, and a mode and self that agree with
+/// its write set (a write job has one, a read job none). `Ok(None)` when the
+/// folder holds no `job` file. `Err` names a `job` file that is no regular
+/// file, cannot be read or is no whole record: `_job_record` skips that job,
+/// but it could be one with no outcome.
+fn job_member(job_dir: &Path) -> Result<Option<String>, PathBuf> {
     let file = job_dir.join("job");
-    if !file.symlink_metadata().ok()?.is_file() {
-        return None;
+    match file.symlink_metadata() {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Ok(meta) if meta.is_file() => {}
+        _ => return Err(file),
     }
-    let text = fs::read_to_string(&file).ok()?;
-    let (mut member, mut mode, mut own, mut created, mut writes) = ("", "", "", "", 0);
-    for line in text.lines() {
-        let field = |key: &str| line.strip_prefix(key).filter(|value| !value.is_empty());
+    let text = fs::read(&file).map_err(|_| file.clone())?;
+    let (mut member, mut mode, mut own, mut created, mut writes): (&[u8], &[u8], &[u8], &[u8], usize) = (b"", b"", b"", b"", 0);
+    for line in text.split(|&b| b == b'\n') {
+        let field = |key: &str| line.strip_prefix(key.as_bytes()).filter(|value| !value.is_empty());
         if let Some(value) = field("member: ") {
             member = value;
         } else if let Some(value) = field("mode: ") {
@@ -1770,11 +1775,14 @@ fn job_member(job_dir: &Path) -> Option<String> {
         }
     }
     let shape = match (mode, own) {
-        ("write", "yes" | "no") => writes > 0,
-        ("read", "yes" | "no") => writes == 0,
+        (b"write", b"yes" | b"no") => writes > 0,
+        (b"read", b"yes" | b"no") => writes == 0,
         _ => false,
     };
-    (!member.is_empty() && !created.is_empty() && shape).then(|| member.to_owned())
+    if member.is_empty() || created.is_empty() || !shape {
+        return Err(file);
+    }
+    Ok(Some(String::from_utf8_lossy(member).into_owned()))
 }
 
 /// Why the picker refuses to remove session `name` at `path`, whatever it
@@ -1783,19 +1791,26 @@ fn job_member(job_dir: &Path) -> Option<String> {
 /// the picker offers no force. A link to a folder another entry of `root`
 /// is goes alone, and the group with that entry stays. Twin of
 /// `_refuse_group_with_open_jobs`, `_group_open_jobs` and
-/// `_group_removed_by` in lib/54-groups.sh. Errors when `root` cannot be
-/// listed, so an entry that keeps the group is never missed.
+/// `_group_removed_by` in lib/54-groups.sh. A job with no outcome whose
+/// record the picker cannot read or make out ([`job_member`]) refuses the
+/// group too, naming the record, though `cs -rm` skips it. Errors when
+/// `root` cannot be listed, so an entry that keeps the group is never missed.
 fn open_jobs_refusal(root: &Path, name: &str, path: &Path) -> std::io::Result<Option<String>> {
     let Ok(listing) = fs::read_dir(path.join(".cs/local/jobs")) else { return Ok(None) };
     let mut ids: Vec<String> = listing.filter_map(|entry| entry.ok()?.file_name().into_string().ok()).collect();
     ids.sort();
     let jobs = path.join(".cs/local/jobs");
-    let open: Vec<String> = ids
-        .iter()
-        .filter(|id| job_id_ok(id) && jobs.join(id).is_dir() && !jobs.join(id).join("outcome").exists())
-        .filter_map(|id| job_member(&jobs.join(id)).map(|member| format!("{name}/{id} ({member})")))
-        .collect();
-    if open.is_empty() {
+    let (mut open, mut unread) = (Vec::new(), None);
+    for id in ids.iter().filter(|id| job_id_ok(id) && jobs.join(id).is_dir() && !jobs.join(id).join("outcome").exists()) {
+        match job_member(&jobs.join(id)) {
+            Ok(Some(member)) => open.push(format!("{name}/{id} ({member})")),
+            Ok(None) => {}
+            Err(record) => {
+                unread.get_or_insert(record);
+            }
+        }
+    }
+    if open.is_empty() && unread.is_none() {
         return Ok(None);
     }
     let mut owners: Vec<String> = fs::read_dir(root)
@@ -1816,6 +1831,12 @@ fn open_jobs_refusal(root: &Path, name: &str, path: &Path) -> std::io::Result<Op
     owners.sort();
     if owners.first().is_some_and(|owner| owner != name) {
         return Ok(None);
+    }
+    if let Some(record) = unread {
+        return Ok(Some(format!(
+            "cs cannot read the job record {}, so it cannot tell whether {name} has a job with no outcome; nothing was removed",
+            record.display()
+        )));
     }
     Ok(Some(format!(
         "cs -rm: {name} has jobs with no outcome: {}; close each with /job close <id> in {name}, or remove it with cs -rm {name} --force, which closes each as abandoned",
@@ -3609,6 +3630,8 @@ mod tests {
             fs::write(jobs.join(id).join("job"), format!("member: {member}\nmode: read\nself: no\ncreated: 1765000000\n")).unwrap();
         }
         fs::write(jobs.join("1765000002-4244-19/outcome"), "outcome: abandoned\n").unwrap();
+        // A write path that is no UTF-8 is read as bytes, as bash reads it.
+        fs::write(jobs.join("1765000001-4243-18/job"), b"member: art\nmode: write\nself: no\nwrite: art/caf\xe9.png\ncreated: 1765000000\n").unwrap();
         let every = RemoveGrants { past_live_lock: true, unowned_files: true };
 
         let err = remove_session_path(&root, "studio", &studio, every).unwrap_err();
@@ -3629,6 +3652,48 @@ mod tests {
         }
         remove_session_path(&root, "studio", &studio, every).unwrap();
         assert!(!studio.exists(), "a group whose jobs are all closed goes");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    // A job record the picker cannot read or make out could be an open job,
+    // so the picker refuses the group, naming the file, whatever it is
+    // granted; `cs -rm` skips such a job. A job folder with no record holds
+    // nothing, and a link to the group's folder still goes alone.
+    #[test]
+    fn remove_session_path_refuses_a_group_whose_job_record_it_cannot_read() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("cs-rm-group-unread-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let studio = root.join("studio");
+        let jobs = studio.join(".cs/local/jobs");
+        fs::create_dir_all(jobs.join("1765000000-4242-16")).unwrap();
+        let record = jobs.join("1765000001-4243-17/job");
+        fs::create_dir_all(record.parent().unwrap()).unwrap();
+        fs::write(&record, "member: game\nmode: read\nself: no\ncreated: 1765000000\n").unwrap();
+        let every = RemoveGrants { past_live_lock: true, unowned_files: true };
+        let refusal = format!(
+            "cs cannot read the job record {}, so it cannot tell whether studio has a job with no outcome; nothing was removed",
+            record.display()
+        );
+
+        fs::set_permissions(&record, fs::Permissions::from_mode(0o000)).unwrap();
+        let err = remove_session_path(&root, "studio", &studio, every).unwrap_err();
+        assert_eq!(err.to_string(), refusal);
+        assert!(record.is_file(), "the refused group is left whole");
+        fs::set_permissions(&record, fs::Permissions::from_mode(0o644)).unwrap();
+
+        fs::write(&record, "member: game\nmode: read\n").unwrap();
+        let err = remove_session_path(&root, "studio", &studio, every).unwrap_err();
+        assert_eq!(err.to_string(), refusal, "a record with no created line is no whole record");
+
+        let alias = root.join("alias");
+        std::os::unix::fs::symlink(&studio, &alias).unwrap();
+        remove_session_path(&root, "alias", &alias, every).unwrap();
+        assert!(alias.symlink_metadata().is_err() && record.is_file(), "a link to the group's folder goes alone");
+
+        fs::write(record.parent().unwrap().join("outcome"), "outcome: done\n").unwrap();
+        remove_session_path(&root, "studio", &studio, every).unwrap();
+        assert!(!studio.exists(), "a closed job and a job folder with no record hold nothing");
         let _ = fs::remove_dir_all(&root);
     }
 
