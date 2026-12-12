@@ -1094,35 +1094,70 @@ _assert_autosave_without_vault() {  # vault folder, link text, expected tree, [m
     _assert_autosave_tree "$3" "${4:-the snapshot must leave out $1/secret.txt through the link to $2}" || return 1
 }
 
-_assert_autosave_tree() {  # expected tree, message
-    local s="$CLAUDE_SESSION_DIR" uuid=22222222-2222-2222-2222-222222222222
-    local ref="refs/worktree/cs/session/$uuid" files
+_autosave_readme_edit() {  # conversation id
+    local s="$CLAUDE_SESSION_DIR" uuid="$1"
     printf 'edited\n' > "$s/README.md" || return 1
 
     echo '{"session_id":"'"$uuid"'","tool_name":"Write","tool_input":{"file_path":"'"$s/README.md"'"}}' \
         | bash "$HOOKS_DIR/autosave-commits.sh" || return 1
+}
 
+_assert_autosave_tree() {  # expected tree, message
+    local s="$CLAUDE_SESSION_DIR" uuid=22222222-2222-2222-2222-222222222222
+    local ref="refs/worktree/cs/session/$uuid" files
+    _autosave_readme_edit "$uuid" || return 1
     git -C "$s" show "$ref:README.md" | cmp - <(printf 'edited\n') \
         || { echo "  FAIL: the snapshot must hold the README edit"; return 1; }
     files=$(git -C "$s" ls-tree -r --name-only "$ref") || return 1
     assert_eq "$1" "$files" "$2" || return 1
 }
 
-test_autosave_keeps_edits_when_the_vault_cannot_be_entered() {
+_assert_autosave_skipped() {
+    local s="$CLAUDE_SESSION_DIR" uuid=22222222-2222-2222-2222-222222222222 refs
+    _autosave_readme_edit "$uuid" || return 1
+    refs=$(git -C "$s" for-each-ref --format='%(refname)' "refs/worktree/cs/session/$uuid") || return 1
+    assert_eq "" "$refs" "autosave must skip a vault link through an unsearchable parent" || return 1
+}
+
+test_autosave_skips_a_vault_link_through_an_unsearchable_parent() {
+    local s="$CLAUDE_SESSION_DIR" rc=0
+    mkdir -m 700 "$s/locked" "$s/vault" || return 1
+    printf 'private notes\n' > "$s/vault/secret.txt" || return 1
+    ln -s ../locked/../vault "$s/.cs/private" || return 1
+    chmod 000 "$s/locked" || return 1
+    if [ -x "$s/locked" ]; then
+        SKIP_REASON="the process can search a directory with mode 000"
+        rc=77
+    else
+        _assert_autosave_skipped || rc=$?
+    fi
+    chmod 700 "$s/locked" || return 1
+    return "$rc"
+}
+
+_check_autosave_with_vault_mode() {  # mode, message
     local s="$CLAUDE_SESSION_DIR" rc=0
     mkdir -m 700 "$s/vault" || return 1
     printf 'private notes\n' > "$s/vault/secret.txt" || return 1
     ln -s ../vault "$s/.cs/private" || return 1
-    chmod 000 "$s/vault" || return 1
+    chmod "$1" "$s/vault" || return 1
     if (cd "$s/.cs/private" 2>/dev/null); then
-        SKIP_REASON="the process can enter a directory with mode 000"
+        SKIP_REASON="the process can enter a directory with mode $1"
         rc=77
     else
         _assert_autosave_tree $'.cs/memory/narrative.md\n.cs/private\nREADME.md' \
-            "the snapshot must leave out the unreadable vault" || rc=$?
+            "$2" || rc=$?
     fi
     chmod 700 "$s/vault" || return 1
     return "$rc"
+}
+
+test_autosave_keeps_edits_when_the_vault_cannot_be_entered() {
+    _check_autosave_with_vault_mode 000 "the snapshot must leave out the unreadable vault" || return $?
+}
+
+test_autosave_keeps_edits_when_the_vault_can_be_listed_but_not_searched() {
+    _check_autosave_with_vault_mode 600 "the snapshot must leave out the mode 600 vault" || return $?
 }
 
 test_autosave_when_git_ignores_the_vault_parent() {
@@ -1284,6 +1319,8 @@ run_test test_shadow_ref_not_pushed
 run_test test_autosave_logs_per_actor_narrative_edit
 run_test test_autosave_never_stages_encrypted_storage
 run_test test_autosave_keeps_edits_when_the_vault_cannot_be_entered
+run_test test_autosave_skips_a_vault_link_through_an_unsearchable_parent
+run_test test_autosave_keeps_edits_when_the_vault_can_be_listed_but_not_searched
 run_test test_autosave_when_git_ignores_the_vault_parent
 run_test test_autosave_excludes_the_vault_when_git_ignores_cs
 run_test test_autosave_excludes_a_vault_linked_in_another_case
