@@ -143,74 +143,74 @@ _CS_LOCAL_NAMES='
  names namespace narrative nc_esc nclaims near need nested
  new new_age new_canon new_content new_enc new_json new_uuid new_version
  newer newest newline next nl no_create_question no_hooks non_exec
- nonce not_integrated not_offered not_offered_file not_open note notes notes_cache
- notes_kept notice noun now now_kb nowref nsum nver
- o off offers_worktree offset oid old old_age old_enc
- old_head old_ifs old_memory_dir old_tools old_tree old_uuid one op
- open opened order org origin origin_file original_backend orphan
- orphans os other others ours out out5 out_l
- out_sum outcome output outside over overwrites own own_key
- own_part own_rest owned_dir owner p pad pad_len padding
- page pair pane parent parent_proj parents parsed part
- password past_frontmatter path paths pattern patterns payload pb
- pct peer pending_handoff pending_ver perms_count person phys pid
- pidlist pinned pinned_keys placeholder_bytes placeholder_fill placeholder_open placeholders plain
- plan platform porcelain pos pq pre prefix prefix_real
- present prev prev_org prior_binding prior_color private probe probe_rc
- probe_status prog proj proj_dir prompt prompted prune ps_out
- pubfile public_handoff published purge_err purge_rc qdir qualified query
- question queued quoted r r4 ra ran raw
- rc rc_file read_kc readable reading readme real real_dir
- real_path real_pwd real_root real_target reason reasons rec recipient_args
- recipient_digest recipients_dir record record_path recorded records redact_keys redact_values
- ref references refs refusal refuse refused regenerable registered
- rel releases_url relpath rem remaining remedy remote remote_flag
- remote_in_window remote_mode remote_version remove remove_err removed repair reply
- reply_parent reply_thread repo repo_name rerun reset reset_epoch resolved
- response rest result resume resume_flag resume_id retired revocation_args
- rewrite rewritten rg rgb rgbs role root root_known
- root_p root_seen roots roster rot_id rotations rounds route
- row rows rpath rule run runs s said
- salt salt_tmp same saved sb scope script script_dir
- scrub sdir sealed search_files search_globs sec second secret_count
- secret_counts secret_indicator secret_word secrets secrets_json secrets_script secs section
- sections seed seen seen_names seen_vars seg segments segs
- selected self self_bin sender sent sentence sep seq
- service service_word session session_color session_dir session_link session_name session_real
- session_reals sessions sessions_root set sets settings settings_file settings_lock
- settled sha sha7 shadow_sha shared shell shell_config shift
- should_store shown sid sig_tmp since size sizes skill
- skills_dir skip skipped slabel slrc slug snap snapshot
- snapshot_dir sorted source_backend sources space span spare spawn
- spawn_dir spawn_kick spawner spec spelled spid split split_line
- sq src src_dev src_space src_version srclog srv stage
- staged staging stale stale_record stalls stamp stamped start
- start5 started startgone startref startw state state_file statements
- states status status_icon status_text statuses stayed staying stem
- step stop stops store store_real stored stored_names strip_name
- stripped stuck sub subbin submodules subrc suffix sum
- sums switched system sz t tab table tag
- tag_filter tags tail taken taker tampered tarball target
- target_backend target_dir target_files targets task task_branch task_count tasks
- text them theme thread through tier timeline timeline_branch
- timeline_file timeout timer tip tips_rc title tmp tmpdir
- to todo tok token tokens toks tool tools
- top total tracked tracked_tree_is_ours trailers transcripts trash_cmd trash_err
- trash_paths trashed tree tries trimmed trip trusted try
- ts tty tui_bin tui_flags tui_output typed unattended unchanged
- uncopied unpinned unpinned_files unread unreadable unruled unsigned untargeted
- until untracked untracked_count untracked_listing untrusted unusable_age up update_arg
- update_cache_dir updated upper upto url usage use_age used
- user users_copies uuid v v1 v2 val value
- value_max valued var var_name vault vault_locked ver verb
- verdict version via via_tmux w w1 w2 w3
- w5 wait waited wakes want warn was weight
- what when where wholesale why width window with_sig
- within witness witness_file wk woke word words wrap_w
- wrc writer writes written wt wt_base wt_base_dir wt_base_name
- wt_branch wt_common wt_count wt_dir wt_dirty wt_json wt_listing wt_name
- wt_real wt_root wt_shown wt_task wt_them wt_top wt_untracked x
- xy y y1 y2 yes zsh_completion_dirs zsh_dir
+ nonce not_integrated not_offered not_offered_file not_open not_utf8 note notes
+ notes_cache notes_kept notice noun now now_kb nowref nsum
+ nver o off offers_worktree offset oid old old_age
+ old_enc old_head old_ifs old_memory_dir old_tools old_tree old_uuid one
+ op open opened order org origin origin_file original_backend
+ orphan orphans os other others ours out out5
+ out_l out_sum outcome output outside over overwrites own
+ own_key own_part own_rest owned_dir owner p pad pad_len
+ padding page pair pane parent parent_proj parents parsed
+ part password past_frontmatter path paths pattern patterns payload
+ pb pct peer pending_handoff pending_ver perms_count person phys
+ pid pidlist pinned pinned_keys placeholder_bytes placeholder_fill placeholder_open placeholders
+ plain plan platform porcelain pos pq pre prefix
+ prefix_real present prev prev_org prior_binding prior_color private probe
+ probe_rc probe_status prog proj proj_dir prompt prompted prune
+ ps_out pubfile public_handoff published purge_err purge_rc qdir qualified
+ query question queued quoted r r4 ra ran
+ raw rc rc_file read_kc readable reading readme real
+ real_dir real_path real_pwd real_root real_target reason reasons rec
+ recipient_args recipient_digest recipients_dir record record_path recorded records redact_keys
+ redact_values ref references refs refusal refuse refused regenerable
+ registered rel releases_url relpath rem remaining remedy remote
+ remote_flag remote_in_window remote_mode remote_version remove remove_err removed repair
+ reply reply_parent reply_thread repo repo_name rerun reset reset_epoch
+ resolved response rest result resume resume_flag resume_id retired
+ revocation_args rewrite rewritten rg rgb rgbs role root
+ root_known root_p root_seen roots roster rot_id rotations rounds
+ route row rows rpath rule run runs s
+ said salt salt_tmp same saved sb scope script
+ script_dir scrub sdir sealed search_files search_globs sec second
+ secret_count secret_counts secret_indicator secret_word secrets secrets_json secrets_script secs
+ section sections seed seen seen_names seen_vars seg segments
+ segs selected self self_bin sender sent sentence sep
+ seq service service_word session session_color session_dir session_link session_name
+ session_real session_reals sessions sessions_root set sets settings settings_file
+ settings_lock settled sha sha7 shadow_sha shared shell shell_config
+ shift should_store shown sid sig_tmp since size sizes
+ skill skills_dir skip skipped slabel slrc slug snap
+ snapshot snapshot_dir sorted source_backend sources space span spare
+ spawn spawn_dir spawn_kick spawner spec spelled spid split
+ split_line sq src src_dev src_space src_version srclog srv
+ stage staged staging stale stale_record stalls stamp stamped
+ start start5 started startgone startref startw state state_file
+ statements states status status_icon status_text statuses stayed staying
+ stem step stop stops store store_real stored stored_names
+ strip_name stripped stuck sub subbin submodules subrc suffix
+ sum sums switched system sz t tab table
+ tag tag_filter tags tail taken taker tampered tarball
+ target target_backend target_dir target_files targets task task_branch task_count
+ tasks text them theme thread through tier timeline
+ timeline_branch timeline_file timeout timer tip tips_rc title tmp
+ tmpdir to todo tok token tokens toks tool
+ tools top total tracked tracked_tree_is_ours trailers transcripts trash_cmd
+ trash_err trash_paths trashed tree tries trimmed trip trusted
+ try ts tty tui_bin tui_flags tui_output typed unattended
+ unchanged uncopied unpinned unpinned_files unread unreadable unruled unsigned
+ untargeted until untracked untracked_count untracked_listing untrusted unusable_age up
+ update_arg update_cache_dir updated upper upto url usage use_age
+ used user users_copies uuid v v1 v2 val
+ value value_max valued var var_name vault vault_locked ver
+ verb verdict version via via_tmux w w1 w2
+ w3 w5 wait waited wakes want warn was
+ weight what when where wholesale why width window
+ with_sig within witness witness_file wk woke word words
+ wrap_w wrc writer writes written wt wt_base wt_base_dir
+ wt_base_name wt_branch wt_common wt_count wt_dir wt_dirty wt_json wt_listing
+ wt_name wt_real wt_root wt_shown wt_task wt_them wt_top wt_untracked
+ x xy y y1 y2 yes zsh_completion_dirs zsh_dir
 '
 _cs_exported=$(compgen -e)
 for _cs_name in $_cs_exported; do
@@ -18925,11 +18925,18 @@ _group_consents() {  # group, member
     return 1
 }
 
+# True when <path> is valid UTF-8: jq reads --arg as UTF-8 and writes
+# each byte that is not as U+FFFD, so a deny rule it wrote for such a path
+# would name another one.
+_group_utf8_ok() {  # path
+    [ "$(jq -rn --arg path "$1" '$path')" = "$1" ]
+}
+
 # The folder a member's claude is given: the physical folder its
 # sessions-root entry leads to (cd -P). rc 1 prints why it cannot be given:
-# its name, a folder that is gone, no session there, a locked vault, or a
-# path Claude Code would read as a pattern ([, ], *, ?) or that holds a line
-# break.
+# its name, a folder that is gone, no session there, a locked vault, a path
+# Claude Code would read as a pattern ([, ], *, ?) or that holds a line
+# break, or one that is not valid UTF-8 (_group_utf8_ok).
 _group_member_folder() {  # member
     local m="$1" dir phys sub
     case "$m" in
@@ -18953,6 +18960,7 @@ _group_member_folder() {  # member
     case "$phys" in
         *[][*?]* | *$'\n'*) printf 'its path holds [, ], *, ? or a line break\n'; return 1 ;;
     esac
+    _group_utf8_ok "$phys" || { printf 'its path is not valid UTF-8\n'; return 1; }
     printf '%s\n' "$phys"
 }
 
@@ -18965,14 +18973,15 @@ _group_member_folder() {  # member
 # attached member's physical folder and, when the sessions root spells the
 # member's path another way ($SESSIONS_ROOT/<member> through a link), that
 # spelling too, after the physical one. A spelling holding [, ], *, ? or a
-# line break gets no rule, as a rule would read it as a pattern; member
-# names hold none, so only the root can, and one line says so. A member
+# line break gets no rule, as a rule would read it as a pattern, and nor
+# does one that is not valid UTF-8 (_group_utf8_ok); member names hold
+# neither, so only the root can, and one line says so. A member
 # left out is named on one line and gets no rule. Each line is printed once
 # per process (the resume that fails starts claude a second time).
 # Anything else attaches nothing.
 _GROUP_ATTACH_NAMED=""
 _group_attach_args() {  # session name
-    local name="$1" members m out folders="" deny spelled unruled=""
+    local name="$1" members m out folders="" deny spelled unruled="" not_utf8=""
     case "$name" in
         *@*) return 0 ;;
     esac
@@ -18985,7 +18994,13 @@ _group_attach_args() {  # session name
             if [ "$spelled" != "$out" ]; then
                 case "$spelled" in
                     *[][*?]* | *$'\n'*) unruled=1 ;;
-                    *) folders="$folders$spelled"$'\n' ;;
+                    *)
+                        if _group_utf8_ok "$spelled"; then
+                            folders="$folders$spelled"$'\n'
+                        else
+                            not_utf8=1
+                        fi
+                        ;;
                 esac
             fi
         elif [ -z "$_GROUP_ATTACH_NAMED" ]; then
@@ -18994,6 +19009,9 @@ _group_attach_args() {  # session name
     done <<< "$members"
     if [ -n "$unruled" ] && [ -z "$_GROUP_ATTACH_NAMED" ]; then
         warn "$name: the sessions root $SESSIONS_ROOT holds [, ], *, ? or a line break, so its claude is denied its members' .cs folders by their physical paths only. Reach the sessions root by a path without them."
+    fi
+    if [ -n "$not_utf8" ] && [ -z "$_GROUP_ATTACH_NAMED" ]; then
+        warn "$name: the sessions root $SESSIONS_ROOT is not valid UTF-8, so its claude is denied its members' .cs folders by their physical paths only. Reach the sessions root by a path that is."
     fi
     _GROUP_ATTACH_NAMED=1
     deny="$SESSIONS_ROOT/$name/.cs/local/group/deny.json"
@@ -19008,9 +19026,9 @@ _group_attach_args() {  # session name
 # .Cs, .CS), on that folder's .cs/**. Each folder is absolute, so "/" before
 # it makes the //abs form, which Claude Code roots at /; a single leading /
 # roots a rule at the settings file's folder. The folders hold no [, ], *, ?
-# or line break (_group_member_folder for a physical folder,
-# _group_attach_args for the sessions root's spelling), which a rule would
-# read as a pattern.
+# or line break, which a rule would read as a pattern, and each is valid
+# UTF-8, which jq would rewrite (_group_member_folder for a physical folder,
+# _group_attach_args for the sessions root's spelling).
 _group_deny_json() {  # folders
     jq -n --arg folders "$1" '
         {permissions: {deny: [

@@ -99,11 +99,18 @@ _group_consents() {  # group, member
     return 1
 }
 
+# True when <path> is valid UTF-8: jq reads --arg as UTF-8 and writes
+# each byte that is not as U+FFFD, so a deny rule it wrote for such a path
+# would name another one.
+_group_utf8_ok() {  # path
+    [ "$(jq -rn --arg path "$1" '$path')" = "$1" ]
+}
+
 # The folder a member's claude is given: the physical folder its
 # sessions-root entry leads to (cd -P). rc 1 prints why it cannot be given:
-# its name, a folder that is gone, no session there, a locked vault, or a
-# path Claude Code would read as a pattern ([, ], *, ?) or that holds a line
-# break.
+# its name, a folder that is gone, no session there, a locked vault, a path
+# Claude Code would read as a pattern ([, ], *, ?) or that holds a line
+# break, or one that is not valid UTF-8 (_group_utf8_ok).
 _group_member_folder() {  # member
     local m="$1" dir phys sub
     case "$m" in
@@ -127,6 +134,7 @@ _group_member_folder() {  # member
     case "$phys" in
         *[][*?]* | *$'\n'*) printf 'its path holds [, ], *, ? or a line break\n'; return 1 ;;
     esac
+    _group_utf8_ok "$phys" || { printf 'its path is not valid UTF-8\n'; return 1; }
     printf '%s\n' "$phys"
 }
 
@@ -139,14 +147,15 @@ _group_member_folder() {  # member
 # attached member's physical folder and, when the sessions root spells the
 # member's path another way ($SESSIONS_ROOT/<member> through a link), that
 # spelling too, after the physical one. A spelling holding [, ], *, ? or a
-# line break gets no rule, as a rule would read it as a pattern; member
-# names hold none, so only the root can, and one line says so. A member
+# line break gets no rule, as a rule would read it as a pattern, and nor
+# does one that is not valid UTF-8 (_group_utf8_ok); member names hold
+# neither, so only the root can, and one line says so. A member
 # left out is named on one line and gets no rule. Each line is printed once
 # per process (the resume that fails starts claude a second time).
 # Anything else attaches nothing.
 _GROUP_ATTACH_NAMED=""
 _group_attach_args() {  # session name
-    local name="$1" members m out folders="" deny spelled unruled=""
+    local name="$1" members m out folders="" deny spelled unruled="" not_utf8=""
     case "$name" in
         *@*) return 0 ;;
     esac
@@ -159,7 +168,13 @@ _group_attach_args() {  # session name
             if [ "$spelled" != "$out" ]; then
                 case "$spelled" in
                     *[][*?]* | *$'\n'*) unruled=1 ;;
-                    *) folders="$folders$spelled"$'\n' ;;
+                    *)
+                        if _group_utf8_ok "$spelled"; then
+                            folders="$folders$spelled"$'\n'
+                        else
+                            not_utf8=1
+                        fi
+                        ;;
                 esac
             fi
         elif [ -z "$_GROUP_ATTACH_NAMED" ]; then
@@ -168,6 +183,9 @@ _group_attach_args() {  # session name
     done <<< "$members"
     if [ -n "$unruled" ] && [ -z "$_GROUP_ATTACH_NAMED" ]; then
         warn "$name: the sessions root $SESSIONS_ROOT holds [, ], *, ? or a line break, so its claude is denied its members' .cs folders by their physical paths only. Reach the sessions root by a path without them."
+    fi
+    if [ -n "$not_utf8" ] && [ -z "$_GROUP_ATTACH_NAMED" ]; then
+        warn "$name: the sessions root $SESSIONS_ROOT is not valid UTF-8, so its claude is denied its members' .cs folders by their physical paths only. Reach the sessions root by a path that is."
     fi
     _GROUP_ATTACH_NAMED=1
     deny="$SESSIONS_ROOT/$name/.cs/local/group/deny.json"
@@ -182,9 +200,9 @@ _group_attach_args() {  # session name
 # .Cs, .CS), on that folder's .cs/**. Each folder is absolute, so "/" before
 # it makes the //abs form, which Claude Code roots at /; a single leading /
 # roots a rule at the settings file's folder. The folders hold no [, ], *, ?
-# or line break (_group_member_folder for a physical folder,
-# _group_attach_args for the sessions root's spelling), which a rule would
-# read as a pattern.
+# or line break, which a rule would read as a pattern, and each is valid
+# UTF-8, which jq would rewrite (_group_member_folder for a physical folder,
+# _group_attach_args for the sessions root's spelling).
 _group_deny_json() {  # folders
     jq -n --arg folders "$1" '
         {permissions: {deny: [
