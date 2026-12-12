@@ -1134,8 +1134,54 @@ test_autosave_with_a_fifo_link() {
     _assert_autosave_with_nonfolder_link "$TEST_TMPDIR/pipe" || return 1
 }
 
-test_autosave_with_a_link_loop() {
-    _assert_autosave_with_nonfolder_link private || return 1
+test_autosave_skips_a_link_loop() {
+    ln -s private "$CLAUDE_SESSION_DIR/.cs/private" || return 1
+    _assert_autosave_skipped "autosave must skip a self-looping vault link" || return 1
+}
+
+test_autosave_skips_a_vault_chain_that_exceeds_the_link_limit() {
+    local s="$CLAUDE_SESSION_DIR" i rc=0
+    mkdir "$s/vault" "$s/chain" || return 1
+    printf 'private notes\n' > "$s/vault/secret.txt" || return 1
+    ln -s ../chain/l1 "$s/.cs/private" || return 1
+    for ((i=1; i<32; i++)); do
+        ln -s "l$((i+1))" "$s/chain/l$i" || return 1
+    done
+    ln -s ../vault "$s/chain/l32" || return 1
+    perl -e 'exit 77 if stat($ARGV[0]); exit($!{ELOOP} ? 0 : 1)' "$s/.cs/private" || rc=$?
+    if [ "$rc" = 77 ]; then
+        SKIP_REASON="this host follows all 33 links to the vault"
+        return 77
+    fi
+    [ "$rc" = 0 ] || return 1
+    _assert_autosave_skipped "autosave must skip a 33-link vault chain when stat reports ELOOP" || return 1
+}
+
+_check_autosave_with_unsearchable_meta() {  # metadata directory
+    local s="$CLAUDE_SESSION_DIR" meta="$1" mode rc=0
+    mkdir "$s/vault" || return 1
+    printf 'private notes\n' > "$s/vault/secret.txt" || return 1
+    ln -s ../vault "$meta/private" || return 1
+    mode=$(_file_mode "$meta") || return 1
+    chmod 000 "$meta" || return 1
+    if [ -x "$meta" ]; then
+        SKIP_REASON="the process can search a directory with mode 000"
+        rc=77
+    else
+        CLAUDE_SESSION_META_DIR="$meta" _assert_autosave_skipped \
+            "autosave must skip when it cannot inspect the vault links" || rc=$?
+    fi
+    chmod "$mode" "$meta" || return 1
+    return "$rc"
+}
+
+test_autosave_skips_unsearchable_cs() {
+    _check_autosave_with_unsearchable_meta "$CLAUDE_SESSION_DIR/.cs" || return $?
+}
+
+test_autosave_skips_an_unsearchable_custom_meta_directory() {
+    mkdir "$CLAUDE_SESSION_DIR/metadata" || return 1
+    _check_autosave_with_unsearchable_meta "$CLAUDE_SESSION_DIR/metadata" || return $?
 }
 
 test_autosave_with_a_dangling_link() {
@@ -1416,7 +1462,10 @@ run_test test_autosave_skips_a_vault_link_through_an_unsearchable_parent
 run_test test_autosave_skips_a_vault_above_the_session
 run_test test_autosave_with_a_device_link
 run_test test_autosave_with_a_fifo_link
-run_test test_autosave_with_a_link_loop
+run_test test_autosave_skips_a_link_loop
+run_test test_autosave_skips_a_vault_chain_that_exceeds_the_link_limit
+run_test test_autosave_skips_unsearchable_cs
+run_test test_autosave_skips_an_unsearchable_custom_meta_directory
 run_test test_autosave_with_a_dangling_link
 run_test test_autosave_with_a_regular_file_link
 run_test test_autosave_skips_a_vault_at_the_session_root
