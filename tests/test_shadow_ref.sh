@@ -1184,6 +1184,28 @@ test_autosave_skips_an_unsearchable_custom_meta_directory() {
     _check_autosave_with_unsearchable_meta "$CLAUDE_SESSION_DIR/metadata" || return $?
 }
 
+test_autosave_excludes_the_narrative_archive_vault() {
+    local s="$CLAUDE_SESSION_DIR"
+    mkdir "$s/vault" || return 1
+    printf 'private notes\n' > "$s/vault/secret.txt" || return 1
+    ln -s ../vault "$s/.cs/narrative-archive" || return 1
+    _assert_autosave_tree $'.cs/memory/narrative.md\n.cs/narrative-archive\nREADME.md' \
+        "the snapshot must leave out the narrative archive vault" || return 1
+}
+
+test_autosave_resolves_relative_meta_without_cdpath() (
+    local other="$TEST_TMPDIR/other"
+    mkdir -p "$other/.cs" "$other/vault" || return 1
+    export CDPATH="$other" CLAUDE_SESSION_META_DIR=.cs
+    _assert_autosave_without_vault vault ../vault \
+        $'.cs/memory/narrative.md\n.cs/private\nREADME.md' \
+        "CDPATH must not redirect the vault lookup" || return 1
+)
+
+test_autosave_with_a_file_in_the_link_target_path() {
+    _assert_autosave_with_nonfolder_link ../README.md/x || return 1
+}
+
 test_autosave_with_a_dangling_link() {
     _assert_autosave_with_nonfolder_link ../missing || return 1
 }
@@ -1466,6 +1488,9 @@ run_test test_autosave_skips_a_link_loop
 run_test test_autosave_skips_a_vault_chain_that_exceeds_the_link_limit
 run_test test_autosave_skips_unsearchable_cs
 run_test test_autosave_skips_an_unsearchable_custom_meta_directory
+run_test test_autosave_excludes_the_narrative_archive_vault
+run_test test_autosave_resolves_relative_meta_without_cdpath
+run_test test_autosave_with_a_file_in_the_link_target_path
 run_test test_autosave_with_a_dangling_link
 run_test test_autosave_with_a_regular_file_link
 run_test test_autosave_skips_a_vault_at_the_session_root
