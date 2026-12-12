@@ -1496,8 +1496,9 @@ fn live_feature_of(root: &Path, name: &str) -> std::io::Result<Option<(String, u
 /// own are refused unless `grants` allows them; a mounted vault or volume is
 /// refused always, and so is a feature that holds an unattended run's files
 /// ([`unattended_run_refusal`]). A removal of a folder, not a link or a
-/// worktree git removes (a feature whose base is there), takes the group
-/// consent file `.groups/consent/<name>` with it, as `cs -rm` does. A
+/// worktree git removes (a feature whose base is a folder and whose `.git`
+/// is a file), takes the group consent file `.groups/consent/<name>` with
+/// it, as `cs -rm` does. A
 /// removal that is done but left something behind, or took a crash
 /// snapshot's pin with it, returns a note for each.
 pub fn remove_session_path(root: &Path, name: &str, path: &Path, grants: RemoveGrants) -> std::io::Result<Vec<RemovalNote>> {
