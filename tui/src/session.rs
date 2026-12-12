@@ -1495,8 +1495,10 @@ fn live_feature_of(root: &Path, name: &str) -> std::io::Result<Option<(String, u
 /// ([`served_refusal`]). A live session and one holding files beyond cs's
 /// own are refused unless `grants` allows them; a mounted vault or volume is
 /// refused always, and so is a feature that holds an unattended run's files
-/// ([`unattended_run_refusal`]). A removal that is done but left something
-/// behind, or took a crash snapshot's pin with it, returns a note for each.
+/// ([`unattended_run_refusal`]). A removal that is not of a link takes the
+/// group consent file `.groups/consent/<name>` with it, as `cs -rm` does. A
+/// removal that is done but left something behind, or took a crash
+/// snapshot's pin with it, returns a note for each.
 pub fn remove_session_path(root: &Path, name: &str, path: &Path, grants: RemoveGrants) -> std::io::Result<Vec<RemovalNote>> {
     if let Some(refusal) = caller_refusal(root, name, path)? {
         return Err(std::io::Error::other(refusal));
@@ -1558,6 +1560,21 @@ pub fn remove_session_path(root: &Path, name: &str, path: &Path, grants: RemoveG
         notes = remove_worktree_session(root, name, path)?;
     } else {
         fs::remove_dir_all(path)?;
+    }
+    // `cs -rm` takes the consent file of the group it removes
+    // (`_group_removed_by`, `_group_forget`). A row's name is its entry's own,
+    // so it is the folder's one name unless the entry is a link, which goes
+    // alone and keeps the file. A session that is no group has none.
+    if !is_link {
+        let consent = root.join(".groups/consent").join(name);
+        if let Err(e) = fs::remove_file(&consent) {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                notes.push(RemovalNote::LeftBehind(format!(
+                    "could not delete its consent file {}; delete it by hand: {e}",
+                    consent.display()
+                )));
+            }
+        }
     }
     discard_spawn_seeds(root, name);
     Ok(notes)
@@ -3699,6 +3716,52 @@ mod tests {
         }
         remove_session_path(&root, "studio", &studio, every).unwrap();
         assert!(!studio.exists(), "a group whose jobs are all closed goes");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    // `cs -rm` takes a group's consent file with the group (_group_forget,
+    // lib/54-groups.sh), so a session given its name later is spawned by no
+    // member's word; a link to the group's folder goes alone and keeps it,
+    // and a consent file that cannot be deleted is named in a note.
+    #[test]
+    fn remove_session_path_takes_a_groups_consent_file_with_it() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("cs-rm-consent-{}", std::process::id()));
+        let consents = root.join(".groups/consent");
+        if consents.is_dir() {
+            fs::set_permissions(&consents, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&consents).unwrap();
+        for group in ["studio", "crew"] {
+            fs::create_dir_all(root.join(group).join(".cs/local")).unwrap();
+            fs::write(consents.join(group), "game\n").unwrap();
+        }
+        let studio = root.join("studio");
+        let every = RemoveGrants { past_live_lock: true, unowned_files: true };
+
+        let alias = root.join("alias");
+        std::os::unix::fs::symlink(&studio, &alias).unwrap();
+        remove_session_path(&root, "alias", &alias, every).unwrap();
+        assert!(alias.symlink_metadata().is_err(), "the link goes");
+        assert!(consents.join("studio").is_file(), "a link to the group's folder keeps its consent file");
+
+        assert_eq!(remove_session_path(&root, "studio", &studio, every).unwrap(), Vec::new());
+        assert!(!studio.exists(), "the group goes");
+        assert!(consents.join("studio").symlink_metadata().is_err(), "its consent file goes with it");
+        assert!(consents.join("crew").is_file(), "another group's consent file stays");
+
+        fs::set_permissions(&consents, fs::Permissions::from_mode(0o555)).unwrap();
+        let notes = remove_session_path(&root, "crew", &root.join("crew"), every);
+        fs::set_permissions(&consents, fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(
+            notes.unwrap(),
+            vec![RemovalNote::LeftBehind(format!(
+                "could not delete its consent file {}; delete it by hand: Permission denied (os error 13)",
+                consents.join("crew").display()
+            ))]
+        );
+        assert!(!root.join("crew").exists(), "the group goes though its consent file stays");
         let _ = fs::remove_dir_all(&root);
     }
 
