@@ -1515,6 +1515,13 @@ pub fn remove_session_path(root: &Path, name: &str, path: &Path, grants: RemoveG
     if let Some(refusal) = claimed_member_refusal(root, name, path) {
         return Err(std::io::Error::other(refusal));
     }
+    // Held to the end, through the delete, as `cs -rm` holds it, and the
+    // claims read again under it, so no claim lands between the check and
+    // the delete.
+    let _claims = take_claims_lock(root, name).map_err(std::io::Error::other)?;
+    if let Some(refusal) = claimed_member_refusal(root, name, path) {
+        return Err(std::io::Error::other(refusal));
+    }
     if let Some(refusal) = open_jobs_refusal(root, name, path)? {
         return Err(std::io::Error::other(refusal));
     }
@@ -1756,6 +1763,71 @@ fn claim_naming_member(root: &Path, path: &Path) -> Result<Option<(String, Strin
         }
     }
     Ok(None)
+}
+
+/// The claims' mutex, `.checkouts/.mutex.lock` at the sessions root, held
+/// until dropped. `cs` takes it to place or release a claim and to remove a
+/// session (_claim_publish, _claim_release, _remove_hold_claims in lib/), so
+/// a claim never lands between a delete's claim check and the delete.
+struct ClaimsLock {
+    _file: fs::File,
+}
+
+/// Takes the claims' mutex as `cs -rm` does: makes `.checkouts` when it
+/// is missing, refuses a link or anything but a regular file at the lock
+/// path, and waits up to ten seconds for another holder. Err is the
+/// refusal, naming the session that stays.
+fn take_claims_lock(root: &Path, name: &str) -> Result<ClaimsLock, String> {
+    use std::os::unix::fs::MetadataExt;
+    let dir = root.join(".checkouts");
+    match dir.symlink_metadata() {
+        Ok(m) if m.is_dir() => {}
+        Ok(_) => {
+            return Err(format!(
+                "{} is not a folder cs can make or use, so cs cannot tell whether a job holds {name}'s checkout; {name} stays",
+                dir.display()
+            ))
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            fs::create_dir(&dir).map_err(|e| format!("cs cannot make {} ({e}); {name} stays", dir.display()))?
+        }
+        Err(e) => return Err(format!("cs cannot read {} ({e}); {name} stays", dir.display())),
+    }
+    let lock = dir.join(".mutex.lock");
+    let not_regular = || format!("cs cannot take {}: not a regular file; {name} stays", lock.display());
+    if let Ok(m) = lock.symlink_metadata() {
+        if !m.file_type().is_file() {
+            return Err(not_regular());
+        }
+    }
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&lock)
+        .map_err(|e| format!("cs cannot take {} ({e}); {name} stays", lock.display()))?;
+    // A link swapped in between the check and the open is not the lock.
+    let held = file.metadata().map_err(|e| format!("cs cannot take {} ({e}); {name} stays", lock.display()))?;
+    match lock.symlink_metadata() {
+        Ok(m) if m.file_type().is_file() && m.dev() == held.dev() && m.ino() == held.ino() => {}
+        _ => return Err(not_regular()),
+    }
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(ClaimsLock { _file: file }),
+            Err(fs::TryLockError::WouldBlock) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(std::time::Duration::from_millis(50))
+            }
+            Err(fs::TryLockError::WouldBlock) => {
+                return Err(format!("another cs holds {}; {name} stays, try again", lock.display()))
+            }
+            Err(fs::TryLockError::Error(e)) => {
+                return Err(format!("cs cannot take {} ({e}); {name} stays", lock.display()))
+            }
+        }
+    }
 }
 
 /// Why `cs -rm` refuses, whatever it is granted, to remove session `name` at

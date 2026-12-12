@@ -632,7 +632,7 @@ _claim_refuse_stale() {  # toplevel, stale record
 # the claim is staged, then published with ln, which refuses an existing
 # name. Called directly; each refusal is an error.
 _claim_publish() {  # key, toplevel, group, job, member
-    local key="$1" top="$2" root dir lock rec rc=0 c line path names stage f foreign folders
+    local key="$1" top="$2" root dir lock rec rc=0 c line path names stage f foreign folders lock_rc=0
     _cs_checkout_key_ok "$key" || error "cs: $key is not a checkout key"
     case "$top" in
         /*) ;;
@@ -643,7 +643,15 @@ _claim_publish() {  # key, toplevel, group, job, member
     esac
     root=$(_claims_root) || error "$SESSIONS_ROOT/.checkouts is not a folder cs can make or use; cs takes no claim through it"
     lock="$root/.mutex.lock"
-    _cs_lock "$lock" 10 || error "another cs holds $lock; try again"
+    _cs_lock "$lock" 10 || lock_rc=$?
+    case "$lock_rc" in
+        0) ;;
+        1) error "another cs holds $lock; try again" ;;
+        *)
+            rec=$(_cs_lock_open_error "$lock")
+            error "cs cannot take $lock${rec:+ ($rec)}; it publishes no claim"
+            ;;
+    esac
     dir="$root/$key"
     rec=$(cs_checkout_claim "$top") || rc=$?
     case "$rc" in
@@ -920,11 +928,19 @@ _claim_tidy() {  # claim dir
 # another job; passes when there is none. Holds .checkouts/.mutex.lock.
 # Called directly.
 _claim_release() {  # key, group, job
-    local root dir lock names f foreign
+    local root dir lock names f foreign lock_rc=0
     root=$(_claims_root) || error "$SESSIONS_ROOT/.checkouts is not a folder cs can make or use; the claim of job $2/$3 stays"
     dir="$root/$1"
     lock="$root/.mutex.lock"
-    _cs_lock "$lock" 10 || error "another cs holds $lock; try again"
+    _cs_lock "$lock" 10 || lock_rc=$?
+    case "$lock_rc" in
+        0) ;;
+        1) error "another cs holds $lock; try again" ;;
+        *)
+            names=$(_cs_lock_open_error "$lock")
+            error "cs cannot take $lock${names:+ ($names)}; the claim of job $2/$3 stays"
+            ;;
+    esac
     if [ -e "$dir/claim" ] || [ -L "$dir/claim" ]; then
         names=$(_claim_names "$dir/claim") || error "cs cannot read the claim in $dir; it releases nothing"
         [ "$names" = "$2"$'\037'"$3" ] \

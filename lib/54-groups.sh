@@ -309,7 +309,7 @@ _group_holding() {  # session dir
 # member of another group: the add is refused in a session a roster names,
 # and in an encrypted session (design F15).
 _group_add() {  # member --consent yes|no
-    local m="${1:-}" consent="" roster consent_file lock same as=""
+    local m="${1:-}" consent="" roster consent_file lock same as="" lock_rc=0 lock_why
     [ $# -gt 0 ] && shift
     while [ $# -gt 0 ]; do
         case "$1" in
@@ -348,7 +348,15 @@ _group_add() {  # member --consent yes|no
     cs_mkdir_inside "$_GROUP_DIR/.cs/local/group" || error "cs -group add: cannot make $_GROUP_DIR/.cs/local/group"
     mkdir -p -- "$SESSIONS_ROOT/.groups/consent" || error "cs -group add: cannot make $SESSIONS_ROOT/.groups/consent"
     lock="$_GROUP_DIR/.cs/local/group/roster.lock"
-    _cs_lock "$lock" 10 || error "cs -group add: another cs -group holds $lock; try again"
+    _cs_lock "$lock" 10 || lock_rc=$?
+    case "$lock_rc" in
+        0) ;;
+        1) error "cs -group add: another cs -group holds $lock; try again" ;;
+        *)
+            lock_why=$(_cs_lock_open_error "$lock")
+            error "cs -group add: cs cannot take $lock${lock_why:+ ($lock_why)}; $m is not added to $_GROUP_NAME"
+            ;;
+    esac
     if same=$(_group_member_as "$m"); then
         _cs_unlock "$lock"
         [ "$same" = "$m" ] || as=", as $same"
@@ -452,7 +460,7 @@ _group_open_job_for() {  # member
 }
 
 _group_rm() {  # member
-    local m="${1:-}" roster consent_file lock open lock_rc=0
+    local m="${1:-}" roster consent_file lock open lock_rc=0 lock_why
     [ $# -eq 1 ] && [ -n "$m" ] || error "Usage: cs -group rm <member>"
     roster="$_GROUP_DIR/.cs/local/group/members"
     consent_file="$SESSIONS_ROOT/.groups/consent/$_GROUP_NAME"
@@ -462,7 +470,10 @@ _group_rm() {  # member
     case "$lock_rc" in
         0) ;;
         1) error "cs -group rm: another cs -group holds $lock; try again" ;;
-        *) error "cs -group rm: cs cannot take $lock; $m stays a member of $_GROUP_NAME" ;;
+        *)
+            lock_why=$(_cs_lock_open_error "$lock")
+            error "cs -group rm: cs cannot take $lock${lock_why:+ ($lock_why)}; $m stays a member of $_GROUP_NAME"
+            ;;
     esac
     if ! _group_has_member "$m"; then
         _cs_unlock "$lock"
@@ -650,7 +661,7 @@ _job_text() {  # member, mode, self, created, write-set path...
 }
 
 _job_new() {
-    local member="" mode="" self=no brief="" folder why top rel id jobdir now w rec key lock lock_rc=0
+    local member="" mode="" self=no brief="" folder why top rel id jobdir now w rec key lock lock_rc=0 lock_why
     local -a writes=()
     local usage="Usage: cs -group job-new --member <m> --mode write|read (--write <path>)... [--self] --brief <file>"
     while [ $# -gt 0 ]; do
@@ -723,7 +734,10 @@ _job_new() {
     case "$lock_rc" in
         0) ;;
         1) error "cs -group job-new: another cs -group holds $lock; try again" ;;
-        *) error "cs -group job-new: cs cannot take $lock; no job made" ;;
+        *)
+            lock_why=$(_cs_lock_open_error "$lock")
+            error "cs -group job-new: cs cannot take $lock${lock_why:+ ($lock_why)}; no job made"
+            ;;
     esac
     if ! _group_has_member "$member"; then
         _cs_unlock "$lock"

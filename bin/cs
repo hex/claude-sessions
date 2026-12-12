@@ -128,90 +128,90 @@ _CS_LOCAL_NAMES='
  limit line line1 line2 line_digest line_max line_path lineno
  lines lines_read link linked links list listed listing
  literal live live_pid live_sessions local_entry local_md local_owned local_path
- lock lock_file lock_meta lock_pid lock_rc lock_session locked log
- log_dir log_file log_files log_mtimes logdir logged logged_files long_valued
- longer lost lower lum m m1 m2 m3
- machine_id made mail_secs maildir mailed major malformed managed
- manager mark marked marker marks matches max max_5h
- max_attempts max_ctx max_fail max_len mb mcps_count mdir measure
- mem mem_dir member members memo memory_path merge merge_feature
- merge_kick merge_status merged merged_names meta meta_dir meta_real migrated
- mine minor misplaced missing mlabel mnt mod mod_file
- mod_srcs mode model modified more mounted move_rc moved
- moves msg mtime mutex n n1 n2 n_after
- n_differing n_done n_inbox n_items n_merged n_open n_parked name
- named names namespace narrative nc_esc nclaims near need
- nested new new_age new_canon new_content new_enc new_json new_uuid
- new_version newer newest newline next nl no_create_question no_hooks
- non_exec nonce not_integrated not_offered not_offered_file not_open not_utf8 note
- notes notes_cache notes_kept notice noun now now_kb nowref
- nsum nver o off offers_worktree offset oid old
- old_age old_enc old_head old_ifs old_memory_dir old_tools old_tree old_uuid
- one op open opened order org origin origin_file
- original_backend orphan orphans os other others ours out
- out5 out_l out_sum outcome output outside over overwrites
- own own_key own_part own_rest owned_dir owner p pad
- pad_len padding page pair pane parent parent_proj parents
- parsed part password past_frontmatter path paths pattern patterns
- payload pb pct peer pending_handoff pending_ver perms_count person
- phys pid pidlist pinned pinned_keys placeholder_bytes placeholder_fill placeholder_open
- placeholders plain plan platform porcelain pos pq pre
- prefix prefix_real present prev prev_org prior_binding prior_color private
- probe probe_rc probe_status prog proj proj_dir prompt prompted
- prune ps_out pubfile public_handoff published purge_err purge_rc qdir
- qualified query question queued quoted r r4 ra
- ran raw rc rc_file read_kc readable reading readme
- real real_dir real_path real_pwd real_root real_target reason reasons
- rec recipient_args recipient_digest recipients_dir record record_path recorded records
- redact_keys redact_values ref references refs refusal refuse refused
- regenerable registered rel releases_url relpath rem remaining remedy
- remote remote_flag remote_in_window remote_mode remote_version remove remove_err removed
- repair reply reply_parent reply_thread repo repo_name rerun reset
- reset_epoch resolved response rest result resume resume_flag resume_id
- retired revocation_args rewrite rewritten rg rgb rgbs role
- root root_known root_p root_seen roots roster rot_id rotations
- rounds route row rows rpath rule run runs
- s said salt salt_tmp same saved sb scope
- script script_dir scrub sdir sealed search_files search_globs sec
- second secret_count secret_counts secret_indicator secret_word secrets secrets_json secrets_script
- secs section sections seed seen seen_names seen_vars seg
- segments segs selected self self_bin sender sent sentence
- sep seq service service_word session session_color session_dir session_link
- session_name session_real session_reals sessions sessions_root set sets settings
- settings_file settings_lock settled sha sha7 shadow_sha shared shell
- shell_config shift should_store shown sid sig_tmp since size
- sizes skill skills_dir skip skipped slabel slrc slug
- snap snapshot snapshot_dir sorted source_backend sources space span
- spare spawn spawn_dir spawn_kick spawner spec spelled spid
- split split_line sq src src_dev src_space src_version srclog
- srv stage staged staging stale stale_record stalls stamp
- stamped start start5 started startgone startref startw state
- state_file statements states status status_icon status_text statuses stayed
- staying stem step stop stops store store_real stored
- stored_names strip_name stripped stuck sub subbin submodules subrc
- suffix sum sums switched system sz t tab
- table tag tag_filter tags tail taken taker tampered
- tarball target target_backend target_dir target_files targets task task_branch
- task_count tasks text them theme thread through tier
- timeline timeline_branch timeline_file timeout timer tip tips_rc title
- tmp tmpdir to todo tok token tokens toks
- tool tools top total tracked tracked_tree_is_ours trailers transcripts
- trash_cmd trash_err trash_paths trashed tree tries trimmed trip
- trusted try ts tty tui_bin tui_flags tui_output typed
- unattended unchanged uncopied unpinned unpinned_files unread unreadable unruled
- unsigned untargeted until untracked untracked_count untracked_listing untrusted unusable_age
- up update_arg update_cache_dir updated upper upto url usage
- use_age used user users_copies utf8_rc uuid v v1
- v2 val value value_max valued var var_name vault
- vault_locked ver verb verdict version via via_tmux w
- w1 w2 w3 w5 wait waited wakes want
- warn was weight what when where wholesale why
- width window with_sig within witness witness_file wk woke
- word words wrap_w wrc writer writes written wt
- wt_base wt_base_dir wt_base_name wt_branch wt_common wt_count wt_dir wt_dirty
- wt_json wt_listing wt_name wt_real wt_root wt_shown wt_task wt_them
- wt_top wt_untracked x xy y y1 y2 yes
- zsh_completion_dirs zsh_dir
+ lock lock_file lock_meta lock_pid lock_rc lock_session lock_why locked
+ log log_dir log_file log_files log_mtimes logdir logged logged_files
+ long_valued longer lost lower lum m m1 m2
+ m3 machine_id made mail_secs maildir mailed major malformed
+ managed manager mark marked marker marks matches max
+ max_5h max_attempts max_ctx max_fail max_len mb mcps_count mdir
+ measure mem mem_dir member members memo memory_path merge
+ merge_feature merge_kick merge_status merged merged_names meta meta_dir meta_real
+ migrated mine minor misplaced missing mlabel mnt mod
+ mod_file mod_srcs mode model modified more mounted move_rc
+ moved moves msg mtime mutex n n1 n2
+ n_after n_differing n_done n_inbox n_items n_merged n_open n_parked
+ name named names namespace narrative nc_esc nclaims near
+ need nested new new_age new_canon new_content new_enc new_json
+ new_uuid new_version newer newest newline next nl no_create_question
+ no_hooks non_exec nonce not_integrated not_offered not_offered_file not_open not_utf8
+ note notes notes_cache notes_kept notice noun now now_kb
+ nowref nsum nver o off offers_worktree offset oid
+ old old_age old_enc old_head old_ifs old_memory_dir old_tools old_tree
+ old_uuid one op open opened order org origin
+ origin_file original_backend orphan orphans os other others ours
+ out out5 out_l out_sum outcome output outside over
+ overwrites own own_key own_part own_rest owned_dir owner p
+ pad pad_len padding page pair pane parent parent_proj
+ parents parsed part password past_frontmatter path paths pattern
+ patterns payload pb pct peer pending_handoff pending_ver perms_count
+ person phys pid pidlist pinned pinned_keys placeholder_bytes placeholder_fill
+ placeholder_open placeholders plain plan platform porcelain pos pq
+ pre prefix prefix_real present prev prev_org prior_binding prior_color
+ private probe probe_rc probe_status prog proj proj_dir prompt
+ prompted prune ps_out pubfile public_handoff published purge_err purge_rc
+ qdir qualified query question queued quoted r r4
+ ra ran raw rc rc_file read_kc readable reading
+ readme real real_dir real_path real_pwd real_root real_target reason
+ reasons rec recipient_args recipient_digest recipients_dir record record_path recorded
+ records redact_keys redact_values ref references refs refusal refuse
+ refused regenerable registered rel releases_url relpath rem remaining
+ remedy remote remote_flag remote_in_window remote_mode remote_version removal_left remove
+ remove_err removed repair reply reply_parent reply_thread repo repo_name
+ rerun reset reset_epoch resolved response rest result resume
+ resume_flag resume_id retired revocation_args rewrite rewritten rg rgb
+ rgbs role root root_known root_p root_seen roots roster
+ rot_id rotations rounds route row rows rpath rule
+ run runs s said salt salt_tmp same saved
+ sb scope script script_dir scrub sdir sealed search_files
+ search_globs sec second secret_count secret_counts secret_indicator secret_word secrets
+ secrets_json secrets_script secs section sections seed seen seen_names
+ seen_vars seg segments segs selected self self_bin sender
+ sent sentence sep seq service service_word session session_color
+ session_dir session_link session_name session_real session_reals sessions sessions_root set
+ sets settings settings_file settings_lock settled sha sha7 shadow_sha
+ shared shell shell_config shift should_store shown sid sig_tmp
+ since size sizes skill skills_dir skip skipped slabel
+ slrc slug snap snapshot snapshot_dir sorted source_backend sources
+ space span spare spawn spawn_dir spawn_kick spawner spec
+ spelled spid split split_line sq src src_dev src_space
+ src_version srclog srv stage staged staging stale stale_record
+ stalls stamp stamped start start5 started startgone startref
+ startw state state_file statements states status status_icon status_text
+ statuses stayed staying stem step stop stops store
+ store_real stored stored_names strip_name stripped stuck sub subbin
+ submodules subrc suffix sum sums switched system sz
+ t tab table tag tag_filter tags tail taken
+ taker tampered tarball target target_backend target_dir target_files targets
+ task task_branch task_count tasks text them theme thread
+ through tier timeline timeline_branch timeline_file timeout timer tip
+ tips_rc title tmp tmpdir to todo tok token
+ tokens toks tool tools top total tracked tracked_tree_is_ours
+ trailers transcripts trash_cmd trash_err trash_paths trashed tree tries
+ trimmed trip trusted try ts tty tui_bin tui_flags
+ tui_output typed unattended unchanged uncopied unpinned unpinned_files unread
+ unreadable unruled unsigned untargeted until untracked untracked_count untracked_listing
+ untrusted unusable_age up update_arg update_cache_dir updated upper upto
+ url usage use_age used user users_copies utf8_rc uuid
+ v v1 v2 val value value_max valued var
+ var_name vault vault_locked ver verb verdict version via
+ via_tmux w w1 w2 w3 w5 wait waited
+ wakes want warn was weight what when where
+ wholesale why width window with_sig within witness witness_file
+ wk woke word words wrap_w wrc writer writes
+ written wt wt_base wt_base_dir wt_base_name wt_branch wt_common wt_count
+ wt_dir wt_dirty wt_json wt_listing wt_name wt_real wt_root wt_shown
+ wt_task wt_them wt_top wt_untracked x xy y y1
+ y2 yes zsh_completion_dirs zsh_dir
 '
 _cs_exported=$(compgen -e)
 for _cs_name in $_cs_exported; do
@@ -2484,6 +2484,23 @@ _cs_unlock() {  # lock file ("" when none was held)
         || echo "cs: could not unlock $1; closing it instead" >&2
     exec 9<&-
     _CS_LOCK_HELD=""
+}
+
+# The OS's words for why lock file <lock>, which _cs_lock could not take
+# and printed no reason for, cannot be opened or made: nothing for a link
+# or a path that is no regular file, about which _cs_lock says why itself,
+# nor for one that opens. Makes nothing but the lock file itself.
+_cs_lock_open_error() {  # lock file
+    local err
+    if [ -L "$1" ]; then
+        return 0
+    elif [ -e "$1" ]; then
+        [ -f "$1" ] || return 0
+        err=$( { : 8<>"$1"; } 2>&1 ) && return 0
+    else
+        err=$( { set -C; : > "$1"; } 2>&1 ) && return 0
+    fi
+    printf '%s\n' "${err##*: }"
 }
 
 # Print the PID recorded in a session's lock file (empty if none). Arg: meta_dir.
@@ -17289,7 +17306,7 @@ _claim_refuse_stale() {  # toplevel, stale record
 # the claim is staged, then published with ln, which refuses an existing
 # name. Called directly; each refusal is an error.
 _claim_publish() {  # key, toplevel, group, job, member
-    local key="$1" top="$2" root dir lock rec rc=0 c line path names stage f foreign folders
+    local key="$1" top="$2" root dir lock rec rc=0 c line path names stage f foreign folders lock_rc=0
     _cs_checkout_key_ok "$key" || error "cs: $key is not a checkout key"
     case "$top" in
         /*) ;;
@@ -17300,7 +17317,15 @@ _claim_publish() {  # key, toplevel, group, job, member
     esac
     root=$(_claims_root) || error "$SESSIONS_ROOT/.checkouts is not a folder cs can make or use; cs takes no claim through it"
     lock="$root/.mutex.lock"
-    _cs_lock "$lock" 10 || error "another cs holds $lock; try again"
+    _cs_lock "$lock" 10 || lock_rc=$?
+    case "$lock_rc" in
+        0) ;;
+        1) error "another cs holds $lock; try again" ;;
+        *)
+            rec=$(_cs_lock_open_error "$lock")
+            error "cs cannot take $lock${rec:+ ($rec)}; it publishes no claim"
+            ;;
+    esac
     dir="$root/$key"
     rec=$(cs_checkout_claim "$top") || rc=$?
     case "$rc" in
@@ -17577,11 +17602,19 @@ _claim_tidy() {  # claim dir
 # another job; passes when there is none. Holds .checkouts/.mutex.lock.
 # Called directly.
 _claim_release() {  # key, group, job
-    local root dir lock names f foreign
+    local root dir lock names f foreign lock_rc=0
     root=$(_claims_root) || error "$SESSIONS_ROOT/.checkouts is not a folder cs can make or use; the claim of job $2/$3 stays"
     dir="$root/$1"
     lock="$root/.mutex.lock"
-    _cs_lock "$lock" 10 || error "another cs holds $lock; try again"
+    _cs_lock "$lock" 10 || lock_rc=$?
+    case "$lock_rc" in
+        0) ;;
+        1) error "another cs holds $lock; try again" ;;
+        *)
+            names=$(_cs_lock_open_error "$lock")
+            error "cs cannot take $lock${names:+ ($names)}; the claim of job $2/$3 stays"
+            ;;
+    esac
     if [ -e "$dir/claim" ] || [ -L "$dir/claim" ]; then
         names=$(_claim_names "$dir/claim") || error "cs cannot read the claim in $dir; it releases nothing"
         [ "$names" = "$2"$'\037'"$3" ] \
@@ -19144,7 +19177,7 @@ _group_holding() {  # session dir
 # member of another group: the add is refused in a session a roster names,
 # and in an encrypted session (design F15).
 _group_add() {  # member --consent yes|no
-    local m="${1:-}" consent="" roster consent_file lock same as=""
+    local m="${1:-}" consent="" roster consent_file lock same as="" lock_rc=0 lock_why
     [ $# -gt 0 ] && shift
     while [ $# -gt 0 ]; do
         case "$1" in
@@ -19183,7 +19216,15 @@ _group_add() {  # member --consent yes|no
     cs_mkdir_inside "$_GROUP_DIR/.cs/local/group" || error "cs -group add: cannot make $_GROUP_DIR/.cs/local/group"
     mkdir -p -- "$SESSIONS_ROOT/.groups/consent" || error "cs -group add: cannot make $SESSIONS_ROOT/.groups/consent"
     lock="$_GROUP_DIR/.cs/local/group/roster.lock"
-    _cs_lock "$lock" 10 || error "cs -group add: another cs -group holds $lock; try again"
+    _cs_lock "$lock" 10 || lock_rc=$?
+    case "$lock_rc" in
+        0) ;;
+        1) error "cs -group add: another cs -group holds $lock; try again" ;;
+        *)
+            lock_why=$(_cs_lock_open_error "$lock")
+            error "cs -group add: cs cannot take $lock${lock_why:+ ($lock_why)}; $m is not added to $_GROUP_NAME"
+            ;;
+    esac
     if same=$(_group_member_as "$m"); then
         _cs_unlock "$lock"
         [ "$same" = "$m" ] || as=", as $same"
@@ -19287,7 +19328,7 @@ _group_open_job_for() {  # member
 }
 
 _group_rm() {  # member
-    local m="${1:-}" roster consent_file lock open lock_rc=0
+    local m="${1:-}" roster consent_file lock open lock_rc=0 lock_why
     [ $# -eq 1 ] && [ -n "$m" ] || error "Usage: cs -group rm <member>"
     roster="$_GROUP_DIR/.cs/local/group/members"
     consent_file="$SESSIONS_ROOT/.groups/consent/$_GROUP_NAME"
@@ -19297,7 +19338,10 @@ _group_rm() {  # member
     case "$lock_rc" in
         0) ;;
         1) error "cs -group rm: another cs -group holds $lock; try again" ;;
-        *) error "cs -group rm: cs cannot take $lock; $m stays a member of $_GROUP_NAME" ;;
+        *)
+            lock_why=$(_cs_lock_open_error "$lock")
+            error "cs -group rm: cs cannot take $lock${lock_why:+ ($lock_why)}; $m stays a member of $_GROUP_NAME"
+            ;;
     esac
     if ! _group_has_member "$m"; then
         _cs_unlock "$lock"
@@ -19485,7 +19529,7 @@ _job_text() {  # member, mode, self, created, write-set path...
 }
 
 _job_new() {
-    local member="" mode="" self=no brief="" folder why top rel id jobdir now w rec key lock lock_rc=0
+    local member="" mode="" self=no brief="" folder why top rel id jobdir now w rec key lock lock_rc=0 lock_why
     local -a writes=()
     local usage="Usage: cs -group job-new --member <m> --mode write|read (--write <path>)... [--self] --brief <file>"
     while [ $# -gt 0 ]; do
@@ -19558,7 +19602,10 @@ _job_new() {
     case "$lock_rc" in
         0) ;;
         1) error "cs -group job-new: another cs -group holds $lock; try again" ;;
-        *) error "cs -group job-new: cs cannot take $lock; no job made" ;;
+        *)
+            lock_why=$(_cs_lock_open_error "$lock")
+            error "cs -group job-new: cs cannot take $lock${lock_why:+ ($lock_why)}; no job made"
+            ;;
     esac
     if ! _group_has_member "$member"; then
         _cs_unlock "$lock"
@@ -24813,6 +24860,10 @@ remove_session() {
     # Set by _remove_one_session when a session went but its age state did
     # not: the other names still go, and the run ends non-zero.
     local age_state_left=""
+    # Set by _remove_one_session when a session it moved aside could not be
+    # deleted whole: it is gone from the sessions root, and the run ends
+    # non-zero.
+    local removal_left=""
     # Before any name goes: a live session of another conversation's user,
     # or a base with a live feature when the caller is not that base, stops
     # the whole run, so none of the names before it is removed either. So
@@ -24828,7 +24879,9 @@ remove_session() {
     for _name in "${names[@]}"; do
         _remove_one_session "$_name" "$force" "$delete_files"
     done
-    [ -z "$age_state_left" ] || return 1
+    if [ -n "$age_state_left" ] || [ -n "$removal_left" ]; then
+        return 1
+    fi
 }
 
 # Refuses cs -rm of session <name>, --force or not, while a live claim names
@@ -24855,14 +24908,17 @@ _refuse_claimed_member() {  # name
 # _cs_unlock "$SESSIONS_ROOT/.checkouts/.mutex.lock", so no claim lands
 # between this check and the removal. Called directly.
 _remove_hold_claims() {  # name
-    local root rc=0
+    local root rc=0 why
     root=$(_claims_root) \
         || error "cs -rm: $SESSIONS_ROOT/.checkouts is not a folder cs can make or use, so cs cannot tell whether a job holds $1's checkout; $1 stays"
     _cs_lock "$root/.mutex.lock" 10 || rc=$?
     case "$rc" in
         0) ;;
         1) error "cs -rm: another cs holds $root/.mutex.lock; $1 stays, try again" ;;
-        *) error "cs -rm: cs cannot take $root/.mutex.lock; $1 stays" ;;
+        *)
+            why=$(_cs_lock_open_error "$root/.mutex.lock")
+            error "cs -rm: cs cannot take $root/.mutex.lock${why:+ ($why)}; $1 stays"
+            ;;
     esac
     _refuse_claimed_member "$1"
 }
@@ -25095,9 +25151,11 @@ Add --delete-files to remove $them with --force"
                     return 0
                 fi
                 # A claim placed on the worktree while the confirm waited
-                # refuses before anything changes; the check is made once
-                # more holding the claims' mutex through the removal.
-                _refuse_claimed_member "$session_name"
+                # refuses before anything changes. The check holds the
+                # claims' mutex through the removal; what runs under it
+                # starts no git that reads the index, so no fsmonitor
+                # daemon can keep the mutex.
+                _remove_hold_claims "$session_name"
                 # Before anything goes, as /finish keeps them: the notes an
                 # unattended run left, and its facts.md and brief.md, which
                 # _spawn_discard_seeds deletes with the run folder below.
@@ -25115,7 +25173,6 @@ Add --delete-files to remove $them with --force"
                 _unattended_warn_parked_pins "$session_dir" "${_RETIRE_KEPT:-}" "$wt_base_dir"
                 # git runs with descriptor 9 closed, so no child it leaves
                 # running (an fsmonitor daemon) keeps the claims' mutex.
-                _remove_hold_claims "$session_name"
                 if ! git -C "$wt_base_dir" worktree remove --force "$session_dir" 9>&-; then
                     # Spare only while a checkout is left for a later cs -rm.
                     ! _worktree_is_checkout "$session_dir" || _retire_settle_kept "$session_dir" "$session_name"
@@ -25189,8 +25246,8 @@ Add --delete-files to remove $them with --force"
     # without it, a job made while the confirm waited still refuses. Its
     # consent file goes once the session has. A claim placed on the session
     # while the confirm waited refuses, as one before it did; the check holds
-    # the claims' mutex through the removal. A member is no group, so no job
-    # of its own closes before that check.
+    # the claims' mutex until the session is moved aside. A member is no
+    # group, so no job of its own closes before that check.
     local group_gone="" group_rc=0
     group_gone=$(_group_removed_by "$session_name") || group_rc=$?
     if [ -n "$force" ]; then
@@ -25206,9 +25263,24 @@ Add --delete-files to remove $them with --force"
         _cs_unlock "$SESSIONS_ROOT/.checkouts/.mutex.lock"
         info "Removed session link: $session_name (project directory preserved)"
     else
-        rm -rf "$session_dir"
+        # Moved aside holding the claims' mutex, a rename that takes no
+        # time, so the mutex goes before the delete, however long it runs.
+        # perl renames or fails; mv would copy across filesystems.
+        local aside err
+        aside=$(mktemp -d "$SESSIONS_ROOT/.removing.XXXXXX") \
+            || error "cs -rm: cs cannot make a folder in $SESSIONS_ROOT to move $session_name aside; $session_name stays"
+        if ! err=$(perl -e 'rename($ARGV[0], $ARGV[1]) or die "$!\n"' "$session_dir" "$aside/$session_name" 2>&1); then
+            rmdir -- "$aside"
+            error "cs -rm: cs cannot move $session_dir aside ($err); $session_name stays"
+        fi
         _cs_unlock "$SESSIONS_ROOT/.checkouts/.mutex.lock"
+        local deleted=true
+        rm -rf -- "$aside" || deleted=""
         info "Removed session: $session_name"
+        if [ -z "$deleted" ]; then
+            warn "cs -rm: cs could not delete all of $aside, where it moved $session_name; remove it with: rm -rf $(_sq "$aside")"
+            removal_left="true"
+        fi
         # Gated on the name, not the branch taken: a base@task whose base is
         # gone falls through to the rm -rf above, and a feature session uses
         # its base's secrets (CS_SECRETS_SESSION), so the state is the base's.

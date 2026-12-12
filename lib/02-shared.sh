@@ -676,6 +676,23 @@ _cs_unlock() {  # lock file ("" when none was held)
     _CS_LOCK_HELD=""
 }
 
+# The OS's words for why lock file <lock>, which _cs_lock could not take
+# and printed no reason for, cannot be opened or made: nothing for a link
+# or a path that is no regular file, about which _cs_lock says why itself,
+# nor for one that opens. Makes nothing but the lock file itself.
+_cs_lock_open_error() {  # lock file
+    local err
+    if [ -L "$1" ]; then
+        return 0
+    elif [ -e "$1" ]; then
+        [ -f "$1" ] || return 0
+        err=$( { : 8<>"$1"; } 2>&1 ) && return 0
+    else
+        err=$( { set -C; : > "$1"; } 2>&1 ) && return 0
+    fi
+    printf '%s\n' "${err##*: }"
+}
+
 # Print the PID recorded in a session's lock file (empty if none). Arg: meta_dir.
 read_lock_pid() {  # meta_dir
     local f="$1/session.lock"
