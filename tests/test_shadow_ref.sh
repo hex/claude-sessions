@@ -59,6 +59,21 @@ test_autosave_creates_shadow_ref() {
     fi
 }
 
+test_autosave_keeps_edits_when_git_ignores_cs() {
+    local s="$CLAUDE_SESSION_DIR" uuid=22222222-2222-2222-2222-222222222222
+    git -C "$s" rm -q --cached .cs/memory/narrative.md || return 1
+    printf '.cs/\n' > "$s/.gitignore" || return 1
+    git -C "$s" add .gitignore || return 1
+    git -C "$s" -c user.email=a@example.com commit -qm "Ignore session files" || return 1
+    printf 'edited before the crash\n' > "$s/README.md" || return 1
+
+    echo '{"session_id":"'"$uuid"'","tool_name":"Write","tool_input":{"file_path":"'"$s/README.md"'"}}' \
+        | bash "$HOOKS_DIR/autosave-commits.sh" || return 1
+
+    git -C "$s" show "refs/worktree/cs/session/$uuid:README.md" | cmp - <(printf 'edited before the crash\n') \
+        || { echo "  FAIL: the autosave must hold the exact README edit when git ignores .cs/"; return 1; }
+}
+
 test_autosave_does_not_touch_main() {
     local head_before head_after
     head_before=$(git -C "$CLAUDE_SESSION_DIR" rev-parse HEAD)
@@ -1071,6 +1086,283 @@ test_autosave_logs_per_actor_narrative_edit() {
         "autosave should log the per-actor narrative heading" || return 1
 }
 
+_assert_autosave_without_vault() {  # vault folder, link text, expected tree, [message]
+    local s="$CLAUDE_SESSION_DIR"
+    mkdir -p "$s/$1" || return 1
+    printf 'private notes\n' > "$s/$1/secret.txt" || return 1
+    ln -s "$2" "$s/.cs/private" || return 1
+    _assert_autosave_tree "$3" "${4:-the snapshot must leave out $1/secret.txt through the link to $2}" || return 1
+}
+
+_autosave_readme_edit() {  # conversation id
+    local s="$CLAUDE_SESSION_DIR" uuid="$1"
+    printf 'edited\n' > "$s/README.md" || return 1
+
+    echo '{"session_id":"'"$uuid"'","tool_name":"Write","tool_input":{"file_path":"'"$s/README.md"'"}}' \
+        | bash "$HOOKS_DIR/autosave-commits.sh" || return 1
+}
+
+_assert_autosave_tree() {  # expected tree, message
+    local s="$CLAUDE_SESSION_DIR" uuid=22222222-2222-2222-2222-222222222222
+    local ref="refs/worktree/cs/session/$uuid" files
+    _autosave_readme_edit "$uuid" || return 1
+    git -C "$s" show "$ref:README.md" | cmp - <(printf 'edited\n') \
+        || { echo "  FAIL: the snapshot must hold the README edit"; return 1; }
+    files=$(git -C "$s" ls-tree -r --name-only "$ref") || return 1
+    assert_eq "$1" "$files" "$2" || return 1
+}
+
+_assert_autosave_skipped() {  # message
+    local s="$CLAUDE_SESSION_DIR" uuid=22222222-2222-2222-2222-222222222222 refs
+    _autosave_readme_edit "$uuid" || return 1
+    refs=$(git -C "$s" for-each-ref --format='%(refname)' "refs/worktree/cs/session/$uuid") || return 1
+    assert_eq "" "$refs" "$1" || return 1
+}
+
+_assert_autosave_with_nonfolder_link() {  # link text
+    ln -s "$1" "$CLAUDE_SESSION_DIR/.cs/private" || return 1
+    _assert_autosave_tree $'.cs/memory/narrative.md\n.cs/private\nREADME.md' \
+        "autosave must keep the README edit with a link to $1" || return 1
+}
+
+test_autosave_with_a_device_link() {
+    _assert_autosave_with_nonfolder_link /dev/null || return 1
+}
+
+test_autosave_with_a_fifo_link() {
+    mkfifo "$TEST_TMPDIR/pipe" || return 1
+    _assert_autosave_with_nonfolder_link "$TEST_TMPDIR/pipe" || return 1
+}
+
+test_autosave_skips_a_link_loop() {
+    ln -s private "$CLAUDE_SESSION_DIR/.cs/private" || return 1
+    _assert_autosave_skipped "autosave must skip a self-looping vault link" || return 1
+}
+
+test_autosave_skips_a_vault_chain_that_exceeds_the_link_limit() {
+    local s="$CLAUDE_SESSION_DIR" i rc=0
+    mkdir "$s/vault" "$s/chain" || return 1
+    printf 'private notes\n' > "$s/vault/secret.txt" || return 1
+    ln -s ../chain/l1 "$s/.cs/private" || return 1
+    for ((i=1; i<32; i++)); do
+        ln -s "l$((i+1))" "$s/chain/l$i" || return 1
+    done
+    ln -s ../vault "$s/chain/l32" || return 1
+    perl -e 'exit 77 if stat($ARGV[0]); exit($!{ELOOP} ? 0 : 1)' "$s/.cs/private" || rc=$?
+    if [ "$rc" = 77 ]; then
+        SKIP_REASON="this host follows all 33 links to the vault"
+        return 77
+    fi
+    [ "$rc" = 0 ] || return 1
+    _assert_autosave_skipped "autosave must skip a 33-link vault chain when stat reports ELOOP" || return 1
+}
+
+_check_autosave_with_unsearchable_meta() {  # metadata directory
+    local s="$CLAUDE_SESSION_DIR" meta="$1" mode rc=0
+    mkdir "$s/vault" || return 1
+    printf 'private notes\n' > "$s/vault/secret.txt" || return 1
+    ln -s ../vault "$meta/private" || return 1
+    mode=$(_file_mode "$meta") || return 1
+    chmod 000 "$meta" || return 1
+    if [ -x "$meta" ]; then
+        SKIP_REASON="the process can search a directory with mode 000"
+        rc=77
+    else
+        CLAUDE_SESSION_META_DIR="$meta" _assert_autosave_skipped \
+            "autosave must skip when it cannot inspect the vault links" || rc=$?
+    fi
+    chmod "$mode" "$meta" || return 1
+    return "$rc"
+}
+
+test_autosave_skips_unsearchable_cs() {
+    _check_autosave_with_unsearchable_meta "$CLAUDE_SESSION_DIR/.cs" || return $?
+}
+
+test_autosave_skips_an_unsearchable_custom_meta_directory() {
+    mkdir "$CLAUDE_SESSION_DIR/metadata" || return 1
+    _check_autosave_with_unsearchable_meta "$CLAUDE_SESSION_DIR/metadata" || return $?
+}
+
+test_autosave_excludes_the_narrative_archive_vault() {
+    local s="$CLAUDE_SESSION_DIR"
+    mkdir "$s/vault" || return 1
+    printf 'private notes\n' > "$s/vault/secret.txt" || return 1
+    ln -s ../vault "$s/.cs/narrative-archive" || return 1
+    _assert_autosave_tree $'.cs/memory/narrative.md\n.cs/narrative-archive\nREADME.md' \
+        "the snapshot must leave out the narrative archive vault" || return 1
+}
+
+test_autosave_resolves_relative_meta_without_cdpath() (
+    local other="$TEST_TMPDIR/other"
+    mkdir -p "$other/.cs" "$other/vault" || return 1
+    export CDPATH="$other" CLAUDE_SESSION_META_DIR=.cs
+    _assert_autosave_without_vault vault ../vault \
+        $'.cs/memory/narrative.md\n.cs/private\nREADME.md' \
+        "CDPATH must not redirect the vault lookup" || return 1
+)
+
+test_autosave_with_a_file_in_the_link_target_path() {
+    _assert_autosave_with_nonfolder_link ../README.md/x || return 1
+}
+
+test_autosave_with_a_dangling_link() {
+    _assert_autosave_with_nonfolder_link ../missing || return 1
+}
+
+test_autosave_with_a_regular_file_link() {
+    _assert_autosave_with_nonfolder_link ../README.md || return 1
+}
+
+test_autosave_skips_a_vault_at_the_session_root() {
+    ln -s .. "$CLAUDE_SESSION_DIR/.cs/private" || return 1
+    _assert_autosave_skipped "autosave must skip a vault at the session root" || return 1
+}
+
+test_autosave_skips_a_vault_target_too_long_to_stat() {
+    local link="$CLAUDE_SESSION_DIR/.cs/private" name rc=0
+    printf -v name '%0256d' 0 || return 1
+    ln -s "../$name" "$link" || return 1
+    perl -e 'stat($ARGV[0]); exit($!{ENAMETOOLONG} ? 0 : 77)' "$link" || rc=$?
+    if [ "$rc" = 77 ]; then
+        SKIP_REASON="stat did not report ENAMETOOLONG for a 256-byte name"
+        return 77
+    fi
+    [ "$rc" = 0 ] || return 1
+    _assert_autosave_skipped "autosave must skip a vault target that stat cannot inspect" || return 1
+}
+
+test_autosave_skips_a_vault_above_the_session() {
+    printf 'private notes\n' > "$CLAUDE_SESSION_DIR/secret.txt" || return 1
+    ln -s ../.. "$CLAUDE_SESSION_DIR/.cs/private" || return 1
+    _assert_autosave_skipped "autosave must skip a vault above the session" || return 1
+}
+
+test_autosave_excludes_a_vault_ending_in_a_newline() {
+    _assert_autosave_without_vault $'vault\n' $'../vault\n' \
+        $'.cs/memory/narrative.md\n.cs/private\nREADME.md' \
+        "the snapshot must exclude a vault ending in a newline" || return 1
+}
+
+test_autosave_excludes_a_vault_beside_a_nested_session() {
+    local repo="$TEST_TMPDIR/repo" uuid=22222222-2222-2222-2222-222222222222
+    local s="$repo/sess" ref="refs/worktree/cs/session/$uuid" files
+    mkdir -p "$s/.cs/memory" "$s/.cs/vault-mnt" "$repo/vault" || return 1
+    git -C "$repo" init -q || return 1
+    git -C "$repo" config user.name Test || return 1
+    git -C "$repo" config user.email a@example.com || return 1
+    printf 'initial\n' > "$s/README.md" || return 1
+    printf 'notes\n' > "$s/.cs/memory/narrative.md" || return 1
+    git -C "$repo" add sess/README.md sess/.cs/memory/narrative.md || return 1
+    git -C "$repo" commit -qm "Start a nested session" || return 1
+    printf 'private notes\n' > "$repo/vault/secret.txt" || return 1
+    printf 'mounted notes\n' > "$s/.cs/vault-mnt/extra" || return 1
+    ln -s ../../vault "$s/.cs/private" || return 1
+    CLAUDE_SESSION_DIR="$s" CLAUDE_SESSION_META_DIR="$s/.cs" _autosave_readme_edit "$uuid" || return 1
+    git -C "$repo" show "$ref:sess/README.md" | cmp - <(printf 'edited\n') || return 1
+    files=$(git -C "$repo" ls-tree -r --name-only "$ref") || return 1
+    assert_eq $'sess/.cs/memory/narrative.md\nsess/.cs/private\nsess/README.md' "$files" \
+        "the snapshot must exclude the sibling vault from the repository root" || return 1
+}
+
+test_autosave_skips_a_vault_link_through_an_unsearchable_parent() {
+    local s="$CLAUDE_SESSION_DIR" rc=0
+    mkdir -m 700 "$s/locked" "$s/vault" || return 1
+    printf 'private notes\n' > "$s/vault/secret.txt" || return 1
+    ln -s ../locked/../vault "$s/.cs/private" || return 1
+    chmod 000 "$s/locked" || return 1
+    if [ -x "$s/locked" ]; then
+        SKIP_REASON="the process can search a directory with mode 000"
+        rc=77
+    else
+        _assert_autosave_skipped "autosave must skip a vault link through an unsearchable parent" || rc=$?
+    fi
+    chmod 700 "$s/locked" || return 1
+    return "$rc"
+}
+
+_check_autosave_with_vault_mode() {  # mode, message
+    local s="$CLAUDE_SESSION_DIR" rc=0
+    mkdir -m 700 "$s/vault" || return 1
+    printf 'private notes\n' > "$s/vault/secret.txt" || return 1
+    ln -s ../vault "$s/.cs/private" || return 1
+    chmod "$1" "$s/vault" || return 1
+    if (cd "$s/.cs/private" 2>/dev/null); then
+        SKIP_REASON="the process can enter a directory with mode $1"
+        rc=77
+    else
+        _assert_autosave_tree $'.cs/memory/narrative.md\n.cs/private\nREADME.md' \
+            "$2" || rc=$?
+    fi
+    chmod 700 "$s/vault" || return 1
+    return "$rc"
+}
+
+test_autosave_keeps_edits_when_the_vault_cannot_be_entered() {
+    _check_autosave_with_vault_mode 000 "autosave must keep the README edit when the vault has mode 000" || return $?
+}
+
+test_autosave_keeps_edits_when_the_vault_can_be_listed_but_not_searched() {
+    _check_autosave_with_vault_mode 600 "the snapshot must leave out the mode 600 vault" || return $?
+}
+
+test_autosave_uses_bin_pwd_when_path_has_no_pwd() {
+    local bin="$TEST_TMPDIR/no-pwd"
+    if [ ! -x /bin/pwd ]; then
+        SKIP_REASON="this host has no executable /bin/pwd"
+        return 77
+    fi
+    link_path_without "$bin" pwd || return 1
+    if PATH="$bin" type -P pwd >/dev/null; then
+        echo "  FAIL: the fixture PATH still contains pwd"
+        return 1
+    fi
+    PATH="$bin" _assert_autosave_without_vault vault ../vault \
+        $'.cs/memory/narrative.md\n.cs/private\nREADME.md' || return 1
+}
+
+test_autosave_when_git_ignores_the_vault_parent() {
+    printf 'priv/\n' > "$CLAUDE_SESSION_DIR/.gitignore" || return 1
+    _assert_autosave_without_vault priv/vault ../priv/vault \
+        $'.cs/memory/narrative.md\n.cs/private\n.gitignore\nREADME.md' \
+        "the snapshot must contain the expected files when git ignores priv/" || return 1
+}
+
+test_autosave_excludes_the_vault_when_git_ignores_cs() {
+    git -C "$CLAUDE_SESSION_DIR" rm -q --cached .cs/memory/narrative.md || return 1
+    printf '.cs/\n' > "$CLAUDE_SESSION_DIR/.gitignore" || return 1
+    _assert_autosave_without_vault vault ../vault $'.gitignore\nREADME.md' || return 1
+}
+
+_require_case_insensitive_vault() {
+    local s="$CLAUDE_SESSION_DIR"
+    mkdir "$s/vault" || return 1
+    if [ ! "$s/VAULT" -ef "$s/vault" ]; then
+        SKIP_REASON="the vault link needs a case-insensitive filesystem"
+        return 77
+    fi
+}
+
+test_autosave_excludes_a_vault_linked_in_another_case() {
+    _require_case_insensitive_vault || return $?
+    _assert_autosave_without_vault vault ../VAULT \
+        $'.cs/memory/narrative.md\n.cs/private\nREADME.md' || return 1
+}
+
+test_autosave_excludes_an_absolute_vault_link_in_another_case() {
+    _require_case_insensitive_vault || return $?
+    _assert_autosave_without_vault vault "$CLAUDE_SESSION_DIR/VAULT" \
+        $'.cs/memory/narrative.md\n.cs/private\nREADME.md' || return 1
+}
+
+test_autosave_excludes_an_absolute_vault_link_when_the_session_root_changes_case() {
+    local link="$CLAUDE_SESSION_DIR/vault"
+    _require_case_insensitive_vault || return $?
+    CLAUDE_SESSION_DIR="$TEST_TMPDIR/SESSION" CLAUDE_SESSION_META_DIR="$TEST_TMPDIR/SESSION/.cs" \
+        _assert_autosave_without_vault vault "$link" \
+        $'.cs/memory/narrative.md\n.cs/private\nREADME.md' || return 1
+}
+
 # An encrypted session keeps .cs/memory and friends as links into a mounted
 # volume. The snapshot's `git add -A` must not stage what the volume holds:
 # the blobs would sit in plaintext .git/objects, pinned by the autosave ref.
@@ -1152,6 +1444,7 @@ echo "============================="
 echo ""
 
 run_test test_autosave_creates_shadow_ref
+run_test test_autosave_keeps_edits_when_git_ignores_cs
 run_test test_autosave_does_not_touch_main
 run_test test_autosave_chains_multiple_saves
 run_test test_autosave_stamps_base_head
@@ -1186,6 +1479,31 @@ run_test test_gc_prunes_stale_foreign_refs_only
 run_test test_shadow_ref_not_pushed
 run_test test_autosave_logs_per_actor_narrative_edit
 run_test test_autosave_never_stages_encrypted_storage
+run_test test_autosave_keeps_edits_when_the_vault_cannot_be_entered
+run_test test_autosave_skips_a_vault_link_through_an_unsearchable_parent
+run_test test_autosave_skips_a_vault_above_the_session
+run_test test_autosave_with_a_device_link
+run_test test_autosave_with_a_fifo_link
+run_test test_autosave_skips_a_link_loop
+run_test test_autosave_skips_a_vault_chain_that_exceeds_the_link_limit
+run_test test_autosave_skips_unsearchable_cs
+run_test test_autosave_skips_an_unsearchable_custom_meta_directory
+run_test test_autosave_excludes_the_narrative_archive_vault
+run_test test_autosave_resolves_relative_meta_without_cdpath
+run_test test_autosave_with_a_file_in_the_link_target_path
+run_test test_autosave_with_a_dangling_link
+run_test test_autosave_with_a_regular_file_link
+run_test test_autosave_skips_a_vault_at_the_session_root
+run_test test_autosave_skips_a_vault_target_too_long_to_stat
+run_test test_autosave_excludes_a_vault_ending_in_a_newline
+run_test test_autosave_excludes_a_vault_beside_a_nested_session
+run_test test_autosave_keeps_edits_when_the_vault_can_be_listed_but_not_searched
+run_test test_autosave_uses_bin_pwd_when_path_has_no_pwd
+run_test test_autosave_when_git_ignores_the_vault_parent
+run_test test_autosave_excludes_the_vault_when_git_ignores_cs
+run_test test_autosave_excludes_a_vault_linked_in_another_case
+run_test test_autosave_excludes_an_absolute_vault_link_in_another_case
+run_test test_autosave_excludes_an_absolute_vault_link_when_the_session_root_changes_case
 run_test test_autosave_refs_isolated_per_worktree
 # The lock is per-CHECKOUT: a feature worktree keeps snapshotting while its
 # base is being landed on, and stops only for a lock in its OWN gitdir. A

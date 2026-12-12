@@ -3,6 +3,7 @@
 # ABOUTME: Crash recovery for all session files via refs/worktree/cs/session/<uuid>, logs narrative edits
 
 set -euo pipefail
+unset CDPATH
 
 # Test before sourcing rather than catching a failed source with ||: under
 # bash 3.2, cs's floor, a `.` of a missing file kills a non-interactive shell
@@ -131,6 +132,59 @@ case "$FILE_PATH" in
         ;;
 esac
 
+# Print the names of vault links that point to directories. A
+# missing name or dangling link is harmless. Other lookup errors stop the
+# snapshot: even ELOOP can mean a long chain to a vault git can reach.
+_autosave_vault_links() {
+    perl -e '
+        my ($meta, $names) = @ARGV;
+        for my $name (split " ", $names) {
+            my $path = "$meta/$name";
+            if (lstat($path)) {
+                next unless -l _;
+                if (stat($path)) {
+                    print "$name\n" if -d _;
+                    next;
+                }
+            }
+            exit 1 unless $!{ENOENT} || $!{ENOTDIR};
+        }
+    ' -- "$META_DIR" "$CS_VAULT_LINKS narrative-archive"
+}
+
+# Print the physical folder a vault link names.
+_autosave_vault_folder() {
+    local path="$1" link parent entry hops=0
+    while [ -L "$path" ]; do
+        hops=$((hops + 1))
+        [ "$hops" -le 40 ] || return 1
+        link=$(readlink -n "$path" && printf x) || return 1
+        link=${link%x}
+        case "$link" in
+            /*) path="$link" ;;
+            *) path="${path%/*}/$link" ;;
+        esac
+        while [ "$path" != / ] && [[ "$path" == */ ]]; do path="${path%/}"; done
+    done
+    # Resolve the parent physically, even across a link followed by ..
+    # A vault without search permission can still be named from there.
+    cd -P -- "${path%/*}/" || return 1
+    path="./${path##*/}"
+    if [ -x "$path" ]; then
+        cd -P -- "$path" && "$PHYSICAL_PWD" -P
+        return $?
+    fi
+    parent=$("$PHYSICAL_PWD" -P && printf x) || return 1
+    parent="${parent%?x}"
+    shopt -s dotglob
+    for entry in ./*; do
+        [ ! -L "$entry" ] && [ "$entry" -ef "$path" ] || continue
+        printf '%s/%s\n' "${parent%/}" "${entry#./}"
+        return 0
+    done
+    return 1
+}
+
 # Autosave to shadow ref using git plumbing (does not touch HEAD or main branch)
 # Fires on ALL Write/Edit — protects all files, not just the narrative
 autosave_to_shadow_ref() {
@@ -164,9 +218,26 @@ autosave_to_shadow_ref() {
 
         TIMESTAMP=$(date '+%Y-%m-%d %H:%M:%S')
 
-        # Create temporary index from current index
-        TEMP_INDEX=$(mktemp "${TMPDIR:-/tmp}/cs-autosave.XXXXXX")
-        cp "$GIT_DIR/index" "$TEMP_INDEX"
+        # On APFS bash's pwd -P can keep the case typed in a link. The
+        # external pwd gives both paths the spelling git lists on disk.
+        # NixOS and Guix provide pwd on PATH without a /bin/pwd.
+        if [[ -x /bin/pwd ]]; then
+            PHYSICAL_PWD=/bin/pwd
+        else
+            PHYSICAL_PWD=$(type -P pwd) || exit 0
+        fi
+
+        # git add stages from the repository top, even when the session
+        # is below it. Compare physical paths with a final slash so a
+        # directory matches itself and its descendants, including at /.
+        session=$("$PHYSICAL_PWD" -P 2>/dev/null && printf x) || exit 0
+        session="${session%?x}"
+        session="${session%/}/"
+        top=$(git rev-parse --show-toplevel 2>/dev/null && printf x) || exit 0
+        top=$(cd -P -- "${top%?x}" 2>/dev/null && "$PHYSICAL_PWD" -P 2>/dev/null && printf x) || exit 0
+        top="${top%?x}"
+        top="${top%/}/"
+        [[ "$session" == "$top"* ]] || exit 0
 
         # Stage all current files in the temporary index, except an encrypted
         # session's mounted volume: its blobs would land in plaintext
@@ -176,13 +247,28 @@ autosave_to_shadow_ref() {
         # conventional mount and every link target inside this tree are
         # excluded here. An exclude cannot drop a path the index
         # already tracks; a freshly mounted volume is untracked.
-        excludes=(':(exclude).cs/vault-mnt')
-        top=$(pwd -P)
-        for sub in $CS_VAULT_LINKS; do
-            [ -L "$META_DIR/$sub" ] || continue
-            target=$(cd -- "$META_DIR/$sub" 2>/dev/null && pwd -P) || continue
-            case "$target" in "$top"/*) excludes+=(":(exclude)${target#"$top"/}") ;; esac
+        vault_dirs=("${session#"$top"}.cs/vault-mnt")
+        vault_links=$(_autosave_vault_links 2>/dev/null) || exit 0
+        for sub in $vault_links; do
+            target=$(_autosave_vault_folder "$META_DIR/$sub" 2>/dev/null && printf x) || exit 0
+            target="${target%?x}"
+            [[ "$session" != "${target%/}/"* ]] || exit 0
+            [[ "$target" != "$top"* ]] || vault_dirs+=("${target#"$top"}")
         done
+        # git add treats an ignored directory in a pathspec's literal
+        # prefix as explicitly requested, even for an exclusion. Escape
+        # glob characters and the first character to leave no fixed prefix.
+        # Keep Unicode sequences together so git can precompose them on macOS.
+        excludes=()
+        for dir in "${vault_dirs[@]}"; do
+            pattern=$(printf '%s\n' "$dir" | LC_ALL=C sed 's/[][?*\\]/\\&/g; 1s/^[^\\]/\\&/' 2>/dev/null && printf x) || exit 0
+            pattern="${pattern%?x}"
+            excludes+=(":(top,exclude,glob)$pattern" ":(top,exclude,glob)$pattern/**")
+        done
+
+        # Create temporary index from current index
+        TEMP_INDEX=$(mktemp "${TMPDIR:-/tmp}/cs-autosave.XXXXXX" 2>/dev/null) || exit 0
+        cp "$GIT_DIR/index" "$TEMP_INDEX" 2>/dev/null || { rm -f "$TEMP_INDEX"; exit 0; }
         GIT_INDEX_FILE="$TEMP_INDEX" git add -A -- ':/' "${excludes[@]}" 2>/dev/null || { rm -f "$TEMP_INDEX"; exit 0; }
 
         # Write tree object from temporary index
