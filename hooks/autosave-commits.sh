@@ -131,21 +131,29 @@ case "$FILE_PATH" in
         ;;
 esac
 
-# Print the vault folder. A loop, a dangling link or a link to a file
-# names no folder. Other lookup failures must stop the snapshot because
-# git may reach the folder by another path.
+# Print only the names in CS_VAULT_LINKS that link to directories. A
+# missing name or dangling link is harmless. Other lookup errors stop the
+# snapshot: even ELOOP can mean a long chain to a vault git can reach.
+_autosave_vault_links() {
+    perl -e '
+        my ($meta, $names) = @ARGV;
+        for my $name (split " ", $names) {
+            my $path = "$meta/$name";
+            if (lstat($path)) {
+                next unless -l _;
+                if (stat($path)) {
+                    print "$name\n" if -d _;
+                    next;
+                }
+            }
+            exit 1 unless $!{ENOENT} || $!{ENOTDIR};
+        }
+    ' -- "$META_DIR" "$CS_VAULT_LINKS"
+}
+
+# Print the physical folder a vault link names.
 _autosave_vault_folder() {
     local path="$1" link parent entry hops=0
-    [ ! -f "$path" ] || return 0
-    if [ ! -d "$path" ]; then
-        # A shell file test cannot tell a missing name from a parent
-        # without search permission.
-        perl -e '
-            if (stat($ARGV[0])) { exit(-d _ ? 1 : 0) }
-            exit(($!{ENOENT} || $!{ENOTDIR} || $!{ELOOP}) ? 0 : 1)
-        ' "$path"
-        return $?
-    fi
     while [ -L "$path" ]; do
         hops=$((hops + 1))
         [ "$hops" -le 40 ] || return 1
@@ -239,10 +247,9 @@ autosave_to_shadow_ref() {
         # excluded here. An exclude cannot drop a path the index
         # already tracks; a freshly mounted volume is untracked.
         vault_dirs=("${session#"$top"}.cs/vault-mnt")
-        for sub in $CS_VAULT_LINKS; do
-            [ -L "$META_DIR/$sub" ] || continue
+        vault_links=$(_autosave_vault_links 2>/dev/null) || exit 0
+        for sub in $vault_links; do
             target=$(_autosave_vault_folder "$META_DIR/$sub" 2>/dev/null && printf x) || exit 0
-            [ "$target" != x ] || continue
             target="${target%?x}"
             [[ "$session" != "${target%/}/"* ]] || exit 0
             [[ "$target" != "$top"* ]] || vault_dirs+=("${target#"$top"}")
