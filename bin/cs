@@ -2391,8 +2391,10 @@ _cs_tmux_title_lock_path() {  # pane
 #   process holds.
 # - Without perl nothing is locked, and a line on stderr says so.
 # Returns 0 holding the lock; 1 when a live holder kept it past the wait;
-# 2 when cs cannot lock it at all, the reason on stderr but for a lock file
-# that cannot be opened.
+# 2 when cs cannot lock it at all. A line on stderr gives the reason for a
+# lock that is no regular file, a missing perl, or a lock this process
+# already holds; a lock file that cannot be opened, a perl that fails, and
+# a path that kept naming another file return 2 with nothing printed.
 _cs_lock() {  # lock file, [seconds to wait for a live holder]
     local lock="$1" wait="${2:-5}" rc
     if [ -n "${_CS_LOCK_HELD:-}" ]; then
