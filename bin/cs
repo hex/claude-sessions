@@ -19444,7 +19444,7 @@ _job_text() {  # member, mode, self, created, write-set path...
 }
 
 _job_new() {
-    local member="" mode="" self=no brief="" folder why top rel id jobdir now w rec key
+    local member="" mode="" self=no brief="" folder why top rel id jobdir now w rec key lock
     local -a writes=()
     local usage="Usage: cs -group job-new --member <m> --mode write|read (--write <path>)... [--self] --brief <file>"
     while [ $# -gt 0 ]; do
@@ -19509,10 +19509,24 @@ _job_new() {
     id="$now-$$-$RANDOM"
     _job_id_ok "$id" || error "cs -group job-new: cs made a job id of the wrong shape: $id"
     jobdir="$_GROUP_DIR/.cs/local/jobs/$id"
-    cs_mkdir_inside "$jobdir" || error "cs -group job-new: cannot make $jobdir"
+    # The roster lock, held from the membership check to the job record, as
+    # cs -group rm holds it from its open-job check to the roster: a removal
+    # either sees this job and refuses, or goes first and this check refuses.
+    lock="$_GROUP_DIR/.cs/local/group/roster.lock"
+    _cs_lock "$lock" 10 || error "cs -group job-new: another cs -group holds $lock; try again"
+    if ! _group_has_member "$member"; then
+        _cs_unlock "$lock"
+        error "cs -group job-new: $member is not a member of $_GROUP_NAME"
+    fi
+    if ! cs_mkdir_inside "$jobdir"; then
+        _cs_unlock "$lock"
+        error "cs -group job-new: cannot make $jobdir"
+    fi
     if ! ( set -C; _job_text "$member" "$mode" "$self" "$now" ${writes[@]+"${writes[@]}"} > "$jobdir/job" ) 2>/dev/null; then
+        _cs_unlock "$lock"
         error "cs -group job-new: $jobdir/job exists or cannot be written; no job made"
     fi
+    _cs_unlock "$lock"
     if ! cs_write_atomic "$jobdir/brief.md" cat -- "$brief"; then
         _job_unmake "$jobdir"
         error "cs -group job-new: cannot write $jobdir/brief.md; no job made"
