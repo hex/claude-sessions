@@ -19910,7 +19910,7 @@ _job_close() (  # group, id, asked outcome
                 reasons="${reasons}reason: commit $sha is not reachable from HEAD"$'\n'
                 continue
             fi
-            (cd -- "$top" && git diff-tree -r --no-renames --no-commit-id --name-only -z "$sha") > "$tmp/in_commit" \
+            (cd -- "$top" && git diff-tree -r --root -m --no-renames --no-commit-id --name-only -z "$sha") > "$tmp/in_commit" \
                 || error "cs -group job-close: git cannot list what commit $sha holds; job $group/$id stays open"
             while IFS= read -r -d '' p; do
                 if ! _commit_paths_in_set "$p" "${_JOB_WRITES[@]}"; then
