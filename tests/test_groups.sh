@@ -442,40 +442,49 @@ _claim_dir() {  # folder
     printf '%s/.checkouts/%s' "$CS_SESSIONS_ROOT" "$(_checkout_key "$1")"
 }
 
+# Starts a process that holds <lock file> by flock, the lock _cs_lock
+# takes, for up to 30 s, and waits until it does; its pid goes in HOLDER.
+_hold_lock() {  # lock file
+    local i=0
+    rm -f "$TEST_TMPDIR/held"
+    perl -e 'use Fcntl qw(:flock); open(my $f, ">>", $ARGV[0]) or die; flock($f, LOCK_EX) or die; open(my $h, ">", $ARGV[1]) or die; close $h; sleep 30' \
+        "$1" "$TEST_TMPDIR/held" &
+    HOLDER=$!
+    until [ -e "$TEST_TMPDIR/held" ]; do
+        i=$((i + 1))
+        if [ "$i" -gt 100 ]; then
+            kill "$HOLDER" 2> /dev/null
+            echo "  FAIL: the holder never took $1"
+            return 1
+        fi
+        sleep 0.1
+    done
+}
+
 # job-new holds the group's roster lock from its membership check to the
 # job record, as cs -group rm holds it from its open-job check to the
 # roster, so neither can slip between the other's check and write: while
 # another cs -group holds the lock, job-new waits, then refuses, and makes
 # no job.
 test_job_new_waits_for_the_roster_lock_and_refuses_without_it() {
-    local lock holder i=0 out rc=0
+    local lock out rc=0
     _studio_with_game || return 1
     lock="$CS_SESSIONS_ROOT/studio/.cs/local/group/roster.lock"
     printf 'brief\n' > "$TEST_TMPDIR/brief.md"
-    perl -e 'use Fcntl qw(:flock); open(my $f, ">>", $ARGV[0]) or die; flock($f, LOCK_EX) or die; open(my $h, ">", $ARGV[1]) or die; close $h; sleep 30' \
-        "$lock" "$TEST_TMPDIR/held" &
-    holder=$!
-    until [ -e "$TEST_TMPDIR/held" ]; do
-        i=$((i + 1))
-        if [ "$i" -gt 100 ]; then
-            kill "$holder" 2> /dev/null
-            echo "  FAIL: the holder never took the lock"
-            return 1
-        fi
-        sleep 0.1
-    done
+    _hold_lock "$lock" || return 1
     out=$(_in_group studio job-new --member game --mode read --brief "$TEST_TMPDIR/brief.md" 2>&1) || rc=$?
-    kill "$holder" 2> /dev/null
-    wait "$holder" 2> /dev/null
+    kill "$HOLDER" 2> /dev/null
+    wait "$HOLDER" 2> /dev/null
     assert_eq "1" "$rc" "job-new exits 1: $out" || return 1
     assert_eq "Error: cs -group job-new: another cs -group holds $lock; try again" "$out" "the refusal names the lock" || return 1
     assert_eq "" "$(ls -A "$CS_SESSIONS_ROOT/studio/.cs/local/jobs" 2> /dev/null)" "no job is made" || return 1
 }
 
-# A lock job-new or cs -group rm cannot take for a reason other than
-# another cs holding it is named as such, after the line that says why:
-# with the roster lock no regular file, both refuse, and nothing changes.
-test_job_new_and_group_rm_name_a_roster_lock_they_cannot_take() {
+# A roster lock cs -group add, job-new or rm cannot take for a reason
+# other than another cs holding it is named as such, after the line that
+# says why: with the roster lock no regular file, each refuses, and nothing
+# changes.
+test_group_verbs_name_a_roster_lock_they_cannot_take() {
     local lock out rc=0
     _studio_with_game || return 1
     lock="$CS_SESSIONS_ROOT/studio/.cs/local/group/roster.lock"
@@ -492,6 +501,29 @@ Error: cs -group job-new: cs cannot take $lock; no job made" "$out" "job-new nam
     assert_eq "cs: cannot lock $lock: not a regular file
 Error: cs -group rm: cs cannot take $lock; game stays a member of studio" "$out" "cs -group rm names the lock it cannot take" || return 1
     assert_eq "game" "$(cat "$CS_SESSIONS_ROOT/studio/.cs/local/group/members")" "game stays on the roster" || return 1
+    create_test_session_with_git art > /dev/null
+    rc=0
+    out=$(_in_group studio add art --consent no 2>&1) || rc=$?
+    assert_eq "1" "$rc" "cs -group add exits 1: $out" || return 1
+    assert_eq "cs: cannot lock $lock: not a regular file
+Error: cs -group add: cs cannot take $lock; art is not added to studio" "$out" "cs -group add names the lock it cannot take" || return 1
+    assert_eq "game" "$(cat "$CS_SESSIONS_ROOT/studio/.cs/local/group/members")" "art is not on the roster" || return 1
+}
+
+# A claims' mutex a claim cannot be placed under for a reason other than
+# another cs holding it is named as such: with .checkouts/.mutex.lock no
+# regular file, job-new --self refuses and makes no job.
+test_claim_publish_names_a_claims_lock_it_cannot_take() {
+    local lock out rc=0
+    _studio_with_game || return 1
+    lock="$CS_SESSIONS_ROOT/.checkouts/.mutex.lock"
+    mkdir -p "$lock" || return 1
+    out=$(_self_job_on_game 2>&1) || rc=$?
+    assert_eq "1" "$rc" "job-new exits 1: $out" || return 1
+    assert_eq "cs: cannot lock $lock: not a regular file
+Error: cs cannot take $lock; it publishes no claim
+Error: cs -group job-new: no job made" "$out" "the refusal names the lock" || return 1
+    assert_eq "" "$(ls -A "$CS_SESSIONS_ROOT/studio/.cs/local/jobs" 2> /dev/null)" "no job is made" || return 1
 }
 
 # A coordinator edit job (--self) publishes and takes the claim on the
@@ -3108,26 +3140,15 @@ test_cs_rm_refuses_a_member_a_claim_names_once_its_confirm_is_answered() {
 # between the check and the delete: while another cs holds it, cs -rm
 # waits, then refuses, and the session stays.
 test_cs_rm_waits_for_the_claims_lock_and_refuses_without_it() {
-    local game lock holder i=0 out rc=0
+    local game lock out rc=0
     _studio_with_game || return 1
     game="$CS_SESSIONS_ROOT/game"
     mkdir -p "$CS_SESSIONS_ROOT/.checkouts" || return 1
     lock="$CS_SESSIONS_ROOT/.checkouts/.mutex.lock"
-    perl -e 'use Fcntl qw(:flock); open(my $f, ">>", $ARGV[0]) or die; flock($f, LOCK_EX) or die; open(my $h, ">", $ARGV[1]) or die; close $h; sleep 30' \
-        "$lock" "$TEST_TMPDIR/held" &
-    holder=$!
-    until [ -e "$TEST_TMPDIR/held" ]; do
-        i=$((i + 1))
-        if [ "$i" -gt 100 ]; then
-            kill "$holder" 2> /dev/null
-            echo "  FAIL: the holder never took the lock"
-            return 1
-        fi
-        sleep 0.1
-    done
+    _hold_lock "$lock" || return 1
     out=$("$CS_BIN" -rm game --force 2>&1) || rc=$?
-    kill "$holder" 2> /dev/null
-    wait "$holder" 2> /dev/null
+    kill "$HOLDER" 2> /dev/null
+    wait "$HOLDER" 2> /dev/null
     assert_eq "1" "$rc" "cs -rm exits 1: $out" || return 1
     assert_eq "Error: cs -rm: another cs holds $lock; game stays, try again" "$out" "the refusal names the lock" || return 1
     [ -d "$game/.cs" ] || { echo "  FAIL: game was removed"; return 1; }
@@ -3173,6 +3194,76 @@ test_cs_rm_refuses_a_worktree_a_claim_names_once_its_confirm_is_answered() {
         "$(printf '%s\n' "$out" | tail -n 1)" "the refusal after the answer names the job and the claim folder" || return 1
     assert_file_exists "$wt/notes.txt" "the worktree stays" || return 1
     assert_file_exists "$claim/claim" "the claim stays" || return 1
+}
+
+# cs -rm that cannot open the claims' lock says why: with .checkouts a
+# folder it cannot write and no lock file in it, the removal refuses with
+# the OS's reason, and the session stays.
+test_cs_rm_names_why_it_cannot_take_the_claims_lock() {
+    local lock out rc=0
+    create_test_session s2 > /dev/null
+    mkdir -p "$CS_SESSIONS_ROOT/.checkouts" || return 1
+    chmod 555 "$CS_SESSIONS_ROOT/.checkouts"
+    if [ -w "$CS_SESSIONS_ROOT/.checkouts" ]; then
+        chmod 755 "$CS_SESSIONS_ROOT/.checkouts"
+        return 77
+    fi
+    lock="$CS_SESSIONS_ROOT/.checkouts/.mutex.lock"
+    out=$("$CS_BIN" -rm s2 --force 2>&1) || rc=$?
+    chmod 755 "$CS_SESSIONS_ROOT/.checkouts"
+    assert_eq "1" "$rc" "cs -rm exits 1: $out" || return 1
+    assert_eq "Error: cs -rm: cs cannot take $lock (Permission denied); s2 stays" "$out" "the refusal says why" || return 1
+    [ -d "$CS_SESSIONS_ROOT/s2/.cs" ] || { echo "  FAIL: s2 was removed"; return 1; }
+}
+
+# cs -rm moves a session aside, into a hidden folder of the sessions root,
+# holding the claims' mutex, and deletes it there once it lets it go: a
+# part it cannot delete stays only in that folder, which cs names with the
+# command that removes it, and the run ends non-zero.
+test_cs_rm_names_the_folder_it_could_not_delete() {
+    local out rc=0 aside n=0 d
+    create_test_session s3 > /dev/null
+    mkdir -p "$CS_SESSIONS_ROOT/s3/stuck" || return 1
+    : > "$CS_SESSIONS_ROOT/s3/stuck/f"
+    chmod 555 "$CS_SESSIONS_ROOT/s3/stuck"
+    if rm -f "$CS_SESSIONS_ROOT/s3/stuck/f" 2> /dev/null; then
+        chmod 755 "$CS_SESSIONS_ROOT/s3/stuck"
+        return 77
+    fi
+    out=$("$CS_BIN" -rm s3 --force --delete-files 2>&1) || rc=$?
+    for d in "$CS_SESSIONS_ROOT"/.removing.*; do
+        [ -d "$d" ] || continue
+        aside="$d"
+        n=$((n + 1))
+        chmod -R u+w "$d"
+    done
+    assert_eq "1" "$rc" "cs -rm exits 1: $out" || return 1
+    assert_eq "1" "$n" "one folder is left aside" || return 1
+    assert_eq "cs -rm: cs could not delete all of $aside, where it moved s3; remove it with: rm -rf '$aside'" \
+        "$(printf '%s\n' "$out" | tail -n 1)" "the warning names the folder and its command" || return 1
+    assert_file_exists "$aside/s3/stuck/f" "the part cs could not delete is in that folder" || return 1
+    [ ! -e "$CS_SESSIONS_ROOT/s3" ] || { echo "  FAIL: s3 is still in the sessions root"; return 1; }
+}
+
+# The worktree arm takes the claims' mutex once its confirm is answered,
+# before it keeps, unlocks or warns about anything: while another cs holds
+# it, cs -rm refuses with that one line, and the worktree stays.
+test_cs_rm_of_a_worktree_takes_the_claims_lock_before_anything_else() {
+    local wt lock out rc=0
+    create_test_session_with_git wb > /dev/null
+    wt="$CS_SESSIONS_ROOT/wb@t"
+    git -C "$CS_SESSIONS_ROOT/wb" worktree add -q "$wt" -b cs/t || return 1
+    mkdir -p "$wt/.cs/local"
+    git -C "$wt" update-ref "refs/worktree/cs/parked/$(git -C "$wt" rev-parse HEAD)" HEAD || return 1
+    mkdir -p "$CS_SESSIONS_ROOT/.checkouts" || return 1
+    lock="$CS_SESSIONS_ROOT/.checkouts/.mutex.lock"
+    _hold_lock "$lock" || return 1
+    out=$("$CS_BIN" -rm wb@t --force 2>&1) || rc=$?
+    kill "$HOLDER" 2> /dev/null
+    wait "$HOLDER" 2> /dev/null
+    assert_eq "1" "$rc" "cs -rm exits 1: $out" || return 1
+    assert_eq "Error: cs -rm: another cs holds $lock; wb@t stays, try again" "$out" "the refusal is its one line" || return 1
+    [ -d "$wt/.cs" ] || { echo "  FAIL: the worktree was removed"; return 1; }
 }
 
 # cs -rm of a group that has jobs with no outcome is refused, naming each,
@@ -3278,7 +3369,8 @@ run_test test_a_member_left_out_is_named_once_when_the_resume_fails
 run_test test_job_new_writes_the_record_and_jobs_lists_it
 run_test test_job_new_refuses_a_job_it_cannot_record
 run_test test_job_new_waits_for_the_roster_lock_and_refuses_without_it
-run_test test_job_new_and_group_rm_name_a_roster_lock_they_cannot_take
+run_test test_group_verbs_name_a_roster_lock_they_cannot_take
+run_test test_claim_publish_names_a_claims_lock_it_cannot_take
 run_test test_job_new_self_holds_the_checkout_for_one_job
 run_test test_job_new_self_refuses_while_the_members_session_runs
 run_test test_commit_paths_with_a_job_commits_and_records_each_commit
@@ -3356,6 +3448,9 @@ run_test test_cs_rm_refuses_a_member_a_live_claim_names
 run_test test_cs_rm_refuses_a_member_a_claim_names_once_its_confirm_is_answered
 run_test test_cs_rm_waits_for_the_claims_lock_and_refuses_without_it
 run_test test_cs_rm_refuses_a_worktree_a_claim_names_once_its_confirm_is_answered
+run_test test_cs_rm_names_why_it_cannot_take_the_claims_lock
+run_test test_cs_rm_names_the_folder_it_could_not_delete
+run_test test_cs_rm_of_a_worktree_takes_the_claims_lock_before_anything_else
 run_test test_cs_rm_refuses_a_member_while_a_claim_holds_a_nul
 run_test test_cs_rm_refuses_a_group_with_open_jobs
 run_test test_cs_rm_force_abandons_a_groups_open_jobs

@@ -3688,6 +3688,33 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 
+    // The picker's delete takes the claims' mutex, .checkouts/.mutex.lock,
+    // as `cs -rm` does, so no claim lands between its check and the delete:
+    // while another holds it past the wait, the delete refuses and the
+    // session stays.
+    #[test]
+    fn remove_session_path_refuses_while_another_holds_the_claims_lock() {
+        let root = std::env::temp_dir().join(format!("cs-rm-claims-lock-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let game = root.join("game");
+        fs::create_dir_all(game.join(".cs/local")).unwrap();
+        fs::create_dir_all(root.join(".checkouts")).unwrap();
+        let lock = root.join(".checkouts/.mutex.lock");
+        let holder = fs::File::create(&lock).unwrap();
+        holder.lock().unwrap();
+        let every = RemoveGrants { past_live_lock: true, unowned_files: true };
+
+        let result = remove_session_path(&root, "game", &game, every);
+
+        assert_eq!(
+            result.map_err(|e| e.to_string()),
+            Err(format!("another cs holds {}; game stays, try again", lock.display()))
+        );
+        assert!(game.join(".cs/local").is_dir(), "the session is left whole");
+        drop(holder);
+        let _ = fs::remove_dir_all(&root);
+    }
+
     // A claim folder cs cannot list or search could hold a live claim on the
     // member, so `cs -rm` refuses it, naming the folder (_claim_folders,
     // lib/54-checkouts.sh), and so does the picker, in its words; a claim
