@@ -201,16 +201,17 @@ _CS_LOCAL_NAMES='
  unchanged uncopied unpinned unpinned_files unread unreadable unruled unsigned
  untargeted until untracked untracked_count untracked_listing untrusted unusable_age up
  update_arg update_cache_dir updated upper upto url usage use_age
- used user users_copies uuid v v1 v2 val
- value value_max valued var var_name vault vault_locked ver
- verb verdict version via via_tmux w w1 w2
- w3 w5 wait waited wakes want warn was
- weight what when where wholesale why width window
- with_sig within witness witness_file wk woke word words
- wrap_w wrc writer writes written wt wt_base wt_base_dir
- wt_base_name wt_branch wt_common wt_count wt_dir wt_dirty wt_json wt_listing
- wt_name wt_real wt_root wt_shown wt_task wt_them wt_top wt_untracked
- x xy y y1 y2 yes zsh_completion_dirs zsh_dir
+ used user users_copies utf8_rc uuid v v1 v2
+ val value value_max valued var var_name vault vault_locked
+ ver verb verdict version via via_tmux w w1
+ w2 w3 w5 wait waited wakes want warn
+ was weight what when where wholesale why width
+ window with_sig within witness witness_file wk woke word
+ words wrap_w wrc writer writes written wt wt_base
+ wt_base_dir wt_base_name wt_branch wt_common wt_count wt_dir wt_dirty wt_json
+ wt_listing wt_name wt_real wt_root wt_shown wt_task wt_them wt_top
+ wt_untracked x xy y y1 y2 yes zsh_completion_dirs
+ zsh_dir
 '
 _cs_exported=$(compgen -e)
 for _cs_name in $_cs_exported; do
@@ -16887,7 +16888,7 @@ cs_checkout_claim() {  # folder -> rc 0 claim; 1 none, nothing printed; 3 stale;
 # reads and bash 3.2 ends the line there, so such a claim names no member
 # cs can tell; its readers count it as broken.
 _claim_holds_nul() {  # file
-    [ "$(LC_ALL=C tr -cd '\000' < "$1" 2>/dev/null | wc -c | tr -d ' ')" != 0 ]
+    [ "$(env LC_ALL=C tr -cd '\000' 2>/dev/null < "$1" | wc -c | tr -d ' ')" != 0 ]
 }
 
 # The claim in claim folder <dir>, as cs_checkout_claim prints it: claim,
@@ -17495,8 +17496,8 @@ _claim_unrestored_rewrite() {  # claim dir, mark, line or ""
 }
 
 # The lines of claim folder <dir>'s unrestored file (_claim_set_unrestored),
-# "<epoch> ? <pid>" or "<epoch> <sha or ->" each, in the order the calls
-# began; nothing when it has none. rc 1 when it cannot be read. The one
+# "<epoch> ? <pid>", "<epoch> <sha or ->" or "<epoch> ! <sha>" each, in
+# the order the calls began; nothing when it has none. rc 1 when it cannot be read. The one
 # reader of unrestored.
 _claim_unrestored() {  # claim dir
     local line
@@ -18927,9 +18928,11 @@ _group_consents() {  # group, member
 
 # True when <path> is valid UTF-8: jq reads --arg as UTF-8 and writes
 # each byte that is not as U+FFFD, so a deny rule it wrote for such a path
-# would name another one.
+# would name another one. rc 1 when it is not; rc 2 when jq fails.
 _group_utf8_ok() {  # path
-    [ "$(jq -rn --arg path "$1" '$path')" = "$1" ]
+    local out
+    out=$(jq -rn --arg path "$1" '$path') || return 2
+    [ "$out" = "$1" ]
 }
 
 # The folder a member's claude is given: the physical folder its
@@ -18938,7 +18941,7 @@ _group_utf8_ok() {  # path
 # Claude Code would read as a pattern ([, ], *, ?) or that holds a line
 # break, or one that is not valid UTF-8 (_group_utf8_ok).
 _group_member_folder() {  # member
-    local m="$1" dir phys sub
+    local m="$1" dir phys sub rc=0
     case "$m" in
         *@* | */* | . | ..) printf 'its name is not a base session name\n'; return 1 ;;
     esac
@@ -18960,7 +18963,12 @@ _group_member_folder() {  # member
     case "$phys" in
         *[][*?]* | *$'\n'*) printf 'its path holds [, ], *, ? or a line break\n'; return 1 ;;
     esac
-    _group_utf8_ok "$phys" || { printf 'its path is not valid UTF-8\n'; return 1; }
+    _group_utf8_ok "$phys" || rc=$?
+    case "$rc" in
+        0) ;;
+        1) printf 'its path is not valid UTF-8\n'; return 1 ;;
+        *) printf 'cs cannot run jq to check its path\n'; return 1 ;;
+    esac
     printf '%s\n' "$phys"
 }
 
@@ -18981,7 +18989,7 @@ _group_member_folder() {  # member
 # Anything else attaches nothing.
 _GROUP_ATTACH_NAMED=""
 _group_attach_args() {  # session name
-    local name="$1" members m out folders="" deny spelled unruled="" not_utf8=""
+    local name="$1" members m out folders="" deny spelled unruled="" not_utf8="" utf8_rc
     case "$name" in
         *@*) return 0 ;;
     esac
@@ -18995,11 +19003,13 @@ _group_attach_args() {  # session name
                 case "$spelled" in
                     *[][*?]* | *$'\n'*) unruled=1 ;;
                     *)
-                        if _group_utf8_ok "$spelled"; then
-                            folders="$folders$spelled"$'\n'
-                        else
-                            not_utf8=1
-                        fi
+                        utf8_rc=0
+                        _group_utf8_ok "$spelled" || utf8_rc=$?
+                        case "$utf8_rc" in
+                            0) folders="$folders$spelled"$'\n' ;;
+                            1) not_utf8=1 ;;
+                            *) error "$name: cs cannot run jq to check the sessions root's spelling $spelled of member $m, so it cannot write its claude's deny rules. Fix jq, then reopen." ;;
+                        esac
                         ;;
                 esac
             fi

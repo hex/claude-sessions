@@ -239,7 +239,7 @@ cs_checkout_claim() {  # folder -> rc 0 claim; 1 none, nothing printed; 3 stale;
 # reads and bash 3.2 ends the line there, so such a claim names no member
 # cs can tell; its readers count it as broken.
 _claim_holds_nul() {  # file
-    [ "$(LC_ALL=C tr -cd '\000' < "$1" 2>/dev/null | wc -c | tr -d ' ')" != 0 ]
+    [ "$(env LC_ALL=C tr -cd '\000' 2>/dev/null < "$1" | wc -c | tr -d ' ')" != 0 ]
 }
 
 # The claim in claim folder <dir>, as cs_checkout_claim prints it: claim,
@@ -847,8 +847,8 @@ _claim_unrestored_rewrite() {  # claim dir, mark, line or ""
 }
 
 # The lines of claim folder <dir>'s unrestored file (_claim_set_unrestored),
-# "<epoch> ? <pid>" or "<epoch> <sha or ->" each, in the order the calls
-# began; nothing when it has none. rc 1 when it cannot be read. The one
+# "<epoch> ? <pid>", "<epoch> <sha or ->" or "<epoch> ! <sha>" each, in
+# the order the calls began; nothing when it has none. rc 1 when it cannot be read. The one
 # reader of unrestored.
 _claim_unrestored() {  # claim dir
     local line

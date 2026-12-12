@@ -101,9 +101,11 @@ _group_consents() {  # group, member
 
 # True when <path> is valid UTF-8: jq reads --arg as UTF-8 and writes
 # each byte that is not as U+FFFD, so a deny rule it wrote for such a path
-# would name another one.
+# would name another one. rc 1 when it is not; rc 2 when jq fails.
 _group_utf8_ok() {  # path
-    [ "$(jq -rn --arg path "$1" '$path')" = "$1" ]
+    local out
+    out=$(jq -rn --arg path "$1" '$path') || return 2
+    [ "$out" = "$1" ]
 }
 
 # The folder a member's claude is given: the physical folder its
@@ -112,7 +114,7 @@ _group_utf8_ok() {  # path
 # Claude Code would read as a pattern ([, ], *, ?) or that holds a line
 # break, or one that is not valid UTF-8 (_group_utf8_ok).
 _group_member_folder() {  # member
-    local m="$1" dir phys sub
+    local m="$1" dir phys sub rc=0
     case "$m" in
         *@* | */* | . | ..) printf 'its name is not a base session name\n'; return 1 ;;
     esac
@@ -134,7 +136,12 @@ _group_member_folder() {  # member
     case "$phys" in
         *[][*?]* | *$'\n'*) printf 'its path holds [, ], *, ? or a line break\n'; return 1 ;;
     esac
-    _group_utf8_ok "$phys" || { printf 'its path is not valid UTF-8\n'; return 1; }
+    _group_utf8_ok "$phys" || rc=$?
+    case "$rc" in
+        0) ;;
+        1) printf 'its path is not valid UTF-8\n'; return 1 ;;
+        *) printf 'cs cannot run jq to check its path\n'; return 1 ;;
+    esac
     printf '%s\n' "$phys"
 }
 
@@ -155,7 +162,7 @@ _group_member_folder() {  # member
 # Anything else attaches nothing.
 _GROUP_ATTACH_NAMED=""
 _group_attach_args() {  # session name
-    local name="$1" members m out folders="" deny spelled unruled="" not_utf8=""
+    local name="$1" members m out folders="" deny spelled unruled="" not_utf8="" utf8_rc
     case "$name" in
         *@*) return 0 ;;
     esac
@@ -169,11 +176,13 @@ _group_attach_args() {  # session name
                 case "$spelled" in
                     *[][*?]* | *$'\n'*) unruled=1 ;;
                     *)
-                        if _group_utf8_ok "$spelled"; then
-                            folders="$folders$spelled"$'\n'
-                        else
-                            not_utf8=1
-                        fi
+                        utf8_rc=0
+                        _group_utf8_ok "$spelled" || utf8_rc=$?
+                        case "$utf8_rc" in
+                            0) folders="$folders$spelled"$'\n' ;;
+                            1) not_utf8=1 ;;
+                            *) error "$name: cs cannot run jq to check the sessions root's spelling $spelled of member $m, so it cannot write its claude's deny rules. Fix jq, then reopen." ;;
+                        esac
                         ;;
                 esac
             fi
