@@ -239,6 +239,24 @@ test_hidden_commands_are_exempt_from_completion_coverage() {
     assert_output_not_contains "$cmds" "-complete" "-complete is plumbing and must stay out of the user-facing flag list" || return 1
 }
 
+# The entries the linked-group skills drive, -group and -commit-paths, are
+# hidden: no help text names them, neither has a verb help of its own, and
+# no completion script offers them (design test 11).
+test_the_group_entries_are_absent_from_help_and_completions() {
+    local verb out rc file
+    for verb in -group -commit-paths; do
+        out=$("$CS_FILE" -help 2>&1) || { echo "  FAIL: cs -help exited non-zero: $out"; return 1; }
+        assert_eq "" "$(printf '%s\n' "$out" | grep -E -- "(^|[^A-Za-z-])$verb([^A-Za-z-]|\$)")" "cs -help names no $verb" || return 1
+        rc=0
+        out=$("$CS_FILE" "$verb" --help 2>&1) || rc=$?
+        assert_eq "1" "$rc" "cs $verb --help exits 1" || return 1
+        assert_eq "No help recorded for $verb. Run: cs -help" "$out" "cs $verb --help has no help of its own" || return 1
+        for file in "$ZSH_COMP" "$BASH_COMP"; do
+            assert_eq "" "$(grep -E -- "(^|[^A-Za-z-])$verb([^A-Za-z-]|\$)" "$file")" "${file##*/} offers no $verb" || return 1
+        done
+    done
+}
+
 test_secrets_extraction_is_sane() {
     local cmds
     cmds=$(secrets_subcommands)
@@ -547,6 +565,7 @@ run_test test_zsh_completion_does_not_enumerate_when_completing_a_flag
 run_test test_completions_delegate_session_enumeration_to_cs
 run_test test_dispatch_extraction_is_sane
 run_test test_hidden_commands_are_exempt_from_completion_coverage
+run_test test_the_group_entries_are_absent_from_help_and_completions
 run_test test_zsh_completion_covers_all_commands
 run_test test_bash_completion_covers_all_commands
 run_test test_secrets_extraction_is_sane

@@ -1,0 +1,1177 @@
+# ABOUTME: Linked groups: a base session's roster of member sessions, whose folders its claude
+# ABOUTME: is given with --add-dir, and the consent each member gave to be spawned by it.
+
+# Captured functions here print and return codes and never warn or exit; the
+# caller does.
+
+# The group's own name and folder, from the environment of the session the
+# hidden verb runs in: a base session. Sets _GROUP_NAME and _GROUP_DIR. The
+# name is its folder's one name (_session_entry_name), whatever spelling or
+# link the session was opened as, so a claim, a take or a consent file never
+# records a name the group's claims are not found by. A session whose folder
+# only links reach has no one name, and is refused; with "jobs" (a verb that
+# lists or closes jobs) the refusal also says how to finish an open job
+# (_group_link_only_why_open).
+_group_require_current() {  # [jobs]
+    local name="${CLAUDE_SESSION_NAME:-}" one
+    [ -n "$name" ] || error "cs -group runs inside the group's own session; CLAUDE_SESSION_NAME is not set"
+    case "$name" in
+        *@*) error "cs -group: $name is a feature; a group is a base session" ;;
+    esac
+    ( validate_session_name "$name" ) > /dev/null 2>&1 \
+        || error "cs -group: CLAUDE_SESSION_NAME is not a session name: $name"
+    is_session_dir "$SESSIONS_ROOT/$name" || error "cs -group: $name is not a session"
+    if ! one=$(_session_entry_name "$name"); then
+        [ "${1:-}" != jobs ] || error "cs -group: $(_group_link_only_why_open "$name")"
+        error "cs -group: $(_session_link_only_why "$name")"
+    fi
+    _GROUP_NAME="$one"
+    _GROUP_DIR="$SESSIONS_ROOT/$one"
+}
+
+# Why the session <name> cannot be a group, as _session_link_only_why says,
+# and, when the folder its link leads to holds an open job (a job file and
+# no outcome), how to finish that job: put the folder back under the
+# sessions root, then close the job. One line (captured).
+_group_link_only_why_open() {  # name
+    local why phys d open="" n=0
+    why=$(_session_link_only_why "$1")
+    if phys=$(cd -P -- "$SESSIONS_ROOT/$1" 2> /dev/null && pwd -P); then
+        for d in "$phys/.cs/local/jobs"/*; do
+            [ -f "$d/job" ] && [ ! -e "$d/outcome" ] && _job_id_ok "${d##*/}" || continue
+            open="${open:+$open, }${d##*/}"
+            n=$((n + 1))
+        done
+    fi
+    case "$n" in
+        0) printf '%s\n' "$why" ;;
+        1) printf '%s; job %s is open: to finish it, put the folder back under the sessions root, then close the job\n' "$why" "$open" ;;
+        *) printf '%s; jobs %s are open: to finish them, put the folder back under the sessions root, then close the jobs\n' "$why" "$open" ;;
+    esac
+}
+
+# cs -group add <member> --consent yes|no
+# cs -group rm <member>
+# cs -group list --porcelain   "<member>\037<yes|no>\037<attached, or not attached: why>"
+# cs -group job-new --member <m> --mode write|read (--write <path>)... [--self] --brief <file>
+#                              stdout: the job's id
+# cs -group jobs --porcelain   "<id>\037<member>\037<state>\037<last route or ->\037<outcome or ->"
+# cs -group job-send <id>
+# cs -group job-close <id> --as done|failed|abandoned
+# Hidden: the user-only /group skill and the /job skill run it inside the
+# group's session.
+run_group() {
+    local verb="${1:-}"
+    [ $# -gt 0 ] && shift
+    case "$verb" in
+        add) _group_require_current; _group_add "$@" ;;
+        rm) _group_require_current; _group_rm "$@" ;;
+        list) _group_require_current; _group_list "$@" ;;
+        job-new) _group_require_current; _job_new "$@" ;;
+        job-send) _group_require_current; _job_send "$@" ;;
+        jobs) _group_require_current jobs; _job_list "$@" ;;
+        job-close) _group_require_current jobs; _job_close_verb "$@" ;;
+        *) error "Usage: cs -group add <member> --consent yes|no | rm <member> | list --porcelain | job-new ... | job-send <id> | jobs --porcelain | job-close <id> --as done|failed|abandoned" ;;
+    esac
+}
+
+# The member names of the group whose folder is <group dir>, one per line, as
+# its roster holds them. rc 1 when it has no roster or the roster is empty.
+_group_members() {  # group dir
+    local roster="$1/.cs/local/group/members" line any=""
+    [ -f "$roster" ] || return 1
+    while IFS= read -r line || [ -n "$line" ]; do
+        [ -n "$line" ] || continue
+        printf '%s\n' "$line"
+        any=1
+    done < "$roster"
+    [ -n "$any" ]
+}
+
+# True when the consent file of <group> names <member>: the member's user
+# said yes, at /group add, to the group spawning it with a job.
+_group_consents() {  # group, member
+    local file="$SESSIONS_ROOT/.groups/consent/$1" line
+    [ -f "$file" ] || return 1
+    while IFS= read -r line || [ -n "$line" ]; do
+        [ "$line" != "$2" ] || return 0
+    done < "$file"
+    return 1
+}
+
+# The folder a member's claude is given: the physical folder its
+# sessions-root entry leads to (cd -P). rc 1 prints why it cannot be given:
+# its name, a folder that is gone, no session there, a locked vault, or a
+# path Claude Code would read as a pattern ([, ], *, ?) or that holds a line
+# break.
+_group_member_folder() {  # member
+    local m="$1" dir phys sub
+    case "$m" in
+        *@* | */* | . | ..) printf 'its name is not a base session name\n'; return 1 ;;
+    esac
+    ( validate_session_name "$m" ) > /dev/null 2>&1 \
+        || { printf 'its name is not a base session name\n'; return 1; }
+    dir="$SESSIONS_ROOT/$m"
+    [ -e "$dir" ] || { printf 'its folder is gone\n'; return 1; }
+    is_session_dir "$dir" || { printf 'it is not a session\n'; return 1; }
+    if _unattended_session_encrypted "$dir"; then
+        for sub in $CS_VAULT_LINKS; do
+            if [ -L "$dir/.cs/$sub" ] && [ ! -e "$dir/.cs/$sub" ]; then
+                printf 'its vault is locked\n'
+                return 1
+            fi
+        done
+    fi
+    phys=$(cd -P -- "$dir" 2>/dev/null && pwd -P && printf x) || { printf 'cs cannot read its folder\n'; return 1; }
+    phys="${phys%?x}"
+    case "$phys" in
+        *[][*?]* | *$'\n'*) printf 'its path holds [, ], *, ? or a line break\n'; return 1 ;;
+    esac
+    printf '%s\n' "$phys"
+}
+
+# Called by _claude_launch_args for every start: a base session with a roster
+# gets one --add-dir=<folder> token per member it can attach, appended to
+# _CS_CLAUDE_ARGS after the rails and before the site's arguments, each
+# folder in the = form so the prompt after the options is never read as one
+# more folder. Then --settings and the group's deny.json, written whole at
+# this start (_group_deny_json), as two tokens. Its rules cover each
+# attached member's physical folder and, when the sessions root spells the
+# member's path another way ($SESSIONS_ROOT/<member> through a link), that
+# spelling too, after the physical one. A spelling holding [, ], *, ? or a
+# line break gets no rule, as a rule would read it as a pattern; member
+# names hold none, so only the root can, and one line says so. A member
+# left out is named on one line and gets no rule. Each line is printed once
+# per process (the resume that fails starts claude a second time).
+# Anything else attaches nothing.
+_GROUP_ATTACH_NAMED=""
+_group_attach_args() {  # session name
+    local name="$1" members m out folders="" deny spelled unruled=""
+    case "$name" in
+        *@*) return 0 ;;
+    esac
+    members=$(_group_members "$SESSIONS_ROOT/$name") || return 0
+    while IFS= read -r m; do
+        if out=$(_group_member_folder "$m"); then
+            _CS_CLAUDE_ARGS+=("--add-dir=$out")
+            folders="$folders$out"$'\n'
+            spelled="$SESSIONS_ROOT/$m"
+            if [ "$spelled" != "$out" ]; then
+                case "$spelled" in
+                    *[][*?]* | *$'\n'*) unruled=1 ;;
+                    *) folders="$folders$spelled"$'\n' ;;
+                esac
+            fi
+        elif [ -z "$_GROUP_ATTACH_NAMED" ]; then
+            warn "$name: member $m is not attached: $out. Remove it with /group remove $m, or fix it and reopen."
+        fi
+    done <<< "$members"
+    if [ -n "$unruled" ] && [ -z "$_GROUP_ATTACH_NAMED" ]; then
+        warn "$name: the sessions root $SESSIONS_ROOT holds [, ], *, ? or a line break, so its claude is denied its members' .cs folders by their physical paths only. Reach the sessions root by a path without them."
+    fi
+    _GROUP_ATTACH_NAMED=1
+    deny="$SESSIONS_ROOT/$name/.cs/local/group/deny.json"
+    cs_write_atomic "$deny" _group_deny_json "$folders" \
+        || error "$name: cs cannot write $deny, so its claude would start free to write in its members' .cs folders. Fix it, then reopen."
+    _CS_CLAUDE_ARGS+=(--settings "$deny")
+}
+
+# The settings a group's claude starts with (architecture 7.10, design 3.3,
+# step 0): for each member folder of <folders>, one per line, a deny rule
+# per tool (Edit, Write, NotebookEdit) and per letter case of .cs (.cs, .cS,
+# .Cs, .CS), on that folder's .cs/**. Each folder is absolute, so "/" before
+# it makes the //abs form, which Claude Code roots at /; a single leading /
+# roots a rule at the settings file's folder. The folders hold no [, ], *, ?
+# or line break (_group_member_folder for a physical folder,
+# _group_attach_args for the sessions root's spelling), which a rule would
+# read as a pattern.
+_group_deny_json() {  # folders
+    jq -n --arg folders "$1" '
+        {permissions: {deny: [
+            $folders | split("\n")[] | select(length > 0) as $x
+            | ("Edit", "Write", "NotebookEdit") as $tool
+            | (".cs", ".cS", ".Cs", ".CS") as $spell
+            | "\($tool)(/\($x)/\($spell)/**)"
+        ]}}'
+}
+
+# <file>'s lines, then <line> when it is not among them.
+_group_lines_with() {  # file, line
+    local l
+    if [ -f "$1" ]; then
+        while IFS= read -r l || [ -n "$l" ]; do
+            [ -z "$l" ] || [ "$l" = "$2" ] || printf '%s\n' "$l"
+        done < "$1"
+    fi
+    printf '%s\n' "$2"
+}
+
+# <file>'s lines but <line>.
+_group_lines_without() {  # file, line
+    local l
+    [ -f "$1" ] || return 0
+    while IFS= read -r l || [ -n "$l" ]; do
+        [ -z "$l" ] || [ "$l" = "$2" ] || printf '%s\n' "$l"
+    done < "$1"
+}
+
+# Writes <file> whole as <file>'s lines with <line> added (add) or taken out
+# (rm); a file left with no line is removed.
+_group_rewrite() {  # add|rm, file, line
+    local tmp
+    if [ "$1" = add ]; then
+        cs_write_atomic "$2" _group_lines_with "$2" "$3"
+        return
+    fi
+    [ -f "$2" ] || return 0
+    tmp=$(_group_lines_without "$2" "$3") || return 1
+    if [ -z "$tmp" ]; then
+        rm -f -- "$2"
+    else
+        cs_write_atomic "$2" _group_lines_without "$2" "$3"
+    fi
+}
+
+# True when <member> is on the roster of the current group.
+_group_has_member() {  # member
+    local members m
+    members=$(_group_members "$_GROUP_DIR") || return 1
+    while IFS= read -r m; do
+        [ "$m" != "$1" ] || return 0
+    done <<< "$members"
+    return 1
+}
+
+# The roster entry of the current group that is session <name>'s folder
+# (-ef), printed; rc 1 when there is none. A link to a member's folder, or
+# the member typed in another letter case, is that member.
+_group_member_as() {  # name
+    local members r
+    members=$(_group_members "$_GROUP_DIR") || return 1
+    while IFS= read -r r; do
+        if [ "$r" = "$1" ] || [ "$SESSIONS_ROOT/$r" -ef "$SESSIONS_ROOT/$1" ]; then
+            printf '%s\n' "$r"
+            return 0
+        fi
+    done <<< "$members"
+    return 1
+}
+
+# The name of a group whose roster names the session whose folder is
+# <dir> (-ef, so a member typed in another letter case or a link to its
+# folder counts), the first in name order; rc 1 when no group does.
+_group_holding() {  # session dir
+    local entry r members
+    for entry in "$SESSIONS_ROOT"/* "$SESSIONS_ROOT"/.[!.]* "$SESSIONS_ROOT"/..?*; do
+        [ -f "$entry/.cs/local/group/members" ] || continue
+        members=$(_group_members "$entry") || continue
+        while IFS= read -r r; do
+            if [ "$SESSIONS_ROOT/$r" -ef "$1" ]; then
+                printf '%s\n' "${entry##*/}"
+                return 0
+            fi
+        done <<< "$members"
+    done
+    return 1
+}
+
+# Adds a member by the name its sessions-root entry has on disk, refusing a
+# feature, a name that is no session, a group, an encrypted session and the
+# group itself, and a session already on the roster; the last two are told
+# by the folders (-ef), never by how the name is spelled. A group is no
+# member of another group: the add is refused in a session a roster names,
+# and in an encrypted session (design F15).
+_group_add() {  # member --consent yes|no
+    local m="${1:-}" consent="" roster consent_file lock same as=""
+    [ $# -gt 0 ] && shift
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --consent)
+                [ $# -ge 2 ] || error "Usage: cs -group add <member> --consent yes|no"
+                consent="$2"
+                shift 2
+                ;;
+            *) error "Usage: cs -group add <member> --consent yes|no" ;;
+        esac
+    done
+    [ -n "$m" ] || error "Usage: cs -group add <member> --consent yes|no"
+    case "$consent" in
+        yes | no) ;;
+        *) error "Usage: cs -group add <member> --consent yes|no" ;;
+    esac
+    ! _unattended_session_encrypted "$_GROUP_DIR" \
+        || error "cs -group add: $_GROUP_NAME is encrypted; an encrypted session is no group, as its jobs' briefs would be kept in plaintext"
+    if same=$(_group_holding "$_GROUP_DIR"); then
+        error "cs -group add: $_GROUP_NAME is a member of the group $same; a member is not a group"
+    fi
+    case "$m" in
+        *@*) error "cs -group add: $m is a feature; a member is a base session" ;;
+    esac
+    ( validate_session_name "$m" ) > /dev/null 2>&1 \
+        || error "cs -group add: $m is not a session name"
+    m=$(_on_disk_session_name "$m")
+    [ ! "$SESSIONS_ROOT/$m" -ef "$_GROUP_DIR" ] || error "cs -group add: $m is this group itself"
+    is_session_dir "$SESSIONS_ROOT/$m" || error "cs -group add: $m is not a session"
+    ! _group_members "$SESSIONS_ROOT/$m" > /dev/null \
+        || error "cs -group add: $m is a group (it has members of its own); a member is not a group"
+    ! _unattended_session_encrypted "$SESSIONS_ROOT/$m" \
+        || error "cs -group add: $m is encrypted; a group takes no encrypted session as a member"
+    roster="$_GROUP_DIR/.cs/local/group/members"
+    consent_file="$SESSIONS_ROOT/.groups/consent/$_GROUP_NAME"
+    cs_mkdir_inside "$_GROUP_DIR/.cs/local/group" || error "cs -group add: cannot make $_GROUP_DIR/.cs/local/group"
+    mkdir -p -- "$SESSIONS_ROOT/.groups/consent" || error "cs -group add: cannot make $SESSIONS_ROOT/.groups/consent"
+    lock="$_GROUP_DIR/.cs/local/group/roster.lock"
+    _cs_lock "$lock" 10 || error "cs -group add: another cs -group holds $lock; try again"
+    if same=$(_group_member_as "$m"); then
+        _cs_unlock "$lock"
+        [ "$same" = "$m" ] || as=", as $same"
+        error "cs -group add: $m is already a member of $_GROUP_NAME$as; to change its consent, remove it with /group remove $same and add it again"
+    fi
+    if [ "$consent" = yes ]; then
+        _group_rewrite add "$consent_file" "$m" || { _cs_unlock "$lock"; error "cs -group add: cannot write $consent_file"; }
+    else
+        _group_rewrite rm "$consent_file" "$m" || { _cs_unlock "$lock"; error "cs -group add: cannot write $consent_file"; }
+    fi
+    _group_rewrite add "$roster" "$m" || { _cs_unlock "$lock"; error "cs -group add: cannot write $roster"; }
+    _cs_unlock "$lock"
+    info "$_GROUP_NAME: added $m (consent to be spawned with a job: $consent). It is attached at $_GROUP_NAME's next start."
+}
+
+# The jobs of the group whose folder is <group dir> that have a record and
+# no outcome, one "<id>\037<member>" line each, in name order.
+_group_open_jobs() {  # group dir
+    local d
+    for d in "$1/.cs/local/jobs"/*; do
+        [ -d "$d" ] && [ ! -e "$d/outcome" ] || continue
+        _job_record "$1" "${d##*/}" || continue
+        printf '%s\037%s\n' "${d##*/}" "$_JOB_MEMBER"
+    done
+}
+
+# The group that cs -rm takes with the sessions-root entry <name>: prints
+# the folder's one name (_session_entry_name), which its jobs' claims and
+# its consent file use. rc 1 when <name> is a link to a folder another
+# entry is: that entry, and the group, stay. rc 2 when only links reach the
+# folder, so it has no one name.
+_group_removed_by() {  # name
+    local one
+    one=$(_session_entry_name "$1") || return 2
+    [ "$one" = "$(_on_disk_session_name "$1")" ] || return 1
+    printf '%s\n' "$one"
+}
+
+# Refuses cs -rm of the entry <name> while the group it takes has jobs with
+# no outcome (architecture 5.8), naming each; cs -rm --force closes them
+# instead (_group_abandon_jobs). Called directly.
+_refuse_group_with_open_jobs() {  # name
+    local jobs line group rc=0 listed=""
+    jobs=$(_group_open_jobs "$SESSIONS_ROOT/$1")
+    [ -n "$jobs" ] || return 0
+    group=$(_group_removed_by "$1") || rc=$?
+    case "$rc" in
+        0) ;;
+        1) return 0 ;;
+        *) error "cs -rm: $(_group_link_only_why_open "$1")" ;;
+    esac
+    while IFS= read -r line; do
+        listed="${listed:+$listed, }$group/${line%%$'\037'*} (${line#*$'\037'})"
+    done <<< "$jobs"
+    error "cs -rm: $1 has jobs with no outcome: $listed; close each with /job close <id> in $1, or add --force to close each as abandoned"
+}
+
+# Closes as abandoned each job with no outcome of the group cs -rm --force
+# takes with the entry <name> (_job_close, which releases its claim), before
+# the group goes. Called directly: a close that fails stops the removal.
+_group_abandon_jobs() {  # name
+    local jobs line group rc=0
+    jobs=$(_group_open_jobs "$SESSIONS_ROOT/$1")
+    [ -n "$jobs" ] || return 0
+    group=$(_group_removed_by "$1") || rc=$?
+    case "$rc" in
+        0) ;;
+        1) return 0 ;;
+        *) error "cs -rm: $(_group_link_only_why_open "$1")" ;;
+    esac
+    while IFS= read -r line; do
+        _job_close "$group" "${line%%$'\037'*}" abandoned
+    done <<< "$jobs"
+}
+
+# Removes the consent file of group <group> once cs -rm removed it, so a
+# session given its name later is spawned by no member's word.
+_group_forget() {  # group
+    rm -f -- "$SESSIONS_ROOT/.groups/consent/$1" \
+        || error "cs -rm removed $1, but not its consent file $SESSIONS_ROOT/.groups/consent/$1; delete it by hand"
+}
+
+# The id of a job of the current group for <member> with no outcome, the
+# first in name order; rc 1 when there is none.
+_group_open_job_for() {  # member
+    local jobs line
+    jobs=$(_group_open_jobs "$_GROUP_DIR")
+    while IFS= read -r line; do
+        [ -n "$line" ] && [ "${line#*$'\037'}" = "$1" ] || continue
+        printf '%s\n' "${line%%$'\037'*}"
+        return 0
+    done <<< "$jobs"
+    return 1
+}
+
+_group_rm() {  # member
+    local m="${1:-}" roster consent_file lock open
+    [ $# -eq 1 ] && [ -n "$m" ] || error "Usage: cs -group rm <member>"
+    roster="$_GROUP_DIR/.cs/local/group/members"
+    consent_file="$SESSIONS_ROOT/.groups/consent/$_GROUP_NAME"
+    lock="$_GROUP_DIR/.cs/local/group/roster.lock"
+    [ -d "$_GROUP_DIR/.cs/local/group" ] || error "cs -group rm: $m is not a member of $_GROUP_NAME"
+    _cs_lock "$lock" 10 || error "cs -group rm: another cs -group holds $lock; try again"
+    if ! _group_has_member "$m"; then
+        _cs_unlock "$lock"
+        error "cs -group rm: $m is not a member of $_GROUP_NAME"
+    fi
+    if open=$(_group_open_job_for "$m"); then
+        _cs_unlock "$lock"
+        error "cs -group rm: job $_GROUP_NAME/$open for $m is open; close it with /job close $open first"
+    fi
+    _group_rewrite rm "$roster" "$m" || { _cs_unlock "$lock"; error "cs -group rm: cannot write $roster"; }
+    _group_rewrite rm "$consent_file" "$m" || { _cs_unlock "$lock"; error "cs -group rm: cannot write $consent_file"; }
+    _cs_unlock "$lock"
+    info "$_GROUP_NAME: removed $m. A claude of $_GROUP_NAME that runs keeps its folder until its next start."
+}
+
+_group_list() {  # --porcelain
+    local members m consent out
+    [ $# -eq 1 ] && [ "$1" = --porcelain ] || error "Usage: cs -group list --porcelain"
+    members=$(_group_members "$_GROUP_DIR") || return 0
+    while IFS= read -r m; do
+        consent=no
+        ! _group_consents "$_GROUP_NAME" "$m" || consent=yes
+        if out=$(_group_member_folder "$m"); then
+            out=attached
+        else
+            out="not attached: $out"
+        fi
+        printf '%s\037%s\037%s\n' "$m" "$consent" "$out"
+    done <<< "$members"
+}
+
+# True when <id> has a job id's shape: [A-Za-z0-9._-], 1 to 40 characters,
+# not . or .. (a folder name under jobs/).
+_job_id_ok() {  # id
+    case "$1" in
+        '' | . | .. | *[!A-Za-z0-9._-]*) return 1 ;;
+    esac
+    [ "${#1}" -le 40 ]
+}
+
+# The one reader of a job record, <group dir>/.cs/local/jobs/<id>/job. Sets
+# _JOB_MEMBER, _JOB_MODE, _JOB_SELF, _JOB_CREATED and _JOB_WRITES (an array,
+# empty for a read job). rc 1 when the record is missing or a line it must
+# hold is missing or malformed. Called directly; prints nothing.
+_job_record() {  # group dir, id
+    local file="$1/.cs/local/jobs/$2/job" line
+    _JOB_MEMBER="" _JOB_MODE="" _JOB_SELF="" _JOB_CREATED=""
+    _JOB_WRITES=()
+    _job_id_ok "$2" && [ -f "$file" ] && [ ! -L "$file" ] || return 1
+    while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in
+            "member: "?*) _JOB_MEMBER="${line#member: }" ;;
+            "mode: "?*) _JOB_MODE="${line#mode: }" ;;
+            "self: "?*) _JOB_SELF="${line#self: }" ;;
+            "write: "?*) _JOB_WRITES+=("${line#write: }") ;;
+            "created: "?*) _JOB_CREATED="${line#created: }" ;;
+        esac
+    done < "$file"
+    [ -n "$_JOB_MEMBER" ] && [ -n "$_JOB_CREATED" ] || return 1
+    case "$_JOB_MODE/$_JOB_SELF" in
+        write/yes | write/no) [ ${#_JOB_WRITES[@]} -gt 0 ] ;;
+        read/yes | read/no) [ ${#_JOB_WRITES[@]} -eq 0 ] ;;
+        *) return 1 ;;
+    esac
+}
+
+# Why <path> cannot be a write-set path, on stdout; nothing, rc 0, when it
+# can: relative, no line break, no . or .. or empty component (one trailing
+# slash marks a folder), so it is spelled as git lists paths and
+# _commit_paths_in_set can match it, and no component that is .cs in any
+# letter case. "." alone is the whole checkout.
+_job_write_path_why() {  # path
+    case "$1" in
+        .) return 0 ;;
+        '') printf 'an empty path is no write-set path\n'; return 1 ;;
+        *$'\n'*) printf 'a write-set path holds no line break\n'; return 1 ;;
+        /* | .. | ../* | */.. | */../*) printf '%s leaves the member'"'"'s checkout; a write-set path is relative, with no .. component\n' "$1"; return 1 ;;
+    esac
+    case "/${1%/}/" in
+        */./* | *//*) printf '%s has a . or an empty component; write a write-set path from the checkout'"'"'s top without one (the whole checkout is .)\n' "$1"; return 1 ;;
+        */.[cC][sS]/*) printf '%s lies under .cs, the session'"'"'s own records, which a job never commits\n' "$1"; return 1 ;;
+    esac
+}
+
+# The state of job <id> of the group in <group dir>, derived, never stored:
+# closed when outcome exists; taken when the claim that names this job
+# holds taken; sent when sent has a line; else new. rc 1 when the job record
+# is broken; rc 2, printing the path cs cannot read, when the claims cannot
+# be read, as the state is then unknown.
+_job_state() {  # group dir, id
+    local dir="$1/.cs/local/jobs/$2" claim rc=0
+    [ ! -f "$dir/outcome" ] || { printf 'closed\n'; return 0; }
+    _job_record "$1" "$2" || return 1
+    claim=$(_claim_naming_job "${1##*/}" "$2") || rc=$?
+    if [ "$rc" = 2 ]; then
+        printf '%s\n' "$claim"
+        return 2
+    fi
+    if [ "$rc" = 0 ] && _job_claims_taken "$claim"; then
+        printf 'taken\n'
+    elif [ -s "$dir/sent" ]; then
+        printf 'sent\n'
+    else
+        printf 'new\n'
+    fi
+}
+
+# True when one of the claim folders <claims> lists, one per line, holds
+# taken.
+_job_claims_taken() {  # claim folders
+    local d
+    while IFS= read -r d; do
+        [ -z "$d" ] || ! _claim_has "$d" taken || return 0
+    done <<< "$1"
+    return 1
+}
+
+# The outcome line of the job in <job dir>'s outcome file, "?" when it has
+# none.
+_job_outcome_of() {  # job dir
+    local line
+    while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in
+            "outcome: "?*) printf '%s\n' "${line#outcome: }"; return 0 ;;
+        esac
+    done < "$1/outcome"
+    printf '?\n'
+}
+
+# The route of a job's last send: the second field of the last line of sent,
+# "self" for a coordinator edit job, "-" for none.
+_job_last_route() {  # group dir, id
+    local line="" last=""
+    if [ "$_JOB_SELF" = yes ]; then
+        printf 'self\n'
+        return 0
+    fi
+    if [ -f "$1/.cs/local/jobs/$2/sent" ]; then
+        while IFS= read -r line || [ -n "$line" ]; do
+            [ -z "$line" ] || last="$line"
+        done < "$1/.cs/local/jobs/$2/sent"
+    fi
+    last="${last#*$'\t'}"
+    last="${last%%$'\t'*}"
+    printf '%s\n' "${last:--}"
+}
+
+# The rows are printed once every job's state is known, so a refusal
+# prints none.
+_job_list() {  # --porcelain
+    local d id state route outcome rc rows=""
+    [ $# -eq 1 ] && [ "$1" = --porcelain ] || error "Usage: cs -group jobs --porcelain"
+    for d in "$_GROUP_DIR/.cs/local/jobs"/*; do
+        [ -d "$d" ] || continue
+        id="${d##*/}"
+        if ! _job_record "$_GROUP_DIR" "$id"; then
+            rows="$rows$(printf '%s\037-\037broken\037-\037-' "$id")"$'\n'
+            continue
+        fi
+        rc=0
+        state=$(_job_state "$_GROUP_DIR" "$id") || rc=$?
+        case "$rc" in
+            0) ;;
+            2) error "cs -group jobs: cs cannot read the claims, as $state cannot be read, so the state of job $id is unknown" ;;
+            *) state=broken ;;
+        esac
+        route=$(_job_last_route "$_GROUP_DIR" "$id")
+        outcome=-
+        [ ! -f "$d/outcome" ] || outcome=$(_job_outcome_of "$d")
+        rows="$rows$(printf '%s\037%s\037%s\037%s\037%s' "$id" "$_JOB_MEMBER" "$state" "$route" "$outcome")"$'\n'
+    done
+    printf '%s' "$rows"
+}
+
+# The job file's text for a new job.
+_job_text() {  # member, mode, self, created, write-set path...
+    local w
+    printf 'member: %s\nmode: %s\nself: %s\n' "$1" "$2" "$3"
+    local created="$4"
+    shift 4
+    for w in "$@"; do
+        printf 'write: %s\n' "$w"
+    done
+    printf 'created: %s\n' "$created"
+}
+
+_job_new() {
+    local member="" mode="" self=no brief="" folder why top rel id jobdir now w rec key
+    local -a writes=()
+    local usage="Usage: cs -group job-new --member <m> --mode write|read (--write <path>)... [--self] --brief <file>"
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --member | --mode | --write | --brief)
+                [ $# -ge 2 ] || error "$usage"
+                case "$1" in
+                    --member) member="$2" ;;
+                    --mode) mode="$2" ;;
+                    --write) writes+=("$2") ;;
+                    --brief) brief="$2" ;;
+                esac
+                shift 2
+                ;;
+            --self) self=yes; shift ;;
+            *) error "$usage" ;;
+        esac
+    done
+    [ -n "$member" ] && [ -n "$brief" ] || error "$usage"
+    case "$mode" in
+        write | read) ;;
+        *) error "$usage" ;;
+    esac
+    _group_has_member "$member" || error "cs -group job-new: $member is not a member of $_GROUP_NAME"
+    folder=$(_group_member_folder "$member") || error "cs -group job-new: $member cannot take a job: $folder"
+    [ -f "$brief" ] && [ -r "$brief" ] || error "cs -group job-new: cannot read the brief $brief"
+    if [ "$mode" = read ]; then
+        [ ${#writes[@]} -eq 0 ] || error "cs -group job-new: a read job has no write set; drop --write"
+    else
+        for w in ${writes[@]+"${writes[@]}"}; do
+            why=$(_job_write_path_why "$w") || error "cs -group job-new: $why"
+        done
+        top=$( (unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR; cd -- "$folder" && git rev-parse --show-toplevel) 2>/dev/null ) \
+            && [ -n "$top" ] && top=$(cd -P -- "$top" 2>/dev/null && pwd -P) \
+            || error "cs -group job-new: $member is not in a git checkout; a write job needs one"
+        ( unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR; cd -- "$top" && git rev-parse --verify -q HEAD ) > /dev/null 2>&1 \
+            || error "cs -group job-new: $member's checkout $top has no commit yet; a write job needs one"
+        if [ ${#writes[@]} -eq 0 ]; then
+            if [ "$folder" -ef "$top" ]; then
+                writes=(.)
+            else
+                rel="${folder#"$top"/}"
+                [ "$rel" != "$folder" ] \
+                    || error "cs -group job-new: cs cannot tell where $member's folder lies in its checkout $top; name the write set with --write"
+                writes=("$rel/")
+            fi
+        fi
+        # The helper never sees a path cs_checkout_status drops (a sessions
+        # root inside the checkout puts cs's records in it), so it could
+        # never commit one, nor one that reaches such a record through a
+        # link or by another letter case, as git lists neither.
+        for w in "${writes[@]}"; do
+            ! _cs_path_in_root_record "$top" "$w" \
+                || error "cs -group job-new: $w lies in a record cs keeps under the sessions root ($SESSIONS_ROOT), which a job never commits"
+        done
+    fi
+    if [ "$self" = yes ]; then
+        _job_refuse_writer "$member" "$folder"
+    fi
+
+    now=$(date +%s)
+    id="$now-$$-$RANDOM"
+    _job_id_ok "$id" || error "cs -group job-new: cs made a job id of the wrong shape: $id"
+    jobdir="$_GROUP_DIR/.cs/local/jobs/$id"
+    cs_mkdir_inside "$jobdir" || error "cs -group job-new: cannot make $jobdir"
+    if ! ( set -C; _job_text "$member" "$mode" "$self" "$now" ${writes[@]+"${writes[@]}"} > "$jobdir/job" ) 2>/dev/null; then
+        error "cs -group job-new: $jobdir/job exists or cannot be written; no job made"
+    fi
+    if ! cs_write_atomic "$jobdir/brief.md" cat -- "$brief"; then
+        _job_unmake "$jobdir"
+        error "cs -group job-new: cannot write $jobdir/brief.md; no job made"
+    fi
+    if [ "$self" = yes ]; then
+        rec=$(cs_checkout_key "$folder") || { _job_unmake "$jobdir"; error "cs -group job-new: cs cannot read the checkout of $folder; no job made"; }
+        key="${rec%%$'\037'*}"
+        top="${rec#*$'\037'}"
+        if ! ( _claim_publish "$key" "$top" "$_GROUP_NAME" "$id" "$member" ); then
+            _job_unmake "$jobdir"
+            error "cs -group job-new: no job made"
+        fi
+        if ! ( _job_check_takeable "$_GROUP_NAME" "$id" "$member" \
+               && _claim_take "$key" "$_GROUP_NAME" "$id" self "$_GROUP_NAME" \
+               && _claim_snapshot "$key" "$top" ); then
+            ( _claim_release "$key" "$_GROUP_NAME" "$id" ) || true
+            _job_unmake "$jobdir"
+            error "cs -group job-new: no job made"
+        fi
+    fi
+    printf '%s\n' "$id"
+}
+
+# Sends job <id> to its member (architecture 4.6). The member's checkout
+# with no writer, or held only by this job's claim with no session running
+# behind it, and the member's yes to being spawned with a job: spawn.
+# Otherwise mail (_job_send_mail). A spawn publishes the job's claim,
+# records the attempt in sent with the token it drew for the spawn, then
+# runs cs -spawn --job in the group's own name with that token; a spawn
+# that fails releases the claim this call published while nobody has taken
+# it, and its line in sent stays, as the attempt it was. A job taken or
+# closed is refused. A send again of a job nobody has taken first takes back the seed
+# its last spawn staged that no open has read (matched by the token in
+# sent), a failed spawn's included, then sends again; a claim the job
+# already holds stays.
+_job_send() {  # id
+    local id="${1:-}" jobdir state rc=0 folder writer wrc=0 spawn="" held="" rec key top token
+    [ $# -eq 1 ] && _job_id_ok "$id" || error "Usage: cs -group job-send <id>"
+    _job_record "$_GROUP_DIR" "$id" || error "cs -group job-send: $_GROUP_NAME has no job $id"
+    jobdir="$_GROUP_DIR/.cs/local/jobs/$id"
+    state=$(_job_state "$_GROUP_DIR" "$id") || rc=$?
+    case "$rc" in
+        0) ;;
+        2) error "cs -group job-send: cs cannot read the claims, as $state cannot be read, so the state of job $id is unknown" ;;
+        *) error "cs -group job-send: the record of job $id is broken" ;;
+    esac
+    case "$state" in
+        closed) error "cs -group job-send: job $_GROUP_NAME/$id is closed" ;;
+        taken) error "cs -group job-send: job $_GROUP_NAME/$id is taken; a job is sent until one session takes it" ;;
+    esac
+    _group_has_member "$_JOB_MEMBER" || error "cs -group job-send: $_JOB_MEMBER is not a member of $_GROUP_NAME"
+    folder=$(_group_member_folder "$_JOB_MEMBER") || error "cs -group job-send: $_JOB_MEMBER cannot take a job: $folder"
+    _job_send_take_back_seed "$jobdir" "$_JOB_MEMBER"
+    writer=$(cs_checkout_writer "$folder" "$_GROUP_NAME") || wrc=$?
+    case "$wrc:$writer" in
+        1:* | 3:*) spawn=1 ;;
+        0:claim$'\037'"$_GROUP_NAME"$'\037'"$id"$'\037'*)
+            # The job's own claim stands in front of the session check in
+            # cs_checkout_writer: a member that runs behind it gets mail.
+            held=1
+            cs_session_running "$_JOB_MEMBER" || spawn=1
+            ;;
+        0:*) ;;
+        *) error "cs -group job-send: cs could not tell who writes in $folder; job $id is not sent" ;;
+    esac
+    _group_consents "$_GROUP_NAME" "$_JOB_MEMBER" || spawn=""
+    if [ -z "$spawn" ]; then
+        _job_send_mail "$jobdir" "$id"
+        return 0
+    fi
+    rec=$(cs_checkout_key "$folder") || error "cs -group job-send: cs cannot read the checkout of $folder; job $id is not sent"
+    key="${rec%%$'\037'*}"
+    top="${rec#*$'\037'}"
+    ( _claim_publish "$key" "$top" "$_GROUP_NAME" "$id" "$_JOB_MEMBER" ) \
+        || error "cs -group job-send: job $id is not sent"
+    if ! token=$(_spawn_new_token); then
+        _job_send_unpublish "$held" "$folder" "$key" "$id"
+        error "cs -group job-send: cs could not read 16 random bytes from /dev/urandom; job $id is not sent"
+    fi
+    # The attempt and its token are in sent before anything is staged, so
+    # a send again finds the seed of a spawn that stopped anywhere after.
+    if ! cs_append_inside "$jobdir/sent" printf '%s\t%s\t%s\n' "$(date +%s)" spawn "$token"; then
+        _job_send_unpublish "$held" "$folder" "$key" "$id"
+        error "cs -group job-send: cs cannot write $jobdir/sent; job $id is not sent"
+    fi
+    if ! ( _SPAWN_GIVEN_TOKEN="$token"
+           export CLAUDE_SESSION_NAME="$_GROUP_NAME"
+           run_spawn "$_JOB_MEMBER" --job "$id" --brief "$jobdir/brief.md" ); then
+        _job_send_unpublish "$held" "$folder" "$key" "$id"
+        error "cs -group job-send: the spawn of $_JOB_MEMBER failed; job $id is not taken, and job-send $id sends it again"
+    fi
+    info "$_GROUP_NAME: job $id sent to $_JOB_MEMBER by spawn."
+}
+
+# Mails job <id> to its member as the group's task mail carrying the job
+# (_MAIL_JOB_ID), its one line naming the brief, the helper and the report
+# (architecture 4.3, 5.7), from the group's own folder name, and records
+# the mail's id in sent. The member's user accepts it (cs -queue accept),
+# which takes the job. A send that fails exits in _mail_send, before sent.
+_job_send_mail() {  # job dir, id
+    local body
+    body="Job $_GROUP_NAME/$2: read the brief at $1/brief.md, change only its write set, commit only with cs -commit-paths --job $_GROUP_NAME/$2, then report with cs -msg $_GROUP_NAME -k result \"$2: <what landed>\""
+    _MAIL_SENT_ID=""
+    _MAIL_JOB_ID="$2"
+    CLAUDE_SESSION_NAME="$_GROUP_NAME" _mail_send "$_JOB_MEMBER" --kind task "$body"
+    _MAIL_JOB_ID=""
+    [ -n "$_MAIL_SENT_ID" ] || error "cs -group job-send: the mail to $_JOB_MEMBER named no id; job $2 is not sent"
+    cs_append_inside "$1/sent" printf '%s\t%s\t%s\n' "$(date +%s)" mail "$_MAIL_SENT_ID" \
+        || error "cs -group job-send: the mail $_MAIL_SENT_ID went to $_JOB_MEMBER, but cs cannot write $1/sent, so the job still shows as new"
+}
+
+# The token of the last spawn attempt the sent file of the job in <job dir>
+# records: line 1 of the seed that spawn staged. Nothing when sent records
+# no spawn. The one reader of a spawn's token (captured).
+_job_last_spawn_token() {  # job dir
+    local line last=""
+    [ -f "$1/sent" ] || return 0
+    while IFS= read -r line || [ -n "$line" ]; do
+        case "$line" in
+            *$'\t'spawn$'\t'?*) last="${line##*$'\t'}" ;;
+        esac
+    done < "$1/sent"
+    [ -z "$last" ] || printf '%s\n' "$last"
+}
+
+# Takes back the seed the last spawn of the job in <job dir> staged for
+# <member>, matched by the token its last spawn line in sent records, when
+# no open has read it yet (_spawn_take_back_seed).
+_job_send_take_back_seed() {  # job dir, member
+    local last
+    last=$(_job_last_spawn_token "$1")
+    [ -n "$last" ] || return 0
+    _spawn_take_back_seed "$2" "$last" \
+        || error "cs -group job-send: cannot remove the seed job-send staged for $2 before; job not sent again"
+}
+
+# Releases the claim of job <id> on the checkout <key> that job-send
+# published for a send that failed, unless the job held it before the call
+# (<held>) or a session took it meanwhile. A release that fails is said.
+_job_send_unpublish() {  # held, folder, key, id
+    local rec rc=0
+    [ -z "$1" ] || return 0
+    rec=$(cs_checkout_claim "$2") || rc=$?
+    [ "$rc" = 0 ] || return 0
+    case "$rec" in
+        claim$'\037'"$_GROUP_NAME"$'\037'"$4"$'\037'*$'\037'-$'\037'*) ;;
+        *) return 0 ;;
+    esac
+    ( _claim_release "$3" "$_GROUP_NAME" "$4" ) \
+        || printf '%s\n' "cs -group job-send: the claim job $_GROUP_NAME/$4 published on $2 stays; close the job to release it" >&2
+}
+
+# Removes what job-new made in <job dir>, by name, when it cannot finish.
+_job_unmake() {  # job dir
+    rm -f -- "$1/job" "$1/brief.md"
+    rmdir -- "$1" 2>/dev/null || true
+}
+
+# A coordinator edit job (--self) needs nobody else writing in the member's
+# checkout: a job's claim, or any running session there but the group's own,
+# the member's own included. Errors naming the writer. A stale claim is let
+# through here: _claim_publish refuses it with the line that says how to
+# remove it (ruling 13), as it does a stale claim under another key.
+_job_refuse_writer() {  # member, folder
+    local rec rc=0
+    rec=$(cs_checkout_writer "$2" "$_GROUP_NAME") || rc=$?
+    case "$rc" in
+        1) ;;
+        0)
+            case "$rec" in
+                claim$'\037'*)
+                    rec="${rec#claim$'\037'}"
+                    error "cs -group job-new: $1's checkout is held by job ${rec%%$'\037'*}/$(printf '%s' "$rec" | cut -d $'\037' -f 2); a coordinator edit job waits until that job is closed"
+                    ;;
+                session$'\037'*)
+                    error "cs -group job-new: session ${rec#session$'\037'} runs in $1's checkout; a coordinator edit job needs it closed first"
+                    ;;
+                *) error "cs -group job-new: cs could not tell who writes in $2" ;;
+            esac
+            ;;
+        3) ;;
+        *)
+            case "$rec" in
+                broken$'\037'*) error "cs -group job-new: cs could not tell who writes in $2: the claim in ${rec#broken$'\037'} is unreadable or lacks a line" ;;
+                ps$'\037'*) error "cs -group job-new: cs could not list processes with ps, so it cannot tell who writes in $2" ;;
+            esac
+            error "cs -group job-new: cs could not tell who writes in $2"
+            ;;
+    esac
+}
+
+# Errors unless <group> is a base session whose roster names <member>, its
+# job <id> exists and names <member>, and the job has no outcome: the job a
+# seed, a mail or a coordinator take names is real and open.
+_job_check_takeable() {  # group, id, member
+    local gdir="$SESSIONS_ROOT/$1" members m found=""
+    case "$1" in
+        '' | *@* | */* | . | ..) error "job $1/$2: $1 is not a group" ;;
+    esac
+    is_session_dir "$gdir" || error "job $1/$2: $1 is not a session"
+    members=$(_group_members "$gdir") || error "job $1/$2: $1 has no members"
+    while IFS= read -r m; do
+        [ "$m" != "$3" ] || found=1
+    done <<< "$members"
+    [ -n "$found" ] || error "job $1/$2: $3 is not a member of $1"
+    _job_record "$gdir" "$2" || error "job $1/$2: $1 has no such job"
+    [ "$_JOB_MEMBER" = "$3" ] || error "job $1/$2 is for $_JOB_MEMBER, not $3"
+    [ ! -e "$gdir/.cs/local/jobs/$2/outcome" ] || error "job $1/$2 is closed"
+}
+
+_job_close_verb() {  # <id> --as done|failed|abandoned
+    local id="${1:-}" asked=""
+    local usage="Usage: cs -group job-close <id> --as done|failed|abandoned"
+    [ $# -eq 3 ] && [ "$2" = --as ] || error "$usage"
+    asked="$3"
+    case "$asked" in
+        done | failed | abandoned) ;;
+        *) error "$usage" ;;
+    esac
+    _job_id_ok "$id" && _job_record "$_GROUP_DIR" "$id" \
+        || error "cs -group job-close: $_GROUP_NAME has no job $id"
+    _job_close "$_GROUP_NAME" "$id" "$asked"
+}
+
+# Releases each claim folder <claims> lists, one per line, as the claims of
+# job <group>/<id>, closed as <outcome>; errors at the first that stays, so
+# the next close of the job releases the rest.
+_job_close_release_all() {  # group, id, outcome, claims
+    local d
+    while IFS= read -r d; do
+        [ -n "$d" ] || continue
+        ( _claim_release "${d##*/}" "$1" "$2" ) \
+            || error "job $1/$2 is closed as $3, but its claim on $_JOB_MEMBER's checkout stays; run cs -group job-close $2 again to release it"
+    done <<< "$4"
+}
+
+# What stands at the helper's lock file <lock>, which _cs_lock could not
+# take, read without making anything there but the lock file itself:
+#   rc 0  nothing, and no file can be made there (the OS's words printed):
+#         no cs -commit-paths call can hold it either
+#   1     a regular file cs opens: a call holds it
+#   2     something that is no regular file
+#   3     a file cs cannot open (the OS's words printed): a call that
+#         opened it earlier may hold it
+#   4     a link, which cs follows nowhere, wherever it leads
+#   5     nothing, and cs made the file now, as _cs_lock does: it cannot
+#         tell why the lock was not taken
+# The file is made with set -C, which makes nothing when the name exists.
+_job_close_lock_state() {  # lock file
+    local err
+    [ ! -L "$1" ] || return 4
+    if [ -e "$1" ]; then
+        [ -f "$1" ] || return 2
+        err=$( { : 8<>"$1"; } 2>&1 ) && return 1
+        printf '%s\n' "${err##*: }"
+        return 3
+    fi
+    err=$( { set -C; : > "$1"; } 2>&1 ) && return 5
+    printf '%s\n' "${err##*: }"
+    return 0
+}
+
+# Closes job <id> of <group> as <asked>, design 4.4's rules: reads the
+# claim's facts and git, read only; writes outcome.dirty (the paths that
+# changed after the snapshot, NUL-ended, when there are any), then outcome;
+# then releases the claim. A close that dies between the two leaves an
+# outcome and a claim, and the next close of that job finishes the release.
+# done needs the job taken and, for a write job, a commit; a path in the
+# write set that changed after the snapshot and is neither committed nor
+# left refuses it, as does any changed path for a read job. done becomes
+# done-unverified, with the reason, when a commit is not reachable from HEAD
+# or changes a path outside the write set, when the helper left paths
+# differing from their commit, when a helper call exited 5 (it could not put
+# back where the work started) or left its mark with no word of how it ended
+# (it was killed, or cs could not write its end), or when the checkout was
+# shared. The claims
+# are the ones that name the job (_claim_naming_job), wherever the member's
+# folder now leads; the facts come from the one whose path still keys to
+# its folder, and every one is released. When the checkout it names is
+# gone or was made again, the close reads no status and refuses done. Runs in a subshell, so its
+# scratch folder's trap stays its own; called directly.
+_job_close() (  # group, id, asked outcome
+    local group="$1" id="$2" asked="$3" gdir="$SESSIONS_ROOT/$1" jobdir dir="" rc=0 top="" ctop gone="" lock=""
+    local key="" outcome reasons="" sha p line n=0 shown why claims="" d nclaims=0
+    jobdir="$gdir/.cs/local/jobs/$id"
+    unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
+    # Every git the close runs, and every child its hooks leave running (an
+    # fsmonitor hook's), runs with descriptor 9 closed: once the close holds
+    # the helper's lock there, nothing may outlive the close holding it. git
+    # runs by its path, as bash 3.2 hands a command run through the command
+    # builtin a copy of a descriptor its redirection closes.
+    if _job_close_git=$(type -P git) && [ -n "$_job_close_git" ]; then
+        git() {
+            "$_job_close_git" "$@" 9>&-
+        }
+    fi
+    _job_record "$gdir" "$id" || error "cs -group job-close: $group has no job $id"
+    claims=$(_claim_naming_job "$group" "$id") || rc=$?
+    case "$rc" in
+        0) ;;
+        1) claims="" ;;
+        *) error "cs -group job-close: cs cannot read the claims, as $claims cannot be read; job $group/$id stays open" ;;
+    esac
+    # The facts come from the claim whose path still keys to its folder,
+    # else the first; every claim naming the job is released.
+    while IFS= read -r d; do
+        [ -n "$d" ] || continue
+        nclaims=$((nclaims + 1))
+        [ -n "$dir" ] || dir="$d"
+        if [ "$dir" != "$d" ] && ! _claim_checkout "$dir" > /dev/null && _claim_checkout "$d" > /dev/null; then
+            dir="$d"
+        fi
+    done <<< "$claims"
+    [ -z "$dir" ] || key="${dir##*/}"
+    # A cs -commit-paths call holds the checkout's helper lock until its
+    # commit is recorded; the close holds it from before it reads the
+    # claim's facts until outcome is written, then lets it go, so the
+    # release in a subshell can take the claims' mutex. A checkout that is
+    # gone, or no git checkout, has no helper call to wait for.
+    # Only a lock file that is not there and cannot be made is one no
+    # helper call holds either, as the helper takes the same file: the
+    # close goes on without it. One cs cannot open may be held.
+    if [ -n "$dir" ] && ctop=$(_claim_checkout "$dir") && lock=$(_commit_paths_lock_of "$ctop"); then
+        if ! _cs_lock "$lock" 10; then
+            rc=0
+            why=$(_job_close_lock_state "$lock") || rc=$?
+            case "$rc" in
+                0)
+                    printf '%s\n' "cs -group job-close: cs cannot make $lock ($why), so no cs -commit-paths call holds it; the close goes on without it" >&2
+                    lock=""
+                    ;;
+                1) error "cs -group job-close: a cs -commit-paths call holds $lock in $_JOB_MEMBER's checkout; job $group/$id stays open, try again once it ends" ;;
+                2) error "cs -group job-close: $lock in $_JOB_MEMBER's checkout is no regular file, so cs cannot tell whether a cs -commit-paths call holds it; job $group/$id stays open" ;;
+                3) error "cs -group job-close: cs cannot open $lock in $_JOB_MEMBER's checkout ($why), so it cannot tell whether a cs -commit-paths call holds it; job $group/$id stays open" ;;
+                4) error "cs -group job-close: $lock in $_JOB_MEMBER's checkout is a link, not the helper's lock file, and cs follows no link there; job $group/$id stays open" ;;
+                *) error "cs -group job-close: cs could not take $lock in $_JOB_MEMBER's checkout; job $group/$id stays open, try again" ;;
+            esac
+            rc=0
+        fi
+    else
+        lock=""
+    fi
+    if [ -f "$jobdir/outcome" ]; then
+        outcome=$(_job_outcome_of "$jobdir")
+        [ -n "$dir" ] || error "cs -group job-close: job $group/$id is closed already, as ${outcome:-?}"
+        _cs_unlock "$lock"
+        _job_close_release_all "$group" "$id" "${outcome:-?}" "$claims"
+        info "$group: job $id was closed as ${outcome:-?}; cs released its claim on $_JOB_MEMBER's checkout now."
+        [ "$nclaims" -le 1 ] || info "$group: cs released the $nclaims claims that named job $id."
+        return 0
+    fi
+
+    # _commit_paths_minus, shared with cs -commit-paths, makes its sorted
+    # lists in _commit_paths_scratch.
+    _commit_paths_scratch=$(mktemp -d "${TMPDIR:-/tmp}/cs-job-close.XXXXXX") || error "cannot make a scratch folder"
+    trap 'rm -rf -- "$_commit_paths_scratch"' EXIT
+    local tmp="$_commit_paths_scratch"
+    : > "$tmp/new"
+    : > "$tmp/commits"
+    rc=0
+    if [ -n "$dir" ] && _claim_has "$dir" taken && _claim_has "$dir" snapshot; then
+        _claim_commits "$dir" > "$tmp/commits" \
+            || error "cs -group job-close: cs cannot read $dir/commits; job $group/$id stays open"
+        ctop=$(_claim_checkout "$dir") || rc=$?
+        case "$rc" in
+            0) ;;
+            1) gone="$ctop" ;;
+            *) error "cs -group job-close: the claim in $dir names no checkout; job $group/$id stays open" ;;
+        esac
+    fi
+    if [ -n "$dir" ] && [ -z "$gone" ] && _claim_has "$dir" taken && _claim_has "$dir" snapshot; then
+        top=$(cd -- "$ctop" && git rev-parse --show-toplevel 2>/dev/null) && [ -n "$top" ] \
+            || error "cs -group job-close: cs cannot read git in $ctop; job $group/$id stays open"
+        cs_checkout_status "$top" "$tmp/now" \
+            || error "cs -group job-close: git status failed in $top; job $group/$id stays open"
+        _commit_paths_paths < "$tmp/now" > "$tmp/now.paths"
+        _claim_paths_fact "$dir" snapshot > "$tmp/snapshot" \
+            || error "cs -group job-close: cs cannot read the snapshot in $dir; job $group/$id stays open"
+        _commit_paths_paths < "$tmp/snapshot" > "$tmp/snap.paths"
+        _claim_paths_fact "$dir" left > "$tmp/left" \
+            || error "cs -group job-close: cs cannot read the left paths in $dir; job $group/$id stays open"
+        cat -- "$tmp/snap.paths" "$tmp/left" > "$tmp/accounted" \
+            && _commit_paths_minus "$tmp/now.paths" "$tmp/accounted" > "$tmp/new" \
+            || error "cs -group job-close: cs cannot compare the checkout with the job's snapshot; job $group/$id stays open"
+    fi
+    : > "$tmp/shared"
+    : > "$tmp/differs"
+    : > "$tmp/unrestored"
+    if [ -n "$dir" ]; then
+        _claim_shared "$dir" > "$tmp/shared" \
+            || error "cs -group job-close: cs cannot read $dir/shared; job $group/$id stays open"
+        _claim_unrestored "$dir" > "$tmp/unrestored" \
+            || error "cs -group job-close: cs cannot read $dir/unrestored; job $group/$id stays open"
+        _claim_paths_fact "$dir" differs > "$tmp/differs" \
+            || error "cs -group job-close: cs cannot read $dir/differs; job $group/$id stays open"
+    fi
+    : > "$tmp/blocking"
+    : > "$tmp/outside"
+    while IFS= read -r -d '' p; do
+        if [ "$_JOB_MODE" = read ] || _commit_paths_in_set "$p" "${_JOB_WRITES[@]}"; then
+            printf '%s\0' "$p" >> "$tmp/blocking"
+        else
+            printf '%s\0' "$p" >> "$tmp/outside"
+        fi
+    done < "$tmp/new"
+
+    outcome="$asked"
+    if [ "$asked" = "done" ]; then
+        [ -z "$gone" ] \
+            || error "job $group/$id cannot close as done: the checkout its claim names, $gone, is gone; close it as failed or abandoned"
+        [ -n "$top" ] \
+            || error "job $group/$id was never taken, so nothing shows it done; close it as failed or abandoned"
+        if [ "$_JOB_MODE" = write ] && [ ! -s "$tmp/commits" ]; then
+            error "job $group/$id has no commit, so nothing shows it done; close it as failed or abandoned"
+        fi
+        if [ -s "$tmp/blocking" ]; then
+            if [ "$_JOB_MODE" = read ]; then
+                printf '%s\n' "cs -group job-close: these paths changed after read job $group/$id started:" >&2
+            else
+                printf '%s\n' "cs -group job-close: these paths in job $group/$id's write set changed after it started and are neither committed nor left:" >&2
+            fi
+            while IFS= read -r -d '' p; do
+                printf '  %s\n' "$p" >&2
+            done < "$tmp/blocking"
+            if [ "$_JOB_MODE" = read ]; then
+                error "job $group/$id cannot close as done, as a read job changes nothing; undo those changes, or close it as failed or abandoned"
+            fi
+            error "job $group/$id cannot close as done; commit those paths, or close it as failed or abandoned"
+        fi
+        while IFS= read -r sha; do
+            if ! (cd -- "$top" && git merge-base --is-ancestor "$sha" HEAD) 2>/dev/null; then
+                reasons="${reasons}reason: commit $sha is not reachable from HEAD"$'\n'
+                continue
+            fi
+            (cd -- "$top" && git diff-tree -r --no-renames --no-commit-id --name-only -z "$sha") > "$tmp/in_commit" \
+                || error "cs -group job-close: git cannot list what commit $sha holds; job $group/$id stays open"
+            while IFS= read -r -d '' p; do
+                if ! _commit_paths_in_set "$p" "${_JOB_WRITES[@]}"; then
+                    reasons="${reasons}reason: commit $sha changes paths outside the write set"$'\n'
+                    break
+                fi
+            done < "$tmp/in_commit"
+        done < "$tmp/commits"
+        if [ -s "$tmp/differs" ]; then
+            n=$(tr -cd '\000' < "$tmp/differs" | wc -c | tr -d ' ')
+            shown="paths"
+            [ "$n" != 1 ] || shown="path"
+            reasons="${reasons}reason: cs -commit-paths named $n $shown a hook left differing from the job's commits"$'\n'
+        fi
+        while IFS= read -r line; do
+            reasons="${reasons}reason: the checkout was shared with session ${line% *} at ${line##* }"$'\n'
+        done < "$tmp/shared"
+        while IFS= read -r line; do
+            case "$line" in
+                *" ? "*)
+                    reasons="${reasons}reason: the cs -commit-paths call at ${line%% *} (pid ${line##* }) did not record how it ended (it was killed, or cs could not write its end), so cs cannot tell what it committed or whether it put back where the work started"$'\n'
+                    continue
+                    ;;
+            esac
+            if [ "${line##* }" = - ]; then
+                reasons="${reasons}reason: the cs -commit-paths call at ${line%% *} could not put back where the work started (exit 5), and named no commit of its own"$'\n'
+            else
+                reasons="${reasons}reason: the cs -commit-paths call at ${line%% *} could not put back where the work started (exit 5); the commit it made is ${line##* }"$'\n'
+            fi
+        done < "$tmp/unrestored"
+        [ -z "$reasons" ] || outcome=done-unverified
+    fi
+
+    {
+        printf 'outcome: %s\n' "$outcome"
+        printf '%s' "$reasons"
+        while IFS= read -r sha; do
+            printf 'commit: %s\n' "$sha"
+        done < "$tmp/commits"
+        while IFS= read -r line; do
+            printf 'shared: %s\n' "$line"
+        done < "$tmp/shared"
+    } > "$tmp/outcome"
+    if [ -s "$tmp/new" ]; then
+        cs_write_atomic "$jobdir/outcome.dirty" cat -- "$tmp/new" \
+            || error "cs -group job-close: cannot write $jobdir/outcome.dirty; job $group/$id stays open"
+    fi
+    cs_write_atomic "$jobdir/outcome" cat -- "$tmp/outcome" \
+        || error "cs -group job-close: cannot write $jobdir/outcome; job $group/$id stays open and holds its claim"
+    _cs_unlock "$lock"
+    _job_close_release_all "$group" "$id" "$outcome" "$claims"
+    info "$group: job $id closed as $outcome."
+    [ "$nclaims" -le 1 ] || info "$group: cs released the $nclaims claims that named job $id."
+    if [ -s "$tmp/outside" ]; then
+        printf '%s\n' "These paths outside the job's write set changed while it ran; outcome.dirty keeps them:"
+        while IFS= read -r -d '' p; do
+            printf '  %s\n' "$p"
+        done < "$tmp/outside"
+    fi
+)

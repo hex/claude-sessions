@@ -245,6 +245,16 @@ main() {
             run_spawn "$@"
             return 0
             ;;
+        -commit-paths) # hidden: run by a job's worker as its brief says, not typed by a user
+            shift
+            run_commit_paths "$@"
+            return 0
+            ;;
+        -group) # hidden: run by the /group skill inside a group's session, not typed by a user
+            shift
+            run_group "$@"
+            return 0
+            ;;
         -conversations)
             shift
             run_conversations "$@"
@@ -768,6 +778,11 @@ main() {
         # migrate_session would write cs's files into one.
         is_session_dir "$session_dir" \
             || error "$session_dir is not a cs session (no .cs/ directory); cs will not write session files into it. Move it out of $SESSIONS_ROOT or open another name."
+        # A job that holds this session's checkout refuses the open, or
+        # asks, before the open writes anything there: the pre-open
+        # command, the migration and the lock all come after. The spawn
+        # token is read here, not taken: launch_claude_code takes it.
+        _launch_checkout_gate "$session_name" "$session_dir" "$launch_unattended" first "${CS_SPAWN_TOKEN:-}"
         _run_pre_open "$session_name" "$session_dir"
         _refuse_unmounted_meta "$session_name" "$session_dir"
         # Before migrate binds the conversation, so it binds one in the vault.
@@ -789,7 +804,7 @@ $merge_feature
     fi
 
     # Launch Claude Code
-    launch_claude_code "$session_name" "$session_dir" "$is_new" "$force_flag" "$merge_feature" "$remote_mode" "$resume_flag"
+    launch_claude_code "$session_name" "$session_dir" "$is_new" "$force_flag" "$merge_feature" "$remote_mode" "$resume_flag" "$launch_unattended"
 }
 
 main "$@"

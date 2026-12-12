@@ -289,6 +289,75 @@ session_is_live() {  # meta_dir
     [ -n "$(live_lock_pid "$1")" ]
 }
 
+# True when ps shows a claude started for session <name>: --name in either
+# spelling (cs_claude_name), or <uuid> after --session-id, --resume, -r or
+# --parent-session-id, with a space or =. The launch's duplicate guard;
+# reads CS_PS_BIN, and a ps that fails reads as no claude running.
+# [ps output] lets a caller that asks about many sessions run ps once.
+# Prints nothing.
+#
+# The match uses a bash builtin (`[[ ... == *needle* ]]`) rather than
+# piping ps to grep, to avoid the classic grep-finds-itself bug: with
+# `ps -Ao args= | grep -F -- "$UUID"`, grep's own argv contains the
+# UUID and ps sees it, producing a false-positive self-match. The
+# builtin substring test runs entirely in-process and never exposes
+# the UUID as a subprocess argv.
+_cs_claude_process_running() {  # session_name, uuid ("" when unbound), [ps output]
+    local session_name="$1" uuid="$2" ps_out claude_name flag
+    if [ "$#" -ge 3 ]; then
+        ps_out="$3"
+    else
+        ps_out=$("${CS_PS_BIN:-ps}" -Ao args= 2>/dev/null || true)
+    fi
+    claude_name=$(cs_claude_name "$session_name")
+    # An in-app /clear rebinds the recorded UUID while the live process's
+    # argv still names its launch UUID, so the UUID test alone goes blind.
+    # --name is stable for the process's whole life. The trailing delimiter
+    # keeps a name that prefixes another (sym vs sym-comfy-nodes) from
+    # matching; the appended newline covers --name being the final argument.
+    # The UUID counts only after a flag claude takes it with (--session-id
+    # at launch, --resume or -r on a continue, --parent-session-id on a
+    # teammate that outlived its lead and still writes to .cs/local/): a
+    # Bash-tool child carries the same UUID in the shell snapshot it is
+    # started from, and one left running in the background outlives the
+    # conversation as an orphan. Each flag in both spellings, with a space
+    # or with `=`.
+    ps_out="$ps_out"$'\n'
+    if [ -n "$uuid" ]; then
+        for flag in "--session-id " "--session-id=" "--resume " "--resume=" " -r " "--parent-session-id " "--parent-session-id="; do
+            if [[ "$ps_out" == *"$flag$uuid "* ]] \
+                || [[ "$ps_out" == *"$flag$uuid"$'\n'* ]]; then
+                return 0
+            fi
+        done
+    fi
+    # Both spellings of the name: a claude launched before cs mapped the
+    # '@' still runs under it (cs_claude_name).
+    if [[ "$ps_out" == *"--name $claude_name "* ]] \
+        || [[ "$ps_out" == *"--name $claude_name"$'\n'* ]] \
+        || [[ "$ps_out" == *"--name $session_name "* ]] \
+        || [[ "$ps_out" == *"--name $session_name"$'\n'* ]]; then
+        return 0
+    fi
+    return 1
+}
+
+# True when session <name> runs: live_lock_pid names a pid, or
+# _cs_claude_process_running with the uuid from its .cs/local/state.
+# Asks about ANOTHER session: inside <name>'s own launch or its own cs
+# commands the lock names the caller. Prints nothing.
+cs_session_running() {  # session_name, [ps output]
+    local meta="$SESSIONS_ROOT/$1/.cs" uuid
+    [ -z "$(live_lock_pid "$meta")" ] || return 0
+    uuid=$(_read_local_state "$meta/local/state" claude_session_id)
+    _is_uuid "$uuid" || uuid=""
+    if [ "$#" -ge 2 ]; then
+        _cs_claude_process_running "$1" "$uuid" "$2"
+    else
+        _cs_claude_process_running "$1" "$uuid"
+    fi
+}
+
 # True when target_pid is this cs process or one of its live ancestors. A cs
 # launched from inside Claude is a descendant of the process recorded in the
 # session lock: Claude runs in place of cs on a fresh launch and on a resume

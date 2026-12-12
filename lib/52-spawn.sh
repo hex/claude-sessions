@@ -128,19 +128,118 @@ _cs_tmux_managed() {
     [ "$(_tmux show-option -t cs -v @cs_managed 2>/dev/null || true)" = "1" ]
 }
 
+# True when two paths name one directory entry: the device and inode of
+# each path itself (lstat, a link not followed) are equal. stat is tried as
+# -c first, then -f, by behaviour.
+_spawn_same_entry() {  # path, path
+    local a b
+    a=$(stat -c '%d-%i' -- "$1" 2>/dev/null) || a=""
+    _cs_checkout_key_ok "$a" || a=$(stat -f '%d-%i' -- "$1" 2>/dev/null) || a=""
+    b=$(stat -c '%d-%i' -- "$2" 2>/dev/null) || b=""
+    _cs_checkout_key_ok "$b" || b=$(stat -f '%d-%i' -- "$2" 2>/dev/null) || b=""
+    _cs_checkout_key_ok "$a" && [ "$a" = "$b" ]
+}
+
+# 32 hex digits from 16 random bytes: a spawn's token. rc 1 when fewer
+# came.
+_spawn_new_token() {
+    local token
+    token=$(od -An -tx1 -N16 /dev/urandom | tr -d ' \n')
+    [ "${#token}" -eq 32 ] || return 1
+    printf '%s\n' "$token"
+}
+
+# The token run_spawn uses instead of drawing one, set only by a caller in
+# this process (job-send); never taken from the environment.
+_SPAWN_GIVEN_TOKEN=""
+
+# Removes the seed staged for <name> when its line 1 is <token>: the seed of
+# that spawn, not yet read by an open (which renames it first). Nothing when
+# there is none or it is another spawn's. rc 1 when it cannot be removed.
+_spawn_take_back_seed() {  # name, token
+    local seed="$SESSIONS_ROOT/.spawn/$1.seed" first=""
+    [ -f "$seed" ] && [ ! -L "$seed" ] || return 0
+    { IFS= read -r first || [ -n "$first" ]; } < "$seed" || return 0
+    [ "$first" = "$2" ] || return 0
+    rm -f -- "$seed"
+}
+
+# True when <group> is a base session whose roster names <member> and whose
+# consent file holds the member's yes to being spawned with a job.
+_spawn_job_consented() {  # group, member
+    local members m
+    case "$1" in
+        '' | *@* | */* | . | ..) return 1 ;;
+    esac
+    is_session_dir "$SESSIONS_ROOT/$1" || return 1
+    members=$(_group_members "$SESSIONS_ROOT/$1") || return 1
+    while IFS= read -r m; do
+        [ "$m" != "$2" ] || { _group_consents "$1" "$2"; return; }
+    done <<< "$members"
+    return 1
+}
+
+# A job's spawn needs the job's claim on <name>'s checkout, which job-send
+# publishes: the window takes that claim, and with none it could not.
+_spawn_refuse_unclaimed_job() {  # name, group/id
+    error "cs -spawn --job: job $2 holds no claim on $1's checkout; send it with cs -group job-send ${2#*/} inside ${2%%/*}"
+}
+
 # Pre-window checks that must pass BEFORE the seed is written, so a refused
-# spawn never leaves a pending seed behind.
+# spawn never leaves a pending seed behind. Who writes in <name>'s checkout
+# is cs_checkout_writer's answer: a session running there, seen by its lock
+# or by ps, refuses the spawn, and so does a job's claim there, but the
+# claim of <job> (<group>/<id>, the job a cs -spawn --job carries) that no
+# session has taken yet.
 # The window to open is named <window>, the session name unless given, and
 # <asker> names the cs command that wants it (cs -spawn unless given).
-_spawn_precheck() {  # name, [window], [asker]
-    local name="$1" window="${2:-$1}" asker="${3:-cs -spawn}"
+_spawn_precheck() {  # name, [window], [asker], [job]
+    local name="$1" window="${2:-$1}" asker="${3:-cs -spawn}" job="${4:-}"
     command -v "${CS_TMUX_BIN:-tmux}" >/dev/null 2>&1 || error "$asker needs tmux"
-    if session_is_live "$SESSIONS_ROOT/$name/.cs"; then
-        error "Session $name is already live"
-    fi
+    local writer rc=0 kind="" f1="" f2="" f3="" f4=""
+    writer=$(cs_checkout_writer "$SESSIONS_ROOT/$name") || rc=$?
+    # The sixth field, a claim's folder, is read into _ so f4 is the taker.
+    [ -z "$writer" ] || IFS=$'\037' read -r kind f1 f2 f3 f4 _ <<< "$writer"
+    case "$rc:$kind" in
+        0:session)
+            # The same sessions-root entry, typed in another letter case on a
+            # volume that ignores case, is the target itself, a link or not;
+            # another entry that is a link to the running session's folder is
+            # named by the session that runs.
+            if [ "$f1" = "$name" ] || _spawn_same_entry "$SESSIONS_ROOT/$f1" "$SESSIONS_ROOT/$name"; then
+                error "Session $name is already live"
+            fi
+            error "Session $f1 is live in $name's checkout"
+            ;;
+        0:claim)
+            if [ -z "$job" ] || [ "$f1/$f2" != "$job" ]; then
+                error "Session $name's checkout is held by job $f1/$f2; it takes no other spawn until that job is closed (/job list in $f1)"
+            fi
+            [ "$f4" = - ] || error "job $job is already taken by session $f4; it takes no second spawn"
+            # The job's own claim stands in front of the session check, so
+            # it is asked here: a running member takes its job by mail.
+            ! cs_session_running "$name" || error "Session $name is already live"
+            ;;
+        1:*)
+            [ -z "$job" ] || _spawn_refuse_unclaimed_job "$name" "$job"
+            ;;
+        3:stale)
+            [ -z "$job" ] || _spawn_refuse_unclaimed_job "$name" "$job"
+            warn "The claim of job $f1/$f2 on $name's checkout is stale ($f4); remove it with: rm -r $(_sq "$f3")"
+            ;;
+        2:broken)
+            error "cs could not tell who writes in $SESSIONS_ROOT/$name: the claim in $f1 is unreadable or lacks a line"
+            ;;
+        2:ps)
+            error "cs could not list processes with ps, so it cannot tell who writes in $SESSIONS_ROOT/$name"
+            ;;
+        *)
+            error "cs could not tell who writes in $SESSIONS_ROOT/$name"
+            ;;
+    esac
     if _tmux has-session -t =cs 2>/dev/null; then
         _cs_tmux_managed || error "A tmux session named 'cs' exists but was not created by cs; close or rename it"
-        # Best-effort tidiness check only. session_is_live above is the real
+        # Best-effort tidiness check only. cs_checkout_writer above is the real
         # guard against double-launching a session; tmux automatic-rename can
         # rename a window out from under this name match, and the only cost of a
         # miss is a duplicate window name in the cs session, never a second live
@@ -235,7 +334,7 @@ EOF
 }
 
 run_spawn() {
-    local name="" brief="" unattended=""
+    local name="" brief="" unattended="" job=""
     local usage='Usage: cs -spawn <name> [--brief <file> [--unattended]] [--task "..."] ...'
     local tasks
     tasks=()
@@ -261,6 +360,11 @@ run_spawn() {
                 [ -s "$1" ] || error "cs -spawn --brief: $1 is empty"
                 brief="$1";;
             --unattended) unattended=1;;
+            --job)
+                [ $# -ge 2 ] || error "--job needs a job id"
+                shift
+                [ -z "$job" ] || error "cs -spawn takes one --job"
+                job="$1";;
             -*) error "Unknown option: $1. $usage";;
             *)
                 [ -z "$name" ] || error "cs -spawn takes exactly one session name"
@@ -269,6 +373,15 @@ run_spawn() {
         shift
     done
     [ -n "$name" ] || error "$usage"
+    # A job (lib/54-groups.sh) is a group's work for a base session on its
+    # roster, carried by the job's brief; its id rides on line 2 of the seed.
+    if [ -n "$job" ]; then
+        _job_id_ok "$job" || error "cs -spawn --job: $job is not a job id"
+        [ -z "$unattended" ] || error "cs -spawn --job: a job is no unattended run; drop --unattended"
+        ! cs_split_worktree_name "$name" \
+            || error "cs -spawn --job: $name is a feature; a job goes to a base session on the group's roster"
+        [ -n "$brief" ] || error "cs -spawn --job needs --brief <file>, the job's brief"
+    fi
     # An unattended run is a feature of its base, works its brief, and takes
     # its tasks from the brief's ## Tasks alone.
     if [ -n "$unattended" ]; then
@@ -299,18 +412,29 @@ run_spawn() {
     # for a session that already exists is work handed to that session's
     # user. Another session's work goes through task mail they accept; a
     # terminal outside any session, and the base briefing one of its own
-    # features, are that user.
-    if [ -n "$spawner" ] && { [ "${#tasks[@]}" -gt 0 ] || [ -n "$brief" ]; } \
+    # features, are that user. A feature is not its base's user, nor a
+    # sibling's. A group's job reaches a member of its roster that said yes,
+    # at /group add, to being spawned with one (_group_consents), and only
+    # while the job is open (_job_check_takeable).
+    local refusal="session $spawner cannot hand work to the existing session $name; send it as task mail for $name's user to accept: cs -msg $name --kind task \"<task>\""
+    if [ -n "$job" ]; then
+        [ -n "$spawner" ] || error "cs -spawn --job runs inside the group's own session; CLAUDE_SESSION_NAME is not set"
+        _spawn_job_consented "$spawner" "$name" || error "$refusal"
+        _job_check_takeable "$spawner" "$job" "$name"
+    elif [ -n "$spawner" ] && { [ "${#tasks[@]}" -gt 0 ] || [ -n "$brief" ]; } \
         && is_session_dir "$SESSIONS_ROOT/$name" \
-        && [ "${spawner%%@*}" != "${name%%@*}" ]; then
-        error "session $spawner cannot hand work to the existing session $name; send it as task mail for $name's user to accept: cs -msg $name --kind task \"<task>\""
+        && ! { [ "$name" != "${name%%@*}" ] && [ "$spawner" = "${name%%@*}" ]; }; then
+        error "$refusal"
     fi
-    _spawn_precheck "$name"
+    _spawn_precheck "$name" "$name" "cs -spawn" "${job:+$spawner/$job}"
     # One token per spawn, for the window command and the seed alike. The
-    # launch consumes the seed unasked only when the two match.
-    local token
-    token=$(od -An -tx1 -N16 /dev/urandom | tr -d ' \n')
-    [ "${#token}" -eq 32 ] || error "cs -spawn: could not read 16 random bytes from /dev/urandom"
+    # launch consumes the seed unasked only when the two match. A group's
+    # job-send draws it first (_SPAWN_GIVEN_TOKEN), as its sent file records
+    # it before the spawn.
+    local token="$_SPAWN_GIVEN_TOKEN"
+    if [ -z "$token" ]; then
+        token=$(_spawn_new_token) || error "cs -spawn: could not read 16 random bytes from /dev/urandom"
+    fi
     # A brief is staged with a seed even when there are no tasks: the seed
     # carries the spawner, which the brief's report-back line needs.
     if [ "${#tasks[@]}" -gt 0 ] || [ -n "$brief" ]; then
@@ -331,9 +455,9 @@ run_spawn() {
         # One printf for the lines before the brief, so one status covers
         # them: a brace group reports only its LAST command. An empty array is
         # unbound under bash 3.2's set -u; the guard expands to nothing then.
-        local _payload _t
+        local _payload _t _tab=$'\t'
         _payload="$token
-$spawner
+$spawner${job:+$_tab$job}
 "
         for _t in ${tasks[@]+"${tasks[@]}"}; do _payload="$_payload$_t
 "; done

@@ -1,0 +1,49 @@
+---
+name: group
+description: Manage this session's group of member sessions - add a member (asking once whether the group may start jobs in it while its user has it closed), remove one, or list them. At each start the group's claude gets every member's folder. Invoke when the user types /group add, /group remove or /group list.
+disable-model-invocation: true
+---
+
+A group is an ordinary base session with a roster of other base sessions,
+its members. Each time the group starts, cs gives its claude every member's
+folder (`--add-dir`), so it can read them, and settings that deny Edit,
+Write and NotebookEdit under each member's `.cs`. It hands work to a member
+as a job (`/job`), never by editing the member's files on its own.
+
+Run every command below in this session. `cs -group` reads the group's
+name from the session it runs in.
+
+## /group add <member>
+
+1. Ask the user one question with AskUserQuestion, header "Consent":
+   may this group start jobs in <member> on its own while nobody has
+   <member> open, by opening a window for it? Options: "No (default)": a
+   job for a closed <member> waits as task mail until its user accepts it;
+   "Yes": the group may spawn <member> with a job. Say in the question that
+   the answer is a convention the group keeps, not a lock: a session that
+   ignores it can still write the file that holds it.
+2. Run `cs -group add <member> --consent no`, or `--consent yes` only
+   when the user picked "Yes".
+3. Relay what cs printed. When cs refuses, relay its message word for word:
+   a member must be a base session that exists, has no vault, has no
+   members of its own and is not this session. To change a member's answer,
+   remove it and add it again.
+
+cs attaches the member at this session's next start, not in the claude that
+runs now.
+
+## /group remove <member>
+
+Run `cs -group rm <member>` and relay what it printed. cs refuses while
+the member has a job with no outcome, naming it; close that job with
+`/job close <id>` first. cs leaves the member's own folder and records as
+they are. The claude that runs now keeps the member's folder until this
+session starts again.
+
+## /group list
+
+Run `cs -group list --porcelain`. Each line holds three fields separated by
+the unit separator (`\037`): the member, `yes` or `no` for its consent,
+and `attached` or `not attached: <why>`. Show them as a short table. For
+a member cs cannot attach, say why, and that `/group remove <member>`
+takes it off the roster.

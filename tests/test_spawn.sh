@@ -118,6 +118,32 @@ test_spawn_writes_seed_and_opens_window() {
     assert_file_contains "$FAKE_TMUX_DIR/log" "set-option -t cs @cs_managed 1" "ownership stamped" || return 1
 }
 
+# A task that looks like a job (cs-job: x, or a job id) is a task: line 2
+# stays the bare spawner, the tasks are lines 3 and 4, and the spawn's own
+# window queues both and takes no job, as only cs -spawn --job puts a job
+# on line 2 (design test 2, spawn half).
+test_a_task_shaped_like_a_job_leaves_seed_line_2_the_bare_spawner() {
+    local out
+    CLAUDE_SESSION_NAME="boss" "$CS_BIN" -spawn worker \
+        --task "cs-job: x" --task "1765000000-4242-17" > /dev/null 2>&1 || return 1
+    assert_eq "boss" "$(sed -n 2p "$(SEED)")" "line 2 is the bare spawner" || return 1
+    assert_eq "$(printf 'cs-job: x\n1765000000-4242-17')" "$(sed -n '3,$p' "$(SEED)")" "both tasks follow it" || return 1
+    out=$(CS_SPAWN_TOKEN="$(sed -n 1p "$(SEED)")" "$CS_BIN" worker <<< "" 2>&1) || { printf '%s\n' "$out"; return 1; }
+    assert_eq "$(printf 'cs-job: x\n1765000000-4242-17')" "$(cat "$(WQ)/queue"/*)" "the window queues both tasks" || return 1
+    assert_eq "boss" "$(cat "$(WQ)/spawned-by")" "spawned-by is the bare spawner" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/.checkouts" "no job is taken" || return 1
+}
+
+# A spawn draws its own token: one named in the environment is never used,
+# so nobody outside cs can pick the token a seed is taken by.
+test_a_spawn_never_takes_its_token_from_the_environment() {
+    _SPAWN_GIVEN_TOKEN=00000000000000000000000000000000 CLAUDE_SESSION_NAME="boss" "$CS_BIN" -spawn worker --task t > /dev/null 2>&1 || return 1
+    case "$(sed -n 1p "$(SEED)")" in
+        00000000000000000000000000000000 | '') echo "  FAIL: the seed's token is '$(sed -n 1p "$(SEED)")'"; return 1 ;;
+    esac
+    assert_eq "32" "$(sed -n 1p "$(SEED)" | tr -d '\n' | wc -c | tr -d ' ')" "the token is 32 hex digits" || return 1
+}
+
 test_spawn_tmux_targets_are_exact_match_anchored() {
     "$CS_BIN" -spawn worker >/dev/null 2>&1 || return 1
     # Resolver commands must anchor with =; the options commands must NOT
@@ -333,6 +359,32 @@ test_spawn_from_a_terminal_still_hands_an_existing_session_its_tasks() {
     create_test_session worker >/dev/null
     env -u CLAUDE_SESSION_NAME "$CS_BIN" -spawn worker --task "solo" >/dev/null 2>&1 || { echo "  spawn failed"; return 1; }
     assert_eq "solo" "$(sed -n 3p "$(SEED)")" "the task is staged" || return 1
+}
+
+# A feature hands work to its own base or to a sibling feature as task mail,
+# like any other session: only the base seeds its existing features.
+test_spawn_refuses_a_features_tasks_for_its_existing_base_or_sibling() {
+    create_test_session base >/dev/null
+    create_test_session base@y >/dev/null
+    local target out rc
+    for target in base base@y; do
+        rc=0
+        out=$(CLAUDE_SESSION_NAME="base@x" "$CS_BIN" -spawn "$target" --task "first job" 2>&1) || rc=$?
+        assert_eq "1" "$rc" "the spawn from base@x to $target exits 1" || return 1
+        assert_eq "Error: session base@x cannot hand work to the existing session $target; send it as task mail for $target's user to accept: cs -msg $target --kind task \"<task>\"" \
+            "$out" "the refusal for $target names the mail route" || return 1
+        assert_not_exists "$CS_SESSIONS_ROOT/.spawn/$target.seed" "no seed staged for $target" || return 1
+        assert_not_exists "$FAKE_TMUX_DIR/log" "no window opened for $target" || return 1
+    done
+}
+
+# Any session may start a feature that does not exist yet with its tasks.
+test_spawn_from_any_session_seeds_a_new_feature() {
+    create_test_session base >/dev/null
+    CLAUDE_SESSION_NAME="other" "$CS_BIN" -spawn base@z --task "first job" >/dev/null 2>&1 \
+        || { echo "  the spawn of a new feature from another session failed"; return 1; }
+    assert_eq "other" "$(sed -n 2p "$CS_SESSIONS_ROOT/.spawn/base@z.seed")" "the seed names its spawner" || return 1
+    assert_eq "first job" "$(sed -n 3p "$CS_SESSIONS_ROOT/.spawn/base@z.seed")" "the task is staged" || return 1
 }
 
 # A feature brief with every section the feature skill's shape names.
@@ -1108,6 +1160,8 @@ test_launch_seed_queues_into_the_vault() {
 run_test test_spawn_rejects_bad_names_and_missing_tmux
 run_test test_spawn_rejects_live_target
 run_test test_spawn_writes_seed_and_opens_window
+run_test test_a_task_shaped_like_a_job_leaves_seed_line_2_the_bare_spawner
+run_test test_a_spawn_never_takes_its_token_from_the_environment
 run_test test_spawn_without_task_writes_no_seed
 run_test test_spawn_rejects_an_invalid_spawner_name
 run_test test_spawn_stages_the_brief_inside_the_seed
@@ -1129,6 +1183,8 @@ run_test test_spawn_refuses_duplicate_window
 run_test test_spawn_window_command_is_quoted_absolute
 run_test test_spawn_refuses_another_sessions_tasks_for_an_existing_session
 run_test test_spawn_from_a_terminal_still_hands_an_existing_session_its_tasks
+run_test test_spawn_refuses_a_features_tasks_for_its_existing_base_or_sibling
+run_test test_spawn_from_any_session_seeds_a_new_feature
 run_test test_spawn_from_the_base_still_briefs_its_existing_feature
 run_test test_spawn_accepts_worktree_name
 run_test test_spawn_new_session_race_falls_through_to_new_window

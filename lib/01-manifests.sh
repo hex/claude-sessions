@@ -98,6 +98,8 @@ CS_SKILLS=(
     finish
     feature
     unattended
+    group
+    job
     write-as-me
     session-history
 )

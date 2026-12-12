@@ -1,0 +1,1553 @@
+#!/usr/bin/env bash
+# ABOUTME: Tests for cs -commit-paths, the hidden helper that commits exactly the paths a caller
+# ABOUTME: names inside its write set, with real git and real hooks: each refusal, each proof, each exit code.
+set -euo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/test_lib.sh"
+
+CS_BIN="$SCRIPT_DIR/../bin/cs"
+
+setup() {
+    TEST_TMPDIR="$(make_temp_dir test_commit_paths)"
+    TEST_TMPDIR="$(cd "$TEST_TMPDIR" && pwd -P)"
+    export HOME="$TEST_TMPDIR/home"
+    mkdir -p "$HOME"
+    export CS_SESSIONS_ROOT="$TEST_TMPDIR/sessions"
+    mkdir -p "$CS_SESSIONS_ROOT"
+    export CS_NO_UPDATE_CHECK=1 CS_NO_ITERM2=1
+    # git reads no config but the fixture repository's own.
+    export GIT_CONFIG_NOSYSTEM=1
+    unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE CLAUDE_SESSION_NAME 2>/dev/null || true
+    REPO="$TEST_TMPDIR/repo"
+}
+
+teardown() {
+    [ -n "${TEST_TMPDIR:-}" ] && [ -d "$TEST_TMPDIR" ] && rm -rf "$TEST_TMPDIR"
+    unset CS_SESSIONS_ROOT CS_NO_UPDATE_CHECK CS_NO_ITERM2 GIT_CONFIG_NOSYSTEM 2>/dev/null || true
+}
+
+# A repository with art/a.txt, art/del.txt and code/c.txt committed, and a
+# .gitignore that ignores ignored/ and *.log.
+_mk_repo() {
+    mkdir -p "$REPO/art" "$REPO/code"
+    git -C "$REPO" init -q .
+    git -C "$REPO" config user.email test@example.com
+    git -C "$REPO" config user.name test
+    echo a > "$REPO/art/a.txt"
+    echo d > "$REPO/art/del.txt"
+    echo c > "$REPO/code/c.txt"
+    printf 'ignored/\n*.log\n' > "$REPO/.gitignore"
+    git -C "$REPO" add .
+    git -C "$REPO" commit -qm init
+}
+
+# The caller's snapshot, taken as section 6 says: git status, NUL-ended records.
+_snap() {
+    git -C "$REPO" status --porcelain=v1 -z -uall --no-renames > "$TEST_TMPDIR/snap"
+}
+
+# The paths to name, one argument each, NUL-separated into $TEST_TMPDIR/named.
+_name() {  # path...
+    printf '%s\0' "$@" > "$TEST_TMPDIR/named"
+}
+
+# cs -commit-paths run in the fixture repository with the named paths on
+# stdin. Sets RC, OUT (stdout) and ERR (stderr).
+_commit_paths() {  # cs -commit-paths arguments...
+    RC=0
+    (cd "$REPO" && "$CS_BIN" -commit-paths "$@") < "$TEST_TMPDIR/named" \
+        > "$TEST_TMPDIR/out" 2> "$TEST_TMPDIR/err" || RC=$?
+    OUT=$(cat "$TEST_TMPDIR/out")
+    ERR=$(cat "$TEST_TMPDIR/err")
+}
+
+# What the repository reads as: status, the index's entries, HEAD and the
+# branch it names, into <file>, for a before-and-after cmp.
+_state() {  # file
+    {
+        git -C "$REPO" status --porcelain=v1 -z -uall --no-renames
+        git -C "$REPO" ls-files -s -z
+        git -C "$REPO" rev-parse HEAD
+        git -C "$REPO" symbolic-ref -q HEAD || true
+    } > "$1"
+}
+
+# The paths and kinds of change the commit at HEAD holds, one "X<TAB>path" a line.
+_head_changes() {
+    git -C "$REPO" diff-tree -r --no-renames --no-commit-id --name-status HEAD
+}
+
+# Takes the repository's state and a copy of its index file, for
+# _assert_untouched after a refused call. A status runs first, so the index
+# holds fresh stat data and the copy is what any later read sees.
+_before() {
+    git -C "$REPO" status > /dev/null
+    _state "$TEST_TMPDIR/state.before"
+    cp "$REPO/.git/index" "$TEST_TMPDIR/index.before"
+}
+
+# A refusal: exit 1, the error given, and HEAD, the status, the index's
+# entries and the index file itself as _before found them.
+_assert_refused() {  # expected stderr
+    assert_eq "1" "$RC" "the call is refused" || return 1
+    assert_eq "$1" "$ERR" "the refusal names why" || return 1
+    assert_eq "" "$OUT" "nothing on stdout" || return 1
+    _state "$TEST_TMPDIR/state.after"
+    cmp -s "$TEST_TMPDIR/state.before" "$TEST_TMPDIR/state.after" \
+        || { echo "  FAIL: HEAD, the status or the index entries changed"; return 1; }
+    cmp -s "$TEST_TMPDIR/index.before" "$REPO/.git/index" \
+        || { echo "  FAIL: the index file changed"; return 1; }
+}
+
+# A pre-commit hook of <shell body>, run by git with sh.
+_hook() {  # hook name, shell body
+    printf '#!/bin/sh\n%s\n' "$2" > "$REPO/.git/hooks/$1"
+    chmod +x "$REPO/.git/hooks/$1"
+}
+
+# The commit the last undo moved HEAD away from: the reflog's previous HEAD.
+_undone_commit() {
+    git -C "$REPO" rev-parse 'HEAD@{1}'
+}
+
+# After an undo: HEAD, the status, the index entries and the index file as
+# _before found them.
+_assert_refused_state() {
+    _state "$TEST_TMPDIR/state.after"
+    cmp -s "$TEST_TMPDIR/state.before" "$TEST_TMPDIR/state.after" \
+        || { echo "  FAIL: HEAD, the status or the index entries changed"; return 1; }
+    cmp -s "$TEST_TMPDIR/index.before" "$REPO/.git/index" \
+        || { echo "  FAIL: the index file changed"; return 1; }
+}
+
+# The helper's lock and its copy of the index live in the checkout's git
+# folder: nothing is made at the sessions root, and the copy is gone.
+_assert_no_copy_left() {
+    assert_not_exists "$CS_SESSIONS_ROOT/.checkouts" "nothing is made at the sessions root" || return 1
+    assert_eq "" "$(cd "$REPO/.git" && ls -d cs-commit-paths-index.* 2>/dev/null)" "the copy of the index is gone" || return 1
+}
+
+# A modified, a new and a deleted path in the write set are committed, and
+# nothing else: a peer's staged file stays staged and out of the commit.
+test_commits_the_named_paths_and_nothing_else() {
+    _mk_repo
+    local head
+    head=$(git -C "$REPO" rev-parse HEAD)
+    echo c2 > "$REPO/code/c.txt"
+    git -C "$REPO" add code/c.txt
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    echo n > "$REPO/art/new.txt"
+    rm "$REPO/art/del.txt"
+    _name art/a.txt art/new.txt art/del.txt
+    _commit_paths -m "job one" --since "$head" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    assert_eq "0" "$RC" "the commit is made: $ERR" || return 1
+    assert_eq "$(git -C "$REPO" rev-parse HEAD)" "$OUT" "stdout is the new HEAD" || return 1
+    assert_eq "$head" "$(git -C "$REPO" rev-parse HEAD^)" "the commit sits on the start commit" || return 1
+    assert_eq "job one" "$(git -C "$REPO" log -1 --format=%s)" "the message is the caller's" || return 1
+    assert_eq "M	art/a.txt
+D	art/del.txt
+A	art/new.txt" "$(_head_changes)" "the commit holds the three named paths only" || return 1
+    assert_eq "M  code/c.txt" "$(git -C "$REPO" status --porcelain=v1 -uall)" "the peer's file is still staged, and nothing else is dirty" || return 1
+    _assert_no_copy_left || return 1
+    # A tracked folder replaced by a link and another by a file are committed
+    # as those replacements.
+    mkdir -p "$REPO/art/linked" "$REPO/art/filed"
+    echo x > "$REPO/art/linked/x.txt"
+    echo y > "$REPO/art/filed/y.txt"
+    git -C "$REPO" add art/linked art/filed
+    git -C "$REPO" commit -qm folders -- art/linked art/filed
+    head=$(git -C "$REPO" rev-parse HEAD)
+    _snap
+    rm -r "$REPO/art/linked" "$REPO/art/filed"
+    ln -s ../code/c.txt "$REPO/art/linked"
+    echo f > "$REPO/art/filed"
+    _name art/linked art/linked/x.txt art/filed art/filed/y.txt
+    _commit_paths -m "job two" --since "$head" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    assert_eq "0" "$RC" "the replacements are committed: $ERR" || return 1
+    assert_eq "A	art/filed
+A	art/linked
+D	art/filed/y.txt
+D	art/linked/x.txt" "$(_head_changes | LC_ALL=C sort)" "the commit holds each replacement" || return 1
+    assert_eq "120000" "$(git -C "$REPO" ls-tree HEAD art/linked | cut -c1-6)" "the link is committed as a link" || return 1
+    assert_eq "M  code/c.txt" "$(git -C "$REPO" status --porcelain=v1 -uall)" "nothing else is dirty after the replacements" || return 1
+}
+
+# Run from a folder below the toplevel, with a snapshot path relative to that
+# folder: the names are the toplevel's, as git lists them, and the snapshot is
+# the one the caller named.
+test_runs_from_a_folder_below_the_toplevel() {
+    _mk_repo
+    echo user > "$REPO/code/c.txt"
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    RC=0
+    (cd "$REPO/art" && "$CS_BIN" -commit-paths -m one --since "$(git rev-parse HEAD)" --within art/ --snapshot ../../snap) \
+        < "$TEST_TMPDIR/named" > "$TEST_TMPDIR/out" 2> "$TEST_TMPDIR/err" || RC=$?
+    assert_eq "0" "$RC" "the commit is made: $(cat "$TEST_TMPDIR/err")" || return 1
+    assert_eq "M	art/a.txt" "$(_head_changes)" "the commit holds the named path" || return 1
+}
+
+# A changed path outside every write-set entry is refused before anything is
+# written, even when another named path lies inside.
+test_refuses_a_path_outside_the_write_set() {
+    _mk_repo
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    echo c2 > "$REPO/code/c.txt"
+    _name art/a.txt code/c.txt
+    _before
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --within docs/x.md --snapshot "$TEST_TMPDIR/snap"
+    _assert_refused "Error: code/c.txt lies outside the write set; nothing committed" || return 1
+}
+
+# Nothing under .cs/ is ever committed, in any letter case: git's status reaches
+# the helper with those records dropped, so a name there is one git does not
+# list. A folder spelled .CS or .cS on disk is refused like the tracked .cs/.
+test_refuses_any_spelling_of_cs() {
+    _mk_repo
+    _snap
+    local head
+    head=$(git -C "$REPO" rev-parse HEAD)
+    mkdir "$REPO/.CS"
+    echo x > "$REPO/.CS/x"
+    _name .CS/x
+    _before
+    _commit_paths -m one --since "$head" --within . --snapshot "$TEST_TMPDIR/snap"
+    _assert_refused "Error: git does not list .CS/x as changed under that exact name, and lists nothing under .cs/; nothing committed" || return 1
+    rm -r "$REPO/.CS"
+    mkdir "$REPO/.cS"
+    echo y > "$REPO/.cS/y"
+    _name .cS/y
+    _before
+    _commit_paths -m one --since "$head" --within . --snapshot "$TEST_TMPDIR/snap"
+    _assert_refused "Error: git does not list .cS/y as changed under that exact name, and lists nothing under .cs/; nothing committed" || return 1
+}
+
+# A path already changed when the work started is the user's, not the job's:
+# refused, whether a tracked file or a file inside an untracked folder (the
+# snapshot lists each file of it), until the caller names it with
+# --include-dirty.
+test_refuses_a_path_the_snapshot_lists() {
+    _mk_repo
+    local head
+    head=$(git -C "$REPO" rev-parse HEAD)
+    echo user > "$REPO/art/a.txt"
+    mkdir "$REPO/art/userwip"
+    echo f > "$REPO/art/userwip/f.txt"
+    _snap
+    echo job >> "$REPO/art/a.txt"
+    _name art/a.txt
+    _before
+    _commit_paths -m one --since "$head" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    _assert_refused "Error: art/a.txt was already changed when the work started (the snapshot lists it); nothing committed" || return 1
+    _name art/userwip/f.txt
+    _commit_paths -m one --since "$head" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    _assert_refused "Error: art/userwip/f.txt was already changed when the work started (the snapshot lists it); nothing committed" || return 1
+    _name art/a.txt
+    _commit_paths -m one --since "$head" --within art/ --snapshot "$TEST_TMPDIR/snap" --include-dirty art/a.txt
+    assert_eq "0" "$RC" "--include-dirty lets the named path through: $ERR" || return 1
+    assert_eq "M	art/a.txt" "$(_head_changes)" "the commit holds it" || return 1
+}
+
+# An ignored path is one git does not list: refused before any index write,
+# so a new file named beside it is not left added (git add -N stops at the
+# ignored path after adding the others).
+test_refuses_an_ignored_path_before_the_index_is_touched() {
+    _mk_repo
+    _snap
+    mkdir "$REPO/ignored"
+    echo x > "$REPO/ignored/x"
+    echo n > "$REPO/art/new.txt"
+    _name art/new.txt ignored/x
+    _before
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --within ignored/ --snapshot "$TEST_TMPDIR/snap"
+    _assert_refused "Error: git does not list ignored/x as changed under that exact name, and lists nothing under .cs/; nothing committed" || return 1
+}
+
+# git lists an untracked repository inside the checkout as a folder. Naming
+# the folder would commit a gitlink with no .gitmodules, and a file inside it
+# is not one git lists: both refused.
+test_refuses_an_untracked_nested_repository() {
+    _mk_repo
+    _snap
+    mkdir "$REPO/art/nested"
+    git -C "$REPO/art/nested" init -q .
+    echo f > "$REPO/art/nested/f"
+    git -C "$REPO/art/nested" add f
+    git -C "$REPO/art/nested" -c user.email=test@example.com -c user.name=test commit -qm nested
+    local head
+    head=$(git -C "$REPO" rev-parse HEAD)
+    _name art/nested/
+    _before
+    _commit_paths -m one --since "$head" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    _assert_refused "Error: art/nested/ is a folder, not a file (an untracked repository?); nothing committed" || return 1
+    _name art/nested/f
+    _commit_paths -m one --since "$head" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    _assert_refused "Error: git does not list art/nested/f as changed under that exact name, and lists nothing under .cs/; nothing committed" || return 1
+}
+
+# A volume that ignores case finds art/a.txt as Art/a.txt, and git add would
+# take it; the helper takes only git's own spelling.
+test_refuses_another_letter_case_of_a_tracked_path() {
+    _mk_repo
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    _name Art/a.txt
+    _before
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --within Art/ --snapshot "$TEST_TMPDIR/snap"
+    _assert_refused "Error: git does not list Art/a.txt as changed under that exact name, and lists nothing under .cs/; nothing committed" || return 1
+}
+
+# Drift: a path in the write set that changed after the snapshot and is not
+# named stops the commit, naming it; a path the caller leaves with
+# --leave-file is its own and stays uncommitted. A change outside the write
+# set is not drift.
+test_refuses_an_unnamed_change_in_the_write_set_unless_left() {
+    _mk_repo
+    local head
+    head=$(git -C "$REPO" rev-parse HEAD)
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    echo n > "$REPO/art/new.txt"
+    echo c2 > "$REPO/code/c.txt"
+    _name art/new.txt
+    _before
+    _commit_paths -m one --since "$head" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    _assert_refused "Error: art/a.txt changed in the write set after the work started and is not named; name it, or leave it with --leave-file; nothing committed" || return 1
+    printf 'art/a.txt\0' > "$TEST_TMPDIR/leave"
+    _commit_paths -m one --since "$head" --within art/ --snapshot "$TEST_TMPDIR/snap" --leave-file "$TEST_TMPDIR/leave"
+    assert_eq "0" "$RC" "the left path does not stop the commit: $ERR" || return 1
+    assert_eq "A	art/new.txt" "$(_head_changes)" "the commit holds the named path only" || return 1
+    assert_eq " M art/a.txt
+ M code/c.txt" "$(git -C "$REPO" status --porcelain=v1 -uall)" "the left path and the path outside stay changed" || return 1
+}
+
+# The work started at --since: a HEAD that moved since (a commit made
+# outside the helper), and a merge in progress, are refused.
+test_refuses_a_moved_head_and_a_merge_in_progress() {
+    _mk_repo
+    local head moved
+    head=$(git -C "$REPO" rev-parse HEAD)
+    _snap
+    echo c2 > "$REPO/code/c.txt"
+    git -C "$REPO" commit -qam "a peer's commit"
+    moved=$(git -C "$REPO" rev-parse HEAD)
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    _before
+    _commit_paths -m one --since "$head" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    _assert_refused "Error: HEAD is $moved, not $head, where the work started; nothing committed" || return 1
+    git -C "$REPO" checkout -q -b other "$head"
+    echo c3 > "$REPO/code/c.txt"
+    git -C "$REPO" commit -qam other
+    git -C "$REPO" checkout -q -
+    git -C "$REPO" merge -q other > /dev/null 2>&1 && { echo "  FAIL: the fixture's merge did not stop"; return 1; }
+    _before
+    _commit_paths -m one --since "$moved" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    _assert_refused "Error: a merge, rebase, cherry-pick, revert or bisect is in progress in $REPO; nothing committed" || return 1
+}
+
+# Another git command holds the index: refused before anything is written.
+test_refuses_a_held_index_lock() {
+    _mk_repo
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    _before
+    : > "$REPO/.git/index.lock"
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    _assert_refused "Error: $REPO/.git/index.lock exists: another git command holds the index, or one crashed; nothing committed" || return 1
+    assert_file_exists "$REPO/.git/index.lock" "the lock is left to its holder" || return 1
+}
+
+# Design test 5: a pre-commit hook runs git add -u, and a peer's unstaged
+# edit enters the commit. The helper undoes its own commit: HEAD, the status,
+# the index's entries and the index file itself read as before the call, and
+# it exits 3 naming the commit and the path. A hook that adds an untracked
+# file outside the write set is undone the same way.
+test_undoes_a_commit_a_hook_put_unnamed_paths_in() {
+    _mk_repo
+    _hook pre-commit 'git add -u'
+    echo c2 > "$REPO/code/c.txt"
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    echo n > "$REPO/art/new.txt"
+    _name art/a.txt art/new.txt
+    _before
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    assert_eq "3" "$RC" "the polluted commit is undone: $ERR" || return 1
+    assert_eq "undid the commit $(_undone_commit): a hook put paths in it that were not named:
+  code/c.txt" "$ERR" "the undo names the commit and the path" || return 1
+    assert_eq "" "$OUT" "no sha on stdout" || return 1
+    _assert_refused_state || return 1
+    _hook pre-commit 'git add -- notes.txt'
+    echo note > "$REPO/notes.txt"
+    _snap
+    echo b > "$REPO/art/b.txt"
+    _name art/b.txt
+    _before
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    assert_eq "3" "$RC" "a hook adding another file is undone: $ERR" || return 1
+    assert_eq "undid the commit $(_undone_commit): a hook put paths in it that were not named:
+  notes.txt" "$ERR" "the undo names the added file" || return 1
+    _assert_refused_state || return 1
+}
+
+# The commit is judged by everything it holds, .cs/ included: a hook that
+# stages a tracked .cs/README.md the session changed is undone like any other.
+test_undoes_a_commit_a_hook_put_a_cs_path_in() {
+    _mk_repo
+    mkdir "$REPO/.cs"
+    echo r > "$REPO/.cs/README.md"
+    git -C "$REPO" add .cs/README.md
+    git -C "$REPO" commit -qm records
+    _hook pre-commit 'git add -u'
+    _snap
+    echo r2 > "$REPO/.cs/README.md"
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    _before
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within . --snapshot "$TEST_TMPDIR/snap"
+    assert_eq "3" "$RC" "the commit holding .cs/README.md is undone: $ERR" || return 1
+    assert_eq "undid the commit $(_undone_commit): a hook put paths in it that were not named:
+  .cs/README.md" "$ERR" "the undo names the .cs path" || return 1
+    _assert_refused_state || return 1
+    _assert_no_copy_left || return 1
+}
+
+# 1.4 J: the hook also appends to a peer's file that was already modified.
+# git status reads the same for it before and after; the file's hash does
+# not, so the undo says the hook changed it on disk and leaves it so.
+test_an_undo_names_the_files_a_hook_changed_on_disk() {
+    _mk_repo
+    _hook pre-commit 'git add -u
+echo hooked >> code/c.txt'
+    echo c2 > "$REPO/code/c.txt"
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    local head
+    head=$(git -C "$REPO" rev-parse HEAD)
+    git -C "$REPO" status > /dev/null
+    cp "$REPO/.git/index" "$TEST_TMPDIR/index.before"
+    _commit_paths -m one --since "$head" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    assert_eq "3" "$RC" "the polluted commit is undone: $ERR" || return 1
+    assert_eq "undid the commit $(_undone_commit): a hook put paths in it that were not named:
+  code/c.txt
+a hook also changed these files that were not named; they stay as it left them:
+  code/c.txt" "$ERR" "the undo names the file the hook changed on disk" || return 1
+    assert_eq "$head" "$(git -C "$REPO" rev-parse HEAD)" "HEAD is back" || return 1
+    cmp -s "$TEST_TMPDIR/index.before" "$REPO/.git/index" || { echo "  FAIL: the index file changed"; return 1; }
+    assert_eq "c2
+hooked" "$(cat "$REPO/code/c.txt")" "the file is as the hook left it" || return 1
+}
+
+# Design test 6: a new file is named (git add -N stages it), a peer's file is
+# staged, and the pre-commit hook fails. Nothing is committed, and the index
+# file is byte for byte the one from before the call: the new file is
+# untracked again.
+test_a_failing_hook_leaves_the_index_byte_for_byte() {
+    _mk_repo
+    _hook pre-commit 'exit 1'
+    echo c2 > "$REPO/code/c.txt"
+    git -C "$REPO" add code/c.txt
+    _snap
+    echo n > "$REPO/art/new.txt"
+    _name art/new.txt
+    _before
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    _assert_refused "Error: git commit failed; the index is as it was; nothing committed" || return 1
+    assert_eq "M  code/c.txt
+?? art/new.txt" "$(git -C "$REPO" status --porcelain=v1 -uall)" "the peer's file is staged and the new file untracked" || return 1
+    _assert_no_copy_left || return 1
+}
+
+# Exit 2: the hook fails and leaves index.lock held (a folder, which git's own
+# rollback cannot remove), so the index cannot be put back. The helper says
+# so and names the copy of the index from before the call, which it keeps.
+test_an_index_lock_held_at_the_restore_keeps_the_copy() {
+    _mk_repo
+    _hook pre-commit 'rm -f .git/index.lock
+mkdir .git/index.lock
+exit 1'
+    _snap
+    echo n > "$REPO/art/new.txt"
+    _name art/new.txt
+    _before
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    rmdir "$REPO/.git/index.lock"
+    assert_eq "2" "$RC" "the index could not be restored: $ERR" || return 1
+    local last copy
+    last=$(printf '%s\n' "$ERR" | tail -n 1)
+    copy=${last##* kept at }
+    assert_eq "Error: git commit failed, and the index could not be restored: $REPO/.git/index.lock is held; the index from before the call is kept at $copy" \
+        "$last" "the error names the kept copy" || return 1
+    assert_file_exists "$copy" "the copy is kept" || return 1
+    cmp -s "$TEST_TMPDIR/index.before" "$copy" || { echo "  FAIL: the copy is not the index from before the call"; return 1; }
+    assert_eq "$(git -C "$REPO" rev-parse 'HEAD')" "$(git -C "$REPO" rev-parse 'HEAD@{0}')" "nothing committed" || return 1
+}
+
+# 1.4 B: a formatter hook rewrites the committed file and stages it. The
+# commit holds the formatted text, and the file and the index agree with it.
+test_a_formatter_hook_that_stages_its_rewrite_ends_clean() {
+    _mk_repo
+    _hook pre-commit 'for f in $(git diff --cached --name-only); do tr a-z A-Z < "$f" > "$f.t" && mv "$f.t" "$f" && git add "$f"; done'
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    assert_eq "0" "$RC" "the formatted commit stands: $ERR" || return 1
+    assert_eq "$(git -C "$REPO" rev-parse HEAD)" "$OUT" "stdout is the sha" || return 1
+    assert_eq "A2" "$(git -C "$REPO" show HEAD:art/a.txt)" "the commit holds the formatted text" || return 1
+    assert_eq "" "$(git -C "$REPO" status --porcelain=v1 -uall)" "the file and the index agree with the commit" || return 1
+}
+
+# 1.4 B2: the hook rewrites only the staged copy, so the file on disk differs
+# from the commit. The commit stands (it holds the named path only), and the
+# helper exits 4 naming the path; the file stays as the caller wrote it.
+test_a_hook_that_rewrites_only_the_staged_copy_leaves_the_commit_standing() {
+    _mk_repo
+    _hook pre-commit 'echo FORMATTED > .git/f.tmp
+h=$(git hash-object -w .git/f.tmp)
+git update-index --cacheinfo 100644,$h,art/a.txt'
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    assert_eq "4" "$RC" "the commit stands, with a difference: $ERR" || return 1
+    assert_eq "$(git -C "$REPO" rev-parse HEAD)" "$OUT" "stdout is the sha" || return 1
+    assert_eq "committed $OUT, but a hook changed what was staged, so these files differ from the commit:
+  art/a.txt" "$ERR" "the path that differs is named" || return 1
+    assert_eq "M	art/a.txt" "$(_head_changes)" "the commit holds the named path only" || return 1
+    assert_eq "FORMATTED" "$(git -C "$REPO" show HEAD:art/a.txt)" "the commit holds the hook's text" || return 1
+    assert_eq "a2" "$(cat "$REPO/art/a.txt")" "the file is the caller's" || return 1
+}
+
+# Proof 2: the hook appends to a peer's already-modified file and stages
+# nothing. The commit holds only the named path, so it stands, and the helper
+# exits 4 naming the file the hook changed, which its status alone would not
+# show.
+test_a_hook_that_changes_an_unnamed_file_leaves_the_commit_standing() {
+    _mk_repo
+    _hook pre-commit 'echo hooked >> code/c.txt'
+    echo c2 > "$REPO/code/c.txt"
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    assert_eq "4" "$RC" "the commit stands, with a difference: $ERR" || return 1
+    assert_eq "$(git -C "$REPO" rev-parse HEAD)" "$OUT" "stdout is the sha" || return 1
+    assert_eq "committed $OUT, but a hook changed these files or index entries that were not named:
+  code/c.txt" "$ERR" "the changed file is named" || return 1
+    assert_eq "M	art/a.txt" "$(_head_changes)" "the commit holds the named path only" || return 1
+}
+
+# Exit 5: a hook puts a peer's edit in the commit, and the undo cannot move
+# HEAD back (a reference-transaction hook refuses any move to an ancestor).
+# The commit stands, and the helper says so, naming the paths it holds.
+test_a_failed_undo_says_the_commit_stands() {
+    _mk_repo
+    _hook pre-commit 'git add -u'
+    _hook reference-transaction '[ "$1" = prepared ] || exit 0
+while read -r old new ref; do
+    case "$old$new" in *0000000000000000000000000000000000000000*) continue ;; esac
+    [ "$old" != "$new" ] || continue
+    if git merge-base --is-ancestor "$new" "$old"; then exit 1; fi
+done
+exit 0'
+    echo c2 > "$REPO/code/c.txt"
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    assert_eq "5" "$RC" "the undo failed: $ERR" || return 1
+    local sha last
+    sha=$(git -C "$REPO" rev-parse HEAD)
+    last=$(printf '%s\n' "$ERR" | tail -n 4)
+    assert_eq "the commit $sha stands and holds paths that were not named, and cs could not undo it:
+  code/c.txt
+a hook also changed these files that were not named; they stay as it left them:
+  code/c.txt" "$last" "the helper says the commit stands and names the file the hook staged" || return 1
+    assert_eq "M	art/a.txt
+M	code/c.txt" "$(_head_changes)" "the commit is the polluted one" || return 1
+}
+
+# A post-commit hook commits again: the start's branch is two commits atop
+# the start, so the helper cannot tell its own commit, checks nothing and
+# undoes nothing, and exits 5 naming what it left; the hook's commit stays.
+test_a_head_moved_during_the_commit_is_not_undone() {
+    _mk_repo
+    _hook post-commit 'git update-ref HEAD $(git commit-tree HEAD^{tree} -p HEAD -m extra)'
+    _snap
+    local head
+    head=$(git -C "$REPO" rev-parse HEAD)
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    _commit_paths -m one --since "$head" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    assert_eq "5" "$RC" "the moved HEAD is reported: $ERR" || return 1
+    local tip
+    tip=$(git -C "$REPO" rev-parse HEAD)
+    assert_eq "git committed, but a hook moved HEAD or a branch during the call, and cs cannot name its commit:
+cs put nothing back, as it cannot tell which commit is its own; left:
+  HEAD is $(git -C "$REPO" symbolic-ref HEAD) at $tip
+  $(git -C "$REPO" symbolic-ref HEAD) is at $tip
+  the index is as git left it
+HEAD is not where the work started, so cs cannot say whether a hook changed files that were not named" \
+        "$ERR" "the helper says what it left" || return 1
+    assert_eq "extra" "$(git -C "$REPO" log -1 --format=%s)" "the hook's commit stays" || return 1
+}
+
+# 1.4 F: names with a space and with a newline are committed as named, and a
+# peer's staged rename outside the write set stays staged as a deletion and
+# an addition.
+test_commits_odd_names_and_leaves_a_staged_rename_outside() {
+    _mk_repo
+    git -C "$REPO" mv code/c.txt code/d.txt
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    echo n > "$REPO/art/new.txt"
+    echo x > "$REPO/art/sp ace.txt"
+    echo y > "$REPO/art/new"$'\n'"line.txt"
+    _name art/a.txt art/new.txt "art/sp ace.txt" "art/new"$'\n'"line.txt"
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    assert_eq "0" "$RC" "the commit is made: $ERR" || return 1
+    assert_eq "art/a.txt|art/new"$'\n'"line.txt|art/new.txt|art/sp ace.txt|" \
+        "$(git -C "$REPO" diff-tree -r --no-commit-id --name-only -z HEAD | tr '\0' '|')" \
+        "the commit holds the four named paths" || return 1
+    assert_eq "D  code/c.txt
+A  code/d.txt" "$(git -C "$REPO" status --porcelain=v1 -uall --no-renames)" "the rename is still staged" || return 1
+}
+
+# A file named art/*.txt is that file, not a pattern: art/a.txt, changed
+# before the work started, stays out of the commit.
+test_takes_a_name_that_is_a_glob_literally() {
+    _mk_repo
+    echo user > "$REPO/art/a.txt"
+    _snap
+    echo star > "$REPO/art/*.txt"
+    _name 'art/*.txt'
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    assert_eq "0" "$RC" "the commit is made: $ERR" || return 1
+    assert_eq "A	art/*.txt" "$(_head_changes)" "the commit holds the file of that name only" || return 1
+    assert_eq " M art/a.txt" "$(git -C "$REPO" status --porcelain=v1 -uall)" "art/a.txt stays changed" || return 1
+}
+
+# 1.4 I: the write set is the whole checkout and .cs/ is tracked. The launch
+# wrote .cs/brief.md before the snapshot; the worker then edits
+# .cs/README.md and adds .cs/narrative.md. None of them is drift, the commit
+# holds the named path only, and they stay as they were; naming one of them
+# is refused.
+test_a_whole_checkout_write_set_never_sees_cs() {
+    _mk_repo
+    mkdir "$REPO/.cs"
+    echo r > "$REPO/.cs/README.md"
+    git -C "$REPO" add .cs/README.md
+    git -C "$REPO" commit -qm records
+    echo b > "$REPO/.cs/brief.md"
+    _snap
+    echo r2 > "$REPO/.cs/README.md"
+    echo n > "$REPO/.cs/narrative.md"
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    local head
+    head=$(git -C "$REPO" rev-parse HEAD)
+    _commit_paths -m one --since "$head" --within . --snapshot "$TEST_TMPDIR/snap"
+    assert_eq "0" "$RC" "the commit is made: $ERR" || return 1
+    assert_eq "M	art/a.txt" "$(_head_changes)" "the commit holds the named path only" || return 1
+    assert_eq " M .cs/README.md
+?? .cs/brief.md
+?? .cs/narrative.md" "$(git -C "$REPO" status --porcelain=v1 -uall)" "the .cs paths stay as they were" || return 1
+    _name .cs/README.md
+    _before
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within . --snapshot "$TEST_TMPDIR/snap"
+    _assert_refused "Error: git does not list .cs/README.md as changed under that exact name, and lists nothing under .cs/; nothing committed" || return 1
+}
+
+# A .cs folder at any depth, in any letter case, is a session's records (a
+# session folder inside the repository): never drift, never committed.
+test_a_cs_folder_at_any_depth_is_never_seen() {
+    _mk_repo
+    mkdir -p "$REPO/art/.cs"
+    echo r > "$REPO/art/.cs/README.md"
+    git -C "$REPO" add art/.cs/README.md
+    git -C "$REPO" commit -qm "a session's records"
+    _snap
+    echo r2 > "$REPO/art/.cs/README.md"
+    mkdir "$REPO/art/sub"
+    mkdir "$REPO/art/sub/.Cs"
+    echo n > "$REPO/art/sub/.Cs/narrative.md"
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    assert_eq "0" "$RC" "the records are not drift: $ERR" || return 1
+    assert_eq "M	art/a.txt" "$(_head_changes)" "the commit holds the named path only" || return 1
+    assert_eq " M art/.cs/README.md
+?? art/sub/.Cs/narrative.md" "$(git -C "$REPO" status --porcelain=v1 -uall)" "the records stay as they were" || return 1
+    _name art/.cs/README.md
+    _before
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    _assert_refused "Error: git does not list art/.cs/README.md as changed under that exact name, and lists nothing under .cs/; nothing committed" || return 1
+}
+
+# The sessions root lies inside the repository: the helper's lock and its copy
+# of the index are made in the git folder, so they never show in the status
+# it reads, and a whole-checkout write set commits the named path.
+test_its_own_files_never_show_in_the_checkout() {
+    _mk_repo
+    export CS_SESSIONS_ROOT="$REPO/sessions"
+    mkdir -p "$CS_SESSIONS_ROOT"
+    echo "sessions/" >> "$REPO/.git/info/exclude"
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within . --snapshot "$TEST_TMPDIR/snap"
+    assert_eq "0" "$RC" "the commit is made: $ERR" || return 1
+    assert_eq "M	art/a.txt" "$(_head_changes)" "the commit holds the named path only" || return 1
+    _assert_no_copy_left || return 1
+    : > "$REPO/.git/info/exclude"
+    _snap
+    echo a3 > "$REPO/art/a.txt"
+    _commit_paths -m two --since "$(git -C "$REPO" rev-parse HEAD)" --within . --snapshot "$TEST_TMPDIR/snap"
+    assert_eq "0" "$RC" "a sessions root git lists is not drift either: $ERR" || return 1
+    assert_eq "M	art/a.txt" "$(_head_changes)" "the second commit holds the named path only" || return 1
+}
+
+# A post-commit hook leaves a child running in the background. The child
+# must not inherit the helper's lock: the next call takes the lock at once.
+test_a_hooks_background_child_does_not_hold_the_lock() {
+    _mk_repo
+    mkfifo "$TEST_TMPDIR/fifo"
+    _hook post-commit "(cat '$TEST_TMPDIR/fifo' > /dev/null 2>&1 &)"
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    local first="$RC" t0 t1
+    _snap
+    echo a3 > "$REPO/art/a.txt"
+    t0=$(date +%s)
+    _commit_paths -m two --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    t1=$(date +%s)
+    : <> "$TEST_TMPDIR/fifo"
+    assert_eq "0" "$first" "the first call commits" || return 1
+    assert_eq "0" "$RC" "the second call is not held off by the hook's child: $ERR" || return 1
+    [ $((t1 - t0)) -lt 10 ] || { echo "  FAIL: the second call took $((t1 - t0)) s"; return 1; }
+}
+
+# The snapshot is git status --porcelain=v1 -z output: a file in another
+# shape (newline-ended, or records that are not "XY path") is refused with
+# its name, before anything is read from it.
+test_refuses_a_snapshot_that_is_not_nul_ended_status_records() {
+    _mk_repo
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    printf ' M art/a.txt\n' > "$TEST_TMPDIR/snap"
+    _before
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    _assert_refused "Error: the snapshot $TEST_TMPDIR/snap is not NUL-ended git status --porcelain=v1 records; nothing committed" || return 1
+    printf 'art/a.txt\0' > "$TEST_TMPDIR/snap"
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    _assert_refused "Error: the snapshot $TEST_TMPDIR/snap is not NUL-ended git status --porcelain=v1 records; nothing committed" || return 1
+    printf ' M code/c.txt\0?? art/new.txt' > "$TEST_TMPDIR/snap"
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    _assert_refused "Error: the snapshot $TEST_TMPDIR/snap is not NUL-ended git status --porcelain=v1 records; nothing committed" || return 1
+    printf ' M code/c.txt\0?? art/new.txt\0' > "$TEST_TMPDIR/snap"
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    assert_eq "0" "$RC" "well-formed records pass: $ERR" || return 1
+}
+
+# A hook moves HEAD or its branch and git commit then fails: a commit may
+# stand, HEAD may be another commit, or HEAD may name another branch. The
+# helper reads HEAD and its branch again, puts them and the index back where
+# the work started, and exits 3: HEAD, its branch, the status and the index
+# read as before the call.
+test_a_failed_commit_that_moved_head_is_put_back() {
+    _mk_repo
+    local start branch body
+    start=$(git -C "$REPO" rev-parse HEAD)
+    branch=$(git -C "$REPO" symbolic-ref HEAD)
+    for body in 'rm -f .git/index.lock' \
+        'git update-ref HEAD "$(git commit-tree -p HEAD -m sneaky "HEAD^{tree}")"' \
+        'git symbolic-ref HEAD refs/heads/other'; do
+        _hook pre-commit "$body"
+        git -C "$REPO" checkout -q -- art/a.txt
+        _snap
+        echo "$body" > "$REPO/art/a.txt"
+        _name art/a.txt
+        _before
+        _commit_paths -m one --since "$start" --within art/ --snapshot "$TEST_TMPDIR/snap"
+        assert_eq "3" "$RC" "the moved HEAD is put back ($body): $ERR" || return 1
+        assert_eq "" "$OUT" "no sha on stdout ($body)" || return 1
+        _assert_refused_state || return 1
+        case "$body" in
+            *symbolic-ref*)
+                assert_eq "git commit failed, and a hook moved HEAD or a branch during the call:
+  pointed HEAD at $branch again
+cs put HEAD back to $branch at $start and the index as it was: the call commits nothing" \
+                    "$(printf '%s\n' "$ERR" | tail -n 3)" "the helper says HEAD named another branch" || return 1
+                ;;
+            *)
+                assert_eq "git commit failed, and a hook moved HEAD or a branch during the call:
+  moved $branch back from $(git -C "$REPO" rev-parse "$branch@{1}") to $start
+cs put HEAD back to $branch at $start and the index as it was: the call commits nothing" \
+                    "$(printf '%s\n' "$ERR" | tail -n 3)" "the helper says HEAD moved ($body)" || return 1
+                ;;
+        esac
+    done
+    # A reference-transaction hook refuses every move to an ancestor: HEAD
+    # cannot be put back, and the helper exits 5 naming where HEAD is.
+    _hook pre-commit 'git update-ref HEAD "$(git commit-tree -p HEAD -m sneaky "HEAD^{tree}")"'
+    _hook reference-transaction '[ "$1" = prepared ] || exit 0
+while read -r old new ref; do
+    case "$old$new" in *0000000000000000000000000000000000000000*) continue ;; esac
+    [ "$old" != "$new" ] || continue
+    if git merge-base --is-ancestor "$new" "$old"; then exit 1; fi
+done
+exit 0'
+    git -C "$REPO" checkout -q -- art/a.txt
+    _snap
+    echo a5 > "$REPO/art/a.txt"
+    _name art/a.txt
+    _commit_paths -m one --since "$start" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    assert_eq "5" "$RC" "HEAD cannot be put back: $ERR" || return 1
+    assert_eq "cs could not put back where the work started, $branch at $start; left:
+  $branch is at $(git -C "$REPO" rev-parse HEAD); cs could not move it back
+  HEAD is $branch at $(git -C "$REPO" rev-parse HEAD)
+  the index is as git left it
+HEAD is not where the work started, so cs cannot say whether a hook changed files that were not named" \
+        "$(printf '%s\n' "$ERR" | tail -n 5)" "the helper names where HEAD is" || return 1
+    assert_eq "sneaky" "$(git -C "$REPO" log -1 --format=%s)" "the hook's commit stands" || return 1
+}
+
+# A pre-commit hook switches to a new branch at the same commit, and the
+# commit lands there. The start's branch did not move, so the helper cannot
+# tell which commit is its own: it moves nothing and exits 5 naming HEAD and
+# the start's branch.
+test_a_branch_switched_during_the_call_is_left_as_found() {
+    _mk_repo
+    local start branch
+    start=$(git -C "$REPO" rev-parse HEAD)
+    branch=$(git -C "$REPO" symbolic-ref HEAD)
+    _hook pre-commit 'git checkout -q -b other'
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    _before
+    _commit_paths -m one --since "$start" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    local landed
+    landed=$(git -C "$REPO" rev-parse refs/heads/other)
+    assert_eq "5" "$RC" "nothing is undone: $ERR" || return 1
+    assert_eq "" "$OUT" "no sha on stdout" || return 1
+    assert_eq "$start" "$(git -C "$REPO" rev-parse "$landed^")" "the commit landed on the other branch" || return 1
+    assert_eq "refs/heads/other" "$(git -C "$REPO" symbolic-ref HEAD)" "HEAD still names the other branch" || return 1
+    assert_eq "git committed, but a hook moved HEAD or a branch during the call, and cs cannot name its commit:
+cs put nothing back, as it cannot tell which commit is its own; left:
+  HEAD is refs/heads/other at $landed
+  $branch is at $start
+  the index is as git left it
+HEAD is not where the work started, so cs cannot say whether a hook changed files that were not named" "$ERR" "the helper names what it left" || return 1
+}
+
+# 2000 changed files outside the write set (a build's output, say): the
+# helper reads them in a bounded number of git calls, so the call ends well
+# inside the 30 s another caller waits for the lock. The time is printed.
+test_two_thousand_unnamed_changed_files_take_under_fifteen_seconds() {
+    _mk_repo
+    mkdir "$REPO/junk"
+    local i=1 t0 t1
+    while [ "$i" -le 2000 ]; do
+        echo "$i" > "$REPO/junk/f$i"
+        i=$((i + 1))
+    done
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    t0=$(date +%s)
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    t1=$(date +%s)
+    echo "  measured: $((t1 - t0)) s with 2000 unnamed changed files (bash $BASH_VERSION)"
+    assert_eq "0" "$RC" "the commit is made: $ERR" || return 1
+    assert_eq "M	art/a.txt" "$(_head_changes)" "the commit holds the named path only" || return 1
+    [ $((t1 - t0)) -lt 15 ] || { echo "  FAIL: the call took $((t1 - t0)) s, not under 15 s"; return 1; }
+}
+
+# A peer's code/c.txt is staged and changed again on disk (MM). A post-commit
+# hook stages other content for it: the status still reads MM and the file
+# on disk is the same, but its index entry changed. The commit stands, and
+# the helper exits 4 naming the path.
+test_a_hook_that_restages_an_unnamed_path_leaves_the_commit_standing() {
+    _mk_repo
+    echo c2 > "$REPO/code/c.txt"
+    git -C "$REPO" add code/c.txt
+    echo c3 > "$REPO/code/c.txt"
+    _hook post-commit 'b=$(printf "hook-B\n" | git hash-object -w --stdin); git update-index --cacheinfo 100644,$b,code/c.txt'
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    assert_eq "4" "$RC" "the restaged entry is reported: $ERR" || return 1
+    assert_eq "$(git -C "$REPO" rev-parse HEAD)" "$OUT" "the sha on stdout" || return 1
+    assert_eq "committed $OUT, but a hook changed these files or index entries that were not named:
+  code/c.txt" "$ERR" "the helper names the path" || return 1
+    assert_eq "MM code/c.txt" "$(git -C "$REPO" status --porcelain=v1 -uall)" "the status reads as before" || return 1
+}
+
+# A named deletion, and a post-commit hook writes the file again. The commit
+# deletes it and stands; the helper does not stage the hook's file, and exits
+# 4 naming it.
+test_a_deleted_path_a_hook_writes_again_is_not_staged() {
+    _mk_repo
+    _hook post-commit 'echo regenerated > art/del.txt'
+    _snap
+    rm "$REPO/art/del.txt"
+    _name art/del.txt
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    assert_eq "4" "$RC" "the file written again is reported: $ERR" || return 1
+    assert_eq "$(git -C "$REPO" rev-parse HEAD)" "$OUT" "the sha on stdout" || return 1
+    assert_eq "committed $OUT, which deletes these files, but a hook wrote them again; cs left them unstaged:
+  art/del.txt" "$ERR" "the helper names the path" || return 1
+    assert_eq "D	art/del.txt" "$(_head_changes)" "the commit deletes the file" || return 1
+    assert_eq "?? art/del.txt" "$(git -C "$REPO" status --porcelain=v1 -uall)" "the hook's file is not staged" || return 1
+}
+
+# A pre-commit hook puts a named file back as HEAD has it, so the commit does
+# not hold it and the edit to it is gone. The commit stands, and the helper
+# exits 4 naming the path.
+test_a_named_path_the_commit_does_not_hold_is_named() {
+    _mk_repo
+    echo b > "$REPO/art/b.txt"
+    git -C "$REPO" add art/b.txt
+    git -C "$REPO" commit -qm b
+    _hook pre-commit 'git checkout HEAD -- art/a.txt'
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    echo b2 > "$REPO/art/b.txt"
+    _name art/a.txt art/b.txt
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    assert_eq "4" "$RC" "the missing path is reported: $ERR" || return 1
+    assert_eq "$(git -C "$REPO" rev-parse HEAD)" "$OUT" "the sha on stdout" || return 1
+    assert_eq "committed $OUT, but it leaves these named paths as its parent had them, though they had changed at the call:
+  art/a.txt" "$ERR" "the helper names the path" || return 1
+    assert_eq "M	art/b.txt" "$(_head_changes)" "the commit holds art/b.txt only" || return 1
+}
+
+# A branch that was there before the call, one commit atop the start, and a
+# pre-commit hook makes HEAD name it: git commit fails. The branch did not
+# move, so the helper never moves it: HEAD names the start's branch again,
+# the index is put back, and it exits 3.
+test_a_branch_from_before_the_call_is_never_moved() {
+    _mk_repo
+    local start branch other body
+    start=$(git -C "$REPO" rev-parse HEAD)
+    branch=$(git -C "$REPO" symbolic-ref HEAD)
+    other=$(git -C "$REPO" commit-tree -p HEAD -m theirs "HEAD^{tree}")
+    git -C "$REPO" update-ref refs/heads/other "$other"
+    for body in 'git symbolic-ref HEAD refs/heads/other' 'git checkout -q other'; do
+        _hook pre-commit "$body"
+        git -C "$REPO" checkout -q -- art/a.txt
+        _snap
+        echo "$body" > "$REPO/art/a.txt"
+        _name art/a.txt
+        _before
+        _commit_paths -m one --since "$start" --within art/ --snapshot "$TEST_TMPDIR/snap"
+        assert_eq "$other" "$(git -C "$REPO" rev-parse refs/heads/other)" "the other branch is where it was ($body)" || return 1
+        assert_eq "3" "$RC" "HEAD is put back and nothing moved ($body): $ERR" || return 1
+        _assert_refused_state || return 1
+        assert_eq "git commit failed, and a hook moved HEAD or a branch during the call:
+  pointed HEAD at $branch again
+cs put HEAD back to $branch at $start and the index as it was: the call commits nothing" \
+            "$(printf '%s\n' "$ERR" | tail -n 3)" "the helper says what it put back ($body)" || return 1
+    done
+}
+
+# An fsmonitor hook leaves a child running in the background each time git
+# runs it, and git status and git diff run it. The child must not inherit
+# the helper's lock: the next call takes the lock at once.
+test_an_fsmonitor_hooks_background_child_does_not_hold_the_lock() {
+    _mk_repo
+    mkfifo "$TEST_TMPDIR/fifo"
+    printf '#!/bin/sh\n(cat %s > /dev/null 2>&1 &)\nexit 1\n' "'$TEST_TMPDIR/fifo'" > "$TEST_TMPDIR/fsmonitor"
+    chmod +x "$TEST_TMPDIR/fsmonitor"
+    git -C "$REPO" config core.fsmonitor "$TEST_TMPDIR/fsmonitor"
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    local first="$RC" t0 t1
+    _snap
+    echo a3 > "$REPO/art/a.txt"
+    t0=$(date +%s)
+    _commit_paths -m two --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    t1=$(date +%s)
+    git -C "$REPO" config --unset core.fsmonitor
+    : <> "$TEST_TMPDIR/fifo"
+    assert_eq "0" "$first" "the first call commits" || return 1
+    assert_eq "0" "$RC" "the second call is not held off by the hook's child: $ERR" || return 1
+    [ $((t1 - t0)) -lt 10 ] || { echo "  FAIL: the second call took $((t1 - t0)) s"; return 1; }
+}
+
+# The helper resolves git once, from PATH, and runs that git for every call:
+# a _CS_GIT handed down by the caller's environment is never run.
+test_runs_one_git_and_ignores_an_inherited_cs_git() {
+    _mk_repo
+    printf '#!/bin/sh\n: > %s\nexit 1\n' "'$TEST_TMPDIR/stray-git-ran'" > "$TEST_TMPDIR/stray-git"
+    chmod +x "$TEST_TMPDIR/stray-git"
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    RC=0
+    (cd "$REPO" && _CS_GIT="$TEST_TMPDIR/stray-git" "$CS_BIN" -commit-paths -m one --since "$(git rev-parse HEAD)" \
+        --within art/ --snapshot "$TEST_TMPDIR/snap") < "$TEST_TMPDIR/named" > "$TEST_TMPDIR/out" 2> "$TEST_TMPDIR/err" || RC=$?
+    ERR=$(cat "$TEST_TMPDIR/err")
+    assert_eq "0" "$RC" "the commit is made with PATH's git: $ERR" || return 1
+    assert_not_exists "$TEST_TMPDIR/stray-git-ran" "the inherited _CS_GIT never ran" || return 1
+    assert_eq "M	art/a.txt" "$(_head_changes)" "the commit holds the named path" || return 1
+}
+
+# 2000 files in the write set were already changed when the work started
+# (the snapshot lists them), and one path is named: the drift check and the
+# lookups compare sorted lists, so the call ends well inside the 30 s
+# another caller waits for the lock. The time is printed.
+test_two_thousand_changed_files_in_the_write_set_take_under_fifteen_seconds() {
+    _mk_repo
+    mkdir "$REPO/art/gen"
+    local i=1 t0 t1
+    while [ "$i" -le 2000 ]; do
+        echo "$i" > "$REPO/art/gen/f$i"
+        i=$((i + 1))
+    done
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    t0=$(date +%s)
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    t1=$(date +%s)
+    echo "  measured: $((t1 - t0)) s with 2000 changed files in the write set (bash $BASH_VERSION)"
+    assert_eq "0" "$RC" "the commit is made: $ERR" || return 1
+    assert_eq "M	art/a.txt" "$(_head_changes)" "the commit holds the named path only" || return 1
+    [ $((t1 - t0)) -lt 15 ] || { echo "  FAIL: the call took $((t1 - t0)) s, not under 15 s"; return 1; }
+}
+
+# A peer's code/c.txt is modified, and a post-commit hook makes it
+# executable: its content and index entry read the same, its mode on disk
+# does not. The commit stands, and the helper exits 4 naming the path.
+test_a_hook_that_makes_an_unnamed_file_executable_leaves_the_commit_standing() {
+    _mk_repo
+    echo c2 > "$REPO/code/c.txt"
+    _hook post-commit 'chmod +x code/c.txt'
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    assert_eq "4" "$RC" "the mode change is reported: $ERR" || return 1
+    assert_eq "$(git -C "$REPO" rev-parse HEAD)" "$OUT" "the sha on stdout" || return 1
+    assert_eq "committed $OUT, but a hook changed these files or index entries that were not named:
+  code/c.txt" "$ERR" "the helper names the path" || return 1
+}
+
+# A pre-commit hook edits a peer's file and fails. Nothing is committed: the
+# helper exits 1 with HEAD, its branch and the index as before, and names the
+# unnamed file the hook changed, which stays as the hook left it.
+test_a_failed_commit_names_the_files_a_hook_changed() {
+    _mk_repo
+    _hook pre-commit 'echo hook >> code/c.txt; exit 1'
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    _before
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    assert_eq "1" "$RC" "nothing is committed: $ERR" || return 1
+    assert_eq "a hook changed these files that were not named; they stay as it left them:
+  code/c.txt
+Error: git commit failed; the index is as it was; nothing committed" "$ERR" "the helper names the file the hook changed" || return 1
+    cmp -s "$TEST_TMPDIR/index.before" "$REPO/.git/index" || { echo "  FAIL: the index file changed"; return 1; }
+    assert_eq " M art/a.txt
+ M code/c.txt" "$(git -C "$REPO" status --porcelain=v1 -uall)" "the hook's edit stays" || return 1
+}
+
+# A named path git lists as AD (staged, then removed from disk) is absent from
+# disk at the call, so the commit holds nothing for it and the call exits 0.
+# A named path whose deletion is staged and that is gone from disk commits as
+# a deletion.
+test_a_named_path_added_then_removed_commits_nothing_for_it() {
+    _mk_repo
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    echo n > "$REPO/art/new.txt"
+    git -C "$REPO" add art/new.txt
+    rm "$REPO/art/new.txt"
+    git -C "$REPO" rm -q art/del.txt
+    _name art/a.txt art/new.txt art/del.txt
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    assert_eq "0" "$RC" "the commit stands with nothing for the AD path: $ERR" || return 1
+    assert_eq "$(git -C "$REPO" rev-parse HEAD)" "$OUT" "the sha on stdout" || return 1
+    assert_eq "M	art/a.txt
+D	art/del.txt" "$(_head_changes)" "the commit holds the edit and the deletion" || return 1
+    assert_eq "" "$(git -C "$REPO" status --porcelain=v1 -uall)" "nothing is left changed" || return 1
+    # Every named path AD: git commit has nothing to commit, so nothing is
+    # committed and the call exits 1.
+    _snap
+    echo m > "$REPO/art/more.txt"
+    git -C "$REPO" add art/more.txt
+    rm "$REPO/art/more.txt"
+    _name art/more.txt
+    _commit_paths -m two --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    assert_eq "1" "$RC" "an AD path alone commits nothing: $ERR" || return 1
+    assert_eq "Error: git commit failed; the index is as it was; nothing committed" \
+        "$(printf '%s\n' "$ERR" | tail -n 1)" "the helper says nothing was committed" || return 1
+    assert_eq "AD art/more.txt" "$(git -C "$REPO" status --porcelain=v1 -uall)" "the AD path stays as it was" || return 1
+}
+
+# A post-commit hook checks out keep, an orphan branch that was there before
+# the call. The helper decides what to move from the branches as they were
+# before git commit ran: keep stays at its commit, the start's branch moves
+# back from the helper's commit, HEAD names it again, the index is put back,
+# and it exits 3 naming its commit.
+test_a_post_commit_checkout_of_a_branch_from_before_leaves_it_where_it_was() {
+    _mk_repo
+    local start branch blob tree keep own
+    start=$(git -C "$REPO" rev-parse HEAD)
+    branch=$(git -C "$REPO" symbolic-ref HEAD)
+    blob=$(printf 'k\n' | git -C "$REPO" hash-object -w --stdin)
+    tree=$(printf '100644 blob %s\tk.txt\n' "$blob" | git -C "$REPO" mktree)
+    keep=$(git -C "$REPO" commit-tree -m keep "$tree")
+    git -C "$REPO" update-ref refs/heads/keep "$keep"
+    _hook post-commit 'git checkout -q keep'
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    _before
+    _commit_paths -m one --since "$start" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    assert_eq "$keep" "$(git -C "$REPO" rev-parse refs/heads/keep)" "keep stays at its commit" || return 1
+    assert_eq "$start" "$(git -C "$REPO" rev-parse "$branch")" "the start's branch is back at the start" || return 1
+    assert_eq "$branch" "$(git -C "$REPO" symbolic-ref -q HEAD)" "HEAD names the start's branch" || return 1
+    cmp -s "$TEST_TMPDIR/index.before" "$REPO/.git/index" || { echo "  FAIL: the index file changed"; return 1; }
+    assert_eq "3" "$RC" "the call is undone: $ERR" || return 1
+    own=$(git -C "$REPO" rev-parse "$branch@{1}")
+    assert_eq "git committed $own, but a hook moved HEAD or a branch during the call:
+  moved $branch back from $own to $start
+  pointed HEAD at $branch again
+cs put HEAD back to $branch at $start and the index as it was: the call commits nothing" \
+        "$(printf '%s\n' "$ERR" | head -n 4)" "the helper names its commit and each move" || return 1
+}
+
+# The work starts on a detached HEAD at S, and main is at T, a child of S. A
+# post-commit hook checks out main, so HEAD no longer holds the helper's
+# commit and it cannot tell which commit is its own: main stays at T, HEAD
+# names main, and the helper exits 5, naming the named file the checkout
+# rewrote.
+test_a_detached_start_leaves_a_branch_a_hook_checks_out_where_it_was() {
+    _mk_repo
+    local start tip own
+    echo c2 > "$REPO/code/c.txt"
+    git -C "$REPO" commit -qam two
+    tip=$(git -C "$REPO" rev-parse HEAD)
+    git -C "$REPO" checkout -q --detach HEAD^
+    start=$(git -C "$REPO" rev-parse HEAD)
+    _hook post-commit 'git checkout -q main 2>/dev/null || git checkout -q master'
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    _before
+    _commit_paths -m one --since "$start" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    local ref
+    ref=$(git -C "$REPO" for-each-ref --format='%(refname)' refs/heads)
+    assert_eq "$tip" "$(git -C "$REPO" rev-parse "$ref")" "the branch stays at T" || return 1
+    assert_eq "$ref" "$(git -C "$REPO" symbolic-ref -q HEAD)" "HEAD names the branch the hook checked out" || return 1
+    assert_eq "5" "$RC" "nothing is undone: $ERR" || return 1
+    assert_eq "git committed, but a hook moved HEAD or a branch during the call, and cs cannot name its commit:
+cs put nothing back, as it cannot tell which commit is its own; left:
+  HEAD is $ref at $tip
+  the index is as git left it
+HEAD is not where the work started, so cs cannot say whether a hook changed files that were not named
+these named files no longer hold on disk what they held at the call:
+  art/a.txt" "$ERR" "the helper names what it left" || return 1
+}
+
+# A post-commit hook makes HEAD name an orphan branch with no commit, so HEAD
+# cannot be read. The start's branch holds the helper's commit: it moves
+# back, HEAD names it again, and the helper exits 3, never exit 4.
+test_a_head_a_hook_leaves_unborn_is_put_back() {
+    _mk_repo
+    local start branch own
+    start=$(git -C "$REPO" rev-parse HEAD)
+    branch=$(git -C "$REPO" symbolic-ref HEAD)
+    _hook post-commit 'git checkout -q --orphan x'
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    _before
+    _commit_paths -m one --since "$start" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    assert_eq "3" "$RC" "the call is undone: $ERR" || return 1
+    _assert_refused_state || return 1
+    own=$(git -C "$REPO" rev-parse "$branch@{1}")
+    assert_eq "git committed $own, but a hook moved HEAD or a branch during the call:
+  moved $branch back from $own to $start
+  pointed HEAD at $branch again
+cs put HEAD back to $branch at $start and the index as it was: the call commits nothing" \
+        "$ERR" "the helper names its commit and each move" || return 1
+}
+
+# A hook deletes the start's branch: after the commit (post-commit, HEAD
+# names the missing branch) or before it (pre-commit, the commit lands on a
+# detached HEAD). cs never points HEAD at a branch that does not exist: it
+# leaves HEAD as it found it and exits 5, naming its commit and the branch
+# that is gone; with the start's branch gone it cannot tell which commit is
+# its own, so it moves nothing.
+test_a_start_branch_a_hook_deletes_leaves_head_as_found() {
+    local start branch own hook head
+    for hook in post-commit pre-commit; do
+        rm -rf "$REPO"
+        _mk_repo
+        start=$(git -C "$REPO" rev-parse HEAD)
+        branch=$(git -C "$REPO" symbolic-ref HEAD)
+        case "$hook" in
+            post-commit) _hook post-commit "git rev-parse HEAD > .git/made && git update-ref -d $branch" ;;
+            pre-commit) _hook pre-commit "git checkout -q --detach && git branch -q -D ${branch#refs/heads/}" ;;
+        esac
+        _snap
+        echo a2 > "$REPO/art/a.txt"
+        _name art/a.txt
+        _commit_paths -m one --since "$start" --within art/ --snapshot "$TEST_TMPDIR/snap"
+        case "$hook" in
+            post-commit) own=$(cat "$REPO/.git/made") ;;
+            pre-commit) own=$(git -C "$REPO" log -g -1 --format=%H --grep='^one$' HEAD) ;;
+        esac
+        case "$hook" in
+            post-commit)
+                assert_eq "$branch" "$(git -C "$REPO" symbolic-ref -q HEAD)" "HEAD still names the missing branch ($hook)" || return 1
+                head="$branch, which has no commit"
+                ;;
+            pre-commit)
+                assert_eq "" "$(git -C "$REPO" symbolic-ref -q HEAD)" "HEAD is still detached ($hook)" || return 1
+                assert_eq "$own" "$(git -C "$REPO" rev-parse HEAD)" "HEAD is still at the helper's commit ($hook)" || return 1
+                head="a detached HEAD at $own"
+                ;;
+        esac
+        assert_eq "5" "$RC" "the call cannot be put back ($hook): $ERR" || return 1
+        assert_eq "git committed, but a hook moved HEAD or a branch during the call, and cs cannot name its commit:
+cs put nothing back, as it cannot tell which commit is its own; left:
+  HEAD is $head
+  $branch is gone
+  the index is as git left it
+HEAD is not where the work started, so cs cannot say whether a hook changed files that were not named" "$ERR" "the helper names HEAD and the missing branch ($hook)" || return 1
+    done
+}
+
+# A branch other than HEAD's, at the start before the call, gains a commit
+# while the helper runs (a peer in a sibling worktree; here a post-commit
+# hook stands in). The helper's commit landed on HEAD's branch, so it stands
+# and the other branch keeps the peer's commit.
+test_a_branch_a_peer_moves_during_the_call_is_left_alone() {
+    _mk_repo
+    git -C "$REPO" branch other
+    _hook post-commit 'git update-ref refs/heads/other "$(git commit-tree -p refs/heads/other -m peer "HEAD^{tree}")"'
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    assert_eq "0" "$RC" "the commit stands: $ERR" || return 1
+    assert_eq "$(git -C "$REPO" rev-parse HEAD)" "$OUT" "the sha on stdout" || return 1
+    assert_eq "peer" "$(git -C "$REPO" log -1 --format=%s refs/heads/other)" "the peer's commit stays on its branch" || return 1
+}
+
+# A post-commit hook moves a branch that was at the start before the call and
+# detaches HEAD, so the call is undone. A branch from before the
+# call, here one checked out in a sibling worktree (a peer's commit) and one
+# checked out nowhere, is never moved back: the helper names it, leaves it,
+# and exits 5.
+test_a_branch_that_was_there_before_an_undone_call_stays() {
+    _mk_repo
+    local start branch kind peer own where
+    start=$(git -C "$REPO" rev-parse HEAD)
+    branch=$(git -C "$REPO" symbolic-ref HEAD)
+    git -C "$REPO" worktree add -q -b sib "$TEST_TMPDIR/sib"
+    git -C "$REPO" branch plain
+    for kind in sib plain; do
+        _hook post-commit "git rev-parse HEAD > .git/made
+git update-ref refs/heads/$kind \"\$(git commit-tree -p refs/heads/$kind -m peer 'refs/heads/$kind^{tree}')\"
+git checkout -q --detach"
+        git -C "$REPO" checkout -q -- art/a.txt
+        _snap
+        echo "$kind" > "$REPO/art/a.txt"
+        _name art/a.txt
+        _before
+        _commit_paths -m one --since "$start" --within art/ --snapshot "$TEST_TMPDIR/snap"
+        peer=$(git -C "$REPO" rev-parse "refs/heads/$kind")
+        own=$(cat "$REPO/.git/made")
+        assert_eq "5" "$RC" "the branch is named and left ($kind): $ERR" || return 1
+        assert_eq "peer" "$(git -C "$REPO" log -1 --format=%s "refs/heads/$kind")" "the peer's commit stays ($kind)" || return 1
+        assert_eq "$start" "$(git -C "$REPO" rev-parse "$branch")" "HEAD's branch is at the start ($kind)" || return 1
+        case "$kind" in
+            sib) where="refs/heads/sib is at $peer and checked out in $TEST_TMPDIR/sib, so cs left it" ;;
+            plain) where="refs/heads/plain is at $peer; it was at the start before the call, so cs left it" ;;
+        esac
+        assert_eq "git committed $own, but a hook moved HEAD or a branch during the call:
+  moved $branch back from $own to $start
+  pointed HEAD at $branch again
+cs could not put back where the work started, $branch at $start; left:
+  $where
+  the commit cs made is $own" "$ERR" "the helper names the branch it left ($kind)" || return 1
+        git -C "$REPO" update-ref "refs/heads/$kind" "$start"
+    done
+}
+
+# A post-commit hook makes a branch in a new worktree, gives it a commit atop
+# the start and detaches HEAD. The branch did not exist at the
+# start, but it is checked out in another worktree, so the helper leaves it.
+test_a_branch_a_hook_checks_out_in_a_new_worktree_stays() {
+    _mk_repo
+    local start branch own peer
+    start=$(git -C "$REPO" rev-parse HEAD)
+    branch=$(git -C "$REPO" symbolic-ref HEAD)
+    _hook post-commit "git rev-parse HEAD > .git/made
+unset GIT_INDEX_FILE
+git worktree add -q -b fresh '$TEST_TMPDIR/fresh' HEAD^
+git update-ref refs/heads/fresh \"\$(git commit-tree -p refs/heads/fresh -m peer 'refs/heads/fresh^{tree}')\"
+git checkout -q --detach"
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    _commit_paths -m one --since "$start" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    peer=$(git -C "$REPO" rev-parse refs/heads/fresh)
+    own=$(cat "$REPO/.git/made")
+    assert_eq "5" "$RC" "the branch is named and left: $ERR" || return 1
+    assert_eq "peer" "$(git -C "$REPO" log -1 --format=%s refs/heads/fresh)" "the branch keeps its commit" || return 1
+    assert_eq "git committed $own, but a hook moved HEAD or a branch during the call:
+  moved $branch back from $own to $start
+  pointed HEAD at $branch again
+cs could not put back where the work started, $branch at $start; left:
+  refs/heads/fresh is at $peer and checked out in $TEST_TMPDIR/fresh, so cs left it
+  the commit cs made is $own" "$ERR" "the helper names the branch and its worktree" || return 1
+}
+
+# A post-commit hook runs git reset --hard HEAD^: the start's branch is back
+# at the start, so the helper cannot tell which commit is its own and moves
+# nothing, and the caller's edit to the named file is gone from disk. The
+# helper exits 5 and names that file.
+test_a_hook_that_resets_the_commit_away_names_the_named_files_it_reset() {
+    _mk_repo
+    local start branch
+    start=$(git -C "$REPO" rev-parse HEAD)
+    branch=$(git -C "$REPO" symbolic-ref HEAD)
+    _hook post-commit 'git rev-parse HEAD > .git/made
+git reset -q --hard HEAD^'
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    _commit_paths -m one --since "$start" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    assert_eq "5" "$RC" "nothing is undone: $ERR" || return 1
+    assert_eq "git committed, but a hook moved HEAD or a branch during the call, and cs cannot name its commit:
+cs put nothing back, as it cannot tell which commit is its own; left:
+  HEAD is $branch at $start
+  $branch is at $start
+  the index is as git left it
+these named files no longer hold on disk what they held at the call:
+  art/a.txt" "$ERR" "the helper names the file the hook reset" || return 1
+}
+
+# A branch that was one commit atop the start before the call, and a
+# post-commit hook forces it onto the start and detaches HEAD. The branch
+# existed before the call, so the undo names it and leaves it, and exits 5.
+test_a_branch_a_hook_forces_onto_the_start_is_named() {
+    _mk_repo
+    local start branch ahead own
+    start=$(git -C "$REPO" rev-parse HEAD)
+    branch=$(git -C "$REPO" symbolic-ref HEAD)
+    ahead=$(git -C "$REPO" commit-tree -p HEAD -m ahead "HEAD^{tree}")
+    git -C "$REPO" update-ref refs/heads/ahead "$ahead"
+    _hook post-commit 'git rev-parse HEAD > .git/made
+git branch -q -f ahead HEAD^
+git checkout -q --detach'
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    _commit_paths -m one --since "$start" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    own=$(cat "$REPO/.git/made")
+    assert_eq "5" "$RC" "the forced branch is named: $ERR" || return 1
+    assert_eq "$start" "$(git -C "$REPO" rev-parse refs/heads/ahead)" "the branch stays where the hook put it" || return 1
+    assert_eq "git committed $own, but a hook moved HEAD or a branch during the call:
+  moved $branch back from $own to $start
+  pointed HEAD at $branch again
+cs could not put back where the work started, $branch at $start; left:
+  refs/heads/ahead is at $start; it was at $ahead, not at the start, so cs left it
+  the commit cs made is $own" "$ERR" "the helper names the branch it left" || return 1
+}
+
+# A post-commit hook edits a peer's file, forces a branch from before the
+# call onto the start and detaches HEAD. The undo ends in exit 5, and it
+# names the peer's file the hook changed, which stays as the hook left it.
+test_an_undo_that_ends_in_exit_5_names_the_files_a_hook_changed() {
+    _mk_repo
+    local start branch ahead own
+    start=$(git -C "$REPO" rev-parse HEAD)
+    branch=$(git -C "$REPO" symbolic-ref HEAD)
+    ahead=$(git -C "$REPO" commit-tree -p HEAD -m ahead "HEAD^{tree}")
+    git -C "$REPO" update-ref refs/heads/ahead "$ahead"
+    _hook post-commit 'git rev-parse HEAD > .git/made
+echo hooked >> code/c.txt
+git branch -q -f ahead HEAD^
+git checkout -q --detach'
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    _commit_paths -m one --since "$start" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    own=$(cat "$REPO/.git/made")
+    assert_eq "5" "$RC" "the undo ends in exit 5: $ERR" || return 1
+    assert_eq "git committed $own, but a hook moved HEAD or a branch during the call:
+  moved $branch back from $own to $start
+  pointed HEAD at $branch again
+cs could not put back where the work started, $branch at $start; left:
+  refs/heads/ahead is at $start; it was at $ahead, not at the start, so cs left it
+  the commit cs made is $own
+a hook also changed these files that were not named; they stay as it left them:
+  code/c.txt" "$ERR" "the helper names the file the hook changed" || return 1
+    assert_eq "c
+hooked" "$(cat "$REPO/code/c.txt")" "the file stays as the hook left it" || return 1
+}
+
+# A post-commit hook checks out a new branch, and git then fails to list the
+# branches, or the worktrees. The helper cannot tell what it may move, so it
+# moves nothing: HEAD, the branches and the index stay as git left them, and
+# it exits 5 naming them and its commit.
+test_an_undo_that_cannot_read_the_branches_moves_nothing() {
+    _mk_repo
+    local start branch own what real oldpath
+    start=$(git -C "$REPO" rev-parse HEAD)
+    branch=$(git -C "$REPO" symbolic-ref HEAD)
+    real=$(type -P git)
+    mkdir -p "$TEST_TMPDIR/bin"
+    printf '#!/bin/bash\nfor a in "$@"; do\n    if [ -e "%s/fail-$a" ]; then exit 1; fi\ndone\nexec "%s" "$@"\n' \
+        "$TEST_TMPDIR" "$real" > "$TEST_TMPDIR/bin/git"
+    chmod +x "$TEST_TMPDIR/bin/git"
+    for what in for-each-ref worktree; do
+        rm -f "$TEST_TMPDIR"/fail-*
+        git -C "$REPO" checkout -q "${branch#refs/heads/}"
+        git -C "$REPO" branch -q -D other 2>/dev/null || true
+        git -C "$REPO" update-ref "$branch" "$start"
+        git -C "$REPO" reset -q --hard
+        _hook post-commit "git rev-parse HEAD > .git/made
+touch '$TEST_TMPDIR/fail-$what'
+git checkout -q -b other"
+        _snap
+        echo "$what" > "$REPO/art/a.txt"
+        _name art/a.txt
+        oldpath=$PATH
+        PATH="$TEST_TMPDIR/bin:$PATH"
+        _commit_paths -m one --since "$start" --within art/ --snapshot "$TEST_TMPDIR/snap"
+        PATH=$oldpath
+        own=$(cat "$REPO/.git/made")
+        assert_eq "5" "$RC" "nothing is undone ($what): $ERR" || return 1
+        assert_eq "refs/heads/other" "$(git -C "$REPO" symbolic-ref HEAD)" "HEAD stays as the hook left it ($what)" || return 1
+        assert_eq "$own" "$(git -C "$REPO" rev-parse "$branch")" "the start's branch keeps the commit ($what)" || return 1
+        case "$what" in
+            for-each-ref) what="list the branches" ;;
+            worktree) what="list the worktrees" ;;
+        esac
+        assert_eq "git committed $own, but a hook moved HEAD or a branch during the call:
+cs put nothing back, as it cannot $what; left:
+  HEAD is refs/heads/other at $own
+  $branch is at $own
+  the index is as git left it
+  the commit cs made is $own
+HEAD is not where the work started, so cs cannot say whether a hook changed files that were not named" "$ERR" "the helper names the state ($what)" || return 1
+    done
+}
+
+# A pre-commit hook appends to the named file and fails. Nothing is
+# committed: the helper exits 1 and names the named file, whose content on
+# disk is no longer what the call was asked to commit.
+test_a_failed_commit_names_the_named_files_a_hook_edited() {
+    _mk_repo
+    _hook pre-commit 'echo hook >> art/a.txt; exit 1'
+    _snap
+    echo a2 > "$REPO/art/a.txt"
+    _name art/a.txt
+    _before
+    _commit_paths -m one --since "$(git -C "$REPO" rev-parse HEAD)" --within art/ --snapshot "$TEST_TMPDIR/snap"
+    assert_eq "1" "$RC" "nothing is committed: $ERR" || return 1
+    assert_eq "these named files no longer hold on disk what they held at the call:
+  art/a.txt
+Error: git commit failed; the index is as it was; nothing committed" "$ERR" "the helper names the named file the hook edited" || return 1
+    cmp -s "$TEST_TMPDIR/index.before" "$REPO/.git/index" || { echo "  FAIL: the index file changed"; return 1; }
+}
+
+run_test test_commits_the_named_paths_and_nothing_else
+run_test test_runs_from_a_folder_below_the_toplevel
+run_test test_refuses_a_path_outside_the_write_set
+run_test test_refuses_any_spelling_of_cs
+run_test test_refuses_a_path_the_snapshot_lists
+run_test test_refuses_an_ignored_path_before_the_index_is_touched
+run_test test_refuses_an_untracked_nested_repository
+run_test test_refuses_another_letter_case_of_a_tracked_path
+run_test test_refuses_an_unnamed_change_in_the_write_set_unless_left
+run_test test_refuses_a_moved_head_and_a_merge_in_progress
+run_test test_refuses_a_held_index_lock
+run_test test_undoes_a_commit_a_hook_put_unnamed_paths_in
+run_test test_undoes_a_commit_a_hook_put_a_cs_path_in
+run_test test_an_undo_names_the_files_a_hook_changed_on_disk
+run_test test_a_failing_hook_leaves_the_index_byte_for_byte
+run_test test_an_index_lock_held_at_the_restore_keeps_the_copy
+run_test test_a_formatter_hook_that_stages_its_rewrite_ends_clean
+run_test test_a_hook_that_rewrites_only_the_staged_copy_leaves_the_commit_standing
+run_test test_a_hook_that_changes_an_unnamed_file_leaves_the_commit_standing
+run_test test_a_failed_undo_says_the_commit_stands
+run_test test_a_head_moved_during_the_commit_is_not_undone
+run_test test_commits_odd_names_and_leaves_a_staged_rename_outside
+run_test test_takes_a_name_that_is_a_glob_literally
+run_test test_a_whole_checkout_write_set_never_sees_cs
+
+run_test test_a_cs_folder_at_any_depth_is_never_seen
+
+run_test test_its_own_files_never_show_in_the_checkout
+
+run_test test_a_hooks_background_child_does_not_hold_the_lock
+
+run_test test_refuses_a_snapshot_that_is_not_nul_ended_status_records
+
+run_test test_a_failed_commit_that_moved_head_is_put_back
+
+run_test test_a_branch_switched_during_the_call_is_left_as_found
+
+run_test test_two_thousand_unnamed_changed_files_take_under_fifteen_seconds
+
+run_test test_a_hook_that_restages_an_unnamed_path_leaves_the_commit_standing
+
+run_test test_a_deleted_path_a_hook_writes_again_is_not_staged
+
+run_test test_a_named_path_the_commit_does_not_hold_is_named
+
+run_test test_a_branch_from_before_the_call_is_never_moved
+
+run_test test_an_fsmonitor_hooks_background_child_does_not_hold_the_lock
+
+run_test test_runs_one_git_and_ignores_an_inherited_cs_git
+
+run_test test_two_thousand_changed_files_in_the_write_set_take_under_fifteen_seconds
+
+run_test test_a_hook_that_makes_an_unnamed_file_executable_leaves_the_commit_standing
+
+run_test test_a_failed_commit_names_the_files_a_hook_changed
+
+run_test test_a_named_path_added_then_removed_commits_nothing_for_it
+
+run_test test_a_post_commit_checkout_of_a_branch_from_before_leaves_it_where_it_was
+
+run_test test_a_detached_start_leaves_a_branch_a_hook_checks_out_where_it_was
+
+run_test test_a_head_a_hook_leaves_unborn_is_put_back
+
+run_test test_a_start_branch_a_hook_deletes_leaves_head_as_found
+
+run_test test_a_branch_a_peer_moves_during_the_call_is_left_alone
+
+run_test test_a_branch_that_was_there_before_an_undone_call_stays
+run_test test_a_branch_a_hook_checks_out_in_a_new_worktree_stays
+run_test test_a_hook_that_resets_the_commit_away_names_the_named_files_it_reset
+run_test test_a_branch_a_hook_forces_onto_the_start_is_named
+run_test test_an_undo_that_ends_in_exit_5_names_the_files_a_hook_changed
+run_test test_an_undo_that_cannot_read_the_branches_moves_nothing
+run_test test_a_failed_commit_names_the_named_files_a_hook_edited
+report_results

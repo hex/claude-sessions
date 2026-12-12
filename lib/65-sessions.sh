@@ -122,6 +122,41 @@ _on_disk_session_name() {  # name
         END { print (exact || found == "") ? name : found }'
 }
 
+# The one name of the session the sessions-root entry <name> leads to: the
+# entry that is that folder itself, no link, and the same folder (-ef), as
+# the root lists it, so the name typed in another letter case or a link to
+# the folder gives the folder's own name. <name> itself when no entry leads
+# anywhere under that name. rc 1, printing nothing, when only links lead to
+# the folder (it lies outside the root, or deeper in it): it has no entry of
+# its own, so no one name.
+_session_entry_name() {  # name
+    local want="$SESSIONS_ROOT/$1" e real="" linked=""
+    [ -e "$want" ] || { printf '%s\n' "$1"; return 0; }
+    for e in "$SESSIONS_ROOT"/*; do
+        [ "$e" -ef "$want" ] || continue
+        if [ -L "$e" ]; then
+            linked=1
+        else
+            real="$real${e##*/}"$'\n'
+        fi
+    done
+    if [ -z "$real" ]; then
+        [ -z "$linked" ] || return 1
+        printf '%s\n' "$1"
+        return 0
+    fi
+    printf '%s' "$real" | env LC_ALL=C sort | sed -n 1p
+}
+
+# Why the session <name> cannot be a group: only links lead to its folder
+# (_session_entry_name rc 1), so it has no one name a claim could record.
+# One line, naming the folder.
+_session_link_only_why() {  # name
+    local phys
+    phys=$(cd -P -- "$SESSIONS_ROOT/$1" 2>/dev/null && pwd -P) || phys="$SESSIONS_ROOT/$1"
+    printf '%s is a link to %s, a folder with no entry of its own under %s; a group must be a session under the sessions root\n' "$1" "$phys" "$SESSIONS_ROOT"
+}
+
 # Up to three existing sessions whose names are close to <name>, one per
 # line, closest first. A name is close when it is at most one edit from a
 # <name> under five characters, or two from a longer one (inserting,
@@ -521,11 +556,31 @@ remove_session() {
         _refuse_live_other_session "$_name" "$SESSIONS_ROOT/$_name/.cs" remove
         _refuse_base_with_live_feature "$_name" remove
         _remote_refuse_live "$_name" "$SESSIONS_ROOT/$_name/.cs" ""
+        _refuse_claimed_member "$_name"
+        [ -n "$force" ] || _refuse_group_with_open_jobs "$_name"
     done
     for _name in "${names[@]}"; do
         _remove_one_session "$_name" "$force" "$delete_files"
     done
     [ -z "$age_state_left" ] || return 1
+}
+
+# Refuses cs -rm of session <name>, --force or not, while a live claim names
+# it as a job's member (_claims_naming_member, architecture 5.8): the job
+# holds its checkout until the group closes it. Names the first such job
+# and its claim folder. Called directly.
+_refuse_claimed_member() {  # name
+    local dir="$SESSIONS_ROOT/$1" named rc=0 group job
+    [ -e "$dir" ] || return 0
+    named=$(_claims_naming_member "$dir") || rc=$?
+    [ "$rc" = 0 ] \
+        || error "cs -rm: cs cannot read the claims ($named), so it cannot tell whether a job holds $1's checkout; nothing was removed"
+    [ -n "$named" ] || return 0
+    named="${named%%$'\n'*}"
+    group="${named%%$'\037'*}"
+    named="${named#*$'\037'}"
+    job="${named%%$'\037'*}"
+    error "cs -rm: job $group/$job holds $1's checkout (claim ${named#*$'\037'}); close it with /job close $job in $group, then remove $1"
 }
 
 # Top-level entries of a session root that cs did not put there, one name
@@ -838,6 +893,17 @@ Add --delete-files to remove $them with --force"
         return 0
     fi
 
+    # A group goes with its jobs closed: --force closes each as abandoned;
+    # without it, a job made while the confirm waited still refuses. Its
+    # consent file goes once the session has.
+    local group_gone="" group_rc=0
+    group_gone=$(_group_removed_by "$session_name") || group_rc=$?
+    if [ -n "$force" ]; then
+        _group_abandon_jobs "$session_name"
+    else
+        _refuse_group_with_open_jobs "$session_name"
+    fi
+
     local drop_age_state=""
     if [ -L "$session_dir" ]; then
         rm "$session_dir"
@@ -855,6 +921,7 @@ Add --delete-files to remove $them with --force"
             *) drop_age_state="true" ;;
         esac
     fi
+    [ "$group_rc" != 0 ] || _group_forget "$group_gone"
     _spawn_discard_seeds "$session_name"
     if [ -n "$drop_age_state" ]; then
         _drop_session_age_state "$session_name" || age_state_left="true"

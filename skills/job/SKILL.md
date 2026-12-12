@@ -1,0 +1,83 @@
+---
+name: job
+description: Hand a piece of work to a member of this group session as a job, send it, list the jobs, or close one. A job writes in one member's checkout only, and only one job holds a checkout at a time. Invoke when the user asks to hand work to a member of this group, or types /job new, /job send, /job list or /job close.
+---
+
+A group is a base session with a roster of member sessions (`/group`). The
+group's claude can read every member's folder, but it changes a member's
+files only through a job. A job names one member, a mode (`write` or
+`read`), a write set of paths in the member's checkout, and a brief. While
+a job holds a member's checkout, no other job, spawn or session writes
+there, and the worker commits only the paths of the write set, with
+`cs -commit-paths`.
+
+Run every command below in this session. `cs -group` reads the group's
+name from the session it runs in, and refuses to run anywhere else.
+
+## /job new <member> "<goal>"
+
+1. Write the brief to a file in this session's `.cs/local/`. The worker has
+   nothing else of this conversation: the goal, what done looks like, the
+   constraints decided here, and the paths it may change. cs copies the
+   file into the job, so the original can go afterwards.
+2. Choose the mode. `write` when the worker changes files, `read` when it
+   only reads and reports; a read job changes nothing and has no write set.
+3. Choose the write set for a write job: one `--write <path>` per path,
+   relative to the top of the member's checkout. A path ending in `/` is a
+   folder. With no `--write`, the write set is the member's whole folder.
+   cs refuses a path under `.cs/`: a job never commits a session's records.
+4. Run:
+   `cs -group job-new --member <member> --mode write|read [--write <path>]... --brief <file>`
+   It prints the job's id. When cs refuses, relay its message word for
+   word: it names a member that is not on the roster, a write-set path cs
+   cannot take, or a checkout another job holds.
+5. Send it with `/job send <id>` below, unless the user asked to wait.
+
+An edit this group's own claude makes in a member's checkout is a job too:
+add `--self` to job-new. It holds the checkout at once, refusing if any
+session writes there now, and the group's claude does the work and
+commits with `cs -commit-paths --job <group>/<id>`.
+
+## /job send <id>
+
+Run `cs -group job-send <id>` and relay what it printed. cs picks the
+route:
+
+- spawn: the member is not running, and its user said yes, at `/group add`,
+  to this group spawning it. cs opens a window for the member that starts from
+  the brief.
+- mail: otherwise. cs sends the member task mail that names the brief. The
+  job starts when the member's user accepts the mail in that session.
+
+cs refuses a job a session already took, and a closed job. When the window
+a spawn opened never took the job, send it again.
+
+## /job list
+
+Run `cs -group jobs --porcelain`. Each line holds five fields separated by
+the unit separator (`\037`): the id, the member, the state (`new`,
+`sent`, `taken`, `closed`, or `broken` for a record cs cannot read), the
+route of its last send (`spawn`, `mail`, `self` or `-`), and the outcome
+(`-` while open). Show them as a short table with each job's write set,
+which `.cs/local/jobs/<id>/job` lists as `write:` lines.
+
+A worker reports with result mail whose body starts with `<id>:`. Run
+`cs -msg log` and show, beside each job, the last such mail.
+
+## /job close <id>
+
+Run `cs -group job-close <id> --as done|failed|abandoned` and relay what
+it printed. Ask the user which outcome when the conversation does not
+settle it.
+
+- `done` needs the job taken and, for a write job, at least one commit
+  from the worker. cs refuses it while a path in the write set changed and
+  is not committed, and lists those paths; the worker commits them, or the
+  job closes as `failed` or `abandoned`. cs records `done-unverified`, with
+  the reason, when a commit is not reachable from the member's `HEAD`,
+  changes a path outside the write set, or when another session opened
+  the checkout while the job ran, among other reasons cs names.
+- `failed` and `abandoned` close the job whatever its state.
+
+Closing writes the outcome, then releases the member's checkout. The
+member's own files and commits stay as they are.

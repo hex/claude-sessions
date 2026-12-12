@@ -1,0 +1,423 @@
+#!/usr/bin/env bash
+# ABOUTME: Tests for who writes in a checkout: the checkout key, a job's claim on it,
+# ABOUTME: and the running sessions in it, as cs -spawn's precheck asks before it stages a seed.
+set -euo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/test_lib.sh"
+
+CS_BIN="$SCRIPT_DIR/../bin/cs"
+
+setup() {
+    TEST_TMPDIR="$(make_temp_dir test_checkouts)"
+    TEST_TMPDIR="$(cd "$TEST_TMPDIR" && pwd -P)"
+    export CS_SESSIONS_ROOT="$TEST_TMPDIR/sessions"
+    mkdir -p "$CS_SESSIONS_ROOT"
+    export CLAUDE_CODE_BIN="echo"
+    unset TMUX CLAUDE_SESSION_NAME CLAUDE_SESSION_DIR CLAUDE_SESSION_META_DIR 2>/dev/null || true
+    # A tmux that records its argv: no session exists, and a new one or a
+    # new window prints an id. A spawn refused before its window leaves no log.
+    export CS_TMUX_BIN="$TEST_TMPDIR/fake-tmux"
+    export FAKE_TMUX_DIR="$TEST_TMPDIR/tmux-state"
+    mkdir -p "$FAKE_TMUX_DIR"
+    cat > "$CS_TMUX_BIN" << 'FAKE'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$FAKE_TMUX_DIR/log"
+case "$1" in
+    has-session) exit 1 ;;
+    new-session|new-window) case "$*" in *" -P "*) echo '@0' ;; esac ;;
+esac
+exit 0
+FAKE
+    chmod +x "$CS_TMUX_BIN"
+    # A ps whose machine-wide scan prints the lines of $TEST_TMPDIR/ps-lines;
+    # every other question goes to the real ps, as test_lib.sh's stub does.
+    export CS_PS_BIN="$TEST_TMPDIR/fake-ps"
+    : > "$TEST_TMPDIR/ps-lines"
+    cat > "$CS_PS_BIN" << PSSTUB
+#!/bin/sh
+for _arg in "\$@"; do
+    case "\$_arg" in
+        -*A*o|-Ao|args=) exec cat "$TEST_TMPDIR/ps-lines" ;;
+    esac
+done
+exec /bin/ps "\$@"
+PSSTUB
+    chmod +x "$CS_PS_BIN"
+}
+
+teardown() {
+    [ -n "${TEST_TMPDIR:-}" ] && [ -d "$TEST_TMPDIR" ] && rm -rf "$TEST_TMPDIR"
+    unset CS_SESSIONS_ROOT CLAUDE_CODE_BIN CS_TMUX_BIN FAKE_TMUX_DIR 2>/dev/null || true
+    export CS_PS_BIN="$CS_PS_STUB"
+}
+
+# cs -spawn from a terminal, so the spawn consent check (a session handing
+# work to another) never decides the outcome.
+_spawn_from_terminal() {  # args...
+    env -u CLAUDE_SESSION_NAME "$CS_BIN" -spawn "$@"
+}
+
+# A claude started for worker runs with no lock in worker's folder: cs -spawn
+# refuses it as the launch's duplicate guard would, before anything is staged.
+test_spawn_refuses_a_session_a_lockless_claude_runs_in() {
+    create_test_session worker > /dev/null
+    printf '%s\n' "claude --name worker" > "$TEST_TMPDIR/ps-lines"
+    local out rc=0
+    out=$(_spawn_from_terminal worker --task t 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the spawn exits 1" || return 1
+    assert_eq "Error: Session worker is already live" "$out" "the refusal names the session" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/.spawn/worker.seed" "no seed staged" || return 1
+    assert_not_exists "$FAKE_TMUX_DIR/log" "no window opened" || return 1
+}
+
+# The key cs gives a checkout: its toplevel's device and inode, "<dev>-<ino>".
+_checkout_key() {  # physical toplevel
+    local k
+    k=$(stat -c '%d-%i' "$1" 2>/dev/null) || k=""
+    case "$k" in
+        '' | *[!0-9-]*) k=$(stat -f '%d-%i' "$1") ;;
+    esac
+    printf '%s' "$k"
+}
+
+# A job's claim on the checkout whose toplevel is <folder>, as the group's
+# job-send publishes it. Prints the claim folder.
+_stage_claim() {  # group, job, member, folder
+    local dir
+    dir="$CS_SESSIONS_ROOT/.checkouts/$(_checkout_key "$4")"
+    mkdir -p "$dir"
+    printf 'group: %s\njob: %s\nmember: %s\npath: %s\n' "$1" "$2" "$3" "$4" > "$dir/claim"
+    printf '%s' "$dir"
+}
+
+JOB=1765000000-4242-17
+
+# A job's claim on worker's checkout holds off every spawn but the job's own,
+# before anything is staged.
+test_spawn_refuses_a_checkout_a_job_holds() {
+    local dir out rc=0
+    dir=$(create_test_session_with_git worker)
+    create_test_session studio > /dev/null
+    mkdir -p "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$JOB"
+    _stage_claim studio "$JOB" worker "$dir" > /dev/null
+    out=$(_spawn_from_terminal worker --task t 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the spawn exits 1" || return 1
+    assert_eq "Error: Session worker's checkout is held by job studio/$JOB; it takes no other spawn until that job is closed (/job list in studio)" \
+        "$out" "the refusal names the job and where to see it" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/.spawn/worker.seed" "no seed staged" || return 1
+    assert_not_exists "$FAKE_TMUX_DIR/log" "no window opened" || return 1
+}
+
+# A claim whose group is no session, or whose job folder is gone, holds
+# nothing (ruling 13): the spawn goes on and names the claim and how to
+# remove it, once, its path quoted for a shell (the root here holds a space).
+test_spawn_passes_a_stale_claim_and_names_it() {
+    local dir claim out rc=0
+    export CS_SESSIONS_ROOT="$TEST_TMPDIR/my sessions"
+    mkdir -p "$CS_SESSIONS_ROOT"
+    dir=$(create_test_session_with_git worker)
+    claim=$(_stage_claim studio "$JOB" worker "$dir")
+    out=$(_spawn_from_terminal worker --task t 2>&1) || rc=$?
+    assert_eq "0" "$rc" "the spawn over a claim of no session exits 0: $out" || return 1
+    assert_eq "The claim of job studio/$JOB on worker's checkout is stale (studio is not a session); remove it with: rm -r '$claim'" \
+        "$(printf '%s\n' "$out" | grep -F 'is stale')" "one line names the stale claim" || return 1
+    assert_file_exists "$CS_SESSIONS_ROOT/.spawn/worker.seed" "the seed is staged" || return 1
+    rm -f "$CS_SESSIONS_ROOT/.spawn/worker.seed" "$FAKE_TMUX_DIR/log"
+    create_test_session studio > /dev/null
+    rc=0
+    out=$(_spawn_from_terminal worker --task t 2>&1) || rc=$?
+    assert_eq "0" "$rc" "the spawn over a claim whose job folder is gone exits 0: $out" || return 1
+    assert_eq "The claim of job studio/$JOB on worker's checkout is stale (its job folder is gone); remove it with: rm -r '$claim'" \
+        "$(printf '%s\n' "$out" | grep -F 'is stale')" "one line names the stale claim" || return 1
+    assert_file_exists "$CS_SESSIONS_ROOT/.spawn/worker.seed" "the seed is staged" || return 1
+}
+
+# A session linked into the sessions root (cs -adopt) whose folder is no
+# repository has the key of the folder the link leads to, so a claim made
+# on that folder holds the linked name too (finding 10).
+test_spawn_reads_a_linked_session_by_the_folder_it_leads_to() {
+    local target out rc=0
+    target="$TEST_TMPDIR/outside/member"
+    mkdir -p "$target/.cs/local"
+    printf '# Session\n' > "$target/CLAUDE.md"
+    ln -s "$target" "$CS_SESSIONS_ROOT/member"
+    export GIT_CEILING_DIRECTORIES="$TEST_TMPDIR"
+    ! git -C "$target" rev-parse --show-toplevel > /dev/null 2>&1 \
+        || { echo "  the target is inside a repository"; return 1; }
+    create_test_session studio > /dev/null
+    mkdir -p "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$JOB"
+    _stage_claim studio "$JOB" member "$target" > /dev/null
+    out=$(_spawn_from_terminal member --task t 2>&1) || rc=$?
+    unset GIT_CEILING_DIRECTORIES
+    assert_eq "1" "$rc" "the spawn into the linked name exits 1" || return 1
+    assert_eq "Error: Session member's checkout is held by job studio/$JOB; it takes no other spawn until that job is closed (/job list in studio)" \
+        "$out" "the claim on the link's folder holds the linked name" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/.spawn/member.seed" "no seed staged" || return 1
+}
+
+# Another session whose folder lies in worker's checkout and whose claude
+# runs refuses a spawn into worker; a running feature worktree inside its
+# base's folder is a checkout of its own and does not stop a spawn into the
+# base.
+test_spawn_reads_the_sessions_running_in_the_targets_checkout() {
+    local dir out rc=0
+    dir=$(create_test_session_with_git worker)
+    mkdir -p "$dir/sub/.cs/local"
+    printf '# Session\n' > "$dir/sub/CLAUDE.md"
+    ln -s "$dir/sub" "$CS_SESSIONS_ROOT/other"
+    printf '%s\n' "claude --name other" > "$TEST_TMPDIR/ps-lines"
+    out=$(_spawn_from_terminal worker --task t 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the spawn into a checkout another session runs in exits 1" || return 1
+    assert_eq "Error: Session other is live in worker's checkout" "$out" "the refusal names the running session" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/.spawn/worker.seed" "no seed staged" || return 1
+
+    local base
+    base=$(create_test_session_with_git base)
+    git -C "$base" worktree add -q "$base/.claude/worktrees/x" -b x > /dev/null 2>&1 \
+        || { echo "  could not add the feature worktree"; return 1; }
+    mkdir -p "$base/.claude/worktrees/x/.cs/local"
+    ln -s "$base/.claude/worktrees/x" "$CS_SESSIONS_ROOT/base@x"
+    printf '%s\n' "claude --name base+x" > "$TEST_TMPDIR/ps-lines"
+    rc=0
+    out=$(_spawn_from_terminal base --task t 2>&1) || rc=$?
+    assert_eq "0" "$rc" "a running feature does not stop a spawn into its base: $out" || return 1
+    assert_file_exists "$CS_SESSIONS_ROOT/.spawn/base.seed" "the seed is staged" || return 1
+}
+
+# A session name, or the sessions root, typed in another letter case on a
+# volume that ignores case names the same folders, and the session running
+# there is found all the same: a session that is its own repository through
+# the root in capitals, one that is no repository through its name in
+# capitals.
+test_spawn_finds_a_running_session_through_another_letter_case() {
+    create_test_session_with_git worker > /dev/null
+    create_test_session plain > /dev/null
+    if [ ! -d "$TEST_TMPDIR/SESSIONS/WORKER" ]; then
+        SKIP_REASON="the volume tells letter case apart"
+        echo "  SKIP: $SKIP_REASON"
+        return 77
+    fi
+    printf '%s\n' "claude --name worker" "claude --name plain" > "$TEST_TMPDIR/ps-lines"
+    local out rc=0
+    out=$(CS_SESSIONS_ROOT="$TEST_TMPDIR/SESSIONS" _spawn_from_terminal worker --task t 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the spawn through a root typed in capitals exits 1" || return 1
+    assert_eq "Error: Session worker is already live" "$out" "the running session is found through the root in capitals" || return 1
+    rc=0
+    out=$(_spawn_from_terminal PLAIN --task t 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the spawn of the name in capitals exits 1" || return 1
+    assert_eq "Error: Session PLAIN is already live" "$out" "the running session is found through the name in capitals" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/.spawn/worker.seed" "no seed staged for worker" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/.spawn/plain.seed" "no seed staged for plain" || return 1
+    assert_not_exists "$FAKE_TMUX_DIR/log" "no window opened" || return 1
+}
+
+# A claim folder cs cannot read is a claim it cannot judge: the spawn is
+# refused, naming the folder, rather than read as no claim at all.
+test_spawn_refuses_a_checkout_whose_claim_folder_cannot_be_read() {
+    local dir claim out rc=0
+    dir=$(create_test_session_with_git worker)
+    create_test_session studio > /dev/null
+    mkdir -p "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$JOB"
+    claim=$(_stage_claim studio "$JOB" worker "$dir")
+    chmod 000 "$claim"
+    if [ -r "$claim/claim" ]; then
+        chmod 700 "$claim"
+        SKIP_REASON="a mode-000 folder is readable here (running as root)"
+        echo "  SKIP: $SKIP_REASON"
+        return 77
+    fi
+    out=$(_spawn_from_terminal worker --task t 2>&1) || rc=$?
+    chmod 700 "$claim"
+    assert_eq "1" "$rc" "the spawn over an unreadable claim folder exits 1" || return 1
+    assert_eq "Error: cs could not tell who writes in $CS_SESSIONS_ROOT/worker: the claim in $claim is unreadable or lacks a line" \
+        "$out" "the refusal names the claim folder" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/.spawn/worker.seed" "no seed staged" || return 1
+    assert_not_exists "$FAKE_TMUX_DIR/log" "no window opened" || return 1
+}
+
+# Sessions with no repository of their own, under a sessions root that lies
+# inside some repository, are each their own checkout: a claude running in
+# one does not hold off a spawn into another.
+test_spawn_keys_a_plain_session_by_its_folder_under_a_root_in_a_repository() {
+    unset GIT_CEILING_DIRECTORIES
+    git -C "$TEST_TMPDIR" init -q || { echo "  could not make the repository around the root"; return 1; }
+    create_test_session alpha > /dev/null
+    create_test_session beta > /dev/null
+    [ "$(git -C "$CS_SESSIONS_ROOT/alpha" rev-parse --show-toplevel)" -ef "$TEST_TMPDIR" ] \
+        || { echo "  alpha does not lie in the repository around the root"; return 1; }
+    printf '%s\n' "claude --name beta" > "$TEST_TMPDIR/ps-lines"
+    local out rc=0
+    out=$(_spawn_from_terminal alpha --task t 2>&1) || rc=$?
+    assert_eq "0" "$rc" "a claude running in beta does not hold off a spawn into alpha: $out" || return 1
+    assert_file_exists "$CS_SESSIONS_ROOT/.spawn/alpha.seed" "the seed is staged" || return 1
+    rm -f "$CS_SESSIONS_ROOT/.spawn/alpha.seed"
+    rc=0
+    out=$(_spawn_from_terminal beta --task t 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the spawn into beta itself is refused" || return 1
+    assert_eq "Error: Session beta is already live" "$out" "beta is still seen running" || return 1
+}
+
+# When ps cannot list processes, cs cannot tell who writes in the checkout:
+# the spawn is refused, and the refusal names ps.
+test_spawn_refuses_when_ps_cannot_list_processes() {
+    create_test_session worker > /dev/null
+    local bad="$TEST_TMPDIR/failing-ps" out rc=0
+    printf '#!/bin/sh\necho "ps: no process table" >&2\nexit 1\n' > "$bad"
+    chmod +x "$bad"
+    out=$(CS_PS_BIN="$bad" _spawn_from_terminal worker --task t 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the spawn exits 1" || return 1
+    assert_eq "Error: cs could not list processes with ps, so it cannot tell who writes in $CS_SESSIONS_ROOT/worker" \
+        "$out" "the refusal names ps" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/.spawn/worker.seed" "no seed staged" || return 1
+    assert_not_exists "$FAKE_TMUX_DIR/log" "no window opened" || return 1
+}
+
+# A folder outside the sessions root holding a session's records, as a
+# session linked into the root has.
+_linked_session() {  # folder, session name
+    mkdir -p "$1/.cs/memory" "$1/.cs/local"
+    printf '# Session: %s\n' "$2" > "$1/.cs/README.md"
+    echo "# Session" > "$1/CLAUDE.md"
+    ln -s "$1" "$CS_SESSIONS_ROOT/$2"
+}
+
+# The root lies inside a repository, and two sessions are links to that
+# repository's toplevel and to a folder in it: their folders lie outside the
+# root, so they key by the toplevel and share one checkout.
+test_spawn_keys_sessions_linked_from_the_repository_around_the_root_by_its_toplevel() {
+    unset GIT_CEILING_DIRECTORIES
+    local proj="$TEST_TMPDIR/proj"
+    mkdir -p "$proj/docs"
+    git -C "$proj" init -q || { echo "  could not make the repository"; return 1; }
+    export CS_SESSIONS_ROOT="$proj/.sessions"
+    mkdir -p "$CS_SESSIONS_ROOT"
+    _linked_session "$proj" proj
+    _linked_session "$proj/docs" docs
+    printf '%s\n' "claude --name proj" > "$TEST_TMPDIR/ps-lines"
+    local out rc=0
+    out=$(_spawn_from_terminal docs --task t 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the spawn into the checkout proj runs in exits 1" || return 1
+    assert_eq "Error: Session proj is live in docs's checkout" "$out" "the refusal names the running session" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/.spawn/docs.seed" "no seed staged" || return 1
+}
+
+# The root's parent is a repository, and two sessions are links to two
+# sibling folders of it: one checkout, so a claude running in one holds off
+# a spawn into the other.
+test_spawn_keys_sessions_linked_from_beside_the_root_by_their_toplevel() {
+    unset GIT_CEILING_DIRECTORIES
+    git -C "$TEST_TMPDIR" init -q || { echo "  could not make the repository"; return 1; }
+    mkdir -p "$TEST_TMPDIR/docs" "$TEST_TMPDIR/api"
+    _linked_session "$TEST_TMPDIR/docs" docs
+    _linked_session "$TEST_TMPDIR/api" api
+    printf '%s\n' "claude --name docs" > "$TEST_TMPDIR/ps-lines"
+    local out rc=0
+    out=$(_spawn_from_terminal api --task t 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the spawn into the checkout docs runs in exits 1" || return 1
+    assert_eq "Error: Session docs is live in api's checkout" "$out" "the refusal names the running session" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/.spawn/api.seed" "no seed staged" || return 1
+}
+
+# A sessions-root entry that is a link to a running session's folder is
+# that session's checkout: the refusal names the session that runs.
+test_spawn_into_a_link_to_a_running_session_names_the_session_that_runs() {
+    create_test_session alpha > /dev/null
+    ln -s "$CS_SESSIONS_ROOT/alpha" "$CS_SESSIONS_ROOT/alias"
+    printf '%s\n' "claude --name alpha" > "$TEST_TMPDIR/ps-lines"
+    local out rc=0
+    out=$(_spawn_from_terminal alias --task t 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the spawn into the link exits 1" || return 1
+    assert_eq "Error: Session alpha is live in alias's checkout" "$out" "the refusal names the session that runs" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/.spawn/alias.seed" "no seed staged" || return 1
+}
+
+# A session that is a link, typed in another letter case on a volume that
+# ignores case, is the same sessions-root entry: the spawn into it is the
+# running session itself.
+test_spawn_into_a_linked_session_typed_in_another_case_is_the_session_itself() {
+    mkdir -p "$TEST_TMPDIR/apidir"
+    _linked_session "$TEST_TMPDIR/apidir" api
+    if [ ! -e "$CS_SESSIONS_ROOT/API" ]; then
+        SKIP_REASON="the volume tells letter case apart"
+        echo "  SKIP: $SKIP_REASON"
+        return 77
+    fi
+    printf '%s\n' "claude --name api" > "$TEST_TMPDIR/ps-lines"
+    local out rc=0
+    out=$(_spawn_from_terminal API --task t 2>&1) || rc=$?
+    assert_eq "1" "$rc" "the spawn exits 1" || return 1
+    assert_eq "Error: Session API is already live" "$out" "the session itself is live" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/.spawn/API.seed" "no seed staged" || return 1
+}
+
+# Whether line <n> of <file>, a line led by #, is a comment line: bash -n of
+# the lines before it with a ; in its place stops at that ;, as it does only
+# where bash reads code, not inside a string or a here-document (nor, on
+# bash 3.2, inside a $( ), whose text it does not parse until it runs).
+_is_a_comment_line() {  # file, line number
+    case "$({ awk -v n="$2" 'NR < n' "$1"; printf ';\n'; } | env LC_ALL=C "$BASH" -n 2>&1)" in
+        *"syntax error near unexpected token \`;'"*) return 0 ;;
+    esac
+    return 1
+}
+
+# Every entry cs keeps right under the sessions root is in the one list of
+# them that cs_checkout_status drops (_CS_ROOT_RECORDS and _CS_ROOT_ASIDES,
+# lib/54-checkouts.sh): each name cs's code writes after the root, in lib/,
+# hooks/, skills/ and the scripts of bin/ that are not built from lib/
+# (comment lines aside), is one of its names (. and .., which only start a
+# glob of the root's dot entries, aside). A name built from variables is
+# read with $$ as a pid and every other variable as a worktree's name, so
+# the folder /finish sets aside, .landing-$wt.$$, is one, and .landing-$wt
+# or .retire-$wt.log is none. A glob of those folders is one of the
+# _CS_ROOT_ASIDES prefixes followed by *.* (.landing-*.*). A line led by
+# # is a comment line only where bash reads code (_is_a_comment_line), so a
+# # line inside a string or a here-document is read.
+test_every_record_cs_keeps_under_the_sessions_root_is_one_status_drops() {
+    local repo names name made hit file n missing=""
+    repo=$(cd "$SCRIPT_DIR/.." && pwd)
+    names=$(grep -rnE '(SESSIONS_ROOT|\.claude-sessions)[}"]*/[.A-Za-z]' \
+        "$repo/lib" "$repo/hooks" "$repo/skills" "$repo/bin/cs-secrets" "$repo/bin/cs-statusline" "$repo/bin/cs-subagent-statusline" \
+        | while IFS= read -r hit; do
+            file="${hit%%:*}"
+            hit="${hit#*:}"
+            n="${hit%%:*}"
+            hit="${hit#*:}"
+            if [[ "$hit" =~ ^[[:space:]]*# ]] && _is_a_comment_line "$file" "$n"; then
+                continue
+            fi
+            printf '%s\n' "$hit"
+        done \
+        | grep -oE '(SESSIONS_ROOT|\.claude-sessions)[}"]*/[.A-Za-z]([A-Za-z0-9_.*-]|[$][{][A-Za-z0-9_]*[}]|[$][A-Za-z0-9_$]+)*' \
+        | sed 's|.*/||' | grep -vxE '\.\.?' | env LC_ALL=C sort -u)
+    case "$names" in
+        *.checkouts*) ;;
+        *) echo "  FAIL: the scan found no .checkouts, so it reads no code: $names"; return 1 ;;
+    esac
+    while IFS= read -r name; do
+        made=$(printf '%s' "$name" | sed -e 's/[$][$]/4242/g' -e 's/[$][{][A-Za-z0-9_]*[}]/wt/g' -e 's/[$][A-Za-z0-9_]*/wt/g')
+        bash -c 'source "$1/lib/54-checkouts.sh" && case "$2" in
+                *"*.*") case " $_CS_ROOT_ASIDES " in *" ${2%"*.*"} "*) true ;; *) false ;; esac ;;
+                *) _cs_root_record "$3" ;;
+            esac' _ "$repo" "$name" "$made" \
+            || missing="$missing $name"
+    done <<< "$names"
+    assert_eq "" "$missing" "entries cs writes under the sessions root that the list lacks" || return 1
+}
+
+run_test test_spawn_refuses_a_session_a_lockless_claude_runs_in
+run_test test_spawn_refuses_a_checkout_a_job_holds
+run_test test_spawn_passes_a_stale_claim_and_names_it
+run_test test_spawn_reads_a_linked_session_by_the_folder_it_leads_to
+run_test test_spawn_reads_the_sessions_running_in_the_targets_checkout
+run_test test_spawn_finds_a_running_session_through_another_letter_case
+run_test test_spawn_refuses_a_checkout_whose_claim_folder_cannot_be_read
+run_test test_spawn_keys_a_plain_session_by_its_folder_under_a_root_in_a_repository
+run_test test_spawn_refuses_when_ps_cannot_list_processes
+run_test test_spawn_keys_sessions_linked_from_the_repository_around_the_root_by_its_toplevel
+run_test test_spawn_keys_sessions_linked_from_beside_the_root_by_their_toplevel
+run_test test_spawn_into_a_link_to_a_running_session_names_the_session_that_runs
+run_test test_spawn_into_a_linked_session_typed_in_another_case_is_the_session_itself
+run_test test_every_record_cs_keeps_under_the_sessions_root_is_one_status_drops
+
+report_results

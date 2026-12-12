@@ -89,6 +89,33 @@ any one session because the rate-limit budget it draws on belongs to the
 account, not the session: every cs session on the host must poll through one
 file. Machine-local and disposable — deleting it costs one refresh.
 
+`.checkouts/<key>/` at the sessions root is the claim folder of one
+checkout, named by its toplevel's device and inode (`<dev>-<ino>`). Its
+`claim` file holds the [job](commands.md#groups-and-jobs) that writes in
+that checkout: `group`, `job`, `member` and `path` (the checkout's
+physical toplevel) lines, staged and published with `ln`, so a second
+claim on the checkout fails. The facts of the running job sit beside it:
+`taken` (created with `set -C`: the route, the session that took the job
+and when), `snapshot` (the checkout's `git status` when the taker first
+ran, NUL-ended, with every path under `.cs` left out), `head` and
+`branch`, `commits` (each commit `cs -commit-paths --job` made),
+`left` (paths the worker declared it leaves), `differs` (paths a hook
+left differing from their commit), `unrestored` (the marks of a helper
+call that could not put back where it started) and `shared` (each
+session let in at the checkout gate, with when). Publishing and releasing
+a claim take turns on `.checkouts/.mutex.lock`. Closing the job removes each fact by name,
+then `claim`, then the folder. A claim whose group is no longer a
+session, or whose job folder no longer exists, is stale and holds nothing; cs
+names it with the `rm -r` that removes it and removes nothing itself.
+Machine-local: the key is this machine's device and inode.
+
+`.groups/consent/<group>` at the sessions root lists, one name a line,
+the members of group `<group>` whose user said yes, at `/group add`, to
+the group spawning them with a job. `/group remove` drops the line, and
+`cs -rm <group>` and the picker's delete remove the file with the group, so
+a session given the name later inherits no member's consent. Machine-local, as the
+answer is this machine's user's.
+
 The one distinction that governs everything below is **shared vs machine-local**:
 
 - **Shared** — committed to the session's git repo. When a session is cloned or
@@ -230,6 +257,8 @@ removes anything, except the prompt hook's launch mark in `scope-prompt.trace`.
 | `vault-detach.pid` | The `diskutil eject` that waiter started, so a reopen can stop an unmount in flight. |
 | `unattended/notes/` | What an unattended run's model writes: `decisions.md` (one `## D<n>` entry per judgment call, with where the run made it), `parked.md`, `report.md`, `deliver/<id>.md` (the page of an `analysis` or `options` item), and the verifier's `verdict`, which the guard lets only a subagent write. `/finish` and `cs -rm` keep them in the base before they remove the worktree (`unattended/<task>/`); the picker's delete refuses the feature instead. The open that takes an unattended seed makes the folder; the run's other files sit in `.unattended/<name>/` at the sessions root, described above. |
 | `unattended/<task>/` | In a base session: what `/finish` or `cs -rm <base>@<task>` kept of an unattended run of `<base>@<task>` before removing the worktree and the run folder: `notes/` as the run left it, `facts.md` and `brief.md`. A later run of the same task gets `<task>@2/`, then `<task>@3/`, so none of them writes over a kept copy, and none copies a link. Nothing reads the folder; it goes with the base session (`cs -rm <base>`). |
+| `group/` | In a group session: `members`, the roster, one member session a line, written by `/group add` and `/group remove` under `roster.lock` beside it; and `deny.json`, the settings each start of the group writes whole and gives its claude with `--settings`, denying `Edit`, `Write` and `NotebookEdit` under each attached member's `.cs` in four letter cases (`.cs`, `.cS`, `.Cs`, `.CS`), each rule rooted at `/` (`//<member folder>/.cs/**`), on the member's physical folder and, when it differs, on `<sessions root>/<member>` as the sessions root spells it. Machine-local, as a member name means a session under this machine's sessions root. See [Groups and jobs](commands.md#groups-and-jobs). |
+| `jobs/<id>/` | In a group session, one folder per job: `job` (member, mode, whether the group's claude does it itself, the write set, its creation time; `job-new` creates it with `set -C`, and the job exists from then), `brief.md` (the brief, verbatim), `sent` (one line per send: when, the route, the spawn token or the mail id; appended), `outcome` (written once, by `/job close`: the outcome, its reasons, the job's commits and who shared the checkout) and `outcome.dirty` (paths that changed while the job ran and were neither committed nor left, NUL-ended). cs derives the job's state from these and the checkout's claim, and stores none. Machine-local, as the claim each job takes lives in this machine's sessions root. |
 | `queue/` | The walk-away task queue (`cs -queue`): one file per task, staged in `queue.tmp/` and renamed into place so the drain never reads a torn entry. The drain hands out the lexically first file and records its name in `queue.current`. When that task's turn ends, the drain pops the file `queue.current` names by moving it aside, so a second drain that races it loses the rename. |
 | `queue.state` | Drain state machine for the queue: `idle`, `armed`, or `draining`. [Queue states and transitions](#queue-states-and-transitions) lists what writes and reads it. |
 | `queue.mode` | How a started run hands over its tasks: `subagents` or `workflow`; absent runs them in the conversation. Written by `cs -queue start` with a mode. Removed by `cs -queue start` without one, by `cs -queue clear`, and by the drain when the run finishes. A run that parks for any reason, or loses its pop, keeps it until the next `cs -queue start` or `cs -queue clear`. The open of a `cs -spawn`ed session arms the queue without touching this file, so that run hands over its tasks in whatever mode the file still holds. |
