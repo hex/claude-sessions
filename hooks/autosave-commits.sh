@@ -131,15 +131,19 @@ case "$FILE_PATH" in
         ;;
 esac
 
-# Print the vault folder, nothing for a dangling or file link. A failed
-# lookup must stop the snapshot: git may reach the folder by another path.
+# Print the vault folder. A loop, a dangling link or a link to a file
+# names no folder. Other lookup failures must stop the snapshot because
+# git may reach the folder by another path.
 _autosave_vault_folder() {
     local path="$1" link parent entry hops=0
     [ ! -f "$path" ] || return 0
     if [ ! -d "$path" ]; then
         # A shell file test cannot tell a missing name from a parent
         # without search permission.
-        perl -e 'exit 1 if stat($ARGV[0]); exit(($!{ENOENT} || $!{ENOTDIR}) ? 0 : 1)' "$path"
+        perl -e '
+            if (stat($ARGV[0])) { exit(-d _ ? 1 : 0) }
+            exit(($!{ENOENT} || $!{ENOTDIR} || $!{ELOOP}) ? 0 : 1)
+        ' "$path"
         return $?
     fi
     while [ -L "$path" ]; do

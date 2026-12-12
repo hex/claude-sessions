@@ -1119,6 +1119,25 @@ _assert_autosave_skipped() {  # message
     assert_eq "" "$refs" "$1" || return 1
 }
 
+_assert_autosave_with_nonfolder_link() {  # link text
+    ln -s "$1" "$CLAUDE_SESSION_DIR/.cs/private" || return 1
+    _assert_autosave_tree $'.cs/memory/narrative.md\n.cs/private\nREADME.md' \
+        "autosave must keep the README edit with a link to $1" || return 1
+}
+
+test_autosave_with_a_device_link() {
+    _assert_autosave_with_nonfolder_link /dev/null || return 1
+}
+
+test_autosave_with_a_fifo_link() {
+    mkfifo "$TEST_TMPDIR/pipe" || return 1
+    _assert_autosave_with_nonfolder_link "$TEST_TMPDIR/pipe" || return 1
+}
+
+test_autosave_with_a_link_loop() {
+    _assert_autosave_with_nonfolder_link private || return 1
+}
+
 test_autosave_skips_a_vault_above_the_session() {
     printf 'private notes\n' > "$CLAUDE_SESSION_DIR/secret.txt" || return 1
     ln -s ../.. "$CLAUDE_SESSION_DIR/.cs/private" || return 1
@@ -1369,6 +1388,9 @@ run_test test_autosave_never_stages_encrypted_storage
 run_test test_autosave_keeps_edits_when_the_vault_cannot_be_entered
 run_test test_autosave_skips_a_vault_link_through_an_unsearchable_parent
 run_test test_autosave_skips_a_vault_above_the_session
+run_test test_autosave_with_a_device_link
+run_test test_autosave_with_a_fifo_link
+run_test test_autosave_with_a_link_loop
 run_test test_autosave_excludes_a_vault_ending_in_a_newline
 run_test test_autosave_excludes_a_vault_beside_a_nested_session
 run_test test_autosave_keeps_edits_when_the_vault_can_be_listed_but_not_searched
