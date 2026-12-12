@@ -214,9 +214,17 @@ autosave_to_shadow_ref() {
             PHYSICAL_PWD=$(type -P pwd) || exit 0
         fi
 
-        # Create temporary index from current index
-        TEMP_INDEX=$(mktemp "${TMPDIR:-/tmp}/cs-autosave.XXXXXX")
-        cp "$GIT_DIR/index" "$TEMP_INDEX"
+        # git add stages from the repository top, even when the session
+        # is below it. Compare physical paths with a final slash so a
+        # directory matches itself and its descendants, including at /.
+        session=$("$PHYSICAL_PWD" -P 2>/dev/null && printf x) || exit 0
+        session="${session%?x}"
+        session="${session%/}/"
+        top=$(git rev-parse --show-toplevel 2>/dev/null && printf x) || exit 0
+        top=$(cd -P -- "${top%?x}" 2>/dev/null && "$PHYSICAL_PWD" -P 2>/dev/null && printf x) || exit 0
+        top="${top%?x}"
+        top="${top%/}/"
+        [[ "$session" == "$top"* ]] || exit 0
 
         # Stage all current files in the temporary index, except an encrypted
         # session's mounted volume: its blobs would land in plaintext
@@ -226,18 +234,14 @@ autosave_to_shadow_ref() {
         # conventional mount and every link target inside this tree are
         # excluded here. An exclude cannot drop a path the index
         # already tracks; a freshly mounted volume is untracked.
-        vault_dirs=(.cs/vault-mnt)
-        top=$("$PHYSICAL_PWD" -P 2>/dev/null && printf x) || { rm -f "$TEMP_INDEX"; exit 0; }
-        top="${top%?x}"
+        vault_dirs=("${session#"$top"}.cs/vault-mnt")
         for sub in $CS_VAULT_LINKS; do
             [ -L "$META_DIR/$sub" ] || continue
-            target=$(_autosave_vault_folder "$META_DIR/$sub" 2>/dev/null && printf x) || { rm -f "$TEMP_INDEX"; exit 0; }
+            target=$(_autosave_vault_folder "$META_DIR/$sub" 2>/dev/null && printf x) || exit 0
             [ "$target" != x ] || continue
             target="${target%?x}"
-            case "$target" in
-                "$top") rm -f "$TEMP_INDEX"; exit 0 ;;
-                "$top"/*) vault_dirs+=("${target#"$top"/}") ;;
-            esac
+            [[ "$session" != "${target%/}/"* ]] || exit 0
+            [[ "$target" != "$top"* ]] || vault_dirs+=("${target#"$top"}")
         done
         # git add treats an ignored directory in a pathspec's literal
         # prefix as explicitly requested, even for an exclusion. Escape
@@ -245,9 +249,14 @@ autosave_to_shadow_ref() {
         # Keep Unicode sequences together so git can precompose them on macOS.
         excludes=()
         for dir in "${vault_dirs[@]}"; do
-            pattern=$(printf '%s\n' "$dir" | LC_ALL=C sed 's/[][?*\\]/\\&/g; 1s/^[^\\]/\\&/' 2>/dev/null) || { rm -f "$TEMP_INDEX"; exit 0; }
-            excludes+=(":(exclude,glob)$pattern" ":(exclude,glob)$pattern/**")
+            pattern=$(printf '%s\n' "$dir" | LC_ALL=C sed 's/[][?*\\]/\\&/g; 1s/^[^\\]/\\&/' 2>/dev/null && printf x) || exit 0
+            pattern="${pattern%?x}"
+            excludes+=(":(top,exclude,glob)$pattern" ":(top,exclude,glob)$pattern/**")
         done
+
+        # Create temporary index from current index
+        TEMP_INDEX=$(mktemp "${TMPDIR:-/tmp}/cs-autosave.XXXXXX" 2>/dev/null) || exit 0
+        cp "$GIT_DIR/index" "$TEMP_INDEX" 2>/dev/null || { rm -f "$TEMP_INDEX"; exit 0; }
         GIT_INDEX_FILE="$TEMP_INDEX" git add -A -- ':/' "${excludes[@]}" 2>/dev/null || { rm -f "$TEMP_INDEX"; exit 0; }
 
         # Write tree object from temporary index
