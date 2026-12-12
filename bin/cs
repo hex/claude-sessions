@@ -17403,19 +17403,22 @@ _claim_add_commit() {  # key, sha
 # the job that cs cannot say put back where the work started, in the order
 # they began: "<epoch> ? <pid>", the mark a call writes before it changes
 # anything, which stays when the call never says how it ended (it was
-# killed, or cs could not write its end); and "<epoch> <sha>", a call that
-# exited 5, naming the commit it made (- when cs cannot name one). <op>:
+# killed, or cs could not write its end); "<epoch> <sha>", a call that
+# exited 5, naming the commit it made (- when cs cannot name one); and
+# "<epoch> ! <sha>", a call that exited 4 because git could not run its
+# proof, naming the commit that stands. <op>:
 #   begin <epoch> <pid>          appends the call's mark (rc 1, unrestored
 #                                as it was, when it is no regular file, when
 #                                the reader cannot read it, or when the
 #                                reader does not then find the mark, which
 #                                is taken back)
 #   exit5 <epoch> <pid> <sha|->  rewrites the mark as the call's exit-5 line
+#   unproven <epoch> <pid> <sha> rewrites the mark as the call's unproven line
 #   drop <epoch> <pid>           takes the mark back; removes unrestored
 #                                when no line is left
 # A rewrite writes the file whole. rc 1 when a write fails, the file then as
 # it was. The caller holds the helper's lock.
-_claim_set_unrestored() {  # key, begin|exit5|drop, epoch, pid, [sha or -]
+_claim_set_unrestored() {  # key, begin|exit5|unproven|drop, epoch, pid, [sha or -]
     local dir="$SESSIONS_ROOT/.checkouts/$1" mark="$3 ? $4" rest before
     case "$2" in
         begin)
@@ -17443,6 +17446,10 @@ _claim_set_unrestored() {  # key, begin|exit5|drop, epoch, pid, [sha or -]
             ;;
         exit5)
             rest=$(_claim_unrestored_rewrite "$dir" "$mark" "$3 $5") || return 1
+            cs_write_atomic "$dir/unrestored" printf '%s\n' "$rest"
+            ;;
+        unproven)
+            rest=$(_claim_unrestored_rewrite "$dir" "$mark" "$3 ! $5") || return 1
             cs_write_atomic "$dir/unrestored" printf '%s\n' "$rest"
             ;;
         drop)
@@ -17601,9 +17608,10 @@ _claim_release() {  # key, group, job
 # empties. A call that commits nothing that stands changes none of head,
 # branch and commits. Before it changes anything, a --job call writes a mark
 # in the claim's unrestored (refused, nothing committed, when it cannot);
-# exit 5 turns it into the call's line there, every other exit code below
-# takes it back, and a call that is killed, or that cannot rewrite or take
-# it back, leaves it: the job's close then cannot say done.
+# exit 5 turns it into the call's line there, and so does an exit 4 whose
+# proof git could not run; every other exit code below takes it back, and a
+# call that is killed, or that cannot rewrite or take it back, leaves it:
+# the job's close then cannot say done.
 # The paths to commit come on stdin, NUL-separated, relative to the toplevel
 # of the checkout it runs in. The rules are design section 6's; the exit
 # codes are architecture 4.5's:
@@ -17668,6 +17676,7 @@ _commit_paths_main() {
     _commit_paths_own=""
     _commit_paths_startref=""
     _commit_paths_mark=""
+    _commit_paths_unproven_call=""
     while [ $# -gt 0 ]; do
         case "$1" in
             -m | --since | --within | --snapshot | --leave-file | --include-dirty | --job)
@@ -18310,7 +18319,10 @@ _commit_paths_index_lost() {  # message, copy
 
 # The commit stands and cs cannot prove what it holds or left (git failed
 # reading it): exit 4, saying why, with the sha on stdout when it is known.
+# With --job, the call's mark becomes a line naming the commit
+# (_commit_paths_record_job), which keeps the job's close from saying done.
 _commit_paths_unproven() {  # message, sha or ""
+    _commit_paths_unproven_call=1
     printf '%s\n' "$1" >&2
     [ -z "$2" ] || printf '%s\n' "$2"
     exit 4
@@ -18639,9 +18651,10 @@ _commit_paths_job_facts() {  # accept shared ("" or 1)
 # leave file's paths to its left; exits 4 and 5 write the paths they named
 # to differs; exit 0 empties a differs there is. The mark the call wrote in
 # unrestored before it changed anything becomes, at exit 5, the call's time
-# and the commit cs made (- when it named none), which keeps the job's close
-# from saying done; any other exit 0 to 4 takes it back; a call a signal
-# ended keeps it. A write that fails is named on stderr, and a mark it could
+# and the commit cs made (- when it named none), and at an exit 4 whose proof
+# git could not run, the call's time and its commit; either keeps the job's
+# close from saying done. Any other exit 0 to 4 takes it back; a call a
+# signal ended keeps it. A write that fails is named on stderr, and a mark it could
 # not rewrite or take back stays; the exit code stays the contract's.
 _commit_paths_record_job() {  # exit code
     local dir="$_commit_paths_claim" tmp="$_commit_paths_scratch"
@@ -18675,13 +18688,18 @@ _commit_paths_record_job() {  # exit code
     # as the call's line; every other exit of the contract takes it back; a
     # call a signal ended keeps it, as cs cannot tell what it left.
     if [ -n "$_commit_paths_mark" ]; then
-        case "$1" in
-            5)
+        case "$1:$_commit_paths_unproven_call" in
+            5:*)
                 if ! _claim_set_unrestored "${dir##*/}" exit5 "${_commit_paths_mark% *}" "${_commit_paths_mark#* }" "${_commit_paths_sha:-${_commit_paths_own:--}}"; then
                     printf '%s\n' "cs could not record in $dir/unrestored how this call ended; the mark it wrote there before it began stays, so the job's close still cannot say done" >&2
                 fi
                 ;;
-            0 | 1 | 2 | 3 | 4)
+            4:1)
+                if ! _claim_set_unrestored "${dir##*/}" unproven "${_commit_paths_mark% *}" "${_commit_paths_mark#* }" "$_commit_paths_sha"; then
+                    printf '%s\n' "cs could not record in $dir/unrestored that this call could not prove its commit; the mark it wrote there before it began stays, so the job's close still cannot say done" >&2
+                fi
+                ;;
+            0:* | 1:* | 2:* | 3:* | 4:*)
                 if ! _claim_set_unrestored "${dir##*/}" drop "${_commit_paths_mark% *}" "${_commit_paths_mark#* }"; then
                     printf '%s\n' "cs could not take back the mark this call wrote in $dir/unrestored before it began, so the job's close cannot say done" >&2
                 fi
@@ -19932,6 +19950,10 @@ _job_close() (  # group, id, asked outcome
             case "$line" in
                 *" ? "*)
                     reasons="${reasons}reason: the cs -commit-paths call at ${line%% *} (pid ${line##* }) did not record how it ended (it was killed, or cs could not write its end), so cs cannot tell what it committed or whether it put back where the work started"$'\n'
+                    continue
+                    ;;
+                *" ! "*)
+                    reasons="${reasons}reason: the cs -commit-paths call at ${line%% *} committed ${line##* }, but cs could not prove what it holds or leaves (exit 4)"$'\n'
                     continue
                     ;;
             esac

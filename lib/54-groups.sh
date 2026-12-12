@@ -1138,6 +1138,10 @@ _job_close() (  # group, id, asked outcome
                     reasons="${reasons}reason: the cs -commit-paths call at ${line%% *} (pid ${line##* }) did not record how it ended (it was killed, or cs could not write its end), so cs cannot tell what it committed or whether it put back where the work started"$'\n'
                     continue
                     ;;
+                *" ! "*)
+                    reasons="${reasons}reason: the cs -commit-paths call at ${line%% *} committed ${line##* }, but cs could not prove what it holds or leaves (exit 4)"$'\n'
+                    continue
+                    ;;
             esac
             if [ "${line##* }" = - ]; then
                 reasons="${reasons}reason: the cs -commit-paths call at ${line%% *} could not put back where the work started (exit 5), and named no commit of its own"$'\n'

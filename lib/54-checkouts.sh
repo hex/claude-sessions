@@ -755,19 +755,22 @@ _claim_add_commit() {  # key, sha
 # the job that cs cannot say put back where the work started, in the order
 # they began: "<epoch> ? <pid>", the mark a call writes before it changes
 # anything, which stays when the call never says how it ended (it was
-# killed, or cs could not write its end); and "<epoch> <sha>", a call that
-# exited 5, naming the commit it made (- when cs cannot name one). <op>:
+# killed, or cs could not write its end); "<epoch> <sha>", a call that
+# exited 5, naming the commit it made (- when cs cannot name one); and
+# "<epoch> ! <sha>", a call that exited 4 because git could not run its
+# proof, naming the commit that stands. <op>:
 #   begin <epoch> <pid>          appends the call's mark (rc 1, unrestored
 #                                as it was, when it is no regular file, when
 #                                the reader cannot read it, or when the
 #                                reader does not then find the mark, which
 #                                is taken back)
 #   exit5 <epoch> <pid> <sha|->  rewrites the mark as the call's exit-5 line
+#   unproven <epoch> <pid> <sha> rewrites the mark as the call's unproven line
 #   drop <epoch> <pid>           takes the mark back; removes unrestored
 #                                when no line is left
 # A rewrite writes the file whole. rc 1 when a write fails, the file then as
 # it was. The caller holds the helper's lock.
-_claim_set_unrestored() {  # key, begin|exit5|drop, epoch, pid, [sha or -]
+_claim_set_unrestored() {  # key, begin|exit5|unproven|drop, epoch, pid, [sha or -]
     local dir="$SESSIONS_ROOT/.checkouts/$1" mark="$3 ? $4" rest before
     case "$2" in
         begin)
@@ -795,6 +798,10 @@ _claim_set_unrestored() {  # key, begin|exit5|drop, epoch, pid, [sha or -]
             ;;
         exit5)
             rest=$(_claim_unrestored_rewrite "$dir" "$mark" "$3 $5") || return 1
+            cs_write_atomic "$dir/unrestored" printf '%s\n' "$rest"
+            ;;
+        unproven)
+            rest=$(_claim_unrestored_rewrite "$dir" "$mark" "$3 ! $5") || return 1
             cs_write_atomic "$dir/unrestored" printf '%s\n' "$rest"
             ;;
         drop)
