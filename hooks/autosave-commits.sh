@@ -176,12 +176,21 @@ autosave_to_shadow_ref() {
         # conventional mount and every link target inside this tree are
         # excluded here. An exclude cannot drop a path the index
         # already tracks; a freshly mounted volume is untracked.
-        excludes=(':(exclude).cs/vault-mnt')
+        vault_dirs=(.cs/vault-mnt)
         top=$(pwd -P)
         for sub in $CS_VAULT_LINKS; do
             [ -L "$META_DIR/$sub" ] || continue
             target=$(cd -- "$META_DIR/$sub" 2>/dev/null && pwd -P) || continue
-            case "$target" in "$top"/*) excludes+=(":(exclude)${target#"$top"/}") ;; esac
+            case "$target" in "$top"/*) vault_dirs+=("${target#"$top"/}") ;; esac
+        done
+        # git add treats an ignored directory in a pathspec's literal
+        # prefix as explicitly requested, even for an exclusion. Escape
+        # glob characters and the first character to leave no fixed prefix.
+        # Keep Unicode sequences together so git can precompose them on macOS.
+        excludes=()
+        for dir in "${vault_dirs[@]}"; do
+            pattern=$(printf '%s\n' "$dir" | LC_ALL=C sed 's/[][?*\\]/\\&/g; 1s/^[^\\]/\\&/' 2>/dev/null) || { rm -f "$TEMP_INDEX"; exit 0; }
+            excludes+=(":(exclude,glob)$pattern" ":(exclude,glob)$pattern/**")
         done
         GIT_INDEX_FILE="$TEMP_INDEX" git add -A -- ':/' "${excludes[@]}" 2>/dev/null || { rm -f "$TEMP_INDEX"; exit 0; }
 
