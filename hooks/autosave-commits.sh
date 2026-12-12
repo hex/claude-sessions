@@ -188,8 +188,13 @@ autosave_to_shadow_ref() {
         vault_dirs=(.cs/vault-mnt)
         top=$("$PHYSICAL_PWD" -P 2>/dev/null) || { rm -f "$TEMP_INDEX"; exit 0; }
         for sub in $CS_VAULT_LINKS; do
-            [ -L "$META_DIR/$sub" ] && [ -d "$META_DIR/$sub" ] || continue
-            target=$(cd -- "$META_DIR/$sub" 2>/dev/null && "$PHYSICAL_PWD" -P 2>/dev/null) || { rm -f "$TEMP_INDEX"; exit 0; }
+            [ -L "$META_DIR/$sub" ] || continue
+            # A directory we cannot enter is out of git's reach too.
+            # Once inside, we need its path to exclude it safely.
+            target=$(
+                cd -- "$META_DIR/$sub" 2>/dev/null || exit 0
+                "$PHYSICAL_PWD" -P 2>/dev/null
+            ) || { rm -f "$TEMP_INDEX"; exit 0; }
             case "$target" in "$top"/*) vault_dirs+=("${target#"$top"/}") ;; esac
         done
         # git add treats an ignored directory in a pathspec's literal
