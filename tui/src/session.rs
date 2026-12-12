@@ -1816,8 +1816,11 @@ fn job_member(job_dir: &Path) -> Result<Option<String>, PathBuf> {
 /// `_refuse_group_with_open_jobs`, `_group_open_jobs` and
 /// `_group_removed_by` in lib/54-groups.sh. A job with no outcome whose
 /// record the picker cannot read or make out ([`job_member`]) refuses the
-/// group too, naming the record, though `cs -rm` skips it. Errors when
-/// `root` cannot be listed, so an entry that keeps the group is never missed.
+/// group too, naming the record and the jobs with no outcome beside it,
+/// though `cs -rm` skips it; `/job close` cannot close such a job, so the
+/// refusal names fixing the record or removing its folder by hand. Errors
+/// when `root` cannot be listed, so an entry that keeps the group is never
+/// missed.
 fn open_jobs_refusal(root: &Path, name: &str, path: &Path) -> std::io::Result<Option<String>> {
     let Ok(listing) = fs::read_dir(path.join(".cs/local/jobs")) else { return Ok(None) };
     let mut ids: Vec<String> = listing.filter_map(|entry| entry.ok()?.file_name().into_string().ok()).collect();
@@ -1856,9 +1859,15 @@ fn open_jobs_refusal(root: &Path, name: &str, path: &Path) -> std::io::Result<Op
         return Ok(None);
     }
     if let Some(record) = unread {
+        let open_too = if open.is_empty() {
+            String::new()
+        } else {
+            format!("{name} also has jobs with no outcome: {}; close each with /job close <id> in {name}; ", open.join(", "))
+        };
         return Ok(Some(format!(
-            "cs cannot read the job record {}, so it cannot tell whether {name} has a job with no outcome; nothing was removed",
-            record.display()
+            "cs -rm: cs cannot read or make out the job record {}, so it cannot tell whether {name} has a job with no outcome; fix that record, or remove its job folder {}, by hand; {open_too}nothing was removed",
+            record.display(),
+            record.parent().expect("a job record lies in its job folder").display()
         )));
     }
     Ok(Some(format!(
@@ -3803,9 +3812,10 @@ mod tests {
     }
 
     // A job record the picker cannot read or make out could be an open job,
-    // so the picker refuses the group, naming the file, whatever it is
-    // granted; `cs -rm` skips such a job. A job folder with no record holds
-    // nothing, and a link to the group's folder still goes alone.
+    // so the picker refuses the group, naming the file and the way out, whatever
+    // it is granted; `cs -rm` skips such a job, and `/job close` cannot close
+    // it. Jobs with no outcome are named in the same refusal. A job folder with
+    // no record holds nothing, and a link to the group's folder still goes alone.
     #[test]
     fn remove_session_path_refuses_a_group_whose_job_record_it_cannot_read() {
         use std::os::unix::fs::PermissionsExt;
@@ -3819,8 +3829,9 @@ mod tests {
         fs::write(&record, "member: game\nmode: read\nself: no\ncreated: 1765000000\n").unwrap();
         let every = RemoveGrants { past_live_lock: true, unowned_files: true };
         let refusal = format!(
-            "cs cannot read the job record {}, so it cannot tell whether studio has a job with no outcome; nothing was removed",
-            record.display()
+            "cs -rm: cs cannot read or make out the job record {}, so it cannot tell whether studio has a job with no outcome; fix that record, or remove its job folder {}, by hand; nothing was removed",
+            record.display(),
+            record.parent().unwrap().display()
         );
 
         fs::set_permissions(&record, fs::Permissions::from_mode(0o000)).unwrap();
@@ -3832,6 +3843,21 @@ mod tests {
         fs::write(&record, "member: game\nmode: read\n").unwrap();
         let err = remove_session_path(&root, "studio", &studio, every).unwrap_err();
         assert_eq!(err.to_string(), refusal, "a record with no created line is no whole record");
+
+        let open = jobs.join("1765000002-4244-18");
+        fs::create_dir_all(&open).unwrap();
+        fs::write(open.join("job"), "member: art\nmode: read\nself: no\ncreated: 1765000000\n").unwrap();
+        let err = remove_session_path(&root, "studio", &studio, every).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            format!(
+                "cs -rm: cs cannot read or make out the job record {}, so it cannot tell whether studio has a job with no outcome; fix that record, or remove its job folder {}, by hand; studio also has jobs with no outcome: studio/1765000002-4244-18 (art); close each with /job close <id> in studio; nothing was removed",
+                record.display(),
+                record.parent().unwrap().display()
+            ),
+            "a job with no outcome is named beside the record"
+        );
+        fs::write(open.join("outcome"), "outcome: done\n").unwrap();
 
         let alias = root.join("alias");
         std::os::unix::fs::symlink(&studio, &alias).unwrap();
