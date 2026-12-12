@@ -1138,6 +1138,32 @@ test_autosave_with_a_link_loop() {
     _assert_autosave_with_nonfolder_link private || return 1
 }
 
+test_autosave_with_a_dangling_link() {
+    _assert_autosave_with_nonfolder_link ../missing || return 1
+}
+
+test_autosave_with_a_regular_file_link() {
+    _assert_autosave_with_nonfolder_link ../README.md || return 1
+}
+
+test_autosave_skips_a_vault_at_the_session_root() {
+    ln -s .. "$CLAUDE_SESSION_DIR/.cs/private" || return 1
+    _assert_autosave_skipped "autosave must skip a vault at the session root" || return 1
+}
+
+test_autosave_skips_a_vault_target_too_long_to_stat() {
+    local link="$CLAUDE_SESSION_DIR/.cs/private" name rc=0
+    printf -v name '%0256d' 0 || return 1
+    ln -s "../$name" "$link" || return 1
+    perl -e 'stat($ARGV[0]); exit($!{ENAMETOOLONG} ? 0 : 77)' "$link" || rc=$?
+    if [ "$rc" = 77 ]; then
+        SKIP_REASON="stat did not report ENAMETOOLONG for a 256-byte name"
+        return 77
+    fi
+    [ "$rc" = 0 ] || return 1
+    _assert_autosave_skipped "autosave must skip a vault target that stat cannot inspect" || return 1
+}
+
 test_autosave_skips_a_vault_above_the_session() {
     printf 'private notes\n' > "$CLAUDE_SESSION_DIR/secret.txt" || return 1
     ln -s ../.. "$CLAUDE_SESSION_DIR/.cs/private" || return 1
@@ -1391,6 +1417,10 @@ run_test test_autosave_skips_a_vault_above_the_session
 run_test test_autosave_with_a_device_link
 run_test test_autosave_with_a_fifo_link
 run_test test_autosave_with_a_link_loop
+run_test test_autosave_with_a_dangling_link
+run_test test_autosave_with_a_regular_file_link
+run_test test_autosave_skips_a_vault_at_the_session_root
+run_test test_autosave_skips_a_vault_target_too_long_to_stat
 run_test test_autosave_excludes_a_vault_ending_in_a_newline
 run_test test_autosave_excludes_a_vault_beside_a_nested_session
 run_test test_autosave_keeps_edits_when_the_vault_can_be_listed_but_not_searched
