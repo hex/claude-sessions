@@ -1115,6 +1115,17 @@ test_autosave_excludes_the_vault_when_git_ignores_cs() {
     _assert_autosave_without_vault vault ../vault $'.gitignore\nREADME.md' || return 1
 }
 
+test_autosave_excludes_a_vault_linked_in_another_case() {
+    local s="$CLAUDE_SESSION_DIR"
+    mkdir "$s/vault" || return 1
+    if [ ! "$s/VAULT" -ef "$s/vault" ]; then
+        SKIP_REASON="the vault link needs a case-insensitive filesystem"
+        return 77
+    fi
+    _assert_autosave_without_vault vault ../VAULT \
+        $'.cs/memory/narrative.md\n.cs/private\nREADME.md' || return 1
+}
+
 # An encrypted session keeps .cs/memory and friends as links into a mounted
 # volume. The snapshot's `git add -A` must not stage what the volume holds:
 # the blobs would sit in plaintext .git/objects, pinned by the autosave ref.
@@ -1233,6 +1244,7 @@ run_test test_autosave_logs_per_actor_narrative_edit
 run_test test_autosave_never_stages_encrypted_storage
 run_test test_autosave_when_git_ignores_the_vault_parent
 run_test test_autosave_excludes_the_vault_when_git_ignores_cs
+run_test test_autosave_excludes_a_vault_linked_in_another_case
 run_test test_autosave_refs_isolated_per_worktree
 # The lock is per-CHECKOUT: a feature worktree keeps snapshotting while its
 # base is being landed on, and stops only for a lock in its OWN gitdir. A
