@@ -3,6 +3,7 @@
 # ABOUTME: Crash recovery for all session files via refs/worktree/cs/session/<uuid>, logs narrative edits
 
 set -euo pipefail
+unset CDPATH
 
 # Test before sourcing rather than catching a failed source with ||: under
 # bash 3.2, cs's floor, a `.` of a missing file kills a non-interactive shell
@@ -131,7 +132,7 @@ case "$FILE_PATH" in
         ;;
 esac
 
-# Print only the names in CS_VAULT_LINKS that link to directories. A
+# Print the names of vault links that point to directories. A
 # missing name or dangling link is harmless. Other lookup errors stop the
 # snapshot: even ELOOP can mean a long chain to a vault git can reach.
 _autosave_vault_links() {
@@ -148,7 +149,7 @@ _autosave_vault_links() {
             }
             exit 1 unless $!{ENOENT} || $!{ENOTDIR};
         }
-    ' -- "$META_DIR" "$CS_VAULT_LINKS"
+    ' -- "$META_DIR" "$CS_VAULT_LINKS narrative-archive"
 }
 
 # Print the physical folder a vault link names.
