@@ -583,6 +583,24 @@ _refuse_claimed_member() {  # name
     error "cs -rm: job $group/$job holds $1's checkout (claim ${named#*$'\037'}); close it with /job close $job in $group, then remove $1"
 }
 
+# Takes the claims' mutex, .checkouts/.mutex.lock, which _claim_publish
+# holds while it places a claim, then refuses as _refuse_claimed_member
+# does. The caller removes session <name> holding it and lets it go with
+# _cs_unlock "$SESSIONS_ROOT/.checkouts/.mutex.lock", so no claim lands
+# between this check and the removal. Called directly.
+_remove_hold_claims() {  # name
+    local root rc=0
+    root=$(_claims_root) \
+        || error "cs -rm: $SESSIONS_ROOT/.checkouts is not a folder cs can make or use, so cs cannot tell whether a job holds $1's checkout; $1 stays"
+    _cs_lock "$root/.mutex.lock" 10 || rc=$?
+    case "$rc" in
+        0) ;;
+        1) error "cs -rm: another cs holds $root/.mutex.lock; $1 stays, try again" ;;
+        *) error "cs -rm: cs cannot take $root/.mutex.lock; $1 stays" ;;
+    esac
+    _refuse_claimed_member "$1"
+}
+
 # Top-level entries of a session root that cs did not put there, one name
 # per line as _names_as_lines writes them (nothing when there are none). cs
 # owns .cs/, .claude/, the session git files and the two CLAUDE files;
@@ -810,6 +828,10 @@ Add --delete-files to remove $them with --force"
                     info "Cancelled"
                     return 0
                 fi
+                # A claim placed on the worktree while the confirm waited
+                # refuses before anything changes; the check is made once
+                # more holding the claims' mutex through the removal.
+                _refuse_claimed_member "$session_name"
                 # Before anything goes, as /finish keeps them: the notes an
                 # unattended run left, and its facts.md and brief.md, which
                 # _spawn_discard_seeds deletes with the run folder below.
@@ -825,11 +847,15 @@ Add --delete-files to remove $them with --force"
                 _unattended_notes_unlock "$session_dir" \
                     || warn "cs could not unlock what the unattended run left in $session_dir, so git worktree remove may fail"
                 _unattended_warn_parked_pins "$session_dir" "${_RETIRE_KEPT:-}" "$wt_base_dir"
-                if ! git -C "$wt_base_dir" worktree remove --force "$session_dir"; then
+                # git runs with descriptor 9 closed, so no child it leaves
+                # running (an fsmonitor daemon) keeps the claims' mutex.
+                _remove_hold_claims "$session_name"
+                if ! git -C "$wt_base_dir" worktree remove --force "$session_dir" 9>&-; then
                     # Spare only while a checkout is left for a later cs -rm.
                     ! _worktree_is_checkout "$session_dir" || _retire_settle_kept "$session_dir" "$session_name"
                     error "git worktree remove failed for $session_dir$(_retire_kept_note)"
                 fi
+                _cs_unlock "$SESSIONS_ROOT/.checkouts/.mutex.lock"
                 [ ! -d "$import_record" ] || rm -rf -- "$import_record" \
                     || warn "Could not delete $import_record, the record of the directories cs copied into the removed feature; delete it by hand"
                 if [ -n "$wt_branch" ] \
@@ -893,11 +919,12 @@ Add --delete-files to remove $them with --force"
         return 0
     fi
 
-    # A claim published on the session while the confirm waited refuses, as
-    # one before it did. A group goes with its jobs closed: --force closes
-    # each as abandoned; without it, a job made while the confirm waited
-    # still refuses. Its consent file goes once the session has.
-    _refuse_claimed_member "$session_name"
+    # A group goes with its jobs closed: --force closes each as abandoned;
+    # without it, a job made while the confirm waited still refuses. Its
+    # consent file goes once the session has. A claim placed on the session
+    # while the confirm waited refuses, as one before it did; the check holds
+    # the claims' mutex through the removal. A member is no group, so no job
+    # of its own closes before that check.
     local group_gone="" group_rc=0
     group_gone=$(_group_removed_by "$session_name") || group_rc=$?
     if [ -n "$force" ]; then
@@ -907,11 +934,14 @@ Add --delete-files to remove $them with --force"
     fi
 
     local drop_age_state=""
+    _remove_hold_claims "$session_name"
     if [ -L "$session_dir" ]; then
         rm "$session_dir"
+        _cs_unlock "$SESSIONS_ROOT/.checkouts/.mutex.lock"
         info "Removed session link: $session_name (project directory preserved)"
     else
         rm -rf "$session_dir"
+        _cs_unlock "$SESSIONS_ROOT/.checkouts/.mutex.lock"
         info "Removed session: $session_name"
         # Gated on the name, not the branch taken: a base@task whose base is
         # gone falls through to the rm -rf above, and a feature session uses

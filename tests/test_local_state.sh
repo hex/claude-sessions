@@ -553,7 +553,7 @@ test_lock_refuses_a_path_that_is_not_a_regular_file() {
     for kind in dir fifo link dangling; do
         rc=0; start=$SECONDS
         err=$(bash -c 'source "$1"; _cs_lock "$2"' _ "$LOCK_LIB" "$d/$kind.lock" 2>&1) || rc=$?
-        assert_eq "1" "$rc" "a $kind at the lock path is refused" || return 1
+        assert_eq "2" "$rc" "a $kind at the lock path is refused" || return 1
         assert_eq "cs: cannot lock $d/$kind.lock: not a regular file" "$err" "the refusal says why" || return 1
         [ $((SECONDS - start)) -le 1 ] || { echo "  FAIL: the $kind refusal took $((SECONDS - start))s"; return 1; }
     done
@@ -626,7 +626,7 @@ test_lock_refuses_a_link_or_directory_swapped_in_while_it_was_being_taken() {
         rc=0
         err=$(bash -c 'source "$1"; PATH="$3:$PATH"; _cs_lock "$2"' _ "$LOCK_LIB" "$d/$change/x.lock" "$d/$change/bin" 2>&1) || rc=$?
         assert_exists "$d/$change/bin/changed" "the stand-in swapped in a $change" || return 1
-        assert_eq "1" "$rc" "a $change swapped in is refused" || return 1
+        assert_eq "2" "$rc" "a $change swapped in is refused" || return 1
         assert_eq "cs: cannot lock $d/$change/x.lock: not a regular file" "$err" "the refusal says why" || return 1
         assert_eq "keep" "$(cat "$d/$change/target")" "the $change's neighbour is untouched" || return 1
     done
@@ -810,12 +810,12 @@ test_lock_refuses_at_once_without_its_directory_or_perl() {
     local lock="$TEST_TMPDIR/missing/x.lock" rc=0 err start
     start=$SECONDS
     err=$(bash -c 'source "$1"; _cs_lock "$2"' _ "$LOCK_LIB" "$lock" 2>&1) || rc=$?
-    assert_eq "1" "$rc" "a lock in a missing directory is refused" || return 1
+    assert_eq "2" "$rc" "a lock in a missing directory is refused" || return 1
     assert_eq "" "$err" "quietly" || return 1
     [ $((SECONDS - start)) -le 1 ] || { echo "  FAIL: the refusal took $((SECONDS - start))s"; return 1; }
     lock="$TEST_TMPDIR/x.lock"; rc=0
     err=$(bash -c 'source "$1"; PATH="$3"; _cs_lock "$2"' _ "$LOCK_LIB" "$lock" "$TEST_TMPDIR/no-such-bin" 2>&1) || rc=$?
-    assert_eq "1" "$rc" "without perl the lock is refused" || return 1
+    assert_eq "2" "$rc" "without perl the lock is refused" || return 1
     assert_eq "cs: cannot lock $lock: perl not found" "$err" "with a line saying why" || return 1
 }
 

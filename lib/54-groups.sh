@@ -452,13 +452,18 @@ _group_open_job_for() {  # member
 }
 
 _group_rm() {  # member
-    local m="${1:-}" roster consent_file lock open
+    local m="${1:-}" roster consent_file lock open lock_rc=0
     [ $# -eq 1 ] && [ -n "$m" ] || error "Usage: cs -group rm <member>"
     roster="$_GROUP_DIR/.cs/local/group/members"
     consent_file="$SESSIONS_ROOT/.groups/consent/$_GROUP_NAME"
     lock="$_GROUP_DIR/.cs/local/group/roster.lock"
     [ -d "$_GROUP_DIR/.cs/local/group" ] || error "cs -group rm: $m is not a member of $_GROUP_NAME"
-    _cs_lock "$lock" 10 || error "cs -group rm: another cs -group holds $lock; try again"
+    _cs_lock "$lock" 10 || lock_rc=$?
+    case "$lock_rc" in
+        0) ;;
+        1) error "cs -group rm: another cs -group holds $lock; try again" ;;
+        *) error "cs -group rm: cs cannot take $lock; $m stays a member of $_GROUP_NAME" ;;
+    esac
     if ! _group_has_member "$m"; then
         _cs_unlock "$lock"
         error "cs -group rm: $m is not a member of $_GROUP_NAME"
@@ -645,7 +650,7 @@ _job_text() {  # member, mode, self, created, write-set path...
 }
 
 _job_new() {
-    local member="" mode="" self=no brief="" folder why top rel id jobdir now w rec key lock
+    local member="" mode="" self=no brief="" folder why top rel id jobdir now w rec key lock lock_rc=0
     local -a writes=()
     local usage="Usage: cs -group job-new --member <m> --mode write|read (--write <path>)... [--self] --brief <file>"
     while [ $# -gt 0 ]; do
@@ -714,7 +719,12 @@ _job_new() {
     # cs -group rm holds it from its open-job check to the roster: a removal
     # either sees this job and refuses, or goes first and this check refuses.
     lock="$_GROUP_DIR/.cs/local/group/roster.lock"
-    _cs_lock "$lock" 10 || error "cs -group job-new: another cs -group holds $lock; try again"
+    _cs_lock "$lock" 10 || lock_rc=$?
+    case "$lock_rc" in
+        0) ;;
+        1) error "cs -group job-new: another cs -group holds $lock; try again" ;;
+        *) error "cs -group job-new: cs cannot take $lock; no job made" ;;
+    esac
     if ! _group_has_member "$member"; then
         _cs_unlock "$lock"
         error "cs -group job-new: $member is not a member of $_GROUP_NAME"

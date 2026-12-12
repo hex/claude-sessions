@@ -479,7 +479,7 @@ test_job_new_and_group_rm_name_a_roster_lock_they_cannot_take() {
     local lock out rc=0
     _studio_with_game || return 1
     lock="$CS_SESSIONS_ROOT/studio/.cs/local/group/roster.lock"
-    mkdir "$lock" || return 1
+    rm -f "$lock" && mkdir "$lock" || return 1
     printf 'brief\n' > "$TEST_TMPDIR/brief.md"
     out=$(_in_group studio job-new --member game --mode read --brief "$TEST_TMPDIR/brief.md" 2>&1) || rc=$?
     assert_eq "1" "$rc" "job-new exits 1: $out" || return 1
