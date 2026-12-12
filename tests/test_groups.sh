@@ -251,7 +251,7 @@ test_a_linked_root_that_is_not_utf8_keeps_the_physical_rules() {
     file="$link/studio/.cs/local/group/deny.json"
     out=$("$CS_BIN" studio < /dev/null 2>&1) || { printf '%s\n' "$out"; return 1; }
     assert_eq "studio: the sessions root $link is not valid UTF-8, so its claude is denied its members' .cs folders by their physical paths only. Reach the sessions root by a path that is." \
-        "$(printf '%s\n' "$out" | grep -F 'is not valid UTF-8, so')" "one line says the linked spelling gets no rule" || return 1
+        "$(printf '%s\n' "$out" | grep -a -F 'is not valid UTF-8, so')" "one line says the linked spelling gets no rule" || return 1
     assert_eq "$(printf '%s\n' "--add-dir=$real/game" --settings "$file" --name)" "$(_argv | sed -n 1,4p)" \
         "the member is still attached by its physical folder" || return 1
     assert_eq "$(printf '%s\n' \
