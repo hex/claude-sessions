@@ -1495,8 +1495,9 @@ fn live_feature_of(root: &Path, name: &str) -> std::io::Result<Option<(String, u
 /// ([`served_refusal`]). A live session and one holding files beyond cs's
 /// own are refused unless `grants` allows them; a mounted vault or volume is
 /// refused always, and so is a feature that holds an unattended run's files
-/// ([`unattended_run_refusal`]). A removal that is not of a link takes the
-/// group consent file `.groups/consent/<name>` with it, as `cs -rm` does. A
+/// ([`unattended_run_refusal`]). A removal of a folder, not a link or a
+/// worktree feature, takes the group consent file `.groups/consent/<name>`
+/// with it, as `cs -rm` does. A
 /// removal that is done but left something behind, or took a crash
 /// snapshot's pin with it, returns a note for each.
 pub fn remove_session_path(root: &Path, name: &str, path: &Path, grants: RemoveGrants) -> std::io::Result<Vec<RemovalNote>> {
@@ -1560,12 +1561,11 @@ pub fn remove_session_path(root: &Path, name: &str, path: &Path, grants: RemoveG
         notes = remove_worktree_session(root, name, path)?;
     } else {
         fs::remove_dir_all(path)?;
-    }
-    // `cs -rm` takes the consent file of the group it removes
-    // (`_group_removed_by`, `_group_forget`). A row's name is its entry's own,
-    // so it is the folder's one name unless the entry is a link, which goes
-    // alone and keeps the file. A session that is no group has none.
-    if !is_link {
+        // `cs -rm` takes the consent file of the group it removes
+        // (`_group_removed_by`, `_group_forget`). A row's name is its entry's
+        // own, so it is the folder's one name here; a link goes alone and keeps
+        // the file, and a worktree feature is no group. A session that is no
+        // group has none.
         let consent = root.join(".groups/consent").join(name);
         if let Err(e) = fs::remove_file(&consent) {
             if e.kind() != std::io::ErrorKind::NotFound {
@@ -1696,7 +1696,8 @@ fn first_field<'a>(text: &'a str, key: &str) -> &'a str {
 fn claim_naming_member(root: &Path, path: &Path) -> Result<Option<(String, String, PathBuf)>, PathBuf> {
     let checkouts = root.join(".checkouts");
     let Ok(meta) = checkouts.symlink_metadata() else { return Ok(None) };
-    if !meta.is_dir() {
+    // A stat through the folder needs its search permission, as _claim_folders' -x test does.
+    if !meta.is_dir() || checkouts.join(".").symlink_metadata().is_err() {
         return Err(checkouts);
     }
     let mut entries: Vec<std::ffi::OsString> = fs::read_dir(&checkouts)
@@ -3676,6 +3677,40 @@ mod tests {
         fs::remove_file(claim.join("claim")).unwrap();
         remove_session_path(&root, "game", &game, every).unwrap();
         assert!(!game.exists(), "a claim folder with no claim holds nothing, and the member goes");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    // A .checkouts cs can list but not search could hold a claim folder it
+    // cannot see into, so `cs -rm` refuses it, naming .checkouts
+    // (_claim_folders), and so does the picker, whatever its entries are.
+    #[test]
+    fn remove_session_path_refuses_a_member_when_checkouts_cannot_be_searched() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("cs-rm-checkouts-unsearchable-{}", std::process::id()));
+        let checkouts = root.join(".checkouts");
+        if checkouts.is_dir() {
+            fs::set_permissions(&checkouts, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let _ = fs::remove_dir_all(&root);
+        let game = root.join("game");
+        fs::create_dir_all(game.join(".cs/local")).unwrap();
+        fs::create_dir_all(checkouts.join("not-a-key")).unwrap();
+        let every = RemoveGrants { past_live_lock: true, unowned_files: true };
+
+        fs::set_permissions(&checkouts, fs::Permissions::from_mode(0o600)).unwrap();
+        let result = remove_session_path(&root, "game", &game, every);
+        fs::set_permissions(&checkouts, fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(
+            result.map_err(|e| e.to_string()),
+            Err(format!(
+                "cs -rm: cs cannot read the claims ({}), so it cannot tell whether a job holds game's checkout; nothing was removed",
+                checkouts.display()
+            ))
+        );
+        assert!(game.join(".cs/local").is_dir(), "the member is left whole");
+
+        remove_session_path(&root, "game", &game, every).unwrap();
+        assert!(!game.exists(), "a searchable .checkouts with no claim holds nothing, and the member goes");
         let _ = fs::remove_dir_all(&root);
     }
 
