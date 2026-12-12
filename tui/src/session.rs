@@ -1671,7 +1671,8 @@ fn first_field<'a>(text: &'a str, key: &str) -> &'a str {
 /// `(group, job, claim folder)`; `Ok(None)` when none is. A stale claim,
 /// whose group is no session or whose job folder is gone, holds nothing.
 /// `Err` names what cs cannot read: `.checkouts` or a claim folder that is a
-/// link or no folder, a claim that is no regular file or cannot be read, or
+/// link, no folder or one cs cannot list or search, a claim that is no
+/// regular file or cannot be read, or
 /// a broken claim that names no member or this one. Twin of
 /// `_claims_naming_member` in lib/54-checkouts.sh, through `_claim_folders`
 /// and `_claim_read`.
@@ -1690,11 +1691,15 @@ fn claim_naming_member(root: &Path, path: &Path) -> Result<Option<(String, Strin
             continue;
         }
         let dir = checkouts.join(&entry);
-        if !dir.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+        if !dir.symlink_metadata().is_ok_and(|m| m.is_dir()) || fs::read_dir(&dir).is_err() {
             return Err(dir);
         }
         let claim = dir.join("claim");
-        let Ok(claim_meta) = claim.symlink_metadata() else { continue };
+        let claim_meta = match claim.symlink_metadata() {
+            Ok(meta) => meta,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(_) => return Err(dir),
+        };
         if !claim_meta.is_file() {
             return Err(claim);
         }
@@ -3612,6 +3617,48 @@ mod tests {
         fs::remove_dir_all(&job).unwrap();
         remove_session_path(&root, "game", &game, every).unwrap();
         assert!(!game.exists(), "a stale claim holds nothing, and the member goes");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    // A claim folder cs cannot list or search could hold a live claim on the
+    // member, so `cs -rm` refuses it, naming the folder (_claim_folders,
+    // lib/54-checkouts.sh), and so does the picker, in its words; a claim
+    // folder with no claim in it holds nothing.
+    #[test]
+    fn remove_session_path_refuses_a_member_when_a_claim_folder_cannot_be_read() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("cs-rm-claim-unread-{}", std::process::id()));
+        let claim = root.join(".checkouts/16777220-12345");
+        if claim.is_dir() {
+            fs::set_permissions(&claim, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let _ = fs::remove_dir_all(&root);
+        let game = root.join("game");
+        fs::create_dir_all(game.join(".cs/local")).unwrap();
+        fs::create_dir_all(root.join("studio/.cs/local/jobs/1765000000-4242-17")).unwrap();
+        fs::create_dir_all(&claim).unwrap();
+        fs::write(
+            claim.join("claim"),
+            format!("group: studio\njob: 1765000000-4242-17\nmember: game\npath: {}\n", game.display()),
+        )
+        .unwrap();
+        let every = RemoveGrants { past_live_lock: true, unowned_files: true };
+        let refusal = format!(
+            "cs -rm: cs cannot read the claims ({}), so it cannot tell whether a job holds game's checkout; nothing was removed",
+            claim.display()
+        );
+
+        for mode in [0o000, 0o300, 0o600] {
+            fs::set_permissions(&claim, fs::Permissions::from_mode(mode)).unwrap();
+            let result = remove_session_path(&root, "game", &game, every);
+            fs::set_permissions(&claim, fs::Permissions::from_mode(0o755)).unwrap();
+            assert_eq!(result.map_err(|e| e.to_string()), Err(refusal.clone()), "claim folder mode {mode:o}");
+            assert!(game.join(".cs/local").is_dir(), "the member is left whole at claim folder mode {mode:o}");
+        }
+
+        fs::remove_file(claim.join("claim")).unwrap();
+        remove_session_path(&root, "game", &game, every).unwrap();
+        assert!(!game.exists(), "a claim folder with no claim holds nothing, and the member goes");
         let _ = fs::remove_dir_all(&root);
     }
 
