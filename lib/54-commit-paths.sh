@@ -983,7 +983,7 @@ _commit_paths_lock_of() {  # folder in the checkout
 # has no outcome.
 _commit_paths_job_open() {
     [ "$(_claim_names "$_commit_paths_claim/claim")" = "$_commit_paths_job_names" ] \
-        && [ ! -e "$_commit_paths_job_outcome" ]
+        && ! _job_closed "$_commit_paths_job_dir"
 }
 
 # The absolute path of <name> in the git folder of the checkout at
@@ -1044,10 +1044,10 @@ _commit_paths_from_job() {  # group/id
         error "job $1 was taken by session ${taker:-?}, not $CLAUDE_SESSION_NAME; nothing committed"
     fi
     _job_record "$SESSIONS_ROOT/$group" "$id" || error "group $group has no job $id; nothing committed"
-    [ ! -e "$SESSIONS_ROOT/$group/.cs/local/jobs/$id/outcome" ] || error "job $1 is closed; nothing committed"
+    ! _job_closed "$SESSIONS_ROOT/$group/.cs/local/jobs/$id" || error "job $1 is closed; nothing committed"
     [ "$_JOB_MODE" = write ] || error "job $1 is a read job; it commits nothing"
     _commit_paths_job_names="$group"$'\037'"$id"
-    _commit_paths_job_outcome="$SESSIONS_ROOT/$group/.cs/local/jobs/$id/outcome"
+    _commit_paths_job_dir="$SESSIONS_ROOT/$group/.cs/local/jobs/$id"
     _commit_paths_job_label="$1"
     _commit_paths_claim="$dir"
 }

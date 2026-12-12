@@ -38,7 +38,7 @@ _group_link_only_why_open() {  # name
     why=$(_session_link_only_why "$1")
     if phys=$(cd -P -- "$SESSIONS_ROOT/$1" 2> /dev/null && pwd -P); then
         for d in "$phys/.cs/local/jobs"/*; do
-            [ -f "$d/job" ] && [ ! -e "$d/outcome" ] && _job_id_ok "${d##*/}" || continue
+            [ -f "$d/job" ] && ! _job_closed "$d" && _job_id_ok "${d##*/}" || continue
             open="${open:+$open, }${d##*/}"
             n=$((n + 1))
         done
@@ -337,12 +337,19 @@ _group_add() {  # member --consent yes|no
     info "$_GROUP_NAME: added $m (consent to be spawned with a job: $consent). It is attached at $_GROUP_NAME's next start."
 }
 
+# True when the job whose folder is <job dir> is closed: its outcome is a
+# file, as job-close writes it. Anything else there (a folder, a link to
+# none) leaves the job open, to every reader alike.
+_job_closed() {  # job dir
+    [ -f "$1/outcome" ]
+}
+
 # The jobs of the group whose folder is <group dir> that have a record and
 # no outcome, one "<id>\037<member>" line each, in name order.
 _group_open_jobs() {  # group dir
     local d
     for d in "$1/.cs/local/jobs"/*; do
-        [ -d "$d" ] && [ ! -e "$d/outcome" ] || continue
+        [ -d "$d" ] && ! _job_closed "$d" || continue
         _job_record "$1" "${d##*/}" || continue
         printf '%s\037%s\n' "${d##*/}" "$_JOB_MEMBER"
     done
@@ -509,13 +516,13 @@ _job_write_path_why() {  # path
 }
 
 # The state of job <id> of the group in <group dir>, derived, never stored:
-# closed when outcome exists; taken when the claim that names this job
+# closed when its outcome is a file (_job_closed); taken when the claim that names this job
 # holds taken; sent when sent has a line; else new. rc 1 when the job record
 # is broken; rc 2, printing the path cs cannot read, when the claims cannot
 # be read, as the state is then unknown.
 _job_state() {  # group dir, id
     local dir="$1/.cs/local/jobs/$2" claim rc=0
-    [ ! -f "$dir/outcome" ] || { printf 'closed\n'; return 0; }
+    ! _job_closed "$dir" || { printf 'closed\n'; return 0; }
     _job_record "$1" "$2" || return 1
     claim=$(_claim_naming_job "${1##*/}" "$2") || rc=$?
     if [ "$rc" = 2 ]; then
@@ -592,7 +599,7 @@ _job_list() {  # --porcelain
         esac
         route=$(_job_last_route "$_GROUP_DIR" "$id")
         outcome=-
-        [ ! -f "$d/outcome" ] || outcome=$(_job_outcome_of "$d")
+        ! _job_closed "$d" || outcome=$(_job_outcome_of "$d")
         rows="$rows$(printf '%s\037%s\037%s\037%s\037%s' "$id" "$_JOB_MEMBER" "$state" "$route" "$outcome")"$'\n'
     done
     printf '%s' "$rows"
@@ -887,7 +894,7 @@ _job_check_takeable() {  # group, id, member
     [ -n "$found" ] || error "job $1/$2: $3 is not a member of $1"
     _job_record "$gdir" "$2" || error "job $1/$2: $1 has no such job"
     [ "$_JOB_MEMBER" = "$3" ] || error "job $1/$2 is for $_JOB_MEMBER, not $3"
-    [ ! -e "$gdir/.cs/local/jobs/$2/outcome" ] || error "job $1/$2 is closed"
+    ! _job_closed "$gdir/.cs/local/jobs/$2" || error "job $1/$2 is closed"
 }
 
 _job_close_verb() {  # <id> --as done|failed|abandoned
@@ -1022,7 +1029,7 @@ _job_close() (  # group, id, asked outcome
     else
         lock=""
     fi
-    if [ -f "$jobdir/outcome" ]; then
+    if _job_closed "$jobdir"; then
         outcome=$(_job_outcome_of "$jobdir")
         [ -n "$dir" ] || error "cs -group job-close: job $group/$id is closed already, as ${outcome:-?}"
         _cs_unlock "$lock"

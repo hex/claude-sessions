@@ -1837,7 +1837,7 @@ fn open_jobs_refusal(root: &Path, name: &str, path: &Path) -> std::io::Result<Op
     ids.sort();
     let jobs = path.join(".cs/local/jobs");
     let (mut open, mut unread) = (Vec::new(), None);
-    for id in ids.iter().filter(|id| job_id_ok(id) && jobs.join(id).is_dir() && !jobs.join(id).join("outcome").exists()) {
+    for id in ids.iter().filter(|id| job_id_ok(id) && jobs.join(id).is_dir() && !jobs.join(id).join("outcome").is_file()) {
         match job_member(&jobs.join(id)) {
             Ok(Some(member)) => open.push(format!("{name}/{id} ({member})")),
             Ok(None) => {}
