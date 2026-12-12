@@ -1869,7 +1869,7 @@ fn open_jobs_refusal(root: &Path, name: &str, path: &Path) -> std::io::Result<Op
             format!("{name} also has jobs with no outcome: {}; close each with /job close <id> in {name}; ", open.join(", "))
         };
         return Ok(Some(format!(
-            "cs -rm: cs cannot read or make out the job record {}; fix that record, or remove its job folder {}, by hand; {open_too}nothing was removed",
+            "cs -rm: {name} has a job record cs cannot read or make out, {}; fix that record, or remove its job folder {}, by hand; {open_too}nothing was removed",
             record.display(),
             record.parent().expect("a job record lies in its job folder").display()
         )));
@@ -3873,7 +3873,7 @@ mod tests {
         fs::write(&record, "member: game\nmode: read\nself: no\ncreated: 1765000000\n").unwrap();
         let every = RemoveGrants { past_live_lock: true, unowned_files: true };
         let refusal = format!(
-            "cs -rm: cs cannot read or make out the job record {}; fix that record, or remove its job folder {}, by hand; nothing was removed",
+            "cs -rm: studio has a job record cs cannot read or make out, {}; fix that record, or remove its job folder {}, by hand; nothing was removed",
             record.display(),
             record.parent().unwrap().display()
         );
@@ -3895,7 +3895,7 @@ mod tests {
         assert_eq!(
             err.to_string(),
             format!(
-                "cs -rm: cs cannot read or make out the job record {}; fix that record, or remove its job folder {}, by hand; studio also has jobs with no outcome: studio/1765000002-4244-18 (art); close each with /job close <id> in studio; nothing was removed",
+                "cs -rm: studio has a job record cs cannot read or make out, {}; fix that record, or remove its job folder {}, by hand; studio also has jobs with no outcome: studio/1765000002-4244-18 (art); close each with /job close <id> in studio; nothing was removed",
                 record.display(),
                 record.parent().unwrap().display()
             ),
@@ -3940,11 +3940,11 @@ mod tests {
             .map(|group| remove_session_path(&root, group, &root.join(group), every).map_err(|e| e.to_string()))
             .collect();
 
-        let refusals: Vec<Result<Vec<RemovalNote>, String>> = [&link_job, &folder_job]
+        let refusals: Vec<Result<Vec<RemovalNote>, String>> = [("studio", &link_job), ("crew", &folder_job)]
             .iter()
-            .map(|job_dir| {
+            .map(|(group, job_dir)| {
                 Err(format!(
-                    "cs -rm: cs cannot read or make out the job record {}; fix that record, or remove its job folder {}, by hand; nothing was removed",
+                    "cs -rm: {group} has a job record cs cannot read or make out, {}; fix that record, or remove its job folder {}, by hand; nothing was removed",
                     job_dir.join("job").display(),
                     job_dir.display()
                 ))
