@@ -472,6 +472,28 @@ test_job_new_waits_for_the_roster_lock_and_refuses_without_it() {
     assert_eq "" "$(ls -A "$CS_SESSIONS_ROOT/studio/.cs/local/jobs" 2> /dev/null)" "no job is made" || return 1
 }
 
+# A lock job-new or cs -group rm cannot take for a reason other than
+# another cs holding it is named as such, after the line that says why:
+# with the roster lock no regular file, both refuse, and nothing changes.
+test_job_new_and_group_rm_name_a_roster_lock_they_cannot_take() {
+    local lock out rc=0
+    _studio_with_game || return 1
+    lock="$CS_SESSIONS_ROOT/studio/.cs/local/group/roster.lock"
+    mkdir "$lock" || return 1
+    printf 'brief\n' > "$TEST_TMPDIR/brief.md"
+    out=$(_in_group studio job-new --member game --mode read --brief "$TEST_TMPDIR/brief.md" 2>&1) || rc=$?
+    assert_eq "1" "$rc" "job-new exits 1: $out" || return 1
+    assert_eq "cs: cannot lock $lock: not a regular file
+Error: cs -group job-new: cs cannot take $lock; no job made" "$out" "job-new names the lock it cannot take" || return 1
+    assert_eq "" "$(ls -A "$CS_SESSIONS_ROOT/studio/.cs/local/jobs" 2> /dev/null)" "no job is made" || return 1
+    rc=0
+    out=$(_in_group studio rm game 2>&1) || rc=$?
+    assert_eq "1" "$rc" "cs -group rm exits 1: $out" || return 1
+    assert_eq "cs: cannot lock $lock: not a regular file
+Error: cs -group rm: cs cannot take $lock; game stays a member of studio" "$out" "cs -group rm names the lock it cannot take" || return 1
+    assert_eq "game" "$(cat "$CS_SESSIONS_ROOT/studio/.cs/local/group/members")" "game stays on the roster" || return 1
+}
+
 # A coordinator edit job (--self) publishes and takes the claim on the
 # member's checkout and writes the snapshot at once; a second group's edit
 # job on that checkout is refused naming the first, while one on another
@@ -3081,6 +3103,78 @@ test_cs_rm_refuses_a_member_a_claim_names_once_its_confirm_is_answered() {
     assert_file_exists "$claim/claim" "the claim stays" || return 1
 }
 
+# cs -rm checks the claims holding .checkouts/.mutex.lock, the lock a claim
+# is placed under, and keeps it through the removal, so no claim lands
+# between the check and the delete: while another cs holds it, cs -rm
+# waits, then refuses, and the session stays.
+test_cs_rm_waits_for_the_claims_lock_and_refuses_without_it() {
+    local game lock holder i=0 out rc=0
+    _studio_with_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    mkdir -p "$CS_SESSIONS_ROOT/.checkouts" || return 1
+    lock="$CS_SESSIONS_ROOT/.checkouts/.mutex.lock"
+    perl -e 'use Fcntl qw(:flock); open(my $f, ">>", $ARGV[0]) or die; flock($f, LOCK_EX) or die; open(my $h, ">", $ARGV[1]) or die; close $h; sleep 30' \
+        "$lock" "$TEST_TMPDIR/held" &
+    holder=$!
+    until [ -e "$TEST_TMPDIR/held" ]; do
+        i=$((i + 1))
+        if [ "$i" -gt 100 ]; then
+            kill "$holder" 2> /dev/null
+            echo "  FAIL: the holder never took the lock"
+            return 1
+        fi
+        sleep 0.1
+    done
+    out=$("$CS_BIN" -rm game --force 2>&1) || rc=$?
+    kill "$holder" 2> /dev/null
+    wait "$holder" 2> /dev/null
+    assert_eq "1" "$rc" "cs -rm exits 1: $out" || return 1
+    assert_eq "Error: cs -rm: another cs holds $lock; game stays, try again" "$out" "the refusal names the lock" || return 1
+    [ -d "$game/.cs" ] || { echo "  FAIL: game was removed"; return 1; }
+}
+
+# The worktree arm of cs -rm checks the claims again once its confirm is
+# answered, as the base arm does: a member link that leads to the worktree
+# folder and a claim placed on it while the confirm waits refuse, and the
+# worktree stays.
+test_cs_rm_refuses_a_worktree_a_claim_names_once_its_confirm_is_answered() {
+    local wt id claim pid out i=0 rc=0
+    create_test_session studio > /dev/null
+    create_test_session_with_git wb > /dev/null
+    wt="$CS_SESSIONS_ROOT/wb@t"
+    git -C "$CS_SESSIONS_ROOT/wb" worktree add -q "$wt" -b cs/t || return 1
+    mkdir -p "$wt/.cs/local"
+    ln -s "$wt" "$CS_SESSIONS_ROOT/scene"
+    _in_group studio add scene --consent no > /dev/null || return 1
+    printf 'mine\n' > "$wt/notes.txt"
+    mkfifo "$TEST_TMPDIR/answer" || return 1
+    CS_ASSUME_TTY=1 "$CS_BIN" -rm wb@t < "$TEST_TMPDIR/answer" > "$TEST_TMPDIR/rm.out" 2>&1 &
+    pid=$!
+    exec 7> "$TEST_TMPDIR/answer"
+    until grep -q -F "git does not track:" "$TEST_TMPDIR/rm.out"; do
+        i=$((i + 1))
+        if [ "$i" -gt 100 ]; then
+            exec 7>&-
+            wait "$pid"
+            echo "  FAIL: cs -rm never reached its confirm: $(cat "$TEST_TMPDIR/rm.out")"
+            return 1
+        fi
+        sleep 0.1
+    done
+    printf 'brief\n' > "$TEST_TMPDIR/brief.md"
+    id=$(_in_group studio job-new --member scene --mode write --self --brief "$TEST_TMPDIR/brief.md") || { exec 7>&-; wait "$pid"; return 1; }
+    claim=$(_claim_dir "$wt")
+    printf 'y\n' >&7
+    exec 7>&-
+    wait "$pid" || rc=$?
+    out=$(cat "$TEST_TMPDIR/rm.out")
+    assert_eq "1" "$rc" "cs -rm exits 1: $out" || return 1
+    assert_eq "Error: cs -rm: job studio/$id holds wb@t's checkout (claim $claim); close it with /job close $id in studio, then remove wb@t" \
+        "$(printf '%s\n' "$out" | tail -n 1)" "the refusal after the answer names the job and the claim folder" || return 1
+    assert_file_exists "$wt/notes.txt" "the worktree stays" || return 1
+    assert_file_exists "$claim/claim" "the claim stays" || return 1
+}
+
 # cs -rm of a group that has jobs with no outcome is refused, naming each,
 # before it asks anything; the group, its jobs and every member folder stay
 # as they were (design test 10, architecture 5.8).
@@ -3184,6 +3278,7 @@ run_test test_a_member_left_out_is_named_once_when_the_resume_fails
 run_test test_job_new_writes_the_record_and_jobs_lists_it
 run_test test_job_new_refuses_a_job_it_cannot_record
 run_test test_job_new_waits_for_the_roster_lock_and_refuses_without_it
+run_test test_job_new_and_group_rm_name_a_roster_lock_they_cannot_take
 run_test test_job_new_self_holds_the_checkout_for_one_job
 run_test test_job_new_self_refuses_while_the_members_session_runs
 run_test test_commit_paths_with_a_job_commits_and_records_each_commit
@@ -3259,6 +3354,8 @@ run_test test_job_send_again_follows_a_spawn_that_failed_after_staging_its_seed
 run_test test_job_send_mails_a_member_that_runs_behind_its_jobs_claim
 run_test test_cs_rm_refuses_a_member_a_live_claim_names
 run_test test_cs_rm_refuses_a_member_a_claim_names_once_its_confirm_is_answered
+run_test test_cs_rm_waits_for_the_claims_lock_and_refuses_without_it
+run_test test_cs_rm_refuses_a_worktree_a_claim_names_once_its_confirm_is_answered
 run_test test_cs_rm_refuses_a_member_while_a_claim_holds_a_nul
 run_test test_cs_rm_refuses_a_group_with_open_jobs
 run_test test_cs_rm_force_abandons_a_groups_open_jobs
