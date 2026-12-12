@@ -1693,8 +1693,8 @@ fn first_field<'a>(text: &'a str, key: &str) -> &'a str {
 /// whose group is no session or whose job folder is gone, holds nothing.
 /// `Err` names what cs cannot read: `.checkouts` or a claim folder that is a
 /// link, no folder or one cs cannot list or search, a claim that is no
-/// regular file or cannot be read, or
-/// a broken claim that names no member or this one. Twin of
+/// regular file or cannot be read, a claim holding a NUL byte (its folder),
+/// or a broken claim that names no member or this one. Twin of
 /// `_claims_naming_member` in lib/54-checkouts.sh, through `_claim_folders`
 /// and `_claim_read`.
 fn claim_naming_member(root: &Path, path: &Path) -> Result<Option<(String, String, PathBuf)>, PathBuf> {
@@ -1726,6 +1726,11 @@ fn claim_naming_member(root: &Path, path: &Path) -> Result<Option<(String, Strin
             return Err(claim);
         }
         let text = fs::read_to_string(&claim).map_err(|_| claim.clone())?;
+        // bash 5 drops a NUL from a line it reads and bash 3.2 ends the line
+        // there, so cs cannot tell which member such a claim names.
+        if text.contains('\0') {
+            return Err(dir);
+        }
         let (group, job, member) = (first_field(&text, "group: "), first_field(&text, "job: "), first_field(&text, "member: "));
         let taken = dir.join("taken");
         let taker = match taken.symlink_metadata() {
