@@ -131,6 +131,47 @@ case "$FILE_PATH" in
         ;;
 esac
 
+# Print the vault folder, nothing for a dangling or file link. A failed
+# lookup must stop the snapshot: git may reach the folder by another path.
+_autosave_vault_folder() {
+    local path="$1" link parent entry hops=0
+    [ ! -f "$path" ] || return 0
+    if [ ! -d "$path" ]; then
+        # A shell file test cannot tell a missing name from a parent
+        # without search permission.
+        perl -e 'exit 1 if stat($ARGV[0]); exit(($!{ENOENT} || $!{ENOTDIR}) ? 0 : 1)' "$path"
+        return $?
+    fi
+    while [ -L "$path" ]; do
+        hops=$((hops + 1))
+        [ "$hops" -le 40 ] || return 1
+        link=$(readlink -n "$path" && printf x) || return 1
+        link=${link%x}
+        case "$link" in
+            /*) path="$link" ;;
+            *) path="${path%/*}/$link" ;;
+        esac
+        while [ "$path" != / ] && [[ "$path" == */ ]]; do path="${path%/}"; done
+    done
+    # Resolve the parent physically, even across a link followed by ..
+    # A vault without search permission can still be named from there.
+    cd -P -- "${path%/*}/" || return 1
+    path="./${path##*/}"
+    if [ -x "$path" ]; then
+        cd -P -- "$path" && "$PHYSICAL_PWD" -P
+        return $?
+    fi
+    parent=$("$PHYSICAL_PWD" -P && printf x) || return 1
+    parent="${parent%?x}"
+    shopt -s dotglob
+    for entry in ./*; do
+        [ ! -L "$entry" ] && [ "$entry" -ef "$path" ] || continue
+        printf '%s/%s\n' "${parent%/}" "${entry#./}"
+        return 0
+    done
+    return 1
+}
+
 # Autosave to shadow ref using git plumbing (does not touch HEAD or main branch)
 # Fires on ALL Write/Edit — protects all files, not just the narrative
 autosave_to_shadow_ref() {
@@ -186,16 +227,17 @@ autosave_to_shadow_ref() {
         # excluded here. An exclude cannot drop a path the index
         # already tracks; a freshly mounted volume is untracked.
         vault_dirs=(.cs/vault-mnt)
-        top=$("$PHYSICAL_PWD" -P 2>/dev/null) || { rm -f "$TEMP_INDEX"; exit 0; }
+        top=$("$PHYSICAL_PWD" -P 2>/dev/null && printf x) || { rm -f "$TEMP_INDEX"; exit 0; }
+        top="${top%?x}"
         for sub in $CS_VAULT_LINKS; do
             [ -L "$META_DIR/$sub" ] || continue
-            # A directory we cannot enter is out of git's reach too.
-            # Once inside, we need its path to exclude it safely.
-            target=$(
-                cd -- "$META_DIR/$sub" 2>/dev/null || exit 0
-                "$PHYSICAL_PWD" -P 2>/dev/null
-            ) || { rm -f "$TEMP_INDEX"; exit 0; }
-            case "$target" in "$top"/*) vault_dirs+=("${target#"$top"/}") ;; esac
+            target=$(_autosave_vault_folder "$META_DIR/$sub" 2>/dev/null && printf x) || { rm -f "$TEMP_INDEX"; exit 0; }
+            [ "$target" != x ] || continue
+            target="${target%?x}"
+            case "$target" in
+                "$top") rm -f "$TEMP_INDEX"; exit 0 ;;
+                "$top"/*) vault_dirs+=("${target#"$top"/}") ;;
+            esac
         done
         # git add treats an ignored directory in a pathspec's literal
         # prefix as explicitly requested, even for an exclusion. Escape
