@@ -1396,6 +1396,41 @@ test_a_job_call_that_exits_5_keeps_the_close_from_saying_done() {
     assert_not_exists "$claim" "the claim is released, the mark with it" || return 1
 }
 
+# A --job call whose commit stands but whose proof git cannot run (its
+# post-commit hook spoils the index, so git status fails after the commit)
+# exits 4 and turns its mark into a line naming the commit; a later call
+# that exits 0 keeps it, so the job's close names that call and gives
+# done-unverified.
+test_a_job_call_that_cannot_prove_its_commit_keeps_the_close_from_saying_done() {
+    local game id claim before after at sha sha2 rc=0
+    _studio_with_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    id=$(_self_job_on_game) || return 1
+    claim=$(_claim_dir "$game")
+    printf '#!/bin/sh\nprintf spoiled > .git/index\n' > "$game/.git/hooks/post-commit"
+    chmod +x "$game/.git/hooks/post-commit"
+    mkdir -p "$game/art"
+    printf 'moon\n' > "$game/art/b.txt"
+    before=$(date +%s)
+    sha=$(_commit_for_job studio "studio/$id" "Paint the moon" art/b.txt 2> "$TEST_TMPDIR/err") || rc=$?
+    after=$(date +%s)
+    assert_eq "4" "$rc" "the helper exits 4: $(cat "$TEST_TMPDIR/err")" || return 1
+    assert_eq "committed $sha, but git status failed after it" "$(tail -n 1 "$TEST_TMPDIR/err")" "stderr says the proof could not run" || return 1
+    assert_eq "$sha" "$(cat "$claim/commits")" "the standing commit is recorded" || return 1
+    at=$(cut -d ' ' -f 1 "$claim/unrestored")
+    [ "$at" -ge "$before" ] && [ "$at" -le "$after" ] \
+        || { echo "  FAIL: the mark's time is $at, not between $before and $after"; return 1; }
+    assert_eq "$at ! $sha" "$(cat "$claim/unrestored")" "the mark names the call's time and its commit" || return 1
+    rm -f "$game/.git/hooks/post-commit" "$game/.git/index"
+    git -C "$game" read-tree HEAD || return 1
+    printf 'stars\n' > "$game/art/c.txt"
+    sha2=$(_commit_for_job studio "studio/$id" "Stars" art/c.txt) || return 1
+    assert_eq "$at ! $sha" "$(cat "$claim/unrestored")" "a later call that exits 0 keeps the line" || return 1
+    _in_group studio job-close "$id" --as "done" > /dev/null || return 1
+    assert_eq "$(printf 'outcome: done-unverified\nreason: the cs -commit-paths call at %s committed %s, but cs could not prove what it holds or leaves (exit 4)\ncommit: %s\ncommit: %s' "$at" "$sha" "$sha" "$sha2")" \
+        "$(cat "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/outcome")" "the close names the call it could not prove" || return 1
+}
+
 # A --job call writes a mark in the claim's unrestored before it changes
 # anything; a call that cannot write it is refused, with nothing committed.
 # A call that exits 5 and then cannot write how it ended (its post-commit
@@ -3055,6 +3090,7 @@ run_test test_accept_head_re_records_head_and_branch_and_keeps_the_commits
 run_test test_a_job_commit_moves_head_and_a_refused_accept_head_records_nothing
 run_test test_a_job_call_that_waits_for_the_lock_starts_from_the_head_the_call_before_it_left
 run_test test_a_job_call_that_exits_5_keeps_the_close_from_saying_done
+run_test test_a_job_call_that_cannot_prove_its_commit_keeps_the_close_from_saying_done
 run_test test_a_job_call_whose_end_cs_cannot_record_keeps_the_close_from_saying_done
 run_test test_a_job_call_that_cannot_read_its_mark_back_leaves_no_line_of_its_own
 run_test test_a_killed_job_call_keeps_the_close_from_saying_done
