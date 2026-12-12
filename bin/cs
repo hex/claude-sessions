@@ -25058,9 +25058,11 @@ Add --delete-files to remove $them with --force"
         return 0
     fi
 
-    # A group goes with its jobs closed: --force closes each as abandoned;
-    # without it, a job made while the confirm waited still refuses. Its
-    # consent file goes once the session has.
+    # A claim published on the session while the confirm waited refuses, as
+    # one before it did. A group goes with its jobs closed: --force closes
+    # each as abandoned; without it, a job made while the confirm waited
+    # still refuses. Its consent file goes once the session has.
+    _refuse_claimed_member "$session_name"
     local group_gone="" group_rc=0
     group_gone=$(_group_removed_by "$session_name") || group_rc=$?
     if [ -n "$force" ]; then
