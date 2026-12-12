@@ -2908,6 +2908,42 @@ test_cs_rm_refuses_a_member_a_live_claim_names() {
     assert_not_exists "$game" "a stale claim holds nothing, and game goes" || return 1
 }
 
+# A claim published on a member while cs -rm's confirm waits refuses the
+# removal once the answer comes, as one published before the question does:
+# the member stays. The listing of the files cs did not create is printed
+# just before the question, so the claim lands after the first check.
+test_cs_rm_refuses_a_member_a_claim_names_once_its_confirm_is_answered() {
+    local game id claim pid out i=0 rc=0
+    _studio_with_game || return 1
+    game="$CS_SESSIONS_ROOT/game"
+    printf 'mine\n' > "$game/notes.txt"
+    mkfifo "$TEST_TMPDIR/answer" || return 1
+    "$CS_BIN" -rm game < "$TEST_TMPDIR/answer" > "$TEST_TMPDIR/rm.out" 2>&1 &
+    pid=$!
+    exec 7> "$TEST_TMPDIR/answer"
+    until grep -q -F "Also deletes files cs did not create:" "$TEST_TMPDIR/rm.out"; do
+        i=$((i + 1))
+        if [ "$i" -gt 100 ]; then
+            exec 7>&-
+            wait "$pid"
+            echo "  FAIL: cs -rm never reached its confirm: $(cat "$TEST_TMPDIR/rm.out")"
+            return 1
+        fi
+        sleep 0.1
+    done
+    id=$(_self_job_on_game) || { exec 7>&-; wait "$pid"; return 1; }
+    claim=$(_claim_dir "$game")
+    printf 'y\n' >&7
+    exec 7>&-
+    wait "$pid" || rc=$?
+    out=$(cat "$TEST_TMPDIR/rm.out")
+    assert_eq "1" "$rc" "cs -rm exits 1: $out" || return 1
+    assert_eq "Error: cs -rm: job studio/$id holds game's checkout (claim $claim); close it with /job close $id in studio, then remove game" \
+        "$(printf '%s\n' "$out" | tail -n 1)" "the refusal after the answer names the job and the claim folder" || return 1
+    assert_file_exists "$game/notes.txt" "game stays" || return 1
+    assert_file_exists "$claim/claim" "the claim stays" || return 1
+}
+
 # cs -rm of a group that has jobs with no outcome is refused, naming each,
 # before it asks anything; the group, its jobs and every member folder stay
 # as they were (design test 10, architecture 5.8).
@@ -3058,6 +3094,7 @@ run_test test_job_send_again_replaces_its_own_seed_and_a_failed_spawn_releases_i
 run_test test_job_send_again_follows_a_spawn_that_failed_after_staging_its_seed
 run_test test_job_send_mails_a_member_that_runs_behind_its_jobs_claim
 run_test test_cs_rm_refuses_a_member_a_live_claim_names
+run_test test_cs_rm_refuses_a_member_a_claim_names_once_its_confirm_is_answered
 run_test test_cs_rm_refuses_a_group_with_open_jobs
 run_test test_cs_rm_force_abandons_a_groups_open_jobs
 report_results
