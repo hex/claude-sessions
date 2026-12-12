@@ -112,8 +112,8 @@ Machine-local: the key is this machine's device and inode.
 `.groups/consent/<group>` at the sessions root lists, one name a line,
 the members of group `<group>` whose user said yes, at `/group add`, to
 the group spawning them with a job. `/group remove` drops the line, and
-`cs -rm <group>` deletes the file with the group, so a session given the
-name later inherits no member's consent. Machine-local, as the
+`cs -rm <group>` and the picker's delete remove the file with the group, so
+a session given the name later inherits no member's consent. Machine-local, as the
 answer is this machine's user's.
 
 The one distinction that governs everything below is **shared vs machine-local**:
