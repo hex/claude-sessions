@@ -1496,8 +1496,8 @@ fn live_feature_of(root: &Path, name: &str) -> std::io::Result<Option<(String, u
 /// own are refused unless `grants` allows them; a mounted vault or volume is
 /// refused always, and so is a feature that holds an unattended run's files
 /// ([`unattended_run_refusal`]). A removal of a folder, not a link or a
-/// worktree feature, takes the group consent file `.groups/consent/<name>`
-/// with it, as `cs -rm` does. A
+/// worktree git removes (a feature whose base is there), takes the group
+/// consent file `.groups/consent/<name>` with it, as `cs -rm` does. A
 /// removal that is done but left something behind, or took a crash
 /// snapshot's pin with it, returns a note for each.
 pub fn remove_session_path(root: &Path, name: &str, path: &Path, grants: RemoveGrants) -> std::io::Result<Vec<RemovalNote>> {
@@ -1557,15 +1557,17 @@ pub fn remove_session_path(root: &Path, name: &str, path: &Path, grants: RemoveG
     let mut notes = Vec::new();
     if is_link {
         fs::remove_file(path)?;
-    } else if worktree_parts(name).is_some() && path.join(".git").is_file() {
+    } else if worktree_parts(name).is_some_and(|(base, _)| root.join(base).is_dir()) && path.join(".git").is_file() {
         notes = remove_worktree_session(root, name, path)?;
     } else {
         fs::remove_dir_all(path)?;
         // `cs -rm` takes the consent file of the group it removes
         // (`_group_removed_by`, `_group_forget`). A row's name is its entry's
         // own, so it is the folder's one name here; a link goes alone and keeps
-        // the file, and a worktree feature is no group. A session that is no
-        // group has none.
+        // the file, and so does a feature git removed above, as `cs -rm`'s
+        // worktree arm returns before `_group_forget`. A feature whose base is
+        // gone is removed here, as `cs -rm` falls through to its `rm -rf`, and
+        // takes the file of its name. A session that is no group has none.
         let consent = root.join(".groups/consent").join(name);
         if let Err(e) = fs::remove_file(&consent) {
             if e.kind() != std::io::ErrorKind::NotFound {
@@ -2054,8 +2056,9 @@ fn grant_owner_write(dir: &Path) -> std::io::Result<()> {
 
 /// Remove a worktree session (`base@task`) through git so the base repo's
 /// worktree registration goes with it; the task branch is left alone,
-/// matching `cs -rm` when its branch prompt is declined. Falls back to
-/// plain directory removal when the base session is gone. When git refuses,
+/// matching `cs -rm` when its branch prompt is declined. Its base is a
+/// folder: a feature whose base is gone is a plain folder to
+/// [`remove_session_path`], as to `cs -rm`. When git refuses,
 /// its error is returned and nothing is deleted, as `cs -rm` stops there.
 /// The feature's import roots keep the base's directory modes and file
 /// flags, so first each locked entry under them loses its user flags and
@@ -2066,9 +2069,6 @@ fn grant_owner_write(dir: &Path) -> std::io::Result<()> {
 fn remove_worktree_session(root: &Path, name: &str, path: &Path) -> std::io::Result<Vec<RemovalNote>> {
     let (base, task) = worktree_parts(name).unwrap_or((name, ""));
     let base_dir = root.join(base);
-    if !base_dir.is_dir() {
-        return fs::remove_dir_all(path).map(|_| Vec::new());
-    }
     let record = base_dir.join(".cs/local/worktree-imports").join(task);
     let has_record = !task.is_empty() && fs::symlink_metadata(&record).is_ok_and(|m| m.is_dir());
     if has_record {
@@ -3808,6 +3808,26 @@ mod tests {
             ))]
         );
         assert!(!root.join("crew").exists(), "the group goes though its consent file stays");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    // A feature whose base is gone is no worktree git can remove, so `cs -rm`
+    // removes its folder as a plain session's and takes the consent file of
+    // its name with it (_group_forget), and so does the picker.
+    #[test]
+    fn remove_session_path_takes_the_consent_file_of_a_feature_whose_base_is_gone() {
+        let root = std::env::temp_dir().join(format!("cs-rm-consent-orphan-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let wt = worktree_beside_base(&root);
+        fs::remove_dir_all(root.join("proj")).unwrap();
+        let consents = root.join(".groups/consent");
+        fs::create_dir_all(&consents).unwrap();
+        fs::write(consents.join("proj@task"), "game\n").unwrap();
+        let every = RemoveGrants { past_live_lock: true, unowned_files: true };
+
+        assert_eq!(remove_session_path(&root, "proj@task", &wt, every).map_err(|e| e.to_string()), Ok(Vec::new()));
+        assert!(!wt.exists(), "the feature goes");
+        assert_eq!(fs::read_dir(&consents).unwrap().count(), 0, "the consent file of its name goes with it");
         let _ = fs::remove_dir_all(&root);
     }
 
