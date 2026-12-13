@@ -3328,6 +3328,25 @@ test_cs_rm_force_abandons_a_groups_open_jobs() {
     assert_eq "$art_before" "$(_folder_as_it_is "$art")" "art is as it was" || return 1
 }
 
+_fold_in_c() {
+    /usr/bin/env -i PATH="$PATH" LC_ALL=C /bin/bash -c 'source "$1"; _cs_fold "$2"' \
+        bash "$SCRIPT_DIR/../lib/54-checkouts.sh" "$1"
+}
+
+test_fold_normalization() {
+    local expected=$'cafe\314\201'
+    assert_eq "$expected" "$(_fold_in_c café)" || return 1
+    assert_eq "$expected" "$(_fold_in_c "$expected")" || return 1
+}
+
+test_fold_case() {
+    local expected=$'a\314\210rt'
+    assert_eq "$expected" "$(_fold_in_c Ärt)" || return 1
+    assert_eq "$expected" "$(_fold_in_c ärt)" || return 1
+}
+
+run_test test_fold_normalization
+run_test test_fold_case
 run_test test_opening_a_group_attaches_each_member_as_its_own_token
 run_test test_a_group_start_denies_its_claude_each_members_records
 run_test test_a_group_start_denies_both_spellings_of_a_member_behind_a_linked_root
