@@ -28058,7 +28058,15 @@ _exclude_line_escaped() {  # relative directory, file
 }
 
 _subfolder_check() {  # directory, relative path, toplevel
-    local dir="$1" rel="$2" top="$3" conflict checkout link other
+    local dir="$1" rel="$2" top="$3" conflict checkout link other git_dir common
+    git_dir=$(_cs_git_at "$dir" rev-parse --git-dir 2>/dev/null) ||
+        error "cs -adopt: cannot locate the Git directory for $rel."
+    common=$(_cs_git_at "$dir" rev-parse --git-common-dir 2>/dev/null) ||
+        error "cs -adopt: cannot locate the common Git directory for $rel."
+    case "$git_dir" in /*) ;; *) git_dir="$dir/$git_dir" ;; esac
+    case "$common" in /*) ;; *) common="$dir/$common" ;; esac
+    [ "$git_dir" -ef "$common" ] ||
+        error "cs -adopt: $rel is inside a linked worktree. Adopt a subfolder of the main checkout instead."
     conflict=$(_exclude_session_tracked_conflict "$dir")
     case "$conflict" in
         "") ;;
