@@ -1815,6 +1815,31 @@ test_remove_forgets_rules_before_readoption() {
     cmp "$TEST_TMPDIR/before" "$file" || return 1
 }
 
+test_remove_subfolder_changed_repository() {
+    local repo="$TEST_TMPDIR/repo" rb="$TEST_TMPDIR/rb" old current out rc=0 rules
+    git init -q "$repo" && git init -q "$rb" && mkdir "$repo/game" || return 1
+    old="$(cd "$repo" && pwd -P)/.git/info/exclude"
+    current="$(cd "$rb" && pwd -P)/.git/info/exclude"
+    : > "$old"
+    printf '# user rules in rb\n/game/.cs/\n' > "$current"
+    cp "$current" "$TEST_TMPDIR/before" || return 1
+    (cd "$repo/game" && "$CS_BIN" -adopt game) || return 1
+    mv "$repo/game" "$rb/game" && rm "$CS_SESSIONS_ROOT/game" || return 1
+    ln -s "$rb/game" "$CS_SESSIONS_ROOT/game" || return 1
+    out=$("$CS_BIN" -rm game --force 2>&1) || rc=$?
+    assert_eq 0 "$rc" "$out" || return 1
+    rules=$'/game/.cs/\n/game/CLAUDE.local.md\n/game/.claude/settings.local.json'
+    assert_eq "Removed session link: game (project directory preserved)
+Git exclude rules were not removed because they were written to $old, not $current.
+$rules" "$out" || return 1
+    cmp "$TEST_TMPDIR/before" "$current" || return 1
+    assert_eq "$rules"$'\n.' "$(cat "$old"; printf .)" || return 1
+    assert_eq "$rules"$'\n.' "$(cat "$rb/game/.cs/local/exclude-lines"; printf .)" || return 1
+    assert_eq "$old"$'\n.' "$(cat "$rb/game/.cs/local/exclude-file"; printf .)" || return 1
+    [ ! -L "$CS_SESSIONS_ROOT/game" ] || return 1
+}
+
+run_test test_remove_subfolder_changed_repository
 run_test test_remove_forgets_rules_before_readoption
 run_test test_remove_subfolder_now_own_repository
 run_test test_remove_subfolder_gone

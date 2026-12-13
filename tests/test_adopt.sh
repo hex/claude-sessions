@@ -1657,6 +1657,27 @@ test_subfolder_readonly_exclude_message() (
     assert_not_exists "$repo/game/.cs" || return 1
 )
 
+test_subfolder_readopt_reports_previous_path() {
+    local repo="$TEST_TMPDIR/repo" out file play
+    git init -q "$repo" && mkdir "$repo/game" || return 1
+    file="$(cd "$repo" && pwd -P)/.git/info/exclude"
+    (cd "$repo/game" && "$CS_BIN" -adopt game) || return 1
+    rm "$CS_SESSIONS_ROOT/game" && mv "$repo/game" "$repo/play" || return 1
+    play=$(cd "$repo/play" && pwd -P) || return 1
+    out=$(cd "$play" && "$CS_BIN" -adopt play --yes 2>&1) || return 1
+    assert_eq "Adopted play as session 'play'
+These rules remain in $file:
+/game/.cs/
+/game/CLAUDE.local.md
+/game/.claude/settings.local.json
+Symlink: $CS_SESSIONS_ROOT/play -> $play
+Resume with: cs play" "$out" || return 1
+    assert_eq $'/play/.cs/\n/play/CLAUDE.local.md\n/play/.claude/settings.local.json\n.' \
+        "$(cat "$play/.cs/local/exclude-lines"; printf .)" || return 1
+    assert_eq "$file"$'\n.' "$(cat "$play/.cs/local/exclude-file"; printf .)" || return 1
+}
+
+run_test test_subfolder_readopt_reports_previous_path
 run_test test_subfolder_readonly_exclude_message
 run_test test_subfolder_linked_worktree_refused
 run_test test_subfolder_claims_failure_retries
