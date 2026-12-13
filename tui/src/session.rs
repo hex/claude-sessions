@@ -4133,6 +4133,29 @@ mod tests {
         fs::remove_dir_all(tmp).unwrap();
     }
 
+    #[test]
+    fn remove_session_path_trims_record_to_remaining_rules() {
+        let tmp = std::env::temp_dir().join(format!("cs-rm-trim-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let root = tmp.join("sessions");
+        let game = tmp.join("repo/game");
+        let link = root.join("game");
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(game.join(".cs/local")).unwrap();
+        git_in(&tmp.join("repo"), &["init", "-q"]);
+        let file = tmp.join("repo/.git/info/exclude");
+        let record = game.join(".cs/local/exclude-lines");
+        for leftover in ["", "/old/.cs/\n"] {
+            fs::write(&file, format!("/game/.cs/\n{leftover}")).unwrap();
+            fs::write(&record, format!("/game/.cs/\n/gone/.cs/\n{leftover}")).unwrap();
+            std::os::unix::fs::symlink(&game, &link).unwrap();
+            remove_session_path(&root, "game", &link, RemoveGrants::default()).unwrap();
+            assert_eq!(fs::read_to_string(&record).unwrap(), leftover);
+            assert_eq!(fs::read_to_string(&file).unwrap(), leftover);
+        }
+        fs::remove_dir_all(tmp).unwrap();
+    }
+
     // `cs -rm` takes a group's consent file with the group (_group_forget,
     // lib/54-groups.sh), so a session given its name later is spawned by no
     // member's word; a link to the group's folder goes alone and keeps it,

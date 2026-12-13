@@ -1799,6 +1799,23 @@ Git exclude rules were not checked because the folder for game is gone." "$out" 
     [ ! -L "$CS_SESSIONS_ROOT/game" ] || return 1
 }
 
+test_remove_forgets_rules_before_readoption() {
+    local repo="$TEST_TMPDIR/repo" file record
+    git init -q "$repo" && mkdir "$repo/game" || return 1
+    file="$repo/.git/info/exclude"
+    record="$repo/game/.cs/local/exclude-lines"
+    (cd "$repo/game" && "$CS_BIN" -adopt game) || return 1
+    "$CS_BIN" -rm game --force || return 1
+    assert_exists "$record" || return 1
+    assert_eq '.' "$(cat "$record"; printf .)" || return 1
+    printf '# mine\n/game/.cs/\n' > "$file"
+    cp "$file" "$TEST_TMPDIR/before" || return 1
+    (cd "$repo/game" && "$CS_BIN" -adopt game --yes) || return 1
+    "$CS_BIN" -rm game --force || return 1
+    cmp "$TEST_TMPDIR/before" "$file" || return 1
+}
+
+run_test test_remove_forgets_rules_before_readoption
 run_test test_remove_subfolder_now_own_repository
 run_test test_remove_subfolder_gone
 run_test test_remove_report_failure_keeps_excludes
