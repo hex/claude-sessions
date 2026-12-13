@@ -1486,6 +1486,84 @@ test_subfolder_newline() {
     assert_not_exists "$dir/.cs" || return 1
 }
 
+test_subfolder_adopt() {
+    local repo="$TEST_TMPDIR/repo" dir="$TEST_TMPDIR/repo/game" file expected
+    git init -q "$repo" && mkdir "$dir" || return 1
+    : > "$repo/.git/info/exclude"
+    (cd "$dir" && "$CS_BIN" -adopt game) || return 1
+    for file in .git .gitignore .gitattributes; do
+        assert_not_exists "$dir/$file" || return 1
+    done
+    expected=$'/game/.cs/\n/game/CLAUDE.local.md\n/game/.claude/settings.local.json\n.'
+    assert_eq "$expected" "$(cat "$repo/.git/info/exclude"; printf .)" || return 1
+    assert_eq "$expected" "$(cat "$dir/.cs/local/exclude-lines"; printf .)" || return 1
+    assert_eq 'git_bookkeeping: exclude' "$(grep '^git_bookkeeping:' "$dir/.cs/local/state")" || return 1
+    assert_eq "" "$(git -C "$repo" status --porcelain)" || return 1
+}
+
+test_subfolder_existing_rule() {
+    local repo="$TEST_TMPDIR/repo"
+    git init -q "$repo" && mkdir "$repo/game" || return 1
+    printf '/game/.cs/\n' > "$repo/.git/info/exclude"
+    (cd "$repo/game" && "$CS_BIN" -adopt game) || return 1
+    assert_eq $'/game/CLAUDE.local.md\n/game/.claude/settings.local.json\n.' \
+        "$(cat "$repo/game/.cs/local/exclude-lines"; printf .)" || return 1
+    assert_eq $'/game/.cs/\n/game/CLAUDE.local.md\n/game/.claude/settings.local.json\n.' \
+        "$(cat "$repo/.git/info/exclude"; printf .)" || return 1
+}
+
+_subfolder_refused() {
+    local dir="$1" exclude="$2" reason="$3" rc=0 before out
+    before=$(cat "$exclude"; printf .)
+    out=$(cd "$dir" && "$CS_BIN" -adopt game --yes 2>&1) || rc=$?
+    assert_eq 1 "$rc" "$out" || return 1
+    assert_eq "Error: cs -adopt: $reason" "$out" || return 1
+    assert_not_exists "$dir/.cs/local" || return 1
+    if [ ! -f "$dir/.cs/README.md" ]; then
+        assert_not_exists "$dir/.cs" || return 1
+    fi
+    assert_eq "$before" "$(cat "$exclude"; printf .)" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/game" || return 1
+}
+
+test_subfolder_index_refusal() {
+    local repo="$TEST_TMPDIR/repo" file dir
+    for file in CLAUDE.local.md .claude/settings.local.json .cs/README.md; do
+        repo="$repo-1"
+        dir="$repo/game"
+        git init -q "$repo" && mkdir -p "$dir/$(dirname "$file")" || return 1
+        printf 'project\n' > "$dir/$file"
+        git -C "$dir" add -f "$file" || return 1
+        if [ "$file" = CLAUDE.local.md ]; then
+            git -C "$dir" -c user.email=a@example.com -c user.name=game commit -qm game || return 1
+        fi
+        _subfolder_refused "$dir" "$repo/.git/info/exclude" "Git tracks $file in game." || return 1
+        assert_eq project "$(cat "$dir/$file")" || return 1
+    done
+}
+
+test_subfolder_root_refusal() {
+    local dir="$CS_SESSIONS_ROOT/project"
+    git init -q "$TEST_TMPDIR" && mkdir "$dir" || return 1
+    _subfolder_refused "$dir" "$TEST_TMPDIR/.git/info/exclude" \
+        "sessions/project uses a different checkout key because the sessions root is inside the repository." || return 1
+}
+
+test_subfolder_overlap_refusal() {
+    local repo="$TEST_TMPDIR/repo"
+    git init -q "$repo" && mkdir -p "$repo/project/game/art" || return 1
+    (cd "$repo/project/game" && "$CS_BIN" -adopt studio) || return 1
+    _subfolder_refused "$repo/project/game/art" "$repo/.git/info/exclude" \
+        "project/game/art is inside session 'studio'." || return 1
+    _subfolder_refused "$repo/project" "$repo/.git/info/exclude" \
+        "project contains session 'studio'." || return 1
+}
+
+run_test test_subfolder_adopt
+run_test test_subfolder_existing_rule
+run_test test_subfolder_index_refusal
+run_test test_subfolder_root_refusal
+run_test test_subfolder_overlap_refusal
 run_test test_subfolder_literal_pattern
 run_test test_subfolder_literal_status
 run_test test_subfolder_newline
