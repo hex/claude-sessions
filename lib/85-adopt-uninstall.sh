@@ -282,7 +282,8 @@ _subfolder_add_lines() {
     done <<< "$rules"
     [ -n "$lines_to_append" ] || return 0
     mkdir -p "$(dirname "$file")" || return 1
-    if [ -s "$file" ] && [ -n "$(tail -c 1 "$file" 2>/dev/null)" ]; then
+    # Count newlines before command substitution can discard a final NUL.
+    if [ -s "$file" ] && [ "$(tail -c 1 "$file" 2>/dev/null | wc -l)" -eq 0 ]; then
         lines_to_append=$'\n'"$lines_to_append"
     fi
     printf '%s' "$lines_to_append" 2>/dev/null >> "$file"
