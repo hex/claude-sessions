@@ -1495,7 +1495,7 @@ fn drop_exclude_lines(path: &Path, name: &str, notes: &mut Vec<RemovalNote>) -> 
     use std::os::unix::ffi::OsStrExt;
 
     if matches!(path.metadata(), Err(e) if e.kind() == ErrorKind::NotFound) {
-        notes.push(RemovalNote::LeftBehind(format!(
+        notes.push(RemovalNote::GoneFolder(format!(
             "Git exclude rules were not checked because the folder for {name} is gone."
         )));
         return Ok(());
@@ -1755,6 +1755,8 @@ pub enum RemovalNote {
     TookCrashSnapshot(String),
     /// Something the removal left behind, in words that follow "but".
     LeftBehind(String),
+    /// A dangling session link had no folder to inspect.
+    GoneFolder(String),
 }
 
 impl RemovalNote {
@@ -1763,14 +1765,14 @@ impl RemovalNote {
     pub fn took_line(&self, name: &str) -> Option<String> {
         match self {
             RemovalNote::TookCrashSnapshot(commit) => Some(format!("Deleted {name}; it took crash snapshot {commit}")),
-            RemovalNote::LeftBehind(_) => None,
+            RemovalNote::LeftBehind(_) | RemovalNote::GoneFolder(_) => None,
         }
     }
 
-    /// What the removal left behind; `None` for a snapshot it took.
+    /// A warning about leftovers, separate from informational notices.
     pub fn left_behind(&self) -> Option<&str> {
         match self {
-            RemovalNote::TookCrashSnapshot(_) => None,
+            RemovalNote::TookCrashSnapshot(_) | RemovalNote::GoneFolder(_) => None,
             RemovalNote::LeftBehind(what) => Some(what),
         }
     }

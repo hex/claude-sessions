@@ -2191,8 +2191,14 @@ impl App {
                     parts.push(format!("Deleted: {}, but {}", name, left.join("; ")));
                 }
                 parts.extend(notes.iter().filter_map(|note| note.took_line(name)));
+                let level = if parts.is_empty() { StatusLevel::Info } else { StatusLevel::Error };
+                for note in &notes {
+                    if let session::RemovalNote::GoneFolder(message) = note {
+                        parts.push(format!("Deleted: {name} · {message}"));
+                    }
+                }
                 if !parts.is_empty() {
-                    self.set_status(parts.join("; "), StatusLevel::Error);
+                    self.set_status(parts.join("; "), level);
                 }
                 self.rescan_now();
             }
@@ -2211,6 +2217,7 @@ impl App {
         let mut aged: Vec<String> = Vec::new();
         let mut age_failures: Vec<String> = Vec::new();
         let mut took: Vec<String> = Vec::new();
+        let mut notices = Vec::new();
         for name in names {
             // Resolved per name rather than from the selection: a batch mixes
             // states, and a row can take the lock between marking and confirming.
@@ -2236,6 +2243,9 @@ impl App {
                     for note in &notes {
                         if let Some(what) = note.left_behind() {
                             age_failures.push(format!("{} deleted, but {}", name, what));
+                        }
+                        if let session::RemovalNote::GoneFolder(message) = note {
+                            notices.push(message.clone());
                         }
                         took.extend(note.took_line(name));
                     }
@@ -2271,7 +2281,16 @@ impl App {
         if !took.is_empty() {
             text.push_str(&format!(" — {}", took.join("; ")));
         }
-        let level = if errors == 0 && age_failures.is_empty() && took.is_empty() { StatusLevel::Success } else { StatusLevel::Error };
+        if !notices.is_empty() {
+            text.push_str(&format!(" — {}", notices.join("; ")));
+        }
+        let level = if errors != 0 || !age_failures.is_empty() || !took.is_empty() {
+            StatusLevel::Error
+        } else if !notices.is_empty() {
+            StatusLevel::Info
+        } else {
+            StatusLevel::Success
+        };
         self.set_status(text, level);
     }
 
