@@ -290,7 +290,7 @@ _exclude_previous_report() {
 # Rebuild ownership from the current three patterns. A recorded rule may
 # still need appending if the last adoption stopped after the atomic write.
 _subfolder_add_lines() {
-    local file="$1" record="$2" rel="$3" path line owned="" missing="" origin prior=""
+    local file="$1" record="$2" rel="$3" path line owned="" lines_to_append="" origin prior=""
     local destination="${record%/*}/exclude-file"
     origin=$(_exclude_origin "$record") || error "cs -adopt: cannot read Git exclude record $destination."
     if [ -n "$origin" ] && [ -f "$record" ]; then
@@ -309,7 +309,7 @@ _subfolder_add_lines() {
             grep -aFqx -- "$line" "$record" || { [ "$?" = 1 ] && continue; return 1; }
         else
             [ "$?" = 1 ] || return 1
-            missing="$missing$line"$'\n'
+            lines_to_append="$lines_to_append$line"$'\n'
         fi
         owned="$owned$line"$'\n'
         set -- "$@" "$line"
@@ -324,12 +324,12 @@ _subfolder_add_lines() {
     fi
     cs_write_atomic "$destination" printf '%s\n' "$file" || return 1
     cs_write_atomic "$record" printf '%s' "$owned" || return 1
-    [ -n "$missing" ] || return 0
+    [ -n "$lines_to_append" ] || return 0
     mkdir -p "$(dirname "$file")" || return 1
     if [ -s "$file" ] && [ -n "$(tail -c 1 "$file" 2>/dev/null)" ]; then
-        missing=$'\n'"$missing"
+        lines_to_append=$'\n'"$lines_to_append"
     fi
-    printf '%s' "$missing" 2>/dev/null >> "$file"
+    printf '%s' "$lines_to_append" 2>/dev/null >> "$file"
 }
 
 _adopt_subfolder() {
