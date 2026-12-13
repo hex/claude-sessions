@@ -167,9 +167,15 @@ place, so Git may list them as untracked. If you moved the folder, cs lists
 any recorded rules still present and the path to `info/exclude`. Review
 those rules and delete any you no longer need.
 
-If no repository contains the folder, cs removes the link and reports that
-it could not check the rules. A linked or unreadable record or exclude file,
-or a Git failure inside a repository, stops removal and leaves the link in place.
+If the folder is gone or no repository contains it, cs removes the link
+and explains why it could not check the rules. If the folder has become
+a repository of its own, cs also lists the recorded rules so you can check
+the original repository's `info/exclude`. A linked or unreadable record or
+exclude file, or a Git failure inside a repository, stops removal and leaves
+the link in place.
+
+Adopt subfolders in the main checkout. cs refuses subfolders of linked
+worktrees, which share the main checkout's exclude file.
 
 Adoption stops before writing if Git tracks or stages any of those files
 or anything under `.cs/`, or the relative path contains a line break.
