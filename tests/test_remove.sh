@@ -1751,6 +1751,26 @@ $rules" "$out" || return 1
     [ ! -L "$CS_SESSIONS_ROOT/game" ] || return 1
 }
 
+test_remove_report_failure_keeps_excludes() {
+    local repo="$TEST_TMPDIR/repo" file out rc=0
+    git init -q "$repo" && mkdir "$repo/game" "$TEST_TMPDIR/bin" || return 1
+    (cd "$repo/game" && "$CS_BIN" -adopt game) || return 1
+    file="$(cd "$repo" && pwd -P)/.git/info/exclude"
+    cp "$file" "$TEST_TMPDIR/before" || return 1
+    cat > "$TEST_TMPDIR/bin/grep" <<'STUB'
+#!/bin/bash
+if [ "$1" = -Fx ] && [ "$2" = -f ] && [[ "$3" = */exclude-lines ]]; then exit 2; fi
+exec /usr/bin/grep "$@"
+STUB
+    chmod +x "$TEST_TMPDIR/bin/grep" || return 1
+    out=$(PATH="$TEST_TMPDIR/bin:$PATH" "$CS_BIN" -rm game --force 2>&1) || rc=$?
+    assert_eq 1 "$rc" || return 1
+    assert_eq "Error: cs -rm: cannot update Git exclude file $file." "$out" || return 1
+    cmp "$TEST_TMPDIR/before" "$file" || return 1
+    [ "$CS_SESSIONS_ROOT/game" -ef "$repo/game" ] || return 1
+}
+
+run_test test_remove_report_failure_keeps_excludes
 run_test test_remove_moved_subfolder_reports_rules
 run_test test_remove_subfolder_without_repository
 run_test test_remove_subfolder_linked_exclude
