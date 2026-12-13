@@ -1589,6 +1589,38 @@ test_subfolder_readopt_repairs_record() {
         "$(cat "$record"; printf .)" || return 1
 }
 
+test_subfolder_claims_failure_retries() {
+    local repo="$TEST_TMPDIR/repo" out rc=0
+    git init -q "$repo" && mkdir "$repo/game" || return 1
+    : > "$CS_SESSIONS_ROOT/.checkouts"
+    out=$(cd "$repo/game" && "$CS_BIN" -adopt game 2>&1) || rc=$?
+    assert_eq 1 "$rc" || return 1
+    assert_eq "Error: cs -adopt: cannot locate checkout claims." "$out" || return 1
+    assert_not_exists "$repo/game/.cs" || return 1
+    rm "$CS_SESSIONS_ROOT/.checkouts" || return 1
+    (cd "$repo/game" && "$CS_BIN" -adopt game </dev/null) || return 1
+    [ "$CS_SESSIONS_ROOT/game" -ef "$repo/game" ] || return 1
+}
+
+test_subfolder_append_failure_preserves_existing_dirs() {
+    local repo="$TEST_TMPDIR/repo" dir rc
+    git init -q "$repo" || return 1
+    rm -f "$repo/.git/info/exclude" && mkdir -p "$repo/.git/info/exclude" || return 1
+    mkdir -p "$repo/game" "$repo/art/.cs" "$repo/play/.cs/local" || return 1
+    for dir in game art play; do
+        rc=0
+        (cd "$repo/$dir" && "$CS_BIN" -adopt "$dir" --yes) >/dev/null 2>&1 || rc=$?
+        assert_eq 1 "$rc" || return 1
+        assert_not_exists "$repo/$dir/.cs/local/exclude-lines" || return 1
+    done
+    assert_not_exists "$repo/game/.cs" || return 1
+    assert_dir "$repo/art/.cs" || return 1
+    assert_not_exists "$repo/art/.cs/local" || return 1
+    assert_dir "$repo/play/.cs/local" || return 1
+}
+
+run_test test_subfolder_claims_failure_retries
+run_test test_subfolder_append_failure_preserves_existing_dirs
 run_test test_subfolder_readopt_keeps_ownership
 run_test test_subfolder_readopt_repairs_record
 run_test test_subfolder_adopt
