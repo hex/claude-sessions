@@ -1496,7 +1496,6 @@ test_subfolder_adopt() {
     done
     expected=$'/game/.cs/\n/game/CLAUDE.local.md\n/game/.claude/settings.local.json\n.'
     assert_eq "$expected" "$(cat "$repo/.git/info/exclude"; printf .)" || return 1
-    assert_eq "$expected" "$(cat "$dir/.cs/local/exclude-lines"; printf .)" || return 1
     assert_eq 'git_bookkeeping: exclude' "$(grep '^git_bookkeeping:' "$dir/.cs/local/state")" || return 1
     assert_eq "" "$(git -C "$repo" status --porcelain)" || return 1
 }
@@ -1506,8 +1505,6 @@ test_subfolder_existing_rule() {
     git init -q "$repo" && mkdir "$repo/game" || return 1
     printf '/game/.cs/\n' > "$repo/.git/info/exclude"
     (cd "$repo/game" && "$CS_BIN" -adopt game) || return 1
-    assert_eq $'/game/CLAUDE.local.md\n/game/.claude/settings.local.json\n.' \
-        "$(cat "$repo/game/.cs/local/exclude-lines"; printf .)" || return 1
     assert_eq $'/game/.cs/\n/game/CLAUDE.local.md\n/game/.claude/settings.local.json\n.' \
         "$(cat "$repo/.git/info/exclude"; printf .)" || return 1
 }
@@ -1559,34 +1556,17 @@ test_subfolder_overlap_refusal() {
         "project contains session 'studio'." || return 1
 }
 
-test_subfolder_readopt_keeps_ownership() {
+test_subfolder_readopt_restores_missing_rules() {
     local repo="$TEST_TMPDIR/repo" file
     git init -q "$repo" && mkdir "$repo/game" || return 1
     file="$repo/.git/info/exclude"
-    printf '# mine\n/game/CLAUDE.local.md\n' > "$file"
-    cp "$file" "$TEST_TMPDIR/before" || return 1
-    (cd "$repo/game" && "$CS_BIN" -adopt game) || return 1
-    rm "$CS_SESSIONS_ROOT/game" || return 1
-    (cd "$repo/game" && "$CS_BIN" -adopt game2 --yes) || return 1
-    "$CS_BIN" -rm game2 --force || return 1
-    cmp "$TEST_TMPDIR/before" "$file" || return 1
-}
-
-test_subfolder_readopt_repairs_record() {
-    local repo="$TEST_TMPDIR/repo" file record
-    git init -q "$repo" && mkdir "$repo/game" || return 1
-    file="$repo/.git/info/exclude"
-    record="$repo/game/.cs/local/exclude-lines"
     : > "$file"
     (cd "$repo/game" && "$CS_BIN" -adopt game) || return 1
     rm "$CS_SESSIONS_ROOT/game" || return 1
-    printf '/game/.cs/\n/other/.cs/\n/game/CLAUDE.local.md\n' > "$record"
     printf '/game/CLAUDE.local.md\n' > "$file"
     (cd "$repo/game" && "$CS_BIN" -adopt game2 --yes) || return 1
     assert_eq $'/game/CLAUDE.local.md\n/game/.cs/\n/game/.claude/settings.local.json\n.' \
         "$(cat "$file"; printf .)" || return 1
-    assert_eq $'/game/.cs/\n/game/CLAUDE.local.md\n/game/.claude/settings.local.json\n.' \
-        "$(cat "$record"; printf .)" || return 1
 }
 
 test_subfolder_claims_failure_retries() {
@@ -1613,7 +1593,6 @@ test_subfolder_append_failure_preserves_existing_dirs() {
         out=$(cd "$repo/$dir" && "$CS_BIN" -adopt "$dir" --yes 2>&1) || rc=$?
         assert_eq 1 "$rc" || return 1
         assert_eq "Error: cs -adopt: cannot write Git excludes for $dir to $file." "$out" || return 1
-        assert_not_exists "$repo/$dir/.cs/local/exclude-lines" || return 1
     done
     assert_not_exists "$repo/game/.cs" || return 1
     assert_dir "$repo/art/.cs" || return 1
@@ -1657,24 +1636,20 @@ test_subfolder_readonly_exclude_message() (
     assert_not_exists "$repo/game/.cs" || return 1
 )
 
-test_subfolder_readopt_reports_previous_path() {
+test_subfolder_readopt_appends_current_path() {
     local repo="$TEST_TMPDIR/repo" out file play
     git init -q "$repo" && mkdir "$repo/game" || return 1
     file="$(cd "$repo" && pwd -P)/.git/info/exclude"
+    : > "$file"
     (cd "$repo/game" && "$CS_BIN" -adopt game) || return 1
     rm "$CS_SESSIONS_ROOT/game" && mv "$repo/game" "$repo/play" || return 1
     play=$(cd "$repo/play" && pwd -P) || return 1
     out=$(cd "$play" && "$CS_BIN" -adopt play --yes 2>&1) || return 1
     assert_eq "Adopted play as session 'play'
-These rules remain in $file:
-/game/.cs/
-/game/CLAUDE.local.md
-/game/.claude/settings.local.json
 Symlink: $CS_SESSIONS_ROOT/play -> $play
 Resume with: cs play" "$out" || return 1
-    assert_eq $'/play/.cs/\n/play/CLAUDE.local.md\n/play/.claude/settings.local.json\n.' \
-        "$(cat "$play/.cs/local/exclude-lines"; printf .)" || return 1
-    assert_eq "$file"$'\n.' "$(cat "$play/.cs/local/exclude-file"; printf .)" || return 1
+    assert_eq $'/game/.cs/\n/game/CLAUDE.local.md\n/game/.claude/settings.local.json\n/play/.cs/\n/play/CLAUDE.local.md\n/play/.claude/settings.local.json\n.' \
+        "$(cat "$file"; printf .)" || return 1
 }
 
 test_subfolder_unreadable_exclude_message() (
@@ -1697,13 +1672,12 @@ test_subfolder_unreadable_exclude_message() (
 )
 
 run_test test_subfolder_unreadable_exclude_message
-run_test test_subfolder_readopt_reports_previous_path
+run_test test_subfolder_readopt_appends_current_path
 run_test test_subfolder_readonly_exclude_message
 run_test test_subfolder_linked_worktree_refused
 run_test test_subfolder_claims_failure_retries
 run_test test_subfolder_append_failure_preserves_existing_dirs
-run_test test_subfolder_readopt_keeps_ownership
-run_test test_subfolder_readopt_repairs_record
+run_test test_subfolder_readopt_restores_missing_rules
 run_test test_subfolder_adopt
 run_test test_subfolder_existing_rule
 run_test test_subfolder_index_refusal
