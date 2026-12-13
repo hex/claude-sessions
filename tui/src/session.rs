@@ -1490,26 +1490,39 @@ fn live_feature_of(root: &Path, name: &str) -> std::io::Result<Option<(String, u
 
 // Called under the claims mutex. Match Git's literal subfolder patterns
 // byte for byte, including when a user's other rules are not UTF-8.
-fn drop_exclude_lines(path: &Path) -> std::io::Result<()> {
+fn drop_exclude_lines(path: &Path, name: &str, notes: &mut Vec<RemovalNote>) -> std::io::Result<()> {
     use std::io::{Error, ErrorKind, Write};
     use std::os::unix::ffi::OsStrExt;
 
     let record = path.join(".cs/local/exclude-lines");
     match record.symlink_metadata() {
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
-        Err(e) => return Err(e),
-        Ok(m) if !m.is_file() => return Err(Error::other("expected a regular exclude-lines file")),
-        Ok(m) if m.len() == 0 => return Ok(()),
-        _ => {}
+        Ok(m) if m.is_file() => {}
+        _ => return Err(Error::other(format!("cannot read Git exclude record {}.", record.display()))),
     }
-    let owned = fs::read(record)?;
+    let owned = fs::read(&record).map_err(|_| Error::other(format!("cannot read Git exclude record {}.", record.display())))?;
+    let physical = path.canonicalize()?;
+    let mut ancestors = physical.ancestors();
+    let entry = loop {
+        let Some(dir) = ancestors.next() else {
+            notes.push(RemovalNote::LeftBehind(format!(
+                "Git exclude rules were not checked because no repository contains {name}."
+            )));
+            return Ok(());
+        };
+        let entry = dir.join(".git");
+        match entry.symlink_metadata() {
+            Ok(_) => break entry,
+            Err(e) if e.kind() == ErrorKind::NotFound => continue,
+            Err(_) => return Err(Error::other(format!("cannot check {}.", entry.display()))),
+        }
+    };
     let git = |args: &[&str]| -> std::io::Result<Vec<u8>> {
         let out = std::process::Command::new("git")
             .env_remove("GIT_DIR").env_remove("GIT_WORK_TREE").env_remove("GIT_COMMON_DIR")
-            .arg("-C").arg(path).args(["-c", "core.fsmonitor=", "rev-parse"]).args(args).output()?;
-        if !out.status.success() {
-            return Err(Error::other(String::from_utf8_lossy(&out.stderr).into_owned()));
-        }
+            .arg("-C").arg(path).args(["-c", "core.fsmonitor=", "rev-parse"]).args(args).output()
+            .ok().filter(|out| out.status.success())
+            .ok_or_else(|| Error::other(format!("cannot locate Git excludes using {}.", entry.display())))?;
         let mut bytes = out.stdout;
         if bytes.last() == Some(&b'\n') { bytes.pop(); }
         Ok(bytes)
@@ -1529,11 +1542,19 @@ fn drop_exclude_lines(path: &Path) -> std::io::Result<()> {
         if owned.split(|&b| b == b'\n').any(|s| s == line) { drop.push(line); }
     }
     let file = path.join(std::ffi::OsStr::from_bytes(&git(&["--git-path", "info/exclude"])?));
-    if file.is_symlink() { return Err(Error::other("refusing a linked Git exclude file")); }
-    let before = match fs::read(&file) {
+    let parent = match file.parent().unwrap().canonicalize() {
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
-        result => result?,
+        Err(_) => return Err(Error::other(format!("cannot update Git exclude file {}.", file.display()))),
+        Ok(parent) => parent,
     };
+    let file = parent.join("exclude");
+    let failure = || Error::other(format!("cannot update Git exclude file {}.", file.display()));
+    match file.symlink_metadata() {
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
+        Ok(m) if m.is_file() => {}
+        _ => return Err(failure()),
+    }
+    let before = fs::read(&file).map_err(|_| failure())?;
     let mut kept = Vec::new();
     for line in before.split_inclusive(|&b| b == b'\n') {
         if let Some(i) = drop.iter().position(|s| s == line.strip_suffix(b"\n").unwrap_or(line)) {
@@ -1544,12 +1565,12 @@ fn drop_exclude_lines(path: &Path) -> std::io::Result<()> {
     }
     if kept == before { return Ok(()); }
     let tmp = file.with_file_name(format!(".cs-exclude-{}", std::process::id()));
-    let mut out = fs::File::create_new(&tmp)?;
-    let result = out.set_permissions(file.metadata()?.permissions())
+    let mut out = fs::File::create_new(&tmp).map_err(|_| failure())?;
+    let result = out.set_permissions(file.metadata().map_err(|_| failure())?.permissions())
         .and_then(|_| out.write_all(&kept))
         .and_then(|_| fs::rename(&tmp, &file));
     if result.is_err() { let _ = fs::remove_file(tmp); }
-    result
+    result.map_err(|_| failure())
 }
 
 /// Remove a session at `path` by whatever means its kind requires: symlinks
@@ -1629,7 +1650,7 @@ pub fn remove_session_path(root: &Path, name: &str, path: &Path, grants: RemoveG
     }
     let mut notes = Vec::new();
     if is_link {
-        drop_exclude_lines(path)?;
+        drop_exclude_lines(path, name, &mut notes)?;
         fs::remove_file(path)?;
     } else if is_worktree_beside_its_base(root, name, path) {
         notes = remove_worktree_session(root, name, path)?;

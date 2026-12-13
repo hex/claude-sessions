@@ -726,25 +726,47 @@ _worktree_untracked_paths() {  # worktree_dir [base_dir]
     [ -z "$listing" ] || printf '%s\n' "$listing"
 }
 
+# A failed -e test can also mean an inaccessible parent directory.
+_exclude_path_missing() {
+    perl -e 'exit((!lstat($ARGV[0]) && $!{ENOENT}) ? 0 : 1)' -- "$1"
+}
+
 # Called with the claims mutex held. A local record may select only rules
 # for this folder. Consume one occurrence per rule, keeping other bytes.
 _exclude_lines_drop() {
     local dir="$1" record="$1/.cs/local/exclude-lines" file prefix path line
-    [ -s "$record" ] || return 0
-    [ ! -L "$record" ] || return 1
-    file=$(_subfolder_exclude_file "$dir") || return 1
-    [ -f "$file" ] || return 0
-    [ ! -L "$file" ] || return 1
-    # Git may answer ../.git/info/exclude relative to the session link.
-    # Resolve its parent before handing the destination to the atomic writer.
-    file=$(cd -P -- "$(dirname "$file")" && pwd -P) || return 1
-    file="$file/exclude"
-    prefix=$(_cs_git_at "$dir" rev-parse --show-prefix) || return 1
+    local ancestor problem="cs -rm: cannot read Git exclude record $record."
+    [ -e "$record" ] || ! _exclude_path_missing "$record" || return 0
+    [ -f "$record" ] && [ ! -L "$record" ] && [ -r "$record" ] || error "$problem"
+    ancestor=$(cd -P -- "$dir" 2>/dev/null && pwd -P) || error "$problem"
+    # A missing repository is different from Git failing in a checkout.
+    while [ ! -e "$ancestor/.git" ] && [ ! -L "$ancestor/.git" ]; do
+        [ -x "$ancestor" ] || error "cs -rm: cannot check $ancestor/.git."
+        if [ "$ancestor" = / ]; then
+            exclude_note="Git exclude rules were not checked because no repository contains $2."
+            return 0
+        fi
+        ancestor=${ancestor%/*}
+        [ -n "$ancestor" ] || ancestor=/
+    done
+    file=$(_subfolder_exclude_file "$dir" 2>/dev/null) || error "cs -rm: cannot locate Git excludes using $ancestor/.git."
+    prefix=$(_cs_git_at "$dir" rev-parse --show-prefix 2>/dev/null) || error "cs -rm: cannot read the checkout at $ancestor/.git."
+    # Resolve Git's relative answer without following the final entry.
+    if [ ! -e "$file" ] && _exclude_path_missing "$file"; then return 0; fi
+    local parent
+    parent=$(cd -P -- "$(dirname "$file")" 2>/dev/null && pwd -P) || error "cs -rm: cannot update Git exclude file $file."
+    file="$parent/exclude"
+    local failure="cs -rm: cannot update Git exclude file $file."
+    [ -f "$file" ] && [ ! -L "$file" ] && [ -r "$file" ] || error "$failure"
     [ -n "$prefix" ] || return 0
     set --
     for path in .cs/ CLAUDE.local.md .claude/settings.local.json; do
         line=$(_exclude_line_escaped "${prefix%/}" "$path") || return 1
-        if grep -Fqx -- "$line" "$record"; then set -- "$@" "$line"; fi
+        if grep -Fqx -- "$line" "$record" 2>/dev/null; then
+            set -- "$@" "$line"
+        else
+            [ "$?" = 1 ] || error "$problem"
+        fi
     done
     [ "$#" -gt 0 ] || return 0
     cs_write_atomic "$file" perl -e '
@@ -757,7 +779,7 @@ _exclude_lines_drop() {
         }
         close $in or die $!;
         close STDOUT or die $!;
-    ' -- "$file" "$@"
+    ' -- "$file" "$@" 2>/dev/null || error "$failure"
 }
 
 _remove_one_session() {
@@ -974,10 +996,12 @@ Add --delete-files to remove $them with --force"
     local drop_age_state=""
     _remove_hold_claims "$session_name"
     if [ -L "$session_dir" ]; then
-        _exclude_lines_drop "$session_dir" || error "cs -rm: cannot remove Git excludes for $session_name."
+        local exclude_note=""
+        _exclude_lines_drop "$session_dir" "$session_name" || error "cs -rm: cannot remove Git excludes for $session_name."
         rm "$session_dir"
         _cs_unlock "$SESSIONS_ROOT/.checkouts/.mutex.lock"
         info "Removed session link: $session_name (project directory preserved)"
+        [ -z "$exclude_note" ] || info "$exclude_note"
     else
         rm -rf "$session_dir"
         _cs_unlock "$SESSIONS_ROOT/.checkouts/.mutex.lock"
