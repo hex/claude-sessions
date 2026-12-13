@@ -215,7 +215,7 @@ _exclude_line_escaped() {  # relative directory, file
 }
 
 _subfolder_check() {  # directory, relative path, toplevel
-    local dir="$1" rel="$2" top="$3" conflict checkout link other git_dir common
+    local dir="$1" rel="$2" top="$3" conflict checkout link other git_dir common other_top
     git_dir=$(_cs_git_at "$dir" rev-parse --git-dir 2>/dev/null) ||
         error "cs -adopt: cannot locate the Git directory for $rel."
     common=$(_cs_git_at "$dir" rev-parse --git-common-dir 2>/dev/null) ||
@@ -240,7 +240,10 @@ _subfolder_check() {  # directory, relative path, toplevel
         if _cs_lies_within "$other" "$dir"; then
             error "cs -adopt: $rel contains session '${link##*/}'."
         fi
-        if _cs_lies_within "$dir" "$other" && [ -f "$other/.cs/local/exclude-lines" ]; then
+        if _cs_lies_within "$dir" "$other" &&
+            [ "$(_read_local_state "$other/.cs/local/state" git_bookkeeping)" = exclude ] &&
+            other_top=$(_cs_git_at "$other" rev-parse --show-toplevel 2>/dev/null) &&
+            [ ! "$other_top" -ef "$other" ]; then
             error "cs -adopt: $rel is inside session '${link##*/}'."
         fi
     done
@@ -260,70 +263,23 @@ _subfolder_exclude_file() {
     printf '%s\n' "$file"
 }
 
-# Read only a single absolute path. A nonempty record without its
-# destination cannot establish ownership in any repository.
-_exclude_origin() {
-    local record="$1" source_file="${1%/*}/exclude-file" origin
-    if [ ! -e "$source_file" ] && [ ! -L "$source_file" ]; then
-        [ ! -s "$record" ]
-        return
-    fi
-    [ -f "$source_file" ] && [ ! -L "$source_file" ] || return 1
-    origin=$(cat "$source_file" 2>/dev/null) || return 1
-    case "$origin" in *$'\n'*) return 1 ;; /*) printf '%s\n' "$origin" ;; *) return 1 ;; esac
-}
-
-# The old file is read only for reporting. Its rules confer no ownership
-# in the current repository, even if the patterns happen to be identical.
-_exclude_previous_report() {
-    local record="$1" old="$2" current="$3" matches
-    printf 'Git exclude rules were not removed because they were written to %s, not %s.' "$old" "$current"
-    if _exclude_path_missing "$old"; then return 0; fi
-    [ -f "$old" ] && [ ! -L "$old" ] || return 1
-    if matches=$(env LC_ALL=C grep -Fx -f "$record" -a "$old" 2>/dev/null); then
-        printf '\n%s' "$matches"
-    else
-        [ "$?" = 1 ]
-    fi
-}
-
-# Rebuild ownership from the current three patterns. A recorded rule may
-# still need appending if the last adoption stopped after the atomic write.
-_subfolder_add_lines() {
-    local file="$1" record="$2" rel="$3" path line owned="" lines_to_append="" origin prior=""
-    local destination="${record%/*}/exclude-file"
-    origin=$(_exclude_origin "$record") || error "cs -adopt: cannot read Git exclude record $destination."
-    if [ -n "$origin" ] && [ -f "$record" ]; then
-        if [ "$origin" -ef "$file" ]; then
-            prior=$(env LC_ALL=C grep -Fx -f "$record" -a "$file" 2>/dev/null) || [ "$?" = 1 ] || return 1
-        else
-            exclude_note=$(_exclude_previous_report "$record" "$origin" "$file") ||
-                error "cs -adopt: cannot read Git excludes for $rel at $origin."
-        fi
-    fi
-    set --
+_subfolder_rules() {
+    local path
     for path in .cs/ CLAUDE.local.md .claude/settings.local.json; do
-        line=$(_exclude_line_escaped "$rel" "$path") || return 1
-        if [ -f "$file" ] && grep -aFqx -- "$line" "$file" 2>/dev/null; then
-            [ -f "$record" ] && [ "$origin" -ef "$file" ] || continue
-            grep -aFqx -- "$line" "$record" || { [ "$?" = 1 ] && continue; return 1; }
-        else
-            [ "$?" = 1 ] || return 1
-            lines_to_append="$lines_to_append$line"$'\n'
-        fi
-        owned="$owned$line"$'\n'
-        set -- "$@" "$line"
+        _exclude_line_escaped "$1" "$path" || return 1
     done
-    if [ -n "$prior" ]; then
-        prior=$(_exclude_filter "$@" <<< "$prior") || return 1
-        [ -z "$prior" ] || exclude_note="These rules remain in $file:"$'\n'"$prior"
-    fi
-    # A failed second write must never pair old rules with a new destination.
-    if [ -n "$origin" ] && [ ! "$origin" -ef "$file" ] && [ -s "$record" ]; then
-        cs_write_atomic "$record" printf '%s' "" || return 1
-    fi
-    cs_write_atomic "$destination" printf '%s\n' "$file" || return 1
-    cs_write_atomic "$record" printf '%s' "$owned" || return 1
+}
+
+_subfolder_add_lines() {
+    local file="$1" rules line lines_to_append=""
+    rules=$(_subfolder_rules "$2") || return 1
+    while IFS= read -r line; do
+        if [ -f "$file" ]; then
+            grep -aFqx -- "$line" "$file" 2>/dev/null && continue
+            [ "$?" = 1 ] || return 1
+        fi
+        lines_to_append="$lines_to_append$line"$'\n'
+    done <<< "$rules"
     [ -n "$lines_to_append" ] || return 0
     mkdir -p "$(dirname "$file")" || return 1
     if [ -s "$file" ] && [ -n "$(tail -c 1 "$file" 2>/dev/null)" ]; then
@@ -333,9 +289,9 @@ _subfolder_add_lines() {
 }
 
 _adopt_subfolder() {
-    local dir="$1" rel="$2" file root rc=0 record="$1/.cs/local/exclude-lines"
+    local dir="$1" rel="$2" file root rc=0
     file=$(_subfolder_exclude_file "$dir") || error "cs -adopt: cannot locate Git excludes for $rel."
-    if [ -L "$record" ] || [ -L "$file" ]; then
+    if [ -L "$file" ]; then
         error "cs -adopt: refusing a linked exclude file for $rel."
     fi
     if [ -f "$file" ] && [ ! -r "$file" ]; then
@@ -343,8 +299,7 @@ _adopt_subfolder() {
     fi
     root=$(_claims_root) || error "cs -adopt: cannot locate checkout claims."
     _cs_lock "$root/.mutex.lock" 10 || error "cs -adopt: cannot lock checkout claims."
-    local made_cs="" made_local="" new_record="" new_destination=""
-    local destination="$dir/.cs/local/exclude-file"
+    local made_cs="" made_local=""
     if [ ! -d "$dir/.cs" ]; then
         mkdir "$dir/.cs" && made_cs=yes || rc=1
     fi
@@ -352,14 +307,10 @@ _adopt_subfolder() {
         mkdir "$dir/.cs/local" && made_local=yes || rc=1
     fi
     if [ "$rc" = 0 ]; then
-        [ -e "$record" ] || new_record=yes
-        [ -e "$destination" ] || new_destination=yes
-        _subfolder_add_lines "$file" "$record" "$rel" || rc=2
+        _subfolder_add_lines "$file" "$rel" || rc=2
     fi
     if [ "$rc" != 0 ]; then
         # Never recursively remove a folder another writer may now use.
-        [ -z "$new_record" ] || rm -f "$record" || :
-        [ -z "$new_destination" ] || rm -f "$destination" || :
         [ -z "$made_local" ] || rmdir "$dir/.cs/local" 2>/dev/null || :
         [ -z "$made_cs" ] || rmdir "$dir/.cs" 2>/dev/null || :
     fi
@@ -431,7 +382,7 @@ adopt_session() {  # name, [--yes|-y], in any order
     # link out of the checkout, or commit per-actor state. The open refuses
     # all of it; asked here, before the first write, so nothing lands behind
     # a link and no session is linked that cannot open.
-    local top subfolder="" exclude_note=""
+    local top subfolder=""
     if top=$(_cs_git_at "$target_dir" rev-parse --show-toplevel 2>/dev/null) && [ ! "$top" -ef "$target_dir" ]; then
         subfolder=${prefix%/}
         [ -n "$subfolder" ] || error "cs -adopt: cannot determine the repository path of $target_dir."
@@ -585,7 +536,6 @@ adopt_session() {  # name, [--yes|-y], in any order
     _record_feature_mode "$target_dir"
 
     info "Adopted $(basename "$target_dir") as session '$session_name'"
-    [ -z "$exclude_note" ] || info "$exclude_note"
     echo -e "${DIM}Symlink: $session_link -> $target_dir${NC}"
     echo -e "${DIM}Resume with: cs $session_name${NC}"
 }
