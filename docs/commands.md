@@ -155,9 +155,21 @@ and adds any missing rules to the common Git directory's `info/exclude`:
 
 cs escapes pattern characters in the folder name. It leaves the folder's
 `.gitignore` and `.gitattributes` alone and creates no nested repository.
-Create features from the repository root. Removing the session drops the
-link and only the rules cs added. The folder and its records stay in place,
-so Git may list them as untracked.
+Create features from the repository root.
+
+If you deleted the session link by hand, run `cs -adopt game --yes` in the
+same folder to reuse its records. cs remembers which rules it added and
+restores missing ones without duplicating them. Rules you supplied stay yours.
+
+`cs -rm game` and picker deletion remove the link and the recorded rules
+that match the folder's current path. The folder and its records stay in
+place, so Git may list them as untracked. If you moved the folder, cs lists
+any recorded rules still present and the path to `info/exclude`. Review
+those rules and delete any you no longer need.
+
+If no repository contains the folder, cs removes the link and reports that
+it could not check the rules. A linked or unreadable record or exclude file,
+or a Git failure inside a repository, stops removal and leaves the link in place.
 
 Adoption stops before writing if Git tracks or stages any of those files
 or anything under `.cs/`, or the relative path contains a line break.
