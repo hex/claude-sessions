@@ -1619,6 +1619,25 @@ test_subfolder_append_failure_preserves_existing_dirs() {
     assert_dir "$repo/play/.cs/local" || return 1
 }
 
+test_subfolder_linked_worktree_refused() {
+    local repo="$TEST_TMPDIR/repo" wt="$TEST_TMPDIR/wt" file out rc=0
+    git init -q "$repo" || return 1
+    git -C "$repo" -c user.name=game -c user.email=a@example.com commit -qm game --allow-empty || return 1
+    git -C "$repo" worktree add -q --detach "$wt" HEAD || return 1
+    mkdir "$wt/game" "$repo/game" || return 1
+    file="$repo/.git/info/exclude"
+    printf '# mine\n' > "$file"
+    out=$(cd "$wt/game" && "$CS_BIN" -adopt game 2>&1) || rc=$?
+    assert_eq 1 "$rc" "$out" || return 1
+    assert_eq "Error: cs -adopt: game is inside a linked worktree. Adopt a subfolder of the main checkout instead." "$out" || return 1
+    assert_not_exists "$wt/game/.cs" || return 1
+    assert_eq $'# mine\n.' "$(cat "$file"; printf .)" || return 1
+    [ ! -L "$CS_SESSIONS_ROOT/game" ] || return 1
+    (cd "$repo/game" && "$CS_BIN" -adopt game) || return 1
+    [ "$CS_SESSIONS_ROOT/game" -ef "$repo/game" ] || return 1
+}
+
+run_test test_subfolder_linked_worktree_refused
 run_test test_subfolder_claims_failure_retries
 run_test test_subfolder_append_failure_preserves_existing_dirs
 run_test test_subfolder_readopt_keeps_ownership
