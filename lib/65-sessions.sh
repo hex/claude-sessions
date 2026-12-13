@@ -726,89 +726,38 @@ _worktree_untracked_paths() {  # worktree_dir [base_dir]
     [ -z "$listing" ] || printf '%s\n' "$listing"
 }
 
-# A failed -e test can also mean an inaccessible parent directory.
-_exclude_path_missing() {
-    perl -e 'exit((!lstat($ARGV[0]) && $!{ENOENT}) ? 0 : 1)' -- "$1"
-}
-
-# Called with the claims mutex held. A local record may select only rules
-# for this folder. Consume one occurrence per rule, keeping other bytes.
-_exclude_lines_drop() {
-    local dir="$1" record="$1/.cs/local/exclude-lines" file prefix path line
-    local ancestor problem="cs -rm: cannot read Git exclude record $record."
-    [ -e "$record" ] || ! _exclude_path_missing "$record" || return 0
-    [ -f "$record" ] && [ ! -L "$record" ] && [ -r "$record" ] || error "$problem"
-    ancestor=$(cd -P -- "$dir" 2>/dev/null && pwd -P) || error "$problem"
-    # A missing repository is different from Git failing in a checkout.
+# Describe the current checkout without opening its exclude file. A Git
+# failure changes the notice only: it never prevents unlinking a session.
+_subfolder_removal_report() {
+    local dir="$1" name="$2" ancestor prefix file git_dir common rules
+    [ "$(_read_local_state "$dir/.cs/local/state" git_bookkeeping)" = exclude ] || return 0
+    dir=$(cd -P -- "$dir" && pwd -P && printf x) || return 1
+    dir="${dir%?x}"
+    ancestor="$dir"
     while [ ! -e "$ancestor/.git" ] && [ ! -L "$ancestor/.git" ]; do
-        [ -x "$ancestor" ] || error "cs -rm: cannot check $ancestor/.git."
+        [ -x "$ancestor" ] || return 1
         if [ "$ancestor" = / ]; then
-            exclude_note="Git exclude rules were not checked because no repository contains $2."
+            printf 'Git exclude rules were not checked because no repository contains %s.\n' "$name"
             return 0
         fi
         ancestor=${ancestor%/*}
         [ -n "$ancestor" ] || ancestor=/
     done
-    prefix=$(_cs_git_at "$dir" rev-parse --show-prefix 2>/dev/null) || error "cs -rm: cannot read the checkout at $ancestor/.git."
-    if [ -z "$prefix" ] && [ -s "$record" ]; then
-        local top rules
-        top=$(_cs_git_at "$dir" rev-parse --show-toplevel 2>/dev/null) || error "cs -rm: cannot read the checkout at $ancestor/.git."
-        if [ "$top" -ef "$dir" ]; then
-            rules=$(cat "$record" 2>/dev/null) || error "$problem"
-            exclude_note="Git exclude rules were not checked because $2 is now its own repository."$'\n'"$rules"
-            return 0
+    prefix=$(_cs_git_at "$dir" rev-parse --show-prefix) || return 1
+    case "$prefix" in *$'\n'*) return 1 ;; esac
+    file=$(_subfolder_exclude_file "$dir") || return 1
+    if [ -z "$prefix" ]; then
+        git_dir=$(_cs_git_at "$dir" rev-parse --git-dir) || return 1
+        common=$(_cs_git_at "$dir" rev-parse --git-common-dir) || return 1
+        case "$git_dir" in /*) ;; *) git_dir="$dir/$git_dir" ;; esac
+        case "$common" in /*) ;; *) common="$dir/$common" ;; esac
+        if [ "$git_dir" -ef "$common" ]; then
+            printf 'Git exclude rules were not checked because %s is now its own repository.\n' "$name"
         fi
-    fi
-    file=$(_subfolder_exclude_file "$dir" 2>/dev/null) || error "cs -rm: cannot locate Git excludes using $ancestor/.git."
-    local origin failure="cs -rm: cannot update Git exclude file $file."
-    origin=$(_exclude_origin "$record") || error "cs -rm: cannot read Git exclude record ${record%/*}/exclude-file."
-    [ ! -L "$file" ] || error "$failure"
-    if [ -n "$origin" ] && [ ! "$origin" -ef "$file" ]; then
-        exclude_note=$(_exclude_previous_report "$record" "$origin" "$file") ||
-            error "cs -rm: cannot read Git exclude file $origin."
         return 0
     fi
-    if [ ! -e "$file" ] && _exclude_path_missing "$file"; then return 0; fi
-    [ -f "$file" ] && [ -r "$file" ] || error "$failure"
-    set --
-    for path in .cs/ CLAUDE.local.md .claude/settings.local.json; do
-        case "$prefix" in ''|*$'\n'*) break ;; esac
-        line=$(_exclude_line_escaped "${prefix%/}" "$path") || return 1
-        if grep -aFqx -- "$line" "$record" 2>/dev/null; then
-            set -- "$@" "$line"
-        else
-            [ "$?" = 1 ] || error "$problem"
-        fi
-    done
-    # Predict the report before replacing the file. Apply the same
-    # one-occurrence filter to the matches and the complete exclude file.
-    local matches remaining=""
-    if matches=$(env LC_ALL=C grep -Fx -f "$record" -a "$file" 2>/dev/null); then
-        remaining=$(_exclude_filter "$@" <<< "$matches") || error "$failure"
-        if [ -n "$remaining" ]; then
-            exclude_note="These rules remain in $file:"$'\n'"$remaining"
-        fi
-    else
-        [ "$?" = 1 ] || error "$failure"
-    fi
-    if [ "$#" -gt 0 ] && [ -n "$matches" ]; then
-        cs_write_atomic "$file" _exclude_filter "$@" 2>/dev/null < "$file" || error "$failure"
-    fi
-    [ -z "$remaining" ] || remaining="$remaining"$'\n'
-    cs_write_atomic "$record" printf '%s' "$remaining" || error "cs -rm: cannot update Git exclude record $record."
-}
-
-_exclude_filter() {
-    perl -e '
-        my %drop = map { $_ => 1 } @ARGV;
-        while (<STDIN>) {
-            my $line = $_;
-            chomp $line;
-            print unless delete $drop{$line};
-        }
-        close STDIN or die $!;
-        close STDOUT or die $!;
-    ' -- "$@"
+    rules=$(_subfolder_rules "${prefix%/}") || return 1
+    printf 'If you delete %s, also delete these lines from %s:\n%s\n' "$dir" "$file" "$rules"
 }
 
 _remove_one_session() {
@@ -1030,7 +979,8 @@ Add --delete-files to remove $them with --force"
             preserved=""
             exclude_note="Git exclude rules were not checked because the folder for $session_name is gone."
         else
-            _exclude_lines_drop "$session_dir" "$session_name" || error "cs -rm: cannot remove Git excludes for $session_name."
+            exclude_note=$(_subfolder_removal_report "$session_dir" "$session_name" 2>/dev/null) ||
+                exclude_note="Git exclude rules were not listed because cs cannot read the checkout for $session_name."
         fi
         rm "$session_dir"
         _cs_unlock "$SESSIONS_ROOT/.checkouts/.mutex.lock"

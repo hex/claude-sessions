@@ -1187,10 +1187,14 @@ fn files_under(dir: &Path) -> Result<u64, String> {
 /// not UTF-8 elsewhere in the file leaves the line readable; `None` when the
 /// file or the key is absent.
 fn worktree_cs_mode(path: &Path) -> Option<String> {
+    local_state_value(path, b"cs_mode:")
+}
+
+fn local_state_value(path: &Path, key: &[u8]) -> Option<String> {
     let state = fs::read(path.join(".cs/local/state")).ok()?;
     state
         .split(|&byte| byte == b'\n')
-        .find_map(|line| line.strip_prefix(b"cs_mode:"))
+        .find_map(|line| line.strip_prefix(key))
         .map(|value| String::from_utf8_lossy(value).trim_start().replace('"', ""))
 }
 
@@ -1488,63 +1492,65 @@ fn live_feature_of(root: &Path, name: &str) -> std::io::Result<Option<(String, u
     Ok(None)
 }
 
-// Called under the claims mutex. Match Git's literal subfolder patterns
-// byte for byte, including when a user's other rules are not UTF-8.
-fn drop_exclude_lines(path: &Path, name: &str, notes: &mut Vec<RemovalNote>) -> std::io::Result<()> {
+// No exclude file is opened here. Even an unreadable checkout only
+// changes the notice returned after unlinking the session.
+fn exclude_removal_note(path: &Path, name: &str) -> std::io::Result<Option<RemovalNote>> {
     use std::io::{Error, ErrorKind};
     use std::os::unix::ffi::OsStrExt;
 
     if matches!(path.metadata(), Err(e) if e.kind() == ErrorKind::NotFound) {
-        notes.push(RemovalNote::GoneFolder(format!(
+        return Ok(Some(RemovalNote::GoneFolder(format!(
             "Git exclude rules were not checked because the folder for {name} is gone."
-        )));
-        return Ok(());
+        ))));
     }
-    let record = path.join(".cs/local/exclude-lines");
-    match record.symlink_metadata() {
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
-        Ok(m) if m.is_file() => {}
-        _ => return Err(Error::other(format!("cannot read Git exclude record {}.", record.display()))),
+    if local_state_value(path, b"git_bookkeeping:").as_deref() != Some("exclude") {
+        return Ok(None);
     }
-    let owned = fs::read(&record).map_err(|_| Error::other(format!("cannot read Git exclude record {}.", record.display())))?;
     let physical = path.canonicalize()?;
     let mut ancestors = physical.ancestors();
-    let entry = loop {
+    loop {
         let Some(dir) = ancestors.next() else {
-            notes.push(RemovalNote::LeftBehind(format!(
+            return Ok(Some(RemovalNote::LeftBehind(format!(
                 "Git exclude rules were not checked because no repository contains {name}."
-            )));
-            return Ok(());
+            ))));
         };
-        let entry = dir.join(".git");
-        match entry.symlink_metadata() {
-            Ok(_) => break entry,
+        match dir.join(".git").symlink_metadata() {
+            Ok(_) => break,
             Err(e) if e.kind() == ErrorKind::NotFound => continue,
-            Err(_) => return Err(Error::other(format!("cannot check {}.", entry.display()))),
+            Err(e) => return Err(e),
         }
-    };
+    }
     let git = |args: &[&str]| -> std::io::Result<Vec<u8>> {
         let out = std::process::Command::new("git")
             .env_remove("GIT_DIR").env_remove("GIT_WORK_TREE").env_remove("GIT_COMMON_DIR")
-            .arg("-C").arg(path).args(["-c", "core.fsmonitor=", "rev-parse"]).args(args).output()
-            .ok().filter(|out| out.status.success())
-            .ok_or_else(|| Error::other(format!("cannot locate Git excludes using {}.", entry.display())))?;
+            .arg("-C").arg(&physical).args(["-c", "core.fsmonitor=", "rev-parse"]).args(args).output()?;
+        if !out.status.success() { return Err(Error::other("git rev-parse failed")); }
         let mut bytes = out.stdout;
         if bytes.last() == Some(&b'\n') { bytes.pop(); }
         Ok(bytes)
     };
+    let git_path = |args: &[&str]| -> std::io::Result<PathBuf> {
+        Ok(physical.join(std::ffi::OsStr::from_bytes(&git(args)?)))
+    };
     let prefix = git(&["--show-prefix"])?;
-    if prefix.is_empty() && !owned.is_empty() {
-        let top = git(&["--show-toplevel"])?;
-        if same_file(path, Path::new(std::ffi::OsStr::from_bytes(&top))) {
-            notes.push(RemovalNote::LeftBehind(format!(
-                "Git exclude rules were not checked because {name} is now its own repository.\n{}",
-                String::from_utf8_lossy(&owned).trim_end_matches('\n')
-            )));
-            return Ok(());
+    if prefix.contains(&b'\n') { return Err(Error::other("line break in prefix")); }
+    let file = git_path(&["--git-path", "info/exclude"])?;
+    let parent = file.parent().ok_or_else(|| Error::other("missing exclude directory"))?;
+    let file = match parent.canonicalize() {
+        Ok(dir) => dir.join("exclude"),
+        Err(e) if e.kind() == ErrorKind::NotFound => {
+            parent.parent().ok_or(e)?.canonicalize()?.join("info/exclude")
         }
+        Err(e) => return Err(e),
+    };
+    if prefix.is_empty() {
+        if same_file(&git_path(&["--git-dir"])?, &git_path(&["--git-common-dir"])?) {
+            return Ok(Some(RemovalNote::LeftBehind(format!(
+                "Git exclude rules were not checked because {name} is now its own repository."
+            ))));
+        }
+        return Ok(None);
     }
-    let recorded: std::collections::HashSet<_> = owned.split(|&b| b == b'\n').filter(|s| !s.is_empty()).collect();
     let mut pattern = vec![b'/'];
     for (i, &b) in prefix.iter().enumerate() {
         if b"[]*?\\".contains(&b) || (b == b' ' && i + 2 == prefix.len()) {
@@ -1552,94 +1558,11 @@ fn drop_exclude_lines(path: &Path, name: &str, notes: &mut Vec<RemovalNote>) -> 
         }
         pattern.push(b);
     }
-    let mut drop = Vec::new();
-    for suffix in [".cs/", "CLAUDE.local.md", ".claude/settings.local.json"] {
-        let line = [pattern.as_slice(), suffix.as_bytes()].concat();
-        if !prefix.is_empty() && !prefix.contains(&b'\n') && recorded.contains(line.as_slice()) {
-            drop.push(line);
-        }
-    }
-    let file = path.join(std::ffi::OsStr::from_bytes(&git(&["--git-path", "info/exclude"])?));
-    let parent = match file.parent().unwrap().canonicalize() {
-        Err(e) if e.kind() == ErrorKind::NotFound => file.parent().unwrap().parent().unwrap().canonicalize()?.join("info"),
-        Err(_) => return Err(Error::other(format!("cannot update Git exclude file {}.", file.display()))),
-        Ok(parent) => parent,
-    };
-    let file = parent.join("exclude");
-    let failure = || Error::other(format!("cannot update Git exclude file {}.", file.display()));
-    let destination = record.with_file_name("exclude-file");
-    let invalid = || Error::other(format!("cannot read Git exclude record {}.", destination.display()));
-    let origin = match destination.symlink_metadata() {
-        Err(e) if e.kind() == ErrorKind::NotFound && owned.is_empty() => return Ok(()),
-        Ok(m) if m.is_file() => fs::read(&destination).map_err(|_| invalid())?,
-        _ => return Err(invalid()),
-    };
-    let bytes = origin.strip_suffix(b"\n").unwrap_or(&origin);
-    let old = Path::new(std::ffi::OsStr::from_bytes(bytes));
-    if !old.is_absolute() || bytes.contains(&b'\n') || bytes.contains(&0) { return Err(invalid()); }
-    if file.is_symlink() { return Err(failure()); }
-    if !same_file(old, &file) {
-        let mut report = format!(
-            "Git exclude rules were not removed because they were written to {}, not {}.",
-            old.display(), file.display()
-        );
-        let unreadable = || Error::other(format!("cannot read Git exclude file {}.", old.display()));
-        match old.symlink_metadata() {
-            Err(e) if e.kind() == ErrorKind::NotFound => {}
-            Ok(m) if m.is_file() => {
-                let contents = fs::read(old).map_err(|_| unreadable())?;
-                for rule in contents.split(|&b| b == b'\n').filter(|s| recorded.contains(*s)) {
-                    report.push('\n');
-                    report.push_str(&String::from_utf8_lossy(rule));
-                }
-            }
-            _ => return Err(unreadable()),
-        }
-        notes.push(RemovalNote::LeftBehind(report));
-        return Ok(());
-    }
-    match file.symlink_metadata() {
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
-        Ok(m) if m.is_file() => {}
-        _ => return Err(failure()),
-    }
-    let before = fs::read(&file).map_err(|_| failure())?;
-    let mut kept = Vec::new();
-    let mut remaining = Vec::new();
-    let mut retained = Vec::new();
-    for line in before.split_inclusive(|&b| b == b'\n') {
-        let rule = line.strip_suffix(b"\n").unwrap_or(line);
-        if let Some(i) = drop.iter().position(|s| s == rule) {
-            drop.swap_remove(i);
-        } else {
-            kept.extend_from_slice(line);
-            if recorded.contains(rule) {
-                remaining.push(String::from_utf8_lossy(rule));
-                retained.extend_from_slice(rule);
-                retained.push(b'\n');
-            }
-        }
-    }
-    if !remaining.is_empty() {
-        notes.push(RemovalNote::LeftBehind(format!(
-            "these rules remain in {}:\n{}", file.display(), remaining.join("\n")
-        )));
-    }
-    if kept != before { replace_exclude_file(&file, &kept).map_err(|_| failure())?; }
-    replace_exclude_file(&record, &retained)
-        .map_err(|_| Error::other(format!("cannot update Git exclude record {}.", record.display())))
-}
-
-fn replace_exclude_file(file: &Path, contents: &[u8]) -> std::io::Result<()> {
-    use std::io::Write;
-    let permissions = file.metadata()?.permissions();
-    let tmp = file.with_file_name(format!(".cs-exclude-{}", std::process::id()));
-    let mut out = fs::File::create_new(&tmp)?;
-    let result = out.set_permissions(permissions)
-        .and_then(|_| out.write_all(contents))
-        .and_then(|_| fs::rename(&tmp, file));
-    if result.is_err() { let _ = fs::remove_file(tmp); }
-    result
+    let pattern = String::from_utf8_lossy(&pattern);
+    Ok(Some(RemovalNote::ExcludeRules(format!(
+        "If you delete {}, also delete these lines from {}:\n{pattern}.cs/\n{pattern}CLAUDE.local.md\n{pattern}.claude/settings.local.json",
+        physical.display(), file.display()
+    ))))
 }
 
 /// Remove a session at `path` by whatever means its kind requires: symlinks
@@ -1719,7 +1642,13 @@ pub fn remove_session_path(root: &Path, name: &str, path: &Path, grants: RemoveG
     }
     let mut notes = Vec::new();
     if is_link {
-        drop_exclude_lines(path, name, &mut notes)?;
+        match exclude_removal_note(path, name) {
+            Ok(Some(note)) => notes.push(note),
+            Ok(None) => {}
+            Err(_) => notes.push(RemovalNote::LeftBehind(format!(
+                "Git exclude rules were not listed because cs cannot read the checkout for {name}."
+            ))),
+        }
         fs::remove_file(path)?;
     } else if is_worktree_beside_its_base(root, name, path) {
         notes = remove_worktree_session(root, name, path)?;
@@ -1757,6 +1686,8 @@ pub enum RemovalNote {
     LeftBehind(String),
     /// A dangling session link had no folder to inspect.
     GoneFolder(String),
+    /// Rules to remove manually if the project folder is deleted later.
+    ExcludeRules(String),
 }
 
 impl RemovalNote {
@@ -1765,14 +1696,14 @@ impl RemovalNote {
     pub fn took_line(&self, name: &str) -> Option<String> {
         match self {
             RemovalNote::TookCrashSnapshot(commit) => Some(format!("Deleted {name}; it took crash snapshot {commit}")),
-            RemovalNote::LeftBehind(_) | RemovalNote::GoneFolder(_) => None,
+            RemovalNote::LeftBehind(_) | RemovalNote::GoneFolder(_) | RemovalNote::ExcludeRules(_) => None,
         }
     }
 
     /// A warning about leftovers, separate from informational notices.
     pub fn left_behind(&self) -> Option<&str> {
         match self {
-            RemovalNote::TookCrashSnapshot(_) | RemovalNote::GoneFolder(_) => None,
+            RemovalNote::TookCrashSnapshot(_) | RemovalNote::GoneFolder(_) | RemovalNote::ExcludeRules(_) => None,
             RemovalNote::LeftBehind(what) => Some(what),
         }
     }

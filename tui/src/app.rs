@@ -2193,7 +2193,7 @@ impl App {
                 parts.extend(notes.iter().filter_map(|note| note.took_line(name)));
                 let level = if parts.is_empty() { StatusLevel::Info } else { StatusLevel::Error };
                 for note in &notes {
-                    if let session::RemovalNote::GoneFolder(message) = note {
+                    if let session::RemovalNote::GoneFolder(message) | session::RemovalNote::ExcludeRules(message) = note {
                         parts.push(format!("Deleted: {name} · {message}"));
                     }
                 }
@@ -2244,7 +2244,7 @@ impl App {
                         if let Some(what) = note.left_behind() {
                             age_failures.push(format!("{} deleted, but {}", name, what));
                         }
-                        if let session::RemovalNote::GoneFolder(message) = note {
+                        if let session::RemovalNote::GoneFolder(message) | session::RemovalNote::ExcludeRules(message) = note {
                             notices.push(message.clone());
                         }
                         took.extend(note.took_line(name));
