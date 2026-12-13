@@ -1770,6 +1770,37 @@ STUB
     [ "$CS_SESSIONS_ROOT/game" -ef "$repo/game" ] || return 1
 }
 
+test_remove_subfolder_now_own_repository() {
+    local repo="$TEST_TMPDIR/repo" out rc=0
+    git init -q "$repo" && mkdir "$repo/game" || return 1
+    (cd "$repo/game" && "$CS_BIN" -adopt game) || return 1
+    cp "$repo/.git/info/exclude" "$TEST_TMPDIR/before" || return 1
+    git init -q "$repo/game" || return 1
+    out=$("$CS_BIN" -rm game --force 2>&1) || rc=$?
+    assert_eq 0 "$rc" "$out" || return 1
+    assert_eq "Removed session link: game (project directory preserved)
+Git exclude rules were not checked because game is now its own repository.
+/game/.cs/
+/game/CLAUDE.local.md
+/game/.claude/settings.local.json" "$out" || return 1
+    cmp "$TEST_TMPDIR/before" "$repo/.git/info/exclude" || return 1
+    [ ! -L "$CS_SESSIONS_ROOT/game" ] || return 1
+}
+
+test_remove_subfolder_gone() {
+    local repo="$TEST_TMPDIR/repo" out rc=0
+    git init -q "$repo" && mkdir "$repo/game" || return 1
+    (cd "$repo/game" && "$CS_BIN" -adopt game) || return 1
+    rm -rf "$repo/game" || return 1
+    out=$("$CS_BIN" -rm game --force 2>&1) || rc=$?
+    assert_eq 0 "$rc" "$out" || return 1
+    assert_eq "Removed session link: game
+Git exclude rules were not checked because the folder for game is gone." "$out" || return 1
+    [ ! -L "$CS_SESSIONS_ROOT/game" ] || return 1
+}
+
+run_test test_remove_subfolder_now_own_repository
+run_test test_remove_subfolder_gone
 run_test test_remove_report_failure_keeps_excludes
 run_test test_remove_moved_subfolder_reports_rules
 run_test test_remove_subfolder_without_repository
