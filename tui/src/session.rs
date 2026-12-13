@@ -4055,6 +4055,32 @@ mod tests {
         fs::remove_dir_all(tmp).unwrap();
     }
 
+    #[test]
+    fn remove_session_path_reports_moved_folder_rules() {
+        let tmp = std::env::temp_dir().join(format!("cs-rm-moved-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let root = tmp.join("sessions");
+        let game = tmp.join("repo/game");
+        let play = tmp.join("repo/play");
+        let link = root.join("game");
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(game.join(".cs/local")).unwrap();
+        git_in(&tmp.join("repo"), &["init", "-q"]);
+        let file = tmp.join("repo/.git/info/exclude");
+        let rules = "/game/.cs/\n/game/CLAUDE.local.md\n/game/.claude/settings.local.json";
+        fs::write(&file, format!("{rules}\n")).unwrap();
+        fs::write(game.join(".cs/local/exclude-lines"), format!("{rules}\n")).unwrap();
+        fs::rename(game, &play).unwrap();
+        std::os::unix::fs::symlink(&play, &link).unwrap();
+        let notes = remove_session_path(&root, "game", &link, RemoveGrants::default()).unwrap();
+        assert_eq!(notes, vec![RemovalNote::LeftBehind(format!(
+            "these rules remain in {}:\n{rules}", file.canonicalize().unwrap().display()
+        ))]);
+        assert_eq!(fs::read_to_string(file).unwrap(), format!("{rules}\n"));
+        assert!(link.symlink_metadata().is_err());
+        fs::remove_dir_all(tmp).unwrap();
+    }
+
     // `cs -rm` takes a group's consent file with the group (_group_forget,
     // lib/54-groups.sh), so a session given its name later is spawned by no
     // member's word; a link to the group's folder goes alone and keeps it,

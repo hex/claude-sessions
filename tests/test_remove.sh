@@ -1733,6 +1733,25 @@ test_remove_subfolder_linked_exclude() {
     [ "$CS_SESSIONS_ROOT/game" -ef "$repo/game" ] || return 1
 }
 
+test_remove_moved_subfolder_reports_rules() {
+    local repo="$TEST_TMPDIR/repo" file out rc=0 rules
+    git init -q "$repo" && mkdir "$repo/game" || return 1
+    file="$(cd "$repo" && pwd -P)/.git/info/exclude"
+    : > "$file"
+    (cd "$repo/game" && "$CS_BIN" -adopt game) || return 1
+    mv "$repo/game" "$repo/play" || return 1
+    rm "$CS_SESSIONS_ROOT/game" && ln -s "$repo/play" "$CS_SESSIONS_ROOT/game" || return 1
+    out=$("$CS_BIN" -rm game --force 2>&1) || rc=$?
+    assert_eq 0 "$rc" "$out" || return 1
+    rules=$'/game/.cs/\n/game/CLAUDE.local.md\n/game/.claude/settings.local.json'
+    assert_eq "Removed session link: game (project directory preserved)
+These rules remain in $file:
+$rules" "$out" || return 1
+    assert_eq "$rules"$'\n.' "$(cat "$file"; printf .)" || return 1
+    [ ! -L "$CS_SESSIONS_ROOT/game" ] || return 1
+}
+
+run_test test_remove_moved_subfolder_reports_rules
 run_test test_remove_subfolder_without_repository
 run_test test_remove_subfolder_linked_exclude
 run_test test_remove_subfolder_excludes
