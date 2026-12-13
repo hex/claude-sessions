@@ -1494,6 +1494,12 @@ fn drop_exclude_lines(path: &Path, name: &str, notes: &mut Vec<RemovalNote>) -> 
     use std::io::{Error, ErrorKind, Write};
     use std::os::unix::ffi::OsStrExt;
 
+    if matches!(path.metadata(), Err(e) if e.kind() == ErrorKind::NotFound) {
+        notes.push(RemovalNote::LeftBehind(format!(
+            "Git exclude rules were not checked because the folder for {name} is gone."
+        )));
+        return Ok(());
+    }
     let record = path.join(".cs/local/exclude-lines");
     match record.symlink_metadata() {
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
@@ -1528,6 +1534,16 @@ fn drop_exclude_lines(path: &Path, name: &str, notes: &mut Vec<RemovalNote>) -> 
         Ok(bytes)
     };
     let prefix = git(&["--show-prefix"])?;
+    if prefix.is_empty() && !owned.is_empty() {
+        let top = git(&["--show-toplevel"])?;
+        if same_file(path, Path::new(std::ffi::OsStr::from_bytes(&top))) {
+            notes.push(RemovalNote::LeftBehind(format!(
+                "Git exclude rules were not checked because {name} is now its own repository.\n{}",
+                String::from_utf8_lossy(&owned).trim_end_matches('\n')
+            )));
+            return Ok(());
+        }
+    }
     let recorded: std::collections::HashSet<_> = owned.split(|&b| b == b'\n').filter(|s| !s.is_empty()).collect();
     let mut pattern = vec![b'/'];
     for (i, &b) in prefix.iter().enumerate() {

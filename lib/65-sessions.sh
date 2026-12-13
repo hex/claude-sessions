@@ -749,8 +749,17 @@ _exclude_lines_drop() {
         ancestor=${ancestor%/*}
         [ -n "$ancestor" ] || ancestor=/
     done
-    file=$(_subfolder_exclude_file "$dir" 2>/dev/null) || error "cs -rm: cannot locate Git excludes using $ancestor/.git."
     prefix=$(_cs_git_at "$dir" rev-parse --show-prefix 2>/dev/null) || error "cs -rm: cannot read the checkout at $ancestor/.git."
+    if [ -z "$prefix" ] && [ -s "$record" ]; then
+        local top rules
+        top=$(_cs_git_at "$dir" rev-parse --show-toplevel 2>/dev/null) || error "cs -rm: cannot read the checkout at $ancestor/.git."
+        if [ "$top" -ef "$dir" ]; then
+            rules=$(cat "$record" 2>/dev/null) || error "$problem"
+            exclude_note="Git exclude rules were not checked because $2 is now its own repository."$'\n'"$rules"
+            return 0
+        fi
+    fi
+    file=$(_subfolder_exclude_file "$dir" 2>/dev/null) || error "cs -rm: cannot locate Git excludes using $ancestor/.git."
     # Resolve Git's relative answer without following the final entry.
     if [ ! -e "$file" ] && _exclude_path_missing "$file"; then return 0; fi
     local parent
@@ -1012,11 +1021,16 @@ Add --delete-files to remove $them with --force"
     local drop_age_state=""
     _remove_hold_claims "$session_name"
     if [ -L "$session_dir" ]; then
-        local exclude_note=""
-        _exclude_lines_drop "$session_dir" "$session_name" || error "cs -rm: cannot remove Git excludes for $session_name."
+        local exclude_note="" preserved=" (project directory preserved)"
+        if [ ! -e "$session_dir" ] && perl -e 'exit((!stat($ARGV[0]) && $!{ENOENT}) ? 0 : 1)' -- "$session_dir"; then
+            preserved=""
+            exclude_note="Git exclude rules were not checked because the folder for $session_name is gone."
+        else
+            _exclude_lines_drop "$session_dir" "$session_name" || error "cs -rm: cannot remove Git excludes for $session_name."
+        fi
         rm "$session_dir"
         _cs_unlock "$SESSIONS_ROOT/.checkouts/.mutex.lock"
-        info "Removed session link: $session_name (project directory preserved)"
+        info "Removed session link: $session_name$preserved"
         [ -z "$exclude_note" ] || info "$exclude_note"
     else
         rm -rf "$session_dir"
