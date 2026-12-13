@@ -1574,9 +1574,10 @@ fn drop_exclude_lines(path: &Path, name: &str, notes: &mut Vec<RemovalNote>) -> 
         )));
     }
     if kept == before { return Ok(()); }
+    let permissions = file.metadata().map_err(|_| failure())?.permissions();
     let tmp = file.with_file_name(format!(".cs-exclude-{}", std::process::id()));
     let mut out = fs::File::create_new(&tmp).map_err(|_| failure())?;
-    let result = out.set_permissions(file.metadata().map_err(|_| failure())?.permissions())
+    let result = out.set_permissions(permissions)
         .and_then(|_| out.write_all(&kept))
         .and_then(|_| fs::rename(&tmp, &file));
     if result.is_err() { let _ = fs::remove_file(tmp); }
