@@ -16679,6 +16679,13 @@ run_mail() {
 # caller does. Printed records separate fields with \037 and never hold an
 # empty field.
 
+# Decode explicitly: the caller's locale may be C even on a UTF-8 volume.
+_cs_fold() {
+    perl -Mfeature=fc,unicode_strings -MUnicode::Normalize=NFD -MEncode=decode,encode,FB_CROAK -e '
+        print encode("UTF-8", fc(NFD(decode("UTF-8", $ARGV[0], FB_CROAK))));
+    ' -- "$1"
+}
+
 # The checkout <folder> lies in: git's toplevel when it is in a repository,
 # else <folder>, resolved with cd -P (fails, never falls back to the path as
 # given). A folder that lies inside the sessions root, under a toplevel at
