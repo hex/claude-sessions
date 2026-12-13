@@ -779,7 +779,7 @@ _exclude_lines_drop() {
     done
     # Predict the report before replacing the file. Apply the same
     # one-occurrence filter to the matches and the complete exclude file.
-    local matches remaining
+    local matches remaining=""
     if matches=$(env LC_ALL=C grep -Fx -f "$record" "$file" 2>/dev/null); then
         remaining=$(_exclude_filter "$@" <<< "$matches") || error "$failure"
         if [ -n "$remaining" ]; then
@@ -787,11 +787,12 @@ _exclude_lines_drop() {
         fi
     else
         [ "$?" = 1 ] || error "$failure"
-        return 0
     fi
-    if [ "$#" -gt 0 ]; then
+    if [ "$#" -gt 0 ] && [ -n "$matches" ]; then
         cs_write_atomic "$file" _exclude_filter "$@" 2>/dev/null < "$file" || error "$failure"
     fi
+    [ -z "$remaining" ] || remaining="$remaining"$'\n'
+    cs_write_atomic "$record" printf '%s' "$remaining" || error "cs -rm: cannot update Git exclude record $record."
 }
 
 _exclude_filter() {

@@ -1491,7 +1491,7 @@ fn live_feature_of(root: &Path, name: &str) -> std::io::Result<Option<(String, u
 // Called under the claims mutex. Match Git's literal subfolder patterns
 // byte for byte, including when a user's other rules are not UTF-8.
 fn drop_exclude_lines(path: &Path, name: &str, notes: &mut Vec<RemovalNote>) -> std::io::Result<()> {
-    use std::io::{Error, ErrorKind, Write};
+    use std::io::{Error, ErrorKind};
     use std::os::unix::ffi::OsStrExt;
 
     if matches!(path.metadata(), Err(e) if e.kind() == ErrorKind::NotFound) {
@@ -1575,13 +1575,18 @@ fn drop_exclude_lines(path: &Path, name: &str, notes: &mut Vec<RemovalNote>) -> 
     let before = fs::read(&file).map_err(|_| failure())?;
     let mut kept = Vec::new();
     let mut remaining = Vec::new();
+    let mut retained = Vec::new();
     for line in before.split_inclusive(|&b| b == b'\n') {
         let rule = line.strip_suffix(b"\n").unwrap_or(line);
         if let Some(i) = drop.iter().position(|s| s == rule) {
             drop.swap_remove(i);
         } else {
             kept.extend_from_slice(line);
-            if recorded.contains(rule) { remaining.push(String::from_utf8_lossy(rule)); }
+            if recorded.contains(rule) {
+                remaining.push(String::from_utf8_lossy(rule));
+                retained.extend_from_slice(rule);
+                retained.push(b'\n');
+            }
         }
     }
     if !remaining.is_empty() {
@@ -1589,15 +1594,21 @@ fn drop_exclude_lines(path: &Path, name: &str, notes: &mut Vec<RemovalNote>) -> 
             "these rules remain in {}:\n{}", file.display(), remaining.join("\n")
         )));
     }
-    if kept == before { return Ok(()); }
-    let permissions = file.metadata().map_err(|_| failure())?.permissions();
+    if kept != before { replace_exclude_file(&file, &kept).map_err(|_| failure())?; }
+    replace_exclude_file(&record, &retained)
+        .map_err(|_| Error::other(format!("cannot update Git exclude record {}.", record.display())))
+}
+
+fn replace_exclude_file(file: &Path, contents: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let permissions = file.metadata()?.permissions();
     let tmp = file.with_file_name(format!(".cs-exclude-{}", std::process::id()));
-    let mut out = fs::File::create_new(&tmp).map_err(|_| failure())?;
+    let mut out = fs::File::create_new(&tmp)?;
     let result = out.set_permissions(permissions)
-        .and_then(|_| out.write_all(&kept))
-        .and_then(|_| fs::rename(&tmp, &file));
+        .and_then(|_| out.write_all(contents))
+        .and_then(|_| fs::rename(&tmp, file));
     if result.is_err() { let _ = fs::remove_file(tmp); }
-    result.map_err(|_| failure())
+    result
 }
 
 /// Remove a session at `path` by whatever means its kind requires: symlinks
