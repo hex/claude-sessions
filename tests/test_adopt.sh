@@ -1603,14 +1603,16 @@ test_subfolder_claims_failure_retries() {
 }
 
 test_subfolder_append_failure_preserves_existing_dirs() {
-    local repo="$TEST_TMPDIR/repo" dir rc
+    local repo="$TEST_TMPDIR/repo" dir rc out file
     git init -q "$repo" || return 1
+    file="$(cd "$repo" && pwd -P)/.git/info/exclude"
     rm -f "$repo/.git/info/exclude" && mkdir -p "$repo/.git/info/exclude" || return 1
     mkdir -p "$repo/game" "$repo/art/.cs" "$repo/play/.cs/local" || return 1
     for dir in game art play; do
         rc=0
-        (cd "$repo/$dir" && "$CS_BIN" -adopt "$dir" --yes) >/dev/null 2>&1 || rc=$?
+        out=$(cd "$repo/$dir" && "$CS_BIN" -adopt "$dir" --yes 2>&1) || rc=$?
         assert_eq 1 "$rc" || return 1
+        assert_eq "Error: cs -adopt: cannot write Git excludes for $dir to $file." "$out" || return 1
         assert_not_exists "$repo/$dir/.cs/local/exclude-lines" || return 1
     done
     assert_not_exists "$repo/game/.cs" || return 1
@@ -1637,6 +1639,25 @@ test_subfolder_linked_worktree_refused() {
     [ "$CS_SESSIONS_ROOT/game" -ef "$repo/game" ] || return 1
 }
 
+test_subfolder_readonly_exclude_message() (
+    local repo="$TEST_TMPDIR/repo" file out rc=0
+    git init -q "$repo" && mkdir "$repo/game" || return 1
+    file="$(cd "$repo" && pwd -P)/.git/info/exclude"
+    : > "$file"
+    cp -p "$file" "$TEST_TMPDIR/original" || return 1
+    trap 'mv -f "$TEST_TMPDIR/original" "$TEST_TMPDIR/repo/.git/info/exclude"' EXIT
+    chmod 444 "$file" || return 1
+    if [ -w "$file" ]; then
+        echo "  SKIP: this user can write a mode 444 file"
+        return 77
+    fi
+    out=$(cd "$repo/game" && "$CS_BIN" -adopt game 2>&1) || rc=$?
+    assert_eq 1 "$rc" || return 1
+    assert_eq "Error: cs -adopt: cannot write Git excludes for game to $file." "$out" || return 1
+    assert_not_exists "$repo/game/.cs" || return 1
+)
+
+run_test test_subfolder_readonly_exclude_message
 run_test test_subfolder_linked_worktree_refused
 run_test test_subfolder_claims_failure_retries
 run_test test_subfolder_append_failure_preserves_existing_dirs
