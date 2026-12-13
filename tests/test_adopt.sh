@@ -1559,6 +1559,38 @@ test_subfolder_overlap_refusal() {
         "project contains session 'studio'." || return 1
 }
 
+test_subfolder_readopt_keeps_ownership() {
+    local repo="$TEST_TMPDIR/repo" file
+    git init -q "$repo" && mkdir "$repo/game" || return 1
+    file="$repo/.git/info/exclude"
+    printf '# mine\n/game/CLAUDE.local.md\n' > "$file"
+    cp "$file" "$TEST_TMPDIR/before" || return 1
+    (cd "$repo/game" && "$CS_BIN" -adopt game) || return 1
+    rm "$CS_SESSIONS_ROOT/game" || return 1
+    (cd "$repo/game" && "$CS_BIN" -adopt game2 --yes) || return 1
+    "$CS_BIN" -rm game2 --force || return 1
+    cmp "$TEST_TMPDIR/before" "$file" || return 1
+}
+
+test_subfolder_readopt_repairs_record() {
+    local repo="$TEST_TMPDIR/repo" file record
+    git init -q "$repo" && mkdir "$repo/game" || return 1
+    file="$repo/.git/info/exclude"
+    record="$repo/game/.cs/local/exclude-lines"
+    : > "$file"
+    (cd "$repo/game" && "$CS_BIN" -adopt game) || return 1
+    rm "$CS_SESSIONS_ROOT/game" || return 1
+    printf '/game/.cs/\n/other/.cs/\n/game/CLAUDE.local.md\n' > "$record"
+    printf '/game/CLAUDE.local.md\n' > "$file"
+    (cd "$repo/game" && "$CS_BIN" -adopt game2 --yes) || return 1
+    assert_eq $'/game/CLAUDE.local.md\n/game/.cs/\n/game/.claude/settings.local.json\n.' \
+        "$(cat "$file"; printf .)" || return 1
+    assert_eq $'/game/.cs/\n/game/CLAUDE.local.md\n/game/.claude/settings.local.json\n.' \
+        "$(cat "$record"; printf .)" || return 1
+}
+
+run_test test_subfolder_readopt_keeps_ownership
+run_test test_subfolder_readopt_repairs_record
 run_test test_subfolder_adopt
 run_test test_subfolder_existing_rule
 run_test test_subfolder_index_refusal
