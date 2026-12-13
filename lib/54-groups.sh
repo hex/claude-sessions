@@ -313,7 +313,7 @@ _group_member_conflict() {
     esac
     # Plain sessions inside a sessions root in a repository intentionally
     # key by folder. Only adopted subfolders need the repository's key.
-    if [ -f "$dir/.cs/local/exclude-lines" ] || [ "$(_read_local_state "$dir/.cs/local/state" git_bookkeeping)" = exclude ]; then
+    if [ "$(_read_local_state "$dir/.cs/local/state" git_bookkeeping)" = exclude ]; then
         if top=$(_cs_git_at "$phys" rev-parse --show-toplevel 2>/dev/null) && [ ! "$top" -ef "$phys" ]; then
             key=$(cs_checkout_key "$phys") || { printf 'has no readable checkout key.'; return 1; }
             if [ ! "${key#*$'\037'}" -ef "$top" ]; then
