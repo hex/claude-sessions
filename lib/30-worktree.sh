@@ -936,6 +936,18 @@ _require_base_commit() {  # base_dir base_name
         || error "Session '$2' has no commit yet, so a feature has nothing to branch from or land on. Make a first commit in $1 (cs commits nothing for you), then try again."
 }
 
+# The clean-tree prompt runs before the full base check. Refuse a
+# subfolder before asking about changes in the enclosing repository.
+_require_feature_root() {
+    local base_dir="$1" base_name="$2"
+    if ! _worktree_is_checkout "$base_dir"; then
+        local top
+        top=$(git -C "$base_dir" rev-parse --show-toplevel 2>/dev/null) ||
+            error "Session '$base_name' has no working tree"
+        error "Session '$base_name' is a subfolder of $top. Create features from the repository root."
+    fi
+}
+
 # Gate worktree creation on the base checkout's tracked project files
 # (_project_tree_is_dirty: its session records under .cs are never a reason
 # to stop). Runs in the main shell so a declined consent can exit cs cleanly
@@ -947,6 +959,7 @@ _require_base_commit() {  # base_dir base_name
 confirm_clean_worktree_base() {
     local base_dir="$1" base_name="$2"
     git -C "$base_dir" rev-parse --git-dir >/dev/null 2>&1 || return 0
+    _require_feature_root "$base_dir" "$base_name"
     _require_base_commit "$base_dir" "$base_name"
     _project_tree_is_dirty "$base_dir" || return 0
     if cs_interactive; then
@@ -1092,6 +1105,7 @@ _require_worktree_base() {  # base_dir base_name
     if [ -f "$base_dir/.git" ]; then
         error "Session '$base_name' is itself a worktree; create features from the main checkout"
     fi
+    _require_feature_root "$base_dir" "$base_name"
     _require_base_commit "$base_dir" "$base_name"
     # The feature lands on the base's branch at /finish; a detached base has
     # none, so refuse now rather than after the work is done.
