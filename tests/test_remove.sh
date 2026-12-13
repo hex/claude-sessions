@@ -1697,6 +1697,18 @@ test_remove_from_inside_a_session_checks_every_name_first() {
     assert_dir "$CS_SESSIONS_ROOT/receiver" "the live session survives" || return 1
 }
 
+test_remove_subfolder_excludes() {
+    local repo="$TEST_TMPDIR/repo" user=$'# my rules\n/game/.cs/\n'
+    git init -q "$repo" && mkdir "$repo/game" || return 1
+    printf '%s' "$user" > "$repo/.git/info/exclude"
+    (cd "$repo/game" && "$CS_BIN" -adopt game) || return 1
+    "$CS_BIN" -rm game --force || return 1
+    assert_eq "$user." "$(cat "$repo/.git/info/exclude"; printf .)" || return 1
+    assert_dir "$repo/game/.cs" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/game" || return 1
+}
+
+run_test test_remove_subfolder_excludes
 run_test test_remove_live_other_session_refused_even_with_force
 run_test test_remove_refuses_a_served_session_with_and_without_force
 run_test test_remove_idle_other_session_from_inside_a_session
