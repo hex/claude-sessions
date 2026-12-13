@@ -280,7 +280,7 @@ _exclude_previous_report() {
     printf 'Git exclude rules were not removed because they were written to %s, not %s.' "$old" "$current"
     if _exclude_path_missing "$old"; then return 0; fi
     [ -f "$old" ] && [ ! -L "$old" ] || return 1
-    if matches=$(env LC_ALL=C grep -Fx -f "$record" "$old" 2>/dev/null); then
+    if matches=$(env LC_ALL=C grep -Fx -f "$record" -a "$old" 2>/dev/null); then
         printf '\n%s' "$matches"
     else
         [ "$?" = 1 ]
@@ -295,7 +295,7 @@ _subfolder_add_lines() {
     origin=$(_exclude_origin "$record") || error "cs -adopt: cannot read Git exclude record $destination."
     if [ -n "$origin" ] && [ -f "$record" ]; then
         if [ "$origin" -ef "$file" ]; then
-            prior=$(env LC_ALL=C grep -Fx -f "$record" "$file" 2>/dev/null) || [ "$?" = 1 ] || return 1
+            prior=$(env LC_ALL=C grep -Fx -f "$record" -a "$file" 2>/dev/null) || [ "$?" = 1 ] || return 1
         else
             exclude_note=$(_exclude_previous_report "$record" "$origin" "$file") ||
                 error "cs -adopt: cannot read Git excludes for $rel at $origin."
@@ -304,9 +304,9 @@ _subfolder_add_lines() {
     set --
     for path in .cs/ CLAUDE.local.md .claude/settings.local.json; do
         line=$(_exclude_line_escaped "$rel" "$path") || return 1
-        if [ -f "$file" ] && grep -Fqx -- "$line" "$file" 2>/dev/null; then
+        if [ -f "$file" ] && grep -aFqx -- "$line" "$file" 2>/dev/null; then
             [ -f "$record" ] && [ "$origin" -ef "$file" ] || continue
-            grep -Fqx -- "$line" "$record" || { [ "$?" = 1 ] && continue; return 1; }
+            grep -aFqx -- "$line" "$record" || { [ "$?" = 1 ] && continue; return 1; }
         else
             [ "$?" = 1 ] || return 1
             missing="$missing$line"$'\n'
@@ -602,7 +602,7 @@ _append_exclude_once() {  # exclude_file, entry...
     fi
     local entry
     for entry in "$@"; do
-        grep -qxF -- "$entry" "$file" || printf '%s\n' "$entry" >> "$file"
+        grep -aqxF -- "$entry" "$file" || printf '%s\n' "$entry" >> "$file"
     done
 }
 

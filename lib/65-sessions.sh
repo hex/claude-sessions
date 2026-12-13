@@ -774,7 +774,7 @@ _exclude_lines_drop() {
     for path in .cs/ CLAUDE.local.md .claude/settings.local.json; do
         case "$prefix" in ''|*$'\n'*) break ;; esac
         line=$(_exclude_line_escaped "${prefix%/}" "$path") || return 1
-        if grep -Fqx -- "$line" "$record" 2>/dev/null; then
+        if grep -aFqx -- "$line" "$record" 2>/dev/null; then
             set -- "$@" "$line"
         else
             [ "$?" = 1 ] || error "$problem"
@@ -783,7 +783,7 @@ _exclude_lines_drop() {
     # Predict the report before replacing the file. Apply the same
     # one-occurrence filter to the matches and the complete exclude file.
     local matches remaining=""
-    if matches=$(env LC_ALL=C grep -Fx -f "$record" "$file" 2>/dev/null); then
+    if matches=$(env LC_ALL=C grep -Fx -f "$record" -a "$file" 2>/dev/null); then
         remaining=$(_exclude_filter "$@" <<< "$matches") || error "$failure"
         if [ -n "$remaining" ]; then
             exclude_note="These rules remain in $file:"$'\n'"$remaining"
