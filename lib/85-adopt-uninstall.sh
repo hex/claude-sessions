@@ -274,7 +274,7 @@ _subfolder_add_lines() {
     if [ -s "$file" ] && [ -n "$(tail -c 1 "$file")" ]; then
         missing=$'\n'"$missing"
     fi
-    printf '%s' "$missing" >> "$file"
+    printf '%s' "$missing" 2>/dev/null >> "$file"
 }
 
 _adopt_subfolder() {
@@ -305,7 +305,13 @@ _adopt_subfolder() {
     _cs_unlock "$root/.mutex.lock"
     case "$rc" in
         1) error "cs -adopt: cannot create local records for $rel." ;;
-        2) error "cs -adopt: cannot write Git excludes for $rel." ;;
+        2)
+            local parent
+            if parent=$(cd -P -- "$(dirname "$file")" 2>/dev/null && pwd -P); then
+                file="$parent/exclude"
+            fi
+            error "cs -adopt: cannot write Git excludes for $rel to $file."
+            ;;
     esac
 }
 
