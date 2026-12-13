@@ -3397,7 +3397,6 @@ test_group_subfolder_checkout_key() {
     create_test_session game >/dev/null
     git init -q "$TEST_TMPDIR" || return 1
     printf 'git_bookkeeping: exclude\n' > "$CS_SESSIONS_ROOT/game/.cs/local/state"
-    : > "$CS_SESSIONS_ROOT/game/.cs/local/exclude-lines"
     _group_add_refused game "uses a different checkout key because the sessions root is inside the repository." || return 1
 }
 
