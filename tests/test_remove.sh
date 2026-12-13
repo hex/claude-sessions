@@ -1841,6 +1841,18 @@ If you delete $(cd "$repo/play" && pwd -P), also delete these lines from $file:
     cmp "$TEST_TMPDIR/before" "$file" || return 1
 }
 
+test_remove_link_to_regular_file() {
+    local target="$TEST_TMPDIR/target" out rc=0
+    printf 'unchanged\n' > "$target"
+    ln -s "$target" "$CS_SESSIONS_ROOT/odd" || return 1
+    out=$("$CS_BIN" -rm odd --force 2>&1) || rc=$?
+    assert_eq 0 "$rc" "$out" || return 1
+    assert_eq "Removed session link: odd (project directory preserved)" "$out" || return 1
+    [ ! -L "$CS_SESSIONS_ROOT/odd" ] || return 1
+    assert_eq $'unchanged\n.' "$(cat "$target"; printf .)" || return 1
+}
+
+run_test test_remove_link_to_regular_file
 run_test test_remove_reports_rules_after_nul
 run_test test_remove_subfolder_changed_repository
 run_test test_remove_subfolder_now_own_repository
