@@ -158,30 +158,19 @@ cs escapes pattern characters in the folder name. It leaves the folder's
 Create features from the repository root.
 
 If you deleted the session link by hand, run `cs -adopt game --yes` in the
-same folder to reuse its records. cs remembers which rules it added and
-restores missing ones without duplicating them. Rules you supplied stay yours.
+same folder to reuse its session records. Each adoption appends only the
+missing rules for the current folder.
 
-`cs -rm game` and picker deletion remove the link and the recorded rules
-that match the folder's current path in the original exclude file. cs then
-keeps only the rules still present in that file in its ownership record.
-The folder and its records stay in place, so Git may list them as untracked.
-If you add your own ignore rule after removal, it stays yours on re-adoption.
-
-If the folder moves within the checkout, removal lists any recorded rules
-left behind. Re-adoption lists old rules that still exist but no longer
-apply to the folder. Both reports name the file so you can review the rules.
-
-If the folder now uses a different `info/exclude`, cs names both files and
-lists the recorded rules still in the original file. Removal leaves both
-files and the ownership records untouched. Re-adoption starts a fresh
-record for the current file and adds only missing rules.
+`cs -rm game` and picker deletion remove the session link and leave
+`info/exclude` unchanged. The folder stays in place and the rules keep
+its `.cs/` hidden from Git. cs prints the current folder's three patterns
+and the path to the exclude file. If you delete the folder later, you can
+remove those lines yourself.
 
 If the folder is gone or no repository contains it, cs removes the link
 and explains why it could not check the rules. If the folder has become
-a repository of its own, cs also lists the recorded rules so you can check
-the original repository's `info/exclude`. A linked or unreadable record or
-exclude file, or a Git failure inside a repository, stops removal and leaves
-the link in place.
+a repository of its own or Git cannot read the checkout, cs removes the
+link and explains why it could not list the rules.
 
 Adopt subfolders in the main checkout. cs refuses subfolders of linked
 worktrees, which share the main checkout's exclude file.
