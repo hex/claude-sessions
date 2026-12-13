@@ -206,6 +206,14 @@ _record_feature_mode() {  # dir
     _set_local_state "$state" cs_mode "$mode"
 }
 
+# Git reads these as anchored patterns, even for literal directory names.
+_exclude_line_escaped() {  # relative directory, file
+    case "$1" in *$'\n'*) return 1 ;; esac
+    local escaped
+    escaped=$(printf '%s\n' "$1" | LC_ALL=C sed 's/[][?*\\]/\\&/g; s/ $/\\ /') || return 1
+    printf '/%s/%s\n' "$escaped" "$2"
+}
+
 # Adopt an existing project directory as a cs session. --yes (-y) answers the
 # one question adopt asks, whether to re-adopt orphaned records, so it runs
 # without a terminal.
@@ -222,8 +230,13 @@ adopt_session() {  # name, [--yes|-y], in any order
                 ;;
         esac
     done
-    local target_dir
-    target_dir="$(pwd -P)"
+    local target_dir prefix
+    target_dir=$(pwd -P && printf .)
+    target_dir=${target_dir%$'\n.'}
+    prefix=$(_cs_git_at "$target_dir" rev-parse --show-prefix 2>/dev/null) || prefix=""
+    case "$prefix" in
+        *$'\n'*) error "cs -adopt: cannot write a Git exclude line for $(printf '%q' "${prefix%/}")." ;;
+    esac
 
     validate_session_name "$session_name"
 
