@@ -1839,6 +1839,26 @@ $rules" "$out" || return 1
     [ ! -L "$CS_SESSIONS_ROOT/game" ] || return 1
 }
 
+test_remove_reports_rules_after_nul() {
+    local repo="$TEST_TMPDIR/repo" file out rc=0
+    git init -q "$repo" && mkdir "$repo/game" || return 1
+    file="$(cd "$repo" && pwd -P)/.git/info/exclude"
+    printf 'a\000b\n' > "$file"
+    (cd "$repo/game" && "$CS_BIN" -adopt game) || return 1
+    cp "$file" "$TEST_TMPDIR/before" || return 1
+    mv "$repo/game" "$repo/play" && rm "$CS_SESSIONS_ROOT/game" || return 1
+    ln -s "$repo/play" "$CS_SESSIONS_ROOT/game" || return 1
+    out=$("$CS_BIN" -rm game --force 2>&1) || rc=$?
+    assert_eq 0 "$rc" "$out" || return 1
+    assert_eq "Removed session link: game (project directory preserved)
+These rules remain in $file:
+/game/.cs/
+/game/CLAUDE.local.md
+/game/.claude/settings.local.json" "$out" || return 1
+    cmp "$TEST_TMPDIR/before" "$file" || return 1
+}
+
+run_test test_remove_reports_rules_after_nul
 run_test test_remove_subfolder_changed_repository
 run_test test_remove_forgets_rules_before_readoption
 run_test test_remove_subfolder_now_own_repository
