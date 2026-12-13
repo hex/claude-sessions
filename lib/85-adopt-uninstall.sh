@@ -275,12 +275,30 @@ _adopt_subfolder() {
     if [ -L "$record" ] || [ -L "$file" ]; then
         error "cs -adopt: refusing a linked exclude file for $rel."
     fi
-    mkdir -p "$dir/.cs/local" || error "cs -adopt: cannot create local records for $rel."
     root=$(_claims_root) || error "cs -adopt: cannot locate checkout claims."
     _cs_lock "$root/.mutex.lock" 10 || error "cs -adopt: cannot lock checkout claims."
-    _subfolder_add_lines "$file" "$record" "$rel" || rc=$?
+    local made_cs="" made_local="" new_record=""
+    if [ ! -d "$dir/.cs" ]; then
+        mkdir "$dir/.cs" && made_cs=yes || rc=1
+    fi
+    if [ "$rc" = 0 ] && [ ! -d "$dir/.cs/local" ]; then
+        mkdir "$dir/.cs/local" && made_local=yes || rc=1
+    fi
+    if [ "$rc" = 0 ]; then
+        [ -e "$record" ] || new_record=yes
+        _subfolder_add_lines "$file" "$record" "$rel" || rc=2
+    fi
+    if [ "$rc" != 0 ]; then
+        # Never recursively remove a folder another writer may now use.
+        [ -z "$new_record" ] || rm -f "$record" || :
+        [ -z "$made_local" ] || rmdir "$dir/.cs/local" 2>/dev/null || :
+        [ -z "$made_cs" ] || rmdir "$dir/.cs" 2>/dev/null || :
+    fi
     _cs_unlock "$root/.mutex.lock"
-    [ "$rc" = 0 ] || error "cs -adopt: cannot write Git excludes for $rel."
+    case "$rc" in
+        1) error "cs -adopt: cannot create local records for $rel." ;;
+        2) error "cs -adopt: cannot write Git excludes for $rel." ;;
+    esac
 }
 
 # Adopt an existing project directory as a cs session. --yes (-y) answers the
