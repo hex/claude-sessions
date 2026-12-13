@@ -162,10 +162,19 @@ same folder to reuse its records. cs remembers which rules it added and
 restores missing ones without duplicating them. Rules you supplied stay yours.
 
 `cs -rm game` and picker deletion remove the link and the recorded rules
-that match the folder's current path. The folder and its records stay in
-place, so Git may list them as untracked. If you moved the folder, cs lists
-any recorded rules still present and the path to `info/exclude`. Review
-those rules and delete any you no longer need.
+that match the folder's current path in the original exclude file. cs then
+keeps only the rules still present in that file in its ownership record.
+The folder and its records stay in place, so Git may list them as untracked.
+If you add your own ignore rule after removal, it stays yours on re-adoption.
+
+If the folder moves within the checkout, removal lists any recorded rules
+left behind. Re-adoption lists old rules that still exist but no longer
+apply to the folder. Both reports name the file so you can review the rules.
+
+If the folder now uses a different `info/exclude`, cs names both files and
+lists the recorded rules still in the original file. Removal leaves both
+files and the ownership records untouched. Re-adoption starts a fresh
+record for the current file and adds only missing rules.
 
 If the folder is gone or no repository contains it, cs removes the link
 and explains why it could not check the rules. If the folder has become
