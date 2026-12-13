@@ -1528,7 +1528,7 @@ fn drop_exclude_lines(path: &Path, name: &str, notes: &mut Vec<RemovalNote>) -> 
         Ok(bytes)
     };
     let prefix = git(&["--show-prefix"])?;
-    if prefix.is_empty() || prefix.contains(&b'\n') { return Ok(()); }
+    let recorded: std::collections::HashSet<_> = owned.split(|&b| b == b'\n').filter(|s| !s.is_empty()).collect();
     let mut pattern = vec![b'/'];
     for (i, &b) in prefix.iter().enumerate() {
         if b"[]*?\\".contains(&b) || (b == b' ' && i + 2 == prefix.len()) {
@@ -1539,7 +1539,9 @@ fn drop_exclude_lines(path: &Path, name: &str, notes: &mut Vec<RemovalNote>) -> 
     let mut drop = Vec::new();
     for suffix in [".cs/", "CLAUDE.local.md", ".claude/settings.local.json"] {
         let line = [pattern.as_slice(), suffix.as_bytes()].concat();
-        if owned.split(|&b| b == b'\n').any(|s| s == line) { drop.push(line); }
+        if !prefix.is_empty() && !prefix.contains(&b'\n') && recorded.contains(line.as_slice()) {
+            drop.push(line);
+        }
     }
     let file = path.join(std::ffi::OsStr::from_bytes(&git(&["--git-path", "info/exclude"])?));
     let parent = match file.parent().unwrap().canonicalize() {
@@ -1556,12 +1558,20 @@ fn drop_exclude_lines(path: &Path, name: &str, notes: &mut Vec<RemovalNote>) -> 
     }
     let before = fs::read(&file).map_err(|_| failure())?;
     let mut kept = Vec::new();
+    let mut remaining = Vec::new();
     for line in before.split_inclusive(|&b| b == b'\n') {
-        if let Some(i) = drop.iter().position(|s| s == line.strip_suffix(b"\n").unwrap_or(line)) {
+        let rule = line.strip_suffix(b"\n").unwrap_or(line);
+        if let Some(i) = drop.iter().position(|s| s == rule) {
             drop.swap_remove(i);
         } else {
             kept.extend_from_slice(line);
+            if recorded.contains(rule) { remaining.push(String::from_utf8_lossy(rule)); }
         }
+    }
+    if !remaining.is_empty() {
+        notes.push(RemovalNote::LeftBehind(format!(
+            "these rules remain in {}:\n{}", file.display(), remaining.join("\n")
+        )));
     }
     if kept == before { return Ok(()); }
     let tmp = file.with_file_name(format!(".cs-exclude-{}", std::process::id()));

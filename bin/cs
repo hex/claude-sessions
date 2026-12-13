@@ -25133,9 +25133,9 @@ _exclude_lines_drop() {
     file="$parent/exclude"
     local failure="cs -rm: cannot update Git exclude file $file."
     [ -f "$file" ] && [ ! -L "$file" ] && [ -r "$file" ] || error "$failure"
-    [ -n "$prefix" ] || return 0
     set --
     for path in .cs/ CLAUDE.local.md .claude/settings.local.json; do
+        case "$prefix" in ''|*$'\n'*) break ;; esac
         line=$(_exclude_line_escaped "${prefix%/}" "$path") || return 1
         if grep -Fqx -- "$line" "$record" 2>/dev/null; then
             set -- "$@" "$line"
@@ -25143,18 +25143,27 @@ _exclude_lines_drop() {
             [ "$?" = 1 ] || error "$problem"
         fi
     done
-    [ "$#" -gt 0 ] || return 0
-    cs_write_atomic "$file" perl -e '
-        open my $in, "<", shift or die $!;
-        my %drop = map { $_ => 1 } @ARGV;
-        while (<$in>) {
-            my $line = $_;
-            chomp $line;
-            print unless delete $drop{$line};
-        }
-        close $in or die $!;
-        close STDOUT or die $!;
-    ' -- "$file" "$@" 2>/dev/null || error "$failure"
+    if [ "$#" -gt 0 ]; then
+        cs_write_atomic "$file" perl -e '
+            open my $in, "<", shift or die $!;
+            my %drop = map { $_ => 1 } @ARGV;
+            while (<$in>) {
+                my $line = $_;
+                chomp $line;
+                print unless delete $drop{$line};
+            }
+            close $in or die $!;
+            close STDOUT or die $!;
+        ' -- "$file" "$@" 2>/dev/null || error "$failure"
+    fi
+    # Match the record again after the drop, including old paths and
+    # duplicates. The caller prints this only after removing the link.
+    local remaining
+    if remaining=$(LC_ALL=C grep -Fx -f "$record" "$file" 2>/dev/null); then
+        exclude_note="These rules remain in $file:"$'\n'"$remaining"
+    else
+        [ "$?" = 1 ] || error "$failure"
+    fi
 }
 
 _remove_one_session() {
