@@ -25143,27 +25143,34 @@ _exclude_lines_drop() {
             [ "$?" = 1 ] || error "$problem"
         fi
     done
-    if [ "$#" -gt 0 ]; then
-        cs_write_atomic "$file" perl -e '
-            open my $in, "<", shift or die $!;
-            my %drop = map { $_ => 1 } @ARGV;
-            while (<$in>) {
-                my $line = $_;
-                chomp $line;
-                print unless delete $drop{$line};
-            }
-            close $in or die $!;
-            close STDOUT or die $!;
-        ' -- "$file" "$@" 2>/dev/null || error "$failure"
-    fi
-    # Match the record again after the drop, including old paths and
-    # duplicates. The caller prints this only after removing the link.
-    local remaining
-    if remaining=$(LC_ALL=C grep -Fx -f "$record" "$file" 2>/dev/null); then
-        exclude_note="These rules remain in $file:"$'\n'"$remaining"
+    # Predict the report before replacing the file. Apply the same
+    # one-occurrence filter to the matches and the complete exclude file.
+    local matches remaining
+    if matches=$(env LC_ALL=C grep -Fx -f "$record" "$file" 2>/dev/null); then
+        remaining=$(_exclude_filter "$@" <<< "$matches") || error "$failure"
+        if [ -n "$remaining" ]; then
+            exclude_note="These rules remain in $file:"$'\n'"$remaining"
+        fi
     else
         [ "$?" = 1 ] || error "$failure"
+        return 0
     fi
+    if [ "$#" -gt 0 ]; then
+        cs_write_atomic "$file" _exclude_filter "$@" 2>/dev/null < "$file" || error "$failure"
+    fi
+}
+
+_exclude_filter() {
+    perl -e '
+        my %drop = map { $_ => 1 } @ARGV;
+        while (<STDIN>) {
+            my $line = $_;
+            chomp $line;
+            print unless delete $drop{$line};
+        }
+        close STDIN or die $!;
+        close STDOUT or die $!;
+    ' -- "$@"
 }
 
 _remove_one_session() {
@@ -28046,7 +28053,7 @@ _record_feature_mode() {  # dir
 _exclude_line_escaped() {  # relative directory, file
     case "$1" in *$'\n'*) return 1 ;; esac
     local escaped
-    escaped=$(printf '%s\n' "$1" | LC_ALL=C sed 's/[][?*\\]/\\&/g; s/ $/\\ /') || return 1
+    escaped=$(printf '%s\n' "$1" | env LC_ALL=C sed 's/[][?*\\]/\\&/g; s/ $/\\ /') || return 1
     printf '/%s/%s\n' "$escaped" "$2"
 }
 

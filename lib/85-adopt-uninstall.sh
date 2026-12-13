@@ -210,7 +210,7 @@ _record_feature_mode() {  # dir
 _exclude_line_escaped() {  # relative directory, file
     case "$1" in *$'\n'*) return 1 ;; esac
     local escaped
-    escaped=$(printf '%s\n' "$1" | LC_ALL=C sed 's/[][?*\\]/\\&/g; s/ $/\\ /') || return 1
+    escaped=$(printf '%s\n' "$1" | env LC_ALL=C sed 's/[][?*\\]/\\&/g; s/ $/\\ /') || return 1
     printf '/%s/%s\n' "$escaped" "$2"
 }
 
