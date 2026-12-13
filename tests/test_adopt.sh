@@ -1459,6 +1459,36 @@ echo "cs -adopt tests"
 echo "==============="
 echo ""
 
+test_subfolder_literal_pattern() (
+    source "$SCRIPT_DIR/../lib/85-adopt-uninstall.sh"
+    assert_eq '/game/a\[1\]\*\?\\\ /.cs/' "$(_exclude_line_escaped 'game/a[1]*?\ ' .cs/)" || return 1
+)
+
+test_subfolder_literal_status() {
+    local repo="$TEST_TMPDIR/repo" member name=art
+    git init -q "$repo" || return 1
+    for member in 'art[1]' 'back\slash'; do
+        mkdir "$repo/$member" || return 1
+        (cd "$repo/$member" && "$CS_BIN" -adopt "$name") || return 1
+        assert_eq "" "$(git -C "$repo" status --porcelain -uall)" "$member" || return 1
+        name=back
+    done
+}
+
+test_subfolder_newline() {
+    local repo="$TEST_TMPDIR/repo" out rc=0 dir
+    git init -q "$repo" || return 1
+    dir="$repo/"$'art\nwork'
+    mkdir "$dir" || return 1
+    out=$(cd "$dir" && "$CS_BIN" -adopt art 2>&1) || rc=$?
+    assert_eq 1 "$rc" || return 1
+    assert_eq "Error: cs -adopt: cannot write a Git exclude line for \$'art\nwork'." "$out" || return 1
+    assert_not_exists "$dir/.cs" || return 1
+}
+
+run_test test_subfolder_literal_pattern
+run_test test_subfolder_literal_status
+run_test test_subfolder_newline
 run_test test_adopt_gitignores_cs_local
 run_test test_adopt_gitignores_the_vault_mount
 run_test test_adopt_gitignores_a_private_directory_and_not_its_link
