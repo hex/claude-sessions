@@ -4014,6 +4014,26 @@ mod tests {
         fs::remove_dir_all(tmp).unwrap();
     }
 
+    #[test]
+    fn remove_session_path_notes_missing_repository() {
+        let tmp = std::env::temp_dir().join(format!("cs-rm-no-repo-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let root = tmp.join("sessions");
+        let game = tmp.join("repo/game");
+        let link = root.join("game");
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(game.join(".cs/local")).unwrap();
+        fs::write(game.join(".cs/local/exclude-lines"), "/game/.cs/\n").unwrap();
+        std::os::unix::fs::symlink(&game, &link).unwrap();
+        let notes = remove_session_path(&root, "game", &link, RemoveGrants::default()).unwrap();
+        assert_eq!(notes, vec![RemovalNote::LeftBehind(
+            "Git exclude rules were not checked because no repository contains game.".into()
+        )]);
+        assert!(link.symlink_metadata().is_err());
+        assert!(game.join(".cs").is_dir());
+        fs::remove_dir_all(tmp).unwrap();
+    }
+
     // `cs -rm` takes a group's consent file with the group (_group_forget,
     // lib/54-groups.sh), so a session given its name later is spawned by no
     // member's word; a link to the group's folder goes alone and keeps it,

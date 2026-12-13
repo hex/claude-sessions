@@ -1708,6 +1708,33 @@ test_remove_subfolder_excludes() {
     assert_not_exists "$CS_SESSIONS_ROOT/game" || return 1
 }
 
+test_remove_subfolder_without_repository() {
+    local repo="$TEST_TMPDIR/repo" out rc=0
+    git init -q "$repo" && mkdir "$repo/game" || return 1
+    (cd "$repo/game" && "$CS_BIN" -adopt game) || return 1
+    rm -rf "$repo/.git" || return 1
+    out=$("$CS_BIN" -rm game --force 2>&1) || rc=$?
+    assert_eq 0 "$rc" "$out" || return 1
+    assert_eq "Removed session link: game (project directory preserved)
+Git exclude rules were not checked because no repository contains game." "$out" || return 1
+    [ ! -L "$CS_SESSIONS_ROOT/game" ] || return 1
+    assert_dir "$repo/game/.cs" || return 1
+}
+
+test_remove_subfolder_linked_exclude() {
+    local repo="$TEST_TMPDIR/repo" file out rc=0
+    git init -q "$repo" && mkdir "$repo/game" || return 1
+    (cd "$repo/game" && "$CS_BIN" -adopt game) || return 1
+    file="$(cd "$repo" && pwd -P)/.git/info/exclude"
+    mv "$file" "$file.saved" && ln -s "$file.saved" "$file" || return 1
+    out=$("$CS_BIN" -rm game --force 2>&1) || rc=$?
+    assert_eq 1 "$rc" || return 1
+    assert_eq "Error: cs -rm: cannot update Git exclude file $file." "$out" || return 1
+    [ "$CS_SESSIONS_ROOT/game" -ef "$repo/game" ] || return 1
+}
+
+run_test test_remove_subfolder_without_repository
+run_test test_remove_subfolder_linked_exclude
 run_test test_remove_subfolder_excludes
 run_test test_remove_live_other_session_refused_even_with_force
 run_test test_remove_refuses_a_served_session_with_and_without_force
