@@ -726,6 +726,40 @@ _worktree_untracked_paths() {  # worktree_dir [base_dir]
     [ -z "$listing" ] || printf '%s\n' "$listing"
 }
 
+# Called with the claims mutex held. A local record may select only rules
+# for this folder. Consume one occurrence per rule, keeping other bytes.
+_exclude_lines_drop() {
+    local dir="$1" record="$1/.cs/local/exclude-lines" file prefix path line
+    [ -s "$record" ] || return 0
+    [ ! -L "$record" ] || return 1
+    file=$(_subfolder_exclude_file "$dir") || return 1
+    [ -f "$file" ] || return 0
+    [ ! -L "$file" ] || return 1
+    # Git may answer ../.git/info/exclude relative to the session link.
+    # Resolve its parent before handing the destination to the atomic writer.
+    file=$(cd -P -- "$(dirname "$file")" && pwd -P) || return 1
+    file="$file/exclude"
+    prefix=$(_cs_git_at "$dir" rev-parse --show-prefix) || return 1
+    [ -n "$prefix" ] || return 0
+    set --
+    for path in .cs/ CLAUDE.local.md .claude/settings.local.json; do
+        line=$(_exclude_line_escaped "${prefix%/}" "$path") || return 1
+        if grep -Fqx -- "$line" "$record"; then set -- "$@" "$line"; fi
+    done
+    [ "$#" -gt 0 ] || return 0
+    cs_write_atomic "$file" perl -e '
+        open my $in, "<", shift or die $!;
+        my %drop = map { $_ => 1 } @ARGV;
+        while (<$in>) {
+            my $line = $_;
+            chomp $line;
+            print unless delete $drop{$line};
+        }
+        close $in or die $!;
+        close STDOUT or die $!;
+    ' -- "$file" "$@"
+}
+
 _remove_one_session() {
     local session_name="$1"
     local force="${2:-}"
@@ -940,6 +974,7 @@ Add --delete-files to remove $them with --force"
     local drop_age_state=""
     _remove_hold_claims "$session_name"
     if [ -L "$session_dir" ]; then
+        _exclude_lines_drop "$session_dir" || error "cs -rm: cannot remove Git excludes for $session_name."
         rm "$session_dir"
         _cs_unlock "$SESSIONS_ROOT/.checkouts/.mutex.lock"
         info "Removed session link: $session_name (project directory preserved)"

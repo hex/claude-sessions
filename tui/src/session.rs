@@ -1488,6 +1488,70 @@ fn live_feature_of(root: &Path, name: &str) -> std::io::Result<Option<(String, u
     Ok(None)
 }
 
+// Called under the claims mutex. Match Git's literal subfolder patterns
+// byte for byte, including when a user's other rules are not UTF-8.
+fn drop_exclude_lines(path: &Path) -> std::io::Result<()> {
+    use std::io::{Error, ErrorKind, Write};
+    use std::os::unix::ffi::OsStrExt;
+
+    let record = path.join(".cs/local/exclude-lines");
+    match record.symlink_metadata() {
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e),
+        Ok(m) if !m.is_file() => return Err(Error::other("expected a regular exclude-lines file")),
+        Ok(m) if m.len() == 0 => return Ok(()),
+        _ => {}
+    }
+    let owned = fs::read(record)?;
+    let git = |args: &[&str]| -> std::io::Result<Vec<u8>> {
+        let out = std::process::Command::new("git")
+            .env_remove("GIT_DIR").env_remove("GIT_WORK_TREE").env_remove("GIT_COMMON_DIR")
+            .arg("-C").arg(path).args(["-c", "core.fsmonitor=", "rev-parse"]).args(args).output()?;
+        if !out.status.success() {
+            return Err(Error::other(String::from_utf8_lossy(&out.stderr).into_owned()));
+        }
+        let mut bytes = out.stdout;
+        if bytes.last() == Some(&b'\n') { bytes.pop(); }
+        Ok(bytes)
+    };
+    let prefix = git(&["--show-prefix"])?;
+    if prefix.is_empty() || prefix.contains(&b'\n') { return Ok(()); }
+    let mut pattern = vec![b'/'];
+    for (i, &b) in prefix.iter().enumerate() {
+        if b"[]*?\\".contains(&b) || (b == b' ' && i + 2 == prefix.len()) {
+            pattern.push(b'\\');
+        }
+        pattern.push(b);
+    }
+    let mut drop = Vec::new();
+    for suffix in [".cs/", "CLAUDE.local.md", ".claude/settings.local.json"] {
+        let line = [pattern.as_slice(), suffix.as_bytes()].concat();
+        if owned.split(|&b| b == b'\n').any(|s| s == line) { drop.push(line); }
+    }
+    let file = path.join(std::ffi::OsStr::from_bytes(&git(&["--git-path", "info/exclude"])?));
+    if file.is_symlink() { return Err(Error::other("refusing a linked Git exclude file")); }
+    let before = match fs::read(&file) {
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
+        result => result?,
+    };
+    let mut kept = Vec::new();
+    for line in before.split_inclusive(|&b| b == b'\n') {
+        if let Some(i) = drop.iter().position(|s| s == line.strip_suffix(b"\n").unwrap_or(line)) {
+            drop.swap_remove(i);
+        } else {
+            kept.extend_from_slice(line);
+        }
+    }
+    if kept == before { return Ok(()); }
+    let tmp = file.with_file_name(format!(".cs-exclude-{}", std::process::id()));
+    let mut out = fs::File::create_new(&tmp)?;
+    let result = out.set_permissions(file.metadata()?.permissions())
+        .and_then(|_| out.write_all(&kept))
+        .and_then(|_| fs::rename(&tmp, &file));
+    if result.is_err() { let _ = fs::remove_file(tmp); }
+    result
+}
+
 /// Remove a session at `path` by whatever means its kind requires: symlinks
 /// are unlinked, worktree sessions are unregistered through git, and plain
 /// directories are removed outright. Inside a session, what `cs -rm` refuses
@@ -1565,6 +1629,7 @@ pub fn remove_session_path(root: &Path, name: &str, path: &Path, grants: RemoveG
     }
     let mut notes = Vec::new();
     if is_link {
+        drop_exclude_lines(path)?;
         fs::remove_file(path)?;
     } else if is_worktree_beside_its_base(root, name, path) {
         notes = remove_worktree_session(root, name, path)?;
