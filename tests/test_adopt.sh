@@ -1677,6 +1677,26 @@ Resume with: cs play" "$out" || return 1
     assert_eq "$file"$'\n.' "$(cat "$play/.cs/local/exclude-file"; printf .)" || return 1
 }
 
+test_subfolder_unreadable_exclude_message() (
+    local repo="$TEST_TMPDIR/repo" file out rc=0
+    git init -q "$repo" && mkdir "$repo/game" || return 1
+    file="$(cd "$repo" && pwd -P)/.git/info/exclude"
+    printf '# mine\n' > "$file"
+    cp -p "$file" "$TEST_TMPDIR/original" || return 1
+    trap 'mv -f "$TEST_TMPDIR/original" "$TEST_TMPDIR/repo/.git/info/exclude"' EXIT
+    chmod 000 "$file" || return 1
+    if [ -r "$file" ]; then
+        echo "  SKIP: this user can read a mode 000 file"
+        return 77
+    fi
+    out=$(cd "$repo/game" && "$CS_BIN" -adopt game 2>&1) || rc=$?
+    assert_eq 1 "$rc" || return 1
+    assert_eq "Error: cs -adopt: cannot read Git excludes for game at $file." "$out" || return 1
+    assert_not_exists "$repo/game/.cs" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/game" || return 1
+)
+
+run_test test_subfolder_unreadable_exclude_message
 run_test test_subfolder_readopt_reports_previous_path
 run_test test_subfolder_readonly_exclude_message
 run_test test_subfolder_linked_worktree_refused
