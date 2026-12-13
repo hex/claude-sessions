@@ -1698,14 +1698,29 @@ test_remove_from_inside_a_session_checks_every_name_first() {
 }
 
 test_remove_subfolder_excludes() {
-    local repo="$TEST_TMPDIR/repo" user=$'# my rules\n/game/.cs/\n'
+    local repo="$TEST_TMPDIR/repo" file game out rc=0
     git init -q "$repo" && mkdir "$repo/game" || return 1
-    printf '%s' "$user" > "$repo/.git/info/exclude"
-    (cd "$repo/game" && "$CS_BIN" -adopt game) || return 1
-    "$CS_BIN" -rm game --force || return 1
-    assert_eq "$user." "$(cat "$repo/.git/info/exclude"; printf .)" || return 1
-    assert_dir "$repo/game/.cs" || return 1
-    assert_not_exists "$CS_SESSIONS_ROOT/game" || return 1
+    game=$(cd "$repo/game" && pwd -P) || return 1
+    file="$(cd "$repo" && pwd -P)/.git/info/exclude"
+    printf '# mine\n' > "$file"
+    (cd "$game" && "$CS_BIN" -adopt game) || return 1
+    printf '/game/.cs/\n' >> "$file"
+    cp "$file" "$TEST_TMPDIR/before" || return 1
+    out=$("$CS_BIN" -rm game --force 2>&1) || rc=$?
+    assert_eq 0 "$rc" "$out" || return 1
+    assert_eq "Removed session link: game (project directory preserved)
+If you delete $game, also delete these lines from $file:
+/game/.cs/
+/game/CLAUDE.local.md
+/game/.claude/settings.local.json" "$out" || return 1
+    cmp "$TEST_TMPDIR/before" "$file" || return 1
+    assert_dir "$game/.cs" || return 1
+    [ ! -L "$CS_SESSIONS_ROOT/game" ] || return 1
+    out=$(cd "$game" && "$CS_BIN" -adopt game --yes 2>&1) || return 1
+    assert_eq "Adopted game as session 'game'
+Symlink: $CS_SESSIONS_ROOT/game -> $game
+Resume with: cs game" "$out" || return 1
+    cmp "$TEST_TMPDIR/before" "$file" || return 1
 }
 
 test_remove_subfolder_without_repository() {
@@ -1727,10 +1742,16 @@ test_remove_subfolder_linked_exclude() {
     (cd "$repo/game" && "$CS_BIN" -adopt game) || return 1
     file="$(cd "$repo" && pwd -P)/.git/info/exclude"
     mv "$file" "$file.saved" && ln -s "$file.saved" "$file" || return 1
+    cp "$file.saved" "$TEST_TMPDIR/before" || return 1
     out=$("$CS_BIN" -rm game --force 2>&1) || rc=$?
-    assert_eq 1 "$rc" || return 1
-    assert_eq "Error: cs -rm: cannot update Git exclude file $file." "$out" || return 1
-    [ "$CS_SESSIONS_ROOT/game" -ef "$repo/game" ] || return 1
+    assert_eq 0 "$rc" || return 1
+    assert_eq "Removed session link: game (project directory preserved)
+If you delete $(cd "$repo/game" && pwd -P), also delete these lines from $file:
+/game/.cs/
+/game/CLAUDE.local.md
+/game/.claude/settings.local.json" "$out" || return 1
+    [ -L "$file" ] && [ ! -L "$CS_SESSIONS_ROOT/game" ] || return 1
+    cmp "$TEST_TMPDIR/before" "$file.saved" || return 1
 }
 
 test_remove_moved_subfolder_reports_rules() {
@@ -1745,29 +1766,12 @@ test_remove_moved_subfolder_reports_rules() {
     assert_eq 0 "$rc" "$out" || return 1
     rules=$'/game/.cs/\n/game/CLAUDE.local.md\n/game/.claude/settings.local.json'
     assert_eq "Removed session link: game (project directory preserved)
-These rules remain in $file:
-$rules" "$out" || return 1
+If you delete $(cd "$repo/play" && pwd -P), also delete these lines from $file:
+/play/.cs/
+/play/CLAUDE.local.md
+/play/.claude/settings.local.json" "$out" || return 1
     assert_eq "$rules"$'\n.' "$(cat "$file"; printf .)" || return 1
     [ ! -L "$CS_SESSIONS_ROOT/game" ] || return 1
-}
-
-test_remove_report_failure_keeps_excludes() {
-    local repo="$TEST_TMPDIR/repo" file out rc=0
-    git init -q "$repo" && mkdir "$repo/game" "$TEST_TMPDIR/bin" || return 1
-    (cd "$repo/game" && "$CS_BIN" -adopt game) || return 1
-    file="$(cd "$repo" && pwd -P)/.git/info/exclude"
-    cp "$file" "$TEST_TMPDIR/before" || return 1
-    cat > "$TEST_TMPDIR/bin/grep" <<'STUB'
-#!/bin/bash
-if [ "$1" = -Fx ] && [ "$2" = -f ] && [[ "$3" = */exclude-lines ]]; then exit 2; fi
-exec /usr/bin/grep "$@"
-STUB
-    chmod +x "$TEST_TMPDIR/bin/grep" || return 1
-    out=$(PATH="$TEST_TMPDIR/bin:$PATH" "$CS_BIN" -rm game --force 2>&1) || rc=$?
-    assert_eq 1 "$rc" || return 1
-    assert_eq "Error: cs -rm: cannot update Git exclude file $file." "$out" || return 1
-    cmp "$TEST_TMPDIR/before" "$file" || return 1
-    [ "$CS_SESSIONS_ROOT/game" -ef "$repo/game" ] || return 1
 }
 
 test_remove_subfolder_now_own_repository() {
@@ -1779,10 +1783,7 @@ test_remove_subfolder_now_own_repository() {
     out=$("$CS_BIN" -rm game --force 2>&1) || rc=$?
     assert_eq 0 "$rc" "$out" || return 1
     assert_eq "Removed session link: game (project directory preserved)
-Git exclude rules were not checked because game is now its own repository.
-/game/.cs/
-/game/CLAUDE.local.md
-/game/.claude/settings.local.json" "$out" || return 1
+Git exclude rules were not checked because game is now its own repository." "$out" || return 1
     cmp "$TEST_TMPDIR/before" "$repo/.git/info/exclude" || return 1
     [ ! -L "$CS_SESSIONS_ROOT/game" ] || return 1
 }
@@ -1797,22 +1798,6 @@ test_remove_subfolder_gone() {
     assert_eq "Removed session link: game
 Git exclude rules were not checked because the folder for game is gone." "$out" || return 1
     [ ! -L "$CS_SESSIONS_ROOT/game" ] || return 1
-}
-
-test_remove_forgets_rules_before_readoption() {
-    local repo="$TEST_TMPDIR/repo" file record
-    git init -q "$repo" && mkdir "$repo/game" || return 1
-    file="$repo/.git/info/exclude"
-    record="$repo/game/.cs/local/exclude-lines"
-    (cd "$repo/game" && "$CS_BIN" -adopt game) || return 1
-    "$CS_BIN" -rm game --force || return 1
-    assert_exists "$record" || return 1
-    assert_eq '.' "$(cat "$record"; printf .)" || return 1
-    printf '# mine\n/game/.cs/\n' > "$file"
-    cp "$file" "$TEST_TMPDIR/before" || return 1
-    (cd "$repo/game" && "$CS_BIN" -adopt game --yes) || return 1
-    "$CS_BIN" -rm game --force || return 1
-    cmp "$TEST_TMPDIR/before" "$file" || return 1
 }
 
 test_remove_subfolder_changed_repository() {
@@ -1830,12 +1815,10 @@ test_remove_subfolder_changed_repository() {
     assert_eq 0 "$rc" "$out" || return 1
     rules=$'/game/.cs/\n/game/CLAUDE.local.md\n/game/.claude/settings.local.json'
     assert_eq "Removed session link: game (project directory preserved)
-Git exclude rules were not removed because they were written to $old, not $current.
+If you delete $(cd "$rb/game" && pwd -P), also delete these lines from $current:
 $rules" "$out" || return 1
     cmp "$TEST_TMPDIR/before" "$current" || return 1
     assert_eq "$rules"$'\n.' "$(cat "$old"; printf .)" || return 1
-    assert_eq "$rules"$'\n.' "$(cat "$rb/game/.cs/local/exclude-lines"; printf .)" || return 1
-    assert_eq "$old"$'\n.' "$(cat "$rb/game/.cs/local/exclude-file"; printf .)" || return 1
     [ ! -L "$CS_SESSIONS_ROOT/game" ] || return 1
 }
 
@@ -1851,19 +1834,17 @@ test_remove_reports_rules_after_nul() {
     out=$("$CS_BIN" -rm game --force 2>&1) || rc=$?
     assert_eq 0 "$rc" "$out" || return 1
     assert_eq "Removed session link: game (project directory preserved)
-These rules remain in $file:
-/game/.cs/
-/game/CLAUDE.local.md
-/game/.claude/settings.local.json" "$out" || return 1
+If you delete $(cd "$repo/play" && pwd -P), also delete these lines from $file:
+/play/.cs/
+/play/CLAUDE.local.md
+/play/.claude/settings.local.json" "$out" || return 1
     cmp "$TEST_TMPDIR/before" "$file" || return 1
 }
 
 run_test test_remove_reports_rules_after_nul
 run_test test_remove_subfolder_changed_repository
-run_test test_remove_forgets_rules_before_readoption
 run_test test_remove_subfolder_now_own_repository
 run_test test_remove_subfolder_gone
-run_test test_remove_report_failure_keeps_excludes
 run_test test_remove_moved_subfolder_reports_rules
 run_test test_remove_subfolder_without_repository
 run_test test_remove_subfolder_linked_exclude

@@ -4084,7 +4084,7 @@ mod tests {
     }
 
     #[test]
-    fn remove_session_path_drops_only_owned_excludes() {
+    fn remove_session_path_lists_rules_without_changing_excludes() {
         let tmp = std::env::temp_dir().join(format!("cs-rm-excludes-{}", std::process::id()));
         let _ = fs::remove_dir_all(&tmp);
         let root = tmp.join("sessions");
@@ -4094,14 +4094,17 @@ mod tests {
         fs::create_dir_all(game.join(".cs/local")).unwrap();
         git_in(&tmp.join("repo"), &["init", "-q"]);
         let file = tmp.join("repo/.git/info/exclude");
-        let user = "# my rules\n/game/.cs/\n";
-        let owned = "/game/CLAUDE.local.md\n/game/.claude/settings.local.json\n";
-        fs::write(&file, format!("{user}{owned}")).unwrap();
-        fs::write(game.join(".cs/local/exclude-file"), format!("{}\n", file.canonicalize().unwrap().display())).unwrap();
-        fs::write(game.join(".cs/local/exclude-lines"), owned).unwrap();
+        let rules = "/game/.cs/\n/game/CLAUDE.local.md\n/game/.claude/settings.local.json";
+        let before = format!("# mine\n{rules}\n");
+        fs::write(&file, &before).unwrap();
+        fs::write(game.join(".cs/local/state"), b"other: \xff\ngit_bookkeeping: exclude\n").unwrap();
         std::os::unix::fs::symlink(&game, &link).unwrap();
-        remove_session_path(&root, "game", &link, RemoveGrants::default()).unwrap();
-        assert_eq!(fs::read_to_string(file).unwrap(), user);
+        let notes = remove_session_path(&root, "game", &link, RemoveGrants::default()).unwrap();
+        assert_eq!(fs::read(&file).unwrap(), before.as_bytes());
+        assert_eq!(notes, vec![RemovalNote::ExcludeRules(format!(
+            "If you delete {}, also delete these lines from {}:\n{rules}",
+            game.canonicalize().unwrap().display(), file.canonicalize().unwrap().display()
+        ))]);
         assert!(game.join(".cs").is_dir());
         assert!(link.symlink_metadata().is_err());
         fs::remove_dir_all(tmp).unwrap();
@@ -4116,7 +4119,7 @@ mod tests {
         let link = root.join("game");
         fs::create_dir_all(&root).unwrap();
         fs::create_dir_all(game.join(".cs/local")).unwrap();
-        fs::write(game.join(".cs/local/exclude-lines"), "/game/.cs/\n").unwrap();
+        fs::write(game.join(".cs/local/state"), "git_bookkeeping: exclude\n").unwrap();
         std::os::unix::fs::symlink(&game, &link).unwrap();
         let notes = remove_session_path(&root, "game", &link, RemoveGrants::default()).unwrap();
         assert_eq!(notes, vec![RemovalNote::LeftBehind(
@@ -4141,13 +4144,13 @@ mod tests {
         let file = tmp.join("repo/.git/info/exclude");
         let rules = "/game/.cs/\n/game/CLAUDE.local.md\n/game/.claude/settings.local.json";
         fs::write(&file, format!("{rules}\n")).unwrap();
-        fs::write(game.join(".cs/local/exclude-file"), format!("{}\n", file.canonicalize().unwrap().display())).unwrap();
-        fs::write(game.join(".cs/local/exclude-lines"), format!("{rules}\n")).unwrap();
+        fs::write(game.join(".cs/local/state"), "git_bookkeeping: exclude\n").unwrap();
         fs::rename(game, &play).unwrap();
         std::os::unix::fs::symlink(&play, &link).unwrap();
         let notes = remove_session_path(&root, "game", &link, RemoveGrants::default()).unwrap();
-        assert_eq!(notes, vec![RemovalNote::LeftBehind(format!(
-            "these rules remain in {}:\n{rules}", file.canonicalize().unwrap().display()
+        assert_eq!(notes, vec![RemovalNote::ExcludeRules(format!(
+            "If you delete {}, also delete these lines from {}:\n/play/.cs/\n/play/CLAUDE.local.md\n/play/.claude/settings.local.json",
+            play.canonicalize().unwrap().display(), file.canonicalize().unwrap().display()
         ))]);
         assert_eq!(fs::read_to_string(file).unwrap(), format!("{rules}\n"));
         assert!(link.symlink_metadata().is_err());
@@ -4167,39 +4170,15 @@ mod tests {
         let file = tmp.join("repo/.git/info/exclude");
         let rules = "/game/.cs/\n/game/CLAUDE.local.md\n/game/.claude/settings.local.json";
         fs::write(&file, format!("{rules}\n")).unwrap();
-        fs::write(game.join(".cs/local/exclude-lines"), format!("{rules}\n")).unwrap();
+        fs::write(game.join(".cs/local/state"), "git_bookkeeping: exclude\n").unwrap();
         std::os::unix::fs::symlink(&game, &link).unwrap();
         git_in(&game, &["init", "-q"]);
         let notes = remove_session_path(&root, "game", &link, RemoveGrants::default()).unwrap();
-        assert_eq!(notes, vec![RemovalNote::LeftBehind(format!(
-            "Git exclude rules were not checked because game is now its own repository.\n{rules}"
-        ))]);
+        assert_eq!(notes, vec![RemovalNote::LeftBehind(
+            "Git exclude rules were not checked because game is now its own repository.".into()
+        )]);
         assert_eq!(fs::read_to_string(file).unwrap(), format!("{rules}\n"));
         assert!(link.symlink_metadata().is_err());
-        fs::remove_dir_all(tmp).unwrap();
-    }
-
-    #[test]
-    fn remove_session_path_trims_record_to_remaining_rules() {
-        let tmp = std::env::temp_dir().join(format!("cs-rm-trim-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&tmp);
-        let root = tmp.join("sessions");
-        let game = tmp.join("repo/game");
-        let link = root.join("game");
-        fs::create_dir_all(&root).unwrap();
-        fs::create_dir_all(game.join(".cs/local")).unwrap();
-        git_in(&tmp.join("repo"), &["init", "-q"]);
-        let file = tmp.join("repo/.git/info/exclude");
-        let record = game.join(".cs/local/exclude-lines");
-        fs::write(game.join(".cs/local/exclude-file"), format!("{}\n", file.canonicalize().unwrap().display())).unwrap();
-        for leftover in ["", "/old/.cs/\n"] {
-            fs::write(&file, format!("/game/.cs/\n{leftover}")).unwrap();
-            fs::write(&record, format!("/game/.cs/\n/gone/.cs/\n{leftover}")).unwrap();
-            std::os::unix::fs::symlink(&game, &link).unwrap();
-            remove_session_path(&root, "game", &link, RemoveGrants::default()).unwrap();
-            assert_eq!(fs::read_to_string(&record).unwrap(), leftover);
-            assert_eq!(fs::read_to_string(&file).unwrap(), leftover);
-        }
         fs::remove_dir_all(tmp).unwrap();
     }
 
@@ -4220,14 +4199,14 @@ mod tests {
         let user = "# user rules in rb\n/game/.cs/\n";
         fs::write(&old, "/game/.cs/\n").unwrap();
         fs::write(&current, user).unwrap();
-        fs::write(game.join(".cs/local/exclude-file"), format!("{}\n", old.display())).unwrap();
-        fs::write(game.join(".cs/local/exclude-lines"), "/game/.cs/\n/game/CLAUDE.local.md\n").unwrap();
+        fs::write(game.join(".cs/local/state"), "git_bookkeeping: exclude\n").unwrap();
         std::os::unix::fs::symlink(&game, &link).unwrap();
         let notes = remove_session_path(&root, "game", &link, RemoveGrants::default()).unwrap();
         assert_eq!(fs::read_to_string(&current).unwrap(), user);
-        assert_eq!(notes, vec![RemovalNote::LeftBehind(format!(
-            "Git exclude rules were not removed because they were written to {}, not {}.\n/game/.cs/",
-            old.display(), current.display()
+        assert_eq!(fs::read_to_string(&old).unwrap(), "/game/.cs/\n");
+        assert_eq!(notes, vec![RemovalNote::ExcludeRules(format!(
+            "If you delete {}, also delete these lines from {}:\n/game/.cs/\n/game/CLAUDE.local.md\n/game/.claude/settings.local.json",
+            game.canonicalize().unwrap().display(), current.display()
         ))]);
         fs::remove_dir_all(tmp).unwrap();
     }
