@@ -141,6 +141,30 @@ newer release is asked about afresh. Off a terminal nothing is asked.
 - It skips missing conversations, tracked `CLAUDE.local.md` or `.claude/settings.local.json`, non-worktrees, and repository layouts with `HEAD` before `.git`.
 - Reruns finish partial adoptions, add new worktrees, and prune deleted links.
 
+### Adopting a repository subfolder
+
+Run `cs -adopt game` from `repo/game` to keep using the parent checkout.
+cs creates the session records and link, sets `git_bookkeeping: exclude`,
+and adds any missing rules to the common Git directory's `info/exclude`:
+
+```gitignore
+/game/.cs/
+/game/CLAUDE.local.md
+/game/.claude/settings.local.json
+```
+
+cs escapes pattern characters in the folder name. It leaves the folder's
+`.gitignore` and `.gitattributes` alone and creates no nested repository.
+Create features from the repository root. Removing the session drops the
+link and only the rules cs added. The folder and its records stay in place,
+so Git may list them as untracked.
+
+Adoption stops before writing if Git tracks or stages any of those files
+or anything under `.cs/`, or the relative path contains a line break.
+It also stops if the folder lies inside another adopted subfolder, contains
+a session, or sits under a sessions root inside the repository that makes
+cs identify the checkout by the folder instead of the repository root.
+
 ## Parallel worktrees
 
 | Command | Result |
