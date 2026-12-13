@@ -1671,6 +1671,17 @@ test_subfolder_unreadable_exclude_message() (
     assert_not_exists "$CS_SESSIONS_ROOT/game" || return 1
 )
 
+test_subfolder_final_nul() {
+    local repo="$TEST_TMPDIR/repo" file
+    git init -q "$repo" && mkdir "$repo/game" || return 1
+    file="$repo/.git/info/exclude"
+    printf 'a\000' > "$file"
+    printf 'a\000\n/game/.cs/\n/game/CLAUDE.local.md\n/game/.claude/settings.local.json\n' > "$TEST_TMPDIR/expected"
+    (cd "$repo/game" && "$CS_BIN" -adopt game) || return 1
+    cmp "$TEST_TMPDIR/expected" "$file" || return 1
+}
+
+run_test test_subfolder_final_nul
 run_test test_subfolder_unreadable_exclude_message
 run_test test_subfolder_readopt_appends_current_path
 run_test test_subfolder_readonly_exclude_message
