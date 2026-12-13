@@ -28047,23 +28047,28 @@ _subfolder_exclude_file() {
     printf '%s\n' "$file"
 }
 
-# Under the claims lock, record only rules absent before our append.
+# Rebuild ownership from the current three patterns. A recorded rule may
+# still need appending if the last adoption stopped after the atomic write.
 _subfolder_add_lines() {
-    local file="$1" record="$2" rel="$3" path line owned=""
+    local file="$1" record="$2" rel="$3" path line owned="" missing=""
     for path in .cs/ CLAUDE.local.md .claude/settings.local.json; do
         line=$(_exclude_line_escaped "$rel" "$path") || return 1
-        if [ -f "$file" ]; then
-            if grep -Fqx -- "$line" "$file"; then continue; else [ "$?" = 1 ] || return 1; fi
+        if [ -f "$file" ] && grep -Fqx -- "$line" "$file"; then
+            [ -f "$record" ] || continue
+            grep -Fqx -- "$line" "$record" || { [ "$?" = 1 ] && continue; return 1; }
+        else
+            [ "$?" = 1 ] || return 1
+            missing="$missing$line"$'\n'
         fi
         owned="$owned$line"$'\n'
     done
     cs_write_atomic "$record" printf '%s' "$owned" || return 1
-    [ -n "$owned" ] || return 0
+    [ -n "$missing" ] || return 0
     mkdir -p "$(dirname "$file")" || return 1
     if [ -s "$file" ] && [ -n "$(tail -c 1 "$file")" ]; then
-        owned=$'\n'"$owned"
+        missing=$'\n'"$missing"
     fi
-    printf '%s' "$owned" >> "$file"
+    printf '%s' "$missing" >> "$file"
 }
 
 _adopt_subfolder() {
