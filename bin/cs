@@ -28166,7 +28166,7 @@ _subfolder_add_lines() {
     set --
     for path in .cs/ CLAUDE.local.md .claude/settings.local.json; do
         line=$(_exclude_line_escaped "$rel" "$path") || return 1
-        if [ -f "$file" ] && grep -Fqx -- "$line" "$file"; then
+        if [ -f "$file" ] && grep -Fqx -- "$line" "$file" 2>/dev/null; then
             [ -f "$record" ] && [ "$origin" -ef "$file" ] || continue
             grep -Fqx -- "$line" "$record" || { [ "$?" = 1 ] && continue; return 1; }
         else
@@ -28188,7 +28188,7 @@ _subfolder_add_lines() {
     cs_write_atomic "$record" printf '%s' "$owned" || return 1
     [ -n "$missing" ] || return 0
     mkdir -p "$(dirname "$file")" || return 1
-    if [ -s "$file" ] && [ -n "$(tail -c 1 "$file")" ]; then
+    if [ -s "$file" ] && [ -n "$(tail -c 1 "$file" 2>/dev/null)" ]; then
         missing=$'\n'"$missing"
     fi
     printf '%s' "$missing" 2>/dev/null >> "$file"
@@ -28199,6 +28199,9 @@ _adopt_subfolder() {
     file=$(_subfolder_exclude_file "$dir") || error "cs -adopt: cannot locate Git excludes for $rel."
     if [ -L "$record" ] || [ -L "$file" ]; then
         error "cs -adopt: refusing a linked exclude file for $rel."
+    fi
+    if [ -f "$file" ] && [ ! -r "$file" ]; then
+        error "cs -adopt: cannot read Git excludes for $rel at $file."
     fi
     root=$(_claims_root) || error "cs -adopt: cannot locate checkout claims."
     _cs_lock "$root/.mutex.lock" 10 || error "cs -adopt: cannot lock checkout claims."
