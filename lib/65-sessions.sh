@@ -760,13 +760,16 @@ _exclude_lines_drop() {
         fi
     fi
     file=$(_subfolder_exclude_file "$dir" 2>/dev/null) || error "cs -rm: cannot locate Git excludes using $ancestor/.git."
-    # Resolve Git's relative answer without following the final entry.
+    local origin failure="cs -rm: cannot update Git exclude file $file."
+    origin=$(_exclude_origin "$record") || error "cs -rm: cannot read Git exclude record ${record%/*}/exclude-file."
+    [ ! -L "$file" ] || error "$failure"
+    if [ -n "$origin" ] && [ ! "$origin" -ef "$file" ]; then
+        exclude_note=$(_exclude_previous_report "$record" "$origin" "$file") ||
+            error "cs -rm: cannot read Git exclude file $origin."
+        return 0
+    fi
     if [ ! -e "$file" ] && _exclude_path_missing "$file"; then return 0; fi
-    local parent
-    parent=$(cd -P -- "$(dirname "$file")" 2>/dev/null && pwd -P) || error "cs -rm: cannot update Git exclude file $file."
-    file="$parent/exclude"
-    local failure="cs -rm: cannot update Git exclude file $file."
-    [ -f "$file" ] && [ ! -L "$file" ] && [ -r "$file" ] || error "$failure"
+    [ -f "$file" ] && [ -r "$file" ] || error "$failure"
     set --
     for path in .cs/ CLAUDE.local.md .claude/settings.local.json; do
         case "$prefix" in ''|*$'\n'*) break ;; esac

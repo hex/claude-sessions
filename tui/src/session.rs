@@ -1561,12 +1561,43 @@ fn drop_exclude_lines(path: &Path, name: &str, notes: &mut Vec<RemovalNote>) -> 
     }
     let file = path.join(std::ffi::OsStr::from_bytes(&git(&["--git-path", "info/exclude"])?));
     let parent = match file.parent().unwrap().canonicalize() {
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(e) if e.kind() == ErrorKind::NotFound => file.parent().unwrap().parent().unwrap().canonicalize()?.join("info"),
         Err(_) => return Err(Error::other(format!("cannot update Git exclude file {}.", file.display()))),
         Ok(parent) => parent,
     };
     let file = parent.join("exclude");
     let failure = || Error::other(format!("cannot update Git exclude file {}.", file.display()));
+    let destination = record.with_file_name("exclude-file");
+    let invalid = || Error::other(format!("cannot read Git exclude record {}.", destination.display()));
+    let origin = match destination.symlink_metadata() {
+        Err(e) if e.kind() == ErrorKind::NotFound && owned.is_empty() => return Ok(()),
+        Ok(m) if m.is_file() => fs::read(&destination).map_err(|_| invalid())?,
+        _ => return Err(invalid()),
+    };
+    let bytes = origin.strip_suffix(b"\n").unwrap_or(&origin);
+    let old = Path::new(std::ffi::OsStr::from_bytes(bytes));
+    if !old.is_absolute() || bytes.contains(&b'\n') || bytes.contains(&0) { return Err(invalid()); }
+    if file.is_symlink() { return Err(failure()); }
+    if !same_file(old, &file) {
+        let mut report = format!(
+            "Git exclude rules were not removed because they were written to {}, not {}.",
+            old.display(), file.display()
+        );
+        let unreadable = || Error::other(format!("cannot read Git exclude file {}.", old.display()));
+        match old.symlink_metadata() {
+            Err(e) if e.kind() == ErrorKind::NotFound => {}
+            Ok(m) if m.is_file() => {
+                let contents = fs::read(old).map_err(|_| unreadable())?;
+                for rule in contents.split(|&b| b == b'\n').filter(|s| recorded.contains(*s)) {
+                    report.push('\n');
+                    report.push_str(&String::from_utf8_lossy(rule));
+                }
+            }
+            _ => return Err(unreadable()),
+        }
+        notes.push(RemovalNote::LeftBehind(report));
+        return Ok(());
+    }
     match file.symlink_metadata() {
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
         Ok(m) if m.is_file() => {}
