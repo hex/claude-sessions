@@ -463,6 +463,12 @@ pub enum StatusLevel {
     Info,
 }
 
+struct DeletePanel {
+    summary: String,
+    level: StatusLevel,
+    painted: bool,
+}
+
 const STATUS_EXPIRE_SECS: u64 = 4;
 const FLASH_DURATION_MS: u64 = 400;
 const DELETE_COUNTDOWN_SECS: u64 = 2;
@@ -523,6 +529,7 @@ pub struct App {
     pub queue_input: TextInput,
     pub menu_selected: usize,
     pub status_message: Option<StatusMessage>,
+    delete_panel: Option<DeletePanel>,
     pub row_flashes: HashMap<String, (FlashKind, std::time::Instant)>,
     pub table_area: ratatui::layout::Rect,
     pub column_widths: Vec<u16>,
@@ -688,6 +695,7 @@ impl App {
             queue_input: TextInput::new(),
             menu_selected: 0,
             status_message: None,
+            delete_panel: None,
             row_flashes: HashMap::new(),
             visible_sort_columns: Vec::new(),
             lock_marker: session::lock_marker(),
@@ -1125,7 +1133,18 @@ impl App {
         }
     }
 
+    pub fn command_output_painted(&mut self) {
+        if let Some(panel) = &mut self.delete_panel {
+            panel.painted = true;
+        }
+    }
+
     pub fn handle_key(&mut self, key: KeyEvent) -> Action {
+        // The event loop drains queued keys before drawing. A repeated
+        // confirmation must not dismiss an unseen delete report.
+        if self.delete_panel.as_ref().is_some_and(|panel| !panel.painted) {
+            return Action::None;
+        }
         // Ctrl+C always quits
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
             return Action::Quit;
@@ -1153,6 +1172,8 @@ impl App {
                     } else {
                         self.mode = Mode::Secrets { list, revealed: None };
                     }
+                } else if let Some(panel) = self.delete_panel.take() {
+                    self.set_status(panel.summary, panel.level);
                 }
                 Action::None
             }
@@ -2174,6 +2195,7 @@ impl App {
                 text: format!("{summary}\n\n{}", reports.join("\n\n")),
                 then: ReturnTo::Normal,
             };
+            self.delete_panel = Some(DeletePanel { summary, level, painted: false });
         }
     }
 

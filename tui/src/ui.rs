@@ -297,7 +297,10 @@ pub fn render(app: &mut App, frame: &mut Frame) {
         Mode::Rename => render_rename_dialog(app, frame),
         Mode::CreateSession => render_create_dialog(app, frame),
         Mode::Secrets { list, revealed } => render_secrets_popup(app, list, revealed.as_ref(), frame),
-        Mode::CommandOutput { text, .. } => render_command_output(text, p, frame),
+        Mode::CommandOutput { text, .. } => {
+            render_command_output(text, p, frame);
+            app.command_output_painted();
+        }
         Mode::Changelog => render_changelog(app, frame),
         Mode::Legend => render_legend(app, frame),
         _ => {}
