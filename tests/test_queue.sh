@@ -130,6 +130,32 @@ test_queue_clear_removes_the_rotation_files() {
     assert_not_exists "$q/rotation-declined" "the declined list is removed" || return 1
 }
 
+test_queue_clear_disarms_only_active_rotation() {
+    local q="$CLAUDE_SESSION_META_DIR/local" row forced
+    for row in matching other absent; do
+        forced=X
+        [ "$row" != other ] || forced=Y
+        "$CS_BIN" -queue add "task" >/dev/null || return 1
+        if [ "$row" != absent ]; then
+            printf 'X\nabcd1234\n0\nh.md\n' > "$q/rotation"
+        fi
+        printf 'h.md\n' > "$q/pending-handoff"
+        printf '%s\n' "$forced" > "$q/cs.forced"
+        "$CS_BIN" -queue clear >/dev/null || return 1
+        assert_not_exists "$q/rotation" "$row: no rotation" || return 1
+        if [ "$row" = absent ]; then
+            assert_eq "h.md" "$(cat "$q/pending-handoff")" "unrelated handoff stays" || return 1
+        else
+            assert_not_exists "$q/pending-handoff" "$row: rotation disarmed" || return 1
+        fi
+        if [ "$row" = matching ]; then
+            assert_not_exists "$q/cs.forced" "matching force removed" || return 1
+        else
+            assert_eq "$forced" "$(cat "$q/cs.forced")" "$row: force stays" || return 1
+        fi
+    done
+}
+
 test_queue_start_sets_armed() {
     "$CS_BIN" -queue start >/dev/null 2>&1
     assert_file_contains "$CLAUDE_SESSION_META_DIR/local/queue.state" "armed" "start arms" || return 1
@@ -423,6 +449,7 @@ run_test test_queue_rm_removes_by_index
 run_test test_queue_rm_rejects_an_index_past_the_end
 run_test test_queue_clear_empties_and_resets_state
 run_test test_queue_clear_removes_the_rotation_files
+run_test test_queue_clear_disarms_only_active_rotation
 run_test test_queue_start_sets_armed
 run_test test_queue_start_records_how_the_tasks_run
 run_test test_queue_start_refuses_an_unknown_mode
