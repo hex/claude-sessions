@@ -949,6 +949,52 @@ CLAUDE.local.md
 .cs-tmp.*
 '
 
+test_adopt_and_two_opens_keep_covered_git_files() {
+    local dir="$TEST_TMPDIR/covered" file status i
+    git init -q "$dir" || return 1
+    printf '%s\n' .cs/ .claude/settings.local.json CLAUDE.local.md .obsidian/ > "$dir/.gitignore"
+    printf '*.txt text\n' > "$dir/.gitattributes"
+    printf '.cs-tmp.*\n' >> "$dir/.git/info/exclude"
+    printf '%s\n' '.cs/memory/MEMORY.md merge=ours' '.cs/timeline.jsonl merge=union' \
+        '.cs/memory/narrative.*.md merge=union' '.cs/memory/reference_memory_archive.md merge=union' \
+        > "$dir/.git/info/attributes"
+    git -C "$dir" add .gitignore .gitattributes && git -C "$dir" commit -qm project || return 1
+    for file in .gitignore .gitattributes; do
+        cp "$dir/$file" "$TEST_TMPDIR/$file" || return 1
+    done
+    (cd "$dir" && "$CS_BIN" -adopt covered-session) || return 1
+    for i in 1 2; do
+        "$CS_BIN" covered-session <<< "" || return 1
+    done
+    for file in .gitignore .gitattributes; do
+        cmp "$TEST_TMPDIR/$file" "$dir/$file" || { echo "  FAIL: $file changed"; return 1; }
+    done
+    status=$(git -C "$dir" status --porcelain -- .gitignore .gitattributes) || return 1
+    assert_eq "" "$status" "neither tracked file changed" || return 1
+}
+
+test_gitignore_appends_only_the_uncovered_rule() {
+    local dir="$TEST_TMPDIR/partial"
+    _locks_checkout "$dir" "$CS_GITIGNORE_ENTRIES" || return 1
+    grep -vxF -e '.cs/private/' -e '.cs/vault-mnt/' "$dir/.gitignore" > "$TEST_TMPDIR/expected" || return 1
+    cp "$TEST_TMPDIR/expected" "$dir/.gitignore" || return 1
+    printf '.cs/private/\n' >> "$dir/.git/info/exclude"
+    printf '.cs/vault-mnt/\n' >> "$TEST_TMPDIR/expected"
+    assert_eq "ran" "$(_ensure_gitignore "$dir")" "the update returns quietly" || return 1
+    cmp "$TEST_TMPDIR/expected" "$dir/.gitignore" || { echo "  FAIL: expected only .cs/vault-mnt/ appended"; return 1; }
+}
+
+test_adopt_appends_only_the_missing_merge_value() {
+    local dir="$TEST_TMPDIR/partial"
+    git init -q "$dir" || return 1
+    printf '%s\n' '.cs/memory/MEMORY.md merge=ours' '.cs/timeline.jsonl merge=union' > "$dir/.gitattributes"
+    printf '.cs/memory/narrative.*.md merge=union\n' > "$dir/.git/info/attributes"
+    cp "$dir/.gitattributes" "$TEST_TMPDIR/expected" || return 1
+    printf '.cs/memory/reference_memory_archive.md merge=union\n' >> "$TEST_TMPDIR/expected"
+    (cd "$dir" && "$CS_BIN" -adopt partial-session) || return 1
+    cmp "$TEST_TMPDIR/expected" "$dir/.gitattributes" || { echo "  FAIL: expected only the archive merge line appended"; return 1; }
+}
+
 # A project that lists cs's lock rules and then a negation (!*.lock) shows
 # the session locks to git, as the later line wins. Adopt appends the two
 # rules again at the end so they win; an open that runs the migration does
@@ -1927,6 +1973,9 @@ run_test test_adopt_gitignores_the_vault_mount
 run_test test_adopt_gitignores_a_private_directory_and_not_its_link
 run_test test_adopt_gitignores_atomic_write_temps
 run_test test_adopt_gitignores_the_session_locks
+run_test test_adopt_and_two_opens_keep_covered_git_files
+run_test test_gitignore_appends_only_the_uncovered_rule
+run_test test_adopt_appends_only_the_missing_merge_value
 run_test test_adopt_gitignores_the_session_locks_past_a_later_negation
 run_test test_gitignore_appends_the_overridden_lock_rules_once
 run_test test_gitignore_judges_a_tracked_lock_by_the_rules

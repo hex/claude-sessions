@@ -11372,18 +11372,26 @@ setup_merge_attributes() {
     local dir="$1"
     git -C "$dir" rev-parse --git-dir >/dev/null 2>&1 || return 0
     git -C "$dir" config merge.ours.driver true 2>/dev/null || _CS_MIGRATE_CLEAN=0
-    _append_merge_attribute_lines "$dir/.gitattributes"
+    _append_merge_attribute_lines "$dir/.gitattributes" "$dir"
 }
 
-# Append to an attributes file each of cs's merge lines it lacks. A line
-# counts as present only as a whole line, the way git reads one (blanks and a
-# CR around it ignored), so one an earlier append glued onto the line before
-# is added again.
-_append_merge_attribute_lines() {  # file
-    local attrs="$1" line
+# For a project's .gitattributes, skip rules git already applies. The
+# clone-local caller needs the lines in info/attributes for other worktrees
+# too, so it passes no checkout and checks only that file.
+_append_merge_attribute_lines() {  # file [checkout]
+    local attrs="$1" dir="${2:-}" line probe result
     for line in '.cs/memory/MEMORY.md merge=ours' '.cs/timeline.jsonl merge=union' \
             '.cs/memory/narrative.*.md merge=union' '.cs/memory/reference_memory_archive.md merge=union'; do
-        _attribute_line_present "$attrs" "$line" || _append_attribute_line "$attrs" "$line"
+        _attribute_line_present "$attrs" "$line" && continue
+        if [ -n "$dir" ]; then
+            probe="${line%% *}"
+            probe="${probe/\*/example}"
+            if result=$(_cs_git_at "$dir" check-attr merge -- "$probe" 2>/dev/null) &&
+                    [ "$result" = "$probe: merge: ${line##*=}" ]; then
+                continue
+            fi
+        fi
+        _append_attribute_line "$attrs" "$line"
     done
 }
 
@@ -27945,7 +27953,7 @@ CLAUDE.local.md
 .cs-tmp.*
 ENTRIES
     )
-    local line append
+    local line append probe
     while IFS= read -r line; do
         [ -z "$line" ] && continue
         [[ "$line" == \#* ]] && continue
@@ -27953,6 +27961,14 @@ ENTRIES
         # `!.cs/local/` mentions the entry without ignoring the path.
         append=""
         if ! grep -qxF -- "$line" "$gitignore" 2>/dev/null; then
+            # A broader rule or a local exclude can already hide this path.
+            # If git cannot answer, keep the whole-line check above.
+            case "$line" in
+                */) probe="${line}cs-probe" ;;
+                '.cs-tmp.*') probe=.cs-tmp.example ;;
+                *) probe="$line" ;;
+            esac
+            _cs_git_at "$target_dir" check-ignore -q --no-index -- "$probe" 2>/dev/null && continue
             append=yes
         else
             case "$line" in
