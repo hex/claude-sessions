@@ -13504,7 +13504,7 @@ save_checkpoint() {
     local session_dir="${CLAUDE_SESSION_DIR:-$(dirname "$meta_dir")}"
     local git_head git_status_lines
     git_head=$(git -C "$session_dir" rev-parse --short HEAD 2>/dev/null || echo "unknown")
-    git_status_lines=$(git -C "$session_dir" status --porcelain 2>/dev/null | head -20 || true)
+    git_status_lines=$(git -C "$session_dir" status --porcelain -- . 2>/dev/null | head -20 || true)
 
     # Write checkpoint file
     {
