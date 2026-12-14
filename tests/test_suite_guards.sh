@@ -50,6 +50,20 @@ _check_suite_registrations() {  # files...
     ' "$@"
 }
 
+test_guard_detects_late_transitive_helper() {
+    local file="$TEST_TMPDIR/test_order.sh" out rc=0
+    printf '%s\n' 'test_example() {' '    middle' '}' 'middle() { late; late; }' \
+        'run_test test_example' 'late() { :; }' 'report_results' > "$file"
+    out=$(_check_suite_registrations "$file" 2>&1) || rc=$?
+    assert_eq "  FAIL: $file:5: run_test test_example reaches late, defined below at line 6" \
+        "$out" "report the transitive helper once" || return 1
+    assert_eq 1 "$rc" "a late helper fails the guard" || return 1
+    printf '%s\n' 'test_example() {' '    middle' '}' 'middle() { late; late; }' \
+        'late() { :; }' 'run_test test_example' 'report_results' > "$file"
+    out=$(_check_suite_registrations "$file" 2>&1) || return 1
+    assert_eq "" "$out" "a helper defined before registration is available" || return 1
+}
+
 test_every_test_function_is_registered_before_results() {
     _check_suite_registrations "$REPO"/tests/test_*.sh
 }
@@ -101,6 +115,7 @@ test_release_tags_match_changelog_headings() {
     _check_release_headings "$REPO" "$REPO/CHANGELOG.md"
 }
 
+run_test test_guard_detects_late_transitive_helper
 run_test test_every_test_function_is_registered_before_results
 run_test test_release_tags_match_changelog_headings
 
