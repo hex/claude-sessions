@@ -44,7 +44,7 @@ All notable changes to cs are documented here. Release notes are also available 
 
 ### Fixes
 - When both Perl commands fail while listing files from `.worktreeinclude`, cs now shows both errors in pipeline order. (#1327)
-- On a volume that ignores letter case, cs now uses the spelling on disk even for names that look like numbers. Typing `3E8` for `3e8` keeps `3e8` in the session lock, Claude’s name and the group roster. (#1290)
+- On a volume that ignores letter case, cs now uses the spelling on disk even for names that look like numbers. Typing `3E8` for `3e8` keeps `3e8` in the session lock, Claude's name and the group roster. (#1290)
 - Memory reference checks skip slash-separated names such as `thread/queue/add` when their first segment is absent from the session root (#1299).
 - `cs -spawn` and `--remote` show the configured `CS_TMUX_BIN` in attach and switch-client commands, including paths with spaces (#1286).
 - Autosave keeps edits to project files even when git ignores `.cs/` or a directory that holds the session's vault. It leaves the vault out of the snapshot even when a link spells the folder's name in another letter case.
