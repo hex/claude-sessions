@@ -338,10 +338,12 @@ main() {
     # Validate inputs
     local wt_base="" wt_task=""
     if cs_split_worktree_name "$session_name"; then
-        wt_base="$CS_WT_BASE"
-        wt_task="$CS_WT_TASK"
+        wt_base=$(_on_disk_entry_name "$CS_WT_BASE")
+        session_name=$(_on_disk_entry_name "$wt_base@$CS_WT_TASK")
+        wt_task="${session_name#*@}"
     else
         validate_session_name "$session_name"
+        session_name=$(_on_disk_session_name "$session_name")
     fi
 
     # Parse session subcommands with a while loop to support flag combinations
@@ -540,7 +542,8 @@ main() {
                 # Validate the same way the launch path does, so a feature name with
                 # path separators is rejected before any filesystem lookup.
                 cs_split_worktree_name "$session_name@$1" >/dev/null
-                merge_feature="$1"
+                merge_feature=$(_on_disk_entry_name "$session_name@$1")
+                merge_feature="${merge_feature#*@}"
                 shift
                 ;;
             --force)
@@ -575,8 +578,6 @@ main() {
     if [ -n "$remote_mode" ] && [ -z "$remote_flag" ]; then
         error "--permission-mode is an option of --remote: cs $session_name --remote --permission-mode $remote_mode"
     fi
-    # A launch opens the session under the name it has on disk.
-    [ -n "$wt_base" ] || session_name=$(_on_disk_session_name "$session_name")
     local remote_in_window=""
     if [ -n "$remote_flag" ]; then
         [ -z "$force_flag" ] \

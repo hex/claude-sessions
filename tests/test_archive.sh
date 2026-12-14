@@ -374,7 +374,7 @@ test_archive_base_with_a_live_feature_from_itself_and_a_plain_shell() {
 
 # A volume that ignores letter case finds receiver under RECEIVER, so the base
 # named in another case is the same base and is refused the same way, from
-# another base and from a sibling feature.
+# another base and from a sibling feature, under its name on disk.
 test_archive_base_named_in_another_case_refused_while_its_feature_is_live() {
     _archive_session "receiver"
     _archive_session "receiver@x"
@@ -387,7 +387,7 @@ test_archive_base_named_in_another_case_refused_while_its_feature_is_live() {
         rc=0
         out=$(CLAUDE_SESSION_NAME="$caller" "$CS_BIN" -archive RECEIVER --force 2>&1) || rc=$?
         assert_eq "1" "$rc" "archiving RECEIVER from $caller exits 1" || { kill "$live_pid"; wait "$live_pid" 2>/dev/null; return 1; }
-        assert_eq "Error: session $caller cannot archive session RECEIVER while its feature receiver@x is live (pid $live_pid); --force does not override that from another session. Close receiver@x first." \
+        assert_eq "Error: session $caller cannot archive session receiver while its feature receiver@x is live (pid $live_pid); --force does not override that from another session. Close receiver@x first." \
             "$out" "the refusal from $caller names the live feature" || { kill "$live_pid"; wait "$live_pid" 2>/dev/null; return 1; }
         assert_not_exists "$CS_SESSIONS_ROOT/receiver/.cs/archived" "no marker written" || { kill "$live_pid"; wait "$live_pid" 2>/dev/null; return 1; }
     done

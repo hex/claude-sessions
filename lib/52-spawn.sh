@@ -393,6 +393,7 @@ run_spawn() {
     else
         validate_session_name "$name"
     fi
+    name=$(_on_disk_session_name "$name")
     if [ -n "$unattended" ]; then
         _require_unattended_brief "$brief" "$name"
         _unattended_spawn_precheck "$name"
@@ -407,6 +408,7 @@ run_spawn() {
         ( validate_session_name "$spawner" ) >/dev/null 2>&1 \
             || error "cs -spawn: CLAUDE_SESSION_NAME is not a session name: $spawner"
     fi
+    [ -z "$spawner" ] || spawner=$(_on_disk_session_name "$spawner")
     # The spawn's own window runs a seed's tasks and brief unasked, so a seed
     # for a session that already exists is work handed to that session's
     # user. Another session's work goes through task mail they accept; a
@@ -422,7 +424,7 @@ run_spawn() {
         _job_check_takeable "$spawner" "$job" "$name"
     elif [ -n "$spawner" ] && { [ "${#tasks[@]}" -gt 0 ] || [ -n "$brief" ]; } \
         && is_session_dir "$SESSIONS_ROOT/$name" \
-        && ! { [ "$name" != "${name%%@*}" ] && [ "$spawner" = "${name%%@*}" ]; }; then
+        && ! { [ "$name" != "${name%%@*}" ] && _feature_of_base "$name" "$spawner"; }; then
         error "$refusal"
     fi
     _spawn_precheck "$name" "$name" "cs -spawn" "${job:+$spawner/$job}"

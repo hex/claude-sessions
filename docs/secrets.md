@@ -106,6 +106,18 @@ The command is the first word that is not an option, and every later word belong
 
 Pass the value as an argument only to a tool that takes it no other way. The secrets section of a session's `CLAUDE.local.md` gives Claude the same order.
 
+### Mixed-case feature secrets
+
+On a case-insensitive volume, `Alpha@legacy` uses the secrets of its base `alpha`. Older versions may have stored Keychain entries under `Alpha`. The explicit `--session` option preserves the spelling you give it.
+
+A full move with `cs -secrets --session Alpha rename alpha` requires the old directory to be gone and the new one to exist. It refuses to merge into an occupied destination. On case-insensitive APFS both spellings reach the same directory and write lock, so the move cannot run even when the destination is empty.
+
+For separate Keychain entries, use the Keychain backend and follow these steps.
+
+1. Compare `cs -secrets --session Alpha list` and `cs -secrets --session alpha list`. Leave any existing destination key in place until you decide which value to keep.
+2. For each missing key, copy its value through stdin, for example `cs -secrets --session Alpha get -n K1 | cs -secrets --session alpha set K1`.
+3. Verify that the new key works. Only use `cs -secrets --session Alpha delete K1` after confirming the old entry is separate and no longer needed. If both spellings reach the same store, leave it alone.
+
 ### Renaming a session
 
 cs-secrets keys every store by the session's name: the Keychain entries `cs:<session>:<name>`, the encrypted store `~/.cs-secrets/<session>.enc`, and the age pins and digest record under `~/.cs-secrets/sessions/<session>/`. The picker's rename moves them with the session by running `rename` after it moves the directory. If `rename` refuses, fails, or gets a Ctrl-C or `kill`, it first puts back every value it moved, and the picker moves the directory and any staged spawn files back: the session keeps its old name and every secret reads under it. If `rename` cannot put a value back, or `kill -9` ends it, it keeps its marker; the session then keeps the new name and the picker shows ``Rename incomplete: run `cs -secrets --session <old> rename <new>` ``; that command finishes the move.

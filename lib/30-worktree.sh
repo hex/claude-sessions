@@ -726,32 +726,28 @@ _warn_memory_index_changed() {  # base_dir ref
 # line. Glob the sessions root then ask git to confirm each candidate — the
 # reverse direction would enumerate the main checkout, and for an adopted base
 # it would also enumerate the underlying project's own worktrees, which are not
-# cs sessions at all. Asking git for the path on both sides is what makes this
-# survive a directory whose two spellings differ, exactly as
-# _doctor_check_worktrees does.
+# cs sessions at all. Older features may spell the base differently.
 _worktree_features() {  # base_name
-    local base_name="$1"
-    local base_dir d name task d_real registered
+    local base_name="$1" base_dir d name task registered line
     base_dir=$(_resolve_session_dir "$base_name")
     [ -d "$base_dir" ] || return 0
     git -C "$base_dir" rev-parse --git-dir >/dev/null 2>&1 || return 0
 
     registered=$(git -C "$base_dir" worktree list --porcelain 2>/dev/null || true)
-
-    for d in "$SESSIONS_ROOT/$base_name"@*; do
+    for d in "$SESSIONS_ROOT/"*@*; do
         [ -d "$d" ] || continue
-        name=$(basename "$d")
+        name="${d##*/}"
+        _feature_of_base "$name" "$base_name" || continue
         task="${name#*@}"
         [ -n "$task" ] || continue
-        d_real=$(git -C "$d" rev-parse --show-toplevel 2>/dev/null) \
-            || d_real=$(cd -- "$d" 2>/dev/null && pwd -P || echo "$d")
-        case "
-$registered
-" in
-            *"
-worktree $d_real
-"*) printf '%s\n' "$task" ;;
-        esac
+        while IFS= read -r line; do
+            case "$line" in
+                "worktree "*)
+                    [ "$d" -ef "${line#worktree }" ] || continue
+                    printf '%s\n' "$task"
+                    break ;;
+            esac
+        done <<< "$registered"
     done
 }
 
@@ -763,7 +759,7 @@ _feature_readiness() {  # base_name task
     local base_name="$1" task="$2"
     local base_dir wt_dir wt_name branch
     base_dir=$(_resolve_session_dir "$base_name")
-    wt_name="$base_name@$task"
+    wt_name=$(_on_disk_entry_name "$base_name@$task")
     wt_dir="$SESSIONS_ROOT/$wt_name"
     branch=$(_read_local_state "$wt_dir/.cs/local/state" task_branch)
     [ -n "$branch" ] || branch="cs/$task"
@@ -1685,7 +1681,10 @@ retire_feature_worktree() {  # base_name task sha [--force] [--staged]
     [ -z "$staged" ] || export _CS_PLAIN_NAMES=1
     local base_dir
     base_dir=$(_resolve_session_dir "$base_name")
-    local wt_dir="$SESSIONS_ROOT/$base_name@$task"
+    local wt_name
+    wt_name=$(_on_disk_entry_name "$base_name@$task")
+    task="${wt_name#*@}"
+    local wt_dir="$SESSIONS_ROOT/$wt_name"
     local branch="cs/$task"
 
     [ -d "$base_dir" ] || error "Base session not found: $base_name"
@@ -1693,7 +1692,6 @@ retire_feature_worktree() {  # base_name task sha [--force] [--staged]
     _finish_progress_begin "$base_dir" "$task"
     _require_base_commit "$base_dir" "$base_name"
 
-    local wt_name="$base_name@$task"
     if [ "${CLAUDE_SESSION_NAME:-}" = "$wt_name" ]; then
         error "This is the '$wt_name' conversation itself, and a worktree can't remove the directory it is running in. Close this session, then run /finish $task in '$base_name'."
     fi
@@ -2335,9 +2333,11 @@ integrate_feature_worktree() {  # base_name task sha [--from-remote [--ci-green]
     [ -z "$ci_green" ] || [ -n "$from_remote" ] || error "$usage (--ci-green needs --from-remote: it describes the landing commit's checks on origin)"
     [ $# -gt 0 ] || error "$usage (a gate command is required; pass -- true to run none)"
 
-    local base_dir wt_dir branch
+    local base_dir wt_dir wt_name branch
     base_dir=$(_resolve_session_dir "$base_name")
-    wt_dir="$SESSIONS_ROOT/$base_name@$task"
+    wt_name=$(_on_disk_entry_name "$base_name@$task")
+    task="${wt_name#*@}"
+    wt_dir="$SESSIONS_ROOT/$wt_name"
     branch="cs/$task"
     [ -d "$base_dir" ] || error "Base session not found: $base_name"
     [ -d "$wt_dir" ] || error "No worktree for feature '$task' (expected $wt_dir)"

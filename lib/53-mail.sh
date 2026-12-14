@@ -73,7 +73,7 @@ _mail_keep_sent() {  # line, fname
 # see. The newest match wins: 'from' when we received it, 'to' when we sent it.
 # Ordering is by filename, which is only a tie-break here — the peer is the same
 # at either end of a two-party thread.
-_mail_reply_peer() {  # maildir, thread -> "peer<TAB>parent id"; rc 1 unknown, 2 ambiguous
+_mail_reply_peer() {  # maildir, thread -> "peer<TAB>parent id"; rc 1 diagnosed, 2 ambiguous, 3 unknown
     local maildir="$1" id="$2" f found=1 seen="" peer="" parent="" to="" from=""
     # One jq per document covering both ends and the id; the loop runs in this
     # shell, so the last iteration's values are the newest message's.
@@ -87,6 +87,11 @@ EOF
             "$maildir"/out/*) peer="$to" ;;
             *)                peer="$from" ;;
         esac
+        # Old mail can spell the same peer differently on each side.
+        if [ -n "$peer" ]; then
+            validate_session_ref "$peer"
+            peer=$(_on_disk_session_name "$peer")
+        fi
         # Six hex digits repeat eventually — a mailbox accumulates roots without
         # bound — and a repeat would merge two unrelated transcripts. Refusing
         # beats guessing: a misrouted reply lands in a stranger's conversation.
@@ -99,7 +104,7 @@ EOF
                esac ;;
         esac
     done < <(_mail_thread_files "$maildir" "$id" 2>/dev/null)
-    [ "$found" = 0 ] || return 1
+    [ "$found" = 0 ] || return 3
     # Unit separator, not tab: tab is IFS whitespace, so bash collapses runs of
     # it and an empty peer would shift the parent id into the caller's first
     # field — silently turning "cannot tell who" into a confident wrong answer.
@@ -124,6 +129,10 @@ _mail_send() {  # target, [--kind|-k KIND] [--reply THREAD] body
         esac
         shift
     done
+    if [ -n "$target" ]; then
+        validate_session_ref "$target"
+        target=$(_on_disk_session_name "$target")
+    fi
     if [ -n "$reply_thread" ]; then
         [ -n "${CLAUDE_SESSION_META_DIR:-}" ] \
             || error "cs -msg --reply resolves the thread from a session's mailbox; run it inside a session"
@@ -133,7 +142,8 @@ _mail_send() {  # target, [--kind|-k KIND] [--reply THREAD] body
         case "$rc" in
             0) : ;;
             2) error "thread $reply_thread names more than one correspondent; it is not a single conversation" ;;
-            *) error "No such thread: $reply_thread (cs -msg log lists them)" ;;
+            3) error "No such thread: $reply_thread (cs -msg log lists them)" ;;
+            *) exit "$rc" ;;  # The peer validation already reported the error.
         esac
         IFS=$'\037' read -r derived reply_parent <<< "$pair"
         # An explicit target must EQUAL the derived peer. Accepting a different
@@ -161,13 +171,14 @@ _mail_send() {  # target, [--kind|-k KIND] [--reply THREAD] body
         ( validate_session_name "$sender" ) >/dev/null 2>&1 \
             || error "cs -msg: CLAUDE_SESSION_NAME is not a session name: $sender"
     fi
+    [ -z "$sender" ] || sender=$(_on_disk_session_name "$sender")
     validate_session_ref "$target"
     local target_dir="$SESSIONS_ROOT/$target"
     is_session_dir "$target_dir" || error "No such session: $target"
     # Mail lands in a session that is not opened for it, from either form of
     # cs -msg, so the open's refusals run here first (Codex r3 #2).
     cs_assert_local_untracked "$target_dir"
-    if [ "$target" = "${CLAUDE_SESSION_NAME:-}" ]; then
+    if [ "$target" = "$sender" ]; then
         error "Refusing to send mail to the current session"
     fi
     case "$kind" in notify|task|text|result) : ;; *) error "Unknown kind: $kind (notify|task|text|result)";; esac
@@ -226,7 +237,7 @@ _mail_send() {  # target, [--kind|-k KIND] [--reply THREAD] body
     # is never written in plaintext outside it. printf adds nothing to it.
     if ! line=$(printf '%s' "$body" | jq -cn --rawfile body /dev/stdin --arg id "$id" --argjson ts "$now" \
         --arg thread "$thread" --arg to "$target" --arg parent "$reply_parent" \
-        --arg from "${CLAUDE_SESSION_NAME:-}" --arg actor "$(cs_actor_slug)" \
+        --arg from "$sender" --arg actor "$(cs_actor_slug)" \
         --arg kind "$kind" --arg job "$_MAIL_JOB_ID" \
         '{id:$id, ts:$ts, thread:$thread,
           in_reply_to:(if $parent == "" then null else $parent end),

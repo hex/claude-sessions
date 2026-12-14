@@ -1169,6 +1169,18 @@ test_launch_seed_queues_into_the_vault() {
     assert_output_contains "$out" "armed with 1 task(s)" "kick present" || return 1
 }
 
+test_base_can_brief_its_existing_mixed_case_feature() {
+    create_test_session alpha >/dev/null
+    [ -d "$CS_SESSIONS_ROOT/Alpha" ] || return 77
+    create_test_session Alpha@feat >/dev/null
+    local brief="$TEST_TMPDIR/brief.md" rc=0
+    _feature_brief "$brief"
+    CLAUDE_SESSION_NAME=alpha "$CS_BIN" -spawn Alpha@feat --brief "$brief" >/dev/null || rc=$?
+    assert_eq 0 "$rc" "alpha owns Alpha@feat" || return 1
+    assert_eq Alpha@feat.seed "$(ls "$CS_SESSIONS_ROOT/.spawn")" "seed uses the feature entry" || return 1
+}
+run_test test_base_can_brief_its_existing_mixed_case_feature
+
 run_test test_spawn_rejects_bad_names_and_missing_tmux
 run_test test_spawn_rejects_live_target
 run_test test_spawn_writes_seed_and_opens_window

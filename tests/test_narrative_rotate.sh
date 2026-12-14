@@ -1266,6 +1266,20 @@ run_test test_named_rotate_under_budget_is_a_noop
 run_test test_named_rotate_from_another_session_refuses_a_live_target
 run_test test_named_rotate_from_a_plain_shell_rotates_a_live_session
 run_test test_named_rotate_from_a_base_rotates_its_live_feature
+
+test_base_rotates_its_live_legacy_feature() {
+    local wt="$CS_SESSIONS_ROOT/Alpha@legacy" rc=0
+    mkdir -p "$CS_SESSIONS_ROOT/alpha/.cs" "$wt/.cs/local" "$wt/.cs/memory"
+    [ -d "$CS_SESSIONS_ROOT/Alpha" ] || return 77
+    printf 'cs_base: Alpha\n' > "$wt/.cs/local/state"
+    _make_narrative "$wt/.cs/memory/narrative.alice.md" 10 500
+    echo "$$" > "$wt/.cs/session.lock"
+    CLAUDE_SESSION_NAME=alpha "$CS_BIN" alpha@legacy -narrative rotate >/dev/null || rc=$?
+    assert_eq 0 "$rc" "alpha rotates its live legacy feature" || return 1
+    assert_file_not_contains "$wt/.cs/memory/narrative.alice.md" "section 1$" "oldest section archived" || return 1
+}
+
+run_test test_base_rotates_its_live_legacy_feature
 run_test test_named_rotate_refuses_an_unknown_session
 run_test test_named_rotate_refuses_a_timeline_linked_out_of_the_session
 run_test test_rotate_snapshot_name_is_not_predictable

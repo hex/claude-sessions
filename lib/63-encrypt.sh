@@ -10,11 +10,6 @@ _encrypt_container_path() {  # session_name
 # Every precondition, checked before anything is written.
 _encrypt_refuse() {  # session_name
     local name="$1" dir meta sub container
-    [ "$(uname -s)" = "Darwin" ] || error "cs -encrypt needs macOS (diskutil); Linux is not supported yet."
-    case "$name" in
-        *@*) error "$name: encrypt the base session, not a feature worktree." ;;
-    esac
-    validate_session_name "$name"
     dir="$SESSIONS_ROOT/$name"
     [ -e "$dir" ] || [ -L "$dir" ] || error "No such session: $name"
     [ -L "$dir" ] && error "$name: an adopted session cannot be encrypted; its .cs/ lives in the project checkout."
@@ -657,6 +652,12 @@ _move_plain_conversations_under_mutex() {  # session_name, session_dir, plain_di
 run_encrypt() {
     [ $# -eq 1 ] || error "Usage: cs -encrypt <name>"
     local name="$1" meta container mnt sub taken=0 password="" again="" out transcripts moved move_rc=0 stayed=""
+    [ "$(uname -s)" = "Darwin" ] || error "cs -encrypt needs macOS (diskutil); Linux is not supported yet."
+    case "$name" in
+        *@*) error "$name: encrypt the base session, not a feature worktree." ;;
+    esac
+    validate_session_name "$name"
+    name=$(_on_disk_session_name "$name")
     _encrypt_refuse "$name"
     meta="$SESSIONS_ROOT/$name/.cs"
     # Hold the session lock while the password prompts run, so an open in

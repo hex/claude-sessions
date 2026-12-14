@@ -74,6 +74,7 @@ validate_session_ref() {  # name
     case "${1:-}" in
         '') error "Session name cannot be empty" ;;
         .|..) error "Session name cannot be '.' or '..'" ;;
+        *$'\n'*) error "Session name cannot contain a newline" ;;
         */*|*\\*) error "Session name cannot contain a path separator: $1" ;;
     esac
     cs_refuse_claude_name "$1"

@@ -107,19 +107,40 @@ is_session_dir() {
     [ -d "$1/.cs" ] || [ -f "$1/CLAUDE.md" ]
 }
 
-# The name the session <name> finds has on disk. On a volume that ignores
-# letter case, Alpha finds the session alpha, and the lock, the name claude
-# is given and every other surface must say alpha. <name> itself when an
-# entry has exactly that name, or when nothing under the root matches it.
+# Validate typed names before command substitution, which strips final
+# newlines. A new feature inherits the base's spelling. An existing feature
+# keeps its own entry, even if an older cs wrote Alpha@task under base alpha.
 _on_disk_session_name() {  # name
-    if [ ! -e "$SESSIONS_ROOT/$1" ] && [ ! -L "$SESSIONS_ROOT/$1" ]; then
-        printf '%s\n' "$1"
-        return 0
+    local name="$1"
+    case "$name" in
+        *@*) name="$(_on_disk_entry_name "${name%%@*}")@${name#*@}" ;;
+    esac
+    _on_disk_entry_name "$name"
+}
+
+# Let the filesystem decide whether this spelling exists. An exact listing
+# always wins (Alpha and alpha can coexist). Pass the name literally to awk
+# and compare strings even for numeric names such as 01 and 1.
+_on_disk_entry_name() {  # name
+    local found=""
+    if [ -e "$SESSIONS_ROOT/$1" ] || [ -L "$SESSIONS_ROOT/$1" ]; then
+        found=$(ls -1A "$SESSIONS_ROOT" | env LC_ALL=C CS_ENTRY_NAME="$1" awk '
+            BEGIN { name = ENVIRON["CS_ENTRY_NAME"] }
+            ($0 "") == (name "") { exact = 1 }
+            found == "" && tolower($0) == tolower(name) { found = $0 }
+            END { if (!exact) print found }')
     fi
-    ls -1A "$SESSIONS_ROOT" | awk -v name="$1" '
-        ($0 "") == (name "") { exact = 1 }
-        found == "" && tolower($0) == tolower(name) { found = $0 }
-        END { print (exact || found == "") ? name : found }'
+    printf '%s\n' "${found:-$1}"
+}
+
+# Compare a legacy feature or run record with a resolved base. Distinct
+# adopted links to the same checkout still have separate session names.
+_feature_of_base() {  # feature, base
+    local prefix="${1%%@*}"
+    [ "$prefix" = "$2" ] || {
+        [ "$SESSIONS_ROOT/$prefix" -ef "$SESSIONS_ROOT/$2" ] &&
+            [ "$(_on_disk_entry_name "$prefix")" = "$2" ]
+    }
 }
 
 # The one name of the session the sessions-root entry <name> leads to: the
@@ -540,7 +561,11 @@ remove_session() {
             -*) error "Unknown remove option: $arg. Usage: cs -remove <session-name>... [--force [--delete-files]]" ;;
             *)
                 [ -n "$arg" ] || error "Usage: cs -remove <session-name>... [--force] (empty session name)"
-                names+=("$arg") ;;
+                case "$arg" in
+                    .|..|*/*|*$'\n'*) error "Invalid session name: $arg" ;;
+                esac
+                cs_refuse_claude_name "$arg"
+                names+=("$(_on_disk_session_name "$arg")") ;;
         esac
     done
     [ "${#names[@]}" -ge 1 ] || error "Usage: cs -remove <session-name>... [--force]"
@@ -765,14 +790,6 @@ _remove_one_session() {
     local force="${2:-}"
     local delete_files="${3:-}"
     [ -n "$session_name" ] || error "Refusing to remove an empty session name"
-
-    # Reject path traversal before any filesystem action: '.'/'..' and any
-    # name with a slash would resolve rm -rf outside the sessions root. A
-    # worktree name (<base>@<task>) has an @ but never a slash, so it passes.
-    case "$session_name" in
-        .|..|*/*) error "Invalid session name: $session_name" ;;
-    esac
-    cs_refuse_claude_name "$session_name"
 
     local session_dir="$SESSIONS_ROOT/$session_name"
 

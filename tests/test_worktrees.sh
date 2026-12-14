@@ -133,7 +133,7 @@ _session_hook() {  # start|end session_dir session_name conversation_id
     local input script=session-start.sh
     input=$(printf '{"session_id":"%s","source":"startup","hook_event_name":"SessionStart"}' "$4")
     if [ "$1" = end ]; then
-        script=session-end.sh
+        script="session-end.sh"
         input=$(printf '{"session_id":"%s","reason":"other","hook_event_name":"SessionEnd"}' "$4")
     fi
     printf '%s\n' "$input" \
@@ -8573,5 +8573,148 @@ run_test test_worktree_launch_names_claude_with_a_plus_and_keeps_the_at_in_its_e
 run_test test_worktree_open_refuses_a_running_claude_named_with_the_plus
 run_test test_worktree_open_refuses_a_running_claude_named_with_the_at
 run_test test_a_plus_name_is_refused_naming_the_at_form
+
+_legacy_feature() {
+    local wt="$CS_SESSIONS_ROOT/Alpha@legacy"
+    create_test_session_with_git alpha >/dev/null || return 1
+    [ -d "$CS_SESSIONS_ROOT/Alpha" ] || return 77
+    git -C "$CS_SESSIONS_ROOT/alpha" worktree add -q -b cs/legacy "$wt" || return 1
+    mkdir -p "$wt/.cs/local" || return 1
+    printf 'cs_base: Alpha\ncs_mode: tracked\ntask_branch: cs/legacy\n' > "$wt/.cs/local/state" || return 1
+    export CLAUDE_CODE_BIN="$TEST_TMPDIR/record-launch"
+    cat > "$CLAUDE_CODE_BIN" <<'STUB'
+#!/bin/bash
+printf '%s\n' "$CLAUDE_SESSION_NAME" "${CS_SECRETS_SESSION:-}" "$@" > "$0.log"
+STUB
+    chmod +x "$CLAUDE_CODE_BIN"
+}
+
+test_legacy_feature_launch_uses_the_bases_secrets() {
+    _legacy_feature || return $?
+    "$CS_BIN" alpha@legacy </dev/null >/dev/null || return 1
+    assert_eq $'Alpha@legacy\nalpha' "$(head -n 2 "$CLAUDE_CODE_BIN.log")" "feature and base use their own entries" || return 1
+    assert_eq 'cs_base: Alpha' "$(grep '^cs_base:' "$CS_SESSIONS_ROOT/Alpha@legacy/.cs/local/state")" "legacy record stays intact" || return 1
+}
+
+test_features_lists_legacy_spelling() {
+    _legacy_feature || return $?
+    local line
+    line=$("$CS_BIN" alpha -features --porcelain) || return 1
+    assert_eq legacy "$(_feat_field "$line" 1)" "legacy feature listed once" || return 1
+}
+
+test_finish_uses_the_base_entry() {
+    _legacy_feature || return $?
+    local rc=0
+    "$CS_BIN" ALPHA -finish legacy </dev/null >/dev/null || rc=$?
+    assert_eq 0 "$rc" "finish finds the legacy feature" || return 1
+    assert_eq alpha "$(head -n 1 "$CLAUDE_CODE_BIN.log")" "finish opens alpha" || return 1
+    assert_eq '/finish legacy' "$(grep '^/finish ' "$CLAUDE_CODE_BIN.log")" "finish names the task" || return 1
+}
+
+# Use only entries the filesystem can actually keep apart. Register both
+# tasks with one repository so Git membership alone cannot separate them.
+test_case_distinct_entries_keep_their_own_features() {
+    local other=Alpha line
+    create_test_session_with_git alpha >/dev/null || return 1
+    [ ! -d "$CS_SESSIONS_ROOT/Alpha" ] || other=beta
+    mkdir -p "$CS_SESSIONS_ROOT/$other/.cs" || return 1
+    git -C "$CS_SESSIONS_ROOT/alpha" worktree add -q -b cs/one "$CS_SESSIONS_ROOT/alpha@one" || return 1
+    git -C "$CS_SESSIONS_ROOT/alpha" worktree add -q -b cs/two "$CS_SESSIONS_ROOT/$other@two" || return 1
+    line=$("$CS_BIN" alpha -features --porcelain) || return 1
+    assert_eq one "$(_feat_field "$line" 1)" "a distinct base keeps its own feature" || return 1
+}
+
+test_base_archives_live_legacy_feature() {
+    _legacy_feature || return $?
+    local wt="$CS_SESSIONS_ROOT/Alpha@legacy" rc=0
+    echo "$$" > "$wt/.cs/session.lock"
+    CLAUDE_SESSION_NAME=alpha "$CS_BIN" -archive alpha@legacy --force >/dev/null || rc=$?
+    assert_eq 0 "$rc" "base archives live legacy feature" || return 1
+    assert_file_exists "$wt/.cs/archived" "feature marked archived" || return 1
+}
+
+test_base_removes_live_legacy_feature() {
+    _legacy_feature || return $?
+    local wt="$CS_SESSIONS_ROOT/Alpha@legacy" rc=0
+    echo "$$" > "$wt/.cs/session.lock"
+    CLAUDE_SESSION_NAME=alpha "$CS_BIN" -rm alpha@legacy --force --delete-files </dev/null >/dev/null || rc=$?
+    assert_eq 0 "$rc" "base removes live legacy feature" || return 1
+    assert_not_exists "$wt" "legacy feature removed" || return 1
+}
+
+test_legacy_feature_refuses_its_own_retire() {
+    _legacy_feature || return $?
+    local wt="$CS_SESSIONS_ROOT/Alpha@legacy" task sha err rc
+    sha=$(git -C "$wt" rev-parse HEAD) || return 1
+    echo "$$" > "$wt/.cs/session.lock"
+    for task in legacy LEGACY; do
+        rc=0
+        err=$(CLAUDE_SESSION_NAME=Alpha@legacy "$CS_BIN" alpha -retire-feature "$task" "$sha" 2>&1) || rc=$?
+        assert_eq 1 "$rc" "self-retire refused for $task" || return 1
+        assert_eq "Error: This is the 'Alpha@legacy' conversation itself, and a worktree can't remove the directory it is running in. Close this session, then run /finish legacy in 'alpha'." "$err" "self-retire names the feature" || return 1
+        assert_not_exists "$CS_SESSIONS_ROOT/alpha/.cs/local/retire-staged/legacy" "no stage written" || return 1
+        assert_dir "$wt" "feature survives" || return 1
+    done
+}
+
+test_integrate_uses_legacy_task_spelling() {
+    _legacy_feature || return $?
+    local sha out rc=0
+    sha=$(git -C "$CS_SESSIONS_ROOT/alpha" rev-parse HEAD) || return 1
+    out=$("$CS_BIN" alpha -integrate-feature LEGACY "$sha" -- true) || rc=$?
+    assert_eq 0 "$rc" "integrate resolves LEGACY" || return 1
+    assert_eq "already-integrated legacy $sha" "$out" "original branch spelling" || return 1
+}
+
+test_readiness_recognizes_the_legacy_features_own_lock() {
+    _legacy_feature || return $?
+    local ps_stub line
+    echo "$$" > "$CS_SESSIONS_ROOT/Alpha@legacy/.cs/session.lock"
+    ps_stub=$(fixed_parent_ps_stub "$$") || return 1
+    line=$(CLAUDE_SESSION_NAME=Alpha@legacy CS_PS_BIN="$ps_stub" "$CS_BIN" alpha -features --porcelain) || return 1
+    assert_eq none "$(_feat_field "$line" 9)" "the feature owns its lock" || return 1
+}
+
+test_collision_menu_opens_the_legacy_feature() {
+    _legacy_feature || return $?
+    local rc=0
+    echo "$$" > "$CS_SESSIONS_ROOT/alpha/.cs/session.lock"
+    CS_ASSUME_TTY=1 "$CS_BIN" alpha <<< 1 >/dev/null 2>&1 || rc=$?
+    assert_eq 0 "$rc" "menu selection succeeds" || return 1
+    assert_eq Alpha@legacy "$(head -n 1 "$CLAUDE_CODE_BIN.log")" "first choice opens the legacy feature" || return 1
+}
+
+run_test test_base_archives_live_legacy_feature
+run_test test_base_removes_live_legacy_feature
+run_test test_legacy_feature_refuses_its_own_retire
+run_test test_integrate_uses_legacy_task_spelling
+run_test test_readiness_recognizes_the_legacy_features_own_lock
+run_test test_collision_menu_opens_the_legacy_feature
+run_test test_legacy_feature_launch_uses_the_bases_secrets
+run_test test_features_lists_legacy_spelling
+run_test test_finish_uses_the_base_entry
+run_test test_case_distinct_entries_keep_their_own_features
+
+# On a volume that ignores letter case, Myproj@feat is a feature of myproj:
+# cs makes it as myproj@feat, and cs myproj -features lists it. Where letter
+# case tells names apart, Myproj is no session and nothing is made.
+test_feature_of_a_base_named_in_other_letter_case_is_made_under_the_base_on_disk() {
+    create_test_session_with_git "myproj" > /dev/null
+    local out rc=0 line
+    out=$("$CS_BIN" "Myproj@feat" < /dev/null 2>&1) || rc=$?
+    if [ -d "$CS_SESSIONS_ROOT/MYPROJ" ]; then
+        assert_eq "0" "$rc" "the feature opens: $out" || return 1
+        assert_eq "$(printf 'myproj\nmyproj@feat')" "$(ls "$CS_SESSIONS_ROOT")" "the feature is made under the base's name on disk" || return 1
+        line=$("$CS_BIN" myproj -features --porcelain 2>&1)
+        assert_eq "feat" "$(_feat_field "$line" 1)" "cs myproj -features lists it: $line" || return 1
+    else
+        assert_eq "1" "$rc" "the feature is refused: $out" || return 1
+        assert_eq "Error: Base session not found: Myproj" "$out" "the refusal names the base as typed" || return 1
+        assert_eq "myproj" "$(ls "$CS_SESSIONS_ROOT")" "nothing is made" || return 1
+    fi
+}
+
+run_test test_feature_of_a_base_named_in_other_letter_case_is_made_under_the_base_on_disk
 
 report_results
