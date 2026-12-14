@@ -305,10 +305,16 @@ _private_local_names() {  # meta_dir
 # written by an older cs. Named rather than moved, since a move cannot remove
 # the copies backups and snapshots already hold.
 _refuse_plaintext_beside_private() {  # session_name, session_dir
-    local meta="$2/.cs" name
+    local meta="$2/.cs" name entries
     [ -e "$meta/private" ] || return 0
     for name in $(_private_local_names "$meta"); do
         [ -e "$meta/local/$name" ] || continue
+        # Older encryptions left empty wake directories. Include hidden names
+        # and quote control characters so even a newline-only name counts.
+        if [ -d "$meta/local/$name" ] && [ ! -L "$meta/local/$name" ] \
+            && entries=$(LC_ALL=C ls -Aq "$meta/local/$name" 2>/dev/null) && [ -z "$entries" ]; then
+            continue
+        fi
         error "$1: .cs/private keeps this session's cs files in its vault, but .cs/local still holds $name in plaintext. Move it into .cs/private or delete it, then reopen."
     done
     if [ -e "$meta/handoffs" ]; then
