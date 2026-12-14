@@ -1105,6 +1105,17 @@ test_reply_to_an_anonymous_thread_needs_a_target_and_keeps_the_parent() {
 }
 
 run_test test_reply_refuses_an_ambiguous_thread
+
+test_reply_reports_a_malformed_stored_peer_once() {
+    local mine="$CLAUDE_SESSION_META_DIR/local/mail" err rc=0
+    mkdir -p "$mine/out"
+    printf '%s\n' '{"id":"1","ts":1700000000,"thread":"abc123","to":"al+pha","from":"sender","kind":"text","body":"one"}' > "$mine/out/0000000001-1.json"
+    err=$("$CS_BIN" -msg alpha --reply abc123 answer 2>&1) || rc=$?
+    assert_eq 1 "$rc" "invalid peer refused" || return 1
+    assert_eq "Error: al+pha is the name Claude Code shows for feature session al@pha; cs takes al@pha" "$err" "one peer error for an existing thread" || return 1
+}
+
+run_test test_reply_reports_a_malformed_stored_peer_once
 run_test test_reply_direction_is_anchored_on_the_maildir
 run_test test_thread_files_emit_paths_anchored_on_the_maildir_given
 run_test test_reply_reads_the_peer_from_to_on_a_sent_message

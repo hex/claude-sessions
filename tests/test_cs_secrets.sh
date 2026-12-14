@@ -6708,7 +6708,7 @@ test_named_secrets_of_a_feature_spelling_its_base_in_another_case_use_the_base_o
     printf 'value-one' > "$TEST_TMPDIR/v1"
     local out rc=0
     out=$(PATH="$_RN_BIN:$PATH" CS_SECRETS_BACKEND=keychain FAKE_SECURITY_STORE="$TEST_TMPDIR/kc-store" \
-        "$CS_BIN" alpha@feat -secrets set K1 < "$TEST_TMPDIR/v1" 2>&1) || rc=$?
+        "$CS_BIN" Alpha@feat -secrets set K1 < "$TEST_TMPDIR/v1" 2>&1) || rc=$?
     assert_eq "0" "$rc" "the secret is stored: $out" || return 1
     assert_eq "cs:alpha:K1" "$(_kc_services)" "under the base alpha's namespace" || return 1
 }
@@ -6814,6 +6814,44 @@ run_test test_secrets_a_sibling_write_waits_when_the_held_names_cannot_be_read
 run_test test_secrets_writes_to_a_base_named_in_another_case_wait_for_its_live_feature
 run_test test_named_secrets_of_a_name_in_other_letter_case_use_the_session_on_disk
 run_test test_named_secrets_of_a_feature_spelling_its_base_in_another_case_use_the_base_on_disk
+
+_legacy_secret_caller() {
+    _RN_BIN=$(_make_fake_security)
+    mkdir -p "$CS_SESSIONS_ROOT/alpha/.cs" "$CS_SESSIONS_ROOT/Alpha@legacy/.cs/local" || return 1
+    [ -d "$CS_SESSIONS_ROOT/Alpha" ] || return 77
+    printf 'cs_base: Alpha\n' > "$CS_SESSIONS_ROOT/Alpha@legacy/.cs/local/state"
+}
+
+_legacy_set() {
+    CLAUDE_SESSION_NAME=Alpha@legacy CS_SECRETS_SESSION=alpha PATH="$_RN_BIN:$PATH" \
+        CS_SECRETS_BACKEND=keychain FAKE_SECURITY_STORE="$TEST_TMPDIR/kc-store" "$CS_BIN" -secrets set "$1"
+}
+
+test_legacy_feature_writes_its_live_bases_secrets() {
+    _legacy_secret_caller || return $?
+    local rc=0
+    echo "$$" > "$CS_SESSIONS_ROOT/alpha/.cs/session.lock"
+    _legacy_set K1 <<< value >/dev/null || rc=$?
+    assert_eq 0 "$rc" "legacy feature can write while alpha is live" || return 1
+    assert_eq cs:alpha:K1 "$(_kc_services)" "the base owns the key" || return 1
+}
+
+test_legacy_feature_adds_only_new_keys_beside_live_sibling() {
+    _legacy_secret_caller || return $?
+    local rc=0 err
+    _legacy_set K1 <<< first >/dev/null || return 1
+    mkdir -p "$CS_SESSIONS_ROOT/alpha@other/.cs"
+    echo "$$" > "$CS_SESSIONS_ROOT/alpha@other/.cs/session.lock"
+    _legacy_set K2 <<< second >/dev/null || rc=$?
+    assert_eq 0 "$rc" "a new sibling key is allowed" || return 1
+    err=$(_legacy_set K1 <<< replacement 2>&1) || rc=$?
+    assert_eq 1 "$rc" "a held sibling key is refused" || return 1
+    assert_eq "Error: session Alpha@legacy cannot change the secrets of session alpha while its feature alpha@other is live (pid $$); --force does not override that from another session. Close alpha@other first. A feature adds only a name alpha does not hold yet while another feature runs; alpha already stores K1, exported as CS_SECRET_K1." "$err" "deferred refusal" || return 1
+    assert_eq first "$(CLAUDE_SESSION_NAME=alpha _kc_secrets get K1)" "held value survives" || return 1
+}
+
+run_test test_legacy_feature_writes_its_live_bases_secrets
+run_test test_legacy_feature_adds_only_new_keys_beside_live_sibling
 run_test test_secrets_rename_into_a_base_named_in_another_case_waits_for_its_live_feature
 run_test test_secrets_writes_to_a_base_not_held_by_another_base_live_feature
 

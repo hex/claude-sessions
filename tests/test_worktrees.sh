@@ -8612,21 +8612,85 @@ test_finish_uses_the_base_entry() {
     assert_eq '/finish legacy' "$(grep '^/finish ' "$CLAUDE_CODE_BIN.log")" "finish names the task" || return 1
 }
 
-# Simulate a sensitive root on APFS. Both exact entries appear in the listing.
-test_case_distinct_entries_keep_their_own_features() (
-    local SESSIONS_ROOT="$CS_SESSIONS_ROOT"
-    create_test_session_with_git Alpha >/dev/null || return 1
-    git -C "$SESSIONS_ROOT/Alpha" worktree add -q -b cs/legacy "$SESSIONS_ROOT/Alpha@legacy" || return 1
-    source "$SCRIPT_DIR/../lib/65-sessions.sh"
-    source "$SCRIPT_DIR/../lib/30-worktree.sh"
-    ls() { printf '%s\n' alpha Alpha alpha@legacy Alpha@legacy; }
-    assert_eq Alpha "$(_on_disk_session_name Alpha)" "exact base wins" || return 1
-    assert_eq Alpha@legacy "$(_on_disk_session_name Alpha@legacy)" "exact feature wins" || return 1
-    assert_eq legacy "$(_worktree_features Alpha)" "Alpha sees its own registered task" || return 1
-    assert_eq "" "$(_worktree_features alpha)" "alpha cannot claim a distinct base's task" || return 1
-    assert_eq Alpha@new "$(_on_disk_session_name Alpha@new)" "new task stays with Alpha" || return 1
-)
+# Use only entries the filesystem can actually keep apart. Register both
+# tasks with one repository so Git membership alone cannot separate them.
+test_case_distinct_entries_keep_their_own_features() {
+    local other=Alpha line
+    create_test_session_with_git alpha >/dev/null || return 1
+    [ ! -d "$CS_SESSIONS_ROOT/Alpha" ] || other=beta
+    mkdir -p "$CS_SESSIONS_ROOT/$other/.cs" || return 1
+    git -C "$CS_SESSIONS_ROOT/alpha" worktree add -q -b cs/one "$CS_SESSIONS_ROOT/alpha@one" || return 1
+    git -C "$CS_SESSIONS_ROOT/alpha" worktree add -q -b cs/two "$CS_SESSIONS_ROOT/$other@two" || return 1
+    line=$("$CS_BIN" alpha -features --porcelain) || return 1
+    assert_eq one "$(_feat_field "$line" 1)" "a distinct base keeps its own feature" || return 1
+}
 
+test_base_archives_live_legacy_feature() {
+    _legacy_feature || return $?
+    local wt="$CS_SESSIONS_ROOT/Alpha@legacy" rc=0
+    echo "$$" > "$wt/.cs/session.lock"
+    CLAUDE_SESSION_NAME=alpha "$CS_BIN" -archive alpha@legacy --force >/dev/null || rc=$?
+    assert_eq 0 "$rc" "base archives live legacy feature" || return 1
+    assert_file_exists "$wt/.cs/archived" "feature marked archived" || return 1
+}
+
+test_base_removes_live_legacy_feature() {
+    _legacy_feature || return $?
+    local wt="$CS_SESSIONS_ROOT/Alpha@legacy" rc=0
+    echo "$$" > "$wt/.cs/session.lock"
+    CLAUDE_SESSION_NAME=alpha "$CS_BIN" -rm alpha@legacy --force --delete-files </dev/null >/dev/null || rc=$?
+    assert_eq 0 "$rc" "base removes live legacy feature" || return 1
+    assert_not_exists "$wt" "legacy feature removed" || return 1
+}
+
+test_legacy_feature_refuses_its_own_retire() {
+    _legacy_feature || return $?
+    local wt="$CS_SESSIONS_ROOT/Alpha@legacy" task sha err rc
+    sha=$(git -C "$wt" rev-parse HEAD) || return 1
+    echo "$$" > "$wt/.cs/session.lock"
+    for task in legacy LEGACY; do
+        rc=0
+        err=$(CLAUDE_SESSION_NAME=Alpha@legacy "$CS_BIN" alpha -retire-feature "$task" "$sha" 2>&1) || rc=$?
+        assert_eq 1 "$rc" "self-retire refused for $task" || return 1
+        assert_eq "Error: This is the 'Alpha@legacy' conversation itself, and a worktree can't remove the directory it is running in. Close this session, then run /finish legacy in 'alpha'." "$err" "self-retire names the feature" || return 1
+        assert_not_exists "$CS_SESSIONS_ROOT/alpha/.cs/local/retire-staged/legacy" "no stage written" || return 1
+        assert_dir "$wt" "feature survives" || return 1
+    done
+}
+
+test_integrate_uses_legacy_task_spelling() {
+    _legacy_feature || return $?
+    local sha out rc=0
+    sha=$(git -C "$CS_SESSIONS_ROOT/alpha" rev-parse HEAD) || return 1
+    out=$("$CS_BIN" alpha -integrate-feature LEGACY "$sha" -- true) || rc=$?
+    assert_eq 0 "$rc" "integrate resolves LEGACY" || return 1
+    assert_eq "already-integrated legacy $sha" "$out" "original branch spelling" || return 1
+}
+
+test_readiness_recognizes_the_legacy_features_own_lock() {
+    _legacy_feature || return $?
+    local ps_stub line
+    echo "$$" > "$CS_SESSIONS_ROOT/Alpha@legacy/.cs/session.lock"
+    ps_stub=$(fixed_parent_ps_stub "$$") || return 1
+    line=$(CLAUDE_SESSION_NAME=Alpha@legacy CS_PS_BIN="$ps_stub" "$CS_BIN" alpha -features --porcelain) || return 1
+    assert_eq none "$(_feat_field "$line" 9)" "the feature owns its lock" || return 1
+}
+
+test_collision_menu_opens_the_legacy_feature() {
+    _legacy_feature || return $?
+    local rc=0
+    echo "$$" > "$CS_SESSIONS_ROOT/alpha/.cs/session.lock"
+    CS_ASSUME_TTY=1 "$CS_BIN" alpha <<< 1 >/dev/null 2>&1 || rc=$?
+    assert_eq 0 "$rc" "menu selection succeeds" || return 1
+    assert_eq Alpha@legacy "$(head -n 1 "$CLAUDE_CODE_BIN.log")" "first choice opens the legacy feature" || return 1
+}
+
+run_test test_base_archives_live_legacy_feature
+run_test test_base_removes_live_legacy_feature
+run_test test_legacy_feature_refuses_its_own_retire
+run_test test_integrate_uses_legacy_task_spelling
+run_test test_readiness_recognizes_the_legacy_features_own_lock
+run_test test_collision_menu_opens_the_legacy_feature
 run_test test_legacy_feature_launch_uses_the_bases_secrets
 run_test test_features_lists_legacy_spelling
 run_test test_finish_uses_the_base_entry
