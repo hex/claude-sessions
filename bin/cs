@@ -28082,17 +28082,24 @@ _subfolder_rules() {
     done
 }
 
-_subfolder_add_lines() {
-    local file="$1" rules line lines_to_append=""
+# The exclude rules for <rel> that <file> does not hold yet, one per line.
+_subfolder_missing_lines() {  # file, rel
+    local file="$1" rules line
     rules=$(_subfolder_rules "$2") || return 1
     while IFS= read -r line; do
         if [ -f "$file" ]; then
             grep -aFqx -- "$line" "$file" 2>/dev/null && continue
             [ "$?" = 1 ] || return 1
         fi
-        lines_to_append="$lines_to_append$line"$'\n'
+        printf '%s\n' "$line"
     done <<< "$rules"
+}
+
+_subfolder_add_lines() {
+    local file="$1" lines_to_append
+    lines_to_append=$(_subfolder_missing_lines "$file" "$2") || return 1
     [ -n "$lines_to_append" ] || return 0
+    lines_to_append="$lines_to_append"$'\n'
     local info_dir="${file%/*}" made_info=""
     if [ ! -d "$info_dir" ]; then
         # The Git directory exists. Only a successful mkdir of the leaf
@@ -28122,14 +28129,29 @@ _adopt_subfolder() {
     if [ -f "$file" ] && [ ! -r "$file" ]; then
         error "cs -adopt: cannot read Git excludes for $rel at $file."
     fi
-    # Taking the claims lock can create the sessions root. Check the
-    # existing file or the directory that would receive the next entry first.
-    local destination="$file"
-    if [ ! -e "$destination" ]; then
-        destination=${file%/*}
-        [ -d "$destination" ] || destination=${destination%/*}
+    # Taking the claims lock can create the sessions root, so every refusal
+    # that can be known beforehand happens first. An exclude file that already
+    # holds every rule is never written, so it needs no write access.
+    local missing destination
+    missing=$(_subfolder_missing_lines "$file" "$rel") \
+        || error "cs -adopt: cannot write Git excludes for $rel to $file."
+    if [ -n "$missing" ]; then
+        destination="$file"
+        if [ ! -e "$destination" ]; then
+            destination=${file%/*}
+            if [ -e "$destination" ] && [ ! -d "$destination" ]; then
+                error "cs -adopt: cannot write Git excludes for $rel to $file."
+            fi
+            [ -d "$destination" ] || destination=${destination%/*}
+        fi
+        [ -w "$destination" ] || error "cs -adopt: cannot write Git excludes for $rel to $file."
     fi
-    [ -w "$destination" ] || error "cs -adopt: cannot write Git excludes for $rel to $file."
+    local records
+    for records in "$dir/.cs" "$dir/.cs/local"; do
+        if [ -e "$records" ] && [ ! -d "$records" ]; then
+            error "cs -adopt: cannot create local records for $rel."
+        fi
+    done
     root=$(_claims_root) || error "cs -adopt: cannot locate checkout claims."
     _cs_lock "$root/.mutex.lock" 10 || error "cs -adopt: cannot lock checkout claims."
     local made_cs="" made_local=""
