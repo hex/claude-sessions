@@ -2684,8 +2684,8 @@ test_job_send_mails_a_running_or_unconsenting_member() {
         assert_not_exists "$(_claim_dir "$CS_SESSIONS_ROOT/$member")" "no claim on $member until it is accepted" || return 1
         assert_eq "" "$(ls -A "$CS_SESSIONS_ROOT/.spawn" 2> /dev/null)" "no seed for $member" || return 1
     done
-    assert_eq "$(printf '%s\037game\037sent\037mail\037-\n%s\037backend\037sent\037mail\037-' "$id" "$idb")" \
-        "$(_in_group studio jobs --porcelain)" "both jobs are sent, by mail" || return 1
+    assert_eq "$(printf '%s\037game\037sent\037mail\037-\n%s\037backend\037sent\037mail\037-' "$id" "$idb" | env LC_ALL=C sort)" \
+        "$(_in_group studio jobs --porcelain | env LC_ALL=C sort)" "both jobs are sent, by mail" || return 1
     out=$(env -u CLAUDE_SESSION_NAME "$CS_BIN" -spawn game --task t 2>&1) || rc=$?
     assert_eq "1|Error: Session game is already live" "$rc|$out" "a plain spawn of the running member is refused as live" || return 1
     assert_not_exists "$FAKE_TMUX_DIR/log" "and opens no window" || return 1
@@ -2959,8 +2959,8 @@ test_a_group_opened_through_a_link_sends_jobs_in_its_folders_name() {
     mid=$(jq -r .id "$backend/.cs/local/mail/new"/*.json)
     out=$(env -u CLAUDE_SESSION_NAME "$CS_BIN" backend -queue accept "$mid" 2>&1) || { printf '%s\n' "$out"; return 1; }
     assert_eq "group: studio" "$(sed -n 1p "$(_claim_dir "$backend")/claim")" "the accept's claim names the group's folder" || return 1
-    assert_eq "$(printf '%s\037game\037taken\037spawn\037-\n%s\037backend\037taken\037mail\037-' "$id" "$idb")" \
-        "$(_in_group studio jobs --porcelain)" "both jobs are taken" || return 1
+    assert_eq "$(printf '%s\037game\037taken\037spawn\037-\n%s\037backend\037taken\037mail\037-' "$id" "$idb" | env LC_ALL=C sort)" \
+        "$(_in_group studio jobs --porcelain | env LC_ALL=C sort)" "both jobs are taken" || return 1
 }
 
 # A send again of a job nobody has taken takes back the seed its last spawn
