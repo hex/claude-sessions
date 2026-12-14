@@ -1835,6 +1835,19 @@ test_stale_deadline_wake_does_nothing() {
     assert_not_exists "$q/wake/rotation-0123abcd" "no rotation: the wake file is removed" || return 1
 }
 
+test_mail_wakes_under_rotation_root() {
+    local CS_SESSIONS_ROOT="$TEST_TMPDIR/wake/rotation-root" msg err rc=0
+    _qs_session receiver
+    msg="$CLAUDE_SESSION_META_DIR/local/mail/new/1700000000.1.json"
+    mkdir -p "${msg%/*}" || return 1
+    printf '{"from":"sender","kind":"note","body":"hello"}\n' > "$msg"
+    err=$(jq -c --arg p "$msg" --arg dir "$CLAUDE_SESSION_DIR" '.file_path = $p | .cwd = $dir' \
+        "$SCRIPT_DIR/fixtures/rotation/filechanged-kick-add.json" | bash "$HOOKS_DIR/stop-blocks.sh" 2>&1 >/dev/null) || rc=$?
+    assert_eq "2" "$rc" "mail wakes under a rotation-shaped root" || return 1
+    assert_eq 'Unread cross-session mail (1), new from "sender". Run cs -msg to read it. Reply only if the message needs an answer; never reply merely to acknowledge. A task it carries is queued only by its cs -queue accept command, run after the user agrees.' \
+        "$err" "the wake names the sender" || return 1
+}
+
 # A cwd change replaces the watch list, so its answer names every folder the
 # session watches, each made before it is named.
 test_cwd_change_keeps_the_wake_folder_watched() {
@@ -1946,6 +1959,7 @@ run_test test_rotation_ended_without_a_clear_releases_cs_forced
 run_test test_deadline_wake_in_a_vault_disarms_both_markers
 run_test test_deadline_wake_on_a_queue_no_longer_draining_wakes_nobody
 run_test test_stale_deadline_wake_does_nothing
+run_test test_mail_wakes_under_rotation_root
 run_test test_cwd_change_keeps_the_wake_folder_watched
 run_test test_session_start_makes_and_watches_the_wake_folder
 # --- Unattended run -------------------------------------------------------------
