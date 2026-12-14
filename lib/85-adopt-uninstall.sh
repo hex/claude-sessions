@@ -460,6 +460,11 @@ adopt_session() {  # name, [--yes|-y], in any order
     create_session_structure "$target_dir"
     if [ -n "$subfolder" ]; then
         _set_local_state "$target_dir/.cs/local/state" git_bookkeeping exclude
+    elif [ "$(_read_local_state "$target_dir/.cs/local/state" git_bookkeeping)" = exclude ]; then
+        # The former subfolder now has its own checkout. Measure its mode
+        # below after setting up the project's ignore rules.
+        _unset_local_state "$target_dir/.cs/local/state" cs_mode
+        _unset_local_state "$target_dir/.cs/local/state" git_bookkeeping
     fi
     # Re-adopted records of an encrypted session keep their command log behind
     # .cs/private; with the vault locked there is nowhere to start one, and
