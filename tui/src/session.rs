@@ -1521,9 +1521,18 @@ fn exclude_removal_note(path: &Path, name: &str) -> std::io::Result<Option<Remov
         }
     }
     let git = |args: &[&str]| -> std::io::Result<Vec<u8>> {
-        let out = std::process::Command::new("git")
-            .env_remove("GIT_DIR").env_remove("GIT_WORK_TREE").env_remove("GIT_COMMON_DIR")
-            .arg("-C").arg(&physical).args(["-c", "core.fsmonitor=", "rev-parse"]).args(args).output()?;
+        // Match _cs_git_at so inherited Git settings cannot redirect the report.
+        let mut command = std::process::Command::new("git");
+        for key in [
+            "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
+            "GIT_CEILING_DIRECTORIES", "GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS",
+            "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS",
+            "LANGUAGE",
+        ] {
+            command.env_remove(key);
+        }
+        let out = command.env("LC_ALL", "C").args(["-c", "core.fsmonitor=", "-C"])
+            .arg(&physical).arg("rev-parse").args(args).output()?;
         if !out.status.success() { return Err(Error::other("git rev-parse failed")); }
         let mut bytes = out.stdout;
         if bytes.last() == Some(&b'\n') { bytes.pop(); }
