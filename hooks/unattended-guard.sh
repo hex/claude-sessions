@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# ABOUTME: The unattended run's guard, on PreToolUse, PermissionRequest, PostToolUse and PreSkillShellCommand from run/settings.json
+# ABOUTME: The unattended run's guard, on PreToolUse, PermissionRequest, PostToolUse, SubagentStop and PreSkillShellCommand from run/settings.json
 # ABOUTME: Keeps writes in the session and out of run/, .git and .claude, refuses the never list and remote subagents, lets only a bare, listed wh call run and answers prompts only from the brief's allowlist
 
 set -euo pipefail
 
 # run/settings.json starts the guard as
-#   unattended-guard.sh pre|perm|post|skill <run folder> <session dir>
+#   unattended-guard.sh pre|perm|post|skill|verdict <run folder> <session dir>
 # (_unattended_write_settings in lib/52-unattended.sh). It reads the hook
-# input once, with one jq call, into plain fields, and never evaluates any of
+# input for tool decisions with one jq call into plain fields and never evaluates any of
 # them: the jq call reads the never list's words, and every rule below is a
 # test over those fields. The never list is checked before the allowlist, so
 # no pattern approves what it names.
@@ -36,8 +36,9 @@ fi
 case "$ROLE" in
     pre) EVENT=PreToolUse ;;
     perm) EVENT=PermissionRequest ;;
+    verdict) EVENT=SubagentStop ;;
     skill) EVENT=PreSkillShellCommand ;;
-    *) echo "unattended-guard: unknown role '$ROLE'; expected pre, perm, post or skill" >&2; exit 2 ;;
+    *) echo "unattended-guard: unknown role '$ROLE'; expected pre, perm, post, skill or verdict" >&2; exit 2 ;;
 esac
 
 GUARD="Denied by the unattended run's guard"
@@ -45,7 +46,7 @@ UNREADABLE="$GUARD: it could not read the request."
 REROUTE="write the steps to a script in the worktree and run \`wh <host> -- bash <script>\`"
 WH_DENIAL="$GUARD: a wh call leaves the sandbox, so it runs only as one \`wh <host> -- <command>\` that a pattern under the brief's ## Allowed commands matches, where a * stands for text with no quote, \$, backslash, ; & | < > ( ) or line break. Write the steps to a script in the worktree and run \`wh <host> -- bash <script>\` if a pattern allows that; if none does, leave the job for the report in .cs/local/unattended/notes/parked.md."
 UNLISTED_DENIAL="$GUARD: nobody is here to approve this, and no pattern under the brief's ## Allowed commands matches it. Do it another way, or if it must run on a workhorse, $REROUTE."
-VERDICT_DENIAL="$GUARD: only the verifier subagent writes notes/verdict."
+VERDICT_DENIAL="$GUARD: cs records the verdict from the verifier's final message. Nothing writes notes/verdict."
 UNSANDBOXED_DENIAL="$GUARD: the run's commands stay in the sandbox, so it does not run one that asks for dangerouslyDisableSandbox. Run it without that, or leave the job for the report in .cs/local/unattended/notes/parked.md."
 DOMAINS_DENIAL="$GUARD: the run's shell reaches only the hosts the brief's ## Sandbox lists, so it does not run a command that asks for allowed_domains. Run it without that, or leave the job for the report in .cs/local/unattended/notes/parked.md."
 AGENT_REMOTE_DENIAL="$GUARD: a subagent with isolation \"remote\" runs in a cloud environment, off this machine and out of the run's sandbox and guard, and the run stays on this machine. Start it with no isolation, or with isolation \"worktree\"."
@@ -100,6 +101,61 @@ _log() {  # event, rule
             + {agent_id: $agent, rule: $rule}' || true
     } 2>/dev/null
 }
+
+# Read one JSONL row at a time. Only the opening user message identifies
+# the verifier. Later user messages can be tool results. Keep only the
+# last assistant message, including any final newline in its text.
+_verifier_text() {
+    # jq 1.7.1 can split a UTF-8 character at a raw input buffer boundary.
+    # Stream JSON values so a malformed row also aborts the atomic write.
+    jq -nej --rawfile prompt "$RUN/verify/prompt" '
+        def text:
+            if type == "string" then .
+            elif type == "array" then
+                [ .[] | select(.type == "text") | .text | strings ] | join("")
+            else "" end;
+        input
+        | if .type != "user" or .message.role != "user" or .isSidechain != true
+             or (.message.content | text) != $prompt
+          then "" | halt_error(20) else . end
+        | reduce (inputs | select(.type == "assistant")) as $row
+            (""; $row.message.content | text)
+        | if length == 0 then "" | halt_error(21) else . end' < "$1"
+}
+
+_record_verdict() {
+    local input transcript reason
+    input=$(jq -ce 'select(type == "object")') || {
+        _log unattended_verdict_skipped "unreadable input"
+        return 0
+    }
+    AGENT=$(jq -r '.agent_id | strings' <<< "$input")
+    transcript=$(jq -r '.agent_transcript_path | strings | select(index("\u0000") == null)' <<< "$input")
+    if [ ! -s "$RUN/verify/prompt" ]; then
+        reason="missing verifier prompt"
+    elif [ ! -f "$transcript" ] || [ ! -r "$transcript" ]; then
+        reason="missing or unreadable transcript"
+    elif cs_write_atomic "$FILE_PATH" _verifier_text "$transcript"; then
+        _log unattended_verdict "prompt matched"
+        return 0
+    else
+        case $? in
+            20) reason="prompt mismatch" ;;
+            21) reason="missing assistant text" ;;
+            *) reason="could not read transcript or write verdict" ;;
+        esac
+    fi
+    _log unattended_verdict_skipped "$reason"
+}
+
+# SubagentStop never sends a decision back to the subagent.
+if [ "$ROLE" = verdict ]; then
+    TOOL=Agent CMD="" AGENT="" FILE_PATH="$RUN/verify/verdict"
+    if _load_shared; then
+        _record_verdict >/dev/null 2>&1 || true
+    fi
+    exit 0
+fi
 
 # Claude Code's deny for this role, then the log, then exit: a decision for
 # a PermissionRequest, and a permissionDecision for PreToolUse and
@@ -498,7 +554,8 @@ _is_session_file() {  # file, relative to the session
 # shell command runs past PreToolUse. Only the part of the path below the
 # session counts, so a session that lies under a .claude folder still
 # writes its own files. The main agent, which carries no agent_id, does
-# not write notes/verdict.
+# not write notes/verdict. This legacy check is a courtesy. Stop reads
+# only the verdict recorded by SubagentStop outside the session.
 _check_write() {
     local parent real level inside="" below
     [ -z "$PATH_LONG" ] \

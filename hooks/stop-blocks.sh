@@ -512,7 +512,7 @@ QFAIL_HINT="If you cannot complete a task, put a line reading exactly $QFAIL_LIN
 #                   one per line; in the queue folder, so a Stop that cannot
 #                   write run/ still leaves it
 #   notes/          $CS_FILES/unattended/notes, the model's: this hook adds each
-#                   item it parks to parked.md, and the verifier writes verdict
+#                   item it parks to parked.md
 # The limits the run's breakers trip at.
 RUN_ITEM_STALLS=3
 RUN_ITEM_STOPS=40
@@ -2364,7 +2364,7 @@ _run_facts() {  # outcome, why
     _run_round_load
     start=$(tr -d '[:space:]' < "$RUN_DIR/start-sha" 2>/dev/null || true)
     head=$(_run_git rev-parse -q --verify HEAD 2>/dev/null || true)
-    [ ! -f "$RUN_NOTES/verdict" ] || IFS= read -r verdict < "$RUN_NOTES/verdict" || true
+    [ ! -f "$RUN_VERIFY/verdict" ] || IFS= read -r verdict < "$RUN_VERIFY/verdict" || true
     printf '# Unattended run %s\n\nOutcome: %s, %s.\n\n## Branch\n\n' "$CLAUDE_SESSION_NAME" "$1" "$2"
     printf '%s at %s. Commits since %s:\n\n' \
         "$(_run_git rev-parse --abbrev-ref HEAD 2>/dev/null || printf 'no branch')" "${head:-no HEAD}" "${start:-the start}"
@@ -2825,12 +2825,12 @@ _run_names_head() {  # sha, head
     [ "${#1}" -ge 7 ] && [ "${2#"$1"}" != "$2" ]
 }
 
-# Print PASS or FAIL when notes/verdict's first line is that word and a sha
+# Print PASS or FAIL when verify/verdict's first line is that word and a sha
 # naming <head>; return 1 for any other verdict, and for none.
 _run_verdict_at() {  # head
     local word="" sha="" rest=""
-    [ -f "$RUN_NOTES/verdict" ] || return 1
-    { read -r word sha rest < "$RUN_NOTES/verdict" || [ -n "$word" ]; } 2>/dev/null || return 1
+    [ -f "$RUN_VERIFY/verdict" ] || return 1
+    { read -r word sha rest < "$RUN_VERIFY/verdict" || [ -n "$word" ]; } 2>/dev/null || return 1
     case "$word" in PASS|FAIL) ;; *) return 1 ;; esac
     _run_names_head "$sha" "$1" || return 1
     printf '%s' "$word"
@@ -2927,7 +2927,7 @@ _run_round_start() {  # head
     rm -rf "$RUN_VERIFY/checks"
     rm -f "$RUN_VERIFY/nonce" "$RUN_VERIFY/pid" "$RUN_VERIFY/deadline" \
         "$RUN_VERIFY/verifier-asked" "$RUN_VERIFY/verifier-seen"
-    _run_rm "$RUN_NOTES/verdict"
+    rm -f "$RUN_VERIFY/prompt" "$RUN_VERIFY/verdict"
     mkdir -p "$RUN_VERIFY" 2>/dev/null || true
     _run_set verify/sha "$1"
     _run_checks_start "$1"
@@ -3263,11 +3263,11 @@ _run_verify_block() {  # reason
 # statement items alone, with the rules the verifier works by: the goal stays
 # out, as one that names the brief's ## Done when led a verifier to judge a
 # command item, which the check run decides. With no statement item it
-# writes PASS, as the round still waits on a verdict. The block names the
+# answers PASS, as the round still waits on a verdict. The block names the
 # subagent type, general-purpose: a model left to choose named a type that
 # does not exist, and dispatched nothing once Claude Code refused it.
 _run_verifier_reason() {  # head
-    local kind secs text statements=""
+    local kind secs text statements="" prompt
     while IFS=$'\037' read -r kind secs text; do
         [ "$kind" = statement ] || continue
         statements="$statements- $text
@@ -3275,15 +3275,17 @@ _run_verifier_reason() {  # head
     done <<EOF
 $(_run_done_items)
 EOF
-    printf '%s' "cs unattended run: every item is done, so the run is verifying. Dispatch the verifier subagent now with the Agent tool, its subagent_type general-purpose (do not name another type: no other is sure to exist), with this prompt, word for word, and wait for it; cs runs the brief's command checks on its own. Then end your turn.
-
-Verifier prompt:
-You verify an unattended run's work at commit $1. Change nothing: no edits, no commits, no command that writes. Judge only the statements below, each by reading in the repository at that commit what it needs. cs runs the run's command checks itself: run or judge no command, and do not open the run's brief.
+    prompt="You verify an unattended run's work at commit $1. Change nothing: no edits, no commits, no command that writes. Judge only the statements below, each by reading in the repository at that commit what it needs. cs runs the run's command checks itself: run or judge no command, and do not open the run's brief.
 
 Statements:
-${statements:-- none, so write PASS $1
+${statements:-- none, so answer PASS $1
 }
-Then write $RUN_NOTES/verdict with the Write tool: a first line reading PASS $1 when every statement holds, or FAIL $1 when one does not, then one line for each that does not, naming what does not hold and where. Write nothing else."
+Your final message is the verdict. On the first line say PASS $1 when every statement holds or FAIL $1 when one does not. Then give one line per statement that does not hold, naming what fails and where. Write no file and include nothing else."
+    cs_write_atomic "$RUN_VERIFY/prompt" printf '%s' "$prompt" || _run_unwritable "$RUN_VERIFY/prompt"
+    _run_verify_block "cs unattended run: every item is done, so the run is verifying. Dispatch the verifier subagent now with the Agent tool, its subagent_type general-purpose (do not name another type: no other is sure to exist), with this prompt, word for word, and wait for it; cs runs the brief's command checks on its own. Then end your turn.
+
+Verifier prompt:
+$prompt"
 }
 
 # V0r: the block that rotates the conversation while the run verifies.
@@ -3307,9 +3309,9 @@ _run_queue_gap() {  # when, seq, text
         || { _run_rm "$QDIR/queue.tmp/$fname.$$"; return 1; }
 }
 
-# V7 and V9: a failed round at <head>. Each failed check and each gap line of
-# a FAIL verdict is a gap, and "the verifier wrote no verdict" is one when
-# there is none; at least one is queued. The RUN_VERIFY_ROUNDS-th failed round
+# V7 and V9: queue each failed check and each gap line of a FAIL verdict.
+# With no verdict at <head>, queue instructions for the next attempt.
+# At least one gap is queued. The RUN_VERIFY_ROUNDS-th failed round
 # parks the run; any other queues the gaps, records running and hands out the
 # first. The round's sha goes, so the round after the gaps runs the checks
 # and asks the verifier again, at the same HEAD too.
@@ -3324,9 +3326,9 @@ _run_round_failed() {  # head, verdict word: PASS, FAIL or empty for none
     if [ ! -s "$RUN_VERIFY/failed" ]; then
         rounds=$(( $(_run_get verify-rounds) + 1 ))
         gaps=$(_run_check_gaps "$1"
-            [ -n "$2" ] || printf '%s\n' "the verifier wrote no verdict"
-            [ "$2" != FAIL ] || sed -e '1d' -e 's/^[-*+][[:space:]]*//' "$RUN_NOTES/verdict" 2>/dev/null | grep -v '^[[:space:]]*$' || true)
-        [ -n "$gaps" ] || gaps="the verifier said FAIL; read $RUN_NOTES/verdict"
+            [ -n "$2" ] || printf '%s\n' "cs recorded no verdict: pass the verifier the prompt exactly as given, and its final message must start with the line PASS $1 or FAIL $1"
+            [ "$2" != FAIL ] || sed -e '1d' -e 's/^[-*+][[:space:]]*//' "$RUN_VERIFY/verdict" 2>/dev/null | grep -v '^[[:space:]]*$' || true)
+        [ -n "$gaps" ] || gaps="the verifier said FAIL; read $RUN_VERIFY/verdict"
         _run_set verify/failed "$rounds
 $(date +%s)
 $gaps"
@@ -3338,7 +3340,7 @@ $gaps"
     when=$(_num_or "$when" 0)
     _run_set verify-rounds "$rounds"
     [ "$rounds" -lt "$RUN_VERIFY_ROUNDS" ] || _run_end parked "$rounds verify rounds failed"
-    [ -n "$gaps" ] || gaps="the verifier said FAIL; read $RUN_NOTES/verdict"
+    [ -n "$gaps" ] || gaps="the verifier said FAIL; read $RUN_VERIFY/verdict"
     while IFS= read -r gap; do
         [ -n "$gap" ] || continue
         seq=$((seq + 1))
@@ -3425,7 +3427,7 @@ _run_verifying() {
     [ ! -f "$RUN_VERIFY/verifier-asked" ] || IFS= read -r asked < "$RUN_VERIFY/verifier-asked" || true
     if ! _run_verdict_at "$head" > /dev/null && [ "$asked" != "$head" ]; then
         _run_set verify/verifier-asked "$head"
-        _run_verify_block "$(_run_verifier_reason "$head")"
+        _run_verifier_reason "$head"
     fi
     # V6: the check run has results to write. A round with no check run on
     # record, as a hook killed between the round's start and the check run's
@@ -3475,7 +3477,7 @@ _run_verifying() {
         && [ "$(grep -cxF -- "$head" "$RUN_VERIFY/verifier-asked" 2>/dev/null || true)" = 1 ]; then
         _run_set verify/verifier-asked "$head
 $head"
-        _run_verify_block "$(_run_verifier_reason "$head")"
+        _run_verifier_reason "$head"
     fi
     # V8
     if [ "$word" = PASS ] && [ -z "$(_run_check_gaps "$head")" ]; then

@@ -2750,7 +2750,8 @@ _un_round() {  # exit codes...
 }
 
 _un_verdict() {  # lines...
-    printf '%s\n' "$@" > "$CLAUDE_SESSION_META_DIR/local/unattended/notes/verdict"
+    mkdir -p "$(_un_run)/verify" || return 1
+    printf '%s\n' "$@" > "$(_un_run)/verify/verdict"
 }
 
 # U8 and V4: the done line on the last item moves the run to verifying, which
@@ -2781,13 +2782,11 @@ cs-task-done") || return 1
 # V5: the verifier's prompt gives it the statement items alone to judge and
 # says cs checks the command items, so a goal that names the brief's
 # ## Done when cannot lead it to judge a command; with no statement item it
-# writes PASS. The block names the subagent type, general-purpose, as a model
+# answers PASS. The block names the subagent type, general-purpose, as a model
 # left to choose named one that does not exist and dispatched nothing.
 test_run_verifier_prompt_names_only_the_statements() {
     _un_verifying "vp" '- `make check`' '- the README says hello'
-    local run out notes sha
-    run=$(_un_run)
-    notes="$CLAUDE_SESSION_META_DIR/local/unattended/notes"
+    local out sha
     sha=$(_un_head)
     out=$(CS_UNATTENDED_CHECK_TIMEOUT=1 CS_UNATTENDED_CHECK_GRACE=0 _un_stop) || return 1
     assert_eq "cs unattended run: every item is done, so the run is verifying. Dispatch the verifier subagent now with the Agent tool, its subagent_type general-purpose (do not name another type: no other is sure to exist), with this prompt, word for word, and wait for it; cs runs the brief's command checks on its own. Then end your turn.
@@ -2798,11 +2797,10 @@ You verify an unattended run's work at commit $sha. Change nothing: no edits, no
 Statements:
 - the README says hello
 
-Then write $notes/verdict with the Write tool: a first line reading PASS $sha when every statement holds, or FAIL $sha when one does not, then one line for each that does not, naming what does not hold and where. Write nothing else." \
+Your final message is the verdict. On the first line say PASS $sha when every statement holds or FAIL $sha when one does not. Then give one line per statement that does not hold, naming what fails and where. Write no file and include nothing else." \
         "$(printf '%s' "$out" | jq -r '.reason')" "the prompt names the statement alone" || return 1
 
     _un_verifying "vp0" '- `make check`'
-    notes="$CLAUDE_SESSION_META_DIR/local/unattended/notes"
     sha=$(_un_head)
     out=$(CS_UNATTENDED_CHECK_TIMEOUT=1 CS_UNATTENDED_CHECK_GRACE=0 _un_stop) || return 1
     assert_eq "cs unattended run: every item is done, so the run is verifying. Dispatch the verifier subagent now with the Agent tool, its subagent_type general-purpose (do not name another type: no other is sure to exist), with this prompt, word for word, and wait for it; cs runs the brief's command checks on its own. Then end your turn.
@@ -2811,10 +2809,10 @@ Verifier prompt:
 You verify an unattended run's work at commit $sha. Change nothing: no edits, no commits, no command that writes. Judge only the statements below, each by reading in the repository at that commit what it needs. cs runs the run's command checks itself: run or judge no command, and do not open the run's brief.
 
 Statements:
-- none, so write PASS $sha
+- none, so answer PASS $sha
 
-Then write $notes/verdict with the Write tool: a first line reading PASS $sha when every statement holds, or FAIL $sha when one does not, then one line for each that does not, naming what does not hold and where. Write nothing else." \
-        "$(printf '%s' "$out" | jq -r '.reason')" "with no statement item the verifier writes PASS" || return 1
+Your final message is the verdict. On the first line say PASS $sha when every statement holds or FAIL $sha when one does not. Then give one line per statement that does not hold, naming what fails and where. Write no file and include nothing else." \
+        "$(printf '%s' "$out" | jq -r '.reason')" "with no statement item the verifier answers PASS" || return 1
 }
 
 # V4 starts one round per HEAD: a Stop at the same HEAD keeps the round, and
@@ -2930,9 +2928,9 @@ test_run_missing_verdict_fails_the_round() {
     out=$(_un_stop "The verifier finished.") || return 1
     assert_eq "running" "$(cat "$run/state")" "the run goes back to running" || return 1
     assert_eq "1" "$(cat "$run/verify-rounds")" "the failed round is counted" || return 1
-    assert_eq "the verifier wrote no verdict" "$(_un_current)" "the gap is the current item" || return 1
+    assert_eq "cs recorded no verdict: pass the verifier the prompt exactly as given, and its final message must start with the line PASS $(_un_head) or FAIL $(_un_head)" "$(_un_current)" "the gap is the current item" || return 1
     assert_eq "1" "$(_qlen)" "the gap is the only item" || return 1
-    assert_output_contains "$out" "the verifier wrote no verdict" "the gap is handed out" || return 1
+    assert_output_contains "$out" "cs recorded no verdict: pass the verifier the prompt exactly as given, and its final message must start with the line PASS $(_un_head) or FAIL $(_un_head)" "the gap is handed out" || return 1
     assert_not_exists "$run/verify/verifier-asked" "the verifier is asked again next round" || return 1
 }
 
@@ -2952,7 +2950,7 @@ test_run_verifier_asked_but_never_seen_is_asked_again_once() {
     out=$(_un_stop "Done.") || return 1
     assert_eq "running" "$(cat "$run/state")" "the second time the round fails" || return 1
     assert_eq "1" "$(cat "$run/verify-rounds")" "the failed round is counted" || return 1
-    assert_eq "the verifier wrote no verdict" "$(_un_current)" "the gap is the current item" || return 1
+    assert_eq "cs recorded no verdict: pass the verifier the prompt exactly as given, and its final message must start with the line PASS $(_un_head) or FAIL $(_un_head)" "$(_un_current)" "the gap is the current item" || return 1
 }
 
 # A run whose brief yields no Done when item at verify time, as when
@@ -3037,7 +3035,7 @@ cs-task-done") || return 1
         assert_eq "verifying" "$(cat "$run/state")" "round $round: the run verifies again" || return 1
         assert_output_contains "$out" "Dispatch the verifier subagent" "round $round: the verifier is asked again at the same HEAD" || return 1
         assert_eq "$((round - 1))" "$(cat "$run/verify-rounds")" "round $round: no round fails before the verifier answers" || return 1
-        assert_not_exists "$CLAUDE_SESSION_META_DIR/local/unattended/notes/verdict" "round $round: the stale verdict is gone" || return 1
+        assert_not_exists "$run/verify/verdict" "round $round: the stale verdict is gone" || return 1
         _un_verdict "FAIL $(_un_head)" "the README still does not say hello"
         out=$(_un_stop "The verifier finished.") || return 1
     done
@@ -4128,7 +4126,7 @@ test_run_round_with_no_check_run_starts_one() {
     assert_eq "verifying" "$(cat "$run/state")" "the run stays verifying" || return 1
     assert_eq "1" "$(grep -cE '^[0-9]+$' "$run/verify/pid")" "the check run is started and recorded" || return 1
     [ "$(cat "$run/verify/nonce")" != 0123456789abcdef ] || { echo "  FAIL: the check run kept the round's nonce"; return 1; }
-    assert_eq "PASS $(_un_head)" "$(cat "$CLAUDE_SESSION_META_DIR/local/unattended/notes/verdict")" "the verdict stays" || return 1
+    assert_eq "PASS $(_un_head)" "$(cat "$run/verify/verdict")" "the verdict stays" || return 1
 }
 
 # The Stop that starts a round's check run again (V6, no check run on
@@ -5604,17 +5602,15 @@ _un_folder_sum() {  # folder
     ( cd -- "$1" && find . -type f -exec cksum {} + | LC_ALL=C sort )
 }
 
-# The run's shell can write the session, so it can make notes/ a link out of
-# it, and this hook runs outside the sandbox: what it would remove or append
-# under notes/ then lies outside. Nothing there changes, and the run parks
-# naming the path: a round's start that would remove the verdict before it,
-# and a parked item's entry for parked.md. So does a Stop that finds wake/,
-# where its timer would write, a link out.
+# A run can link notes/ or wake/ outside the session. Nothing there may
+# change. A new round clears verify/verdict in the run folder and asks for
+# the verifier without touching notes/. The run parks only when this Stop
+# needs to append to parked.md or arm a timer under the linked wake/.
 test_run_notes_linked_out_of_the_session_parks_the_run() {
     local leg q run out outside before msg link path
     for leg in verdict parked.md wake; do
         if [ "$leg" = verdict ]; then
-            _un_verifying "nl-v"
+            _un_verifying "nl-v" '- the README says hello' || return 1
             msg="The last item is in."
         elif [ "$leg" = wake ]; then
             _un_session "nl-w"
@@ -5639,6 +5635,22 @@ test_run_notes_linked_out_of_the_session_parks_the_run() {
         before=$(_un_folder_sum "$outside")
         out=$(_un_stop "$msg") || return 1
         assert_eq "$before" "$(_un_folder_sum "$outside")" "$leg: nothing outside the session changes" || return 1
+        if [ "$leg" = verdict ]; then
+            local sha reason
+            sha=$(_un_head) || return 1
+            assert_eq "verifying" "$(cat "$run/state")" "verdict: linked notes do not interrupt verification" || return 1
+            reason="cs unattended run: every item is done, so the run is verifying. Dispatch the verifier subagent now with the Agent tool, its subagent_type general-purpose (do not name another type: no other is sure to exist), with this prompt, word for word, and wait for it; cs runs the brief's command checks on its own. Then end your turn.
+
+Verifier prompt:
+You verify an unattended run's work at commit $sha. Change nothing: no edits, no commits, no command that writes. Judge only the statements below, each by reading in the repository at that commit what it needs. cs runs the run's command checks itself: run or judge no command, and do not open the run's brief.
+
+Statements:
+- the README says hello
+
+Your final message is the verdict. On the first line say PASS $sha when every statement holds or FAIL $sha when one does not. Then give one line per statement that does not hold, naming what fails and where. Write no file and include nothing else."
+            assert_eq "$(jq -nc --arg r "$reason" '{decision:"block", reason:$r}')" "$out" "verdict: Stop asks for the verifier at HEAD" || return 1
+            continue
+        fi
         assert_eq "parked" "$(cat "$run/state")" "$leg: the run parks" || return 1
         assert_eq "block" "$(printf '%s' "$out" | jq -r '.decision')" "$leg: the Stop answers with the one block that asks for the report" || return 1
         assert_eq "$path leads out of the session, and cs writes and removes nothing there" \

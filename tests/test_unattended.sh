@@ -851,10 +851,12 @@ test_shipped_settings_hold_the_guard_and_the_sandbox() {
         filesystem: {allowWrite: [$npm], denyWrite: $denies}}')
     assert_eq "$expected" "$(jq -S '.sandbox | .filesystem.denyWrite |= map(select(test("[][*?]") | not))' "$run/settings.json")" "the sandbox block, the deny list's globs left out" || return 1
     expected=$(jq -S -n --arg pre "'$guard' pre '$run' '$wt'" --arg perm "'$guard' perm '$run' '$wt'" \
+        --arg verdict "'$guard' verdict '$run' '$wt'" \
         --arg post "'$guard' post '$run' '$wt'" --arg skill "'$guard' skill '$run' '$wt'" '{
         PreToolUse: [{matcher: "Bash|Monitor|Write|Edit|NotebookEdit|Agent", hooks: [{type: "command", command: $pre, timeout: 10}]}],
         PermissionRequest: [{matcher: "", hooks: [{type: "command", command: $perm, timeout: 10}]}],
         PostToolUse: [{matcher: "", hooks: [{type: "command", command: $post, timeout: 5}]}],
+        SubagentStop: [{matcher: "", hooks: [{type: "command", command: $verdict, timeout: 10}]}],
         PreSkillShellCommand: [{matcher: "", hooks: [{type: "command", command: $skill, timeout: 10}]}]}')
     assert_eq "$expected" "$(jq -S .hooks "$run/settings.json")" "the guard's hook entries" || return 1
     assert_eq "true" "$(jq -c .skipDangerousModePermissionPrompt "$run/settings.json")" "the bypass warning is skipped" || return 1
@@ -3034,7 +3036,7 @@ NEVER_DENIAL() {  # rule
 }
 WH_DENIAL='Denied by the unattended run'"'"'s guard: a wh call leaves the sandbox, so it runs only as one `wh <host> -- <command>` that a pattern under the brief'"'"'s ## Allowed commands matches, where a * stands for text with no quote, $, backslash, ; & | < > ( ) or line break. Write the steps to a script in the worktree and run `wh <host> -- bash <script>` if a pattern allows that; if none does, leave the job for the report in .cs/local/unattended/notes/parked.md.'
 UNLISTED_DENIAL='Denied by the unattended run'"'"'s guard: nobody is here to approve this, and no pattern under the brief'"'"'s ## Allowed commands matches it. Do it another way, or if it must run on a workhorse, write the steps to a script in the worktree and run `wh <host> -- bash <script>`.'
-VERDICT_DENIAL='Denied by the unattended run'"'"'s guard: only the verifier subagent writes notes/verdict.'
+VERDICT_DENIAL='Denied by the unattended run'"'"'s guard: cs records the verdict from the verifier'"'"'s final message. Nothing writes notes/verdict.'
 EXCLUDED_DENIAL() {  # word, settings file
     printf 'Denied by the unattended run'"'"'s guard: "%s", in sandbox.excludedCommands of the Claude Code settings file %s, lets this command run outside the run'"'"'s sandbox. The run must not use it; leave the job for the report in .cs/local/unattended/notes/parked.md.' "$1" "$2"
 }
@@ -4010,6 +4012,146 @@ test_guard_keeps_writes_out_of_claude_folders() {
         "$(_pre_reason "$out")" "and not into a .claude folder of its own" || return 1
 }
 
+test_guard_records_only_the_matching_verifier() {
+    local dir out transcript="$FIXTURES/verifier.jsonl"
+    _guarded_run || return 1
+    dir="$(RUN)/verify"
+    mkdir -p "$dir" || return 1
+    printf 'Verify abc124' > "$dir/prompt"
+    out=$(_guard verdict subagent-stop '.agent_transcript_path = $p' --arg p "$transcript") || return 1
+    assert_eq "" "$out" "an unrelated subagent stops silently" || return 1
+    assert_not_exists "$dir/verdict" "one different prompt character prevents a verdict" || return 1
+    _assert_logged '{"event":"unattended_verdict_skipped","hook":"SubagentStop","tool":"Agent","path":"'"$dir/verdict"'","agent_id":"a123","rule":"prompt mismatch"}' "the mismatch is logged" || return 1
+    printf 'Verify abc123' > "$dir/prompt"
+    out=$(_guard verdict subagent-stop '.agent_transcript_path = $p' --arg p "$transcript") || return 1
+    assert_eq "" "$out" "the verifier stops silently" || return 1
+    printf 'FAIL abc123\nmissing one\nmissing two' > "$TEST_TMPDIR/expected"
+    cmp "$TEST_TMPDIR/expected" "$dir/verdict" || return 1
+    _assert_logged '{"event":"unattended_verdict","hook":"SubagentStop","tool":"Agent","path":"'"$dir/verdict"'","agent_id":"a123","rule":"prompt matched"}' "the write names the verifier" || return 1
+}
+
+_verdict_stop() {  # transcript
+    local out
+    out=$(_guard verdict subagent-stop '.agent_transcript_path = $p' --arg p "$1") || return 1
+    assert_eq "" "$out" "SubagentStop stays silent" || return 1
+}
+
+_assert_verdict_skipped() {  # reason
+    _assert_logged '{"event":"unattended_verdict_skipped","hook":"SubagentStop","tool":"Agent","path":"'"$(RUN)/verify/verdict"'","agent_id":"a123","rule":"'"$1"'"}' "$1 is logged" || return 1
+}
+
+test_guard_skips_a_final_assistant_row_without_text() {
+    local dir file="$TEST_TMPDIR/thinking.jsonl"
+    _guarded_run || return 1
+    dir="$(RUN)/verify"
+    mkdir -p "$dir" || return 1
+    printf 'Verify abc123' > "$dir/prompt"
+    cat "$FIXTURES/verifier.jsonl" > "$file" || return 1
+    printf '%s\n' '{"type":"assistant","message":{"role":"assistant","content":[{"type":"thinking","thinking":"Checking again"}]}}' >> "$file"
+    _verdict_stop "$file" || return 1
+    assert_not_exists "$dir/verdict" "an earlier answer cannot stand for a final thinking row" || return 1
+    _assert_verdict_skipped "missing assistant text" || return 1
+}
+
+test_guard_skips_a_missing_verifier_prompt() {
+    _guarded_run || return 1
+    mkdir -p "$(RUN)/verify" || return 1
+    _verdict_stop "$FIXTURES/verifier.jsonl" || return 1
+    assert_not_exists "$(RUN)/verify/verdict" "no prompt means no verdict" || return 1
+    _assert_verdict_skipped "missing verifier prompt" || return 1
+}
+
+test_guard_keeps_the_verdict_when_another_agent_stops() {
+    local dir file="$TEST_TMPDIR/other.jsonl"
+    _guarded_run || return 1
+    dir="$(RUN)/verify"
+    mkdir -p "$dir" || return 1
+    printf 'Verify abc123' > "$dir/prompt"
+    _verdict_stop "$FIXTURES/verifier.jsonl" || return 1
+    cp "$dir/verdict" "$TEST_TMPDIR/before" || return 1
+    sed 's/Verify abc123/Verify abc124/;s/FAIL/PASS/' "$FIXTURES/verifier.jsonl" > "$file" || return 1
+    _verdict_stop "$file" || return 1
+    _assert_verdict_skipped "prompt mismatch" || return 1
+    cmp "$TEST_TMPDIR/before" "$dir/verdict" || return 1
+}
+
+# Zero-based byte offsets. Both the JSON prefix and the padding are ASCII.
+test_guard_matches_a_prompt_across_jqs_read_boundary() {
+    local dir offset file="$TEST_TMPDIR/boundary.jsonl"
+    local prefix='{"type":"user","isSidechain":true,"message":{"role":"user","content":"'
+    _guarded_run || return 1
+    dir="$(RUN)/verify"
+    mkdir -p "$dir" || return 1
+    for offset in 4093 4094; do
+        printf '%*s—' "$((offset - ${#prefix}))" '' > "$dir/prompt"
+        printf '%s%s"}}\n' "$prefix" "$(cat "$dir/prompt")" > "$file"
+        tail -n +2 "$FIXTURES/verifier.jsonl" | sed "s/missing two/missing $offset/" >> "$file" || return 1
+        _verdict_stop "$file" || return 1
+        printf 'FAIL abc123\nmissing one\nmissing %s' "$offset" > "$TEST_TMPDIR/expected"
+        cmp "$TEST_TMPDIR/expected" "$dir/verdict" || { echo "  FAIL: verdict at byte $offset"; return 1; }
+    done
+}
+
+_verifying_run() {
+    local wt run common
+    wt=$(WT) run=$(RUN)
+    _guarded_run || return 1
+    git init -q "$wt" || return 1
+    git -C "$wt" -c user.name=Tester -c user.email=test@example.com commit -qm initial --allow-empty || return 1
+    common=$(cd "$wt/.git" && pwd -P) || return 1
+    printf '%s\n' "$common" > "$run/common"
+    cp "$run/common" "$run/gitdir" || return 1
+    git -C "$wt" symbolic-ref HEAD > "$run/branch" || return 1
+    git -C "$wt" rev-parse HEAD > "$run/start-sha" || return 1
+    printf '## Done when\n- The README exists.\n' > "$run/brief.md"
+    printf 'verifying\n' > "$run/state"
+    mkdir -p "$run/verify"
+}
+
+_verifier_stop() {
+    local wt
+    wt=$(WT)
+    printf '{"hook_event_name":"Stop","last_assistant_message":"Ready."}\n' |
+        CS_LEAD_PID=$$ CLAUDE_PID=$$ CS_LEAD_CLAIM="" CLAUDE_SESSION_NAME=base@feat CLAUDE_SESSION_DIR="$wt" CLAUDE_SESSION_META_DIR="$wt/.cs" \
+        "$HOOKS_DIR/stop-blocks.sh"
+}
+
+test_verification_waits_despite_a_pass_in_notes() {
+    local run head
+    _verifying_run || return 1
+    run=$(RUN) head=$(cat "$run/start-sha") || return 1
+    _verifier_stop > "$TEST_TMPDIR/ask" || return 1
+    printf 'PASS %s\n' "$head" > "$(WT)/.cs/local/unattended/notes/verdict"
+    _verifier_stop > "$TEST_TMPDIR/retry" || return 1
+    assert_eq verifying "$(cat "$run/state")" "a PASS in notes leaves the round waiting" || return 1
+    assert_eq "$head
+$head" "$(cat "$run/verify/verifier-asked")" "Stop asks again" || return 1
+    jq -ej '.reason | split("Verifier prompt:\n")[1]' "$TEST_TMPDIR/ask" > "$TEST_TMPDIR/expected" || return 1
+    cmp "$TEST_TMPDIR/expected" "$run/verify/prompt" || return 1
+}
+
+test_verification_accepts_a_pass_in_the_run_folder() {
+    local run head
+    _verifying_run || return 1
+    run=$(RUN) head=$(cat "$run/start-sha") || return 1
+    _verifier_stop > /dev/null || return 1
+    printf 'PASS %s' "$head" > "$run/verify/verdict"
+    _verifier_stop > /dev/null || return 1
+    assert_eq "done" "$(cat "$run/state")" "the verifier passed HEAD" || return 1
+}
+
+test_verification_queues_the_verifiers_gaps() {
+    local run head
+    _verifying_run || return 1
+    run=$(RUN) head=$(cat "$run/start-sha") || return 1
+    _verifier_stop > /dev/null || return 1
+    printf 'FAIL %s\nmissing one\nmissing two' "$head" > "$run/verify/verdict"
+    _verifier_stop > /dev/null || return 1
+    assert_eq running "$(cat "$run/state")" "a failed round resumes work" || return 1
+    assert_eq "missing one
+missing two" "$(cat "$(WT)"/.cs/local/queue/*)" "both gaps are queued in order" || return 1
+}
+
 # The verdict is the verifier's: a Write or Edit of notes/verdict from the
 # main agent, which carries no agent_id, is denied; the subagent's passes.
 test_guard_verdict_write_needs_an_agent_id() {
@@ -4258,6 +4400,14 @@ run_test test_guard_refuses_a_path_too_long_to_check
 run_test test_guard_holds_notebook_edits_to_the_write_rules
 run_test test_guard_keeps_writes_off_claude_settings_and_dot_git
 run_test test_guard_keeps_writes_out_of_claude_folders
+run_test test_guard_records_only_the_matching_verifier
+run_test test_guard_skips_a_final_assistant_row_without_text
+run_test test_guard_skips_a_missing_verifier_prompt
+run_test test_guard_keeps_the_verdict_when_another_agent_stops
+run_test test_guard_matches_a_prompt_across_jqs_read_boundary
+run_test test_verification_waits_despite_a_pass_in_notes
+run_test test_verification_accepts_a_pass_in_the_run_folder
+run_test test_verification_queues_the_verifiers_gaps
 run_test test_guard_verdict_write_needs_an_agent_id
 run_test test_guard_counts_each_tool_call
 run_test test_guard_keeps_subagents_on_this_machine

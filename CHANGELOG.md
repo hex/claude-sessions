@@ -47,6 +47,7 @@ All notable changes to cs are documented here. Release notes are also available 
 - On a volume that ignores letter case, cs now uses the spelling on disk even for names that look like numbers. Typing `3E8` for `3e8` keeps `3e8` in the session lock, Claude's name and the group roster. (#1290)
 - Adoption and session opens skip additions to an existing `.gitignore` or `.gitattributes` when Git already applies the same rules through broader patterns or local settings. (#1401)
 - The unattended guard checks the command after `--` in a `wh` call, so a plain `git push` is denied even when the brief allows `wh * -- *`. (#1323)
+- An unattended run can no longer pass verification by writing a verdict in its notes. cs records the verifier's final reply from the transcript that matches the exact prompt. (#1322)
 - Memory reference checks skip slash-separated names such as `thread/queue/add` when their first segment is absent from the session root (#1299).
 - `cs -spawn` and `--remote` show the configured `CS_TMUX_BIN` in attach and switch-client commands, including paths with spaces (#1286).
 - Queue rotations now move into the vault with `cs -encrypt`. Editing an old handoff no longer makes a resumed conversation skip a task. `cs -queue clear` disarms the active handoff and releases its conversation's forced rotation. Mail wakes reach sessions even under paths such as `wake/rotation-root/` (#1291-#1294).
