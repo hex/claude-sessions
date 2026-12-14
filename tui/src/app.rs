@@ -5355,13 +5355,22 @@ mod tests {
         app.handle_key(KeyEvent::from(KeyCode::Char('d')));
         run_out_countdown(&mut app);
         app.handle_key(KeyEvent::from(KeyCode::Char('y')));
-        assert_eq!(app.mode, Mode::CommandOutput {
+        let panel = Mode::CommandOutput {
             text: format!("Deleted: game\n\n{}", expected_exclude_report(&tmp, "game")),
             then: ReturnTo::Normal,
-        });
+        };
+        assert_eq!(app.mode, panel);
         assert!(app.status_message.is_none());
+        app.handle_key(KeyEvent::from(KeyCode::Char('y')));
+        assert_eq!(app.mode, panel);
+        assert!(app.status_message.is_none());
+        let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 24)).unwrap();
+        terminal.draw(|frame| crate::ui::render(&mut app, frame)).unwrap();
         app.handle_key(KeyEvent::from(KeyCode::Char('x')));
         assert_eq!(app.mode, Mode::Normal);
+        let status = app.status_message.as_ref().unwrap();
+        assert_eq!(status.text, "Deleted: game");
+        assert_eq!(status.level, StatusLevel::Success);
         assert!(app.filtered.is_empty());
         std::fs::remove_dir_all(tmp).unwrap();
     }
@@ -5376,14 +5385,23 @@ mod tests {
         let pid = hold_gamma_lock(&mut app);
         let names = ["game", "gamma", "art"].map(String::from);
         app.execute_batch_delete(&names, session::RemoveGrants::default());
-        assert_eq!(app.mode, Mode::CommandOutput {
+        let panel = Mode::CommandOutput {
             text: format!("Deleted 2, 1 failed — live: gamma (pid {pid})\n\n{}\n\n{}",
                 expected_exclude_report(&tmp, "game"), expected_exclude_report(&tmp, "art")),
             then: ReturnTo::Normal,
-        });
+        };
+        assert_eq!(app.mode, panel);
         assert!(app.status_message.is_none());
+        app.handle_key(KeyEvent::from(KeyCode::Char('y')));
+        assert_eq!(app.mode, panel);
+        assert!(app.status_message.is_none());
+        let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 24)).unwrap();
+        terminal.draw(|frame| crate::ui::render(&mut app, frame)).unwrap();
         app.handle_key(KeyEvent::from(KeyCode::Enter));
         assert_eq!(app.mode, Mode::Normal);
+        let status = app.status_message.as_ref().unwrap();
+        assert_eq!(status.text, format!("Deleted 2, 1 failed — live: gamma (pid {pid})"));
+        assert_eq!(status.level, StatusLevel::Error);
         assert_eq!(app.selected_session_name().as_deref(), Some("gamma"));
         std::fs::remove_dir_all(tmp).unwrap();
     }
