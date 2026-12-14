@@ -1681,6 +1681,49 @@ test_subfolder_final_nul() {
     cmp "$TEST_TMPDIR/expected" "$file" || return 1
 }
 
+_readopt_game_as_repository() {
+    local repo="$TEST_TMPDIR/repo"
+    git init -q "$repo" && mkdir "$repo/game" || return 1
+    (cd "$repo/game" && "$CS_BIN" -adopt game) || return 1
+    git init -q "$repo/game" || return 1
+    "$CS_BIN" -rm game --force || return 1
+    (cd "$repo/game" && "$CS_BIN" -adopt game --yes) || return 1
+}
+
+test_readopt_subfolder_resets_git_mode() {
+    local state="$TEST_TMPDIR/repo/game/.cs/local/state" out rc=0
+    _readopt_game_as_repository || return 1
+    assert_eq "" "$(grep '^git_bookkeeping:' "$state")" || return 1
+    assert_eq 'cs_mode: tracked' "$(grep '^cs_mode:' "$state")" || return 1
+    out=$("$CS_BIN" -rm game --force 2>&1) || rc=$?
+    assert_eq 0 "$rc" || return 1
+    assert_eq 'Removed session link: game (project directory preserved)' "$out" || return 1
+}
+
+test_readopt_plain_keeps_ignored_mode() {
+    local dir="$TEST_TMPDIR/game" state="$TEST_TMPDIR/game/.cs/local/state"
+    git init -q "$dir" || return 1
+    printf '.cs/\n' > "$dir/.gitignore"
+    (cd "$dir" && "$CS_BIN" -adopt game) || return 1
+    "$CS_BIN" -rm game --force || return 1
+    : > "$dir/.gitignore"
+    (cd "$dir" && "$CS_BIN" -adopt game --yes) || return 1
+    assert_eq "" "$(grep '^git_bookkeeping:' "$state")" || return 1
+    assert_eq 'cs_mode: ignored' "$(grep '^cs_mode:' "$state")" || return 1
+}
+
+test_readopt_subfolder_opens_committed_records() {
+    local dir="$TEST_TMPDIR/repo/game" out rc=0
+    _readopt_game_as_repository || return 1
+    git -C "$dir" add .cs .gitignore .gitattributes || return 1
+    git -C "$dir" -c user.name=game -c user.email=a@example.com commit -qm game || return 1
+    out=$("$CS_BIN" game <<< "" 2>&1) || rc=$?
+    assert_eq 0 "$rc" "$out" || return 1
+}
+
+run_test test_readopt_subfolder_resets_git_mode
+run_test test_readopt_plain_keeps_ignored_mode
+run_test test_readopt_subfolder_opens_committed_records
 run_test test_subfolder_final_nul
 run_test test_subfolder_unreadable_exclude_message
 run_test test_subfolder_readopt_appends_current_path
