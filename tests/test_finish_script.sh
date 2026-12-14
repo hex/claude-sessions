@@ -663,7 +663,9 @@ test_report_says_error_when_the_worktree_is_not_a_git_checkout() {
 test_report_checks_more_path_bytes_than_a_command_line_holds() {
     local sha out n blob dir base="$CS_SESSIONS_ROOT/myproj" wt="$CS_SESSIONS_ROOT/myproj@fix-auth"
     plain_fixture
-    n=$(( $(getconf ARG_MAX) / 400 ))
+    local limit bytes
+    limit=$(getconf ARG_MAX) || return 1
+    n=$((limit / 400))
     blob=$(printf 'same\n' | git -C "$wt" hash-object -w --stdin)
     dir="$(printf '%0240d' 0 | tr 0 d)/$(printf '%0240d' 0 | tr 0 e)"
     awk -v n="$n" -v b="$blob" -v d="$dir" \
@@ -673,7 +675,10 @@ test_report_checks_more_path_bytes_than_a_command_line_holds() {
     sha=$(git -C "$wt" rev-parse HEAD)
     git -C "$base" update-index --index-info < "$TEST_TMPDIR/index-info"
     git -C "$base" commit -q -m "the same paths"
+    bytes=$(git -C "$wt" diff --name-only -z HEAD^ HEAD | wc -c) || return 1
+    [ "$bytes" -gt "$limit" ] || { echo "  FAIL: changed names take $bytes bytes, expected more than $limit"; return 1; }
     out=$(report_for myproj fix-auth "$sha")
+    assert_eq "0" "$(key "$out" dirt_count)" "index-only paths add no deletion rows to the report" || return 1
     assert_eq "content-landed" "$(key "$out" retire)" "every path is on the base" || return 1
     assert_eq "$n" "$(key "$out" retire_paths_checked)" "and every one was checked" || return 1
 }
