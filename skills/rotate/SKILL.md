@@ -100,6 +100,11 @@ vault is locked: tell the user to mount it and stop.
      checked, every inference from a symptom, every "should" and "probably".
    - **STATE**: what is running, where, and how to tell whether it finished;
      what is uncommitted; what was promised and not done.
+     For each background agent or task, record its ID and how to find its
+     transcript by name in the session's Claude Code projects folder. Include
+     `fd -H agent-<id> ~/.claude/projects` with `<id>` replaced by the ID.
+     Never record `tasks/<id>.output`. That link belongs to the conversation
+     writing the handoff and dangles after `/clear`.
 
    Then check each one off as it lands in the body: DECISIONS go to Settled
    and rejected; IDS, READINGS, ERRORS, USER and UNVERIFIED go to
