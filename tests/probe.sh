@@ -44,4 +44,7 @@ for dir in /usr/bin /bin /usr/sbin /sbin /opt/homebrew/bin; do
 done
 cs=$(PATH="$path" command -v cs || true)
 [ "$cs" = "$clone/bin/cs" ] || fail "cs resolves to ${cs:-nothing}, expected $clone/bin/cs"
-/usr/bin/env -i HOME="$home" CS_SESSIONS_ROOT="$home/sessions" CS_BIN="$cs" PATH="$path" "$@"
+settings=(HOME="$home" CS_SESSIONS_ROOT="$home/sessions" CS_BIN="$cs" PATH="$path")
+if [ "${LANG+x}" ]; then settings+=("LANG=$LANG"); fi
+if [ "${TMPDIR+x}" ]; then settings+=("TMPDIR=$TMPDIR"); fi
+/usr/bin/env -i "${settings[@]}" "$@"
