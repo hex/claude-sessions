@@ -211,6 +211,40 @@ edited anywhere keeps its text; one that still passes a secret as
 `--token "$(cs -secrets get ...)"` gets a warning naming the file, once for a
 given text (`.cs/local/secrets-section-warned`).
 
+## Autosave and crash recovery
+
+Each conversation saves a snapshot under
+`refs/worktree/cs/session/<uuid>` after a Write or Edit. A session in a
+repository subfolder saves the working files under that folder. Everything
+outside it stays at the recorded commit. Its checkpoint lists changes in
+that folder only.
+
+A session at the repository root leaves each nested session's folder at
+its committed version, even when the member has staged changes. It also
+leaves out changes under vault mounts and in-repository vault targets of
+both the root session and its members. Before the first commit, the
+snapshot starts empty. If cs cannot check the sessions directory or an
+entry in it, it skips that root snapshot. A dangling link is harmless.
+
+The snapshot commit records the base commit in `cs-base:` when one exists.
+Each `cs-nested:` line names an excluded member folder and each
+`cs-excluded:` line names a vault target. Paths use Git's escaped exclusion
+patterns. The conventional `.cs/vault-mnt` mount is always excluded.
+
+On reopening, cs compares the saved paths with HEAD, or with an empty
+tree before the first commit. A failed comparison keeps the snapshot for
+inspection. The restore command checks the session's history again when
+you run it. A peer's commit outside the session's scope leaves the restore
+available. A commit that changed the session's own paths, a first commit
+after an unborn snapshot, or a change in nested membership requires
+per-file review. An offline vault alone does not count as a membership
+change.
+
+Restoring can overwrite current edits in the saved scope. It leaves files
+deleted in the snapshot in place and lists those deletions separately.
+Discarding removes the inspected snapshot reference without changing
+working files.
+
 ## Machine-local files (`.cs/local/`, gitignored)
 
 An [encrypted session](#encrypted-sessions) keeps the content files among these

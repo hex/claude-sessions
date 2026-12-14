@@ -43,6 +43,7 @@ All notable changes to cs are documented here. Release notes are also available 
 - The prompt hook adds no `## Scope (auto-grounded)` block: no matching files, recent commits or working-tree changes on a prompt that asks for code work, and no `Scope: skipped, slow machine` line. `CS_SCOPE_DISABLE` is not a cs setting: `/cs` and `cs -config` do not list it, and `cs -doctor` names each place that sets it: a settings file's line as one it skips, your environment in a line of its own. The narrative line and past conversations answer only to `CS_NARRATIVE_PROMPT_DISABLE` and `CS_HISTORY_PROMPT_DISABLE`, so a `CS_SCOPE_DISABLE=1` left in your shell silences neither.
 
 ### Fixes
+- Autosave and crash recovery respect session folders. A root session leaves nested sessions' edits and vault contents alone. Recovery keeps snapshots made before the first commit, lists deletions without applying them and requires per-file review when membership changes. Subfolder checkpoints list only that folder's changes.
 - Unattended guard messages, queue instructions, rotation wakes, crash recovery and rotation prompts now point to the same notes folder Stop uses when a session has a plain `.cs/private` directory (#1295).
 - Unattended checks with a zero timeout now use the configured check limit, 30 minutes by default. The round deadline includes that time (#1295).
 - When both Perl commands fail while listing files from `.worktreeinclude`, cs now shows both errors in pipeline order. (#1327)
