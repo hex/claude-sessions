@@ -1735,6 +1735,48 @@ test_subfolder_linked_exclude_refused() {
     [ ! -L "$CS_SESSIONS_ROOT/game" ] || return 1
 }
 
+_subfolder_info_append_failure() (
+    local repo="$TEST_TMPDIR/repo" bin="$TEST_TMPDIR/bin" info out rc=0
+    git init -q "$repo" && mkdir "$repo/game" "$bin" || return 1
+    info="$(cd "$repo" && pwd -P)/.git/info"
+    rm -rf "$info" || return 1
+    trap 'if [ -d "$TEST_TMPDIR/repo/.git/info" ]; then chmod 755 "$TEST_TMPDIR/repo/.git/info"; fi' EXIT
+    mkdir -m 755 "$info" && chmod 555 "$info" || return 1
+    if [ -w "$info" ]; then
+        echo "  SKIP: this user can write a mode 555 directory"
+        return 77
+    fi
+    if [ "$1" = new ]; then
+        chmod 755 "$info" && rmdir "$info" || return 1
+        cat > "$bin/mkdir" <<'STUB'
+#!/bin/bash
+/bin/mkdir "$@" || exit 1
+case "${!#}" in */info) chmod 555 "${!#}" ;; esac
+STUB
+        chmod +x "$bin/mkdir" || return 1
+    fi
+    out=$(cd "$repo/game" && PATH="$bin:$PATH" "$CS_BIN" -adopt game 2>&1) || rc=$?
+    assert_eq 1 "$rc" "$out" || return 1
+    assert_eq "Error: cs -adopt: cannot write Git excludes for game to $info/exclude." "$out" || return 1
+    assert_not_exists "$repo/game/.cs" || return 1
+    if [ "$1" = new ]; then
+        assert_not_exists "$info" || return 1
+    else
+        assert_dir "$info" || return 1
+        assert_not_exists "$info/exclude" || return 1
+    fi
+)
+
+test_subfolder_failed_append_removes_new_info() {
+    _subfolder_info_append_failure new
+}
+
+test_subfolder_failed_append_keeps_existing_info() {
+    _subfolder_info_append_failure existing
+}
+
+run_test test_subfolder_failed_append_removes_new_info
+run_test test_subfolder_failed_append_keeps_existing_info
 run_test test_subfolder_linked_exclude_refused
 run_test test_readopt_subfolder_resets_git_mode
 run_test test_readopt_plain_keeps_ignored_mode
