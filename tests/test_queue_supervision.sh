@@ -1218,6 +1218,27 @@ test_other_conversation_before_the_rotation_passed_gets_the_task_again() {
 task two" "$(cat "$q/queue.done")" "the task handed out again is logged done once" || return 1
 }
 
+test_rotation_receipt_failure_warns() {
+    _rot_session "receipt"
+    local q="$CLAUDE_SESSION_META_DIR/local" out rc=0
+    _rot_handoff "$CLAUDE_SESSION_META_DIR/handoffs" "$q/pending-handoff"
+    (umask 077; printf '%s\n\n0\n\n' "$ROT_A" > "$q/rotation") || return 1
+    chmod 0400 "$q/rotation" || return 1
+    if [ -w "$q/rotation" ]; then
+        rc=77
+    else
+        out=$(CS_NO_ROTATION_WAKE=1 _rot_captured sessionstart-clear session-start.sh) || rc=$?
+    fi
+    chmod 0600 "$q/rotation" || return 1
+    [ "$rc" != 77 ] || return 77
+    assert_eq 0 "$rc" "SessionStart succeeds" || return 1
+    assert_eq "WARNING: cs could not record the consumed handoff in .cs/local/rotation. The next Stop may hand the task back." \
+        "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext' | grep '^WARNING: cs could not record' || true)" \
+        "a failed receipt warns the conversation" || return 1
+    assert_eq "consumed_by: $ROT_B" "$(grep '^consumed_by:' "$CLAUDE_SESSION_META_DIR/handoffs/2026-01-01-continue.md")" "handoff still consumed" || return 1
+    assert_not_exists "$q/pending-handoff" "marker disarmed" || return 1
+}
+
 # A /clear the person ran before any Stop passed, with the rotate skill's
 # handoff armed: SessionStart loaded that handoff all the same, so the fresh
 # conversation worked the current task, and its Stop pops it, once. The
@@ -1353,6 +1374,7 @@ run_test test_fresh_conversation_over_the_mark_rotates_again
 run_test test_hand_back_ends_rotation
 run_test test_rewritten_handoff_does_not_clear_rotation
 run_test test_other_conversation_before_the_rotation_passed_gets_the_task_again
+run_test test_rotation_receipt_failure_warns
 run_test test_clear_by_hand_that_loaded_the_handoff_pops_the_task_once
 run_test test_other_conversation_that_did_not_load_the_handoff_gets_the_task_again
 run_test test_fresh_conversation_in_a_vault_pops_the_task_it_worked
