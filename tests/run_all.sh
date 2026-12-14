@@ -2,7 +2,7 @@
 # ABOUTME: Runs every bash test suite and fails if any suite fails
 # ABOUTME: Aggregates per-suite exit codes (a plain for-loop only reports the last)
 
-set -euo pipefail
+set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -252,9 +252,9 @@ _stop_everything() {
     trap - INT TERM
     local f
     for f in "$logdir"/*.pid; do
-        [ -f "$f" ] && kill -TERM "$(cat "$f" 2>/dev/null)" 2>/dev/null || true
+        [ -f "$f" ] && kill -TERM "$(cat "$f" 2>/dev/null)" 2>/dev/null
     done
-    [ "${#lanes[@]}" -gt 0 ] && kill -TERM "${lanes[@]}" 2>/dev/null || true
+    [ "${#lanes[@]}" -gt 0 ] && kill -TERM "${lanes[@]}" 2>/dev/null
     exit 130
 }
 trap '_stop_everything' INT TERM
@@ -343,7 +343,7 @@ run_suite() {  # index
         done
         : > "$logdir/$k.timeout"
         tree=$(_descendants "$pid")
-        kill -TERM $tree 2>/dev/null || true
+        kill -TERM $tree 2>/dev/null
         grace=$((SECONDS + 5))
         while [ "$SECONDS" -lt "$grace" ] && kill -0 $tree 2>/dev/null; do
             sleep 1
