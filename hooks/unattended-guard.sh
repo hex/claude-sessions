@@ -196,7 +196,9 @@ PATH_LIMIT=4096
 # into pieces at ; & | and line breaks, and reads of each piece its first
 # three words, past leading NAME=value assignments: the program, without its
 # directory, then the word after it (the verb after the command group, for
-# gh), in any case. The splits are at single characters (& | and a line
+# gh), in any case. For wh, read the same words after the first -- too.
+# This checks only the command text, never a script it names.
+# The splits are at single characters (& | and a line
 # break, codepoints 38, 124 and 10, turned into ;, and a tab, 9, into a
 # space), which keeps jq's time linear in the command: a split at a regular
 # expression grows with its square.
@@ -211,12 +213,17 @@ fi
 input=$(cat)
 record=$(printf '%s' "$input" | jq -j \
     --argjson limit "$CMD_LIMIT" --argjson path_limit "$PATH_LIMIT" --arg excluded "$EXCLUDED_WORDS" '
+    def first_words:
+        (first(range(length) as $k | select(.[$k] | test("\\A[A-Za-z_][A-Za-z0-9_]*=") | not) | $k) // length) as $i
+        | .[$i:$i + 3] | map(split("/") | last | .[0:64] | ascii_downcase)
+        | select(length > 0);
     def pieces:
         explode | map(if . == 38 or . == 124 or . == 10 then 59 elif . == 9 then 32 else . end) | implode
         | [split(";")[] | [split(" ")[] | select(length > 0)]
-           | (first(range(length) as $k | select(.[$k] | test("\\A[A-Za-z_][A-Za-z0-9_]*=") | not) | $k) // length) as $i
-           | .[$i:$i + 3] | map(split("/") | last | .[0:64] | ascii_downcase)
-           | select(length > 0)];
+           | first_words as $words
+           | $words, (select($words[0] == "wh")
+                      | index("--") as $sep | select($sep != null)
+                      | .[$sep + 1:] | first_words)];
     def unquoted:
         explode | . as $c
         | [range(length) as $k | $c[$k]

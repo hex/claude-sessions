@@ -3126,8 +3126,8 @@ test_guard_denies_a_prompt_for_another_tool() {
 }
 
 # The never list is checked before the allowlist, so a pattern that would
-# approve a command does not. It does not read past wh: whether a wh call
-# runs is the brief's to say, and wh * -- * admits a push there.
+# approve a command does not. In a wh call the never list also reads
+# the command after --, even when wh * -- * matches.
 test_guard_never_list_beats_the_allowlist() {
     _guarded_run
     awk '$0 == "- `npm test`" { print; print "- `git *`"; next } { print }' "$(RUN)/brief.md" > "$(RUN)/brief.cut" && mv "$(RUN)/brief.cut" "$(RUN)/brief.md"
@@ -3138,7 +3138,9 @@ test_guard_never_list_beats_the_allowlist() {
     assert_eq "$(NEVER_DENIAL "git push")" "$(_pre_bash "git push origin HEAD")" "PreToolUse denies it before any prompt" || return 1
     _assert_logged '{"event":"unattended_denied","hook":"PreToolUse","tool":"Bash","command":"git push origin HEAD","agent_id":"","rule":"never: git push"}' \
         "the PreToolUse denial is logged" || return 1
-    assert_eq "allow" "$(_perm_bash "wh eris -- git push origin HEAD")" "a push through wh is the brief's to allow" || return 1
+    assert_eq "$(NEVER_DENIAL "git push")" "$(_perm_bash "wh eris -- git push origin HEAD")" "a push through wh is denied too" || return 1
+    _assert_logged '{"event":"unattended_denied","hook":"PermissionRequest","tool":"Bash","command":"wh eris -- git push origin HEAD","agent_id":"","rule":"never: git push"}' \
+        "the denial through wh names the rule" || return 1
 }
 
 # Each never-list rule, by the first words of a piece of the command: the
@@ -3241,6 +3243,39 @@ npm --registry https://registry.npmjs.org publish
 yarn npm publish
 /home/alice/.local/bin/cs base@feat -rm
 cs base@feat -msg hi
+PASSES
+}
+
+test_guard_never_list_reads_the_workhorse_command() {
+    local rule c
+    _guarded_run
+    while IFS='|' read -r rule c; do
+        assert_eq "$(NEVER_DENIAL "$rule")" "$(_pre_bash "$c")" "$c" || return 1
+        _assert_logged '{"event":"unattended_denied","hook":"PreToolUse","tool":"Bash","command":"'"$c"'","agent_id":"","rule":"never: '"$rule"'"}' \
+            "$c logs the never item" || return 1
+    done <<'CASES'
+git push|wh eris -- git push
+git push|wh -- git push origin HEAD
+git push|wh eris -- GIT_TRACE=1 git push
+git push|wh eris -- /usr/bin/git push
+git push|wh eris -- GIT PUSH
+gh write|wh eris -- gh pr merge 5
+sudo|wh eris -- sudo ls
+sudo|wh eris -- sudo rm -- x
+install.sh|wh eris -- bash install.sh
+cs -msg|wh eris -- cs -msg x
+CASES
+    c="wh eris -- git push"
+    assert_eq "$(NEVER_DENIAL "git push")" "$(_perm_bash "$c")" "$c at PermissionRequest" || return 1
+    _assert_logged '{"event":"unattended_denied","hook":"PermissionRequest","tool":"Bash","command":"wh eris -- git push","agent_id":"","rule":"never: git push"}' \
+        "$c logs the PermissionRequest denial" || return 1
+    while IFS= read -r c; do
+        assert_eq "pass" "$(_pre_bash "$c")" "$c passes" || return 1
+    done <<'PASSES'
+wh eris -- git status
+wh eris -- echo -- git push
+wh eris -- bash run-tests.sh
+wh eris -- ssh other git push
 PASSES
 }
 
@@ -4202,6 +4237,7 @@ run_test test_guard_allowlist_pattern_is_matched_in_time
 run_test test_guard_denies_a_prompt_for_another_tool
 run_test test_guard_never_list_beats_the_allowlist
 run_test test_guard_never_list_by_command_text
+run_test test_guard_never_list_reads_the_workhorse_command
 run_test test_guard_never_list_reads_only_first_words
 run_test test_guard_denies_a_command_too_long_to_check_in_time
 run_test test_guard_lets_a_command_name_a_program_it_does_not_run
