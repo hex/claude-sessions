@@ -2352,6 +2352,8 @@ _run_delivered() {  # page id, mode, trailers, ids
 
 # The end run/items records for the item of the base task <line>, found by
 # the line trimmed as the run queued it; nothing when it records none.
+# Keep the trim here: cs_brief_items preserves blanks inside backticks,
+# while _queue_write_task strips them before recording the item.
 _run_task_end() {  # ## Tasks line
     CS_RUN_TASK="$(_run_trim "$1")" awk -F'\t' 'substr($0, length($1) + 2) == ENVIRON["CS_RUN_TASK"] { s = $1 } END { print s }' "$RUN_DIR/items" 2>/dev/null || true
 }
