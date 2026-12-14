@@ -4154,37 +4154,57 @@ test_run_done_when_list_markers_of_any_kind() {
 # round's timer are stopped, and a late wake the timer left is removed, so
 # nothing of the round outlives the run.
 test_run_end_stops_the_rounds_check_run_and_timer() {
-    _un_verifying "ve" '- `sleep 20`' '- the README says hello'
-    local run wake pid timer rc started
+    _un_verifying "ve" '- `sleep 180`' '- the README says hello' || return 1
+    local run wake pid timer rc checks
     run=$(_un_run)
     wake="$CLAUDE_SESSION_META_DIR/local/wake/checks-0123456789abcdef"
-    _un_round
-    printf '1\03720\037sleep 20\n' > "$run/verify/commands"
+    _un_round || return 1
+    checks=$(_un_checks)
     mkdir -p "$CLAUDE_SESSION_META_DIR/local/wake"
-    ( cd -- "$CLAUDE_SESSION_DIR" && exec perl -e 'use POSIX qw(setsid); setsid(); exec @ARGV or exit 127' \
-        -- bash "$HOOKS_DIR/unattended-check.sh" "$run/verify" "$(_un_checks)" "$wake" ) \
+    ( cd -- "$CLAUDE_SESSION_DIR" && exec perl -e 'use POSIX qw(setsid); setsid() or exit 1; exec @ARGV or exit 127' \
+        -- bash "$HOOKS_DIR/unattended-check.sh" "$run/verify" "$checks" "$wake" ) \
         > /dev/null 2>&1 < /dev/null &
     pid=$!
     printf '%s\n' "$pid" > "$run/verify/pid"
-    perl -e 'use POSIX qw(setsid); setsid(); sleep $ARGV[0]; open(my $wake, ">", $ARGV[1]) or exit 1; close $wake' \
-        -- 20 "$wake-late" > /dev/null 2>&1 < /dev/null &
+    # The hook matches argv before signalling either pid and stops the check
+    # by process group. A fork alone proves neither exec nor setsid happened.
+    # running is published after the check installs its traps and starts an
+    # item. Let the timer itself create the stale wake once it owns its group.
+    perl -e 'use POSIX qw(setsid); setsid() or exit 1;
+        sub wake { open(my $f, ">", $ARGV[0]) or exit 1; close $f }
+        wake(); sleep 180; wake()' -- "$wake-late" > /dev/null 2>&1 < /dev/null &
     timer=$!
     printf '%s\n' "$timer" > "$run/verify/timer"
-    : > "$wake-late"
+    if ! wait_for_file_or_exit "$checks/running" "$pid" "check run startup" ||
+        ! wait_for_file_or_exit "$wake-late" "$timer" "round timer startup"; then
+        kill -TERM "$pid" "$timer" 2>/dev/null || true
+        return 1
+    fi
     _un_five_hour 90
     # The timer is this shell's job, which the Stop ends with a signal; bash
     # reports that on stderr as it reaps the job, during the Stop or the wait
     # below, and the exit code is what this test reads.
-    _un_stop > /dev/null 2>&1 || return 1
+    if ! _un_stop > /dev/null 2>&1; then
+        kill -TERM "$pid" "$timer" 2>/dev/null || true
+        echo "  FAIL: Stop failed while closing the round"
+        return 1
+    fi
+    local deadline=$((SECONDS + 10))
+    while kill -0 "$pid" 2>/dev/null || kill -0 "$timer" 2>/dev/null; do
+        if [ "$SECONDS" -ge "$deadline" ]; then
+            echo "  FAIL: check run $pid or timer $timer still alive 10s after Stop"
+            kill -TERM "$pid" "$timer" 2>/dev/null || true
+            return 1
+        fi
+        sleep 0.05
+    done
     assert_eq "parked" "$(cat "$run/state")" "fixture: the run is parked" || return 1
-    started=$SECONDS
     rc=0
     wait "$pid" || rc=$?
     assert_eq "143" "$rc" "the check run is stopped" || return 1
     rc=0
     { wait "$timer" || rc=$?; } 2>/dev/null
     assert_eq "143" "$rc" "the round's timer is stopped" || return 1
-    [ $((SECONDS - started)) -lt 10 ] || { echo "  FAIL: the round outlived the run by $((SECONDS - started))s"; return 1; }
     assert_not_exists "$wake-late" "the late wake the timer left is removed" || return 1
 }
 
