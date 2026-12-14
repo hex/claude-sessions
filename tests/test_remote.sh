@@ -976,7 +976,7 @@ test_remote_inside_tmux_opens_its_own_window_in_the_cs_session() {
     assert_eq "0" "$rc" "the window opens" || { printf '%s\n' "$out"; return 1; }
     assert_eq "new-session -d -s cs -n remote:demo -P -F #{window_id} $(window_command)" \
         "$(grep '^new-session' "$FAKE_TMUX_LOG")" "the window runs cs --remote by absolute path, marked as the window" || return 1
-    assert_eq "remote:demo runs in tmux session cs (window @0). Attach: tmux switch-client -t cs" \
+    assert_eq "remote:demo runs in tmux session cs (window @0). Attach: '$CS_TMUX_BIN' switch-client -t cs" \
         "$(printf '%s' "$out" | strip_ansi | tail -1)" "the caller is told where it runs" || return 1
     assert_file_not_exists "$FAKE_CLAUDE_LOG" "the caller's own terminal starts no server" || return 1
 }
@@ -1038,7 +1038,7 @@ test_remote_inside_tmux_asks_before_opening_a_window_for_a_new_name() {
     rc=0
     out=$(printf 'y\n' | CS_ASSUME_TTY=1 TMUX="/tmp/fake,1,0" "$CS_BIN" dem --remote 2>&1) || rc=$?
     assert_eq "0" "$rc" "the window opens" || { printf '%s\n' "$out"; return 1; }
-    assert_eq "remote:dem runs in tmux session cs (window @0). Attach: tmux switch-client -t cs" \
+    assert_eq "remote:dem runs in tmux session cs (window @0). Attach: '$CS_TMUX_BIN' switch-client -t cs" \
         "$(printf '%s' "$out" | strip_ansi | tail -1)" "yes opens the window" || return 1
 }
 
