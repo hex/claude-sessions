@@ -1735,7 +1735,7 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "d4c427d4c2907d02d0cbd9506dde2072fbb03b647ee2f4b16c63dd76e801138c  bin/cs"
+    "daba8c11c62cec08e17c09fe6d36e2e94e638ef2a3928bc52f4490074e3f2578  bin/cs"
     "403dbe41b970d6a527072096f38ceb9ac54b9982439f2dba6bf52e7d2082ff68  bin/cs-secrets"
     "bcd5dbf8328ea1991a871ecb19a5ffd84b94aeb0526d2da2f6e5f1d94f363818  bin/cs-statusline"
     "324691a50519294a125520ee96e279bb02a08b1a4c2e4804cf9347c617521044  bin/cs-subagent-statusline"
@@ -1743,7 +1743,7 @@ CS_PAYLOAD_SHA256=(
     "75d5f224e13a3892cfdea12d555b99b188f6f7fd17bf6a4c8b0a66be530ff600  hooks/cs-shared.sh"
     "6109246aae2e2db7e1f447dd5a4d8a496557ab068a17695ea48e453ff5379afe  hooks/cs-config.sh"
     "50d63ce0995e68fddd8503700c15f9585d11938c9cd3872a883146de7707c765  hooks/cs-iterm-tab.py"
-    "21988bf58bb6fea15c6435445f4abc3a38f4c4a9a7db78c4ff4797650709ba3f  hooks/memory-index-guard.sh"
+    "a211c66c4e84e38230eeec676e0a473e275438616f416254f256e9f8fcd29465  hooks/memory-index-guard.sh"
     "0202455687b8c8a584cfc1ecf0439de03e8f70fcb0062e479484fdfeb4b83147  hooks/prompt-rewriter.sh"
     "ef8919b2b8eb32d126fbde185ae5169c66d59d2620487d1dbb68beb351bbca3a  hooks/prompt-rewriter-model.sh"
     "12f652d5dde509f2d6ed9922153210509e1dc3a809a6fe8abaca8d429b9f5910  hooks/prompt-rewriter-vendor.sh"

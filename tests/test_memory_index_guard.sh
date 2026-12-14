@@ -548,8 +548,27 @@ MEMORY.md: 1/196 lines" "$out" "$b: the report, in byte order" || return 1
     done
 }
 
+test_refs_requires_a_root_entry_for_implicit_paths() {
+    _guard_session
+    local entry="$SESSION/.cs/memory/feedback_alpha.md" out
+    mkdir "$SESSION/tests" || return 1
+    printf '%s\n' 'Read `thread/queue/add` and `tests/gone.sh`.' > "$entry"
+    out=$(_guard refs 2>&1) || return 1
+    assert_eq 'dead: .cs/memory/feedback_alpha.md: tests/gone.sh' "$out" \
+        "skip a method whose first segment is absent" || return 1
+    : > "$SESSION/tests/gone.sh"
+    out=$(_guard refs 2>&1) || return 1
+    assert_eq 'ok: 1 references in 2 entries, none dead' "$out" "the method is not counted" || return 1
+    rm "$SESSION/tests/gone.sh" || return 1
+    mkdir "$SESSION/thread" || return 1
+    out=$(_guard refs 2>&1) || return 1
+    assert_eq 'dead: .cs/memory/feedback_alpha.md: tests/gone.sh
+dead: .cs/memory/feedback_alpha.md: thread/queue/add' "$out" "both paths now have a root entry" || return 1
+}
+
 test_refs_reports_dead_paths_once_in_sorted_order() {
     _guard_session
+    mkdir "$SESSION/hooks" || return 1
     printf '%s\n' 'Read `hooks/gone.sh`, `README.md`, and `hooks/gone.sh`.' \
         > "$SESSION/.cs/memory/feedback_alpha.md"
     printf '%s\n' 'Also `hooks/gone.sh`.' > "$SESSION/.cs/memory/project_beta.md"
@@ -564,6 +583,7 @@ dead: .cs/memory/project_beta.md: hooks/gone.sh' "$out" \
 
 test_refs_skips_only_immediate_dated_gone_markers() {
     _guard_session
+    mkdir "$SESSION/hooks" || return 1
     cat > "$SESSION/.cs/memory/feedback_alpha.md" << 'EOF'
 Read `hooks/old.sh` (gone 2026-10-22) and `hooks/twin.sh` (gone 2026-10-22).
 The unmarked twin is `hooks/twin.sh`.
@@ -713,6 +733,7 @@ test_refs_without_memory_is_an_error() {
 
 test_refs_finds_basenames_in_subdirectories() {
     _guard_session
+    mkdir "$SESSION/hooks" || return 1
     mkdir -p "$SESSION/tests" "$SESSION/.git"
     : > "$SESSION/tests/helper.sh"
     : > "$SESSION/.git/hidden.sh"
@@ -896,6 +917,7 @@ test_refs_recognizes_dot_led_paths() {
 
 test_refs_scans_unclosed_frontmatter_as_body() {
     _guard_session
+    mkdir "$SESSION/hooks" || return 1
     printf '%s\n' '---' 'description: `hooks/unclosed.sh`' 'Body with `hooks/unclosed.sh`.' \
         > "$SESSION/.cs/memory/feedback_alpha.md"
     local out
@@ -906,6 +928,7 @@ test_refs_scans_unclosed_frontmatter_as_body() {
 
 test_refs_ignores_backticks_inside_code_fences() {
     _guard_session
+    mkdir "$SESSION/hooks" || return 1
     printf '%s\n' '```sh' 'echo `hooks/fenced-tick.sh`' '```' \
         > "$SESSION/.cs/memory/feedback_alpha.md"
     local out
@@ -1173,6 +1196,7 @@ run_test test_refs_ignores_placeholders_and_tokens_with_other_shapes
 run_test test_refs_ignores_frontmatter_the_index_and_narratives
 run_test test_refs_counts_live_paths_identifiers_and_verbs_once
 run_test test_refs_reports_a_verb_absent_from_the_dispatcher
+run_test test_refs_requires_a_root_entry_for_implicit_paths
 run_test test_refs_reports_dead_paths_once_in_sorted_order
 run_test test_refs_skips_only_immediate_dated_gone_markers
 run_test test_check_fails_when_a_link_is_removed

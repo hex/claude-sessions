@@ -28,7 +28,7 @@ Examples: `2026.1.42`, `2026.12.1`
 Before touching anything, verify you are releasing from the right point:
 
 ```bash
-git fetch origin 2>/dev/null
+git fetch --tags origin 2>/dev/null
 git status -sb   # shows current branch and ahead/behind vs origin
 ```
 
@@ -322,6 +322,14 @@ Step 8.
 ### 7. Update Changelog
 
 CHANGELOG.md exists at the repo root. Now that the release notes are approved (Step 6), insert them as a new `## X.Y.Z` section at the top of the file (after the header, before the previous version's section). Use the version number WITHOUT the `v` prefix to match existing entries. Include the grouped list from the GitHub Release notes, without the opener and the fold. If a `## Unreleased` section exists, fold its entries into this new version section rather than leaving a duplicate.
+
+Keep the `## X.Y.Z` heading for every `v*` tag, even if its GitHub release is unpublished. Never rename an unpublished tag's heading to the new version.
+
+Immediately after editing CHANGELOG.md, run the suite guards (about 1 second) and fix any missing headings before Step 8.
+
+```bash
+bash tests/test_suite_guards.sh
+```
 
 The CHANGELOG entry is committed as part of the release commit in Step 8.
 

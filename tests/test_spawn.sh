@@ -103,7 +103,9 @@ test_spawn_rejects_live_target() {
 
 test_spawn_writes_seed_and_opens_window() {
     local out
-    out=$(CLAUDE_SESSION_NAME="boss" "$CS_BIN" -spawn worker \
+    # Exercise plain tmux lookup without reaching a real server.
+    ln -s "$CS_TMUX_BIN" "$TEST_TMPDIR/tmux" || return 1
+    out=$(unset CS_TMUX_BIN; PATH="$TEST_TMPDIR:$PATH" NO_COLOR=1 CLAUDE_SESSION_NAME="boss" "$CS_BIN" -spawn worker \
         --task "first job" --task "second job" 2>&1) || return 1
     assert_file_exists "$(SEED)" "seed written" || return 1
     local tok; tok="$(sed -n 1p "$(SEED)")"
@@ -113,7 +115,8 @@ test_spawn_writes_seed_and_opens_window() {
     assert_eq "second job" "$(sed -n 4p "$(SEED)")" "second task" || return 1
     assert_file_contains "$FAKE_TMUX_DIR/log" "'CS_SPAWN_TOKEN=$tok'" "the window command carries the seed's token" || return 1
     assert_output_contains "$out" "@0" "window id echoed" || return 1
-    assert_output_contains "$out" "tmux attach -t cs" "attach hint" || return 1
+    assert_eq "spawned worker in tmux session cs (window @0). Attach: tmux attach -t cs" \
+        "$(printf '%s\n' "$out" | tail -1)" "attach hint without CS_TMUX_BIN" || return 1
     assert_file_contains "$FAKE_TMUX_DIR/log" "new-session -d -s cs" "created cs session" || return 1
     assert_file_contains "$FAKE_TMUX_DIR/log" "set-option -t cs @cs_managed 1" "ownership stamped" || return 1
 }
@@ -301,11 +304,20 @@ test_spawn_refuses_to_replace_a_pending_brief() {
     assert_eq "first" "$(tail -n +4 "$(SEED)")" "pending brief untouched" || return 1
 }
 
+test_spawn_attach_hint_names_wrapper() {
+    local out wrapper="$TEST_TMPDIR/tmux wrapper"
+    ln -s "$CS_TMUX_BIN" "$wrapper" || return 1
+    out=$(NO_COLOR=1 CS_TMUX_BIN="$wrapper" "$CS_BIN" -spawn worker 2>&1) || return 1
+    assert_eq "spawned worker in tmux session cs (window @0). Attach: '$wrapper' attach -t cs" \
+        "$(printf '%s\n' "$out" | tail -1)" "attach uses the configured wrapper as one word" || return 1
+}
+
 test_spawn_attach_hint_uses_switch_client_inside_tmux() {
     # tmux attach refuses to nest; from inside tmux the user needs switch-client.
     local out
-    out=$(TMUX="/tmp/tmux-1000/default,1234,0" "$CS_BIN" -spawn worker 2>&1) || return 1
-    assert_output_contains "$out" "tmux switch-client -t cs" "switch-client hint inside tmux" || return 1
+    out=$(NO_COLOR=1 TMUX="/tmp/tmux-1000/default,1234,0" "$CS_BIN" -spawn worker 2>&1) || return 1
+    assert_eq "spawned worker in tmux session cs (window @0). Attach: '$CS_TMUX_BIN' switch-client -t cs" \
+        "$(printf '%s\n' "$out" | tail -1)" "switch-client hint inside tmux" || return 1
     assert_output_not_contains "$out" "tmux attach -t cs" "no attach hint inside tmux" || return 1
 }
 
@@ -1175,6 +1187,7 @@ run_test test_spawn_rejects_unreadable_or_empty_brief_before_staging
 run_test test_spawn_failed_brief_copy_publishes_no_seed
 run_test test_spawn_a_killed_spawns_staging_file_is_never_published
 run_test test_spawn_refuses_to_replace_a_pending_brief
+run_test test_spawn_attach_hint_names_wrapper
 run_test test_spawn_attach_hint_uses_switch_client_inside_tmux
 run_test test_spawn_refuses_existing_seed
 run_test test_spawn_rejects_multiline_and_empty_task

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ABOUTME: Checks that shell tests are registered before their suite reports results.
+# ABOUTME: Checks test registration and helper definition order in shell suites.
 # ABOUTME: Checks release tags against changelog headings and names each violation.
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -11,6 +11,44 @@ REPO="$SCRIPT_DIR/.."
 # files belong to strings that generate fixture suites.
 _check_suite_registrations() {  # files...
     awk '
+        # Resolve words after all definitions are known. Each run has its own
+        # visited set so cycles and multiple paths produce just one diagnostic.
+        function visit(run, name,    key, n, words, j) {
+            key = run_file[run] SUBSEP name
+            if (!(key in defined) || visited[key] == run) return
+            visited[key] = run
+            if (defined[key] > run_line[run]) {
+                printf "  FAIL: %s:%d: run_test %s reaches %s, defined below at line %d\n", \
+                    run_file[run], run_line[run], run_name[run], name, defined[key]
+                failed = 1
+            }
+            n = split(body[key], words, /[^A-Za-z0-9_]+/)
+            for (j = 1; j <= n; j++)
+                if ((run_file[run] SUBSEP words[j]) in defined) visit(run, words[j])
+        }
+        FNR == 1 { current = "" }
+        !current && /^[A-Za-z_][A-Za-z0-9_]*\(\)[[:space:]]*[{(]/ {
+            name = $0
+            sub(/\(\).*/, "", name)
+            current = FILENAME SUBSEP name
+            if (!(current in defined)) defined[current] = FNR
+            start = FNR
+            closing = ($0 ~ /\(\)[[:space:]]*\(/ ? ")" : "}")
+        }
+        current {
+            # Comments and literal sentences in assertion messages are not
+            # shell words. Keep substitutions such as "$(helper)" visible.
+            line = $0
+            sub(/^[[:space:]]*#.*/, "", line)
+            nfields = split(line, fields, /"/)
+            for (field = 2; field < nfields; field += 2)
+                if (fields[field] ~ /[[:space:]]/ && fields[field] !~ /[$`]/) fields[field] = ""
+            line = ""
+            for (field = 1; field <= nfields; field++) line = line " " fields[field]
+            body[current] = body[current] "\n" line
+            if (substr($0, 1, 1) == closing || (start == FNR && $0 ~ /;[[:space:]]*}[[:space:]]*(#.*)?$/))
+                current = ""
+        }
         /^test_[A-Za-z0-9_]+\(\)[[:space:]]*\{[[:space:]]*$/ {
             name = $0
             sub(/\(\).*/, "", name)
@@ -36,6 +74,7 @@ _check_suite_registrations() {  # files...
                 failed = 1
             }
             for (i = 1; i <= run_count; i++) {
+                visit(i, run_name[i])
                 file = run_file[i]
                 if (!(file in report_line)) {
                     printf "  FAIL: %s:%d: run_test %s has no report_results call\n", file, run_line[i], run_name[i]
@@ -48,6 +87,20 @@ _check_suite_registrations() {  # files...
             exit failed
         }
     ' "$@"
+}
+
+test_guard_detects_late_transitive_helper() {
+    local file="$TEST_TMPDIR/test_order.sh" out rc=0
+    printf '%s\n' 'test_example() {' '    middle' '}' 'middle() { late; late; }' \
+        'run_test test_example' 'late() { :; }' 'report_results' > "$file"
+    out=$(_check_suite_registrations "$file" 2>&1) || rc=$?
+    assert_eq "  FAIL: $file:5: run_test test_example reaches late, defined below at line 6" \
+        "$out" "report the transitive helper once" || return 1
+    assert_eq 1 "$rc" "a late helper fails the guard" || return 1
+    printf '%s\n' 'test_example() {' '    middle' '}' 'middle() { late; late; }' \
+        'late() { :; }' 'run_test test_example' 'report_results' > "$file"
+    out=$(_check_suite_registrations "$file" 2>&1) || return 1
+    assert_eq "" "$out" "a helper defined before registration is available" || return 1
 }
 
 test_every_test_function_is_registered_before_results() {
@@ -101,6 +154,7 @@ test_release_tags_match_changelog_headings() {
     _check_release_headings "$REPO" "$REPO/CHANGELOG.md"
 }
 
+run_test test_guard_detects_late_transitive_helper
 run_test test_every_test_function_is_registered_before_results
 run_test test_release_tags_match_changelog_headings
 

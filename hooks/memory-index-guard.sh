@@ -268,7 +268,13 @@ _refs() {
         tokens=$(_reference_tokens "$entry") || _die "cannot read $entry"
         while IFS= read -r token; do
             [ -n "$token" ] || continue
-            case "$token" in 'cs -'*) [ -n "$dispatcher" ] || continue ;; esac
+            # A bare slash-separated name can be a method such as thread/queue/add.
+            # Check its first segment on disk before counting it as a reference.
+            case "$token" in
+                'cs -'*) [ -n "$dispatcher" ] || continue ;;
+                ./*|../*|\~/*|/*) ;;
+                */*) [ -e "${token%%/*}" ] || continue ;;
+            esac
             case "$entry_seen" in *$'\n'"$token"$'\n'*) continue ;; esac
             entry_seen="$entry_seen$token"$'\n'
             case "$seen" in
