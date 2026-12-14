@@ -1017,12 +1017,12 @@ _worktree_included_list() {  # base_dir out [roots]
         _CS_WORKTREEINCLUDE_GIT_SAID=$said
         # check-ignore exits 1 when it names no path. Each name goes in after
         # "./", which check-ignore prints back, so git reads none that
-        # starts with ":" as pathspec magic. perl's words go to a file of
-        # their own: a perl that works may warn about a locale it cannot
-        # set, which is no word about the files, and one that fails fails
-        # the list with its status and its words, whatever git's status.
-        if perl -0 -pe 's|^|./|' < "$named" 2> "$named.perl" | git -C "$base" check-ignore -z --stdin 2> "$named.git" \
-                | perl -0 -pe 's|^\./||' 2>> "$named.perl" > "$2"; then
+        # starts with ":" as pathspec magic. Each perl gets its own stderr file
+        # so neither can overwrite the other's error. A perl that works
+        # may warn about a locale it cannot set. Report perl's words
+        # only if either fails, in pipeline order, whatever git's status.
+        if perl -0 -pe 's|^|./|' < "$named" 2> "$named.perl-before" | git -C "$base" check-ignore -z --stdin 2> "$named.git" \
+                | perl -0 -pe 's|^\./||' 2> "$named.perl-after" > "$2"; then
             codes=(0 0 0)
         else
             codes=("${PIPESTATUS[@]}")
@@ -1031,7 +1031,7 @@ _worktree_included_list() {  # base_dir out [roots]
         [ "${codes[0]}" = 0 ] || said="perl exited with status ${codes[0]} before git read the names$nl"
         [ "${codes[2]}" = 0 ] || said="${said}perl exited with status ${codes[2]} after git read the names$nl"
         if [ -n "$said" ]; then
-            _CS_WORKTREEINCLUDE_GIT_SAID="$said$(cat -- "$named.perl")"
+            _CS_WORKTREEINCLUDE_GIT_SAID="$said$(cat -- "$named.perl-before" "$named.perl-after")"
             status=1
         else
             said=$(cat -- "$named.git")
@@ -1042,7 +1042,7 @@ _worktree_included_list() {  # base_dir out [roots]
         _CS_WORKTREEINCLUDE_GIT_SAID=$said
         status=1
     fi
-    rm -f "$named" "$named.perl" "$named.git"
+    rm -f "$named" "$named.perl-before" "$named.perl-after" "$named.git"
     return "$status"
 }
 
