@@ -1752,7 +1752,7 @@ CS_PAYLOAD_SHA256=(
     "70cdf69758d383a1a49a9dabb44ba4e43fd15ad4d64eb70d1f77f6b5deca7d32  hooks/unattended-guard.sh"
     "21e7007b7143de677e267ec27beeacf2aafaa38069fdd65d0165a881b30135cd  hooks/unattended-policy.md"
     "96456fdef85868b4473ffd483a6ee97a4cede8bdda026d3f67ed431cdab635a3  hooks/unattended-check.sh"
-    "87e0b0d07d6904f8ac02927e1de4cdbad94f4412f8935ac817945bc1f103cb80  hooks/session-start.sh"
+    "508ae00cc03d60a1429435953e5c38898dedd8852345db78ac55732e77364197  hooks/session-start.sh"
     "cf6b276dadcef07de202dec014a775214778eff81713f836f9d2ffe3c7daf2f6  hooks/autosave-commits.sh"
     "11c298f7995429cb8b395584b27b49b20432d033f74c2c269cee91213ba58ad3  hooks/stop-blocks.sh"
     "db27ce31104a6ed6d083ce1c09d8ec9daa67782b795c23c18e552c65e4da2c39  hooks/stop-notices.sh"
