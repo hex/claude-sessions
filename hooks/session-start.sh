@@ -203,6 +203,109 @@ if [ -n "$LOCAL_DIR" ] && command -v cs_lead_claim >/dev/null 2>&1; then
 fi
 
 
+# Resolve the ref once. A failed read must never look like an empty diff.
+_crash_scan() {
+    local msg top root shared line pattern dir names="" status path listing
+    local git_cmd=(git -C "$SESSION_DIR")
+    SNAPSHOT=$("${git_cmd[@]}" rev-parse --verify "$SHADOW_REF^{commit}") || return 1
+    msg=$("${git_cmd[@]}" log -1 --format=%B "$SNAPSHOT") || return 1
+    top=$("${git_cmd[@]}" rev-parse --show-toplevel) || return 1
+    CRASH_PATHS=(.)
+    MEMBERS_CHECK=:
+    MEMBERS_OK=1
+    if [ "$SESSION_DIR" -ef "$top" ]; then
+        CRASH_PATHS=(':/')
+    fi
+    # The conventional mount is always excluded, even without a vault link.
+    CRASH_PATHS+=(':(exclude,literal).cs/vault-mnt')
+    RECORDED_BASE=""
+    while IFS= read -r line; do
+        case "$line" in
+            'cs-base: '*) RECORDED_BASE=${line#cs-base: } ;;
+            'cs-nested: '*|'cs-excluded: '*)
+                pattern=${line#*: }
+                pattern=${pattern//%0A/$'\n'}
+                pattern=${pattern//%25/%}
+                [ -n "$pattern" ] || return 1
+                CRASH_PATHS+=(":(top,exclude,glob)$pattern" ":(top,exclude,glob)$pattern/**")
+                if [[ "$line" == cs-nested:* ]]; then
+                    dir=$(printf '%s\n' "$pattern" | sed 's/\\\(.\)/\1/g') || return 1
+                    names="${names:+$names$'\n'}$dir"
+                fi ;;
+        esac
+    done <<< "$msg"
+    if [ "$SESSION_DIR" -ef "$top" ]; then
+        root="${CS_SESSIONS_ROOT:-${HOME:-/nonexistent}/.claude-sessions}"
+        shared=$_cs_shared
+        [[ "$shared" == /* ]] || shared="$PWD/$shared"
+        _autosave_members_match "$top" "$root" "$names" || MEMBERS_OK=0
+        printf -v MEMBERS_CHECK "bash -c '. \"\$1\" && _autosave_members_match \"\$2\" \"\$3\" \"\$4\"' _ %q %q %q %q" \
+            "$shared" "$top" "$root" "$names"
+    fi
+
+    if CURRENT_HEAD=$("${git_cmd[@]}" rev-parse -q --verify HEAD); then
+        COMPARE=$CURRENT_HEAD
+    else
+        [ "$?" = 1 ] || return 1
+        "${git_cmd[@]}" symbolic-ref -q HEAD >/dev/null || return 1
+        COMPARE=$("${git_cmd[@]}" hash-object -t tree --stdin </dev/null) || return 1
+    fi
+    listing=$("${git_cmd[@]}" diff --relative --no-renames --name-status "$COMPARE" "$SNAPSHOT" -- "${CRASH_PATHS[@]}") || return 1
+    CRASH_FILE_COUNT=0
+    [ -n "$listing" ] || return 0
+    CRASH_DIFF=$("${git_cmd[@]}" diff --relative --no-renames --stat "$COMPARE" "$SNAPSHOT" -- "${CRASH_PATHS[@]}") || return 1
+    CRASH_FILES=""
+    local deleted=""
+    while IFS=$'\t' read -r status path; do
+        CRASH_FILE_COUNT=$((CRASH_FILE_COUNT + 1))
+        if [ "$status" = D ]; then
+            deleted="${deleted:+$deleted, }$path"
+        elif [ "$CRASH_FILE_COUNT" -le 10 ]; then
+            CRASH_FILES="${CRASH_FILES:+$CRASH_FILES$'\n'}$path"
+        fi
+    done <<< "$listing"
+    if [ -n "$deleted" ]; then
+        CRASH_FILES="${CRASH_FILES:+$CRASH_FILES$'\n'}Deleted in snapshot (restore leaves these files in place): $deleted"
+    fi
+}
+
+# Print shell-quoted arguments, preserving git's pathspec backslashes.
+# update-ref has no pathspec: discard only the exact snapshot inspected.
+_crash_commands() {
+    local git_cmd scope discard check why="" note="" restore
+    printf -v git_cmd 'git -C %q' "$SESSION_DIR"
+    printf -v scope ' %q' "${CRASH_PATHS[@]}"
+    discard="$git_cmd update-ref -d $CRASH_REF $SNAPSHOT"
+    if [ "$MEMBERS_OK" != 1 ]; then
+        why="Nested sessions changed or could not be checked. Restore per file."
+    elif [ -z "$CURRENT_HEAD" ] && [ -z "$RECORDED_BASE" ]; then
+        note="The snapshot was taken before the first commit."
+        check="$git_cmd symbolic-ref -q HEAD >/dev/null && { $git_cmd rev-parse -q --verify HEAD >/dev/null; [ \$? = 1 ]; }"
+    elif ! [[ "$RECORDED_BASE" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]]; then
+        why="The snapshot has no recorded base, so it cannot be verified against the current HEAD."
+    elif [ -n "$CURRENT_HEAD" ] && git -C "$SESSION_DIR" diff --quiet "$RECORDED_BASE" "$CURRENT_HEAD" -- "${CRASH_PATHS[@]}"; then
+        check="$git_cmd diff --quiet $RECORDED_BASE HEAD --$scope"
+    else
+        why="HEAD has moved since this snapshot was taken (recorded base ${RECORDED_BASE}, current HEAD ${CURRENT_HEAD:-unknown})."
+    fi
+    CRASH_CONTEXT="$CRASH_HEAD Warning: restoring overwrites any current uncommitted changes in the session's scope."
+    if [ -n "$why" ]; then
+        CRASH_CONTEXT="$CRASH_CONTEXT
+$why
+A blanket restore is NOT offered. Inspect and restore per file, e.g.: $git_cmd diff $COMPARE $CRASH_REF -- <file> then $git_cmd checkout $CRASH_REF -- <file>
+To discard the snapshot once reviewed, run: $discard"
+        return 0
+    fi
+    restore="if ! snapshot=\$($git_cmd rev-parse -q --verify $CRASH_REF^{commit}); then echo 'REFUSED: the snapshot is gone: $CRASH_REF no longer names a commit, so there is nothing to restore'"
+    restore="$restore; elif [ \"\$snapshot\" != $SNAPSHOT ]; then echo 'REFUSED: the snapshot changed. Reopen the session.'"
+    restore="$restore; elif ! $MEMBERS_CHECK; then echo 'REFUSED: nested sessions changed or could not be checked. Restore per file.'"
+    restore="$restore; elif ! { $check; }; then echo 'REFUSED: HEAD changed in this session. Restore per file.'"
+    restore="$restore; else $git_cmd checkout $CRASH_REF --$scope && $discard; fi"
+    CRASH_CONTEXT="$CRASH_CONTEXT
+${note:+$note$'\n'}To restore, run: $restore
+To discard, run: $discard"
+}
+
 # Auto-pull and crash recovery only on fresh start or resume
 # Skip on clear/compact since the session is already running
 if [ "$SOURCE" = "startup" ] || [ "$SOURCE" = "resume" ]; then
@@ -277,36 +380,21 @@ if git -C "$SESSION_DIR" rev-parse --git-dir >/dev/null 2>&1; then
     # conversation only ever recovers its OWN per-conversation ref, so a live
     # sibling's in-flight ref is never misread as a crash.
     SHADOW_REF=""
-    if [[ "$SESSION_ID" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]] \
-        && git -C "$SESSION_DIR" rev-parse -q --verify "refs/worktree/cs/session/$SESSION_ID" >/dev/null 2>&1; then
-        SHADOW_REF="refs/worktree/cs/session/$SESSION_ID"
+    if [[ "$SESSION_ID" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]; then
+        if git -C "$SESSION_DIR" rev-parse -q --verify "refs/worktree/cs/session/$SESSION_ID" >/dev/null 2>&1; then
+            SHADOW_REF="refs/worktree/cs/session/$SESSION_ID"
+        elif [ "$?" != 1 ]; then
+            CRASH_CONTEXT="CRASH RECOVERY: Git could not check for a snapshot. No snapshot was discarded."
+        fi
     fi
     if [ -n "$SHADOW_REF" ]; then
-        # Generate a summary of what would be restored
-        CRASH_DIFF=$(git -C "$SESSION_DIR" diff --stat HEAD "$SHADOW_REF" -- . 2>/dev/null || true)
-        # Count from the full diff, then cap the list — a head -10 before
-        # counting would understate the scope (report 10 when 30 changed).
-        CRASH_ALL_FILES=$(git -C "$SESSION_DIR" diff --name-only HEAD "$SHADOW_REF" -- . 2>/dev/null || true)
-        CRASH_FILE_COUNT=$(printf '%s\n' "$CRASH_ALL_FILES" | grep -c . 2>/dev/null || echo "0")
-        CRASH_FILES=$(printf '%s\n' "$CRASH_ALL_FILES" | head -10 || true)
-
-        if [ -n "$CRASH_FILES" ] && [ "$CRASH_FILE_COUNT" -gt 0 ]; then
-            # Don't auto-restore — inject into context so Claude can ask the user
+        if ! _crash_scan 2>/dev/null; then
+            CRASH_CONTEXT="CRASH RECOVERY: Git could not inspect the snapshot. Kept $SHADOW_REF for manual review."
+        elif [ "$CRASH_FILE_COUNT" -gt 0 ]; then
             CRASH_LIST_NOTE=""
             if [ "$CRASH_FILE_COUNT" -gt 10 ]; then
                 CRASH_LIST_NOTE=" (first 10 listed)"
             fi
-
-            # The blanket `checkout $SHADOW_REF -- .` is only safe when the
-            # snapshot sits on the current HEAD. The autosave records the HEAD it
-            # was taken against (cs-base trailer); if HEAD has since moved
-            # (commit/rebase in another session) or the base is unknown (a
-            # pre-stamp legacy ref), a blanket restore would splice a stale
-            # snapshot over diverged history and revert committed work. Refuse it
-            # in that case and point at per-file inspection instead.
-            CURRENT_HEAD=$(git -C "$SESSION_DIR" rev-parse -q --verify HEAD 2>/dev/null || true)
-            AUTO_MSG=$(git -C "$SESSION_DIR" log -1 --format=%B "$SHADOW_REF" 2>/dev/null || true)
-            RECORDED_BASE=$(printf '%s\n' "$AUTO_MSG" | sed -n 's/^cs-base:[[:space:]]*//p')
 
             # The commands below name the snapshot as CRASH_REF. A going
             # unattended run has nobody to answer, so it parks the choice and
@@ -325,39 +413,27 @@ if git -C "$SESSION_DIR" rev-parse --git-dir >/dev/null 2>&1; then
             CRASH_ASK="IMPORTANT: Before starting any other work, ask the user (use AskUserQuestion) whether to restore or discard these changes."
             if [ -n "$RUN_GOING" ]; then
                 CRASH_ASK="IMPORTANT: nobody can answer in this unattended run whether to restore or discard these changes, so do neither: write them, with the commands below, to $RUN_PARKED, then go on with the work."
-                _crash_commit=$(git -C "$SESSION_DIR" rev-parse -q --verify "$SHADOW_REF^{commit}" 2>/dev/null || true)
+                _crash_commit=$SNAPSHOT
                 if [ -n "$_crash_commit" ] && git -C "$SESSION_DIR" update-ref --create-reflog "refs/worktree/cs/parked/$_crash_commit" "$_crash_commit" 2>/dev/null; then
                     CRASH_REF="refs/worktree/cs/parked/$_crash_commit"
                 else
                     CRASH_ASK="$CRASH_ASK cs could not pin the snapshot (commit ${_crash_commit:-unknown}), so the commands below restore it only until this run's next write moves $SHADOW_REF: write that to parked.md too."
                 fi
             fi
-            CRASH_HEAD="CRASH RECOVERY: The previous session ended without saving (crash or timeout). Autosaved changes were found in ${CRASH_FILE_COUNT} file(s)${CRASH_LIST_NOTE}:\n\n${CRASH_FILES}\n\nDiff summary:\n${CRASH_DIFF}\n\n${CRASH_ASK}"
-            if [ -n "$RECORDED_BASE" ] && [ -n "$CURRENT_HEAD" ] && [ "$RECORDED_BASE" = "$CURRENT_HEAD" ]; then
-                # The restore runs later (after the user answers), by which time
-                # HEAD may have moved. Bake the base check into the command so it
-                # re-verifies at execution and refuses rather than splicing a
-                # stale snapshot over moved history. Each refusal names its
-                # own cause: a snapshot whose ref no longer names a commit is
-                # said to be gone before HEAD is read, and a checkout that
-                # fails prints git's own error.
-                CRASH_CONTEXT="${CRASH_HEAD} Warning: restoring overwrites any current uncommitted changes to the listed files. To restore, run: if ! git -C \"$SESSION_DIR\" rev-parse -q --verify \"$CRASH_REF^{commit}\" > /dev/null; then echo \"REFUSED: the snapshot is gone: $CRASH_REF no longer names a commit, so there is nothing to restore\"; elif [ \"\$(git -C \"$SESSION_DIR\" rev-parse HEAD)\" != $RECORDED_BASE ]; then echo \"REFUSED: HEAD moved since the snapshot; restore per file with: git -C $SESSION_DIR checkout $CRASH_REF -- <file>\"; else git -C \"$SESSION_DIR\" checkout $CRASH_REF -- . && git -C \"$SESSION_DIR\" update-ref -d $CRASH_REF; fi\nTo discard, run: git -C \"$SESSION_DIR\" update-ref -d $CRASH_REF"
-            else
-                # Distinguish a genuinely moved HEAD from a snapshot whose base
-                # is simply unrecorded (a pre-upgrade autosave): claiming "HEAD
-                # has moved" in the latter case is a false assertion.
-                if [ -z "$RECORDED_BASE" ]; then
-                    CRASH_WHY="The snapshot has no recorded base (a pre-upgrade autosave), so it cannot be verified to sit on the current HEAD."
-                else
-                    CRASH_WHY="HEAD has moved since this snapshot was taken (recorded base ${RECORDED_BASE}, current HEAD ${CURRENT_HEAD:-unknown})."
-                fi
-                CRASH_CONTEXT="${CRASH_HEAD} WARNING: ${CRASH_WHY} A blanket restore would overwrite committed work with a divergent snapshot, so it is NOT offered. Inspect and restore per file, e.g.: git -C \"$SESSION_DIR\" diff HEAD $CRASH_REF -- <file> then git -C \"$SESSION_DIR\" checkout $CRASH_REF -- <file>\nTo discard the snapshot once reviewed, run: git -C \"$SESSION_DIR\" update-ref -d $CRASH_REF"
-            fi
+            CRASH_HEAD="CRASH RECOVERY: The previous session ended without saving (crash or timeout). Autosaved changes were found in ${CRASH_FILE_COUNT} file(s)${CRASH_LIST_NOTE}:
+
+${CRASH_FILES}
+
+Diff summary:
+${CRASH_DIFF}
+
+${CRASH_ASK}"
+            _crash_commands
             cs_append_inside "$SESSION_LOG" \
                 echo "[$(date '+%Y-%m-%d %H:%M:%S')] Crash recovery: found ${CRASH_FILE_COUNT} unsaved file(s), awaiting user decision" || true
         else
             # No actual changes — just clean up the orphaned ref
-            git -C "$SESSION_DIR" update-ref -d "$SHADOW_REF" 2>/dev/null || true
+            git -C "$SESSION_DIR" update-ref -d "$SHADOW_REF" "$SNAPSHOT" 2>/dev/null || true
         fi
     fi
 fi
@@ -729,13 +805,13 @@ if [ "$SOURCE" = "resume" ] && git -C "$SESSION_DIR" rev-parse --git-dir >/dev/n
     fi
 
     # Recent commits since last session
-    COMMIT_COUNT=$(git -C "$SESSION_DIR" rev-list --count --since="7 days ago" HEAD 2>/dev/null || echo "0")
+    COMMIT_COUNT=$(git -C "$SESSION_DIR" rev-list --count --since="7 days ago" HEAD -- . 2>/dev/null || echo "0")
     if [ "$COMMIT_COUNT" -gt 0 ]; then
         # The session's repo chooses the file names, and git quotes a control
         # byte in one but not a shell metacharacter, so only a plain name is
         # listed. Each check forks, so only the first five files are checked,
         # however many the commits touched.
-        RECENT_FILES=$(git -C "$SESSION_DIR" diff --name-only "HEAD~${COMMIT_COUNT}" HEAD 2>/dev/null \
+        RECENT_FILES=$(git -C "$SESSION_DIR" diff --name-only "HEAD~${COMMIT_COUNT}" HEAD -- . 2>/dev/null \
             | head -5 | while IFS= read -r _recent; do
                 _cs_is_plain_name "${_recent##*/}" && printf '%s\n' "${_recent##*/}"
             done | paste -sd', ' - 2>/dev/null || true)
@@ -1120,16 +1196,9 @@ fi
 
 # Append crash recovery info if present
 if [ -n "${CRASH_CONTEXT:-}" ]; then
-    # %b here is safe and deliberate, unlike the Session State block above: this
-    # skeleton is built with \n escapes throughout, and every value interpolated
-    # into it is either a count, a validated session name, or git output — and
-    # git quotes a backslash in a path as \\ (core.quotePath), which %b renders
-    # back to one literal backslash rather than an escape. Measured, not assumed:
-    # a file named a\033[31mred.txt reaches this block as "a\\033[31mred.txt".
-    # Do not add a scrub here without first demonstrating a reachable input.
     CONTEXT="${CONTEXT}
 
---- $(printf '%b' "$CRASH_CONTEXT")"
+--- $CRASH_CONTEXT"
 fi
 
 # Queue inbox digest (surface-once; same recipe as scope-prompt.sh).

@@ -1592,3 +1592,14 @@ _autosave_nested_sessions() {  # top, sessions root
         cd -P -- "$top" || return 1
     done
 }
+
+# Recheck the same set when the printed command runs. A renamed link can
+# change walk order, and two links may denote one member. Vault mounts can
+# be offline when the session reopens, so only member names participate.
+_autosave_members_match() {  # physical top, sessions root, recorded folders
+    local now expected
+    now=$(_autosave_nested_sessions "$1" "$2") || return 1
+    now=$(printf '%s\n' "$now" | env LC_ALL=C sort -u) || return 1
+    expected=$(printf '%s\n' "$3" | env LC_ALL=C sort -u) || return 1
+    [ "$now" = "$expected" ]
+}
