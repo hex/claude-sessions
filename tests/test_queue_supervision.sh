@@ -1135,6 +1135,24 @@ task two" "$(cat "$q/queue.done")" "$pct%: the task it worked is logged done onc
 # /clear was not the rotation's (the person ran it, or the session started
 # again), so no turn has worked the current task. It is handed out again,
 # unpopped, and the conversation, which did nothing wrong, is not declined.
+test_rewritten_handoff_does_not_clear_rotation() {
+    _rot_session "rewritten"
+    local q="$CLAUDE_SESSION_META_DIR/local" store="$CLAUDE_SESSION_META_DIR/handoffs"
+    _rot_cleared "$store" "$q/pending-handoff"
+    _rot_start "task one" "task two" "task three" || return 1
+    assert_eq "" "$(_rot_line 4)" "no handoff named" || return 1
+    touch "$store/2026-01-01-continue.md" || return 1
+    printf '20\n' > "$q/context-pct"
+    _rot_stop "$ROT_B" >/dev/null || return 1
+    assert_eq "$ROT_A" "$(_rot_line 1)" "the earlier handoff leaves the rotation in place" || return 1
+    assert_eq "0000000002-seed" "$(cat "$q/queue.current")" "same task" || return 1
+    assert_eq "task one" "$(cat "$q/queue.done")" "no extra completion" || return 1
+    assert_eq "2" "$(_qlen)" "nothing popped" || return 1
+    _rot_stop "$ROT_B" >/dev/null || return 1
+    assert_not_exists "$q/rotation" "the reissued turn ended" || return 1
+    assert_eq "0000000003-seed" "$(cat "$q/queue.current")" "advanced once" || return 1
+}
+
 test_other_conversation_before_the_rotation_passed_gets_the_task_again() {
     _rot_session "r1n"
     local q="$CLAUDE_SESSION_META_DIR/local" out
@@ -1290,6 +1308,7 @@ test_rotation_stop_without_a_conversation_id_is_the_rotating_ones() {
 run_test test_fresh_conversation_pops_the_task_it_worked_once
 run_test test_rotation_stop_without_a_conversation_id_is_the_rotating_ones
 run_test test_fresh_conversation_over_the_mark_rotates_again
+run_test test_rewritten_handoff_does_not_clear_rotation
 run_test test_other_conversation_before_the_rotation_passed_gets_the_task_again
 run_test test_clear_by_hand_that_loaded_the_handoff_pops_the_task_once
 run_test test_other_conversation_that_did_not_load_the_handoff_gets_the_task_again
