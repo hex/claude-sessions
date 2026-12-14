@@ -205,7 +205,7 @@ test_spawn_finds_a_running_session_through_another_letter_case() {
     rc=0
     out=$(_spawn_from_terminal PLAIN --task t 2>&1) || rc=$?
     assert_eq "1" "$rc" "the spawn of the name in capitals exits 1" || return 1
-    assert_eq "Error: Session PLAIN is already live" "$out" "the running session is found through the name in capitals" || return 1
+    assert_eq "Error: Session plain is already live" "$out" "the running session is found through the name in capitals" || return 1
     assert_not_exists "$CS_SESSIONS_ROOT/.spawn/worker.seed" "no seed staged for worker" || return 1
     assert_not_exists "$CS_SESSIONS_ROOT/.spawn/plain.seed" "no seed staged for plain" || return 1
     assert_not_exists "$FAKE_TMUX_DIR/log" "no window opened" || return 1
@@ -346,7 +346,7 @@ test_spawn_into_a_linked_session_typed_in_another_case_is_the_session_itself() {
     local out rc=0
     out=$(_spawn_from_terminal API --task t 2>&1) || rc=$?
     assert_eq "1" "$rc" "the spawn exits 1" || return 1
-    assert_eq "Error: Session API is already live" "$out" "the session itself is live" || return 1
+    assert_eq "Error: Session api is already live" "$out" "the session itself is live" || return 1
     assert_not_exists "$CS_SESSIONS_ROOT/.spawn/API.seed" "no seed staged" || return 1
 }
 

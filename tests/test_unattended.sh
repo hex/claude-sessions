@@ -4116,6 +4116,27 @@ test_removing_the_session_removes_its_run_folder() {
     [ -f "$other/state" ] || { echo "  another run's folder was removed"; return 1; }
 }
 
+test_unattended_counts_legacy_runs_and_seeds_for_the_same_base() {
+    create_test_session alpha >/dev/null
+    [ -d "$CS_SESSIONS_ROOT/Alpha" ] || return 77
+    local brief="$TEST_TMPDIR/brief.md" other="$CS_SESSIONS_ROOT/.unattended/Alpha@other" err kind rc
+    _unattended_brief "$brief"
+    mkdir -p "$other" "$CS_SESSIONS_ROOT/.spawn"
+    printf 'running\n' > "$other/state"
+    for kind in running staged; do
+        if [ "$kind" = staged ]; then
+            printf 'done\n' > "$other/state"
+            printf '%s\n' token alpha "$UNATTENDED_MARK" "$SPAWN_MARK" '# brief' > "$CS_SESSIONS_ROOT/.spawn/Alpha@other.seed"
+        fi
+        rc=0
+        err=$(_spawn_unattended alpha@feat "$brief" 2>&1 >/dev/null) || rc=$?
+        assert_eq 1 "$rc" "$kind blocks another run" || return 1
+        assert_eq "Error: cs -spawn --unattended: alpha already has an unattended run going, Alpha@other; one run per base at a time" "$err" "$kind" || return 1
+        assert_not_exists "$CS_SESSIONS_ROOT/.spawn/alpha@feat.seed" "no second run" || return 1
+    done
+}
+run_test test_unattended_counts_legacy_runs_and_seeds_for_the_same_base
+
 run_test test_spawn_unattended_stages_the_brief_behind_the_flag
 run_test test_spawn_unattended_needs_a_feature_name_a_brief_and_no_task
 run_test test_spawn_unattended_refuses_a_brief_with_no_done_when_items

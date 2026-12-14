@@ -928,6 +928,41 @@ test_queue_start_by_name_from_its_own_session_arms_it() {
     assert_eq "armed" "$(cat "$(RCV_META)/local/queue.state")" "the queue is armed" || return 1
 }
 
+test_reply_accepts_old_and_new_spellings_of_one_peer() {
+    [ -d "$CS_SESSIONS_ROOT/SENDER" ] || return 77
+    local msg thread rc=0
+    "$CS_BIN" -msg receiver question >/dev/null || return 1
+    msg=$(FIRST_MSG) || return 1
+    thread=$(jq -r .thread "$msg") || return 1
+    jq '.from = "Sender"' "$msg" > "$msg.tmp" && mv "$msg.tmp" "$msg" || return 1
+    rcv -msg sender --reply "$thread" answer >/dev/null || rc=$?
+    assert_eq 0 "$rc" "explicit reply to the legacy peer" || return 1
+    rcv -msg --reply "$thread" again >/dev/null || rc=$?
+    assert_eq 0 "$rc" "mixed records still name one peer" || return 1
+    assert_eq $'sender\nsender' "$(jq -r .to "$(MAILDIR)"/out/*.json)" "both replies use the disk name" || return 1
+}
+
+test_mail_refuses_self_in_another_case() {
+    [ -d "$CS_SESSIONS_ROOT/SENDER" ] || return 77
+    local err rc=0
+    err=$("$CS_BIN" -msg SENDER hello 2>&1 >/dev/null) || rc=$?
+    assert_eq 1 "$rc" "self mail refused" || return 1
+    assert_eq "Error: Refusing to send mail to the current session" "$err" "self mail" || return 1
+}
+
+test_mail_validates_before_resolving() {
+    local rc=0
+    "$CS_BIN" -msg $'receiver\n' hello >/dev/null 2>&1 || rc=$?
+    assert_eq 1 "$rc" "newline is not stripped" || return 1
+    rc=0
+    "$CS_BIN" $'receiver\n' -msg hello >/dev/null 2>&1 || rc=$?
+    assert_eq 1 "$rc" "named route rejects the raw name" || return 1
+    assert_eq 0 "$(NEW_COUNT)" "no mail delivered" || return 1
+}
+run_test test_reply_accepts_old_and_new_spellings_of_one_peer
+run_test test_mail_refuses_self_in_another_case
+run_test test_mail_validates_before_resolving
+
 run_test test_send_delivers_one_whole_document_per_message
 run_test test_send_writes_full_record
 run_test test_send_refuses_a_sender_name_cs_never_gives
@@ -2479,5 +2514,29 @@ test_mail_from_a_removed_session_files_no_copy_there() {
 }
 
 run_test test_mail_from_a_removed_session_files_no_copy_there
+
+# On a volume that ignores letter case, RECEIVER finds the session receiver,
+# and either form of cs -msg addresses the mail to receiver, the name it has
+# on disk. Where letter case tells names apart, RECEIVER is no session.
+test_mail_to_a_name_in_other_letter_case_is_addressed_to_the_session_on_disk() {
+    local out rc form
+    for form in named global; do
+        rc=0
+        case "$form" in
+            named) out=$("$CS_BIN" RECEIVER -msg "hello" 2>&1) || rc=$? ;;
+            global) out=$("$CS_BIN" -msg RECEIVER "hello" 2>&1) || rc=$? ;;
+        esac
+        if [ -d "$CS_SESSIONS_ROOT/RECEIVER" ]; then
+            assert_eq "0" "$rc" "the $form send succeeds: $out" || return 1
+        else
+            assert_eq "1" "$rc" "the $form send is refused: $out" || return 1
+            assert_eq "Error: No such session: RECEIVER" "$out" "the $form send names no session" || return 1
+        fi
+    done
+    [ -d "$CS_SESSIONS_ROOT/RECEIVER" ] || return 0
+    assert_eq "$(printf 'receiver\nreceiver')" "$(jq -r .to "$(MAILDIR)"/new/*.json)" "both records name receiver" || return 1
+}
+
+run_test test_mail_to_a_name_in_other_letter_case_is_addressed_to_the_session_on_disk
 
 report_results

@@ -133,7 +133,7 @@ _session_hook() {  # start|end session_dir session_name conversation_id
     local input script=session-start.sh
     input=$(printf '{"session_id":"%s","source":"startup","hook_event_name":"SessionStart"}' "$4")
     if [ "$1" = end ]; then
-        script=session-end.sh
+        script="session-end.sh"
         input=$(printf '{"session_id":"%s","reason":"other","hook_event_name":"SessionEnd"}' "$4")
     fi
     printf '%s\n' "$input" \
@@ -8573,5 +8573,84 @@ run_test test_worktree_launch_names_claude_with_a_plus_and_keeps_the_at_in_its_e
 run_test test_worktree_open_refuses_a_running_claude_named_with_the_plus
 run_test test_worktree_open_refuses_a_running_claude_named_with_the_at
 run_test test_a_plus_name_is_refused_naming_the_at_form
+
+_legacy_feature() {
+    local wt="$CS_SESSIONS_ROOT/Alpha@legacy"
+    create_test_session_with_git alpha >/dev/null || return 1
+    [ -d "$CS_SESSIONS_ROOT/Alpha" ] || return 77
+    git -C "$CS_SESSIONS_ROOT/alpha" worktree add -q -b cs/legacy "$wt" || return 1
+    mkdir -p "$wt/.cs/local" || return 1
+    printf 'cs_base: Alpha\ncs_mode: tracked\ntask_branch: cs/legacy\n' > "$wt/.cs/local/state" || return 1
+    export CLAUDE_CODE_BIN="$TEST_TMPDIR/record-launch"
+    cat > "$CLAUDE_CODE_BIN" <<'STUB'
+#!/bin/bash
+printf '%s\n' "$CLAUDE_SESSION_NAME" "${CS_SECRETS_SESSION:-}" "$@" > "$0.log"
+STUB
+    chmod +x "$CLAUDE_CODE_BIN"
+}
+
+test_legacy_feature_launch_uses_the_bases_secrets() {
+    _legacy_feature || return $?
+    "$CS_BIN" alpha@legacy </dev/null >/dev/null || return 1
+    assert_eq $'Alpha@legacy\nalpha' "$(head -n 2 "$CLAUDE_CODE_BIN.log")" "feature and base use their own entries" || return 1
+    assert_eq 'cs_base: Alpha' "$(grep '^cs_base:' "$CS_SESSIONS_ROOT/Alpha@legacy/.cs/local/state")" "legacy record stays intact" || return 1
+}
+
+test_features_lists_legacy_spelling() {
+    _legacy_feature || return $?
+    local line
+    line=$("$CS_BIN" alpha -features --porcelain) || return 1
+    assert_eq legacy "$(_feat_field "$line" 1)" "legacy feature listed once" || return 1
+}
+
+test_finish_uses_the_base_entry() {
+    _legacy_feature || return $?
+    local rc=0
+    "$CS_BIN" ALPHA -finish legacy </dev/null >/dev/null || rc=$?
+    assert_eq 0 "$rc" "finish finds the legacy feature" || return 1
+    assert_eq alpha "$(head -n 1 "$CLAUDE_CODE_BIN.log")" "finish opens alpha" || return 1
+    assert_eq '/finish legacy' "$(grep '^/finish ' "$CLAUDE_CODE_BIN.log")" "finish names the task" || return 1
+}
+
+# Simulate a sensitive root on APFS. Both exact entries appear in the listing.
+test_case_distinct_entries_keep_their_own_features() (
+    local SESSIONS_ROOT="$CS_SESSIONS_ROOT"
+    create_test_session_with_git Alpha >/dev/null || return 1
+    git -C "$SESSIONS_ROOT/Alpha" worktree add -q -b cs/legacy "$SESSIONS_ROOT/Alpha@legacy" || return 1
+    source "$SCRIPT_DIR/../lib/65-sessions.sh"
+    source "$SCRIPT_DIR/../lib/30-worktree.sh"
+    ls() { printf '%s\n' alpha Alpha alpha@legacy Alpha@legacy; }
+    assert_eq Alpha "$(_on_disk_session_name Alpha)" "exact base wins" || return 1
+    assert_eq Alpha@legacy "$(_on_disk_session_name Alpha@legacy)" "exact feature wins" || return 1
+    assert_eq legacy "$(_worktree_features Alpha)" "Alpha sees its own registered task" || return 1
+    assert_eq "" "$(_worktree_features alpha)" "alpha cannot claim a distinct base's task" || return 1
+    assert_eq Alpha@new "$(_on_disk_session_name Alpha@new)" "new task stays with Alpha" || return 1
+)
+
+run_test test_legacy_feature_launch_uses_the_bases_secrets
+run_test test_features_lists_legacy_spelling
+run_test test_finish_uses_the_base_entry
+run_test test_case_distinct_entries_keep_their_own_features
+
+# On a volume that ignores letter case, Myproj@feat is a feature of myproj:
+# cs makes it as myproj@feat, and cs myproj -features lists it. Where letter
+# case tells names apart, Myproj is no session and nothing is made.
+test_feature_of_a_base_named_in_other_letter_case_is_made_under_the_base_on_disk() {
+    create_test_session_with_git "myproj" > /dev/null
+    local out rc=0 line
+    out=$("$CS_BIN" "Myproj@feat" < /dev/null 2>&1) || rc=$?
+    if [ -d "$CS_SESSIONS_ROOT/MYPROJ" ]; then
+        assert_eq "0" "$rc" "the feature opens: $out" || return 1
+        assert_eq "$(printf 'myproj\nmyproj@feat')" "$(ls "$CS_SESSIONS_ROOT")" "the feature is made under the base's name on disk" || return 1
+        line=$("$CS_BIN" myproj -features --porcelain 2>&1)
+        assert_eq "feat" "$(_feat_field "$line" 1)" "cs myproj -features lists it: $line" || return 1
+    else
+        assert_eq "1" "$rc" "the feature is refused: $out" || return 1
+        assert_eq "Error: Base session not found: Myproj" "$out" "the refusal names the base as typed" || return 1
+        assert_eq "myproj" "$(ls "$CS_SESSIONS_ROOT")" "nothing is made" || return 1
+    fi
+}
+
+run_test test_feature_of_a_base_named_in_other_letter_case_is_made_under_the_base_on_disk
 
 report_results
