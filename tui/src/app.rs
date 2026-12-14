@@ -5398,6 +5398,21 @@ mod tests {
     }
 
     #[test]
+    fn ctrl_c_quits_before_the_delete_panel_is_painted() {
+        let tmp = exclude_panel_fixture("ctrl-c", &["game"]);
+        let root = tmp.join("sessions");
+        let _guard = session::test_root::scoped(root.clone());
+        let mut app = app_on(&root, "game");
+        app.handle_key(KeyEvent::from(KeyCode::Char('d')));
+        run_out_countdown(&mut app);
+        app.handle_key(KeyEvent::from(KeyCode::Char('y')));
+        assert!(matches!(app.mode, Mode::CommandOutput { .. }));
+        let action = app.handle_key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL));
+        assert!(matches!(action, Action::Quit), "{action:?}");
+        std::fs::remove_dir_all(tmp).unwrap();
+    }
+
+    #[test]
     fn batch_delete_exclude_panel_keeps_failures_and_order() {
         let tmp = exclude_panel_fixture("batch", &["game", "art"]);
         let root = tmp.join("sessions");
