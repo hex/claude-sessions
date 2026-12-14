@@ -1796,15 +1796,16 @@ test_readopt_plain_as_subfolder_measures_mode() {
 }
 
 test_subfolder_regular_cs_file_refusal() {
-    local repo="$TEST_TMPDIR/repo" out rc=0
+    local repo="$TEST_TMPDIR/repo" root="$TEST_TMPDIR/new-root" out rc=0
     git init -q "$repo" && mkdir "$repo/g2" || return 1
-    printf 'project data\n' > "$repo/g2/.cs"
+    printf 'project data\n' > "$repo/g2/.cs" || return 1
     cp "$repo/g2/.cs" "$TEST_TMPDIR/before" || return 1
-    out=$(cd "$repo/g2" && "$CS_BIN" -adopt g2 --yes 2>&1) || rc=$?
+    out=$(cd "$repo/g2" && CS_SESSIONS_ROOT="$root" "$CS_BIN" -adopt g2 --yes 2>&1) || rc=$?
     assert_eq 1 "$rc" || return 1
     assert_eq 'Error: cs -adopt: cannot create local records for g2.' "$out" || return 1
     [ -f "$repo/g2/.cs" ] && [ ! -L "$repo/g2/.cs" ] || return 1
     cmp "$TEST_TMPDIR/before" "$repo/g2/.cs" || return 1
+    assert_not_exists "$root" || return 1
 }
 
 _subfolder_unwritable_destination() (
@@ -1880,10 +1881,23 @@ test_subfolder_readopt_keeps_readonly_complete_exclude() (
     cmp "$TEST_TMPDIR/before" "$file" || return 1
 )
 
+test_subfolder_info_file_leaves_root_absent() {
+    local repo="$TEST_TMPDIR/repo" root="$TEST_TMPDIR/new-root" out rc=0
+    git init -q "$repo" && mkdir "$repo/game" || return 1
+    rm -rf "$repo/.git/info" || return 1
+    printf 'not a folder\n' > "$repo/.git/info" || return 1
+    out=$(cd "$repo/game" && CS_SESSIONS_ROOT="$root" "$CS_BIN" -adopt game 2>&1) || rc=$?
+    assert_eq 1 "$rc" "$out" || return 1
+    assert_eq "Error: cs -adopt: cannot write Git excludes for game to $(cd "$repo" && pwd -P)/.git/info/exclude." "$out" || return 1
+    assert_not_exists "$root" || return 1
+    assert_eq "" "$(ls -A "$repo/game")" || return 1
+}
+
 run_test test_subfolder_readonly_file_leaves_root_absent
 run_test test_subfolder_readonly_info_leaves_root_absent
 run_test test_subfolder_readonly_git_leaves_root_absent
 run_test test_subfolder_readopt_keeps_readonly_complete_exclude
+run_test test_subfolder_info_file_leaves_root_absent
 run_test test_subfolder_regular_cs_file_refusal
 run_test test_readopt_plain_as_subfolder_measures_mode
 run_test test_subfolder_failed_append_removes_new_info
