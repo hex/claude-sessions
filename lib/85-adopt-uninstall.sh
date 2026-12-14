@@ -310,6 +310,14 @@ _adopt_subfolder() {
     if [ -f "$file" ] && [ ! -r "$file" ]; then
         error "cs -adopt: cannot read Git excludes for $rel at $file."
     fi
+    # Taking the claims lock can create the sessions root. Check the
+    # existing file or the directory that would receive the next entry first.
+    local destination="$file"
+    if [ ! -e "$destination" ]; then
+        destination=${file%/*}
+        [ -d "$destination" ] || destination=${destination%/*}
+    fi
+    [ -w "$destination" ] || error "cs -adopt: cannot write Git excludes for $rel to $file."
     root=$(_claims_root) || error "cs -adopt: cannot locate checkout claims."
     _cs_lock "$root/.mutex.lock" 10 || error "cs -adopt: cannot lock checkout claims."
     local made_cs="" made_local=""
