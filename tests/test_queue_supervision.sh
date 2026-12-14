@@ -5989,6 +5989,16 @@ test_run_zero_timeout_uses_the_check_limit() {
     assert_eq "$((now + 4 * 7 + 3))" "$deadline" "deadline includes four fallback limits and grace" || return 1
 }
 
+test_run_rotation_prompt_names_private_notes() {
+    _un_session alpha || return 1
+    local priv="$CLAUDE_SESSION_META_DIR/private" out
+    _rot_handoff "$priv/handoffs" "$priv/pending-handoff" || return 1
+    out=$(CS_NO_ROTATION_WAKE=1 _rot_captured sessionstart-clear session-start.sh) || return 1
+    assert_eq ".cs/private/unattended/notes/parked.md" \
+        "$(printf "%s" "$out" | jq -r '.hookSpecificOutput.additionalContext | capture("do not take that step; write it to (?<path>[^ ]+)[.]").path')" \
+        "the rotation prompt names private notes" || return 1
+}
+
 test_run_hands_out_the_private_notes_path() {
     _un_session private-notes || return 1
     local PRIV="$CLAUDE_SESSION_META_DIR/private" out
@@ -6002,6 +6012,7 @@ test_run_hands_out_the_private_notes_path() {
 }
 
 run_test test_run_zero_timeout_uses_the_check_limit
+run_test test_run_rotation_prompt_names_private_notes
 run_test test_run_hands_out_the_private_notes_path
 run_test test_run_item_timeout_counts_after_a_wh_call
 run_test test_run_done_when_list_markers_of_any_kind
