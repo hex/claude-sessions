@@ -82,7 +82,9 @@ test_mod_unit_tests_pass_under_the_engine_test_kit() {
 # check and removes it after. The check runs a config of its own, written
 # beside the mod and removed after, covering hooks/ and test/.
 test_mod_typechecks_against_the_engine_contract() {
-    require_tool npx || return $?
+    # Search the mod, its workspace and the checkout before the caller's PATH.
+    local PATH="$MOD/node_modules/.bin:$MOD/../node_modules/.bin:$MOD/../../node_modules/.bin:$PATH"
+    require_tool tsc || return $?
     local target="$MOD/.claude-plugin/types" source="$SCRIPT_DIR/../mods/cs/.claude-plugin/types" copied=0
     if [ ! -d "$target" ]; then
         if [ ! -d "$source" ]; then
@@ -95,7 +97,7 @@ test_mod_typechecks_against_the_engine_contract() {
     local config out status
     config="$(mktemp "$MOD/tsconfig.check.XXXXXX")" || { [ "$copied" -eq 0 ] || rm -rf "$target"; echo "  FAIL: could not write the check's tsconfig"; return 1; }
     printf '%s\n' '{"extends": "./.claude-plugin/types/tsconfig.json", "include": ["hooks/**/*", "test/**/*"]}' > "$config"
-    out="$(cd "$MOD" && npx tsc -p "$(basename "$config")" 2>&1)"
+    out="$(cd "$MOD" && tsc -p "$(basename "$config")" 2>&1)"
     status=$?
     rm -f "$config"
     [ "$copied" -eq 0 ] || rm -rf "$target"
