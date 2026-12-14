@@ -338,7 +338,17 @@ _queue_rm() {  # qdir, index
 }
 
 _queue_clear() {  # qdir
-    local qdir="$1"
+    local qdir="$1" meta="$CLAUDE_SESSION_META_DIR" rot_id="" forced
+    # Match the armed drain's cleanup. A manual rotation has no queue record.
+    if [ -f "$qdir/rotation" ]; then
+        IFS= read -r rot_id < "$qdir/rotation" || true
+        if _cs_refuses_write cs-queue "$meta/local"; then return 1; fi
+        rm -f "$meta/private/pending-handoff" "$meta/local/pending-handoff"
+        if [ -n "$rot_id" ] && [ -f "$meta/local/cs.forced" ] \
+            && forced=$(tr -d '[:space:]' < "$meta/local/cs.forced") && [ "$forced" = "$rot_id" ]; then
+            rm -f "$meta/local/cs.forced"
+        fi
+    fi
     rm -rf "$qdir/queue" "$qdir/queue.tmp"
     rm -f "$qdir/queue.state" "$qdir/queue.mode" "$qdir/queue.failed" "$qdir/queue.current"
     rm -f "$qdir/rotation" "$qdir/rotation-declined"
