@@ -131,7 +131,7 @@ test_queue_clear_removes_the_rotation_files() {
 }
 
 test_queue_clear_disarms_only_active_rotation() {
-    local q="$CLAUDE_SESSION_META_DIR/local" row forced
+    local q="$CLAUDE_SESSION_META_DIR/local" vault="$CLAUDE_SESSION_META_DIR/private" row forced
     for row in matching other absent; do
         forced=X
         [ "$row" != other ] || forced=Y
@@ -154,6 +154,17 @@ test_queue_clear_disarms_only_active_rotation() {
             assert_eq "$forced" "$(cat "$q/cs.forced")" "$row: force stays" || return 1
         fi
     done
+
+    mkdir "$vault" || return 1
+    printf 'local.md\n' > "$q/pending-handoff"
+    "$CS_BIN" -queue add "task" >/dev/null || return 1
+    printf 'X\nabcd1234\n0\nh.md\n' > "$vault/rotation"
+    printf 'h.md\n' > "$vault/pending-handoff"
+    printf 'X\n' > "$q/cs.forced"
+    "$CS_BIN" -queue clear >/dev/null || return 1
+    assert_not_exists "$vault/pending-handoff" "vault handoff disarmed" || return 1
+    assert_not_exists "$q/pending-handoff" "local handoff also disarmed" || return 1
+    assert_not_exists "$q/cs.forced" "vault rotation releases its local force" || return 1
 }
 
 test_queue_start_sets_armed() {

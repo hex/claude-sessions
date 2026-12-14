@@ -99,13 +99,14 @@ test_encrypt_rotation() {
     printf 'first\nabcd1234\n0\nh.md\n' > "$s/local/rotation"
     printf 'earlier\n' > "$s/local/rotation-declined"
     printf '123 abcdef12 1\n' > "$s/local/stop-wake"
+    printf 'interrupted task\n' > "$s/local/queue.popping.123"
     : > "$s/local/wake/rotation-abcd1234"
     cp -R "$s/local" "$TEST_TMPDIR/before" || return 1
     _encrypt enc >/dev/null || return 1
-    for f in rotation rotation-declined stop-wake wake/rotation-abcd1234; do
+    for f in rotation rotation-declined stop-wake queue.popping.123 wake/rotation-abcd1234; do
         cmp "$TEST_TMPDIR/before/$f" "$s/private/$f" || return 1
     done
-    for f in rotation rotation-declined stop-wake wake; do
+    for f in rotation rotation-declined stop-wake queue.popping.123 wake; do
         assert_not_exists "$s/local/$f" "$f left plaintext" || return 1
     done
 }
