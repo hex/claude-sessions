@@ -23,6 +23,7 @@ SUITE_DIR="${CS_TEST_SUITE_DIR:-$SCRIPT_DIR}"
 changed_mode=""
 for arg in "$@"; do
     case "$arg" in
+        --help) echo "Usage: tests/run_all.sh [--changed]"; exit 0 ;;
         --changed) changed_mode=1 ;;
         *) echo "unknown argument '$arg' (only --changed is accepted)" >&2; exit 2 ;;
     esac
@@ -435,9 +436,16 @@ while [ "$k" -lt "$total" ]; do
     [ -f "$logdir/$k.secs" ] && read -r secs < "$logdir/$k.secs"
     printf '%s %s\n' "${secs:-0}" "${selected[$k]##*/}"
     k=$((k + 1))
-done | sort -rn | head -10 | while read -r secs name; do
-    printf '  %4ss  %s\n' "$secs" "$name"
-done
+done | sort -rn > "$logdir/times"
+awk 'NR <= 10 { printf "  %4ss  %s\n", $1, substr($0, index($0, " ") + 1) }' "$logdir/times"
+
+# A suite outside the top ten can still be close to the watchdog's limit.
+awk -v limit="$suite_timeout" '
+    $1 * 4 > limit * 3 {
+        if (!shown++) print "\nsuites near their time limit:"
+        printf "  %ss of %ss  %s\n", $1, limit, substr($0, index($0, " ") + 1)
+    }
+' "$logdir/times"
 
 # A skipped test passes its suite, so a run that judged nothing in a whole
 # class of tests (a tool missing on a runner) still reads OK. Name every skip

@@ -2,6 +2,13 @@
 # ABOUTME: Tests for run_all.sh, the aggregating gate that runs every suite
 # ABOUTME: Pins shard coverage, failure reporting, and per-suite output capture
 
+set -euo pipefail
+case "${1:-}" in
+    --help) echo "Usage: tests/test_run_all.sh"; exit 0 ;;
+    "") ;;
+    *) echo "test_run_all: unknown argument $1" >&2; exit 2 ;;
+esac
+
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 source "$SCRIPT_DIR/test_lib.sh"
 
@@ -475,6 +482,22 @@ test_run_all_report_lists_slowest_suites() {
         || { echo "table rows must be '<seconds>s <suite>'"; printf '%s\n' "$out"; return 1; }
 }
 
+test_run_all_warns_near_timeout() {
+    make_suite_dir 2
+    local out elapsed block
+    out=$(CS_TEST_SUITE_DIR="$SUITE_DIR" CS_TEST_SUITE_TIMEOUT=4 bash "$RUN_ALL" 2>/dev/null) || return 1
+    assert_eq "" "$(grep '^suites near their time limit:' <<< "$out" || true)" "fast suites need no warning" || return 1
+
+    printf 'sleep 4\n' >> "$SUITE_DIR/test_fake2.sh"
+    # The watchdog can win the race at four seconds. Use the measured
+    # duration from the slowest table even if the runner was descheduled.
+    out=$(CS_TEST_SUITE_DIR="$SUITE_DIR" CS_TEST_SUITE_TIMEOUT=4 bash "$RUN_ALL" 2>/dev/null) || [ "$?" = 1 ] || return 1
+    elapsed=$(awk '/^slowest suites:/{table=1; next} table && $2=="test_fake2.sh"{print $1; exit}' <<< "$out")
+    block=$(awk '/^suites near their time limit:/{show=1} /^$/{show=0} show' <<< "$out")
+    assert_eq "suites near their time limit:
+  $elapsed of 4s  test_fake2.sh" "$block" "only the slow suite is near its limit" || return 1
+}
+
 # Serial mode streams live and has no lanes, but the same three facts still
 # matter: it prints the same progress line after each suite.
 test_run_all_serial_mode_also_reports_progress() {
@@ -786,6 +809,7 @@ run_test test_run_all_does_not_oversubscribe_a_small_runner
 run_test test_run_all_reports_each_suite_as_it_finishes
 run_test test_run_all_progress_line_marks_a_failing_suite
 run_test test_run_all_report_lists_slowest_suites
+run_test test_run_all_warns_near_timeout
 run_test test_run_all_serial_mode_also_reports_progress
 run_test test_run_all_refuses_a_second_gate_on_the_same_checkout
 run_test test_run_all_takes_over_a_stale_lock
