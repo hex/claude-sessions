@@ -1807,6 +1807,61 @@ test_subfolder_regular_cs_file_refusal() {
     cmp "$TEST_TMPDIR/before" "$repo/g2/.cs" || return 1
 }
 
+_subfolder_unwritable_destination() (
+    local repo="$TEST_TMPDIR/repo" root="$TEST_TMPDIR/new-root" file target mode out rc=0
+    git init -q "$repo" && mkdir "$repo/game" || return 1
+    file="$(cd "$repo" && pwd -P)/.git/info/exclude"
+    case "$1" in
+        file)
+            printf '# mine\n' > "$file"
+            cp "$file" "$TEST_TMPDIR/before" || return 1
+            target="$file" ;;
+        info)
+            rm -f "$file" || return 1
+            target="$repo/.git/info" ;;
+        git)
+            rm -rf "$repo/.git/info" || return 1
+            target="$repo/.git" ;;
+    esac
+    mode=$(perl -e 'printf "%04o", (stat $ARGV[0])[2] & 07777' "$target") || return 1
+    # shellcheck disable=SC2064  # Capture the function locals before the subshell exits.
+    trap "$(printf 'chmod %q %q' "$mode" "$target")" EXIT
+    if [ "$1" = file ]; then
+        chmod 0444 "$target" || return 1
+    else
+        chmod 0555 "$target" || return 1
+    fi
+    if [ -w "$target" ]; then
+        echo "  SKIP: this user can still write the destination"
+        return 77
+    fi
+    out=$(cd "$repo/game" && CS_SESSIONS_ROOT="$root" "$CS_BIN" -adopt game 2>&1) || rc=$?
+    assert_eq 1 "$rc" "$out" || return 1
+    assert_eq "Error: cs -adopt: cannot write Git excludes for game to $file." "$out" || return 1
+    assert_not_exists "$root" || return 1
+    assert_eq "" "$(ls -A "$repo/game")" || return 1
+    if [ "$1" = file ]; then
+        cmp "$TEST_TMPDIR/before" "$file" || return 1
+    else
+        assert_not_exists "$file" || return 1
+    fi
+)
+
+test_subfolder_readonly_file_leaves_root_absent() {
+    _subfolder_unwritable_destination file
+}
+
+test_subfolder_readonly_info_leaves_root_absent() {
+    _subfolder_unwritable_destination info
+}
+
+test_subfolder_readonly_git_leaves_root_absent() {
+    _subfolder_unwritable_destination git
+}
+
+run_test test_subfolder_readonly_file_leaves_root_absent
+run_test test_subfolder_readonly_info_leaves_root_absent
+run_test test_subfolder_readonly_git_leaves_root_absent
 run_test test_subfolder_regular_cs_file_refusal
 run_test test_readopt_plain_as_subfolder_measures_mode
 run_test test_subfolder_failed_append_removes_new_info
