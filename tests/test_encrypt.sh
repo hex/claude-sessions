@@ -91,6 +91,25 @@ _assert_nothing_written() {  # name
     [ ! -e "$(_vault_path "$1")" ] || { echo "  FAIL: container created"; return 1; }
 }
 
+test_encrypt_rotation() {
+    _stubs
+    _populated_session enc
+    local s="$CS_SESSIONS_ROOT/enc/.cs" f
+    mkdir -p "$s/local/wake" || return 1
+    printf 'first\nabcd1234\n0\nh.md\n' > "$s/local/rotation"
+    printf 'earlier\n' > "$s/local/rotation-declined"
+    printf '123 abcdef12 1\n' > "$s/local/stop-wake"
+    : > "$s/local/wake/rotation-abcd1234"
+    cp -R "$s/local" "$TEST_TMPDIR/before" || return 1
+    _encrypt enc >/dev/null || return 1
+    for f in rotation rotation-declined stop-wake wake/rotation-abcd1234; do
+        cmp "$TEST_TMPDIR/before/$f" "$s/private/$f" || return 1
+    done
+    for f in rotation rotation-declined stop-wake wake; do
+        assert_not_exists "$s/local/$f" "$f left plaintext" || return 1
+    done
+}
+
 test_encrypt_refuses_off_macos() {
     _stubs
     create_test_session enc >/dev/null
@@ -1865,6 +1884,7 @@ test_session_end_waiter_leaves_a_busy_vault_mounted() {
     assert_eq "eject $FAKE_MNT" "$(cat "$FAKE_DISKUTIL_LOG")" "one plain detach, never -force" || return 1
 }
 
+run_test test_encrypt_rotation
 run_test test_encrypt_refuses_off_macos
 run_test test_encrypt_refuses_without_a_terminal
 run_test test_encrypt_refuses_a_live_session
