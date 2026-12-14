@@ -122,6 +122,27 @@ test_mod_unit_tests_pass_under_the_engine_test_kit() {
     assert_output_not_contains "$out" " 0 pass" "the suite ran something" || return 1
 }
 
+# Exercise the compiler lookup without invoking a package manager.
+test_mod_compiler_lookup_is_offline() {
+    local MOD="$_CS_TEST_SUITE_DIR/project/mods/example" bin="$_CS_TEST_SUITE_DIR/tools"
+    local _cs_test_require_tools="" out rc=0 tool
+    mkdir -p "$bin" "$MOD/.claude-plugin/types" "$MOD/node_modules/.bin" || return 1
+    for tool in mktemp basename rm; do
+        ln -s "$(command -v "$tool")" "$bin/$tool" || return 1
+    done
+    printf '#!/bin/sh\nexit 42\n' > "$bin/npx"
+    chmod +x "$bin/npx" || return 1
+    out=$(PATH="$bin" test_mod_typechecks_against_the_engine_contract 2>&1) || rc=$?
+    assert_eq 77 "$rc" "npx alone must skip the compiler check" || return 1
+    assert_eq '    SKIP: tsc not on PATH' "$out" "require_tool names tsc" || return 1
+
+    printf '#!/bin/sh\n[ "$1" = -p ] && [ -f "$2" ] && : > compiled\n' > "$MOD/node_modules/.bin/tsc"
+    chmod +x "$MOD/node_modules/.bin/tsc" || return 1
+    PATH="$bin" test_mod_typechecks_against_the_engine_contract || return 1
+    assert_file_exists "$MOD/compiled" "the local compiler received the config" || return 1
+}
+
+run_test test_mod_compiler_lookup_is_offline
 run_test test_mod_manifest_names_the_plugin_and_its_module_and_declares_no_state
 run_test test_mod_manifest_declares_one_config_row_the_you_ink
 run_test test_mod_is_listed_by_the_installer
