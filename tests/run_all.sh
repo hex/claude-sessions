@@ -2,7 +2,7 @@
 # ABOUTME: Runs every bash test suite and fails if any suite fails
 # ABOUTME: Aggregates per-suite exit codes (a plain for-loop only reports the last)
 
-set -uo pipefail
+set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -23,6 +23,7 @@ SUITE_DIR="${CS_TEST_SUITE_DIR:-$SCRIPT_DIR}"
 changed_mode=""
 for arg in "$@"; do
     case "$arg" in
+        --help) echo "Usage: tests/run_all.sh [--changed]"; exit 0 ;;
         --changed) changed_mode=1 ;;
         *) echo "unknown argument '$arg' (only --changed is accepted)" >&2; exit 2 ;;
     esac
@@ -251,9 +252,9 @@ _stop_everything() {
     trap - INT TERM
     local f
     for f in "$logdir"/*.pid; do
-        [ -f "$f" ] && kill -TERM "$(cat "$f" 2>/dev/null)" 2>/dev/null
+        [ -f "$f" ] && kill -TERM "$(cat "$f" 2>/dev/null)" 2>/dev/null || true
     done
-    [ "${#lanes[@]}" -gt 0 ] && kill -TERM "${lanes[@]}" 2>/dev/null
+    [ "${#lanes[@]}" -gt 0 ] && kill -TERM "${lanes[@]}" 2>/dev/null || true
     exit 130
 }
 trap '_stop_everything' INT TERM
@@ -342,7 +343,7 @@ run_suite() {  # index
         done
         : > "$logdir/$k.timeout"
         tree=$(_descendants "$pid")
-        kill -TERM $tree 2>/dev/null
+        kill -TERM $tree 2>/dev/null || true
         grace=$((SECONDS + 5))
         while [ "$SECONDS" -lt "$grace" ] && kill -0 $tree 2>/dev/null; do
             sleep 1
@@ -435,9 +436,16 @@ while [ "$k" -lt "$total" ]; do
     [ -f "$logdir/$k.secs" ] && read -r secs < "$logdir/$k.secs"
     printf '%s %s\n' "${secs:-0}" "${selected[$k]##*/}"
     k=$((k + 1))
-done | sort -rn | head -10 | while read -r secs name; do
-    printf '  %4ss  %s\n' "$secs" "$name"
-done
+done | sort -rn > "$logdir/times"
+awk 'NR <= 10 { printf "  %4ss  %s\n", $1, substr($0, index($0, " ") + 1) }' "$logdir/times"
+
+# A suite outside the top ten can still be close to the watchdog's limit.
+awk -v limit="$suite_timeout" '
+    $1 * 4 > limit * 3 {
+        if (!shown++) print "\nsuites near their time limit:"
+        printf "  %ss of %ss  %s\n", $1, limit, substr($0, index($0, " ") + 1)
+    }
+' "$logdir/times"
 
 # A skipped test passes its suite, so a run that judged nothing in a whole
 # class of tests (a tool missing on a runner) still reads OK. Name every skip
