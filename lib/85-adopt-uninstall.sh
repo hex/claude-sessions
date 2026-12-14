@@ -106,7 +106,7 @@ CLAUDE.local.md
 .cs-tmp.*
 ENTRIES
     )
-    local line append
+    local line append probe
     while IFS= read -r line; do
         [ -z "$line" ] && continue
         [[ "$line" == \#* ]] && continue
@@ -114,6 +114,14 @@ ENTRIES
         # `!.cs/local/` mentions the entry without ignoring the path.
         append=""
         if ! grep -qxF -- "$line" "$gitignore" 2>/dev/null; then
+            # A broader rule or a local exclude can already hide this path.
+            # If git cannot answer, keep the whole-line check above.
+            case "$line" in
+                */) probe="${line}cs-probe" ;;
+                '.cs-tmp.*') probe=.cs-tmp.example ;;
+                *) probe="$line" ;;
+            esac
+            _cs_git_at "$target_dir" check-ignore -q --no-index -- "$probe" 2>/dev/null && continue
             append=yes
         else
             case "$line" in

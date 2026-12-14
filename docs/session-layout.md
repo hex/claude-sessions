@@ -176,10 +176,11 @@ disk, like the other `*.mutex.lock` files beside the files cs rewrites
 `cs -uninstall` removes the `settings.json` one. The `*.lock` rule in a
 session's own `.gitignore` hides both lock files. Adopted repository
 subfolders hide the whole `.cs/` through Git's common `info/exclude` and
-skip the following ignore and attribute edits. For ordinary projects, `cs -adopt` adds
-`.cs/session.lock` and `.cs/session.mutex.lock` by name to a project's
-`.gitignore`. An open appends any of cs's rules a session's existing
-`.gitignore` lacks; when git tracks that file (an adopted project's own
+skip the following ignore and attribute edits. For ordinary projects, adoption and open skip an
+entry missing from an existing `.gitignore` when Git already ignores the path,
+for example through `.cs/` or `.git/info/exclude`. A later negation in that
+file can expose `.cs/session.lock` or `.cs/session.mutex.lock`, so cs repeats
+the affected lock rule at the end. When Git tracks that file (an adopted project's own
 `.gitignore`, or one a cs session committed), the open prints one line naming the rules it added, which
 are then an uncommitted change to commit with the next one. `cs -adopt` and
 the migration of a flat-layout session commit nothing either: each prints one
@@ -216,7 +217,7 @@ An [encrypted session](#encrypted-sessions) keeps the content files among these
 in `.cs/private/` instead.
 Tools may keep files in `.cs/local`, where the open checks direct links and links inside cs's directories but skips deeper links in other folders.
 
-Git must track no file in either directory. A session's `.gitignore` lists
+Git must track no file in either directory. A new session's `.gitignore` lists
 `.cs/local/` and `.cs/private/` (the directory; git still takes the link an encrypted
 session keeps at `.cs/private`), but `git add -f` gets past that and a clone checks
 the files out. For that reason `cs` refuses to open a session, `cs -adopt` refuses a project, and
@@ -592,9 +593,10 @@ conflict-free:
   when the landed tree has no such topic file, or the landed memory archive
   holds the pointer: the feature deleted the topic or archived the pointer.
 
-cs counts each of these lines as present only as a whole line, so where an
-earlier append glued one onto the line before, cs appends it again on a line
-of its own.
+Before adding a missing line to `.gitattributes`, cs checks the merge
+value Git reports for the path. A matching value from a broader pattern
+or `.git/info/attributes` already covers it. For the narrative pattern,
+cs checks `.cs/memory/narrative.example.md`.
 
 In a session whose `.gitignore` lists `.cs`, git merges none of these, and
 `/finish` fuses them the same way: the memory archive keeps the base's lines

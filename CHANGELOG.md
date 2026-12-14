@@ -43,6 +43,7 @@ All notable changes to cs are documented here. Release notes are also available 
 - The prompt hook adds no `## Scope (auto-grounded)` block: no matching files, recent commits or working-tree changes on a prompt that asks for code work, and no `Scope: skipped, slow machine` line. `CS_SCOPE_DISABLE` is not a cs setting: `/cs` and `cs -config` do not list it, and `cs -doctor` names each place that sets it: a settings file's line as one it skips, your environment in a line of its own. The narrative line and past conversations answer only to `CS_NARRATIVE_PROMPT_DISABLE` and `CS_HISTORY_PROMPT_DISABLE`, so a `CS_SCOPE_DISABLE=1` left in your shell silences neither.
 
 ### Fixes
+- Adoption and session opens skip additions to an existing `.gitignore` or `.gitattributes` when Git already applies the same rules through broader patterns or local settings. (#1401)
 - Memory reference checks skip slash-separated names such as `thread/queue/add` when their first segment is absent from the session root (#1299).
 - `cs -spawn` and `--remote` show the configured `CS_TMUX_BIN` in attach and switch-client commands, including paths with spaces (#1286).
 - Autosave keeps edits to project files even when git ignores `.cs/` or a directory that holds the session's vault. It leaves the vault out of the snapshot even when a link spells the folder's name in another letter case.
