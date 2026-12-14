@@ -1859,9 +1859,31 @@ test_subfolder_readonly_git_leaves_root_absent() {
     _subfolder_unwritable_destination git
 }
 
+test_subfolder_readopt_keeps_readonly_complete_exclude() (
+    local repo="$TEST_TMPDIR/repo" file mode out rc=0
+    git init -q "$repo" && mkdir "$repo/game" || return 1
+    (cd "$repo/game" && "$CS_BIN" -adopt game) || return 1
+    "$CS_BIN" -rm game --force || return 1
+    file="$(cd "$repo" && pwd -P)/.git/info/exclude"
+    cp "$file" "$TEST_TMPDIR/before" || return 1
+    mode=$(perl -e 'printf "%04o", (stat $ARGV[0])[2] & 07777' "$file") || return 1
+    # shellcheck disable=SC2064  # Capture the function locals before the subshell exits.
+    trap "$(printf 'chmod %q %q' "$mode" "$file")" EXIT
+    chmod 0444 "$file" || return 1
+    if [ -w "$file" ]; then
+        echo "  SKIP: this user can still write the exclude file"
+        return 77
+    fi
+    out=$(cd "$repo/game" && "$CS_BIN" -adopt game --yes 2>&1) || rc=$?
+    assert_eq 0 "$rc" "$out" || return 1
+    assert_eq 'git_bookkeeping: exclude' "$(grep '^git_bookkeeping:' "$repo/game/.cs/local/state")" || return 1
+    cmp "$TEST_TMPDIR/before" "$file" || return 1
+)
+
 run_test test_subfolder_readonly_file_leaves_root_absent
 run_test test_subfolder_readonly_info_leaves_root_absent
 run_test test_subfolder_readonly_git_leaves_root_absent
+run_test test_subfolder_readopt_keeps_readonly_complete_exclude
 run_test test_subfolder_regular_cs_file_refusal
 run_test test_readopt_plain_as_subfolder_measures_mode
 run_test test_subfolder_failed_append_removes_new_info
