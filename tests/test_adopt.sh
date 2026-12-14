@@ -1775,6 +1775,27 @@ test_subfolder_failed_append_keeps_existing_info() {
     _subfolder_info_append_failure existing
 }
 
+test_readopt_plain_as_subfolder_measures_mode() {
+    local repo="$TEST_TMPDIR/repo" state="$TEST_TMPDIR/repo/p/.cs/local/state" file
+    git init -q "$repo" && git init -q "$repo/p" && mkdir "$repo/art" || return 1
+    (cd "$repo/p" && "$CS_BIN" -adopt p) || return 1
+    assert_eq 'cs_mode: tracked' "$(grep '^cs_mode:' "$state")" || return 1
+    for file in .gitignore .gitattributes; do
+        cp "$repo/p/$file" "$TEST_TMPDIR/$file" || return 1
+    done
+    "$CS_BIN" -rm p --force || return 1
+    rm -rf "$repo/p/.git" || return 1
+    (cd "$repo/p" && "$CS_BIN" -adopt p --yes) || return 1
+    (cd "$repo/art" && "$CS_BIN" -adopt art) || return 1
+    assert_eq 'cs_mode: ignored' "$(grep '^cs_mode:' "$repo/art/.cs/local/state")" || return 1
+    assert_eq 'cs_mode: ignored' "$(grep '^cs_mode:' "$state")" || return 1
+    assert_eq 'git_bookkeeping: exclude' "$(grep '^git_bookkeeping:' "$state")" || return 1
+    for file in .gitignore .gitattributes; do
+        cmp "$TEST_TMPDIR/$file" "$repo/p/$file" || return 1
+    done
+}
+
+run_test test_readopt_plain_as_subfolder_measures_mode
 run_test test_subfolder_failed_append_removes_new_info
 run_test test_subfolder_failed_append_keeps_existing_info
 run_test test_subfolder_linked_exclude_refused
