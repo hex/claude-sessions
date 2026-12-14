@@ -1852,6 +1852,20 @@ test_remove_link_to_regular_file() {
     assert_eq $'unchanged\n.' "$(cat "$target"; printf .)" || return 1
 }
 
+test_remove_subfolder_unreadable_checkout() {
+    local repo="$TEST_TMPDIR/repo" out rc=0
+    git init -q "$repo" && mkdir "$repo/game" || return 1
+    (cd "$repo/game" && "$CS_BIN" -adopt game) || return 1
+    mv "$repo/.git" "$repo/saved" || return 1
+    printf 'garbage\n' > "$repo/.git"
+    out=$("$CS_BIN" -rm game --force 2>&1) || rc=$?
+    assert_eq 0 "$rc" "$out" || return 1
+    assert_eq "Removed session link: game (project directory preserved)
+Git exclude rules were not listed because cs cannot read the checkout for game." "$out" || return 1
+    [ ! -L "$CS_SESSIONS_ROOT/game" ] || return 1
+}
+
+run_test test_remove_subfolder_unreadable_checkout
 run_test test_remove_link_to_regular_file
 run_test test_remove_reports_rules_after_nul
 run_test test_remove_subfolder_changed_repository
