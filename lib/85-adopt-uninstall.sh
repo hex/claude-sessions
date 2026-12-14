@@ -470,9 +470,14 @@ adopt_session() {  # name, [--yes|-y], in any order
         _adopt_subfolder "$target_dir" "$subfolder"
     fi
     create_session_structure "$target_dir"
+    local bookkeeping
+    bookkeeping=$(_read_local_state "$target_dir/.cs/local/state" git_bookkeeping)
     if [ -n "$subfolder" ]; then
-        _set_local_state "$target_dir/.cs/local/state" git_bookkeeping exclude
-    elif [ "$(_read_local_state "$target_dir/.cs/local/state" git_bookkeeping)" = exclude ]; then
+        if [ "$bookkeeping" != exclude ]; then
+            _unset_local_state "$target_dir/.cs/local/state" cs_mode
+            _set_local_state "$target_dir/.cs/local/state" git_bookkeeping exclude
+        fi
+    elif [ "$bookkeeping" = exclude ]; then
         # The former subfolder now has its own checkout. Measure its mode
         # below after setting up the project's ignore rules.
         _unset_local_state "$target_dir/.cs/local/state" cs_mode
