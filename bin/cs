@@ -24492,7 +24492,7 @@ _on_disk_session_name() {  # name
         return 0
     fi
     ls -1A "$SESSIONS_ROOT" | awk -v name="$1" '
-        $0 == name { exact = 1 }
+        ($0 "") == (name "") { exact = 1 }
         found == "" && tolower($0) == tolower(name) { found = $0 }
         END { print (exact || found == "") ? name : found }'
 }
