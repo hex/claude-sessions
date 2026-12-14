@@ -843,6 +843,26 @@ _open() {  # name [answers] -> opens the session as a human at a terminal would;
     printf '%s' "${2:-}" | FAKE_MOUNT_FLAG="$TEST_TMPDIR/mounted" CS_ASSUME_TTY=1 "$CS_BIN" "$1"
 }
 
+test_open_allows_only_empty_legacy_wake() {
+    _encrypted_session enc || return 1
+    local wake="$CS_SESSIONS_ROOT/enc/.cs/local/wake" out rc=0
+    mkdir "$wake" || return 1
+    : > "$wake/.leftover"
+    out=$(NO_COLOR=1 CLAUDE_CODE_BIN="$(_claude_snapshot)" _open enc "$VAULT_PW_LINE" 2>&1) || rc=$?
+    assert_eq 1 "$rc" "a populated wake folder stops the open" || return 1
+    assert_eq "Error: enc: .cs/private keeps this session's cs files in its vault, but .cs/local still holds wake in plaintext. Move it into .cs/private or delete it, then reopen." \
+        "$(printf '%s\n' "$out" | tail -1)" "plaintext refusal names wake" || return 1
+
+    rm "$wake/.leftover" || return 1
+    : > "$FAKE_DISKUTIL_LOG"
+    rc=0
+    out=$(CLAUDE_CODE_BIN="$(_claude_snapshot)" _open enc "$VAULT_PW_LINE" 2>&1) || rc=$?
+    assert_eq 0 "$rc" "an empty legacy wake folder allows the open" || return 1
+    assert_dir "$wake" "the open leaves the folder in place" || return 1
+    assert_eq "image attach --stdinpassphrase --nobrowse --mountPoint $FAKE_MNT $(_vault_path enc)" \
+        "$(cat "$TEST_TMPDIR/during")" "the open reaches claude with the vault mounted" || return 1
+}
+
 test_open_that_stops_detaches_the_vault_it_mounted() {
     _encrypted_session enc || return 1
     echo "plaintext" > "$CS_SESSIONS_ROOT/enc/.cs/local/session.log"
@@ -1926,6 +1946,7 @@ run_test test_open_draws_the_vault_prompt_cs_hands_the_hook
 run_test test_open_ends_quietly_when_the_pre_open_was_cancelled
 run_test test_open_replaces_a_pre_open_another_cs_wrote
 run_test test_open_keeps_an_earlier_pre_open_where_diskutil_has_no_image_verbs
+run_test test_open_allows_only_empty_legacy_wake
 run_test test_open_that_stops_detaches_the_vault_it_mounted
 run_test test_open_that_stops_leaves_a_running_session_vault_mounted
 run_test test_open_that_stops_reads_the_lock_by_the_one_lock_rule
