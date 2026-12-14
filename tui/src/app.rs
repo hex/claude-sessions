@@ -463,6 +463,12 @@ pub enum StatusLevel {
     Info,
 }
 
+struct DeletePanel {
+    summary: String,
+    level: StatusLevel,
+    painted: bool,
+}
+
 const STATUS_EXPIRE_SECS: u64 = 4;
 const FLASH_DURATION_MS: u64 = 400;
 const DELETE_COUNTDOWN_SECS: u64 = 2;
@@ -523,6 +529,7 @@ pub struct App {
     pub queue_input: TextInput,
     pub menu_selected: usize,
     pub status_message: Option<StatusMessage>,
+    delete_panel: Option<DeletePanel>,
     pub row_flashes: HashMap<String, (FlashKind, std::time::Instant)>,
     pub table_area: ratatui::layout::Rect,
     pub column_widths: Vec<u16>,
@@ -688,6 +695,7 @@ impl App {
             queue_input: TextInput::new(),
             menu_selected: 0,
             status_message: None,
+            delete_panel: None,
             row_flashes: HashMap::new(),
             visible_sort_columns: Vec::new(),
             lock_marker: session::lock_marker(),
@@ -1125,10 +1133,21 @@ impl App {
         }
     }
 
+    pub fn command_output_painted(&mut self) {
+        if let Some(panel) = &mut self.delete_panel {
+            panel.painted = true;
+        }
+    }
+
     pub fn handle_key(&mut self, key: KeyEvent) -> Action {
         // Ctrl+C always quits
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
             return Action::Quit;
+        }
+        // The event loop drains queued keys before drawing. A repeated
+        // confirmation must not dismiss an unseen delete report.
+        if self.delete_panel.as_ref().is_some_and(|panel| !panel.painted) {
+            return Action::None;
         }
 
         match &self.mode {
@@ -1153,6 +1172,8 @@ impl App {
                     } else {
                         self.mode = Mode::Secrets { list, revealed: None };
                     }
+                } else if let Some(panel) = self.delete_panel.take() {
+                    self.set_status(panel.summary, panel.level);
                 }
                 Action::None
             }
@@ -2164,6 +2185,20 @@ impl App {
         Ok((lines, offers))
     }
 
+    fn show_delete_result(&mut self, summary: String, level: StatusLevel, reports: Vec<String>) {
+        if reports.is_empty() {
+            self.set_status(summary, level);
+        } else {
+            // The footer is hidden while the panel is open.
+            self.status_message = None;
+            self.mode = Mode::CommandOutput {
+                text: format!("{summary}\n\n{}", reports.join("\n\n")),
+                then: ReturnTo::Normal,
+            };
+            self.delete_panel = Some(DeletePanel { summary, level, painted: false });
+        }
+    }
+
     fn execute_delete(&mut self, name: &str, grants: session::RemoveGrants) {
         if !grants.past_live_lock {
             if let Some(pid) = self.live_lock_pid(name) {
@@ -2177,23 +2212,28 @@ impl App {
         let was_link = is_symlink(&path);
         match session::remove_session_path(&root, name, &path, grants) {
             Ok(notes) => {
-                match if was_link { Ok(None) } else { drop_age_state(name) } {
-                    Ok(None) => self.set_status(format!("Deleted: {}", name), StatusLevel::Success),
-                    Ok(Some(dir)) => self.set_status(
-                        format!("Deleted: {} · removed age state {}", name, dir.display()),
-                        StatusLevel::Success,
-                    ),
-                    Err(e) => self.set_status(format!("Deleted: {}, but {}", name, e), StatusLevel::Error),
-                }
+                let (summary, status) = match if was_link { Ok(None) } else { drop_age_state(name) } {
+                    Ok(None) => (format!("Deleted: {name}"), StatusLevel::Success),
+                    Ok(Some(dir)) => (format!("Deleted: {name} · removed age state {}", dir.display()), StatusLevel::Success),
+                    Err(e) => (format!("Deleted: {name}, but {e}"), StatusLevel::Error),
+                };
                 let left: Vec<&str> = notes.iter().filter_map(|note| note.left_behind()).collect();
                 let mut parts = Vec::new();
                 if !left.is_empty() {
                     parts.push(format!("Deleted: {}, but {}", name, left.join("; ")));
                 }
                 parts.extend(notes.iter().filter_map(|note| note.took_line(name)));
-                if !parts.is_empty() {
-                    self.set_status(parts.join("; "), StatusLevel::Error);
+                let level = if parts.is_empty() { StatusLevel::Info } else { StatusLevel::Error };
+                let mut reports = Vec::new();
+                for note in notes {
+                    match note {
+                        session::RemovalNote::GoneFolder(message) => parts.push(format!("Deleted: {name} · {message}")),
+                        session::RemovalNote::ExcludeRules(message) => reports.push(message),
+                        _ => {}
+                    }
                 }
+                let (text, level) = if parts.is_empty() { (summary, status) } else { (parts.join("; "), level) };
+                self.show_delete_result(text, level, reports);
                 self.rescan_now();
             }
             Err(e) => {
@@ -2211,6 +2251,8 @@ impl App {
         let mut aged: Vec<String> = Vec::new();
         let mut age_failures: Vec<String> = Vec::new();
         let mut took: Vec<String> = Vec::new();
+        let mut notices = Vec::new();
+        let mut reports = Vec::new();
         for name in names {
             // Resolved per name rather than from the selection: a batch mixes
             // states, and a row can take the lock between marking and confirming.
@@ -2236,6 +2278,11 @@ impl App {
                     for note in &notes {
                         if let Some(what) = note.left_behind() {
                             age_failures.push(format!("{} deleted, but {}", name, what));
+                        }
+                        match note {
+                            session::RemovalNote::GoneFolder(message) => notices.push(message.clone()),
+                            session::RemovalNote::ExcludeRules(message) => reports.push(message.clone()),
+                            _ => {}
                         }
                         took.extend(note.took_line(name));
                     }
@@ -2271,8 +2318,17 @@ impl App {
         if !took.is_empty() {
             text.push_str(&format!(" — {}", took.join("; ")));
         }
-        let level = if errors == 0 && age_failures.is_empty() && took.is_empty() { StatusLevel::Success } else { StatusLevel::Error };
-        self.set_status(text, level);
+        if !notices.is_empty() {
+            text.push_str(&format!(" — {}", notices.join("; ")));
+        }
+        let level = if errors != 0 || !age_failures.is_empty() || !took.is_empty() {
+            StatusLevel::Error
+        } else if !notices.is_empty() {
+            StatusLevel::Info
+        } else {
+            StatusLevel::Success
+        };
+        self.show_delete_result(text, level, reports);
     }
 
     fn execute_rename(&mut self) {
@@ -5287,6 +5343,104 @@ mod tests {
     /// Runs the open confirm's countdown out, so `y` is taken.
     fn run_out_countdown(app: &mut App) {
         open_confirm(app).countdown_start = std::time::Instant::now() - std::time::Duration::from_secs(60);
+    }
+
+    fn exclude_panel_fixture(tag: &str, members: &[&str]) -> std::path::PathBuf {
+        let tmp = std::env::temp_dir().join(format!("cs-panel-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let root = tmp.join("sessions");
+        let repo = tmp.join("repo");
+        std::fs::create_dir_all(&root).unwrap();
+        assert!(std::process::Command::new("git").args(["init", "-q"]).arg(&repo).status().unwrap().success());
+        for name in members {
+            let folder = repo.join(name);
+            std::fs::create_dir_all(folder.join(".cs/local")).unwrap();
+            std::fs::write(folder.join(".cs/local/state"), "git_bookkeeping: exclude\n").unwrap();
+            std::os::unix::fs::symlink(folder, root.join(name)).unwrap();
+        }
+        tmp.canonicalize().unwrap()
+    }
+
+    fn expected_exclude_report(tmp: &std::path::Path, member: &str) -> String {
+        format!(
+            "If you delete {0}/repo/{member}, also delete these lines from {0}/repo/.git/info/exclude:\n/{member}/.cs/\n/{member}/CLAUDE.local.md\n/{member}/.claude/settings.local.json",
+            tmp.display()
+        )
+    }
+
+    #[test]
+    fn delete_exclude_panel_waits_for_a_key() {
+        let tmp = exclude_panel_fixture("single", &["game"]);
+        let root = tmp.join("sessions");
+        let _guard = session::test_root::scoped(root.clone());
+        let mut app = app_on(&root, "game");
+        app.handle_key(KeyEvent::from(KeyCode::Char('d')));
+        run_out_countdown(&mut app);
+        app.handle_key(KeyEvent::from(KeyCode::Char('y')));
+        let panel = Mode::CommandOutput {
+            text: format!("Deleted: game\n\n{}", expected_exclude_report(&tmp, "game")),
+            then: ReturnTo::Normal,
+        };
+        assert_eq!(app.mode, panel);
+        assert!(app.status_message.is_none());
+        app.handle_key(KeyEvent::from(KeyCode::Char('y')));
+        assert_eq!(app.mode, panel);
+        assert!(app.status_message.is_none());
+        let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 24)).unwrap();
+        terminal.draw(|frame| crate::ui::render(&mut app, frame)).unwrap();
+        app.handle_key(KeyEvent::from(KeyCode::Char('x')));
+        assert_eq!(app.mode, Mode::Normal);
+        let status = app.status_message.as_ref().unwrap();
+        assert_eq!(status.text, "Deleted: game");
+        assert_eq!(status.level, StatusLevel::Success);
+        assert!(app.filtered.is_empty());
+        std::fs::remove_dir_all(tmp).unwrap();
+    }
+
+    #[test]
+    fn ctrl_c_quits_before_the_delete_panel_is_painted() {
+        let tmp = exclude_panel_fixture("ctrl-c", &["game"]);
+        let root = tmp.join("sessions");
+        let _guard = session::test_root::scoped(root.clone());
+        let mut app = app_on(&root, "game");
+        app.handle_key(KeyEvent::from(KeyCode::Char('d')));
+        run_out_countdown(&mut app);
+        app.handle_key(KeyEvent::from(KeyCode::Char('y')));
+        assert!(matches!(app.mode, Mode::CommandOutput { .. }));
+        let action = app.handle_key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL));
+        assert!(matches!(action, Action::Quit), "{action:?}");
+        std::fs::remove_dir_all(tmp).unwrap();
+    }
+
+    #[test]
+    fn batch_delete_exclude_panel_keeps_failures_and_order() {
+        let tmp = exclude_panel_fixture("batch", &["game", "art"]);
+        let root = tmp.join("sessions");
+        std::fs::create_dir_all(root.join("gamma/.cs/local")).unwrap();
+        let _guard = session::test_root::scoped(root.clone());
+        let mut app = app_on(&root, "game");
+        let pid = hold_gamma_lock(&mut app);
+        let names = ["game", "gamma", "art"].map(String::from);
+        app.execute_batch_delete(&names, session::RemoveGrants::default());
+        let panel = Mode::CommandOutput {
+            text: format!("Deleted 2, 1 failed — live: gamma (pid {pid})\n\n{}\n\n{}",
+                expected_exclude_report(&tmp, "game"), expected_exclude_report(&tmp, "art")),
+            then: ReturnTo::Normal,
+        };
+        assert_eq!(app.mode, panel);
+        assert!(app.status_message.is_none());
+        app.handle_key(KeyEvent::from(KeyCode::Char('y')));
+        assert_eq!(app.mode, panel);
+        assert!(app.status_message.is_none());
+        let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 24)).unwrap();
+        terminal.draw(|frame| crate::ui::render(&mut app, frame)).unwrap();
+        app.handle_key(KeyEvent::from(KeyCode::Enter));
+        assert_eq!(app.mode, Mode::Normal);
+        let status = app.status_message.as_ref().unwrap();
+        assert_eq!(status.text, format!("Deleted 2, 1 failed — live: gamma (pid {pid})"));
+        assert_eq!(status.level, StatusLevel::Error);
+        assert_eq!(app.selected_session_name().as_deref(), Some("gamma"));
+        std::fs::remove_dir_all(tmp).unwrap();
     }
 
     /// A delete confirm on `targets` that warns of and offers nothing, its

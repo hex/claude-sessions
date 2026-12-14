@@ -1459,6 +1459,469 @@ echo "cs -adopt tests"
 echo "==============="
 echo ""
 
+test_subfolder_literal_pattern() (
+    source "$SCRIPT_DIR/../lib/85-adopt-uninstall.sh"
+    assert_eq '/game/a\[1\]\*\?\\\ /.cs/' "$(_exclude_line_escaped 'game/a[1]*?\ ' .cs/)" || return 1
+)
+
+test_subfolder_literal_status() {
+    local repo="$TEST_TMPDIR/repo" member name=art
+    git init -q "$repo" || return 1
+    for member in 'art[1]' 'back\slash'; do
+        mkdir "$repo/$member" || return 1
+        (cd "$repo/$member" && "$CS_BIN" -adopt "$name") || return 1
+        assert_eq "" "$(git -C "$repo" status --porcelain -uall)" "$member" || return 1
+        name=back
+    done
+}
+
+test_subfolder_newline() {
+    local repo="$TEST_TMPDIR/repo" out rc=0 dir
+    git init -q "$repo" || return 1
+    dir="$repo/"$'art\nwork'
+    mkdir "$dir" || return 1
+    out=$(cd "$dir" && "$CS_BIN" -adopt art 2>&1) || rc=$?
+    assert_eq 1 "$rc" || return 1
+    assert_eq "Error: cs -adopt: cannot write a Git exclude line for \$'art\nwork'." "$out" || return 1
+    assert_not_exists "$dir/.cs" || return 1
+}
+
+test_subfolder_adopt() {
+    local repo="$TEST_TMPDIR/repo" dir="$TEST_TMPDIR/repo/game" file expected
+    git init -q "$repo" && mkdir "$dir" || return 1
+    : > "$repo/.git/info/exclude"
+    (cd "$dir" && "$CS_BIN" -adopt game) || return 1
+    for file in .git .gitignore .gitattributes; do
+        assert_not_exists "$dir/$file" || return 1
+    done
+    expected=$'/game/.cs/\n/game/CLAUDE.local.md\n/game/.claude/settings.local.json\n.'
+    assert_eq "$expected" "$(cat "$repo/.git/info/exclude"; printf .)" || return 1
+    assert_eq 'git_bookkeeping: exclude' "$(grep '^git_bookkeeping:' "$dir/.cs/local/state")" || return 1
+    assert_eq "" "$(git -C "$repo" status --porcelain)" || return 1
+}
+
+test_subfolder_existing_rule() {
+    local repo="$TEST_TMPDIR/repo"
+    git init -q "$repo" && mkdir "$repo/game" || return 1
+    printf '/game/.cs/\n' > "$repo/.git/info/exclude"
+    (cd "$repo/game" && "$CS_BIN" -adopt game) || return 1
+    assert_eq $'/game/.cs/\n/game/CLAUDE.local.md\n/game/.claude/settings.local.json\n.' \
+        "$(cat "$repo/.git/info/exclude"; printf .)" || return 1
+}
+
+_subfolder_refused() {
+    local dir="$1" exclude="$2" reason="$3" rc=0 before out
+    before=$(cat "$exclude"; printf .)
+    out=$(cd "$dir" && "$CS_BIN" -adopt game --yes 2>&1) || rc=$?
+    assert_eq 1 "$rc" "$out" || return 1
+    assert_eq "Error: cs -adopt: $reason" "$out" || return 1
+    assert_not_exists "$dir/.cs/local" || return 1
+    if [ ! -f "$dir/.cs/README.md" ]; then
+        assert_not_exists "$dir/.cs" || return 1
+    fi
+    assert_eq "$before" "$(cat "$exclude"; printf .)" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/game" || return 1
+}
+
+test_subfolder_index_refusal() {
+    local repo="$TEST_TMPDIR/repo" file dir
+    for file in CLAUDE.local.md .claude/settings.local.json .cs/README.md; do
+        repo="$repo-1"
+        dir="$repo/game"
+        git init -q "$repo" && mkdir -p "$dir/$(dirname "$file")" || return 1
+        printf 'project\n' > "$dir/$file"
+        git -C "$dir" add -f "$file" || return 1
+        if [ "$file" = CLAUDE.local.md ]; then
+            git -C "$dir" -c user.email=a@example.com -c user.name=game commit -qm game || return 1
+        fi
+        _subfolder_refused "$dir" "$repo/.git/info/exclude" "Git tracks $file in game." || return 1
+        assert_eq project "$(cat "$dir/$file")" || return 1
+    done
+}
+
+test_subfolder_root_refusal() {
+    local dir="$CS_SESSIONS_ROOT/project"
+    git init -q "$TEST_TMPDIR" && mkdir "$dir" || return 1
+    _subfolder_refused "$dir" "$TEST_TMPDIR/.git/info/exclude" \
+        "sessions/project uses a different checkout key because the sessions root is inside the repository." || return 1
+}
+
+test_subfolder_overlap_refusal() {
+    local repo="$TEST_TMPDIR/repo"
+    git init -q "$repo" && mkdir -p "$repo/project/game/art" || return 1
+    (cd "$repo/project/game" && "$CS_BIN" -adopt studio) || return 1
+    _subfolder_refused "$repo/project/game/art" "$repo/.git/info/exclude" \
+        "project/game/art is inside session 'studio'." || return 1
+    _subfolder_refused "$repo/project" "$repo/.git/info/exclude" \
+        "project contains session 'studio'." || return 1
+}
+
+test_subfolder_readopt_restores_missing_rules() {
+    local repo="$TEST_TMPDIR/repo" file
+    git init -q "$repo" && mkdir "$repo/game" || return 1
+    file="$repo/.git/info/exclude"
+    : > "$file"
+    (cd "$repo/game" && "$CS_BIN" -adopt game) || return 1
+    rm "$CS_SESSIONS_ROOT/game" || return 1
+    printf '/game/CLAUDE.local.md\n' > "$file"
+    (cd "$repo/game" && "$CS_BIN" -adopt game2 --yes) || return 1
+    assert_eq $'/game/CLAUDE.local.md\n/game/.cs/\n/game/.claude/settings.local.json\n.' \
+        "$(cat "$file"; printf .)" || return 1
+}
+
+test_subfolder_claims_failure_retries() {
+    local repo="$TEST_TMPDIR/repo" out rc=0
+    git init -q "$repo" && mkdir "$repo/game" || return 1
+    : > "$CS_SESSIONS_ROOT/.checkouts"
+    out=$(cd "$repo/game" && "$CS_BIN" -adopt game 2>&1) || rc=$?
+    assert_eq 1 "$rc" || return 1
+    assert_eq "Error: cs -adopt: cannot locate checkout claims." "$out" || return 1
+    assert_not_exists "$repo/game/.cs" || return 1
+    rm "$CS_SESSIONS_ROOT/.checkouts" || return 1
+    (cd "$repo/game" && "$CS_BIN" -adopt game </dev/null) || return 1
+    [ "$CS_SESSIONS_ROOT/game" -ef "$repo/game" ] || return 1
+}
+
+test_subfolder_append_failure_preserves_existing_dirs() {
+    local repo="$TEST_TMPDIR/repo" dir rc out file
+    git init -q "$repo" || return 1
+    file="$(cd "$repo" && pwd -P)/.git/info/exclude"
+    rm -f "$repo/.git/info/exclude" && mkdir -p "$repo/.git/info/exclude" || return 1
+    mkdir -p "$repo/game" "$repo/art/.cs" "$repo/play/.cs/local" || return 1
+    for dir in game art play; do
+        rc=0
+        out=$(cd "$repo/$dir" && "$CS_BIN" -adopt "$dir" --yes 2>&1) || rc=$?
+        assert_eq 1 "$rc" || return 1
+        assert_eq "Error: cs -adopt: cannot write Git excludes for $dir to $file." "$out" || return 1
+    done
+    assert_not_exists "$repo/game/.cs" || return 1
+    assert_dir "$repo/art/.cs" || return 1
+    assert_not_exists "$repo/art/.cs/local" || return 1
+    assert_dir "$repo/play/.cs/local" || return 1
+}
+
+test_subfolder_linked_worktree_refused() {
+    local repo="$TEST_TMPDIR/repo" wt="$TEST_TMPDIR/wt" file out rc=0
+    git init -q "$repo" || return 1
+    git -C "$repo" -c user.name=game -c user.email=a@example.com commit -qm game --allow-empty || return 1
+    git -C "$repo" worktree add -q --detach "$wt" HEAD || return 1
+    mkdir "$wt/game" "$repo/game" || return 1
+    file="$repo/.git/info/exclude"
+    printf '# mine\n' > "$file"
+    out=$(cd "$wt/game" && "$CS_BIN" -adopt game 2>&1) || rc=$?
+    assert_eq 1 "$rc" "$out" || return 1
+    assert_eq "Error: cs -adopt: game is inside a linked worktree. Adopt a subfolder of the main checkout instead." "$out" || return 1
+    assert_not_exists "$wt/game/.cs" || return 1
+    assert_eq $'# mine\n.' "$(cat "$file"; printf .)" || return 1
+    [ ! -L "$CS_SESSIONS_ROOT/game" ] || return 1
+    (cd "$repo/game" && "$CS_BIN" -adopt game) || return 1
+    [ "$CS_SESSIONS_ROOT/game" -ef "$repo/game" ] || return 1
+}
+
+test_subfolder_readonly_exclude_message() (
+    local repo="$TEST_TMPDIR/repo" file out rc=0
+    git init -q "$repo" && mkdir "$repo/game" || return 1
+    file="$(cd "$repo" && pwd -P)/.git/info/exclude"
+    : > "$file"
+    cp -p "$file" "$TEST_TMPDIR/original" || return 1
+    trap 'mv -f "$TEST_TMPDIR/original" "$TEST_TMPDIR/repo/.git/info/exclude"' EXIT
+    chmod 444 "$file" || return 1
+    if [ -w "$file" ]; then
+        echo "  SKIP: this user can write a mode 444 file"
+        return 77
+    fi
+    out=$(cd "$repo/game" && "$CS_BIN" -adopt game 2>&1) || rc=$?
+    assert_eq 1 "$rc" || return 1
+    assert_eq "Error: cs -adopt: cannot write Git excludes for game to $file." "$out" || return 1
+    assert_not_exists "$repo/game/.cs" || return 1
+)
+
+test_subfolder_readopt_appends_current_path() {
+    local repo="$TEST_TMPDIR/repo" out file play
+    git init -q "$repo" && mkdir "$repo/game" || return 1
+    file="$(cd "$repo" && pwd -P)/.git/info/exclude"
+    : > "$file"
+    (cd "$repo/game" && "$CS_BIN" -adopt game) || return 1
+    rm "$CS_SESSIONS_ROOT/game" && mv "$repo/game" "$repo/play" || return 1
+    play=$(cd "$repo/play" && pwd -P) || return 1
+    out=$(cd "$play" && "$CS_BIN" -adopt play --yes 2>&1) || return 1
+    assert_eq "Adopted play as session 'play'
+Symlink: $CS_SESSIONS_ROOT/play -> $play
+Resume with: cs play" "$out" || return 1
+    assert_eq $'/game/.cs/\n/game/CLAUDE.local.md\n/game/.claude/settings.local.json\n/play/.cs/\n/play/CLAUDE.local.md\n/play/.claude/settings.local.json\n.' \
+        "$(cat "$file"; printf .)" || return 1
+}
+
+test_subfolder_unreadable_exclude_message() (
+    local repo="$TEST_TMPDIR/repo" file out rc=0
+    git init -q "$repo" && mkdir "$repo/game" || return 1
+    file="$(cd "$repo" && pwd -P)/.git/info/exclude"
+    printf '# mine\n' > "$file"
+    cp -p "$file" "$TEST_TMPDIR/original" || return 1
+    trap 'mv -f "$TEST_TMPDIR/original" "$TEST_TMPDIR/repo/.git/info/exclude"' EXIT
+    chmod 000 "$file" || return 1
+    if [ -r "$file" ]; then
+        echo "  SKIP: this user can read a mode 000 file"
+        return 77
+    fi
+    out=$(cd "$repo/game" && "$CS_BIN" -adopt game 2>&1) || rc=$?
+    assert_eq 1 "$rc" || return 1
+    assert_eq "Error: cs -adopt: cannot read Git excludes for game at $file." "$out" || return 1
+    assert_not_exists "$repo/game/.cs" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/game" || return 1
+)
+
+test_subfolder_final_nul() {
+    local repo="$TEST_TMPDIR/repo" file
+    git init -q "$repo" && mkdir "$repo/game" || return 1
+    file="$repo/.git/info/exclude"
+    printf 'a\000' > "$file"
+    printf 'a\000\n/game/.cs/\n/game/CLAUDE.local.md\n/game/.claude/settings.local.json\n' > "$TEST_TMPDIR/expected"
+    (cd "$repo/game" && "$CS_BIN" -adopt game) || return 1
+    cmp "$TEST_TMPDIR/expected" "$file" || return 1
+}
+
+_readopt_game_as_repository() {
+    local repo="$TEST_TMPDIR/repo"
+    git init -q "$repo" && mkdir "$repo/game" || return 1
+    (cd "$repo/game" && "$CS_BIN" -adopt game) || return 1
+    git init -q "$repo/game" || return 1
+    "$CS_BIN" -rm game --force || return 1
+    (cd "$repo/game" && "$CS_BIN" -adopt game --yes) || return 1
+}
+
+test_readopt_subfolder_resets_git_mode() {
+    local state="$TEST_TMPDIR/repo/game/.cs/local/state" out rc=0
+    _readopt_game_as_repository || return 1
+    assert_eq "" "$(grep '^git_bookkeeping:' "$state")" || return 1
+    assert_eq 'cs_mode: tracked' "$(grep '^cs_mode:' "$state")" || return 1
+    out=$("$CS_BIN" -rm game --force 2>&1) || rc=$?
+    assert_eq 0 "$rc" || return 1
+    assert_eq 'Removed session link: game (project directory preserved)' "$out" || return 1
+}
+
+test_readopt_plain_keeps_ignored_mode() {
+    local dir="$TEST_TMPDIR/game" state="$TEST_TMPDIR/game/.cs/local/state"
+    git init -q "$dir" || return 1
+    printf '.cs/\n' > "$dir/.gitignore"
+    (cd "$dir" && "$CS_BIN" -adopt game) || return 1
+    "$CS_BIN" -rm game --force || return 1
+    : > "$dir/.gitignore"
+    (cd "$dir" && "$CS_BIN" -adopt game --yes) || return 1
+    assert_eq "" "$(grep '^git_bookkeeping:' "$state")" || return 1
+    assert_eq 'cs_mode: ignored' "$(grep '^cs_mode:' "$state")" || return 1
+}
+
+test_readopt_subfolder_opens_committed_records() {
+    local dir="$TEST_TMPDIR/repo/game" out rc=0
+    _readopt_game_as_repository || return 1
+    git -C "$dir" add .cs .gitignore .gitattributes || return 1
+    git -C "$dir" -c user.name=game -c user.email=a@example.com commit -qm game || return 1
+    out=$("$CS_BIN" game <<< "" 2>&1) || rc=$?
+    assert_eq 0 "$rc" "$out" || return 1
+}
+
+test_subfolder_linked_exclude_refused() {
+    local repo="$TEST_TMPDIR/repo" target="$TEST_TMPDIR/outside" out rc=0
+    git init -q "$repo" && mkdir "$repo/game" || return 1
+    printf '# mine\n' > "$target"
+    cp "$target" "$TEST_TMPDIR/before" || return 1
+    rm -f "$repo/.git/info/exclude" && ln -s "$target" "$repo/.git/info/exclude" || return 1
+    out=$(cd "$repo/game" && "$CS_BIN" -adopt game 2>&1) || rc=$?
+    assert_eq 1 "$rc" || return 1
+    assert_eq 'Error: cs -adopt: refusing a linked exclude file for game.' "$out" || return 1
+    cmp "$TEST_TMPDIR/before" "$target" || return 1
+    assert_not_exists "$repo/game/.cs" || return 1
+    [ ! -L "$CS_SESSIONS_ROOT/game" ] || return 1
+}
+
+_subfolder_info_append_failure() (
+    local repo="$TEST_TMPDIR/repo" bin="$TEST_TMPDIR/bin" info out rc=0
+    git init -q "$repo" && mkdir "$repo/game" "$bin" || return 1
+    info="$(cd "$repo" && pwd -P)/.git/info"
+    rm -rf "$info" || return 1
+    trap 'if [ -d "$TEST_TMPDIR/repo/.git/info" ]; then chmod 755 "$TEST_TMPDIR/repo/.git/info"; fi' EXIT
+    mkdir -m 755 "$info" && chmod 555 "$info" || return 1
+    if [ -w "$info" ]; then
+        echo "  SKIP: this user can write a mode 555 directory"
+        return 77
+    fi
+    if [ "$1" = new ]; then
+        chmod 755 "$info" && rmdir "$info" || return 1
+        cat > "$bin/mkdir" <<'STUB'
+#!/bin/bash
+/bin/mkdir "$@" || exit 1
+case "${!#}" in */info) chmod 555 "${!#}" ;; esac
+STUB
+        chmod +x "$bin/mkdir" || return 1
+    fi
+    out=$(cd "$repo/game" && PATH="$bin:$PATH" "$CS_BIN" -adopt game 2>&1) || rc=$?
+    assert_eq 1 "$rc" "$out" || return 1
+    assert_eq "Error: cs -adopt: cannot write Git excludes for game to $info/exclude." "$out" || return 1
+    assert_not_exists "$repo/game/.cs" || return 1
+    if [ "$1" = new ]; then
+        assert_not_exists "$info" || return 1
+    else
+        assert_dir "$info" || return 1
+        assert_not_exists "$info/exclude" || return 1
+    fi
+)
+
+test_subfolder_failed_append_removes_new_info() {
+    _subfolder_info_append_failure new
+}
+
+test_subfolder_failed_append_keeps_existing_info() {
+    _subfolder_info_append_failure existing
+}
+
+test_readopt_plain_as_subfolder_measures_mode() {
+    local repo="$TEST_TMPDIR/repo" state="$TEST_TMPDIR/repo/p/.cs/local/state" file
+    git init -q "$repo" && git init -q "$repo/p" && mkdir "$repo/art" || return 1
+    (cd "$repo/p" && "$CS_BIN" -adopt p) || return 1
+    assert_eq 'cs_mode: tracked' "$(grep '^cs_mode:' "$state")" || return 1
+    for file in .gitignore .gitattributes; do
+        cp "$repo/p/$file" "$TEST_TMPDIR/$file" || return 1
+    done
+    "$CS_BIN" -rm p --force || return 1
+    rm -rf "$repo/p/.git" || return 1
+    (cd "$repo/p" && "$CS_BIN" -adopt p --yes) || return 1
+    (cd "$repo/art" && "$CS_BIN" -adopt art) || return 1
+    assert_eq 'cs_mode: ignored' "$(grep '^cs_mode:' "$repo/art/.cs/local/state")" || return 1
+    assert_eq 'cs_mode: ignored' "$(grep '^cs_mode:' "$state")" || return 1
+    assert_eq 'git_bookkeeping: exclude' "$(grep '^git_bookkeeping:' "$state")" || return 1
+    for file in .gitignore .gitattributes; do
+        cmp "$TEST_TMPDIR/$file" "$repo/p/$file" || return 1
+    done
+}
+
+test_subfolder_regular_cs_file_refusal() {
+    local repo="$TEST_TMPDIR/repo" root="$TEST_TMPDIR/new-root" out rc=0
+    git init -q "$repo" && mkdir "$repo/g2" || return 1
+    printf 'project data\n' > "$repo/g2/.cs" || return 1
+    cp "$repo/g2/.cs" "$TEST_TMPDIR/before" || return 1
+    out=$(cd "$repo/g2" && CS_SESSIONS_ROOT="$root" "$CS_BIN" -adopt g2 --yes 2>&1) || rc=$?
+    assert_eq 1 "$rc" || return 1
+    assert_eq 'Error: cs -adopt: cannot create local records for g2.' "$out" || return 1
+    [ -f "$repo/g2/.cs" ] && [ ! -L "$repo/g2/.cs" ] || return 1
+    cmp "$TEST_TMPDIR/before" "$repo/g2/.cs" || return 1
+    assert_not_exists "$root" || return 1
+}
+
+_subfolder_unwritable_destination() (
+    local repo="$TEST_TMPDIR/repo" root="$TEST_TMPDIR/new-root" file target mode out rc=0
+    git init -q "$repo" && mkdir "$repo/game" || return 1
+    file="$(cd "$repo" && pwd -P)/.git/info/exclude"
+    case "$1" in
+        file)
+            printf '# mine\n' > "$file"
+            cp "$file" "$TEST_TMPDIR/before" || return 1
+            target="$file" ;;
+        info)
+            rm -f "$file" || return 1
+            target="$repo/.git/info" ;;
+        git)
+            rm -rf "$repo/.git/info" || return 1
+            target="$repo/.git" ;;
+    esac
+    mode=$(perl -e 'printf "%04o", (stat $ARGV[0])[2] & 07777' "$target") || return 1
+    # shellcheck disable=SC2064  # Capture the function locals before the subshell exits.
+    trap "$(printf 'chmod %q %q' "$mode" "$target")" EXIT
+    if [ "$1" = file ]; then
+        chmod 0444 "$target" || return 1
+    else
+        chmod 0555 "$target" || return 1
+    fi
+    if [ -w "$target" ]; then
+        echo "  SKIP: this user can still write the destination"
+        return 77
+    fi
+    out=$(cd "$repo/game" && CS_SESSIONS_ROOT="$root" "$CS_BIN" -adopt game 2>&1) || rc=$?
+    assert_eq 1 "$rc" "$out" || return 1
+    assert_eq "Error: cs -adopt: cannot write Git excludes for game to $file." "$out" || return 1
+    assert_not_exists "$root" || return 1
+    assert_eq "" "$(ls -A "$repo/game")" || return 1
+    if [ "$1" = file ]; then
+        cmp "$TEST_TMPDIR/before" "$file" || return 1
+    else
+        assert_not_exists "$file" || return 1
+    fi
+)
+
+test_subfolder_readonly_file_leaves_root_absent() {
+    _subfolder_unwritable_destination file
+}
+
+test_subfolder_readonly_info_leaves_root_absent() {
+    _subfolder_unwritable_destination info
+}
+
+test_subfolder_readonly_git_leaves_root_absent() {
+    _subfolder_unwritable_destination git
+}
+
+test_subfolder_readopt_keeps_readonly_complete_exclude() (
+    local repo="$TEST_TMPDIR/repo" file mode out rc=0
+    git init -q "$repo" && mkdir "$repo/game" || return 1
+    (cd "$repo/game" && "$CS_BIN" -adopt game) || return 1
+    "$CS_BIN" -rm game --force || return 1
+    file="$(cd "$repo" && pwd -P)/.git/info/exclude"
+    cp "$file" "$TEST_TMPDIR/before" || return 1
+    mode=$(perl -e 'printf "%04o", (stat $ARGV[0])[2] & 07777' "$file") || return 1
+    # shellcheck disable=SC2064  # Capture the function locals before the subshell exits.
+    trap "$(printf 'chmod %q %q' "$mode" "$file")" EXIT
+    chmod 0444 "$file" || return 1
+    if [ -w "$file" ]; then
+        echo "  SKIP: this user can still write the exclude file"
+        return 77
+    fi
+    out=$(cd "$repo/game" && "$CS_BIN" -adopt game --yes 2>&1) || rc=$?
+    assert_eq 0 "$rc" "$out" || return 1
+    assert_eq 'git_bookkeeping: exclude' "$(grep '^git_bookkeeping:' "$repo/game/.cs/local/state")" || return 1
+    cmp "$TEST_TMPDIR/before" "$file" || return 1
+)
+
+test_subfolder_info_file_leaves_root_absent() {
+    local repo="$TEST_TMPDIR/repo" root="$TEST_TMPDIR/new-root" out rc=0
+    git init -q "$repo" && mkdir "$repo/game" || return 1
+    rm -rf "$repo/.git/info" || return 1
+    printf 'not a folder\n' > "$repo/.git/info" || return 1
+    out=$(cd "$repo/game" && CS_SESSIONS_ROOT="$root" "$CS_BIN" -adopt game 2>&1) || rc=$?
+    assert_eq 1 "$rc" "$out" || return 1
+    assert_eq "Error: cs -adopt: cannot write Git excludes for game to $(cd "$repo" && pwd -P)/.git/info/exclude." "$out" || return 1
+    assert_not_exists "$root" || return 1
+    assert_eq "" "$(ls -A "$repo/game")" || return 1
+}
+
+run_test test_subfolder_readonly_file_leaves_root_absent
+run_test test_subfolder_readonly_info_leaves_root_absent
+run_test test_subfolder_readonly_git_leaves_root_absent
+run_test test_subfolder_readopt_keeps_readonly_complete_exclude
+run_test test_subfolder_info_file_leaves_root_absent
+run_test test_subfolder_regular_cs_file_refusal
+run_test test_readopt_plain_as_subfolder_measures_mode
+run_test test_subfolder_failed_append_removes_new_info
+run_test test_subfolder_failed_append_keeps_existing_info
+run_test test_subfolder_linked_exclude_refused
+run_test test_readopt_subfolder_resets_git_mode
+run_test test_readopt_plain_keeps_ignored_mode
+run_test test_readopt_subfolder_opens_committed_records
+run_test test_subfolder_final_nul
+run_test test_subfolder_unreadable_exclude_message
+run_test test_subfolder_readopt_appends_current_path
+run_test test_subfolder_readonly_exclude_message
+run_test test_subfolder_linked_worktree_refused
+run_test test_subfolder_claims_failure_retries
+run_test test_subfolder_append_failure_preserves_existing_dirs
+run_test test_subfolder_readopt_restores_missing_rules
+run_test test_subfolder_adopt
+run_test test_subfolder_existing_rule
+run_test test_subfolder_index_refusal
+run_test test_subfolder_root_refusal
+run_test test_subfolder_overlap_refusal
+run_test test_subfolder_literal_pattern
+run_test test_subfolder_literal_status
+run_test test_subfolder_newline
 run_test test_adopt_gitignores_cs_local
 run_test test_adopt_gitignores_the_vault_mount
 run_test test_adopt_gitignores_a_private_directory_and_not_its_link

@@ -3328,6 +3328,98 @@ test_cs_rm_force_abandons_a_groups_open_jobs() {
     assert_eq "$art_before" "$(_folder_as_it_is "$art")" "art is as it was" || return 1
 }
 
+_fold_in_c() {
+    /usr/bin/env -i PATH="$PATH" LC_ALL=C /bin/bash -c 'source "$1"; _cs_fold "$2"' \
+        bash "$SCRIPT_DIR/../lib/54-checkouts.sh" "$1"
+}
+
+test_fold_normalization() {
+    local expected=$'cafe\314\201'
+    assert_eq "$expected" "$(_fold_in_c café)" || return 1
+    assert_eq "$expected" "$(_fold_in_c "$expected")" || return 1
+}
+
+test_fold_case() {
+    local expected=$'a\314\210rt'
+    assert_eq "$expected" "$(_fold_in_c Ärt)" || return 1
+    assert_eq "$expected" "$(_fold_in_c ärt)" || return 1
+}
+
+_group_add_refused() {
+    local rc=0 out
+    out=$(_in_group studio add "$1" --consent no 2>&1) || rc=$?
+    assert_eq 1 "$rc" "$out" || return 1
+    assert_eq "Error: cs -group add: $1 $2" "$out" || return 1
+}
+
+test_group_folder_aliases() {
+    create_test_session studio >/dev/null
+    create_test_session game >/dev/null
+    ln -s "$CS_SESSIONS_ROOT/studio" "$CS_SESSIONS_ROOT/team" || return 1
+    ln -s "$CS_SESSIONS_ROOT/game" "$CS_SESSIONS_ROOT/play" || return 1
+    _group_add_refused team "is this group itself" || return 1
+    _in_group studio add game --consent no >/dev/null || return 1
+    _group_add_refused play "is already a member of studio, as game; to change its consent, remove it with /group remove game and add it again" || return 1
+}
+
+test_group_folded_transcripts() {
+    local root="$CS_SESSIONS_ROOT"
+    create_test_session studio >/dev/null
+    create_test_session game >/dev/null
+    create_test_session art >/dev/null
+    mv "$root/game" "$TEST_TMPDIR/Game-Art" && ln -s "$TEST_TMPDIR/Game-Art" "$root/game" || return 1
+    mv "$root/art" "$TEST_TMPDIR/game_art" && ln -s "$TEST_TMPDIR/game_art" "$root/art" || return 1
+    _in_group studio add game --consent no >/dev/null || return 1
+    _group_add_refused art "shares a transcript folder with game." || return 1
+}
+
+test_group_linked_transcripts() {
+    local root="$CS_SESSIONS_ROOT" base
+    create_test_session studio >/dev/null
+    create_test_session game >/dev/null
+    create_test_session art >/dev/null
+    base="$CS_TRANSCRIPTS_DIR/${root//[^A-Za-z0-9]/-}"
+    mkdir "$base-game" && ln -s "$base-game" "$base-art" || return 1
+    _in_group studio add game --consent no >/dev/null || return 1
+    _group_add_refused art "shares a transcript folder with game." || return 1
+}
+
+test_group_member_line_break() {
+    local folder="$TEST_TMPDIR/"$'game\nart'
+    create_test_session studio >/dev/null
+    create_test_session game >/dev/null
+    mv "$CS_SESSIONS_ROOT/game" "$folder" && ln -s "$folder" "$CS_SESSIONS_ROOT/game" || return 1
+    _group_add_refused game "has a line break in its folder path." || return 1
+}
+
+test_group_subfolder_checkout_key() {
+    create_test_session studio >/dev/null
+    create_test_session game >/dev/null
+    git init -q "$TEST_TMPDIR" || return 1
+    printf 'git_bookkeeping: exclude\n' > "$CS_SESSIONS_ROOT/game/.cs/local/state"
+    _group_add_refused game "uses a different checkout key because the sessions root is inside the repository." || return 1
+}
+
+test_group_bracket_member_job() {
+    local repo="$TEST_TMPDIR/repo" out rc=0
+    create_test_session studio >/dev/null
+    git init -q "$repo" && mkdir "$repo/art[1]" || return 1
+    (cd "$repo/art[1]" && "$CS_BIN" -adopt art) || return 1
+    _in_group studio add art --consent no >/dev/null || return 1
+    printf 'brief\n' > "$TEST_TMPDIR/brief.md"
+    out=$(_in_group studio job-new --member art --mode read --self --brief "$TEST_TMPDIR/brief.md" 2>&1) || rc=$?
+    assert_eq 1 "$rc" || return 1
+    assert_eq "Error: cs -group job-new: art cannot take a job: its path holds [, ], *, ? or a line break" "$out" || return 1
+}
+
+run_test test_group_folder_aliases
+run_test test_group_folded_transcripts
+run_test test_group_linked_transcripts
+run_test test_group_member_line_break
+run_test test_group_subfolder_checkout_key
+run_test test_group_bracket_member_job
+run_test test_fold_normalization
+run_test test_fold_case
 run_test test_opening_a_group_attaches_each_member_as_its_own_token
 run_test test_a_group_start_denies_its_claude_each_members_records
 run_test test_a_group_start_denies_both_spellings_of_a_member_behind_a_linked_root

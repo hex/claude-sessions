@@ -67,151 +67,153 @@ _CS_LOCAL_NAMES='
  back backend_line backup bad_record bar_idx bar_w bare_value bars
  base base_branch base_dir base_dirty base_head base_index base_name bash_completion_dir
  beat before began behind below bg bin bin_mode
- bin_mode_from blanks blob blocked blocks body bound branch
- brew brief brief_kept bucket budget build by_hand byte
- bytes c cache cache_dir cache_fresh cache_time cached_version caller
- cand candidate candidate_file candidates cap capability capl capr
- caps caps_file capsgr captured card_w carried carried_paths carries
- cc5 cdir cells certified cfg ch chains changed
- changelog changes char chars checked checkout checkpoint_path checkpoints_dir
- checksumfile child chipbg chipfg choice chunk chunk_rel chunk_tmp
- ci_green claim claim_file claim_rc claims classic claude_dir claude_links_dir
- claude_local claude_md claude_md_p9 claude_name claude_session_color claude_session_id clean close
- closed cmd code codes collisions color color_arg colours
- cols commands commands_bound commands_dir commit commits common compact
- compact_body complete config confirm confirmed conflict conflicts consent
- consent_file container content control_mode copied copy count counts
- create_confirmed create_status created created_date creds crit critbg critchip
- critfg cs cs_base cs_bin cs_own csi ctop ctx
- ctx_crit ctx_heat ctx_pct ctx_warn cur current cut cwd
- cwds d d_real dangling dark dash data day_dir
- dead deadline declined decrypted default_name deferred delete_files delete_flag
- delete_source deleted deleted_count deleted_path delivered denies deny deploy_root
- deployed deployed_version depth derived desc dest dest_dev dest_space
- diagrams_off die differing digest digits dim_esc dir dir_p
- dirs dirt disabled_all disc disc_body dispatch dispatcher do_redact
- dog done_len drifted drop drop_age_state dry_run dst dstlog
- due_at dump e earlier edits effect elapsed enc_dir
- enc_output enc_tmp encoded_path encrypt_to encrypted encryption_keys end endopts
- entries entry entry_real entry_seen env_count ep epoch err
- esc escaped escaping event everywhere ex except exclude
- excluded existing existing_canon existing_content existing_link existing_name expected expected_sha
- exps ext extra f f1 f2 f3 f4
- fable facts facts_kept failed fails family feat feature
- feature_index features fetch fetched ff ff_err ff_status fields
- file file_had_secrets file_slug filename filepath files files_updated fill
- filled fillsgr filter finder fingerprint first first_head_line first_line
- first_sentinel fiveh fixed fixed_bytes flag flagged fmt fname
- fold fold_date folder folders force force_flag force_word forced
- foreign foreign_line foreign_listing fork format formatted found free
- from from_remote from_version fs full_cache g g4 ga
- gap gaps gate gate_dirt gate_head gate_skipped gating gdir
- gh_status git_dir git_head git_raw git_slug git_status_lines gitdir gitignore
- gitlinks given glob glob_was_off glyph gold_esc gone got
- grace group group_gone group_rc gtop guard h h1
- h2 h3 had_e had_recipients handoff handoff_arg have havepat
- hdr head head_branch head_end head_ok head_text header headings
- healthy held held_at held_by helper here hex hidden
- hidden_archived hits holder home_p hook hook_dir hooks_count hooks_dir
- hooks_parent_dir hops host hosts how i icon id
- id_file ident identity identity_args ids idx ignored import_dest
- import_notice import_record imported in5 in_l in_sum inbox inchip
- include_archived incoming indent index index_ok indicator_len initial_scan ink
- inner input input_dir inputs inq inside install_dir installed
- installer is_lib is_new is_upgrade island iso item item_ended
- items j job jobdir jobs join joined json
- k kc_new kc_old keep kept kept_hup kept_int kept_term
- key key_body key_type keygen keygen_notes keys kib kind
- known l label lacks landed landing last launch
- launch_argv launch_dir_only launch_prompt launch_unattended layout lead leaf leave
- left leftover legacy len letter level lib light
- limit line line1 line2 line_digest line_max line_path lineno
- lines lines_read link linked links list listed listing
- literal live live_pid live_sessions local_entry local_md local_owned local_path
- lock lock_file lock_meta lock_pid lock_rc lock_session lock_why locked
- log log_dir log_file log_files log_mtimes logdir logged logged_files
- long_valued longer lost lower lum m m1 m2
- m3 machine_id made mail_secs maildir mailed major malformed
- managed manager mark marked marker marks matches max
- max_5h max_attempts max_ctx max_fail max_len mb mcps_count mdir
- measure mem mem_dir member members memo memory_path merge
- merge_feature merge_kick merge_status merged merged_names meta meta_dir meta_real
- migrated mine minor misplaced missing mlabel mnt mod
- mod_file mod_srcs mode model modified more mounted move_rc
- moved moves msg mtime mutex n n1 n2
- n_after n_differing n_done n_inbox n_items n_merged n_open n_parked
- name named names namespace narrative nc_esc nclaims near
- need nested new new_age new_canon new_content new_enc new_json
- new_uuid new_version newer newest newline next nl no_create_question
- no_hooks non_exec nonce not_integrated not_offered not_offered_file not_open not_utf8
- note notes notes_cache notes_kept notice noun now now_kb
- nowref nsum nver o off offers_worktree offset oid
- old old_age old_enc old_head old_ifs old_memory_dir old_tools old_tree
- old_uuid one op open opened order org origin
- origin_file original_backend orphan orphans os other others ours
- out out5 out_l out_sum outcome output outside over
- overwrites own own_key own_part own_rest owned_dir owner p
- pad pad_len padding page pair pane parent parent_proj
- parents parsed part password past_frontmatter path paths pattern
- patterns payload pb pct peer pending_handoff pending_ver perms_count
- person phys pid pidlist pinned pinned_keys placeholder_bytes placeholder_fill
- placeholder_open placeholders plain plan platform porcelain pos pq
- pre prefix prefix_real present prev prev_org prior_binding prior_color
- private probe probe_rc probe_status prog proj proj_dir prompt
- prompted prune ps_out pubfile public_handoff published purge_err purge_rc
- qdir qualified query question queued quoted r r4
- ra ran raw rc rc_file read_kc readable reading
- readme real real_dir real_path real_pwd real_root real_target reason
- reasons rec recipient_args recipient_digest recipients_dir record record_path recorded
- records redact_keys redact_values ref references refs refusal refuse
- refused regenerable registered rel releases_url relpath rem remaining
- remedy remote remote_flag remote_in_window remote_mode remote_version remove remove_err
- removed repair reply reply_parent reply_thread repo repo_name rerun
- reset reset_epoch resolved response rest result resume resume_flag
- resume_id retired revocation_args rewrite rewritten rg rgb rgbs
- role root root_known root_p root_seen roots roster rot_id
- rotations rounds route row rows rpath rule run
- runs s said salt salt_tmp same saved sb
- scope script script_dir scrub sdir sealed search_files search_globs
- sec second secret_count secret_counts secret_indicator secret_word secrets secrets_json
- secrets_script secs section sections seed seen seen_names seen_vars
- seg segments segs selected self self_bin sender sent
- sentence sep seq service service_word session session_color session_dir
- session_link session_name session_real session_reals sessions sessions_root set sets
- settings settings_file settings_lock settled sha sha7 shadow_sha shared
- shell shell_config shift should_store shown sid sig_tmp since
- size sizes skill skills_dir skip skipped slabel slrc
- slug snap snapshot snapshot_dir sorted source_backend sources space
- span spare spawn spawn_dir spawn_kick spawner spec spelled
- spid split split_line sq src src_dev src_space src_version
- srclog srv stage staged staging stale stale_record stalls
- stamp stamped start start5 started startgone startref startw
- state state_file statements states status status_icon status_text statuses
- stayed staying stem step stop stops store store_real
- stored stored_names strip_name stripped stuck sub subbin submodules
- subrc suffix sum sums switched system sz t
- tab table tag tag_filter tags tail taken taker
- tampered tarball target target_backend target_dir target_files targets task
- task_branch task_count tasks text them theme thread through
- tier timeline timeline_branch timeline_file timeout timer tip tips_rc
- title tmp tmpdir to todo tok token tokens
- toks tool tools top total tracked tracked_tree_is_ours trailers
- transcripts trash_cmd trash_err trash_paths trashed tree tries trimmed
- trip trusted try ts tty tui_bin tui_flags tui_output
- typed unattended unchanged uncopied unpinned unpinned_files unread unreadable
- unruled unsigned untargeted until untracked untracked_count untracked_listing untrusted
- unusable_age up update_arg update_cache_dir updated upper upto url
- usage use_age used user users_copies utf8_rc uuid v
- v1 v2 val value value_max valued var var_name
- vault vault_locked ver verb verdict version via via_tmux
- w w1 w2 w3 w5 wait waited wakes
- want warn was weight what when where wholesale
- why width window with_sig within witness witness_file wk
- woke word words wrap_w wrc writer writes written
- wt wt_base wt_base_dir wt_base_name wt_branch wt_common wt_count wt_dir
- wt_dirty wt_json wt_listing wt_name wt_real wt_root wt_shown wt_task
- wt_them wt_top wt_untracked x xy y y1 y2
- yes zsh_completion_dirs zsh_dir
+ bin_mode_from blanks blob blocked blocks body bookkeeping bound
+ branch brew brief brief_kept bucket budget build by_hand
+ byte bytes c cache cache_dir cache_fresh cache_time cached_version
+ caller cand candidate candidate_file candidates cap capability capl
+ capr caps caps_file capsgr captured card_w carried carried_paths
+ carries cc5 cdir cells certified cfg ch chains
+ changed changelog changes char chars checked checkout checkpoint_path
+ checkpoints_dir checksumfile child chipbg chipfg choice chunk chunk_rel
+ chunk_tmp ci_green claim claim_file claim_rc claims classic claude_dir
+ claude_links_dir claude_local claude_md claude_md_p9 claude_name claude_session_color claude_session_id clean
+ close closed cmd code codes collisions color color_arg
+ colours cols commands commands_bound commands_dir commit commits common
+ compact compact_body complete config confirm confirmed conflict conflicts
+ consent consent_file container content control_mode copied copy count
+ counts create_confirmed create_status created created_date creds crit critbg
+ critchip critfg cs cs_base cs_bin cs_own csi ctop
+ ctx ctx_crit ctx_heat ctx_pct ctx_warn cur current cut
+ cwd cwds d d_real dangling dark dash data
+ day_dir dead deadline declined decrypted default_name deferred delete_files
+ delete_flag delete_source deleted deleted_count deleted_path delivered denies deny
+ deploy_root deployed deployed_version depth derived desc dest dest_dev
+ dest_space destination diagrams_off die differing digest digits dim_esc
+ dir dir_p dirs dirt disabled_all disc disc_body dispatch
+ dispatcher do_redact dog done_len drifted drop drop_age_state dry_run
+ dst dstlog due_at dump e earlier edits effect
+ elapsed enc_dir enc_output enc_tmp encoded_path encrypt_to encrypted encryption_keys
+ end endopts entries entry entry_real entry_seen env_count ep
+ epoch err esc escaped escaping event everywhere ex
+ except exclude exclude_note excluded existing existing_canon existing_content existing_link
+ existing_name expected expected_sha exps ext extra f f1
+ f2 f3 f4 fable facts facts_kept failed fails
+ family feat feature feature_index features fetch fetched ff
+ ff_err ff_status fields file file_had_secrets file_slug filename filepath
+ files files_updated fill filled fillsgr filter finder fingerprint
+ first first_head_line first_line first_sentinel fiveh fixed fixed_bytes flag
+ flagged fmt fname fold fold_date folded folder folders
+ force force_flag force_word forced foreign foreign_line foreign_listing fork
+ format formatted found free from from_remote from_version fs
+ full_cache g g4 ga gap gaps gate gate_dirt
+ gate_head gate_skipped gating gdir gh_status git_dir git_head git_raw
+ git_slug git_status_lines gitdir gitignore gitlinks given glob glob_was_off
+ glyph gold_esc gone got grace group group_gone group_rc
+ gtop guard h h1 h2 h3 had_e had_recipients
+ handoff handoff_arg have havepat hdr head head_branch head_end
+ head_ok head_text header headings healthy held held_at held_by
+ helper here hex hidden hidden_archived hits holder home_p
+ hook hook_dir hooks_count hooks_dir hooks_parent_dir hops host hosts
+ how i icon id id_file ident identity identity_args
+ ids idx ignored import_dest import_notice import_record imported in5
+ in_l in_sum inbox inchip include_archived incoming indent index
+ index_ok indicator_len info_dir initial_scan ink inner input input_dir
+ inputs inq inside install_dir installed installer is_lib is_new
+ is_upgrade island iso item item_ended items j job
+ jobdir jobs join joined json k kc_new kc_old
+ keep kept kept_hup kept_int kept_term key key_body key_type
+ keygen keygen_notes keys kib kind known l label
+ lacks landed landing last launch launch_argv launch_dir_only launch_prompt
+ launch_unattended layout lead leaf leave left leftover legacy
+ len letter level lib light limit line line1
+ line2 line_digest line_max line_path lineno lines lines_read lines_to_append
+ link linked links list listed listing literal live
+ live_pid live_sessions local_entry local_md local_owned local_path lock lock_file
+ lock_meta lock_pid lock_rc lock_session lock_why locked log log_dir
+ log_file log_files log_mtimes logdir logged logged_files long_valued longer
+ lost lower lum m m1 m2 m3 machine_id
+ made made_cs made_info made_local mail_secs maildir mailed major
+ malformed managed manager mark marked marker marks matches
+ max max_5h max_attempts max_ctx max_fail max_len mb mcps_count
+ mdir measure mem mem_dir member members memo memory_path
+ merge merge_feature merge_kick merge_status merged merged_names meta meta_dir
+ meta_real migrated mine minor misplaced missing mlabel mnt
+ mod mod_file mod_srcs mode model modified more mounted
+ move_rc moved moves msg mtime mutex n n1
+ n2 n_after n_differing n_done n_inbox n_items n_merged n_open
+ n_parked name named names namespace narrative nc_esc nclaims
+ near need nested new new_age new_canon new_content new_enc
+ new_json new_uuid new_version newer newest newline next nl
+ no_create_question no_hooks non_exec nonce not_integrated not_offered not_offered_file not_open
+ not_utf8 note notes notes_cache notes_kept notice noun now
+ now_kb nowref nsum nver o off offers_worktree offset
+ oid old old_age old_enc old_head old_ifs old_memory_dir old_tools
+ old_tree old_uuid one op open opened order org
+ origin origin_file original_backend orphan orphans os other other_top
+ others ours out out5 out_l out_sum outcome output
+ outside over overwrites own own_key own_part own_rest owned_dir
+ owner p pad pad_len padding page pair pane
+ parent parent_proj parents parsed part password past_frontmatter path
+ paths pattern patterns payload pb pct peer pending_handoff
+ pending_ver perms_count person phys pid pidlist pinned pinned_keys
+ placeholder_bytes placeholder_fill placeholder_open placeholders plain plan platform porcelain
+ pos pq pre prefix prefix_real present preserved prev
+ prev_org prior_binding prior_color private probe probe_rc probe_status prog
+ proj proj_dir project prompt prompted prune ps_out pubfile
+ public_handoff published purge_err purge_rc qdir qualified query question
+ queued quoted r r4 ra ran raw rc
+ rc_file read_kc readable reading readme real real_dir real_path
+ real_pwd real_root real_target reason reasons rec recipient_args recipient_digest
+ recipients_dir record record_path recorded records redact_keys redact_values ref
+ references refs refusal refuse refused regenerable registered rel
+ releases_url relpath rem remaining remedy remote remote_flag remote_in_window
+ remote_mode remote_version remove remove_err removed repair reply reply_parent
+ reply_thread repo repo_name rerun reset reset_epoch resolved response
+ rest result resume resume_flag resume_id retired revocation_args rewrite
+ rewritten rg rgb rgbs role root root_known root_p
+ root_seen roots roster rot_id rotations rounds route row
+ rows rpath rule rules run runs s said
+ salt salt_tmp same saved sb scope script script_dir
+ scrub sdir sealed search_files search_globs sec second secret_count
+ secret_counts secret_indicator secret_word secrets secrets_json secrets_script secs section
+ sections seed seen seen_names seen_vars seg segments segs
+ selected self self_bin sender sent sentence sep seq
+ service service_word session session_color session_dir session_link session_name session_real
+ session_reals sessions sessions_root set sets settings settings_file settings_lock
+ settled sha sha7 shadow_sha shared shell shell_config shift
+ should_store shown sid sig_tmp since size sizes skill
+ skills_dir skip skipped slabel slrc slug snap snapshot
+ snapshot_dir sorted source_backend sources space span spare spawn
+ spawn_dir spawn_kick spawner spec spelled spid split split_line
+ sq src src_dev src_space src_version srclog srv stage
+ staged staging stale stale_record stalls stamp stamped start
+ start5 started startgone startref startw state state_file statements
+ states status status_icon status_text statuses stayed staying stem
+ step stop stops store store_real stored stored_names strip_name
+ stripped stuck sub subbin subfolder submodules subrc suffix
+ sum sums switched system sz t tab table
+ tag tag_filter tags tail taken taker tampered tarball
+ target target_backend target_dir target_files targets task task_branch task_count
+ tasks text them theme thread through tier timeline
+ timeline_branch timeline_file timeout timer tip tips_rc title tmp
+ tmpdir to todo tok token tokens toks tool
+ tools top total tracked tracked_tree_is_ours trailers transcripts trash_cmd
+ trash_err trash_paths trashed tree tries trimmed trip trusted
+ try ts tty tui_bin tui_flags tui_output typed unattended
+ unchanged uncopied unpinned unpinned_files unread unreadable unruled unsigned
+ untargeted until untracked untracked_count untracked_listing untrusted unusable_age up
+ update_arg update_cache_dir updated upper upto url usage use_age
+ used user users_copies utf8_rc uuid v v1 v2
+ val value value_max valued var var_name vault vault_locked
+ ver verb verdict version via via_tmux w w1
+ w2 w3 w5 wait waited wakes want warn
+ was weight what when where wholesale why width
+ window with_sig within witness witness_file wk woke word
+ words wrap_w wrc writer writes written wt wt_base
+ wt_base_dir wt_base_name wt_branch wt_common wt_count wt_dir wt_dirty wt_json
+ wt_listing wt_name wt_real wt_root wt_shown wt_task wt_them wt_top
+ wt_untracked x xy y y1 y2 yes zsh_completion_dirs
+ zsh_dir
 '
 _cs_exported=$(compgen -e)
 for _cs_name in $_cs_exported; do
@@ -6360,6 +6362,18 @@ _require_base_commit() {  # base_dir base_name
         || error "Session '$2' has no commit yet, so a feature has nothing to branch from or land on. Make a first commit in $1 (cs commits nothing for you), then try again."
 }
 
+# The clean-tree prompt runs before the full base check. Refuse a
+# subfolder before asking about changes in the enclosing repository.
+_require_feature_root() {
+    local base_dir="$1" base_name="$2"
+    if ! _worktree_is_checkout "$base_dir"; then
+        local top
+        top=$(git -C "$base_dir" rev-parse --show-toplevel 2>/dev/null) ||
+            error "Session '$base_name' has no working tree"
+        error "Session '$base_name' is a subfolder of $top. Create features from the repository root."
+    fi
+}
+
 # Gate worktree creation on the base checkout's tracked project files
 # (_project_tree_is_dirty: its session records under .cs are never a reason
 # to stop). Runs in the main shell so a declined consent can exit cs cleanly
@@ -6371,6 +6385,7 @@ _require_base_commit() {  # base_dir base_name
 confirm_clean_worktree_base() {
     local base_dir="$1" base_name="$2"
     git -C "$base_dir" rev-parse --git-dir >/dev/null 2>&1 || return 0
+    _require_feature_root "$base_dir" "$base_name"
     _require_base_commit "$base_dir" "$base_name"
     _project_tree_is_dirty "$base_dir" || return 0
     if cs_interactive; then
@@ -6516,6 +6531,7 @@ _require_worktree_base() {  # base_dir base_name
     if [ -f "$base_dir/.git" ]; then
         error "Session '$base_name' is itself a worktree; create features from the main checkout"
     fi
+    _require_feature_root "$base_dir" "$base_name"
     _require_base_commit "$base_dir" "$base_name"
     # The feature lands on the base's branch at /finish; a detached base has
     # none, so refuse now rather than after the work is done.
@@ -16679,6 +16695,13 @@ run_mail() {
 # caller does. Printed records separate fields with \037 and never hold an
 # empty field.
 
+# Decode explicitly: the caller's locale may be C even on a UTF-8 volume.
+_cs_fold() {
+    perl -Mfeature=fc,unicode_strings -MUnicode::Normalize=NFD -MEncode=decode,encode,FB_CROAK -e '
+        print encode("UTF-8", fc(NFD(decode("UTF-8", $ARGV[0], FB_CROAK))));
+    ' -- "$1"
+}
+
 # The checkout <folder> lies in: git's toplevel when it is in a repository,
 # else <folder>, resolved with cd -P (fails, never falls back to the path as
 # given). A folder that lies inside the sessions root, under a toplevel at
@@ -19170,6 +19193,41 @@ _group_holding() {  # session dir
     return 1
 }
 
+# Called with the roster locked. Compare the encoded names even before
+# either transcript directory exists, and catch links once both exist.
+_group_member_conflict() {
+    local dir="$SESSIONS_ROOT/$1" phys top key project folded members other candidate name
+    phys=$(cd -P -- "$dir" && pwd -P && printf x) || { printf 'has no readable folder.'; return 1; }
+    phys="${phys%?x}"
+    case "$phys" in
+        *$'\n'*) printf 'has a line break in its folder path.'; return 1 ;;
+    esac
+    # Plain sessions inside a sessions root in a repository intentionally
+    # key by folder. Only adopted subfolders need the repository's key.
+    if [ "$(_read_local_state "$dir/.cs/local/state" git_bookkeeping)" = exclude ]; then
+        if top=$(_cs_git_at "$phys" rev-parse --show-toplevel 2>/dev/null) && [ ! "$top" -ef "$phys" ]; then
+            key=$(cs_checkout_key "$phys") || { printf 'has no readable checkout key.'; return 1; }
+            if [ ! "${key#*$'\037'}" -ef "$top" ]; then
+                printf 'uses a different checkout key because the sessions root is inside the repository.'
+                return 1
+            fi
+        fi
+    fi
+    members=$(_group_members "$_GROUP_DIR") || return 0
+    project=$(_claude_project_dir "$phys")
+    folded=$(_cs_fold "${project##*/}") || { printf 'has no readable transcript name.'; return 1; }
+    while IFS= read -r other; do
+        [ -d "$SESSIONS_ROOT/$other" ] || continue
+        candidate=$(_claude_project_dir "$SESSIONS_ROOT/$other")
+        name=$(_cs_fold "${candidate##*/}") || { printf 'cannot compare transcripts with %s.' "$other"; return 1; }
+        if [ "$folded" = "$name" ] || [ "$project" -ef "$candidate" ]; then
+            printf 'shares a transcript folder with %s.' "$other"
+            return 1
+        fi
+    done <<< "$members"
+    return 0
+}
+
 # Adds a member by the name its sessions-root entry has on disk, refusing a
 # feature, a name that is no session, a group, an encrypted session and the
 # group itself, and a session already on the roster; the last two are told
@@ -19229,6 +19287,11 @@ _group_add() {  # member --consent yes|no
         _cs_unlock "$lock"
         [ "$same" = "$m" ] || as=", as $same"
         error "cs -group add: $m is already a member of $_GROUP_NAME$as; to change its consent, remove it with /group remove $same and add it again"
+    fi
+    local conflict
+    if ! conflict=$(_group_member_conflict "$m"); then
+        _cs_unlock "$lock"
+        error "cs -group add: $m $conflict"
     fi
     if [ "$consent" = yes ]; then
         _group_rewrite add "$consent_file" "$m" || { _cs_unlock "$lock"; error "cs -group add: cannot write $consent_file"; }
@@ -25039,6 +25102,40 @@ _worktree_untracked_paths() {  # worktree_dir [base_dir]
     [ -z "$listing" ] || printf '%s\n' "$listing"
 }
 
+# Describe the current checkout without opening its exclude file. A Git
+# failure changes the notice only: it never prevents unlinking a session.
+_subfolder_removal_report() {
+    local dir="$1" name="$2" ancestor prefix file git_dir common rules
+    [ "$(_read_local_state "$dir/.cs/local/state" git_bookkeeping)" = exclude ] || return 0
+    dir=$(cd -P -- "$dir" && pwd -P && printf x) || return 1
+    dir="${dir%?x}"
+    ancestor="$dir"
+    while [ ! -e "$ancestor/.git" ] && [ ! -L "$ancestor/.git" ]; do
+        [ -x "$ancestor" ] || return 1
+        if [ "$ancestor" = / ]; then
+            printf 'Git exclude rules were not checked because no repository contains %s.\n' "$name"
+            return 0
+        fi
+        ancestor=${ancestor%/*}
+        [ -n "$ancestor" ] || ancestor=/
+    done
+    prefix=$(_cs_git_at "$dir" rev-parse --show-prefix) || return 1
+    case "$prefix" in *$'\n'*) return 1 ;; esac
+    file=$(_subfolder_exclude_file "$dir") || return 1
+    if [ -z "$prefix" ]; then
+        git_dir=$(_cs_git_at "$dir" rev-parse --git-dir) || return 1
+        common=$(_cs_git_at "$dir" rev-parse --git-common-dir) || return 1
+        case "$git_dir" in /*) ;; *) git_dir="$dir/$git_dir" ;; esac
+        case "$common" in /*) ;; *) common="$dir/$common" ;; esac
+        if [ "$git_dir" -ef "$common" ]; then
+            printf 'Git exclude rules were not checked because %s is now its own repository.\n' "$name"
+        fi
+        return 0
+    fi
+    rules=$(_subfolder_rules "${prefix%/}") || return 1
+    printf 'If you delete %s, also delete these lines from %s:\n%s\n' "$dir" "$file" "$rules"
+}
+
 _remove_one_session() {
     local session_name="$1"
     local force="${2:-}"
@@ -25253,9 +25350,18 @@ Add --delete-files to remove $them with --force"
     local drop_age_state=""
     _remove_hold_claims "$session_name"
     if [ -L "$session_dir" ]; then
+        local exclude_note="" preserved=" (project directory preserved)"
+        if [ ! -e "$session_dir" ] && perl -e 'exit((!stat($ARGV[0]) && $!{ENOENT}) ? 0 : 1)' -- "$session_dir"; then
+            preserved=""
+            exclude_note="Git exclude rules were not checked because the folder for $session_name is gone."
+        else
+            exclude_note=$(_subfolder_removal_report "$session_dir" "$session_name" 2>/dev/null) ||
+                exclude_note="Git exclude rules were not listed because cs cannot read the checkout for $session_name."
+        fi
         rm "$session_dir"
         _cs_unlock "$SESSIONS_ROOT/.checkouts/.mutex.lock"
-        info "Removed session link: $session_name (project directory preserved)"
+        info "Removed session link: $session_name$preserved"
+        [ -z "$exclude_note" ] || info "$exclude_note"
     else
         rm -rf "$session_dir"
         _cs_unlock "$SESSIONS_ROOT/.checkouts/.mutex.lock"
@@ -27912,6 +28018,164 @@ _record_feature_mode() {  # dir
     _set_local_state "$state" cs_mode "$mode"
 }
 
+# Git reads these as anchored patterns, even for literal directory names.
+_exclude_line_escaped() {  # relative directory, file
+    case "$1" in *$'\n'*) return 1 ;; esac
+    local escaped
+    escaped=$(printf '%s\n' "$1" | env LC_ALL=C sed 's/[][?*\\]/\\&/g; s/ $/\\ /') || return 1
+    printf '/%s/%s\n' "$escaped" "$2"
+}
+
+_subfolder_check() {  # directory, relative path, toplevel
+    local dir="$1" rel="$2" top="$3" conflict checkout link other git_dir common other_top
+    git_dir=$(_cs_git_at "$dir" rev-parse --git-dir 2>/dev/null) ||
+        error "cs -adopt: cannot locate the Git directory for $rel."
+    common=$(_cs_git_at "$dir" rev-parse --git-common-dir 2>/dev/null) ||
+        error "cs -adopt: cannot locate the common Git directory for $rel."
+    case "$git_dir" in /*) ;; *) git_dir="$dir/$git_dir" ;; esac
+    case "$common" in /*) ;; *) common="$dir/$common" ;; esac
+    [ "$git_dir" -ef "$common" ] ||
+        error "cs -adopt: $rel is inside a linked worktree. Adopt a subfolder of the main checkout instead."
+    conflict=$(_exclude_session_tracked_conflict "$dir")
+    case "$conflict" in
+        "") ;;
+        "cs could not ask git"*|*" is a symlink") error "cs -adopt: $conflict" ;;
+        *) error "cs -adopt: Git tracks $conflict in $rel." ;;
+    esac
+    checkout=$(cs_checkout_key "$dir") || error "cs -adopt: cannot identify the checkout for $rel."
+    [ "${checkout#*$'\037'}" -ef "$top" ] ||
+        error "cs -adopt: $rel uses a different checkout key because the sessions root is inside the repository."
+    for link in "$SESSIONS_ROOT"/*; do
+        [ -d "$link/.cs" ] || continue
+        [ ! "$link" -ef "$dir" ] || continue
+        other=$(_resolve_symlink_dir "$link")
+        if _cs_lies_within "$other" "$dir"; then
+            error "cs -adopt: $rel contains session '${link##*/}'."
+        fi
+        if _cs_lies_within "$dir" "$other" &&
+            [ "$(_read_local_state "$other/.cs/local/state" git_bookkeeping)" = exclude ] &&
+            other_top=$(_cs_git_at "$other" rev-parse --show-toplevel 2>/dev/null) &&
+            [ ! "$other_top" -ef "$other" ]; then
+            error "cs -adopt: $rel is inside session '${link##*/}'."
+        fi
+    done
+}
+
+_subfolder_exclude_file() {
+    local file
+    file=$(_cs_git_at "$1" rev-parse --git-path info/exclude) || return 1
+    case "$file" in /*) ;; *) file="$1/$file" ;; esac
+    local parent
+    if parent=$(cd -P -- "$(dirname "$file")" 2>/dev/null && pwd -P); then
+        file="$parent/exclude"
+    else
+        parent=$(cd -P -- "$(dirname "$(dirname "$file")")" 2>/dev/null && pwd -P) || return 1
+        file="$parent/info/exclude"
+    fi
+    printf '%s\n' "$file"
+}
+
+_subfolder_rules() {
+    local path
+    for path in .cs/ CLAUDE.local.md .claude/settings.local.json; do
+        _exclude_line_escaped "$1" "$path" || return 1
+    done
+}
+
+# The exclude rules for <rel> that <file> does not hold yet, one per line.
+_subfolder_missing_lines() {  # file, rel
+    local file="$1" rules line
+    rules=$(_subfolder_rules "$2") || return 1
+    while IFS= read -r line; do
+        if [ -f "$file" ]; then
+            grep -aFqx -- "$line" "$file" 2>/dev/null && continue
+            [ "$?" = 1 ] || return 1
+        fi
+        printf '%s\n' "$line"
+    done <<< "$rules"
+}
+
+_subfolder_add_lines() {
+    local file="$1" lines_to_append
+    lines_to_append=$(_subfolder_missing_lines "$file" "$2") || return 1
+    [ -n "$lines_to_append" ] || return 0
+    lines_to_append="$lines_to_append"$'\n'
+    local info_dir="${file%/*}" made_info=""
+    if [ ! -d "$info_dir" ]; then
+        # The Git directory exists. Only a successful mkdir of the leaf
+        # makes this call responsible for removing it on failure.
+        if mkdir "$info_dir" 2>/dev/null; then
+            made_info=yes
+        else
+            [ -d "$info_dir" ] || return 1
+        fi
+    fi
+    # Count newlines before command substitution can discard a final NUL.
+    if [ -s "$file" ] && [ "$(tail -c 1 "$file" 2>/dev/null | wc -l)" -eq 0 ]; then
+        lines_to_append=$'\n'"$lines_to_append"
+    fi
+    if ! printf '%s' "$lines_to_append" 2>/dev/null >> "$file"; then
+        [ -z "$made_info" ] || rmdir "$info_dir" 2>/dev/null || :
+        return 1
+    fi
+}
+
+_adopt_subfolder() {
+    local dir="$1" rel="$2" file root rc=0
+    file=$(_subfolder_exclude_file "$dir") || error "cs -adopt: cannot locate Git excludes for $rel."
+    if [ -L "$file" ]; then
+        error "cs -adopt: refusing a linked exclude file for $rel."
+    fi
+    if [ -f "$file" ] && [ ! -r "$file" ]; then
+        error "cs -adopt: cannot read Git excludes for $rel at $file."
+    fi
+    # Taking the claims lock can create the sessions root, so every refusal
+    # that can be known beforehand happens first. An exclude file that already
+    # holds every rule is never written, so it needs no write access.
+    local missing destination
+    missing=$(_subfolder_missing_lines "$file" "$rel") \
+        || error "cs -adopt: cannot write Git excludes for $rel to $file."
+    if [ -n "$missing" ]; then
+        destination="$file"
+        if [ ! -e "$destination" ]; then
+            destination=${file%/*}
+            if [ -e "$destination" ] && [ ! -d "$destination" ]; then
+                error "cs -adopt: cannot write Git excludes for $rel to $file."
+            fi
+            [ -d "$destination" ] || destination=${destination%/*}
+        fi
+        [ -w "$destination" ] || error "cs -adopt: cannot write Git excludes for $rel to $file."
+    fi
+    local records
+    for records in "$dir/.cs" "$dir/.cs/local"; do
+        if [ -e "$records" ] && [ ! -d "$records" ]; then
+            error "cs -adopt: cannot create local records for $rel."
+        fi
+    done
+    root=$(_claims_root) || error "cs -adopt: cannot locate checkout claims."
+    _cs_lock "$root/.mutex.lock" 10 || error "cs -adopt: cannot lock checkout claims."
+    local made_cs="" made_local=""
+    if [ ! -d "$dir/.cs" ]; then
+        mkdir "$dir/.cs" 2>/dev/null && made_cs=yes || rc=1
+    fi
+    if [ "$rc" = 0 ] && [ ! -d "$dir/.cs/local" ]; then
+        mkdir "$dir/.cs/local" 2>/dev/null && made_local=yes || rc=1
+    fi
+    if [ "$rc" = 0 ]; then
+        _subfolder_add_lines "$file" "$rel" || rc=2
+    fi
+    if [ "$rc" != 0 ]; then
+        # Never recursively remove a folder another writer may now use.
+        [ -z "$made_local" ] || rmdir "$dir/.cs/local" 2>/dev/null || :
+        [ -z "$made_cs" ] || rmdir "$dir/.cs" 2>/dev/null || :
+    fi
+    _cs_unlock "$root/.mutex.lock"
+    case "$rc" in
+        1) error "cs -adopt: cannot create local records for $rel." ;;
+        2) error "cs -adopt: cannot write Git excludes for $rel to $file." ;;
+    esac
+}
+
 # Adopt an existing project directory as a cs session. --yes (-y) answers the
 # one question adopt asks, whether to re-adopt orphaned records, so it runs
 # without a terminal.
@@ -27928,8 +28192,13 @@ adopt_session() {  # name, [--yes|-y], in any order
                 ;;
         esac
     done
-    local target_dir
-    target_dir="$(pwd -P)"
+    local target_dir prefix
+    target_dir=$(pwd -P && printf .)
+    target_dir=${target_dir%$'\n.'}
+    prefix=$(_cs_git_at "$target_dir" rev-parse --show-prefix 2>/dev/null) || prefix=""
+    case "$prefix" in
+        *$'\n'*) error "cs -adopt: cannot write a Git exclude line for $(printf '%q' "${prefix%/}")." ;;
+    esac
 
     validate_session_name "$session_name"
 
@@ -27968,6 +28237,12 @@ adopt_session() {  # name, [--yes|-y], in any order
     # link out of the checkout, or commit per-actor state. The open refuses
     # all of it; asked here, before the first write, so nothing lands behind
     # a link and no session is linked that cannot open.
+    local top subfolder=""
+    if top=$(_cs_git_at "$target_dir" rev-parse --show-toplevel 2>/dev/null) && [ ! "$top" -ef "$target_dir" ]; then
+        subfolder=${prefix%/}
+        [ -n "$subfolder" ] || error "cs -adopt: cannot determine the repository path of $target_dir."
+        _subfolder_check "$target_dir" "$subfolder" "$top"
+    fi
     cs_assert_local_untracked "$target_dir"
 
     # A .cs/ directory with no session link is orphaned: `cs -rm`/the TUI's `d`
@@ -27980,7 +28255,7 @@ adopt_session() {  # name, [--yes|-y], in any order
         local existing_link existing_name=""
         for existing_link in "${SESSIONS_ROOT:-}"/*; do
             [ -L "$existing_link" ] || continue
-            if [ "$(_resolve_symlink_dir "$existing_link")" = "$target_dir" ]; then
+            if [ "$existing_link" -ef "$target_dir" ]; then
                 existing_name="$(basename "$existing_link")"
                 break
             fi
@@ -28033,7 +28308,23 @@ adopt_session() {  # name, [--yes|-y], in any order
     local prior_binding prior_color
     prior_binding=$(_read_local_state "$target_dir/.cs/local/state" claude_session_id)
     prior_color=$(_read_local_state "$target_dir/.cs/local/state" claude_session_color)
+    if [ -n "$subfolder" ]; then
+        _adopt_subfolder "$target_dir" "$subfolder"
+    fi
     create_session_structure "$target_dir"
+    local bookkeeping
+    bookkeeping=$(_read_local_state "$target_dir/.cs/local/state" git_bookkeeping)
+    if [ -n "$subfolder" ]; then
+        if [ "$bookkeeping" != exclude ]; then
+            _unset_local_state "$target_dir/.cs/local/state" cs_mode
+            _set_local_state "$target_dir/.cs/local/state" git_bookkeeping exclude
+        fi
+    elif [ "$bookkeeping" = exclude ]; then
+        # The former subfolder now has its own checkout. Measure its mode
+        # below after setting up the project's ignore rules.
+        _unset_local_state "$target_dir/.cs/local/state" cs_mode
+        _unset_local_state "$target_dir/.cs/local/state" git_bookkeeping
+    fi
     # Re-adopted records of an encrypted session keep their command log behind
     # .cs/private; with the vault locked there is nowhere to start one, and
     # create_session_structure leaves it unwritten rather than write plaintext.
@@ -28081,7 +28372,9 @@ adopt_session() {  # name, [--yes|-y], in any order
 
     # Initialize git if not already a repo. Nothing is committed: the user's
     # files and cs's are left for the user's own first commit.
-    if [ ! -d "$target_dir/.git" ]; then
+    if [ -n "$subfolder" ]; then
+        : # The parent checkout already excludes our files.
+    elif [ ! -d "$target_dir/.git" ]; then
         (
             cd -- "$target_dir" || exit 0
             # Merged, not written: the project's own rules (an .env, a key
@@ -28124,7 +28417,7 @@ _append_exclude_once() {  # exclude_file, entry...
     fi
     local entry
     for entry in "$@"; do
-        grep -qxF -- "$entry" "$file" || printf '%s\n' "$entry" >> "$file"
+        grep -aqxF -- "$entry" "$file" || printf '%s\n' "$entry" >> "$file"
     done
 }
 

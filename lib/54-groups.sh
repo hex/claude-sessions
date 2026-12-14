@@ -302,6 +302,41 @@ _group_holding() {  # session dir
     return 1
 }
 
+# Called with the roster locked. Compare the encoded names even before
+# either transcript directory exists, and catch links once both exist.
+_group_member_conflict() {
+    local dir="$SESSIONS_ROOT/$1" phys top key project folded members other candidate name
+    phys=$(cd -P -- "$dir" && pwd -P && printf x) || { printf 'has no readable folder.'; return 1; }
+    phys="${phys%?x}"
+    case "$phys" in
+        *$'\n'*) printf 'has a line break in its folder path.'; return 1 ;;
+    esac
+    # Plain sessions inside a sessions root in a repository intentionally
+    # key by folder. Only adopted subfolders need the repository's key.
+    if [ "$(_read_local_state "$dir/.cs/local/state" git_bookkeeping)" = exclude ]; then
+        if top=$(_cs_git_at "$phys" rev-parse --show-toplevel 2>/dev/null) && [ ! "$top" -ef "$phys" ]; then
+            key=$(cs_checkout_key "$phys") || { printf 'has no readable checkout key.'; return 1; }
+            if [ ! "${key#*$'\037'}" -ef "$top" ]; then
+                printf 'uses a different checkout key because the sessions root is inside the repository.'
+                return 1
+            fi
+        fi
+    fi
+    members=$(_group_members "$_GROUP_DIR") || return 0
+    project=$(_claude_project_dir "$phys")
+    folded=$(_cs_fold "${project##*/}") || { printf 'has no readable transcript name.'; return 1; }
+    while IFS= read -r other; do
+        [ -d "$SESSIONS_ROOT/$other" ] || continue
+        candidate=$(_claude_project_dir "$SESSIONS_ROOT/$other")
+        name=$(_cs_fold "${candidate##*/}") || { printf 'cannot compare transcripts with %s.' "$other"; return 1; }
+        if [ "$folded" = "$name" ] || [ "$project" -ef "$candidate" ]; then
+            printf 'shares a transcript folder with %s.' "$other"
+            return 1
+        fi
+    done <<< "$members"
+    return 0
+}
+
 # Adds a member by the name its sessions-root entry has on disk, refusing a
 # feature, a name that is no session, a group, an encrypted session and the
 # group itself, and a session already on the roster; the last two are told
@@ -361,6 +396,11 @@ _group_add() {  # member --consent yes|no
         _cs_unlock "$lock"
         [ "$same" = "$m" ] || as=", as $same"
         error "cs -group add: $m is already a member of $_GROUP_NAME$as; to change its consent, remove it with /group remove $same and add it again"
+    fi
+    local conflict
+    if ! conflict=$(_group_member_conflict "$m"); then
+        _cs_unlock "$lock"
+        error "cs -group add: $m $conflict"
     fi
     if [ "$consent" = yes ]; then
         _group_rewrite add "$consent_file" "$m" || { _cs_unlock "$lock"; error "cs -group add: cannot write $consent_file"; }

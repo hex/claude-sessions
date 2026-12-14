@@ -1187,10 +1187,14 @@ fn files_under(dir: &Path) -> Result<u64, String> {
 /// not UTF-8 elsewhere in the file leaves the line readable; `None` when the
 /// file or the key is absent.
 fn worktree_cs_mode(path: &Path) -> Option<String> {
+    local_state_value(path, b"cs_mode:")
+}
+
+fn local_state_value(path: &Path, key: &[u8]) -> Option<String> {
     let state = fs::read(path.join(".cs/local/state")).ok()?;
     state
         .split(|&byte| byte == b'\n')
-        .find_map(|line| line.strip_prefix(b"cs_mode:"))
+        .find_map(|line| line.strip_prefix(key))
         .map(|value| String::from_utf8_lossy(value).trim_start().replace('"', ""))
 }
 
@@ -1488,6 +1492,88 @@ fn live_feature_of(root: &Path, name: &str) -> std::io::Result<Option<(String, u
     Ok(None)
 }
 
+// No exclude file is opened here. Even an unreadable checkout only
+// changes the notice returned after unlinking the session.
+fn exclude_removal_note(path: &Path, name: &str) -> std::io::Result<Option<RemovalNote>> {
+    use std::io::{Error, ErrorKind};
+    use std::os::unix::ffi::OsStrExt;
+
+    if matches!(path.metadata(), Err(e) if e.kind() == ErrorKind::NotFound) {
+        return Ok(Some(RemovalNote::GoneFolder(format!(
+            "Git exclude rules were not checked because the folder for {name} is gone."
+        ))));
+    }
+    if local_state_value(path, b"git_bookkeeping:").as_deref() != Some("exclude") {
+        return Ok(None);
+    }
+    let physical = path.canonicalize()?;
+    let mut ancestors = physical.ancestors();
+    loop {
+        let Some(dir) = ancestors.next() else {
+            return Ok(Some(RemovalNote::LeftBehind(format!(
+                "Git exclude rules were not checked because no repository contains {name}."
+            ))));
+        };
+        match dir.join(".git").symlink_metadata() {
+            Ok(_) => break,
+            Err(e) if e.kind() == ErrorKind::NotFound => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    let git = |args: &[&str]| -> std::io::Result<Vec<u8>> {
+        // Match _cs_git_at so inherited Git settings cannot redirect the report.
+        let mut command = std::process::Command::new("git");
+        for key in [
+            "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY",
+            "GIT_CEILING_DIRECTORIES", "GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS",
+            "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS",
+            "LANGUAGE",
+        ] {
+            command.env_remove(key);
+        }
+        let out = command.env("LC_ALL", "C").args(["-c", "core.fsmonitor=", "-C"])
+            .arg(&physical).arg("rev-parse").args(args).output()?;
+        if !out.status.success() { return Err(Error::other("git rev-parse failed")); }
+        let mut bytes = out.stdout;
+        if bytes.last() == Some(&b'\n') { bytes.pop(); }
+        Ok(bytes)
+    };
+    let git_path = |args: &[&str]| -> std::io::Result<PathBuf> {
+        Ok(physical.join(std::ffi::OsStr::from_bytes(&git(args)?)))
+    };
+    let prefix = git(&["--show-prefix"])?;
+    if prefix.contains(&b'\n') { return Err(Error::other("line break in prefix")); }
+    let file = git_path(&["--git-path", "info/exclude"])?;
+    let parent = file.parent().ok_or_else(|| Error::other("missing exclude directory"))?;
+    let file = match parent.canonicalize() {
+        Ok(dir) => dir.join("exclude"),
+        Err(e) if e.kind() == ErrorKind::NotFound => {
+            parent.parent().ok_or(e)?.canonicalize()?.join("info/exclude")
+        }
+        Err(e) => return Err(e),
+    };
+    if prefix.is_empty() {
+        if same_file(&git_path(&["--git-dir"])?, &git_path(&["--git-common-dir"])?) {
+            return Ok(Some(RemovalNote::LeftBehind(format!(
+                "Git exclude rules were not checked because {name} is now its own repository."
+            ))));
+        }
+        return Ok(None);
+    }
+    let mut pattern = vec![b'/'];
+    for (i, &b) in prefix.iter().enumerate() {
+        if b"[]*?\\".contains(&b) || (b == b' ' && i + 2 == prefix.len()) {
+            pattern.push(b'\\');
+        }
+        pattern.push(b);
+    }
+    let pattern = String::from_utf8_lossy(&pattern);
+    Ok(Some(RemovalNote::ExcludeRules(format!(
+        "If you delete {}, also delete these lines from {}:\n{pattern}.cs/\n{pattern}CLAUDE.local.md\n{pattern}.claude/settings.local.json",
+        physical.display(), file.display()
+    ))))
+}
+
 /// Remove a session at `path` by whatever means its kind requires: symlinks
 /// are unlinked, worktree sessions are unregistered through git, and plain
 /// directories are removed outright. Inside a session, what `cs -rm` refuses
@@ -1565,6 +1651,13 @@ pub fn remove_session_path(root: &Path, name: &str, path: &Path, grants: RemoveG
     }
     let mut notes = Vec::new();
     if is_link {
+        match exclude_removal_note(path, name) {
+            Ok(Some(note)) => notes.push(note),
+            Ok(None) => {}
+            Err(_) => notes.push(RemovalNote::LeftBehind(format!(
+                "Git exclude rules were not listed because cs cannot read the checkout for {name}."
+            ))),
+        }
         fs::remove_file(path)?;
     } else if is_worktree_beside_its_base(root, name, path) {
         notes = remove_worktree_session(root, name, path)?;
@@ -1600,6 +1693,10 @@ pub enum RemovalNote {
     TookCrashSnapshot(String),
     /// Something the removal left behind, in words that follow "but".
     LeftBehind(String),
+    /// A dangling session link had no folder to inspect.
+    GoneFolder(String),
+    /// Rules to remove manually if the project folder is deleted later.
+    ExcludeRules(String),
 }
 
 impl RemovalNote {
@@ -1608,14 +1705,14 @@ impl RemovalNote {
     pub fn took_line(&self, name: &str) -> Option<String> {
         match self {
             RemovalNote::TookCrashSnapshot(commit) => Some(format!("Deleted {name}; it took crash snapshot {commit}")),
-            RemovalNote::LeftBehind(_) => None,
+            RemovalNote::LeftBehind(_) | RemovalNote::GoneFolder(_) | RemovalNote::ExcludeRules(_) => None,
         }
     }
 
-    /// What the removal left behind; `None` for a snapshot it took.
+    /// A warning about leftovers, separate from informational notices.
     pub fn left_behind(&self) -> Option<&str> {
         match self {
-            RemovalNote::TookCrashSnapshot(_) => None,
+            RemovalNote::TookCrashSnapshot(_) | RemovalNote::GoneFolder(_) | RemovalNote::ExcludeRules(_) => None,
             RemovalNote::LeftBehind(what) => Some(what),
         }
     }
@@ -3924,6 +4021,157 @@ mod tests {
         remove_session_path(&root, "studio", &studio, every).unwrap();
         assert!(!studio.exists(), "a group whose jobs are all closed goes");
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn remove_session_path_lists_rules_without_changing_excludes() {
+        let tmp = std::env::temp_dir().join(format!("cs-rm-excludes-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let root = tmp.join("sessions");
+        let game = tmp.join("repo/game");
+        let link = root.join("game");
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(game.join(".cs/local")).unwrap();
+        git_in(&tmp.join("repo"), &["init", "-q"]);
+        let file = tmp.join("repo/.git/info/exclude");
+        let rules = "/game/.cs/\n/game/CLAUDE.local.md\n/game/.claude/settings.local.json";
+        let before = format!("# mine\n{rules}\n");
+        fs::write(&file, &before).unwrap();
+        fs::write(game.join(".cs/local/state"), b"other: \xff\ngit_bookkeeping: exclude\n").unwrap();
+        std::os::unix::fs::symlink(&game, &link).unwrap();
+        let notes = remove_session_path(&root, "game", &link, RemoveGrants::default()).unwrap();
+        assert_eq!(fs::read(&file).unwrap(), before.as_bytes());
+        assert_eq!(notes, vec![RemovalNote::ExcludeRules(format!(
+            "If you delete {}, also delete these lines from {}:\n{rules}",
+            game.canonicalize().unwrap().display(), file.canonicalize().unwrap().display()
+        ))]);
+        assert!(game.join(".cs").is_dir());
+        assert!(link.symlink_metadata().is_err());
+        fs::remove_dir_all(tmp).unwrap();
+    }
+
+    #[test]
+    fn remove_session_path_notes_missing_repository() {
+        let tmp = std::env::temp_dir().join(format!("cs-rm-no-repo-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let root = tmp.join("sessions");
+        let game = tmp.join("repo/game");
+        let link = root.join("game");
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(game.join(".cs/local")).unwrap();
+        fs::write(game.join(".cs/local/state"), "git_bookkeeping: exclude\n").unwrap();
+        std::os::unix::fs::symlink(&game, &link).unwrap();
+        let notes = remove_session_path(&root, "game", &link, RemoveGrants::default()).unwrap();
+        assert_eq!(notes, vec![RemovalNote::LeftBehind(
+            "Git exclude rules were not checked because no repository contains game.".into()
+        )]);
+        assert!(link.symlink_metadata().is_err());
+        assert!(game.join(".cs").is_dir());
+        fs::remove_dir_all(tmp).unwrap();
+    }
+
+    #[test]
+    fn remove_session_path_reports_moved_folder_rules() {
+        let tmp = std::env::temp_dir().join(format!("cs-rm-moved-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let root = tmp.join("sessions");
+        let game = tmp.join("repo/game");
+        let play = tmp.join("repo/play");
+        let link = root.join("game");
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(game.join(".cs/local")).unwrap();
+        git_in(&tmp.join("repo"), &["init", "-q"]);
+        let file = tmp.join("repo/.git/info/exclude");
+        let rules = "/game/.cs/\n/game/CLAUDE.local.md\n/game/.claude/settings.local.json";
+        fs::write(&file, format!("{rules}\n")).unwrap();
+        fs::write(game.join(".cs/local/state"), "git_bookkeeping: exclude\n").unwrap();
+        fs::rename(game, &play).unwrap();
+        std::os::unix::fs::symlink(&play, &link).unwrap();
+        let notes = remove_session_path(&root, "game", &link, RemoveGrants::default()).unwrap();
+        assert_eq!(notes, vec![RemovalNote::ExcludeRules(format!(
+            "If you delete {}, also delete these lines from {}:\n/play/.cs/\n/play/CLAUDE.local.md\n/play/.claude/settings.local.json",
+            play.canonicalize().unwrap().display(), file.canonicalize().unwrap().display()
+        ))]);
+        assert_eq!(fs::read_to_string(file).unwrap(), format!("{rules}\n"));
+        assert!(link.symlink_metadata().is_err());
+        fs::remove_dir_all(tmp).unwrap();
+    }
+
+    #[test]
+    fn remove_session_path_notes_new_repository() {
+        let tmp = std::env::temp_dir().join(format!("cs-rm-new-repo-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let root = tmp.join("sessions");
+        let game = tmp.join("repo/game");
+        let link = root.join("game");
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(game.join(".cs/local")).unwrap();
+        git_in(&tmp.join("repo"), &["init", "-q"]);
+        let file = tmp.join("repo/.git/info/exclude");
+        let rules = "/game/.cs/\n/game/CLAUDE.local.md\n/game/.claude/settings.local.json";
+        fs::write(&file, format!("{rules}\n")).unwrap();
+        fs::write(game.join(".cs/local/state"), "git_bookkeeping: exclude\n").unwrap();
+        std::os::unix::fs::symlink(&game, &link).unwrap();
+        git_in(&game, &["init", "-q"]);
+        let notes = remove_session_path(&root, "game", &link, RemoveGrants::default()).unwrap();
+        assert_eq!(notes, vec![RemovalNote::LeftBehind(
+            "Git exclude rules were not checked because game is now its own repository.".into()
+        )]);
+        assert_eq!(fs::read_to_string(file).unwrap(), format!("{rules}\n"));
+        assert!(link.symlink_metadata().is_err());
+        fs::remove_dir_all(tmp).unwrap();
+    }
+
+    #[test]
+    fn remove_session_path_reports_different_exclude_file() {
+        let tmp = std::env::temp_dir().join(format!("cs-rm-other-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let root = tmp.join("sessions");
+        let game = tmp.join("rb/game");
+        let link = root.join("game");
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(game.join(".cs/local")).unwrap();
+        fs::create_dir_all(tmp.join("repo")).unwrap();
+        git_in(&tmp.join("repo"), &["init", "-q"]);
+        git_in(&tmp.join("rb"), &["init", "-q"]);
+        let old = tmp.join("repo/.git/info/exclude").canonicalize().unwrap();
+        let current = tmp.join("rb/.git/info/exclude").canonicalize().unwrap();
+        let user = "# user rules in rb\n/game/.cs/\n";
+        fs::write(&old, "/game/.cs/\n").unwrap();
+        fs::write(&current, user).unwrap();
+        fs::write(game.join(".cs/local/state"), "git_bookkeeping: exclude\n").unwrap();
+        std::os::unix::fs::symlink(&game, &link).unwrap();
+        let notes = remove_session_path(&root, "game", &link, RemoveGrants::default()).unwrap();
+        assert_eq!(fs::read_to_string(&current).unwrap(), user);
+        assert_eq!(fs::read_to_string(&old).unwrap(), "/game/.cs/\n");
+        assert_eq!(notes, vec![RemovalNote::ExcludeRules(format!(
+            "If you delete {}, also delete these lines from {}:\n/game/.cs/\n/game/CLAUDE.local.md\n/game/.claude/settings.local.json",
+            game.canonicalize().unwrap().display(), current.display()
+        ))]);
+        fs::remove_dir_all(tmp).unwrap();
+    }
+
+    #[test]
+    fn remove_session_path_notes_unreadable_checkout() {
+        let tmp = std::env::temp_dir().join(format!("cs-rm-broken-git-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let root = tmp.join("sessions");
+        let repo = tmp.join("repo");
+        let game = repo.join("game");
+        let link = root.join("game");
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(game.join(".cs/local")).unwrap();
+        git_in(&repo, &["init", "-q"]);
+        fs::write(game.join(".cs/local/state"), "git_bookkeeping: exclude\n").unwrap();
+        std::os::unix::fs::symlink(&game, &link).unwrap();
+        fs::rename(repo.join(".git"), repo.join("saved")).unwrap();
+        fs::write(repo.join(".git"), "garbage\n").unwrap();
+        let notes = remove_session_path(&root, "game", &link, RemoveGrants::default()).unwrap();
+        assert_eq!(notes, vec![RemovalNote::LeftBehind(
+            "Git exclude rules were not listed because cs cannot read the checkout for game.".into()
+        )]);
+        assert!(link.symlink_metadata().is_err());
+        fs::remove_dir_all(tmp).unwrap();
     }
 
     // `cs -rm` takes a group's consent file with the group (_group_forget,

@@ -726,6 +726,40 @@ _worktree_untracked_paths() {  # worktree_dir [base_dir]
     [ -z "$listing" ] || printf '%s\n' "$listing"
 }
 
+# Describe the current checkout without opening its exclude file. A Git
+# failure changes the notice only: it never prevents unlinking a session.
+_subfolder_removal_report() {
+    local dir="$1" name="$2" ancestor prefix file git_dir common rules
+    [ "$(_read_local_state "$dir/.cs/local/state" git_bookkeeping)" = exclude ] || return 0
+    dir=$(cd -P -- "$dir" && pwd -P && printf x) || return 1
+    dir="${dir%?x}"
+    ancestor="$dir"
+    while [ ! -e "$ancestor/.git" ] && [ ! -L "$ancestor/.git" ]; do
+        [ -x "$ancestor" ] || return 1
+        if [ "$ancestor" = / ]; then
+            printf 'Git exclude rules were not checked because no repository contains %s.\n' "$name"
+            return 0
+        fi
+        ancestor=${ancestor%/*}
+        [ -n "$ancestor" ] || ancestor=/
+    done
+    prefix=$(_cs_git_at "$dir" rev-parse --show-prefix) || return 1
+    case "$prefix" in *$'\n'*) return 1 ;; esac
+    file=$(_subfolder_exclude_file "$dir") || return 1
+    if [ -z "$prefix" ]; then
+        git_dir=$(_cs_git_at "$dir" rev-parse --git-dir) || return 1
+        common=$(_cs_git_at "$dir" rev-parse --git-common-dir) || return 1
+        case "$git_dir" in /*) ;; *) git_dir="$dir/$git_dir" ;; esac
+        case "$common" in /*) ;; *) common="$dir/$common" ;; esac
+        if [ "$git_dir" -ef "$common" ]; then
+            printf 'Git exclude rules were not checked because %s is now its own repository.\n' "$name"
+        fi
+        return 0
+    fi
+    rules=$(_subfolder_rules "${prefix%/}") || return 1
+    printf 'If you delete %s, also delete these lines from %s:\n%s\n' "$dir" "$file" "$rules"
+}
+
 _remove_one_session() {
     local session_name="$1"
     local force="${2:-}"
@@ -940,9 +974,18 @@ Add --delete-files to remove $them with --force"
     local drop_age_state=""
     _remove_hold_claims "$session_name"
     if [ -L "$session_dir" ]; then
+        local exclude_note="" preserved=" (project directory preserved)"
+        if [ ! -e "$session_dir" ] && perl -e 'exit((!stat($ARGV[0]) && $!{ENOENT}) ? 0 : 1)' -- "$session_dir"; then
+            preserved=""
+            exclude_note="Git exclude rules were not checked because the folder for $session_name is gone."
+        else
+            exclude_note=$(_subfolder_removal_report "$session_dir" "$session_name" 2>/dev/null) ||
+                exclude_note="Git exclude rules were not listed because cs cannot read the checkout for $session_name."
+        fi
         rm "$session_dir"
         _cs_unlock "$SESSIONS_ROOT/.checkouts/.mutex.lock"
-        info "Removed session link: $session_name (project directory preserved)"
+        info "Removed session link: $session_name$preserved"
+        [ -z "$exclude_note" ] || info "$exclude_note"
     else
         rm -rf "$session_dir"
         _cs_unlock "$SESSIONS_ROOT/.checkouts/.mutex.lock"

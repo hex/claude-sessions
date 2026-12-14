@@ -2921,6 +2921,18 @@ test_integrate_and_retire_refuse_a_base_with_no_commit() {
     assert_dir "$wt" "the worktree is kept" || return 1
 }
 
+test_subfolder_feature_refused() {
+    local repo="$TEST_TMPDIR/repo" out rc=0 top
+    git init -q "$repo" && mkdir "$repo/game" || return 1
+    top=$(git -C "$repo" rev-parse --show-toplevel) || return 1
+    (cd "$repo/game" && "$CS_BIN" -adopt game) || return 1
+    out=$("$CS_BIN" game@art </dev/null 2>&1) || rc=$?
+    assert_eq 1 "$rc" || return 1
+    assert_eq "Error: Session 'game' is a subfolder of $top. Create features from the repository root." "$out" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/game@art" || return 1
+}
+
+run_test test_subfolder_feature_refused
 run_test test_worktree_name_rejected_without_base
 run_test test_worktree_name_rejects_bad_task_half
 run_test test_worktree_name_rejects_a_leading_dot_in_either_half

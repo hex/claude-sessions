@@ -540,6 +540,17 @@ test_rerun_finishes_an_adoption_that_lost_its_link() {
     assert_eq "my note" "$(tail -1 "$wt/.cs/README.md")" "the re-run keeps the README it found" || return 1
 }
 
+test_remove_adopted_worktree_has_no_exclude_notice() {
+    local repo="$TEST_TMPDIR/repo" out rc=0
+    _make_repo "$repo" game || return 1
+    _seed_conversation "$repo/.claude/worktrees/game" "$UUID_A" "Start the game" || return 1
+    (cd "$repo" && "$CS_BIN" -adopt --worktrees) || return 1
+    out=$("$CS_BIN" -rm repo.game --force 2>&1) || rc=$?
+    assert_eq 0 "$rc" "$out" || return 1
+    assert_eq 'Removed session link: repo.game (project directory preserved)' "$out" || return 1
+    [ ! -L "$CS_SESSIONS_ROOT/repo.game" ] || return 1
+}
+
 test_a_removed_session_is_not_adopted_again() {
     local repo="$TEST_TMPDIR/repo"
     _make_repo "$repo" retired
@@ -759,6 +770,7 @@ run_test test_a_worktree_name_is_printed_as_a_plain_path
 run_test test_open_leaves_a_tracked_claude_md_with_cs_markers_alone
 run_test test_an_exclude_file_without_a_final_newline_keeps_its_last_rule
 run_test test_rerun_finishes_an_adoption_that_lost_its_link
+run_test test_remove_adopted_worktree_has_no_exclude_notice
 run_test test_a_removed_session_is_not_adopted_again
 run_test test_plain_adopt_inside_a_linked_worktree_refuses_and_commits_nothing
 run_test test_rerun_repairs_a_linked_adoption_that_lost_its_marker

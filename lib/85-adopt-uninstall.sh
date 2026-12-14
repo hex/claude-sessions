@@ -206,6 +206,164 @@ _record_feature_mode() {  # dir
     _set_local_state "$state" cs_mode "$mode"
 }
 
+# Git reads these as anchored patterns, even for literal directory names.
+_exclude_line_escaped() {  # relative directory, file
+    case "$1" in *$'\n'*) return 1 ;; esac
+    local escaped
+    escaped=$(printf '%s\n' "$1" | env LC_ALL=C sed 's/[][?*\\]/\\&/g; s/ $/\\ /') || return 1
+    printf '/%s/%s\n' "$escaped" "$2"
+}
+
+_subfolder_check() {  # directory, relative path, toplevel
+    local dir="$1" rel="$2" top="$3" conflict checkout link other git_dir common other_top
+    git_dir=$(_cs_git_at "$dir" rev-parse --git-dir 2>/dev/null) ||
+        error "cs -adopt: cannot locate the Git directory for $rel."
+    common=$(_cs_git_at "$dir" rev-parse --git-common-dir 2>/dev/null) ||
+        error "cs -adopt: cannot locate the common Git directory for $rel."
+    case "$git_dir" in /*) ;; *) git_dir="$dir/$git_dir" ;; esac
+    case "$common" in /*) ;; *) common="$dir/$common" ;; esac
+    [ "$git_dir" -ef "$common" ] ||
+        error "cs -adopt: $rel is inside a linked worktree. Adopt a subfolder of the main checkout instead."
+    conflict=$(_exclude_session_tracked_conflict "$dir")
+    case "$conflict" in
+        "") ;;
+        "cs could not ask git"*|*" is a symlink") error "cs -adopt: $conflict" ;;
+        *) error "cs -adopt: Git tracks $conflict in $rel." ;;
+    esac
+    checkout=$(cs_checkout_key "$dir") || error "cs -adopt: cannot identify the checkout for $rel."
+    [ "${checkout#*$'\037'}" -ef "$top" ] ||
+        error "cs -adopt: $rel uses a different checkout key because the sessions root is inside the repository."
+    for link in "$SESSIONS_ROOT"/*; do
+        [ -d "$link/.cs" ] || continue
+        [ ! "$link" -ef "$dir" ] || continue
+        other=$(_resolve_symlink_dir "$link")
+        if _cs_lies_within "$other" "$dir"; then
+            error "cs -adopt: $rel contains session '${link##*/}'."
+        fi
+        if _cs_lies_within "$dir" "$other" &&
+            [ "$(_read_local_state "$other/.cs/local/state" git_bookkeeping)" = exclude ] &&
+            other_top=$(_cs_git_at "$other" rev-parse --show-toplevel 2>/dev/null) &&
+            [ ! "$other_top" -ef "$other" ]; then
+            error "cs -adopt: $rel is inside session '${link##*/}'."
+        fi
+    done
+}
+
+_subfolder_exclude_file() {
+    local file
+    file=$(_cs_git_at "$1" rev-parse --git-path info/exclude) || return 1
+    case "$file" in /*) ;; *) file="$1/$file" ;; esac
+    local parent
+    if parent=$(cd -P -- "$(dirname "$file")" 2>/dev/null && pwd -P); then
+        file="$parent/exclude"
+    else
+        parent=$(cd -P -- "$(dirname "$(dirname "$file")")" 2>/dev/null && pwd -P) || return 1
+        file="$parent/info/exclude"
+    fi
+    printf '%s\n' "$file"
+}
+
+_subfolder_rules() {
+    local path
+    for path in .cs/ CLAUDE.local.md .claude/settings.local.json; do
+        _exclude_line_escaped "$1" "$path" || return 1
+    done
+}
+
+# The exclude rules for <rel> that <file> does not hold yet, one per line.
+_subfolder_missing_lines() {  # file, rel
+    local file="$1" rules line
+    rules=$(_subfolder_rules "$2") || return 1
+    while IFS= read -r line; do
+        if [ -f "$file" ]; then
+            grep -aFqx -- "$line" "$file" 2>/dev/null && continue
+            [ "$?" = 1 ] || return 1
+        fi
+        printf '%s\n' "$line"
+    done <<< "$rules"
+}
+
+_subfolder_add_lines() {
+    local file="$1" lines_to_append
+    lines_to_append=$(_subfolder_missing_lines "$file" "$2") || return 1
+    [ -n "$lines_to_append" ] || return 0
+    lines_to_append="$lines_to_append"$'\n'
+    local info_dir="${file%/*}" made_info=""
+    if [ ! -d "$info_dir" ]; then
+        # The Git directory exists. Only a successful mkdir of the leaf
+        # makes this call responsible for removing it on failure.
+        if mkdir "$info_dir" 2>/dev/null; then
+            made_info=yes
+        else
+            [ -d "$info_dir" ] || return 1
+        fi
+    fi
+    # Count newlines before command substitution can discard a final NUL.
+    if [ -s "$file" ] && [ "$(tail -c 1 "$file" 2>/dev/null | wc -l)" -eq 0 ]; then
+        lines_to_append=$'\n'"$lines_to_append"
+    fi
+    if ! printf '%s' "$lines_to_append" 2>/dev/null >> "$file"; then
+        [ -z "$made_info" ] || rmdir "$info_dir" 2>/dev/null || :
+        return 1
+    fi
+}
+
+_adopt_subfolder() {
+    local dir="$1" rel="$2" file root rc=0
+    file=$(_subfolder_exclude_file "$dir") || error "cs -adopt: cannot locate Git excludes for $rel."
+    if [ -L "$file" ]; then
+        error "cs -adopt: refusing a linked exclude file for $rel."
+    fi
+    if [ -f "$file" ] && [ ! -r "$file" ]; then
+        error "cs -adopt: cannot read Git excludes for $rel at $file."
+    fi
+    # Taking the claims lock can create the sessions root, so every refusal
+    # that can be known beforehand happens first. An exclude file that already
+    # holds every rule is never written, so it needs no write access.
+    local missing destination
+    missing=$(_subfolder_missing_lines "$file" "$rel") \
+        || error "cs -adopt: cannot write Git excludes for $rel to $file."
+    if [ -n "$missing" ]; then
+        destination="$file"
+        if [ ! -e "$destination" ]; then
+            destination=${file%/*}
+            if [ -e "$destination" ] && [ ! -d "$destination" ]; then
+                error "cs -adopt: cannot write Git excludes for $rel to $file."
+            fi
+            [ -d "$destination" ] || destination=${destination%/*}
+        fi
+        [ -w "$destination" ] || error "cs -adopt: cannot write Git excludes for $rel to $file."
+    fi
+    local records
+    for records in "$dir/.cs" "$dir/.cs/local"; do
+        if [ -e "$records" ] && [ ! -d "$records" ]; then
+            error "cs -adopt: cannot create local records for $rel."
+        fi
+    done
+    root=$(_claims_root) || error "cs -adopt: cannot locate checkout claims."
+    _cs_lock "$root/.mutex.lock" 10 || error "cs -adopt: cannot lock checkout claims."
+    local made_cs="" made_local=""
+    if [ ! -d "$dir/.cs" ]; then
+        mkdir "$dir/.cs" 2>/dev/null && made_cs=yes || rc=1
+    fi
+    if [ "$rc" = 0 ] && [ ! -d "$dir/.cs/local" ]; then
+        mkdir "$dir/.cs/local" 2>/dev/null && made_local=yes || rc=1
+    fi
+    if [ "$rc" = 0 ]; then
+        _subfolder_add_lines "$file" "$rel" || rc=2
+    fi
+    if [ "$rc" != 0 ]; then
+        # Never recursively remove a folder another writer may now use.
+        [ -z "$made_local" ] || rmdir "$dir/.cs/local" 2>/dev/null || :
+        [ -z "$made_cs" ] || rmdir "$dir/.cs" 2>/dev/null || :
+    fi
+    _cs_unlock "$root/.mutex.lock"
+    case "$rc" in
+        1) error "cs -adopt: cannot create local records for $rel." ;;
+        2) error "cs -adopt: cannot write Git excludes for $rel to $file." ;;
+    esac
+}
+
 # Adopt an existing project directory as a cs session. --yes (-y) answers the
 # one question adopt asks, whether to re-adopt orphaned records, so it runs
 # without a terminal.
@@ -222,8 +380,13 @@ adopt_session() {  # name, [--yes|-y], in any order
                 ;;
         esac
     done
-    local target_dir
-    target_dir="$(pwd -P)"
+    local target_dir prefix
+    target_dir=$(pwd -P && printf .)
+    target_dir=${target_dir%$'\n.'}
+    prefix=$(_cs_git_at "$target_dir" rev-parse --show-prefix 2>/dev/null) || prefix=""
+    case "$prefix" in
+        *$'\n'*) error "cs -adopt: cannot write a Git exclude line for $(printf '%q' "${prefix%/}")." ;;
+    esac
 
     validate_session_name "$session_name"
 
@@ -262,6 +425,12 @@ adopt_session() {  # name, [--yes|-y], in any order
     # link out of the checkout, or commit per-actor state. The open refuses
     # all of it; asked here, before the first write, so nothing lands behind
     # a link and no session is linked that cannot open.
+    local top subfolder=""
+    if top=$(_cs_git_at "$target_dir" rev-parse --show-toplevel 2>/dev/null) && [ ! "$top" -ef "$target_dir" ]; then
+        subfolder=${prefix%/}
+        [ -n "$subfolder" ] || error "cs -adopt: cannot determine the repository path of $target_dir."
+        _subfolder_check "$target_dir" "$subfolder" "$top"
+    fi
     cs_assert_local_untracked "$target_dir"
 
     # A .cs/ directory with no session link is orphaned: `cs -rm`/the TUI's `d`
@@ -274,7 +443,7 @@ adopt_session() {  # name, [--yes|-y], in any order
         local existing_link existing_name=""
         for existing_link in "${SESSIONS_ROOT:-}"/*; do
             [ -L "$existing_link" ] || continue
-            if [ "$(_resolve_symlink_dir "$existing_link")" = "$target_dir" ]; then
+            if [ "$existing_link" -ef "$target_dir" ]; then
                 existing_name="$(basename "$existing_link")"
                 break
             fi
@@ -327,7 +496,23 @@ adopt_session() {  # name, [--yes|-y], in any order
     local prior_binding prior_color
     prior_binding=$(_read_local_state "$target_dir/.cs/local/state" claude_session_id)
     prior_color=$(_read_local_state "$target_dir/.cs/local/state" claude_session_color)
+    if [ -n "$subfolder" ]; then
+        _adopt_subfolder "$target_dir" "$subfolder"
+    fi
     create_session_structure "$target_dir"
+    local bookkeeping
+    bookkeeping=$(_read_local_state "$target_dir/.cs/local/state" git_bookkeeping)
+    if [ -n "$subfolder" ]; then
+        if [ "$bookkeeping" != exclude ]; then
+            _unset_local_state "$target_dir/.cs/local/state" cs_mode
+            _set_local_state "$target_dir/.cs/local/state" git_bookkeeping exclude
+        fi
+    elif [ "$bookkeeping" = exclude ]; then
+        # The former subfolder now has its own checkout. Measure its mode
+        # below after setting up the project's ignore rules.
+        _unset_local_state "$target_dir/.cs/local/state" cs_mode
+        _unset_local_state "$target_dir/.cs/local/state" git_bookkeeping
+    fi
     # Re-adopted records of an encrypted session keep their command log behind
     # .cs/private; with the vault locked there is nowhere to start one, and
     # create_session_structure leaves it unwritten rather than write plaintext.
@@ -375,7 +560,9 @@ adopt_session() {  # name, [--yes|-y], in any order
 
     # Initialize git if not already a repo. Nothing is committed: the user's
     # files and cs's are left for the user's own first commit.
-    if [ ! -d "$target_dir/.git" ]; then
+    if [ -n "$subfolder" ]; then
+        : # The parent checkout already excludes our files.
+    elif [ ! -d "$target_dir/.git" ]; then
         (
             cd -- "$target_dir" || exit 0
             # Merged, not written: the project's own rules (an .env, a key
@@ -418,7 +605,7 @@ _append_exclude_once() {  # exclude_file, entry...
     fi
     local entry
     for entry in "$@"; do
-        grep -qxF -- "$entry" "$file" || printf '%s\n' "$entry" >> "$file"
+        grep -aqxF -- "$entry" "$file" || printf '%s\n' "$entry" >> "$file"
     done
 }
 

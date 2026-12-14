@@ -141,6 +141,60 @@ newer release is asked about afresh. Off a terminal nothing is asked.
 - It skips missing conversations, tracked `CLAUDE.local.md` or `.claude/settings.local.json`, non-worktrees, and repository layouts with `HEAD` before `.git`.
 - Reruns finish partial adoptions, add new worktrees, and prune deleted links.
 
+### Adopting a repository subfolder
+
+Run `cs -adopt game` from `repo/game` to keep using the parent checkout.
+cs creates the session records and link, sets `git_bookkeeping: exclude`,
+and adds any missing rules to the common Git directory's `info/exclude`:
+
+```gitignore
+/game/.cs/
+/game/CLAUDE.local.md
+/game/.claude/settings.local.json
+```
+
+cs escapes pattern characters in the folder name. It leaves the folder's
+`.gitignore` and `.gitattributes` alone and creates no nested repository.
+Create features from the repository root.
+
+If you deleted the session link by hand, run `cs -adopt game --yes` in the
+same folder to reuse its session records. Each adoption appends only the
+missing rules for the current folder. If you run `git init` in the folder
+and re-adopt it, cs treats it as an ordinary session in its own repository
+and checks how that repository handles `.cs/`. The rules in the parent
+repository's `info/exclude` stay in place.
+
+`cs -rm game` and picker deletion remove the session link and leave
+`info/exclude` unchanged. The folder stays in place and the rules keep
+its `.cs/` hidden from Git. cs prints the current folder's three patterns
+and the path to the exclude file. The picker shows the path and all three
+lines in a panel. Once it appears, press any key to dismiss it and see the
+deletion summary in the footer. If you delete the folder later, you can
+remove those lines yourself.
+
+If the folder is gone, no repository contains it, or it has become its
+own repository, cs removes the link and explains why the rules were not
+checked. If Git cannot read the checkout, cs removes the link and explains
+why the rules were not listed.
+
+Adopt subfolders in the main checkout. cs refuses subfolders of linked
+worktrees, which share the main checkout's exclude file.
+
+Adoption stops before writing if Git tracks or stages any of those files
+or anything under `.cs/`, or the relative path contains a line break.
+It also stops if the folder lies inside another adopted subfolder, contains
+a session, or sits under a sessions root inside the repository that makes
+cs identify the checkout by the folder instead of the repository root.
+
+Adoption also refuses a linked or unreadable exclude file. In these
+messages, `<rel>` is the folder's path relative to the repository root and
+`<file>` is the path to Git's exclude file.
+
+```text
+Error: cs -adopt: refusing a linked exclude file for <rel>.
+Error: cs -adopt: cannot read Git excludes for <rel> at <file>.
+```
+
 ## Parallel worktrees
 
 | Command | Result |
