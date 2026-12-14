@@ -292,6 +292,8 @@ record=$(printf '%s' "$input" | jq -j \
          | capture("\\A(?<kind>exact|prefix) (?<word>[^ ]+) (?<file>.+)\\z") // {bad: true}];
     def undup:
         if test("[<>]&") then gsub("(?<![0-9])[0-9]*[<>]&[ \\t]*(?:[0-9]+-?|-)"; " ") else . end;
+    # Quoted arguments and heredoc lines can also end a piece. Keep them
+    # until we verify how Claude Code handles simple commands.
     def ends:
         undup | explode
         | map(if IN(59, 38, 124, 40, 41, 60, 62, 96, 123, 125) then 10
