@@ -578,6 +578,7 @@ RUN_STATE="$CS_RUN_STATE"
 # From $CS_FILES, not $QDIR: the notes stay the run's when its queue folder is
 # refused and QDIR is empty.
 RUN_NOTES="$CS_FILES/unattended/notes"
+RUN_PARKED_PATH=".cs/${CS_FILES##*/}/unattended/notes/parked.md"
 # The section of report.md every ask for it ends with (_run_report_ask,
 # _run_give_up): where cs's hooks, the guard, the sandbox or a tool got in the
 # run's way, each traced to one moment.
@@ -937,7 +938,7 @@ _run_give_up() {  # cause, what the report says of it
 
 case "$RUN_STATE" in
     running|verifying)
-        QFAIL_HINT="If you cannot finish an item, write what stopped it to .cs/local/unattended/notes/parked.md and put a line reading exactly $QFAIL_LINE in your final message: the item is then parked and the next one starts. As backstops, cs parks the item after $RUN_ITEM_STALLS Stops in a row make no progress on it, after $RUN_ITEM_STOPS Stops on it without the done line, or once $QUEUE_MAX_FAILURES tool calls on it have failed, and parks the run after $RUN_BLOCKS Stops of the run make no progress or once the five-hour usage reading reaches $QUEUE_MAX_5H%; use the time you need."
+        QFAIL_HINT="If you cannot finish an item, write what stopped it to $RUN_PARKED_PATH and put a line reading exactly $QFAIL_LINE in your final message: the item is then parked and the next one starts. As backstops, cs parks the item after $RUN_ITEM_STALLS Stops in a row make no progress on it, after $RUN_ITEM_STOPS Stops on it without the done line, or once $QUEUE_MAX_FAILURES tool calls on it have failed, and parks the run after $RUN_BLOCKS Stops of the run make no progress or once the five-hour usage reading reaches $QUEUE_MAX_5H%; use the time you need."
         QDONE_HINT="When the item is done, commit it and put a line reading exactly $QDONE_LINE in your final message: until a turn ends with that line, the item stays yours."
         ;;
 esac
@@ -1200,7 +1201,7 @@ if [ "$FC_KIND" = "kick" ]; then
     # answer is written to parked.md and not acted on.
     _kick_ask="Ask first only where you normally would: the handoff is missing, unreadable, or genuinely ambiguous, or its next step is destructive or irreversible."
     case "$RUN_STATE" in
-        running|verifying) _kick_ask="Nobody can answer a question in this unattended run: where the handoff is missing, unreadable, or genuinely ambiguous, or its next step is destructive or irreversible, do not take that step; write it to .cs/local/unattended/notes/parked.md." ;;
+        running|verifying) _kick_ask="Nobody can answer a question in this unattended run: where the handoff is missing, unreadable, or genuinely ambiguous, or its next step is destructive or irreversible, do not take that step; write it to $RUN_PARKED_PATH." ;;
     esac
     printf '%s\n' "The rotation is loaded and nothing has run yet. First reconcile your native task list, which carried over from the previous conversation, with the handoff, then execute the handoff's next-step section now and report what you did, without re-summarising it or asking which part to start with. If the user has already sent a message of their own, theirs wins — do what they asked and treat this wake as spent. $_kick_ask" >&2
     cs_write_atomic "$_kick_dir/delivered" : || true
@@ -2228,7 +2229,8 @@ _run_next() {
 # kind count, as a command read as a statement is one cs never runs. A command whose program is gtimeout or timeout,
 # by name or by path, with a duration (90, 90s, 10m, 2h, 1d) past its
 # options, at its start or after a wh call's wh [host] --, sets its own
-# timeout; any other runs for
+# timeout only for a positive duration. Zero disables the inner timeout,
+# so the check runner and the round deadline use the same fallback of
 # CS_UNATTENDED_CHECK_TIMEOUT seconds, 30 minutes by default.
 _run_done_items() {
     command -v cs_brief_section >/dev/null 2>&1 || return 0
@@ -2250,7 +2252,7 @@ _run_done_items() {
                     if (w[i] == "-k" || w[i] == "-s" || w[i] == "--kill-after" || w[i] == "--signal") i++
                     i++
                 }
-                if (i < n && w[i] ~ /^[0-9]+[smhd]?$/) {
+                if (i < n && w[i] ~ /^[0-9]+[smhd]?$/ && w[i] + 0 > 0) {
                     unit = substr(w[i], length(w[i]))
                     secs = w[i] + 0
                     if (unit == "m") secs *= 60
@@ -2350,6 +2352,8 @@ _run_delivered() {  # page id, mode, trailers, ids
 
 # The end run/items records for the item of the base task <line>, found by
 # the line trimmed as the run queued it; nothing when it records none.
+# Keep the trim here: cs_brief_items preserves blanks inside backticks,
+# while _queue_write_task strips them before recording the item.
 _run_task_end() {  # ## Tasks line
     CS_RUN_TASK="$(_run_trim "$1")" awk -F'\t' 'substr($0, length($1) + 2) == ENVIRON["CS_RUN_TASK"] { s = $1 } END { print s }' "$RUN_DIR/items" 2>/dev/null || true
 }

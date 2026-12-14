@@ -184,7 +184,14 @@ fi
 # tracks a file in the session's control directories (cs_local_dir).
 LOCAL_DIR=$(cs_local_dir "$META_DIR") || LOCAL_DIR=""
 [ -z "$LOCAL_DIR" ] || cs_mkdir_inside "$LOCAL_DIR" || true
-if _log_dir=$(cs_private_dir "$META_DIR"); then SESSION_LOG="$_log_dir/session.log"; else SESSION_LOG=/dev/null; fi
+if _log_dir=$(cs_private_dir "$META_DIR"); then
+    SESSION_LOG="$_log_dir/session.log"
+    RUN_PARKED=".cs/${_log_dir##*/}/unattended/notes/parked.md"
+else
+    SESSION_LOG=/dev/null
+    RUN_PARKED=".cs/local/unattended/notes/parked.md"
+    [ ! -d "$META_DIR/private" ] || RUN_PARKED=".cs/private/unattended/notes/parked.md"
+fi
 cs_append_inside "$SESSION_LOG" printf '%s\n' "$(date '+%Y-%m-%d %H:%M:%S') - Session started (source: $SOURCE, ID: $SESSION_ID)" \
     "  Working directory: $CWD" "" || true
 
@@ -317,7 +324,7 @@ if git -C "$SESSION_DIR" rev-parse --git-dir >/dev/null 2>&1; then
             CRASH_REF="$SHADOW_REF"
             CRASH_ASK="IMPORTANT: Before starting any other work, ask the user (use AskUserQuestion) whether to restore or discard these changes."
             if [ -n "$RUN_GOING" ]; then
-                CRASH_ASK="IMPORTANT: nobody can answer in this unattended run whether to restore or discard these changes, so do neither: write them, with the commands below, to .cs/local/unattended/notes/parked.md, then go on with the work."
+                CRASH_ASK="IMPORTANT: nobody can answer in this unattended run whether to restore or discard these changes, so do neither: write them, with the commands below, to $RUN_PARKED, then go on with the work."
                 _crash_commit=$(git -C "$SESSION_DIR" rev-parse -q --verify "$SHADOW_REF^{commit}" 2>/dev/null || true)
                 if [ -n "$_crash_commit" ] && git -C "$SESSION_DIR" update-ref --create-reflog "refs/worktree/cs/parked/$_crash_commit" "$_crash_commit" 2>/dev/null; then
                     CRASH_REF="refs/worktree/cs/parked/$_crash_commit"
@@ -1072,8 +1079,8 @@ fi
 ROTATION_ASK="Ask first only where you normally would: the handoff is missing, unreadable, or genuinely ambiguous, or its next step is destructive or irreversible."
 ROTATION_FLIP_TELL="Tell the user before anything else, with that reason. To stop the retry instead, set its \`status:\` to \`consumed\` and remove the marker by hand."
 if [ -n "$RUN_GOING" ]; then
-    ROTATION_ASK="Nobody can answer a question in this unattended run: where the handoff is missing, unreadable, or genuinely ambiguous, or its next step is destructive or irreversible, do not take that step; write it to .cs/local/unattended/notes/parked.md."
-    ROTATION_FLIP_TELL="Nobody can answer in this unattended run, so do not act on it: write it, with that reason, to .cs/local/unattended/notes/parked.md. Leave the handoff and the marker as they are: the person who checks the run stops the retry by setting its \`status:\` to \`consumed\` and removing the marker by hand."
+    ROTATION_ASK="Nobody can answer a question in this unattended run: where the handoff is missing, unreadable, or genuinely ambiguous, or its next step is destructive or irreversible, do not take that step; write it to $RUN_PARKED."
+    ROTATION_FLIP_TELL="Nobody can answer in this unattended run, so do not act on it: write it, with that reason, to $RUN_PARKED. Leave the handoff and the marker as they are: the person who checks the run stops the retry by setting its \`status:\` to \`consumed\` and removing the marker by hand."
 fi
 
 # The rotation preamble and the fresh-conversation notice are mutually

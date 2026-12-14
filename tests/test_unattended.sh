@@ -2887,8 +2887,11 @@ _guarded_run() {
 # How many records the session's inbox holds, and whether it holds more
 # than <count>.
 _inbox_count() {
-    if [ -f "$(WT)/.cs/local/notifications.jsonl" ]; then
-        wc -l < "$(WT)/.cs/local/notifications.jsonl" | tr -d ' '
+    local dir
+    dir="$(WT)/.cs/local"
+    [ ! -d "$(WT)/.cs/private" ] || dir="$(WT)/.cs/private"
+    if [ -f "$dir/notifications.jsonl" ]; then
+        wc -l < "$dir/notifications.jsonl" | tr -d ' '
     else
         echo 0
     fi
@@ -4429,6 +4432,26 @@ run_test test_guard_matches_a_prompt_across_jqs_read_boundary
 run_test test_verification_waits_despite_a_pass_in_notes
 run_test test_verification_accepts_a_pass_in_the_run_folder
 run_test test_verification_queues_the_verifiers_gaps
+test_guard_private_notes_denials() {
+    _guarded_run
+    mkdir -p "$(WT)/.cs/private/unattended/notes"
+    printf 'exact docker settings.json\n' > "$(RUN)/excluded"
+    local expected from=.cs/local to=.cs/private
+    expected=$(EXCLUDED_DENIAL docker settings.json)
+    assert_eq "${expected/$from/$to}" "$(_pre_bash docker)" "excluded call names private notes" || return 1
+    assert_eq "${WH_DENIAL/$from/$to}" "$(_pre_bash wh)" "wh denial names private notes" || return 1
+    expected=$(NEVER_DENIAL 'git push')
+    assert_eq "${expected/$from/$to}" "$(_pre_bash 'git push')" "never list names private notes" || return 1
+}
+
+test_guard_checks_private_notes_verdict() {
+    _guarded_run
+    mkdir -p "$(WT)/.cs/private/unattended/notes"
+    assert_eq "$VERDICT_DENIAL" "$(_pre_write "$(WT)/.cs/private/unattended/notes/verdict")" "private verdict write denied" || return 1
+}
+
+run_test test_guard_private_notes_denials
+run_test test_guard_checks_private_notes_verdict
 run_test test_guard_verdict_write_needs_an_agent_id
 run_test test_guard_counts_each_tool_call
 run_test test_guard_keeps_subagents_on_this_machine

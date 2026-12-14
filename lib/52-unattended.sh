@@ -26,7 +26,8 @@
 #                    sandbox, which the guard denies; written at each start
 #     verify/prompt  the exact prompt Stop gives the verifier
 #     verify/verdict its final answer, copied by the SubagentStop guard
-#   notes/, at <session>/.cs/local/unattended/notes/: what the model writes
+#   notes/, under unattended/ in the folder cs_private_dir selects for
+#   the session (.cs/private when present, otherwise .cs/local): model files
 #   (decisions.md, parked.md, report.md and the deliver/ pages).
 # /finish keeps notes/, facts.md and brief.md in the base's
 # .cs/local/unattended/<task>/ (<task>@2/ and on) before it removes both
@@ -783,6 +784,9 @@ _unattended_write_excluded() {  # name, state
     managed=$(_unattended_managed_dir)
     user="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
     platform=$(_unattended_claude_platform)
+    # 2.1.346 names a hybrid cache but its strings do not establish another
+    # excludedCommands file. Keep the union even under managed-only policy:
+    # an extra denial is safer than omitting a trusted setting.
     for file in "$user" "$managed/managed-settings.json" \
         "$managed/managed-settings.d/"*.json "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/remote-settings.json"; do
         [ -e "$file" ] || [ -L "$file" ] || continue

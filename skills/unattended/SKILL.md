@@ -186,7 +186,10 @@ Prefer checks: cs runs them itself. Never write a check or a statement that
 the tree is clean or the work committed: cs checks for a clean tree itself,
 outside its own `.cs/` files, before every round. A command runs for 30
 minutes at most, or for the duration a `timeout` or `gtimeout` at its start
-(or after `wh <host> --`) gives it. A check must leave the tree clean: the
+(or after `wh <host> --`) gives it. A zero duration leaves the outer
+check limit in effect. The round deadline counts that limit too
+(`CS_UNATTENDED_CHECK_TIMEOUT` seconds, 1800 by default).
+A check must leave the tree clean: the
 run verifies only a tree with nothing to commit, so a check that leaves files
 git does not ignore sends the run back to commit them, round after round.
 
