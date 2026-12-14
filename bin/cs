@@ -14292,7 +14292,8 @@ $spawner${job:+$_tab$job}
 #                    sandbox, which the guard denies; written at each start
 #     verify/prompt  the exact prompt Stop gives the verifier
 #     verify/verdict its final answer, copied by the SubagentStop guard
-#   notes/, at <session>/.cs/local/unattended/notes/: what the model writes
+#   notes/, under unattended/ in the folder cs_private_dir selects for
+#   the session (.cs/private when present, otherwise .cs/local): model files
 #   (decisions.md, parked.md, report.md and the deliver/ pages).
 # /finish keeps notes/, facts.md and brief.md in the base's
 # .cs/local/unattended/<task>/ (<task>@2/ and on) before it removes both

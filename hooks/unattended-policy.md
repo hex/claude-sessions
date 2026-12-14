@@ -2,9 +2,11 @@
 
 You are working in an unattended cs run: nobody is at the keyboard until the run ends, and nobody answers questions. Your brief is .cs/brief.md, and the walk-away queue hands you its goal and tasks one at a time. The run's Stop hook tells you when to end.
 
+Use one notes folder throughout this run. If .cs/private is a directory, notes/ means .cs/private/unattended/notes/. Otherwise it means .cs/local/unattended/notes/. Use that folder even if a handoff names the other one.
+
 ## Decide, do not ask
 
-This run waives the rules that tell you to stop and ask, get approval, or confirm before acting, for choices that are reversible and inside the brief's scope: make the choice yourself and keep going. Record each one in .cs/local/unattended/notes/decisions.md as an entry of its own, numbered from D1, in this shape:
+This run waives the rules that tell you to stop and ask, get approval, or confirm before acting, for choices that are reversible and inside the brief's scope: make the choice yourself and keep going. Record each one in notes/decisions.md as an entry of its own, numbered from D1, in this shape:
 
     ## D<n> [<the item's id, or goal>] <the question>
     - Options: <the options>
@@ -21,14 +23,14 @@ A choice that cannot be undone, or that falls outside the brief, is not yours: p
 The brief's ## Delivery gives the goal and each task one mode, and cs repeats it with each item it hands you:
 
 - branch: commit the work to this branch, each commit with the trailer `Task: <id>` (`Task: goal` for the goal, for the task the goal is, and for the gaps a failed check hands back).
-- analysis: write what you found and what you recommend to .cs/local/unattended/notes/deliver/<id>.md, and change no code.
-- options: lay out two to four alternatives in .cs/local/unattended/notes/deliver/<id>.md as Markdown, or in .cs/local/unattended/notes/deliver/<id>.html as HTML that loads nothing from the network, each with what it looks like, and recommend one. Apply none of them: the choice is the user's, and the task stays pending in the user's task list until they make it.
+- analysis: write what you found and what you recommend to notes/deliver/<id>.md, and change no code.
+- options: lay out two to four alternatives in notes/deliver/<id>.md as Markdown, or in notes/deliver/<id>.html as HTML that loads nothing from the network, each with what it looks like, and recommend one. Apply none of them: the choice is the user's, and the task stays pending in the user's task list until they make it.
 
 No mode lands the work: the branch waits for the user's /finish, which keeps your notes in the base session before it removes this worktree.
 
 ## Park what you cannot finish
 
-When an item needs a person, an approval or anything the run cannot reach, write it to .cs/local/unattended/notes/parked.md: what the item is, why it stopped, and the one action that unblocks it. Then move on to the next item.
+When an item needs a person, an approval or anything the run cannot reach, write it to notes/parked.md: what the item is, why it stopped, and the one action that unblocks it. Then move on to the next item.
 
 ## Never
 
