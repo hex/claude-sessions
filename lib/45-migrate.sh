@@ -312,7 +312,7 @@ _refuse_plaintext_beside_private() {  # session_name, session_dir
         # Older encryptions left empty wake directories. Include hidden names
         # and quote control characters so even a newline-only name counts.
         if [ -d "$meta/local/$name" ] && [ ! -L "$meta/local/$name" ] \
-            && entries=$(LC_ALL=C ls -Aq "$meta/local/$name" 2>/dev/null) && [ -z "$entries" ]; then
+            && entries=$(env LC_ALL=C ls -Aq "$meta/local/$name" 2>/dev/null) && [ -z "$entries" ]; then
             continue
         fi
         error "$1: .cs/private keeps this session's cs files in its vault, but .cs/local still holds $name in plaintext. Move it into .cs/private or delete it, then reopen."
