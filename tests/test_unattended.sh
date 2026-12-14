@@ -4415,12 +4415,12 @@ test_guard_private_notes_denials() {
     _guarded_run
     mkdir -p "$(WT)/.cs/private/unattended/notes"
     printf 'exact docker settings.json\n' > "$(RUN)/excluded"
-    local expected
+    local expected from=.cs/local to=.cs/private
     expected=$(EXCLUDED_DENIAL docker settings.json)
-    assert_eq "${expected/.cs\/local/.cs\/private}" "$(_pre_bash docker)" "excluded call names private notes" || return 1
-    assert_eq "${WH_DENIAL/.cs\/local/.cs\/private}" "$(_pre_bash wh)" "wh denial names private notes" || return 1
+    assert_eq "${expected/$from/$to}" "$(_pre_bash docker)" "excluded call names private notes" || return 1
+    assert_eq "${WH_DENIAL/$from/$to}" "$(_pre_bash wh)" "wh denial names private notes" || return 1
     expected=$(NEVER_DENIAL 'git push')
-    assert_eq "${expected/.cs\/local/.cs\/private}" "$(_pre_bash 'git push')" "never list names private notes" || return 1
+    assert_eq "${expected/$from/$to}" "$(_pre_bash 'git push')" "never list names private notes" || return 1
 }
 
 test_guard_checks_private_notes_verdict() {
