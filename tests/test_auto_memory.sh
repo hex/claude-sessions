@@ -1647,7 +1647,12 @@ test_plaintext_queue_files_left_beside_private_refuse_open() {
     for name in queue queue.tmp queue.state queue.done queue.current queue.migrating \
                 notifications.jsonl notifications.seen failures rewrite.trace pending-handoff \
                 finish-progress.json queue.mode memory-index.snapshot memory-archive.snapshot conversation-index; do
-        case "$name" in queue|queue.tmp|conversation-index) mkdir -p "$meta/local/$name" ;; *) printf 'x\n' > "$meta/local/$name" ;; esac
+        case "$name" in
+            queue|queue.tmp|conversation-index)
+                mkdir -p "$meta/local/$name" || return 1
+                printf 'x\n' > "$meta/local/$name/entry" || return 1 ;;
+            *) printf 'x\n' > "$meta/local/$name" || return 1 ;;
+        esac
         rc=0
         out=$("$CS_BIN" vt <<< "" 2>&1) || rc=$?
         assert_eq "1" "$rc" "cs should exit 1 on $name" || return 1
@@ -1678,7 +1683,8 @@ test_plaintext_checkpoints_and_archive_beside_private_refuse_open() {
     _make_vaulted_session vt
     _make_vaulted_private vt
     local meta="$CS_SESSIONS_ROOT/vt/.cs" out rc=0
-    mkdir -p "$meta/checkpoints"
+    mkdir -p "$meta/checkpoints" || return 1
+    printf 'checkpoint\n' > "$meta/checkpoints/alpha.md" || return 1
     out=$("$CS_BIN" vt <<< "" 2>&1) || rc=$?
     assert_eq "1" "$rc" "cs should exit 1 on checkpoints" || return 1
     assert_eq "Error: vt: .cs/private keeps this session's checkpoints in its vault, but .cs/checkpoints is still plaintext. Move it to .cs/private/checkpoints or delete it, then reopen." \
