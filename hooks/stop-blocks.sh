@@ -2228,7 +2228,8 @@ _run_next() {
 # kind count, as a command read as a statement is one cs never runs. A command whose program is gtimeout or timeout,
 # by name or by path, with a duration (90, 90s, 10m, 2h, 1d) past its
 # options, at its start or after a wh call's wh [host] --, sets its own
-# timeout; any other runs for
+# timeout only for a positive duration. Zero disables the inner timeout,
+# so the check runner and the round deadline use the same fallback of
 # CS_UNATTENDED_CHECK_TIMEOUT seconds, 30 minutes by default.
 _run_done_items() {
     command -v cs_brief_section >/dev/null 2>&1 || return 0
@@ -2250,7 +2251,7 @@ _run_done_items() {
                     if (w[i] == "-k" || w[i] == "-s" || w[i] == "--kill-after" || w[i] == "--signal") i++
                     i++
                 }
-                if (i < n && w[i] ~ /^[0-9]+[smhd]?$/) {
+                if (i < n && w[i] ~ /^[0-9]+[smhd]?$/ && w[i] + 0 > 0) {
                     unit = substr(w[i], length(w[i]))
                     secs = w[i] + 0
                     if (unit == "m") secs *= 60

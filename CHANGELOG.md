@@ -43,6 +43,7 @@ All notable changes to cs are documented here. Release notes are also available 
 - The prompt hook adds no `## Scope (auto-grounded)` block: no matching files, recent commits or working-tree changes on a prompt that asks for code work, and no `Scope: skipped, slow machine` line. `CS_SCOPE_DISABLE` is not a cs setting: `/cs` and `cs -config` do not list it, and `cs -doctor` names each place that sets it: a settings file's line as one it skips, your environment in a line of its own. The narrative line and past conversations answer only to `CS_NARRATIVE_PROMPT_DISABLE` and `CS_HISTORY_PROMPT_DISABLE`, so a `CS_SCOPE_DISABLE=1` left in your shell silences neither.
 
 ### Fixes
+- Unattended checks with a zero timeout now use the configured check limit, 30 minutes by default. The round deadline includes that time (#1295).
 - When both Perl commands fail while listing files from `.worktreeinclude`, cs now shows both errors in pipeline order. (#1327)
 - On a volume that ignores letter case, cs now uses the spelling on disk even for names that look like numbers. Typing `3E8` for `3e8` keeps `3e8` in the session lock, Claude's name and the group roster. (#1290)
 - Adoption and session opens skip additions to an existing `.gitignore` or `.gitattributes` when Git already applies the same rules through broader patterns or local settings. (#1401)
