@@ -5308,6 +5308,71 @@ mod tests {
         open_confirm(app).countdown_start = std::time::Instant::now() - std::time::Duration::from_secs(60);
     }
 
+    fn exclude_panel_fixture(tag: &str, members: &[&str]) -> std::path::PathBuf {
+        let tmp = std::env::temp_dir().join(format!("cs-panel-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let root = tmp.join("sessions");
+        let repo = tmp.join("repo");
+        std::fs::create_dir_all(&root).unwrap();
+        assert!(std::process::Command::new("git").args(["init", "-q"]).arg(&repo).status().unwrap().success());
+        for name in members {
+            let folder = repo.join(name);
+            std::fs::create_dir_all(folder.join(".cs/local")).unwrap();
+            std::fs::write(folder.join(".cs/local/state"), "git_bookkeeping: exclude\n").unwrap();
+            std::os::unix::fs::symlink(folder, root.join(name)).unwrap();
+        }
+        tmp.canonicalize().unwrap()
+    }
+
+    fn expected_exclude_report(tmp: &std::path::Path, member: &str) -> String {
+        format!(
+            "If you delete {0}/repo/{member}, also delete these lines from {0}/repo/.git/info/exclude:\n/{member}/.cs/\n/{member}/CLAUDE.local.md\n/{member}/.claude/settings.local.json",
+            tmp.display()
+        )
+    }
+
+    #[test]
+    fn delete_exclude_panel_waits_for_a_key() {
+        let tmp = exclude_panel_fixture("single", &["game"]);
+        let root = tmp.join("sessions");
+        let _guard = session::test_root::scoped(root.clone());
+        let mut app = app_on(&root, "game");
+        app.handle_key(KeyEvent::from(KeyCode::Char('d')));
+        run_out_countdown(&mut app);
+        app.handle_key(KeyEvent::from(KeyCode::Char('y')));
+        assert_eq!(app.mode, Mode::CommandOutput {
+            text: format!("Deleted: game\n\n{}", expected_exclude_report(&tmp, "game")),
+            then: ReturnTo::Normal,
+        });
+        assert!(app.status_message.is_none());
+        app.handle_key(KeyEvent::from(KeyCode::Char('x')));
+        assert_eq!(app.mode, Mode::Normal);
+        assert!(app.filtered.is_empty());
+        std::fs::remove_dir_all(tmp).unwrap();
+    }
+
+    #[test]
+    fn batch_delete_exclude_panel_keeps_failures_and_order() {
+        let tmp = exclude_panel_fixture("batch", &["game", "art"]);
+        let root = tmp.join("sessions");
+        std::fs::create_dir_all(root.join("gamma/.cs/local")).unwrap();
+        let _guard = session::test_root::scoped(root.clone());
+        let mut app = app_on(&root, "game");
+        let pid = hold_gamma_lock(&mut app);
+        let names = ["game", "gamma", "art"].map(String::from);
+        app.execute_batch_delete(&names, session::RemoveGrants::default());
+        assert_eq!(app.mode, Mode::CommandOutput {
+            text: format!("Deleted 2, 1 failed — live: gamma (pid {pid})\n\n{}\n\n{}",
+                expected_exclude_report(&tmp, "game"), expected_exclude_report(&tmp, "art")),
+            then: ReturnTo::Normal,
+        });
+        assert!(app.status_message.is_none());
+        app.handle_key(KeyEvent::from(KeyCode::Enter));
+        assert_eq!(app.mode, Mode::Normal);
+        assert_eq!(app.selected_session_name().as_deref(), Some("gamma"));
+        std::fs::remove_dir_all(tmp).unwrap();
+    }
+
     /// A delete confirm on `targets` that warns of and offers nothing, its
     /// countdown just started.
     fn delete_confirm_on(targets: DeleteTargets) -> Mode {
