@@ -296,8 +296,9 @@ record=$(printf '%s' "$input" | jq -j \
          | capture("\\A(?<kind>exact|prefix) (?<word>[^ ]+) (?<file>.+)\\z") // {bad: true}];
     def undup:
         if test("[<>]&") then gsub("(?<![0-9])[0-9]*[<>]&[ \\t]*(?:[0-9]+-?|-)"; " ") else . end;
-    # Quoted arguments and heredoc lines can also end a piece. Keep them
-    # until we verify how Claude Code handles simple commands.
+    # Count quoted arguments and heredoc lines too. The simple-command rules
+    # inferred from the 2.1.332 bundle were never measured, and the 2.1.346
+    # strings do not establish which words Claude Code matches.
     def ends:
         undup | explode
         | map(if IN(59, 38, 124, 40, 41, 60, 62, 96, 123, 125) then 10
@@ -353,8 +354,9 @@ fi
 
 # --- Bash: the never list and the wh rule ---
 
-# Even a filename such as notes/wh.md can trigger WH_CALL. Keep the wide
-# match until the installed matcher's program-word rules can be verified.
+# Even a filename such as notes/wh.md can trigger WH_CALL.
+# The program-word rules inferred from the 2.1.332 bundle were never
+# measured, and the 2.1.346 strings leave them uncertain.
 
 # The shape of a wh call the guard lets run: the whole command, trimmed, is
 # wh, an optional host, --, and a command.
