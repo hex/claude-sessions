@@ -31,18 +31,19 @@ case "$SESSION_ID" in *[!A-Za-z0-9_-]*) SESSION_ID="" ;; esac
 # cur/, so the common case here is an event this hook does not own. The shape
 # test needs no session resolution, which is what lets it sit above the library
 # source; the precise per-session path check still happens below.
+FC_KIND=""
 if [ "$HOOK_EVENT" = "FileChanged" ]; then
-    case "$FC_PATH" in
-        # Any mailbox shape: an encrypted session's maildir sits behind
-        # .cs/private, and the watcher may report it at the vault's own path.
-        */mail/new/*.json) [ "$FC_EVENT" != "unlink" ] || exit 0 ;;
-        */.cs/local/rotation-kick/*.kick) [ "$FC_EVENT" != "unlink" ] || exit 0 ;;
-        # A rotation's deadline, in the cs-files directory as the mailbox is.
-        */wake/rotation-*) [ "$FC_EVENT" != "unlink" ] || exit 0 ;;
-        # A verify round's check run ending, in the same folder.
-        */wake/checks-*) [ "$FC_EVENT" != "unlink" ] || exit 0 ;;
-        # An unattended run's Stop that did not finish, in the same folder.
-        */wake/stop-*) [ "$FC_EVENT" != "unlink" ] || exit 0 ;;
+    [ "$FC_EVENT" != unlink ] || exit 0
+    # Shell globs cross slashes. Classify just the parent and basename once.
+    FC_DIR="${FC_PATH%/*}"
+    FC_NAME="${FC_PATH##*/}"
+    case "${FC_DIR##*/}/$FC_NAME" in
+        new/*.json)
+            case "$FC_DIR" in */mail/new) FC_KIND=mail ;; *) exit 0 ;; esac ;;
+        rotation-kick/*.kick) FC_KIND=kick ;;
+        wake/rotation-*) FC_KIND=rotation ;;
+        wake/checks-*) FC_KIND=checks ;;
+        wake/stop-*) FC_KIND=stop ;;
         *) exit 0 ;;
     esac
 fi
@@ -1143,9 +1144,9 @@ fi
 # Every command is guarded, for the reason the mail branch documents: under
 # errexit an incidental failure exiting 2 delivers a phantom wake carrying
 # whatever noise reached stderr. Exit 2 must be reachable only on purpose.
-if [ "$HOOK_EVENT" = "FileChanged" ] && [ "${FC_PATH%/*.kick}" != "$FC_PATH" ]; then
+if [ "$FC_KIND" = "kick" ]; then
     _kick_dir="$META_DIR/local/rotation-kick"
-    _kick_name="${FC_PATH##*/}"
+    _kick_name="$FC_NAME"
     # The path shape is not proof the document exists, and the watcher reports
     # the platform's own spelling — ask whether the file is in THIS session's
     # kick directory rather than whether the two strings agree.
@@ -1226,8 +1227,8 @@ fi
 #
 # Every command is guarded, for the reason the mail branch documents: exit 2
 # must be reachable only on purpose.
-if [ "$HOOK_EVENT" = "FileChanged" ] && [ "${FC_PATH%/wake/rotation-*}" != "$FC_PATH" ]; then
-    _wake_name="${FC_PATH##*/}"
+if [ "$FC_KIND" = "rotation" ]; then
+    _wake_name="$FC_NAME"
     # Ask whether the file is in THIS session's wake folder, as the kick does.
     [ -n "$QDIR" ] && [ -f "$QDIR/wake/$_wake_name" ] || exit 0
     _mail_is_lead || exit 0
@@ -1292,8 +1293,8 @@ fi
 # Sits above the mail branch, as the rotation deadline does. Every command is
 # guarded, for the reason the mail branch documents: exit 2 must be reachable
 # only on purpose.
-if [ "$HOOK_EVENT" = "FileChanged" ] && [ "${FC_PATH%/wake/checks-*}" != "$FC_PATH" ]; then
-    _wake_name="${FC_PATH##*/}"
+if [ "$FC_KIND" = "checks" ]; then
+    _wake_name="$FC_NAME"
     [ -n "$QDIR" ] && [ -f "$QDIR/wake/$_wake_name" ] || exit 0
     _mail_is_lead || exit 0
     _run_rm "$QDIR/wake/$_wake_name"
@@ -1336,8 +1337,8 @@ fi
 # dropped there would leave the run going with nothing to bring a Stop and
 # nobody told. A wake of a run given up already wakes nobody.
 # Sits above the mail branch, as the round's wake does.
-if [ "$HOOK_EVENT" = "FileChanged" ] && [ "${FC_PATH%/wake/stop-*}" != "$FC_PATH" ]; then
-    _wake_name="${FC_PATH##*/}"
+if [ "$FC_KIND" = "stop" ]; then
+    _wake_name="$FC_NAME"
     [ -n "$QDIR" ] && [ -f "$QDIR/wake/$_wake_name" ] || exit 0
     _mail_is_lead || exit 0
     _run_rm "$QDIR/wake/$_wake_name"
@@ -1366,7 +1367,7 @@ if [ "$HOOK_EVENT" = "FileChanged" ] && [ "${FC_PATH%/wake/stop-*}" != "$FC_PATH
     exit 2
 fi
 
-if [ "$HOOK_EVENT" = "FileChanged" ]; then
+if [ "$FC_KIND" = mail ]; then
     # Shape and unlink were triaged above, before the library source; this is
     # the precise check that the file belongs to THIS session's mailbox rather
     # than to another session that happens to share the layout.
@@ -1376,12 +1377,7 @@ if [ "$HOOK_EVENT" = "FileChanged" ]; then
     # THIS session's new/ rather than whether the two strings agree, so a real
     # arrival is not dropped for being described differently. Still precise:
     # the name must be a .json under a new/, and it must be one of ours.
-    _fc_name=""
-    case "$FC_PATH" in
-        */new/*.json) _fc_name="${FC_PATH##*/}" ;;
-        *) exit 0 ;;
-    esac
-    [ -n "$MAILDIR" ] && [ -n "$_fc_name" ] && [ -f "$MAILDIR/new/$_fc_name" ] || exit 0
+    [ -n "$MAILDIR" ] && [ -f "$MAILDIR/new/$FC_NAME" ] || exit 0
     _mail_is_lead || exit 0
     # The Stop path gets the queue rule free from its position below the drain,
     # which exits in every armed or draining branch except a lost pop, and that
