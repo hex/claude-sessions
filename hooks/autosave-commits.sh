@@ -261,7 +261,7 @@ autosave_to_shadow_ref() {
         # Keep Unicode sequences together so git can precompose them on macOS.
         excludes=()
         for dir in "${vault_dirs[@]}"; do
-            pattern=$(printf '%s\n' "$dir" | LC_ALL=C sed 's/[][?*\\]/\\&/g; 1s/^[^\\]/\\&/' 2>/dev/null && printf x) || exit 0
+            pattern=$(printf '%s\n' "$dir" | env LC_ALL=C sed 's/[][?*\\]/\\&/g; 1s/^[^\\]/\\&/' 2>/dev/null && printf x) || exit 0
             pattern="${pattern%?x}"
             excludes+=(":(top,exclude,glob)$pattern" ":(top,exclude,glob)$pattern/**")
         done
