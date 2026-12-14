@@ -243,11 +243,14 @@ whole command; a `*` stands for any text holding no quote, `$`, backslash,
 `;`, `&`, `|`, `<`, `>`, `(`, `)` or line break, and every other
 character for itself. Propose the commands the goal needs that trip Claude
 Code's safety checks, and the narrowest `wh <host> -- <command>` the work or
-a check needs. The never list (`git push`, `gh` writes, `npm publish`,
-`sudo`, `install.sh`, `cs -rm`, `cs -update`, `cs -msg`) is not read past
-`wh`: `wh * -- *` lets the run send any of them to a workhorse, so name the
-host and the command. `cs -spawn` refuses a pattern that could admit a `wh`
-call and holds `;`, `&`, `|`, `<`, `>`, a backtick, `$(` or a line break.
+a check needs. The guard also refuses plain forms of never-list items
+(`git push`, `gh` writes, `npm publish`, `sudo`, `install.sh`, `cs -rm`,
+`cs -update`, `cs -msg`) after the first `--` in a `wh` call. Under
+`wh * -- *`, commands with options (`git -C . push`, `gh -R o/r pr merge 5`),
+wrappers, brace expansions and scripts can still reach the workhorse.
+Nothing there enforces the never list, so name the host and the command.
+`cs -spawn` refuses a pattern that could admit a `wh` call and holds
+`;`, `&`, `|`, `<`, `>`, a backtick, `$(` or a line break.
 
 **`## Sandbox`.** The hosts the run's shell may reach (`example.com`, or
 `*.example.com` for each host under it): the package registries and docs the
