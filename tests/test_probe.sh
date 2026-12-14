@@ -63,6 +63,24 @@ a * \$HOME" "$out" "one literal argument" || return 1
     assert_not_exists "$home" "cleanup on failure" || return 1
 }
 
+test_probe_preserves_optional_settings() {
+    make_clone || return 1
+    local out tmp="$TEST_TMPDIR/temp space"
+    mkdir "$tmp" || return 1
+    cat > "$TEST_TMPDIR/settings" <<'CHECK'
+#!/bin/sh
+if [ "${LANG+x}" ]; then printf 'LANG=%s\n' "$LANG"; fi
+if [ "${TMPDIR+x}" ]; then printf 'TMPDIR=%s\n' "$TMPDIR"; fi
+if [ "${PROBE_EXTRA+x}" ]; then echo unexpected; fi
+CHECK
+    chmod +x "$TEST_TMPDIR/settings" || return 1
+    out=$(LANG=C TMPDIR="$tmp" PROBE_EXTRA=yes bash "$SCRIPT_DIR/probe.sh" --clone "$clone" -- "$TEST_TMPDIR/settings") || return 1
+    assert_eq "LANG=C
+TMPDIR=$tmp" "$out" "preserve only the requested settings" || return 1
+    out=$(unset LANG TMPDIR; bash "$SCRIPT_DIR/probe.sh" --clone "$clone" -- "$TEST_TMPDIR/settings") || return 1
+    assert_eq "" "$out" "unset settings stay absent" || return 1
+}
+
 test_probe_guards_python_lookup() {
     make_clone || return 1
     local rc=0 out
@@ -88,5 +106,6 @@ test_probe_guards_python_lookup() {
 run_test test_probe_runs_clone
 run_test test_probe_rejects_shadow
 run_test test_probe_preserves_arguments_and_status
+run_test test_probe_preserves_optional_settings
 run_test test_probe_guards_python_lookup
 report_results
