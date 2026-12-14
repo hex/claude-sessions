@@ -159,13 +159,17 @@ Create features from the repository root.
 
 If you deleted the session link by hand, run `cs -adopt game --yes` in the
 same folder to reuse its session records. Each adoption appends only the
-missing rules for the current folder.
+missing rules for the current folder. If you run `git init` in the folder
+and re-adopt it, cs treats it as an ordinary session in its own repository
+and checks how that repository handles `.cs/`. The rules in the parent
+repository's `info/exclude` stay in place.
 
 `cs -rm game` and picker deletion remove the session link and leave
 `info/exclude` unchanged. The folder stays in place and the rules keep
 its `.cs/` hidden from Git. cs prints the current folder's three patterns
-and the path to the exclude file. If you delete the folder later, you can
-remove those lines yourself.
+and the path to the exclude file. The picker shows the path and all three
+lines in a panel that stays open until you press a key. If you delete the
+folder later, you can remove those lines yourself.
 
 If the folder is gone or no repository contains it, cs removes the link
 and explains why it could not check the rules. If the folder has become
