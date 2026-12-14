@@ -2164,6 +2164,19 @@ impl App {
         Ok((lines, offers))
     }
 
+    fn show_delete_result(&mut self, summary: String, level: StatusLevel, reports: Vec<String>) {
+        if reports.is_empty() {
+            self.set_status(summary, level);
+        } else {
+            // The footer is hidden while the panel is open.
+            self.status_message = None;
+            self.mode = Mode::CommandOutput {
+                text: format!("{summary}\n\n{}", reports.join("\n\n")),
+                then: ReturnTo::Normal,
+            };
+        }
+    }
+
     fn execute_delete(&mut self, name: &str, grants: session::RemoveGrants) {
         if !grants.past_live_lock {
             if let Some(pid) = self.live_lock_pid(name) {
@@ -2177,14 +2190,11 @@ impl App {
         let was_link = is_symlink(&path);
         match session::remove_session_path(&root, name, &path, grants) {
             Ok(notes) => {
-                match if was_link { Ok(None) } else { drop_age_state(name) } {
-                    Ok(None) => self.set_status(format!("Deleted: {}", name), StatusLevel::Success),
-                    Ok(Some(dir)) => self.set_status(
-                        format!("Deleted: {} · removed age state {}", name, dir.display()),
-                        StatusLevel::Success,
-                    ),
-                    Err(e) => self.set_status(format!("Deleted: {}, but {}", name, e), StatusLevel::Error),
-                }
+                let (summary, status) = match if was_link { Ok(None) } else { drop_age_state(name) } {
+                    Ok(None) => (format!("Deleted: {name}"), StatusLevel::Success),
+                    Ok(Some(dir)) => (format!("Deleted: {name} · removed age state {}", dir.display()), StatusLevel::Success),
+                    Err(e) => (format!("Deleted: {name}, but {e}"), StatusLevel::Error),
+                };
                 let left: Vec<&str> = notes.iter().filter_map(|note| note.left_behind()).collect();
                 let mut parts = Vec::new();
                 if !left.is_empty() {
@@ -2192,14 +2202,16 @@ impl App {
                 }
                 parts.extend(notes.iter().filter_map(|note| note.took_line(name)));
                 let level = if parts.is_empty() { StatusLevel::Info } else { StatusLevel::Error };
-                for note in &notes {
-                    if let session::RemovalNote::GoneFolder(message) | session::RemovalNote::ExcludeRules(message) = note {
-                        parts.push(format!("Deleted: {name} · {message}"));
+                let mut reports = Vec::new();
+                for note in notes {
+                    match note {
+                        session::RemovalNote::GoneFolder(message) => parts.push(format!("Deleted: {name} · {message}")),
+                        session::RemovalNote::ExcludeRules(message) => reports.push(message),
+                        _ => {}
                     }
                 }
-                if !parts.is_empty() {
-                    self.set_status(parts.join("; "), level);
-                }
+                let (text, level) = if parts.is_empty() { (summary, status) } else { (parts.join("; "), level) };
+                self.show_delete_result(text, level, reports);
                 self.rescan_now();
             }
             Err(e) => {
@@ -2218,6 +2230,7 @@ impl App {
         let mut age_failures: Vec<String> = Vec::new();
         let mut took: Vec<String> = Vec::new();
         let mut notices = Vec::new();
+        let mut reports = Vec::new();
         for name in names {
             // Resolved per name rather than from the selection: a batch mixes
             // states, and a row can take the lock between marking and confirming.
@@ -2244,8 +2257,10 @@ impl App {
                         if let Some(what) = note.left_behind() {
                             age_failures.push(format!("{} deleted, but {}", name, what));
                         }
-                        if let session::RemovalNote::GoneFolder(message) | session::RemovalNote::ExcludeRules(message) = note {
-                            notices.push(message.clone());
+                        match note {
+                            session::RemovalNote::GoneFolder(message) => notices.push(message.clone()),
+                            session::RemovalNote::ExcludeRules(message) => reports.push(message.clone()),
+                            _ => {}
                         }
                         took.extend(note.took_line(name));
                     }
@@ -2291,7 +2306,7 @@ impl App {
         } else {
             StatusLevel::Success
         };
-        self.set_status(text, level);
+        self.show_delete_result(text, level, reports);
     }
 
     fn execute_rename(&mut self) {
