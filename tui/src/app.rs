@@ -1140,14 +1140,14 @@ impl App {
     }
 
     pub fn handle_key(&mut self, key: KeyEvent) -> Action {
+        // Ctrl+C always quits
+        if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
+            return Action::Quit;
+        }
         // The event loop drains queued keys before drawing. A repeated
         // confirmation must not dismiss an unseen delete report.
         if self.delete_panel.as_ref().is_some_and(|panel| !panel.painted) {
             return Action::None;
-        }
-        // Ctrl+C always quits
-        if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
-            return Action::Quit;
         }
 
         match &self.mode {
