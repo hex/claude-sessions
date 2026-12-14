@@ -347,6 +347,10 @@ fi
 
 # --- Bash: the never list and the wh rule ---
 
+# Even a filename such as notes/wh.md can trigger WH_CALL. Keep the wide
+# match until the installed matcher's program-word rules can be verified.
+
+
 # The shape of a wh call the guard lets run: the whole command, trimmed, is
 # wh, an optional host, --, and a command.
 WH_SHAPE='^wh([[:space:]]+[A-Za-z0-9][A-Za-z0-9._-]*)?[[:space:]]+--[[:space:]]+[^[:space:]]'
