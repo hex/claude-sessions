@@ -1721,6 +1721,21 @@ test_readopt_subfolder_opens_committed_records() {
     assert_eq 0 "$rc" "$out" || return 1
 }
 
+test_subfolder_linked_exclude_refused() {
+    local repo="$TEST_TMPDIR/repo" target="$TEST_TMPDIR/outside" out rc=0
+    git init -q "$repo" && mkdir "$repo/game" || return 1
+    printf '# mine\n' > "$target"
+    cp "$target" "$TEST_TMPDIR/before" || return 1
+    rm -f "$repo/.git/info/exclude" && ln -s "$target" "$repo/.git/info/exclude" || return 1
+    out=$(cd "$repo/game" && "$CS_BIN" -adopt game 2>&1) || rc=$?
+    assert_eq 1 "$rc" || return 1
+    assert_eq 'Error: cs -adopt: refusing a linked exclude file for game.' "$out" || return 1
+    cmp "$TEST_TMPDIR/before" "$target" || return 1
+    assert_not_exists "$repo/game/.cs" || return 1
+    [ ! -L "$CS_SESSIONS_ROOT/game" ] || return 1
+}
+
+run_test test_subfolder_linked_exclude_refused
 run_test test_readopt_subfolder_resets_git_mode
 run_test test_readopt_plain_keeps_ignored_mode
 run_test test_readopt_subfolder_opens_committed_records
