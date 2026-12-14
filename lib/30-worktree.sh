@@ -759,7 +759,7 @@ _feature_readiness() {  # base_name task
     local base_name="$1" task="$2"
     local base_dir wt_dir wt_name branch
     base_dir=$(_resolve_session_dir "$base_name")
-    wt_name="$base_name@$task"
+    wt_name=$(_on_disk_entry_name "$base_name@$task")
     wt_dir="$SESSIONS_ROOT/$wt_name"
     branch=$(_read_local_state "$wt_dir/.cs/local/state" task_branch)
     [ -n "$branch" ] || branch="cs/$task"
@@ -1681,7 +1681,10 @@ retire_feature_worktree() {  # base_name task sha [--force] [--staged]
     [ -z "$staged" ] || export _CS_PLAIN_NAMES=1
     local base_dir
     base_dir=$(_resolve_session_dir "$base_name")
-    local wt_dir="$SESSIONS_ROOT/$base_name@$task"
+    local wt_name
+    wt_name=$(_on_disk_entry_name "$base_name@$task")
+    task="${wt_name#*@}"
+    local wt_dir="$SESSIONS_ROOT/$wt_name"
     local branch="cs/$task"
 
     [ -d "$base_dir" ] || error "Base session not found: $base_name"
@@ -1689,7 +1692,6 @@ retire_feature_worktree() {  # base_name task sha [--force] [--staged]
     _finish_progress_begin "$base_dir" "$task"
     _require_base_commit "$base_dir" "$base_name"
 
-    local wt_name="$base_name@$task"
     if [ "${CLAUDE_SESSION_NAME:-}" = "$wt_name" ]; then
         error "This is the '$wt_name' conversation itself, and a worktree can't remove the directory it is running in. Close this session, then run /finish $task in '$base_name'."
     fi
@@ -2331,9 +2333,11 @@ integrate_feature_worktree() {  # base_name task sha [--from-remote [--ci-green]
     [ -z "$ci_green" ] || [ -n "$from_remote" ] || error "$usage (--ci-green needs --from-remote: it describes the landing commit's checks on origin)"
     [ $# -gt 0 ] || error "$usage (a gate command is required; pass -- true to run none)"
 
-    local base_dir wt_dir branch
+    local base_dir wt_dir wt_name branch
     base_dir=$(_resolve_session_dir "$base_name")
-    wt_dir="$SESSIONS_ROOT/$base_name@$task"
+    wt_name=$(_on_disk_entry_name "$base_name@$task")
+    task="${wt_name#*@}"
+    wt_dir="$SESSIONS_ROOT/$wt_name"
     branch="cs/$task"
     [ -d "$base_dir" ] || error "Base session not found: $base_name"
     [ -d "$wt_dir" ] || error "No worktree for feature '$task' (expected $wt_dir)"

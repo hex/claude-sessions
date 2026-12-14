@@ -27,8 +27,9 @@ _lock_collision_menu() {
     # fixed actions stay single-keypress addressable (<= 9 total options).
     local features=() f
     if [ "$offers_worktree" -eq 1 ]; then
-        for f in "$SESSIONS_ROOT/$session_name"@*; do
+        for f in "$SESSIONS_ROOT"/*@*; do
             [ -d "$f" ] || continue          # literal glob when none exist
+            _feature_of_base "${f##*/}" "$session_name" || continue
             features+=("${f##*/}")           # basename, fork-free
         done
         # Five, not six: the fixed rows below can run to four (force, new
@@ -416,7 +417,7 @@ _refuse_live_other_session() {  # name meta_dir verb
     _called_from_other_session "$1" || return 0
     case "$CLAUDE_SESSION_NAME" in
         *@*) ;;
-        *) case "$1" in "$CLAUDE_SESSION_NAME"@*) return 0 ;; esac ;;
+        *) case "$1" in *@*) _feature_of_base "$1" "$CLAUDE_SESSION_NAME" && return 0 ;; esac ;;
     esac
     local pid
     pid="$(live_lock_pid "$2")"

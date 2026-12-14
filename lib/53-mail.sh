@@ -73,7 +73,7 @@ _mail_keep_sent() {  # line, fname
 # see. The newest match wins: 'from' when we received it, 'to' when we sent it.
 # Ordering is by filename, which is only a tie-break here — the peer is the same
 # at either end of a two-party thread.
-_mail_reply_peer() {  # maildir, thread -> "peer<TAB>parent id"; rc 1 unknown, 2 ambiguous
+_mail_reply_peer() {  # maildir, thread -> "peer<TAB>parent id"; rc 1 diagnosed, 2 ambiguous, 3 unknown
     local maildir="$1" id="$2" f found=1 seen="" peer="" parent="" to="" from=""
     # One jq per document covering both ends and the id; the loop runs in this
     # shell, so the last iteration's values are the newest message's.
@@ -104,7 +104,7 @@ EOF
                esac ;;
         esac
     done < <(_mail_thread_files "$maildir" "$id" 2>/dev/null)
-    [ "$found" = 0 ] || return 1
+    [ "$found" = 0 ] || return 3
     # Unit separator, not tab: tab is IFS whitespace, so bash collapses runs of
     # it and an empty peer would shift the parent id into the caller's first
     # field — silently turning "cannot tell who" into a confident wrong answer.
@@ -142,7 +142,8 @@ _mail_send() {  # target, [--kind|-k KIND] [--reply THREAD] body
         case "$rc" in
             0) : ;;
             2) error "thread $reply_thread names more than one correspondent; it is not a single conversation" ;;
-            *) error "No such thread: $reply_thread (cs -msg log lists them)" ;;
+            3) error "No such thread: $reply_thread (cs -msg log lists them)" ;;
+            *) exit "$rc" ;;  # The peer validation already reported the error.
         esac
         IFS=$'\037' read -r derived reply_parent <<< "$pair"
         # An explicit target must EQUAL the derived peer. Accepting a different

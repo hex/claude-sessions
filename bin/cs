@@ -152,68 +152,68 @@ _CS_LOCAL_NAMES='
  origin origin_file original_backend orphan orphans os other other_top
  others ours out out5 out_l out_sum outcome output
  outside over overwrites own own_key own_part own_rest owned_dir
- owner p pad pad_len padding page pair pane
- parent parent_proj parents parsed part password past_frontmatter path
- paths pattern patterns payload pb pct peer pending_handoff
- pending_ver perms_count person phys pid pidlist pinned pinned_keys
- placeholder_bytes placeholder_fill placeholder_open placeholders plain plan platform porcelain
- pos pq pre prefix prefix_real present preserved prev
- prev_org prior_binding prior_color private probe probe_rc probe_status prog
- program proj proj_dir project prompt prompted prune ps_out
- pubfile public_handoff published purge_err purge_rc qdir qualified query
- question queued quoted r r4 ra ran raw
- rc rc_file read_kc readable reading readme real real_dir
- real_path real_pwd real_root real_target reason reasons rec recipient_args
- recipient_digest recipients_dir record record_path recorded records redact_keys redact_values
- ref references refs refusal refuse refused regenerable registered
- rel releases_url relpath rem remaining remedy remote remote_flag
- remote_in_window remote_mode remote_version remove remove_err removed repair reply
- reply_parent reply_thread repo repo_name rerun reset reset_epoch resolved
- response rest result resume resume_flag resume_id retired revocation_args
- rewrite rewritten rg rgb rgbs role root root_known
- root_p root_seen roots roster rot_id rotations rounds route
- row rows rpath rule rules run runs s
- said salt salt_tmp same saved sb scope script
- script_dir scrub sdir sealed search_files search_globs sec second
- secret_count secret_counts secret_indicator secret_word secrets secrets_json secrets_script secs
- section sections seed seen seen_names seen_vars seg segments
- segs selected self self_bin sender sent sentence sep
- seq service service_word session session_color session_dir session_link session_name
- session_real session_reals sessions sessions_root set sets settings settings_file
- settings_lock settled sha sha7 shadow_sha shared shell shell_config
- shift should_store shown sid sig_tmp since size sizes
- skill skills_dir skip skipped slabel slrc slug snap
- snapshot snapshot_dir sorted source_backend sources space span spare
- spawn spawn_dir spawn_kick spawner spec spelled spid split
- split_line sq src src_dev src_space src_version srclog srv
- stage staged staging stale stale_record stalls stamp stamped
- start start5 started startgone startref startw state state_file
- statements states status status_icon status_text statuses stayed staying
- stem step stop stops store store_real stored stored_names
- strip_name stripped stuck sub subbin subfolder submodules subrc
- suffix sum sums switched system sz t tab
- table tag tag_filter tags tail taken taker tampered
- tarball target target_backend target_dir target_files targets task task_branch
- task_count tasks text them theme thread through tier
- timeline timeline_branch timeline_file timeout timer tip tips_rc title
- tmp tmpdir to todo tok token tokens toks
- tool tools top total tracked tracked_tree_is_ours trailers transcripts
- trash_cmd trash_err trash_paths trashed tree tries trimmed trip
- trusted try ts tty tui_bin tui_flags tui_output typed
- unattended unchanged uncopied unpinned unpinned_files unread unreadable unruled
- unsigned untargeted until untracked untracked_count untracked_listing untrusted unusable_age
- up update_arg update_cache_dir updated upper upto url usage
- use_age used user users_copies utf8_rc uuid v v1
- v2 val value value_max valued var var_name vault
- vault_locked ver verb verdict version via via_tmux w
- w1 w2 w3 w5 wait waited wakes want
- warn was weight what when where wholesale why
- width window with_sig within witness witness_file wk woke
- word words wrap_w wrc writer writes written wt
- wt_base wt_base_dir wt_base_name wt_branch wt_common wt_count wt_dir wt_dirty
- wt_json wt_listing wt_name wt_real wt_root wt_shown wt_task wt_them
- wt_top wt_untracked x xy y y1 y2 yes
- zsh_completion_dirs zsh_dir
+ owner owns_base p pad pad_len padding page pair
+ pane parent parent_proj parents parsed part password past_frontmatter
+ path paths pattern patterns payload pb pct peer
+ pending_handoff pending_ver perms_count person phys pid pidlist pinned
+ pinned_keys placeholder_bytes placeholder_fill placeholder_open placeholders plain plan platform
+ porcelain pos pq pre prefix prefix_real present preserved
+ prev prev_org prior_binding prior_color private probe probe_rc probe_status
+ prog program proj proj_dir project prompt prompted prune
+ ps_out pubfile public_handoff published purge_err purge_rc qdir qualified
+ query question queued quoted r r4 ra ran
+ raw rc rc_file read_kc readable reading readme real
+ real_dir real_path real_pwd real_root real_target reason reasons rec
+ recipient_args recipient_digest recipients_dir record record_path recorded records redact_keys
+ redact_values ref references refs refusal refuse refused regenerable
+ registered rel releases_url relpath rem remaining remedy remote
+ remote_flag remote_in_window remote_mode remote_version remove remove_err removed repair
+ reply reply_parent reply_thread repo repo_name rerun reset reset_epoch
+ resolved response rest result resume resume_flag resume_id retired
+ revocation_args rewrite rewritten rg rgb rgbs role root
+ root_known root_p root_seen roots roster rot_id rotations rounds
+ route row rows rpath rule rules run runs
+ s said salt salt_tmp same saved sb scope
+ script script_dir scrub sdir sealed search_files search_globs sec
+ second secret_count secret_counts secret_indicator secret_word secrets secrets_json secrets_script
+ secs section sections seed seen seen_names seen_vars seg
+ segments segs selected self self_bin sender sent sentence
+ sep seq service service_word session session_color session_dir session_link
+ session_name session_real session_reals sessions sessions_root set sets settings
+ settings_file settings_lock settled sha sha7 shadow_sha shared shell
+ shell_config shift should_store shown sid sig_tmp since size
+ sizes skill skills_dir skip skipped slabel slrc slug
+ snap snapshot snapshot_dir sorted source_backend sources space span
+ spare spawn spawn_dir spawn_kick spawner spec spelled spid
+ split split_line sq src src_dev src_space src_version srclog
+ srv stage staged staging stale stale_record stalls stamp
+ stamped start start5 started startgone startref startw state
+ state_file statements states status status_icon status_text statuses stayed
+ staying stem step stop stops store store_real stored
+ stored_names strip_name stripped stuck sub subbin subfolder submodules
+ subrc suffix sum sums switched system sz t
+ tab table tag tag_filter tags tail taken taker
+ tampered tarball target target_backend target_dir target_files targets task
+ task_branch task_count tasks text them theme thread through
+ tier timeline timeline_branch timeline_file timeout timer tip tips_rc
+ title tmp tmpdir to todo tok token tokens
+ toks tool tools top total tracked tracked_tree_is_ours trailers
+ transcripts trash_cmd trash_err trash_paths trashed tree tries trimmed
+ trip trusted try ts tty tui_bin tui_flags tui_output
+ typed unattended unchanged uncopied unpinned unpinned_files unread unreadable
+ unruled unsigned untargeted until untracked untracked_count untracked_listing untrusted
+ unusable_age up update_arg update_cache_dir updated upper upto url
+ usage use_age used user users_copies utf8_rc uuid v
+ v1 v2 val value value_max valued var var_name
+ vault vault_locked ver verb verdict version via via_tmux
+ w w1 w2 w3 w5 wait waited wakes
+ want warn was weight what when where wholesale
+ why width window with_sig within witness witness_file wk
+ woke word words wrap_w wrc writer writes written
+ wt wt_base wt_base_dir wt_base_name wt_branch wt_common wt_count wt_dir
+ wt_dirty wt_json wt_listing wt_name wt_real wt_root wt_shown wt_task
+ wt_them wt_top wt_untracked x xy y y1 y2
+ yes zsh_completion_dirs zsh_dir
 '
 _cs_exported=$(compgen -e)
 for _cs_name in $_cs_exported; do
@@ -4287,8 +4287,9 @@ _lock_collision_menu() {
     # fixed actions stay single-keypress addressable (<= 9 total options).
     local features=() f
     if [ "$offers_worktree" -eq 1 ]; then
-        for f in "$SESSIONS_ROOT/$session_name"@*; do
+        for f in "$SESSIONS_ROOT"/*@*; do
             [ -d "$f" ] || continue          # literal glob when none exist
+            _feature_of_base "${f##*/}" "$session_name" || continue
             features+=("${f##*/}")           # basename, fork-free
         done
         # Five, not six: the fixed rows below can run to four (force, new
@@ -4676,7 +4677,7 @@ _refuse_live_other_session() {  # name meta_dir verb
     _called_from_other_session "$1" || return 0
     case "$CLAUDE_SESSION_NAME" in
         *@*) ;;
-        *) case "$1" in "$CLAUDE_SESSION_NAME"@*) return 0 ;; esac ;;
+        *) case "$1" in *@*) _feature_of_base "$1" "$CLAUDE_SESSION_NAME" && return 0 ;; esac ;;
     esac
     local pid
     pid="$(live_lock_pid "$2")"
@@ -6186,7 +6187,7 @@ _feature_readiness() {  # base_name task
     local base_name="$1" task="$2"
     local base_dir wt_dir wt_name branch
     base_dir=$(_resolve_session_dir "$base_name")
-    wt_name="$base_name@$task"
+    wt_name=$(_on_disk_entry_name "$base_name@$task")
     wt_dir="$SESSIONS_ROOT/$wt_name"
     branch=$(_read_local_state "$wt_dir/.cs/local/state" task_branch)
     [ -n "$branch" ] || branch="cs/$task"
@@ -7108,7 +7109,10 @@ retire_feature_worktree() {  # base_name task sha [--force] [--staged]
     [ -z "$staged" ] || export _CS_PLAIN_NAMES=1
     local base_dir
     base_dir=$(_resolve_session_dir "$base_name")
-    local wt_dir="$SESSIONS_ROOT/$base_name@$task"
+    local wt_name
+    wt_name=$(_on_disk_entry_name "$base_name@$task")
+    task="${wt_name#*@}"
+    local wt_dir="$SESSIONS_ROOT/$wt_name"
     local branch="cs/$task"
 
     [ -d "$base_dir" ] || error "Base session not found: $base_name"
@@ -7116,7 +7120,6 @@ retire_feature_worktree() {  # base_name task sha [--force] [--staged]
     _finish_progress_begin "$base_dir" "$task"
     _require_base_commit "$base_dir" "$base_name"
 
-    local wt_name="$base_name@$task"
     if [ "${CLAUDE_SESSION_NAME:-}" = "$wt_name" ]; then
         error "This is the '$wt_name' conversation itself, and a worktree can't remove the directory it is running in. Close this session, then run /finish $task in '$base_name'."
     fi
@@ -7758,9 +7761,11 @@ integrate_feature_worktree() {  # base_name task sha [--from-remote [--ci-green]
     [ -z "$ci_green" ] || [ -n "$from_remote" ] || error "$usage (--ci-green needs --from-remote: it describes the landing commit's checks on origin)"
     [ $# -gt 0 ] || error "$usage (a gate command is required; pass -- true to run none)"
 
-    local base_dir wt_dir branch
+    local base_dir wt_dir wt_name branch
     base_dir=$(_resolve_session_dir "$base_name")
-    wt_dir="$SESSIONS_ROOT/$base_name@$task"
+    wt_name=$(_on_disk_entry_name "$base_name@$task")
+    task="${wt_name#*@}"
+    wt_dir="$SESSIONS_ROOT/$wt_name"
     branch="cs/$task"
     [ -d "$base_dir" ] || error "Base session not found: $base_name"
     [ -d "$wt_dir" ] || error "No worktree for feature '$task' (expected $wt_dir)"
@@ -16326,7 +16331,7 @@ _mail_keep_sent() {  # line, fname
 # see. The newest match wins: 'from' when we received it, 'to' when we sent it.
 # Ordering is by filename, which is only a tie-break here — the peer is the same
 # at either end of a two-party thread.
-_mail_reply_peer() {  # maildir, thread -> "peer<TAB>parent id"; rc 1 unknown, 2 ambiguous
+_mail_reply_peer() {  # maildir, thread -> "peer<TAB>parent id"; rc 1 diagnosed, 2 ambiguous, 3 unknown
     local maildir="$1" id="$2" f found=1 seen="" peer="" parent="" to="" from=""
     # One jq per document covering both ends and the id; the loop runs in this
     # shell, so the last iteration's values are the newest message's.
@@ -16357,7 +16362,7 @@ EOF
                esac ;;
         esac
     done < <(_mail_thread_files "$maildir" "$id" 2>/dev/null)
-    [ "$found" = 0 ] || return 1
+    [ "$found" = 0 ] || return 3
     # Unit separator, not tab: tab is IFS whitespace, so bash collapses runs of
     # it and an empty peer would shift the parent id into the caller's first
     # field — silently turning "cannot tell who" into a confident wrong answer.
@@ -16395,7 +16400,8 @@ _mail_send() {  # target, [--kind|-k KIND] [--reply THREAD] body
         case "$rc" in
             0) : ;;
             2) error "thread $reply_thread names more than one correspondent; it is not a single conversation" ;;
-            *) error "No such thread: $reply_thread (cs -msg log lists them)" ;;
+            3) error "No such thread: $reply_thread (cs -msg log lists them)" ;;
+            *) exit "$rc" ;;  # The peer validation already reported the error.
         esac
         IFS=$'\037' read -r derived reply_parent <<< "$pair"
         # An explicit target must EQUAL the derived peer. Accepting a different
