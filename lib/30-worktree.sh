@@ -726,32 +726,28 @@ _warn_memory_index_changed() {  # base_dir ref
 # line. Glob the sessions root then ask git to confirm each candidate — the
 # reverse direction would enumerate the main checkout, and for an adopted base
 # it would also enumerate the underlying project's own worktrees, which are not
-# cs sessions at all. Asking git for the path on both sides is what makes this
-# survive a directory whose two spellings differ, exactly as
-# _doctor_check_worktrees does.
+# cs sessions at all. Older features may spell the base differently.
 _worktree_features() {  # base_name
-    local base_name="$1"
-    local base_dir d name task d_real registered
+    local base_name="$1" base_dir d name task registered line
     base_dir=$(_resolve_session_dir "$base_name")
     [ -d "$base_dir" ] || return 0
     git -C "$base_dir" rev-parse --git-dir >/dev/null 2>&1 || return 0
 
     registered=$(git -C "$base_dir" worktree list --porcelain 2>/dev/null || true)
-
-    for d in "$SESSIONS_ROOT/$base_name"@*; do
+    for d in "$SESSIONS_ROOT/"*@*; do
         [ -d "$d" ] || continue
-        name=$(basename "$d")
+        name="${d##*/}"
+        _feature_of_base "$name" "$base_name" || continue
         task="${name#*@}"
         [ -n "$task" ] || continue
-        d_real=$(git -C "$d" rev-parse --show-toplevel 2>/dev/null) \
-            || d_real=$(cd -- "$d" 2>/dev/null && pwd -P || echo "$d")
-        case "
-$registered
-" in
-            *"
-worktree $d_real
-"*) printf '%s\n' "$task" ;;
-        esac
+        while IFS= read -r line; do
+            case "$line" in
+                "worktree "*)
+                    [ "$d" -ef "${line#worktree }" ] || continue
+                    printf '%s\n' "$task"
+                    break ;;
+            esac
+        done <<< "$registered"
     done
 }
 

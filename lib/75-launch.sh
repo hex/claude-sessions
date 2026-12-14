@@ -529,6 +529,7 @@ launch_claude_code() {
     # Secrets still key to the base (cs_base, worktree local state only).
     local cs_base
     cs_base=$(_read_local_state "$session_dir/.cs/local/state" cs_base)
+    [ -z "$cs_base" ] || cs_base=$(_on_disk_entry_name "$cs_base")
     export CLAUDE_CODE_TASK_LIST_ID="$session_name"
     # Claude Code 2.1.233+ withholds the Task tools on Opus 4.8, Sonnet 5 and
     # Fable 5 unless the session opts in. The rotation wake, the walk-away

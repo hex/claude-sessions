@@ -196,7 +196,8 @@ run_tag() {
         add|rm) _tag_mutate "$cmd" "$@" ;;
         list|ls)
             if [ -n "${1:-}" ]; then
-                _tag_list_session "$1"
+                validate_session_ref "$1"
+                _tag_list_session "$(_on_disk_session_name "$1")"
             else
                 _tag_list_all
             fi

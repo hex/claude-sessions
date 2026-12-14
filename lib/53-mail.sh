@@ -87,6 +87,11 @@ EOF
             "$maildir"/out/*) peer="$to" ;;
             *)                peer="$from" ;;
         esac
+        # Old mail can spell the same peer differently on each side.
+        if [ -n "$peer" ]; then
+            validate_session_ref "$peer"
+            peer=$(_on_disk_session_name "$peer")
+        fi
         # Six hex digits repeat eventually — a mailbox accumulates roots without
         # bound — and a repeat would merge two unrelated transcripts. Refusing
         # beats guessing: a misrouted reply lands in a stranger's conversation.
@@ -124,6 +129,10 @@ _mail_send() {  # target, [--kind|-k KIND] [--reply THREAD] body
         esac
         shift
     done
+    if [ -n "$target" ]; then
+        validate_session_ref "$target"
+        target=$(_on_disk_session_name "$target")
+    fi
     if [ -n "$reply_thread" ]; then
         [ -n "${CLAUDE_SESSION_META_DIR:-}" ] \
             || error "cs -msg --reply resolves the thread from a session's mailbox; run it inside a session"
@@ -161,13 +170,14 @@ _mail_send() {  # target, [--kind|-k KIND] [--reply THREAD] body
         ( validate_session_name "$sender" ) >/dev/null 2>&1 \
             || error "cs -msg: CLAUDE_SESSION_NAME is not a session name: $sender"
     fi
+    [ -z "$sender" ] || sender=$(_on_disk_session_name "$sender")
     validate_session_ref "$target"
     local target_dir="$SESSIONS_ROOT/$target"
     is_session_dir "$target_dir" || error "No such session: $target"
     # Mail lands in a session that is not opened for it, from either form of
     # cs -msg, so the open's refusals run here first (Codex r3 #2).
     cs_assert_local_untracked "$target_dir"
-    if [ "$target" = "${CLAUDE_SESSION_NAME:-}" ]; then
+    if [ "$target" = "$sender" ]; then
         error "Refusing to send mail to the current session"
     fi
     case "$kind" in notify|task|text|result) : ;; *) error "Unknown kind: $kind (notify|task|text|result)";; esac
@@ -226,7 +236,7 @@ _mail_send() {  # target, [--kind|-k KIND] [--reply THREAD] body
     # is never written in plaintext outside it. printf adds nothing to it.
     if ! line=$(printf '%s' "$body" | jq -cn --rawfile body /dev/stdin --arg id "$id" --argjson ts "$now" \
         --arg thread "$thread" --arg to "$target" --arg parent "$reply_parent" \
-        --arg from "${CLAUDE_SESSION_NAME:-}" --arg actor "$(cs_actor_slug)" \
+        --arg from "$sender" --arg actor "$(cs_actor_slug)" \
         --arg kind "$kind" --arg job "$_MAIL_JOB_ID" \
         '{id:$id, ts:$ts, thread:$thread,
           in_reply_to:(if $parent == "" then null else $parent end),

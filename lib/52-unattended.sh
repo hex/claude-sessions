@@ -1544,6 +1544,7 @@ _seed_is_unattended() {  # seed
 # the run would work on an earlier feature's commits.
 _unattended_spawn_precheck() {  # name
     local name="$1" base="${1%%@*}" task="${1#*@}" run dir other seed base_dir
+    base=$(_on_disk_entry_name "$base")
     run=$(_unattended_run_dir "$name")
     if [ -e "$run" ] || [ -L "$run" ]; then
         error "cs -spawn --unattended: $name has a run folder left over at $run; remove it with rm -rf $(_sq "$run"), then spawn again"
@@ -1557,16 +1558,18 @@ _unattended_spawn_precheck() {  # name
         ! _unattended_session_encrypted "$SESSIONS_ROOT/$dir" \
             || error "cs -spawn --unattended: $dir is encrypted, and an unattended run keeps its files outside the session, where the vault does not reach"
     done
-    for other in "$SESSIONS_ROOT/.unattended/$base@"*; do
+    for other in "$SESSIONS_ROOT/.unattended/"*@*; do
         [ -d "$other" ] || continue
+        _feature_of_base "${other##*/}" "$base" || continue
         case "$(_unattended_state "${other##*/}")" in
             running|verifying)
                 error "cs -spawn --unattended: $base already has an unattended run going, ${other##*/}; one run per base at a time" ;;
         esac
     done
-    for seed in "$SESSIONS_ROOT/.spawn/$base@"*.seed; do
+    for seed in "$SESSIONS_ROOT/.spawn/"*@*.seed; do
         [ -f "$seed" ] || continue
-        [ "$seed" != "$SESSIONS_ROOT/.spawn/$name.seed" ] || continue
+        _feature_of_base "${seed##*/}" "$base" || continue
+        [ ! "$seed" -ef "$SESSIONS_ROOT/.spawn/$name.seed" ] || continue
         if _seed_is_unattended "$seed"; then
             other="${seed##*/}"
             error "cs -spawn --unattended: $base already has an unattended run going, ${other%.seed}; one run per base at a time"

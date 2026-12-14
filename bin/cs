@@ -5418,6 +5418,7 @@ validate_session_ref() {  # name
     case "${1:-}" in
         '') error "Session name cannot be empty" ;;
         .|..) error "Session name cannot be '.' or '..'" ;;
+        *$'\n'*) error "Session name cannot contain a newline" ;;
         */*|*\\*) error "Session name cannot contain a path separator: $1" ;;
     esac
     cs_refuse_claude_name "$1"
@@ -6152,32 +6153,28 @@ _warn_memory_index_changed() {  # base_dir ref
 # line. Glob the sessions root then ask git to confirm each candidate — the
 # reverse direction would enumerate the main checkout, and for an adopted base
 # it would also enumerate the underlying project's own worktrees, which are not
-# cs sessions at all. Asking git for the path on both sides is what makes this
-# survive a directory whose two spellings differ, exactly as
-# _doctor_check_worktrees does.
+# cs sessions at all. Older features may spell the base differently.
 _worktree_features() {  # base_name
-    local base_name="$1"
-    local base_dir d name task d_real registered
+    local base_name="$1" base_dir d name task registered line
     base_dir=$(_resolve_session_dir "$base_name")
     [ -d "$base_dir" ] || return 0
     git -C "$base_dir" rev-parse --git-dir >/dev/null 2>&1 || return 0
 
     registered=$(git -C "$base_dir" worktree list --porcelain 2>/dev/null || true)
-
-    for d in "$SESSIONS_ROOT/$base_name"@*; do
+    for d in "$SESSIONS_ROOT/"*@*; do
         [ -d "$d" ] || continue
-        name=$(basename "$d")
+        name="${d##*/}"
+        _feature_of_base "$name" "$base_name" || continue
         task="${name#*@}"
         [ -n "$task" ] || continue
-        d_real=$(git -C "$d" rev-parse --show-toplevel 2>/dev/null) \
-            || d_real=$(cd -- "$d" 2>/dev/null && pwd -P || echo "$d")
-        case "
-$registered
-" in
-            *"
-worktree $d_real
-"*) printf '%s\n' "$task" ;;
-        esac
+        while IFS= read -r line; do
+            case "$line" in
+                "worktree "*)
+                    [ "$d" -ef "${line#worktree }" ] || continue
+                    printf '%s\n' "$task"
+                    break ;;
+            esac
+        done <<< "$registered"
     done
 }
 
@@ -14176,6 +14173,7 @@ run_spawn() {
     else
         validate_session_name "$name"
     fi
+    name=$(_on_disk_session_name "$name")
     if [ -n "$unattended" ]; then
         _require_unattended_brief "$brief" "$name"
         _unattended_spawn_precheck "$name"
@@ -14190,6 +14188,7 @@ run_spawn() {
         ( validate_session_name "$spawner" ) >/dev/null 2>&1 \
             || error "cs -spawn: CLAUDE_SESSION_NAME is not a session name: $spawner"
     fi
+    [ -z "$spawner" ] || spawner=$(_on_disk_session_name "$spawner")
     # The spawn's own window runs a seed's tasks and brief unasked, so a seed
     # for a session that already exists is work handed to that session's
     # user. Another session's work goes through task mail they accept; a
@@ -14205,7 +14204,7 @@ run_spawn() {
         _job_check_takeable "$spawner" "$job" "$name"
     elif [ -n "$spawner" ] && { [ "${#tasks[@]}" -gt 0 ] || [ -n "$brief" ]; } \
         && is_session_dir "$SESSIONS_ROOT/$name" \
-        && ! { [ "$name" != "${name%%@*}" ] && [ "$spawner" = "${name%%@*}" ]; }; then
+        && ! { [ "$name" != "${name%%@*}" ] && _feature_of_base "$name" "$spawner"; }; then
         error "$refusal"
     fi
     _spawn_precheck "$name" "$name" "cs -spawn" "${job:+$spawner/$job}"
@@ -15802,6 +15801,7 @@ _seed_is_unattended() {  # seed
 # the run would work on an earlier feature's commits.
 _unattended_spawn_precheck() {  # name
     local name="$1" base="${1%%@*}" task="${1#*@}" run dir other seed base_dir
+    base=$(_on_disk_entry_name "$base")
     run=$(_unattended_run_dir "$name")
     if [ -e "$run" ] || [ -L "$run" ]; then
         error "cs -spawn --unattended: $name has a run folder left over at $run; remove it with rm -rf $(_sq "$run"), then spawn again"
@@ -15815,16 +15815,18 @@ _unattended_spawn_precheck() {  # name
         ! _unattended_session_encrypted "$SESSIONS_ROOT/$dir" \
             || error "cs -spawn --unattended: $dir is encrypted, and an unattended run keeps its files outside the session, where the vault does not reach"
     done
-    for other in "$SESSIONS_ROOT/.unattended/$base@"*; do
+    for other in "$SESSIONS_ROOT/.unattended/"*@*; do
         [ -d "$other" ] || continue
+        _feature_of_base "${other##*/}" "$base" || continue
         case "$(_unattended_state "${other##*/}")" in
             running|verifying)
                 error "cs -spawn --unattended: $base already has an unattended run going, ${other##*/}; one run per base at a time" ;;
         esac
     done
-    for seed in "$SESSIONS_ROOT/.spawn/$base@"*.seed; do
+    for seed in "$SESSIONS_ROOT/.spawn/"*@*.seed; do
         [ -f "$seed" ] || continue
-        [ "$seed" != "$SESSIONS_ROOT/.spawn/$name.seed" ] || continue
+        _feature_of_base "${seed##*/}" "$base" || continue
+        [ ! "$seed" -ef "$SESSIONS_ROOT/.spawn/$name.seed" ] || continue
         if _seed_is_unattended "$seed"; then
             other="${seed##*/}"
             error "cs -spawn --unattended: $base already has an unattended run going, ${other%.seed}; one run per base at a time"
@@ -16338,6 +16340,11 @@ EOF
             "$maildir"/out/*) peer="$to" ;;
             *)                peer="$from" ;;
         esac
+        # Old mail can spell the same peer differently on each side.
+        if [ -n "$peer" ]; then
+            validate_session_ref "$peer"
+            peer=$(_on_disk_session_name "$peer")
+        fi
         # Six hex digits repeat eventually — a mailbox accumulates roots without
         # bound — and a repeat would merge two unrelated transcripts. Refusing
         # beats guessing: a misrouted reply lands in a stranger's conversation.
@@ -16375,6 +16382,10 @@ _mail_send() {  # target, [--kind|-k KIND] [--reply THREAD] body
         esac
         shift
     done
+    if [ -n "$target" ]; then
+        validate_session_ref "$target"
+        target=$(_on_disk_session_name "$target")
+    fi
     if [ -n "$reply_thread" ]; then
         [ -n "${CLAUDE_SESSION_META_DIR:-}" ] \
             || error "cs -msg --reply resolves the thread from a session's mailbox; run it inside a session"
@@ -16412,13 +16423,14 @@ _mail_send() {  # target, [--kind|-k KIND] [--reply THREAD] body
         ( validate_session_name "$sender" ) >/dev/null 2>&1 \
             || error "cs -msg: CLAUDE_SESSION_NAME is not a session name: $sender"
     fi
+    [ -z "$sender" ] || sender=$(_on_disk_session_name "$sender")
     validate_session_ref "$target"
     local target_dir="$SESSIONS_ROOT/$target"
     is_session_dir "$target_dir" || error "No such session: $target"
     # Mail lands in a session that is not opened for it, from either form of
     # cs -msg, so the open's refusals run here first (Codex r3 #2).
     cs_assert_local_untracked "$target_dir"
-    if [ "$target" = "${CLAUDE_SESSION_NAME:-}" ]; then
+    if [ "$target" = "$sender" ]; then
         error "Refusing to send mail to the current session"
     fi
     case "$kind" in notify|task|text|result) : ;; *) error "Unknown kind: $kind (notify|task|text|result)";; esac
@@ -16477,7 +16489,7 @@ _mail_send() {  # target, [--kind|-k KIND] [--reply THREAD] body
     # is never written in plaintext outside it. printf adds nothing to it.
     if ! line=$(printf '%s' "$body" | jq -cn --rawfile body /dev/stdin --arg id "$id" --argjson ts "$now" \
         --arg thread "$thread" --arg to "$target" --arg parent "$reply_parent" \
-        --arg from "${CLAUDE_SESSION_NAME:-}" --arg actor "$(cs_actor_slug)" \
+        --arg from "$sender" --arg actor "$(cs_actor_slug)" \
         --arg kind "$kind" --arg job "$_MAIL_JOB_ID" \
         '{id:$id, ts:$ts, thread:$thread,
           in_reply_to:(if $parent == "" then null else $parent end),
@@ -21143,7 +21155,8 @@ run_usage() {
         esac
     done
     if [ -n "$target" ]; then
-        _usage_session_detail "$target"
+        validate_session_ref "$target"
+        _usage_session_detail "$(_on_disk_session_name "$target")"
         return $?
     fi
 
@@ -21714,7 +21727,8 @@ run_tag() {
         add|rm) _tag_mutate "$cmd" "$@" ;;
         list|ls)
             if [ -n "${1:-}" ]; then
-                _tag_list_session "$1"
+                validate_session_ref "$1"
+                _tag_list_session "$(_on_disk_session_name "$1")"
             else
                 _tag_list_all
             fi
@@ -21763,7 +21777,8 @@ run_archive() {
             -*) error "Unknown archive option: $arg. Usage: cs -archive <name>... [--force]" ;;
             *)
                 [ -n "$arg" ] || error "Usage: cs -archive <name>... [--force] (empty session name)"
-                names+=("$arg") ;;
+                validate_session_ref "$arg"
+                names+=("$(_on_disk_session_name "$arg")") ;;
         esac
     done
     [ "${#names[@]}" -ge 1 ] || error "Usage: cs -archive <name>... [--force]"
@@ -21800,7 +21815,8 @@ run_unarchive() {
             -*) error "Unknown unarchive option: $arg. Usage: cs -unarchive <name>..." ;;
             *)
                 [ -n "$arg" ] || error "Usage: cs -unarchive <name>... (empty session name)"
-                names+=("$arg") ;;
+                validate_session_ref "$arg"
+                names+=("$(_on_disk_session_name "$arg")") ;;
         esac
     done
     [ "${#names[@]}" -ge 1 ] || error "Usage: cs -unarchive <name>..."
@@ -23638,11 +23654,6 @@ _encrypt_container_path() {  # session_name
 # Every precondition, checked before anything is written.
 _encrypt_refuse() {  # session_name
     local name="$1" dir meta sub container
-    [ "$(uname -s)" = "Darwin" ] || error "cs -encrypt needs macOS (diskutil); Linux is not supported yet."
-    case "$name" in
-        *@*) error "$name: encrypt the base session, not a feature worktree." ;;
-    esac
-    validate_session_name "$name"
     dir="$SESSIONS_ROOT/$name"
     [ -e "$dir" ] || [ -L "$dir" ] || error "No such session: $name"
     [ -L "$dir" ] && error "$name: an adopted session cannot be encrypted; its .cs/ lives in the project checkout."
@@ -24285,6 +24296,12 @@ _move_plain_conversations_under_mutex() {  # session_name, session_dir, plain_di
 run_encrypt() {
     [ $# -eq 1 ] || error "Usage: cs -encrypt <name>"
     local name="$1" meta container mnt sub taken=0 password="" again="" out transcripts moved move_rc=0 stayed=""
+    [ "$(uname -s)" = "Darwin" ] || error "cs -encrypt needs macOS (diskutil); Linux is not supported yet."
+    case "$name" in
+        *@*) error "$name: encrypt the base session, not a feature worktree." ;;
+    esac
+    validate_session_name "$name"
+    name=$(_on_disk_session_name "$name")
     _encrypt_refuse "$name"
     meta="$SESSIONS_ROOT/$name/.cs"
     # Hold the session lock while the password prompts run, so an open in
@@ -24510,19 +24527,40 @@ is_session_dir() {
     [ -d "$1/.cs" ] || [ -f "$1/CLAUDE.md" ]
 }
 
-# The name the session <name> finds has on disk. On a volume that ignores
-# letter case, Alpha finds the session alpha, and the lock, the name claude
-# is given and every other surface must say alpha. <name> itself when an
-# entry has exactly that name, or when nothing under the root matches it.
+# Validate typed names before command substitution, which strips final
+# newlines. A new feature inherits the base's spelling. An existing feature
+# keeps its own entry, even if an older cs wrote Alpha@task under base alpha.
 _on_disk_session_name() {  # name
-    if [ ! -e "$SESSIONS_ROOT/$1" ] && [ ! -L "$SESSIONS_ROOT/$1" ]; then
-        printf '%s\n' "$1"
-        return 0
+    local name="$1"
+    case "$name" in
+        *@*) name="$(_on_disk_entry_name "${name%%@*}")@${name#*@}" ;;
+    esac
+    _on_disk_entry_name "$name"
+}
+
+# Let the filesystem decide whether this spelling exists. An exact listing
+# always wins (Alpha and alpha can coexist). Pass the name literally to awk
+# and compare strings even for numeric names such as 01 and 1.
+_on_disk_entry_name() {  # name
+    local found=""
+    if [ -e "$SESSIONS_ROOT/$1" ] || [ -L "$SESSIONS_ROOT/$1" ]; then
+        found=$(ls -1A "$SESSIONS_ROOT" | env LC_ALL=C CS_ENTRY_NAME="$1" awk '
+            BEGIN { name = ENVIRON["CS_ENTRY_NAME"] }
+            ($0 "") == (name "") { exact = 1 }
+            found == "" && tolower($0) == tolower(name) { found = $0 }
+            END { if (!exact) print found }')
     fi
-    ls -1A "$SESSIONS_ROOT" | awk -v name="$1" '
-        ($0 "") == (name "") { exact = 1 }
-        found == "" && tolower($0) == tolower(name) { found = $0 }
-        END { print (exact || found == "") ? name : found }'
+    printf '%s\n' "${found:-$1}"
+}
+
+# Compare a legacy feature or run record with a resolved base. Distinct
+# adopted links to the same checkout still have separate session names.
+_feature_of_base() {  # feature, base
+    local prefix="${1%%@*}"
+    [ "$prefix" = "$2" ] || {
+        [ "$SESSIONS_ROOT/$prefix" -ef "$SESSIONS_ROOT/$2" ] &&
+            [ "$(_on_disk_entry_name "$prefix")" = "$2" ]
+    }
 }
 
 # The one name of the session the sessions-root entry <name> leads to: the
@@ -24943,7 +24981,11 @@ remove_session() {
             -*) error "Unknown remove option: $arg. Usage: cs -remove <session-name>... [--force [--delete-files]]" ;;
             *)
                 [ -n "$arg" ] || error "Usage: cs -remove <session-name>... [--force] (empty session name)"
-                names+=("$arg") ;;
+                case "$arg" in
+                    .|..|*/*|*$'\n'*) error "Invalid session name: $arg" ;;
+                esac
+                cs_refuse_claude_name "$arg"
+                names+=("$(_on_disk_session_name "$arg")") ;;
         esac
     done
     [ "${#names[@]}" -ge 1 ] || error "Usage: cs -remove <session-name>... [--force]"
@@ -25168,14 +25210,6 @@ _remove_one_session() {
     local force="${2:-}"
     local delete_files="${3:-}"
     [ -n "$session_name" ] || error "Refusing to remove an empty session name"
-
-    # Reject path traversal before any filesystem action: '.'/'..' and any
-    # name with a slash would resolve rm -rf outside the sessions root. A
-    # worktree name (<base>@<task>) has an @ but never a slash, so it passes.
-    case "$session_name" in
-        .|..|*/*) error "Invalid session name: $session_name" ;;
-    esac
-    cs_refuse_claude_name "$session_name"
 
     local session_dir="$SESSIONS_ROOT/$session_name"
 
@@ -26475,6 +26509,7 @@ launch_claude_code() {
     # Secrets still key to the base (cs_base, worktree local state only).
     local cs_base
     cs_base=$(_read_local_state "$session_dir/.cs/local/state" cs_base)
+    [ -z "$cs_base" ] || cs_base=$(_on_disk_entry_name "$cs_base")
     export CLAUDE_CODE_TASK_LIST_ID="$session_name"
     # Claude Code 2.1.233+ withholds the Task tools on Opus 4.8, Sonnet 5 and
     # Fable 5 unless the session opts in. The rotation wake, the walk-away
@@ -29434,10 +29469,12 @@ main() {
     # Validate inputs
     local wt_base="" wt_task=""
     if cs_split_worktree_name "$session_name"; then
-        wt_base="$CS_WT_BASE"
-        wt_task="$CS_WT_TASK"
+        wt_base=$(_on_disk_entry_name "$CS_WT_BASE")
+        session_name=$(_on_disk_entry_name "$wt_base@$CS_WT_TASK")
+        wt_task="${session_name#*@}"
     else
         validate_session_name "$session_name"
+        session_name=$(_on_disk_session_name "$session_name")
     fi
 
     # Parse session subcommands with a while loop to support flag combinations
@@ -29636,7 +29673,8 @@ main() {
                 # Validate the same way the launch path does, so a feature name with
                 # path separators is rejected before any filesystem lookup.
                 cs_split_worktree_name "$session_name@$1" >/dev/null
-                merge_feature="$1"
+                merge_feature=$(_on_disk_entry_name "$session_name@$1")
+                merge_feature="${merge_feature#*@}"
                 shift
                 ;;
             --force)
@@ -29671,8 +29709,6 @@ main() {
     if [ -n "$remote_mode" ] && [ -z "$remote_flag" ]; then
         error "--permission-mode is an option of --remote: cs $session_name --remote --permission-mode $remote_mode"
     fi
-    # A launch opens the session under the name it has on disk.
-    [ -n "$wt_base" ] || session_name=$(_on_disk_session_name "$session_name")
     local remote_in_window=""
     if [ -n "$remote_flag" ]; then
         [ -z "$force_flag" ] \

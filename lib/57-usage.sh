@@ -312,7 +312,8 @@ run_usage() {
         esac
     done
     if [ -n "$target" ]; then
-        _usage_session_detail "$target"
+        validate_session_ref "$target"
+        _usage_session_detail "$(_on_disk_session_name "$target")"
         return $?
     fi
 
