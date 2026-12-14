@@ -314,10 +314,10 @@ _adopt_subfolder() {
     _cs_lock "$root/.mutex.lock" 10 || error "cs -adopt: cannot lock checkout claims."
     local made_cs="" made_local=""
     if [ ! -d "$dir/.cs" ]; then
-        mkdir "$dir/.cs" && made_cs=yes || rc=1
+        mkdir "$dir/.cs" 2>/dev/null && made_cs=yes || rc=1
     fi
     if [ "$rc" = 0 ] && [ ! -d "$dir/.cs/local" ]; then
-        mkdir "$dir/.cs/local" && made_local=yes || rc=1
+        mkdir "$dir/.cs/local" 2>/dev/null && made_local=yes || rc=1
     fi
     if [ "$rc" = 0 ]; then
         _subfolder_add_lines "$file" "$rel" || rc=2
