@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ABOUTME: Runs one command with a disposable HOME and a pinned clone of cs.
-# ABOUTME: Rejects shadowed cs and the system Python before starting the command.
+# ABOUTME: Rejects shadowed cs and blocks python3 unless a stub is supplied.
 set -euo pipefail
 
 usage='Usage: tests/probe.sh --clone <path> [--stub-dir <dir>] -- <command ...>'
@@ -25,19 +25,23 @@ done
 
 # env treats a leading assignment as another setting, not a command.
 case "$1" in *=*) fail "expected a command, got $1" ;; esac
-path="${stub:+$stub:}$clone/bin"
+home=$(mktemp -d "${TMPDIR:-/tmp}/cs-probe.XXXXXX")
+trap 'rm -rf "$home"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+mkdir "$home/sessions" "$home/guard"
+cat > "$home/guard/python3" <<'GUARD'
+#!/bin/sh
+echo 'probe: /usr/bin/python3 is not allowed; put a python3 in --stub-dir' >&2
+exit 127
+GUARD
+chmod +x "$home/guard/python3"
+
+path="${stub:+$stub:}$home/guard:$clone/bin"
 for dir in /usr/bin /bin /usr/sbin /sbin /opt/homebrew/bin; do
     if [ -f "$dir/cs" ] && [ -x "$dir/cs" ]; then continue; fi
     path="$path:$dir"
 done
 cs=$(PATH="$path" command -v cs || true)
 [ "$cs" = "$clone/bin/cs" ] || fail "cs resolves to ${cs:-nothing}, expected $clone/bin/cs"
-python=$(PATH="$path" command -v python3 || true)
-[ "$python" != /usr/bin/python3 ] || fail "python3 resolves to $python"
-
-home=$(mktemp -d "${TMPDIR:-/tmp}/cs-probe.XXXXXX")
-trap 'rm -rf "$home"' EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
-mkdir "$home/sessions"
 /usr/bin/env -i HOME="$home" CS_SESSIONS_ROOT="$home/sessions" CS_BIN="$cs" PATH="$path" "$@"
