@@ -1735,7 +1735,7 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "6e77130c7e370be846cc521944cdfc1a682673f54dabda12e7dd83efd48b6895  bin/cs"
+    "aa76c675dcf22c32b4cce2a44487d45c9e8bf36fdec71cf29370c8d4a4402467  bin/cs"
     "403dbe41b970d6a527072096f38ceb9ac54b9982439f2dba6bf52e7d2082ff68  bin/cs-secrets"
     "bcd5dbf8328ea1991a871ecb19a5ffd84b94aeb0526d2da2f6e5f1d94f363818  bin/cs-statusline"
     "324691a50519294a125520ee96e279bb02a08b1a4c2e4804cf9347c617521044  bin/cs-subagent-statusline"
@@ -1749,12 +1749,12 @@ CS_PAYLOAD_SHA256=(
     "12f652d5dde509f2d6ed9922153210509e1dc3a809a6fe8abaca8d429b9f5910  hooks/prompt-rewriter-vendor.sh"
     "293b6da5250820f2247d1ba122cf4c732f0e987bc80cb8e7fe3500917d4f373f  hooks/wrap-sweep.md"
     "0d304935cf53b79ffa4fe35b1dc2eb7d64952f40f4bb632f642c494760e7ab9c  hooks/wrap-summary.md"
-    "70cdf69758d383a1a49a9dabb44ba4e43fd15ad4d64eb70d1f77f6b5deca7d32  hooks/unattended-guard.sh"
-    "21e7007b7143de677e267ec27beeacf2aafaa38069fdd65d0165a881b30135cd  hooks/unattended-policy.md"
+    "f2cada66ced6fea9d02002b4b7ba56fbd653caec33f7d5b52c556f935e6226a4  hooks/unattended-guard.sh"
+    "f031309054d78b4d029cc957eabdaa61e5f4dea27edaf59b5bba3d9e46158d11  hooks/unattended-policy.md"
     "96456fdef85868b4473ffd483a6ee97a4cede8bdda026d3f67ed431cdab635a3  hooks/unattended-check.sh"
     "508ae00cc03d60a1429435953e5c38898dedd8852345db78ac55732e77364197  hooks/session-start.sh"
     "cf6b276dadcef07de202dec014a775214778eff81713f836f9d2ffe3c7daf2f6  hooks/autosave-commits.sh"
-    "11c298f7995429cb8b395584b27b49b20432d033f74c2c269cee91213ba58ad3  hooks/stop-blocks.sh"
+    "9a9088ff02f7c4c5ebe1664870e84eb046e6d1b9ff08ee981e513160473dfabf  hooks/stop-blocks.sh"
     "db27ce31104a6ed6d083ce1c09d8ec9daa67782b795c23c18e552c65e4da2c39  hooks/stop-notices.sh"
     "2f256672f347530bc6824c8bc2e6a9f0272dd08b1839e198eff0e1b3d5a787ae  hooks/session-end.sh"
     "bf1cdbf270093f926a8cae23742f24d5b02b44322529cc33f22c7e99a0103bbd  hooks/subagent-context.sh"

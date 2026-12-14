@@ -46,4 +46,4 @@ The report the run ends with has a ## Harness problems section: each place where
 
 Commit your work to this branch as you go. It stays here until someone runs /finish.
 
-Only the verifier subagent writes .cs/local/unattended/notes/verdict.
+Give the verifier the exact prompt cs supplies. Its final message is the verdict. The SubagentStop hook records it from the matching transcript. Write no verdict file.

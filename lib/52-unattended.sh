@@ -24,9 +24,10 @@
 #     tools          a count of the run's tool calls, kept by the guard
 #     excluded       the programs Claude Code's settings let out of the
 #                    sandbox, which the guard denies; written at each start
+#     verify/prompt  the exact prompt Stop gives the verifier
+#     verify/verdict its final answer, copied by the SubagentStop guard
 #   notes/, at <session>/.cs/local/unattended/notes/: what the model writes
-#   (decisions.md, parked.md, report.md, the deliver/ pages and the
-#   verifier's verdict).
+#   (decisions.md, parked.md, report.md and the deliver/ pages).
 # /finish keeps notes/, facts.md and brief.md in the base's
 # .cs/local/unattended/<task>/ (<task>@2/ and on) before it removes both
 # (_unattended_keep_run).
@@ -1865,8 +1866,8 @@ _unattended_refused_start() {
 # Write run/settings.json from run/brief.md, whose ## Sandbox items the
 # launch has checked (_unattended_launch_precheck): the guard on PreToolUse
 # for the tools that write or run a command (Bash, Monitor, Write, Edit,
-# NotebookEdit), on every
-# PermissionRequest, on every PostToolUse and on every PreSkillShellCommand,
+# NotebookEdit), on every PermissionRequest, PostToolUse, SubagentStop
+# and PreSkillShellCommand,
 # each told its role, the run folder and the session directory;
 # disableSkillShellExecution, which keeps a skill's or slash command's inline
 # !`command` lines from running at all: Claude Code runs one through the
@@ -1913,6 +1914,7 @@ EOF
         --arg pre "$(_sq "$guard") pre $(_sq "$1") $(_sq "$2")" \
         --arg perm "$(_sq "$guard") perm $(_sq "$1") $(_sq "$2")" \
         --arg post "$(_sq "$guard") post $(_sq "$1") $(_sq "$2")" \
+        --arg verdict "$(_sq "$guard") verdict $(_sq "$1") $(_sq "$2")" \
         --arg skill "$(_sq "$guard") skill $(_sq "$1") $(_sq "$2")" \
         --arg hosts "$hosts" --arg folders "$folders" --argjson github "$UNATTENDED_DENIED_HOSTS" '
         def lines: split("\n") | map(select(length > 0));
@@ -1923,6 +1925,7 @@ EOF
                 PreToolUse: hook("Bash|Monitor|Write|Edit|NotebookEdit|Agent"; $pre; 10),
                 PermissionRequest: hook(""; $perm; 10),
                 PostToolUse: hook(""; $post; 5),
+                SubagentStop: hook(""; $verdict; 10),
                 PreSkillShellCommand: hook(""; $skill; 10)
             },
             skipDangerousModePermissionPrompt: true,
