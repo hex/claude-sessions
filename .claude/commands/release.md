@@ -33,7 +33,7 @@ git status -sb   # shows current branch and ahead/behind vs origin
 ```
 
 If you are not on `main`, or `main` is behind `origin/main`, STOP and ask the user
-via **AskUserQuestion** before proceeding — bumping, committing, and tagging from a
+via **AskUserQuestion** before proceeding. Bumping, committing, and tagging from a
 feature branch or a stale `main` puts the tag on the wrong commit (and Step 8c's bare
 `git push` may fail). Only continue once you are on `main` and up to date with origin.
 
@@ -100,7 +100,7 @@ Read the printed skip list for checks the release range depends on, including
 checks it did not add. The script cannot judge those dependencies.
 
 **Why this step exists.** 2026.8.10 and 2026.8.11 were both tagged on commits
-whose CI then went red, and both were repaired by the very next commit — so
+whose CI then went red, and both were repaired by the very next commit, so
 `main` recovered while the *tags* kept pointing at red. Both failures were
 Linux-only (a signed-`pid_t` split in `kill`, then a SIGPIPE race that only lost
 on a 2-core runner), and neither could reproduce on a macOS dev box. Local green
@@ -120,7 +120,7 @@ MONTH=$(date +%-m)  # No leading zero
 - If current version's YYYY.MM is older: reset to YYYY.M.1
 
 Update the VERSION line in `lib/00-header.sh`, then run `./build.sh --add-release-hashes`
-to regenerate `bin/cs` from the `lib/` fragments. `bin/cs` is assembled — never edit it directly.
+to regenerate `bin/cs` from the `lib/` fragments. `bin/cs` is assembled. Never edit it directly.
 
 The flag adds the sha256 of every file this release deploys under `~/.claude` to
 `CS_KNOWN_SHA256` in `lib/01-manifests.sh` before building, so a later install still
@@ -143,7 +143,7 @@ bash tests/test_install.sh
 - Every binary installed (`cs`, `cs-secrets`, `cs-statusline`, `cs-tui`) is removed by `run_uninstall()`
 - Every settings.json hook event configured by `install.sh` is cleaned up by `run_uninstall()`
 
-**Fix any drift immediately** — update `install.sh.in`, `lib/01-manifests.sh` or the `run_uninstall()` source in `lib/85-adopt-uninstall.sh` (then re-run `./build.sh` to regenerate bin/cs and install.sh), and docs/hooks.md before proceeding. Never hand-edit bin/cs or install.sh; both come out of `./build.sh`.
+**Fix any drift immediately**. Update `install.sh.in`, `lib/01-manifests.sh` or the `run_uninstall()` source in `lib/85-adopt-uninstall.sh` (then re-run `./build.sh` to regenerate bin/cs and install.sh), and docs/hooks.md before proceeding. Never hand-edit bin/cs or install.sh; both come out of `./build.sh`.
 
 ### 3. Review Documentation
 
@@ -163,14 +163,14 @@ Check these files for accuracy against the current code:
 - Missing new features added since last release
 
 **How to verify (do not skim):** for each doc, extract the commands, flags, and paths
-it names and grep them against the source to confirm each still exists — e.g.
+it names and grep them against the source to confirm each still exists, e.g.
 `grep -n -- '-secrets' bin/cs lib/*.sh`, or check a flag with `rg` across `bin/` and
 `lib/`. Then cross-check what changed since the previous release
 (`git log <PREV_TAG>..HEAD --oneline`, where PREV_TAG is
 `git tag --list 'v*' --sort=-version:refname | head -1`) against `README.md` so newly
 added features are documented. This turns "docs look accurate" into a checked claim.
 
-**Report before proceeding:** one line per doc — `checked / issues found / fixed` — so
+**Report before proceeding:** one line per doc (`checked / issues found / fixed`) so
 the review is auditable rather than a skim.
 
 **Fix any issues found** - update the documentation to match current code.
@@ -195,7 +195,7 @@ Invoke the `/simplify` skill via the Skill tool to review all pending changes fo
 The skill fans out three parallel review agents (reuse, quality, efficiency) over the diff and auto-applies fixes it finds. The ghost gate on the release commit (Step 8b) and its CI run (Step 8c) validate that nothing was broken.
 
 An empty working-tree diff is expected, not an anomaly, when the release's changes were
-already committed in earlier sessions (the normal case) — `/simplify` reviews only the
+already committed in earlier sessions (the normal case). `/simplify` reviews only the
 uncommitted diff, not the release's shipped content. Confirm the release content exists
 via `git log <PREV_TAG>..HEAD --oneline` (PREV_TAG =
 `git tag --list 'v*' --sort=-version:refname | head -1`) and move on. Only if BOTH the
@@ -208,7 +208,7 @@ working-tree diff and that commit range are empty, stop and confirm with the use
 step is the correctness gate. Skip it only when the release range
 touches documentation alone.
 
-Review everything the release ships — the committed range plus any
+Review everything the release ships, including the committed range plus any
 working-tree changes:
 
 ```bash
@@ -231,12 +231,12 @@ the code probes; that fixture-reaches-branch class is what this step exists to c
 Do not proceed until the Critical and Important findings are fixed (or
 dismissed as false positives, each with a stated reason). Minor findings may
 ship as follow-ups noted in the release notes or the narrative. For an
-unusually large or risky range, suggest the user run `/code-review ultra` —
-it is user-triggered and billed; never attempt to launch it yourself.
+unusually large or risky range, suggest the user run `/code-review ultra`.
+It is user-triggered and billed; never attempt to launch it yourself.
 
 **Rule-shaped changes need a measurement, not a reading.** If the range touches
-anything whose correctness is a claim about a population — a redaction or
-validation rule, a regex, a filter, a matcher, a classifier — one reviewer MUST
+anything whose correctness is a claim about a population (a redaction or
+validation rule, a regex, a filter, a matcher, a classifier), one reviewer MUST
 run it against the real population and report two numbers: how often it fires,
 and how often that firing is correct. Reading the diff is not enough and neither
 is a green suite.
@@ -288,10 +288,10 @@ git log "$PREV_TAG"..HEAD --oneline --no-merges
 ```
 
 If `PREV_TAG` is empty (first release, or the tag fetch failed), treat this as the
-first release: use the full `git log` and omit the Full Changelog compare link below —
-do not run `git log ""..HEAD`, which errors.
+first release: use the full `git log` and omit the Full Changelog compare link below.
+Do not run `git log ""..HEAD`, which errors.
 
-**Cross-check against CHANGELOG.md** to avoid duplicating already-released features. Read the previous release entry in CHANGELOG.md and verify that nothing in your draft was already shipped. This is critical when working tree changes accumulate across multiple sessions — features from earlier sessions may already be released even though the files show as modified in `git diff`.
+**Cross-check against CHANGELOG.md** to avoid duplicating already-released features. Read the previous release entry in CHANGELOG.md and verify that nothing in your draft was already shipped. This is critical when working tree changes accumulate across multiple sessions. Features from earlier sessions may already be released even though the files show as modified in `git diff`.
 
 - Group the commits into categories: **Features**, **Fixes**, **Docs**, **Other**
 - Draft release notes in markdown format with a `## What's Changed` heading
@@ -355,7 +355,7 @@ SHA=$(git rev-parse HEAD)
 ```
 
 **Inspect the `git status` output before `git add -A`.** If it shows files unrelated to
-the release — scratch scripts, test artifacts, `.DS_Store`, stray build output — do NOT
+the release (scratch scripts, test artifacts, `.DS_Store`, stray build output), do NOT
 use `-A`: stage the release files explicitly (`git add lib/00-header.sh
 lib/01-manifests.sh bin/cs install.sh hooks/cs-shared.sh CHANGELOG.md <docs you touched>`,
 plus every file under `hooks/`, `commands/`, `skills/` and `mods/` that Steps 2-7
@@ -451,6 +451,21 @@ sha. Do not tag until every job is `success`.
 
 ### 9. Create GitHub Release
 
+Just before creating the release, ask Alex to unlock Bitwarden and keep it
+unlocked through signing. It can lock during the CI wait. Once Alex confirms,
+print the release key fingerprint and list the keys using the same socket as Step 10.
+
+```bash
+ssh-keygen -lf "${RELEASE_SIGNING_KEY:-$HOME/.ssh/release-signing.pub}" && \
+  SSH_AUTH_SOCK="${RELEASE_SIGNING_AGENT:-$HOME/Library/Containers/com.bitwarden.desktop/Data/.bitwarden-ssh-agent.sock}" \
+    ssh-add -l
+```
+
+Confirm that the fingerprint (the second field of the first line) exactly
+matches the second field of a line from `ssh-add -l`. If either command fails
+or the fingerprint is missing, stop and tell Alex before creating the release.
+Repeat the check after the issue is resolved. Never publish until it passes.
+
 Create a GitHub release with the approved release notes using the `gh` CLI, on
 the commit Steps 8b and 8c judged:
 
@@ -460,6 +475,9 @@ gh release create vX.Y.Z --target "$SHA" --title "vX.Y.Z" --notes "$(cat <<'EOF'
 EOF
 )"
 ```
+
+Go straight to Step 10 after creation and sign as soon as the workflow and
+asset checks pass.
 
 `--target` takes the FULL sha; a short one fails with "target_commitish is
 invalid". It pins the tag to the release commit even when another commit (a
@@ -583,7 +601,7 @@ revoked key.
 
 - Do NOT skip the documentation review - it's the most important part
 - If you find significant documentation issues, list them before fixing
-- The version bump is a single Edit to the VERSION line in `lib/00-header.sh`, followed by `./build.sh --add-release-hashes` — never edit `bin/cs` directly (it is assembled, and CI fails if it drifts from `lib/`)
+- The version bump is a single Edit to the VERSION line in `lib/00-header.sh`, followed by `./build.sh --add-release-hashes`. Never edit `bin/cs` directly (it is assembled, and CI fails if it drifts from `lib/`)
 - Run `git status` before committing to verify what's being included
 - Create the GitHub release only after the release commit passed the ghost gate and every CI job, with `--target <full sha>`
 - Do NOT commit or push until release notes are approved
