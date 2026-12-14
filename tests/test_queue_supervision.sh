@@ -1135,6 +1135,47 @@ task two" "$(cat "$q/queue.done")" "$pct%: the task it worked is logged done onc
 # /clear was not the rotation's (the person ran it, or the session started
 # again), so no turn has worked the current task. It is handed out again,
 # unpopped, and the conversation, which did nothing wrong, is not declined.
+test_hand_back_ends_rotation() {
+    local row q store next c=44444444-4444-4444-8444-444444444444
+    for row in successor anonymous clear; do
+        _rot_session "back-$row"
+        q="$CLAUDE_SESSION_META_DIR/local"
+        store="$CLAUDE_SESSION_META_DIR/handoffs"
+        _rot_cleared "$store" "$q/pending-handoff"
+        mv "$store/2026-01-01-continue.md" "$store/old.md" || return 1
+        _rot_start "task one" "task two" "task three" || return 1
+        printf '20\n' > "$q/context-pct"
+        _rot_stop "$ROT_B" >/dev/null || return 1
+        assert_eq 2 "$(_qlen)" "$row: hand-back keeps both tasks" || return 1
+        assert_eq "task one" "$(cat "$q/queue.done")" "$row: no premature pop" || return 1
+        case "$row" in
+            successor)
+                _rot_handoff "$store" "$q/pending-handoff"
+                jq -c --arg id "$c" --arg dir "$CLAUDE_SESSION_DIR" '.session_id = $id | .cwd = $dir' \
+                    "$SCRIPT_DIR/fixtures/rotation/sessionstart-clear.json" \
+                    | CS_NO_ROTATION_WAKE=1 bash "$HOOKS_DIR/session-start.sh" >/dev/null || return 1
+                assert_eq "consumed_by: $c" "$(grep '^consumed_by:' "$store/2026-01-01-continue.md")" "second handoff loaded" || return 1
+                next=$c ;;
+            anonymous) next="" ;;
+            clear)
+                _rot_handoff "$store" "$q/pending-handoff"
+                printf '%s\n' "$ROT_B" > "$q/cs.forced"
+                "$CS_BIN" -queue clear >/dev/null || return 1
+                assert_eq "2026-01-01-continue.md" "$(cat "$q/pending-handoff")" "clear keeps the new handoff" || return 1
+                assert_eq "$ROT_B" "$(cat "$q/cs.forced")" "clear keeps the new force" || return 1
+                assert_eq 0 "$(_qlen)" "clear empties the queue" || return 1
+                assert_eq "task one" "$(cat "$q/queue.done")" "clear logs no completion" || return 1
+                assert_not_exists "$q/rotation" "clear leaves no rotation" || return 1
+                continue ;;
+        esac
+        _rot_stop "$next" >/dev/null || return 1
+        assert_eq 1 "$(_qlen)" "$row: the next Stop pops once" || return 1
+        assert_eq "task one
+task two" "$(cat "$q/queue.done")" "$row: task two done once" || return 1
+        assert_not_exists "$q/rotation" "$row: no rotation remains" || return 1
+    done
+}
+
 test_rewritten_handoff_does_not_clear_rotation() {
     _rot_session "rewritten"
     local q="$CLAUDE_SESSION_META_DIR/local" store="$CLAUDE_SESSION_META_DIR/handoffs"
@@ -1144,12 +1185,12 @@ test_rewritten_handoff_does_not_clear_rotation() {
     touch "$store/2026-01-01-continue.md" || return 1
     printf '20\n' > "$q/context-pct"
     _rot_stop "$ROT_B" >/dev/null || return 1
-    assert_eq "$ROT_A" "$(_rot_line 1)" "the earlier handoff leaves the rotation in place" || return 1
+    assert_not_exists "$q/rotation" "hand-back ends the rotation" || return 1
     assert_eq "0000000002-seed" "$(cat "$q/queue.current")" "same task" || return 1
     assert_eq "task one" "$(cat "$q/queue.done")" "no extra completion" || return 1
     assert_eq "2" "$(_qlen)" "nothing popped" || return 1
     _rot_stop "$ROT_B" >/dev/null || return 1
-    assert_not_exists "$q/rotation" "the reissued turn ended" || return 1
+    assert_not_exists "$q/rotation" "the rotation stays over" || return 1
     assert_eq "0000000003-seed" "$(cat "$q/queue.current")" "advanced once" || return 1
 }
 
@@ -1250,11 +1291,7 @@ test_other_conversation_that_did_not_load_the_handoff_gets_the_task_again() {
         assert_output_contains "$out" "cs task queue: the rotation did not run, so the run goes on in this conversation. Do this task now (2 remaining)." \
             "$row: the current task is handed out again" || return 1
         assert_output_contains "$out" "task two" "$row: the task is the current one" || return 1
-        if [ "$row" = consumed-before ]; then
-            assert_eq "reissued $ROT_B" "$(_rot_line 5)" "the resumed conversation got the task back" || return 1
-        else
-            assert_not_exists "$q/rotation" "$row: the rotation is over" || return 1
-        fi
+        assert_not_exists "$q/rotation" "$row: the rotation is over" || return 1
         assert_not_exists "$q/rotation-declined" "$row: nobody is declined" || return 1
         assert_eq "2" "$(_qlen)" "$row: nothing is popped" || return 1
         assert_eq "task one" "$(cat "$q/queue.done")" "$row: nothing more is logged done" || return 1
@@ -1313,6 +1350,7 @@ test_rotation_stop_without_a_conversation_id_is_the_rotating_ones() {
 run_test test_fresh_conversation_pops_the_task_it_worked_once
 run_test test_rotation_stop_without_a_conversation_id_is_the_rotating_ones
 run_test test_fresh_conversation_over_the_mark_rotates_again
+run_test test_hand_back_ends_rotation
 run_test test_rewritten_handoff_does_not_clear_rotation
 run_test test_other_conversation_before_the_rotation_passed_gets_the_task_again
 run_test test_clear_by_hand_that_loaded_the_handoff_pops_the_task_once
