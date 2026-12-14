@@ -321,11 +321,28 @@ test_worktreeinclude_list_refuses_when_perl_fails() {
     local bin="$TEST_TMPDIR/perl-bin" real row first second name base_dir output status expected n=0
     real=$(command -v perl) || { echo "  FAIL: no perl on PATH"; return 1; }
     mkdir -p "$bin"
+    # In the 2:2 row the second perl writes first. With shared stderr
+    # the first perl would overwrite that line at offset zero.
+    mkfifo "$bin/written" || return 1
     cat > "$bin/perl" << STUB
 #!/bin/sh
 case "\$*" in
-    *'s|^|./|'*) [ "\$STUB_PERL_FIRST" = real ] || { echo "stub perl: the first one failed" >&2; exit "\$STUB_PERL_FIRST"; } ;;
-    *'s|^\\./||'*) [ "\$STUB_PERL_SECOND" = real ] || { echo "stub perl: the second one failed" >&2; exit "\$STUB_PERL_SECOND"; } ;;
+    *'s|^|./|'*)
+        if [ "\$STUB_PERL_FIRST" != real ]; then
+            if [ "\$STUB_PERL_FIRST:\$STUB_PERL_SECOND" = 2:2 ]; then
+                read -r done < "$bin/written" || exit 3
+            fi
+            echo "stub perl: the first one failed" >&2
+            exit "\$STUB_PERL_FIRST"
+        fi ;;
+    *'s|^\\./||'*)
+        if [ "\$STUB_PERL_SECOND" != real ]; then
+            echo "stub perl: the second one failed" >&2
+            if [ "\$STUB_PERL_FIRST:\$STUB_PERL_SECOND" = 2:2 ]; then
+                echo written > "$bin/written"
+            fi
+            exit "\$STUB_PERL_SECOND"
+        fi ;;
 esac
 exec "$real" "\$@"
 STUB
