@@ -784,6 +784,9 @@ _unattended_write_excluded() {  # name, state
     managed=$(_unattended_managed_dir)
     user="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
     platform=$(_unattended_claude_platform)
+    # 2.1.346 names a hybrid cache but its strings do not establish another
+    # excludedCommands file. Keep the union even under managed-only policy:
+    # an extra denial is safer than omitting a trusted setting.
     for file in "$user" "$managed/managed-settings.json" \
         "$managed/managed-settings.d/"*.json "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/remote-settings.json"; do
         [ -e "$file" ] || [ -L "$file" ] || continue
