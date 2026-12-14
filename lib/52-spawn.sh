@@ -253,11 +253,10 @@ _spawn_precheck() {  # name, [window], [asker], [job]
 # How to reach the cs tmux session. tmux attach refuses to nest, so a caller
 # already inside tmux is told to switch-client instead.
 _spawn_attach_hint() {
-    if [ -n "${TMUX:-}" ]; then
-        printf 'tmux switch-client -t cs'
-    else
-        printf 'tmux attach -t cs'
-    fi
+    local program=tmux action=attach
+    [ -z "${CS_TMUX_BIN:-}" ] || program=$(_sq "$CS_TMUX_BIN")
+    [ -z "${TMUX:-}" ] || action=switch-client
+    printf '%s %s -t cs' "$program" "$action"
 }
 
 _spawn_window() {  # name, token
