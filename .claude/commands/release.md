@@ -28,7 +28,7 @@ Examples: `2026.1.42`, `2026.12.1`
 Before touching anything, verify you are releasing from the right point:
 
 ```bash
-git fetch origin 2>/dev/null
+git fetch --tags origin 2>/dev/null
 git status -sb   # shows current branch and ahead/behind vs origin
 ```
 
