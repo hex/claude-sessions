@@ -924,6 +924,11 @@ if [ -n "$ROTATION_HANDOFF" ]; then
         { print }
     ' "$HANDOFF_FILE" 2>&1 >/dev/null); then
         ROTATION_FLIP_REFUSAL=""
+        # A manual /clear can beat the Stop that records the armed name.
+        # Keep the receipt on the rotation itself so it expires with it.
+        if [ -f "$_marker_dir/rotation" ] && [ -z "$(sed -n '4,5p' "$_marker_dir/rotation")" ]; then
+            cs_append_inside "$_marker_dir/rotation" printf 'consumed %s\n' "$ROTATION_HANDOFF" || true
+        fi
         rm -f "$PENDING_MARKER" 2>/dev/null || true
     else
         ROTATION_FLIP_REFUSAL=${ROTATION_FLIP_REFUSAL%%$'\n'*}
