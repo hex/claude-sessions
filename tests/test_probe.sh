@@ -14,14 +14,12 @@ source "$SCRIPT_DIR/test_lib.sh"
 make_clone() {
     clone="$TEST_TMPDIR/fake clone"
     mkdir -p "$clone/bin" || return 1
-    # Keep system Python out of the success cases even on a stock Mac.
-    printf '#!/bin/sh\nexit 99\n' > "$clone/bin/python3"
     cat > "$clone/bin/cs" <<'CS'
 #!/bin/sh
 echo "$0"
 printf '%s\n' "$HOME" "$CS_SESSIONS_ROOT" "$CS_BIN" > "$0.facts"
 CS
-    chmod +x "$clone/bin/cs" "$clone/bin/python3"
+    chmod +x "$clone/bin/cs"
 }
 
 test_probe_runs_clone() {
@@ -65,18 +63,30 @@ a * \$HOME" "$out" "one literal argument" || return 1
     assert_not_exists "$home" "cleanup on failure" || return 1
 }
 
-test_probe_refuses_system_python() {
-    [ -x /usr/bin/python3 ] && [ ! -x /usr/bin/cs ] || return 0
+test_probe_guards_python_lookup() {
     make_clone || return 1
-    chmod -x "$clone/bin/python3" || return 1
     local rc=0 out
-    out=$(bash "$SCRIPT_DIR/probe.sh" --clone "$clone" -- true 2>&1) || rc=$?
-    assert_eq 2 "$rc" "refuse system Python" || return 1
-    assert_eq 'probe: python3 resolves to /usr/bin/python3' "$out" "Python path" || return 1
+    out=$(bash "$SCRIPT_DIR/probe.sh" --clone "$clone" -- /bin/echo ok 2>&1) || rc=$?
+    assert_eq 0 "$rc" "ordinary commands run without a Python stub" || return 1
+    assert_eq ok "$out" "echo output" || return 1
+
+    # A clone-local Python must also lose to the guard.
+    printf '#!/bin/sh\nexit 99\n' > "$clone/bin/python3"
+    chmod +x "$clone/bin/python3" || return 1
+    out=$(bash "$SCRIPT_DIR/probe.sh" --clone "$clone" -- python3 -c 1 2>"$TEST_TMPDIR/error") || rc=$?
+    assert_eq 127 "$rc" "blocked Python status" || return 1
+    assert_eq "" "$out" "no stdout" || return 1
+    assert_eq 'probe: /usr/bin/python3 is not allowed; put a python3 in --stub-dir' \
+        "$(cat "$TEST_TMPDIR/error")" "Python guard diagnostic" || return 1
+
+    printf '#!/bin/sh\necho "stub $*"\n' > "$TEST_TMPDIR/python3"
+    chmod +x "$TEST_TMPDIR/python3" || return 1
+    out=$(bash "$SCRIPT_DIR/probe.sh" --clone "$clone" --stub-dir "$TEST_TMPDIR" -- python3 -c 1 2>&1) || return 1
+    assert_eq 'stub -c 1' "$out" "explicit stub wins" || return 1
 }
 
 run_test test_probe_runs_clone
 run_test test_probe_rejects_shadow
 run_test test_probe_preserves_arguments_and_status
-run_test test_probe_refuses_system_python
+run_test test_probe_guards_python_lookup
 report_results
