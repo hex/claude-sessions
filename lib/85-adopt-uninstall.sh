@@ -281,12 +281,24 @@ _subfolder_add_lines() {
         lines_to_append="$lines_to_append$line"$'\n'
     done <<< "$rules"
     [ -n "$lines_to_append" ] || return 0
-    mkdir -p "$(dirname "$file")" || return 1
+    local info_dir="${file%/*}" made_info=""
+    if [ ! -d "$info_dir" ]; then
+        # The Git directory exists. Only a successful mkdir of the leaf
+        # makes this call responsible for removing it on failure.
+        if mkdir "$info_dir" 2>/dev/null; then
+            made_info=yes
+        else
+            [ -d "$info_dir" ] || return 1
+        fi
+    fi
     # Count newlines before command substitution can discard a final NUL.
     if [ -s "$file" ] && [ "$(tail -c 1 "$file" 2>/dev/null | wc -l)" -eq 0 ]; then
         lines_to_append=$'\n'"$lines_to_append"
     fi
-    printf '%s' "$lines_to_append" 2>/dev/null >> "$file"
+    if ! printf '%s' "$lines_to_append" 2>/dev/null >> "$file"; then
+        [ -z "$made_info" ] || rmdir "$info_dir" 2>/dev/null || :
+        return 1
+    fi
 }
 
 _adopt_subfolder() {
