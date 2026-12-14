@@ -559,7 +559,7 @@ test_recovery_refuses_blanket_restore_when_head_moved() {
     if ! grep -q "CRASH RECOVERY" <<< "$output"; then
         echo "  FAIL: should still surface CRASH RECOVERY context"; return 1
     fi
-    if grep -qF "checkout refs/worktree/cs/session/10000000-0000-0000-0000-000000000001 -- ." <<< "$output"; then
+    if grep -qF "To restore, run:" <<< "$output"; then
         echo "  FAIL: must NOT offer the blanket checkout restore once HEAD moved off the recorded base"; return 1
     fi
     if ! grep -q "HEAD has moved" <<< "$output"; then
@@ -598,7 +598,7 @@ test_recovery_offers_restore_when_base_matches() {
     if ! grep -q "CRASH RECOVERY" <<< "$output"; then
         echo "  FAIL: should surface CRASH RECOVERY context"; return 1
     fi
-    if ! grep -qF "checkout refs/worktree/cs/session/10000000-0000-0000-0000-000000000001 -- ." <<< "$output"; then
+    if ! grep -qF "checkout refs/worktree/cs/session/10000000-0000-0000-0000-000000000001 -- :/" <<< "$output"; then
         echo "  FAIL: should offer the blanket restore when the snapshot sits on current HEAD"; return 1
     fi
     if grep -q "HEAD has moved" <<< "$output"; then
@@ -717,7 +717,7 @@ test_recovery_legacy_ref_warns_unverifiable_not_moved() {
     if ! grep -q "CRASH RECOVERY" <<< "$output"; then
         echo "  FAIL: should surface CRASH RECOVERY context"; return 1
     fi
-    if grep -qF "checkout refs/worktree/cs/session/10000000-0000-0000-0000-000000000001 -- ." <<< "$output"; then
+    if grep -qF "To restore, run:" <<< "$output"; then
         echo "  FAIL: must NOT offer the blanket restore for an unverifiable (no-base) snapshot"; return 1
     fi
     if grep -q "HEAD has moved" <<< "$output"; then
@@ -1528,6 +1528,118 @@ run_test test_unborn_scoped_snapshots
 run_test test_snapshot_walk_lookup_errors
 run_test test_snapshot_walk_unreadable_entry
 run_test test_snapshot_walk_uses_disk_case
+
+_scope_resume() {
+    printf '{"session_id":"%s","source":"resume","cwd":"%s","hook_event_name":"SessionStart"}\n' "$_scope_id" "$1" |
+        CLAUDE_SESSION_DIR="$1" CLAUDE_SESSION_META_DIR="$1/.cs" bash "$HOOKS_DIR/session-start.sh" |
+        jq -r '.hookSpecificOutput.additionalContext'
+}
+
+_scope_restore() {
+    sed -n 's/.*To restore, run: //p' <<< "$1"
+}
+
+test_member_recovery_checks_only_member_history() {
+    local s="$CLAUDE_SESSION_DIR" context cmd
+    _scope_member game || return 1
+    _scope_save "$s/game" || return 1
+    echo lost > "$s/game/README.md"
+    echo peer >> "$s/README.md"
+    git -C "$s" commit -qam peer || return 1
+    context=$(_scope_resume "$s/game") || return 1
+    cmd=$(_scope_restore "$context")
+    assert_eq yes "${cmd:+yes}" "peer commit allows restore" || return 1
+    echo later >> "$s/README.md"
+    git -C "$s" commit -qam later || return 1
+    bash -c "$cmd" || return 1
+    assert_eq edited "$(cat "$s/game/README.md")" "later peer commit still allows restore" || return 1
+    assert_eq later "$(tail -1 "$s/README.md")" "restore leaves peer alone" || return 1
+}
+
+test_member_recovery_refuses_changed_folder() {
+    local s="$CLAUDE_SESSION_DIR" context cmd
+    _scope_member game || return 1
+    _scope_save "$s/game" || return 1
+    context=$(_scope_resume "$s/game") || return 1
+    cmd=$(_scope_restore "$context")
+    echo committed > "$s/game/README.md"
+    git -C "$s" add game/README.md && git -C "$s" commit -qm member || return 1
+    assert_eq "REFUSED: HEAD changed in this session. Restore per file." "$(bash -c "$cmd")" "late member commit blocks restore" || return 1
+    context=$(_scope_resume "$s/game") || return 1
+    assert_eq "" "$(_scope_restore "$context")" "member commit blocks offer" || return 1
+    assert_eq committed "$(cat "$s/game/README.md")" "member commit survives" || return 1
+}
+
+test_unborn_recovery_rechecks_first_commit() {
+    local s="$CLAUDE_SESSION_DIR" context cmd
+    git -C "$s" symbolic-ref HEAD refs/heads/unborn || return 1
+    _scope_save "$s" || return 1
+    context=$(_scope_resume "$s") || return 1
+    assert_eq "The snapshot was taken before the first commit." "$(grep '^The snapshot was taken' <<< "$context")" "unborn snapshot explained" || return 1
+    cmd=$(_scope_restore "$context")
+    git -C "$s" commit -qm first || return 1
+    assert_eq "REFUSED: HEAD changed in this session. Restore per file." "$(bash -c "$cmd")" "first commit blocks restore" || return 1
+    git -C "$s" rev-parse --verify "$_scope_ref" >/dev/null || return 1
+}
+
+test_parent_recovery_checks_members_twice() {
+    local s="$CLAUDE_SESSION_DIR" context cmd
+    _scope_save "$s" || return 1
+    context=$(_scope_resume "$s") || return 1
+    cmd=$(_scope_restore "$context")
+    _scope_member game || return 1
+    assert_eq "REFUSED: nested sessions changed or could not be checked. Restore per file." "$(bash -c "$cmd")" "late adoption blocks restore" || return 1
+    context=$(_scope_resume "$s") || return 1
+    assert_eq "Nested sessions changed or could not be checked. Restore per file." "$(grep '^Nested sessions' <<< "$context")" "adoption blocks offer" || return 1
+    assert_eq "" "$(_scope_restore "$context")" "no whole-session command" || return 1
+}
+
+test_parent_recovery_preserves_member_and_vault() {
+    local s="$CLAUDE_SESSION_DIR" context cmd
+    _scope_member 'art[1]' || return 1
+    mkdir "$s/vault" && ln -s ../../vault "$s/art[1]/.cs/private" || return 1
+    touch "$s/art[1]/file" "$s/vault/file"
+    git -C "$s" add -A && git -C "$s" commit -qm files || return 1
+    _scope_save "$s" || return 1
+    echo member > "$s/art[1]/file"
+    echo private > "$s/vault/file"
+    echo lost > "$s/README.md"
+    context=$(_scope_resume "$s") || return 1
+    cmd=$(_scope_restore "$context")
+    bash -c "$cmd" || return 1
+    assert_eq member "$(cat "$s/art[1]/file")" "member survives restore" || return 1
+    assert_eq private "$(cat "$s/vault/file")" "vault survives restore" || return 1
+    assert_eq edited "$(cat "$s/README.md")" "parent restored" || return 1
+}
+
+test_recovery_reports_but_leaves_deletions() {
+    local s="$CLAUDE_SESSION_DIR" context cmd
+    unlink "$s/.cs/memory/narrative.md" || return 1
+    _scope_save "$s" || return 1
+    echo current > "$s/.cs/memory/narrative.md"
+    context=$(_scope_resume "$s") || return 1
+    assert_eq "Deleted in snapshot (restore leaves these files in place): .cs/memory/narrative.md" "$(grep '^Deleted in snapshot' <<< "$context")" "deletions listed separately" || return 1
+    cmd=$(_scope_restore "$context")
+    bash -c "$cmd" || return 1
+    assert_eq current "$(cat "$s/.cs/memory/narrative.md")" "restore never deletes" || return 1
+}
+
+test_recovery_keeps_ref_on_git_error() {
+    local s="$CLAUDE_SESSION_DIR" context blob
+    blob=$(git -C "$s" hash-object -w README.md) || return 1
+    git -C "$s" update-ref "$_scope_ref" "$blob" || return 1
+    context=$(_scope_resume "$s") || return 1
+    assert_eq "CRASH RECOVERY: Git could not inspect the snapshot. Kept $_scope_ref for manual review." "$(sed -n 's/^--- \(CRASH RECOVERY:.*\)/\1/p' <<< "$context")" "inspection failure explained" || return 1
+    assert_eq "$blob" "$(git -C "$s" rev-parse "$_scope_ref")" "failed discovery keeps ref" || return 1
+}
+
+run_test test_member_recovery_checks_only_member_history
+run_test test_member_recovery_refuses_changed_folder
+run_test test_unborn_recovery_rechecks_first_commit
+run_test test_parent_recovery_checks_members_twice
+run_test test_parent_recovery_preserves_member_and_vault
+run_test test_recovery_reports_but_leaves_deletions
+run_test test_recovery_keeps_ref_on_git_error
 
 run_test test_autosave_creates_shadow_ref
 run_test test_autosave_keeps_edits_when_git_ignores_cs
