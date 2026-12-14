@@ -1,4 +1,5 @@
 {"type":"user","isSidechain":true,"message":{"role":"user","content":"Verify abc123"}}
-{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Checking"}]}}
-{"type":"user","message":{"role":"user","content":[{"type":"tool_result","content":"result"}]}}
-{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"FAIL abc123\n"},{"type":"text","text":"missing one\nmissing two"}]}}
+{"type":"attachment","attachment":{"type":"context"}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"thinking","thinking":"Checking"}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"FAIL abc123\nmissing one\nmissing two"}]}}
+{"type":"attachment","attachment":{"type":"context"}}
