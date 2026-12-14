@@ -99,14 +99,6 @@ search_sessions() {
     fi
 }
 
-# True when a directory is a cs session. A .cs/ directory marks the current
-# layout; a root CLAUDE.md marks a pre-.cs/ session that has not been migrated.
-# SESSIONS_ROOT also holds unrelated directories (editor config, an empty
-# worktrees holder) that carry neither.
-is_session_dir() {
-    [ -d "$1/.cs" ] || [ -f "$1/CLAUDE.md" ]
-}
-
 # The name the session <name> finds has on disk. On a volume that ignores
 # letter case, Alpha finds the session alpha, and the lock, the name claude
 # is given and every other surface must say alpha. <name> itself when an

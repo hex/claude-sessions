@@ -1529,6 +1529,71 @@ cs_run_state() {  # session name
     fi
     return 0
 }
+
+# True when a directory is a cs session. A .cs/ directory marks the current
+# layout; a root CLAUDE.md marks a pre-.cs/ session that has not been migrated.
+# SESSIONS_ROOT also holds unrelated directories (editor config, an empty
+# worktrees holder) that carry neither.
+is_session_dir() {
+    [ -d "$1/.cs" ] || [ -f "$1/CLAUDE.md" ]
+}
+
+# Bash can retain the case typed in a link on APFS. Use git's on-disk
+# spelling for pathspecs. NixOS and Guix may supply pwd only on PATH.
+_autosave_pwd() {
+    if [ -x /bin/pwd ]; then
+        PHYSICAL_PWD=/bin/pwd
+    else
+        PHYSICAL_PWD=$(type -P pwd) || return 1
+    fi
+}
+
+# Called in a command substitution from the physical repository root.
+# Bash tests hide errno. Check the listing and lookups in one batch so an
+# inaccessible session cannot silently become ordinary parent content.
+_autosave_nested_sessions() {  # top, sessions root
+    local top="$1" root="$2" entry ancestor folder
+    _autosave_pwd || return 1
+    perl -e '
+        my $root = shift;
+        opendir my $dh, $root or exit 1;
+        while (1) {
+            $! = 0;
+            my $name = readdir $dh;
+            if (!defined $name) { exit($! ? 1 : 0) }
+            next if $name eq "." || $name eq "..";
+            my $path = "$root/$name";
+            for my $p ($path, "$path/.cs", "$path/CLAUDE.md") {
+                next if stat $p;
+                exit 1 unless $!{ENOENT} || $!{ENOTDIR};
+                last if $p eq $path;
+            }
+        }
+    ' -- "$root" || return 1
+    unset CDPATH GLOBIGNORE
+    shopt -s dotglob nullglob
+    for entry in "$root"/*; do
+        [ -d "$entry" ] || continue
+        [ -x "$entry" ] || return 1
+        is_session_dir "$entry" || continue
+        cd -P -- "$entry" || return 1
+        ancestor=$PWD
+        while [ "$ancestor" != / ]; do
+            ancestor=${ancestor%/*}
+            if [ "${ancestor:-/}" -ef "$top" ]; then
+                folder=$("$PHYSICAL_PWD" -P && printf x) || return 1
+                folder=${folder%?x}
+                folder=${folder#"${top%/}/"}
+                # A line is one member. Never split one name into two scopes.
+                [[ "$folder" != /* && "$folder" != *$'\n'* ]] || return 1
+                printf '%s\n' "$folder"
+                break
+            fi
+            [ -n "$ancestor" ] || break
+        done
+        cd -P -- "$top" || return 1
+    done
+}
 # ABOUTME: cs's settings files: the allow-list of CS_* keys a file may set, the value checker, the
 # ABOUTME: KEY=value reader and the loader that fills unpinned keys. build.sh folds this into bin/cs and delivers it to hooks/cs-config.sh, hooks/cs-shared.sh and bin/cs-statusline.
 
