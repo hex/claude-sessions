@@ -401,8 +401,8 @@ QCURRENT_FILE="$QDIR/queue.current"
 # conversation that started the rotation, the nonce of its deadline wake (empty
 # until a Stop has passed on an armed handoff), how many Stops ended with no
 # handoff armed, and the name of the handoff the last Stop to pass found armed
-# (empty until one has). An optional fifth line records a manual /clear or
-# the recipient of a reissued task. queue.state reads draining throughout, so its readers
+# (empty until one has). An optional fifth line records the handoff consumed by
+# a manual /clear. queue.state reads draining throughout, so its readers
 # need not know a rotation from any other drain turn.
 QROTATION_FILE="$QDIR/rotation"
 # The conversations this drain may not rotate, one id to a line.
@@ -1741,19 +1741,6 @@ _rotation_cleared() {
     [ -f "$store/$handoff" ] && _handoff_consumed_here "$store/$handoff"
 }
 
-# A resumed consumer can have an unrelated handoff in the store. Keep
-# the rotation until the turn we explicitly give it has ended.
-_rotation_resumed_consumer() {
-    local store handoff
-    [ -z "$ROT_HANDOFF" ] && [ -f "$QUEUE/$QCUR" ] || return 1
-    command -v cs_handoff_dir >/dev/null 2>&1 || return 1
-    store=$(cs_handoff_dir "$META_DIR") || return 1
-    for handoff in "$store"/*; do
-        [ -f "$handoff" ] && _handoff_consumed_here "$handoff" && return 0
-    done
-    return 1
-}
-
 # Sixteen hex digits, from /dev/urandom when it can be read.
 _new_nonce() {
     local nonce
@@ -1799,8 +1786,7 @@ _rotation_record_pass() {
     _run_kill_point rotation-passed
 }
 
-# End a rotation that did not reach its /clear: unless retained for a
-# resumed consumer, the rotation file goes. A
+# End a rotation that did not reach its /clear: the rotation file goes, a
 # handoff it armed is disarmed, as the task it names is about to be worked
 # here, cs.forced no longer names the rotation's conversation, the tool
 # failures counted so far, which are the rotation turn's, are dropped, and the
@@ -1811,12 +1797,7 @@ _rotation_hand_back() {
     local task
     _handoff_disarm
     _rotation_unforce "$ROT_ID"
-    if [ "${1:-}" = reissue ]; then
-        cs_write_atomic "$QROTATION_FILE" printf '%s\n\n%s\n\nreissued %s\n' "$ROT_ID" "$ROT_STOPS" "$SESSION_ID" || _run_rm "$QROTATION_FILE"
-    else
-        _run_rm "$QROTATION_FILE"
-    fi
-    _run_rm "$QDIR/failures"
+    _run_rm "$QROTATION_FILE" "$QDIR/failures"
     [ -f "$QUEUE/$QCUR" ] || return 0
     task=$(cat "$QUEUE/$QCUR" 2>/dev/null || true)
     _stop_block "cs task queue: the rotation did not run, so the run goes on in this conversation. Do this task now ($QLEN remaining). ${QDONE_HINT:+$QDONE_HINT }$QFAIL_HINT
@@ -1846,9 +1827,7 @@ _rotation_resolve() {
     { IFS= read -r ROT_ID; IFS= read -r ROT_NONCE; IFS= read -r ROT_STOPS; IFS= read -r ROT_HANDOFF; IFS= read -r ROT_RECEIPT; } \
         < "$QROTATION_FILE" 2>/dev/null || true
     if [ -n "$SESSION_ID" ] && [ "$SESSION_ID" != "$ROT_ID" ]; then
-        if [ -z "$ROT_HANDOFF" ] && [ "$ROT_RECEIPT" = "reissued $SESSION_ID" ]; then
-            _run_rm "$QROTATION_FILE"
-        elif _rotation_cleared; then
+        if _rotation_cleared; then
             # Another conversation, which SessionStart loaded the
             # rotation's handoff into: the /clear came, and this Stop
             # ends the fresh conversation's first turn, which worked
@@ -1856,8 +1835,6 @@ _rotation_resolve() {
             # below pops that task; at or over the mark it then
             # rotates this conversation as it would any other.
             _run_rm "$QROTATION_FILE"
-        elif _rotation_resumed_consumer; then
-            _rotation_hand_back reissue
         else
             # Another conversation that loaded no handoff of the
             # rotation's: the person ran a /clear with none armed, or
