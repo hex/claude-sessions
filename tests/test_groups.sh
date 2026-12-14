@@ -1002,6 +1002,19 @@ test_group_add_compares_sessions_by_identity() {
     assert_eq "art" "$(cat "$CS_SESSIONS_ROOT/.groups/consent/studio")" "and so does the consent file" || return 1
 }
 
+# awk reads both spellings as the same number in a numeric comparison.
+test_group_add_keeps_the_spelling_of_a_numeric_member() {
+    create_test_session studio > /dev/null || return 1
+    create_test_session 3e8 > /dev/null || return 1
+    if [ ! -d "$CS_SESSIONS_ROOT/3E8" ]; then
+        SKIP_REASON="the volume tells letter case apart"
+        echo "  SKIP: $SKIP_REASON"
+        return 77
+    fi
+    _in_group studio add 3E8 --consent no > /dev/null || return 1
+    assert_eq "3e8" "$(cat "$CS_SESSIONS_ROOT/studio/.cs/local/group/members")" "the roster keeps the numeric member's spelling on disk" || return 1
+}
+
 # A session that is a member of a group does not become a group: its first
 # add is refused, naming the group it belongs to.
 test_group_add_refuses_in_a_session_that_is_a_member() {
@@ -3452,6 +3465,7 @@ run_test test_a_job_close_releases_its_claim_after_the_member_folder_is_made_aga
 run_test test_a_read_job_closes_as_done_with_the_sessions_root_inside_a_repository
 run_test test_a_whole_checkout_job_commits_with_the_sessions_root_inside_the_members_checkout
 run_test test_group_add_compares_sessions_by_identity
+run_test test_group_add_keeps_the_spelling_of_a_numeric_member
 run_test test_group_add_refuses_in_a_session_that_is_a_member
 run_test test_group_add_refuses_in_an_encrypted_session
 run_test test_a_job_commit_is_recorded_only_in_its_own_jobs_claim
