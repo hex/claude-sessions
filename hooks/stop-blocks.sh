@@ -3309,9 +3309,9 @@ _run_queue_gap() {  # when, seq, text
         || { _run_rm "$QDIR/queue.tmp/$fname.$$"; return 1; }
 }
 
-# V7 and V9: a failed round at <head>. Each failed check and each gap line of
-# a FAIL verdict is a gap, and "the verifier wrote no verdict" is one when
-# there is none; at least one is queued. The RUN_VERIFY_ROUNDS-th failed round
+# V7 and V9: queue each failed check and each gap line of a FAIL verdict.
+# With no verdict at <head>, queue instructions for the next attempt.
+# At least one gap is queued. The RUN_VERIFY_ROUNDS-th failed round
 # parks the run; any other queues the gaps, records running and hands out the
 # first. The round's sha goes, so the round after the gaps runs the checks
 # and asks the verifier again, at the same HEAD too.
@@ -3326,7 +3326,7 @@ _run_round_failed() {  # head, verdict word: PASS, FAIL or empty for none
     if [ ! -s "$RUN_VERIFY/failed" ]; then
         rounds=$(( $(_run_get verify-rounds) + 1 ))
         gaps=$(_run_check_gaps "$1"
-            [ -n "$2" ] || printf '%s\n' "the verifier wrote no verdict"
+            [ -n "$2" ] || printf '%s\n' "cs recorded no verdict: pass the verifier the prompt exactly as given, and its final message must start with the line PASS $1 or FAIL $1"
             [ "$2" != FAIL ] || sed -e '1d' -e 's/^[-*+][[:space:]]*//' "$RUN_VERIFY/verdict" 2>/dev/null | grep -v '^[[:space:]]*$' || true)
         [ -n "$gaps" ] || gaps="the verifier said FAIL; read $RUN_VERIFY/verdict"
         _run_set verify/failed "$rounds
