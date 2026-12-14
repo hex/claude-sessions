@@ -1795,6 +1795,19 @@ test_readopt_plain_as_subfolder_measures_mode() {
     done
 }
 
+test_subfolder_regular_cs_file_refusal() {
+    local repo="$TEST_TMPDIR/repo" out rc=0
+    git init -q "$repo" && mkdir "$repo/g2" || return 1
+    printf 'project data\n' > "$repo/g2/.cs"
+    cp "$repo/g2/.cs" "$TEST_TMPDIR/before" || return 1
+    out=$(cd "$repo/g2" && "$CS_BIN" -adopt g2 --yes 2>&1) || rc=$?
+    assert_eq 1 "$rc" || return 1
+    assert_eq 'Error: cs -adopt: cannot create local records for g2.' "$out" || return 1
+    [ -f "$repo/g2/.cs" ] && [ ! -L "$repo/g2/.cs" ] || return 1
+    cmp "$TEST_TMPDIR/before" "$repo/g2/.cs" || return 1
+}
+
+run_test test_subfolder_regular_cs_file_refusal
 run_test test_readopt_plain_as_subfolder_measures_mode
 run_test test_subfolder_failed_append_removes_new_info
 run_test test_subfolder_failed_append_keeps_existing_info
