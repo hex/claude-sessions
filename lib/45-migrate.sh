@@ -285,18 +285,36 @@ _refuse_worktree_of_encrypted_base() {  # base_name, base_dir
 # and cs -encrypt moves each into the vault.
 CS_PRIVATE_LOCAL_FILES="session.log scope-prompt.trace memory-index.snapshot memory-archive.snapshot mail
     queue queue.tmp queue.state queue.mode queue.done queue.current queue.accepted queue.failed queue.migrating
+    rotation rotation-declined wake stop-wake
     notifications.jsonl notifications.seen failures rewrite.trace pending-handoff
     finish-progress.json conversation-index"
+
+# A Stop interrupted between the rename and unlink can leave task text here.
+_private_local_names() {  # meta_dir
+    local path name
+    printf '%s\n' "$CS_PRIVATE_LOCAL_FILES"
+    for path in "$1/local"/queue.popping.*; do
+        name=${path##*/}
+        case "${name#queue.popping.}" in ''|*[!0-9]*) continue ;; esac
+        printf '%s\n' "${path##*/}"
+    done
+}
 
 # Once .cs/private holds a session's cs content files, a copy still in
 # .cs/local is plaintext the vault was meant to hold: an unmigrated log, or one
 # written by an older cs. Named rather than moved, since a move cannot remove
 # the copies backups and snapshots already hold.
 _refuse_plaintext_beside_private() {  # session_name, session_dir
-    local meta="$2/.cs" name
+    local meta="$2/.cs" name entries
     [ -e "$meta/private" ] || return 0
-    for name in $CS_PRIVATE_LOCAL_FILES; do
+    for name in $(_private_local_names "$meta"); do
         [ -e "$meta/local/$name" ] || continue
+        # Older encryptions left empty wake directories. Include hidden names
+        # and quote control characters so even a newline-only name counts.
+        if [ -d "$meta/local/$name" ] && [ ! -L "$meta/local/$name" ] \
+            && entries=$(env LC_ALL=C ls -Aq "$meta/local/$name" 2>/dev/null) && [ -z "$entries" ]; then
+            continue
+        fi
         error "$1: .cs/private keeps this session's cs files in its vault, but .cs/local still holds $name in plaintext. Move it into .cs/private or delete it, then reopen."
     done
     if [ -e "$meta/handoffs" ]; then

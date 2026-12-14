@@ -31,18 +31,19 @@ case "$SESSION_ID" in *[!A-Za-z0-9_-]*) SESSION_ID="" ;; esac
 # cur/, so the common case here is an event this hook does not own. The shape
 # test needs no session resolution, which is what lets it sit above the library
 # source; the precise per-session path check still happens below.
+FC_KIND=""
 if [ "$HOOK_EVENT" = "FileChanged" ]; then
-    case "$FC_PATH" in
-        # Any mailbox shape: an encrypted session's maildir sits behind
-        # .cs/private, and the watcher may report it at the vault's own path.
-        */mail/new/*.json) [ "$FC_EVENT" != "unlink" ] || exit 0 ;;
-        */.cs/local/rotation-kick/*.kick) [ "$FC_EVENT" != "unlink" ] || exit 0 ;;
-        # A rotation's deadline, in the cs-files directory as the mailbox is.
-        */wake/rotation-*) [ "$FC_EVENT" != "unlink" ] || exit 0 ;;
-        # A verify round's check run ending, in the same folder.
-        */wake/checks-*) [ "$FC_EVENT" != "unlink" ] || exit 0 ;;
-        # An unattended run's Stop that did not finish, in the same folder.
-        */wake/stop-*) [ "$FC_EVENT" != "unlink" ] || exit 0 ;;
+    [ "$FC_EVENT" != unlink ] || exit 0
+    # Shell globs cross slashes. Classify just the parent and basename once.
+    FC_DIR="${FC_PATH%/*}"
+    FC_NAME="${FC_PATH##*/}"
+    case "${FC_DIR##*/}/$FC_NAME" in
+        new/*.json)
+            case "$FC_DIR" in */mail/new) FC_KIND=mail ;; *) exit 0 ;; esac ;;
+        rotation-kick/*.kick) FC_KIND=kick ;;
+        wake/rotation-*) FC_KIND=rotation ;;
+        wake/checks-*) FC_KIND=checks ;;
+        wake/stop-*) FC_KIND=stop ;;
         *) exit 0 ;;
     esac
 fi
@@ -400,7 +401,8 @@ QCURRENT_FILE="$QDIR/queue.current"
 # conversation that started the rotation, the nonce of its deadline wake (empty
 # until a Stop has passed on an armed handoff), how many Stops ended with no
 # handoff armed, and the name of the handoff the last Stop to pass found armed
-# (empty until one has). queue.state reads draining throughout, so its readers
+# (empty until one has). An optional fifth line records the handoff consumed by
+# a manual /clear. queue.state reads draining throughout, so its readers
 # need not know a rotation from any other drain turn.
 QROTATION_FILE="$QDIR/rotation"
 # The conversations this drain may not rotate, one id to a line.
@@ -1142,9 +1144,9 @@ fi
 # Every command is guarded, for the reason the mail branch documents: under
 # errexit an incidental failure exiting 2 delivers a phantom wake carrying
 # whatever noise reached stderr. Exit 2 must be reachable only on purpose.
-if [ "$HOOK_EVENT" = "FileChanged" ] && [ "${FC_PATH%/*.kick}" != "$FC_PATH" ]; then
+if [ "$FC_KIND" = "kick" ]; then
     _kick_dir="$META_DIR/local/rotation-kick"
-    _kick_name="${FC_PATH##*/}"
+    _kick_name="$FC_NAME"
     # The path shape is not proof the document exists, and the watcher reports
     # the platform's own spelling — ask whether the file is in THIS session's
     # kick directory rather than whether the two strings agree.
@@ -1225,8 +1227,8 @@ fi
 #
 # Every command is guarded, for the reason the mail branch documents: exit 2
 # must be reachable only on purpose.
-if [ "$HOOK_EVENT" = "FileChanged" ] && [ "${FC_PATH%/wake/rotation-*}" != "$FC_PATH" ]; then
-    _wake_name="${FC_PATH##*/}"
+if [ "$FC_KIND" = "rotation" ]; then
+    _wake_name="$FC_NAME"
     # Ask whether the file is in THIS session's wake folder, as the kick does.
     [ -n "$QDIR" ] && [ -f "$QDIR/wake/$_wake_name" ] || exit 0
     _mail_is_lead || exit 0
@@ -1291,8 +1293,8 @@ fi
 # Sits above the mail branch, as the rotation deadline does. Every command is
 # guarded, for the reason the mail branch documents: exit 2 must be reachable
 # only on purpose.
-if [ "$HOOK_EVENT" = "FileChanged" ] && [ "${FC_PATH%/wake/checks-*}" != "$FC_PATH" ]; then
-    _wake_name="${FC_PATH##*/}"
+if [ "$FC_KIND" = "checks" ]; then
+    _wake_name="$FC_NAME"
     [ -n "$QDIR" ] && [ -f "$QDIR/wake/$_wake_name" ] || exit 0
     _mail_is_lead || exit 0
     _run_rm "$QDIR/wake/$_wake_name"
@@ -1335,8 +1337,8 @@ fi
 # dropped there would leave the run going with nothing to bring a Stop and
 # nobody told. A wake of a run given up already wakes nobody.
 # Sits above the mail branch, as the round's wake does.
-if [ "$HOOK_EVENT" = "FileChanged" ] && [ "${FC_PATH%/wake/stop-*}" != "$FC_PATH" ]; then
-    _wake_name="${FC_PATH##*/}"
+if [ "$FC_KIND" = "stop" ]; then
+    _wake_name="$FC_NAME"
     [ -n "$QDIR" ] && [ -f "$QDIR/wake/$_wake_name" ] || exit 0
     _mail_is_lead || exit 0
     _run_rm "$QDIR/wake/$_wake_name"
@@ -1365,7 +1367,7 @@ if [ "$HOOK_EVENT" = "FileChanged" ] && [ "${FC_PATH%/wake/stop-*}" != "$FC_PATH
     exit 2
 fi
 
-if [ "$HOOK_EVENT" = "FileChanged" ]; then
+if [ "$FC_KIND" = mail ]; then
     # Shape and unlink were triaged above, before the library source; this is
     # the precise check that the file belongs to THIS session's mailbox rather
     # than to another session that happens to share the layout.
@@ -1375,12 +1377,7 @@ if [ "$HOOK_EVENT" = "FileChanged" ]; then
     # THIS session's new/ rather than whether the two strings agree, so a real
     # arrival is not dropped for being described differently. Still precise:
     # the name must be a .json under a new/, and it must be one of ours.
-    _fc_name=""
-    case "$FC_PATH" in
-        */new/*.json) _fc_name="${FC_PATH##*/}" ;;
-        *) exit 0 ;;
-    esac
-    [ -n "$MAILDIR" ] && [ -n "$_fc_name" ] && [ -f "$MAILDIR/new/$_fc_name" ] || exit 0
+    [ -n "$MAILDIR" ] && [ -f "$MAILDIR/new/$FC_NAME" ] || exit 0
     _mail_is_lead || exit 0
     # The Stop path gets the queue rule free from its position below the drain,
     # which exits in every armed or draining branch except a lost pop, and that
@@ -1728,26 +1725,20 @@ _handoff_consumed_here() {  # handoff file
 # conversation's Stop: SessionStart loaded the rotation's handoff into this
 # conversation, which has therefore worked the current task. The handoff is
 # the one the rotation file names, in the store SessionStart consumes from.
-# A rotation no Stop of which passed names none; the handoff is then one in
-# the store this conversation consumed since the rotation began. SessionStart
-# rewrites the handoff it consumes, so one older than the rotation file was
-# consumed before it, by a conversation now resumed, and does not count.
+# With no passing Stop, only a receipt from SessionStart identifies it.
 _rotation_cleared() {
-    local store handoff
+    local store handoff="$ROT_HANDOFF"
     command -v cs_handoff_dir >/dev/null 2>&1 || return 1
     command -v _cs_is_plain_name >/dev/null 2>&1 || return 1
     store=$(cs_handoff_dir "$META_DIR") || return 1
-    if [ -n "$ROT_HANDOFF" ]; then
-        _cs_is_plain_name "$ROT_HANDOFF" || return 1
-        [ -f "$store/$ROT_HANDOFF" ] && _handoff_consumed_here "$store/$ROT_HANDOFF"
-        return
+    if [ -z "$handoff" ]; then
+        case "$ROT_RECEIPT" in
+            "consumed "*) handoff=${ROT_RECEIPT#consumed } ;;
+            *) return 1 ;;
+        esac
     fi
-    for handoff in "$store"/*; do
-        [ -f "$handoff" ] || continue
-        [ "$handoff" -ot "$QROTATION_FILE" ] && continue
-        _handoff_consumed_here "$handoff" && return 0
-    done
-    return 1
+    _cs_is_plain_name "$handoff" || return 1
+    [ -f "$store/$handoff" ] && _handoff_consumed_here "$store/$handoff"
 }
 
 # Sixteen hex digits, from /dev/urandom when it can be read.
@@ -1831,8 +1822,9 @@ _rotation_give_up() {
 # removes the rotation and returns, and the Stop goes on as any other. Reads
 # the current task from QCUR and the queue's length from QLEN.
 _rotation_resolve() {
+    local ROT_RECEIPT=""
     ROT_ID=""; ROT_NONCE=""; ROT_STOPS=""; ROT_HANDOFF=""
-    { IFS= read -r ROT_ID; IFS= read -r ROT_NONCE; IFS= read -r ROT_STOPS; IFS= read -r ROT_HANDOFF; } \
+    { IFS= read -r ROT_ID; IFS= read -r ROT_NONCE; IFS= read -r ROT_STOPS; IFS= read -r ROT_HANDOFF; IFS= read -r ROT_RECEIPT; } \
         < "$QROTATION_FILE" 2>/dev/null || true
     if [ -n "$SESSION_ID" ] && [ "$SESSION_ID" != "$ROT_ID" ]; then
         if _rotation_cleared; then

@@ -91,6 +91,26 @@ _assert_nothing_written() {  # name
     [ ! -e "$(_vault_path "$1")" ] || { echo "  FAIL: container created"; return 1; }
 }
 
+test_encrypt_rotation() {
+    _stubs
+    _populated_session enc
+    local s="$CS_SESSIONS_ROOT/enc/.cs" f
+    mkdir -p "$s/local/wake" || return 1
+    printf 'first\nabcd1234\n0\nh.md\n' > "$s/local/rotation"
+    printf 'earlier\n' > "$s/local/rotation-declined"
+    printf '123 abcdef12 1\n' > "$s/local/stop-wake"
+    printf 'interrupted task\n' > "$s/local/queue.popping.123"
+    : > "$s/local/wake/rotation-abcd1234"
+    cp -R "$s/local" "$TEST_TMPDIR/before" || return 1
+    _encrypt enc >/dev/null || return 1
+    for f in rotation rotation-declined stop-wake queue.popping.123 wake/rotation-abcd1234; do
+        cmp "$TEST_TMPDIR/before/$f" "$s/private/$f" || return 1
+    done
+    for f in rotation rotation-declined stop-wake queue.popping.123 wake; do
+        assert_not_exists "$s/local/$f" "$f left plaintext" || return 1
+    done
+}
+
 test_encrypt_refuses_off_macos() {
     _stubs
     create_test_session enc >/dev/null
@@ -822,6 +842,26 @@ test_open_keeps_an_earlier_pre_open_where_diskutil_has_no_image_verbs() {
 # mounted; a vault a running conversation holds stays mounted.
 _open() {  # name [answers] -> opens the session as a human at a terminal would; an open that mounts the vault reads $VAULT_PW_LINE first; the mount stub tracks attach/eject
     printf '%s' "${2:-}" | FAKE_MOUNT_FLAG="$TEST_TMPDIR/mounted" CS_ASSUME_TTY=1 "$CS_BIN" "$1"
+}
+
+test_open_allows_only_empty_legacy_wake() {
+    _encrypted_session enc || return 1
+    local wake="$CS_SESSIONS_ROOT/enc/.cs/local/wake" out rc=0
+    mkdir "$wake" || return 1
+    : > "$wake/.leftover"
+    out=$(NO_COLOR=1 CLAUDE_CODE_BIN="$(_claude_snapshot)" _open enc "$VAULT_PW_LINE" 2>&1) || rc=$?
+    assert_eq 1 "$rc" "a populated wake folder stops the open" || return 1
+    assert_eq "Error: enc: .cs/private keeps this session's cs files in its vault, but .cs/local still holds wake in plaintext. Move it into .cs/private or delete it, then reopen." \
+        "$(printf '%s\n' "$out" | tail -1)" "plaintext refusal names wake" || return 1
+
+    rm "$wake/.leftover" || return 1
+    : > "$FAKE_DISKUTIL_LOG"
+    rc=0
+    out=$(CLAUDE_CODE_BIN="$(_claude_snapshot)" _open enc "$VAULT_PW_LINE" 2>&1) || rc=$?
+    assert_eq 0 "$rc" "an empty legacy wake folder allows the open" || return 1
+    assert_dir "$wake" "the open leaves the folder in place" || return 1
+    assert_eq "image attach --stdinpassphrase --nobrowse --mountPoint $FAKE_MNT $(_vault_path enc)" \
+        "$(cat "$TEST_TMPDIR/during")" "the open reaches claude with the vault mounted" || return 1
 }
 
 test_open_that_stops_detaches_the_vault_it_mounted() {
@@ -1865,6 +1905,7 @@ test_session_end_waiter_leaves_a_busy_vault_mounted() {
     assert_eq "eject $FAKE_MNT" "$(cat "$FAKE_DISKUTIL_LOG")" "one plain detach, never -force" || return 1
 }
 
+run_test test_encrypt_rotation
 run_test test_encrypt_refuses_off_macos
 run_test test_encrypt_refuses_without_a_terminal
 run_test test_encrypt_refuses_a_live_session
@@ -1906,6 +1947,7 @@ run_test test_open_draws_the_vault_prompt_cs_hands_the_hook
 run_test test_open_ends_quietly_when_the_pre_open_was_cancelled
 run_test test_open_replaces_a_pre_open_another_cs_wrote
 run_test test_open_keeps_an_earlier_pre_open_where_diskutil_has_no_image_verbs
+run_test test_open_allows_only_empty_legacy_wake
 run_test test_open_that_stops_detaches_the_vault_it_mounted
 run_test test_open_that_stops_leaves_a_running_session_vault_mounted
 run_test test_open_that_stops_reads_the_lock_by_the_one_lock_rule

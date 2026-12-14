@@ -911,6 +911,7 @@ fi
 # cs_write_atomic drops every message past its link check, and the refusal
 # can be a link out of the session, a directory that cannot be written, or a
 # handoff gone between the resolution above and this write.
+ROTATION_RECEIPT_WARNING=""
 ROTATION_FLIP_REFUSAL=""
 if [ -n "$ROTATION_HANDOFF" ]; then
     HANDOFF_FILE="$HANDOFF_DIR/$ROTATION_HANDOFF"
@@ -924,6 +925,12 @@ if [ -n "$ROTATION_HANDOFF" ]; then
         { print }
     ' "$HANDOFF_FILE" 2>&1 >/dev/null); then
         ROTATION_FLIP_REFUSAL=""
+        # A manual /clear can beat the Stop that records the armed name.
+        # Keep the receipt on the rotation itself so it expires with it.
+        if [ -f "$_marker_dir/rotation" ] && [ -z "$(sed -n '4,5p' "$_marker_dir/rotation")" ]; then
+            cs_append_inside "$_marker_dir/rotation" printf 'consumed %s\n' "$ROTATION_HANDOFF" \
+                || ROTATION_RECEIPT_WARNING="WARNING: cs could not record the consumed handoff in .cs/${_marker_dir#"$META_DIR"/}/rotation. The next Stop may hand the task back."
+        fi
         rm -f "$PENDING_MARKER" 2>/dev/null || true
     else
         ROTATION_FLIP_REFUSAL=${ROTATION_FLIP_REFUSAL%%$'\n'*}
@@ -1081,6 +1088,11 @@ This fresh conversation continues rotated work. Read $HANDOFF_REL/$ROTATION_HAND
 Nothing has run yet. $ROTATION_START A BARE NUDGE — \"go\", \"continue\", \"ok\" — means begin: reconcile your native task list, which carried over from the previous conversation, with the handoff (mark what it says is done, add any next-step step that is missing, one task per step), then execute the next step and report what you did, without re-summarising it or asking which part to start with. A first message carrying its own content takes precedence over the handoff; answer that instead. $ROTATION_ASK
 
 Once that next step is done, append a \`## Successor report\` section to the end of $HANDOFF_REL/$ROTATION_HANDOFF_SHOWN: each thing you had to look up again, re-derive, or found wrong in the handoff, with how you found out, or \`none\`. Append only; never rewrite what the previous conversation wrote."
+    if [ -n "$ROTATION_RECEIPT_WARNING" ]; then
+        CONTEXT="${CONTEXT}
+
+$ROTATION_RECEIPT_WARNING"
+    fi
     if [ -n "$ROTATION_FLIP_REFUSAL" ]; then
         CONTEXT="${CONTEXT}
 

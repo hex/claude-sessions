@@ -46,7 +46,7 @@ _encrypt_moves() {  # meta_dir
     local meta="$1" f
     [ -e "$meta/memory" ] && echo "memory memory"
     [ -e "$meta/plans" ] && echo "plans plans"
-    for f in $CS_PRIVATE_LOCAL_FILES; do
+    for f in $(_private_local_names "$meta"); do
         [ -e "$meta/local/$f" ] && echo "local/$f private/$f"
     done
     for f in handoffs checkpoints narrative-archive; do
