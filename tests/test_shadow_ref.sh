@@ -1443,6 +1443,92 @@ echo "cs shadow ref autosave tests"
 echo "============================="
 echo ""
 
+_scope_id=22222222-2222-2222-2222-222222222222
+_scope_ref="refs/worktree/cs/session/$_scope_id"
+
+_scope_member() {
+    mkdir -p "$CLAUDE_SESSION_DIR/$1/.cs" || return 1
+    ln -s "$CLAUDE_SESSION_DIR/$1" "$CS_SESSIONS_ROOT/.$1" || return 1
+}
+
+_scope_save() {
+    CLAUDE_SESSION_DIR="$1" CLAUDE_SESSION_META_DIR="$1/.cs" _autosave_readme_edit "$_scope_id"
+}
+
+test_member_snapshot_starts_at_base() {
+    local s="$CLAUDE_SESSION_DIR"
+    _scope_member game || return 1
+    echo peer > "$s/README.md"
+    echo new > "$s/other"
+    git -C "$s" add README.md other || return 1
+    _scope_save "$s/game" || return 1
+    assert_eq $'.cs/memory/narrative.md\nREADME.md\ngame/README.md' "$(git -C "$s" ls-tree -r --name-only "$_scope_ref")" "only the member adds files" || return 1
+    assert_eq initial "$(git -C "$s" show "$_scope_ref:README.md")" "peer stays at base" || return 1
+}
+
+test_parent_snapshot_resets_members_and_vaults() {
+    local s="$CLAUDE_SESSION_DIR" m='art[1]'
+    _scope_member "$m" || return 1
+    echo old > "$s/$m/tracked"
+    git -C "$s" add -A && git -C "$s" commit -qm member || return 1
+    mkdir "$s/outer" "$s/inner" || return 1
+    ln -s ../outer "$s/.cs/private" || return 1
+    ln -s ../../inner "$s/$m/.cs/private" || return 1
+    echo staged > "$s/$m/tracked"
+    touch "$s/$m/new" "$s/$m/.cs/state" "$s/outer/a" "$s/inner/b"
+    git -C "$s" add -A || return 1
+    touch "$s/$m/later" "$s/art1"
+    _assert_autosave_tree $'.cs/memory/narrative.md\n.cs/private\nREADME.md\nart1\nart[1]/tracked' "parent omits member changes and both vaults" || return 1
+    assert_eq old "$(git -C "$s" show "$_scope_ref:$m/tracked")" "member reset to base" || return 1
+    assert_eq staged "$(git -C "$s" show ":$m/tracked")" "real index unchanged" || return 1
+    assert_eq 'cs-nested: \art\[1\]
+cs-excluded: \outer
+cs-excluded: \inner' "$(git -C "$s" log -1 --format=%B "$_scope_ref" | grep -E '^cs-(nested|excluded):')" "escaped scope trailers" || return 1
+}
+
+test_unborn_scoped_snapshots() {
+    local s="$CLAUDE_SESSION_DIR"
+    _scope_member game || return 1
+    git -C "$s" symbolic-ref HEAD refs/heads/unborn || return 1
+    touch "$s/game/new"
+    git -C "$s" add game/new || return 1
+    _scope_save "$s/game" || return 1
+    assert_eq $'game/README.md\ngame/new' "$(git -C "$s" ls-tree -r --name-only "$_scope_ref")" "unborn member starts empty" || return 1
+    _assert_autosave_tree $'.cs/memory/narrative.md\nREADME.md' "unborn parent starts empty" || return 1
+}
+
+test_snapshot_walk_lookup_errors() {
+    ln -s loop "$CS_SESSIONS_ROOT/loop" || return 1
+    _assert_autosave_skipped "a link loop prevents the snapshot" || return 1
+    ln -s missing "$CS_SESSIONS_ROOT/gone" || return 1
+    unlink "$CS_SESSIONS_ROOT/loop" || return 1
+    _assert_autosave_tree $'.cs/memory/narrative.md\nREADME.md' "dangling link is harmless" || return 1
+}
+
+test_snapshot_walk_unreadable_entry() {
+    local d="$CS_SESSIONS_ROOT/locked" rc=0
+    mkdir -p "$d/.cs" && chmod 000 "$d" || return 1
+    if [ -x "$d" ]; then rc=77; else _assert_autosave_skipped "unsearchable session stops snapshot" || rc=$?; fi
+    chmod 700 "$d" || return 1
+    return "$rc"
+}
+
+test_snapshot_walk_uses_disk_case() {
+    local s="$CLAUDE_SESSION_DIR"
+    mkdir -p "$s/game/.cs" || return 1
+    [ "$s/GAME" -ef "$s/game" ] || return 77
+    ln -s "$s/GAME" "$CS_SESSIONS_ROOT/alpha" || return 1
+    touch "$s/game/new"
+    _assert_autosave_tree $'.cs/memory/narrative.md\nREADME.md' "case alias still excludes game" || return 1
+}
+
+run_test test_member_snapshot_starts_at_base
+run_test test_parent_snapshot_resets_members_and_vaults
+run_test test_unborn_scoped_snapshots
+run_test test_snapshot_walk_lookup_errors
+run_test test_snapshot_walk_unreadable_entry
+run_test test_snapshot_walk_uses_disk_case
+
 run_test test_autosave_creates_shadow_ref
 run_test test_autosave_keeps_edits_when_git_ignores_cs
 run_test test_autosave_does_not_touch_main
