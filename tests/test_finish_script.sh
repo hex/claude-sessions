@@ -662,22 +662,29 @@ test_report_says_error_when_the_worktree_is_not_a_git_checkout() {
 # on disk; both sides get the same ones, so the content landed.
 test_report_checks_more_path_bytes_than_a_command_line_holds() {
     local sha out n blob dir base="$CS_SESSIONS_ROOT/myproj" wt="$CS_SESSIONS_ROOT/myproj@fix-auth"
-    plain_fixture
+    plain_fixture || return 1
     local limit bytes
     limit=$(getconf ARG_MAX) || return 1
     n=$((limit / 400))
-    blob=$(printf 'same\n' | git -C "$wt" hash-object -w --stdin)
+    blob=$(printf 'same\n' | git -C "$wt" hash-object -w --stdin) || return 1
     dir="$(printf '%0240d' 0 | tr 0 d)/$(printf '%0240d' 0 | tr 0 e)"
     awk -v n="$n" -v b="$blob" -v d="$dir" \
-        'BEGIN { for (i = 1; i <= n; i++) printf "100644 %s\t%s/f%06d\n", b, d, i }' > "$TEST_TMPDIR/index-info"
-    git -C "$wt" update-index --index-info < "$TEST_TMPDIR/index-info"
-    git -C "$wt" commit -q -m "many paths"
-    sha=$(git -C "$wt" rev-parse HEAD)
-    git -C "$base" update-index --index-info < "$TEST_TMPDIR/index-info"
-    git -C "$base" commit -q -m "the same paths"
+        'BEGIN { for (i = 1; i <= n; i++) printf "100644 %s\t%s/f%06d\n", b, d, i }' > "$TEST_TMPDIR/index-info" || return 1
+    git -C "$wt" update-index --index-info < "$TEST_TMPDIR/index-info" || return 1
+    git -C "$wt" commit -q -m "many paths" || return 1
+    sha=$(git -C "$wt" rev-parse HEAD) || return 1
+    git -C "$base" update-index --index-info < "$TEST_TMPDIR/index-info" || return 1
+    git -C "$base" commit -q -m "the same paths" || return 1
     bytes=$(git -C "$wt" diff --name-only -z HEAD^ HEAD | wc -c) || return 1
     [ "$bytes" -gt "$limit" ] || { echo "  FAIL: changed names take $bytes bytes, expected more than $limit"; return 1; }
-    out=$(report_for myproj fix-auth "$sha")
+    # The names live only in Git. Otherwise status treats every path as a
+    # deletion and the captured report itself exceeds ARG_MAX.
+    git -C "$wt" ls-tree -rz --name-only HEAD -- "$dir" | git -C "$wt" update-index --skip-worktree -z --stdin || return 1
+    out=$(report_for myproj fix-auth "$sha") || {
+        printf '  FAIL: finish report failed, last lines:\n'
+        printf '%s\n' "$out" | tail -10
+        return 1
+    }
     assert_eq "0" "$(key "$out" dirt_count)" "index-only paths add no deletion rows to the report" || return 1
     assert_eq "content-landed" "$(key "$out" retire)" "every path is on the base" || return 1
     assert_eq "$n" "$(key "$out" retire_paths_checked)" "and every one was checked" || return 1
