@@ -40,9 +40,9 @@ for suite in "$@"; do
         log="$out/$name-${version/./}.log"
         rc=0
         if [ "$version" = 5.3 ]; then
-            CS_TEST_REQUIRE_TOOLS=1 bash "$suite" > "$log" 2>&1 || rc=$?
+            bash "$suite" > "$log" 2>&1 || rc=$?
         else
-            CS_TEST_REQUIRE_TOOLS=1 PATH="/bin:/opt/homebrew/bin:$PATH" /bin/bash "$suite" > "$log" 2>&1 || rc=$?
+            PATH="/bin:/opt/homebrew/bin:$PATH" /bin/bash "$suite" > "$log" 2>&1 || rc=$?
         fi
         printf '%s bash=%s exit=%s\n' "$name" "$version" "$rc" >> "$out/summary"
         [ "$rc" = 0 ] || failed=1

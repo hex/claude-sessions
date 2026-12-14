@@ -17,8 +17,8 @@ test_gate_records_both_shells() {
     cp "$SCRIPT_DIR/gate_two_bash.sh" "$dir/" || return 1
     printf 'exit 9\n' > "$dir/test_lib.sh"
     printf 'echo red; echo error >&2; exit 3\n' > "$dir/test_a.sh"
-    printf 'echo "tools=$CS_TEST_REQUIRE_TOOLS"\n' > "$dir/test_b.sh"
-    bash "$dir/gate_two_bash.sh" --out "$out" || rc=$?
+    printf 'echo "tools=${CS_TEST_REQUIRE_TOOLS-unset}"\n' > "$dir/test_b.sh"
+    CS_TEST_REQUIRE_TOOLS="jq rg" bash "$dir/gate_two_bash.sh" --out "$out" || rc=$?
     assert_eq 1 "$rc" "red gate" || return 1
     assert_eq 'test_a.sh bash=5.3 exit=3
 test_a.sh bash=3.2 exit=3
@@ -28,10 +28,13 @@ DONE' "$(cat "$out/summary")" "both shells run even after failure" || return 1
     for log in 53 32; do
         assert_eq 'red
 error' "$(cat "$out/test_a.sh-$log.log")" "both streams" || return 1
-        assert_eq 'tools=1' "$(cat "$out/test_b.sh-$log.log")" "command setting" || return 1
+        assert_eq 'tools=jq rg' "$(cat "$out/test_b.sh-$log.log")" "command setting" || return 1
         assert_not_exists "$out/test_lib.sh-$log.log" "harness skipped" || return 1
     done
-    bash "$dir/gate_two_bash.sh" --out "$out/one" "$dir/test_b.sh" || return 1
+    (unset CS_TEST_REQUIRE_TOOLS; bash "$dir/gate_two_bash.sh" --out "$out/one" "$dir/test_b.sh") || return 1
+    for log in 53 32; do
+        assert_eq 'tools=unset' "$(cat "$out/one/test_b.sh-$log.log")" "no implicit tool list" || return 1
+    done
     assert_eq 'test_b.sh bash=5.3 exit=0
 test_b.sh bash=3.2 exit=0
 DONE' "$(cat "$out/one/summary")" "explicit selection" || return 1
