@@ -5969,6 +5969,40 @@ run_test test_run_check_run_started_by_v6_is_not_judged_in_the_same_stop
 run_test test_run_check_run_of_another_run_is_not_this_rounds
 run_test test_check_script_tells_an_exit_124_from_its_timeout
 run_test test_check_script_reports_an_item_killed_past_its_timeout_as_timed_out
+# Zero disables the inner timeout. The outer limit and the deadline still
+# count the configured duration once per item. Fix the clock for the sum.
+test_run_zero_timeout_uses_the_check_limit() {
+    _un_verifying zero '- `timeout 0 true`' '- `gtimeout 0 true`' '- `timeout 0s true`' '- `gtimeout 0m true`' || return 1
+    local run bin now commands deadline
+    run=$(_un_run)
+    bin="$TEST_TMPDIR/clock"
+    mkdir -p "$bin"
+    now=$(date +%s) || return 1
+    printf '%s\n' '#!/bin/sh' 'if [ "$1" = +%s ]; then echo '"$now"'; else exec /bin/date "$@"; fi' > "$bin/date"
+    chmod +x "$bin/date"
+    UN_PATH="$bin:$SCRIPT_DIR/../bin:$PATH" CS_UNATTENDED_CHECK_TIMEOUT=7 CS_UNATTENDED_CHECK_GRACE=3 _un_stop >/dev/null || return 1
+    commands=$(cat "$run/verify/commands") || return 1
+    deadline=$(cat "$run/verify/deadline") || return 1
+    _un_five_hour 90
+    _un_stop >/dev/null || return 1
+    assert_eq "$(printf '1\0377\037timeout 0 true\n2\0377\037gtimeout 0 true\n3\0377\037timeout 0s true\n4\0377\037gtimeout 0m true')" "$commands" "zero durations inherit seven seconds" || return 1
+    assert_eq "$((now + 4 * 7 + 3))" "$deadline" "deadline includes four fallback limits and grace" || return 1
+}
+
+test_run_hands_out_the_private_notes_path() {
+    _un_session private-notes || return 1
+    local PRIV="$CLAUDE_SESSION_META_DIR/private" out
+    mkdir -p "$PRIV/unattended/notes"
+    _arm_private_queue "one" "two"
+    out=$(_un_stop) || return 1
+    assert_eq ".cs/private/unattended/notes/parked.md" "$(printf '%s' "$out" | jq -r '.reason | capture("write what stopped it to (?<path>[^ ]+)").path')" "the failure hint names private notes" || return 1
+    _un_stop cs-task-failed >/dev/null || return 1
+    assert_file_exists "$PRIV/unattended/notes/parked.md" "Stop records the parked item there" || return 1
+    assert_not_exists "$CLAUDE_SESSION_META_DIR/local/unattended/notes/parked.md" "no second parked file" || return 1
+}
+
+run_test test_run_zero_timeout_uses_the_check_limit
+run_test test_run_hands_out_the_private_notes_path
 run_test test_run_item_timeout_counts_after_a_wh_call
 run_test test_run_done_when_list_markers_of_any_kind
 run_test test_run_end_stops_the_rounds_check_run_and_timer

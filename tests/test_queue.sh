@@ -1585,6 +1585,18 @@ run_test test_drain_draining_pops_and_injects_next
 run_test test_drain_skips_a_done_log_linked_out_of_the_session
 run_test test_drain_leaves_a_queue_linked_out_of_the_session_alone
 run_test test_kick_wake_past_a_linked_out_queue_carries_only_the_wake
+test_kick_names_the_private_notes_folder() {
+    local kick="$CLAUDE_SESSION_META_DIR/local/rotation-kick" run="$CS_SESSIONS_ROOT/.unattended/$CLAUDE_SESSION_NAME" wake rc=0
+    mkdir -p "$kick" "$run" "$CLAUDE_SESSION_META_DIR/private"
+    printf 'running\n' > "$run/state"
+    : > "$kick/rotation.kick"
+    wake=$(jq -nc --arg p "$kick/rotation.kick" '{hook_event_name:"FileChanged", file_path:$p, event:"add"}' \
+        | { CS_LEAD_PID=$$ CLAUDE_PID=$$ bash "$HOOKS_DIR/stop-blocks.sh" >/dev/null; } 2>&1) || rc=$?
+    assert_eq 2 "$rc" "the rotation wakes the session" || return 1
+    assert_eq ".cs/private/unattended/notes/parked.md." "${wake##*write it to }" "the kick uses private notes" || return 1
+}
+
+run_test test_kick_names_the_private_notes_folder
 run_test test_kick_wake_in_a_going_run_parks_what_needs_an_answer
 run_test test_drain_hands_out_nothing_from_a_queue_git_tracks
 run_test test_drain_hands_out_nothing_from_a_private_queue_git_tracks
