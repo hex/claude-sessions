@@ -3249,9 +3249,6 @@ PASSES
 test_guard_never_list_reads_the_workhorse_command() {
     local rule c
     _guarded_run
-    # wh * -- * needs a host. Allow the hostless form too.
-    awk '{ print } $0 == "- `wh * -- *`" { print "- `wh -- *`" }' "$(RUN)/brief.md" > "$(RUN)/brief.cut" \
-        && mv "$(RUN)/brief.cut" "$(RUN)/brief.md" || return 1
     while IFS='|' read -r rule c; do
         assert_eq "$(NEVER_DENIAL "$rule")" "$(_pre_bash "$c")" "$c" || return 1
         _assert_logged '{"event":"unattended_denied","hook":"PreToolUse","tool":"Bash","command":"'"$c"'","agent_id":"","rule":"never: '"$rule"'"}' \
@@ -3260,8 +3257,11 @@ test_guard_never_list_reads_the_workhorse_command() {
 git push|wh eris -- git push
 git push|wh -- git push origin HEAD
 git push|wh eris -- GIT_TRACE=1 git push
+git push|wh eris -- /usr/bin/git push
+git push|wh eris -- GIT PUSH
 gh write|wh eris -- gh pr merge 5
 sudo|wh eris -- sudo ls
+sudo|wh eris -- sudo rm -- x
 install.sh|wh eris -- bash install.sh
 cs -msg|wh eris -- cs -msg x
 CASES
@@ -3273,6 +3273,7 @@ CASES
         assert_eq "pass" "$(_pre_bash "$c")" "$c passes" || return 1
     done <<'PASSES'
 wh eris -- git status
+wh eris -- echo -- git push
 wh eris -- bash run-tests.sh
 wh eris -- ssh other git push
 PASSES
