@@ -327,10 +327,10 @@ test_fence_switches() (
     local item why
     for item in --bare --safe-mode CLAUDE_CODE_SIMPLE CLAUDE_CODE_SAFE_MODE CLAUDE_CODE_SUBPROCESS_ENV_SCRUB; do
         why=$(
-            case "$item" in --*) CLAUDE_CODE_BIN="claude $item" ;; *) export "$item=1" ;; esac
+            if [[ "$item" = --* ]]; then CLAUDE_CODE_BIN="claude $item"; else export "$item=1"; fi
             _fence_refusal game "$member" "$ref"
         ) || why=
-        assert_eq yes "$(case "$why" in *"$item"*) echo yes ;; esac)" "refuse $item" || return 1
+        assert_eq yes "$(if [[ "$why" = *"$item"* ]]; then echo yes; fi)" "refuse $item" || return 1
     done
 )
 
