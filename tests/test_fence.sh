@@ -389,4 +389,16 @@ test_fence_stop_once() (
 )
 
 run_test test_fence_stop_once
+
+test_fence_linked_state() (
+    _fixture || return 1
+    local entry
+    for entry in private narrative-archive; do
+        ln -s "$HOME" "$member/.cs/$entry" || return 1
+        assert_eq "game: linked bookkeeping path" "$(_fence_refusal game "$member" "$ref")" "refuse linked $entry at launch" || return 1
+        unlink "$member/.cs/$entry" || return 1
+    done
+)
+
+run_test test_fence_linked_state
 report_results
