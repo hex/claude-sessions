@@ -321,4 +321,18 @@ test_fence_relaunch() (
 )
 
 run_test test_fence_relaunch
+
+test_fence_switches() (
+    _fixture || return 1
+    local item why
+    for item in --bare --safe-mode CLAUDE_CODE_SIMPLE CLAUDE_CODE_SAFE_MODE CLAUDE_CODE_SUBPROCESS_ENV_SCRUB; do
+        why=$(
+            case "$item" in --*) CLAUDE_CODE_BIN="claude $item" ;; *) export "$item=1" ;; esac
+            _fence_refusal game "$member" "$ref"
+        ) || why=
+        assert_eq yes "$(case "$why" in *"$item"*) echo yes ;; esac)" "refuse $item" || return 1
+    done
+)
+
+run_test test_fence_switches
 report_results
