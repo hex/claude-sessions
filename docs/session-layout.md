@@ -217,7 +217,9 @@ Each conversation saves a snapshot under
 `refs/worktree/cs/session/<uuid>` after a Write or Edit. A session in a
 repository subfolder saves the working files under that folder. Everything
 outside it stays at the recorded commit. Its checkpoint lists changes in
-that folder only.
+that folder only. If Git ignores the member folder, autosave still records
+changes to tracked files there. If `git add` fails, the hook reports the
+error and keeps the previous snapshot.
 
 A session at the repository root leaves each nested session's folder at
 its committed version, even when the member has staged changes. It also

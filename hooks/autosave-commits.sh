@@ -310,9 +310,20 @@ autosave_to_shadow_ref() {
                 git --literal-pathspecs reset -q "$base" -- "${resets[@]}" || exit 1
             else
                 git read-tree "$base" || exit 1
+            fi 2>/dev/null
+            add_mode=-A
+            if [ ! "$SESSION_DIR" -ef "$top" ] && git check-ignore -q --no-index .; then
+                # -A rejects an ignored root. Update tracked paths only,
+                # leaving the base intact when there is nothing to update.
+                count=$(git ls-files -- "${paths[@]}" | wc -l) || exit 1
+                [ "$count" -gt 0 ] || exit 0
+                add_mode=-u
             fi
-            git add -A -- "${paths[@]}"
-        ) 2>/dev/null; then
+            if ! git add "$add_mode" -- "${paths[@]}"; then
+                echo "cs: autosave skipped because git add failed. The snapshot ref was left unchanged." >&2
+                exit 1
+            fi
+        ); then
             rm -f "$TEMP_INDEX"
             exit 0
         fi
