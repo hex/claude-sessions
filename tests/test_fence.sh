@@ -439,4 +439,20 @@ test_fence_early_roster() (
 )
 
 run_test test_fence_early_roster
+
+test_fence_settings_coverage() (
+    # A missing callback timeout must make the settings test fail.
+    _prepare_fence() {
+        HOOKS_DEPLOY_DIR=$(cd "$SCRIPT_DIR/../hooks" && pwd -P) || return 1
+        _CS_CLAUDE_ARGS=()
+        printf 'route: spawn\nsession: game\ngeneration: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nlaunch: token\n' > "$claim/taken"
+        _fence_launch_args game "$ref" || return 1
+        jq 'del(.hooks.Stop[0].hooks[0].timeout)' "$claim/fence.json" > "$claim/bad" && mv "$claim/bad" "$claim/fence.json"
+    }
+    local rc=0
+    test_fence_settings >/dev/null 2>&1 || rc=$?
+    assert_eq 1 "$rc" "settings test detects missing timeout" || return 1
+)
+
+run_test test_fence_settings_coverage
 report_results
