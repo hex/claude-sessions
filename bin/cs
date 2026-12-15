@@ -20699,7 +20699,7 @@ _fence_policy() (
         echo "$name: cannot verify ownership of .cs/claude-config"
         return 1
     fi
-    for p in .cs .cs/memory .cs/plans .cs/local .cs/local/job .cs/local/job/requests .claude; do
+    for p in .cs .cs/private .cs/narrative-archive .cs/memory .cs/plans .cs/local .cs/local/job .cs/local/job/requests .claude; do
         if [ -L "$folder/$p" ]; then
             echo "$name: linked bookkeeping path"
             return 1
