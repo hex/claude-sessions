@@ -1863,4 +1863,21 @@ STUB
 }
 run_test test_snapshot_failed_base_keeps_previous_ref
 
+test_recovery_only_deletions() {
+    local s="$CLAUDE_SESSION_DIR" context discard snapshot
+    unlink "$s/.cs/memory/narrative.md" || return 1
+    printf '{"session_id":"%s","tool_name":"Write","tool_input":{"file_path":"%s/README.md"}}\n' "$_scope_id" "$s" |
+        bash "$HOOKS_DIR/autosave-commits.sh" || return 1
+    snapshot=$(git -C "$s" rev-parse "$_scope_ref") || return 1
+    echo current > "$s/.cs/memory/narrative.md"
+    context=$(_scope_resume "$s") || return 1
+    assert_eq "Only deletions were recorded. There is nothing to restore." "$(grep '^Only deletions' <<< "$context")" "no restorable changes" || return 1
+    assert_eq "" "$(_scope_restore "$context")" "no empty checkout" || return 1
+    discard=$(sed -n 's/^To discard, run: //p' <<< "$context")
+    assert_eq "$(printf 'git -C %q update-ref -d %s %s' "$s" "$_scope_ref" "$snapshot")" "$discard" "discard inspected snapshot" || return 1
+    bash -c "$discard" || return 1
+    assert_eq current "$(cat "$s/.cs/memory/narrative.md")" "deleted file survives discard" || return 1
+}
+run_test test_recovery_only_deletions
+
 report_results
