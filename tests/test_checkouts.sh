@@ -1045,4 +1045,21 @@ test_fenced_gate_by_identity() (
 
 run_test test_fenced_gate_by_identity
 
+test_release_beside_unknown() (
+    local folder key base rc=0 out
+    _reservation_fixture || return 1
+    _reserve paint game art/ || return 1
+    mkdir "$base/fenced/unknown" || return 1
+    echo unknown > "$base/fenced/unknown/claim" || return 1
+    echo keep > "$base/fenced/state" || return 1
+    out=$(_claim_release "$key/fenced/studio@paint" studio paint 2>&1) || rc=$?
+    assert_eq 0 "$rc" "own reservation released" || return 1
+    assert_eq "" "$out" "no false failure" || return 1
+    assert_not_exists "$base/fenced/studio@paint" "own facts gone" || return 1
+    assert_eq unknown "$(cat "$base/fenced/unknown/claim")" "unknown untouched" || return 1
+    assert_eq keep "$(cat "$base/fenced/state")" "shared history retained" || return 1
+)
+
+run_test test_release_beside_unknown
+
 report_results
