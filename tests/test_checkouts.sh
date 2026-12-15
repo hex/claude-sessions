@@ -755,4 +755,36 @@ test_fenced_peer_history() (
 
 run_test test_fenced_peer_history
 
+test_fenced_take_cleanup() (
+    local folder key base a b gen token rc=0 out
+    _reservation_fixture || return 1
+    _reserve paint game art/ || return 1
+    _reserve sound audio music/ || return 1
+    a="$key/fenced/studio@paint"
+    b="$key/fenced/studio@sound"
+    gen=$(_claim_generation "$base/fenced/studio@paint") || return 1
+    token="$SESSIONS_ROOT/.checkouts/.takers/game"
+    out=$(cs_checkout_status() { return 1; }; _claim_take "$a" studio paint spawn game "$gen" 2>&1) || rc=$?
+    assert_eq 1 "$rc" "failed snapshot" || return 1
+    assert_eq "Error: git status failed in $folder; no snapshot taken" "$out" "initialization failed" || return 1
+    assert_not_exists "$base/fenced/studio@paint/taken" "taken published last" || return 1
+    ( _claim_release "$a" studio paint stale ) || return 1
+    assert_file_exists "$token" "wrong generation cannot cancel" || return 1
+    ( _claim_release "$a" studio paint "$gen" ) || return 1
+    assert_not_exists "$token" "cancelled exact token" || return 1
+    _reserve paint game art/ || return 1
+    ( _claim_take "$a" studio paint spawn game "$(_claim_generation "$base/fenced/studio@paint")" ) || return 1
+    ( _claim_take "$b" studio sound spawn audio "$(_claim_generation "$base/fenced/studio@sound")" ) || return 1
+    printf 'done\n' > "$SESSIONS_ROOT/studio/.cs/local/jobs/paint/outcome" || return 1
+    ( _claim_release "$a" studio paint ) || return 1
+    assert_not_exists "$token" "closed take retired" || return 1
+    assert_file_exists "$base/fenced/head" "peer keeps head" || return 1
+    assert_file_exists "$base/fenced/branch" "peer keeps branch" || return 1
+    printf 'done\n' > "$SESSIONS_ROOT/studio/.cs/local/jobs/sound/outcome" || return 1
+    ( _claim_release "$b" studio sound ) || return 1
+    assert_not_exists "$base/fenced" "last release removes history" || return 1
+)
+
+run_test test_fenced_take_cleanup
+
 report_results
