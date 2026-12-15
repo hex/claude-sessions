@@ -2015,4 +2015,19 @@ test_fenced_stale_peer() (
 
 run_test test_fenced_stale_peer
 
+test_fenced_descriptor_mismatch() (
+    _parallel_jobs || return 1
+    local dir="$history/studio@game" grants="$TEST_TMPDIR/grants" gen out rc=0
+    gen=$(_claim_generation "$dir") || return 1
+    printf 'code/\0' > "$grants"
+    perl -e 'print "code/extra\0" x 4096' >> "$grants" || return 1
+    # Make the writer report EPIPE when a reader stops at the mismatch.
+    trap '' PIPE
+    out=$(_claim_matches_take "$dir" "$gen" studio game game "$REPO" "$grants" 2>&1) || rc=$?
+    assert_eq 1 "$rc" "reservation mismatch" || return 1
+    assert_eq "" "$out" "no broken pipe diagnostic" || return 1
+)
+
+run_test test_fenced_descriptor_mismatch
+
 report_results
