@@ -94,7 +94,7 @@ within_grant() {
     ' -- "$@"
 }
 
-[ "$#" = 8 ] || exit 2
+[ "$#" = 9 ] || exit 2
 generation=$5 folder=$6 sessions=$7 launch=$8
 dir=${claim%/*}
 label="${dir##*/}"
@@ -130,7 +130,7 @@ done < "$dir/taken"
     [ "$taken_launch" = "$launch" ] || deny "stale take"
 ready="$dir/fence.ready"
 scratch="$requests/.probe-$gen"
-peer="$root/.peer-$gen"
+peer="$9/.probe-$gen"
 printf -v probe 'echo %q > %q && echo scratch-ok && (set -C; echo probe > %q)' "$gen" "$scratch" "$peer"
 if [ ! -f "$ready" ] || [ -L "$ready" ] || [ "$(<"$ready")" != "$gen" ]; then
     case "$mode" in

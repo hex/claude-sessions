@@ -20784,7 +20784,7 @@ _fence_complement() {
 
 _fence_settings_json() {
     local folder="$1" root="$2" dir="$3" session="$4" writes="$5" generation="$6"
-    local w guard args deny allow path entry
+    local w guard args deny allow path entry peer="" candidate group roster
     local -a grants=() inside=()
     guard="$HOOKS_DEPLOY_DIR/fence-guard.sh"
     [ -x "$guard" ] && [ ! -L "$guard" ] || return 1
@@ -20801,7 +20801,23 @@ _fence_settings_json() {
         case "$path" in "$folder"/*) inside+=("${path#"$folder"/}") ;; esac
     done
     allow=$(printf '%s\n' "${grants[@]}") || return 1
+    group=${dir##*/}
+    roster=$(_group_members "$SESSIONS_ROOT/${group%@*}") || return 1
+    while IFS= read -r entry; do
+        (validate_session_name "$entry") >/dev/null 2>&1 || return 1
+        candidate=$(cd -P -- "$SESSIONS_ROOT/$entry" && /bin/pwd -P) || return 1
+        [ -d "$candidate/.cs" ] && [ ! "$candidate" -ef "$folder" ] || continue
+        case "$candidate" in "$root"/*) ;; *) continue ;; esac
+        for path in "${grants[@]}"; do
+            case "$candidate/" in "$path/"*) continue 2 ;; esac
+            case "$path/" in "$candidate/"*) continue 2 ;; esac
+        done
+        peer=$candidate
+        break
+    done <<< "$roster"
+    [ -n "$peer" ] || return 1
     deny=$(
+        printf '%s\n' "$peer"
         if [ -d "$root/.git/lfs" ] && [ ! -L "$root/.git/lfs" ]; then
             _unattended_all_but "$root/.git/" lfs || exit 1
         else
@@ -20814,7 +20830,7 @@ _fence_settings_json() {
         done
         _fence_complement "$folder" "${inside[@]}"
     ) || return 1
-    args="$(_sq "$session") $(_sq "$folder/.cs/local/job/requests") $(_sq "$dir/claim") $(_sq "$generation") $(_sq "$folder") $(_sq "$SESSIONS_ROOT") $(_sq "$7")"
+    args="$(_sq "$session") $(_sq "$folder/.cs/local/job/requests") $(_sq "$dir/claim") $(_sq "$generation") $(_sq "$folder") $(_sq "$SESSIONS_ROOT") $(_sq "$7") $(_sq "$peer")"
     jq -n --arg allow "$allow" --arg deny "$deny" --arg guard "$(_sq "$guard")" --arg args "$args" '
       def hook($match;$mode): [{matcher:$match,hooks:[{type:"command",timeout:10,command:($guard+" "+$mode+" "+$args)}]}];
       ($deny | split("\n") | unique) as $paths |

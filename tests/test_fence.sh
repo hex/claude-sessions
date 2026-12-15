@@ -90,10 +90,10 @@ test_fence_drain() (
     echo "$CS_FENCE_GENERATION" > "$claim/fence.ready"
     : > "$requests/.stage"
     for mode in post stop; do
-        "$BASH" "$guard" "$mode" game "$requests" "$claim/claim" "$CS_FENCE_GENERATION" "$member" "$SESSIONS_ROOT" token <<< '{}' || return 1
+        "$BASH" "$guard" "$mode" game "$requests" "$claim/claim" "$CS_FENCE_GENERATION" "$member" "$SESSIONS_ROOT" token "$top/peer" <<< '{}' || return 1
         assert_not_exists "$HOME/drained" "no idle drain" || return 1
         : > "$requests/one"
-        "$BASH" "$guard" "$mode" game "$requests" "$claim/claim" "$CS_FENCE_GENERATION" "$member" "$SESSIONS_ROOT" token <<< '{}' || return 1
+        "$BASH" "$guard" "$mode" game "$requests" "$claim/claim" "$CS_FENCE_GENERATION" "$member" "$SESSIONS_ROOT" token "$top/peer" <<< '{}' || return 1
         assert_eq "-commit-requests game" "$(cat "$HOME/drained")" "trusted session" || return 1
         rm "$requests/one" "$HOME/drained" || return 1
     done
