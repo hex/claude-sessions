@@ -1762,4 +1762,26 @@ test_parent_case_rename() {
 }
 run_test test_parent_case_rename
 
+test_recovery_refuses_directory_conflicts() {
+    local s="$CLAUDE_SESSION_DIR" context cmd
+    mkdir "$s/item" || return 1
+    echo saved > "$s/item/file"
+    _scope_save "$s" || return 1
+    context=$(_scope_resume "$s") || return 1
+    cmd=$(_scope_restore "$context")
+    unlink "$s/item/file" && rmdir "$s/item" || return 1
+    echo live > "$s/item"
+    context=$(_scope_resume "$s") || return 1
+    assert_eq "File and directory paths conflict. Restore per file." "$(grep '^File and directory' <<< "$context")" "file blocks directory" || return 1
+    assert_eq "" "$(_scope_restore "$context")" "no destructive restore" || return 1
+    assert_eq "REFUSED: File and directory paths conflict. Restore per file." "$(bash -c "$cmd")" "late conflict blocks restore" || return 1
+    assert_eq live "$(cat "$s/item")" "file survives" || return 1
+    _scope_save "$s" || return 1
+    unlink "$s/item" && mkdir "$s/item" || return 1
+    context=$(_scope_resume "$s") || return 1
+    assert_eq "File and directory paths conflict. Restore per file." "$(grep '^File and directory' <<< "$context")" "directory blocks file" || return 1
+    assert_eq "" "$(_scope_restore "$context")" "no directory replacement" || return 1
+}
+run_test test_recovery_refuses_directory_conflicts
+
 report_results
