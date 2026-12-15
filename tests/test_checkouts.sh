@@ -695,4 +695,35 @@ test_fenced_take() (
 
 run_test test_fenced_take
 
+test_fenced_take_preconditions() (
+    local folder key base ref gen rc=0 out token
+    _reservation_fixture || return 1
+    _reserve paint game art/ || return 1
+    ref="$key/fenced/studio@paint"
+    gen=$(_claim_generation "$base/fenced/studio@paint") || return 1
+    out=$(_claim_take "$ref" studio paint spawn game stale 2>&1) || rc=$?
+    assert_eq 1 "$rc" "generation changed" || return 1
+    assert_eq "Error: fenced reservation for studio/paint changed; job not taken" "$out" "generation diagnostic" || return 1
+    rc=0
+    out=$(force=true _claim_take "$ref" studio paint spawn game "$gen" 2>&1) || rc=$?
+    assert_eq 1 "$rc" "forced open" || return 1
+    assert_eq "Error: a forced open cannot take fenced job studio/paint" "$out" "collision" || return 1
+    token="$SESSIONS_ROOT/.checkouts/.takers/game"
+    mkdir -p "${token%/*}" || return 1
+    printf 'unknown\n' > "$token" || return 1
+    rc=0
+    out=$(_claim_take "$ref" studio paint spawn game "$gen" 2>&1) || rc=$?
+    assert_eq 1 "$rc" "uncertain token" || return 1
+    assert_eq "Error: cannot verify the existing taker token for game; it stays" "$out" "occupied" || return 1
+    assert_eq unknown "$(cat "$token")" "no replacement" || return 1
+    printf 'done\n' > "$SESSIONS_ROOT/studio/.cs/local/jobs/paint/outcome" || return 1
+    rc=0
+    out=$(_claim_take "$ref" studio paint spawn game "$gen" 2>&1) || rc=$?
+    assert_eq 1 "$rc" "closed job" || return 1
+    assert_eq "Error: job studio/paint is closed" "$out" "outcome checked under lock" || return 1
+    assert_not_exists "$base/fenced/studio@paint/taken" "no take" || return 1
+)
+
+run_test test_fenced_take_preconditions
+
 report_results
