@@ -1792,4 +1792,18 @@ test_fenced_close() (
 
 run_test test_fenced_close
 
+
+test_fenced_freeze_after_close() (
+    _parallel_jobs || return 1
+    local h
+    h=$(cat "$history/head") || return 1
+    printf 'blocked studio/game\n' >> "$history/state" || return 1
+    _parallel_close game abandoned || return 1
+    _parallel_close art abandoned || return 1
+    assert_eq "blocked studio/game" "$(sed -n 4p "$history/state")" "survives final release" || return 1
+    assert_eq "$h" "$(cat "$history/head")" "retain last proved parent" || return 1
+)
+
+run_test test_fenced_freeze_after_close
+
 report_results
