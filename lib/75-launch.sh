@@ -260,8 +260,9 @@ _launch_seed_job_over() {  # group, id
 # own, which _claim_take then refuses or makes (captured).
 _launch_seed_job_taken() {  # group, id, session, session dir, token
     local rec rc=0 g j taker cdir route
-    rec=$(cs_checkout_claim "$4") || rc=$?
+    rec=$(cs_checkout_claims "$4") || rc=$?
     [ "$rc" = 0 ] || return 1
+    rec=$(_claim_select "$rec" live "$1" "$2") || return 1
     IFS=$'\037' read -r _ g j _ taker cdir <<< "$rec"
     [ "$g" = "$1" ] && [ "$j" = "$2" ] && [ "$taker" != - ] || return 1
     route=$(_claim_taken_field "$cdir" route)
@@ -316,21 +317,26 @@ _CS_GATE_YES=""
 # asked about here.
 _launch_checkout_gate() {  # session_name, session_dir, unattended, [first, spawn token]
     local name="$1" dir="$2" unattended="${3:-}" first="${4:-}" token="${5:-}"
-    local rec rc=0 group job member taker cdir why top held answer=""
-    rec=$(cs_checkout_claim "$dir") || rc=$?
+    local rec rc=0 group job member taker cdir ref why top held answer=""
+    rec=$(cs_checkout_claims "$dir") || rc=$?
     case "$rc" in
-        0) IFS=$'\037' read -r _ group job member taker cdir <<< "$rec" ;;
+        0)
+            rec=$(_claim_select "$rec" claim) || return 0
+            IFS=$'\037' read -r _ group job member taker cdir <<< "$rec"
+            ref=$(_claim_ref_of "$cdir") || error "invalid claim folder: $cdir"
+            ;;
         1) return 0 ;;
         3)
             # A stale claim holds nothing (ruling 13): named once, at the
             # second call, and the open goes on; cs removes no claim.
             [ -z "$first" ] || return 0
-            IFS=$'\037' read -r _ group job cdir why <<< "$rec"
-            warn "The claim of job $group/$job on $name's checkout is stale ($why); remove it with: rm -r $(_sq "$cdir")"
+            while IFS=$'\037' read -r _ group job cdir why; do
+                warn "The claim of job $group/$job on $name's checkout is stale ($why); remove it with: rm -r $(_sq "$cdir")"
+            done <<< "$rec"
             return 0
             ;;
         *)
-            [ -n "$rec" ] \
+            rec=$(_claim_select "$rec" broken) \
                 || error "cs could not tell whether a job holds $name's checkout: cs cannot read the checkout of $dir"
             error "cs could not tell whether a job holds $name's checkout: the claim in ${rec#broken$'\037'} is unreadable or lacks a line"
             ;;
@@ -338,7 +344,7 @@ _launch_checkout_gate() {  # session_name, session_dir, unattended, [first, spaw
     if [ "$taker" != - ] && { [ "$taker" = "$name" ] || [ "$SESSIONS_ROOT/$taker" -ef "$SESSIONS_ROOT/$name" ]; }; then
         [ -z "$first" ] || return 0
         top=$(cs_checkout_key "$dir") || error "cs cannot read the checkout of $dir, so it cannot write the job's snapshot"
-        _claim_snapshot "${cdir##*/}" "${top#*$'\037'}"
+        _claim_snapshot "$ref" "${top#*$'\037'}"
         return 0
     fi
     if [ -n "$first" ] && [ "$taker" = - ] && _launch_seed_is_the_jobs_own "$name" "$group" "$job" "$token"; then
@@ -363,7 +369,7 @@ _launch_checkout_gate() {  # session_name, session_dir, unattended, [first, spaw
         _CS_GATE_YES="$group/$job"
         return 0
     fi
-    _claim_mark_shared "${cdir##*/}" "$name" \
+    _claim_mark_shared "$ref" "$name" \
         || error "$held, and cs cannot record in $cdir/shared that $name shares it; not opened"
 }
 

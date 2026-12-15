@@ -264,7 +264,8 @@ _queue_accept_take_job() {  # message id, group, job
     if ! ( _claim_take "$key" "$2" "$3" mail "$member" ); then
         if [ -n "$published" ]; then
             rc=0
-            rec=$(cs_checkout_claim "$folder") || rc=$?
+            rec=$(cs_checkout_claims "$folder") || rc=$?
+            rec=$(_claim_select "$rec" claim "$2" "$3") || rec=""
             case "$rc:$rec" in
                 0:claim$'\037'"$2"$'\037'"$3"$'\037'*$'\037'-$'\037'*)
                     ( _claim_release "$key" "$2" "$3" ) \

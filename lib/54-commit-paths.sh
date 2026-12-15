@@ -93,6 +93,7 @@ _commit_paths_main() {
     local -a within=()
     _commit_paths_include_dirty=()
     _commit_paths_claim=""
+    _commit_paths_claim_ref=""
     _commit_paths_sha=""
     _commit_paths_own=""
     _commit_paths_startref=""
@@ -277,7 +278,7 @@ _commit_paths_main() {
     # the job's close from saying done (_commit_paths_record_job).
     if [ -n "$_commit_paths_claim" ]; then
         began=$(date +%s)
-        _claim_set_unrestored "${_commit_paths_claim##*/}" begin "$began" "$$" \
+        _claim_set_unrestored "$_commit_paths_claim_ref" begin "$began" "$$" \
             || error "cs cannot write $_commit_paths_claim/unrestored, where a --job call marks that it has begun; nothing committed"
         _commit_paths_mark="$began $$"
     fi
@@ -1050,6 +1051,7 @@ _commit_paths_from_job() {  # group/id
     _commit_paths_job_dir="$SESSIONS_ROOT/$group/.cs/local/jobs/$id"
     _commit_paths_job_label="$1"
     _commit_paths_claim="$dir"
+    _commit_paths_claim_ref=$(_claim_ref_of "$dir") || error "invalid claim folder: $dir"
 }
 
 # The claim's facts a --job call starts from, read holding the helper's
@@ -1095,12 +1097,12 @@ _commit_paths_record_job() {  # exit code
             # commit the append fails to record leaves head where it was.
             if [ -z "$_commit_paths_sha" ]; then
                 :
-            elif ! _claim_add_commit "${dir##*/}" "$_commit_paths_sha"; then
+            elif ! _claim_add_commit "$_commit_paths_claim_ref" "$_commit_paths_sha"; then
                 printf '%s\n' "cs could not record the commit $_commit_paths_sha in $dir/commits, so the job's close will not see it, and $dir/head stays at $(_claim_line_fact "$dir" head || printf '%s' '?'): the job's next call is refused unless it passes --accept-head" >&2
-            elif ! _claim_record_head "${dir##*/}" "$_commit_paths_sha" "${_commit_paths_startref:-HEAD}"; then
+            elif ! _claim_record_head "$_commit_paths_claim_ref" "$_commit_paths_sha" "${_commit_paths_startref:-HEAD}"; then
                 printf '%s\n' "cs could not move $dir/head to the commit $_commit_paths_sha; the job's next call is refused unless it passes --accept-head" >&2
             fi
-            if [ -s "$tmp/left_new" ] && ! _claim_add_left "${dir##*/}" "$tmp/left_new"; then
+            if [ -s "$tmp/left_new" ] && ! _claim_add_left "$_commit_paths_claim_ref" "$tmp/left_new"; then
                 printf '%s\n' "cs could not record the leave file's paths in $dir/left" >&2
             fi
             ;;
@@ -1111,17 +1113,17 @@ _commit_paths_record_job() {  # exit code
     if [ -n "$_commit_paths_mark" ]; then
         case "$1:$_commit_paths_unproven_call" in
             5:*)
-                if ! _claim_set_unrestored "${dir##*/}" exit5 "${_commit_paths_mark% *}" "${_commit_paths_mark#* }" "${_commit_paths_sha:-${_commit_paths_own:--}}"; then
+                if ! _claim_set_unrestored "$_commit_paths_claim_ref" exit5 "${_commit_paths_mark% *}" "${_commit_paths_mark#* }" "${_commit_paths_sha:-${_commit_paths_own:--}}"; then
                     printf '%s\n' "cs could not record in $dir/unrestored how this call ended; the mark it wrote there before it began stays, so the job's close still cannot say done" >&2
                 fi
                 ;;
             4:1)
-                if ! _claim_set_unrestored "${dir##*/}" unproven "${_commit_paths_mark% *}" "${_commit_paths_mark#* }" "$_commit_paths_sha"; then
+                if ! _claim_set_unrestored "$_commit_paths_claim_ref" unproven "${_commit_paths_mark% *}" "${_commit_paths_mark#* }" "$_commit_paths_sha"; then
                     printf '%s\n' "cs could not record in $dir/unrestored that this call could not prove its commit; the mark it wrote there before it began stays, so the job's close still cannot say done" >&2
                 fi
                 ;;
             0:* | 1:* | 2:* | 3:* | 4:*)
-                if ! _claim_set_unrestored "${dir##*/}" drop "${_commit_paths_mark% *}" "${_commit_paths_mark#* }"; then
+                if ! _claim_set_unrestored "$_commit_paths_claim_ref" drop "${_commit_paths_mark% *}" "${_commit_paths_mark#* }"; then
                     printf '%s\n' "cs could not take back the mark this call wrote in $dir/unrestored before it began, so the job's close cannot say done" >&2
                 fi
                 ;;
@@ -1129,13 +1131,13 @@ _commit_paths_record_job() {  # exit code
     fi
     case "$1" in
         0)
-            if ! _claim_set_differs "${dir##*/}"; then
+            if ! _claim_set_differs "$_commit_paths_claim_ref"; then
                 printf '%s\n' "cs could not empty $dir/differs" >&2
             fi
             ;;
         4 | 5)
             [ -e "$tmp/printed" ] || : > "$tmp/printed"
-            if ! _claim_set_differs "${dir##*/}" "$tmp/printed"; then
+            if ! _claim_set_differs "$_commit_paths_claim_ref" "$tmp/printed"; then
                 printf '%s\n' "cs could not record the paths it named in $dir/differs" >&2
             fi
             ;;

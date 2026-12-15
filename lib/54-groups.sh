@@ -934,8 +934,9 @@ _job_send_take_back_seed() {  # job dir, member
 _job_send_unpublish() {  # held, folder, key, id
     local rec rc=0
     [ -z "$1" ] || return 0
-    rec=$(cs_checkout_claim "$2") || rc=$?
+    rec=$(cs_checkout_claims "$2") || rc=$?
     [ "$rc" = 0 ] || return 0
+    rec=$(_claim_select "$rec" claim "$_GROUP_NAME" "$4") || return 0
     case "$rec" in
         claim$'\037'"$_GROUP_NAME"$'\037'"$4"$'\037'*$'\037'-$'\037'*) ;;
         *) return 0 ;;
@@ -1020,10 +1021,11 @@ _job_close_verb() {  # <id> --as done|failed|abandoned
 # job <group>/<id>, closed as <outcome>; errors at the first that stays, so
 # the next close of the job releases the rest.
 _job_close_release_all() {  # group, id, outcome, claims
-    local d
+    local d ref
     while IFS= read -r d; do
         [ -n "$d" ] || continue
-        ( _claim_release "${d##*/}" "$1" "$2" ) \
+        ref=$(_claim_ref_of "$d") || error "invalid claim folder: $d"
+        ( _claim_release "$ref" "$1" "$2" ) \
             || error "job $1/$2 is closed as $3, but its claim on $_JOB_MEMBER's checkout stays; run cs -group job-close $2 again to release it"
     done <<< "$4"
 }
@@ -1075,7 +1077,7 @@ _job_close_lock_state() {  # lock file
 # scratch folder's trap stays its own; called directly.
 _job_close() (  # group, id, asked outcome
     local group="$1" id="$2" asked="$3" gdir="$SESSIONS_ROOT/$1" jobdir dir="" rc=0 top="" ctop gone="" lock=""
-    local key="" outcome reasons="" sha p line n=0 shown why claims="" d nclaims=0
+    local outcome reasons="" sha p line n=0 shown why claims="" d nclaims=0
     jobdir="$gdir/.cs/local/jobs/$id"
     unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
     # Every git the close runs, and every child its hooks leave running (an
@@ -1105,7 +1107,6 @@ _job_close() (  # group, id, asked outcome
             dir="$d"
         fi
     done <<< "$claims"
-    [ -z "$dir" ] || key="${dir##*/}"
     # A cs -commit-paths call holds the checkout's helper lock until its
     # commit is recorded; the close holds it from before it reads the
     # claim's facts until outcome is written, then lets it go, so the

@@ -68,153 +68,153 @@ _CS_LOCAL_NAMES='
  bars base base_branch base_dir base_dirty base_head base_index base_name
  bash_completion_dir beat before began behind below bg bin
  bin_mode bin_mode_from blanks blob blocked blocks body bookkeeping
- bound branch brew brief brief_kept bucket budget build
- by_hand byte bytes c cache cache_dir cache_fresh cache_time
- cached_version caller cand candidate candidate_file candidates cap capability
- capl capr caps caps_file capsgr captured card_w carried
- carried_paths carries cc5 cdir cells certified cfg ch
- chains changed changelog changes char chars check checked
- checkout checkpoint_path checkpoints_dir checksumfile child chipbg chipfg choice
- chunk chunk_rel chunk_tmp ci_green claim claim_file claim_rc claims
- classic claude_dir claude_links_dir claude_local claude_md claude_md_p9 claude_name claude_session_color
- claude_session_id clean close closed cmd code codes collisions
- color color_arg colours cols commands commands_bound commands_dir commit
- commits common compact compact_body complete config confirm confirmed
- conflict conflicts consent consent_file container content control_mode copied
- copy count counts create_confirmed create_status created created_date creds
- crit critbg critchip critfg cs cs_base cs_bin cs_own
- csi ctop ctx ctx_crit ctx_heat ctx_pct ctx_warn cur
- current cut cwd cwds d d_real dangling dark
- dash data day_dir dead deadline declined decrypted default_name
- deferred delete_files delete_flag delete_source deleted deleted_count deleted_path delivered
- denies deny deploy_root deployed deployed_version depth derived desc
- dest dest_dev dest_space destination diagrams_off die differing digest
- digits dim_esc dir dir_p dirs dirt disabled_all disc
- disc_body discard dispatch dispatcher do_redact dog done_len drifted
- drop drop_age_state dry_run dst dstlog due_at dump e
- earlier edits effect elapsed empty enc_dir enc_output enc_tmp
- encoded_path encrypt_to encrypted encryption_keys end endopts entries entry
- entry_real entry_seen env_count ep epoch err esc escaped
- escaping event everywhere ex except exclude exclude_note excluded
- existing existing_canon existing_content existing_link existing_name expected expected_sha exps
- ext extra f f1 f2 f3 f4 fable
- facts facts_kept failed fails family feat feature feature_index
- features fetch fetched ff ff_err ff_status fields file
- file_had_secrets file_slug filename filepath files files_updated fill filled
- fillsgr filter finder fingerprint first first_head_line first_line first_sentinel
- fiveh fixed fixed_bytes flag flagged fmt fname fold
- fold_date folded folder folders force force_flag force_word forced
- foreign foreign_line foreign_listing fork format formatted found free
- from from_remote from_version fs full_cache g g4 ga
- gap gaps gate gate_dirt gate_head gate_skipped gating gdir
- gh_status git_cmd git_dir git_head git_raw git_slug git_status_lines gitdir
- gitignore gitlinks given glob glob_was_off glyph gold_esc gone
- got grace group group_gone group_rc gtop guard h
- h1 h2 h3 had_e had_recipients handoff handoff_arg have
- havepat hdr head head_branch head_end head_ok head_text header
- headings healthy held held_at held_by helper here hex
- hidden hidden_archived hits holder home_p hook hook_dir hooks_count
- hooks_dir hooks_parent_dir hops host hosts how i icon
- id id_file ident identity identity_args ids idx ignored
- import_dest import_notice import_record imported in5 in_l in_sum inbox
- inchip include_archived incoming indent index index_ok indicator_len info_dir
- initial_scan ink inner input input_dir inputs inq inside
- install_dir installed installer is_lib is_new is_upgrade island iso
- item item_ended items j job jobdir jobs join
- joined json k kc_new kc_old keep kept kept_hup
- kept_int kept_term key key_body key_type keygen keygen_notes keys
- kib kind known l label lacks landed landing
- last launch launch_argv launch_dir_only launch_prompt launch_unattended layout lead
- leaf leave left leftover legacy len letter level
- lib light limit line line1 line2 line_digest line_max
- line_path lineno lines lines_read lines_to_append link linked links
- list listed listing literal live live_pid live_sessions local_entry
- local_md local_owned local_path lock lock_file lock_meta lock_pid lock_rc
- lock_session lock_why locked log log_dir log_file log_files log_mtimes
- logdir logged logged_files long_valued longer lost lower lum
- m m1 m2 m3 machine_id made made_cs made_info
- made_local mail_secs maildir mailed major malformed managed manager
- mark marked marker marks matches max max_5h max_attempts
- max_ctx max_fail max_len mb mcps_count mdir measure mem
- mem_dir member members memo memory_path merge merge_feature merge_kick
- merge_status merged merged_names meta meta_dir meta_real metas migrated
- mine minor misplaced missing mlabel mnt mod mod_file
- mod_srcs mode model modified more mounted move_rc moved
- moves msg mtime mutex n n1 n2 n_after
- n_differing n_done n_inbox n_items n_merged n_open n_parked name
- named names namespace narrative nc_esc nclaims near need
- nested new new_age new_canon new_content new_enc new_json new_uuid
- new_version newer newest newline next nl no_create_question no_hooks
- non_exec nonce not_integrated not_offered not_offered_file not_open not_utf8 note
- notes notes_cache notes_kept notice noun now now_kb nowref
- nsum nver o off offers_worktree offset oid old
- old_age old_enc old_head old_ifs old_memory_dir old_tools old_tree old_uuid
- one op open opened order org origin origin_file
- original_backend orphan orphans os other other_top others ours
- out out5 out_l out_sum outcome output outside over
- overwrites own own_key own_part own_rest owned_dir owner owns_base
- p pad pad_len padding page pair pane parent
- parent_proj parents parsed part password past_frontmatter path paths
- paths_check pattern patterns payload pb pct peer pending_handoff
- pending_ver perms_count person phys pid pidlist pinned pinned_keys
- placeholder_bytes placeholder_fill placeholder_open placeholders plain plan platform porcelain
- pos pq pre prefix prefix_real present preserved prev
- prev_org prior_binding prior_color private probe probe_rc probe_status prog
- program proj proj_dir project prompt prompted prune ps_out
- pubfile public_handoff published purge_err purge_rc qdir qualified query
- question queued quoted r r4 ra ran raw
- rc rc_file read_kc readable reading readme real real_dir
- real_path real_pwd real_root real_target reason reasons rec recipient_args
- recipient_digest recipients_dir record record_path recorded records redact_keys redact_values
- ref references refs refusal refuse refused regenerable registered
- rel releases_url relpath rem remaining remedy remote remote_flag
- remote_in_window remote_mode remote_version remove remove_err removed repair reply
- reply_parent reply_thread repo repo_name rerun reset reset_epoch resolved
- response rest restore result resume resume_flag resume_id retired
- revocation_args rewrite rewritten rg rgb rgbs role root
- root_known root_p root_seen roots roster rot_id rotations rounds
- route row rows rpath rule rules run runs
- s said salt salt_tmp same saved sb scope
- script script_dir scrub sdir sealed search_files search_globs sec
- second secret_count secret_counts secret_indicator secret_word secrets secrets_json secrets_script
- secs section sections seed seen seen_names seen_vars seg
- segments segs selected self self_bin sender sent sentence
- sep seq service service_word session session_color session_dir session_link
- session_name session_real session_reals sessions sessions_root set sets settings
- settings_file settings_lock settled sha sha7 shadow_sha shared shell
- shell_config shift should_store shown sid sig_tmp since size
- sizes skill skills_dir skip skipped slabel slrc slug
- snap snapshot snapshot_dir sorted source source_backend sources space
- span spare spawn spawn_dir spawn_kick spawner spec spelled
- spid split split_line sq src src_dev src_space src_version
- srclog srv stage staged staging stale stale_record stalls
- stamp stamped start start5 started startgone startref startw
- state state_file statements states status status_icon status_text statuses
- stayed staying stem step stop stops store store_real
- stored stored_names strip_name stripped stuck sub subbin subfolder
- submodules subrc suffix sum sums switched system sz
- t tab table tag tag_filter tags tail taken
- taker tampered tarball target target_backend target_dir target_files targets
- task task_branch task_count tasks text them theme thread
- through tier timeline timeline_branch timeline_file timeout timer tip
- tips_rc title tmp tmpdir to todo tok token
- tokens toks tool tools top total tracked tracked_tree_is_ours
- trailers transcript transcripts trash_cmd trash_err trash_paths trashed tree
- tries trimmed trip trusted try ts tty tui_bin
- tui_flags tui_output typed unattended unchanged uncopied unpinned unpinned_files
- unread unreadable unruled unsigned untargeted until untracked untracked_count
- untracked_listing untrusted unusable_age up update_arg update_cache_dir updated upper
- upto url usage use_age used user users_copies utf8_rc
- uuid v v1 v2 val value value_max valued
- var var_name vault vault_locked ver verb verdict version
- via via_tmux w w1 w2 w3 w5 wait
- waited wakes want warn was weight what when
- where wholesale why width window with_sig within witness
- witness_file wk woke word words wrap_w wrc writer
- writes written wt wt_base wt_base_dir wt_base_name wt_branch wt_common
- wt_count wt_dir wt_dirty wt_json wt_listing wt_name wt_real wt_root
- wt_shown wt_task wt_them wt_top wt_untracked x xy y
- y1 y2 yes zsh_completion_dirs zsh_dir
+ bound branch brew brief brief_kept broken bucket budget
+ build by_hand byte bytes c cache cache_dir cache_fresh
+ cache_time cached_version caller cand candidate candidate_file candidates cap
+ capability capl capr caps caps_file capsgr captured card_w
+ carried carried_paths carries cc5 cdir cells certified cfg
+ ch chains changed changelog changes char chars check
+ checked checkout checkpoint_path checkpoints_dir checksumfile child chipbg chipfg
+ choice chunk chunk_rel chunk_tmp ci_green claim claim_file claim_rc
+ claims classic claude_dir claude_links_dir claude_local claude_md claude_md_p9 claude_name
+ claude_session_color claude_session_id clean close closed cmd code codes
+ collisions color color_arg colours cols commands commands_bound commands_dir
+ commit commits common compact compact_body complete config confirm
+ confirmed conflict conflicts consent consent_file container content control_mode
+ copied copy count counts create_confirmed create_status created created_date
+ creds crit critbg critchip critfg cs cs_base cs_bin
+ cs_own csi ctop ctx ctx_crit ctx_heat ctx_pct ctx_warn
+ cur current cut cwd cwds d d_real dangling
+ dark dash data day_dir dead deadline declined decrypted
+ default_name deferred delete_files delete_flag delete_source deleted deleted_count deleted_path
+ delivered denies deny deploy_root deployed deployed_version depth derived
+ desc dest dest_dev dest_space destination diagrams_off die differing
+ digest digits dim_esc dir dir_p dirs dirt disabled_all
+ disc disc_body discard dispatch dispatcher do_redact dog done_len
+ drifted drop drop_age_state dry_run dst dstlog due_at dump
+ e earlier edits effect elapsed empty enc_dir enc_output
+ enc_tmp encoded_path encrypt_to encrypted encryption_keys end endopts entries
+ entry entry_real entry_seen env_count ep epoch err esc
+ escaped escaping event everywhere ex except exclude exclude_note
+ excluded existing existing_canon existing_content existing_link existing_name expected expected_sha
+ exps ext extra f f1 f2 f3 f4
+ fable facts facts_kept failed fails family feat feature
+ feature_index features fenced fetch fetched ff ff_err ff_status
+ fields file file_had_secrets file_slug filename filepath files files_updated
+ fill filled fillsgr filter finder fingerprint first first_head_line
+ first_line first_sentinel fiveh fixed fixed_bytes flag flagged fmt
+ fname fold fold_date folded folder folders force force_flag
+ force_word forced foreign foreign_line foreign_listing fork format formatted
+ found free from from_remote from_version fs full_cache g
+ g4 ga gap gaps gate gate_dirt gate_head gate_skipped
+ gating gdir gh_status git_cmd git_dir git_head git_raw git_slug
+ git_status_lines gitdir gitignore gitlinks given glob glob_was_off glyph
+ gold_esc gone got grace group group_gone group_rc gtop
+ guard h h1 h2 h3 had_e had_recipients handoff
+ handoff_arg have havepat hdr head head_branch head_end head_ok
+ head_text header headings healthy held held_at held_by helper
+ here hex hidden hidden_archived hits holder home_p hook
+ hook_dir hooks_count hooks_dir hooks_parent_dir hops host hosts how
+ i icon id id_file ident identity identity_args ids
+ idx ignored import_dest import_notice import_record imported in5 in_l
+ in_sum inbox inchip include_archived incoming indent index index_ok
+ indicator_len info_dir initial_scan ink inner input input_dir inputs
+ inq inside install_dir installed installer is_lib is_new is_upgrade
+ island iso item item_ended items j job jobdir
+ jobs join joined json k kc_new kc_old keep
+ kept kept_hup kept_int kept_term key key_body key_type keydir
+ keygen keygen_notes keys kib kind known l label
+ lacks landed landing last launch launch_argv launch_dir_only launch_prompt
+ launch_unattended layout lead leaf leave left leftover legacy
+ len letter level lib light limit line line1
+ line2 line_digest line_max line_path lineno lines lines_read lines_to_append
+ link linked links list listed listing literal live
+ live_pid live_sessions local_entry local_md local_owned local_path lock lock_file
+ lock_meta lock_pid lock_rc lock_session lock_why locked log log_dir
+ log_file log_files log_mtimes logdir logged logged_files long_valued longer
+ lost lower lum m m1 m2 m3 machine_id
+ made made_cs made_info made_local mail_secs maildir mailed major
+ malformed managed manager mark marked marker marks matches
+ max max_5h max_attempts max_ctx max_fail max_len mb mcps_count
+ mdir measure mem mem_dir member members memo memory_path
+ merge merge_feature merge_kick merge_status merged merged_names meta meta_dir
+ meta_real metas migrated mine minor misplaced missing mlabel
+ mnt mod mod_file mod_srcs mode model modified more
+ mounted move_rc moved moves msg mtime mutex n
+ n1 n2 n_after n_differing n_done n_inbox n_items n_merged
+ n_open n_parked name named names namespace narrative nc_esc
+ nclaims near need nested new new_age new_canon new_content
+ new_enc new_json new_uuid new_version newer newest newline next
+ nl no_create_question no_hooks non_exec nonce not_integrated not_offered not_offered_file
+ not_open not_utf8 note notes notes_cache notes_kept notice noun
+ now now_kb nowref nsum nver o off offers_worktree
+ offset oid old old_age old_enc old_head old_ifs old_memory_dir
+ old_tools old_tree old_uuid one op open opened order
+ org origin origin_file original_backend orphan orphans os other
+ other_top others ours out out5 out_l out_sum outcome
+ output outside over overwrites own own_key own_part own_rest
+ owned_dir owner owns_base p pad pad_len padding page
+ pair pane parent parent_proj parents parsed part password
+ past_frontmatter path paths paths_check pattern patterns payload pb
+ pct peer pending_handoff pending_ver perms_count person phys pid
+ pidlist pinned pinned_keys placeholder_bytes placeholder_fill placeholder_open placeholders plain
+ plan platform porcelain pos pq pre prefix prefix_real
+ present preserved prev prev_org prior_binding prior_color private probe
+ probe_rc probe_status prog program proj proj_dir project prompt
+ prompted prune ps_out pubfile public_handoff published purge_err purge_rc
+ qdir qualified query question queued quoted r r4
+ ra ran raw rc rc_file read_kc readable reading
+ readme real real_dir real_path real_pwd real_root real_target reason
+ reasons rec recipient_args recipient_digest recipients_dir record record_path recorded
+ records redact_keys redact_values ref references refs refusal refuse
+ refused regenerable registered rel releases_url relpath rem remaining
+ remedy remote remote_flag remote_in_window remote_mode remote_version remove remove_err
+ removed repair reply reply_parent reply_thread repo repo_name rerun
+ reset reset_epoch resolved response rest restore result resume
+ resume_flag resume_id retired revocation_args rewrite rewritten rg rgb
+ rgbs role root root_known root_p root_seen roots roster
+ rot_id rotations rounds route row rows rpath rule
+ rules run runs s said salt salt_tmp same
+ saved sb scope script script_dir scrub sdir sealed
+ search_files search_globs sec second secret_count secret_counts secret_indicator secret_word
+ secrets secrets_json secrets_script secs section sections seed seen
+ seen_names seen_vars seg segments segs selected self self_bin
+ sender sent sentence sep seq service service_word session
+ session_color session_dir session_link session_name session_real session_reals sessions sessions_root
+ set sets settings settings_file settings_lock settled sha sha7
+ shadow_sha shared shell shell_config shift should_store shown sid
+ sig_tmp since size sizes skill skills_dir skip skipped
+ slabel slrc slug snap snapshot snapshot_dir sorted source
+ source_backend sources space span spare spawn spawn_dir spawn_kick
+ spawner spec spelled spid split split_line sq src
+ src_dev src_space src_version srclog srv stage staged staging
+ stale stale_record stalls stamp stamped start start5 started
+ startgone startref startw state state_file statements states status
+ status_icon status_text statuses stayed staying stem step stop
+ stops store store_real stored stored_names strip_name stripped stuck
+ sub subbin subfolder submodules subrc suffix sum sums
+ switched system sz t tab table tag tag_filter
+ tags tail taken taker tampered tarball target target_backend
+ target_dir target_files targets task task_branch task_count tasks text
+ them theme thread through tier timeline timeline_branch timeline_file
+ timeout timer tip tips_rc title tmp tmpdir to
+ todo tok token tokens toks tool tools top
+ total tracked tracked_tree_is_ours trailers transcript transcripts trash_cmd trash_err
+ trash_paths trashed tree tries trimmed trip trusted try
+ ts tty tui_bin tui_flags tui_output typed unattended unchanged
+ uncopied unpinned unpinned_files unread unreadable unruled unsigned untargeted
+ until untracked untracked_count untracked_listing untrusted unusable_age up update_arg
+ update_cache_dir updated upper upto url usage use_age used
+ user users_copies utf8_rc uuid v v1 v2 val
+ value value_max valued var var_name vault vault_locked ver
+ verb verdict version via via_tmux w w1 w2
+ w3 w5 wait waited wakes want warn was
+ weight what when where wholesale why width window
+ with_sig within witness witness_file wk woke word words
+ wrap_w wrc writer writes written wt wt_base wt_base_dir
+ wt_base_name wt_branch wt_common wt_count wt_dir wt_dirty wt_json wt_listing
+ wt_name wt_real wt_root wt_shown wt_task wt_them wt_top wt_untracked
+ x xy y y1 y2 yes zsh_completion_dirs zsh_dir
 '
 _cs_exported=$(compgen -e)
 for _cs_name in $_cs_exported; do
@@ -17119,26 +17119,116 @@ _cs_status_drop_own() {  # toplevel
     done
 }
 
-# The claim on <folder>'s checkout, read from
-# $SESSIONS_ROOT/.checkouts/<key>/claim. Prints one record:
-#   claim \037 <group> \037 <job> \037 <member> \037 <taker session or -> \037 <claim dir>
-#   stale \037 <group> \037 <job> \037 <claim dir> \037 <why>   (ruling 13: group no session, or job folder gone)
-#   broken \037 <claim dir>                                    (claim unreadable, or a key line missing)
-# The taker is the session line of the claim folder's taken file. A
-# .checkouts or claim folder that is a link, not a folder, or one cs cannot
-# list is broken, naming that folder: it may hold a claim cs cannot see.
-cs_checkout_claim() {  # folder -> rc 0 claim; 1 none, nothing printed; 3 stale; 2 broken, or no key
-    local rec dir f
+# A ref names a claim relative to .checkouts. The shared head folder
+# itself is never a ref. Isolate validate_session_name's fatal diagnostic.
+_claim_ref_ok() {
+    local key="${1%%/*}" leaf
+    _cs_checkout_key_ok "$key" || return 1
+    [ "$1" != "$key" ] || return 0
+    case "$1" in
+        "$key"/fenced/*@*) leaf="${1#*/fenced/}" ;;
+        *) return 1 ;;
+    esac
+    _job_id_ok "${leaf#*@}" && (validate_session_name "${leaf%%@*}") >/dev/null 2>&1
+}
+
+_claim_dir() {
+    _claim_ref_ok "$1" || error "invalid claim reference: $1"
+    printf '%s/.checkouts/%s\n' "$SESSIONS_ROOT" "$1"
+}
+
+_claim_ref_of() {
+    local ref="${1#"$SESSIONS_ROOT/.checkouts/"}"
+    [ "$ref" != "$1" ] && _claim_ref_ok "$ref" || return 1
+    printf '%s\n' "$ref"
+}
+
+_claim_key_of() {
+    _claim_ref_ok "$1" || return 1
+    printf '%s\n' "${1%%/*}"
+}
+
+_claim_head_dir() {
+    local dir
+    dir=$(_claim_dir "$1") || return 1
+    case "$1" in
+        */*) dir="${dir%/*}" ;;
+    esac
+    printf '%s\n' "$dir"
+}
+
+_claim_listable() {
+    [ ! -L "$1" ] && [ -d "$1" ] && [ -r "$1" ] && [ -x "$1" ]
+}
+
+# Both walks visit the key itself, then its fenced refs in byte order.
+# Include an unreadable parent as a broken entry without descending into it.
+_claim_candidates() {
+    local d fenced="$1/fenced"
+    printf '%s\n' "$1"
+    _claim_listable "$1" || return 0
+    [ -e "$fenced" ] || [ -L "$fenced" ] || return 0
+    if ! _claim_listable "$fenced"; then
+        printf '%s\n' "$fenced"
+        return 0
+    fi
+    for d in "$fenced"/*@*; do
+        [ -e "$d" ] || [ -L "$d" ] || continue
+        _claim_ref_of "$d" >/dev/null || continue
+        printf '%s\n' "$d"
+    done | env LC_ALL=C sort
+}
+
+# One line per claim, fields separated by \037:
+#   claim|fenced group job member taker-or-dash dir
+#   stale group job dir why
+#   broken dir
+# Keep every record even when one is broken. A missing key directory
+# means no claims, but an unreadable one may hide a writer.
+cs_checkout_claims() {  # folder -> 0 live, 1 none, 3 only stale, 2 broken or no key
+    local rec dir f candidates rc live="" stale="" broken=""
     rec=$(cs_checkout_key "$1") || return 2
     dir="$SESSIONS_ROOT/.checkouts/${rec%%$'\037'*}"
     for f in "$SESSIONS_ROOT/.checkouts" "$dir"; do
         [ -e "$f" ] || [ -L "$f" ] || return 1
-        if [ -L "$f" ] || [ ! -d "$f" ] || [ ! -r "$f" ] || [ ! -x "$f" ]; then
+        if ! _claim_listable "$f"; then
             printf 'broken\037%s\n' "$f"
             return 2
         fi
     done
-    _claim_read "$dir"
+    candidates=$(_claim_candidates "$dir") || return 2
+    while IFS= read -r f; do
+        rc=0
+        rec=$(_claim_read "$f") || rc=$?
+        case "$rc" in
+            0) live="$live$rec"$'\n' ;;
+            1) ;;
+            3) stale="$stale$rec"$'\n' ;;
+            *) broken="$broken$rec"$'\n' ;;
+        esac
+    done <<< "$candidates"
+    printf '%s' "$live$stale$broken"
+    [ -z "$broken" ] || return 2
+    [ -z "$live" ] || return 0
+    [ -z "$stale" ] || return 3
+    return 1
+}
+
+# Select a single record by kind and, when supplied, exact job identity.
+# Only a live-job lookup accepts both live kinds.
+_claim_select() {  # records, kind|live, [group, job]
+    local line kind group job rest
+    while IFS= read -r line; do
+        IFS=$'\037' read -r kind group job rest <<< "$line"
+        case "$2:$kind" in
+            live:claim | live:fenced) ;;
+            *) [ "$kind" = "$2" ] || continue ;;
+        esac
+        [ "$#" = 2 ] || { [ "$group" = "$3" ] && [ "$job" = "$4" ]; } || continue
+        printf '%s\n' "$line"
+        return 0
+    done <<< "$1"
+    return 1
 }
 
 # True when <file> holds a NUL byte. bash 5 drops a NUL from a line it
@@ -17148,11 +17238,15 @@ _claim_holds_nul() {  # file
     [ "$(env LC_ALL=C tr -cd '\000' 2>/dev/null < "$1" | wc -c | tr -d ' ')" != 0 ]
 }
 
-# The claim in claim folder <dir>, as cs_checkout_claim prints it: claim,
+# The claim in claim folder <dir>, as cs_checkout_claims prints it: claim, fenced,
 # stale (ruling 13) or broken record (one holding a NUL byte included). rc 0
 # claim; 1 none, nothing printed; 3 stale; 2 broken.
 _claim_read() {  # claim dir
-    local dir="$1" line group="" job="" member="" path="" taker="-"
+    local dir="$1" line group="" job="" member="" path="" taker="-" kind=claim
+    if ! _claim_listable "$dir"; then
+        printf 'broken\037%s\n' "$dir"
+        return 2
+    fi
     [ -e "$dir/claim" ] || [ -L "$dir/claim" ] || return 1
     if [ -L "$dir/claim" ] || [ ! -f "$dir/claim" ] || [ ! -r "$dir/claim" ] || _claim_holds_nul "$dir/claim"; then
         printf 'broken\037%s\n' "$dir"
@@ -17182,6 +17276,15 @@ _claim_read() {  # claim dir
             return 2
             ;;
     esac
+    case "$dir" in
+        "$SESSIONS_ROOT/.checkouts/"*/fenced/*)
+            kind=fenced
+            if [ "$dir" != "${dir%/*}/$group@$job" ]; then
+                printf 'broken\037%s\n' "$dir"
+                return 2
+            fi
+            ;;
+    esac
     if ! is_session_dir "$SESSIONS_ROOT/$group"; then
         printf 'stale\037%s\037%s\037%s\037%s\n' "$group" "$job" "$dir" "$group is not a session"
         return 3
@@ -17190,7 +17293,7 @@ _claim_read() {  # claim dir
         printf 'stale\037%s\037%s\037%s\037%s\n' "$group" "$job" "$dir" "its job folder is gone"
         return 3
     fi
-    printf 'claim\037%s\037%s\037%s\037%s\037%s\n' "$group" "$job" "$member" "$taker" "$dir"
+    printf '%s\037%s\037%s\037%s\037%s\037%s\n' "$kind" "$group" "$job" "$member" "$taker" "$dir"
 }
 
 # True when a session name read from a claim can stand in a path and in a
@@ -17218,7 +17321,7 @@ _cs_lies_within() {  # path, ancestor
     done
 }
 
-# Who writes in <folder>'s checkout: the claim (cs_checkout_claim); else a
+# Who writes in <folder>'s checkout: the exclusive claim, else a
 # running session whose folder lies in that checkout (cs_session_running),
 # other than <except>, the caller.
 # Candidates are the sessions-root entries whose physical folder lies in the
@@ -17235,12 +17338,12 @@ cs_checkout_writer() {  # folder, [except session] -> rc 0 writer; 1 none; 3 non
     rec=$(cs_checkout_key "$folder") || return 2
     key="${rec%%$'\037'*}"
     top="${rec#*$'\037'}"
-    claim=$(cs_checkout_claim "$folder") || claim_rc=$?
+    claim=$(cs_checkout_claims "$folder") || claim_rc=$?
     case "$claim_rc" in
-        0) printf '%s\n' "$claim"; return 0 ;;
+        0) if _claim_select "$claim" claim; then return 0; fi ;;
         1) ;;
-        3) stale="$claim" ;;
-        *) [ -z "$claim" ] || printf '%s\n' "$claim"; return 2 ;;
+        3) stale=$(_claim_select "$claim" stale) ;;
+        *) _claim_select "$claim" broken || :; return 2 ;;
     esac
     if ! ps_out=$("${CS_PS_BIN:-ps}" -Ao args= 2>/dev/null); then
         printf 'ps\037%s\n' "${CS_PS_BIN:-ps}"
@@ -17270,23 +17373,19 @@ cs_checkout_writer() {  # folder, [except session] -> rc 0 writer; 1 none; 3 non
 # <group>/<id>. rc 1 when there is no claim or it names another job (a stale
 # one included); rc 2 when cs cannot read it.
 _claim_of_job() {  # folder, group, id
-    local rec rc=0 g j
-    rec=$(cs_checkout_claim "$1") || rc=$?
+    local rec rc=0
+    rec=$(cs_checkout_claims "$1") || rc=$?
     case "$rc" in
         0) ;;
         1 | 3) return 1 ;;
         *) return 2 ;;
     esac
-    rec="${rec#claim$'\037'}"
-    g="${rec%%$'\037'*}"
-    rec="${rec#*$'\037'}"
-    j="${rec%%$'\037'*}"
-    [ "$g" = "$2" ] && [ "$j" = "$3" ] || return 1
+    rec=$(_claim_select "$rec" live "$2" "$3") || return 1
     printf '%s\n' "${rec##*$'\037'}"
 }
 
 # The entries under .checkouts that can hold a claim, one per line, in name
-# order: those whose name is a checkout key (_cs_checkout_key_ok). An entry
+# order: checkout keys and their fenced claim folders. An entry
 # under any other name (a claim folder copied by hand to <key>.bak) holds no
 # claim any reader sees. The one list of them, which _claim_naming_job and
 # _claim_publish's -ef pass both read. rc 2, printing only what it cannot
@@ -17295,25 +17394,28 @@ _claim_of_job() {  # folder, group, id
 # list; or its claim file is not a regular file cs can read. Every entry is
 # read before it answers, so one it cannot read decides wherever it sorts.
 _claim_folders() {
-    local root="$SESSIONS_ROOT/.checkouts" d c out=""
+    local root="$SESSIONS_ROOT/.checkouts" keydir candidates d c out=""
     [ -e "$root" ] || [ -L "$root" ] || return 0
     if [ -L "$root" ] || [ ! -d "$root" ] || [ ! -r "$root" ] || [ ! -x "$root" ]; then
         printf '%s\n' "$root"
         return 2
     fi
-    for d in "$root"/*; do
-        [ -e "$d" ] || [ -L "$d" ] || continue
-        _cs_checkout_key_ok "${d##*/}" || continue
-        if [ -L "$d" ] || [ ! -d "$d" ] || [ ! -r "$d" ] || [ ! -x "$d" ]; then
-            printf '%s\n' "$d"
-            return 2
-        fi
-        c="$d/claim"
-        if { [ -e "$c" ] || [ -L "$c" ]; } && { [ -L "$c" ] || [ ! -f "$c" ] || [ ! -r "$c" ]; }; then
-            printf '%s\n' "$c"
-            return 2
-        fi
-        out="$out$d"$'\n'
+    for keydir in "$root"/*; do
+        [ -e "$keydir" ] || [ -L "$keydir" ] || continue
+        _cs_checkout_key_ok "${keydir##*/}" || continue
+        candidates=$(_claim_candidates "$keydir") || return 2
+        while IFS= read -r d; do
+            if ! _claim_listable "$d"; then
+                printf '%s\n' "$d"
+                return 2
+            fi
+            c="$d/claim"
+            if { [ -e "$c" ] || [ -L "$c" ]; } && { [ -L "$c" ] || [ ! -f "$c" ] || [ ! -r "$c" ]; }; then
+                printf '%s\n' "$c"
+                return 2
+            fi
+            out="$out$d"$'\n'
+        done <<< "$candidates"
     done
     printf '%s' "$out"
 }
@@ -17356,7 +17458,7 @@ _claims_naming_member() {  # session dir
         rec=$(_claim_read "$d") || rc=$?
         case "$rc" in
             0)
-                rec="${rec#claim$'\037'}"
+                rec="${rec#*$'\037'}"
                 group="${rec%%$'\037'*}"
                 rec="${rec#*$'\037'}"
                 job="${rec%%$'\037'*}"
@@ -17392,7 +17494,9 @@ _claims_naming_member() {  # session dir
 # again (another device and inode); rc 2, printing nothing, when the claim
 # names no path.
 _claim_checkout() {  # claim dir
-    local line path="" rec
+    local line path="" rec ref key
+    ref=$(_claim_ref_of "$1") || return 2
+    key=$(_claim_key_of "$ref") || return 2
     [ -f "$1/claim" ] && [ ! -L "$1/claim" ] || return 2
     while IFS= read -r line || [ -n "$line" ]; do
         case "$line" in
@@ -17402,7 +17506,7 @@ _claim_checkout() {  # claim dir
     [ -n "$path" ] || return 2
     printf '%s\n' "$path"
     rec=$(cs_checkout_key "$path") || return 1
-    [ "${rec%%$'\037'*}" = "${1##*/}" ]
+    [ "${rec%%$'\037'*}" = "$key" ]
 }
 
 # True when claim folder <dir> holds the fact file <name> (taken, snapshot,
@@ -17465,8 +17569,9 @@ _claim_line_fact() {  # claim dir, head|branch
 # while the job holds it: one line, <session> <epoch>, which the helper
 # refuses a job's commit over unless --accept-shared and the job's close
 # names (architecture 4.1, ruling 5). rc 1 when it cannot be written.
-_claim_mark_shared() {  # key, session
-    local dir="$SESSIONS_ROOT/.checkouts/$1"
+_claim_mark_shared() {  # ref, session
+    local dir
+    dir=$(_claim_dir "$1") || return 1
     [ -d "$dir" ] && [ ! -L "$dir" ] || return 1
     cs_append_inside "$dir/shared" printf '%s %s\n' "$2" "$(date +%s)"
 }
@@ -17538,7 +17643,7 @@ _claim_refuse_stale() {  # toplevel, stale record
 # the claim is staged, then published with ln, which refuses an existing
 # name. Called directly; each refusal is an error.
 _claim_publish() {  # key, toplevel, group, job, member
-    local key="$1" top="$2" root dir lock rec rc=0 c line path names stage f foreign folders lock_rc=0
+    local key="$1" top="$2" root dir lock rec group job rc=0 c line path names stage f foreign folders lock_rc=0
     _cs_checkout_key_ok "$key" || error "cs: $key is not a checkout key"
     case "$top" in
         /*) ;;
@@ -17559,19 +17664,20 @@ _claim_publish() {  # key, toplevel, group, job, member
             ;;
     esac
     dir="$root/$key"
-    rec=$(cs_checkout_claim "$top") || rc=$?
+    rec=$(cs_checkout_claims "$top") || rc=$?
     case "$rc" in
         0)
-            rec="${rec#claim$'\037'}"
-            if [ "${rec%%$'\037'*}/$(printf '%s' "$rec" | cut -d $'\037' -f 2)" = "$3/$4" ]; then
+            if _claim_select "$rec" claim "$3" "$4" >/dev/null; then
                 _cs_unlock "$lock"
                 return 0
             fi
-            error "$top is held by job ${rec%%$'\037'*}/$(printf '%s' "$rec" | cut -d $'\037' -f 2); it takes no other job until that one is closed"
+            IFS=$'\037' read -r _ group job _ <<< "$rec"
+            error "$top is held by job $group/$job; it takes no other job until that one is closed"
             ;;
         1) ;;
-        3) _claim_refuse_stale "$top" "$rec" ;;
+        3) _claim_refuse_stale "$top" "${rec%%$'\n'*}" ;;
         *)
+            rec=$(_claim_select "$rec" broken) || rec=""
             case "$rec" in
                 broken$'\037'*) error "cs cannot read the claim on $top: the claim in ${rec#broken$'\037'} is unreadable or lacks a line" ;;
             esac
@@ -17621,11 +17727,19 @@ _claim_publish() {  # key, toplevel, group, job, member
     _cs_unlock "$lock"
 }
 
-# The take of job <group>/<job> on checkout <key>: taken, created with set -C,
+_claim_check_job() {  # validated ref, group, job
+    case "$1" in
+        */*) [ "${1#*/fenced/}" = "$2@$3" ] || error "claim $1 does not name job $2/$3" ;;
+    esac
+}
+
+# The take of job <group>/<job> on checkout <ref>: taken, created with set -C,
 # so a second take fails on it. Refuses when the claim there names another
 # job, and names the take already there. Called directly.
-_claim_take() {  # key, group, job, route, session
-    local dir="$SESSIONS_ROOT/.checkouts/$1" names
+_claim_take() {  # ref, group, job, route, session
+    local dir names
+    dir=$(_claim_dir "$1") || return 1
+    _claim_check_job "$1" "$2" "$3"
     names=$(_claim_names "$dir/claim") || error "job $2/$3 has no claim on $dir to take"
     [ "$names" = "$2"$'\037'"$3" ] \
         || error "the claim in $dir is job ${names%%$'\037'*}/${names#*$'\037'}, not $2/$3"
@@ -17637,14 +17751,15 @@ _claim_take() {  # key, group, job, route, session
     fi
 }
 
-# Writes claim folder <key>'s head, <sha>, and branch, <ref> (refs/heads/
+# Writes claim <ref>'s head, <sha>, and branch, <ref> (refs/heads/
 # <name>, or HEAD when detached), each whole. The one writer of both:
 # _claim_snapshot at the take, and cs -commit-paths --job, which moves them
 # to each commit of the job that stands, holding the helper's lock. rc 1
 # when a write fails; the caller says so.
-_claim_record_head() {  # key, sha, branch
-    local dir="$SESSIONS_ROOT/.checkouts/$1"
-    cs_write_atomic "$dir/head" printf '%s\n' "$2" && cs_write_atomic "$dir/branch" printf '%s\n' "$3"
+_claim_record_head() {  # ref, sha, branch
+    local dir
+    dir=$(_claim_head_dir "$1") || return 1
+    cs_write_atomic "$dir/branch" printf '%s\n' "$3" && cs_write_atomic "$dir/head" printf '%s\n' "$2"
 }
 
 # The checkout's state at the first moment the job's taker runs: head, the
@@ -17652,8 +17767,9 @@ _claim_record_head() {  # key, sha, branch
 # (_claim_record_head), and snapshot, cs_checkout_status's records.
 # snapshot is made last, by ln, so once it exists so do the other two.
 # Nothing when snapshot exists. Called directly.
-_claim_snapshot() {  # key, toplevel
-    local dir="$SESSIONS_ROOT/.checkouts/$1" top="$2" stage head branch
+_claim_snapshot() {  # ref, toplevel
+    local dir top="$2" stage head branch
+    dir=$(_claim_dir "$1") || return 1
     ! _claim_has "$dir" snapshot || return 0
     head=$( (unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR; cd -- "$top" && git rev-parse --verify -q HEAD) 2>/dev/null ) \
         && [ -n "$head" ] || error "cs cannot read the commit HEAD names in $top"
@@ -17673,8 +17789,10 @@ _claim_snapshot() {  # key, toplevel
 
 # Appends <sha>, a commit cs -commit-paths made for the job, to commits. The
 # caller holds the helper's lock.
-_claim_add_commit() {  # key, sha
-    cs_append_inside "$SESSIONS_ROOT/.checkouts/$1/commits" printf '%s\n' "$2"
+_claim_add_commit() {  # ref, sha
+    local dir
+    dir=$(_claim_dir "$1") || return 1
+    cs_append_inside "$dir/commits" printf '%s\n' "$2"
 }
 
 # The one writer of unrestored, whose lines name cs -commit-paths calls of
@@ -17696,8 +17814,9 @@ _claim_add_commit() {  # key, sha
 #                                when no line is left
 # A rewrite writes the file whole. rc 1 when a write fails, the file then as
 # it was. The caller holds the helper's lock.
-_claim_set_unrestored() {  # key, begin|exit5|unproven|drop, epoch, pid, [sha or -]
-    local dir="$SESSIONS_ROOT/.checkouts/$1" mark="$3 ? $4" rest before
+_claim_set_unrestored() {  # ref, begin|exit5|unproven|drop, epoch, pid, [sha or -]
+    local dir mark="$3 ? $4" rest before
+    dir=$(_claim_dir "$1") || return 1
     case "$2" in
         begin)
             # Written only to a regular file there, or a new one, that the
@@ -17774,15 +17893,19 @@ _claim_unrestored() {  # claim dir
 
 # Appends the NUL-ended paths of <file>, which cs -commit-paths was told the
 # caller leaves uncommitted, to left. The caller holds the helper's lock.
-_claim_add_left() {  # key, file
-    cs_append_inside "$SESSIONS_ROOT/.checkouts/$1/left" cat -- "$2"
+_claim_add_left() {  # ref, file
+    local dir
+    dir=$(_claim_dir "$1") || return 1
+    cs_append_inside "$dir/left" cat -- "$2"
 }
 
 # Writes differs whole: the NUL-ended paths of <file>, sorted, each once (the
 # paths a cs -commit-paths exit 4 or 5 named); with no file, empties a
 # differs there is. The caller holds the helper's lock.
-_claim_set_differs() {  # key, [file]
-    local f="$SESSIONS_ROOT/.checkouts/$1/differs"
+_claim_set_differs() {  # ref, [file]
+    local dir f
+    dir=$(_claim_dir "$1") || return 1
+    f="$dir/differs"
     if [ $# -lt 2 ]; then
         [ ! -e "$f" ] || cs_write_atomic "$f" true
         return
@@ -17804,6 +17927,7 @@ _claim_tidy() {  # claim dir
         name="${e##*/}"
         case "$name" in
             claim) continue ;;
+            fenced) if [ -d "$e" ] && [ ! -L "$e" ]; then continue; fi ;;
             .claim.?????? | .snapshot.??????)
                 rm -f -- "$e" || return 1
                 continue
@@ -17827,16 +17951,17 @@ _claim_tidy() {  # claim dir
     [ -z "$foreign" ] || printf '%s\n' "$foreign"
 }
 
-# Removes job <group>/<job>'s claim on checkout <key>: each fact file by
+# Removes job <group>/<job>'s claim on checkout <ref>: each fact file by
 # name, then claim, then the stage files a killed writer left, then the
 # folder. A folder that holds a file cs did not write stays: the claim is
 # released all the same, and stderr names the file. Refuses a claim naming
 # another job; passes when there is none. Holds .checkouts/.mutex.lock.
 # Called directly.
-_claim_release() {  # key, group, job
+_claim_release() {  # ref, group, job
     local root dir lock names f foreign lock_rc=0
     root=$(_claims_root) || error "$SESSIONS_ROOT/.checkouts is not a folder cs can make or use; the claim of job $2/$3 stays"
-    dir="$root/$1"
+    dir=$(_claim_dir "$1") || return 1
+    _claim_check_job "$1" "$2" "$3"
     lock="$root/.mutex.lock"
     _cs_lock "$lock" 10 || lock_rc=$?
     case "$lock_rc" in
@@ -17860,7 +17985,7 @@ _claim_release() {  # key, group, job
         foreign=$(_claim_tidy "$dir") || error "cannot remove a file cs staged in $dir; the claim of job $2/$3 is released"
         if [ -n "$foreign" ]; then
             printf '%s\n' "cs released the claim of job $2/$3; $dir stays, as it holds $foreign, which cs did not write" >&2
-        else
+        elif [ ! -d "$dir/fenced" ]; then
             rmdir -- "$dir" || error "cannot remove $dir; the claim of job $2/$3 is released"
         fi
     fi
@@ -17958,6 +18083,7 @@ _commit_paths_main() {
     local -a within=()
     _commit_paths_include_dirty=()
     _commit_paths_claim=""
+    _commit_paths_claim_ref=""
     _commit_paths_sha=""
     _commit_paths_own=""
     _commit_paths_startref=""
@@ -18142,7 +18268,7 @@ _commit_paths_main() {
     # the job's close from saying done (_commit_paths_record_job).
     if [ -n "$_commit_paths_claim" ]; then
         began=$(date +%s)
-        _claim_set_unrestored "${_commit_paths_claim##*/}" begin "$began" "$$" \
+        _claim_set_unrestored "$_commit_paths_claim_ref" begin "$began" "$$" \
             || error "cs cannot write $_commit_paths_claim/unrestored, where a --job call marks that it has begun; nothing committed"
         _commit_paths_mark="$began $$"
     fi
@@ -18915,6 +19041,7 @@ _commit_paths_from_job() {  # group/id
     _commit_paths_job_dir="$SESSIONS_ROOT/$group/.cs/local/jobs/$id"
     _commit_paths_job_label="$1"
     _commit_paths_claim="$dir"
+    _commit_paths_claim_ref=$(_claim_ref_of "$dir") || error "invalid claim folder: $dir"
 }
 
 # The claim's facts a --job call starts from, read holding the helper's
@@ -18960,12 +19087,12 @@ _commit_paths_record_job() {  # exit code
             # commit the append fails to record leaves head where it was.
             if [ -z "$_commit_paths_sha" ]; then
                 :
-            elif ! _claim_add_commit "${dir##*/}" "$_commit_paths_sha"; then
+            elif ! _claim_add_commit "$_commit_paths_claim_ref" "$_commit_paths_sha"; then
                 printf '%s\n' "cs could not record the commit $_commit_paths_sha in $dir/commits, so the job's close will not see it, and $dir/head stays at $(_claim_line_fact "$dir" head || printf '%s' '?'): the job's next call is refused unless it passes --accept-head" >&2
-            elif ! _claim_record_head "${dir##*/}" "$_commit_paths_sha" "${_commit_paths_startref:-HEAD}"; then
+            elif ! _claim_record_head "$_commit_paths_claim_ref" "$_commit_paths_sha" "${_commit_paths_startref:-HEAD}"; then
                 printf '%s\n' "cs could not move $dir/head to the commit $_commit_paths_sha; the job's next call is refused unless it passes --accept-head" >&2
             fi
-            if [ -s "$tmp/left_new" ] && ! _claim_add_left "${dir##*/}" "$tmp/left_new"; then
+            if [ -s "$tmp/left_new" ] && ! _claim_add_left "$_commit_paths_claim_ref" "$tmp/left_new"; then
                 printf '%s\n' "cs could not record the leave file's paths in $dir/left" >&2
             fi
             ;;
@@ -18976,17 +19103,17 @@ _commit_paths_record_job() {  # exit code
     if [ -n "$_commit_paths_mark" ]; then
         case "$1:$_commit_paths_unproven_call" in
             5:*)
-                if ! _claim_set_unrestored "${dir##*/}" exit5 "${_commit_paths_mark% *}" "${_commit_paths_mark#* }" "${_commit_paths_sha:-${_commit_paths_own:--}}"; then
+                if ! _claim_set_unrestored "$_commit_paths_claim_ref" exit5 "${_commit_paths_mark% *}" "${_commit_paths_mark#* }" "${_commit_paths_sha:-${_commit_paths_own:--}}"; then
                     printf '%s\n' "cs could not record in $dir/unrestored how this call ended; the mark it wrote there before it began stays, so the job's close still cannot say done" >&2
                 fi
                 ;;
             4:1)
-                if ! _claim_set_unrestored "${dir##*/}" unproven "${_commit_paths_mark% *}" "${_commit_paths_mark#* }" "$_commit_paths_sha"; then
+                if ! _claim_set_unrestored "$_commit_paths_claim_ref" unproven "${_commit_paths_mark% *}" "${_commit_paths_mark#* }" "$_commit_paths_sha"; then
                     printf '%s\n' "cs could not record in $dir/unrestored that this call could not prove its commit; the mark it wrote there before it began stays, so the job's close still cannot say done" >&2
                 fi
                 ;;
             0:* | 1:* | 2:* | 3:* | 4:*)
-                if ! _claim_set_unrestored "${dir##*/}" drop "${_commit_paths_mark% *}" "${_commit_paths_mark#* }"; then
+                if ! _claim_set_unrestored "$_commit_paths_claim_ref" drop "${_commit_paths_mark% *}" "${_commit_paths_mark#* }"; then
                     printf '%s\n' "cs could not take back the mark this call wrote in $dir/unrestored before it began, so the job's close cannot say done" >&2
                 fi
                 ;;
@@ -18994,13 +19121,13 @@ _commit_paths_record_job() {  # exit code
     fi
     case "$1" in
         0)
-            if ! _claim_set_differs "${dir##*/}"; then
+            if ! _claim_set_differs "$_commit_paths_claim_ref"; then
                 printf '%s\n' "cs could not empty $dir/differs" >&2
             fi
             ;;
         4 | 5)
             [ -e "$tmp/printed" ] || : > "$tmp/printed"
-            if ! _claim_set_differs "${dir##*/}" "$tmp/printed"; then
+            if ! _claim_set_differs "$_commit_paths_claim_ref" "$tmp/printed"; then
                 printf '%s\n' "cs could not record the paths it named in $dir/differs" >&2
             fi
             ;;
@@ -20034,8 +20161,9 @@ _job_send_take_back_seed() {  # job dir, member
 _job_send_unpublish() {  # held, folder, key, id
     local rec rc=0
     [ -z "$1" ] || return 0
-    rec=$(cs_checkout_claim "$2") || rc=$?
+    rec=$(cs_checkout_claims "$2") || rc=$?
     [ "$rc" = 0 ] || return 0
+    rec=$(_claim_select "$rec" claim "$_GROUP_NAME" "$4") || return 0
     case "$rec" in
         claim$'\037'"$_GROUP_NAME"$'\037'"$4"$'\037'*$'\037'-$'\037'*) ;;
         *) return 0 ;;
@@ -20120,10 +20248,11 @@ _job_close_verb() {  # <id> --as done|failed|abandoned
 # job <group>/<id>, closed as <outcome>; errors at the first that stays, so
 # the next close of the job releases the rest.
 _job_close_release_all() {  # group, id, outcome, claims
-    local d
+    local d ref
     while IFS= read -r d; do
         [ -n "$d" ] || continue
-        ( _claim_release "${d##*/}" "$1" "$2" ) \
+        ref=$(_claim_ref_of "$d") || error "invalid claim folder: $d"
+        ( _claim_release "$ref" "$1" "$2" ) \
             || error "job $1/$2 is closed as $3, but its claim on $_JOB_MEMBER's checkout stays; run cs -group job-close $2 again to release it"
     done <<< "$4"
 }
@@ -20175,7 +20304,7 @@ _job_close_lock_state() {  # lock file
 # scratch folder's trap stays its own; called directly.
 _job_close() (  # group, id, asked outcome
     local group="$1" id="$2" asked="$3" gdir="$SESSIONS_ROOT/$1" jobdir dir="" rc=0 top="" ctop gone="" lock=""
-    local key="" outcome reasons="" sha p line n=0 shown why claims="" d nclaims=0
+    local outcome reasons="" sha p line n=0 shown why claims="" d nclaims=0
     jobdir="$gdir/.cs/local/jobs/$id"
     unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
     # Every git the close runs, and every child its hooks leave running (an
@@ -20205,7 +20334,6 @@ _job_close() (  # group, id, asked outcome
             dir="$d"
         fi
     done <<< "$claims"
-    [ -z "$dir" ] || key="${dir##*/}"
     # A cs -commit-paths call holds the checkout's helper lock until its
     # commit is recorded; the close holds it from before it reads the
     # claim's facts until outcome is written, then lets it go, so the
@@ -20654,7 +20782,8 @@ _queue_accept_take_job() {  # message id, group, job
     if ! ( _claim_take "$key" "$2" "$3" mail "$member" ); then
         if [ -n "$published" ]; then
             rc=0
-            rec=$(cs_checkout_claim "$folder") || rc=$?
+            rec=$(cs_checkout_claims "$folder") || rc=$?
+            rec=$(_claim_select "$rec" claim "$2" "$3") || rec=""
             case "$rc:$rec" in
                 0:claim$'\037'"$2"$'\037'"$3"$'\037'*$'\037'-$'\037'*)
                     ( _claim_release "$key" "$2" "$3" ) \
@@ -26412,8 +26541,9 @@ _launch_seed_job_over() {  # group, id
 # own, which _claim_take then refuses or makes (captured).
 _launch_seed_job_taken() {  # group, id, session, session dir, token
     local rec rc=0 g j taker cdir route
-    rec=$(cs_checkout_claim "$4") || rc=$?
+    rec=$(cs_checkout_claims "$4") || rc=$?
     [ "$rc" = 0 ] || return 1
+    rec=$(_claim_select "$rec" live "$1" "$2") || return 1
     IFS=$'\037' read -r _ g j _ taker cdir <<< "$rec"
     [ "$g" = "$1" ] && [ "$j" = "$2" ] && [ "$taker" != - ] || return 1
     route=$(_claim_taken_field "$cdir" route)
@@ -26468,21 +26598,26 @@ _CS_GATE_YES=""
 # asked about here.
 _launch_checkout_gate() {  # session_name, session_dir, unattended, [first, spawn token]
     local name="$1" dir="$2" unattended="${3:-}" first="${4:-}" token="${5:-}"
-    local rec rc=0 group job member taker cdir why top held answer=""
-    rec=$(cs_checkout_claim "$dir") || rc=$?
+    local rec rc=0 group job member taker cdir ref why top held answer=""
+    rec=$(cs_checkout_claims "$dir") || rc=$?
     case "$rc" in
-        0) IFS=$'\037' read -r _ group job member taker cdir <<< "$rec" ;;
+        0)
+            rec=$(_claim_select "$rec" claim) || return 0
+            IFS=$'\037' read -r _ group job member taker cdir <<< "$rec"
+            ref=$(_claim_ref_of "$cdir") || error "invalid claim folder: $cdir"
+            ;;
         1) return 0 ;;
         3)
             # A stale claim holds nothing (ruling 13): named once, at the
             # second call, and the open goes on; cs removes no claim.
             [ -z "$first" ] || return 0
-            IFS=$'\037' read -r _ group job cdir why <<< "$rec"
-            warn "The claim of job $group/$job on $name's checkout is stale ($why); remove it with: rm -r $(_sq "$cdir")"
+            while IFS=$'\037' read -r _ group job cdir why; do
+                warn "The claim of job $group/$job on $name's checkout is stale ($why); remove it with: rm -r $(_sq "$cdir")"
+            done <<< "$rec"
             return 0
             ;;
         *)
-            [ -n "$rec" ] \
+            rec=$(_claim_select "$rec" broken) \
                 || error "cs could not tell whether a job holds $name's checkout: cs cannot read the checkout of $dir"
             error "cs could not tell whether a job holds $name's checkout: the claim in ${rec#broken$'\037'} is unreadable or lacks a line"
             ;;
@@ -26490,7 +26625,7 @@ _launch_checkout_gate() {  # session_name, session_dir, unattended, [first, spaw
     if [ "$taker" != - ] && { [ "$taker" = "$name" ] || [ "$SESSIONS_ROOT/$taker" -ef "$SESSIONS_ROOT/$name" ]; }; then
         [ -z "$first" ] || return 0
         top=$(cs_checkout_key "$dir") || error "cs cannot read the checkout of $dir, so it cannot write the job's snapshot"
-        _claim_snapshot "${cdir##*/}" "${top#*$'\037'}"
+        _claim_snapshot "$ref" "${top#*$'\037'}"
         return 0
     fi
     if [ -n "$first" ] && [ "$taker" = - ] && _launch_seed_is_the_jobs_own "$name" "$group" "$job" "$token"; then
@@ -26515,7 +26650,7 @@ _launch_checkout_gate() {  # session_name, session_dir, unattended, [first, spaw
         _CS_GATE_YES="$group/$job"
         return 0
     fi
-    _claim_mark_shared "${cdir##*/}" "$name" \
+    _claim_mark_shared "$ref" "$name" \
         || error "$held, and cs cannot record in $cdir/shared that $name shares it; not opened"
 }
 
