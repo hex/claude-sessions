@@ -111,7 +111,16 @@ if ! command -v _handoff_is_unconsumed >/dev/null 2>&1; then
 fi
 # Not in a cs session, do nothing. Resolves from the env under the CLI and
 # from the opened directory under front ends that cannot export one.
+if [ -n "${CS_FENCE_TOP+x}${CS_FENCE_CLAIM+x}${CS_FENCE_WRITES+x}${CS_FENCE_GENERATION+x}" ]; then
+    _guard="$(dirname "$0")/fence-guard.sh"
+    # shellcheck source=fence-guard.sh
+    [ -r "$_guard" ] && . "$_guard" && _fence_pin || exit 0
+fi
 cs_resolve_session "$INPUT" || exit 0
+if [ -n "${CS_FENCE_TOP:-}" ]; then
+    [ "${CLAUDE_SESSION_DIR:-}" -ef "$CS_FENCE_MEMBER" ] || exit 0
+    [ "${CLAUDE_SESSION_META_DIR:-$CS_FENCE_MEMBER/.cs}" -ef "$CS_FENCE_MEMBER/.cs" ] || exit 0
+fi
 
 SESSION_DIR="${CLAUDE_SESSION_DIR:-}"
 META_DIR="${CLAUDE_SESSION_META_DIR:-$SESSION_DIR/.cs}"

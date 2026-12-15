@@ -1,6 +1,40 @@
 #!/bin/bash
 # ABOUTME: Fenced launch callbacks use only the session and paths from settings.
 # ABOUTME: Keep idle PostToolUse and Stop free of a cs startup.
+# Sourced by the three lifecycle hooks before any session discovery.
+_fence_pin() {
+    local file="${CS_FENCE_CLAIM:-}" top="${CS_FENCE_TOP:-}" p line writes="" name
+    [ -n "$top" ] && [ -n "${CS_FENCE_GENERATION:-}" ] && [ -n "${CS_FENCE_WRITES:-}" ] &&
+        [ -f "$file" ] && [ ! -L "$file" ] && [ -d "$top/.git" ] && [ ! -L "$top/.git" ] || return 1
+    name=${CLAUDE_SESSION_NAME:-}
+    [ -n "$name" ] && [ -n "${CLAUDE_SESSION_DIR:-}" ] || return 1
+    p=$(cd -P -- "$CLAUDE_SESSION_DIR" && /bin/pwd -P) || return 1
+    CS_FENCE_MEMBER=$p
+    while [ "$p" != "$top" ]; do
+        [ -n "$p" ] && [ ! -e "$p/.git" ] && [ ! -L "$p/.git" ] || return 1
+        p=${p%/*}
+    done
+    [ ! -L "$CS_FENCE_MEMBER/.cs" ] || return 1
+    perl -e '
+        my ($file,$dir,$top,$name,$gen)=@ARGV;
+        open my $f,"<",$file or exit 1;
+        my %d;
+        while (<$f>) { chomp; $d{$1}=$2 if /^([a-z-]+): (.*)$/ }
+        for my $pair (["member-id",$dir],["top-id",$top],["git-id","$top/.git"]) {
+            my @s=stat $pair->[1] or exit 1;
+            exit 1 unless $d{$pair->[0]} eq "$s[0]-$s[1]";
+        }
+        exit 1 unless $d{path} eq $top && $d{member} eq $name && $d{generation} eq $gen && $d{policy} eq "1";
+    ' -- "$file" "$CS_FENCE_MEMBER" "$top" "$name" "$CS_FENCE_GENERATION" || return 1
+    while IFS= read -r line; do
+        case "$line" in "write: "*) writes="${writes:+$writes$'\n'}${line#write: }" ;; esac
+    done < "$file"
+    [ "$writes" = "$CS_FENCE_WRITES" ] || return 1
+    unset GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+    export GIT_DIR="$top/.git" GIT_COMMON_DIR="$top/.git" GIT_WORK_TREE="$top"
+}
+if [ "${BASH_SOURCE[0]}" != "$0" ]; then return 0; fi
+
 set -euo pipefail
 mode=$1 session=$2 requests=$3 claim=$4
 

@@ -57,7 +57,16 @@ fi
 # The snapshot still skips vault link targets without the library.
 CS_VAULT_LINKS="${CS_VAULT_LINKS:-memory plans claude-config private}"
 # Only run in cs sessions
+if [ -n "${CS_FENCE_TOP+x}${CS_FENCE_CLAIM+x}${CS_FENCE_WRITES+x}${CS_FENCE_GENERATION+x}" ]; then
+    _guard="$(dirname "$0")/fence-guard.sh"
+    # shellcheck source=fence-guard.sh
+    [ -r "$_guard" ] && . "$_guard" && _fence_pin || exit 0
+fi
 cs_resolve_session "" || exit 0
+if [ -n "${CS_FENCE_TOP:-}" ]; then
+    [ "${CLAUDE_SESSION_DIR:-}" -ef "$CS_FENCE_MEMBER" ] || exit 0
+    [ "${CLAUDE_SESSION_META_DIR:-$CS_FENCE_MEMBER/.cs}" -ef "$CS_FENCE_MEMBER/.cs" ] || exit 0
+fi
 
 SESSION_DIR="${CLAUDE_SESSION_DIR:-}"
 META_DIR="${CLAUDE_SESSION_META_DIR:-$SESSION_DIR/.cs}"
@@ -78,6 +87,7 @@ command -v _cs_use_direct_git >/dev/null 2>&1 && _cs_use_direct_git
 # starts in the session.
 RUN_RECORDS="${CS_SESSIONS_ROOT:-${HOME:-/nonexistent}/.claude-sessions}/.unattended/${CLAUDE_SESSION_NAME:-}"
 if [ -n "${CLAUDE_SESSION_NAME:-}" ] && [ -d "$RUN_RECORDS" ]; then
+    [ -z "${CS_FENCE_TOP:-}" ] || exit 0
     RUN_FOLDERS=$(cs_run_git_folders "$RUN_RECORDS") || exit 0
     GIT_DIR="${RUN_FOLDERS%%$'\n'*}"
     GIT_COMMON_DIR="${RUN_FOLDERS#*$'\n'}"
