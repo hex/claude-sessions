@@ -92,6 +92,7 @@ _commit_paths_main() {
     local msg="" since="" snap="" leave="" job="" accept_shared="" accept_head="" top head start startref index lock state tmp p cur began
     local -a within=()
     _commit_paths_include_dirty=()
+    _commit_paths_fenced=""
     _commit_paths_claim=""
     _commit_paths_claim_ref=""
     _commit_paths_sha=""
@@ -173,6 +174,9 @@ _commit_paths_main() {
         "$_commit_paths_git" "$@" 9>&-
     }
     unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
+    if [ -n "$_commit_paths_fenced" ]; then
+        export GIT_WORK_TREE="$_commit_paths_top" GIT_DIR="$_commit_paths_top/.git"
+    fi
     top=$(git rev-parse --show-toplevel 2>/dev/null) && [ -n "$top" ] \
         || error "$PWD is not in a git checkout"
     cd -- "$top" || error "cannot enter $top"
@@ -1029,16 +1033,32 @@ _commit_paths_from_job() {  # group/id
     one=$(_session_entry_name "$group") \
         || error "cs -commit-paths: the group $(_group_link_only_why_open "$group"); nothing committed"
     group="$one"
-    rec=$(cs_checkout_key "$PWD") || error "cs cannot read the checkout of $PWD; nothing committed"
-    top="${rec#*$'\037'}"
-    dir=$(_claim_of_job "$PWD" "$group" "$id") || rc=$?
-    case "$rc" in
-        0) ;;
-        1) error "the claim on $top is not job $1's; nothing committed" ;;
-        *) error "cs cannot read the claim on $top; nothing committed" ;;
-    esac
-    for line in taken snapshot head branch; do
+    if _job_record "$SESSIONS_ROOT/$group" "$id" && [ "$_JOB_FENCED" = yes ]; then
+        dir=$(_claim_naming_job "$group" "$id") && top=$(_claim_checkout "$dir") \
+            && _claim_fenced_repo "$(_claim_identity "$top")" "$top" "$_JOB_MEMBER" \
+            || error "cannot identify the fenced checkout for $1; nothing committed"
+        _commit_paths_top="$top"
+        _commit_paths_fenced=$(_claim_generation "$dir") || error "cannot identify the generation of $1"
+    else
+        rec=$(cs_checkout_key "$PWD") || error "cs cannot read the checkout of $PWD; nothing committed"
+        top="${rec#*$'\037'}"
+        dir=$(_claim_of_job "$PWD" "$group" "$id") || rc=$?
+        case "$rc" in
+            0) ;;
+            1) error "the claim on $top is not job $1's; nothing committed" ;;
+            *) error "cs cannot read the claim on $top; nothing committed" ;;
+        esac
+    fi
+    _commit_paths_claim_ref=$(_claim_ref_of "$dir") || error "invalid claim folder: $dir"
+    _commit_paths_history=$(_claim_head_dir "$_commit_paths_claim_ref") || error "invalid history for $dir"
+    if [ "$dir" != "$_commit_paths_history" ] && [ -z "$_commit_paths_fenced" ]; then
+        error "job $1 no longer matches its fenced reservation"
+    fi
+    for line in taken snapshot; do
         _claim_has "$dir" "$line" || error "job $1 has no $line in $dir yet; nothing committed"
+    done
+    for line in head branch; do
+        _claim_has "$_commit_paths_history" "$line" || error "job $1 has no $line in $_commit_paths_history yet; nothing committed"
     done
     taker=$(_claim_taken_field "$dir" session)
     if [ -n "${CLAUDE_SESSION_NAME:-}" ] && [ "$(_session_entry_name "$CLAUDE_SESSION_NAME" || :)" != "$taker" ]; then
@@ -1051,7 +1071,6 @@ _commit_paths_from_job() {  # group/id
     _commit_paths_job_dir="$SESSIONS_ROOT/$group/.cs/local/jobs/$id"
     _commit_paths_job_label="$1"
     _commit_paths_claim="$dir"
-    _commit_paths_claim_ref=$(_claim_ref_of "$dir") || error "invalid claim folder: $dir"
 }
 
 # The claim's facts a --job call starts from, read holding the helper's
@@ -1064,8 +1083,20 @@ _commit_paths_job_facts() {  # accept shared ("" or 1)
     if [ -z "$1" ] && [ -n "$shared" ]; then
         error "another session was let into the checkout while job $_commit_paths_job_label holds it ($dir/shared); nothing committed. Pass --accept-shared only on the user's word: the job then closes as done-unverified"
     fi
+    if [ -n "$_commit_paths_fenced" ]; then
+        printf '%s\0' "${_JOB_WRITES[@]}" > "$_commit_paths_scratch/grants"
+        _commit_paths_same_take || error "fenced reservation changed for $_commit_paths_job_label; nothing committed"
+    fi
+    dir="$_commit_paths_history"
     _commit_paths_job_since=$(_claim_line_fact "$dir" head) || error "cs cannot read $dir/head; nothing committed"
     _commit_paths_job_branch=$(_claim_line_fact "$dir" branch) || error "cs cannot read $dir/branch; nothing committed"
+}
+
+_commit_paths_same_take() {
+    local group id
+    IFS=$'\037' read -r group id <<< "$_commit_paths_job_names"
+    _claim_matches_take "$_commit_paths_claim" "$_commit_paths_fenced" "$group" "$id" \
+        "$_JOB_MEMBER" "$_commit_paths_top" "$_commit_paths_scratch/grants"
 }
 
 # At the exit of a --job call, in the EXIT trap, holding the helper's lock,
@@ -1091,6 +1122,10 @@ _commit_paths_record_job() {  # exit code
         esac
         return 0
     fi
+    if [ -n "$_commit_paths_fenced" ]; then
+        [ -n "$_commit_paths_mark" ] || return 0
+        _commit_paths_same_take || { echo "fenced generation changed; history unchanged" >&2; return 0; }
+    fi
     case "$1" in
         0 | 4)
             # The append and the move of head are one step (rule 12): a
@@ -1101,6 +1136,10 @@ _commit_paths_record_job() {  # exit code
                 printf '%s\n' "cs could not record the commit $_commit_paths_sha in $dir/commits, so the job's close will not see it, and $dir/head stays at $(_claim_line_fact "$dir" head || printf '%s' '?'): the job's next call is refused unless it passes --accept-head" >&2
             elif ! _claim_record_head "$_commit_paths_claim_ref" "$_commit_paths_sha" "${_commit_paths_startref:-HEAD}"; then
                 printf '%s\n' "cs could not move $dir/head to the commit $_commit_paths_sha; the job's next call is refused unless it passes --accept-head" >&2
+            elif [ -n "$_commit_paths_fenced" ]; then
+                cs_write_atomic "$_commit_paths_history/state" printf '%s\n%s\n%s\n' \
+                    "${_commit_paths_startref:-HEAD}" "$_commit_paths_sha" "$_commit_paths_fenced" \
+                    || echo "cannot publish fenced history" >&2
             fi
             if [ -s "$tmp/left_new" ] && ! _claim_add_left "$_commit_paths_claim_ref" "$tmp/left_new"; then
                 printf '%s\n' "cs could not record the leave file's paths in $dir/left" >&2

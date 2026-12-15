@@ -1358,6 +1358,14 @@ _claim_first_take() {  # top -> 0 first, 1 live peer, 2 unknown
     return "$first"
 }
 
+# Recheck the immutable reservation and its take under the commit lock.
+_claim_matches_take() {  # dir, generation, group, job, member, top, NUL grants
+    [ "$(_claim_generation "$1")" = "$2" ] &&
+        [ "$(_claim_taken_field "$1" generation)" = "$2" ] &&
+        [ "$(_claim_taken_field "$1" session)" = "$5" ] &&
+        _claim_descriptor "$6" "$3" "$4" "$5" "$2" "$7" | cmp -s - "$1/claim"
+}
+
 _claim_verify_history() {  # parent, head, branch
     local head branch
     head=$(_claim_line_fact "$1" head) && branch=$(_claim_line_fact "$1" branch) \
