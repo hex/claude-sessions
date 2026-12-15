@@ -1262,4 +1262,20 @@ test_incomplete_launch_advice() (
 
 run_test test_incomplete_launch_advice
 
+test_missing_session_identity() (
+    local folder key base dir gen token out rc=0
+    _reservation_fixture || return 1
+    _reserve paint game art/ || return 1
+    dir="$base/fenced/studio@paint"
+    gen=$(_claim_generation "$dir") || return 1
+    token="$SESSIONS_ROOT/.checkouts/.takers/game"
+    mkdir -p "${token%/*}" || return 1
+    printf '%s\037%s\n' "$key/fenced/studio@paint" "$gen" > "$token" || return 1
+    out=$(_claim_fenced_job_of absent 2>&1) || rc=$?
+    assert_eq 2 "$rc" "missing session identity" || return 1
+    assert_eq "Cannot check session folder $SESSIONS_ROOT/absent." "$out" "name the folder" || return 1
+)
+
+run_test test_missing_session_identity
+
 report_results
