@@ -603,4 +603,30 @@ test_fenced_admission() (
 
 run_test test_fenced_admission
 
+test_reserved_checkout_refusals() (
+    local folder key base out rc=0 running=audio
+    _reservation_fixture || return 1
+    out=$(_reserve paint game art/ 2>&1) || rc=$?
+    assert_eq 1 "$rc" "running peer blocks admission" || return 1
+    assert_eq "Error: session audio runs in $folder; close it before reserving a fenced job" "$out" "session named" || return 1
+    running=""
+    rc=0
+    out=$(_reserve paint game . 2>&1) || rc=$?
+    assert_eq 1 "$rc" "root blocked under mutex" || return 1
+    assert_eq "Error: a fenced job cannot reserve the whole checkout (.)" "$out" "root refusal" || return 1
+    mkdir "$folder/art" || return 1
+    : > "$folder/art/brush" || return 1
+    rc=0
+    out=$(_reserve paint game art/ 2>&1) || rc=$?
+    assert_eq 1 "$rc" "initial dirty path refused" || return 1
+    assert_eq "Error: art/brush is already dirty in art/; no fenced claim published" "$out" "dirty entry" || return 1
+    ( _claim_publish "$key" "$folder" studio paint game ) || return 1
+    rc=0
+    out=$(_reserve sound audio music/ 2>&1) || rc=$?
+    assert_eq 1 "$rc" "fenced refused beside exclusive" || return 1
+    assert_eq "Error: $folder is held by job studio/paint; it takes no other job until that one is closed" "$out" "exclusive named" || return 1
+)
+
+run_test test_reserved_checkout_refusals
+
 report_results
