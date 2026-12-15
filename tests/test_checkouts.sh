@@ -787,4 +787,21 @@ test_fenced_take_cleanup() (
 
 run_test test_fenced_take_cleanup
 
+test_fenced_gate_after_take() (
+    local folder key base ref gen rc=0 out
+    _reservation_fixture || return 1
+    source "$SCRIPT_DIR/../lib/75-launch.sh" || return 1
+    _reserve paint game art/ || return 1
+    ref="$key/fenced/studio@paint"
+    gen=$(_claim_generation "$base/fenced/studio@paint") || return 1
+    ( _claim_take "$ref" studio paint spawn game "$gen" ) || return 1
+    out=$(_launch_checkout_gate game "$folder" "" 2>&1) || rc=$?
+    assert_eq 1 "$rc" "second gate refuses" || return 1
+    assert_eq "Error: fenced job studio/paint is taken, but the launch fence is unavailable; game cannot start" "$out" "missing fence named" || return 1
+    assert_file_exists "$base/fenced/studio@paint/snapshot" "snapshot kept" || return 1
+    assert_eq "$ref" "$(_claims_of_taker game)" "job stays taken" || return 1
+)
+
+run_test test_fenced_gate_after_take
+
 report_results
