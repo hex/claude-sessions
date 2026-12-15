@@ -3804,6 +3804,22 @@ mod tests {
     }
 
     #[test]
+    fn claim_naming_member_reports_the_unsearchable_key_before_its_children() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("cs-fenced-key-{}", std::process::id()));
+        let key = root.join(".checkouts/1-2");
+        fs::create_dir_all(key.join("fenced")).unwrap();
+        fs::set_permissions(&key, fs::Permissions::from_mode(0o600)).unwrap();
+        let searchable = key.join("fenced").symlink_metadata().is_ok();
+        let found = claim_naming_member(&root, &root.join("game"));
+        fs::set_permissions(&key, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::remove_dir_all(&root).unwrap();
+        if !searchable {
+            assert_eq!(found, Err(key));
+        }
+    }
+
+    #[test]
     fn claim_naming_member_walks_fenced_siblings() {
         let root = std::env::temp_dir().join(format!("cs-fenced-member-{}", std::process::id()));
         fs::create_dir(&root).unwrap();
