@@ -92,4 +92,26 @@ test_request_journal() (
 )
 
 run_test test_request_journal
+
+test_request_cli() (
+    [ "$(/usr/bin/uname -s)" = Darwin ] && [ -x /usr/bin/sandbox-exec ] || return 0
+    export HOME="$TEST_TMPDIR/home" CS_SESSIONS_ROOT="$TEST_TMPDIR/sessions"
+    export CLAUDE_SESSION_NAME=game CLAUDE_SESSION_DIR="$top" CS_FENCE_TOP="$top"
+    export CS_FENCE_GENERATION=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    local dir="$CS_SESSIONS_ROOT/.checkouts/1-2/fenced/studio@game" out rc=0
+    export CS_FENCE_CLAIM="$dir/claim"
+    slot="$top/.cs/local/job/requests"
+    mkdir -p "$HOME" "$dir" "$slot" || return 1
+    printf 'path: %s\nmember: game\ngeneration: %s\n' "$top" "$CS_FENCE_GENERATION" > "$dir/claim"
+    echo "$CS_FENCE_GENERATION" > "$dir/.generation"
+    printf 'session: game\ngeneration: %s\nlaunch: launch\n' "$CS_FENCE_GENERATION" > "$dir/taken"
+    printf '(version 1)(allow default)(deny file-write*)(allow file-write* (subpath "%s") (literal "/dev/null"))\n' "$slot" > "$TEST_TMPDIR/worker.sb"
+    out=$(printf 'item\0' | /usr/bin/sandbox-exec -f "$TEST_TMPDIR/worker.sb" "$BASH" "$SCRIPT_DIR/../bin/cs" -commit-paths --job studio/game -m example) || rc=$?
+    assert_eq queued "$out" "request-only CLI" || return 1
+    assert_eq 0 "$rc" "sandbox submission" || return 1
+    assert_file_exists "$slot/launch.1" "only published slot" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/.checkouts/.operations" "no runner writes" || return 1
+)
+
+run_test test_request_cli
 report_results
