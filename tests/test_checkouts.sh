@@ -1327,4 +1327,21 @@ test_release_unlistable_takers() (
 
 run_test test_release_unlistable_takers
 
+test_broken_neighbor_of_take() (
+    local folder key base dir gen out rc=0
+    _reservation_fixture || return 1
+    source "$SCRIPT_DIR/../lib/75-launch.sh" || return 1
+    _reserve paint game art/ || return 1
+    dir="$base/fenced/studio@paint"
+    gen=$(_claim_generation "$dir") || return 1
+    _claim_take "$key/fenced/studio@paint" studio paint spawn game "$gen" || return 1
+    mkdir "$base/fenced/studio@other" || return 1
+    touch "$base/fenced/studio@other/claim" || return 1
+    out=$(_launch_checkout_gate game "$folder" "" 2>&1) || rc=$?
+    assert_eq 1 "$rc" "broken neighbor refused" || return 1
+    assert_eq "the claim in $base/fenced/studio@other is unreadable or lacks a line"$'\n'"Error: cannot verify the fenced take of game; it cannot start" "$out" "name only the broken folder" || return 1
+)
+
+run_test test_broken_neighbor_of_take
+
 report_results
