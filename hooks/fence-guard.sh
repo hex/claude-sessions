@@ -56,6 +56,12 @@ _fence_pin() {
 if [ "${BASH_SOURCE[0]}" != "$0" ]; then return 0; fi
 
 set -euo pipefail
+guard_failure() {
+    printf 'fence guard: %s\n' "$1" >&2
+    exit 2
+}
+[ "$#" = 9 ] || guard_failure "invalid callback arguments"
+command -v jq >/dev/null 2>&1 || guard_failure "jq unavailable"
 mode=$1 session=$2 requests=$3 claim=$4
 
 drain() {
@@ -68,7 +74,11 @@ drain() {
 }
 
 deny() {
-    jq -nc --arg why "$label: $1" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$why}}'
+    local response
+    response=$(jq -nc --arg why "$label: $1" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$why}}') ||
+        guard_failure "$label: $1"
+    [ -n "$response" ] || guard_failure "$label: $1"
+    printf '%s\n' "$response"
     exit 0
 }
 
@@ -94,7 +104,6 @@ within_grant() {
     ' -- "$@"
 }
 
-[ "$#" = 9 ] || exit 2
 generation=$5 folder=$6 sessions=$7 launch=$8
 dir=${claim%/*}
 label="${dir##*/}"
