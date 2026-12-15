@@ -19123,7 +19123,7 @@ _commit_paths_main() {
             && _commit_paths_both "$tmp/named" "$tmp/staged" > "$tmp/staged_named" \
             || error "cannot verify the fenced index; nothing committed"
         if IFS= read -r -d '' p < "$tmp/staged_named"; then
-            error "$p has staged changes; review the index before committing"
+            error "$p has staged changes; review the index before committing; nothing committed"
         fi
     fi
 
