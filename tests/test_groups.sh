@@ -3678,4 +3678,22 @@ SH
 
 run_test test_fenced_failed_take_recovery
 
+test_fenced_incomplete_other_job() (
+    local out rc=0 base dir jobs="$CS_SESSIONS_ROOT/studio/.cs/local/jobs"
+    _fenced_game_job || return 1
+    _in_group studio job-send paint >/dev/null || return 1
+    base=$(_claim_dir "$CS_SESSIONS_ROOT/game") || return 1
+    dir="$base/fenced/studio@paint"
+    mkdir -p "$CS_SESSIONS_ROOT/.checkouts/.takers" "$jobs/other" || return 1
+    printf '%s\037%s\n' "${base##*/}/fenced/studio@paint" "$(cat "$dir/.generation")" > "$CS_SESSIONS_ROOT/.checkouts/.takers/game" || return 1
+    sed 's|write: art/|write: docs/|' "$jobs/paint/job" > "$jobs/other/job" || return 1
+    cp "$jobs/paint/brief.md" "$jobs/other/brief.md" || return 1
+    out=$(_in_group studio job-send other 2>&1) || rc=$?
+    assert_eq 1 "$rc" "other job refused" || return 1
+    assert_eq "Error: fenced take of studio/paint is incomplete. Do not retry or re-send. If the attempt has stopped and the job is not taken, run cs -group job-close paint --as abandoned in studio. This closes the job. Create it again with cs -group job-new." "$out" "recover the job owning the token" || return 1
+    assert_not_exists "$base/fenced/studio@other/claim" "no second reservation" || return 1
+)
+
+run_test test_fenced_incomplete_other_job
+
 report_results
