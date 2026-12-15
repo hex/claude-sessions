@@ -1083,4 +1083,23 @@ test_stale_token_recovery() (
 
 run_test test_stale_token_recovery
 
+test_snapshot_after_cancel() (
+    local folder key base dir gen ref
+    _reservation_fixture || return 1
+    ref="$key/fenced/studio@paint"
+    dir="$base/fenced/studio@paint"
+    _reserve paint game art/ || return 1
+    gen=$(_claim_generation "$dir") || return 1
+    printf '?? old.txt\0' > "$dir/snapshot" || return 1
+    _claim_cancel "$dir" studio paint "$gen" || return 1
+    # Simulate the mutex step failing after cancellation.
+    echo notes > "$folder/notes.txt" || return 1
+    _reserve paint game art/ || return 1
+    gen=$(_claim_generation "$dir") || return 1
+    _claim_take "$ref" studio paint spawn game "$gen" || return 1
+    assert_eq '?? notes.txt' "$(tr '\000' '\n' < "$dir/snapshot")" "fresh snapshot" || return 1
+)
+
+run_test test_snapshot_after_cancel
+
 report_results
