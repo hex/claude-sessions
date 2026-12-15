@@ -218,7 +218,7 @@ _autosave_pathspec() {  # physical top and session, both with trailing slash
     resets=()
     if [ "$SESSION_DIR" -ef "$top" ]; then
         paths=(':/')
-        nested=$(_autosave_nested_sessions "$top" "${CS_SESSIONS_ROOT:-${HOME:-/nonexistent}/.claude-sessions}") || return 1
+        nested=$(_autosave_nested_sessions "$top" "${CS_SESSIONS_ROOT:-${HOME:-/nonexistent}/.claude-sessions}" "$base") || return 1
         while IFS= read -r dir; do
             [ -n "$dir" ] || continue
             _autosave_exclude "$dir" cs-nested

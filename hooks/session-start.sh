@@ -238,9 +238,9 @@ _crash_scan() {
         root="${CS_SESSIONS_ROOT:-${HOME:-/nonexistent}/.claude-sessions}"
         shared=$_cs_shared
         [[ "$shared" == /* ]] || shared="$PWD/$shared"
-        _autosave_members_match "$top" "$root" "$names" || MEMBERS_OK=0
-        printf -v MEMBERS_CHECK "bash -c '. \"\$1\" && _autosave_members_match \"\$2\" \"\$3\" \"\$4\"' _ %q %q %q %q" \
-            "$shared" "$top" "$root" "$names"
+        _autosave_members_match "$top" "$root" "$names" "$SNAPSHOT" || MEMBERS_OK=0
+        printf -v MEMBERS_CHECK "bash -c '. \"\$1\" && _autosave_members_match \"\$2\" \"\$3\" \"\$4\" \"\$5\"' _ %q %q %q %q %q" \
+            "$shared" "$top" "$root" "$names" "$SNAPSHOT"
     fi
 
     if CURRENT_HEAD=$("${git_cmd[@]}" rev-parse -q --verify HEAD); then

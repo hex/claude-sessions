@@ -1548,10 +1548,52 @@ _autosave_pwd() {
     fi
 }
 
+# A case-only rename can leave Git using an older spelling. Resolve each
+# source independently. Two spellings in one source are ambiguous.
+_autosave_member_paths() {  # physical top, member, base or snapshot
+    local top="$1" folder="$2" tree="$3" source candidate found alias=""
+    printf '%s\n' "$folder"
+    for source in index tree; do
+        [ "$source" = index ] || [ -n "$tree" ] || continue
+        found=$(
+            set -o pipefail
+            if [ "$source" = index ]; then
+                git -C "$top" ls-files -z
+            else
+                git -C "$top" ls-tree -rz --name-only "$tree"
+            fi | perl -0ne '
+                BEGIN { $depth = 1 + ($ARGV[0] =~ tr{/}{/}); shift }
+                chomp;
+                my @parts = split m{/}, $_, $depth + 1;
+                next if @parts < $depth;
+                my $path = join "/", @parts[0 .. $depth-1];
+                next if $seen{$path}++;
+                unless (stat $path) {
+                    next if $!{ENOENT} || $!{ENOTDIR};
+                    exit 1;
+                }
+                print "$path\0";
+            ' -- "$folder" | (
+                match=""
+                while IFS= read -r -d '' candidate; do
+                    [ "$candidate" -ef "$folder" ] || continue
+                    [[ -z "$match" && "$candidate" != *$'\n'* ]] || exit 1
+                    match=$candidate
+                done
+                printf '%s' "$match"
+            )
+        ) || return 1
+        if [ -n "$found" ] && [ "$found" != "$folder" ] && [ "$found" != "$alias" ]; then
+            printf '%s\n' "$found"
+            alias=$found
+        fi
+    done
+}
+
 # Called in a command substitution from the physical repository root.
 # Bash tests hide errno. Check the listing and lookups in one batch so an
 # inaccessible session cannot silently become ordinary parent content.
-_autosave_nested_sessions() {  # top, sessions root
+_autosave_nested_sessions() {  # top, sessions root, base or snapshot
     local top="$1" root="$2" entry ancestor folder
     _autosave_pwd || return 1
     perl -e '
@@ -1586,7 +1628,7 @@ _autosave_nested_sessions() {  # top, sessions root
                 folder=${folder#"${top%/}/"}
                 # A line is one member. Never split one name into two scopes.
                 [[ "$folder" != /* && "$folder" != *$'\n'* ]] || return 1
-                printf '%s\n' "$folder"
+                (cd -P -- "$top" && _autosave_member_paths "$top" "$folder" "$3") || return 1
                 break
             fi
             [ -n "$ancestor" ] || break
@@ -1598,9 +1640,9 @@ _autosave_nested_sessions() {  # top, sessions root
 # Recheck the same set when the printed command runs. A renamed link can
 # change walk order, and two links may denote one member. Vault mounts can
 # be offline when the session reopens, so only member names participate.
-_autosave_members_match() {  # physical top, sessions root, recorded folders
+_autosave_members_match() {  # physical top, sessions root, recorded folders, snapshot
     local now expected
-    now=$(_autosave_nested_sessions "$1" "$2") || return 1
+    now=$(_autosave_nested_sessions "$1" "$2" "$4") || return 1
     now=$(printf '%s\n' "$now" | env LC_ALL=C sort -u) || return 1
     expected=$(printf '%s\n' "$3" | env LC_ALL=C sort -u) || return 1
     [ "$now" = "$expected" ]
