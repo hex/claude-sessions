@@ -1238,19 +1238,42 @@ _claims_of_taker() {  # session -> refs or rc 2
 # A taken session may have moved. Resolve its claim without Git.
 _claim_fenced_job_of() {  # session -> group/id, empty when free, 2 unknown
     local tokens="$SESSIONS_ROOT/.checkouts/.takers" token refs ref found=""
+    local name identity="" generation dir recorded unresolved=""
     # A token uses the name at take time. Another name for that folder
     # requires the same claim check even when Git sees a different root.
     [ -e "$tokens" ] || [ -L "$tokens" ] || return 0
     _claim_listable "$tokens" || { printf 'Cannot list taker tokens in %s.\n' "$tokens" >&2; return 2; }
     for token in "$tokens"/* "$tokens"/.[!.]* "$tokens"/..?*; do
         [ -e "$token" ] || [ -L "$token" ] || continue
-        if [ "${token##*/}" = "$1" ] || [ "$SESSIONS_ROOT/${token##*/}" -ef "$SESSIONS_ROOT/$1" ]; then
-            found=yes
+        name="${token##*/}"
+        if [ "$name" = "$1" ] || [ "$SESSIONS_ROOT/$name" -ef "$SESSIONS_ROOT/$1" ]; then
+            found="$1"
             break
         fi
+        # The old name can be absent or point elsewhere. Only trust the
+        # folder identity frozen in the generation named by this token.
+        if _claim_token_read "$token"; then
+            dir="$SESSIONS_ROOT/.checkouts/$ref"
+            if _claim_listable "$dir" && [ "$(_claim_generation "$dir")" = "$generation" ] \
+                && grep -Fxq "generation: $generation" "$dir/claim" \
+                && recorded=$(sed -n 's/^member-id: //p' "$dir/claim") \
+                && [[ "$recorded" =~ ^[0-9]+-[0-9]+$ ]]; then
+                if [ -z "$identity" ]; then
+                    identity=$(_claim_identity "$SESSIONS_ROOT/$1") || return 2
+                fi
+                [ "$identity" = "$recorded" ] || continue
+                found="$name"
+                break
+            fi
+        fi
+        [ -d "$SESSIONS_ROOT/$name" ] || unresolved="$token"
     done
-    [ -n "$found" ] || return 0
-    refs=$(_claims_of_taker "$1") || { _claim_token_detail "$token"; return 2; }
+    if [ -z "$found" ]; then
+        [ -n "$unresolved" ] || return 0
+        _claim_token_detail "$unresolved"
+        return 2
+    fi
+    refs=$(_claims_of_taker "$found") || { _claim_token_detail "$token"; return 2; }
     while IFS= read -r ref; do
         case "$ref" in
             */fenced/*)
