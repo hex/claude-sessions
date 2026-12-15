@@ -1945,6 +1945,11 @@ test_fenced_unwritable_stdout() (
 
 run_test test_fenced_unwritable_stdout
 
+_receipt_store() {
+    local base="${history%/*}"
+    printf '%s/.checkouts/.operations/%s\n' "$SESSIONS_ROOT" "${base##*/}"
+}
+
 test_fenced_block_write_failure() (
     _parallel_jobs || return 1
     local dir="$history/studio@game"
@@ -1961,6 +1966,7 @@ test_fenced_block_write_failure() (
     assert_eq 1 "$RC" "cannot publish block" || return 1
     assert_eq "Error: cannot mark fenced publication for studio/game; nothing committed" "$(printf '%s\n' "$ERR" | tail -1)" "state write failed" || return 1
     assert_eq '1 ? 2' "$(cat "$dir/unrestored")" "only the prior mark survives" || return 1
+    assert_not_exists "$(_receipt_store)/active" "failed block has no effect" || return 1
     assert_eq "$(cat "$history/head")" "$(git -C "$REPO" rev-parse HEAD)" "no effect" || return 1
 )
 
@@ -2069,10 +2075,6 @@ test_fenced_first_take_keeps_block() (
 )
 
 run_test test_fenced_first_take_keeps_block
-_receipt_store() {
-    local base="${history%/*}"
-    printf '%s/.checkouts/.operations/%s\n' "$SESSIONS_ROOT" "${base##*/}"
-}
 
 test_fenced_receipt() (
     _parallel_jobs || return 1
@@ -2273,5 +2275,24 @@ test_fenced_retained_completion() (
 )
 
 run_test test_fenced_retained_completion
+
+test_fenced_setup_refusal() (
+    _parallel_jobs || return 1
+    local store dir="$history/studio@game" previous
+    store=$(_receipt_store) || return 1
+    previous=$(cat "$history/state") || return 1
+    echo game > "$REPO/code/c.txt"
+    mkdir "$dir/unrestored" || return 1
+    _parallel_commit game
+    rmdir "$dir/unrestored" || return 1
+    assert_eq 1 "$RC" "begin refused" || return 1
+    assert_eq "Error: cs cannot write $dir/unrestored, where a --job call marks that it has begun; nothing committed" "$ERR" "begin refusal" || return 1
+    assert_not_exists "$store/active" "failed begin has no effect" || return 1
+    assert_eq "$previous" "$(cat "$history/state")" "history unchanged" || return 1
+    _parallel_commit game
+    assert_eq 0 "$RC" "retry without review: $ERR" || return 1
+)
+
+run_test test_fenced_setup_refusal
 
 report_results
