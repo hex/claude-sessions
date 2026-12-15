@@ -17171,7 +17171,8 @@ _claim_listable() {
     [ ! -L "$1" ] && [ -d "$1" ] && [ -r "$1" ] && [ -x "$1" ]
 }
 
-# Both walks visit the key itself, then its fenced refs in byte order.
+# Both walks visit the key itself, then every possible holder in byte
+# order. Only regular shared history files and their stages are exempt.
 # Include an unreadable parent as a broken entry without descending into it.
 _claim_candidates() {
     local d fenced="$1/fenced"
@@ -17182,11 +17183,20 @@ _claim_candidates() {
         printf '%s\n' "$fenced"
         return 0
     fi
-    for d in "$fenced"/*@*; do
+    for d in "$fenced"/* "$fenced"/.[!.]* "$fenced"/..?*; do
         [ -e "$d" ] || [ -L "$d" ] || continue
-        _claim_ref_of "$d" >/dev/null || continue
+        case "${d##*/}" in
+            head | branch | state | .cs-tmp.head.?????? | .cs-tmp.branch.?????? | .cs-tmp.state.??????)
+                if [ -f "$d" ] && [ ! -L "$d" ]; then continue; fi
+                ;;
+            *$'\n'* | *$'\037'*)
+                # A bad name must not inject a line or field into the walk.
+                printf '%s/%q\n' "$fenced" "${d##*/}"
+                continue
+                ;;
+        esac
         printf '%s\n' "$d"
-    done | env LC_ALL=C sort
+    done | env LC_ALL=C sort -u
 }
 
 # One line per claim, fields separated by \037:
@@ -17253,7 +17263,7 @@ _claim_holds_nul() {  # file
 # claim; 1 none, nothing printed; 3 stale; 2 broken.
 _claim_read() {  # claim dir
     local dir="$1" line group="" job="" member="" path="" taker="-" kind=claim
-    if ! _claim_listable "$dir"; then
+    if ! _claim_listable "$dir" || ! _claim_ref_of "$dir" >/dev/null; then
         printf 'broken\037%s\n' "$dir"
         return 2
     fi
@@ -17525,7 +17535,7 @@ _claim_folders() {
         _cs_checkout_key_ok "${keydir##*/}" || continue
         candidates=$(_claim_candidates "$keydir") || return 2
         while IFS= read -r d; do
-            if ! _claim_listable "$d"; then
+            if ! _claim_listable "$d" || ! _claim_ref_of "$d" >/dev/null; then
                 printf '%s\n' "$d"
                 return 2
             fi
@@ -17852,8 +17862,7 @@ _claim_metadata_grants() {
     esac
 }
 
-# The public reader intentionally walks only valid refs. Admission must
-# also account for evidence of ownership outside that namespace.
+# Check for abandoned takes and invalid entries before shared cleanup.
 _claim_check_layout() {  # fenced parent
     local entry
     _claim_listable "$1" || return 0
@@ -17981,6 +17990,12 @@ _claim_publish() {  # key, toplevel, group, job, member, [--fenced NUL-file]
         3) _claim_refuse_stale "$top" "${rec%%$'\n'*}" ;;
         *)
             rec=$(_claim_select "$rec" broken) || rec=""
+            case "$rec" in
+                broken$'\037'"$dir/fenced/"*)
+                    path="${rec#broken$'\037'}"
+                    _claim_ref_of "$path" >/dev/null || error "cannot classify reservation in $path"
+                    ;;
+            esac
             case "$rec" in
                 broken$'\037'*) error "cs cannot read the claim on $top: the claim in ${rec#broken$'\037'} is unreadable or lacks a line" ;;
             esac
