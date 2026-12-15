@@ -922,7 +922,7 @@ test_reservation_exit_cleanup() (
     _reserve paint game art/ || return 1
     { out=$(_job_publish_fenced "$key" "$folder" studio paint game art/ 2>&1) || rc=$?; } 2>"$TEST_TMPDIR/trap"
     assert_eq 1 "$rc" "duplicate refused" || return 1
-    assert_eq "Error: art/ overlaps art/ reserved by fenced job studio/paint" "$out" "only refusal" || return 1
+    assert_eq "Error: fenced job studio/paint is already reserved" "$out" "only refusal" || return 1
     assert_eq "" "$(cat "$TEST_TMPDIR/trap")" "no EXIT diagnostic" || return 1
     assert_eq "" "$(find "$TMPDIR" -name 'cs-reserve.*' -o -name 'cs-grants.*')" "no scratch left" || return 1
 )
