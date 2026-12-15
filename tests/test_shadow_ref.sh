@@ -1899,4 +1899,22 @@ test_recent_files_follow_member_history() {
 }
 run_test test_recent_files_follow_member_history
 
+test_recovery_allows_gitlink_directory() {
+    local s="$CLAUDE_SESSION_DIR" context cmd oid
+    mkdir -p "$s/vendor/lib" || return 1
+    oid=$(git -C "$s" rev-parse HEAD) || return 1
+    git -C "$s" update-index --add --cacheinfo 160000 "$oid" vendor/lib || return 1
+    git -C "$s" commit -qm gitlink || return 1
+    _scope_save "$s" || return 1
+    assert_eq "160000 commit $oid"$'\tvendor/lib' "$(git -C "$s" ls-tree "$_scope_ref" vendor/lib)" "snapshot retains gitlink" || return 1
+    echo lost > "$s/README.md"
+    context=$(_scope_resume "$s") || return 1
+    cmd=$(_scope_restore "$context")
+    assert_eq yes "${cmd:+yes}" "gitlink directory allows restore" || return 1
+    bash -c "$cmd" || return 1
+    assert_eq edited "$(cat "$s/README.md")" "restore applies the parent edit" || return 1
+    assert_eq "160000 $oid 0"$'\tvendor/lib' "$(git -C "$s" ls-files -s vendor/lib)" "index retains gitlink" || return 1
+}
+run_test test_recovery_allows_gitlink_directory
+
 report_results
