@@ -1383,6 +1383,15 @@ _claim_matches_take() {  # dir, generation, group, job, member, top, NUL grants
         _claim_descriptor "$6" "$3" "$4" "$5" "$2" "$7" | cmp -s - "$1/claim"
 }
 
+# A blocked publication belongs to the checkout, even after its last
+# reservation retires. Only a reviewed commit may replace that state.
+_claim_history_blocked() {
+    local line
+    _claim_has "$1" state || return 1
+    line=$(sed -n 4p "$1/state") || return 0
+    [ -n "$line" ]
+}
+
 _claim_verify_history() {  # parent, head, branch
     local head branch
     head=$(_claim_line_fact "$1" head) && branch=$(_claim_line_fact "$1" branch) \
@@ -1440,7 +1449,7 @@ _claim_take_fenced() (  # ref, group, id, route, session, generation, [launch]
     rm -f -- "$dir/snapshot" || error "cannot retire the previous snapshot in $dir"
     _claim_reserve_taker "$member" "$1" "$generation" "$member_id"
     _claim_snapshot "$1" "$top" || exit 1
-    if [ "$first" = 0 ]; then
+    if [ "$first" = 0 ] && ! _claim_history_blocked "$parent"; then
         cs_write_atomic "$parent/state" printf '%s\n%s\n%s\n' "$branch" "$head" "$generation" \
             && _claim_record_head "$1" "$head" "$branch" || error "cannot initialize fenced history for $2/$3"
     fi
@@ -1848,6 +1857,7 @@ _claim_sweep_fenced() {  # fenced parent
         rmdir -- "$d" 2>/dev/null || :
     done
     [ -z "$occupied" ] || return 0
+    _claim_history_blocked "$1" && return 0
     rm -f -- "$1/state" "$1"/.cs-tmp.state.?????? "$1/head" "$1/branch" "$1"/.cs-tmp.head.?????? "$1"/.cs-tmp.branch.?????? || return 1
     rmdir -- "$1" 2>/dev/null || :
     rmdir -- "${1%/*}" 2>/dev/null || :
