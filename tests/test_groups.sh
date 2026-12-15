@@ -3674,6 +3674,7 @@ SH
     assert_eq "$token" "$(sed -n 1p "$seed")" "seed unchanged" || return 1
     _in_group studio job-close paint --as abandoned >/dev/null || return 1
     assert_not_exists "$CS_SESSIONS_ROOT/.checkouts/.takers/game" "close clears token" || return 1
+    assert_not_exists "$seed" "abandon clears the failed spawn" || return 1
 )
 
 run_test test_fenced_failed_take_recovery
@@ -3695,5 +3696,16 @@ test_fenced_incomplete_other_job() (
 )
 
 run_test test_fenced_incomplete_other_job
+
+test_abandon_keeps_replacement_seed() (
+    local seed="$CS_SESSIONS_ROOT/.spawn/game.seed"
+    _fenced_game_job || return 1
+    _in_group studio job-send paint >/dev/null || return 1
+    printf 'replacement\nstudio\tpaint\n' > "$seed" || return 1
+    _in_group studio job-close paint --as abandoned >/dev/null || return 1
+    assert_eq replacement "$(head -1 "$seed")" "different spawn preserved" || return 1
+)
+
+run_test test_abandon_keeps_replacement_seed
 
 report_results
