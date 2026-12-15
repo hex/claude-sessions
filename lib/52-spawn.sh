@@ -198,6 +198,7 @@ _spawn_precheck() {  # name, [window], [asker], [job]
     command -v "${CS_TMUX_BIN:-tmux}" >/dev/null 2>&1 || error "$asker needs tmux"
     local writer rc=0 kind="" f1="" f2="" f3="" f4=""
     writer=$(cs_checkout_writer "$SESSIONS_ROOT/$name") || rc=$?
+    [ "$rc" != 0 ] || _claim_refuse_fenced "$name" "$writer"
     # The sixth field, a claim's folder, is read into _ so f4 is the taker.
     [ -z "$writer" ] || IFS=$'\037' read -r kind f1 f2 f3 f4 _ <<< "$writer"
     case "$rc:$kind" in

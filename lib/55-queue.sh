@@ -242,6 +242,7 @@ _queue_accept_take_job() {  # message id, group, job
         || error "message $1 carries job $2/$3, which $member cannot take; nothing queued"
     folder="$SESSIONS_ROOT/$member"
     rec=$(cs_checkout_writer "$folder" "$member") || rc=$?
+    [ "$rc" != 0 ] || _claim_refuse_fenced "$member" "$rec"
     kind="" f1="" f2=""
     [ -z "$rec" ] || IFS=$'\037' read -r kind f1 f2 _ <<< "$rec"
     case "$rc:$kind" in

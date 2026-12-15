@@ -422,7 +422,15 @@ _cs_lies_within() {  # path, ancestor
     done
 }
 
-# Who writes in <folder>'s checkout: the exclusive claim, else a
+# Until fenced dispatch exists, every route stops before staging work.
+_claim_refuse_fenced() {  # member, records
+    local row group job
+    row=$(_claim_select "$2" fenced) || return 0
+    IFS=$'\037' read -r _ group job _ <<< "$row"
+    error "$1's checkout is reserved by fenced job $group/$job"
+}
+
+# Who writes in <folder>'s checkout: the live claims, else a
 # running session whose folder lies in that checkout (cs_session_running),
 # other than <except>, the caller.
 # Candidates are the sessions-root entries whose physical folder lies in the
@@ -441,7 +449,14 @@ cs_checkout_writer() {  # folder, [except session] -> rc 0 writer; 1 none; 3 non
     top="${rec#*$'\037'}"
     claim=$(cs_checkout_claims "$folder") || claim_rc=$?
     case "$claim_rc" in
-        0) if _claim_select "$claim" claim; then return 0; fi ;;
+        0)
+            while IFS= read -r rec; do
+                case "$rec" in
+                    claim$'\037'* | fenced$'\037'*) printf '%s\n' "$rec" ;;
+                esac
+            done <<< "$claim"
+            return 0
+            ;;
         1) ;;
         3) stale=$(_claim_select "$claim" stale) ;;
         *) _claim_select "$claim" broken || :; return 2 ;;

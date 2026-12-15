@@ -321,6 +321,7 @@ _launch_checkout_gate() {  # session_name, session_dir, unattended, [first, spaw
     rec=$(cs_checkout_claims "$dir") || rc=$?
     case "$rc" in
         0)
+            _claim_refuse_fenced "$name" "$rec"
             rec=$(_claim_select "$rec" claim) || return 0
             IFS=$'\037' read -r _ group job member taker cdir <<< "$rec"
             ref=$(_claim_ref_of "$cdir") || error "invalid claim folder: $cdir"

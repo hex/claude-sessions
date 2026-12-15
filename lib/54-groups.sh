@@ -846,6 +846,7 @@ _job_send() {  # id
     folder=$(_group_member_folder "$_JOB_MEMBER") || error "cs -group job-send: $_JOB_MEMBER cannot take a job: $folder"
     _job_send_take_back_seed "$jobdir" "$_JOB_MEMBER"
     writer=$(cs_checkout_writer "$folder" "$_GROUP_NAME") || wrc=$?
+    [ "$wrc" != 0 ] || _claim_refuse_fenced "$_JOB_MEMBER" "$writer"
     case "$wrc:$writer" in
         1:* | 3:*) spawn=1 ;;
         0:claim$'\037'"$_GROUP_NAME"$'\037'"$id"$'\037'*)
@@ -959,6 +960,7 @@ _job_unmake() {  # job dir
 _job_refuse_writer() {  # member, folder
     local rec rc=0
     rec=$(cs_checkout_writer "$2" "$_GROUP_NAME") || rc=$?
+    [ "$rc" != 0 ] || _claim_refuse_fenced "$1" "$rec"
     case "$rc" in
         1) ;;
         0)

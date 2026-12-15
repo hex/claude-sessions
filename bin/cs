@@ -14150,6 +14150,7 @@ _spawn_precheck() {  # name, [window], [asker], [job]
     command -v "${CS_TMUX_BIN:-tmux}" >/dev/null 2>&1 || error "$asker needs tmux"
     local writer rc=0 kind="" f1="" f2="" f3="" f4=""
     writer=$(cs_checkout_writer "$SESSIONS_ROOT/$name") || rc=$?
+    [ "$rc" != 0 ] || _claim_refuse_fenced "$name" "$writer"
     # The sixth field, a claim's folder, is read into _ so f4 is the taker.
     [ -z "$writer" ] || IFS=$'\037' read -r kind f1 f2 f3 f4 _ <<< "$writer"
     case "$rc:$kind" in
@@ -17321,7 +17322,15 @@ _cs_lies_within() {  # path, ancestor
     done
 }
 
-# Who writes in <folder>'s checkout: the exclusive claim, else a
+# Until fenced dispatch exists, every route stops before staging work.
+_claim_refuse_fenced() {  # member, records
+    local row group job
+    row=$(_claim_select "$2" fenced) || return 0
+    IFS=$'\037' read -r _ group job _ <<< "$row"
+    error "$1's checkout is reserved by fenced job $group/$job"
+}
+
+# Who writes in <folder>'s checkout: the live claims, else a
 # running session whose folder lies in that checkout (cs_session_running),
 # other than <except>, the caller.
 # Candidates are the sessions-root entries whose physical folder lies in the
@@ -17340,7 +17349,14 @@ cs_checkout_writer() {  # folder, [except session] -> rc 0 writer; 1 none; 3 non
     top="${rec#*$'\037'}"
     claim=$(cs_checkout_claims "$folder") || claim_rc=$?
     case "$claim_rc" in
-        0) if _claim_select "$claim" claim; then return 0; fi ;;
+        0)
+            while IFS= read -r rec; do
+                case "$rec" in
+                    claim$'\037'* | fenced$'\037'*) printf '%s\n' "$rec" ;;
+                esac
+            done <<< "$claim"
+            return 0
+            ;;
         1) ;;
         3) stale=$(_claim_select "$claim" stale) ;;
         *) _claim_select "$claim" broken || :; return 2 ;;
@@ -20073,6 +20089,7 @@ _job_send() {  # id
     folder=$(_group_member_folder "$_JOB_MEMBER") || error "cs -group job-send: $_JOB_MEMBER cannot take a job: $folder"
     _job_send_take_back_seed "$jobdir" "$_JOB_MEMBER"
     writer=$(cs_checkout_writer "$folder" "$_GROUP_NAME") || wrc=$?
+    [ "$wrc" != 0 ] || _claim_refuse_fenced "$_JOB_MEMBER" "$writer"
     case "$wrc:$writer" in
         1:* | 3:*) spawn=1 ;;
         0:claim$'\037'"$_GROUP_NAME"$'\037'"$id"$'\037'*)
@@ -20186,6 +20203,7 @@ _job_unmake() {  # job dir
 _job_refuse_writer() {  # member, folder
     local rec rc=0
     rec=$(cs_checkout_writer "$2" "$_GROUP_NAME") || rc=$?
+    [ "$rc" != 0 ] || _claim_refuse_fenced "$1" "$rec"
     case "$rc" in
         1) ;;
         0)
@@ -20760,6 +20778,7 @@ _queue_accept_take_job() {  # message id, group, job
         || error "message $1 carries job $2/$3, which $member cannot take; nothing queued"
     folder="$SESSIONS_ROOT/$member"
     rec=$(cs_checkout_writer "$folder" "$member") || rc=$?
+    [ "$rc" != 0 ] || _claim_refuse_fenced "$member" "$rec"
     kind="" f1="" f2=""
     [ -z "$rec" ] || IFS=$'\037' read -r kind f1 f2 _ <<< "$rec"
     case "$rc:$kind" in
@@ -26602,6 +26621,7 @@ _launch_checkout_gate() {  # session_name, session_dir, unattended, [first, spaw
     rec=$(cs_checkout_claims "$dir") || rc=$?
     case "$rc" in
         0)
+            _claim_refuse_fenced "$name" "$rec"
             rec=$(_claim_select "$rec" claim) || return 0
             IFS=$'\037' read -r _ group job member taker cdir <<< "$rec"
             ref=$(_claim_ref_of "$cdir") || error "invalid claim folder: $cdir"
