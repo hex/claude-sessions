@@ -348,6 +348,10 @@ autosave_to_shadow_ref() {
                 set -o pipefail
                 git ls-files -z --cached --others --exclude-standard -- "${paths[@]}" |
                     xargs -0 sh -c '[ "$#" -eq 0 ] || git --literal-pathspecs add -A -- "$@"' _ || exit 1
+                # Adoption ignores .cs. Force only ignored files in the two
+                # approved bookkeeping roots, never ignored project files.
+                git ls-files -z --others --ignored --exclude-standard -- "${paths[@]:${#paths[@]}-2}" |
+                    xargs -0 sh -c '[ "$#" -eq 0 ] || git --literal-pathspecs add -f -- "$@"' _ || exit 1
             elif ! git add "$add_mode" -- "${paths[@]}"; then
                 echo "cs: autosave skipped because git add failed. The snapshot ref was left unchanged." >&2
                 exit 1
