@@ -401,4 +401,22 @@ test_fence_linked_state() (
 )
 
 run_test test_fence_linked_state
+
+test_fence_clean_end() (
+    _hook_fixture || return 1
+    local shadow="refs/worktree/cs/session/$uuid" out
+    unset TMUX TMUX_PANE CS_LEAD_PID
+    printf '#!/bin/sh\nexit 1\n' > "$TEST_TMPDIR/pm/cs"
+    chmod +x "$TEST_TMPDIR/pm/cs" || return 1
+    git -C "$top" commit --allow-empty -qm base || return 1
+    echo mine > "$member/art/a"
+    "$BASH" "$HOOKS_DEPLOY_DIR/autosave-commits.sh" <<< "$input" || return 1
+    git -C "$top" rev-parse --verify "$shadow" >/dev/null || return 1
+    "$BASH" "$HOOKS_DEPLOY_DIR/session-end.sh" <<< "$input" >/dev/null || return 1
+    assert_eq "" "$(git -C "$top" rev-parse -q --verify "$shadow")" "clean end clears matching snapshot" || return 1
+    out=$("$BASH" "$HOOKS_DEPLOY_DIR/session-start.sh" <<< "$input") || return 1
+    jq -e '.hookSpecificOutput.additionalContext | contains("CRASH RECOVERY") | not' <<< "$out" >/dev/null || return 1
+)
+
+run_test test_fence_clean_end
 report_results
