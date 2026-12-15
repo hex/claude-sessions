@@ -287,6 +287,7 @@ CS_SKILL_FILES=(
     write-as-me/scripts/build-corpus.sh
     write-as-me/scripts/corpus-check.sh
     finish/scripts/finish.sh
+    rotate/scripts/nudge.sh
     session-history/scripts/search.sh
     session-history/scripts/hook.sh
 )
@@ -1735,7 +1736,7 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "f5bc9bd53b2a49ab7f900743030dc530ce99e60607ea22981deb73d5da962d5f  bin/cs"
+    "c76d77f10274cb240e7df050213cbfe06f997072b40699666c9d08006cb16588  bin/cs"
     "9029840396b3d0f71cb8cdc7ccd43c49be0df3dca20b60da9aff710b5dff889d  bin/cs-secrets"
     "bcd5dbf8328ea1991a871ecb19a5ffd84b94aeb0526d2da2f6e5f1d94f363818  bin/cs-statusline"
     "324691a50519294a125520ee96e279bb02a08b1a4c2e4804cf9347c617521044  bin/cs-subagent-statusline"
@@ -1755,7 +1756,7 @@ CS_PAYLOAD_SHA256=(
     "22e5fcbd95e25161f1faee2a841aa0dc2ef69d9cabfe49e0d9ff2468092e0770  hooks/session-start.sh"
     "206800aa900545b4728bbc69c1e14410df3803bc604ae5e322d88b648b58dc9e  hooks/autosave-commits.sh"
     "4c0948196be5ad547ce77fe8755de1326786ad4722df95a2be574f2925b5d276  hooks/stop-blocks.sh"
-    "db27ce31104a6ed6d083ce1c09d8ec9daa67782b795c23c18e552c65e4da2c39  hooks/stop-notices.sh"
+    "c426a424e3c01944910965c2922a19acfbabf1de4e36ec2346ebb3183474ff0f  hooks/stop-notices.sh"
     "2f256672f347530bc6824c8bc2e6a9f0272dd08b1839e198eff0e1b3d5a787ae  hooks/session-end.sh"
     "bf1cdbf270093f926a8cae23742f24d5b02b44322529cc33f22c7e99a0103bbd  hooks/subagent-context.sh"
     "53b16016dd6d087c3cc3db7e4acf8de6629e149e3b7f326f0731b36809574156  hooks/tool-failure-logger.sh"
@@ -1766,7 +1767,7 @@ CS_PAYLOAD_SHA256=(
     "054454213cef99daeec0a56bc2b39496b7044e46795b0fca29be59101941e18a  commands/wrap.md"
     "08f416f3d67c183d466d02f3909c79f8cc00da9b9a396d3cafd77c438f33e898  skills/store-secret/SKILL.md"
     "eaf2ade4ce76f74b8d6ab979f536007606e77308a0c33dfedf28d31befd1eaec  skills/prose-hygiene/SKILL.md"
-    "af6e760a26634b673256c97895827fb0ab07671a0aae419a32072746d61004c3  skills/rotate/SKILL.md"
+    "4c3281c711ac58ea046da6115354a714998bb4f69ac3c7d51e9e4830eb3963e5  skills/rotate/SKILL.md"
     "6c76a609a0f2500b88cd1db921a6458a8a714ad1e1cf0c12e1984bc828ef6513  skills/finish/SKILL.md"
     "582cfc190e91481e329e224f8b0a5bb68cb07cd6c84055502c876302478d80a3  skills/feature/SKILL.md"
     "013b16542601dae0f7c56a3e0bce99b8348c2a7a3bd1f10a28f67727e61eee5d  skills/unattended/SKILL.md"
@@ -1777,6 +1778,7 @@ CS_PAYLOAD_SHA256=(
     "8d685eaad30fb421eb4e5dc93a081f2574f5a3315d3e874dea7f95c4421a3b49  skills/write-as-me/scripts/build-corpus.sh"
     "a8a14c22510b49f89557b401730875996064682af719a85322215b61d046b054  skills/write-as-me/scripts/corpus-check.sh"
     "4dc82da7181c60dfe5358899b35cc70630091ce3f0e5777c026b8bae1cd95382  skills/finish/scripts/finish.sh"
+    "40674fe49ce620049895fbad7d8971b65911c8bce302a401a9552760bb5a41c9  skills/rotate/scripts/nudge.sh"
     "188c25267b77e990bf97b14aad8483d21549dbb551a1ce68079924bfca7163d4  skills/session-history/scripts/search.sh"
     "99f5a7454138f61e1326996dd73ac1281733c8b577d61a58c0620d7d9c2ded59  skills/session-history/scripts/hook.sh"
     "a999b85473187e2d79fa94f8e3f5532a4510939114032f692e2e9003a155f40b  mods/cs/.claude-plugin/plugin.json"

@@ -15,6 +15,21 @@ never ends the conversation and never launches anything.
 Only works in a cs session: check that `$CLAUDE_SESSION_NAME` is set. If
 empty, tell the user rotation needs a cs session and stop.
 
+**Check a Stop nudge before doing any handoff work.** Only when this
+invocation comes from a rotation notice with an argument of the form
+`--nudge=TOKEN`, run
+`bash ~/.claude/skills/rotate/scripts/nudge.sh '--nudge=TOKEN'`
+with the notice's exact argument. Copy only letters, digits, dots,
+underscores and hyphens for TOKEN. If the argument is malformed, defer.
+Never infer a token from earlier conversation text or a cursor file.
+
+Continue on exit 0. On exit 1 (refused) or 2 (deferred), relay the
+script's one line and stop. If the script cannot run, say that the nudge
+could not be checked and stop. In all three stop cases leave handoffs
+and markers alone and do not suggest `/clear`. A typed `/rotate`, a
+button press, a forced rotation and any invocation without a nudge
+argument proceed as usual. The token is never a handoff purpose.
+
 A rotation needs a purpose — one line describing what the next conversation
 should do. If the user did not give one, take it from the conversation: the
 work in flight and its next step. Do not stop to ask; the `cs` mod's
