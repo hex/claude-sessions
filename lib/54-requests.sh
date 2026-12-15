@@ -213,3 +213,28 @@ _request_project() {
             _request_review "$1/requests/$original" "$(sed -n 2p "$op/intent")" "$(<"$op/reviewer")" "$id" || return 1
     fi
 }
+
+# Read the protected descriptor before main performs startup maintenance.
+# The worker has no authority to allocate a sequence or acknowledge results.
+_request_cli() {
+    local dir="${CS_FENCE_CLAIM%/claim}" ref launch seq journal slot top
+    ref=$(_claim_ref_of "$dir") && [ "$ref" != "${ref#*/fenced/}" ] &&
+        top=$(_claim_checkout "$dir") && [ "$top" = "${CS_FENCE_TOP:-}" ] &&
+        [ "$(_claim_generation "$dir")" = "${CS_FENCE_GENERATION:-}" ] &&
+        [ "$(_claim_taken_field "$dir" generation)" = "$CS_FENCE_GENERATION" ] &&
+        [ "$(_claim_taken_field "$dir" session)" = "${CLAUDE_SESSION_NAME:-}" ] &&
+        launch=$(_claim_taken_field "$dir" launch) && [ -n "$launch" ] || return 1
+    journal="$SESSIONS_ROOT/.checkouts/.operations/${ref%%/*}/requests"
+    seq=$(_request_sequence "$journal" "$launch") || return 1
+    slot="${CLAUDE_SESSION_DIR:?}/.cs/local/job/requests"
+    case "$1" in
+        -commit-paths) shift; _request_submit "$slot" "$top" "$launch" "$CS_FENCE_GENERATION" "$seq" commit "$@" ;;
+        -request-status)
+            if [ -f "$journal/$launch.$seq/receipt" ]; then
+                _request_status "$journal" "$launch" "$seq"
+            elif [ -f "$journal/$launch.$seq/request" ]; then echo pending
+            elif [ -f "$slot/$launch.$seq" ]; then echo submitted
+            else echo idle; fi ;;
+        *) return 1 ;;
+    esac
+}

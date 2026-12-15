@@ -98,7 +98,9 @@ test_request_cli() (
     export HOME="$TEST_TMPDIR/home" CS_SESSIONS_ROOT="$TEST_TMPDIR/sessions"
     export CLAUDE_SESSION_NAME=game CLAUDE_SESSION_DIR="$top" CS_FENCE_TOP="$top"
     export CS_FENCE_GENERATION=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
-    local dir="$CS_SESSIONS_ROOT/.checkouts/1-2/fenced/studio@game" out rc=0
+    local key dir out rc=0
+    key=$(perl -e 'my @s=stat shift or die; print "$s[0]-$s[1]"' "$top") || return 1
+    dir="$CS_SESSIONS_ROOT/.checkouts/$key/fenced/studio@game"
     export CS_FENCE_CLAIM="$dir/claim"
     slot="$top/.cs/local/job/requests"
     mkdir -p "$HOME" "$dir" "$slot" || return 1
