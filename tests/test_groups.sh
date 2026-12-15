@@ -3565,6 +3565,10 @@ _fenced_game_job() {
     export PATH="$TEST_TMPDIR/pm:$PATH"
     local job="$CS_SESSIONS_ROOT/studio/.cs/local/jobs/paint"
     _studio_with_consenting_game || return 1
+    # The canary needs a disjoint member in the same checkout as game.
+    mkdir -p "$CS_SESSIONS_ROOT/game/peer/.cs" || return 1
+    ln -s "$CS_SESSIONS_ROOT/game/peer" "$CS_SESSIONS_ROOT/peer" || return 1
+    printf 'peer\n' >> "$CS_SESSIONS_ROOT/studio/.cs/local/group/members" || return 1
     mkdir -p "$job" || return 1
     printf 'member: game\nmode: write\nself: no\nfenced: yes\nwrite: art/\ncreated: 1\n' > "$job/job" || return 1
     printf 'Paint\n' > "$job/brief.md"
