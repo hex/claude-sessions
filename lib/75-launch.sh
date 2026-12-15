@@ -360,6 +360,7 @@ _launch_checkout_gate() {  # session_name, session_dir, unattended, [first, spaw
     case "$rc" in
         0)
             if [ -n "$first" ] && [ -n "$token" ] && _launch_fenced_seed "$name" "$rec" "$token"; then
+                _fence_check "$name" "$dir" "$_CS_FENCED_REF"
                 return 0
             fi
             _claim_refuse_fenced "$name" "$rec"

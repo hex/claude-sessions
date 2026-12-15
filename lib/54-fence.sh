@@ -8,3 +8,19 @@ _fence_platform() {
         printf 'none\n'
     fi
 }
+
+# Print a refusal on success. A clean check returns 1.
+_fence_refusal() {
+    if [ "$(_fence_platform)" != darwin ]; then
+        printf '%s: fenced jobs require working sandbox-exec on macOS (platform %s)\n' "$1" "$(uname -s)"
+        return 0
+    fi
+    return 1
+}
+
+_fence_check() {
+    local why
+    if why=$(_fence_refusal "$@"); then
+        error "$why"
+    fi
+}

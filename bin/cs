@@ -20644,6 +20644,22 @@ _fence_platform() {
         printf 'none\n'
     fi
 }
+
+# Print a refusal on success. A clean check returns 1.
+_fence_refusal() {
+    if [ "$(_fence_platform)" != darwin ]; then
+        printf '%s: fenced jobs require working sandbox-exec on macOS (platform %s)\n' "$1" "$(uname -s)"
+        return 0
+    fi
+    return 1
+}
+
+_fence_check() {
+    local why
+    if why=$(_fence_refusal "$@"); then
+        error "$why"
+    fi
+}
 # Captured functions here print and return codes and never warn or exit; the
 # caller does.
 
@@ -28236,6 +28252,7 @@ _launch_checkout_gate() {  # session_name, session_dir, unattended, [first, spaw
     case "$rc" in
         0)
             if [ -n "$first" ] && [ -n "$token" ] && _launch_fenced_seed "$name" "$rec" "$token"; then
+                _fence_check "$name" "$dir" "$_CS_FENCED_REF"
                 return 0
             fi
             _claim_refuse_fenced "$name" "$rec"
