@@ -881,6 +881,9 @@ _job_send() {  # id
     esac
     _group_has_member "$_JOB_MEMBER" || error "cs -group job-send: $_JOB_MEMBER is not a member of $_GROUP_NAME"
     folder=$(_group_member_folder "$_JOB_MEMBER") || error "cs -group job-send: $_JOB_MEMBER cannot take a job: $folder"
+    if [ "$_JOB_FENCED" = yes ]; then
+        _claim_check_incomplete "$_JOB_MEMBER" "$_GROUP_NAME" "$id"
+    fi
     _job_send_take_back_seed "$jobdir" "$_JOB_MEMBER"
     writer=$(cs_checkout_writer "$folder" "$_GROUP_NAME") || wrc=$?
     local generation="" dir route=spawn

@@ -895,7 +895,10 @@ EOF
                     [ "$force" != true ] || error "a forced open cannot take fenced job $_CS_FENCED_OPEN"
                     if [ "$_seed_taken" != own ]; then
                         _claim_take "$_CS_FENCED_REF" "$_spawner" "$_seed_job" spawn "$session_name" "$_CS_FENCED_GENERATION" "$_seed_token" \
-                            || error "Spawn seed $_seed: this open does not take job $_spawner/$_seed_job (seed kept)"
+                            || {
+                                _claim_check_incomplete "$session_name" "$_spawner" "$_seed_job"
+                                error "Spawn seed $_seed: this open does not take job $_spawner/$_seed_job (seed kept)"
+                            }
                     fi
                 elif [ "$_seed_taken" != own ]; then
                     _take_rec=$(cs_checkout_key "$session_dir") \

@@ -1627,6 +1627,19 @@ _claim_stale_token_cleanup() {  # stale claim dir -> suffix for manual recovery
     [ -z "$token" ] || printf ' && rm -- %q' "$token"
 }
 
+# A send must not replace the seed while an earlier attempt owns the token.
+_claim_check_incomplete() {  # member, group, job
+    local token="$SESSIONS_ROOT/.checkouts/.takers/$1" ref generation dir
+    _claim_listable "${token%/*}" && [ -f "$token" ] && [ ! -L "$token" ] || return 0
+    IFS=$'\037' read -r ref generation < "$token" || return 0
+    [ "${ref#*/fenced/}" = "$2@$3" ] && _claim_ref_ok "$ref" || return 0
+    dir="$SESSIONS_ROOT/.checkouts/$ref"
+    [ ! -e "$dir/taken" ] && [ ! -L "$dir/taken" ] && [ -n "$generation" ] \
+        && [ "$(_claim_generation "$dir")" = "$generation" ] \
+        && [ "$(_claim_matching_token "$dir" "$generation")" = "$token" ] || return 0
+    error "fenced take of $2/$3 is incomplete; do not retry or re-send. After the attempt stops, run in $2: cs -group job-close $3 --as abandoned"
+}
+
 _claim_token_detail() {  # token path, diagnostics only
     local ref generation dir cleanup
     [ -f "$1" ] && [ ! -L "$1" ] || return 0
