@@ -1248,7 +1248,7 @@ _claims_of_taker() {  # session, [diagnose] -> refs or rc 2
 # A taken session may have moved. Resolve its claim without Git.
 _claim_fenced_job_of() {  # session -> group/id, empty when free, 1 incomplete, 2 unknown
     local tokens="$SESSIONS_ROOT/.checkouts/.takers" token refs ref found=""
-    local name identity="" generation dir recorded
+    local name identity="" generation dir recorded token_id
     local -a unresolved=()
     # A token uses the name at take time. Another name for that folder
     # requires the same claim check even when Git sees a different root.
@@ -1310,10 +1310,14 @@ _claim_fenced_job_of() {  # session -> group/id, empty when free, 1 incomplete, 
 
 # A single session may be linked from different checkouts over time.
 # Exclusive creation, independent of either checkout lock, chooses one.
-_claim_reserve_taker() {  # session, ref, generation
+_claim_token_record() {  # ref, generation, member-id
+    printf '%s\037%s\037%s\n' "$1" "$2" "$3"
+}
+
+_claim_reserve_taker() {  # session, ref, generation, member-id
     local tokens="$SESSIONS_ROOT/.checkouts/.takers" prior
     mkdir -p -- "$tokens" && _claim_listable "$tokens" || error "cannot use $tokens"
-    if ! ( set -C; printf '%s\037%s\n' "$2" "$3" > "$tokens/$1" ) 2>/dev/null; then
+    if ! ( set -C; _claim_token_record "$2" "$3" "$4" > "$tokens/$1" ) 2>/dev/null; then
         # A seed launch checks again after failure, including failures
         # after token creation. Let that caller give the advice once.
         _claim_check_incomplete "$1" "${_CS_FENCED_OPEN:-}"
@@ -1381,8 +1385,10 @@ _claim_take_fenced() (  # ref, group, id, route, session, generation, [launch]
         error "job $2/$3 is already taken (route $(_claim_taken_field "$dir" route), by session $taker)"
     fi
     _claim_fenced_repo "${1%%/*}" "$top" "$member" || exit 1
-    [ "$(_claim_checkout "$dir")" -ef "$top" ] \
-        && grep -Fxq "member-id: $(_claim_identity "$SESSIONS_ROOT/$member")" "$dir/claim" \
+    local member_id
+    member_id=$(_claim_identity "$SESSIONS_ROOT/$member") \
+        && [ "$(_claim_checkout "$dir")" -ef "$top" ] \
+        && grep -Fxq "member-id: $member_id" "$dir/claim" \
         && grep -Fxq "git-id: $(_claim_identity "$top/.git")" "$dir/claim" \
         || error "checkout identity changed for $2/$3"
     parent="${dir%/*}"
@@ -1398,7 +1404,7 @@ _claim_take_fenced() (  # ref, group, id, route, session, generation, [launch]
     # No take exists and we hold the commit lock for this generation.
     # A cancelled predecessor may have missed its mutex cleanup.
     rm -f -- "$dir/snapshot" || error "cannot retire the previous snapshot in $dir"
-    _claim_reserve_taker "$member" "$1" "$generation"
+    _claim_reserve_taker "$member" "$1" "$generation" "$member_id"
     _claim_snapshot "$1" "$top" || exit 1
     if [ "$first" = 0 ]; then
         cs_write_atomic "$parent/state" printf '%s\n%s\n%s\n' "$branch" "$head" "$generation" \
@@ -1649,10 +1655,11 @@ _claim_tidy() {  # claim dir
 # Only an exact ref and generation may retire a session token. This
 # also covers a failed snapshot, where taken never became visible.
 _claim_matching_token() {  # dir, generation, [release]
-    local ref member token
+    local ref member token member_id
     ref=$(_claim_ref_of "$1") || return 1
     member=$(sed -n 's/^member: //p' "$1/claim") || return 1
     ( validate_session_name "$member" ) >/dev/null 2>&1 || return 1
+    member_id=$(sed -n 's/^member-id: //p' "$1/claim") && _cs_checkout_key_ok "$member_id" || return 1
     token="$SESSIONS_ROOT/.checkouts/.takers/$member"
     if ! _claim_listable "${token%/*}"; then
         if [ "${3:-}" = release ] && { [ -e "${token%/*}" ] || [ -L "${token%/*}" ]; }; then
@@ -1661,7 +1668,7 @@ _claim_matching_token() {  # dir, generation, [release]
         return 0
     fi
     if [ -f "$token" ] && [ ! -L "$token" ] \
-        && printf '%s\037%s\n' "$ref" "$2" | cmp -s - "$token"; then
+        && _claim_token_record "$ref" "$2" "$member_id" | cmp -s - "$token"; then
         printf '%s\n' "$token"
     fi
 }
@@ -1693,7 +1700,7 @@ _claim_stale_token_cleanup() {  # stale claim dir -> suffix for manual recovery
 
 # A send must not replace the seed while an earlier attempt owns the token.
 _claim_check_incomplete() {  # member, [launch that reports failure itself]
-    local token="$SESSIONS_ROOT/.checkouts/.takers/$1" ref generation dir
+    local token="$SESSIONS_ROOT/.checkouts/.takers/$1" ref generation dir token_id
     _claim_listable "${token%/*}" && _claim_token_read "$token" || return 0
     local owner="${ref#*/fenced/}"
     dir="$SESSIONS_ROOT/.checkouts/$ref"
@@ -1707,16 +1714,17 @@ _claim_check_incomplete() {  # member, [launch that reports failure itself]
     error "fenced take of ${owner%@*}/${owner#*@} is incomplete. Do not retry or re-send. If the attempt has stopped and the job is not taken, run cs -group job-close ${owner#*@} --as abandoned in ${owner%@*}. This closes the job. Create it again with cs -group job-new."
 }
 
-_claim_token_read() {  # token path -> caller's ref and generation
+# Return 2 for a recognizable token without reliable identity evidence.
+_claim_token_read() {  # token path -> caller's ref, generation, token_id
     [ -f "$1" ] && [ ! -L "$1" ] || return 1
-    IFS=$'\037' read -r ref generation < "$1" || return 1
+    IFS=$'\037' read -r ref generation token_id < "$1" || [ -n "$generation" ] || return 1
     case "$ref" in */fenced/*) ;; *) return 1 ;; esac
     _claim_ref_ok "$ref" && [[ "$generation" =~ ^[0-9a-f]{32}$ ]] || return 1
-    printf '%s\037%s\n' "$ref" "$generation" | cmp -s - "$1"
+    _cs_checkout_key_ok "$token_id" && _claim_token_record "$ref" "$generation" "$token_id" | cmp -s - "$1" || return 2
 }
 
 _claim_token_detail() {  # token path, diagnostics only
-    local ref generation dir cleanup
+    local ref generation dir cleanup token_id
     if ! _claim_token_read "$1"; then
         printf 'Cannot read a valid taker token at %s.' "$1" >&2
         if [ "${2:-}" = open ]; then
