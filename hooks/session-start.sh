@@ -834,6 +834,8 @@ if [ "$SOURCE" = "resume" ] && git -C "$SESSION_DIR" rev-parse --git-dir >/dev/n
         # however many the commits touched.
         RECENT_FILES=$(git -C "$SESSION_DIR" log --since="7 days ago" --format= --name-only --relative HEAD -- . 2>/dev/null \
             | awk 'NF && !seen[$0]++ { print; if (++n == 5) exit }' | while IFS= read -r _recent; do
+                # Keep links skipped by the narrative digest out of this list too.
+                [ ! -L "$SESSION_DIR/$_recent" ] || continue
                 _cs_is_plain_name "${_recent##*/}" && printf '%s\n' "${_recent##*/}"
             done | paste -sd', ' - 2>/dev/null || true)
         DYNAMIC="${DYNAMIC}Recent commits: ${COMMIT_COUNT} in last 7 days"
