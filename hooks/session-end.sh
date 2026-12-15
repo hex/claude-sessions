@@ -149,7 +149,7 @@ cs_append_inside "$TIMELINE_FILE" jq -nc --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ
 # Delete only the ending conversation's own autosave ref (no longer needed
 # after a clean end). A sibling conversation's ref is left untouched, so a
 # concurrent session's crash protection is never stripped by this exit.
-if git -C "$SESSION_DIR" rev-parse --git-dir >/dev/null 2>&1; then
+if [ -z "${CS_FENCE_TOP:-}" ] && git -C "$SESSION_DIR" rev-parse --git-dir >/dev/null 2>&1; then
     if [[ "$SESSION_ID" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]; then
         git -C "$SESSION_DIR" update-ref -d "refs/worktree/cs/session/$SESSION_ID" 2>/dev/null || true
     fi

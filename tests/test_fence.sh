@@ -17,6 +17,7 @@ teardown() {
 _fixture() {
     local f
     for f in 02-shared 25-deps 54-groups 54-checkouts 52-spawn 52-unattended 54-fence 75-launch; do
+        # shellcheck disable=SC1090
         source "$SCRIPT_DIR/../lib/$f.sh" || return 1
     done
     error() { echo "$*" >&2; exit 1; }
@@ -204,7 +205,7 @@ test_fence_snapshot() (
     assert_eq "$before" "$(git -C "$top" write-tree)" "index intact" || return 1
     assert_eq "cs-fence: $CS_FENCE_GENERATION" "$(git -C "$top" log -1 --format=%B "$shadow" | grep '^cs-fence:')" "scope pinned" || return 1
     before=$(git -C "$top" rev-parse "$shadow") || return 1
-    CS_FENCE_WRITES= "$BASH" "$HOOKS_DEPLOY_DIR/autosave-commits.sh" <<< "$input" || return 1
+    CS_FENCE_WRITES="" "$BASH" "$HOOKS_DEPLOY_DIR/autosave-commits.sh" <<< "$input" || return 1
     assert_eq "$before" "$(git -C "$top" rev-parse "$shadow")" "no fallback" || return 1
 )
 

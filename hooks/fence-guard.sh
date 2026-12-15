@@ -30,6 +30,26 @@ _fence_pin() {
         case "$line" in "write: "*) writes="${writes:+$writes$'\n'}${line#write: }" ;; esac
     done < "$file"
     [ "$writes" = "$CS_FENCE_WRITES" ] || return 1
+    local entry prefix
+    prefix=${CS_FENCE_MEMBER#"$top"}
+    prefix=${prefix#/}
+    prefix=${prefix:+$prefix/}
+    FENCE_PATHS=()
+    for entry in memory plans private claude-config narrative-archive; do
+        [ ! -L "$CS_FENCE_MEMBER/.cs/$entry" ] || return 1
+    done
+    while IFS= read -r entry; do
+        case "/$entry/" in */../*|*/./*|*/.cs/*|*/.git/*|*/.claude/*|//* ) return 1 ;; esac
+        p="$top/${entry%/}"
+        while [ "$p" != "$top" ]; do
+            [ ! -L "$p" ] && [ ! -e "$p/.git" ] && [ ! -L "$p/.git" ] || return 1
+            p=${p%/*}
+        done
+        FENCE_PATHS+=(":(top,literal)${entry%/}")
+    done <<< "$writes"
+    FENCE_PATHS+=(":(top,literal)${prefix}.cs/memory" ":(top,literal)${prefix}.cs/plans")
+    FENCE_SCOPE=$(printf '%s\0' "${FENCE_PATHS[@]}" | shasum -a 256) || return 1
+    FENCE_SCOPE=${FENCE_SCOPE%% *}
     unset GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
     export GIT_DIR="$top/.git" GIT_COMMON_DIR="$top/.git" GIT_WORK_TREE="$top"
 }

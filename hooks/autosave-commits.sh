@@ -226,6 +226,13 @@ _autosave_pathspec() {  # physical top and session, both with trailing slash
     local metas=("$META_DIR")
     trailers=""
     resets=()
+    if [ -n "${CS_FENCE_TOP:-}" ]; then
+        paths=("${FENCE_PATHS[@]}")
+        trailers="
+cs-fence: $CS_FENCE_GENERATION
+cs-scope: $FENCE_SCOPE"
+        return 0
+    fi
     if [ "$SESSION_DIR" -ef "$top" ]; then
         paths=(':/')
         # A kept pre-scope library has no walk. Preserve its parent save,
@@ -320,21 +327,28 @@ autosave_to_shadow_ref() {
             export GIT_INDEX_FILE="$TEMP_INDEX"
             if [ -z "$base" ]; then
                 git read-tree --empty || exit 1
-            elif [ "$SESSION_DIR" -ef "$top" ]; then
+            elif [ -z "${CS_FENCE_TOP:-}" ] && [ "$SESSION_DIR" -ef "$top" ]; then
                 cp "$GIT_DIR/index" "$TEMP_INDEX" || exit 1
                 git --literal-pathspecs reset -q "$base" -- "${resets[@]}" || exit 1
             else
                 git read-tree "$base" || exit 1
             fi 2>/dev/null
             add_mode=-A
-            if [ ! "$SESSION_DIR" -ef "$top" ] && git check-ignore -q --no-index .; then
+            if [ -z "${CS_FENCE_TOP:-}" ] && [ ! "$SESSION_DIR" -ef "$top" ] && git check-ignore -q --no-index .; then
                 # -A rejects an ignored root. Update tracked paths only,
                 # leaving the base intact when there is nothing to update.
                 count=$(git ls-files -- "${paths[@]}" | wc -l) || exit 1
                 [ "$count" -gt 0 ] || exit 0
                 add_mode=-u
             fi
-            if ! git add "$add_mode" -- "${paths[@]}"; then
+            if [ -n "${CS_FENCE_TOP:-}" ]; then
+                # Expand against the base index, including deletions. An
+                # absent grant must never turn into an unscoped git add.
+                cd -- "$CS_FENCE_TOP" || exit 1
+                set -o pipefail
+                git ls-files -z --cached --others --exclude-standard -- "${paths[@]}" |
+                    xargs -0 sh -c '[ "$#" -eq 0 ] || git --literal-pathspecs add -A -- "$@"' _ || exit 1
+            elif ! git add "$add_mode" -- "${paths[@]}"; then
                 echo "cs: autosave skipped because git add failed. The snapshot ref was left unchanged." >&2
                 exit 1
             fi

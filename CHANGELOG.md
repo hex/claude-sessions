@@ -7,6 +7,7 @@ All notable changes to cs are documented here. Release notes are also available 
 ## Unreleased
 
 ### Features
+- Fenced jobs now check launch policy and scope crash snapshots to declared writes, memory and plans. Worker dispatch stays disabled pending the attended checks and coordinator support.
 - Fenced commits retain receipts after close, repair interrupted fact writes and require HEAD review when a commit has no recorded result.
 - Fenced jobs now share a verified Git history, pause for review after uncertain commits and keep separate evidence when each job closes.
 - A consenting member can take a fenced job and record its snapshot. The launch stops before Claude starts until the fence is available.
