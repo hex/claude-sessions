@@ -1175,6 +1175,30 @@ _claim_reserve_taker() {  # session, ref, generation
     fi
 }
 
+# Under the commit lock, count taken jobs, never mere reservations.
+# A previous run's head is not evidence that a sibling is live.
+_claim_first_take() {  # top -> 0 first, 1 live peer, 2 unknown
+    local records kind group job member taker dir first=0
+    records=$(cs_checkout_claims "$1") || return 2
+    while IFS=$'\037' read -r kind group job member taker dir; do
+        [ "$kind" = fenced ] || return 2
+        [ -e "$dir/taken" ] || [ -L "$dir/taken" ] || continue
+        _job_closed "$SESSIONS_ROOT/$group/.cs/local/jobs/$job" && continue
+        [ "$taker" != - ] && [ "$(_claim_taken_field "$dir" generation)" = "$(_claim_generation "$dir")" ] || return 2
+        first=1
+    done <<< "$records"
+    return "$first"
+}
+
+_claim_verify_history() {  # parent, head, branch
+    local head branch
+    head=$(_claim_line_fact "$1" head) && branch=$(_claim_line_fact "$1" branch) \
+        && _claim_has "$1" state && [ "$(sed -n 1p "$1/state")" = "$branch" ] \
+        && [ "$(sed -n 2p "$1/state")" = "$head" ] || error "cannot verify fenced history in $1"
+    [ "$2" = "$head" ] && [ "$3" = "$branch" ] \
+        || error "HEAD moved since cs last left the checkout at $head ($branch)"
+}
+
 _claim_take_fenced() (  # ref, group, id, route, session, generation, [launch]
     local dir top lock generation rec kind group job member taker parent head branch stage
     local jobdir="$SESSIONS_ROOT/$2/.cs/local/jobs/$3"
@@ -1208,10 +1232,19 @@ _claim_take_fenced() (  # ref, group, id, route, session, generation, [launch]
     parent="${dir%/*}"
     head=$(git -C "$top" rev-parse --verify HEAD) || error "cannot read HEAD in $top"
     branch=$(git -C "$top" symbolic-ref -q HEAD) || branch=HEAD
+    local first=0
+    _claim_first_take "$top" || first=$?
+    case "$first" in
+        0) ;;
+        1) _claim_verify_history "$parent" "$head" "$branch" ;;
+        *) error "cannot verify fenced peers for $2/$3" ;;
+    esac
     _claim_reserve_taker "$member" "$1" "$generation"
     _claim_snapshot "$1" "$top" || exit 1
-    cs_write_atomic "$parent/state" printf '%s\n%s\n%s\n' "$branch" "$head" "$generation" \
-        && _claim_record_head "$1" "$head" "$branch" || error "cannot initialize fenced history for $2/$3"
+    if [ "$first" = 0 ]; then
+        cs_write_atomic "$parent/state" printf '%s\n%s\n%s\n' "$branch" "$head" "$generation" \
+            && _claim_record_head "$1" "$head" "$branch" || error "cannot initialize fenced history for $2/$3"
+    fi
     stage=$(mktemp "$dir/.cs-tmp.taken.XXXXXX") || error "cannot stage $dir/taken"
     if ! printf 'route: %s\nsession: %s\nat: %s\ngeneration: %s\nlaunch: %s\nworker: disabled\n' \
         "$4" "$member" "$(date +%s)" "$generation" "${7:-$generation}" > "$stage" \
