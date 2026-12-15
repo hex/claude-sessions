@@ -220,6 +220,9 @@ _commit_paths_main() {
     fi
     head=$(git rev-parse --verify -q HEAD) || error "$top has no commit yet"
     start=$(git rev-parse --verify -q "$since^{commit}") || error "--since $since names no commit"
+    if [ -n "$_commit_paths_fenced" ] && [ "$head" != "$start" ]; then
+        error "HEAD is $head, not the shared parent $start; review $head before using --accept-head; nothing committed"
+    fi
     [ "$head" = "$start" ] || error "HEAD is $head, not $start, where the work started; nothing committed"
     startref=$(git symbolic-ref -q HEAD) || startref=""
     _commit_paths_startref="$startref"
