@@ -210,4 +210,24 @@ test_fence_snapshot() (
 )
 
 run_test test_fence_snapshot
+
+test_fence_binding() (
+    _fixture || return 1
+    _prepare_fence || return 1
+    local expected=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa rc=0 requests="$member/.cs/local/job/requests"
+    echo "$expected" > "$claim/fence.ready"
+    printf '#!/bin/sh\necho called > "$HOME/drained"\n' > "$TEST_TMPDIR/pm/cs"
+    chmod +x "$TEST_TMPDIR/pm/cs" || return 1
+    : > "$requests/request"
+    "$BASH" "$HOOKS_DEPLOY_DIR/fence-guard.sh" post game "$requests" "$claim/claim" <<< '{}' || rc=$?
+    assert_not_exists "$HOME/drained" "no drain without generation" || return 1
+    printf 'route: spawn\nsession: game\ngeneration: old\nlaunch: token\n' > "$claim/taken"
+    _guard_event PostToolUse '{}' >/dev/null || return 1
+    assert_not_exists "$HOME/drained" "no stale take" || return 1
+    rc=0
+    _fence_launch_args game "$ref" || rc=$?
+    assert_eq 1 "$rc" "stale take cannot issue settings" || return 1
+)
+
+run_test test_fence_binding
 report_results
