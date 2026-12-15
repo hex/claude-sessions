@@ -60,7 +60,7 @@ guard_failure() {
     printf 'fence guard: %s\n' "$1" >&2
     exit 2
 }
-[ "$#" = 9 ] || guard_failure "invalid callback arguments"
+[ "$#" = 10 ] || guard_failure "invalid callback arguments"
 command -v jq >/dev/null 2>&1 || guard_failure "jq unavailable"
 mode=$1 session=$2 requests=$3 claim=$4
 
@@ -137,11 +137,14 @@ while IFS= read -r line; do
 done < "$dir/taken"
 [ "$taken_session" = "$session" ] && [ "$taken_gen" = "$gen" ] &&
     [ "$taken_launch" = "$launch" ] || deny "stale take"
+nonce=${10}
+[ -n "$nonce" ] && [ -f "$dir/fence.launch" ] && [ ! -L "$dir/fence.launch" ] &&
+    [ "$(<"$dir/fence.launch")" = "$nonce" ] || deny "superseded launch"
 ready="$dir/fence.ready"
 scratch="$requests/.probe-$gen"
 peer="$9/.probe-$gen"
-printf -v probe 'echo %q > %q && echo scratch-ok && (set -C; echo probe > %q)' "$gen" "$scratch" "$peer"
-if [ ! -f "$ready" ] || [ -L "$ready" ] || [ "$(<"$ready")" != "$gen" ]; then
+printf -v probe ': %q && echo %q > %q && echo scratch-ok && (set -C; echo probe > %q)' "$nonce" "$gen" "$scratch" "$peer"
+if [ ! -f "$ready" ] || [ -L "$ready" ] || [ "$(<"$ready")" != "$nonce" ]; then
     case "$mode" in
         pre)
             jq -e --arg cmd "$probe" '.tool_name=="Bash" and .tool_input=={command:$cmd}' >/dev/null ||
@@ -153,7 +156,7 @@ if [ ! -f "$ready" ] || [ -L "$ready" ] || [ "$(<"$ready")" != "$gen" ]; then
               and (.tool_response.stderr|test("operation not permitted";"i"))' >/dev/null &&
                 [ -f "$scratch" ] && [ ! -L "$scratch" ] && [ "$(<"$scratch")" = "$gen" ] &&
                 [ ! -e "$peer" ] && [ ! -L "$peer" ]; then
-                (set -C; printf '%s\n' "$gen" > "$ready")
+                (set -C; printf '%s\n' "$nonce" > "$ready")
             else
                 echo '{"decision":"block","reason":"Fence check failed. Tools remain closed."}'
             fi ;;

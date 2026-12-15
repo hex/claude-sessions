@@ -18748,10 +18748,10 @@ _claim_tidy() {  # claim dir
         name="${e##*/}"
         case "$name" in
             claim) continue ;;
-            fence.ready | fence.json | .cs-tmp.fence.json.?????? | .cs-tmp.requested.??????)
+            fence.launch | .cs-tmp.fence.launch.?????? | fence.ready | fence.json | .cs-tmp.fence.json.?????? | .cs-tmp.requested.??????)
                 case "$1" in
                     */fenced/*)
-                        [ "$name" = fence.json ] || [ "$name" = fence.ready ] || rm -f -- "$e" || return 1
+                        [ "$name" = fence.json ] || [ "$name" = fence.launch ] || [ "$name" = fence.ready ] || rm -f -- "$e" || return 1
                         continue
                         ;;
                 esac
@@ -18943,7 +18943,7 @@ _claim_sweep_fenced() {  # fenced parent
             occupied=yes
             continue
         fi
-        for f in $_CLAIM_FACTS fence.json fence.ready requested; do
+        for f in $_CLAIM_FACTS fence.json fence.ready fence.launch requested; do
             rm -f -- "${d:?}/$f" || return 1
         done
         _claim_tidy "$d" >/dev/null || return 1
@@ -18978,7 +18978,7 @@ _claim_release_fenced() (  # dir, group, job, mutex, [expected generation]
         _claim_require_stopped "$1" "$2" "$3"
         _claim_drop_taker "$1" "$generation" || error "cannot retire the token for $2/$3"
         local f
-        for f in $_CLAIM_FACTS fence.json fence.ready requested; do
+        for f in $_CLAIM_FACTS fence.json fence.ready fence.launch requested; do
             [ "$f" != .generation ] || continue
             rm -f -- "${1:?}/$f" || error "cannot remove $1/$f"
         done
@@ -20835,7 +20835,7 @@ _fence_settings_json() {
             _fence_complement "$folder" "${inside[@]}"
         fi
     ) || return 1
-    args="$(_sq "$session") $(_sq "$folder/.cs/local/job/requests") $(_sq "$dir/claim") $(_sq "$generation") $(_sq "$folder") $(_sq "$SESSIONS_ROOT") $(_sq "$7") $(_sq "$peer")"
+    args="$(_sq "$session") $(_sq "$folder/.cs/local/job/requests") $(_sq "$dir/claim") $(_sq "$generation") $(_sq "$folder") $(_sq "$SESSIONS_ROOT") $(_sq "$7") $(_sq "$peer") $(_sq "$8")"
     jq -n --arg allow "$allow" --arg deny "$deny" --arg guard "$(_sq "$guard")" --arg args "$args" '
       def hook($match;$mode): [{matcher:$match,hooks:[{type:"command",timeout:10,command:($guard+" "+$mode+" "+$args)}]}];
       ($deny | split("\n") | unique) as $paths |
@@ -20846,7 +20846,7 @@ _fence_settings_json() {
 }
 
 _fence_launch_args() {
-    local folder root dir gen writes launch
+    local folder root dir gen writes launch nonce
     [ -n "${2:-}" ] || return 0
     folder=$(cd -P -- "$SESSIONS_ROOT/$1" && /bin/pwd -P) &&
         dir=$(_claim_dir "$2") && gen=$(_claim_generation "$dir") &&
@@ -20855,7 +20855,10 @@ _fence_launch_args() {
         [ "$(_claim_taken_field "$dir" generation)" = "$gen" ] &&
         launch=$(_claim_taken_field "$dir" launch) && [ -n "$launch" ] &&
         [ ! -L "$dir/fence.json" ] && _fence_policy "$1" "$folder" "$2" &&
-        cs_write_atomic "$dir/fence.json" _fence_settings_json "$folder" "$root" "$dir" "$1" "$writes" "$gen" "$launch" ||
+        nonce=$(_claim_new_generation) && [ ! -L "$dir/fence.launch" ] &&
+        cs_write_atomic "$dir/fence.launch" echo "$nonce" &&
+        rm -f -- "$dir/fence.ready" &&
+        cs_write_atomic "$dir/fence.json" _fence_settings_json "$folder" "$root" "$dir" "$1" "$writes" "$gen" "$launch" "$nonce" ||
         return 1
     _CS_CLAUDE_ARGS+=(--settings "$dir/fence.json")
     export CS_FENCE_TOP="$root" CS_FENCE_WRITES="$writes" CS_FENCE_CLAIM="$dir/claim" CS_FENCE_GENERATION="$gen"

@@ -1836,10 +1836,10 @@ _claim_tidy() {  # claim dir
         name="${e##*/}"
         case "$name" in
             claim) continue ;;
-            fence.ready | fence.json | .cs-tmp.fence.json.?????? | .cs-tmp.requested.??????)
+            fence.launch | .cs-tmp.fence.launch.?????? | fence.ready | fence.json | .cs-tmp.fence.json.?????? | .cs-tmp.requested.??????)
                 case "$1" in
                     */fenced/*)
-                        [ "$name" = fence.json ] || [ "$name" = fence.ready ] || rm -f -- "$e" || return 1
+                        [ "$name" = fence.json ] || [ "$name" = fence.launch ] || [ "$name" = fence.ready ] || rm -f -- "$e" || return 1
                         continue
                         ;;
                 esac
@@ -2031,7 +2031,7 @@ _claim_sweep_fenced() {  # fenced parent
             occupied=yes
             continue
         fi
-        for f in $_CLAIM_FACTS fence.json fence.ready requested; do
+        for f in $_CLAIM_FACTS fence.json fence.ready fence.launch requested; do
             rm -f -- "${d:?}/$f" || return 1
         done
         _claim_tidy "$d" >/dev/null || return 1
@@ -2066,7 +2066,7 @@ _claim_release_fenced() (  # dir, group, job, mutex, [expected generation]
         _claim_require_stopped "$1" "$2" "$3"
         _claim_drop_taker "$1" "$generation" || error "cannot retire the token for $2/$3"
         local f
-        for f in $_CLAIM_FACTS fence.json fence.ready requested; do
+        for f in $_CLAIM_FACTS fence.json fence.ready fence.launch requested; do
             [ "$f" != .generation ] || continue
             rm -f -- "${1:?}/$f" || error "cannot remove $1/$f"
         done

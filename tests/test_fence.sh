@@ -87,13 +87,13 @@ test_fence_drain() (
     printf '#!/bin/sh\necho "$*" >> "$HOME/drained"\n' > "$TEST_TMPDIR/pm/cs"
     chmod +x "$TEST_TMPDIR/pm/cs" || return 1
     _prepare_fence || return 1
-    echo "$CS_FENCE_GENERATION" > "$claim/fence.ready"
+    cp "$claim/fence.launch" "$claim/fence.ready" || return 1
     : > "$requests/.stage"
     for mode in post stop; do
-        "$BASH" "$guard" "$mode" game "$requests" "$claim/claim" "$CS_FENCE_GENERATION" "$member" "$SESSIONS_ROOT" token "$top/peer" <<< '{}' || return 1
+        "$BASH" "$guard" "$mode" game "$requests" "$claim/claim" "$CS_FENCE_GENERATION" "$member" "$SESSIONS_ROOT" token "$top/peer" "$(<"$claim/fence.launch")" <<< '{}' || return 1
         assert_not_exists "$HOME/drained" "no idle drain" || return 1
         : > "$requests/one"
-        "$BASH" "$guard" "$mode" game "$requests" "$claim/claim" "$CS_FENCE_GENERATION" "$member" "$SESSIONS_ROOT" token "$top/peer" <<< '{}' || return 1
+        "$BASH" "$guard" "$mode" game "$requests" "$claim/claim" "$CS_FENCE_GENERATION" "$member" "$SESSIONS_ROOT" token "$top/peer" "$(<"$claim/fence.launch")" <<< '{}' || return 1
         assert_eq "-commit-requests game" "$(cat "$HOME/drained")" "trusted session" || return 1
         rm "$requests/one" "$HOME/drained" || return 1
     done
@@ -219,8 +219,8 @@ run_test test_fence_snapshot
 test_fence_binding() (
     _fixture || return 1
     _prepare_fence || return 1
-    local expected=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa rc=0 requests="$member/.cs/local/job/requests"
-    echo "$expected" > "$claim/fence.ready"
+    local rc=0 requests="$member/.cs/local/job/requests"
+    cp "$claim/fence.launch" "$claim/fence.ready" || return 1
     printf '#!/bin/sh\necho called > "$HOME/drained"\n' > "$TEST_TMPDIR/pm/cs"
     chmod +x "$TEST_TMPDIR/pm/cs" || return 1
     : > "$requests/request"
@@ -288,7 +288,7 @@ run_test test_fence_ignored_notes
 test_fence_guard_errors() (
     _fixture || return 1
     local guard="$SCRIPT_DIR/../hooks/fence-guard.sh" rc=0 mode
-    local args=(pre game nowhere "$claim/missing" gen "$member" "$SESSIONS_ROOT" token "$top/peer")
+    local args=(pre game nowhere "$claim/missing" gen "$member" "$SESSIONS_ROOT" token "$top/peer" nonce)
     for mode in short absent failed; do
         rc=0
         case "$mode" in
