@@ -2550,7 +2550,7 @@ _recovery_setup() {
 _snapshot_request() {
     local tree
     tree=$(GIT_INDEX_FILE="$TEST_TMPDIR/other" git -C "$REPO" write-tree) || return 1
-    oid=$(printf 'autosave: fixture\n\ncs-base: %s\ncs-fence: %s\ncs-scope: %s\n' "$base" "$CS_FENCE_GENERATION" "${scope%% *}" |
+    oid=$(printf 'autosave: fixture\n\ncs-base: %s\ncs-fence: %s\ncs-scope: %s\ncs-session: %s\n' "$base" "$CS_FENCE_GENERATION" "${scope%% *}" "${shadow##*/}" |
         git -C "$REPO" commit-tree "$tree") || return 1
     git -C "$REPO" update-ref "$shadow" "$oid"
 }

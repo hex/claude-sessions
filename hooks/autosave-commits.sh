@@ -230,7 +230,8 @@ _autosave_pathspec() {  # physical top and session, both with trailing slash
         paths=("${FENCE_PATHS[@]}")
         trailers="
 cs-fence: $CS_FENCE_GENERATION
-cs-scope: $FENCE_SCOPE"
+cs-scope: $FENCE_SCOPE
+cs-session: $SESSION_UUID"
         return 0
     fi
     if [ "$SESSION_DIR" -ef "$top" ]; then

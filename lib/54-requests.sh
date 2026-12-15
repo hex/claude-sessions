@@ -56,6 +56,113 @@ _request_codec() {
         my $id="$launch.$seq";
         my $dest="$slot/$id";
         my %r=(version=>1,launch=>$launch,generation=>$gen,sequence=>0+$seq,action=>$action);
+        sub snapshot {
+            my ($ref,$oid,$verb)=@_;
+            die "invalid snapshot identity\n" unless
+                $ref =~ m{\Arefs/worktree/cs/session/[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\z} &&
+                $oid =~ /\A[0-9a-f]{40}(?:[0-9a-f]{24})?\z/ && $verb =~ /\A(?:restore|discard)\z/;
+        }
+        sub git_read {
+            open my $g,"-|","git","--no-replace-objects","--no-optional-locks","-C",$top,@_ or die;
+            local $/;
+            my $value=<$g>;
+            close $g or die "snapshot read failed\n";
+            return $value;
+        }
+        sub recovery {
+            my ($in,$dir,$member,$op)=@_;
+            my ($ref,$oid,$verb)=@$in{qw(ref oid verb)};
+            snapshot($ref,$oid,$verb);
+            local $ENV{GIT_DIR}="$top/.git";
+            local $ENV{GIT_WORK_TREE}=$top;
+            local $ENV{GIT_COMMON_DIR}="$top/.git";
+            local $ENV{GIT_INDEX_FILE}="$top/.git/index";
+            my $prefix=realpath($member);
+            die unless $prefix =~ s{\A\Q$top\E(?:/|\z)}{};
+            $prefix.="/" if length $prefix;
+            my $descriptor=bounded(regular("$dir/claim"));
+            my @scope;
+            while ($descriptor =~ /^write: (.+)$/mg) {
+                my $p=$1; $p =~ s{/$}{};
+                die if $p =~ m{(?:^|/)(?:\.{0,2}|\.git|\.cs|\.claude)(?:/|$)}i;
+                push @scope,":(top,literal)$p";
+            }
+            die unless @scope;
+            push @scope,map {":(top,literal)$prefix.cs/$_"} qw(memory plans);
+            my $scope=Digest::SHA::sha256_hex(join("",map {"$_\0"} @scope));
+            my $msg=git_read("log","-1","--format=%B",$oid);
+            die "snapshot policy changed\n" unless $msg =~ /^cs-fence: \Q$gen\E$/m && $msg =~ /^cs-scope: \Q$scope\E$/m;
+            my ($session)=$msg =~ /^cs-session: ([a-fA-F0-9-]+)$/m;
+            die "snapshot belongs to another conversation\n" unless defined $session &&
+                $ref eq "refs/worktree/cs/session/$session" &&
+                (!$ENV{CS_REQUEST_SESSION} || $session eq $ENV{CS_REQUEST_SESSION});
+            my ($base)=$msg =~ /^cs-base: ([0-9a-f]{40,64})$/m;
+            die "missing snapshot base\n" unless $base && $base =~ /\A(?:[0-9a-f]{40}|[0-9a-f]{64})\z/;
+            die "snapshot moved\n" unless git_read("rev-parse","--verify",$ref) eq "$oid\n";
+            die "history changed in recovery scope\n" if length git_read("diff","--no-ext-diff","--no-textconv","--name-only",$base,"HEAD","--",@scope);
+            die "index conflict\n" if length git_read("ls-files","-u","--",@scope);
+            die "staged changes in recovery scope\n" if length git_read("diff","--cached","--no-ext-diff","--no-textconv","--name-only","HEAD","--",@scope);
+            my @items=split /\0/,git_read("diff-tree","--no-renames","--no-commit-id","-r","--raw","--no-abbrev","-z",$base,$oid,"--",@scope);
+            my (@names,@blobs,@modes);
+            while (@items) {
+                my ($raw,$name)=splice @items,0,2;
+                my ($bits,$blob,$change)=$raw =~ /^:\d+ (\d+) [0-9a-f]+ ([0-9a-f]+) ([AMD])$/;
+                die "unsupported snapshot entry\n" unless defined $change;
+                next if $change eq "D";
+                die "unsupported snapshot mode\n" unless $bits =~ /^100(?:644|755)$/;
+                die "protected path\n" if $name =~ m{(?:^|/)(?:\.git|\.claude|\.cs/(?!memory/|plans/))(?:/|$)}i;
+                push @names,$name; push @blobs,$blob; push @modes,$bits;
+            }
+            die "recovery plan too large\n" if length($json->encode(\@names))+100*@names > $limit;
+            my $digest=proof($top,\@names);
+            return $digest unless defined $op;
+            die "current files changed\n" unless $digest eq $in->{digest};
+            die "no restorable files, use discard\n" if !@names && $verb eq "restore";
+            if ($verb eq "restore") {
+                for my $i (0..$#names) {
+                    my $value=git_read("cat-file","blob",$blobs[$i]);
+                    open my $out,">","$op/blob.$i" or die;
+                    print {$out} $value or die;
+                    close $out or die;
+                }
+            }
+            open my $plan,">","$op/plan" or die;
+            print {$plan} $json->encode([map {[$names[$_],$modes[$_],proof($top,[$names[$_]])]} 0..$#names]) or die;
+            close $plan or die;
+        }
+        if ($mode eq "stage") {
+            my ($op,$dir,$member)=@args;
+            recovery($json->decode(bounded(regular("$op/request"))),$dir,$member,$op);
+            exit;
+        }
+        if ($mode eq "apply") {
+            my ($op)=@args;
+            my $plan=$json->decode(bounded(regular("$op/plan")));
+            for my $i (0..$#$plan) {
+                my ($name,$bits,$digest)=@{$plan->[$i]};
+                my $path="$top/$name";
+                my $dir=$top;
+                my @parts=split m{/},$name;
+                pop @parts;
+                for (@parts) {
+                    $dir.="/$_";
+                    mkdir($dir) unless -e $dir;
+                    die unless -d $dir && !-l $dir && realpath($dir) eq $dir;
+                }
+                my ($fh,$stage)=tempfile(".restore.XXXXXXXX",DIR=>$dir,UNLINK=>1);
+                open my $src,"<","$op/blob.$i" or die;
+                while (read $src,my $chunk,65536) { print {$fh} $chunk or die }
+                die unless eof $src;
+                close $fh or die;
+                chmod(oct($bits)&0777,$stage) or die;
+                die "file changed before restore\n" unless proof($top,[$name]) eq $digest;
+                rename($stage,$path) or die;
+                open my $progress,">>","$op/progress" or die;
+                print {$progress} $json->encode($name),"\n" or die;
+                close $progress or die;
+            }
+            exit;
+        }
         if ($mode eq "prepare") {
             my $op=$args[0];
             my $in=$json->decode(bounded(regular("$op/request")));
@@ -78,7 +185,12 @@ _request_codec() {
             my $op="$journal/$id";
             {
                 my $in=$json->decode($bytes);
-                die "foreign request\n" unless $in->{job} eq $job && $in->{action} eq "commit";
+                die "foreign request\n" unless $in->{job} eq $job;
+                if ($in->{action} eq "recover") {
+                    @r{qw(action job ref oid verb digest)}=@$in{qw(action job ref oid verb digest)};
+                    snapshot(@r{qw(ref oid verb)});
+                    die "invalid recovery\n" unless $r{digest} =~ /\A[a-f0-9]{64}\z/ && $json->encode(\%r) eq $bytes;
+                } else {
                 $r{action}="commit";
                 for my $field (qw(paths leave dirty)) {
                     my $list=$in->{$field};
@@ -98,6 +210,7 @@ _request_codec() {
                 die "invalid envelope\n" unless defined $r{message} && !ref($r{message}) &&
                     $r{message} !~ /\0/ && (length($r{message}) || $r{head}) &&
                     $r{digest} =~ /\A[a-f0-9]{64}\z/ && $json->encode(\%r) eq $bytes;
+                }
                 mkdir($op,0700) or -d $op && !-l $op or die;
                 my ($fh,$stage)=tempfile(".accept.XXXXXXXX",DIR=>$op,UNLINK=>1);
                 print {$fh} $bytes or die;
@@ -113,6 +226,12 @@ _request_codec() {
             print "$id\n";
             exit;
         }
+        if ($action eq "recover") {
+            die "invalid recovery arguments\n" unless @args==6;
+            @r{qw(job verb ref oid)}=@args;
+            snapshot(@r{qw(ref oid verb)});
+            $r{digest}=recovery(\%r,@args[4,5]);
+        } else {
         die "unsupported action\n" unless $action eq "commit";
         @r{qw(paths leave dirty shared head message job)}=(paths(\*STDIN),[],[],JSON::PP::false,JSON::PP::false,"","");
         while (@args) {
@@ -130,6 +249,7 @@ _request_codec() {
         }
         die "incomplete commit\n" unless length($r{job}) && (length($r{message}) || $r{head});
         $r{digest}=proof($top,$r{paths});
+        }
         my $bytes=$json->encode(\%r);
         die "oversized request\n" if length($bytes)>$limit;
         my ($fh,$stage)=tempfile(".submit.XXXXXXXX",DIR=>$slot,UNLINK=>1);
@@ -244,6 +364,11 @@ _request_cli() {
     slot="${CLAUDE_SESSION_DIR:?}/.cs/local/job/requests"
     case "$1" in
         -commit-paths) shift; _request_submit "$slot" "$top" "$launch" "$CS_FENCE_GENERATION" "$seq" commit "$@" ;;
+        -recover)
+            [ "$#" = 4 ] || return 1
+            local group job
+            IFS=$'\037' read -r group job <<< "$(_claim_names "$dir/claim")"
+            _request_submit "$slot" "$top" "$launch" "$CS_FENCE_GENERATION" "$seq" recover "$group/$job" "$2" "$3" "$4" "$dir" "$CLAUDE_SESSION_DIR" ;;
         -request-status)
             if [ -f "$journal/$launch.$seq/receipt" ]; then
                 _request_status "$journal" "$launch" "$seq"
@@ -311,19 +436,38 @@ _request_run() (
     [ ! -e "$_request_current/intent" ] || { echo "uncertain operation $id requires review" >&2; exit 1; }
     printf '%s\0' "${_JOB_WRITES[@]}" > "$_request_current/grants" &&
         _claim_matches_take "$_request_claim" "$gen" "$group" "$job" "$member" "$_request_top" "$_request_current/grants" || exit 1
-    if _request_codec prepare "$slot" "$_request_top" "$launch" "$gen" "$seq" commit "$_request_current" 2>"$_request_current/err"; then
+    if [ "$(jq -er .action "$_request_current/request")" = recover ]; then
+        [ -z "$(_claim_active_operation "$key")" ] || exit 1
+        _request_restore "$SESSIONS_ROOT/$member" 2>"$_request_current/err" || rc=1
+    elif _request_codec prepare "$slot" "$_request_top" "$launch" "$gen" "$seq" commit "$_request_current" 2>"$_request_current/err"; then
         while IFS= read -r -d '' arg; do opts+=("$arg"); done < "$_request_current/opts"
         run_commit_paths "${opts[@]}" < "$_request_current/paths" > "$_request_current/out" 2> "$_request_current/err" || rc=$?
     else
         rc=1
     fi
     if [ ! -f "$_request_current/receipt" ]; then
-        if [ -e "$_request_current/intent" ] || [ "$rc" -gt 5 ]; then
+        if { [ -e "$_request_current/intent" ] && [ ! -f "$_request_current/recovered" ]; } || [ "$rc" -gt 5 ]; then
             cat "$_request_current/err" >&2
             exit 1
         fi
         head=$(head -1 "${_request_claim%/*}/head") || head=-
         _request_finish "$_request_current" "$rc" - "$head" "$(head -c 2048 "$_request_current/err")" || exit 1
     fi
+    if [ -f "$_request_current/recovered" ]; then unlink "$store/recovering" || exit 1; fi
     _request_status "$journal" "$launch" "$seq"
 )
+
+_request_restore() {
+    local op="$_request_current" shadow oid verb
+    shadow=$(jq -er .ref "$op/request") && oid=$(jq -er .oid "$op/request") &&
+        verb=$(jq -er .verb "$op/request") || return 1
+    [ ! -e "$store/recovering" ] || return 1
+    _request_codec stage "$slot" "$_request_top" "$launch" "$gen" "$seq" recover "$op" "$_request_claim" "$1" 9>&- ||
+        return 1
+    _request_begin "$op" "$oid" && _request_once "$store/recovering" "$id" || return 1
+    if [ "$verb" = restore ]; then
+        _request_codec apply "$slot" "$_request_top" "$launch" "$gen" "$seq" recover "$op" || return 1
+    fi
+    git --git-dir="$_request_top/.git" --work-tree="$_request_top" update-ref -d "$shadow" "$oid" 9>&- &&
+        _request_once "$op/recovered" "$oid"
+}

@@ -299,7 +299,9 @@ _crash_commands() {
     local git_cmd scope discard check why="" note="" restore paths_check shared="$_cs_shared"
     if [ -n "${CS_FENCE_TOP:-}" ]; then
         CRASH_CONTEXT="$CRASH_HEAD
-Fenced snapshot $SNAPSHOT retained for review. Restore and discard require the trusted recovery runner."
+Fenced snapshot $SNAPSHOT retained for review. Queue the approved action through the trusted recovery runner.
+cs -recover restore $CRASH_REF $SNAPSHOT
+cs -recover discard $CRASH_REF $SNAPSHOT"
         return 0
     fi
     printf -v git_cmd 'git -C %q' "$SESSION_DIR"
