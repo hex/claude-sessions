@@ -1127,7 +1127,7 @@ test_unreadable_token_paths() (
     rc=0
     out=$(_launch_checkout_gate game "$folder" "" 2>&1) || rc=$?
     assert_eq 1 "$rc" "refuse unlistable folder" || return 1
-    assert_eq "Cannot list taker tokens in $tokens."$'\n'"Error: cannot verify the fenced take of game; it cannot start" "$out" "folder path" || return 1
+    assert_eq "Cannot list taker tokens in $tokens."$'\n'"Check the owner and permissions of $tokens and make it a directory cs can list again."$'\n'"Error: cannot verify the fenced take of game; it cannot start" "$out" "folder path" || return 1
 )
 
 run_test test_unreadable_token_paths
