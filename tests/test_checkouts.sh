@@ -804,4 +804,22 @@ test_fenced_gate_after_take() (
 
 run_test test_fenced_gate_after_take
 
+test_claim_path_guards() (
+    _load_claim_reader || return 1
+    error() { printf 'Error: %s\n' "$1" >&2; exit 1; }
+    local ref out rc
+    for ref in .. 1-2/fenced/studio@art/nested 1-2/fenced 1-2/fenced/studio@a@b; do
+        rc=0
+        out=$(_claim_dir "$ref" 2>&1) || rc=$?
+        assert_eq 1 "$rc" "refuse to build a path for $ref" || return 1
+        assert_eq "Error: invalid claim reference: $ref" "$out" "name the invalid ref" || return 1
+        rc=0
+        out=$(_claim_ref_of "$SESSIONS_ROOT/.checkouts/$ref" 2>&1) || rc=$?
+        assert_eq 1 "$rc" "refuse to extract $ref" || return 1
+        assert_eq "" "$out" "invalid folder gives no reference" || return 1
+    done
+)
+
+run_test test_claim_path_guards
+
 report_results
