@@ -1352,6 +1352,11 @@ _commit_paths_finish_fenced() {
 _commit_paths_record_job() {  # exit code
     local dir="$_commit_paths_claim" tmp="$_commit_paths_scratch"
     local lost=""
+    # Bash 3.2 can flush the failed SHA into the next command substitution
+    # after SIGPIPE. Drain it before reading claim names in the EXIT trap.
+    if [ "$1" = 141 ] && [ -n "$_commit_paths_fenced" ]; then
+        printf '\n' > /dev/null
+    fi
     if [ "$(_claim_names "$dir/claim")" != "$_commit_paths_job_names" ]; then
         [ -z "$_commit_paths_sha" ] || lost=", so the commit $_commit_paths_sha is not among the job's commits"
         case "$1" in
