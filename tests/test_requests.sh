@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# ABOUTME: Request transport and protected receipt tests.
+# ABOUTME: Each fixture isolates the worker slot from runner state.
+set -euo pipefail
+SCRIPT_DIR="$(cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/test_lib.sh"
+
+setup() {
+    TEST_TMPDIR=$(make_temp_dir requests)
+    TEST_TMPDIR=$(cd -P -- "$TEST_TMPDIR" && pwd -P)
+    slot="$TEST_TMPDIR/requests"
+    journal="$TEST_TMPDIR/journal"
+    top="$TEST_TMPDIR/tree"
+    mkdir "$slot" "$journal" "$top"
+    printf 'content' > "$top/item"
+    if [ -f "$SCRIPT_DIR/../lib/54-requests.sh" ]; then
+        source "$SCRIPT_DIR/../lib/54-requests.sh"
+    fi
+}
+
+teardown() { rm -rf -- "$TEST_TMPDIR"; }
+
+_submit_example() {
+    printf 'item\0' | _request_submit "$slot" "$top" launch gen 1 commit --job studio/game -m $'one\ntwo\n' --include-dirty item --accept-shared
+}
+
+test_request_slot() (
+    local out rc=0
+    out=$(_submit_example) || rc=$?
+    assert_eq queued "$out" "complete submission" || return 1
+    assert_eq 0 "$rc" "submission exit" || return 1
+    jq -e '.version==1 and .sequence==1 and .generation=="gen" and .launch=="launch"
+        and .action=="commit" and .paths==["item"] and .message=="one\ntwo\n"
+        and .dirty==["item"] and .shared and (.head|not) and .leave==[]
+        and (.digest|length)==64' "$slot/launch.1" >/dev/null || return 1
+    if _submit_example; then return 1; fi
+    if printf item | _request_submit "$slot" "$top" launch gen 2 commit --job studio/game -m m; then return 1; fi
+    assert_not_exists "$slot/launch.2" "truncated input" || return 1
+)
+
+run_test test_request_slot
+report_results
