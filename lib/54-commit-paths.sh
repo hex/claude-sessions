@@ -306,13 +306,16 @@ _commit_paths_main() {
                 || error "cannot record fenced intent for $job; nothing committed"
         fi
         began=$(date +%s)
-        _claim_set_unrestored "$_commit_paths_claim_ref" begin "$began" "$$" \
-            || error "cs cannot write $_commit_paths_claim/unrestored, where a --job call marks that it has begun; nothing committed"
+        if ! _claim_set_unrestored "$_commit_paths_claim_ref" begin "$began" "$$"; then
+            if [ -n "$_commit_paths_fenced" ]; then _commit_paths_cancel_setup; fi
+            error "cs cannot write $_commit_paths_claim/unrestored, where a --job call marks that it has begun; nothing committed"
+        fi
         if [ -n "$_commit_paths_fenced" ]; then
             # A crash from here on must stop even a peer that sees the old HEAD.
             cs_write_atomic "$_commit_paths_history/state" printf '%s\n%s\n%s\nblocked %s\n' \
                 "$_commit_paths_job_branch" "$_commit_paths_parent" "$_commit_paths_fenced" "$job" \
                 || {
+                    _commit_paths_cancel_setup
                     _claim_set_unrestored "$_commit_paths_claim_ref" drop "$began" "$$" \
                         || error "cannot remove the begin mark for $job after failed publication setup; nothing committed"
                     error "cannot mark fenced publication for $job; nothing committed"
@@ -1260,6 +1263,19 @@ _commit_paths_intent() {  # index, branch, parent, message
         && printf 'reviewed: %s\n' "${_commit_paths_reviewed:--}" >> "$op/intent" \
         && cs_write_atomic "$store/active" printf '%s\n' "$id" || return 1
     _commit_paths_operation="$op"
+}
+
+# Called only on a known setup refusal, under the commit lock and before
+# the first Git effect. A failed review must not lift the earlier block.
+_commit_paths_cancel_setup() {
+    local active="${_commit_paths_operation%/*}/active" id="${_commit_paths_operation##*/}"
+    printf '%s\n' "$id" | cmp -s - "$active" || error "cannot verify active operation $id; nothing committed"
+    if [ -n "$_commit_paths_reviewed" ]; then
+        cs_write_atomic "$active" printf '%s\n' "$_commit_paths_reviewed" \
+            || error "cannot restore reviewed operation $_commit_paths_reviewed; nothing committed"
+    else
+        rm -f -- "$active" || error "cannot clear active operation $id; nothing committed"
+    fi
 }
 
 # Build complete replacement images before publishing any result. Exit 2,
