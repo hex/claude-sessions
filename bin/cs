@@ -18788,7 +18788,8 @@ _claim_matching_token() {  # dir, generation, [release]
     member_id=$(sed -n 's/^member-id: //p' "$1/claim") && _cs_checkout_key_ok "$member_id" || return 1
     token="$SESSIONS_ROOT/.checkouts/.takers/$member"
     if ! _claim_listable "${token%/*}"; then
-        if [ "${3:-}" = release ] && { [ -e "${token%/*}" ] || [ -L "${token%/*}" ]; }; then
+        if [ "${3:-}" = release ] && _claim_has "$1" taken \
+            && { [ -e "${token%/*}" ] || [ -L "${token%/*}" ]; }; then
             warn "Warning: cannot check $token. Only after confirming all writers stopped and the token still names $ref generation $2 member-id $member_id, remove the unchanged token with: rm -- $(printf '%q' "$token")" >&2
         fi
         return 0
