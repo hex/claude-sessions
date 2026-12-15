@@ -3600,4 +3600,19 @@ test_fenced_send_running_member() (
 
 run_test test_fenced_send_running_member
 
+test_job_new_describes_fenced_file() (
+    local base out rc=0
+    _studio_with_game || return 1
+    printf "Paint\n" > "$TEST_TMPDIR/brief.md" || return 1
+    base=$(_claim_dir "$CS_SESSIONS_ROOT/game") || return 1
+    mkdir -p "$base" || return 1
+    : > "$base/fenced" || return 1
+    out=$(_in_group studio job-new --member game --mode write --write art/ --self --brief "$TEST_TMPDIR/brief.md" 2>&1) || rc=$?
+    assert_eq 1 "$rc" "refuse the malformed container" || return 1
+    assert_eq "Error: cs -group job-new: cs could not tell who writes in $CS_SESSIONS_ROOT/game: $base/fenced is not a folder cs can list" \
+        "$out" "name the unlistable fenced folder" || return 1
+)
+
+run_test test_job_new_describes_fenced_file
+
 report_results
