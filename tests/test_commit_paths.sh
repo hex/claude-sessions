@@ -1886,4 +1886,23 @@ test_fenced_incomplete_state() (
 
 run_test test_fenced_incomplete_state
 
+
+test_fenced_differences() (
+    _parallel_jobs || return 1
+    local path
+    for path in README notes; do
+        echo "$path" > "$REPO/code/c.txt"
+        _hook post-commit "echo changed > $path"
+        _parallel_commit game
+        assert_eq 4 "$RC" "report $path" || return 1
+        assert_eq "$OUT" "$(cat "$history/head")" "advance with evidence" || return 1
+    done
+    printf 'README\0notes\0' > "$TEST_TMPDIR/expected"
+    local rc=0
+    cmp -s "$TEST_TMPDIR/expected" "$history/studio@game/differs" || rc=$?
+    assert_eq 0 "$rc" "retain differences from both standing commits" || return 1
+)
+
+run_test test_fenced_differences
+
 report_results
