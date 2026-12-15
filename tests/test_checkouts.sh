@@ -866,4 +866,25 @@ test_fenced_walk_reports_invalid_entries() (
 
 run_test test_fenced_walk_reports_invalid_entries
 
+test_fenced_parent_diagnostic() (
+    local folder key base out rc=0 other bad
+    _reservation_fixture || return 1
+    other="$SESSIONS_ROOT/.checkouts/1-2"
+    mkdir -p "$other" "$base" || return 1
+    for bad in "$other/fenced" "$base/fenced"; do
+        : > "$bad" || return 1
+        rc=0
+        out=$(_claim_folders) || rc=$?
+        assert_eq 2 "$rc" "cannot enumerate fenced claims" || return 1
+        assert_eq "$bad" "$out" "walk names the offending entry" || return 1
+        rc=0
+        out=$(_claim_publish "$key" "$folder" studio paint game 2>&1) || rc=$?
+        assert_eq 1 "$rc" "publication fails closed" || return 1
+        assert_eq "Error: $bad is not a folder cs can list; no claim published" "$out" "describe the entry, not a bad claim" || return 1
+        rm "$bad" || return 1
+    done
+)
+
+run_test test_fenced_parent_diagnostic
+
 report_results
