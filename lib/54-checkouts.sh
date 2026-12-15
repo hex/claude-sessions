@@ -901,7 +901,7 @@ _claim_refuse_stale() {  # toplevel, stale record
     rec="${rec#*$'\037'}"
     dir="${rec%%$'\037'*}"
     why="${rec#*$'\037'}"
-    error "the claim of job $group/$job on $1 is stale ($why), and cs removes no claim, so it takes no job until that claim is gone; remove it with: rm -r $(_sq "$dir")"
+    error "the claim of job $group/$job on $1 is stale ($why), and cs removes no claim, so it takes no job until that claim is gone; remove it with: rm -r $(_sq "$dir")$(_claim_stale_token_cleanup "$dir")"
 }
 
 _claim_identity() {
@@ -1250,7 +1250,7 @@ _claim_fenced_job_of() {  # session -> group/id, empty when free, 2 unknown
         fi
     done
     [ -n "$found" ] || return 0
-    refs=$(_claims_of_taker "$1") || return 2
+    refs=$(_claims_of_taker "$1") || { _claim_token_detail "$token"; return 2; }
     while IFS= read -r ref; do
         case "$ref" in
             */fenced/*)
@@ -1260,6 +1260,7 @@ _claim_fenced_job_of() {  # session -> group/id, empty when free, 2 unknown
                 ;;
         esac
     done <<< "$refs"
+    _claim_token_detail "$token"
     return 2
 }
 
@@ -1277,6 +1278,7 @@ _claim_reserve_taker() {  # session, ref, generation
                 error "session $1 already holds fenced job ${prior%@*}/${prior#*@}"
                 ;;
         esac
+        _claim_token_detail "$tokens/$1"
         error "cannot verify the existing taker token for $1; it stays"
     fi
 }
@@ -1596,7 +1598,7 @@ _claim_tidy() {  # claim dir
 
 # Only an exact ref and generation may retire a session token. This
 # also covers a failed snapshot, where taken never became visible.
-_claim_drop_taker() {  # dir, generation
+_claim_matching_token() {  # dir, generation
     local ref member token
     ref=$(_claim_ref_of "$1") || return 1
     member=$(sed -n 's/^member: //p' "$1/claim") || return 1
@@ -1604,7 +1606,40 @@ _claim_drop_taker() {  # dir, generation
     token="$SESSIONS_ROOT/.checkouts/.takers/$member"
     if _claim_listable "${token%/*}" && [ -f "$token" ] && [ ! -L "$token" ] \
         && printf '%s\037%s\n' "$ref" "$2" | cmp -s - "$token"; then
-        rm -f -- "$token" || return 1
+        printf '%s\n' "$token"
+    fi
+}
+
+_claim_drop_taker() {
+    local token
+    token=$(_claim_matching_token "$1" "$2") || return 1
+    [ -z "$token" ] || rm -f -- "$token"
+}
+
+_claim_stale_token_cleanup() {  # stale claim dir -> suffix for manual recovery
+    local generation token
+    case "$1" in */fenced/*) ;; *) return 0 ;; esac
+    generation=$(_claim_generation "$1") && grep -Fxq "generation: $generation" "$1/claim" || return 0
+    token=$(_claim_matching_token "$1" "$generation") || return 0
+    [ -z "$token" ] || printf ' && rm -- %q' "$token"
+}
+
+_claim_token_detail() {  # token path, diagnostics only
+    local ref generation dir cleanup
+    [ -f "$1" ] && [ ! -L "$1" ] || return 0
+    IFS=$'\037' read -r ref generation < "$1" || return 0
+    case "$ref" in */fenced/*) ;; *) return 0 ;; esac
+    _claim_ref_ok "$ref" && [[ "$generation" =~ ^[0-9a-f]{32}$ ]] || return 0
+    printf '%s\037%s\n' "$ref" "$generation" | cmp -s - "$1" || return 0
+    dir="$SESSIONS_ROOT/.checkouts/$ref"
+    printf 'Taker token %s points to %s (generation %s).\n' "$1" "$dir" "$generation" >&2
+    if _claim_read "$dir" >/dev/null; then
+        return 0
+    elif [ "$?" = 3 ]; then
+        cleanup=$(_claim_stale_token_cleanup "$dir")
+        [ -z "$cleanup" ] || printf 'After confirming all writers stopped, remove the stale claim and token with: rm -r %q%s\n' "$dir" "$cleanup" >&2
+    else
+        printf 'Only after verifying the claim is gone and all writers stopped, remove the unchanged token with: rm -- %q\n' "$1" >&2
     fi
 }
 
