@@ -885,8 +885,15 @@ _job_send() {  # id
     writer=$(cs_checkout_writer "$folder" "$_GROUP_NAME") || wrc=$?
     local generation="" dir route=spawn
     if [ "$_JOB_FENCED" = yes ]; then
-        _group_consents "$_GROUP_NAME" "$_JOB_MEMBER" || error "fenced job $_GROUP_NAME/$id cannot be dispatched yet"
+        local sessions session
         [ "$wrc" != 2 ] || error "cs -group job-send: cs could not tell who writes in $folder; job $id is not sent"
+        sessions=$(cs_checkout_sessions "$folder") || error "cannot list running sessions in $folder"
+        while IFS= read -r session; do
+            [ -n "$session" ] && [ "$SESSIONS_ROOT/$session" -ef "$folder" ] || continue
+            _job_send_mail "$jobdir" "$id"
+            return 0
+        done <<< "$sessions"
+        _group_consents "$_GROUP_NAME" "$_JOB_MEMBER" || error "fenced job $_GROUP_NAME/$id cannot be dispatched yet"
         if _claim_select "$writer" fenced "$_GROUP_NAME" "$id" >/dev/null; then held=1; fi
         spawn=1
     else
@@ -950,7 +957,11 @@ _job_send() {  # id
 # which takes the job. A send that fails exits in _mail_send, before sent.
 _job_send_mail() {  # job dir, id
     local body
-    body="Job $_GROUP_NAME/$2: read the brief at $1/brief.md, change only its write set, commit only with cs -commit-paths --job $_GROUP_NAME/$2, then report with cs -msg $_GROUP_NAME -k result \"$2: <what landed>\""
+    if [ "$_JOB_FENCED" = yes ]; then
+        body="Fenced job $_GROUP_NAME/$2: close and reopen $_JOB_MEMBER to take it. Ask $_GROUP_NAME to resend after you close $_JOB_MEMBER."
+    else
+        body="Job $_GROUP_NAME/$2: read the brief at $1/brief.md, change only its write set, commit only with cs -commit-paths --job $_GROUP_NAME/$2, then report with cs -msg $_GROUP_NAME -k result \"$2: <what landed>\""
+    fi
     _MAIL_SENT_ID=""
     _MAIL_JOB_ID="$2"
     CLAUDE_SESSION_NAME="$_GROUP_NAME" _mail_send "$_JOB_MEMBER" --kind task "$body"
