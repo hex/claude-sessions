@@ -1248,7 +1248,7 @@ _claims_of_taker() {  # session, [diagnose] -> refs or rc 2
 # A taken session may have moved. Resolve its claim without Git.
 _claim_fenced_job_of() {  # session -> group/id, empty when free, 1 incomplete, 2 unknown
     local tokens="$SESSIONS_ROOT/.checkouts/.takers" token refs ref found=""
-    local name identity="" generation dir recorded token_id
+    local name identity="" generation dir recorded token_id direct rc
     local -a unresolved=()
     # A token uses the name at take time. Another name for that folder
     # requires the same claim check even when Git sees a different root.
@@ -1258,32 +1258,41 @@ _claim_fenced_job_of() {  # session -> group/id, empty when free, 1 incomplete, 
         [ -e "$token" ] || [ -L "$token" ] || continue
         name="${token##*/}"
         ( validate_session_name "$name" ) >/dev/null 2>&1 || continue
+        direct=""
         if [ "$name" = "$1" ] || [ "$SESSIONS_ROOT/$name" -ef "$SESSIONS_ROOT/$1" ]; then
-            found="$1"
-            break
+            direct=yes
         fi
-        # A stray file cannot identify another session. A replacement
-        # generation can rule a folder out, but cannot prove a live take.
-        _claim_token_read "$token" || continue
+        rc=0
+        _claim_token_read "$token" || rc=$?
+        if [ "$rc" != 0 ]; then
+            # A recognizable token with a damaged identity cannot exclude
+            # anyone. Stray files matter only under the opening name.
+            if [ -n "$direct" ]; then found="$1"; break; fi
+            if [ "$rc" = 2 ]; then unresolved+=("$token"); fi
+            continue
+        fi
         dir="$SESSIONS_ROOT/.checkouts/$ref"
         if _claim_listable "$dir" && _claim_has "$dir" claim \
-            && recorded=$(sed -n 's/^member-id: //p' "$dir/claim") \
-            && [[ "$recorded" =~ ^[0-9]+-[0-9]+$ ]]; then
-            if [ -z "$identity" ]; then
-                identity=$(_claim_identity "$SESSIONS_ROOT/$1") || {
-                    printf 'Cannot check session folder %s.\n' "$SESSIONS_ROOT/$1" >&2
-                    return 2
-                }
-            fi
-            [ "$identity" = "$recorded" ] || continue
-            if [ "$(_claim_generation "$dir")" = "$generation" ] \
-                && grep -Fxq "generation: $generation" "$dir/claim"; then
-                found="$name"
-                break
-            fi
+            && recorded=$(sed -n 's/^member-id: //p' "$dir/claim" 2>/dev/null) \
+            && _cs_checkout_key_ok "$recorded"; then
+            if [ -n "$direct" ]; then found="$1"; break; fi
+        else
+            recorded=""
         fi
-        # Names and roster entries can outlive a rename. Without a
-        # recorded identity we cannot exclude this folder.
+        if [ -z "$identity" ]; then
+            identity=$(_claim_identity "$SESSIONS_ROOT/$1") || {
+                printf 'Cannot check session folder %s.\n' "$SESSIONS_ROOT/$1" >&2
+                return 2
+            }
+        fi
+        # The token alone can rule out a different folder. Only the
+        # descriptor of this generation can identify a live job.
+        [ "$identity" = "${recorded:-$token_id}" ] || continue
+        if [ -n "$recorded" ] && [ "$(_claim_generation "$dir")" = "$generation" ] \
+            && grep -Fxq "generation: $generation" "$dir/claim"; then
+            found="$name"
+            break
+        fi
         unresolved+=("$token")
     done
     if [ -z "$found" ]; then
