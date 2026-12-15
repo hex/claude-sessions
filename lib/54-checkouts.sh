@@ -1014,7 +1014,10 @@ _claim_reserve() (  # key, top, group, job, member, entries, records
     [ -d "$SESSIONS_ROOT/$3/.cs/local/jobs/$4" ] && ! _job_closed "$SESSIONS_ROOT/$3/.cs/local/jobs/$4" \
         || error "job $3/$4 is missing or closed"
     tmp=$(mktemp -d "${TMPDIR:-/tmp}/cs-reserve.XXXXXX") || error "cannot stage fenced writes"
-    trap 'rm -rf -- "${tmp:?}"' EXIT
+    # Bash 3.2 unwinds locals before EXIT on a nested error. Keep the
+    # cleanup path in this subshell until the trap runs.
+    _claim_reserve_scratch="$tmp"
+    trap 'rm -rf -- "${_claim_reserve_scratch:?}"' EXIT
     [ -f "$6" ] && [ ! -L "$6" ] && cat "$6" > "$tmp/writes" && [ -s "$tmp/writes" ] \
         || error "cannot read fenced writes for $3/$4"
     while IFS= read -r -d '' w; do

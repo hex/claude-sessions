@@ -845,11 +845,11 @@ _job_spawn_generation() {  # job dir, token
 }
 
 _job_publish_fenced() (  # key, top, group, id, member, writes...
-    local entries
-    entries=$(mktemp "${TMPDIR:-/tmp}/cs-grants.XXXXXX") || error "cannot stage writes for $3/$4"
-    trap 'rm -f -- "$entries"' EXIT
-    printf '%s\0' "${@:6}" > "$entries" || error "cannot stage writes for $3/$4"
-    _claim_publish "$1" "$2" "$3" "$4" "$5" --fenced "$entries"
+    # The subshell EXIT trap must outlive the function locals on Bash 3.2.
+    _job_grants_file=$(mktemp "${TMPDIR:-/tmp}/cs-grants.XXXXXX") || error "cannot stage writes for $3/$4"
+    trap 'rm -f -- "${_job_grants_file:?}"' EXIT
+    printf '%s\0' "${@:6}" > "$_job_grants_file" || error "cannot stage writes for $3/$4"
+    _claim_publish "$1" "$2" "$3" "$4" "$5" --fenced "$_job_grants_file"
 )
 
 # Sends job <id> to its member (architecture 4.6). The member's checkout
