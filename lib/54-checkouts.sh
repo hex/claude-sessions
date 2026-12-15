@@ -1218,9 +1218,12 @@ _claim_check_job() {  # validated ref, group, job
 }
 
 # Find takes from the claim tree, independently of checkout discovery.
-_claims_of_taker() {  # session -> refs or rc 2
+_claims_of_taker() {  # session, [diagnose] -> refs or rc 2
     local folders dir rec rc kind group job member taker ref results=""
-    folders=$(_claim_folders) || return 2
+    folders=$(_claim_folders) || {
+        [ -z "${2:-}" ] || _claim_walk_problem "$folders" walk >&2
+        return 2
+    }
     while IFS= read -r dir; do
         [ -n "$dir" ] || continue
         rc=0
@@ -1228,7 +1231,10 @@ _claims_of_taker() {  # session -> refs or rc 2
         case "$rc" in
             1 | 3) continue ;;
             0) ;;
-            *) return 2 ;;
+            *)
+                [ -z "${2:-}" ] || _claim_walk_problem "$dir" claim >&2
+                return 2
+                ;;
         esac
         IFS=$'\037' read -r kind group job member taker _ <<< "$rec"
         [ "$taker" != - ] && { [ "$taker" = "$1" ] || [ "$SESSIONS_ROOT/$taker" -ef "$SESSIONS_ROOT/$1" ]; } || continue
@@ -1286,7 +1292,7 @@ _claim_fenced_job_of() {  # session -> group/id, empty when free, 2 unknown
         _claim_token_detail "$unresolved"
         return 2
     fi
-    refs=$(_claims_of_taker "$found") || { _claim_token_detail "$token" open; return 2; }
+    refs=$(_claims_of_taker "$found" diagnose) || return 2
     while IFS= read -r ref; do
         case "$ref" in
             */fenced/*)
@@ -1306,7 +1312,7 @@ _claim_reserve_taker() {  # session, ref, generation
     local tokens="$SESSIONS_ROOT/.checkouts/.takers" prior
     mkdir -p -- "$tokens" && _claim_listable "$tokens" || error "cannot use $tokens"
     if ! ( set -C; printf '%s\037%s\n' "$2" "$3" > "$tokens/$1" ) 2>/dev/null; then
-        prior=$(_claims_of_taker "$1") || prior=""
+        prior=$(_claims_of_taker "$1" diagnose) || error "cannot verify the existing taker token for $1; it stays"
         case "$prior" in
             */fenced/*)
                 prior="${prior%%$'\n'*}"
@@ -1725,6 +1731,8 @@ _claim_token_detail() {  # token path, diagnostics only
         && [ "$(_claim_matching_token "$dir" "$generation")" = "$1" ]; then
         cleanup=$(_claim_stale_token_cleanup "$dir")
         [ -z "$cleanup" ] || printf 'After confirming all writers stopped, remove the stale claim and token with: rm -r %q%s\n' "$dir" "$cleanup" >&2
+    elif [ "$(_claim_generation "$dir")" = "$generation" ] || grep -Fxq "generation: $generation" "$dir/claim" 2>/dev/null; then
+        return 0
     elif [ -e "$dir/claim" ] || [ -L "$dir/claim" ]; then
         printf 'Only after confirming all writers stopped and the token no longer owns this claim, remove the unchanged token with: rm -- %q\n' "$1" >&2
     else
