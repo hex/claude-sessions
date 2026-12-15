@@ -598,7 +598,12 @@ test_recovery_offers_restore_when_base_matches() {
     if ! grep -q "CRASH RECOVERY" <<< "$output"; then
         echo "  FAIL: should surface CRASH RECOVERY context"; return 1
     fi
-    if ! grep -qF "checkout refs/worktree/cs/session/10000000-0000-0000-0000-000000000001 -- :/" <<< "$output"; then
+    local snapshot expected cmd
+    snapshot=$(git -C "$CLAUDE_SESSION_DIR" rev-parse refs/worktree/cs/session/10000000-0000-0000-0000-000000000001) || return 1
+    printf -v expected 'git -C %q checkout %s -- :/ %q' "$CLAUDE_SESSION_DIR" "$snapshot" ':(exclude,literal).cs/vault-mnt'
+    cmd=$(_scope_restore "$(jq -r '.hookSpecificOutput.additionalContext' <<< "$output")")
+    cmd=${cmd##*; else }
+    if [ "${cmd%% && *}" != "$expected" ]; then
         echo "  FAIL: should offer the blanket restore when the snapshot sits on current HEAD"; return 1
     fi
     if grep -q "HEAD has moved" <<< "$output"; then
@@ -1783,5 +1788,32 @@ test_recovery_refuses_directory_conflicts() {
     assert_eq "" "$(_scope_restore "$context")" "no directory replacement" || return 1
 }
 run_test test_recovery_refuses_directory_conflicts
+
+test_restore_pins_verified_snapshot() {
+    local s="$CLAUDE_SESSION_DIR" context cmd first second
+    _scope_save "$s" || return 1
+    first=$(git -C "$s" rev-parse "$_scope_ref") || return 1
+    context=$(_scope_resume "$s") || return 1
+    cmd=$(_scope_restore "$context")
+    echo newer > "$s/other"
+    _scope_save "$s" || return 1
+    second=$(git -C "$s" rev-parse "$_scope_ref") || return 1
+    git -C "$s" update-ref "$_scope_ref" "$first" || return 1
+    unlink "$s/other" || return 1
+    echo lost > "$s/README.md"
+    (
+        git() {
+            if [ "$3" = checkout ]; then
+                command git -C "$s" update-ref "$_scope_ref" "$second" || return 1
+            fi
+            command git "$@"
+        }
+        eval "$cmd"
+    ) 2>/dev/null && return 1
+    assert_eq edited "$(cat "$s/README.md")" "restored the inspected edit" || return 1
+    assert_eq "" "$(git -C "$s" ls-files other)" "later snapshot never checked out" || return 1
+    assert_eq "$second" "$(git -C "$s" rev-parse "$_scope_ref")" "discard preserves newer snapshot" || return 1
+}
+run_test test_restore_pins_verified_snapshot
 
 report_results
