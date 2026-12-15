@@ -269,9 +269,15 @@ _claim_fenced_parent() {
     [ "$relative" != "$1" ] && [ "${relative#*/}" = fenced ] && _cs_checkout_key_ok "${relative%%/*}"
 }
 
-_claim_walk_problem() {  # path from _claim_folders
+_claim_walk_problem() {  # path, [claim for a broken record, otherwise annotate the path]
     if _claim_fenced_parent "$1"; then
-        printf '%s (not a folder cs can list)\n' "$1"
+        if [ "${2:-}" = claim ]; then
+            printf '%s is not a folder cs can list\n' "$1"
+        else
+            printf '%s (not a folder cs can list)\n' "$1"
+        fi
+    elif [ "${2:-}" = claim ]; then
+        printf 'the claim in %s is unreadable or lacks a line\n' "$1"
     else
         printf '%s\n' "$1"
     fi
@@ -1043,7 +1049,7 @@ _claim_reserve() (  # key, top, group, job, member, entries, records
 
 _claim_publish_problem() {  # path, checkout, local|walk
     if _claim_fenced_parent "$1"; then
-        error "$1 is not a folder cs can list; no claim published"
+        error "$(_claim_walk_problem "$1" claim); no claim published"
     fi
     case "$1" in
         "$SESSIONS_ROOT/.checkouts/"*/fenced/*)

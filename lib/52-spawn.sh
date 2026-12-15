@@ -236,7 +236,7 @@ _spawn_precheck() {  # name, [window], [asker], [job]
             warn "The claim of job $f1/$f2 on $name's checkout is stale ($f4); remove it with: rm -r $(_sq "$f3")"
             ;;
         2:broken)
-            error "cs could not tell who writes in $SESSIONS_ROOT/$name: the claim in $f1 is unreadable or lacks a line"
+            error "cs could not tell who writes in $SESSIONS_ROOT/$name: $(_claim_walk_problem "$f1" claim)"
             ;;
         2:ps)
             error "cs could not list processes with ps, so it cannot tell who writes in $SESSIONS_ROOT/$name"
