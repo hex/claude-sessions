@@ -833,9 +833,9 @@ _job_new() {
 # Record the generation before staging the seed. A token from an older
 # publication cannot take a later reservation of the same job.
 _job_spawn_generation() {  # job dir, token
-    local at route generation token last=""
+    local route generation token last=""
     [ -n "$2" ] && [ -f "$1/sent" ] || return 1
-    while IFS=$'\t' read -r at route generation token; do
+    while IFS=$'\t' read -r _ route generation token; do
         [ "$route" = spawn ] || continue
         last=""
         if [ "$token" = "$2" ]; then last="$generation"; fi
