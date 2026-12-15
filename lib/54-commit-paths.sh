@@ -1318,6 +1318,11 @@ _commit_paths_review_head() {  # HEAD, symbolic ref or empty
     else
         [ -n "$_commit_paths_closed" ] && [ ! -e "$_commit_paths_history" ] && [ ! -L "$_commit_paths_history" ] || return 1
     fi
+    if [ -f "$op/request-id" ]; then
+        local review_id
+        review_id=$(_claim_new_generation) &&
+            _request_review_previous "$store" "$_commit_paths_reviewed" "$1" "$review_id" || return 1
+    fi
     _commit_paths_head_is "$1" "$2" && printf '%s\n' "$_commit_paths_reviewed" | cmp -s - "$store/active" \
         && rm -f -- "$store/active" || return 1
     printf 'Reviewed HEAD %s for fenced operation %s. Nothing new was committed.\n' "$1" "$_commit_paths_reviewed"
@@ -1344,6 +1349,13 @@ _commit_paths_intent() {  # index, branch, parent, message
     for f in named expected before snapshot left_new grants; do
         cp "$tmp/$f" "$op/$f" || return 1
     done
+    if [ -n "${_request_current:-}" ]; then
+        printf '%s\n' "${_request_current##*/}" > "$op/request-id" &&
+            _request_begin "$_request_current" "$id" || return 1
+    fi
+    if [ -n "$_commit_paths_reviewed" ] && [ -f "$store/$_commit_paths_reviewed/request-id" ]; then
+        printf '%s\n' "$(_claim_taken_field "$_commit_paths_claim" launch)" > "$op/reviewer" || return 1
+    fi
     cp "$_commit_paths_claim/claim" "$op/claim" \
         && printf '%s' "$4" > "$op/message" \
         && printf '%s\n%s\n%s\n%s\n' "$2" "$3" "$_commit_paths_claim_ref" "$_commit_paths_fenced" > "$op/intent" \

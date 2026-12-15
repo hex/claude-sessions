@@ -1462,6 +1462,9 @@ _claim_apply_completion() {  # store, operation ID
             rm -f -- "$dest" || return 1
         fi
     done
+    if [ -f "$op/request-id" ] || [ -f "$op/reviewer" ]; then
+        _request_project "$1" "$2" || return 1
+    fi
     printf '%s\n' "$2" | cmp -s - "$1/active" && rm -f -- "$1/active"
 }
 

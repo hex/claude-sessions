@@ -89,136 +89,137 @@ _CS_LOCAL_NAMES='
  day_dir dead deadline declined decrypted default_name deferred delete_files
  delete_flag delete_source deleted deleted_count deleted_path delivered denies deny
  deploy_root deployed deployed_version depth derived desc dest dest_dev
- dest_space destination diagrams_off die differing digest digits dim_esc
- dir dir_p direct dirs dirt disabled_all disc disc_body
- discard dispatch dispatcher do_redact dog done_len drifted drop
- drop_age_state dry_run dst dstlog due_at dump e earlier
- edits effect elapsed empty enc_dir enc_output enc_tmp encoded_path
- encrypt_to encrypted encryption_keys end endopts entries entry entry_real
- entry_seen env_count ep epoch err esc escaped escaping
- event everywhere ex except exclude exclude_note excluded existing
- existing_canon existing_content existing_link existing_name expected expected_sha exps ext
- extra f f1 f2 f3 f4 fable fact
- facts facts_kept failed fails family feat feature feature_index
- features fenced fenced_job fetch fetched ff ff_err ff_status
- fields file file_had_secrets file_slug filename filepath files files_updated
- fill filled fillsgr filter finder fingerprint first first_head_line
- first_line first_sentinel fiveh fixed fixed_bytes flag flagged fmt
- fname fold fold_date folded folder folders force force_flag
- force_word forced foreign foreign_line foreign_listing fork format formatted
- found free from from_remote from_version fs full_cache g
- g4 ga gap gaps gate gate_dirt gate_head gate_skipped
- gating gdir gen generation gh_status gid git_cmd git_dir
- git_head git_raw git_slug git_status_lines gitdir gitignore gitlinks given
- glob glob_was_off glyph gold_esc gone got grace grants
- group group_gone group_rc gtop guard h h1 h2
- h3 had_e had_recipients handoff handoff_arg have havepat hdr
- head head_branch head_end head_ok head_text header headings healthy
- held held_at held_by helper here hex hidden hidden_archived
- hits holder home_p hook hook_dir hooks_count hooks_dir hooks_parent_dir
- hops host hosts how i icon id id_file
- ident identity identity_args ids idx ignored import_dest import_notice
- import_record imported in5 in_l in_sum inbox inchip include_archived
- incoming indent index index_ok indicator_len info_dir initial_scan ink
- inner input input_dir inputs inq inside install_dir installed
- installer is_lib is_new is_upgrade island iso item item_ended
- items j job jobdir jobs join joined json
- k kc_new kc_old keep kept kept_hup kept_int kept_term
- key key_body key_type keydir keygen keygen_notes keys kib
- kind known l label lacks landed landing last
- launch launch_argv launch_dir_only launch_prompt launch_unattended layout lead leaf
- leave left leftover legacy len letter level lib
- light limit line line1 line2 line_digest line_max line_path
- lineno lines lines_read lines_to_append link linked links list
- listed listing literal live live_pid live_sessions local_entry local_md
- local_owned local_path lock lock_file lock_meta lock_pid lock_rc lock_session
- lock_why locked log log_dir log_file log_files log_mtimes logdir
- logged logged_files long_valued longer lost lower lum m
- m1 m2 m3 machine_id made made_cs made_info made_local
- mail_secs maildir mailed major malformed managed manager mark
- marked marker marks matches max max_5h max_attempts max_ctx
- max_fail max_len mb mcps_count mdir measure mem mem_dir
- member member_id members memo memory_path merge merge_feature merge_kick
- merge_status merged merged_names meta meta_dir meta_real metadata metas
- mid migrated mine minor misplaced missing mlabel mnt
- mod mod_file mod_srcs mode model modified more mounted
- move_rc moved moves msg mtime mutex n n1
- n2 n_after n_differing n_done n_inbox n_items n_merged n_open
- n_parked name named names namespace narrative nc_esc nclaims
- near need nested new new_age new_canon new_content new_enc
- new_json new_uuid new_version newer newest newline next nl
- no_create_question no_hooks no_lock non_exec nonce not_integrated not_offered not_offered_file
- not_open not_utf8 note notes notes_cache notes_kept notice noun
- now now_kb nowref nsum nver o occupied off
- offers_worktree offset oid old old_age old_enc old_head old_ifs
- old_memory_dir old_tools old_tree old_uuid one op open opened
- order org origin origin_file original_backend orphan orphans os
- other other_top others ours out out5 out_l out_sum
- outcome output outside over overwrites own own_key own_part
- own_rest owned_dir owner owns_base p pad pad_len padding
- page pair pane parent parent_proj parents parsed part
- password past_frontmatter path paths paths_check pattern patterns payload
- pb pct peer peer_writes peers pending pending_handoff pending_ver
- perms_count person phys pid pidlist pinned pinned_keys placeholder_bytes
- placeholder_fill placeholder_open placeholders plain plan platform porcelain pos
- pq pre prefix prefix_real prefs present preserved prev
- prev_org previous prior prior_binding prior_color private probe probe_rc
- probe_status prog program proj proj_dir project prompt prompted
- prune ps_out pubfile public_handoff publication_lock published purge_err purge_rc
- qdir qualified query question queued quoted r r4
- ra ran raw rc rc_file read_kc readable reading
- readme real real_dir real_path real_pwd real_root real_target reason
- reasons rec recipient_args recipient_digest recipients_dir record record_path recorded
- records redact_keys redact_values ref references refs refusal refuse
- refused regenerable registered rel relative releases_url relpath rem
- remaining remedy remote remote_flag remote_in_window remote_mode remote_version remove
- remove_err removed repair reply reply_parent reply_thread repo repo_name
- rerun reset reset_epoch resolved response rest restore result
- results resume resume_flag resume_id retired revocation_args rewrite rewritten
- rg rgb rgbs role root root_known root_p root_seen
- roots roster rot_id rotations rounds route row rows
- rpath rule rules run runs s said salt
- salt_tmp same saved sb scope script script_dir scrub
- sdir sealed search_files search_globs sec second secret_count secret_counts
- secret_indicator secret_word secrets secrets_json secrets_script secs section sections
- seed seen seen_names seen_vars seg segments segs selected
- self self_bin sender sent sentence sep seq service
- service_word session session_color session_dir session_link session_name session_real session_reals
- sessions sessions_root set sets settings settings_file settings_lock settled
- sha sha7 shadow_sha shared shell shell_config shift should_store
- shown sid sig_tmp since size sizes skill skills_dir
- skip skipped slabel slrc slug snap snapshot snapshot_dir
- sorted source source_backend sources space span spare spawn
- spawn_dir spawn_kick spawner spec spelled spid split split_line
- sq src src_dev src_space src_version srclog srv stage
- staged staging stale stale_record stalls stamp stamped start
- start5 started startgone startref startw state state_file statements
- states status status_icon status_text statuses stayed staying stem
- step stop stops store store_real stored stored_names strip_name
- stripped stuck sub subbin subfolder submodules subrc suffix
- sum sums switched system sz t tab table
- tag tag_filter tags tail taken taken_ref taker tampered
- tarball target target_backend target_dir target_files targets task task_branch
- task_count tasks text them theme thread through tid
- tier timeline timeline_branch timeline_file timeout timer tip tips_rc
- title tmp tmpdir to todo tok token token_id
- tokens toks tool tools top total tracked tracked_tree_is_ours
- trailers transcript transcripts trash_cmd trash_err trash_paths trashed tree
- tries trimmed trip trusted try ts tty tui_bin
- tui_flags tui_output typed unattended unchanged uncopied unpinned unpinned_files
- unread unreadable unresolved unruled unsigned untargeted until untracked
- untracked_count untracked_listing untrusted unusable_age up update_arg update_cache_dir updated
- upper upto url usage use_age used user users_copies
- utf8_rc uuid v v1 v2 val value value_max
- valued var var_name vault vault_locked ver verb verdict
- version via via_tmux w w1 w2 w3 w5
- wait waited wakes want warn was weight what
- when where wholesale why width window with_sig within
- witness witness_file wk woke word words wrap_w wrc
- writer writes written wt wt_base wt_base_dir wt_base_name wt_branch
- wt_common wt_count wt_dir wt_dirty wt_json wt_listing wt_name wt_real
- wt_root wt_shown wt_task wt_them wt_top wt_untracked x xy
- y y1 y2 yes zsh_completion_dirs zsh_dir
+ dest_space destination diag diagrams_off die differing digest digits
+ dim_esc dir dir_p direct dirs dirt disabled_all disc
+ disc_body discard dispatch dispatcher do_redact dog done_len drifted
+ drop drop_age_state dry_run dst dstlog due_at dump e
+ earlier edits effect elapsed empty enc_dir enc_output enc_tmp
+ encoded_path encrypt_to encrypted encryption_keys end endopts entries entry
+ entry_real entry_seen env_count ep epoch err esc escaped
+ escaping event everywhere ex except exclude exclude_note excluded
+ existing existing_canon existing_content existing_link existing_name expected expected_sha exps
+ ext extra f f1 f2 f3 f4 fable
+ fact facts facts_kept failed fails family feat feature
+ feature_index features fenced fenced_job fetch fetched ff ff_err
+ ff_status fields file file_had_secrets file_slug filename filepath files
+ files_updated fill filled fillsgr filter finder fingerprint first
+ first_head_line first_line first_sentinel fiveh fixed fixed_bytes flag flagged
+ fmt fname fold fold_date folded folder folders force
+ force_flag force_word forced foreign foreign_line foreign_listing fork format
+ formatted found free from from_remote from_version fs full_cache
+ g g4 ga gap gaps gate gate_dirt gate_head
+ gate_skipped gating gdir gen generation gh_status gid git_cmd
+ git_dir git_head git_raw git_slug git_status_lines gitdir gitignore gitlinks
+ given glob glob_was_off glyph gold_esc gone got grace
+ grants group group_gone group_rc gtop guard h h1
+ h2 h3 had_e had_recipients handoff handoff_arg have havepat
+ hdr head head_branch head_end head_ok head_text header headings
+ healthy held held_at held_by helper here hex hidden
+ hidden_archived hits holder home_p hook hook_dir hooks_count hooks_dir
+ hooks_parent_dir hops host hosts how i icon id
+ id_file ident identity identity_args ids idx ignored import_dest
+ import_notice import_record imported in5 in_l in_sum inbox inchip
+ include_archived incoming indent index index_ok indicator_len info_dir initial_scan
+ ink inner input input_dir inputs inq inside install_dir
+ installed installer is_lib is_new is_upgrade island iso item
+ item_ended items j job jobdir jobs join joined
+ json k kc_new kc_old keep kept kept_hup kept_int
+ kept_term key key_body key_type keydir keygen keygen_notes keys
+ kib kind known l label lacks landed landing
+ last launch launch_argv launch_dir_only launch_prompt launch_unattended layout lead
+ leaf leave left leftover legacy len letter level
+ lib light limit line line1 line2 line_digest line_max
+ line_path lineno lines lines_read lines_to_append link linked links
+ list listed listing literal live live_pid live_sessions local_entry
+ local_md local_owned local_path lock lock_file lock_meta lock_pid lock_rc
+ lock_session lock_why locked log log_dir log_file log_files log_mtimes
+ logdir logged logged_files long_valued longer lost lower lum
+ m m1 m2 m3 machine_id made made_cs made_info
+ made_local mail_secs maildir mailed major malformed managed manager
+ mark marked marker marks matches max max_5h max_attempts
+ max_ctx max_fail max_len mb mcps_count mdir measure mem
+ mem_dir member member_id members memo memory_path merge merge_feature
+ merge_kick merge_status merged merged_names meta meta_dir meta_real metadata
+ metas mid migrated mine minor misplaced missing mlabel
+ mnt mod mod_file mod_srcs mode model modified more
+ mounted move_rc moved moves msg mtime mutex n
+ n1 n2 n_after n_differing n_done n_inbox n_items n_merged
+ n_open n_parked name named names namespace narrative nc_esc
+ nclaims near need nested new new_age new_canon new_content
+ new_enc new_json new_uuid new_version newer newest newline next
+ nl no_create_question no_hooks no_lock non_exec nonce not_integrated not_offered
+ not_offered_file not_open not_utf8 note notes notes_cache notes_kept notice
+ noun now now_kb nowref nsum nver o occupied
+ off offers_worktree offset oid old old_age old_enc old_head
+ old_ifs old_memory_dir old_tools old_tree old_uuid one op open
+ opened order org origin origin_file original original_backend orphan
+ orphans os other other_top others ours out out5
+ out_l out_sum outcome output outside over overwrites own
+ own_key own_part own_rest owned_dir owner owns_base p pad
+ pad_len padding page pair pane parent parent_proj parents
+ parsed part password past_frontmatter path paths paths_check pattern
+ patterns payload pb pct peer peer_writes peers pending
+ pending_handoff pending_ver perms_count person phys pid pidlist pinned
+ pinned_keys placeholder_bytes placeholder_fill placeholder_open placeholders plain plan platform
+ porcelain pos pq pre prefix prefix_real prefs present
+ preserved prev prev_org previous prior prior_binding prior_color private
+ probe probe_rc probe_status prog program proj proj_dir project
+ prompt prompted prune ps_out pubfile public_handoff publication_lock published
+ purge_err purge_rc qdir qualified query question queued quoted
+ r r4 ra ran raw rc rc_file read_kc
+ readable reading readme real real_dir real_path real_pwd real_root
+ real_target reason reasons rec recipient_args recipient_digest recipients_dir record
+ record_path recorded records redact_keys redact_values ref references refs
+ refusal refuse refused regenerable registered rel relative releases_url
+ relpath rem remaining remedy remote remote_flag remote_in_window remote_mode
+ remote_version remove remove_err removed repair reply reply_parent reply_thread
+ repo repo_name rerun reset reset_epoch resolved response rest
+ restore result results resume resume_flag resume_id retired review_id
+ reviewer revocation_args rewrite rewritten rg rgb rgbs role
+ root root_known root_p root_seen roots roster rot_id rotations
+ rounds route row rows rpath rule rules run
+ runs s said salt salt_tmp same saved sb
+ scope script script_dir scrub sdir sealed search_files search_globs
+ sec second secret_count secret_counts secret_indicator secret_word secrets secrets_json
+ secrets_script secs section sections seed seen seen_names seen_vars
+ seg segments segs selected self self_bin sender sent
+ sentence sep seq service service_word session session_color session_dir
+ session_link session_name session_real session_reals sessions sessions_root set sets
+ settings settings_file settings_lock settled sha sha7 shadow_sha shared
+ shell shell_config shift should_store shown sid sig_tmp since
+ size sizes skill skills_dir skip skipped slabel slrc
+ slug snap snapshot snapshot_dir sorted source source_backend sources
+ space span spare spawn spawn_dir spawn_kick spawner spec
+ spelled spid split split_line sq src src_dev src_space
+ src_version srclog srv stage staged staging stale stale_record
+ stalls stamp stamped start start5 started startgone startref
+ startw state state_file statements states status status_icon status_text
+ statuses stayed staying stem step stop stops store
+ store_real stored stored_names strip_name stripped stuck sub subbin
+ subfolder submodules subrc suffix sum sums switched system
+ sz t tab table tag tag_filter tags tail
+ taken taken_ref taker tampered tarball target target_backend target_dir
+ target_files targets task task_branch task_count tasks text them
+ theme thread through tid tier timeline timeline_branch timeline_file
+ timeout timer tip tips_rc title tmp tmpdir to
+ todo tok token token_id tokens toks tool tools
+ top total tracked tracked_tree_is_ours trailers transcript transcripts trash_cmd
+ trash_err trash_paths trashed tree tries trimmed trip trusted
+ try ts tty tui_bin tui_flags tui_output typed unattended
+ unchanged uncopied unpinned unpinned_files unread unreadable unresolved unruled
+ unsigned untargeted until untracked untracked_count untracked_listing untrusted unusable_age
+ up update_arg update_cache_dir updated upper upto url usage
+ use_age used user users_copies utf8_rc uuid v v1
+ v2 val value value_max valued var var_name vault
+ vault_locked ver verb verdict version via via_tmux w
+ w1 w2 w3 w5 wait waited wakes want
+ warn was weight what when where wholesale why
+ width window with_sig within witness witness_file wk woke
+ word words wrap_w wrc writer writes written wt
+ wt_base wt_base_dir wt_base_name wt_branch wt_common wt_count wt_dir wt_dirty
+ wt_json wt_listing wt_name wt_real wt_root wt_shown wt_task wt_them
+ wt_top wt_untracked x xy y y1 y2 yes
+ zsh_completion_dirs zsh_dir
 '
 _cs_exported=$(compgen -e)
 for _cs_name in $_cs_exported; do
@@ -18378,6 +18379,9 @@ _claim_apply_completion() {  # store, operation ID
             rm -f -- "$dest" || return 1
         fi
     done
+    if [ -f "$op/request-id" ] || [ -f "$op/reviewer" ]; then
+        _request_project "$1" "$2" || return 1
+    fi
     printf '%s\n' "$2" | cmp -s - "$1/active" && rm -f -- "$1/active"
 }
 
@@ -20355,6 +20359,11 @@ _commit_paths_review_head() {  # HEAD, symbolic ref or empty
     else
         [ -n "$_commit_paths_closed" ] && [ ! -e "$_commit_paths_history" ] && [ ! -L "$_commit_paths_history" ] || return 1
     fi
+    if [ -f "$op/request-id" ]; then
+        local review_id
+        review_id=$(_claim_new_generation) &&
+            _request_review_previous "$store" "$_commit_paths_reviewed" "$1" "$review_id" || return 1
+    fi
     _commit_paths_head_is "$1" "$2" && printf '%s\n' "$_commit_paths_reviewed" | cmp -s - "$store/active" \
         && rm -f -- "$store/active" || return 1
     printf 'Reviewed HEAD %s for fenced operation %s. Nothing new was committed.\n' "$1" "$_commit_paths_reviewed"
@@ -20381,6 +20390,13 @@ _commit_paths_intent() {  # index, branch, parent, message
     for f in named expected before snapshot left_new grants; do
         cp "$tmp/$f" "$op/$f" || return 1
     done
+    if [ -n "${_request_current:-}" ]; then
+        printf '%s\n' "${_request_current##*/}" > "$op/request-id" &&
+            _request_begin "$_request_current" "$id" || return 1
+    fi
+    if [ -n "$_commit_paths_reviewed" ] && [ -f "$store/$_commit_paths_reviewed/request-id" ]; then
+        printf '%s\n' "$(_claim_taken_field "$_commit_paths_claim" launch)" > "$op/reviewer" || return 1
+    fi
     cp "$_commit_paths_claim/claim" "$op/claim" \
         && printf '%s' "$4" > "$op/message" \
         && printf '%s\n%s\n%s\n%s\n' "$2" "$3" "$_commit_paths_claim_ref" "$_commit_paths_fenced" > "$op/intent" \
@@ -22613,6 +22629,88 @@ _request_codec() {
 
 _request_submit() { _request_codec submit "$@"; }
 _request_accept() { _request_codec accept "$1" "$2" "$3" "$4" "$5" commit "$6" "$7"; }
+
+# All mutations here run under the checkout lock. Link a complete file
+# exactly once. A crash after linking can leave a harmless staging name.
+_request_once() {
+    local tmp rc=0
+    tmp=$(mktemp "$1.tmp.XXXXXX") || return 1
+    printf '%s\n' "$2" > "$tmp" && ln -- "$tmp" "$1" 2>/dev/null || rc=1
+    unlink "$tmp" || return 1
+    return "$rc"
+}
+
+_request_sequence() {
+    local n=1
+    [[ "$2" =~ ^[a-zA-Z0-9_-]+$ ]] || return 1
+    while [ -f "$1/$2.$n/ack" ]; do
+        [ -s "$1/$2.$n/receipt" ] && [ "$(<"$1/$2.$n/ack")" = "$2.$n" ] || return 1
+        n=$((n+1))
+    done
+    printf '%s\n' "$n"
+}
+
+_request_begin() { _request_once "$1/intent" "$2"; }
+
+_request_status() {
+    [[ "$2" =~ ^[a-zA-Z0-9_-]+$ && "$3" =~ ^[1-9][0-9]*$ ]] || return 1
+    jq -ce --arg id "$2.$3" 'select(.operation==$id and
+        (.state=="completed" or .state=="reviewed-uncertain"))' "$1/$2.$3/receipt"
+}
+
+_request_ack() {
+    [ "$(_request_sequence "$1" "$2")" = "$3" ] && [ -s "$1/$2.$3/receipt" ] &&
+        _request_status "$@" >/dev/null && _request_once "$1/$2.$3/ack" "$2.$3"
+}
+
+_request_finish() {
+    local result
+    result=$(jq -nc --arg id "${1##*/}" --argjson rc "$2" --arg commit "$3" --arg head "$4" --arg diagnostic "${5:0:2048}" '
+        {operation:$id,state:"completed",exit:$rc,head:$head,diagnostic:$diagnostic}
+        + (if $commit=="-" then {} else {commit:$commit} end)') || return 1
+    _request_once "$1/receipt" "$result"
+}
+
+_request_review() {
+    local result
+    result=$(jq -nc --arg id "${1##*/}" --arg head "$2" --arg launch "$3" --arg peer "$4" '
+        {operation:$id,state:"reviewed-uncertain",head:$head,reviewer:$launch,reviewOperation:$peer}') || return 1
+    _request_once "$1/receipt" "$result" || [ "$(<"$1/receipt")" = "$result" ]
+}
+
+# A legacy helper may reconcile a request too. Its protected take and
+# internal operation ID identify the reviewer in that case.
+_request_review_previous() {
+    local previous="$1/$2" original reviewer peer
+    [ -f "$previous/request-id" ] || return 0
+    original=$(cat "$previous/request-id") && [[ "$original" =~ ^[a-zA-Z0-9_-]+\.[0-9]+$ ]] || return 1
+    [ "$(<"$1/requests/$original/intent")" = "$2" ] || return 1
+    reviewer=$(_claim_taken_field "$_commit_paths_claim" launch) && [ -n "$reviewer" ] || return 1
+    peer="${_request_current:-}"
+    peer="${peer##*/}"
+    [ -n "$peer" ] || peer=$4
+    _request_review "$1/requests/$original" "$3" "$reviewer" "$peer"
+}
+
+# Called by completion replay, before active is cleared. The sealed Unit 5
+# record is authoritative even when a runner dies before printing anything.
+_request_project() {
+    local op="$1/$2" id rc commit head previous original diag=""
+    id=$2
+    if [ -f "$op/request-id" ]; then
+        id=$(cat "$op/request-id") && [[ "$id" =~ ^[a-zA-Z0-9_-]+\.[0-9]+$ ]] &&
+            [ "$(<"$1/requests/$id/intent")" = "$2" ] || return 1
+        read -r rc commit head < "$op/result" || return 1
+        if [ -f "$1/requests/$id/err" ]; then diag=$(head -c 2048 "$1/requests/$id/err"); fi
+        _request_finish "$1/requests/$id" "$rc" "$commit" "$head" "$diag" ||
+            _request_status "$1/requests" "${id%.*}" "${id##*.}" >/dev/null || return 1
+    fi
+    if [ -f "$op/reviewer" ]; then
+        previous=$(sed -n 's/^reviewed: //p' "$op/intent") && [[ "$previous" =~ ^[0-9a-f]{32}$ ]] &&
+            original=$(cat "$1/$previous/request-id") && [[ "$original" =~ ^[a-zA-Z0-9_-]+\.[0-9]+$ ]] &&
+            _request_review "$1/requests/$original" "$(sed -n 2p "$op/intent")" "$(<"$op/reviewer")" "$id" || return 1
+    fi
+}
 _queue_set_state() {  # atomic single-word write; "" removes the file
     local qdir="$1" val="$2"
     cs_mkdir_inside "$qdir"

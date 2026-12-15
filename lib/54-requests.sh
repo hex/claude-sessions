@@ -131,3 +131,85 @@ _request_codec() {
 
 _request_submit() { _request_codec submit "$@"; }
 _request_accept() { _request_codec accept "$1" "$2" "$3" "$4" "$5" commit "$6" "$7"; }
+
+# All mutations here run under the checkout lock. Link a complete file
+# exactly once. A crash after linking can leave a harmless staging name.
+_request_once() {
+    local tmp rc=0
+    tmp=$(mktemp "$1.tmp.XXXXXX") || return 1
+    printf '%s\n' "$2" > "$tmp" && ln -- "$tmp" "$1" 2>/dev/null || rc=1
+    unlink "$tmp" || return 1
+    return "$rc"
+}
+
+_request_sequence() {
+    local n=1
+    [[ "$2" =~ ^[a-zA-Z0-9_-]+$ ]] || return 1
+    while [ -f "$1/$2.$n/ack" ]; do
+        [ -s "$1/$2.$n/receipt" ] && [ "$(<"$1/$2.$n/ack")" = "$2.$n" ] || return 1
+        n=$((n+1))
+    done
+    printf '%s\n' "$n"
+}
+
+_request_begin() { _request_once "$1/intent" "$2"; }
+
+_request_status() {
+    [[ "$2" =~ ^[a-zA-Z0-9_-]+$ && "$3" =~ ^[1-9][0-9]*$ ]] || return 1
+    jq -ce --arg id "$2.$3" 'select(.operation==$id and
+        (.state=="completed" or .state=="reviewed-uncertain"))' "$1/$2.$3/receipt"
+}
+
+_request_ack() {
+    [ "$(_request_sequence "$1" "$2")" = "$3" ] && [ -s "$1/$2.$3/receipt" ] &&
+        _request_status "$@" >/dev/null && _request_once "$1/$2.$3/ack" "$2.$3"
+}
+
+_request_finish() {
+    local result
+    result=$(jq -nc --arg id "${1##*/}" --argjson rc "$2" --arg commit "$3" --arg head "$4" --arg diagnostic "${5:0:2048}" '
+        {operation:$id,state:"completed",exit:$rc,head:$head,diagnostic:$diagnostic}
+        + (if $commit=="-" then {} else {commit:$commit} end)') || return 1
+    _request_once "$1/receipt" "$result"
+}
+
+_request_review() {
+    local result
+    result=$(jq -nc --arg id "${1##*/}" --arg head "$2" --arg launch "$3" --arg peer "$4" '
+        {operation:$id,state:"reviewed-uncertain",head:$head,reviewer:$launch,reviewOperation:$peer}') || return 1
+    _request_once "$1/receipt" "$result" || [ "$(<"$1/receipt")" = "$result" ]
+}
+
+# A legacy helper may reconcile a request too. Its protected take and
+# internal operation ID identify the reviewer in that case.
+_request_review_previous() {
+    local previous="$1/$2" original reviewer peer
+    [ -f "$previous/request-id" ] || return 0
+    original=$(cat "$previous/request-id") && [[ "$original" =~ ^[a-zA-Z0-9_-]+\.[0-9]+$ ]] || return 1
+    [ "$(<"$1/requests/$original/intent")" = "$2" ] || return 1
+    reviewer=$(_claim_taken_field "$_commit_paths_claim" launch) && [ -n "$reviewer" ] || return 1
+    peer="${_request_current:-}"
+    peer="${peer##*/}"
+    [ -n "$peer" ] || peer=$4
+    _request_review "$1/requests/$original" "$3" "$reviewer" "$peer"
+}
+
+# Called by completion replay, before active is cleared. The sealed Unit 5
+# record is authoritative even when a runner dies before printing anything.
+_request_project() {
+    local op="$1/$2" id rc commit head previous original diag=""
+    id=$2
+    if [ -f "$op/request-id" ]; then
+        id=$(cat "$op/request-id") && [[ "$id" =~ ^[a-zA-Z0-9_-]+\.[0-9]+$ ]] &&
+            [ "$(<"$1/requests/$id/intent")" = "$2" ] || return 1
+        read -r rc commit head < "$op/result" || return 1
+        if [ -f "$1/requests/$id/err" ]; then diag=$(head -c 2048 "$1/requests/$id/err"); fi
+        _request_finish "$1/requests/$id" "$rc" "$commit" "$head" "$diag" ||
+            _request_status "$1/requests" "${id%.*}" "${id##*.}" >/dev/null || return 1
+    fi
+    if [ -f "$op/reviewer" ]; then
+        previous=$(sed -n 's/^reviewed: //p' "$op/intent") && [[ "$previous" =~ ^[0-9a-f]{32}$ ]] &&
+            original=$(cat "$1/$previous/request-id") && [[ "$original" =~ ^[a-zA-Z0-9_-]+\.[0-9]+$ ]] &&
+            _request_review "$1/requests/$original" "$(sed -n 2p "$op/intent")" "$(<"$op/reviewer")" "$id" || return 1
+    fi
+}
