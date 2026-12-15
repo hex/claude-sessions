@@ -3532,4 +3532,28 @@ run_test test_cs_rm_refuses_a_member_while_a_claim_holds_a_nul
 run_test test_cs_rm_refuses_a_group_with_open_jobs
 run_test test_cs_rm_force_abandons_a_groups_open_jobs
 run_test test_cs_rm_refuses_a_group_whose_job_outcome_is_a_folder
+test_fenced_job_record() (
+    local out rc=0 id
+    _studio_with_game || return 1
+    printf 'Paint\n' > "$TEST_TMPDIR/brief.md" || return 1
+    local -a args=(studio job-new --member game --mode write --fenced --brief "$TEST_TMPDIR/brief.md")
+    out=$(_in_group "${args[@]}" --write . 2>&1) || rc=$?
+    assert_eq 1 "$rc" "root refused" || return 1
+    assert_eq "Error: cs -group job-new: a fenced job cannot reserve the whole checkout (.)" "$out" "explicit root" || return 1
+    rc=0
+    id=$(_in_group "${args[@]}" --write art/ 2>&1) || rc=$?
+    if [ "$(uname -s)" != Darwin ] || ! sandbox-exec -p '(version 1)(allow default)' /usr/bin/true 2>/dev/null; then
+        assert_eq 1 "$rc" "unsupported platform" || return 1
+        assert_eq "Error: cs -group job-new: fenced jobs require working sandbox-exec on macOS (platform $(uname -s))" "$id" "platform named" || return 1
+        return 0
+    fi
+    assert_eq 0 "$rc" "supported platform" || return 1
+    assert_eq "fenced: yes" "$(grep '^fenced:' "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/job")" "job declares the fence" || return 1
+    out=$(_in_group studio job-send "$id" 2>&1) || rc=$?
+    assert_eq 1 "$rc" "dispatch disabled" || return 1
+    assert_eq "Error: fenced job studio/$id cannot be dispatched yet" "$out" "no fallback to exclusive" || return 1
+)
+
+run_test test_fenced_job_record
+
 report_results
