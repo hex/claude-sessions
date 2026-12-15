@@ -368,4 +368,16 @@ test_fence_grant_names() (
 )
 
 run_test test_fence_grant_names
+
+test_fence_reopen() (
+    _fixture || return 1
+    _prepare_fence || return 1
+    _CS_CLAUDE_ARGS=()
+    unset CS_FENCE_TOP CS_FENCE_WRITES
+    _fence_launch_args game "" || return 1
+    assert_eq "--settings $claim/fence.json" "${_CS_CLAUDE_ARGS[*]:-}" "reopened take gets settings" || return 1
+    assert_eq "$top:game/art/" "$CS_FENCE_TOP:$CS_FENCE_WRITES" "reopened grant" || return 1
+)
+
+run_test test_fence_reopen
 report_results
