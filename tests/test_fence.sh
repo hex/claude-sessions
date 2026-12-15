@@ -498,7 +498,9 @@ test_fence_tiers() (
   "model":"sonnet", "statusLine":{"type":"command","command":"cs-statusline"},
   "enabledPlugins":{"example@local":true}, "env":{"EDITOR":"vi","CLAUDE_CODE_SIMPLE":"false"},
   "permissions":{"defaultMode":"acceptEdits","allow":["Read","Bash(git status)","Edit(./art/**)"],"deny":["WebFetch"]},
+  "skipDangerousModePermissionPrompt":true,
   "hooks":{
+    "Stop":[{"hooks":[{"type":"command","command":"/usr/local/bin/notify.sh"},{"type":"command","command":"~/.claude/hooks/cs/session-end.sh extra"}]}],
     "SessionStart":[{"hooks":[{"type":"command","command":"~/.claude/hooks/cs/session-start.sh","timeout":30}]}],
     "PostToolUse":[{"matcher":"Write|Edit","hooks":[{"type":"command","command":"~/.claude/hooks/cs/autosave-commits.sh","timeout":10,"async":true}]}]
   }
@@ -527,13 +529,11 @@ sandbox.filesystem.allowWrite {"sandbox":{"filesystem":{"allowWrite":["/tmp"]}}}
 sandbox.filesystem.disabled {"sandbox":{"filesystem":{"disabled":true}}}
 permissions.additionalDirectories {"permissions":{"additionalDirectories":["/tmp"]}}
 permissions.defaultMode {"permissions":{"defaultMode":"bypassPermissions"}}
-skipDangerousModePermissionPrompt {"skipDangerousModePermissionPrompt":true}
 dangerouslySkipPermissions {"dangerouslySkipPermissions":true}
 disableAllHooks {"disableAllHooks":true}
 allowManagedHooksOnly {"allowManagedHooksOnly":true}
 strictPluginOnlyCustomization {"strictPluginOnlyCustomization":["hooks"]}
-hooks {"hooks":{"Stop":[{"hooks":[{"type":"command","command":"/tmp/session-end.sh"}]}]}}
-hooks {"hooks":{"Stop":[{"hooks":[{"type":"command","command":"~/.claude/hooks/cs/session-end.sh extra"}]}]}}
+hooks {"hooks":[]}
 env.CLAUDE_CODE_SAFE_MODE {"env":{"CLAUDE_CODE_SAFE_MODE":"yes"}}
 env.CLAUDE_CODE_SIMPLE {"env":{"CLAUDE_CODE_SIMPLE":"1"}}
 env.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB {"env":{"CLAUDE_CODE_SUBPROCESS_ENV_SCRUB":"true"}}
