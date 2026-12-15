@@ -2531,4 +2531,68 @@ test_request_commits() (
 )
 
 run_test test_request_commits
+
+_recovery_setup() {
+    _request_fixture || return 1
+    export CLAUDE_SESSION_DIR="$REPO" CLAUDE_SESSION_NAME=game CS_FENCE_TOP="$REPO"
+    export CS_FENCE_CLAIM="$history/studio@game/claim" CS_FENCE_WRITES=code/
+    CS_FENCE_GENERATION=$(_claim_generation "$history/studio@game") || return 1
+    export CS_FENCE_GENERATION
+    shadow=refs/worktree/cs/session/12345678-1234-1234-1234-123456789abc
+    base=$(git -C "$REPO" rev-parse HEAD)
+    scope=$(printf '%s\0' ':(top,literal)code' ':(top,literal).cs/memory' ':(top,literal).cs/plans' | shasum -a 256)
+    mkdir -p "$TEST_TMPDIR/pm"
+    printf '#!/bin/sh\nexit 0\n' > "$TEST_TMPDIR/pm/sandbox-exec"
+    chmod +x "$TEST_TMPDIR/pm/sandbox-exec"
+    export PATH="$TEST_TMPDIR/pm:$PATH"
+}
+
+_snapshot_request() {
+    local tree
+    tree=$(GIT_INDEX_FILE="$TEST_TMPDIR/other" git -C "$REPO" write-tree) || return 1
+    oid=$(printf 'autosave: fixture\n\ncs-base: %s\ncs-fence: %s\ncs-scope: %s\n' "$base" "$CS_FENCE_GENERATION" "${scope%% *}" |
+        git -C "$REPO" commit-tree "$tree") || return 1
+    git -C "$REPO" update-ref "$shadow" "$oid"
+}
+
+_recover_cli() {
+    "$BASH" "$CS_BIN" -recover "$1" "$shadow" "$oid"
+}
+
+test_request_recovery() (
+    _recovery_setup || return 1
+    local out rc=0
+    echo saved > "$REPO/code/c.txt"
+    GIT_INDEX_FILE="$TEST_TMPDIR/other" git -C "$REPO" read-tree HEAD || return 1
+    GIT_INDEX_FILE="$TEST_TMPDIR/other" git -C "$REPO" add code/c.txt || return 1
+    _snapshot_request || return 1
+    echo c > "$REPO/code/c.txt"
+    cp "$REPO/.git/index" "$TEST_TMPDIR/index"
+    out=$(_recover_cli restore) || rc=$?
+    assert_eq queued "$out" "queue inspected restore" || return 1
+    assert_eq 0 "$rc" "restore submission" || return 1
+    _run_change game | jq -e '.exit==0' >/dev/null || return 1
+    assert_eq saved "$(cat "$REPO/code/c.txt")" "restore named file" || return 1
+    cmp "$TEST_TMPDIR/index" "$REPO/.git/index" || return 1
+    _run_change game ack 1 || return 1
+    _snapshot_request || return 1
+    _recover_cli restore || return 1
+    echo later > "$REPO/code/c.txt"
+    _run_change game | jq -e '.exit==1' >/dev/null || return 1
+    assert_eq later "$(cat "$REPO/code/c.txt")" "later edit survives" || return 1
+    _run_change game ack 2 || return 1
+    _recover_cli discard || return 1
+    git -C "$REPO" update-ref "$shadow" "$base" || return 1
+    _run_change game | jq -e '.exit==1' >/dev/null || return 1
+    assert_eq "$base" "$(git -C "$REPO" rev-parse "$shadow")" "moved ref retained" || return 1
+    _run_change game ack 3 || return 1
+    GIT_INDEX_FILE="$TEST_TMPDIR/other" git -C "$REPO" update-index --force-remove code/c.txt || return 1
+    _snapshot_request || return 1
+    _recover_cli discard || return 1
+    _run_change game | jq -e '.exit==0' >/dev/null || return 1
+    assert_eq later "$(cat "$REPO/code/c.txt")" "deletion-only snapshot" || return 1
+    if git -C "$REPO" rev-parse --verify -q "$shadow"; then return 1; fi
+)
+
+run_test test_request_recovery
 report_results
