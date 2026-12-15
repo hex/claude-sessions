@@ -1945,4 +1945,25 @@ test_fenced_unwritable_stdout() (
 
 run_test test_fenced_unwritable_stdout
 
+test_fenced_block_write_failure() (
+    _parallel_jobs || return 1
+    local dir="$history/studio@game"
+    echo game > "$REPO/code/c.txt"
+    printf '1 ? 2\n' > "$dir/unrestored" || return 1
+    chmod 555 "$history" || return 1
+    if [ -w "$history" ]; then
+        chmod 755 "$history" || return 1
+        echo "  SKIP: can write a read-only folder"
+        return 77
+    fi
+    _parallel_commit game
+    chmod 755 "$history" || return 1
+    assert_eq 1 "$RC" "cannot publish block" || return 1
+    assert_eq "Error: cannot mark fenced publication for studio/game; nothing committed" "$(printf '%s\n' "$ERR" | tail -1)" "state write failed" || return 1
+    assert_eq '1 ? 2' "$(cat "$dir/unrestored")" "only the prior mark survives" || return 1
+    assert_eq "$(cat "$history/head")" "$(git -C "$REPO" rev-parse HEAD)" "no effect" || return 1
+)
+
+run_test test_fenced_block_write_failure
+
 report_results
