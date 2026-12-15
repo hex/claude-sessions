@@ -27388,7 +27388,7 @@ _launch_checkout_gate() {  # session_name, session_dir, unattended, [first, spaw
         *)
             rec=$(_claim_select "$rec" broken) \
                 || error "cs could not tell whether a job holds $name's checkout: cs cannot read the checkout of $dir"
-            error "cs could not tell whether a job holds $name's checkout: the claim in ${rec#broken$'\037'} is unreadable or lacks a line"
+            error "cs could not tell whether a job holds $name's checkout: $(_claim_walk_problem "${rec#broken$'\037'}" claim)"
             ;;
     esac
     if [ "$taker" != - ] && { [ "$taker" = "$name" ] || [ "$SESSIONS_ROOT/$taker" -ef "$SESSIONS_ROOT/$name" ]; }; then
