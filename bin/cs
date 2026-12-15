@@ -18638,6 +18638,15 @@ _claim_token_detail() {  # token path, diagnostics only
         printf 'Cannot check claim folder %s for taker token %s.\n' "$dir" "$1" >&2
         return 0
     fi
+    local owner="${ref#*/fenced/}"
+    if _job_closed "$SESSIONS_ROOT/${owner%@*}/.cs/local/jobs/${owner#*@}" \
+        && [ "$(_claim_generation "$dir")" = "$generation" ] \
+        && [ "$(_claim_taken_field "$dir" generation)" = "$generation" ] \
+        && [ "$(_claim_matching_token "$dir" "$generation")" = "$1" ]; then
+        printf 'Job %s/%s is closed. Run cs -group job-close %s again in %s to release its claim.\n' \
+            "${owner%@*}" "${owner#*@}" "${owner#*@}" "${owner%@*}" >&2
+        return 0
+    fi
     printf 'Taker token %s points to %s (generation %s).\n' "$1" "$dir" "$generation" >&2
     local rc=0
     _claim_read "$dir" >/dev/null || rc=$?
