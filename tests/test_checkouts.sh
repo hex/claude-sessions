@@ -517,4 +517,27 @@ test_fenced_launch_refused() (
 
 run_test test_fenced_launch_refused
 
+test_fenced_write_intersections() (
+    _load_claim_reader || return 1
+    local left="$TEST_TMPDIR/left" right="$TEST_TMPDIR/right" a b pair out rc
+    : > "$TEST_TMPDIR/paint" || return 1
+    ln "$TEST_TMPDIR/paint" "$TEST_TMPDIR/alias" || return 1
+    for pair in 'art/|art/' 'art/|art/brush' 'art/brush|art/' 'Art/|art/' $'caf\303\251/|cafe\314\201/' 'paint|alias'; do
+        a="${pair%|*}" b="${pair#*|}" rc=0
+        printf '%s\0' "$a" > "$left" || return 1
+        printf '%s\0' "$b" > "$right" || return 1
+        out=$(_writesets_overlap "$TEST_TMPDIR" "$left" "$right") || rc=$?
+        assert_eq 0 "$rc" "overlap $pair" || return 1
+        assert_eq "$a"$'\037'"$b" "$out" "first intersecting pair" || return 1
+    done
+    printf 'art/\0' > "$left" || return 1
+    printf 'artist/\0' > "$right" || return 1
+    rc=0
+    out=$(_writesets_overlap "$TEST_TMPDIR" "$left" "$right") || rc=$?
+    assert_eq 1 "$rc" "a text prefix alone is disjoint" || return 1
+    assert_eq "" "$out" "no intersecting pair" || return 1
+)
+
+run_test test_fenced_write_intersections
+
 report_results
