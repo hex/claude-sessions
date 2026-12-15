@@ -1520,6 +1520,7 @@ _claude_launch_args() {  # session_name, launch_prompt, site arguments...
     _CS_CLAUDE_ARGS=()
     _unattended_add_rails "$name"
     _group_attach_args "$name"
+    _fence_launch_args "$name" "${_CS_FENCED_REF:-}" || error "cannot prepare fenced settings for $name"
     _CS_CLAUDE_ARGS+=("$@")
     case "$prompt" in
         ''|'/color '*)

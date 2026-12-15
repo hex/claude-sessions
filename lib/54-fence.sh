@@ -104,3 +104,88 @@ _fence_policy() (
         p=${p%/*}
     done
 )
+
+# No cache roots until the attended Unity trial.
+_fence_unity_roots() { :; }
+
+# Cover each partially granted subtree separately. Never emit the bare
+# "." prefix of .cs as a deny rule for the entire member.
+_fence_complement() {
+    local base="$1" path name rest seen="" item
+    local -a names=() children=()
+    shift
+    for path in "$@"; do
+        name=${path%%/*}
+        case "$name" in ''|*[!a-zA-Z0-9._-]*) return 1 ;; esac
+        case "$seen" in *"/$name/"*) continue ;; esac
+        names+=("$name")
+        seen="$seen/$name/"
+    done
+    _unattended_all_but "$base/" "${names[@]}" | awk -v dot="$base/." '$0 != dot' || return 1
+    for name in "${names[@]}"; do
+        children=()
+        for item in "$@"; do
+            case "$item" in
+                "$name") continue 2 ;;
+                "$name"/*) rest=${item#*/}; children+=("$rest") ;;
+            esac
+        done
+        _fence_complement "$base/$name" "${children[@]}" || return 1
+    done
+}
+
+_fence_settings_json() {
+    local folder="$1" root="$2" dir="$3" session="$4" writes="$5" generation="$6"
+    local w guard args deny allow path entry
+    local -a grants=() inside=()
+    guard="$HOOKS_DEPLOY_DIR/fence-guard.sh"
+    [ -x "$guard" ] && [ ! -L "$guard" ] || return 1
+    while IFS= read -r w; do
+        path="$root/${w%/}"
+        grants+=("$path")
+    done <<< "$writes"
+    grants+=("$folder/.cs/memory" "$folder/.cs/plans" "$folder/.cs/local/job/requests")
+    while IFS= read -r path; do grants+=("$path"); done < <(_fence_unity_roots)
+    if [ -d "$root/.git/lfs" ] && [ ! -L "$root/.git/lfs" ]; then
+        grants+=("$root/.git/lfs")
+    fi
+    for path in "${grants[@]}"; do
+        case "$path" in "$folder"/*) inside+=("${path#"$folder"/}") ;; esac
+    done
+    allow=$(printf '%s\n' "${grants[@]}") || return 1
+    deny=$(
+        if [ -d "$root/.git/lfs" ] && [ ! -L "$root/.git/lfs" ]; then
+            _unattended_all_but "$root/.git/" lfs || exit 1
+        else
+            echo "$root/.git"
+        fi
+        printf '%s\n' "$folder/.cs/local/pre-open" "$folder/.cs/claude-config" "$folder/.claude" "${dir%/*/*/*}" "$SESSIONS_ROOT/.groups"
+        for entry in "$SESSIONS_ROOT"/*; do
+            [ -d "$entry/.cs" ] && [ ! "$entry" -ef "$folder" ] || continue
+            (cd -P -- "$entry" && printf '%s/.cs\n' "$PWD") || exit 1
+        done
+        _fence_complement "$folder" "${inside[@]}"
+    ) || return 1
+    args="$(_sq "$session") $(_sq "$folder/.cs/local/job/requests") $(_sq "$dir/claim") $(_sq "$generation") $(_sq "$folder") $(_sq "$SESSIONS_ROOT")"
+    jq -n --arg allow "$allow" --arg deny "$deny" --arg guard "$(_sq "$guard")" --arg args "$args" '
+      def hook($match;$mode): [{matcher:$match,hooks:[{type:"command",timeout:10,command:($guard+" "+$mode+" "+$args)}]}];
+      ($deny | split("\n") | unique) as $paths |
+      {sandbox:{enabled:true,failIfUnavailable:true,allowUnsandboxedCommands:false,
+        filesystem:{allowWrite:($allow|split("\n")),denyWrite:$paths}},
+       permissions:{deny:[$paths[] as $p | "Edit","Write","NotebookEdit" | .+"(/"+$p+")"]},
+       hooks:{PreToolUse:hook("";"pre"),PostToolUse:hook("Bash";"post"),Stop:hook("";"stop")}}'
+}
+
+_fence_launch_args() {
+    local folder root dir gen writes
+    [ -n "${2:-}" ] || return 0
+    folder=$(cd -P -- "$SESSIONS_ROOT/$1" && /bin/pwd -P) &&
+        dir=$(_claim_dir "$2") && gen=$(_claim_generation "$dir") &&
+        root=$(_claim_checkout "$dir") && writes=$(_claim_writes "$2") &&
+        [ "$(_claim_taken_field "$dir" session)" = "$1" ] &&
+        [ ! -L "$dir/fence.json" ] && _fence_policy "$1" "$folder" "$2" &&
+        cs_write_atomic "$dir/fence.json" _fence_settings_json "$folder" "$root" "$dir" "$1" "$writes" "$gen" ||
+        return 1
+    _CS_CLAUDE_ARGS+=(--settings "$dir/fence.json")
+    export CS_FENCE_TOP="$root" CS_FENCE_WRITES="$writes" CS_FENCE_CLAIM="$dir/claim" CS_FENCE_GENERATION="$gen"
+}
