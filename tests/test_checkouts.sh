@@ -837,4 +837,33 @@ test_fenced_claim_name_mismatch() (
 
 run_test test_fenced_claim_name_mismatch
 
+test_fenced_walk_reports_invalid_entries() (
+    _load_claim_reader || return 1
+    local folder="$SESSIONS_ROOT/game" base parent name expected="" out rc=0
+    mkdir -p "$folder" "$SESSIONS_ROOT/studio/.cs/local/jobs/art" || return 1
+    base="$SESSIONS_ROOT/.checkouts/$(_checkout_key "$folder")"
+    parent="$base/fenced"
+    _stage_fenced_claim art || return 1
+    for name in .studio@art studio studio@a@b; do
+        mkdir "$parent/$name" || return 1
+        cp "$parent/studio@art/claim" "$parent/$name/claim" || return 1
+        expected="$expected"$'broken\037'"$parent/$name"$'\n'
+    done
+    : > "$parent/unknown" || return 1
+    expected="$expected"$'broken\037'"$parent/unknown"
+    mv "$parent/studio@art" "$base/aside" || return 1
+    for name in head branch state .cs-tmp.head.abc123 .cs-tmp.branch.abc123 .cs-tmp.state.abc123; do
+        : > "$parent/$name" || return 1
+    done
+    out=$(cs_checkout_claims "$folder") || rc=$?
+    assert_eq 2 "$rc" "invalid entries cannot look like an empty checkout" || return 1
+    assert_eq "$expected" "$out" "all broken entries in byte order, without shared facts or stages" || return 1
+    rc=0
+    out=$(_claim_folders) || rc=$?
+    assert_eq 2 "$rc" "root walk refuses an unclassifiable folder" || return 1
+    assert_eq "$parent/.studio@art" "$out" "first malformed entry" || return 1
+)
+
+run_test test_fenced_walk_reports_invalid_entries
+
 report_results
