@@ -20840,7 +20840,7 @@ _job_send() {  # id
             _job_send_mail "$jobdir" "$id"
             return 0
         done <<< "$sessions"
-        _group_consents "$_GROUP_NAME" "$_JOB_MEMBER" || error "fenced job $_GROUP_NAME/$id cannot be dispatched yet"
+        _group_consents "$_GROUP_NAME" "$_JOB_MEMBER" || error "$_JOB_MEMBER has not consented to spawn for fenced job $_GROUP_NAME/$id. To grant consent in $_GROUP_NAME, close open jobs for $_JOB_MEMBER, run cs -group rm $_JOB_MEMBER, then cs -group add $_JOB_MEMBER --consent yes"
         if _claim_select "$writer" fenced "$_GROUP_NAME" "$id" >/dev/null; then held=1; fi
         spawn=1
     else
