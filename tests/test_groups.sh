@@ -3615,4 +3615,20 @@ test_job_new_describes_fenced_file() (
 
 run_test test_job_new_describes_fenced_file
 
+test_job_send_describes_fenced_file() (
+    local base out rc=0 id
+    _studio_with_game || return 1
+    printf "Paint\n" > "$TEST_TMPDIR/brief.md" || return 1
+    id=$(_in_group studio job-new --member game --mode write --write art/ --brief "$TEST_TMPDIR/brief.md") || return 1
+    base="$CS_SESSIONS_ROOT/.checkouts/1-2"
+    mkdir -p "$base" || return 1
+    : > "$base/fenced" || return 1
+    out=$(_in_group studio job-send "$id" 2>&1) || rc=$?
+    assert_eq 1 "$rc" "refuse the malformed container" || return 1
+    assert_eq "Error: cs -group job-send: cs cannot read the claims, as $base/fenced is not a folder cs can list, so the state of job $id is unknown" \
+        "$out" "name the unlistable fenced folder" || return 1
+)
+
+run_test test_job_send_describes_fenced_file
+
 report_results
