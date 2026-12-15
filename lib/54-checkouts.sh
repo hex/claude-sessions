@@ -1487,11 +1487,28 @@ _claim_tidy() {  # claim dir
     [ -z "$foreign" ] || printf '%s\n' "$foreign"
 }
 
-# No fenced launch exists yet, hence no trusted evidence of descendant
-# exit. Neither an outcome nor a missing PID proves a taken job is safe.
+# Only an exact ref and generation may retire a session token. This
+# also covers a failed snapshot, where taken never became visible.
+_claim_drop_taker() {  # dir, generation
+    local ref member token
+    ref=$(_claim_ref_of "$1") || return 1
+    member=$(sed -n 's/^member: //p' "$1/claim") || return 1
+    ( validate_session_name "$member" ) >/dev/null 2>&1 || return 1
+    token="$SESSIONS_ROOT/.checkouts/.takers/$member"
+    if _claim_listable "${token%/*}" && [ -f "$token" ] && [ ! -L "$token" ] \
+        && printf '%s\037%s\n' "$ref" "$2" | cmp -s - "$token"; then
+        rm -f -- "$token" || return 1
+    fi
+}
+
+# Unit 4 records that no worker could start. Unknown or future launch
+# records still require positive evidence that every writer has stopped.
 _claim_require_stopped() {  # dir, group, id
     if [ -e "$1/taken" ] || [ -L "$1/taken" ]; then
-        error "cannot confirm that all writers of $2/$3 stopped; its reservation stays"
+        _job_closed "$SESSIONS_ROOT/$2/.cs/local/jobs/$3" \
+            && [ "$(_claim_taken_field "$1" worker)" = disabled ] \
+            && [ "$(_claim_taken_field "$1" generation)" = "$(_claim_generation "$1")" ] \
+            || error "cannot confirm that all writers of $2/$3 stopped; its reservation stays"
     fi
 }
 
@@ -1507,6 +1524,7 @@ _claim_cancel() (  # dir, group, id, generation
     [ "$(_claim_generation "$1")" = "$4" ] || exit 0
     _claim_require_stopped "$1" "$2" "$3"
     if ! _job_closed "$SESSIONS_ROOT/$2/.cs/local/jobs/$3"; then
+        _claim_drop_taker "$1" "$4" || error "cannot retire the token for $2/$3"
         rm -f -- "$1/claim" || error "cannot cancel $2/$3"
     fi
     _cs_unlock "$lock"
@@ -1532,7 +1550,7 @@ _claim_sweep_fenced() {  # fenced parent
         rmdir -- "$d" 2>/dev/null || :
     done
     [ -z "$occupied" ] || return 0
-    rm -f -- "$1/head" "$1/branch" "$1"/.cs-tmp.head.?????? "$1"/.cs-tmp.branch.?????? || return 1
+    rm -f -- "$1/state" "$1"/.cs-tmp.state.?????? "$1/head" "$1/branch" "$1"/.cs-tmp.head.?????? "$1"/.cs-tmp.branch.?????? || return 1
     rmdir -- "$1" 2>/dev/null || :
     rmdir -- "${1%/*}" 2>/dev/null || :
 }
@@ -1556,6 +1574,7 @@ _claim_release_fenced() (  # dir, group, job, mutex, [expected generation]
         [ -n "$generation" ] && [ "$(_claim_generation "$1")" = "$generation" ] || exit 0
         _job_closed "$jobdir" || error "job $2/$3 is still open; its reservation stays"
         _claim_require_stopped "$1" "$2" "$3"
+        _claim_drop_taker "$1" "$generation" || error "cannot retire the token for $2/$3"
         local f
         for f in $_CLAIM_FACTS fence.json requested; do
             [ "$f" != .generation ] || continue
