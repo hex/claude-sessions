@@ -862,6 +862,102 @@ _claim_refuse_stale() {  # toplevel, stale record
     error "the claim of job $group/$job on $1 is stale ($why), and cs removes no claim, so it takes no job until that claim is gone; remove it with: rm -r $(_sq "$dir")"
 }
 
+_claim_identity() {
+    perl -e 'my @s = stat shift or exit 1; print "$s[0]-$s[1]\n"' -- "$1"
+}
+
+# Reconstruct the immutable fields from the actual directories when
+# admitting a peer. A moved member or replaced Git folder needs review.
+_claim_descriptor() {  # top, group, id, member, generation, NUL writes
+    local mid gid tid w
+    mid=$(_claim_identity "$SESSIONS_ROOT/$4") && gid=$(_claim_identity "$1/.git") \
+        && tid=$(_claim_identity "$1") || return 1
+    printf 'group: %s\njob: %s\nmember: %s\npath: %s\ngeneration: %s\npolicy: 1\nmember-id: %s\ntop-id: %s\ngit-id: %s\n' \
+        "$2" "$3" "$4" "$1" "$5" "$mid" "$tid" "$gid" || return 1
+    while IFS= read -r -d '' w; do
+        printf 'write: %s\n' "$w" || return 1
+    done < "$6"
+}
+
+_claim_writes() {  # ref -> one write per line, rc 2 when unknown
+    local dir line found=""
+    dir=$(_claim_dir "$1") || return 2
+    [ -f "$dir/claim" ] && [ ! -L "$dir/claim" ] || return 2
+    while IFS= read -r line; do
+        case "$line" in
+            "write: "?*) printf '%s\n' "${line#write: }"; found=yes ;;
+        esac
+    done < "$dir/claim"
+    [ -n "$found" ] || return 2
+}
+
+_claim_check_peer() {  # top, peer dir, group, job, member, scratch
+    local ref generation writes w pair rc=0
+    ref=$(_claim_ref_of "$2") && generation=$(_claim_generation "$2") \
+        && writes=$(_claim_writes "$ref") || error "cannot verify fenced job $3/$4"
+    while IFS= read -r w; do
+        printf '%s\0' "$w" || error "cannot stage peer writes"
+    done > "$6/peer" <<< "$writes"
+    _claim_descriptor "$1" "$3" "$4" "$5" "$generation" "$6/peer" > "$6/check" \
+        && cmp -s "$6/check" "$2/claim" || error "cannot verify fenced job $3/$4"
+    pair=$(_writesets_overlap "$1" "$6/writes" "$6/peer") || rc=$?
+    case "$rc" in
+        0) error "${pair%%$'\037'*} overlaps ${pair#*$'\037'} reserved by fenced job $3/$4" ;;
+        1) ;;
+        *) error "cannot compare writes with fenced job $3/$4" ;;
+    esac
+}
+
+# Called with the claims mutex held. Freeze the supplied list before
+# comparing it and publish exactly those bytes in the last link.
+_claim_reserve() (  # key, top, group, job, member, entries, records
+    local dir tmp w why kind group job member taker peer generation stage
+    dir=$(_claim_dir "$1/fenced/$3@$4") || exit 1
+    validate_session_name "$5"
+    _claim_fenced_repo "$1" "$2" "$5" || exit 1
+    [ -d "$SESSIONS_ROOT/$3/.cs/local/jobs/$4" ] && ! _job_closed "$SESSIONS_ROOT/$3/.cs/local/jobs/$4" \
+        || error "job $3/$4 is missing or closed"
+    tmp=$(mktemp -d "${TMPDIR:-/tmp}/cs-reserve.XXXXXX") || error "cannot stage fenced writes"
+    trap 'rm -rf -- "${tmp:?}"' EXIT
+    [ -f "$6" ] && [ ! -L "$6" ] && cat "$6" > "$tmp/writes" && [ -s "$tmp/writes" ] \
+        || error "cannot read fenced writes for $3/$4"
+    while IFS= read -r -d '' w; do
+        [ "$w" != . ] || error "a fenced job cannot reserve the whole checkout (.)"
+        why=$(_job_write_path_why "$w") || error "$why"
+        case "/$w/" in
+            */.[gG][iI][tT]/* | *$'\037'* | *$'\r'* | *'['* | *']'* | *'?'* | *'*'*) error "cannot reserve fenced path $w" ;;
+        esac
+        ! _cs_path_in_root_record "$2" "$w" || error "cannot reserve session records at $w"
+    done < "$tmp/writes"
+    : > "$tmp/empty"
+    if _writesets_overlap "$2" "$tmp/writes" "$tmp/empty" >/dev/null || [ "$?" != 1 ]; then
+        error "cannot resolve fenced writes for $3/$4"
+    fi
+    while IFS=$'\037' read -r kind group job member taker peer; do
+        case "$kind" in
+            "") continue ;;
+            fenced)
+                _claim_check_peer "$2" "$peer" "$group" "$job" "$member" "$tmp"
+                [ ! "$SESSIONS_ROOT/$member" -ef "$SESSIONS_ROOT/$5" ] \
+                    || error "fenced job $group/$job already reserves $5's session records"
+                ;;
+            *) error "$2 is held by job $group/$job; it takes no other job until that one is closed" ;;
+        esac
+    done <<< "$7"
+    mkdir -p -- "$dir" && _claim_listable "$dir" || error "cannot make $dir"
+    [ ! -e "$dir/taken" ] && [ ! -L "$dir/taken" ] || error "cannot verify previous writers in $dir"
+    generation=$(_claim_new_generation) || error "cannot generate a claim identity"
+    cs_write_atomic "$dir/.generation" printf '%s\n' "$generation" || error "cannot write $dir/.generation"
+    stage=$(mktemp "$dir/.claim.XXXXXX") || error "cannot stage a claim in $dir"
+    if ! _claim_descriptor "$2" "$3" "$4" "$5" "$generation" "$tmp/writes" > "$stage" \
+        || ! ln -- "$stage" "$dir/claim" 2>/dev/null; then
+        rm -f -- "$stage"
+        error "cannot publish the claim of job $3/$4 in $dir"
+    fi
+    rm -f -- "$stage"
+)
+
+
 # Publishes job <group>/<job>'s claim on the checkout <key>, whose physical
 # toplevel is <toplevel>, for <member>. Passes when the claim there names
 # this same job; refuses any other live claim there, and another claim
@@ -871,7 +967,12 @@ _claim_refuse_stale() {  # toplevel, stale record
 # .checkouts/.mutex.lock; removes fact files a claim left behind by name;
 # the claim is staged, then published with ln, which refuses an existing
 # name. Called directly; each refusal is an error.
-_claim_publish() {  # key, toplevel, group, job, member
+_claim_publish() {  # key, toplevel, group, job, member, [--fenced NUL-file]
+    local fenced="" records stale
+    if [ "$#" != 5 ]; then
+        [ "$#" = 7 ] && [ "$6" = --fenced ] || error "invalid claim publication"
+        fenced=yes
+    fi
     local key="$1" top="$2" root dir lock rec group job rc=0 c line path names stage f foreign folders lock_rc=0
     _cs_checkout_key_ok "$key" || error "cs: $key is not a checkout key"
     case "$top" in
@@ -894,6 +995,11 @@ _claim_publish() {  # key, toplevel, group, job, member
     esac
     dir="$root/$key"
     rec=$(cs_checkout_claims "$top") || rc=$?
+    records="$rec"
+    if [ "$rc" = 0 ] && [ -n "$fenced" ]; then
+        if stale=$(_claim_select "$rec" stale); then _claim_refuse_stale "$top" "$stale"; fi
+        rc=1
+    fi
     case "$rc" in
         0)
             if _claim_select "$rec" claim "$3" "$4" >/dev/null; then
@@ -917,6 +1023,7 @@ _claim_publish() {  # key, toplevel, group, job, member
         || error "cs cannot read the claims, as $folders cannot be read, so it cannot tell whether one holds $top; it publishes no claim"
     while IFS= read -r c; do
         [ -n "$c" ] || continue
+        case "$c" in "$dir"/fenced/*) continue ;; esac
         c="$c/claim"
         [ -e "$c" ] || continue
         [ "$c" != "$dir/claim" ] || continue
@@ -934,6 +1041,11 @@ _claim_publish() {  # key, toplevel, group, job, member
             error "$top is held by job ${names%%$'\037'*}/${names#*$'\037'} under another key ($c); it takes no other job until that one is closed"
         fi
     done <<< "$folders"
+    if [ -n "$fenced" ]; then
+        _claim_reserve "$1" "$2" "$3" "$4" "$5" "$7" "$records" || exit 1
+        _cs_unlock "$lock"
+        return 0
+    fi
     mkdir -p -- "$dir" || error "cannot make $dir"
     for f in $_CLAIM_FACTS; do
         rm -f -- "${dir:?}/$f" || error "cannot remove the leftover $dir/$f"
