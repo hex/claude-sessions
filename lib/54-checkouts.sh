@@ -1913,7 +1913,14 @@ _claim_stale_token_cleanup() {  # stale claim dir -> suffix for manual recovery
 # A send must not replace the seed while an earlier attempt owns the token.
 _claim_check_incomplete() {  # member, [launch that reports failure itself]
     local token="$SESSIONS_ROOT/.checkouts/.takers/$1" ref generation dir token_id
-    _claim_listable "${token%/*}" && _claim_token_read "$token" || return 0
+    _claim_listable "${token%/*}" || return 0
+    _claim_token_read "$token" || {
+        [ "$?" = 2 ] || return 0
+        # The seed launcher reports a failed take after restoring the seed.
+        [ -z "${2:-}" ] || exit 1
+        _claim_token_detail "$token" open
+        exit 1
+    }
     local owner="${ref#*/fenced/}"
     dir="$SESSIONS_ROOT/.checkouts/$ref"
     [ ! -e "$dir/taken" ] && [ ! -L "$dir/taken" ] && [ -n "$generation" ] \
