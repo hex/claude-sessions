@@ -3786,6 +3786,24 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 
+    #[test]
+    fn claim_naming_member_walks_fenced_siblings() {
+        let root = std::env::temp_dir().join(format!("cs-fenced-member-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let game = root.join("game");
+        let fenced = root.join(".checkouts/1-2/fenced");
+        fs::create_dir_all(game.join(".cs")).unwrap();
+        for (job, member) in [("art", "art"), ("paint", "game")] {
+            fs::create_dir_all(root.join("studio/.cs/local/jobs").join(job)).unwrap();
+            let dir = fenced.join(format!("studio${job}"));
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("claim"), format!("group: studio\njob: {job}\nmember: {member}\npath: /game\n")).unwrap();
+        }
+        let found = claim_naming_member(&root, &game);
+        fs::remove_dir_all(&root).unwrap();
+        assert_eq!(found, Ok(Some(("studio".into(), "paint".into(), fenced.join("studio@paint")))));
+    }
+
     // `cs -rm` refuses a member that a live claim names, whatever it is
     // granted (_claims_naming_member, lib/54-checkouts.sh), so the picker's
     // removal does too, in its words; a stale claim, whose job folder is
