@@ -1665,7 +1665,7 @@ _claim_stale_recovery() {  # stale claim dir
     case "$1" in
         */fenced/*)
             suffix=$(_claim_stale_token_cleanup "$1")
-            printf 'After confirming all writers stopped, remove the stale claim%s with: rm -r %q%s' "${suffix:+ and token}" "$1" "$suffix"
+            printf 'after confirming all writers stopped, remove the stale claim%s with: rm -r %q%s' "${suffix:+ and token}" "$1" "$suffix"
             ;;
         *) printf 'remove it with: rm -r %s' "$(_sq "$1")" ;;
     esac
