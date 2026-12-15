@@ -1124,6 +1124,7 @@ run_test test_unreadable_token_paths
 
 test_printed_stale_recovery() (
     local folder key base dir gen token out rc=0 recovery expected
+    local CS_SESSIONS_ROOT="$TEST_TMPDIR/space 'root" quoted="$TEST_TMPDIR/space\ \'root/.checkouts"
     _reservation_fixture || return 1
     source "$SCRIPT_DIR/../lib/52-spawn.sh" || return 1
     source "$SCRIPT_DIR/../lib/75-launch.sh" || return 1
@@ -1134,7 +1135,7 @@ test_printed_stale_recovery() (
     gen=$(_claim_generation "$dir") || return 1
     _claim_take "$key/fenced/studio@paint" studio paint spawn game "$gen" || return 1
     rmdir "$SESSIONS_ROOT/studio/.cs/local/jobs/paint" || return 1
-    recovery="After confirming all writers stopped, remove the stale claim and token with: rm -r $(printf '%q' "$dir") && rm -- $(printf '%q' "$token")"
+    recovery="after confirming all writers stopped, remove the stale claim and token with: rm -r $quoted/$key/fenced/studio@paint && rm -- $quoted/.takers/game"
     out=$(_reserve other game docs/ 2>&1) || rc=$?
     assert_eq 1 "$rc" "stale reservation refused" || return 1
     assert_eq "$recovery" "${out##*gone; }" "publication recovery" || return 1
@@ -1144,10 +1145,14 @@ test_printed_stale_recovery() (
     out=$(CS_TMUX_BIN=/usr/bin/false _spawn_precheck audio 2>&1) || return 1
     assert_eq "$expected" "$out" "spawn recovery" || return 1
     out=$(_claim_token_detail "$token" 2>&1) || return 1
-    assert_eq "$recovery" "$(printf '%s\n' "$out" | sed -n 2p)" "matching claim" || return 1
+    assert_eq "After${recovery#after}" "$(printf '%s\n' "$out" | sed -n 2p)" "matching claim" || return 1
+    mv "$token" "$TEST_TMPDIR/token" || return 1
+    out=$(_launch_checkout_gate audio "$SESSIONS_ROOT/audio" "" 2>&1) || return 1
+    assert_eq "The claim of job studio/paint on audio's checkout is stale (its job folder is gone); after confirming all writers stopped, remove the stale claim with: rm -r $quoted/$key/fenced/studio@paint" "$out" "claim only" || return 1
+    mv "$TEST_TMPDIR/token" "$token" || return 1
     mv "$dir" "$TEST_TMPDIR/retired" || return 1
     out=$(_claim_token_detail "$token" 2>&1) || return 1
-    assert_eq "Only after verifying the claim is gone and all writers stopped, remove the unchanged token with: rm -- $(printf '%q' "$token")" "$(printf '%s\n' "$out" | sed -n 2p)" "missing claim" || return 1
+    assert_eq "Only after verifying the claim is gone and all writers stopped, remove the unchanged token with: rm -- $quoted/.takers/game" "$(printf '%s\n' "$out" | sed -n 2p)" "missing claim" || return 1
 )
 
 run_test test_printed_stale_recovery
