@@ -714,7 +714,7 @@ test_fenced_take_preconditions() (
     rc=0
     out=$(_claim_take "$ref" studio paint spawn game "$gen" 2>&1) || rc=$?
     assert_eq 1 "$rc" "uncertain token" || return 1
-    assert_eq "Error: cannot verify the existing taker token for game; it stays" "$out" "occupied" || return 1
+    assert_eq "Cannot read a valid taker token at $token."$'\n'"Error: cannot verify the existing taker token for game; it stays" "$out" "occupied" || return 1
     assert_eq unknown "$(cat "$token")" "no replacement" || return 1
     printf 'done\n' > "$SESSIONS_ROOT/studio/.cs/local/jobs/paint/outcome" || return 1
     rc=0
@@ -1101,5 +1101,25 @@ test_snapshot_after_cancel() (
 )
 
 run_test test_snapshot_after_cancel
+
+test_unreadable_token_paths() (
+    local folder key base tokens out rc=0
+    _reservation_fixture || return 1
+    source "$SCRIPT_DIR/../lib/75-launch.sh" || return 1
+    tokens="$SESSIONS_ROOT/.checkouts/.takers"
+    mkdir -p "$tokens" || return 1
+    printf 'unknown\n' > "$tokens/game" || return 1
+    out=$(_launch_checkout_gate game "$folder" "" 2>&1) || rc=$?
+    assert_eq 1 "$rc" "refuse malformed token" || return 1
+    assert_eq "Cannot read a valid taker token at $tokens/game."$'\n'"Error: cannot verify the fenced take of game; it cannot start" "$out" "token path" || return 1
+    mv "$tokens" "$tokens.saved" || return 1
+    : > "$tokens"
+    rc=0
+    out=$(_launch_checkout_gate game "$folder" "" 2>&1) || rc=$?
+    assert_eq 1 "$rc" "refuse unlistable folder" || return 1
+    assert_eq "Cannot list taker tokens in $tokens."$'\n'"Error: cannot verify the fenced take of game; it cannot start" "$out" "folder path" || return 1
+)
+
+run_test test_unreadable_token_paths
 
 report_results
