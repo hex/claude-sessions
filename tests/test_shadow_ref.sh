@@ -1736,4 +1736,30 @@ test_autosave_in_a_worktree_ignores_the_bases_lock_and_honours_its_own() {
 run_test test_autosave_works_in_linked_worktree
 run_test test_autosave_in_a_worktree_ignores_the_bases_lock_and_honours_its_own
 
+test_parent_case_rename() {
+    local s="$CLAUDE_SESSION_DIR" context cmd
+    _scope_member Game || return 1
+    if ! [ "$s/Game" -ef "$s/game" ]; then
+        echo "SKIP: case-only member rename requires a case-insensitive volume"
+        return 77
+    fi
+    git -C "$s" config core.ignorecase true || return 1
+    echo old > "$s/Game/file"
+    git -C "$s" add -A && git -C "$s" commit -qm member || return 1
+    echo staged > "$s/Game/file"
+    echo new > "$s/Game/new"
+    git -C "$s" add -A || return 1
+    mv "$s/Game" "$s/game" || return 1
+    _assert_autosave_tree $'.cs/memory/narrative.md\nGame/file\nREADME.md' "case rename excludes staged additions" || return 1
+    assert_eq old "$(git -C "$s" show "$_scope_ref:Game/file")" "base member content" || return 1
+    echo current > "$s/game/file"
+    context=$(_scope_resume "$s") || return 1
+    cmd=$(_scope_restore "$context")
+    assert_eq yes "${cmd:+yes}" "unambiguous rename permits restore" || return 1
+    bash -c "$cmd" || return 1
+    assert_eq current "$(cat "$s/game/file")" "case rename preserves member" || return 1
+    assert_eq staged "$(git -C "$s" show :Game/file)" "member index preserved" || return 1
+}
+run_test test_parent_case_rename
+
 report_results
