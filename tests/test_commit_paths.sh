@@ -1997,4 +1997,22 @@ SH
 
 run_test test_fenced_killed_review
 
+test_fenced_stale_peer() (
+    _parallel_jobs || return 1
+    local out rc=0 stale="$history/studio@art" token="$SESSIONS_ROOT/.checkouts/.takers/art" warning
+    mv "$studio/.cs/local/jobs/art" "$TEST_TMPDIR/retired" || return 1
+    echo game > "$REPO/code/c.txt"
+    warning="Stale reservation for studio/art (its job folder is gone). After confirming all writers stopped, remove it with: rm -r $(printf '%q' "$stale") && rm -- $(printf '%q' "$token")"
+    _parallel_commit game
+    assert_eq 1 "$RC" "stale peer stops commit" || return 1
+    assert_eq "$warning"$'\n'"Error: cannot verify peer reservations; nothing committed" "$ERR" "commit recovery" || return 1
+    out=$(_parallel_close game abandoned 2>&1) || rc=$?
+    assert_eq 1 "$rc" "stale peer stops close" || return 1
+    assert_eq "$warning"$'\n'"Error: cannot verify peer reservations for studio/game" "$out" "close recovery" || return 1
+    assert_file_exists "$stale/claim" "peer untouched" || return 1
+    assert_file_exists "$token" "token untouched" || return 1
+)
+
+run_test test_fenced_stale_peer
+
 report_results
