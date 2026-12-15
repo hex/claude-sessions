@@ -1228,4 +1228,21 @@ test_stray_and_replaced_tokens() (
 
 run_test test_stray_and_replaced_tokens
 
+test_incomplete_missing_job() (
+    local folder key base dir gen token out rc=0
+    _reservation_fixture || return 1
+    _reserve paint game art/ || return 1
+    dir="$base/fenced/studio@paint"
+    gen=$(_claim_generation "$dir") || return 1
+    token="$SESSIONS_ROOT/.checkouts/.takers/game"
+    mkdir -p "${token%/*}" || return 1
+    printf '%s\037%s\n' "$key/fenced/studio@paint" "$gen" > "$token" || return 1
+    rmdir "$SESSIONS_ROOT/studio/.cs/local/jobs/paint" || return 1
+    out=$(_claim_check_incomplete game 2>&1) || rc=$?
+    assert_eq 1 "$rc" "missing job refused" || return 1
+    assert_eq "Error: fenced take of studio/paint is stale (its job folder is gone); after confirming all writers stopped, remove the stale claim and token with: rm -r $dir && rm -- $token" "$out" "recover without job-close" || return 1
+)
+
+run_test test_incomplete_missing_job
+
 report_results
