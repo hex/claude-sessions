@@ -1246,7 +1246,7 @@ _claims_of_taker() {  # session, [diagnose] -> refs or rc 2
 }
 
 # A taken session may have moved. Resolve its claim without Git.
-_claim_fenced_job_of() {  # session -> group/id, empty when free, 2 unknown
+_claim_fenced_job_of() {  # session -> group/id, empty when free, 1 incomplete, 2 unknown
     local tokens="$SESSIONS_ROOT/.checkouts/.takers" token refs ref found=""
     local name identity="" generation dir recorded unresolved=""
     # A token uses the name at take time. Another name for that folder
@@ -1292,6 +1292,7 @@ _claim_fenced_job_of() {  # session -> group/id, empty when free, 2 unknown
         _claim_token_detail "$unresolved"
         return 2
     fi
+    _claim_check_incomplete "${token##*/}"
     refs=$(_claims_of_taker "$found" diagnose) || return 2
     while IFS= read -r ref; do
         case "$ref" in
@@ -1312,6 +1313,9 @@ _claim_reserve_taker() {  # session, ref, generation
     local tokens="$SESSIONS_ROOT/.checkouts/.takers" prior
     mkdir -p -- "$tokens" && _claim_listable "$tokens" || error "cannot use $tokens"
     if ! ( set -C; printf '%s\037%s\n' "$2" "$3" > "$tokens/$1" ) 2>/dev/null; then
+        # A seed launch checks again after failure, including failures
+        # after token creation. Let that caller give the advice once.
+        _claim_check_incomplete "$1" "${_CS_FENCED_OPEN:-}"
         prior=$(_claims_of_taker "$1" diagnose) || error "cannot verify the existing taker token for $1; it stays"
         case "$prior" in
             */fenced/*)
@@ -1687,7 +1691,7 @@ _claim_stale_token_cleanup() {  # stale claim dir -> suffix for manual recovery
 }
 
 # A send must not replace the seed while an earlier attempt owns the token.
-_claim_check_incomplete() {  # member
+_claim_check_incomplete() {  # member, [launch that reports failure itself]
     local token="$SESSIONS_ROOT/.checkouts/.takers/$1" ref generation dir
     _claim_listable "${token%/*}" && _claim_token_read "$token" || return 0
     local owner="${ref#*/fenced/}"
@@ -1695,6 +1699,7 @@ _claim_check_incomplete() {  # member
     [ ! -e "$dir/taken" ] && [ ! -L "$dir/taken" ] && [ -n "$generation" ] \
         && [ "$(_claim_generation "$dir")" = "$generation" ] \
         && [ "$(_claim_matching_token "$dir" "$generation")" = "$token" ] || return 0
+    [ -z "${2:-}" ] || exit 1
     if [ ! -d "$SESSIONS_ROOT/${owner%@*}/.cs/local/jobs/${owner#*@}" ]; then
         error "fenced take of ${owner%@*}/${owner#*@} is stale (its job folder is gone); $(_claim_stale_recovery "$dir")"
     fi
@@ -1731,7 +1736,8 @@ _claim_token_detail() {  # token path, diagnostics only
         && [ "$(_claim_matching_token "$dir" "$generation")" = "$1" ]; then
         cleanup=$(_claim_stale_token_cleanup "$dir")
         [ -z "$cleanup" ] || printf 'After confirming all writers stopped, remove the stale claim and token with: rm -r %q%s\n' "$dir" "$cleanup" >&2
-    elif [ "$(_claim_generation "$dir")" = "$generation" ] || grep -Fxq "generation: $generation" "$dir/claim" 2>/dev/null; then
+    elif [ "$(_claim_generation "$dir")" = "$generation" ] \
+        || { [ -f "$dir/claim" ] && [ ! -L "$dir/claim" ] && grep -Fxq "generation: $generation" "$dir/claim" 2>/dev/null; }; then
         return 0
     elif [ -e "$dir/claim" ] || [ -L "$dir/claim" ]; then
         printf 'Only after confirming all writers stopped and the token no longer owns this claim, remove the unchanged token with: rm -- %q\n' "$1" >&2
