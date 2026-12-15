@@ -2400,6 +2400,12 @@ _close_missing_operation() (
     out=$(_claim_take "$ref" studio paint spawn game "$gen" 2>&1) || rc=$?
     assert_eq 1 "$rc" "next take refused" || return 1
     assert_eq "Error: fenced operation $id is uncertain in checkout $REPO; review HEAD there before using cs -commit-paths --job studio/game --accept-head" "$out" "review required" || return 1
+    : > "$TEST_TMPDIR/named"
+    _commit_paths --job studio/game --accept-head
+    assert_eq 0 "$RC" "review after close: $ERR" || return 1
+    assert_eq "$(git -C "$REPO" rev-parse HEAD)" "$(head -1 "$store/$id/review")" "closed receipt" || return 1
+    assert_not_exists "$store/active" "unblocked after review" || return 1
+    _claim_take "$ref" studio paint spawn game "$gen" || return 1
 )
 
 test_missing_git_metadata() { _close_missing_operation metadata abandoned; }
@@ -2411,5 +2417,64 @@ run_test test_missing_git_metadata
 run_test test_missing_checkout_sealed
 run_test test_missing_checkout_uncertain
 run_test test_missing_claim_sealed
+
+_review_without_commit() (
+    _parallel_jobs || return 1
+    local store id sha base ref gen
+    store=$(_receipt_store) || return 1
+    echo game > "$REPO/code/c.txt"
+    export REAL_GIT
+    REAL_GIT=$(type -P git) || return 1
+    mkdir "$TEST_TMPDIR/tools" || return 1
+    cat > "$TEST_TMPDIR/tools/git" <<'SH'
+#!/bin/sh
+if [ "$1" = --literal-pathspecs ] && [ "$2" = commit ]; then
+    export HELPER_PID="$PPID"
+fi
+exec "$REAL_GIT" "$@"
+SH
+    chmod +x "$TEST_TMPDIR/tools/git" || return 1
+    export PATH="$TEST_TMPDIR/tools:$PATH"
+    _hook post-commit 'kill -KILL "${HELPER_PID:?}"'
+    _parallel_commit game
+    assert_eq 137 "$RC" "killed after ref move" || return 1
+    rm "$REPO/.git/hooks/post-commit" "$TEST_TMPDIR/tools/git" || return 1
+    id=$(cat "$store/active") || return 1
+    sha=$(git -C "$REPO" rev-parse HEAD) || return 1
+    assert_eq "" "$(git -C "$REPO" status --porcelain --untracked-files=no)" "clean after commit" || return 1
+    if [ "$1" = empty ]; then : > "$TEST_TMPDIR/named"; fi
+    _commit_paths --job studio/game --accept-head
+    assert_eq 0 "$RC" "review $1 without another commit: $ERR" || return 1
+    assert_eq "Reviewed HEAD $sha for fenced operation $id. Nothing new was committed." "$OUT" "review receipt" || return 1
+    assert_eq "$sha" "$(head -1 "$store/$id/review")" "landed HEAD" || return 1
+    assert_eq "$sha" "$(git -C "$REPO" rev-parse HEAD)" "no new commit" || return 1
+    assert_not_exists "$store/active" "review lifted" || return 1
+    : > "$TEST_TMPDIR/named"
+    _commit_paths --job studio/game --accept-head
+    assert_eq 1 "$RC" "no second review" || return 1
+    assert_eq "Error: no paths on stdin; nothing committed" "$ERR" "ordinary refusal" || return 1
+    base="${history%/*}"
+    ref="${base##*/}/fenced/studio@paint"
+    mkdir "$studio/.cs/local/jobs/paint" "$REPO/docs" || return 1
+    mkdir "$REPO/docs/.cs" || return 1
+    ln -s "$REPO/docs" "$SESSIONS_ROOT/docs" || return 1
+    printf 'docs/\0' > "$TEST_TMPDIR/grant"
+    _claim_publish "${base##*/}" "$REPO" studio paint docs --fenced "$TEST_TMPDIR/grant" || return 1
+    gen=$(_claim_generation "$history/studio@paint") || return 1
+    _claim_take "$ref" studio paint spawn docs "$gen" || return 1
+    assert_eq "$gen" "$(_claim_taken_field "$history/studio@paint" generation)" "take after review" || return 1
+    _parallel_close game "done" >/dev/null || return 1
+    assert_eq "outcome: done" "$(head -1 "$studio/.cs/local/jobs/game/outcome")" "reviewed job done" || return 1
+    echo art > "$REPO/art/a.txt"
+    _parallel_commit art
+    assert_eq 0 "$RC" "peer commit: $ERR" || return 1
+    assert_eq "$sha" "$(git -C "$REPO" rev-parse HEAD^)" "peer parent" || return 1
+)
+
+test_review_empty() { _review_without_commit empty; }
+test_review_clean() { _review_without_commit clean; }
+
+run_test test_review_empty
+run_test test_review_clean
 
 report_results
