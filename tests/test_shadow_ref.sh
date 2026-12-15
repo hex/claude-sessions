@@ -1606,10 +1606,14 @@ test_parent_recovery_preserves_member_and_vault() {
     touch "$s/art[1]/file" "$s/vault/file"
     git -C "$s" add -A && git -C "$s" commit -qm files || return 1
     _scope_save "$s" || return 1
+    echo committed > "$s/art[1]/file"
+    echo committed > "$s/vault/file"
+    git -C "$s" --literal-pathspecs commit -qm excluded -- 'art[1]/file' vault/file || return 1
     echo member > "$s/art[1]/file"
     echo private > "$s/vault/file"
     echo lost > "$s/README.md"
     context=$(_scope_resume "$s") || return 1
+    assert_eq "README.md" "$(sed -n '/^--- CRASH RECOVERY:/,/^Diff summary:/{ /^--- CRASH RECOVERY:/d; /^Diff summary:/d; /^$/d; p; }' <<< "$context")" "discovery excludes member and vault commits" || return 1
     cmd=$(_scope_restore "$context")
     bash -c "$cmd" || return 1
     assert_eq member "$(cat "$s/art[1]/file")" "member survives restore" || return 1
