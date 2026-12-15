@@ -45,7 +45,7 @@ test_fence_platform() (
     _fixture Linux || return 1
     local out rc=0 before
     cs_checkout_claims() { echo fixture; }
-    _launch_fenced_seed() { _CS_FENCED_REF=$ref; _CS_FENCED_OPEN=studio/paint; }
+    _launch_fenced_seed() { _CS_FENCED_REF=1-2/fenced/studio@paint; _CS_FENCED_OPEN=studio/paint; }
     before=$(find "$TEST_TMPDIR" -print | sort) || return 1
     out=$(_launch_checkout_gate game "$member" "" first token 2>&1) || rc=$?
     assert_eq 1 "$rc" "refuse before take" || return 1
