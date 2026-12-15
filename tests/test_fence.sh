@@ -335,4 +335,17 @@ test_fence_switches() (
 )
 
 run_test test_fence_switches
+
+test_fence_absolute() (
+    _fixture || return 1
+    _prepare_fence || return 1
+    cp "$claim/fence.launch" "$claim/fence.ready" || return 1
+    local path out
+    for path in art/a '~/art/a' "$member/art/../other"; do
+        out=$(_guard_event PreToolUse "$(jq -nc --arg p "$path" '{tool_name:"Write",tool_input:{file_path:$p}}')") || return 1
+        assert_eq deny "$(jq -r .hookSpecificOutput.permissionDecision <<< "$out")" "deny ambiguous $path" || return 1
+    done
+)
+
+run_test test_fence_absolute
 report_results
