@@ -22700,6 +22700,21 @@ _request_codec() {
             print {$plan} $json->encode([map {[$names[$_],$modes[$_],proof($top,[$names[$_]])]} 0..$#names]) or die;
             close $plan or die;
         }
+        if ($mode eq "ack" || $mode eq "check-ack") {
+            my $receipt=bounded(regular("$args[0]/$id/receipt"));
+            die "foreign acknowledgement\n" unless $json->decode($receipt)->{operation} eq $id;
+            my $token=Digest::SHA::sha256_hex($receipt);
+            if ($mode eq "check-ack") {
+                die "invalid acknowledgement\n" unless bounded(regular("$dest.ack")) eq $token;
+            } else {
+                my ($fh,$stage)=tempfile(".ack.XXXXXXXX",DIR=>$slot,UNLINK=>1);
+                print {$fh} $token or die;
+                close $fh or die;
+                rename($stage,"$dest.ack") or die;
+                print "queued\n";
+            }
+            exit;
+        }
         if ($mode eq "stage") {
             my ($op,$dir,$member)=@args;
             recovery($json->decode(bounded(regular("$op/request"))),$dir,$member,$op);
@@ -22939,6 +22954,12 @@ _request_cli() {
             local group job
             IFS=$'\037' read -r group job <<< "$(_claim_names "$dir/claim")"
             _request_submit "$slot" "$top" "$launch" "$CS_FENCE_GENERATION" "$seq" recover "$group/$job" "$2" "$3" "$4" "$dir" "$CLAUDE_SESSION_DIR" ;;
+        -request-ack)
+            [ "${2:-}" = "$launch.$seq" ] && [ -f "$journal/$launch.$seq/receipt" ] || return 1
+            _request_codec ack "$slot" "$top" "$launch" "$CS_FENCE_GENERATION" "$seq" ack "$journal" ;;
+        -request-resume)
+            [ -f "$slot/$launch.$seq" ] || [ -f "$journal/$launch.$seq/request" ] || return 1
+            printf '%s\n' queued ;;
         -request-status)
             if [ -f "$journal/$launch.$seq/receipt" ]; then
                 _request_status "$journal" "$launch" "$seq"
@@ -22993,6 +23014,11 @@ _request_run() (
     esac
     id="$launch.$seq"
     _request_current="$journal/$id"
+    if [ -e "$slot/$id.ack" ] || [ -L "$slot/$id.ack" ]; then
+        _request_codec check-ack "$slot" "$_request_top" "$launch" "$gen" "$seq" ack "$journal" &&
+            _request_ack "$journal" "$launch" "$seq" || exit 1
+        exit 0
+    fi
     if [ -e "$slot/$id" ] || [ -L "$slot/$id" ]; then
         _request_accept "$slot" "$_request_top" "$launch" "$gen" "$seq" "$journal" "$group/$job" >/dev/null || exit 1
     elif [ ! -f "$_request_current/request" ]; then
@@ -32085,7 +32111,7 @@ main() {
     fi
     if [ -n "${CS_FENCE_CLAIM:-}" ]; then
         case "${1:-}" in
-            -commit-paths|-recover|-request-status) _request_cli "$@"; return ;;
+            -commit-paths|-recover|-request-status|-request-ack|-request-resume) _request_cli "$@"; return ;;
         esac
     fi
     # This launch's arguments as given, for the relaunch an accepted update

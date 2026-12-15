@@ -43,7 +43,7 @@ main() {
     fi
     if [ -n "${CS_FENCE_CLAIM:-}" ]; then
         case "${1:-}" in
-            -commit-paths|-recover|-request-status) _request_cli "$@"; return ;;
+            -commit-paths|-recover|-request-status|-request-ack|-request-resume) _request_cli "$@"; return ;;
         esac
     fi
     # This launch's arguments as given, for the relaunch an accepted update
