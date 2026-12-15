@@ -559,7 +559,7 @@ test_recovery_refuses_blanket_restore_when_head_moved() {
     if ! grep -q "CRASH RECOVERY" <<< "$output"; then
         echo "  FAIL: should still surface CRASH RECOVERY context"; return 1
     fi
-    if grep -qF "checkout refs/worktree/cs/session/10000000-0000-0000-0000-000000000001 -- ." <<< "$output"; then
+    if grep -qF "To restore, run:" <<< "$output"; then
         echo "  FAIL: must NOT offer the blanket checkout restore once HEAD moved off the recorded base"; return 1
     fi
     if ! grep -q "HEAD has moved" <<< "$output"; then
@@ -598,7 +598,12 @@ test_recovery_offers_restore_when_base_matches() {
     if ! grep -q "CRASH RECOVERY" <<< "$output"; then
         echo "  FAIL: should surface CRASH RECOVERY context"; return 1
     fi
-    if ! grep -qF "checkout refs/worktree/cs/session/10000000-0000-0000-0000-000000000001 -- ." <<< "$output"; then
+    local snapshot expected cmd
+    snapshot=$(git -C "$CLAUDE_SESSION_DIR" rev-parse refs/worktree/cs/session/10000000-0000-0000-0000-000000000001) || return 1
+    printf -v expected 'git -C %q checkout %s -- :/ %q' "$CLAUDE_SESSION_DIR" "$snapshot" ':(exclude,literal).cs/vault-mnt'
+    cmd=$(_scope_restore "$(jq -r '.hookSpecificOutput.additionalContext' <<< "$output")")
+    cmd=${cmd##*; else }
+    if [ "${cmd%% && *}" != "$expected" ]; then
         echo "  FAIL: should offer the blanket restore when the snapshot sits on current HEAD"; return 1
     fi
     if grep -q "HEAD has moved" <<< "$output"; then
@@ -717,7 +722,7 @@ test_recovery_legacy_ref_warns_unverifiable_not_moved() {
     if ! grep -q "CRASH RECOVERY" <<< "$output"; then
         echo "  FAIL: should surface CRASH RECOVERY context"; return 1
     fi
-    if grep -qF "checkout refs/worktree/cs/session/10000000-0000-0000-0000-000000000001 -- ." <<< "$output"; then
+    if grep -qF "To restore, run:" <<< "$output"; then
         echo "  FAIL: must NOT offer the blanket restore for an unverifiable (no-base) snapshot"; return 1
     fi
     if grep -q "HEAD has moved" <<< "$output"; then
@@ -1443,6 +1448,211 @@ echo "cs shadow ref autosave tests"
 echo "============================="
 echo ""
 
+_scope_id=22222222-2222-2222-2222-222222222222
+_scope_ref="refs/worktree/cs/session/$_scope_id"
+
+_scope_member() {
+    mkdir -p "$CLAUDE_SESSION_DIR/$1/.cs" || return 1
+    ln -s "$CLAUDE_SESSION_DIR/$1" "$CS_SESSIONS_ROOT/.$1" || return 1
+}
+
+_scope_save() {
+    CLAUDE_SESSION_DIR="$1" CLAUDE_SESSION_META_DIR="$1/.cs" _autosave_readme_edit "$_scope_id"
+}
+
+test_member_snapshot_starts_at_base() {
+    local s="$CLAUDE_SESSION_DIR"
+    _scope_member game || return 1
+    echo peer > "$s/README.md"
+    echo new > "$s/other"
+    git -C "$s" add README.md other || return 1
+    _scope_save "$s/game" || return 1
+    assert_eq $'.cs/memory/narrative.md\nREADME.md\ngame/README.md' "$(git -C "$s" ls-tree -r --name-only "$_scope_ref")" "only the member adds files" || return 1
+    assert_eq initial "$(git -C "$s" show "$_scope_ref:README.md")" "peer stays at base" || return 1
+}
+
+test_parent_snapshot_resets_members_and_vaults() {
+    local s="$CLAUDE_SESSION_DIR" m='art[1]'
+    _scope_member "$m" || return 1
+    echo old > "$s/$m/tracked"
+    git -C "$s" add -A && git -C "$s" commit -qm member || return 1
+    mkdir "$s/outer" "$s/inner" || return 1
+    ln -s ../outer "$s/.cs/private" || return 1
+    ln -s ../../inner "$s/$m/.cs/private" || return 1
+    echo staged > "$s/$m/tracked"
+    touch "$s/$m/new" "$s/$m/.cs/state" "$s/outer/a" "$s/inner/b"
+    git -C "$s" add -A || return 1
+    touch "$s/$m/later" "$s/art1"
+    _assert_autosave_tree $'.cs/memory/narrative.md\n.cs/private\nREADME.md\nart1\nart[1]/tracked' "parent omits member changes and both vaults" || return 1
+    assert_eq old "$(git -C "$s" show "$_scope_ref:$m/tracked")" "member reset to base" || return 1
+    assert_eq staged "$(git -C "$s" show ":$m/tracked")" "real index unchanged" || return 1
+    assert_eq 'cs-nested: \art\[1\]
+cs-excluded: \outer
+cs-excluded: \inner' "$(git -C "$s" log -1 --format=%B "$_scope_ref" | grep -E '^cs-(nested|excluded):')" "escaped scope trailers" || return 1
+}
+
+test_unborn_scoped_snapshots() {
+    local s="$CLAUDE_SESSION_DIR"
+    _scope_member game || return 1
+    git -C "$s" symbolic-ref HEAD refs/heads/unborn || return 1
+    touch "$s/game/new"
+    git -C "$s" add game/new || return 1
+    _scope_save "$s/game" || return 1
+    assert_eq $'game/README.md\ngame/new' "$(git -C "$s" ls-tree -r --name-only "$_scope_ref")" "unborn member starts empty" || return 1
+    _assert_autosave_tree $'.cs/memory/narrative.md\nREADME.md' "unborn parent starts empty" || return 1
+}
+
+test_snapshot_walk_lookup_errors() {
+    ln -s loop "$CS_SESSIONS_ROOT/loop" || return 1
+    _assert_autosave_skipped "a link loop prevents the snapshot" || return 1
+    ln -s missing "$CS_SESSIONS_ROOT/gone" || return 1
+    unlink "$CS_SESSIONS_ROOT/loop" || return 1
+    _assert_autosave_tree $'.cs/memory/narrative.md\nREADME.md' "dangling link is harmless" || return 1
+}
+
+test_snapshot_walk_unreadable_entry() {
+    local d="$CS_SESSIONS_ROOT/locked" rc=0
+    mkdir -p "$d/.cs" && chmod 000 "$d" || return 1
+    if [ -x "$d" ]; then rc=77; else _assert_autosave_skipped "unsearchable session stops snapshot" || rc=$?; fi
+    chmod 700 "$d" || return 1
+    return "$rc"
+}
+
+test_snapshot_walk_uses_disk_case() {
+    local s="$CLAUDE_SESSION_DIR"
+    mkdir -p "$s/game/.cs" || return 1
+    [ "$s/GAME" -ef "$s/game" ] || return 77
+    ln -s "$s/GAME" "$CS_SESSIONS_ROOT/alpha" || return 1
+    touch "$s/game/new"
+    _assert_autosave_tree $'.cs/memory/narrative.md\nREADME.md' "case alias still excludes game" || return 1
+}
+
+run_test test_member_snapshot_starts_at_base
+run_test test_parent_snapshot_resets_members_and_vaults
+run_test test_unborn_scoped_snapshots
+run_test test_snapshot_walk_lookup_errors
+run_test test_snapshot_walk_unreadable_entry
+run_test test_snapshot_walk_uses_disk_case
+
+_scope_resume() {
+    printf '{"session_id":"%s","source":"resume","cwd":"%s","hook_event_name":"SessionStart"}\n' "$_scope_id" "$1" |
+        CLAUDE_SESSION_DIR="$1" CLAUDE_SESSION_META_DIR="$1/.cs" bash "$HOOKS_DIR/session-start.sh" |
+        jq -r '.hookSpecificOutput.additionalContext'
+}
+
+_scope_restore() {
+    sed -n 's/.*To restore, run: //p' <<< "$1"
+}
+
+test_member_recovery_checks_only_member_history() {
+    local s="$CLAUDE_SESSION_DIR" context cmd
+    _scope_member game || return 1
+    _scope_save "$s/game" || return 1
+    echo lost > "$s/game/README.md"
+    echo peer >> "$s/README.md"
+    git -C "$s" commit -qam peer || return 1
+    context=$(_scope_resume "$s/game") || return 1
+    cmd=$(_scope_restore "$context")
+    assert_eq yes "${cmd:+yes}" "peer commit allows restore" || return 1
+    echo later >> "$s/README.md"
+    git -C "$s" commit -qam later || return 1
+    bash -c "$cmd" || return 1
+    assert_eq edited "$(cat "$s/game/README.md")" "later peer commit still allows restore" || return 1
+    assert_eq later "$(tail -1 "$s/README.md")" "restore leaves peer alone" || return 1
+}
+
+test_member_recovery_refuses_changed_folder() {
+    local s="$CLAUDE_SESSION_DIR" context cmd
+    _scope_member game || return 1
+    _scope_save "$s/game" || return 1
+    context=$(_scope_resume "$s/game") || return 1
+    cmd=$(_scope_restore "$context")
+    echo committed > "$s/game/README.md"
+    git -C "$s" add game/README.md && git -C "$s" commit -qm member || return 1
+    assert_eq "REFUSED: HEAD changed in this session. Restore per file." "$(bash -c "$cmd")" "late member commit blocks restore" || return 1
+    context=$(_scope_resume "$s/game") || return 1
+    assert_eq "" "$(_scope_restore "$context")" "member commit blocks offer" || return 1
+    assert_eq committed "$(cat "$s/game/README.md")" "member commit survives" || return 1
+}
+
+test_unborn_recovery_rechecks_first_commit() {
+    local s="$CLAUDE_SESSION_DIR" context cmd
+    git -C "$s" symbolic-ref HEAD refs/heads/unborn || return 1
+    _scope_save "$s" || return 1
+    context=$(_scope_resume "$s") || return 1
+    assert_eq "The snapshot was taken before the first commit." "$(grep '^The snapshot was taken' <<< "$context")" "unborn snapshot explained" || return 1
+    cmd=$(_scope_restore "$context")
+    git -C "$s" commit -qm first || return 1
+    assert_eq "REFUSED: HEAD changed in this session. Restore per file." "$(bash -c "$cmd")" "first commit blocks restore" || return 1
+    git -C "$s" rev-parse --verify "$_scope_ref" >/dev/null || return 1
+}
+
+test_parent_recovery_checks_members_twice() {
+    local s="$CLAUDE_SESSION_DIR" context cmd
+    _scope_save "$s" || return 1
+    context=$(_scope_resume "$s") || return 1
+    cmd=$(_scope_restore "$context")
+    _scope_member game || return 1
+    assert_eq "REFUSED: nested sessions changed or could not be checked. Restore per file." "$(bash -c "$cmd")" "late adoption blocks restore" || return 1
+    context=$(_scope_resume "$s") || return 1
+    assert_eq "Nested sessions changed or could not be checked. Restore per file." "$(grep '^Nested sessions' <<< "$context")" "adoption blocks offer" || return 1
+    assert_eq "" "$(_scope_restore "$context")" "no whole-session command" || return 1
+}
+
+test_parent_recovery_preserves_member_and_vault() {
+    local s="$CLAUDE_SESSION_DIR" context cmd
+    _scope_member 'art[1]' || return 1
+    mkdir "$s/vault" && ln -s ../../vault "$s/art[1]/.cs/private" || return 1
+    touch "$s/art[1]/file" "$s/vault/file"
+    git -C "$s" add -A && git -C "$s" commit -qm files || return 1
+    _scope_save "$s" || return 1
+    echo committed > "$s/art[1]/file"
+    echo committed > "$s/vault/file"
+    git -C "$s" --literal-pathspecs commit -qm excluded -- 'art[1]/file' vault/file || return 1
+    echo member > "$s/art[1]/file"
+    echo private > "$s/vault/file"
+    echo lost > "$s/README.md"
+    context=$(_scope_resume "$s") || return 1
+    assert_eq "README.md" "$(sed -n '/^--- CRASH RECOVERY:/,/^Diff summary:/{ /^--- CRASH RECOVERY:/d; /^Diff summary:/d; /^$/d; p; }' <<< "$context")" "discovery excludes member and vault commits" || return 1
+    cmd=$(_scope_restore "$context")
+    bash -c "$cmd" || return 1
+    assert_eq member "$(cat "$s/art[1]/file")" "member survives restore" || return 1
+    assert_eq private "$(cat "$s/vault/file")" "vault survives restore" || return 1
+    assert_eq edited "$(cat "$s/README.md")" "parent restored" || return 1
+}
+
+test_recovery_reports_but_leaves_deletions() {
+    local s="$CLAUDE_SESSION_DIR" context cmd
+    unlink "$s/.cs/memory/narrative.md" || return 1
+    _scope_save "$s" || return 1
+    echo current > "$s/.cs/memory/narrative.md"
+    echo lost > "$s/README.md"
+    context=$(_scope_resume "$s") || return 1
+    assert_eq "Deleted in snapshot (restore leaves these files in place): .cs/memory/narrative.md" "$(grep '^Deleted in snapshot' <<< "$context")" "deletions listed separately" || return 1
+    cmd=$(_scope_restore "$context")
+    assert_eq yes "${cmd:+yes}" "mixed changes offer restore" || return 1
+    bash -c "$cmd" || return 1
+    assert_eq edited "$(cat "$s/README.md")" "restore applies saved edit" || return 1
+    assert_eq current "$(cat "$s/.cs/memory/narrative.md")" "restore never deletes" || return 1
+}
+
+test_recovery_keeps_ref_on_git_error() {
+    local s="$CLAUDE_SESSION_DIR" context blob
+    blob=$(git -C "$s" hash-object -w README.md) || return 1
+    git -C "$s" update-ref "$_scope_ref" "$blob" || return 1
+    context=$(_scope_resume "$s") || return 1
+    assert_eq "CRASH RECOVERY: Git could not inspect the snapshot. Kept $_scope_ref for manual review." "$(sed -n 's/^--- \(CRASH RECOVERY:.*\)/\1/p' <<< "$context")" "inspection failure explained" || return 1
+    assert_eq "$blob" "$(git -C "$s" rev-parse "$_scope_ref")" "failed discovery keeps ref" || return 1
+}
+
+run_test test_member_recovery_checks_only_member_history
+run_test test_member_recovery_refuses_changed_folder
+run_test test_unborn_recovery_rechecks_first_commit
+run_test test_parent_recovery_checks_members_twice
+run_test test_parent_recovery_preserves_member_and_vault
+run_test test_recovery_reports_but_leaves_deletions
+run_test test_recovery_keeps_ref_on_git_error
+
 run_test test_autosave_creates_shadow_ref
 run_test test_autosave_keeps_edits_when_git_ignores_cs
 run_test test_autosave_does_not_touch_main
@@ -1537,5 +1747,243 @@ test_autosave_in_a_worktree_ignores_the_bases_lock_and_honours_its_own() {
 
 run_test test_autosave_works_in_linked_worktree
 run_test test_autosave_in_a_worktree_ignores_the_bases_lock_and_honours_its_own
+
+test_parent_case_rename() {
+    local s="$CLAUDE_SESSION_DIR" context cmd
+    _scope_member Game || return 1
+    if ! [ "$s/Game" -ef "$s/game" ]; then
+        echo "SKIP: case-only member rename requires a case-insensitive volume"
+        return 77
+    fi
+    git -C "$s" config core.ignorecase true || return 1
+    echo old > "$s/Game/file"
+    git -C "$s" add -A && git -C "$s" commit -qm member || return 1
+    echo staged > "$s/Game/file"
+    echo new > "$s/Game/new"
+    git -C "$s" add -A || return 1
+    mv "$s/Game" "$s/game" || return 1
+    _assert_autosave_tree $'.cs/memory/narrative.md\nGame/file\nREADME.md' "case rename excludes staged additions" || return 1
+    assert_eq old "$(git -C "$s" show "$_scope_ref:Game/file")" "base member content" || return 1
+    echo current > "$s/game/file"
+    context=$(_scope_resume "$s") || return 1
+    cmd=$(_scope_restore "$context")
+    assert_eq yes "${cmd:+yes}" "unambiguous rename permits restore" || return 1
+    bash -c "$cmd" || return 1
+    assert_eq current "$(cat "$s/game/file")" "case rename preserves member" || return 1
+    assert_eq staged "$(git -C "$s" show :Game/file)" "member index preserved" || return 1
+}
+run_test test_parent_case_rename
+
+test_recovery_refuses_directory_conflicts() {
+    local s="$CLAUDE_SESSION_DIR" context cmd
+    mkdir "$s/item" || return 1
+    echo saved > "$s/item/file"
+    _scope_save "$s" || return 1
+    context=$(_scope_resume "$s") || return 1
+    cmd=$(_scope_restore "$context")
+    unlink "$s/item/file" && rmdir "$s/item" || return 1
+    echo live > "$s/item"
+    context=$(_scope_resume "$s") || return 1
+    assert_eq "File and directory paths conflict. Restore per file." "$(grep '^File and directory' <<< "$context")" "file blocks directory" || return 1
+    assert_eq "" "$(_scope_restore "$context")" "no destructive restore" || return 1
+    assert_eq "REFUSED: File and directory paths conflict. Restore per file." "$(bash -c "$cmd")" "late conflict blocks restore" || return 1
+    assert_eq live "$(cat "$s/item")" "file survives" || return 1
+    _scope_save "$s" || return 1
+    unlink "$s/item" && mkdir "$s/item" || return 1
+    context=$(_scope_resume "$s") || return 1
+    assert_eq "File and directory paths conflict. Restore per file." "$(grep '^File and directory' <<< "$context")" "directory blocks file" || return 1
+    assert_eq "" "$(_scope_restore "$context")" "no directory replacement" || return 1
+}
+run_test test_recovery_refuses_directory_conflicts
+
+test_restore_pins_verified_snapshot() {
+    local s="$CLAUDE_SESSION_DIR" context cmd first second
+    _scope_save "$s" || return 1
+    first=$(git -C "$s" rev-parse "$_scope_ref") || return 1
+    context=$(_scope_resume "$s") || return 1
+    cmd=$(_scope_restore "$context")
+    echo newer > "$s/other"
+    _scope_save "$s" || return 1
+    second=$(git -C "$s" rev-parse "$_scope_ref") || return 1
+    git -C "$s" update-ref "$_scope_ref" "$first" || return 1
+    unlink "$s/other" || return 1
+    echo lost > "$s/README.md"
+    (
+        git() {
+            if [ "$3" = checkout ]; then
+                command git -C "$s" update-ref "$_scope_ref" "$second" || return 1
+            fi
+            command git "$@"
+        }
+        eval "$cmd"
+    ) 2>/dev/null && return 1
+    assert_eq edited "$(cat "$s/README.md")" "restored the inspected edit" || return 1
+    assert_eq "" "$(git -C "$s" ls-files other)" "later snapshot never checked out" || return 1
+    assert_eq "$second" "$(git -C "$s" rev-parse "$_scope_ref")" "discard preserves newer snapshot" || return 1
+}
+run_test test_restore_pins_verified_snapshot
+
+test_snapshot_walk_loses_root_access() {
+    local rc=0
+    _scope_member game || return 1
+    touch "$CLAUDE_SESSION_DIR/game/file"
+    mkdir "$TEST_TMPDIR/bin" || return 1
+    cat > "$TEST_TMPDIR/bin/perl" <<'STUB'
+#!/bin/bash
+set -euo pipefail
+"$REAL_PERL" "$@"
+case "$*" in *"opendir my"*) chmod 000 "$CS_SESSIONS_ROOT" ;; esac
+STUB
+    chmod +x "$TEST_TMPDIR/bin/perl" || return 1
+    REAL_PERL=$(command -v perl) PATH="$TEST_TMPDIR/bin:$PATH" _scope_save "$CLAUDE_SESSION_DIR" || rc=1
+    if [ -r "$CS_SESSIONS_ROOT" ]; then
+        echo "SKIP: directory permissions do not prevent listing"
+        rc=77
+    fi
+    chmod 700 "$CS_SESSIONS_ROOT" || return 1
+    [ "$rc" = 0 ] || return "$rc"
+    assert_eq "" "$(git -C "$CLAUDE_SESSION_DIR" for-each-ref --format='%(refname)' "$_scope_ref")" "access lost after listing skips snapshot" || return 1
+}
+run_test test_snapshot_walk_loses_root_access
+
+test_snapshot_failed_base_keeps_previous_ref() {
+    local s="$CLAUDE_SESSION_DIR" previous real_git
+    _scope_member game || return 1
+    _scope_save "$s/game" || return 1
+    previous=$(git -C "$s" rev-parse "$_scope_ref") || return 1
+    real_git=$(command -v git) || return 1
+    mkdir "$TEST_TMPDIR/bin" || return 1
+    cat > "$TEST_TMPDIR/bin/git" <<'STUB'
+#!/bin/bash
+set -euo pipefail
+if [ "$*" = "rev-parse -q --verify HEAD" ]; then
+    touch "$CS_SESSIONS_ROOT/failed"
+    exit 128
+fi
+exec "$REAL_GIT" "$@"
+STUB
+    chmod +x "$TEST_TMPDIR/bin/git" || return 1
+    echo new > "$s/game/new"
+    REAL_GIT="$real_git" PATH="$TEST_TMPDIR/bin:$PATH" _scope_save "$s/game" || return 1
+    [ -f "$CS_SESSIONS_ROOT/failed" ] || return 1
+    assert_eq "$previous" "$(git -C "$s" rev-parse "$_scope_ref")" "failed HEAD lookup preserves prior snapshot" || return 1
+}
+run_test test_snapshot_failed_base_keeps_previous_ref
+
+test_recovery_only_deletions() {
+    local s="$CLAUDE_SESSION_DIR" context discard snapshot
+    unlink "$s/.cs/memory/narrative.md" || return 1
+    printf '{"session_id":"%s","tool_name":"Write","tool_input":{"file_path":"%s/README.md"}}\n' "$_scope_id" "$s" |
+        bash "$HOOKS_DIR/autosave-commits.sh" || return 1
+    snapshot=$(git -C "$s" rev-parse "$_scope_ref") || return 1
+    echo current > "$s/.cs/memory/narrative.md"
+    context=$(_scope_resume "$s") || return 1
+    assert_eq "Only deletions were recorded. There is nothing to restore." "$(grep '^Only deletions' <<< "$context")" "no restorable changes" || return 1
+    assert_eq "" "$(_scope_restore "$context")" "no empty checkout" || return 1
+    discard=$(sed -n 's/^To discard, run: //p' <<< "$context")
+    assert_eq "$(printf 'git -C %q update-ref -d %s %s' "$s" "$_scope_ref" "$snapshot")" "$discard" "discard inspected snapshot" || return 1
+    bash -c "$discard" || return 1
+    assert_eq current "$(cat "$s/.cs/memory/narrative.md")" "deleted file survives discard" || return 1
+}
+run_test test_recovery_only_deletions
+
+test_recent_files_follow_member_history() {
+    local s="$CLAUDE_SESSION_DIR" context
+    _scope_member game || return 1
+    echo own > "$s/game/file"
+    git -C "$s" add game/file && git -C "$s" commit -qm member || return 1
+    echo peer > "$s/README.md"
+    git -C "$s" commit -qm peer -- README.md || return 1
+    context=$(_scope_resume "$s/game") || return 1
+    assert_eq "Recent commits: 1 in last 7 days (file)" "$(grep '^Recent commits:' <<< "$context")" "peer commit cannot hide member files" || return 1
+}
+run_test test_recent_files_follow_member_history
+
+test_recovery_allows_gitlink_directory() {
+    local s="$CLAUDE_SESSION_DIR" context cmd oid
+    mkdir -p "$s/vendor/lib" || return 1
+    oid=$(git -C "$s" rev-parse HEAD) || return 1
+    git -C "$s" update-index --add --cacheinfo 160000 "$oid" vendor/lib || return 1
+    git -C "$s" commit -qm gitlink || return 1
+    _scope_save "$s" || return 1
+    assert_eq "160000 commit $oid"$'\tvendor/lib' "$(git -C "$s" ls-tree "$_scope_ref" vendor/lib)" "snapshot retains gitlink" || return 1
+    echo lost > "$s/README.md"
+    context=$(_scope_resume "$s") || return 1
+    cmd=$(_scope_restore "$context")
+    assert_eq yes "${cmd:+yes}" "gitlink directory allows restore" || return 1
+    bash -c "$cmd" || return 1
+    assert_eq edited "$(cat "$s/README.md")" "restore applies the parent edit" || return 1
+    assert_eq "160000 $oid 0"$'\tvendor/lib' "$(git -C "$s" ls-files -s vendor/lib)" "index retains gitlink" || return 1
+}
+run_test test_recovery_allows_gitlink_directory
+
+test_ignored_member_snapshot() {
+    local s="$CLAUDE_SESSION_DIR" m=sub/member
+    mkdir -p "$s/$m/.cs" && ln -s "$s/$m" "$CS_SESSIONS_ROOT/member" || return 1
+    echo base > "$s/$m/m.txt"
+    git -C "$s" add "$m/m.txt" && git -C "$s" commit -qm member || return 1
+    mkdir -p "$s/.git/info" || return 1
+    echo 'sub/member/' >> "$s/.git/info/exclude"
+    echo modified > "$s/$m/m.txt"
+    echo peer > "$s/README.md"
+    _scope_save "$s/$m" || return 1
+    assert_eq $'.cs/memory/narrative.md\nREADME.md\nsub/member/m.txt' "$(git -C "$s" ls-tree -r --name-only "$_scope_ref")" "ignored member snapshots tracked files only" || return 1
+    assert_eq $'M\tsub/member/m.txt' "$(git -C "$s" diff --name-status HEAD "$_scope_ref")" "only the tracked member edit changed" || return 1
+    assert_eq modified "$(git -C "$s" show "$_scope_ref:$m/m.txt")" "saved member content" || return 1
+}
+run_test test_ignored_member_snapshot
+
+test_ignored_member_without_tracked_files() {
+    local s="$CLAUDE_SESSION_DIR"
+    _scope_member game || return 1
+    echo 'game/' > "$s/.gitignore"
+    _scope_save "$s/game" || return 1
+    assert_eq $'.cs/memory/narrative.md\nREADME.md' "$(git -C "$s" ls-tree -r --name-only "$_scope_ref")" "ignored untracked member still saves the base" || return 1
+}
+run_test test_ignored_member_without_tracked_files
+
+test_failed_add_preserves_snapshot() {
+    local s="$CLAUDE_SESSION_DIR" previous real_git
+    _scope_save "$s" || return 1
+    previous=$(git -C "$s" rev-parse "$_scope_ref") || return 1
+    real_git=$(command -v git) || return 1
+    mkdir "$TEST_TMPDIR/bin" || return 1
+    cat > "$TEST_TMPDIR/bin/git" <<'STUB'
+#!/bin/bash
+set -euo pipefail
+if [ "$1" = add ]; then
+    echo "fixture add failure" >&2
+    exit 1
+fi
+exec "$REAL_GIT" "$@"
+STUB
+    chmod +x "$TEST_TMPDIR/bin/git" || return 1
+    REAL_GIT="$real_git" PATH="$TEST_TMPDIR/bin:$PATH" _scope_save "$s" 2>"$TEST_TMPDIR/err" || return 1
+    assert_eq $'fixture add failure\ncs: autosave skipped because git add failed. The snapshot ref was left unchanged.' "$(cat "$TEST_TMPDIR/err")" "add failure reported" || return 1
+    assert_eq "$previous" "$(git -C "$s" rev-parse "$_scope_ref")" "failed add preserves previous ref" || return 1
+}
+run_test test_failed_add_preserves_snapshot
+
+test_older_library_preserves_parent_autosave() {
+    local s="$CLAUDE_SESSION_DIR" hooks="$TEST_TMPDIR/old-hooks" context
+    mkdir "$hooks" || return 1
+    cp "$HOOKS_DIR/autosave-commits.sh" "$HOOKS_DIR/session-start.sh" "$HOOKS_DIR/cs-resolve.sh" "$HOOKS_DIR/cs-shared.sh" "$hooks/" || return 1
+    # Model a kept library without the unit 3 helpers, even in a source
+    # archive whose checkout has no history.
+    echo 'unset -f _autosave_pwd _autosave_nested_sessions _autosave_members_match _autosave_restore_paths_ok' >> "$hooks/cs-shared.sh"
+    local HOOKS_DIR="$hooks"
+    _scope_member game || return 1
+    echo own > "$s/game/file"
+    _assert_autosave_tree $'.cs/memory/narrative.md\nREADME.md\ngame/file' "old library still saves the parent tree" || return 1
+    assert_eq "" "$(git -C "$s" log -1 --format=%B "$_scope_ref" | grep '^cs-nested:' || true)" "fallback records no members" || return 1
+    context=$(_scope_resume "$s") || return 1
+    assert_eq "Nested sessions could not be checked. Restore per file." "$(grep '^Nested sessions' <<< "$context")" "missing walk explained for parent" || return 1
+    assert_eq "" "$(_scope_restore "$context")" "no unchecked parent restore" || return 1
+    _scope_save "$s/game" || return 1
+    context=$(_scope_resume "$s/game") || return 1
+    assert_eq "Nested sessions could not be checked. Restore per file." "$(grep '^Nested sessions' <<< "$context")" "missing walk explained for member" || return 1
+    assert_eq "" "$(_scope_restore "$context")" "no unchecked member restore" || return 1
+}
+run_test test_older_library_preserves_parent_autosave
 
 report_results

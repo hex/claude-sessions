@@ -137,24 +137,30 @@ esac
 # snapshot: even ELOOP can mean a long chain to a vault git can reach.
 _autosave_vault_links() {
     perl -e '
-        my ($meta, $names) = @ARGV;
-        for my $name (split " ", $names) {
-            my $path = "$meta/$name";
-            if (lstat($path)) {
-                next unless -l _;
-                if (stat($path)) {
-                    print "$name\n" if -d _;
-                    next;
+        my @names = split " ", shift;
+        for my $i (0 .. $#ARGV) {
+            for my $name (@names) {
+                my $path = "$ARGV[$i]/$name";
+                if (lstat($path)) {
+                    next unless -l _;
+                    if (stat($path)) {
+                        print "$i:$name\n" if -d _;
+                        next;
+                    }
                 }
+                exit 1 unless $!{ENOENT} || $!{ENOTDIR};
             }
-            exit 1 unless $!{ENOENT} || $!{ENOTDIR};
         }
-    ' -- "$META_DIR" "$CS_VAULT_LINKS narrative-archive"
+    ' -- "$CS_VAULT_LINKS narrative-archive" "$@"
 }
 
 # Print the physical folder a vault link names.
 _autosave_vault_folder() {
     local path="$1" link parent entry hops=0
+    if [ -x "$path" ]; then
+        cd -P -- "$path" && "$PHYSICAL_PWD" -P
+        return $?
+    fi
     while [ -L "$path" ]; do
         hops=$((hops + 1))
         [ "$hops" -le 40 ] || return 1
@@ -185,6 +191,58 @@ _autosave_vault_folder() {
     return 1
 }
 
+# Build git add's arguments, literal reset paths and scope trailers together.
+# The first character is escaped too: git would otherwise treat an ignored
+# directory in a fixed prefix as an explicit request to add it.
+_autosave_exclude() {  # repository-relative path, optional trailer
+    local dir="$1" pattern escaped
+    pattern=${dir//\\/\\\\}
+    pattern=${pattern//\[/\\[}
+    pattern=${pattern//\]/\\]}
+    pattern=${pattern//\*/\\*}
+    pattern=${pattern//\?/\\?}
+    [[ "$pattern" == \\* ]] || pattern="\\$pattern"
+    paths+=(":(top,exclude,glob)$pattern" ":(top,exclude,glob)$pattern/**")
+    resets+=("$dir")
+    if [ -n "${2:-}" ]; then
+        escaped=${pattern//%/%25}
+        trailers="$trailers
+$2: ${escaped//$'\n'/%0A}"
+    fi
+}
+
+_autosave_pathspec() {  # physical top and session, both with trailing slash
+    local top="$1" session="$2" nested dir links pair target
+    local metas=("$META_DIR")
+    trailers=""
+    resets=()
+    if [ "$SESSION_DIR" -ef "$top" ]; then
+        paths=(':/')
+        # A kept pre-scope library has no walk. Preserve its parent save,
+        # but never fall back after an available walk reports an error.
+        nested=""
+        if command -v _autosave_nested_sessions >/dev/null 2>&1; then
+            nested=$(_autosave_nested_sessions "$top" "${CS_SESSIONS_ROOT:-${HOME:-/nonexistent}/.claude-sessions}" "$base") || return 1
+        fi
+        while IFS= read -r dir; do
+            [ -n "$dir" ] || continue
+            _autosave_exclude "$dir" cs-nested
+            metas+=("$top$dir/.cs")
+        done <<< "$nested"
+    else
+        paths=(.)
+    fi
+    _autosave_exclude "${session#"$top"}.cs/vault-mnt"
+    links=$(_autosave_vault_links "${metas[@]}") || return 1
+    for pair in $links; do
+        target=$(_autosave_vault_folder "${metas[${pair%%:*}]}/${pair#*:}" && printf x) || return 1
+        target="${target%?x}"
+        [[ "$session" != "${target%/}/"* ]] || return 1
+        [[ "$target" != "$session"* ]] || _autosave_exclude "${target#"$top"}" cs-excluded
+    done
+    return 0
+}
+
 # Autosave to shadow ref using git plumbing (does not touch HEAD or main branch)
 # Fires on ALL Write/Edit — protects all files, not just the narrative
 autosave_to_shadow_ref() {
@@ -194,9 +252,22 @@ autosave_to_shadow_ref() {
     # integrate can fast-forward HEAD while the snapshot is in flight; a label
     # read afterwards would claim the old tree sits on the new HEAD, which is
     # exactly the stale-snapshot case the cs-base trailer exists to expose.
-    # Absent (unborn HEAD) => no trailer, which recovery reads as "unknown base"
-    # and refuses the blanket restore.
-    base=$(git rev-parse -q --verify HEAD 2>/dev/null || true)
+    # No cs-base trailer before the first commit.
+    local branch
+    if base=$(git rev-parse -q --verify HEAD 2>/dev/null); then
+        [ -n "$base" ] || return 0
+    else
+        [ "$?" = 1 ] || return 0
+        branch=$(git symbolic-ref -q HEAD 2>/dev/null) || return 0
+        # Only a missing branch is unborn. A failed lookup of an existing
+        # branch must not replace the previous snapshot with an empty base.
+        if git show-ref --verify --quiet "$branch" 2>/dev/null; then
+            return 0
+        else
+            [ "$?" = 1 ] || return 0
+        fi
+        base=""
+    fi
 
     # Serialise against `cs <base> -integrate-feature`, which holds the same
     # directory while it merges and fast-forwards the base. Skip, never wait:
@@ -218,18 +289,12 @@ autosave_to_shadow_ref() {
 
         TIMESTAMP=$(date '+%Y-%m-%d %H:%M:%S')
 
-        # On APFS bash's pwd -P can keep the case typed in a link. The
-        # external pwd gives both paths the spelling git lists on disk.
-        # NixOS and Guix provide pwd on PATH without a /bin/pwd.
-        if [[ -x /bin/pwd ]]; then
-            PHYSICAL_PWD=/bin/pwd
+        # A member needs only its own root if the shared walk is absent.
+        if command -v _autosave_pwd >/dev/null 2>&1; then
+            _autosave_pwd || exit 0
         else
             PHYSICAL_PWD=$(type -P pwd) || exit 0
         fi
-
-        # git add stages from the repository top, even when the session
-        # is below it. Compare physical paths with a final slash so a
-        # directory matches itself and its descendants, including at /.
         session=$("$PHYSICAL_PWD" -P 2>/dev/null && printf x) || exit 0
         session="${session%?x}"
         session="${session%/}/"
@@ -239,46 +304,42 @@ autosave_to_shadow_ref() {
         top="${top%/}/"
         [[ "$session" == "$top"* ]] || exit 0
 
-        # Stage all current files in the temporary index, except an encrypted
-        # session's mounted volume: its blobs would land in plaintext
-        # .git/objects, pinned by the autosave ref. The ignore entry for
-        # .cs/vault-mnt/ is not enough: a worktree never runs the migration
-        # that adds it, and a mount can sit elsewhere in the tree. So the
-        # conventional mount and every link target inside this tree are
-        # excluded here. An exclude cannot drop a path the index
-        # already tracks; a freshly mounted volume is untracked.
-        vault_dirs=("${session#"$top"}.cs/vault-mnt")
-        vault_links=$(_autosave_vault_links 2>/dev/null) || exit 0
-        for sub in $vault_links; do
-            target=$(_autosave_vault_folder "$META_DIR/$sub" 2>/dev/null && printf x) || exit 0
-            target="${target%?x}"
-            [[ "$session" != "${target%/}/"* ]] || exit 0
-            [[ "$target" != "$top"* ]] || vault_dirs+=("${target#"$top"}")
-        done
-        # git add treats an ignored directory in a pathspec's literal
-        # prefix as explicitly requested, even for an exclusion. Escape
-        # glob characters and the first character to leave no fixed prefix.
-        # Keep Unicode sequences together so git can precompose them on macOS.
-        excludes=()
-        for dir in "${vault_dirs[@]}"; do
-            pattern=$(printf '%s\n' "$dir" | env LC_ALL=C sed 's/[][?*\\]/\\&/g; 1s/^[^\\]/\\&/' 2>/dev/null && printf x) || exit 0
-            pattern="${pattern%?x}"
-            excludes+=(":(top,exclude,glob)$pattern" ":(top,exclude,glob)$pattern/**")
-        done
-
-        # Create temporary index from current index
-        TEMP_INDEX=$(mktemp "${TMPDIR:-/tmp}/cs-autosave.XXXXXX" 2>/dev/null) || exit 0
-        cp "$GIT_DIR/index" "$TEMP_INDEX" 2>/dev/null || { rm -f "$TEMP_INDEX"; exit 0; }
-        GIT_INDEX_FILE="$TEMP_INDEX" git add -A -- ':/' "${excludes[@]}" 2>/dev/null || { rm -f "$TEMP_INDEX"; exit 0; }
-
-        # Write tree object from temporary index
+        _autosave_pathspec "$top" "$session" 2>/dev/null || exit 0
+        TEMP_INDEX=$(mktemp "${TMPDIR:-/tmp}/cs-autosave.XXXXXX") || exit 0
+        if ! (
+            export GIT_INDEX_FILE="$TEMP_INDEX"
+            if [ -z "$base" ]; then
+                git read-tree --empty || exit 1
+            elif [ "$SESSION_DIR" -ef "$top" ]; then
+                cp "$GIT_DIR/index" "$TEMP_INDEX" || exit 1
+                git --literal-pathspecs reset -q "$base" -- "${resets[@]}" || exit 1
+            else
+                git read-tree "$base" || exit 1
+            fi 2>/dev/null
+            add_mode=-A
+            if [ ! "$SESSION_DIR" -ef "$top" ] && git check-ignore -q --no-index .; then
+                # -A rejects an ignored root. Update tracked paths only,
+                # leaving the base intact when there is nothing to update.
+                count=$(git ls-files -- "${paths[@]}" | wc -l) || exit 1
+                [ "$count" -gt 0 ] || exit 0
+                add_mode=-u
+            fi
+            if ! git add "$add_mode" -- "${paths[@]}"; then
+                echo "cs: autosave skipped because git add failed. The snapshot ref was left unchanged." >&2
+                exit 1
+            fi
+        ); then
+            rm -f "$TEMP_INDEX"
+            exit 0
+        fi
         tree=$(GIT_INDEX_FILE="$TEMP_INDEX" git write-tree 2>/dev/null) || { rm -f "$TEMP_INDEX"; exit 0; }
         rm -f "$TEMP_INDEX"
 
         msg="autosave: $TIMESTAMP"
-        [ -n "$base" ] && msg="$msg
-
-cs-base: $base"
+        [ -z "$base" ] || trailers="
+cs-base: $base$trailers"
+        [ -z "$trailers" ] || msg="$msg
+$trailers"
 
         # Chain onto this conversation's previous autosave if it exists
         parent=$(git rev-parse -q --verify "$SESSION_REF" 2>/dev/null || true)

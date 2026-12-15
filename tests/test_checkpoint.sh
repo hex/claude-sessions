@@ -240,6 +240,22 @@ echo "cs checkpoint tests"
 echo "==================="
 echo ""
 
+test_checkpoint_lists_only_member_changes() {
+    local s="$CLAUDE_SESSION_DIR" member="$CLAUDE_SESSION_DIR/game" changes
+    mkdir -p "$member/.cs/local" || return 1
+    echo first > "$member/file"
+    echo game/.cs/ >> "$s/.git/info/exclude"
+    git -C "$s" add game/file && git -C "$s" commit -qm game || return 1
+    echo edited > "$member/file"
+    echo peer >> "$s/CLAUDE.md"
+    CLAUDE_SESSION_NAME=game CLAUDE_SESSION_DIR="$member" CLAUDE_SESSION_META_DIR="$member/.cs" \
+        "$CS_BIN" -checkpoint alpha >/dev/null || return 1
+    changes=$(awk '/^```$/ { if (inside) exit; inside=1; next } inside' "$member"/.cs/checkpoints/*-alpha.md) || return 1
+    assert_eq " M game/file" "$changes" "checkpoint omits the peer edit" || return 1
+}
+
+run_test test_checkpoint_lists_only_member_changes
+
 run_test test_checkpoint_creates_file
 run_test test_checkpoint_filename_has_timestamp
 run_test test_checkpoint_includes_label

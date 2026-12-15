@@ -211,6 +211,52 @@ edited anywhere keeps its text; one that still passes a secret as
 `--token "$(cs -secrets get ...)"` gets a warning naming the file, once for a
 given text (`.cs/local/secrets-section-warned`).
 
+## Autosave and crash recovery
+
+Each conversation saves a snapshot under
+`refs/worktree/cs/session/<uuid>` after a Write or Edit. A session in a
+repository subfolder saves the working files under that folder. Everything
+outside it stays at the recorded commit. Its checkpoint lists changes in
+that folder only. If Git ignores the member folder, autosave still records
+changes to tracked files there. If `git add` fails, the hook reports the
+error and keeps the previous snapshot.
+
+A session at the repository root leaves each nested session's folder at
+its committed version, even when the member has staged changes. It also
+leaves out changes under vault mounts and in-repository vault targets of
+both the root session and its members. Before the first commit, the
+snapshot starts empty. If cs cannot check the sessions directory or an
+entry in it, it skips that root snapshot. A dangling link is harmless.
+If an older installed shared library lacks the nested session check, the
+root snapshot can include member edits. Recovery then requires per-file
+review until the library is updated.
+After a case-only rename, cs excludes the member under its disk, index
+and committed spellings. Ambiguous spellings stop the root snapshot and
+require per-file recovery. If Git cannot determine the base commit, cs
+keeps the previous snapshot.
+
+The snapshot commit records the base commit in `cs-base:` when one exists.
+Each `cs-nested:` line names an excluded member folder and each
+`cs-excluded:` line names a vault target. Paths use Git's escaped exclusion
+patterns. The conventional `.cs/vault-mnt` mount is always excluded.
+
+On reopening, cs compares the saved paths with HEAD, or with an empty
+tree before the first commit. A failed comparison keeps the snapshot for
+inspection. The restore command checks the session's history again when
+you run it. A peer's commit outside the session's scope leaves the restore
+available. A commit that changed the session's own paths, a first commit
+after an unborn snapshot, or a change in nested membership requires
+per-file review. An offline vault alone does not count as a membership
+change.
+
+Restoring can overwrite current edits in the saved scope. It leaves files
+deleted in the snapshot in place and lists those deletions separately.
+The command checks out the exact commit you reviewed. If a file would
+have to replace a directory or vice versa, cs asks you to restore per
+file. When every change is a deletion, cs offers only discard.
+Discarding removes the inspected snapshot reference without changing
+working files.
+
 ## Machine-local files (`.cs/local/`, gitignored)
 
 An [encrypted session](#encrypted-sessions) keeps the content files among these

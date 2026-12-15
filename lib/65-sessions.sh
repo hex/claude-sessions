@@ -99,14 +99,6 @@ search_sessions() {
     fi
 }
 
-# True when a directory is a cs session. A .cs/ directory marks the current
-# layout; a root CLAUDE.md marks a pre-.cs/ session that has not been migrated.
-# SESSIONS_ROOT also holds unrelated directories (editor config, an empty
-# worktrees holder) that carry neither.
-is_session_dir() {
-    [ -d "$1/.cs" ] || [ -f "$1/CLAUDE.md" ]
-}
-
 # Validate typed names before command substitution, which strips final
 # newlines. A new feature inherits the base's spelling. An existing feature
 # keeps its own entry, even if an older cs wrote Alpha@task under base alpha.
