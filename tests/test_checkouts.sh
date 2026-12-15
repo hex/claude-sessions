@@ -540,4 +540,31 @@ test_fenced_write_intersections() (
 
 run_test test_fenced_write_intersections
 
+_reservation_fixture() {
+    _load_claim_reader || return 1
+    error() { printf 'Error: %s\n' "$1" >&2; exit 1; }
+    cs_session_running() { [ "$1" = "${running:-}" ]; }
+    folder=$(create_test_session_with_git game) || return 1
+    key=$(_checkout_key "$folder") || return 1
+    base="$SESSIONS_ROOT/.checkouts/$key"
+    mkdir -p "$SESSIONS_ROOT/studio/.cs/local/jobs/"{paint,sound,other} "$folder/audio/.cs" || return 1
+    ln -s "$folder/audio" "$SESSIONS_ROOT/audio" || return 1
+}
+
+test_publication_generation() (
+    local folder key base first second rc=0
+    _reservation_fixture || return 1
+    ( _claim_publish "$key" "$folder" studio paint game ) || return 1
+    first=$(_claim_generation "$base") || rc=$?
+    assert_eq 0 "$rc" "exclusive generation readable" || return 1
+    ( _claim_release "$key" studio paint ) || return 1
+    ( _claim_publish "$key" "$folder" studio paint game ) || return 1
+    second=$(_claim_generation "$base") || return 1
+    rc=0
+    [ -n "$first" ] && [ -n "$second" ] && [ "$first" != "$second" ] || rc=$?
+    assert_eq 0 "$rc" "republish changes generation" || return 1
+)
+
+run_test test_publication_generation
+
 report_results
