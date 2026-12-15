@@ -2213,4 +2213,21 @@ test_fenced_uncertain_take() (
 
 run_test test_fenced_uncertain_take
 
+test_fenced_uncertain_close() (
+    _parallel_jobs || return 1
+    local id out rc=0
+    echo game > "$REPO/code/c.txt"
+    _interrupt_before_commit || return 1
+    _parallel_commit game
+    assert_eq 137 "$RC" "helper interrupted" || return 1
+    id=$(cat "$(_receipt_store)/active") || return 1
+    out=$(_parallel_close art abandoned 2>&1) || rc=$?
+    assert_eq 1 "$rc" "peer close refused" || return 1
+    assert_eq "Error: fenced operation $id is uncertain; review HEAD before using --accept-head" "$out" "close names operation" || return 1
+    assert_not_exists "$studio/.cs/local/jobs/art/outcome" "no outcome" || return 1
+    assert_file_exists "$history/studio@art/claim" "peer reserved" || return 1
+)
+
+run_test test_fenced_uncertain_close
+
 report_results
