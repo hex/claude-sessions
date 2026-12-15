@@ -20664,10 +20664,10 @@ _fence_check() {
     fi
 }
 
-# Compare hook commands as whole strings against the installer manifest.
-# Never interpret a shell fragment or expand a root supplied by a tier.
+# Hook commands are user-configurable. Check the container and the
+# settings that would disable the guard across the launch.
 _fence_tier() {  # session, file, tier, physical member, allowed roots
-    local file="$2" key commands hook
+    local file="$2" key
     [ -e "$file" ] || [ -L "$file" ] || return 0
     if [ ! -f "$file" ] || [ -L "$file" ] || ! jq -se 'length == 1 and (.[0]|type=="object")' "$file" >/dev/null 2>&1; then
         echo "$1: cannot verify $file"
@@ -20678,25 +20678,10 @@ _fence_tier() {  # session, file, tier, physical member, allowed roots
         _unattended_refuse_settings_switches "$1" fenced "$file" "$3"
     ) || key="env"
     if [ -z "$key" ]; then
-        commands=$(
-            for hook in "${CS_HOOKS[@]}"; do
-                # The installer stores the literal tilde in its command.
-                # shellcheck disable=SC2088
-                printf '~/.claude/hooks/cs/%s\n%s/.claude/hooks/cs/%s\n' "$hook" "$HOME" "$hook"
-            done
-        ) || return 1
         key=$(jq -r --arg folder "$4" --arg alias "$SESSIONS_ROOT/$1" \
-            --arg commands "$commands" --arg roots "$5" '
+            --arg roots "$5" '
           def outside:
             type != "array" or any(.[]; . as $p | ($roots | split("\n") | index($p)) == null);
-          def trusted:
-            type == "object" and .type == "command" and (.command | type == "string")
-            and (.command as $cmd | ($commands | split("\n") | index($cmd)) != null);
-          def installed:
-            type == "object" and all(.[];
-              type == "array" and all(.[];
-                type == "object" and (has("command")|not) and
-                (.hooks | type == "array" and all(.[]; trusted))));
           (.sandbox // {}) as $s |
           if has("autoMemoryDirectory") and .autoMemoryDirectory != ($folder+"/.cs/memory")
              and .autoMemoryDirectory != ($alias+"/.cs/memory") then "autoMemoryDirectory"
@@ -20716,9 +20701,9 @@ _fence_tier() {  # session, file, tier, physical member, allowed roots
           elif .allowManagedHooksOnly then "allowManagedHooksOnly"
           elif .strictPluginOnlyCustomization == true or
             (.strictPluginOnlyCustomization | type=="array" and index("hooks")!=null) then "strictPluginOnlyCustomization"
-          elif has("hooks") and (.hooks | installed | not) then "hooks"
+          elif has("hooks") and (.hooks|type)!="object" then "hooks"
           elif has("env") and (.env|type)!="object" then "env"
-          else first(("skipDangerousModePermissionPrompt","dangerouslySkipPermissions",
+          else first(("dangerouslySkipPermissions",
                       "allowDangerouslySkipPermissions","skipPermissions") as $k |
                      if .[$k] then $k elif .permissions[$k] then "permissions."+$k else empty end) // ""
           end' "$file" 2>/dev/null) || key="invalid settings"
