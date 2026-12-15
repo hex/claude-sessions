@@ -149,7 +149,18 @@ cs_append_inside "$TIMELINE_FILE" jq -nc --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ
 # Delete only the ending conversation's own autosave ref (no longer needed
 # after a clean end). A sibling conversation's ref is left untouched, so a
 # concurrent session's crash protection is never stripped by this exit.
-if [ -z "${CS_FENCE_TOP:-}" ] && git -C "$SESSION_DIR" rev-parse --git-dir >/dev/null 2>&1; then
+if [ -n "${CS_FENCE_TOP:-}" ]; then
+    # Keep a changed scope or a newer snapshot for explicit review.
+    if [[ "$SESSION_ID" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]; then
+        shadow="refs/worktree/cs/session/$SESSION_ID"
+        if snapshot=$(git -C "$SESSION_DIR" rev-parse -q --verify "$shadow^{commit}") &&
+            message=$(git -C "$SESSION_DIR" log -1 --format=%B "$snapshot") &&
+            grep -Fxq "cs-fence: $CS_FENCE_GENERATION" <<< "$message" &&
+            grep -Fxq "cs-scope: $FENCE_SCOPE" <<< "$message"; then
+            git -C "$SESSION_DIR" update-ref -d "$shadow" "$snapshot" || true
+        fi
+    fi
+elif git -C "$SESSION_DIR" rev-parse --git-dir >/dev/null 2>&1; then
     if [[ "$SESSION_ID" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]; then
         git -C "$SESSION_DIR" update-ref -d "refs/worktree/cs/session/$SESSION_ID" 2>/dev/null || true
     fi
