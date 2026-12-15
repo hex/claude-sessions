@@ -683,7 +683,12 @@ test_fenced_take() (
     printf 'draft\n' > "$folder/draft" || return 1
     git -C "$folder" add draft || return 1
     ( _claim_take "$ref" studio paint spawn game "$gen" ) || return 1
-    assert_eq "$ref"$'\037'"$gen" "$(cat "$SESSIONS_ROOT/.checkouts/.takers/game")" "token identifies generation" || return 1
+    local token_id generation expected
+    expected=$(_claim_identity "$folder") || return 1
+    assert_eq "$ref"$'\037'"$gen"$'\037'"$expected" "$(cat "$SESSIONS_ROOT/.checkouts/.takers/game")" "token identifies generation and folder" || return 1
+    _claim_token_read "$SESSIONS_ROOT/.checkouts/.takers/game" || return 1
+    assert_eq "$expected" "$token_id" "read taker identity" || return 1
+    assert_eq "$gen" "$generation" "read generation" || return 1
     assert_eq "$gen" "$(_claim_taken_field "$dir" generation)" "taken binds generation" || return 1
     assert_eq "$ref" "$(_claims_of_taker game)" "live claim found by session" || return 1
     assert_eq "$(git -C "$folder" symbolic-ref HEAD)" "$(cat "$base/fenced/branch")" "shared branch" || return 1
@@ -1077,7 +1082,7 @@ test_stale_token_recovery() (
     assert_eq 1 "$rc" "stale take blocks launch" || return 1
     assert_eq "Taker token $token points to $dir (generation $gen)." "$(printf '%s\n' "$out" | head -1)" "identify both records" || return 1
     assert_eq " && rm -- $(printf '%q' "$token")" "$(_claim_stale_token_cleanup "$dir")" "matching token cleanup" || return 1
-    printf '%s\037%s\n' "$key/fenced/studio@paint" 00000000000000000000000000000000 > "$token" || return 1
+    printf '%s\037%s\037%s\n' "$key/fenced/studio@paint" 00000000000000000000000000000000 "$(_claim_identity "$folder")" > "$token" || return 1
     assert_eq "" "$(_claim_stale_token_cleanup "$dir")" "leave other generations alone" || return 1
     assert_file_exists "$token" "no automatic removal" || return 1
 )
@@ -1227,7 +1232,7 @@ test_stray_and_replaced_tokens() (
     assert_eq "" "$out" "quiet open" || return 1
     _reserve paint game art/ || return 1
     dir="$base/fenced/studio@paint"
-    printf '%s\037%s\n' "$key/fenced/studio@paint" "$old" > "$tokens/ghost" || return 1
+    printf '%s\037%s\037%s\n' "$key/fenced/studio@paint" "$old" "$(_claim_identity "$folder")" > "$tokens/ghost" || return 1
     out=$(_claim_fenced_job_of solo 2>&1) || return 1
     assert_eq "" "$out" "different identity" || return 1
     out=$(_claim_fenced_job_of game 2>&1) || rc=$?
@@ -1245,7 +1250,7 @@ test_incomplete_missing_job() (
     gen=$(_claim_generation "$dir") || return 1
     token="$SESSIONS_ROOT/.checkouts/.takers/game"
     mkdir -p "${token%/*}" || return 1
-    printf '%s\037%s\n' "$key/fenced/studio@paint" "$gen" > "$token" || return 1
+    printf '%s\037%s\037%s\n' "$key/fenced/studio@paint" "$gen" "$(_claim_identity "$folder")" > "$token" || return 1
     rmdir "$SESSIONS_ROOT/studio/.cs/local/jobs/paint" || return 1
     out=$(_claim_check_incomplete game 2>&1) || rc=$?
     assert_eq 1 "$rc" "missing job refused" || return 1
@@ -1262,7 +1267,7 @@ test_incomplete_launch_advice() (
     gen=$(_claim_generation "$dir") || return 1
     token="$SESSIONS_ROOT/.checkouts/.takers/game"
     mkdir -p "${token%/*}" || return 1
-    printf '%s\037%s\n' "$key/fenced/studio@paint" "$gen" > "$token" || return 1
+    printf '%s\037%s\037%s\n' "$key/fenced/studio@paint" "$gen" "$(_claim_identity "$folder")" > "$token" || return 1
     source "$SCRIPT_DIR/../lib/75-launch.sh" || return 1
     out=$(_launch_checkout_gate game "$folder" "" 2>&1) || rc=$?
     assert_eq 1 "$rc" "incomplete launch refused" || return 1
@@ -1289,7 +1294,7 @@ test_missing_session_identity() (
     gen=$(_claim_generation "$dir") || return 1
     token="$SESSIONS_ROOT/.checkouts/.takers/game"
     mkdir -p "${token%/*}" || return 1
-    printf '%s\037%s\n' "$key/fenced/studio@paint" "$gen" > "$token" || return 1
+    printf '%s\037%s\037%s\n' "$key/fenced/studio@paint" "$gen" "$(_claim_identity "$folder")" > "$token" || return 1
     out=$(_claim_fenced_job_of absent 2>&1) || rc=$?
     assert_eq 2 "$rc" "missing session identity" || return 1
     assert_eq "Cannot check session folder $SESSIONS_ROOT/absent." "$out" "name the folder" || return 1
@@ -1320,7 +1325,7 @@ test_release_unlistable_takers() (
     gen=$(_claim_generation "$dir") || return 1
     token="$SESSIONS_ROOT/.checkouts/.takers/game"
     mkdir -p "${token%/*}" || return 1
-    printf '%s\037%s\n' "$key/fenced/studio@paint" "$gen" > "$token" || return 1
+    printf '%s\037%s\037%s\n' "$key/fenced/studio@paint" "$gen" "$(_claim_identity "$folder")" > "$token" || return 1
     echo 'outcome: abandoned' > "$SESSIONS_ROOT/studio/.cs/local/jobs/paint/outcome" || return 1
     chmod 000 "${token%/*}" || return 1
     if [ -r "${token%/*}" ]; then
@@ -1376,7 +1381,7 @@ test_all_unresolved_tokens() (
     tokens="$SESSIONS_ROOT/.checkouts/.takers"
     dir="$base/fenced/studio@paint"
     mkdir -p "$tokens" || return 1
-    printf '%s\037%s\n' "$key/fenced/studio@paint" "$gen" > "$tokens/alpha" || return 1
+    printf '%s\037%s\037%s\n' "$key/fenced/studio@paint" "$gen" "$(_claim_identity "$folder")" > "$tokens/alpha" || return 1
     cp "$tokens/alpha" "$tokens/beta" || return 1
     out=$(_claim_fenced_job_of game 2>&1) || rc=$?
     assert_eq 2 "$rc" "unresolved tokens block open" || return 1

@@ -3686,7 +3686,7 @@ test_fenced_incomplete_other_job() (
     base=$(_claim_dir "$CS_SESSIONS_ROOT/game") || return 1
     dir="$base/fenced/studio@paint"
     mkdir -p "$CS_SESSIONS_ROOT/.checkouts/.takers" "$jobs/other" || return 1
-    printf '%s\037%s\n' "${base##*/}/fenced/studio@paint" "$(cat "$dir/.generation")" > "$CS_SESSIONS_ROOT/.checkouts/.takers/game" || return 1
+    printf '%s\037%s\037%s\n' "${base##*/}/fenced/studio@paint" "$(cat "$dir/.generation")" "$(sed -n 's/^member-id: //p' "$dir/claim")" > "$CS_SESSIONS_ROOT/.checkouts/.takers/game" || return 1
     sed 's|write: art/|write: docs/|' "$jobs/paint/job" > "$jobs/other/job" || return 1
     cp "$jobs/paint/brief.md" "$jobs/other/brief.md" || return 1
     out=$(_in_group studio job-send other 2>&1) || rc=$?
