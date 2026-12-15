@@ -1999,6 +1999,18 @@ SH
     assert_eq refs/heads/reviewed "$(head -1 "$history/state")" "reviewed branch" || return 1
     assert_eq "$reviewed" "$(sed -n 2p "$history/state")" "matching parent" || return 1
     assert_file_exists "$history/studio@game/unrestored" "keep interrupted mark" || return 1
+    local store id moved
+    store=$(_receipt_store) || return 1
+    id=$(cat "$store/active") || return 1
+    moved=$(git -C "$REPO" rev-parse HEAD) || return 1
+    assert_not_exists "$store/$id/completion" "post-commit kill precedes completion" || return 1
+    rm "$REPO/.git/hooks/post-commit" "$TEST_TMPDIR/tools/git" || return 1
+    echo art > "$REPO/art/a.txt"
+    _parallel_commit art
+    assert_eq 1 "$RC" "peer refused after ref move" || return 1
+    assert_eq "Error: fenced operation $id is uncertain; review HEAD before using --accept-head" "$ERR" "ref moved without completion" || return 1
+    assert_eq "$moved" "$(git -C "$REPO" rev-parse HEAD)" "no second effect" || return 1
+    assert_eq "$id" "$(cat "$store/active")" "same unresolved operation" || return 1
 )
 
 run_test test_fenced_killed_review
@@ -2117,7 +2129,9 @@ SH
 
 test_fenced_replay() (
     _parallel_jobs || return 1
-    local store id sha dir="$history/studio@game" f pass
+    local store id sha dir="$history/studio@game" f pass branch gen
+    branch=$(git -C "$REPO" symbolic-ref HEAD) || return 1
+    gen=$(_claim_generation "$dir") || return 1
     store=$(_receipt_store)
     echo game > "$REPO/code/c.txt"
     echo left > "$REPO/code/left"
@@ -2141,6 +2155,7 @@ test_fenced_replay() (
         for f in left differs commits; do
             cmp -s "$store/$id/$f" "$dir/$f" || return 1
         done
+        assert_eq "$branch"$'\n'"$sha"$'\n'"$gen" "$(cat "$history/state")" "$pass branch, HEAD and generation" || return 1
         cmp -s "$store/$id/state" "$history/state" || return 1
         cmp -s "$TEST_TMPDIR/left" "$dir/left" || return 1
     done
