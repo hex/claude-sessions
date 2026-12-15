@@ -24,7 +24,8 @@ _fixture() {
     export CS_CLAUDE_MANAGED_DIR="$HOME/managed" CS_CLAUDE_MANAGED_PREFS_DIR="$HOME/prefs"
     top="$TEST_TMPDIR/repo"
     member="$top/game"
-    ref=1-2/fenced/studio@paint
+    mkdir -p "$top" || return 1
+    ref=$(_claim_identity "$top")/fenced/studio@paint
     claim=$(_claim_dir "$ref") || return 1
     job="$SESSIONS_ROOT/studio/.cs/local/jobs/paint"
     mkdir -p "$TEST_TMPDIR/pm" "$HOME/.claude" "$member/.cs/local/job/requests" "$member/art" "$claim" "$job" || return 1
@@ -37,8 +38,8 @@ _fixture() {
     ln -s "$member" "$SESSIONS_ROOT/game" || return 1
     git init -q "$top" || return 1
     printf 'game/art/\0' > "$TEST_TMPDIR/writes" || return 1
-    _claim_descriptor "$top" studio paint game gen "$TEST_TMPDIR/writes" > "$claim/claim" || return 1
-    printf 'gen\n' > "$claim/.generation"
+    _claim_descriptor "$top" studio paint game aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa "$TEST_TMPDIR/writes" > "$claim/claim" || return 1
+    printf "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n" > "$claim/.generation"
 }
 
 test_fence_platform() (
@@ -54,4 +55,23 @@ test_fence_platform() (
 )
 
 run_test test_fence_platform
+
+test_fence_policy() (
+    _fixture || return 1
+    local out rc=0
+    mkdir "$member/.cs/claude-config" || return 1
+    out=$(_fence_refusal game "$member" "$ref") || rc=$?
+    assert_eq "game: cannot verify ownership of .cs/claude-config" "$out" "config" || return 1
+    rmdir "$member/.cs/claude-config" || return 1
+    echo '{"sandbox":{"excludedCommands":[]}}' > "$HOME/.claude/settings.json"
+    assert_eq "game: sandbox.excludedCommands in $HOME/.claude/settings.json" "$(_fence_refusal game "$member" "$ref")" "excluded commands" || return 1
+    echo '{}' > "$HOME/.claude/settings.json"
+    rc=0
+    out=$(_fence_refusal game "$member" "$ref") || rc=$?
+    assert_eq 1 "$rc" "clean policy $out" || return 1
+    mkdir "$member/.git" || return 1
+    assert_eq "game: intervening .git at $member" "$(_fence_refusal game "$member" "$ref")" "nested root" || return 1
+)
+
+run_test test_fence_policy
 report_results
