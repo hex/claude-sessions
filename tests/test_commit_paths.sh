@@ -1662,4 +1662,24 @@ test_fenced_user_commit() (
 
 run_test test_fenced_user_commit
 
+
+test_fenced_rollback() (
+    _parallel_jobs || return 1
+    local h
+    h=$(cat "$history/head") || return 1
+    echo game > "$REPO/code/c.txt"
+    echo art > "$REPO/art/a.txt"
+    _hook pre-commit 'git add -u'
+    _parallel_commit game
+    assert_eq 3 "$RC" "undo unexpected paths" || return 1
+    assert_eq "$h" "$(git -C "$REPO" rev-parse HEAD)" "git restored" || return 1
+    assert_eq "$h" "$(cat "$history/head")" "shared parent unchanged" || return 1
+    rm "$REPO/.git/hooks/pre-commit" || return 1
+    _parallel_commit art
+    assert_eq 0 "$RC" "sibling may proceed" || return 1
+    assert_eq "$h" "$(git -C "$REPO" rev-parse HEAD^)" "starts from original parent" || return 1
+)
+
+run_test test_fenced_rollback
+
 report_results
