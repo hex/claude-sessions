@@ -1823,4 +1823,21 @@ test_fenced_staging() (
 
 run_test test_fenced_staging
 
+
+test_fenced_index_race() (
+    _parallel_jobs || return 1
+    local h
+    h=$(cat "$history/head") || return 1
+    echo game > "$REPO/code/c.txt"
+    echo art > "$REPO/art/a.txt"
+    _hook pre-commit 'git add -u'
+    _hook post-commit 'unset GIT_INDEX_FILE; echo user > README; git add README'
+    _parallel_commit game
+    assert_eq 5 "$RC" "ambiguous undo stays for review" || return 1
+    assert_eq user "$(git -C "$REPO" show :README)" "preserve intervening staging" || return 1
+    assert_eq "$h" "$(cat "$history/head")" "no shared advance" || return 1
+)
+
+run_test test_fenced_index_race
+
 report_results
