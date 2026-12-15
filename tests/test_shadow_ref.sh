@@ -1880,4 +1880,16 @@ test_recovery_only_deletions() {
 }
 run_test test_recovery_only_deletions
 
+test_recent_files_follow_member_history() {
+    local s="$CLAUDE_SESSION_DIR" context
+    _scope_member game || return 1
+    echo own > "$s/game/file"
+    git -C "$s" add game/file && git -C "$s" commit -qm member || return 1
+    echo peer > "$s/README.md"
+    git -C "$s" commit -qm peer -- README.md || return 1
+    context=$(_scope_resume "$s/game") || return 1
+    assert_eq "Recent commits: 1 in last 7 days (file)" "$(grep '^Recent commits:' <<< "$context")" "peer commit cannot hide member files" || return 1
+}
+run_test test_recent_files_follow_member_history
+
 report_results
