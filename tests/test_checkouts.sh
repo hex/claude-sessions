@@ -495,4 +495,26 @@ run_test test_claim_references
 run_test test_one_fenced_claim
 run_test test_mixed_checkout_claims
 
+test_fenced_launch_refused() (
+    local folder base out rc=0
+    folder=$(create_test_session_with_git game) || return 1
+    create_test_session studio >/dev/null || return 1
+    mkdir -p "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/art" || return 1
+    base="$CS_SESSIONS_ROOT/.checkouts/$(_checkout_key "$folder")"
+    _stage_fenced_claim art || return 1
+    out=$(_spawn_from_terminal game --task paint 2>&1) || rc=$?
+    assert_eq 1 "$rc" "spawn refuses" || return 1
+    assert_eq "Error: game's checkout is reserved by fenced job studio/art" "$out" "spawn names the holder" || return 1
+    assert_not_exists "$FAKE_TMUX_DIR/log" "no spawn" || return 1
+    _load_claim_reader || return 1
+    source "$SCRIPT_DIR/../lib/75-launch.sh" || return 1
+    error() { printf 'Error: %s\n' "$1" >&2; exit 1; }
+    rc=0
+    out=$(_launch_checkout_gate game "$folder" "" first 2>&1) || rc=$?
+    assert_eq 1 "$rc" "gate refuses" || return 1
+    assert_eq "Error: game's checkout is reserved by fenced job studio/art" "$out" "gate names the holder" || return 1
+)
+
+run_test test_fenced_launch_refused
+
 report_results
