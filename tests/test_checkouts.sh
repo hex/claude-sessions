@@ -1245,4 +1245,21 @@ test_incomplete_missing_job() (
 
 run_test test_incomplete_missing_job
 
+test_incomplete_launch_advice() (
+    local folder key base dir gen token out rc=0
+    _reservation_fixture || return 1
+    _reserve paint game art/ || return 1
+    dir="$base/fenced/studio@paint"
+    gen=$(_claim_generation "$dir") || return 1
+    token="$SESSIONS_ROOT/.checkouts/.takers/game"
+    mkdir -p "${token%/*}" || return 1
+    printf '%s\037%s\n' "$key/fenced/studio@paint" "$gen" > "$token" || return 1
+    source "$SCRIPT_DIR/../lib/75-launch.sh" || return 1
+    out=$(_launch_checkout_gate game "$folder" "" 2>&1) || rc=$?
+    assert_eq 1 "$rc" "incomplete launch refused" || return 1
+    assert_eq "Error: fenced take of studio/paint is incomplete. Do not retry or re-send. If the attempt has stopped and the job is not taken, run cs -group job-close paint --as abandoned in studio. This closes the job. Create it again with cs -group job-new." "$out" "same advice as send" || return 1
+)
+
+run_test test_incomplete_launch_advice
+
 report_results
