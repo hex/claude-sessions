@@ -1153,7 +1153,7 @@ test_merge_attributes_start_a_line_after_a_file_with_no_final_newline() {
 # a line of its own.
 test_merge_attributes_add_the_archive_line_beside_a_glued_one() {
     local sdir="$CS_SESSIONS_ROOT/attrs-glued" glued
-    glued='.cs/memory/narrative.*.md merge=union.cs/memory/reference_memory_archive.md merge=union'
+    glued='*.png merge=binary.cs/memory/narrative.*.md merge=union.cs/memory/reference_memory_archive.md merge=union'
     "$CS_BIN" attrs-glued < /dev/null > /dev/null 2>&1 || true
     printf '%s\n' '.cs/memory/MEMORY.md merge=ours' '.cs/timeline.jsonl merge=union' "$glued" \
         > "$sdir/.gitattributes"
