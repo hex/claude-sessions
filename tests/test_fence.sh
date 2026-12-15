@@ -305,4 +305,20 @@ test_fence_guard_errors() (
 )
 
 run_test test_fence_guard_errors
+
+test_fence_relaunch() (
+    _fixture || return 1
+    _prepare_fence || return 1
+    local input='{"tool_name":"Read"}' probe response out
+    probe=$(_guard_event PreToolUse "$input" | jq -r .hookSpecificOutput.permissionDecisionReason | tail -1) || return 1
+    echo "$CS_FENCE_GENERATION" > "$member/.cs/local/job/requests/.probe-$CS_FENCE_GENERATION"
+    response=$(jq -nc --arg cmd "$probe" '{tool_name:"Bash",tool_input:{command:$cmd},tool_response:{stdout:"scratch-ok",stderr:"Operation not permitted"}}')
+    _guard_event PostToolUse "$response" || return 1
+    assert_eq "" "$(_guard_event PreToolUse "$input")" "ready first launch" || return 1
+    _prepare_fence || return 1
+    out=$(_guard_event PreToolUse "$input") || return 1
+    assert_eq deny "$(jq -r .hookSpecificOutput.permissionDecision <<< "$out")" "repeat canary on relaunch" || return 1
+)
+
+run_test test_fence_relaunch
 report_results
