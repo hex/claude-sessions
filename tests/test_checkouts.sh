@@ -929,4 +929,21 @@ test_reservation_exit_cleanup() (
 
 run_test test_reservation_exit_cleanup
 
+test_metadata_identity() (
+    local folder key base out rc=0
+    _reservation_fixture || return 1
+    if [ ! "$SESSIONS_ROOT/GAME" -ef "$folder" ]; then
+        SKIP_REASON="the volume tells letter case apart"
+        echo "  SKIP: $SKIP_REASON"
+        return 77
+    fi
+    ln -sfn "$SESSIONS_ROOT/GAME/audio" "$SESSIONS_ROOT/audio" || return 1
+    out=$(_reserve paint game audio/ 2>&1) || rc=$?
+    assert_eq 1 "$rc" "protect peer metadata by folder identity" || return 1
+    assert_eq "Error: audio/ includes session metadata at audio/.cs" "$out" "name metadata" || return 1
+    assert_not_exists "$base/fenced/studio@paint/claim" "no reservation" || return 1
+)
+
+run_test test_metadata_identity
+
 report_results
