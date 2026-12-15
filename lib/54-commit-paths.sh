@@ -1152,13 +1152,23 @@ _commit_paths_job_facts() {  # accept shared, accept head
     _commit_paths_job_branch=$(_claim_line_fact "$dir" branch) || error "cs cannot read $dir/branch; nothing committed"
     if [ -n "$_commit_paths_fenced" ]; then
         local state="$_commit_paths_scratch/history" blocked
-        _claim_has "$dir" state && cp "$dir/state" "$state" || error "cannot read fenced history in $dir"
+        if [ -n "$2" ] && [ ! -e "$dir/state" ] && [ ! -L "$dir/state" ]; then
+            printf '%s\n%s\n%s\nblocked %s\n' "$_commit_paths_job_branch" "$_commit_paths_job_since" \
+                "$_commit_paths_fenced" "$_commit_paths_job_label" > "$state" || error "cannot stage history"
+        else
+            _claim_has "$dir" state && cp "$dir/state" "$state" || error "cannot read fenced history in $dir"
+        fi
         blocked=$(sed -n 4p "$state") || error "cannot read fenced history in $dir"
         if [ -z "$2" ] && [ -n "$blocked" ]; then
             error "fenced publication stopped at ${blocked#blocked }; review HEAD $(git rev-parse --verify HEAD) before using --accept-head; nothing committed"
         fi
         if [ -z "$2" ]; then
-            _claim_verify_history "$dir" "$_commit_paths_job_since" "$_commit_paths_job_branch"
+            local witness
+            witness=$(sed -n 3p "$state") || error "cannot read fenced generation"
+            if ! { [[ "$witness" =~ ^[0-9a-f]{32}$ ]] && printf '%s\n%s\n%s\n' \
+                "$_commit_paths_job_branch" "$_commit_paths_job_since" "$witness" | cmp -s - "$state"; }; then
+                error "incomplete fenced history in $dir; review HEAD before using --accept-head; nothing committed"
+            fi
         fi
     fi
 }
