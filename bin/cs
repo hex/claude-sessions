@@ -19078,6 +19078,7 @@ _commit_paths_main() {
     [ "$head" = "$start" ] || error "HEAD is $head, not $start, where the work started; nothing committed"
     startref=$(git symbolic-ref -q HEAD) || startref=""
     _commit_paths_startref="$startref"
+    _commit_paths_parent="$head"
     if [ -n "$_commit_paths_claim" ]; then
         cur="${startref:-HEAD}"
         [ "$cur" = "$_commit_paths_job_branch" ] \
@@ -20071,6 +20072,8 @@ _commit_paths_finish_fenced() {
             if [ -s "$tmp/left_new" ]; then _claim_add_left "$ref" "$tmp/left_new" || return 1; fi
             ;;
         1 | 3)
+            # Errexit can also arrive here after a standing commit.
+            _commit_paths_head_is "$_commit_paths_parent" "$_commit_paths_startref" || return 1
             _claim_set_unrestored "$ref" drop "$when" "$pid" \
                 && cs_write_atomic "$parent/state" cat "$tmp/history"
             return
