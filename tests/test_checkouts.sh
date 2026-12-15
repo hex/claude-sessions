@@ -1370,4 +1370,21 @@ test_closed_take_recovery() (
 
 run_test test_closed_take_recovery
 
+test_all_unresolved_tokens() (
+    local folder key base tokens dir gen=11111111111111111111111111111111 out rc=0 first last
+    _reservation_fixture || return 1
+    tokens="$SESSIONS_ROOT/.checkouts/.takers"
+    dir="$base/fenced/studio@paint"
+    mkdir -p "$tokens" || return 1
+    printf '%s\037%s\n' "$key/fenced/studio@paint" "$gen" > "$tokens/alpha" || return 1
+    cp "$tokens/alpha" "$tokens/beta" || return 1
+    out=$(_claim_fenced_job_of game 2>&1) || rc=$?
+    assert_eq 2 "$rc" "unresolved tokens block open" || return 1
+    first="Taker token $tokens/alpha points to $dir (generation $gen)."$'\n'"Only after verifying the claim is gone and all writers stopped, remove the unchanged token with: rm -- $tokens/alpha"
+    last="Taker token $tokens/beta points to $dir (generation $gen)."$'\n'"Only after verifying the claim is gone and all writers stopped, remove the unchanged token with: rm -- $tokens/beta"
+    assert_eq "$first"$'\n'"$last" "$out" "both tokens reported" || return 1
+)
+
+run_test test_all_unresolved_tokens
+
 report_results
