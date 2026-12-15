@@ -1816,4 +1816,27 @@ test_restore_pins_verified_snapshot() {
 }
 run_test test_restore_pins_verified_snapshot
 
+test_snapshot_walk_loses_root_access() {
+    local rc=0
+    _scope_member game || return 1
+    touch "$CLAUDE_SESSION_DIR/game/file"
+    mkdir "$TEST_TMPDIR/bin" || return 1
+    cat > "$TEST_TMPDIR/bin/perl" <<'STUB'
+#!/bin/bash
+set -euo pipefail
+"$REAL_PERL" "$@"
+case "$*" in *"opendir my"*) chmod 000 "$CS_SESSIONS_ROOT" ;; esac
+STUB
+    chmod +x "$TEST_TMPDIR/bin/perl" || return 1
+    REAL_PERL=$(command -v perl) PATH="$TEST_TMPDIR/bin:$PATH" _scope_save "$CLAUDE_SESSION_DIR" || rc=1
+    if [ -r "$CS_SESSIONS_ROOT" ]; then
+        echo "SKIP: directory permissions do not prevent listing"
+        rc=77
+    fi
+    chmod 700 "$CS_SESSIONS_ROOT" || return 1
+    [ "$rc" = 0 ] || return "$rc"
+    assert_eq "" "$(git -C "$CLAUDE_SESSION_DIR" for-each-ref --format='%(refname)' "$_scope_ref")" "access lost after listing skips snapshot" || return 1
+}
+run_test test_snapshot_walk_loses_root_access
+
 report_results
