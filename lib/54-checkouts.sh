@@ -1085,6 +1085,14 @@ _claim_publish_problem() {  # path, checkout, local|walk
     error "cs cannot read the claim on $2: the claim in $1 is unreadable or lacks a line"
 }
 
+# Install only in a dedicated subshell. Bash 3.2 saves fd 9 on a higher
+# descriptor while running the command builtin and Git can inherit that
+# copy. Executing the resolved binary applies the close directly at exec.
+_claim_guard_git() {
+    _claim_git_bin=$(type -P git) || return 0
+    git() { "$_claim_git_bin" "$@" 9>&-; }
+}
+
 # Publishes job <group>/<job>'s claim on the checkout <key>, whose physical
 # toplevel is <toplevel>, for <member>. Passes when the claim there names
 # this same job; refuses any other live claim there, and another claim
@@ -1094,7 +1102,7 @@ _claim_publish_problem() {  # path, checkout, local|walk
 # .checkouts/.mutex.lock; removes fact files a claim left behind by name;
 # the claim is staged, then published with ln, which refuses an existing
 # name. Called directly; each refusal is an error.
-_claim_publish() {  # key, toplevel, group, job, member, [--fenced NUL-file]
+_claim_publish() (  # key, toplevel, group, job, member, [--fenced NUL-file]
     local fenced="" records stale
     if [ "$#" != 5 ]; then
         [ "$#" = 7 ] && [ "$6" = --fenced ] || error "invalid claim publication"
@@ -1120,6 +1128,8 @@ _claim_publish() {  # key, toplevel, group, job, member, [--fenced NUL-file]
             error "cs cannot take $lock${rec:+ ($rec)}; it publishes no claim"
             ;;
     esac
+    trap '_cs_unlock "${_CS_LOCK_HELD:-}"' EXIT
+    _claim_guard_git
     dir="$root/$key"
     rec=$(cs_checkout_claims "$top") || rc=$?
     records="$rec"
@@ -1194,7 +1204,7 @@ _claim_publish() {  # key, toplevel, group, job, member, [--fenced NUL-file]
     fi
     rm -f -- "$stage"
     _cs_unlock "$lock"
-}
+)
 
 _claim_check_job() {  # validated ref, group, job
     case "$1" in
@@ -1287,12 +1297,13 @@ _claim_take_fenced() (  # ref, group, id, route, session, generation, [launch]
     local dir top lock generation rec kind group job member taker parent head branch stage
     local jobdir="$SESSIONS_ROOT/$2/.cs/local/jobs/$3"
     unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
-    git() { command git "$@" 9>&-; }
+    _claim_guard_git
     dir=$(_claim_dir "$1") || exit 1
     top=$(_claim_checkout "$dir") && [ -d "$top/.git" ] && [ ! -L "$top/.git" ] \
         || error "cannot identify the commit lock for $2/$3"
     lock="$top/.git/cs-commit-paths.lock"
     _cs_lock "$lock" 10 || error "cannot lock $lock to take $2/$3"
+    trap '_cs_unlock "${_CS_LOCK_HELD:-}"' EXIT
     generation=$(_claim_generation "$dir") || error "cannot verify the generation of $2/$3"
     [ "$generation" = "${6:-}" ] && grep -Fxq "generation: $generation" "$dir/claim" \
         || error "fenced reservation for $2/$3 changed; job not taken"
@@ -1654,6 +1665,7 @@ _claim_release_fenced() (  # dir, group, job, mutex, [expected generation]
         fi
     fi
     _cs_lock "$4" 10 || error "cannot lock $4 to release $2/$3"
+    trap '_cs_unlock "${_CS_LOCK_HELD:-}"' EXIT
     if [ -e "$1/claim" ] || [ -L "$1/claim" ]; then
         [ -n "$generation" ] && [ "$(_claim_generation "$1")" = "$generation" ] || exit 0
         _job_closed "$jobdir" || error "job $2/$3 is still open; its reservation stays"
@@ -1678,7 +1690,7 @@ _claim_release_fenced() (  # dir, group, job, mutex, [expected generation]
 # released all the same, and stderr names the file. Refuses a claim naming
 # another job; passes when there is none. Holds .checkouts/.mutex.lock.
 # Called directly.
-_claim_release() {  # ref, group, job
+_claim_release() (  # ref, group, job
     local root dir lock names f foreign lock_rc=0
     root=$(_claims_root) || error "$SESSIONS_ROOT/.checkouts is not a folder cs can make or use; the claim of job $2/$3 stays"
     dir=$(_claim_dir "$1") || return 1
@@ -1696,6 +1708,7 @@ _claim_release() {  # ref, group, job
             error "cs cannot take $lock${names:+ ($names)}; the claim of job $2/$3 stays"
             ;;
     esac
+    trap '_cs_unlock "${_CS_LOCK_HELD:-}"' EXIT
     if [ -e "$dir/claim" ] || [ -L "$dir/claim" ]; then
         names=$(_claim_names "$dir/claim") || error "cs cannot read the claim in $dir; it releases nothing"
         [ "$names" = "$2"$'\037'"$3" ] \
@@ -1714,4 +1727,4 @@ _claim_release() {  # ref, group, job
         fi
     fi
     _cs_unlock "$lock"
-}
+)

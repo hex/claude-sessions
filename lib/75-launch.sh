@@ -352,7 +352,7 @@ _launch_checkout_gate() {  # session_name, session_dir, unattended, [first, spaw
         mutex="$SESSIONS_ROOT/.checkouts/.mutex.lock"
         _cs_lock "$mutex" 10 || error "cannot verify the claims on $name's checkout while $mutex is unavailable"
     fi
-    rec=$(cs_checkout_claims "$dir") || rc=$?
+    rec=$(_claim_guard_git; cs_checkout_claims "$dir") || rc=$?
     _cs_unlock "$mutex"
     case "$rc" in
         0)

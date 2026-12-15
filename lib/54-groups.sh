@@ -1164,16 +1164,8 @@ _job_close() (  # group, id, asked outcome
     local outcome reasons="" sha p line n=0 shown why claims="" d nclaims=0
     jobdir="$gdir/.cs/local/jobs/$id"
     unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
-    # Every git the close runs, and every child its hooks leave running (an
-    # fsmonitor hook's), runs with descriptor 9 closed: once the close holds
-    # the helper's lock there, nothing may outlive the close holding it. git
-    # runs by its path, as bash 3.2 hands a command run through the command
-    # builtin a copy of a descriptor its redirection closes.
-    if _job_close_git=$(type -P git) && [ -n "$_job_close_git" ]; then
-        git() {
-            "$_job_close_git" "$@" 9>&-
-        }
-    fi
+    _claim_guard_git
+    trap '_cs_unlock "${_CS_LOCK_HELD:-}"' EXIT
     _job_record "$gdir" "$id" || error "cs -group job-close: $group has no job $id"
     # Serialize discovery with reservation. If there is no claim yet,
     # keep the mutex through outcome so no publisher can miss the close.
@@ -1244,7 +1236,7 @@ _job_close() (  # group, id, asked outcome
     # _commit_paths_minus, shared with cs -commit-paths, makes its sorted
     # lists in _commit_paths_scratch.
     _commit_paths_scratch=$(mktemp -d "${TMPDIR:-/tmp}/cs-job-close.XXXXXX") || error "cannot make a scratch folder"
-    trap 'rm -rf -- "$_commit_paths_scratch"' EXIT
+    trap '_cs_unlock "${_CS_LOCK_HELD:-}"; rm -rf -- "$_commit_paths_scratch"' EXIT
     local tmp="$_commit_paths_scratch"
     : > "$tmp/new"
     : > "$tmp/commits"
