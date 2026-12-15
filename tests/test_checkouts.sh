@@ -672,4 +672,27 @@ test_unknown_reservation_blocks_publication() (
 
 run_test test_unknown_reservation_blocks_publication
 
+test_fenced_take() (
+    local folder key base ref dir gen out rc=0
+    _reservation_fixture || return 1
+    _reserve paint game art/ || return 1
+    ref="$key/fenced/studio@paint"
+    dir="$base/fenced/studio@paint"
+    gen=$(_claim_generation "$dir") || return 1
+    printf 'draft\n' > "$folder/draft" || return 1
+    git -C "$folder" add draft || return 1
+    ( _claim_take "$ref" studio paint spawn game "$gen" ) || return 1
+    assert_eq "$ref"$'\037'"$gen" "$(cat "$SESSIONS_ROOT/.checkouts/.takers/game")" "token identifies generation" || return 1
+    assert_eq "$gen" "$(_claim_taken_field "$dir" generation)" "taken binds generation" || return 1
+    assert_eq "$ref" "$(_claims_of_taker game)" "live claim found by session" || return 1
+    assert_eq "$(git -C "$folder" symbolic-ref HEAD)" "$(cat "$base/fenced/branch")" "shared branch" || return 1
+    assert_eq "$(git -C "$folder" rev-parse HEAD)" "$(cat "$base/fenced/head")" "head witness" || return 1
+    assert_eq 'A  draft' "$(tr -d '\000' < "$dir/snapshot")" "initial staged change" || return 1
+    out=$(_claim_take "$ref" studio paint spawn game "$gen" 2>&1) || rc=$?
+    assert_eq 1 "$rc" "second take refused" || return 1
+    assert_eq "Error: job studio/paint is already taken (route spawn, by session game)" "$out" "original taker" || return 1
+)
+
+run_test test_fenced_take
+
 report_results
