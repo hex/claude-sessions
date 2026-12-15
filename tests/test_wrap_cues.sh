@@ -444,7 +444,7 @@ test_open_names_the_files_it_changed_under_one_header() {
 test_open_heads_the_rows_after_a_warning_again() {
     local dir out
     dir=$(_fresh_session "notice-split")
-    grep -vxF '.cs/session.mutex.lock' "$dir/.gitignore" > "$dir/.gitignore.new" && mv "$dir/.gitignore.new" "$dir/.gitignore"
+    grep -vxF -e '*.lock' -e '.cs/session.mutex.lock' "$dir/.gitignore" > "$dir/.gitignore.new" && mv "$dir/.gitignore.new" "$dir/.gitignore"
     git -C "$dir" commit -qm "drop a lock rule" -- .gitignore || { echo "  FAIL: fixture commit"; return 1; }
     awk 'NR == 1 { print; print "claude_session_color: chartreuse"; next } { print }' "$dir/.cs/README.md" > "$dir/.cs/README.new" \
         && mv "$dir/.cs/README.new" "$dir/.cs/README.md"
