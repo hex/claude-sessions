@@ -96,6 +96,7 @@ _commit_paths_main() {
     _commit_paths_include_dirty=()
     _commit_paths_peers=()
     _commit_paths_fenced=""
+    _commit_paths_reviewed=""
     _commit_paths_claim=""
     _commit_paths_claim_ref=""
     _commit_paths_sha=""
@@ -206,7 +207,7 @@ _commit_paths_main() {
     # call recorded.
     if [ -n "$_commit_paths_claim" ]; then
         if [ -n "$_commit_paths_fenced" ]; then
-            _claim_resume_operation "${_commit_paths_claim_ref%%/*}"
+            _claim_resume_operation "${_commit_paths_claim_ref%%/*}" "$accept_head" "" "$_commit_paths_history"
         fi
         _commit_paths_job_facts "$accept_shared" "$accept_head"
         since="$_commit_paths_job_since"
@@ -1207,7 +1208,7 @@ _commit_paths_job_facts() {  # accept shared, accept head
         fi
         blocked=$(sed -n 4p "$state") || error "cannot read fenced history in $dir"
         if [ -z "$2" ] && [ -n "$blocked" ]; then
-            error "fenced publication stopped at ${blocked#blocked }; review HEAD $(git rev-parse --verify HEAD) before using --accept-head; nothing committed"
+            _commit_paths_refuse_blocked "$blocked"
         fi
         if [ -z "$2" ]; then
             local witness
@@ -1220,6 +1221,11 @@ _commit_paths_job_facts() {  # accept shared, accept head
     fi
 }
 
+_commit_paths_refuse_blocked() {
+    local blocked="$1"
+    error "fenced publication stopped at ${blocked#blocked }; review HEAD $(git rev-parse --verify HEAD) before using --accept-head; nothing committed"
+}
+
 _commit_paths_same_take() {
     local group id
     IFS=$'\037' read -r group id <<< "$_commit_paths_job_names"
@@ -1230,7 +1236,11 @@ _commit_paths_same_take() {
 _commit_paths_intent() {  # index, branch, parent, message
     local tmp="$_commit_paths_scratch" store id op f
     store=$(_claim_operation_store "${_commit_paths_claim_ref%%/*}") || return 1
-    [ ! -e "$store/active" ] && [ ! -L "$store/active" ] || return 1
+    if [ -n "$_commit_paths_reviewed" ]; then
+        printf '%s\n' "$_commit_paths_reviewed" | cmp -s - "$store/active" || return 1
+    else
+        [ ! -e "$store/active" ] && [ ! -L "$store/active" ] || return 1
+    fi
     id=$(_claim_new_generation) && op="$store/$id" && mkdir -m 700 -- "$op" || return 1
     cp "$1" "$op/index" && cp "$op/index" "$tmp/expected.index" \
         && _commit_paths_stage_named "$tmp/expected.index" "$tmp" \
@@ -1241,6 +1251,7 @@ _commit_paths_intent() {  # index, branch, parent, message
     cp "$_commit_paths_claim/claim" "$op/claim" \
         && printf '%s' "$4" > "$op/message" \
         && printf '%s\n%s\n%s\n%s\n' "$2" "$3" "$_commit_paths_claim_ref" "$_commit_paths_fenced" > "$op/intent" \
+        && printf 'reviewed: %s\n' "${_commit_paths_reviewed:--}" >> "$op/intent" \
         && cs_write_atomic "$store/active" printf '%s\n' "$id" || return 1
     _commit_paths_operation="$op"
 }

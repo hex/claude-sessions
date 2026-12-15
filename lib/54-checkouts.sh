@@ -1460,14 +1460,27 @@ _claim_apply_completion() {  # store, operation ID
 
 # Called with the checkout commit lock held. Replay complete images even
 # when the new caller belongs to a different generation or another job.
-_claim_resume_operation() {  # checkout key
+_claim_resume_operation() {  # checkout key, [accept head], [no lock], [commit history]
     local store id
     store=$(_claim_operation_store "$1") || error "cannot read fenced operations for $1"
     [ -e "$store/active" ] || [ -L "$store/active" ] || return 0
     _claim_has "$store" active && IFS= read -r id < "$store/active" \
         && [[ "$id" =~ ^[0-9a-f]{32}$ ]] && printf '%s\n' "$id" | cmp -s - "$store/active" \
         && _claim_listable "$store/$id" || error "invalid fenced operation in $store/active"
-    _claim_apply_completion "$store" "$id" || error "cannot repair fenced operation $id"
+    [ -z "${3:-}" ] || error "cannot lock checkout to repair fenced operation $id"
+    if [ ! -e "$store/$id/completion" ] && [ ! -L "$store/$id/completion" ]; then
+        [ -n "${2:-}" ] || error "fenced operation $id is uncertain; review HEAD before using --accept-head"
+        # Leave active intact until a validated replacement intent is ready.
+        _commit_paths_reviewed="$id"
+        return 0
+    fi
+    _claim_apply_completion "$store" "$id" && return 0
+    # Keep the existing publisher diagnostic when its facts still cannot
+    # be written. Neither this refusal nor --accept-head bypasses replay.
+    if [ -n "${4:-}" ] && [ -z "${2:-}" ] && _claim_history_blocked "$4"; then
+        _commit_paths_refuse_blocked "$(sed -n 4p "$4/state")"
+    fi
+    error "cannot repair fenced operation $id"
 }
 
 # A blocked publication belongs to the checkout, even after its last
