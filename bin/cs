@@ -18188,7 +18188,11 @@ _claim_fenced_job_of() {  # session -> group/id, empty when free, 1 incomplete, 
     # A token uses the name at take time. Another name for that folder
     # requires the same claim check even when Git sees a different root.
     [ -e "$tokens" ] || [ -L "$tokens" ] || return 0
-    _claim_listable "$tokens" || { printf 'Cannot list taker tokens in %s.\n' "$tokens" >&2; return 2; }
+    _claim_listable "$tokens" || {
+        printf 'Cannot list taker tokens in %s.\n' "$tokens" >&2
+        printf 'Check the owner and permissions of %s and make it a directory cs can list again.\n' "$tokens" >&2
+        return 2
+    }
     for token in "$tokens"/* "$tokens"/.[!.]* "$tokens"/..?*; do
         [ -e "$token" ] || [ -L "$token" ] || continue
         name="${token##*/}"
