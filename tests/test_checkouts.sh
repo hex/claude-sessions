@@ -629,4 +629,31 @@ test_reserved_checkout_refusals() (
 
 run_test test_reserved_checkout_refusals
 
+test_fenced_retirement() (
+    local folder key base a b gen rc=0 out
+    _reservation_fixture || return 1
+    _reserve paint game art/ || return 1
+    _reserve sound audio music/ || return 1
+    a="$key/fenced/studio@paint"
+    b="$key/fenced/studio@sound"
+    gen=$(_claim_generation "$base/fenced/studio@paint") || return 1
+    printf 'session: game\n' > "$base/fenced/studio@paint/taken" || return 1
+    printf 'done\n' > "$SESSIONS_ROOT/studio/.cs/local/jobs/paint/outcome" || return 1
+    out=$(_claim_release "$a" studio paint 2>&1) || rc=$?
+    assert_eq 1 "$rc" "closed with uncertain writers stays reserved" || return 1
+    assert_eq "Error: cannot confirm that all writers of studio/paint stopped; its reservation stays" "$out" "reason" || return 1
+    assert_eq "$gen" "$(_claim_generation "$base/fenced/studio@paint")" "same generation" || return 1
+    rm "$base/fenced/studio@paint/taken" || return 1
+    printf '{}\n' > "$base/fenced/studio@paint/fence.json" || return 1
+    ( _claim_release "$a" studio paint ) || return 1
+    assert_not_exists "$base/fenced/studio@paint" "own folder retired" || return 1
+    assert_file_exists "$base/fenced/studio@sound/claim" "peer remains" || return 1
+    printf 'old\n' > "$base/fenced/head" || return 1
+    printf 'HEAD\n' > "$base/fenced/branch" || return 1
+    ( _claim_release "$b" studio sound ) || return 1
+    assert_not_exists "$base/fenced" "last cancellation retires shared files" || return 1
+)
+
+run_test test_fenced_retirement
+
 report_results
