@@ -39,4 +39,30 @@ test_request_slot() (
 )
 
 run_test test_request_slot
+
+_accept_example() {
+    _request_accept "$slot" "$top" launch gen 1 "$journal" studio/game
+}
+
+test_request_accept() (
+    local out rc=0
+    _submit_example >/dev/null || return 1
+    out=$(_accept_example) || rc=$?
+    assert_eq launch.1 "$out" "accepted operation" || return 1
+    assert_eq 0 "$rc" "accept exit" || return 1
+    assert_eq launch.1 "$(_accept_example)" "identical duplicate" || return 1
+    cp "$slot/launch.1" "$TEST_TMPDIR/original" || return 1
+    sed 's/one/other/' "$TEST_TMPDIR/original" > "$slot/launch.1"
+    if _accept_example; then return 1; fi
+    cmp "$TEST_TMPDIR/original" "$journal/launch.1/request" || return 1
+    printf '{' > "$slot/launch.1"
+    if _accept_example; then return 1; fi
+    unlink "$slot/launch.1" || return 1
+    ln -s "$TEST_TMPDIR/original" "$slot/launch.1" || return 1
+    if _accept_example; then return 1; fi
+    cmp "$TEST_TMPDIR/original" "$journal/launch.1/request" || return 1
+    if _request_accept "$slot" "$top" launch stale 1 "$journal" studio/game; then return 1; fi
+)
+
+run_test test_request_accept
 report_results
