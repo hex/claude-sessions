@@ -946,4 +946,15 @@ test_metadata_identity() (
 
 run_test test_metadata_identity
 
+test_own_metadata_grant() (
+    local folder key base out rc=0
+    _reservation_fixture || return 1
+    out=$(_reserve sound audio audio/ 2>&1) || rc=$?
+    assert_eq 0 "$rc" "allow the member folder: $out" || return 1
+    assert_eq "" "$out" "silent publication" || return 1
+    assert_eq "write: audio/" "$(grep '^write:' "$base/fenced/studio@sound/claim")" "default grant" || return 1
+)
+
+run_test test_own_metadata_grant
+
 report_results
