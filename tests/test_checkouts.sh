@@ -1294,4 +1294,29 @@ test_sweep_reports_all_unknowns() (
 
 run_test test_sweep_reports_all_unknowns
 
+test_release_unlistable_takers() (
+    local folder key base dir gen token out rc=0
+    _reservation_fixture || return 1
+    _reserve paint game art/ || return 1
+    dir="$base/fenced/studio@paint"
+    gen=$(_claim_generation "$dir") || return 1
+    token="$SESSIONS_ROOT/.checkouts/.takers/game"
+    mkdir -p "${token%/*}" || return 1
+    printf '%s\037%s\n' "$key/fenced/studio@paint" "$gen" > "$token" || return 1
+    echo 'outcome: abandoned' > "$SESSIONS_ROOT/studio/.cs/local/jobs/paint/outcome" || return 1
+    chmod 000 "${token%/*}" || return 1
+    if [ -r "${token%/*}" ]; then
+        chmod 700 "${token%/*}" || return 1
+        return 77
+    fi
+    out=$(_claim_release "$key/fenced/studio@paint" studio paint 2>&1) || rc=$?
+    chmod 700 "${token%/*}" || return 1
+    assert_eq 0 "$rc" "release succeeds" || return 1
+    assert_eq "Warning: cannot check $token. Only after confirming all writers stopped and the token still names $key/fenced/studio@paint generation $gen, remove it with: rm -- $token" "$out" "token recovery" || return 1
+    assert_not_exists "$dir/claim" "claim retired" || return 1
+    assert_file_exists "$token" "unchecked token stays" || return 1
+)
+
+run_test test_release_unlistable_takers
+
 report_results
