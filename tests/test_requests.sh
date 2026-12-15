@@ -116,4 +116,39 @@ test_request_cli() (
 )
 
 run_test test_request_cli
+
+test_request_profile() (
+    [ "$(/usr/bin/uname -s)" = Darwin ] && [ -x /usr/bin/sandbox-exec ] || return 0
+    source "$SCRIPT_DIR/../lib/54-fence.sh"
+    export HOME="$TEST_TMPDIR/home" GIT_CONFIG_NOSYSTEM=1
+    local tmp="$TEST_TMPDIR/proof" gitdir="$top/.git" rc=0 before after file
+    mkdir -p "$tmp/indexes" "$tmp/private" "$HOME" "$top/code" || return 1
+    git init -q "$top" && git -C "$top" config user.name test && git -C "$top" config user.email test@example.com || return 1
+    git -C "$top" add item && git -C "$top" commit -qm base || return 1
+    before=$(git -C "$top" rev-parse HEAD)
+    _fence_commit_profile "$top" "$tmp" real code/ > "$tmp/real.sb" || rc=$?
+    assert_eq 0 "$rc" "committer profile" || return 1
+    _fence_commit_profile "$top" "$tmp" scratch code/ > "$tmp/scratch.sb" || return 1
+    _seat() { TMPDIR="$tmp/private" /usr/bin/sandbox-exec -f "$tmp/$1.sb" "${@:2}"; }
+    for file in "$tmp/expected" "$gitdir/config" "$gitdir/hooks/probe" "$gitdir/info/probe" "$gitdir/worktrees" "$top/item"; do
+        if _seat real /bin/sh -c 'echo x >> "$1"' sh "$file" 2>/dev/null; then return 1; fi
+    done
+    if _seat scratch touch "$gitdir/index.lock" 2>/dev/null; then return 1; fi
+    _seat scratch touch "$tmp/indexes/test" || return 1
+    printf '#!/bin/sh\necho ok > code/hook\n' > "$gitdir/hooks/pre-commit"
+    chmod +x "$gitdir/hooks/pre-commit"
+    echo x > "$top/code/new"
+    _seat real git -C "$top" add -N code/new && _seat real git -C "$top" commit -qm update --only -- code/new || return 1
+    assert_eq ok "$(cat "$top/code/hook")" "hook write" || return 1
+    after=$(git -C "$top" rev-parse HEAD)
+    _seat real git -C "$top" update-ref HEAD "$before" "$after" || return 1
+    assert_eq "$before" "$(git -C "$top" rev-parse HEAD)" "undo" || return 1
+    _seat real git -C "$top" update-ref refs/heads/probe "$after" && _seat real git -C "$top" update-ref refs/heads/probe "$before" "$after" || return 1
+    if _seat real mkdir "$gitdir/lfs" 2>/dev/null; then return 1; fi
+    mkdir "$gitdir/lfs" || return 1
+    _fence_commit_profile "$top" "$tmp" real code/ > "$tmp/real.sb" || return 1
+    _seat real touch "$gitdir/lfs/test" || return 1
+)
+
+run_test test_request_profile
 report_results
