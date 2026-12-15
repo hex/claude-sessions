@@ -234,7 +234,11 @@ _crash_scan() {
                 fi ;;
         esac
     done <<< "$msg"
-    if [ "$SESSION_DIR" -ef "$top" ]; then
+    if ! command -v _autosave_nested_sessions >/dev/null 2>&1 ||
+        ! command -v _autosave_members_match >/dev/null 2>&1 ||
+        ! command -v _autosave_restore_paths_ok >/dev/null 2>&1; then
+        MEMBERS_OK=unavailable
+    elif [ "$SESSION_DIR" -ef "$top" ]; then
         root="${CS_SESSIONS_ROOT:-${HOME:-/nonexistent}/.claude-sessions}"
         shared=$_cs_shared
         [[ "$shared" == /* ]] || shared="$PWD/$shared"
@@ -288,7 +292,9 @@ Only deletions were recorded. There is nothing to restore.
 To discard, run: $discard"
         return 0
     fi
-    if [ "$MEMBERS_OK" != 1 ]; then
+    if [ "$MEMBERS_OK" = unavailable ]; then
+        why="Nested sessions could not be checked. Restore per file."
+    elif [ "$MEMBERS_OK" != 1 ]; then
         why="Nested sessions changed or could not be checked. Restore per file."
     elif ! _autosave_restore_paths_ok "$SESSION_DIR" "$SNAPSHOT" "${CRASH_PATHS[@]}"; then
         why="File and directory paths conflict. Restore per file."

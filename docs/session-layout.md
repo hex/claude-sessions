@@ -227,6 +227,9 @@ leaves out changes under vault mounts and in-repository vault targets of
 both the root session and its members. Before the first commit, the
 snapshot starts empty. If cs cannot check the sessions directory or an
 entry in it, it skips that root snapshot. A dangling link is harmless.
+If an older installed shared library lacks the nested session check, the
+root snapshot can include member edits. Recovery then requires per-file
+review until the library is updated.
 After a case-only rename, cs excludes the member under its disk, index
 and committed spellings. Ambiguous spellings stop the root snapshot and
 require per-file recovery. If Git cannot determine the base commit, cs

@@ -218,7 +218,12 @@ _autosave_pathspec() {  # physical top and session, both with trailing slash
     resets=()
     if [ "$SESSION_DIR" -ef "$top" ]; then
         paths=(':/')
-        nested=$(_autosave_nested_sessions "$top" "${CS_SESSIONS_ROOT:-${HOME:-/nonexistent}/.claude-sessions}" "$base") || return 1
+        # A kept pre-scope library has no walk. Preserve its parent save,
+        # but never fall back after an available walk reports an error.
+        nested=""
+        if command -v _autosave_nested_sessions >/dev/null 2>&1; then
+            nested=$(_autosave_nested_sessions "$top" "${CS_SESSIONS_ROOT:-${HOME:-/nonexistent}/.claude-sessions}" "$base") || return 1
+        fi
         while IFS= read -r dir; do
             [ -n "$dir" ] || continue
             _autosave_exclude "$dir" cs-nested
