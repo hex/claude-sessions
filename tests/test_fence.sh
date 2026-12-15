@@ -83,12 +83,14 @@ test_fence_drain() (
     assert_eq fence-guard.sh "$(printf '%s\n' "${CS_HOOK_LIBS[@]}" | grep '^fence-guard.sh$')" "deploy guard" || return 1
     printf '#!/bin/sh\necho "$*" >> "$HOME/drained"\n' > "$TEST_TMPDIR/pm/cs"
     chmod +x "$TEST_TMPDIR/pm/cs" || return 1
+    _prepare_fence || return 1
+    echo "$CS_FENCE_GENERATION" > "$claim/fence.ready"
     : > "$requests/.stage"
     for mode in post stop; do
-        "$BASH" "$guard" "$mode" game "$requests" "$claim/claim" <<< '{}' || return 1
+        "$BASH" "$guard" "$mode" game "$requests" "$claim/claim" "$CS_FENCE_GENERATION" "$member" "$SESSIONS_ROOT" token <<< '{}' || return 1
         assert_not_exists "$HOME/drained" "no idle drain" || return 1
         : > "$requests/one"
-        "$BASH" "$guard" "$mode" game "$requests" "$claim/claim" <<< '{}' || return 1
+        "$BASH" "$guard" "$mode" game "$requests" "$claim/claim" "$CS_FENCE_GENERATION" "$member" "$SESSIONS_ROOT" token <<< '{}' || return 1
         assert_eq "-commit-requests game" "$(cat "$HOME/drained")" "trusted session" || return 1
         rm "$requests/one" "$HOME/drained" || return 1
     done
@@ -99,7 +101,7 @@ run_test test_fence_drain
 _prepare_fence() {
     HOOKS_DEPLOY_DIR=$(cd "$SCRIPT_DIR/../hooks" && pwd -P) || return 1
     _CS_CLAUDE_ARGS=()
-    printf 'route: spawn\nsession: game\nlaunch: token\n' > "$claim/taken"
+    printf 'route: spawn\nsession: game\ngeneration: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nlaunch: token\n' > "$claim/taken"
     _fence_launch_args game "$ref"
 }
 

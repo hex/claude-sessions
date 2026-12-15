@@ -166,7 +166,7 @@ _fence_settings_json() {
         done
         _fence_complement "$folder" "${inside[@]}"
     ) || return 1
-    args="$(_sq "$session") $(_sq "$folder/.cs/local/job/requests") $(_sq "$dir/claim") $(_sq "$generation") $(_sq "$folder") $(_sq "$SESSIONS_ROOT")"
+    args="$(_sq "$session") $(_sq "$folder/.cs/local/job/requests") $(_sq "$dir/claim") $(_sq "$generation") $(_sq "$folder") $(_sq "$SESSIONS_ROOT") $(_sq "$7")"
     jq -n --arg allow "$allow" --arg deny "$deny" --arg guard "$(_sq "$guard")" --arg args "$args" '
       def hook($match;$mode): [{matcher:$match,hooks:[{type:"command",timeout:10,command:($guard+" "+$mode+" "+$args)}]}];
       ($deny | split("\n") | unique) as $paths |
@@ -177,14 +177,16 @@ _fence_settings_json() {
 }
 
 _fence_launch_args() {
-    local folder root dir gen writes
+    local folder root dir gen writes launch
     [ -n "${2:-}" ] || return 0
     folder=$(cd -P -- "$SESSIONS_ROOT/$1" && /bin/pwd -P) &&
         dir=$(_claim_dir "$2") && gen=$(_claim_generation "$dir") &&
         root=$(_claim_checkout "$dir") && writes=$(_claim_writes "$2") &&
         [ "$(_claim_taken_field "$dir" session)" = "$1" ] &&
+        [ "$(_claim_taken_field "$dir" generation)" = "$gen" ] &&
+        launch=$(_claim_taken_field "$dir" launch) && [ -n "$launch" ] &&
         [ ! -L "$dir/fence.json" ] && _fence_policy "$1" "$folder" "$2" &&
-        cs_write_atomic "$dir/fence.json" _fence_settings_json "$folder" "$root" "$dir" "$1" "$writes" "$gen" ||
+        cs_write_atomic "$dir/fence.json" _fence_settings_json "$folder" "$root" "$dir" "$1" "$writes" "$gen" "$launch" ||
         return 1
     _CS_CLAUDE_ARGS+=(--settings "$dir/fence.json")
     export CS_FENCE_TOP="$root" CS_FENCE_WRITES="$writes" CS_FENCE_CLAIM="$dir/claim" CS_FENCE_GENERATION="$gen"

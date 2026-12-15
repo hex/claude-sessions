@@ -94,12 +94,8 @@ within_grant() {
     ' -- "$@"
 }
 
-# A standalone idle callback needs no JSON parsing.
-if [ "$#" = 4 ] && { [ "$mode" = post ] || [ "$mode" = stop ]; }; then
-    drain
-    exit 0
-fi
-generation=$5 folder=$6 sessions=$7
+[ "$#" = 8 ] || exit 2
+generation=$5 folder=$6 sessions=$7 launch=$8
 dir=${claim%/*}
 label="${dir##*/}"
 label=${label/@//}
@@ -121,6 +117,17 @@ outcome="$sessions/$group/.cs/local/jobs/$job/outcome"
 [ -n "$root" ] && [ -n "$writes" ] && [ "$member" = "$session" ] &&
     [ "$gen" = "$generation" ] && [ "$folder" -ef "$sessions/$session" ] &&
     [ -f "$dir/taken" ] && [ ! -e "$outcome" ] && [ ! -L "$outcome" ] || deny "inactive claim"
+[ ! -L "$dir/taken" ] && [ -n "$launch" ] || deny "missing launch"
+taken_session="" taken_gen="" taken_launch=""
+while IFS= read -r line; do
+    case "$line" in
+        "session: "*) taken_session=${line#session: } ;;
+        "generation: "*) taken_gen=${line#generation: } ;;
+        "launch: "*) taken_launch=${line#launch: } ;;
+    esac
+done < "$dir/taken"
+[ "$taken_session" = "$session" ] && [ "$taken_gen" = "$gen" ] &&
+    [ "$taken_launch" = "$launch" ] || deny "stale take"
 ready="$dir/fence.ready"
 scratch="$requests/.probe-$gen"
 peer="$root/.peer-$gen"
