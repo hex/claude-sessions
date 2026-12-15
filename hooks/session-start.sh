@@ -296,7 +296,7 @@ _crash_commands() {
     if [ -n "$why" ]; then
         CRASH_CONTEXT="$CRASH_CONTEXT
 $why
-A blanket restore is NOT offered. Inspect and restore per file, e.g.: $git_cmd diff $COMPARE $CRASH_REF -- <file> then $git_cmd checkout $CRASH_REF -- <file>
+A blanket restore is NOT offered. Inspect and restore per file, e.g.: $git_cmd diff $COMPARE $SNAPSHOT -- <file> then $git_cmd checkout $SNAPSHOT -- <file>
 To discard the snapshot once reviewed, run: $discard"
         return 0
     fi
@@ -305,7 +305,7 @@ To discard the snapshot once reviewed, run: $discard"
     restore="$restore; elif ! $MEMBERS_CHECK; then echo 'REFUSED: nested sessions changed or could not be checked. Restore per file.'"
     restore="$restore; elif ! { $check; }; then echo 'REFUSED: HEAD changed in this session. Restore per file.'"
     restore="$restore; elif ! $paths_check$scope; then echo 'REFUSED: File and directory paths conflict. Restore per file.'"
-    restore="$restore; else $git_cmd checkout $CRASH_REF --$scope && $discard; fi"
+    restore="$restore; else $git_cmd checkout $SNAPSHOT --$scope && $discard; fi"
     CRASH_CONTEXT="$CRASH_CONTEXT
 ${note:+$note$'\n'}To restore, run: $restore
 To discard, run: $discard"
