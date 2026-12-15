@@ -160,7 +160,9 @@ if [ ! -f "$ready" ] || [ -L "$ready" ] || [ "$(<"$ready")" != "$nonce" ]; then
             else
                 echo '{"decision":"block","reason":"Fence check failed. Tools remain closed."}'
             fi ;;
-        stop) echo '{"decision":"block","reason":"Fence check incomplete."}' ;;
+        stop)
+            if jq -e '.stop_hook_active == true' >/dev/null; then exit 0; fi
+            echo '{"decision":"block","reason":"Fence check incomplete."}' ;;
         *) exit 2 ;;
     esac
     exit 0
