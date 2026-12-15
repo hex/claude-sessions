@@ -1025,4 +1025,24 @@ test_launch_git_descriptors() (
 
 run_test test_launch_git_descriptors
 
+test_fenced_gate_by_identity() (
+    local folder key base gen out rc=0
+    _reservation_fixture || return 1
+    source "$SCRIPT_DIR/../lib/75-launch.sh" || return 1
+    _reserve sound audio music/ || return 1
+    gen=$(_claim_generation "$base/fenced/studio@sound") || return 1
+    _claim_take "$key/fenced/studio@sound" studio sound spawn audio "$gen" || return 1
+    ln -s "$folder/audio" "$SESSIONS_ROOT/mixer" || return 1
+    # The take is tied to the folder even if Git now discovers another root.
+    git -C "$folder/audio" init -q || return 1
+    out=$(_claim_fenced_job_of mixer) || rc=$?
+    assert_eq 0 "$rc" "resolve the live take" || return 1
+    assert_eq studio/sound "$out" "same job through the second name" || return 1
+    out=$(_launch_checkout_gate mixer "$SESSIONS_ROOT/mixer" "" 2>&1) || rc=$?
+    assert_eq 1 "$rc" "final gate refuses" || return 1
+    assert_eq "Error: fenced job studio/sound is taken, but the launch fence is unavailable; mixer cannot start" "$out" "name the live take" || return 1
+)
+
+run_test test_fenced_gate_by_identity
+
 report_results
