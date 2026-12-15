@@ -1062,4 +1062,25 @@ test_release_beside_unknown() (
 
 run_test test_release_beside_unknown
 
+test_stale_token_recovery() (
+    local folder key base dir gen token out rc=0
+    _reservation_fixture || return 1
+    source "$SCRIPT_DIR/../lib/75-launch.sh" || return 1
+    dir="$base/fenced/studio@paint"
+    token="$SESSIONS_ROOT/.checkouts/.takers/game"
+    _reserve paint game art/ || return 1
+    gen=$(_claim_generation "$dir") || return 1
+    _claim_take "$key/fenced/studio@paint" studio paint spawn game "$gen" || return 1
+    rmdir "$SESSIONS_ROOT/studio/.cs/local/jobs/paint" || return 1
+    out=$(_launch_checkout_gate game "$folder" "" 2>&1) || rc=$?
+    assert_eq 1 "$rc" "stale take blocks launch" || return 1
+    assert_eq "Taker token $token points to $dir (generation $gen)." "$(printf '%s\n' "$out" | head -1)" "identify both records" || return 1
+    assert_eq " && rm -- $(printf '%q' "$token")" "$(_claim_stale_token_cleanup "$dir")" "matching token cleanup" || return 1
+    printf '%s\037%s\n' "$key/fenced/studio@paint" 00000000000000000000000000000000 > "$token" || return 1
+    assert_eq "" "$(_claim_stale_token_cleanup "$dir")" "leave other generations alone" || return 1
+    assert_file_exists "$token" "no automatic removal" || return 1
+)
+
+run_test test_stale_token_recovery
+
 report_results
