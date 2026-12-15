@@ -1610,4 +1610,34 @@ test_fenced_chain() (
 
 run_test test_fenced_chain
 
+
+test_fenced_peer_proof() (
+    _parallel_jobs || return 1
+    local g staged
+    echo game > "$REPO/code/c.txt"
+    _parallel_commit game
+    assert_eq 0 "$RC" "first job" || return 1
+    g="$OUT"
+    echo user > "$REPO/README"
+    git -C "$REPO" add README || return 1
+    staged=$(git -C "$REPO" rev-parse :README) || return 1
+    echo dirty > "$REPO/code/c.txt"
+    echo art > "$REPO/art/a.txt"
+    _hook pre-commit 'echo peer > code/new; echo game > code/c.txt'
+    _parallel_commit art
+    assert_eq 0 "$RC" "ignore clean-to-dirty and dirty-to-clean: $ERR" || return 1
+    assert_eq art/a.txt "$(git -C "$REPO" diff --name-only "$g" HEAD)" "exact tree delta" || return 1
+    assert_eq README "$(git -C "$REPO" diff --cached --name-only)" "only user staging" || return 1
+    assert_eq "$staged" "$(git -C "$REPO" rev-parse :README)" "exact user blob" || return 1
+    assert_eq peer "$(cat "$REPO/code/new")" "untracked peer edit stays" || return 1
+    _hook post-commit 'unset GIT_INDEX_FILE; git add code/new'
+    echo again > "$REPO/art/a.txt"
+    _parallel_commit art
+    assert_eq 4 "$RC" "peer staging still counts" || return 1
+    assert_eq "$OUT" "$(cat "$history/head")" "proved exit 4 advances" || return 1
+    assert_eq code/new "$(tr -d '\000' < "$history/studio@art/differs")" "index difference" || return 1
+)
+
+run_test test_fenced_peer_proof
+
 report_results
