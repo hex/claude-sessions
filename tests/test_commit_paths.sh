@@ -1756,6 +1756,7 @@ test_fenced_missing_evidence() (
     echo art > "$REPO/art/a.txt"
     _parallel_commit art
     assert_eq 1 "$RC" "incomplete evidence freezes all peers" || return 1
+    assert_eq "Error: fenced publication stopped at studio/game; review HEAD $(git -C "$REPO" rev-parse HEAD) before using --accept-head; nothing committed" "$ERR" "exact refusal" || return 1
 )
 
 run_test test_fenced_missing_evidence
@@ -1820,6 +1821,7 @@ test_fenced_staging() (
     echo game > "$REPO/code/c.txt"
     _parallel_commit game
     assert_eq 1 "$RC" "unexpected staging" || return 1
+    assert_eq "Error: code/c.txt has staged changes; review the index before committing; nothing committed" "$ERR" "exact refusal" || return 1
     assert_eq "$h" "$(git -C "$REPO" rev-parse HEAD)" "no commit" || return 1
     assert_eq "$staged" "$(git -C "$REPO" rev-parse :code/c.txt)" "keep user staging" || return 1
 )
@@ -1878,6 +1880,7 @@ test_fenced_incomplete_state() (
     echo game > "$REPO/code/c.txt"
     _parallel_commit game
     assert_eq 1 "$RC" "missing publication generation" || return 1
+    assert_eq "Error: incomplete fenced history in $history; review HEAD before using --accept-head; nothing committed" "$ERR" "exact refusal" || return 1
     assert_eq "$h" "$(git -C "$REPO" rev-parse HEAD)" "no effect on incomplete history" || return 1
     _parallel_commit game --accept-head
     assert_eq 0 "$RC" "reviewed parent starts complete history" || return 1
