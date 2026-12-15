@@ -266,6 +266,15 @@ _commit_paths_main() {
             || error "$p was already changed when the work started (the snapshot lists it); nothing committed"
     done < "$tmp/named_dirty"
 
+    if [ -n "$_commit_paths_fenced" ]; then
+        git diff --cached --name-only --no-renames -z "$head" > "$tmp/staged" \
+            && _commit_paths_both "$tmp/named" "$tmp/staged" > "$tmp/staged_named" \
+            || error "cannot verify the fenced index; nothing committed"
+        if IFS= read -r -d '' p < "$tmp/staged_named"; then
+            error "$p has staged changes; review the index before committing"
+        fi
+    fi
+
     # Drift: every path in the write set that changed after the snapshot is
     # named, or left by the caller.
     : > "$tmp/in_set"
