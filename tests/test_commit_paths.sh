@@ -2639,4 +2639,67 @@ test_request_hooks() (
 )
 
 run_test test_request_hooks
+
+_ack_change() {
+    local dir="$history/studio@$1" gen member
+    gen=$(_claim_generation "$dir") || return 1
+    member=$(cd -P -- "$SESSIONS_ROOT/$1" && pwd -P) || return 1
+    CLAUDE_SESSION_NAME="$1" CLAUDE_SESSION_DIR="$member" CS_FENCE_TOP="$REPO" \
+        CS_FENCE_CLAIM="$dir/claim" CS_FENCE_GENERATION="$gen" \
+        "$BASH" "$CS_BIN" -request-ack "$gen.$2"
+}
+
+_request_writer() (
+    local i result seq path="$2" TIMEFORMAT="runner $1 %3R seconds"
+    for i in 1 2 3 4 5 6 7 8; do
+        echo "$i" > "$REPO/$path" || return 1
+        seq=$((i+$3))
+        _queue_change "$1" "$path" "$seq" || return 1
+        time result=$(_callback "$1" post) || return 1
+        jq -e '.hookSpecificOutput.additionalContext | fromjson | .exit==0' <<< "$result" >/dev/null ||
+            { echo "$result" >&2; return 1; }
+        _ack_change "$1" "$seq" >/dev/null && _callback "$1" stop || return 1
+    done
+)
+
+test_request_writers() (
+    _callback_setup || return 1
+    local key dir gen first second third base out rc=0
+    out=$(_ack_change game 1 2>/dev/null) || rc=$?
+    assert_eq "" "$out" "no acknowledgement before receipt" || return 1
+    assert_eq 1 "$rc" "refuse premature acknowledgement" || return 1
+    _queue_change game art/a.txt 1 || return 1
+    _callback game post >/dev/null || return 1
+    rc=0
+    out=$(_ack_change game 1) || rc=$?
+    assert_eq queued "$out" "queue acknowledgement for refused operation" || return 1
+    assert_eq 0 "$rc" "ack submission" || return 1
+    _callback game stop || return 1
+    dir="$studio/.cs/local/jobs/docs"
+    mkdir -p "$dir" "$REPO/docs/.cs/local/job/requests" || return 1
+    ln -s "$REPO/docs" "$SESSIONS_ROOT/docs" || return 1
+    printf 'docs\n' >> "$studio/.cs/local/group/members"
+    printf 'member: docs\nmode: write\nself: no\nfenced: yes\nwrite: docs/files/\ncreated: 1\n' > "$dir/job"
+    mkdir "$REPO/docs/files" || return 1
+    printf 'docs/files/\0' > "$TEST_TMPDIR/grant"
+    key=$(_claim_identity "$REPO") || return 1
+    ( _claim_publish "$key" "$REPO" studio docs docs --fenced "$TEST_TMPDIR/grant" ) || return 1
+    dir="$history/studio@docs"
+    gen=$(_claim_generation "$dir") || return 1
+    _claim_take "$key/fenced/studio@docs" studio docs spawn docs "$gen" || return 1
+    echo nonce > "$dir/fence.launch"
+    echo nonce > "$dir/fence.ready"
+    base=$(git -C "$REPO" rev-parse HEAD)
+    _request_writer game code/c.txt 1 & first=$!
+    _request_writer art art/a.txt 0 & second=$!
+    _request_writer docs docs/files/a 0 & third=$!
+    rc=0
+    for pid in "$first" "$second" "$third"; do wait "$pid" || rc=1; done
+    assert_eq 0 "$rc" "three writers completed" || return 1
+    assert_eq 24 "$(git -C "$REPO" rev-list --count "$base..HEAD")" "24 commits" || return 1
+    assert_eq 24 "$(git -C "$REPO" log --format= --name-only "$base..HEAD" | grep -c .)" "one file per commit" || return 1
+    assert_not_exists "$REPO/.git/index.lock" "no index lock" || return 1
+)
+
+run_test test_request_writers
 report_results
