@@ -3556,4 +3556,34 @@ test_fenced_job_record() (
 
 run_test test_fenced_job_record
 
+# Hand-build a supported job record so the routing test also runs on Linux.
+_fenced_game_job() {
+    local job="$CS_SESSIONS_ROOT/studio/.cs/local/jobs/paint"
+    _studio_with_consenting_game || return 1
+    mkdir -p "$job" || return 1
+    printf 'member: game\nmode: write\nself: no\nfenced: yes\nwrite: art/\ncreated: 1\n' > "$job/job" || return 1
+    printf 'Paint\n' > "$job/brief.md"
+}
+
+test_fenced_send_and_gate() (
+    local out rc=0 dir seed="$CS_SESSIONS_ROOT/.spawn/game.seed" token
+    _fenced_game_job || return 1
+    dir="$(_claim_dir "$CS_SESSIONS_ROOT/game")/fenced/studio@paint"
+    out=$(_in_group studio job-send paint 2>&1) || rc=$?
+    assert_eq 0 "$rc" "consenting member receives fenced spawn" || return 1
+    assert_file_exists "$dir/claim" "published to fenced ref" || return 1
+    assert_eq $'studio\tpaint' "$(sed -n 2p "$seed")" "matching seed" || return 1
+    token=$(sed -n 1p "$seed") || return 1
+    out=$(CS_UNATTENDED=1 CS_SPAWN_TOKEN="$token" "$CS_BIN" game </dev/null 2>&1) || rc=$?
+    assert_eq 1 "$rc" "no unfenced worker" || return 1
+    assert_eq "Error: fenced job studio/paint is taken, but the launch fence is unavailable; game cannot start" "$(printf '%s\n' "$out" | tail -1)" "second gate" || return 1
+    assert_eq "session: game" "$(sed -n 2p "$dir/taken")" "member is taker" || return 1
+    assert_eq "launch: $token" "$(grep '^launch:' "$dir/taken")" "launch bound" || return 1
+    assert_file_exists "$dir/snapshot" "snapshot before refusal" || return 1
+    assert_not_exists "$seed" "spent seed" || return 1
+    assert_not_exists "$TEST_TMPDIR/argv" "no worker ran" || return 1
+)
+
+run_test test_fenced_send_and_gate
+
 report_results
