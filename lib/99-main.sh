@@ -36,6 +36,11 @@ cmd_vet_session() {  # session directory
 
 main() {
     unset _request_current _request_lock
+    if [ "${1:-}" = -commit-requests ]; then
+        shift
+        _request_run "$@"
+        return
+    fi
     if [ -n "${CS_FENCE_CLAIM:-}" ]; then
         case "${1:-}" in
             -commit-paths|-recover|-request-status) _request_cli "$@"; return ;;

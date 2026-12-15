@@ -185,7 +185,7 @@ _commit_paths_main() {
         [ -n "$_commit_paths_fenced" ] && [ "$_commit_paths_claim" = "$_request_claim" ] &&
             [ "$_commit_paths_top" = "$_request_top" ] || error "request claim changed"
         tmp=$(cd -P -- "$tmp" && pwd -P) || error "cannot resolve scratch"
-        _commit_paths_scratch=""
+        _commit_paths_scratch="$tmp"
         mkdir "$tmp/private" || error "cannot create Git temporary directory"
         export TMPDIR="$tmp/private"
         local kind
@@ -220,8 +220,13 @@ _commit_paths_main() {
     # live in the checkout's git folder, so they never show in its status.
     index=$(_commit_paths_git_path "$top" index) || error "git cannot name the index of $top"
     lock=$(_commit_paths_lock_of "$top") || error "git cannot name a lock in $top"
-    _cs_lock "$lock" 30 \
-        || error "another cs -commit-paths holds $lock; nothing committed, try again"
+    if [ -n "${_request_current:-}" ]; then
+        [ "${_CS_LOCK_HELD:-}" = "$lock" ] && [ "$_request_lock" = "$lock" ] ||
+            error "request lost checkout lock"
+    else
+        _cs_lock "$lock" 30 \
+            || error "another cs -commit-paths holds $lock; nothing committed, try again"
+    fi
     # job-close holds the same lock while it judges a job, so a call that
     # waited behind a close finds its job closed and commits nothing.
     if [ -n "$_commit_paths_claim" ] && ! _commit_paths_job_open; then

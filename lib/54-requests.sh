@@ -56,6 +56,21 @@ _request_codec() {
         my $id="$launch.$seq";
         my $dest="$slot/$id";
         my %r=(version=>1,launch=>$launch,generation=>$gen,sequence=>0+$seq,action=>$action);
+        if ($mode eq "prepare") {
+            my $op=$args[0];
+            my $in=$json->decode(bounded(regular("$op/request")));
+            die "content changed since submission\n" unless proof($top,$in->{paths}) eq $in->{digest};
+            my @opts=("--job",$in->{job},"-m",$in->{message},"--leave-file","$op/leave");
+            push @opts,"--accept-head" if $in->{head};
+            push @opts,"--accept-shared" if $in->{shared};
+            push @opts,("--include-dirty",$_) for @{$in->{dirty}};
+            for my $field (qw(paths leave opts)) {
+                open my $fh,">:encoding(UTF-8)","$op/$field" or die;
+                print {$fh} $_,"\0" for $field eq "opts" ? @opts : @{$in->{$field}};
+                close $fh or die;
+            }
+            exit;
+        }
         if ($mode eq "accept") {
             my ($journal,$job)=@args;
             die "invalid journal\n" unless -d $journal && realpath($journal) eq $journal;
@@ -238,3 +253,77 @@ _request_cli() {
         *) return 1 ;;
     esac
 }
+
+_request_run() (
+    local member="${1:?}" launch="${CS_REQUEST_LAUNCH:?}" gen="${CS_FENCE_GENERATION:?}"
+    local _request_claim="${CS_FENCE_CLAIM%/claim}" _request_top _request_current _request_lock
+    local ref key group job folder slot journal store seq id active arg rc=0 start head
+    local -a opts=()
+    unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+    ref=$(_claim_ref_of "$_request_claim") && [ "$ref" != "${ref#*/fenced/}" ] || exit 1
+    key=${ref%%/*}
+    _request_top=$(sed -n 's/^path: //p' "$_request_claim/claim") &&
+        [ "$(_claim_identity "$_request_top")" = "$key" ] &&
+        [ -d "$_request_top/.git" ] && [ ! -L "$_request_top/.git" ] &&
+        grep -Fxq "git-id: $(_claim_identity "$_request_top/.git")" "$_request_claim/claim" || exit 1
+    _request_lock="$_request_top/.git/cs-commit-paths.lock"
+    _cs_lock "$_request_lock" 30 || { echo pending >&2; exit 1; }
+    IFS=$'\037' read -r group job <<< "$(_claim_names "$_request_claim/claim")"
+    [ "$ref" = "$key/fenced/$group@$job" ] &&
+        [ "$(_claim_taken_field "$_request_claim" session)" = "$member" ] &&
+        [ "$(_claim_taken_field "$_request_claim" launch)" = "$launch" ] &&
+        [ "$(_claim_taken_field "$_request_claim" generation)" = "$gen" ] &&
+        [ "$(_claim_generation "$_request_claim")" = "$gen" ] &&
+        _job_record "$SESSIONS_ROOT/$group" "$job" && [ "$_JOB_MEMBER" = "$member" ] &&
+        [ "$_JOB_FENCED" = yes ] && ! _job_closed "$SESSIONS_ROOT/$group/.cs/local/jobs/$job" || exit 1
+    folder=$(cd -P -- "$SESSIONS_ROOT/$member" && pwd -P) || exit 1
+    slot="$folder/.cs/local/job/requests"
+    while [ "$folder" != "$_request_top" ]; do
+        [ -n "$folder" ] && [ ! -e "$folder/.git" ] && [ ! -L "$folder/.git" ] || exit 1
+        folder=${folder%/*}
+    done
+    store=$(_claim_operation_store "$key") || exit 1
+    case "$store/" in "$_request_top/"*) exit 1 ;; esac
+    journal="$store/requests"
+    [ -d "$journal" ] || mkdir -m 700 "$journal" || exit 1
+    _claim_listable "$journal" && seq=$(_request_sequence "$journal" "$launch") || exit 1
+    case "${2:-run}" in
+        ack) _request_ack "$journal" "$launch" "${3:?}"; exit ;;
+        run|resume) ;;
+        *) exit 1 ;;
+    esac
+    id="$launch.$seq"
+    _request_current="$journal/$id"
+    if [ -e "$slot/$id" ] || [ -L "$slot/$id" ]; then
+        _request_accept "$slot" "$_request_top" "$launch" "$gen" "$seq" "$journal" "$group/$job" >/dev/null || exit 1
+    elif [ ! -f "$_request_current/request" ]; then
+        [ ! -d "$_request_current" ] || exit 1
+        exit 0
+    fi
+    active=$(_claim_active_operation "$key") || exit 1
+    if [ -n "$active" ] && [ -f "$active/completion" ] && [ ! -f "$active/unresolved" ]; then
+        _claim_resume_operation "$key"
+    fi
+    if [ -f "$_request_current/receipt" ]; then
+        _request_status "$journal" "$launch" "$seq"
+        exit
+    fi
+    [ ! -e "$_request_current/intent" ] || { echo "uncertain operation $id requires review" >&2; exit 1; }
+    printf '%s\0' "${_JOB_WRITES[@]}" > "$_request_current/grants" &&
+        _claim_matches_take "$_request_claim" "$gen" "$group" "$job" "$member" "$_request_top" "$_request_current/grants" || exit 1
+    if _request_codec prepare "$slot" "$_request_top" "$launch" "$gen" "$seq" commit "$_request_current" 2>"$_request_current/err"; then
+        while IFS= read -r -d '' arg; do opts+=("$arg"); done < "$_request_current/opts"
+        run_commit_paths "${opts[@]}" < "$_request_current/paths" > "$_request_current/out" 2> "$_request_current/err" || rc=$?
+    else
+        rc=1
+    fi
+    if [ ! -f "$_request_current/receipt" ]; then
+        if [ -e "$_request_current/intent" ] || [ "$rc" -gt 5 ]; then
+            cat "$_request_current/err" >&2
+            exit 1
+        fi
+        head=$(head -1 "${_request_claim%/*}/head") || head=-
+        _request_finish "$_request_current" "$rc" - "$head" "$(head -c 2048 "$_request_current/err")" || exit 1
+    fi
+    _request_status "$journal" "$launch" "$seq"
+)
