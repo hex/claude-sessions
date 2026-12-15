@@ -340,6 +340,7 @@ _launch_checkout_gate() {  # session_name, session_dir, unattended, [first, spaw
     if [ -z "$first" ]; then
         local fenced_job="${_CS_FENCED_OPEN:-}"
         if [ -z "$fenced_job" ]; then
+            _claim_check_incomplete "$name"
             fenced_job=$(_claim_fenced_job_of "$name") || error "cannot verify the fenced take of $name; it cannot start"
         fi
         [ -z "$fenced_job" ] || error "fenced job $fenced_job is taken, but the launch fence is unavailable; $name cannot start"
