@@ -656,4 +656,20 @@ test_fenced_retirement() (
 
 run_test test_fenced_retirement
 
+test_unknown_reservation_blocks_publication() (
+    local folder key base out rc=0
+    _reservation_fixture || return 1
+    mkdir -p "$base/fenced/unknown" || return 1
+    : > "$base/fenced/unknown/claim" || return 1
+    out=$(_reserve paint game art/ 2>&1) || rc=$?
+    assert_eq 1 "$rc" "unknown holder blocks fenced publication" || return 1
+    assert_eq "Error: cannot classify reservation in $base/fenced/unknown" "$out" "unknown path" || return 1
+    rc=0
+    out=$(_claim_publish "$key" "$folder" studio paint game 2>&1) || rc=$?
+    assert_eq 1 "$rc" "unknown holder blocks exclusive publication" || return 1
+    assert_eq "Error: cannot classify reservation in $base/fenced/unknown" "$out" "same diagnostic" || return 1
+)
+
+run_test test_unknown_reservation_blocks_publication
+
 report_results
