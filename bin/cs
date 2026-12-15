@@ -14152,7 +14152,14 @@ _spawn_precheck() {  # name, [window], [asker], [job]
     command -v "${CS_TMUX_BIN:-tmux}" >/dev/null 2>&1 || error "$asker needs tmux"
     local writer rc=0 kind="" f1="" f2="" f3="" f4=""
     writer=$(cs_checkout_writer "$SESSIONS_ROOT/$name") || rc=$?
-    [ "$rc" != 0 ] || _claim_refuse_fenced "$name" "$writer"
+    if [ "$rc" = 0 ] && _claim_select "$writer" fenced >/dev/null; then
+        if [ -n "$job" ] && [ "${_JOB_FENCED:-}" = yes ] \
+            && _claim_select "$writer" fenced "${job%/*}" "${job#*/}" >/dev/null; then
+            writer=$(_claim_select "$writer" fenced "${job%/*}" "${job#*/}")
+        else
+            _claim_refuse_fenced "$name" "$writer"
+        fi
+    fi
     # The sixth field, a claim's folder, is read into _ so f4 is the taker.
     [ -z "$writer" ] || IFS=$'\037' read -r kind f1 f2 f3 f4 _ <<< "$writer"
     case "$rc:$kind" in
@@ -14166,7 +14173,7 @@ _spawn_precheck() {  # name, [window], [asker], [job]
             fi
             error "Session $f1 is live in $name's checkout"
             ;;
-        0:claim)
+        0:claim | 0:fenced)
             if [ -z "$job" ] || [ "$f1/$f2" != "$job" ]; then
                 error "Session $name's checkout is held by job $f1/$f2; it takes no other spawn until that job is closed (/job list in $f1)"
             fi
@@ -14376,7 +14383,7 @@ run_spawn() {
     if [ -n "$job" ]; then
         [ -n "$spawner" ] || error "cs -spawn --job runs inside the group's own session; CLAUDE_SESSION_NAME is not set"
         _spawn_job_consented "$spawner" "$name" || error "$refusal"
-        _job_check_takeable "$spawner" "$job" "$name"
+        _job_check_takeable "$spawner" "$job" "$name" spawn "$_SPAWN_GIVEN_TOKEN"
     elif [ -n "$spawner" ] && { [ "${#tasks[@]}" -gt 0 ] || [ -n "$brief" ]; } \
         && is_session_dir "$SESSIONS_ROOT/$name" \
         && ! { [ "$name" != "${name%%@*}" ] && _feature_of_base "$name" "$spawner"; }; then
@@ -20623,6 +20630,28 @@ _job_new() {
     printf '%s\n' "$id"
 }
 
+# Record the generation before staging the seed. A token from an older
+# publication cannot take a later reservation of the same job.
+_job_spawn_generation() {  # job dir, token
+    local at route generation token last=""
+    [ -n "$2" ] && [ -f "$1/sent" ] || return 1
+    while IFS=$'\t' read -r at route generation token; do
+        [ "$route" = spawn ] || continue
+        last=""
+        if [ "$token" = "$2" ]; then last="$generation"; fi
+    done < "$1/sent"
+    [ -n "$last" ] || return 1
+    printf '%s\n' "$last"
+}
+
+_job_publish_fenced() (  # key, top, group, id, member, writes...
+    local entries
+    entries=$(mktemp "${TMPDIR:-/tmp}/cs-grants.XXXXXX") || error "cannot stage writes for $3/$4"
+    trap 'rm -f -- "$entries"' EXIT
+    printf '%s\0' "${@:6}" > "$entries" || error "cannot stage writes for $3/$4"
+    _claim_publish "$1" "$2" "$3" "$4" "$5" --fenced "$entries"
+)
+
 # Sends job <id> to its member (architecture 4.6). The member's checkout
 # with no writer, or held only by this job's claim with no session running
 # behind it, and the member's yes to being spawned with a job: spawn.
@@ -20639,7 +20668,6 @@ _job_send() {  # id
     local id="${1:-}" jobdir state rc=0 folder writer wrc=0 spawn="" held="" rec key top token
     [ $# -eq 1 ] && _job_id_ok "$id" || error "Usage: cs -group job-send <id>"
     _job_record "$_GROUP_DIR" "$id" || error "cs -group job-send: $_GROUP_NAME has no job $id"
-    [ "$_JOB_FENCED" = no ] || error "fenced job $_GROUP_NAME/$id cannot be dispatched yet"
     jobdir="$_GROUP_DIR/.cs/local/jobs/$id"
     state=$(_job_state "$_GROUP_DIR" "$id") || rc=$?
     case "$rc" in
@@ -20655,18 +20683,26 @@ _job_send() {  # id
     folder=$(_group_member_folder "$_JOB_MEMBER") || error "cs -group job-send: $_JOB_MEMBER cannot take a job: $folder"
     _job_send_take_back_seed "$jobdir" "$_JOB_MEMBER"
     writer=$(cs_checkout_writer "$folder" "$_GROUP_NAME") || wrc=$?
-    [ "$wrc" != 0 ] || _claim_refuse_fenced "$_JOB_MEMBER" "$writer"
-    case "$wrc:$writer" in
-        1:* | 3:*) spawn=1 ;;
-        0:claim$'\037'"$_GROUP_NAME"$'\037'"$id"$'\037'*)
-            # The job's own claim stands in front of the session check in
-            # cs_checkout_writer: a member that runs behind it gets mail.
-            held=1
-            cs_session_running "$_JOB_MEMBER" || spawn=1
-            ;;
-        0:*) ;;
-        *) error "cs -group job-send: cs could not tell who writes in $folder; job $id is not sent" ;;
-    esac
+    local generation="" dir route=spawn
+    if [ "$_JOB_FENCED" = yes ]; then
+        _group_consents "$_GROUP_NAME" "$_JOB_MEMBER" || error "fenced job $_GROUP_NAME/$id cannot be dispatched yet"
+        [ "$wrc" != 2 ] || error "cs -group job-send: cs could not tell who writes in $folder; job $id is not sent"
+        if _claim_select "$writer" fenced "$_GROUP_NAME" "$id" >/dev/null; then held=1; fi
+        spawn=1
+    else
+        [ "$wrc" != 0 ] || _claim_refuse_fenced "$_JOB_MEMBER" "$writer"
+        case "$wrc:$writer" in
+            1:* | 3:*) spawn=1 ;;
+            0:claim$'\037'"$_GROUP_NAME"$'\037'"$id"$'\037'*)
+                # The job's own claim stands in front of the session check in
+                # cs_checkout_writer: a member that runs behind it gets mail.
+                held=1
+                cs_session_running "$_JOB_MEMBER" || spawn=1
+                ;;
+            0:*) ;;
+            *) error "cs -group job-send: cs could not tell who writes in $folder; job $id is not sent" ;;
+        esac
+    fi
     _group_consents "$_GROUP_NAME" "$_JOB_MEMBER" || spawn=""
     if [ -z "$spawn" ]; then
         _job_send_mail "$jobdir" "$id"
@@ -20675,22 +20711,33 @@ _job_send() {  # id
     rec=$(cs_checkout_key "$folder") || error "cs -group job-send: cs cannot read the checkout of $folder; job $id is not sent"
     key="${rec%%$'\037'*}"
     top="${rec#*$'\037'}"
-    ( _claim_publish "$key" "$top" "$_GROUP_NAME" "$id" "$_JOB_MEMBER" ) \
-        || error "cs -group job-send: job $id is not sent"
+    if [ "$_JOB_FENCED" = yes ]; then
+        if [ -z "$held" ]; then
+            _job_publish_fenced "$key" "$top" "$_GROUP_NAME" "$id" "$_JOB_MEMBER" "${_JOB_WRITES[@]}" \
+                || error "cs -group job-send: job $id is not sent"
+        fi
+        key="$key/fenced/$_GROUP_NAME@$id"
+        dir=$(_claim_dir "$key") && generation=$(_claim_generation "$dir") \
+            || error "cannot verify the fenced reservation for $_GROUP_NAME/$id"
+        route="$route"$'\t'"$generation"
+    else
+        ( _claim_publish "$key" "$top" "$_GROUP_NAME" "$id" "$_JOB_MEMBER" ) \
+            || error "cs -group job-send: job $id is not sent"
+    fi
     if ! token=$(_spawn_new_token); then
-        _job_send_unpublish "$held" "$folder" "$key" "$id"
+        _job_send_unpublish "$held" "$folder" "$key" "$id" "$generation"
         error "cs -group job-send: cs could not read 16 random bytes from /dev/urandom; job $id is not sent"
     fi
     # The attempt and its token are in sent before anything is staged, so
     # a send again finds the seed of a spawn that stopped anywhere after.
-    if ! cs_append_inside "$jobdir/sent" printf '%s\t%s\t%s\n' "$(date +%s)" spawn "$token"; then
-        _job_send_unpublish "$held" "$folder" "$key" "$id"
+    if ! cs_append_inside "$jobdir/sent" printf '%s\t%s\t%s\n' "$(date +%s)" "$route" "$token"; then
+        _job_send_unpublish "$held" "$folder" "$key" "$id" "$generation"
         error "cs -group job-send: cs cannot write $jobdir/sent; job $id is not sent"
     fi
     if ! ( _SPAWN_GIVEN_TOKEN="$token"
            export CLAUDE_SESSION_NAME="$_GROUP_NAME"
            run_spawn "$_JOB_MEMBER" --job "$id" --brief "$jobdir/brief.md" ); then
-        _job_send_unpublish "$held" "$folder" "$key" "$id"
+        _job_send_unpublish "$held" "$folder" "$key" "$id" "$generation"
         error "cs -group job-send: the spawn of $_JOB_MEMBER failed; job $id is not taken, and job-send $id sends it again"
     fi
     info "$_GROUP_NAME: job $id sent to $_JOB_MEMBER by spawn."
@@ -20744,6 +20791,11 @@ _job_send_take_back_seed() {  # job dir, member
 _job_send_unpublish() {  # held, folder, key, id
     local rec rc=0
     [ -z "$1" ] || return 0
+    if [ -n "${5:-}" ]; then
+        ( _claim_release "$3" "$_GROUP_NAME" "$4" "$5" ) \
+            || printf '%s\n' "cs -group job-send: fenced reservation for $_GROUP_NAME/$4 stays" >&2
+        return 0
+    fi
     rec=$(cs_checkout_claims "$2") || rc=$?
     [ "$rc" = 0 ] || return 0
     rec=$(_claim_select "$rec" claim "$_GROUP_NAME" "$4") || return 0
@@ -20814,7 +20866,13 @@ _job_check_takeable() {  # group, id, member
     ! _job_closed "$gdir/.cs/local/jobs/$2" || error "job $1/$2 is closed"
     if [ "$_JOB_FENCED" = yes ]; then
         [ "${4:-}" != mail ] || return 3
-        error "fenced job $1/$2 cannot be dispatched yet"
+        if [ "${4:-}" = launch ]; then
+            [ "${_CS_FENCED_OPEN:-}" = "$1/$2" ] || error "fenced job $1/$2 has no matching reservation"
+        else
+            [ "${4:-}" = spawn ] || error "fenced job $1/$2 needs a fresh launch"
+        fi
+        _job_spawn_generation "$gdir/.cs/local/jobs/$2" "${5:-}" >/dev/null \
+            || error "fenced job $1/$2 needs its own spawn window"
     fi
 }
 
@@ -27183,6 +27241,24 @@ _launch_seed_is_the_jobs_own() {  # session, group, id, token
 # variable, never exported: it is this open's answer alone.
 _CS_GATE_YES=""
 _CS_FENCED_OPEN=""
+_CS_FENCED_REF=""
+_CS_FENCED_GENERATION=""
+
+_launch_fenced_seed() {  # session, records, token
+    local kind group job member taker dir generation
+    while IFS=$'\037' read -r kind group job member taker dir; do
+        [ "$kind" = fenced ] && [ "$member" = "$1" ] || continue
+        _launch_seed_is_the_jobs_own "$1" "$group" "$job" "$3" || continue
+        generation=$(_job_spawn_generation "$SESSIONS_ROOT/$group/.cs/local/jobs/$job" "$3") || continue
+        [ "$generation" = "$(_claim_generation "$dir")" ] || continue
+        _CS_FENCED_REF=$(_claim_ref_of "$dir") || return 1
+        _CS_FENCED_GENERATION="$generation"
+        _CS_FENCED_OPEN="$group/$job"
+        return 0
+    done <<< "$2"
+    return 1
+}
+
 
 # Every open of <session> but its own spawned job window's asks here whether
 # a job's claim holds the checkout its folder lies in (architecture 5.6),
@@ -27225,6 +27301,9 @@ _launch_checkout_gate() {  # session_name, session_dir, unattended, [first, spaw
     _cs_unlock "$mutex"
     case "$rc" in
         0)
+            if [ -n "$first" ] && [ -n "$token" ] && _launch_fenced_seed "$name" "$rec" "$token"; then
+                return 0
+            fi
             _claim_refuse_fenced "$name" "$rec"
             rec=$(_claim_select "$rec" claim) || return 0
             IFS=$'\037' read -r _ group job member taker cdir <<< "$rec"
@@ -27753,9 +27832,17 @@ EOF
             # (_launch_seed_job_taken), and goes on under it.
             if [ -n "$_seed_has_job" ]; then
                 local _take_rec
-                ( _job_check_takeable "$_spawner" "$_seed_job" "$session_name" ) \
+                ( _job_check_takeable "$_spawner" "$_seed_job" "$session_name" launch "$_seed_token" ) \
                     || error "Spawn seed $_seed: job $_spawner/$_seed_job cannot be taken here (seed kept)"
-                if [ "$_seed_taken" != own ]; then
+                if [ -n "$_CS_FENCED_OPEN" ]; then
+                    [ "$_CS_FENCED_OPEN" = "$_spawner/$_seed_job" ] && [ "$_spawn_token" = "$_seed_token" ] \
+                        || error "fenced seed changed; job not taken"
+                    [ "$force" != true ] || error "a forced open cannot take fenced job $_CS_FENCED_OPEN"
+                    if [ "$_seed_taken" != own ]; then
+                        _claim_take "$_CS_FENCED_REF" "$_spawner" "$_seed_job" spawn "$session_name" "$_CS_FENCED_GENERATION" "$_seed_token" \
+                            || error "Spawn seed $_seed: this open does not take job $_spawner/$_seed_job (seed kept)"
+                    fi
+                elif [ "$_seed_taken" != own ]; then
                     _take_rec=$(cs_checkout_key "$session_dir") \
                         || error "Spawn seed $_seed: cs cannot read the checkout of $session_dir, so job $_spawner/$_seed_job is not taken (seed kept)"
                     ( _claim_take "${_take_rec%%$'\037'*}" "$_spawner" "$_seed_job" spawn "$session_name" ) \

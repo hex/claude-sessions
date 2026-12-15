@@ -198,7 +198,14 @@ _spawn_precheck() {  # name, [window], [asker], [job]
     command -v "${CS_TMUX_BIN:-tmux}" >/dev/null 2>&1 || error "$asker needs tmux"
     local writer rc=0 kind="" f1="" f2="" f3="" f4=""
     writer=$(cs_checkout_writer "$SESSIONS_ROOT/$name") || rc=$?
-    [ "$rc" != 0 ] || _claim_refuse_fenced "$name" "$writer"
+    if [ "$rc" = 0 ] && _claim_select "$writer" fenced >/dev/null; then
+        if [ -n "$job" ] && [ "${_JOB_FENCED:-}" = yes ] \
+            && _claim_select "$writer" fenced "${job%/*}" "${job#*/}" >/dev/null; then
+            writer=$(_claim_select "$writer" fenced "${job%/*}" "${job#*/}")
+        else
+            _claim_refuse_fenced "$name" "$writer"
+        fi
+    fi
     # The sixth field, a claim's folder, is read into _ so f4 is the taker.
     [ -z "$writer" ] || IFS=$'\037' read -r kind f1 f2 f3 f4 _ <<< "$writer"
     case "$rc:$kind" in
@@ -212,7 +219,7 @@ _spawn_precheck() {  # name, [window], [asker], [job]
             fi
             error "Session $f1 is live in $name's checkout"
             ;;
-        0:claim)
+        0:claim | 0:fenced)
             if [ -z "$job" ] || [ "$f1/$f2" != "$job" ]; then
                 error "Session $name's checkout is held by job $f1/$f2; it takes no other spawn until that job is closed (/job list in $f1)"
             fi
@@ -422,7 +429,7 @@ run_spawn() {
     if [ -n "$job" ]; then
         [ -n "$spawner" ] || error "cs -spawn --job runs inside the group's own session; CLAUDE_SESSION_NAME is not set"
         _spawn_job_consented "$spawner" "$name" || error "$refusal"
-        _job_check_takeable "$spawner" "$job" "$name"
+        _job_check_takeable "$spawner" "$job" "$name" spawn "$_SPAWN_GIVEN_TOKEN"
     elif [ -n "$spawner" ] && { [ "${#tasks[@]}" -gt 0 ] || [ -n "$brief" ]; } \
         && is_session_dir "$SESSIONS_ROOT/$name" \
         && ! { [ "$name" != "${name%%@*}" ] && _feature_of_base "$name" "$spawner"; }; then

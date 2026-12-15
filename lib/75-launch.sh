@@ -296,6 +296,24 @@ _launch_seed_is_the_jobs_own() {  # session, group, id, token
 # variable, never exported: it is this open's answer alone.
 _CS_GATE_YES=""
 _CS_FENCED_OPEN=""
+_CS_FENCED_REF=""
+_CS_FENCED_GENERATION=""
+
+_launch_fenced_seed() {  # session, records, token
+    local kind group job member taker dir generation
+    while IFS=$'\037' read -r kind group job member taker dir; do
+        [ "$kind" = fenced ] && [ "$member" = "$1" ] || continue
+        _launch_seed_is_the_jobs_own "$1" "$group" "$job" "$3" || continue
+        generation=$(_job_spawn_generation "$SESSIONS_ROOT/$group/.cs/local/jobs/$job" "$3") || continue
+        [ "$generation" = "$(_claim_generation "$dir")" ] || continue
+        _CS_FENCED_REF=$(_claim_ref_of "$dir") || return 1
+        _CS_FENCED_GENERATION="$generation"
+        _CS_FENCED_OPEN="$group/$job"
+        return 0
+    done <<< "$2"
+    return 1
+}
+
 
 # Every open of <session> but its own spawned job window's asks here whether
 # a job's claim holds the checkout its folder lies in (architecture 5.6),
@@ -338,6 +356,9 @@ _launch_checkout_gate() {  # session_name, session_dir, unattended, [first, spaw
     _cs_unlock "$mutex"
     case "$rc" in
         0)
+            if [ -n "$first" ] && [ -n "$token" ] && _launch_fenced_seed "$name" "$rec" "$token"; then
+                return 0
+            fi
             _claim_refuse_fenced "$name" "$rec"
             rec=$(_claim_select "$rec" claim) || return 0
             IFS=$'\037' read -r _ group job member taker cdir <<< "$rec"
@@ -866,9 +887,17 @@ EOF
             # (_launch_seed_job_taken), and goes on under it.
             if [ -n "$_seed_has_job" ]; then
                 local _take_rec
-                ( _job_check_takeable "$_spawner" "$_seed_job" "$session_name" ) \
+                ( _job_check_takeable "$_spawner" "$_seed_job" "$session_name" launch "$_seed_token" ) \
                     || error "Spawn seed $_seed: job $_spawner/$_seed_job cannot be taken here (seed kept)"
-                if [ "$_seed_taken" != own ]; then
+                if [ -n "$_CS_FENCED_OPEN" ]; then
+                    [ "$_CS_FENCED_OPEN" = "$_spawner/$_seed_job" ] && [ "$_spawn_token" = "$_seed_token" ] \
+                        || error "fenced seed changed; job not taken"
+                    [ "$force" != true ] || error "a forced open cannot take fenced job $_CS_FENCED_OPEN"
+                    if [ "$_seed_taken" != own ]; then
+                        _claim_take "$_CS_FENCED_REF" "$_spawner" "$_seed_job" spawn "$session_name" "$_CS_FENCED_GENERATION" "$_seed_token" \
+                            || error "Spawn seed $_seed: this open does not take job $_spawner/$_seed_job (seed kept)"
+                    fi
+                elif [ "$_seed_taken" != own ]; then
                     _take_rec=$(cs_checkout_key "$session_dir") \
                         || error "Spawn seed $_seed: cs cannot read the checkout of $session_dir, so job $_spawner/$_seed_job is not taken (seed kept)"
                     ( _claim_take "${_take_rec%%$'\037'*}" "$_spawner" "$_seed_job" spawn "$session_name" ) \
