@@ -19267,7 +19267,7 @@ _commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, its bran
         || _commit_paths_unproven "committed $sha, but cs cannot compare the named paths git lists after it" "$sha"
     while IFS= read -r -d '' p; do
         if git --no-optional-locks --literal-pathspecs diff --quiet "$sha" -- "$p" \
-            && git --literal-pathspecs add -- "$p" >&2; then
+            && { [ -n "$_commit_paths_fenced" ] || git --literal-pathspecs add -- "$p" >&2; }; then
             continue
         fi
         printf '%s\0' "$p" >> "$tmp/stale"
@@ -19282,9 +19282,36 @@ _commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, its bran
         _commit_paths_print "$tmp/stale"
         rc=4
     fi
+    if [ -n "$_commit_paths_fenced" ] && [ -s "$tmp/to_check" ] && [ -s "$tmp/in_commit" ]; then
+        _commit_paths_align_named "$index" "$tmp" "$sha" "$startref" \
+            || _commit_paths_unproven "committed $sha, but cs could not safely reconcile the named index entries; review the index" "$sha"
+    fi
     printf '%s\n' "$sha"
     exit "$rc"
 }
+
+# Git commit --only can install the pre-hook entries even though the hook
+# committed different blobs. Repair only those exact entries under Git's
+# lock, keeping the live index (including unrelated staging) as the base.
+_commit_paths_align_named() (  # index, scratch, proved commit, branch
+    local index="$1" tmp="$2" sha="$3"
+    ( set -C; : > "$index.lock" ) 2>/dev/null || return 1
+    _commit_paths_align_lock="$index.lock"
+    trap 'rm -f -- "$_commit_paths_align_lock"' EXIT
+    git diff --cached --name-only --no-renames -z "$sha" > "$tmp/post-staged" \
+        && _commit_paths_both "$tmp/to_check" "$tmp/post-staged" > "$tmp/repair" || return 1
+    [ -s "$tmp/repair" ] || return 0
+    _commit_paths_entries "$index" "$tmp/repair" > "$tmp/actual-repair" \
+        && _commit_paths_entries "$tmp/expected.index" "$tmp/repair" > "$tmp/expected-repair" \
+        && cmp -s "$tmp/actual-repair" "$tmp/expected-repair" || return 1
+    cp "$index" "$tmp/repair.index" \
+        && GIT_INDEX_FILE="$tmp/repair.index" git --literal-pathspecs restore --staged --source="$sha" \
+            --pathspec-from-file="$tmp/repair" --pathspec-file-nul \
+        && cat "$tmp/repair.index" > "$index.lock" \
+        && _commit_paths_head_is "$sha" "$4" \
+        && mv -f -- "$index.lock" "$index" || return 1
+    trap - EXIT
+)
 
 # A hook put unnamed paths (<tmp>/extra) in commit <sha>: move HEAD back to
 # <prev> only if it is still <sha>, put the index back from <copy>, and exit
