@@ -1736,4 +1736,25 @@ exit 1'
 
 run_test test_fenced_index_lost
 
+
+test_fenced_missing_evidence() (
+    _parallel_jobs || return 1
+    local h
+    h=$(cat "$history/head") || return 1
+    echo game > "$REPO/code/c.txt"
+    echo left > "$REPO/code/left"
+    printf 'code/left\0' > "$TEST_TMPDIR/left"
+    mkdir "$history/studio@game/differs" || return 1
+    _hook post-commit 'echo changed > README'
+    _parallel_commit game --leave-file "$TEST_TMPDIR/left"
+    assert_eq 4 "$RC" "standing commit with differences" || return 1
+    assert_eq "$h" "$(cat "$history/head")" "no publication without differs" || return 1
+    assert_eq "$OUT" "$(cat "$history/studio@game/commits")" "keep known SHA" || return 1
+    echo art > "$REPO/art/a.txt"
+    _parallel_commit art
+    assert_eq 1 "$RC" "incomplete evidence freezes all peers" || return 1
+)
+
+run_test test_fenced_missing_evidence
+
 report_results
