@@ -26,31 +26,70 @@ _fence_check() {
     fi
 }
 
-_fence_tier() {
-    local file="$2" key
+# Compare hook commands as whole strings against the installer manifest.
+# Never interpret a shell fragment or expand a root supplied by a tier.
+_fence_tier() {  # session, file, tier, physical member, allowed roots
+    local file="$2" key commands hook
     [ -e "$file" ] || [ -L "$file" ] || return 0
     if [ ! -f "$file" ] || [ -L "$file" ] || ! jq -se 'length == 1 and (.[0]|type=="object")' "$file" >/dev/null 2>&1; then
         echo "$1: cannot verify $file"
         return 1
     fi
-    key=$(_unattended_weakening_key "$file" "$3") || key=invalid
+    key=$(
+        _unattended_refuse_switch() { printf 'env.%s\n' "$3"; }
+        _unattended_refuse_settings_switches "$1" fenced "$file" "$3"
+    ) || key="env"
     if [ -z "$key" ]; then
-        key=$(jq -r --arg folder "$4" --arg alias "$SESSIONS_ROOT/$1" '
+        commands=$(
+            for hook in "${CS_HOOKS[@]}"; do
+                # The installer stores the literal tilde in its command.
+                # shellcheck disable=SC2088
+                printf '~/.claude/hooks/cs/%s\n%s/.claude/hooks/cs/%s\n' "$hook" "$HOME" "$hook"
+            done
+        ) || return 1
+        key=$(jq -r --arg folder "$4" --arg alias "$SESSIONS_ROOT/$1" \
+            --arg commands "$commands" --arg roots "$5" '
+          def outside:
+            type != "array" or any(.[]; . as $p | ($roots | split("\n") | index($p)) == null);
+          def trusted:
+            type == "object" and .type == "command" and (.command | type == "string")
+            and (.command as $cmd | ($commands | split("\n") | index($cmd)) != null);
+          def installed:
+            type == "object" and all(.[];
+              type == "array" and all(.[];
+                type == "object" and (has("command")|not) and
+                (.hooks | type == "array" and all(.[]; trusted))));
+          (.sandbox // {}) as $s |
           if has("autoMemoryDirectory") and .autoMemoryDirectory != ($folder+"/.cs/memory")
              and .autoMemoryDirectory != ($alias+"/.cs/memory") then "autoMemoryDirectory"
           elif has("plansDirectory") and .plansDirectory != ".cs/plans" then "plansDirectory"
-          elif (.sandbox // {} | has("excludedCommands")) then "sandbox.excludedCommands"
-          elif has("sandbox") then "sandbox"
-          elif has("hooks") then "hooks"
-          elif has("disableAllHooks") or has("allowManagedHooksOnly") or has("allowedHttpHookUrls")
-            or has("env") or has("permissions") or has("enabledPlugins") then "unverified policy"
-          else (keys - ["autoMemoryDirectory","plansDirectory"] | .[0] // "") end' "$file") || key=invalid
+          elif has("sandbox") and (.sandbox|type)!="object" then "sandbox"
+          elif ($s|has("enabled")) and $s.enabled != true then "sandbox.enabled"
+          elif ($s|has("excludedCommands")) then "sandbox.excludedCommands"
+          elif ($s|has("failIfUnavailable")) and $s.failIfUnavailable != true then "sandbox.failIfUnavailable"
+          elif $s.allowUnsandboxedCommands then "sandbox.allowUnsandboxedCommands"
+          elif ($s|has("enabledPlatforms")) and ($s.enabledPlatforms |
+            type != "array" or index("macos")==null) then "sandbox.enabledPlatforms"
+          elif $s.filesystem.disabled then "sandbox.filesystem.disabled"
+          elif ($s.filesystem // {} | has("allowWrite")) and ($s.filesystem.allowWrite | outside) then "sandbox.filesystem.allowWrite"
+          elif (.permissions // {} | has("additionalDirectories")) and (.permissions.additionalDirectories | outside) then "permissions.additionalDirectories"
+          elif .permissions.defaultMode == "bypassPermissions" then "permissions.defaultMode"
+          elif .disableAllHooks then "disableAllHooks"
+          elif .allowManagedHooksOnly then "allowManagedHooksOnly"
+          elif .strictPluginOnlyCustomization == true or
+            (.strictPluginOnlyCustomization | type=="array" and index("hooks")!=null) then "strictPluginOnlyCustomization"
+          elif has("hooks") and (.hooks | installed | not) then "hooks"
+          elif has("env") and (.env|type)!="object" then "env"
+          else first(("skipDangerousModePermissionPrompt","dangerouslySkipPermissions",
+                      "allowDangerouslySkipPermissions","skipPermissions") as $k |
+                     if .[$k] then $k elif .permissions[$k] then "permissions."+$k else empty end) // ""
+          end' "$file" 2>/dev/null) || key="invalid settings"
     fi
     [ -z "$key" ] || { echo "$1: $key in $file"; return 1; }
 }
 
 _fence_policy() (
-    local name="$1" folder dir root p file managed prefs group gen writes w peer
+    local name="$1" folder dir root p file managed prefs group gen writes w peer roots
     local -a grants=()
     # Use the same switch readers without reporting an unattended run.
     local CLAUDE_CODE_BIN="${CLAUDE_CODE_BIN:-claude}"
@@ -109,19 +148,20 @@ _fence_policy() (
     done <<< "$writes"
     _fence_resolve_grants "$folder" "$root" "$dir" "$writes" 2>/dev/null ||
         { echo "$name: cannot resolve a complete roster with a disjoint checkout peer"; return 1; }
+    roots=$(printf '%s\n' "${grants[@]}") || return 1
     managed=$(_unattended_managed_dir)
     prefs=$(_unattended_managed_prefs_dir)
     for file in "$prefs/com.anthropic.claudecode.plist" "$prefs/$(id -un)/com.anthropic.claudecode.plist"; do
         if [ -e "$file" ] || [ -L "$file" ]; then echo "$name: cannot verify $file"; return 1; fi
     done
     for file in "$managed/managed-settings.json" "$managed/managed-settings.d/"*.json; do
-        _fence_tier "$name" "$file" managed "$folder" || return 1
+        _fence_tier "$name" "$file" managed "$folder" "$roots" || return 1
     done
-    _fence_tier "$name" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" user "$folder" || return 1
+    _fence_tier "$name" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" user "$folder" "$roots" || return 1
     p=$folder
     while :; do
         for file in "$p/.claude/settings.json" "$p/.claude/settings.local.json"; do
-            _fence_tier "$name" "$file" project "$folder" || return 1
+            _fence_tier "$name" "$file" project "$folder" "$roots" || return 1
         done
         [ "$p" != "$root" ] || break
         p=${p%/*}
