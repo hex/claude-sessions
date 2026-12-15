@@ -1550,4 +1550,931 @@ run_test test_a_branch_a_hook_forces_onto_the_start_is_named
 run_test test_an_undo_that_ends_in_exit_5_names_the_files_a_hook_changed
 run_test test_an_undo_that_cannot_read_the_branches_moves_nothing
 run_test test_a_failed_commit_names_the_named_files_a_hook_edited
+_parallel_jobs() {
+    local key member grant dir
+    SESSIONS_ROOT="$CS_SESSIONS_ROOT"
+    REPO="$SESSIONS_ROOT/game"
+    _mk_repo || return 1
+    source "$SCRIPT_DIR/../lib/02-shared.sh" || return 1
+    source "$SCRIPT_DIR/../lib/25-deps.sh" || return 1
+    source "$SCRIPT_DIR/../lib/54-groups.sh" || return 1
+    source "$SCRIPT_DIR/../lib/54-checkouts.sh" || return 1
+    error() { echo "Error: $1" >&2; exit 1; }
+    cs_session_running() { return 1; }
+    studio="$SESSIONS_ROOT/studio"
+    mkdir -p "$REPO/.cs" "$REPO/images/.cs" "$studio/.cs/local/group" || return 1
+    ln -s "$REPO/images" "$SESSIONS_ROOT/art" || return 1
+    printf 'game\nart\n' > "$studio/.cs/local/group/members" || return 1
+    key=$(_claim_identity "$REPO") || return 1
+    history="$SESSIONS_ROOT/.checkouts/$key/fenced"
+    for member in game art; do
+        grant=code/
+        [ "$member" != art ] || grant=art/
+        dir="$studio/.cs/local/jobs/$member"
+        mkdir -p "$dir" || return 1
+        printf 'member: %s\nmode: write\nself: no\nfenced: yes\nwrite: %s\ncreated: 1\n' "$member" "$grant" > "$dir/job" || return 1
+        printf '%s\0' "$grant" > "$TEST_TMPDIR/grant" || return 1
+        ( _claim_publish "$key" "$REPO" studio "$member" "$member" --fenced "$TEST_TMPDIR/grant" ) || return 1
+        _claim_take "$key/fenced/studio@$member" studio "$member" spawn "$member" \
+            "$(_claim_generation "$history/studio@$member")" || return 1
+    done
+}
+
+_parallel_commit() {
+    local member="$1"
+    shift
+    if [ "$member" = game ]; then _name code/c.txt; else _name art/a.txt; fi
+    _commit_paths -m "$member" --job "studio/$member" "$@"
+}
+
+test_fenced_chain() (
+    _parallel_jobs || return 1
+    local h g a
+    h=$(git -C "$REPO" rev-parse HEAD) || return 1
+    echo game > "$REPO/code/c.txt"
+    _parallel_commit game
+    assert_eq 0 "$RC" "game commits from H: $ERR" || return 1
+    g="$OUT"
+    assert_eq "$h" "$(git -C "$REPO" rev-parse "$g^")" "G parent" || return 1
+    assert_eq "$g" "$(cat "$history/head")" "G published" || return 1
+    echo art > "$REPO/art/a.txt"
+    _parallel_commit art
+    assert_eq 0 "$RC" "art commits from G: $ERR" || return 1
+    a="$OUT"
+    assert_eq "$g" "$(git -C "$REPO" rev-parse "$a^")" "A parent" || return 1
+    assert_eq "$a" "$(cat "$history/head")" "A published" || return 1
+    assert_eq "$a" "$(sed -n 2p "$history/state")" "next take sees A" || return 1
+    assert_eq "$g" "$(cat "$history/studio@game/commits")" "game owns only G" || return 1
+    assert_eq "$a" "$(cat "$history/studio@art/commits")" "art owns only A" || return 1
+)
+
+run_test test_fenced_chain
+
+
+test_fenced_peer_proof() (
+    _parallel_jobs || return 1
+    local g staged
+    echo game > "$REPO/code/c.txt"
+    _parallel_commit game
+    assert_eq 0 "$RC" "first job" || return 1
+    g="$OUT"
+    echo user > "$REPO/README"
+    git -C "$REPO" add README || return 1
+    staged=$(git -C "$REPO" rev-parse :README) || return 1
+    echo dirty > "$REPO/code/c.txt"
+    echo art > "$REPO/art/a.txt"
+    _hook pre-commit 'echo peer > code/new; echo game > code/c.txt'
+    _parallel_commit art
+    assert_eq 0 "$RC" "ignore clean-to-dirty and dirty-to-clean: $ERR" || return 1
+    assert_eq art/a.txt "$(git -C "$REPO" diff --name-only "$g" HEAD)" "exact tree delta" || return 1
+    assert_eq README "$(git -C "$REPO" diff --cached --name-only)" "only user staging" || return 1
+    assert_eq "$staged" "$(git -C "$REPO" rev-parse :README)" "exact user blob" || return 1
+    assert_eq peer "$(cat "$REPO/code/new")" "untracked peer edit stays" || return 1
+    _hook post-commit 'unset GIT_INDEX_FILE; git add code/new'
+    echo again > "$REPO/art/a.txt"
+    _parallel_commit art
+    assert_eq 4 "$RC" "peer staging still counts" || return 1
+    assert_eq "$OUT" "$(cat "$history/head")" "proved exit 4 advances" || return 1
+    assert_eq code/new "$(tr -d '\000' < "$history/studio@art/differs")" "index difference" || return 1
+)
+
+run_test test_fenced_peer_proof
+
+
+test_fenced_user_commit() (
+    _parallel_jobs || return 1
+    local g u
+    echo game > "$REPO/code/c.txt"
+    _parallel_commit game
+    assert_eq 0 "$RC" "game published" || return 1
+    g="$OUT"
+    git -C "$REPO" commit --allow-empty -qm user || return 1
+    u=$(git -C "$REPO" rev-parse HEAD) || return 1
+    echo art > "$REPO/art/a.txt"
+    _parallel_commit art
+    assert_eq 1 "$RC" "review intervening commit" || return 1
+    assert_eq "Error: HEAD is $u, not the shared parent $g; review $u before using --accept-head; nothing committed" "$ERR" "name user commit" || return 1
+    assert_eq "$g" "$(cat "$history/head")" "no implicit acceptance" || return 1
+    _parallel_commit art --accept-head
+    assert_eq 0 "$RC" "explicit review" || return 1
+    assert_eq "$u" "$(git -C "$REPO" rev-parse HEAD^)" "accepted parent" || return 1
+)
+
+run_test test_fenced_user_commit
+
+
+test_fenced_rollback() (
+    _parallel_jobs || return 1
+    local h
+    h=$(cat "$history/head") || return 1
+    echo game > "$REPO/code/c.txt"
+    echo art > "$REPO/art/a.txt"
+    _hook pre-commit 'git add -u'
+    _parallel_commit game
+    assert_eq 3 "$RC" "undo unexpected paths" || return 1
+    assert_eq "$h" "$(git -C "$REPO" rev-parse HEAD)" "git restored" || return 1
+    assert_eq "$h" "$(cat "$history/head")" "shared parent unchanged" || return 1
+    rm "$REPO/.git/hooks/pre-commit" || return 1
+    _parallel_commit art
+    assert_eq 0 "$RC" "sibling may proceed" || return 1
+    assert_eq "$h" "$(git -C "$REPO" rev-parse HEAD^)" "starts from original parent" || return 1
+)
+
+run_test test_fenced_rollback
+
+
+test_fenced_failed_undo() (
+    _parallel_jobs || return 1
+    local h sha member
+    h=$(cat "$history/head") || return 1
+    echo game > "$REPO/code/c.txt"
+    echo art > "$REPO/art/a.txt"
+    _hook pre-commit 'git add -u'
+    _hook reference-transaction '[ "$1" = prepared ] || exit 0
+while read -r old new ref; do
+    [ "$old" != "$new" ] || continue
+    if git merge-base --is-ancestor "$new" "$old" 2>/dev/null; then exit 1; fi
+done
+exit 0'
+    _parallel_commit game
+    assert_eq 5 "$RC" "commit could not be undone" || return 1
+    sha=$(git -C "$REPO" rev-parse HEAD) || return 1
+    assert_eq "$h" "$(cat "$history/head")" "shared parent stays" || return 1
+    rm "$REPO/.git/hooks/"{pre-commit,reference-transaction} || return 1
+    echo next > "$REPO/art/a.txt"
+    for member in game art; do
+        _parallel_commit "$member"
+        assert_eq 1 "$RC" "blocked $member" || return 1
+        assert_eq "Error: fenced publication stopped at studio/game; review HEAD $sha before using --accept-head; nothing committed" "$ERR" "identify publisher" || return 1
+    done
+    # The failed undo left the peer's old index entry staged against HEAD.
+    # Reconcile it explicitly before accepting the standing commit.
+    git -C "$REPO" restore --staged -- art/a.txt || return 1
+    _parallel_commit art --accept-head
+    assert_eq 0 "$RC" "reviewed parent" || return 1
+    assert_eq "$sha" "$(git -C "$REPO" rev-parse HEAD^)" "reviewed commit stands" || return 1
+    assert_eq "$OUT" "$(cat "$history/head")" "advance after review" || return 1
+)
+
+run_test test_fenced_failed_undo
+
+
+test_fenced_index_lost() (
+    _parallel_jobs || return 1
+    local h
+    h=$(cat "$history/head") || return 1
+    echo game > "$REPO/code/c.txt"
+    _hook pre-commit 'rm -f .git/index.lock
+mkdir .git/index.lock
+exit 1'
+    _parallel_commit game
+    assert_eq 2 "$RC" "restore blocked" || return 1
+    rmdir "$REPO/.git/index.lock" || return 1
+    rm "$REPO/.git/hooks/pre-commit" || return 1
+    echo art > "$REPO/art/a.txt"
+    _parallel_commit art
+    assert_eq 1 "$RC" "unchanged HEAD still needs review" || return 1
+    assert_eq "Error: fenced publication stopped at studio/game; review HEAD $h before using --accept-head; nothing committed" "$ERR" "lost index" || return 1
+)
+
+run_test test_fenced_index_lost
+
+
+test_fenced_missing_evidence() (
+    _parallel_jobs || return 1
+    local h
+    h=$(cat "$history/head") || return 1
+    echo game > "$REPO/code/c.txt"
+    echo left > "$REPO/code/left"
+    printf 'code/left\0' > "$TEST_TMPDIR/left"
+    mkdir "$history/studio@game/differs" || return 1
+    _hook post-commit 'echo changed > README'
+    _parallel_commit game --leave-file "$TEST_TMPDIR/left"
+    assert_eq 4 "$RC" "standing commit with differences" || return 1
+    assert_eq "$h" "$(cat "$history/head")" "no publication without differs" || return 1
+    assert_eq "$OUT" "$(cat "$history/studio@game/commits")" "keep known SHA" || return 1
+    echo art > "$REPO/art/a.txt"
+    _parallel_commit art
+    assert_eq 1 "$RC" "incomplete evidence freezes all peers" || return 1
+    assert_eq "Error: fenced publication stopped at studio/game; review HEAD $(git -C "$REPO" rev-parse HEAD) before using --accept-head; nothing committed" "$ERR" "exact refusal" || return 1
+)
+
+run_test test_fenced_missing_evidence
+
+_parallel_close() {
+    CLAUDE_SESSION_NAME=studio CLAUDE_SESSION_DIR="$studio" CLAUDE_SESSION_META_DIR="$studio/.cs" \
+        "$CS_BIN" -group job-close "$1" --as "$2"
+}
+
+test_fenced_close() (
+    _parallel_jobs || return 1
+    local gen branch job="$studio/.cs/local/jobs/game" sha
+    gen=$(_claim_generation "$history/studio@game") || return 1
+    branch=$(cat "$history/branch") || return 1
+    echo game > "$REPO/code/c.txt"
+    echo left > "$REPO/code/left"
+    printf 'code/left\0' > "$TEST_TMPDIR/left"
+    _hook post-commit 'echo changed > README'
+    _parallel_commit game --leave-file "$TEST_TMPDIR/left"
+    assert_eq 4 "$RC" "standing commit" || return 1
+    sha="$OUT"
+    printf '1 ? 2\n' > "$history/studio@game/unrestored"
+    echo art > "$REPO/art/a.txt"
+    _parallel_close game "done" > "$TEST_TMPDIR/closed" || return 1
+    assert_eq "generation: $gen" "$(grep '^generation:' "$job/outcome")" "closing generation" || return 1
+    assert_eq "commit: $sha" "$(grep '^commit:' "$job/outcome")" "own commit" || return 1
+    assert_eq "outcome: done-unverified" "$(head -1 "$job/outcome")" "keep uncertainty" || return 1
+    assert_eq "1 ? 2" "$(cat "$job/outcome.unrestored")" "mark" || return 1
+    assert_eq code/left "$(tr -d '\000' < "$job/outcome.left")" "explicit leave" || return 1
+    assert_eq README "$(tr -d '\000' < "$job/outcome.differs")" "difference" || return 1
+    assert_eq README "$(tr -d '\000' < "$job/outcome.dirty")" "omit peer" || return 1
+    assert_not_exists "$history/studio@game/claim" "released" || return 1
+    assert_file_exists "$history/studio@art/claim" "peer held" || return 1
+    assert_eq "$branch" "$(cat "$history/branch")" "branch kept" || return 1
+    assert_eq "$sha" "$(cat "$history/head")" "head kept" || return 1
+)
+
+run_test test_fenced_close
+
+
+test_fenced_freeze_after_close() (
+    _parallel_jobs || return 1
+    local h
+    h=$(cat "$history/head") || return 1
+    printf 'blocked studio/game\n' >> "$history/state" || return 1
+    _parallel_close game abandoned || return 1
+    _parallel_close art abandoned || return 1
+    assert_eq "blocked studio/game" "$(sed -n 4p "$history/state")" "survives final release" || return 1
+    assert_eq "$h" "$(cat "$history/head")" "retain last proved parent" || return 1
+)
+
+run_test test_fenced_freeze_after_close
+
+
+test_fenced_staging() (
+    _parallel_jobs || return 1
+    local h staged
+    h=$(cat "$history/head") || return 1
+    echo user > "$REPO/code/c.txt"
+    git -C "$REPO" add code/c.txt || return 1
+    staged=$(git -C "$REPO" rev-parse :code/c.txt) || return 1
+    echo game > "$REPO/code/c.txt"
+    _parallel_commit game
+    assert_eq 1 "$RC" "unexpected staging" || return 1
+    assert_eq "Error: code/c.txt has staged changes; review the index before committing; nothing committed" "$ERR" "exact refusal" || return 1
+    assert_eq "$h" "$(git -C "$REPO" rev-parse HEAD)" "no commit" || return 1
+    assert_eq "$staged" "$(git -C "$REPO" rev-parse :code/c.txt)" "keep user staging" || return 1
+)
+
+run_test test_fenced_staging
+
+
+test_fenced_index_race() (
+    _parallel_jobs || return 1
+    local h
+    h=$(cat "$history/head") || return 1
+    echo game > "$REPO/code/c.txt"
+    echo art > "$REPO/art/a.txt"
+    _hook pre-commit 'git add -u'
+    _hook post-commit 'unset GIT_INDEX_FILE; echo user > README; git add README'
+    _parallel_commit game
+    assert_eq 5 "$RC" "ambiguous undo stays for review" || return 1
+    assert_eq user "$(git -C "$REPO" show :README)" "preserve intervening staging" || return 1
+    assert_eq "$h" "$(cat "$history/head")" "no shared advance" || return 1
+)
+
+run_test test_fenced_index_race
+
+
+test_exclusive_history() (
+    _parallel_jobs || return 1
+    local key dir
+    _parallel_close game abandoned > /dev/null || return 1
+    _parallel_close art abandoned > /dev/null || return 1
+    dir="$studio/.cs/local/jobs/solo"
+    mkdir "$dir" || return 1
+    printf 'member: game\nmode: write\nself: no\nwrite: code/\ncreated: 1\n' > "$dir/job" || return 1
+    key=$(_claim_identity "$REPO") || return 1
+    ( _claim_publish "$key" "$REPO" studio solo game ) || return 1
+    _claim_take "$key" studio solo spawn game || return 1
+    _claim_snapshot "$key" "$REPO" || return 1
+    echo solo > "$REPO/code/c.txt"
+    _name code/c.txt
+    _commit_paths -m solo --job studio/solo
+    assert_eq 0 "$RC" "exclusive success: $ERR" || return 1
+    assert_eq "$OUT" "$(cat "${history%/*}/head")" "exclusive head" || return 1
+    assert_not_exists "$history" "no shared state" || return 1
+    _parallel_close solo "done" > /dev/null || return 1
+    assert_eq "outcome: done
+commit: $OUT" "$(cat "$dir/outcome")" "original outcome format" || return 1
+)
+
+run_test test_exclusive_history
+
+
+test_fenced_incomplete_state() (
+    _parallel_jobs || return 1
+    local h
+    h=$(cat "$history/head") || return 1
+    printf '%s\n%s\n' "$(cat "$history/branch")" "$h" > "$history/state" || return 1
+    echo game > "$REPO/code/c.txt"
+    _parallel_commit game
+    assert_eq 1 "$RC" "missing publication generation" || return 1
+    assert_eq "Error: incomplete fenced history in $history; review HEAD before using --accept-head; nothing committed" "$ERR" "exact refusal" || return 1
+    assert_eq "$h" "$(git -C "$REPO" rev-parse HEAD)" "no effect on incomplete history" || return 1
+    _parallel_commit game --accept-head
+    assert_eq 0 "$RC" "reviewed parent starts complete history" || return 1
+    assert_eq "$(_claim_generation "$history/studio@game")" "$(sed -n 3p "$history/state")" "new witness" || return 1
+)
+
+run_test test_fenced_incomplete_state
+
+
+test_fenced_differences() (
+    _parallel_jobs || return 1
+    local path
+    for path in README notes; do
+        echo "$path" > "$REPO/code/c.txt"
+        _hook post-commit "echo changed > $path"
+        _parallel_commit game
+        assert_eq 4 "$RC" "report $path" || return 1
+        assert_eq "$OUT" "$(cat "$history/head")" "advance with evidence" || return 1
+    done
+    printf 'README\0notes\0' > "$TEST_TMPDIR/expected"
+    local rc=0
+    cmp -s "$TEST_TMPDIR/expected" "$history/studio@game/differs" || rc=$?
+    assert_eq 0 "$rc" "retain differences from both standing commits" || return 1
+)
+
+run_test test_fenced_differences
+
+test_fenced_formatter_retry() (
+    _parallel_jobs || return 1
+    echo user > "$REPO/README"
+    git -C "$REPO" add README || return 1
+    echo game > "$REPO/code/c.txt"
+    _hook pre-commit 'h=$(echo formatted | git hash-object -w --stdin)
+git update-index --cacheinfo 100644,$h,code/c.txt'
+    _parallel_commit game
+    assert_eq 4 "$RC" "formatter changed the staged blob" || return 1
+    assert_eq formatted "$(git -C "$REPO" show HEAD:code/c.txt)" "formatter committed" || return 1
+    assert_eq formatted "$(git -C "$REPO" show :code/c.txt)" "no stale index entry" || return 1
+    assert_eq game "$(cat "$REPO/code/c.txt")" "disk unchanged" || return 1
+    rm "$REPO/.git/hooks/pre-commit" || return 1
+    _parallel_commit game
+    assert_eq 0 "$RC" "retry without index access: $ERR" || return 1
+    assert_eq game "$(git -C "$REPO" show HEAD:code/c.txt)" "retry committed" || return 1
+    assert_eq user "$(git -C "$REPO" show :README)" "unrelated staging preserved" || return 1
+)
+
+run_test test_fenced_formatter_retry
+
+test_fenced_unwritable_stdout() (
+    _parallel_jobs || return 1
+    local h rc=0
+    h=$(cat "$history/head") || return 1
+    echo game > "$REPO/code/c.txt"
+    _name code/c.txt
+    "$CS_BIN" -commit-paths -m game --job studio/game < "$TEST_TMPDIR/named" 1</dev/null 2>"$TEST_TMPDIR/err" || rc=$?
+    assert_eq 1 "$rc" "failed to print the standing commit" || return 1
+    assert_eq "$h" "$(git -C "$REPO" rev-parse HEAD^)" "commit stands" || return 1
+    assert_eq "blocked studio/game" "$(sed -n 4p "$history/state")" "unproved exit stays blocked" || return 1
+    assert_eq '?' "$(awk '{print $2}' "$history/studio@game/unrestored")" "retain begin mark" || return 1
+    assert_not_exists "$history/studio@game/commits" "no published commit" || return 1
+)
+
+run_test test_fenced_unwritable_stdout
+
+_receipt_store() {
+    local base="${history%/*}"
+    printf '%s/.checkouts/.operations/%s\n' "$SESSIONS_ROOT" "${base##*/}"
+}
+
+test_fenced_block_write_failure() (
+    _parallel_jobs || return 1
+    local dir="$history/studio@game"
+    echo game > "$REPO/code/c.txt"
+    printf '1 ? 2\n' > "$dir/unrestored" || return 1
+    chmod 555 "$history" || return 1
+    if [ -w "$history" ]; then
+        chmod 755 "$history" || return 1
+        echo "  SKIP: can write a read-only folder"
+        return 77
+    fi
+    _parallel_commit game
+    chmod 755 "$history" || return 1
+    assert_eq 1 "$RC" "cannot publish block" || return 1
+    assert_eq "Error: cannot mark fenced publication for studio/game; nothing committed" "$(printf '%s\n' "$ERR" | tail -1)" "state write failed" || return 1
+    assert_eq '1 ? 2' "$(cat "$dir/unrestored")" "only the prior mark survives" || return 1
+    assert_not_exists "$(_receipt_store)/active" "failed block has no effect" || return 1
+    assert_eq "$(cat "$history/head")" "$(git -C "$REPO" rev-parse HEAD)" "no effect" || return 1
+)
+
+run_test test_fenced_block_write_failure
+
+test_fenced_killed_review() (
+    _parallel_jobs || return 1
+    local reviewed
+    git -C "$REPO" checkout -qb reviewed || return 1
+    git -C "$REPO" commit --allow-empty -qm reviewed || return 1
+    reviewed=$(git -C "$REPO" rev-parse HEAD) || return 1
+    echo game > "$REPO/code/c.txt"
+    export REAL_GIT
+    REAL_GIT=$(type -P git) || return 1
+    mkdir "$TEST_TMPDIR/tools" || return 1
+    cat > "$TEST_TMPDIR/tools/git" <<'SH'
+#!/bin/sh
+if [ "$1" = --literal-pathspecs ] && [ "$2" = commit ]; then
+    export HELPER_PID="$PPID"
+fi
+exec "$REAL_GIT" "$@"
+SH
+    chmod +x "$TEST_TMPDIR/tools/git" || return 1
+    export PATH="$TEST_TMPDIR/tools:$PATH"
+    _hook post-commit 'kill -KILL "${HELPER_PID:?}"'
+    _parallel_commit game --accept-head
+    assert_eq 137 "$RC" "helper killed" || return 1
+    assert_eq "$reviewed" "$(git -C "$REPO" rev-parse HEAD^)" "ref moved" || return 1
+    assert_eq "blocked studio/game" "$(sed -n 4p "$history/state")" "survives kill" || return 1
+    assert_eq refs/heads/reviewed "$(head -1 "$history/state")" "reviewed branch" || return 1
+    assert_eq "$reviewed" "$(sed -n 2p "$history/state")" "matching parent" || return 1
+    assert_file_exists "$history/studio@game/unrestored" "keep interrupted mark" || return 1
+    local store id moved
+    store=$(_receipt_store) || return 1
+    id=$(cat "$store/active") || return 1
+    moved=$(git -C "$REPO" rev-parse HEAD) || return 1
+    assert_not_exists "$store/$id/completion" "post-commit kill precedes completion" || return 1
+    rm "$REPO/.git/hooks/post-commit" "$TEST_TMPDIR/tools/git" || return 1
+    echo art > "$REPO/art/a.txt"
+    _parallel_commit art
+    assert_eq 1 "$RC" "peer refused after ref move" || return 1
+    assert_eq "Error: fenced operation $id is uncertain in checkout $REPO; review HEAD there before using cs -commit-paths --job studio/game --accept-head" "$ERR" "ref moved without completion" || return 1
+    assert_eq "$moved" "$(git -C "$REPO" rev-parse HEAD)" "no second effect" || return 1
+    assert_eq "$id" "$(cat "$store/active")" "same unresolved operation" || return 1
+)
+
+run_test test_fenced_killed_review
+
+test_fenced_stale_peer() (
+    _parallel_jobs || return 1
+    local out rc=0 stale="$history/studio@art" token="$SESSIONS_ROOT/.checkouts/.takers/art" warning
+    mv "$studio/.cs/local/jobs/art" "$TEST_TMPDIR/retired" || return 1
+    echo game > "$REPO/code/c.txt"
+    warning="Stale reservation for studio/art (its job folder is gone). After confirming all writers stopped, remove it with: rm -r $(printf '%q' "$stale") && rm -- $(printf '%q' "$token")"
+    _parallel_commit game
+    assert_eq 1 "$RC" "stale peer stops commit" || return 1
+    assert_eq "$warning"$'\n'"Error: cannot verify peer reservations; nothing committed" "$ERR" "commit recovery" || return 1
+    out=$(_parallel_close game abandoned 2>&1) || rc=$?
+    assert_eq 1 "$rc" "stale peer stops close" || return 1
+    assert_eq "$warning"$'\n'"Error: cannot verify peer reservations for studio/game" "$out" "close recovery" || return 1
+    assert_file_exists "$stale/claim" "peer untouched" || return 1
+    assert_file_exists "$token" "token untouched" || return 1
+)
+
+run_test test_fenced_stale_peer
+
+test_fenced_descriptor_mismatch() (
+    _parallel_jobs || return 1
+    local dir="$history/studio@game" grants="$TEST_TMPDIR/grants" gen out rc=0
+    gen=$(_claim_generation "$dir") || return 1
+    printf 'code/\0' > "$grants"
+    perl -e 'print "code/extra\0" x 4096' >> "$grants" || return 1
+    # Make the writer report EPIPE when a reader stops at the mismatch.
+    trap '' PIPE
+    out=$(_claim_matches_take "$dir" "$gen" studio game game "$REPO" "$grants" 2>&1) || rc=$?
+    assert_eq 1 "$rc" "reservation mismatch" || return 1
+    assert_eq "" "$out" "no broken pipe diagnostic" || return 1
+)
+
+run_test test_fenced_descriptor_mismatch
+
+test_fenced_review_keeps_block() (
+    _parallel_jobs || return 1
+    local previous
+    echo 'blocked studio/art' >> "$history/state" || return 1
+    previous=$(cat "$history/state") || return 1
+    echo game > "$REPO/code/c.txt"
+    _hook pre-commit 'exit 1'
+    _parallel_commit game --accept-head
+    assert_eq 1 "$RC" "hook refused" || return 1
+    assert_eq "$previous" "$(cat "$history/state")" "no-op keeps previous block" || return 1
+    echo art > "$REPO/art/a.txt"
+    _hook pre-commit 'git add -u'
+    _parallel_commit game --accept-head
+    assert_eq 3 "$RC" "proved rollback" || return 1
+    assert_eq "$previous" "$(cat "$history/state")" "rollback keeps previous block" || return 1
+    assert_not_exists "$history/studio@game/unrestored" "proved calls dropped their marks" || return 1
+)
+
+run_test test_fenced_review_keeps_block
+
+test_fenced_first_take_keeps_block() (
+    _parallel_jobs || return 1
+    local previous base key gen
+    echo 'blocked studio/game' >> "$history/state" || return 1
+    previous=$(cat "$history/state") || return 1
+    _parallel_close game abandoned >/dev/null || return 1
+    _parallel_close art abandoned >/dev/null || return 1
+    base="${history%/*}"
+    key="${base##*/}"
+    mkdir "$studio/.cs/local/jobs/paint" || return 1
+    printf 'docs/\0' > "$TEST_TMPDIR/grant"
+    _claim_publish "$key" "$REPO" studio paint game --fenced "$TEST_TMPDIR/grant" || return 1
+    gen=$(_claim_generation "$history/studio@paint") || return 1
+    _claim_take "$key/fenced/studio@paint" studio paint spawn game "$gen" || return 1
+    assert_file_exists "$history/studio@paint/taken" "fresh first take" || return 1
+    assert_eq "$previous" "$(cat "$history/state")" "no reset after last close" || return 1
+)
+
+run_test test_fenced_first_take_keeps_block
+
+test_fenced_receipt() (
+    _parallel_jobs || return 1
+    local op_id store op sha parent
+    store=$(_receipt_store)
+    parent=$(cat "$history/head") || return 1
+    echo game > "$REPO/code/c.txt"
+    _parallel_commit game
+    assert_eq 0 "$RC" "commit: $ERR" || return 1
+    sha="$OUT"
+    assert_eq 1 "$(find "$store" -name completion 2>/dev/null | wc -l | tr -d ' ')" "one receipt" || return 1
+    op=$(dirname "$(find "$store" -name completion)") || return 1
+    op_id="${op##*/}"
+    assert_eq 32 "${#op_id}" "operation ID length" || return 1
+    assert_eq "$parent" "$(sed -n 2p "$op/intent")" "expected parent" || return 1
+    assert_eq "$(cat "$history/branch")" "$(head -1 "$op/intent")" "expected branch" || return 1
+    assert_file_exists "$op/index" "index proof" || return 1
+    assert_file_exists "$op/expected" "tree proof" || return 1
+    assert_eq "0 $sha $sha" "$(head -1 "$op/completion")" "exit, commit and resulting HEAD" || return 1
+    assert_not_exists "$store/active" "publication finished" || return 1
+)
+
+run_test test_fenced_receipt
+
+# Interrupt the helper itself after the real exclusive link, before replay.
+_interrupt_completion() {
+    export REAL_LN
+    REAL_LN=$(type -P ln) || return 1
+    mkdir "$TEST_TMPDIR/tools" || return 1
+    cat > "$TEST_TMPDIR/tools/ln" <<'SH'
+#!/bin/sh
+"$REAL_LN" "$@" || exit 1
+case "$3" in
+    "$CS_SESSIONS_ROOT"/.checkouts/.operations/*/*/completion) kill -KILL "$PPID" ;;
+esac
+SH
+    chmod +x "$TEST_TMPDIR/tools/ln" || return 1
+    export PATH="$TEST_TMPDIR/tools:$PATH"
+}
+
+test_fenced_replay() (
+    _parallel_jobs || return 1
+    local store id sha dir="$history/studio@game" f pass branch gen before="" facts
+    branch=$(git -C "$REPO" symbolic-ref HEAD) || return 1
+    gen=$(_claim_generation "$dir") || return 1
+    store=$(_receipt_store)
+    echo game > "$REPO/code/c.txt"
+    echo left > "$REPO/code/left"
+    printf 'code/left\0' > "$TEST_TMPDIR/left"
+    _hook post-commit 'echo changed > README'
+    _interrupt_completion || return 1
+    _parallel_commit game --leave-file "$TEST_TMPDIR/left"
+    assert_eq 137 "$RC" "helper killed" || return 1
+    id=$(cat "$store/active") || return 1
+    sha=$(git -C "$REPO" rev-parse HEAD) || return 1
+    assert_eq "4 $sha $sha" "$(head -1 "$store/$id/completion")" "sealed before replay" || return 1
+    assert_not_exists "$dir/commits" "no facts yet" || return 1
+    : > "$TEST_TMPDIR/named"
+    for pass in first repeated; do
+        _commit_paths -m game --job studio/game
+        assert_eq 1 "$RC" "$pass empty submission" || return 1
+        assert_eq "Error: no paths on stdin; nothing committed" "$ERR" "$pass replay diagnostic" || return 1
+        assert_not_exists "$store/active" "$pass recovery" || return 1
+        assert_eq "$sha" "$(cat "$dir/commits")" "single commit" || return 1
+        assert_eq "$sha" "$(cat "$history/head")" "head repaired" || return 1
+        assert_not_exists "$dir/unrestored" "mark removed" || return 1
+        assert_eq README "$(tr -d '\000' < "$dir/differs")" "difference" || return 1
+        for f in left differs commits; do
+            cmp -s "$store/$id/$f" "$dir/$f" || { echo "  FAIL: $pass replay changed $f"; return 1; }
+        done
+        assert_eq "$branch"$'\n'"$sha"$'\n'"$gen" "$(cat "$history/state")" "$pass branch, HEAD and generation" || return 1
+        cmp -s "$store/$id/state" "$history/state" || { echo "  FAIL: $pass state differs from receipt"; return 1; }
+        cmp -s "$TEST_TMPDIR/left" "$dir/left" || { echo "  FAIL: $pass left paths differ from input"; return 1; }
+        facts=$(perl -e 'for (@ARGV) { my @s = stat or die "$_: $!"; print "@s[1,7,9]\n" }' \
+            "$dir/left" "$dir/differs" "$dir/commits" "$history/branch" "$history/head" "$history/state") || return 1
+        if [ "$pass" = first ]; then
+            before="$facts"
+        else
+            assert_eq "$before" "$facts" "repeated replay preserved inodes, sizes and mtimes" || return 1
+        fi
+    done
+)
+
+run_test test_fenced_replay
+
+# Interrupt the actual commit invocation before Git can move the ref.
+_interrupt_before_commit() {
+    export REAL_GIT
+    REAL_GIT=$(type -P git) || return 1
+    mkdir "$TEST_TMPDIR/tools" || return 1
+    cat > "$TEST_TMPDIR/tools/git" <<'SH'
+#!/bin/sh
+if [ "$1" = --literal-pathspecs ] && [ "$2" = commit ]; then
+    kill -KILL "$PPID"
+    exit 1
+fi
+exec "$REAL_GIT" "$@"
+SH
+    chmod +x "$TEST_TMPDIR/tools/git" || return 1
+    export PATH="$TEST_TMPDIR/tools:$PATH"
+}
+
+test_fenced_uncertain() (
+    _parallel_jobs || return 1
+    local store id parent
+    store=$(_receipt_store)
+    parent=$(cat "$history/head") || return 1
+    echo game > "$REPO/code/c.txt"
+    _interrupt_before_commit || return 1
+    _parallel_commit game
+    assert_eq 137 "$RC" "killed before ref move" || return 1
+    rm "$TEST_TMPDIR/tools/git" || return 1
+    id=$(cat "$store/active") || return 1
+    assert_eq "$parent" "$(git -C "$REPO" rev-parse HEAD)" "no move" || return 1
+    assert_not_exists "$store/$id/completion" "uncertain" || return 1
+    echo art > "$REPO/art/a.txt"
+    _parallel_commit art
+    assert_eq 1 "$RC" "peer refused" || return 1
+    assert_eq "Error: fenced operation $id is uncertain in checkout $REPO; review HEAD there before using cs -commit-paths --job studio/game --accept-head" "$ERR" "identify operation" || return 1
+    _parallel_commit art --accept-head
+    assert_eq 0 "$RC" "reviewed parent: $ERR" || return 1
+    assert_not_exists "$store/active" "review reconciled" || return 1
+    assert_file_exists "$store/$id/intent" "uncertain intent retained" || return 1
+    assert_eq "$parent" "$(git -C "$REPO" rev-parse HEAD^)" "one effect" || return 1
+
+    local base="${history%/*}" ref gen
+    _parallel_close game abandoned >/dev/null || return 1
+    assert_eq "outcome: abandoned" "$(head -1 "$studio/.cs/local/jobs/game/outcome")" "close after review" || return 1
+    mkdir "$studio/.cs/local/jobs/paint" || return 1
+    printf 'docs/\0' > "$TEST_TMPDIR/grant"
+    ref="${base##*/}/fenced/studio@paint"
+    _claim_publish "${base##*/}" "$REPO" studio paint game --fenced "$TEST_TMPDIR/grant" || return 1
+    gen=$(_claim_generation "$history/studio@paint") || return 1
+    _claim_take "$ref" studio paint spawn game "$gen" || return 1
+    assert_eq "$gen" "$(_claim_taken_field "$history/studio@paint" generation)" "take after review" || return 1
+)
+
+run_test test_fenced_uncertain
+
+test_fenced_uncertain_take() (
+    _parallel_jobs || return 1
+    local id out rc=0 base ref gen
+    _parallel_close art abandoned >/dev/null || return 1
+    mkdir "$studio/.cs/local/jobs/paint" || return 1
+    printf 'art/\0' > "$TEST_TMPDIR/grant"
+    base="${history%/*}"
+    ref="${base##*/}/fenced/studio@paint"
+    _claim_publish "${base##*/}" "$REPO" studio paint art --fenced "$TEST_TMPDIR/grant" || return 1
+    gen=$(_claim_generation "$history/studio@paint") || return 1
+    echo game > "$REPO/code/c.txt"
+    _interrupt_before_commit || return 1
+    _parallel_commit game
+    assert_eq 137 "$RC" "helper interrupted" || return 1
+    id=$(cat "$(_receipt_store)/active") || return 1
+    out=$(_claim_take "$ref" studio paint spawn art "$gen" 2>&1) || rc=$?
+    assert_eq 1 "$rc" "no new take" || return 1
+    assert_eq "Error: fenced operation $id is uncertain in checkout $REPO; review HEAD there before using cs -commit-paths --job studio/game --accept-head" "$out" "take names operation" || return 1
+    assert_not_exists "$history/studio@paint/taken" "untaken" || return 1
+    assert_not_exists "$SESSIONS_ROOT/.checkouts/.takers/art" "no token" || return 1
+)
+
+run_test test_fenced_uncertain_take
+
+test_fenced_uncertain_close() (
+    _parallel_jobs || return 1
+    local id out rc=0
+    echo game > "$REPO/code/c.txt"
+    _interrupt_before_commit || return 1
+    _parallel_commit game
+    assert_eq 137 "$RC" "helper interrupted" || return 1
+    id=$(cat "$(_receipt_store)/active") || return 1
+    out=$(_parallel_close art abandoned 2>&1) || rc=$?
+    assert_eq 1 "$rc" "peer close refused" || return 1
+    assert_eq "Error: fenced operation $id is uncertain in checkout $REPO; review HEAD there before using cs -commit-paths --job studio/game --accept-head" "$out" "close names operation" || return 1
+    local base="${history%/*}"
+    rc=0
+    out=$(_claim_resume_operation "${base##*/}" "" yes 2>&1) || rc=$?
+    assert_eq 1 "$rc" "missing lock refuses recovery" || return 1
+    assert_eq "Error: cannot lock checkout $REPO for fenced operation $id; review HEAD there before using cs -commit-paths --job studio/game --accept-head" "$out" "lock names checkout and owning job" || return 1
+    assert_not_exists "$studio/.cs/local/jobs/art/outcome" "no outcome" || return 1
+    assert_file_exists "$history/studio@art/claim" "peer reserved" || return 1
+)
+
+run_test test_fenced_uncertain_close
+
+# Interrupt after state publication, just before active is unlinked.
+_interrupt_active_clear() {
+    export REAL_RM
+    REAL_RM=$(type -P rm) || return 1
+    mkdir "$TEST_TMPDIR/tools" || return 1
+    cat > "$TEST_TMPDIR/tools/rm" <<'SH'
+#!/bin/sh
+case "$3" in
+    "$CS_SESSIONS_ROOT"/.checkouts/.operations/*/active)
+        kill -KILL "$PPID"
+        exit 1 ;;
+esac
+exec "$REAL_RM" "$@"
+SH
+    chmod +x "$TEST_TMPDIR/tools/rm" || return 1
+    export PATH="$TEST_TMPDIR/tools:$PATH"
+}
+
+test_fenced_retained_completion() (
+    _parallel_jobs || return 1
+    local store id sha gen
+    store=$(_receipt_store)
+    gen=$(_claim_generation "$history/studio@game") || return 1
+    echo game > "$REPO/code/c.txt"
+    _interrupt_active_clear || return 1
+    _parallel_commit game
+    assert_eq 137 "$RC" "killed after facts" || return 1
+    "$REAL_RM" "$TEST_TMPDIR/tools/rm" || return 1
+    id=$(cat "$store/active") || return 1
+    sha=$(git -C "$REPO" rev-parse HEAD) || return 1
+    assert_eq "$sha" "$(cat "$history/studio@game/commits")" "facts landed" || return 1
+    cp "$store/$id/completion" "$TEST_TMPDIR/saved" || return 1
+    _parallel_close game abandoned >/dev/null || return 1
+    assert_not_exists "$store/active" "close finished replay" || return 1
+    assert_eq "commit: $sha" "$(grep '^commit:' "$studio/.cs/local/jobs/game/outcome")" "no duplicate" || return 1
+    _parallel_close art abandoned >/dev/null || return 1
+    assert_not_exists "$history" "last release swept history" || return 1
+    cmp -s "$store/$id/completion" "$TEST_TMPDIR/saved" || { echo "  FAIL: release changed the sealed completion"; return 1; }
+    assert_eq "studio/game $gen" "$(sed -n 3p "$store/$id/completion")" "receipt identifies released generation" || return 1
+    assert_eq "0 $sha $sha" "$(head -1 "$store/$id/completion")" "retained result" || return 1
+)
+
+run_test test_fenced_retained_completion
+
+test_fenced_setup_refusal() (
+    _parallel_jobs || return 1
+    local store dir="$history/studio@game" previous
+    store=$(_receipt_store) || return 1
+    previous=$(cat "$history/state") || return 1
+    echo game > "$REPO/code/c.txt"
+    mkdir "$dir/unrestored" || return 1
+    _parallel_commit game
+    rmdir "$dir/unrestored" || return 1
+    assert_eq 1 "$RC" "begin refused" || return 1
+    assert_eq "Error: cs cannot write $dir/unrestored, where a --job call marks that it has begun; nothing committed" "$ERR" "begin refusal" || return 1
+    assert_not_exists "$store/active" "failed begin has no effect" || return 1
+    assert_eq "$previous" "$(cat "$history/state")" "history unchanged" || return 1
+    _parallel_commit game
+    assert_eq 0 "$RC" "retry without review: $ERR" || return 1
+)
+
+run_test test_fenced_setup_refusal
+
+test_fenced_broken_pipe() (
+    _parallel_jobs || return 1
+    local rc=0 parent
+    parent=$(git -C "$REPO" rev-parse HEAD) || return 1
+    echo game > "$REPO/code/c.txt"
+    _name code/c.txt
+    "$CS_BIN" -commit-paths -m game --job studio/game < "$TEST_TMPDIR/named" 2>"$TEST_TMPDIR/err" | : || rc=$?
+    assert_eq 141 "$rc" "closed SHA reader" || return 1
+    assert_eq "$parent" "$(git -C "$REPO" rev-parse HEAD^)" "commit stands" || return 1
+    assert_eq "fenced publication stopped at studio/game; review the checkout before using --accept-head" "$(tail -1 "$TEST_TMPDIR/err")" "signal warning" || return 1
+    assert_file_exists "$(_receipt_store)/active" "interrupted publication stays active" || return 1
+)
+
+run_test test_fenced_broken_pipe
+
+test_commit_operation_reset() (
+    source "$SCRIPT_DIR/../lib/54-commit-paths.sh" || return 1
+    local out rc=0
+    _commit_paths_operation=previous
+    _commit_paths_usage() { printf 'operation=[%s]\n' "$_commit_paths_operation"; exit 1; }
+    out=$(_commit_paths_main --invalid) || rc=$?
+    assert_eq 1 "$rc" "usage refused" || return 1
+    assert_eq 'operation=[]' "$out" "no inherited operation at entry" || return 1
+)
+
+run_test test_commit_operation_reset
+
+_close_missing_operation() (
+    local absent_part="$1" outcome="$2" store id out rc=0 base ref gen
+    _parallel_jobs || return 1
+    store=$(_receipt_store) || return 1
+    echo game > "$REPO/code/c.txt"
+    if [ "$outcome" = abandoned ]; then
+        _interrupt_completion || return 1
+    else
+        _interrupt_before_commit || return 1
+    fi
+    _parallel_commit game
+    assert_eq 137 "$RC" "helper interrupted" || return 1
+    rm -f "$TEST_TMPDIR/tools/git" "$TEST_TMPDIR/tools/ln" || return 1
+    id=$(cat "$store/active") || return 1
+    if [ "$absent_part" = checkout ]; then
+        mv "$REPO" "$TEST_TMPDIR/moved" || return 1
+    elif [ "$absent_part" = metadata ]; then
+        mv "$REPO/.git" "$TEST_TMPDIR/gitdir" || return 1
+    else
+        mv "$history/studio@game" "$TEST_TMPDIR/removed" || return 1
+    fi
+    out=$(_parallel_close game "$outcome" 2>&1 >/dev/null) || rc=$?
+    assert_eq 0 "$rc" "close with missing $absent_part" || return 1
+    assert_eq "Fenced operation $id remains unresolved. Before the next take on game, review HEAD in $REPO and run cs -commit-paths --job studio/game --accept-head." "$out" "recovery before next take" || return 1
+    assert_eq "outcome: $outcome" "$(head -1 "$studio/.cs/local/jobs/game/outcome")" "closed" || return 1
+    assert_eq "$id" "$(cat "$store/active")" "receipt retained" || return 1
+    assert_not_exists "$SESSIONS_ROOT/.checkouts/.takers/game" "token released" || return 1
+    if [ "$absent_part" = checkout ]; then mv "$TEST_TMPDIR/moved" "$REPO" || return 1; fi
+    if [ "$absent_part" = metadata ]; then mv "$TEST_TMPDIR/gitdir" "$REPO/.git" || return 1; fi
+    base="${history%/*}"
+    ref="${base##*/}/fenced/studio@paint"
+    mkdir "$studio/.cs/local/jobs/paint" || return 1
+    printf 'docs/\0' > "$TEST_TMPDIR/grant"
+    _claim_publish "${base##*/}" "$REPO" studio paint game --fenced "$TEST_TMPDIR/grant" || return 1
+    gen=$(_claim_generation "$history/studio@paint") || return 1
+    out=$(_claim_take "$ref" studio paint spawn game "$gen" 2>&1) || rc=$?
+    assert_eq 1 "$rc" "next take refused" || return 1
+    assert_eq "Error: fenced operation $id is uncertain in checkout $REPO; review HEAD there before using cs -commit-paths --job studio/game --accept-head" "$out" "review required" || return 1
+    : > "$TEST_TMPDIR/named"
+    _commit_paths --job studio/game --accept-head
+    assert_eq 0 "$RC" "review after close: $ERR" || return 1
+    assert_eq "$(git -C "$REPO" rev-parse HEAD)" "$(head -1 "$store/$id/review")" "closed receipt" || return 1
+    assert_not_exists "$store/active" "unblocked after review" || return 1
+    _claim_take "$ref" studio paint spawn game "$gen" || return 1
+)
+
+test_missing_git_metadata() { _close_missing_operation metadata abandoned; }
+test_missing_checkout_sealed() { _close_missing_operation checkout abandoned; }
+test_missing_checkout_uncertain() { _close_missing_operation checkout failed; }
+test_missing_claim_sealed() { _close_missing_operation claim abandoned; }
+
+run_test test_missing_git_metadata
+run_test test_missing_checkout_sealed
+run_test test_missing_checkout_uncertain
+run_test test_missing_claim_sealed
+
+_review_without_commit() (
+    _parallel_jobs || return 1
+    local store id sha base ref gen
+    store=$(_receipt_store) || return 1
+    echo game > "$REPO/code/c.txt"
+    export REAL_GIT
+    REAL_GIT=$(type -P git) || return 1
+    mkdir "$TEST_TMPDIR/tools" || return 1
+    cat > "$TEST_TMPDIR/tools/git" <<'SH'
+#!/bin/sh
+if [ "$1" = --literal-pathspecs ] && [ "$2" = commit ]; then
+    export HELPER_PID="$PPID"
+fi
+exec "$REAL_GIT" "$@"
+SH
+    chmod +x "$TEST_TMPDIR/tools/git" || return 1
+    export PATH="$TEST_TMPDIR/tools:$PATH"
+    _hook post-commit 'kill -KILL "${HELPER_PID:?}"'
+    _parallel_commit game
+    assert_eq 137 "$RC" "killed after ref move" || return 1
+    rm "$REPO/.git/hooks/post-commit" "$TEST_TMPDIR/tools/git" || return 1
+    id=$(cat "$store/active") || return 1
+    sha=$(git -C "$REPO" rev-parse HEAD) || return 1
+    assert_eq "" "$(git -C "$REPO" status --porcelain --untracked-files=no)" "clean after commit" || return 1
+    if [ "$1" = empty ]; then : > "$TEST_TMPDIR/named"; fi
+    _commit_paths --job studio/game --accept-head
+    assert_eq 0 "$RC" "review $1 without another commit: $ERR" || return 1
+    assert_eq "Reviewed HEAD $sha for fenced operation $id. Nothing new was committed." "$OUT" "review receipt" || return 1
+    assert_eq "$sha" "$(head -1 "$store/$id/review")" "landed HEAD" || return 1
+    assert_eq "$sha" "$(git -C "$REPO" rev-parse HEAD)" "no new commit" || return 1
+    assert_not_exists "$store/active" "review lifted" || return 1
+    : > "$TEST_TMPDIR/named"
+    _commit_paths --job studio/game --accept-head
+    assert_eq 1 "$RC" "no second review" || return 1
+    assert_eq "Error: no paths on stdin; nothing committed" "$ERR" "ordinary refusal" || return 1
+    base="${history%/*}"
+    ref="${base##*/}/fenced/studio@paint"
+    mkdir "$studio/.cs/local/jobs/paint" "$REPO/docs" || return 1
+    mkdir "$REPO/docs/.cs" || return 1
+    ln -s "$REPO/docs" "$SESSIONS_ROOT/docs" || return 1
+    printf 'docs/\0' > "$TEST_TMPDIR/grant"
+    _claim_publish "${base##*/}" "$REPO" studio paint docs --fenced "$TEST_TMPDIR/grant" || return 1
+    gen=$(_claim_generation "$history/studio@paint") || return 1
+    _claim_take "$ref" studio paint spawn docs "$gen" || return 1
+    assert_eq "$gen" "$(_claim_taken_field "$history/studio@paint" generation)" "take after review" || return 1
+    _parallel_close game "done" >/dev/null || return 1
+    assert_eq "outcome: done" "$(head -1 "$studio/.cs/local/jobs/game/outcome")" "reviewed job done" || return 1
+    echo art > "$REPO/art/a.txt"
+    _parallel_commit art
+    assert_eq 0 "$RC" "peer commit: $ERR" || return 1
+    assert_eq "$sha" "$(git -C "$REPO" rev-parse HEAD^)" "peer parent" || return 1
+)
+
+test_review_empty() { _review_without_commit empty; }
+test_review_clean() { _review_without_commit clean; }
+
+run_test test_review_empty
+run_test test_review_clean
+
 report_results

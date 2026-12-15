@@ -7,6 +7,8 @@ All notable changes to cs are documented here. Release notes are also available 
 ## Unreleased
 
 ### Features
+- Fenced commits retain receipts after close, repair interrupted fact writes and require HEAD review when a commit has no recorded result.
+- Fenced jobs now share a verified Git history, pause for review after uncertain commits and keep separate evidence when each job closes.
 - A consenting member can take a fenced job and record its snapshot. The launch stops before Claude starts until the fence is available.
 - `cs -group job-new --fenced` records a scoped write job on supported Macs. Fenced dispatch remains disabled, and other launches and queue accepts refuse reserved checkouts.
 - `cs -adopt` can turn a repository subfolder into a session without creating a nested repository. It hides session files through Git's local excludes. Adoption appends only missing rules. Removal leaves the rules in place and prints the lines you can remove if you delete the folder. Groups reject members that share a transcript folder.

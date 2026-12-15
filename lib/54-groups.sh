@@ -1104,6 +1104,21 @@ _job_close_verb() {  # <id> --as done|failed|abandoned
     _job_close "$_GROUP_NAME" "$id" "$asked"
 }
 
+_job_close_pending() {  # operation, group, id, claim folder
+    local pending="$1" group="$2" id="$3" dir="$4"
+    if [ -n "$pending" ]; then
+        local token="$SESSIONS_ROOT/.checkouts/.takers/$_JOB_MEMBER" checkout
+        checkout=$(sed -n 's/^path: //p' "$pending/claim")
+        printf 'Fenced operation %s remains unresolved. Before the next take on %s, review HEAD in %s and run cs -commit-paths --job %s/%s --accept-head.\n' \
+            "${pending##*/}" "$_JOB_MEMBER" "$checkout" "$group" "$id" >&2
+        if [ -z "$dir" ] && [ -f "$token" ] && [ ! -L "$token" ] \
+            && _claim_token_record "$(sed -n 3p "$pending/intent")" "$(sed -n 4p "$pending/intent")" \
+                "$(sed -n 's/^member-id: //p' "$pending/claim")" | cmp -s - "$token"; then
+            rm -f -- "$token" || error "cannot retire $token"
+        fi
+    fi
+}
+
 # Releases each claim folder <claims> lists, one per line, as the claims of
 # job <group>/<id>, closed as <outcome>; errors at the first that stays, so
 # the next close of the job releases the rest.
@@ -1121,7 +1136,7 @@ _job_close_release_all() {  # group, id, outcome, claims
     while IFS= read -r d; do
         [ -n "$d" ] || continue
         ref=$(_claim_ref_of "$d") || error "invalid claim folder: $d"
-        ( _claim_release "$ref" "$1" "$2" ) \
+        ( _claim_release "$ref" "$1" "$2" "${5:-}" ) \
             || error "job $1/$2 is closed as $3, but its claim on $_JOB_MEMBER's checkout stays; run cs -group job-close $2 again to release it"
     done <<< "$4"
 }
@@ -1181,7 +1196,8 @@ _job_close() (  # group, id, asked outcome
     _job_record "$gdir" "$id" || error "cs -group job-close: $group has no job $id"
     # Serialize discovery with reservation. If there is no claim yet,
     # keep the mutex through outcome so no publisher can miss the close.
-    local publication_lock=""
+    local publication_lock="" generation="" ref="" peers fact pending=""
+    local -a peer_writes=()
     if [ "$_JOB_FENCED" = yes ]; then
         publication_lock=$(_claims_root) || error "cannot read claims for $group/$id"
         publication_lock="$publication_lock/.mutex.lock"
@@ -1204,6 +1220,9 @@ _job_close() (  # group, id, asked outcome
         fi
     done <<< "$claims"
     if [ -n "$dir" ] && [ -n "$publication_lock" ]; then
+        [ "$nclaims" = 1 ] && generation=$(_claim_generation "$dir") \
+            && ref=$(_claim_ref_of "$dir") && [ "${ref#*/}" = "fenced/$group@$id" ] \
+            || error "cannot identify one fenced generation for $group/$id"
         _cs_unlock "$publication_lock"
         publication_lock=""
     fi
@@ -1235,11 +1254,27 @@ _job_close() (  # group, id, asked outcome
     else
         lock=""
     fi
+    if [ "$_JOB_FENCED" = yes ] && [ -z "$lock" ] && [ "$asked" != "done" ]; then
+        pending=$(_claim_park_operation "$group" "$id" "$_JOB_MEMBER" "$ref" "$generation") || exit 1
+    fi
+    if [ -n "$generation" ]; then
+        # No replay without the same lock used by the helper, even if the
+        # checkout disappeared and an ordinary close could proceed.
+        local no_lock=""
+        [ -n "$lock" ] || no_lock=yes
+        [ -n "$pending" ] || _claim_resume_operation "${ref%%/*}" "" "$no_lock"
+        [ "$(_claim_generation "$dir")" = "$generation" ] && grep -Fxq "generation: $generation" "$dir/claim" \
+            || error "reservation changed while closing $group/$id"
+        if _job_closed "$jobdir"; then
+            grep -Fxq "generation: $generation" "$jobdir/outcome" || error "outcome does not name this generation of $group/$id"
+        fi
+    fi
     if _job_closed "$jobdir"; then
         outcome=$(_job_outcome_of "$jobdir")
-        [ -n "$dir" ] || error "cs -group job-close: job $group/$id is closed already, as ${outcome:-?}"
+        _job_close_pending "$pending" "$group" "$id" "$dir"
+        [ -n "$dir" ] || [ -n "$pending" ] || error "cs -group job-close: job $group/$id is closed already, as ${outcome:-?}"
         _cs_unlock "$lock"
-        _job_close_release_all "$group" "$id" "${outcome:-?}" "$claims"
+        _job_close_release_all "$group" "$id" "${outcome:-?}" "$claims" "$generation"
         info "$group: job $id was closed as ${outcome:-?}; cs released its claim on $_JOB_MEMBER's checkout now."
         [ "$nclaims" -le 1 ] || info "$group: cs released the $nclaims claims that named job $id."
         return 0
@@ -1252,6 +1287,28 @@ _job_close() (  # group, id, asked outcome
     local tmp="$_commit_paths_scratch"
     : > "$tmp/new"
     : > "$tmp/commits"
+    : > "$tmp/left"
+    if [ -n "$generation" ]; then
+        for fact in taken snapshot commits left differs unrestored; do
+            if [ -e "$dir/$fact" ] || [ -L "$dir/$fact" ]; then
+                _claim_has "$dir" "$fact" || error "cannot verify $dir/$fact"
+            fi
+        done
+        if _claim_has "$dir" taken; then
+            [ "$(_claim_taken_field "$dir" generation)" = "$generation" ] && _claim_has "$dir" snapshot \
+                || error "cannot verify the take of $group/$id"
+            _claim_paths_fact "$dir" left > "$tmp/left" || error "cannot read $dir/left"
+            if [ -n "$lock" ]; then
+                printf '%s\0' "${_JOB_WRITES[@]}" > "$tmp/grants"
+                _claim_matches_take "$dir" "$generation" "$group" "$id" "$_JOB_MEMBER" "$ctop" "$tmp/grants" \
+                    || error "cannot verify the reservation of $group/$id"
+                peers=$(_claim_peer_writes "$ref") || error "cannot verify peer reservations for $group/$id"
+                while IFS= read -r line; do
+                    [ -z "$line" ] || peer_writes+=("$line")
+                done <<< "$peers"
+            fi
+        fi
+    fi
     rc=0
     if [ -n "$dir" ] && _claim_has "$dir" taken && _claim_has "$dir" snapshot; then
         _claim_commits "$dir" > "$tmp/commits" \
@@ -1263,12 +1320,20 @@ _job_close() (  # group, id, asked outcome
             *) error "cs -group job-close: the claim in $dir names no checkout; job $group/$id stays open" ;;
         esac
     fi
-    if [ -n "$dir" ] && [ -z "$gone" ] && _claim_has "$dir" taken && _claim_has "$dir" snapshot; then
+    # A missing .git can leave the directory key intact without any
+    # checkout to inspect. The unresolved receipt guards the next take.
+    if [ -z "$pending" ] && [ -n "$dir" ] && [ -z "$gone" ] && _claim_has "$dir" taken && _claim_has "$dir" snapshot; then
         top=$(cd -- "$ctop" && git rev-parse --show-toplevel 2>/dev/null) && [ -n "$top" ] \
             || error "cs -group job-close: cs cannot read git in $ctop; job $group/$id stays open"
         cs_checkout_status "$top" "$tmp/now" \
             || error "cs -group job-close: git status failed in $top; job $group/$id stays open"
         _commit_paths_paths < "$tmp/now" > "$tmp/now.paths"
+        if [ "${#peer_writes[@]}" -gt 0 ]; then
+            while IFS= read -r -d '' p; do
+                _commit_paths_in_set "$p" "${peer_writes[@]}" || printf '%s\0' "$p" || exit 1
+            done < "$tmp/now.paths" > "$tmp/nonpeer"
+            mv "$tmp/nonpeer" "$tmp/now.paths" || error "cannot filter peer changes"
+        fi
         _claim_paths_fact "$dir" snapshot > "$tmp/snapshot" \
             || error "cs -group job-close: cs cannot read the snapshot in $dir; job $group/$id stays open"
         _commit_paths_paths < "$tmp/snapshot" > "$tmp/snap.paths"
@@ -1367,6 +1432,7 @@ _job_close() (  # group, id, asked outcome
 
     {
         printf 'outcome: %s\n' "$outcome"
+        if [ -n "$generation" ]; then printf 'generation: %s\n' "$generation"; fi
         printf '%s' "$reasons"
         while IFS= read -r sha; do
             printf 'commit: %s\n' "$sha"
@@ -1375,15 +1441,22 @@ _job_close() (  # group, id, asked outcome
             printf 'shared: %s\n' "$line"
         done < "$tmp/shared"
     } > "$tmp/outcome"
+    if [ -n "$generation" ]; then
+        [ "$(_claim_generation "$dir")" = "$generation" ] || error "reservation changed while closing $group/$id"
+        for fact in left differs unrestored; do
+            cs_write_atomic "$jobdir/outcome.$fact" cat "$tmp/$fact" || error "cannot preserve $fact for $group/$id"
+        done
+    fi
     if [ -s "$tmp/new" ]; then
         cs_write_atomic "$jobdir/outcome.dirty" cat -- "$tmp/new" \
             || error "cs -group job-close: cannot write $jobdir/outcome.dirty; job $group/$id stays open"
     fi
     cs_write_atomic "$jobdir/outcome" cat -- "$tmp/outcome" \
         || error "cs -group job-close: cannot write $jobdir/outcome; job $group/$id stays open and holds its claim"
+    _job_close_pending "$pending" "$group" "$id" "$dir"
     _cs_unlock "$lock"
     _cs_unlock "$publication_lock"
-    _job_close_release_all "$group" "$id" "$outcome" "$claims"
+    _job_close_release_all "$group" "$id" "$outcome" "$claims" "$generation"
     info "$group: job $id closed as $outcome."
     [ "$nclaims" -le 1 ] || info "$group: cs released the $nclaims claims that named job $id."
     if [ -s "$tmp/outside" ]; then

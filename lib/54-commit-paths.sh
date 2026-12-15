@@ -18,9 +18,13 @@
 # --accept-head, with --job only, given once the user has looked at a HEAD
 # that moved off where the job's work stands: the call starts from HEAD and
 # the branch HEAD names as they are now, in place of the claim's head and
-# branch, and writes no claim fact until it commits; the recorded commits
-# are kept, so a done close still needs each reachable from HEAD.
-# A commit that stands (exit 0 or 4) is appended to the claim's commits,
+# branch. Recorded commits must still be reachable for a done close.
+# For an uncertain fenced operation, --job <group>/<id> --accept-head
+# with no named change needs no -m. It records the reviewed HEAD under
+# the commit lock and clears active without making a commit. A closed
+# job with a parked operation accepts only this review with empty stdin.
+# Fenced calls retain differences across the generation.
+# For exclusive calls, a commit that stands (exit 0 or 4) is appended to the claim's commits,
 # the claim's head moves to it and its branch to the one HEAD names
 # (design section 6, rule 12: one step, so a commit the append fails to
 # record leaves head and branch where they were, and the next call is
@@ -92,6 +96,11 @@ _commit_paths_main() {
     local msg="" since="" snap="" leave="" job="" accept_shared="" accept_head="" top head start startref index lock state tmp p cur began
     local -a within=()
     _commit_paths_include_dirty=()
+    _commit_paths_peers=()
+    _commit_paths_fenced=""
+    local _commit_paths_closed=""
+    _commit_paths_reviewed=""
+    _commit_paths_operation=""
     _commit_paths_claim=""
     _commit_paths_claim_ref=""
     _commit_paths_sha=""
@@ -121,12 +130,13 @@ _commit_paths_main() {
     done
     if [ -n "$job" ]; then
         [ -z "$since" ] && [ -z "$snap" ] && [ ${#within[@]} -eq 0 ] || _commit_paths_usage
-        _commit_paths_from_job "$job"
+        _commit_paths_from_job "$job" "$accept_head"
         within=("${_JOB_WRITES[@]}")
     elif [ -n "$accept_head" ]; then
         _commit_paths_usage
     fi
-    [ -n "$msg" ] && [ ${#within[@]} -gt 0 ] || _commit_paths_usage
+    { [ -n "$msg" ] || { [ -n "$accept_head" ] && [ -n "$_commit_paths_fenced" ]; }; } \
+        && [ ${#within[@]} -gt 0 ] || _commit_paths_usage
     [ -n "$job" ] || { [ -n "$since" ] && [ -n "$snap" ]; } || _commit_paths_usage
 
     tmp=$(mktemp -d "${TMPDIR:-/tmp}/cs-commit-paths.XXXXXX") || error "cannot make a scratch folder"
@@ -148,7 +158,7 @@ _commit_paths_main() {
     fi
     # Read where the caller named them, before the move to the toplevel. A
     # job's snapshot and left are the claim's, read under the lock below.
-    if [ -z "$_commit_paths_claim" ]; then
+    if [ -z "$_commit_paths_claim" ] && [ -z "$_commit_paths_closed" ]; then
         { [ -f "$snap" ] && cp -- "$snap" "$tmp/snapshot"; } || error "cannot read the snapshot $snap"
         _commit_paths_status_records < "$tmp/snapshot" \
             || error "the snapshot $snap is not NUL-ended git status --porcelain=v1 records; nothing committed"
@@ -173,6 +183,9 @@ _commit_paths_main() {
         "$_commit_paths_git" "$@" 9>&-
     }
     unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
+    if [ -n "$_commit_paths_fenced" ]; then
+        export GIT_WORK_TREE="$_commit_paths_top" GIT_DIR="$_commit_paths_top/.git"
+    fi
     top=$(git rev-parse --show-toplevel 2>/dev/null) && [ -n "$top" ] \
         || error "$PWD is not in a git checkout"
     cd -- "$top" || error "cannot enter $top"
@@ -197,8 +210,17 @@ _commit_paths_main() {
     # Every claim fact the checks below use is read under the lock, so a
     # call that waited behind another call of the job starts from what that
     # call recorded.
-    if [ -n "$_commit_paths_claim" ]; then
-        _commit_paths_job_facts "$accept_shared"
+    if [ -n "$_commit_paths_closed" ]; then
+        [ "$(_claim_active_operation "${_commit_paths_claim_ref%%/*}")" = "$_commit_paths_closed" ] \
+            && _claim_has "$_commit_paths_closed" unresolved && [ ! -s "$tmp/named" ] \
+            || error "job $job is closed; nothing committed"
+        _commit_paths_reviewed="${_commit_paths_closed##*/}"
+        : > "$tmp/snapshot"
+    elif [ -n "$_commit_paths_claim" ]; then
+        if [ -n "$_commit_paths_fenced" ]; then
+            _claim_resume_operation "${_commit_paths_claim_ref%%/*}" "$accept_head" "" "$_commit_paths_history"
+        fi
+        _commit_paths_job_facts "$accept_shared" "$accept_head"
         since="$_commit_paths_job_since"
         snap="$_commit_paths_claim/snapshot"
         _claim_paths_fact "$_commit_paths_claim" snapshot > "$tmp/snapshot" || error "cannot read the snapshot $snap"
@@ -215,9 +237,13 @@ _commit_paths_main() {
     fi
     head=$(git rev-parse --verify -q HEAD) || error "$top has no commit yet"
     start=$(git rev-parse --verify -q "$since^{commit}") || error "--since $since names no commit"
+    if [ -n "$_commit_paths_fenced" ] && [ "$head" != "$start" ]; then
+        error "HEAD is $head, not the shared parent $start; review $head before using --accept-head; nothing committed"
+    fi
     [ "$head" = "$start" ] || error "HEAD is $head, not $start, where the work started; nothing committed"
     startref=$(git symbolic-ref -q HEAD) || startref=""
     _commit_paths_startref="$startref"
+    _commit_paths_parent="$head"
     if [ -n "$_commit_paths_claim" ]; then
         cur="${startref:-HEAD}"
         [ "$cur" = "$_commit_paths_job_branch" ] \
@@ -234,7 +260,15 @@ _commit_paths_main() {
 
     _commit_paths_paths < "$tmp/before" > "$tmp/changed"
     _commit_paths_paths < "$tmp/snapshot" > "$tmp/dirty"
+    if [ -n "$_commit_paths_reviewed" ]; then
+        _commit_paths_both "$tmp/named" "$tmp/changed" > "$tmp/to-commit" || error "cannot compare named paths"
+        if [ ! -s "$tmp/to-commit" ]; then
+            _commit_paths_review_head "$head" "$startref" || error "cannot record review of fenced operation $_commit_paths_reviewed"
+            return 0
+        fi
+    fi
     [ -s "$tmp/named" ] || error "no paths on stdin; nothing committed"
+    [ -n "$msg" ] || _commit_paths_usage
     # The checks of the named paths, each over all of them in turn. Lists are
     # compared sorted (_commit_paths_minus), never path by path through a file.
     while IFS= read -r -d '' p; do
@@ -258,6 +292,15 @@ _commit_paths_main() {
             || error "$p was already changed when the work started (the snapshot lists it); nothing committed"
     done < "$tmp/named_dirty"
 
+    if [ -n "$_commit_paths_fenced" ]; then
+        git diff --cached --name-only --no-renames -z "$head" > "$tmp/staged" \
+            && _commit_paths_both "$tmp/named" "$tmp/staged" > "$tmp/staged_named" \
+            || error "cannot verify the fenced index; nothing committed"
+        if IFS= read -r -d '' p < "$tmp/staged_named"; then
+            error "$p has staged changes; review the index before committing; nothing committed"
+        fi
+    fi
+
     # Drift: every path in the write set that changed after the snapshot is
     # named, or left by the caller.
     : > "$tmp/in_set"
@@ -277,9 +320,30 @@ _commit_paths_main() {
     # so a call that is killed, or whose end cs cannot write, still keeps
     # the job's close from saying done (_commit_paths_record_job).
     if [ -n "$_commit_paths_claim" ]; then
+        if [ -n "$_commit_paths_fenced" ]; then
+            _commit_paths_intent "$index" "${startref:-HEAD}" "$head" "$msg" \
+                || error "cannot record fenced intent for $job; nothing committed"
+        fi
         began=$(date +%s)
-        _claim_set_unrestored "$_commit_paths_claim_ref" begin "$began" "$$" \
-            || error "cs cannot write $_commit_paths_claim/unrestored, where a --job call marks that it has begun; nothing committed"
+        if [ -n "$_commit_paths_fenced" ] && ! printf '%s %s\n' "$began" "$$" > "$_commit_paths_operation/begin"; then
+            _commit_paths_cancel_setup
+            error "cannot record fenced begin for $job; nothing committed"
+        fi
+        if ! _claim_set_unrestored "$_commit_paths_claim_ref" begin "$began" "$$"; then
+            if [ -n "$_commit_paths_fenced" ]; then _commit_paths_cancel_setup; fi
+            error "cs cannot write $_commit_paths_claim/unrestored, where a --job call marks that it has begun; nothing committed"
+        fi
+        if [ -n "$_commit_paths_fenced" ]; then
+            # A crash from here on must stop even a peer that sees the old HEAD.
+            cs_write_atomic "$_commit_paths_history/state" printf '%s\n%s\n%s\nblocked %s\n' \
+                "$_commit_paths_job_branch" "$_commit_paths_parent" "$_commit_paths_fenced" "$job" \
+                || {
+                    _commit_paths_cancel_setup
+                    _claim_set_unrestored "$_commit_paths_claim_ref" drop "$began" "$$" \
+                        || error "cannot remove the begin mark for $job after failed publication setup; nothing committed"
+                    error "cannot mark fenced publication for $job; nothing committed"
+                }
+        fi
         _commit_paths_mark="$began $$"
     fi
     _commit_paths_commit_and_prove "$msg" "$tmp" "$head" "$startref" "$index"
@@ -305,14 +369,23 @@ _commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, its bran
     # mode and links as git reads them; nothing for a path absent from disk),
     # read from a scratch index the named paths are staged into before any
     # hook runs. The commit is checked against it below.
-    cp -- "$index" "$tmp/expected.index" \
-        && _commit_paths_stage_named "$tmp/expected.index" "$tmp" \
-        && _commit_paths_entries "$tmp/expected.index" "$tmp/named" > "$tmp/expected" \
-        || error "git cannot read the named paths into a scratch index; nothing committed"
+    if [ -n "$_commit_paths_fenced" ]; then
+        cmp -s "$copy" "$_commit_paths_operation/index" || error "index changed since fenced intent"
+    else
+        cp -- "$index" "$tmp/expected.index" \
+            && _commit_paths_stage_named "$tmp/expected.index" "$tmp" \
+            && _commit_paths_entries "$tmp/expected.index" "$tmp/named" > "$tmp/expected" \
+            || error "git cannot read the named paths into a scratch index; nothing committed"
+    fi
     # The branches and HEAD before any hook can run: the undo moves only
     # what this reading allows (_commit_paths_rewind).
     _commit_paths_branches "$tmp/branches.before" \
         || error "git cannot list the branches of $PWD; nothing committed"
+    if [ -n "$_commit_paths_fenced" ] && [ -s "$tmp/untracked" ]; then
+        cp "$copy" "$tmp/intent.index" && GIT_INDEX_FILE="$tmp/intent.index" \
+            git --literal-pathspecs add -N --pathspec-from-file="$tmp/untracked" --pathspec-file-nul \
+            || error "cannot verify intent-to-add entries; nothing committed"
+    fi
     if [ -s "$tmp/untracked" ] \
         && ! git --literal-pathspecs add -N --pathspec-from-file="$tmp/untracked" --pathspec-file-nul >&2; then
         _commit_paths_fail "$tmp" "$index" "$copy" "git add -N failed"
@@ -387,7 +460,7 @@ _commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, its bran
         || _commit_paths_unproven "committed $sha, but cs cannot compare the named paths git lists after it" "$sha"
     while IFS= read -r -d '' p; do
         if git --no-optional-locks --literal-pathspecs diff --quiet "$sha" -- "$p" \
-            && git --literal-pathspecs add -- "$p" >&2; then
+            && { [ -n "$_commit_paths_fenced" ] || git --literal-pathspecs add -- "$p" >&2; }; then
             continue
         fi
         printf '%s\0' "$p" >> "$tmp/stale"
@@ -402,9 +475,36 @@ _commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, its bran
         _commit_paths_print "$tmp/stale"
         rc=4
     fi
+    if [ -n "$_commit_paths_fenced" ] && [ -s "$tmp/to_check" ] && [ -s "$tmp/in_commit" ]; then
+        _commit_paths_align_named "$index" "$tmp" "$sha" "$startref" \
+            || _commit_paths_unproven "committed $sha, but cs could not safely reconcile the named index entries; review the index" "$sha"
+    fi
     printf '%s\n' "$sha"
     exit "$rc"
 }
+
+# Git commit --only can install the pre-hook entries even though the hook
+# committed different blobs. Repair only those exact entries under Git's
+# lock, keeping the live index (including unrelated staging) as the base.
+_commit_paths_align_named() (  # index, scratch, proved commit, branch
+    local index="$1" tmp="$2" sha="$3"
+    ( set -C; : > "$index.lock" ) 2>/dev/null || return 1
+    _commit_paths_align_lock="$index.lock"
+    trap 'rm -f -- "$_commit_paths_align_lock"' EXIT
+    git diff --cached --name-only --no-renames -z "$sha" > "$tmp/post-staged" \
+        && _commit_paths_both "$tmp/to_check" "$tmp/post-staged" > "$tmp/repair" || return 1
+    [ -s "$tmp/repair" ] || return 0
+    _commit_paths_entries "$index" "$tmp/repair" > "$tmp/actual-repair" \
+        && _commit_paths_entries "$tmp/expected.index" "$tmp/repair" > "$tmp/expected-repair" \
+        && cmp -s "$tmp/actual-repair" "$tmp/expected-repair" || return 1
+    cp "$index" "$tmp/repair.index" \
+        && GIT_INDEX_FILE="$tmp/repair.index" git --literal-pathspecs restore --staged --source="$sha" \
+            --pathspec-from-file="$tmp/repair" --pathspec-file-nul \
+        && cat "$tmp/repair.index" > "$index.lock" \
+        && _commit_paths_head_is "$sha" "$4" \
+        && mv -f -- "$index.lock" "$index" || return 1
+    trap - EXIT
+)
 
 # A hook put unnamed paths (<tmp>/extra) in commit <sha>: move HEAD back to
 # <prev> only if it is still <sha>, put the index back from <copy>, and exit
@@ -412,6 +512,12 @@ _commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, its bran
 # back. The undo leaves the files on disk as the hook left them and says so.
 _commit_paths_undo() {  # tmp folder, prev, sha, index file, copy
     local tmp="$1" prev="$2" sha="$3" index="$4" copy="$5"
+    if [ -n "$_commit_paths_fenced" ] && ! { _commit_paths_head_is "$sha" "$startref" && _commit_paths_index_known "$copy"; }; then
+        _commit_paths_keep_copy=1
+        printf '%s\n' "HEAD or the index changed before undo of $sha; review the checkout and saved index $copy" >&2
+        _commit_paths_print "$tmp/extra"
+        exit 5
+    fi
     if ! git update-ref -m "cs -commit-paths: undo $sha" HEAD "$prev" "$sha" >&2; then
         printf '%s\n' "the commit $sha stands and holds paths that were not named, and cs could not undo it:" >&2
         _commit_paths_print "$tmp/extra"
@@ -750,11 +856,29 @@ _commit_paths_unproven() {  # message, sha or ""
     exit 4
 }
 
+# Git commit --only may have installed the named entries or left the old
+# index. Refuse to overwrite any other staging, even after moving HEAD back.
+_commit_paths_index_known() {
+    local tmp="$_commit_paths_scratch" candidate
+    git ls-files -v -s -z > "$tmp/current.entries" || return 1
+    for candidate in "$1" "$tmp/expected.index" "$tmp/intent.index"; do
+        [ -f "$candidate" ] || continue
+        GIT_INDEX_FILE="$candidate" git ls-files -v -s -z > "$tmp/known.entries" || return 1
+        if cmp -s "$tmp/known.entries" "$tmp/current.entries"; then return 0; fi
+    done
+    return 1
+}
+
 # git's own protocol for replacing the index: write index.lock with an
 # exclusive create, then rename it over the index. Fails, holding nothing,
 # when index.lock exists.
 _commit_paths_restore_index() {  # index file, copy
     ( set -C; cat -- "$2" > "$1.lock" ) 2>/dev/null || return 1
+    if [ -n "$_commit_paths_fenced" ] && ! _commit_paths_index_known "$2"; then
+        rm -f -- "$1.lock"
+        echo "the index changed during the call; its current entries were preserved" >&2
+        return 1
+    fi
     if ! mv -f -- "$1.lock" "$1"; then
         rm -f -- "$1.lock"
         return 1
@@ -834,8 +958,15 @@ _commit_paths_others() {  # status file, scratch prefix
     : > "$pre.batch"
     : > "$pre.codes"
     : > "$pre.paths"
+    # List peer index entries even when the working file is clean.
+    if [ "${#_commit_paths_peers[@]}" -gt 0 ]; then
+        printf '%s\0' "${_commit_paths_peers[@]}" >> "$pre.paths" || return 1
+    fi
     while IFS= read -r -d '' rec; do
         p="${rec:3}"
+        if [ "${#_commit_paths_peers[@]}" -gt 0 ] && _commit_paths_in_set "$p" "${_commit_paths_peers[@]}"; then
+            continue
+        fi
         xy="${rec:0:2}"
         printf '%s\0' "$p" >> "$pre.paths"
         if [ -L "$p" ]; then
@@ -1004,7 +1135,7 @@ _commit_paths_git_path() {  # toplevel, name
 # job or does not hold its take and snapshot, when another session than
 # the taker runs it, and when the job is closed or a read job. The claim's
 # facts are read later, under the helper's lock (_commit_paths_job_facts).
-_commit_paths_from_job() {  # group/id
+_commit_paths_from_job() {  # group/id, [accept head]
     local group="${1%%/*}" id="${1#*/}" rec top dir rc=0 line taker="" one
     case "$1" in
         */*) ;;
@@ -1029,16 +1160,52 @@ _commit_paths_from_job() {  # group/id
     one=$(_session_entry_name "$group") \
         || error "cs -commit-paths: the group $(_group_link_only_why_open "$group"); nothing committed"
     group="$one"
-    rec=$(cs_checkout_key "$PWD") || error "cs cannot read the checkout of $PWD; nothing committed"
-    top="${rec#*$'\037'}"
-    dir=$(_claim_of_job "$PWD" "$group" "$id") || rc=$?
-    case "$rc" in
-        0) ;;
-        1) error "the claim on $top is not job $1's; nothing committed" ;;
-        *) error "cs cannot read the claim on $top; nothing committed" ;;
-    esac
-    for line in taken snapshot head branch; do
+    if _job_record "$SESSIONS_ROOT/$group" "$id" && [ "$_JOB_FENCED" = yes ]; then
+        # A closed job may only acknowledge its parked operation, never
+        # stage paths. Require the original checkout back under its key.
+        if [ -n "${2:-}" ] && _job_closed "$SESSIONS_ROOT/$group/.cs/local/jobs/$id"; then
+            _commit_paths_closed=$(_claim_member_pending "$_JOB_MEMBER") || exit 1
+            local op="$_commit_paths_closed"
+            [ -n "$op" ] && _claim_has "$op" intent && _claim_has "$op" claim \
+                && _commit_paths_claim_ref=$(sed -n 3p "$op/intent") \
+                && [ "${_commit_paths_claim_ref#*/}" = "fenced/$group@$id" ] \
+                && _commit_paths_history=$(_claim_head_dir "$_commit_paths_claim_ref") \
+                && _commit_paths_fenced=$(sed -n 4p "$op/intent") \
+                && _commit_paths_top=$(sed -n 's/^path: //p' "$op/claim") \
+                && _claim_fenced_repo "${_commit_paths_claim_ref%%/*}" "$_commit_paths_top" "$_JOB_MEMBER" \
+                || error "cannot identify the unresolved checkout for $1; nothing committed"
+            if [ -n "${CLAUDE_SESSION_NAME:-}" ] && [ "$(_session_entry_name "$CLAUDE_SESSION_NAME" || :)" != "$_JOB_MEMBER" ]; then
+                error "job $1 was taken by session $_JOB_MEMBER, not $CLAUDE_SESSION_NAME; nothing committed"
+            fi
+            return 0
+        fi
+        dir=$(_claim_naming_job "$group" "$id") && top=$(_claim_checkout "$dir") \
+            && _claim_fenced_repo "$(_claim_identity "$top")" "$top" "$_JOB_MEMBER" \
+            || error "cannot identify the fenced checkout for $1; nothing committed"
+        _commit_paths_top="$top"
+        _commit_paths_fenced=$(_claim_generation "$dir") || error "cannot identify the generation of $1"
+    else
+        rec=$(cs_checkout_key "$PWD") || error "cs cannot read the checkout of $PWD; nothing committed"
+        top="${rec#*$'\037'}"
+        dir=$(_claim_of_job "$PWD" "$group" "$id") || rc=$?
+        case "$rc" in
+            0) ;;
+            1) error "the claim on $top is not job $1's; nothing committed" ;;
+            *) error "cs cannot read the claim on $top; nothing committed" ;;
+        esac
+    fi
+    _commit_paths_claim_ref=$(_claim_ref_of "$dir") || error "invalid claim folder: $dir"
+    _commit_paths_history=$(_claim_head_dir "$_commit_paths_claim_ref") || error "invalid history for $dir"
+    if [ "$dir" != "$_commit_paths_history" ] && [ -z "$_commit_paths_fenced" ]; then
+        error "job $1 no longer matches its fenced reservation"
+    fi
+    for line in taken snapshot; do
         _claim_has "$dir" "$line" || error "job $1 has no $line in $dir yet; nothing committed"
+    done
+    for line in head branch; do
+        # Fenced facts can be restored only after acquiring the lock.
+        [ -z "$_commit_paths_fenced" ] || break
+        _claim_has "$_commit_paths_history" "$line" || error "job $1 has no $line in $_commit_paths_history yet; nothing committed"
     done
     taker=$(_claim_taken_field "$dir" session)
     if [ -n "${CLAUDE_SESSION_NAME:-}" ] && [ "$(_session_entry_name "$CLAUDE_SESSION_NAME" || :)" != "$taker" ]; then
@@ -1051,21 +1218,211 @@ _commit_paths_from_job() {  # group/id
     _commit_paths_job_dir="$SESSIONS_ROOT/$group/.cs/local/jobs/$id"
     _commit_paths_job_label="$1"
     _commit_paths_claim="$dir"
-    _commit_paths_claim_ref=$(_claim_ref_of "$dir") || error "invalid claim folder: $dir"
 }
 
 # The claim's facts a --job call starts from, read holding the helper's
 # lock: sets _commit_paths_job_since (head) and _commit_paths_job_branch.
 # Errors, committing nothing, when one cannot be read, and when the claim
 # holds shared without <accept shared>.
-_commit_paths_job_facts() {  # accept shared ("" or 1)
+_commit_paths_job_facts() {  # accept shared, accept head
     local dir="$_commit_paths_claim" shared
     shared=$(_claim_shared "$dir") || error "cs cannot read $dir/shared; nothing committed"
     if [ -z "$1" ] && [ -n "$shared" ]; then
         error "another session was let into the checkout while job $_commit_paths_job_label holds it ($dir/shared); nothing committed. Pass --accept-shared only on the user's word: the job then closes as done-unverified"
     fi
+    if [ -n "$_commit_paths_fenced" ]; then
+        printf '%s\0' "${_JOB_WRITES[@]}" > "$_commit_paths_scratch/grants"
+        _commit_paths_same_take || error "fenced reservation changed for $_commit_paths_job_label; nothing committed"
+        local peers w
+        peers=$(_claim_peer_writes "$_commit_paths_claim_ref") || error "cannot verify peer reservations; nothing committed"
+        while IFS= read -r w; do
+            [ -z "$w" ] || _commit_paths_peers+=("$w")
+        done <<< "$peers"
+    fi
+    dir="$_commit_paths_history"
     _commit_paths_job_since=$(_claim_line_fact "$dir" head) || error "cs cannot read $dir/head; nothing committed"
     _commit_paths_job_branch=$(_claim_line_fact "$dir" branch) || error "cs cannot read $dir/branch; nothing committed"
+    if [ -n "$_commit_paths_fenced" ]; then
+        local state="$_commit_paths_scratch/history" blocked
+        if [ -n "$2" ] && [ ! -e "$dir/state" ] && [ ! -L "$dir/state" ]; then
+            printf '%s\n%s\n%s\nblocked %s\n' "$_commit_paths_job_branch" "$_commit_paths_job_since" \
+                "$_commit_paths_fenced" "$_commit_paths_job_label" > "$state" || error "cannot stage history"
+        else
+            _claim_has "$dir" state && cp "$dir/state" "$state" || error "cannot read fenced history in $dir"
+        fi
+        blocked=$(sed -n 4p "$state") || error "cannot read fenced history in $dir"
+        if [ -z "$2" ] && [ -n "$blocked" ]; then
+            _commit_paths_refuse_blocked "$blocked"
+        fi
+        if [ -z "$2" ]; then
+            local witness
+            witness=$(sed -n 3p "$state") || error "cannot read fenced generation"
+            if ! { [[ "$witness" =~ ^[0-9a-f]{32}$ ]] && printf '%s\n%s\n%s\n' \
+                "$_commit_paths_job_branch" "$_commit_paths_job_since" "$witness" | cmp -s - "$state"; }; then
+                error "incomplete fenced history in $dir; review HEAD before using --accept-head; nothing committed"
+            fi
+        fi
+    fi
+}
+
+_commit_paths_refuse_blocked() {
+    local blocked="$1"
+    error "fenced publication stopped at ${blocked#blocked }; review HEAD $(git rev-parse --verify HEAD) before using --accept-head; nothing committed"
+}
+
+_commit_paths_same_take() {
+    local group id
+    IFS=$'\037' read -r group id <<< "$_commit_paths_job_names"
+    _claim_matches_take "$_commit_paths_claim" "$_commit_paths_fenced" "$group" "$id" \
+        "$_JOB_MEMBER" "$_commit_paths_top" "$_commit_paths_scratch/grants"
+}
+
+# Record the operator's decision before clearing active. Repeating a
+# review after an interrupted write must not duplicate a landed commit.
+_commit_paths_review_head() {  # HEAD, symbolic ref or empty
+    local store op ref gen dir parent when pid tmp="$_commit_paths_scratch"
+    store=$(_claim_operation_store "${_commit_paths_claim_ref%%/*}") || return 1
+    op="$store/$_commit_paths_reviewed"
+    printf '%s\n' "$_commit_paths_reviewed" | cmp -s - "$store/active" || return 1
+    _claim_has "$op" intent && _claim_has "$op" claim || return 1
+    ref=$(sed -n 3p "$op/intent") && gen=$(sed -n 4p "$op/intent") \
+        && parent=$(sed -n 2p "$op/intent") && dir=$(_claim_dir "$ref") || return 1
+    case "$ref" in "${store##*/}"/fenced/*) ;; *) return 1 ;; esac
+    [[ "$gen" =~ ^[0-9a-f]{32}$ ]] && grep -Fxq "generation: $gen" "$op/claim" || return 1
+    _commit_paths_head_is "$1" "$2" || return 1
+    if ! _claim_has "$op" unresolved; then
+        _claim_has "$dir" claim && cmp -s "$dir/claim" "$op/claim" \
+            && [ "$(_claim_generation "$dir")" = "$gen" ] \
+            && [ "$(_claim_taken_field "$dir" generation)" = "$gen" ] || return 1
+        # A reviewed external HEAD can unblock publication, but only
+        # attribute a direct child with the intended paths and entries.
+        if _commit_paths_one_atop "$1" "$parent" \
+            && git diff-tree -r --no-renames --name-only -z --no-commit-id "$parent" "$1" > "$tmp/reviewed" \
+            && [ -s "$tmp/reviewed" ] \
+            && _commit_paths_minus "$tmp/reviewed" "$op/named" > "$tmp/extra" && [ ! -s "$tmp/extra" ] \
+            && GIT_INDEX_FILE="$tmp/review.index" git read-tree "$1" \
+            && _commit_paths_entries "$tmp/review.index" "$op/named" | cmp -s - "$op/expected"; then
+            if ! grep -Fxq "$1" "$dir/commits" 2>/dev/null; then
+                _claim_add_commit "$ref" "$1" || return 1
+            fi
+            if _claim_has "$op" begin; then
+                read -r when pid < "$op/begin" && _claim_set_unrestored "$ref" drop "$when" "$pid" || return 1
+            fi
+        fi
+    fi
+    _commit_paths_head_is "$1" "$2" || return 1
+    cs_write_atomic "$op/review" printf '%s\n%s\n%s\n%s\n' "$1" "${2:-HEAD}" "$ref" "$gen" || return 1
+    if _claim_listable "$_commit_paths_history"; then
+        _claim_record_head "$ref" "$1" "${2:-HEAD}" \
+            && cs_write_atomic "$_commit_paths_history/state" printf '%s\n%s\n%s\n' "${2:-HEAD}" "$1" "$gen" || return 1
+    else
+        [ -n "$_commit_paths_closed" ] && [ ! -e "$_commit_paths_history" ] && [ ! -L "$_commit_paths_history" ] || return 1
+    fi
+    _commit_paths_head_is "$1" "$2" && printf '%s\n' "$_commit_paths_reviewed" | cmp -s - "$store/active" \
+        && rm -f -- "$store/active" || return 1
+    printf 'Reviewed HEAD %s for fenced operation %s. Nothing new was committed.\n' "$1" "$_commit_paths_reviewed"
+}
+
+_commit_paths_intent() {  # index, branch, parent, message
+    local tmp="$_commit_paths_scratch" store id op f d
+    # Keep proof inputs outside the work tree, including aliased roots.
+    d=$(cd -- "$SESSIONS_ROOT/.checkouts" && pwd -P) || return 1
+    while [ -n "$d" ]; do
+        [ ! "$d" -ef "$_commit_paths_top" ] || return 1
+        d="${d%/*}"
+    done
+    store=$(_claim_operation_store "${_commit_paths_claim_ref%%/*}") || return 1
+    if [ -n "$_commit_paths_reviewed" ]; then
+        printf '%s\n' "$_commit_paths_reviewed" | cmp -s - "$store/active" || return 1
+    else
+        [ ! -e "$store/active" ] && [ ! -L "$store/active" ] || return 1
+    fi
+    id=$(_claim_new_generation) && op="$store/$id" && mkdir -m 700 -- "$op" || return 1
+    cp "$1" "$op/index" && cp "$op/index" "$tmp/expected.index" \
+        && _commit_paths_stage_named "$tmp/expected.index" "$tmp" \
+        && _commit_paths_entries "$tmp/expected.index" "$tmp/named" > "$tmp/expected" || return 1
+    for f in named expected before snapshot left_new grants; do
+        cp "$tmp/$f" "$op/$f" || return 1
+    done
+    cp "$_commit_paths_claim/claim" "$op/claim" \
+        && printf '%s' "$4" > "$op/message" \
+        && printf '%s\n%s\n%s\n%s\n' "$2" "$3" "$_commit_paths_claim_ref" "$_commit_paths_fenced" > "$op/intent" \
+        && printf 'reviewed: %s\n' "${_commit_paths_reviewed:--}" >> "$op/intent" \
+        && cs_write_atomic "$store/active" printf '%s\n' "$id" || return 1
+    _commit_paths_operation="$op"
+}
+
+# Called only on a known setup refusal, under the commit lock and before
+# the first Git effect. A failed review must not lift the earlier block.
+_commit_paths_cancel_setup() {
+    local active="${_commit_paths_operation%/*}/active" id="${_commit_paths_operation##*/}"
+    printf '%s\n' "$id" | cmp -s - "$active" || error "cannot verify active operation $id; nothing committed"
+    if [ -n "$_commit_paths_reviewed" ]; then
+        cs_write_atomic "$active" printf '%s\n' "$_commit_paths_reviewed" \
+            || error "cannot restore reviewed operation $_commit_paths_reviewed; nothing committed"
+    else
+        rm -f -- "$active" || error "cannot clear active operation $id; nothing committed"
+    fi
+}
+
+# Build complete replacement images before publishing any result. Exit 2,
+# exit 5 and incomplete proofs retain part one's blocked shared state.
+_commit_paths_finish_fenced() {
+    local op="$_commit_paths_operation" dir="$_commit_paths_claim" tmp="$_commit_paths_scratch"
+    local when="${_commit_paths_mark% *}" pid="${_commit_paths_mark#* }" sha="$_commit_paths_sha"
+    local f head mark="" commit=- blocked=yes rest
+    case "$1" in 0|1|2|3|4|5) ;; *) return 1 ;; esac
+    _commit_paths_same_take && _claim_listable "$op" || return 1
+    head=$(git rev-parse --verify HEAD) || head=-
+    for f in commits left differs unrestored; do
+        if _claim_has "$dir" "$f"; then cp "$dir/$f" "$op/$f" || return 1; fi
+    done
+    for f in branch head state; do
+        cp "$_commit_paths_history/$f" "$op/$f" || return 1
+    done
+    case "$1" in
+        0 | 4)
+            [ -n "$sha" ] && printf '%s\n' "$sha" >> "$op/commits" || return 1
+            commit="$sha"
+            if [ -s "$tmp/left_new" ]; then cat "$tmp/left_new" >> "$op/left" || return 1; fi
+            if [ -n "$_commit_paths_unproven_call" ]; then
+                mark="$when ! $sha"
+            elif _commit_paths_head_is "$sha" "$_commit_paths_startref" && [ -s "$tmp/in_commit" ]; then
+                printf '%s\n' "$sha" > "$op/head" \
+                    && printf '%s\n' "${_commit_paths_startref:-HEAD}" > "$op/branch" \
+                    && cat "$op/branch" "$op/head" > "$op/state" \
+                    && printf '%s\n' "$_commit_paths_fenced" >> "$op/state" || return 1
+                blocked=""
+            else
+                mark="$when ? $pid"
+            fi
+            ;;
+        1 | 3)
+            # Errexit can also arrive here after a standing commit.
+            _commit_paths_head_is "$_commit_paths_parent" "$_commit_paths_startref" || return 1
+            cp "$tmp/history" "$op/state" || return 1
+            blocked=""
+            ;;
+        2) mark="$when ? $pid" ;;
+        5) commit="${sha:-${_commit_paths_own:--}}"; mark="$when $commit" ;;
+    esac
+    if [ "$1" = 4 ] || [ "$1" = 5 ]; then
+        [ -e "$tmp/printed" ] || : > "$tmp/printed" || return 1
+        _claim_paths_fact "$dir" differs > "$tmp/all-differences" \
+            && cat "$tmp/printed" >> "$tmp/all-differences" \
+            && env LC_ALL=C sort -z -u -- "$tmp/all-differences" > "$op/differs" || return 1
+    fi
+    rest=$(_claim_unrestored_rewrite "$dir" "$when ? $pid" "$mark") || return 1
+    if [ -n "$rest" ]; then
+        printf '%s\n' "$rest" > "$op/unrestored" || return 1
+    else
+        rm -f -- "$op/unrestored" || return 1
+    fi
+    printf '%s %s %s\n' "$1" "$commit" "$head" > "$op/result" || return 1
+    _claim_completion_record "$op" > "$op/.result" \
+        && ln -- "$op/.result" "$op/completion" || return 1
+    rm -f -- "$op/.result" || return 1
+    _claim_apply_completion "${op%/*}" "${op##*/}" && [ -z "$blocked" ]
 }
 
 # At the exit of a --job call, in the EXIT trap, holding the helper's lock,
@@ -1082,6 +1439,11 @@ _commit_paths_job_facts() {  # accept shared ("" or 1)
 _commit_paths_record_job() {  # exit code
     local dir="$_commit_paths_claim" tmp="$_commit_paths_scratch"
     local lost=""
+    # Bash 3.2 can flush the failed SHA into the next command substitution
+    # after SIGPIPE. Drain it before reading claim names in the EXIT trap.
+    if [ "$1" = 141 ] && [ -n "$_commit_paths_fenced" ]; then
+        printf '\n' > /dev/null
+    fi
     if [ "$(_claim_names "$dir/claim")" != "$_commit_paths_job_names" ]; then
         [ -z "$_commit_paths_sha" ] || lost=", so the commit $_commit_paths_sha is not among the job's commits"
         case "$1" in
@@ -1089,6 +1451,12 @@ _commit_paths_record_job() {  # exit code
                 printf '%s\n' "cs recorded nothing in $dir: its claim no longer names job $_commit_paths_job_label$lost" >&2
                 ;;
         esac
+        return 0
+    fi
+    if [ -n "$_commit_paths_fenced" ]; then
+        [ -n "$_commit_paths_mark" ] || return 0
+        _commit_paths_finish_fenced "$1" \
+            || printf '%s\n' "fenced publication stopped at $_commit_paths_job_label; review the checkout before using --accept-head" >&2
         return 0
     fi
     case "$1" in

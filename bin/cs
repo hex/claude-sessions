@@ -47,117 +47,118 @@ HOOKS_DEPLOY_DIR="${CS_HOOKS_DIR:-$HOME/.claude/hooks/cs}"
 # un-exported here, before any function runs, so no local shadowing it
 # carries its value into a child's environment.
 _CS_LOCAL_NAMES='
- _age _answer _armed _ask_keys _bind_uuid _claim _consume _crit_default
- _crit_start _ctx_fig _discovered _emitted _existing _fm_field_re _found _fresh_default
- _handoff_default _handoff_dir _has_brief _hf _i _items _known _legacy_color
- _legacy_uuid _line _lineno _mark _marker _marker_dir _mod_withheld _n
- _name _new_color _newest _nf _now _origin _over _pad
- _payload _proj _qdir _queued _resume_default _row _seed _seed_has_job
- _seed_job _seed_taken _seed_token _seg_ctx _seg_secrets _self_dir _shown _shown_spawner
- _shown_tasks _skipped _spawn_token _spawner _state _t _tab _take_rec
- _tasks _transcript _unattended _work a abandoned above accept_head
- accept_shared account_word action actor actor_raw actor_slug actual actual_sha
- added adds_only adopt_objective adopt_proj adopt_uuid adopted advice after
- again age age_bin age_dir age_err age_output age_state_left age_stderr
- age_tmp agent ahead alias aliases all all_flag allow_unsigned
- allowed ancestor answer answer_file any apart_out apart_status append
- arch arch_dir arch_root archive archived_kb archived_only arg args
- arm artifacts_dir as aside ask asked asker asset
- assume_yes at attempt attempts attrs avail b b4
- b64 back backend_line backup bad_record bar_idx bar_w bare_value
- bars base base_branch base_dir base_dirty base_head base_index base_name
- bash_completion_dir beat before began behind below bg bin
- bin_mode bin_mode_from blanks blob blocked blocks body bookkeeping
- bound branch brew brief brief_kept broken bucket budget
- build by_hand byte bytes c cache cache_dir cache_fresh
- cache_time cached_version caller cand candidate candidate_file candidates cap
- capability capl capr caps caps_file capsgr captured card_w
- carried carried_paths carries cc5 cdir cells certified cfg
- ch chains changed changelog changes char chars check
- checked checkout checkpoint_path checkpoints_dir checksumfile child chipbg chipfg
- choice chunk chunk_rel chunk_tmp ci_green claim claim_file claim_rc
- claims classic claude_dir claude_links_dir claude_local claude_md claude_md_p9 claude_name
- claude_session_color claude_session_id clean cleanup close closed cmd code
- codes collisions color color_arg colours cols commands commands_bound
- commands_dir commit commits common compact compact_body complete config
- confirm confirmed conflict conflicts consent consent_file container content
- control_mode copied copy count counts create_confirmed create_status created
- created_date creds crit critbg critchip critfg cs cs_base
- cs_bin cs_own csi ctop ctx ctx_crit ctx_heat ctx_pct
- ctx_warn cur current cut cwd cwds d d_real
- dangling dark dash data day_dir dead deadline declined
- decrypted default_name deferred delete_files delete_flag delete_source deleted deleted_count
- deleted_path delivered denies deny deploy_root deployed deployed_version depth
- derived desc dest dest_dev dest_space destination diagrams_off die
- differing digest digits dim_esc dir dir_p direct dirs
- dirt disabled_all disc disc_body discard dispatch dispatcher do_redact
- dog done_len drifted drop drop_age_state dry_run dst dstlog
- due_at dump e earlier edits effect elapsed empty
- enc_dir enc_output enc_tmp encoded_path encrypt_to encrypted encryption_keys end
- endopts entries entry entry_real entry_seen env_count ep epoch
- err esc escaped escaping event everywhere ex except
- exclude exclude_note excluded existing existing_canon existing_content existing_link existing_name
- expected expected_sha exps ext extra f f1 f2
- f3 f4 fable facts facts_kept failed fails family
- feat feature feature_index features fenced fenced_job fetch fetched
- ff ff_err ff_status fields file file_had_secrets file_slug filename
- filepath files files_updated fill filled fillsgr filter finder
- fingerprint first first_head_line first_line first_sentinel fiveh fixed fixed_bytes
- flag flagged fmt fname fold fold_date folded folder
- folders force force_flag force_word forced foreign foreign_line foreign_listing
- fork format formatted found free from from_remote from_version
- fs full_cache g g4 ga gap gaps gate
- gate_dirt gate_head gate_skipped gating gdir generation gh_status gid
- git_cmd git_dir git_head git_raw git_slug git_status_lines gitdir gitignore
- gitlinks given glob glob_was_off glyph gold_esc gone got
- grace group group_gone group_rc gtop guard h h1
- h2 h3 had_e had_recipients handoff handoff_arg have havepat
- hdr head head_branch head_end head_ok head_text header headings
- healthy held held_at held_by helper here hex hidden
- hidden_archived hits holder home_p hook hook_dir hooks_count hooks_dir
- hooks_parent_dir hops host hosts how i icon id
- id_file ident identity identity_args ids idx ignored import_dest
- import_notice import_record imported in5 in_l in_sum inbox inchip
- include_archived incoming indent index index_ok indicator_len info_dir initial_scan
- ink inner input input_dir inputs inq inside install_dir
- installed installer is_lib is_new is_upgrade island iso item
- item_ended items j job jobdir jobs join joined
- json k kc_new kc_old keep kept kept_hup kept_int
- kept_term key key_body key_type keydir keygen keygen_notes keys
- kib kind known l label lacks landed landing
- last launch launch_argv launch_dir_only launch_prompt launch_unattended layout lead
- leaf leave left leftover legacy len letter level
- lib light limit line line1 line2 line_digest line_max
- line_path lineno lines lines_read lines_to_append link linked links
- list listed listing literal live live_pid live_sessions local_entry
- local_md local_owned local_path lock lock_file lock_meta lock_pid lock_rc
- lock_session lock_why locked log log_dir log_file log_files log_mtimes
- logdir logged logged_files long_valued longer lost lower lum
- m m1 m2 m3 machine_id made made_cs made_info
- made_local mail_secs maildir mailed major malformed managed manager
- mark marked marker marks matches max max_5h max_attempts
- max_ctx max_fail max_len mb mcps_count mdir measure mem
- mem_dir member member_id members memo memory_path merge merge_feature
- merge_kick merge_status merged merged_names meta meta_dir meta_real metas
- mid migrated mine minor misplaced missing mlabel mnt
- mod mod_file mod_srcs mode model modified more mounted
- move_rc moved moves msg mtime mutex n n1
- n2 n_after n_differing n_done n_inbox n_items n_merged n_open
- n_parked name named names namespace narrative nc_esc nclaims
- near need nested new new_age new_canon new_content new_enc
- new_json new_uuid new_version newer newest newline next nl
- no_create_question no_hooks non_exec nonce not_integrated not_offered not_offered_file not_open
- not_utf8 note notes notes_cache notes_kept notice noun now
- now_kb nowref nsum nver o occupied off offers_worktree
- offset oid old old_age old_enc old_head old_ifs old_memory_dir
- old_tools old_tree old_uuid one op open opened order
- org origin origin_file original_backend orphan orphans os other
- other_top others ours out out5 out_l out_sum outcome
- output outside over overwrites own own_key own_part own_rest
- owned_dir owner owns_base p pad pad_len padding page
- pair pane parent parent_proj parents parsed part password
- past_frontmatter path paths paths_check pattern patterns payload pb
- pct peer pending_handoff pending_ver perms_count person phys pid
+ _age _answer _armed _ask_keys _bind_uuid _claim _commit_paths_closed _consume
+ _crit_default _crit_start _ctx_fig _discovered _emitted _existing _fm_field_re _found
+ _fresh_default _handoff_default _handoff_dir _has_brief _hf _i _items _known
+ _legacy_color _legacy_uuid _line _lineno _mark _marker _marker_dir _mod_withheld
+ _n _name _new_color _newest _nf _now _origin _over
+ _pad _payload _proj _qdir _queued _resume_default _row _seed
+ _seed_has_job _seed_job _seed_taken _seed_token _seg_ctx _seg_secrets _self_dir _shown
+ _shown_spawner _shown_tasks _skipped _spawn_token _spawner _state _t _tab
+ _take_rec _tasks _transcript _unattended _work a abandoned above
+ accept_head accept_shared account_word action active actor actor_raw actor_slug
+ actual actual_sha added adds_only adopt_objective adopt_proj adopt_uuid adopted
+ advice after again age age_bin age_dir age_err age_output
+ age_state_left age_stderr age_tmp agent ahead alias aliases all
+ all_flag allow_unsigned allowed ancestor answer answer_file any apart_out
+ apart_status append arch arch_dir arch_root archive archived_kb archived_only
+ arg args arm artifacts_dir as aside ask asked
+ asker asset assume_yes at attempt attempts attrs avail
+ b b4 b64 back backend_line backup bad_record bar_idx
+ bar_w bare_value bars base base_branch base_dir base_dirty base_head
+ base_index base_name bash_completion_dir beat before began behind below
+ bg bin bin_mode bin_mode_from blanks blob blocked blocks
+ body bookkeeping bound branch brew brief brief_kept broken
+ bucket budget build by_hand byte bytes c cache
+ cache_dir cache_fresh cache_time cached_version caller cand candidate candidate_file
+ candidates cap capability capl capr caps caps_file capsgr
+ captured card_w carried carried_paths carries cc5 cdir cells
+ certified cfg ch chains changed changelog changes char
+ chars check checked checkout checkpoint_path checkpoints_dir checksumfile child
+ chipbg chipfg choice chunk chunk_rel chunk_tmp ci_green claim
+ claim_file claim_rc claims classic claude_dir claude_links_dir claude_local claude_md
+ claude_md_p9 claude_name claude_session_color claude_session_id clean cleanup close closed
+ cmd code codes collisions color color_arg colours cols
+ commands commands_bound commands_dir commit commits common compact compact_body
+ complete config confirm confirmed conflict conflicts consent consent_file
+ container content control_mode copied copy count counts create_confirmed
+ create_status created created_date creds crit critbg critchip critfg
+ cs cs_base cs_bin cs_own csi ctop ctx ctx_crit
+ ctx_heat ctx_pct ctx_warn cur current cut cwd cwds
+ d d_real dangling dark dash data day_dir dead
+ deadline declined decrypted default_name deferred delete_files delete_flag delete_source
+ deleted deleted_count deleted_path delivered denies deny deploy_root deployed
+ deployed_version depth derived desc dest dest_dev dest_space destination
+ diagrams_off die differing digest digits dim_esc dir dir_p
+ direct dirs dirt disabled_all disc disc_body discard dispatch
+ dispatcher do_redact dog done_len drifted drop drop_age_state dry_run
+ dst dstlog due_at dump e earlier edits effect
+ elapsed empty enc_dir enc_output enc_tmp encoded_path encrypt_to encrypted
+ encryption_keys end endopts entries entry entry_real entry_seen env_count
+ ep epoch err esc escaped escaping event everywhere
+ ex except exclude exclude_note excluded existing existing_canon existing_content
+ existing_link existing_name expected expected_sha exps ext extra f
+ f1 f2 f3 f4 fable fact facts facts_kept
+ failed fails family feat feature feature_index features fenced
+ fenced_job fetch fetched ff ff_err ff_status fields file
+ file_had_secrets file_slug filename filepath files files_updated fill filled
+ fillsgr filter finder fingerprint first first_head_line first_line first_sentinel
+ fiveh fixed fixed_bytes flag flagged fmt fname fold
+ fold_date folded folder folders force force_flag force_word forced
+ foreign foreign_line foreign_listing fork format formatted found free
+ from from_remote from_version fs full_cache g g4 ga
+ gap gaps gate gate_dirt gate_head gate_skipped gating gdir
+ gen generation gh_status gid git_cmd git_dir git_head git_raw
+ git_slug git_status_lines gitdir gitignore gitlinks given glob glob_was_off
+ glyph gold_esc gone got grace group group_gone group_rc
+ gtop guard h h1 h2 h3 had_e had_recipients
+ handoff handoff_arg have havepat hdr head head_branch head_end
+ head_ok head_text header headings healthy held held_at held_by
+ helper here hex hidden hidden_archived hits holder home_p
+ hook hook_dir hooks_count hooks_dir hooks_parent_dir hops host hosts
+ how i icon id id_file ident identity identity_args
+ ids idx ignored import_dest import_notice import_record imported in5
+ in_l in_sum inbox inchip include_archived incoming indent index
+ index_ok indicator_len info_dir initial_scan ink inner input input_dir
+ inputs inq inside install_dir installed installer is_lib is_new
+ is_upgrade island iso item item_ended items j job
+ jobdir jobs join joined json k kc_new kc_old
+ keep kept kept_hup kept_int kept_term key key_body key_type
+ keydir keygen keygen_notes keys kib kind known l
+ label lacks landed landing last launch launch_argv launch_dir_only
+ launch_prompt launch_unattended layout lead leaf leave left leftover
+ legacy len letter level lib light limit line
+ line1 line2 line_digest line_max line_path lineno lines lines_read
+ lines_to_append link linked links list listed listing literal
+ live live_pid live_sessions local_entry local_md local_owned local_path lock
+ lock_file lock_meta lock_pid lock_rc lock_session lock_why locked log
+ log_dir log_file log_files log_mtimes logdir logged logged_files long_valued
+ longer lost lower lum m m1 m2 m3
+ machine_id made made_cs made_info made_local mail_secs maildir mailed
+ major malformed managed manager mark marked marker marks
+ matches max max_5h max_attempts max_ctx max_fail max_len mb
+ mcps_count mdir measure mem mem_dir member member_id members
+ memo memory_path merge merge_feature merge_kick merge_status merged merged_names
+ meta meta_dir meta_real metas mid migrated mine minor
+ misplaced missing mlabel mnt mod mod_file mod_srcs mode
+ model modified more mounted move_rc moved moves msg
+ mtime mutex n n1 n2 n_after n_differing n_done
+ n_inbox n_items n_merged n_open n_parked name named names
+ namespace narrative nc_esc nclaims near need nested new
+ new_age new_canon new_content new_enc new_json new_uuid new_version newer
+ newest newline next nl no_create_question no_hooks no_lock non_exec
+ nonce not_integrated not_offered not_offered_file not_open not_utf8 note notes
+ notes_cache notes_kept notice noun now now_kb nowref nsum
+ nver o occupied off offers_worktree offset oid old
+ old_age old_enc old_head old_ifs old_memory_dir old_tools old_tree old_uuid
+ one op open opened order org origin origin_file
+ original_backend orphan orphans os other other_top others ours
+ out out5 out_l out_sum outcome output outside over
+ overwrites own own_key own_part own_rest owned_dir owner owns_base
+ p pad pad_len padding page pair pane parent
+ parent_proj parents parsed part password past_frontmatter path paths
+ paths_check pattern patterns payload pb pct peer peer_writes
+ peers pending pending_handoff pending_ver perms_count person phys pid
  pidlist pinned pinned_keys placeholder_bytes placeholder_fill placeholder_open placeholders plain
  plan platform porcelain pos pq pre prefix prefix_real
  present preserved prev prev_org prior prior_binding prior_color private
@@ -17842,6 +17843,31 @@ _claim_writes() {  # ref -> one write per line, rc 2 when unknown
     [ -n "$found" ] || return 2
 }
 
+# Freeze the other reservations once under the commit lock. Reuse the
+# admission check so a changed identity or aliased grant cannot hide a path.
+_claim_peer_writes() (  # fenced ref -> lines, or 2 for uncertain reservations
+    local dir top records kind group job member taker peer tmp writes w
+    dir=$(_claim_dir "$1") && top=$(_claim_checkout "$dir") \
+        && records=$(cs_checkout_claims "$top") && writes=$(_claim_writes "$1") || return 2
+    local stale
+    if stale=$(_claim_select "$records" stale); then
+        IFS=$'\037' read -r kind group job peer w <<< "$stale"
+        printf 'Stale reservation for %s/%s (%s). After confirming all writers stopped, remove it with: rm -r %q%s\n' \
+            "$group" "$job" "$w" "$peer" "$(_claim_stale_token_cleanup "$peer")" >&2
+        return 2
+    fi
+    tmp=$(mktemp -d "${TMPDIR:-/tmp}/cs-peers.XXXXXX") || return 2
+    _claim_peer_scratch="$tmp"
+    trap 'rm -rf -- "${_claim_peer_scratch:?}"' EXIT
+    while IFS= read -r w; do printf '%s\0' "$w" || return 2; done > "$tmp/writes" <<< "$writes"
+    while IFS=$'\037' read -r kind group job member taker peer; do
+        [ "$kind" = fenced ] || return 2
+        [ "$peer" != "$dir" ] || continue
+        ( _claim_check_peer "$top" "$peer" "$group" "$job" "$member" "$tmp" ) || return 2
+        tr '\000' '\n' < "$tmp/peer" || return 2
+    done <<< "$records"
+)
+
 _claim_check_peer() {  # top, peer dir, group, job, member, scratch
     local ref generation writes w pair rc=0
     ref=$(_claim_ref_of "$2") && generation=$(_claim_generation "$2") \
@@ -18162,7 +18188,11 @@ _claim_fenced_job_of() {  # session -> group/id, empty when free, 1 incomplete, 
     # A token uses the name at take time. Another name for that folder
     # requires the same claim check even when Git sees a different root.
     [ -e "$tokens" ] || [ -L "$tokens" ] || return 0
-    _claim_listable "$tokens" || { printf 'Cannot list taker tokens in %s.\n' "$tokens" >&2; return 2; }
+    _claim_listable "$tokens" || {
+        printf 'Cannot list taker tokens in %s.\n' "$tokens" >&2
+        printf 'Check the owner and permissions of %s and make it a directory cs can list again.\n' "$tokens" >&2
+        return 2
+    }
     for token in "$tokens"/* "$tokens"/.[!.]* "$tokens"/..?*; do
         [ -e "$token" ] || [ -L "$token" ] || continue
         name="${token##*/}"
@@ -18267,6 +18297,180 @@ _claim_first_take() {  # top -> 0 first, 1 live peer, 2 unknown
     return "$first"
 }
 
+# Recheck the immutable reservation and its take under the commit lock.
+_claim_matches_take() {  # dir, generation, group, job, member, top, NUL grants
+    [ "$(_claim_generation "$1")" = "$2" ] &&
+        [ "$(_claim_taken_field "$1" generation)" = "$2" ] &&
+        [ "$(_claim_taken_field "$1" session)" = "$5" ] &&
+        # Both callers supply grants in private scratch. Finish writing before
+        # cmp can stop at an early mismatch and break the descriptor pipe.
+        _claim_descriptor "$6" "$3" "$4" "$5" "$2" "$7" > "$7.descriptor" &&
+        cmp -s "$7.descriptor" "$1/claim"
+}
+
+# Sibling of checkout keys, outside both claim walks and release sweeps.
+# The commit lock, never the claims mutex, serializes active and replay.
+_claim_operation_store() {  # checkout key
+    local root="$SESSIONS_ROOT/.checkouts" d
+    _cs_checkout_key_ok "$1" && _claim_listable "$root" || return 1
+    for d in "$root/.operations" "$root/.operations/$1"; do
+        [ -d "$d" ] || mkdir -m 700 -- "$d" 2>/dev/null || [ -d "$d" ] || return 1
+        _claim_listable "$d" || return 1
+    done
+    printf '%s\n' "$d"
+}
+
+# Hash fixed names, including absence. Binary path lists never pass through
+# shell variables. The completion seals the full replacement images.
+_claim_operation_digest() {
+    perl -MDigest::SHA -e '
+        my $root = shift;
+        my $sha = Digest::SHA->new(256);
+        for my $name (@ARGV) {
+            my $path = "$root/$name";
+            die if -l $path;
+            if (!-e $path) { $sha->add("$name -\n"); next }
+            die unless -f $path;
+            open my $f, "<", $path or die;
+            $sha->add("$name ", Digest::SHA->new(256)->addfile($f)->hexdigest, "\n");
+            close $f or die;
+        }
+        print $sha->hexdigest, "\n" or die;
+    ' -- "$1" intent claim index named expected before snapshot left_new grants message \
+        result commits left differs unrestored branch head state
+}
+
+_claim_completion_record() {  # operation folder
+    local ref generation digest
+    ref=$(sed -n 3p "$1/intent") && generation=$(sed -n 4p "$1/intent") \
+        && digest=$(_claim_operation_digest "$1") || return 1
+    ref="${ref#*/fenced/}"
+    cat "$1/result" && printf '%s\n%s/%s %s\n%s\n' "${1##*/}" "${ref%@*}" "${ref#*@}" "$generation" "$digest"
+}
+
+_claim_apply_completion() {  # store, operation ID
+    local op="$1/$2" ref generation dir f dest
+    _claim_listable "$op" && _claim_has "$op" completion && _claim_has "$op" intent \
+        && _claim_has "$op" result && _claim_has "$op" state || return 1
+    _claim_completion_record "$op" | cmp -s - "$op/completion" || return 1
+    ref=$(sed -n 3p "$op/intent") && generation=$(sed -n 4p "$op/intent") || return 1
+    case "$ref" in "${1##*/}"/fenced/*) ;; *) return 1 ;; esac
+    dir=$(_claim_dir "$ref") && _claim_listable "$dir" && _claim_has "$dir" claim \
+        && cmp -s "$op/claim" "$dir/claim" && [ -n "$generation" ] \
+        && [ "$(_claim_generation "$dir")" = "$generation" ] \
+        && [ "$(_claim_taken_field "$dir" generation)" = "$generation" ] || return 1
+    for f in commits left differs unrestored branch head state; do
+        case "$f" in
+            branch | head | state) dest="${dir%/*}/$f" ;;
+            *) dest="$dir/$f" ;;
+        esac
+        [ ! -L "$dest" ] || return 1
+        if _claim_has "$op" "$f"; then
+            [ ! -e "$dest" ] || [ -f "$dest" ] || return 1
+            cmp -s "$op/$f" "$dest" || cs_write_atomic "$dest" cat "$op/$f" || return 1
+        elif [ "$f" = unrestored ]; then
+            rm -f -- "$dest" || return 1
+        fi
+    done
+    printf '%s\n' "$2" | cmp -s - "$1/active" && rm -f -- "$1/active"
+}
+
+# A take or close can encounter another job's operation. Use the frozen
+# intent and claim so the advice still identifies the original checkout.
+_claim_operation_refusal() {  # operation folder, [no lock]
+    local ref checkout owner reason id="${1##*/}"
+    _claim_has "$1" intent && _claim_has "$1" claim \
+        && ref=$(sed -n 3p "$1/intent") && _claim_ref_ok "$ref" \
+        && [ "$ref" != "${ref#*/fenced/}" ] \
+        && checkout=$(sed -n 's/^path: //p' "$1/claim") && [ -n "$checkout" ] \
+        || error "invalid fenced operation in $1"
+    owner="${ref#*/fenced/}"
+    reason="fenced operation $id is uncertain in checkout $checkout"
+    [ -z "${2:-}" ] || reason="cannot lock checkout $checkout for fenced operation $id"
+    error "$reason; review HEAD there before using cs -commit-paths --job ${owner%@*}/${owner#*@} --accept-head"
+}
+
+_claim_active_operation() {  # checkout key -> operation folder, empty if idle
+    local store id root="$SESSIONS_ROOT/.checkouts/.operations"
+    [ -e "$root" ] || [ -L "$root" ] || return 0
+    if _claim_listable "$root" && [ ! -e "$root/$1" ] && [ ! -L "$root/$1" ]; then return 0; fi
+    store=$(_claim_operation_store "$1") || error "cannot read fenced operations for $1"
+    [ -e "$store/active" ] || [ -L "$store/active" ] || return 0
+    _claim_has "$store" active && IFS= read -r id < "$store/active" \
+        && [[ "$id" =~ ^[0-9a-f]{32}$ ]] && printf '%s\n' "$id" | cmp -s - "$store/active" \
+        && _claim_listable "$store/$id" || error "invalid fenced operation in $store/active"
+    printf '%s\n' "$store/$id"
+}
+
+# Close can lose the claim itself. Bind the release to the frozen claim
+# and the exact token, never to the member name alone.
+_claim_park_operation() {  # group, job, member, [claim ref], [generation]
+    local ref generation op token_id token="$SESSIONS_ROOT/.checkouts/.takers/$3"
+    _claim_token_read "$token" || return 0
+    [ "${ref#*/}" = "fenced/$1@$2" ] || return 0
+    [ -z "$4" ] || { [ "$ref" = "$4" ] && [ "$generation" = "$5" ]; } || return 0
+    op=$(_claim_active_operation "${ref%%/*}") || exit 1
+    [ -n "$op" ] || return 0
+    _claim_has "$op" intent && _claim_has "$op" claim \
+        && [ "$(sed -n 3p "$op/intent")" = "$ref" ] \
+        && [ "$(sed -n 4p "$op/intent")" = "$generation" ] \
+        && grep -Fxq "member: $3" "$op/claim" && grep -Fxq "generation: $generation" "$op/claim" \
+        && grep -Fxq "member-id: $token_id" "$op/claim" \
+        || return 0
+    cs_write_atomic "$op/unresolved" printf '%s\n' "$3" || error "cannot retain unresolved operation $op"
+    printf '%s\n' "$op"
+}
+
+# A replacement checkout has a different key. Check unresolved closes
+# across keys before admitting that member to another launch.
+_claim_member_pending() {  # member -> active parked operation
+    local root="$SESSIONS_ROOT/.checkouts/.operations" store op
+    [ -e "$root" ] || [ -L "$root" ] || return 0
+    _claim_listable "$root" || error "cannot list $root"
+    for store in "$root"/*; do
+        _cs_checkout_key_ok "${store##*/}" || continue
+        op=$(_claim_active_operation "${store##*/}") || exit 1
+        [ -n "$op" ] && _claim_has "$op" unresolved || continue
+        if grep -Fxq "member: $1" "$op/claim"; then
+            printf '%s\n' "$op"
+            return 0
+        fi
+    done
+}
+
+# Called with the checkout commit lock held. Replay complete images even
+# when the new caller belongs to a different generation or another job.
+_claim_resume_operation() {  # checkout key, [accept head], [no lock], [commit history]
+    local op store id
+    op=$(_claim_active_operation "$1") || exit 1
+    [ -n "$op" ] || return 0
+    store="${op%/*}"
+    id="${op##*/}"
+    [ -z "${3:-}" ] || _claim_operation_refusal "$store/$id" no-lock
+    if _claim_has "$op" unresolved || { [ ! -e "$op/completion" ] && [ ! -L "$op/completion" ]; }; then
+        [ -n "${2:-}" ] || _claim_operation_refusal "$store/$id"
+        # Leave active intact until a validated replacement intent is ready.
+        _commit_paths_reviewed="$id"
+        return 0
+    fi
+    _claim_apply_completion "$store" "$id" && return 0
+    # Keep the existing publisher diagnostic when its facts still cannot
+    # be written. Neither this refusal nor --accept-head bypasses replay.
+    if [ -n "${4:-}" ] && [ -z "${2:-}" ] && _claim_history_blocked "$4"; then
+        _commit_paths_refuse_blocked "$(sed -n 4p "$4/state")"
+    fi
+    error "cannot repair fenced operation $id"
+}
+
+# A blocked publication belongs to the checkout, even after its last
+# reservation retires. Only a reviewed commit may replace that state.
+_claim_history_blocked() {
+    local line
+    _claim_has "$1" state || return 1
+    line=$(sed -n 4p "$1/state") || return 0
+    [ -n "$line" ]
+}
+
 _claim_verify_history() {  # parent, head, branch
     local head branch
     head=$(_claim_line_fact "$1" head) && branch=$(_claim_line_fact "$1" branch) \
@@ -18287,6 +18491,10 @@ _claim_take_fenced() (  # ref, group, id, route, session, generation, [launch]
     lock="$top/.git/cs-commit-paths.lock"
     _cs_lock "$lock" 10 || error "cannot lock $lock to take $2/$3"
     trap '_cs_unlock "${_CS_LOCK_HELD:-}"' EXIT
+    local pending
+    pending=$(_claim_member_pending "$5") || exit 1
+    [ -z "$pending" ] || _claim_operation_refusal "$pending"
+    _claim_resume_operation "${1%%/*}"
     generation=$(_claim_generation "$dir") || error "cannot verify the generation of $2/$3"
     [ "$generation" = "${6:-}" ] && grep -Fxq "generation: $generation" "$dir/claim" \
         || error "fenced reservation for $2/$3 changed; job not taken"
@@ -18324,7 +18532,7 @@ _claim_take_fenced() (  # ref, group, id, route, session, generation, [launch]
     rm -f -- "$dir/snapshot" || error "cannot retire the previous snapshot in $dir"
     _claim_reserve_taker "$member" "$1" "$generation" "$member_id"
     _claim_snapshot "$1" "$top" || exit 1
-    if [ "$first" = 0 ]; then
+    if [ "$first" = 0 ] && ! _claim_history_blocked "$parent"; then
         cs_write_atomic "$parent/state" printf '%s\n%s\n%s\n' "$branch" "$head" "$generation" \
             && _claim_record_head "$1" "$head" "$branch" || error "cannot initialize fenced history for $2/$3"
     fi
@@ -18580,7 +18788,8 @@ _claim_matching_token() {  # dir, generation, [release]
     member_id=$(sed -n 's/^member-id: //p' "$1/claim") && _cs_checkout_key_ok "$member_id" || return 1
     token="$SESSIONS_ROOT/.checkouts/.takers/$member"
     if ! _claim_listable "${token%/*}"; then
-        if [ "${3:-}" = release ] && { [ -e "${token%/*}" ] || [ -L "${token%/*}" ]; }; then
+        if [ "${3:-}" = release ] && _claim_has "$1" taken \
+            && { [ -e "${token%/*}" ] || [ -L "${token%/*}" ]; }; then
             warn "Warning: cannot check $token. Only after confirming all writers stopped and the token still names $ref generation $2 member-id $member_id, remove the unchanged token with: rm -- $(printf '%q' "$token")" >&2
         fi
         return 0
@@ -18619,7 +18828,14 @@ _claim_stale_token_cleanup() {  # stale claim dir -> suffix for manual recovery
 # A send must not replace the seed while an earlier attempt owns the token.
 _claim_check_incomplete() {  # member, [launch that reports failure itself]
     local token="$SESSIONS_ROOT/.checkouts/.takers/$1" ref generation dir token_id
-    _claim_listable "${token%/*}" && _claim_token_read "$token" || return 0
+    _claim_listable "${token%/*}" || return 0
+    _claim_token_read "$token" || {
+        [ "$?" = 2 ] || return 0
+        # The seed launcher reports a failed take after restoring the seed.
+        [ -z "${2:-}" ] || exit 1
+        _claim_token_detail "$token" open
+        exit 1
+    }
     local owner="${ref#*/fenced/}"
     dir="$SESSIONS_ROOT/.checkouts/$ref"
     [ ! -e "$dir/taken" ] && [ ! -L "$dir/taken" ] && [ -n "$generation" ] \
@@ -18732,6 +18948,7 @@ _claim_sweep_fenced() {  # fenced parent
         rmdir -- "$d" 2>/dev/null || :
     done
     [ -z "$occupied" ] || return 0
+    _claim_history_blocked "$1" && return 0
     rm -f -- "$1/state" "$1"/.cs-tmp.state.?????? "$1/head" "$1/branch" "$1"/.cs-tmp.head.?????? "$1"/.cs-tmp.branch.?????? || return 1
     rmdir -- "$1" 2>/dev/null || :
     rmdir -- "${1%/*}" 2>/dev/null || :
@@ -18832,9 +19049,13 @@ _claim_release() (  # ref, group, job
 # --accept-head, with --job only, given once the user has looked at a HEAD
 # that moved off where the job's work stands: the call starts from HEAD and
 # the branch HEAD names as they are now, in place of the claim's head and
-# branch, and writes no claim fact until it commits; the recorded commits
-# are kept, so a done close still needs each reachable from HEAD.
-# A commit that stands (exit 0 or 4) is appended to the claim's commits,
+# branch. Recorded commits must still be reachable for a done close.
+# For an uncertain fenced operation, --job <group>/<id> --accept-head
+# with no named change needs no -m. It records the reviewed HEAD under
+# the commit lock and clears active without making a commit. A closed
+# job with a parked operation accepts only this review with empty stdin.
+# Fenced calls retain differences across the generation.
+# For exclusive calls, a commit that stands (exit 0 or 4) is appended to the claim's commits,
 # the claim's head moves to it and its branch to the one HEAD names
 # (design section 6, rule 12: one step, so a commit the append fails to
 # record leaves head and branch where they were, and the next call is
@@ -18906,6 +19127,11 @@ _commit_paths_main() {
     local msg="" since="" snap="" leave="" job="" accept_shared="" accept_head="" top head start startref index lock state tmp p cur began
     local -a within=()
     _commit_paths_include_dirty=()
+    _commit_paths_peers=()
+    _commit_paths_fenced=""
+    local _commit_paths_closed=""
+    _commit_paths_reviewed=""
+    _commit_paths_operation=""
     _commit_paths_claim=""
     _commit_paths_claim_ref=""
     _commit_paths_sha=""
@@ -18935,12 +19161,13 @@ _commit_paths_main() {
     done
     if [ -n "$job" ]; then
         [ -z "$since" ] && [ -z "$snap" ] && [ ${#within[@]} -eq 0 ] || _commit_paths_usage
-        _commit_paths_from_job "$job"
+        _commit_paths_from_job "$job" "$accept_head"
         within=("${_JOB_WRITES[@]}")
     elif [ -n "$accept_head" ]; then
         _commit_paths_usage
     fi
-    [ -n "$msg" ] && [ ${#within[@]} -gt 0 ] || _commit_paths_usage
+    { [ -n "$msg" ] || { [ -n "$accept_head" ] && [ -n "$_commit_paths_fenced" ]; }; } \
+        && [ ${#within[@]} -gt 0 ] || _commit_paths_usage
     [ -n "$job" ] || { [ -n "$since" ] && [ -n "$snap" ]; } || _commit_paths_usage
 
     tmp=$(mktemp -d "${TMPDIR:-/tmp}/cs-commit-paths.XXXXXX") || error "cannot make a scratch folder"
@@ -18962,7 +19189,7 @@ _commit_paths_main() {
     fi
     # Read where the caller named them, before the move to the toplevel. A
     # job's snapshot and left are the claim's, read under the lock below.
-    if [ -z "$_commit_paths_claim" ]; then
+    if [ -z "$_commit_paths_claim" ] && [ -z "$_commit_paths_closed" ]; then
         { [ -f "$snap" ] && cp -- "$snap" "$tmp/snapshot"; } || error "cannot read the snapshot $snap"
         _commit_paths_status_records < "$tmp/snapshot" \
             || error "the snapshot $snap is not NUL-ended git status --porcelain=v1 records; nothing committed"
@@ -18987,6 +19214,9 @@ _commit_paths_main() {
         "$_commit_paths_git" "$@" 9>&-
     }
     unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
+    if [ -n "$_commit_paths_fenced" ]; then
+        export GIT_WORK_TREE="$_commit_paths_top" GIT_DIR="$_commit_paths_top/.git"
+    fi
     top=$(git rev-parse --show-toplevel 2>/dev/null) && [ -n "$top" ] \
         || error "$PWD is not in a git checkout"
     cd -- "$top" || error "cannot enter $top"
@@ -19011,8 +19241,17 @@ _commit_paths_main() {
     # Every claim fact the checks below use is read under the lock, so a
     # call that waited behind another call of the job starts from what that
     # call recorded.
-    if [ -n "$_commit_paths_claim" ]; then
-        _commit_paths_job_facts "$accept_shared"
+    if [ -n "$_commit_paths_closed" ]; then
+        [ "$(_claim_active_operation "${_commit_paths_claim_ref%%/*}")" = "$_commit_paths_closed" ] \
+            && _claim_has "$_commit_paths_closed" unresolved && [ ! -s "$tmp/named" ] \
+            || error "job $job is closed; nothing committed"
+        _commit_paths_reviewed="${_commit_paths_closed##*/}"
+        : > "$tmp/snapshot"
+    elif [ -n "$_commit_paths_claim" ]; then
+        if [ -n "$_commit_paths_fenced" ]; then
+            _claim_resume_operation "${_commit_paths_claim_ref%%/*}" "$accept_head" "" "$_commit_paths_history"
+        fi
+        _commit_paths_job_facts "$accept_shared" "$accept_head"
         since="$_commit_paths_job_since"
         snap="$_commit_paths_claim/snapshot"
         _claim_paths_fact "$_commit_paths_claim" snapshot > "$tmp/snapshot" || error "cannot read the snapshot $snap"
@@ -19029,9 +19268,13 @@ _commit_paths_main() {
     fi
     head=$(git rev-parse --verify -q HEAD) || error "$top has no commit yet"
     start=$(git rev-parse --verify -q "$since^{commit}") || error "--since $since names no commit"
+    if [ -n "$_commit_paths_fenced" ] && [ "$head" != "$start" ]; then
+        error "HEAD is $head, not the shared parent $start; review $head before using --accept-head; nothing committed"
+    fi
     [ "$head" = "$start" ] || error "HEAD is $head, not $start, where the work started; nothing committed"
     startref=$(git symbolic-ref -q HEAD) || startref=""
     _commit_paths_startref="$startref"
+    _commit_paths_parent="$head"
     if [ -n "$_commit_paths_claim" ]; then
         cur="${startref:-HEAD}"
         [ "$cur" = "$_commit_paths_job_branch" ] \
@@ -19048,7 +19291,15 @@ _commit_paths_main() {
 
     _commit_paths_paths < "$tmp/before" > "$tmp/changed"
     _commit_paths_paths < "$tmp/snapshot" > "$tmp/dirty"
+    if [ -n "$_commit_paths_reviewed" ]; then
+        _commit_paths_both "$tmp/named" "$tmp/changed" > "$tmp/to-commit" || error "cannot compare named paths"
+        if [ ! -s "$tmp/to-commit" ]; then
+            _commit_paths_review_head "$head" "$startref" || error "cannot record review of fenced operation $_commit_paths_reviewed"
+            return 0
+        fi
+    fi
     [ -s "$tmp/named" ] || error "no paths on stdin; nothing committed"
+    [ -n "$msg" ] || _commit_paths_usage
     # The checks of the named paths, each over all of them in turn. Lists are
     # compared sorted (_commit_paths_minus), never path by path through a file.
     while IFS= read -r -d '' p; do
@@ -19072,6 +19323,15 @@ _commit_paths_main() {
             || error "$p was already changed when the work started (the snapshot lists it); nothing committed"
     done < "$tmp/named_dirty"
 
+    if [ -n "$_commit_paths_fenced" ]; then
+        git diff --cached --name-only --no-renames -z "$head" > "$tmp/staged" \
+            && _commit_paths_both "$tmp/named" "$tmp/staged" > "$tmp/staged_named" \
+            || error "cannot verify the fenced index; nothing committed"
+        if IFS= read -r -d '' p < "$tmp/staged_named"; then
+            error "$p has staged changes; review the index before committing; nothing committed"
+        fi
+    fi
+
     # Drift: every path in the write set that changed after the snapshot is
     # named, or left by the caller.
     : > "$tmp/in_set"
@@ -19091,9 +19351,30 @@ _commit_paths_main() {
     # so a call that is killed, or whose end cs cannot write, still keeps
     # the job's close from saying done (_commit_paths_record_job).
     if [ -n "$_commit_paths_claim" ]; then
+        if [ -n "$_commit_paths_fenced" ]; then
+            _commit_paths_intent "$index" "${startref:-HEAD}" "$head" "$msg" \
+                || error "cannot record fenced intent for $job; nothing committed"
+        fi
         began=$(date +%s)
-        _claim_set_unrestored "$_commit_paths_claim_ref" begin "$began" "$$" \
-            || error "cs cannot write $_commit_paths_claim/unrestored, where a --job call marks that it has begun; nothing committed"
+        if [ -n "$_commit_paths_fenced" ] && ! printf '%s %s\n' "$began" "$$" > "$_commit_paths_operation/begin"; then
+            _commit_paths_cancel_setup
+            error "cannot record fenced begin for $job; nothing committed"
+        fi
+        if ! _claim_set_unrestored "$_commit_paths_claim_ref" begin "$began" "$$"; then
+            if [ -n "$_commit_paths_fenced" ]; then _commit_paths_cancel_setup; fi
+            error "cs cannot write $_commit_paths_claim/unrestored, where a --job call marks that it has begun; nothing committed"
+        fi
+        if [ -n "$_commit_paths_fenced" ]; then
+            # A crash from here on must stop even a peer that sees the old HEAD.
+            cs_write_atomic "$_commit_paths_history/state" printf '%s\n%s\n%s\nblocked %s\n' \
+                "$_commit_paths_job_branch" "$_commit_paths_parent" "$_commit_paths_fenced" "$job" \
+                || {
+                    _commit_paths_cancel_setup
+                    _claim_set_unrestored "$_commit_paths_claim_ref" drop "$began" "$$" \
+                        || error "cannot remove the begin mark for $job after failed publication setup; nothing committed"
+                    error "cannot mark fenced publication for $job; nothing committed"
+                }
+        fi
         _commit_paths_mark="$began $$"
     fi
     _commit_paths_commit_and_prove "$msg" "$tmp" "$head" "$startref" "$index"
@@ -19119,14 +19400,23 @@ _commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, its bran
     # mode and links as git reads them; nothing for a path absent from disk),
     # read from a scratch index the named paths are staged into before any
     # hook runs. The commit is checked against it below.
-    cp -- "$index" "$tmp/expected.index" \
-        && _commit_paths_stage_named "$tmp/expected.index" "$tmp" \
-        && _commit_paths_entries "$tmp/expected.index" "$tmp/named" > "$tmp/expected" \
-        || error "git cannot read the named paths into a scratch index; nothing committed"
+    if [ -n "$_commit_paths_fenced" ]; then
+        cmp -s "$copy" "$_commit_paths_operation/index" || error "index changed since fenced intent"
+    else
+        cp -- "$index" "$tmp/expected.index" \
+            && _commit_paths_stage_named "$tmp/expected.index" "$tmp" \
+            && _commit_paths_entries "$tmp/expected.index" "$tmp/named" > "$tmp/expected" \
+            || error "git cannot read the named paths into a scratch index; nothing committed"
+    fi
     # The branches and HEAD before any hook can run: the undo moves only
     # what this reading allows (_commit_paths_rewind).
     _commit_paths_branches "$tmp/branches.before" \
         || error "git cannot list the branches of $PWD; nothing committed"
+    if [ -n "$_commit_paths_fenced" ] && [ -s "$tmp/untracked" ]; then
+        cp "$copy" "$tmp/intent.index" && GIT_INDEX_FILE="$tmp/intent.index" \
+            git --literal-pathspecs add -N --pathspec-from-file="$tmp/untracked" --pathspec-file-nul \
+            || error "cannot verify intent-to-add entries; nothing committed"
+    fi
     if [ -s "$tmp/untracked" ] \
         && ! git --literal-pathspecs add -N --pathspec-from-file="$tmp/untracked" --pathspec-file-nul >&2; then
         _commit_paths_fail "$tmp" "$index" "$copy" "git add -N failed"
@@ -19201,7 +19491,7 @@ _commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, its bran
         || _commit_paths_unproven "committed $sha, but cs cannot compare the named paths git lists after it" "$sha"
     while IFS= read -r -d '' p; do
         if git --no-optional-locks --literal-pathspecs diff --quiet "$sha" -- "$p" \
-            && git --literal-pathspecs add -- "$p" >&2; then
+            && { [ -n "$_commit_paths_fenced" ] || git --literal-pathspecs add -- "$p" >&2; }; then
             continue
         fi
         printf '%s\0' "$p" >> "$tmp/stale"
@@ -19216,9 +19506,36 @@ _commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, its bran
         _commit_paths_print "$tmp/stale"
         rc=4
     fi
+    if [ -n "$_commit_paths_fenced" ] && [ -s "$tmp/to_check" ] && [ -s "$tmp/in_commit" ]; then
+        _commit_paths_align_named "$index" "$tmp" "$sha" "$startref" \
+            || _commit_paths_unproven "committed $sha, but cs could not safely reconcile the named index entries; review the index" "$sha"
+    fi
     printf '%s\n' "$sha"
     exit "$rc"
 }
+
+# Git commit --only can install the pre-hook entries even though the hook
+# committed different blobs. Repair only those exact entries under Git's
+# lock, keeping the live index (including unrelated staging) as the base.
+_commit_paths_align_named() (  # index, scratch, proved commit, branch
+    local index="$1" tmp="$2" sha="$3"
+    ( set -C; : > "$index.lock" ) 2>/dev/null || return 1
+    _commit_paths_align_lock="$index.lock"
+    trap 'rm -f -- "$_commit_paths_align_lock"' EXIT
+    git diff --cached --name-only --no-renames -z "$sha" > "$tmp/post-staged" \
+        && _commit_paths_both "$tmp/to_check" "$tmp/post-staged" > "$tmp/repair" || return 1
+    [ -s "$tmp/repair" ] || return 0
+    _commit_paths_entries "$index" "$tmp/repair" > "$tmp/actual-repair" \
+        && _commit_paths_entries "$tmp/expected.index" "$tmp/repair" > "$tmp/expected-repair" \
+        && cmp -s "$tmp/actual-repair" "$tmp/expected-repair" || return 1
+    cp "$index" "$tmp/repair.index" \
+        && GIT_INDEX_FILE="$tmp/repair.index" git --literal-pathspecs restore --staged --source="$sha" \
+            --pathspec-from-file="$tmp/repair" --pathspec-file-nul \
+        && cat "$tmp/repair.index" > "$index.lock" \
+        && _commit_paths_head_is "$sha" "$4" \
+        && mv -f -- "$index.lock" "$index" || return 1
+    trap - EXIT
+)
 
 # A hook put unnamed paths (<tmp>/extra) in commit <sha>: move HEAD back to
 # <prev> only if it is still <sha>, put the index back from <copy>, and exit
@@ -19226,6 +19543,12 @@ _commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, its bran
 # back. The undo leaves the files on disk as the hook left them and says so.
 _commit_paths_undo() {  # tmp folder, prev, sha, index file, copy
     local tmp="$1" prev="$2" sha="$3" index="$4" copy="$5"
+    if [ -n "$_commit_paths_fenced" ] && ! { _commit_paths_head_is "$sha" "$startref" && _commit_paths_index_known "$copy"; }; then
+        _commit_paths_keep_copy=1
+        printf '%s\n' "HEAD or the index changed before undo of $sha; review the checkout and saved index $copy" >&2
+        _commit_paths_print "$tmp/extra"
+        exit 5
+    fi
     if ! git update-ref -m "cs -commit-paths: undo $sha" HEAD "$prev" "$sha" >&2; then
         printf '%s\n' "the commit $sha stands and holds paths that were not named, and cs could not undo it:" >&2
         _commit_paths_print "$tmp/extra"
@@ -19564,11 +19887,29 @@ _commit_paths_unproven() {  # message, sha or ""
     exit 4
 }
 
+# Git commit --only may have installed the named entries or left the old
+# index. Refuse to overwrite any other staging, even after moving HEAD back.
+_commit_paths_index_known() {
+    local tmp="$_commit_paths_scratch" candidate
+    git ls-files -v -s -z > "$tmp/current.entries" || return 1
+    for candidate in "$1" "$tmp/expected.index" "$tmp/intent.index"; do
+        [ -f "$candidate" ] || continue
+        GIT_INDEX_FILE="$candidate" git ls-files -v -s -z > "$tmp/known.entries" || return 1
+        if cmp -s "$tmp/known.entries" "$tmp/current.entries"; then return 0; fi
+    done
+    return 1
+}
+
 # git's own protocol for replacing the index: write index.lock with an
 # exclusive create, then rename it over the index. Fails, holding nothing,
 # when index.lock exists.
 _commit_paths_restore_index() {  # index file, copy
     ( set -C; cat -- "$2" > "$1.lock" ) 2>/dev/null || return 1
+    if [ -n "$_commit_paths_fenced" ] && ! _commit_paths_index_known "$2"; then
+        rm -f -- "$1.lock"
+        echo "the index changed during the call; its current entries were preserved" >&2
+        return 1
+    fi
     if ! mv -f -- "$1.lock" "$1"; then
         rm -f -- "$1.lock"
         return 1
@@ -19648,8 +19989,15 @@ _commit_paths_others() {  # status file, scratch prefix
     : > "$pre.batch"
     : > "$pre.codes"
     : > "$pre.paths"
+    # List peer index entries even when the working file is clean.
+    if [ "${#_commit_paths_peers[@]}" -gt 0 ]; then
+        printf '%s\0' "${_commit_paths_peers[@]}" >> "$pre.paths" || return 1
+    fi
     while IFS= read -r -d '' rec; do
         p="${rec:3}"
+        if [ "${#_commit_paths_peers[@]}" -gt 0 ] && _commit_paths_in_set "$p" "${_commit_paths_peers[@]}"; then
+            continue
+        fi
         xy="${rec:0:2}"
         printf '%s\0' "$p" >> "$pre.paths"
         if [ -L "$p" ]; then
@@ -19818,7 +20166,7 @@ _commit_paths_git_path() {  # toplevel, name
 # job or does not hold its take and snapshot, when another session than
 # the taker runs it, and when the job is closed or a read job. The claim's
 # facts are read later, under the helper's lock (_commit_paths_job_facts).
-_commit_paths_from_job() {  # group/id
+_commit_paths_from_job() {  # group/id, [accept head]
     local group="${1%%/*}" id="${1#*/}" rec top dir rc=0 line taker="" one
     case "$1" in
         */*) ;;
@@ -19843,16 +20191,52 @@ _commit_paths_from_job() {  # group/id
     one=$(_session_entry_name "$group") \
         || error "cs -commit-paths: the group $(_group_link_only_why_open "$group"); nothing committed"
     group="$one"
-    rec=$(cs_checkout_key "$PWD") || error "cs cannot read the checkout of $PWD; nothing committed"
-    top="${rec#*$'\037'}"
-    dir=$(_claim_of_job "$PWD" "$group" "$id") || rc=$?
-    case "$rc" in
-        0) ;;
-        1) error "the claim on $top is not job $1's; nothing committed" ;;
-        *) error "cs cannot read the claim on $top; nothing committed" ;;
-    esac
-    for line in taken snapshot head branch; do
+    if _job_record "$SESSIONS_ROOT/$group" "$id" && [ "$_JOB_FENCED" = yes ]; then
+        # A closed job may only acknowledge its parked operation, never
+        # stage paths. Require the original checkout back under its key.
+        if [ -n "${2:-}" ] && _job_closed "$SESSIONS_ROOT/$group/.cs/local/jobs/$id"; then
+            _commit_paths_closed=$(_claim_member_pending "$_JOB_MEMBER") || exit 1
+            local op="$_commit_paths_closed"
+            [ -n "$op" ] && _claim_has "$op" intent && _claim_has "$op" claim \
+                && _commit_paths_claim_ref=$(sed -n 3p "$op/intent") \
+                && [ "${_commit_paths_claim_ref#*/}" = "fenced/$group@$id" ] \
+                && _commit_paths_history=$(_claim_head_dir "$_commit_paths_claim_ref") \
+                && _commit_paths_fenced=$(sed -n 4p "$op/intent") \
+                && _commit_paths_top=$(sed -n 's/^path: //p' "$op/claim") \
+                && _claim_fenced_repo "${_commit_paths_claim_ref%%/*}" "$_commit_paths_top" "$_JOB_MEMBER" \
+                || error "cannot identify the unresolved checkout for $1; nothing committed"
+            if [ -n "${CLAUDE_SESSION_NAME:-}" ] && [ "$(_session_entry_name "$CLAUDE_SESSION_NAME" || :)" != "$_JOB_MEMBER" ]; then
+                error "job $1 was taken by session $_JOB_MEMBER, not $CLAUDE_SESSION_NAME; nothing committed"
+            fi
+            return 0
+        fi
+        dir=$(_claim_naming_job "$group" "$id") && top=$(_claim_checkout "$dir") \
+            && _claim_fenced_repo "$(_claim_identity "$top")" "$top" "$_JOB_MEMBER" \
+            || error "cannot identify the fenced checkout for $1; nothing committed"
+        _commit_paths_top="$top"
+        _commit_paths_fenced=$(_claim_generation "$dir") || error "cannot identify the generation of $1"
+    else
+        rec=$(cs_checkout_key "$PWD") || error "cs cannot read the checkout of $PWD; nothing committed"
+        top="${rec#*$'\037'}"
+        dir=$(_claim_of_job "$PWD" "$group" "$id") || rc=$?
+        case "$rc" in
+            0) ;;
+            1) error "the claim on $top is not job $1's; nothing committed" ;;
+            *) error "cs cannot read the claim on $top; nothing committed" ;;
+        esac
+    fi
+    _commit_paths_claim_ref=$(_claim_ref_of "$dir") || error "invalid claim folder: $dir"
+    _commit_paths_history=$(_claim_head_dir "$_commit_paths_claim_ref") || error "invalid history for $dir"
+    if [ "$dir" != "$_commit_paths_history" ] && [ -z "$_commit_paths_fenced" ]; then
+        error "job $1 no longer matches its fenced reservation"
+    fi
+    for line in taken snapshot; do
         _claim_has "$dir" "$line" || error "job $1 has no $line in $dir yet; nothing committed"
+    done
+    for line in head branch; do
+        # Fenced facts can be restored only after acquiring the lock.
+        [ -z "$_commit_paths_fenced" ] || break
+        _claim_has "$_commit_paths_history" "$line" || error "job $1 has no $line in $_commit_paths_history yet; nothing committed"
     done
     taker=$(_claim_taken_field "$dir" session)
     if [ -n "${CLAUDE_SESSION_NAME:-}" ] && [ "$(_session_entry_name "$CLAUDE_SESSION_NAME" || :)" != "$taker" ]; then
@@ -19865,21 +20249,211 @@ _commit_paths_from_job() {  # group/id
     _commit_paths_job_dir="$SESSIONS_ROOT/$group/.cs/local/jobs/$id"
     _commit_paths_job_label="$1"
     _commit_paths_claim="$dir"
-    _commit_paths_claim_ref=$(_claim_ref_of "$dir") || error "invalid claim folder: $dir"
 }
 
 # The claim's facts a --job call starts from, read holding the helper's
 # lock: sets _commit_paths_job_since (head) and _commit_paths_job_branch.
 # Errors, committing nothing, when one cannot be read, and when the claim
 # holds shared without <accept shared>.
-_commit_paths_job_facts() {  # accept shared ("" or 1)
+_commit_paths_job_facts() {  # accept shared, accept head
     local dir="$_commit_paths_claim" shared
     shared=$(_claim_shared "$dir") || error "cs cannot read $dir/shared; nothing committed"
     if [ -z "$1" ] && [ -n "$shared" ]; then
         error "another session was let into the checkout while job $_commit_paths_job_label holds it ($dir/shared); nothing committed. Pass --accept-shared only on the user's word: the job then closes as done-unverified"
     fi
+    if [ -n "$_commit_paths_fenced" ]; then
+        printf '%s\0' "${_JOB_WRITES[@]}" > "$_commit_paths_scratch/grants"
+        _commit_paths_same_take || error "fenced reservation changed for $_commit_paths_job_label; nothing committed"
+        local peers w
+        peers=$(_claim_peer_writes "$_commit_paths_claim_ref") || error "cannot verify peer reservations; nothing committed"
+        while IFS= read -r w; do
+            [ -z "$w" ] || _commit_paths_peers+=("$w")
+        done <<< "$peers"
+    fi
+    dir="$_commit_paths_history"
     _commit_paths_job_since=$(_claim_line_fact "$dir" head) || error "cs cannot read $dir/head; nothing committed"
     _commit_paths_job_branch=$(_claim_line_fact "$dir" branch) || error "cs cannot read $dir/branch; nothing committed"
+    if [ -n "$_commit_paths_fenced" ]; then
+        local state="$_commit_paths_scratch/history" blocked
+        if [ -n "$2" ] && [ ! -e "$dir/state" ] && [ ! -L "$dir/state" ]; then
+            printf '%s\n%s\n%s\nblocked %s\n' "$_commit_paths_job_branch" "$_commit_paths_job_since" \
+                "$_commit_paths_fenced" "$_commit_paths_job_label" > "$state" || error "cannot stage history"
+        else
+            _claim_has "$dir" state && cp "$dir/state" "$state" || error "cannot read fenced history in $dir"
+        fi
+        blocked=$(sed -n 4p "$state") || error "cannot read fenced history in $dir"
+        if [ -z "$2" ] && [ -n "$blocked" ]; then
+            _commit_paths_refuse_blocked "$blocked"
+        fi
+        if [ -z "$2" ]; then
+            local witness
+            witness=$(sed -n 3p "$state") || error "cannot read fenced generation"
+            if ! { [[ "$witness" =~ ^[0-9a-f]{32}$ ]] && printf '%s\n%s\n%s\n' \
+                "$_commit_paths_job_branch" "$_commit_paths_job_since" "$witness" | cmp -s - "$state"; }; then
+                error "incomplete fenced history in $dir; review HEAD before using --accept-head; nothing committed"
+            fi
+        fi
+    fi
+}
+
+_commit_paths_refuse_blocked() {
+    local blocked="$1"
+    error "fenced publication stopped at ${blocked#blocked }; review HEAD $(git rev-parse --verify HEAD) before using --accept-head; nothing committed"
+}
+
+_commit_paths_same_take() {
+    local group id
+    IFS=$'\037' read -r group id <<< "$_commit_paths_job_names"
+    _claim_matches_take "$_commit_paths_claim" "$_commit_paths_fenced" "$group" "$id" \
+        "$_JOB_MEMBER" "$_commit_paths_top" "$_commit_paths_scratch/grants"
+}
+
+# Record the operator's decision before clearing active. Repeating a
+# review after an interrupted write must not duplicate a landed commit.
+_commit_paths_review_head() {  # HEAD, symbolic ref or empty
+    local store op ref gen dir parent when pid tmp="$_commit_paths_scratch"
+    store=$(_claim_operation_store "${_commit_paths_claim_ref%%/*}") || return 1
+    op="$store/$_commit_paths_reviewed"
+    printf '%s\n' "$_commit_paths_reviewed" | cmp -s - "$store/active" || return 1
+    _claim_has "$op" intent && _claim_has "$op" claim || return 1
+    ref=$(sed -n 3p "$op/intent") && gen=$(sed -n 4p "$op/intent") \
+        && parent=$(sed -n 2p "$op/intent") && dir=$(_claim_dir "$ref") || return 1
+    case "$ref" in "${store##*/}"/fenced/*) ;; *) return 1 ;; esac
+    [[ "$gen" =~ ^[0-9a-f]{32}$ ]] && grep -Fxq "generation: $gen" "$op/claim" || return 1
+    _commit_paths_head_is "$1" "$2" || return 1
+    if ! _claim_has "$op" unresolved; then
+        _claim_has "$dir" claim && cmp -s "$dir/claim" "$op/claim" \
+            && [ "$(_claim_generation "$dir")" = "$gen" ] \
+            && [ "$(_claim_taken_field "$dir" generation)" = "$gen" ] || return 1
+        # A reviewed external HEAD can unblock publication, but only
+        # attribute a direct child with the intended paths and entries.
+        if _commit_paths_one_atop "$1" "$parent" \
+            && git diff-tree -r --no-renames --name-only -z --no-commit-id "$parent" "$1" > "$tmp/reviewed" \
+            && [ -s "$tmp/reviewed" ] \
+            && _commit_paths_minus "$tmp/reviewed" "$op/named" > "$tmp/extra" && [ ! -s "$tmp/extra" ] \
+            && GIT_INDEX_FILE="$tmp/review.index" git read-tree "$1" \
+            && _commit_paths_entries "$tmp/review.index" "$op/named" | cmp -s - "$op/expected"; then
+            if ! grep -Fxq "$1" "$dir/commits" 2>/dev/null; then
+                _claim_add_commit "$ref" "$1" || return 1
+            fi
+            if _claim_has "$op" begin; then
+                read -r when pid < "$op/begin" && _claim_set_unrestored "$ref" drop "$when" "$pid" || return 1
+            fi
+        fi
+    fi
+    _commit_paths_head_is "$1" "$2" || return 1
+    cs_write_atomic "$op/review" printf '%s\n%s\n%s\n%s\n' "$1" "${2:-HEAD}" "$ref" "$gen" || return 1
+    if _claim_listable "$_commit_paths_history"; then
+        _claim_record_head "$ref" "$1" "${2:-HEAD}" \
+            && cs_write_atomic "$_commit_paths_history/state" printf '%s\n%s\n%s\n' "${2:-HEAD}" "$1" "$gen" || return 1
+    else
+        [ -n "$_commit_paths_closed" ] && [ ! -e "$_commit_paths_history" ] && [ ! -L "$_commit_paths_history" ] || return 1
+    fi
+    _commit_paths_head_is "$1" "$2" && printf '%s\n' "$_commit_paths_reviewed" | cmp -s - "$store/active" \
+        && rm -f -- "$store/active" || return 1
+    printf 'Reviewed HEAD %s for fenced operation %s. Nothing new was committed.\n' "$1" "$_commit_paths_reviewed"
+}
+
+_commit_paths_intent() {  # index, branch, parent, message
+    local tmp="$_commit_paths_scratch" store id op f d
+    # Keep proof inputs outside the work tree, including aliased roots.
+    d=$(cd -- "$SESSIONS_ROOT/.checkouts" && pwd -P) || return 1
+    while [ -n "$d" ]; do
+        [ ! "$d" -ef "$_commit_paths_top" ] || return 1
+        d="${d%/*}"
+    done
+    store=$(_claim_operation_store "${_commit_paths_claim_ref%%/*}") || return 1
+    if [ -n "$_commit_paths_reviewed" ]; then
+        printf '%s\n' "$_commit_paths_reviewed" | cmp -s - "$store/active" || return 1
+    else
+        [ ! -e "$store/active" ] && [ ! -L "$store/active" ] || return 1
+    fi
+    id=$(_claim_new_generation) && op="$store/$id" && mkdir -m 700 -- "$op" || return 1
+    cp "$1" "$op/index" && cp "$op/index" "$tmp/expected.index" \
+        && _commit_paths_stage_named "$tmp/expected.index" "$tmp" \
+        && _commit_paths_entries "$tmp/expected.index" "$tmp/named" > "$tmp/expected" || return 1
+    for f in named expected before snapshot left_new grants; do
+        cp "$tmp/$f" "$op/$f" || return 1
+    done
+    cp "$_commit_paths_claim/claim" "$op/claim" \
+        && printf '%s' "$4" > "$op/message" \
+        && printf '%s\n%s\n%s\n%s\n' "$2" "$3" "$_commit_paths_claim_ref" "$_commit_paths_fenced" > "$op/intent" \
+        && printf 'reviewed: %s\n' "${_commit_paths_reviewed:--}" >> "$op/intent" \
+        && cs_write_atomic "$store/active" printf '%s\n' "$id" || return 1
+    _commit_paths_operation="$op"
+}
+
+# Called only on a known setup refusal, under the commit lock and before
+# the first Git effect. A failed review must not lift the earlier block.
+_commit_paths_cancel_setup() {
+    local active="${_commit_paths_operation%/*}/active" id="${_commit_paths_operation##*/}"
+    printf '%s\n' "$id" | cmp -s - "$active" || error "cannot verify active operation $id; nothing committed"
+    if [ -n "$_commit_paths_reviewed" ]; then
+        cs_write_atomic "$active" printf '%s\n' "$_commit_paths_reviewed" \
+            || error "cannot restore reviewed operation $_commit_paths_reviewed; nothing committed"
+    else
+        rm -f -- "$active" || error "cannot clear active operation $id; nothing committed"
+    fi
+}
+
+# Build complete replacement images before publishing any result. Exit 2,
+# exit 5 and incomplete proofs retain part one's blocked shared state.
+_commit_paths_finish_fenced() {
+    local op="$_commit_paths_operation" dir="$_commit_paths_claim" tmp="$_commit_paths_scratch"
+    local when="${_commit_paths_mark% *}" pid="${_commit_paths_mark#* }" sha="$_commit_paths_sha"
+    local f head mark="" commit=- blocked=yes rest
+    case "$1" in 0|1|2|3|4|5) ;; *) return 1 ;; esac
+    _commit_paths_same_take && _claim_listable "$op" || return 1
+    head=$(git rev-parse --verify HEAD) || head=-
+    for f in commits left differs unrestored; do
+        if _claim_has "$dir" "$f"; then cp "$dir/$f" "$op/$f" || return 1; fi
+    done
+    for f in branch head state; do
+        cp "$_commit_paths_history/$f" "$op/$f" || return 1
+    done
+    case "$1" in
+        0 | 4)
+            [ -n "$sha" ] && printf '%s\n' "$sha" >> "$op/commits" || return 1
+            commit="$sha"
+            if [ -s "$tmp/left_new" ]; then cat "$tmp/left_new" >> "$op/left" || return 1; fi
+            if [ -n "$_commit_paths_unproven_call" ]; then
+                mark="$when ! $sha"
+            elif _commit_paths_head_is "$sha" "$_commit_paths_startref" && [ -s "$tmp/in_commit" ]; then
+                printf '%s\n' "$sha" > "$op/head" \
+                    && printf '%s\n' "${_commit_paths_startref:-HEAD}" > "$op/branch" \
+                    && cat "$op/branch" "$op/head" > "$op/state" \
+                    && printf '%s\n' "$_commit_paths_fenced" >> "$op/state" || return 1
+                blocked=""
+            else
+                mark="$when ? $pid"
+            fi
+            ;;
+        1 | 3)
+            # Errexit can also arrive here after a standing commit.
+            _commit_paths_head_is "$_commit_paths_parent" "$_commit_paths_startref" || return 1
+            cp "$tmp/history" "$op/state" || return 1
+            blocked=""
+            ;;
+        2) mark="$when ? $pid" ;;
+        5) commit="${sha:-${_commit_paths_own:--}}"; mark="$when $commit" ;;
+    esac
+    if [ "$1" = 4 ] || [ "$1" = 5 ]; then
+        [ -e "$tmp/printed" ] || : > "$tmp/printed" || return 1
+        _claim_paths_fact "$dir" differs > "$tmp/all-differences" \
+            && cat "$tmp/printed" >> "$tmp/all-differences" \
+            && env LC_ALL=C sort -z -u -- "$tmp/all-differences" > "$op/differs" || return 1
+    fi
+    rest=$(_claim_unrestored_rewrite "$dir" "$when ? $pid" "$mark") || return 1
+    if [ -n "$rest" ]; then
+        printf '%s\n' "$rest" > "$op/unrestored" || return 1
+    else
+        rm -f -- "$op/unrestored" || return 1
+    fi
+    printf '%s %s %s\n' "$1" "$commit" "$head" > "$op/result" || return 1
+    _claim_completion_record "$op" > "$op/.result" \
+        && ln -- "$op/.result" "$op/completion" || return 1
+    rm -f -- "$op/.result" || return 1
+    _claim_apply_completion "${op%/*}" "${op##*/}" && [ -z "$blocked" ]
 }
 
 # At the exit of a --job call, in the EXIT trap, holding the helper's lock,
@@ -19896,6 +20470,11 @@ _commit_paths_job_facts() {  # accept shared ("" or 1)
 _commit_paths_record_job() {  # exit code
     local dir="$_commit_paths_claim" tmp="$_commit_paths_scratch"
     local lost=""
+    # Bash 3.2 can flush the failed SHA into the next command substitution
+    # after SIGPIPE. Drain it before reading claim names in the EXIT trap.
+    if [ "$1" = 141 ] && [ -n "$_commit_paths_fenced" ]; then
+        printf '\n' > /dev/null
+    fi
     if [ "$(_claim_names "$dir/claim")" != "$_commit_paths_job_names" ]; then
         [ -z "$_commit_paths_sha" ] || lost=", so the commit $_commit_paths_sha is not among the job's commits"
         case "$1" in
@@ -19903,6 +20482,12 @@ _commit_paths_record_job() {  # exit code
                 printf '%s\n' "cs recorded nothing in $dir: its claim no longer names job $_commit_paths_job_label$lost" >&2
                 ;;
         esac
+        return 0
+    fi
+    if [ -n "$_commit_paths_fenced" ]; then
+        [ -n "$_commit_paths_mark" ] || return 0
+        _commit_paths_finish_fenced "$1" \
+            || printf '%s\n' "fenced publication stopped at $_commit_paths_job_label; review the checkout before using --accept-head" >&2
         return 0
     fi
     case "$1" in
@@ -21162,6 +21747,21 @@ _job_close_verb() {  # <id> --as done|failed|abandoned
     _job_close "$_GROUP_NAME" "$id" "$asked"
 }
 
+_job_close_pending() {  # operation, group, id, claim folder
+    local pending="$1" group="$2" id="$3" dir="$4"
+    if [ -n "$pending" ]; then
+        local token="$SESSIONS_ROOT/.checkouts/.takers/$_JOB_MEMBER" checkout
+        checkout=$(sed -n 's/^path: //p' "$pending/claim")
+        printf 'Fenced operation %s remains unresolved. Before the next take on %s, review HEAD in %s and run cs -commit-paths --job %s/%s --accept-head.\n' \
+            "${pending##*/}" "$_JOB_MEMBER" "$checkout" "$group" "$id" >&2
+        if [ -z "$dir" ] && [ -f "$token" ] && [ ! -L "$token" ] \
+            && _claim_token_record "$(sed -n 3p "$pending/intent")" "$(sed -n 4p "$pending/intent")" \
+                "$(sed -n 's/^member-id: //p' "$pending/claim")" | cmp -s - "$token"; then
+            rm -f -- "$token" || error "cannot retire $token"
+        fi
+    fi
+}
+
 # Releases each claim folder <claims> lists, one per line, as the claims of
 # job <group>/<id>, closed as <outcome>; errors at the first that stays, so
 # the next close of the job releases the rest.
@@ -21179,7 +21779,7 @@ _job_close_release_all() {  # group, id, outcome, claims
     while IFS= read -r d; do
         [ -n "$d" ] || continue
         ref=$(_claim_ref_of "$d") || error "invalid claim folder: $d"
-        ( _claim_release "$ref" "$1" "$2" ) \
+        ( _claim_release "$ref" "$1" "$2" "${5:-}" ) \
             || error "job $1/$2 is closed as $3, but its claim on $_JOB_MEMBER's checkout stays; run cs -group job-close $2 again to release it"
     done <<< "$4"
 }
@@ -21239,7 +21839,8 @@ _job_close() (  # group, id, asked outcome
     _job_record "$gdir" "$id" || error "cs -group job-close: $group has no job $id"
     # Serialize discovery with reservation. If there is no claim yet,
     # keep the mutex through outcome so no publisher can miss the close.
-    local publication_lock=""
+    local publication_lock="" generation="" ref="" peers fact pending=""
+    local -a peer_writes=()
     if [ "$_JOB_FENCED" = yes ]; then
         publication_lock=$(_claims_root) || error "cannot read claims for $group/$id"
         publication_lock="$publication_lock/.mutex.lock"
@@ -21262,6 +21863,9 @@ _job_close() (  # group, id, asked outcome
         fi
     done <<< "$claims"
     if [ -n "$dir" ] && [ -n "$publication_lock" ]; then
+        [ "$nclaims" = 1 ] && generation=$(_claim_generation "$dir") \
+            && ref=$(_claim_ref_of "$dir") && [ "${ref#*/}" = "fenced/$group@$id" ] \
+            || error "cannot identify one fenced generation for $group/$id"
         _cs_unlock "$publication_lock"
         publication_lock=""
     fi
@@ -21293,11 +21897,27 @@ _job_close() (  # group, id, asked outcome
     else
         lock=""
     fi
+    if [ "$_JOB_FENCED" = yes ] && [ -z "$lock" ] && [ "$asked" != "done" ]; then
+        pending=$(_claim_park_operation "$group" "$id" "$_JOB_MEMBER" "$ref" "$generation") || exit 1
+    fi
+    if [ -n "$generation" ]; then
+        # No replay without the same lock used by the helper, even if the
+        # checkout disappeared and an ordinary close could proceed.
+        local no_lock=""
+        [ -n "$lock" ] || no_lock=yes
+        [ -n "$pending" ] || _claim_resume_operation "${ref%%/*}" "" "$no_lock"
+        [ "$(_claim_generation "$dir")" = "$generation" ] && grep -Fxq "generation: $generation" "$dir/claim" \
+            || error "reservation changed while closing $group/$id"
+        if _job_closed "$jobdir"; then
+            grep -Fxq "generation: $generation" "$jobdir/outcome" || error "outcome does not name this generation of $group/$id"
+        fi
+    fi
     if _job_closed "$jobdir"; then
         outcome=$(_job_outcome_of "$jobdir")
-        [ -n "$dir" ] || error "cs -group job-close: job $group/$id is closed already, as ${outcome:-?}"
+        _job_close_pending "$pending" "$group" "$id" "$dir"
+        [ -n "$dir" ] || [ -n "$pending" ] || error "cs -group job-close: job $group/$id is closed already, as ${outcome:-?}"
         _cs_unlock "$lock"
-        _job_close_release_all "$group" "$id" "${outcome:-?}" "$claims"
+        _job_close_release_all "$group" "$id" "${outcome:-?}" "$claims" "$generation"
         info "$group: job $id was closed as ${outcome:-?}; cs released its claim on $_JOB_MEMBER's checkout now."
         [ "$nclaims" -le 1 ] || info "$group: cs released the $nclaims claims that named job $id."
         return 0
@@ -21310,6 +21930,28 @@ _job_close() (  # group, id, asked outcome
     local tmp="$_commit_paths_scratch"
     : > "$tmp/new"
     : > "$tmp/commits"
+    : > "$tmp/left"
+    if [ -n "$generation" ]; then
+        for fact in taken snapshot commits left differs unrestored; do
+            if [ -e "$dir/$fact" ] || [ -L "$dir/$fact" ]; then
+                _claim_has "$dir" "$fact" || error "cannot verify $dir/$fact"
+            fi
+        done
+        if _claim_has "$dir" taken; then
+            [ "$(_claim_taken_field "$dir" generation)" = "$generation" ] && _claim_has "$dir" snapshot \
+                || error "cannot verify the take of $group/$id"
+            _claim_paths_fact "$dir" left > "$tmp/left" || error "cannot read $dir/left"
+            if [ -n "$lock" ]; then
+                printf '%s\0' "${_JOB_WRITES[@]}" > "$tmp/grants"
+                _claim_matches_take "$dir" "$generation" "$group" "$id" "$_JOB_MEMBER" "$ctop" "$tmp/grants" \
+                    || error "cannot verify the reservation of $group/$id"
+                peers=$(_claim_peer_writes "$ref") || error "cannot verify peer reservations for $group/$id"
+                while IFS= read -r line; do
+                    [ -z "$line" ] || peer_writes+=("$line")
+                done <<< "$peers"
+            fi
+        fi
+    fi
     rc=0
     if [ -n "$dir" ] && _claim_has "$dir" taken && _claim_has "$dir" snapshot; then
         _claim_commits "$dir" > "$tmp/commits" \
@@ -21321,12 +21963,20 @@ _job_close() (  # group, id, asked outcome
             *) error "cs -group job-close: the claim in $dir names no checkout; job $group/$id stays open" ;;
         esac
     fi
-    if [ -n "$dir" ] && [ -z "$gone" ] && _claim_has "$dir" taken && _claim_has "$dir" snapshot; then
+    # A missing .git can leave the directory key intact without any
+    # checkout to inspect. The unresolved receipt guards the next take.
+    if [ -z "$pending" ] && [ -n "$dir" ] && [ -z "$gone" ] && _claim_has "$dir" taken && _claim_has "$dir" snapshot; then
         top=$(cd -- "$ctop" && git rev-parse --show-toplevel 2>/dev/null) && [ -n "$top" ] \
             || error "cs -group job-close: cs cannot read git in $ctop; job $group/$id stays open"
         cs_checkout_status "$top" "$tmp/now" \
             || error "cs -group job-close: git status failed in $top; job $group/$id stays open"
         _commit_paths_paths < "$tmp/now" > "$tmp/now.paths"
+        if [ "${#peer_writes[@]}" -gt 0 ]; then
+            while IFS= read -r -d '' p; do
+                _commit_paths_in_set "$p" "${peer_writes[@]}" || printf '%s\0' "$p" || exit 1
+            done < "$tmp/now.paths" > "$tmp/nonpeer"
+            mv "$tmp/nonpeer" "$tmp/now.paths" || error "cannot filter peer changes"
+        fi
         _claim_paths_fact "$dir" snapshot > "$tmp/snapshot" \
             || error "cs -group job-close: cs cannot read the snapshot in $dir; job $group/$id stays open"
         _commit_paths_paths < "$tmp/snapshot" > "$tmp/snap.paths"
@@ -21425,6 +22075,7 @@ _job_close() (  # group, id, asked outcome
 
     {
         printf 'outcome: %s\n' "$outcome"
+        if [ -n "$generation" ]; then printf 'generation: %s\n' "$generation"; fi
         printf '%s' "$reasons"
         while IFS= read -r sha; do
             printf 'commit: %s\n' "$sha"
@@ -21433,15 +22084,22 @@ _job_close() (  # group, id, asked outcome
             printf 'shared: %s\n' "$line"
         done < "$tmp/shared"
     } > "$tmp/outcome"
+    if [ -n "$generation" ]; then
+        [ "$(_claim_generation "$dir")" = "$generation" ] || error "reservation changed while closing $group/$id"
+        for fact in left differs unrestored; do
+            cs_write_atomic "$jobdir/outcome.$fact" cat "$tmp/$fact" || error "cannot preserve $fact for $group/$id"
+        done
+    fi
     if [ -s "$tmp/new" ]; then
         cs_write_atomic "$jobdir/outcome.dirty" cat -- "$tmp/new" \
             || error "cs -group job-close: cannot write $jobdir/outcome.dirty; job $group/$id stays open"
     fi
     cs_write_atomic "$jobdir/outcome" cat -- "$tmp/outcome" \
         || error "cs -group job-close: cannot write $jobdir/outcome; job $group/$id stays open and holds its claim"
+    _job_close_pending "$pending" "$group" "$id" "$dir"
     _cs_unlock "$lock"
     _cs_unlock "$publication_lock"
-    _job_close_release_all "$group" "$id" "$outcome" "$claims"
+    _job_close_release_all "$group" "$id" "$outcome" "$claims" "$generation"
     info "$group: job $id closed as $outcome."
     [ "$nclaims" -le 1 ] || info "$group: cs released the $nclaims claims that named job $id."
     if [ -s "$tmp/outside" ]; then

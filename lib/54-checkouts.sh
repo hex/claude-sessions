@@ -933,6 +933,31 @@ _claim_writes() {  # ref -> one write per line, rc 2 when unknown
     [ -n "$found" ] || return 2
 }
 
+# Freeze the other reservations once under the commit lock. Reuse the
+# admission check so a changed identity or aliased grant cannot hide a path.
+_claim_peer_writes() (  # fenced ref -> lines, or 2 for uncertain reservations
+    local dir top records kind group job member taker peer tmp writes w
+    dir=$(_claim_dir "$1") && top=$(_claim_checkout "$dir") \
+        && records=$(cs_checkout_claims "$top") && writes=$(_claim_writes "$1") || return 2
+    local stale
+    if stale=$(_claim_select "$records" stale); then
+        IFS=$'\037' read -r kind group job peer w <<< "$stale"
+        printf 'Stale reservation for %s/%s (%s). After confirming all writers stopped, remove it with: rm -r %q%s\n' \
+            "$group" "$job" "$w" "$peer" "$(_claim_stale_token_cleanup "$peer")" >&2
+        return 2
+    fi
+    tmp=$(mktemp -d "${TMPDIR:-/tmp}/cs-peers.XXXXXX") || return 2
+    _claim_peer_scratch="$tmp"
+    trap 'rm -rf -- "${_claim_peer_scratch:?}"' EXIT
+    while IFS= read -r w; do printf '%s\0' "$w" || return 2; done > "$tmp/writes" <<< "$writes"
+    while IFS=$'\037' read -r kind group job member taker peer; do
+        [ "$kind" = fenced ] || return 2
+        [ "$peer" != "$dir" ] || continue
+        ( _claim_check_peer "$top" "$peer" "$group" "$job" "$member" "$tmp" ) || return 2
+        tr '\000' '\n' < "$tmp/peer" || return 2
+    done <<< "$records"
+)
+
 _claim_check_peer() {  # top, peer dir, group, job, member, scratch
     local ref generation writes w pair rc=0
     ref=$(_claim_ref_of "$2") && generation=$(_claim_generation "$2") \
@@ -1253,7 +1278,11 @@ _claim_fenced_job_of() {  # session -> group/id, empty when free, 1 incomplete, 
     # A token uses the name at take time. Another name for that folder
     # requires the same claim check even when Git sees a different root.
     [ -e "$tokens" ] || [ -L "$tokens" ] || return 0
-    _claim_listable "$tokens" || { printf 'Cannot list taker tokens in %s.\n' "$tokens" >&2; return 2; }
+    _claim_listable "$tokens" || {
+        printf 'Cannot list taker tokens in %s.\n' "$tokens" >&2
+        printf 'Check the owner and permissions of %s and make it a directory cs can list again.\n' "$tokens" >&2
+        return 2
+    }
     for token in "$tokens"/* "$tokens"/.[!.]* "$tokens"/..?*; do
         [ -e "$token" ] || [ -L "$token" ] || continue
         name="${token##*/}"
@@ -1358,6 +1387,180 @@ _claim_first_take() {  # top -> 0 first, 1 live peer, 2 unknown
     return "$first"
 }
 
+# Recheck the immutable reservation and its take under the commit lock.
+_claim_matches_take() {  # dir, generation, group, job, member, top, NUL grants
+    [ "$(_claim_generation "$1")" = "$2" ] &&
+        [ "$(_claim_taken_field "$1" generation)" = "$2" ] &&
+        [ "$(_claim_taken_field "$1" session)" = "$5" ] &&
+        # Both callers supply grants in private scratch. Finish writing before
+        # cmp can stop at an early mismatch and break the descriptor pipe.
+        _claim_descriptor "$6" "$3" "$4" "$5" "$2" "$7" > "$7.descriptor" &&
+        cmp -s "$7.descriptor" "$1/claim"
+}
+
+# Sibling of checkout keys, outside both claim walks and release sweeps.
+# The commit lock, never the claims mutex, serializes active and replay.
+_claim_operation_store() {  # checkout key
+    local root="$SESSIONS_ROOT/.checkouts" d
+    _cs_checkout_key_ok "$1" && _claim_listable "$root" || return 1
+    for d in "$root/.operations" "$root/.operations/$1"; do
+        [ -d "$d" ] || mkdir -m 700 -- "$d" 2>/dev/null || [ -d "$d" ] || return 1
+        _claim_listable "$d" || return 1
+    done
+    printf '%s\n' "$d"
+}
+
+# Hash fixed names, including absence. Binary path lists never pass through
+# shell variables. The completion seals the full replacement images.
+_claim_operation_digest() {
+    perl -MDigest::SHA -e '
+        my $root = shift;
+        my $sha = Digest::SHA->new(256);
+        for my $name (@ARGV) {
+            my $path = "$root/$name";
+            die if -l $path;
+            if (!-e $path) { $sha->add("$name -\n"); next }
+            die unless -f $path;
+            open my $f, "<", $path or die;
+            $sha->add("$name ", Digest::SHA->new(256)->addfile($f)->hexdigest, "\n");
+            close $f or die;
+        }
+        print $sha->hexdigest, "\n" or die;
+    ' -- "$1" intent claim index named expected before snapshot left_new grants message \
+        result commits left differs unrestored branch head state
+}
+
+_claim_completion_record() {  # operation folder
+    local ref generation digest
+    ref=$(sed -n 3p "$1/intent") && generation=$(sed -n 4p "$1/intent") \
+        && digest=$(_claim_operation_digest "$1") || return 1
+    ref="${ref#*/fenced/}"
+    cat "$1/result" && printf '%s\n%s/%s %s\n%s\n' "${1##*/}" "${ref%@*}" "${ref#*@}" "$generation" "$digest"
+}
+
+_claim_apply_completion() {  # store, operation ID
+    local op="$1/$2" ref generation dir f dest
+    _claim_listable "$op" && _claim_has "$op" completion && _claim_has "$op" intent \
+        && _claim_has "$op" result && _claim_has "$op" state || return 1
+    _claim_completion_record "$op" | cmp -s - "$op/completion" || return 1
+    ref=$(sed -n 3p "$op/intent") && generation=$(sed -n 4p "$op/intent") || return 1
+    case "$ref" in "${1##*/}"/fenced/*) ;; *) return 1 ;; esac
+    dir=$(_claim_dir "$ref") && _claim_listable "$dir" && _claim_has "$dir" claim \
+        && cmp -s "$op/claim" "$dir/claim" && [ -n "$generation" ] \
+        && [ "$(_claim_generation "$dir")" = "$generation" ] \
+        && [ "$(_claim_taken_field "$dir" generation)" = "$generation" ] || return 1
+    for f in commits left differs unrestored branch head state; do
+        case "$f" in
+            branch | head | state) dest="${dir%/*}/$f" ;;
+            *) dest="$dir/$f" ;;
+        esac
+        [ ! -L "$dest" ] || return 1
+        if _claim_has "$op" "$f"; then
+            [ ! -e "$dest" ] || [ -f "$dest" ] || return 1
+            cmp -s "$op/$f" "$dest" || cs_write_atomic "$dest" cat "$op/$f" || return 1
+        elif [ "$f" = unrestored ]; then
+            rm -f -- "$dest" || return 1
+        fi
+    done
+    printf '%s\n' "$2" | cmp -s - "$1/active" && rm -f -- "$1/active"
+}
+
+# A take or close can encounter another job's operation. Use the frozen
+# intent and claim so the advice still identifies the original checkout.
+_claim_operation_refusal() {  # operation folder, [no lock]
+    local ref checkout owner reason id="${1##*/}"
+    _claim_has "$1" intent && _claim_has "$1" claim \
+        && ref=$(sed -n 3p "$1/intent") && _claim_ref_ok "$ref" \
+        && [ "$ref" != "${ref#*/fenced/}" ] \
+        && checkout=$(sed -n 's/^path: //p' "$1/claim") && [ -n "$checkout" ] \
+        || error "invalid fenced operation in $1"
+    owner="${ref#*/fenced/}"
+    reason="fenced operation $id is uncertain in checkout $checkout"
+    [ -z "${2:-}" ] || reason="cannot lock checkout $checkout for fenced operation $id"
+    error "$reason; review HEAD there before using cs -commit-paths --job ${owner%@*}/${owner#*@} --accept-head"
+}
+
+_claim_active_operation() {  # checkout key -> operation folder, empty if idle
+    local store id root="$SESSIONS_ROOT/.checkouts/.operations"
+    [ -e "$root" ] || [ -L "$root" ] || return 0
+    if _claim_listable "$root" && [ ! -e "$root/$1" ] && [ ! -L "$root/$1" ]; then return 0; fi
+    store=$(_claim_operation_store "$1") || error "cannot read fenced operations for $1"
+    [ -e "$store/active" ] || [ -L "$store/active" ] || return 0
+    _claim_has "$store" active && IFS= read -r id < "$store/active" \
+        && [[ "$id" =~ ^[0-9a-f]{32}$ ]] && printf '%s\n' "$id" | cmp -s - "$store/active" \
+        && _claim_listable "$store/$id" || error "invalid fenced operation in $store/active"
+    printf '%s\n' "$store/$id"
+}
+
+# Close can lose the claim itself. Bind the release to the frozen claim
+# and the exact token, never to the member name alone.
+_claim_park_operation() {  # group, job, member, [claim ref], [generation]
+    local ref generation op token_id token="$SESSIONS_ROOT/.checkouts/.takers/$3"
+    _claim_token_read "$token" || return 0
+    [ "${ref#*/}" = "fenced/$1@$2" ] || return 0
+    [ -z "$4" ] || { [ "$ref" = "$4" ] && [ "$generation" = "$5" ]; } || return 0
+    op=$(_claim_active_operation "${ref%%/*}") || exit 1
+    [ -n "$op" ] || return 0
+    _claim_has "$op" intent && _claim_has "$op" claim \
+        && [ "$(sed -n 3p "$op/intent")" = "$ref" ] \
+        && [ "$(sed -n 4p "$op/intent")" = "$generation" ] \
+        && grep -Fxq "member: $3" "$op/claim" && grep -Fxq "generation: $generation" "$op/claim" \
+        && grep -Fxq "member-id: $token_id" "$op/claim" \
+        || return 0
+    cs_write_atomic "$op/unresolved" printf '%s\n' "$3" || error "cannot retain unresolved operation $op"
+    printf '%s\n' "$op"
+}
+
+# A replacement checkout has a different key. Check unresolved closes
+# across keys before admitting that member to another launch.
+_claim_member_pending() {  # member -> active parked operation
+    local root="$SESSIONS_ROOT/.checkouts/.operations" store op
+    [ -e "$root" ] || [ -L "$root" ] || return 0
+    _claim_listable "$root" || error "cannot list $root"
+    for store in "$root"/*; do
+        _cs_checkout_key_ok "${store##*/}" || continue
+        op=$(_claim_active_operation "${store##*/}") || exit 1
+        [ -n "$op" ] && _claim_has "$op" unresolved || continue
+        if grep -Fxq "member: $1" "$op/claim"; then
+            printf '%s\n' "$op"
+            return 0
+        fi
+    done
+}
+
+# Called with the checkout commit lock held. Replay complete images even
+# when the new caller belongs to a different generation or another job.
+_claim_resume_operation() {  # checkout key, [accept head], [no lock], [commit history]
+    local op store id
+    op=$(_claim_active_operation "$1") || exit 1
+    [ -n "$op" ] || return 0
+    store="${op%/*}"
+    id="${op##*/}"
+    [ -z "${3:-}" ] || _claim_operation_refusal "$store/$id" no-lock
+    if _claim_has "$op" unresolved || { [ ! -e "$op/completion" ] && [ ! -L "$op/completion" ]; }; then
+        [ -n "${2:-}" ] || _claim_operation_refusal "$store/$id"
+        # Leave active intact until a validated replacement intent is ready.
+        _commit_paths_reviewed="$id"
+        return 0
+    fi
+    _claim_apply_completion "$store" "$id" && return 0
+    # Keep the existing publisher diagnostic when its facts still cannot
+    # be written. Neither this refusal nor --accept-head bypasses replay.
+    if [ -n "${4:-}" ] && [ -z "${2:-}" ] && _claim_history_blocked "$4"; then
+        _commit_paths_refuse_blocked "$(sed -n 4p "$4/state")"
+    fi
+    error "cannot repair fenced operation $id"
+}
+
+# A blocked publication belongs to the checkout, even after its last
+# reservation retires. Only a reviewed commit may replace that state.
+_claim_history_blocked() {
+    local line
+    _claim_has "$1" state || return 1
+    line=$(sed -n 4p "$1/state") || return 0
+    [ -n "$line" ]
+}
+
 _claim_verify_history() {  # parent, head, branch
     local head branch
     head=$(_claim_line_fact "$1" head) && branch=$(_claim_line_fact "$1" branch) \
@@ -1378,6 +1581,10 @@ _claim_take_fenced() (  # ref, group, id, route, session, generation, [launch]
     lock="$top/.git/cs-commit-paths.lock"
     _cs_lock "$lock" 10 || error "cannot lock $lock to take $2/$3"
     trap '_cs_unlock "${_CS_LOCK_HELD:-}"' EXIT
+    local pending
+    pending=$(_claim_member_pending "$5") || exit 1
+    [ -z "$pending" ] || _claim_operation_refusal "$pending"
+    _claim_resume_operation "${1%%/*}"
     generation=$(_claim_generation "$dir") || error "cannot verify the generation of $2/$3"
     [ "$generation" = "${6:-}" ] && grep -Fxq "generation: $generation" "$dir/claim" \
         || error "fenced reservation for $2/$3 changed; job not taken"
@@ -1415,7 +1622,7 @@ _claim_take_fenced() (  # ref, group, id, route, session, generation, [launch]
     rm -f -- "$dir/snapshot" || error "cannot retire the previous snapshot in $dir"
     _claim_reserve_taker "$member" "$1" "$generation" "$member_id"
     _claim_snapshot "$1" "$top" || exit 1
-    if [ "$first" = 0 ]; then
+    if [ "$first" = 0 ] && ! _claim_history_blocked "$parent"; then
         cs_write_atomic "$parent/state" printf '%s\n%s\n%s\n' "$branch" "$head" "$generation" \
             && _claim_record_head "$1" "$head" "$branch" || error "cannot initialize fenced history for $2/$3"
     fi
@@ -1671,7 +1878,8 @@ _claim_matching_token() {  # dir, generation, [release]
     member_id=$(sed -n 's/^member-id: //p' "$1/claim") && _cs_checkout_key_ok "$member_id" || return 1
     token="$SESSIONS_ROOT/.checkouts/.takers/$member"
     if ! _claim_listable "${token%/*}"; then
-        if [ "${3:-}" = release ] && { [ -e "${token%/*}" ] || [ -L "${token%/*}" ]; }; then
+        if [ "${3:-}" = release ] && _claim_has "$1" taken \
+            && { [ -e "${token%/*}" ] || [ -L "${token%/*}" ]; }; then
             warn "Warning: cannot check $token. Only after confirming all writers stopped and the token still names $ref generation $2 member-id $member_id, remove the unchanged token with: rm -- $(printf '%q' "$token")" >&2
         fi
         return 0
@@ -1710,7 +1918,14 @@ _claim_stale_token_cleanup() {  # stale claim dir -> suffix for manual recovery
 # A send must not replace the seed while an earlier attempt owns the token.
 _claim_check_incomplete() {  # member, [launch that reports failure itself]
     local token="$SESSIONS_ROOT/.checkouts/.takers/$1" ref generation dir token_id
-    _claim_listable "${token%/*}" && _claim_token_read "$token" || return 0
+    _claim_listable "${token%/*}" || return 0
+    _claim_token_read "$token" || {
+        [ "$?" = 2 ] || return 0
+        # The seed launcher reports a failed take after restoring the seed.
+        [ -z "${2:-}" ] || exit 1
+        _claim_token_detail "$token" open
+        exit 1
+    }
     local owner="${ref#*/fenced/}"
     dir="$SESSIONS_ROOT/.checkouts/$ref"
     [ ! -e "$dir/taken" ] && [ ! -L "$dir/taken" ] && [ -n "$generation" ] \
@@ -1823,6 +2038,7 @@ _claim_sweep_fenced() {  # fenced parent
         rmdir -- "$d" 2>/dev/null || :
     done
     [ -z "$occupied" ] || return 0
+    _claim_history_blocked "$1" && return 0
     rm -f -- "$1/state" "$1"/.cs-tmp.state.?????? "$1/head" "$1/branch" "$1"/.cs-tmp.head.?????? "$1"/.cs-tmp.branch.?????? || return 1
     rmdir -- "$1" 2>/dev/null || :
     rmdir -- "${1%/*}" 2>/dev/null || :
