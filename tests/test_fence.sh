@@ -419,4 +419,24 @@ test_fence_clean_end() (
 )
 
 run_test test_fence_clean_end
+
+test_fence_early_roster() (
+    _fixture || return 1
+    local roster="$SESSIONS_ROOT/studio/.cs/local/group/members" rc why kind
+    for kind in missing unresolved punctuation; do
+        case "$kind" in
+            missing) echo game > "$roster" ;;
+            unresolved) printf 'game\npeer\ngone\n' > "$roster" ;;
+            punctuation)
+                printf 'game\npeer\n' > "$roster"
+                echo 'write: game/extra+/' >> "$claim/claim" ;;
+        esac
+        rc=0
+        why=$(_fence_refusal game "$member" "$ref") || rc=$?
+        assert_eq 0 "$rc" "refuse $kind before take" || return 1
+        [ -n "$why" ] || return 1
+    done
+)
+
+run_test test_fence_early_roster
 report_results
