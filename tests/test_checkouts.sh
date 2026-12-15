@@ -1111,7 +1111,7 @@ test_unreadable_token_paths() (
     printf 'unknown\n' > "$tokens/game" || return 1
     out=$(_launch_checkout_gate game "$folder" "" 2>&1) || rc=$?
     assert_eq 1 "$rc" "refuse malformed token" || return 1
-    assert_eq "Cannot read a valid taker token at $tokens/game."$'\n'"Error: cannot verify the fenced take of game; it cannot start" "$out" "token path" || return 1
+    assert_eq "Cannot read a valid taker token at $tokens/game. Only after confirming all writers stopped and the token is invalid, remove it with: rm -- $tokens/game"$'\n'"Error: cannot verify the fenced take of game; it cannot start" "$out" "token path" || return 1
     mv "$tokens" "$tokens.saved" || return 1
     : > "$tokens"
     rc=0
@@ -1188,12 +1188,39 @@ test_taken_folder_without_original_link() (
     assert_eq 1 "$rc" "original link changed" || return 1
     assert_eq "Error: fenced job studio/sound is taken, but the launch fence is unavailable; mixer cannot start" "$out" "nested checkout still occupied" || return 1
     rm "$SESSIONS_ROOT/audio" || return 1
+    mkdir -p "$SESSIONS_ROOT/studio/.cs/local/group" || return 1
+    echo mixer > "$SESSIONS_ROOT/studio/.cs/local/group/members" || return 1
     mv "$base/fenced/studio@sound" "$TEST_TMPDIR/retired" || return 1
     rc=0
     out=$(_claim_fenced_job_of mixer 2>&1) || rc=$?
     assert_eq 2 "$rc" "unresolved token is occupied" || return 1
+    local token="$SESSIONS_ROOT/.checkouts/.takers/audio"
+    assert_eq "Taker token $token points to $base/fenced/studio@sound (generation $gen)."$'\n'"Only after verifying the claim is gone and all writers stopped, remove the unchanged token with: rm -- $token" "$out" "missing claim recovery" || return 1
+    out=$(_claim_fenced_job_of game 2>&1) || return 1
+    assert_eq "" "$out" "nonmember stays free" || return 1
 )
 
 run_test test_taken_folder_without_original_link
+
+test_stray_and_replaced_tokens() (
+    local folder key base tokens dir out rc=0 old=11111111111111111111111111111111
+    _reservation_fixture || return 1
+    tokens="$SESSIONS_ROOT/.checkouts/.takers"
+    mkdir -p "$tokens" "$SESSIONS_ROOT/solo" || return 1
+    touch "$tokens/.DS_Store" "$tokens/notes.txt" || return 1
+    out=$(_claim_fenced_job_of solo 2>&1) || rc=$?
+    assert_eq 0 "$rc" "stray files ignored" || return 1
+    assert_eq "" "$out" "quiet open" || return 1
+    _reserve paint game art/ || return 1
+    dir="$base/fenced/studio@paint"
+    printf '%s\037%s\n' "$key/fenced/studio@paint" "$old" > "$tokens/ghost" || return 1
+    out=$(_claim_fenced_job_of solo 2>&1) || return 1
+    assert_eq "" "$out" "different identity" || return 1
+    out=$(_claim_fenced_job_of game 2>&1) || rc=$?
+    assert_eq 2 "$rc" "possible owner stays blocked" || return 1
+    assert_eq "Taker token $tokens/ghost points to $dir (generation $old)."$'\n'"Only after confirming all writers stopped and the token no longer owns this claim, remove the unchanged token with: rm -- $tokens/ghost" "$out" "never remove replacement claim" || return 1
+)
+
+run_test test_stray_and_replaced_tokens
 
 report_results
