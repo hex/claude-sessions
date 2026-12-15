@@ -1012,4 +1012,17 @@ test_take_git_descriptors() (
 
 run_test test_take_git_descriptors
 
+test_launch_git_descriptors() (
+    local folder key base
+    _reservation_fixture || return 1
+    source "$SCRIPT_DIR/../lib/75-launch.sh" || return 1
+    mkdir -p "$base" || return 1
+    _watch_claim_git "$SESSIONS_ROOT/.checkouts/.mutex.lock" || return 1
+    _launch_checkout_gate game "$folder" "" || return 1
+    assert_eq called "$(head -1 "$CLAIM_TEST_LOG")" "Git observed" || return 1
+    assert_eq "" "$(grep '^inherited' "$CLAIM_TEST_LOG" || :)" "no launch mutex in Git" || return 1
+)
+
+run_test test_launch_git_descriptors
+
 report_results
