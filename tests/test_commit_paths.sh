@@ -1707,6 +1707,9 @@ exit 0'
         assert_eq 1 "$RC" "blocked $member" || return 1
         assert_eq "Error: fenced publication stopped at studio/game; review HEAD $sha before using --accept-head; nothing committed" "$ERR" "identify publisher" || return 1
     done
+    # The failed undo left the peer's old index entry staged against HEAD.
+    # Reconcile it explicitly before accepting the standing commit.
+    git -C "$REPO" restore --staged -- art/a.txt || return 1
     _parallel_commit art --accept-head
     assert_eq 0 "$RC" "reviewed parent" || return 1
     assert_eq "$sha" "$(git -C "$REPO" rev-parse HEAD^)" "reviewed commit stands" || return 1
@@ -1776,7 +1779,7 @@ test_fenced_close() (
     sha="$OUT"
     printf '1 ? 2\n' > "$history/studio@game/unrestored"
     echo art > "$REPO/art/a.txt"
-    _parallel_close game done > "$TEST_TMPDIR/closed" || return 1
+    _parallel_close game "done" > "$TEST_TMPDIR/closed" || return 1
     assert_eq "generation: $gen" "$(grep '^generation:' "$job/outcome")" "closing generation" || return 1
     assert_eq "commit: $sha" "$(grep '^commit:' "$job/outcome")" "own commit" || return 1
     assert_eq "outcome: done-unverified" "$(head -1 "$job/outcome")" "keep uncertainty" || return 1
