@@ -224,6 +224,48 @@ _cursor() {  # file, uuid
     fi
 }
 
+# Snapshot the last newline before waiting for the sync verdict. A record
+# being appended belongs to the range the gate still has to inspect.
+_nudge_position() {
+    [ -f "$TRANSCRIPT" ] || return 1
+    perl -e '
+        open my $fh, "<", $ARGV[0] or exit 1;
+        my ($dev, $ino, $end) = (stat $fh)[0,1,7];
+        defined $end or exit 1;
+        while ($end) {
+            my $n = $end < 8192 ? $end : 8192;
+            $end -= $n;
+            seek($fh, $end, 0) or exit 1;
+            read($fh, my $chunk, $n) == $n or exit 1;
+            my $i = rindex $chunk, "\n";
+            if ($i >= 0) { $end += $i + 1; last }
+        }
+        print "$dev:$ino $end";
+    ' -- "$TRANSCRIPT"
+}
+
+# The repeat has its own token. A failed stamp must never turn a nudge
+# into an ungated invocation, or make it refer to a previous reading.
+_emit_context() {  # delivery number
+    local token=invalid dest
+    if [ "$CTX_CURSOR" = "$LOCAL/rotate-nudged" ]; then
+        if [[ "$NUDGE_UUID" =~ ^[a-zA-Z0-9_-]{1,64}$ && "$NUDGE_EPOCH" != 0 && -n "$NUDGE_POSITION" ]]; then
+            token="$NUDGE_UUID.$NUDGE_EPOCH.$1"
+            dest="$LOCAL/rotate-nudge.$token.json"
+            if [ -e "$dest" ] || [ -L "$dest" ] || ! cs_write_atomic "$dest" jq -nc \
+                --arg session "$NUDGE_UUID" --arg path "$TRANSCRIPT" --arg identity "${NUDGE_POSITION% *}" \
+                --argjson offset "${NUDGE_POSITION##* }" --argjson pct "$NUDGE_PCT" \
+                --argjson mark "$NUDGE_CTX" --argjson epoch "$NUDGE_EPOCH" \
+                '{session_id:$session, transcript_path:$path, identity:$identity, offset:$offset,
+                  pct:$pct, mark:$mark, epoch:$epoch}'; then
+                token=invalid
+            fi
+        fi
+        CTX_TEXT=${CTX_TEXT/NudgeToken/$token}
+    fi
+    _emit_notice "$CTX_TEXT"
+}
+
 # --- The context tiers --------------------------------------------------------
 # Decided here, printed below once the sync hook's verdict is in. The tiers
 # run in order and the first that applies takes the slot, which is what keeps
@@ -251,8 +293,14 @@ cs_is_lead || NUDGE_PCT=""
 # .cs/local/rotate-nudged.
 if [ -n "$NUDGE_PCT" ] && [ -n "$NUDGE_UUID" ] && [ "$NUDGE_PCT" -ge "$NUDGE_CTX" ]; then
     CTX_CURSOR="$LOCAL/rotate-nudged"
+    NUDGE_EPOCH=0
+    NUDGE_POSITION=$(_nudge_position 2>/dev/null) || NUDGE_POSITION=""
+    _stamp=$(cat "$LOCAL/context-pct.at" 2>/dev/null) || _stamp=""
+    if [[ "${_stamp% *}" =~ ^[1-9][0-9]{0,14}$ && "$_stamp" = "${_stamp% *} $NUDGE_PCT" ]]; then
+        NUDGE_EPOCH=${_stamp% *}
+    fi
     CTX_MARK="consider rotating this conversation"
-    CTX_TEXT="Context was at ${NUDGE_PCT}% when your previous turn ended, so consider rotating this conversation; this note is carried over with the request below. Tell the user in one line, then answer the request. Once it is answered, or before it if it is large enough to need the headroom, invoke the rotate skill to distill a handoff and arm it; the user then runs /clear to continue in a fresh conversation, without leaving Claude Code. Sent once for this conversation; if now is a bad time, simply continue."
+    CTX_TEXT="Context was at ${NUDGE_PCT}% when your previous turn ended, so consider rotating this conversation; this note is carried over with the request below. Tell the user in one line, then answer the request. Once it is answered, or before it if it is large enough to need the headroom, invoke the rotate skill with argument --nudge=NudgeToken to distill a handoff and arm it; the user then runs /clear to continue in a fresh conversation, without leaving Claude Code. Sent once for this conversation; if now is a bad time, simply continue."
 fi
 # Context warning: heads-up when context crosses the wind-down band [warn,
 # nudge), once per conversation (twice when the transcript does not record
@@ -590,14 +638,14 @@ _done() {  # exit status
 if [ -n "$CTX_TEXT" ]; then
     case "$(_cursor "$CTX_CURSOR" "$NUDGE_UUID")" in
         never)
-            _emit_notice "$CTX_TEXT"
+            _emit_context 1
             cs_append_inside "$CTX_CURSOR" printf '%s\n' "$NUDGE_UUID" || true
             _done 0
             ;;
         once)
             if ! _delivered "$CTX_MARK"; then
                 cs_append_inside "$CTX_CURSOR" printf '%s again\n' "$NUDGE_UUID" || _done 0
-                _emit_notice "$CTX_TEXT"
+                _emit_context 2
                 _done 0
             fi
             ;;
