@@ -161,63 +161,63 @@ _CS_LOCAL_NAMES='
  peers pending pending_handoff pending_ver perms_count person phys pid
  pidlist pinned pinned_keys placeholder_bytes placeholder_fill placeholder_open placeholders plain
  plan platform porcelain pos pq pre prefix prefix_real
- present preserved prev prev_org prior prior_binding prior_color private
- probe probe_rc probe_status prog program proj proj_dir project
- prompt prompted prune ps_out pubfile public_handoff publication_lock published
- purge_err purge_rc qdir qualified query question queued quoted
- r r4 ra ran raw rc rc_file read_kc
- readable reading readme real real_dir real_path real_pwd real_root
- real_target reason reasons rec recipient_args recipient_digest recipients_dir record
- record_path recorded records redact_keys redact_values ref references refs
- refusal refuse refused regenerable registered rel relative releases_url
- relpath rem remaining remedy remote remote_flag remote_in_window remote_mode
- remote_version remove remove_err removed repair reply reply_parent reply_thread
- repo repo_name rerun reset reset_epoch resolved response rest
- restore result results resume resume_flag resume_id retired revocation_args
- rewrite rewritten rg rgb rgbs role root root_known
- root_p root_seen roots roster rot_id rotations rounds route
- row rows rpath rule rules run runs s
- said salt salt_tmp same saved sb scope script
- script_dir scrub sdir sealed search_files search_globs sec second
- secret_count secret_counts secret_indicator secret_word secrets secrets_json secrets_script secs
- section sections seed seen seen_names seen_vars seg segments
- segs selected self self_bin sender sent sentence sep
- seq service service_word session session_color session_dir session_link session_name
- session_real session_reals sessions sessions_root set sets settings settings_file
- settings_lock settled sha sha7 shadow_sha shared shell shell_config
- shift should_store shown sid sig_tmp since size sizes
- skill skills_dir skip skipped slabel slrc slug snap
- snapshot snapshot_dir sorted source source_backend sources space span
- spare spawn spawn_dir spawn_kick spawner spec spelled spid
- split split_line sq src src_dev src_space src_version srclog
- srv stage staged staging stale stale_record stalls stamp
- stamped start start5 started startgone startref startw state
- state_file statements states status status_icon status_text statuses stayed
- staying stem step stop stops store store_real stored
- stored_names strip_name stripped stuck sub subbin subfolder submodules
- subrc suffix sum sums switched system sz t
- tab table tag tag_filter tags tail taken taker
- tampered tarball target target_backend target_dir target_files targets task
- task_branch task_count tasks text them theme thread through
- tid tier timeline timeline_branch timeline_file timeout timer tip
- tips_rc title tmp tmpdir to todo tok token
- token_id tokens toks tool tools top total tracked
- tracked_tree_is_ours trailers transcript transcripts trash_cmd trash_err trash_paths trashed
- tree tries trimmed trip trusted try ts tty
- tui_bin tui_flags tui_output typed unattended unchanged uncopied unpinned
- unpinned_files unread unreadable unresolved unruled unsigned untargeted until
- untracked untracked_count untracked_listing untrusted unusable_age up update_arg update_cache_dir
- updated upper upto url usage use_age used user
- users_copies utf8_rc uuid v v1 v2 val value
- value_max valued var var_name vault vault_locked ver verb
- verdict version via via_tmux w w1 w2 w3
- w5 wait waited wakes want warn was weight
- what when where wholesale why width window with_sig
- within witness witness_file wk woke word words wrap_w
- wrc writer writes written wt wt_base wt_base_dir wt_base_name
- wt_branch wt_common wt_count wt_dir wt_dirty wt_json wt_listing wt_name
- wt_real wt_root wt_shown wt_task wt_them wt_top wt_untracked x
- xy y y1 y2 yes zsh_completion_dirs zsh_dir
+ prefs present preserved prev prev_org prior prior_binding prior_color
+ private probe probe_rc probe_status prog program proj proj_dir
+ project prompt prompted prune ps_out pubfile public_handoff publication_lock
+ published purge_err purge_rc qdir qualified query question queued
+ quoted r r4 ra ran raw rc rc_file
+ read_kc readable reading readme real real_dir real_path real_pwd
+ real_root real_target reason reasons rec recipient_args recipient_digest recipients_dir
+ record record_path recorded records redact_keys redact_values ref references
+ refs refusal refuse refused regenerable registered rel relative
+ releases_url relpath rem remaining remedy remote remote_flag remote_in_window
+ remote_mode remote_version remove remove_err removed repair reply reply_parent
+ reply_thread repo repo_name rerun reset reset_epoch resolved response
+ rest restore result results resume resume_flag resume_id retired
+ revocation_args rewrite rewritten rg rgb rgbs role root
+ root_known root_p root_seen roots roster rot_id rotations rounds
+ route row rows rpath rule rules run runs
+ s said salt salt_tmp same saved sb scope
+ script script_dir scrub sdir sealed search_files search_globs sec
+ second secret_count secret_counts secret_indicator secret_word secrets secrets_json secrets_script
+ secs section sections seed seen seen_names seen_vars seg
+ segments segs selected self self_bin sender sent sentence
+ sep seq service service_word session session_color session_dir session_link
+ session_name session_real session_reals sessions sessions_root set sets settings
+ settings_file settings_lock settled sha sha7 shadow_sha shared shell
+ shell_config shift should_store shown sid sig_tmp since size
+ sizes skill skills_dir skip skipped slabel slrc slug
+ snap snapshot snapshot_dir sorted source source_backend sources space
+ span spare spawn spawn_dir spawn_kick spawner spec spelled
+ spid split split_line sq src src_dev src_space src_version
+ srclog srv stage staged staging stale stale_record stalls
+ stamp stamped start start5 started startgone startref startw
+ state state_file statements states status status_icon status_text statuses
+ stayed staying stem step stop stops store store_real
+ stored stored_names strip_name stripped stuck sub subbin subfolder
+ submodules subrc suffix sum sums switched system sz
+ t tab table tag tag_filter tags tail taken
+ taker tampered tarball target target_backend target_dir target_files targets
+ task task_branch task_count tasks text them theme thread
+ through tid tier timeline timeline_branch timeline_file timeout timer
+ tip tips_rc title tmp tmpdir to todo tok
+ token token_id tokens toks tool tools top total
+ tracked tracked_tree_is_ours trailers transcript transcripts trash_cmd trash_err trash_paths
+ trashed tree tries trimmed trip trusted try ts
+ tty tui_bin tui_flags tui_output typed unattended unchanged uncopied
+ unpinned unpinned_files unread unreadable unresolved unruled unsigned untargeted
+ until untracked untracked_count untracked_listing untrusted unusable_age up update_arg
+ update_cache_dir updated upper upto url usage use_age used
+ user users_copies utf8_rc uuid v v1 v2 val
+ value value_max valued var var_name vault vault_locked ver
+ verb verdict version via via_tmux w w1 w2
+ w3 w5 wait waited wakes want warn was
+ weight what when where wholesale why width window
+ with_sig within witness witness_file wk woke word words
+ wrap_w wrc writer writes written wt wt_base wt_base_dir
+ wt_base_name wt_branch wt_common wt_count wt_dir wt_dirty wt_json wt_listing
+ wt_name wt_real wt_root wt_shown wt_task wt_them wt_top wt_untracked
+ x xy y y1 y2 yes zsh_completion_dirs zsh_dir
 '
 _cs_exported=$(compgen -e)
 for _cs_name in $_cs_exported; do
@@ -20651,6 +20651,7 @@ _fence_refusal() {
         printf '%s: fenced jobs require working sandbox-exec on macOS (platform %s)\n' "$1" "$(uname -s)"
         return 0
     fi
+    _fence_policy "$@" || return 0
     return 1
 }
 
@@ -20660,6 +20661,85 @@ _fence_check() {
         error "$why"
     fi
 }
+
+_fence_tier() {
+    local file="$2" key
+    [ -e "$file" ] || [ -L "$file" ] || return 0
+    if [ ! -f "$file" ] || [ -L "$file" ] || ! jq -se 'length == 1 and (.[0]|type=="object")' "$file" >/dev/null 2>&1; then
+        echo "$1: cannot verify $file"
+        return 1
+    fi
+    key=$(_unattended_weakening_key "$file" "$3") || key=invalid
+    if [ -z "$key" ]; then
+        key=$(jq -r 'if (.sandbox // {} | has("excludedCommands")) then "sandbox.excludedCommands"
+          elif has("sandbox") then "sandbox"
+          elif has("hooks") then "hooks"
+          elif has("disableAllHooks") or has("allowManagedHooksOnly") or has("allowedHttpHookUrls")
+            or has("env") or has("permissions") or has("enabledPlugins") then "unverified policy"
+          else "" end' "$file") || key=invalid
+    fi
+    [ -z "$key" ] || { echo "$1: $key in $file"; return 1; }
+}
+
+_fence_policy() (
+    local name="$1" folder dir root p file managed prefs group gen writes w
+    folder=$(cd -P -- "$2" && /bin/pwd -P) || { echo "$name: cannot resolve member"; return 1; }
+    if [ -e "$folder/.cs/claude-config" ] || [ -L "$folder/.cs/claude-config" ]; then
+        echo "$name: cannot verify ownership of .cs/claude-config"
+        return 1
+    fi
+    dir=$(_claim_dir "$3") && root=$(_claim_checkout "$dir") && gen=$(_claim_generation "$dir") &&
+        writes=$(_claim_writes "$3") || { echo "$name: cannot verify fenced claim"; return 1; }
+    group=${3##*/}; group=${group%@*}
+    file="$SESSIONS_ROOT/$group/.cs/local/group/outside"
+    if [ -e "$file" ] || [ -L "$file" ]; then
+        echo "$name: group outside grants are disabled"
+        return 1
+    fi
+    p="$folder"
+    while [ "$p" != "$root" ]; do
+        [ -n "$p" ] || { echo "$name: member outside checkout"; return 1; }
+        if [ -e "$p/.git" ] || [ -L "$p/.git" ]; then
+            echo "$name: intervening .git at $p"
+            return 1
+        fi
+        p=${p%/*}
+    done
+    _claim_fenced_repo "${3%%/*}" "$root" "$name" 2>&1 || return 1
+    _claim_descriptor "$root" "$group" "${3##*@}" "$name" "$gen" <(printf '%s\n' "$writes" | tr '\n' '\000') |
+        cmp -s - "$dir/claim" || { echo "$name: changed launch descriptor"; return 1; }
+    while IFS= read -r w; do
+        case "/$w/" in */../*|*/./*|*/.git/*|*/.claude/*|*/.cs/*|//*)
+            echo "$name: unsafe write entry $w"; return 1 ;;
+        esac
+        p="$root/${w%/}"
+        while [ "$p" != "$root" ]; do
+            [ ! -L "$p" ] && [ ! -e "$p/.git" ] && [ ! -L "$p/.git" ] ||
+                { echo "$name: unresolved write entry $w"; return 1; }
+            p=${p%/*}
+        done
+        case "$root$folder$w$dir" in *'['*|*']'*|*'*'*|*'?'*|*$'\n'*|*$'\r'*)
+            echo "$name: unsafe sandbox pattern"; return 1 ;;
+        esac
+    done <<< "$writes"
+    managed=$(_unattended_managed_dir)
+    prefs=$(_unattended_managed_prefs_dir)
+    for file in "$prefs/com.anthropic.claudecode.plist" "$prefs/$(id -un)/com.anthropic.claudecode.plist"; do
+        if [ -e "$file" ] || [ -L "$file" ]; then echo "$name: cannot verify $file"; return 1; fi
+    done
+    for file in "$managed/managed-settings.json" "$managed/managed-settings.d/"*.json; do
+        _fence_tier "$name" "$file" managed || return 1
+    done
+    _fence_tier "$name" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" user || return 1
+    p=$folder
+    while :; do
+        for file in "$p/.claude/settings.json" "$p/.claude/settings.local.json"; do
+            _fence_tier "$name" "$file" project || return 1
+        done
+        [ "$p" != "$root" ] || break
+        p=${p%/*}
+    done
+)
 # Captured functions here print and return codes and never warn or exit; the
 # caller does.
 
@@ -28228,9 +28308,12 @@ _launch_fenced_seed() {  # session, records, token
 # asked about here.
 _launch_checkout_gate() {  # session_name, session_dir, unattended, [first, spawn token]
     local name="$1" dir="$2" unattended="${3:-}" first="${4:-}" token="${5:-}"
-    local rec rc=0 group job member taker cdir ref why top held answer=""
+    local rec rc=0 kind group job member taker cdir ref why top held answer=""
     if [ -z "$first" ]; then
         local fenced_job="${_CS_FENCED_OPEN:-}"
+        if [ -n "${_CS_FENCED_REF:-}" ]; then
+            _fence_check "$name" "$dir" "$_CS_FENCED_REF"
+        fi
         if [ -z "$fenced_job" ]; then
             fenced_job=$(_claim_fenced_job_of "$name") || {
                 [ "$?" != 1 ] || exit 1
@@ -28255,6 +28338,12 @@ _launch_checkout_gate() {  # session_name, session_dir, unattended, [first, spaw
                 _fence_check "$name" "$dir" "$_CS_FENCED_REF"
                 return 0
             fi
+            while IFS=$'\037' read -r kind group job member taker cdir; do
+                if [ "$kind" = fenced ] && [ "$taker" = "$name" ]; then
+                    ref=$(_claim_ref_of "$cdir") || error "invalid claim folder: $cdir"
+                    _fence_check "$name" "$dir" "$ref"
+                fi
+            done <<< "$rec"
             _claim_refuse_fenced "$name" "$rec"
             rec=$(_claim_select "$rec" claim) || return 0
             IFS=$'\037' read -r _ group job member taker cdir <<< "$rec"
@@ -28789,6 +28878,7 @@ EOF
                     [ "$_CS_FENCED_OPEN" = "$_spawner/$_seed_job" ] && [ "$_spawn_token" = "$_seed_token" ] \
                         || error "fenced seed changed; job not taken"
                     [ "$force" != true ] || error "a forced open cannot take fenced job $_CS_FENCED_OPEN"
+                    _fence_check "$session_name" "$session_dir" "$_CS_FENCED_REF"
                     if [ "$_seed_taken" != own ]; then
                         _claim_take "$_CS_FENCED_REF" "$_spawner" "$_seed_job" spawn "$session_name" "$_CS_FENCED_GENERATION" "$_seed_token" \
                             || {
