@@ -453,6 +453,58 @@ cs_checkout_sessions() {  # folder -> names, or rc 2 when unknown
     return 0
 }
 
+# Two NUL-terminated sets relative to the same physical top. Compare
+# stat identities (the same device/inode test as -ef) until a missing
+# component requires conservative Unicode comparison. Never follow links
+# out of a grant. A hard-linked leaf can also alias a different parent.
+_writesets_overlap() {  # top, left, right -> 0 pair, 1 disjoint, 2 unknown
+    local rc=0
+    perl -Mstrict -Mfeature=fc,unicode_strings -MUnicode::Normalize=NFD -MEncode=decode,FB_CROAK -e '
+        $SIG{__DIE__} = sub { exit 2 };
+        my $top = shift;
+        sub entries {
+            open my $fh, "<:raw", shift or die;
+            local $/ = "\0";
+            my @list;
+            while (defined(my $name = <$fh>)) {
+                chomp $name or die;
+                die if $name =~ m{^/|//};
+                my ($path, @parts) = ($top);
+                for my $part (split m{/}, $name) {
+                    die if $part eq "." || $part eq ".." || !length $part;
+                    $path .= "/$part";
+                    my @st = lstat $path;
+                    die if @st ? -l _ : !$!{ENOENT};
+                    my $id = @st ? "$st[0]:$st[1]" : "";
+                    push @parts, [$id, fc(NFD(decode("UTF-8", $part, FB_CROAK)))];
+                }
+                die unless @parts;
+                push @list, [$name, \@parts];
+            }
+            close $fh or die;
+            return @list;
+        }
+        my @a = entries(shift);
+        my @b = entries(shift);
+        for my $a (@a) {
+            PAIR: for my $b (@b) {
+                my ($x, $y) = ($a->[1], $b->[1]);
+                unless ($x->[-1][0] ne "" && $x->[-1][0] eq $y->[-1][0]) {
+                    for (my $i = 0; $i < @$x && $i < @$y; ++$i) {
+                        my $k = ($x->[$i][0] && $y->[$i][0]) ? 0 : 1;
+                        next PAIR if $x->[$i][$k] ne $y->[$i][$k];
+                    }
+                }
+                print "$a->[0]\037$b->[0]\n";
+                exit 0;
+            }
+        }
+        exit 1;
+    ' -- "$1" "$2" "$3" 2>/dev/null || rc=$?
+    [ "$rc" -le 1 ] || return 2
+    return "$rc"
+}
+
 # Check the actual member key as well as Git discovery: a sessions root
 # inside a larger repository can make these disagree.
 _claim_fenced_repo() (  # key, top, member
