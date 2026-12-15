@@ -1672,7 +1672,7 @@ _claim_matching_token() {  # dir, generation, [release]
     token="$SESSIONS_ROOT/.checkouts/.takers/$member"
     if ! _claim_listable "${token%/*}"; then
         if [ "${3:-}" = release ] && { [ -e "${token%/*}" ] || [ -L "${token%/*}" ]; }; then
-            warn "Warning: cannot check $token. Only after confirming all writers stopped and the token still names $ref generation $2, remove it with: rm -- $(printf '%q' "$token")" >&2
+            warn "Warning: cannot check $token. Only after confirming all writers stopped and the token still names $ref generation $2 member-id $member_id, remove the unchanged token with: rm -- $(printf '%q' "$token")" >&2
         fi
         return 0
     fi
@@ -1756,7 +1756,7 @@ _claim_token_detail() {  # token path, diagnostics only
             "${owner%@*}" "${owner#*@}" "${owner#*@}" "${owner%@*}" >&2
         return 0
     fi
-    printf 'Taker token %s points to %s (generation %s).\n' "$1" "$dir" "$generation" >&2
+    printf 'Taker token %s points to %s (generation %s, member-id %s).\n' "$1" "$dir" "$generation" "$token_id" >&2
     local rc=0
     _claim_read "$dir" >/dev/null || rc=$?
     if [ "$rc" = 3 ] && [ "$(_claim_generation "$dir")" = "$generation" ] \
