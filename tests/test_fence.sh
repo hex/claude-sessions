@@ -547,4 +547,17 @@ JSON
 )
 
 run_test test_fence_tiers
+
+test_fence_skip_switches() (
+    _fixture || return 1
+    local flag rc why
+    for flag in --dangerously-skip-permissions --allow-dangerously-skip-permissions --permission-mode=bypassPermissions '--permission-mode bypassPermissions'; do
+        rc=0
+        why=$(CLAUDE_CODE_BIN="claude $flag" _fence_refusal game "$member" "$ref") || rc=$?
+        assert_eq 0 "$rc" "refuse $flag" || return 1
+        [[ "$why" = *CLAUDE_CODE_BIN* ]] || return 1
+    done
+)
+
+run_test test_fence_skip_switches
 report_results
