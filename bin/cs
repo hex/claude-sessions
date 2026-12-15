@@ -20921,7 +20921,7 @@ _job_send() {  # id
             _job_send_mail "$jobdir" "$id"
             return 0
         done <<< "$sessions"
-        _group_consents "$_GROUP_NAME" "$_JOB_MEMBER" || error "cs -group job-send: $_JOB_MEMBER has not consented to spawn for fenced job $_GROUP_NAME/$id. In $_GROUP_NAME, close all open jobs for $_JOB_MEMBER, including this one (/job close $id), then /group remove $_JOB_MEMBER. Run cs -group add $_JOB_MEMBER --consent yes and recreate this job with cs -group job-new."
+        _group_consents "$_GROUP_NAME" "$_JOB_MEMBER" || error "cs -group job-send: $_JOB_MEMBER has not consented to spawn for fenced job $_GROUP_NAME/$id. In $_GROUP_NAME, close all open jobs for $_JOB_MEMBER, including this one (cs -group job-close $id), then cs -group rm $_JOB_MEMBER. Run cs -group add $_JOB_MEMBER --consent yes and recreate this job with cs -group job-new."
         if _claim_select "$writer" fenced "$_GROUP_NAME" "$id" >/dev/null; then held=1; fi
         spawn=1
     else
