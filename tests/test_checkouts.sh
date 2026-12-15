@@ -1054,7 +1054,7 @@ test_release_beside_unknown() (
     echo keep > "$base/fenced/state" || return 1
     out=$(_claim_release "$key/fenced/studio@paint" studio paint 2>&1) || rc=$?
     assert_eq 0 "$rc" "own reservation released" || return 1
-    assert_eq "" "$out" "no false failure" || return 1
+    assert_eq "Warning: cannot classify reservation in $base/fenced/unknown" "$out" "no false failure" || return 1
     assert_not_exists "$base/fenced/studio@paint" "own facts gone" || return 1
     assert_eq unknown "$(cat "$base/fenced/unknown/claim")" "unknown untouched" || return 1
     assert_eq keep "$(cat "$base/fenced/state")" "shared history retained" || return 1
