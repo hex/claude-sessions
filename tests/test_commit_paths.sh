@@ -2129,7 +2129,7 @@ SH
 
 test_fenced_replay() (
     _parallel_jobs || return 1
-    local store id sha dir="$history/studio@game" f pass branch gen
+    local store id sha dir="$history/studio@game" f pass branch gen before="" facts
     branch=$(git -C "$REPO" symbolic-ref HEAD) || return 1
     gen=$(_claim_generation "$dir") || return 1
     store=$(_receipt_store)
@@ -2147,17 +2147,26 @@ test_fenced_replay() (
     : > "$TEST_TMPDIR/named"
     for pass in first repeated; do
         _commit_paths -m game --job studio/game
+        assert_eq 1 "$RC" "$pass empty submission" || return 1
+        assert_eq "Error: no paths on stdin; nothing committed" "$ERR" "$pass replay diagnostic" || return 1
         assert_not_exists "$store/active" "$pass recovery" || return 1
         assert_eq "$sha" "$(cat "$dir/commits")" "single commit" || return 1
         assert_eq "$sha" "$(cat "$history/head")" "head repaired" || return 1
         assert_not_exists "$dir/unrestored" "mark removed" || return 1
         assert_eq README "$(tr -d '\000' < "$dir/differs")" "difference" || return 1
         for f in left differs commits; do
-            cmp -s "$store/$id/$f" "$dir/$f" || return 1
+            cmp -s "$store/$id/$f" "$dir/$f" || { echo "  FAIL: $pass replay changed $f"; return 1; }
         done
         assert_eq "$branch"$'\n'"$sha"$'\n'"$gen" "$(cat "$history/state")" "$pass branch, HEAD and generation" || return 1
-        cmp -s "$store/$id/state" "$history/state" || return 1
-        cmp -s "$TEST_TMPDIR/left" "$dir/left" || return 1
+        cmp -s "$store/$id/state" "$history/state" || { echo "  FAIL: $pass state differs from receipt"; return 1; }
+        cmp -s "$TEST_TMPDIR/left" "$dir/left" || { echo "  FAIL: $pass left paths differ from input"; return 1; }
+        facts=$(perl -e 'for (@ARGV) { my @s = stat or die "$_: $!"; print "@s[1,7,9]\n" }' \
+            "$dir/left" "$dir/differs" "$dir/commits" "$history/branch" "$history/head" "$history/state") || return 1
+        if [ "$pass" = first ]; then
+            before="$facts"
+        else
+            assert_eq "$before" "$facts" "repeated replay preserved inodes, sizes and mtimes" || return 1
+        fi
     done
 )
 
@@ -2202,6 +2211,17 @@ test_fenced_uncertain() (
     assert_not_exists "$store/active" "review reconciled" || return 1
     assert_file_exists "$store/$id/intent" "uncertain intent retained" || return 1
     assert_eq "$parent" "$(git -C "$REPO" rev-parse HEAD^)" "one effect" || return 1
+
+    local base="${history%/*}" ref gen
+    _parallel_close game abandoned >/dev/null || return 1
+    assert_eq "outcome: abandoned" "$(head -1 "$studio/.cs/local/jobs/game/outcome")" "close after review" || return 1
+    mkdir "$studio/.cs/local/jobs/paint" || return 1
+    printf 'docs/\0' > "$TEST_TMPDIR/grant"
+    ref="${base##*/}/fenced/studio@paint"
+    _claim_publish "${base##*/}" "$REPO" studio paint game --fenced "$TEST_TMPDIR/grant" || return 1
+    gen=$(_claim_generation "$history/studio@paint") || return 1
+    _claim_take "$ref" studio paint spawn game "$gen" || return 1
+    assert_eq "$gen" "$(_claim_taken_field "$history/studio@paint" generation)" "take after review" || return 1
 )
 
 run_test test_fenced_uncertain
@@ -2289,7 +2309,7 @@ test_fenced_retained_completion() (
     assert_eq "commit: $sha" "$(grep '^commit:' "$studio/.cs/local/jobs/game/outcome")" "no duplicate" || return 1
     _parallel_close art abandoned >/dev/null || return 1
     assert_not_exists "$history" "last release swept history" || return 1
-    cmp -s "$store/$id/completion" "$TEST_TMPDIR/saved" || return 1
+    cmp -s "$store/$id/completion" "$TEST_TMPDIR/saved" || { echo "  FAIL: release changed the sealed completion"; return 1; }
     assert_eq "studio/game $gen" "$(sed -n 3p "$store/$id/completion")" "receipt identifies released generation" || return 1
     assert_eq "0 $sha $sha" "$(head -1 "$store/$id/completion")" "retained result" || return 1
 )
