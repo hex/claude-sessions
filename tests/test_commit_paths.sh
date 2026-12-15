@@ -2146,4 +2146,47 @@ test_fenced_replay() (
 
 run_test test_fenced_replay
 
+# Interrupt the actual commit invocation before Git can move the ref.
+_interrupt_before_commit() {
+    export REAL_GIT
+    REAL_GIT=$(type -P git) || return 1
+    mkdir "$TEST_TMPDIR/tools" || return 1
+    cat > "$TEST_TMPDIR/tools/git" <<'SH'
+#!/bin/sh
+if [ "$1" = --literal-pathspecs ] && [ "$2" = commit ]; then
+    kill -KILL "$PPID"
+    exit 1
+fi
+exec "$REAL_GIT" "$@"
+SH
+    chmod +x "$TEST_TMPDIR/tools/git" || return 1
+    export PATH="$TEST_TMPDIR/tools:$PATH"
+}
+
+test_fenced_uncertain() (
+    _parallel_jobs || return 1
+    local store id parent
+    store=$(_receipt_store)
+    parent=$(cat "$history/head") || return 1
+    echo game > "$REPO/code/c.txt"
+    _interrupt_before_commit || return 1
+    _parallel_commit game
+    assert_eq 137 "$RC" "killed before ref move" || return 1
+    rm "$TEST_TMPDIR/tools/git" || return 1
+    id=$(cat "$store/active") || return 1
+    assert_eq "$parent" "$(git -C "$REPO" rev-parse HEAD)" "no move" || return 1
+    assert_not_exists "$store/$id/completion" "uncertain" || return 1
+    echo art > "$REPO/art/a.txt"
+    _parallel_commit art
+    assert_eq 1 "$RC" "peer refused" || return 1
+    assert_eq "Error: fenced operation $id is uncertain; review HEAD before using --accept-head" "$ERR" "identify operation" || return 1
+    _parallel_commit art --accept-head
+    assert_eq 0 "$RC" "reviewed parent: $ERR" || return 1
+    assert_not_exists "$store/active" "review reconciled" || return 1
+    assert_file_exists "$store/$id/intent" "uncertain intent retained" || return 1
+    assert_eq "$parent" "$(git -C "$REPO" rev-parse HEAD^)" "one effect" || return 1
+)
+
+run_test test_fenced_uncertain
+
 report_results
