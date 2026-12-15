@@ -1806,4 +1806,21 @@ test_fenced_freeze_after_close() (
 
 run_test test_fenced_freeze_after_close
 
+
+test_fenced_staging() (
+    _parallel_jobs || return 1
+    local h staged
+    h=$(cat "$history/head") || return 1
+    echo user > "$REPO/code/c.txt"
+    git -C "$REPO" add code/c.txt || return 1
+    staged=$(git -C "$REPO" rev-parse :code/c.txt) || return 1
+    echo game > "$REPO/code/c.txt"
+    _parallel_commit game
+    assert_eq 1 "$RC" "unexpected staging" || return 1
+    assert_eq "$h" "$(git -C "$REPO" rev-parse HEAD)" "no commit" || return 1
+    assert_eq "$staged" "$(git -C "$REPO" rev-parse :code/c.txt)" "keep user staging" || return 1
+)
+
+run_test test_fenced_staging
+
 report_results
