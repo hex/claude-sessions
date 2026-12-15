@@ -1267,6 +1267,16 @@ test_incomplete_launch_advice() (
     out=$(_launch_checkout_gate game "$folder" "" 2>&1) || rc=$?
     assert_eq 1 "$rc" "incomplete launch refused" || return 1
     assert_eq "Error: fenced take of studio/paint is incomplete. Do not retry or re-send. If the attempt has stopped and the job is not taken, run cs -group job-close paint --as abandoned in studio. This closes the job. Create it again with cs -group job-new." "$out" "same advice as send" || return 1
+    local hint="$out"
+    ln -s "$folder" "$SESSIONS_ROOT/alias" || return 1
+    rc=0
+    out=$(_launch_checkout_gate alias "$SESSIONS_ROOT/alias" "" 2>&1) || rc=$?
+    assert_eq 1 "$rc" "alias refused" || return 1
+    assert_eq "$hint" "$out" "same recovery through alias" || return 1
+    rc=0
+    out=$( ( _claim_take "$key/fenced/studio@paint" studio paint spawn game "$gen" retry ) 2>&1 ) || rc=$?
+    assert_eq 1 "$rc" "retry refused" || return 1
+    assert_eq "$hint" "$out" "single retry recovery" || return 1
 )
 
 run_test test_incomplete_launch_advice
