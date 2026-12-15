@@ -451,6 +451,21 @@ sha. Do not tag until every job is `success`.
 
 ### 9. Create GitHub Release
 
+Just before creating the release, ask Alex to unlock Bitwarden and keep it
+unlocked through signing. It can lock during the CI wait. Once Alex confirms,
+print the release key fingerprint and list the keys using the same socket as Step 10.
+
+```bash
+ssh-keygen -lf "${RELEASE_SIGNING_KEY:-$HOME/.ssh/release-signing.pub}" && \
+  SSH_AUTH_SOCK="${RELEASE_SIGNING_AGENT:-$HOME/Library/Containers/com.bitwarden.desktop/Data/.bitwarden-ssh-agent.sock}" \
+    ssh-add -l
+```
+
+Confirm that the fingerprint (the second field of the first line) exactly
+matches the second field of a line from `ssh-add -l`. If either command fails
+or the fingerprint is missing, stop and tell Alex before creating the release.
+Repeat the check after the issue is resolved. Never publish until it passes.
+
 Create a GitHub release with the approved release notes using the `gh` CLI, on
 the commit Steps 8b and 8c judged:
 
@@ -460,6 +475,9 @@ gh release create vX.Y.Z --target "$SHA" --title "vX.Y.Z" --notes "$(cat <<'EOF'
 EOF
 )"
 ```
+
+Go straight to Step 10 after creation and sign as soon as the workflow and
+asset checks pass.
 
 `--target` takes the FULL sha; a short one fails with "target_commitish is
 invalid". It pins the tag to the release commit even when another commit (a
