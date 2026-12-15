@@ -21120,7 +21120,16 @@ _job_close_verb() {  # <id> --as done|failed|abandoned
 # job <group>/<id>, closed as <outcome>; errors at the first that stays, so
 # the next close of the job releases the rest.
 _job_close_release_all() {  # group, id, outcome, claims
-    local d ref
+    local d ref last seed
+    if [ "$3" = abandoned ] && [ "$_JOB_FENCED" = yes ]; then
+        seed="$SESSIONS_ROOT/.spawn/$_JOB_MEMBER.seed"
+        last=$(_job_last_spawn_token "$SESSIONS_ROOT/$1/.cs/local/jobs/$2")
+        if [ -n "$last" ] && [ -f "$seed" ] && [ ! -L "$seed" ] \
+            && [ "$(sed -n 2p "$seed")" = "$1"$'\t'"$2" ]; then
+            _spawn_take_back_seed "$_JOB_MEMBER" "$last" \
+                || warn "Cannot remove $seed for $1/$2. Open $_JOB_MEMBER once to clear the closed job's seed." >&2
+        fi
+    fi
     while IFS= read -r d; do
         [ -n "$d" ] || continue
         ref=$(_claim_ref_of "$d") || error "invalid claim folder: $d"
