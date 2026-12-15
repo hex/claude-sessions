@@ -2008,7 +2008,7 @@ SH
     echo art > "$REPO/art/a.txt"
     _parallel_commit art
     assert_eq 1 "$RC" "peer refused after ref move" || return 1
-    assert_eq "Error: fenced operation $id is uncertain; review HEAD before using --accept-head" "$ERR" "ref moved without completion" || return 1
+    assert_eq "Error: fenced operation $id is uncertain in checkout $REPO; review HEAD there before using cs -commit-paths --job studio/game --accept-head" "$ERR" "ref moved without completion" || return 1
     assert_eq "$moved" "$(git -C "$REPO" rev-parse HEAD)" "no second effect" || return 1
     assert_eq "$id" "$(cat "$store/active")" "same unresolved operation" || return 1
 )
@@ -2196,7 +2196,7 @@ test_fenced_uncertain() (
     echo art > "$REPO/art/a.txt"
     _parallel_commit art
     assert_eq 1 "$RC" "peer refused" || return 1
-    assert_eq "Error: fenced operation $id is uncertain; review HEAD before using --accept-head" "$ERR" "identify operation" || return 1
+    assert_eq "Error: fenced operation $id is uncertain in checkout $REPO; review HEAD there before using cs -commit-paths --job studio/game --accept-head" "$ERR" "identify operation" || return 1
     _parallel_commit art --accept-head
     assert_eq 0 "$RC" "reviewed parent: $ERR" || return 1
     assert_not_exists "$store/active" "review reconciled" || return 1
@@ -2223,7 +2223,7 @@ test_fenced_uncertain_take() (
     id=$(cat "$(_receipt_store)/active") || return 1
     out=$(_claim_take "$ref" studio paint spawn art "$gen" 2>&1) || rc=$?
     assert_eq 1 "$rc" "no new take" || return 1
-    assert_eq "Error: fenced operation $id is uncertain; review HEAD before using --accept-head" "$out" "take names operation" || return 1
+    assert_eq "Error: fenced operation $id is uncertain in checkout $REPO; review HEAD there before using cs -commit-paths --job studio/game --accept-head" "$out" "take names operation" || return 1
     assert_not_exists "$history/studio@paint/taken" "untaken" || return 1
     assert_not_exists "$SESSIONS_ROOT/.checkouts/.takers/art" "no token" || return 1
 )
@@ -2240,7 +2240,12 @@ test_fenced_uncertain_close() (
     id=$(cat "$(_receipt_store)/active") || return 1
     out=$(_parallel_close art abandoned 2>&1) || rc=$?
     assert_eq 1 "$rc" "peer close refused" || return 1
-    assert_eq "Error: fenced operation $id is uncertain; review HEAD before using --accept-head" "$out" "close names operation" || return 1
+    assert_eq "Error: fenced operation $id is uncertain in checkout $REPO; review HEAD there before using cs -commit-paths --job studio/game --accept-head" "$out" "close names operation" || return 1
+    local base="${history%/*}"
+    rc=0
+    out=$(_claim_resume_operation "${base##*/}" "" yes 2>&1) || rc=$?
+    assert_eq 1 "$rc" "missing lock refuses recovery" || return 1
+    assert_eq "Error: cannot lock checkout $REPO for fenced operation $id; review HEAD there before using cs -commit-paths --job studio/game --accept-head" "$out" "lock names checkout and owning job" || return 1
     assert_not_exists "$studio/.cs/local/jobs/art/outcome" "no outcome" || return 1
     assert_file_exists "$history/studio@art/claim" "peer reserved" || return 1
 )
