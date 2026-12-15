@@ -1240,6 +1240,11 @@ _job_close() (  # group, id, asked outcome
         lock=""
     fi
     if [ -n "$generation" ]; then
+        # No replay without the same lock used by the helper, even if the
+        # checkout disappeared and an ordinary close could proceed.
+        local no_lock=""
+        [ -n "$lock" ] || no_lock=yes
+        _claim_resume_operation "${ref%%/*}" "" "$no_lock"
         [ "$(_claim_generation "$dir")" = "$generation" ] && grep -Fxq "generation: $generation" "$dir/claim" \
             || error "reservation changed while closing $group/$id"
         if _job_closed "$jobdir"; then
