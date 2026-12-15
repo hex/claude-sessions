@@ -1152,4 +1152,22 @@ test_printed_stale_recovery() (
 
 run_test test_printed_stale_recovery
 
+test_retire_before_token() (
+    local folder key base dir gen out rc=0
+    _reservation_fixture || return 1
+    _reserve paint game art/ || return 1
+    dir="$base/fenced/studio@paint"
+    gen=$(_claim_generation "$dir") || return 1
+    mkdir "$dir/snapshot" || return 1
+    out=$(_claim_take "$key/fenced/studio@paint" studio paint spawn game "$gen" 2>&1) || rc=$?
+    assert_eq 1 "$rc" "cannot retire snapshot" || return 1
+    assert_eq "Error: cannot retire the previous snapshot in $dir" "$(printf '%s\n' "$out" | tail -1)" "retirement failed" || return 1
+    assert_not_exists "$SESSIONS_ROOT/.checkouts/.takers/game" "no leaked token" || return 1
+    rmdir "$dir/snapshot" || return 1
+    _claim_take "$key/fenced/studio@paint" studio paint spawn game "$gen" || return 1
+    assert_file_exists "$dir/taken" "retry succeeds" || return 1
+)
+
+run_test test_retire_before_token
+
 report_results
