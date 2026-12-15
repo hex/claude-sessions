@@ -3647,4 +3647,27 @@ test_job_close_describes_fenced_file() (
 
 run_test test_job_close_describes_fenced_file
 
+test_fenced_failed_take_recovery() (
+    local dir out token rc=0 seed="$CS_SESSIONS_ROOT/.spawn/game.seed" hint
+    _fenced_game_job || return 1
+    _in_group studio job-send paint >/dev/null || return 1
+    dir="$(_claim_dir "$CS_SESSIONS_ROOT/game")/fenced/studio@paint"
+    token=$(sed -n 1p "$seed") || return 1
+    mkdir "$dir/snapshot" || return 1
+    out=$(CS_UNATTENDED=1 CS_SPAWN_TOKEN="$token" "$CS_BIN" game </dev/null 2>&1) || rc=$?
+    rmdir "$dir/snapshot" || return 1
+    assert_eq 1 "$rc" "failed after token" || return 1
+    hint="Error: fenced take of studio/paint is incomplete; do not retry or re-send. After the attempt stops, run in studio: cs -group job-close paint --as abandoned"
+    assert_eq "$hint" "$(printf '%s\n' "$out" | tail -1)" "recovery on failure" || return 1
+    rc=0
+    out=$(_in_group studio job-send paint 2>&1) || rc=$?
+    assert_eq 1 "$rc" "no futile re-send" || return 1
+    assert_eq "$hint" "$out" "same recovery" || return 1
+    assert_eq "$token" "$(sed -n 1p "$seed")" "seed unchanged" || return 1
+    _in_group studio job-close paint --as abandoned >/dev/null || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/.checkouts/.takers/game" "close clears token" || return 1
+)
+
+run_test test_fenced_failed_take_recovery
+
 report_results
