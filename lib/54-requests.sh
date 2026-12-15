@@ -56,6 +56,48 @@ _request_codec() {
         my $id="$launch.$seq";
         my $dest="$slot/$id";
         my %r=(version=>1,launch=>$launch,generation=>$gen,sequence=>0+$seq,action=>$action);
+        if ($mode eq "accept") {
+            my ($journal,$job)=@args;
+            die "invalid journal\n" unless -d $journal && realpath($journal) eq $journal;
+            my $bytes=bounded(regular($dest));
+            my $op="$journal/$id";
+            {
+                my $in=$json->decode($bytes);
+                die "foreign request\n" unless $in->{job} eq $job && $in->{action} eq "commit";
+                $r{action}="commit";
+                for my $field (qw(paths leave dirty)) {
+                    my $list=$in->{$field};
+                    die "bad list\n" unless ref($list) eq "ARRAY";
+                    for (@$list) {
+                        die "bad path\n" if ref || !defined || m{(?:^|/)(?:\.{0,2}|\.git)(?:/|$)|\0}i;
+                    }
+                    $r{$field}=$list;
+                }
+                for my $field (qw(shared head)) {
+                    die "bad decision\n" unless JSON::PP::is_bool($in->{$field});
+                    $r{$field}=$in->{$field};
+                }
+                $r{job}=$job;
+                $r{message}=$in->{message};
+                $r{digest}=$in->{digest};
+                die "invalid envelope\n" unless defined $r{message} && !ref($r{message}) &&
+                    $r{message} !~ /\0/ && (length($r{message}) || $r{head}) &&
+                    $r{digest} =~ /\A[a-f0-9]{64}\z/ && $json->encode(\%r) eq $bytes;
+                mkdir($op,0700) or -d $op && !-l $op or die;
+                my ($fh,$stage)=tempfile(".accept.XXXXXXXX",DIR=>$op,UNLINK=>1);
+                print {$fh} $bytes or die;
+                close $fh or die;
+                open my $owner,"<",$op or die;
+                flock($owner,2) or die;
+                if (-e "$op/request") {
+                    die "conflicting duplicate\n" unless bounded(regular("$op/request")) eq $bytes;
+                } else {
+                    rename($stage,"$op/request") or die;
+                }
+            }
+            print "$id\n";
+            exit;
+        }
         die "unsupported action\n" unless $action eq "commit";
         @r{qw(paths leave dirty shared head message job)}=(paths(\*STDIN),[],[],JSON::PP::false,JSON::PP::false,"","");
         while (@args) {
@@ -88,3 +130,4 @@ _request_codec() {
 }
 
 _request_submit() { _request_codec submit "$@"; }
+_request_accept() { _request_codec accept "$1" "$2" "$3" "$4" "$5" commit "$6" "$7"; }
