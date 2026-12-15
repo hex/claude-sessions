@@ -3470,10 +3470,14 @@ _autosave_restore_paths_ok() (  # session, snapshot, pathspecs
     local snapshot="$2" empty
     shift 2
     empty=$(git hash-object -t tree --stdin </dev/null) || exit 1
-    git diff --relative --no-renames --name-only -z "$empty" "$snapshot" -- "$@" |
+    # The raw diff from an empty tree pairs each mode header with one
+    # NUL-delimited path. A gitlink normally has a directory on disk.
+    git diff --relative --no-renames --raw -z "$empty" "$snapshot" -- "$@" |
         perl -0ne '
-            chomp;
-            my $path = $_;
+            my ($mode) = /^:000000 ([0-7]{6}) / or exit 1;
+            my $path = <STDIN>;
+            defined $path && chomp($path) or exit 1;
+            next if $mode eq "160000";
             if (lstat $path) { exit 1 if -d _ }
             elsif (!$!{ENOENT}) { exit 1 }
             while ($path =~ s{/[^/]+$}{}s) {
