@@ -179,7 +179,7 @@ case "$mode" in
             *) deny "unapproved tool" ;;
         esac
         path=$(jq -er --arg field "$field" '.tool_input[$field] | strings | select(length>0 and (test("[[:cntrl:]]")|not))' <<< "$input") || deny "missing or invalid path"
-        case "$path" in /*) ;; *) path="$folder/$path" ;; esac
+        case "$path" in /*) ;; *) deny "absolute path required" ;; esac
         case "$path/" in
             "$folder/.cs/"*) grants=("$folder/.cs/memory" "$folder/.cs/plans" "$requests") ;;
             "$folder/.claude/"*|"$root/.git/"*) deny "protected metadata" ;;
