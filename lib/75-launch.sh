@@ -295,6 +295,7 @@ _launch_seed_is_the_jobs_own() {  # session, group, id, token
 # terminal said yes to opening over, at the gate's first call. A shell
 # variable, never exported: it is this open's answer alone.
 _CS_GATE_YES=""
+_CS_FENCED_OPEN=""
 
 # Every open of <session> but its own spawned job window's asks here whether
 # a job's claim holds the checkout its folder lies in (architecture 5.6),
@@ -318,6 +319,13 @@ _CS_GATE_YES=""
 _launch_checkout_gate() {  # session_name, session_dir, unattended, [first, spawn token]
     local name="$1" dir="$2" unattended="${3:-}" first="${4:-}" token="${5:-}"
     local rec rc=0 group job member taker cdir ref why top held answer=""
+    if [ -z "$first" ]; then
+        local fenced_job="${_CS_FENCED_OPEN:-}"
+        if [ -z "$fenced_job" ]; then
+            fenced_job=$(_claim_fenced_job_of "$name") || error "cannot verify the fenced take of $name; it cannot start"
+        fi
+        [ -z "$fenced_job" ] || error "fenced job $fenced_job is taken, but the launch fence is unavailable; $name cannot start"
+    fi
     # The session lock already advertises this opener at the final gate.
     # Serialize its read with any publisher that scanned before that lock
     # appeared. A publisher creating the root later sees our session lock.

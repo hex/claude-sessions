@@ -1157,6 +1157,23 @@ _claims_of_taker() {  # session -> refs or rc 2
     printf '%s' "$results"
 }
 
+# A taken session may have moved. Resolve its claim without Git.
+_claim_fenced_job_of() {  # session -> group/id, empty when free, 2 unknown
+    local token="$SESSIONS_ROOT/.checkouts/.takers/$1" refs ref
+    [ -e "$token" ] || [ -L "$token" ] || return 0
+    refs=$(_claims_of_taker "$1") || return 2
+    while IFS= read -r ref; do
+        case "$ref" in
+            */fenced/*)
+                ref="${ref#*/fenced/}"
+                printf '%s/%s\n' "${ref%@*}" "${ref#*@}"
+                return 0
+                ;;
+        esac
+    done <<< "$refs"
+    return 2
+}
+
 # A single session may be linked from different checkouts over time.
 # Exclusive creation, independent of either checkout lock, chooses one.
 _claim_reserve_taker() {  # session, ref, generation
