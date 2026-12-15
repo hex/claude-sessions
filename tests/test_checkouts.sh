@@ -957,4 +957,46 @@ test_own_metadata_grant() (
 
 run_test test_own_metadata_grant
 
+# Observe the lock by identity, including copies on descriptors other than 9.
+_watch_claim_git() {
+    export CLAIM_TEST_LOCK="$1" CLAIM_TEST_LOG="$TEST_TMPDIR/git-locks"
+    CLAIM_TEST_GIT=$(type -P git) || return 1
+    export CLAIM_TEST_GIT
+    mkdir "$TEST_TMPDIR/wrapper" || return 1
+    cat > "$TEST_TMPDIR/wrapper/git" <<'PERL'
+#!/usr/bin/perl
+use strict;
+my @lock = stat $ENV{CLAIM_TEST_LOCK};
+if (@lock) {
+    open my $log, ">>", $ENV{CLAIM_TEST_LOG} or die;
+    print $log "called\n";
+    for my $n (3..40) {
+        open my $fd, "<&", $n or next;
+        my @s = stat $fd;
+        print $log "inherited $n\n" if @s && $s[0] == $lock[0] && $s[1] == $lock[1];
+    }
+    close $log or die;
+}
+exec $ENV{CLAIM_TEST_GIT}, @ARGV or die;
+PERL
+    chmod +x "$TEST_TMPDIR/wrapper/git" || return 1
+    export PATH="$TEST_TMPDIR/wrapper:$PATH"
+}
+
+test_publish_git_descriptors() (
+    local folder key base rc=0 out
+    _reservation_fixture || return 1
+    _watch_claim_git "$SESSIONS_ROOT/.checkouts/.mutex.lock" || return 1
+    mkdir "$folder/art" || return 1
+    echo x > "$folder/art/brush" || return 1
+    out=$(_reserve paint game art/ 2>&1) || rc=$?
+    assert_eq 1 "$rc" "dirty reservation refused" || return 1
+    assert_eq "Error: art/brush is already dirty in art/; no fenced claim published" "$out" "reason" || return 1
+    assert_eq called "$(head -1 "$CLAIM_TEST_LOG")" "Git observed" || return 1
+    assert_eq "" "$(grep '^inherited' "$CLAIM_TEST_LOG" || :)" "no claims mutex in Git" || return 1
+    _reserve sound audio music/ || return 1
+)
+
+run_test test_publish_git_descriptors
+
 report_results
