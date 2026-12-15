@@ -380,4 +380,13 @@ test_fence_reopen() (
 )
 
 run_test test_fence_reopen
+
+test_fence_stop_once() (
+    _fixture || return 1
+    _prepare_fence || return 1
+    assert_eq block "$(_guard_event Stop '{"stop_hook_active":false}' | jq -r .decision)" "first stop blocked" || return 1
+    assert_eq "" "$(_guard_event Stop '{"stop_hook_active":true}')" "second stop released" || return 1
+)
+
+run_test test_fence_stop_once
 report_results
