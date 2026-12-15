@@ -65,4 +65,31 @@ test_request_accept() (
 )
 
 run_test test_request_accept
+
+test_request_journal() (
+    local op="$journal/launch.1" out rc=0
+    _submit_example >/dev/null && _accept_example >/dev/null || return 1
+    out=$(_request_sequence "$journal" launch) || rc=$?
+    assert_eq 1 "$out" "initial protected sequence" || return 1
+    assert_eq 0 "$rc" "sequence read" || return 1
+    _request_begin "$op" abc123 || return 1
+    if _request_begin "$op" other; then return 1; fi
+    if _request_ack "$journal" launch 1; then return 1; fi
+    _request_review "$op" abcdef peer peer.4 || return 1
+    out=$(_request_status "$journal" launch 1) || return 1
+    jq -e '.operation=="launch.1" and .state=="reviewed-uncertain" and .head=="abcdef"
+        and .reviewer=="peer" and .reviewOperation=="peer.4"
+        and (has("exit") or has("commit") | not)' <<< "$out" >/dev/null || return 1
+    assert_eq 1 "$(_request_sequence "$journal" launch)" "delivery retains sequence" || return 1
+    if _request_ack "$journal" peer 1; then return 1; fi
+    if _request_finish "$op" 0 abcdef abcdef ok; then return 1; fi
+    _request_ack "$journal" launch 1 || return 1
+    assert_eq 2 "$(_request_sequence "$journal" launch)" "explicit acknowledgement" || return 1
+    assert_eq "$out" "$(_request_status "$journal" launch 1)" "retained receipt" || return 1
+    mkdir "$journal/launch.2" || return 1
+    _request_finish "$journal/launch.2" 1 - abcdef refused || return 1
+    assert_eq refused "$(_request_status "$journal" launch 2 | jq -r .diagnostic)" "stored refusal" || return 1
+)
+
+run_test test_request_journal
 report_results
