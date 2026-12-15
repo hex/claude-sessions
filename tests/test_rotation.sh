@@ -2787,6 +2787,7 @@ _delivery_line() {  # notice text
 _stop_with_ctx() {  # ctx-pct-or-empty, session_id
     if [ -n "$1" ]; then
         printf '%s\n' "$1" > "$CLAUDE_SESSION_META_DIR/local/context-pct"
+        printf '1700000000 %s\n' "$1" > "$CLAUDE_SESSION_META_DIR/local/context-pct.at"
     else
         rm -f "$CLAUDE_SESSION_META_DIR/local/context-pct"
     fi
@@ -2796,6 +2797,7 @@ _stop_with_ctx() {  # ctx-pct-or-empty, session_id
     # prints counts as delivered and a conversation is nudged or warned once;
     # the tests for a lost notice feed the hook a transcript of their own.
     local t="$CLAUDE_SESSION_DIR/transcript-$2.jsonl" out rc=0
+    touch "$t" || return 1
     out=$(jq -nc --arg s "$2" --arg t "$t" '{session_id: $s, transcript_path: $t}' | bash "$HOOKS_DIR/stop-notices.sh") || rc=$?
     [ -z "$out" ] || _delivery_line "$(jq -r '.hookSpecificOutput.additionalContext' <<< "$out")" >> "$t" 2>/dev/null
     printf '%s' "$out"
@@ -2803,8 +2805,8 @@ _stop_with_ctx() {  # ctx-pct-or-empty, session_id
 }
 
 # The two context notices stop-notices.sh hands the model, whole.
-_nudge_text() {  # reading
-    printf 'Context was at %s%% when your previous turn ended, so consider rotating this conversation; this note is carried over with the request below. Tell the user in one line, then answer the request. Once it is answered, or before it if it is large enough to need the headroom, invoke the rotate skill to distill a handoff and arm it; the user then runs /clear to continue in a fresh conversation, without leaving Claude Code. Sent once for this conversation; if now is a bad time, simply continue.' "$1"
+_nudge_text() {  # reading, optional conversation and delivery number
+    printf 'Context was at %s%% when your previous turn ended, so consider rotating this conversation; this note is carried over with the request below. Tell the user in one line, then answer the request. Once it is answered, or before it if it is large enough to need the headroom, invoke the rotate skill with argument --nudge=%s.1700000000.%s to distill a handoff and arm it; the user then runs /clear to continue in a fresh conversation, without leaving Claude Code. Sent once for this conversation; if now is a bad time, simply continue.' "$1" "${2:-$UUID_A}" "${3:-1}"
 }
 _warning_text() {  # reading, nudge threshold
     printf 'Context was at %s%% when your previous turn ended, past the comfortable-headroom mark; this note is carried over with the request below. Tell the user in one line, so they can steer toward a natural stopping point or plan a rotation, then answer the request; the rotate nudge follows at %s%%. Sent once for this conversation; no other action is needed.' "$1" "$2"
@@ -2827,7 +2829,7 @@ test_nudge_rearms_for_new_conversation() {
     _stop_with_ctx 65 "$UUID_A" >/dev/null || return 1
     local out
     out=$(_stop_with_ctx 65 "$UUID_B") || return 1
-    assert_eq "$(_nudge_text 65)" "$(stop_notice_text "$out")" "new conversation UUID re-arms the nudge" || return 1
+    assert_eq "$(_nudge_text 65 "$UUID_B")" "$(stop_notice_text "$out")" "new conversation UUID re-arms the nudge" || return 1
 }
 
 test_nudge_silent_below_threshold_and_without_signal() {
@@ -2859,7 +2861,7 @@ test_nudge_threshold_override() {
     _rot_hook_session "rot-nudge-env2"
     export CS_ROTATE_NUDGE_CTX=banana
     out=$(_stop_with_ctx 60 "$UUID_B") || { unset CS_ROTATE_NUDGE_CTX; return 1; }
-    assert_eq "$(_nudge_text 60)" "$(stop_notice_text "$out")" "non-numeric override falls back to 60" || { unset CS_ROTATE_NUDGE_CTX; return 1; }
+    assert_eq "$(_nudge_text 60 "$UUID_B")" "$(stop_notice_text "$out")" "non-numeric override falls back to 60" || { unset CS_ROTATE_NUDGE_CTX; return 1; }
     _rot_hook_session "rot-nudge-env3"
     out=$(_stop_with_ctx 59 "$UUID_A") || { unset CS_ROTATE_NUDGE_CTX; return 1; }
     unset CS_ROTATE_NUDGE_CTX
@@ -2873,7 +2875,7 @@ test_nudge_threshold_override() {
     export CS_ROTATE_NUDGE_CTX=99999999999999999999
     out=$(_stop_with_ctx 60 "$UUID_B") || { unset CS_ROTATE_NUDGE_CTX; return 1; }
     unset CS_ROTATE_NUDGE_CTX
-    assert_eq "$(_nudge_text 60)" "$(stop_notice_text "$out")" "a 64-bit-overflowing override falls back to 60" || return 1
+    assert_eq "$(_nudge_text 60 "$UUID_B")" "$(stop_notice_text "$out")" "a 64-bit-overflowing override falls back to 60" || return 1
 }
 
 # The two Stop hooks run side by side: stop-blocks.sh drains, and
@@ -3205,7 +3207,7 @@ test_ctx_warning_band_edges() {
     assert_eq "$(_warning_text 59 60)" "$(stop_notice_text "$out")" "59 is inside the band" || return 1
     _rot_hook_session "rot-warn-edge60"
     out=$(_stop_with_ctx 60 "$UUID_B") || return 1
-    assert_eq "$(_nudge_text 60)" "$(stop_notice_text "$out")" "the nudge owns exactly 60 under defaults" || return 1
+    assert_eq "$(_nudge_text 60 "$UUID_B")" "$(stop_notice_text "$out")" "the nudge owns exactly 60 under defaults" || return 1
     out=$(_stop_with_ctx 60 "$UUID_B") || return 1
     assert_eq "" "$out" "exactly the nudge threshold is outside the band even when the nudge is spent" || return 1
 }
@@ -3426,6 +3428,7 @@ run_test test_ctx_tiers_are_silent_for_a_teammate
 
 # A Stop whose input names a transcript, as Claude Code's does.
 _stop_with_ctx_and_transcript() {  # ctx-pct, session_id, transcript path
+    printf '1700000000 %s\n' "$1" > "$CLAUDE_SESSION_META_DIR/local/context-pct.at"
     printf '%s\n' "$1" > "$CLAUDE_SESSION_META_DIR/local/context-pct"
     jq -nc --arg s "$2" --arg t "$3" '{session_id: $s, transcript_path: $t}' | bash "$HOOKS_DIR/stop-notices.sh"
 }
@@ -3441,7 +3444,7 @@ test_nudge_is_repeated_once_when_the_transcript_does_not_record_it() {
     out=$(_stop_with_ctx_and_transcript 70 "$UUID_A" "$t") || return 1
     assert_eq "$(_nudge_text 70)" "$(stop_notice_text "$out")" "the first nudge goes out" || return 1
     out=$(_stop_with_ctx_and_transcript 85 "$UUID_A" "$t") || return 1
-    assert_eq "$(_nudge_text 85)" "$(stop_notice_text "$out")" "a second Stop still over the threshold repeats the nudge once" || return 1
+    assert_eq "$(_nudge_text 85 "$UUID_A" 2)" "$(stop_notice_text "$out")" "a second Stop still over the threshold repeats the nudge once" || return 1
     assert_eq "$UUID_A
 $UUID_A again" "$(cat "$CLAUDE_SESSION_META_DIR/local/rotate-nudged")" "the cursor records the repeat" || return 1
     out=$(_stop_with_ctx_and_transcript 90 "$UUID_A" "$t") || return 1
@@ -3474,7 +3477,7 @@ test_nudge_is_repeated_when_only_a_message_holds_its_words() {
     jq -nc --arg c "$(stop_notice_text "$out")" '{type: "user", message: {role: "user", content: ("you said: " + $c)}}' >> "$t"
     jq -nc --arg c "$(cat "$HOOKS_DIR/stop-notices.sh")" '{type: "user", message: {role: "user", content: [{type: "tool_result", content: $c}]}}' >> "$t"
     out=$(_stop_with_ctx_and_transcript 85 "$UUID_A" "$t") || return 1
-    assert_eq "$(_nudge_text 85)" "$(stop_notice_text "$out")" "a quoted nudge is no delivery" || return 1
+    assert_eq "$(_nudge_text 85 "$UUID_A" 2)" "$(stop_notice_text "$out")" "a quoted nudge is no delivery" || return 1
     assert_eq "$UUID_A
 $UUID_A again" "$(cat "$CLAUDE_SESSION_META_DIR/local/rotate-nudged")" "the cursor records the repeat" || return 1
 }
@@ -3522,6 +3525,86 @@ test_context_cursor_order_differs_for_the_first_send_and_the_repeat() {
     assert_eq "" "$out" "a repeat whose again line cannot be written is not sent" || return 1
     assert_eq "$UUID_B" "$(cat "$CLAUDE_SESSION_META_DIR/local/rotate-nudged")" "the cursor is still as it was" || return 1
 }
+
+_gate_expect() {  # exit, message, optional argument
+    local output rc=0
+    output=$(bash "$SCRIPT_DIR/../skills/rotate/scripts/nudge.sh" ${3+"$3"}) || rc=$?
+    assert_eq "$1 $2" "$rc $output" "rotation gate decision" || return 1
+}
+
+_gate_boundary() {
+    jq -nc --arg id "$1" '{type:"system", subtype:"compact_boundary", sessionId:$id, compactMetadata:{trigger:"auto", preTokens:90000}}'
+}
+
+_gate_fixture() {
+    _rot_hook_session gate || return 1
+    printf 'claude_session_id: %s\n' "$UUID_A" > "$CLAUDE_SESSION_META_DIR/local/state"
+    _gate_boundary "$UUID_A" > "$TEST_TMPDIR/gate.jsonl" || return 1
+    CS_ROTATE_NUDGE_CTX=70 _stop_with_ctx_and_transcript 75 "$UUID_A" "$TEST_TMPDIR/gate.jsonl"
+}
+
+test_nudge_carries_reading() {
+    local out file="$TEST_TMPDIR/gate.jsonl" record
+    _gate_fixture > "$TEST_TMPDIR/notice" || return 1
+    out=$(cat "$TEST_TMPDIR/notice")
+    assert_eq "$(_nudge_text 75)" "$(stop_notice_text "$out")" "notice identifies its reading" || return 1
+    record="$CLAUDE_SESSION_META_DIR/local/rotate-nudge.$UUID_A.1700000000.1.json"
+    assert_eq "$(jq -nc --arg s "$UUID_A" --arg t "$file" --argjson n "$(wc -c < "$file")" \
+        '{session_id:$s,transcript_path:$t,offset:$n,pct:75,mark:70,epoch:1700000000}')" \
+        "$(jq -c '{session_id,transcript_path,offset,pct,mark,epoch}' "$record")" "snapshot at Stop" || return 1
+}
+
+test_nudge_gate_mark() {
+    local arg="--nudge=$UUID_A.1700000000.1" pct
+    _gate_fixture >/dev/null || return 1
+    pct="$CLAUDE_SESSION_META_DIR/local/context-pct"
+    echo 69 > "$pct"
+    echo '1700000001 69' > "$pct.at"
+    _gate_expect 1 "Rotation refused. Context is 69%, below the 70% nudge mark." "$arg" || return 1
+    echo 70 > "$pct"
+    _gate_expect 2 "Rotation deferred. The context reading is inconsistent." "$arg" || return 1
+    echo '1700000002 70' > "$pct.at"
+    _gate_expect 0 "Rotation allowed. The nudge still applies." "$arg" || return 1
+}
+
+test_nudge_gate_boundary() {
+    local arg="--nudge=$UUID_A.1700000000.1" file="$TEST_TMPDIR/gate.jsonl"
+    _gate_fixture >/dev/null || return 1
+    _gate_boundary "$UUID_B" >> "$file" || return 1
+    _gate_expect 0 "Rotation allowed. The nudge still applies." "$arg" || return 1
+    printf '%s' "$(_gate_boundary "$UUID_A")" >> "$file"
+    _gate_expect 2 "Rotation deferred. The transcript is incomplete or unreadable." "$arg" || return 1
+    printf '\n' >> "$file"
+    _gate_expect 1 "Rotation refused. The conversation was compacted after the nudge." "$arg" || return 1
+    : > "$file"
+    _gate_expect 2 "Rotation deferred. The transcript is incomplete or unreadable." "$arg" || return 1
+}
+
+test_nudge_gate_identity() {
+    local arg="--nudge=$UUID_A.1700000000.1"
+    _gate_fixture >/dev/null || return 1
+    _gate_expect 2 "Rotation deferred. The nudge record is missing or invalid." "--nudge=$UUID_A.1700000000.2" || return 1
+    printf 'claude_session_id: %s\n' "$UUID_B" > "$CLAUDE_SESSION_META_DIR/local/state"
+    _gate_expect 2 "Rotation deferred. The nudge belongs to another conversation." "$arg" || return 1
+}
+
+test_nudge_gate_exemptions() {
+    local marker
+    _rot_hook_session exempt || return 1
+    _gate_expect 0 "Rotation allowed. No nudge to check." || return 1
+    printf 'claude_session_id: %s\n' "$UUID_A" > "$CLAUDE_SESSION_META_DIR/local/state"
+    for marker in cs.pressed cs.forced; do
+        printf '%s\n' "$UUID_A" > "$CLAUDE_SESSION_META_DIR/local/$marker"
+        _gate_expect 0 "Rotation allowed. Pressed or forced rotation." "--nudge=$UUID_A.1700000000.1" || return 1
+        unlink "$CLAUDE_SESSION_META_DIR/local/$marker" || return 1
+    done
+}
+
+run_test test_nudge_carries_reading
+run_test test_nudge_gate_mark
+run_test test_nudge_gate_boundary
+run_test test_nudge_gate_identity
+run_test test_nudge_gate_exemptions
 
 run_test test_nudge_is_repeated_once_when_the_transcript_does_not_record_it
 run_test test_nudge_is_not_repeated_once_the_transcript_records_it
