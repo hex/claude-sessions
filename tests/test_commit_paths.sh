@@ -2477,4 +2477,58 @@ test_review_clean() { _review_without_commit clean; }
 run_test test_review_empty
 run_test test_review_clean
 
+
+_request_fixture() {
+    _parallel_jobs || return 1
+    source "$SCRIPT_DIR/../lib/54-requests.sh"
+    for member in game art; do
+        mkdir -p "$SESSIONS_ROOT/$member/.cs/local/job/requests" || return 1
+    done
+    journal="$(_receipt_store)/requests"
+}
+
+_queue_change() {
+    local member="$1" path="$2" seq="$3" gen slot
+    gen=$(_claim_generation "$history/studio@$member") || return 1
+    slot=$(cd -P -- "$SESSIONS_ROOT/$member/.cs/local/job/requests" && pwd -P) || return 1
+    printf '%s\0' "$path" | _request_submit "$slot" "$REPO" "$gen" "$gen" "$seq" commit --job "studio/$member" -m "$member" >/dev/null
+}
+
+_run_change() {
+    local dir="$history/studio@$1" gen
+    gen=$(_claim_generation "$dir") || return 1
+    CS_FENCE_CLAIM="$dir/claim" CS_FENCE_GENERATION="$gen" CS_REQUEST_LAUNCH="$gen" \
+        "$BASH" "$CS_BIN" -commit-requests "$@"
+}
+
+test_request_commits() (
+    [ "$(/usr/bin/uname -s)" = Darwin ] && [ -x /usr/bin/sandbox-exec ] || return 0
+    _request_fixture || return 1
+    local h g a out rc=0
+    h=$(git -C "$REPO" rev-parse HEAD)
+    echo game > "$REPO/code/c.txt"
+    _queue_change game code/c.txt 1 || return 1
+    out=$(_run_change game) || rc=$?
+    assert_eq 0 "$rc" "runner commit" || return 1
+    g=$(jq -er .commit <<< "$out") || return 1
+    assert_eq "$h" "$(git -C "$REPO" rev-parse "$g^")" "game parent" || return 1
+    assert_eq "$out" "$(_run_change game)" "same receipt" || return 1
+    echo art > "$REPO/art/a.txt"
+    _queue_change art art/a.txt 1 || return 1
+    a=$(_run_change art | jq -er .commit) || return 1
+    assert_eq "$g" "$(git -C "$REPO" rev-parse "$a^")" "art parent" || return 1
+    _run_change art ack 1 || return 1
+    _parallel_close game done >/dev/null || return 1
+    echo second > "$REPO/art/a.txt"
+    _queue_change art art/a.txt 2 || return 1
+    out=$(_run_change art | jq -er .commit) || return 1
+    assert_eq "$a" "$(git -C "$REPO" rev-parse "$out^")" "after close" || return 1
+    _run_change art ack 2 || return 1
+    git -C "$REPO" commit --allow-empty -qm outside || return 1
+    echo third > "$REPO/art/a.txt"
+    _queue_change art art/a.txt 3 || return 1
+    _run_change art | jq -e '.exit==1 and (.diagnostic|contains("HEAD is"))' >/dev/null || return 1
+)
+
+run_test test_request_commits
 report_results
