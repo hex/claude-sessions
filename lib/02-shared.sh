@@ -1635,6 +1635,27 @@ _autosave_nested_sessions() {  # top, sessions root, base or snapshot
     done
 }
 
+# Overlay checkout can unlink a file to make room for a directory.
+# Inspect every scoped snapshot path, even those unchanged since HEAD.
+_autosave_restore_paths_ok() (  # session, snapshot, pathspecs
+    set -o pipefail
+    cd -- "$1" || exit 1
+    local snapshot="$2" empty
+    shift 2
+    empty=$(git hash-object -t tree --stdin </dev/null) || exit 1
+    git diff --relative --no-renames --name-only -z "$empty" "$snapshot" -- "$@" |
+        perl -0ne '
+            chomp;
+            my $path = $_;
+            if (lstat $path) { exit 1 if -d _ }
+            elsif (!$!{ENOENT}) { exit 1 }
+            while ($path =~ s{/[^/]+$}{}s) {
+                if (lstat $path) { exit 1 unless -d _ }
+                elsif (!$!{ENOENT}) { exit 1 }
+            }
+        '
+)
+
 # Recheck the same set when the printed command runs. A renamed link can
 # change walk order, and two links may denote one member. Vault mounts can
 # be offline when the session reopens, so only member names participate.

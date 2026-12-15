@@ -272,12 +272,16 @@ _crash_scan() {
 # Print shell-quoted arguments, preserving git's pathspec backslashes.
 # update-ref has no pathspec: discard only the exact snapshot inspected.
 _crash_commands() {
-    local git_cmd scope discard check why="" note="" restore
+    local git_cmd scope discard check why="" note="" restore paths_check shared="$_cs_shared"
     printf -v git_cmd 'git -C %q' "$SESSION_DIR"
     printf -v scope ' %q' "${CRASH_PATHS[@]}"
+    [[ "$shared" == /* ]] || shared="$PWD/$shared"
+    printf -v paths_check "bash -c '. \"\$1\" && shift && _autosave_restore_paths_ok \"\$@\"' _ %q %q %q" "$shared" "$SESSION_DIR" "$SNAPSHOT"
     discard="$git_cmd update-ref -d $CRASH_REF $SNAPSHOT"
     if [ "$MEMBERS_OK" != 1 ]; then
         why="Nested sessions changed or could not be checked. Restore per file."
+    elif ! _autosave_restore_paths_ok "$SESSION_DIR" "$SNAPSHOT" "${CRASH_PATHS[@]}"; then
+        why="File and directory paths conflict. Restore per file."
     elif [ -z "$CURRENT_HEAD" ] && [ -z "$RECORDED_BASE" ]; then
         note="The snapshot was taken before the first commit."
         check="$git_cmd symbolic-ref -q HEAD >/dev/null && { $git_cmd rev-parse -q --verify HEAD >/dev/null; [ \$? = 1 ]; }"
@@ -300,6 +304,7 @@ To discard the snapshot once reviewed, run: $discard"
     restore="$restore; elif [ \"\$snapshot\" != $SNAPSHOT ]; then echo 'REFUSED: the snapshot changed. Reopen the session.'"
     restore="$restore; elif ! $MEMBERS_CHECK; then echo 'REFUSED: nested sessions changed or could not be checked. Restore per file.'"
     restore="$restore; elif ! { $check; }; then echo 'REFUSED: HEAD changed in this session. Restore per file.'"
+    restore="$restore; elif ! $paths_check$scope; then echo 'REFUSED: File and directory paths conflict. Restore per file.'"
     restore="$restore; else $git_cmd checkout $CRASH_REF --$scope && $discard; fi"
     CRASH_CONTEXT="$CRASH_CONTEXT
 ${note:+$note$'\n'}To restore, run: $restore
