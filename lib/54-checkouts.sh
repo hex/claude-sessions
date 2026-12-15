@@ -800,7 +800,25 @@ _claim_shared() {  # claim dir
 }
 
 # The fact files a claim folder can hold beside claim, each removed by name.
-_CLAIM_FACTS="taken snapshot head branch commits left differs shared unrestored"
+_CLAIM_FACTS=".generation taken snapshot head branch commits left differs shared unrestored"
+
+# Keep legacy claim bytes stable. The sidecar precedes the claim link,
+# so a reader never treats a staged generation alone as a reservation.
+_claim_generation() {  # claim dir
+    local value
+    [ -f "$1/claim" ] && [ ! -L "$1/claim" ] || return 1
+    [ -f "$1/.generation" ] && [ ! -L "$1/.generation" ] || return 1
+    value=$(cat "$1/.generation") || return 1
+    case "$value" in *[!0-9a-f]*) return 1 ;; esac
+    [ "${#value}" = 32 ] || return 1
+    printf '%s\n' "$value"
+}
+
+_claim_new_generation() {
+    perl -e 'open my $f, "<", "/dev/urandom" or die;
+        read($f, my $bytes, 16) == 16 or die;
+        print unpack("H*", $bytes), "\n"'
+}
 
 # The group and job a claim file names, as "<group>\037<job>"; rc 1 when it
 # names none.
@@ -928,6 +946,7 @@ _claim_publish() {  # key, toplevel, group, job, member
         esac
         printf '%s\n' "cs publishes the claim of job $3/$4 in $dir, which holds $foreign cs did not write" >&2
     fi
+    cs_write_atomic "$dir/.generation" _claim_new_generation || error "cannot write $dir/.generation"
     stage=$(mktemp "$dir/.claim.XXXXXX") || error "cannot stage a claim in $dir"
     if ! printf 'group: %s\njob: %s\nmember: %s\npath: %s\n' "$3" "$4" "$5" "$top" > "$stage" \
         || ! ln -- "$stage" "$dir/claim" 2>/dev/null; then
