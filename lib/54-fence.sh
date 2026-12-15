@@ -220,14 +220,24 @@ _fence_settings_json() {
 
 _fence_launch_args() {
     local folder root dir gen writes launch nonce
-    [ -n "${2:-}" ] || return 0
+    local refs candidate taken_ref=""
+    refs=$(_claims_of_taker "$1") || return 1
+    while IFS= read -r candidate; do
+        case "$candidate" in
+            */fenced/*)
+                [ -z "$taken_ref" ] || return 1
+                taken_ref=$candidate ;;
+        esac
+    done <<< "$refs"
+    [ -z "${2:-}" ] || [ "$2" = "$taken_ref" ] || return 1
+    [ -n "$taken_ref" ] || return 0
     folder=$(cd -P -- "$SESSIONS_ROOT/$1" && /bin/pwd -P) &&
-        dir=$(_claim_dir "$2") && gen=$(_claim_generation "$dir") &&
-        root=$(_claim_checkout "$dir") && writes=$(_claim_writes "$2") &&
+        dir=$(_claim_dir "$taken_ref") && gen=$(_claim_generation "$dir") &&
+        root=$(_claim_checkout "$dir") && writes=$(_claim_writes "$taken_ref") &&
         [ "$(_claim_taken_field "$dir" session)" = "$1" ] &&
         [ "$(_claim_taken_field "$dir" generation)" = "$gen" ] &&
         launch=$(_claim_taken_field "$dir" launch) && [ -n "$launch" ] &&
-        [ ! -L "$dir/fence.json" ] && _fence_policy "$1" "$folder" "$2" &&
+        [ ! -L "$dir/fence.json" ] && _fence_policy "$1" "$folder" "$taken_ref" &&
         nonce=$(_claim_new_generation) && [ ! -L "$dir/fence.launch" ] &&
         cs_write_atomic "$dir/fence.launch" echo "$nonce" &&
         rm -f -- "$dir/fence.ready" &&

@@ -197,28 +197,28 @@ _CS_LOCAL_NAMES='
  stops store store_real stored stored_names strip_name stripped stuck
  sub subbin subfolder submodules subrc suffix sum sums
  switched system sz t tab table tag tag_filter
- tags tail taken taker tampered tarball target target_backend
- target_dir target_files targets task task_branch task_count tasks text
- them theme thread through tid tier timeline timeline_branch
- timeline_file timeout timer tip tips_rc title tmp tmpdir
- to todo tok token token_id tokens toks tool
- tools top total tracked tracked_tree_is_ours trailers transcript transcripts
- trash_cmd trash_err trash_paths trashed tree tries trimmed trip
- trusted try ts tty tui_bin tui_flags tui_output typed
- unattended unchanged uncopied unpinned unpinned_files unread unreadable unresolved
- unruled unsigned untargeted until untracked untracked_count untracked_listing untrusted
- unusable_age up update_arg update_cache_dir updated upper upto url
- usage use_age used user users_copies utf8_rc uuid v
- v1 v2 val value value_max valued var var_name
- vault vault_locked ver verb verdict version via via_tmux
- w w1 w2 w3 w5 wait waited wakes
- want warn was weight what when where whole
- wholesale why width window with_sig within witness witness_file
- wk woke word words wrap_w wrc writer writes
- written wt wt_base wt_base_dir wt_base_name wt_branch wt_common wt_count
- wt_dir wt_dirty wt_json wt_listing wt_name wt_real wt_root wt_shown
- wt_task wt_them wt_top wt_untracked x xy y y1
- y2 yes zsh_completion_dirs zsh_dir
+ tags tail taken taken_ref taker tampered tarball target
+ target_backend target_dir target_files targets task task_branch task_count tasks
+ text them theme thread through tid tier timeline
+ timeline_branch timeline_file timeout timer tip tips_rc title tmp
+ tmpdir to todo tok token token_id tokens toks
+ tool tools top total tracked tracked_tree_is_ours trailers transcript
+ transcripts trash_cmd trash_err trash_paths trashed tree tries trimmed
+ trip trusted try ts tty tui_bin tui_flags tui_output
+ typed unattended unchanged uncopied unpinned unpinned_files unread unreadable
+ unresolved unruled unsigned untargeted until untracked untracked_count untracked_listing
+ untrusted unusable_age up update_arg update_cache_dir updated upper upto
+ url usage use_age used user users_copies utf8_rc uuid
+ v v1 v2 val value value_max valued var
+ var_name vault vault_locked ver verb verdict version via
+ via_tmux w w1 w2 w3 w5 wait waited
+ wakes want warn was weight what when where
+ whole wholesale why width window with_sig within witness
+ witness_file wk woke word words wrap_w wrc writer
+ writes written wt wt_base wt_base_dir wt_base_name wt_branch wt_common
+ wt_count wt_dir wt_dirty wt_json wt_listing wt_name wt_real wt_root
+ wt_shown wt_task wt_them wt_top wt_untracked x xy y
+ y1 y2 yes zsh_completion_dirs zsh_dir
 '
 _cs_exported=$(compgen -e)
 for _cs_name in $_cs_exported; do
@@ -20858,14 +20858,24 @@ _fence_settings_json() {
 
 _fence_launch_args() {
     local folder root dir gen writes launch nonce
-    [ -n "${2:-}" ] || return 0
+    local refs candidate taken_ref=""
+    refs=$(_claims_of_taker "$1") || return 1
+    while IFS= read -r candidate; do
+        case "$candidate" in
+            */fenced/*)
+                [ -z "$taken_ref" ] || return 1
+                taken_ref=$candidate ;;
+        esac
+    done <<< "$refs"
+    [ -z "${2:-}" ] || [ "$2" = "$taken_ref" ] || return 1
+    [ -n "$taken_ref" ] || return 0
     folder=$(cd -P -- "$SESSIONS_ROOT/$1" && /bin/pwd -P) &&
-        dir=$(_claim_dir "$2") && gen=$(_claim_generation "$dir") &&
-        root=$(_claim_checkout "$dir") && writes=$(_claim_writes "$2") &&
+        dir=$(_claim_dir "$taken_ref") && gen=$(_claim_generation "$dir") &&
+        root=$(_claim_checkout "$dir") && writes=$(_claim_writes "$taken_ref") &&
         [ "$(_claim_taken_field "$dir" session)" = "$1" ] &&
         [ "$(_claim_taken_field "$dir" generation)" = "$gen" ] &&
         launch=$(_claim_taken_field "$dir" launch) && [ -n "$launch" ] &&
-        [ ! -L "$dir/fence.json" ] && _fence_policy "$1" "$folder" "$2" &&
+        [ ! -L "$dir/fence.json" ] && _fence_policy "$1" "$folder" "$taken_ref" &&
         nonce=$(_claim_new_generation) && [ ! -L "$dir/fence.launch" ] &&
         cs_write_atomic "$dir/fence.launch" echo "$nonce" &&
         rm -f -- "$dir/fence.ready" &&
