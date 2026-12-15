@@ -2030,4 +2030,24 @@ test_fenced_descriptor_mismatch() (
 
 run_test test_fenced_descriptor_mismatch
 
+test_fenced_review_keeps_block() (
+    _parallel_jobs || return 1
+    local previous
+    echo 'blocked studio/art' >> "$history/state" || return 1
+    previous=$(cat "$history/state") || return 1
+    echo game > "$REPO/code/c.txt"
+    _hook pre-commit 'exit 1'
+    _parallel_commit game --accept-head
+    assert_eq 1 "$RC" "hook refused" || return 1
+    assert_eq "$previous" "$(cat "$history/state")" "no-op keeps previous block" || return 1
+    echo art > "$REPO/art/a.txt"
+    _hook pre-commit 'git add -u'
+    _parallel_commit game --accept-head
+    assert_eq 3 "$RC" "proved rollback" || return 1
+    assert_eq "$previous" "$(cat "$history/state")" "rollback keeps previous block" || return 1
+    assert_not_exists "$history/studio@game/unrestored" "proved calls dropped their marks" || return 1
+)
+
+run_test test_fenced_review_keeps_block
+
 report_results
