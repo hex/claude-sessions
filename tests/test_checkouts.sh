@@ -726,4 +726,33 @@ test_fenced_take_preconditions() (
 
 run_test test_fenced_take_preconditions
 
+test_fenced_peer_history() (
+    local folder key base a b gen head branch out rc=0
+    _reservation_fixture || return 1
+    _reserve paint game art/ || return 1
+    _reserve sound audio music/ || return 1
+    a="$key/fenced/studio@paint"
+    b="$key/fenced/studio@sound"
+    gen=$(_claim_generation "$base/fenced/studio@sound") || return 1
+    ( _claim_take "$a" studio paint spawn game "$(_claim_generation "$base/fenced/studio@paint")" ) || return 1
+    head=$(cat "$base/fenced/head") || return 1
+    branch=$(cat "$base/fenced/branch") || return 1
+    git -C "$folder" branch art "$head" || return 1
+    git -C "$folder" symbolic-ref HEAD refs/heads/art || return 1
+    out=$(_claim_take "$b" studio sound spawn audio "$gen" 2>&1) || rc=$?
+    assert_eq 1 "$rc" "branch changed at same commit" || return 1
+    assert_eq "Error: HEAD moved since cs last left the checkout at $head ($branch)" "$out" "branch mismatch" || return 1
+    git -C "$folder" symbolic-ref HEAD "$branch" || return 1
+    git -C "$folder" commit -qm paint --allow-empty || return 1
+    rc=0
+    out=$(_claim_take "$b" studio sound spawn audio "$gen" 2>&1) || rc=$?
+    assert_eq 1 "$rc" "head changed on same branch" || return 1
+    assert_eq "Error: HEAD moved since cs last left the checkout at $head ($branch)" "$out" "commit mismatch" || return 1
+    git -C "$folder" update-ref "$branch" "$head" || return 1
+    ( _claim_take "$b" studio sound spawn audio "$gen" ) || return 1
+    assert_eq "$b" "$(_claims_of_taker audio)" "matching history admitted" || return 1
+)
+
+run_test test_fenced_peer_history
+
 report_results
