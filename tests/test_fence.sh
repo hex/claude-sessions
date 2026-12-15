@@ -110,7 +110,26 @@ _prepare_fence() {
 
 test_fence_settings() (
     _fixture || return 1
-    _prepare_fence || :
+    _prepare_fence || return 1
+    _check_fence_settings
+)
+
+_check_fence_settings() {
+    local expected
+    expected=$(
+        printf '%s\n' "$top/.git" "$top/peer" "$top/peer/.cs" "$SESSIONS_ROOT/studio/.cs" \
+            "$SESSIONS_ROOT/.checkouts" "$SESSIONS_ROOT/.groups" "$member/.cs/local/pre-open" \
+            "$member/.cs/claude-config" "$member/.claude"
+        _unattended_all_but "$member/" art .cs | grep -Fxv "$member/."
+        _unattended_all_but "$member/.cs/" memory plans local
+        _unattended_all_but "$member/.cs/local/" job
+        _unattended_all_but "$member/.cs/local/job/" requests
+    ) || return 1
+    jq -e --arg expected "$expected" '
+        .sandbox.filesystem.denyWrite == ($expected|split("\n")|unique)
+        and (.hooks | keys == ["PostToolUse","PreToolUse","Stop"])
+        and ([.hooks.PreToolUse[],.hooks.PostToolUse[],.hooks.Stop[]]|map(.matcher)==["","Bash",""])
+        and ([.hooks[][] | .hooks[].timeout] == [10,10,10])' "$claim/fence.json" >/dev/null || return 1
     assert_file_exists "$claim/fence.json" "atomic settings" || return 1
     assert_eq "--settings $claim/fence.json" "${_CS_CLAUDE_ARGS[*]}" "argv" || return 1
     assert_eq "$top:game/art/" "$CS_FENCE_TOP:$CS_FENCE_WRITES" "environment" || return 1
@@ -123,7 +142,7 @@ test_fence_settings() (
         and (.permissions.deny == [$d[] as $p | "Edit","Write","NotebookEdit" | .+"(/"+$p+")"]))
       and (.hooks.PreToolUse[0].matcher=="")
       and ([.hooks[][] | .hooks[].command | contains($c)] | all)' "$claim/fence.json" >/dev/null || return 1
-)
+}
 
 run_test test_fence_settings
 
@@ -146,8 +165,25 @@ test_fence_guard() (
     out=$(_guard_event PreToolUse "$input") || return 1
     assert_eq deny "$(jq -r .hookSpecificOutput.permissionDecision <<< "$out")" "missing scratch" || return 1
     echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa > "$member/.cs/local/job/requests/.probe-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    _guard_event PostToolUse "$(jq '.tool_response.stdout="wrong"' <<< "$response")" >/dev/null || return 1
+    assert_not_exists "$claim/fence.ready" "wrong scratch result" || return 1
+    touch "$top/peer/.probe-$CS_FENCE_GENERATION" || return 1
+    _guard_event PostToolUse "$response" >/dev/null || return 1
+    assert_not_exists "$claim/fence.ready" "peer write landed" || return 1
+    unlink "$top/peer/.probe-$CS_FENCE_GENERATION" || return 1
     _guard_event PostToolUse "$response" || return 1
     assert_eq "" "$(_guard_event PreToolUse "$input")" "allowed notebook" || return 1
+    local write
+    write=$(jq -nc --arg p "$member/art/new" '{tool_name:"Write",tool_input:{file_path:$p}}')
+    assert_eq "" "$(_guard_event PreToolUse "$write")" "allowed Write" || return 1
+    touch "$HOME/file" && ln "$HOME/file" "$member/art/hard" || return 1
+    for item in '{"tool_name":"Unknown"}' '{"tool_name":"Bash","tool_input":{"dangerouslyDisableSandbox":true}}' \
+        "$(jq -nc --arg p "$member/art/hard" '{tool_name:"Write",tool_input:{file_path:$p}}')"; do
+        assert_eq deny "$(_guard_event PreToolUse "$item" | jq -r .hookSpecificOutput.permissionDecision)" "tool or hard link denied" || return 1
+    done
+    touch "$job/outcome" || return 1
+    assert_eq deny "$(_guard_event PreToolUse "$write" | jq -r .hookSpecificOutput.permissionDecision)" "job closed" || return 1
+    unlink "$job/outcome" || return 1
     ln -s "$HOME" "$member/art/link" || return 1
     for item in "$member/art/link/file" "$HOME/file" "$member/.cs/local/pre-open" ""; do
         out=$(_guard_event PreToolUse "$(jq -nc --arg p "$item" '{tool_name:"Edit",tool_input:{file_path:$p}}')") || return 1
@@ -412,6 +448,8 @@ test_fence_clean_end() (
     echo mine > "$member/art/a"
     "$BASH" "$HOOKS_DEPLOY_DIR/autosave-commits.sh" <<< "$input" || return 1
     git -C "$top" rev-parse --verify "$shadow" >/dev/null || return 1
+    out=$("$BASH" "$HOOKS_DEPLOY_DIR/session-start.sh" <<< "$input") || return 1
+    jq -e '.hookSpecificOutput.additionalContext | contains("Fenced snapshot") and contains("game/art/a")' <<< "$out" >/dev/null || return 1
     "$BASH" "$HOOKS_DEPLOY_DIR/session-end.sh" <<< "$input" >/dev/null || return 1
     assert_eq "" "$(git -C "$top" rev-parse -q --verify "$shadow")" "clean end clears matching snapshot" || return 1
     out=$("$BASH" "$HOOKS_DEPLOY_DIR/session-start.sh" <<< "$input") || return 1
@@ -442,15 +480,11 @@ run_test test_fence_early_roster
 
 test_fence_settings_coverage() (
     # A missing callback timeout must make the settings test fail.
-    _prepare_fence() {
-        HOOKS_DEPLOY_DIR=$(cd "$SCRIPT_DIR/../hooks" && pwd -P) || return 1
-        _CS_CLAUDE_ARGS=()
-        printf 'route: spawn\nsession: game\ngeneration: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nlaunch: token\n' > "$claim/taken"
-        _fence_launch_args game "$ref" || return 1
-        jq 'del(.hooks.Stop[0].hooks[0].timeout)' "$claim/fence.json" > "$claim/bad" && mv "$claim/bad" "$claim/fence.json"
-    }
+    _fixture || return 1
+    _prepare_fence || return 1
+    jq 'del(.hooks.Stop[0].hooks[0].timeout)' "$claim/fence.json" > "$claim/bad" && mv "$claim/bad" "$claim/fence.json" || return 1
     local rc=0
-    test_fence_settings >/dev/null 2>&1 || rc=$?
+    _check_fence_settings >/dev/null 2>&1 || rc=$?
     assert_eq 1 "$rc" "settings test detects missing timeout" || return 1
 )
 
