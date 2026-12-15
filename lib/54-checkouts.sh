@@ -262,6 +262,21 @@ _claim_listable() {
     [ ! -L "$1" ] && [ -d "$1" ] && [ -r "$1" ] && [ -x "$1" ]
 }
 
+# A fenced parent is a container, never a claim. Keep the path in
+# machine-readable results and explain the distinction in diagnostics.
+_claim_fenced_parent() {
+    local relative="${1#"$SESSIONS_ROOT/.checkouts/"}"
+    [ "$relative" != "$1" ] && [ "${relative#*/}" = fenced ] && _cs_checkout_key_ok "${relative%%/*}"
+}
+
+_claim_walk_problem() {  # path from _claim_folders
+    if _claim_fenced_parent "$1"; then
+        printf '%s (not a folder cs can list)\n' "$1"
+    else
+        printf '%s\n' "$1"
+    fi
+}
+
 # Both walks visit the key itself, then every possible holder in byte
 # order. Only regular shared history files and their stages are exempt.
 # Include an unreadable parent as a broken entry without descending into it.
@@ -649,7 +664,7 @@ _claim_folders() {
 # claims (_claim_folders).
 _claim_naming_job() {  # group, id
     local folders d c found=""
-    folders=$(_claim_folders) || { printf '%s\n' "$folders"; return 2; }
+    folders=$(_claim_folders) || { _claim_walk_problem "$folders"; return 2; }
     while IFS= read -r d; do
         [ -n "$d" ] || continue
         c="$d/claim"
@@ -672,7 +687,7 @@ _claim_naming_job() {  # group, id
 # names no member or this one.
 _claims_naming_member() {  # session dir
     local folders d rec rc line group job member found=""
-    folders=$(_claim_folders) || { printf '%s\n' "$folders"; return 2; }
+    folders=$(_claim_folders) || { _claim_walk_problem "$folders"; return 2; }
     while IFS= read -r d; do
         [ -n "$d" ] || continue
         rc=0
@@ -1026,6 +1041,21 @@ _claim_reserve() (  # key, top, group, job, member, entries, records
 )
 
 
+_claim_publish_problem() {  # path, checkout, local|walk
+    if _claim_fenced_parent "$1"; then
+        error "$1 is not a folder cs can list; no claim published"
+    fi
+    case "$1" in
+        "$SESSIONS_ROOT/.checkouts/"*/fenced/*)
+            _claim_ref_of "$1" >/dev/null || error "cannot classify reservation in $1"
+            ;;
+    esac
+    if [ "$3" = walk ]; then
+        error "cs cannot read the claims, as $1 cannot be read, so it cannot tell whether one holds $2; it publishes no claim"
+    fi
+    error "cs cannot read the claim on $2: the claim in $1 is unreadable or lacks a line"
+}
+
 # Publishes job <group>/<job>'s claim on the checkout <key>, whose physical
 # toplevel is <toplevel>, for <member>. Passes when the claim there names
 # this same job; refuses any other live claim there, and another claim
@@ -1082,20 +1112,13 @@ _claim_publish() {  # key, toplevel, group, job, member, [--fenced NUL-file]
         *)
             rec=$(_claim_select "$rec" broken) || rec=""
             case "$rec" in
-                broken$'\037'"$dir/fenced/"*)
-                    path="${rec#broken$'\037'}"
-                    _claim_ref_of "$path" >/dev/null || error "cannot classify reservation in $path"
-                    ;;
-            esac
-            case "$rec" in
-                broken$'\037'*) error "cs cannot read the claim on $top: the claim in ${rec#broken$'\037'} is unreadable or lacks a line" ;;
+                broken$'\037'*) _claim_publish_problem "${rec#broken$'\037'}" "$top" local ;;
             esac
             error "cs cannot read the claim on $top"
             ;;
     esac
     _claim_check_layout "$dir/fenced"
-    folders=$(_claim_folders) \
-        || error "cs cannot read the claims, as $folders cannot be read, so it cannot tell whether one holds $top; it publishes no claim"
+    folders=$(_claim_folders) || _claim_publish_problem "$folders" "$top" walk
     while IFS= read -r c; do
         [ -n "$c" ] || continue
         case "$c" in "$dir"/fenced/*) continue ;; esac
