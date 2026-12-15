@@ -1715,4 +1715,25 @@ exit 0'
 
 run_test test_fenced_failed_undo
 
+
+test_fenced_index_lost() (
+    _parallel_jobs || return 1
+    local h
+    h=$(cat "$history/head") || return 1
+    echo game > "$REPO/code/c.txt"
+    _hook pre-commit 'rm -f .git/index.lock
+mkdir .git/index.lock
+exit 1'
+    _parallel_commit game
+    assert_eq 2 "$RC" "restore blocked" || return 1
+    rmdir "$REPO/.git/index.lock" || return 1
+    rm "$REPO/.git/hooks/pre-commit" || return 1
+    echo art > "$REPO/art/a.txt"
+    _parallel_commit art
+    assert_eq 1 "$RC" "unchanged HEAD still needs review" || return 1
+    assert_eq "Error: fenced publication stopped at studio/game; review HEAD $h before using --accept-head; nothing committed" "$ERR" "lost index" || return 1
+)
+
+run_test test_fenced_index_lost
+
 report_results
