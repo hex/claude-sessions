@@ -17954,6 +17954,7 @@ _claim_reserve() (  # key, top, group, job, member, entries, records
         case "$kind" in
             "") continue ;;
             fenced)
+                [ "$peer" != "$dir" ] || error "fenced job $3/$4 is already reserved"
                 _claim_check_peer "$2" "$peer" "$group" "$job" "$member" "$tmp"
                 [ ! "$SESSIONS_ROOT/$member" -ef "$SESSIONS_ROOT/$5" ] \
                     || error "fenced job $group/$job already reserves $5's session records"
