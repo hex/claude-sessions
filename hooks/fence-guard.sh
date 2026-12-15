@@ -65,11 +65,26 @@ command -v jq >/dev/null 2>&1 || guard_failure "jq unavailable"
 mode=$1 session=$2 requests=$3 claim=$4
 
 drain() {
+    local request result conversation rc=0
     [ ! -L "$requests" ] || exit 1
     for request in "$requests"/*; do
         [ -e "$request" ] || [ -L "$request" ] || continue
         case "${request##*/}" in .*) continue ;; esac
-        exec cs -commit-requests "$session"
+        conversation=$(jq -r '.session_id // empty') || guard_failure "invalid callback"
+        result=$(CS_SESSIONS_ROOT="$sessions" CS_FENCE_CLAIM="$claim" CS_FENCE_GENERATION="$gen" \
+            CS_REQUEST_LAUNCH="$launch" CS_REQUEST_NONCE="$nonce" CS_REQUEST_SESSION="$conversation" \
+            cs -commit-requests "$session" 2>&1) || rc=$?
+        if [ "$rc" = 0 ] && [ -z "$result" ]; then return 0; fi
+        if [ "$rc" != 0 ]; then
+            [ "$result" != pending ] || return 0
+            result=$(jq -nc --arg why "${result:0:2048}" '{state:"refused",diagnostic:$why}')
+        fi
+        if [ "$mode" = post ]; then
+            jq -nc --arg receipt "$result" '{hookSpecificOutput:{hookEventName:"PostToolUse",additionalContext:$receipt}}'
+        elif ! jq -e '.state=="completed" and .exit==0' <<< "$result" >/dev/null; then
+            jq -nc --arg receipt "$result" '{decision:"block",reason:$receipt}'
+        fi
+        return 0
     done
 }
 

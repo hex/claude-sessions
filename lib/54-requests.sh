@@ -393,6 +393,10 @@ _request_run() (
         grep -Fxq "git-id: $(_claim_identity "$_request_top/.git")" "$_request_claim/claim" || exit 1
     _request_lock="$_request_top/.git/cs-commit-paths.lock"
     _cs_lock "$_request_lock" 30 || { echo pending >&2; exit 1; }
+    if [ -n "${CS_REQUEST_NONCE:-}" ]; then
+        [ "$(<"$_request_claim/fence.launch")" = "$CS_REQUEST_NONCE" ] &&
+            [ "$(<"$_request_claim/fence.ready")" = "$CS_REQUEST_NONCE" ] || exit 1
+    fi
     IFS=$'\037' read -r group job <<< "$(_claim_names "$_request_claim/claim")"
     [ "$ref" = "$key/fenced/$group@$job" ] &&
         [ "$(_claim_taken_field "$_request_claim" session)" = "$member" ] &&
