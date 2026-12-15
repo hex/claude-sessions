@@ -348,4 +348,24 @@ test_fence_absolute() (
 )
 
 run_test test_fence_absolute
+
+test_fence_grant_names() (
+    _fixture || return 1
+    local entry rc why
+    mkdir "$member/sub" || return 1
+    for entry in "game/a b/" "game/café/" "game/"; do
+        if [ "$entry" = game/ ]; then
+            unlink "$SESSIONS_ROOT/game" && ln -s "$member/sub" "$SESSIONS_ROOT/game" || return 1
+            member="$member/sub"
+        fi
+        printf '%s\0' "$entry" > "$TEST_TMPDIR/writes"
+        _claim_descriptor "$top" studio paint game aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa "$TEST_TMPDIR/writes" > "$claim/claim" || return 1
+        rc=0
+        why=$(_fence_refusal game "$member" "$ref") || rc=$?
+        assert_eq 0 "$rc" "refuse grant $entry" || return 1
+        [[ "$why" = *"$entry"* ]] || return 1
+    done
+)
+
+run_test test_fence_grant_names
 report_results
