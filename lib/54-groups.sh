@@ -1017,9 +1017,12 @@ _job_check_takeable() {  # group, id, member
     done <<< "$members"
     [ -n "$found" ] || error "job $1/$2: $3 is not a member of $1"
     _job_record "$gdir" "$2" || error "job $1/$2: $1 has no such job"
-    [ "$_JOB_FENCED" = no ] || error "fenced job $1/$2 cannot be dispatched yet"
     [ "$_JOB_MEMBER" = "$3" ] || error "job $1/$2 is for $_JOB_MEMBER, not $3"
     ! _job_closed "$gdir/.cs/local/jobs/$2" || error "job $1/$2 is closed"
+    if [ "$_JOB_FENCED" = yes ]; then
+        [ "${4:-}" != mail ] || return 3
+        error "fenced job $1/$2 cannot be dispatched yet"
+    fi
 }
 
 _job_close_verb() {  # <id> --as done|failed|abandoned
