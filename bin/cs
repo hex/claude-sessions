@@ -18371,7 +18371,9 @@ _claim_apply_completion() {  # store, operation ID
 # Called with the checkout commit lock held. Replay complete images even
 # when the new caller belongs to a different generation or another job.
 _claim_resume_operation() {  # checkout key, [accept head], [no lock], [commit history]
-    local store id
+    local store id root="$SESSIONS_ROOT/.checkouts/.operations"
+    [ -e "$root" ] || [ -L "$root" ] || return 0
+    if _claim_listable "$root" && [ ! -e "$root/$1" ] && [ ! -L "$root/$1" ]; then return 0; fi
     store=$(_claim_operation_store "$1") || error "cannot read fenced operations for $1"
     [ -e "$store/active" ] || [ -L "$store/active" ] || return 0
     _claim_has "$store" active && IFS= read -r id < "$store/active" \
@@ -18422,6 +18424,7 @@ _claim_take_fenced() (  # ref, group, id, route, session, generation, [launch]
     lock="$top/.git/cs-commit-paths.lock"
     _cs_lock "$lock" 10 || error "cannot lock $lock to take $2/$3"
     trap '_cs_unlock "${_CS_LOCK_HELD:-}"' EXIT
+    _claim_resume_operation "${1%%/*}"
     generation=$(_claim_generation "$dir") || error "cannot verify the generation of $2/$3"
     [ "$generation" = "${6:-}" ] && grep -Fxq "generation: $generation" "$dir/claim" \
         || error "fenced reservation for $2/$3 changed; job not taken"
