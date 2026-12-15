@@ -1170,4 +1170,30 @@ test_retire_before_token() (
 
 run_test test_retire_before_token
 
+test_taken_folder_without_original_link() (
+    local folder key base gen out rc=0
+    _reservation_fixture || return 1
+    source "$SCRIPT_DIR/../lib/75-launch.sh" || return 1
+    _reserve sound audio music/ || return 1
+    gen=$(_claim_generation "$base/fenced/studio@sound") || return 1
+    _claim_take "$key/fenced/studio@sound" studio sound spawn audio "$gen" || return 1
+    ln -s "$folder/audio" "$SESSIONS_ROOT/mixer" || return 1
+    git -C "$folder/audio" init -q || return 1
+    rm "$SESSIONS_ROOT/audio" || return 1
+    out=$(_claim_fenced_job_of mixer) || rc=$?
+    assert_eq 0 "$rc" "recorded identity found" || return 1
+    assert_eq studio/sound "$out" "original link gone" || return 1
+    ln -s "$folder" "$SESSIONS_ROOT/audio" || return 1
+    out=$(_launch_checkout_gate mixer "$SESSIONS_ROOT/mixer" "" 2>&1) || rc=$?
+    assert_eq 1 "$rc" "original link changed" || return 1
+    assert_eq "Error: fenced job studio/sound is taken, but the launch fence is unavailable; mixer cannot start" "$out" "nested checkout still occupied" || return 1
+    rm "$SESSIONS_ROOT/audio" || return 1
+    mv "$base/fenced/studio@sound" "$TEST_TMPDIR/retired" || return 1
+    rc=0
+    out=$(_claim_fenced_job_of mixer 2>&1) || rc=$?
+    assert_eq 2 "$rc" "unresolved token is occupied" || return 1
+)
+
+run_test test_taken_folder_without_original_link
+
 report_results
