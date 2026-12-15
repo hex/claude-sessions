@@ -2595,4 +2595,48 @@ test_request_recovery() (
 )
 
 run_test test_request_recovery
+
+_callback() {
+    local dir="$history/studio@$1" gen folder
+    gen=$(_claim_generation "$dir") || return 1
+    folder=$(cd -P -- "$SESSIONS_ROOT/$1" && pwd -P) || return 1
+    "$BASH" "$SCRIPT_DIR/../hooks/fence-guard.sh" "$2" "$1" "$folder/.cs/local/job/requests" \
+        "$dir/claim" "$gen" "$folder" "$SESSIONS_ROOT" "$gen" "$REPO/peer" nonce <<< '{}'
+}
+
+_callback_setup() {
+    local member
+    _request_fixture || return 1
+    mkdir "$TEST_TMPDIR/pm" || return 1
+    printf '#!/bin/sh\nshift 2\nexec "$@"\n' > "$TEST_TMPDIR/pm/sandbox-exec"
+    printf '#!/bin/sh\nexec "%s" "%s" "$@"\n' "$BASH" "$CS_BIN" > "$TEST_TMPDIR/pm/cs"
+    chmod +x "$TEST_TMPDIR/pm/"* || return 1
+    export PATH="$TEST_TMPDIR/pm:$PATH"
+    for member in game art; do
+        echo nonce > "$history/studio@$member/fence.launch"
+        echo nonce > "$history/studio@$member/fence.ready"
+    done
+}
+
+test_request_hooks() (
+    _callback_setup || return 1
+    local out rc=0 pid stop
+    echo first > "$REPO/code/c.txt"
+    _queue_change game code/c.txt 1 || return 1
+    _callback game stop > "$TEST_TMPDIR/stop" 2>"$TEST_TMPDIR/stop.err" &
+    pid=$!
+    out=$(_callback game post) || rc=$?
+    wait "$pid" || rc=$?
+    assert_eq 0 "$rc" "concurrent callbacks" || return 1
+    jq -e '.hookSpecificOutput.additionalContext | fromjson | .exit==0' <<< "$out" >/dev/null || return 1
+    assert_eq "" "$(cat "$TEST_TMPDIR/stop")" "quiet success" || return 1
+    assert_eq 2 "$(git -C "$REPO" rev-list --count HEAD)" "exactly one commit" || return 1
+    _run_change game ack 1 || return 1
+    _queue_change game art/a.txt 2 || return 1
+    stop=$(_callback game stop) || return 1
+    jq -e '.decision=="block" and (.reason|length>0)' <<< "$stop" >/dev/null || return 1
+    assert_eq 2 "$(git -C "$REPO" rev-list --count HEAD)" "peer path refused" || return 1
+)
+
+run_test test_request_hooks
 report_results
