@@ -1791,6 +1791,20 @@ fn first_field<'a>(text: &'a str, key: &str) -> &'a str {
     text.lines().filter_map(|line| line.strip_prefix(key)).find(|value| !value.is_empty()).unwrap_or("")
 }
 
+/// Missing roots are empty. Never follow a link at either level of the walk.
+fn claim_entries(dir: &Path) -> Result<Vec<PathBuf>, PathBuf> {
+    match dir.symlink_metadata() {
+        Ok(meta) if meta.is_dir() && dir.join(".").symlink_metadata().is_ok() => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        _ => return Err(dir.to_owned()),
+    }
+    let mut entries: Vec<PathBuf> = fs::read_dir(dir)
+        .and_then(|listing| listing.map(|entry| entry.map(|e| e.path())).collect())
+        .map_err(|_| dir.to_owned())?;
+    entries.sort();
+    Ok(entries)
+}
+
 /// The first live claim under `<root>/.checkouts` whose member is the
 /// session at `path` (its sessions-root entry is the same folder), as
 /// `(group, job, claim folder)`; `Ok(None)` when none is. A stale claim,
@@ -1802,21 +1816,23 @@ fn first_field<'a>(text: &'a str, key: &str) -> &'a str {
 /// `_claims_naming_member` in lib/54-checkouts.sh, through `_claim_folders`
 /// and `_claim_read`.
 fn claim_naming_member(root: &Path, path: &Path) -> Result<Option<(String, String, PathBuf)>, PathBuf> {
-    let checkouts = root.join(".checkouts");
-    let Ok(meta) = checkouts.symlink_metadata() else { return Ok(None) };
-    // A stat through the folder needs its search permission, as _claim_folders' -x test does.
-    if !meta.is_dir() || checkouts.join(".").symlink_metadata().is_err() {
-        return Err(checkouts);
-    }
-    let mut entries: Vec<std::ffi::OsString> = fs::read_dir(&checkouts)
-        .and_then(|listing| listing.map(|entry| entry.map(|e| e.file_name())).collect())
-        .map_err(|_| checkouts.clone())?;
-    entries.sort();
-    for entry in entries {
-        if !entry.to_str().is_some_and(checkout_key_ok) {
+    let mut dirs = Vec::new();
+    for dir in claim_entries(&root.join(".checkouts"))? {
+        if !dir.file_name().and_then(|n| n.to_str()).is_some_and(checkout_key_ok) {
             continue;
         }
-        let dir = checkouts.join(&entry);
+        if !dir.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+            return Err(dir);
+        }
+        let fenced = dir.join("fenced");
+        dirs.push((dir, false));
+        for peer in claim_entries(&fenced)? {
+            if peer.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.contains('@')) {
+                dirs.push((peer, true));
+            }
+        }
+    }
+    for (dir, fenced) in dirs {
         if !dir.symlink_metadata().is_ok_and(|m| m.is_dir()) || fs::read_dir(&dir).is_err() {
             return Err(dir);
         }
@@ -1845,7 +1861,8 @@ fn claim_naming_member(root: &Path, path: &Path) -> Result<Option<(String, Strin
             || !claim_field_ok(member)
             || !(taker.is_empty() || claim_field_ok(&taker))
             || first_field(&text, "path: ").is_empty()
-            || !job_id_ok(job);
+            || !job_id_ok(job)
+            || (fenced && dir.file_name().and_then(|n| n.to_str()) != Some(format!("{group}@{job}").as_str()));
         if broken {
             if !claim_field_ok(member) || same_file(&root.join(member), path) {
                 return Err(dir);
