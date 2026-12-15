@@ -1966,4 +1966,35 @@ test_fenced_block_write_failure() (
 
 run_test test_fenced_block_write_failure
 
+test_fenced_killed_review() (
+    _parallel_jobs || return 1
+    local reviewed
+    git -C "$REPO" checkout -qb reviewed || return 1
+    git -C "$REPO" commit --allow-empty -qm reviewed || return 1
+    reviewed=$(git -C "$REPO" rev-parse HEAD) || return 1
+    echo game > "$REPO/code/c.txt"
+    export REAL_GIT
+    REAL_GIT=$(type -P git) || return 1
+    mkdir "$TEST_TMPDIR/tools" || return 1
+    cat > "$TEST_TMPDIR/tools/git" <<'SH'
+#!/bin/sh
+if [ "$1" = --literal-pathspecs ] && [ "$2" = commit ]; then
+    export HELPER_PID="$PPID"
+fi
+exec "$REAL_GIT" "$@"
+SH
+    chmod +x "$TEST_TMPDIR/tools/git" || return 1
+    export PATH="$TEST_TMPDIR/tools:$PATH"
+    _hook post-commit 'kill -KILL "${HELPER_PID:?}"'
+    _parallel_commit game --accept-head
+    assert_eq 137 "$RC" "helper killed" || return 1
+    assert_eq "$reviewed" "$(git -C "$REPO" rev-parse HEAD^)" "ref moved" || return 1
+    assert_eq "blocked studio/game" "$(sed -n 4p "$history/state")" "survives kill" || return 1
+    assert_eq refs/heads/reviewed "$(head -1 "$history/state")" "reviewed branch" || return 1
+    assert_eq "$reviewed" "$(sed -n 2p "$history/state")" "matching parent" || return 1
+    assert_file_exists "$history/studio@game/unrestored" "keep interrupted mark" || return 1
+)
+
+run_test test_fenced_killed_review
+
 report_results
