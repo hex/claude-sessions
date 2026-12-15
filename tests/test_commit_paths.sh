@@ -2189,4 +2189,28 @@ test_fenced_uncertain() (
 
 run_test test_fenced_uncertain
 
+test_fenced_uncertain_take() (
+    _parallel_jobs || return 1
+    local id out rc=0 base ref gen
+    _parallel_close art abandoned >/dev/null || return 1
+    mkdir "$studio/.cs/local/jobs/paint" || return 1
+    printf 'art/\0' > "$TEST_TMPDIR/grant"
+    base="${history%/*}"
+    ref="${base##*/}/fenced/studio@paint"
+    _claim_publish "${base##*/}" "$REPO" studio paint art --fenced "$TEST_TMPDIR/grant" || return 1
+    gen=$(_claim_generation "$history/studio@paint") || return 1
+    echo game > "$REPO/code/c.txt"
+    _interrupt_before_commit || return 1
+    _parallel_commit game
+    assert_eq 137 "$RC" "helper interrupted" || return 1
+    id=$(cat "$(_receipt_store)/active") || return 1
+    out=$(_claim_take "$ref" studio paint spawn art "$gen" 2>&1) || rc=$?
+    assert_eq 1 "$rc" "no new take" || return 1
+    assert_eq "Error: fenced operation $id is uncertain; review HEAD before using --accept-head" "$out" "take names operation" || return 1
+    assert_not_exists "$history/studio@paint/taken" "untaken" || return 1
+    assert_not_exists "$SESSIONS_ROOT/.checkouts/.takers/art" "no token" || return 1
+)
+
+run_test test_fenced_uncertain_take
+
 report_results
