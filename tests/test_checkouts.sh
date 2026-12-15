@@ -887,4 +887,17 @@ test_fenced_parent_diagnostic() (
 
 run_test test_fenced_parent_diagnostic
 
+test_spawn_describes_fenced_file() (
+    local folder key base out rc=0
+    _reservation_fixture || return 1
+    mkdir -p "$base" || return 1
+    : > "$base/fenced" || return 1
+    out=$(_spawn_from_terminal game --task paint 2>&1) || rc=$?
+    assert_eq 1 "$rc" "refuse the malformed container" || return 1
+    assert_eq "Error: cs could not tell who writes in $folder: $base/fenced is not a folder cs can list" \
+        "$out" "name the unlistable fenced folder" || return 1
+)
+
+run_test test_spawn_describes_fenced_file
+
 report_results
