@@ -1917,4 +1917,51 @@ test_recovery_allows_gitlink_directory() {
 }
 run_test test_recovery_allows_gitlink_directory
 
+test_ignored_member_snapshot() {
+    local s="$CLAUDE_SESSION_DIR" m=sub/member
+    mkdir -p "$s/$m/.cs" && ln -s "$s/$m" "$CS_SESSIONS_ROOT/member" || return 1
+    echo base > "$s/$m/m.txt"
+    git -C "$s" add "$m/m.txt" && git -C "$s" commit -qm member || return 1
+    mkdir -p "$s/.git/info" || return 1
+    echo 'sub/member/' >> "$s/.git/info/exclude"
+    echo modified > "$s/$m/m.txt"
+    echo peer > "$s/README.md"
+    _scope_save "$s/$m" || return 1
+    assert_eq $'.cs/memory/narrative.md\nREADME.md\nsub/member/m.txt' "$(git -C "$s" ls-tree -r --name-only "$_scope_ref")" "ignored member snapshots tracked files only" || return 1
+    assert_eq $'M\tsub/member/m.txt' "$(git -C "$s" diff --name-status HEAD "$_scope_ref")" "only the tracked member edit changed" || return 1
+    assert_eq modified "$(git -C "$s" show "$_scope_ref:$m/m.txt")" "saved member content" || return 1
+}
+run_test test_ignored_member_snapshot
+
+test_ignored_member_without_tracked_files() {
+    local s="$CLAUDE_SESSION_DIR"
+    _scope_member game || return 1
+    echo 'game/' > "$s/.gitignore"
+    _scope_save "$s/game" || return 1
+    assert_eq $'.cs/memory/narrative.md\nREADME.md' "$(git -C "$s" ls-tree -r --name-only "$_scope_ref")" "ignored untracked member still saves the base" || return 1
+}
+run_test test_ignored_member_without_tracked_files
+
+test_failed_add_preserves_snapshot() {
+    local s="$CLAUDE_SESSION_DIR" previous real_git
+    _scope_save "$s" || return 1
+    previous=$(git -C "$s" rev-parse "$_scope_ref") || return 1
+    real_git=$(command -v git) || return 1
+    mkdir "$TEST_TMPDIR/bin" || return 1
+    cat > "$TEST_TMPDIR/bin/git" <<'STUB'
+#!/bin/bash
+set -euo pipefail
+if [ "$1" = add ]; then
+    echo "fixture add failure" >&2
+    exit 1
+fi
+exec "$REAL_GIT" "$@"
+STUB
+    chmod +x "$TEST_TMPDIR/bin/git" || return 1
+    REAL_GIT="$real_git" PATH="$TEST_TMPDIR/bin:$PATH" _scope_save "$s" 2>"$TEST_TMPDIR/err" || return 1
+    assert_eq $'fixture add failure\ncs: autosave skipped because git add failed. The snapshot ref was left unchanged.' "$(cat "$TEST_TMPDIR/err")" "add failure reported" || return 1
+    assert_eq "$previous" "$(git -C "$s" rev-parse "$_scope_ref")" "failed add preserves previous ref" || return 1
+}
+run_test test_failed_add_preserves_snapshot
+
 report_results
