@@ -1194,16 +1194,24 @@ test_taken_folder_without_original_link() (
     assert_eq 1 "$rc" "original link changed" || return 1
     assert_eq "Error: fenced job studio/sound is taken, but the launch fence is unavailable; mixer cannot start" "$out" "nested checkout still occupied" || return 1
     rm "$SESSIONS_ROOT/audio" || return 1
-    mkdir -p "$SESSIONS_ROOT/studio/.cs/local/group" || return 1
-    echo mixer > "$SESSIONS_ROOT/studio/.cs/local/group/members" || return 1
+    out=$(_claim_fenced_job_of game 2>&1) || return 1
+    assert_eq "" "$out" "nonmember stays free" || return 1
+    local claim="$base/fenced/studio@sound"
+    chmod 000 "$claim" || return 1
+    rc=0
+    out=$(_claim_fenced_job_of mixer 2>&1) || rc=$?
+    chmod 700 "$claim" || return 1
+    assert_eq 2 "$rc" "unlistable claim blocks renamed taker" || return 1
+    assert_eq "Cannot check claim folder $claim for taker token $SESSIONS_ROOT/.checkouts/.takers/audio." "$out" "no removal advice" || return 1
     mv "$base/fenced/studio@sound" "$TEST_TMPDIR/retired" || return 1
     rc=0
     out=$(_claim_fenced_job_of mixer 2>&1) || rc=$?
     assert_eq 2 "$rc" "unresolved token is occupied" || return 1
     local token="$SESSIONS_ROOT/.checkouts/.takers/audio"
     assert_eq "Taker token $token points to $base/fenced/studio@sound (generation $gen)."$'\n'"Only after verifying the claim is gone and all writers stopped, remove the unchanged token with: rm -- $token" "$out" "missing claim recovery" || return 1
-    out=$(_claim_fenced_job_of game 2>&1) || return 1
-    assert_eq "" "$out" "nonmember stays free" || return 1
+    rc=0
+    out=$(_claim_fenced_job_of game 2>&1) || rc=$?
+    assert_eq 2 "$rc" "missing identity cannot exclude another name" || return 1
 )
 
 run_test test_taken_folder_without_original_link
