@@ -1329,8 +1329,7 @@ test_release_unlistable_takers() (
     dir="$base/fenced/studio@paint"
     gen=$(_claim_generation "$dir") || return 1
     token="$SESSIONS_ROOT/.checkouts/.takers/game"
-    mkdir -p "${token%/*}" || return 1
-    printf '%s\037%s\037%s\n' "$key/fenced/studio@paint" "$gen" "$(_claim_identity "$folder")" > "$token" || return 1
+    _claim_take "$key/fenced/studio@paint" studio paint spawn game "$gen" || return 1
     echo 'outcome: abandoned' > "$SESSIONS_ROOT/studio/.cs/local/jobs/paint/outcome" || return 1
     chmod 000 "${token%/*}" || return 1
     if [ -r "${token%/*}" ]; then
@@ -1435,5 +1434,27 @@ test_missing_claim_token_identity() (
 )
 
 run_test test_missing_claim_token_identity
+
+test_cancel_untaken_unlistable_takers() (
+    local folder key base dir gen tokens out rc=0
+    _reservation_fixture || return 1
+    _reserve paint game art/ || return 1
+    dir="$base/fenced/studio@paint"
+    gen=$(_claim_generation "$dir") || return 1
+    tokens="$SESSIONS_ROOT/.checkouts/.takers"
+    mkdir -p "$tokens" || return 1
+    chmod 000 "$tokens" || return 1
+    if [ -r "$tokens" ]; then
+        chmod 700 "$tokens" || return 1
+        return 77
+    fi
+    out=$(_claim_cancel "$dir" studio paint "$gen" 2>&1) || rc=$?
+    chmod 700 "$tokens" || return 1
+    assert_eq 0 "$rc" "untaken cancellation succeeds" || return 1
+    assert_eq "" "$out" "no token warning before take" || return 1
+    assert_not_exists "$dir/claim" "untaken claim cancelled" || return 1
+)
+
+run_test test_cancel_untaken_unlistable_takers
 
 report_results
