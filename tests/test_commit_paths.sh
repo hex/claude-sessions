@@ -1908,4 +1908,25 @@ test_fenced_differences() (
 
 run_test test_fenced_differences
 
+test_fenced_formatter_retry() (
+    _parallel_jobs || return 1
+    echo user > "$REPO/README"
+    git -C "$REPO" add README || return 1
+    echo game > "$REPO/code/c.txt"
+    _hook pre-commit 'h=$(echo formatted | git hash-object -w --stdin)
+git update-index --cacheinfo 100644,$h,code/c.txt'
+    _parallel_commit game
+    assert_eq 4 "$RC" "formatter changed the staged blob" || return 1
+    assert_eq formatted "$(git -C "$REPO" show HEAD:code/c.txt)" "formatter committed" || return 1
+    assert_eq formatted "$(git -C "$REPO" show :code/c.txt)" "no stale index entry" || return 1
+    assert_eq game "$(cat "$REPO/code/c.txt")" "disk unchanged" || return 1
+    rm "$REPO/.git/hooks/pre-commit" || return 1
+    _parallel_commit game
+    assert_eq 0 "$RC" "retry without index access: $ERR" || return 1
+    assert_eq game "$(git -C "$REPO" show HEAD:code/c.txt)" "retry committed" || return 1
+    assert_eq user "$(git -C "$REPO" show :README)" "unrelated staging preserved" || return 1
+)
+
+run_test test_fenced_formatter_retry
+
 report_results
