@@ -1216,7 +1216,8 @@ test_taken_folder_without_original_link() (
     assert_eq "Taker token $token points to $base/fenced/studio@sound (generation $gen)."$'\n'"Only after verifying the claim is gone and all writers stopped, remove the unchanged token with: rm -- $token" "$out" "missing claim recovery" || return 1
     rc=0
     out=$(_claim_fenced_job_of game 2>&1) || rc=$?
-    assert_eq 2 "$rc" "missing identity cannot exclude another name" || return 1
+    assert_eq 0 "$rc" "token identity excludes another folder" || return 1
+    assert_eq "" "$out" "other folder stays quiet" || return 1
 )
 
 run_test test_taken_folder_without_original_link
@@ -1391,5 +1392,44 @@ test_all_unresolved_tokens() (
 )
 
 run_test test_all_unresolved_tokens
+
+test_missing_claim_token_identity() (
+    local folder key base dir gen token out rc=0
+    _reservation_fixture || return 1
+    source "$SCRIPT_DIR/../lib/75-launch.sh" || return 1
+    _reserve paint game art/ || return 1
+    dir="$base/fenced/studio@paint"
+    token="$SESSIONS_ROOT/.checkouts/.takers/game"
+    gen=$(_claim_generation "$dir") || return 1
+    _claim_take "$key/fenced/studio@paint" studio paint spawn game "$gen" || return 1
+    mkdir "$SESSIONS_ROOT/solo" || return 1
+    git -C "$SESSIONS_ROOT/solo" init -q || return 1
+    chmod 000 "$dir" || return 1
+    out=$(_claim_fenced_job_of solo 2>&1) || rc=$?
+    chmod 700 "$dir" || return 1
+    assert_eq 0 "$rc" "unlistable claim excludes unrelated folder" || return 1
+    assert_eq "" "$out" "no warning for unrelated folder" || return 1
+    mv "$dir/claim" "$TEST_TMPDIR/descriptor" || return 1
+    sed '/^member-id:/d' "$TEST_TMPDIR/descriptor" > "$dir/claim" || return 1
+    out=$(_claim_fenced_job_of solo 2>&1) || return 1
+    assert_eq "" "$out" "missing member-id uses token" || return 1
+    mv "$dir" "$TEST_TMPDIR/retired" || return 1
+    out=$(_launch_checkout_gate solo "$SESSIONS_ROOT/solo" "" 2>&1) || rc=$?
+    assert_eq 0 "$rc" "unrelated session opens" || return 1
+    assert_eq "" "$out" "quiet launch" || return 1
+    out=$(_claim_fenced_job_of absent 2>&1) || rc=$?
+    assert_eq 2 "$rc" "unreadable identity remains occupied" || return 1
+    assert_eq "Cannot check session folder $SESSIONS_ROOT/absent." "$out" "missing folder" || return 1
+    printf '%s\037%s\n' "$key/fenced/studio@paint" "$gen" > "$token" || return 1
+    rc=0
+    out=$(_claim_fenced_job_of solo 2>&1) || rc=$?
+    assert_eq 2 "$rc" "missing token identity cannot exclude solo" || return 1
+    printf '%s\037%s\037bad\n' "$key/fenced/studio@paint" "$gen" > "$token" || return 1
+    rc=0
+    out=$(_claim_fenced_job_of solo 2>&1) || rc=$?
+    assert_eq 2 "$rc" "malformed token identity cannot exclude solo" || return 1
+)
+
+run_test test_missing_claim_token_identity
 
 report_results
