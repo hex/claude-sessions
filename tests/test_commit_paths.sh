@@ -1640,4 +1640,26 @@ test_fenced_peer_proof() (
 
 run_test test_fenced_peer_proof
 
+
+test_fenced_user_commit() (
+    _parallel_jobs || return 1
+    local g u
+    echo game > "$REPO/code/c.txt"
+    _parallel_commit game
+    assert_eq 0 "$RC" "game published" || return 1
+    g="$OUT"
+    git -C "$REPO" commit --allow-empty -qm user || return 1
+    u=$(git -C "$REPO" rev-parse HEAD) || return 1
+    echo art > "$REPO/art/a.txt"
+    _parallel_commit art
+    assert_eq 1 "$RC" "review intervening commit" || return 1
+    assert_eq "Error: HEAD is $u, not the shared parent $g; review $u before using --accept-head; nothing committed" "$ERR" "name user commit" || return 1
+    assert_eq "$g" "$(cat "$history/head")" "no implicit acceptance" || return 1
+    _parallel_commit art --accept-head
+    assert_eq 0 "$RC" "explicit review" || return 1
+    assert_eq "$u" "$(git -C "$REPO" rev-parse HEAD^)" "accepted parent" || return 1
+)
+
+run_test test_fenced_user_commit
+
 report_results
