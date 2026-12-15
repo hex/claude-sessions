@@ -826,8 +826,8 @@ if [ "$SOURCE" = "resume" ] && git -C "$SESSION_DIR" rev-parse --git-dir >/dev/n
         # byte in one but not a shell metacharacter, so only a plain name is
         # listed. Each check forks, so only the first five files are checked,
         # however many the commits touched.
-        RECENT_FILES=$(git -C "$SESSION_DIR" diff --name-only "HEAD~${COMMIT_COUNT}" HEAD -- . 2>/dev/null \
-            | head -5 | while IFS= read -r _recent; do
+        RECENT_FILES=$(git -C "$SESSION_DIR" log --since="7 days ago" --format= --name-only --relative HEAD -- . 2>/dev/null \
+            | awk 'NF && !seen[$0]++ { print; if (++n == 5) exit }' | while IFS= read -r _recent; do
                 _cs_is_plain_name "${_recent##*/}" && printf '%s\n' "${_recent##*/}"
             done | paste -sd', ' - 2>/dev/null || true)
         DYNAMIC="${DYNAMIC}Recent commits: ${COMMIT_COUNT} in last 7 days"
