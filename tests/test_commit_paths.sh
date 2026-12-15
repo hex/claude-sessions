@@ -2230,4 +2230,48 @@ test_fenced_uncertain_close() (
 
 run_test test_fenced_uncertain_close
 
+# Interrupt after state publication, just before active is unlinked.
+_interrupt_active_clear() {
+    export REAL_RM
+    REAL_RM=$(type -P rm) || return 1
+    mkdir "$TEST_TMPDIR/tools" || return 1
+    cat > "$TEST_TMPDIR/tools/rm" <<'SH'
+#!/bin/sh
+case "$3" in
+    "$CS_SESSIONS_ROOT"/.checkouts/.operations/*/active)
+        kill -KILL "$PPID"
+        exit 1 ;;
+esac
+exec "$REAL_RM" "$@"
+SH
+    chmod +x "$TEST_TMPDIR/tools/rm" || return 1
+    export PATH="$TEST_TMPDIR/tools:$PATH"
+}
+
+test_fenced_retained_completion() (
+    _parallel_jobs || return 1
+    local store id sha gen
+    store=$(_receipt_store)
+    gen=$(_claim_generation "$history/studio@game") || return 1
+    echo game > "$REPO/code/c.txt"
+    _interrupt_active_clear || return 1
+    _parallel_commit game
+    assert_eq 137 "$RC" "killed after facts" || return 1
+    "$REAL_RM" "$TEST_TMPDIR/tools/rm" || return 1
+    id=$(cat "$store/active") || return 1
+    sha=$(git -C "$REPO" rev-parse HEAD) || return 1
+    assert_eq "$sha" "$(cat "$history/studio@game/commits")" "facts landed" || return 1
+    cp "$store/$id/completion" "$TEST_TMPDIR/saved" || return 1
+    _parallel_close game abandoned >/dev/null || return 1
+    assert_not_exists "$store/active" "close finished replay" || return 1
+    assert_eq "commit: $sha" "$(grep '^commit:' "$studio/.cs/local/jobs/game/outcome")" "no duplicate" || return 1
+    _parallel_close art abandoned >/dev/null || return 1
+    assert_not_exists "$history" "last release swept history" || return 1
+    cmp -s "$store/$id/completion" "$TEST_TMPDIR/saved" || return 1
+    assert_eq "studio/game $gen" "$(sed -n 3p "$store/$id/completion")" "receipt identifies released generation" || return 1
+    assert_eq "0 $sha $sha" "$(head -1 "$store/$id/completion")" "retained result" || return 1
+)
+
+run_test test_fenced_retained_completion
+
 report_results
