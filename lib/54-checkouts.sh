@@ -1628,16 +1628,18 @@ _claim_stale_token_cleanup() {  # stale claim dir -> suffix for manual recovery
 }
 
 # A send must not replace the seed while an earlier attempt owns the token.
-_claim_check_incomplete() {  # member, group, job
+_claim_check_incomplete() {  # member
     local token="$SESSIONS_ROOT/.checkouts/.takers/$1" ref generation dir
     _claim_listable "${token%/*}" && [ -f "$token" ] && [ ! -L "$token" ] || return 0
     IFS=$'\037' read -r ref generation < "$token" || return 0
-    [ "${ref#*/fenced/}" = "$2@$3" ] && _claim_ref_ok "$ref" || return 0
+    case "$ref" in */fenced/*) ;; *) return 0 ;; esac
+    _claim_ref_ok "$ref" || return 0
+    local owner="${ref#*/fenced/}"
     dir="$SESSIONS_ROOT/.checkouts/$ref"
     [ ! -e "$dir/taken" ] && [ ! -L "$dir/taken" ] && [ -n "$generation" ] \
         && [ "$(_claim_generation "$dir")" = "$generation" ] \
         && [ "$(_claim_matching_token "$dir" "$generation")" = "$token" ] || return 0
-    error "fenced take of $2/$3 is incomplete. Do not retry or re-send. If the attempt has stopped and the job is not taken, run cs -group job-close $3 --as abandoned in $2. This closes the job. Create it again with cs -group job-new."
+    error "fenced take of ${owner%@*}/${owner#*@} is incomplete. Do not retry or re-send. If the attempt has stopped and the job is not taken, run cs -group job-close ${owner#*@} --as abandoned in ${owner%@*}. This closes the job. Create it again with cs -group job-new."
 }
 
 _claim_token_detail() {  # token path, diagnostics only

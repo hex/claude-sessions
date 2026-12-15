@@ -896,7 +896,7 @@ EOF
                     if [ "$_seed_taken" != own ]; then
                         _claim_take "$_CS_FENCED_REF" "$_spawner" "$_seed_job" spawn "$session_name" "$_CS_FENCED_GENERATION" "$_seed_token" \
                             || {
-                                _claim_check_incomplete "$session_name" "$_spawner" "$_seed_job"
+                                _claim_check_incomplete "$session_name"
                                 error "Spawn seed $_seed: this open does not take job $_spawner/$_seed_job (seed kept)"
                             }
                     fi
