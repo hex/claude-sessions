@@ -21154,8 +21154,8 @@ _job_close_release_all() {  # group, id, outcome, claims
         last=$(_job_last_spawn_token "$SESSIONS_ROOT/$1/.cs/local/jobs/$2")
         if [ -n "$last" ] && [ -f "$seed" ] && [ ! -L "$seed" ] \
             && [ "$(sed -n 2p "$seed")" = "$1"$'\t'"$2" ]; then
-            _spawn_take_back_seed "$_JOB_MEMBER" "$last" \
-                || warn "Cannot remove $seed for $1/$2. Open $_JOB_MEMBER once to clear the closed job's seed." >&2
+            _spawn_take_back_seed "$_JOB_MEMBER" "$last" 2>/dev/null \
+                || warn "Cannot remove $seed for $1/$2. Restore write access to its directory. Only if the seed still matches the abandoned job and its last spawn token, run rm -- $(printf '%q' "$seed")" >&2
         fi
     fi
     while IFS= read -r d; do
