@@ -3586,4 +3586,18 @@ test_fenced_send_and_gate() (
 
 run_test test_fenced_send_and_gate
 
+test_fenced_send_running_member() (
+    local game="$CS_SESSIONS_ROOT/game" out rc=0
+    _fenced_game_job || return 1
+    printf 'claude --name game\n' > "$TEST_TMPDIR/ps-lines" || return 1
+    out=$(_in_group studio job-send paint 2>&1) || rc=$?
+    assert_eq 0 "$rc" "running member receives mail" || return 1
+    assert_eq "Fenced job studio/paint: close and reopen game to take it. Ask studio to resend after you close game." \
+        "$(jq -r .body "$game/.cs/local/mail/new"/*.json)" "reopen instructions" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/.spawn/game.seed" "no seed staged" || return 1
+    assert_not_exists "$(_claim_dir "$game")/fenced/studio@paint/claim" "not reserved while running" || return 1
+)
+
+run_test test_fenced_send_running_member
+
 report_results
