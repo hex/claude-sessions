@@ -1641,7 +1641,8 @@ _claim_cancel() (  # dir, group, id, generation
 _claim_sweep_fenced() {  # fenced parent
     local d f occupied=""
     _claim_listable "$1" || return 0
-    _claim_check_layout "$1"
+    # An unknown sibling protects shared history but cannot undo release.
+    ( _claim_check_layout "$1" ) 2>/dev/null || occupied=yes
     for d in "$1"/*@*; do
         [ -e "$d" ] || [ -L "$d" ] || continue
         if ! _claim_listable "$d" || ! _claim_ref_of "$d" >/dev/null \
