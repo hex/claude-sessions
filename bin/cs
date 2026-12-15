@@ -18558,13 +18558,19 @@ _claim_tidy() {  # claim dir
 
 # Only an exact ref and generation may retire a session token. This
 # also covers a failed snapshot, where taken never became visible.
-_claim_matching_token() {  # dir, generation
+_claim_matching_token() {  # dir, generation, [release]
     local ref member token
     ref=$(_claim_ref_of "$1") || return 1
     member=$(sed -n 's/^member: //p' "$1/claim") || return 1
     ( validate_session_name "$member" ) >/dev/null 2>&1 || return 1
     token="$SESSIONS_ROOT/.checkouts/.takers/$member"
-    if _claim_listable "${token%/*}" && [ -f "$token" ] && [ ! -L "$token" ] \
+    if ! _claim_listable "${token%/*}"; then
+        if [ "${3:-}" = release ] && { [ -e "${token%/*}" ] || [ -L "${token%/*}" ]; }; then
+            warn "Warning: cannot check $token. Only after confirming all writers stopped and the token still names $ref generation $2, remove it with: rm -- $(printf '%q' "$token")" >&2
+        fi
+        return 0
+    fi
+    if [ -f "$token" ] && [ ! -L "$token" ] \
         && printf '%s\037%s\n' "$ref" "$2" | cmp -s - "$token"; then
         printf '%s\n' "$token"
     fi
@@ -18572,7 +18578,7 @@ _claim_matching_token() {  # dir, generation
 
 _claim_drop_taker() {
     local token
-    token=$(_claim_matching_token "$1" "$2") || return 1
+    token=$(_claim_matching_token "$1" "$2" release) || return 1
     [ -z "$token" ] || rm -f -- "$token"
 }
 
