@@ -153,4 +153,36 @@ test_fence_guard() (
 )
 
 run_test test_fence_guard
+
+_hook_fixture() {
+    _fixture || return 1
+    _prepare_fence || return 1
+    export CLAUDE_SESSION_DIR="$member" CLAUDE_SESSION_META_DIR="$member/.cs" CLAUDE_SESSION_NAME=game
+    export CS_TEST_SYNC=1 CS_SESSIONS_ROOT="$SESSIONS_ROOT"
+    export GIT_AUTHOR_NAME=game GIT_AUTHOR_EMAIL=game@example.org GIT_COMMITTER_NAME=game GIT_COMMITTER_EMAIL=game@example.org
+    uuid=01234567-1234-1234-1234-123456789abc
+    input=$(jq -nc --arg id "$uuid" --arg p "$member/art/a" '{session_id:$id,tool_name:"Write",tool_input:{file_path:$p}}')
+}
+
+test_fence_pin() (
+    _hook_fixture || return 1
+    local hook kind
+    printf '#!/bin/sh\necho called >> "$HOME/git-called"\nexit 1\n' > "$TEST_TMPDIR/pm/git"
+    chmod +x "$TEST_TMPDIR/pm/git" || return 1
+    for kind in file folder; do
+        if [ "$kind" = file ]; then
+            echo "gitdir: $member/.cs/local" > "$member/.git"
+        else
+            mkdir "$member/.git" || return 1
+        fi
+        for hook in autosave-commits session-start session-end; do
+            "$BASH" "$HOOKS_DEPLOY_DIR/$hook.sh" <<< "$input" >/dev/null || return 1
+            assert_not_exists "$HOME/git-called" "$hook skips nested $kind before Git" || return 1
+            assert_not_exists "$member/.cs/session.log" "$hook wrote nothing" || return 1
+        done
+        rm -r "$member/.git" || return 1
+    done
+)
+
+run_test test_fence_pin
 report_results
