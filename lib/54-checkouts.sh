@@ -1135,6 +1135,84 @@ _claim_check_job() {  # validated ref, group, job
     esac
 }
 
+# Find takes from the claim tree, independently of checkout discovery.
+_claims_of_taker() {  # session -> refs or rc 2
+    local folders dir rec rc kind group job member taker ref results=""
+    folders=$(_claim_folders) || return 2
+    while IFS= read -r dir; do
+        [ -n "$dir" ] || continue
+        rc=0
+        rec=$(_claim_read "$dir") || rc=$?
+        case "$rc" in
+            1 | 3) continue ;;
+            0) ;;
+            *) return 2 ;;
+        esac
+        IFS=$'\037' read -r kind group job member taker _ <<< "$rec"
+        [ "$taker" != - ] && { [ "$taker" = "$1" ] || [ "$SESSIONS_ROOT/$taker" -ef "$SESSIONS_ROOT/$1" ]; } || continue
+        _job_closed "$SESSIONS_ROOT/$group/.cs/local/jobs/$job" && continue
+        ref=$(_claim_ref_of "$dir") || return 2
+        results="$results$ref"$'\n'
+    done <<< "$folders"
+    printf '%s' "$results"
+}
+
+# A single session may be linked from different checkouts over time.
+# Exclusive creation, independent of either checkout lock, chooses one.
+_claim_reserve_taker() {  # session, ref, generation
+    local tokens="$SESSIONS_ROOT/.checkouts/.takers" prior
+    mkdir -p -- "$tokens" && _claim_listable "$tokens" || error "cannot use $tokens"
+    if ! ( set -C; printf '%s\037%s\n' "$2" "$3" > "$tokens/$1" ) 2>/dev/null; then
+        prior=$(_claims_of_taker "$1") || prior=""
+        case "$prior" in
+            */fenced/*)
+                prior="${prior%%$'\n'*}"
+                prior="${prior#*/fenced/}"
+                error "session $1 already holds fenced job ${prior%@*}/${prior#*@}"
+                ;;
+        esac
+        error "cannot verify the existing taker token for $1; it stays"
+    fi
+}
+
+_claim_take_fenced() (  # ref, group, id, route, session, generation, [launch]
+    local dir top lock generation rec kind group job member taker parent head branch stage
+    local jobdir="$SESSIONS_ROOT/$2/.cs/local/jobs/$3"
+    unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
+    git() { command git "$@" 9>&-; }
+    dir=$(_claim_dir "$1") || exit 1
+    top=$(_claim_checkout "$dir") && [ -d "$top/.git" ] && [ ! -L "$top/.git" ] \
+        || error "cannot identify the commit lock for $2/$3"
+    lock="$top/.git/cs-commit-paths.lock"
+    _cs_lock "$lock" 10 || error "cannot lock $lock to take $2/$3"
+    generation=$(_claim_generation "$dir") || error "cannot verify the generation of $2/$3"
+    rec=$(_claim_read "$dir") || error "job $2/$3 has no live claim in $dir"
+    IFS=$'\037' read -r kind group job member taker _ <<< "$rec"
+    [ "$kind" = fenced ] && [ "$group" = "$2" ] && [ "$job" = "$3" ] && [ "$member" = "$5" ] \
+        || error "the fenced claim of $2/$3 is not for $5"
+    validate_session_name "$member"
+    if [ -e "$dir/taken" ] || [ -L "$dir/taken" ]; then
+        error "job $2/$3 is already taken (route $(_claim_taken_field "$dir" route), by session $taker)"
+    fi
+    _claim_fenced_repo "${1%%/*}" "$top" "$member" || exit 1
+    parent="${dir%/*}"
+    head=$(git -C "$top" rev-parse --verify HEAD) || error "cannot read HEAD in $top"
+    branch=$(git -C "$top" symbolic-ref -q HEAD) || branch=HEAD
+    _claim_reserve_taker "$member" "$1" "$generation"
+    _claim_snapshot "$1" "$top" || exit 1
+    cs_write_atomic "$parent/state" printf '%s\n%s\n%s\n' "$branch" "$head" "$generation" \
+        && _claim_record_head "$1" "$head" "$branch" || error "cannot initialize fenced history for $2/$3"
+    stage=$(mktemp "$dir/.cs-tmp.taken.XXXXXX") || error "cannot stage $dir/taken"
+    if ! printf 'route: %s\nsession: %s\nat: %s\ngeneration: %s\nlaunch: %s\nworker: disabled\n' \
+        "$4" "$member" "$(date +%s)" "$generation" "${7:-$generation}" > "$stage" \
+        || ! ln -- "$stage" "$dir/taken"; then
+        rm -f -- "$stage"
+        error "cannot publish $dir/taken"
+    fi
+    rm -f -- "$stage"
+    _cs_unlock "$lock"
+)
+
 # The take of job <group>/<job> on checkout <ref>: taken, created with set -C,
 # so a second take fails on it. Refuses when the claim there names another
 # job, and names the take already there. Called directly.
@@ -1145,6 +1223,9 @@ _claim_take() {  # ref, group, job, route, session
     names=$(_claim_names "$dir/claim") || error "job $2/$3 has no claim on $dir to take"
     [ "$names" = "$2"$'\037'"$3" ] \
         || error "the claim in $dir is job ${names%%$'\037'*}/${names#*$'\037'}, not $2/$3"
+    case "$1" in
+        */*) _claim_take_fenced "$@"; return $? ;;
+    esac
     if ! ( set -C; printf 'route: %s\nsession: %s\nat: %s\n' "$4" "$5" "$(date +%s)" > "$dir/taken" ) 2>/dev/null; then
         if _claim_has "$dir" taken; then
             error "job $2/$3 is already taken (route $(_claim_taken_field "$dir" route), by session $(_claim_taken_field "$dir" session))"
@@ -1173,10 +1254,12 @@ _claim_snapshot() {  # ref, toplevel
     local dir top="$2" stage head branch
     dir=$(_claim_dir "$1") || return 1
     ! _claim_has "$dir" snapshot || return 0
-    head=$( (unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR; cd -- "$top" && git rev-parse --verify -q HEAD) 2>/dev/null ) \
-        && [ -n "$head" ] || error "cs cannot read the commit HEAD names in $top"
-    branch=$( (unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR; cd -- "$top" && git symbolic-ref -q HEAD) 2>/dev/null ) || branch=HEAD
-    _claim_record_head "$1" "$head" "$branch" || error "cannot write $dir/head and $dir/branch"
+    if [ "$1" = "${1%%/*}" ]; then
+        head=$( (unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR; cd -- "$top" && git rev-parse --verify -q HEAD) 2>/dev/null ) \
+            && [ -n "$head" ] || error "cs cannot read the commit HEAD names in $top"
+        branch=$( (unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR; cd -- "$top" && git symbolic-ref -q HEAD) 2>/dev/null ) || branch=HEAD
+        _claim_record_head "$1" "$head" "$branch" || error "cannot write $dir/head and $dir/branch"
+    fi
     stage=$(mktemp "$dir/.snapshot.XXXXXX") || error "cannot stage a snapshot in $dir"
     if ! cs_checkout_status "$top" "$stage"; then
         rm -f -- "$stage"
