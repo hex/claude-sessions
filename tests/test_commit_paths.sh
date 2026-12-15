@@ -2097,4 +2097,53 @@ test_fenced_receipt() (
 
 run_test test_fenced_receipt
 
+# Interrupt the helper itself after the real exclusive link, before replay.
+_interrupt_completion() {
+    export REAL_LN
+    REAL_LN=$(type -P ln) || return 1
+    mkdir "$TEST_TMPDIR/tools" || return 1
+    cat > "$TEST_TMPDIR/tools/ln" <<'SH'
+#!/bin/sh
+"$REAL_LN" "$@" || exit 1
+case "$3" in
+    "$CS_SESSIONS_ROOT"/.checkouts/.operations/*/*/completion) kill -KILL "$PPID" ;;
+esac
+SH
+    chmod +x "$TEST_TMPDIR/tools/ln" || return 1
+    export PATH="$TEST_TMPDIR/tools:$PATH"
+}
+
+test_fenced_replay() (
+    _parallel_jobs || return 1
+    local store id sha dir="$history/studio@game" f pass
+    store=$(_receipt_store)
+    echo game > "$REPO/code/c.txt"
+    echo left > "$REPO/code/left"
+    printf 'code/left\0' > "$TEST_TMPDIR/left"
+    _hook post-commit 'echo changed > README'
+    _interrupt_completion || return 1
+    _parallel_commit game --leave-file "$TEST_TMPDIR/left"
+    assert_eq 137 "$RC" "helper killed" || return 1
+    id=$(cat "$store/active") || return 1
+    sha=$(git -C "$REPO" rev-parse HEAD) || return 1
+    assert_eq "4 $sha $sha" "$(head -1 "$store/$id/completion")" "sealed before replay" || return 1
+    assert_not_exists "$dir/commits" "no facts yet" || return 1
+    : > "$TEST_TMPDIR/named"
+    for pass in first repeated; do
+        _commit_paths -m game --job studio/game
+        assert_not_exists "$store/active" "$pass recovery" || return 1
+        assert_eq "$sha" "$(cat "$dir/commits")" "single commit" || return 1
+        assert_eq "$sha" "$(cat "$history/head")" "head repaired" || return 1
+        assert_not_exists "$dir/unrestored" "mark removed" || return 1
+        assert_eq README "$(tr -d '\000' < "$dir/differs")" "difference" || return 1
+        for f in left differs commits; do
+            cmp -s "$store/$id/$f" "$dir/$f" || return 1
+        done
+        cmp -s "$store/$id/state" "$history/state" || return 1
+        cmp -s "$TEST_TMPDIR/left" "$dir/left" || return 1
+    done
+)
+
+run_test test_fenced_replay
+
 report_results
