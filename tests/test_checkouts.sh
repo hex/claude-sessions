@@ -914,4 +914,19 @@ test_launch_describes_fenced_file() (
 
 run_test test_launch_describes_fenced_file
 
+test_reservation_exit_cleanup() (
+    local folder key base rc=0 out
+    _reservation_fixture || return 1
+    export TMPDIR="$TEST_TMPDIR/scratch"
+    mkdir "$TMPDIR" || return 1
+    _reserve paint game art/ || return 1
+    { out=$(_job_publish_fenced "$key" "$folder" studio paint game art/ 2>&1) || rc=$?; } 2>"$TEST_TMPDIR/trap"
+    assert_eq 1 "$rc" "duplicate refused" || return 1
+    assert_eq "Error: art/ overlaps art/ reserved by fenced job studio/paint" "$out" "only refusal" || return 1
+    assert_eq "" "$(cat "$TEST_TMPDIR/trap")" "no EXIT diagnostic" || return 1
+    assert_eq "" "$(find "$TMPDIR" -name 'cs-reserve.*' -o -name 'cs-grants.*')" "no scratch left" || return 1
+)
+
+run_test test_reservation_exit_cleanup
+
 report_results
