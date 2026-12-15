@@ -1682,4 +1682,37 @@ test_fenced_rollback() (
 
 run_test test_fenced_rollback
 
+
+test_fenced_failed_undo() (
+    _parallel_jobs || return 1
+    local h sha member
+    h=$(cat "$history/head") || return 1
+    echo game > "$REPO/code/c.txt"
+    echo art > "$REPO/art/a.txt"
+    _hook pre-commit 'git add -u'
+    _hook reference-transaction '[ "$1" = prepared ] || exit 0
+while read -r old new ref; do
+    [ "$old" != "$new" ] || continue
+    if git merge-base --is-ancestor "$new" "$old" 2>/dev/null; then exit 1; fi
+done
+exit 0'
+    _parallel_commit game
+    assert_eq 5 "$RC" "commit could not be undone" || return 1
+    sha=$(git -C "$REPO" rev-parse HEAD) || return 1
+    assert_eq "$h" "$(cat "$history/head")" "shared parent stays" || return 1
+    rm "$REPO/.git/hooks/"{pre-commit,reference-transaction} || return 1
+    echo next > "$REPO/art/a.txt"
+    for member in game art; do
+        _parallel_commit "$member"
+        assert_eq 1 "$RC" "blocked $member" || return 1
+        assert_eq "Error: fenced publication stopped at studio/game; review HEAD $sha before using --accept-head; nothing committed" "$ERR" "identify publisher" || return 1
+    done
+    _parallel_commit art --accept-head
+    assert_eq 0 "$RC" "reviewed parent" || return 1
+    assert_eq "$sha" "$(git -C "$REPO" rev-parse HEAD^)" "reviewed commit stands" || return 1
+    assert_eq "$OUT" "$(cat "$history/head")" "advance after review" || return 1
+)
+
+run_test test_fenced_failed_undo
+
 report_results
