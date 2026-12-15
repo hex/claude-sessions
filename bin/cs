@@ -18870,7 +18870,9 @@ _claim_release() (  # ref, group, job
 # the branch HEAD names as they are now, in place of the claim's head and
 # branch, and writes no claim fact until it commits; the recorded commits
 # are kept, so a done close still needs each reachable from HEAD.
-# A commit that stands (exit 0 or 4) is appended to the claim's commits,
+# Fenced calls retain differences across the generation. Their shared
+# state stays blocked on 2, 5 or incomplete proof until an accepted commit.
+# For exclusive calls, a commit that stands (exit 0 or 4) is appended to the claim's commits,
 # the claim's head moves to it and its branch to the one HEAD names
 # (design section 6, rule 12: one step, so a commit the append fails to
 # record leaves head and branch where they were, and the next call is
@@ -20051,7 +20053,9 @@ _commit_paths_finish_fenced() {
     esac
     if [ "$1" = 4 ] || [ "$1" = 5 ]; then
         [ -e "$tmp/printed" ] || : > "$tmp/printed" || return 1
-        _claim_set_differs "$ref" "$tmp/printed" || return 1
+        _claim_paths_fact "$_commit_paths_claim" differs > "$tmp/all-differences" \
+            && cat "$tmp/printed" >> "$tmp/all-differences" \
+            && _claim_set_differs "$ref" "$tmp/all-differences" || return 1
     fi
     if [ "$1" = 5 ]; then
         _claim_set_unrestored "$ref" exit5 "$when" "$pid" "${sha:-${_commit_paths_own:--}}" || return 1
