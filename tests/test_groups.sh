@@ -3551,7 +3551,7 @@ test_fenced_job_record() (
     assert_eq "fenced: yes" "$(grep '^fenced:' "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/job")" "job declares the fence" || return 1
     out=$(_in_group studio job-send "$id" 2>&1) || rc=$?
     assert_eq 1 "$rc" "dispatch disabled" || return 1
-    assert_eq "Error: cs -group job-send: game has not consented to spawn for fenced job studio/$id. In studio, close all open jobs for game, including this one (/job close $id), then /group remove game. Run cs -group add game --consent yes and recreate this job with cs -group job-new." "$out" "no fallback to exclusive" || return 1
+    assert_eq "Error: cs -group job-send: game has not consented to spawn for fenced job studio/$id. In studio, close all open jobs for game, including this one (cs -group job-close $id), then cs -group rm game. Run cs -group add game --consent yes and recreate this job with cs -group job-new." "$out" "no fallback to exclusive" || return 1
 )
 
 run_test test_fenced_job_record
