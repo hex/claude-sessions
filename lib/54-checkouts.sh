@@ -1637,7 +1637,7 @@ _claim_check_incomplete() {  # member, group, job
     [ ! -e "$dir/taken" ] && [ ! -L "$dir/taken" ] && [ -n "$generation" ] \
         && [ "$(_claim_generation "$dir")" = "$generation" ] \
         && [ "$(_claim_matching_token "$dir" "$generation")" = "$token" ] || return 0
-    error "fenced take of $2/$3 is incomplete; do not retry or re-send. After the attempt stops, run in $2: cs -group job-close $3 --as abandoned"
+    error "fenced take of $2/$3 is incomplete. Do not retry or re-send. If the attempt has stopped and the job is not taken, run cs -group job-close $3 --as abandoned in $2. This closes the job. Create it again with cs -group job-new."
 }
 
 _claim_token_detail() {  # token path, diagnostics only
