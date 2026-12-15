@@ -376,3 +376,44 @@ _fence_launch_args() {
     _CS_CLAUDE_ARGS+=(--settings "$dir/fence.json")
     export CS_FENCE_TOP="$root" CS_FENCE_WRITES="$writes" CS_FENCE_CLAIM="$dir/claim" CS_FENCE_GENERATION="$gen"
 }
+
+# Separate writable index scratch from proof inputs and Git temporary files.
+_fence_commit_profile() { # physical checkout, proof directory, kind, grants...
+    perl -MCwd=realpath -e '
+        my ($root,$tmp,$kind,@entries)=@ARGV;
+        my $git="$root/.git";
+        sub quoted {
+            my $p=shift;
+            die "unsafe profile path\n" if $p !~ m{^/} || $p =~ m{//|[[:cntrl:]]|/(?:\.|\.\.)(?:/|$)};
+            my $d=$p;
+            while (!-e $d) { die if -l $d; $d =~ s{/[^/]+$}{} or die }
+            die "nonphysical profile path\n" unless realpath($d) eq $d;
+            $p =~ s/([\\"])/\\$1/g;
+            return "\"$p\"";
+        }
+        sub grant { print "  ($_[0] ",quoted($_[1]),")\n" }
+        die unless -d $git && -d "$tmp/indexes" && -d "$tmp/private";
+        print "(version 1)\n(allow default)\n(deny file-write*)\n(allow file-write*\n";
+        grant("literal","/dev/null");
+        grant("subpath","$tmp/private");
+        grant("subpath","$git/objects");
+        grant("subpath","$git/lfs") if -d "$git/lfs";
+        if ($kind eq "scratch") {
+            grant("subpath","$tmp/indexes");
+        } elsif ($kind eq "real") {
+            for my $p (@entries) {
+                die if $p =~ m{^/|(?:^|/)\.(?:git|cs|claude)(?:/|$)}i;
+                my $tree=$p =~ s{/$}{};
+                die if !length($p);
+                grant($tree ? "subpath":"literal","$root/$p");
+            }
+            grant("subpath","$git/$_") for qw(refs logs);
+            grant("literal","$git/$_") for qw(index index.lock HEAD HEAD.lock ORIG_HEAD ORIG_HEAD.lock COMMIT_EDITMSG packed-refs packed-refs.lock AUTO_MERGE.lock);
+            my $escaped=$git;
+            $escaped =~ s/([\\.^\$|?*+(){}\[\]])/\\$1/g;
+            die if $git =~ /"/;
+            print "  (regex #\"^$escaped/next-index-[0-9]+\\.lock\$\")\n";
+        } else { die }
+        print ")\n";
+    ' -- "$@"
+}

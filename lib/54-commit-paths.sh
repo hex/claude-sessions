@@ -179,8 +179,28 @@ _commit_paths_main() {
     # through the command builtin a copy of a descriptor its redirection
     # closes.
     _commit_paths_git=$(type -P git) && [ -n "$_commit_paths_git" ] || error "git is not on PATH"
+    _commit_paths_real_git=("$_commit_paths_git") _commit_paths_scratch_git=("$_commit_paths_git")
+    mkdir "$tmp/indexes" || error "cannot create index scratch"
+    if [ -n "${_request_current:-}" ]; then
+        [ -n "$_commit_paths_fenced" ] && [ "$_commit_paths_claim" = "$_request_claim" ] &&
+            [ "$_commit_paths_top" = "$_request_top" ] || error "request claim changed"
+        tmp=$(cd -P -- "$tmp" && pwd -P) || error "cannot resolve scratch"
+        _commit_paths_scratch=""
+        mkdir "$tmp/private" || error "cannot create Git temporary directory"
+        export TMPDIR="$tmp/private"
+        local kind
+        for kind in real scratch; do
+            _fence_commit_profile "$_commit_paths_top" "$tmp" "$kind" "${within[@]}" > "$tmp/$kind.sb" &&
+                sandbox-exec -f "$tmp/$kind.sb" /usr/bin/true 9>&- || error "committer profile unavailable"
+        done
+        _commit_paths_real_git=(sandbox-exec -f "$tmp/real.sb" "$_commit_paths_git")
+        _commit_paths_scratch_git=(sandbox-exec -f "$tmp/scratch.sb" "$_commit_paths_git")
+    fi
     git() {
-        "$_commit_paths_git" "$@" 9>&-
+        case "${GIT_INDEX_FILE:-}" in
+            "$_commit_paths_scratch"/indexes/*) "${_commit_paths_scratch_git[@]}" "$@" 9>&- ;;
+            *) "${_commit_paths_real_git[@]}" "$@" 9>&- ;;
+        esac
     }
     unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
     if [ -n "$_commit_paths_fenced" ]; then
@@ -372,9 +392,9 @@ _commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, its bran
     if [ -n "$_commit_paths_fenced" ]; then
         cmp -s "$copy" "$_commit_paths_operation/index" || error "index changed since fenced intent"
     else
-        cp -- "$index" "$tmp/expected.index" \
-            && _commit_paths_stage_named "$tmp/expected.index" "$tmp" \
-            && _commit_paths_entries "$tmp/expected.index" "$tmp/named" > "$tmp/expected" \
+        cp -- "$index" "$tmp/indexes/expected.index" \
+            && _commit_paths_stage_named "$tmp/indexes/expected.index" "$tmp" \
+            && _commit_paths_entries "$tmp/indexes/expected.index" "$tmp/named" > "$tmp/expected" \
             || error "git cannot read the named paths into a scratch index; nothing committed"
     fi
     # The branches and HEAD before any hook can run: the undo moves only
@@ -382,7 +402,7 @@ _commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, its bran
     _commit_paths_branches "$tmp/branches.before" \
         || error "git cannot list the branches of $PWD; nothing committed"
     if [ -n "$_commit_paths_fenced" ] && [ -s "$tmp/untracked" ]; then
-        cp "$copy" "$tmp/intent.index" && GIT_INDEX_FILE="$tmp/intent.index" \
+        cp "$copy" "$tmp/indexes/intent.index" && GIT_INDEX_FILE="$tmp/indexes/intent.index" \
             git --literal-pathspecs add -N --pathspec-from-file="$tmp/untracked" --pathspec-file-nul \
             || error "cannot verify intent-to-add entries; nothing committed"
     fi
@@ -423,8 +443,8 @@ _commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, its bran
     # the commit changes to other content than the scratch index holds is a
     # hook's rewrite (a formatter's), which proof 3 compares with the file.
     # An AD path has no entry in the scratch index, so it commits nothing.
-    GIT_INDEX_FILE="$tmp/committed.index" git read-tree "$sha" \
-        && _commit_paths_entries "$tmp/committed.index" "$tmp/named" > "$tmp/committed" \
+    GIT_INDEX_FILE="$tmp/indexes/committed.index" git read-tree "$sha" \
+        && _commit_paths_entries "$tmp/indexes/committed.index" "$tmp/named" > "$tmp/committed" \
         && _commit_paths_records_differ "$tmp/expected" "$tmp/committed" > "$tmp/not_as_staged" \
         && _commit_paths_minus "$tmp/named" "$tmp/in_commit" > "$tmp/unchanged" \
         && _commit_paths_both "$tmp/not_as_staged" "$tmp/unchanged" > "$tmp/missing" \
@@ -495,12 +515,12 @@ _commit_paths_align_named() (  # index, scratch, proved commit, branch
         && _commit_paths_both "$tmp/to_check" "$tmp/post-staged" > "$tmp/repair" || return 1
     [ -s "$tmp/repair" ] || return 0
     _commit_paths_entries "$index" "$tmp/repair" > "$tmp/actual-repair" \
-        && _commit_paths_entries "$tmp/expected.index" "$tmp/repair" > "$tmp/expected-repair" \
+        && _commit_paths_entries "$tmp/indexes/expected.index" "$tmp/repair" > "$tmp/expected-repair" \
         && cmp -s "$tmp/actual-repair" "$tmp/expected-repair" || return 1
-    cp "$index" "$tmp/repair.index" \
-        && GIT_INDEX_FILE="$tmp/repair.index" git --literal-pathspecs restore --staged --source="$sha" \
+    cp "$index" "$tmp/indexes/repair.index" \
+        && GIT_INDEX_FILE="$tmp/indexes/repair.index" git --literal-pathspecs restore --staged --source="$sha" \
             --pathspec-from-file="$tmp/repair" --pathspec-file-nul \
-        && cat "$tmp/repair.index" > "$index.lock" \
+        && cat "$tmp/indexes/repair.index" > "$index.lock" \
         && _commit_paths_head_is "$sha" "$4" \
         && mv -f -- "$index.lock" "$index" || return 1
     trap - EXIT
@@ -708,9 +728,9 @@ _commit_paths_checked_out_elsewhere() {  # worktrees file, ref, top
 # stderr.
 _commit_paths_print_named_lost() {  # tmp folder
     local tmp="$1"
-    if cp -- "$tmp/expected.index" "$tmp/now.index" \
-        && _commit_paths_stage_named "$tmp/now.index" "$tmp" \
-        && _commit_paths_entries "$tmp/now.index" "$tmp/named" > "$tmp/now" \
+    if cp -- "$tmp/indexes/expected.index" "$tmp/indexes/now.index" \
+        && _commit_paths_stage_named "$tmp/indexes/now.index" "$tmp" \
+        && _commit_paths_entries "$tmp/indexes/now.index" "$tmp/named" > "$tmp/now" \
         && _commit_paths_records_differ "$tmp/expected" "$tmp/now" > "$tmp/named_lost"; then
         if [ -s "$tmp/named_lost" ]; then
             printf '%s\n' "these named files no longer hold on disk what they held at the call:" >&2
@@ -861,7 +881,7 @@ _commit_paths_unproven() {  # message, sha or ""
 _commit_paths_index_known() {
     local tmp="$_commit_paths_scratch" candidate
     git ls-files -v -s -z > "$tmp/current.entries" || return 1
-    for candidate in "$1" "$tmp/expected.index" "$tmp/intent.index"; do
+    for candidate in "$1" "$tmp/indexes/expected.index" "$tmp/indexes/intent.index"; do
         [ -f "$candidate" ] || continue
         GIT_INDEX_FILE="$candidate" git ls-files -v -s -z > "$tmp/known.entries" || return 1
         if cmp -s "$tmp/known.entries" "$tmp/current.entries"; then return 0; fi
@@ -997,7 +1017,7 @@ _commit_paths_others() {  # status file, scratch prefix
     if [ -s "$pre.paths" ]; then
         # xargs runs a program, not the git function: the same git, by its
         # path, with the lock's descriptor closed here too.
-        xargs -0 "$_commit_paths_git" --literal-pathspecs ls-files -s -z -- < "$pre.paths" 9>&- || return 1
+        xargs -0 "${_commit_paths_real_git[@]}" --literal-pathspecs ls-files -s -z -- < "$pre.paths" 9>&- || return 1
     fi
     [ -s "$pre.batch" ] || return 0
     git hash-object --no-filters --stdin-paths < "$pre.batch" > "$pre.hashes" || return 1
@@ -1036,7 +1056,9 @@ _commit_paths_records_differ() {  # records, records
 # The entries of <index file> for the NUL-ended paths of <named file>, as git
 # ls-files -s -z prints them ("<mode> <blob> <stage>\t<path>").
 _commit_paths_entries() {  # index file, named file
-    GIT_INDEX_FILE="$1" xargs -0 "$_commit_paths_git" --literal-pathspecs ls-files -s -z -- < "$2" 9>&-
+    local -a reader=("${_commit_paths_real_git[@]}")
+    case "$1" in */indexes/*) reader=("${_commit_paths_scratch_git[@]}") ;; esac
+    GIT_INDEX_FILE="$1" xargs -0 "${reader[@]}" --literal-pathspecs ls-files -s -z -- < "$2" 9>&-
 }
 
 # The paths git lists as untracked in <status file>, NUL-ended.
@@ -1300,8 +1322,8 @@ _commit_paths_review_head() {  # HEAD, symbolic ref or empty
             && git diff-tree -r --no-renames --name-only -z --no-commit-id "$parent" "$1" > "$tmp/reviewed" \
             && [ -s "$tmp/reviewed" ] \
             && _commit_paths_minus "$tmp/reviewed" "$op/named" > "$tmp/extra" && [ ! -s "$tmp/extra" ] \
-            && GIT_INDEX_FILE="$tmp/review.index" git read-tree "$1" \
-            && _commit_paths_entries "$tmp/review.index" "$op/named" | cmp -s - "$op/expected"; then
+            && GIT_INDEX_FILE="$tmp/indexes/review.index" git read-tree "$1" \
+            && _commit_paths_entries "$tmp/indexes/review.index" "$op/named" | cmp -s - "$op/expected"; then
             if ! grep -Fxq "$1" "$dir/commits" 2>/dev/null; then
                 _claim_add_commit "$ref" "$1" || return 1
             fi
@@ -1343,9 +1365,9 @@ _commit_paths_intent() {  # index, branch, parent, message
         [ ! -e "$store/active" ] && [ ! -L "$store/active" ] || return 1
     fi
     id=$(_claim_new_generation) && op="$store/$id" && mkdir -m 700 -- "$op" || return 1
-    cp "$1" "$op/index" && cp "$op/index" "$tmp/expected.index" \
-        && _commit_paths_stage_named "$tmp/expected.index" "$tmp" \
-        && _commit_paths_entries "$tmp/expected.index" "$tmp/named" > "$tmp/expected" || return 1
+    cp "$1" "$op/index" && cp "$op/index" "$tmp/indexes/expected.index" \
+        && _commit_paths_stage_named "$tmp/indexes/expected.index" "$tmp" \
+        && _commit_paths_entries "$tmp/indexes/expected.index" "$tmp/named" > "$tmp/expected" || return 1
     for f in named expected before snapshot left_new grants; do
         cp "$tmp/$f" "$op/$f" || return 1
     done

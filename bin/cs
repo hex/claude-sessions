@@ -167,59 +167,59 @@ _CS_LOCAL_NAMES='
  project prompt prompted prune ps_out pubfile public_handoff publication_lock
  published purge_err purge_rc qdir qualified query question queued
  quoted r r4 ra ran raw rc rc_file
- read_kc readable reading readme real real_dir real_path real_pwd
- real_root real_target reason reasons rec recipient_args recipient_digest recipients_dir
- record record_path recorded records redact_keys redact_values ref references
- refs refusal refuse refused regenerable registered rel relative
- releases_url relpath rem remaining remedy remote remote_flag remote_in_window
- remote_mode remote_version remove remove_err removed repair reply reply_parent
- reply_thread repo repo_name rerun reset reset_epoch resolved response
- rest restore result results resume resume_flag resume_id retired
- review_id reviewer revocation_args rewrite rewritten rg rgb rgbs
- role root root_known root_p root_seen roots roster rot_id
- rotations rounds route row rows rpath rule rules
- run runs s said salt salt_tmp same saved
- sb scope script script_dir scrub sdir sealed search_files
- search_globs sec second secret_count secret_counts secret_indicator secret_word secrets
- secrets_json secrets_script secs section sections seed seen seen_names
- seen_vars seg segments segs selected self self_bin sender
- sent sentence sep seq service service_word session session_color
- session_dir session_link session_name session_real session_reals sessions sessions_root set
- sets settings settings_file settings_lock settled sha sha7 shadow_sha
- shared shell shell_config shift should_store shown sid sig_tmp
- since size sizes skill skills_dir skip skipped slabel
- slot slrc slug snap snapshot snapshot_dir sorted source
- source_backend sources space span spare spawn spawn_dir spawn_kick
- spawner spec spelled spid split split_line sq src
- src_dev src_space src_version srclog srv stage staged staging
- stale stale_record stalls stamp stamped start start5 started
- startgone startref startw state state_file statements states status
- status_icon status_text statuses stayed staying stem step stop
- stops store store_real stored stored_names strip_name stripped stuck
- sub subbin subfolder submodules subrc suffix sum sums
- switched system sz t tab table tag tag_filter
- tags tail taken taken_ref taker tampered tarball target
- target_backend target_dir target_files targets task task_branch task_count tasks
- text them theme thread through tid tier timeline
- timeline_branch timeline_file timeout timer tip tips_rc title tmp
- tmpdir to todo tok token token_id tokens toks
- tool tools top total tracked tracked_tree_is_ours trailers transcript
- transcripts trash_cmd trash_err trash_paths trashed tree tries trimmed
- trip trusted try ts tty tui_bin tui_flags tui_output
- typed unattended unchanged uncopied unpinned unpinned_files unread unreadable
- unresolved unruled unsigned untargeted until untracked untracked_count untracked_listing
- untrusted unusable_age up update_arg update_cache_dir updated upper upto
- url usage use_age used user users_copies utf8_rc uuid
- v v1 v2 val value value_max valued var
- var_name vault vault_locked ver verb verdict version via
- via_tmux w w1 w2 w3 w5 wait waited
- wakes want warn was weight what when where
- wholesale why width window with_sig within witness witness_file
- wk woke word words wrap_w wrc writer writes
- written wt wt_base wt_base_dir wt_base_name wt_branch wt_common wt_count
- wt_dir wt_dirty wt_json wt_listing wt_name wt_real wt_root wt_shown
- wt_task wt_them wt_top wt_untracked x xy y y1
- y2 yes zsh_completion_dirs zsh_dir
+ read_kc readable reader reading readme real real_dir real_path
+ real_pwd real_root real_target reason reasons rec recipient_args recipient_digest
+ recipients_dir record record_path recorded records redact_keys redact_values ref
+ references refs refusal refuse refused regenerable registered rel
+ relative releases_url relpath rem remaining remedy remote remote_flag
+ remote_in_window remote_mode remote_version remove remove_err removed repair reply
+ reply_parent reply_thread repo repo_name rerun reset reset_epoch resolved
+ response rest restore result results resume resume_flag resume_id
+ retired review_id reviewer revocation_args rewrite rewritten rg rgb
+ rgbs role root root_known root_p root_seen roots roster
+ rot_id rotations rounds route row rows rpath rule
+ rules run runs s said salt salt_tmp same
+ saved sb scope script script_dir scrub sdir sealed
+ search_files search_globs sec second secret_count secret_counts secret_indicator secret_word
+ secrets secrets_json secrets_script secs section sections seed seen
+ seen_names seen_vars seg segments segs selected self self_bin
+ sender sent sentence sep seq service service_word session
+ session_color session_dir session_link session_name session_real session_reals sessions sessions_root
+ set sets settings settings_file settings_lock settled sha sha7
+ shadow_sha shared shell shell_config shift should_store shown sid
+ sig_tmp since size sizes skill skills_dir skip skipped
+ slabel slot slrc slug snap snapshot snapshot_dir sorted
+ source source_backend sources space span spare spawn spawn_dir
+ spawn_kick spawner spec spelled spid split split_line sq
+ src src_dev src_space src_version srclog srv stage staged
+ staging stale stale_record stalls stamp stamped start start5
+ started startgone startref startw state state_file statements states
+ status status_icon status_text statuses stayed staying stem step
+ stop stops store store_real stored stored_names strip_name stripped
+ stuck sub subbin subfolder submodules subrc suffix sum
+ sums switched system sz t tab table tag
+ tag_filter tags tail taken taken_ref taker tampered tarball
+ target target_backend target_dir target_files targets task task_branch task_count
+ tasks text them theme thread through tid tier
+ timeline timeline_branch timeline_file timeout timer tip tips_rc title
+ tmp tmpdir to todo tok token token_id tokens
+ toks tool tools top total tracked tracked_tree_is_ours trailers
+ transcript transcripts trash_cmd trash_err trash_paths trashed tree tries
+ trimmed trip trusted try ts tty tui_bin tui_flags
+ tui_output typed unattended unchanged uncopied unpinned unpinned_files unread
+ unreadable unresolved unruled unsigned untargeted until untracked untracked_count
+ untracked_listing untrusted unusable_age up update_arg update_cache_dir updated upper
+ upto url usage use_age used user users_copies utf8_rc
+ uuid v v1 v2 val value value_max valued
+ var var_name vault vault_locked ver verb verdict version
+ via via_tmux w w1 w2 w3 w5 wait
+ waited wakes want warn was weight what when
+ where wholesale why width window with_sig within witness
+ witness_file wk woke word words wrap_w wrc writer
+ writes written wt wt_base wt_base_dir wt_base_name wt_branch wt_common
+ wt_count wt_dir wt_dirty wt_json wt_listing wt_name wt_real wt_root
+ wt_shown wt_task wt_them wt_top wt_untracked x xy y
+ y1 y2 yes zsh_completion_dirs zsh_dir
 '
 _cs_exported=$(compgen -e)
 for _cs_name in $_cs_exported; do
@@ -19220,8 +19220,28 @@ _commit_paths_main() {
     # through the command builtin a copy of a descriptor its redirection
     # closes.
     _commit_paths_git=$(type -P git) && [ -n "$_commit_paths_git" ] || error "git is not on PATH"
+    _commit_paths_real_git=("$_commit_paths_git") _commit_paths_scratch_git=("$_commit_paths_git")
+    mkdir "$tmp/indexes" || error "cannot create index scratch"
+    if [ -n "${_request_current:-}" ]; then
+        [ -n "$_commit_paths_fenced" ] && [ "$_commit_paths_claim" = "$_request_claim" ] &&
+            [ "$_commit_paths_top" = "$_request_top" ] || error "request claim changed"
+        tmp=$(cd -P -- "$tmp" && pwd -P) || error "cannot resolve scratch"
+        _commit_paths_scratch=""
+        mkdir "$tmp/private" || error "cannot create Git temporary directory"
+        export TMPDIR="$tmp/private"
+        local kind
+        for kind in real scratch; do
+            _fence_commit_profile "$_commit_paths_top" "$tmp" "$kind" "${within[@]}" > "$tmp/$kind.sb" &&
+                sandbox-exec -f "$tmp/$kind.sb" /usr/bin/true 9>&- || error "committer profile unavailable"
+        done
+        _commit_paths_real_git=(sandbox-exec -f "$tmp/real.sb" "$_commit_paths_git")
+        _commit_paths_scratch_git=(sandbox-exec -f "$tmp/scratch.sb" "$_commit_paths_git")
+    fi
     git() {
-        "$_commit_paths_git" "$@" 9>&-
+        case "${GIT_INDEX_FILE:-}" in
+            "$_commit_paths_scratch"/indexes/*) "${_commit_paths_scratch_git[@]}" "$@" 9>&- ;;
+            *) "${_commit_paths_real_git[@]}" "$@" 9>&- ;;
+        esac
     }
     unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
     if [ -n "$_commit_paths_fenced" ]; then
@@ -19413,9 +19433,9 @@ _commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, its bran
     if [ -n "$_commit_paths_fenced" ]; then
         cmp -s "$copy" "$_commit_paths_operation/index" || error "index changed since fenced intent"
     else
-        cp -- "$index" "$tmp/expected.index" \
-            && _commit_paths_stage_named "$tmp/expected.index" "$tmp" \
-            && _commit_paths_entries "$tmp/expected.index" "$tmp/named" > "$tmp/expected" \
+        cp -- "$index" "$tmp/indexes/expected.index" \
+            && _commit_paths_stage_named "$tmp/indexes/expected.index" "$tmp" \
+            && _commit_paths_entries "$tmp/indexes/expected.index" "$tmp/named" > "$tmp/expected" \
             || error "git cannot read the named paths into a scratch index; nothing committed"
     fi
     # The branches and HEAD before any hook can run: the undo moves only
@@ -19423,7 +19443,7 @@ _commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, its bran
     _commit_paths_branches "$tmp/branches.before" \
         || error "git cannot list the branches of $PWD; nothing committed"
     if [ -n "$_commit_paths_fenced" ] && [ -s "$tmp/untracked" ]; then
-        cp "$copy" "$tmp/intent.index" && GIT_INDEX_FILE="$tmp/intent.index" \
+        cp "$copy" "$tmp/indexes/intent.index" && GIT_INDEX_FILE="$tmp/indexes/intent.index" \
             git --literal-pathspecs add -N --pathspec-from-file="$tmp/untracked" --pathspec-file-nul \
             || error "cannot verify intent-to-add entries; nothing committed"
     fi
@@ -19464,8 +19484,8 @@ _commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, its bran
     # the commit changes to other content than the scratch index holds is a
     # hook's rewrite (a formatter's), which proof 3 compares with the file.
     # An AD path has no entry in the scratch index, so it commits nothing.
-    GIT_INDEX_FILE="$tmp/committed.index" git read-tree "$sha" \
-        && _commit_paths_entries "$tmp/committed.index" "$tmp/named" > "$tmp/committed" \
+    GIT_INDEX_FILE="$tmp/indexes/committed.index" git read-tree "$sha" \
+        && _commit_paths_entries "$tmp/indexes/committed.index" "$tmp/named" > "$tmp/committed" \
         && _commit_paths_records_differ "$tmp/expected" "$tmp/committed" > "$tmp/not_as_staged" \
         && _commit_paths_minus "$tmp/named" "$tmp/in_commit" > "$tmp/unchanged" \
         && _commit_paths_both "$tmp/not_as_staged" "$tmp/unchanged" > "$tmp/missing" \
@@ -19536,12 +19556,12 @@ _commit_paths_align_named() (  # index, scratch, proved commit, branch
         && _commit_paths_both "$tmp/to_check" "$tmp/post-staged" > "$tmp/repair" || return 1
     [ -s "$tmp/repair" ] || return 0
     _commit_paths_entries "$index" "$tmp/repair" > "$tmp/actual-repair" \
-        && _commit_paths_entries "$tmp/expected.index" "$tmp/repair" > "$tmp/expected-repair" \
+        && _commit_paths_entries "$tmp/indexes/expected.index" "$tmp/repair" > "$tmp/expected-repair" \
         && cmp -s "$tmp/actual-repair" "$tmp/expected-repair" || return 1
-    cp "$index" "$tmp/repair.index" \
-        && GIT_INDEX_FILE="$tmp/repair.index" git --literal-pathspecs restore --staged --source="$sha" \
+    cp "$index" "$tmp/indexes/repair.index" \
+        && GIT_INDEX_FILE="$tmp/indexes/repair.index" git --literal-pathspecs restore --staged --source="$sha" \
             --pathspec-from-file="$tmp/repair" --pathspec-file-nul \
-        && cat "$tmp/repair.index" > "$index.lock" \
+        && cat "$tmp/indexes/repair.index" > "$index.lock" \
         && _commit_paths_head_is "$sha" "$4" \
         && mv -f -- "$index.lock" "$index" || return 1
     trap - EXIT
@@ -19749,9 +19769,9 @@ _commit_paths_checked_out_elsewhere() {  # worktrees file, ref, top
 # stderr.
 _commit_paths_print_named_lost() {  # tmp folder
     local tmp="$1"
-    if cp -- "$tmp/expected.index" "$tmp/now.index" \
-        && _commit_paths_stage_named "$tmp/now.index" "$tmp" \
-        && _commit_paths_entries "$tmp/now.index" "$tmp/named" > "$tmp/now" \
+    if cp -- "$tmp/indexes/expected.index" "$tmp/indexes/now.index" \
+        && _commit_paths_stage_named "$tmp/indexes/now.index" "$tmp" \
+        && _commit_paths_entries "$tmp/indexes/now.index" "$tmp/named" > "$tmp/now" \
         && _commit_paths_records_differ "$tmp/expected" "$tmp/now" > "$tmp/named_lost"; then
         if [ -s "$tmp/named_lost" ]; then
             printf '%s\n' "these named files no longer hold on disk what they held at the call:" >&2
@@ -19902,7 +19922,7 @@ _commit_paths_unproven() {  # message, sha or ""
 _commit_paths_index_known() {
     local tmp="$_commit_paths_scratch" candidate
     git ls-files -v -s -z > "$tmp/current.entries" || return 1
-    for candidate in "$1" "$tmp/expected.index" "$tmp/intent.index"; do
+    for candidate in "$1" "$tmp/indexes/expected.index" "$tmp/indexes/intent.index"; do
         [ -f "$candidate" ] || continue
         GIT_INDEX_FILE="$candidate" git ls-files -v -s -z > "$tmp/known.entries" || return 1
         if cmp -s "$tmp/known.entries" "$tmp/current.entries"; then return 0; fi
@@ -20038,7 +20058,7 @@ _commit_paths_others() {  # status file, scratch prefix
     if [ -s "$pre.paths" ]; then
         # xargs runs a program, not the git function: the same git, by its
         # path, with the lock's descriptor closed here too.
-        xargs -0 "$_commit_paths_git" --literal-pathspecs ls-files -s -z -- < "$pre.paths" 9>&- || return 1
+        xargs -0 "${_commit_paths_real_git[@]}" --literal-pathspecs ls-files -s -z -- < "$pre.paths" 9>&- || return 1
     fi
     [ -s "$pre.batch" ] || return 0
     git hash-object --no-filters --stdin-paths < "$pre.batch" > "$pre.hashes" || return 1
@@ -20077,7 +20097,9 @@ _commit_paths_records_differ() {  # records, records
 # The entries of <index file> for the NUL-ended paths of <named file>, as git
 # ls-files -s -z prints them ("<mode> <blob> <stage>\t<path>").
 _commit_paths_entries() {  # index file, named file
-    GIT_INDEX_FILE="$1" xargs -0 "$_commit_paths_git" --literal-pathspecs ls-files -s -z -- < "$2" 9>&-
+    local -a reader=("${_commit_paths_real_git[@]}")
+    case "$1" in */indexes/*) reader=("${_commit_paths_scratch_git[@]}") ;; esac
+    GIT_INDEX_FILE="$1" xargs -0 "${reader[@]}" --literal-pathspecs ls-files -s -z -- < "$2" 9>&-
 }
 
 # The paths git lists as untracked in <status file>, NUL-ended.
@@ -20341,8 +20363,8 @@ _commit_paths_review_head() {  # HEAD, symbolic ref or empty
             && git diff-tree -r --no-renames --name-only -z --no-commit-id "$parent" "$1" > "$tmp/reviewed" \
             && [ -s "$tmp/reviewed" ] \
             && _commit_paths_minus "$tmp/reviewed" "$op/named" > "$tmp/extra" && [ ! -s "$tmp/extra" ] \
-            && GIT_INDEX_FILE="$tmp/review.index" git read-tree "$1" \
-            && _commit_paths_entries "$tmp/review.index" "$op/named" | cmp -s - "$op/expected"; then
+            && GIT_INDEX_FILE="$tmp/indexes/review.index" git read-tree "$1" \
+            && _commit_paths_entries "$tmp/indexes/review.index" "$op/named" | cmp -s - "$op/expected"; then
             if ! grep -Fxq "$1" "$dir/commits" 2>/dev/null; then
                 _claim_add_commit "$ref" "$1" || return 1
             fi
@@ -20384,9 +20406,9 @@ _commit_paths_intent() {  # index, branch, parent, message
         [ ! -e "$store/active" ] && [ ! -L "$store/active" ] || return 1
     fi
     id=$(_claim_new_generation) && op="$store/$id" && mkdir -m 700 -- "$op" || return 1
-    cp "$1" "$op/index" && cp "$op/index" "$tmp/expected.index" \
-        && _commit_paths_stage_named "$tmp/expected.index" "$tmp" \
-        && _commit_paths_entries "$tmp/expected.index" "$tmp/named" > "$tmp/expected" || return 1
+    cp "$1" "$op/index" && cp "$op/index" "$tmp/indexes/expected.index" \
+        && _commit_paths_stage_named "$tmp/indexes/expected.index" "$tmp" \
+        && _commit_paths_entries "$tmp/indexes/expected.index" "$tmp/named" > "$tmp/expected" || return 1
     for f in named expected before snapshot left_new grants; do
         cp "$tmp/$f" "$op/$f" || return 1
     done
@@ -21033,6 +21055,47 @@ _fence_launch_args() {
         { echo "cannot prepare fence from $dir/claim" >&2; return 1; }
     _CS_CLAUDE_ARGS+=(--settings "$dir/fence.json")
     export CS_FENCE_TOP="$root" CS_FENCE_WRITES="$writes" CS_FENCE_CLAIM="$dir/claim" CS_FENCE_GENERATION="$gen"
+}
+
+# Separate writable index scratch from proof inputs and Git temporary files.
+_fence_commit_profile() { # physical checkout, proof directory, kind, grants...
+    perl -MCwd=realpath -e '
+        my ($root,$tmp,$kind,@entries)=@ARGV;
+        my $git="$root/.git";
+        sub quoted {
+            my $p=shift;
+            die "unsafe profile path\n" if $p !~ m{^/} || $p =~ m{//|[[:cntrl:]]|/(?:\.|\.\.)(?:/|$)};
+            my $d=$p;
+            while (!-e $d) { die if -l $d; $d =~ s{/[^/]+$}{} or die }
+            die "nonphysical profile path\n" unless realpath($d) eq $d;
+            $p =~ s/([\\"])/\\$1/g;
+            return "\"$p\"";
+        }
+        sub grant { print "  ($_[0] ",quoted($_[1]),")\n" }
+        die unless -d $git && -d "$tmp/indexes" && -d "$tmp/private";
+        print "(version 1)\n(allow default)\n(deny file-write*)\n(allow file-write*\n";
+        grant("literal","/dev/null");
+        grant("subpath","$tmp/private");
+        grant("subpath","$git/objects");
+        grant("subpath","$git/lfs") if -d "$git/lfs";
+        if ($kind eq "scratch") {
+            grant("subpath","$tmp/indexes");
+        } elsif ($kind eq "real") {
+            for my $p (@entries) {
+                die if $p =~ m{^/|(?:^|/)\.(?:git|cs|claude)(?:/|$)}i;
+                my $tree=$p =~ s{/$}{};
+                die if !length($p);
+                grant($tree ? "subpath":"literal","$root/$p");
+            }
+            grant("subpath","$git/$_") for qw(refs logs);
+            grant("literal","$git/$_") for qw(index index.lock HEAD HEAD.lock ORIG_HEAD ORIG_HEAD.lock COMMIT_EDITMSG packed-refs packed-refs.lock AUTO_MERGE.lock);
+            my $escaped=$git;
+            $escaped =~ s/([\\.^\$|?*+(){}\[\]])/\\$1/g;
+            die if $git =~ /"/;
+            print "  (regex #\"^$escaped/next-index-[0-9]+\\.lock\$\")\n";
+        } else { die }
+        print ")\n";
+    ' -- "$@"
 }
 # Captured functions here print and return codes and never warn or exit; the
 # caller does.
