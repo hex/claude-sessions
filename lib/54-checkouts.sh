@@ -430,6 +430,60 @@ _claim_refuse_fenced() {  # member, records
     error "$1's checkout is reserved by fenced job $group/$job"
 }
 
+# Inventory independent of claims, including sessions hidden behind a writer.
+cs_checkout_sessions() {  # folder -> names, or rc 2 when unknown
+    local folder="$1" rec key top ps_out entry name phys
+    rec=$(cs_checkout_key "$folder") || return 2
+    key="${rec%%$'\037'*}"
+    top="${rec#*$'\037'}"
+    if ! ps_out=$("${CS_PS_BIN:-ps}" -Ao args= 2>/dev/null); then
+        return 2
+    fi
+    for entry in "$SESSIONS_ROOT"/* "$SESSIONS_ROOT"/.[!.]* "$SESSIONS_ROOT"/..?*; do
+        [ -e "$entry" ] || continue
+        is_session_dir "$entry" || continue
+        name="${entry##*/}"
+        phys=$(cd -P -- "$entry" 2>/dev/null && pwd -P) || continue
+        _cs_lies_within "$phys" "$top" || continue
+        rec=$(cs_checkout_key "$phys") || continue
+        [ "${rec%%$'\037'*}" = "$key" ] || continue
+        cs_session_running "$name" "$ps_out" || continue
+        printf '%s\n' "$name"
+    done
+    return 0
+}
+
+# Check the actual member key as well as Git discovery: a sessions root
+# inside a larger repository can make these disagree.
+_claim_fenced_repo() (  # key, top, member
+    local rec actual format rc=0
+    unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
+    rec=$(cs_checkout_key "$SESSIONS_ROOT/$3") || error "cannot identify the checkout of $3"
+    actual=$(git -C "$2" rev-parse --show-toplevel 2>/dev/null) || actual=""
+    [ "${rec%%$'\037'*}" = "$1" ] && [ "${rec#*$'\037'}" -ef "$2" ] && [ "$actual" -ef "$2" ] \
+        || error "fenced jobs require the checkout key to name Git's toplevel ($2)"
+    [ -d "$2/.git" ] && [ ! -L "$2/.git" ] || error "fenced jobs require a plain repository, not a linked worktree ($2)"
+    format=$(git -C "$2" config --get extensions.refStorage 2>/dev/null) || rc=$?
+    [ "$rc" = 1 ] || { [ "$rc" = 0 ] && [ "$format" = files ]; } \
+        || error "fenced jobs require file-based refs, not reftable ($2)"
+)
+
+_claim_check_sessions() {  # top, group, claim records
+    local sessions name kind group job member taker dir allowed
+    sessions=$(cs_checkout_sessions "$1") || error "cannot list running sessions in $1"
+    while IFS= read -r name; do
+        [ -n "$name" ] || continue
+        [ ! "$SESSIONS_ROOT/$name" -ef "$SESSIONS_ROOT/$2" ] || continue
+        allowed=""
+        while IFS=$'\037' read -r kind group job member taker dir; do
+            [ "$kind" = fenced ] && [ "$taker" != - ] || continue
+            [ "$SESSIONS_ROOT/$name" -ef "$SESSIONS_ROOT/$taker" ] || continue
+            _job_closed "$SESSIONS_ROOT/$group/.cs/local/jobs/$job" || allowed=yes
+        done <<< "$3"
+        [ -n "$allowed" ] || error "session $name runs in $1; close it before reserving a fenced job"
+    done <<< "$sessions"
+}
+
 # Who writes in <folder>'s checkout: the live claims, else a
 # running session whose folder lies in that checkout (cs_session_running),
 # other than <except>, the caller.
@@ -442,11 +496,8 @@ _claim_refuse_fenced() {  # member, records
 # could not list processes. A folder that does not exist yet (a new session)
 # has no writer; one whose checkout or ps cannot be read is rc 2.
 cs_checkout_writer() {  # folder, [except session] -> rc 0 writer; 1 none; 3 none, stale claim printed; 2 cannot tell
-    local folder="$1" except="${2:-}" rec key top ps_out entry name phys claim claim_rc=0 stale=""
+    local folder="$1" except="${2:-}" rec sessions name claim claim_rc=0 stale=""
     [ -e "$folder" ] || [ -L "$folder" ] || return 1
-    rec=$(cs_checkout_key "$folder") || return 2
-    key="${rec%%$'\037'*}"
-    top="${rec#*$'\037'}"
     claim=$(cs_checkout_claims "$folder") || claim_rc=$?
     case "$claim_rc" in
         0)
@@ -461,23 +512,15 @@ cs_checkout_writer() {  # folder, [except session] -> rc 0 writer; 1 none; 3 non
         3) stale=$(_claim_select "$claim" stale) ;;
         *) _claim_select "$claim" broken || :; return 2 ;;
     esac
-    if ! ps_out=$("${CS_PS_BIN:-ps}" -Ao args= 2>/dev/null); then
+    if ! sessions=$(cs_checkout_sessions "$folder"); then
         printf 'ps\037%s\n' "${CS_PS_BIN:-ps}"
         return 2
     fi
-    for entry in "$SESSIONS_ROOT"/* "$SESSIONS_ROOT"/.[!.]* "$SESSIONS_ROOT"/..?*; do
-        [ -e "$entry" ] || continue
-        is_session_dir "$entry" || continue
-        name="${entry##*/}"
-        [ "$name" != "$except" ] || continue
-        phys=$(cd -P -- "$entry" 2>/dev/null && pwd -P) || continue
-        _cs_lies_within "$phys" "$top" || continue
-        rec=$(cs_checkout_key "$phys") || continue
-        [ "${rec%%$'\037'*}" = "$key" ] || continue
-        cs_session_running "$name" "$ps_out" || continue
+    while IFS= read -r name; do
+        [ -n "$name" ] && [ "$name" != "$except" ] || continue
         printf 'session\037%s\n' "$name"
         return 0
-    done
+    done <<< "$sessions"
     if [ -n "$stale" ]; then
         printf '%s\n' "$stale"
         return 3

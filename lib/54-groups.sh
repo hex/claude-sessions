@@ -560,13 +560,14 @@ _job_id_ok() {  # id
 # hold is missing or malformed. Called directly; prints nothing.
 _job_record() {  # group dir, id
     local file="$1/.cs/local/jobs/$2/job" line
-    _JOB_MEMBER="" _JOB_MODE="" _JOB_SELF="" _JOB_CREATED=""
+    _JOB_MEMBER="" _JOB_MODE="" _JOB_SELF="" _JOB_CREATED="" _JOB_FENCED=no
     _JOB_WRITES=()
     _job_id_ok "$2" && [ -f "$file" ] && [ ! -L "$file" ] || return 1
     while IFS= read -r line || [ -n "$line" ]; do
         case "$line" in
             "member: "?*) _JOB_MEMBER="${line#member: }" ;;
             "mode: "?*) _JOB_MODE="${line#mode: }" ;;
+            "fenced: yes") _JOB_FENCED=yes ;;
             "self: "?*) _JOB_SELF="${line#self: }" ;;
             "write: "?*) _JOB_WRITES+=("${line#write: }") ;;
             "created: "?*) _JOB_CREATED="${line#created: }" ;;
@@ -693,7 +694,8 @@ _job_text() {  # member, mode, self, created, write-set path...
     local w
     printf 'member: %s\nmode: %s\nself: %s\n' "$1" "$2" "$3"
     local created="$4"
-    shift 4
+    if [ "$5" = yes ]; then printf 'fenced: yes\n'; fi
+    shift 5
     for w in "$@"; do
         printf 'write: %s\n' "$w"
     done
@@ -701,7 +703,7 @@ _job_text() {  # member, mode, self, created, write-set path...
 }
 
 _job_new() {
-    local member="" mode="" self=no brief="" folder why top rel id jobdir now w rec key lock lock_rc=0 lock_why
+    local fenced=no member="" mode="" self=no brief="" folder why top rel id jobdir now w rec key lock lock_rc=0 lock_why
     local -a writes=()
     local usage="Usage: cs -group job-new --member <m> --mode write|read (--write <path>)... [--self] --brief <file>"
     while [ $# -gt 0 ]; do
@@ -716,6 +718,7 @@ _job_new() {
                 esac
                 shift 2
                 ;;
+            --fenced) fenced=yes; shift ;;
             --self) self=yes; shift ;;
             *) error "$usage" ;;
         esac
@@ -758,6 +761,18 @@ _job_new() {
                 || error "cs -group job-new: $w lies in a record cs keeps under the sessions root ($SESSIONS_ROOT), which a job never commits"
         done
     fi
+    if [ "$fenced" = yes ]; then
+        [ "$mode" = write ] || error "cs -group job-new: a fenced job needs write mode"
+        for w in "${writes[@]}"; do
+            [ "$w" != . ] || error "cs -group job-new: a fenced job cannot reserve the whole checkout (.)"
+        done
+        [ "$(_fence_platform)" = darwin ] || error "cs -group job-new: fenced jobs require working sandbox-exec on macOS (platform $(uname -s))"
+        [ "$self" = no ] || error "cs -group job-new: fenced self jobs need a dedicated launch and are disabled"
+        rec=$(cs_checkout_key "$folder") || error "cannot identify the checkout of $member"
+        _claim_fenced_repo "${rec%%$'\037'*}" "$top" "$member" || exit 1
+        rec=$(cs_checkout_claims "$folder") || { [ "$?" != 2 ] || error "cannot read claims on $top"; }
+        _claim_check_sessions "$top" "$_GROUP_NAME" "$rec"
+    fi
     if [ "$self" = yes ]; then
         _job_refuse_writer "$member" "$folder"
     fi
@@ -787,7 +802,7 @@ _job_new() {
         _cs_unlock "$lock"
         error "cs -group job-new: cannot make $jobdir"
     fi
-    if ! ( set -C; _job_text "$member" "$mode" "$self" "$now" ${writes[@]+"${writes[@]}"} > "$jobdir/job" ) 2>/dev/null; then
+    if ! ( set -C; _job_text "$member" "$mode" "$self" "$now" "$fenced" ${writes[@]+"${writes[@]}"} > "$jobdir/job" ) 2>/dev/null; then
         _cs_unlock "$lock"
         error "cs -group job-new: $jobdir/job exists or cannot be written; no job made"
     fi
@@ -831,6 +846,7 @@ _job_send() {  # id
     local id="${1:-}" jobdir state rc=0 folder writer wrc=0 spawn="" held="" rec key top token
     [ $# -eq 1 ] && _job_id_ok "$id" || error "Usage: cs -group job-send <id>"
     _job_record "$_GROUP_DIR" "$id" || error "cs -group job-send: $_GROUP_NAME has no job $id"
+    [ "$_JOB_FENCED" = no ] || error "fenced job $_GROUP_NAME/$id cannot be dispatched yet"
     jobdir="$_GROUP_DIR/.cs/local/jobs/$id"
     state=$(_job_state "$_GROUP_DIR" "$id") || rc=$?
     case "$rc" in
@@ -1001,6 +1017,7 @@ _job_check_takeable() {  # group, id, member
     done <<< "$members"
     [ -n "$found" ] || error "job $1/$2: $3 is not a member of $1"
     _job_record "$gdir" "$2" || error "job $1/$2: $1 has no such job"
+    [ "$_JOB_FENCED" = no ] || error "fenced job $1/$2 cannot be dispatched yet"
     [ "$_JOB_MEMBER" = "$3" ] || error "job $1/$2 is for $_JOB_MEMBER, not $3"
     ! _job_closed "$gdir/.cs/local/jobs/$2" || error "job $1/$2 is closed"
 }
