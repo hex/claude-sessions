@@ -2069,5 +2069,32 @@ test_fenced_first_take_keeps_block() (
 )
 
 run_test test_fenced_first_take_keeps_block
+_receipt_store() {
+    local base="${history%/*}"
+    printf '%s/.checkouts/.operations/%s\n' "$SESSIONS_ROOT" "${base##*/}"
+}
+
+test_fenced_receipt() (
+    _parallel_jobs || return 1
+    local op_id store op sha parent
+    store=$(_receipt_store)
+    parent=$(cat "$history/head") || return 1
+    echo game > "$REPO/code/c.txt"
+    _parallel_commit game
+    assert_eq 0 "$RC" "commit: $ERR" || return 1
+    sha="$OUT"
+    assert_eq 1 "$(find "$store" -name completion 2>/dev/null | wc -l | tr -d ' ')" "one receipt" || return 1
+    op=$(dirname "$(find "$store" -name completion)") || return 1
+    op_id="${op##*/}"
+    assert_eq 32 "${#op_id}" "operation ID length" || return 1
+    assert_eq "$parent" "$(sed -n 2p "$op/intent")" "expected parent" || return 1
+    assert_eq "$(cat "$history/branch")" "$(head -1 "$op/intent")" "expected branch" || return 1
+    assert_file_exists "$op/index" "index proof" || return 1
+    assert_file_exists "$op/expected" "tree proof" || return 1
+    assert_eq "0 $sha $sha" "$(head -1 "$op/completion")" "exit, commit and resulting HEAD" || return 1
+    assert_not_exists "$store/active" "publication finished" || return 1
+)
+
+run_test test_fenced_receipt
 
 report_results
