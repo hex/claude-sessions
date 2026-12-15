@@ -16,7 +16,7 @@ teardown() {
 
 _fixture() {
     local f
-    for f in 02-shared 25-deps 54-groups 54-checkouts 52-unattended 54-fence 75-launch; do
+    for f in 02-shared 25-deps 54-groups 54-checkouts 52-spawn 52-unattended 54-fence 75-launch; do
         source "$SCRIPT_DIR/../lib/$f.sh" || return 1
     done
     error() { echo "$*" >&2; exit 1; }
@@ -94,4 +94,30 @@ test_fence_drain() (
 )
 
 run_test test_fence_drain
+
+_prepare_fence() {
+    HOOKS_DEPLOY_DIR=$(cd "$SCRIPT_DIR/../hooks" && pwd -P) || return 1
+    _CS_CLAUDE_ARGS=()
+    printf 'route: spawn\nsession: game\nlaunch: token\n' > "$claim/taken"
+    _fence_launch_args game "$ref"
+}
+
+test_fence_settings() (
+    _fixture || return 1
+    _prepare_fence || :
+    assert_file_exists "$claim/fence.json" "atomic settings" || return 1
+    assert_eq "--settings $claim/fence.json" "${_CS_CLAUDE_ARGS[*]}" "argv" || return 1
+    assert_eq "$top:game/art/" "$CS_FENCE_TOP:$CS_FENCE_WRITES" "environment" || return 1
+    jq -e --arg m "$member" --arg g "$top/.git" --arg c "$claim/claim" '
+      .sandbox.enabled and .sandbox.failIfUnavailable and (.sandbox.allowUnsandboxedCommands == false)
+      and (.sandbox|has("network")|not)
+      and (.sandbox.filesystem.allowWrite == [$m+"/art",$m+"/.cs/memory",$m+"/.cs/plans",$m+"/.cs/local/job/requests"])
+      and (.sandbox.filesystem.denyWrite as $d |
+        ([$g,$m+"/.cs/local/pre-open",$m+"/.cs/claude-config",$m+"/.claude"] - $d == [])
+        and (.permissions.deny == [$d[] as $p | "Edit","Write","NotebookEdit" | .+"(/"+$p+")"]))
+      and (.hooks.PreToolUse[0].matcher=="")
+      and ([.hooks[][] | .hooks[].command | contains($c)] | all)' "$claim/fence.json" >/dev/null || return 1
+)
+
+run_test test_fence_settings
 report_results
