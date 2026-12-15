@@ -18,10 +18,12 @@
 # --accept-head, with --job only, given once the user has looked at a HEAD
 # that moved off where the job's work stands: the call starts from HEAD and
 # the branch HEAD names as they are now, in place of the claim's head and
-# branch, and writes no claim fact until it commits; the recorded commits
-# are kept, so a done close still needs each reachable from HEAD.
-# Fenced calls retain differences across the generation. Their shared
-# state stays blocked on 2, 5 or incomplete proof until an accepted commit.
+# branch. Recorded commits must still be reachable for a done close.
+# For an uncertain fenced operation, --job <group>/<id> --accept-head
+# with no named change needs no -m. It records the reviewed HEAD under
+# the commit lock and clears active without making a commit. A closed
+# job with a parked operation accepts only this review with empty stdin.
+# Fenced calls retain differences across the generation.
 # For exclusive calls, a commit that stands (exit 0 or 4) is appended to the claim's commits,
 # the claim's head moves to it and its branch to the one HEAD names
 # (design section 6, rule 12: one step, so a commit the append fails to
@@ -96,6 +98,7 @@ _commit_paths_main() {
     _commit_paths_include_dirty=()
     _commit_paths_peers=()
     _commit_paths_fenced=""
+    local _commit_paths_closed=""
     _commit_paths_reviewed=""
     _commit_paths_operation=""
     _commit_paths_claim=""
@@ -127,12 +130,13 @@ _commit_paths_main() {
     done
     if [ -n "$job" ]; then
         [ -z "$since" ] && [ -z "$snap" ] && [ ${#within[@]} -eq 0 ] || _commit_paths_usage
-        _commit_paths_from_job "$job"
+        _commit_paths_from_job "$job" "$accept_head"
         within=("${_JOB_WRITES[@]}")
     elif [ -n "$accept_head" ]; then
         _commit_paths_usage
     fi
-    [ -n "$msg" ] && [ ${#within[@]} -gt 0 ] || _commit_paths_usage
+    { [ -n "$msg" ] || { [ -n "$accept_head" ] && [ -n "$_commit_paths_fenced" ]; }; } \
+        && [ ${#within[@]} -gt 0 ] || _commit_paths_usage
     [ -n "$job" ] || { [ -n "$since" ] && [ -n "$snap" ]; } || _commit_paths_usage
 
     tmp=$(mktemp -d "${TMPDIR:-/tmp}/cs-commit-paths.XXXXXX") || error "cannot make a scratch folder"
@@ -154,7 +158,7 @@ _commit_paths_main() {
     fi
     # Read where the caller named them, before the move to the toplevel. A
     # job's snapshot and left are the claim's, read under the lock below.
-    if [ -z "$_commit_paths_claim" ]; then
+    if [ -z "$_commit_paths_claim" ] && [ -z "$_commit_paths_closed" ]; then
         { [ -f "$snap" ] && cp -- "$snap" "$tmp/snapshot"; } || error "cannot read the snapshot $snap"
         _commit_paths_status_records < "$tmp/snapshot" \
             || error "the snapshot $snap is not NUL-ended git status --porcelain=v1 records; nothing committed"
@@ -206,7 +210,13 @@ _commit_paths_main() {
     # Every claim fact the checks below use is read under the lock, so a
     # call that waited behind another call of the job starts from what that
     # call recorded.
-    if [ -n "$_commit_paths_claim" ]; then
+    if [ -n "$_commit_paths_closed" ]; then
+        [ "$(_claim_active_operation "${_commit_paths_claim_ref%%/*}")" = "$_commit_paths_closed" ] \
+            && _claim_has "$_commit_paths_closed" unresolved && [ ! -s "$tmp/named" ] \
+            || error "job $job is closed; nothing committed"
+        _commit_paths_reviewed="${_commit_paths_closed##*/}"
+        : > "$tmp/snapshot"
+    elif [ -n "$_commit_paths_claim" ]; then
         if [ -n "$_commit_paths_fenced" ]; then
             _claim_resume_operation "${_commit_paths_claim_ref%%/*}" "$accept_head" "" "$_commit_paths_history"
         fi
@@ -250,7 +260,15 @@ _commit_paths_main() {
 
     _commit_paths_paths < "$tmp/before" > "$tmp/changed"
     _commit_paths_paths < "$tmp/snapshot" > "$tmp/dirty"
+    if [ -n "$_commit_paths_reviewed" ]; then
+        _commit_paths_both "$tmp/named" "$tmp/changed" > "$tmp/to-commit" || error "cannot compare named paths"
+        if [ ! -s "$tmp/to-commit" ]; then
+            _commit_paths_review_head "$head" "$startref" || error "cannot record review of fenced operation $_commit_paths_reviewed"
+            return 0
+        fi
+    fi
     [ -s "$tmp/named" ] || error "no paths on stdin; nothing committed"
+    [ -n "$msg" ] || _commit_paths_usage
     # The checks of the named paths, each over all of them in turn. Lists are
     # compared sorted (_commit_paths_minus), never path by path through a file.
     while IFS= read -r -d '' p; do
@@ -307,6 +325,10 @@ _commit_paths_main() {
                 || error "cannot record fenced intent for $job; nothing committed"
         fi
         began=$(date +%s)
+        if [ -n "$_commit_paths_fenced" ] && ! printf '%s %s\n' "$began" "$$" > "$_commit_paths_operation/begin"; then
+            _commit_paths_cancel_setup
+            error "cannot record fenced begin for $job; nothing committed"
+        fi
         if ! _claim_set_unrestored "$_commit_paths_claim_ref" begin "$began" "$$"; then
             if [ -n "$_commit_paths_fenced" ]; then _commit_paths_cancel_setup; fi
             error "cs cannot write $_commit_paths_claim/unrestored, where a --job call marks that it has begun; nothing committed"
@@ -1113,7 +1135,7 @@ _commit_paths_git_path() {  # toplevel, name
 # job or does not hold its take and snapshot, when another session than
 # the taker runs it, and when the job is closed or a read job. The claim's
 # facts are read later, under the helper's lock (_commit_paths_job_facts).
-_commit_paths_from_job() {  # group/id
+_commit_paths_from_job() {  # group/id, [accept head]
     local group="${1%%/*}" id="${1#*/}" rec top dir rc=0 line taker="" one
     case "$1" in
         */*) ;;
@@ -1139,6 +1161,24 @@ _commit_paths_from_job() {  # group/id
         || error "cs -commit-paths: the group $(_group_link_only_why_open "$group"); nothing committed"
     group="$one"
     if _job_record "$SESSIONS_ROOT/$group" "$id" && [ "$_JOB_FENCED" = yes ]; then
+        # A closed job may only acknowledge its parked operation, never
+        # stage paths. Require the original checkout back under its key.
+        if [ -n "${2:-}" ] && _job_closed "$SESSIONS_ROOT/$group/.cs/local/jobs/$id"; then
+            _commit_paths_closed=$(_claim_member_pending "$_JOB_MEMBER") || exit 1
+            local op="$_commit_paths_closed"
+            [ -n "$op" ] && _claim_has "$op" intent && _claim_has "$op" claim \
+                && _commit_paths_claim_ref=$(sed -n 3p "$op/intent") \
+                && [ "${_commit_paths_claim_ref#*/}" = "fenced/$group@$id" ] \
+                && _commit_paths_history=$(_claim_head_dir "$_commit_paths_claim_ref") \
+                && _commit_paths_fenced=$(sed -n 4p "$op/intent") \
+                && _commit_paths_top=$(sed -n 's/^path: //p' "$op/claim") \
+                && _claim_fenced_repo "${_commit_paths_claim_ref%%/*}" "$_commit_paths_top" "$_JOB_MEMBER" \
+                || error "cannot identify the unresolved checkout for $1; nothing committed"
+            if [ -n "${CLAUDE_SESSION_NAME:-}" ] && [ "$(_session_entry_name "$CLAUDE_SESSION_NAME" || :)" != "$_JOB_MEMBER" ]; then
+                error "job $1 was taken by session $_JOB_MEMBER, not $CLAUDE_SESSION_NAME; nothing committed"
+            fi
+            return 0
+        fi
         dir=$(_claim_naming_job "$group" "$id") && top=$(_claim_checkout "$dir") \
             && _claim_fenced_repo "$(_claim_identity "$top")" "$top" "$_JOB_MEMBER" \
             || error "cannot identify the fenced checkout for $1; nothing committed"
@@ -1235,6 +1275,52 @@ _commit_paths_same_take() {
     IFS=$'\037' read -r group id <<< "$_commit_paths_job_names"
     _claim_matches_take "$_commit_paths_claim" "$_commit_paths_fenced" "$group" "$id" \
         "$_JOB_MEMBER" "$_commit_paths_top" "$_commit_paths_scratch/grants"
+}
+
+# Record the operator's decision before clearing active. Repeating a
+# review after an interrupted write must not duplicate a landed commit.
+_commit_paths_review_head() {  # HEAD, symbolic ref or empty
+    local store op ref gen dir parent when pid tmp="$_commit_paths_scratch"
+    store=$(_claim_operation_store "${_commit_paths_claim_ref%%/*}") || return 1
+    op="$store/$_commit_paths_reviewed"
+    printf '%s\n' "$_commit_paths_reviewed" | cmp -s - "$store/active" || return 1
+    _claim_has "$op" intent && _claim_has "$op" claim || return 1
+    ref=$(sed -n 3p "$op/intent") && gen=$(sed -n 4p "$op/intent") \
+        && parent=$(sed -n 2p "$op/intent") && dir=$(_claim_dir "$ref") || return 1
+    case "$ref" in "${store##*/}"/fenced/*) ;; *) return 1 ;; esac
+    [[ "$gen" =~ ^[0-9a-f]{32}$ ]] && grep -Fxq "generation: $gen" "$op/claim" || return 1
+    _commit_paths_head_is "$1" "$2" || return 1
+    if ! _claim_has "$op" unresolved; then
+        _claim_has "$dir" claim && cmp -s "$dir/claim" "$op/claim" \
+            && [ "$(_claim_generation "$dir")" = "$gen" ] \
+            && [ "$(_claim_taken_field "$dir" generation)" = "$gen" ] || return 1
+        # A reviewed external HEAD can unblock publication, but only
+        # attribute a direct child with the intended paths and entries.
+        if _commit_paths_one_atop "$1" "$parent" \
+            && git diff-tree -r --no-renames --name-only -z --no-commit-id "$parent" "$1" > "$tmp/reviewed" \
+            && [ -s "$tmp/reviewed" ] \
+            && _commit_paths_minus "$tmp/reviewed" "$op/named" > "$tmp/extra" && [ ! -s "$tmp/extra" ] \
+            && GIT_INDEX_FILE="$tmp/review.index" git read-tree "$1" \
+            && _commit_paths_entries "$tmp/review.index" "$op/named" | cmp -s - "$op/expected"; then
+            if ! grep -Fxq "$1" "$dir/commits" 2>/dev/null; then
+                _claim_add_commit "$ref" "$1" || return 1
+            fi
+            if _claim_has "$op" begin; then
+                read -r when pid < "$op/begin" && _claim_set_unrestored "$ref" drop "$when" "$pid" || return 1
+            fi
+        fi
+    fi
+    _commit_paths_head_is "$1" "$2" || return 1
+    cs_write_atomic "$op/review" printf '%s\n%s\n%s\n%s\n' "$1" "${2:-HEAD}" "$ref" "$gen" || return 1
+    if _claim_listable "$_commit_paths_history"; then
+        _claim_record_head "$ref" "$1" "${2:-HEAD}" \
+            && cs_write_atomic "$_commit_paths_history/state" printf '%s\n%s\n%s\n' "${2:-HEAD}" "$1" "$gen" || return 1
+    else
+        [ -n "$_commit_paths_closed" ] && [ ! -e "$_commit_paths_history" ] && [ ! -L "$_commit_paths_history" ] || return 1
+    fi
+    _commit_paths_head_is "$1" "$2" && printf '%s\n' "$_commit_paths_reviewed" | cmp -s - "$store/active" \
+        && rm -f -- "$store/active" || return 1
+    printf 'Reviewed HEAD %s for fenced operation %s. Nothing new was committed.\n' "$1" "$_commit_paths_reviewed"
 }
 
 _commit_paths_intent() {  # index, branch, parent, message
