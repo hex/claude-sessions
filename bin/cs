@@ -18148,20 +18148,6 @@ _claims_of_taker() {  # session -> refs or rc 2
     printf '%s' "$results"
 }
 
-# With no recorded identity left, only members of the token's group
-# could own this missing link. An unreadable roster cannot rule them out.
-_claim_possible_member() {  # fenced ref, session
-    local owner="${1#*/fenced/}" member roster
-    roster="$SESSIONS_ROOT/${owner%@*}/.cs/local/group/members"
-    [ -e "$roster" ] || [ -L "$roster" ] || return 1
-    [ -f "$roster" ] && [ -r "$roster" ] || return 0
-    while IFS= read -r member || [ -n "$member" ]; do
-        [ "$member" = "$2" ] || [ "$SESSIONS_ROOT/$member" -ef "$SESSIONS_ROOT/$2" ] || continue
-        return 0
-    done < "$roster"
-    return 1
-}
-
 # A taken session may have moved. Resolve its claim without Git.
 _claim_fenced_job_of() {  # session -> group/id, empty when free, 2 unknown
     local tokens="$SESSIONS_ROOT/.checkouts/.takers" token refs ref found=""
@@ -18198,7 +18184,9 @@ _claim_fenced_job_of() {  # session -> group/id, empty when free, 2 unknown
                 break
             fi
             unresolved="$token"
-        elif [ ! -d "$SESSIONS_ROOT/$name" ] && _claim_possible_member "$ref" "$1"; then
+        else
+            # Names and roster entries can outlive a rename. Without a
+            # recorded identity we cannot exclude this folder.
             unresolved="$token"
         fi
     done
@@ -18635,6 +18623,10 @@ _claim_token_detail() {  # token path, diagnostics only
         return 0
     fi
     dir="$SESSIONS_ROOT/.checkouts/$ref"
+    if [ -e "$dir" ] && ! _claim_listable "$dir"; then
+        printf 'Cannot check claim folder %s for taker token %s.\n' "$dir" "$1" >&2
+        return 0
+    fi
     printf 'Taker token %s points to %s (generation %s).\n' "$1" "$dir" "$generation" >&2
     local rc=0
     _claim_read "$dir" >/dev/null || rc=$?
