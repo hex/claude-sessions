@@ -92,6 +92,12 @@ _fence_policy() (
             echo "$name: unsafe write entry $w"; return 1 ;;
         esac
         p="$root/${w%/}"
+        case "$folder" in "$p"/*) echo "$name: grant above member: $w"; return 1 ;; esac
+        case "$w" in *' '*) echo "$name: unrepresentable grant: $w"; return 1 ;; esac
+        if ! printf '%s' "$w" | env LC_ALL=C grep -q '^[ -~]*$'; then
+            echo "$name: unrepresentable grant: $w"
+            return 1
+        fi
         while [ "$p" != "$root" ]; do
             [ ! -L "$p" ] && [ ! -e "$p/.git" ] && [ ! -L "$p/.git" ] ||
                 { echo "$name: unresolved write entry $w"; return 1; }
