@@ -1622,10 +1622,13 @@ test_recovery_reports_but_leaves_deletions() {
     unlink "$s/.cs/memory/narrative.md" || return 1
     _scope_save "$s" || return 1
     echo current > "$s/.cs/memory/narrative.md"
+    echo lost > "$s/README.md"
     context=$(_scope_resume "$s") || return 1
     assert_eq "Deleted in snapshot (restore leaves these files in place): .cs/memory/narrative.md" "$(grep '^Deleted in snapshot' <<< "$context")" "deletions listed separately" || return 1
     cmd=$(_scope_restore "$context")
+    assert_eq yes "${cmd:+yes}" "mixed changes offer restore" || return 1
     bash -c "$cmd" || return 1
+    assert_eq edited "$(cat "$s/README.md")" "restore applies saved edit" || return 1
     assert_eq current "$(cat "$s/.cs/memory/narrative.md")" "restore never deletes" || return 1
 }
 
