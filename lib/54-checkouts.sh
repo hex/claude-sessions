@@ -1388,7 +1388,10 @@ _claim_matches_take() {  # dir, generation, group, job, member, top, NUL grants
     [ "$(_claim_generation "$1")" = "$2" ] &&
         [ "$(_claim_taken_field "$1" generation)" = "$2" ] &&
         [ "$(_claim_taken_field "$1" session)" = "$5" ] &&
-        _claim_descriptor "$6" "$3" "$4" "$5" "$2" "$7" | cmp -s - "$1/claim"
+        # Both callers supply grants in private scratch. Finish writing before
+    # cmp can stop at an early mismatch and break the descriptor pipe.
+    _claim_descriptor "$6" "$3" "$4" "$5" "$2" "$7" > "$7.descriptor" &&
+        cmp -s "$7.descriptor" "$1/claim"
 }
 
 # A blocked publication belongs to the checkout, even after its last
