@@ -3722,4 +3722,35 @@ test_abandon_unremovable_seed() (
 
 run_test test_abandon_unremovable_seed
 
+test_fenced_send_damaged_identity() (
+    local base dir token gen out rc damage file
+    local seed="$CS_SESSIONS_ROOT/.spawn/game.seed" sent="$CS_SESSIONS_ROOT/studio/.cs/local/jobs/paint/sent"
+    _fenced_game_job || return 1
+    _in_group studio job-send paint >/dev/null || return 1
+    base=$(_claim_dir "$CS_SESSIONS_ROOT/game") || return 1
+    dir="$base/fenced/studio@paint"
+    token="$CS_SESSIONS_ROOT/.checkouts/.takers/game"
+    mkdir -p "${token%/*}" || return 1
+    gen=$(cat "$dir/.generation") || return 1
+    for damage in missing malformed; do
+        if [ "$damage" = missing ]; then
+            printf '%s\037%s\n' "${base##*/}/fenced/studio@paint" "$gen" > "$token" || return 1
+        else
+            printf '%s\037%s\037bad\n' "${base##*/}/fenced/studio@paint" "$gen" > "$token" || return 1
+        fi
+        for file in "$seed" "$sent" "$dir/claim" "$dir/.generation" "$token"; do
+            cp "$file" "$TEST_TMPDIR/${file##*/}.before" || return 1
+        done
+        rc=0
+        out=$(_in_group studio job-send paint 2>&1) || rc=$?
+        assert_eq 1 "$rc" "$damage identity blocks resend" || return 1
+        assert_eq "Cannot read a valid taker token at $token. Only after confirming all writers stopped and the token is invalid, remove it with: rm -- $(printf '%q' "$token")" "$out" "$damage token recovery" || return 1
+        for file in "$seed" "$sent" "$dir/claim" "$dir/.generation" "$token"; do
+            cmp -s "$file" "$TEST_TMPDIR/${file##*/}.before" || return 1
+        done
+    done
+)
+
+run_test test_fenced_send_damaged_identity
+
 report_results
