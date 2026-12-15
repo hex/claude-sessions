@@ -968,14 +968,23 @@ _claim_clean_grants() {  # top, scratch
 
 # A grant above another session also contains its automatically writable
 # metadata. Group-wide outside grants are not supported in this unit.
-_claim_metadata_grants() {
-    local entry phys pair rc=0
+_claim_metadata_grants() {  # top, scratch, member
+    local entry phys rel pair rc=0
     for entry in "$SESSIONS_ROOT"/*; do
         is_session_dir "$entry" || continue
-        phys=$(cd -P -- "$entry" && pwd -P) || error "cannot resolve $entry"
-        case "$phys" in
-            "$1"/*) printf '%s/.cs\0' "${phys#"$1"/}" || error "cannot record session metadata" ;;
-        esac
+        [ ! "$entry" -ef "$SESSIONS_ROOT/$3" ] || continue
+        # Physical paths can retain the spelling of a link target. Walk
+        # back to the checkout by identity, keeping only the suffix.
+        phys=$(cd -P -- "$entry" && printf '%s.' "$PWD") || error "cannot resolve $entry"
+        phys=${phys%.}
+        rel=.cs
+        while [ "$phys" != / ] && [ ! "$phys" -ef "$1" ]; do
+            rel="${phys##*/}/$rel"
+            phys=${phys%/*}
+            [ -n "$phys" ] || phys=/
+        done
+        [ "$phys" -ef "$1" ] || continue
+        printf '%s\0' "$rel" || error "cannot record session metadata"
     done > "$2/metadata"
     pair=$(_writesets_overlap "$1" "$2/writes" "$2/metadata") || rc=$?
     case "$rc" in
@@ -1045,7 +1054,7 @@ _claim_reserve() (  # key, top, group, job, member, entries, records
     done <<< "$7"
     _claim_check_sessions "$2" "$3" "$7"
     _claim_clean_grants "$2" "$tmp"
-    _claim_metadata_grants "$2" "$tmp"
+    _claim_metadata_grants "$2" "$tmp" "$5"
     mkdir -p -- "$dir" && _claim_listable "$dir" || error "cannot make $dir"
     [ ! -e "$dir/taken" ] && [ ! -L "$dir/taken" ] || error "cannot verify previous writers in $dir"
     [ ! -L "$dir/.generation" ] || error "cannot verify $dir/.generation"
