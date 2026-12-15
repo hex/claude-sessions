@@ -146,7 +146,7 @@ _fence_complement() {
 
 _fence_settings_json() {
     local folder="$1" root="$2" dir="$3" session="$4" writes="$5" generation="$6"
-    local w guard args deny allow path entry peer="" candidate group roster
+    local w guard args deny allow path entry peer="" whole="" candidate group roster
     local -a grants=() inside=()
     guard="$HOOKS_DEPLOY_DIR/fence-guard.sh"
     [ -x "$guard" ] && [ ! -L "$guard" ] || return 1
@@ -160,6 +160,7 @@ _fence_settings_json() {
         grants+=("$root/.git/lfs")
     fi
     for path in "${grants[@]}"; do
+        case "$folder/" in "$path/"*) whole=yes ;; esac
         case "$path" in "$folder"/*) inside+=("${path#"$folder"/}") ;; esac
     done
     allow=$(printf '%s\n' "${grants[@]}") || return 1
@@ -190,7 +191,11 @@ _fence_settings_json() {
             [ -d "$entry/.cs" ] && [ ! "$entry" -ef "$folder" ] || continue
             (cd -P -- "$entry" && printf '%s/.cs\n' "$PWD") || exit 1
         done
-        _fence_complement "$folder" "${inside[@]}"
+        if [ -n "$whole" ]; then
+            _fence_complement "$folder/.cs" memory plans local/job/requests
+        else
+            _fence_complement "$folder" "${inside[@]}"
+        fi
     ) || return 1
     args="$(_sq "$session") $(_sq "$folder/.cs/local/job/requests") $(_sq "$dir/claim") $(_sq "$generation") $(_sq "$folder") $(_sq "$SESSIONS_ROOT") $(_sq "$7") $(_sq "$peer")"
     jq -n --arg allow "$allow" --arg deny "$deny" --arg guard "$(_sq "$guard")" --arg args "$args" '

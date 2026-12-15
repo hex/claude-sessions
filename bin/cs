@@ -212,13 +212,13 @@ _CS_LOCAL_NAMES='
  v1 v2 val value value_max valued var var_name
  vault vault_locked ver verb verdict version via via_tmux
  w w1 w2 w3 w5 wait waited wakes
- want warn was weight what when where wholesale
- why width window with_sig within witness witness_file wk
- woke word words wrap_w wrc writer writes written
- wt wt_base wt_base_dir wt_base_name wt_branch wt_common wt_count wt_dir
- wt_dirty wt_json wt_listing wt_name wt_real wt_root wt_shown wt_task
- wt_them wt_top wt_untracked x xy y y1 y2
- yes zsh_completion_dirs zsh_dir
+ want warn was weight what when where whole
+ wholesale why width window with_sig within witness witness_file
+ wk woke word words wrap_w wrc writer writes
+ written wt wt_base wt_base_dir wt_base_name wt_branch wt_common wt_count
+ wt_dir wt_dirty wt_json wt_listing wt_name wt_real wt_root wt_shown
+ wt_task wt_them wt_top wt_untracked x xy y y1
+ y2 yes zsh_completion_dirs zsh_dir
 '
 _cs_exported=$(compgen -e)
 for _cs_name in $_cs_exported; do
@@ -20784,7 +20784,7 @@ _fence_complement() {
 
 _fence_settings_json() {
     local folder="$1" root="$2" dir="$3" session="$4" writes="$5" generation="$6"
-    local w guard args deny allow path entry peer="" candidate group roster
+    local w guard args deny allow path entry peer="" whole="" candidate group roster
     local -a grants=() inside=()
     guard="$HOOKS_DEPLOY_DIR/fence-guard.sh"
     [ -x "$guard" ] && [ ! -L "$guard" ] || return 1
@@ -20798,6 +20798,7 @@ _fence_settings_json() {
         grants+=("$root/.git/lfs")
     fi
     for path in "${grants[@]}"; do
+        case "$folder/" in "$path/"*) whole=yes ;; esac
         case "$path" in "$folder"/*) inside+=("${path#"$folder"/}") ;; esac
     done
     allow=$(printf '%s\n' "${grants[@]}") || return 1
@@ -20828,7 +20829,11 @@ _fence_settings_json() {
             [ -d "$entry/.cs" ] && [ ! "$entry" -ef "$folder" ] || continue
             (cd -P -- "$entry" && printf '%s/.cs\n' "$PWD") || exit 1
         done
-        _fence_complement "$folder" "${inside[@]}"
+        if [ -n "$whole" ]; then
+            _fence_complement "$folder/.cs" memory plans local/job/requests
+        else
+            _fence_complement "$folder" "${inside[@]}"
+        fi
     ) || return 1
     args="$(_sq "$session") $(_sq "$folder/.cs/local/job/requests") $(_sq "$dir/claim") $(_sq "$generation") $(_sq "$folder") $(_sq "$SESSIONS_ROOT") $(_sq "$7") $(_sq "$peer")"
     jq -n --arg allow "$allow" --arg deny "$deny" --arg guard "$(_sq "$guard")" --arg args "$args" '
