@@ -1964,4 +1964,26 @@ STUB
 }
 run_test test_failed_add_preserves_snapshot
 
+test_older_library_preserves_parent_autosave() {
+    local s="$CLAUDE_SESSION_DIR" hooks="$TEST_TMPDIR/old-hooks" context
+    mkdir "$hooks" || return 1
+    cp "$HOOKS_DIR/autosave-commits.sh" "$HOOKS_DIR/session-start.sh" "$HOOKS_DIR/cs-resolve.sh" "$HOOKS_DIR/cs-shared.sh" "$hooks/" || return 1
+    # Model a kept library without the unit 3 helpers, even in a source
+    # archive whose checkout has no history.
+    echo 'unset -f _autosave_pwd _autosave_nested_sessions _autosave_members_match _autosave_restore_paths_ok' >> "$hooks/cs-shared.sh"
+    local HOOKS_DIR="$hooks"
+    _scope_member game || return 1
+    echo own > "$s/game/file"
+    _assert_autosave_tree $'.cs/memory/narrative.md\nREADME.md\ngame/file' "old library still saves the parent tree" || return 1
+    assert_eq "" "$(git -C "$s" log -1 --format=%B "$_scope_ref" | grep '^cs-nested:' || true)" "fallback records no members" || return 1
+    context=$(_scope_resume "$s") || return 1
+    assert_eq "Nested sessions could not be checked. Restore per file." "$(grep '^Nested sessions' <<< "$context")" "missing walk explained for parent" || return 1
+    assert_eq "" "$(_scope_restore "$context")" "no unchecked parent restore" || return 1
+    _scope_save "$s/game" || return 1
+    context=$(_scope_resume "$s/game") || return 1
+    assert_eq "Nested sessions could not be checked. Restore per file." "$(grep '^Nested sessions' <<< "$context")" "missing walk explained for member" || return 1
+    assert_eq "" "$(_scope_restore "$context")" "no unchecked member restore" || return 1
+}
+run_test test_older_library_preserves_parent_autosave
+
 report_results
