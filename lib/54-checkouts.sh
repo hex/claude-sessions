@@ -1458,6 +1458,18 @@ _claim_apply_completion() {  # store, operation ID
     printf '%s\n' "$2" | cmp -s - "$1/active" && rm -f -- "$1/active"
 }
 
+# Called with the checkout commit lock held. Replay complete images even
+# when the new caller belongs to a different generation or another job.
+_claim_resume_operation() {  # checkout key
+    local store id
+    store=$(_claim_operation_store "$1") || error "cannot read fenced operations for $1"
+    [ -e "$store/active" ] || [ -L "$store/active" ] || return 0
+    _claim_has "$store" active && IFS= read -r id < "$store/active" \
+        && [[ "$id" =~ ^[0-9a-f]{32}$ ]] && printf '%s\n' "$id" | cmp -s - "$store/active" \
+        && _claim_listable "$store/$id" || error "invalid fenced operation in $store/active"
+    _claim_apply_completion "$store" "$id" || error "cannot repair fenced operation $id"
+}
+
 # A blocked publication belongs to the checkout, even after its last
 # reservation retires. Only a reviewed commit may replace that state.
 _claim_history_blocked() {

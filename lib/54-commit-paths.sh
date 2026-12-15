@@ -205,6 +205,9 @@ _commit_paths_main() {
     # call that waited behind another call of the job starts from what that
     # call recorded.
     if [ -n "$_commit_paths_claim" ]; then
+        if [ -n "$_commit_paths_fenced" ]; then
+            _claim_resume_operation "${_commit_paths_claim_ref%%/*}"
+        fi
         _commit_paths_job_facts "$accept_shared" "$accept_head"
         since="$_commit_paths_job_since"
         snap="$_commit_paths_claim/snapshot"
@@ -1155,6 +1158,8 @@ _commit_paths_from_job() {  # group/id
         _claim_has "$dir" "$line" || error "job $1 has no $line in $dir yet; nothing committed"
     done
     for line in head branch; do
+        # Fenced facts can be restored only after acquiring the lock.
+        [ -z "$_commit_paths_fenced" ] || break
         _claim_has "$_commit_paths_history" "$line" || error "job $1 has no $line in $_commit_paths_history yet; nothing committed"
     done
     taker=$(_claim_taken_field "$dir" session)
