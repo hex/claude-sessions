@@ -18087,6 +18087,12 @@ _claim_take_fenced() (  # ref, group, id, route, session, generation, [launch]
     lock="$top/.git/cs-commit-paths.lock"
     _cs_lock "$lock" 10 || error "cannot lock $lock to take $2/$3"
     generation=$(_claim_generation "$dir") || error "cannot verify the generation of $2/$3"
+    [ "$generation" = "${6:-}" ] && grep -Fxq "generation: $generation" "$dir/claim" \
+        || error "fenced reservation for $2/$3 changed; job not taken"
+    ! _job_closed "$jobdir" || error "job $2/$3 is closed"
+    [ "$4" = spawn ] || error "fenced job $2/$3 needs a fresh launch; it cannot be accepted in process"
+    [ "${force:-}" != true ] && [ "${CS_COLLISION_FORCE:-}" != 1 ] \
+        || error "a forced open cannot take fenced job $2/$3"
     rec=$(_claim_read "$dir") || error "job $2/$3 has no live claim in $dir"
     IFS=$'\037' read -r kind group job member taker _ <<< "$rec"
     [ "$kind" = fenced ] && [ "$group" = "$2" ] && [ "$job" = "$3" ] && [ "$member" = "$5" ] \
@@ -18096,6 +18102,10 @@ _claim_take_fenced() (  # ref, group, id, route, session, generation, [launch]
         error "job $2/$3 is already taken (route $(_claim_taken_field "$dir" route), by session $taker)"
     fi
     _claim_fenced_repo "${1%%/*}" "$top" "$member" || exit 1
+    [ "$(_claim_checkout "$dir")" -ef "$top" ] \
+        && grep -Fxq "member-id: $(_claim_identity "$SESSIONS_ROOT/$member")" "$dir/claim" \
+        && grep -Fxq "git-id: $(_claim_identity "$top/.git")" "$dir/claim" \
+        || error "checkout identity changed for $2/$3"
     parent="${dir%/*}"
     head=$(git -C "$top" rev-parse --verify HEAD) || error "cannot read HEAD in $top"
     branch=$(git -C "$top" symbolic-ref -q HEAD) || branch=HEAD
