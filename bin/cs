@@ -20357,7 +20357,7 @@ _commit_paths_review_head() {  # HEAD, symbolic ref or empty
 _commit_paths_intent() {  # index, branch, parent, message
     local tmp="$_commit_paths_scratch" store id op f d
     # Keep proof inputs outside the work tree, including aliased roots.
-    d=$(cd "$SESSIONS_ROOT/.checkouts" && pwd -P) || return 1
+    d=$(cd -- "$SESSIONS_ROOT/.checkouts" && pwd -P) || return 1
     while [ -n "$d" ]; do
         [ ! "$d" -ef "$_commit_paths_top" ] || return 1
         d="${d%/*}"
