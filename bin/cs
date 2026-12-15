@@ -18144,6 +18144,20 @@ _claims_of_taker() {  # session -> refs or rc 2
     printf '%s' "$results"
 }
 
+# With no recorded identity left, only members of the token's group
+# could own this missing link. An unreadable roster cannot rule them out.
+_claim_possible_member() {  # fenced ref, session
+    local owner="${1#*/fenced/}" member roster
+    roster="$SESSIONS_ROOT/${owner%@*}/.cs/local/group/members"
+    [ -e "$roster" ] || [ -L "$roster" ] || return 1
+    [ -f "$roster" ] && [ -r "$roster" ] || return 0
+    while IFS= read -r member || [ -n "$member" ]; do
+        [ "$member" = "$2" ] || [ "$SESSIONS_ROOT/$member" -ef "$SESSIONS_ROOT/$2" ] || continue
+        return 0
+    done < "$roster"
+    return 1
+}
+
 # A taken session may have moved. Resolve its claim without Git.
 _claim_fenced_job_of() {  # session -> group/id, empty when free, 2 unknown
     local tokens="$SESSIONS_ROOT/.checkouts/.takers" token refs ref found=""
@@ -18155,34 +18169,38 @@ _claim_fenced_job_of() {  # session -> group/id, empty when free, 2 unknown
     for token in "$tokens"/* "$tokens"/.[!.]* "$tokens"/..?*; do
         [ -e "$token" ] || [ -L "$token" ] || continue
         name="${token##*/}"
+        ( validate_session_name "$name" ) >/dev/null 2>&1 || continue
         if [ "$name" = "$1" ] || [ "$SESSIONS_ROOT/$name" -ef "$SESSIONS_ROOT/$1" ]; then
             found="$1"
             break
         fi
-        # The old name can be absent or point elsewhere. Only trust the
-        # folder identity frozen in the generation named by this token.
-        if _claim_token_read "$token"; then
-            dir="$SESSIONS_ROOT/.checkouts/$ref"
-            if _claim_listable "$dir" && [ "$(_claim_generation "$dir")" = "$generation" ] \
-                && grep -Fxq "generation: $generation" "$dir/claim" \
-                && recorded=$(sed -n 's/^member-id: //p' "$dir/claim") \
-                && [[ "$recorded" =~ ^[0-9]+-[0-9]+$ ]]; then
-                if [ -z "$identity" ]; then
-                    identity=$(_claim_identity "$SESSIONS_ROOT/$1") || return 2
-                fi
-                [ "$identity" = "$recorded" ] || continue
+        # A stray file cannot identify another session. A replacement
+        # generation can rule a folder out, but cannot prove a live take.
+        _claim_token_read "$token" || continue
+        dir="$SESSIONS_ROOT/.checkouts/$ref"
+        if _claim_listable "$dir" && _claim_has "$dir" claim \
+            && recorded=$(sed -n 's/^member-id: //p' "$dir/claim") \
+            && [[ "$recorded" =~ ^[0-9]+-[0-9]+$ ]]; then
+            if [ -z "$identity" ]; then
+                identity=$(_claim_identity "$SESSIONS_ROOT/$1") || return 2
+            fi
+            [ "$identity" = "$recorded" ] || continue
+            if [ "$(_claim_generation "$dir")" = "$generation" ] \
+                && grep -Fxq "generation: $generation" "$dir/claim"; then
                 found="$name"
                 break
             fi
+            unresolved="$token"
+        elif [ ! -d "$SESSIONS_ROOT/$name" ] && _claim_possible_member "$ref" "$1"; then
+            unresolved="$token"
         fi
-        [ -d "$SESSIONS_ROOT/$name" ] || unresolved="$token"
     done
     if [ -z "$found" ]; then
         [ -n "$unresolved" ] || return 0
         _claim_token_detail "$unresolved"
         return 2
     fi
-    refs=$(_claims_of_taker "$found") || { _claim_token_detail "$token"; return 2; }
+    refs=$(_claims_of_taker "$found") || { _claim_token_detail "$token" open; return 2; }
     while IFS= read -r ref; do
         case "$ref" in
             */fenced/*)
@@ -18192,7 +18210,7 @@ _claim_fenced_job_of() {  # session -> group/id, empty when free, 2 unknown
                 ;;
         esac
     done <<< "$refs"
-    _claim_token_detail "$token"
+    _claim_token_detail "$token" open
     return 2
 }
 
@@ -18593,16 +18611,23 @@ _claim_token_read() {  # token path -> caller's ref and generation
 _claim_token_detail() {  # token path, diagnostics only
     local ref generation dir cleanup
     if ! _claim_token_read "$1"; then
-        printf 'Cannot read a valid taker token at %s.\n' "$1" >&2
+        printf 'Cannot read a valid taker token at %s.' "$1" >&2
+        if [ "${2:-}" = open ]; then
+            printf ' Only after confirming all writers stopped and the token is invalid, remove it with: rm -- %q' "$1" >&2
+        fi
+        printf '\n' >&2
         return 0
     fi
     dir="$SESSIONS_ROOT/.checkouts/$ref"
     printf 'Taker token %s points to %s (generation %s).\n' "$1" "$dir" "$generation" >&2
-    if _claim_read "$dir" >/dev/null; then
-        return 0
-    elif [ "$?" = 3 ]; then
+    local rc=0
+    _claim_read "$dir" >/dev/null || rc=$?
+    if [ "$rc" = 3 ] && [ "$(_claim_generation "$dir")" = "$generation" ] \
+        && [ "$(_claim_matching_token "$dir" "$generation")" = "$1" ]; then
         cleanup=$(_claim_stale_token_cleanup "$dir")
         [ -z "$cleanup" ] || printf 'After confirming all writers stopped, remove the stale claim and token with: rm -r %q%s\n' "$dir" "$cleanup" >&2
+    elif [ -e "$dir/claim" ] || [ -L "$dir/claim" ]; then
+        printf 'Only after confirming all writers stopped and the token no longer owns this claim, remove the unchanged token with: rm -- %q\n' "$1" >&2
     else
         printf 'Only after verifying the claim is gone and all writers stopped, remove the unchanged token with: rm -- %q\n' "$1" >&2
     fi
