@@ -20673,12 +20673,16 @@ _fence_tier() {
     fi
     key=$(_unattended_weakening_key "$file" "$3") || key=invalid
     if [ -z "$key" ]; then
-        key=$(jq -r 'if (.sandbox // {} | has("excludedCommands")) then "sandbox.excludedCommands"
+        key=$(jq -r --arg folder "$4" --arg alias "$SESSIONS_ROOT/$1" '
+          if has("autoMemoryDirectory") and .autoMemoryDirectory != ($folder+"/.cs/memory")
+             and .autoMemoryDirectory != ($alias+"/.cs/memory") then "autoMemoryDirectory"
+          elif has("plansDirectory") and .plansDirectory != ".cs/plans" then "plansDirectory"
+          elif (.sandbox // {} | has("excludedCommands")) then "sandbox.excludedCommands"
           elif has("sandbox") then "sandbox"
           elif has("hooks") then "hooks"
           elif has("disableAllHooks") or has("allowManagedHooksOnly") or has("allowedHttpHookUrls")
             or has("env") or has("permissions") or has("enabledPlugins") then "unverified policy"
-          else "" end' "$file") || key=invalid
+          else (keys - ["autoMemoryDirectory","plansDirectory"] | .[0] // "") end' "$file") || key=invalid
     fi
     [ -z "$key" ] || { echo "$1: $key in $file"; return 1; }
 }
@@ -20690,6 +20694,12 @@ _fence_policy() (
         echo "$name: cannot verify ownership of .cs/claude-config"
         return 1
     fi
+    for p in .cs .cs/memory .cs/plans .cs/local .cs/local/job .cs/local/job/requests .claude; do
+        if [ -L "$folder/$p" ]; then
+            echo "$name: linked bookkeeping path"
+            return 1
+        fi
+    done
     dir=$(_claim_dir "$3") && root=$(_claim_checkout "$dir") && gen=$(_claim_generation "$dir") &&
         writes=$(_claim_writes "$3") || { echo "$name: cannot verify fenced claim"; return 1; }
     group=${3##*/}; group=${group%@*}
@@ -20730,13 +20740,13 @@ _fence_policy() (
         if [ -e "$file" ] || [ -L "$file" ]; then echo "$name: cannot verify $file"; return 1; fi
     done
     for file in "$managed/managed-settings.json" "$managed/managed-settings.d/"*.json; do
-        _fence_tier "$name" "$file" managed || return 1
+        _fence_tier "$name" "$file" managed "$folder" || return 1
     done
-    _fence_tier "$name" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" user || return 1
+    _fence_tier "$name" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" user "$folder" || return 1
     p=$folder
     while :; do
         for file in "$p/.claude/settings.json" "$p/.claude/settings.local.json"; do
-            _fence_tier "$name" "$file" project || return 1
+            _fence_tier "$name" "$file" project "$folder" || return 1
         done
         [ "$p" != "$root" ] || break
         p=${p%/*}
