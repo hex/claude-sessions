@@ -17844,6 +17844,26 @@ _claim_metadata_grants() {
     esac
 }
 
+# The public reader intentionally walks only valid refs. Admission must
+# also account for evidence of ownership outside that namespace.
+_claim_check_layout() {  # fenced parent
+    local entry
+    _claim_listable "$1" || return 0
+    for entry in "$1"/* "$1"/.[!.]* "$1"/..?*; do
+        [ -e "$entry" ] || [ -L "$entry" ] || continue
+        if [ -L "$entry" ]; then
+            error "cannot classify reservation in $entry"
+        fi
+        [ -d "$entry" ] || continue
+        _claim_listable "$entry" || error "cannot classify reservation in $entry"
+        if [ -e "$entry/claim" ] || [ -L "$entry/claim" ]; then
+            _claim_ref_of "$entry" >/dev/null || error "cannot classify reservation in $entry"
+        elif [ -e "$entry/taken" ] || [ -L "$entry/taken" ]; then
+            error "cannot classify reservation in $entry"
+        fi
+    done
+}
+
 # Called with the claims mutex held. Freeze the supplied list before
 # comparing it and publish exactly those bytes in the last link.
 _claim_reserve() (  # key, top, group, job, member, entries, records
@@ -17959,6 +17979,7 @@ _claim_publish() {  # key, toplevel, group, job, member, [--fenced NUL-file]
             error "cs cannot read the claim on $top"
             ;;
     esac
+    _claim_check_layout "$dir/fenced"
     folders=$(_claim_folders) \
         || error "cs cannot read the claims, as $folders cannot be read, so it cannot tell whether one holds $top; it publishes no claim"
     while IFS= read -r c; do
@@ -18271,6 +18292,7 @@ _claim_cancel() (  # dir, group, id, generation
 _claim_sweep_fenced() {  # fenced parent
     local d f occupied=""
     _claim_listable "$1" || return 0
+    _claim_check_layout "$1"
     for d in "$1"/*@*; do
         [ -e "$d" ] || [ -L "$d" ] || continue
         if ! _claim_listable "$d" || ! _claim_ref_of "$d" >/dev/null \
