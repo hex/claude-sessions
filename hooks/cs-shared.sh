@@ -1594,9 +1594,9 @@ _autosave_member_paths() {  # physical top, member, base or snapshot
 # Bash tests hide errno. Check the listing and lookups in one batch so an
 # inaccessible session cannot silently become ordinary parent content.
 _autosave_nested_sessions() {  # top, sessions root, base or snapshot
-    local top="$1" root="$2" entry ancestor folder
+    local top="$1" root="$2" entry ancestor folder listing name
     _autosave_pwd || return 1
-    perl -e '
+    listing=$(perl -e '
         my $root = shift;
         opendir my $dh, $root or exit 1;
         while (1) {
@@ -1605,19 +1605,32 @@ _autosave_nested_sessions() {  # top, sessions root, base or snapshot
             if (!defined $name) { exit($! ? 1 : 0) }
             next if $name eq "." || $name eq "..";
             my $path = "$root/$name";
-            for my $p ($path, "$path/.cs", "$path/CLAUDE.md") {
-                next if stat $p;
-                exit 1 unless $!{ENOENT} || $!{ENOTDIR};
-                last if $p eq $path;
+            unless (stat $path) {
+                next if $!{ENOENT} || $!{ENOTDIR};
+                exit 1;
             }
+            next unless -d _;
+            my $session = 0;
+            for my $p ("$path/.cs", "$path/CLAUDE.md") {
+                if (stat $p) {
+                    $session ||= ($p eq "$path/.cs" ? -d _ : -f _);
+                } else {
+                    exit 1 unless $!{ENOENT} || $!{ENOTDIR};
+                }
+            }
+            next unless $session;
+            $name =~ s/%/%25/g;
+            $name =~ s/\n/%0A/g;
+            print "$name\n";
         }
-    ' -- "$root" || return 1
-    unset CDPATH GLOBIGNORE
-    shopt -s dotglob nullglob
-    for entry in "$root"/*; do
-        [ -d "$entry" ] || continue
-        [ -x "$entry" ] || return 1
-        is_session_dir "$entry" || continue
+    ' -- "$root") || return 1
+    unset CDPATH
+    [ -r "$root" ] && [ -x "$root" ] || return 1
+    while IFS= read -r name; do
+        [ -n "$name" ] || continue
+        name=${name//%0A/$'\n'}
+        entry="$root/${name//%25/%}"
+        is_session_dir "$entry" || return 1
         cd -P -- "$entry" || return 1
         ancestor=$PWD
         while [ "$ancestor" != / ]; do
@@ -1634,7 +1647,8 @@ _autosave_nested_sessions() {  # top, sessions root, base or snapshot
             [ -n "$ancestor" ] || break
         done
         cd -P -- "$top" || return 1
-    done
+    done <<< "$listing"
+    [ -r "$root" ] && [ -x "$root" ]
 }
 
 # Overlay checkout can unlink a file to make room for a directory.
