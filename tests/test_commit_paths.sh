@@ -2350,4 +2350,16 @@ test_fenced_broken_pipe() (
 
 run_test test_fenced_broken_pipe
 
+test_commit_operation_reset() (
+    source "$SCRIPT_DIR/../lib/54-commit-paths.sh" || return 1
+    local out rc=0
+    _commit_paths_operation=previous
+    _commit_paths_usage() { printf 'operation=[%s]\n' "$_commit_paths_operation"; exit 1; }
+    out=$(_commit_paths_main --invalid) || rc=$?
+    assert_eq 1 "$rc" "usage refused" || return 1
+    assert_eq 'operation=[]' "$out" "no inherited operation at entry" || return 1
+)
+
+run_test test_commit_operation_reset
+
 report_results
