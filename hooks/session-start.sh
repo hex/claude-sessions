@@ -256,12 +256,16 @@ _crash_scan() {
     CRASH_DIFF=$("${git_cmd[@]}" diff --relative --no-renames --stat "$COMPARE" "$SNAPSHOT" -- "${CRASH_PATHS[@]}") || return 1
     CRASH_FILES=""
     local deleted=""
+    ONLY_DELETIONS=1
     while IFS=$'\t' read -r status path; do
         CRASH_FILE_COUNT=$((CRASH_FILE_COUNT + 1))
         if [ "$status" = D ]; then
             deleted="${deleted:+$deleted, }$path"
-        elif [ "$CRASH_FILE_COUNT" -le 10 ]; then
-            CRASH_FILES="${CRASH_FILES:+$CRASH_FILES$'\n'}$path"
+        else
+            ONLY_DELETIONS=0
+            if [ "$CRASH_FILE_COUNT" -le 10 ]; then
+                CRASH_FILES="${CRASH_FILES:+$CRASH_FILES$'\n'}$path"
+            fi
         fi
     done <<< "$listing"
     if [ -n "$deleted" ]; then
@@ -278,6 +282,12 @@ _crash_commands() {
     [[ "$shared" == /* ]] || shared="$PWD/$shared"
     printf -v paths_check "bash -c '. \"\$1\" && shift && _autosave_restore_paths_ok \"\$@\"' _ %q %q %q" "$shared" "$SESSION_DIR" "$SNAPSHOT"
     discard="$git_cmd update-ref -d $CRASH_REF $SNAPSHOT"
+    if [ "$ONLY_DELETIONS" = 1 ]; then
+        CRASH_CONTEXT="$CRASH_HEAD
+Only deletions were recorded. There is nothing to restore.
+To discard, run: $discard"
+        return 0
+    fi
     if [ "$MEMBERS_OK" != 1 ]; then
         why="Nested sessions changed or could not be checked. Restore per file."
     elif ! _autosave_restore_paths_ok "$SESSION_DIR" "$SNAPSHOT" "${CRASH_PATHS[@]}"; then
