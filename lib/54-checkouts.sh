@@ -939,8 +939,16 @@ _claim_peer_writes() (  # fenced ref -> lines, or 2 for uncertain reservations
     local dir top records kind group job member taker peer tmp writes w
     dir=$(_claim_dir "$1") && top=$(_claim_checkout "$dir") \
         && records=$(cs_checkout_claims "$top") && writes=$(_claim_writes "$1") || return 2
+    local stale
+    if stale=$(_claim_select "$records" stale); then
+        IFS=$'\037' read -r kind group job peer w <<< "$stale"
+        printf 'Stale reservation for %s/%s (%s). After confirming all writers stopped, remove it with: rm -r %q%s\n' \
+            "$group" "$job" "$w" "$peer" "$(_claim_stale_token_cleanup "$peer")" >&2
+        return 2
+    fi
     tmp=$(mktemp -d "${TMPDIR:-/tmp}/cs-peers.XXXXXX") || return 2
-    trap 'rm -rf -- "$tmp"' EXIT
+    _claim_peer_scratch="$tmp"
+    trap 'rm -rf -- "${_claim_peer_scratch:?}"' EXIT
     while IFS= read -r w; do printf '%s\0' "$w" || return 2; done > "$tmp/writes" <<< "$writes"
     while IFS=$'\037' read -r kind group job member taker peer; do
         [ "$kind" = fenced ] || return 2
