@@ -1843,4 +1843,30 @@ test_fenced_index_race() (
 
 run_test test_fenced_index_race
 
+
+test_exclusive_history() (
+    _parallel_jobs || return 1
+    local key dir
+    _parallel_close game abandoned > /dev/null || return 1
+    _parallel_close art abandoned > /dev/null || return 1
+    dir="$studio/.cs/local/jobs/solo"
+    mkdir "$dir" || return 1
+    printf 'member: game\nmode: write\nself: no\nwrite: code/\ncreated: 1\n' > "$dir/job" || return 1
+    key=$(_claim_identity "$REPO") || return 1
+    ( _claim_publish "$key" "$REPO" studio solo game ) || return 1
+    _claim_take "$key" studio solo spawn game || return 1
+    _claim_snapshot "$key" "$REPO" || return 1
+    echo solo > "$REPO/code/c.txt"
+    _name code/c.txt
+    _commit_paths -m solo --job studio/solo
+    assert_eq 0 "$RC" "exclusive success: $ERR" || return 1
+    assert_eq "$OUT" "$(cat "${history%/*}/head")" "exclusive head" || return 1
+    assert_not_exists "$history" "no shared state" || return 1
+    _parallel_close solo "done" > /dev/null || return 1
+    assert_eq "outcome: done
+commit: $OUT" "$(cat "$dir/outcome")" "original outcome format" || return 1
+)
+
+run_test test_exclusive_history
+
 report_results
