@@ -2050,4 +2050,24 @@ test_fenced_review_keeps_block() (
 
 run_test test_fenced_review_keeps_block
 
+test_fenced_first_take_keeps_block() (
+    _parallel_jobs || return 1
+    local previous base key gen
+    echo 'blocked studio/game' >> "$history/state" || return 1
+    previous=$(cat "$history/state") || return 1
+    _parallel_close game abandoned >/dev/null || return 1
+    _parallel_close art abandoned >/dev/null || return 1
+    base="${history%/*}"
+    key="${base##*/}"
+    mkdir "$studio/.cs/local/jobs/paint" || return 1
+    printf 'docs/\0' > "$TEST_TMPDIR/grant"
+    _claim_publish "$key" "$REPO" studio paint game --fenced "$TEST_TMPDIR/grant" || return 1
+    gen=$(_claim_generation "$history/studio@paint") || return 1
+    _claim_take "$key/fenced/studio@paint" studio paint spawn game "$gen" || return 1
+    assert_file_exists "$history/studio@paint/taken" "fresh first take" || return 1
+    assert_eq "$previous" "$(cat "$history/state")" "no reset after last close" || return 1
+)
+
+run_test test_fenced_first_take_keeps_block
+
 report_results
