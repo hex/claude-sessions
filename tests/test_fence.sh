@@ -284,4 +284,25 @@ test_fence_ignored_notes() (
 )
 
 run_test test_fence_ignored_notes
+
+test_fence_guard_errors() (
+    _fixture || return 1
+    local guard="$SCRIPT_DIR/../hooks/fence-guard.sh" rc=0 mode
+    local args=(pre game nowhere "$claim/missing" gen "$member" "$SESSIONS_ROOT" token "$top/peer")
+    for mode in short absent failed; do
+        rc=0
+        case "$mode" in
+            short) "$BASH" "$guard" pre 2>"$HOME/error" || rc=$? ;;
+            absent) PATH="$TEST_TMPDIR/pm" "$BASH" "$guard" "${args[@]}" 2>"$HOME/error" || rc=$? ;;
+            failed)
+                printf '#!/bin/sh\nexit 1\n' > "$TEST_TMPDIR/pm/jq"
+                chmod +x "$TEST_TMPDIR/pm/jq" || return 1
+                "$BASH" "$guard" "${args[@]}" 2>"$HOME/error" || rc=$? ;;
+        esac
+        assert_eq 2 "$rc" "block on $mode" || return 1
+        grep -q 'fence' "$HOME/error" || return 1
+    done
+)
+
+run_test test_fence_guard_errors
 report_results
