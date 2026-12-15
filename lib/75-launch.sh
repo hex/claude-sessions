@@ -370,7 +370,7 @@ _launch_checkout_gate() {  # session_name, session_dir, unattended, [first, spaw
             # second call, and the open goes on; cs removes no claim.
             [ -z "$first" ] || return 0
             while IFS=$'\037' read -r _ group job cdir why; do
-                warn "The claim of job $group/$job on $name's checkout is stale ($why); remove it with: rm -r $(_sq "$cdir")$(_claim_stale_token_cleanup "$cdir")"
+                warn "The claim of job $group/$job on $name's checkout is stale ($why); $(_claim_stale_recovery "$cdir")"
             done <<< "$rec"
             return 0
             ;;

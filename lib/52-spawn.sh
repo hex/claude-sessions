@@ -233,7 +233,7 @@ _spawn_precheck() {  # name, [window], [asker], [job]
             ;;
         3:stale)
             [ -z "$job" ] || _spawn_refuse_unclaimed_job "$name" "$job"
-            warn "The claim of job $f1/$f2 on $name's checkout is stale ($f4); remove it with: rm -r $(_sq "$f3")$(_claim_stale_token_cleanup "$f3")"
+            warn "The claim of job $f1/$f2 on $name's checkout is stale ($f4); $(_claim_stale_recovery "$f3")"
             ;;
         2:broken)
             error "cs could not tell who writes in $SESSIONS_ROOT/$name: $(_claim_walk_problem "$f1" claim)"

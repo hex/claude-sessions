@@ -901,7 +901,7 @@ _claim_refuse_stale() {  # toplevel, stale record
     rec="${rec#*$'\037'}"
     dir="${rec%%$'\037'*}"
     why="${rec#*$'\037'}"
-    error "the claim of job $group/$job on $1 is stale ($why), and cs removes no claim, so it takes no job until that claim is gone; remove it with: rm -r $(_sq "$dir")$(_claim_stale_token_cleanup "$dir")"
+    error "the claim of job $group/$job on $1 is stale ($why), and cs removes no claim, so it takes no job until that claim is gone; $(_claim_stale_recovery "$dir")"
 }
 
 _claim_identity() {
@@ -1617,6 +1617,17 @@ _claim_drop_taker() {
     local token
     token=$(_claim_matching_token "$1" "$2") || return 1
     [ -z "$token" ] || rm -f -- "$token"
+}
+
+_claim_stale_recovery() {  # stale claim dir
+    local suffix
+    case "$1" in
+        */fenced/*)
+            suffix=$(_claim_stale_token_cleanup "$1")
+            printf 'After confirming all writers stopped, remove the stale claim%s with: rm -r %q%s' "${suffix:+ and token}" "$1" "$suffix"
+            ;;
+        *) printf 'remove it with: rm -r %s' "$(_sq "$1")" ;;
+    esac
 }
 
 _claim_stale_token_cleanup() {  # stale claim dir -> suffix for manual recovery

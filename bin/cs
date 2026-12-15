@@ -14187,7 +14187,7 @@ _spawn_precheck() {  # name, [window], [asker], [job]
             ;;
         3:stale)
             [ -z "$job" ] || _spawn_refuse_unclaimed_job "$name" "$job"
-            warn "The claim of job $f1/$f2 on $name's checkout is stale ($f4); remove it with: rm -r $(_sq "$f3")$(_claim_stale_token_cleanup "$f3")"
+            warn "The claim of job $f1/$f2 on $name's checkout is stale ($f4); $(_claim_stale_recovery "$f3")"
             ;;
         2:broken)
             error "cs could not tell who writes in $SESSIONS_ROOT/$name: $(_claim_walk_problem "$f1" claim)"
@@ -17810,7 +17810,7 @@ _claim_refuse_stale() {  # toplevel, stale record
     rec="${rec#*$'\037'}"
     dir="${rec%%$'\037'*}"
     why="${rec#*$'\037'}"
-    error "the claim of job $group/$job on $1 is stale ($why), and cs removes no claim, so it takes no job until that claim is gone; remove it with: rm -r $(_sq "$dir")$(_claim_stale_token_cleanup "$dir")"
+    error "the claim of job $group/$job on $1 is stale ($why), and cs removes no claim, so it takes no job until that claim is gone; $(_claim_stale_recovery "$dir")"
 }
 
 _claim_identity() {
@@ -18526,6 +18526,17 @@ _claim_drop_taker() {
     local token
     token=$(_claim_matching_token "$1" "$2") || return 1
     [ -z "$token" ] || rm -f -- "$token"
+}
+
+_claim_stale_recovery() {  # stale claim dir
+    local suffix
+    case "$1" in
+        */fenced/*)
+            suffix=$(_claim_stale_token_cleanup "$1")
+            printf 'After confirming all writers stopped, remove the stale claim%s with: rm -r %q%s' "${suffix:+ and token}" "$1" "$suffix"
+            ;;
+        *) printf 'remove it with: rm -r %s' "$(_sq "$1")" ;;
+    esac
 }
 
 _claim_stale_token_cleanup() {  # stale claim dir -> suffix for manual recovery
@@ -27471,7 +27482,7 @@ _launch_checkout_gate() {  # session_name, session_dir, unattended, [first, spaw
             # second call, and the open goes on; cs removes no claim.
             [ -z "$first" ] || return 0
             while IFS=$'\037' read -r _ group job cdir why; do
-                warn "The claim of job $group/$job on $name's checkout is stale ($why); remove it with: rm -r $(_sq "$cdir")$(_claim_stale_token_cleanup "$cdir")"
+                warn "The claim of job $group/$job on $name's checkout is stale ($why); $(_claim_stale_recovery "$cdir")"
             done <<< "$rec"
             return 0
             ;;
