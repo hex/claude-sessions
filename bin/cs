@@ -18182,7 +18182,10 @@ _claim_fenced_job_of() {  # session -> group/id, empty when free, 2 unknown
             && recorded=$(sed -n 's/^member-id: //p' "$dir/claim") \
             && [[ "$recorded" =~ ^[0-9]+-[0-9]+$ ]]; then
             if [ -z "$identity" ]; then
-                identity=$(_claim_identity "$SESSIONS_ROOT/$1") || return 2
+                identity=$(_claim_identity "$SESSIONS_ROOT/$1") || {
+                    printf 'Cannot check session folder %s.\n' "$SESSIONS_ROOT/$1" >&2
+                    return 2
+                }
             fi
             [ "$identity" = "$recorded" ] || continue
             if [ "$(_claim_generation "$dir")" = "$generation" ] \
