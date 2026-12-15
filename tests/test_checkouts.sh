@@ -1080,8 +1080,12 @@ test_stale_token_recovery() (
     rmdir "$SESSIONS_ROOT/studio/.cs/local/jobs/paint" || return 1
     out=$(_launch_checkout_gate game "$folder" "" 2>&1) || rc=$?
     assert_eq 1 "$rc" "stale take blocks launch" || return 1
-    assert_eq "Taker token $token points to $dir (generation $gen)." "$(printf '%s\n' "$out" | head -1)" "identify both records" || return 1
+    assert_eq "Taker token $token points to $dir (generation $gen, member-id $(_claim_identity "$folder"))." "$(printf '%s\n' "$out" | head -1)" "identify both records" || return 1
     assert_eq " && rm -- $(printf '%q' "$token")" "$(_claim_stale_token_cleanup "$dir")" "matching token cleanup" || return 1
+    printf '%s\037%s\037%s\n' "$key/fenced/studio@paint" "$gen" "$(_claim_identity "$folder/audio")" > "$token" || return 1
+    assert_eq "" "$(_claim_stale_token_cleanup "$dir")" "leave other identities alone" || return 1
+    _claim_drop_taker "$dir" "$gen" || return 1
+    assert_file_exists "$token" "release preserves a different identity" || return 1
     printf '%s\037%s\037%s\n' "$key/fenced/studio@paint" 00000000000000000000000000000000 "$(_claim_identity "$folder")" > "$token" || return 1
     assert_eq "" "$(_claim_stale_token_cleanup "$dir")" "leave other generations alone" || return 1
     assert_file_exists "$token" "no automatic removal" || return 1
@@ -1213,7 +1217,7 @@ test_taken_folder_without_original_link() (
     out=$(_claim_fenced_job_of mixer 2>&1) || rc=$?
     assert_eq 2 "$rc" "unresolved token is occupied" || return 1
     local token="$SESSIONS_ROOT/.checkouts/.takers/audio"
-    assert_eq "Taker token $token points to $base/fenced/studio@sound (generation $gen)."$'\n'"Only after verifying the claim is gone and all writers stopped, remove the unchanged token with: rm -- $token" "$out" "missing claim recovery" || return 1
+    assert_eq "Taker token $token points to $base/fenced/studio@sound (generation $gen, member-id $(_claim_identity "$folder/audio"))."$'\n'"Only after verifying the claim is gone and all writers stopped, remove the unchanged token with: rm -- $token" "$out" "missing claim recovery" || return 1
     rc=0
     out=$(_claim_fenced_job_of game 2>&1) || rc=$?
     assert_eq 0 "$rc" "token identity excludes another folder" || return 1
@@ -1238,7 +1242,7 @@ test_stray_and_replaced_tokens() (
     assert_eq "" "$out" "different identity" || return 1
     out=$(_claim_fenced_job_of game 2>&1) || rc=$?
     assert_eq 2 "$rc" "possible owner stays blocked" || return 1
-    assert_eq "Taker token $tokens/ghost points to $dir (generation $old)."$'\n'"Only after confirming all writers stopped and the token no longer owns this claim, remove the unchanged token with: rm -- $tokens/ghost" "$out" "never remove replacement claim" || return 1
+    assert_eq "Taker token $tokens/ghost points to $dir (generation $old, member-id $(_claim_identity "$folder"))."$'\n'"Only after confirming all writers stopped and the token no longer owns this claim, remove the unchanged token with: rm -- $tokens/ghost" "$out" "never remove replacement claim" || return 1
 )
 
 run_test test_stray_and_replaced_tokens
@@ -1336,7 +1340,7 @@ test_release_unlistable_takers() (
     out=$(_claim_release "$key/fenced/studio@paint" studio paint 2>&1) || rc=$?
     chmod 700 "${token%/*}" || return 1
     assert_eq 0 "$rc" "release succeeds" || return 1
-    assert_eq "Warning: cannot check $token. Only after confirming all writers stopped and the token still names $key/fenced/studio@paint generation $gen, remove it with: rm -- $token" "$out" "token recovery" || return 1
+    assert_eq "Warning: cannot check $token. Only after confirming all writers stopped and the token still names $key/fenced/studio@paint generation $gen member-id $(_claim_identity "$folder"), remove the unchanged token with: rm -- $token" "$out" "token recovery" || return 1
     assert_not_exists "$dir/claim" "claim retired" || return 1
     assert_file_exists "$token" "unchecked token stays" || return 1
 )
@@ -1386,8 +1390,8 @@ test_all_unresolved_tokens() (
     cp "$tokens/alpha" "$tokens/beta" || return 1
     out=$(_claim_fenced_job_of game 2>&1) || rc=$?
     assert_eq 2 "$rc" "unresolved tokens block open" || return 1
-    first="Taker token $tokens/alpha points to $dir (generation $gen)."$'\n'"Only after verifying the claim is gone and all writers stopped, remove the unchanged token with: rm -- $tokens/alpha"
-    last="Taker token $tokens/beta points to $dir (generation $gen)."$'\n'"Only after verifying the claim is gone and all writers stopped, remove the unchanged token with: rm -- $tokens/beta"
+    first="Taker token $tokens/alpha points to $dir (generation $gen, member-id $(_claim_identity "$folder"))."$'\n'"Only after verifying the claim is gone and all writers stopped, remove the unchanged token with: rm -- $tokens/alpha"
+    last="Taker token $tokens/beta points to $dir (generation $gen, member-id $(_claim_identity "$folder"))."$'\n'"Only after verifying the claim is gone and all writers stopped, remove the unchanged token with: rm -- $tokens/beta"
     assert_eq "$first"$'\n'"$last" "$out" "both tokens reported" || return 1
 )
 
