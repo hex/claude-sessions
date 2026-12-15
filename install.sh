@@ -1737,7 +1737,7 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "392a3c412e5ed62a286fc4ba792ada3e35a8222b1dbba671c23e452e61253733  bin/cs"
+    "601e6e7c4df5b1650922e56172f2a01a1ec2ab6f1f393378605446f2b9b5dad9  bin/cs"
     "9029840396b3d0f71cb8cdc7ccd43c49be0df3dca20b60da9aff710b5dff889d  bin/cs-secrets"
     "bcd5dbf8328ea1991a871ecb19a5ffd84b94aeb0526d2da2f6e5f1d94f363818  bin/cs-statusline"
     "324691a50519294a125520ee96e279bb02a08b1a4c2e4804cf9347c617521044  bin/cs-subagent-statusline"
@@ -1752,7 +1752,7 @@ CS_PAYLOAD_SHA256=(
     "293b6da5250820f2247d1ba122cf4c732f0e987bc80cb8e7fe3500917d4f373f  hooks/wrap-sweep.md"
     "0d304935cf53b79ffa4fe35b1dc2eb7d64952f40f4bb632f642c494760e7ab9c  hooks/wrap-summary.md"
     "06efed15f49c97a46ebb6401fffaf39e74964d2b01427c26c5a2be853218cd3e  hooks/unattended-guard.sh"
-    "79a69cba68c65a5c28781dc4cc7ebbaa6e960b7c961e0137393758c526808345  hooks/fence-guard.sh"
+    "79df4883c4df1166a1bf8aad23689ac017a5cf86ffcc015d2b7ba2b0e0f54619  hooks/fence-guard.sh"
     "b1092bad7ccb756c224d455d70565f284d04ba0a7914261a91591ee0b47d613f  hooks/unattended-policy.md"
     "96456fdef85868b4473ffd483a6ee97a4cede8bdda026d3f67ed431cdab635a3  hooks/unattended-check.sh"
     "dd72bbcb5cb2c36ecac792998272fb6d6c3734939be360f16bfccaa593775de2  hooks/session-start.sh"

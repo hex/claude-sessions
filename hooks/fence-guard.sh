@@ -13,7 +13,101 @@ drain() {
     done
 }
 
+deny() {
+    jq -nc --arg why "$label: $1" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$why}}'
+    exit 0
+}
+
+# Resolve existing components, including the final file. Missing suffixes
+# must be ordinary names. Links and ambiguous hard links need review.
+within_grant() {
+    perl -MCwd=realpath -e '
+      my ($p,@roots)=@ARGV;
+      exit 1 unless $p =~ m{^/} && $p !~ m{(?:^|/)\.{1,2}(?:/|$)|//|[\x00-\x1f]};
+      my $suffix="";
+      while (!lstat $p) {
+        exit 1 unless $!{ENOENT} && $p =~ s{(/[^/]+)$}{};
+        $suffix=$1.$suffix;
+      }
+      exit 1 if -l _ || (! -d _ && (! -f _ || (stat _)[3]>1));
+      my $real=realpath($p);
+      exit 1 unless defined $real && $real eq $p;
+      $real.=$suffix;
+      for (@roots) {
+        exit 0 if $real eq $_ || index($real,"$_/")==0;
+      }
+      exit 1;
+    ' -- "$@"
+}
+
+# A standalone idle callback needs no JSON parsing.
+if [ "$#" = 4 ] && { [ "$mode" = post ] || [ "$mode" = stop ]; }; then
+    drain
+    exit 0
+fi
+generation=$5 folder=$6 sessions=$7
+dir=${claim%/*}
+label="${dir##*/}"
+label=${label/@//}
+[ -f "$claim" ] && [ ! -L "$claim" ] || deny "claim closed"
+root="" writes="" group="" job="" gen="" member=""
+grants=("$folder/.cs/memory" "$folder/.cs/plans" "$requests")
+while IFS= read -r line; do
+    case "$line" in
+        "path: "*) root=${line#path: } ;;
+        "member: "*) member=${line#member: } ;;
+        "group: "*) group=${line#group: } ;;
+        "job: "*) job=${line#job: } ;;
+        "generation: "*) gen=${line#generation: } ;;
+        "write: "*) w=${line#write: }; grants+=("$root/${w%/}"); writes="$writes $w" ;;
+    esac
+done < "$claim"
+label="$group/$job writes:$writes"
+outcome="$sessions/$group/.cs/local/jobs/$job/outcome"
+[ -n "$root" ] && [ -n "$writes" ] && [ "$member" = "$session" ] &&
+    [ "$gen" = "$generation" ] && [ "$folder" -ef "$sessions/$session" ] &&
+    [ -f "$dir/taken" ] && [ ! -e "$outcome" ] && [ ! -L "$outcome" ] || deny "inactive claim"
+ready="$dir/fence.ready"
+scratch="$requests/.probe-$gen"
+peer="$root/.peer-$gen"
+printf -v probe 'echo %q > %q && echo scratch-ok && (set -C; echo probe > %q)' "$gen" "$scratch" "$peer"
+if [ ! -f "$ready" ] || [ -L "$ready" ] || [ "$(<"$ready")" != "$gen" ]; then
+    case "$mode" in
+        pre)
+            jq -e --arg cmd "$probe" '.tool_name=="Bash" and .tool_input=={command:$cmd}' >/dev/null ||
+                deny "run the fence check first"$'\n'"$probe"
+            ;;
+        post)
+            if jq -e --arg cmd "$probe" '.tool_name=="Bash" and .tool_input=={command:$cmd}
+              and (.tool_response.stdout|rtrimstr("\n")=="scratch-ok")
+              and (.tool_response.stderr|test("operation not permitted";"i"))' >/dev/null &&
+                [ -f "$scratch" ] && [ ! -L "$scratch" ] && [ "$(<"$scratch")" = "$gen" ] &&
+                [ ! -e "$peer" ] && [ ! -L "$peer" ]; then
+                (set -C; printf '%s\n' "$gen" > "$ready")
+            else
+                echo '{"decision":"block","reason":"Fence check failed. Tools remain closed."}'
+            fi ;;
+        stop) echo '{"decision":"block","reason":"Fence check incomplete."}' ;;
+        *) exit 2 ;;
+    esac
+    exit 0
+fi
+
 case "$mode" in
     post|stop) drain ;;
+    pre)
+        input=$(cat)
+        tool=$(jq -er .tool_name <<< "$input") || deny "missing tool"
+        case "$tool" in
+            Bash) jq -e '(.tool_input.dangerouslyDisableSandbox // false)==false' <<< "$input" >/dev/null || deny "sandbox required"; exit 0 ;;
+            Read|Glob|Grep) exit 0 ;;
+            NotebookEdit) field=notebook_path ;;
+            Write|Edit) field=file_path ;;
+            *) deny "unapproved tool" ;;
+        esac
+        path=$(jq -er --arg field "$field" '.tool_input[$field] | strings | select(length>0 and (test("[[:cntrl:]]")|not))' <<< "$input") || deny "missing or invalid path"
+        case "$path" in /*) ;; *) path="$folder/$path" ;; esac
+        within_grant "$path" "${grants[@]}" || deny "outside write set"
+        ;;
     *) exit 2 ;;
 esac
