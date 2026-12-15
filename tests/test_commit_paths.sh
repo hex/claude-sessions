@@ -1550,4 +1550,64 @@ run_test test_a_branch_a_hook_forces_onto_the_start_is_named
 run_test test_an_undo_that_ends_in_exit_5_names_the_files_a_hook_changed
 run_test test_an_undo_that_cannot_read_the_branches_moves_nothing
 run_test test_a_failed_commit_names_the_named_files_a_hook_edited
+_parallel_jobs() {
+    local key member grant dir
+    SESSIONS_ROOT="$CS_SESSIONS_ROOT"
+    REPO="$SESSIONS_ROOT/game"
+    _mk_repo || return 1
+    source "$SCRIPT_DIR/../lib/02-shared.sh" || return 1
+    source "$SCRIPT_DIR/../lib/25-deps.sh" || return 1
+    source "$SCRIPT_DIR/../lib/54-groups.sh" || return 1
+    source "$SCRIPT_DIR/../lib/54-checkouts.sh" || return 1
+    error() { echo "Error: $1" >&2; exit 1; }
+    cs_session_running() { return 1; }
+    studio="$SESSIONS_ROOT/studio"
+    mkdir -p "$REPO/.cs" "$REPO/images/.cs" "$studio/.cs/local/group" || return 1
+    ln -s "$REPO/images" "$SESSIONS_ROOT/art" || return 1
+    printf 'game\nart\n' > "$studio/.cs/local/group/members" || return 1
+    key=$(_claim_identity "$REPO") || return 1
+    history="$SESSIONS_ROOT/.checkouts/$key/fenced"
+    for member in game art; do
+        grant=code/
+        [ "$member" != art ] || grant=art/
+        dir="$studio/.cs/local/jobs/$member"
+        mkdir -p "$dir" || return 1
+        printf 'member: %s\nmode: write\nself: no\nfenced: yes\nwrite: %s\ncreated: 1\n' "$member" "$grant" > "$dir/job" || return 1
+        printf '%s\0' "$grant" > "$TEST_TMPDIR/grant" || return 1
+        ( _claim_publish "$key" "$REPO" studio "$member" "$member" --fenced "$TEST_TMPDIR/grant" ) || return 1
+        _claim_take "$key/fenced/studio@$member" studio "$member" spawn "$member" \
+            "$(_claim_generation "$history/studio@$member")" || return 1
+    done
+}
+
+_parallel_commit() {
+    local member="$1"
+    shift
+    if [ "$member" = game ]; then _name code/c.txt; else _name art/a.txt; fi
+    _commit_paths -m "$member" --job "studio/$member" "$@"
+}
+
+test_fenced_chain() (
+    _parallel_jobs || return 1
+    local h g a
+    h=$(git -C "$REPO" rev-parse HEAD) || return 1
+    echo game > "$REPO/code/c.txt"
+    _parallel_commit game
+    assert_eq 0 "$RC" "game commits from H: $ERR" || return 1
+    g="$OUT"
+    assert_eq "$h" "$(git -C "$REPO" rev-parse "$g^")" "G parent" || return 1
+    assert_eq "$g" "$(cat "$history/head")" "G published" || return 1
+    echo art > "$REPO/art/a.txt"
+    _parallel_commit art
+    assert_eq 0 "$RC" "art commits from G: $ERR" || return 1
+    a="$OUT"
+    assert_eq "$g" "$(git -C "$REPO" rev-parse "$a^")" "A parent" || return 1
+    assert_eq "$a" "$(cat "$history/head")" "A published" || return 1
+    assert_eq "$a" "$(sed -n 2p "$history/state")" "next take sees A" || return 1
+    assert_eq "$g" "$(cat "$history/studio@game/commits")" "game owns only G" || return 1
+    assert_eq "$a" "$(cat "$history/studio@art/commits")" "art owns only A" || return 1
+)
+
+run_test test_fenced_chain
+
 report_results
