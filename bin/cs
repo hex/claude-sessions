@@ -18157,7 +18157,8 @@ _claims_of_taker() {  # session, [diagnose] -> refs or rc 2
 # A taken session may have moved. Resolve its claim without Git.
 _claim_fenced_job_of() {  # session -> group/id, empty when free, 1 incomplete, 2 unknown
     local tokens="$SESSIONS_ROOT/.checkouts/.takers" token refs ref found=""
-    local name identity="" generation dir recorded unresolved=""
+    local name identity="" generation dir recorded
+    local -a unresolved=()
     # A token uses the name at take time. Another name for that folder
     # requires the same claim check even when Git sees a different root.
     [ -e "$tokens" ] || [ -L "$tokens" ] || return 0
@@ -18189,16 +18190,16 @@ _claim_fenced_job_of() {  # session -> group/id, empty when free, 1 incomplete, 
                 found="$name"
                 break
             fi
-            unresolved="$token"
-        else
-            # Names and roster entries can outlive a rename. Without a
-            # recorded identity we cannot exclude this folder.
-            unresolved="$token"
         fi
+        # Names and roster entries can outlive a rename. Without a
+        # recorded identity we cannot exclude this folder.
+        unresolved+=("$token")
     done
     if [ -z "$found" ]; then
-        [ -n "$unresolved" ] || return 0
-        _claim_token_detail "$unresolved"
+        [ "${#unresolved[@]}" -gt 0 ] || return 0
+        for token in "${unresolved[@]}"; do
+            _claim_token_detail "$token"
+        done
         return 2
     fi
     _claim_check_incomplete "${token##*/}"
