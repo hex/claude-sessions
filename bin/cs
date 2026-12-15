@@ -17809,6 +17809,41 @@ _claim_check_peer() {  # top, peer dir, group, job, member, scratch
     esac
 }
 
+# No dirty-path approval is available during reservation. Git reports
+# both sides of renames separately. Preserve path boundaries throughout.
+_claim_clean_grants() {  # top, scratch
+    local entry pair rc=0
+    cs_checkout_status "$1" "$2/status" || error "cannot check for dirty paths in $1"
+    while IFS= read -r -d '' entry; do
+        printf '%s\0' "${entry:3}" || error "cannot record dirty paths in $1"
+    done < "$2/status" > "$2/dirty"
+    pair=$(_writesets_overlap "$1" "$2/writes" "$2/dirty") || rc=$?
+    case "$rc" in
+        0) error "${pair#*$'\037'} is already dirty in ${pair%%$'\037'*}; no fenced claim published" ;;
+        1) ;;
+        *) error "cannot compare dirty paths in $1" ;;
+    esac
+}
+
+# A grant above another session also contains its automatically writable
+# metadata. Group-wide outside grants are not supported in this unit.
+_claim_metadata_grants() {
+    local entry phys pair rc=0
+    for entry in "$SESSIONS_ROOT"/*; do
+        is_session_dir "$entry" || continue
+        phys=$(cd -P -- "$entry" && pwd -P) || error "cannot resolve $entry"
+        case "$phys" in
+            "$1"/*) printf '%s/.cs\0' "${phys#"$1"/}" || error "cannot record session metadata" ;;
+        esac
+    done > "$2/metadata"
+    pair=$(_writesets_overlap "$1" "$2/writes" "$2/metadata") || rc=$?
+    case "$rc" in
+        0) error "${pair%%$'\037'*} includes session metadata at ${pair#*$'\037'}" ;;
+        1) ;;
+        *) error "cannot compare session metadata in $1" ;;
+    esac
+}
+
 # Called with the claims mutex held. Freeze the supplied list before
 # comparing it and publish exactly those bytes in the last link.
 _claim_reserve() (  # key, top, group, job, member, entries, records
@@ -17845,8 +17880,12 @@ _claim_reserve() (  # key, top, group, job, member, entries, records
             *) error "$2 is held by job $group/$job; it takes no other job until that one is closed" ;;
         esac
     done <<< "$7"
+    _claim_check_sessions "$2" "$3" "$7"
+    _claim_clean_grants "$2" "$tmp"
+    _claim_metadata_grants "$2" "$tmp"
     mkdir -p -- "$dir" && _claim_listable "$dir" || error "cannot make $dir"
     [ ! -e "$dir/taken" ] && [ ! -L "$dir/taken" ] || error "cannot verify previous writers in $dir"
+    [ ! -L "$dir/.generation" ] || error "cannot verify $dir/.generation"
     generation=$(_claim_new_generation) || error "cannot generate a claim identity"
     cs_write_atomic "$dir/.generation" printf '%s\n' "$generation" || error "cannot write $dir/.generation"
     stage=$(mktemp "$dir/.claim.XXXXXX") || error "cannot stage a claim in $dir"
@@ -26869,7 +26908,16 @@ _CS_GATE_YES=""
 _launch_checkout_gate() {  # session_name, session_dir, unattended, [first, spawn token]
     local name="$1" dir="$2" unattended="${3:-}" first="${4:-}" token="${5:-}"
     local rec rc=0 group job member taker cdir ref why top held answer=""
+    # The session lock already advertises this opener at the final gate.
+    # Serialize its read with any publisher that scanned before that lock
+    # appeared. A publisher creating the root later sees our session lock.
+    local mutex=""
+    if [ -z "$first" ] && _claim_listable "$SESSIONS_ROOT/.checkouts"; then
+        mutex="$SESSIONS_ROOT/.checkouts/.mutex.lock"
+        _cs_lock "$mutex" 10 || error "cannot verify the claims on $name's checkout while $mutex is unavailable"
+    fi
     rec=$(cs_checkout_claims "$dir") || rc=$?
+    _cs_unlock "$mutex"
     case "$rc" in
         0)
             _claim_refuse_fenced "$name" "$rec"

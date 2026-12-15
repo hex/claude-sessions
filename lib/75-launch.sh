@@ -318,7 +318,16 @@ _CS_GATE_YES=""
 _launch_checkout_gate() {  # session_name, session_dir, unattended, [first, spawn token]
     local name="$1" dir="$2" unattended="${3:-}" first="${4:-}" token="${5:-}"
     local rec rc=0 group job member taker cdir ref why top held answer=""
+    # The session lock already advertises this opener at the final gate.
+    # Serialize its read with any publisher that scanned before that lock
+    # appeared. A publisher creating the root later sees our session lock.
+    local mutex=""
+    if [ -z "$first" ] && _claim_listable "$SESSIONS_ROOT/.checkouts"; then
+        mutex="$SESSIONS_ROOT/.checkouts/.mutex.lock"
+        _cs_lock "$mutex" 10 || error "cannot verify the claims on $name's checkout while $mutex is unavailable"
+    fi
     rec=$(cs_checkout_claims "$dir") || rc=$?
+    _cs_unlock "$mutex"
     case "$rc" in
         0)
             _claim_refuse_fenced "$name" "$rec"
