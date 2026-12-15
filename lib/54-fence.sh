@@ -50,7 +50,8 @@ _fence_tier() {
 }
 
 _fence_policy() (
-    local name="$1" folder dir root p file managed prefs group gen writes w
+    local name="$1" folder dir root p file managed prefs group gen writes w peer
+    local -a grants=()
     # Use the same switch readers without reporting an unattended run.
     local CLAUDE_CODE_BIN="${CLAUDE_CODE_BIN:-claude}"
     _unattended_refuse_switch() { echo "$1: fenced launch refused because $4"; exit 1; }
@@ -93,8 +94,7 @@ _fence_policy() (
         esac
         p="$root/${w%/}"
         case "$folder" in "$p"/*) echo "$name: grant above member: $w"; return 1 ;; esac
-        case "$w" in *' '*) echo "$name: unrepresentable grant: $w"; return 1 ;; esac
-        if ! printf '%s' "$w" | env LC_ALL=C grep -q '^[ -~]*$'; then
+        if ! printf '%s\n' "${w%/}" | env LC_ALL=C grep -Eq '^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$'; then
             echo "$name: unrepresentable grant: $w"
             return 1
         fi
@@ -107,6 +107,8 @@ _fence_policy() (
             echo "$name: unsafe sandbox pattern"; return 1 ;;
         esac
     done <<< "$writes"
+    _fence_resolve_grants "$folder" "$root" "$dir" "$writes" 2>/dev/null ||
+        { echo "$name: cannot resolve a complete roster with a disjoint checkout peer"; return 1; }
     managed=$(_unattended_managed_dir)
     prefs=$(_unattended_managed_prefs_dir)
     for file in "$prefs/com.anthropic.claudecode.plist" "$prefs/$(id -un)/com.anthropic.claudecode.plist"; do
@@ -155,12 +157,13 @@ _fence_complement() {
     done
 }
 
-_fence_settings_json() {
-    local folder="$1" root="$2" dir="$3" session="$4" writes="$5" generation="$6"
-    local w guard args deny allow path entry peer="" whole="" candidate group roster
-    local -a grants=() inside=()
-    guard="$HOOKS_DEPLOY_DIR/fence-guard.sh"
-    [ -x "$guard" ] && [ ! -L "$guard" ] || return 1
+# Both admission and settings generation use the same physical grants.
+# Fill the caller's grants array and peer, validating even roster entries
+# after the first candidate so a partially resolved roster never passes.
+_fence_resolve_grants() {
+    local folder="$1" root="$2" dir="$3" writes="$4" w path entry group roster candidate
+    grants=()
+    peer=""
     while IFS= read -r w; do
         path="$root/${w%/}"
         grants+=("$path")
@@ -170,26 +173,35 @@ _fence_settings_json() {
     if [ -d "$root/.git/lfs" ] && [ ! -L "$root/.git/lfs" ]; then
         grants+=("$root/.git/lfs")
     fi
-    for path in "${grants[@]}"; do
-        case "$folder/" in "$path/"*) whole=yes ;; esac
-        case "$path" in "$folder"/*) inside+=("${path#"$folder"/}") ;; esac
-    done
-    allow=$(printf '%s\n' "${grants[@]}") || return 1
     group=${dir##*/}
     roster=$(_group_members "$SESSIONS_ROOT/${group%@*}") || return 1
     while IFS= read -r entry; do
         (validate_session_name "$entry") >/dev/null 2>&1 || return 1
         candidate=$(cd -P -- "$SESSIONS_ROOT/$entry" && /bin/pwd -P) || return 1
-        [ -d "$candidate/.cs" ] && [ ! "$candidate" -ef "$folder" ] || continue
+        [ -d "$candidate/.cs" ] || return 1
+        [ -z "$peer" ] && [ ! "$candidate" -ef "$folder" ] || continue
         case "$candidate" in "$root"/*) ;; *) continue ;; esac
         for path in "${grants[@]}"; do
             case "$candidate/" in "$path/"*) continue 2 ;; esac
             case "$path/" in "$candidate/"*) continue 2 ;; esac
         done
         peer=$candidate
-        break
     done <<< "$roster"
-    [ -n "$peer" ] || return 1
+    [ -n "$peer" ]
+}
+
+_fence_settings_json() {
+    local folder="$1" root="$2" dir="$3" session="$4" writes="$5" generation="$6"
+    local guard args deny allow path entry peer="" whole=""
+    local -a grants=() inside=()
+    guard="$HOOKS_DEPLOY_DIR/fence-guard.sh"
+    [ -x "$guard" ] && [ ! -L "$guard" ] || return 1
+    _fence_resolve_grants "$folder" "$root" "$dir" "$writes" || return 1
+    for path in "${grants[@]}"; do
+        case "$folder/" in "$path/"*) whole=yes ;; esac
+        case "$path" in "$folder"/*) inside+=("${path#"$folder"/}") ;; esac
+    done
+    allow=$(printf '%s\n' "${grants[@]}") || return 1
     deny=$(
         printf '%s\n' "$peer"
         if [ -d "$root/.git/lfs" ] && [ ! -L "$root/.git/lfs" ]; then
