@@ -1399,11 +1399,6 @@ _claim_matches_take() {  # dir, generation, group, job, member, top, NUL grants
 _claim_operation_store() {  # checkout key
     local root="$SESSIONS_ROOT/.checkouts" d
     _cs_checkout_key_ok "$1" && _claim_listable "$root" || return 1
-    d=$(cd "$root" && pwd -P) || return 1
-    while [ -n "$d" ]; do
-        [ "$(_claim_identity "$d")" != "$1" ] || return 1
-        d="${d%/*}"
-    done
     for d in "$root/.operations" "$root/.operations/$1"; do
         [ -d "$d" ] || mkdir -m 700 -- "$d" 2>/dev/null || [ -d "$d" ] || return 1
         _claim_listable "$d" || return 1
@@ -1427,15 +1422,23 @@ _claim_operation_digest() {
             close $f or die;
         }
         print $sha->hexdigest, "\n" or die;
-    ' -- "$1" intent claim result commits left differs unrestored branch head state
+    ' -- "$1" intent claim index named expected before snapshot left_new grants message \
+        result commits left differs unrestored branch head state
+}
+
+_claim_completion_record() {  # operation folder
+    local ref generation digest
+    ref=$(sed -n 3p "$1/intent") && generation=$(sed -n 4p "$1/intent") \
+        && digest=$(_claim_operation_digest "$1") || return 1
+    ref="${ref#*/fenced/}"
+    cat "$1/result" && printf '%s\n%s/%s %s\n%s\n' "${1##*/}" "${ref%@*}" "${ref#*@}" "$generation" "$digest"
 }
 
 _claim_apply_completion() {  # store, operation ID
-    local op="$1/$2" ref generation dir f dest digest
+    local op="$1/$2" ref generation dir f dest
     _claim_listable "$op" && _claim_has "$op" completion && _claim_has "$op" intent \
         && _claim_has "$op" result && _claim_has "$op" state || return 1
-    digest=$(_claim_operation_digest "$op") || return 1
-    { cat "$op/result" && printf '%s\n%s\n' "$2" "$digest"; } | cmp -s - "$op/completion" || return 1
+    _claim_completion_record "$op" | cmp -s - "$op/completion" || return 1
     ref=$(sed -n 3p "$op/intent") && generation=$(sed -n 4p "$op/intent") || return 1
     case "$ref" in "${1##*/}"/fenced/*) ;; *) return 1 ;; esac
     dir=$(_claim_dir "$ref") && _claim_listable "$dir" && _claim_has "$dir" claim \

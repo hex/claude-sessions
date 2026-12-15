@@ -1234,7 +1234,13 @@ _commit_paths_same_take() {
 }
 
 _commit_paths_intent() {  # index, branch, parent, message
-    local tmp="$_commit_paths_scratch" store id op f
+    local tmp="$_commit_paths_scratch" store id op f d
+    # Keep proof inputs outside the work tree, including aliased roots.
+    d=$(cd "$SESSIONS_ROOT/.checkouts" && pwd -P) || return 1
+    while [ -n "$d" ]; do
+        [ ! "$d" -ef "$_commit_paths_top" ] || return 1
+        d="${d%/*}"
+    done
     store=$(_claim_operation_store "${_commit_paths_claim_ref%%/*}") || return 1
     if [ -n "$_commit_paths_reviewed" ]; then
         printf '%s\n' "$_commit_paths_reviewed" | cmp -s - "$store/active" || return 1
@@ -1261,7 +1267,7 @@ _commit_paths_intent() {  # index, branch, parent, message
 _commit_paths_finish_fenced() {
     local op="$_commit_paths_operation" dir="$_commit_paths_claim" tmp="$_commit_paths_scratch"
     local when="${_commit_paths_mark% *}" pid="${_commit_paths_mark#* }" sha="$_commit_paths_sha"
-    local f head mark="" commit=- blocked=yes digest rest
+    local f head mark="" commit=- blocked=yes rest
     case "$1" in 0|1|2|3|4|5) ;; *) return 1 ;; esac
     _commit_paths_same_take && _claim_listable "$op" || return 1
     head=$(git rev-parse --verify HEAD) || head=-
@@ -1310,8 +1316,7 @@ _commit_paths_finish_fenced() {
         rm -f -- "$op/unrestored" || return 1
     fi
     printf '%s %s %s\n' "$1" "$commit" "$head" > "$op/result" || return 1
-    digest=$(_claim_operation_digest "$op") || return 1
-    { cat "$op/result" && printf '%s\n%s\n' "${op##*/}" "$digest"; } > "$op/.result" \
+    _claim_completion_record "$op" > "$op/.result" \
         && ln -- "$op/.result" "$op/completion" || return 1
     rm -f -- "$op/.result" || return 1
     _claim_apply_completion "${op%/*}" "${op##*/}" && [ -z "$blocked" ]
