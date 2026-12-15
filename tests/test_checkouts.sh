@@ -999,4 +999,17 @@ test_publish_git_descriptors() (
 
 run_test test_publish_git_descriptors
 
+test_take_git_descriptors() (
+    local folder key base gen
+    _reservation_fixture || return 1
+    _reserve paint game art/ || return 1
+    gen=$(_claim_generation "$base/fenced/studio@paint") || return 1
+    _watch_claim_git "$folder/.git/cs-commit-paths.lock" || return 1
+    _claim_take "$key/fenced/studio@paint" studio paint spawn game "$gen" || return 1
+    assert_eq called "$(head -1 "$CLAIM_TEST_LOG")" "Git observed" || return 1
+    assert_eq "" "$(grep '^inherited' "$CLAIM_TEST_LOG" || :)" "no copy of commit lock in Git" || return 1
+)
+
+run_test test_take_git_descriptors
+
 report_results
