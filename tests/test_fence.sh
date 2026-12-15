@@ -16,7 +16,7 @@ teardown() {
 
 _fixture() {
     local f
-    for f in 02-shared 25-deps 54-groups 54-checkouts 52-spawn 52-unattended 54-fence 75-launch; do
+    for f in 01-manifests 02-shared 25-deps 54-groups 54-checkouts 52-spawn 52-unattended 54-fence 75-launch; do
         # shellcheck disable=SC1090
         source "$SCRIPT_DIR/../lib/$f.sh" || return 1
     done
@@ -489,4 +489,62 @@ test_fence_settings_coverage() (
 )
 
 run_test test_fence_settings_coverage
+
+test_fence_tiers() (
+    _fixture || return 1
+    local file="$HOME/.claude/settings.json" rc=0 why key json
+    cat > "$file" <<'JSON'
+{
+  "model":"sonnet", "statusLine":{"type":"command","command":"cs-statusline"},
+  "enabledPlugins":{"example@local":true}, "env":{"EDITOR":"vi","CLAUDE_CODE_SIMPLE":"false"},
+  "permissions":{"defaultMode":"acceptEdits","allow":["Read","Bash(git status)","Edit(./art/**)"],"deny":["WebFetch"]},
+  "hooks":{
+    "SessionStart":[{"hooks":[{"type":"command","command":"~/.claude/hooks/cs/session-start.sh","timeout":30}]}],
+    "PostToolUse":[{"matcher":"Write|Edit","hooks":[{"type":"command","command":"~/.claude/hooks/cs/autosave-commits.sh","timeout":10,"async":true}]}]
+  }
+}
+JSON
+    why=$(_fence_refusal game "$member" "$ref") || rc=$?
+    assert_eq 1 "$rc" "accept installed user tier ($why)" || return 1
+    jq -n --arg p "$member/art" '{sandbox:{enabled:true,allowUnsandboxedCommands:false,filesystem:{allowWrite:[$p]}},permissions:{additionalDirectories:[$p]}}' > "$file"
+    rc=0
+    why=$(_fence_refusal game "$member" "$ref") || rc=$?
+    assert_eq 1 "$rc" "accept existing grant ($why)" || return 1
+    mkdir -p "$CS_CLAUDE_MANAGED_DIR" "$member/.claude" || return 1
+    while IFS=' ' read -r key json; do
+        printf '%s\n' "$json" > "$file"
+        rc=0
+        why=$(_fence_refusal game "$member" "$ref") || rc=$?
+        assert_eq 0 "$rc" "refuse $key" || return 1
+        assert_eq "game: $key in $file" "$why" "name key and file" || return 1
+    done <<'JSON'
+sandbox.enabled {"sandbox":{"enabled":false}}
+sandbox.failIfUnavailable {"sandbox":{"failIfUnavailable":false}}
+sandbox.enabledPlatforms {"sandbox":{"enabledPlatforms":["linux"]}}
+sandbox.allowUnsandboxedCommands {"sandbox":{"allowUnsandboxedCommands":true}}
+sandbox.excludedCommands {"sandbox":{"excludedCommands":["git"]}}
+sandbox.filesystem.allowWrite {"sandbox":{"filesystem":{"allowWrite":["/tmp"]}}}
+sandbox.filesystem.disabled {"sandbox":{"filesystem":{"disabled":true}}}
+permissions.additionalDirectories {"permissions":{"additionalDirectories":["/tmp"]}}
+permissions.defaultMode {"permissions":{"defaultMode":"bypassPermissions"}}
+skipDangerousModePermissionPrompt {"skipDangerousModePermissionPrompt":true}
+dangerouslySkipPermissions {"dangerouslySkipPermissions":true}
+disableAllHooks {"disableAllHooks":true}
+allowManagedHooksOnly {"allowManagedHooksOnly":true}
+strictPluginOnlyCustomization {"strictPluginOnlyCustomization":["hooks"]}
+hooks {"hooks":{"Stop":[{"hooks":[{"type":"command","command":"/tmp/session-end.sh"}]}]}}
+hooks {"hooks":{"Stop":[{"hooks":[{"type":"command","command":"~/.claude/hooks/cs/session-end.sh extra"}]}]}}
+env.CLAUDE_CODE_SAFE_MODE {"env":{"CLAUDE_CODE_SAFE_MODE":"yes"}}
+env.CLAUDE_CODE_SIMPLE {"env":{"CLAUDE_CODE_SIMPLE":"1"}}
+env.CLAUDE_CODE_SUBPROCESS_ENV_SCRUB {"env":{"CLAUDE_CODE_SUBPROCESS_ENV_SCRUB":"true"}}
+JSON
+    unlink "$file" || return 1
+    for file in "$member/.claude/settings.local.json" "$CS_CLAUDE_MANAGED_DIR/managed-settings.json"; do
+        echo '{"disableAllHooks":true}' > "$file"
+        assert_eq "game: disableAllHooks in $file" "$(_fence_refusal game "$member" "$ref")" "every tier" || return 1
+        unlink "$file" || return 1
+    done
+)
+
+run_test test_fence_tiers
 report_results
