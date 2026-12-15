@@ -1476,9 +1476,7 @@ _claim_operation_refusal() {  # operation folder, [no lock]
     error "$reason; review HEAD there before using cs -commit-paths --job ${owner%@*}/${owner#*@} --accept-head"
 }
 
-# Called with the checkout commit lock held. Replay complete images even
-# when the new caller belongs to a different generation or another job.
-_claim_resume_operation() {  # checkout key, [accept head], [no lock], [commit history]
+_claim_active_operation() {  # checkout key -> operation folder, empty if idle
     local store id root="$SESSIONS_ROOT/.checkouts/.operations"
     [ -e "$root" ] || [ -L "$root" ] || return 0
     if _claim_listable "$root" && [ ! -e "$root/$1" ] && [ ! -L "$root/$1" ]; then return 0; fi
@@ -1487,8 +1485,55 @@ _claim_resume_operation() {  # checkout key, [accept head], [no lock], [commit h
     _claim_has "$store" active && IFS= read -r id < "$store/active" \
         && [[ "$id" =~ ^[0-9a-f]{32}$ ]] && printf '%s\n' "$id" | cmp -s - "$store/active" \
         && _claim_listable "$store/$id" || error "invalid fenced operation in $store/active"
+    printf '%s\n' "$store/$id"
+}
+
+# Close can lose the claim itself. Bind the release to the frozen claim
+# and the exact token, never to the member name alone.
+_claim_park_operation() {  # group, job, member, [claim ref], [generation]
+    local ref generation op token_id token="$SESSIONS_ROOT/.checkouts/.takers/$3"
+    _claim_token_read "$token" || return 0
+    [ "${ref#*/}" = "fenced/$1@$2" ] || return 0
+    [ -z "$4" ] || { [ "$ref" = "$4" ] && [ "$generation" = "$5" ]; } || return 0
+    op=$(_claim_active_operation "${ref%%/*}") || exit 1
+    [ -n "$op" ] || return 0
+    _claim_has "$op" intent && _claim_has "$op" claim \
+        && [ "$(sed -n 3p "$op/intent")" = "$ref" ] \
+        && [ "$(sed -n 4p "$op/intent")" = "$generation" ] \
+        && grep -Fxq "member: $3" "$op/claim" && grep -Fxq "generation: $generation" "$op/claim" \
+        && grep -Fxq "member-id: $token_id" "$op/claim" \
+        || return 0
+    cs_write_atomic "$op/unresolved" printf '%s\n' "$3" || error "cannot retain unresolved operation $op"
+    printf '%s\n' "$op"
+}
+
+# A replacement checkout has a different key. Check unresolved closes
+# across keys before admitting that member to another launch.
+_claim_member_pending() {  # member -> active parked operation
+    local root="$SESSIONS_ROOT/.checkouts/.operations" store op
+    [ -e "$root" ] || [ -L "$root" ] || return 0
+    _claim_listable "$root" || error "cannot list $root"
+    for store in "$root"/*; do
+        _cs_checkout_key_ok "${store##*/}" || continue
+        op=$(_claim_active_operation "${store##*/}") || exit 1
+        [ -n "$op" ] && _claim_has "$op" unresolved || continue
+        if grep -Fxq "member: $1" "$op/claim"; then
+            printf '%s\n' "$op"
+            return 0
+        fi
+    done
+}
+
+# Called with the checkout commit lock held. Replay complete images even
+# when the new caller belongs to a different generation or another job.
+_claim_resume_operation() {  # checkout key, [accept head], [no lock], [commit history]
+    local op store id
+    op=$(_claim_active_operation "$1") || exit 1
+    [ -n "$op" ] || return 0
+    store="${op%/*}"
+    id="${op##*/}"
     [ -z "${3:-}" ] || _claim_operation_refusal "$store/$id" no-lock
-    if [ ! -e "$store/$id/completion" ] && [ ! -L "$store/$id/completion" ]; then
+    if _claim_has "$op" unresolved || { [ ! -e "$op/completion" ] && [ ! -L "$op/completion" ]; }; then
         [ -n "${2:-}" ] || _claim_operation_refusal "$store/$id"
         # Leave active intact until a validated replacement intent is ready.
         _commit_paths_reviewed="$id"
@@ -1532,6 +1577,9 @@ _claim_take_fenced() (  # ref, group, id, route, session, generation, [launch]
     lock="$top/.git/cs-commit-paths.lock"
     _cs_lock "$lock" 10 || error "cannot lock $lock to take $2/$3"
     trap '_cs_unlock "${_CS_LOCK_HELD:-}"' EXIT
+    local pending
+    pending=$(_claim_member_pending "$5") || exit 1
+    [ -z "$pending" ] || _claim_operation_refusal "$pending"
     _claim_resume_operation "${1%%/*}"
     generation=$(_claim_generation "$dir") || error "cannot verify the generation of $2/$3"
     [ "$generation" = "${6:-}" ] && grep -Fxq "generation: $generation" "$dir/claim" \

@@ -1104,6 +1104,21 @@ _job_close_verb() {  # <id> --as done|failed|abandoned
     _job_close "$_GROUP_NAME" "$id" "$asked"
 }
 
+_job_close_pending() {  # operation, group, id, claim folder
+    local pending="$1" group="$2" id="$3" dir="$4"
+    if [ -n "$pending" ]; then
+        local token="$SESSIONS_ROOT/.checkouts/.takers/$_JOB_MEMBER" checkout
+        checkout=$(sed -n 's/^path: //p' "$pending/claim")
+        printf 'Fenced operation %s remains unresolved. Before the next take on %s, review HEAD in %s and run cs -commit-paths --job %s/%s --accept-head.\n' \
+            "${pending##*/}" "$_JOB_MEMBER" "$checkout" "$group" "$id" >&2
+        if [ -z "$dir" ] && [ -f "$token" ] && [ ! -L "$token" ] \
+            && _claim_token_record "$(sed -n 3p "$pending/intent")" "$(sed -n 4p "$pending/intent")" \
+                "$(sed -n 's/^member-id: //p' "$pending/claim")" | cmp -s - "$token"; then
+            rm -f -- "$token" || error "cannot retire $token"
+        fi
+    fi
+}
+
 # Releases each claim folder <claims> lists, one per line, as the claims of
 # job <group>/<id>, closed as <outcome>; errors at the first that stays, so
 # the next close of the job releases the rest.
@@ -1181,7 +1196,7 @@ _job_close() (  # group, id, asked outcome
     _job_record "$gdir" "$id" || error "cs -group job-close: $group has no job $id"
     # Serialize discovery with reservation. If there is no claim yet,
     # keep the mutex through outcome so no publisher can miss the close.
-    local publication_lock="" generation="" ref peers fact
+    local publication_lock="" generation="" ref="" peers fact pending=""
     local -a peer_writes=()
     if [ "$_JOB_FENCED" = yes ]; then
         publication_lock=$(_claims_root) || error "cannot read claims for $group/$id"
@@ -1239,12 +1254,15 @@ _job_close() (  # group, id, asked outcome
     else
         lock=""
     fi
+    if [ "$_JOB_FENCED" = yes ] && [ -z "$lock" ] && [ "$asked" != "done" ]; then
+        pending=$(_claim_park_operation "$group" "$id" "$_JOB_MEMBER" "$ref" "$generation") || exit 1
+    fi
     if [ -n "$generation" ]; then
         # No replay without the same lock used by the helper, even if the
         # checkout disappeared and an ordinary close could proceed.
         local no_lock=""
         [ -n "$lock" ] || no_lock=yes
-        _claim_resume_operation "${ref%%/*}" "" "$no_lock"
+        [ -n "$pending" ] || _claim_resume_operation "${ref%%/*}" "" "$no_lock"
         [ "$(_claim_generation "$dir")" = "$generation" ] && grep -Fxq "generation: $generation" "$dir/claim" \
             || error "reservation changed while closing $group/$id"
         if _job_closed "$jobdir"; then
@@ -1253,7 +1271,8 @@ _job_close() (  # group, id, asked outcome
     fi
     if _job_closed "$jobdir"; then
         outcome=$(_job_outcome_of "$jobdir")
-        [ -n "$dir" ] || error "cs -group job-close: job $group/$id is closed already, as ${outcome:-?}"
+        _job_close_pending "$pending" "$group" "$id" "$dir"
+        [ -n "$dir" ] || [ -n "$pending" ] || error "cs -group job-close: job $group/$id is closed already, as ${outcome:-?}"
         _cs_unlock "$lock"
         _job_close_release_all "$group" "$id" "${outcome:-?}" "$claims" "$generation"
         info "$group: job $id was closed as ${outcome:-?}; cs released its claim on $_JOB_MEMBER's checkout now."
@@ -1301,7 +1320,9 @@ _job_close() (  # group, id, asked outcome
             *) error "cs -group job-close: the claim in $dir names no checkout; job $group/$id stays open" ;;
         esac
     fi
-    if [ -n "$dir" ] && [ -z "$gone" ] && _claim_has "$dir" taken && _claim_has "$dir" snapshot; then
+    # A missing .git can leave the directory key intact without any
+    # checkout to inspect. The unresolved receipt guards the next take.
+    if [ -z "$pending" ] && [ -n "$dir" ] && [ -z "$gone" ] && _claim_has "$dir" taken && _claim_has "$dir" snapshot; then
         top=$(cd -- "$ctop" && git rev-parse --show-toplevel 2>/dev/null) && [ -n "$top" ] \
             || error "cs -group job-close: cs cannot read git in $ctop; job $group/$id stays open"
         cs_checkout_status "$top" "$tmp/now" \
@@ -1432,6 +1453,7 @@ _job_close() (  # group, id, asked outcome
     fi
     cs_write_atomic "$jobdir/outcome" cat -- "$tmp/outcome" \
         || error "cs -group job-close: cannot write $jobdir/outcome; job $group/$id stays open and holds its claim"
+    _job_close_pending "$pending" "$group" "$id" "$dir"
     _cs_unlock "$lock"
     _cs_unlock "$publication_lock"
     _job_close_release_all "$group" "$id" "$outcome" "$claims" "$generation"
