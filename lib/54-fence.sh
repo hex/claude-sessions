@@ -88,6 +88,26 @@ _fence_tier() {  # session, file, tier, physical member, allowed roots
     [ -z "$key" ] || { echo "$1: $key in $file"; return 1; }
 }
 
+# Split the configured launcher the same way as the launch path, without
+# expanding filename patterns or evaluating any command text.
+_fence_permission_switches() (
+    local word previous=""
+    set -f
+    # shellcheck disable=SC2086
+    for word in $CLAUDE_CODE_BIN; do
+        case "$word" in
+            --dangerously-skip-permissions|--allow-dangerously-skip-permissions|--permission-mode=bypassPermissions)
+                echo "$1: CLAUDE_CODE_BIN carries $word"; return 1 ;;
+            bypassPermissions)
+                if [ "$previous" = --permission-mode ]; then
+                    echo "$1: CLAUDE_CODE_BIN carries --permission-mode bypassPermissions"
+                    return 1
+                fi ;;
+        esac
+        previous=$word
+    done
+)
+
 _fence_policy() (
     local name="$1" folder dir root p file managed prefs group gen writes w peer roots
     local -a grants=()
@@ -96,6 +116,7 @@ _fence_policy() (
     _unattended_refuse_switch() { echo "$1: fenced launch refused because $4"; exit 1; }
     _unattended_refuse_bin_switches "$name" fenced
     _unattended_refuse_env_switches "$name" fenced
+    _fence_permission_switches "$name" || return 1
     folder=$(cd -P -- "$2" && /bin/pwd -P) || { echo "$name: cannot resolve member"; return 1; }
     if [ -e "$folder/.cs/claude-config" ] || [ -L "$folder/.cs/claude-config" ]; then
         echo "$name: cannot verify ownership of .cs/claude-config"
