@@ -1308,6 +1308,14 @@ _claim_tidy() {  # claim dir
         name="${e##*/}"
         case "$name" in
             claim) continue ;;
+            fence.json | .cs-tmp.fence.json.?????? | .cs-tmp.requested.??????)
+                case "$1" in
+                    */fenced/*)
+                        [ "$name" = fence.json ] || rm -f -- "$e" || return 1
+                        continue
+                        ;;
+                esac
+                ;;
             fenced) if [ -d "$e" ] && [ ! -L "$e" ]; then continue; fi ;;
             .claim.?????? | .snapshot.??????)
                 rm -f -- "$e" || return 1
@@ -1332,6 +1340,87 @@ _claim_tidy() {  # claim dir
     [ -z "$foreign" ] || printf '%s\n' "$foreign"
 }
 
+# No fenced launch exists yet, hence no trusted evidence of descendant
+# exit. Neither an outcome nor a missing PID proves a taken job is safe.
+_claim_require_stopped() {  # dir, group, id
+    if [ -e "$1/taken" ] || [ -L "$1/taken" ]; then
+        error "cannot confirm that all writers of $2/$3 stopped; its reservation stays"
+    fi
+}
+
+# A failed send must first exclude a concurrent take. Cancel the observed
+# generation under the plain repository's commit lock. A new publication
+# can win before cleanup, so the caller rechecks under the other lock.
+_claim_cancel() (  # dir, group, id, generation
+    local top lock
+    top=$(_claim_checkout "$1") && [ -d "$top/.git" ] && [ ! -L "$top/.git" ] \
+        || error "cannot identify the commit lock for $2/$3"
+    lock="$top/.git/cs-commit-paths.lock"
+    _cs_lock "$lock" 10 || error "cannot lock $lock to cancel $2/$3"
+    [ "$(_claim_generation "$1")" = "$4" ] || exit 0
+    _claim_require_stopped "$1" "$2" "$3"
+    if ! _job_closed "$SESSIONS_ROOT/$2/.cs/local/jobs/$3"; then
+        rm -f -- "$1/claim" || error "cannot cancel $2/$3"
+    fi
+    _cs_unlock "$lock"
+)
+
+# Only sweep abandoned, untaken folders and known stage files. A live
+# sibling or an uncertain take keeps the checkout's shared history.
+_claim_sweep_fenced() {  # fenced parent
+    local d f occupied=""
+    _claim_listable "$1" || return 0
+    for d in "$1"/*@*; do
+        [ -e "$d" ] || [ -L "$d" ] || continue
+        if ! _claim_listable "$d" || ! _claim_ref_of "$d" >/dev/null \
+            || [ -e "$d/claim" ] || [ -L "$d/claim" ] || [ -e "$d/taken" ] || [ -L "$d/taken" ]; then
+            occupied=yes
+            continue
+        fi
+        for f in $_CLAIM_FACTS fence.json requested; do
+            rm -f -- "${d:?}/$f" || return 1
+        done
+        _claim_tidy "$d" >/dev/null || return 1
+        rmdir -- "$d" 2>/dev/null || :
+    done
+    [ -z "$occupied" ] || return 0
+    rm -f -- "$1/head" "$1/branch" "$1"/.cs-tmp.head.?????? "$1"/.cs-tmp.branch.?????? || return 1
+    rmdir -- "$1" 2>/dev/null || :
+    rmdir -- "${1%/*}" 2>/dev/null || :
+}
+
+_claim_release_fenced() (  # dir, group, job, mutex, [expected generation]
+    local generation="" jobdir="$SESSIONS_ROOT/$2/.cs/local/jobs/$3" parent="${1%/*}" closed=""
+    [ ! -L "${parent%/*}" ] && [ ! -L "$parent" ] && [ ! -L "$1" ] || error "cannot release through a link in $1"
+    if [ -e "$1/claim" ] || [ -L "$1/claim" ]; then
+        generation=$(_claim_generation "$1") || error "cannot verify the generation in $1"
+        [ "${5:-$generation}" = "$generation" ] || exit 0
+        [ "$(_claim_names "$1/claim")" = "$2"$'\037'"$3" ] && grep -Fxq "generation: $generation" "$1/claim" \
+            || error "cannot verify the claim of $2/$3 in $1"
+        if _job_closed "$jobdir"; then
+            closed=yes
+        else
+            _claim_cancel "$1" "$2" "$3" "$generation" || exit 1
+        fi
+    fi
+    _cs_lock "$4" 10 || error "cannot lock $4 to release $2/$3"
+    if [ -e "$1/claim" ] || [ -L "$1/claim" ]; then
+        [ -n "$generation" ] && [ "$(_claim_generation "$1")" = "$generation" ] || exit 0
+        _job_closed "$jobdir" || error "job $2/$3 is still open; its reservation stays"
+        _claim_require_stopped "$1" "$2" "$3"
+        local f
+        for f in $_CLAIM_FACTS fence.json requested; do
+            [ "$f" != .generation ] || continue
+            rm -f -- "${1:?}/$f" || error "cannot remove $1/$f"
+        done
+        rm -f -- "$1/claim" || error "cannot remove $1/claim"
+    elif [ -n "$closed" ] && ! _job_closed "$jobdir"; then
+        error "cannot verify the outcome of $2/$3"
+    fi
+    _claim_sweep_fenced "$parent" || error "cannot clean up fenced claims in $parent"
+    _cs_unlock "$4"
+)
+
 # Removes job <group>/<job>'s claim on checkout <ref>: each fact file by
 # name, then claim, then the stage files a killed writer left, then the
 # folder. A folder that holds a file cs did not write stays: the claim is
@@ -1344,6 +1433,9 @@ _claim_release() {  # ref, group, job
     dir=$(_claim_dir "$1") || return 1
     _claim_check_job "$1" "$2" "$3"
     lock="$root/.mutex.lock"
+    case "$1" in
+        */*) _claim_release_fenced "$dir" "$2" "$3" "$lock" "${4:-}"; return $? ;;
+    esac
     _cs_lock "$lock" 10 || lock_rc=$?
     case "$lock_rc" in
         0) ;;

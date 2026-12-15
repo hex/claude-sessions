@@ -1110,6 +1110,14 @@ _job_close() (  # group, id, asked outcome
         }
     fi
     _job_record "$gdir" "$id" || error "cs -group job-close: $group has no job $id"
+    # Serialize discovery with reservation. If there is no claim yet,
+    # keep the mutex through outcome so no publisher can miss the close.
+    local publication_lock=""
+    if [ "$_JOB_FENCED" = yes ]; then
+        publication_lock=$(_claims_root) || error "cannot read claims for $group/$id"
+        publication_lock="$publication_lock/.mutex.lock"
+        _cs_lock "$publication_lock" 10 || error "cannot lock $publication_lock to close $group/$id"
+    fi
     claims=$(_claim_naming_job "$group" "$id") || rc=$?
     case "$rc" in
         0) ;;
@@ -1126,6 +1134,10 @@ _job_close() (  # group, id, asked outcome
             dir="$d"
         fi
     done <<< "$claims"
+    if [ -n "$dir" ] && [ -n "$publication_lock" ]; then
+        _cs_unlock "$publication_lock"
+        publication_lock=""
+    fi
     # A cs -commit-paths call holds the checkout's helper lock until its
     # commit is recorded; the close holds it from before it reads the
     # claim's facts until outcome is written, then lets it go, so the
@@ -1301,6 +1313,7 @@ _job_close() (  # group, id, asked outcome
     cs_write_atomic "$jobdir/outcome" cat -- "$tmp/outcome" \
         || error "cs -group job-close: cannot write $jobdir/outcome; job $group/$id stays open and holds its claim"
     _cs_unlock "$lock"
+    _cs_unlock "$publication_lock"
     _job_close_release_all "$group" "$id" "$outcome" "$claims"
     info "$group: job $id closed as $outcome."
     [ "$nclaims" -le 1 ] || info "$group: cs released the $nclaims claims that named job $id."
