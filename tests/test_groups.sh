@@ -3708,4 +3708,18 @@ test_abandon_keeps_replacement_seed() (
 
 run_test test_abandon_keeps_replacement_seed
 
+test_abandon_unremovable_seed() (
+    local seed="$CS_SESSIONS_ROOT/.spawn/game.seed" out rc=0
+    _fenced_game_job || return 1
+    _in_group studio job-send paint >/dev/null || return 1
+    chmod 555 "${seed%/*}" || return 1
+    out=$(_in_group studio job-close paint --as abandoned 2>&1 >/dev/null) || rc=$?
+    chmod 755 "${seed%/*}" || return 1
+    assert_eq 0 "$rc" "abandon succeeds" || return 1
+    assert_file_exists "$seed" "seed remains" || return 1
+    assert_eq "Cannot remove $seed for studio/paint. Restore write access to its directory. Only if the seed still matches the abandoned job and its last spawn token, run rm -- $(printf '%q' "$seed")" "$out" "one actionable warning" || return 1
+)
+
+run_test test_abandon_unremovable_seed
+
 report_results
