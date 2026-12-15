@@ -336,6 +336,11 @@ _commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, its bran
     # what this reading allows (_commit_paths_rewind).
     _commit_paths_branches "$tmp/branches.before" \
         || error "git cannot list the branches of $PWD; nothing committed"
+    if [ -n "$_commit_paths_fenced" ] && [ -s "$tmp/untracked" ]; then
+        cp "$copy" "$tmp/intent.index" && GIT_INDEX_FILE="$tmp/intent.index" \
+            git --literal-pathspecs add -N --pathspec-from-file="$tmp/untracked" --pathspec-file-nul \
+            || error "cannot verify intent-to-add entries; nothing committed"
+    fi
     if [ -s "$tmp/untracked" ] \
         && ! git --literal-pathspecs add -N --pathspec-from-file="$tmp/untracked" --pathspec-file-nul >&2; then
         _commit_paths_fail "$tmp" "$index" "$copy" "git add -N failed"
@@ -435,6 +440,12 @@ _commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, its bran
 # back. The undo leaves the files on disk as the hook left them and says so.
 _commit_paths_undo() {  # tmp folder, prev, sha, index file, copy
     local tmp="$1" prev="$2" sha="$3" index="$4" copy="$5"
+    if [ -n "$_commit_paths_fenced" ] && ! { _commit_paths_head_is "$sha" "$startref" && _commit_paths_index_known "$copy"; }; then
+        _commit_paths_keep_copy=1
+        printf '%s\n' "HEAD or the index changed before undo of $sha; review the checkout and saved index $copy" >&2
+        _commit_paths_print "$tmp/extra"
+        exit 5
+    fi
     if ! git update-ref -m "cs -commit-paths: undo $sha" HEAD "$prev" "$sha" >&2; then
         printf '%s\n' "the commit $sha stands and holds paths that were not named, and cs could not undo it:" >&2
         _commit_paths_print "$tmp/extra"
@@ -773,11 +784,29 @@ _commit_paths_unproven() {  # message, sha or ""
     exit 4
 }
 
+# Git commit --only may have installed the named entries or left the old
+# index. Refuse to overwrite any other staging, even after moving HEAD back.
+_commit_paths_index_known() {
+    local tmp="$_commit_paths_scratch" candidate
+    git ls-files -v -s -z > "$tmp/current.entries" || return 1
+    for candidate in "$1" "$tmp/expected.index" "$tmp/intent.index"; do
+        [ -f "$candidate" ] || continue
+        GIT_INDEX_FILE="$candidate" git ls-files -v -s -z > "$tmp/known.entries" || return 1
+        if cmp -s "$tmp/known.entries" "$tmp/current.entries"; then return 0; fi
+    done
+    return 1
+}
+
 # git's own protocol for replacing the index: write index.lock with an
 # exclusive create, then rename it over the index. Fails, holding nothing,
 # when index.lock exists.
 _commit_paths_restore_index() {  # index file, copy
     ( set -C; cat -- "$2" > "$1.lock" ) 2>/dev/null || return 1
+    if [ -n "$_commit_paths_fenced" ] && ! _commit_paths_index_known "$2"; then
+        rm -f -- "$1.lock"
+        echo "the index changed during the call; its current entries were preserved" >&2
+        return 1
+    fi
     if ! mv -f -- "$1.lock" "$1"; then
         rm -f -- "$1.lock"
         return 1
