@@ -248,7 +248,21 @@ autosave_to_shadow_ref() {
     # read afterwards would claim the old tree sits on the new HEAD, which is
     # exactly the stale-snapshot case the cs-base trailer exists to expose.
     # No cs-base trailer before the first commit.
-    base=$(git rev-parse -q --verify HEAD 2>/dev/null || true)
+    local branch
+    if base=$(git rev-parse -q --verify HEAD 2>/dev/null); then
+        [ -n "$base" ] || return 0
+    else
+        [ "$?" = 1 ] || return 0
+        branch=$(git symbolic-ref -q HEAD 2>/dev/null) || return 0
+        # Only a missing branch is unborn. A failed lookup of an existing
+        # branch must not replace the previous snapshot with an empty base.
+        if git show-ref --verify --quiet "$branch" 2>/dev/null; then
+            return 0
+        else
+            [ "$?" = 1 ] || return 0
+        fi
+        base=""
+    fi
 
     # Serialise against `cs <base> -integrate-feature`, which holds the same
     # directory while it merges and fast-forwards the base. Skip, never wait:
