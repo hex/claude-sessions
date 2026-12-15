@@ -304,7 +304,11 @@ _commit_paths_main() {
             # A crash from here on must stop even a peer that sees the old HEAD.
             cs_write_atomic "$_commit_paths_history/state" printf '%s\n%s\n%s\nblocked %s\n' \
                 "$_commit_paths_job_branch" "$_commit_paths_job_since" "$_commit_paths_fenced" "$job" \
-                || error "cannot mark fenced publication for $job; nothing committed"
+                || {
+                    _claim_set_unrestored "$_commit_paths_claim_ref" drop "$began" "$$" \
+                        || error "cannot remove the begin mark for $job after failed publication setup; nothing committed"
+                    error "cannot mark fenced publication for $job; nothing committed"
+                }
         fi
         _commit_paths_mark="$began $$"
     fi
