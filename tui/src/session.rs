@@ -3795,7 +3795,7 @@ mod tests {
         fs::create_dir_all(game.join(".cs")).unwrap();
         for (job, member) in [("art", "art"), ("paint", "game")] {
             fs::create_dir_all(root.join("studio/.cs/local/jobs").join(job)).unwrap();
-            let dir = fenced.join(format!("studio${job}"));
+            let dir = fenced.join(format!("studio@{job}"));
             fs::create_dir_all(&dir).unwrap();
             fs::write(dir.join("claim"), format!("group: studio\njob: {job}\nmember: {member}\npath: /game\n")).unwrap();
         }
