@@ -561,7 +561,7 @@ test_publication_generation() (
     ( _claim_publish "$key" "$folder" studio paint game ) || return 1
     second=$(_claim_generation "$base") || return 1
     rc=0
-    [ -n "$first" ] && [ -n "$second" ] && [ "$first" != "$second" ] || rc=$?
+    [ -n "$first" ] && [ -n "$second" ] && [ "$first" != "$second" ] || rc=1
     assert_eq 0 "$rc" "republish changes generation" || return 1
 )
 
