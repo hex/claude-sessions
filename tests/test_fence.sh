@@ -264,4 +264,13 @@ test_fence_peer() (
 )
 
 run_test test_fence_peer
+
+test_fence_whole_member() (
+    _fixture || return 1
+    sed 's|write: game/art/|write: game/|' "$claim/claim" > "$claim/new" && mv "$claim/new" "$claim/claim" || return 1
+    _prepare_fence || return 1
+    assert_eq 0 "$(jq --arg m "$member/" '[.sandbox.filesystem.denyWrite[]|select(startswith($m+"["))]|length' "$claim/fence.json")" "no member-wide complement" || return 1
+)
+
+run_test test_fence_whole_member
 report_results
