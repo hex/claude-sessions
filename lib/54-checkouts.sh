@@ -1349,6 +1349,9 @@ _claim_take_fenced() (  # ref, group, id, route, session, generation, [launch]
         *) error "cannot verify fenced peers for $2/$3" ;;
     esac
     _claim_reserve_taker "$member" "$1" "$generation"
+    # No take exists and we hold the commit lock for this generation.
+    # A cancelled predecessor may have missed its mutex cleanup.
+    rm -f -- "$dir/snapshot" || error "cannot retire the previous snapshot in $dir"
     _claim_snapshot "$1" "$top" || exit 1
     if [ "$first" = 0 ]; then
         cs_write_atomic "$parent/state" printf '%s\n%s\n%s\n' "$branch" "$head" "$generation" \
