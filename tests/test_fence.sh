@@ -273,4 +273,15 @@ test_fence_whole_member() (
 )
 
 run_test test_fence_whole_member
+
+test_fence_ignored_notes() (
+    _hook_fixture || return 1
+    echo '/game/.cs/' >> "$top/.git/info/exclude"
+    mkdir -p "$member/.cs/memory" "$member/.cs/plans" || return 1
+    touch "$member/.cs/memory/m" "$member/.cs/plans/p" "$member/.cs/local/job/requests/private" "$member/art/a" || return 1
+    "$BASH" "$HOOKS_DEPLOY_DIR/autosave-commits.sh" <<< "$input" || return 1
+    assert_eq $'game/.cs/memory/m\ngame/.cs/plans/p\ngame/art/a' "$(git -C "$top" ls-tree -r --name-only "refs/worktree/cs/session/$uuid")" "adopted bookkeeping" || return 1
+)
+
+run_test test_fence_ignored_notes
 report_results
