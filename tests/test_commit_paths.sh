@@ -1869,4 +1869,21 @@ commit: $OUT" "$(cat "$dir/outcome")" "original outcome format" || return 1
 
 run_test test_exclusive_history
 
+
+test_fenced_incomplete_state() (
+    _parallel_jobs || return 1
+    local h
+    h=$(cat "$history/head") || return 1
+    printf '%s\n%s\n' "$(cat "$history/branch")" "$h" > "$history/state" || return 1
+    echo game > "$REPO/code/c.txt"
+    _parallel_commit game
+    assert_eq 1 "$RC" "missing publication generation" || return 1
+    assert_eq "$h" "$(git -C "$REPO" rev-parse HEAD)" "no effect on incomplete history" || return 1
+    _parallel_commit game --accept-head
+    assert_eq 0 "$RC" "reviewed parent starts complete history" || return 1
+    assert_eq "$(_claim_generation "$history/studio@game")" "$(sed -n 3p "$history/state")" "new witness" || return 1
+)
+
+run_test test_fenced_incomplete_state
+
 report_results
