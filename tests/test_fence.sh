@@ -124,7 +124,7 @@ run_test test_fence_settings
 _guard_event() {
     local cmd
     cmd=$(jq -r --arg e "$1" '.hooks[$e][0].hooks[0].command' "$claim/fence.json") || return 1
-    "$BASH" -c "$cmd" <<< "$2"
+    "$BASH" -c "$cmd" <<< "$2" || echo null
 }
 
 test_fence_guard() (
