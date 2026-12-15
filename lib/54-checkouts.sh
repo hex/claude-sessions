@@ -220,26 +220,158 @@ _cs_status_drop_own() {  # toplevel
     done
 }
 
-# The claim on <folder>'s checkout, read from
-# $SESSIONS_ROOT/.checkouts/<key>/claim. Prints one record:
-#   claim \037 <group> \037 <job> \037 <member> \037 <taker session or -> \037 <claim dir>
-#   stale \037 <group> \037 <job> \037 <claim dir> \037 <why>   (ruling 13: group no session, or job folder gone)
-#   broken \037 <claim dir>                                    (claim unreadable, or a key line missing)
-# The taker is the session line of the claim folder's taken file. A
-# .checkouts or claim folder that is a link, not a folder, or one cs cannot
-# list is broken, naming that folder: it may hold a claim cs cannot see.
-cs_checkout_claim() {  # folder -> rc 0 claim; 1 none, nothing printed; 3 stale; 2 broken, or no key
-    local rec dir f
+# A ref names a claim relative to .checkouts. The shared head folder
+# itself is never a ref. Isolate validate_session_name's fatal diagnostic.
+_claim_ref_ok() {
+    local key="${1%%/*}" leaf
+    _cs_checkout_key_ok "$key" || return 1
+    [ "$1" != "$key" ] || return 0
+    case "$1" in
+        "$key"/fenced/*@*) leaf="${1#*/fenced/}" ;;
+        *) return 1 ;;
+    esac
+    _job_id_ok "${leaf#*@}" && (validate_session_name "${leaf%%@*}") >/dev/null 2>&1
+}
+
+_claim_dir() {
+    _claim_ref_ok "$1" || error "invalid claim reference: $1"
+    printf '%s/.checkouts/%s\n' "$SESSIONS_ROOT" "$1"
+}
+
+_claim_ref_of() {
+    local ref="${1#"$SESSIONS_ROOT/.checkouts/"}"
+    [ "$ref" != "$1" ] && _claim_ref_ok "$ref" || return 1
+    printf '%s\n' "$ref"
+}
+
+_claim_key_of() {
+    _claim_ref_ok "$1" || return 1
+    printf '%s\n' "${1%%/*}"
+}
+
+_claim_head_dir() {
+    local dir
+    dir=$(_claim_dir "$1") || return 1
+    case "$1" in
+        */*) dir="${dir%/*}" ;;
+    esac
+    printf '%s\n' "$dir"
+}
+
+_claim_listable() {
+    [ ! -L "$1" ] && [ -d "$1" ] && [ -r "$1" ] && [ -x "$1" ]
+}
+
+# A fenced parent is a container, never a claim. Keep the path in
+# machine-readable results and explain the distinction in diagnostics.
+_claim_fenced_parent() {
+    local relative="${1#"$SESSIONS_ROOT/.checkouts/"}"
+    [ "$relative" != "$1" ] && [ "${relative#*/}" = fenced ] && _cs_checkout_key_ok "${relative%%/*}"
+}
+
+_claim_walk_problem() {  # path, [path annotation, claim record, or walk failure]
+    if _claim_fenced_parent "$1"; then
+        case "${2:-path}" in
+            path) printf '%s (not a folder cs can list)\n' "$1" ;;
+            *) printf '%s is not a folder cs can list\n' "$1" ;;
+        esac
+        return
+    fi
+    case "${2:-path}" in
+        claim) printf 'the claim in %s is unreadable or lacks a line\n' "$1" ;;
+        walk) printf '%s cannot be read\n' "$1" ;;
+        path) printf '%s\n' "$1" ;;
+    esac
+}
+
+# Add detail to a generic refusal only when a broken record names the container.
+_claim_fenced_detail() {
+    local rec dir
+    rec=$(_claim_select "$1" broken) || return 0
+    dir="${rec#broken$'\037'}"
+    if _claim_fenced_parent "$dir"; then
+        printf ': %s' "$(_claim_walk_problem "$dir" claim)"
+    fi
+}
+
+# Both walks visit the key itself, then every possible holder in byte
+# order. Only regular shared history files and their stages are exempt.
+# Include an unreadable parent as a broken entry without descending into it.
+_claim_candidates() {
+    local d fenced="$1/fenced"
+    printf '%s\n' "$1"
+    _claim_listable "$1" || return 0
+    [ -e "$fenced" ] || [ -L "$fenced" ] || return 0
+    if ! _claim_listable "$fenced"; then
+        printf '%s\n' "$fenced"
+        return 0
+    fi
+    for d in "$fenced"/* "$fenced"/.[!.]* "$fenced"/..?*; do
+        [ -e "$d" ] || [ -L "$d" ] || continue
+        case "${d##*/}" in
+            head | branch | state | .cs-tmp.head.?????? | .cs-tmp.branch.?????? | .cs-tmp.state.??????)
+                if [ -f "$d" ] && [ ! -L "$d" ]; then continue; fi
+                ;;
+            *$'\n'* | *$'\037'*)
+                # A bad name must not inject a line or field into the walk.
+                printf '%s/%q\n' "$fenced" "${d##*/}"
+                continue
+                ;;
+        esac
+        printf '%s\n' "$d"
+    done | env LC_ALL=C sort -u
+}
+
+# One line per claim, fields separated by \037:
+#   claim|fenced group job member taker-or-dash dir
+#   stale group job dir why
+#   broken dir
+# Keep every record even when one is broken. A missing key directory
+# means no claims, but an unreadable one may hide a writer.
+cs_checkout_claims() {  # folder -> 0 live, 1 none, 3 only stale, 2 broken or no key
+    local rec dir f candidates rc live="" stale="" broken=""
     rec=$(cs_checkout_key "$1") || return 2
     dir="$SESSIONS_ROOT/.checkouts/${rec%%$'\037'*}"
     for f in "$SESSIONS_ROOT/.checkouts" "$dir"; do
         [ -e "$f" ] || [ -L "$f" ] || return 1
-        if [ -L "$f" ] || [ ! -d "$f" ] || [ ! -r "$f" ] || [ ! -x "$f" ]; then
+        if ! _claim_listable "$f"; then
             printf 'broken\037%s\n' "$f"
             return 2
         fi
     done
-    _claim_read "$dir"
+    candidates=$(_claim_candidates "$dir") || return 2
+    while IFS= read -r f; do
+        rc=0
+        rec=$(_claim_read "$f") || rc=$?
+        case "$rc" in
+            0) live="$live$rec"$'\n' ;;
+            1) ;;
+            3) stale="$stale$rec"$'\n' ;;
+            *) broken="$broken$rec"$'\n' ;;
+        esac
+    done <<< "$candidates"
+    printf '%s' "$live$stale$broken"
+    [ -z "$broken" ] || return 2
+    [ -z "$live" ] || return 0
+    [ -z "$stale" ] || return 3
+    return 1
+}
+
+# Select a single record by kind and, when supplied, exact job identity.
+# Only a live-job lookup accepts both live kinds.
+_claim_select() {  # records, kind|live, [group, job]
+    local line kind group job rest
+    while IFS= read -r line; do
+        IFS=$'\037' read -r kind group job rest <<< "$line"
+        case "$2:$kind" in
+            live:claim | live:fenced) ;;
+            *) [ "$kind" = "$2" ] || continue ;;
+        esac
+        [ "$#" = 2 ] || { [ "$group" = "$3" ] && [ "$job" = "$4" ]; } || continue
+        printf '%s\n' "$line"
+        return 0
+    done <<< "$1"
+    return 1
 }
 
 # True when <file> holds a NUL byte. bash 5 drops a NUL from a line it
@@ -249,11 +381,15 @@ _claim_holds_nul() {  # file
     [ "$(env LC_ALL=C tr -cd '\000' 2>/dev/null < "$1" | wc -c | tr -d ' ')" != 0 ]
 }
 
-# The claim in claim folder <dir>, as cs_checkout_claim prints it: claim,
+# The claim in claim folder <dir>, as cs_checkout_claims prints it: claim, fenced,
 # stale (ruling 13) or broken record (one holding a NUL byte included). rc 0
 # claim; 1 none, nothing printed; 3 stale; 2 broken.
 _claim_read() {  # claim dir
-    local dir="$1" line group="" job="" member="" path="" taker="-"
+    local dir="$1" line group="" job="" member="" path="" taker="-" kind=claim
+    if ! _claim_listable "$dir" || ! _claim_ref_of "$dir" >/dev/null; then
+        printf 'broken\037%s\n' "$dir"
+        return 2
+    fi
     [ -e "$dir/claim" ] || [ -L "$dir/claim" ] || return 1
     if [ -L "$dir/claim" ] || [ ! -f "$dir/claim" ] || [ ! -r "$dir/claim" ] || _claim_holds_nul "$dir/claim"; then
         printf 'broken\037%s\n' "$dir"
@@ -283,6 +419,15 @@ _claim_read() {  # claim dir
             return 2
             ;;
     esac
+    case "$dir" in
+        "$SESSIONS_ROOT/.checkouts/"*/fenced/*)
+            kind=fenced
+            if [ "$dir" != "${dir%/*}/$group@$job" ]; then
+                printf 'broken\037%s\n' "$dir"
+                return 2
+            fi
+            ;;
+    esac
     if ! is_session_dir "$SESSIONS_ROOT/$group"; then
         printf 'stale\037%s\037%s\037%s\037%s\n' "$group" "$job" "$dir" "$group is not a session"
         return 3
@@ -291,7 +436,7 @@ _claim_read() {  # claim dir
         printf 'stale\037%s\037%s\037%s\037%s\n' "$group" "$job" "$dir" "its job folder is gone"
         return 3
     fi
-    printf 'claim\037%s\037%s\037%s\037%s\037%s\n' "$group" "$job" "$member" "$taker" "$dir"
+    printf '%s\037%s\037%s\037%s\037%s\037%s\n' "$kind" "$group" "$job" "$member" "$taker" "$dir"
 }
 
 # True when a session name read from a claim can stand in a path and in a
@@ -319,7 +464,121 @@ _cs_lies_within() {  # path, ancestor
     done
 }
 
-# Who writes in <folder>'s checkout: the claim (cs_checkout_claim); else a
+# Until fenced dispatch exists, every route stops before staging work.
+_claim_refuse_fenced() {  # member, records
+    local row group job
+    row=$(_claim_select "$2" fenced) || return 0
+    IFS=$'\037' read -r _ group job _ <<< "$row"
+    error "$1's checkout is reserved by fenced job $group/$job"
+}
+
+# Inventory independent of claims, including sessions hidden behind a writer.
+cs_checkout_sessions() {  # folder -> names, or rc 2 when unknown
+    local folder="$1" rec key top ps_out entry name phys
+    rec=$(cs_checkout_key "$folder") || return 2
+    key="${rec%%$'\037'*}"
+    top="${rec#*$'\037'}"
+    if ! ps_out=$("${CS_PS_BIN:-ps}" -Ao args= 2>/dev/null); then
+        return 2
+    fi
+    for entry in "$SESSIONS_ROOT"/* "$SESSIONS_ROOT"/.[!.]* "$SESSIONS_ROOT"/..?*; do
+        [ -e "$entry" ] || continue
+        is_session_dir "$entry" || continue
+        name="${entry##*/}"
+        phys=$(cd -P -- "$entry" 2>/dev/null && pwd -P) || continue
+        _cs_lies_within "$phys" "$top" || continue
+        rec=$(cs_checkout_key "$phys") || continue
+        [ "${rec%%$'\037'*}" = "$key" ] || continue
+        cs_session_running "$name" "$ps_out" || continue
+        printf '%s\n' "$name"
+    done
+    return 0
+}
+
+# Two NUL-terminated sets relative to the same physical top. Compare
+# stat identities (the same device/inode test as -ef) until a missing
+# component requires conservative Unicode comparison. Never follow links
+# out of a grant. A hard-linked leaf can also alias a different parent.
+_writesets_overlap() {  # top, left, right -> 0 pair, 1 disjoint, 2 unknown
+    local rc=0
+    perl -Mstrict -Mfeature=fc,unicode_strings -MUnicode::Normalize=NFD -MEncode=decode,FB_CROAK -e '
+        $SIG{__DIE__} = sub { exit 2 };
+        my $top = shift;
+        sub entries {
+            open my $fh, "<:raw", shift or die;
+            local $/ = "\0";
+            my @list;
+            while (defined(my $name = <$fh>)) {
+                chomp $name or die;
+                die if $name =~ m{^/|//};
+                my ($path, @parts) = ($top);
+                for my $part (split m{/}, $name) {
+                    die if $part eq "." || $part eq ".." || !length $part;
+                    $path .= "/$part";
+                    my @st = lstat $path;
+                    die if @st ? -l _ : !$!{ENOENT};
+                    my $id = @st ? "$st[0]:$st[1]" : "";
+                    push @parts, [$id, fc(NFD(decode("UTF-8", $part, FB_CROAK)))];
+                }
+                die unless @parts;
+                push @list, [$name, \@parts];
+            }
+            close $fh or die;
+            return @list;
+        }
+        my @a = entries(shift);
+        my @b = entries(shift);
+        for my $a (@a) {
+            PAIR: for my $b (@b) {
+                my ($x, $y) = ($a->[1], $b->[1]);
+                unless ($x->[-1][0] ne "" && $x->[-1][0] eq $y->[-1][0]) {
+                    for (my $i = 0; $i < @$x && $i < @$y; ++$i) {
+                        my $k = ($x->[$i][0] && $y->[$i][0]) ? 0 : 1;
+                        next PAIR if $x->[$i][$k] ne $y->[$i][$k];
+                    }
+                }
+                print "$a->[0]\037$b->[0]\n";
+                exit 0;
+            }
+        }
+        exit 1;
+    ' -- "$1" "$2" "$3" 2>/dev/null || rc=$?
+    [ "$rc" -le 1 ] || return 2
+    return "$rc"
+}
+
+# Check the actual member key as well as Git discovery: a sessions root
+# inside a larger repository can make these disagree.
+_claim_fenced_repo() (  # key, top, member
+    local rec actual format rc=0
+    unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
+    rec=$(cs_checkout_key "$SESSIONS_ROOT/$3") || error "cannot identify the checkout of $3"
+    actual=$(git -C "$2" rev-parse --show-toplevel 2>/dev/null) || actual=""
+    [ "${rec%%$'\037'*}" = "$1" ] && [ "${rec#*$'\037'}" -ef "$2" ] && [ "$actual" -ef "$2" ] \
+        || error "fenced jobs require the checkout key to name Git's toplevel ($2)"
+    [ -d "$2/.git" ] && [ ! -L "$2/.git" ] || error "fenced jobs require a plain repository, not a linked worktree ($2)"
+    format=$(git -C "$2" config --get extensions.refStorage 2>/dev/null) || rc=$?
+    [ "$rc" = 1 ] || { [ "$rc" = 0 ] && [ "$format" = files ]; } \
+        || error "fenced jobs require file-based refs, not reftable ($2)"
+)
+
+_claim_check_sessions() {  # top, group, claim records
+    local sessions name kind group job member taker dir allowed
+    sessions=$(cs_checkout_sessions "$1") || error "cannot list running sessions in $1"
+    while IFS= read -r name; do
+        [ -n "$name" ] || continue
+        [ ! "$SESSIONS_ROOT/$name" -ef "$SESSIONS_ROOT/$2" ] || continue
+        allowed=""
+        while IFS=$'\037' read -r kind group job member taker dir; do
+            [ "$kind" = fenced ] && [ "$taker" != - ] || continue
+            [ "$SESSIONS_ROOT/$name" -ef "$SESSIONS_ROOT/$taker" ] || continue
+            _job_closed "$SESSIONS_ROOT/$group/.cs/local/jobs/$job" || allowed=yes
+        done <<< "$3"
+        [ -n "$allowed" ] || error "session $name runs in $1; close it before reserving a fenced job"
+    done <<< "$sessions"
+}
+
+# Who writes in <folder>'s checkout: the live claims, else a
 # running session whose folder lies in that checkout (cs_session_running),
 # other than <except>, the caller.
 # Candidates are the sessions-root entries whose physical folder lies in the
@@ -331,35 +590,31 @@ _cs_lies_within() {  # path, ancestor
 # could not list processes. A folder that does not exist yet (a new session)
 # has no writer; one whose checkout or ps cannot be read is rc 2.
 cs_checkout_writer() {  # folder, [except session] -> rc 0 writer; 1 none; 3 none, stale claim printed; 2 cannot tell
-    local folder="$1" except="${2:-}" rec key top ps_out entry name phys claim claim_rc=0 stale=""
+    local folder="$1" except="${2:-}" rec sessions name claim claim_rc=0 stale=""
     [ -e "$folder" ] || [ -L "$folder" ] || return 1
-    rec=$(cs_checkout_key "$folder") || return 2
-    key="${rec%%$'\037'*}"
-    top="${rec#*$'\037'}"
-    claim=$(cs_checkout_claim "$folder") || claim_rc=$?
+    claim=$(cs_checkout_claims "$folder") || claim_rc=$?
     case "$claim_rc" in
-        0) printf '%s\n' "$claim"; return 0 ;;
+        0)
+            while IFS= read -r rec; do
+                case "$rec" in
+                    claim$'\037'* | fenced$'\037'*) printf '%s\n' "$rec" ;;
+                esac
+            done <<< "$claim"
+            return 0
+            ;;
         1) ;;
-        3) stale="$claim" ;;
-        *) [ -z "$claim" ] || printf '%s\n' "$claim"; return 2 ;;
+        3) stale=$(_claim_select "$claim" stale) ;;
+        *) _claim_select "$claim" broken || :; return 2 ;;
     esac
-    if ! ps_out=$("${CS_PS_BIN:-ps}" -Ao args= 2>/dev/null); then
+    if ! sessions=$(cs_checkout_sessions "$folder"); then
         printf 'ps\037%s\n' "${CS_PS_BIN:-ps}"
         return 2
     fi
-    for entry in "$SESSIONS_ROOT"/* "$SESSIONS_ROOT"/.[!.]* "$SESSIONS_ROOT"/..?*; do
-        [ -e "$entry" ] || continue
-        is_session_dir "$entry" || continue
-        name="${entry##*/}"
-        [ "$name" != "$except" ] || continue
-        phys=$(cd -P -- "$entry" 2>/dev/null && pwd -P) || continue
-        _cs_lies_within "$phys" "$top" || continue
-        rec=$(cs_checkout_key "$phys") || continue
-        [ "${rec%%$'\037'*}" = "$key" ] || continue
-        cs_session_running "$name" "$ps_out" || continue
+    while IFS= read -r name; do
+        [ -n "$name" ] && [ "$name" != "$except" ] || continue
         printf 'session\037%s\n' "$name"
         return 0
-    done
+    done <<< "$sessions"
     if [ -n "$stale" ]; then
         printf '%s\n' "$stale"
         return 3
@@ -371,23 +626,19 @@ cs_checkout_writer() {  # folder, [except session] -> rc 0 writer; 1 none; 3 non
 # <group>/<id>. rc 1 when there is no claim or it names another job (a stale
 # one included); rc 2 when cs cannot read it.
 _claim_of_job() {  # folder, group, id
-    local rec rc=0 g j
-    rec=$(cs_checkout_claim "$1") || rc=$?
+    local rec rc=0
+    rec=$(cs_checkout_claims "$1") || rc=$?
     case "$rc" in
         0) ;;
         1 | 3) return 1 ;;
         *) return 2 ;;
     esac
-    rec="${rec#claim$'\037'}"
-    g="${rec%%$'\037'*}"
-    rec="${rec#*$'\037'}"
-    j="${rec%%$'\037'*}"
-    [ "$g" = "$2" ] && [ "$j" = "$3" ] || return 1
+    rec=$(_claim_select "$rec" live "$2" "$3") || return 1
     printf '%s\n' "${rec##*$'\037'}"
 }
 
 # The entries under .checkouts that can hold a claim, one per line, in name
-# order: those whose name is a checkout key (_cs_checkout_key_ok). An entry
+# order: checkout keys and their fenced claim folders. An entry
 # under any other name (a claim folder copied by hand to <key>.bak) holds no
 # claim any reader sees. The one list of them, which _claim_naming_job and
 # _claim_publish's -ef pass both read. rc 2, printing only what it cannot
@@ -396,25 +647,28 @@ _claim_of_job() {  # folder, group, id
 # list; or its claim file is not a regular file cs can read. Every entry is
 # read before it answers, so one it cannot read decides wherever it sorts.
 _claim_folders() {
-    local root="$SESSIONS_ROOT/.checkouts" d c out=""
+    local root="$SESSIONS_ROOT/.checkouts" keydir candidates d c out=""
     [ -e "$root" ] || [ -L "$root" ] || return 0
     if [ -L "$root" ] || [ ! -d "$root" ] || [ ! -r "$root" ] || [ ! -x "$root" ]; then
         printf '%s\n' "$root"
         return 2
     fi
-    for d in "$root"/*; do
-        [ -e "$d" ] || [ -L "$d" ] || continue
-        _cs_checkout_key_ok "${d##*/}" || continue
-        if [ -L "$d" ] || [ ! -d "$d" ] || [ ! -r "$d" ] || [ ! -x "$d" ]; then
-            printf '%s\n' "$d"
-            return 2
-        fi
-        c="$d/claim"
-        if { [ -e "$c" ] || [ -L "$c" ]; } && { [ -L "$c" ] || [ ! -f "$c" ] || [ ! -r "$c" ]; }; then
-            printf '%s\n' "$c"
-            return 2
-        fi
-        out="$out$d"$'\n'
+    for keydir in "$root"/*; do
+        [ -e "$keydir" ] || [ -L "$keydir" ] || continue
+        _cs_checkout_key_ok "${keydir##*/}" || continue
+        candidates=$(_claim_candidates "$keydir") || return 2
+        while IFS= read -r d; do
+            if ! _claim_listable "$d" || ! _claim_ref_of "$d" >/dev/null; then
+                printf '%s\n' "$d"
+                return 2
+            fi
+            c="$d/claim"
+            if { [ -e "$c" ] || [ -L "$c" ]; } && { [ -L "$c" ] || [ ! -f "$c" ] || [ ! -r "$c" ]; }; then
+                printf '%s\n' "$c"
+                return 2
+            fi
+            out="$out$d"$'\n'
+        done <<< "$candidates"
     done
     printf '%s' "$out"
 }
@@ -450,14 +704,14 @@ _claim_naming_job() {  # group, id
 # names no member or this one.
 _claims_naming_member() {  # session dir
     local folders d rec rc line group job member found=""
-    folders=$(_claim_folders) || { printf '%s\n' "$folders"; return 2; }
+    folders=$(_claim_folders) || { _claim_walk_problem "$folders"; return 2; }
     while IFS= read -r d; do
         [ -n "$d" ] || continue
         rc=0
         rec=$(_claim_read "$d") || rc=$?
         case "$rc" in
             0)
-                rec="${rec#claim$'\037'}"
+                rec="${rec#*$'\037'}"
                 group="${rec%%$'\037'*}"
                 rec="${rec#*$'\037'}"
                 job="${rec%%$'\037'*}"
@@ -493,7 +747,9 @@ _claims_naming_member() {  # session dir
 # again (another device and inode); rc 2, printing nothing, when the claim
 # names no path.
 _claim_checkout() {  # claim dir
-    local line path="" rec
+    local line path="" rec ref key
+    ref=$(_claim_ref_of "$1") || return 2
+    key=$(_claim_key_of "$ref") || return 2
     [ -f "$1/claim" ] && [ ! -L "$1/claim" ] || return 2
     while IFS= read -r line || [ -n "$line" ]; do
         case "$line" in
@@ -503,7 +759,7 @@ _claim_checkout() {  # claim dir
     [ -n "$path" ] || return 2
     printf '%s\n' "$path"
     rec=$(cs_checkout_key "$path") || return 1
-    [ "${rec%%$'\037'*}" = "${1##*/}" ]
+    [ "${rec%%$'\037'*}" = "$key" ]
 }
 
 # True when claim folder <dir> holds the fact file <name> (taken, snapshot,
@@ -566,8 +822,9 @@ _claim_line_fact() {  # claim dir, head|branch
 # while the job holds it: one line, <session> <epoch>, which the helper
 # refuses a job's commit over unless --accept-shared and the job's close
 # names (architecture 4.1, ruling 5). rc 1 when it cannot be written.
-_claim_mark_shared() {  # key, session
-    local dir="$SESSIONS_ROOT/.checkouts/$1"
+_claim_mark_shared() {  # ref, session
+    local dir
+    dir=$(_claim_dir "$1") || return 1
     [ -d "$dir" ] && [ ! -L "$dir" ] || return 1
     cs_append_inside "$dir/shared" printf '%s %s\n' "$2" "$(date +%s)"
 }
@@ -585,7 +842,25 @@ _claim_shared() {  # claim dir
 }
 
 # The fact files a claim folder can hold beside claim, each removed by name.
-_CLAIM_FACTS="taken snapshot head branch commits left differs shared unrestored"
+_CLAIM_FACTS=".generation taken snapshot head branch commits left differs shared unrestored"
+
+# Keep legacy claim bytes stable. The sidecar precedes the claim link,
+# so a reader never treats a staged generation alone as a reservation.
+_claim_generation() {  # claim dir
+    local value
+    [ -f "$1/claim" ] && [ ! -L "$1/claim" ] || return 1
+    [ -f "$1/.generation" ] && [ ! -L "$1/.generation" ] || return 1
+    value=$(cat "$1/.generation") || return 1
+    case "$value" in *[!0-9a-f]*) return 1 ;; esac
+    [ "${#value}" = 32 ] || return 1
+    printf '%s\n' "$value"
+}
+
+_claim_new_generation() {
+    perl -e 'open my $f, "<", "/dev/urandom" or die;
+        read($f, my $bytes, 16) == 16 or die;
+        print unpack("H*", $bytes), "\n"'
+}
 
 # The group and job a claim file names, as "<group>\037<job>"; rc 1 when it
 # names none.
@@ -626,7 +901,201 @@ _claim_refuse_stale() {  # toplevel, stale record
     rec="${rec#*$'\037'}"
     dir="${rec%%$'\037'*}"
     why="${rec#*$'\037'}"
-    error "the claim of job $group/$job on $1 is stale ($why), and cs removes no claim, so it takes no job until that claim is gone; remove it with: rm -r $(_sq "$dir")"
+    error "the claim of job $group/$job on $1 is stale ($why), and cs removes no claim, so it takes no job until that claim is gone; $(_claim_stale_recovery "$dir")"
+}
+
+_claim_identity() {
+    perl -e 'my @s = stat shift or exit 1; print "$s[0]-$s[1]\n"' -- "$1"
+}
+
+# Reconstruct the immutable fields from the actual directories when
+# admitting a peer. A moved member or replaced Git folder needs review.
+_claim_descriptor() {  # top, group, id, member, generation, NUL writes
+    local mid gid tid w
+    mid=$(_claim_identity "$SESSIONS_ROOT/$4") && gid=$(_claim_identity "$1/.git") \
+        && tid=$(_claim_identity "$1") || return 1
+    printf 'group: %s\njob: %s\nmember: %s\npath: %s\ngeneration: %s\npolicy: 1\nmember-id: %s\ntop-id: %s\ngit-id: %s\n' \
+        "$2" "$3" "$4" "$1" "$5" "$mid" "$tid" "$gid" || return 1
+    while IFS= read -r -d '' w; do
+        printf 'write: %s\n' "$w" || return 1
+    done < "$6"
+}
+
+_claim_writes() {  # ref -> one write per line, rc 2 when unknown
+    local dir line found=""
+    dir=$(_claim_dir "$1") || return 2
+    [ -f "$dir/claim" ] && [ ! -L "$dir/claim" ] || return 2
+    while IFS= read -r line; do
+        case "$line" in
+            "write: "?*) printf '%s\n' "${line#write: }"; found=yes ;;
+        esac
+    done < "$dir/claim"
+    [ -n "$found" ] || return 2
+}
+
+_claim_check_peer() {  # top, peer dir, group, job, member, scratch
+    local ref generation writes w pair rc=0
+    ref=$(_claim_ref_of "$2") && generation=$(_claim_generation "$2") \
+        && writes=$(_claim_writes "$ref") || error "cannot verify fenced job $3/$4"
+    while IFS= read -r w; do
+        printf '%s\0' "$w" || error "cannot stage peer writes"
+    done > "$6/peer" <<< "$writes"
+    _claim_descriptor "$1" "$3" "$4" "$5" "$generation" "$6/peer" > "$6/check" \
+        && cmp -s "$6/check" "$2/claim" || error "cannot verify fenced job $3/$4"
+    pair=$(_writesets_overlap "$1" "$6/writes" "$6/peer") || rc=$?
+    case "$rc" in
+        0) error "${pair%%$'\037'*} overlaps ${pair#*$'\037'} reserved by fenced job $3/$4" ;;
+        1) ;;
+        *) error "cannot compare writes with fenced job $3/$4" ;;
+    esac
+}
+
+# No dirty-path approval is available during reservation. Git reports
+# both sides of renames separately. Preserve path boundaries throughout.
+_claim_clean_grants() {  # top, scratch
+    local entry pair rc=0
+    cs_checkout_status "$1" "$2/status" || error "cannot check for dirty paths in $1"
+    while IFS= read -r -d '' entry; do
+        printf '%s\0' "${entry:3}" || error "cannot record dirty paths in $1"
+    done < "$2/status" > "$2/dirty"
+    pair=$(_writesets_overlap "$1" "$2/writes" "$2/dirty") || rc=$?
+    case "$rc" in
+        0) error "${pair#*$'\037'} is already dirty in ${pair%%$'\037'*}; no fenced claim published" ;;
+        1) ;;
+        *) error "cannot compare dirty paths in $1" ;;
+    esac
+}
+
+# A grant above another session also contains its automatically writable
+# metadata. Group-wide outside grants are not supported in this unit.
+_claim_metadata_grants() {  # top, scratch, member
+    local entry phys rel pair rc=0
+    for entry in "$SESSIONS_ROOT"/*; do
+        is_session_dir "$entry" || continue
+        [ ! "$entry" -ef "$SESSIONS_ROOT/$3" ] || continue
+        # Physical paths can retain the spelling of a link target. Walk
+        # back to the checkout by identity, keeping only the suffix.
+        phys=$(cd -P -- "$entry" && printf '%s.' "$PWD") || error "cannot resolve $entry"
+        phys=${phys%.}
+        rel=.cs
+        while [ "$phys" != / ] && [ ! "$phys" -ef "$1" ]; do
+            rel="${phys##*/}/$rel"
+            phys=${phys%/*}
+            [ -n "$phys" ] || phys=/
+        done
+        [ "$phys" -ef "$1" ] || continue
+        printf '%s\0' "$rel" || error "cannot record session metadata"
+    done > "$2/metadata"
+    pair=$(_writesets_overlap "$1" "$2/writes" "$2/metadata") || rc=$?
+    case "$rc" in
+        0) error "${pair%%$'\037'*} includes session metadata at ${pair#*$'\037'}" ;;
+        1) ;;
+        *) error "cannot compare session metadata in $1" ;;
+    esac
+}
+
+# Check for abandoned takes and invalid entries before shared cleanup.
+_claim_check_layout() {  # fenced parent, [sweep]
+    local entry rc=0
+    _claim_listable "$1" || return 0
+    for entry in "$1"/* "$1"/.[!.]* "$1"/..?*; do
+        [ -e "$entry" ] || [ -L "$entry" ] || continue
+        if [ ! -L "$entry" ]; then
+            [ -d "$entry" ] || continue
+            if _claim_listable "$entry"; then
+                if [ -e "$entry/claim" ] || [ -L "$entry/claim" ]; then
+                    _claim_ref_of "$entry" >/dev/null && continue
+                elif [ ! -e "$entry/taken" ] && [ ! -L "$entry/taken" ]; then
+                    continue
+                fi
+            fi
+        fi
+        [ "${2:-}" = sweep ] || error "cannot classify reservation in $entry"
+        warn "Warning: cannot classify reservation in $entry" >&2
+        rc=1
+    done
+    return "$rc"
+}
+
+# Called with the claims mutex held. Freeze the supplied list before
+# comparing it and publish exactly those bytes in the last link.
+_claim_reserve() (  # key, top, group, job, member, entries, records
+    local dir tmp w why kind group job member taker peer generation stage
+    dir=$(_claim_dir "$1/fenced/$3@$4") || exit 1
+    validate_session_name "$5"
+    _claim_fenced_repo "$1" "$2" "$5" || exit 1
+    [ -d "$SESSIONS_ROOT/$3/.cs/local/jobs/$4" ] && ! _job_closed "$SESSIONS_ROOT/$3/.cs/local/jobs/$4" \
+        || error "job $3/$4 is missing or closed"
+    tmp=$(mktemp -d "${TMPDIR:-/tmp}/cs-reserve.XXXXXX") || error "cannot stage fenced writes"
+    # Bash 3.2 unwinds locals before EXIT on a nested error. Keep the
+    # cleanup path in this subshell until the trap runs.
+    _claim_reserve_scratch="$tmp"
+    trap 'rm -rf -- "${_claim_reserve_scratch:?}"' EXIT
+    [ -f "$6" ] && [ ! -L "$6" ] && cat "$6" > "$tmp/writes" && [ -s "$tmp/writes" ] \
+        || error "cannot read fenced writes for $3/$4"
+    while IFS= read -r -d '' w; do
+        [ "$w" != . ] || error "a fenced job cannot reserve the whole checkout (.)"
+        why=$(_job_write_path_why "$w") || error "$why"
+        case "/$w/" in
+            */.[gG][iI][tT]/* | *$'\037'* | *$'\r'* | *'['* | *']'* | *'?'* | *'*'*) error "cannot reserve fenced path $w" ;;
+        esac
+        ! _cs_path_in_root_record "$2" "$w" || error "cannot reserve session records at $w"
+    done < "$tmp/writes"
+    : > "$tmp/empty"
+    if _writesets_overlap "$2" "$tmp/writes" "$tmp/empty" >/dev/null || [ "$?" != 1 ]; then
+        error "cannot resolve fenced writes for $3/$4"
+    fi
+    while IFS=$'\037' read -r kind group job member taker peer; do
+        case "$kind" in
+            "") continue ;;
+            fenced)
+                [ "$peer" != "$dir" ] || error "fenced job $3/$4 is already reserved"
+                _claim_check_peer "$2" "$peer" "$group" "$job" "$member" "$tmp"
+                [ ! "$SESSIONS_ROOT/$member" -ef "$SESSIONS_ROOT/$5" ] \
+                    || error "fenced job $group/$job already reserves $5's session records"
+                ;;
+            *) error "$2 is held by job $group/$job; it takes no other job until that one is closed" ;;
+        esac
+    done <<< "$7"
+    _claim_check_sessions "$2" "$3" "$7"
+    _claim_clean_grants "$2" "$tmp"
+    _claim_metadata_grants "$2" "$tmp" "$5"
+    mkdir -p -- "$dir" && _claim_listable "$dir" || error "cannot make $dir"
+    [ ! -e "$dir/taken" ] && [ ! -L "$dir/taken" ] || error "cannot verify previous writers in $dir"
+    [ ! -L "$dir/.generation" ] || error "cannot verify $dir/.generation"
+    generation=$(_claim_new_generation) || error "cannot generate a claim identity"
+    cs_write_atomic "$dir/.generation" printf '%s\n' "$generation" || error "cannot write $dir/.generation"
+    stage=$(mktemp "$dir/.claim.XXXXXX") || error "cannot stage a claim in $dir"
+    if ! _claim_descriptor "$2" "$3" "$4" "$5" "$generation" "$tmp/writes" > "$stage" \
+        || ! ln -- "$stage" "$dir/claim" 2>/dev/null; then
+        rm -f -- "$stage"
+        error "cannot publish the claim of job $3/$4 in $dir"
+    fi
+    rm -f -- "$stage"
+)
+
+
+_claim_publish_problem() {  # path, checkout, local|walk
+    if _claim_fenced_parent "$1"; then
+        error "$(_claim_walk_problem "$1" claim); no claim published"
+    fi
+    case "$1" in
+        "$SESSIONS_ROOT/.checkouts/"*/fenced/*)
+            _claim_ref_of "$1" >/dev/null || error "cannot classify reservation in $1"
+            ;;
+    esac
+    if [ "$3" = walk ]; then
+        error "cs cannot read the claims, as $1 cannot be read, so it cannot tell whether one holds $2; it publishes no claim"
+    fi
+    error "cs cannot read the claim on $2: the claim in $1 is unreadable or lacks a line"
+}
+
+# Install only in a dedicated subshell. Bash 3.2 saves fd 9 on a higher
+# descriptor while running the command builtin and Git can inherit that
+# copy. Executing the resolved binary applies the close directly at exec.
+_claim_guard_git() {
+    _claim_git_bin=$(type -P git) || return 0
+    git() { "$_claim_git_bin" "$@" 9>&-; }
 }
 
 # Publishes job <group>/<job>'s claim on the checkout <key>, whose physical
@@ -638,8 +1107,13 @@ _claim_refuse_stale() {  # toplevel, stale record
 # .checkouts/.mutex.lock; removes fact files a claim left behind by name;
 # the claim is staged, then published with ln, which refuses an existing
 # name. Called directly; each refusal is an error.
-_claim_publish() {  # key, toplevel, group, job, member
-    local key="$1" top="$2" root dir lock rec rc=0 c line path names stage f foreign folders lock_rc=0
+_claim_publish() (  # key, toplevel, group, job, member, [--fenced NUL-file]
+    local fenced="" records stale
+    if [ "$#" != 5 ]; then
+        [ "$#" = 7 ] && [ "$6" = --fenced ] || error "invalid claim publication"
+        fenced=yes
+    fi
+    local key="$1" top="$2" root dir lock rec group job rc=0 c line path names stage f foreign folders lock_rc=0
     _cs_checkout_key_ok "$key" || error "cs: $key is not a checkout key"
     case "$top" in
         /*) ;;
@@ -659,30 +1133,39 @@ _claim_publish() {  # key, toplevel, group, job, member
             error "cs cannot take $lock${rec:+ ($rec)}; it publishes no claim"
             ;;
     esac
+    trap '_cs_unlock "${_CS_LOCK_HELD:-}"' EXIT
+    _claim_guard_git
     dir="$root/$key"
-    rec=$(cs_checkout_claim "$top") || rc=$?
+    rec=$(cs_checkout_claims "$top") || rc=$?
+    records="$rec"
+    if [ "$rc" = 0 ] && [ -n "$fenced" ]; then
+        if stale=$(_claim_select "$rec" stale); then _claim_refuse_stale "$top" "$stale"; fi
+        rc=1
+    fi
     case "$rc" in
         0)
-            rec="${rec#claim$'\037'}"
-            if [ "${rec%%$'\037'*}/$(printf '%s' "$rec" | cut -d $'\037' -f 2)" = "$3/$4" ]; then
+            if _claim_select "$rec" claim "$3" "$4" >/dev/null; then
                 _cs_unlock "$lock"
                 return 0
             fi
-            error "$top is held by job ${rec%%$'\037'*}/$(printf '%s' "$rec" | cut -d $'\037' -f 2); it takes no other job until that one is closed"
+            IFS=$'\037' read -r _ group job _ <<< "$rec"
+            error "$top is held by job $group/$job; it takes no other job until that one is closed"
             ;;
         1) ;;
-        3) _claim_refuse_stale "$top" "$rec" ;;
+        3) _claim_refuse_stale "$top" "${rec%%$'\n'*}" ;;
         *)
+            rec=$(_claim_select "$rec" broken) || rec=""
             case "$rec" in
-                broken$'\037'*) error "cs cannot read the claim on $top: the claim in ${rec#broken$'\037'} is unreadable or lacks a line" ;;
+                broken$'\037'*) _claim_publish_problem "${rec#broken$'\037'}" "$top" local ;;
             esac
             error "cs cannot read the claim on $top"
             ;;
     esac
-    folders=$(_claim_folders) \
-        || error "cs cannot read the claims, as $folders cannot be read, so it cannot tell whether one holds $top; it publishes no claim"
+    _claim_check_layout "$dir/fenced"
+    folders=$(_claim_folders) || _claim_publish_problem "$folders" "$top" walk
     while IFS= read -r c; do
         [ -n "$c" ] || continue
+        case "$c" in "$dir"/fenced/*) continue ;; esac
         c="$c/claim"
         [ -e "$c" ] || continue
         [ "$c" != "$dir/claim" ] || continue
@@ -700,6 +1183,11 @@ _claim_publish() {  # key, toplevel, group, job, member
             error "$top is held by job ${names%%$'\037'*}/${names#*$'\037'} under another key ($c); it takes no other job until that one is closed"
         fi
     done <<< "$folders"
+    if [ -n "$fenced" ]; then
+        _claim_reserve "$1" "$2" "$3" "$4" "$5" "$7" "$records" || exit 1
+        _cs_unlock "$lock"
+        return 0
+    fi
     mkdir -p -- "$dir" || error "cannot make $dir"
     for f in $_CLAIM_FACTS; do
         rm -f -- "${dir:?}/$f" || error "cannot remove the leftover $dir/$f"
@@ -712,6 +1200,7 @@ _claim_publish() {  # key, toplevel, group, job, member
         esac
         printf '%s\n' "cs publishes the claim of job $3/$4 in $dir, which holds $foreign cs did not write" >&2
     fi
+    cs_write_atomic "$dir/.generation" _claim_new_generation || error "cannot write $dir/.generation"
     stage=$(mktemp "$dir/.claim.XXXXXX") || error "cannot stage a claim in $dir"
     if ! printf 'group: %s\njob: %s\nmember: %s\npath: %s\n' "$3" "$4" "$5" "$top" > "$stage" \
         || ! ln -- "$stage" "$dir/claim" 2>/dev/null; then
@@ -720,16 +1209,240 @@ _claim_publish() {  # key, toplevel, group, job, member
     fi
     rm -f -- "$stage"
     _cs_unlock "$lock"
+)
+
+_claim_check_job() {  # validated ref, group, job
+    case "$1" in
+        */*) [ "${1#*/fenced/}" = "$2@$3" ] || error "claim $1 does not name job $2/$3" ;;
+    esac
 }
 
-# The take of job <group>/<job> on checkout <key>: taken, created with set -C,
+# Find takes from the claim tree, independently of checkout discovery.
+_claims_of_taker() {  # session, [diagnose] -> refs or rc 2
+    local folders dir rec rc kind group job member taker ref results=""
+    folders=$(_claim_folders) || {
+        [ -z "${2:-}" ] || _claim_walk_problem "$folders" walk >&2
+        return 2
+    }
+    while IFS= read -r dir; do
+        [ -n "$dir" ] || continue
+        rc=0
+        rec=$(_claim_read "$dir") || rc=$?
+        case "$rc" in
+            1 | 3) continue ;;
+            0) ;;
+            *)
+                [ -z "${2:-}" ] || _claim_walk_problem "$dir" claim >&2
+                return 2
+                ;;
+        esac
+        IFS=$'\037' read -r kind group job member taker _ <<< "$rec"
+        [ "$taker" != - ] && { [ "$taker" = "$1" ] || [ "$SESSIONS_ROOT/$taker" -ef "$SESSIONS_ROOT/$1" ]; } || continue
+        _job_closed "$SESSIONS_ROOT/$group/.cs/local/jobs/$job" && continue
+        ref=$(_claim_ref_of "$dir") || return 2
+        results="$results$ref"$'\n'
+    done <<< "$folders"
+    printf '%s' "$results"
+}
+
+# A taken session may have moved. Resolve its claim without Git.
+_claim_fenced_job_of() {  # session -> group/id, empty when free, 1 incomplete, 2 unknown
+    local tokens="$SESSIONS_ROOT/.checkouts/.takers" token refs ref found=""
+    local name identity="" generation dir recorded token_id direct rc
+    local -a unresolved=()
+    # A token uses the name at take time. Another name for that folder
+    # requires the same claim check even when Git sees a different root.
+    [ -e "$tokens" ] || [ -L "$tokens" ] || return 0
+    _claim_listable "$tokens" || { printf 'Cannot list taker tokens in %s.\n' "$tokens" >&2; return 2; }
+    for token in "$tokens"/* "$tokens"/.[!.]* "$tokens"/..?*; do
+        [ -e "$token" ] || [ -L "$token" ] || continue
+        name="${token##*/}"
+        ( validate_session_name "$name" ) >/dev/null 2>&1 || continue
+        direct=""
+        if [ "$name" = "$1" ] || [ "$SESSIONS_ROOT/$name" -ef "$SESSIONS_ROOT/$1" ]; then
+            direct=yes
+        fi
+        rc=0
+        _claim_token_read "$token" || rc=$?
+        if [ "$rc" != 0 ]; then
+            # A recognizable token with a damaged identity cannot exclude
+            # anyone. Stray files matter only under the opening name.
+            if [ -n "$direct" ]; then found="$1"; break; fi
+            if [ "$rc" = 2 ]; then unresolved+=("$token"); fi
+            continue
+        fi
+        dir="$SESSIONS_ROOT/.checkouts/$ref"
+        if _claim_listable "$dir" && _claim_has "$dir" claim \
+            && recorded=$(sed -n 's/^member-id: //p' "$dir/claim" 2>/dev/null) \
+            && _cs_checkout_key_ok "$recorded"; then
+            if [ -n "$direct" ]; then found="$1"; break; fi
+        else
+            recorded=""
+        fi
+        if [ -z "$identity" ]; then
+            identity=$(_claim_identity "$SESSIONS_ROOT/$1") || {
+                printf 'Cannot check session folder %s.\n' "$SESSIONS_ROOT/$1" >&2
+                return 2
+            }
+        fi
+        # The token alone can rule out a different folder. Only the
+        # descriptor of this generation can identify a live job.
+        [ "$identity" = "${recorded:-$token_id}" ] || continue
+        if [ -n "$recorded" ] && [ "$(_claim_generation "$dir")" = "$generation" ] \
+            && grep -Fxq "generation: $generation" "$dir/claim"; then
+            found="$name"
+            break
+        fi
+        unresolved+=("$token")
+    done
+    if [ -z "$found" ]; then
+        [ "${#unresolved[@]}" -gt 0 ] || return 0
+        for token in "${unresolved[@]}"; do
+            _claim_token_detail "$token"
+        done
+        return 2
+    fi
+    _claim_check_incomplete "${token##*/}"
+    refs=$(_claims_of_taker "$found" diagnose) || return 2
+    while IFS= read -r ref; do
+        case "$ref" in
+            */fenced/*)
+                ref="${ref#*/fenced/}"
+                printf '%s/%s\n' "${ref%@*}" "${ref#*@}"
+                return 0
+                ;;
+        esac
+    done <<< "$refs"
+    _claim_token_detail "$token" open
+    return 2
+}
+
+# A single session may be linked from different checkouts over time.
+# Exclusive creation, independent of either checkout lock, chooses one.
+_claim_token_record() {  # ref, generation, member-id
+    printf '%s\037%s\037%s\n' "$1" "$2" "$3"
+}
+
+_claim_reserve_taker() {  # session, ref, generation, member-id
+    local tokens="$SESSIONS_ROOT/.checkouts/.takers" prior
+    mkdir -p -- "$tokens" && _claim_listable "$tokens" || error "cannot use $tokens"
+    if ! ( set -C; _claim_token_record "$2" "$3" "$4" > "$tokens/$1" ) 2>/dev/null; then
+        # A seed launch checks again after failure, including failures
+        # after token creation. Let that caller give the advice once.
+        _claim_check_incomplete "$1" "${_CS_FENCED_OPEN:-}"
+        prior=$(_claims_of_taker "$1" diagnose) || error "cannot verify the existing taker token for $1; it stays"
+        case "$prior" in
+            */fenced/*)
+                prior="${prior%%$'\n'*}"
+                prior="${prior#*/fenced/}"
+                error "session $1 already holds fenced job ${prior%@*}/${prior#*@}"
+                ;;
+        esac
+        _claim_token_detail "$tokens/$1"
+        error "cannot verify the existing taker token for $1; it stays"
+    fi
+}
+
+# Under the commit lock, count taken jobs, never mere reservations.
+# A previous run's head is not evidence that a sibling is live.
+_claim_first_take() {  # top -> 0 first, 1 live peer, 2 unknown
+    local records kind group job member taker dir first=0
+    records=$(cs_checkout_claims "$1") || return 2
+    while IFS=$'\037' read -r kind group job member taker dir; do
+        [ "$kind" = fenced ] || return 2
+        [ -e "$dir/taken" ] || [ -L "$dir/taken" ] || continue
+        _job_closed "$SESSIONS_ROOT/$group/.cs/local/jobs/$job" && continue
+        [ "$taker" != - ] && [ "$(_claim_taken_field "$dir" generation)" = "$(_claim_generation "$dir")" ] || return 2
+        first=1
+    done <<< "$records"
+    return "$first"
+}
+
+_claim_verify_history() {  # parent, head, branch
+    local head branch
+    head=$(_claim_line_fact "$1" head) && branch=$(_claim_line_fact "$1" branch) \
+        && _claim_has "$1" state && [ "$(sed -n 1p "$1/state")" = "$branch" ] \
+        && [ "$(sed -n 2p "$1/state")" = "$head" ] || error "cannot verify fenced history in $1"
+    [ "$2" = "$head" ] && [ "$3" = "$branch" ] \
+        || error "HEAD moved since cs last left the checkout at $head ($branch)"
+}
+
+_claim_take_fenced() (  # ref, group, id, route, session, generation, [launch]
+    local dir top lock generation rec kind group job member taker parent head branch stage
+    local jobdir="$SESSIONS_ROOT/$2/.cs/local/jobs/$3"
+    unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
+    _claim_guard_git
+    dir=$(_claim_dir "$1") || exit 1
+    top=$(_claim_checkout "$dir") && [ -d "$top/.git" ] && [ ! -L "$top/.git" ] \
+        || error "cannot identify the commit lock for $2/$3"
+    lock="$top/.git/cs-commit-paths.lock"
+    _cs_lock "$lock" 10 || error "cannot lock $lock to take $2/$3"
+    trap '_cs_unlock "${_CS_LOCK_HELD:-}"' EXIT
+    generation=$(_claim_generation "$dir") || error "cannot verify the generation of $2/$3"
+    [ "$generation" = "${6:-}" ] && grep -Fxq "generation: $generation" "$dir/claim" \
+        || error "fenced reservation for $2/$3 changed; job not taken"
+    ! _job_closed "$jobdir" || error "job $2/$3 is closed"
+    [ "$4" = spawn ] || error "fenced job $2/$3 needs a fresh launch; it cannot be accepted in process"
+    [ "${force:-}" != true ] && [ "${CS_COLLISION_FORCE:-}" != 1 ] \
+        || error "a forced open cannot take fenced job $2/$3"
+    rec=$(_claim_read "$dir") || error "job $2/$3 has no live claim in $dir"
+    IFS=$'\037' read -r kind group job member taker _ <<< "$rec"
+    [ "$kind" = fenced ] && [ "$group" = "$2" ] && [ "$job" = "$3" ] && [ "$member" = "$5" ] \
+        || error "the fenced claim of $2/$3 is not for $5"
+    validate_session_name "$member"
+    if [ -e "$dir/taken" ] || [ -L "$dir/taken" ]; then
+        error "job $2/$3 is already taken (route $(_claim_taken_field "$dir" route), by session $taker)"
+    fi
+    _claim_fenced_repo "${1%%/*}" "$top" "$member" || exit 1
+    local member_id
+    member_id=$(_claim_identity "$SESSIONS_ROOT/$member") \
+        && [ "$(_claim_checkout "$dir")" -ef "$top" ] \
+        && grep -Fxq "member-id: $member_id" "$dir/claim" \
+        && grep -Fxq "git-id: $(_claim_identity "$top/.git")" "$dir/claim" \
+        || error "checkout identity changed for $2/$3"
+    parent="${dir%/*}"
+    head=$(git -C "$top" rev-parse --verify HEAD) || error "cannot read HEAD in $top"
+    branch=$(git -C "$top" symbolic-ref -q HEAD) || branch=HEAD
+    local first=0
+    _claim_first_take "$top" || first=$?
+    case "$first" in
+        0) ;;
+        1) _claim_verify_history "$parent" "$head" "$branch" ;;
+        *) error "cannot verify fenced peers for $2/$3" ;;
+    esac
+    # No take exists and we hold the commit lock for this generation.
+    # A cancelled predecessor may have missed its mutex cleanup.
+    rm -f -- "$dir/snapshot" || error "cannot retire the previous snapshot in $dir"
+    _claim_reserve_taker "$member" "$1" "$generation" "$member_id"
+    _claim_snapshot "$1" "$top" || exit 1
+    if [ "$first" = 0 ]; then
+        cs_write_atomic "$parent/state" printf '%s\n%s\n%s\n' "$branch" "$head" "$generation" \
+            && _claim_record_head "$1" "$head" "$branch" || error "cannot initialize fenced history for $2/$3"
+    fi
+    stage=$(mktemp "$dir/.cs-tmp.taken.XXXXXX") || error "cannot stage $dir/taken"
+    if ! printf 'route: %s\nsession: %s\nat: %s\ngeneration: %s\nlaunch: %s\nworker: disabled\n' \
+        "$4" "$member" "$(date +%s)" "$generation" "${7:-$generation}" > "$stage" \
+        || ! ln -- "$stage" "$dir/taken"; then
+        rm -f -- "$stage"
+        error "cannot publish $dir/taken"
+    fi
+    rm -f -- "$stage"
+    _cs_unlock "$lock"
+)
+
+# The take of job <group>/<job> on checkout <ref>: taken, created with set -C,
 # so a second take fails on it. Refuses when the claim there names another
 # job, and names the take already there. Called directly.
-_claim_take() {  # key, group, job, route, session
-    local dir="$SESSIONS_ROOT/.checkouts/$1" names
+_claim_take() {  # ref, group, job, route, session
+    local dir names
+    dir=$(_claim_dir "$1") || return 1
+    _claim_check_job "$1" "$2" "$3"
     names=$(_claim_names "$dir/claim") || error "job $2/$3 has no claim on $dir to take"
     [ "$names" = "$2"$'\037'"$3" ] \
         || error "the claim in $dir is job ${names%%$'\037'*}/${names#*$'\037'}, not $2/$3"
+    case "$1" in
+        */*) _claim_take_fenced "$@"; return $? ;;
+    esac
     if ! ( set -C; printf 'route: %s\nsession: %s\nat: %s\n' "$4" "$5" "$(date +%s)" > "$dir/taken" ) 2>/dev/null; then
         if _claim_has "$dir" taken; then
             error "job $2/$3 is already taken (route $(_claim_taken_field "$dir" route), by session $(_claim_taken_field "$dir" session))"
@@ -738,14 +1451,15 @@ _claim_take() {  # key, group, job, route, session
     fi
 }
 
-# Writes claim folder <key>'s head, <sha>, and branch, <ref> (refs/heads/
+# Writes claim <ref>'s head, <sha>, and branch, <ref> (refs/heads/
 # <name>, or HEAD when detached), each whole. The one writer of both:
 # _claim_snapshot at the take, and cs -commit-paths --job, which moves them
 # to each commit of the job that stands, holding the helper's lock. rc 1
 # when a write fails; the caller says so.
-_claim_record_head() {  # key, sha, branch
-    local dir="$SESSIONS_ROOT/.checkouts/$1"
-    cs_write_atomic "$dir/head" printf '%s\n' "$2" && cs_write_atomic "$dir/branch" printf '%s\n' "$3"
+_claim_record_head() {  # ref, sha, branch
+    local dir
+    dir=$(_claim_head_dir "$1") || return 1
+    cs_write_atomic "$dir/branch" printf '%s\n' "$3" && cs_write_atomic "$dir/head" printf '%s\n' "$2"
 }
 
 # The checkout's state at the first moment the job's taker runs: head, the
@@ -753,13 +1467,16 @@ _claim_record_head() {  # key, sha, branch
 # (_claim_record_head), and snapshot, cs_checkout_status's records.
 # snapshot is made last, by ln, so once it exists so do the other two.
 # Nothing when snapshot exists. Called directly.
-_claim_snapshot() {  # key, toplevel
-    local dir="$SESSIONS_ROOT/.checkouts/$1" top="$2" stage head branch
+_claim_snapshot() {  # ref, toplevel
+    local dir top="$2" stage head branch
+    dir=$(_claim_dir "$1") || return 1
     ! _claim_has "$dir" snapshot || return 0
-    head=$( (unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR; cd -- "$top" && git rev-parse --verify -q HEAD) 2>/dev/null ) \
-        && [ -n "$head" ] || error "cs cannot read the commit HEAD names in $top"
-    branch=$( (unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR; cd -- "$top" && git symbolic-ref -q HEAD) 2>/dev/null ) || branch=HEAD
-    _claim_record_head "$1" "$head" "$branch" || error "cannot write $dir/head and $dir/branch"
+    if [ "$1" = "${1%%/*}" ]; then
+        head=$( (unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR; cd -- "$top" && git rev-parse --verify -q HEAD) 2>/dev/null ) \
+            && [ -n "$head" ] || error "cs cannot read the commit HEAD names in $top"
+        branch=$( (unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR; cd -- "$top" && git symbolic-ref -q HEAD) 2>/dev/null ) || branch=HEAD
+        _claim_record_head "$1" "$head" "$branch" || error "cannot write $dir/head and $dir/branch"
+    fi
     stage=$(mktemp "$dir/.snapshot.XXXXXX") || error "cannot stage a snapshot in $dir"
     if ! cs_checkout_status "$top" "$stage"; then
         rm -f -- "$stage"
@@ -774,8 +1491,10 @@ _claim_snapshot() {  # key, toplevel
 
 # Appends <sha>, a commit cs -commit-paths made for the job, to commits. The
 # caller holds the helper's lock.
-_claim_add_commit() {  # key, sha
-    cs_append_inside "$SESSIONS_ROOT/.checkouts/$1/commits" printf '%s\n' "$2"
+_claim_add_commit() {  # ref, sha
+    local dir
+    dir=$(_claim_dir "$1") || return 1
+    cs_append_inside "$dir/commits" printf '%s\n' "$2"
 }
 
 # The one writer of unrestored, whose lines name cs -commit-paths calls of
@@ -797,8 +1516,9 @@ _claim_add_commit() {  # key, sha
 #                                when no line is left
 # A rewrite writes the file whole. rc 1 when a write fails, the file then as
 # it was. The caller holds the helper's lock.
-_claim_set_unrestored() {  # key, begin|exit5|unproven|drop, epoch, pid, [sha or -]
-    local dir="$SESSIONS_ROOT/.checkouts/$1" mark="$3 ? $4" rest before
+_claim_set_unrestored() {  # ref, begin|exit5|unproven|drop, epoch, pid, [sha or -]
+    local dir mark="$3 ? $4" rest before
+    dir=$(_claim_dir "$1") || return 1
     case "$2" in
         begin)
             # Written only to a regular file there, or a new one, that the
@@ -875,15 +1595,19 @@ _claim_unrestored() {  # claim dir
 
 # Appends the NUL-ended paths of <file>, which cs -commit-paths was told the
 # caller leaves uncommitted, to left. The caller holds the helper's lock.
-_claim_add_left() {  # key, file
-    cs_append_inside "$SESSIONS_ROOT/.checkouts/$1/left" cat -- "$2"
+_claim_add_left() {  # ref, file
+    local dir
+    dir=$(_claim_dir "$1") || return 1
+    cs_append_inside "$dir/left" cat -- "$2"
 }
 
 # Writes differs whole: the NUL-ended paths of <file>, sorted, each once (the
 # paths a cs -commit-paths exit 4 or 5 named); with no file, empties a
 # differs there is. The caller holds the helper's lock.
-_claim_set_differs() {  # key, [file]
-    local f="$SESSIONS_ROOT/.checkouts/$1/differs"
+_claim_set_differs() {  # ref, [file]
+    local dir f
+    dir=$(_claim_dir "$1") || return 1
+    f="$dir/differs"
     if [ $# -lt 2 ]; then
         [ ! -e "$f" ] || cs_write_atomic "$f" true
         return
@@ -905,6 +1629,15 @@ _claim_tidy() {  # claim dir
         name="${e##*/}"
         case "$name" in
             claim) continue ;;
+            fence.json | .cs-tmp.fence.json.?????? | .cs-tmp.requested.??????)
+                case "$1" in
+                    */fenced/*)
+                        [ "$name" = fence.json ] || rm -f -- "$e" || return 1
+                        continue
+                        ;;
+                esac
+                ;;
+            fenced) if [ -d "$e" ] && [ ! -L "$e" ]; then continue; fi ;;
             .claim.?????? | .snapshot.??????)
                 rm -f -- "$e" || return 1
                 continue
@@ -928,17 +1661,222 @@ _claim_tidy() {  # claim dir
     [ -z "$foreign" ] || printf '%s\n' "$foreign"
 }
 
-# Removes job <group>/<job>'s claim on checkout <key>: each fact file by
+# Only an exact ref and generation may retire a session token. This
+# also covers a failed snapshot, where taken never became visible.
+_claim_matching_token() {  # dir, generation, [release]
+    local ref member token member_id
+    ref=$(_claim_ref_of "$1") || return 1
+    member=$(sed -n 's/^member: //p' "$1/claim") || return 1
+    ( validate_session_name "$member" ) >/dev/null 2>&1 || return 1
+    member_id=$(sed -n 's/^member-id: //p' "$1/claim") && _cs_checkout_key_ok "$member_id" || return 1
+    token="$SESSIONS_ROOT/.checkouts/.takers/$member"
+    if ! _claim_listable "${token%/*}"; then
+        if [ "${3:-}" = release ] && { [ -e "${token%/*}" ] || [ -L "${token%/*}" ]; }; then
+            warn "Warning: cannot check $token. Only after confirming all writers stopped and the token still names $ref generation $2 member-id $member_id, remove the unchanged token with: rm -- $(printf '%q' "$token")" >&2
+        fi
+        return 0
+    fi
+    if [ -f "$token" ] && [ ! -L "$token" ] \
+        && _claim_token_record "$ref" "$2" "$member_id" | cmp -s - "$token"; then
+        printf '%s\n' "$token"
+    fi
+}
+
+_claim_drop_taker() {
+    local token
+    token=$(_claim_matching_token "$1" "$2" release) || return 1
+    [ -z "$token" ] || rm -f -- "$token"
+}
+
+_claim_stale_recovery() {  # stale claim dir
+    local suffix
+    case "$1" in
+        */fenced/*)
+            suffix=$(_claim_stale_token_cleanup "$1")
+            printf 'after confirming all writers stopped, remove the stale claim%s with: rm -r %q%s' "${suffix:+ and token}" "$1" "$suffix"
+            ;;
+        *) printf 'remove it with: rm -r %s' "$(_sq "$1")" ;;
+    esac
+}
+
+_claim_stale_token_cleanup() {  # stale claim dir -> suffix for manual recovery
+    local generation token
+    case "$1" in */fenced/*) ;; *) return 0 ;; esac
+    generation=$(_claim_generation "$1") && grep -Fxq "generation: $generation" "$1/claim" || return 0
+    token=$(_claim_matching_token "$1" "$generation") || return 0
+    [ -z "$token" ] || printf ' && rm -- %q' "$token"
+}
+
+# A send must not replace the seed while an earlier attempt owns the token.
+_claim_check_incomplete() {  # member, [launch that reports failure itself]
+    local token="$SESSIONS_ROOT/.checkouts/.takers/$1" ref generation dir token_id
+    _claim_listable "${token%/*}" && _claim_token_read "$token" || return 0
+    local owner="${ref#*/fenced/}"
+    dir="$SESSIONS_ROOT/.checkouts/$ref"
+    [ ! -e "$dir/taken" ] && [ ! -L "$dir/taken" ] && [ -n "$generation" ] \
+        && [ "$(_claim_generation "$dir")" = "$generation" ] \
+        && [ "$(_claim_matching_token "$dir" "$generation")" = "$token" ] || return 0
+    [ -z "${2:-}" ] || exit 1
+    if [ ! -d "$SESSIONS_ROOT/${owner%@*}/.cs/local/jobs/${owner#*@}" ]; then
+        error "fenced take of ${owner%@*}/${owner#*@} is stale (its job folder is gone); $(_claim_stale_recovery "$dir")"
+    fi
+    error "fenced take of ${owner%@*}/${owner#*@} is incomplete. Do not retry or re-send. If the attempt has stopped and the job is not taken, run cs -group job-close ${owner#*@} --as abandoned in ${owner%@*}. This closes the job. Create it again with cs -group job-new."
+}
+
+# Return 2 for a recognizable token without reliable identity evidence.
+_claim_token_read() {  # token path -> caller's ref, generation, token_id
+    [ -f "$1" ] && [ ! -L "$1" ] || return 1
+    IFS=$'\037' read -r ref generation token_id < "$1" || [ -n "$generation" ] || return 1
+    case "$ref" in */fenced/*) ;; *) return 1 ;; esac
+    _claim_ref_ok "$ref" && [[ "$generation" =~ ^[0-9a-f]{32}$ ]] || return 1
+    _cs_checkout_key_ok "$token_id" && _claim_token_record "$ref" "$generation" "$token_id" | cmp -s - "$1" || return 2
+}
+
+_claim_token_detail() {  # token path, diagnostics only
+    local ref generation dir cleanup token_id
+    if ! _claim_token_read "$1"; then
+        printf 'Cannot read a valid taker token at %s.' "$1" >&2
+        if [ "${2:-}" = open ]; then
+            printf ' Only after confirming all writers stopped and the token is invalid, remove it with: rm -- %q' "$1" >&2
+        fi
+        printf '\n' >&2
+        return 0
+    fi
+    dir="$SESSIONS_ROOT/.checkouts/$ref"
+    if [ -e "$dir" ] && ! _claim_listable "$dir"; then
+        printf 'Cannot check claim folder %s for taker token %s.\n' "$dir" "$1" >&2
+        return 0
+    fi
+    local owner="${ref#*/fenced/}"
+    if _job_closed "$SESSIONS_ROOT/${owner%@*}/.cs/local/jobs/${owner#*@}" \
+        && [ "$(_claim_generation "$dir")" = "$generation" ] \
+        && [ "$(_claim_taken_field "$dir" generation)" = "$generation" ] \
+        && [ "$(_claim_matching_token "$dir" "$generation")" = "$1" ]; then
+        printf 'Job %s/%s is closed. Run cs -group job-close %s again in %s to release its claim.\n' \
+            "${owner%@*}" "${owner#*@}" "${owner#*@}" "${owner%@*}" >&2
+        return 0
+    fi
+    printf 'Taker token %s points to %s (generation %s, member-id %s).\n' "$1" "$dir" "$generation" "$token_id" >&2
+    local rc=0
+    _claim_read "$dir" >/dev/null || rc=$?
+    if [ "$rc" = 3 ] && [ "$(_claim_generation "$dir")" = "$generation" ] \
+        && [ "$(_claim_matching_token "$dir" "$generation")" = "$1" ]; then
+        cleanup=$(_claim_stale_token_cleanup "$dir")
+        [ -z "$cleanup" ] || printf 'After confirming all writers stopped, remove the stale claim and token with: rm -r %q%s\n' "$dir" "$cleanup" >&2
+    elif [ "$(_claim_generation "$dir")" = "$generation" ] \
+        || { [ -f "$dir/claim" ] && [ ! -L "$dir/claim" ] && grep -Fxq "generation: $generation" "$dir/claim" 2>/dev/null; }; then
+        return 0
+    elif [ -e "$dir/claim" ] || [ -L "$dir/claim" ]; then
+        printf 'Only after confirming all writers stopped and the token no longer owns this claim, remove the unchanged token with: rm -- %q\n' "$1" >&2
+    else
+        printf 'Only after verifying the claim is gone and all writers stopped, remove the unchanged token with: rm -- %q\n' "$1" >&2
+    fi
+}
+
+# Unit 4 records that no worker could start. Unknown or future launch
+# records still require positive evidence that every writer has stopped.
+_claim_require_stopped() {  # dir, group, id
+    if [ -e "$1/taken" ] || [ -L "$1/taken" ]; then
+        _job_closed "$SESSIONS_ROOT/$2/.cs/local/jobs/$3" \
+            && [ "$(_claim_taken_field "$1" worker)" = disabled ] \
+            && [ "$(_claim_taken_field "$1" generation)" = "$(_claim_generation "$1")" ] \
+            || error "cannot confirm that all writers of $2/$3 stopped; its reservation stays"
+    fi
+}
+
+# A failed send must first exclude a concurrent take. Cancel the observed
+# generation under the plain repository's commit lock. A new publication
+# can win before cleanup, so the caller rechecks under the other lock.
+_claim_cancel() (  # dir, group, id, generation
+    local top lock
+    top=$(_claim_checkout "$1") && [ -d "$top/.git" ] && [ ! -L "$top/.git" ] \
+        || error "cannot identify the commit lock for $2/$3"
+    lock="$top/.git/cs-commit-paths.lock"
+    _cs_lock "$lock" 10 || error "cannot lock $lock to cancel $2/$3"
+    [ "$(_claim_generation "$1")" = "$4" ] || exit 0
+    _claim_require_stopped "$1" "$2" "$3"
+    if ! _job_closed "$SESSIONS_ROOT/$2/.cs/local/jobs/$3"; then
+        _claim_drop_taker "$1" "$4" || error "cannot retire the token for $2/$3"
+        rm -f -- "$1/claim" || error "cannot cancel $2/$3"
+    fi
+    _cs_unlock "$lock"
+)
+
+# Only sweep abandoned, untaken folders and known stage files. A live
+# sibling or an uncertain take keeps the checkout's shared history.
+_claim_sweep_fenced() {  # fenced parent
+    local d f occupied=""
+    _claim_listable "$1" || return 0
+    # An unknown sibling protects shared history but cannot undo release.
+    _claim_check_layout "$1" sweep || occupied=yes
+    for d in "$1"/*@*; do
+        [ -e "$d" ] || [ -L "$d" ] || continue
+        if ! _claim_listable "$d" || ! _claim_ref_of "$d" >/dev/null \
+            || [ -e "$d/claim" ] || [ -L "$d/claim" ] || [ -e "$d/taken" ] || [ -L "$d/taken" ]; then
+            occupied=yes
+            continue
+        fi
+        for f in $_CLAIM_FACTS fence.json requested; do
+            rm -f -- "${d:?}/$f" || return 1
+        done
+        _claim_tidy "$d" >/dev/null || return 1
+        rmdir -- "$d" 2>/dev/null || :
+    done
+    [ -z "$occupied" ] || return 0
+    rm -f -- "$1/state" "$1"/.cs-tmp.state.?????? "$1/head" "$1/branch" "$1"/.cs-tmp.head.?????? "$1"/.cs-tmp.branch.?????? || return 1
+    rmdir -- "$1" 2>/dev/null || :
+    rmdir -- "${1%/*}" 2>/dev/null || :
+}
+
+_claim_release_fenced() (  # dir, group, job, mutex, [expected generation]
+    local generation="" jobdir="$SESSIONS_ROOT/$2/.cs/local/jobs/$3" parent="${1%/*}" closed=""
+    [ ! -L "${parent%/*}" ] && [ ! -L "$parent" ] && [ ! -L "$1" ] || error "cannot release through a link in $1"
+    if [ -e "$1/claim" ] || [ -L "$1/claim" ]; then
+        generation=$(_claim_generation "$1") || error "cannot verify the generation in $1"
+        [ "${5:-$generation}" = "$generation" ] || exit 0
+        [ "$(_claim_names "$1/claim")" = "$2"$'\037'"$3" ] && grep -Fxq "generation: $generation" "$1/claim" \
+            || error "cannot verify the claim of $2/$3 in $1"
+        if _job_closed "$jobdir"; then
+            closed=yes
+        else
+            _claim_cancel "$1" "$2" "$3" "$generation" || exit 1
+        fi
+    fi
+    _cs_lock "$4" 10 || error "cannot lock $4 to release $2/$3"
+    trap '_cs_unlock "${_CS_LOCK_HELD:-}"' EXIT
+    if [ -e "$1/claim" ] || [ -L "$1/claim" ]; then
+        [ -n "$generation" ] && [ "$(_claim_generation "$1")" = "$generation" ] || exit 0
+        _job_closed "$jobdir" || error "job $2/$3 is still open; its reservation stays"
+        _claim_require_stopped "$1" "$2" "$3"
+        _claim_drop_taker "$1" "$generation" || error "cannot retire the token for $2/$3"
+        local f
+        for f in $_CLAIM_FACTS fence.json requested; do
+            [ "$f" != .generation ] || continue
+            rm -f -- "${1:?}/$f" || error "cannot remove $1/$f"
+        done
+        rm -f -- "$1/claim" || error "cannot remove $1/claim"
+    elif [ -n "$closed" ] && ! _job_closed "$jobdir"; then
+        error "cannot verify the outcome of $2/$3"
+    fi
+    _claim_sweep_fenced "$parent" || error "cannot clean up fenced claims in $parent"
+    _cs_unlock "$4"
+)
+
+# Removes job <group>/<job>'s claim on checkout <ref>: each fact file by
 # name, then claim, then the stage files a killed writer left, then the
 # folder. A folder that holds a file cs did not write stays: the claim is
 # released all the same, and stderr names the file. Refuses a claim naming
 # another job; passes when there is none. Holds .checkouts/.mutex.lock.
 # Called directly.
-_claim_release() {  # key, group, job
+_claim_release() (  # ref, group, job
     local root dir lock names f foreign lock_rc=0
     root=$(_claims_root) || error "$SESSIONS_ROOT/.checkouts is not a folder cs can make or use; the claim of job $2/$3 stays"
-    dir="$root/$1"
+    dir=$(_claim_dir "$1") || return 1
+    _claim_check_job "$1" "$2" "$3"
     lock="$root/.mutex.lock"
+    case "$1" in
+        */*) _claim_release_fenced "$dir" "$2" "$3" "$lock" "${4:-}"; return $? ;;
+    esac
     _cs_lock "$lock" 10 || lock_rc=$?
     case "$lock_rc" in
         0) ;;
@@ -948,6 +1886,7 @@ _claim_release() {  # key, group, job
             error "cs cannot take $lock${names:+ ($names)}; the claim of job $2/$3 stays"
             ;;
     esac
+    trap '_cs_unlock "${_CS_LOCK_HELD:-}"' EXIT
     if [ -e "$dir/claim" ] || [ -L "$dir/claim" ]; then
         names=$(_claim_names "$dir/claim") || error "cs cannot read the claim in $dir; it releases nothing"
         [ "$names" = "$2"$'\037'"$3" ] \
@@ -961,9 +1900,9 @@ _claim_release() {  # key, group, job
         foreign=$(_claim_tidy "$dir") || error "cannot remove a file cs staged in $dir; the claim of job $2/$3 is released"
         if [ -n "$foreign" ]; then
             printf '%s\n' "cs released the claim of job $2/$3; $dir stays, as it holds $foreign, which cs did not write" >&2
-        else
+        elif [ ! -d "$dir/fenced" ]; then
             rmdir -- "$dir" || error "cannot remove $dir; the claim of job $2/$3 is released"
         fi
     fi
     _cs_unlock "$lock"
-}
+)

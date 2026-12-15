@@ -3532,4 +3532,194 @@ run_test test_cs_rm_refuses_a_member_while_a_claim_holds_a_nul
 run_test test_cs_rm_refuses_a_group_with_open_jobs
 run_test test_cs_rm_force_abandons_a_groups_open_jobs
 run_test test_cs_rm_refuses_a_group_whose_job_outcome_is_a_folder
+test_fenced_job_record() (
+    local out rc=0 id
+    _studio_with_game || return 1
+    printf 'Paint\n' > "$TEST_TMPDIR/brief.md" || return 1
+    local -a args=(studio job-new --member game --mode write --fenced --brief "$TEST_TMPDIR/brief.md")
+    out=$(_in_group "${args[@]}" --write . 2>&1) || rc=$?
+    assert_eq 1 "$rc" "root refused" || return 1
+    assert_eq "Error: cs -group job-new: a fenced job cannot reserve the whole checkout (.)" "$out" "explicit root" || return 1
+    rc=0
+    id=$(_in_group "${args[@]}" --write art/ 2>&1) || rc=$?
+    if [ "$(uname -s)" != Darwin ] || ! sandbox-exec -p '(version 1)(allow default)' /usr/bin/true 2>/dev/null; then
+        assert_eq 1 "$rc" "unsupported platform" || return 1
+        assert_eq "Error: cs -group job-new: fenced jobs require working sandbox-exec on macOS (platform $(uname -s))" "$id" "platform named" || return 1
+        return 0
+    fi
+    assert_eq 0 "$rc" "supported platform" || return 1
+    assert_eq "fenced: yes" "$(grep '^fenced:' "$CS_SESSIONS_ROOT/studio/.cs/local/jobs/$id/job")" "job declares the fence" || return 1
+    out=$(_in_group studio job-send "$id" 2>&1) || rc=$?
+    assert_eq 1 "$rc" "dispatch disabled" || return 1
+    assert_eq "Error: cs -group job-send: game has not consented to spawn for fenced job studio/$id. In studio, close all open jobs for game, including this one (cs -group job-close $id), then cs -group rm game. Run cs -group add game --consent yes and recreate this job with cs -group job-new." "$out" "no fallback to exclusive" || return 1
+)
+
+run_test test_fenced_job_record
+
+# Hand-build a supported job record so the routing test also runs on Linux.
+_fenced_game_job() {
+    local job="$CS_SESSIONS_ROOT/studio/.cs/local/jobs/paint"
+    _studio_with_consenting_game || return 1
+    mkdir -p "$job" || return 1
+    printf 'member: game\nmode: write\nself: no\nfenced: yes\nwrite: art/\ncreated: 1\n' > "$job/job" || return 1
+    printf 'Paint\n' > "$job/brief.md"
+}
+
+test_fenced_send_and_gate() (
+    local out rc=0 dir seed="$CS_SESSIONS_ROOT/.spawn/game.seed" token
+    _fenced_game_job || return 1
+    dir="$(_claim_dir "$CS_SESSIONS_ROOT/game")/fenced/studio@paint"
+    out=$(_in_group studio job-send paint 2>&1) || rc=$?
+    assert_eq 0 "$rc" "consenting member receives fenced spawn" || return 1
+    assert_file_exists "$dir/claim" "published to fenced ref" || return 1
+    assert_eq $'studio\tpaint' "$(sed -n 2p "$seed")" "matching seed" || return 1
+    token=$(sed -n 1p "$seed") || return 1
+    out=$(CS_UNATTENDED=1 CS_SPAWN_TOKEN="$token" "$CS_BIN" game </dev/null 2>&1) || rc=$?
+    assert_eq 1 "$rc" "no unfenced worker" || return 1
+    assert_eq "Error: fenced job studio/paint is taken, but the launch fence is unavailable; game cannot start" "$(printf '%s\n' "$out" | tail -1)" "second gate" || return 1
+    assert_eq "session: game" "$(sed -n 2p "$dir/taken")" "member is taker" || return 1
+    assert_eq "launch: $token" "$(grep '^launch:' "$dir/taken")" "launch bound" || return 1
+    assert_file_exists "$dir/snapshot" "snapshot before refusal" || return 1
+    assert_not_exists "$seed" "spent seed" || return 1
+    assert_not_exists "$TEST_TMPDIR/argv" "no worker ran" || return 1
+)
+
+run_test test_fenced_send_and_gate
+
+test_fenced_send_running_member() (
+    local game="$CS_SESSIONS_ROOT/game" out rc=0
+    _fenced_game_job || return 1
+    printf 'claude --name game\n' > "$TEST_TMPDIR/ps-lines" || return 1
+    out=$(_in_group studio job-send paint 2>&1) || rc=$?
+    assert_eq 0 "$rc" "running member receives mail" || return 1
+    assert_eq "Fenced job studio/paint: close and reopen game to take it. Ask studio to resend after you close game." \
+        "$(jq -r .body "$game/.cs/local/mail/new"/*.json)" "reopen instructions" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/.spawn/game.seed" "no seed staged" || return 1
+    assert_not_exists "$(_claim_dir "$game")/fenced/studio@paint/claim" "not reserved while running" || return 1
+)
+
+run_test test_fenced_send_running_member
+
+test_job_new_describes_fenced_file() (
+    local base out rc=0
+    _studio_with_game || return 1
+    printf "Paint\n" > "$TEST_TMPDIR/brief.md" || return 1
+    base=$(_claim_dir "$CS_SESSIONS_ROOT/game") || return 1
+    mkdir -p "$base" || return 1
+    : > "$base/fenced" || return 1
+    out=$(_in_group studio job-new --member game --mode write --write art/ --self --brief "$TEST_TMPDIR/brief.md" 2>&1) || rc=$?
+    assert_eq 1 "$rc" "refuse the malformed container" || return 1
+    assert_eq "Error: cs -group job-new: cs could not tell who writes in $CS_SESSIONS_ROOT/game: $base/fenced is not a folder cs can list" \
+        "$out" "name the unlistable fenced folder" || return 1
+)
+
+run_test test_job_new_describes_fenced_file
+
+test_job_send_describes_fenced_file() (
+    local base out rc=0 id
+    _studio_with_game || return 1
+    printf "Paint\n" > "$TEST_TMPDIR/brief.md" || return 1
+    id=$(_in_group studio job-new --member game --mode write --write art/ --brief "$TEST_TMPDIR/brief.md") || return 1
+    base="$CS_SESSIONS_ROOT/.checkouts/1-2"
+    mkdir -p "$base" || return 1
+    : > "$base/fenced" || return 1
+    out=$(_in_group studio job-send "$id" 2>&1) || rc=$?
+    assert_eq 1 "$rc" "refuse the malformed container" || return 1
+    assert_eq "Error: cs -group job-send: cs cannot read the claims, as $base/fenced is not a folder cs can list, so the state of job $id is unknown" \
+        "$out" "name the unlistable fenced folder" || return 1
+)
+
+run_test test_job_send_describes_fenced_file
+
+test_job_close_describes_fenced_file() (
+    local base out rc=0 id
+    _studio_with_game || return 1
+    printf "Paint\n" > "$TEST_TMPDIR/brief.md" || return 1
+    id=$(_in_group studio job-new --member game --mode write --write art/ --brief "$TEST_TMPDIR/brief.md") || return 1
+    base="$CS_SESSIONS_ROOT/.checkouts/1-2"
+    mkdir -p "$base" || return 1
+    : > "$base/fenced" || return 1
+    out=$(_in_group studio job-close "$id" --as abandoned 2>&1) || rc=$?
+    assert_eq 1 "$rc" "refuse the malformed container" || return 1
+    assert_eq "Error: cs -group job-close: cs cannot read the claims, as $base/fenced is not a folder cs can list; job studio/$id stays open" \
+        "$out" "name the unlistable fenced folder" || return 1
+)
+
+run_test test_job_close_describes_fenced_file
+
+test_fenced_failed_take_recovery() (
+    local dir out token rc=0 seed="$CS_SESSIONS_ROOT/.spawn/game.seed" hint
+    _fenced_game_job || return 1
+    _in_group studio job-send paint >/dev/null || return 1
+    dir="$(_claim_dir "$CS_SESSIONS_ROOT/game")/fenced/studio@paint"
+    token=$(sed -n 1p "$seed") || return 1
+    mkdir "$TEST_TMPDIR/fail-snapshot" || return 1
+    export REAL_MKTEMP
+    REAL_MKTEMP=$(type -P mktemp) || return 1
+    cat > "$TEST_TMPDIR/fail-snapshot/mktemp" <<'SH'
+#!/bin/sh
+case "$1" in */studio@paint/.snapshot.XXXXXX) exit 1 ;; esac
+exec "$REAL_MKTEMP" "$@"
+SH
+    chmod +x "$TEST_TMPDIR/fail-snapshot/mktemp" || return 1
+    out=$(PATH="$TEST_TMPDIR/fail-snapshot:$PATH" CS_UNATTENDED=1 CS_SPAWN_TOKEN="$token" "$CS_BIN" game </dev/null 2>&1) || rc=$?
+    assert_not_exists "$dir/taken" "snapshot failed before taken" || return 1
+    assert_eq 1 "$rc" "failed after token" || return 1
+    hint="Error: fenced take of studio/paint is incomplete. Do not retry or re-send. If the attempt has stopped and the job is not taken, run cs -group job-close paint --as abandoned in studio. This closes the job. Create it again with cs -group job-new."
+    assert_eq "$hint" "$(printf '%s\n' "$out" | tail -1)" "recovery on failure" || return 1
+    rc=0
+    out=$(_in_group studio job-send paint 2>&1) || rc=$?
+    assert_eq 1 "$rc" "no futile re-send" || return 1
+    assert_eq "$hint" "$out" "same recovery" || return 1
+    assert_eq "$token" "$(sed -n 1p "$seed")" "seed unchanged" || return 1
+    _in_group studio job-close paint --as abandoned >/dev/null || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/.checkouts/.takers/game" "close clears token" || return 1
+    assert_not_exists "$seed" "abandon clears the failed spawn" || return 1
+)
+
+run_test test_fenced_failed_take_recovery
+
+test_fenced_incomplete_other_job() (
+    local out rc=0 base dir jobs="$CS_SESSIONS_ROOT/studio/.cs/local/jobs"
+    _fenced_game_job || return 1
+    _in_group studio job-send paint >/dev/null || return 1
+    base=$(_claim_dir "$CS_SESSIONS_ROOT/game") || return 1
+    dir="$base/fenced/studio@paint"
+    mkdir -p "$CS_SESSIONS_ROOT/.checkouts/.takers" "$jobs/other" || return 1
+    printf '%s\037%s\037%s\n' "${base##*/}/fenced/studio@paint" "$(cat "$dir/.generation")" "$(sed -n 's/^member-id: //p' "$dir/claim")" > "$CS_SESSIONS_ROOT/.checkouts/.takers/game" || return 1
+    sed 's|write: art/|write: docs/|' "$jobs/paint/job" > "$jobs/other/job" || return 1
+    cp "$jobs/paint/brief.md" "$jobs/other/brief.md" || return 1
+    out=$(_in_group studio job-send other 2>&1) || rc=$?
+    assert_eq 1 "$rc" "other job refused" || return 1
+    assert_eq "Error: fenced take of studio/paint is incomplete. Do not retry or re-send. If the attempt has stopped and the job is not taken, run cs -group job-close paint --as abandoned in studio. This closes the job. Create it again with cs -group job-new." "$out" "recover the job owning the token" || return 1
+    assert_not_exists "$base/fenced/studio@other/claim" "no second reservation" || return 1
+)
+
+run_test test_fenced_incomplete_other_job
+
+test_abandon_keeps_replacement_seed() (
+    local seed="$CS_SESSIONS_ROOT/.spawn/game.seed"
+    _fenced_game_job || return 1
+    _in_group studio job-send paint >/dev/null || return 1
+    printf 'replacement\nstudio\tpaint\n' > "$seed" || return 1
+    _in_group studio job-close paint --as abandoned >/dev/null || return 1
+    assert_eq replacement "$(head -1 "$seed")" "different spawn preserved" || return 1
+)
+
+run_test test_abandon_keeps_replacement_seed
+
+test_abandon_unremovable_seed() (
+    local seed="$CS_SESSIONS_ROOT/.spawn/game.seed" out rc=0
+    _fenced_game_job || return 1
+    _in_group studio job-send paint >/dev/null || return 1
+    chmod 555 "${seed%/*}" || return 1
+    out=$(_in_group studio job-close paint --as abandoned 2>&1 >/dev/null) || rc=$?
+    chmod 755 "${seed%/*}" || return 1
+    assert_eq 0 "$rc" "abandon succeeds" || return 1
+    assert_file_exists "$seed" "seed remains" || return 1
+    assert_eq "Cannot remove $seed for studio/paint. Restore write access to its directory. Only if the seed still matches the abandoned job and its last spawn token, run rm -- $(printf '%q' "$seed")" "$out" "one actionable warning" || return 1
+)
+
+run_test test_abandon_unremovable_seed
+
 report_results

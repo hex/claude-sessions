@@ -260,8 +260,9 @@ _launch_seed_job_over() {  # group, id
 # own, which _claim_take then refuses or makes (captured).
 _launch_seed_job_taken() {  # group, id, session, session dir, token
     local rec rc=0 g j taker cdir route
-    rec=$(cs_checkout_claim "$4") || rc=$?
+    rec=$(cs_checkout_claims "$4") || rc=$?
     [ "$rc" = 0 ] || return 1
+    rec=$(_claim_select "$rec" live "$1" "$2") || return 1
     IFS=$'\037' read -r _ g j _ taker cdir <<< "$rec"
     [ "$g" = "$1" ] && [ "$j" = "$2" ] && [ "$taker" != - ] || return 1
     route=$(_claim_taken_field "$cdir" route)
@@ -294,6 +295,25 @@ _launch_seed_is_the_jobs_own() {  # session, group, id, token
 # terminal said yes to opening over, at the gate's first call. A shell
 # variable, never exported: it is this open's answer alone.
 _CS_GATE_YES=""
+_CS_FENCED_OPEN=""
+_CS_FENCED_REF=""
+_CS_FENCED_GENERATION=""
+
+_launch_fenced_seed() {  # session, records, token
+    local kind group job member taker dir generation
+    while IFS=$'\037' read -r kind group job member taker dir; do
+        [ "$kind" = fenced ] && [ "$member" = "$1" ] || continue
+        _launch_seed_is_the_jobs_own "$1" "$group" "$job" "$3" || continue
+        generation=$(_job_spawn_generation "$SESSIONS_ROOT/$group/.cs/local/jobs/$job" "$3") || continue
+        [ "$generation" = "$(_claim_generation "$dir")" ] || continue
+        _CS_FENCED_REF=$(_claim_ref_of "$dir") || return 1
+        _CS_FENCED_GENERATION="$generation"
+        _CS_FENCED_OPEN="$group/$job"
+        return 0
+    done <<< "$2"
+    return 1
+}
+
 
 # Every open of <session> but its own spawned job window's asks here whether
 # a job's claim holds the checkout its folder lies in (architecture 5.6),
@@ -316,29 +336,57 @@ _CS_GATE_YES=""
 # asked about here.
 _launch_checkout_gate() {  # session_name, session_dir, unattended, [first, spawn token]
     local name="$1" dir="$2" unattended="${3:-}" first="${4:-}" token="${5:-}"
-    local rec rc=0 group job member taker cdir why top held answer=""
-    rec=$(cs_checkout_claim "$dir") || rc=$?
+    local rec rc=0 group job member taker cdir ref why top held answer=""
+    if [ -z "$first" ]; then
+        local fenced_job="${_CS_FENCED_OPEN:-}"
+        if [ -z "$fenced_job" ]; then
+            fenced_job=$(_claim_fenced_job_of "$name") || {
+                [ "$?" != 1 ] || exit 1
+                error "cannot verify the fenced take of $name; it cannot start"
+            }
+        fi
+        [ -z "$fenced_job" ] || error "fenced job $fenced_job is taken, but the launch fence is unavailable; $name cannot start"
+    fi
+    # The session lock already advertises this opener at the final gate.
+    # Serialize its read with any publisher that scanned before that lock
+    # appeared. A publisher creating the root later sees our session lock.
+    local mutex=""
+    if [ -z "$first" ] && _claim_listable "$SESSIONS_ROOT/.checkouts"; then
+        mutex="$SESSIONS_ROOT/.checkouts/.mutex.lock"
+        _cs_lock "$mutex" 10 || error "cannot verify the claims on $name's checkout while $mutex is unavailable"
+    fi
+    rec=$(_claim_guard_git; cs_checkout_claims "$dir") || rc=$?
+    _cs_unlock "$mutex"
     case "$rc" in
-        0) IFS=$'\037' read -r _ group job member taker cdir <<< "$rec" ;;
+        0)
+            if [ -n "$first" ] && [ -n "$token" ] && _launch_fenced_seed "$name" "$rec" "$token"; then
+                return 0
+            fi
+            _claim_refuse_fenced "$name" "$rec"
+            rec=$(_claim_select "$rec" claim) || return 0
+            IFS=$'\037' read -r _ group job member taker cdir <<< "$rec"
+            ref=$(_claim_ref_of "$cdir") || error "invalid claim folder: $cdir"
+            ;;
         1) return 0 ;;
         3)
             # A stale claim holds nothing (ruling 13): named once, at the
             # second call, and the open goes on; cs removes no claim.
             [ -z "$first" ] || return 0
-            IFS=$'\037' read -r _ group job cdir why <<< "$rec"
-            warn "The claim of job $group/$job on $name's checkout is stale ($why); remove it with: rm -r $(_sq "$cdir")"
+            while IFS=$'\037' read -r _ group job cdir why; do
+                warn "The claim of job $group/$job on $name's checkout is stale ($why); $(_claim_stale_recovery "$cdir")"
+            done <<< "$rec"
             return 0
             ;;
         *)
-            [ -n "$rec" ] \
+            rec=$(_claim_select "$rec" broken) \
                 || error "cs could not tell whether a job holds $name's checkout: cs cannot read the checkout of $dir"
-            error "cs could not tell whether a job holds $name's checkout: the claim in ${rec#broken$'\037'} is unreadable or lacks a line"
+            error "cs could not tell whether a job holds $name's checkout: $(_claim_walk_problem "${rec#broken$'\037'}" claim)"
             ;;
     esac
     if [ "$taker" != - ] && { [ "$taker" = "$name" ] || [ "$SESSIONS_ROOT/$taker" -ef "$SESSIONS_ROOT/$name" ]; }; then
         [ -z "$first" ] || return 0
         top=$(cs_checkout_key "$dir") || error "cs cannot read the checkout of $dir, so it cannot write the job's snapshot"
-        _claim_snapshot "${cdir##*/}" "${top#*$'\037'}"
+        _claim_snapshot "$ref" "${top#*$'\037'}"
         return 0
     fi
     if [ -n "$first" ] && [ "$taker" = - ] && _launch_seed_is_the_jobs_own "$name" "$group" "$job" "$token"; then
@@ -363,7 +411,7 @@ _launch_checkout_gate() {  # session_name, session_dir, unattended, [first, spaw
         _CS_GATE_YES="$group/$job"
         return 0
     fi
-    _claim_mark_shared "${cdir##*/}" "$name" \
+    _claim_mark_shared "$ref" "$name" \
         || error "$held, and cs cannot record in $cdir/shared that $name shares it; not opened"
 }
 
@@ -842,9 +890,20 @@ EOF
             # (_launch_seed_job_taken), and goes on under it.
             if [ -n "$_seed_has_job" ]; then
                 local _take_rec
-                ( _job_check_takeable "$_spawner" "$_seed_job" "$session_name" ) \
+                ( _job_check_takeable "$_spawner" "$_seed_job" "$session_name" launch "$_seed_token" ) \
                     || error "Spawn seed $_seed: job $_spawner/$_seed_job cannot be taken here (seed kept)"
-                if [ "$_seed_taken" != own ]; then
+                if [ -n "$_CS_FENCED_OPEN" ]; then
+                    [ "$_CS_FENCED_OPEN" = "$_spawner/$_seed_job" ] && [ "$_spawn_token" = "$_seed_token" ] \
+                        || error "fenced seed changed; job not taken"
+                    [ "$force" != true ] || error "a forced open cannot take fenced job $_CS_FENCED_OPEN"
+                    if [ "$_seed_taken" != own ]; then
+                        _claim_take "$_CS_FENCED_REF" "$_spawner" "$_seed_job" spawn "$session_name" "$_CS_FENCED_GENERATION" "$_seed_token" \
+                            || {
+                                _claim_check_incomplete "$session_name"
+                                error "Spawn seed $_seed: this open does not take job $_spawner/$_seed_job (seed kept)"
+                            }
+                    fi
+                elif [ "$_seed_taken" != own ]; then
                     _take_rec=$(cs_checkout_key "$session_dir") \
                         || error "Spawn seed $_seed: cs cannot read the checkout of $session_dir, so job $_spawner/$_seed_job is not taken (seed kept)"
                     ( _claim_take "${_take_rec%%$'\037'*}" "$_spawner" "$_seed_job" spawn "$session_name" ) \

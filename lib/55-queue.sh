@@ -238,10 +238,15 @@ _queue_accept_take_job() {  # message id, group, job
     local member="${CLAUDE_SESSION_NAME:-}" folder rec rc=0 kind f1 f2 key top published=""
     _job_id_ok "$3" || error "message $1 names a job that is no job id: $(_cs_plain_name "$3" 60); nothing queued"
     [ -n "$member" ] || error "message $1 carries job $2/$3, and cs cannot tell which session accepts it; nothing queued"
-    ( _job_check_takeable "$2" "$3" "$member" ) \
-        || error "message $1 carries job $2/$3, which $member cannot take; nothing queued"
+    ( _job_check_takeable "$2" "$3" "$member" mail ) || rc=$?
+    case "$rc" in
+        0) ;;
+        3) error "fenced job $2/$3 cannot be accepted in process; close and reopen $member to take it" ;;
+        *) error "message $1 carries job $2/$3, which $member cannot take; nothing queued" ;;
+    esac
     folder="$SESSIONS_ROOT/$member"
     rec=$(cs_checkout_writer "$folder" "$member") || rc=$?
+    [ "$rc" != 0 ] || _claim_refuse_fenced "$member" "$rec"
     kind="" f1="" f2=""
     [ -z "$rec" ] || IFS=$'\037' read -r kind f1 f2 _ <<< "$rec"
     case "$rc:$kind" in
@@ -264,7 +269,8 @@ _queue_accept_take_job() {  # message id, group, job
     if ! ( _claim_take "$key" "$2" "$3" mail "$member" ); then
         if [ -n "$published" ]; then
             rc=0
-            rec=$(cs_checkout_claim "$folder") || rc=$?
+            rec=$(cs_checkout_claims "$folder") || rc=$?
+            rec=$(_claim_select "$rec" claim "$2" "$3") || rec=""
             case "$rc:$rec" in
                 0:claim$'\037'"$2"$'\037'"$3"$'\037'*$'\037'-$'\037'*)
                     ( _claim_release "$key" "$2" "$3" ) \

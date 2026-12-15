@@ -6059,4 +6059,24 @@ run_test test_run_queue_record_that_cannot_be_written_reaches_the_give_up
 run_test test_run_rotation_deadline_wakes_the_run
 run_test test_run_end_stops_its_rotations_deadline_timers
 run_test test_queue_log_prints_the_runs_events
+test_fenced_accept_requires_reopen() (
+    local out rc=0 group
+    _qs_session game || return 1
+    SESSIONS_ROOT="$CS_SESSIONS_ROOT"
+    group="$SESSIONS_ROOT/studio/.cs/local"
+    mkdir -p "$group/group" "$group/jobs/paint" || return 1
+    printf 'game\n' > "$group/group/members" || return 1
+    printf 'member: game\nmode: write\nself: no\nfenced: yes\nwrite: art/\ncreated: 1\n' > "$group/jobs/paint/job" || return 1
+    source "$SCRIPT_DIR/../lib/02-shared.sh" || return 1
+    source "$SCRIPT_DIR/../lib/54-groups.sh" || return 1
+    source "$SCRIPT_DIR/../lib/55-queue.sh" || return 1
+    error() { printf 'Error: %s\n' "$1" >&2; exit 1; }
+    out=$(_queue_accept_take_job note studio paint 2>&1) || rc=$?
+    assert_eq 1 "$rc" "no in-process acceptance" || return 1
+    assert_eq "Error: fenced job studio/paint cannot be accepted in process; close and reopen game to take it" "$out" "fresh launch required" || return 1
+    assert_not_exists "$SESSIONS_ROOT/.checkouts" "no claim published" || return 1
+)
+
+run_test test_fenced_accept_requires_reopen
+
 report_results

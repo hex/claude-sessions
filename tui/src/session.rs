@@ -1791,6 +1791,20 @@ fn first_field<'a>(text: &'a str, key: &str) -> &'a str {
     text.lines().filter_map(|line| line.strip_prefix(key)).find(|value| !value.is_empty()).unwrap_or("")
 }
 
+/// Missing roots are empty. Never follow a link at either level of the walk.
+fn claim_entries(dir: &Path) -> Result<Vec<PathBuf>, PathBuf> {
+    match dir.symlink_metadata() {
+        Ok(meta) if meta.is_dir() && dir.join(".").symlink_metadata().is_ok() => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        _ => return Err(dir.to_owned()),
+    }
+    let mut entries: Vec<PathBuf> = fs::read_dir(dir)
+        .and_then(|listing| listing.map(|entry| entry.map(|e| e.path())).collect())
+        .map_err(|_| dir.to_owned())?;
+    entries.sort();
+    Ok(entries)
+}
+
 /// The first live claim under `<root>/.checkouts` whose member is the
 /// session at `path` (its sessions-root entry is the same folder), as
 /// `(group, job, claim folder)`; `Ok(None)` when none is. A stale claim,
@@ -1802,22 +1816,24 @@ fn first_field<'a>(text: &'a str, key: &str) -> &'a str {
 /// `_claims_naming_member` in lib/54-checkouts.sh, through `_claim_folders`
 /// and `_claim_read`.
 fn claim_naming_member(root: &Path, path: &Path) -> Result<Option<(String, String, PathBuf)>, PathBuf> {
-    let checkouts = root.join(".checkouts");
-    let Ok(meta) = checkouts.symlink_metadata() else { return Ok(None) };
-    // A stat through the folder needs its search permission, as _claim_folders' -x test does.
-    if !meta.is_dir() || checkouts.join(".").symlink_metadata().is_err() {
-        return Err(checkouts);
-    }
-    let mut entries: Vec<std::ffi::OsString> = fs::read_dir(&checkouts)
-        .and_then(|listing| listing.map(|entry| entry.map(|e| e.file_name())).collect())
-        .map_err(|_| checkouts.clone())?;
-    entries.sort();
-    for entry in entries {
-        if !entry.to_str().is_some_and(checkout_key_ok) {
+    let mut dirs = Vec::new();
+    for dir in claim_entries(&root.join(".checkouts"))? {
+        if !dir.file_name().and_then(|n| n.to_str()).is_some_and(checkout_key_ok) {
             continue;
         }
-        let dir = checkouts.join(&entry);
-        if !dir.symlink_metadata().is_ok_and(|m| m.is_dir()) || fs::read_dir(&dir).is_err() {
+        if !dir.symlink_metadata().is_ok_and(|m| m.is_dir()) || dir.join(".").symlink_metadata().is_err() || fs::read_dir(&dir).is_err() {
+            return Err(dir);
+        }
+        let fenced = dir.join("fenced");
+        dirs.push((dir, false));
+        for peer in claim_entries(&fenced)? {
+            if peer.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.contains('@')) {
+                dirs.push((peer, true));
+            }
+        }
+    }
+    for (dir, fenced) in dirs {
+        if fenced && (!dir.symlink_metadata().is_ok_and(|m| m.is_dir()) || fs::read_dir(&dir).is_err()) {
             return Err(dir);
         }
         let claim = dir.join("claim");
@@ -1845,7 +1861,8 @@ fn claim_naming_member(root: &Path, path: &Path) -> Result<Option<(String, Strin
             || !claim_field_ok(member)
             || !(taker.is_empty() || claim_field_ok(&taker))
             || first_field(&text, "path: ").is_empty()
-            || !job_id_ok(job);
+            || !job_id_ok(job)
+            || (fenced && dir.file_name().and_then(|n| n.to_str()) != Some(format!("{group}@{job}").as_str()));
         if broken {
             if !claim_field_ok(member) || same_file(&root.join(member), path) {
                 return Err(dir);
@@ -3784,6 +3801,40 @@ mod tests {
         remove_session_path(&root, "busy", &dir, grants).unwrap();
         assert!(!dir.exists(), "granted the live lock, the removal goes ahead");
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn claim_naming_member_reports_the_unsearchable_key_before_its_children() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = std::env::temp_dir().join(format!("cs-fenced-key-{}", std::process::id()));
+        let key = root.join(".checkouts/1-2");
+        fs::create_dir_all(key.join("fenced")).unwrap();
+        fs::set_permissions(&key, fs::Permissions::from_mode(0o600)).unwrap();
+        let searchable = key.join("fenced").symlink_metadata().is_ok();
+        let found = claim_naming_member(&root, &root.join("game"));
+        fs::set_permissions(&key, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::remove_dir_all(&root).unwrap();
+        if !searchable {
+            assert_eq!(found, Err(key));
+        }
+    }
+
+    #[test]
+    fn claim_naming_member_walks_fenced_siblings() {
+        let root = std::env::temp_dir().join(format!("cs-fenced-member-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let game = root.join("game");
+        let fenced = root.join(".checkouts/1-2/fenced");
+        fs::create_dir_all(game.join(".cs")).unwrap();
+        for (job, member) in [("art", "art"), ("paint", "game")] {
+            fs::create_dir_all(root.join("studio/.cs/local/jobs").join(job)).unwrap();
+            let dir = fenced.join(format!("studio@{job}"));
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("claim"), format!("group: studio\njob: {job}\nmember: {member}\npath: /game\n")).unwrap();
+        }
+        let found = claim_naming_member(&root, &game);
+        fs::remove_dir_all(&root).unwrap();
+        assert_eq!(found, Ok(Some(("studio".into(), "paint".into(), fenced.join("studio@paint")))));
     }
 
     // `cs -rm` refuses a member that a live claim names, whatever it is

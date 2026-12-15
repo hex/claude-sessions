@@ -560,13 +560,14 @@ _job_id_ok() {  # id
 # hold is missing or malformed. Called directly; prints nothing.
 _job_record() {  # group dir, id
     local file="$1/.cs/local/jobs/$2/job" line
-    _JOB_MEMBER="" _JOB_MODE="" _JOB_SELF="" _JOB_CREATED=""
+    _JOB_MEMBER="" _JOB_MODE="" _JOB_SELF="" _JOB_CREATED="" _JOB_FENCED=no
     _JOB_WRITES=()
     _job_id_ok "$2" && [ -f "$file" ] && [ ! -L "$file" ] || return 1
     while IFS= read -r line || [ -n "$line" ]; do
         case "$line" in
             "member: "?*) _JOB_MEMBER="${line#member: }" ;;
             "mode: "?*) _JOB_MODE="${line#mode: }" ;;
+            "fenced: yes") _JOB_FENCED=yes ;;
             "self: "?*) _JOB_SELF="${line#self: }" ;;
             "write: "?*) _JOB_WRITES+=("${line#write: }") ;;
             "created: "?*) _JOB_CREATED="${line#created: }" ;;
@@ -677,7 +678,7 @@ _job_list() {  # --porcelain
         state=$(_job_state "$_GROUP_DIR" "$id") || rc=$?
         case "$rc" in
             0) ;;
-            2) error "cs -group jobs: cs cannot read the claims, as $state cannot be read, so the state of job $id is unknown" ;;
+            2) error "cs -group jobs: cs cannot read the claims, as $(_claim_walk_problem "$state") cannot be read, so the state of job $id is unknown" ;;
             *) state=broken ;;
         esac
         route=$(_job_last_route "$_GROUP_DIR" "$id")
@@ -693,7 +694,8 @@ _job_text() {  # member, mode, self, created, write-set path...
     local w
     printf 'member: %s\nmode: %s\nself: %s\n' "$1" "$2" "$3"
     local created="$4"
-    shift 4
+    if [ "$5" = yes ]; then printf 'fenced: yes\n'; fi
+    shift 5
     for w in "$@"; do
         printf 'write: %s\n' "$w"
     done
@@ -701,7 +703,7 @@ _job_text() {  # member, mode, self, created, write-set path...
 }
 
 _job_new() {
-    local member="" mode="" self=no brief="" folder why top rel id jobdir now w rec key lock lock_rc=0 lock_why
+    local fenced=no member="" mode="" self=no brief="" folder why top rel id jobdir now w rec key lock lock_rc=0 lock_why
     local -a writes=()
     local usage="Usage: cs -group job-new --member <m> --mode write|read (--write <path>)... [--self] --brief <file>"
     while [ $# -gt 0 ]; do
@@ -716,6 +718,7 @@ _job_new() {
                 esac
                 shift 2
                 ;;
+            --fenced) fenced=yes; shift ;;
             --self) self=yes; shift ;;
             *) error "$usage" ;;
         esac
@@ -758,6 +761,18 @@ _job_new() {
                 || error "cs -group job-new: $w lies in a record cs keeps under the sessions root ($SESSIONS_ROOT), which a job never commits"
         done
     fi
+    if [ "$fenced" = yes ]; then
+        [ "$mode" = write ] || error "cs -group job-new: a fenced job needs write mode"
+        for w in "${writes[@]}"; do
+            [ "$w" != . ] || error "cs -group job-new: a fenced job cannot reserve the whole checkout (.)"
+        done
+        [ "$(_fence_platform)" = darwin ] || error "cs -group job-new: fenced jobs require working sandbox-exec on macOS (platform $(uname -s))"
+        [ "$self" = no ] || error "cs -group job-new: fenced self jobs need a dedicated launch and are disabled"
+        rec=$(cs_checkout_key "$folder") || error "cannot identify the checkout of $member"
+        _claim_fenced_repo "${rec%%$'\037'*}" "$top" "$member" || exit 1
+        rec=$(cs_checkout_claims "$folder") || { [ "$?" != 2 ] || error "cannot read claims on $top$(_claim_fenced_detail "$rec")"; }
+        _claim_check_sessions "$top" "$_GROUP_NAME" "$rec"
+    fi
     if [ "$self" = yes ]; then
         _job_refuse_writer "$member" "$folder"
     fi
@@ -787,7 +802,7 @@ _job_new() {
         _cs_unlock "$lock"
         error "cs -group job-new: cannot make $jobdir"
     fi
-    if ! ( set -C; _job_text "$member" "$mode" "$self" "$now" ${writes[@]+"${writes[@]}"} > "$jobdir/job" ) 2>/dev/null; then
+    if ! ( set -C; _job_text "$member" "$mode" "$self" "$now" "$fenced" ${writes[@]+"${writes[@]}"} > "$jobdir/job" ) 2>/dev/null; then
         _cs_unlock "$lock"
         error "cs -group job-new: $jobdir/job exists or cannot be written; no job made"
     fi
@@ -815,6 +830,28 @@ _job_new() {
     printf '%s\n' "$id"
 }
 
+# Record the generation before staging the seed. A token from an older
+# publication cannot take a later reservation of the same job.
+_job_spawn_generation() {  # job dir, token
+    local route generation token last=""
+    [ -n "$2" ] && [ -f "$1/sent" ] || return 1
+    while IFS=$'\t' read -r _ route generation token; do
+        [ "$route" = spawn ] || continue
+        last=""
+        if [ "$token" = "$2" ]; then last="$generation"; fi
+    done < "$1/sent"
+    [ -n "$last" ] || return 1
+    printf '%s\n' "$last"
+}
+
+_job_publish_fenced() (  # key, top, group, id, member, writes...
+    # The subshell EXIT trap must outlive the function locals on Bash 3.2.
+    _job_grants_file=$(mktemp "${TMPDIR:-/tmp}/cs-grants.XXXXXX") || error "cannot stage writes for $3/$4"
+    trap 'rm -f -- "${_job_grants_file:?}"' EXIT
+    printf '%s\0' "${@:6}" > "$_job_grants_file" || error "cannot stage writes for $3/$4"
+    _claim_publish "$1" "$2" "$3" "$4" "$5" --fenced "$_job_grants_file"
+)
+
 # Sends job <id> to its member (architecture 4.6). The member's checkout
 # with no writer, or held only by this job's claim with no session running
 # behind it, and the member's yes to being spawned with a job: spawn.
@@ -835,7 +872,7 @@ _job_send() {  # id
     state=$(_job_state "$_GROUP_DIR" "$id") || rc=$?
     case "$rc" in
         0) ;;
-        2) error "cs -group job-send: cs cannot read the claims, as $state cannot be read, so the state of job $id is unknown" ;;
+        2) error "cs -group job-send: cs cannot read the claims, as $(_claim_walk_problem "$state" walk), so the state of job $id is unknown" ;;
         *) error "cs -group job-send: the record of job $id is broken" ;;
     esac
     case "$state" in
@@ -844,19 +881,38 @@ _job_send() {  # id
     esac
     _group_has_member "$_JOB_MEMBER" || error "cs -group job-send: $_JOB_MEMBER is not a member of $_GROUP_NAME"
     folder=$(_group_member_folder "$_JOB_MEMBER") || error "cs -group job-send: $_JOB_MEMBER cannot take a job: $folder"
+    if [ "$_JOB_FENCED" = yes ]; then
+        _claim_check_incomplete "$_JOB_MEMBER"
+    fi
     _job_send_take_back_seed "$jobdir" "$_JOB_MEMBER"
     writer=$(cs_checkout_writer "$folder" "$_GROUP_NAME") || wrc=$?
-    case "$wrc:$writer" in
-        1:* | 3:*) spawn=1 ;;
-        0:claim$'\037'"$_GROUP_NAME"$'\037'"$id"$'\037'*)
-            # The job's own claim stands in front of the session check in
-            # cs_checkout_writer: a member that runs behind it gets mail.
-            held=1
-            cs_session_running "$_JOB_MEMBER" || spawn=1
-            ;;
-        0:*) ;;
-        *) error "cs -group job-send: cs could not tell who writes in $folder; job $id is not sent" ;;
-    esac
+    local generation="" dir route=spawn
+    if [ "$_JOB_FENCED" = yes ]; then
+        local sessions session
+        [ "$wrc" != 2 ] || error "cs -group job-send: cs could not tell who writes in $folder$(_claim_fenced_detail "$writer"); job $id is not sent"
+        sessions=$(cs_checkout_sessions "$folder") || error "cannot list running sessions in $folder"
+        while IFS= read -r session; do
+            [ -n "$session" ] && [ "$SESSIONS_ROOT/$session" -ef "$folder" ] || continue
+            _job_send_mail "$jobdir" "$id"
+            return 0
+        done <<< "$sessions"
+        _group_consents "$_GROUP_NAME" "$_JOB_MEMBER" || error "cs -group job-send: $_JOB_MEMBER has not consented to spawn for fenced job $_GROUP_NAME/$id. In $_GROUP_NAME, close all open jobs for $_JOB_MEMBER, including this one (cs -group job-close $id), then cs -group rm $_JOB_MEMBER. Run cs -group add $_JOB_MEMBER --consent yes and recreate this job with cs -group job-new."
+        if _claim_select "$writer" fenced "$_GROUP_NAME" "$id" >/dev/null; then held=1; fi
+        spawn=1
+    else
+        [ "$wrc" != 0 ] || _claim_refuse_fenced "$_JOB_MEMBER" "$writer"
+        case "$wrc:$writer" in
+            1:* | 3:*) spawn=1 ;;
+            0:claim$'\037'"$_GROUP_NAME"$'\037'"$id"$'\037'*)
+                # The job's own claim stands in front of the session check in
+                # cs_checkout_writer: a member that runs behind it gets mail.
+                held=1
+                cs_session_running "$_JOB_MEMBER" || spawn=1
+                ;;
+            0:*) ;;
+            *) error "cs -group job-send: cs could not tell who writes in $folder$(_claim_fenced_detail "$writer"); job $id is not sent" ;;
+        esac
+    fi
     _group_consents "$_GROUP_NAME" "$_JOB_MEMBER" || spawn=""
     if [ -z "$spawn" ]; then
         _job_send_mail "$jobdir" "$id"
@@ -865,22 +921,33 @@ _job_send() {  # id
     rec=$(cs_checkout_key "$folder") || error "cs -group job-send: cs cannot read the checkout of $folder; job $id is not sent"
     key="${rec%%$'\037'*}"
     top="${rec#*$'\037'}"
-    ( _claim_publish "$key" "$top" "$_GROUP_NAME" "$id" "$_JOB_MEMBER" ) \
-        || error "cs -group job-send: job $id is not sent"
+    if [ "$_JOB_FENCED" = yes ]; then
+        if [ -z "$held" ]; then
+            _job_publish_fenced "$key" "$top" "$_GROUP_NAME" "$id" "$_JOB_MEMBER" "${_JOB_WRITES[@]}" \
+                || error "cs -group job-send: job $id is not sent"
+        fi
+        key="$key/fenced/$_GROUP_NAME@$id"
+        dir=$(_claim_dir "$key") && generation=$(_claim_generation "$dir") \
+            || error "cannot verify the fenced reservation for $_GROUP_NAME/$id"
+        route="$route"$'\t'"$generation"
+    else
+        ( _claim_publish "$key" "$top" "$_GROUP_NAME" "$id" "$_JOB_MEMBER" ) \
+            || error "cs -group job-send: job $id is not sent"
+    fi
     if ! token=$(_spawn_new_token); then
-        _job_send_unpublish "$held" "$folder" "$key" "$id"
+        _job_send_unpublish "$held" "$folder" "$key" "$id" "$generation"
         error "cs -group job-send: cs could not read 16 random bytes from /dev/urandom; job $id is not sent"
     fi
     # The attempt and its token are in sent before anything is staged, so
     # a send again finds the seed of a spawn that stopped anywhere after.
-    if ! cs_append_inside "$jobdir/sent" printf '%s\t%s\t%s\n' "$(date +%s)" spawn "$token"; then
-        _job_send_unpublish "$held" "$folder" "$key" "$id"
+    if ! cs_append_inside "$jobdir/sent" printf '%s\t%s\t%s\n' "$(date +%s)" "$route" "$token"; then
+        _job_send_unpublish "$held" "$folder" "$key" "$id" "$generation"
         error "cs -group job-send: cs cannot write $jobdir/sent; job $id is not sent"
     fi
     if ! ( _SPAWN_GIVEN_TOKEN="$token"
            export CLAUDE_SESSION_NAME="$_GROUP_NAME"
            run_spawn "$_JOB_MEMBER" --job "$id" --brief "$jobdir/brief.md" ); then
-        _job_send_unpublish "$held" "$folder" "$key" "$id"
+        _job_send_unpublish "$held" "$folder" "$key" "$id" "$generation"
         error "cs -group job-send: the spawn of $_JOB_MEMBER failed; job $id is not taken, and job-send $id sends it again"
     fi
     info "$_GROUP_NAME: job $id sent to $_JOB_MEMBER by spawn."
@@ -893,7 +960,11 @@ _job_send() {  # id
 # which takes the job. A send that fails exits in _mail_send, before sent.
 _job_send_mail() {  # job dir, id
     local body
-    body="Job $_GROUP_NAME/$2: read the brief at $1/brief.md, change only its write set, commit only with cs -commit-paths --job $_GROUP_NAME/$2, then report with cs -msg $_GROUP_NAME -k result \"$2: <what landed>\""
+    if [ "$_JOB_FENCED" = yes ]; then
+        body="Fenced job $_GROUP_NAME/$2: close and reopen $_JOB_MEMBER to take it. Ask $_GROUP_NAME to resend after you close $_JOB_MEMBER."
+    else
+        body="Job $_GROUP_NAME/$2: read the brief at $1/brief.md, change only its write set, commit only with cs -commit-paths --job $_GROUP_NAME/$2, then report with cs -msg $_GROUP_NAME -k result \"$2: <what landed>\""
+    fi
     _MAIL_SENT_ID=""
     _MAIL_JOB_ID="$2"
     CLAUDE_SESSION_NAME="$_GROUP_NAME" _mail_send "$_JOB_MEMBER" --kind task "$body"
@@ -934,8 +1005,14 @@ _job_send_take_back_seed() {  # job dir, member
 _job_send_unpublish() {  # held, folder, key, id
     local rec rc=0
     [ -z "$1" ] || return 0
-    rec=$(cs_checkout_claim "$2") || rc=$?
+    if [ -n "${5:-}" ]; then
+        ( _claim_release "$3" "$_GROUP_NAME" "$4" "$5" ) \
+            || printf '%s\n' "cs -group job-send: fenced reservation for $_GROUP_NAME/$4 stays" >&2
+        return 0
+    fi
+    rec=$(cs_checkout_claims "$2") || rc=$?
     [ "$rc" = 0 ] || return 0
+    rec=$(_claim_select "$rec" claim "$_GROUP_NAME" "$4") || return 0
     case "$rec" in
         claim$'\037'"$_GROUP_NAME"$'\037'"$4"$'\037'*$'\037'-$'\037'*) ;;
         *) return 0 ;;
@@ -958,6 +1035,7 @@ _job_unmake() {  # job dir
 _job_refuse_writer() {  # member, folder
     local rec rc=0
     rec=$(cs_checkout_writer "$2" "$_GROUP_NAME") || rc=$?
+    [ "$rc" != 0 ] || _claim_refuse_fenced "$1" "$rec"
     case "$rc" in
         1) ;;
         0)
@@ -975,7 +1053,7 @@ _job_refuse_writer() {  # member, folder
         3) ;;
         *)
             case "$rec" in
-                broken$'\037'*) error "cs -group job-new: cs could not tell who writes in $2: the claim in ${rec#broken$'\037'} is unreadable or lacks a line" ;;
+                broken$'\037'*) error "cs -group job-new: cs could not tell who writes in $2: $(_claim_walk_problem "${rec#broken$'\037'}" claim)" ;;
                 ps$'\037'*) error "cs -group job-new: cs could not list processes with ps, so it cannot tell who writes in $2" ;;
             esac
             error "cs -group job-new: cs could not tell who writes in $2"
@@ -1000,6 +1078,16 @@ _job_check_takeable() {  # group, id, member
     _job_record "$gdir" "$2" || error "job $1/$2: $1 has no such job"
     [ "$_JOB_MEMBER" = "$3" ] || error "job $1/$2 is for $_JOB_MEMBER, not $3"
     ! _job_closed "$gdir/.cs/local/jobs/$2" || error "job $1/$2 is closed"
+    if [ "$_JOB_FENCED" = yes ]; then
+        [ "${4:-}" != mail ] || return 3
+        if [ "${4:-}" = launch ]; then
+            [ "${_CS_FENCED_OPEN:-}" = "$1/$2" ] || error "fenced job $1/$2 has no matching reservation"
+        else
+            [ "${4:-}" = spawn ] || error "fenced job $1/$2 needs a fresh launch"
+        fi
+        _job_spawn_generation "$gdir/.cs/local/jobs/$2" "${5:-}" >/dev/null \
+            || error "fenced job $1/$2 needs its own spawn window"
+    fi
 }
 
 _job_close_verb() {  # <id> --as done|failed|abandoned
@@ -1020,10 +1108,20 @@ _job_close_verb() {  # <id> --as done|failed|abandoned
 # job <group>/<id>, closed as <outcome>; errors at the first that stays, so
 # the next close of the job releases the rest.
 _job_close_release_all() {  # group, id, outcome, claims
-    local d
+    local d ref last seed
+    if [ "$3" = abandoned ] && [ "$_JOB_FENCED" = yes ]; then
+        seed="$SESSIONS_ROOT/.spawn/$_JOB_MEMBER.seed"
+        last=$(_job_last_spawn_token "$SESSIONS_ROOT/$1/.cs/local/jobs/$2")
+        if [ -n "$last" ] && [ -f "$seed" ] && [ ! -L "$seed" ] \
+            && [ "$(sed -n 2p "$seed")" = "$1"$'\t'"$2" ]; then
+            _spawn_take_back_seed "$_JOB_MEMBER" "$last" 2>/dev/null \
+                || warn "Cannot remove $seed for $1/$2. Restore write access to its directory. Only if the seed still matches the abandoned job and its last spawn token, run rm -- $(printf '%q' "$seed")" >&2
+        fi
+    fi
     while IFS= read -r d; do
         [ -n "$d" ] || continue
-        ( _claim_release "${d##*/}" "$1" "$2" ) \
+        ref=$(_claim_ref_of "$d") || error "invalid claim folder: $d"
+        ( _claim_release "$ref" "$1" "$2" ) \
             || error "job $1/$2 is closed as $3, but its claim on $_JOB_MEMBER's checkout stays; run cs -group job-close $2 again to release it"
     done <<< "$4"
 }
@@ -1075,25 +1173,25 @@ _job_close_lock_state() {  # lock file
 # scratch folder's trap stays its own; called directly.
 _job_close() (  # group, id, asked outcome
     local group="$1" id="$2" asked="$3" gdir="$SESSIONS_ROOT/$1" jobdir dir="" rc=0 top="" ctop gone="" lock=""
-    local key="" outcome reasons="" sha p line n=0 shown why claims="" d nclaims=0
+    local outcome reasons="" sha p line n=0 shown why claims="" d nclaims=0
     jobdir="$gdir/.cs/local/jobs/$id"
     unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
-    # Every git the close runs, and every child its hooks leave running (an
-    # fsmonitor hook's), runs with descriptor 9 closed: once the close holds
-    # the helper's lock there, nothing may outlive the close holding it. git
-    # runs by its path, as bash 3.2 hands a command run through the command
-    # builtin a copy of a descriptor its redirection closes.
-    if _job_close_git=$(type -P git) && [ -n "$_job_close_git" ]; then
-        git() {
-            "$_job_close_git" "$@" 9>&-
-        }
-    fi
+    _claim_guard_git
+    trap '_cs_unlock "${_CS_LOCK_HELD:-}"' EXIT
     _job_record "$gdir" "$id" || error "cs -group job-close: $group has no job $id"
+    # Serialize discovery with reservation. If there is no claim yet,
+    # keep the mutex through outcome so no publisher can miss the close.
+    local publication_lock=""
+    if [ "$_JOB_FENCED" = yes ]; then
+        publication_lock=$(_claims_root) || error "cannot read claims for $group/$id"
+        publication_lock="$publication_lock/.mutex.lock"
+        _cs_lock "$publication_lock" 10 || error "cannot lock $publication_lock to close $group/$id"
+    fi
     claims=$(_claim_naming_job "$group" "$id") || rc=$?
     case "$rc" in
         0) ;;
         1) claims="" ;;
-        *) error "cs -group job-close: cs cannot read the claims, as $claims cannot be read; job $group/$id stays open" ;;
+        *) error "cs -group job-close: cs cannot read the claims, as $(_claim_walk_problem "$claims" walk); job $group/$id stays open" ;;
     esac
     # The facts come from the claim whose path still keys to its folder,
     # else the first; every claim naming the job is released.
@@ -1105,7 +1203,10 @@ _job_close() (  # group, id, asked outcome
             dir="$d"
         fi
     done <<< "$claims"
-    [ -z "$dir" ] || key="${dir##*/}"
+    if [ -n "$dir" ] && [ -n "$publication_lock" ]; then
+        _cs_unlock "$publication_lock"
+        publication_lock=""
+    fi
     # A cs -commit-paths call holds the checkout's helper lock until its
     # commit is recorded; the close holds it from before it reads the
     # claim's facts until outcome is written, then lets it go, so the
@@ -1147,7 +1248,7 @@ _job_close() (  # group, id, asked outcome
     # _commit_paths_minus, shared with cs -commit-paths, makes its sorted
     # lists in _commit_paths_scratch.
     _commit_paths_scratch=$(mktemp -d "${TMPDIR:-/tmp}/cs-job-close.XXXXXX") || error "cannot make a scratch folder"
-    trap 'rm -rf -- "$_commit_paths_scratch"' EXIT
+    trap '_cs_unlock "${_CS_LOCK_HELD:-}"; rm -rf -- "$_commit_paths_scratch"' EXIT
     local tmp="$_commit_paths_scratch"
     : > "$tmp/new"
     : > "$tmp/commits"
@@ -1281,6 +1382,7 @@ _job_close() (  # group, id, asked outcome
     cs_write_atomic "$jobdir/outcome" cat -- "$tmp/outcome" \
         || error "cs -group job-close: cannot write $jobdir/outcome; job $group/$id stays open and holds its claim"
     _cs_unlock "$lock"
+    _cs_unlock "$publication_lock"
     _job_close_release_all "$group" "$id" "$outcome" "$claims"
     info "$group: job $id closed as $outcome."
     [ "$nclaims" -le 1 ] || info "$group: cs released the $nclaims claims that named job $id."
