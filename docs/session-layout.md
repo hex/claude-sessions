@@ -225,6 +225,10 @@ leaves out changes under vault mounts and in-repository vault targets of
 both the root session and its members. Before the first commit, the
 snapshot starts empty. If cs cannot check the sessions directory or an
 entry in it, it skips that root snapshot. A dangling link is harmless.
+After a case-only rename, cs excludes the member under its disk, index
+and committed spellings. Ambiguous spellings stop the root snapshot and
+require per-file recovery. If Git cannot determine the base commit, cs
+keeps the previous snapshot.
 
 The snapshot commit records the base commit in `cs-base:` when one exists.
 Each `cs-nested:` line names an excluded member folder and each
@@ -242,6 +246,9 @@ change.
 
 Restoring can overwrite current edits in the saved scope. It leaves files
 deleted in the snapshot in place and lists those deletions separately.
+The command checks out the exact commit you reviewed. If a file would
+have to replace a directory or vice versa, cs asks you to restore per
+file. When every change is a deletion, cs offers only discard.
 Discarding removes the inspected snapshot reference without changing
 working files.
 
