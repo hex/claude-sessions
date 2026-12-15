@@ -97,6 +97,7 @@ _commit_paths_main() {
     _commit_paths_peers=()
     _commit_paths_fenced=""
     _commit_paths_reviewed=""
+    _commit_paths_operation=""
     _commit_paths_claim=""
     _commit_paths_claim_ref=""
     _commit_paths_sha=""
@@ -350,9 +351,9 @@ _commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, its bran
         cmp -s "$copy" "$_commit_paths_operation/index" || error "index changed since fenced intent"
     else
         cp -- "$index" "$tmp/expected.index" \
-        && _commit_paths_stage_named "$tmp/expected.index" "$tmp" \
-        && _commit_paths_entries "$tmp/expected.index" "$tmp/named" > "$tmp/expected" \
-        || error "git cannot read the named paths into a scratch index; nothing committed"
+            && _commit_paths_stage_named "$tmp/expected.index" "$tmp" \
+            && _commit_paths_entries "$tmp/expected.index" "$tmp/named" > "$tmp/expected" \
+            || error "git cannot read the named paths into a scratch index; nothing committed"
     fi
     # The branches and HEAD before any hook can run: the undo moves only
     # what this reading allows (_commit_paths_rewind).
