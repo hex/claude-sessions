@@ -2310,4 +2310,19 @@ test_fenced_setup_refusal() (
 
 run_test test_fenced_setup_refusal
 
+test_fenced_broken_pipe() (
+    _parallel_jobs || return 1
+    local rc=0 parent
+    parent=$(git -C "$REPO" rev-parse HEAD) || return 1
+    echo game > "$REPO/code/c.txt"
+    _name code/c.txt
+    "$CS_BIN" -commit-paths -m game --job studio/game < "$TEST_TMPDIR/named" 2>"$TEST_TMPDIR/err" | : || rc=$?
+    assert_eq 141 "$rc" "closed SHA reader" || return 1
+    assert_eq "$parent" "$(git -C "$REPO" rev-parse HEAD^)" "commit stands" || return 1
+    assert_eq "fenced publication stopped at studio/game; review the checkout before using --accept-head" "$(tail -1 "$TEST_TMPDIR/err")" "signal warning" || return 1
+    assert_file_exists "$(_receipt_store)/active" "interrupted publication stays active" || return 1
+)
+
+run_test test_fenced_broken_pipe
+
 report_results
