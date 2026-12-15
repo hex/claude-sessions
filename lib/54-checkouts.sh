@@ -1688,6 +1688,9 @@ _claim_check_incomplete() {  # member
     [ ! -e "$dir/taken" ] && [ ! -L "$dir/taken" ] && [ -n "$generation" ] \
         && [ "$(_claim_generation "$dir")" = "$generation" ] \
         && [ "$(_claim_matching_token "$dir" "$generation")" = "$token" ] || return 0
+    if [ ! -d "$SESSIONS_ROOT/${owner%@*}/.cs/local/jobs/${owner#*@}" ]; then
+        error "fenced take of ${owner%@*}/${owner#*@} is stale (its job folder is gone); $(_claim_stale_recovery "$dir")"
+    fi
     error "fenced take of ${owner%@*}/${owner#*@} is incomplete. Do not retry or re-send. If the attempt has stopped and the job is not taken, run cs -group job-close ${owner#*@} --as abandoned in ${owner%@*}. This closes the job. Create it again with cs -group job-new."
 }
 
