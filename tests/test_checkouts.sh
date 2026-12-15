@@ -822,4 +822,19 @@ test_claim_path_guards() (
 
 run_test test_claim_path_guards
 
+test_fenced_claim_name_mismatch() (
+    _load_claim_reader || return 1
+    local folder="$SESSIONS_ROOT/game" base dir out rc=0
+    mkdir -p "$folder" "$SESSIONS_ROOT/studio/.cs/local/jobs/art" || return 1
+    base="$SESSIONS_ROOT/.checkouts/$(_checkout_key "$folder")"
+    _stage_fenced_claim art || return 1
+    dir="$base/fenced/game@paint"
+    mv "$base/fenced/studio@art" "$dir" || return 1
+    out=$(_claim_read "$dir") || rc=$?
+    assert_eq 2 "$rc" "claim names a different group and job" || return 1
+    assert_eq $'broken\037'"$dir" "$out" "name the mismatched folder" || return 1
+)
+
+run_test test_fenced_claim_name_mismatch
+
 report_results
