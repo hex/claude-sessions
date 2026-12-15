@@ -420,4 +420,79 @@ run_test test_spawn_into_a_link_to_a_running_session_names_the_session_that_runs
 run_test test_spawn_into_a_linked_session_typed_in_another_case_is_the_session_itself
 run_test test_every_record_cs_keeps_under_the_sessions_root_is_one_status_drops
 
+_load_claim_reader() {
+    SESSIONS_ROOT="$CS_SESSIONS_ROOT"
+    error() { exit 1; }
+    source "$SCRIPT_DIR/../lib/02-shared.sh" || return 1
+    source "$SCRIPT_DIR/../lib/25-deps.sh" || return 1
+    source "$SCRIPT_DIR/../lib/54-groups.sh" || return 1
+    source "$SCRIPT_DIR/../lib/54-checkouts.sh" || return 1
+}
+
+test_claim_references() (
+    _load_claim_reader || return 1
+    local ref rc
+    for ref in 1-2 1-2/fenced/studio@art; do
+        rc=0
+        _claim_ref_ok "$ref" || rc=$?
+        assert_eq 0 "$rc" "valid reference $ref" || return 1
+        assert_eq "$ref" "$(_claim_ref_of "$(_claim_dir "$ref")")" "round trip" || return 1
+        assert_eq 1-2 "$(_claim_key_of "$ref")" "checkout key" || return 1
+    done
+    for ref in .. /1-2 1-2//fenced/studio@art game/fenced/studio@art 1-2/fenced \
+        1-2/fenced/.studio@art 1-2/fenced/studio@.. 1-2/fenced/studio@a@b 1-2/fenced/studio@art/; do
+        rc=0
+        _claim_ref_ok "$ref" || rc=$?
+        assert_eq 1 "$rc" "invalid reference $ref" || return 1
+    done
+    assert_eq "$SESSIONS_ROOT/.checkouts/1-2" "$(_claim_head_dir 1-2)" "exclusive head" || return 1
+    assert_eq "$SESSIONS_ROOT/.checkouts/1-2/fenced" "$(_claim_head_dir 1-2/fenced/studio@art)" "shared head" || return 1
+)
+
+_stage_fenced_claim() {
+    local dir="$base/fenced/studio@$1"
+    mkdir -p "$dir" || return 1
+    printf 'group: studio\njob: %s\nmember: game\npath: %s\n' "$1" "$folder" > "$dir/claim"
+}
+
+test_one_fenced_claim() (
+    _load_claim_reader || return 1
+    local folder="$SESSIONS_ROOT/game" base out rc=0 us=$'\037'
+    mkdir -p "$folder" "$SESSIONS_ROOT/studio/.cs/local/jobs/art" || return 1
+    base="$SESSIONS_ROOT/.checkouts/$(_checkout_key "$folder")"
+    _stage_fenced_claim art || return 1
+    out=$(cs_checkout_claims "$folder") || rc=$?
+    assert_eq 0 "$rc" "one live claim" || return 1
+    assert_eq "fenced${us}studio${us}art${us}game${us}-${us}$base/fenced/studio@art" "$out" "only the fenced record" || return 1
+    out=$(_claim_folders) || rc=$?
+    assert_eq 0 "$rc" "readable folders" || return 1
+    assert_eq "$base"$'\n'"$base/fenced/studio@art" "$out" "walk both levels" || return 1
+)
+
+test_mixed_checkout_claims() (
+    _load_claim_reader || return 1
+    local folder="$SESSIONS_ROOT/game" base out rc=0 expected us=$'\037'
+    mkdir -p "$folder" "$SESSIONS_ROOT/studio/.cs/local/jobs/"{game,art} || return 1
+    base="$SESSIONS_ROOT/.checkouts/$(_checkout_key "$folder")"
+    _stage_fenced_claim game || return 1
+    _stage_fenced_claim audio || return 1
+    _stage_fenced_claim art || return 1
+    expected="fenced${us}studio${us}art${us}game${us}-${us}$base/fenced/studio@art"
+    expected="$expected"$'\n'"fenced${us}studio${us}game${us}game${us}-${us}$base/fenced/studio@game"
+    expected="$expected"$'\n'"stale${us}studio${us}audio${us}$base/fenced/studio@audio${us}its job folder is gone"
+    out=$(cs_checkout_claims "$folder") || rc=$?
+    assert_eq 0 "$rc" "live beside stale" || return 1
+    assert_eq "$expected" "$out" "live by name before stale" || return 1
+    assert_eq "$base/fenced/studio@game" "$(_claim_of_job "$folder" studio game)" "second live job" || return 1
+    mkdir -p "$base/fenced/studio@alpha" || return 1
+    : > "$base/fenced/studio@alpha/claim" || return 1
+    out=$(cs_checkout_claims "$folder") || rc=$?
+    assert_eq 2 "$rc" "broken beside live" || return 1
+    assert_eq "$expected"$'\n'"broken${us}$base/fenced/studio@alpha" "$out" "broken last" || return 1
+)
+
+run_test test_claim_references
+run_test test_one_fenced_claim
+run_test test_mixed_checkout_claims
+
 report_results
