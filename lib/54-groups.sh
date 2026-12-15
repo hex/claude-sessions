@@ -678,7 +678,7 @@ _job_list() {  # --porcelain
         state=$(_job_state "$_GROUP_DIR" "$id") || rc=$?
         case "$rc" in
             0) ;;
-            2) error "cs -group jobs: cs cannot read the claims, as $state cannot be read, so the state of job $id is unknown" ;;
+            2) error "cs -group jobs: cs cannot read the claims, as $(_claim_walk_problem "$state") cannot be read, so the state of job $id is unknown" ;;
             *) state=broken ;;
         esac
         route=$(_job_last_route "$_GROUP_DIR" "$id")
@@ -770,7 +770,7 @@ _job_new() {
         [ "$self" = no ] || error "cs -group job-new: fenced self jobs need a dedicated launch and are disabled"
         rec=$(cs_checkout_key "$folder") || error "cannot identify the checkout of $member"
         _claim_fenced_repo "${rec%%$'\037'*}" "$top" "$member" || exit 1
-        rec=$(cs_checkout_claims "$folder") || { [ "$?" != 2 ] || error "cannot read claims on $top"; }
+        rec=$(cs_checkout_claims "$folder") || { [ "$?" != 2 ] || error "cannot read claims on $top$(_claim_fenced_detail "$rec")"; }
         _claim_check_sessions "$top" "$_GROUP_NAME" "$rec"
     fi
     if [ "$self" = yes ]; then
@@ -872,7 +872,7 @@ _job_send() {  # id
     state=$(_job_state "$_GROUP_DIR" "$id") || rc=$?
     case "$rc" in
         0) ;;
-        2) error "cs -group job-send: cs cannot read the claims, as $state cannot be read, so the state of job $id is unknown" ;;
+        2) error "cs -group job-send: cs cannot read the claims, as $(_claim_walk_problem "$state" walk), so the state of job $id is unknown" ;;
         *) error "cs -group job-send: the record of job $id is broken" ;;
     esac
     case "$state" in
@@ -886,7 +886,7 @@ _job_send() {  # id
     local generation="" dir route=spawn
     if [ "$_JOB_FENCED" = yes ]; then
         local sessions session
-        [ "$wrc" != 2 ] || error "cs -group job-send: cs could not tell who writes in $folder; job $id is not sent"
+        [ "$wrc" != 2 ] || error "cs -group job-send: cs could not tell who writes in $folder$(_claim_fenced_detail "$writer"); job $id is not sent"
         sessions=$(cs_checkout_sessions "$folder") || error "cannot list running sessions in $folder"
         while IFS= read -r session; do
             [ -n "$session" ] && [ "$SESSIONS_ROOT/$session" -ef "$folder" ] || continue
@@ -907,7 +907,7 @@ _job_send() {  # id
                 cs_session_running "$_JOB_MEMBER" || spawn=1
                 ;;
             0:*) ;;
-            *) error "cs -group job-send: cs could not tell who writes in $folder; job $id is not sent" ;;
+            *) error "cs -group job-send: cs could not tell who writes in $folder$(_claim_fenced_detail "$writer"); job $id is not sent" ;;
         esac
     fi
     _group_consents "$_GROUP_NAME" "$_JOB_MEMBER" || spawn=""
@@ -1050,7 +1050,7 @@ _job_refuse_writer() {  # member, folder
         3) ;;
         *)
             case "$rec" in
-                broken$'\037'*) error "cs -group job-new: cs could not tell who writes in $2: the claim in ${rec#broken$'\037'} is unreadable or lacks a line" ;;
+                broken$'\037'*) error "cs -group job-new: cs could not tell who writes in $2: $(_claim_walk_problem "${rec#broken$'\037'}" claim)" ;;
                 ps$'\037'*) error "cs -group job-new: cs could not list processes with ps, so it cannot tell who writes in $2" ;;
             esac
             error "cs -group job-new: cs could not tell who writes in $2"
@@ -1187,7 +1187,7 @@ _job_close() (  # group, id, asked outcome
     case "$rc" in
         0) ;;
         1) claims="" ;;
-        *) error "cs -group job-close: cs cannot read the claims, as $claims cannot be read; job $group/$id stays open" ;;
+        *) error "cs -group job-close: cs cannot read the claims, as $(_claim_walk_problem "$claims" walk); job $group/$id stays open" ;;
     esac
     # The facts come from the claim whose path still keys to its folder,
     # else the first; every claim naming the job is released.

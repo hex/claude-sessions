@@ -269,17 +269,28 @@ _claim_fenced_parent() {
     [ "$relative" != "$1" ] && [ "${relative#*/}" = fenced ] && _cs_checkout_key_ok "${relative%%/*}"
 }
 
-_claim_walk_problem() {  # path, [claim for a broken record, otherwise annotate the path]
+_claim_walk_problem() {  # path, [path annotation, claim record, or walk failure]
     if _claim_fenced_parent "$1"; then
-        if [ "${2:-}" = claim ]; then
-            printf '%s is not a folder cs can list\n' "$1"
-        else
-            printf '%s (not a folder cs can list)\n' "$1"
-        fi
-    elif [ "${2:-}" = claim ]; then
-        printf 'the claim in %s is unreadable or lacks a line\n' "$1"
-    else
-        printf '%s\n' "$1"
+        case "${2:-path}" in
+            path) printf '%s (not a folder cs can list)\n' "$1" ;;
+            *) printf '%s is not a folder cs can list\n' "$1" ;;
+        esac
+        return
+    fi
+    case "${2:-path}" in
+        claim) printf 'the claim in %s is unreadable or lacks a line\n' "$1" ;;
+        walk) printf '%s cannot be read\n' "$1" ;;
+        path) printf '%s\n' "$1" ;;
+    esac
+}
+
+# Add detail to a generic refusal only when a broken record names the container.
+_claim_fenced_detail() {
+    local rec dir
+    rec=$(_claim_select "$1" broken) || return 0
+    dir="${rec#broken$'\037'}"
+    if _claim_fenced_parent "$dir"; then
+        printf ': %s' "$(_claim_walk_problem "$dir" claim)"
     fi
 }
 
@@ -670,7 +681,7 @@ _claim_folders() {
 # claims (_claim_folders).
 _claim_naming_job() {  # group, id
     local folders d c found=""
-    folders=$(_claim_folders) || { _claim_walk_problem "$folders"; return 2; }
+    folders=$(_claim_folders) || { printf '%s\n' "$folders"; return 2; }
     while IFS= read -r d; do
         [ -n "$d" ] || continue
         c="$d/claim"
