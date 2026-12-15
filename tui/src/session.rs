@@ -1821,7 +1821,7 @@ fn claim_naming_member(root: &Path, path: &Path) -> Result<Option<(String, Strin
         if !dir.file_name().and_then(|n| n.to_str()).is_some_and(checkout_key_ok) {
             continue;
         }
-        if !dir.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+        if !dir.symlink_metadata().is_ok_and(|m| m.is_dir()) || dir.join(".").symlink_metadata().is_err() || fs::read_dir(&dir).is_err() {
             return Err(dir);
         }
         let fenced = dir.join("fenced");
@@ -1833,7 +1833,7 @@ fn claim_naming_member(root: &Path, path: &Path) -> Result<Option<(String, Strin
         }
     }
     for (dir, fenced) in dirs {
-        if !dir.symlink_metadata().is_ok_and(|m| m.is_dir()) || fs::read_dir(&dir).is_err() {
+        if fenced && (!dir.symlink_metadata().is_ok_and(|m| m.is_dir()) || fs::read_dir(&dir).is_err()) {
             return Err(dir);
         }
         let claim = dir.join("claim");
