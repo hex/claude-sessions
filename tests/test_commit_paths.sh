@@ -1757,4 +1757,39 @@ test_fenced_missing_evidence() (
 
 run_test test_fenced_missing_evidence
 
+_parallel_close() {
+    CLAUDE_SESSION_NAME=studio CLAUDE_SESSION_DIR="$studio" CLAUDE_SESSION_META_DIR="$studio/.cs" \
+        "$CS_BIN" -group job-close "$1" --as "$2"
+}
+
+test_fenced_close() (
+    _parallel_jobs || return 1
+    local gen branch job="$studio/.cs/local/jobs/game" sha
+    gen=$(_claim_generation "$history/studio@game") || return 1
+    branch=$(cat "$history/branch") || return 1
+    echo game > "$REPO/code/c.txt"
+    echo left > "$REPO/code/left"
+    printf 'code/left\0' > "$TEST_TMPDIR/left"
+    _hook post-commit 'echo changed > README'
+    _parallel_commit game --leave-file "$TEST_TMPDIR/left"
+    assert_eq 4 "$RC" "standing commit" || return 1
+    sha="$OUT"
+    printf '1 ? 2\n' > "$history/studio@game/unrestored"
+    echo art > "$REPO/art/a.txt"
+    _parallel_close game done > "$TEST_TMPDIR/closed" || return 1
+    assert_eq "generation: $gen" "$(grep '^generation:' "$job/outcome")" "closing generation" || return 1
+    assert_eq "commit: $sha" "$(grep '^commit:' "$job/outcome")" "own commit" || return 1
+    assert_eq "outcome: done-unverified" "$(head -1 "$job/outcome")" "keep uncertainty" || return 1
+    assert_eq "1 ? 2" "$(cat "$job/outcome.unrestored")" "mark" || return 1
+    assert_eq code/left "$(tr -d '\000' < "$job/outcome.left")" "explicit leave" || return 1
+    assert_eq README "$(tr -d '\000' < "$job/outcome.differs")" "difference" || return 1
+    assert_eq README "$(tr -d '\000' < "$job/outcome.dirty")" "omit peer" || return 1
+    assert_not_exists "$history/studio@game/claim" "released" || return 1
+    assert_file_exists "$history/studio@art/claim" "peer held" || return 1
+    assert_eq "$branch" "$(cat "$history/branch")" "branch kept" || return 1
+    assert_eq "$sha" "$(cat "$history/head")" "head kept" || return 1
+)
+
+run_test test_fenced_close
+
 report_results
