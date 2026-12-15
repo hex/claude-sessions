@@ -542,6 +542,7 @@ run_test test_fenced_write_intersections
 
 _reservation_fixture() {
     _load_claim_reader || return 1
+    warn() { printf '%s\n' "$1" >&2; }
     error() { printf 'Error: %s\n' "$1" >&2; exit 1; }
     cs_session_running() { [ "$1" = "${running:-}" ]; }
     folder=$(create_test_session_with_git game) || return 1
@@ -1277,5 +1278,20 @@ test_missing_session_identity() (
 )
 
 run_test test_missing_session_identity
+
+test_sweep_reports_all_unknowns() (
+    local folder key base out rc=0
+    _reservation_fixture || return 1
+    warn() { printf 'notice %s\n' "$1" >&2; }
+    mkdir -p "$base/fenced/yy" || return 1
+    touch "$base/fenced/yy/claim" "$base/fenced/state" || return 1
+    ln -s missing "$base/fenced/zz" || return 1
+    out=$(_claim_sweep_fenced "$base/fenced" 2>&1) || rc=$?
+    assert_eq 0 "$rc" "release still succeeds" || return 1
+    assert_eq "notice Warning: cannot classify reservation in $base/fenced/yy"$'\n'"notice Warning: cannot classify reservation in $base/fenced/zz" "$out" "both warnings through warn" || return 1
+    assert_file_exists "$base/fenced/state" "history retained" || return 1
+)
+
+run_test test_sweep_reports_all_unknowns
 
 report_results
