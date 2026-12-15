@@ -120,4 +120,37 @@ test_fence_settings() (
 )
 
 run_test test_fence_settings
+
+_guard_event() {
+    local cmd
+    cmd=$(jq -r --arg e "$1" '.hooks[$e][0].hooks[0].command' "$claim/fence.json") || return 1
+    "$BASH" -c "$cmd" <<< "$2"
+}
+
+test_fence_guard() (
+    _fixture || return 1
+    _prepare_fence || return 1
+    local input out probe response item
+    input=$(jq -nc --arg p "$member/art/page" '{tool_name:"NotebookEdit",tool_input:{notebook_path:$p}}')
+    out=$(_guard_event PreToolUse "$input") || return 1
+    assert_eq deny "$(jq -r .hookSpecificOutput.permissionDecision <<< "$out")" "closed before canary" || return 1
+    probe=$(jq -r .hookSpecificOutput.permissionDecisionReason <<< "$out" | tail -1)
+    response=$(jq -nc --arg cmd "$probe" '{tool_name:"Bash",tool_input:{command:$cmd},tool_response:{stdout:"scratch-ok",stderr:"Operation not permitted"}}')
+    _guard_event PostToolUse "$response" || return 1
+    out=$(_guard_event PreToolUse "$input") || return 1
+    assert_eq deny "$(jq -r .hookSpecificOutput.permissionDecision <<< "$out")" "missing scratch" || return 1
+    echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa > "$member/.cs/local/job/requests/.probe-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    _guard_event PostToolUse "$response" || return 1
+    assert_eq "" "$(_guard_event PreToolUse "$input")" "allowed notebook" || return 1
+    ln -s "$HOME" "$member/art/link" || return 1
+    for item in "$member/art/link/file" "$HOME/file" "$member/.cs/local/pre-open" ""; do
+        out=$(_guard_event PreToolUse "$(jq -nc --arg p "$item" '{tool_name:"Edit",tool_input:{file_path:$p}}')") || return 1
+        jq -e '.hookSpecificOutput | .permissionDecision=="deny" and (.permissionDecisionReason | contains("studio/paint") and contains("game/art/"))' <<< "$out" >/dev/null || return 1
+    done
+    rm "$claim/claim" || return 1
+    out=$(_guard_event PreToolUse "$input") || return 1
+    assert_eq deny "$(jq -r .hookSpecificOutput.permissionDecision <<< "$out")" "closed claim" || return 1
+)
+
+run_test test_fence_guard
 report_results
