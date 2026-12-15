@@ -18150,7 +18150,7 @@ _claim_fenced_job_of() {  # session -> group/id, empty when free, 2 unknown
     # A token uses the name at take time. Another name for that folder
     # requires the same claim check even when Git sees a different root.
     [ -e "$tokens" ] || [ -L "$tokens" ] || return 0
-    _claim_listable "$tokens" || return 2
+    _claim_listable "$tokens" || { printf 'Cannot list taker tokens in %s.\n' "$tokens" >&2; return 2; }
     for token in "$tokens"/* "$tokens"/.[!.]* "$tokens"/..?*; do
         [ -e "$token" ] || [ -L "$token" ] || continue
         if [ "${token##*/}" = "$1" ] || [ "$SESSIONS_ROOT/${token##*/}" -ef "$SESSIONS_ROOT/$1" ]; then
@@ -18539,10 +18539,7 @@ _claim_stale_token_cleanup() {  # stale claim dir -> suffix for manual recovery
 # A send must not replace the seed while an earlier attempt owns the token.
 _claim_check_incomplete() {  # member
     local token="$SESSIONS_ROOT/.checkouts/.takers/$1" ref generation dir
-    _claim_listable "${token%/*}" && [ -f "$token" ] && [ ! -L "$token" ] || return 0
-    IFS=$'\037' read -r ref generation < "$token" || return 0
-    case "$ref" in */fenced/*) ;; *) return 0 ;; esac
-    _claim_ref_ok "$ref" || return 0
+    _claim_listable "${token%/*}" && _claim_token_read "$token" || return 0
     local owner="${ref#*/fenced/}"
     dir="$SESSIONS_ROOT/.checkouts/$ref"
     [ ! -e "$dir/taken" ] && [ ! -L "$dir/taken" ] && [ -n "$generation" ] \
@@ -18551,13 +18548,20 @@ _claim_check_incomplete() {  # member
     error "fenced take of ${owner%@*}/${owner#*@} is incomplete. Do not retry or re-send. If the attempt has stopped and the job is not taken, run cs -group job-close ${owner#*@} --as abandoned in ${owner%@*}. This closes the job. Create it again with cs -group job-new."
 }
 
+_claim_token_read() {  # token path -> caller's ref and generation
+    [ -f "$1" ] && [ ! -L "$1" ] || return 1
+    IFS=$'\037' read -r ref generation < "$1" || return 1
+    case "$ref" in */fenced/*) ;; *) return 1 ;; esac
+    _claim_ref_ok "$ref" && [[ "$generation" =~ ^[0-9a-f]{32}$ ]] || return 1
+    printf '%s\037%s\n' "$ref" "$generation" | cmp -s - "$1"
+}
+
 _claim_token_detail() {  # token path, diagnostics only
     local ref generation dir cleanup
-    [ -f "$1" ] && [ ! -L "$1" ] || return 0
-    IFS=$'\037' read -r ref generation < "$1" || return 0
-    case "$ref" in */fenced/*) ;; *) return 0 ;; esac
-    _claim_ref_ok "$ref" && [[ "$generation" =~ ^[0-9a-f]{32}$ ]] || return 0
-    printf '%s\037%s\n' "$ref" "$generation" | cmp -s - "$1" || return 0
+    if ! _claim_token_read "$1"; then
+        printf 'Cannot read a valid taker token at %s.\n' "$1" >&2
+        return 0
+    fi
     dir="$SESSIONS_ROOT/.checkouts/$ref"
     printf 'Taker token %s points to %s (generation %s).\n' "$1" "$dir" "$generation" >&2
     if _claim_read "$dir" >/dev/null; then
