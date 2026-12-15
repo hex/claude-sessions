@@ -2362,4 +2362,54 @@ test_commit_operation_reset() (
 
 run_test test_commit_operation_reset
 
+_close_missing_operation() (
+    local absent_part="$1" outcome="$2" store id out rc=0 base ref gen
+    _parallel_jobs || return 1
+    store=$(_receipt_store) || return 1
+    echo game > "$REPO/code/c.txt"
+    if [ "$outcome" = abandoned ]; then
+        _interrupt_completion || return 1
+    else
+        _interrupt_before_commit || return 1
+    fi
+    _parallel_commit game
+    assert_eq 137 "$RC" "helper interrupted" || return 1
+    rm -f "$TEST_TMPDIR/tools/git" "$TEST_TMPDIR/tools/ln" || return 1
+    id=$(cat "$store/active") || return 1
+    if [ "$absent_part" = checkout ]; then
+        mv "$REPO" "$TEST_TMPDIR/moved" || return 1
+    elif [ "$absent_part" = metadata ]; then
+        mv "$REPO/.git" "$TEST_TMPDIR/gitdir" || return 1
+    else
+        mv "$history/studio@game" "$TEST_TMPDIR/removed" || return 1
+    fi
+    out=$(_parallel_close game "$outcome" 2>&1 >/dev/null) || rc=$?
+    assert_eq 0 "$rc" "close with missing $absent_part" || return 1
+    assert_eq "Fenced operation $id remains unresolved. Before the next take on game, review HEAD in $REPO and run cs -commit-paths --job studio/game --accept-head." "$out" "recovery before next take" || return 1
+    assert_eq "outcome: $outcome" "$(head -1 "$studio/.cs/local/jobs/game/outcome")" "closed" || return 1
+    assert_eq "$id" "$(cat "$store/active")" "receipt retained" || return 1
+    assert_not_exists "$SESSIONS_ROOT/.checkouts/.takers/game" "token released" || return 1
+    if [ "$absent_part" = checkout ]; then mv "$TEST_TMPDIR/moved" "$REPO" || return 1; fi
+    if [ "$absent_part" = metadata ]; then mv "$TEST_TMPDIR/gitdir" "$REPO/.git" || return 1; fi
+    base="${history%/*}"
+    ref="${base##*/}/fenced/studio@paint"
+    mkdir "$studio/.cs/local/jobs/paint" || return 1
+    printf 'docs/\0' > "$TEST_TMPDIR/grant"
+    _claim_publish "${base##*/}" "$REPO" studio paint game --fenced "$TEST_TMPDIR/grant" || return 1
+    gen=$(_claim_generation "$history/studio@paint") || return 1
+    out=$(_claim_take "$ref" studio paint spawn game "$gen" 2>&1) || rc=$?
+    assert_eq 1 "$rc" "next take refused" || return 1
+    assert_eq "Error: fenced operation $id is uncertain in checkout $REPO; review HEAD there before using cs -commit-paths --job studio/game --accept-head" "$out" "review required" || return 1
+)
+
+test_missing_git_metadata() { _close_missing_operation metadata abandoned; }
+test_missing_checkout_sealed() { _close_missing_operation checkout abandoned; }
+test_missing_checkout_uncertain() { _close_missing_operation checkout failed; }
+test_missing_claim_sealed() { _close_missing_operation claim abandoned; }
+
+run_test test_missing_git_metadata
+run_test test_missing_checkout_sealed
+run_test test_missing_checkout_uncertain
+run_test test_missing_claim_sealed
+
 report_results
