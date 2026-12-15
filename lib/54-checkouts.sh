@@ -1394,6 +1394,70 @@ _claim_matches_take() {  # dir, generation, group, job, member, top, NUL grants
         cmp -s "$7.descriptor" "$1/claim"
 }
 
+# Sibling of checkout keys, outside both claim walks and release sweeps.
+# The commit lock, never the claims mutex, serializes active and replay.
+_claim_operation_store() {  # checkout key
+    local root="$SESSIONS_ROOT/.checkouts" d
+    _cs_checkout_key_ok "$1" && _claim_listable "$root" || return 1
+    d=$(cd "$root" && pwd -P) || return 1
+    while [ -n "$d" ]; do
+        [ "$(_claim_identity "$d")" != "$1" ] || return 1
+        d="${d%/*}"
+    done
+    for d in "$root/.operations" "$root/.operations/$1"; do
+        [ -d "$d" ] || mkdir -m 700 -- "$d" 2>/dev/null || [ -d "$d" ] || return 1
+        _claim_listable "$d" || return 1
+    done
+    printf '%s\n' "$d"
+}
+
+# Hash fixed names, including absence. Binary path lists never pass through
+# shell variables. The completion seals the full replacement images.
+_claim_operation_digest() {
+    perl -MDigest::SHA -e '
+        my $root = shift;
+        my $sha = Digest::SHA->new(256);
+        for my $name (@ARGV) {
+            my $path = "$root/$name";
+            die if -l $path;
+            if (!-e $path) { $sha->add("$name -\n"); next }
+            die unless -f $path;
+            open my $f, "<", $path or die;
+            $sha->add("$name ", Digest::SHA->new(256)->addfile($f)->hexdigest, "\n");
+            close $f or die;
+        }
+        print $sha->hexdigest, "\n" or die;
+    ' -- "$1" intent claim result commits left differs unrestored branch head state
+}
+
+_claim_apply_completion() {  # store, operation ID
+    local op="$1/$2" ref generation dir f dest digest
+    _claim_listable "$op" && _claim_has "$op" completion && _claim_has "$op" intent \
+        && _claim_has "$op" result && _claim_has "$op" state || return 1
+    digest=$(_claim_operation_digest "$op") || return 1
+    { cat "$op/result" && printf '%s\n%s\n' "$2" "$digest"; } | cmp -s - "$op/completion" || return 1
+    ref=$(sed -n 3p "$op/intent") && generation=$(sed -n 4p "$op/intent") || return 1
+    case "$ref" in "${1##*/}"/fenced/*) ;; *) return 1 ;; esac
+    dir=$(_claim_dir "$ref") && _claim_listable "$dir" && _claim_has "$dir" claim \
+        && cmp -s "$op/claim" "$dir/claim" && [ -n "$generation" ] \
+        && [ "$(_claim_generation "$dir")" = "$generation" ] \
+        && [ "$(_claim_taken_field "$dir" generation)" = "$generation" ] || return 1
+    for f in commits left differs unrestored branch head state; do
+        case "$f" in
+            branch | head | state) dest="${dir%/*}/$f" ;;
+            *) dest="$dir/$f" ;;
+        esac
+        [ ! -L "$dest" ] || return 1
+        if _claim_has "$op" "$f"; then
+            [ ! -e "$dest" ] || [ -f "$dest" ] || return 1
+            cmp -s "$op/$f" "$dest" || cs_write_atomic "$dest" cat "$op/$f" || return 1
+        elif [ "$f" = unrestored ]; then
+            rm -f -- "$dest" || return 1
+        fi
+    done
+    printf '%s\n' "$2" | cmp -s - "$1/active" && rm -f -- "$1/active"
+}
+
 # A blocked publication belongs to the checkout, even after its last
 # reservation retires. Only a reviewed commit may replace that state.
 _claim_history_blocked() {

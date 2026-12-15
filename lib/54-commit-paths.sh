@@ -297,6 +297,10 @@ _commit_paths_main() {
     # so a call that is killed, or whose end cs cannot write, still keeps
     # the job's close from saying done (_commit_paths_record_job).
     if [ -n "$_commit_paths_claim" ]; then
+        if [ -n "$_commit_paths_fenced" ]; then
+            _commit_paths_intent "$index" "${startref:-HEAD}" "$head" "$msg" \
+                || error "cannot record fenced intent for $job; nothing committed"
+        fi
         began=$(date +%s)
         _claim_set_unrestored "$_commit_paths_claim_ref" begin "$began" "$$" \
             || error "cs cannot write $_commit_paths_claim/unrestored, where a --job call marks that it has begun; nothing committed"
@@ -335,10 +339,14 @@ _commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, its bran
     # mode and links as git reads them; nothing for a path absent from disk),
     # read from a scratch index the named paths are staged into before any
     # hook runs. The commit is checked against it below.
-    cp -- "$index" "$tmp/expected.index" \
+    if [ -n "$_commit_paths_fenced" ]; then
+        cmp -s "$copy" "$_commit_paths_operation/index" || error "index changed since fenced intent"
+    else
+        cp -- "$index" "$tmp/expected.index" \
         && _commit_paths_stage_named "$tmp/expected.index" "$tmp" \
         && _commit_paths_entries "$tmp/expected.index" "$tmp/named" > "$tmp/expected" \
         || error "git cannot read the named paths into a scratch index; nothing committed"
+    fi
     # The branches and HEAD before any hook can run: the undo moves only
     # what this reading allows (_commit_paths_rewind).
     _commit_paths_branches "$tmp/branches.before" \
@@ -1214,45 +1222,83 @@ _commit_paths_same_take() {
         "$_JOB_MEMBER" "$_commit_paths_top" "$_commit_paths_scratch/grants"
 }
 
-# The previous state is restored only after a proved no-op or rollback.
-# On any incomplete write the shared block survives, independently of HEAD.
+_commit_paths_intent() {  # index, branch, parent, message
+    local tmp="$_commit_paths_scratch" store id op f
+    store=$(_claim_operation_store "${_commit_paths_claim_ref%%/*}") || return 1
+    [ ! -e "$store/active" ] && [ ! -L "$store/active" ] || return 1
+    id=$(_claim_new_generation) && op="$store/$id" && mkdir -m 700 -- "$op" || return 1
+    cp "$1" "$op/index" && cp "$op/index" "$tmp/expected.index" \
+        && _commit_paths_stage_named "$tmp/expected.index" "$tmp" \
+        && _commit_paths_entries "$tmp/expected.index" "$tmp/named" > "$tmp/expected" || return 1
+    for f in named expected before snapshot left_new grants; do
+        cp "$tmp/$f" "$op/$f" || return 1
+    done
+    cp "$_commit_paths_claim/claim" "$op/claim" \
+        && printf '%s' "$4" > "$op/message" \
+        && printf '%s\n%s\n%s\n%s\n' "$2" "$3" "$_commit_paths_claim_ref" "$_commit_paths_fenced" > "$op/intent" \
+        && cs_write_atomic "$store/active" printf '%s\n' "$id" || return 1
+    _commit_paths_operation="$op"
+}
+
+# Build complete replacement images before publishing any result. Exit 2,
+# exit 5 and incomplete proofs retain part one's blocked shared state.
 _commit_paths_finish_fenced() {
-    local ref="$_commit_paths_claim_ref" parent="$_commit_paths_history" tmp="$_commit_paths_scratch"
+    local op="$_commit_paths_operation" dir="$_commit_paths_claim" tmp="$_commit_paths_scratch"
     local when="${_commit_paths_mark% *}" pid="${_commit_paths_mark#* }" sha="$_commit_paths_sha"
-    _commit_paths_same_take || return 1
+    local f head mark="" commit=- blocked=yes digest rest
+    case "$1" in 0|1|2|3|4|5) ;; *) return 1 ;; esac
+    _commit_paths_same_take && _claim_listable "$op" || return 1
+    head=$(git rev-parse --verify HEAD) || head=-
+    for f in commits left differs unrestored; do
+        if _claim_has "$dir" "$f"; then cp "$dir/$f" "$op/$f" || return 1; fi
+    done
+    for f in branch head state; do
+        cp "$_commit_paths_history/$f" "$op/$f" || return 1
+    done
     case "$1" in
         0 | 4)
-            [ -n "$sha" ] && _claim_add_commit "$ref" "$sha" || return 1
-            if [ -s "$tmp/left_new" ]; then _claim_add_left "$ref" "$tmp/left_new" || return 1; fi
+            [ -n "$sha" ] && printf '%s\n' "$sha" >> "$op/commits" || return 1
+            commit="$sha"
+            if [ -s "$tmp/left_new" ]; then cat "$tmp/left_new" >> "$op/left" || return 1; fi
+            if [ -n "$_commit_paths_unproven_call" ]; then
+                mark="$when ! $sha"
+            elif _commit_paths_head_is "$sha" "$_commit_paths_startref" && [ -s "$tmp/in_commit" ]; then
+                printf '%s\n' "$sha" > "$op/head" \
+                    && printf '%s\n' "${_commit_paths_startref:-HEAD}" > "$op/branch" \
+                    && cat "$op/branch" "$op/head" > "$op/state" \
+                    && printf '%s\n' "$_commit_paths_fenced" >> "$op/state" || return 1
+                blocked=""
+            else
+                mark="$when ? $pid"
+            fi
             ;;
         1 | 3)
             # Errexit can also arrive here after a standing commit.
             _commit_paths_head_is "$_commit_paths_parent" "$_commit_paths_startref" || return 1
-            _claim_set_unrestored "$ref" drop "$when" "$pid" \
-                && cs_write_atomic "$parent/state" cat "$tmp/history"
-            return
+            cp "$tmp/history" "$op/state" || return 1
+            blocked=""
             ;;
-        5) ;;
-        *) return 1 ;;
+        2) mark="$when ? $pid" ;;
+        5) commit="${sha:-${_commit_paths_own:--}}"; mark="$when $commit" ;;
     esac
     if [ "$1" = 4 ] || [ "$1" = 5 ]; then
         [ -e "$tmp/printed" ] || : > "$tmp/printed" || return 1
-        _claim_paths_fact "$_commit_paths_claim" differs > "$tmp/all-differences" \
+        _claim_paths_fact "$dir" differs > "$tmp/all-differences" \
             && cat "$tmp/printed" >> "$tmp/all-differences" \
-            && _claim_set_differs "$ref" "$tmp/all-differences" || return 1
+            && env LC_ALL=C sort -z -u -- "$tmp/all-differences" > "$op/differs" || return 1
     fi
-    if [ "$1" = 5 ]; then
-        _claim_set_unrestored "$ref" exit5 "$when" "$pid" "${sha:-${_commit_paths_own:--}}" || return 1
-        return 1
+    rest=$(_claim_unrestored_rewrite "$dir" "$when ? $pid" "$mark") || return 1
+    if [ -n "$rest" ]; then
+        printf '%s\n' "$rest" > "$op/unrestored" || return 1
+    else
+        rm -f -- "$op/unrestored" || return 1
     fi
-    if [ -n "$_commit_paths_unproven_call" ]; then
-        _claim_set_unrestored "$ref" unproven "$when" "$pid" "$sha" || return 1
-        return 1
-    fi
-    _commit_paths_head_is "$sha" "$_commit_paths_startref" && [ -s "$tmp/in_commit" ] \
-        && _claim_set_unrestored "$ref" drop "$when" "$pid" \
-        && _claim_record_head "$ref" "$sha" "${_commit_paths_startref:-HEAD}" \
-        && cs_write_atomic "$parent/state" printf '%s\n%s\n%s\n' "${_commit_paths_startref:-HEAD}" "$sha" "$_commit_paths_fenced"
+    printf '%s %s %s\n' "$1" "$commit" "$head" > "$op/result" || return 1
+    digest=$(_claim_operation_digest "$op") || return 1
+    { cat "$op/result" && printf '%s\n%s\n' "${op##*/}" "$digest"; } > "$op/.result" \
+        && ln -- "$op/.result" "$op/completion" || return 1
+    rm -f -- "$op/.result" || return 1
+    _claim_apply_completion "${op%/*}" "${op##*/}" && [ -z "$blocked" ]
 }
 
 # At the exit of a --job call, in the EXIT trap, holding the helper's lock,
