@@ -232,4 +232,23 @@ test_fence_binding() (
 )
 
 run_test test_fence_binding
+
+test_fence_roots() (
+    _fixture || return 1
+    local why rc=0
+    mkdir -p "$member/.claude" || return 1
+    printf '{"autoMemoryDirectory":"%s"}\n' "$HOME" > "$member/.claude/settings.local.json"
+    why=$(_fence_refusal game "$member" "$ref") || rc=$?
+    assert_eq 0 "$rc" "refuse redirected memory" || return 1
+    assert_eq "game: autoMemoryDirectory in $member/.claude/settings.local.json" "$why" "root named" || return 1
+    printf '{"autoMemoryDirectory":"%s/.cs/memory","plansDirectory":".cs/plans"}\n' "$member" > "$member/.claude/settings.local.json"
+    ln -s "$HOME" "$member/.cs/memory" || return 1
+    assert_eq "game: linked bookkeeping path" "$(_fence_refusal game "$member" "$ref")" "no linked grants" || return 1
+    unlink "$member/.cs/memory" || return 1
+    mkdir -p "$SESSIONS_ROOT/studio/.cs/local/group" || return 1
+    echo "$HOME" > "$SESSIONS_ROOT/studio/.cs/local/group/outside"
+    assert_eq "game: group outside grants are disabled" "$(_fence_refusal game "$member" "$ref")" "group grants wait" || return 1
+)
+
+run_test test_fence_roots
 report_results
