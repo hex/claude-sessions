@@ -1929,4 +1929,20 @@ git update-index --cacheinfo 100644,$h,code/c.txt'
 
 run_test test_fenced_formatter_retry
 
+test_fenced_unwritable_stdout() (
+    _parallel_jobs || return 1
+    local h rc=0
+    h=$(cat "$history/head") || return 1
+    echo game > "$REPO/code/c.txt"
+    _name code/c.txt
+    "$CS_BIN" -commit-paths -m game --job studio/game < "$TEST_TMPDIR/named" 1</dev/null 2>"$TEST_TMPDIR/err" || rc=$?
+    assert_eq 1 "$rc" "failed to print the standing commit" || return 1
+    assert_eq "$h" "$(git -C "$REPO" rev-parse HEAD^)" "commit stands" || return 1
+    assert_eq "blocked studio/game" "$(sed -n 4p "$history/state")" "unproved exit stays blocked" || return 1
+    assert_eq '?' "$(awk '{print $2}' "$history/studio@game/unrestored")" "retain begin mark" || return 1
+    assert_not_exists "$history/studio@game/commits" "no published commit" || return 1
+)
+
+run_test test_fenced_unwritable_stdout
+
 report_results
