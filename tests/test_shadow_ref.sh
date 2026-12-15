@@ -1839,4 +1839,28 @@ STUB
 }
 run_test test_snapshot_walk_loses_root_access
 
+test_snapshot_failed_base_keeps_previous_ref() {
+    local s="$CLAUDE_SESSION_DIR" previous real_git
+    _scope_member game || return 1
+    _scope_save "$s/game" || return 1
+    previous=$(git -C "$s" rev-parse "$_scope_ref") || return 1
+    real_git=$(command -v git) || return 1
+    mkdir "$TEST_TMPDIR/bin" || return 1
+    cat > "$TEST_TMPDIR/bin/git" <<'STUB'
+#!/bin/bash
+set -euo pipefail
+if [ "$*" = "rev-parse -q --verify HEAD" ]; then
+    touch "$CS_SESSIONS_ROOT/failed"
+    exit 128
+fi
+exec "$REAL_GIT" "$@"
+STUB
+    chmod +x "$TEST_TMPDIR/bin/git" || return 1
+    echo new > "$s/game/new"
+    REAL_GIT="$real_git" PATH="$TEST_TMPDIR/bin:$PATH" _scope_save "$s/game" || return 1
+    [ -f "$CS_SESSIONS_ROOT/failed" ] || return 1
+    assert_eq "$previous" "$(git -C "$s" rev-parse "$_scope_ref")" "failed HEAD lookup preserves prior snapshot" || return 1
+}
+run_test test_snapshot_failed_base_keeps_previous_ref
+
 report_results
