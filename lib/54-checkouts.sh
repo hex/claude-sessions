@@ -933,6 +933,23 @@ _claim_writes() {  # ref -> one write per line, rc 2 when unknown
     [ -n "$found" ] || return 2
 }
 
+# Freeze the other reservations once under the commit lock. Reuse the
+# admission check so a changed identity or aliased grant cannot hide a path.
+_claim_peer_writes() (  # fenced ref -> lines, or 2 for uncertain reservations
+    local dir top records kind group job member taker peer tmp writes w
+    dir=$(_claim_dir "$1") && top=$(_claim_checkout "$dir") \
+        && records=$(cs_checkout_claims "$top") && writes=$(_claim_writes "$1") || return 2
+    tmp=$(mktemp -d "${TMPDIR:-/tmp}/cs-peers.XXXXXX") || return 2
+    trap 'rm -rf -- "$tmp"' EXIT
+    while IFS= read -r w; do printf '%s\0' "$w" || return 2; done > "$tmp/writes" <<< "$writes"
+    while IFS=$'\037' read -r kind group job member taker peer; do
+        [ "$kind" = fenced ] || return 2
+        [ "$peer" != "$dir" ] || continue
+        ( _claim_check_peer "$top" "$peer" "$group" "$job" "$member" "$tmp" ) || return 2
+        tr '\000' '\n' < "$tmp/peer" || return 2
+    done <<< "$records"
+)
+
 _claim_check_peer() {  # top, peer dir, group, job, member, scratch
     local ref generation writes w pair rc=0
     ref=$(_claim_ref_of "$2") && generation=$(_claim_generation "$2") \

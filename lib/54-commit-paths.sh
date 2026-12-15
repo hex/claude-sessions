@@ -92,6 +92,7 @@ _commit_paths_main() {
     local msg="" since="" snap="" leave="" job="" accept_shared="" accept_head="" top head start startref index lock state tmp p cur began
     local -a within=()
     _commit_paths_include_dirty=()
+    _commit_paths_peers=()
     _commit_paths_fenced=""
     _commit_paths_claim=""
     _commit_paths_claim_ref=""
@@ -838,8 +839,15 @@ _commit_paths_others() {  # status file, scratch prefix
     : > "$pre.batch"
     : > "$pre.codes"
     : > "$pre.paths"
+    # List peer index entries even when the working file is clean.
+    if [ "${#_commit_paths_peers[@]}" -gt 0 ]; then
+        printf '%s\0' "${_commit_paths_peers[@]}" >> "$pre.paths" || return 1
+    fi
     while IFS= read -r -d '' rec; do
         p="${rec:3}"
+        if [ "${#_commit_paths_peers[@]}" -gt 0 ] && _commit_paths_in_set "$p" "${_commit_paths_peers[@]}"; then
+            continue
+        fi
         xy="${rec:0:2}"
         printf '%s\0' "$p" >> "$pre.paths"
         if [ -L "$p" ]; then
@@ -1086,6 +1094,11 @@ _commit_paths_job_facts() {  # accept shared ("" or 1)
     if [ -n "$_commit_paths_fenced" ]; then
         printf '%s\0' "${_JOB_WRITES[@]}" > "$_commit_paths_scratch/grants"
         _commit_paths_same_take || error "fenced reservation changed for $_commit_paths_job_label; nothing committed"
+        local peers w
+        peers=$(_claim_peer_writes "$_commit_paths_claim_ref") || error "cannot verify peer reservations; nothing committed"
+        while IFS= read -r w; do
+            [ -z "$w" ] || _commit_paths_peers+=("$w")
+        done <<< "$peers"
     fi
     dir="$_commit_paths_history"
     _commit_paths_job_since=$(_claim_line_fact "$dir" head) || error "cs cannot read $dir/head; nothing committed"
