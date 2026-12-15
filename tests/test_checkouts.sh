@@ -567,4 +567,40 @@ test_publication_generation() (
 
 run_test test_publication_generation
 
+_reserve() (  # job, member, write
+    printf '%s\0' "$3" > "$TEST_TMPDIR/$1.entries" || return 1
+    _claim_publish "$key" "$folder" studio "$1" "$2" --fenced "$TEST_TMPDIR/$1.entries"
+)
+
+test_fenced_admission() (
+    local folder key base out rc=0 running="" us=$'\037'
+    _reservation_fixture || return 1
+    _reserve paint game art/ || rc=$?
+    assert_eq 0 "$rc" "first reservation" || return 1
+    assert_file_exists "$base/fenced/studio@paint/claim" "fenced descriptor" || return 1
+    _reserve sound audio music/ || rc=$?
+    assert_eq 0 "$rc" "disjoint sibling" || return 1
+    out=$(cs_checkout_writer "$folder") || rc=$?
+    assert_eq 0 "$rc" "writer holds both reservations" || return 1
+    assert_eq "fenced${us}studio${us}paint${us}game${us}-${us}$base/fenced/studio@paint"$'\n'"fenced${us}studio${us}sound${us}audio${us}-${us}$base/fenced/studio@sound" "$out" "both holders" || return 1
+    out=$(_reserve other game Art/brush 2>&1) || rc=$?
+    assert_eq 1 "$rc" "intersection refused" || return 1
+    assert_eq "Error: Art/brush overlaps art/ reserved by fenced job studio/paint" "$out" "names both entries" || return 1
+    rc=0
+    out=$(_claim_publish "$key" "$folder" studio other game 2>&1) || rc=$?
+    assert_eq 1 "$rc" "exclusive refused" || return 1
+    assert_eq "Error: $folder is held by job studio/paint; it takes no other job until that one is closed" "$out" "exclusive names holder" || return 1
+    mkdir "$base/fenced/studio@alpha" || return 1
+    : > "$base/fenced/studio@alpha/claim" || return 1
+    rc=0
+    out=$(cs_checkout_claims "$folder") || rc=$?
+    assert_eq 2 "$rc" "broken beside valid" || return 1
+    rc=0
+    out=$(_reserve other game docs/ 2>&1) || rc=$?
+    assert_eq 1 "$rc" "broken blocks admission" || return 1
+    assert_eq "Error: cs cannot read the claim on $folder: the claim in $base/fenced/studio@alpha is unreadable or lacks a line" "$out" "broken path" || return 1
+)
+
+run_test test_fenced_admission
+
 report_results
