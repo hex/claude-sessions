@@ -185,4 +185,28 @@ test_fence_pin() (
 )
 
 run_test test_fence_pin
+
+test_fence_snapshot() (
+    _hook_fixture || return 1
+    local shadow="refs/worktree/cs/session/$uuid" files before
+    echo base > "$member/other"
+    git -C "$top" add game/other && git -C "$top" commit -qm base || return 1
+    echo staged > "$member/other"
+    git -C "$top" add game/other || return 1
+    before=$(git -C "$top" write-tree) || return 1
+    echo mine > "$member/art/a"
+    echo secret > "$member/.cs/local/job/requests/one"
+    mkdir -p "$member/.cs/memory" || return 1
+    echo memo > "$member/.cs/memory/note"
+    "$BASH" "$HOOKS_DEPLOY_DIR/autosave-commits.sh" <<< "$input" || return 1
+    files=$(git -C "$top" diff --name-only HEAD "$shadow") || return 1
+    assert_eq $'game/.cs/memory/note\ngame/art/a' "$files" "exact scoped tree" || return 1
+    assert_eq "$before" "$(git -C "$top" write-tree)" "index intact" || return 1
+    assert_eq "cs-fence: $CS_FENCE_GENERATION" "$(git -C "$top" log -1 --format=%B "$shadow" | grep '^cs-fence:')" "scope pinned" || return 1
+    before=$(git -C "$top" rev-parse "$shadow") || return 1
+    CS_FENCE_WRITES= "$BASH" "$HOOKS_DEPLOY_DIR/autosave-commits.sh" <<< "$input" || return 1
+    assert_eq "$before" "$(git -C "$top" rev-parse "$shadow")" "no fallback" || return 1
+)
+
+run_test test_fence_snapshot
 report_results
