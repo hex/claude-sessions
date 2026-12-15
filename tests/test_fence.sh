@@ -37,6 +37,9 @@ _fixture() {
     fi
     export PATH="$TEST_TMPDIR/pm:$PATH"
     ln -s "$member" "$SESSIONS_ROOT/game" || return 1
+    mkdir -p "$top/peer/.cs" "$SESSIONS_ROOT/studio/.cs/local/group" || return 1
+    ln -s "$top/peer" "$SESSIONS_ROOT/peer" || return 1
+    printf "game\npeer\n" > "$SESSIONS_ROOT/studio/.cs/local/group/members" || return 1
     git init -q "$top" || return 1
     printf 'game/art/\0' > "$TEST_TMPDIR/writes" || return 1
     _claim_descriptor "$top" studio paint game aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa "$TEST_TMPDIR/writes" > "$claim/claim" || return 1
@@ -251,4 +254,14 @@ test_fence_roots() (
 )
 
 run_test test_fence_roots
+
+test_fence_peer() (
+    _fixture || return 1
+    _prepare_fence || return 1
+    local why
+    why=$(_guard_event PreToolUse '{"tool_name":"Bash","tool_input":{"command":"true"}}' | jq -r .hookSpecificOutput.permissionDecisionReason) || return 1
+    assert_eq "$top/peer/.probe-$CS_FENCE_GENERATION)" "${why##* }" "probe in peer member" || return 1
+)
+
+run_test test_fence_peer
 report_results
