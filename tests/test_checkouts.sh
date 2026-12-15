@@ -900,4 +900,18 @@ test_spawn_describes_fenced_file() (
 
 run_test test_spawn_describes_fenced_file
 
+test_launch_describes_fenced_file() (
+    local folder key base out rc=0
+    _reservation_fixture || return 1
+    source "$SCRIPT_DIR/../lib/75-launch.sh" || return 1
+    mkdir -p "$base" || return 1
+    : > "$base/fenced" || return 1
+    out=$(_launch_checkout_gate game "$folder" "" first 2>&1) || rc=$?
+    assert_eq 1 "$rc" "refuse the malformed container" || return 1
+    assert_eq "Error: cs could not tell whether a job holds game's checkout: $base/fenced is not a folder cs can list" \
+        "$out" "name the unlistable fenced folder" || return 1
+)
+
+run_test test_launch_describes_fenced_file
+
 report_results
