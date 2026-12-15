@@ -995,22 +995,26 @@ _claim_metadata_grants() {  # top, scratch, member
 }
 
 # Check for abandoned takes and invalid entries before shared cleanup.
-_claim_check_layout() {  # fenced parent
-    local entry
+_claim_check_layout() {  # fenced parent, [sweep]
+    local entry rc=0
     _claim_listable "$1" || return 0
     for entry in "$1"/* "$1"/.[!.]* "$1"/..?*; do
         [ -e "$entry" ] || [ -L "$entry" ] || continue
-        if [ -L "$entry" ]; then
-            error "cannot classify reservation in $entry"
+        if [ ! -L "$entry" ]; then
+            [ -d "$entry" ] || continue
+            if _claim_listable "$entry"; then
+                if [ -e "$entry/claim" ] || [ -L "$entry/claim" ]; then
+                    _claim_ref_of "$entry" >/dev/null && continue
+                elif [ ! -e "$entry/taken" ] && [ ! -L "$entry/taken" ]; then
+                    continue
+                fi
+            fi
         fi
-        [ -d "$entry" ] || continue
-        _claim_listable "$entry" || error "cannot classify reservation in $entry"
-        if [ -e "$entry/claim" ] || [ -L "$entry/claim" ]; then
-            _claim_ref_of "$entry" >/dev/null || error "cannot classify reservation in $entry"
-        elif [ -e "$entry/taken" ] || [ -L "$entry/taken" ]; then
-            error "cannot classify reservation in $entry"
-        fi
+        [ "${2:-}" = sweep ] || error "cannot classify reservation in $entry"
+        warn "Warning: cannot classify reservation in $entry" >&2
+        rc=1
     done
+    return "$rc"
 }
 
 # Called with the claims mutex held. Freeze the supplied list before
@@ -1765,10 +1769,7 @@ _claim_sweep_fenced() {  # fenced parent
     local d f occupied=""
     _claim_listable "$1" || return 0
     # An unknown sibling protects shared history but cannot undo release.
-    (
-        error() { printf 'Warning: %s\n' "$1" >&2; exit 1; }
-        _claim_check_layout "$1"
-    ) || occupied=yes
+    _claim_check_layout "$1" sweep || occupied=yes
     for d in "$1"/*@*; do
         [ -e "$d" ] || [ -L "$d" ] || continue
         if ! _claim_listable "$d" || ! _claim_ref_of "$d" >/dev/null \
