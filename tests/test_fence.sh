@@ -343,6 +343,16 @@ test_fence_whole_member() (
     sed 's|write: game/art/|write: game/|' "$claim/claim" > "$claim/new" && mv "$claim/new" "$claim/claim" || return 1
     _prepare_fence || return 1
     assert_eq 0 "$(jq --arg m "$member/" '[.sandbox.filesystem.denyWrite[]|select(startswith($m+"["))]|length' "$claim/fence.json")" "no member-wide complement" || return 1
+    local entry input
+    cp "$claim/fence.launch" "$claim/fence.ready" || return 1
+    input=$(jq -nc --arg p "$member/src/page" '{tool_name:"Edit",tool_input:{file_path:$p}}') || return 1
+    assert_eq "" "$(_guard_event PreToolUse "$input")" "allow whole-member Edit" || return 1
+    for entry in .CS/local/pre-open .Claude/settings.json .CLAUDE/settings.local.json .cs/local/pre-open .claude/settings.json; do
+        input=$(jq -nc --arg p "$member/$entry" '{tool_name:"Write",tool_input:{file_path:$p}}') || return 1
+        assert_eq deny "$(_guard_event PreToolUse "$input" | jq -r .hookSpecificOutput.permissionDecision)" "protect $entry" || return 1
+    done
+    jq -e --arg m "$member" '.sandbox.filesystem.denyWrite as $d |
+        ([$m+"/.cs/local/pre-open",$m+"/.claude"] - $d == [])' "$claim/fence.json" >/dev/null || return 1
 )
 
 run_test test_fence_whole_member
