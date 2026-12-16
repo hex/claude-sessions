@@ -377,6 +377,7 @@ test_fence_absolute() (
     _prepare_fence || return 1
     cp "$claim/fence.launch" "$claim/fence.ready" || return 1
     local path out
+    # shellcheck disable=SC2088 # The guard must reject an unexpanded tilde.
     for path in art/a '~/art/a' "$member/art/../other"; do
         out=$(_guard_event PreToolUse "$(jq -nc --arg p "$path" '{tool_name:"Write",tool_input:{file_path:$p}}')") || return 1
         assert_eq deny "$(jq -r .hookSpecificOutput.permissionDecision <<< "$out")" "deny ambiguous $path" || return 1
