@@ -2747,4 +2747,39 @@ test_request_interruptions() (
 )
 
 run_test test_request_interruptions
+
+test_request_pending() (
+    _callback_setup || return 1
+    local lock="$REPO/.git/cs-commit-paths.lock" gen art slot out rc=0 op
+    gen=$(_claim_generation "$history/studio@game") || return 1
+    art=$(_claim_generation "$history/studio@art") || return 1
+    op="$journal/$gen.1"
+    echo first > "$REPO/code/c.txt"
+    _queue_change game code/c.txt 1 || return 1
+    _cs_lock "$lock" 0 || return 1
+    out=$(_run_change game 9>&- 2>&1) || rc=$?
+    _cs_unlock "$lock"
+    assert_eq pending "$out" "checkout timeout is pending" || return 1
+    assert_eq 1 "$rc" "no completion on timeout" || return 1
+    assert_eq pending "$(_game_request -request-status)" "pending survives lock timeout" || return 1
+    assert_not_exists "$op/intent" "no intent on timeout" || return 1
+    assert_not_exists "$op/receipt" "no receipt on timeout" || return 1
+    _interrupt_before_commit || return 1
+    _run_change game >/dev/null 2>&1 || :
+    unlink "$TEST_TMPDIR/tools/git" || return 1
+    assert_file_exists "$op/intent" "interrupted helper intent" || return 1
+    if _run_change game >/dev/null 2>&1; then return 1; fi
+    assert_eq 1 "$(git -C "$REPO" rev-list --count HEAD)" "no blind retry" || return 1
+    echo peer > "$REPO/art/a.txt"
+    slot="$REPO/images/.cs/local/job/requests"
+    printf 'art/a.txt\0' | _request_submit "$slot" "$REPO" "$art" "$art" 1 commit --job studio/art -m peer --accept-head || return 1
+    _run_change art | jq -e '.exit==0' >/dev/null || return 1
+    _run_change game | jq -e --arg reviewer "$art" '.state=="reviewed-uncertain" and .reviewer==$reviewer
+        and .reviewOperation==($reviewer+".1") and (has("exit") or has("commit") | not)' >/dev/null || return 1
+    assert_eq 1 "$(_request_sequence "$journal" "$gen")" "review requires ack" || return 1
+    _run_change game ack 1 || return 1
+    assert_eq 2 "$(_request_sequence "$journal" "$gen")" "review acknowledged" || return 1
+)
+
+run_test test_request_pending
 report_results
