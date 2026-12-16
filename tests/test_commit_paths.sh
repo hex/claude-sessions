@@ -3166,4 +3166,22 @@ test_request_changed_grants() (
 )
 
 run_test test_request_changed_grants
+test_request_active_stop() (
+    _callback_setup || return 1
+    local input='{"stop_hook_active":true}' out
+    echo first > "$REPO/code/c.txt"
+    _queue_change game code/c.txt 1 || return 1
+    out=$(_callback game stop "$input") || return 1
+    assert_eq "" "$out" "quiet repeated Stop" || return 1
+    assert_eq 2 "$(git -C "$REPO" rev-list --count HEAD)" "repeated Stop commits" || return 1
+    assert_eq completed "$(_game_request -request-status | jq -r .state)" "commit receipt" || return 1
+    _run_change game ack 1 || return 1
+    _queue_change game art/a.txt 2 || return 1
+    out=$(_callback game stop "$input") || return 1
+    assert_eq "" "$out" "quiet repeated refusal" || return 1
+    assert_eq 1 "$(_game_request -request-status | jq -r .exit)" "refusal receipt" || return 1
+)
+
+run_test test_request_active_stop
+
 report_results
