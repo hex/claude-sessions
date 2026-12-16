@@ -2886,4 +2886,33 @@ SH
 )
 
 run_test test_request_ack_interruption
+
+test_request_intent_boundary() (
+    _callback_setup || return 1
+    local gen op store parent
+    gen=$(_claim_generation "$history/studio@game") || return 1
+    store=$(_receipt_store) || return 1
+    op="$journal/$gen.1"
+    parent=$(git -C "$REPO" rev-parse HEAD)
+    echo first > "$REPO/code/c.txt"
+    _queue_change game code/c.txt 1 || return 1
+    export REAL_LN
+    REAL_LN=$(type -P ln) || return 1
+    cat > "$TEST_TMPDIR/pm/ln" <<'SH'
+#!/bin/sh
+"$REAL_LN" "$@" || exit 1
+case "$3" in "$CS_SESSIONS_ROOT"/.checkouts/.operations/*/requests/*/intent) kill -KILL "$PPID" ;; esac
+SH
+    chmod +x "$TEST_TMPDIR/pm/ln" || return 1
+    _run_change game >/dev/null 2>&1 || :
+    unlink "$TEST_TMPDIR/pm/ln" || return 1
+    assert_file_exists "$op/intent" "interrupted at journal intent" || return 1
+    assert_eq "$(cat "$op/intent")" "$(cat "$store/active")" "intent blocks checkout immediately" || return 1
+    if _parallel_close game abandoned >/dev/null 2>&1; then return 1; fi
+    if _run_change game >/dev/null 2>&1; then return 1; fi
+    assert_eq "$parent" "$(git -C "$REPO" rev-parse HEAD)" "no effect after interruption" || return 1
+    assert_not_exists "$op/receipt" "no invented result" || return 1
+)
+
+run_test test_request_intent_boundary
 report_results
