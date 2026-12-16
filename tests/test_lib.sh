@@ -47,6 +47,7 @@ export CS_STOP_VERDICT_WAIT=0
 
 # --- State ---
 TESTS_RUN=0
+TESTS_NOT_SELECTED=0
 TESTS_PASSED=0
 TESTS_FAILED=0
 TESTS_SKIPPED=0
@@ -61,6 +62,14 @@ SKIP_REASON=""
 # require_tool and run_test read these unexported copies instead.
 _cs_test_require_tools="${CS_TEST_REQUIRE_TOOLS:-}"
 _cs_test_skip_log="${CS_TEST_SKIP_LOG:-}"
+# Keep the selection local to this suite, even when a test runs another suite.
+_cs_test_only="${CS_TEST_ONLY:-}"
+unset CS_TEST_ONLY
+_cs_test_seen=""
+if [ -n "$_cs_test_only" ]; then
+    _cs_test_only="${_cs_test_only//,/ }"
+    _cs_test_only="${_cs_test_only//$'\n'/ }"
+fi
 
 # --- Paths ---
 # SCRIPT_DIR must be set by the sourcing test file before calling any helpers
@@ -586,9 +595,16 @@ _cs_test_total() {
 
 run_test() {
     local test_name="$1" status=0 test_dir
+    if [ -n "$_cs_test_only" ]; then
+        if [[ " $_cs_test_only " != *" $test_name "* ]]; then
+            TESTS_NOT_SELECTED=$((TESTS_NOT_SELECTED + 1))
+            return 0
+        fi
+        _cs_test_seen+=" $test_name"
+    fi
     TESTS_RUN=$((TESTS_RUN + 1))
     SKIP_REASON=""
-    echo "  [$TESTS_RUN/$(_cs_test_total)] $test_name..."
+    echo "  [$((TESTS_RUN + TESTS_NOT_SELECTED))/$(_cs_test_total)] $test_name..."
     setup
     test_dir="$TEST_TMPDIR"
     "$test_name" 2>&1 || status=$?
@@ -620,6 +636,8 @@ run_test() {
 
 report_results() {
     local skip_column="" suite_dir_left="" rm_error=""
+    local selection_column="" unknown="" name
+    local -a requested
     # What sourcing this file made for the suite: the ps stub, its HOME and
     # the trash guard. HOME itself may name a test's dir by now. A dir rm
     # cannot remove fails the suite after the tally, named once with rm's
@@ -628,8 +646,23 @@ report_results() {
         rm_error="$(rm -rf "$_CS_TEST_SUITE_DIR" 2>&1)" || suite_dir_left=1
     fi
     [[ ${TESTS_SKIPPED:-0} -gt 0 ]] && skip_column=", $TESTS_SKIPPED skipped"
+    if [ -n "$_cs_test_only" ]; then
+        selection_column=", $TESTS_NOT_SELECTED not selected"
+        IFS=' ' read -r -a requested <<< "$_cs_test_only"
+        if [ "${#requested[@]}" -eq 0 ]; then
+            echo "FAIL: CS_TEST_ONLY needs at least one test name"
+            unknown=1
+        else
+            for name in "${requested[@]}"; do
+                if [[ " $_cs_test_seen " != *" $name "* ]]; then
+                    echo "FAIL: Unknown test: $name"
+                    unknown=1
+                fi
+            done
+        fi
+    fi
     echo ""
-    echo "Results: $TESTS_PASSED/$TESTS_RUN passed, $TESTS_FAILED failed$skip_column"
+    echo "Results: $TESTS_PASSED/$TESTS_RUN passed, $TESTS_FAILED failed$skip_column$selection_column"
     if [[ ${#SKIPS[@]} -gt 0 ]]; then
         echo "Skipped tests:"
         for s in "${SKIPS[@]}"; do
@@ -645,7 +678,7 @@ report_results() {
     if [ -n "$suite_dir_left" ]; then
         echo "FAIL: report_results could not remove the suite's temp dir $_CS_TEST_SUITE_DIR: ${rm_error%%$'\n'*}"
     fi
-    if [[ ${#FAILURES[@]} -gt 0 ]] || [ -n "$suite_dir_left" ]; then
+    if [[ ${#FAILURES[@]} -gt 0 ]] || [ -n "$suite_dir_left" ] || [ -n "$unknown" ]; then
         exit 1
     fi
     echo ""

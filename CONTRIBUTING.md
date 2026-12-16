@@ -41,6 +41,9 @@ bash tests/test_hooks.sh
 # Run the suites one at a time, streaming each one's output live
 CS_TEST_JOBS=1 bash tests/run_all.sh
 
+# Run one test in a suite
+CS_TEST_ONLY=test_only_propagates_a_selected_failure bash tests/test_harness.sh
+
 # Run the Rust TUI tests
 cargo test --manifest-path tui/Cargo.toml
 ```
@@ -55,6 +58,10 @@ different. The report ends with the ten slowest suites and their seconds,
 then every skipped test (see below), then the verdict.
 `CS_TEST_JOBS=1` runs them one at a time and streams each suite's output as it
 happens, which is what you want when bisecting a failure inside a single suite.
+
+Set `CS_TEST_ONLY` to one or more exact test function names separated by commas
+or spaces. Run the suite directly. If the suite never calls `run_test` for a
+name you give, the suite fails and prints that name.
 
 The lanes default to half the cores on a workstation (a runner with four cores
 or fewer keeps them all) and every suite runs under `nice -n 10`, so a gate
