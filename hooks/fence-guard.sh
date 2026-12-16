@@ -74,9 +74,15 @@ drain() {
         input=$(cat) || guard_failure "unreadable callback"
         if [ "$mode" = stop ] && jq -e '.stop_hook_active == true' <<< "$input" >/dev/null; then return 0; fi
         conversation=$(jq -r '.session_id // empty' <<< "$input") || guard_failure "invalid callback"
+        local errors
+        errors=$(mktemp "${TMPDIR:-/tmp}/fence-errors.XXXXXX") || guard_failure "cannot capture runner diagnostic"
         result=$(CS_SESSIONS_ROOT="$sessions" CS_FENCE_CLAIM="$claim" CS_FENCE_GENERATION="$gen" \
             CS_REQUEST_LAUNCH="$launch" CS_REQUEST_NONCE="$nonce" CS_REQUEST_SESSION="$conversation" \
-            cs -commit-requests "$session" 2>&1) || rc=$?
+            cs -commit-requests "$session" 2>"$errors") || rc=$?
+        if [ "$rc" != 0 ] && [ -s "$errors" ]; then
+            result=$(head -c 2048 "$errors")
+        fi
+        unlink "$errors" || guard_failure "cannot remove runner diagnostic"
         if [ "$rc" = 0 ] && [ -z "$result" ]; then return 0; fi
         if [ "$rc" != 0 ]; then
             [ "$result" != pending ] || return 0
