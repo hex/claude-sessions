@@ -3830,4 +3830,53 @@ run_test test_create_gap_absent
 run_test test_missing_restore_ranges
 run_test test_malformed_restore_ranges
 
+# Retiring sequence 1 must not block settlement of an accepted restore 2
+# when the member loses its transport folder.
+test_owner_restore_no_transport() (
+    _recovery_setup || return 1
+    local op="$journal/$CS_FENCE_GENERATION.2" slot="$REPO/.cs/local/job/requests"
+    local target out rc
+    echo saved > "$REPO/code/c.txt"
+    GIT_INDEX_FILE="$TEST_TMPDIR/other" git -C "$REPO" read-tree HEAD || return 1
+    GIT_INDEX_FILE="$TEST_TMPDIR/other" git -C "$REPO" add code || return 1
+    _snapshot_request || return 1
+    echo c > "$REPO/code/c.txt"
+    _recover_cli discard >/dev/null || return 1
+    _run_change game | jq -e '.exit==0' >/dev/null || return 1
+    _run_change game ack 1 || return 1
+    _snapshot_request || return 1
+    _recover_cli restore >/dev/null || return 1
+    cat > "$TEST_TMPDIR/pm/git" <<SH
+#!/bin/sh
+case "\$*" in *" update-ref -d "*) exit 1 ;; esac
+exec "$(type -P git)" "\$@"
+SH
+    chmod +x "$TEST_TMPDIR/pm/git"
+    _run_change game >/dev/null 2>&1 || :
+    unlink "$TEST_TMPDIR/pm/git" || return 1
+    assert_file_exists "$op/applied.0" "restore 2 applied" || return 1
+    assert_not_exists "$op/receipt" "restore 2 interrupted" || return 1
+    assert_eq "$oid" "$(git -C "$REPO" rev-parse "$shadow")" "snapshot still present" || return 1
+    mv "$slot" "$TEST_TMPDIR/removed" || return 1
+    for target in removed dangling; do
+        ln -s "$TEST_TMPDIR/$target" "$slot" || return 1
+        rc=0
+        out=$(_run_change game 2>&1) || rc=$?
+        assert_eq 1 "$rc" "refuse $target link" || return 1
+        assert_output_contains "$out" "cannot retire acknowledged slot" "reject linked transport" || return 1
+        assert_not_exists "$op/receipt" "link cannot authorize settlement" || return 1
+        unlink "$slot" || return 1
+    done
+    rc=0
+    out=$(_run_change game 2>&1) || rc=$?
+    assert_eq 0 "$rc" "owner settles restore 2 without transport: $out" || return 1
+    assert_eq "completed:0:$CS_FENCE_GENERATION.2" "$(jq -r '[.state,.exit,.operation]|join(":")' <<< "$out")" "completion for restore 2" || return 1
+    assert_eq saved "$(cat "$REPO/code/c.txt")" "restored bytes kept" || return 1
+    assert_eq "" "$(git -C "$REPO" for-each-ref "$shadow")" "completed ref removed" || return 1
+    assert_not_exists "$(_receipt_store)/recovering" "checkout released" || return 1
+    assert_eq "$out" "$(_run_change game)" "owner repeats the same receipt" || return 1
+    assert_not_exists "$slot" "transport stays absent" || return 1
+)
+run_test test_owner_restore_no_transport
+
 report_results
