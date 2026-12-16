@@ -98,7 +98,7 @@ _commit_paths_main() {
     _commit_paths_include_dirty=()
     _commit_paths_peers=()
     _commit_paths_fenced=""
-    local _commit_paths_closed="" _commit_paths_restore=""
+    local _commit_paths_closed="" _commit_paths_restore="" _commit_paths_settled=""
     _commit_paths_reviewed=""
     _commit_paths_operation=""
     _commit_paths_claim=""
@@ -281,6 +281,10 @@ _commit_paths_main() {
         fi
     done
 
+    if [ -n "$_commit_paths_settled" ] && [ -z "$_commit_paths_reviewed" ] && [ ! -s "$tmp/named" ]; then
+        printf 'Settled recovery %s. Nothing new was committed.\n' "$_commit_paths_settled"
+        return 0
+    fi
     if [ -n "$_commit_paths_restore" ]; then
         [ ! -s "$tmp/named" ] || error "review the restore without naming commit paths"
         _commit_paths_review_restore "$_commit_paths_restore" "$head" "$startref" ||
@@ -1314,7 +1318,10 @@ _commit_paths_review_restore() {
     local op="$1" head="$2" branch="${3:-HEAD}" id="${1##*/}" receipt store="${1%/requests/*}"
     local gen="$_commit_paths_fenced"
     _commit_paths_same_take && [ "$(<"$store/recovering")" = "$id" ] || return 1
-    receipt=$(_request_codec progress "$op" "$_commit_paths_top" "${id%.*}" "$gen" "${id##*.}" recover "$op" |
+    local session folder
+    session=$(_claim_taken_field "$_commit_paths_claim" session) && [ -n "$session" ] &&
+        folder=$(cd -P -- "$SESSIONS_ROOT/$session" && pwd -P) || return 1
+    receipt=$(_request_codec progress "$folder/.cs/local/job/requests" "$_commit_paths_top" "${id%.*}" "$gen" "${id##*.}" recover "$op" |
         jq -ce --arg head "$head" '.state="reviewed-uncertain" | .head=$head') || return 1
     _commit_paths_head_is "$head" "$3" &&
         _claim_record_head "$_commit_paths_claim_ref" "$head" "$branch" &&

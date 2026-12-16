@@ -5,7 +5,9 @@
 # keys, trailing input and ambiguous JSON. No shell substitution of path bytes.
 _request_codec() {
     local -a runner=(perl)
-    if [ "$1" = apply ]; then runner=(sandbox-exec -f "$8/restore.sb" perl); fi
+    case "$1" in
+        apply|cleanup) runner=(sandbox-exec -f "$8/restore${9:+.$9}.sb" perl) ;;
+    esac
     "${runner[@]}" -Mstrict -Mwarnings -MJSON::PP -MDigest::SHA -MFcntl=:DEFAULT,:mode -MCwd=realpath -MFile::Temp=tempfile -MEncode=decode,encode,FB_CROAK -e '
         my ($mode,$slot,$top,$launch,$gen,$seq,$action,@args)=@ARGV;
         my $limit=1048576;
@@ -51,7 +53,7 @@ _request_codec() {
             return [map {decode("UTF-8",$_,FB_CROAK)} @p];
         }
         sub proof {
-            my ($root,$paths,$logical)=@_;
+            my ($root,$paths,$logical,$planned_mode)=@_;
             my $sha=Digest::SHA->new(256);
             for my $p (@$paths) {
                 die "invalid relative path\n" if ref($p) || $p =~ m{(?:^|/)(?:\.{0,2}|\.git)(?:/|$)|\0}i;
@@ -72,7 +74,7 @@ _request_codec() {
                 }
                 if (!-e $file) { die "cannot inspect $file: $!\n" unless $!{ENOENT}; $sha->add("deleted"); next }
                 my $fh=regular($file);
-                $sha->add((stat $fh)[2],Digest::SHA->new(256)->addfile($fh)->digest);
+                $sha->add($planned_mode // (stat $fh)[2],Digest::SHA->new(256)->addfile($fh)->digest);
             }
             return $sha->hexdigest;
         }
@@ -118,7 +120,7 @@ _request_codec() {
             die "invalid checkout attributes\n" if @attrs && (pop(@attrs) ne "" || @attrs%3);
             while (@attrs) {
                 my ($path,$attr,$value)=splice @attrs,0,3;
-                die "cannot restore $path: filter=$value\n" if $attr eq "filter";
+                die "cannot restore $path: filter=$value\n" if $attr eq "filter" && $value ne "unset";
                 next unless $attr =~ /\A(?:text|crlf|ident|eol|working-tree-encoding)\z/;
                 die "invalid $attr for $path\n" unless $value =~ /\A[A-Za-z0-9._:+-]+\z/;
                 $rules{$path}.=" ".($value eq "set" ? $attr : $value eq "unset" ? "-$attr" : "$attr=$value");
@@ -272,6 +274,19 @@ _request_codec() {
             recovery($json->decode(bounded(regular("$op/request"))),$dir,$member,$op);
             exit;
         }
+        if ($mode eq "verify") {
+            my ($op)=@args;
+            my $plan=$json->decode(bounded(regular("$op/plan")));
+            exit 1 unless @$plan;
+            for my $i (0..$#$plan) {
+                exit 1 unless -f "$op/applied.$i" && !-l "$op/applied.$i" &&
+                    !-e "$op/applying.$i" && !-l "$op/applying.$i";
+                my ($name,$bits)=@{$plan->[$i]};
+                my $p=encode("UTF-8",$name,FB_CROAK);
+                exit 1 unless proof($top,[$p]) eq proof($op,["blob.$i"],$p,oct($bits));
+            }
+            exit;
+        }
         if ($mode eq "progress") {
             my ($op)=@args;
             my $plan=$json->decode(bounded(regular("$op/plan")));
@@ -284,41 +299,86 @@ _request_codec() {
             print $json->encode(\%report),"\n";
             exit;
         }
-        if ($mode eq "apply") {
-            my ($op)=@args;
+        # A stopped child cannot run an END block. Keep identities in the
+        # protected journal so replay never unlinks a replacement by name.
+        sub remember {
+            my ($log,$depth,$file)=@_;
+            my @s=stat $file;
+            die "cannot identify restore stage\n" unless @s;
+            my $record="$depth $s[0] $s[1]\n";
+            syswrite($log,$record)==length($record) or die;
+        }
+        sub descend {
+            my ($parts,$name,$log)=@_;
+            chdir "/" or die;
+            my $depth=0;
+            for my $part (@$parts) {
+                die "unsafe directory\n" if $part =~ /\A\.{0,2}\z/;
+                my $created=$log && !-e $part && mkdir $part;
+                my $parent;
+                sysopen($parent,$part,O_RDONLY|O_NOFOLLOW|O_NONBLOCK) &&
+                    -d $parent && chdir $parent or die "cannot open restore directory: $name\n";
+                remember($log,$depth,$parent) if $created;
+                ++$depth;
+            }
+        }
+        if ($mode eq "cleanup" || $mode eq "apply") {
+            my ($op,$first,$last)=@args;
+            $first ||= 0;
             my $plan=$json->decode(bounded(regular("$op/plan")));
-            for my $i (0..$#$plan) {
+            for my $i ($first..$last) {
+                my $journal="$op/staging.$i";
+                next if $mode eq "cleanup" && !-e $journal;
                 my ($name,$bits,$digest)=@{$plan->[$i]};
                 $name=encode("UTF-8",$name,FB_CROAK);
-                my @parts=split m{/},$name;
+                my @parts=split m{/},substr("$top/$name",1);
                 my $path=pop @parts;
+                my $stage=".restore.$id.$i";
+                if ($mode eq "cleanup") {
+                    my @records=split /\n/,bounded(regular($journal));
+                    for (reverse @records) {
+                        my ($depth,$dev,$ino)=split / /;
+                        my $leaf=$depth==@parts ? $stage : $parts[$depth];
+                        descend([@parts[0..$depth-1]],$name);
+                        my @s=lstat $leaf;
+                        next if !@s && $!{ENOENT};
+                        die "restore stage replaced: $name\n" unless @s && $dev==$s[0] && $ino==$s[1];
+                        if ($depth==@parts) { unlink $leaf or die }
+                        else { rmdir $leaf or $!{ENOTEMPTY} or die }
+                    }
+                    unlink $journal or die;
+                    next;
+                }
                 my $src=regular("$op/blob.$i");
                 # Pin each directory before descending. All worktree writes
                 # use single relative components from the pinned directory.
-                chdir "/" or die;
-                for my $part (split(m{/},substr($top,1)),@parts) {
-                    die "unsafe directory\n" if $part =~ /\A\.{0,2}\z/;
-                    mkdir $part unless -e $part;
-                    my $parent;
-                    sysopen($parent,$part,O_RDONLY|O_NOFOLLOW|O_NONBLOCK) &&
-                        -d $parent && chdir $parent or die "cannot open restore directory: $name\n";
-                }
-                my $stage=".restore.$id.$i";
+                sysopen(my $log,$journal,O_CREAT|O_EXCL|O_WRONLY,0600) or die;
+                descend(\@parts,$name,$log);
                 sysopen(my $fh,$stage,O_CREAT|O_EXCL|O_WRONLY,0600) or die;
+                remember($log,scalar @parts,$fh);
+                close $log or die;
                 while (read $src,my $chunk,65536) { print {$fh} $chunk or die }
                 die unless eof $src;
                 chmod(oct($bits)&0777,$fh) or die;
                 close $fh or die;
+                # Check the entire plan, including later profiles, before
+                # the first rename. Still recheck each leaf as we reach it.
+                if (!$i) {
+                    for my $entry (@$plan) {
+                        my $p=encode("UTF-8","$entry->[0]",FB_CROAK);
+                        die "file changed before restore: $p\n" unless proof($top,[$p]) eq $entry->[2];
+                    }
+                }
                 unless (eval { proof(".",[$path],$name) eq $digest }) {
                     my $reason=$@ || "file changed before restore";
                     chomp $reason;
-                    unlink $stage or die "cannot remove $stage: $!\n";
                     die "$reason: $name\n";
                 }
                 sysopen(my $marker,"$op/applying.$i",O_CREAT|O_EXCL|O_WRONLY,0600) or die;
                 close $marker or die;
                 rename($stage,$path) or die;
                 rename("$op/applying.$i","$op/applied.$i") or die;
+                unlink $journal or die;
             }
             exit;
         }
@@ -661,8 +721,51 @@ _request_restore_advice() {
     printf 'Review HEAD and the files listed by cs -request-status in the owning session before running\ncs -commit-paths --job %s --accept-head\n' "$job" >&2
 }
 
-# Restore/discard seal follows successful compare-and-delete. Replay can
-# publish its receipt and release the checkout, never touch files or refs.
+# Reconstruct authority from the protected request and the still-live take.
+# A peer may trigger settlement, but supplies neither the paths nor the ref.
+_request_settle_intent() {
+    local store="$1" op="$2" id="${2##*/}" key="${1##*/}" claim job top member folder
+    local oid head shadow verb current
+    job=$(jq -er '.job' "$op/request") && claim=$(_claim_dir "$key/fenced/${job/\//@}") &&
+        top=$(_claim_checkout "$claim") && member=$(_claim_taken_field "$claim" session) &&
+        [ -n "$member" ] && [ -d "$top/.git" ] && [ ! -L "$top/.git" ] &&
+        cmp -s "$op/grants.descriptor" "$claim/claim" &&
+        grep -Fxq "git-id: $(_claim_identity "$top/.git")" "$claim/claim" &&
+        [ "$(_claim_taken_field "$claim" launch)" = "${id%.*}" ] &&
+        [ "$(_claim_taken_field "$claim" generation)" = "$(jq -er .generation "$op/request")" ] &&
+        oid=$(jq -er --arg id "$id" 'select(.action=="recover" and (.launch+"."+(.sequence|tostring))==$id) | .oid' "$op/request") &&
+        [ "$(<"$op/intent")" = "$oid" ] && verb=$(jq -er .verb "$op/request") &&
+        shadow=$(jq -er .ref "$op/request") || return 1
+    if _claim_has "$op" recovery-head; then
+        head=$(cat "$op/recovery-head") || return 1
+    elif [ "$verb" = discard ]; then
+        head=$(cat "$op/discard-head") || return 1
+    else
+        head=$(_claim_line_fact "${claim%/*}" head) || return 1
+    fi
+    [ -n "$head" ] || return 1
+    if [ "$verb" = restore ]; then
+        folder=$(cd -P -- "$SESSIONS_ROOT/$member" && pwd -P) || return 1
+        local transport="$folder/.cs/local/job/requests"
+        _request_cleanup_stages "$op" "$top" "$transport" || return 1
+        if _request_untouched "$op"; then return 0; fi
+        # Leave incomplete or changed plans for the marker-gated close
+        # and manual review paths. Never replay a file write here.
+        _request_codec verify "$transport" "$top" "${id%.*}" - "${id##*.}" recover "$op" || return 0
+    else
+        [ "$verb" = discard ] && _request_untouched "$op" || return 1
+    fi
+    current=$(git --git-dir="$top/.git" for-each-ref --format='%(objectname)' "$shadow" 9>&-) || return 1
+    if [ "$current" = "$oid" ]; then
+        if [ "$verb" = discard ]; then
+            _request_finish "$op" 1 - "$head" "discard interrupted before ref deletion" || return 1
+            return 0
+        fi
+        git --git-dir="$top/.git" --work-tree="$top" update-ref -d "$shadow" "$oid" 9>&- || return 1
+    fi
+    _request_once "$op/recovered" "$oid $head"
+}
+
 _request_replay_recovery() {
     local store="$1" id op oid head
     id=$(cat "$store/recovering") && [[ "$id" =~ ^[a-zA-Z0-9_-]+\.[1-9][0-9]*$ ]] || return 1
@@ -672,6 +775,10 @@ _request_replay_recovery() {
             jq -e '.state=="reviewed-uncertain" and .head and .applied and .unverified and .remaining' >/dev/null; then
         unlink "$store/recovering"
         return
+    fi
+    if _claim_has "$op" intent && _claim_has "$op" plan && _claim_has "$op" request &&
+        [ ! -e "$op/recovered" ] && [ ! -e "$op/receipt" ]; then
+        _request_settle_intent "$store" "$op" || return 1
     fi
     # A refusal can be durable before the runner releases the checkout.
     if [ -f "$op/receipt" ] && _request_untouched "$op" &&
@@ -699,19 +806,8 @@ _request_replay_recovery() {
     if [ "$op" = "${_request_current:-}" ] && [ ! -e "$op/recovered" ] &&
         _claim_has "$op" intent && _claim_has "$op" plan && _claim_has "$op" request &&
         _request_untouched "$op" && [ ! -e "$op/receipt" ]; then
-        local verb shadow current
-        oid=$(jq -er .oid "$op/request") && [ "$(<"$op/intent")" = "$oid" ] &&
-            verb=$(jq -er .verb "$op/request") && shadow=$(jq -er .ref "$op/request") || return 1
-        if [ "$verb" = discard ]; then
-            current=$(git --git-dir="$_request_top/.git" for-each-ref --format='%(objectname)' "$shadow") || return 1
-            if [ "$current" != "$oid" ]; then
-                head=$(cat "$op/discard-head") && _request_once "$op/recovered" "$oid $head" || return 1
-            fi
-        fi
-        if [ ! -e "$op/recovered" ]; then
-            unlink "$op/intent" && unlink "$store/recovering"
-            return
-        fi
+        unlink "$op/intent" && unlink "$store/recovering"
+        return
     fi
     _claim_has "$op" recovered && _claim_has "$op" request && _claim_has "$op" intent &&
         read -r oid head < "$op/recovered" && [ -n "$head" ] &&
@@ -799,6 +895,9 @@ _request_run() (
     if [ -e "$_request_current/intent" ]; then
         if [ -f "$_request_current/plan" ]; then
             _request_codec progress "$slot" "$_request_top" "$launch" "$gen" "$seq" recover "$_request_current" >&2
+            if jq -e '.verb=="discard"' "$_request_current/request" >/dev/null; then
+                _request_abort "cannot settle interrupted discard from its snapshot ref"
+            fi
             _request_restore_advice "$_request_current"
         fi
         echo "uncertain operation $id requires review" >&2
@@ -821,6 +920,9 @@ _request_run() (
     if [ ! -f "$_request_current/receipt" ]; then
         if { [ -e "$_request_current/intent" ] && [ ! -f "$_request_current/recovered" ]; } || [ "$rc" -gt 5 ]; then
             cat "$_request_current/err" >&2
+            if [ -f "$_request_current/plan" ] && _request_untouched "$_request_current"; then
+                _request_abort "recovery interrupted before completion, resume this request"
+            fi
             _request_restore_advice "$_request_current"
             _request_abort "operation incomplete, review required"
         fi
@@ -830,6 +932,36 @@ _request_run() (
     _request_status "$journal" "$launch" "$seq" || _request_abort "invalid receipt"
 )
 
+# This Mac compiled 6666 literal grants and rejected 6667. Leave
+# space for missing ancestors and compile every batch before taking intent.
+_request_profiles() {
+    local top="$1" op="$2" id="$3" count="$4" first=0 last suffix="" profile
+    while [ "$first" -lt "$count" ]; do
+        last=$((first+511))
+        [ "$last" -lt "$count" ] || last=$((count-1))
+        profile="$op/restore$suffix.sb"
+        _fence_commit_profile "$top" "$op" restore "$id" "$first" "$last" > "$profile" || return 1
+        if ! sandbox-exec -f "$profile" /usr/bin/true 9>&-; then
+            echo "restore profile failed for files $first-$last of $count ($(wc -c < "$profile") bytes, $(grep -c '(literal ' "$profile") literal grants)" >&2
+            return 1
+        fi
+        first=$((last+1))
+        suffix=".$first"
+    done
+}
+
+_request_cleanup_stages() {
+    local op="$1" top="$2" slot="$3" marker i first id="${1##*/}"
+    for marker in "$op"/staging.*; do
+        [ -e "$marker" ] || continue
+        i=${marker##*.}
+        [[ "$i" =~ ^[0-9]{1,6}$ ]] || return 1
+        first=$((i/512*512))
+        [ "$first" != 0 ] || first=""
+        _request_codec cleanup "$slot" "$top" "${id%.*}" - "${id##*.}" recover "$op" "$first" "$i" || return 1
+    done
+}
+
 _request_restore() {
     local op="$_request_current" shadow oid verb recorded_head
     recorded_head=$(head -1 "${_request_claim%/*}/head") || return 1
@@ -838,23 +970,30 @@ _request_restore() {
     [ ! -e "$store/recovering" ] || return 1
     _request_codec stage "$slot" "$_request_top" "$launch" "$gen" "$seq" recover "$op" "$_request_claim" "$1" 9>&- ||
         return 1
+    local count first=0 last batch="" status
     if [ "$verb" = restore ]; then
-        _fence_commit_profile "$_request_top" "$op" restore "$id" > "$op/restore.sb" &&
-            sandbox-exec -f "$op/restore.sb" /usr/bin/true 9>&- || return 1
+        count=$(jq -er length "$op/plan") && [ "$count" -gt 0 ] &&
+            _request_profiles "$_request_top" "$op" "$id" "$count" || return 1
     fi
-    if [ "$verb" = discard ]; then
-        printf '%s\n' "$recorded_head" > "$op/discard-head" || return 1
-    fi
+    printf '%s\n' "$recorded_head" > "$op/recovery-head" || return 1
     _request_once "$store/recovering" "$id" && _request_begin "$op" "$oid" || return 1
     if [ "$verb" = restore ]; then
-        if ! _request_codec apply "$slot" "$_request_top" "$launch" "$gen" "$seq" recover "$op"; then
-            _request_untouched "$op" || return 1
-            _request_finish "$op" 1 - "$recorded_head" "$(head -c 2048 "$op/err")" &&
-                _request_replay_recovery "$store"
-            return
-        fi
-        local count
-        count=$(jq -er length "$op/plan") && [ "$count" -gt 0 ] && _claim_has "$op" "applied.$((count-1))" || return 1
+        while [ "$first" -lt "$count" ]; do
+            last=$((first+511))
+            [ "$last" -lt "$count" ] || last=$((count-1))
+            status=0
+            _request_codec apply "$slot" "$_request_top" "$launch" "$gen" "$seq" recover "$op" "$batch" "$last" || status=$?
+            if [ "$status" != 0 ]; then
+                _request_cleanup_stages "$op" "$_request_top" "$slot" || return 1
+                { [ "$status" -lt 128 ] || [ "$status" -eq 255 ]; } && _request_untouched "$op" || return 1
+                _request_finish "$op" 1 - "$recorded_head" "$(head -c 2048 "$op/err")" &&
+                    _request_replay_recovery "$store"
+                return
+            fi
+            _claim_has "$op" "applied.$last" || return 1
+            first=$((last+1))
+            batch=$first
+        done
     fi
     git --git-dir="$_request_top/.git" --work-tree="$_request_top" update-ref -d "$shadow" "$oid" 9>&- &&
         _request_once "$op/recovered" "$oid $recorded_head"

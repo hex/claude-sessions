@@ -399,7 +399,9 @@ _fence_commit_profile() { # physical checkout, proof directory, kind, grants...
             open my $fh,"<","$tmp/plan" or die;
             my $plan=JSON::PP->new->utf8->decode(do { local $/; <$fh> });
             print "(version 1)\n(allow default)\n(deny file-write*)\n(allow file-write*\n";
-            for my $i (0..$#$plan) {
+            my ($id,$first,$last)=@entries;
+            my %dirs;
+            for my $i (($first // 0)..($last // $#$plan)) {
                 my $name=$plan->[$i][0];
                 utf8::encode($name);
                 my @parts=split m{/},$name;
@@ -407,10 +409,11 @@ _fence_commit_profile() { # physical checkout, proof directory, kind, grants...
                 my $dir=$root;
                 for (@parts) {
                     $dir.="/$_";
-                    grant("literal",$dir) unless -d $dir;
+                    grant("literal",$dir) unless -d $dir || $dirs{$dir}++;
                 }
                 grant("literal","$dir/$leaf");
-                grant("literal","$dir/.restore.$entries[0].$i");
+                grant("literal","$dir/.restore.$id.$i");
+                grant("literal","$tmp/staging.$i");
                 grant("literal","$tmp/applying.$i");
                 grant("literal","$tmp/applied.$i");
             }

@@ -1543,18 +1543,24 @@ _claim_resume_operation() {  # checkout key, [accept head], [no lock], [commit h
             case "${asked:?}" in abandoned|failed) closing="${asked:?}"; owner="${dir:?}" ;; esac
         fi
         store=$(_claim_operation_store "$1") || error "cannot read recovery store for $1"
+        id=$(cat "$store/recovering") && [[ "$id" =~ ^[a-zA-Z0-9_-]+\.[1-9][0-9]*$ ]] ||
+            error "invalid recovery in checkout $1"
+        op="$store/requests/$id"
         if ! _request_replay_recovery "$store" "$closing" "$owner"; then
-            id=$(cat "$store/recovering") && [[ "$id" =~ ^[a-zA-Z0-9_-]+\.[1-9][0-9]*$ ]] ||
-                error "invalid recovery in checkout $1"
-            op="$store/requests/$id"
             if [ -n "${2:-}" ] && [ -n "${4:-}" ] && [ -z "${_request_current:-}" ] &&
                 [ ! -e "$store/active" ] && [ ! -L "$store/active" ] &&
                 _request_reviewable_restore "$op" && _request_owns_restore "$op" "${_commit_paths_claim:?}"; then
                 _commit_paths_restore="$op"
                 return 0
             fi
+            if _claim_has "$op" request && jq -e '.verb=="discard"' "$op/request" >/dev/null; then
+                error "cannot settle interrupted discard $id in checkout $1"
+            fi
             _request_restore_advice "$op"
             error "interrupted recovery in checkout $1 requires review"
+        elif [ -n "${2:-}" ] && [ -n "${4:-}" ] && [ -z "${_request_current:-}" ] &&
+            _claim_has "$op" receipt && [ "$(_claim_taken_field "${_commit_paths_claim:?}" launch)" = "${id%.*}" ]; then
+            _commit_paths_settled="$id"
         fi
     fi
     op=$(_claim_active_operation "$1") || exit 1
