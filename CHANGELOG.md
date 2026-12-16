@@ -49,6 +49,7 @@ All notable changes to cs are documented here. Release notes are also available 
 
 ### Fixes
 - Large flowcharts with many crossing lines render faster in cs-mermaid, especially on slower Macs.
+- Session history saves progress every 256 transcript lines during a timed refresh. The next refresh resumes at the first unfinished line.
 - A rotation suggestion now checks the current context and the conversation’s compaction history before writing a handoff. A stale suggestion stops there. Typed, pressed and forced rotations still work as before (#1392).
 - A feature whose base was typed in another case now shares its base's secrets. For old Keychain entries, `cs -secrets --session Alpha rename alpha` requires distinct paths and refuses an occupied destination. On case-insensitive volumes the names share a lock. [Move missing keys individually](docs/secrets.md#mixed-case-feature-secrets) with `list`, `get`, and `set`, and verify each copy before deleting the old entry (#1289).
 - A base can open and manage its older mixed-case features while they are live. Finish commands use the feature's stored spelling and refuse to retire the current conversation. Mail replies report an invalid stored peer once (#1289).

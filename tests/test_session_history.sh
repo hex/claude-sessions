@@ -706,46 +706,160 @@ test_the_search_writes_nothing_in_tmpdir() {
 # Bounds: the refresh's budget, the hooks' deadline, signals
 # ============================================================================
 
-# A refresh with a budget stops between conversations once it is spent, keeps
-# what it finished, and the next refresh goes on from there. jq is held up
-# 0.3 s a conversation, so a one-second budget ends the run well before the
-# 30 conversations, on a shell with a whole-second clock too.
+# Let the real timer expire when its child is ready. Both waits have a hang
+# guard. Only the timer sending TERM can produce the stopped marker.
+_deadline_bin() {
+    mkdir -p "$TEST_TMPDIR/deadline"
+    cat > "$TEST_TMPDIR/deadline/sleep" <<'EOF'
+#!/bin/sh
+case "$1" in
+    30.000) ;;
+    *) exec /bin/sleep "$@" ;;
+esac
+dir=${0%/*}
+echo timer >> "$dir/timers"
+i=0
+while [ ! -f "$dir/ready" ] && [ "$i" -lt 600 ]; do
+    /bin/sleep 0.05
+    i=$((i + 1))
+done
+EOF
+    cat > "$TEST_TMPDIR/deadline/hold" <<'EOF'
+#!/bin/sh
+dir=${0%/*}
+trap 'echo "$$" > "$dir/stopped"; exit 143' TERM
+echo "$$" > "$dir/ready"
+i=0
+while [ "$i" -lt 300 ]; do
+    /bin/sleep 0.05
+    i=$((i + 1))
+done
+exit 2
+EOF
+    chmod +x "$TEST_TMPDIR/deadline/sleep" "$TEST_TMPDIR/deadline/hold"
+}
+
+# A whole transcript cannot finish in time. Allow one slice per refresh
+# and interrupt the next, then compare with a single unbudgeted pass.
+test_a_budgeted_refresh_resumes_inside_one_transcript() {
+    require_tool rg || return $?
+    local bin="$TEST_TMPDIR/deadline" t="$TRANSCRIPTS/conv-a.jsonl" n out file
+    jq -cn 'range(1;514) | {type:"user",timestamp:"2026-11-02T10:00:00.000Z",message:{content:("café " + tostring)}}' > "$t"
+    printf '%s' '{"type":"user","message":{"content":"unfinished"}}' >> "$t"
+    _refresh || return 1
+    cp "$(_index_of conv-a)" "$TEST_TMPDIR/expected" || return 1
+    mv "$INDEX" "$TEST_TMPDIR/reference" || return 1
+    _deadline_bin
+    cat > "$bin/jq" <<EOF
+#!/bin/sh
+if [ "\$1" = -rR ]; then
+    if [ -f "$bin/first" ] || [ "\$(wc -l < "\$3")" -gt 256 ]; then
+        exec "$bin/hold"
+    fi
+    : > "$bin/first"
+fi
+exec "$(command -v jq)" "\$@"
+EOF
+    chmod +x "$bin/jq"
+    for n in 256 512 513; do
+        rm -f "$bin/first" "$bin/ready" "$bin/stopped"
+        out=$(PATH="$bin:$PATH" _search refresh --budget-ms 30000 2>&1) || { echo "  FAIL: $out"; return 1; }
+        file=$(_index_of conv-a)
+        assert_file_exists "$file" "the first slice survives the deadline" || return 1
+        assert_eq "$n" "$(awk 'END {print NR}' "$file")" "progress after each refresh" || return 1
+        if [ "$n" -lt 513 ]; then
+            assert_file_exists "$bin/stopped" "the next slice hit the deadline" || return 1
+        fi
+    done
+    cmp "$TEST_TMPDIR/expected" "$file" || { echo "  FAIL: the resumed index differs from one pass"; return 1; }
+    # With time left, finish all slices in one run. Even a valid final
+    # record waits for its newline, which arrives after that run.
+    mv "$INDEX" "$TEST_TMPDIR/resumed" || return 1
+    rm -f "$bin/jq"
+    PATH="$bin:$PATH" _search refresh --budget-ms 30000 || return 1
+    cmp "$TEST_TMPDIR/expected" "$(_index_of conv-a)" || { echo "  FAIL: multiple slices differ from one pass"; return 1; }
+    printf '\n' >> "$t"
+    _refresh || return 1
+    assert_eq "1" "$(grep -c unfinished "$(_index_of conv-a)")" "the completed final line appears once" || return 1
+}
+
+
+# Expire the timer as the first index file lands, between jq calls. The
+# manifest must keep that conversation before the loop checks its budget.
 test_a_refresh_stops_at_its_budget_and_resumes() {
     require_tool rg || return $?
-    local i
+    local i bin="$TEST_TMPDIR/deadline" out rc=0 first
     for i in $(seq 10 39); do
         _prompt "2026-11-02T10:00:$i.000Z" "conversation $i: the walrus" > "$TRANSCRIPTS/conv-$i.jsonl"
     done
-    mkdir -p "$TEST_TMPDIR/slow-jq"
-    printf '#!/bin/sh\nsleep 0.3\nexec "%s" "$@"\n' "$(command -v jq)" > "$TEST_TMPDIR/slow-jq/jq"
-    chmod +x "$TEST_TMPDIR/slow-jq/jq"
-    local out rc=0 first
-    out=$(PATH="$TEST_TMPDIR/slow-jq:$PATH" _search refresh --budget-ms 1000 2>&1) || rc=$?
+    _deadline_bin
+    cat > "$bin/mv" <<'EOF'
+#!/bin/sh
+/bin/mv "$@" || exit 1
+case "$3" in
+    *~conv-*.txt)
+        [ ! -f "${0%/*}/ready" ] || exit 0
+        : > "${0%/*}/ready"
+        i=0
+        while [ ! -f "${2%/*}/spent" ] && [ "$i" -lt 300 ]; do
+            /bin/sleep 0.05
+            i=$((i + 1))
+        done
+        ;;
+esac
+EOF
+    chmod +x "$bin/mv"
+    out=$(PATH="$bin:$PATH" _search refresh --budget-ms 30000 2>&1) || rc=$?
     assert_eq "0" "$rc" "a spent budget is no failure" || return 1
-    first=$(_index_count)
-    [ "$first" -ge 1 ] && [ "$first" -lt 30 ] || { echo "  FAIL: a one-second budget indexed $first of 30 conversations"; return 1; }
+    assert_eq "session-history: gave up after 30000 ms" "$out" "the budget expired" || return 1
+    assert_eq "1" "$(_index_count)" "only the first conversation finished" || return 1
     assert_eq "manifest" "$(_index_extras)" "no work folder or lock left" || return 1
+    first=$(awk 'NR == 1 {print $1}' "$INDEX/manifest")
+    assert_eq "1" "$(grep -c walrus "$(_index_of "$first")")" "the first conversation survived" || return 1
     _refresh || return 1
     assert_eq "30" "$(_index_count)" "the next refresh finishes the rest" || return 1
     assert_eq "30" "$(_search search --max-hits 100 walrus 2>/dev/null | wc -l | tr -d ' ')" "every conversation once" || return 1
 }
 
-# The hooks' search is one rg over the index, and their budget bounds it: a
-# search rg does not finish gives up at the deadline, prints nothing, exits 0
-# and leaves nothing behind.
+_hold_index_rg() {  # which index scan to hold
+    local bin="$TEST_TMPDIR/deadline"
+    cat > "$bin/rg" <<EOF
+#!/bin/sh
+case "\$*" in
+    *conversation-index*)
+        echo scan >> "$bin/scans"
+        if [ "\$(wc -l < "$bin/scans")" -eq "$1" ]; then exec "$bin/hold"; fi
+        ;;
+esac
+exec "$(command -v rg)" "\$@"
+EOF
+    chmod +x "$bin/rg"
+}
+
+_assert_deadline_stop() {
+    local bin="$TEST_TMPDIR/deadline"
+    assert_file_exists "$bin/ready" "the search reached $1" || return 1
+    assert_file_exists "$bin/stopped" "the deadline stopped $1" || return 1
+    assert_eq "$(cat "$bin/ready")" "$(cat "$bin/stopped")" "the same $1 received TERM" || return 1
+    if kill -0 "$(cat "$bin/ready")" 2>/dev/null; then
+        echo "  FAIL: $1 is still running"
+        return 1
+    fi
+}
+
+# Hold the first rg until the search timer stops it. If the timer fails,
+# the guard in hold exits without recording a signal.
 test_a_hook_search_gives_up_at_its_deadline() {
     require_tool rg || return $?
     _release_conversations || return 1
-    _slow_rg
-    local start out rc=0
-    start=$SECONDS
-    out=$(PATH="$TEST_TMPDIR/slow-bin:$PATH" bash "$HOOK_ENTRY" prompt --budget-ms 500 \
+    _deadline_bin
+    local bin="$TEST_TMPDIR/deadline" out rc=0
+    _hold_index_rg 1
+    out=$(PATH="$bin:$PATH" bash "$HOOK_ENTRY" prompt --budget-ms 30000 \
         <<< "$(_prompt_input "Where did we put the release_notes folder for v2026.12.2?")") || rc=$?
     assert_eq "0|" "$rc|$out" "exit 0 and no output" || return 1
-    assert_file_exists "$TEST_TMPDIR/slow-rg-started" "the search did reach rg" || return 1
-    [ $(( SECONDS - start )) -le 3 ] || { echo "  FAIL: the hook took $(( SECONDS - start )) s on a 500 ms budget"; return 1; }
+    _assert_deadline_stop rg || return 1
     assert_eq "manifest" "$(_index_extras)" "no work folder or lock left" || return 1
-    assert_eq "" "$(pgrep -f "$TEST_TMPDIR/slow-bin/rg" || true)" "rg was stopped" || return 1
 }
 
 # A search stopped by a signal removes its work folder and stops rg.
@@ -802,14 +916,38 @@ test_the_prompt_hook_puts_the_rarest_word_first() {
 test_the_mirror_turns_down_a_long_command_at_once() {
     require_tool rg || return $?
     _release_conversations || return 1
-    local long start out
+    local long out probe="$TEST_TMPDIR/probe"
     long=$(printf 'a%.0s' $(seq 1 60000))
-    start=$SECONDS
-    out=$(bash "$MIRROR" <<< "$(_tool_input Bash "$(jq -cn --arg c "echo $long .cs" '{command: $c}')")") || return 1
+    # Bash 3.2 sources BASH_ENV before binding the script arguments. Select
+    # the tool hook at its call site and keep the probe out of child shells.
+    cat > "$probe.launch" <<'EOF'
+mirror_probe=${BASH_ENV%.launch}
+unset BASH_ENV
+bash() {
+    if [[ ${1-} == */hook.sh && ${2-} == tool ]]; then
+        BASH_ENV="$mirror_probe" command bash "$@"
+    else
+        command bash "$@"
+    fi
+}
+EOF
+    # Observe the parser's entry and its character loop, even on Bash 3.2.
+    cat > "$probe" <<'EOF'
+export -n BASH_ENV
+set -o functrace
+trap 'if [[ ${FUNCNAME[0]:-} == bash_search_pattern ]]; then
+    case "$BASH_COMMAND" in
+        "local cmd="*) echo entered >> "$BASH_ENV.calls" ;;
+        ch=*) : > "$BASH_ENV.walked" ;;
+    esac
+fi' DEBUG
+EOF
+    out=$(BASH_ENV="$probe.launch" bash "$MIRROR" <<< "$(_tool_input Bash "$(jq -cn --arg c "echo $long .cs" '{command: $c}')")") || return 1
     assert_eq "" "$out" "echo is no search" || return 1
-    out=$(bash "$MIRROR" <<< "$(_tool_input Bash "$(jq -cn --arg c "rg release_notes .cs/memory $long" '{command: $c}')")") || return 1
+    out=$(BASH_ENV="$probe.launch" bash "$MIRROR" <<< "$(_tool_input Bash "$(jq -cn --arg c "rg release_notes .cs/memory $long" '{command: $c}')")") || return 1
     assert_eq "" "$out" "a 60,000-character rg" || return 1
-    [ $(( SECONDS - start )) -le 2 ] || { echo "  FAIL: two 60,000-character commands took $(( SECONDS - start )) s"; return 1; }
+    assert_eq "2" "$(grep -c entered "$probe.calls")" "both commands reached the parser" || return 1
+    assert_file_not_exists "$probe.walked" "neither command entered the character loop" || return 1
 }
 
 # The parser reads a command as text and never runs any of it.
@@ -963,7 +1101,8 @@ test_a_search_during_another_refresh_says_so() {
     assert_eq "session-history: another run is refreshing the index, so what follows may miss its newest lines" \
         "$(cat "$TEST_TMPDIR/err")" "one line on stderr" || return 1
     assert_eq "0" "$(printf '%s\n' "$out" | grep -c '^conv-b')" "conv-b waits for the other run" || return 1
-    out=$(_search refresh --budget-ms 5000 2>&1) || return 1
+    _deadline_bin
+    out=$(PATH="$TEST_TMPDIR/deadline:$PATH" _search refresh --budget-ms 30000 2>&1) || return 1
     assert_eq "" "$out" "the Stop hook's refresh says nothing" || return 1
 }
 
@@ -1043,19 +1182,22 @@ test_a_broken_lock_stays_with_the_run_that_broke_it() {
         "a manual search: the lock stays, and stderr says the index was left to the other run" || return 1
 }
 
-# A refresh with a budget stops at the deadline inside a conversation too,
-# not after the jq reading it ends.
+# Expire inside the jq reading the conversation, before it can finish.
 test_a_budgeted_refresh_stops_at_the_deadline() {
     require_tool rg || return $?
     _prompt "2026-11-02T10:00:00.000Z" "the plover" > "$TRANSCRIPTS/conv-a.jsonl"
-    mkdir -p "$INDEX" "$TEST_TMPDIR/slow-jq"
-    printf '#!/bin/sh\ntrap '"'"'kill "$p" 2>/dev/null; exit 143'"'"' TERM\nsleep 8 &\np=$!\nwait "$p"\nexec "%s" "$@"\n' \
-        "$(command -v jq)" > "$TEST_TMPDIR/slow-jq/jq"
-    chmod +x "$TEST_TMPDIR/slow-jq/jq"
-    local out start=$SECONDS
-    out=$(PATH="$TEST_TMPDIR/slow-jq:$PATH" _search refresh --budget-ms 500 2>&1) || { echo "  FAIL: refresh failed: $out"; return 1; }
-    assert_eq "session-history: gave up after 500 ms|0" "$out|$(_index_count)" "it gave up, and indexed nothing" || return 1
-    [ $((SECONDS - start)) -le 3 ] || { echo "  FAIL: a 500 ms budget took $((SECONDS - start)) s"; return 1; }
+    mkdir -p "$INDEX"
+    _deadline_bin
+    local bin="$TEST_TMPDIR/deadline" out
+    cat > "$bin/jq" <<EOF
+#!/bin/sh
+if [ "\$1" = -rR ]; then exec "$bin/hold"; fi
+exec "$(command -v jq)" "\$@"
+EOF
+    chmod +x "$bin/jq"
+    out=$(PATH="$bin:$PATH" _search refresh --budget-ms 30000 2>&1) || { echo "  FAIL: refresh failed: $out"; return 1; }
+    assert_eq "session-history: gave up after 30000 ms|0" "$out|$(_index_count)" "it gave up, and indexed nothing" || return 1
+    _assert_deadline_stop jq || return 1
 }
 
 # A transcript with no whole line yet, empty or one torn line (Claude Code
@@ -1078,20 +1220,17 @@ test_an_empty_or_torn_transcript_is_quiet() {
     assert_eq "0|conv-torn 2026-11-02T10:00:00.000Z user: the half line" "$rc|$out" "the line once whole" || return 1
 }
 
-# The budget is one deadline for the whole run, on bash 3.2 too, whose clock
-# ticks in whole seconds: a search whose first rg spends 0.6 s of a
-# one-second budget gives up during its second rg instead of granting that
-# one a second of its own. (Read on that clock, 0.6 s of a second may not
-# have ticked, so the second rg was granted the whole budget again.)
+# A single timer covers both index scans and the count between them.
 test_the_budget_is_one_deadline_for_the_run() {
     require_tool rg || return $?
     _release_conversations || return 1
-    mkdir -p "$TEST_TMPDIR/lazy-bin"
-    printf '#!/bin/sh\nsleep 0.6\nexec "%s" "$@"\n' "$(command -v rg)" > "$TEST_TMPDIR/lazy-bin/rg"
-    chmod +x "$TEST_TMPDIR/lazy-bin/rg"
-    local out
-    out=$(PATH="$TEST_TMPDIR/lazy-bin:$PATH" _search search --no-refresh --words --budget-ms 1000 -- release_notes 2> "$TEST_TMPDIR/err") || return 1
-    assert_eq "|session-history: gave up after 1000 ms" "$out|$(cat "$TEST_TMPDIR/err")" "no hits, and why on stderr" || return 1
+    _deadline_bin
+    _hold_index_rg 2
+    local bin="$TEST_TMPDIR/deadline" out
+    out=$(PATH="$bin:$PATH" _search search --no-refresh --words --budget-ms 30000 -- release_notes 2> "$TEST_TMPDIR/err") || return 1
+    assert_eq "|session-history: gave up after 30000 ms" "$out|$(cat "$TEST_TMPDIR/err")" "no hits, and why on stderr" || return 1
+    _assert_deadline_stop rg || return 1
+    assert_eq "timer" "$(cat "$bin/timers")" "the second scan got no new timer" || return 1
 }
 
 # Lines that score the same keep the newest first, across conversations and
@@ -1168,6 +1307,7 @@ run_test test_the_search_ignores_case_unless_told
 run_test test_a_pattern_with_named_groups_keeps_the_window
 run_test test_an_undated_conversation_sorts_by_its_transcript_time
 run_test test_the_search_writes_nothing_in_tmpdir
+run_test test_a_budgeted_refresh_resumes_inside_one_transcript
 run_test test_a_refresh_stops_at_its_budget_and_resumes
 run_test test_a_hook_search_gives_up_at_its_deadline
 run_test test_a_signal_cleans_up_the_search

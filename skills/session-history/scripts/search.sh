@@ -373,33 +373,50 @@ index_one() {  # transcript bytes epoch from
     if [ "$size" -gt 0 ] && [ "$( { tail -c +"$size" "$t" 2> /dev/null || true; } | head -c 1 | wc -l)" -eq 0 ]; then
         upto=$(( size - $(head -c "$size" "$t" | tail -n 1 | wc -c) ))
     fi
-    if [ "$upto" -gt "$from" ] || [ -z "$current" ]; then
-        out="$work/$id.txt"
-        : > "$work/added"
-        # dd seeks to <from> (BSD tail -c +N reads at about 40 MB/s); BSD head
-        # refuses a count of 0, so nothing new is not read at all.
-        if [ "$upto" -gt "$from" ]; then
-            ( [ "$from" = 0 ] || dd bs=1 skip="$from" count=0 2> /dev/null || exit 1
-              head -c "$((upto - from))" ) < "$t" > "$work/added" \
-                || { echo "session-history: could not read $t" >&2; return 0; }
+    local end=$upto
+    while :; do
+        if [ "$upto" -gt "$from" ] || [ -z "$current" ]; then
+            out="$work/$id.txt"
+            : > "$work/added"
+            # Seek before reading. Cap a budgeted jq at 256 complete records so a
+            # deadline loses at most one slice. A manual refresh keeps one pass.
+            if [ "$upto" -gt "$from" ]; then
+                ( [ "$from" = 0 ] || dd bs=1 skip="$from" count=0 2> /dev/null || exit 1
+                  if [ -n "$budget" ]; then head -n 256; else head -c "$((upto - from))"; fi
+                ) < "$t" > "$work/added" \
+                    || { echo "session-history: could not read $t" >&2; return 0; }
+                end=$((from + $(wc -c < "$work/added")))
+                # head -n may include a torn line or bytes appended after stat.
+                if [ "$end" -gt "$upto" ]; then
+                    head -c "$((upto - from))" "$work/added" > "$work/capped"
+                    mv "$work/capped" "$work/added"
+                    end=$upto
+                fi
+                [ "$end" -gt "$from" ] || return 0
+            fi
+            run_bounded "$work/lines" jq -rR "$JQ_FILTER" "$work/added" || status=$?
+            [ "$status" -ne 124 ] || { echo "session-history: gave up after $budget ms" >&2; exit 0; }
+            [ "$status" = 0 ] || { echo "session-history: could not index $t: $(head -c 600 "$work/lines.err")" >&2; return 0; }
+            { [ "$from" = 0 ] || cat "$current"; cat "$work/lines"; } > "$out" \
+                || { rm -f "$out"; echo "session-history: could not index $t" >&2; return 0; }
+            last=$(awk '$1 != "-" { last = $1 } END { print last }' "$out")
+            [ -n "$last" ] || last=$(jq -nr --argjson e "$epoch" '$e | todate')
+            key=$(sort_key "$last")
+            mv -f "$out" "$index/$key~$id.txt"
+            for f in "$index"/*~"$id".txt; do
+                [ "$f" = "$index/$key~$id.txt" ] || rm -f "$f"
+            done
+        else
+            key=${current##*/}
+            key=${key%%~*}
         fi
-        run_bounded "$work/lines" jq -rR "$JQ_FILTER" "$work/added" || status=$?
-        [ "$status" -ne 124 ] || { echo "session-history: gave up after $budget ms" >&2; exit 0; }
-        [ "$status" = 0 ] || { echo "session-history: could not index $t: $(head -c 600 "$work/lines.err")" >&2; return 0; }
-        { [ "$from" = 0 ] || cat "$current"; cat "$work/lines"; } > "$out" \
-            || { rm -f "$out"; echo "session-history: could not index $t" >&2; return 0; }
-        last=$(awk '$1 != "-" { last = $1 } END { print last }' "$out")
-        [ -n "$last" ] || last=$(jq -nr --argjson e "$epoch" '$e | todate')
-        key=$(sort_key "$last")
-        mv -f "$out" "$index/$key~$id.txt"
-        for f in "$index"/*~"$id".txt; do
-            [ "$f" = "$index/$key~$id.txt" ] || rm -f "$f"
-        done
-    else
-        key=${current##*/}
-        key=${key%%~*}
-    fi
-    printf '%s %s %s %s %s\n' "$id" "$upto" "$epoch" "$key" "$(wc -c < "$index/$key~$id.txt" | tr -d ' ')" >> "$index/manifest"
+        printf '%s %s %s %s %s\n' "$id" "$end" "$epoch" "$key" "$(wc -c < "$index/$key~$id.txt" | tr -d ' ')" >> "$index/manifest"
+        [ "$end" -lt "$upto" ] || break
+        stop_when_out_of_time
+        keep_lock || { say_another_run; return 0; }
+        from=$end
+        current="$index/$key~$id.txt"
+    done
 }
 
 # Bring the index up to date with the transcript folder: one stat over the
