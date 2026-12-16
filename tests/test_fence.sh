@@ -748,4 +748,24 @@ test_fence_stop_refusal() (
 )
 
 run_test test_fence_stop_refusal
+
+test_fence_runner_warning() (
+    _fixture || return 1
+    _prepare_fence || return 1
+    cp "$claim/fence.launch" "$claim/fence.ready" || return 1
+    : > "$member/.cs/local/job/requests/request"
+    local out
+    cat > "$TEST_TMPDIR/pm/cs" <<'SH'
+#!/bin/sh
+echo warning >&2
+echo '{"state":"completed","exit":0}'
+SH
+    chmod +x "$TEST_TMPDIR/pm/cs" || return 1
+    out=$(_guard_event Stop '{}') || return 1
+    assert_eq "" "$out" "successful warning stays quiet" || return 1
+    out=$(_guard_event PostToolUse '{}') || return 1
+    assert_eq 0 "$(jq -r '.hookSpecificOutput.additionalContext|fromjson|.exit' <<< "$out")" "intact receipt" || return 1
+)
+
+run_test test_fence_runner_warning
 report_results
