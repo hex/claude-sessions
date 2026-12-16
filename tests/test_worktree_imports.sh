@@ -774,7 +774,9 @@ test_import_root_compressed_with_lock() {
         mkdir "$TEST_TMPDIR/plain" || return 1
         perl -e 'print "abcdef" x 131072' > "$TEST_TMPDIR/plain/payload.txt" || return 1
         # A clone of the uncompressed input can bypass compression entirely.
-        ditto --noclone --hfsCompression "$TEST_TMPDIR/plain" "$src/files" || return 1
+        local -a options=(--hfsCompression)
+        if { ditto -h 2>&1 || :; } | grep -q -- --noclone; then options+=(--noclone); fi
+        ditto "${options[@]}" "$TEST_TMPDIR/plain" "$src/files" || return 1
         assert_output_contains "$(stat -f %Sf "$src/files/payload.txt")" compressed "fixture is compressed" || return 1
         chflags uchg "$src/data/b.txt" || return 1
         output=$("$CS_BIN" packed@task1 < /dev/null 2>&1) || status=$?
@@ -805,6 +807,8 @@ test_import_root_replay_walks_copy() {
         assert_eq 0 "$(stat -f %Uf "$other/file")" "leave the copy link target alone" || rc=1
         assert_eq 0 "$(stat -f %Uf "$dst/changed")" "skip a changed entry type" || rc=1
         assert_eq 0 "$(stat -f %Uf "$dst/gone")" "skip a missing source" || rc=1
+        _worktree_import_flags "$src/sub" "$dst/sub" || return 1
+        assert_eq 0 "$(stat -f %Uf "$other/file")" "skip a linked copy root" || rc=1
         return "$rc"
     )
 }

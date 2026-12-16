@@ -10396,17 +10396,78 @@ _worktree_import_space() {  # base_dir roots dest_dir why
     printf 'Copying %s of the directories .worktreeinclude names into the feature, since %s\n' "$(_kib_human "$need")" "$4"
 }
 
-# macOS cp -p can set a lock before writing the ACL. With -N it skips
-# all flags, so replay every nonzero flag word, children before parents.
-# BSD find with no +/- matches exactly (nouchg alone matches zero).
-# stat and chflags -h operate on the link itself, even for dangling links.
-_worktree_import_flags() {  # source root, destination root
-    local entry value
-    /usr/bin/find "$1" -depth ! -flags nouchg -print0 |
-        while IFS= read -r -d '' entry; do
-            value=$(/usr/bin/stat -f '%Of' "$entry") || return 1
-            chflags -h "$value" "$2${entry#"$1"}" || return 1
-        done
+# macOS cp -p can lock a file before writing its ACL. With -N, restore
+# only owner flags after the copy, children before parents. As with the
+# contents cp reads, we accept that a concurrent source edit can change a
+# lock between the capability check, copy and replay: this is no snapshot.
+_worktree_import_flags() {  # base, worktree, relative import root (default .)
+    perl -MFcntl=:DEFAULT,:mode -e '
+        use strict;
+        my ($base,$wt,$root)=@ARGV;
+        my $flags="uchg,uappnd,hidden,nodump,opaque";
+        my %allowed=map { $_=>1 } split /,/, $flags;
+
+        # A physical walk alone cannot protect a previously listed name
+        # from a parent becoming a link. Pin each directory before looking
+        # up the next component. Only the leaf ever reaches stat or chflags.
+        sub descend {
+            my ($start,@parts)=@_;
+            chdir $start or die "cannot enter import directory: $!\n";
+            for my $part (@parts) {
+                die "invalid import component\n" if $part eq "..";
+                sysopen(my $dir,$part,O_RDONLY|O_NOFOLLOW|O_NONBLOCK) or do {
+                    return 0 if $!{ENOENT} || $!{ENOTDIR} || $!{ELOOP};
+                    die "cannot open $part: $!\n";
+                };
+                return 0 unless -d $dir;
+                chdir $dir or die "cannot enter $part: $!\n";
+            }
+            return 1;
+        }
+        open my $cwd,"<","." or die "$!\n";
+        my @roots;
+        for my $top ($base,$wt) {
+            descend($cwd,$top,split m{/},$root) or exit 0;
+            open my $dir,"<","." or die "$!\n";
+            push @roots,$dir;
+        }
+        my ($src,$dst)=@roots;
+
+        # Index just the candidates so ordinary files cost no stat process.
+        # Only the destination walk supplies names for writes.
+        chdir $src or die "$!\n";
+        open my $from,"-|","/usr/bin/find","-P",".","-flags","+$flags","-print0" or die "$!\n";
+        my %candidate;
+        { local $/="\0"; while (<$from>) { chomp; $candidate{$_}=1 } }
+        close $from or die "cannot list source flags\n";
+        chdir $dst or die "$!\n";
+        open my $copy,"-|","/usr/bin/find","-P",".","-depth","-print0" or die "$!\n";
+        local $/="\0";
+        while (<$copy>) {
+            chomp;
+            next unless $candidate{$_};
+            my @parts=split m{/};
+            my $leaf="./".pop(@parts);
+            next unless descend($src,@parts);
+            my @s=lstat $leaf;
+            next if !@s && $!{ENOENT};
+            die "cannot inspect $_: $!\n" unless @s;
+            # BSD stat defaults to lstat. Symbolic additions leave managed
+            # bits on the copy alone, including any filesystem compression.
+            open my $stat,"-|","/usr/bin/stat","-f","%Sf",$leaf or die "$!\n";
+            my $word=<$stat>;
+            close $stat or die "cannot read flags on $_\n";
+            my $keep=join ",",grep { $allowed{$_} } split /[,\n]/,$word;
+            next unless length $keep;
+            next unless descend($dst,@parts);
+            my @d=lstat $leaf;
+            next if !@d && $!{ENOENT};
+            die "cannot inspect copy of $_: $!\n" unless @d;
+            next unless S_IFMT($d[2])==S_IFMT($s[2]);
+            system("/usr/bin/chflags","-h",$keep,$leaf)==0 or die "cannot restore flags on $_\n";
+        }
+        close $copy or die "cannot list copied entries\n";
+    ' "$1" "$2" "${3:-.}"
 }
 
 # Clones each root listed in <roots> from <base_dir> into <wt_dir> with one
@@ -10455,7 +10516,7 @@ _worktree_clone_roots() {  # base_dir wt_dir roots capability err_file
                 "$(_printable_name "$root/")" "$base" "${said:-cp left no copy}"
             return 1
         fi
-        if [ "$4" = "$_CS_IMPORT_LOCKED_COPY" ] && ! said=$(_worktree_import_flags "$base/$root" "$dest" 2>&1); then
+        if [ "$4" = "$_CS_IMPORT_LOCKED_COPY" ] && ! said=$(_worktree_import_flags "$base" "$wt" "$root" 2>&1); then
             printf 'Could not restore file flags on %s in the feature, so no feature was created:\n%s\n' \
                 "$(_printable_name "$root/")" "$said"
             return 1
