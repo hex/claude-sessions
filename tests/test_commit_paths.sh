@@ -3194,4 +3194,58 @@ test_request_active_stop() (
 
 run_test test_request_active_stop
 
+_restore_race() (
+    _recovery_setup || return 1
+    local path=code/c.txt reason="file changed before restore" out rc=0 op="$journal/$CS_FENCE_GENERATION.1"
+    if [ "$1" = removed ]; then
+        [ "$(/usr/bin/uname -s)" = Darwin ] || { echo "Directory refusal requires macOS Seatbelt"; return 77; }
+        unlink "$TEST_TMPDIR/pm/sandbox-exec" || return 1
+        mkdir "$REPO/code/sub" || return 1
+        path=code/sub/new
+        reason="cannot open restore directory"
+    fi
+    echo saved > "$REPO/$path"
+    GIT_INDEX_FILE="$TEST_TMPDIR/other" git -C "$REPO" read-tree HEAD || return 1
+    GIT_INDEX_FILE="$TEST_TMPDIR/other" git -C "$REPO" add code || return 1
+    _snapshot_request || return 1
+    if [ "$1" = removed ]; then unlink "$REPO/$path" || return 1; else echo c > "$REPO/$path"; fi
+    _recover_cli restore >/dev/null || return 1
+    export REAL_LN REPO
+    REAL_LN=$(type -P ln) || return 1
+    cat > "$TEST_TMPDIR/pm/ln" <<'SH'
+#!/bin/sh
+"$REAL_LN" "$@" || exit 1
+case "$3" in
+    */recovering)
+        if [ -d "$REPO/code/sub" ]; then rmdir "$REPO/code/sub"; else echo raced > "$REPO/code/c.txt"; fi ;;
+esac
+SH
+    chmod +x "$TEST_TMPDIR/pm/ln" || return 1
+    out=$(_run_change game 2>&1) || rc=$?
+    unlink "$TEST_TMPDIR/pm/ln" || return 1
+    assert_eq 0 "$rc" "deliver $1 refusal ($out)" || return 1
+    assert_eq 1 "$(jq -r .exit <<< "$out")" "restore refused" || return 1
+    assert_eq "$reason: $path" "$(jq -r .diagnostic <<< "$out")" "identify changed path" || return 1
+    assert_eq "$out" "$(_game_request -request-status)" "query refusal" || return 1
+    assert_not_exists "$op/applying.0" "no application started" || return 1
+    assert_not_exists "$REPO/code/.restore.${op##*/}.0" "no staging file" || return 1
+    assert_not_exists "$(_receipt_store)/recovering" "release checkout" || return 1
+    assert_eq "$oid" "$(git -C "$REPO" rev-parse "$shadow")" "keep snapshot" || return 1
+    if [ "$1" = removed ]; then
+        assert_not_exists "$REPO/code/sub" "removed directory stays absent" || return 1
+    else
+        assert_eq raced "$(cat "$REPO/$path")" "keep concurrent edit" || return 1
+    fi
+    _parallel_close game abandoned >/dev/null || return 1
+    echo peer > "$REPO/art/a.txt"
+    _queue_change art art/a.txt 1 || return 1
+    assert_eq 0 "$(_run_change art | jq -r .exit)" "peer can publish" || return 1
+)
+
+test_request_raced() { _restore_race changed; }
+test_request_dir_removed() { _restore_race removed; }
+
+run_test test_request_raced
+run_test test_request_dir_removed
+
 report_results
