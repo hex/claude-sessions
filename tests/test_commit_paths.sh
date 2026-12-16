@@ -3078,4 +3078,21 @@ test_request_empty_session() (
 )
 
 run_test test_request_empty_session
+
+test_request_idle_ack() (
+    _callback_setup || return 1
+    local slot="$REPO/.cs/local/job/requests"
+    _queue_change game art/a.txt 1 || return 1
+    _callback game post >/dev/null || return 1
+    _game_request -request-resume >/dev/null || return 1
+    _ack_change game 1 >/dev/null || return 1
+    _callback game stop || return 1
+    assert_eq "" "$(ls -A "$slot")" "empty slot after worker acknowledgement" || return 1
+    printf '#!/bin/sh\necho called > "$HOME/called"\n' > "$TEST_TMPDIR/pm/cs"
+    _callback game post || return 1
+    _callback game stop || return 1
+    assert_not_exists "$HOME/called" "idle callbacks skip cs" || return 1
+)
+
+run_test test_request_idle_ack
 report_results
