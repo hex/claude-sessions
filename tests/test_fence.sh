@@ -6,6 +6,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/test_lib.sh"
 
 setup() {
+    export CLAUDE_CODE_BIN=echo
+    unset CLAUDE_CODE_SAFE_MODE CLAUDE_CODE_SIMPLE CLAUDE_CODE_SUBPROCESS_ENV_SCRUB
     TEST_TMPDIR=$(make_temp_dir fence)
     TEST_TMPDIR=$(cd "$TEST_TMPDIR" && pwd -P)
 }
