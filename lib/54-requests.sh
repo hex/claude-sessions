@@ -130,6 +130,14 @@ _request_codec() {
             print {$plan} $json->encode([map {[$names[$_],$modes[$_],proof($top,[$names[$_]])]} 0..$#names]) or die;
             close $plan or die;
         }
+        if ($mode eq "resume") {
+            # Wake the callback even if the worker has lost its transport copy.
+            my ($fh,$stage)=tempfile(".resume.XXXXXXXX",DIR=>$slot,UNLINK=>1);
+            close $fh or die;
+            rename($stage,"$dest.resume") or die;
+            print "queued\n";
+            exit;
+        }
         if ($mode eq "ack" || $mode eq "check-ack") {
             my $receipt=bounded(regular("$args[0]/$id/receipt"));
             die "foreign acknowledgement\n" unless $json->decode($receipt)->{operation} eq $id;
@@ -337,7 +345,7 @@ _request_review_previous() {
     [ -f "$previous/request-id" ] || return 0
     original=$(cat "$previous/request-id") && [[ "$original" =~ ^[a-zA-Z0-9_-]+\.[0-9]+$ ]] || return 1
     [ "$(<"$1/requests/$original/intent")" = "$2" ] || return 1
-    reviewer=$(_claim_taken_field "$_commit_paths_claim" launch) && [ -n "$reviewer" ] || return 1
+    reviewer=$(_claim_taken_field "${_commit_paths_claim:?}" launch) && [ -n "$reviewer" ] || return 1
     peer="${_request_current:-}"
     peer="${peer##*/}"
     [ -n "$peer" ] || peer=$4
@@ -389,7 +397,7 @@ _request_cli() {
             _request_codec ack "$slot" "$top" "$launch" "$CS_FENCE_GENERATION" "$seq" ack "$journal" ;;
         -request-resume)
             [ -f "$slot/$launch.$seq" ] || [ -f "$journal/$launch.$seq/request" ] || return 1
-            printf '%s\n' queued ;;
+            _request_codec resume "$slot" "$top" "$launch" "$CS_FENCE_GENERATION" "$seq" resume ;;
         -request-status)
             if [ -f "$journal/$launch.$seq/receipt" ]; then
                 _request_status "$journal" "$launch" "$seq"
@@ -400,10 +408,34 @@ _request_cli() {
     esac
 }
 
+# Receipt lookup after claim retirement needs no checkout, lock or startup.
+_request_lookup() {
+    local journal found="" root="$SESSIONS_ROOT/.checkouts/.operations"
+    [[ "$1" =~ ^[a-zA-Z0-9_-]+\.[1-9][0-9]*$ ]] || return 1
+    for journal in "$root"/*/requests; do
+        [ -f "$journal/$1/receipt" ] || continue
+        [ -z "$found" ] && _claim_listable "$journal" && _claim_listable "$journal/$1" &&
+            _claim_has "$journal/$1" receipt || return 1
+        found="$journal"
+    done
+    [ -n "$found" ] && _request_status "$found" "${1%.*}" "${1##*.}"
+}
+
+# A missing delivery copy is never authority to run the helper again.
+_request_rebuild() {
+    local internal op
+    internal=$(cat "$2/intent") && [[ "$internal" =~ ^[0-9a-f]{32}$ ]] || return 1
+    op="$1/$internal"
+    _claim_has "$op" completion && _claim_has "$op" request-id &&
+        [ "$(<"$op/request-id")" = "${2##*/}" ] &&
+        _claim_completion_record "$op" | cmp -s - "$op/completion" &&
+        _request_project "$1" "$internal"
+}
+
 _request_run() (
     local member="${1:?}" launch="${CS_REQUEST_LAUNCH:?}" gen="${CS_FENCE_GENERATION:?}"
     local _request_claim="${CS_FENCE_CLAIM%/claim}" _request_top _request_current _request_lock
-    local ref key group job folder slot journal store seq id active arg rc=0 start head
+    local ref key group job folder slot journal store seq id active arg rc=0 head
     local -a opts=()
     unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
     ref=$(_claim_ref_of "$_request_claim") && [ "$ref" != "${ref#*/fenced/}" ] || exit 1
@@ -458,6 +490,9 @@ _request_run() (
     active=$(_claim_active_operation "$key") || exit 1
     if [ -n "$active" ] && [ -f "$active/completion" ] && [ ! -f "$active/unresolved" ]; then
         _claim_resume_operation "$key"
+    fi
+    if [ -f "$_request_current/intent" ] && [ ! -e "$_request_current/receipt" ]; then
+        _request_rebuild "$store" "$_request_current" || :
     fi
     if [ -f "$_request_current/receipt" ]; then
         _request_status "$journal" "$launch" "$seq"

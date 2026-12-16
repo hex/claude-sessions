@@ -36,6 +36,10 @@ cmd_vet_session() {  # session directory
 
 main() {
     unset _request_current _request_lock
+    if [ "${1:-}" = -request-status ] && [ "$#" = 2 ]; then
+        _request_lookup "$2"
+        return
+    fi
     if [ "${1:-}" = -commit-requests ]; then
         shift
         _request_run "$@"
