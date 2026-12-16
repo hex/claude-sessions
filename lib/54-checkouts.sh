@@ -1536,7 +1536,12 @@ _claim_member_pending() {  # member -> active parked operation
 _claim_resume_operation() {  # checkout key, [accept head], [no lock], [commit history]
     local op store id
     if [ -e "$SESSIONS_ROOT/.checkouts/.operations/$1/recovering" ]; then
-        _request_replay_recovery "$SESSIONS_ROOT/.checkouts/.operations/$1" ||
+        local closing="" owner=""
+        # Only job-close supplies its locked claim and requested outcome.
+        if [ "${FUNCNAME[1]:-}" = _job_close ] && [ -z "${3:-}" ] && [ -n "${_CS_LOCK_HELD:-}" ]; then
+            case "$asked" in abandoned|failed) closing="$asked"; owner="$dir" ;; esac
+        fi
+        _request_replay_recovery "$SESSIONS_ROOT/.checkouts/.operations/$1" "$closing" "$owner" ||
             error "interrupted recovery in checkout $1 requires review"
     fi
     op=$(_claim_active_operation "$1") || exit 1

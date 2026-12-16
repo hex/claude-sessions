@@ -626,6 +626,25 @@ _request_authority() {
     done
 }
 
+_request_untouched() {
+    local marker
+    _claim_listable "$1" || return 1
+    for marker in "$1"/applying.* "$1"/applied.*; do
+        [ ! -e "$marker" ] && [ ! -L "$marker" ] || return 1
+    done
+}
+
+_request_owns_restore() {  # request directory, claim directory
+    local op="$1" claim="$2" launch gen job
+    _claim_has "$op" request && _claim_has "$op" plan &&
+        launch=$(_claim_taken_field "$claim" launch) && [ -n "$launch" ] &&
+        gen=$(_claim_generation "$claim") && [ "$(_claim_taken_field "$claim" generation)" = "$gen" ] || return 1
+    job=${claim##*/}
+    jq -e --arg job "${job/@//}" --arg gen "$gen" --arg launch "$launch" --arg id "${op##*/}" '
+        .action=="recover" and .verb=="restore" and .generation==$gen and .job==$job and
+        .launch==$launch and (.launch+"."+(.sequence|tostring))==$id' "$op/request" >/dev/null
+}
+
 # Restore/discard seal follows successful compare-and-delete. Replay can
 # publish its receipt and release the checkout, never touch files or refs.
 _request_replay_recovery() {
@@ -633,9 +652,16 @@ _request_replay_recovery() {
     id=$(cat "$store/recovering") && [[ "$id" =~ ^[a-zA-Z0-9_-]+\.[1-9][0-9]*$ ]] || return 1
     op="$store/requests/$id"
     # A refusal can be durable before the runner releases the checkout.
-    if [ -f "$op/receipt" ] && [ ! -e "$op/applying.0" ] && [ ! -e "$op/applied.0" ] &&
+    if [ -f "$op/receipt" ] && _request_untouched "$op" &&
         _request_status "$store/requests" "${id%.*}" "${id##*.}" | jq -e '.state=="completed" and .exit==1' >/dev/null; then
         unlink "$store/recovering"
+        return
+    fi
+    if [ -n "${2:-}" ] && [ ! -e "$op/recovered" ] && [ ! -e "$op/receipt" ] &&
+        _request_untouched "$op" && _request_owns_restore "$op" "$3"; then
+        head=$(_claim_line_fact "${3%/*}" head) &&
+            _request_finish "$op" 1 - "$head" "restore cancelled before application: job $2" &&
+            unlink "$store/recovering"
         return
     fi
     # The reservation precedes intent. No application or ref deletion
@@ -643,14 +669,14 @@ _request_replay_recovery() {
     if [ ! -e "$op/intent" ] && [ ! -L "$op/intent" ] &&
         _claim_has "$op" plan && _claim_has "$op" request &&
         [ ! -e "$op/recovered" ] && [ ! -e "$op/receipt" ] &&
-        [ ! -e "$op/applied.0" ] && [ ! -e "$op/applying.0" ]; then
+        _request_untouched "$op"; then
         unlink "$store/recovering"
         return
     fi
     # Only the owning launch may restart a recovery with no file effects.
     if [ "$op" = "${_request_current:-}" ] && [ ! -e "$op/recovered" ] &&
         _claim_has "$op" intent && _claim_has "$op" plan && _claim_has "$op" request &&
-        [ ! -e "$op/applying.0" ] && [ ! -e "$op/applied.0" ] && [ ! -e "$op/receipt" ]; then
+        _request_untouched "$op" && [ ! -e "$op/receipt" ]; then
         local verb shadow current
         oid=$(jq -er .oid "$op/request") && [ "$(<"$op/intent")" = "$oid" ] &&
             verb=$(jq -er .verb "$op/request") && shadow=$(jq -er .ref "$op/request") || return 1
@@ -798,7 +824,7 @@ _request_restore() {
     _request_once "$store/recovering" "$id" && _request_begin "$op" "$oid" || return 1
     if [ "$verb" = restore ]; then
         if ! _request_codec apply "$slot" "$_request_top" "$launch" "$gen" "$seq" recover "$op"; then
-            [ ! -e "$op/applying.0" ] && [ ! -e "$op/applied.0" ] || return 1
+            _request_untouched "$op" || return 1
             _request_finish "$op" 1 - "$recorded_head" "$(head -c 2048 "$op/err")" &&
                 _request_replay_recovery "$store"
             return
