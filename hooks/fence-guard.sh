@@ -70,13 +70,17 @@ drain() {
     for request in "$requests"/*; do
         [ -e "$request" ] || [ -L "$request" ] || continue
         case "${request##*/}" in .*) continue ;; esac
-        conversation=$(jq -r '.session_id // empty') || guard_failure "invalid callback"
+        local input
+        input=$(cat) || guard_failure "unreadable callback"
+        if [ "$mode" = stop ] && jq -e '.stop_hook_active == true' <<< "$input" >/dev/null; then return 0; fi
+        conversation=$(jq -r '.session_id // empty' <<< "$input") || guard_failure "invalid callback"
         result=$(CS_SESSIONS_ROOT="$sessions" CS_FENCE_CLAIM="$claim" CS_FENCE_GENERATION="$gen" \
             CS_REQUEST_LAUNCH="$launch" CS_REQUEST_NONCE="$nonce" CS_REQUEST_SESSION="$conversation" \
             cs -commit-requests "$session" 2>&1) || rc=$?
         if [ "$rc" = 0 ] && [ -z "$result" ]; then return 0; fi
         if [ "$rc" != 0 ]; then
             [ "$result" != pending ] || return 0
+            [ -n "$result" ] || result="$session request ${request##*/}: runner failed with exit $rc"
             result=$(jq -nc --arg why "${result:0:2048}" '{state:"refused",diagnostic:$why}')
         fi
         if [ "$mode" = post ] || [ "$mode" = failure ]; then
