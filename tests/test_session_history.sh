@@ -706,6 +706,74 @@ test_the_search_writes_nothing_in_tmpdir() {
 # Bounds: the refresh's budget, the hooks' deadline, signals
 # ============================================================================
 
+# Let the real timer expire when its child is ready. Both waits have a hang
+# guard. Only the timer sending TERM can produce the stopped marker.
+_deadline_bin() {
+    mkdir -p "$TEST_TMPDIR/deadline"
+    cat > "$TEST_TMPDIR/deadline/sleep" <<'EOF'
+#!/bin/sh
+case "$1" in
+    30.000) ;;
+    *) exec /bin/sleep "$@" ;;
+esac
+dir=${0%/*}
+echo timer >> "$dir/timers"
+i=0
+while [ ! -f "$dir/ready" ] && [ "$i" -lt 600 ]; do
+    /bin/sleep 0.05
+    i=$((i + 1))
+done
+EOF
+    cat > "$TEST_TMPDIR/deadline/hold" <<'EOF'
+#!/bin/sh
+dir=${0%/*}
+trap 'echo "$$" > "$dir/stopped"; exit 143' TERM
+echo "$$" > "$dir/ready"
+i=0
+while [ "$i" -lt 300 ]; do
+    /bin/sleep 0.05
+    i=$((i + 1))
+done
+exit 2
+EOF
+    chmod +x "$TEST_TMPDIR/deadline/sleep" "$TEST_TMPDIR/deadline/hold"
+}
+
+# A whole transcript cannot finish in time. Allow one slice per refresh
+# and interrupt the next, then compare with a single unbudgeted pass.
+test_a_budgeted_refresh_resumes_inside_one_transcript() {
+    require_tool rg || return $?
+    local bin="$TEST_TMPDIR/deadline" t="$TRANSCRIPTS/conv-a.jsonl" n out file
+    jq -cn 'range(1;514) | {type:"user",timestamp:"2026-11-02T10:00:00.000Z",message:{content:("café " + tostring)}}' > "$t"
+    _refresh || return 1
+    cp "$(_index_of conv-a)" "$TEST_TMPDIR/expected" || return 1
+    mv "$INDEX" "$TEST_TMPDIR/reference" || return 1
+    _deadline_bin
+    cat > "$bin/jq" <<EOF
+#!/bin/sh
+if [ "\$1" = -rR ]; then
+    if [ -f "$bin/first" ] || [ "\$(wc -l < "\$3")" -gt 256 ]; then
+        exec "$bin/hold"
+    fi
+    : > "$bin/first"
+fi
+exec "$(command -v jq)" "\$@"
+EOF
+    chmod +x "$bin/jq"
+    for n in 256 512 513; do
+        rm -f "$bin/first" "$bin/ready" "$bin/stopped"
+        out=$(PATH="$bin:$PATH" _search refresh --budget-ms 30000 2>&1) || { echo "  FAIL: $out"; return 1; }
+        file=$(_index_of conv-a)
+        assert_file_exists "$file" "the first slice survives the deadline" || return 1
+        assert_eq "$n" "$(awk 'END {print NR}' "$file")" "progress after each refresh" || return 1
+        if [ "$n" -lt 513 ]; then
+            assert_file_exists "$bin/stopped" "the next slice hit the deadline" || return 1
+        fi
+    done
+    cmp "$TEST_TMPDIR/expected" "$file" || { echo "  FAIL: the resumed index differs from one pass"; return 1; }
+}
+
+
 # A refresh with a budget stops between conversations once it is spent, keeps
 # what it finished, and the next refresh goes on from there. jq is held up
 # 0.3 s a conversation, so a one-second budget ends the run well before the
@@ -1168,6 +1236,7 @@ run_test test_the_search_ignores_case_unless_told
 run_test test_a_pattern_with_named_groups_keeps_the_window
 run_test test_an_undated_conversation_sorts_by_its_transcript_time
 run_test test_the_search_writes_nothing_in_tmpdir
+run_test test_a_budgeted_refresh_resumes_inside_one_transcript
 run_test test_a_refresh_stops_at_its_budget_and_resumes
 run_test test_a_hook_search_gives_up_at_its_deadline
 run_test test_a_signal_cleans_up_the_search
