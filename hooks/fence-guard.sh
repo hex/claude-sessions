@@ -196,7 +196,8 @@ case "$mode" in
         case "$path" in /*) ;; *) deny "absolute path required" ;; esac
         case "$path/" in
             "$folder/.cs/"*) grants=("$folder/.cs/memory" "$folder/.cs/plans" "$requests") ;;
-            "$folder/.claude/"*|"$root/.git/"*) deny "protected metadata" ;;
+            "$folder/."[cC][sS]/*|"$folder/."[cC][lL][aA][uU][dD][eE]/*|"$root/."[gG][iI][tT]/*)
+                deny "protected metadata" ;;
         esac
         within_grant "$path" "${grants[@]}" || deny "outside write set"
         ;;
