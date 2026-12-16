@@ -23002,23 +23002,16 @@ _request_rebuild() {
         _request_project "$1" "$internal"
 }
 
-_request_run() (
-    local member="${1:?}" launch="${CS_REQUEST_LAUNCH:?}" gen="${CS_FENCE_GENERATION:?}"
-    local _request_claim="${CS_FENCE_CLAIM%/claim}" _request_top _request_current _request_lock
-    local ref key group job folder slot journal store seq id active arg rc=0 head
-    local -a opts=()
-    unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
-    ref=$(_claim_ref_of "$_request_claim") && [ "$ref" != "${ref#*/fenced/}" ] || exit 1
-    key=${ref%%/*}
+# Resolve the same launch on both sides of the lock wait. A close,
+# replaced repository or superseded callback must invalidate the waiter.
+_request_authority() {
     _request_top=$(sed -n 's/^path: //p' "$_request_claim/claim") &&
         [ "$(_claim_identity "$_request_top")" = "$key" ] &&
         [ -d "$_request_top/.git" ] && [ ! -L "$_request_top/.git" ] &&
-        grep -Fxq "git-id: $(_claim_identity "$_request_top/.git")" "$_request_claim/claim" || exit 1
-    _request_lock="$_request_top/.git/cs-commit-paths.lock"
-    _cs_lock "$_request_lock" 30 || { echo pending >&2; exit 1; }
+        grep -Fxq "git-id: $(_claim_identity "$_request_top/.git")" "$_request_claim/claim" || return 1
     if [ -n "${CS_REQUEST_NONCE:-}" ]; then
         [ "$(<"$_request_claim/fence.launch")" = "$CS_REQUEST_NONCE" ] &&
-            [ "$(<"$_request_claim/fence.ready")" = "$CS_REQUEST_NONCE" ] || exit 1
+            [ "$(<"$_request_claim/fence.ready")" = "$CS_REQUEST_NONCE" ] || return 1
     fi
     IFS=$'\037' read -r group job <<< "$(_claim_names "$_request_claim/claim")"
     [ "$ref" = "$key/fenced/$group@$job" ] &&
@@ -23027,34 +23020,52 @@ _request_run() (
         [ "$(_claim_taken_field "$_request_claim" generation)" = "$gen" ] &&
         [ "$(_claim_generation "$_request_claim")" = "$gen" ] &&
         _job_record "$SESSIONS_ROOT/$group" "$job" && [ "$_JOB_MEMBER" = "$member" ] &&
-        [ "$_JOB_FENCED" = yes ] && ! _job_closed "$SESSIONS_ROOT/$group/.cs/local/jobs/$job" || exit 1
-    folder=$(cd -P -- "$SESSIONS_ROOT/$member" && pwd -P) || exit 1
+        [ "$_JOB_FENCED" = yes ] && ! _job_closed "$SESSIONS_ROOT/$group/.cs/local/jobs/$job" || return 1
+    folder=$(cd -P -- "$SESSIONS_ROOT/$member" && pwd -P) || return 1
     slot="$folder/.cs/local/job/requests"
     while [ "$folder" != "$_request_top" ]; do
-        [ -n "$folder" ] && [ ! -e "$folder/.git" ] && [ ! -L "$folder/.git" ] || exit 1
+        [ -n "$folder" ] && [ ! -e "$folder/.git" ] && [ ! -L "$folder/.git" ] || return 1
         folder=${folder%/*}
     done
+}
+
+_request_run() (
+    local member="${1:?}" launch="${CS_REQUEST_LAUNCH:?}" gen="${CS_FENCE_GENERATION:?}"
+    local _request_claim="${CS_FENCE_CLAIM%/claim}" _request_top _request_current _request_lock
+    local ref key group job folder slot journal store seq id active arg rc=0 head
+    local -a opts=()
+    unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+    ref=$(_claim_ref_of "$_request_claim") && [ "$ref" != "${ref#*/fenced/}" ] || exit 1
+    key=${ref%%/*}
+    _request_authority || exit 1
     store=$(_claim_operation_store "$key") || exit 1
     case "$store/" in "$_request_top/"*) exit 1 ;; esac
     journal="$store/requests"
-    [ -d "$journal" ] || mkdir -m 700 "$journal" || exit 1
+    [ -d "$journal" ] || mkdir -m 700 "$journal" 2>/dev/null || [ -d "$journal" ] || exit 1
     _claim_listable "$journal" && seq=$(_request_sequence "$journal" "$launch") || exit 1
+    id="$launch.$seq"
+    _request_current="$journal/$id"
+    # Freeze worker bytes before contention. Status remains read-only.
+    if [ "${2:-run}" != ack ] && [ ! -e "$slot/$id.ack" ]; then
+        if [ -e "$slot/$id" ] || [ -L "$slot/$id" ]; then
+            _request_accept "$slot" "$_request_top" "$launch" "$gen" "$seq" "$journal" "$group/$job" >/dev/null || exit 1
+        elif [ ! -f "$_request_current/request" ]; then
+            [ ! -d "$_request_current" ] || exit 1
+            exit 0
+        fi
+    fi
+    _request_lock="$_request_top/.git/cs-commit-paths.lock"
+    _cs_lock "$_request_lock" 30 || { echo pending >&2; exit 1; }
+    _request_authority && [ "$_request_lock" = "$_request_top/.git/cs-commit-paths.lock" ] || exit 1
+    [ "$seq" = "$(_request_sequence "$journal" "$launch")" ] || exit 0
     case "${2:-run}" in
         ack) _request_ack "$journal" "$launch" "${3:?}"; exit ;;
         run|resume) ;;
         *) exit 1 ;;
     esac
-    id="$launch.$seq"
-    _request_current="$journal/$id"
     if [ -e "$slot/$id.ack" ] || [ -L "$slot/$id.ack" ]; then
         _request_codec check-ack "$slot" "$_request_top" "$launch" "$gen" "$seq" ack "$journal" &&
             _request_ack "$journal" "$launch" "$seq" || exit 1
-        exit 0
-    fi
-    if [ -e "$slot/$id" ] || [ -L "$slot/$id" ]; then
-        _request_accept "$slot" "$_request_top" "$launch" "$gen" "$seq" "$journal" "$group/$job" >/dev/null || exit 1
-    elif [ ! -f "$_request_current/request" ]; then
-        [ ! -d "$_request_current" ] || exit 1
         exit 0
     fi
     active=$(_claim_active_operation "$key") || exit 1
