@@ -41,7 +41,23 @@ _fence_tier() {  # session, file, tier, physical member, allowed roots
     ) || key="env"
     if [ -z "$key" ]; then
         key=$(jq -r --arg folder "$4" --arg alias "$SESSIONS_ROOT/$1" \
-            --arg roots "$5" '
+            --arg roots "$5" --arg home "$HOME" --arg base "${file%/*}" '
+          # Only literal components and a final subtree wildcard prove a
+          # root. Match on a component boundary, including the grant itself.
+          def allowed_rule:
+            if type != "string" then false
+            elif (test("^\\s*(Edit|Write)\\b")|not) then true
+            elif test("[[:cntrl:]]") then false
+            else
+              ([capture("^\\s*(Edit|Write)\\s*\\(\\s*(?<path>[^()]+?)\\s*\\)\\s*$").path][0] // "") as $p |
+              (if ($p|startswith("//")) then $p[1:]
+               elif ($p|startswith("~/")) then $home+"/"+$p[2:]
+               elif ($p|startswith("/")) then $base+$p
+               else $folder+"/"+($p|ltrimstr("./")) end | rtrimstr("/**")) as $path |
+              ($path|test("^/([A-Za-z0-9._-]+/)*[A-Za-z0-9._-]+$")) and
+              ($path|split("/")|all(. != ".." and . != ".")) and
+              ($roots|split("\n")|any(. as $r | $path == $r or ($path|startswith($r+"/"))))
+            end;
           def outside:
             type != "array" or any(.[]; . as $p | ($roots | split("\n") | index($p)) == null);
           (.sandbox // {}) as $s |
@@ -58,6 +74,8 @@ _fence_tier() {  # session, file, tier, physical member, allowed roots
           elif $s.filesystem.disabled then "sandbox.filesystem.disabled"
           elif ($s.filesystem // {} | has("allowWrite")) and ($s.filesystem.allowWrite | outside) then "sandbox.filesystem.allowWrite"
           elif (.permissions // {} | has("additionalDirectories")) and (.permissions.additionalDirectories | outside) then "permissions.additionalDirectories"
+          elif (.permissions // {} | has("allow")) and
+            (.permissions.allow | type != "array" or any(.[]; allowed_rule | not)) then "permissions.allow"
           elif .permissions.defaultMode == "bypassPermissions" then "permissions.defaultMode"
           elif .disableAllHooks then "disableAllHooks"
           elif .allowManagedHooksOnly then "allowManagedHooksOnly"
