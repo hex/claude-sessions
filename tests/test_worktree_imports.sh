@@ -808,6 +808,19 @@ test_import_root_replay_normal_form() {
     )
 }
 
+# A normalizing volume cannot hold both source names. Feed the index
+# the records for a locked file and an unflagged file directly.
+test_import_root_replay_ambiguous_names() {
+    (
+        source "$SCRIPT_DIR/../lib/31-worktree-import.sh"
+        local composed=$'./caf\xc3\xa9' decomposed=$'./cafe\xcc\x81' output status=0
+        output=$(printf '%s\0' "$composed" "$composed" "$decomposed" |
+            perl -e "$_CS_IMPORT_FLAG_INDEX_PERL"'index_flags(\*STDIN, {});' 2>&1) || status=$?
+        assert_eq 1 "$((status != 0))" "reject ambiguous import names" || return 1
+        assert_output_contains "$output" "$composed and $decomposed" "name both ambiguous source entries" || return 1
+    )
+}
+
 # Model a change between cp and replay without interposing on either command.
 test_import_root_replay_walks_copy() {
     require_tool chflags || return $?
@@ -1756,6 +1769,7 @@ run_test test_import_root_locked_file_is_unlocked_before_the_removal
 run_test test_import_root_locked_metadata
 run_test test_import_root_compressed_with_lock
 run_test test_import_root_replay_normal_form
+run_test test_import_root_replay_ambiguous_names
 run_test test_import_root_replay_walks_copy
 run_test test_import_root_record_the_feature_can_write_decides_nothing
 run_test test_import_root_with_a_directory_its_owner_cannot_write

@@ -9212,6 +9212,18 @@ run_features() {  # base_name [--porcelain]
 # nothing the feature writes decides what its retire reads as unchanged.
 CS_IMPORT_RECORDS_DIR=".cs/local/worktree-imports"
 
+# Compare UTF-8 paths in NFC and keep undecodable names byte for byte.
+_CS_IMPORT_KEY_PERL='
+use strict;
+use Encode (); use Unicode::Normalize ();
+sub key {
+    my ($name) = @_;
+    return $name unless $name =~ /[\x80-\xff]/;
+    my $text = eval { Encode::decode("UTF-8", $name, Encode::FB_CROAK | Encode::LEAVE_SRC) };
+    return defined $text ? Encode::encode("UTF-8", Unicode::Normalize::NFC($text)) : $name;
+}
+'
+
 # The perl program that lists each file under the roots named in <roots>,
 # below <top>, as "<inode> <status time to the microsecond>", a tab and its
 # path from <top>, ended by a NUL ("write"). Given such a list as <files>
@@ -9226,16 +9238,10 @@ CS_IMPORT_RECORDS_DIR=".cs/local/worktree-imports"
 # decomposed; two names that differ only so compare as one, which can only
 # make a file read as changed. A root that is a link or no directory holds
 # nothing. Any warning, such as a directory it cannot read, is fatal.
-_CS_IMPORT_FILES_PERL='
+_CS_IMPORT_FILES_PERL="$_CS_IMPORT_KEY_PERL"'
 use strict; use warnings; use File::Find (); use Time::HiRes (); use Fcntl qw(S_ISDIR);
-use Encode (); use Unicode::Normalize ();
 local $SIG{__WARN__} = sub { die "cs: $_[0]" };
 my ($mode, $top, $roots, $files) = @ARGV;
-sub key {
-    my ($name) = @_;
-    my $text = eval { Encode::decode("UTF-8", $name, Encode::FB_CROAK | Encode::LEAVE_SRC) };
-    return defined $text ? Encode::encode("UTF-8", Unicode::Normalize::NFC($text)) : $name;
-}
 my (@roots, %was, %changed);
 {
     local $/ = "\0";
@@ -10396,12 +10402,33 @@ _worktree_import_space() {  # base_dir roots dest_dir why
     printf 'Copying %s of the directories .worktreeinclude names into the feature, since %s\n' "$(_kib_human "$need")" "$4"
 }
 
+# find prints each source once for collision checks and a second time
+# for flag candidates. Even an unflagged name can be ambiguous.
+_CS_IMPORT_FLAG_INDEX_PERL="$_CS_IMPORT_KEY_PERL"'
+use strict;
+sub index_flags {
+    my ($from,$candidate)=@_;
+    local $/="\0";
+    my %seen;
+    while (<$from>) {
+        chomp;
+        my $key=key($_);
+        if (exists $seen{$key}) {
+            die "ambiguous import names: $seen{$key} and $_\n" if $seen{$key} ne $_;
+            $candidate->{$key}=$_;
+        } else {
+            $seen{$key}=$_;
+        }
+    }
+}
+'
+
 # macOS cp -p can lock a file before writing its ACL. With -N, restore
 # only owner flags after the copy, children before parents. As with the
 # contents cp reads, we accept that a concurrent source edit can change a
 # lock between the capability check, copy and replay: this is no snapshot.
 _worktree_import_flags() {  # base, worktree, relative import root (default .)
-    perl -MFcntl=:DEFAULT,:mode -e '
+    perl -MFcntl=:DEFAULT,:mode -e "$_CS_IMPORT_FLAG_INDEX_PERL"'
         use strict;
         my ($base,$wt,$root)=@ARGV;
         my $flags="uchg,uappnd,hidden,nodump,opaque";
@@ -10433,32 +10460,33 @@ _worktree_import_flags() {  # base, worktree, relative import root (default .)
         }
         my ($src,$dst)=@roots;
 
-        # Index just the candidates so ordinary files cost no stat process.
-        # Only the destination walk supplies names for writes.
         chdir $src or die "$!\n";
-        open my $from,"-|","/usr/bin/find","-P",".","-flags","+$flags","-print0" or die "$!\n";
+        open my $from,"-|","/usr/bin/find","-P",".","-print0","-flags","+$flags","-print0" or die "$!\n";
         my %candidate;
-        { local $/="\0"; while (<$from>) { chomp; $candidate{$_}=1 } }
+        index_flags($from,\%candidate);
         close $from or die "cannot list source flags\n";
         chdir $dst or die "$!\n";
         open my $copy,"-|","/usr/bin/find","-P",".","-depth","-print0" or die "$!\n";
         local $/="\0";
         while (<$copy>) {
             chomp;
-            next unless $candidate{$_};
-            my @parts=split m{/};
-            my $leaf="./".pop(@parts);
-            next unless descend($src,@parts);
-            my @s=lstat $leaf;
+            my $source=$candidate{key($_)};
+            next unless defined $source;
+            my @src_parts=split m{/},$source;
+            my $src_leaf="./".pop(@src_parts);
+            next unless descend($src,@src_parts);
+            my @s=lstat $src_leaf;
             next if !@s && $!{ENOENT};
-            die "cannot inspect $_: $!\n" unless @s;
+            die "cannot inspect $source: $!\n" unless @s;
             # BSD stat defaults to lstat. Symbolic additions leave managed
             # bits on the copy alone, including any filesystem compression.
-            open my $stat,"-|","/usr/bin/stat","-f","%Sf",$leaf or die "$!\n";
+            open my $stat,"-|","/usr/bin/stat","-f","%Sf",$src_leaf or die "$!\n";
             my $word=<$stat>;
-            close $stat or die "cannot read flags on $_\n";
+            close $stat or die "cannot read flags on $source\n";
             my $keep=join ",",grep { $allowed{$_} } split /[,\n]/,$word;
             next unless length $keep;
+            my @parts=split m{/};
+            my $leaf="./".pop(@parts);
             next unless descend($dst,@parts);
             my @d=lstat $leaf;
             next if !@d && $!{ENOENT};
