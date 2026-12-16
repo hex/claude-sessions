@@ -4,7 +4,7 @@
 # Use a single codec on both sides. A canonical re-encoding rejects duplicate
 # keys, trailing input and ambiguous JSON. No shell substitution of path bytes.
 _request_codec() {
-    perl -Mstrict -Mwarnings -MJSON::PP -MDigest::SHA -MFcntl=:DEFAULT,:mode -MCwd=realpath -MFile::Temp=tempfile -MEncode=decode,FB_CROAK -e '
+    perl -Mstrict -Mwarnings -MJSON::PP -MDigest::SHA -MFcntl=:DEFAULT,:mode -MCwd=realpath -MFile::Temp=tempfile -MEncode=decode,encode,FB_CROAK -e '
         my ($mode,$slot,$top,$launch,$gen,$seq,$action,@args)=@ARGV;
         my $limit=1048576;
         my $json=JSON::PP->new->utf8->canonical->max_depth(5);
@@ -140,7 +140,7 @@ _request_codec() {
                 }
             }
             open my $plan,">","$op/plan" or die;
-            print {$plan} $json->encode([map {[$names[$_],$modes[$_],proof($top,[$names[$_]])]} 0..$#names]) or die;
+            print {$plan} $json->encode([map {[decode("UTF-8","$names[$_]",FB_CROAK),$modes[$_],proof($top,[$names[$_]])]} 0..$#names]) or die;
             close $plan or die;
         }
         if ($mode eq "resume") {
@@ -188,6 +188,7 @@ _request_codec() {
             my $plan=$json->decode(bounded(regular("$op/plan")));
             for my $i (0..$#$plan) {
                 my ($name,$bits,$digest)=@{$plan->[$i]};
+                $name=encode("UTF-8",$name,FB_CROAK);
                 my $path="$top/$name";
                 my $dir=$top;
                 my @parts=split m{/},$name;
