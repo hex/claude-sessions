@@ -20710,6 +20710,10 @@ _fence_tier() {  # session, file, tier, physical member, allowed roots
           elif ($s|has("enabled")) and $s.enabled != true then "sandbox.enabled"
           elif ($s|has("excludedCommands")) then "sandbox.excludedCommands"
           elif ($s|has("failIfUnavailable")) and $s.failIfUnavailable != true then "sandbox.failIfUnavailable"
+          elif $s.enableWeakerNetworkIsolation then "sandbox.enableWeakerNetworkIsolation"
+          elif $s.enableWeakerNestedSandbox then "sandbox.enableWeakerNestedSandbox"
+          elif $s.allowAppleEvents then "sandbox.allowAppleEvents"
+          elif $s.network.allowAllUnixSockets then "sandbox.network.allowAllUnixSockets"
           elif $s.allowUnsandboxedCommands then "sandbox.allowUnsandboxedCommands"
           elif ($s|has("enabledPlatforms")) and ($s.enabledPlatforms |
             type != "array" or index("macos")==null) then "sandbox.enabledPlatforms"
