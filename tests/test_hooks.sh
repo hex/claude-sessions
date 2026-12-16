@@ -6277,9 +6277,22 @@ _question_stop() (  # message, conversation, optional agent
     export HOME="$TEST_TMPDIR/home" XDG_CONFIG_HOME="$TEST_TMPDIR/config"
     export CS_SESSIONS_ROOT="$TEST_TMPDIR/sessions" CS_LEAD_PID="${CS_LEAD_PID-$$}" CLAUDE_PID="${CLAUDE_PID-$$}"
     unset CS_STOP_QUESTIONS CS_NO_MAIL_WAKE
-    jq -nc --arg msg "$1" --arg id "$2" --arg agent "${3:-}" \
-        '{hook_event_name:"Stop",session_id:$id,last_assistant_message:$msg,agent_id:$agent,stop_hook_active:true}' |
-        "$BASH" "$HOOKS_DIR/stop-blocks.sh"
+    local -a runner=("$BASH")
+    if [ -n "${QUESTION_DEADLINE:-}" ]; then
+        # macOS has no stock timeout. Stop the hook and its children together.
+        runner=(perl -MPOSIX=setsid -e '
+            my $seconds=shift;
+            my $pid=fork // die;
+            if (!$pid) { setsid() or die; exec @ARGV or die }
+            $SIG{ALRM}=sub { kill "TERM", -$pid; waitpid $pid,0; exit 124 };
+            alarm $seconds;
+            waitpid $pid,0;
+            exit($? & 127 ? 1 : $? >> 8);
+        ' "$QUESTION_DEADLINE" "$BASH")
+    fi
+    printf '%s' "$1" | jq -Rsc --arg id "$2" --arg agent "${3:-}" \
+        '{hook_event_name:"Stop",session_id:$id,last_assistant_message:.,agent_id:$agent,stop_hook_active:true}' |
+        "${runner[@]}" "$HOOKS_DIR/stop-blocks.sh"
 )
 
 _question_expect() {
@@ -6372,6 +6385,73 @@ test_stop_questions_mail_first() {
     _question_expect block "One? Two?" mail || return 1
 }
 
+test_stop_questions_limits() {
+    _question_setup
+    local kind msg out status failed=0
+    for kind in spaces lines; do
+        case "$kind" in
+            spaces) msg=$(perl -e 'print "Done.", " " x 200000, "x"') ;;
+            lines) msg=$(perl -e 'print "Done.\n" x 20000') ;;
+        esac
+        status=0
+        out=$(QUESTION_DEADLINE=10 _question_stop "$msg" "$kind") || status=$?
+        assert_eq 0 "$status" "$kind: finish Stop within 10 seconds (124 means timeout)" || { failed=1; continue; }
+        assert_eq approve "$(jq -r .decision <<< "$out")" "$kind: plain prose" || failed=1
+    done
+    return "$failed"
+}
+
+test_stop_questions_examples() {
+    _question_setup
+    local failed=0
+    _question_expect approve 'Use `a ? b : c`. Ready?' code || failed=1
+    _question_expect approve '| Retry? | Cancel? |' table || failed=1
+    _question_expect approve 'The UI says "Retry?" and "Cancel?"' straight || failed=1
+    _question_expect approve 'The UI says “Retry? Now” and “Cancel? Now”' curly || failed=1
+    _question_expect block 'See `x?` here. Which file? Which branch?' mixed || failed=1
+    return "$failed"
+}
+
+test_stop_questions_forms() {
+    _question_setup
+    local failed=0
+    _question_expect block 'Which _one?_ Which _two?_' emphasis || failed=1
+    _question_expect block 'Which __one?__ Which __two?__' strong || failed=1
+    _question_expect block 'Your call, pick one.' comma || failed=1
+    _question_expect block 'Your call: A or B.' colon || failed=1
+    return "$failed"
+}
+
+test_stop_questions_duplicate() {
+    _question_setup
+    _question_expect block 'One? Two?' duplicate || return 1
+    _question_expect approve 'One? Two?' duplicate || return 1
+    _question_expect approve 'Three? Four?' duplicate || return 1
+    _question_expect block 'Five? Six?' duplicate || return 1
+}
+
+test_stop_questions_state() {
+    _question_setup
+    local dir="$CLAUDE_SESSION_META_DIR/local" i
+    for i in 1 2 3; do
+        _question_expect approve "Done." fresh || return 1
+    done
+    assert_eq "" "$(find "$dir" -name 'stop-questions*')" "plain Stops create no marker file" || return 1
+    for ((i=1; i<=33; i++)); do
+        _question_expect block "One? Two?" "chat-$i" || return 1
+    done
+    assert_eq "$dir/stop-questions" "$(find "$dir" -name 'stop-questions*')" "one session file" || return 1
+    assert_eq 32 "$(awk 'END {print NR}' "$dir/stop-questions")" "retain 32 latest blocks" || return 1
+    assert_output_contains "$(cat "$dir/stop-questions")" "chat-33" "keep latest conversation" || return 1
+    _question_expect approve "Three? Four?" chat-32 || return 1
+    _question_expect approve "Three? Four?" chat-33 || return 1
+}
+
+run_test test_stop_questions_limits
+run_test test_stop_questions_examples
+run_test test_stop_questions_forms
+run_test test_stop_questions_duplicate
+run_test test_stop_questions_state
 run_test test_stop_questions_setting
 run_test test_stop_questions_prose
 run_test test_stop_questions_phrases
