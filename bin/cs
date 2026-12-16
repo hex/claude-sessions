@@ -22709,7 +22709,20 @@ _request_codec() {
             die "no restorable files, use discard\n" if !@names && $verb eq "restore";
             if ($verb eq "restore") {
                 for my $i (0..$#names) {
+                    # Do not execute repository-selected filters in the trusted runner.
+                    my @attrs=split /\0/,git_read("check-attr","-z","filter","text","eol","crlf",
+                        "ident","working-tree-encoding","--",$names[$i]);
+                    die "cannot verify checkout attributes\n" unless @attrs==18;
+                    while (@attrs) {
+                        my ($path,$attr,$setting)=splice @attrs,0,3;
+                        die "restore requires checkout conversion: $attr\n"
+                            unless $path eq $names[$i] && $setting eq "unspecified";
+                    }
+                    die "restore requires core.autocrlf conversion\n"
+                        if git_read("config","--default","false","--get","core.autocrlf") !~ /\Afalse\n\z/i;
                     my $value=git_read("cat-file","blob",$blobs[$i]);
+                    die "cannot restore an unresolved LFS pointer\n"
+                        if $value =~ m{\Aversion https://git-lfs.github.com/spec/v1\r?\n};
                     open my $out,">","$op/blob.$i" or die;
                     print {$out} $value or die;
                     close $out or die;
