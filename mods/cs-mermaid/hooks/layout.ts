@@ -16,6 +16,8 @@ const MAX_CELLS = 200_000
 type Item = {
   key: string
   node?: GraphNode
+  incoming: Segment[]
+  outgoing: Segment[]
   layer: number
   order: number
   along: number // size on the layer axis (TD: height)
@@ -31,7 +33,7 @@ export function layout(graph: Graph): Layout | LayoutError {
   const items = new Map<string, Item>()
   for (const node of graph.nodes) {
     const [along, cross] = flip ? [cellWidth(node.label) + 4, 3] : [3, cellWidth(node.label) + 4]
-    items.set(node.id, { key: node.id, node, layer: 0, order: 0, along, cross, a0: 0, c0: 0 })
+    items.set(node.id, { key: node.id, node, layer: 0, order: 0, along, cross, a0: 0, c0: 0, incoming: [], outgoing: [] })
   }
 
   // Layering: back edges found by an iterative depth-first walk are reversed for layout.
@@ -96,7 +98,7 @@ export function layout(graph: Graph): Layout | LayoutError {
     const chain: Segment[] = []
     let previous = tail
     for (let layer = tail.layer + 1; layer < head.layer; layer++) {
-      const dummy: Item = { key: `#${edge.id}@${layer}`, layer, order: 0, along: 1, cross: 1, a0: 0, c0: 0 }
+      const dummy: Item = { key: `#${edge.id}@${layer}`, layer, order: 0, along: 1, cross: 1, a0: 0, c0: 0, incoming: [], outgoing: [] }
       items.set(dummy.key, dummy)
       chain.push({ edge, from: previous, to: dummy, exit: 0, entry: 0, first: false, last: false })
       previous = dummy
@@ -111,7 +113,14 @@ export function layout(graph: Graph): Layout | LayoutError {
   const layers: Item[][] = []
   for (const item of items.values()) (layers[item.layer] ??= []).push(item)
   for (let i = 0; i < layers.length; i++) layers[i] ??= []
-  orderLayers(layers, segments)
+  // Keep each gap in segment order, independent of the port sorts below.
+  const gaps: Segment[][] = layers.map(() => [])
+  for (const s of segments) {
+    s.from.outgoing.push(s)
+    s.to.incoming.push(s)
+    gaps[s.to.layer]!.push(s)
+  }
+  orderLayers(layers, segments, gaps)
 
   // Cross positions: real nodes widen for their ports, and in TD for the label that sits
   // beside a straight exit; layers are centred on the widest.
@@ -121,8 +130,8 @@ export function layout(graph: Graph): Layout | LayoutError {
   const exitSpan = (s: Segment) => (!flip && labelOf(s) > 0 ? labelOf(s) + 4 : 2)
   for (const item of items.values()) {
     if (!item.node) continue
-    const exits = segments.filter(s => s.from === item)
-    const entries = segments.filter(s => s.to === item).length
+    const exits = item.outgoing
+    const entries = item.incoming.length
     // n ports two cells apart need 2n+1 cells; a labelled exit needs its label's room after it.
     const exitRoom = exits.reduce((sum, s) => sum + exitSpan(s), 0) + 1
     item.cross = Math.max(item.cross, entries * 2 + 1, exitRoom)
@@ -141,8 +150,8 @@ export function layout(graph: Graph): Layout | LayoutError {
   // ordered by the far end so segments do not cross on the way out.
   for (const item of items.values()) {
     const centre = (other: Item) => other.c0 + Math.floor(other.cross / 2)
-    const exits = segments.filter(s => s.from === item).sort((p, q) => centre(p.to) - centre(q.to))
-    const entries = segments.filter(s => s.to === item).sort((p, q) => centre(p.from) - centre(q.from))
+    const exits = item.outgoing.sort((p, q) => centre(p.to) - centre(q.to))
+    const entries = item.incoming.sort((p, q) => centre(p.from) - centre(q.from))
     entries.forEach((s, i) => (s.entry = portAt(item, i, entries.length)))
     if (!item.node || exits.every(s => exitSpan(s) === 2)) {
       exits.forEach((s, i) => (s.exit = portAt(item, i, exits.length)))
@@ -159,19 +168,24 @@ export function layout(graph: Graph): Layout | LayoutError {
   // Ends one cell apart run straight: rounding, not meaning, put them apart.
   for (const s of segments) {
     if (Math.abs(s.exit - s.entry) !== 1) continue
-    const siblings = segments.filter(o => o !== s && o.to.layer === s.to.layer)
+    const siblings = gaps[s.to.layer]!
     // Never snap onto, or right beside, another line in the same gap.
-    const clear = (c: number) => !siblings.some(o => Math.abs(o.exit - c) <= 1 || Math.abs(o.entry - c) <= 1)
+    const clear = (c: number) => !siblings.some(o => o !== s && (Math.abs(o.exit - c) <= 1 || Math.abs(o.entry - c) <= 1))
     if (clear(s.entry) && s.entry > s.from.c0 && s.entry < s.from.c0 + s.from.cross - 1) s.exit = s.entry
     else if (clear(s.exit) && s.exit > s.to.c0 && s.exit < s.to.c0 + s.to.cross - 1) s.entry = s.exit
   }
   // Two different segments sharing a column in one gap would overlap: nudge the entry.
   for (let gap = 1; gap < layers.length; gap++) {
-    const inGap = segments.filter(s => s.to.layer === gap)
+    const inGap = gaps[gap]!
     const used = new Set<number>()
     for (const s of inGap) used.add(s.exit)
     for (const s of inGap) {
       if (s.from.node && s.to.node && s.exit === s.entry) continue
+      // A dummy has just one column, so its entry cannot move.
+      if (!s.to.node) {
+        used.add(s.entry)
+        continue
+      }
       const taken = new Set([...used].filter(c => inGap.some(o => o !== s && (o.exit === c || o.entry === c))))
       let entry = s.entry
       // Whole steps of two first, so a moved entry stays clear of its neighbours.
@@ -191,7 +205,7 @@ export function layout(graph: Graph): Layout | LayoutError {
   const busOf = new Map<Segment, number>()
   const busCount: number[] = []
   for (let gap = 1; gap < layers.length; gap++) {
-    const movers = segments.filter(s => s.to.layer === gap && s.exit !== s.entry).sort((p, q) => Math.min(p.exit, p.entry) - Math.min(q.exit, q.entry))
+    const movers = gaps[gap]!.filter(s => s.exit !== s.entry).sort((p, q) => Math.min(p.exit, p.entry) - Math.min(q.exit, q.entry))
     const rowEnds: number[] = []
     for (const s of movers) {
       const lo = Math.min(s.exit, s.entry)
@@ -212,7 +226,7 @@ export function layout(graph: Graph): Layout | LayoutError {
   layers.forEach((layer, i) => {
     gapStart[i] = a
     if (i > 0) {
-      const labelRoom = flip ? Math.max(0, ...segments.filter(s => s.to.layer === i && labelOf(s) > 0).map(s => labelOf(s) + 2)) : 0
+      const labelRoom = flip ? Math.max(0, ...gaps[i]!.filter(s => labelOf(s) > 0).map(s => labelOf(s) + 2)) : 0
       gapSize[i] = Math.max(2, 2 + (busCount[i] ?? 0), labelRoom + (busCount[i] ?? 0) + 1)
       a += gapSize[i]!
     }
@@ -316,17 +330,18 @@ function portAt(item: Item, i: number, n: number): number {
 }
 
 // Several starting orders, each refined by barycenter sweeps and transposes; fewest crossings wins.
-function orderLayers(layers: Item[][], segments: Segment[]): void {
+function orderLayers(layers: Item[][], segments: Segment[], gaps: Segment[][]): void {
+  const degree = (item: Item) => item.incoming.length + item.outgoing.length
   const starts: Item[][][] = [
     layers.map(layer => [...layer]),
     layers.map(layer => [...layer].reverse()),
-    layers.map(layer => [...layer].sort((p, q) => segments.filter(s => s.from === q || s.to === q).length - segments.filter(s => s.from === p || s.to === p).length)),
+    layers.map(layer => [...layer].sort((p, q) => degree(q) - degree(p))),
   ]
   let best = Infinity
   let bestOrder = starts[0]!
   for (const start of starts) {
     start.forEach((layer, i) => (layers[i] = layer))
-    const count = refineOrder(layers, segments)
+    const count = refineOrder(layers, segments, gaps)
     if (count < best) {
       best = count
       bestOrder = layers.map(layer => [...layer])
@@ -345,7 +360,7 @@ function orderLayers(layers: Item[][], segments: Segment[]): void {
 // instead of holding the render hook for tens of seconds; a small chart never reaches it.
 const ORDERING_BUDGET = 4_000_000
 
-function refineOrder(layers: Item[][], segments: Segment[]): number {
+function refineOrder(layers: Item[][], segments: Segment[], gaps: Segment[][]): number {
   layers.forEach(layer => layer.forEach((item, i) => (item.order = i)))
   let work = 0
   const exhausted = () => work > ORDERING_BUDGET
@@ -367,7 +382,7 @@ function refineOrder(layers: Item[][], segments: Segment[]): number {
   const crossings = () => {
     let count = 0
     for (let i = 1; i < layers.length; i++) {
-      const between = segments.filter(s => s.to.layer === i)
+      const between = gaps[i]!
       work += (between.length * (between.length - 1)) / 2
       for (let p = 0; p < between.length; p++) for (let q = p + 1; q < between.length; q++) {
         const a = between[p]!, b = between[q]!
