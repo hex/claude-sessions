@@ -2597,11 +2597,11 @@ test_request_recovery() (
 run_test test_request_recovery
 
 _callback() {
-    local dir="$history/studio@$1" gen folder
+    local dir="$history/studio@$1" gen folder input='{}'
     gen=$(_claim_generation "$dir") || return 1
     folder=$(cd -P -- "$SESSIONS_ROOT/$1" && pwd -P) || return 1
     "$BASH" "$SCRIPT_DIR/../hooks/fence-guard.sh" "$2" "$1" "$folder/.cs/local/job/requests" \
-        "$dir/claim" "$gen" "$folder" "$SESSIONS_ROOT" "$gen" "$REPO/peer" nonce <<< '{}'
+        "$dir/claim" "$gen" "$folder" "$SESSIONS_ROOT" "$gen" "$REPO/peer" nonce <<< "${3:-$input}"
 }
 
 _callback_setup() {
@@ -2639,6 +2639,24 @@ test_request_hooks() (
 )
 
 run_test test_request_hooks
+
+test_request_failure_callback() (
+    _callback_setup || return 1
+    local payload out gen receipt stop
+    gen=$(_claim_generation "$history/studio@game") || return 1
+    _queue_change game art/a.txt 1 || return 1
+    payload='{"tool_name":"Bash","tool_input":{"command":"cs -commit-paths --job studio/game -m game"},"tool_use_id":"tool-1","error":"Exit code 1","is_interrupt":false}'
+    out=$(_callback game failure "$payload") || return 1
+    assert_eq PostToolUseFailure "$(jq -r .hookSpecificOutput.hookEventName <<< "$out")" "deliver refusal on Bash failure" || return 1
+    receipt=$(cat "$journal/$gen.1/receipt") || return 1
+    jq -e '.state=="completed" and .exit!=0' <<< "$receipt" >/dev/null || return 1
+    assert_eq "$receipt" "$(jq -r .hookSpecificOutput.additionalContext <<< "$out")" "protected failure receipt" || return 1
+    stop=$(_callback game stop) || return 1
+    assert_eq "$receipt" "$(jq -r .reason <<< "$stop")" "Stop repeats the same refusal" || return 1
+    assert_eq 1 "$(git -C "$REPO" rev-list --count HEAD)" "no peer commit" || return 1
+)
+
+run_test test_request_failure_callback
 
 _ack_change() {
     local dir="$history/studio@$1" gen member
