@@ -6388,8 +6388,9 @@ test_stop_questions_mail_first() {
 test_stop_questions_limits() {
     _question_setup
     local kind msg out status failed=0
-    for kind in spaces lines; do
+    for kind in spaces lines runs; do
         case "$kind" in
+            runs) msg=$(perl -e 'print "x \x60a\x60 \x60\x60b\x60c\x60\x60 text " x 10500') ;;
             spaces) msg=$(perl -e 'print "Done.", " " x 200000, "x"') ;;
             lines) msg=$(perl -e 'print "Done.\n" x 20000') ;;
         esac
@@ -6447,6 +6448,40 @@ test_stop_questions_state() {
     _question_expect approve "Three? Four?" chat-33 || return 1
 }
 
+test_stop_questions_spans() {
+    _question_setup
+    local failed=0
+    _question_expect approve 'Use ``Retry? Cancel?`` here.' double || failed=1
+    _question_expect approve 'Use ``a ` Retry? Cancel?`` here.' inner || failed=1
+    _question_expect block 'Use `` here. Which file? Which branch?' literal || failed=1
+    _question_expect approve 'Use ````Retry? `` Cancel?```` here.' longer || failed=1
+    return "$failed"
+}
+
+test_stop_questions_lock() {
+    _question_setup
+    local seconds expected failed=0
+    for seconds in 1 6; do
+        expected=block
+        [ "$seconds" = 1 ] || expected=approve
+        # The pipe signals acquisition before the Stop starts. The shell
+        # waits for both sides, so the holder never outlives the fixture.
+        perl -MFcntl=:flock -e '
+            open my $dir,"<",$ARGV[0] or die $!;
+            flock($dir,LOCK_EX) or die $!;
+            $|=1;
+            print "locked\n";
+            sleep $ARGV[1];
+        ' "$CLAUDE_SESSION_META_DIR/local" "$seconds" | (
+            read -r ready && [ "$ready" = locked ] || exit 1
+            QUESTION_DEADLINE=4 _question_expect "$expected" 'One? Two?' "held-$seconds"
+        ) || failed=1
+    done
+    return "$failed"
+}
+
+run_test test_stop_questions_spans
+run_test test_stop_questions_lock
 run_test test_stop_questions_limits
 run_test test_stop_questions_examples
 run_test test_stop_questions_forms
