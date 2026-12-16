@@ -3867,6 +3867,23 @@ SH
         assert_not_exists "$op/receipt" "link cannot authorize settlement" || return 1
         unlink "$slot" || return 1
     done
+    local job="${slot%/*}"
+    mv "$job" "$TEST_TMPDIR/job" || return 1
+    for target in job dangling missing; do
+        if [ "$target" != missing ]; then
+            ln -s "$TEST_TMPDIR/$target" "$job" || return 1
+        fi
+        rc=0
+        out=$(_run_change game 2>&1) || rc=$?
+        assert_eq 1 "$rc" "refuse invalid requests parent ($target)" || return 1
+        assert_output_contains "$out" "cannot retire acknowledged slot" "reject invalid parent" || return 1
+        assert_not_exists "$op/receipt" "invalid parent cannot authorize settlement" || return 1
+        assert_file_exists "$(_receipt_store)/recovering" "invalid parent keeps checkout held" || return 1
+        if [ "$target" != missing ]; then
+            unlink "$job" || return 1
+        fi
+    done
+    mv "$TEST_TMPDIR/job" "$job" || return 1
     rc=0
     out=$(_run_change game 2>&1) || rc=$?
     assert_eq 0 "$rc" "owner settles restore 2 without transport: $out" || return 1
