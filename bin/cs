@@ -20911,7 +20911,7 @@ _fence_settings_json() {
       {sandbox:{enabled:true,failIfUnavailable:true,allowUnsandboxedCommands:false,
         filesystem:{allowWrite:($allow|split("\n")),denyWrite:$paths}},
        permissions:{deny:[$paths[] as $p | "Edit","Write","NotebookEdit" | .+"(/"+$p+")"]},
-       hooks:{PreToolUse:hook("";"pre"),PostToolUse:hook("Bash";"post"),Stop:hook("";"stop")}}'
+       hooks:{PreToolUse:hook("";"pre"),PostToolUse:hook("Bash";"post"),PostToolUseFailure:hook("Bash";"failure"),Stop:hook("";"stop")}}'
 }
 
 _fence_launch_args() {

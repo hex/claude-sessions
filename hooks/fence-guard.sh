@@ -145,15 +145,26 @@ scratch="$requests/.probe-$gen"
 peer="$9/.probe-$gen"
 printf -v probe ': %q && echo %q > %q && echo scratch-ok && (set -C; echo probe > %q)' "$nonce" "$gen" "$scratch" "$peer"
 if [ ! -f "$ready" ] || [ -L "$ready" ] || [ "$(<"$ready")" != "$nonce" ]; then
+    check_probe() {
+        jq -e --arg cmd "$probe" --arg mode "$mode" '
+          .tool_name=="Bash" and (.tool_input |
+            del(.description,.timeout)=={command:$cmd}
+            and ((has("description")|not) or (.description|type=="string"))
+            and ((has("timeout")|not) or (.timeout|type=="number")))
+          and (if $mode=="failure" then
+            .is_interrupt==false and (.error | (split("\n")|index("scratch-ok")!=null) and test("operation not permitted";"i"))
+          elif $mode=="post" then
+            (.tool_response.stdout|rtrimstr("\n")=="scratch-ok")
+            and (.tool_response.stderr|test("operation not permitted";"i"))
+          else true end)' >/dev/null
+    }
     case "$mode" in
         pre)
-            jq -e --arg cmd "$probe" '.tool_name=="Bash" and .tool_input=={command:$cmd}' >/dev/null ||
+            check_probe ||
                 deny "run the fence check first"$'\n'"$probe"
             ;;
-        post)
-            if jq -e --arg cmd "$probe" '.tool_name=="Bash" and .tool_input=={command:$cmd}
-              and (.tool_response.stdout|rtrimstr("\n")=="scratch-ok")
-              and (.tool_response.stderr|test("operation not permitted";"i"))' >/dev/null &&
+        post|failure)
+            if check_probe &&
                 [ -f "$scratch" ] && [ ! -L "$scratch" ] && [ "$(<"$scratch")" = "$gen" ] &&
                 [ ! -e "$peer" ] && [ ! -L "$peer" ]; then
                 (set -C; printf '%s\n' "$nonce" > "$ready")
@@ -170,6 +181,7 @@ fi
 
 case "$mode" in
     post|stop) drain ;;
+    failure) exit 0 ;;
     pre)
         input=$(cat)
         tool=$(jq -er .tool_name <<< "$input") || deny "missing tool"
