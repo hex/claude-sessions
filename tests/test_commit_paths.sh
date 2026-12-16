@@ -3408,4 +3408,56 @@ test_restore_pointer() (
 
 run_test test_restore_pointer
 
+test_restore_review() (
+    _recovery_setup || return 1
+    local op="$journal/$CS_FENCE_GENERATION.1" out rc=0 diagnostic
+    echo saved > "$REPO/code/c.txt"
+    echo second > "$REPO/code/d.txt"
+    echo third > "$REPO/code/e.txt"
+    GIT_INDEX_FILE="$TEST_TMPDIR/other" git -C "$REPO" read-tree HEAD || return 1
+    GIT_INDEX_FILE="$TEST_TMPDIR/other" git -C "$REPO" add code || return 1
+    _snapshot_request || return 1
+    echo c > "$REPO/code/c.txt"
+    unlink "$REPO/code/d.txt" && unlink "$REPO/code/e.txt" || return 1
+    _recover_cli restore >/dev/null || return 1
+    # Interrupt the real rename after the second file lands, before its marker moves.
+    cat > "$HOME/InterruptRestore.pm" <<'PERL'
+*CORE::GLOBAL::rename = sub {
+    CORE::rename($_[0],$_[1]) or return 0;
+    kill "KILL",$$ if $_[1] eq "d.txt";
+    return 1;
+};
+1;
+PERL
+    cat > "$TEST_TMPDIR/pm/sandbox-exec" <<'SH'
+#!/bin/sh
+shift 2
+if [ "$1" = perl ]; then shift; exec perl -I"$HOME" -MInterruptRestore "$@"; fi
+exec "$@"
+SH
+    out=$(_run_change game 2>&1) || rc=$?
+    assert_eq 1 "$rc" "interrupted during apply ($out)" || return 1
+    assert_file_exists "$op/applying.1" "second rename unverified" || return 1
+    assert_eq second "$(cat "$REPO/code/d.txt")" "second file landed" || return 1
+    diagnostic=$(_run_change game 2>&1) && return 1
+    unset CLAUDE_SESSION_NAME CLAUDE_SESSION_DIR CS_FENCE_CLAIM CS_FENCE_GENERATION CS_FENCE_TOP CS_FENCE_WRITES
+    : > "$TEST_TMPDIR/named"
+    _commit_paths --job studio/art --accept-head
+    assert_eq 1 "$RC" "peer cannot review restore" || return 1
+    _commit_paths --job studio/game --accept-head
+    assert_eq 0 "$RC" "review interrupted restore: $ERR" || return 1
+    assert_eq "cs -commit-paths --job studio/game --accept-head" "$(grep -Fx 'cs -commit-paths --job studio/game --accept-head' <<< "$diagnostic")" "restore review command" || return 1
+    out=$(_game_request -request-status) || return 1
+    assert_eq "reviewed-uncertain:$base" "$(jq -r '.state+":"+.head' <<< "$out")" "reviewed HEAD" || return 1
+    assert_eq '[["code/c.txt"],["code/d.txt"],["code/e.txt"]]' "$(jq -c '[.applied,.unverified,.remaining]' <<< "$out")" "reviewed file lists" || return 1
+    assert_eq "$oid" "$(git -C "$REPO" rev-parse "$shadow")" "keep reviewed snapshot" || return 1
+    assert_not_exists "$REPO/code/e.txt" "review does not finish restore" || return 1
+    assert_not_exists "$(_receipt_store)/recovering" "release reviewed restore" || return 1
+    echo peer > "$REPO/art/a.txt"
+    _queue_change art art/a.txt 1 || return 1
+    assert_eq 0 "$(_run_change art | jq -r .exit)" "publish after restore review" || return 1
+)
+
+run_test test_restore_review
+
 report_results
