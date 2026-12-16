@@ -3569,7 +3569,9 @@ if [ "$HOOK_EVENT" = "Stop" ] && [ -d "$LOCAL/retire-staged" ] && _mail_is_lead 
     && command -v live_lock_pid >/dev/null 2>&1; then
     for _stage in "$LOCAL"/retire-staged/*; do
         [ -f "$_stage" ] || continue
-        _task="${_stage##*/}"
+        # The task is ASCII, but its parent path need not decode in bash.
+        _task=$(env LC_ALL=C basename -- "$_stage") || continue
+        [ "$_stage" = "$LOCAL/retire-staged/$_task" ] || continue
         _run="$LOCAL/retire-runs/$_task"
         _wt="${CS_SESSIONS_ROOT:-${HOME:-/nonexistent}/.claude-sessions}/$CLAUDE_SESSION_NAME@$_task"
         # A run started by an earlier Stop: wait a little for it, then read it.

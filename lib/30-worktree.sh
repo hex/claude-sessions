@@ -1664,6 +1664,10 @@ _retire_copy_is_spare() {  # wt_dir base_meta task aside
 # ancestor — and every other refusal still applies. Every refusal names what
 # the user has to do next, in their own words; the skill prints them verbatim.
 retire_feature_worktree() {  # base_name task sha [--force] [--staged]
+    # Set the byte locale once in the dispatching shell, before any forks.
+    # Both the preflight and the fuse must read the same names, including
+    # shell globs and pattern removals. Filesystem tools inherit it too.
+    local -x LC_ALL=C
     local usage="Usage: cs <base> -retire-feature <task> <sha> [--force] [--staged]"
     [ $# -ge 3 ] || error "$usage"
     local base_name="$1" task="$2" sha="$3" force="" staged=""
@@ -3490,7 +3494,7 @@ fuse_session_records() {  # feature_meta base_meta task
     for f in "$src"/memory/narrative.*.md; do
         [ -f "$f" ] || continue
         cs_mkdir_inside "$dst/memory" || return 1
-        base=$(basename "$f")
+        base=$(_cs_path_base "$f") || return 1
         if [ -f "$dst/memory/$base" ]; then
             # Append the body past the closing --- of the YAML frontmatter.
             # A file not opening with --- has no frontmatter (whole file is

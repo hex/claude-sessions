@@ -798,9 +798,14 @@ _cs_file_mode() {  # path
 # file removed, and returns the failing status. Callers that want a message
 # add it: hooks source this file, and `error` is cs's alone.
 # Usage: cs_write_atomic <dest> <command> [args...]
-# What dirname and basename print for a path, without starting either: every
-# write a hook makes asks both, more than once.
+# Bash 3.2 can insert escape bytes when trimming a multibyte path in SJIS
+# or GBK. Keep the builtin fast path in C. Elsewhere let env give just the
+# utility a byte locale: changing locale in a forked bash can crash libintl.
 _cs_path_dir() {  # path
+    case "${LC_ALL:-}" in
+        C|POSIX) ;;
+        *) env LC_ALL=C dirname -- "$1"; return ;;
+    esac
     local p="$1"
     while [ "$p" != "${p%/}" ] && [ -n "${p%/}" ]; do p=${p%/}; done
     case "$p" in
@@ -813,6 +818,10 @@ _cs_path_dir() {  # path
     printf '%s\n' "${p:-/}"
 }
 _cs_path_base() {  # path
+    case "${LC_ALL:-}" in
+        C|POSIX) ;;
+        *) env LC_ALL=C basename -- "$1"; return ;;
+    esac
     local p="$1"
     while [ "$p" != "${p%/}" ] && [ -n "${p%/}" ]; do p=${p%/}; done
     case "$p" in
