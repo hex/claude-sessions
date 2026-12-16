@@ -3567,7 +3567,13 @@ Give the user each line above the retired line as it is written, since those say
 }
 if [ "$HOOK_EVENT" = "Stop" ] && [ -d "$LOCAL/retire-staged" ] && _mail_is_lead \
     && command -v live_lock_pid >/dev/null 2>&1; then
-    for _stage in "$LOCAL"/retire-staged/*; do
+    # Bash 3.2 can miss the whole glob if LOCAL cannot be decoded.
+    _retire_stages() {
+        local LC_ALL=C
+        _stages=("$LOCAL"/retire-staged/*)
+    }
+    _retire_stages
+    for _stage in "${_stages[@]}"; do
         [ -f "$_stage" ] || continue
         # The task is ASCII, but its parent path need not decode in bash.
         _task=$(env LC_ALL=C basename -- "$_stage") || continue

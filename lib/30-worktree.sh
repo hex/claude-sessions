@@ -115,6 +115,7 @@ _copy_base_context() {  # base_meta wt_meta
 # _CS_INHERITED_RECORD rather than printing it, since $( ) would drop a
 # trailing newline from a name.
 _inherited_record_path() {  # meta rel
+    local LC_ALL=C
     case "$2" in
         memory/*/*) _CS_INHERITED_RECORD="$1/local/inherited/$2" ;;
         memory/*) _CS_INHERITED_RECORD="$1/local/inherited-topics/${2#memory/}" ;;
@@ -283,12 +284,10 @@ _hidden_tracked_edits() {  # checkout_dir [prefix]
         return 1
     fi
     while IFS= read -r -d '' entry; do
-        tag="${entry%% *}"
-        entry="${entry#* }"
-        mode="${entry%% *}"
-        entry="${entry#* }"
-        oid="${entry%% *}"
-        path="${entry#*$'\t'}"
+        _cs_split_first "$entry" " " tag entry
+        _cs_split_first "$entry" " " mode entry
+        _cs_split_first "$entry" " " oid entry
+        _cs_split_first "$entry" $'\t' entry path
         if [ "$mode" = 160000 ]; then
             [ -e "$1/$path/.git" ] || continue
             _hidden_tracked_edits "$1/$path" "${2:-}$(_printable_name "$path")/" || { rm -f "$flagged"; return 1; }
@@ -385,7 +384,7 @@ _submodule_others() {  # checkout_dir prefix
         return 1
     fi
     while IFS= read -r -d '' entry; do
-        sub="${entry#*$'\t'}"
+        _cs_split_first "$entry" $'\t' entry sub
         if [ ! -e "$1/$sub/.git" ]; then
             [ -d "$1/$sub" ] && [ ! -L "$1/$sub" ] || continue
             at=$(printf '%s\0' "$sub" | _names_as_lines) || { rm -f "$gitlinks"; return 1; }
@@ -422,7 +421,7 @@ _submodule_dirs() {  # checkout_dir prefix
     git -C "$1" ls-files -s -z > /dev/null 2>&1 || return 1
     while IFS= read -r -d '' entry; do
         case "$entry" in 160000\ *) ;; *) continue ;; esac
-        sub="${entry#*$'\t'}"
+        _cs_split_first "$entry" $'\t' entry sub
         at=$(printf '%s\0' "$sub" | _names_as_lines) || return 1
         printf '%s%s/\n' "$2" "$at"
         [ -e "$1/$sub/.git" ] || continue
@@ -511,6 +510,12 @@ _mark_base_held() {  # wt_dir base_dir
             printf 'other %s\n' "$line"
         fi
     done
+}
+
+_retire_trash_name() {  # count<TAB>path, sets the caller's name
+    local LC_ALL=C
+    local path="${1#*$'\t'}"
+    printf -v name '%b' "${path%/}"
 }
 
 # The system trash command, one word per line: macOS's trash, else GLib's
@@ -978,6 +983,7 @@ confirm_clean_worktree_base() {
 # the new worktree path.
 # Whether a component of the relative path, under the root, is a link.
 _path_goes_through_a_link() {  # root, relative path
+    local LC_ALL=C
     local at="$1" rest="$2" part
     while :; do
         part=${rest%%/*}
@@ -1482,8 +1488,7 @@ ${listing#*"$nl"}"
     # An entry is a line of _names_as_lines: the trash command gets the name
     # it stands for, as it is on disk.
     while IFS= read -r entry; do
-        entry="${entry#*$'\t'}"
-        printf -v name '%b' "${entry%/}"
+        _retire_trash_name "$entry"
         targets+=("$wt_dir/$name")
     done <<< "$entries"
     # The trash command gets the entries over as many calls as keep each
@@ -1639,7 +1644,7 @@ _worktree_is_checkout() {  # dir
 # 2 when no second copy can be made, which says nothing of what the worktree
 # holds: where git reads no checkout, or a record there now refuses the fuse.
 _retire_copy_is_spare() {  # wt_dir base_meta task aside
-    local again file status=0
+    local again file relative status=0
     [ -d "$1/.cs" ] || return 1
     again=$(mktemp -d "${TMPDIR:-/tmp}/cs-retire-copy.XXXXXX") || return 2
     if ! _capture_tracked_records "$1" "$2" "$3" "$again" > /dev/null 2>&1; then
@@ -1647,11 +1652,20 @@ _retire_copy_is_spare() {  # wt_dir base_meta task aside
         return 2
     fi
     while IFS= read -r -d '' file; do
-        cmp -s "$file" "$again/cs/${file#"$4/cs/"}" || status=1
+        _cs_drop_prefix "$file" "$4/cs/" relative
+        cmp -s "$file" "$again/cs/$relative" || status=1
     done < <(find "$4/cs" -type f -print0 2>/dev/null)
     rm -rf "$again"
     return "$status"
 }
+
+# Keep the seed globs relative: Bash 3.2 can miss every match when the
+# absolute sessions root contains bytes outside the caller locale.
+_retire_discard_seeds() (
+    cd -P -- "$SESSIONS_ROOT" || return 1
+    SESSIONS_ROOT=.
+    _spawn_discard_seeds "$1"
+)
 
 # Retire an integrated feature worktree: fuse its session records into the
 # base (ignored mode), remove the worktree and delete its branch. Backs the
@@ -1664,10 +1678,7 @@ _retire_copy_is_spare() {  # wt_dir base_meta task aside
 # ancestor — and every other refusal still applies. Every refusal names what
 # the user has to do next, in their own words; the skill prints them verbatim.
 retire_feature_worktree() {  # base_name task sha [--force] [--staged]
-    # Set the byte locale once in the dispatching shell, before any forks.
-    # Both the preflight and the fuse must read the same names, including
-    # shell globs and pattern removals. Filesystem tools inherit it too.
-    local -x LC_ALL=C
+    local _CS_RETIRING=1
     local usage="Usage: cs <base> -retire-feature <task> <sha> [--force] [--staged]"
     [ $# -ge 3 ] || error "$usage"
     local base_name="$1" task="$2" sha="$3" force="" staged=""
@@ -1974,7 +1985,7 @@ $(_retire_shown rule "$missing")"
             # holds every one; what is left of the worktree takes none back,
             # since no /finish fuses from there again; nor does one remove
             # the run folder, whose files the retire kept.
-            _spawn_discard_seeds "$wt_name"
+            _retire_discard_seeds "$wt_name"
             error "git worktree remove failed for $wt_dir after deleting part of it, and what is left is no git checkout, so /finish $task cannot run again. The feature's session records are all at $aside/cs, where cs set them aside before the removal, and the base's records are as they were. Fuse into $base_dir/.cs by hand what $aside/cs holds and $lacks, then delete $aside and what is left of $wt_dir. $by_hand
 $remove_err${trashed:+$nl$trashed}$(_retire_kept_note)"
         elif [ "$mode" = "ignored" ]; then
@@ -1990,7 +2001,7 @@ $remove_err${trashed:+$nl$trashed}$(_retire_kept_note)"
             # still holds reaches the base by hand or not at all.
             local held="$aside/cs holds"
             [ ! -d "$wt_dir/.cs" ] || held="$aside/cs or $wt_dir/.cs holds"
-            _spawn_discard_seeds "$wt_name"
+            _retire_discard_seeds "$wt_name"
             error "git worktree remove failed for $wt_dir after deleting part of it, and what is left is no git checkout, so /finish $task cannot run again and cs cannot tell which of the session records the feature left uncommitted are still there. The copy cs made of them is at $aside/cs, and the base's records are as they were. Fuse into $base_dir/.cs by hand what $held and $lacks, then delete $aside and what is left of $wt_dir. $by_hand
 $remove_err${trashed:+$nl$trashed}$(_retire_kept_note)"
         else
@@ -2022,7 +2033,7 @@ $remove_err${trashed:+$nl$trashed}$(_retire_kept_note)"
     # named now, before a step below can fail, and the run folder, whose
     # files it holds, goes with the worktree.
     _retire_print_kept
-    _spawn_discard_seeds "$wt_name"
+    _retire_discard_seeds "$wt_name"
     ( fuse_session_records "$aside/cs" "$base_dir/.cs" "$task" ) \
         || error "The worktree $wt_dir is removed, but its session records could not be fused into $base_dir/.cs: they are at $aside/cs. Fuse what is missing by hand, $(_hand_fuse_rules "$base_dir" "$task"), then delete that directory.${trashed:+$nl$trashed}"
     rm -rf "$aside"
@@ -2053,7 +2064,9 @@ $remove_err${trashed:+$nl$trashed}$(_retire_kept_note)"
 _write_retire_stage() {  # stage_path sha force
     local force=0
     [ -z "$3" ] || force=1
-    cs_mkdir_inside "${1%/*}" || return 1
+    local parent
+    _cs_parent_path "$1" parent
+    cs_mkdir_inside "$parent" || return 1
     cs_write_atomic "$1" printf 'sha: %s\nforce: %s\n' "$2" "$force"
 }
 
@@ -2779,7 +2792,9 @@ _blank_line_then_cat() {  # file
 # Fails, appending nothing, when a link takes the base index out of its
 # session: a feature can commit MEMORY.md as a link, and a merge installs it.
 _append_missing_memory_pointers() {  # feature_index base_index
-    local src="$1" dst="$2" have="$2" archive="${2%/*}/reference_memory_archive.md" missing
+    local src="$1" dst="$2" have="$2" archive missing dir target pointer
+    _cs_parent_path "$dst" dir
+    archive="$dir/reference_memory_archive.md"
     [ -f "$src" ] || { printf '0'; return 0; }
     [ -f "$dst" ] || have=/dev/null
     [ -f "$archive" ] || archive=/dev/null
@@ -2797,8 +2812,9 @@ _append_missing_memory_pointers() {  # feature_index base_index
     local entry kept="" tab="	"
     while IFS= read -r entry; do
         [ -n "$entry" ] || continue
-        [ -f "${dst%/*}/${entry%%"$tab"*}" ] || continue
-        kept="$kept${entry#*"$tab"}"$'\n'
+        _cs_split_first "$entry" "$tab" target pointer
+        [ -f "$dir/$target" ] || continue
+        kept="$kept$pointer"$'\n'
     done <<< "$missing"
     missing=$(printf '%s' "$kept")
     [ -n "$missing" ] || { printf '0'; return 0; }
@@ -2818,10 +2834,10 @@ _inherited_sum() {  # feature_meta rel
     _inherited_record_path "$1" "$2"
     record="$_CS_INHERITED_RECORD"
     dir="$1/local"
-    rest="${record#"$dir"/}"
-    while case "$rest" in */*) true ;; *) false ;; esac; do
-        dir="$dir/${rest%%/*}"
-        rest="${rest#*/}"
+    _cs_drop_prefix "$record" "$dir/" rest
+    local part
+    while _cs_next_component "$rest" part rest; do
+        dir="$dir/$part"
         [ -e "$dir" ] || [ -L "$dir" ] || return 0
         [ -d "$dir" ] && [ -r "$dir" ] && [ -x "$dir" ] || return 1
     done
@@ -2884,9 +2900,9 @@ _record_verdict() {  # feature_meta base_meta rel was [delivered]
 # say) is a directory like any other.
 _fuse_path_blocked() {  # base_meta rel
     local dir="$1" rest="$2" near="$1" linked="" missing=""
-    while case "$rest" in */*) true ;; *) false ;; esac; do
-        dir="$dir/${rest%%/*}"
-        rest="${rest#*/}"
+    local part
+    while _cs_next_component "$rest" part rest; do
+        dir="$dir/$part"
         [ ! -L "$dir" ] || linked=1
         if [ -e "$dir" ]; then
             [ -d "$dir" ] || return 0
@@ -2898,7 +2914,8 @@ _fuse_path_blocked() {  # base_meta rel
             break
         fi
     done
-    if [ -n "$missing" ] && _cs_mkdir_spelling_refused "$1/${2%/*}" "$near"; then
+    _cs_parent_path "$2" part
+    if [ -n "$missing" ] && _cs_mkdir_spelling_refused "$1/$part" "$near"; then
         return 0
     fi
     [ -n "$linked" ] && _cs_refuses_write cs_mkdir_inside "$1/$2" "$near" 2>/dev/null
@@ -2925,6 +2942,7 @@ CS_FUSED_LOGS="logs/session.log local/session.log"
 # _fuse_plan checks apart: the fuse appends it to the base's machine-local
 # log, not to the same path.
 _fuse_walk_skips() {  # rel
+    local LC_ALL=C
     case "$1" in
         local/*|session.lock|session.mutex.lock|.narrative-reminder-cooldown) return 0 ;;
         logs/session.log|.DS_Store|*/.DS_Store) return 0 ;;
@@ -2948,6 +2966,7 @@ _hand_fuse_rules() {  # base_dir task
 # same path of the base's by a rule of its own: the timeline, the narratives,
 # the memory index and the memory archive.
 _fuse_merged_record() {  # rel
+    local LC_ALL=C
     case "$1" in
         timeline.jsonl|memory/MEMORY.md|memory/reference_memory_archive.md) return 0 ;;
         memory/narrative.*.md)
@@ -3031,7 +3050,7 @@ _prose_verdict() {  # feature_meta base_meta rel task was
 # empty path. Links are listed, never followed. Fails, naming the file, when
 # one cannot be classified, and when the walk fails.
 _fuse_plan() {  # feature_meta base_meta out task
-    local list rel verdict logdir
+    local list rel verdict logdir logrel
     : > "$3" || return 1
     [ -d "$1" ] && [ ! -L "$1" ] || return 0
     if [ -e "$1/.git" ] || [ -L "$1/.git" ]; then
@@ -3046,9 +3065,10 @@ _fuse_plan() {  # feature_meta base_meta out task
     # machine-local one. A locked vault has no machine-local log to check
     # against; the retire refuses it by name.
     if logdir=$(cs_private_dir "$2"); then
+        _cs_drop_prefix "$logdir" "$2/" logrel
         for rel in $CS_FUSED_LOGS; do
             [ -e "$1/$rel" ] || [ -L "$1/$rel" ] || continue
-            if _fuse_merge_blocked "$1" "$2" "$rel" "${logdir#"$2"/}/session.log"; then
+            if _fuse_merge_blocked "$1" "$2" "$rel" "$logrel/session.log"; then
                 printf 'conflict %s\0' "$rel" >> "$3"
             fi
         done
@@ -3064,7 +3084,7 @@ _fuse_plan() {  # feature_meta base_meta out task
         return 1
     fi
     while IFS= read -r -d '' rel; do
-        rel="${rel#./}"
+        _cs_drop_prefix "$rel" ./ rel
         if [ -d "$1/$rel" ] && [ ! -L "$1/$rel" ]; then
             printf 'conflict %s/\0' "$rel" >> "$3"
             continue
@@ -3119,11 +3139,12 @@ _fuse_conflicts() {  # feature_meta base_meta task
 # a retire, one per line as "<verdict> .cs/<rel>", sorted, each name as a
 # message prints it (_printable_name).
 _plan_refusal_lines() {  # plan_file
-    local entry out=""
+    local entry out="" verdict rel
     while IFS= read -r -d '' entry; do
         case "$entry" in
             "conflict "*|"blocked "*|"deleted "*|"rewritten "*)
-                out="$out${entry%% *} .cs/$(_printable_name "${entry#* }")"$'\n' ;;
+                _cs_split_first "$entry" " " verdict rel
+                out="$out$verdict .cs/$(_printable_name "$rel")"$'\n' ;;
         esac
     done < "$1"
     [ -z "$out" ] || printf '%s' "$out" | env LC_ALL=C sort
@@ -3213,14 +3234,16 @@ _tracked_record_dirt() {  # wt_dir out
         return 1
     fi
     while IFS= read -r -d '' status && IFS= read -r -d '' path; do
-        printf '%s\t%s\0' "$status" "${path#.cs/}" >> "$2"
+        _cs_drop_prefix "$path" .cs/ path
+        printf '%s\t%s\0' "$status" "$path" >> "$2"
     done < "$raw"
     if ! git -C "$1" ls-files -z --others --exclude-standard -- .cs > "$raw" 2>/dev/null; then
         rm -f "$raw"
         return 1
     fi
     while IFS= read -r -d '' path; do
-        printf '?\t%s\0' "${path#.cs/}" >> "$2"
+        _cs_drop_prefix "$path" .cs/ path
+        printf '?\t%s\0' "$path" >> "$2"
     done < "$raw"
     rm -f "$raw"
 }
@@ -3298,8 +3321,7 @@ _tracked_record_plan() {  # wt_dir base_meta task out [delivered]
         return 1
     fi
     while IFS= read -r -d '' entry; do
-        status="${entry%%"$tab"*}"
-        rel="${entry#*"$tab"}"
+        _cs_split_first "$entry" "$tab" status rel
         kind=$(_tracked_record_kind "$rel")
         [ "$kind" != bookkeeping ] || continue
         verdict=$(_tracked_record_verdict "$1" "$2" "$3" "$status" "$rel" "$kind" "${5:-}") || {
@@ -3407,7 +3429,7 @@ _stage_log_delta() {  # wt_dir rel out
 # Returns 2, having copied nothing, when a record now refuses the retire (it
 # changed after the retire checked), 1 when a copy fails.
 _capture_tracked_records() {  # wt_dir base_meta task aside
-    local staged="$4/cs" plan entry verdict rel was status=0
+    local staged="$4/cs" plan entry verdict rel was parent status=0
     : > "$4/copy" || return 1
     mkdir "$staged" || return 1
     plan=$(mktemp "${TMPDIR:-/tmp}/cs-record-plan.XXXXXX") || return 1
@@ -3420,10 +3442,10 @@ _capture_tracked_records() {  # wt_dir base_meta task aside
         return 2
     fi
     while IFS= read -r -d '' entry; do
-        verdict="${entry%% *}"
-        rel="${entry#* }"
+        _cs_split_first "$entry" " " verdict rel
         [ "$verdict" != skip ] || continue
-        case "$rel" in */*) mkdir -p "$staged/${rel%/*}" || { status=1; break; } ;; esac
+        _cs_parent_path "$staged/$rel" parent
+        mkdir -p "$parent" || { status=1; break; }
         if [ "$verdict" = append ]; then
             _stage_log_delta "$1" "$rel" "$staged/$rel" || { status=1; break; }
             continue
@@ -3432,12 +3454,18 @@ _capture_tracked_records() {  # wt_dir base_meta task aside
         was=$(_head_blob_sum "$1" "$rel") || { status=1; break; }
         [ -n "$was" ] || continue
         _inherited_record_path "$staged" "$rel"
-        mkdir -p "${_CS_INHERITED_RECORD%/*}" \
+        _cs_parent_path "$_CS_INHERITED_RECORD" parent
+        mkdir -p "$parent" \
             && printf '%s\n' "$was" > "$_CS_INHERITED_RECORD" \
             || { status=1; break; }
     done < "$plan"
     rm -f "$plan"
     return "$status"
+}
+
+_fuse_narratives() {
+    local LC_ALL=C
+    narratives=("$1"/memory/narrative.*.md)
 }
 
 # Fuse session records from a worktree .cs into the base .cs: all of an
@@ -3491,7 +3519,9 @@ fuse_session_records() {  # feature_meta base_meta task
     # .cs/memory is made for a narrative to merge and for nothing else:
     # _fuse_plan checks the path of each it will merge, and a feature with
     # none must not fail on a base whose .cs/memory is a file.
-    for f in "$src"/memory/narrative.*.md; do
+    local -a narratives
+    _fuse_narratives "$src"
+    for f in "${narratives[@]}"; do
         [ -f "$f" ] || continue
         cs_mkdir_inside "$dst/memory" || return 1
         base=$(_cs_path_base "$f") || return 1
@@ -3519,8 +3549,7 @@ fuse_session_records() {  # feature_meta base_meta task
         return 1
     fi
     while IFS= read -r -d '' entry; do
-        verdict="${entry%% *}"
-        rel="${entry#* }"
+        _cs_split_first "$entry" " " verdict rel
         case "$verdict" in
             skip) continue ;;
             carry|restore|replace) ;;
@@ -3541,8 +3570,7 @@ fuse_session_records() {  # feature_meta base_meta task
                 rm -f "$plan"
                 return 1 ;;
         esac
-        parent="$dst"
-        case "$rel" in */*) parent="$dst/${rel%/*}" ;; esac
+        _cs_parent_path "$dst/$rel" parent
         if ! { cs_mkdir_inside "$parent" && cs_write_atomic "$dst/$rel" cat "$src/$rel"; }; then
             rm -f "$plan"
             return 1

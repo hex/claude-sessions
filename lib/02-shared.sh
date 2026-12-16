@@ -123,10 +123,13 @@ cs_local_dir() {  # meta_dir
 _cs_git_at() {  # dir, git arguments...
     local dir="$1"
     shift
+    # Retirement also calls this for settings and vault checks. Preserve
+    # its caller locale even when Git launches a hook.
+    set -- git -c core.fsmonitor= -C "$dir" "$@"
+    [ -n "${_CS_RETIRING:-}" ] || set -- -u LANGUAGE LC_ALL=C "$@"
     env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR -u GIT_OBJECT_DIRECTORY \
         -u GIT_CEILING_DIRECTORIES -u GIT_LITERAL_PATHSPECS -u GIT_GLOB_PATHSPECS \
-        -u GIT_NOGLOB_PATHSPECS -u GIT_ICASE_PATHSPECS -u GIT_CONFIG_COUNT -u GIT_CONFIG_PARAMETERS \
-        -u LANGUAGE LC_ALL=C git -c core.fsmonitor= -C "$dir" "$@"
+        -u GIT_NOGLOB_PATHSPECS -u GIT_ICASE_PATHSPECS -u GIT_CONFIG_COUNT -u GIT_CONFIG_PARAMETERS "$@"
 }
 
 # On a Mac, /usr/bin/git is a stub that asks which Xcode is selected and starts
@@ -173,6 +176,7 @@ _cs_use_direct_git() {
 # session's name in another case (pwd -P keeps the case a link spells) still
 # names it inside; otherwise its whole path is printed.
 _cs_head_on_git_walk() {  # physical dir, session_dir
+    local LC_ALL=C
     local d="$1" up
     while :; do
         [ ! -e "$d/.git" ] || return 1
@@ -193,6 +197,7 @@ _cs_head_on_git_walk() {  # physical dir, session_dir
 # <ancestor>, compared by identity (-ef) and printed as <dir> spells it: <dir>
 # itself or one of the directories above it. Fails when none is.
 _cs_spelling_of_ancestor() {  # dir, ancestor
+    local LC_ALL=C
     local d="$1"
     while [ -n "$d" ]; do
         if [ "$d" -ef "$2" ]; then
@@ -798,6 +803,29 @@ _cs_file_mode() {  # path
 # file removed, and returns the failing status. Callers that want a message
 # add it: hooks source this file, and `error` is cs's alone.
 # Usage: cs_write_atomic <dest> <command> [args...]
+# Only builtins run under the local byte locale. Use output variables so
+# a trailing newline survives and no child inherits the temporary locale.
+_cs_split_first() {  # text delimiter left_var right_var
+    local LC_ALL=C
+    printf -v "$3" '%s' "${1%%"$2"*}"
+    printf -v "$4" '%s' "${1#*"$2"}"
+}
+
+_cs_next_component() {  # path head_var tail_var
+    local LC_ALL=C
+    case "$1" in */*) _cs_split_first "$1" / "$2" "$3" ;; *) return 1 ;; esac
+}
+
+_cs_parent_path() {  # path out_var
+    local LC_ALL=C
+    printf -v "$2" '%s' "${1%/*}"
+}
+
+_cs_drop_prefix() {  # path prefix out_var
+    local LC_ALL=C
+    printf -v "$3" '%s' "${1#"$2"}"
+}
+
 # Bash 3.2 can insert escape bytes when trimming a multibyte path in SJIS
 # or GBK. Keep the builtin fast path in C. Elsewhere let env give just the
 # utility a byte locale: changing locale in a forked bash can crash libintl.
@@ -974,6 +1002,7 @@ _cs_write_leaves_session() {  # root, path
 # (cs-secrets --session) or one made with the variable unset is checked against
 # the session it lands in. Fails for a path in no session.
 _cs_session_root_of() {  # path
+    local LC_ALL=C
     local d stop="${CS_SESSIONS_ROOT:-${HOME:-/nonexistent}/.claude-sessions}" root="" linked=""
     case "$1" in
         /*) d="${1%/*}" ;;
@@ -1039,6 +1068,7 @@ cs_append_inside() {  # file, command [args...]
 # its directories before it makes them (the retire's record fuse) asks the
 # same question.
 _cs_mkdir_spelling_refused() {  # dir, nearest existing level
+    local LC_ALL=C
     case "$2/" in
         */.cs/*) ;;
         *) return 0 ;;
@@ -1084,7 +1114,7 @@ cs_mkdir_inside() {  # dir
     case "$dir" in /*) ;; *) dir="$PWD/$dir" ;; esac
     e="$dir"
     while [ -n "$e" ] && [ ! -e "$e" ] && [ ! -L "$e" ]; do
-        e="${e%/*}"
+        _cs_parent_path "$e" e
     done
     if [ "$e" != "$dir" ] && _cs_mkdir_spelling_refused "$dir" "$e"; then
         e=""
@@ -1101,11 +1131,10 @@ cs_mkdir_inside() {  # dir
         [ -n "${CS_WRITE_QUIET:-}" ] || echo "cs_mkdir_inside: $dir is not a directory" >&2
         return 1
     fi
-    rest="${dir#"$e"}"
+    _cs_drop_prefix "$dir" "$e" rest
     while [ -n "$rest" ]; do
-        rest="${rest#/}"
-        part="${rest%%/*}"
-        rest="${rest#"$part"}"
+        _cs_drop_prefix "$rest" / rest
+        if ! _cs_next_component "$rest" part rest; then part="$rest"; rest=""; fi
         [ -n "$part" ] || continue
         e="$e/$part"
         if [ -n "${CS_WRITE_QUIET:-}" ]; then
