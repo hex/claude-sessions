@@ -612,6 +612,29 @@ test_fence_allow_rules() (
 
 run_test test_fence_allow_rules
 
+test_fence_sandbox_keys() (
+    _fixture || return 1
+    local file key why rc
+    mkdir -p "$member/.claude" "$CS_CLAUDE_MANAGED_DIR" || return 1
+    for file in "$HOME/.claude/remote-settings.json" "$HOME/.claude/settings.json" \
+        "$CS_CLAUDE_MANAGED_DIR/managed-settings.json" "$member/.claude/settings.local.json"; do
+        for key in enableWeakerNetworkIsolation enableWeakerNestedSandbox allowAppleEvents network.allowAllUnixSockets; do
+            jq -n --arg key "sandbox.$key" 'setpath($key|split(".");true)' > "$file" || return 1
+            rc=0
+            why=$(_fence_refusal game "$member" "$ref") || rc=$?
+            assert_eq 0 "$rc" "refuse sandbox.$key in $file" || return 1
+            assert_eq "game: sandbox.$key in $file" "$why" "name weakening key" || return 1
+        done
+        echo '{"sandbox":{"enableWeakerNetworkIsolation":false,"enableWeakerNestedSandbox":false,"allowAppleEvents":false,"network":{"allowAllUnixSockets":false}}}' > "$file"
+        rc=0
+        why=$(_fence_refusal game "$member" "$ref") || rc=$?
+        assert_eq 1 "$rc" "accept disabled switches ($why)" || return 1
+        unlink "$file" || return 1
+    done
+)
+
+run_test test_fence_sandbox_keys
+
 test_fence_tiers() (
     _fixture || return 1
     local file="$HOME/.claude/settings.json" rc=0 why key json
