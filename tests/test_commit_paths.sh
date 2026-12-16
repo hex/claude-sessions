@@ -2943,7 +2943,7 @@ SH
 
 run_test test_request_intent_boundary
 
-test_request_restore_intent() (
+_restore_intent() (
     _recovery_setup || return 1
     local op="$journal/$CS_FENCE_GENERATION.1"
     echo saved > "$REPO/code/c.txt"
@@ -2964,7 +2964,23 @@ SH
     unlink "$TEST_TMPDIR/pm/ln" || return 1
     assert_file_exists "$op/intent" "interrupted at restore intent" || return 1
     assert_eq "$CS_FENCE_GENERATION.1" "$(cat "$(_receipt_store)/recovering")" "restore intent blocks checkout" || return 1
-    _expect_runner_refusal "Error: interrupted recovery in checkout $(_claim_identity "$REPO") requires review" _parallel_close game abandoned || return 1
+    if [ "$1" != retry ]; then
+        local close_rc=0 receipt
+        _expect_runner_refusal "Error: interrupted recovery in checkout $(_claim_identity "$REPO") requires review" _parallel_close art abandoned || return 1
+        _expect_runner_refusal "Error: interrupted recovery in checkout $(_claim_identity "$REPO") requires review" _parallel_close game "done" || return 1
+        _parallel_close game "$1" >/dev/null 2>"$TEST_TMPDIR/close.err" || close_rc=$?
+        assert_eq 0 "$close_rc" "$1 owner close" || return 1
+        receipt=$("$BASH" "$CS_BIN" -request-status "${op##*/}") || return 1
+        assert_eq "1:restore cancelled before application: job $1" "$(jq -r '(.exit|tostring)+":"+.diagnostic' <<< "$receipt")" "owner close receipt" || return 1
+        assert_eq c "$(cat "$REPO/code/c.txt")" "unchanged on close" || return 1
+        assert_eq "$oid" "$(git -C "$REPO" rev-parse "$shadow")" "keep snapshot on close" || return 1
+        assert_not_exists "$(_receipt_store)/recovering" "release untouched restore" || return 1
+        unset CLAUDE_SESSION_NAME CLAUDE_SESSION_DIR CS_FENCE_CLAIM CS_FENCE_GENERATION CS_FENCE_TOP CS_FENCE_WRITES
+        echo peer > "$REPO/art/a.txt"
+        _queue_change art art/a.txt 1 || return 1
+        assert_eq 0 "$(_run_change art | jq -r .exit)" "publish after owner close" || return 1
+        return 0
+    fi
     assert_eq c "$(cat "$REPO/code/c.txt")" "no restore started" || return 1
     assert_eq "$oid" "$(git -C "$REPO" rev-parse "$shadow")" "original ref retained" || return 1
     local replay rc=0
@@ -2974,7 +2990,13 @@ SH
     assert_eq saved "$(cat "$REPO/code/c.txt")" "restored on retry" || return 1
 )
 
+test_request_restore_intent() { _restore_intent retry; }
+test_restore_abandoned() { _restore_intent abandoned; }
+test_restore_failed() { _restore_intent failed; }
+
 run_test test_request_restore_intent
+run_test test_restore_abandoned
+run_test test_restore_failed
 
 test_request_unicode_restore() (
     _recovery_setup || return 1
