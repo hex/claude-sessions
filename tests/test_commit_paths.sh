@@ -2702,4 +2702,49 @@ test_request_writers() (
 )
 
 run_test test_request_writers
+
+_game_request() {
+    local dir="$history/studio@game" gen
+    gen=$(_claim_generation "$dir") || return 1
+    CLAUDE_SESSION_NAME=game CLAUDE_SESSION_DIR="$REPO" CS_FENCE_TOP="$REPO" \
+        CS_FENCE_CLAIM="$dir/claim" CS_FENCE_GENERATION="$gen" "$BASH" "$CS_BIN" "$@"
+}
+
+test_request_interruptions() (
+    _callback_setup || return 1
+    local gen op first out rc=0 slot="$REPO/.cs/local/job/requests"
+    gen=$(_claim_generation "$history/studio@game") || return 1
+    op="$journal/$gen.1"
+    echo first > "$REPO/code/c.txt"
+    _queue_change game code/c.txt 1 || return 1
+    assert_eq submitted "$(_game_request -request-status)" "submitted before callback" || return 1
+    mkdir -p "$journal" || return 1
+    _request_accept "$slot" "$REPO" "$gen" "$gen" 1 "$journal" studio/game >/dev/null || return 1
+    unlink "$slot/$gen.1" || return 1
+    assert_eq pending "$(_game_request -request-status)" "accepted before intent" || return 1
+    _game_request -request-resume >/dev/null || return 1
+    out=$(_callback game post) || rc=$?
+    assert_eq 0 "$rc" "resume callback" || return 1
+    assert_eq 2 "$(git -C "$REPO" rev-list --count HEAD)" "resume from protected bytes" || return 1
+    first=$(_run_change game) || return 1
+    assert_eq "$first" "$(jq -r .hookSpecificOutput.additionalContext <<< "$out")" "repeat delivery" || return 1
+    unlink "$op/receipt" || return 1
+    assert_eq "$first" "$(_run_change game)" "rebuild missing receipt from completion" || return 1
+    _ack_change game 1 >/dev/null || return 1
+    _callback game stop || return 1
+    _callback game stop || return 1
+    assert_eq 2 "$(_request_sequence "$journal" "$gen")" "ack advances once" || return 1
+    echo second > "$REPO/code/c.txt"
+    _queue_change game code/c.txt 2 || return 1
+    _interrupt_completion || return 1
+    _run_change game >/dev/null 2>&1 || :
+    unlink "$TEST_TMPDIR/tools/ln" || return 1
+    assert_file_exists "$(_receipt_store)/active" "interrupted after sealing" || return 1
+    _run_change game | jq -e '.exit==0' >/dev/null || return 1
+    assert_eq 3 "$(git -C "$REPO" rev-list --count HEAD)" "replay never recommits" || return 1
+    _parallel_close game "done" >/dev/null || return 1
+    assert_eq "$first" "$("$BASH" "$CS_BIN" -request-status "$gen.1")" "receipt after close" || return 1
+)
+
+run_test test_request_interruptions
 report_results
