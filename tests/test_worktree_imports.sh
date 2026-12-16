@@ -764,6 +764,51 @@ test_import_root_locked_metadata() {
     )
 }
 
+test_import_root_compressed_with_lock() {
+    require_tool chflags ditto || return $?
+    (
+        local src="$CS_SESSIONS_ROOT/packed/import" dst="$CS_SESSIONS_ROOT/packed@task1/import"
+        local output status=0
+        _import_base packed import/ || return 1
+        trap 'find "$CS_SESSIONS_ROOT" -flags -uchg -exec chflags -h nouchg {} +' EXIT
+        mkdir "$TEST_TMPDIR/plain" || return 1
+        perl -e 'print "abcdef" x 131072' > "$TEST_TMPDIR/plain/payload.txt" || return 1
+        # A clone of the uncompressed input can bypass compression entirely.
+        ditto --noclone --hfsCompression "$TEST_TMPDIR/plain" "$src/files" || return 1
+        assert_output_contains "$(stat -f %Sf "$src/files/payload.txt")" compressed "fixture is compressed" || return 1
+        chflags uchg "$src/data/b.txt" || return 1
+        output=$("$CS_BIN" packed@task1 < /dev/null 2>&1) || status=$?
+        assert_eq 0 "$status" "import compressed content alongside a lock: $output" || return 1
+        assert_eq uchg "$(stat -f %Sf "$dst/data/b.txt")" "keep the lock" || return 1
+        cmp "$TEST_TMPDIR/plain/payload.txt" "$dst/files/payload.txt" || return 1
+
+        # Some systems silently ignore a request to set compressed. A marker
+        # on the copy reveals whether replay nevertheless wrote its flags.
+        source "$SCRIPT_DIR/../lib/31-worktree-import.sh"
+        chflags nodump "$dst/files/payload.txt" || return 1
+        _worktree_import_flags "$src/files" "$dst/files" || return 1
+        assert_eq nodump "$(stat -f %Sf "$dst/files/payload.txt")" "skip a compression-only flag word" || return 1
+    )
+}
+
+# Model a change between cp and replay without interposing on either command.
+test_import_root_replay_walks_copy() {
+    require_tool chflags || return $?
+    (
+        source "$SCRIPT_DIR/../lib/31-worktree-import.sh"
+        local src="$TEST_TMPDIR/source" dst="$TEST_TMPDIR/copy" other="$TEST_TMPDIR/other" rc=0
+        mkdir -p "$src/sub" "$dst" "$other" "$dst/changed" || return 1
+        touch "$src/sub/file" "$src/changed" "$other/file" "$dst/gone" || return 1
+        ln -s "$other" "$dst/sub" || return 1
+        chflags nodump "$src/sub/file" "$src/changed" || return 1
+        _worktree_import_flags "$src" "$dst" || return 1
+        assert_eq 0 "$(stat -f %Uf "$other/file")" "leave the copy link target alone" || rc=1
+        assert_eq 0 "$(stat -f %Uf "$dst/changed")" "skip a changed entry type" || rc=1
+        assert_eq 0 "$(stat -f %Uf "$dst/gone")" "skip a missing source" || rc=1
+        return "$rc"
+    )
+}
+
 # What the feature can write decides nothing at the retire: a record of
 # roots in its own .cs/local, touched after its edits or naming a directory
 # outside it, neither hides an edit nor changes the modes outside. The
@@ -1690,6 +1735,8 @@ run_test test_import_root_retire_compares_only_what_changed_since_the_clone
 run_test test_import_root_changed_names_in_decomposed_form_are_compared
 run_test test_import_root_locked_file_is_unlocked_before_the_removal
 run_test test_import_root_locked_metadata
+run_test test_import_root_compressed_with_lock
+run_test test_import_root_replay_walks_copy
 run_test test_import_root_record_the_feature_can_write_decides_nothing
 run_test test_import_root_with_a_directory_its_owner_cannot_write
 run_test test_import_root_remove_lists_only_what_changed_and_removes_locked_directories
