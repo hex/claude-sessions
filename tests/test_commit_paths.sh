@@ -2782,4 +2782,41 @@ test_request_pending() (
 )
 
 run_test test_request_pending
+
+test_request_partial_restore() (
+    _recovery_setup || return 1
+    local out rc=0 op="$journal/$CS_FENCE_GENERATION.1"
+    echo saved > "$REPO/code/c.txt"
+    echo new > "$REPO/code/second"
+    GIT_INDEX_FILE="$TEST_TMPDIR/other" git -C "$REPO" read-tree HEAD || return 1
+    GIT_INDEX_FILE="$TEST_TMPDIR/other" git -C "$REPO" add code/c.txt code/second || return 1
+    _snapshot_request || return 1
+    echo c > "$REPO/code/c.txt"
+    unlink "$REPO/code/second" || return 1
+    _recover_cli restore >/dev/null || return 1
+    # Remove the second staged blob only after the plan is published.
+    export REAL_LN STAGED="$op/blob.1"
+    REAL_LN=$(type -P ln) || return 1
+    cat > "$TEST_TMPDIR/pm/ln" <<'SH'
+#!/bin/sh
+"$REAL_LN" "$@" || exit 1
+case "$3" in */recovering) unlink "$STAGED" ;; esac
+SH
+    chmod +x "$TEST_TMPDIR/pm/ln" || return 1
+    _run_change game >/dev/null 2>&1 || rc=$?
+    assert_eq 1 "$rc" "interrupted restore" || return 1
+    assert_eq saved "$(cat "$REPO/code/c.txt")" "first path restored" || return 1
+    assert_not_exists "$REPO/code/second" "second path untouched" || return 1
+    assert_eq "$oid" "$(git -C "$REPO" rev-parse "$shadow")" "retain inspected ref" || return 1
+    out=$(_game_request -request-status) || return 1
+    assert_eq '"code/c.txt"' "$(jq -c '.applied[0]' <<< "$out")" "partial restore reports changed path" || return 1
+    jq -e '.state=="uncertain" and .remaining==["code/second"]' <<< "$out" >/dev/null || return 1
+    echo later > "$REPO/code/c.txt"
+    if _run_change game >/dev/null 2>&1; then return 1; fi
+    assert_eq later "$(cat "$REPO/code/c.txt")" "never reapply partial restore" || return 1
+    if _parallel_close game abandoned >/dev/null 2>&1; then return 1; fi
+    assert_not_exists "$op/receipt" "no invented completion" || return 1
+)
+
+run_test test_request_partial_restore
 report_results
