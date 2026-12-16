@@ -594,6 +594,24 @@ test_fence_settings_sources() (
 
 run_test test_fence_settings_sources
 
+test_fence_allow_rules() (
+    _fixture || return 1
+    local file="$HOME/.claude/settings.json" rule why rc
+    for rule in 'Edit(//**)' 'Edit(~/**)' Write Edit 'Write(/art/**)' 'Edit(art/../other)' 'Write(artwork/**)' ' Edit ( ./other/** ) '; do
+        jq -n --arg rule "$rule" '{permissions:{allow:["Read",$rule]}}' > "$file" || return 1
+        rc=0
+        why=$(_fence_refusal game "$member" "$ref") || rc=$?
+        assert_eq 0 "$rc" "refuse $rule" || return 1
+        assert_eq "game: permissions.allow in $file" "$why" "name rule source" || return 1
+    done
+    jq -n --arg abs "Edit(/$member/art/**)" '{permissions:{allow:["Write(art/page)","Edit(./art/**)",$abs]}}' > "$file" || return 1
+    rc=0
+    why=$(_fence_refusal game "$member" "$ref") || rc=$?
+    assert_eq 1 "$rc" "allow rules inside art ($why)" || return 1
+)
+
+run_test test_fence_allow_rules
+
 test_fence_tiers() (
     _fixture || return 1
     local file="$HOME/.claude/settings.json" rc=0 why key json
