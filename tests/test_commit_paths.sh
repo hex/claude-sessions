@@ -3220,6 +3220,10 @@ run_test test_request_active_stop
 _restore_race() (
     _recovery_setup || return 1
     local path=code/c.txt reason="file changed before restore" out rc=0 op="$journal/$CS_FENCE_GENERATION.1"
+    if [ "$1" = second ]; then
+        path=code/d.txt
+        echo earlier > "$REPO/code/c.txt"
+    fi
     if [ "$1" = removed ]; then
         [ "$(/usr/bin/uname -s)" = Darwin ] || { echo "Directory refusal requires macOS Seatbelt"; return 77; }
         unlink "$TEST_TMPDIR/pm/sandbox-exec" || return 1
@@ -3232,6 +3236,7 @@ _restore_race() (
     GIT_INDEX_FILE="$TEST_TMPDIR/other" git -C "$REPO" add code || return 1
     _snapshot_request || return 1
     if [ "$1" = removed ]; then unlink "$REPO/$path" || return 1; else echo c > "$REPO/$path"; fi
+    if [ "$1" = second ]; then echo c > "$REPO/code/c.txt"; fi
     _recover_cli restore >/dev/null || return 1
     export REAL_LN REPO
     REAL_LN=$(type -P ln) || return 1
@@ -3240,13 +3245,18 @@ _restore_race() (
 "$REAL_LN" "$@" || exit 1
 case "$3" in
     */recovering)
-        if [ -d "$REPO/code/sub" ]; then rmdir "$REPO/code/sub"; else echo raced > "$REPO/code/c.txt"; fi ;;
+        if [ -d "$REPO/code/sub" ]; then rmdir "$REPO/code/sub"
+        elif [ -f "$REPO/code/d.txt" ]; then echo raced > "$REPO/code/d.txt"
+        else echo raced > "$REPO/code/c.txt"; fi ;;
 esac
 SH
     chmod +x "$TEST_TMPDIR/pm/ln" || return 1
     out=$(_run_change game 2>&1) || rc=$?
     unlink "$TEST_TMPDIR/pm/ln" || return 1
     assert_eq 0 "$rc" "deliver $1 refusal ($out)" || return 1
+    if [ "$1" = second ]; then
+        assert_eq c "$(cat "$REPO/code/c.txt")" "earlier file untouched" || return 1
+    fi
     assert_eq 1 "$(jq -r .exit <<< "$out")" "restore refused" || return 1
     assert_eq "$reason: $path" "$(jq -r .diagnostic <<< "$out")" "identify changed path" || return 1
     assert_eq "$out" "$(_game_request -request-status)" "query refusal" || return 1
@@ -3267,6 +3277,8 @@ SH
 )
 
 test_request_raced() { _restore_race changed; }
+test_restore_second_race() { _restore_race second; }
+run_test test_restore_second_race
 test_request_dir_removed() { _restore_race removed; }
 
 run_test test_request_raced
@@ -3346,7 +3358,10 @@ _restore_conversion() (
     _snapshot_request || return 1
     echo c > "$REPO/$path"
     case "$1" in
-        auto) echo '* text=auto' > "$REPO/.gitattributes" ;;
+        auto) echo '* text=auto' > "$REPO/.gitattributes"
+            git -C "$REPO" config core.eol crlf || return 1 ;;
+        minus) echo '* -filter' > "$REPO/.gitattributes" ;;
+        unspecified) printf '* filter=lfs\n*.txt !filter\n' > "$REPO/.gitattributes" ;;
         binary) echo '*.txt -text' > "$REPO/.gitattributes"
             git -C "$REPO" config core.autocrlf true || return 1 ;;
         crlf) echo '*.txt eol=crlf' > "$REPO/.gitattributes" ;;
@@ -3357,6 +3372,9 @@ _restore_conversion() (
     esac
     if [ "$1" != lfs ]; then
         git -C "$REPO" cat-file --filters "$oid:$path" > "$TEST_TMPDIR/expected" || return 1
+        if [ "$1" = auto ]; then
+            printf 'first\r\n$Id$\r\n' | cmp - "$TEST_TMPDIR/expected" || return 1
+        fi
     fi
     _recover_cli restore >/dev/null || return 1
     out=$(_run_change game) || return 1
@@ -3372,6 +3390,10 @@ _restore_conversion() (
 )
 
 test_restore_auto() { _restore_conversion auto; }
+test_restore_minus_filter() { _restore_conversion minus; }
+test_restore_unspecified_filter() { _restore_conversion unspecified; }
+run_test test_restore_minus_filter
+run_test test_restore_unspecified_filter
 test_restore_binary() { _restore_conversion binary; }
 test_restore_crlf() { _restore_conversion crlf; }
 test_restore_ident() { _restore_conversion ident; }
@@ -3441,6 +3463,8 @@ SH
     assert_eq second "$(cat "$REPO/code/d.txt")" "second file landed" || return 1
     diagnostic=$(_run_change game 2>&1) && return 1
     unset CLAUDE_SESSION_NAME CLAUDE_SESSION_DIR CS_FENCE_CLAIM CS_FENCE_GENERATION CS_FENCE_TOP CS_FENCE_WRITES
+    _expect_runner_refusal "Error: interrupted recovery in checkout $(_claim_identity "$REPO") requires review" _parallel_close game abandoned || return 1
+    assert_not_exists "$op/receipt" "close must not cancel a partially applied restore" || return 1
     : > "$TEST_TMPDIR/named"
     _commit_paths --job studio/art --accept-head
     assert_eq 1 "$RC" "peer cannot review restore" || return 1
@@ -3459,5 +3483,146 @@ SH
 )
 
 run_test test_restore_review
+
+_large_restore() (
+    [ -x /usr/bin/sandbox-exec ] || return 77
+    _recovery_setup || return 1
+    unlink "$TEST_TMPDIR/pm/sandbox-exec" || return 1
+    local out
+    perl -e 'for (1..$ARGV[1]) {open my $f,">","$ARGV[0]/item-$_" or die; print $f "$_\n"}' "$REPO/code" "$1" || return 1
+    GIT_INDEX_FILE="$TEST_TMPDIR/other" git -C "$REPO" read-tree HEAD || return 1
+    GIT_INDEX_FILE="$TEST_TMPDIR/other" git -C "$REPO" add code || return 1
+    _snapshot_request || return 1
+    perl -e 'unlink glob "$ARGV[0]/item-*"' "$REPO/code"
+    _recover_cli restore >/dev/null || return 1
+    out=$(_run_change game) || return 1
+    assert_eq 0 "$(jq -r .exit <<< "$out")" "$1 literal restores: $(jq -r .diagnostic <<< "$out")" || return 1
+    perl -e 'for (1..$ARGV[1]) {open my $f,"<","$ARGV[0]/item-$_" or die; die unless <$f> eq "$_\n"}' "$REPO/code" "$1" || return 1
+)
+test_restore_1500() { _large_restore 1500; }
+test_restore_5000() { _large_restore 5000; }
+run_test test_restore_1500
+run_test test_restore_5000
+
+# Stop at a durable boundary without a second callback from game.
+_interrupted_recovery() (
+    local action=$1 boundary=$2 via=$3 rc=0 out
+    _recovery_setup || return 1
+    local op="$journal/$CS_FENCE_GENERATION.1"
+    echo saved > "$REPO/code/c.txt"
+    GIT_INDEX_FILE="$TEST_TMPDIR/other" git -C "$REPO" read-tree HEAD || return 1
+    GIT_INDEX_FILE="$TEST_TMPDIR/other" git -C "$REPO" add code || return 1
+    _snapshot_request || return 1
+    echo c > "$REPO/code/c.txt"
+    _recover_cli "$action" >/dev/null || return 1
+    export REAL_LN STOP_AT="$boundary"
+    REAL_LN=$(type -P ln)
+    cat > "$TEST_TMPDIR/pm/ln" <<'SH'
+#!/bin/sh
+case "$STOP_AT:$3" in
+    gone:*/recovered) exit 1 ;;
+esac
+"$REAL_LN" "$@" || exit 1
+case "$STOP_AT:$3" in intent:*/intent) exit 1 ;; esac
+SH
+    cat > "$TEST_TMPDIR/pm/git" <<SH
+#!/bin/sh
+case "$boundary:\$*" in present:*" update-ref -d "*) exit 1 ;; esac
+exec "$(type -P git)" "\$@"
+SH
+    chmod +x "$TEST_TMPDIR/pm/ln" "$TEST_TMPDIR/pm/git"
+    _run_change game >/dev/null 2>&1 || :
+    unlink "$TEST_TMPDIR/pm/ln" && unlink "$TEST_TMPDIR/pm/git" || return 1
+    assert_file_exists "$op/intent" "interrupted with intent" || return 1
+    assert_not_exists "$op/receipt" "no answer yet" || return 1
+    if [ "$boundary" = gone ]; then
+        assert_eq "" "$(git -C "$REPO" for-each-ref "$shadow")" "already deleted" || return 1
+    else
+        assert_eq "$oid" "$(git -C "$REPO" rev-parse "$shadow")" "ref still present" || return 1
+    fi
+    unset CLAUDE_SESSION_NAME CLAUDE_SESSION_DIR CS_FENCE_CLAIM CS_FENCE_GENERATION CS_FENCE_TOP CS_FENCE_WRITES
+    case "$via" in
+        abandoned|failed)
+            out=$(_parallel_close game "$via" 2>&1) || rc=$?
+            assert_eq 0 "$rc" "$action $boundary close $via: $out" || return 1 ;;
+        review)
+            : > "$TEST_TMPDIR/named"
+            _commit_paths --job studio/game --accept-head
+            assert_eq 0 "$RC" "settle discard on review: $ERR" || return 1 ;;
+        changed)
+            echo later > "$REPO/code/c.txt"
+            _run_change game >/dev/null 2>&1 && return 1
+            assert_not_exists "$op/receipt" "changed destination needs review" || return 1
+            assert_file_exists "$(_receipt_store)/recovering" "retain changed recovery" || return 1
+            return 0 ;;
+    esac
+    echo peer > "$REPO/art/a.txt"
+    _queue_change art art/a.txt 1 || return 1
+    out=$(_run_change art 2>&1) || rc=$?
+    assert_eq 0 "$rc" "peer after $action $boundary: $out" || return 1
+    assert_eq 0 "$(jq -r .exit <<< "$out")" "peer published" || return 1
+    assert_not_exists "$(_receipt_store)/recovering" "settlement releases checkout" || return 1
+    if [ "$boundary" = intent ]; then
+        assert_eq 1 "$(jq -r .exit "$op/receipt")" "discard had no effect" || return 1
+        assert_eq "$oid" "$(git -C "$REPO" rev-parse "$shadow")" "do not retry deletion" || return 1
+    else
+        assert_eq 0 "$(jq -r .exit "$op/receipt")" "seal completed effect" || return 1
+        assert_eq "" "$(git -C "$REPO" for-each-ref "$shadow")" "completed ref removed" || return 1
+    fi
+)
+test_close_discard_intent() { _interrupted_recovery discard intent abandoned; }
+test_close_discard_deleted() { _interrupted_recovery discard gone failed; }
+test_review_discard_intent() { _interrupted_recovery discard intent review; }
+test_review_discard_deleted() { _interrupted_recovery discard gone review; }
+test_peer_discard_intent() { _interrupted_recovery discard intent peer; }
+test_peer_discard_deleted() { _interrupted_recovery discard gone peer; }
+test_peer_restore_present() { _interrupted_recovery restore present peer; }
+test_peer_restore_deleted() { _interrupted_recovery restore gone peer; }
+test_peer_restore_changed() { _interrupted_recovery restore present changed; }
+
+run_test test_close_discard_intent
+run_test test_close_discard_deleted
+run_test test_review_discard_intent
+run_test test_review_discard_deleted
+run_test test_peer_discard_intent
+run_test test_peer_discard_deleted
+run_test test_peer_restore_present
+run_test test_peer_restore_deleted
+run_test test_peer_restore_changed
+
+test_restore_stopped_stage() (
+    _recovery_setup || return 1
+    local op="$journal/$CS_FENCE_GENERATION.1" out
+    mkdir -p "$REPO/code/newdir/child"
+    echo saved > "$REPO/code/newdir/child/file"
+    GIT_INDEX_FILE="$TEST_TMPDIR/other" git -C "$REPO" read-tree HEAD || return 1
+    GIT_INDEX_FILE="$TEST_TMPDIR/other" git -C "$REPO" add code || return 1
+    _snapshot_request || return 1
+    unlink "$REPO/code/newdir/child/file"
+    rmdir "$REPO/code/newdir/child" "$REPO/code/newdir"
+    _recover_cli restore >/dev/null || return 1
+    cat > "$HOME/StopStage.pm" <<'PERL'
+*CORE::GLOBAL::chmod = sub { exit 143 };
+1;
+PERL
+    cat > "$TEST_TMPDIR/pm/sandbox-exec" <<'SH'
+#!/bin/sh
+shift 2
+if [ "$1" = perl ] && [ ! -e "$HOME/stopped" ]; then
+    : > "$HOME/stopped"
+    shift
+    exec perl -I"$HOME" -MStopStage "$@"
+fi
+exec "$@"
+SH
+    _run_change game >/dev/null 2>&1 || :
+    assert_file_exists "$HOME/stopped" "stopped while staging" || return 1
+    assert_not_exists "$REPO/code/newdir" "remove staged file and empty parents" || return 1
+    assert_not_exists "$op/receipt" "retryable before any marker" || return 1
+    out=$(_run_change game) || return 1
+    assert_eq 0 "$(jq -r .exit <<< "$out")" "same operation retries" || return 1
+    assert_eq saved "$(cat "$REPO/code/newdir/child/file")" "retry installed the file" || return 1
+)
+run_test test_restore_stopped_stage
 
 report_results

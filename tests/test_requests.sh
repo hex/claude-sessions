@@ -189,4 +189,19 @@ test_request_unicode_digest() (
 )
 
 run_test test_request_unicode_digest
+test_review_uses_launch_slot() (
+    source "$SCRIPT_DIR/../lib/54-commit-paths.sh"
+    local SESSIONS_ROOT="$TEST_TMPDIR" _commit_paths_top="$top" _commit_paths_claim="$TEST_TMPDIR/claim"
+    local _commit_paths_fenced=gen _commit_paths_history="$TEST_TMPDIR" _commit_paths_claim_ref=ref
+    local op="$journal/requests/launch.1"
+    mkdir -p "$op" "$SESSIONS_ROOT/game/.cs/local/job/requests"
+    echo launch.1 > "$journal/recovering"
+    _claim_taken_field() { [ "$2" = session ] && echo game; }
+    _commit_paths_same_take() { return 0; }
+    _request_codec() { echo "$2" > "$TEST_TMPDIR/seen"; return 1; }
+    _commit_paths_review_restore "$op" head branch || :
+    assert_eq "$SESSIONS_ROOT/game/.cs/local/job/requests" "$(cat "$TEST_TMPDIR/seen")" "review uses the taker slot" || return 1
+)
+run_test test_review_uses_launch_slot
+
 report_results
