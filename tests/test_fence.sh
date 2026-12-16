@@ -158,7 +158,7 @@ _check_fence_settings() {
         .sandbox.filesystem.denyWrite == ($expected|split("\n")|unique)
         and (.hooks | keys == ["PostToolUse","PostToolUseFailure","PreToolUse","Stop"])
         and ([.hooks.PreToolUse[],.hooks.PostToolUse[],.hooks.PostToolUseFailure[],.hooks.Stop[]]|map(.matcher)==["","Bash","Bash",""])
-        and ([.hooks[][] | .hooks[].timeout] == [10,10,10,10])' "$claim/fence.json" >/dev/null || return 1
+        and ([.hooks.PreToolUse[],.hooks.PostToolUse[],.hooks.PostToolUseFailure[],.hooks.Stop[] | .hooks[].timeout] == [10,60,60,60])' "$claim/fence.json" >/dev/null || return 1
     assert_file_exists "$claim/fence.json" "atomic settings" || return 1
     assert_eq "--settings $claim/fence.json" "${_CS_CLAUDE_ARGS[*]}" "argv" || return 1
     assert_eq "$top:game/art/" "$CS_FENCE_TOP:$CS_FENCE_WRITES" "environment" || return 1
