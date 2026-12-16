@@ -3121,4 +3121,29 @@ test_request_diagnostics() (
 )
 
 run_test test_request_diagnostics
+
+test_request_cancel_setup() (
+    _callback_setup || return 1
+    local id out rc=0
+    id="$(_claim_generation "$history/studio@game").1"
+    echo change > "$REPO/code/c.txt"
+    _queue_change game code/c.txt 1 || return 1
+    export REAL_LN STORE
+    REAL_LN=$(type -P ln) || return 1
+    STORE=$(_receipt_store) || return 1
+    cat > "$TEST_TMPDIR/pm/ln" <<'SH'
+#!/bin/sh
+"$REAL_LN" "$@" || exit 1
+case "$3" in "$STORE"/requests/*/intent) mkdir "$STORE/$(cat "$3")/begin" ;; esac
+SH
+    chmod +x "$TEST_TMPDIR/pm/ln" || return 1
+    out=$(_run_change game 2>&1) || rc=$?
+    assert_not_exists "$STORE/active" "cancelled active operation" || return 1
+    assert_not_exists "$journal/$id/intent" "unbind cancelled request" || return 1
+    assert_eq 0 "$rc" "deliver cancellation receipt" || return 1
+    jq -e '.exit==1 and (.diagnostic|contains("cannot record fenced begin"))' <<< "$out" >/dev/null || return 1
+    assert_eq "$out" "$(_run_change game)" "stable cancellation receipt" || return 1
+)
+
+run_test test_request_cancel_setup
 report_results
