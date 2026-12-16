@@ -228,4 +228,62 @@ test_resume_ambient_close() { _resume_authority ambient; }
 run_test test_resume_explicit_close
 run_test test_resume_ambient_close
 
+# Interrupt the actual cleanup after each unlink or rmdir, including
+# removal of the journal. Both subsequent settlements must be harmless.
+test_restore_cleanup_replay() (
+    local stop rc op="$journal/launch.1"
+    mkdir "$op"
+    echo '[["new/child/file","100644",""]]' > "$op/plan"
+    echo saved > "$op/blob.0"
+    cat > "$TEST_TMPDIR/Interrupt.pm" <<'PERL'
+my $left=$ENV{STOP_AFTER};
+*CORE::GLOBAL::chmod = sub { exit 143 };
+*CORE::GLOBAL::unlink = sub {
+    CORE::unlink($_[0]) or return 0;
+    exit 143 unless --$left;
+    return 1;
+};
+*CORE::GLOBAL::rmdir = sub {
+    CORE::rmdir($_[0]) or return 0;
+    exit 143 unless --$left;
+    return 1;
+};
+1;
+PERL
+    sandbox-exec() {
+        shift 3
+        if [ -n "$stop" ]; then STOP_AFTER="$stop" perl -I"$TEST_TMPDIR" -MInterrupt "$@"
+        else perl "$@"; fi
+    }
+    for stop in 1 2 3 4; do
+        rc=0
+        _request_codec apply "$slot" "$top" launch gen 1 recover "$op" "" 0 || rc=$?
+        assert_eq 143 "$rc" "stop with staging journal" || return 1
+        rc=0
+        _request_codec cleanup "$slot" "$top" launch gen 1 recover "$op" "" 0 || rc=$?
+        assert_eq 143 "$rc" "interrupt after removal $stop" || return 1
+        local boundary="$stop"
+        stop=""
+        for pass in 1 2; do
+            rc=0
+            _request_codec cleanup "$slot" "$top" launch gen 1 recover "$op" "" 0 || rc=$?
+            assert_eq 0 "$rc" "settle $pass after removal $boundary" || return 1
+        done
+        assert_not_exists "$top/new" "staging parents removed" || return 1
+        assert_not_exists "$op/staging.0" "journal retired" || return 1
+    done
+)
+run_test test_restore_cleanup_replay
+
+test_restore_deep_batch() (
+    source "$SCRIPT_DIR/../lib/54-fence.sh"
+    local rc=0
+    perl -MJSON::PP -e 'print encode_json([map { [$_<512 ? "item$_" : "d$_/".("a/" x 9)."file"] } 0..1023])' > "$journal/plan"
+    sandbox-exec() { [ "$(grep -c "(literal " "$2")" -le 6666 ]; }
+    _request_profiles "$top" "$journal" launch.1 1024 || rc=$?
+    assert_eq 0 "$rc" "later disjoint directories fit the literal limit" || return 1
+    assert_eq 1024 "$(grep -h '/applied\.' "$journal"/restore*.sb | sort -u | wc -l | tr -d ' ')" "all markers covered" || return 1
+)
+run_test test_restore_deep_batch
+
 report_results

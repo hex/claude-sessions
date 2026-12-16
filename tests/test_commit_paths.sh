@@ -3540,6 +3540,7 @@ SH
     else
         assert_eq "$oid" "$(git -C "$REPO" rev-parse "$shadow")" "ref still present" || return 1
     fi
+    if [ "$via" = missing ]; then mv "$REPO/.cs/local/job/requests" "$TEST_TMPDIR/removed" || return 1; fi
     unset CLAUDE_SESSION_NAME CLAUDE_SESSION_DIR CS_FENCE_CLAIM CS_FENCE_GENERATION CS_FENCE_TOP CS_FENCE_WRITES
     case "$via" in
         abandoned|failed)
@@ -3646,5 +3647,69 @@ test_restore_encoding_warning() (
     assert_eq "" "$(git -C "$REPO" for-each-ref "$shadow")" "fallback completes restore" || return 1
 )
 run_test test_restore_encoding_warning
+
+test_restore_conversion_edit() (
+    _recovery_setup || return 1
+    echo saved > "$REPO/code/c.txt"
+    GIT_INDEX_FILE="$TEST_TMPDIR/other" git -C "$REPO" read-tree HEAD || return 1
+    GIT_INDEX_FILE="$TEST_TMPDIR/other" git -C "$REPO" add code || return 1
+    _snapshot_request || return 1
+    echo c > "$REPO/code/c.txt"
+    _recover_cli restore >/dev/null || return 1
+    cat > "$TEST_TMPDIR/pm/git" <<SH
+#!/bin/sh
+case " \$* " in *" checkout-index "*) echo edited > "$REPO/code/c.txt" ;; esac
+exec "$(type -P git)" "\$@"
+SH
+    chmod +x "$TEST_TMPDIR/pm/git"
+    local out
+    out=$(_run_change game) || return 1
+    assert_eq edited "$(cat "$REPO/code/c.txt")" "preserve edit during conversion" || return 1
+    assert_eq 1 "$(jq .exit <<< "$out")" "refuse changed baseline" || return 1
+    assert_eq "$oid" "$(git -C "$REPO" rev-parse "$shadow")" "retain snapshot after edit" || return 1
+)
+
+test_peer_restore_no_transport() { _interrupted_recovery restore present missing; }
+
+_review_second_batch() (
+    _recovery_setup || return 1
+    local op="$journal/$CS_FENCE_GENERATION.1" warning
+    printf 'bad utf8: \377\n' > "$REPO/code/c.txt"
+    perl -e 'for(1..512){open my $f,">","$ARGV[0]/z$_" or die;print $f "saved\n"}' "$REPO/code" || return 1
+    GIT_INDEX_FILE="$TEST_TMPDIR/other" git -C "$REPO" read-tree HEAD || return 1
+    GIT_INDEX_FILE="$TEST_TMPDIR/other" git -C "$REPO" add code || return 1
+    _snapshot_request || return 1
+    echo c > "$REPO/code/c.txt"
+    perl -e 'unlink glob "$ARGV[0]/z*"' "$REPO/code"
+    echo '*.txt working-tree-encoding=UTF-16' > "$REPO/.gitattributes"
+    _recover_cli restore >/dev/null || return 1
+    cat > "$TEST_TMPDIR/pm/sandbox-exec" <<'SH'
+#!/bin/sh
+case "$2:$3" in */restore.512.sb:perl) exit 143 ;; esac
+shift 2
+exec "$@"
+SH
+    _run_change game >/dev/null 2>&1 || :
+    assert_file_exists "$op/applied.511" "first batch applied" || return 1
+    assert_not_exists "$op/applied.512" "second batch interrupted" || return 1
+    warning=$(grep 'error: failed to encode' "$op/encoding") || return 1
+    if [ "$1" = missing ]; then
+        mv "$REPO/.cs/local/job/requests" "$TEST_TMPDIR/removed" || return 1
+    fi
+    unset CLAUDE_SESSION_NAME CLAUDE_SESSION_DIR CS_FENCE_CLAIM CS_FENCE_GENERATION CS_FENCE_TOP CS_FENCE_WRITES
+    : > "$TEST_TMPDIR/named"
+    _commit_paths --job studio/game --accept-head
+    assert_eq 0 "$RC" "owner review $1: $ERR" || return 1
+    assert_eq reviewed-uncertain "$(jq -r .state "$op/receipt")" "reviewed partial restore" || return 1
+    assert_eq "$warning" "$(jq -r .diagnostic "$op/receipt")" "review carries fallback diagnostic" || return 1
+    assert_not_exists "$(_receipt_store)/recovering" "release reviewed checkout" || return 1
+)
+test_review_no_transport() { _review_second_batch missing; }
+test_review_batch_encoding() { _review_second_batch present; }
+
+run_test test_restore_conversion_edit
+run_test test_peer_restore_no_transport
+run_test test_review_no_transport
+run_test test_review_batch_encoding
 
 report_results
