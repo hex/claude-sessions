@@ -9,6 +9,9 @@
 CS_IMPORT_RECORDS_DIR=".cs/local/worktree-imports"
 
 # Compare UTF-8 paths in NFC and keep undecodable names byte for byte.
+# A path with one undecodable component compares byte for byte as a whole.
+# The flag replay runs on macOS, whose APFS refuses such names (measured), and
+# in change detection a missed match only makes a file read as changed.
 _CS_IMPORT_KEY_PERL='
 use strict;
 use Encode (); use Unicode::Normalize ();
