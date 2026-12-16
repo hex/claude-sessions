@@ -435,6 +435,7 @@ run_test test_fence_unrelated_claim
 test_fence_reopen() (
     _fixture || return 1
     _prepare_fence || return 1
+    _claim_reserve_taker game "$ref" "$CS_FENCE_GENERATION" "$(_claim_identity "$member")" || return 1
     _CS_CLAUDE_ARGS=()
     unset CS_FENCE_TOP CS_FENCE_WRITES
     _fence_launch_args game "" || return 1

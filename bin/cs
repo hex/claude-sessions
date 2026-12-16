@@ -20916,19 +20916,22 @@ _fence_settings_json() {
 
 _fence_launch_args() {
     local folder root dir gen writes launch nonce
-    local refs candidate taken_ref=""
-    refs=$(_claims_of_taker "$1") || return 1
-    while IFS= read -r candidate; do
-        case "$candidate" in
-            */fenced/*)
-                [ -z "$taken_ref" ] || return 1
-                taken_ref=$candidate ;;
-        esac
-    done <<< "$refs"
-    [ -z "${2:-}" ] || [ "$2" = "$taken_ref" ] || return 1
+    local token="$SESSIONS_ROOT/.checkouts/.takers/$1" ref="" generation="" token_id=""
+    local taken_ref="${2:-}" record kind group job member taker
+    if [ -e "$token" ] || [ -L "$token" ]; then
+        _claim_token_read "$token" || { echo "cannot read taker token $token" >&2; return 1; }
+        taken_ref=${taken_ref:-$ref}
+    fi
     [ -n "$taken_ref" ] || return 0
-    folder=$(cd -P -- "$SESSIONS_ROOT/$1" && /bin/pwd -P) &&
-        dir=$(_claim_dir "$taken_ref") && gen=$(_claim_generation "$dir") &&
+    dir=$(_claim_dir "$taken_ref") || return 1
+    record=$(_claim_read "$dir") &&
+        IFS=$'\037' read -r kind group job member taker _ <<< "$record" &&
+        [ "$kind" = fenced ] && [ "$member" = "$1" ] && [ "$taker" = "$1" ] &&
+        ! _job_closed "$SESSIONS_ROOT/$group/.cs/local/jobs/$job" &&
+        folder=$(cd -P -- "$SESSIONS_ROOT/$1" && /bin/pwd -P) &&
+        gen=$(_claim_generation "$dir") &&
+        { [ -z "$ref" ] || { [ "$ref" = "$taken_ref" ] && [ "$generation" = "$gen" ] &&
+            [ "$token_id" = "$(_claim_identity "$folder")" ]; }; } &&
         root=$(_claim_checkout "$dir") && writes=$(_claim_writes "$taken_ref") &&
         [ "$(_claim_taken_field "$dir" session)" = "$1" ] &&
         [ "$(_claim_taken_field "$dir" generation)" = "$gen" ] &&
@@ -20938,7 +20941,7 @@ _fence_launch_args() {
         cs_write_atomic "$dir/fence.launch" echo "$nonce" &&
         rm -f -- "$dir/fence.ready" &&
         cs_write_atomic "$dir/fence.json" _fence_settings_json "$folder" "$root" "$dir" "$1" "$writes" "$gen" "$launch" "$nonce" ||
-        return 1
+        { echo "cannot prepare fence from $dir/claim" >&2; return 1; }
     _CS_CLAUDE_ARGS+=(--settings "$dir/fence.json")
     export CS_FENCE_TOP="$root" CS_FENCE_WRITES="$writes" CS_FENCE_CLAIM="$dir/claim" CS_FENCE_GENERATION="$gen"
 }
