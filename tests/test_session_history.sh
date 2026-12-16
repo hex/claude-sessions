@@ -774,46 +774,82 @@ EOF
 }
 
 
-# A refresh with a budget stops between conversations once it is spent, keeps
-# what it finished, and the next refresh goes on from there. jq is held up
-# 0.3 s a conversation, so a one-second budget ends the run well before the
-# 30 conversations, on a shell with a whole-second clock too.
+# Expire the timer as the first index file lands, between jq calls. The
+# manifest must keep that conversation before the loop checks its budget.
 test_a_refresh_stops_at_its_budget_and_resumes() {
     require_tool rg || return $?
-    local i
+    local i bin="$TEST_TMPDIR/deadline" out rc=0 first
     for i in $(seq 10 39); do
         _prompt "2026-11-02T10:00:$i.000Z" "conversation $i: the walrus" > "$TRANSCRIPTS/conv-$i.jsonl"
     done
-    mkdir -p "$TEST_TMPDIR/slow-jq"
-    printf '#!/bin/sh\nsleep 0.3\nexec "%s" "$@"\n' "$(command -v jq)" > "$TEST_TMPDIR/slow-jq/jq"
-    chmod +x "$TEST_TMPDIR/slow-jq/jq"
-    local out rc=0 first
-    out=$(PATH="$TEST_TMPDIR/slow-jq:$PATH" _search refresh --budget-ms 1000 2>&1) || rc=$?
+    _deadline_bin
+    cat > "$bin/mv" <<'EOF'
+#!/bin/sh
+/bin/mv "$@" || exit 1
+case "$3" in
+    *~conv-*.txt)
+        [ ! -f "${0%/*}/ready" ] || exit 0
+        : > "${0%/*}/ready"
+        i=0
+        while [ ! -f "${2%/*}/spent" ] && [ "$i" -lt 300 ]; do
+            /bin/sleep 0.05
+            i=$((i + 1))
+        done
+        ;;
+esac
+EOF
+    chmod +x "$bin/mv"
+    out=$(PATH="$bin:$PATH" _search refresh --budget-ms 30000 2>&1) || rc=$?
     assert_eq "0" "$rc" "a spent budget is no failure" || return 1
-    first=$(_index_count)
-    [ "$first" -ge 1 ] && [ "$first" -lt 30 ] || { echo "  FAIL: a one-second budget indexed $first of 30 conversations"; return 1; }
+    assert_eq "session-history: gave up after 30000 ms" "$out" "the budget expired" || return 1
+    assert_eq "1" "$(_index_count)" "only the first conversation finished" || return 1
     assert_eq "manifest" "$(_index_extras)" "no work folder or lock left" || return 1
+    first=$(awk 'NR == 1 {print $1}' "$INDEX/manifest")
+    assert_eq "1" "$(grep -c walrus "$(_index_of "$first")")" "the first conversation survived" || return 1
     _refresh || return 1
     assert_eq "30" "$(_index_count)" "the next refresh finishes the rest" || return 1
     assert_eq "30" "$(_search search --max-hits 100 walrus 2>/dev/null | wc -l | tr -d ' ')" "every conversation once" || return 1
 }
 
-# The hooks' search is one rg over the index, and their budget bounds it: a
-# search rg does not finish gives up at the deadline, prints nothing, exits 0
-# and leaves nothing behind.
+_hold_index_rg() {  # which index scan to hold
+    local bin="$TEST_TMPDIR/deadline"
+    cat > "$bin/rg" <<EOF
+#!/bin/sh
+case "\$*" in
+    *conversation-index*)
+        echo scan >> "$bin/scans"
+        if [ "\$(wc -l < "$bin/scans")" -eq "$1" ]; then exec "$bin/hold"; fi
+        ;;
+esac
+exec "$(command -v rg)" "\$@"
+EOF
+    chmod +x "$bin/rg"
+}
+
+_assert_deadline_stop() {
+    local bin="$TEST_TMPDIR/deadline"
+    assert_file_exists "$bin/ready" "the search reached $1" || return 1
+    assert_file_exists "$bin/stopped" "the deadline stopped $1" || return 1
+    assert_eq "$(cat "$bin/ready")" "$(cat "$bin/stopped")" "the same $1 received TERM" || return 1
+    if kill -0 "$(cat "$bin/ready")" 2>/dev/null; then
+        echo "  FAIL: $1 is still running"
+        return 1
+    fi
+}
+
+# Hold the first rg until the search timer stops it. If the timer fails,
+# the guard in hold exits without recording a signal.
 test_a_hook_search_gives_up_at_its_deadline() {
     require_tool rg || return $?
     _release_conversations || return 1
-    _slow_rg
-    local start out rc=0
-    start=$SECONDS
-    out=$(PATH="$TEST_TMPDIR/slow-bin:$PATH" bash "$HOOK_ENTRY" prompt --budget-ms 500 \
+    _deadline_bin
+    local bin="$TEST_TMPDIR/deadline" out rc=0
+    _hold_index_rg 1
+    out=$(PATH="$bin:$PATH" bash "$HOOK_ENTRY" prompt --budget-ms 30000 \
         <<< "$(_prompt_input "Where did we put the release_notes folder for v2026.12.2?")") || rc=$?
     assert_eq "0|" "$rc|$out" "exit 0 and no output" || return 1
-    assert_file_exists "$TEST_TMPDIR/slow-rg-started" "the search did reach rg" || return 1
-    [ $(( SECONDS - start )) -le 3 ] || { echo "  FAIL: the hook took $(( SECONDS - start )) s on a 500 ms budget"; return 1; }
+    _assert_deadline_stop rg || return 1
     assert_eq "manifest" "$(_index_extras)" "no work folder or lock left" || return 1
-    assert_eq "" "$(pgrep -f "$TEST_TMPDIR/slow-bin/rg" || true)" "rg was stopped" || return 1
 }
 
 # A search stopped by a signal removes its work folder and stops rg.
