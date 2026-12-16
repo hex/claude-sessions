@@ -23186,7 +23186,7 @@ _request_replay_recovery() {
             verb=$(jq -er .verb "$op/request") && shadow=$(jq -er .ref "$op/request") || return 1
         if [ "$verb" = discard ]; then
             current=$(git --git-dir="$_request_top/.git" for-each-ref --format='%(objectname)' "$shadow") || return 1
-            if [ -z "$current" ]; then
+            if [ "$current" != "$oid" ]; then
                 head=$(cat "$op/discard-head") && _request_once "$op/recovered" "$oid $head" || return 1
             fi
         fi
