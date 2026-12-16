@@ -1791,7 +1791,7 @@ CS_PAYLOAD_SHA256=(
     "f5df22546ae0a51339d71ab7551cccb45c897cfdb5b769f8e3050aa975d9da7a  mods/cs-update/hooks/register.tsx"
     "67c3217e96ce069a27d2f8af84944f1aaf18aeab29f8a570bf0cb0f96fc61519  mods/cs-mermaid/.claude-plugin/plugin.json"
     "529fd7aa9b22d012870c0a106899b65f6a37eac022c7ffb77898042038e03167  mods/cs-mermaid/hooks/hooks.json"
-    "17ded962d4bda355fb9f4c6e3707aab94062b42361df695e79a6e1702a8e8cf8  mods/cs-mermaid/hooks/layout.ts"
+    "ff269e1c99f0413b6e97141e3f93deaae64c8edb78f0ab1c8d4a6dabd1a7f70c  mods/cs-mermaid/hooks/layout.ts"
     "4258a64c8eb8a2a172fb0680c578204f90ad97f344e82b25b4ff1ff9be701633  mods/cs-mermaid/hooks/parse.ts"
     "69b235a1793eacf9a06df13ad9a4125e9d5258fb903d7746ed0739013bb47e72  mods/cs-mermaid/hooks/register.tsx"
     "5e3fb3a9b5ba649d0c5b02db87a27bacd73afef1bd1033ddf9ab5da5612f92cf  mods/cs-mermaid/hooks/text.ts"
