@@ -3929,7 +3929,8 @@ _stop_questions() {
                     next;
                 }
                 next if /^\s*(?:[>|]|$)/;
-                if (/^\s*(\x60{3,}|~{3,})/) { $fence=$1; next }
+                # A backtick fence cannot have a backtick in its info string.
+                if (/^\s*(\x60{3,}(?=[^\x60]*$)|~{3,})/) { $fence=$1; next }
                 # Odd parts are whole backtick runs. Index their last positions
                 # so unmatched runs stay literal without searching the suffix.
                 if (index($_,"\x60")>=0) {
