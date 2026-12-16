@@ -2518,7 +2518,7 @@ test_request_commits() (
     a=$(_run_change art | jq -er .commit) || return 1
     assert_eq "$g" "$(git -C "$REPO" rev-parse "$a^")" "art parent" || return 1
     _run_change art ack 1 || return 1
-    _parallel_close game done >/dev/null || return 1
+    _parallel_close game 'done' >/dev/null || return 1
     echo second > "$REPO/art/a.txt"
     _queue_change art art/a.txt 2 || return 1
     out=$(_run_change art | jq -er .commit) || return 1
