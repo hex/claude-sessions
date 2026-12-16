@@ -3092,6 +3092,7 @@ test_request_empty_session() (
     local out
     out=$(CS_REQUEST_SESSION="" _run_change game) || return 1
     assert_eq 1 "$(jq -r .exit <<< "$out")" "empty recovery session refused" || return 1
+    assert_eq "snapshot belongs to another conversation" "$(jq -r .diagnostic <<< "$out")" "empty session reason" || return 1
     assert_eq "$oid" "$(git -C "$REPO" rev-parse "$shadow")" "foreign snapshot retained" || return 1
 )
 
