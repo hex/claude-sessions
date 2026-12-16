@@ -3930,10 +3930,29 @@ _stop_questions() {
                 }
                 next if /^\s*(?:[>|]|$)/;
                 if (/^\s*(\x60{3,}|~{3,})/) { $fence=$1; next }
-                # Each span stops at the next delimiter, even for unmatched
-                # opening curly quotes. Collapse runs before matching phrases.
+                # Odd parts are whole backtick runs. Index their last positions
+                # so unmatched runs stay literal without searching the suffix.
+                if (index($_,"\x60")>=0) {
+                    my @parts=split /(\x60+)/, $_, -1;
+                    my %last;
+                    for (my $i=1; $i<@parts; $i+=2) {
+                        $last{length $parts[$i]}=$i;
+                    }
+                    $_=$parts[0];
+                    for (my $i=1; $i<@parts; $i+=2) {
+                        my $width=length $parts[$i];
+                        if ($last{$width}==$i) {
+                            $_.=$parts[$i];
+                        } else {
+                            # Advance once through the span to the next equal run.
+                            do { $i+=2 } until length($parts[$i])==$width;
+                            $_.=" ";
+                        }
+                        $_.=$parts[$i+1];
+                    }
+                }
                 utf8::decode($_);
-                s/\x60[^\x60]*\x60|"[^"]*"|\x{201c}[^\x{201c}\x{201d}]*\x{201d}/ /g;
+                s/"[^"]*"|\x{201c}[^\x{201c}\x{201d}]*\x{201d}/ /g;
                 s/\s+/ /g;
                 next if /^ *$/;
                 push @tail,$_;
@@ -3953,7 +3972,11 @@ _stop_questions() {
             # block: conversation, message digest, pause still owed (1 or 0).
             exit 1 if !$ask && !-e $state;
             open my $lock,"<",$dir or exit 1;
-            flock($lock,LOCK_EX|LOCK_NB) or exit 1;
+            # Wait through a short state update, but approve on timeout.
+            $SIG{ALRM}=sub { exit 1 };
+            alarm 2;
+            flock($lock,LOCK_EX) or exit 1;
+            alarm 0;
             my $hash=sha256_hex($id,"\0",$msg);
             my (@rows,$pause);
             if (sysopen(my $in,$state,O_RDONLY|O_NOFOLLOW|O_NONBLOCK)) {
