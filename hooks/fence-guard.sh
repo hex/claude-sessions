@@ -65,7 +65,7 @@ command -v jq >/dev/null 2>&1 || guard_failure "jq unavailable"
 mode=$1 session=$2 requests=$3 claim=$4
 
 drain() {
-    local request result conversation rc=0
+    local request result conversation rc=0 event=PostToolUse
     [ ! -L "$requests" ] || exit 1
     for request in "$requests"/*; do
         [ -e "$request" ] || [ -L "$request" ] || continue
@@ -79,8 +79,9 @@ drain() {
             [ "$result" != pending ] || return 0
             result=$(jq -nc --arg why "${result:0:2048}" '{state:"refused",diagnostic:$why}')
         fi
-        if [ "$mode" = post ]; then
-            jq -nc --arg receipt "$result" '{hookSpecificOutput:{hookEventName:"PostToolUse",additionalContext:$receipt}}'
+        if [ "$mode" = post ] || [ "$mode" = failure ]; then
+            [ "$mode" != failure ] || event=PostToolUseFailure
+            jq -nc --arg event "$event" --arg receipt "$result" '{hookSpecificOutput:{hookEventName:$event,additionalContext:$receipt}}'
         elif ! jq -e '.state=="completed" and .exit==0' <<< "$result" >/dev/null; then
             jq -nc --arg receipt "$result" '{decision:"block",reason:$receipt}'
         fi
@@ -195,8 +196,7 @@ if [ ! -f "$ready" ] || [ -L "$ready" ] || [ "$(<"$ready")" != "$nonce" ]; then
 fi
 
 case "$mode" in
-    post|stop) drain ;;
-    failure) exit 0 ;;
+    post|failure|stop) drain ;;
     pre)
         input=$(cat)
         tool=$(jq -er .tool_name <<< "$input") || deny "missing tool"

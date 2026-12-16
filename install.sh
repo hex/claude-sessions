@@ -1752,7 +1752,7 @@ CS_PAYLOAD_SHA256=(
     "293b6da5250820f2247d1ba122cf4c732f0e987bc80cb8e7fe3500917d4f373f  hooks/wrap-sweep.md"
     "0d304935cf53b79ffa4fe35b1dc2eb7d64952f40f4bb632f642c494760e7ab9c  hooks/wrap-summary.md"
     "06efed15f49c97a46ebb6401fffaf39e74964d2b01427c26c5a2be853218cd3e  hooks/unattended-guard.sh"
-    "afd9ffd835b213f882dcb2bfbabd2d47400561e624c5b1b0d47cb6c7829b6b76  hooks/fence-guard.sh"
+    "b5cf495dbe332aa021d85a853d3d08471847d41f2cd767db2da52b139a7b64c9  hooks/fence-guard.sh"
     "b1092bad7ccb756c224d455d70565f284d04ba0a7914261a91591ee0b47d613f  hooks/unattended-policy.md"
     "96456fdef85868b4473ffd483a6ee97a4cede8bdda026d3f67ed431cdab635a3  hooks/unattended-check.sh"
     "7406dbb965b3af39fbcf2ce120538118e4947b855af997269e81b1fb728263ee  hooks/session-start.sh"
