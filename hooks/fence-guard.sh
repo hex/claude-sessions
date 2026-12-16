@@ -72,7 +72,6 @@ drain() {
         case "${request##*/}" in .*) continue ;; esac
         local input
         input=$(cat) || guard_failure "unreadable callback"
-        if [ "$mode" = stop ] && jq -e '.stop_hook_active == true' <<< "$input" >/dev/null; then return 0; fi
         conversation=$(jq -r '.session_id // empty' <<< "$input") || guard_failure "invalid callback"
         local errors
         errors=$(mktemp "${TMPDIR:-/tmp}/fence-errors.XXXXXX") || guard_failure "cannot capture runner diagnostic"
@@ -83,6 +82,7 @@ drain() {
             result=$(head -c 2048 "$errors")
         fi
         unlink "$errors" || guard_failure "cannot remove runner diagnostic"
+        if [ "$mode" = stop ] && jq -e '.stop_hook_active == true' <<< "$input" >/dev/null; then return 0; fi
         if [ "$rc" = 0 ] && [ -z "$result" ]; then return 0; fi
         if [ "$rc" != 0 ]; then
             [ "$result" != pending ] || return 0
