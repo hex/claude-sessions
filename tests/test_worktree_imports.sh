@@ -720,6 +720,38 @@ test_import_root_locked_file_is_unlocked_before_the_removal() {
     return "$rc"
 }
 
+# A successful cp can still lose the ACL if it locks the copy first.
+test_import_root_locked_metadata() {
+    require_tool chflags xattr || return $?
+    (
+        local src="$CS_SESSIONS_ROOT/acl/import" dst="$CS_SESSIONS_ROOT/acl@task1/import"
+        local entry acl output rc=0
+        _import_base acl import/ || return 1
+        trap 'find "$CS_SESSIONS_ROOT" -flags +uchg,uappnd -exec chflags -h nouchg,nouappnd {} +; chmod -R u+w "$CS_SESSIONS_ROOT"' EXIT
+        for entry in data/b.txt bin/tool data bin; do
+            chmod +a "everyone allow read" "$src/$entry" || return 1
+            xattr -w com.example.import kept "$src/$entry" || return 1
+            touch -t 202501020304 "$src/$entry" || return 1
+        done
+        chflags uchg "$src/data/b.txt" "$src/data" || return 1
+        chflags uappnd "$src/bin/tool" "$src/bin" || return 1
+        output=$("$CS_BIN" acl@task1 < /dev/null 2>&1) || { echo "  FAIL: locked import: $output"; return 1; }
+        for entry in data/b.txt bin/tool data bin; do
+            acl=$(ls -led "$src/$entry" | tail -n +2)
+            [ -n "$acl" ] || { echo "  FAIL: no fixture ACL for $entry"; return 1; }
+            assert_eq "$acl" "$(ls -led "$dst/$entry" | tail -n +2)" "ACL kept on $entry" || rc=1
+            assert_eq kept "$(xattr -p com.example.import "$dst/$entry")" "xattr kept on $entry" || rc=1
+            assert_eq "$(stat -f '%Lp:%m:%Sf' "$src/$entry")" "$(stat -f '%Lp:%m:%Sf' "$dst/$entry")" \
+                "mode, mtime and flags kept on $entry" || rc=1
+        done
+        assert_eq "notes" "$(cat "$dst/data/b.txt")" "locked contents" || rc=1
+        assert_eq "../data/a.bin" "$(readlink "$dst/bin/a-link")" "link in append-only directory" || rc=1
+        "$CS_BIN" -rm acl@task1 --force --delete-files < /dev/null >/dev/null || return 1
+        assert_not_exists "${dst%/*}" "locked import removed" || return 1
+        return "$rc"
+    )
+}
+
 # What the feature can write decides nothing at the retire: a record of
 # roots in its own .cs/local, touched after its edits or naming a directory
 # outside it, neither hides an edit nor changes the modes outside. The
@@ -1645,6 +1677,7 @@ run_test test_import_root_failure_after_the_add_removes_the_feature
 run_test test_import_root_retire_compares_only_what_changed_since_the_clone
 run_test test_import_root_changed_names_in_decomposed_form_are_compared
 run_test test_import_root_locked_file_is_unlocked_before_the_removal
+run_test test_import_root_locked_metadata
 run_test test_import_root_record_the_feature_can_write_decides_nothing
 run_test test_import_root_with_a_directory_its_owner_cannot_write
 run_test test_import_root_remove_lists_only_what_changed_and_removes_locked_directories
