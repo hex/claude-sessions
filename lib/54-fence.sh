@@ -268,13 +268,26 @@ _fence_settings_json() {
         fi
     ) || return 1
     args="$(_sq "$session") $(_sq "$folder/.cs/local/job/requests") $(_sq "$dir/claim") $(_sq "$generation") $(_sq "$folder") $(_sq "$SESSIONS_ROOT") $(_sq "$7") $(_sq "$peer") $(_sq "$8")"
-    jq -n --arg allow "$allow" --arg deny "$deny" --arg guard "$(_sq "$guard")" --arg args "$args" '
+    local metadata
+    metadata=$(printf '%s\n' "$folder"; printf '%s\n' "$deny" | sed -n 's|/\.cs$||p') || return 1
+    # Keep canonical member bookkeeping writable. All other .cs spellings
+    # and other sessions use the coordinator's subtree rules.
+    metadata=$(_group_deny_json "$metadata") || return 1
+    jq --arg member "$folder" --arg root "$root" \
+      --arg allow "$allow" --arg deny "$deny" --arg guard "$(_sq "$guard")" --arg args "$args" '
       def hook($match;$mode): [{matcher:$match,hooks:[{type:"command",timeout:10,command:($guard+" "+$mode+" "+$args)}]}];
+      def spellings:
+        reduce (explode[] | [.] | implode) as $c ([""];
+          [.[] + ($c, ($c|ascii_upcase))]) | .[];
       ($deny | split("\n") | unique) as $paths |
+      [.permissions.deny[] | select(endswith("/"+$member+"/.cs/**)")|not)] as $cs |
+      [($member+"/."+("claude"|spellings)), ($root+"/."+("git"|spellings)),
+       ($member+"/.cs/local/pre-open"), ($member+"/.cs/claude-config")] as $protected |
       {sandbox:{enabled:true,failIfUnavailable:true,allowUnsandboxedCommands:false,
         filesystem:{allowWrite:($allow|split("\n")),denyWrite:$paths}},
-       permissions:{deny:[$paths[] as $p | "Edit","Write","NotebookEdit" | .+"(/"+$p+")"]},
-       hooks:{PreToolUse:hook("";"pre"),PostToolUse:hook("Bash";"post"),PostToolUseFailure:hook("Bash";"failure"),Stop:hook("";"stop")}}'
+       permissions:{deny:([$paths[] as $p | "Edit","Write","NotebookEdit" | .+"(/"+$p+")"]
+         + $cs + [$protected[] as $p | "Edit","Write","NotebookEdit" | .+"(/"+$p+"/**)"])},
+       hooks:{PreToolUse:hook("";"pre"),PostToolUse:hook("Bash";"post"),PostToolUseFailure:hook("Bash";"failure"),Stop:hook("";"stop")}}' <<< "$metadata"
 }
 
 _fence_launch_args() {
