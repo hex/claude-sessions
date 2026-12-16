@@ -2542,7 +2542,7 @@ _recovery_setup() {
     base=$(git -C "$REPO" rev-parse HEAD)
     scope=$(printf '%s\0' ':(top,literal)code' ':(top,literal).cs/memory' ':(top,literal).cs/plans' | shasum -a 256)
     mkdir -p "$TEST_TMPDIR/pm"
-    printf '#!/bin/sh\nexit 0\n' > "$TEST_TMPDIR/pm/sandbox-exec"
+    printf '#!/bin/sh\nshift 2\nexec "$@"\n' > "$TEST_TMPDIR/pm/sandbox-exec"
     chmod +x "$TEST_TMPDIR/pm/sandbox-exec"
     export PATH="$TEST_TMPDIR/pm:$PATH"
 }

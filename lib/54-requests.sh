@@ -4,7 +4,9 @@
 # Use a single codec on both sides. A canonical re-encoding rejects duplicate
 # keys, trailing input and ambiguous JSON. No shell substitution of path bytes.
 _request_codec() {
-    perl -Mstrict -Mwarnings -MJSON::PP -MDigest::SHA -MFcntl=:DEFAULT,:mode -MCwd=realpath -MFile::Temp=tempfile -MEncode=decode,encode,FB_CROAK -e '
+    local -a runner=(perl)
+    if [ "$1" = apply ]; then runner=(sandbox-exec -f "$8/restore.sb" perl); fi
+    "${runner[@]}" -Mstrict -Mwarnings -MJSON::PP -MDigest::SHA -MFcntl=:DEFAULT,:mode -MCwd=realpath -MFile::Temp=tempfile -MEncode=decode,encode,FB_CROAK -e '
         my ($mode,$slot,$top,$launch,$gen,$seq,$action,@args)=@ARGV;
         my $limit=1048576;
         my $json=JSON::PP->new->utf8->canonical->max_depth(5);
@@ -47,7 +49,7 @@ _request_codec() {
             return [map {decode("UTF-8",$_,FB_CROAK)} @p];
         }
         sub proof {
-            my ($root,$paths)=@_;
+            my ($root,$paths,$logical)=@_;
             my $sha=Digest::SHA->new(256);
             for my $p (@$paths) {
                 die "invalid relative path\n" if ref($p) || $p =~ m{(?:^|/)(?:\.{0,2}|\.git)(?:/|$)|\0}i;
@@ -59,7 +61,7 @@ _request_codec() {
                     die "linked path\n" if -l $dir && ($dir ne $file || $action ne "commit");
                     $dir =~ s{/[^/]+\z}{} or die;
                 }
-                $sha->add($json->encode($p));
+                $sha->add($json->encode($logical // $p));
                 if (-l $file) {
                     my $target=readlink($file);
                     die "cannot read link\n" unless defined $target;
@@ -211,26 +213,27 @@ _request_codec() {
             for my $i (0..$#$plan) {
                 my ($name,$bits,$digest)=@{$plan->[$i]};
                 $name=encode("UTF-8",$name,FB_CROAK);
-                my $path="$top/$name";
-                my $dir=$top;
                 my @parts=split m{/},$name;
-                pop @parts;
-                for (@parts) {
-                    $dir.="/$_";
-                    mkdir($dir) unless -e $dir;
-                    die unless -d $dir && !-l $dir && realpath($dir) eq $dir;
+                my $path=pop @parts;
+                my $src=regular("$op/blob.$i");
+                sysopen(my $marker,"$op/applying.$i",O_CREAT|O_EXCL|O_WRONLY,0600) or die;
+                close $marker or die;
+                # Pin each directory before descending. All worktree writes
+                # use single relative components from the pinned directory.
+                chdir "/" or die;
+                for my $part (split(m{/},substr($top,1)),@parts) {
+                    die "unsafe directory\n" if $part =~ /\A\.{0,2}\z/;
+                    mkdir $part unless -e $part;
+                    sysopen(my $parent,$part,O_RDONLY|O_NOFOLLOW|O_NONBLOCK) or die;
+                    die unless -d $parent && chdir $parent;
                 }
-                my ($fh,$stage)=tempfile(".restore.XXXXXXXX",DIR=>$dir,UNLINK=>1);
-                open my $src,"<","$op/blob.$i" or die;
+                my $stage=".restore.$id.$i";
+                sysopen(my $fh,$stage,O_CREAT|O_EXCL|O_WRONLY,0600) or die;
                 while (read $src,my $chunk,65536) { print {$fh} $chunk or die }
                 die unless eof $src;
+                chmod(oct($bits)&0777,$fh) or die;
                 close $fh or die;
-                chmod(oct($bits)&0777,$stage) or die;
-                die "file changed before restore\n" unless proof($top,[$name]) eq $digest;
-                # A crash across the rename leaves this path explicitly
-                # uncertain. Never present it as safe to overwrite again.
-                open my $marker,">","$op/applying.$i" or die;
-                close $marker or die;
+                die "file changed before restore\n" unless proof(".",[$path],$name) eq $digest;
                 rename($stage,$path) or die;
                 rename("$op/applying.$i","$op/applied.$i") or die;
             }
@@ -540,7 +543,7 @@ _request_replay_recovery() {
         return
     fi
     # Only the owning launch may restart a recovery with no file effects.
-    if [ "$op" = "$_request_current" ] && [ ! -e "$op/recovered" ] &&
+    if [ "$op" = "${_request_current:-}" ] && [ ! -e "$op/recovered" ] &&
         _claim_has "$op" intent && _claim_has "$op" plan && _claim_has "$op" request &&
         [ ! -e "$op/applying.0" ] && [ ! -e "$op/applied.0" ] && [ ! -e "$op/receipt" ]; then
         local verb shadow current
@@ -668,12 +671,18 @@ _request_restore() {
     [ ! -e "$store/recovering" ] || return 1
     _request_codec stage "$slot" "$_request_top" "$launch" "$gen" "$seq" recover "$op" "$_request_claim" "$1" 9>&- ||
         return 1
+    if [ "$verb" = restore ]; then
+        _fence_commit_profile "$_request_top" "$op" restore "$id" > "$op/restore.sb" &&
+            sandbox-exec -f "$op/restore.sb" /usr/bin/true 9>&- || return 1
+    fi
     if [ "$verb" = discard ]; then
         printf '%s\n' "$recorded_head" > "$op/discard-head" || return 1
     fi
     _request_once "$store/recovering" "$id" && _request_begin "$op" "$oid" || return 1
     if [ "$verb" = restore ]; then
         _request_codec apply "$slot" "$_request_top" "$launch" "$gen" "$seq" recover "$op" || return 1
+        local count
+        count=$(jq -er length "$op/plan") && [ "$count" -gt 0 ] && _claim_has "$op" "applied.$((count-1))" || return 1
     fi
     git --git-dir="$_request_top/.git" --work-tree="$_request_top" update-ref -d "$shadow" "$oid" 9>&- &&
         _request_once "$op/recovered" "$oid $recorded_head"

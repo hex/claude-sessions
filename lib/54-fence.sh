@@ -392,6 +392,31 @@ _fence_commit_profile() { # physical checkout, proof directory, kind, grants...
             return "\"$p\"";
         }
         sub grant { print "  ($_[0] ",quoted($_[1]),")\n" }
+        if ($kind eq "restore") {
+            # No Git writes. Limit publication to the reviewed destinations,
+            # sibling staging files and the protected progress markers.
+            require JSON::PP;
+            open my $fh,"<","$tmp/plan" or die;
+            my $plan=JSON::PP->new->utf8->decode(do { local $/; <$fh> });
+            print "(version 1)\n(allow default)\n(deny file-write*)\n(allow file-write*\n";
+            for my $i (0..$#$plan) {
+                my $name=$plan->[$i][0];
+                utf8::encode($name);
+                my @parts=split m{/},$name;
+                my $leaf=pop @parts;
+                my $dir=$root;
+                for (@parts) {
+                    $dir.="/$_";
+                    grant("literal",$dir) unless -d $dir;
+                }
+                grant("literal","$dir/$leaf");
+                grant("literal","$dir/.restore.$entries[0].$i");
+                grant("literal","$tmp/applying.$i");
+                grant("literal","$tmp/applied.$i");
+            }
+            print ")\n";
+            exit;
+        }
         die unless -d $git && -d "$tmp/indexes" && -d "$tmp/private";
         print "(version 1)\n(allow default)\n(deny file-write*)\n(allow file-write*\n";
         grant("literal","/dev/null");
