@@ -21025,7 +21025,7 @@ _fence_settings_json() {
     metadata=$(_group_deny_json "$metadata") || return 1
     jq --arg member "$folder" --arg root "$root" \
       --arg allow "$allow" --arg deny "$deny" --arg guard "$(_sq "$guard")" --arg args "$args" '
-      def hook($match;$mode): [{matcher:$match,hooks:[{type:"command",timeout:10,command:($guard+" "+$mode+" "+$args)}]}];
+      def hook($match;$mode): [{matcher:$match,hooks:[{type:"command",timeout:(if $mode=="pre" then 10 else 60 end),command:($guard+" "+$mode+" "+$args)}]}];
       def spellings:
         reduce (explode[] | [.] | implode) as $c ([""];
           [.[] + ($c, ($c|ascii_upcase))]) | .[];
