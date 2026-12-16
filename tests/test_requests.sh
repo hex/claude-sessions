@@ -24,6 +24,14 @@ _submit_example() {
     printf 'item\0' | _request_submit "$slot" "$top" launch gen 1 commit --job studio/game -m $'one\ntwo\n' --include-dirty item --accept-shared
 }
 
+_expect_request_error() {
+    local status="$1" reason="$2" rc=0 out
+    shift 2
+    out=$("$@" 2>&1) || rc=$?
+    assert_eq "$status" "$rc" "$1 refusal exit ($out)" || return 1
+    assert_eq "$reason" "$out" "$1 refusal diagnostic" || return 1
+}
+
 test_request_slot() (
     local out rc=0
     out=$(_submit_example) || rc=$?
@@ -33,8 +41,8 @@ test_request_slot() (
         and .action=="commit" and .paths==["item"] and .message=="one\ntwo\n"
         and .dirty==["item"] and .shared and (.head|not) and .leave==[]
         and (.digest|length)==64' "$slot/launch.1" >/dev/null || return 1
-    if _submit_example; then return 1; fi
-    if printf item | _request_submit "$slot" "$top" launch gen 2 commit --job studio/game -m m; then return 1; fi
+    _expect_request_error 255 "slot occupied" _submit_example || return 1
+    printf item | _expect_request_error 255 "truncated path list" _request_submit "$slot" "$top" launch gen 2 commit --job studio/game -m m || return 1
     assert_not_exists "$slot/launch.2" "truncated input" || return 1
 )
 
@@ -53,14 +61,16 @@ test_request_accept() (
     assert_eq launch.1 "$(_accept_example)" "identical duplicate" || return 1
     cp "$slot/launch.1" "$TEST_TMPDIR/original" || return 1
     sed 's/one/other/' "$TEST_TMPDIR/original" > "$slot/launch.1"
-    if _accept_example; then return 1; fi
+    _expect_request_error 255 "conflicting duplicate" _accept_example || return 1
     cmp "$TEST_TMPDIR/original" "$journal/launch.1/request" || return 1
     printf '{' > "$slot/launch.1"
-    if _accept_example; then return 1; fi
+    _expect_request_error 255 "invalid request JSON" _accept_example || return 1
     unlink "$slot/launch.1" || return 1
     ln -s "$TEST_TMPDIR/original" "$slot/launch.1" || return 1
-    if _accept_example; then return 1; fi
+    _expect_request_error 255 "missing or linked input" _accept_example || return 1
     cmp "$TEST_TMPDIR/original" "$journal/launch.1/request" || return 1
+    unlink "$slot/launch.1" && cp "$TEST_TMPDIR/original" "$slot/launch.1" || return 1
+    _expect_request_error 255 "foreign request" _request_accept "$slot" "$top" launch gen 1 "$journal" other/job || return 1
     rc=0
     out=$(_request_accept "$slot" "$top" launch stale 1 "$journal" studio/game 2>&1) || rc=$?
     assert_eq "invalid envelope" "$out" "reject stale generation on regular input" || return 1
@@ -76,16 +86,16 @@ test_request_journal() (
     assert_eq 1 "$out" "initial protected sequence" || return 1
     assert_eq 0 "$rc" "sequence read" || return 1
     _request_begin "$op" abc123 || return 1
-    if _request_begin "$op" other; then return 1; fi
-    if _request_ack "$journal" launch 1; then return 1; fi
+    _expect_request_error 1 "" _request_begin "$op" other || return 1
+    _expect_request_error 1 "" _request_ack "$journal" launch 1 || return 1
     _request_review "$op" abcdef peer peer.4 || return 1
     out=$(_request_status "$journal" launch 1) || return 1
     jq -e '.operation=="launch.1" and .state=="reviewed-uncertain" and .head=="abcdef"
         and .reviewer=="peer" and .reviewOperation=="peer.4"
         and (has("exit") or has("commit") | not)' <<< "$out" >/dev/null || return 1
     assert_eq 1 "$(_request_sequence "$journal" launch)" "delivery retains sequence" || return 1
-    if _request_ack "$journal" peer 1; then return 1; fi
-    if _request_finish "$op" 0 abcdef abcdef ok; then return 1; fi
+    _expect_request_error 1 "" _request_ack "$journal" peer 1 || return 1
+    _expect_request_error 1 "" _request_finish "$op" 0 abcdef abcdef ok || return 1
     _request_ack "$journal" launch 1 || return 1
     assert_eq 2 "$(_request_sequence "$journal" launch)" "explicit acknowledgement" || return 1
     assert_eq "$out" "$(_request_status "$journal" launch 1)" "retained receipt" || return 1
@@ -134,9 +144,9 @@ test_request_profile() (
     _fence_commit_profile "$top" "$tmp" scratch code/ > "$tmp/scratch.sb" || return 1
     _seat() { TMPDIR="$tmp/private" /usr/bin/sandbox-exec -f "$tmp/$1.sb" "${@:2}"; }
     for file in "$tmp/expected" "$gitdir/config" "$gitdir/hooks/probe" "$gitdir/info/probe" "$gitdir/worktrees" "$top/item"; do
-        if _seat real /bin/sh -c 'echo x >> "$1"' sh "$file" 2>/dev/null; then return 1; fi
+        _expect_request_error 1 "sh: $file: Operation not permitted" _seat real /bin/sh -c 'echo x >> "$1"' sh "$file" || return 1
     done
-    if _seat scratch touch "$gitdir/index.lock" 2>/dev/null; then return 1; fi
+    _expect_request_error 1 "touch: $gitdir/index.lock: Operation not permitted" _seat scratch /usr/bin/touch "$gitdir/index.lock" || return 1
     _seat scratch touch "$tmp/indexes/test" || return 1
     printf '#!/bin/sh\necho ok > code/hook\n' > "$gitdir/hooks/pre-commit"
     chmod +x "$gitdir/hooks/pre-commit"
@@ -147,7 +157,7 @@ test_request_profile() (
     _seat real git -C "$top" update-ref HEAD "$before" "$after" || return 1
     assert_eq "$before" "$(git -C "$top" rev-parse HEAD)" "undo" || return 1
     _seat real git -C "$top" update-ref refs/heads/probe "$after" && _seat real git -C "$top" update-ref refs/heads/probe "$before" "$after" || return 1
-    if _seat real mkdir "$gitdir/lfs" 2>/dev/null; then return 1; fi
+    _expect_request_error 1 "mkdir: $gitdir/lfs: Operation not permitted" _seat real /bin/mkdir "$gitdir/lfs" || return 1
     mkdir "$gitdir/lfs" || return 1
     _fence_commit_profile "$top" "$tmp" real code/ > "$tmp/real.sb" || return 1
     _seat real touch "$gitdir/lfs/test" || return 1

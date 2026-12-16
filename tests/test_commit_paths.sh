@@ -2478,6 +2478,14 @@ run_test test_review_empty
 run_test test_review_clean
 
 
+_expect_runner_refusal() {
+    local expected="$1" out rc=0
+    shift
+    out=$("$@" 2>&1) || rc=$?
+    assert_eq 1 "$rc" "$1 refusal exit" || return 1
+    assert_eq "$expected" "${out##*$'\n'}" "$1 refusal reason" || return 1
+}
+
 _request_fixture() {
     _parallel_jobs || return 1
     source "$SCRIPT_DIR/../lib/54-requests.sh"
@@ -2592,7 +2600,7 @@ test_request_recovery() (
     _recover_cli discard || return 1
     _run_change game | jq -e '.exit==0' >/dev/null || return 1
     assert_eq later "$(cat "$REPO/code/c.txt")" "deletion-only snapshot" || return 1
-    if git -C "$REPO" rev-parse --verify -q "$shadow"; then return 1; fi
+    _expect_runner_refusal "" git -C "$REPO" rev-parse --verify -q "$shadow" || return 1
 )
 
 run_test test_request_recovery
@@ -2787,7 +2795,7 @@ test_request_pending() (
     _run_change game >/dev/null 2>&1 || :
     unlink "$TEST_TMPDIR/tools/git" || return 1
     assert_file_exists "$op/intent" "interrupted helper intent" || return 1
-    if _run_change game >/dev/null 2>&1; then return 1; fi
+    _expect_runner_refusal "uncertain operation ${op##*/} requires review" _run_change game || return 1
     assert_eq 1 "$(git -C "$REPO" rev-list --count HEAD)" "no blind retry" || return 1
     echo peer > "$REPO/art/a.txt"
     slot="$REPO/images/.cs/local/job/requests"
@@ -2831,9 +2839,9 @@ SH
     assert_eq '"code/c.txt"' "$(jq -c '.applied[0]' <<< "$out")" "partial restore reports changed path" || return 1
     jq -e '.state=="uncertain" and .remaining==["code/second"]' <<< "$out" >/dev/null || return 1
     echo later > "$REPO/code/c.txt"
-    if _run_change game >/dev/null 2>&1; then return 1; fi
+    _expect_runner_refusal "uncertain operation ${op##*/} requires review" _run_change game || return 1
     assert_eq later "$(cat "$REPO/code/c.txt")" "never reapply partial restore" || return 1
-    if _parallel_close game abandoned >/dev/null 2>&1; then return 1; fi
+    _expect_runner_refusal "Error: interrupted recovery in checkout $(_claim_identity "$REPO") requires review" _parallel_close game abandoned || return 1
     assert_not_exists "$op/receipt" "no invented completion" || return 1
 )
 
@@ -2927,8 +2935,8 @@ SH
     unlink "$TEST_TMPDIR/pm/ln" || return 1
     assert_file_exists "$op/intent" "interrupted at journal intent" || return 1
     assert_eq "$(cat "$op/intent")" "$(cat "$store/active")" "intent blocks checkout immediately" || return 1
-    if _parallel_close game abandoned >/dev/null 2>&1; then return 1; fi
-    if _run_change game >/dev/null 2>&1; then return 1; fi
+    _expect_runner_refusal "Error: fenced operation $(cat "$op/intent") is uncertain in checkout $REPO; review HEAD there before using cs -commit-paths --job studio/game --accept-head" _parallel_close game abandoned || return 1
+    _expect_runner_refusal "uncertain operation ${op##*/} requires review" _run_change game || return 1
     assert_eq "$parent" "$(git -C "$REPO" rev-parse HEAD)" "no effect after interruption" || return 1
     assert_not_exists "$op/receipt" "no invented result" || return 1
 )
@@ -2956,7 +2964,7 @@ SH
     unlink "$TEST_TMPDIR/pm/ln" || return 1
     assert_file_exists "$op/intent" "interrupted at restore intent" || return 1
     assert_eq "$CS_FENCE_GENERATION.1" "$(cat "$(_receipt_store)/recovering")" "restore intent blocks checkout" || return 1
-    if _parallel_close game abandoned >/dev/null 2>&1; then return 1; fi
+    _expect_runner_refusal "Error: interrupted recovery in checkout $(_claim_identity "$REPO") requires review" _parallel_close game abandoned || return 1
     assert_eq c "$(cat "$REPO/code/c.txt")" "no restore started" || return 1
     assert_eq "$oid" "$(git -C "$REPO" rev-parse "$shadow")" "original ref retained" || return 1
     local replay rc=0
@@ -3146,4 +3154,16 @@ SH
 )
 
 run_test test_request_cancel_setup
+
+test_request_changed_grants() (
+    _callback_setup || return 1
+    local id
+    id="$(_claim_generation "$history/studio@game").1"
+    _queue_change game code/c.txt 1 || return 1
+    echo 'write: extra/' >> "$studio/.cs/local/jobs/game/job"
+    _expect_runner_refusal "$id: claim or grants changed" _run_change game || return 1
+    assert_not_exists "$journal/$id/intent" "changed grant prevents intent" || return 1
+)
+
+run_test test_request_changed_grants
 report_results

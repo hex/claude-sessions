@@ -10,6 +10,8 @@ _request_codec() {
         my ($mode,$slot,$top,$launch,$gen,$seq,$action,@args)=@ARGV;
         my $limit=1048576;
         my $json=JSON::PP->new->utf8->canonical->max_depth(5);
+        # Do not let an earlier syscall errno become the validation exit.
+        sub reject { print STDERR $_[0]; exit 255 }
         sub bounded {
             my ($fh)=@_;
             my $buf="";
@@ -23,7 +25,7 @@ _request_codec() {
         }
         sub regular {
             my ($path,$receipt_dir)=@_;
-            sysopen(my $fh,$path,O_RDONLY|O_NOFOLLOW|O_NONBLOCK) or die "missing or linked input\n";
+            sysopen(my $fh,$path,O_RDONLY|O_NOFOLLOW|O_NONBLOCK) or reject("missing or linked input\n");
             my @s=stat $fh;
             die "invalid request file\n" unless @s && S_ISREG($s[2]) && $s[4]==$<;
             if ($s[3]!=1) {
@@ -43,7 +45,7 @@ _request_codec() {
         }
         sub paths {
             my $buf=bounded(shift);
-            die "truncated path list\n" if length($buf) && $buf !~ /\0\z/;
+            reject("truncated path list\n") if length($buf) && $buf !~ /\0\z/;
             my @p=split /\0/,$buf,-1;
             pop @p;
             return [map {decode("UTF-8",$_,FB_CROAK)} @p];
@@ -254,7 +256,7 @@ _request_codec() {
         if ($mode eq "prepare") {
             my $op=$args[0];
             my $in=$json->decode(bounded(regular("$op/request")));
-            die "content changed since submission\n" unless proof($top,$in->{paths}) eq $in->{digest};
+            reject("content changed since submission\n") unless proof($top,$in->{paths}) eq $in->{digest};
             my @opts=("--job",$in->{job},"-m",$in->{message},"--leave-file","$op/leave");
             push @opts,"--accept-head" if $in->{head};
             push @opts,"--accept-shared" if $in->{shared};
@@ -272,8 +274,9 @@ _request_codec() {
             my $bytes=bounded(regular($dest));
             my $op="$journal/$id";
             {
-                my $in=$json->decode($bytes);
-                die "foreign request\n" unless $in->{job} eq $job;
+                my $in=eval { $json->decode($bytes) };
+                reject("invalid request JSON\n") unless ref($in) eq "HASH";
+                reject("foreign request\n") unless $in->{job} eq $job;
                 if ($in->{action} eq "recover") {
                     @r{qw(action job ref oid verb digest)}=@$in{qw(action job ref oid verb digest)};
                     snapshot(@r{qw(ref oid verb)});
@@ -295,7 +298,7 @@ _request_codec() {
                 $r{job}=$job;
                 $r{message}=$in->{message};
                 $r{digest}=$in->{digest};
-                die "invalid envelope\n" unless defined $r{message} && !ref($r{message}) &&
+                reject("invalid envelope\n") unless defined $r{message} && !ref($r{message}) &&
                     $r{message} !~ /\0/ && (length($r{message}) || $r{head}) &&
                     $r{digest} =~ /\A[a-f0-9]{64}\z/ && $json->encode(\%r) eq $bytes;
                 }
@@ -306,7 +309,7 @@ _request_codec() {
                 open my $owner,"<",$op or die;
                 flock($owner,2) or die;
                 if (-e "$op/request") {
-                    die "conflicting duplicate\n" unless bounded(regular("$op/request")) eq $bytes;
+                    reject("conflicting duplicate\n") unless bounded(regular("$op/request")) eq $bytes;
                 } else {
                     rename($stage,"$op/request") or die;
                 }
@@ -346,7 +349,7 @@ _request_codec() {
         # Serialize cooperating submitters without a persistent lock file.
         open my $dir,"<",$slot or die;
         flock($dir,2) or die;
-        die "slot occupied\n" if -e $dest || -l $dest;
+        reject("slot occupied\n") if -e $dest || -l $dest;
         rename $stage,$dest or die;
         print "queued\n";
     ' -- "$@"
