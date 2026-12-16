@@ -126,7 +126,7 @@ test_fence_settings() (
 _check_fence_settings() {
     local expected
     expected=$(
-        printf '%s\n' "$top/.git" "$top/peer" "$top/peer/.cs" "$SESSIONS_ROOT/studio/.cs" \
+        printf '%s\n' "$top/.git" "$top/peer/.cs" "$SESSIONS_ROOT/studio/.cs" \
             "$SESSIONS_ROOT/.checkouts" "$SESSIONS_ROOT/.groups" "$member/.cs/local/pre-open" \
             "$member/.cs/claude-config" "$member/.claude"
         _unattended_all_but "$member/" art .cs | grep -Fxv "$member/."
@@ -183,10 +183,10 @@ test_fence_guard() (
     echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa > "$member/.cs/local/job/requests/.probe-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
     _guard_event PostToolUse "$(jq '.tool_response.stdout="wrong"' <<< "$response")" >/dev/null || return 1
     assert_not_exists "$claim/fence.ready" "wrong scratch result" || return 1
-    touch "$top/peer/.probe-$CS_FENCE_GENERATION" || return 1
+    touch "$top/.git/.probe-$CS_FENCE_GENERATION" || return 1
     _guard_event PostToolUse "$response" >/dev/null || return 1
-    assert_not_exists "$claim/fence.ready" "peer write landed" || return 1
-    unlink "$top/peer/.probe-$CS_FENCE_GENERATION" || return 1
+    assert_not_exists "$claim/fence.ready" ".git write landed" || return 1
+    unlink "$top/.git/.probe-$CS_FENCE_GENERATION" || return 1
     _guard_event PostToolUse "$response" || return 1
     assert_eq "" "$(_guard_event PreToolUse "$input")" "allowed notebook" || return 1
     local write
@@ -338,10 +338,11 @@ run_test test_fence_roots
 
 test_fence_peer() (
     _fixture || return 1
+    echo game > "$SESSIONS_ROOT/studio/.cs/local/group/members" || return 1
     _prepare_fence || return 1
     local why
     why=$(_guard_event PreToolUse '{"tool_name":"Bash","tool_input":{"command":"true"}}' | jq -r .hookSpecificOutput.permissionDecisionReason) || return 1
-    assert_eq "$top/peer/.probe-$CS_FENCE_GENERATION)" "${why##* }" "probe in peer member" || return 1
+    assert_eq "$top/.git/.probe-$CS_FENCE_GENERATION)" "${why##* }" "probe in checkout metadata" || return 1
 )
 
 run_test test_fence_peer
@@ -550,11 +551,16 @@ test_fence_early_roster() (
         esac
         rc=0
         why=$(_fence_refusal game "$member" "$ref") || rc=$?
+        if [ "$kind" = missing ]; then
+            assert_eq 1 "$rc" "lone member passes policy" || return 1
+            assert_eq "" "$why" "no lone-member refusal" || return 1
+            continue
+        fi
         assert_eq 0 "$rc" "refuse $kind before take" || return 1
         if [ "$kind" = punctuation ]; then
             assert_eq "game: unrepresentable grant: game/extra+/" "$why" "punctuation" || return 1
         else
-            assert_eq "game: cannot resolve a complete roster with a disjoint checkout peer" "$why" "$kind roster" || return 1
+            assert_eq "game: cannot resolve roster entry: gone" "$why" "$kind roster" || return 1
         fi
         [ -n "$why" ] || return 1
     done
