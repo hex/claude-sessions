@@ -918,23 +918,33 @@ test_the_mirror_turns_down_a_long_command_at_once() {
     _release_conversations || return 1
     local long out probe="$TEST_TMPDIR/probe"
     long=$(printf 'a%.0s' $(seq 1 60000))
+    # Bash 3.2 sources BASH_ENV before binding the script arguments. Select
+    # the tool hook at its call site and keep the probe out of child shells.
+    cat > "$probe.launch" <<'EOF'
+mirror_probe=${BASH_ENV%.launch}
+unset BASH_ENV
+bash() {
+    if [[ ${1-} == */hook.sh && ${2-} == tool ]]; then
+        BASH_ENV="$mirror_probe" command bash "$@"
+    else
+        command bash "$@"
+    fi
+}
+EOF
     # Observe the parser's entry and its character loop, even on Bash 3.2.
     cat > "$probe" <<'EOF'
-case "$0" in
-    */hook.sh)
-        set -o functrace
-        trap 'if [[ ${FUNCNAME[0]:-} == bash_search_pattern ]]; then
-            case "$BASH_COMMAND" in
-                "local cmd="*) echo entered >> "$BASH_ENV.calls" ;;
-                ch=*) : > "$BASH_ENV.walked" ;;
-            esac
-        fi' DEBUG
-        ;;
-esac
+export -n BASH_ENV
+set -o functrace
+trap 'if [[ ${FUNCNAME[0]:-} == bash_search_pattern ]]; then
+    case "$BASH_COMMAND" in
+        "local cmd="*) echo entered >> "$BASH_ENV.calls" ;;
+        ch=*) : > "$BASH_ENV.walked" ;;
+    esac
+fi' DEBUG
 EOF
-    out=$(BASH_ENV="$probe" bash "$MIRROR" <<< "$(_tool_input Bash "$(jq -cn --arg c "echo $long .cs" '{command: $c}')")") || return 1
+    out=$(BASH_ENV="$probe.launch" bash "$MIRROR" <<< "$(_tool_input Bash "$(jq -cn --arg c "echo $long .cs" '{command: $c}')")") || return 1
     assert_eq "" "$out" "echo is no search" || return 1
-    out=$(BASH_ENV="$probe" bash "$MIRROR" <<< "$(_tool_input Bash "$(jq -cn --arg c "rg release_notes .cs/memory $long" '{command: $c}')")") || return 1
+    out=$(BASH_ENV="$probe.launch" bash "$MIRROR" <<< "$(_tool_input Bash "$(jq -cn --arg c "rg release_notes .cs/memory $long" '{command: $c}')")") || return 1
     assert_eq "" "$out" "a 60,000-character rg" || return 1
     assert_eq "2" "$(grep -c entered "$probe.calls")" "both commands reached the parser" || return 1
     assert_file_not_exists "$probe.walked" "neither command entered the character loop" || return 1
