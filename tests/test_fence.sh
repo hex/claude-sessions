@@ -79,6 +79,13 @@ test_fence_policy() (
 
 run_test test_fence_policy
 
+_prepare_fence() {
+    HOOKS_DEPLOY_DIR=$(cd "$SCRIPT_DIR/../hooks" && pwd -P) || return 1
+    _CS_CLAUDE_ARGS=()
+    printf 'route: spawn\nsession: game\ngeneration: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nlaunch: token\n' > "$claim/taken"
+    _fence_launch_args game "$ref"
+}
+
 test_fence_drain() (
     _fixture || return 1
     local mode requests="$member/.cs/local/job/requests" guard="$SCRIPT_DIR/../hooks/fence-guard.sh"
@@ -100,13 +107,6 @@ test_fence_drain() (
 )
 
 run_test test_fence_drain
-
-_prepare_fence() {
-    HOOKS_DEPLOY_DIR=$(cd "$SCRIPT_DIR/../hooks" && pwd -P) || return 1
-    _CS_CLAUDE_ARGS=()
-    printf 'route: spawn\nsession: game\ngeneration: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nlaunch: token\n' > "$claim/taken"
-    _fence_launch_args game "$ref"
-}
 
 test_fence_settings() (
     _fixture || return 1
