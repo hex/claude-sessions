@@ -1892,5 +1892,3 @@ test('no line the mod hands the engine names the plugin first: the engine prefix
   expect(lines.length).toBe(19)
   expect(lines.filter(line => line.toLowerCase().startsWith('cs-panel'))).toEqual([])
 })
-
-
