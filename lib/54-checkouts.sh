@@ -1536,7 +1536,8 @@ _claim_member_pending() {  # member -> active parked operation
 _claim_resume_operation() {  # checkout key, [accept head], [no lock], [commit history]
     local op store id
     if [ -e "$SESSIONS_ROOT/.checkouts/.operations/$1/recovering" ]; then
-        error "interrupted recovery in checkout $1 requires review"
+        _request_replay_recovery "$SESSIONS_ROOT/.checkouts/.operations/$1" ||
+            error "interrupted recovery in checkout $1 requires review"
     fi
     op=$(_claim_active_operation "$1") || exit 1
     [ -n "$op" ] || return 0

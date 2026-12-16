@@ -475,6 +475,25 @@ _request_authority() {
     done
 }
 
+# Restore/discard seal follows successful compare-and-delete. Replay can
+# publish its receipt and release the checkout, never touch files or refs.
+_request_replay_recovery() {
+    local store="$1" id op oid head
+    id=$(cat "$store/recovering") && [[ "$id" =~ ^[a-zA-Z0-9_-]+\.[1-9][0-9]*$ ]] || return 1
+    op="$store/requests/$id"
+    _claim_has "$op" recovered && _claim_has "$op" request && _claim_has "$op" intent &&
+        read -r oid head < "$op/recovered" && [ -n "$head" ] &&
+        [ "$(<"$op/intent")" = "$oid" ] &&
+        jq -e --arg oid "$oid" --arg id "$id" '.action=="recover" and .oid==$oid and
+            (.launch+"."+(.sequence|tostring))==$id' "$op/request" >/dev/null || return 1
+    if [ ! -e "$op/receipt" ]; then
+        _request_finish "$op" 0 - "$head" "" || return 1
+    fi
+    _request_status "$store/requests" "${id%.*}" "${id##*.}" |
+        jq -e --arg head "$head" '.exit==0 and .head==$head' >/dev/null &&
+        unlink "$store/recovering"
+}
+
 _request_run() (
     local member="${1:?}" launch="${CS_REQUEST_LAUNCH:?}" gen="${CS_FENCE_GENERATION:?}"
     local _request_claim="${CS_FENCE_CLAIM%/claim}" _request_top _request_current _request_lock
@@ -504,6 +523,11 @@ _request_run() (
     _cs_lock "$_request_lock" 30 || { echo pending >&2; exit 1; }
     _request_authority && [ "$_request_lock" = "$_request_top/.git/cs-commit-paths.lock" ] || exit 1
     [ "$seq" = "$(_request_sequence "$journal" "$launch")" ] || exit 0
+    if [ -f "$store/recovering" ]; then
+        _request_replay_recovery "$store" || {
+            [ "$(<"$store/recovering")" = "$id" ] || exit 1
+        }
+    fi
     case "${2:-run}" in
         ack) _request_ack "$journal" "$launch" "${3:?}"; exit ;;
         run|resume) ;;
@@ -543,6 +567,9 @@ _request_run() (
     else
         rc=1
     fi
+    if [ -f "$_request_current/recovered" ]; then
+        _request_replay_recovery "$store" || exit 1
+    fi
     if [ ! -f "$_request_current/receipt" ]; then
         if { [ -e "$_request_current/intent" ] && [ ! -f "$_request_current/recovered" ]; } || [ "$rc" -gt 5 ]; then
             cat "$_request_current/err" >&2
@@ -551,12 +578,12 @@ _request_run() (
         head=$(head -1 "${_request_claim%/*}/head") || head=-
         _request_finish "$_request_current" "$rc" - "$head" "$(head -c 2048 "$_request_current/err")" || exit 1
     fi
-    if [ -f "$_request_current/recovered" ]; then unlink "$store/recovering" || exit 1; fi
     _request_status "$journal" "$launch" "$seq"
 )
 
 _request_restore() {
-    local op="$_request_current" shadow oid verb
+    local op="$_request_current" shadow oid verb recorded_head
+    recorded_head=$(head -1 "${_request_claim%/*}/head") || return 1
     shadow=$(jq -er .ref "$op/request") && oid=$(jq -er .oid "$op/request") &&
         verb=$(jq -er .verb "$op/request") || return 1
     [ ! -e "$store/recovering" ] || return 1
@@ -567,5 +594,5 @@ _request_restore() {
         _request_codec apply "$slot" "$_request_top" "$launch" "$gen" "$seq" recover "$op" || return 1
     fi
     git --git-dir="$_request_top/.git" --work-tree="$_request_top" update-ref -d "$shadow" "$oid" 9>&- &&
-        _request_once "$op/recovered" "$oid"
+        _request_once "$op/recovered" "$oid $recorded_head"
 }
