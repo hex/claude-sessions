@@ -2915,4 +2915,32 @@ SH
 )
 
 run_test test_request_intent_boundary
+
+test_request_restore_intent() (
+    _recovery_setup || return 1
+    local op="$journal/$CS_FENCE_GENERATION.1"
+    echo saved > "$REPO/code/c.txt"
+    GIT_INDEX_FILE="$TEST_TMPDIR/other" git -C "$REPO" read-tree HEAD || return 1
+    GIT_INDEX_FILE="$TEST_TMPDIR/other" git -C "$REPO" add code/c.txt || return 1
+    _snapshot_request || return 1
+    echo c > "$REPO/code/c.txt"
+    _recover_cli restore >/dev/null || return 1
+    export REAL_LN
+    REAL_LN=$(type -P ln) || return 1
+    cat > "$TEST_TMPDIR/pm/ln" <<'SH'
+#!/bin/sh
+"$REAL_LN" "$@" || exit 1
+case "$3" in "$CS_SESSIONS_ROOT"/.checkouts/.operations/*/requests/*/intent) kill -KILL "$PPID" ;; esac
+SH
+    chmod +x "$TEST_TMPDIR/pm/ln" || return 1
+    _run_change game >/dev/null 2>&1 || :
+    unlink "$TEST_TMPDIR/pm/ln" || return 1
+    assert_file_exists "$op/intent" "interrupted at restore intent" || return 1
+    assert_eq "$CS_FENCE_GENERATION.1" "$(cat "$(_receipt_store)/recovering")" "restore intent blocks checkout" || return 1
+    if _parallel_close game abandoned >/dev/null 2>&1; then return 1; fi
+    assert_eq c "$(cat "$REPO/code/c.txt")" "no restore started" || return 1
+    assert_eq "$oid" "$(git -C "$REPO" rev-parse "$shadow")" "original ref retained" || return 1
+)
+
+run_test test_request_restore_intent
 report_results
