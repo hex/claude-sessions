@@ -23054,6 +23054,11 @@ _request_project() {
 
 # Read the protected descriptor before main performs startup maintenance.
 # The worker has no authority to allocate a sequence or acknowledge results.
+_request_error() {
+    printf '%s: %s\n' "$1" "$2" >&2
+    return 1
+}
+
 _request_cli() {
     local dir="${CS_FENCE_CLAIM%/claim}" ref launch seq journal slot top
     ref=$(_claim_ref_of "$dir") && [ "$ref" != "${ref#*/fenced/}" ] &&
@@ -23061,22 +23066,28 @@ _request_cli() {
         [ "$(_claim_generation "$dir")" = "${CS_FENCE_GENERATION:-}" ] &&
         [ "$(_claim_taken_field "$dir" generation)" = "$CS_FENCE_GENERATION" ] &&
         [ "$(_claim_taken_field "$dir" session)" = "${CLAUDE_SESSION_NAME:-}" ] &&
-        launch=$(_claim_taken_field "$dir" launch) && [ -n "$launch" ] || return 1
+        launch=$(_claim_taken_field "$dir" launch) && [ -n "$launch" ] ||
+        { _request_error "$1" "invalid or stale take in $dir"; return 1; }
     journal="$SESSIONS_ROOT/.checkouts/.operations/${ref%%/*}/requests"
-    seq=$(_request_sequence "$journal" "$launch") || return 1
-    slot="${CLAUDE_SESSION_DIR:?}/.cs/local/job/requests"
+    seq=$(_request_sequence "$journal" "$launch") || { _request_error "$launch" "invalid journal sequence"; return 1; }
+    local id="$launch.$seq"
+    [ -n "${CLAUDE_SESSION_DIR:-}" ] || { _request_error "$id" "missing session directory"; return 1; }
+    slot="$CLAUDE_SESSION_DIR/.cs/local/job/requests"
     case "$1" in
         -commit-paths) shift; _request_submit "$slot" "$top" "$launch" "$CS_FENCE_GENERATION" "$seq" commit "$@" ;;
         -recover)
-            [ "$#" = 4 ] || return 1
+            [ "$#" = 4 ] || { _request_error "$id" "recovery needs action, ref and object ID"; return 1; }
             local group job
             IFS=$'\037' read -r group job <<< "$(_claim_names "$dir/claim")"
             _request_submit "$slot" "$top" "$launch" "$CS_FENCE_GENERATION" "$seq" recover "$group/$job" "$2" "$3" "$4" "$dir" "$CLAUDE_SESSION_DIR" ;;
         -request-ack)
-            [ "${2:-}" = "$launch.$seq" ] && [ -f "$journal/$launch.$seq/receipt" ] || return 1
+            [ "$#" = 2 ] && [ "${2:-}" = "$id" ] ||
+                { _request_error "$id" "acknowledgement does not match ${2:-missing ID}"; return 1; }
+            [ -f "$journal/$id/receipt" ] || { _request_error "$id" "no receipt to acknowledge"; return 1; }
             _request_codec ack "$slot" "$top" "$launch" "$CS_FENCE_GENERATION" "$seq" ack "$journal" ;;
         -request-resume)
-            [ -f "$slot/$launch.$seq" ] || [ -f "$journal/$launch.$seq/request" ] || return 1
+            [ -f "$slot/$launch.$seq" ] || [ -f "$journal/$launch.$seq/request" ] ||
+                { _request_error "$id" "no request to resume"; return 1; }
             _request_codec resume "$slot" "$top" "$launch" "$CS_FENCE_GENERATION" "$seq" resume ;;
         -request-status)
             if [ -f "$journal/$launch.$seq/receipt" ]; then
@@ -23085,9 +23096,10 @@ _request_cli() {
                 _request_codec progress "$slot" "$top" "$launch" "$CS_FENCE_GENERATION" "$seq" recover "$journal/$launch.$seq"
             elif [ -f "$journal/$launch.$seq/request" ]; then echo pending
             elif [ -f "$slot/$launch.$seq" ]; then echo submitted
+            elif [ -d "$journal/$id" ]; then _request_error "$id" "incomplete acceptance, missing request"; return 1
             else echo idle; fi ;;
-        *) return 1 ;;
-    esac
+        *) _request_error "$id" "unknown action $1"; return 1 ;;
+    esac || _request_error "$id" "request action failed"
 }
 
 # Receipt lookup after claim retirement needs no checkout, lock or startup.
@@ -23188,59 +23200,64 @@ _request_replay_recovery() {
 }
 
 _request_run() (
-    local member="${1:?}" launch="${CS_REQUEST_LAUNCH:?}" gen="${CS_FENCE_GENERATION:?}"
+    local member="${1:-}" launch="${CS_REQUEST_LAUNCH:-}" gen="${CS_FENCE_GENERATION:-}"
+    [ -n "$member" ] && [ -n "$launch" ] && [ -n "$gen" ] && [ -n "${CS_FENCE_CLAIM:-}" ] ||
+        { _request_error "${launch:-commit-requests}" "missing member, launch, generation or claim"; exit 1; }
     local _request_claim="${CS_FENCE_CLAIM%/claim}" _request_top _request_current _request_lock
-    local ref key group job folder slot journal store seq id active arg rc=0 head
+    local ref key group job folder slot journal store seq id="$launch" active arg rc=0 head
     local -a opts=()
+    _request_abort() { _request_error "$id" "$1"; exit 1; }
     unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
-    ref=$(_claim_ref_of "$_request_claim") && [ "$ref" != "${ref#*/fenced/}" ] || exit 1
+    ref=$(_claim_ref_of "$_request_claim") && [ "$ref" != "${ref#*/fenced/}" ] || _request_abort "invalid claim reference"
     key=${ref%%/*}
-    _request_authority || exit 1
-    store=$(_claim_operation_store "$key") || exit 1
-    case "$store/" in "$_request_top/"*) exit 1 ;; esac
+    _request_authority || _request_abort "stale or invalid take"
+    store=$(_claim_operation_store "$key") || _request_abort "cannot resolve operation store"
+    case "$store/" in "$_request_top/"*) _request_abort "operation store inside checkout" ;; esac
     journal="$store/requests"
-    [ -d "$journal" ] || mkdir -m 700 "$journal" 2>/dev/null || [ -d "$journal" ] || exit 1
-    _claim_listable "$journal" && seq=$(_request_sequence "$journal" "$launch") || exit 1
+    [ -d "$journal" ] || mkdir -m 700 "$journal" 2>/dev/null || [ -d "$journal" ] || _request_abort "cannot create journal"
+    _claim_listable "$journal" && seq=$(_request_sequence "$journal" "$launch") || _request_abort "invalid journal sequence"
     id="$launch.$seq"
     _request_current="$journal/$id"
     # A kill after publishing ack can leave transport names behind.
     if [ "$seq" -gt 1 ]; then
-        _request_codec retire "$slot" "$_request_top" "$launch" "$gen" "$((seq-1))" ack || exit 1
+        _request_codec retire "$slot" "$_request_top" "$launch" "$gen" "$((seq-1))" ack || _request_abort "cannot retire acknowledged slot"
     fi
     # Freeze worker bytes before contention. Status remains read-only.
     if [ "${2:-run}" != ack ] && [ ! -e "$slot/$id.ack" ]; then
         if [ -e "$slot/$id" ] || [ -L "$slot/$id" ]; then
-            _request_accept "$slot" "$_request_top" "$launch" "$gen" "$seq" "$journal" "$group/$job" >/dev/null || exit 1
+            _request_accept "$slot" "$_request_top" "$launch" "$gen" "$seq" "$journal" "$group/$job" >/dev/null || _request_abort "request acceptance failed"
         elif [ ! -f "$_request_current/request" ]; then
-            [ ! -d "$_request_current" ] || exit 1
+            [ ! -d "$_request_current" ] || _request_abort "incomplete acceptance, missing request"
             exit 0
         fi
     fi
     _request_lock="$_request_top/.git/cs-commit-paths.lock"
     _cs_lock "$_request_lock" 30 || { echo pending >&2; exit 1; }
-    _request_authority && [ "$_request_lock" = "$_request_top/.git/cs-commit-paths.lock" ] || exit 1
-    [ "$seq" = "$(_request_sequence "$journal" "$launch")" ] || exit 0
+    _request_authority && [ "$_request_lock" = "$_request_top/.git/cs-commit-paths.lock" ] || _request_abort "take changed during lock wait"
+    local current
+    current=$(_request_sequence "$journal" "$launch") || _request_abort "invalid journal sequence"
+    [ "$seq" = "$current" ] || exit 0
     if [ -f "$store/recovering" ]; then
         _request_replay_recovery "$store" || {
-            [ "$(<"$store/recovering")" = "$id" ] || exit 1
+            [ "$(<"$store/recovering")" = "$id" ] || _request_abort "blocked by recovery $(cat "$store/recovering")"
         }
     fi
     case "${2:-run}" in
-        ack) _request_ack "$journal" "$launch" "${3:?}" &&
-            _request_codec retire "$slot" "$_request_top" "$launch" "$gen" "$seq" ack
-            exit ;;
+        ack) _request_ack "$journal" "$launch" "${3:-}" &&
+            _request_codec retire "$slot" "$_request_top" "$launch" "$gen" "$seq" ack || _request_abort "invalid acknowledgement or slot cleanup failed"
+            exit 0 ;;
         run|resume) ;;
-        *) exit 1 ;;
+        *) _request_abort "unsupported runner action" ;;
     esac
     if [ -e "$slot/$id.ack" ] || [ -L "$slot/$id.ack" ]; then
         _request_codec check-ack "$slot" "$_request_top" "$launch" "$gen" "$seq" ack "$journal" &&
             _request_ack "$journal" "$launch" "$seq" &&
-            _request_codec retire "$slot" "$_request_top" "$launch" "$gen" "$seq" ack || exit 1
+            _request_codec retire "$slot" "$_request_top" "$launch" "$gen" "$seq" ack || _request_abort "invalid acknowledgement or slot cleanup failed"
         exit 0
     fi
-    active=$(_claim_active_operation "$key") || exit 1
+    active=$(_claim_active_operation "$key") || _request_abort "invalid active operation"
     if [ -n "$active" ] && [ -f "$active/request-id" ]; then
-        _request_bind_active "$active" || exit 1
+        _request_bind_active "$active" || _request_abort "cannot bind active operation"
     fi
     if [ -n "$active" ] && [ -f "$active/completion" ] && [ ! -f "$active/unresolved" ]; then
         _claim_resume_operation "$key"
@@ -23249,7 +23266,7 @@ _request_run() (
         _request_rebuild "$store" "$_request_current" || :
     fi
     if [ -f "$_request_current/receipt" ]; then
-        _request_status "$journal" "$launch" "$seq"
+        _request_status "$journal" "$launch" "$seq" || _request_abort "invalid receipt"
         exit
     fi
     if [ -e "$_request_current/intent" ]; then
@@ -23260,9 +23277,9 @@ _request_run() (
         exit 1
     fi
     printf '%s\0' "${_JOB_WRITES[@]}" > "$_request_current/grants" &&
-        _claim_matches_take "$_request_claim" "$gen" "$group" "$job" "$member" "$_request_top" "$_request_current/grants" || exit 1
+        _claim_matches_take "$_request_claim" "$gen" "$group" "$job" "$member" "$_request_top" "$_request_current/grants" || _request_abort "claim or grants changed"
     if [ "$(jq -er .action "$_request_current/request")" = recover ]; then
-        [ -z "$(_claim_active_operation "$key")" ] || exit 1
+        [ -z "$(_claim_active_operation "$key")" ] || _request_abort "active operation prevents recovery"
         _request_restore "$SESSIONS_ROOT/$member" 2>"$_request_current/err" || rc=1
     elif _request_codec prepare "$slot" "$_request_top" "$launch" "$gen" "$seq" commit "$_request_current" 2>"$_request_current/err"; then
         while IFS= read -r -d '' arg; do opts+=("$arg"); done < "$_request_current/opts"
@@ -23271,17 +23288,17 @@ _request_run() (
         rc=1
     fi
     if [ -f "$_request_current/recovered" ]; then
-        _request_replay_recovery "$store" || exit 1
+        _request_replay_recovery "$store" || _request_abort "cannot replay recovery"
     fi
     if [ ! -f "$_request_current/receipt" ]; then
         if { [ -e "$_request_current/intent" ] && [ ! -f "$_request_current/recovered" ]; } || [ "$rc" -gt 5 ]; then
             cat "$_request_current/err" >&2
-            exit 1
+            _request_abort "operation incomplete, review required"
         fi
         head=$(head -1 "${_request_claim%/*}/head") || head=-
-        _request_finish "$_request_current" "$rc" - "$head" "$(head -c 2048 "$_request_current/err")" || exit 1
+        _request_finish "$_request_current" "$rc" - "$head" "$(head -c 2048 "$_request_current/err")" || _request_abort "cannot publish receipt"
     fi
-    _request_status "$journal" "$launch" "$seq"
+    _request_status "$journal" "$launch" "$seq" || _request_abort "invalid receipt"
 )
 
 _request_restore() {
