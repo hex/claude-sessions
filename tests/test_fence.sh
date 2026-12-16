@@ -142,13 +142,20 @@ _check_fence_settings() {
     assert_file_exists "$claim/fence.json" "atomic settings" || return 1
     assert_eq "--settings $claim/fence.json" "${_CS_CLAUDE_ARGS[*]}" "argv" || return 1
     assert_eq "$top:game/art/" "$CS_FENCE_TOP:$CS_FENCE_WRITES" "environment" || return 1
-    jq -e --arg m "$member" --arg g "$top/.git" --arg c "$claim/claim" '
+    local trees
+    trees=$(printf '%s\n' "$top"/.{g,G}{i,I}{t,T} "$member"/.{c,C}{l,L}{a,A}{u,U}{d,D}{e,E} \
+        "$member"/.{cS,Cs,CS} "$member/.cs/local/pre-open" "$member/.cs/claude-config" \
+        "$top/peer"/.{cs,cS,Cs,CS} "$SESSIONS_ROOT/studio"/.{cs,cS,Cs,CS}) || return 1
+    assert_eq true "$(jq --arg m "$member" '.permissions.deny | index("Write(/"+$m+"/.Claude/**)")!=null' "$claim/fence.json")" "deny mixed-case settings subtree" || return 1
+    jq -e --arg trees "$trees" --arg m "$member" --arg g "$top/.git" --arg c "$claim/claim" '
       .sandbox.enabled and .sandbox.failIfUnavailable and (.sandbox.allowUnsandboxedCommands == false)
       and (.sandbox|has("network")|not)
       and (.sandbox.filesystem.allowWrite == [$m+"/art",$m+"/.cs/memory",$m+"/.cs/plans",$m+"/.cs/local/job/requests"])
       and (.sandbox.filesystem.denyWrite as $d |
         ([$g,$m+"/.cs/local/pre-open",$m+"/.cs/claude-config",$m+"/.claude"] - $d == [])
-        and (.permissions.deny == [$d[] as $p | "Edit","Write","NotebookEdit" | .+"(/"+$p+")"]))
+        and ((.permissions.deny | sort) == ([
+          ($d[], ($trees | split("\n")[] | .+"/**")) as $p |
+          "Edit","Write","NotebookEdit" | .+"(/"+$p+")"] | sort)))
       and (.hooks.PreToolUse[0].matcher=="")
       and ([.hooks[][] | .hooks[].command | contains($c)] | all)' "$claim/fence.json" >/dev/null || return 1
 }
