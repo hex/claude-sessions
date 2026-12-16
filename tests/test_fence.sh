@@ -731,4 +731,21 @@ test_fence_skip_switches() (
 )
 
 run_test test_fence_skip_switches
+
+test_fence_stop_refusal() (
+    _fixture || return 1
+    _prepare_fence || return 1
+    cp "$claim/fence.launch" "$claim/fence.ready" || return 1
+    : > "$member/.cs/local/job/requests/request"
+    local out
+    printf '#!/bin/sh\nexit 1\n' > "$TEST_TMPDIR/pm/cs"
+    chmod +x "$TEST_TMPDIR/pm/cs" || return 1
+    out=$(_guard_event Stop '{"stop_hook_active":true}') || return 1
+    assert_eq "" "$out" "no repeated Stop block" || return 1
+    out=$(_guard_event Stop '{}') || return 1
+    assert_eq block "$(jq -r .decision <<< "$out")" "first refusal blocks" || return 1
+    assert_eq true "$(jq '.reason|fromjson|.diagnostic|length>0' <<< "$out")" "nonempty refusal" || return 1
+)
+
+run_test test_fence_stop_refusal
 report_results
