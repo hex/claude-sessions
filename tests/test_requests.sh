@@ -61,7 +61,10 @@ test_request_accept() (
     ln -s "$TEST_TMPDIR/original" "$slot/launch.1" || return 1
     if _accept_example; then return 1; fi
     cmp "$TEST_TMPDIR/original" "$journal/launch.1/request" || return 1
-    if _request_accept "$slot" "$top" launch stale 1 "$journal" studio/game; then return 1; fi
+    rc=0
+    out=$(_request_accept "$slot" "$top" launch stale 1 "$journal" studio/game 2>&1) || rc=$?
+    assert_eq "invalid envelope" "$out" "reject stale generation on regular input" || return 1
+    assert_eq 255 "$rc" "generation refusal exit" || return 1
 )
 
 run_test test_request_accept
