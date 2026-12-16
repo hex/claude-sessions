@@ -645,12 +645,34 @@ _request_owns_restore() {  # request directory, claim directory
         .launch==$launch and (.launch+"."+(.sequence|tostring))==$id' "$op/request" >/dev/null
 }
 
+_request_reviewable_restore() {
+    local op="$1" oid
+    _claim_listable "$op" && _claim_has "$op" intent && _claim_has "$op" plan &&
+        _claim_has "$op" request && [ ! -e "$op/recovered" ] && [ ! -L "$op/recovered" ] &&
+        { _claim_has "$op" applying.0 || _claim_has "$op" applied.0; } &&
+        oid=$(jq -er 'select(.action=="recover" and .verb=="restore") | .oid' "$op/request") &&
+        [ "$(<"$op/intent")" = "$oid" ]
+}
+
+_request_restore_advice() {
+    local job
+    _request_reviewable_restore "$1" || return 0
+    job=$(jq -er .job "$1/request") || return 1
+    printf 'Review HEAD and the files listed by cs -request-status in the owning session before running\ncs -commit-paths --job %s --accept-head\n' "$job" >&2
+}
+
 # Restore/discard seal follows successful compare-and-delete. Replay can
 # publish its receipt and release the checkout, never touch files or refs.
 _request_replay_recovery() {
     local store="$1" id op oid head
     id=$(cat "$store/recovering") && [[ "$id" =~ ^[a-zA-Z0-9_-]+\.[1-9][0-9]*$ ]] || return 1
     op="$store/requests/$id"
+    if _claim_has "$op" receipt && _request_reviewable_restore "$op" &&
+        _request_status "$store/requests" "${id%.*}" "${id##*.}" |
+            jq -e '.state=="reviewed-uncertain" and .head and .applied and .unverified and .remaining' >/dev/null; then
+        unlink "$store/recovering"
+        return
+    fi
     # A refusal can be durable before the runner releases the checkout.
     if [ -f "$op/receipt" ] && _request_untouched "$op" &&
         _request_status "$store/requests" "${id%.*}" "${id##*.}" | jq -e '.state=="completed" and .exit==1' >/dev/null; then
@@ -777,6 +799,7 @@ _request_run() (
     if [ -e "$_request_current/intent" ]; then
         if [ -f "$_request_current/plan" ]; then
             _request_codec progress "$slot" "$_request_top" "$launch" "$gen" "$seq" recover "$_request_current" >&2
+            _request_restore_advice "$_request_current"
         fi
         echo "uncertain operation $id requires review" >&2
         exit 1
@@ -798,6 +821,7 @@ _request_run() (
     if [ ! -f "$_request_current/receipt" ]; then
         if { [ -e "$_request_current/intent" ] && [ ! -f "$_request_current/recovered" ]; } || [ "$rc" -gt 5 ]; then
             cat "$_request_current/err" >&2
+            _request_restore_advice "$_request_current"
             _request_abort "operation incomplete, review required"
         fi
         head=$(head -1 "${_request_claim%/*}/head") || head=-

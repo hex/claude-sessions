@@ -98,7 +98,7 @@ _commit_paths_main() {
     _commit_paths_include_dirty=()
     _commit_paths_peers=()
     _commit_paths_fenced=""
-    local _commit_paths_closed=""
+    local _commit_paths_closed="" _commit_paths_restore=""
     _commit_paths_reviewed=""
     _commit_paths_operation=""
     _commit_paths_claim=""
@@ -281,6 +281,12 @@ _commit_paths_main() {
         fi
     done
 
+    if [ -n "$_commit_paths_restore" ]; then
+        [ ! -s "$tmp/named" ] || error "review the restore without naming commit paths"
+        _commit_paths_review_restore "$_commit_paths_restore" "$head" "$startref" ||
+            error "cannot record review of restore ${_commit_paths_restore##*/}"
+        return 0
+    fi
     cs_checkout_status "$top" "$tmp/before" || error "git status failed in $top"
 
     _commit_paths_paths < "$tmp/before" > "$tmp/changed"
@@ -1302,6 +1308,20 @@ _commit_paths_same_take() {
     IFS=$'\037' read -r group id <<< "$_commit_paths_job_names"
     _claim_matches_take "$_commit_paths_claim" "$_commit_paths_fenced" "$group" "$id" \
         "$_JOB_MEMBER" "$_commit_paths_top" "$_commit_paths_scratch/grants"
+}
+
+_commit_paths_review_restore() {
+    local op="$1" head="$2" branch="${3:-HEAD}" id="${1##*/}" receipt store="${1%/requests/*}"
+    local gen="$_commit_paths_fenced"
+    _commit_paths_same_take && [ "$(<"$store/recovering")" = "$id" ] || return 1
+    receipt=$(_request_codec progress "$op" "$_commit_paths_top" "${id%.*}" "$gen" "${id##*.}" recover "$op" |
+        jq -ce --arg head "$head" '.state="reviewed-uncertain" | .head=$head') || return 1
+    _commit_paths_head_is "$head" "$3" &&
+        _claim_record_head "$_commit_paths_claim_ref" "$head" "$branch" &&
+        cs_write_atomic "$_commit_paths_history/state" printf '%s\n%s\n%s\n' "$branch" "$head" "$gen" &&
+        _commit_paths_head_is "$head" "$3" && _request_once "$op/receipt" "$receipt" &&
+        _request_replay_recovery "$store" || return 1
+    printf 'Reviewed HEAD %s for restore %s. Nothing new was committed.\n' "$head" "$id"
 }
 
 # Record the operator's decision before clearing active. Repeating a
