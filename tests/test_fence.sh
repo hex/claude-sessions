@@ -415,6 +415,23 @@ test_fence_grant_names() (
 
 run_test test_fence_grant_names
 
+test_fence_unrelated_claim() (
+    _fixture || return 1
+    local broken="$SESSIONS_ROOT/.checkouts/999-999/fenced/zz@yy" rc=0 why
+    mkdir -p "$broken" || return 1
+    echo damaged > "$broken/claim"
+    _fence_launch_args plain "" || rc=$?
+    assert_eq 0 "$rc" "plain launch ignores unrelated claim" || return 1
+    _prepare_fence || rc=$?
+    assert_eq 0 "$rc" "fenced launch ignores unrelated claim" || return 1
+    echo damaged > "$claim/claim"
+    why=$(_fence_launch_args game "$ref" 2>&1) || rc=$?
+    assert_eq 1 "$rc" "reject own damaged claim" || return 1
+    [[ "$why" = *"$claim/claim"* ]] || return 1
+)
+
+run_test test_fence_unrelated_claim
+
 test_fence_reopen() (
     _fixture || return 1
     _prepare_fence || return 1
