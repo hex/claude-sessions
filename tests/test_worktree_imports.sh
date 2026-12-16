@@ -793,6 +793,21 @@ test_import_root_compressed_with_lock() {
     )
 }
 
+test_import_root_replay_normal_form() {
+    require_tool chflags || return $?
+    (
+        source "$SCRIPT_DIR/../lib/31-worktree-import.sh"
+        local src="$TEST_TMPDIR/source" dst="$TEST_TMPDIR/copy"
+        local composed=$'caf\xc3\xa9' decomposed=$'cafe\xcc\x81'
+        mkdir "$src" "$dst" || return 1
+        touch "$src/$composed" "$dst/$decomposed" || return 1
+        trap 'chflags nouchg "$src/$composed" "$dst/$decomposed"' EXIT
+        chflags uchg "$src/$composed" || return 1
+        _worktree_import_flags "$src" "$dst" || return 1
+        assert_eq uchg "$(stat -f %Sf "$dst/$decomposed")" "restore the lock on the decomposed name" || return 1
+    )
+}
+
 # Model a change between cp and replay without interposing on either command.
 test_import_root_replay_walks_copy() {
     require_tool chflags || return $?
@@ -1740,6 +1755,7 @@ run_test test_import_root_changed_names_in_decomposed_form_are_compared
 run_test test_import_root_locked_file_is_unlocked_before_the_removal
 run_test test_import_root_locked_metadata
 run_test test_import_root_compressed_with_lock
+run_test test_import_root_replay_normal_form
 run_test test_import_root_replay_walks_copy
 run_test test_import_root_record_the_feature_can_write_decides_nothing
 run_test test_import_root_with_a_directory_its_owner_cannot_write
