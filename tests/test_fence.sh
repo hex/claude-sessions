@@ -88,6 +88,26 @@ test_fence_policy() (
 
 run_test test_fence_policy
 
+test_fence_coverage_gaps() (
+    _fixture || return 1
+    local entry why rc=0
+    mkdir "$member/other" "$member/other copy" "$member/art/Ünicode" || return 1
+    touch "$member/other/x" "$member/artx" "$member/artx copy" || return 1
+    why=$(_fence_refusal game "$member" "$ref") || rc=$?
+    assert_eq 1 "$rc" "covered siblings and granted contents $why" || return 1
+
+    for entry in "art 2" Ünicode ".cs copy" "Ar 2" ".cs/local/job/requests copy"; do
+        mkdir "$member/$entry" && touch "$member/$entry/x" || return 1
+        rc=0
+        why=$(_fence_refusal game "$member" "$ref") || rc=$?
+        assert_eq "game: the fence cannot stop Bash writing to $member/$entry. Rename or move it, then launch again." "$why" "uncovered name $entry" || return 1
+        assert_eq 0 "$rc" "refuse $entry" || return 1
+        mv "$member/$entry" "$TEST_TMPDIR/case-${entry##*/}" || return 1
+    done
+)
+
+run_test test_fence_coverage_gaps
+
 _prepare_fence() {
     HOOKS_DEPLOY_DIR=$(cd "$SCRIPT_DIR/../hooks" && pwd -P) || return 1
     _CS_CLAUDE_ARGS=()
