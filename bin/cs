@@ -2684,7 +2684,7 @@ _cs_drop_prefix() {  # path prefix out_var
         IFS= read -r -d '' "$3" < <(env LC_ALL=C perl -e '
             print (index($ARGV[0],$ARGV[1])==0 ? substr($ARGV[0],length $ARGV[1]) : $ARGV[0]);
             print "\0";
-        ' -- "$1")
+        ' -- "$1" "$2")
     fi
 }
 
