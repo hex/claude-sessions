@@ -2539,6 +2539,7 @@ _recovery_setup() {
     CS_FENCE_GENERATION=$(_claim_generation "$history/studio@game") || return 1
     export CS_FENCE_GENERATION
     shadow=refs/worktree/cs/session/12345678-1234-1234-1234-123456789abc
+    export CS_REQUEST_SESSION="${shadow##*/}"
     base=$(git -C "$REPO" rev-parse HEAD)
     scope=$(printf '%s\0' ':(top,literal)code' ':(top,literal).cs/memory' ':(top,literal).cs/plans' | shasum -a 256)
     mkdir -p "$TEST_TMPDIR/pm"

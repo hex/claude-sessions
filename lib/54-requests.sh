@@ -118,7 +118,7 @@ _request_codec() {
             my ($session)=$msg =~ /^cs-session: ([a-fA-F0-9-]+)$/m;
             die "snapshot belongs to another conversation\n" unless defined $session &&
                 $ref eq "refs/worktree/cs/session/$session" &&
-                (!$ENV{CS_REQUEST_SESSION} || $session eq $ENV{CS_REQUEST_SESSION});
+                (!defined($op) || $session eq ($ENV{CS_REQUEST_SESSION} // ""));
             my ($base)=$msg =~ /^cs-base: ([0-9a-f]{40,64})$/m;
             die "missing snapshot base\n" unless $base && $base =~ /\A(?:[0-9a-f]{40}|[0-9a-f]{64})\z/;
             die "snapshot moved\n" unless git_read("rev-parse","--verify",$ref) eq "$oid\n";
