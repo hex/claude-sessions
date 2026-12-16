@@ -22591,10 +22591,23 @@ _request_codec() {
             return $buf;
         }
         sub regular {
-            my ($path)=@_;
+            my ($path,$receipt_dir)=@_;
             sysopen(my $fh,$path,O_RDONLY|O_NOFOLLOW|O_NONBLOCK) or die "missing or linked input\n";
             my @s=stat $fh;
-            die "invalid request file\n" unless @s && S_ISREG($s[2]) && $s[3]==1 && $s[4]==$<;
+            die "invalid request file\n" unless @s && S_ISREG($s[2]) && $s[4]==$<;
+            if ($s[3]!=1) {
+                # Only a protected receipt can retain its second staging
+                # name after link succeeded and before unlink ran.
+                die "invalid request file\n" unless defined $receipt_dir && $s[3]==2;
+                opendir my $dh,$receipt_dir or die;
+                my $matched=0;
+                for my $name (readdir $dh) {
+                    next unless $name =~ /\Areceipt\.tmp\.[A-Za-z0-9]{6}\z/;
+                    my @other=lstat "$receipt_dir/$name";
+                    $matched=1 if @other && $other[0]==$s[0] && $other[1]==$s[1];
+                }
+                die "unknown receipt alias\n" unless $matched || (stat $fh)[3]==1;
+            }
             return $fh;
         }
         sub paths {
@@ -22710,7 +22723,7 @@ _request_codec() {
             exit;
         }
         if ($mode eq "ack" || $mode eq "check-ack") {
-            my $receipt=bounded(regular("$args[0]/$id/receipt"));
+            my $receipt=bounded(regular("$args[0]/$id/receipt","$args[0]/$id"));
             die "foreign acknowledgement\n" unless $json->decode($receipt)->{operation} eq $id;
             my $token=Digest::SHA::sha256_hex($receipt);
             if ($mode eq "check-ack") {
