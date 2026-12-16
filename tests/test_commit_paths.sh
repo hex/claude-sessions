@@ -3249,4 +3249,16 @@ test_request_dir_removed() { _restore_race removed; }
 run_test test_request_raced
 run_test test_request_dir_removed
 
+test_request_hard_link_cli() (
+    _callback_setup || return 1
+    local id out rc=0
+    id="$(_claim_generation "$history/studio@game").1"
+    ln "$REPO/code/c.txt" "$REPO/code/alias" || return 1
+    out=$(printf 'code/alias\0' | _game_request -commit-paths --job studio/game -m game 2>&1) || rc=$?
+    assert_eq 1 "$rc" "hard link CLI status" || return 1
+    assert_eq "$id: hard links are not supported" "$out" "hard link CLI reason" || return 1
+)
+
+run_test test_request_hard_link_cli
+
 report_results
