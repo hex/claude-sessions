@@ -820,23 +820,30 @@ _cs_file_mode() {  # path
 # file removed, and returns the failing status. Callers that want a message
 # add it: hooks source this file, and `error` is cs's alone.
 # Usage: cs_write_atomic <dest> <command> [args...]
-# Bash can add escape bytes when trimming a name in a multibyte locale.
-# In hooks give only the helper process a byte locale. NUL delimiters
-# preserve trailing newlines. The retire itself takes the builtin path.
-_cs_split_first() {  # text delimiter left_var right_var
-    case ${LC_ALL:-} in
-        C|POSIX)
-            printf -v "$3" '%s' "${1%%"$2"*}"
-            printf -v "$4" '%s' "${1#*"$2"}" ;;
-        *)
-            { IFS= read -r -d '' "$3" && IFS= read -r -d '' "$4"; } < <(
-                env LC_ALL=C perl -e '
-                    my ($s,$sep)=@ARGV;
-                    my $i=index($s,$sep);
-                    print join("\0", $i<0 ? ($s,$s) : (substr($s,0,$i),substr($s,$i+length $sep))), "\0";
-                ' -- "$1" "$2"
-            ) ;;
+# Bash trims paths byte-exactly in C, POSIX and UTF-8. In other locales
+# (notably SJIS and GBK) it can insert escape bytes. Give only the child
+# utility a byte locale: changing locale in a forked bash can crash libintl.
+_cs_can_use_path_builtins() {
+    case ${LC_ALL:-${LC_CTYPE:-${LANG:-C}}} in
+        C|POSIX|[Uu][Tt][Ff]-8|[Uu][Tt][Ff]8|*.[Uu][Tt][Ff]-8|*.[Uu][Tt][Ff]8) return 0 ;;
+        *) return 1 ;;
     esac
+}
+
+# NUL delimiters on the child path preserve trailing newlines.
+_cs_split_first() {  # text delimiter left_var right_var
+    if _cs_can_use_path_builtins; then
+        printf -v "$3" '%s' "${1%%"$2"*}"
+        printf -v "$4" '%s' "${1#*"$2"}"
+    else
+        { IFS= read -r -d '' "$3" && IFS= read -r -d '' "$4"; } < <(
+            env LC_ALL=C perl -e '
+                my ($s,$sep)=@ARGV;
+                my $i=index($s,$sep);
+                print join("\0", $i<0 ? ($s,$s) : (substr($s,0,$i),substr($s,$i+length $sep))), "\0";
+            ' -- "$1" "$2"
+        )
+    fi
 }
 
 _cs_next_component() {  # path head_var tail_var
@@ -844,33 +851,33 @@ _cs_next_component() {  # path head_var tail_var
 }
 
 _cs_parent_path() {  # path out_var
-    case ${LC_ALL:-} in
-        C|POSIX) printf -v "$2" '%s' "${1%/*}" ;;
-        *) IFS= read -r -d '' "$2" < <(env LC_ALL=C perl -e '
+    if _cs_can_use_path_builtins; then
+        printf -v "$2" '%s' "${1%/*}"
+    else
+        IFS= read -r -d '' "$2" < <(env LC_ALL=C perl -e '
             $ARGV[0] =~ s{/[^/]*\z}{};
             print $ARGV[0], "\0";
-        ' -- "$1") ;;
-    esac
+        ' -- "$1")
+    fi
 }
 
 _cs_drop_prefix() {  # path prefix out_var
-    case ${LC_ALL:-} in
-        C|POSIX) printf -v "$3" '%s' "${1#"$2"}" ;;
-        *) IFS= read -r -d '' "$3" < <(env LC_ALL=C perl -e '
+    if _cs_can_use_path_builtins; then
+        printf -v "$3" '%s' "${1#"$2"}"
+    else
+        IFS= read -r -d '' "$3" < <(env LC_ALL=C perl -e '
             print (index($ARGV[0],$ARGV[1])==0 ? substr($ARGV[0],length $ARGV[1]) : $ARGV[0]);
             print "\0";
-        ' -- "$1" "$2") ;;
-    esac
+        ' -- "$1")
+    fi
 }
 
-# Bash 3.2 can insert escape bytes when trimming a multibyte path in SJIS
-# or GBK. Keep the builtin fast path in C. Elsewhere let env give just the
-# utility a byte locale: changing locale in a forked bash can crash libintl.
+# Avoid starting dirname and basename on each write in C, POSIX and UTF-8.
 _cs_path_dir() {  # path
-    case "${LC_ALL:-}" in
-        C|POSIX) ;;
-        *) env LC_ALL=C dirname -- "$1"; return ;;
-    esac
+    if ! _cs_can_use_path_builtins; then
+        env LC_ALL=C dirname -- "$1"
+        return
+    fi
     local p="$1"
     while [ "$p" != "${p%/}" ] && [ -n "${p%/}" ]; do p=${p%/}; done
     case "$p" in
@@ -883,10 +890,10 @@ _cs_path_dir() {  # path
     printf '%s\n' "${p:-/}"
 }
 _cs_path_base() {  # path
-    case "${LC_ALL:-}" in
-        C|POSIX) ;;
-        *) env LC_ALL=C basename -- "$1"; return ;;
-    esac
+    if ! _cs_can_use_path_builtins; then
+        env LC_ALL=C basename -- "$1"
+        return
+    fi
     local p="$1"
     while [ "$p" != "${p%/}" ] && [ -n "${p%/}" ]; do p=${p%/}; done
     case "$p" in
