@@ -2976,4 +2976,24 @@ test_request_unicode_restore() (
 )
 
 run_test test_request_unicode_restore
+
+test_request_filtered_restore() (
+    _recovery_setup || return 1
+    git -C "$REPO" config filter.case.clean 'tr a-z A-Z' || return 1
+    git -C "$REPO" config filter.case.smudge 'tr A-Z a-z' || return 1
+    echo 'code/* filter=case' > "$REPO/.gitattributes"
+    echo saved > "$REPO/code/c.txt"
+    GIT_INDEX_FILE="$TEST_TMPDIR/other" git -C "$REPO" read-tree HEAD || return 1
+    GIT_INDEX_FILE="$TEST_TMPDIR/other" git -C "$REPO" add code || return 1
+    _snapshot_request || return 1
+    echo c > "$REPO/code/c.txt"
+    _recover_cli restore >/dev/null || return 1
+    local out
+    out=$(_run_change game) || return 1
+    assert_eq 1 "$(jq -r .exit <<< "$out")" "refuse external restore filter" || return 1
+    assert_eq c "$(cat "$REPO/code/c.txt")" "leave filtered file intact" || return 1
+    assert_eq "$oid" "$(git -C "$REPO" rev-parse "$shadow")" "retain filtered snapshot" || return 1
+)
+
+run_test test_request_filtered_restore
 report_results
