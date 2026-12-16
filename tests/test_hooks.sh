@@ -6455,6 +6455,9 @@ test_stop_questions_spans() {
     _question_expect approve 'Use ``a ` Retry? Cancel?`` here.' inner || failed=1
     _question_expect block 'Use `` here. Which file? Which branch?' literal || failed=1
     _question_expect approve 'Use ````Retry? `` Cancel?```` here.' longer || failed=1
+    _question_expect block '```foo``` Which file? Which branch?' same-line || failed=1
+    _question_expect block $'```foo``` here.\nWhich file? Which branch?' next-line || failed=1
+    _question_expect approve $'```sh\nWhich file? Which branch?\n```' fenced || failed=1
     return "$failed"
 }
 
