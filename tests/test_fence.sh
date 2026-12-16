@@ -556,6 +556,26 @@ test_fence_settings_coverage() (
 
 run_test test_fence_settings_coverage
 
+test_fence_settings_sources() (
+    _fixture || return 1
+    local file="$HOME/.claude/remote-settings.json" why rc=0 flag arg
+    echo '{"disableAllHooks":true}' > "$file"
+    why=$(_fence_refusal game "$member" "$ref") || rc=$?
+    assert_eq 0 "$rc" "refuse disabled hooks in remote settings" || return 1
+    assert_eq "game: disableAllHooks in $file" "$why" "name remote settings" || return 1
+    echo '{}' > "$file"
+    for flag in --add-dir --settings --setting-sources; do
+        for arg in "$flag value" "$flag=value"; do
+            rc=0
+            why=$(CLAUDE_CODE_BIN="claude $arg" _fence_refusal game "$member" "$ref") || rc=$?
+            assert_eq 0 "$rc" "refuse $arg" || return 1
+            [[ "$why" = *"$flag"* ]] || return 1
+        done
+    done
+)
+
+run_test test_fence_settings_sources
+
 test_fence_tiers() (
     _fixture || return 1
     local file="$HOME/.claude/settings.json" rc=0 why key json
