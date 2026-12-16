@@ -2819,4 +2819,38 @@ SH
 )
 
 run_test test_request_partial_restore
+
+test_request_recovery_replay() (
+    _recovery_setup || return 1
+    local op="$journal/$CS_FENCE_GENERATION.1" out rc=0
+    echo saved > "$REPO/code/c.txt"
+    GIT_INDEX_FILE="$TEST_TMPDIR/other" git -C "$REPO" read-tree HEAD || return 1
+    GIT_INDEX_FILE="$TEST_TMPDIR/other" git -C "$REPO" add code/c.txt || return 1
+    _snapshot_request || return 1
+    echo c > "$REPO/code/c.txt"
+    _recover_cli restore >/dev/null || return 1
+    export REAL_LN
+    REAL_LN=$(type -P ln) || return 1
+    cat > "$TEST_TMPDIR/pm/ln" <<'SH'
+#!/bin/sh
+"$REAL_LN" "$@" || exit 1
+case "$3" in "$CS_SESSIONS_ROOT"/.checkouts/.operations/*/requests/*/recovered) kill -KILL "$PPID" ;; esac
+SH
+    chmod +x "$TEST_TMPDIR/pm/ln" || return 1
+    _run_change game >/dev/null 2>&1 || :
+    unlink "$TEST_TMPDIR/pm/ln" || return 1
+    assert_file_exists "$op/recovered" "sealed before delivery" || return 1
+    assert_not_exists "$op/receipt" "no delivery copy" || return 1
+    echo later > "$REPO/code/c.txt"
+    git -C "$REPO" update-ref "$shadow" "$base" || return 1
+    out=$(_run_change game) || rc=$?
+    assert_eq 0 "$rc" "deliver completed restore after interruption" || return 1
+    jq -e '.state=="completed" and .exit==0' <<< "$out" >/dev/null || return 1
+    assert_eq later "$(cat "$REPO/code/c.txt")" "never repeat restore" || return 1
+    assert_eq "$base" "$(git -C "$REPO" rev-parse "$shadow")" "new ref survives replay" || return 1
+    assert_not_exists "$(_receipt_store)/recovering" "repaired recovery marker" || return 1
+    assert_eq "$out" "$(_run_change game)" "immutable replay" || return 1
+)
+
+run_test test_request_recovery_replay
 report_results
