@@ -160,6 +160,7 @@ _request_codec() {
                     close $out or die;
                 }
             }
+            @names=() if $verb eq "discard";
             open my $plan,">","$op/plan" or die;
             print {$plan} $json->encode([map {[decode("UTF-8","$names[$_]",FB_CROAK),$modes[$_],proof($top,[$names[$_]])]} 0..$#names]) or die;
             close $plan or die;
@@ -538,6 +539,24 @@ _request_replay_recovery() {
         unlink "$store/recovering"
         return
     fi
+    # Only the owning launch may restart a recovery with no file effects.
+    if [ "$op" = "$_request_current" ] && [ ! -e "$op/recovered" ] &&
+        _claim_has "$op" intent && _claim_has "$op" plan && _claim_has "$op" request &&
+        [ ! -e "$op/applying.0" ] && [ ! -e "$op/applied.0" ] && [ ! -e "$op/receipt" ]; then
+        local verb shadow current
+        oid=$(jq -er .oid "$op/request") && [ "$(<"$op/intent")" = "$oid" ] &&
+            verb=$(jq -er .verb "$op/request") && shadow=$(jq -er .ref "$op/request") || return 1
+        if [ "$verb" = discard ]; then
+            current=$(git --git-dir="$_request_top/.git" for-each-ref --format='%(objectname)' "$shadow") || return 1
+            if [ -z "$current" ]; then
+                head=$(cat "$op/discard-head") && _request_once "$op/recovered" "$oid $head" || return 1
+            fi
+        fi
+        if [ ! -e "$op/recovered" ]; then
+            unlink "$op/intent" && unlink "$store/recovering"
+            return
+        fi
+    fi
     _claim_has "$op" recovered && _claim_has "$op" request && _claim_has "$op" intent &&
         read -r oid head < "$op/recovered" && [ -n "$head" ] &&
         [ "$(<"$op/intent")" = "$oid" ] &&
@@ -649,6 +668,9 @@ _request_restore() {
     [ ! -e "$store/recovering" ] || return 1
     _request_codec stage "$slot" "$_request_top" "$launch" "$gen" "$seq" recover "$op" "$_request_claim" "$1" 9>&- ||
         return 1
+    if [ "$verb" = discard ]; then
+        printf '%s\n' "$recorded_head" > "$op/discard-head" || return 1
+    fi
     _request_once "$store/recovering" "$id" && _request_begin "$op" "$oid" || return 1
     if [ "$verb" = restore ]; then
         _request_codec apply "$slot" "$_request_top" "$launch" "$gen" "$seq" recover "$op" || return 1
