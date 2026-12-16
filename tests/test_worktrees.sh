@@ -7082,11 +7082,17 @@ test_retire_name_helpers_keep_bytes() {
         env LC_ALL="$loc" "$BASH" -n "$SCRIPT_DIR/../hooks/cs-shared.sh" 2>/dev/null || continue
         got=$(env LC_ALL="$loc" "$BASH" -c '
             source "$1" || exit 1
-            _cs_path_dir "$2" && _cs_path_base "$2" && printf "%s\n" "$LC_ALL"
+            _cs_path_dir "$2" && _cs_path_base "$2" &&
+                _cs_parent_path "$2" parent && _cs_drop_prefix "$2" dir/ rest &&
+                _cs_split_first "$2" / head tail &&
+                printf "%s\n" "$parent" "$rest" "$head|$tail" "$LC_ALL"
         ' bash "$SCRIPT_DIR/../hooks/cs-shared.sh" "$path") || return 1
         assert_eq "dir/$name
 $name.md
-$loc" "$got" "$loc: directory, leaf and caller locale survive" || return 1
+dir/$name/$name.md//
+$name/$name.md///
+dir|$name/$name.md///
+$loc" "$got" "$loc: directory, leaf, parent, prefix, first component and caller locale survive" || return 1
         checked=1
     done
     [ "$checked" = 1 ] || return 77
