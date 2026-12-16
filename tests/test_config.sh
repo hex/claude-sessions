@@ -900,6 +900,9 @@ test_build_splices_the_fragment_into_the_status_line() {
     assert_eq "$(sed '/^# ABOUTME:/d' "$REPO/lib/03-config.sh" | sed '1{/^$/d;}')" \
         "$(awk '/^# >>> lib\/03-config.sh/{f=1;next} /^# <<< lib\/03-config.sh/{f=0} f' "$repo/bin/cs-statusline")" \
         "the block is lib/03-config.sh without its header" || return 1
+    assert_eq "$(sed '/^# ABOUTME:/d' "$REPO/lib/04-context-marks.sh" | sed '1{/^$/d;}')" \
+        "$(awk '/^# >>> lib\/04-context-marks.sh/{f=1;next} /^# <<< lib\/04-context-marks.sh/{f=0} f' "$repo/bin/cs-statusline")" \
+        "the block is lib/04-context-marks.sh without its header" || return 1
     [ -x "$repo/bin/cs-statusline" ] || { echo "  FAIL: the spliced status line lost its exec bit"; return 1; }
     assert_eq "$(cat "$REPO/bin/cs-statusline")" "$first" "the committed status line is the build's (run ./build.sh)" || return 1
     assert_eq "$(cat "$REPO/hooks/cs-config.sh")" "$(cat "$repo/hooks/cs-config.sh")" \
