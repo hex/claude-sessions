@@ -2853,4 +2853,37 @@ SH
 )
 
 run_test test_request_recovery_replay
+
+test_request_ack_interruption() (
+    _callback_setup || return 1
+    local gen op out rc=0
+    gen=$(_claim_generation "$history/studio@game") || return 1
+    op="$journal/$gen.1"
+    export REAL_LN
+    REAL_LN=$(type -P ln) || return 1
+    cat > "$TEST_TMPDIR/pm/ln" <<'SH'
+#!/bin/sh
+"$REAL_LN" "$@" || exit 1
+case "$3" in
+    "$CS_SESSIONS_ROOT"/.checkouts/.operations/*/requests/*/receipt|\
+    "$CS_SESSIONS_ROOT"/.checkouts/.operations/*/requests/*/ack) kill -KILL "$PPID" ;;
+esac
+SH
+    chmod +x "$TEST_TMPDIR/pm/ln" || return 1
+    _queue_change game art/a.txt 1 || return 1
+    _run_change game >/dev/null 2>&1 || :
+    assert_file_exists "$op/receipt" "receipt published before process exit" || return 1
+    _run_change game | jq -e '.exit==1' >/dev/null || return 1
+    out=$(_ack_change game 1) || rc=$?
+    assert_eq queued "$out" "receipt survives interrupted staging cleanup" || return 1
+    assert_eq 0 "$rc" "ack queued" || return 1
+    _run_change game >/dev/null 2>&1 || :
+    assert_file_exists "$op/ack" "acknowledgement retained" || return 1
+    unlink "$TEST_TMPDIR/pm/ln" || return 1
+    assert_eq idle "$(_game_request -request-status)" "new slot after lost ack response" || return 1
+    assert_eq 2 "$(_request_sequence "$journal" "$gen")" "one advance only" || return 1
+    assert_eq 1 "$(git -C "$REPO" rev-list --count HEAD)" "no effect on refusal" || return 1
+)
+
+run_test test_request_ack_interruption
 report_results
