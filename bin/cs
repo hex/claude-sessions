@@ -138,91 +138,91 @@ _CS_LOCAL_NAMES='
  long_valued longer lost lower lum m m1 m2
  m3 machine_id made made_cs made_info made_local mail_secs maildir
  mailed major malformed managed manager mark marked marker
- marks matches max max_5h max_attempts max_ctx max_fail max_len
- mb mcps_count mdir measure mem mem_dir member member_id
- members memo memory_path merge merge_feature merge_kick merge_status merged
- merged_names meta meta_dir meta_real metadata metas mid migrated
- mine minor misplaced missing mlabel mnt mod mod_file
- mod_srcs mode model modified more mounted move_rc moved
- moves msg mtime mutex n n1 n2 n_after
- n_differing n_done n_inbox n_items n_merged n_open n_parked name
- named names namespace narrative nc_esc nclaims near need
- nested new new_age new_canon new_content new_enc new_json new_uuid
- new_version newer newest newline next nl no_create_question no_hooks
- no_lock non_exec nonce not_integrated not_offered not_offered_file not_open not_utf8
- note notes notes_cache notes_kept notice noun now now_kb
- nowref nsum nver o occupied off offers_worktree offset
- oid old old_age old_enc old_head old_ifs old_memory_dir old_tools
- old_tree old_uuid one op open opened opts order
- org origin origin_file original original_backend orphan orphans os
- other other_top others ours out out5 out_l out_sum
- outcome output outside over overwrites own own_key own_part
- own_rest owned_dir owner owns_base p pad pad_len padding
- page pair pane parent parent_proj parents parsed part
- password past_frontmatter path paths paths_check pattern patterns payload
- pb pct peer peer_writes peers pending pending_handoff pending_ver
- perms_count person phys pid pidlist pinned pinned_keys placeholder_bytes
- placeholder_fill placeholder_open placeholders plain plan platform porcelain pos
- pq pre prefix prefix_real prefs present preserved prev
- prev_org previous prior prior_binding prior_color private probe probe_rc
- probe_status profile prog program proj proj_dir project prompt
- prompted prune ps_out pubfile public_handoff publication_lock published purge_err
- purge_rc qdir qualified query question queued quoted r
- r4 ra ran raw rc rc_file read_kc readable
- reader reading readme real real_dir real_path real_pwd real_root
- real_target reason reasons rec receipt recipient_args recipient_digest recipients_dir
- record record_path recorded recorded_head records redact_keys redact_values ref
- references refs refusal refuse refused regenerable registered rel
- relative releases_url relpath rem remaining remedy remote remote_flag
- remote_in_window remote_mode remote_version remove remove_err removed repair reply
- reply_parent reply_thread repo repo_name request rerun reset reset_epoch
- resolved response rest restore result results resume resume_flag
- resume_id retired review_id reviewer revocation_args rewrite rewritten rg
- rgb rgbs role root root_known root_p root_seen roots
- roster rot_id rotations rounds route row rows rpath
- rule rules run runner runs s said salt
- salt_tmp same saved sb scope script script_dir scrub
- sdir sealed search_files search_globs sec second secret_count secret_counts
- secret_indicator secret_word secrets secrets_json secrets_script secs section sections
- seed seen seen_names seen_vars seg segments segs selected
- self self_bin sender sent sentence sep seq service
- service_word session session_color session_dir session_link session_name session_real session_reals
- sessions sessions_root set sets settings settings_file settings_lock settled
- sha sha7 shadow shadow_sha shared shell shell_config shift
- should_store shown sid sig_tmp since size sizes skill
- skills_dir skip skipped slabel slot slrc slug snap
- snapshot snapshot_dir sorted source source_backend sources space span
- spare spawn spawn_dir spawn_kick spawner spec spelled spid
- split split_line sq src src_dev src_space src_version srclog
- srv stage staged staging stale stale_record stalls stamp
- stamped start start5 started startgone startref startw state
- state_file statements states status status_icon status_text statuses stayed
- staying stem step stop stops store store_real stored
- stored_names strip_name stripped stuck sub subbin subfolder submodules
- subrc suffix sum sums switched system sz t
- tab table tag tag_filter tags tail taken taken_ref
- taker tampered tarball target target_backend target_dir target_files targets
- task task_branch task_count tasks text them theme thread
- through tid tier timeline timeline_branch timeline_file timeout timer
- tip tips_rc title tmp tmpdir to todo tok
- token token_id tokens toks tool tools top total
- tracked tracked_tree_is_ours trailers transcript transcripts transport trash_cmd trash_err
- trash_paths trashed tree tries trimmed trip trusted try
- ts tty tui_bin tui_flags tui_output typed unattended unchanged
- uncopied unpinned unpinned_files unread unreadable unresolved unruled unsigned
- untargeted until untracked untracked_count untracked_listing untrusted unusable_age up
- update_arg update_cache_dir updated upper upto url usage use_age
- used user users_copies utf8_rc uuid v v1 v2
- val value value_max valued var var_name vault vault_locked
- ver verb verdict version via via_tmux w w1
- w2 w3 w5 wait waited wakes want warn
- was weight what when where wholesale why width
- window with_sig within witness witness_file wk woke word
- words wrap_w wrc writer writes written wt wt_base
- wt_base_dir wt_base_name wt_branch wt_common wt_count wt_dir wt_dirty wt_json
- wt_listing wt_name wt_real wt_root wt_shown wt_task wt_them wt_top
- wt_untracked x xy y y1 y2 yes zsh_completion_dirs
- zsh_dir
+ markers marks matches max max_5h max_attempts max_ctx max_fail
+ max_len mb mcps_count mdir measure mem mem_dir member
+ member_id members memo memory_path merge merge_feature merge_kick merge_status
+ merged merged_names meta meta_dir meta_real metadata metas mid
+ migrated mine minor misplaced missing mlabel mnt mod
+ mod_file mod_srcs mode model modified more mounted move_rc
+ moved moves msg mtime mutex n n1 n2
+ n_after n_differing n_done n_inbox n_items n_merged n_open n_parked
+ name named names namespace narrative nc_esc nclaims near
+ need nested new new_age new_canon new_content new_enc new_json
+ new_uuid new_version newer newest newline next nl no_create_question
+ no_hooks no_lock non_exec nonce not_integrated not_offered not_offered_file not_open
+ not_utf8 note notes notes_cache notes_kept notice noun now
+ now_kb nowref nsum nver o occupied off offers_worktree
+ offset oid old old_age old_enc old_head old_ifs old_memory_dir
+ old_tools old_tree old_uuid one op open opened opts
+ order org origin origin_file original original_backend orphan orphans
+ os other other_top others ours out out5 out_l
+ out_sum outcome output outside over overwrites own own_key
+ own_part own_rest owned_dir owner owns_base p pad pad_len
+ padding page pair pane parent parent_proj parents parsed
+ part password past_frontmatter path paths paths_check pattern patterns
+ payload pb pct peer peer_writes peers pending pending_handoff
+ pending_ver perms_count person phys pid pidlist pinned pinned_keys
+ placeholder_bytes placeholder_fill placeholder_open placeholders plain plan platform porcelain
+ pos pq pre prefix prefix_real prefs present preserved
+ prev prev_org previous prior prior_binding prior_color private probe
+ probe_rc probe_status profile prog program proj proj_dir project
+ prompt prompted prune ps_out pubfile public_handoff publication_lock published
+ purge_err purge_rc qdir qualified query question queued quoted
+ r r4 ra ran ranges raw rc rc_file
+ read_kc readable reader reading readme real real_dir real_path
+ real_pwd real_root real_target reason reasons rec receipt recipient_args
+ recipient_digest recipients_dir record record_path recorded recorded_head records redact_keys
+ redact_values ref references refs refusal refuse refused regenerable
+ registered rel relative releases_url relpath rem remaining remedy
+ remote remote_flag remote_in_window remote_mode remote_version remove remove_err removed
+ repair reply reply_parent reply_thread repo repo_name request rerun
+ reset reset_epoch resolved response rest restore result results
+ resume resume_flag resume_id retired review_id reviewer revocation_args rewrite
+ rewritten rg rgb rgbs role root root_known root_p
+ root_seen roots roster rot_id rotations rounds route row
+ rows rpath rule rules run runner runs s
+ said salt salt_tmp same saved sb scope script
+ script_dir scrub sdir sealed search_files search_globs sec second
+ secret_count secret_counts secret_indicator secret_word secrets secrets_json secrets_script secs
+ section sections seed seen seen_names seen_vars seg segments
+ segs selected self self_bin sender sent sentence sep
+ seq service service_word session session_color session_dir session_link session_name
+ session_real session_reals sessions sessions_root set sets settings settings_file
+ settings_lock settled sha sha7 shadow shadow_sha shared shell
+ shell_config shift should_store shown sid sig_tmp since size
+ sizes skill skills_dir skip skipped slabel slot slrc
+ slug snap snapshot snapshot_dir sorted source source_backend sources
+ space span spare spawn spawn_dir spawn_kick spawner spec
+ spelled spid split split_line sq src src_dev src_space
+ src_version srclog srv stage staged staging stale stale_record
+ stalls stamp stamped start start5 started startgone startref
+ startw state state_file statements states status status_icon status_text
+ statuses stayed staying stem step stop stops store
+ store_real stored stored_names strip_name stripped stuck sub subbin
+ subfolder submodules subrc suffix sum sums switched system
+ sz t tab table tag tag_filter tags tail
+ taken taken_ref taker tampered tarball target target_backend target_dir
+ target_files targets task task_branch task_count tasks text them
+ theme thread through tid tier timeline timeline_branch timeline_file
+ timeout timer tip tips_rc title tmp tmpdir to
+ todo tok token token_id tokens toks tool tools
+ top total tracked tracked_tree_is_ours trailers transcript transcripts transport
+ trash_cmd trash_err trash_paths trashed tree tries trimmed trip
+ trusted try ts tty tui_bin tui_flags tui_output typed
+ unattended unchanged uncopied unpinned unpinned_files unread unreadable unresolved
+ unruled unsigned untargeted until untracked untracked_count untracked_listing untrusted
+ unusable_age up update_arg update_cache_dir updated upper upto url
+ usage use_age used user users_copies utf8_rc uuid v
+ v1 v2 val value value_max valued var var_name
+ vault vault_locked ver verb verdict version via via_tmux
+ w w1 w2 w3 w5 wait waited wakes
+ want warn was weight what when where wholesale
+ why width window with_sig within witness witness_file wk
+ woke word words wrap_w wrc writer writes written
+ wt wt_base wt_base_dir wt_base_name wt_branch wt_common wt_count wt_dir
+ wt_dirty wt_json wt_listing wt_name wt_real wt_root wt_shown wt_task
+ wt_them wt_top wt_untracked x xy y y1 y2
+ yes zsh_completion_dirs zsh_dir
 '
 _cs_exported=$(compgen -e)
 for _cs_name in $_cs_exported; do
@@ -20396,8 +20396,12 @@ _commit_paths_review_restore() {
     local session folder
     session=$(_claim_taken_field "$_commit_paths_claim" session) && [ -n "$session" ] &&
         folder=$(cd -P -- "$SESSIONS_ROOT/$session" && pwd -P) || return 1
+    local diagnostic=""
+    if [ -f "$op/encoding" ] && [ ! -L "$op/encoding" ]; then
+        diagnostic=$(head -c 2048 "$op/encoding") || return 1
+    fi
     receipt=$(_request_codec progress "$folder/.cs/local/job/requests" "$_commit_paths_top" "${id%.*}" "$gen" "${id##*.}" recover "$op" |
-        jq -ce --arg head "$head" '.state="reviewed-uncertain" | .head=$head') || return 1
+        jq -ce --arg head "$head" --arg diagnostic "$diagnostic" '.state="reviewed-uncertain" | .head=$head | .diagnostic=$diagnostic') || return 1
     _commit_paths_head_is "$head" "$3" &&
         _claim_record_head "$_commit_paths_claim_ref" "$head" "$branch" &&
         cs_write_atomic "$_commit_paths_history/state" printf '%s\n%s\n%s\n' "$branch" "$head" "$gen" &&
@@ -22669,7 +22673,7 @@ _job_close() (  # group, id, asked outcome
 _request_codec() {
     local -a runner=(perl)
     case "$1" in
-        apply|cleanup) runner=(sandbox-exec -f "$8/restore${9:+.$9}.sb" perl) ;;
+        apply|cleanup|verify) runner=(sandbox-exec -f "$8/restore${9:+.$9}.sb" perl) ;;
     esac
     "${runner[@]}" -Mstrict -Mwarnings -MJSON::PP -MDigest::SHA -MFcntl=:DEFAULT,:mode -MCwd=realpath -MFile::Temp=tempfile -MEncode=decode,encode,FB_CROAK -e '
         my ($mode,$slot,$top,$launch,$gen,$seq,$action,@args)=@ARGV;
@@ -22716,7 +22720,7 @@ _request_codec() {
             return [map {decode("UTF-8",$_,FB_CROAK)} @p];
         }
         sub proof {
-            my ($root,$paths,$logical,$planned_mode)=@_;
+            my ($root,$paths,$logical,$planned_mode,$proofs)=@_;
             my $sha=Digest::SHA->new(256);
             for my $p (@$paths) {
                 die "invalid relative path\n" if ref($p) || $p =~ m{(?:^|/)(?:\.{0,2}|\.git)(?:/|$)|\0}i;
@@ -22728,16 +22732,21 @@ _request_codec() {
                     die "linked path\n" if -l $dir && ($dir ne $file || $action ne "commit");
                     $dir =~ s{/[^/]+\z}{} or die "invalid path ancestor\n";
                 }
-                $sha->add($json->encode($logical // $p));
+                my @observed=($json->encode($logical // $p));
                 if (-l $file) {
                     my $target=readlink($file);
                     die "cannot read link\n" unless defined $target;
-                    $sha->add("link",Digest::SHA::sha256($target));
-                    next;
+                    push @observed,"link",Digest::SHA::sha256($target);
+                } elsif (!-e $file) {
+                    die "cannot inspect $file: $!\n" unless $!{ENOENT};
+                    push @observed,"deleted";
+                } else {
+                    my $fh=regular($file);
+                    push @observed,$planned_mode // (stat $fh)[2],Digest::SHA->new(256)->addfile($fh)->digest;
                 }
-                if (!-e $file) { die "cannot inspect $file: $!\n" unless $!{ENOENT}; $sha->add("deleted"); next }
-                my $fh=regular($file);
-                $sha->add($planned_mode // (stat $fh)[2],Digest::SHA->new(256)->addfile($fh)->digest);
+                # The aggregate and each plan entry attest to the same read.
+                $sha->add(@observed);
+                push @$proofs,Digest::SHA::sha256_hex(@observed) if $proofs;
             }
             return $sha->hexdigest;
         }
@@ -22752,7 +22761,8 @@ _request_codec() {
             exit 1;
         };
         die "invalid slot\n" unless $launch =~ /\A[A-Za-z0-9_-]{1,128}\z/ && $seq =~ /\A[1-9][0-9]{0,8}\z/
-            && -d $slot && realpath($slot) eq $slot && -d $top && realpath($top) eq $top;
+            && -d $top && realpath($top) eq $top
+            && ($mode =~ /\A(?:cleanup|verify|progress)\z/ || (-d $slot && realpath($slot) eq $slot));
         my $dest="$slot/$id";
         my %r=(version=>1,launch=>$launch,generation=>$gen,sequence=>0+$seq,action=>$action);
         sub snapshot {
@@ -22906,14 +22916,15 @@ _request_codec() {
                 push @names,$name; push @blobs,$blob; push @modes,$bits;
             }
             die "recovery plan too large\n" if length($json->encode(\@names))+100*@names > $limit;
-            my $digest=proof($top,\@names);
+            my @proofs;
+            my $digest=proof($top,\@names,undef,undef,defined($op) ? \@proofs : undef);
             return $digest unless defined $op;
             die "current files changed\n" unless $digest eq $in->{digest};
             die "no restorable files, use discard\n" if !@names && $verb eq "restore";
             checkout_blobs($op,\@names,\@blobs) if $verb eq "restore";
             @names=() if $verb eq "discard";
             open my $plan,">","$op/plan" or die;
-            print {$plan} $json->encode([map {[decode("UTF-8","$names[$_]",FB_CROAK),$modes[$_],proof($top,[$names[$_]])]} 0..$#names]) or die;
+            print {$plan} $json->encode([map {[decode("UTF-8","$names[$_]",FB_CROAK),$modes[$_],$proofs[$_]]} 0..$#names]) or die;
             close $plan or die;
         }
         if ($mode eq "retire") {
@@ -22957,10 +22968,10 @@ _request_codec() {
             exit;
         }
         if ($mode eq "verify") {
-            my ($op)=@args;
+            my ($op,$first,$last)=@args;
             my $plan=$json->decode(bounded(regular("$op/plan")));
             exit 1 unless @$plan;
-            for my $i (0..$#$plan) {
+            for my $i (($first || 0)..$last) {
                 exit 1 unless -f "$op/applied.$i" && !-l "$op/applied.$i" &&
                     !-e "$op/applying.$i" && !-l "$op/applying.$i";
                 my ($name,$bits)=@{$plan->[$i]};
@@ -22991,18 +23002,22 @@ _request_codec() {
             syswrite($log,$record)==length($record) or die;
         }
         sub descend {
-            my ($parts,$name,$log)=@_;
+            my ($parts,$name,$log,$recorded)=@_;
             chdir "/" or die;
             my $depth=0;
             for my $part (@$parts) {
                 die "unsafe directory\n" if $part =~ /\A\.{0,2}\z/;
                 my $created=$log && !-e $part && mkdir $part;
                 my $parent;
-                sysopen($parent,$part,O_RDONLY|O_NOFOLLOW|O_NONBLOCK) &&
-                    -d $parent && chdir $parent or die "cannot open restore directory: $name\n";
+                unless (sysopen($parent,$part,O_RDONLY|O_NOFOLLOW|O_NONBLOCK)) {
+                    return 0 if $!{ENOENT} && $recorded && $recorded->{$depth};
+                    die "cannot open restore directory: $name\n";
+                }
+                -d $parent && chdir $parent or die "cannot open restore directory: $name\n";
                 remember($log,$depth,$parent) if $created;
                 ++$depth;
             }
+            return 1;
         }
         if ($mode eq "cleanup" || $mode eq "apply") {
             my ($op,$first,$last)=@args;
@@ -23018,10 +23033,11 @@ _request_codec() {
                 my $stage=".restore.$id.$i";
                 if ($mode eq "cleanup") {
                     my @records=split /\n/,bounded(regular($journal));
+                    my %recorded=map { (split / /)[0] => 1 } @records;
                     for (reverse @records) {
                         my ($depth,$dev,$ino)=split / /;
                         my $leaf=$depth==@parts ? $stage : $parts[$depth];
-                        descend([@parts[0..$depth-1]],$name);
+                        descend([@parts[0..$depth-1]],$name,undef,\%recorded) or next;
                         my @s=lstat $leaf;
                         next if !@s && $!{ENOENT};
                         die "restore stage replaced: $name\n" unless @s && $dev==$s[0] && $ino==$s[1];
@@ -23429,11 +23445,11 @@ _request_settle_intent() {
     if [ "$verb" = restore ]; then
         folder=$(cd -P -- "$SESSIONS_ROOT/$member" && pwd -P) || return 1
         local transport="$folder/.cs/local/job/requests"
-        _request_cleanup_stages "$op" "$top" "$transport" || return 1
+        _request_check_stages "$op" "$top" "$transport" cleanup || return 1
         if _request_untouched "$op"; then return 0; fi
         # Leave incomplete or changed plans for the marker-gated close
         # and manual review paths. Never replay a file write here.
-        _request_codec verify "$transport" "$top" "${id%.*}" - "${id##*.}" recover "$op" || return 0
+        _request_check_stages "$op" "$top" "$transport" verify || return 0
     else
         [ "$verb" = discard ] && _request_untouched "$op" || return 1
     fi
@@ -23619,34 +23635,57 @@ _request_run() (
     _request_status "$journal" "$launch" "$seq" || _request_abort "invalid receipt"
 )
 
-# This Mac compiled 6666 literal grants and rejected 6667. Leave
-# space for missing ancestors and compile every batch before taking intent.
+# Count the generated grants, including shared missing ancestors only once.
+# Freeze the ranges before intent because those ancestors can exist on replay.
 _request_profiles() {
-    local top="$1" op="$2" id="$3" count="$4" first=0 last suffix="" profile
+    local top="$1" op="$2" id="$3" count="$4" first=0 last suffix="" profile grants
+    : > "$op/batches" || return 1
     while [ "$first" -lt "$count" ]; do
         last=$((first+511))
         [ "$last" -lt "$count" ] || last=$((count-1))
         profile="$op/restore$suffix.sb"
-        _fence_commit_profile "$top" "$op" restore "$id" "$first" "$last" > "$profile" || return 1
+        while :; do
+            _fence_commit_profile "$top" "$op" restore "$id" "$first" "$last" > "$profile" || return 1
+            grants=$(grep -c '(literal ' "$profile") || return 1
+            [ "$grants" -gt 6666 ] || break
+            [ "$first" -lt "$last" ] || return 1
+            last=$(((first+last)/2))
+        done
         if ! sandbox-exec -f "$profile" /usr/bin/true 9>&-; then
-            echo "restore profile failed for files $first-$last of $count ($(wc -c < "$profile") bytes, $(grep -c '(literal ' "$profile") literal grants)" >&2
+            echo "restore profile failed for files $first-$last of $count ($(wc -c < "$profile") bytes, $grants literal grants)" >&2
             return 1
         fi
+        printf '%s %s\n' "$first" "$last" >> "$op/batches" || return 1
         first=$((last+1))
         suffix=".$first"
     done
 }
 
-_request_cleanup_stages() {
-    local op="$1" top="$2" slot="$3" marker i first id="${1##*/}"
-    for marker in "$op"/staging.*; do
-        [ -e "$marker" ] || continue
-        i=${marker##*.}
-        [[ "$i" =~ ^[0-9]{1,6}$ ]] || return 1
-        first=$((i/512*512))
-        [ "$first" != 0 ] || first=""
-        _request_codec cleanup "$slot" "$top" "${id%.*}" - "${id##*.}" recover "$op" "$first" "$i" || return 1
-    done
+# Preexisting intents used consecutive groups of 512 without a range file.
+_request_batches() {
+    if [ -e "$1/batches" ] || [ -L "$1/batches" ]; then
+        [ -f "$1/batches" ] && [ ! -L "$1/batches" ] && cat "$1/batches"
+    else
+        jq -r 'length as $n | range(0;$n;512) | "\(.) \([.+511,$n-1]|min)"' "$1/plan"
+    fi
+}
+
+_request_check_stages() {
+    local op="$1" top="$2" slot="$3" mode="$4" id="${1##*/}"
+    local first last next=0 ranges count batch=""
+    if [ "$mode" = cleanup ]; then
+        local -a markers=("$op"/staging.*)
+        [ -e "${markers[0]:-}" ] || return 0
+    fi
+    ranges=$(_request_batches "$op") && count=$(jq -er length "$op/plan") || return 1
+    while read -r first last; do
+        [ "$first" = "$next" ] && [[ "$last" =~ ^[0-9]{1,6}$ ]] &&
+            [ "$last" -ge "$first" ] && [ "$last" -lt "$count" ] || return 1
+        _request_codec "$mode" "$slot" "$top" "${id%.*}" - "${id##*.}" recover "$op" "$batch" "$last" || return 1
+        next=$((last+1))
+        batch=$next
+    done <<< "$ranges"
+    [ "$next" = "$count" ]
 }
 
 _request_restore() {
@@ -23657,7 +23696,7 @@ _request_restore() {
     [ ! -e "$store/recovering" ] || return 1
     _request_codec stage "$slot" "$_request_top" "$launch" "$gen" "$seq" recover "$op" "$_request_claim" "$1" 9>&- ||
         return 1
-    local count first=0 last batch="" status
+    local count first last batch="" status
     if [ "$verb" = restore ]; then
         count=$(jq -er length "$op/plan") && [ "$count" -gt 0 ] &&
             _request_profiles "$_request_top" "$op" "$id" "$count" || return 1
@@ -23665,22 +23704,21 @@ _request_restore() {
     printf '%s\n' "$recorded_head" > "$op/recovery-head" || return 1
     _request_once "$store/recovering" "$id" && _request_begin "$op" "$oid" || return 1
     if [ "$verb" = restore ]; then
-        while [ "$first" -lt "$count" ]; do
-            last=$((first+511))
-            [ "$last" -lt "$count" ] || last=$((count-1))
+        while read -r first last; do
+            [ "$first" = "${batch:-0}" ] && [ "$last" -ge "$first" ] && [ "$last" -lt "$count" ] || return 1
             status=0
             _request_codec apply "$slot" "$_request_top" "$launch" "$gen" "$seq" recover "$op" "$batch" "$last" || status=$?
             if [ "$status" != 0 ]; then
-                _request_cleanup_stages "$op" "$_request_top" "$slot" || return 1
+                _request_check_stages "$op" "$_request_top" "$slot" cleanup || return 1
                 { [ "$status" -lt 128 ] || [ "$status" -eq 255 ]; } && _request_untouched "$op" || return 1
                 _request_finish "$op" 1 - "$recorded_head" "$(head -c 2048 "$op/err")" &&
                     _request_replay_recovery "$store"
                 return
             fi
             _claim_has "$op" "applied.$last" || return 1
-            first=$((last+1))
-            batch=$first
-        done
+            batch=$((last+1))
+        done < "$op/batches"
+        [ "$batch" = "$count" ] || return 1
     fi
     git --git-dir="$_request_top/.git" --work-tree="$_request_top" update-ref -d "$shadow" "$oid" 9>&- &&
         _request_once "$op/recovered" "$oid $recorded_head"

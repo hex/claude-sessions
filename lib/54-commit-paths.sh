@@ -1321,8 +1321,12 @@ _commit_paths_review_restore() {
     local session folder
     session=$(_claim_taken_field "$_commit_paths_claim" session) && [ -n "$session" ] &&
         folder=$(cd -P -- "$SESSIONS_ROOT/$session" && pwd -P) || return 1
+    local diagnostic=""
+    if [ -f "$op/encoding" ] && [ ! -L "$op/encoding" ]; then
+        diagnostic=$(head -c 2048 "$op/encoding") || return 1
+    fi
     receipt=$(_request_codec progress "$folder/.cs/local/job/requests" "$_commit_paths_top" "${id%.*}" "$gen" "${id##*.}" recover "$op" |
-        jq -ce --arg head "$head" '.state="reviewed-uncertain" | .head=$head') || return 1
+        jq -ce --arg head "$head" --arg diagnostic "$diagnostic" '.state="reviewed-uncertain" | .head=$head | .diagnostic=$diagnostic') || return 1
     _commit_paths_head_is "$head" "$3" &&
         _claim_record_head "$_commit_paths_claim_ref" "$head" "$branch" &&
         cs_write_atomic "$_commit_paths_history/state" printf '%s\n%s\n%s\n' "$branch" "$head" "$gen" &&
