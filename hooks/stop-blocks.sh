@@ -3907,54 +3907,78 @@ if [ "$MAIL_FRESH" = 1 ]; then
 fi
 
 # Only an attended lead reaches this check, after every other Stop block.
-# Store message digests in .cs/local. A dash consumes the one-Stop pause
-# after this check blocks, independent of other hooks setting stop_hook_active.
 _stop_questions() {
+    # A finished run leaves its folder until removed. Even a later attended
+    # session skips this check while it remains, which is the safer direction.
     [ "$HOOK_EVENT" = Stop ] && [ "${CS_STOP_QUESTIONS:-}" = 1 ] &&
         [ ! -e "$RUN_DIR" ] && [ ! -L "$RUN_DIR" ] && _mail_is_lead || return 1
-    local state="$LOCAL/stop-questions.$SESSION_ID"
+    local state="$LOCAL/stop-questions"
     [ ! -L "$state" ] && { [ ! -e "$state" ] || [ -f "$state" ]; } || return 1
+    command -v _cs_refuses_write >/dev/null 2>&1 || return 1
+    _cs_refuses_write _stop_questions "$state" && return 1
     printf '%s' "$INPUT" | jq -jr '(.last_assistant_message | strings) // ""' 2>/dev/null |
-        cs_append_inside "$state" perl -MDigest::SHA=sha256_hex -MFcntl=:flock -e '
+        perl -MDigest::SHA=sha256_hex -MFcntl=:flock,:DEFAULT -MFile::Temp=tempfile -e '
             use strict;
-            my ($state,$id)=@ARGV;
+            my ($dir,$state,$id)=@ARGV;
             my $msg=do { local $/; <STDIN> } // "";
             my (@tail,$fence);
             for (split /\r?\n/,$msg) {
                 if ($fence) {
-                    my $char=substr($fence,0,1);
-                    undef $fence if /^\s*\Q$fence\E$char*\s*$/;
+                    undef $fence if /^\s*(\x60{3,}|~{3,})\s*$/
+                        && length($1)>=length($fence) && substr($1,0,1) eq substr($fence,0,1);
                     next;
                 }
-                next if /^\s*(?:>|$)/;
+                next if /^\s*(?:[>|]|$)/;
                 if (/^\s*(\x60{3,}|~{3,})/) { $fence=$1; next }
+                # Each span stops at the next delimiter, even for unmatched
+                # opening curly quotes. Collapse runs before matching phrases.
+                utf8::decode($_);
+                s/\x60[^\x60]*\x60|"[^"]*"|\x{201c}[^\x{201c}\x{201d}]*\x{201d}/ /g;
+                s/\s+/ /g;
+                next if /^ *$/;
                 push @tail,$_;
                 shift @tail if @tail>8;
             }
             my $text=join("\n",@tail);
-            my $questions=()=$text =~ /\?+["\x27\x60*)\]]*(?=\s|$)/g;
+            $text =~ s/\?+/?/g;
+            my $questions=()=$text =~ /\?["\x27\x60*_)\]]*(?=\s|$)/g;
             my $ask=$questions>=2 || ($text !~ /\?/ && $text =~ /
-                (?:^|[.!:]\s+) \s* (?:[-*+]|\d+[.)])? \s* [*_]* (?:please\s+)?
-                (?: tell\h+me\h+(?:which|what)\b | let\h+me\h+know\h+which\b
-                  | waiting\h+on\h+your\h+(?:\w+\h+){0,3}answers?\b
-                  | reply\h+(?:as|with)\b | your\h+call (?=[*_.!:,\s]*$) )
+                (?:^|[.!:]\h) \h? (?:[-*+]|\d+[.)])? \h? [*_]* (?:please\h)?
+                (?: tell\h me\h (?:which|what)\b | let\h me\h know\h which\b
+                  | waiting\h on\h your\h (?:\w+\h){0,3}answers?\b
+                  | reply\h (?:as|with)\b | your\h call\b )
             /imx);
 
-            # Serialize the replay check and append across simultaneous Stops.
-            flock(STDOUT,LOCK_EX|LOCK_NB) or exit 1;
-            open my $in,"<",$state or exit 1;
+            # Lock the directory across atomic replacement. Keep one row per
+            # block: conversation, message digest, pause still owed (1 or 0).
+            exit 1 if !$ask && !-e $state;
+            open my $lock,"<",$dir or exit 1;
+            flock($lock,LOCK_EX|LOCK_NB) or exit 1;
             my $hash=sha256_hex($id,"\0",$msg);
-            my ($seen,$last);
-            while (<$in>) {
-                chomp;
-                $seen=1 if $_ eq $hash;
-                $last=$_;
-            }
-            if ($last && $last ne "-") { print "-\n"; exit 1 }
-            exit 1 unless $ask && !$seen;
-            print "$hash\n" or exit 1;
-            close STDOUT or exit 1;
-        ' "$state" "$SESSION_ID"
+            my (@rows,$pause);
+            if (sysopen(my $in,$state,O_RDONLY|O_NOFOLLOW|O_NONBLOCK)) {
+                exit 1 unless -f $in;
+                while (<$in>) {
+                    next unless /\A([A-Za-z0-9_-]*)\t([a-f0-9]{64})\t([01])\n\z/;
+                    # Replaying the same Stop must not spend the pause.
+                    exit 1 if $1 eq $id && $2 eq $hash;
+                    push @rows,$_;
+                    $pause=\$rows[-1] if $1 eq $id && $3;
+                }
+                close $in or exit 1;
+            } elsif (!$!{ENOENT}) { exit 1 }
+            if ($pause) {
+                $$pause =~ s/1\n\z/0\n/;
+            } elsif ($ask) {
+                push @rows,"$id\t$hash\t1\n";
+            } else { exit 1 }
+            splice @rows,0,@rows-32 if @rows>32;
+            my ($out,$tmp)=tempfile(".questions.XXXXXX",DIR=>$dir,UNLINK=>1);
+            print {$out} @rows or exit 1;
+            close $out or exit 1;
+            rename $tmp,$state or exit 1;
+            exit($pause ? 1 : 0);
+        ' "$LOCAL" "$state" "$SESSION_ID"
 }
 if _stop_questions; then
     _stop_block "Your message asks the user for input in prose. Ask now with AskUserQuestion. Give 2 to 4 options with the recommended one first and allow free text through Other. Then continue."
