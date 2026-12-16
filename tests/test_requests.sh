@@ -48,6 +48,14 @@ test_request_slot() (
 
 run_test test_request_slot
 
+test_request_hard_link() (
+    ln "$top/item" "$top/alias" || return 1
+    _expect_request_error 1 "launch.1: hard links are not supported" _submit_example || return 1
+    assert_not_exists "$slot/launch.1" "no hard-linked input published" || return 1
+)
+
+run_test test_request_hard_link
+
 _accept_example() {
     _request_accept "$slot" "$top" launch gen 1 "$journal" studio/game
 }
