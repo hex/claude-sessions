@@ -6267,4 +6267,116 @@ run_test test_advisor_nudge_stays_silent_for_a_teammate
 
 run_test test_session_start_names_both_addresses_of_a_feature_session
 
+# Exercise the real Stop and its verdict, including settings read from disk.
+_question_setup() {
+    mkdir -p "$TEST_TMPDIR/home" "$TEST_TMPDIR/sessions"
+    echo CS_STOP_QUESTIONS=1 > "$CLAUDE_SESSION_META_DIR/local/config"
+}
+
+_question_stop() (  # message, conversation, optional agent
+    export HOME="$TEST_TMPDIR/home" XDG_CONFIG_HOME="$TEST_TMPDIR/config"
+    export CS_SESSIONS_ROOT="$TEST_TMPDIR/sessions" CS_LEAD_PID="${CS_LEAD_PID-$$}" CLAUDE_PID="${CLAUDE_PID-$$}"
+    unset CS_STOP_QUESTIONS CS_NO_MAIL_WAKE
+    jq -nc --arg msg "$1" --arg id "$2" --arg agent "${3:-}" \
+        '{hook_event_name:"Stop",session_id:$id,last_assistant_message:$msg,agent_id:$agent,stop_hook_active:true}' |
+        "$BASH" "$HOOKS_DIR/stop-blocks.sh"
+)
+
+_question_expect() {
+    local expected="$1" out
+    shift
+    out=$(_question_stop "$@") || return 1
+    assert_eq "$expected" "$(jq -r .decision <<< "$out")" "$2: $1" || return 1
+    if [ "$expected" = block ]; then
+        assert_output_contains "$out" "AskUserQuestion" "route prose through the tool" || return 1
+    fi
+}
+
+test_stop_questions_setting() {
+    _question_setup
+    local config="$CLAUDE_SESSION_META_DIR/local/config" msg="Which file? Which branch?"
+    unlink "$config"
+    _question_expect approve "$msg" default || return 1
+    echo CS_STOP_QUESTIONS=0 > "$config"
+    _question_expect approve "$msg" disabled || return 1
+    echo CS_STOP_QUESTIONS=1 > "$config"
+    _question_expect block "$msg" enabled || return 1
+    assert_eq block "$(cut -d' ' -f2 "$CLAUDE_SESSION_META_DIR/local/stop-verdict")" "notices see block" || return 1
+}
+
+test_stop_questions_prose() {
+    _question_setup
+    _question_expect approve "Tell me which one? Your call." single || return 1
+    _question_expect approve "Ready??" punctuation || return 1
+    _question_expect approve "See example.com/?a=1 and example.com/?b=2" urls || return 1
+    _question_expect approve $'Old? Older?\n1\n2\n3\n4\n5\n6\n7\n8' outside || return 1
+    _question_expect approve $'One?\n> Two?\n  > Three?\n```js\nFour?\n```\n~~~\nFive?\n~~~' quoted || return 1
+    _question_expect block $'One?\n\n> quote\n```\n1\n2\n3\n4\n5\n6\n7\n8\n```\n2\n3\n4\n5\n6\n7\nTwo?' eighth || return 1
+    _question_expect block 'Which file? **Which branch?**' inline || return 1
+}
+
+test_stop_questions_phrases() {
+    _question_setup
+    local hit miss i=0 rc=0
+    while IFS='|' read -r hit miss; do
+        i=$((i+1))
+        _question_expect approve "$miss" "miss-$i" || rc=1
+        _question_expect block "$hit" "hit-$i" || rc=1
+    done <<'PHRASES'
+Tell me which step differs.|The logs tell me which step differs.
+TELL ME WHAT failed.|Tell me whatever happens.
+Let me know which version.|Let me know when ready.
+Waiting on your three answers.|Waiting on your build.
+Waiting on your answer.|Waiting on your answering service.
+Reply as a list.|The reply as written is clear.
+Reply with a number.|Reply without formatting.
+Your call.|Your callback ran.
+PHRASES
+    return "$rc"
+}
+
+test_stop_questions_guests() {
+    _question_setup
+    local msg="One? Two?"
+    _question_expect approve "$msg" subagent agent || return 1
+    CS_LEAD_PID="" CLAUDE_PID="" _question_expect approve "$msg" standalone || return 1
+    CS_LEAD_PID=1 CLAUDE_PID=2 _question_expect approve "$msg" nested || return 1
+    mkdir "$TEST_TMPDIR/bin"
+    printf '%s\n' '#!/bin/sh' 'echo "claude --agent-id 1 --agent-name alice --team-name team"' > "$TEST_TMPDIR/bin/ps"
+    chmod +x "$TEST_TMPDIR/bin/ps"
+    PATH="$TEST_TMPDIR/bin:$PATH" CS_LEAD_PID="" _question_expect approve "$msg" teammate || return 1
+    mkdir -p "$TEST_TMPDIR/sessions/.unattended/$CLAUDE_SESSION_NAME"
+    _question_expect approve "$msg" unattended || return 1
+}
+
+test_stop_questions_repeat() {
+    _question_setup
+    _question_expect block "One? Two?" first || return 1
+    _question_expect approve "Three? Four?" first || return 1
+    _question_expect approve "One? Two?" first || return 1
+    _question_expect block "Five? Six?" first || return 1
+    _question_expect approve "Done." first || return 1
+    _question_expect approve "One? Two?" first || return 1
+    _question_expect block "One? Two?" second || return 1
+}
+
+test_stop_questions_mail_first() {
+    _question_setup
+    local mail="$CLAUDE_SESSION_META_DIR/local/mail/new" out
+    mkdir -p "$mail"
+    echo '{"from":"alice","body":"hi"}' > "$mail/1.json"
+    out=$(_question_stop "One? Two?" mail) || return 1
+    assert_eq block "$(jq -r .decision <<< "$out")" "mail blocks" || return 1
+    assert_output_contains "$out" "Unread cross-session mail" "mail wins" || return 1
+    assert_output_not_contains "$out" "AskUserQuestion" "one reason only" || return 1
+    _question_expect block "One? Two?" mail || return 1
+}
+
+run_test test_stop_questions_setting
+run_test test_stop_questions_prose
+run_test test_stop_questions_phrases
+run_test test_stop_questions_guests
+run_test test_stop_questions_repeat
+run_test test_stop_questions_mail_first
+
 report_results
