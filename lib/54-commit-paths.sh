@@ -243,7 +243,7 @@ _commit_paths_main() {
         : > "$tmp/snapshot"
     elif [ -n "$_commit_paths_claim" ]; then
         if [ -n "$_commit_paths_fenced" ]; then
-            _claim_resume_operation "${_commit_paths_claim_ref%%/*}" "$accept_head" "" "$_commit_paths_history"
+            _claim_resume_operation "${_commit_paths_claim_ref%%/*}" "$accept_head" "" "$_commit_paths_history" "" "$_commit_paths_claim"
         fi
         _commit_paths_job_facts "$accept_shared" "$accept_head"
         since="$_commit_paths_job_since"

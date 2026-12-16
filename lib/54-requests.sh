@@ -174,7 +174,26 @@ _request_codec() {
             close $attrs or die;
             batch_input($op,$index);
             system(@git,"update-index","-z","--index-info")==0 or die "cannot prepare restore index\n";
-            system(@git,"checkout-index","--all")==0 or die "cannot convert snapshot files\n";
+            # Git can write fallback bytes and report an encoding error
+            # even on success. Translate its private names while we still
+            # have the mapping and keep the warning across interrupted seals.
+            my $pid=open(my $messages,"-|");
+            die "cannot start checkout-index: $!\n" unless defined $pid;
+            if (!$pid) {
+                open STDERR,">&",\*STDOUT or die;
+                exec @git,"checkout-index","--all" or die;
+            }
+            my $warning="";
+            while (my $line=<$messages>) {
+                if ($line =~ s/\A(error: failed to encode \x27)blob\.(\d+)(\x27 from )/$1$names->[$2]$3/) {
+                    $warning.=substr($line,0,2048-length $warning) if length($warning)<2048;
+                }
+                print STDERR $line;
+            }
+            close $messages or die "cannot convert snapshot files\n";
+            open my $diag,">","$op/encoding" or die;
+            print {$diag} $warning or die;
+            close $diag or die;
             for my $i (0..$#$names) {
                 rename("$work/blob.$i","$op/blob.$i") or die "cannot stage $names->[$i]: $!\n";
             }
@@ -815,7 +834,12 @@ _request_replay_recovery() {
         jq -e --arg oid "$oid" --arg id "$id" '.action=="recover" and .oid==$oid and
             (.launch+"."+(.sequence|tostring))==$id' "$op/request" >/dev/null || return 1
     if [ ! -e "$op/receipt" ]; then
-        _request_finish "$op" 0 - "$head" "" || return 1
+        local diagnostic=""
+        if _claim_has "$op" encoding; then
+            diagnostic=$(head -c 2048 "$op/encoding") || return 1
+        fi
+        _request_finish "$op" 0 - "$head" "$diagnostic" || return 1
+        if [ -n "$diagnostic" ]; then printf '%s\n' "$diagnostic" >&2; fi
     fi
     _request_status "$store/requests" "${id%.*}" "${id##*.}" |
         jq -e --arg head "$head" '.exit==0 and .head==$head' >/dev/null &&
@@ -883,7 +907,7 @@ _request_run() (
         _request_bind_active "$active" || _request_abort "cannot bind active operation"
     fi
     if [ -n "$active" ] && [ -f "$active/completion" ] && [ ! -f "$active/unresolved" ]; then
-        _claim_resume_operation "$key"
+        _claim_resume_operation "$key" "" "" "" "" "$_request_claim"
     fi
     if [ -f "$_request_current/intent" ] && [ ! -e "$_request_current/receipt" ]; then
         _request_rebuild "$store" "$_request_current" || :

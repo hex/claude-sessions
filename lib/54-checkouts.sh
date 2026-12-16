@@ -1533,14 +1533,14 @@ _claim_member_pending() {  # member -> active parked operation
 
 # Called with the checkout commit lock held. Replay complete images even
 # when the new caller belongs to a different generation or another job.
-_claim_resume_operation() {  # checkout key, [accept head], [no lock], [commit history]
-    local op store id
+_claim_resume_operation() {  # checkout key, accept head, no lock, history, close outcome, claim folder
+    local op store id claim="${6:-}"
     if [ -e "$SESSIONS_ROOT/.checkouts/.operations/$1/recovering" ]; then
         local closing="" owner=""
         [ -z "${3:-}" ] || error "interrupted recovery in checkout $1 requires review"
-        # Only job-close supplies its locked claim and requested outcome.
-        if [ "${FUNCNAME[1]:-}" = _job_close ] && [ -n "${_CS_LOCK_HELD:-}" ]; then
-            case "${asked:?}" in abandoned|failed) closing="${asked:?}"; owner="${dir:?}" ;; esac
+        # Only job-close supplies an outcome. A claim alone cannot cancel.
+        if [ -n "$claim" ] && [ -n "${_CS_LOCK_HELD:-}" ]; then
+            case "${5:-}" in abandoned|failed) closing="$5"; owner="$claim" ;; esac
         fi
         store=$(_claim_operation_store "$1") || error "cannot read recovery store for $1"
         id=$(cat "$store/recovering") && [[ "$id" =~ ^[a-zA-Z0-9_-]+\.[1-9][0-9]*$ ]] ||
@@ -1549,7 +1549,7 @@ _claim_resume_operation() {  # checkout key, [accept head], [no lock], [commit h
         if ! _request_replay_recovery "$store" "$closing" "$owner"; then
             if [ -n "${2:-}" ] && [ -n "${4:-}" ] && [ -z "${_request_current:-}" ] &&
                 [ ! -e "$store/active" ] && [ ! -L "$store/active" ] &&
-                _request_reviewable_restore "$op" && _request_owns_restore "$op" "${_commit_paths_claim:?}"; then
+                [ -n "$claim" ] && _request_reviewable_restore "$op" && _request_owns_restore "$op" "$claim"; then
                 _commit_paths_restore="$op"
                 return 0
             fi
@@ -1559,7 +1559,7 @@ _claim_resume_operation() {  # checkout key, [accept head], [no lock], [commit h
             _request_restore_advice "$op"
             error "interrupted recovery in checkout $1 requires review"
         elif [ -n "${2:-}" ] && [ -n "${4:-}" ] && [ -z "${_request_current:-}" ] &&
-            _claim_has "$op" receipt && [ "$(_claim_taken_field "${_commit_paths_claim:?}" launch)" = "${id%.*}" ]; then
+            [ -n "$claim" ] && _claim_has "$op" receipt && [ "$(_claim_taken_field "$claim" launch)" = "${id%.*}" ]; then
             _commit_paths_settled="$id"
         fi
     fi
@@ -1618,7 +1618,7 @@ _claim_take_fenced() (  # ref, group, id, route, session, generation, [launch]
     local pending
     pending=$(_claim_member_pending "$5") || exit 1
     [ -z "$pending" ] || _claim_operation_refusal "$pending"
-    _claim_resume_operation "${1%%/*}"
+    _claim_resume_operation "${1%%/*}" "" "" "" "" "$dir"
     generation=$(_claim_generation "$dir") || error "cannot verify the generation of $2/$3"
     [ "$generation" = "${6:-}" ] && grep -Fxq "generation: $generation" "$dir/claim" \
         || error "fenced reservation for $2/$3 changed; job not taken"
