@@ -22728,6 +22728,18 @@ _request_codec() {
             recovery($json->decode(bounded(regular("$op/request"))),$dir,$member,$op);
             exit;
         }
+        if ($mode eq "progress") {
+            my ($op)=@args;
+            my $plan=$json->decode(bounded(regular("$op/plan")));
+            my %report=(operation=>$id,state=>"uncertain",applied=>[],remaining=>[],unverified=>[]);
+            for my $i (0..$#$plan) {
+                my $state=-e "$op/applied.$i" ? "applied" :
+                    -e "$op/applying.$i" ? "unverified" : "remaining";
+                push @{$report{$state}},$plan->[$i][0];
+            }
+            print $json->encode(\%report),"\n";
+            exit;
+        }
         if ($mode eq "apply") {
             my ($op)=@args;
             my $plan=$json->decode(bounded(regular("$op/plan")));
@@ -22749,10 +22761,12 @@ _request_codec() {
                 close $fh or die;
                 chmod(oct($bits)&0777,$stage) or die;
                 die "file changed before restore\n" unless proof($top,[$name]) eq $digest;
+                # A crash across the rename leaves this path explicitly
+                # uncertain. Never present it as safe to overwrite again.
+                open my $marker,">","$op/applying.$i" or die;
+                close $marker or die;
                 rename($stage,$path) or die;
-                open my $progress,">>","$op/progress" or die;
-                print {$progress} $json->encode($name),"\n" or die;
-                close $progress or die;
+                rename("$op/applying.$i","$op/applied.$i") or die;
             }
             exit;
         }
@@ -22971,6 +22985,8 @@ _request_cli() {
         -request-status)
             if [ -f "$journal/$launch.$seq/receipt" ]; then
                 _request_status "$journal" "$launch" "$seq"
+            elif [ -f "$journal/$launch.$seq/intent" ] && [ -f "$journal/$launch.$seq/plan" ]; then
+                _request_codec progress "$slot" "$top" "$launch" "$CS_FENCE_GENERATION" "$seq" recover "$journal/$launch.$seq"
             elif [ -f "$journal/$launch.$seq/request" ]; then echo pending
             elif [ -f "$slot/$launch.$seq" ]; then echo submitted
             else echo idle; fi ;;
@@ -23079,7 +23095,13 @@ _request_run() (
         _request_status "$journal" "$launch" "$seq"
         exit
     fi
-    [ ! -e "$_request_current/intent" ] || { echo "uncertain operation $id requires review" >&2; exit 1; }
+    if [ -e "$_request_current/intent" ]; then
+        if [ -f "$_request_current/plan" ]; then
+            _request_codec progress "$slot" "$_request_top" "$launch" "$gen" "$seq" recover "$_request_current" >&2
+        fi
+        echo "uncertain operation $id requires review" >&2
+        exit 1
+    fi
     printf '%s\0' "${_JOB_WRITES[@]}" > "$_request_current/grants" &&
         _claim_matches_take "$_request_claim" "$gen" "$group" "$job" "$member" "$_request_top" "$_request_current/grants" || exit 1
     if [ "$(jq -er .action "$_request_current/request")" = recover ]; then
