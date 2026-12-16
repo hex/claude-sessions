@@ -507,6 +507,15 @@ _request_replay_recovery() {
     local store="$1" id op oid head
     id=$(cat "$store/recovering") && [[ "$id" =~ ^[a-zA-Z0-9_-]+\.[1-9][0-9]*$ ]] || return 1
     op="$store/requests/$id"
+    # The reservation precedes intent. No application or ref deletion
+    # can start before intent exists. Restage and recheck on the next run.
+    if [ ! -e "$op/intent" ] && [ ! -L "$op/intent" ] &&
+        _claim_has "$op" plan && _claim_has "$op" request &&
+        [ ! -e "$op/recovered" ] && [ ! -e "$op/receipt" ] &&
+        [ ! -e "$op/applied.0" ] && [ ! -e "$op/applying.0" ]; then
+        unlink "$store/recovering"
+        return
+    fi
     _claim_has "$op" recovered && _claim_has "$op" request && _claim_has "$op" intent &&
         read -r oid head < "$op/recovered" && [ -n "$head" ] &&
         [ "$(<"$op/intent")" = "$oid" ] &&
@@ -618,7 +627,7 @@ _request_restore() {
     [ ! -e "$store/recovering" ] || return 1
     _request_codec stage "$slot" "$_request_top" "$launch" "$gen" "$seq" recover "$op" "$_request_claim" "$1" 9>&- ||
         return 1
-    _request_begin "$op" "$oid" && _request_once "$store/recovering" "$id" || return 1
+    _request_once "$store/recovering" "$id" && _request_begin "$op" "$oid" || return 1
     if [ "$verb" = restore ]; then
         _request_codec apply "$slot" "$_request_top" "$launch" "$gen" "$seq" recover "$op" || return 1
     fi
