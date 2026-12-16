@@ -22838,16 +22838,15 @@ _request_codec() {
                 my @parts=split m{/},$name;
                 my $path=pop @parts;
                 my $src=regular("$op/blob.$i");
-                sysopen(my $marker,"$op/applying.$i",O_CREAT|O_EXCL|O_WRONLY,0600) or die;
-                close $marker or die;
                 # Pin each directory before descending. All worktree writes
                 # use single relative components from the pinned directory.
                 chdir "/" or die;
                 for my $part (split(m{/},substr($top,1)),@parts) {
                     die "unsafe directory\n" if $part =~ /\A\.{0,2}\z/;
                     mkdir $part unless -e $part;
-                    sysopen(my $parent,$part,O_RDONLY|O_NOFOLLOW|O_NONBLOCK) or die;
-                    die unless -d $parent && chdir $parent;
+                    my $parent;
+                    sysopen($parent,$part,O_RDONLY|O_NOFOLLOW|O_NONBLOCK) &&
+                        -d $parent && chdir $parent or die "cannot open restore directory: $name\n";
                 }
                 my $stage=".restore.$id.$i";
                 sysopen(my $fh,$stage,O_CREAT|O_EXCL|O_WRONLY,0600) or die;
@@ -22855,7 +22854,14 @@ _request_codec() {
                 die unless eof $src;
                 chmod(oct($bits)&0777,$fh) or die;
                 close $fh or die;
-                die "file changed before restore\n" unless proof(".",[$path],$name) eq $digest;
+                unless (eval { proof(".",[$path],$name) eq $digest }) {
+                    my $reason=$@ || "file changed before restore";
+                    chomp $reason;
+                    unlink $stage or die "cannot remove $stage: $!\n";
+                    die "$reason: $name\n";
+                }
+                sysopen(my $marker,"$op/applying.$i",O_CREAT|O_EXCL|O_WRONLY,0600) or die;
+                close $marker or die;
                 rename($stage,$path) or die;
                 rename("$op/applying.$i","$op/applied.$i") or die;
             }
@@ -23168,6 +23174,12 @@ _request_replay_recovery() {
     local store="$1" id op oid head
     id=$(cat "$store/recovering") && [[ "$id" =~ ^[a-zA-Z0-9_-]+\.[1-9][0-9]*$ ]] || return 1
     op="$store/requests/$id"
+    # A refusal can be durable before the runner releases the checkout.
+    if [ -f "$op/receipt" ] && [ ! -e "$op/applying.0" ] && [ ! -e "$op/applied.0" ] &&
+        _request_status "$store/requests" "${id%.*}" "${id##*.}" | jq -e '.state=="completed" and .exit==1' >/dev/null; then
+        unlink "$store/recovering"
+        return
+    fi
     # The reservation precedes intent. No application or ref deletion
     # can start before intent exists. Restage and recheck on the next run.
     if [ ! -e "$op/intent" ] && [ ! -L "$op/intent" ] &&
@@ -23327,7 +23339,12 @@ _request_restore() {
     fi
     _request_once "$store/recovering" "$id" && _request_begin "$op" "$oid" || return 1
     if [ "$verb" = restore ]; then
-        _request_codec apply "$slot" "$_request_top" "$launch" "$gen" "$seq" recover "$op" || return 1
+        if ! _request_codec apply "$slot" "$_request_top" "$launch" "$gen" "$seq" recover "$op"; then
+            [ ! -e "$op/applying.0" ] && [ ! -e "$op/applied.0" ] || return 1
+            _request_finish "$op" 1 - "$recorded_head" "$(head -c 2048 "$op/err")" &&
+                _request_replay_recovery "$store"
+            return
+        fi
         local count
         count=$(jq -er length "$op/plan") && [ "$count" -gt 0 ] && _claim_has "$op" "applied.$((count-1))" || return 1
     fi

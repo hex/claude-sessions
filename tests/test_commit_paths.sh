@@ -3236,10 +3236,11 @@ SH
     else
         assert_eq raced "$(cat "$REPO/$path")" "keep concurrent edit" || return 1
     fi
-    _parallel_close game abandoned >/dev/null || return 1
+    unset CLAUDE_SESSION_NAME CLAUDE_SESSION_DIR CS_FENCE_CLAIM CS_FENCE_GENERATION CS_FENCE_TOP CS_FENCE_WRITES
     echo peer > "$REPO/art/a.txt"
     _queue_change art art/a.txt 1 || return 1
     assert_eq 0 "$(_run_change art | jq -r .exit)" "peer can publish" || return 1
+    _parallel_close game abandoned >/dev/null || return 1
 )
 
 test_request_raced() { _restore_race changed; }
