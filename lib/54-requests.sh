@@ -94,8 +94,13 @@ _request_codec() {
             exit 1;
         };
         die "invalid slot\n" unless $launch =~ /\A[A-Za-z0-9_-]{1,128}\z/ && $seq =~ /\A[1-9][0-9]{0,8}\z/
-            && -d $top && realpath($top) eq $top
-            && ($mode =~ /\A(?:cleanup|verify|progress)\z/ || (-d $slot && realpath($slot) eq $slot));
+            && -d $top && realpath($top) eq $top;
+        # An absent slot has no acknowledged names left to retire.
+        if ($mode eq "retire" && !lstat($slot)) {
+            exit 0 if $!{ENOENT};
+            die "invalid slot\n";
+        }
+        die "invalid slot\n" unless $mode =~ /\A(?:cleanup|verify|progress)\z/ || (-d $slot && realpath($slot) eq $slot);
         my $dest="$slot/$id";
         my %r=(version=>1,launch=>$launch,generation=>$gen,sequence=>0+$seq,action=>$action);
         sub snapshot {
