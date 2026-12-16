@@ -261,7 +261,7 @@ run_throwaway_suite() {  # body of the suite's tests, as bash source; [VAR=value
         printf '%s\n' "$body"
         printf 'report_results\n'
     } > "$suite"
-    env -u CS_TEST_REQUIRE_TOOLS -u CS_TEST_SKIP_LOG "$@" bash "$suite" 2>&1
+    env -u CS_TEST_REQUIRE_TOOLS -u CS_TEST_SKIP_LOG "$@" "$BASH" "$suite" 2>&1
     rm -rf "$dir"
 }
 
@@ -473,6 +473,55 @@ run_test test_ok' "TMPDIR=$tmp")"
     assert_output_contains "$out" '^Results: 1/2 passed, 1 failed$' "the leak fails its test only: $out" || return 1
 }
 
+FILTER_SUITE=$(printf '%s\n' \
+    'trap '\''echo "exit=$?"'\'' EXIT' \
+    'test_bad() {' '    echo BAD-RAN; return 1' '}' \
+    'test_ok() {' '    return 0' '}' \
+    'test_skip() {' '    return 77' '}' \
+    'test_ok_again() {' '    return 0' '}' \
+    'run_test test_bad' 'run_test test_ok' 'run_test test_skip' 'run_test test_ok_again')
+
+test_only_runs_one_exact_name_in_its_original_position() {
+    local out
+    out="$(run_throwaway_suite "$FILTER_SUITE" CS_TEST_ONLY=test_ok)"
+    assert_output_not_contains "$out" 'BAD-RAN' "excluded body ran: $out" || return 1
+    assert_output_contains "$out" '^  \[2/4\] test_ok\.\.\.$' "original position: $out" || return 1
+    assert_output_contains "$out" '^Results: 1/1 passed, 0 failed, 3 not selected$' "selected tally: $out" || return 1
+    assert_output_contains "$out" '^exit=0$' "only the selected test counts: $out" || return 1
+}
+
+test_only_accepts_commas_and_spaces_after_setup_scrubs_the_environment() {
+    local out
+    out="$(run_throwaway_suite "$SCRUBBING_SETUP
+$FILTER_SUITE" "CS_TEST_ONLY=test_ok,test_skip test_ok_again")"
+    assert_output_contains "$out" '^Results: 2/3 passed, 0 failed, 1 skipped, 1 not selected$' "separate counts: $out" || return 1
+    assert_output_contains "$out" '^exit=0$' "selected pass and skip: $out" || return 1
+}
+
+test_only_propagates_a_selected_failure() {
+    local out
+    out="$(run_throwaway_suite "$FILTER_SUITE" CS_TEST_ONLY=test_bad)"
+    assert_output_contains "$out" '^Results: 0/1 passed, 1 failed, 3 not selected$' "selected failure: $out" || return 1
+    assert_output_contains "$out" '^exit=1$' "selected failure exits 1: $out" || return 1
+}
+
+test_only_rejects_unknown_names_even_alongside_a_pass() {
+    local out names
+    for names in test_typo 'test_ok test_typo'; do
+        out="$(run_throwaway_suite 'test_ok() { return 0; }
+trap '\''echo "exit=$?"'\'' EXIT
+run_test test_ok' "CS_TEST_ONLY=$names")"
+        assert_output_contains "$out" 'Unknown test: test_typo' "name the typo: $out" || return 1
+        assert_output_contains "$out" '^exit=1$' "a typo fails the suite: $out" || return 1
+    done
+}
+
+test_empty_only_keeps_the_results_line() {
+    local out
+    out="$(run_throwaway_suite "$FILTER_SUITE" CS_TEST_ONLY=)"
+    assert_output_contains "$out" '^Results: 2/4 passed, 1 failed, 1 skipped$' "empty filter: $out" || return 1
+}
+
 run_test test_output_contains_survives_an_early_match_in_a_large_output
 run_test test_output_not_contains_survives_a_large_output
 run_test test_output_contains_still_fails_on_a_real_miss
@@ -500,4 +549,9 @@ run_test test_a_suite_that_scrubs_cs_variables_still_records_its_skips
 run_test test_a_suite_stops_when_its_temp_root_cannot_be_made
 run_test test_a_suite_fails_when_its_temp_dir_cannot_be_removed
 run_test test_a_test_whose_setup_temp_dir_outlives_teardown_fails
+run_test test_only_runs_one_exact_name_in_its_original_position
+run_test test_only_accepts_commas_and_spaces_after_setup_scrubs_the_environment
+run_test test_only_propagates_a_selected_failure
+run_test test_only_rejects_unknown_names_even_alongside_a_pass
+run_test test_empty_only_keeps_the_results_line
 report_results
