@@ -1544,6 +1544,9 @@ _claim_resume_operation() {  # checkout key, [accept head], [no lock], [commit h
     store="${op%/*}"
     id="${op##*/}"
     [ -z "${3:-}" ] || _claim_operation_refusal "$store/$id" no-lock
+    if _claim_has "$op" request-id; then
+        _request_bind_active "$op" || error "cannot bind fenced operation $id"
+    fi
     if _claim_has "$op" unresolved || { [ ! -e "$op/completion" ] && [ ! -L "$op/completion" ]; }; then
         [ -n "${2:-}" ] || _claim_operation_refusal "$store/$id"
         # Leave active intact until a validated replacement intent is ready.

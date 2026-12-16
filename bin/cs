@@ -18462,6 +18462,9 @@ _claim_resume_operation() {  # checkout key, [accept head], [no lock], [commit h
     store="${op%/*}"
     id="${op##*/}"
     [ -z "${3:-}" ] || _claim_operation_refusal "$store/$id" no-lock
+    if _claim_has "$op" request-id; then
+        _request_bind_active "$op" || error "cannot bind fenced operation $id"
+    fi
     if _claim_has "$op" unresolved || { [ ! -e "$op/completion" ] && [ ! -L "$op/completion" ]; }; then
         [ -n "${2:-}" ] || _claim_operation_refusal "$store/$id"
         # Leave active intact until a validated replacement intent is ready.
@@ -19228,8 +19231,8 @@ _commit_paths_main() {
     _commit_paths_real_git=("$_commit_paths_git") _commit_paths_scratch_git=("$_commit_paths_git")
     mkdir "$tmp/indexes" || error "cannot create index scratch"
     if [ -n "${_request_current:-}" ]; then
-        [ -n "$_commit_paths_fenced" ] && [ "$_commit_paths_claim" = "$_request_claim" ] &&
-            [ "$_commit_paths_top" = "$_request_top" ] || error "request claim changed"
+        [ -n "$_commit_paths_fenced" ] && [ "$_commit_paths_claim" = "${_request_claim:?}" ] &&
+            [ "$_commit_paths_top" = "${_request_top:?}" ] || error "request claim changed"
         tmp=$(cd -P -- "$tmp" && pwd -P) || error "cannot resolve scratch"
         _commit_paths_scratch="$tmp"
         mkdir "$tmp/private" || error "cannot create Git temporary directory"
@@ -19267,7 +19270,7 @@ _commit_paths_main() {
     index=$(_commit_paths_git_path "$top" index) || error "git cannot name the index of $top"
     lock=$(_commit_paths_lock_of "$top") || error "git cannot name a lock in $top"
     if [ -n "${_request_current:-}" ]; then
-        [ "${_CS_LOCK_HELD:-}" = "$lock" ] && [ "$_request_lock" = "$lock" ] ||
+        [ "${_CS_LOCK_HELD:-}" = "$lock" ] && [ "${_request_lock:?}" = "$lock" ] ||
             error "request lost checkout lock"
     else
         _cs_lock "$lock" 30 \
@@ -20423,8 +20426,7 @@ _commit_paths_intent() {  # index, branch, parent, message
         cp "$tmp/$f" "$op/$f" || return 1
     done
     if [ -n "${_request_current:-}" ]; then
-        printf '%s\n' "${_request_current##*/}" > "$op/request-id" &&
-            _request_begin "$_request_current" "$id" || return 1
+        printf '%s\n' "${_request_current##*/}" > "$op/request-id" || return 1
     fi
     if [ -n "$_commit_paths_reviewed" ] && [ -f "$store/$_commit_paths_reviewed/request-id" ]; then
         printf '%s\n' "$(_claim_taken_field "$_commit_paths_claim" launch)" > "$op/reviewer" || return 1
@@ -20435,6 +20437,9 @@ _commit_paths_intent() {  # index, branch, parent, message
         && printf 'reviewed: %s\n' "${_commit_paths_reviewed:--}" >> "$op/intent" \
         && cs_write_atomic "$store/active" printf '%s\n' "$id" || return 1
     _commit_paths_operation="$op"
+    if [ -f "$op/request-id" ]; then
+        _request_bind_active "$op" || return 1
+    fi
 }
 
 # Called only on a known setup refusal, under the commit lock and before
@@ -22910,6 +22915,19 @@ _request_sequence() {
 
 _request_begin() { _request_once "$1/intent" "$2"; }
 
+# The checkout marker is authoritative. A crash before publishing the
+# journal pointer can be repaired under the same lock without running Git.
+_request_bind_active() {
+    local id dir
+    id=$(cat "$1/request-id") && [[ "$id" =~ ^[a-zA-Z0-9_-]+\.[1-9][0-9]*$ ]] || return 1
+    dir="${1%/*}/requests/$id"
+    _claim_has "$dir" request || return 1
+    if [ ! -e "$dir/intent" ]; then
+        _request_begin "$dir" "${1##*/}" || return 1
+    fi
+    [ "$(<"$dir/intent")" = "${1##*/}" ]
+}
+
 _request_status() {
     [[ "$2" =~ ^[a-zA-Z0-9_-]+$ && "$3" =~ ^[1-9][0-9]*$ ]] || return 1
     jq -ce --arg id "$2.$3" 'select(.operation==$id and
@@ -23123,6 +23141,9 @@ _request_run() (
         exit 0
     fi
     active=$(_claim_active_operation "$key") || exit 1
+    if [ -n "$active" ] && [ -f "$active/request-id" ]; then
+        _request_bind_active "$active" || exit 1
+    fi
     if [ -n "$active" ] && [ -f "$active/completion" ] && [ ! -f "$active/unresolved" ]; then
         _claim_resume_operation "$key"
     fi

@@ -339,6 +339,19 @@ _request_sequence() {
 
 _request_begin() { _request_once "$1/intent" "$2"; }
 
+# The checkout marker is authoritative. A crash before publishing the
+# journal pointer can be repaired under the same lock without running Git.
+_request_bind_active() {
+    local id dir
+    id=$(cat "$1/request-id") && [[ "$id" =~ ^[a-zA-Z0-9_-]+\.[1-9][0-9]*$ ]] || return 1
+    dir="${1%/*}/requests/$id"
+    _claim_has "$dir" request || return 1
+    if [ ! -e "$dir/intent" ]; then
+        _request_begin "$dir" "${1##*/}" || return 1
+    fi
+    [ "$(<"$dir/intent")" = "${1##*/}" ]
+}
+
 _request_status() {
     [[ "$2" =~ ^[a-zA-Z0-9_-]+$ && "$3" =~ ^[1-9][0-9]*$ ]] || return 1
     jq -ce --arg id "$2.$3" 'select(.operation==$id and
@@ -552,6 +565,9 @@ _request_run() (
         exit 0
     fi
     active=$(_claim_active_operation "$key") || exit 1
+    if [ -n "$active" ] && [ -f "$active/request-id" ]; then
+        _request_bind_active "$active" || exit 1
+    fi
     if [ -n "$active" ] && [ -f "$active/completion" ] && [ ! -f "$active/unresolved" ]; then
         _claim_resume_operation "$key"
     fi

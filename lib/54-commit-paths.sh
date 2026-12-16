@@ -182,8 +182,8 @@ _commit_paths_main() {
     _commit_paths_real_git=("$_commit_paths_git") _commit_paths_scratch_git=("$_commit_paths_git")
     mkdir "$tmp/indexes" || error "cannot create index scratch"
     if [ -n "${_request_current:-}" ]; then
-        [ -n "$_commit_paths_fenced" ] && [ "$_commit_paths_claim" = "$_request_claim" ] &&
-            [ "$_commit_paths_top" = "$_request_top" ] || error "request claim changed"
+        [ -n "$_commit_paths_fenced" ] && [ "$_commit_paths_claim" = "${_request_claim:?}" ] &&
+            [ "$_commit_paths_top" = "${_request_top:?}" ] || error "request claim changed"
         tmp=$(cd -P -- "$tmp" && pwd -P) || error "cannot resolve scratch"
         _commit_paths_scratch="$tmp"
         mkdir "$tmp/private" || error "cannot create Git temporary directory"
@@ -221,7 +221,7 @@ _commit_paths_main() {
     index=$(_commit_paths_git_path "$top" index) || error "git cannot name the index of $top"
     lock=$(_commit_paths_lock_of "$top") || error "git cannot name a lock in $top"
     if [ -n "${_request_current:-}" ]; then
-        [ "${_CS_LOCK_HELD:-}" = "$lock" ] && [ "$_request_lock" = "$lock" ] ||
+        [ "${_CS_LOCK_HELD:-}" = "$lock" ] && [ "${_request_lock:?}" = "$lock" ] ||
             error "request lost checkout lock"
     else
         _cs_lock "$lock" 30 \
@@ -1377,8 +1377,7 @@ _commit_paths_intent() {  # index, branch, parent, message
         cp "$tmp/$f" "$op/$f" || return 1
     done
     if [ -n "${_request_current:-}" ]; then
-        printf '%s\n' "${_request_current##*/}" > "$op/request-id" &&
-            _request_begin "$_request_current" "$id" || return 1
+        printf '%s\n' "${_request_current##*/}" > "$op/request-id" || return 1
     fi
     if [ -n "$_commit_paths_reviewed" ] && [ -f "$store/$_commit_paths_reviewed/request-id" ]; then
         printf '%s\n' "$(_claim_taken_field "$_commit_paths_claim" launch)" > "$op/reviewer" || return 1
@@ -1389,6 +1388,9 @@ _commit_paths_intent() {  # index, branch, parent, message
         && printf 'reviewed: %s\n' "${_commit_paths_reviewed:--}" >> "$op/intent" \
         && cs_write_atomic "$store/active" printf '%s\n' "$id" || return 1
     _commit_paths_operation="$op"
+    if [ -f "$op/request-id" ]; then
+        _request_bind_active "$op" || return 1
+    fi
 }
 
 # Called only on a known setup refusal, under the commit lock and before
