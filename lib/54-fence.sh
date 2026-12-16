@@ -163,6 +163,7 @@ _fence_policy() (
     for file in "$managed/managed-settings.json" "$managed/managed-settings.d/"*.json; do
         _fence_tier "$name" "$file" managed "$folder" "$roots" || return 1
     done
+    _fence_tier "$name" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/remote-settings.json" managed "$folder" "$roots" || return 1
     _fence_tier "$name" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" user "$folder" "$roots" || return 1
     p=$folder
     while :; do

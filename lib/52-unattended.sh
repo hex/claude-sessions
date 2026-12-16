@@ -682,6 +682,10 @@ _unattended_refuse_bin_switches() {  # name, state
     [ -n "$glob_was_off" ] || set +f
     for word in "$@"; do
         case "$word" in
+            --add-dir|--add-dir=*|--settings|--settings=*|--setting-sources|--setting-sources=*)
+                if [ "$state" = fenced ]; then
+                    _unattended_refuse_switch "$name" "$state" "${word%%=*}" "CLAUDE_CODE_BIN carries ${word%%=*}" "Remove it"
+                fi ;;
             --bare|--safe-mode) _unattended_refuse_switch "$name" "$state" "$word" "CLAUDE_CODE_BIN carries $word" "Remove it" ;;
         esac
     done

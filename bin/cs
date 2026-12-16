@@ -15124,6 +15124,10 @@ _unattended_refuse_bin_switches() {  # name, state
     [ -n "$glob_was_off" ] || set +f
     for word in "$@"; do
         case "$word" in
+            --add-dir|--add-dir=*|--settings|--settings=*|--setting-sources|--setting-sources=*)
+                if [ "$state" = fenced ]; then
+                    _unattended_refuse_switch "$name" "$state" "${word%%=*}" "CLAUDE_CODE_BIN carries ${word%%=*}" "Remove it"
+                fi ;;
             --bare|--safe-mode) _unattended_refuse_switch "$name" "$state" "$word" "CLAUDE_CODE_BIN carries $word" "Remove it" ;;
         esac
     done
@@ -20801,6 +20805,7 @@ _fence_policy() (
     for file in "$managed/managed-settings.json" "$managed/managed-settings.d/"*.json; do
         _fence_tier "$name" "$file" managed "$folder" "$roots" || return 1
     done
+    _fence_tier "$name" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/remote-settings.json" managed "$folder" "$roots" || return 1
     _fence_tier "$name" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" user "$folder" "$roots" || return 1
     p=$folder
     while :; do
