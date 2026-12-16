@@ -136,9 +136,9 @@ _check_fence_settings() {
     ) || return 1
     jq -e --arg expected "$expected" '
         .sandbox.filesystem.denyWrite == ($expected|split("\n")|unique)
-        and (.hooks | keys == ["PostToolUse","PreToolUse","Stop"])
-        and ([.hooks.PreToolUse[],.hooks.PostToolUse[],.hooks.Stop[]]|map(.matcher)==["","Bash",""])
-        and ([.hooks[][] | .hooks[].timeout] == [10,10,10])' "$claim/fence.json" >/dev/null || return 1
+        and (.hooks | keys == ["PostToolUse","PostToolUseFailure","PreToolUse","Stop"])
+        and ([.hooks.PreToolUse[],.hooks.PostToolUse[],.hooks.PostToolUseFailure[],.hooks.Stop[]]|map(.matcher)==["","Bash","Bash",""])
+        and ([.hooks[][] | .hooks[].timeout] == [10,10,10,10])' "$claim/fence.json" >/dev/null || return 1
     assert_file_exists "$claim/fence.json" "atomic settings" || return 1
     assert_eq "--settings $claim/fence.json" "${_CS_CLAUDE_ARGS[*]}" "argv" || return 1
     assert_eq "$top:game/art/" "$CS_FENCE_TOP:$CS_FENCE_WRITES" "environment" || return 1
@@ -204,6 +204,34 @@ test_fence_guard() (
 )
 
 run_test test_fence_guard
+
+test_fence_canary_fields() (
+    _fixture || return 1
+    _prepare_fence || return 1
+    local probe input bad extra
+    probe=$(_guard_event PreToolUse '{"tool_name":"Read"}' | jq -r .hookSpecificOutput.permissionDecisionReason | tail -1) || return 1
+    input=$(jq -nc --arg cmd "$probe" '{tool_name:"Bash",tool_input:{command:$cmd,description:"Check the fence",timeout:5000}}') || return 1
+    assert_eq "" "$(_guard_event PreToolUse "$input")" "allow described probe" || return 1
+    echo "$CS_FENCE_GENERATION" > "$member/.cs/local/job/requests/.probe-$CS_FENCE_GENERATION"
+    input=$(jq '.error="Exit code 1\nscratch-ok\nOperation not permitted" | .is_interrupt=false' <<< "$input") || return 1
+    for extra in dangerouslyDisableSandbox run_in_background unexpected; do
+        bad=$(jq --arg k "$extra" '.tool_input[$k]=false' <<< "$input")
+        assert_eq deny "$(_guard_event PreToolUse "$bad" | jq -r .hookSpecificOutput.permissionDecision)" "reject $extra" || return 1
+        _guard_event PostToolUseFailure "$bad" >/dev/null || return 1
+        assert_not_exists "$claim/fence.ready" "reject extra failure field $extra" || return 1
+    done
+    for bad in '.is_interrupt=true' '.error="Operation not permitted"' '.error="scratch-ok"' ; do
+        _guard_event PostToolUseFailure "$(jq "$bad" <<< "$input")" >/dev/null || return 1
+        assert_not_exists "$claim/fence.ready" "incomplete failure $bad" || return 1
+    done
+    _guard_event PostToolUseFailure "$input" || return 1
+    assert_file_exists "$claim/fence.ready" "expected denial completes probe" || return 1
+    unlink "$claim/fence.ready" || return 1
+    _guard_event PostToolUse "$(jq '.tool_response={stdout:"scratch-ok",stderr:"Operation not permitted"}' <<< "$input")" || return 1
+    assert_file_exists "$claim/fence.ready" "described success callback" || return 1
+)
+
+run_test test_fence_canary_fields
 
 _hook_fixture() {
     _fixture || return 1
