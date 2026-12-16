@@ -3712,4 +3712,122 @@ run_test test_peer_restore_no_transport
 run_test test_review_no_transport
 run_test test_review_batch_encoding
 
+# Stop at the first journal write after creation, before the identity lands.
+_interrupted_create() (
+    _recovery_setup || return 1
+    local op="$journal/$CS_FENCE_GENERATION.1" path=code/c.txt entry close=failed out pass
+    entry="code/.restore.${op##*/}.0"
+    if [ "$1" = directory ]; then
+        entry=code/new
+        path="$entry/file"
+        mkdir "$REPO/$entry" || return 1
+        close=abandoned
+    fi
+    echo saved > "$REPO/$path"
+    GIT_INDEX_FILE="$TEST_TMPDIR/other" git -C "$REPO" read-tree HEAD || return 1
+    GIT_INDEX_FILE="$TEST_TMPDIR/other" git -C "$REPO" add code || return 1
+    _snapshot_request || return 1
+    if [ "$1" = directory ]; then
+        unlink "$REPO/$path" && rmdir "$REPO/$entry" || return 1
+    else
+        echo c > "$REPO/$path"
+    fi
+    _recover_cli restore >/dev/null || return 1
+    export GAP_ENTRY="$REPO/$entry"
+    cat > "$HOME/StopCreate.pm" <<'PERL'
+*CORE::GLOBAL::syswrite = sub {
+    exit 143 if -e $ENV{GAP_ENTRY};
+    return CORE::syswrite($_[0],$_[1],$_[2]);
+};
+1;
+PERL
+    cat > "$TEST_TMPDIR/pm/sandbox-exec" <<'SH'
+#!/bin/sh
+shift 2
+if [ "$1" = perl ] && [ ! -e "$HOME/stopped" ]; then
+    : > "$HOME/stopped"
+    shift
+    exec perl -I"$HOME" -MStopCreate "$@"
+fi
+exec "$@"
+SH
+    _run_change game >/dev/null 2>&1 || :
+    [ -e "$GAP_ENTRY" ] || { echo "FAIL: create interruption missed $entry"; return 1; }
+    assert_file_exists "$op/staging.0" "retain $1 intent without identity" || return 1
+    if [ "$1" = absent ]; then
+        unlink "$GAP_ENTRY" || return 1
+        out=$(_run_change game) || return 1
+        assert_eq 0 "$(jq -r .exit <<< "$out")" "absent stage permits retry" || return 1
+        assert_eq saved "$(cat "$REPO/$path")" "retry installed destination" || return 1
+        assert_eq "$out" "$(_run_change game)" "same completion after retry" || return 1
+        return 0
+    fi
+    for pass in 1 2; do
+        _run_change game >/dev/null 2>&1 && return 1
+        out=$(_game_request -request-status) || return 1
+        assert_eq "uncertain:$entry" "$(jq -r '.state+":"+(.unidentified|join(","))' <<< "$out")" "listing after settlement $pass" || return 1
+        [ -e "$GAP_ENTRY" ] || return 1
+    done
+    unset CLAUDE_SESSION_NAME CLAUDE_SESSION_DIR CS_FENCE_CLAIM CS_FENCE_GENERATION CS_FENCE_TOP CS_FENCE_WRITES
+    _expect_runner_refusal "Error: interrupted recovery in checkout $(_claim_identity "$REPO") requires review" _parallel_close game "$close" || return 1
+    assert_file_exists "$(_receipt_store)/recovering" "owner close keeps reservation" || return 1
+    assert_not_exists "$op/receipt" "no cancellation" || return 1
+    : > "$TEST_TMPDIR/named"
+    _commit_paths --job studio/game --accept-head
+    assert_eq 0 "$RC" "review $1: $ERR" || return 1
+    out=$(_game_request -request-status) || return 1
+    assert_eq "reviewed-uncertain:$entry" "$(jq -r '.state+":"+(.unidentified|join(","))' <<< "$out")" "review names unidentified entry" || return 1
+    assert_eq "$out" "$(_game_request -request-status)" "stable reviewed receipt" || return 1
+    assert_not_exists "$(_receipt_store)/recovering" "review releases checkout" || return 1
+    assert_eq "$oid" "$(git -C "$REPO" rev-parse "$shadow")" "keep snapshot" || return 1
+    [ -e "$GAP_ENTRY" ] || return 1
+)
+test_create_stage_gap() { _interrupted_create file; }
+test_create_directory_gap() { _interrupted_create directory; }
+test_create_gap_absent() { _interrupted_create absent; }
+
+_bad_restore_ranges() (
+    _recovery_setup || return 1
+    local op="$journal/$CS_FENCE_GENERATION.1" rc=0
+    echo saved > "$REPO/code/c.txt"
+    GIT_INDEX_FILE="$TEST_TMPDIR/other" git -C "$REPO" read-tree HEAD || return 1
+    GIT_INDEX_FILE="$TEST_TMPDIR/other" git -C "$REPO" add code || return 1
+    _snapshot_request || return 1
+    echo c > "$REPO/code/c.txt"
+    _recover_cli restore >/dev/null || return 1
+    export REAL_LN RANGE_CASE="$1"
+    REAL_LN=$(type -P ln) || return 1
+    cat > "$TEST_TMPDIR/pm/ln" <<'SH'
+#!/bin/sh
+"$REAL_LN" "$@" || exit 1
+case "$3" in
+    */intent)
+        if [ "$RANGE_CASE" = missing ]; then
+            unlink "${3%/*}/batches"
+            exit 1
+        fi
+        printf '0 0\n0 0\n' > "${3%/*}/batches" ;;
+esac
+SH
+    chmod +x "$TEST_TMPDIR/pm/ln"
+    _run_change game >/dev/null 2>&1 || :
+    unlink "$TEST_TMPDIR/pm/ln" || return 1
+    assert_file_exists "$op/intent" "retained intent" || return 1
+    assert_eq c "$(cat "$REPO/code/c.txt")" "validate all $1 ranges before apply" || return 1
+    _run_change game >/dev/null 2>&1 || rc=$?
+    assert_eq 1 "$rc" "refuse settlement with $1 batches" || return 1
+    assert_eq c "$(cat "$REPO/code/c.txt")" "no replay writes" || return 1
+    assert_file_exists "$(_receipt_store)/recovering" "retain reservation" || return 1
+    assert_not_exists "$op/receipt" "no completion" || return 1
+    assert_eq "$oid" "$(git -C "$REPO" rev-parse "$shadow")" "retain ref" || return 1
+)
+test_missing_restore_ranges() { _bad_restore_ranges missing; }
+test_malformed_restore_ranges() { _bad_restore_ranges malformed; }
+
+run_test test_create_stage_gap
+run_test test_create_directory_gap
+run_test test_create_gap_absent
+run_test test_missing_restore_ranges
+run_test test_malformed_restore_ranges
+
 report_results
