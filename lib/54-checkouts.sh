@@ -1540,7 +1540,7 @@ _claim_resume_operation() {  # checkout key, [accept head], [no lock], [commit h
         [ -z "${3:-}" ] || error "interrupted recovery in checkout $1 requires review"
         # Only job-close supplies its locked claim and requested outcome.
         if [ "${FUNCNAME[1]:-}" = _job_close ] && [ -n "${_CS_LOCK_HELD:-}" ]; then
-            case "$asked" in abandoned|failed) closing="$asked"; owner="$dir" ;; esac
+            case "${asked:?}" in abandoned|failed) closing="${asked:?}"; owner="${dir:?}" ;; esac
         fi
         store=$(_claim_operation_store "$1") || error "cannot read recovery store for $1"
         if ! _request_replay_recovery "$store" "$closing" "$owner"; then
@@ -1549,7 +1549,7 @@ _claim_resume_operation() {  # checkout key, [accept head], [no lock], [commit h
             op="$store/requests/$id"
             if [ -n "${2:-}" ] && [ -n "${4:-}" ] && [ -z "${_request_current:-}" ] &&
                 [ ! -e "$store/active" ] && [ ! -L "$store/active" ] &&
-                _request_reviewable_restore "$op" && _request_owns_restore "$op" "$_commit_paths_claim"; then
+                _request_reviewable_restore "$op" && _request_owns_restore "$op" "${_commit_paths_claim:?}"; then
                 _commit_paths_restore="$op"
                 return 0
             fi
