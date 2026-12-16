@@ -2958,6 +2958,11 @@ SH
     if _parallel_close game abandoned >/dev/null 2>&1; then return 1; fi
     assert_eq c "$(cat "$REPO/code/c.txt")" "no restore started" || return 1
     assert_eq "$oid" "$(git -C "$REPO" rev-parse "$shadow")" "original ref retained" || return 1
+    local replay rc=0
+    replay=$(_run_change game 2>&1) || rc=$?
+    assert_eq 0 "$rc" "retry before application" || return 1
+    assert_eq 0 "$(jq -r .exit <<< "$replay")" "restore completed" || return 1
+    assert_eq saved "$(cat "$REPO/code/c.txt")" "restored on retry" || return 1
 )
 
 run_test test_request_restore_intent
@@ -3010,4 +3015,29 @@ test_request_symlink_commit() (
 )
 
 run_test test_request_symlink_commit
+
+test_request_discard_retry() (
+    _recovery_setup || return 1
+    echo saved > "$REPO/code/c.txt"
+    GIT_INDEX_FILE="$TEST_TMPDIR/other" git -C "$REPO" read-tree HEAD || return 1
+    GIT_INDEX_FILE="$TEST_TMPDIR/other" git -C "$REPO" add code || return 1
+    _snapshot_request || return 1
+    _recover_cli discard >/dev/null || return 1
+    export REAL_LN
+    REAL_LN=$(type -P ln) || return 1
+    cat > "$TEST_TMPDIR/pm/ln" <<'SH'
+#!/bin/sh
+case "$3" in */recovered) kill -KILL "$PPID"; exit 1 ;; esac
+exec "$REAL_LN" "$@"
+SH
+    chmod +x "$TEST_TMPDIR/pm/ln" || return 1
+    _run_change game >/dev/null 2>&1 || :
+    unlink "$TEST_TMPDIR/pm/ln" || return 1
+    assert_eq "" "$(git -C "$REPO" for-each-ref "$shadow")" "discard removed ref" || return 1
+    assert_eq '[]' "$(_game_request -request-status | jq -c .remaining)" "discard has no remaining files" || return 1
+    assert_eq 0 "$(_run_change game | jq -r .exit)" "complete interrupted discard" || return 1
+    assert_not_exists "$(_receipt_store)/recovering" "release recovery" || return 1
+)
+
+run_test test_request_discard_retry
 report_results
