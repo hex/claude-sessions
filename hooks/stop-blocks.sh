@@ -157,7 +157,7 @@ if ! cs_resolve_session ""; then
 fi
 
 SESSION_DIR="${CLAUDE_SESSION_DIR:-}"
-META_DIR="${CLAUDE_SESSION_META_DIR:-$SESSION_DIR/.cs}"
+META_DIR=${CLAUDE_SESSION_META_DIR:-$SESSION_DIR/.cs}
 if [ -z "$SESSION_DIR" ] || [ ! -d "$SESSION_DIR" ]; then
     echo '{"decision": "approve"}'
     exit 0
@@ -389,7 +389,7 @@ if [ -n "$QDIR" ] && command -v _cs_refuses_write >/dev/null 2>&1 \
     QREFUSED="$QDIR/queue"
     QDIR=""
 fi
-LOCAL="$META_DIR/local"
+LOCAL=$META_DIR/local
 QUEUE="$QDIR/queue"
 QSTATE_FILE="$QDIR/queue.state"
 QFAILED_FILE="$QDIR/queue.failed"
@@ -3535,21 +3535,22 @@ _retire_report() {  # reason
 # a run still going returns 1 and keeps everything; a re-stage (the
 # conversation came back before the removal) keeps the stage and returns 1;
 # any other end drops the stage and reports it, taking the turn.
-_retire_settle() {  # stage task run
-    local pid out rc last waited=0 wt_name="$CLAUDE_SESSION_NAME@$2"
-    pid=$(tr -d '[:space:]' < "$3.run" 2>/dev/null || true)
+_retire_settle() {  # stage task pid_file output_file status_file
+    local pid out rc last waited=0 wt_name
+    wt_name=$CLAUDE_SESSION_NAME@$2
+    pid=$(tr -d '[:space:]' < "$3" 2>/dev/null || true)
     while [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && [ "$waited" -lt 12 ]; do
         sleep 0.5
         waited=$((waited + 1))
     done
     if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then return 1; fi
-    out=$(cat "$3.out" 2>/dev/null || true)
+    out=$(cat "$4" 2>/dev/null || true)
     # The outcome is cs's exit status and the line it ends on when it went
     # through, never a line found anywhere in its output, which can hold
     # names the run chose. A run with no status on record did not go through.
-    rc=$(tr -d '[:space:]' < "$3.rc" 2>/dev/null || true)
+    rc=$(tr -d '[:space:]' < "$5" 2>/dev/null || true)
     last=${out##*$'\n'}
-    rm -f "$3.run" "$3.out" "$3.rc"
+    rm -f "$3" "$4" "$5"
     if [ "$rc" = 0 ]; then
         case "$last" in "staged $2 "*) return 1 ;; esac
     fi
@@ -3565,24 +3566,26 @@ Give the user each line above the retired line as it is written, since those say
     fi
     _retire_report "cs: the '$wt_name' conversation closed, and the retire /finish staged did not go through: $out Tell the user, and run /finish $2 again once that is resolved."
 }
-if [ "$HOOK_EVENT" = "Stop" ] && [ -d "$LOCAL/retire-staged" ] && _mail_is_lead \
+# Bash 3.2 can miss a glob under a non-decodable root. Even quoting
+# a join can insert an escape byte after a trailing SJIS lead byte.
+# Assignment words do not split or glob. Pass only complete paths on.
+_staged_dir=$LOCAL/retire-staged
+if [ "$HOOK_EVENT" = "Stop" ] && [ -d "$_staged_dir" ] && _mail_is_lead \
     && command -v live_lock_pid >/dev/null 2>&1; then
-    # Bash 3.2 can miss the whole glob if LOCAL cannot be decoded.
-    _retire_stages() {
-        local LC_ALL=C
-        _stages=("$LOCAL"/retire-staged/*)
-    }
-    _retire_stages
-    for _stage in "${_stages[@]}"; do
+    _runs=$LOCAL/retire-runs
+    _root=${CS_SESSIONS_ROOT:-${HOME:-/nonexistent}/.claude-sessions}
+    while IFS= read -r -d '' _task; do
+        _stage=$_staged_dir/$_task
         [ -f "$_stage" ] || continue
-        # The task is ASCII, but its parent path need not decode in bash.
-        _task=$(env LC_ALL=C basename -- "$_stage") || continue
-        [ "$_stage" = "$LOCAL/retire-staged/$_task" ] || continue
-        _run="$LOCAL/retire-runs/$_task"
-        _wt="${CS_SESSIONS_ROOT:-${HOME:-/nonexistent}/.claude-sessions}/$CLAUDE_SESSION_NAME@$_task"
+        _run=$_runs/$_task
+        _run_pid=$_run.run
+        _run_out=$_run.out
+        _run_rc=$_run.rc
+        _wt=$_root/$CLAUDE_SESSION_NAME@$_task
+        _wt_meta=$_wt/.cs
         # A run started by an earlier Stop: wait a little for it, then read it.
-        if [ -f "$_run.run" ]; then
-            _retire_settle "$_stage" "$_task" "$_run" || continue
+        if [ -f "$_run_pid" ]; then
+            _retire_settle "$_stage" "$_task" "$_run_pid" "$_run_out" "$_run_rc" || continue
         fi
         _sha=$(awk 'index($0, "sha: ") == 1 { print substr($0, 6); exit }' "$_stage" 2>/dev/null || true)
         _force=$(awk 'index($0, "force: ") == 1 { print substr($0, 8); exit }' "$_stage" 2>/dev/null || true)
@@ -3599,11 +3602,12 @@ if [ "$HOOK_EVENT" = "Stop" ] && [ -d "$LOCAL/retire-staged" ] && _mail_is_lead 
             _retire_report "cs: the feature worktree $_wt is already gone, so the retire /finish staged for $_task has nothing to do; its stage was dropped. Tell the user in one line."
         fi
         # Still open: the stage waits for the next Stop.
-        [ -z "$(live_lock_pid "$_wt/.cs")" ] || continue
+        [ -z "$(live_lock_pid "$_wt_meta")" ] || continue
         # The installed cs: on PATH, or where install.sh puts it when PATH
         # lacks that directory (install.sh only warns about that).
         _cs=$(command -v cs 2>/dev/null || true)
-        [ -n "$_cs" ] || { [ -x "${HOME:-/nonexistent}/.local/bin/cs" ] && _cs="$HOME/.local/bin/cs"; }
+        _fallback=${HOME:-/nonexistent}/.local/bin/cs
+        [ -n "$_cs" ] || { [ -x "$_fallback" ] && _cs=$_fallback; }
         if [ -z "$_cs" ]; then
             _retire_report "cs: the '$CLAUDE_SESSION_NAME@$_task' conversation closed, but no cs binary was found on PATH or at ~/.local/bin/cs, so its staged retire could not run; run /finish $_task again. Tell the user in one line."
         fi
@@ -3617,14 +3621,20 @@ if [ "$HOOK_EVENT" = "Stop" ] && [ -d "$LOCAL/retire-staged" ] && _mail_is_lead 
         # how the retire went: the output can hold names the run chose.
         set -- "$CLAUDE_SESSION_NAME" -retire-feature "$_task" "$_sha" --staged
         [ "$_force" = 0 ] || set -- "$@" --force
-        cs_mkdir_inside "$LOCAL/retire-runs" || _retire_report "cs: could not create $LOCAL/retire-runs to record the staged retire of $_task; run /finish $_task again. Tell the user in one line."
-        rm -f "$_run.rc"
+        # The directory check resolves links and walks parent paths. Give
+        # that utility a byte locale without changing Stop or the retire.
+        env LC_ALL=C "$BASH" -c 'source "$1" && CS_WRITE_QUIET=1 cs_mkdir_inside "$2"' \
+            bash "$_cs_shared" "$_runs" || _retire_report "cs: could not create $_runs to record the staged retire of $_task; run /finish $_task again. Tell the user in one line."
+        rm -f "$_run_rc"
         _run_detached perl -e 'use POSIX qw(setsid); setsid(); my $out = shift; my $rc = shift; open(STDOUT, ">", $out) or exit 126; open(STDERR, ">&", \*STDOUT) or exit 126; my $s = system { $ARGV[0] } @ARGV; my $code = $s == -1 ? 127 : ($s & 127) ? 128 + ($s & 127) : $s >> 8; open(my $f, ">", $rc) or exit 126; print $f "$code\n"; close($f) or exit 126; exit $code' \
-            -- "$_run.out" "$_run.rc" "$_cs" "$@" > "$_run.run"
+            -- "$_run_out" "$_run_rc" "$_cs" "$@" > "$_run_pid"
         _run_kill_point retire-started
         # Most retires end within the wait; the report then takes this Stop.
-        _retire_settle "$_stage" "$_task" "$_run" || continue
-    done
+        _retire_settle "$_stage" "$_task" "$_run_pid" "$_run_out" "$_run_rc" || continue
+    done < <(env LC_ALL=C perl -e '
+        opendir my $dir, $ARGV[0] or exit 1;
+        print "$_\0" for sort grep { !/^\./ && !/\n\z/ } readdir $dir;
+    ' -- "$_staged_dir")
 fi
 
 # --- Unattended run: the Stop of a run whose queue folder is refused ----------

@@ -1677,8 +1677,15 @@ _retire_discard_seeds() (
 # on GitHub's evidence that the PR merged, since the branch is then never an
 # ancestor — and every other refusal still applies. Every refusal names what
 # the user has to do next, in their own words; the skill prints them verbatim.
-retire_feature_worktree() {  # base_name task sha [--force] [--staged]
-    local _CS_RETIRING=1
+retire_feature_worktree() (  # base_name task sha [--force] [--staged]
+    # Even a quoted path joined to a slash can acquire escape bytes in
+    # SJIS. Keep the whole retire (including its EXIT cleanup) in C.
+    # Only LC_ALL changes. Restore its exact value or absence for Git,
+    # including calls via _cs_git_at. The subshell scopes the git wrapper.
+    local -a _retire_git_locale=(-u LC_ALL)
+    if [ "${LC_ALL+x}" ]; then _retire_git_locale=("LC_ALL=$LC_ALL"); fi
+    local -x LC_ALL=C
+    _cs_use_retire_git
     local usage="Usage: cs <base> -retire-feature <task> <sha> [--force] [--staged]"
     [ $# -ge 3 ] || error "$usage"
     local base_name="$1" task="$2" sha="$3" force="" staged=""
@@ -2056,7 +2063,7 @@ $remove_err${trashed:+$nl$trashed}$(_retire_kept_note)"
     # the outcome and drops it; a direct retire has no hook behind it.
     [ -n "$staged" ] || rm -f "$stage"
     printf 'retired %s %s\n' "$task" "$sha"
-}
+)
 
 # Record a retire the base's Stop hook finishes once the feature conversation
 # closes: the captured commit and whether --force applied. Backs the stage

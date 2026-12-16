@@ -126,7 +126,11 @@ _cs_git_at() {  # dir, git arguments...
     # Retirement also calls this for settings and vault checks. Preserve
     # its caller locale even when Git launches a hook.
     set -- git -c core.fsmonitor= -C "$dir" "$@"
-    [ -n "${_CS_RETIRING:-}" ] || set -- -u LANGUAGE LC_ALL=C "$@"
+    case ${_retire_git_locale[0]:-} in
+        LC_ALL=*) set -- "${_retire_git_locale[0]}" "$@" ;;
+        -u) set -- -u LC_ALL "$@" ;;
+        *) set -- -u LANGUAGE LC_ALL=C "$@" ;;
+    esac
     env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_COMMON_DIR -u GIT_OBJECT_DIRECTORY \
         -u GIT_CEILING_DIRECTORIES -u GIT_LITERAL_PATHSPECS -u GIT_GLOB_PATHSPECS \
         -u GIT_NOGLOB_PATHSPECS -u GIT_ICASE_PATHSPECS -u GIT_CONFIG_COUNT -u GIT_CONFIG_PARAMETERS "$@"
@@ -154,6 +158,12 @@ _cs_use_direct_git() {
     git() { "$_CS_GIT" "$@"; }
 }
 
+# Called only inside the retire subshell. Like _cs_git_at, launch Git
+# through env so the shell handling paths never switches back and forth.
+_cs_use_retire_git() {
+    git() { env "${_retire_git_locale[@]}" git "$@"; }
+}
+
 # The directory git's own search would take for the repository by its HEAD,
 # looking up from <dir>; fails when the search ends without one. git, asked
 # about a directory, takes the nearest directory at or above it that holds a
@@ -176,18 +186,23 @@ _cs_use_direct_git() {
 # session's name in another case (pwd -P keeps the case a link spells) still
 # names it inside; otherwise its whole path is printed.
 _cs_head_on_git_walk() {  # physical dir, session_dir
-    local LC_ALL=C
-    local d="$1" up
+    local d="$1" up dotgit head
     while :; do
-        [ ! -e "$d/.git" ] || return 1
-        if [ -e "$d/HEAD" ] || [ -L "$d/HEAD" ]; then
+        dotgit=$d/.git
+        head=$d/HEAD
+        [ ! -e "$dotgit" ] || return 1
+        if [ -e "$head" ] || [ -L "$head" ]; then
             break
         fi
         [ -n "$d" ] || return 1
-        d=${d%/*}
+        _cs_parent_path "$d" d || return 1
     done
-    if up=$(_cs_spelling_of_ancestor "${d%/*}" "$2"); then
-        printf '%s\n' "${d#"$up"/}"
+    local parent
+    _cs_parent_path "$d" parent || return 1
+    if up=$(_cs_spelling_of_ancestor "$parent" "$2"); then
+        up=$up/
+        _cs_drop_prefix "$d" "$up" d || return 1
+        printf '%s\n' "$d"
     else
         printf '%s\n' "${d:-/}"
     fi
@@ -197,14 +212,13 @@ _cs_head_on_git_walk() {  # physical dir, session_dir
 # <ancestor>, compared by identity (-ef) and printed as <dir> spells it: <dir>
 # itself or one of the directories above it. Fails when none is.
 _cs_spelling_of_ancestor() {  # dir, ancestor
-    local LC_ALL=C
     local d="$1"
     while [ -n "$d" ]; do
         if [ "$d" -ef "$2" ]; then
             printf '%s\n' "$d"
             return 0
         fi
-        d=${d%/*}
+        _cs_parent_path "$d" d || return 1
     done
     return 1
 }
@@ -700,7 +714,8 @@ _cs_lock_open_error() {  # lock file
 
 # Print the PID recorded in a session's lock file (empty if none). Arg: meta_dir.
 read_lock_pid() {  # meta_dir
-    local f="$1/session.lock"
+    local f
+    f=$1/session.lock
     [ -f "$f" ] || return 0
     cat "$f" 2>/dev/null || true
 }
@@ -803,27 +818,47 @@ _cs_file_mode() {  # path
 # file removed, and returns the failing status. Callers that want a message
 # add it: hooks source this file, and `error` is cs's alone.
 # Usage: cs_write_atomic <dest> <command> [args...]
-# Only builtins run under the local byte locale. Use output variables so
-# a trailing newline survives and no child inherits the temporary locale.
+# Bash can add escape bytes when trimming a name in a multibyte locale.
+# In hooks give only the helper process a byte locale. NUL delimiters
+# preserve trailing newlines. The retire itself takes the builtin path.
 _cs_split_first() {  # text delimiter left_var right_var
-    local LC_ALL=C
-    printf -v "$3" '%s' "${1%%"$2"*}"
-    printf -v "$4" '%s' "${1#*"$2"}"
+    case ${LC_ALL:-} in
+        C|POSIX)
+            printf -v "$3" '%s' "${1%%"$2"*}"
+            printf -v "$4" '%s' "${1#*"$2"}" ;;
+        *)
+            { IFS= read -r -d '' "$3" && IFS= read -r -d '' "$4"; } < <(
+                env LC_ALL=C perl -e '
+                    my ($s,$sep)=@ARGV;
+                    my $i=index($s,$sep);
+                    print join("\0", $i<0 ? ($s,$s) : (substr($s,0,$i),substr($s,$i+length $sep))), "\0";
+                ' -- "$1" "$2"
+            ) ;;
+    esac
 }
 
 _cs_next_component() {  # path head_var tail_var
-    local LC_ALL=C
     case "$1" in */*) _cs_split_first "$1" / "$2" "$3" ;; *) return 1 ;; esac
 }
 
 _cs_parent_path() {  # path out_var
-    local LC_ALL=C
-    printf -v "$2" '%s' "${1%/*}"
+    case ${LC_ALL:-} in
+        C|POSIX) printf -v "$2" '%s' "${1%/*}" ;;
+        *) IFS= read -r -d '' "$2" < <(env LC_ALL=C perl -e '
+            $ARGV[0] =~ s{/[^/]*\z}{};
+            print $ARGV[0], "\0";
+        ' -- "$1") ;;
+    esac
 }
 
 _cs_drop_prefix() {  # path prefix out_var
-    local LC_ALL=C
-    printf -v "$3" '%s' "${1#"$2"}"
+    case ${LC_ALL:-} in
+        C|POSIX) printf -v "$3" '%s' "${1#"$2"}" ;;
+        *) IFS= read -r -d '' "$3" < <(env LC_ALL=C perl -e '
+            print (index($ARGV[0],$ARGV[1])==0 ? substr($ARGV[0],length $ARGV[1]) : $ARGV[0]);
+            print "\0";
+        ' -- "$1" "$2") ;;
+    esac
 }
 
 # Bash 3.2 can insert escape bytes when trimming a multibyte path in SJIS
@@ -878,7 +913,7 @@ _cs_write_target() {  # path
         link=${link%x}
         case "$link" in
             /*) dest="$link" ;;
-            *) dest="$(_cs_path_dir "$dest")/$link" ;;
+            *) dest=$(_cs_path_dir "$dest")/$link ;;
         esac
         case "$dest" in *"$nl"/*|*"$nl") return 3 ;; esac
         hops=$((hops + 1))
@@ -977,7 +1012,7 @@ _cs_write_leaves_session() {  # root, path
             *) return 1 ;;
         esac
     }
-    case "$real/" in
+    case $real/ in
         "$root_p"/*) return 1 ;;
     esac
     if [ -n "$via" ]; then
@@ -1002,23 +1037,23 @@ _cs_write_leaves_session() {  # root, path
 # (cs-secrets --session) or one made with the variable unset is checked against
 # the session it lands in. Fails for a path in no session.
 _cs_session_root_of() {  # path
-    local LC_ALL=C
-    local d stop="${CS_SESSIONS_ROOT:-${HOME:-/nonexistent}/.claude-sessions}" root="" linked=""
-    case "$1" in
-        /*) d="${1%/*}" ;;
-        *) d="$PWD/$1"; d="${d%/*}" ;;
-    esac
+    local d stop root="" linked="" parent meta
+    stop=${CS_SESSIONS_ROOT:-${HOME:-/nonexistent}/.claude-sessions}
+    case "$1" in /*) d=$1 ;; *) d=$PWD/$1 ;; esac
+    _cs_parent_path "$d" d || return 1
     while [ -n "$d" ] && [ "$d" != "$stop" ]; do
-        case "$d/" in
+        meta=$d/.cs
+        case $d/ in
             */.cs/*) ;;
-            *) if [ -d "$d/.cs" ] && { [ -z "$root" ] || [ -n "$linked" ]; }; then
+            *) if [ -d "$meta" ] && { [ -z "$root" ] || [ -n "$linked" ]; }; then
                    root="$d" linked=""
                fi ;;
         esac
-        if [ -L "$d" ] && [ "${d%/*}" != "$stop" ]; then
+        _cs_parent_path "$d" parent || return 1
+        if [ -L "$d" ] && [ "$parent" != "$stop" ]; then
             linked=1
         fi
-        d="${d%/*}"
+        d=$parent
     done
     [ -n "$root" ] || return 1
     printf '%s\n' "$root"
@@ -1068,12 +1103,13 @@ cs_append_inside() {  # file, command [args...]
 # its directories before it makes them (the retire's record fuse) asks the
 # same question.
 _cs_mkdir_spelling_refused() {  # dir, nearest existing level
-    local LC_ALL=C
-    case "$2/" in
+    local suffix
+    case $2/ in
         */.cs/*) ;;
         *) return 0 ;;
     esac
-    case "${1#"$2"}/" in
+    _cs_drop_prefix "$1" "$2" suffix || return 0
+    case $suffix/ in
         */.cs/*) return 0 ;;
     esac
     return 1
@@ -1114,7 +1150,7 @@ cs_mkdir_inside() {  # dir
     case "$dir" in /*) ;; *) dir="$PWD/$dir" ;; esac
     e="$dir"
     while [ -n "$e" ] && [ ! -e "$e" ] && [ ! -L "$e" ]; do
-        _cs_parent_path "$e" e
+        _cs_parent_path "$e" e || return 1
     done
     if [ "$e" != "$dir" ] && _cs_mkdir_spelling_refused "$dir" "$e"; then
         e=""
@@ -1131,12 +1167,12 @@ cs_mkdir_inside() {  # dir
         [ -n "${CS_WRITE_QUIET:-}" ] || echo "cs_mkdir_inside: $dir is not a directory" >&2
         return 1
     fi
-    _cs_drop_prefix "$dir" "$e" rest
+    _cs_drop_prefix "$dir" "$e" rest || return 1
     while [ -n "$rest" ]; do
-        _cs_drop_prefix "$rest" / rest
+        _cs_drop_prefix "$rest" / rest || return 1
         if ! _cs_next_component "$rest" part rest; then part="$rest"; rest=""; fi
         [ -n "$part" ] || continue
-        e="$e/$part"
+        e=$e/$part
         if [ -n "${CS_WRITE_QUIET:-}" ]; then
             mkdir "$e" 2>/dev/null || [ -d "$e" ] || return 1
         else
@@ -1179,7 +1215,7 @@ cs_write_atomic() {  # dest, command [args...]
             link=${link%x}
             case "$link" in
                 /*) dest="$link" ;;
-                *) dest="$(_cs_path_dir "$dest")/$link" ;;
+                *) dest=$(_cs_path_dir "$dest")/$link ;;
             esac
             hops=$((hops + 1))
         done
@@ -1188,7 +1224,8 @@ cs_write_atomic() {  # dest, command [args...]
             exit 1
         fi
         dir=$(_cs_path_dir "$dest")
-        tmp=$(mktemp "$dir/.cs-tmp.$(_cs_path_base "$dest").XXXXXX") || exit 1
+        tmp=$dir/.cs-tmp.$(_cs_path_base "$dest").XXXXXX || exit 1
+        tmp=$(mktemp "$tmp") || exit 1
         trap 'rm -f "$tmp"' EXIT
         "$@" > "$tmp" || exit $?
         if [ -f "$dest" ]; then
