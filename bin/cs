@@ -22711,6 +22711,80 @@ _request_codec() {
             close $g or die "snapshot read failed\n";
             return $value;
         }
+        # Spool input before starting Git so neither end can block on a full pipe.
+        sub batch_input {
+            my ($dir,$bytes)=@_;
+            my ($fh)=tempfile(DIR=>$dir,UNLINK=>1);
+            print {$fh} $bytes and seek($fh,0,0) and open(STDIN,"<&",$fh)
+                or die "cannot prepare Git input: $!\n";
+        }
+        sub checkout_blobs {
+            my ($op,$names,$blobs)=@_;
+            batch_input($op,join("",map {"$_\0"} @$names));
+            my @attrs=split /\0/,git_read("check-attr","--stdin","-z","--all"),-1;
+            my %rules;
+            die "invalid checkout attributes\n" if @attrs && (pop(@attrs) ne "" || @attrs%3);
+            while (@attrs) {
+                my ($path,$attr,$value)=splice @attrs,0,3;
+                die "cannot restore $path: filter=$value\n" if $attr eq "filter";
+                next unless $attr =~ /\A(?:text|crlf|ident|eol|working-tree-encoding)\z/;
+                die "invalid $attr for $path\n" unless $value =~ /\A[A-Za-z0-9._:+-]+\z/;
+                $rules{$path}.=" ".($value eq "set" ? $attr : $value eq "unset" ? "-$attr" : "$attr=$value");
+            }
+            # Inspect raw bytes before encoding can hide a pointer. Never parse
+            # converted batch output by object size: Git reports the raw size.
+            batch_input($op,join("",map {"$_\n"} @$blobs));
+            open my $raw,"-|","git","--no-replace-objects","-C",$top,"cat-file","--batch" or die;
+            my $pointer=0;
+            for my $oid (@$blobs) {
+                my $header=<$raw>;
+                die "cannot read snapshot blob $oid\n" unless defined $header && $header =~ /\A\Q$oid\E blob (\d+)\n\z/;
+                my $left=$1;
+                my $prefix="";
+                while ($left) {
+                    my $n=read($raw,my $chunk,$left>65536 ? 65536 : $left);
+                    die "short snapshot blob $oid\n" unless $n;
+                    $prefix.=substr($chunk,0,64-length($prefix)) if length($prefix)<64;
+                    $left-=$n;
+                }
+                die "invalid snapshot blob delimiter\n" unless getc($raw) eq "\n";
+                $pointer=1 if $prefix =~ m{\Aversion https://git-lfs\.github\.com/spec/v1\r?\n};
+            }
+            close $raw or die "snapshot batch read failed\n";
+            die "cannot restore an unresolved LFS pointer\n" if $pointer;
+
+            # Freeze effective attributes on private names. The conversion
+            # repository has no driver configuration, hooks or mutable rules
+            # from the checkout, even if a worker edits attributes after inspection.
+            my $config=git_read("-c","cs.restore=true","config","-z","--get-regexp",
+                "^(core\\.(autocrlf|eol)|cs\\.restore)\$");
+            my @settings;
+            for (split /\0/,$config) {
+                next if /^cs\.restore\n/;
+                die "invalid checkout configuration\n" unless /\A(core\.(?:autocrlf|eol))(?:\n(.*))?\z/;
+                push @settings,"-c","$1=".($2 // "true");
+            }
+            my $work=File::Temp->newdir(DIR=>$op);
+            local %ENV=(PATH=>$ENV{PATH},GIT_CONFIG_NOSYSTEM=>1,GIT_CONFIG_GLOBAL=>"/dev/null",
+                GIT_ATTR_NOSYSTEM=>1,GIT_NO_REPLACE_OBJECTS=>1,GIT_NO_LAZY_FETCH=>1);
+            my @git=("git","-C","$work","-c","core.attributesFile=/dev/null",@settings);
+            my $format=length($blobs->[0])==64 ? "sha256" : "sha1";
+            system(@git,"init","-q","--template=","--object-format=$format")==0 or die "cannot initialize restore index\n";
+            $ENV{GIT_OBJECT_DIRECTORY}="$top/.git/objects";
+            open my $attrs,">","$work/.gitattributes" or die;
+            my $index="";
+            for my $i (0..$#$names) {
+                print {$attrs} "blob.$i",($rules{$names->[$i]} // ""),"\n" or die;
+                $index.="100644 $blobs->[$i]\tblob.$i\0";
+            }
+            close $attrs or die;
+            batch_input($op,$index);
+            system(@git,"update-index","-z","--index-info")==0 or die "cannot prepare restore index\n";
+            system(@git,"checkout-index","--all")==0 or die "cannot convert snapshot files\n";
+            for my $i (0..$#$names) {
+                rename("$work/blob.$i","$op/blob.$i") or die "cannot stage $names->[$i]: $!\n";
+            }
+        }
         sub recovery {
             my ($in,$dir,$member,$op)=@_;
             my ($ref,$oid,$verb)=@$in{qw(ref oid verb)};
@@ -22760,27 +22834,7 @@ _request_codec() {
             return $digest unless defined $op;
             die "current files changed\n" unless $digest eq $in->{digest};
             die "no restorable files, use discard\n" if !@names && $verb eq "restore";
-            if ($verb eq "restore") {
-                for my $i (0..$#names) {
-                    # Do not execute repository-selected filters in the trusted runner.
-                    my @attrs=split /\0/,git_read("check-attr","-z","filter","text","eol","crlf",
-                        "ident","working-tree-encoding","--",$names[$i]);
-                    die "cannot verify checkout attributes\n" unless @attrs==18;
-                    while (@attrs) {
-                        my ($path,$attr,$setting)=splice @attrs,0,3;
-                        die "restore requires checkout conversion: $attr\n"
-                            unless $path eq $names[$i] && $setting eq "unspecified";
-                    }
-                    die "restore requires core.autocrlf conversion\n"
-                        if git_read("config","--default","false","--get","core.autocrlf") !~ /\Afalse\n\z/i;
-                    my $value=git_read("cat-file","blob",$blobs[$i]);
-                    die "cannot restore an unresolved LFS pointer\n"
-                        if $value =~ m{\Aversion https://git-lfs.github.com/spec/v1\r?\n};
-                    open my $out,">","$op/blob.$i" or die;
-                    print {$out} $value or die;
-                    close $out or die;
-                }
-            }
+            checkout_blobs($op,\@names,\@blobs) if $verb eq "restore";
             @names=() if $verb eq "discard";
             open my $plan,">","$op/plan" or die;
             print {$plan} $json->encode([map {[decode("UTF-8","$names[$_]",FB_CROAK),$modes[$_],proof($top,[$names[$_]])]} 0..$#names]) or die;
