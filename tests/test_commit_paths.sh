@@ -3095,4 +3095,30 @@ test_request_idle_ack() (
 )
 
 run_test test_request_idle_ack
+
+test_request_diagnostics() (
+    _callback_setup || return 1
+    local id out rc=0
+    id="$(_claim_generation "$history/studio@game").1"
+    out=$(_game_request -request-ack wrong 2>&1) || rc=$?
+    assert_eq 1 "$rc" "wrong ack status" || return 1
+    assert_eq "$id: acknowledgement does not match wrong" "$out" "wrong ack reason" || return 1
+    rc=0
+    out=$(_game_request -recover restore 2>&1) || rc=$?
+    assert_eq 1 "$rc" "short recovery status" || return 1
+    assert_eq "$id: recovery needs action, ref and object ID" "$out" "short recovery reason" || return 1
+    mkdir -p "$journal/$id" || return 1
+    rc=0
+    out=$(_run_change game 2>&1) || rc=$?
+    assert_eq 1 "$rc" "incomplete acceptance status" || return 1
+    assert_eq "$id: incomplete acceptance, missing request" "$out" "incomplete acceptance reason" || return 1
+    _queue_change game code/c.txt 1 || return 1
+    echo other.1 > "$(_receipt_store)/recovering"
+    rc=0
+    out=$(_run_change game 2>&1) || rc=$?
+    assert_eq 1 "$rc" "peer recovery status" || return 1
+    assert_eq "$id: blocked by recovery other.1" "$out" "peer recovery reason" || return 1
+)
+
+run_test test_request_diagnostics
 report_results
