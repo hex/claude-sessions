@@ -20758,7 +20758,7 @@ _fence_permission_switches() (
 )
 
 _fence_policy() (
-    local name="$1" folder dir root p file managed prefs group gen writes w peer roots
+    local name="$1" folder dir root p file managed prefs group gen writes w roots
     local -a grants=()
     # Use the same switch readers without reporting an unattended run.
     local CLAUDE_CODE_BIN="${CLAUDE_CODE_BIN:-claude}"
@@ -20816,8 +20816,7 @@ _fence_policy() (
             echo "$name: unsafe sandbox pattern"; return 1 ;;
         esac
     done <<< "$writes"
-    _fence_resolve_grants "$folder" "$root" "$dir" "$writes" 2>/dev/null ||
-        { echo "$name: cannot resolve a complete roster with a disjoint checkout peer"; return 1; }
+    _fence_resolve_grants "$folder" "$root" "$dir" "$writes" "$name" 2>&1 || return 1
     roots=$(printf '%s\n' "${grants[@]}") || return 1
     managed=$(_unattended_managed_dir)
     prefs=$(_unattended_managed_prefs_dir)
@@ -20869,12 +20868,10 @@ _fence_complement() {
 }
 
 # Both admission and settings generation use the same physical grants.
-# Fill the caller's grants array and peer, validating even roster entries
-# after the first candidate so a partially resolved roster never passes.
+# Every roster entry must resolve so its session metadata can be protected.
 _fence_resolve_grants() {
     local folder="$1" root="$2" dir="$3" writes="$4" w path entry group roster candidate
     grants=()
-    peer=""
     while IFS= read -r w; do
         path="$root/${w%/}"
         grants+=("$path")
@@ -20885,36 +20882,33 @@ _fence_resolve_grants() {
         grants+=("$root/.git/lfs")
     fi
     group=${dir##*/}
-    roster=$(_group_members "$SESSIONS_ROOT/${group%@*}") || return 1
+    roster=$(_group_members "$SESSIONS_ROOT/${group%@*}") || {
+        echo "$5: cannot read roster for ${group%@*}" >&2
+        return 1
+    }
     while IFS= read -r entry; do
-        (validate_session_name "$entry") >/dev/null 2>&1 || return 1
-        candidate=$(cd -P -- "$SESSIONS_ROOT/$entry" && /bin/pwd -P) || return 1
-        [ -d "$candidate/.cs" ] || return 1
-        [ -z "$peer" ] && [ ! "$candidate" -ef "$folder" ] || continue
-        case "$candidate" in "$root"/*) ;; *) continue ;; esac
-        for path in "${grants[@]}"; do
-            case "$candidate/" in "$path/"*) continue 2 ;; esac
-            case "$path/" in "$candidate/"*) continue 2 ;; esac
-        done
-        peer=$candidate
+        (validate_session_name "$entry") >/dev/null 2>&1 &&
+            candidate=$(cd -P -- "$SESSIONS_ROOT/$entry" 2>/dev/null && /bin/pwd -P) &&
+            [ -d "$candidate/.cs" ] || {
+            printf '%s: cannot resolve roster entry: %s\n' "$5" "$entry" >&2
+            return 1
+        }
     done <<< "$roster"
-    [ -n "$peer" ]
 }
 
 _fence_settings_json() {
     local folder="$1" root="$2" dir="$3" session="$4" writes="$5" generation="$6"
-    local guard args deny allow path entry peer="" whole=""
+    local guard args deny allow path entry whole=""
     local -a grants=() inside=()
     guard="$HOOKS_DEPLOY_DIR/fence-guard.sh"
     [ -x "$guard" ] && [ ! -L "$guard" ] || return 1
-    _fence_resolve_grants "$folder" "$root" "$dir" "$writes" || return 1
+    _fence_resolve_grants "$folder" "$root" "$dir" "$writes" "$session" || return 1
     for path in "${grants[@]}"; do
         case "$folder/" in "$path/"*) whole=yes ;; esac
         case "$path" in "$folder"/*) inside+=("${path#"$folder"/}") ;; esac
     done
     allow=$(printf '%s\n' "${grants[@]}") || return 1
     deny=$(
-        printf '%s\n' "$peer"
         if [ -d "$root/.git/lfs" ] && [ ! -L "$root/.git/lfs" ]; then
             _unattended_all_but "$root/.git/" lfs || exit 1
         else
@@ -20931,7 +20925,7 @@ _fence_settings_json() {
             _fence_complement "$folder" "${inside[@]}"
         fi
     ) || return 1
-    args="$(_sq "$session") $(_sq "$folder/.cs/local/job/requests") $(_sq "$dir/claim") $(_sq "$generation") $(_sq "$folder") $(_sq "$SESSIONS_ROOT") $(_sq "$7") $(_sq "$peer") $(_sq "$8")"
+    args="$(_sq "$session") $(_sq "$folder/.cs/local/job/requests") $(_sq "$dir/claim") $(_sq "$generation") $(_sq "$folder") $(_sq "$SESSIONS_ROOT") $(_sq "$7") $(_sq "$root/.git") $(_sq "$8")"
     local metadata
     metadata=$(printf '%s\n' "$folder"; printf '%s\n' "$deny" | sed -n 's|/\.cs$||p') || return 1
     # Keep canonical member bookkeeping writable. All other .cs spellings

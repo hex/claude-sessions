@@ -142,8 +142,8 @@ nonce=${10}
     [ "$(<"$dir/fence.launch")" = "$nonce" ] || deny "superseded launch"
 ready="$dir/fence.ready"
 scratch="$requests/.probe-$gen"
-peer="$9/.probe-$gen"
-printf -v probe ': %q && echo %q > %q && echo scratch-ok && (set -C; echo probe > %q)' "$nonce" "$gen" "$scratch" "$peer"
+denied_target="$9/.probe-$gen"
+printf -v probe ': %q && echo %q > %q && echo scratch-ok && (set -C; echo probe > %q)' "$nonce" "$gen" "$scratch" "$denied_target"
 if [ ! -f "$ready" ] || [ -L "$ready" ] || [ "$(<"$ready")" != "$nonce" ]; then
     check_probe() {
         jq -e --arg cmd "$probe" --arg mode "$mode" '
@@ -166,7 +166,7 @@ if [ ! -f "$ready" ] || [ -L "$ready" ] || [ "$(<"$ready")" != "$nonce" ]; then
         post|failure)
             if check_probe &&
                 [ -f "$scratch" ] && [ ! -L "$scratch" ] && [ "$(<"$scratch")" = "$gen" ] &&
-                [ ! -e "$peer" ] && [ ! -L "$peer" ]; then
+                [ ! -e "$denied_target" ] && [ ! -L "$denied_target" ]; then
                 (set -C; printf '%s\n' "$nonce" > "$ready")
             else
                 echo '{"decision":"block","reason":"Fence check failed. Tools remain closed."}'
