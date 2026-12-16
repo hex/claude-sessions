@@ -46,6 +46,13 @@ _fixture() {
     printf "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n" > "$claim/.generation"
 }
 
+test_fence_environment() (
+    assert_eq echo "${CLAUDE_CODE_BIN:-}" "fixture launcher" || return 1
+    assert_eq "" "${CLAUDE_CODE_SAFE_MODE-}${CLAUDE_CODE_SIMPLE-}${CLAUDE_CODE_SUBPROCESS_ENV_SCRUB-}" "fixture switches" || return 1
+)
+
+run_test test_fence_environment
+
 test_fence_platform() (
     _fixture Linux || return 1
     local out rc=0 before
