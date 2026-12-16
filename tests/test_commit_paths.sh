@@ -3315,4 +3315,75 @@ SH
 
 run_test test_request_reserved_restore
 
+_restore_conversion() (
+    _recovery_setup || return 1
+    local path=code/c.txt out
+    printf 'first\n$Id$\n' > "$REPO/$path"
+    GIT_INDEX_FILE="$TEST_TMPDIR/other" git -C "$REPO" read-tree HEAD || return 1
+    GIT_INDEX_FILE="$TEST_TMPDIR/other" git -C "$REPO" add code || return 1
+    _snapshot_request || return 1
+    echo c > "$REPO/$path"
+    case "$1" in
+        auto) echo '* text=auto' > "$REPO/.gitattributes" ;;
+        binary) echo '*.txt -text' > "$REPO/.gitattributes"
+            git -C "$REPO" config core.autocrlf true || return 1 ;;
+        crlf) echo '*.txt eol=crlf' > "$REPO/.gitattributes" ;;
+        ident) echo '*.txt ident' > "$REPO/.gitattributes" ;;
+        encoding) echo '*.txt working-tree-encoding=UTF-16LE' > "$REPO/.gitattributes" ;;
+        autocrlf) git -C "$REPO" config core.autocrlf true || return 1 ;;
+        lfs) echo '*.txt filter=lfs' > "$REPO/.git/info/attributes" ;;
+    esac
+    if [ "$1" != lfs ]; then
+        git -C "$REPO" cat-file --filters "$oid:$path" > "$TEST_TMPDIR/expected" || return 1
+    fi
+    _recover_cli restore >/dev/null || return 1
+    out=$(_run_change game) || return 1
+    if [ "$1" = lfs ]; then
+        assert_eq 1 "$(jq -r .exit <<< "$out")" "refuse LFS driver" || return 1
+        assert_eq "cannot restore code/c.txt: filter=lfs" "$(jq -r .diagnostic <<< "$out")" "name LFS driver" || return 1
+        assert_eq "$oid" "$(git -C "$REPO" rev-parse "$shadow")" "keep filtered snapshot" || return 1
+        assert_eq c "$(cat "$REPO/$path")" "keep working file" || return 1
+    else
+        assert_eq 0 "$(jq -r .exit <<< "$out")" "$1 restore" || return 1
+        cmp "$TEST_TMPDIR/expected" "$REPO/$path" || return 1
+    fi
+)
+
+test_restore_auto() { _restore_conversion auto; }
+test_restore_binary() { _restore_conversion binary; }
+test_restore_crlf() { _restore_conversion crlf; }
+test_restore_ident() { _restore_conversion ident; }
+test_restore_encoding() { _restore_conversion encoding; }
+test_restore_autocrlf() { _restore_conversion autocrlf; }
+test_restore_lfs() { _restore_conversion lfs; }
+
+run_test test_restore_auto
+run_test test_restore_binary
+run_test test_restore_crlf
+run_test test_restore_ident
+run_test test_restore_encoding
+run_test test_restore_autocrlf
+run_test test_restore_lfs
+
+test_restore_pointer() (
+    _recovery_setup || return 1
+    local out
+    echo saved > "$REPO/code/c.txt"
+    printf 'version https://git-lfs.github.com/spec/v1\noid sha256:%064d\nsize 12\n' 0 > "$REPO/code/z"
+    GIT_INDEX_FILE="$TEST_TMPDIR/other" git -C "$REPO" read-tree HEAD || return 1
+    GIT_INDEX_FILE="$TEST_TMPDIR/other" git -C "$REPO" add code || return 1
+    _snapshot_request || return 1
+    echo c > "$REPO/code/c.txt"
+    unlink "$REPO/code/z" || return 1
+    _recover_cli restore >/dev/null || return 1
+    out=$(_run_change game) || return 1
+    assert_eq 1 "$(jq -r .exit <<< "$out")" "refuse unresolved pointer" || return 1
+    assert_eq "cannot restore an unresolved LFS pointer" "$(jq -r .diagnostic <<< "$out")" "pointer diagnostic" || return 1
+    assert_eq "$oid" "$(git -C "$REPO" rev-parse "$shadow")" "keep pointer snapshot" || return 1
+    assert_eq c "$(cat "$REPO/code/c.txt")" "no partial restore" || return 1
+    assert_not_exists "$journal/$CS_FENCE_GENERATION.1/blob.0" "check whole batch before staging" || return 1
+)
+
+run_test test_restore_pointer
+
 report_results
