@@ -3040,4 +3040,26 @@ SH
 )
 
 run_test test_request_discard_retry
+
+test_request_profile_restore() (
+    _recovery_setup || return 1
+    echo saved > "$REPO/code/c.txt"
+    GIT_INDEX_FILE="$TEST_TMPDIR/other" git -C "$REPO" read-tree HEAD || return 1
+    GIT_INDEX_FILE="$TEST_TMPDIR/other" git -C "$REPO" add code || return 1
+    _snapshot_request || return 1
+    echo c > "$REPO/code/c.txt"
+    _recover_cli restore >/dev/null || return 1
+    cat > "$TEST_TMPDIR/pm/sandbox-exec" <<'SH'
+#!/bin/sh
+[ "$1" = -f ] && grep -Fq '(deny file-write*)' "$2" || exit 1
+shift 2
+if [ "$1" = perl ]; then echo applied > "$HOME/profile"; fi
+exec "$@"
+SH
+    _run_change game | jq -e '.exit==0' >/dev/null || return 1
+    assert_file_exists "$HOME/profile" "restore applies under profile" || return 1
+    assert_eq saved "$(cat "$REPO/code/c.txt")" "profiled restore" || return 1
+)
+
+run_test test_request_profile_restore
 report_results
