@@ -151,4 +151,21 @@ test_request_profile() (
 )
 
 run_test test_request_profile
+
+test_request_unicode_digest() (
+    local rc=0 why
+    mv "$top" "$TEST_TMPDIR/trée" || return 1
+    top="$TEST_TMPDIR/trée"
+    _submit_example >/dev/null && _accept_example >/dev/null || return 1
+    _request_codec prepare "$slot" "$top" launch gen 1 commit "$journal/launch.1" 2>/dev/null || rc=$?
+    echo changed > "$top/item"
+    printf 'item\0' | _request_submit "$slot" "$top" launch gen 2 commit --job studio/game -m two >/dev/null || return 1
+    assert_eq 2 "$(jq -sr 'map(.digest)|unique|length' "$slot"/launch.[12])" "distinct submission digests" || return 1
+    assert_eq 0 "$rc" "unchanged Unicode checkout" || return 1
+    why=$(_request_codec prepare "$slot" "$top" launch gen 1 commit "$journal/launch.1" 2>&1) || rc=$?
+    assert_eq "content changed since submission" "$why" "Unicode checkout digest" || return 1
+    assert_eq 255 "$rc" "digest refusal" || return 1
+)
+
+run_test test_request_unicode_digest
 report_results
