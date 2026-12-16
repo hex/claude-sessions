@@ -23029,8 +23029,10 @@ _request_codec() {
             print $json->encode(\%report),"\n";
             exit;
         }
-        # A stopped child cannot run an END block. Keep identities in the
-        # protected journal so replay never unlinks a replacement by name.
+        # A stopped child cannot run an END block. Cleanup checks each entry
+        # against its journaled device and inode. It cannot detect replacement
+        # between mkdir and opening the directory or between lstat and unlink
+        # or rmdir. Only an empty directory can be removed by rmdir.
         sub record_create {
             my ($log,$depth,$kind)=@_;
             my $intent="$depth $kind\n";
