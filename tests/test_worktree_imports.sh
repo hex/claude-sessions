@@ -720,6 +720,127 @@ test_import_root_locked_file_is_unlocked_before_the_removal() {
     return "$rc"
 }
 
+# A successful cp can still lose the ACL if it locks the copy first.
+test_import_root_locked_metadata() {
+    require_tool chflags xattr || return $?
+    (
+        local src="$CS_SESSIONS_ROOT/acl/import" dst="$CS_SESSIONS_ROOT/acl@task1/import"
+        local entry acl output rc=0
+        _import_base acl import/ || return 1
+        trap 'find "$CS_SESSIONS_ROOT" -flags +uchg,uappnd -exec chflags -h nouchg,nouappnd {} +; chmod -R u+w "$CS_SESSIONS_ROOT"' EXIT
+        for entry in data/b.txt bin/tool data bin; do
+            chmod +a "everyone allow read" "$src/$entry" || return 1
+            xattr -w com.example.import kept "$src/$entry" || return 1
+            touch -t 202501020304 "$src/$entry" || return 1
+        done
+        chflags uchg "$src/data/b.txt" "$src/data" || return 1
+        chflags uappnd "$src/bin/tool" "$src/bin" || return 1
+        output=$("$CS_BIN" acl@task1 < /dev/null 2>&1) || { echo "  FAIL: locked import: $output"; return 1; }
+        for entry in data/b.txt bin/tool data bin; do
+            acl=$(ls -led "$src/$entry" | tail -n +2)
+            [ -n "$acl" ] || { echo "  FAIL: no fixture ACL for $entry"; return 1; }
+            assert_eq "$acl" "$(ls -led "$dst/$entry" | tail -n +2)" "ACL kept on $entry" || rc=1
+            assert_eq kept "$(xattr -p com.example.import "$dst/$entry")" "xattr kept on $entry" || rc=1
+            assert_eq "$(stat -f '%Lp:%m:%Sf' "$src/$entry")" "$(stat -f '%Lp:%m:%Sf' "$dst/$entry")" \
+                "mode, mtime and flags kept on $entry" || rc=1
+        done
+        assert_eq "notes" "$(cat "$dst/data/b.txt")" "locked contents" || rc=1
+        assert_eq "../data/a.bin" "$(readlink "$dst/bin/a-link")" "link in append-only directory" || rc=1
+        "$CS_BIN" -rm acl@task1 --force --delete-files < /dev/null >/dev/null || return 1
+        assert_not_exists "${dst%/*}" "locked import removed" || return 1
+
+        # A real copy error must still reach the caller and roll back.
+        printf 'private\n' > "$src/unreadable" && chmod 000 "$src/unreadable" || return 1
+        if [ ! -r "$src/unreadable" ]; then
+            if output=$(LC_ALL=C "$CS_BIN" acl@task2 < /dev/null 2>&1); then
+                echo "  FAIL: copied unreadable file"
+                return 1
+            fi
+            assert_output_contains "$output" "Could not copy import/" "refuse failed import" || return 1
+            assert_output_contains "$output" "unreadable: Permission denied" "retain cp diagnostic" || return 1
+            assert_not_exists "$CS_SESSIONS_ROOT/acl@task2" "failed import removed" || return 1
+        fi
+        return "$rc"
+    )
+}
+
+test_import_root_compressed_with_lock() {
+    require_tool chflags ditto || return $?
+    (
+        local src="$CS_SESSIONS_ROOT/packed/import" dst="$CS_SESSIONS_ROOT/packed@task1/import"
+        local output status=0
+        _import_base packed import/ || return 1
+        trap 'find "$CS_SESSIONS_ROOT" -flags -uchg -exec chflags -h nouchg {} +' EXIT
+        mkdir "$TEST_TMPDIR/plain" || return 1
+        perl -e 'print "abcdef" x 131072' > "$TEST_TMPDIR/plain/payload.txt" || return 1
+        # A clone of the uncompressed input can bypass compression entirely.
+        local -a options=(--hfsCompression)
+        if { ditto -h 2>&1 || :; } | grep -q -- --noclone; then options+=(--noclone); fi
+        ditto "${options[@]}" "$TEST_TMPDIR/plain" "$src/files" || return 1
+        assert_output_contains "$(stat -f %Sf "$src/files/payload.txt")" compressed "fixture is compressed" || return 1
+        chflags uchg "$src/data/b.txt" || return 1
+        output=$("$CS_BIN" packed@task1 < /dev/null 2>&1) || status=$?
+        assert_eq 0 "$status" "import compressed content alongside a lock: $output" || return 1
+        assert_eq uchg "$(stat -f %Sf "$dst/data/b.txt")" "keep the lock" || return 1
+        cmp "$TEST_TMPDIR/plain/payload.txt" "$dst/files/payload.txt" || return 1
+
+        # Some systems silently ignore a request to set compressed. A marker
+        # on the copy reveals whether replay nevertheless wrote its flags.
+        source "$SCRIPT_DIR/../lib/31-worktree-import.sh"
+        chflags nodump "$dst/files/payload.txt" || return 1
+        _worktree_import_flags "$src/files" "$dst/files" || return 1
+        assert_eq nodump "$(stat -f %Sf "$dst/files/payload.txt")" "skip a compression-only flag word" || return 1
+    )
+}
+
+test_import_root_replay_normal_form() {
+    require_tool chflags || return $?
+    (
+        source "$SCRIPT_DIR/../lib/31-worktree-import.sh"
+        local src="$TEST_TMPDIR/source" dst="$TEST_TMPDIR/copy"
+        local composed=$'caf\xc3\xa9' decomposed=$'cafe\xcc\x81'
+        mkdir "$src" "$dst" || return 1
+        touch "$src/$composed" "$dst/$decomposed" || return 1
+        trap 'chflags nouchg "$src/$composed" "$dst/$decomposed"' EXIT
+        chflags uchg "$src/$composed" || return 1
+        _worktree_import_flags "$src" "$dst" || return 1
+        assert_eq uchg "$(stat -f %Sf "$dst/$decomposed")" "restore the lock on the decomposed name" || return 1
+    )
+}
+
+# A normalizing volume cannot hold both source names. Feed the index
+# the records for a locked file and an unflagged file directly.
+test_import_root_replay_ambiguous_names() {
+    (
+        source "$SCRIPT_DIR/../lib/31-worktree-import.sh"
+        local composed=$'./caf\xc3\xa9' decomposed=$'./cafe\xcc\x81' output status=0
+        output=$(printf '%s\0' "$composed" "$composed" "$decomposed" |
+            perl -e "$_CS_IMPORT_FLAG_INDEX_PERL"'index_flags(\*STDIN, {});' 2>&1) || status=$?
+        assert_eq 1 "$((status != 0))" "reject ambiguous import names" || return 1
+        assert_output_contains "$output" "$composed and $decomposed" "name both ambiguous source entries" || return 1
+    )
+}
+
+# Model a change between cp and replay without interposing on either command.
+test_import_root_replay_walks_copy() {
+    require_tool chflags || return $?
+    (
+        source "$SCRIPT_DIR/../lib/31-worktree-import.sh"
+        local src="$TEST_TMPDIR/source" dst="$TEST_TMPDIR/copy" other="$TEST_TMPDIR/other" rc=0
+        mkdir -p "$src/sub" "$dst" "$other" "$dst/changed" || return 1
+        touch "$src/sub/file" "$src/changed" "$other/file" "$dst/gone" || return 1
+        ln -s "$other" "$dst/sub" || return 1
+        chflags nodump "$src/sub/file" "$src/changed" || return 1
+        _worktree_import_flags "$src" "$dst" || return 1
+        assert_eq 0 "$(stat -f %Uf "$other/file")" "leave the copy link target alone" || rc=1
+        assert_eq 0 "$(stat -f %Uf "$dst/changed")" "skip a changed entry type" || rc=1
+        assert_eq 0 "$(stat -f %Uf "$dst/gone")" "skip a missing source" || rc=1
+        _worktree_import_flags "$src/sub" "$dst/sub" || return 1
+        assert_eq 0 "$(stat -f %Uf "$other/file")" "skip a linked copy root" || rc=1
+        return "$rc"
+    )
+}
+
 # What the feature can write decides nothing at the retire: a record of
 # roots in its own .cs/local, touched after its edits or naming a directory
 # outside it, neither hides an edit nor changes the modes outside. The
@@ -1645,6 +1766,11 @@ run_test test_import_root_failure_after_the_add_removes_the_feature
 run_test test_import_root_retire_compares_only_what_changed_since_the_clone
 run_test test_import_root_changed_names_in_decomposed_form_are_compared
 run_test test_import_root_locked_file_is_unlocked_before_the_removal
+run_test test_import_root_locked_metadata
+run_test test_import_root_compressed_with_lock
+run_test test_import_root_replay_normal_form
+run_test test_import_root_replay_ambiguous_names
+run_test test_import_root_replay_walks_copy
 run_test test_import_root_record_the_feature_can_write_decides_nothing
 run_test test_import_root_with_a_directory_its_owner_cannot_write
 run_test test_import_root_remove_lists_only_what_changed_and_removes_locked_directories

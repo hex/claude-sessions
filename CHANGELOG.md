@@ -49,6 +49,7 @@ All notable changes to cs are documented here. Release notes are also available 
 - The prompt hook adds no `## Scope (auto-grounded)` block: no matching files, recent commits or working-tree changes on a prompt that asks for code work, and no `Scope: skipped, slow machine` line. `CS_SCOPE_DISABLE` is not a cs setting: `/cs` and `cs -config` do not list it, and `cs -doctor` names each place that sets it: a settings file's line as one it skips, your environment in a line of its own. The narrative line and past conversations answer only to `CS_NARRATIVE_PROMPT_DISABLE` and `CS_HISTORY_PROMPT_DISABLE`, so a `CS_SCOPE_DISABLE=1` left in your shell silences neither.
 
 ### Fixes
+- Workspace imports on macOS now copy ACLs before locking files and directories. Imports with locked or append-only entries use a full copy after checking available space. Only owner-settable flags are restored, without following links in the copy.
 - Large flowcharts with many crossing lines render faster in cs-mermaid, especially on slower Macs.
 - Session history saves progress every 256 transcript lines during a timed refresh. The next refresh resumes at the first unfinished line.
 - A rotation suggestion now checks the current context and the conversation’s compaction history before writing a handoff. A stale suggestion stops there. Typed, pressed and forced rotations still work as before (#1392).

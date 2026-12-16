@@ -8,6 +8,21 @@
 # nothing the feature writes decides what its retire reads as unchanged.
 CS_IMPORT_RECORDS_DIR=".cs/local/worktree-imports"
 
+# Compare UTF-8 paths in NFC and keep undecodable names byte for byte.
+# A path with one undecodable component compares byte for byte as a whole.
+# The flag replay runs on macOS, whose APFS refuses such names (measured), and
+# in change detection a missed match only makes a file read as changed.
+_CS_IMPORT_KEY_PERL='
+use strict;
+use Encode (); use Unicode::Normalize ();
+sub key {
+    my ($name) = @_;
+    return $name unless $name =~ /[\x80-\xff]/;
+    my $text = eval { Encode::decode("UTF-8", $name, Encode::FB_CROAK | Encode::LEAVE_SRC) };
+    return defined $text ? Encode::encode("UTF-8", Unicode::Normalize::NFC($text)) : $name;
+}
+'
+
 # The perl program that lists each file under the roots named in <roots>,
 # below <top>, as "<inode> <status time to the microsecond>", a tab and its
 # path from <top>, ended by a NUL ("write"). Given such a list as <files>
@@ -22,16 +37,10 @@ CS_IMPORT_RECORDS_DIR=".cs/local/worktree-imports"
 # decomposed; two names that differ only so compare as one, which can only
 # make a file read as changed. A root that is a link or no directory holds
 # nothing. Any warning, such as a directory it cannot read, is fatal.
-_CS_IMPORT_FILES_PERL='
+_CS_IMPORT_FILES_PERL="$_CS_IMPORT_KEY_PERL"'
 use strict; use warnings; use File::Find (); use Time::HiRes (); use Fcntl qw(S_ISDIR);
-use Encode (); use Unicode::Normalize ();
 local $SIG{__WARN__} = sub { die "cs: $_[0]" };
 my ($mode, $top, $roots, $files) = @ARGV;
-sub key {
-    my ($name) = @_;
-    my $text = eval { Encode::decode("UTF-8", $name, Encode::FB_CROAK | Encode::LEAVE_SRC) };
-    return defined $text ? Encode::encode("UTF-8", Unicode::Normalize::NFC($text)) : $name;
-}
 my (@roots, %was, %changed);
 {
     local $/ = "\0";
@@ -245,14 +254,30 @@ _clone_capability() {  # src_dir dest_dir
     fi
 }
 
+# A clone can carry a file lock even with cp -N. Select a full copy before
+# the space check so its size is counted like any other non-clone.
+_CS_IMPORT_LOCKED_COPY="copy locked or append-only entries need their ACLs copied before their flags"
+
 # Prints "clone" or "copy <why>" for copying every root listed in <roots>
-# from <base_dir> into <dest_dir>'s volume: a copy when a volume is mounted
-# at or under a root (_volume_mounted_under), since a clone cannot cross
-# volumes and cp copies such a mount's files in full, else what
-# _clone_capability says of the base. Fails, printing why, when it cannot
+# from <base_dir> into <dest_dir>'s volume: a copy for locks on macOS or a volume
+# mounted at or under a root (_volume_mounted_under). A clone cannot cross
+# volumes and cp copies such a mount in full. Otherwise use the base
+# capability from _clone_capability. Fails, printing why, when it cannot
 # tell. Runs command-substituted: never warns or exits.
 _worktree_import_capability() {  # base_dir roots dest_dir
-    local root mounted
+    local root mounted locked
+    if [[ "$OSTYPE" == darwin* ]] && ! _cp_is_gnu; then
+        while IFS= read -r -d '' root; do
+            if ! locked=$(/usr/bin/find "$1/$root" -flags +uchg,uappnd -print -quit); then
+                printf 'cs could not check file flags under %s/%s/\n' "$1" "$root"
+                return 1
+            fi
+            if [ -n "$locked" ]; then
+                printf '%s\n' "$_CS_IMPORT_LOCKED_COPY"
+                return 0
+            fi
+        done < "$2"
+    fi
     while IFS= read -r -d '' root; do
         if ! mounted=$(_volume_mounted_under "$1/$root"); then
             printf 'cs could not read the mount table to learn whether a volume is mounted inside %s/%s/\n' "$1" "$root"
@@ -1176,6 +1201,102 @@ _worktree_import_space() {  # base_dir roots dest_dir why
     printf 'Copying %s of the directories .worktreeinclude names into the feature, since %s\n' "$(_kib_human "$need")" "$4"
 }
 
+# find prints each source once for collision checks and a second time
+# for flag candidates. Even an unflagged name can be ambiguous.
+_CS_IMPORT_FLAG_INDEX_PERL="$_CS_IMPORT_KEY_PERL"'
+use strict;
+sub index_flags {
+    my ($from,$candidate)=@_;
+    local $/="\0";
+    my %seen;
+    while (<$from>) {
+        chomp;
+        my $key=key($_);
+        if (exists $seen{$key}) {
+            die "ambiguous import names: $seen{$key} and $_\n" if $seen{$key} ne $_;
+            $candidate->{$key}=$_;
+        } else {
+            $seen{$key}=$_;
+        }
+    }
+}
+'
+
+# macOS cp -p can lock a file before writing its ACL. With -N, restore
+# only owner flags after the copy, children before parents. As with the
+# contents cp reads, we accept that a concurrent source edit can change a
+# lock between the capability check, copy and replay: this is no snapshot.
+_worktree_import_flags() {  # base, worktree, relative import root (default .)
+    perl -MFcntl=:DEFAULT,:mode -e "$_CS_IMPORT_FLAG_INDEX_PERL"'
+        use strict;
+        my ($base,$wt,$root)=@ARGV;
+        my $flags="uchg,uappnd,hidden,nodump,opaque";
+        my %allowed=map { $_=>1 } split /,/, $flags;
+
+        # A physical walk alone cannot protect a previously listed name
+        # from a parent becoming a link. Pin each directory before looking
+        # up the next component. Only the leaf ever reaches stat or chflags.
+        sub descend {
+            my ($start,@parts)=@_;
+            chdir $start or die "cannot enter import directory: $!\n";
+            for my $part (@parts) {
+                die "invalid import component\n" if $part eq "..";
+                sysopen(my $dir,$part,O_RDONLY|O_NOFOLLOW|O_NONBLOCK) or do {
+                    return 0 if $!{ENOENT} || $!{ENOTDIR} || $!{ELOOP};
+                    die "cannot open $part: $!\n";
+                };
+                return 0 unless -d $dir;
+                chdir $dir or die "cannot enter $part: $!\n";
+            }
+            return 1;
+        }
+        open my $cwd,"<","." or die "$!\n";
+        my @roots;
+        for my $top ($base,$wt) {
+            descend($cwd,$top,split m{/},$root) or exit 0;
+            open my $dir,"<","." or die "$!\n";
+            push @roots,$dir;
+        }
+        my ($src,$dst)=@roots;
+
+        chdir $src or die "$!\n";
+        open my $from,"-|","/usr/bin/find","-P",".","-print0","-flags","+$flags","-print0" or die "$!\n";
+        my %candidate;
+        index_flags($from,\%candidate);
+        close $from or die "cannot list source flags\n";
+        chdir $dst or die "$!\n";
+        open my $copy,"-|","/usr/bin/find","-P",".","-depth","-print0" or die "$!\n";
+        local $/="\0";
+        while (<$copy>) {
+            chomp;
+            my $source=$candidate{key($_)};
+            next unless defined $source;
+            my @src_parts=split m{/},$source;
+            my $src_leaf="./".pop(@src_parts);
+            next unless descend($src,@src_parts);
+            my @s=lstat $src_leaf;
+            next if !@s && $!{ENOENT};
+            die "cannot inspect $source: $!\n" unless @s;
+            # BSD stat defaults to lstat. Symbolic additions leave managed
+            # bits on the copy alone, including any filesystem compression.
+            open my $stat,"-|","/usr/bin/stat","-f","%Sf",$src_leaf or die "$!\n";
+            my $word=<$stat>;
+            close $stat or die "cannot read flags on $source\n";
+            my $keep=join ",",grep { $allowed{$_} } split /[,\n]/,$word;
+            next unless length $keep;
+            my @parts=split m{/};
+            my $leaf="./".pop(@parts);
+            next unless descend($dst,@parts);
+            my @d=lstat $leaf;
+            next if !@d && $!{ENOENT};
+            die "cannot inspect copy of $_: $!\n" unless @d;
+            next unless S_IFMT($d[2])==S_IFMT($s[2]);
+            system("/usr/bin/chflags","-h",$keep,$leaf)==0 or die "cannot restore flags on $_\n";
+        }
+        close $copy or die "cannot list copied entries\n";
+    ' "$1" "$2" "${3:-.}"
+}
+
 # Clones each root listed in <roots> from <base_dir> into <wt_dir> with one
 # tree copy per root: cp -c -R -p with BSD's cp, cp -a --reflink=always with
 # GNU's; with capability "copy <why>", cp -R -p or cp -a. Each copy keeps
@@ -1195,6 +1316,7 @@ _worktree_clone_roots() {  # base_dir wt_dir roots capability err_file
         [ "$4" != clone ] || copy+=(--reflink=always)
     else
         copy=(cp -R -p)
+        [ "$4" != "$_CS_IMPORT_LOCKED_COPY" ] || copy+=(-N)
         [ "$4" != clone ] || copy+=(-c)
     fi
     while IFS= read -r -d '' root; do
@@ -1219,6 +1341,11 @@ _worktree_clone_roots() {  # base_dir wt_dir roots capability err_file
         if ! said=$(mkdir -p -- "${dest%/*}" 2>&1 && "${copy[@]}" "$base/$root" "${dest%/*}/" 2>&1) || [ ! -d "$dest" ]; then
             printf 'Could not copy %s from %s into the feature, so no feature was created:\n%s\n' \
                 "$(_printable_name "$root/")" "$base" "${said:-cp left no copy}"
+            return 1
+        fi
+        if [ "$4" = "$_CS_IMPORT_LOCKED_COPY" ] && ! said=$(_worktree_import_flags "$base" "$wt" "$root" 2>&1); then
+            printf 'Could not restore file flags on %s in the feature, so no feature was created:\n%s\n' \
+                "$(_printable_name "$root/")" "$said"
             return 1
         fi
         # The feature's .gitignore can ignore the directory's entries and
