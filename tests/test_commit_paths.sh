@@ -2996,4 +2996,18 @@ test_request_filtered_restore() (
 )
 
 run_test test_request_filtered_restore
+
+test_request_symlink_commit() (
+    _callback_setup || return 1
+    local rc=0 out
+    ln -s missing "$REPO/code/link" || return 1
+    _queue_change game code/link 1 || rc=$?
+    assert_eq 0 "$rc" "queue dangling symlink" || return 1
+    out=$(_run_change game) || return 1
+    assert_eq 0 "$(jq -r .exit <<< "$out")" "commit symlink: $out" || return 1
+    assert_eq 120000 "$(git -C "$REPO" ls-tree HEAD code/link | cut -d' ' -f1)" "link mode" || return 1
+    assert_eq missing "$(git -C "$REPO" show HEAD:code/link)" "link bytes" || return 1
+)
+
+run_test test_request_symlink_commit
 report_results
