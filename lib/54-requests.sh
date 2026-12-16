@@ -95,10 +95,25 @@ _request_codec() {
         };
         die "invalid slot\n" unless $launch =~ /\A[A-Za-z0-9_-]{1,128}\z/ && $seq =~ /\A[1-9][0-9]{0,8}\z/
             && -d $top && realpath($top) eq $top;
-        # An absent slot has no acknowledged names left to retire.
-        if ($mode eq "retire" && !lstat($slot)) {
-            exit 0 if $!{ENOENT};
-            die "invalid slot\n";
+        if ($mode eq "retire") {
+            # Only a missing final component is harmless. Pin each parent
+            # before looking up the next name so a link cannot hide the slot.
+            die "invalid slot\n" unless $slot =~ m{\A/} && $slot !~ m{/(?:\.{0,2})(?:/|\z)};
+            chdir "/" or die;
+            my @parts=split m{/},substr($slot,1);
+            while (@parts) {
+                my $part=shift @parts;
+                sysopen(my $dir,$part,O_RDONLY|O_NOFOLLOW|O_NONBLOCK) or do {
+                    exit 0 if !@parts && $!{ENOENT};
+                    die "invalid slot\n";
+                };
+                die "invalid slot\n" unless -d $dir && chdir $dir;
+            }
+            die "invalid slot\n" unless realpath($slot) eq $slot;
+            for my $suffix ("",".resume",".ack") {
+                unlink("$id$suffix") or $!{ENOENT} or die "cannot retire $id$suffix\n";
+            }
+            exit;
         }
         die "invalid slot\n" unless $mode =~ /\A(?:cleanup|verify|progress)\z/ || (-d $slot && realpath($slot) eq $slot);
         my $dest="$slot/$id";
@@ -264,18 +279,6 @@ _request_codec() {
             open my $plan,">","$op/plan" or die;
             print {$plan} $json->encode([map {[decode("UTF-8","$names[$_]",FB_CROAK),$modes[$_],$proofs[$_]]} 0..$#names]) or die;
             close $plan or die;
-        }
-        if ($mode eq "retire") {
-            # Pin the physical slot and unlink only this acknowledged sequence.
-            chdir "/" or die;
-            for my $part (split m{/},substr($slot,1)) {
-                sysopen(my $dir,$part,O_RDONLY|O_NOFOLLOW|O_NONBLOCK) or die;
-                die unless -d $dir && chdir $dir;
-            }
-            for my $suffix ("",".resume",".ack") {
-                unlink("$id$suffix") or $!{ENOENT} or die "cannot retire $id$suffix\n";
-            }
-            exit;
         }
         if ($mode eq "resume") {
             # Wake the callback even if the worker has lost its transport copy.

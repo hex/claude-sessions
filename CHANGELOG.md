@@ -48,7 +48,7 @@ All notable changes to cs are documented here. Release notes are also available 
 - The prompt hook adds no `## Scope (auto-grounded)` block: no matching files, recent commits or working-tree changes on a prompt that asks for code work, and no `Scope: skipped, slow machine` line. `CS_SCOPE_DISABLE` is not a cs setting: `/cs` and `cs -config` do not list it, and `cs -doctor` names each place that sets it: a settings file's line as one it skips, your environment in a line of its own. The narrative line and past conversations answer only to `CS_NARRATIVE_PROMPT_DISABLE` and `CS_HISTORY_PROMPT_DISABLE`, so a `CS_SCOPE_DISABLE=1` left in your shell silences neither.
 
 ### Fixes
-- A session can now finish an interrupted restore after its requests folder disappears, even if it already acknowledged an earlier request.
+- A session can now finish an interrupted restore after its requests folder disappears, even if it already acknowledged an earlier request. A linked or missing parent still prevents settlement and keeps the checkout held.
 - Interrupted fenced restores now list staging files and folders whose ownership is uncertain in request status and the review receipt. Recovery leaves them in place for manual review and refuses missing or invalid batch records.
 - Fenced restores preserve edits made during Git conversion and split batches to account for missing folders. Recovery can resume interrupted cleanup and settle without the original requests folder. Reviewed receipts retain Git encoding warnings.
 - Fenced restores check every destination before replacing the first file and split large snapshots into batches. Interrupted discards and fully applied restores can now release the checkout without another callback from the original session.
