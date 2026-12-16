@@ -167,6 +167,18 @@ _request_codec() {
             print {$plan} $json->encode([map {[decode("UTF-8","$names[$_]",FB_CROAK),$modes[$_],proof($top,[$names[$_]])]} 0..$#names]) or die;
             close $plan or die;
         }
+        if ($mode eq "retire") {
+            # Pin the physical slot and unlink only this acknowledged sequence.
+            chdir "/" or die;
+            for my $part (split m{/},substr($slot,1)) {
+                sysopen(my $dir,$part,O_RDONLY|O_NOFOLLOW|O_NONBLOCK) or die;
+                die unless -d $dir && chdir $dir;
+            }
+            for my $suffix ("",".resume",".ack") {
+                unlink("$id$suffix") or $!{ENOENT} or die "cannot retire $id$suffix\n";
+            }
+            exit;
+        }
         if ($mode eq "resume") {
             # Wake the callback even if the worker has lost its transport copy.
             my ($fh,$stage)=tempfile(".resume.XXXXXXXX",DIR=>$slot,UNLINK=>1);
@@ -589,6 +601,10 @@ _request_run() (
     _claim_listable "$journal" && seq=$(_request_sequence "$journal" "$launch") || exit 1
     id="$launch.$seq"
     _request_current="$journal/$id"
+    # A kill after publishing ack can leave transport names behind.
+    if [ "$seq" -gt 1 ]; then
+        _request_codec retire "$slot" "$_request_top" "$launch" "$gen" "$((seq-1))" ack || exit 1
+    fi
     # Freeze worker bytes before contention. Status remains read-only.
     if [ "${2:-run}" != ack ] && [ ! -e "$slot/$id.ack" ]; then
         if [ -e "$slot/$id" ] || [ -L "$slot/$id" ]; then
@@ -608,13 +624,16 @@ _request_run() (
         }
     fi
     case "${2:-run}" in
-        ack) _request_ack "$journal" "$launch" "${3:?}"; exit ;;
+        ack) _request_ack "$journal" "$launch" "${3:?}" &&
+            _request_codec retire "$slot" "$_request_top" "$launch" "$gen" "$seq" ack
+            exit ;;
         run|resume) ;;
         *) exit 1 ;;
     esac
     if [ -e "$slot/$id.ack" ] || [ -L "$slot/$id.ack" ]; then
         _request_codec check-ack "$slot" "$_request_top" "$launch" "$gen" "$seq" ack "$journal" &&
-            _request_ack "$journal" "$launch" "$seq" || exit 1
+            _request_ack "$journal" "$launch" "$seq" &&
+            _request_codec retire "$slot" "$_request_top" "$launch" "$gen" "$seq" ack || exit 1
         exit 0
     fi
     active=$(_claim_active_operation "$key") || exit 1
