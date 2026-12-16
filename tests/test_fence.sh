@@ -298,6 +298,7 @@ test_fence_binding() (
     chmod +x "$TEST_TMPDIR/pm/cs" || return 1
     : > "$requests/request"
     "$BASH" "$HOOKS_DEPLOY_DIR/fence-guard.sh" post game "$requests" "$claim/claim" <<< '{}' || rc=$?
+    assert_eq 2 "$rc" "missing callback arguments" || return 1
     assert_not_exists "$HOME/drained" "no drain without generation" || return 1
     printf 'route: spawn\nsession: game\ngeneration: old\nlaunch: token\n' > "$claim/taken"
     _guard_event PostToolUse '{}' >/dev/null || return 1
@@ -448,6 +449,11 @@ test_fence_grant_names() (
         why=$(_fence_refusal game "$member" "$ref") || rc=$?
         assert_eq 0 "$rc" "refuse grant $entry" || return 1
         [[ "$why" = *"$entry"* ]] || return 1
+        if [ "$entry" = game/ ]; then
+            assert_eq "game: grant above member: $entry" "$why" "ancestor grant" || return 1
+        else
+            assert_eq "game: unrepresentable grant: $entry" "$why" "invalid grant" || return 1
+        fi
     done
 )
 
@@ -538,6 +544,11 @@ test_fence_early_roster() (
         rc=0
         why=$(_fence_refusal game "$member" "$ref") || rc=$?
         assert_eq 0 "$rc" "refuse $kind before take" || return 1
+        if [ "$kind" = punctuation ]; then
+            assert_eq "game: unrepresentable grant: game/extra+/" "$why" "punctuation" || return 1
+        else
+            assert_eq "game: cannot resolve a complete roster with a disjoint checkout peer" "$why" "$kind roster" || return 1
+        fi
         [ -n "$why" ] || return 1
     done
 )
