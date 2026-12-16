@@ -3261,4 +3261,27 @@ test_request_hard_link_cli() (
 
 run_test test_request_hard_link_cli
 
+test_request_seatbelt_restore() (
+    [ "$(/usr/bin/uname -s)" = Darwin ] || { echo "Restore profile requires macOS Seatbelt"; return 77; }
+    _recovery_setup || return 1
+    local op="$journal/$CS_FENCE_GENERATION.1" rc=0
+    unlink "$TEST_TMPDIR/pm/sandbox-exec" && ln -s /usr/bin/sandbox-exec "$TEST_TMPDIR/pm/sandbox-exec" || return 1
+    echo saved > "$REPO/code/c.txt"
+    GIT_INDEX_FILE="$TEST_TMPDIR/other" git -C "$REPO" read-tree HEAD || return 1
+    GIT_INDEX_FILE="$TEST_TMPDIR/other" git -C "$REPO" add code || return 1
+    _snapshot_request || return 1
+    echo c > "$REPO/code/c.txt"
+    _recover_cli restore >/dev/null || return 1
+    assert_eq 0 "$(_run_change game | jq -r .exit)" "restore under Seatbelt" || return 1
+    assert_eq saved "$(cat "$REPO/code/c.txt")" "planned file restored" || return 1
+    /usr/bin/sandbox-exec -f "$op/restore.sb" /usr/bin/perl -e '
+        open my $fh,">",shift and exit 0;
+        exit($!{EPERM} ? 1 : 2);
+    ' "$REPO/code/sibling" || rc=$?
+    assert_eq 1 "$rc" "Seatbelt denies sibling write" || return 1
+    assert_not_exists "$REPO/code/sibling" "sibling absent" || return 1
+)
+
+run_test test_request_seatbelt_restore
+
 report_results
