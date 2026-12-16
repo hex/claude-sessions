@@ -56,10 +56,16 @@ _request_codec() {
                 my $file="$root/$bytes";
                 my $dir=$file;
                 while ($dir ne $root) {
-                    die "linked path\n" if -l $dir;
+                    die "linked path\n" if -l $dir && ($dir ne $file || $action ne "commit");
                     $dir =~ s{/[^/]+\z}{} or die;
                 }
                 $sha->add($json->encode($p));
+                if (-l $file) {
+                    my $target=readlink($file);
+                    die "cannot read link\n" unless defined $target;
+                    $sha->add("link",Digest::SHA::sha256($target));
+                    next;
+                }
                 if (!-e $file) { die unless $!{ENOENT}; $sha->add("deleted"); next }
                 my $fh=regular($file);
                 $sha->add((stat $fh)[2],Digest::SHA->new(256)->addfile($fh)->digest);
