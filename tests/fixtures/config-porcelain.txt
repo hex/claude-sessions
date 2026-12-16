@@ -12,6 +12,7 @@ CS_SCOPE_TRACE_DISABLE	Prompts	Scope trace	flagoff	-	off	now	applies at your nex
 CS_SCOPE_BUDGET_MS	Prompts	Prompt hook budget (ms)	text	-	1500	now	applies at your next prompt	-	default	-	The most time the search of past conversations may take on each prompt; 0 skips that search.
 CS_OBJECTIVE_CAPTURE_DISABLE	Prompts	Objective capture	flagoff	-	off	now	applies at your next prompt	-	default	-	Records the first real prompt of a session as its objective in .cs/README.md.
 CS_DATE_REMINDER_DISABLE	Prompts	Date reminder	flagoff	-	off	now	applies at your next prompt	-	default	-	Tells Claude the new date when a conversation runs past midnight.
+CS_STOP_QUESTIONS	Prompts	Ask questions with options	flag	-	off	now	applies when the next turn ends	-	default	-	Asks Claude to use AskUserQuestion for multiple questions or direct requests for an answer in prose.
 CS_CLARIFY_DISABLE	Prompts	Clarifying questions	flagoff	-	off	now	applies at your next prompt	1	session	-	Asks Claude to question an unclear request instead of guessing; a leading ~ skips one prompt.
 CS_NARRATIVE_PROMPT_DISABLE	Prompts	Narrative line	flagoff	-	off	now	applies at your next prompt	-	default	-	Asks Claude, on each prompt, to note a finding in its narrative before it answers.
 CS_HISTORY_PROMPT_DISABLE	Prompts	Past conversations	flagoff	-	off	now	applies at your next prompt	-	default	-	Adds to each prompt the lines of earlier conversations in this session that share its rarest words.
