@@ -7,6 +7,7 @@ All notable changes to cs are documented here. Release notes are also available 
 ## Unreleased
 
 ### Features
+- Enable `CS_STOP_QUESTIONS` to have Claude ask multiple questions or direct requests for input through AskUserQuestion. A single question still passes.
 - Set `CS_TEST_ONLY` to run named tests in a shell suite. An unknown name fails the suite.
 - Fenced commits retain receipts after close, repair interrupted fact writes and require HEAD review when a commit has no recorded result.
 - Fenced jobs now share a verified Git history, pause for review after uncertain commits and keep separate evidence when each job closes.

@@ -3906,6 +3906,60 @@ if [ "$MAIL_FRESH" = 1 ]; then
     exit 0
 fi
 
+# Only an attended lead reaches this check, after every other Stop block.
+# Store message digests in .cs/local. A dash consumes the one-Stop pause
+# after this check blocks, independent of other hooks setting stop_hook_active.
+_stop_questions() {
+    [ "$HOOK_EVENT" = Stop ] && [ "${CS_STOP_QUESTIONS:-}" = 1 ] &&
+        [ ! -e "$RUN_DIR" ] && [ ! -L "$RUN_DIR" ] && _mail_is_lead || return 1
+    local state="$LOCAL/stop-questions.$SESSION_ID"
+    [ ! -L "$state" ] && { [ ! -e "$state" ] || [ -f "$state" ]; } || return 1
+    printf '%s' "$INPUT" | jq -jr '(.last_assistant_message | strings) // ""' 2>/dev/null |
+        cs_append_inside "$state" perl -MDigest::SHA=sha256_hex -MFcntl=:flock -e '
+            use strict;
+            my ($state,$id)=@ARGV;
+            my $msg=do { local $/; <STDIN> } // "";
+            my (@tail,$fence);
+            for (split /\r?\n/,$msg) {
+                if ($fence) {
+                    my $char=substr($fence,0,1);
+                    undef $fence if /^\s*\Q$fence\E$char*\s*$/;
+                    next;
+                }
+                next if /^\s*(?:>|$)/;
+                if (/^\s*(\x60{3,}|~{3,})/) { $fence=$1; next }
+                push @tail,$_;
+                shift @tail if @tail>8;
+            }
+            my $text=join("\n",@tail);
+            my $questions=()=$text =~ /\?+["\x27\x60*)\]]*(?=\s|$)/g;
+            my $ask=$questions>=2 || ($text !~ /\?/ && $text =~ /
+                (?:^|[.!:]\s+) \s* (?:[-*+]|\d+[.)])? \s* [*_]* (?:please\s+)?
+                (?: tell\h+me\h+(?:which|what)\b | let\h+me\h+know\h+which\b
+                  | waiting\h+on\h+your\h+(?:\w+\h+){0,3}answers?\b
+                  | reply\h+(?:as|with)\b | your\h+call (?=[*_.!:,\s]*$) )
+            /imx);
+
+            # Serialize the replay check and append across simultaneous Stops.
+            flock(STDOUT,LOCK_EX|LOCK_NB) or exit 1;
+            open my $in,"<",$state or exit 1;
+            my $hash=sha256_hex($id,"\0",$msg);
+            my ($seen,$last);
+            while (<$in>) {
+                chomp;
+                $seen=1 if $_ eq $hash;
+                $last=$_;
+            }
+            if ($last && $last ne "-") { print "-\n"; exit 1 }
+            exit 1 unless $ask && !$seen;
+            print "$hash\n" or exit 1;
+            close STDOUT or exit 1;
+        ' "$state" "$SESSION_ID"
+}
+if _stop_questions; then
+    _stop_block "Your message asks the user for input in prose. Ask now with AskUserQuestion. Give 2 to 4 options with the recommended one first and allow free text through Other. Then continue."
+fi
+
 echo '{"decision": "approve"}'
 RUN_STOP_ENDED=1
 exit 0
