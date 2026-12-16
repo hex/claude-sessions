@@ -22627,7 +22627,9 @@ _request_codec() {
             my $sha=Digest::SHA->new(256);
             for my $p (@$paths) {
                 die "invalid relative path\n" if ref($p) || $p =~ m{(?:^|/)(?:\.{0,2}|\.git)(?:/|$)|\0}i;
-                my $file="$root/$p";
+                # Filesystem arguments are bytes. Recovery names already come from Git.
+                my $bytes=utf8::is_utf8($p) ? encode("UTF-8","$p",FB_CROAK) : $p;
+                my $file="$root/$bytes";
                 my $dir=$file;
                 while ($dir ne $root) {
                     die "linked path\n" if -l $dir;
