@@ -3625,4 +3625,26 @@ SH
 )
 run_test test_restore_stopped_stage
 
+test_restore_encoding_warning() (
+    _recovery_setup || return 1
+    local path=code/c.txt out warning
+    printf 'bad utf8: \377\n' > "$REPO/$path"
+    GIT_INDEX_FILE="$TEST_TMPDIR/other" git -C "$REPO" read-tree HEAD || return 1
+    GIT_INDEX_FILE="$TEST_TMPDIR/other" git -C "$REPO" add "$path" || return 1
+    _snapshot_request || return 1
+    echo c > "$REPO/$path"
+    echo '*.txt working-tree-encoding=UTF-16' > "$REPO/.gitattributes"
+    GIT_INDEX_FILE="$TEST_TMPDIR/other" git -C "$REPO" checkout-index --prefix="$TEST_TMPDIR/oracle/" -- "$path" 2>"$TEST_TMPDIR/oracle.err" || return 1
+    warning=$(grep 'error: failed to encode' "$TEST_TMPDIR/oracle.err") || return 1
+    _recover_cli restore >/dev/null || return 1
+    out=$(_run_change game 2>"$TEST_TMPDIR/actual.err") || return 1
+    assert_eq 0 "$(jq -r .exit <<< "$out")" "Git fallback completes" || return 1
+    cmp "$TEST_TMPDIR/oracle/$path" "$REPO/$path" || return 1
+    assert_eq "$warning" "$(jq -r .diagnostic <<< "$out")" "receipt carries Git encoding error" || return 1
+    assert_eq "$warning" "$(cat "$TEST_TMPDIR/actual.err")" "stderr carries Git encoding error" || return 1
+    assert_eq "$out" "$(_game_request -request-status)" "warning survives receipt lookup" || return 1
+    assert_eq "" "$(git -C "$REPO" for-each-ref "$shadow")" "fallback completes restore" || return 1
+)
+run_test test_restore_encoding_warning
+
 report_results

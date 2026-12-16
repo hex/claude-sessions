@@ -204,4 +204,28 @@ test_review_uses_launch_slot() (
 )
 run_test test_review_uses_launch_slot
 
+_resume_authority() (
+    source "$SCRIPT_DIR/../lib/54-checkouts.sh"
+    local SESSIONS_ROOT="$TEST_TMPDIR" _CS_LOCK_HELD="$top/.git/cs-commit-paths.lock"
+    local fixture="$SESSIONS_ROOT/.checkouts/.operations/key"
+    mkdir -p "$fixture"
+    echo launch.1 > "$fixture/recovering"
+    _claim_operation_store() { echo "$fixture"; }
+    _claim_active_operation() { return 0; }
+    _request_replay_recovery() { printf '%s|%s' "$2" "$3"; }
+    # A wrapper named like the close caller cannot confer its authority.
+    _job_close() {
+        asked=failed dir=ambient _claim_resume_operation key "" "" "" "" ""
+    }
+    if [ "$1" = ambient ]; then
+        assert_eq "|" "$(_job_close)" "caller locals cannot authorize cancellation" || return 1
+    else
+        assert_eq "abandoned|$top" "$(_claim_resume_operation key "" "" "" abandoned "$top")" "explicit close survives a wrapper" || return 1
+    fi
+)
+test_resume_explicit_close() { _resume_authority explicit; }
+test_resume_ambient_close() { _resume_authority ambient; }
+run_test test_resume_explicit_close
+run_test test_resume_ambient_close
+
 report_results
