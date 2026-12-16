@@ -6267,4 +6267,234 @@ run_test test_advisor_nudge_stays_silent_for_a_teammate
 
 run_test test_session_start_names_both_addresses_of_a_feature_session
 
+# Exercise the real Stop and its verdict, including settings read from disk.
+_question_setup() {
+    mkdir -p "$TEST_TMPDIR/home" "$TEST_TMPDIR/sessions"
+    echo CS_STOP_QUESTIONS=1 > "$CLAUDE_SESSION_META_DIR/local/config"
+}
+
+_question_stop() (  # message, conversation, optional agent
+    export HOME="$TEST_TMPDIR/home" XDG_CONFIG_HOME="$TEST_TMPDIR/config"
+    export CS_SESSIONS_ROOT="$TEST_TMPDIR/sessions" CS_LEAD_PID="${CS_LEAD_PID-$$}" CLAUDE_PID="${CLAUDE_PID-$$}"
+    unset CS_STOP_QUESTIONS CS_NO_MAIL_WAKE
+    local -a runner=("$BASH")
+    if [ -n "${QUESTION_DEADLINE:-}" ]; then
+        # macOS has no stock timeout. Stop the hook and its children together.
+        runner=(perl -MPOSIX=setsid -e '
+            my $seconds=shift;
+            my $pid=fork // die;
+            if (!$pid) { setsid() or die; exec @ARGV or die }
+            $SIG{ALRM}=sub { kill "TERM", -$pid; waitpid $pid,0; exit 124 };
+            alarm $seconds;
+            waitpid $pid,0;
+            exit($? & 127 ? 1 : $? >> 8);
+        ' "$QUESTION_DEADLINE" "$BASH")
+    fi
+    printf '%s' "$1" | jq -Rsc --arg id "$2" --arg agent "${3:-}" \
+        '{hook_event_name:"Stop",session_id:$id,last_assistant_message:.,agent_id:$agent,stop_hook_active:true}' |
+        "${runner[@]}" "$HOOKS_DIR/stop-blocks.sh"
+)
+
+_question_expect() {
+    local expected="$1" out
+    shift
+    out=$(_question_stop "$@") || return 1
+    assert_eq "$expected" "$(jq -r .decision <<< "$out")" "$2: $1" || return 1
+    if [ "$expected" = block ]; then
+        assert_output_contains "$out" "AskUserQuestion" "route prose through the tool" || return 1
+    fi
+}
+
+test_stop_questions_setting() {
+    _question_setup
+    local config="$CLAUDE_SESSION_META_DIR/local/config" msg="Which file? Which branch?"
+    unlink "$config"
+    _question_expect approve "$msg" default || return 1
+    echo CS_STOP_QUESTIONS=0 > "$config"
+    _question_expect approve "$msg" disabled || return 1
+    echo CS_STOP_QUESTIONS=1 > "$config"
+    _question_expect block "$msg" enabled || return 1
+    assert_eq block "$(cut -d' ' -f2 "$CLAUDE_SESSION_META_DIR/local/stop-verdict")" "notices see block" || return 1
+}
+
+test_stop_questions_prose() {
+    _question_setup
+    _question_expect approve "Tell me which one? Your call." single || return 1
+    _question_expect approve "Ready??" punctuation || return 1
+    _question_expect approve "See example.com/?a=1 and example.com/?b=2" urls || return 1
+    _question_expect approve $'Old? Older?\n1\n2\n3\n4\n5\n6\n7\n8' outside || return 1
+    _question_expect approve $'One?\n> Two?\n  > Three?\n```js\nFour?\n```\n~~~\nFive?\n~~~' quoted || return 1
+    _question_expect block $'One?\n\n> quote\n```\n1\n2\n3\n4\n5\n6\n7\n8\n```\n2\n3\n4\n5\n6\n7\nTwo?' eighth || return 1
+    _question_expect block 'Which file? **Which branch?**' inline || return 1
+}
+
+test_stop_questions_phrases() {
+    _question_setup
+    local hit miss i=0 rc=0
+    while IFS='|' read -r hit miss; do
+        i=$((i+1))
+        _question_expect approve "$miss" "miss-$i" || rc=1
+        _question_expect block "$hit" "hit-$i" || rc=1
+    done <<'PHRASES'
+Tell me which step differs.|The logs tell me which step differs.
+TELL ME WHAT failed.|Tell me whatever happens.
+Let me know which version.|Let me know when ready.
+Waiting on your three answers.|Waiting on your build.
+Waiting on your answer.|Waiting on your answering service.
+Reply as a list.|The reply as written is clear.
+Reply with a number.|Reply without formatting.
+Your call.|Your callback ran.
+PHRASES
+    return "$rc"
+}
+
+test_stop_questions_guests() {
+    _question_setup
+    local msg="One? Two?"
+    _question_expect approve "$msg" subagent agent || return 1
+    CS_LEAD_PID="" CLAUDE_PID="" _question_expect approve "$msg" standalone || return 1
+    CS_LEAD_PID=1 CLAUDE_PID=2 _question_expect approve "$msg" nested || return 1
+    mkdir "$TEST_TMPDIR/bin"
+    printf '%s\n' '#!/bin/sh' 'echo "claude --agent-id 1 --agent-name alice --team-name team"' > "$TEST_TMPDIR/bin/ps"
+    chmod +x "$TEST_TMPDIR/bin/ps"
+    PATH="$TEST_TMPDIR/bin:$PATH" CS_LEAD_PID="" _question_expect approve "$msg" teammate || return 1
+    mkdir -p "$TEST_TMPDIR/sessions/.unattended/$CLAUDE_SESSION_NAME"
+    _question_expect approve "$msg" unattended || return 1
+}
+
+test_stop_questions_repeat() {
+    _question_setup
+    _question_expect block "One? Two?" first || return 1
+    _question_expect approve "Three? Four?" first || return 1
+    _question_expect approve "One? Two?" first || return 1
+    _question_expect block "Five? Six?" first || return 1
+    _question_expect approve "Done." first || return 1
+    _question_expect approve "One? Two?" first || return 1
+    _question_expect block "One? Two?" second || return 1
+}
+
+test_stop_questions_mail_first() {
+    _question_setup
+    local mail="$CLAUDE_SESSION_META_DIR/local/mail/new" out
+    mkdir -p "$mail"
+    echo '{"from":"alice","body":"hi"}' > "$mail/1.json"
+    out=$(_question_stop "One? Two?" mail) || return 1
+    assert_eq block "$(jq -r .decision <<< "$out")" "mail blocks" || return 1
+    assert_output_contains "$out" "Unread cross-session mail" "mail wins" || return 1
+    assert_output_not_contains "$out" "AskUserQuestion" "one reason only" || return 1
+    _question_expect block "One? Two?" mail || return 1
+}
+
+test_stop_questions_limits() {
+    _question_setup
+    local kind msg out status failed=0
+    for kind in spaces lines runs; do
+        case "$kind" in
+            runs) msg=$(perl -e 'print "x \x60a\x60 \x60\x60b\x60c\x60\x60 text " x 10500') ;;
+            spaces) msg=$(perl -e 'print "Done.", " " x 200000, "x"') ;;
+            lines) msg=$(perl -e 'print "Done.\n" x 20000') ;;
+        esac
+        status=0
+        out=$(QUESTION_DEADLINE=10 _question_stop "$msg" "$kind") || status=$?
+        assert_eq 0 "$status" "$kind: finish Stop within 10 seconds (124 means timeout)" || { failed=1; continue; }
+        assert_eq approve "$(jq -r .decision <<< "$out")" "$kind: plain prose" || failed=1
+    done
+    return "$failed"
+}
+
+test_stop_questions_examples() {
+    _question_setup
+    local failed=0
+    _question_expect approve 'Use `a ? b : c`. Ready?' code || failed=1
+    _question_expect approve '| Retry? | Cancel? |' table || failed=1
+    _question_expect approve 'The UI says "Retry?" and "Cancel?"' straight || failed=1
+    _question_expect approve 'The UI says “Retry? Now” and “Cancel? Now”' curly || failed=1
+    _question_expect block 'See `x?` here. Which file? Which branch?' mixed || failed=1
+    return "$failed"
+}
+
+test_stop_questions_forms() {
+    _question_setup
+    local failed=0
+    _question_expect block 'Which _one?_ Which _two?_' emphasis || failed=1
+    _question_expect block 'Which __one?__ Which __two?__' strong || failed=1
+    _question_expect block 'Your call, pick one.' comma || failed=1
+    _question_expect block 'Your call: A or B.' colon || failed=1
+    return "$failed"
+}
+
+test_stop_questions_duplicate() {
+    _question_setup
+    _question_expect block 'One? Two?' duplicate || return 1
+    _question_expect approve 'One? Two?' duplicate || return 1
+    _question_expect approve 'Three? Four?' duplicate || return 1
+    _question_expect block 'Five? Six?' duplicate || return 1
+}
+
+test_stop_questions_state() {
+    _question_setup
+    local dir="$CLAUDE_SESSION_META_DIR/local" i
+    for i in 1 2 3; do
+        _question_expect approve "Done." fresh || return 1
+    done
+    assert_eq "" "$(find "$dir" -name 'stop-questions*')" "plain Stops create no marker file" || return 1
+    for ((i=1; i<=33; i++)); do
+        _question_expect block "One? Two?" "chat-$i" || return 1
+    done
+    assert_eq "$dir/stop-questions" "$(find "$dir" -name 'stop-questions*')" "one session file" || return 1
+    assert_eq 32 "$(awk 'END {print NR}' "$dir/stop-questions")" "retain 32 latest blocks" || return 1
+    assert_output_contains "$(cat "$dir/stop-questions")" "chat-33" "keep latest conversation" || return 1
+    _question_expect approve "Three? Four?" chat-32 || return 1
+    _question_expect approve "Three? Four?" chat-33 || return 1
+}
+
+test_stop_questions_spans() {
+    _question_setup
+    local failed=0
+    _question_expect approve 'Use ``Retry? Cancel?`` here.' double || failed=1
+    _question_expect approve 'Use ``a ` Retry? Cancel?`` here.' inner || failed=1
+    _question_expect block 'Use `` here. Which file? Which branch?' literal || failed=1
+    _question_expect approve 'Use ````Retry? `` Cancel?```` here.' longer || failed=1
+    _question_expect block '```foo``` Which file? Which branch?' same-line || failed=1
+    _question_expect block $'```foo``` here.\nWhich file? Which branch?' next-line || failed=1
+    _question_expect approve $'```sh\nWhich file? Which branch?\n```' fenced || failed=1
+    return "$failed"
+}
+
+test_stop_questions_lock() {
+    _question_setup
+    local seconds expected failed=0
+    for seconds in 1 6; do
+        expected=block
+        [ "$seconds" = 1 ] || expected=approve
+        # The pipe signals acquisition before the Stop starts. The shell
+        # waits for both sides, so the holder never outlives the fixture.
+        perl -MFcntl=:flock -e '
+            open my $dir,"<",$ARGV[0] or die $!;
+            flock($dir,LOCK_EX) or die $!;
+            $|=1;
+            print "locked\n";
+            sleep $ARGV[1];
+        ' "$CLAUDE_SESSION_META_DIR/local" "$seconds" | (
+            read -r ready && [ "$ready" = locked ] || exit 1
+            QUESTION_DEADLINE=4 _question_expect "$expected" 'One? Two?' "held-$seconds"
+        ) || failed=1
+    done
+    return "$failed"
+}
+
+run_test test_stop_questions_spans
+run_test test_stop_questions_lock
+run_test test_stop_questions_limits
+run_test test_stop_questions_examples
+run_test test_stop_questions_forms
+run_test test_stop_questions_duplicate
+run_test test_stop_questions_state
+run_test test_stop_questions_setting
+run_test test_stop_questions_prose
+run_test test_stop_questions_phrases
+run_test test_stop_questions_guests
+run_test test_stop_questions_repeat
+run_test test_stop_questions_mail_first
+
 report_results
