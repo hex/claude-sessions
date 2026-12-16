@@ -3062,4 +3062,19 @@ SH
 )
 
 run_test test_request_profile_restore
+
+test_request_empty_session() (
+    _recovery_setup || return 1
+    echo saved > "$REPO/code/c.txt"
+    GIT_INDEX_FILE="$TEST_TMPDIR/other" git -C "$REPO" read-tree HEAD || return 1
+    GIT_INDEX_FILE="$TEST_TMPDIR/other" git -C "$REPO" add code || return 1
+    _snapshot_request || return 1
+    _recover_cli discard >/dev/null || return 1
+    local out
+    out=$(CS_REQUEST_SESSION="" _run_change game) || return 1
+    assert_eq 1 "$(jq -r .exit <<< "$out")" "empty recovery session refused" || return 1
+    assert_eq "$oid" "$(git -C "$REPO" rev-parse "$shadow")" "foreign snapshot retained" || return 1
+)
+
+run_test test_request_empty_session
 report_results
