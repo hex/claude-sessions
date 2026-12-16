@@ -2961,4 +2961,19 @@ SH
 )
 
 run_test test_request_restore_intent
+
+test_request_unicode_restore() (
+    _recovery_setup || return 1
+    local name="$REPO/code/café.txt"
+    echo saved > "$name"
+    GIT_INDEX_FILE="$TEST_TMPDIR/other" git -C "$REPO" read-tree HEAD || return 1
+    GIT_INDEX_FILE="$TEST_TMPDIR/other" git -C "$REPO" add code || return 1
+    _snapshot_request || return 1
+    unlink "$name" || return 1
+    _recover_cli restore >/dev/null || return 1
+    _run_change game | jq -e '.exit==0' >/dev/null || return 1
+    assert_eq saved "$(cat "$name")" "restore exact Unicode name" || return 1
+)
+
+run_test test_request_unicode_restore
 report_results
