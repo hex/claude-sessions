@@ -3025,7 +3025,7 @@ test_request_symlink_commit() (
 
 run_test test_request_symlink_commit
 
-test_request_discard_retry() (
+_discard_retry() (
     _recovery_setup || return 1
     echo saved > "$REPO/code/c.txt"
     GIT_INDEX_FILE="$TEST_TMPDIR/other" git -C "$REPO" read-tree HEAD || return 1
@@ -3044,11 +3044,21 @@ SH
     unlink "$TEST_TMPDIR/pm/ln" || return 1
     assert_eq "" "$(git -C "$REPO" for-each-ref "$shadow")" "discard removed ref" || return 1
     assert_eq '[]' "$(_game_request -request-status | jq -c .remaining)" "discard has no remaining files" || return 1
+    if [ "$1" = replaced ]; then
+        git -C "$REPO" update-ref "$shadow" "$base" || return 1
+    fi
     assert_eq 0 "$(_run_change game | jq -r .exit)" "complete interrupted discard" || return 1
+    if [ "$1" = replaced ]; then
+        assert_eq "$base" "$(git -C "$REPO" rev-parse "$shadow")" "replacement survives" || return 1
+    fi
     assert_not_exists "$(_receipt_store)/recovering" "release recovery" || return 1
 )
 
+test_request_discard_retry() { _discard_retry absent; }
+test_request_discard_replaced() { _discard_retry replaced; }
+
 run_test test_request_discard_retry
+run_test test_request_discard_replaced
 
 test_request_profile_restore() (
     _recovery_setup || return 1
