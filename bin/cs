@@ -20448,6 +20448,12 @@ _commit_paths_intent() {  # index, branch, parent, message
 _commit_paths_cancel_setup() {
     local active="${_commit_paths_operation%/*}/active" id="${_commit_paths_operation##*/}"
     printf '%s\n' "$id" | cmp -s - "$active" || error "cannot verify active operation $id; nothing committed"
+    # Remove only this setup's binding while the active record can
+    # still reconstruct it in case the process exits during cancellation.
+    if [ -n "${_request_current:-}" ]; then
+        printf '%s\n' "$id" | cmp -s - "$_request_current/intent" &&
+            unlink "$_request_current/intent" || error "cannot unbind cancelled operation $id; nothing committed"
+    fi
     if [ -n "$_commit_paths_reviewed" ]; then
         cs_write_atomic "$active" printf '%s\n' "$_commit_paths_reviewed" \
             || error "cannot restore reviewed operation $_commit_paths_reviewed; nothing committed"
