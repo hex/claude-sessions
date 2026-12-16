@@ -748,6 +748,18 @@ test_import_root_locked_metadata() {
         assert_eq "../data/a.bin" "$(readlink "$dst/bin/a-link")" "link in append-only directory" || rc=1
         "$CS_BIN" -rm acl@task1 --force --delete-files < /dev/null >/dev/null || return 1
         assert_not_exists "${dst%/*}" "locked import removed" || return 1
+
+        # A real copy error must still reach the caller and roll back.
+        printf 'private\n' > "$src/unreadable" && chmod 000 "$src/unreadable" || return 1
+        if [ ! -r "$src/unreadable" ]; then
+            if output=$(LC_ALL=C "$CS_BIN" acl@task2 < /dev/null 2>&1); then
+                echo "  FAIL: copied unreadable file"
+                return 1
+            fi
+            assert_output_contains "$output" "Could not copy import/" "refuse failed import" || return 1
+            assert_output_contains "$output" "unreadable: Permission denied" "retain cp diagnostic" || return 1
+            assert_not_exists "$CS_SESSIONS_ROOT/acl@task2" "failed import removed" || return 1
+        fi
         return "$rc"
     )
 }
