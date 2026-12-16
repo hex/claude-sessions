@@ -313,25 +313,62 @@ _request_codec() {
             }
             exit;
         }
+        # Each create starts with a complete intent. Only the final intent
+        # can lack an identity, and a name alone never authorizes removal.
+        sub creations {
+            my ($journal,$root,$leaf)=@_;
+            my @records;
+            my $min=$root;
+            my $log=bounded(regular($journal));
+            die "truncated restore journal\n" if length($log) && $log !~ /\n\z/;
+            for (split /\n/,$log) {
+                if (/\A(\d+) (directory|file)\z/) {
+                    my ($depth,$kind)=($1,$2);
+                    die "invalid restore intent\n" if $depth<$min || $depth>$leaf ||
+                        ($kind eq "file") != ($depth==$leaf) || (@records && @{$records[-1]}!=3);
+                    push @records,[$depth];
+                    $min=$depth+1;
+                } elsif (/\Aidentity (\d+) (\d+)\z/ && @records && @{$records[-1]}==1) {
+                    push @{$records[-1]},$1,$2;
+                } else {
+                    die "invalid restore journal\n";
+                }
+            }
+            return @records;
+        }
+        my $root_depth=scalar split m{/},substr($top,1);
         if ($mode eq "progress") {
             my ($op)=@args;
             my $plan=$json->decode(bounded(regular("$op/plan")));
-            my %report=(operation=>$id,state=>"uncertain",applied=>[],remaining=>[],unverified=>[]);
+            my %report=(operation=>$id,state=>"uncertain",applied=>[],remaining=>[],unverified=>[],unidentified=>[]);
             for my $i (0..$#$plan) {
                 my $state=-e "$op/applied.$i" ? "applied" :
                     -e "$op/applying.$i" ? "unverified" : "remaining";
                 push @{$report{$state}},$plan->[$i][0];
+                my $journal="$op/staging.$i";
+                next unless -e $journal;
+                my @parts=split m{/},$plan->[$i][0];
+                $parts[-1]=".restore.$id.$i";
+                for my $record (creations($journal,$root_depth,$root_depth+$#parts)) {
+                    next if @$record==3;
+                    push @{$report{unidentified}},join("/",@parts[0..$record->[0]-$root_depth]);
+                }
             }
             print $json->encode(\%report),"\n";
             exit;
         }
         # A stopped child cannot run an END block. Keep identities in the
         # protected journal so replay never unlinks a replacement by name.
+        sub record_create {
+            my ($log,$depth,$kind)=@_;
+            my $intent="$depth $kind\n";
+            syswrite($log,$intent)==length($intent) or die;
+        }
         sub remember {
-            my ($log,$depth,$file)=@_;
+            my ($log,$file)=@_;
             my @s=stat $file;
             die "cannot identify restore stage\n" unless @s;
-            my $record="$depth $s[0] $s[1]\n";
+            my $record="identity $s[0] $s[1]\n";
             syswrite($log,$record)==length($record) or die;
         }
         sub descend {
@@ -340,14 +377,18 @@ _request_codec() {
             my $depth=0;
             for my $part (@$parts) {
                 die "unsafe directory\n" if $part =~ /\A\.{0,2}\z/;
-                my $created=$log && !-e $part && mkdir $part;
+                my $created=$log && !-e $part;
+                if ($created) {
+                    record_create($log,$depth,"directory");
+                    mkdir $part or die "cannot open restore directory: $name\n";
+                }
                 my $parent;
                 unless (sysopen($parent,$part,O_RDONLY|O_NOFOLLOW|O_NONBLOCK)) {
                     return 0 if $!{ENOENT} && $recorded && $recorded->{$depth};
                     die "cannot open restore directory: $name\n";
                 }
                 -d $parent && chdir $parent or die "cannot open restore directory: $name\n";
-                remember($log,$depth,$parent) if $created;
+                remember($log,$parent) if $created;
                 ++$depth;
             }
             return 1;
@@ -356,7 +397,7 @@ _request_codec() {
             my ($op,$first,$last)=@args;
             $first ||= 0;
             my $plan=$json->decode(bounded(regular("$op/plan")));
-            for my $i ($first..$last) {
+            ENTRY: for my $i ($first..$last) {
                 my $journal="$op/staging.$i";
                 next if $mode eq "cleanup" && !-e $journal;
                 my ($name,$bits,$digest)=@{$plan->[$i]};
@@ -365,14 +406,15 @@ _request_codec() {
                 my $path=pop @parts;
                 my $stage=".restore.$id.$i";
                 if ($mode eq "cleanup") {
-                    my @records=split /\n/,bounded(regular($journal));
-                    my %recorded=map { (split / /)[0] => 1 } @records;
+                    my @records=creations($journal,$root_depth,scalar @parts);
+                    my %recorded=map { $_->[0] => 1 } @records;
                     for (reverse @records) {
-                        my ($depth,$dev,$ino)=split / /;
+                        my ($depth,$dev,$ino)=@$_;
                         my $leaf=$depth==@parts ? $stage : $parts[$depth];
                         descend([@parts[0..$depth-1]],$name,undef,\%recorded) or next;
                         my @s=lstat $leaf;
                         next if !@s && $!{ENOENT};
+                        next ENTRY if @s && !defined $dev;
                         die "restore stage replaced: $name\n" unless @s && $dev==$s[0] && $ino==$s[1];
                         if ($depth==@parts) { unlink $leaf or die }
                         else { rmdir $leaf or $!{ENOTEMPTY} or die }
@@ -385,8 +427,9 @@ _request_codec() {
                 # use single relative components from the pinned directory.
                 sysopen(my $log,$journal,O_CREAT|O_EXCL|O_WRONLY,0600) or die;
                 descend(\@parts,$name,$log);
+                record_create($log,scalar @parts,"file");
                 sysopen(my $fh,$stage,O_CREAT|O_EXCL|O_WRONLY,0600) or die;
-                remember($log,scalar @parts,$fh);
+                remember($log,$fh);
                 close $log or die;
                 while (read $src,my $chunk,65536) { print {$fh} $chunk or die }
                 die unless eof $src;
@@ -720,7 +763,7 @@ _request_authority() {
 _request_untouched() {
     local marker
     _claim_listable "$1" || return 1
-    for marker in "$1"/applying.* "$1"/applied.*; do
+    for marker in "$1"/applying.* "$1"/applied.* "$1"/staging.*; do
         [ ! -e "$marker" ] && [ ! -L "$marker" ] || return 1
     done
 }
@@ -740,7 +783,9 @@ _request_reviewable_restore() {
     local op="$1" oid
     _claim_listable "$op" && _claim_has "$op" intent && _claim_has "$op" plan &&
         _claim_has "$op" request && [ ! -e "$op/recovered" ] && [ ! -L "$op/recovered" ] &&
-        { _claim_has "$op" applying.0 || _claim_has "$op" applied.0; } &&
+        _request_batches "$op" >/dev/null &&
+        { _claim_has "$op" applying.0 || _claim_has "$op" applied.0 ||
+            { _claim_has "$op" staging.0 && tail -1 "$op/staging.0" | grep -Eq "^[0-9]+ (directory|file)$"; }; } &&
         oid=$(jq -er 'select(.action=="recover" and .verb=="restore") | .oid' "$op/request") &&
         [ "$(<"$op/intent")" = "$oid" ]
 }
@@ -801,6 +846,14 @@ _request_replay_recovery() {
     local store="$1" id op oid head
     id=$(cat "$store/recovering") && [[ "$id" =~ ^[a-zA-Z0-9_-]+\.[1-9][0-9]*$ ]] || return 1
     op="$store/requests/$id"
+    # A sealed effect can bypass cleanup and verification on replay.
+    if _claim_has "$op" intent && { _claim_has "$op" recovered || _claim_has "$op" receipt; }; then
+        case "$(jq -er .verb "$op/request")" in
+            restore) _request_batches "$op" >/dev/null || return 1 ;;
+            discard) ;;
+            *) return 1 ;;
+        esac
+    fi
     if _claim_has "$op" receipt && _request_reviewable_restore "$op" &&
         _request_status "$store/requests" "${id%.*}" "${id##*.}" |
             jq -e '.state=="reviewed-uncertain" and .head and .applied and .unverified and .remaining' >/dev/null; then
@@ -994,31 +1047,41 @@ _request_profiles() {
     done
 }
 
-# Preexisting intents used consecutive groups of 512 without a range file.
+# Validate the complete partition before any batch can change the checkout.
 _request_batches() {
-    if [ -e "$1/batches" ] || [ -L "$1/batches" ]; then
-        [ -f "$1/batches" ] && [ ! -L "$1/batches" ] && cat "$1/batches"
-    else
-        jq -r 'length as $n | range(0;$n;512) | "\(.) \([.+511,$n-1]|min)"' "$1/plan"
-    fi
+    local count
+    count=$(jq -er 'arrays | length | select(.>0)' "$1/plan") || return 1
+    perl -MFcntl=:DEFAULT -e '
+        my ($op,$count)=@ARGV;
+        my $fh;
+        sysopen($fh,"$op/batches",O_RDONLY|O_NOFOLLOW|O_NONBLOCK) && -f $fh
+            or die "missing restore batches\n";
+        my $next=0;
+        my $ranges="";
+        while (my $line=<$fh>) {
+            $line =~ /\A(0|[1-9]\d{0,5}) (0|[1-9]\d{0,5})\n\z/ &&
+                $1==$next && $2>=$next && $2<$count && $2-$next<512
+                or die "invalid restore batches\n";
+            $next=$2+1;
+            $ranges.=$line;
+        }
+        close $fh && $next==$count or die "incomplete restore batches\n";
+        print $ranges;
+    ' -- "$1" "$count"
 }
 
 _request_check_stages() {
     local op="$1" top="$2" slot="$3" mode="$4" id="${1##*/}"
-    local first last next=0 ranges count batch=""
+    local first last ranges
+    ranges=$(_request_batches "$op") || return 1
     if [ "$mode" = cleanup ]; then
         local -a markers=("$op"/staging.*)
         [ -e "${markers[0]:-}" ] || return 0
     fi
-    ranges=$(_request_batches "$op") && count=$(jq -er length "$op/plan") || return 1
     while read -r first last; do
-        [ "$first" = "$next" ] && [[ "$last" =~ ^[0-9]{1,6}$ ]] &&
-            [ "$last" -ge "$first" ] && [ "$last" -lt "$count" ] || return 1
-        _request_codec "$mode" "$slot" "$top" "${id%.*}" - "${id##*.}" recover "$op" "$batch" "$last" || return 1
-        next=$((last+1))
-        batch=$next
+        [ "$first" != 0 ] || first=""
+        _request_codec "$mode" "$slot" "$top" "${id%.*}" - "${id##*.}" recover "$op" "$first" "$last" || return 1
     done <<< "$ranges"
-    [ "$next" = "$count" ]
 }
 
 _request_restore() {
@@ -1029,7 +1092,7 @@ _request_restore() {
     [ ! -e "$store/recovering" ] || return 1
     _request_codec stage "$slot" "$_request_top" "$launch" "$gen" "$seq" recover "$op" "$_request_claim" "$1" 9>&- ||
         return 1
-    local count first last batch="" status
+    local count first last ranges status
     if [ "$verb" = restore ]; then
         count=$(jq -er length "$op/plan") && [ "$count" -gt 0 ] &&
             _request_profiles "$_request_top" "$op" "$id" "$count" || return 1
@@ -1037,10 +1100,11 @@ _request_restore() {
     printf '%s\n' "$recorded_head" > "$op/recovery-head" || return 1
     _request_once "$store/recovering" "$id" && _request_begin "$op" "$oid" || return 1
     if [ "$verb" = restore ]; then
+        ranges=$(_request_batches "$op") || return 1
         while read -r first last; do
-            [ "$first" = "${batch:-0}" ] && [ "$last" -ge "$first" ] && [ "$last" -lt "$count" ] || return 1
+            [ "$first" != 0 ] || first=""
             status=0
-            _request_codec apply "$slot" "$_request_top" "$launch" "$gen" "$seq" recover "$op" "$batch" "$last" || status=$?
+            _request_codec apply "$slot" "$_request_top" "$launch" "$gen" "$seq" recover "$op" "$first" "$last" || status=$?
             if [ "$status" != 0 ]; then
                 _request_check_stages "$op" "$_request_top" "$slot" cleanup || return 1
                 { [ "$status" -lt 128 ] || [ "$status" -eq 255 ]; } && _request_untouched "$op" || return 1
@@ -1049,9 +1113,7 @@ _request_restore() {
                 return
             fi
             _claim_has "$op" "applied.$last" || return 1
-            batch=$((last+1))
-        done < "$op/batches"
-        [ "$batch" = "$count" ] || return 1
+        done <<< "$ranges"
     fi
     git --git-dir="$_request_top/.git" --work-tree="$_request_top" update-ref -d "$shadow" "$oid" 9>&- &&
         _request_once "$op/recovered" "$oid $recorded_head"

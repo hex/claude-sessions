@@ -3737,7 +3737,7 @@ _interrupted_create() (
     cat > "$HOME/StopCreate.pm" <<'PERL'
 *CORE::GLOBAL::syswrite = sub {
     exit 143 if -e $ENV{GAP_ENTRY};
-    return CORE::syswrite($_[0],$_[1],$_[2]);
+    return CORE::syswrite($_[0],$_[1]);
 };
 1;
 PERL
