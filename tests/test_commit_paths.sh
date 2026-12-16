@@ -3285,4 +3285,34 @@ test_request_seatbelt_restore() (
 
 run_test test_request_seatbelt_restore
 
+test_request_reserved_restore() (
+    _recovery_setup || return 1
+    local op="$journal/$CS_FENCE_GENERATION.1" store
+    store=$(_receipt_store) || return 1
+    echo saved > "$REPO/code/c.txt"
+    GIT_INDEX_FILE="$TEST_TMPDIR/other" git -C "$REPO" read-tree HEAD || return 1
+    GIT_INDEX_FILE="$TEST_TMPDIR/other" git -C "$REPO" add code || return 1
+    _snapshot_request || return 1
+    echo c > "$REPO/code/c.txt"
+    _recover_cli restore >/dev/null || return 1
+    export REAL_LN
+    REAL_LN=$(type -P ln) || return 1
+    cat > "$TEST_TMPDIR/pm/ln" <<'SH'
+#!/bin/sh
+"$REAL_LN" "$@" || exit 1
+case "$3" in */recovering) kill -KILL "$PPID" ;; esac
+SH
+    chmod +x "$TEST_TMPDIR/pm/ln" || return 1
+    _run_change game >/dev/null 2>&1 || :
+    unlink "$TEST_TMPDIR/pm/ln" || return 1
+    assert_eq "${op##*/}" "$(cat "$store/recovering")" "reserved checkout" || return 1
+    assert_not_exists "$op/intent" "interrupted before intent" || return 1
+    assert_eq c "$(cat "$REPO/code/c.txt")" "no effect before intent" || return 1
+    assert_eq 0 "$(_run_change game | jq -r .exit)" "resume reserved restore" || return 1
+    assert_eq saved "$(cat "$REPO/code/c.txt")" "reserved file restored" || return 1
+    assert_not_exists "$store/recovering" "release reservation" || return 1
+)
+
+run_test test_request_reserved_restore
+
 report_results
