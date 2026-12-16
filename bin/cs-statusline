@@ -582,6 +582,8 @@ cs_marks_compute() {  # current window handoff growth -> marks and verdict
         _MARKS_A=- _MARKS_HEADS_UP=- _MARKS_ROTATE=- _MARKS_FORCED=- _MARKS_VERDICT=ok
         return 0
     fi
+    # A window that rounds to 0 would put every mark below zero and force a rotation.
+    (( 10#$2 > 0 )) || return 1
     local current=$((10#$1)) a=$((10#$2 * 92 / 100)) handoff=$((10#${3:-40000}))
     local base heads_up rotate forced
     if (( handoff < 20000 )); then handoff=20000; fi

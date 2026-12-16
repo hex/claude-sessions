@@ -28,6 +28,8 @@ test_marks_growth() {
     assert_eq 5000 "$_MARKS_G" "six steps" || return 1
     cs_marks_g 100000 101000 103000 106000 110000 115000 || return 1
     assert_eq 4000 "$_MARKS_G" "five steps end cold start" || return 1
+    cs_marks_g 100000 101000 103000 106000 110000 || return 1
+    assert_eq 20000 "$_MARKS_G" "four steps are still a cold start" || return 1
     cs_marks_g 100000 101000 103000 106000 || return 1
     assert_eq 20000 "$_MARKS_G" "cold start" || return 1
     cs_marks_g 300000 50000 51000 52000 53000 54000 || return 1
@@ -85,6 +87,9 @@ test_marks_invalid() {
     rc=0
     cs_marks_compute 0 '' '' -1 || rc=$?
     assert_eq 1 "$rc" "validate growth even with an unknown window" || return 1
+    rc=0
+    cs_marks_compute 0 0 40000 20000 || rc=$?
+    assert_eq 1 "$rc" "a zero window is no window" || return 1
     assert_eq "w g a h r f v" "$_MARKS_WINDOW $_MARKS_G $_MARKS_A $_MARKS_HEADS_UP $_MARKS_ROTATE $_MARKS_FORCED $_MARKS_VERDICT" \
         "invalid inputs leave all marks alone" || return 1
 }
