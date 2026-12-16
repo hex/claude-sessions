@@ -175,6 +175,11 @@ _fence_policy() (
         esac
     done <<< "$writes"
     _fence_resolve_grants "$folder" "$root" "$dir" "$writes" "$name" 2>&1 || return 1
+    local why
+    why=$(_fence_member_complement check "$folder" "${grants[@]}") || {
+        printf '%s: %s\n' "$name" "${why:-cannot verify fence coverage}"
+        return 1
+    }
     roots=$(printf '%s\n' "${grants[@]}") || return 1
     managed=$(_unattended_managed_dir)
     prefs=$(_unattended_managed_prefs_dir)
@@ -199,12 +204,49 @@ _fence_policy() (
 # No cache roots until the attended Unity trial.
 _fence_unity_roots() { :; }
 
+# Seatbelt folds case. A name escapes _unattended_all_but only if its
+# first byte outside ! through ~ follows a prefix of a kept name.
+# Such names created after launch stay writable to Bash. The commit helper refuses them.
+_fence_check_names() {
+    perl -e '
+        use strict;
+        use warnings;
+        my ($base, @kept) = @ARGV;
+        @kept = map { lc } @kept;
+        opendir my $dir, $base or do {
+            print "cannot inspect $base: $!\n";
+            exit 1;
+        };
+        while (defined(my $name = readdir $dir)) {
+            next unless $name =~ /\A([!-~]*)[^!-~]/;
+            my $prefix = lc $1;
+            next unless grep { index($_, $prefix) == 0 } @kept;
+            print "the fence cannot stop Bash writing to $base/$name. Rename or move it, then launch again.\n";
+            exit 1;
+        }
+    ' "$@"
+}
+
+_fence_member_complement() {
+    local mode="$1" folder="$2" path
+    local -a inside=()
+    shift 2
+    for path in "$@"; do
+        case "$folder/" in "$path/"*)
+            _fence_complement "$mode" "$folder/.cs" memory plans local/job/requests
+            return $?
+        esac
+        case "$path" in "$folder"/*) inside+=("${path#"$folder"/}") ;; esac
+    done
+    _fence_complement "$mode" "$folder" "${inside[@]}"
+}
+
 # Cover each partially granted subtree separately. Never emit the bare
 # "." prefix of .cs as a deny rule for the entire member.
 _fence_complement() {
-    local base="$1" path name rest seen="" item
+    local mode="$1" base="$2" path name rest seen="" item
     local -a names=() children=()
-    shift
+    shift 2
     for path in "$@"; do
         name=${path%%/*}
         case "$name" in ''|*[!a-zA-Z0-9._-]*) return 1 ;; esac
@@ -212,7 +254,12 @@ _fence_complement() {
         names+=("$name")
         seen="$seen/$name/"
     done
-    _unattended_all_but "$base/" "${names[@]}" | awk -v dot="$base/." '$0 != dot' || return 1
+    if [ "$mode" = check ]; then
+        [ -d "$base" ] || return 0
+        _fence_check_names "$base" "${names[@]}" || return 1
+    else
+        _unattended_all_but "$base/" "${names[@]}" | awk -v dot="$base/." '$0 != dot' || return 1
+    fi
     for name in "${names[@]}"; do
         children=()
         for item in "$@"; do
@@ -221,7 +268,7 @@ _fence_complement() {
                 "$name"/*) rest=${item#*/}; children+=("$rest") ;;
             esac
         done
-        _fence_complement "$base/$name" "${children[@]}" || return 1
+        _fence_complement "$mode" "$base/$name" "${children[@]}" || return 1
     done
 }
 
@@ -256,15 +303,11 @@ _fence_resolve_grants() {
 
 _fence_settings_json() {
     local folder="$1" root="$2" dir="$3" session="$4" writes="$5" generation="$6"
-    local guard args deny allow path entry whole=""
-    local -a grants=() inside=()
+    local guard args deny allow entry
+    local -a grants=()
     guard="$HOOKS_DEPLOY_DIR/fence-guard.sh"
     [ -x "$guard" ] && [ ! -L "$guard" ] || return 1
     _fence_resolve_grants "$folder" "$root" "$dir" "$writes" "$session" || return 1
-    for path in "${grants[@]}"; do
-        case "$folder/" in "$path/"*) whole=yes ;; esac
-        case "$path" in "$folder"/*) inside+=("${path#"$folder"/}") ;; esac
-    done
     allow=$(printf '%s\n' "${grants[@]}") || return 1
     deny=$(
         if [ -d "$root/.git/lfs" ] && [ ! -L "$root/.git/lfs" ]; then
@@ -277,11 +320,7 @@ _fence_settings_json() {
             [ -d "$entry/.cs" ] && [ ! "$entry" -ef "$folder" ] || continue
             (cd -P -- "$entry" && printf '%s/.cs\n' "$PWD") || exit 1
         done
-        if [ -n "$whole" ]; then
-            _fence_complement "$folder/.cs" memory plans local/job/requests
-        else
-            _fence_complement "$folder" "${inside[@]}"
-        fi
+        _fence_member_complement emit "$folder" "${grants[@]}"
     ) || return 1
     args="$(_sq "$session") $(_sq "$folder/.cs/local/job/requests") $(_sq "$dir/claim") $(_sq "$generation") $(_sq "$folder") $(_sq "$SESSIONS_ROOT") $(_sq "$7") $(_sq "$root/.git") $(_sq "$8")"
     local metadata
