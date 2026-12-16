@@ -31,8 +31,8 @@ _request_codec() {
             if ($s[3]!=1) {
                 # Only a protected receipt can retain its second staging
                 # name after link succeeded and before unlink ran.
-                die "invalid request file\n" unless defined $receipt_dir && $s[3]==2;
-                opendir my $dh,$receipt_dir or die;
+                die "hard links are not supported\n" unless defined $receipt_dir && $s[3]==2;
+                opendir my $dh,$receipt_dir or die "cannot inspect receipt directory: $!\n";
                 my $matched=0;
                 for my $name (readdir $dh) {
                     next unless $name =~ /\Areceipt\.tmp\.[A-Za-z0-9]{6}\z/;
@@ -61,7 +61,7 @@ _request_codec() {
                 my $dir=$file;
                 while ($dir ne $root) {
                     die "linked path\n" if -l $dir && ($dir ne $file || $action ne "commit");
-                    $dir =~ s{/[^/]+\z}{} or die;
+                    $dir =~ s{/[^/]+\z}{} or die "invalid path ancestor\n";
                 }
                 $sha->add($json->encode($logical // $p));
                 if (-l $file) {
@@ -70,15 +70,24 @@ _request_codec() {
                     $sha->add("link",Digest::SHA::sha256($target));
                     next;
                 }
-                if (!-e $file) { die unless $!{ENOENT}; $sha->add("deleted"); next }
+                if (!-e $file) { die "cannot inspect $file: $!\n" unless $!{ENOENT}; $sha->add("deleted"); next }
                 my $fh=regular($file);
                 $sha->add((stat $fh)[2],Digest::SHA->new(256)->addfile($fh)->digest);
             }
             return $sha->hexdigest;
         }
+        my $id="$launch.$seq";
+        # A receipt carries its operation ID separately. Direct callers need
+        # it in the diagnostic. Perl otherwise exits with the last errno.
+        local $SIG{__DIE__}=sub {
+            return if $^S;
+            my $cause=shift;
+            $cause="cannot complete $mode: $!\n" if $cause =~ /^Died at -e line /;
+            print STDERR ($mode =~ /^(?:stage|apply|prepare)$/ ? "" : "$id: "),$cause;
+            exit 1;
+        };
         die "invalid slot\n" unless $launch =~ /\A[A-Za-z0-9_-]{1,128}\z/ && $seq =~ /\A[1-9][0-9]{0,8}\z/
             && -d $slot && realpath($slot) eq $slot && -d $top && realpath($top) eq $top;
-        my $id="$launch.$seq";
         my $dest="$slot/$id";
         my %r=(version=>1,launch=>$launch,generation=>$gen,sequence=>0+$seq,action=>$action);
         sub snapshot {
@@ -103,16 +112,16 @@ _request_codec() {
             local $ENV{GIT_COMMON_DIR}="$top/.git";
             local $ENV{GIT_INDEX_FILE}="$top/.git/index";
             my $prefix=realpath($member);
-            die unless $prefix =~ s{\A\Q$top\E(?:/|\z)}{};
+            die "member outside checkout\n" unless defined $prefix && $prefix =~ s{\A\Q$top\E(?:/|\z)}{};
             $prefix.="/" if length $prefix;
             my $descriptor=bounded(regular("$dir/claim"));
             my @scope;
             while ($descriptor =~ /^write: (.+)$/mg) {
                 my $p=$1; $p =~ s{/$}{};
-                die if $p =~ m{(?:^|/)(?:\.{0,2}|\.git|\.cs|\.claude)(?:/|$)}i;
+                die "invalid recovery grant\n" if $p =~ m{(?:^|/)(?:\.{0,2}|\.git|\.cs|\.claude)(?:/|$)}i;
                 push @scope,":(top,literal)$p";
             }
-            die unless @scope;
+            die "missing recovery grants\n" unless @scope;
             push @scope,map {":(top,literal)$prefix.cs/$_"} qw(memory plans);
             my $scope=Digest::SHA::sha256_hex(join("",map {"$_\0"} @scope));
             my $msg=git_read("log","-1","--format=%B",$oid);
@@ -498,7 +507,7 @@ _request_cli() {
             _request_codec resume "$slot" "$top" "$launch" "$CS_FENCE_GENERATION" "$seq" resume ;;
         -request-status)
             if [ -f "$journal/$launch.$seq/receipt" ]; then
-                _request_status "$journal" "$launch" "$seq"
+                _request_status "$journal" "$launch" "$seq" || { _request_error "$id" "invalid receipt"; return 1; }
             elif [ -f "$journal/$launch.$seq/intent" ] && [ -f "$journal/$launch.$seq/plan" ]; then
                 _request_codec progress "$slot" "$top" "$launch" "$CS_FENCE_GENERATION" "$seq" recover "$journal/$launch.$seq"
             elif [ -f "$journal/$launch.$seq/request" ]; then echo pending
@@ -506,7 +515,10 @@ _request_cli() {
             elif [ -d "$journal/$id" ]; then _request_error "$id" "incomplete acceptance, missing request"; return 1
             else echo idle; fi ;;
         *) _request_error "$id" "unknown action $1"; return 1 ;;
-    esac || _request_error "$id" "request action failed"
+    esac || {
+        [ "$?" != 1 ] || return 1
+        _request_error "$id" "request action failed"
+    }
 }
 
 # Receipt lookup after claim retirement needs no checkout, lock or startup.
