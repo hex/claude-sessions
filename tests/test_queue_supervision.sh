@@ -2581,6 +2581,24 @@ test_run_unfinished_item_rotates_and_its_third_rotation_parks_it() {
     assert_eq "running" "$(cat "$run/state")" "the run goes on" || return 1
 }
 
+# At the context breaker a drain that can rotate rotates whatever the verdict,
+# with no marks line too: the breaker parks only a drain that cannot rotate.
+test_drain_rotates_at_the_breaker_on_any_verdict() {
+    local out
+    _rot_session marks-headsup-breaker
+    _rot_drain 95 "task one" "task two" || return 1
+    _queue_marks heads-up 180000 "$ROT_A" || return 1
+    out=$(_rot_stop "$ROT_A") || return 1
+    assert_eq "cs task queue: context is at 180k tokens (context breaker 85%)" "$(jq -r '.reason | split(", so")[0]' <<< "$out")" "heads-up at the breaker rotates" || return 1
+    assert_eq "$ROT_A" "$(_rot_line 1)" "heads-up rotation" || return 1
+
+    _rot_session marks-none-breaker
+    _rot_drain 60 "task one" "task two" || return 1
+    out=$(CS_QUEUE_MAX_CTX=50 _rot_stop "$ROT_A") || return 1
+    assert_eq "cs task queue: context is at 60% (context breaker 50%)" "$(jq -r '.reason | split(", so")[0]' <<< "$out")" "no marks line at a lowered breaker rotates" || return 1
+    assert_eq "draining" "$(< "$CLAUDE_SESSION_META_DIR/local/queue.state")" "the drain goes on" || return 1
+}
+
 # Past the rotate mark a run's Stop rotates where the context breaker would
 # park it, as the drain's does: before the next item (U9 over U10) and in an
 # unfinished item (U5). Under the breaker the run goes on.
@@ -5979,6 +5997,7 @@ run_test test_run_five_hour_window_wins_over_the_done_marker
 run_test test_run_five_hour_window_parks_an_armed_run_before_its_first_item
 run_test test_run_unfinished_item_rotates_and_its_third_rotation_parks_it
 run_test test_run_rotate_mark_rotates_at_the_breaker
+run_test test_drain_rotates_at_the_breaker_on_any_verdict
 run_test test_run_rotation_that_cannot_begin_is_not_counted
 run_test test_run_rotates_at_90_where_the_context_breaker_would_park
 run_test test_run_turn_without_the_done_line_is_handed_back
