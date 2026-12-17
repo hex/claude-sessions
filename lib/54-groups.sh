@@ -1290,7 +1290,7 @@ _job_close() (  # group, id, asked outcome
         # checkout disappeared and an ordinary close could proceed.
         local no_lock=""
         [ -n "$lock" ] || no_lock=yes
-        [ -n "$pending" ] || _claim_resume_operation "${ref%%/*}" "" "$no_lock"
+        [ -n "$pending" ] || _claim_resume_operation "${ref%%/*}" "" "$no_lock" "" "$asked" "$dir"
         [ "$(_claim_generation "$dir")" = "$generation" ] && grep -Fxq "generation: $generation" "$dir/claim" \
             || error "reservation changed while closing $group/$id"
         if _job_closed "$jobdir"; then

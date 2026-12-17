@@ -1462,6 +1462,9 @@ _claim_apply_completion() {  # store, operation ID
             rm -f -- "$dest" || return 1
         fi
     done
+    if [ -f "$op/request-id" ] || [ -f "$op/reviewer" ]; then
+        _request_project "$1" "$2" || return 1
+    fi
     printf '%s\n' "$2" | cmp -s - "$1/active" && rm -f -- "$1/active"
 }
 
@@ -1530,13 +1533,44 @@ _claim_member_pending() {  # member -> active parked operation
 
 # Called with the checkout commit lock held. Replay complete images even
 # when the new caller belongs to a different generation or another job.
-_claim_resume_operation() {  # checkout key, [accept head], [no lock], [commit history]
-    local op store id
+_claim_resume_operation() {  # checkout key, accept head, no lock, history, close outcome, claim folder
+    local op store id claim="${6:-}"
+    if [ -e "$SESSIONS_ROOT/.checkouts/.operations/$1/recovering" ]; then
+        local closing="" owner=""
+        [ -z "${3:-}" ] || error "interrupted recovery in checkout $1 requires review"
+        # Only job-close supplies an outcome. A claim alone cannot cancel.
+        if [ -n "$claim" ] && [ -n "${_CS_LOCK_HELD:-}" ]; then
+            case "${5:-}" in abandoned|failed) closing="$5"; owner="$claim" ;; esac
+        fi
+        store=$(_claim_operation_store "$1") || error "cannot read recovery store for $1"
+        id=$(cat "$store/recovering") && [[ "$id" =~ ^[a-zA-Z0-9_-]+\.[1-9][0-9]*$ ]] ||
+            error "invalid recovery in checkout $1"
+        op="$store/requests/$id"
+        if ! _request_replay_recovery "$store" "$closing" "$owner"; then
+            if [ -n "${2:-}" ] && [ -n "${4:-}" ] && [ -z "${_request_current:-}" ] &&
+                [ ! -e "$store/active" ] && [ ! -L "$store/active" ] &&
+                [ -n "$claim" ] && _request_reviewable_restore "$op" && _request_owns_restore "$op" "$claim"; then
+                _commit_paths_restore="$op"
+                return 0
+            fi
+            if _claim_has "$op" request && jq -e '.verb=="discard"' "$op/request" >/dev/null; then
+                error "cannot settle interrupted discard $id in checkout $1"
+            fi
+            _request_restore_advice "$op"
+            error "interrupted recovery in checkout $1 requires review"
+        elif [ -n "${2:-}" ] && [ -n "${4:-}" ] && [ -z "${_request_current:-}" ] &&
+            [ -n "$claim" ] && _claim_has "$op" receipt && [ "$(_claim_taken_field "$claim" launch)" = "${id%.*}" ]; then
+            _commit_paths_settled="$id"
+        fi
+    fi
     op=$(_claim_active_operation "$1") || exit 1
     [ -n "$op" ] || return 0
     store="${op%/*}"
     id="${op##*/}"
     [ -z "${3:-}" ] || _claim_operation_refusal "$store/$id" no-lock
+    if _claim_has "$op" request-id; then
+        _request_bind_active "$op" || error "cannot bind fenced operation $id"
+    fi
     if _claim_has "$op" unresolved || { [ ! -e "$op/completion" ] && [ ! -L "$op/completion" ]; }; then
         [ -n "${2:-}" ] || _claim_operation_refusal "$store/$id"
         # Leave active intact until a validated replacement intent is ready.
@@ -1584,7 +1618,7 @@ _claim_take_fenced() (  # ref, group, id, route, session, generation, [launch]
     local pending
     pending=$(_claim_member_pending "$5") || exit 1
     [ -z "$pending" ] || _claim_operation_refusal "$pending"
-    _claim_resume_operation "${1%%/*}"
+    _claim_resume_operation "${1%%/*}" "" "" "" "" "$dir"
     generation=$(_claim_generation "$dir") || error "cannot verify the generation of $2/$3"
     [ "$generation" = "${6:-}" ] && grep -Fxq "generation: $generation" "$dir/claim" \
         || error "fenced reservation for $2/$3 changed; job not taken"
@@ -1836,10 +1870,10 @@ _claim_tidy() {  # claim dir
         name="${e##*/}"
         case "$name" in
             claim) continue ;;
-            fence.json | .cs-tmp.fence.json.?????? | .cs-tmp.requested.??????)
+            fence.launch | .cs-tmp.fence.launch.?????? | fence.ready | fence.json | .cs-tmp.fence.json.?????? | .cs-tmp.requested.??????)
                 case "$1" in
                     */fenced/*)
-                        [ "$name" = fence.json ] || rm -f -- "$e" || return 1
+                        [ "$name" = fence.json ] || [ "$name" = fence.launch ] || [ "$name" = fence.ready ] || rm -f -- "$e" || return 1
                         continue
                         ;;
                 esac
@@ -2031,7 +2065,7 @@ _claim_sweep_fenced() {  # fenced parent
             occupied=yes
             continue
         fi
-        for f in $_CLAIM_FACTS fence.json requested; do
+        for f in $_CLAIM_FACTS fence.json fence.ready fence.launch requested; do
             rm -f -- "${d:?}/$f" || return 1
         done
         _claim_tidy "$d" >/dev/null || return 1
@@ -2066,7 +2100,7 @@ _claim_release_fenced() (  # dir, group, job, mutex, [expected generation]
         _claim_require_stopped "$1" "$2" "$3"
         _claim_drop_taker "$1" "$generation" || error "cannot retire the token for $2/$3"
         local f
-        for f in $_CLAIM_FACTS fence.json requested; do
+        for f in $_CLAIM_FACTS fence.json fence.ready fence.launch requested; do
             [ "$f" != .generation ] || continue
             rm -f -- "${1:?}/$f" || error "cannot remove $1/$f"
         done

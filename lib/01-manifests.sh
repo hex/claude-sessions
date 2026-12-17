@@ -66,6 +66,7 @@ CS_HOOK_LIBS=(
     wrap-sweep.md
     wrap-summary.md
     unattended-guard.sh
+    fence-guard.sh
     unattended-policy.md
     unattended-check.sh
 )

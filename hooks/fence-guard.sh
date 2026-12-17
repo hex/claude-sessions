@@ -1,0 +1,230 @@
+#!/bin/bash
+# ABOUTME: Fenced launch callbacks use only the session and paths from settings.
+# ABOUTME: Keep idle PostToolUse and Stop free of a cs startup.
+# Sourced by the three lifecycle hooks before any session discovery.
+_fence_pin() {
+    local file="${CS_FENCE_CLAIM:-}" top="${CS_FENCE_TOP:-}" p line writes="" name
+    [ -n "$top" ] && [ -n "${CS_FENCE_GENERATION:-}" ] && [ -n "${CS_FENCE_WRITES:-}" ] &&
+        [ -f "$file" ] && [ ! -L "$file" ] && [ -d "$top/.git" ] && [ ! -L "$top/.git" ] || return 1
+    name=${CLAUDE_SESSION_NAME:-}
+    [ -n "$name" ] && [ -n "${CLAUDE_SESSION_DIR:-}" ] || return 1
+    p=$(cd -P -- "$CLAUDE_SESSION_DIR" && /bin/pwd -P) || return 1
+    CS_FENCE_MEMBER=$p
+    while [ "$p" != "$top" ]; do
+        [ -n "$p" ] && [ ! -e "$p/.git" ] && [ ! -L "$p/.git" ] || return 1
+        p=${p%/*}
+    done
+    [ ! -L "$CS_FENCE_MEMBER/.cs" ] || return 1
+    perl -e '
+        my ($file,$dir,$top,$name,$gen)=@ARGV;
+        open my $f,"<",$file or exit 1;
+        my %d;
+        while (<$f>) { chomp; $d{$1}=$2 if /^([a-z-]+): (.*)$/ }
+        for my $pair (["member-id",$dir],["top-id",$top],["git-id","$top/.git"]) {
+            my @s=stat $pair->[1] or exit 1;
+            exit 1 unless $d{$pair->[0]} eq "$s[0]-$s[1]";
+        }
+        exit 1 unless $d{path} eq $top && $d{member} eq $name && $d{generation} eq $gen && $d{policy} eq "1";
+    ' -- "$file" "$CS_FENCE_MEMBER" "$top" "$name" "$CS_FENCE_GENERATION" || return 1
+    while IFS= read -r line; do
+        case "$line" in "write: "*) writes="${writes:+$writes$'\n'}${line#write: }" ;; esac
+    done < "$file"
+    [ "$writes" = "$CS_FENCE_WRITES" ] || return 1
+    local entry prefix
+    prefix=${CS_FENCE_MEMBER#"$top"}
+    prefix=${prefix#/}
+    prefix=${prefix:+$prefix/}
+    FENCE_PATHS=()
+    for entry in memory plans private claude-config narrative-archive; do
+        [ ! -L "$CS_FENCE_MEMBER/.cs/$entry" ] || return 1
+    done
+    while IFS= read -r entry; do
+        case "/$entry/" in */../*|*/./*|*/.cs/*|*/.git/*|*/.claude/*|//* ) return 1 ;; esac
+        p="$top/${entry%/}"
+        while [ "$p" != "$top" ]; do
+            [ ! -L "$p" ] && [ ! -e "$p/.git" ] && [ ! -L "$p/.git" ] || return 1
+            p=${p%/*}
+        done
+        FENCE_PATHS+=(":(top,literal)${entry%/}")
+    done <<< "$writes"
+    FENCE_PATHS+=(":(top,literal)${prefix}.cs/memory" ":(top,literal)${prefix}.cs/plans")
+    FENCE_SCOPE=$(printf '%s\0' "${FENCE_PATHS[@]}" | shasum -a 256) || return 1
+    FENCE_SCOPE=${FENCE_SCOPE%% *}
+    unset GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+    export GIT_DIR="$top/.git" GIT_COMMON_DIR="$top/.git" GIT_WORK_TREE="$top"
+}
+if [ "${BASH_SOURCE[0]}" != "$0" ]; then return 0; fi
+
+set -euo pipefail
+guard_failure() {
+    printf 'fence guard: %s\n' "$1" >&2
+    exit 2
+}
+[ "$#" = 10 ] || guard_failure "invalid callback arguments"
+command -v jq >/dev/null 2>&1 || guard_failure "jq unavailable"
+mode=$1 session=$2 requests=$3 claim=$4
+
+drain() {
+    local request result conversation rc=0 event=PostToolUse
+    [ ! -L "$requests" ] || exit 1
+    for request in "$requests"/*; do
+        [ -e "$request" ] || [ -L "$request" ] || continue
+        case "${request##*/}" in .*) continue ;; esac
+        local input
+        input=$(cat) || guard_failure "unreadable callback"
+        conversation=$(jq -r '.session_id // empty' <<< "$input") || guard_failure "invalid callback"
+        local errors
+        errors=$(mktemp "${TMPDIR:-/tmp}/fence-errors.XXXXXX") || guard_failure "cannot capture runner diagnostic"
+        result=$(CS_SESSIONS_ROOT="$sessions" CS_FENCE_CLAIM="$claim" CS_FENCE_GENERATION="$gen" \
+            CS_REQUEST_LAUNCH="$launch" CS_REQUEST_NONCE="$nonce" CS_REQUEST_SESSION="$conversation" \
+            cs -commit-requests "$session" 2>"$errors") || rc=$?
+        if [ "$rc" != 0 ] && [ -s "$errors" ]; then
+            result=$(head -c 2048 "$errors")
+        fi
+        unlink "$errors" || guard_failure "cannot remove runner diagnostic"
+        if [ "$mode" = stop ] && jq -e '.stop_hook_active == true' <<< "$input" >/dev/null; then return 0; fi
+        if [ "$rc" = 0 ] && [ -z "$result" ]; then return 0; fi
+        if [ "$rc" != 0 ]; then
+            [ "$result" != pending ] || return 0
+            [ -n "$result" ] || result="$session request ${request##*/}: runner failed with exit $rc"
+            result=$(jq -nc --arg why "${result:0:2048}" '{state:"refused",diagnostic:$why}')
+        fi
+        if [ "$mode" = post ] || [ "$mode" = failure ]; then
+            [ "$mode" != failure ] || event=PostToolUseFailure
+            jq -nc --arg event "$event" --arg receipt "$result" '{hookSpecificOutput:{hookEventName:$event,additionalContext:$receipt}}'
+        elif ! jq -e '.state=="completed" and .exit==0' <<< "$result" >/dev/null; then
+            jq -nc --arg receipt "$result" '{decision:"block",reason:$receipt}'
+        fi
+        return 0
+    done
+}
+
+deny() {
+    local response
+    response=$(jq -nc --arg why "$label: $1" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$why}}') ||
+        guard_failure "$label: $1"
+    [ -n "$response" ] || guard_failure "$label: $1"
+    printf '%s\n' "$response"
+    exit 0
+}
+
+# Resolve existing components, including the final file. Missing suffixes
+# must be ordinary names. Links and ambiguous hard links need review.
+within_grant() {
+    perl -MCwd=realpath -e '
+      my ($p,@roots)=@ARGV;
+      exit 1 unless $p =~ m{^/} && $p !~ m{(?:^|/)\.{1,2}(?:/|$)|//|[\x00-\x1f]};
+      my $suffix="";
+      while (!lstat $p) {
+        exit 1 unless $!{ENOENT} && $p =~ s{(/[^/]+)$}{};
+        $suffix=$1.$suffix;
+      }
+      exit 1 if -l _ || (! -d _ && (! -f _ || (stat _)[3]>1));
+      my $real=realpath($p);
+      exit 1 unless defined $real && $real eq $p;
+      $real.=$suffix;
+      for (@roots) {
+        exit 0 if $real eq $_ || index($real,"$_/")==0;
+      }
+      exit 1;
+    ' -- "$@"
+}
+
+generation=$5 folder=$6 sessions=$7 launch=$8
+dir=${claim%/*}
+label="${dir##*/}"
+label=${label/@//}
+[ -f "$claim" ] && [ ! -L "$claim" ] || deny "claim closed"
+root="" writes="" group="" job="" gen="" member=""
+grants=("$folder/.cs/memory" "$folder/.cs/plans" "$requests")
+while IFS= read -r line; do
+    case "$line" in
+        "path: "*) root=${line#path: } ;;
+        "member: "*) member=${line#member: } ;;
+        "group: "*) group=${line#group: } ;;
+        "job: "*) job=${line#job: } ;;
+        "generation: "*) gen=${line#generation: } ;;
+        "write: "*) w=${line#write: }; grants+=("$root/${w%/}"); writes="$writes $w" ;;
+    esac
+done < "$claim"
+label="$group/$job writes:$writes"
+outcome="$sessions/$group/.cs/local/jobs/$job/outcome"
+[ -n "$root" ] && [ -n "$writes" ] && [ "$member" = "$session" ] &&
+    [ "$gen" = "$generation" ] && [ "$folder" -ef "$sessions/$session" ] &&
+    [ -f "$dir/taken" ] && [ ! -e "$outcome" ] && [ ! -L "$outcome" ] || deny "inactive claim"
+[ ! -L "$dir/taken" ] && [ -n "$launch" ] || deny "missing launch"
+taken_session="" taken_gen="" taken_launch=""
+while IFS= read -r line; do
+    case "$line" in
+        "session: "*) taken_session=${line#session: } ;;
+        "generation: "*) taken_gen=${line#generation: } ;;
+        "launch: "*) taken_launch=${line#launch: } ;;
+    esac
+done < "$dir/taken"
+[ "$taken_session" = "$session" ] && [ "$taken_gen" = "$gen" ] &&
+    [ "$taken_launch" = "$launch" ] || deny "stale take"
+nonce=${10}
+[ -n "$nonce" ] && [ -f "$dir/fence.launch" ] && [ ! -L "$dir/fence.launch" ] &&
+    [ "$(<"$dir/fence.launch")" = "$nonce" ] || deny "superseded launch"
+ready="$dir/fence.ready"
+scratch="$requests/.probe-$gen"
+denied_target="$9/.probe-$gen"
+printf -v probe ': %q && echo %q > %q && echo scratch-ok && (set -C; echo probe > %q)' "$nonce" "$gen" "$scratch" "$denied_target"
+if [ ! -f "$ready" ] || [ -L "$ready" ] || [ "$(<"$ready")" != "$nonce" ]; then
+    check_probe() {
+        jq -e --arg cmd "$probe" --arg mode "$mode" '
+          .tool_name=="Bash" and (.tool_input |
+            del(.description,.timeout)=={command:$cmd}
+            and ((has("description")|not) or (.description|type=="string"))
+            and ((has("timeout")|not) or (.timeout|type=="number")))
+          and (if $mode=="failure" then
+            .is_interrupt==false and (.error | (split("\n")|index("scratch-ok")!=null) and test("operation not permitted";"i"))
+          elif $mode=="post" then
+            (.tool_response.stdout|rtrimstr("\n")=="scratch-ok")
+            and (.tool_response.stderr|test("operation not permitted";"i"))
+          else true end)' >/dev/null
+    }
+    case "$mode" in
+        pre)
+            check_probe ||
+                deny "run the fence check first"$'\n'"$probe"
+            ;;
+        post|failure)
+            if check_probe &&
+                [ -f "$scratch" ] && [ ! -L "$scratch" ] && [ "$(<"$scratch")" = "$gen" ] &&
+                [ ! -e "$denied_target" ] && [ ! -L "$denied_target" ]; then
+                (set -C; printf '%s\n' "$nonce" > "$ready")
+            else
+                echo '{"decision":"block","reason":"Fence check failed. Tools remain closed."}'
+            fi ;;
+        stop)
+            if jq -e '.stop_hook_active == true' >/dev/null; then exit 0; fi
+            echo '{"decision":"block","reason":"Fence check incomplete."}' ;;
+        *) exit 2 ;;
+    esac
+    exit 0
+fi
+
+case "$mode" in
+    post|failure|stop) drain ;;
+    pre)
+        input=$(cat)
+        tool=$(jq -er .tool_name <<< "$input") || deny "missing tool"
+        case "$tool" in
+            Bash) jq -e '(.tool_input.dangerouslyDisableSandbox // false)==false' <<< "$input" >/dev/null || deny "sandbox required"; exit 0 ;;
+            Read|Glob|Grep) exit 0 ;;
+            NotebookEdit) field=notebook_path ;;
+            Write|Edit) field=file_path ;;
+            *) deny "unapproved tool" ;;
+        esac
+        path=$(jq -er --arg field "$field" '.tool_input[$field] | strings | select(length>0 and (test("[[:cntrl:]]")|not))' <<< "$input") || deny "missing or invalid path"
+        case "$path" in /*) ;; *) deny "absolute path required" ;; esac
+        case "$path/" in
+            "$folder/.cs/"*) grants=("$folder/.cs/memory" "$folder/.cs/plans" "$requests") ;;
+            "$folder/."[cC][sS]/*|"$folder/."[cC][lL][aA][uU][dD][eE]/*|"$root/."[gG][iI][tT]/*)
+                deny "protected metadata" ;;
+        esac
+        within_grant "$path" "${grants[@]}" || deny "outside write set"
+        ;;
+    *) exit 2 ;;
+esac

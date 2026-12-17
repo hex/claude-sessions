@@ -3634,8 +3634,17 @@ run_test test_fenced_job_record
 
 # Hand-build a supported job record so the routing test also runs on Linux.
 _fenced_game_job() {
+    mkdir -p "$TEST_TMPDIR/pm" || return 1
+    _stub_uname "$TEST_TMPDIR" Darwin || return 1
+    printf "#!/bin/sh\nexit 0\n" > "$TEST_TMPDIR/pm/sandbox-exec" || return 1
+    chmod +x "$TEST_TMPDIR/pm/sandbox-exec" || return 1
+    export PATH="$TEST_TMPDIR/pm:$PATH"
     local job="$CS_SESSIONS_ROOT/studio/.cs/local/jobs/paint"
     _studio_with_consenting_game || return 1
+    # The canary needs a disjoint member in the same checkout as game.
+    mkdir -p "$CS_SESSIONS_ROOT/game/peer/.cs" || return 1
+    ln -s "$CS_SESSIONS_ROOT/game/peer" "$CS_SESSIONS_ROOT/peer" || return 1
+    printf 'peer\n' >> "$CS_SESSIONS_ROOT/studio/.cs/local/group/members" || return 1
     mkdir -p "$job" || return 1
     printf 'member: game\nmode: write\nself: no\nfenced: yes\nwrite: art/\ncreated: 1\n' > "$job/job" || return 1
     printf 'Paint\n' > "$job/brief.md"

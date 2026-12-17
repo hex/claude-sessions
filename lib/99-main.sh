@@ -35,6 +35,21 @@ cmd_vet_session() {  # session directory
 }
 
 main() {
+    unset _request_current _request_lock
+    if [ "${1:-}" = -request-status ] && [ "$#" = 2 ]; then
+        _request_lookup "$2"
+        return
+    fi
+    if [ "${1:-}" = -commit-requests ]; then
+        shift
+        _request_run "$@"
+        return
+    fi
+    if [ -n "${CS_FENCE_CLAIM:-}" ]; then
+        case "${1:-}" in
+            -commit-paths|-recover|-request-status|-request-ack|-request-resume) _request_cli "$@"; return ;;
+        esac
+    fi
     # This launch's arguments as given, for the relaunch an accepted update
     # ends with: the arms below shift them away as they read them.
     local -a launch_argv=("$@")

@@ -48,83 +48,85 @@ HOOKS_DEPLOY_DIR="${CS_HOOKS_DIR:-$HOME/.claude/hooks/cs}"
 # carries its value into a child's environment.
 _CS_LOCAL_NAMES='
  _age _answer _armed _ask_keys _bind_uuid _c _claim _commit_paths_closed
- _consume _crit_default _crit_start _ctx_fig _discovered _emitted _existing _fm_field_re
- _fo _found _fresh_default _handoff_default _handoff_dir _has_brief _hf _hu
- _i _items _known _legacy_color _legacy_uuid _line _lineno _mark
- _marker _marker_dir _mod_withheld _n _name _new_color _newest _nf
- _now _origin _over _pad _payload _proj _qdir _queued
- _resume_default _retire_git_locale _ro _row _seed _seed_has_job _seed_job _seed_taken
- _seed_token _seg_ctx _seg_secrets _self_dir _shown _shown_spawner _shown_tasks _skipped
- _spawn_token _spawner _state _t _tab _take_rec _tasks _transcript
- _unattended _win _work a abandoned above accept_head accept_shared
- account_word action active actor actor_raw actor_slug actual actual_sha
- added adds_only adopt_objective adopt_proj adopt_uuid adopted advice advised
- after again age age_bin age_dir age_err age_output age_state_left
- age_stderr age_tmp agent ahead alias aliases all all_flag
- allow_unsigned allowed ancestor answer answer_file any apart_out apart_status
- append arch arch_dir arch_root archive archived_kb archived_only arg
- args arm artifacts_dir as aside ask asked asker
- asset assume_yes at attempt attempts attrs avail b
- b4 b64 back backend_line backup bad_record bar_idx bar_w
- bare_value bars base base_branch base_dir base_dirty base_head base_index
- base_name bash_completion_dir beat before began behind below bg
- bin bin_mode bin_mode_from blanks blob blocked blocks body
- bookkeeping bound branch brew brief brief_kept broken bucket
- budget build by_hand byte bytes c cache cache_dir
- cache_fresh cache_time cached_version caller cand candidate candidate_file candidates
- cap capability capl capr caps caps_file capsgr captured
- card_w carried carried_paths carries cc5 cdir cells certified
- cfg ch chains changed changelog changes char chars
- check checked checkout checkpoint_path checkpoints_dir checksumfile child chipbg
+ _commit_paths_restore _commit_paths_settled _consume _crit_default _crit_start _ctx_fig _discovered _emitted
+ _existing _fm_field_re _fo _found _fresh_default _handoff_default _handoff_dir _has_brief
+ _hf _hu _i _items _known _legacy_color _legacy_uuid _line
+ _lineno _mark _marker _marker_dir _mod_withheld _n _name _new_color
+ _newest _nf _now _origin _over _pad _payload _proj
+ _qdir _queued _request_claim _request_current _request_lock _request_top _resume_default _retire_git_locale
+ _ro _row _seed _seed_has_job _seed_job _seed_taken _seed_token _seg_ctx
+ _seg_secrets _self_dir _shown _shown_spawner _shown_tasks _skipped _spawn_token _spawner
+ _state _t _tab _take_rec _tasks _transcript _unattended _win
+ _work a abandoned above accept_head accept_shared account_word action
+ active actor actor_raw actor_slug actual actual_sha added adds_only
+ adopt_objective adopt_proj adopt_uuid adopted advice advised after again
+ age age_bin age_dir age_err age_output age_state_left age_stderr age_tmp
+ agent ahead alias aliases all all_flag allow allow_unsigned
+ allowed ancestor answer answer_file any apart_out apart_status append
+ arch arch_dir arch_root archive archived_kb archived_only arg args
+ arm artifacts_dir as aside ask asked asker asset
+ assume_yes at attempt attempts attrs avail b b4
+ b64 back backend_line backup bad_record bar_idx bar_w bare_value
+ bars base base_branch base_dir base_dirty base_head base_index base_name
+ bash_completion_dir beat before began behind below bg bin
+ bin_mode bin_mode_from blanks blob blocked blocks body bookkeeping
+ bound branch brew brief brief_kept broken bucket budget
+ build by_hand byte bytes c cache cache_dir cache_fresh
+ cache_time cached_version caller cand candidate candidate_file candidates cap
+ capability capl capr caps caps_file capsgr captured card_w
+ carried carried_paths carries cc5 cdir cells certified cfg
+ ch chains changed changelog changes char chars check
+ checked checkout checkpoint_path checkpoints_dir checksumfile child children chipbg
  chipfg choice chunk chunk_rel chunk_tmp ci_green claim claim_file
  claim_rc claims classic claude_dir claude_links_dir claude_local claude_md claude_md_p9
- claude_name claude_session_color claude_session_id clean cleanup close closed cmd
- code codes collisions color color_arg colours cols commands
- commands_bound commands_dir commit commits common compact compact_body complete
- config confirm confirmed conflict conflicts consent consent_file container
- content control_mode copied copy count counts create_confirmed create_status
- created created_date creds crit critbg critchip critfg cs
- cs_base cs_bin cs_own csi ctop ctx ctx_crit ctx_heat
- ctx_pct ctx_warn cur current current_tokens cursor cut cwd
- cwds d d_real dangling dark dash data day_dir
- dead deadline declined decrypted default_name deferred delete_files delete_flag
- delete_source deleted deleted_count deleted_path delivered denies deny deploy_root
- deployed deployed_version depth derived desc dest dest_dev dest_space
- destination diagrams_off die differing digest digits dim_esc dir
- dir_p direct dirs dirt disabled_all disc disc_body discard
- dispatch dispatcher do_redact dog done_len dotgit drifted drop
- drop_age_state dry_run dst dstlog due_at dump e earlier
- edits effect elapsed empty enc_dir enc_output enc_tmp encoded_path
- encrypt_to encrypted encryption_keys end endopts entries entry entry_real
- entry_seen env_count ep epoch err esc escaped escaping
- event everywhere ex except exclude exclude_note excluded existing
- existing_canon existing_content existing_link existing_name expected expected_sha exps ext
- extra f f1 f2 f3 f4 fable fact
- facts facts_kept failed fails family feat feature feature_index
- features fenced fenced_job fetch fetched ff ff_err ff_status
- fields file file_had_secrets file_slug filename filepath files files_updated
- fill filled fillsgr filter finder fingerprint first first_head_line
- first_line first_sentinel fiveh fixed fixed_bytes flag flagged fmt
- fname fo fold fold_date folded folder folders force
- force_flag force_word forced foreign foreign_line foreign_listing fork format
- formatted found free from from_remote from_version fs full_cache
- g g4 ga gap gaps gate gate_dirt gate_head
- gate_skipped gating gdir gen generation gh_status gid git_cmd
- git_dir git_head git_raw git_slug git_status_lines gitdir gitignore gitlinks
- given glob glob_was_off glyph gold_esc gone got grace
- group group_gone group_rc growth gtop guard h h1
- h2 h3 had_e had_recipients handoff handoff_arg have havepat
- hdr head head_branch head_end head_ok head_text header headings
- heads_up healthy held held_at held_by helper here hex
- hidden hidden_archived history hits holder home_p hook hook_dir
- hooks_count hooks_dir hooks_parent_dir hops host hosts how hu
- i icon id id_file ident identity identity_args ids
- idx ignored import_dest import_notice import_record imported in5 in_l
- in_sum inbox inchip include_archived incoming indent index index_ok
- indicator_len info_dir initial_scan ink inner input input_dir inputs
- inq inside install_dir installed installer is_lib is_new is_upgrade
- island iso item item_ended items j job jobdir
- jobs join joined json k kc_new kc_old keep
+ claude_name claude_session_color claude_session_id clean cleanup close closed closing
+ cmd code codes collisions color color_arg colours cols
+ commands commands_bound commands_dir commit commits common compact compact_body
+ complete config confirm confirmed conflict conflicts consent consent_file
+ container content control_mode conversation copied copy count counts
+ create_confirmed create_status created created_date creds crit critbg critchip
+ critfg cs cs_base cs_bin cs_own csi ctop ctx
+ ctx_crit ctx_heat ctx_pct ctx_warn cur current current_tokens cursor
+ cut cwd cwds d d_real dangling dark dash
+ data day_dir dead deadline declined decrypted default_name deferred
+ delete_files delete_flag delete_source deleted deleted_count deleted_path delivered denies
+ deny deploy_root deployed deployed_version depth derived desc dest
+ dest_dev dest_space destination diag diagnostic diagrams_off die differing
+ digest digits dim_esc dir dir_p direct dirs dirt
+ disabled_all disc disc_body discard dispatch dispatcher do_redact dog
+ done_len dotgit drifted drop drop_age_state dry_run dst dstlog
+ due_at dump e earlier edits effect elapsed empty
+ enc_dir enc_output enc_tmp encoded_path encrypt_to encrypted encryption_keys end
+ endopts entries entry entry_real entry_seen env_count ep epoch
+ err errors esc escaped escaping event everywhere ex
+ except exclude exclude_note excluded existing existing_canon existing_content existing_link
+ existing_name expected expected_sha exps ext extra f f1
+ f2 f3 f4 fable fact facts facts_kept failed
+ fails family feat feature feature_index features fenced fenced_job
+ fetch fetched ff ff_err ff_status fields file file_had_secrets
+ file_slug filename filepath files files_updated fill filled fillsgr
+ filter finder fingerprint first first_head_line first_line first_sentinel fiveh
+ fixed fixed_bytes flag flagged fmt fname fo fold
+ fold_date folded folder folders force force_flag force_word forced
+ foreign foreign_line foreign_listing fork format formatted found free
+ from from_remote from_version fs full_cache g g4 ga
+ gap gaps gate gate_dirt gate_head gate_skipped gating gdir
+ gen generation gh_status gid git_cmd git_dir git_head git_raw
+ git_slug git_status_lines gitdir gitignore gitlinks given glob glob_was_off
+ glyph gold_esc gone got grace grants group group_gone
+ group_rc growth gtop guard h h1 h2 h3
+ had_e had_recipients handoff handoff_arg have havepat hdr head
+ head_branch head_end head_ok head_text header headings heads_up healthy
+ held held_at held_by helper here hex hidden hidden_archived
+ history hits holder home_p hook hook_dir hooks_count hooks_dir
+ hooks_parent_dir hops host hosts how hu i icon
+ id id_file ident identity identity_args ids idx ignored
+ import_dest import_notice import_record imported in5 in_l in_sum inbox
+ inchip include_archived incoming indent index index_ok indicator_len info_dir
+ initial_scan ink inner input input_dir inputs inq inside
+ install_dir installed installer internal is_lib is_new is_upgrade island
+ iso item item_ended items j job jobdir jobs
+ join joined journal json k kc_new kc_old keep
  kept kept_hup kept_int kept_term key key_body key_type keydir
  keygen keygen_notes keys kib kind known l label
  lacks landed landing last launch launch_argv launch_dir_only launch_prompt
@@ -137,60 +139,62 @@ _CS_LOCAL_NAMES='
  log_file log_files log_mtimes logdir logged logged_files logrel long_valued
  longer lost lower lum m m1 m2 m3
  machine_id made made_cs made_info made_local mail_secs maildir mailed
- major malformed managed manager mark marked marker marks
- matches max max_5h max_attempts max_ctx max_fail max_len mb
- mcps_count mdir measure mem mem_dir member member_id members
- memo memory_path merge merge_feature merge_kick merge_status merged merged_names
- meta meta_dir meta_real metas mid migrated mine minor
- misplaced missing mlabel mnt mod mod_file mod_srcs mode
- model modified more mounted move_rc moved moves msg
- mtime mutex n n1 n2 n_after n_differing n_done
- n_inbox n_items n_merged n_open n_parked name named names
- namespace narrative narratives nc_esc nclaims near need nested
- new new_age new_canon new_content new_enc new_json new_uuid new_version
- newer newest newline next nl no_create_question no_hooks no_lock
- non_exec nonce not_integrated not_offered not_offered_file not_open not_utf8 note
- notes notes_cache notes_kept notice noun now now_kb nowref
- nsum number nver o occupied off offers_worktree offset
- oid old old_age old_c old_enc old_head old_ifs old_memory_dir
- old_sid old_tools old_tree old_uuid old_verdict old_window one op
- open opened order org origin origin_file original_backend orphan
- orphans os other other_top others ours out out5
- out_l out_sum outcome output outside over overwrites own
- own_key own_part own_rest owned_dir owner owns_base p pad
- pad_len padding page pair pane panes_flag panes_in_window parent
- parent_proj parents parsed part password past_frontmatter path paths
- paths_check pattern patterns payload pb pct peer peer_writes
- peers pending pending_handoff pending_ver perms_count person phys pid
- pidlist pinned pinned_keys placeholder_bytes placeholder_fill placeholder_open placeholders plain
- plan platform pointer porcelain pos pq pre prefix
- prefix_real present preserved prev prev_org previous prior prior_binding
- prior_color private probe probe_rc probe_status prog program proj
- proj_dir project prompt prompted prune ps_out pubfile public_handoff
- publication_lock published purge_err purge_rc qdir qualified query question
- queued quoted r r4 ra ran raw rc
- rc_file read_kc readable reading readme real real_dir real_path
- real_pwd real_root real_target reason reasons rec recipient_args recipient_digest
- recipients_dir record record_path recorded records redact_keys redact_values ref
- references refs refusal refuse refused regenerable registered rel
- relative releases_url relpath rem remaining remedy remote remote_flag
- remote_in_window remote_mode remote_version remove remove_err removed repair reply
- reply_parent reply_thread repo repo_name rerun reset reset_epoch resolved
- response rest restore result results resume resume_flag resume_id
- retired revocation_args rewrite rewritten rg rgb rgbs ro
- role root root_known root_p root_seen roots roster rot_id
- rotate rotations rounds route row rows rpath rule
- rules run runs s said salt salt_tmp same
- sample samples saved sb scope script script_dir scrub
- sdir sealed search_files search_globs sec second secret_count secret_counts
- secret_indicator secret_word secrets secrets_json secrets_script secs section sections
- seed seen seen_names seen_vars seg segments segs selected
- self self_bin sender sent sentence sep seq service
- service_word session session_color session_dir session_link session_name session_real session_reals
- sessions sessions_root set sets settings settings_file settings_lock settled
- sha sha7 shadow_sha shared shell shell_config shift should_store
- shown sid sig_tmp since size sizes skill skills_dir
- skip skipped slabel slrc slug snap snapshot snapshot_dir
+ major malformed managed manager mark marked marker markers
+ marks matches max max_5h max_attempts max_ctx max_fail max_len
+ mb mcps_count mdir measure mem mem_dir member member_id
+ members memo memory_path merge merge_feature merge_kick merge_status merged
+ merged_names meta meta_dir meta_real metadata metas mid migrated
+ mine minor misplaced missing mlabel mnt mod mod_file
+ mod_srcs mode model modified more mounted move_rc moved
+ moves msg mtime mutex n n1 n2 n_after
+ n_differing n_done n_inbox n_items n_merged n_open n_parked name
+ named names namespace narrative narratives nc_esc nclaims near
+ need nested new new_age new_canon new_content new_enc new_json
+ new_uuid new_version newer newest newline next nl no_create_question
+ no_hooks no_lock non_exec nonce not_integrated not_offered not_offered_file not_open
+ not_utf8 note notes notes_cache notes_kept notice noun now
+ now_kb nowref nsum number nver o occupied off
+ offers_worktree offset oid old old_age old_c old_enc old_head
+ old_ifs old_memory_dir old_sid old_tools old_tree old_uuid old_verdict old_window
+ one op open opened opts order org origin
+ origin_file original original_backend orphan orphans os other other_top
+ others ours out out5 out_l out_sum outcome output
+ outside over overwrites own own_key own_part own_rest owned_dir
+ owner owns_base p pad pad_len padding page pair
+ pane panes_flag panes_in_window parent parent_proj parents parsed part
+ password past_frontmatter path paths paths_check pattern patterns payload
+ pb pct peer peer_writes peers pending pending_handoff pending_ver
+ perms_count person phys pid pidlist pinned pinned_keys placeholder_bytes
+ placeholder_fill placeholder_open placeholders plain plan platform pointer porcelain
+ pos pq pre prefix prefix_real prefs present preserved
+ prev prev_org previous prior prior_binding prior_color private probe
+ probe_rc probe_status profile prog program proj proj_dir project
+ prompt prompted prune ps_out pubfile public_handoff publication_lock published
+ purge_err purge_rc qdir qualified query question queued quoted
+ r r4 ra ran ranges raw rc rc_file
+ read_kc readable reader reading readme real real_dir real_path
+ real_pwd real_root real_target reason reasons rec receipt recipient_args
+ recipient_digest recipients_dir record record_path recorded recorded_head records redact_keys
+ redact_values ref references refs refusal refuse refused regenerable
+ registered rel relative releases_url relpath rem remaining remedy
+ remote remote_flag remote_in_window remote_mode remote_version remove remove_err removed
+ repair reply reply_parent reply_thread repo repo_name request rerun
+ reset reset_epoch resolved response rest restore result results
+ resume resume_flag resume_id retired review_id reviewer revocation_args rewrite
+ rewritten rg rgb rgbs ro role root root_known
+ root_p root_seen roots roster rot_id rotate rotations rounds
+ route row rows rpath rule rules run runner
+ runs s said salt salt_tmp same sample samples
+ saved sb scope script script_dir scrub sdir sealed
+ search_files search_globs sec second secret_count secret_counts secret_indicator secret_word
+ secrets secrets_json secrets_script secs section sections seed seen
+ seen_names seen_vars seg segments segs selected self self_bin
+ sender sent sentence sep seq service service_word session
+ session_color session_dir session_link session_name session_real session_reals sessions sessions_root
+ set sets settings settings_file settings_lock settled sha sha7
+ shadow shadow_sha shared shell shell_config shift should_store shown
+ sid sig_tmp since size sizes skill skills_dir skip
+ skipped slabel slot slrc slug snap snapshot snapshot_dir
  sorted source source_backend sources space span spare spawn
  spawn_dir spawn_kick spawner spec spelled spid split split_line
  sq src src_dev src_space src_version srclog srv stage
@@ -200,29 +204,29 @@ _CS_LOCAL_NAMES='
  step steps stop stops store store_real stored stored_names
  strip_name stripped stuck sub subbin subfolder submodules subrc
  suffix sum sums switched system sz t tab
- table tag tag_filter tags tail taken taker tampered
- tarball target target_backend target_dir target_files targets task task_branch
- task_count tasks text them theme thread through tid
- tier timeline timeline_branch timeline_file timeout timer tip tips_rc
- title tmp tmpdir to todo tok token token_id
- tokens toks tool tools top total tracked tracked_tree_is_ours
- trailers transcript transcripts trash_cmd trash_err trash_paths trashed tree
- tries trimmed trip trusted try ts tty tui_bin
- tui_flags tui_output typed unattended unchanged uncopied unpinned unpinned_files
- unread unreadable unresolved unruled unsigned untargeted until untracked
- untracked_count untracked_listing untrusted unusable_age up update_arg update_cache_dir updated
- upper upto url usage use_age used user users_copies
- utf8_rc uuid v v1 v2 val value value_max
- valued var var_name vault vault_locked ver verb verdict
- version via via_tmux w w1 w2 w3 w5
- wait waited wakes want warn was weight what
- when where wholesale why wid width win window
- with_sig within witness witness_file wk woke word words
- wrap_w wrapper wrc writer writes written wt wt_base
- wt_base_dir wt_base_name wt_branch wt_common wt_count wt_dir wt_dirty wt_json
- wt_listing wt_name wt_real wt_root wt_shown wt_task wt_them wt_top
- wt_untracked x xy y y1 y2 yes zsh_completion_dirs
- zsh_dir
+ table tag tag_filter tags tail taken taken_ref taker
+ tampered tarball target target_backend target_dir target_files targets task
+ task_branch task_count tasks text them theme thread through
+ tid tier timeline timeline_branch timeline_file timeout timer tip
+ tips_rc title tmp tmpdir to todo tok token
+ token_id tokens toks tool tools top total tracked
+ tracked_tree_is_ours trailers transcript transcripts transport trash_cmd trash_err trash_paths
+ trashed tree tries trimmed trip trusted try ts
+ tty tui_bin tui_flags tui_output typed unattended unchanged uncopied
+ unpinned unpinned_files unread unreadable unresolved unruled unsigned untargeted
+ until untracked untracked_count untracked_listing untrusted unusable_age up update_arg
+ update_cache_dir updated upper upto url usage use_age used
+ user users_copies utf8_rc uuid v v1 v2 val
+ value value_max valued var var_name vault vault_locked ver
+ verb verdict version via via_tmux w w1 w2
+ w3 w5 wait waited wakes want warn was
+ weight what when where wholesale why wid width
+ win window with_sig within witness witness_file wk woke
+ word words wrap_w wrapper wrc writer writes written
+ wt wt_base wt_base_dir wt_base_name wt_branch wt_common wt_count wt_dir
+ wt_dirty wt_json wt_listing wt_name wt_real wt_root wt_shown wt_task
+ wt_them wt_top wt_untracked x xy y y1 y2
+ yes zsh_completion_dirs zsh_dir
 '
 _cs_exported=$(compgen -e)
 for _cs_name in $_cs_exported; do
@@ -297,6 +301,7 @@ CS_HOOK_LIBS=(
     wrap-sweep.md
     wrap-summary.md
     unattended-guard.sh
+    fence-guard.sh
     unattended-policy.md
     unattended-check.sh
 )
@@ -15469,6 +15474,10 @@ _unattended_refuse_bin_switches() {  # name, state
     [ -n "$glob_was_off" ] || set +f
     for word in "$@"; do
         case "$word" in
+            --add-dir|--add-dir=*|--settings|--settings=*|--setting-sources|--setting-sources=*)
+                if [ "$state" = fenced ]; then
+                    _unattended_refuse_switch "$name" "$state" "${word%%=*}" "CLAUDE_CODE_BIN carries ${word%%=*}" "Remove it"
+                fi ;;
             --bare|--safe-mode) _unattended_refuse_switch "$name" "$state" "$word" "CLAUDE_CODE_BIN carries $word" "Remove it" ;;
         esac
     done
@@ -18719,6 +18728,9 @@ _claim_apply_completion() {  # store, operation ID
             rm -f -- "$dest" || return 1
         fi
     done
+    if [ -f "$op/request-id" ] || [ -f "$op/reviewer" ]; then
+        _request_project "$1" "$2" || return 1
+    fi
     printf '%s\n' "$2" | cmp -s - "$1/active" && rm -f -- "$1/active"
 }
 
@@ -18787,13 +18799,44 @@ _claim_member_pending() {  # member -> active parked operation
 
 # Called with the checkout commit lock held. Replay complete images even
 # when the new caller belongs to a different generation or another job.
-_claim_resume_operation() {  # checkout key, [accept head], [no lock], [commit history]
-    local op store id
+_claim_resume_operation() {  # checkout key, accept head, no lock, history, close outcome, claim folder
+    local op store id claim="${6:-}"
+    if [ -e "$SESSIONS_ROOT/.checkouts/.operations/$1/recovering" ]; then
+        local closing="" owner=""
+        [ -z "${3:-}" ] || error "interrupted recovery in checkout $1 requires review"
+        # Only job-close supplies an outcome. A claim alone cannot cancel.
+        if [ -n "$claim" ] && [ -n "${_CS_LOCK_HELD:-}" ]; then
+            case "${5:-}" in abandoned|failed) closing="$5"; owner="$claim" ;; esac
+        fi
+        store=$(_claim_operation_store "$1") || error "cannot read recovery store for $1"
+        id=$(cat "$store/recovering") && [[ "$id" =~ ^[a-zA-Z0-9_-]+\.[1-9][0-9]*$ ]] ||
+            error "invalid recovery in checkout $1"
+        op="$store/requests/$id"
+        if ! _request_replay_recovery "$store" "$closing" "$owner"; then
+            if [ -n "${2:-}" ] && [ -n "${4:-}" ] && [ -z "${_request_current:-}" ] &&
+                [ ! -e "$store/active" ] && [ ! -L "$store/active" ] &&
+                [ -n "$claim" ] && _request_reviewable_restore "$op" && _request_owns_restore "$op" "$claim"; then
+                _commit_paths_restore="$op"
+                return 0
+            fi
+            if _claim_has "$op" request && jq -e '.verb=="discard"' "$op/request" >/dev/null; then
+                error "cannot settle interrupted discard $id in checkout $1"
+            fi
+            _request_restore_advice "$op"
+            error "interrupted recovery in checkout $1 requires review"
+        elif [ -n "${2:-}" ] && [ -n "${4:-}" ] && [ -z "${_request_current:-}" ] &&
+            [ -n "$claim" ] && _claim_has "$op" receipt && [ "$(_claim_taken_field "$claim" launch)" = "${id%.*}" ]; then
+            _commit_paths_settled="$id"
+        fi
+    fi
     op=$(_claim_active_operation "$1") || exit 1
     [ -n "$op" ] || return 0
     store="${op%/*}"
     id="${op##*/}"
     [ -z "${3:-}" ] || _claim_operation_refusal "$store/$id" no-lock
+    if _claim_has "$op" request-id; then
+        _request_bind_active "$op" || error "cannot bind fenced operation $id"
+    fi
     if _claim_has "$op" unresolved || { [ ! -e "$op/completion" ] && [ ! -L "$op/completion" ]; }; then
         [ -n "${2:-}" ] || _claim_operation_refusal "$store/$id"
         # Leave active intact until a validated replacement intent is ready.
@@ -18841,7 +18884,7 @@ _claim_take_fenced() (  # ref, group, id, route, session, generation, [launch]
     local pending
     pending=$(_claim_member_pending "$5") || exit 1
     [ -z "$pending" ] || _claim_operation_refusal "$pending"
-    _claim_resume_operation "${1%%/*}"
+    _claim_resume_operation "${1%%/*}" "" "" "" "" "$dir"
     generation=$(_claim_generation "$dir") || error "cannot verify the generation of $2/$3"
     [ "$generation" = "${6:-}" ] && grep -Fxq "generation: $generation" "$dir/claim" \
         || error "fenced reservation for $2/$3 changed; job not taken"
@@ -19093,10 +19136,10 @@ _claim_tidy() {  # claim dir
         name="${e##*/}"
         case "$name" in
             claim) continue ;;
-            fence.json | .cs-tmp.fence.json.?????? | .cs-tmp.requested.??????)
+            fence.launch | .cs-tmp.fence.launch.?????? | fence.ready | fence.json | .cs-tmp.fence.json.?????? | .cs-tmp.requested.??????)
                 case "$1" in
                     */fenced/*)
-                        [ "$name" = fence.json ] || rm -f -- "$e" || return 1
+                        [ "$name" = fence.json ] || [ "$name" = fence.launch ] || [ "$name" = fence.ready ] || rm -f -- "$e" || return 1
                         continue
                         ;;
                 esac
@@ -19288,7 +19331,7 @@ _claim_sweep_fenced() {  # fenced parent
             occupied=yes
             continue
         fi
-        for f in $_CLAIM_FACTS fence.json requested; do
+        for f in $_CLAIM_FACTS fence.json fence.ready fence.launch requested; do
             rm -f -- "${d:?}/$f" || return 1
         done
         _claim_tidy "$d" >/dev/null || return 1
@@ -19323,7 +19366,7 @@ _claim_release_fenced() (  # dir, group, job, mutex, [expected generation]
         _claim_require_stopped "$1" "$2" "$3"
         _claim_drop_taker "$1" "$generation" || error "cannot retire the token for $2/$3"
         local f
-        for f in $_CLAIM_FACTS fence.json requested; do
+        for f in $_CLAIM_FACTS fence.json fence.ready fence.launch requested; do
             [ "$f" != .generation ] || continue
             rm -f -- "${1:?}/$f" || error "cannot remove $1/$f"
         done
@@ -19476,7 +19519,7 @@ _commit_paths_main() {
     _commit_paths_include_dirty=()
     _commit_paths_peers=()
     _commit_paths_fenced=""
-    local _commit_paths_closed=""
+    local _commit_paths_closed="" _commit_paths_restore="" _commit_paths_settled=""
     _commit_paths_reviewed=""
     _commit_paths_operation=""
     _commit_paths_claim=""
@@ -19557,8 +19600,28 @@ _commit_paths_main() {
     # through the command builtin a copy of a descriptor its redirection
     # closes.
     _commit_paths_git=$(type -P git) && [ -n "$_commit_paths_git" ] || error "git is not on PATH"
+    _commit_paths_real_git=("$_commit_paths_git") _commit_paths_scratch_git=("$_commit_paths_git")
+    mkdir "$tmp/indexes" || error "cannot create index scratch"
+    if [ -n "${_request_current:-}" ]; then
+        [ -n "$_commit_paths_fenced" ] && [ "$_commit_paths_claim" = "${_request_claim:?}" ] &&
+            [ "$_commit_paths_top" = "${_request_top:?}" ] || error "request claim changed"
+        tmp=$(cd -P -- "$tmp" && pwd -P) || error "cannot resolve scratch"
+        _commit_paths_scratch="$tmp"
+        mkdir "$tmp/private" || error "cannot create Git temporary directory"
+        export TMPDIR="$tmp/private"
+        local kind
+        for kind in real scratch; do
+            _fence_commit_profile "$_commit_paths_top" "$tmp" "$kind" "${within[@]}" > "$tmp/$kind.sb" &&
+                sandbox-exec -f "$tmp/$kind.sb" /usr/bin/true 9>&- || error "committer profile unavailable"
+        done
+        _commit_paths_real_git=(sandbox-exec -f "$tmp/real.sb" "$_commit_paths_git")
+        _commit_paths_scratch_git=(sandbox-exec -f "$tmp/scratch.sb" "$_commit_paths_git")
+    fi
     git() {
-        "$_commit_paths_git" "$@" 9>&-
+        case "${GIT_INDEX_FILE:-}" in
+            "$_commit_paths_scratch"/indexes/*) "${_commit_paths_scratch_git[@]}" "$@" 9>&- ;;
+            *) "${_commit_paths_real_git[@]}" "$@" 9>&- ;;
+        esac
     }
     unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
     if [ -n "$_commit_paths_fenced" ]; then
@@ -19578,8 +19641,13 @@ _commit_paths_main() {
     # live in the checkout's git folder, so they never show in its status.
     index=$(_commit_paths_git_path "$top" index) || error "git cannot name the index of $top"
     lock=$(_commit_paths_lock_of "$top") || error "git cannot name a lock in $top"
-    _cs_lock "$lock" 30 \
-        || error "another cs -commit-paths holds $lock; nothing committed, try again"
+    if [ -n "${_request_current:-}" ]; then
+        [ "${_CS_LOCK_HELD:-}" = "$lock" ] && [ "${_request_lock:?}" = "$lock" ] ||
+            error "request lost checkout lock"
+    else
+        _cs_lock "$lock" 30 \
+            || error "another cs -commit-paths holds $lock; nothing committed, try again"
+    fi
     # job-close holds the same lock while it judges a job, so a call that
     # waited behind a close finds its job closed and commits nothing.
     if [ -n "$_commit_paths_claim" ] && ! _commit_paths_job_open; then
@@ -19596,7 +19664,7 @@ _commit_paths_main() {
         : > "$tmp/snapshot"
     elif [ -n "$_commit_paths_claim" ]; then
         if [ -n "$_commit_paths_fenced" ]; then
-            _claim_resume_operation "${_commit_paths_claim_ref%%/*}" "$accept_head" "" "$_commit_paths_history"
+            _claim_resume_operation "${_commit_paths_claim_ref%%/*}" "$accept_head" "" "$_commit_paths_history" "" "$_commit_paths_claim"
         fi
         _commit_paths_job_facts "$accept_shared" "$accept_head"
         since="$_commit_paths_job_since"
@@ -19634,6 +19702,16 @@ _commit_paths_main() {
         fi
     done
 
+    if [ -n "$_commit_paths_settled" ] && [ -z "$_commit_paths_reviewed" ] && [ ! -s "$tmp/named" ]; then
+        printf 'Settled recovery %s. Nothing new was committed.\n' "$_commit_paths_settled"
+        return 0
+    fi
+    if [ -n "$_commit_paths_restore" ]; then
+        [ ! -s "$tmp/named" ] || error "review the restore without naming commit paths"
+        _commit_paths_review_restore "$_commit_paths_restore" "$head" "$startref" ||
+            error "cannot record review of restore ${_commit_paths_restore##*/}"
+        return 0
+    fi
     cs_checkout_status "$top" "$tmp/before" || error "git status failed in $top"
 
     _commit_paths_paths < "$tmp/before" > "$tmp/changed"
@@ -19750,9 +19828,9 @@ _commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, its bran
     if [ -n "$_commit_paths_fenced" ]; then
         cmp -s "$copy" "$_commit_paths_operation/index" || error "index changed since fenced intent"
     else
-        cp -- "$index" "$tmp/expected.index" \
-            && _commit_paths_stage_named "$tmp/expected.index" "$tmp" \
-            && _commit_paths_entries "$tmp/expected.index" "$tmp/named" > "$tmp/expected" \
+        cp -- "$index" "$tmp/indexes/expected.index" \
+            && _commit_paths_stage_named "$tmp/indexes/expected.index" "$tmp" \
+            && _commit_paths_entries "$tmp/indexes/expected.index" "$tmp/named" > "$tmp/expected" \
             || error "git cannot read the named paths into a scratch index; nothing committed"
     fi
     # The branches and HEAD before any hook can run: the undo moves only
@@ -19760,7 +19838,7 @@ _commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, its bran
     _commit_paths_branches "$tmp/branches.before" \
         || error "git cannot list the branches of $PWD; nothing committed"
     if [ -n "$_commit_paths_fenced" ] && [ -s "$tmp/untracked" ]; then
-        cp "$copy" "$tmp/intent.index" && GIT_INDEX_FILE="$tmp/intent.index" \
+        cp "$copy" "$tmp/indexes/intent.index" && GIT_INDEX_FILE="$tmp/indexes/intent.index" \
             git --literal-pathspecs add -N --pathspec-from-file="$tmp/untracked" --pathspec-file-nul \
             || error "cannot verify intent-to-add entries; nothing committed"
     fi
@@ -19801,8 +19879,8 @@ _commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, its bran
     # the commit changes to other content than the scratch index holds is a
     # hook's rewrite (a formatter's), which proof 3 compares with the file.
     # An AD path has no entry in the scratch index, so it commits nothing.
-    GIT_INDEX_FILE="$tmp/committed.index" git read-tree "$sha" \
-        && _commit_paths_entries "$tmp/committed.index" "$tmp/named" > "$tmp/committed" \
+    GIT_INDEX_FILE="$tmp/indexes/committed.index" git read-tree "$sha" \
+        && _commit_paths_entries "$tmp/indexes/committed.index" "$tmp/named" > "$tmp/committed" \
         && _commit_paths_records_differ "$tmp/expected" "$tmp/committed" > "$tmp/not_as_staged" \
         && _commit_paths_minus "$tmp/named" "$tmp/in_commit" > "$tmp/unchanged" \
         && _commit_paths_both "$tmp/not_as_staged" "$tmp/unchanged" > "$tmp/missing" \
@@ -19873,12 +19951,12 @@ _commit_paths_align_named() (  # index, scratch, proved commit, branch
         && _commit_paths_both "$tmp/to_check" "$tmp/post-staged" > "$tmp/repair" || return 1
     [ -s "$tmp/repair" ] || return 0
     _commit_paths_entries "$index" "$tmp/repair" > "$tmp/actual-repair" \
-        && _commit_paths_entries "$tmp/expected.index" "$tmp/repair" > "$tmp/expected-repair" \
+        && _commit_paths_entries "$tmp/indexes/expected.index" "$tmp/repair" > "$tmp/expected-repair" \
         && cmp -s "$tmp/actual-repair" "$tmp/expected-repair" || return 1
-    cp "$index" "$tmp/repair.index" \
-        && GIT_INDEX_FILE="$tmp/repair.index" git --literal-pathspecs restore --staged --source="$sha" \
+    cp "$index" "$tmp/indexes/repair.index" \
+        && GIT_INDEX_FILE="$tmp/indexes/repair.index" git --literal-pathspecs restore --staged --source="$sha" \
             --pathspec-from-file="$tmp/repair" --pathspec-file-nul \
-        && cat "$tmp/repair.index" > "$index.lock" \
+        && cat "$tmp/indexes/repair.index" > "$index.lock" \
         && _commit_paths_head_is "$sha" "$4" \
         && mv -f -- "$index.lock" "$index" || return 1
     trap - EXIT
@@ -20086,9 +20164,9 @@ _commit_paths_checked_out_elsewhere() {  # worktrees file, ref, top
 # stderr.
 _commit_paths_print_named_lost() {  # tmp folder
     local tmp="$1"
-    if cp -- "$tmp/expected.index" "$tmp/now.index" \
-        && _commit_paths_stage_named "$tmp/now.index" "$tmp" \
-        && _commit_paths_entries "$tmp/now.index" "$tmp/named" > "$tmp/now" \
+    if cp -- "$tmp/indexes/expected.index" "$tmp/indexes/now.index" \
+        && _commit_paths_stage_named "$tmp/indexes/now.index" "$tmp" \
+        && _commit_paths_entries "$tmp/indexes/now.index" "$tmp/named" > "$tmp/now" \
         && _commit_paths_records_differ "$tmp/expected" "$tmp/now" > "$tmp/named_lost"; then
         if [ -s "$tmp/named_lost" ]; then
             printf '%s\n' "these named files no longer hold on disk what they held at the call:" >&2
@@ -20239,7 +20317,7 @@ _commit_paths_unproven() {  # message, sha or ""
 _commit_paths_index_known() {
     local tmp="$_commit_paths_scratch" candidate
     git ls-files -v -s -z > "$tmp/current.entries" || return 1
-    for candidate in "$1" "$tmp/expected.index" "$tmp/intent.index"; do
+    for candidate in "$1" "$tmp/indexes/expected.index" "$tmp/indexes/intent.index"; do
         [ -f "$candidate" ] || continue
         GIT_INDEX_FILE="$candidate" git ls-files -v -s -z > "$tmp/known.entries" || return 1
         if cmp -s "$tmp/known.entries" "$tmp/current.entries"; then return 0; fi
@@ -20375,7 +20453,7 @@ _commit_paths_others() {  # status file, scratch prefix
     if [ -s "$pre.paths" ]; then
         # xargs runs a program, not the git function: the same git, by its
         # path, with the lock's descriptor closed here too.
-        xargs -0 "$_commit_paths_git" --literal-pathspecs ls-files -s -z -- < "$pre.paths" 9>&- || return 1
+        xargs -0 "${_commit_paths_real_git[@]}" --literal-pathspecs ls-files -s -z -- < "$pre.paths" 9>&- || return 1
     fi
     [ -s "$pre.batch" ] || return 0
     git hash-object --no-filters --stdin-paths < "$pre.batch" > "$pre.hashes" || return 1
@@ -20414,7 +20492,9 @@ _commit_paths_records_differ() {  # records, records
 # The entries of <index file> for the NUL-ended paths of <named file>, as git
 # ls-files -s -z prints them ("<mode> <blob> <stage>\t<path>").
 _commit_paths_entries() {  # index file, named file
-    GIT_INDEX_FILE="$1" xargs -0 "$_commit_paths_git" --literal-pathspecs ls-files -s -z -- < "$2" 9>&-
+    local -a reader=("${_commit_paths_real_git[@]}")
+    case "$1" in */indexes/*) reader=("${_commit_paths_scratch_git[@]}") ;; esac
+    GIT_INDEX_FILE="$1" xargs -0 "${reader[@]}" --literal-pathspecs ls-files -s -z -- < "$2" 9>&-
 }
 
 # The paths git lists as untracked in <status file>, NUL-ended.
@@ -20655,6 +20735,27 @@ _commit_paths_same_take() {
         "$_JOB_MEMBER" "$_commit_paths_top" "$_commit_paths_scratch/grants"
 }
 
+_commit_paths_review_restore() {
+    local op="$1" head="$2" branch="${3:-HEAD}" id="${1##*/}" receipt store="${1%/requests/*}"
+    local gen="$_commit_paths_fenced"
+    _commit_paths_same_take && [ "$(<"$store/recovering")" = "$id" ] || return 1
+    local session folder
+    session=$(_claim_taken_field "$_commit_paths_claim" session) && [ -n "$session" ] &&
+        folder=$(cd -P -- "$SESSIONS_ROOT/$session" && pwd -P) || return 1
+    local diagnostic=""
+    if [ -f "$op/encoding" ] && [ ! -L "$op/encoding" ]; then
+        diagnostic=$(head -c 2048 "$op/encoding") || return 1
+    fi
+    receipt=$(_request_codec progress "$folder/.cs/local/job/requests" "$_commit_paths_top" "${id%.*}" "$gen" "${id##*.}" recover "$op" |
+        jq -ce --arg head "$head" --arg diagnostic "$diagnostic" '.state="reviewed-uncertain" | .head=$head | .diagnostic=$diagnostic') || return 1
+    _commit_paths_head_is "$head" "$3" &&
+        _claim_record_head "$_commit_paths_claim_ref" "$head" "$branch" &&
+        cs_write_atomic "$_commit_paths_history/state" printf '%s\n%s\n%s\n' "$branch" "$head" "$gen" &&
+        _commit_paths_head_is "$head" "$3" && _request_once "$op/receipt" "$receipt" &&
+        _request_replay_recovery "$store" || return 1
+    printf 'Reviewed HEAD %s for restore %s. Nothing new was committed.\n' "$head" "$id"
+}
+
 # Record the operator's decision before clearing active. Repeating a
 # review after an interrupted write must not duplicate a landed commit.
 _commit_paths_review_head() {  # HEAD, symbolic ref or empty
@@ -20678,8 +20779,8 @@ _commit_paths_review_head() {  # HEAD, symbolic ref or empty
             && git diff-tree -r --no-renames --name-only -z --no-commit-id "$parent" "$1" > "$tmp/reviewed" \
             && [ -s "$tmp/reviewed" ] \
             && _commit_paths_minus "$tmp/reviewed" "$op/named" > "$tmp/extra" && [ ! -s "$tmp/extra" ] \
-            && GIT_INDEX_FILE="$tmp/review.index" git read-tree "$1" \
-            && _commit_paths_entries "$tmp/review.index" "$op/named" | cmp -s - "$op/expected"; then
+            && GIT_INDEX_FILE="$tmp/indexes/review.index" git read-tree "$1" \
+            && _commit_paths_entries "$tmp/indexes/review.index" "$op/named" | cmp -s - "$op/expected"; then
             if ! grep -Fxq "$1" "$dir/commits" 2>/dev/null; then
                 _claim_add_commit "$ref" "$1" || return 1
             fi
@@ -20695,6 +20796,11 @@ _commit_paths_review_head() {  # HEAD, symbolic ref or empty
             && cs_write_atomic "$_commit_paths_history/state" printf '%s\n%s\n%s\n' "${2:-HEAD}" "$1" "$gen" || return 1
     else
         [ -n "$_commit_paths_closed" ] && [ ! -e "$_commit_paths_history" ] && [ ! -L "$_commit_paths_history" ] || return 1
+    fi
+    if [ -f "$op/request-id" ]; then
+        local review_id
+        review_id=$(_claim_new_generation) &&
+            _request_review_previous "$store" "$_commit_paths_reviewed" "$1" "$review_id" || return 1
     fi
     _commit_paths_head_is "$1" "$2" && printf '%s\n' "$_commit_paths_reviewed" | cmp -s - "$store/active" \
         && rm -f -- "$store/active" || return 1
@@ -20716,18 +20822,27 @@ _commit_paths_intent() {  # index, branch, parent, message
         [ ! -e "$store/active" ] && [ ! -L "$store/active" ] || return 1
     fi
     id=$(_claim_new_generation) && op="$store/$id" && mkdir -m 700 -- "$op" || return 1
-    cp "$1" "$op/index" && cp "$op/index" "$tmp/expected.index" \
-        && _commit_paths_stage_named "$tmp/expected.index" "$tmp" \
-        && _commit_paths_entries "$tmp/expected.index" "$tmp/named" > "$tmp/expected" || return 1
+    cp "$1" "$op/index" && cp "$op/index" "$tmp/indexes/expected.index" \
+        && _commit_paths_stage_named "$tmp/indexes/expected.index" "$tmp" \
+        && _commit_paths_entries "$tmp/indexes/expected.index" "$tmp/named" > "$tmp/expected" || return 1
     for f in named expected before snapshot left_new grants; do
         cp "$tmp/$f" "$op/$f" || return 1
     done
+    if [ -n "${_request_current:-}" ]; then
+        printf '%s\n' "${_request_current##*/}" > "$op/request-id" || return 1
+    fi
+    if [ -n "$_commit_paths_reviewed" ] && [ -f "$store/$_commit_paths_reviewed/request-id" ]; then
+        printf '%s\n' "$(_claim_taken_field "$_commit_paths_claim" launch)" > "$op/reviewer" || return 1
+    fi
     cp "$_commit_paths_claim/claim" "$op/claim" \
         && printf '%s' "$4" > "$op/message" \
         && printf '%s\n%s\n%s\n%s\n' "$2" "$3" "$_commit_paths_claim_ref" "$_commit_paths_fenced" > "$op/intent" \
         && printf 'reviewed: %s\n' "${_commit_paths_reviewed:--}" >> "$op/intent" \
         && cs_write_atomic "$store/active" printf '%s\n' "$id" || return 1
     _commit_paths_operation="$op"
+    if [ -f "$op/request-id" ]; then
+        _request_bind_active "$op" || return 1
+    fi
 }
 
 # Called only on a known setup refusal, under the commit lock and before
@@ -20735,6 +20850,12 @@ _commit_paths_intent() {  # index, branch, parent, message
 _commit_paths_cancel_setup() {
     local active="${_commit_paths_operation%/*}/active" id="${_commit_paths_operation##*/}"
     printf '%s\n' "$id" | cmp -s - "$active" || error "cannot verify active operation $id; nothing committed"
+    # Remove only this setup's binding while the active record can
+    # still reconstruct it in case the process exits during cancellation.
+    if [ -n "${_request_current:-}" ]; then
+        printf '%s\n' "$id" | cmp -s - "$_request_current/intent" &&
+            unlink "$_request_current/intent" || error "cannot unbind cancelled operation $id; nothing committed"
+    fi
     if [ -n "$_commit_paths_reviewed" ]; then
         cs_write_atomic "$active" printf '%s\n' "$_commit_paths_reviewed" \
             || error "cannot restore reviewed operation $_commit_paths_reviewed; nothing committed"
@@ -20990,6 +21111,443 @@ _fence_platform() {
     else
         printf 'none\n'
     fi
+}
+
+# Print a refusal on success. A clean check returns 1.
+_fence_refusal() {
+    if [ "$(_fence_platform)" != darwin ]; then
+        printf '%s: fenced jobs require working sandbox-exec on macOS (platform %s)\n' "$1" "$(uname -s)"
+        return 0
+    fi
+    _fence_policy "$@" || return 0
+    return 1
+}
+
+_fence_check() {
+    local why
+    if why=$(_fence_refusal "$@"); then
+        error "$why"
+    fi
+}
+
+# Hook commands are user-configurable. Check the container and the
+# settings that would disable the guard across the launch.
+_fence_tier() {  # session, file, tier, physical member, allowed roots
+    local file="$2" key
+    [ -e "$file" ] || [ -L "$file" ] || return 0
+    if [ ! -f "$file" ] || [ -L "$file" ] || ! jq -se 'length == 1 and (.[0]|type=="object")' "$file" >/dev/null 2>&1; then
+        echo "$1: cannot verify $file"
+        return 1
+    fi
+    key=$(
+        _unattended_refuse_switch() { printf 'env.%s\n' "$3"; }
+        _unattended_refuse_settings_switches "$1" fenced "$file" "$3"
+    ) || key="env"
+    if [ -z "$key" ]; then
+        key=$(jq -r --arg folder "$4" --arg alias "$SESSIONS_ROOT/$1" \
+            --arg roots "$5" --arg home "$HOME" --arg base "${file%/*}" '
+          # Only literal components and a final subtree wildcard prove a
+          # root. Match on a component boundary, including the grant itself.
+          def allowed_rule:
+            if type != "string" then false
+            elif (test("^\\s*(Edit|Write)\\b")|not) then true
+            elif test("[[:cntrl:]]") then false
+            else
+              ([capture("^\\s*(Edit|Write)\\s*\\(\\s*(?<path>[^()]+?)\\s*\\)\\s*$").path][0] // "") as $p |
+              (if ($p|startswith("//")) then $p[1:]
+               elif ($p|startswith("~/")) then $home+"/"+$p[2:]
+               elif ($p|startswith("/")) then $base+$p
+               else $folder+"/"+($p|ltrimstr("./")) end | rtrimstr("/**")) as $path |
+              ($path|test("^/([A-Za-z0-9._-]+/)*[A-Za-z0-9._-]+$")) and
+              ($path|split("/")|all(. != ".." and . != ".")) and
+              ($roots|split("\n")|any(. as $r | $path == $r or ($path|startswith($r+"/"))))
+            end;
+          def outside:
+            type != "array" or any(.[]; . as $p | ($roots | split("\n") | index($p)) == null);
+          (.sandbox // {}) as $s |
+          if has("autoMemoryDirectory") and .autoMemoryDirectory != ($folder+"/.cs/memory")
+             and .autoMemoryDirectory != ($alias+"/.cs/memory") then "autoMemoryDirectory"
+          elif has("plansDirectory") and .plansDirectory != ".cs/plans" then "plansDirectory"
+          elif has("sandbox") and (.sandbox|type)!="object" then "sandbox"
+          elif ($s|has("enabled")) and $s.enabled != true then "sandbox.enabled"
+          elif ($s|has("excludedCommands")) then "sandbox.excludedCommands"
+          elif ($s|has("failIfUnavailable")) and $s.failIfUnavailable != true then "sandbox.failIfUnavailable"
+          elif $s.enableWeakerNetworkIsolation then "sandbox.enableWeakerNetworkIsolation"
+          elif $s.enableWeakerNestedSandbox then "sandbox.enableWeakerNestedSandbox"
+          elif $s.allowAppleEvents then "sandbox.allowAppleEvents"
+          elif $s.network.allowAllUnixSockets then "sandbox.network.allowAllUnixSockets"
+          elif $s.allowUnsandboxedCommands then "sandbox.allowUnsandboxedCommands"
+          elif ($s|has("enabledPlatforms")) and ($s.enabledPlatforms |
+            type != "array" or index("macos")==null) then "sandbox.enabledPlatforms"
+          elif $s.filesystem.disabled then "sandbox.filesystem.disabled"
+          elif ($s.filesystem // {} | has("allowWrite")) and ($s.filesystem.allowWrite | outside) then "sandbox.filesystem.allowWrite"
+          elif (.permissions // {} | has("additionalDirectories")) and (.permissions.additionalDirectories | outside) then "permissions.additionalDirectories"
+          elif (.permissions // {} | has("allow")) and
+            (.permissions.allow | type != "array" or any(.[]; allowed_rule | not)) then "permissions.allow"
+          elif .permissions.defaultMode == "bypassPermissions" then "permissions.defaultMode"
+          elif .disableAllHooks then "disableAllHooks"
+          elif .allowManagedHooksOnly then "allowManagedHooksOnly"
+          elif .strictPluginOnlyCustomization == true or
+            (.strictPluginOnlyCustomization | type=="array" and index("hooks")!=null) then "strictPluginOnlyCustomization"
+          elif has("hooks") and (.hooks|type)!="object" then "hooks"
+          elif has("env") and (.env|type)!="object" then "env"
+          else first(("dangerouslySkipPermissions",
+                      "allowDangerouslySkipPermissions","skipPermissions") as $k |
+                     if .[$k] then $k elif .permissions[$k] then "permissions."+$k else empty end) // ""
+          end' "$file" 2>/dev/null) || key="invalid settings"
+    fi
+    [ -z "$key" ] || { echo "$1: $key in $file"; return 1; }
+}
+
+# Split the configured launcher the same way as the launch path, without
+# expanding filename patterns or evaluating any command text.
+_fence_permission_switches() (
+    local word previous=""
+    set -f
+    # shellcheck disable=SC2086
+    for word in $CLAUDE_CODE_BIN; do
+        case "$word" in
+            --dangerously-skip-permissions|--allow-dangerously-skip-permissions|--permission-mode=bypassPermissions)
+                echo "$1: CLAUDE_CODE_BIN carries $word"; return 1 ;;
+            bypassPermissions)
+                if [ "$previous" = --permission-mode ]; then
+                    echo "$1: CLAUDE_CODE_BIN carries --permission-mode bypassPermissions"
+                    return 1
+                fi ;;
+        esac
+        previous=$word
+    done
+)
+
+_fence_policy() (
+    local name="$1" folder dir root p file managed prefs group gen writes w roots
+    local -a grants=()
+    # Use the same switch readers without reporting an unattended run.
+    local CLAUDE_CODE_BIN="${CLAUDE_CODE_BIN:-claude}"
+    _unattended_refuse_switch() { echo "$1: fenced launch refused because $4"; exit 1; }
+    _unattended_refuse_bin_switches "$name" fenced
+    _unattended_refuse_env_switches "$name" fenced
+    _fence_permission_switches "$name" || return 1
+    folder=$(cd -P -- "$2" && /bin/pwd -P) || { echo "$name: cannot resolve member"; return 1; }
+    if [ -e "$folder/.cs/claude-config" ] || [ -L "$folder/.cs/claude-config" ]; then
+        echo "$name: cannot verify ownership of .cs/claude-config"
+        return 1
+    fi
+    for p in .cs .cs/private .cs/narrative-archive .cs/memory .cs/plans .cs/local .cs/local/job .cs/local/job/requests .claude; do
+        if [ -L "$folder/$p" ]; then
+            echo "$name: linked bookkeeping path"
+            return 1
+        fi
+    done
+    dir=$(_claim_dir "$3") && root=$(_claim_checkout "$dir") && gen=$(_claim_generation "$dir") &&
+        writes=$(_claim_writes "$3") || { echo "$name: cannot verify fenced claim"; return 1; }
+    group=${3##*/}; group=${group%@*}
+    file="$SESSIONS_ROOT/$group/.cs/local/group/outside"
+    if [ -e "$file" ] || [ -L "$file" ]; then
+        echo "$name: group outside grants are disabled"
+        return 1
+    fi
+    p="$folder"
+    while [ "$p" != "$root" ]; do
+        [ -n "$p" ] || { echo "$name: member outside checkout"; return 1; }
+        if [ -e "$p/.git" ] || [ -L "$p/.git" ]; then
+            echo "$name: intervening .git at $p"
+            return 1
+        fi
+        p=${p%/*}
+    done
+    _claim_fenced_repo "${3%%/*}" "$root" "$name" 2>&1 || return 1
+    _claim_descriptor "$root" "$group" "${3##*@}" "$name" "$gen" <(printf '%s\n' "$writes" | tr '\n' '\000') |
+        cmp -s - "$dir/claim" || { echo "$name: changed launch descriptor"; return 1; }
+    while IFS= read -r w; do
+        case "/$w/" in */../*|*/./*|*/.git/*|*/.claude/*|*/.cs/*|//*)
+            echo "$name: unsafe write entry $w"; return 1 ;;
+        esac
+        p="$root/${w%/}"
+        case "$folder" in "$p"/*) echo "$name: grant above member: $w"; return 1 ;; esac
+        if ! printf '%s\n' "${w%/}" | env LC_ALL=C grep -Eq '^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$'; then
+            echo "$name: unrepresentable grant: $w"
+            return 1
+        fi
+        while [ "$p" != "$root" ]; do
+            [ ! -L "$p" ] && [ ! -e "$p/.git" ] && [ ! -L "$p/.git" ] ||
+                { echo "$name: unresolved write entry $w"; return 1; }
+            p=${p%/*}
+        done
+        case "$root$folder$w$dir" in *'['*|*']'*|*'*'*|*'?'*|*$'\n'*|*$'\r'*)
+            echo "$name: unsafe sandbox pattern"; return 1 ;;
+        esac
+    done <<< "$writes"
+    _fence_resolve_grants "$folder" "$root" "$dir" "$writes" "$name" 2>&1 || return 1
+    local why
+    why=$(_fence_member_complement check "$folder" "${grants[@]}") || {
+        printf '%s: %s\n' "$name" "${why:-cannot verify fence coverage}"
+        return 1
+    }
+    roots=$(printf '%s\n' "${grants[@]}") || return 1
+    managed=$(_unattended_managed_dir)
+    prefs=$(_unattended_managed_prefs_dir)
+    for file in "$prefs/com.anthropic.claudecode.plist" "$prefs/$(id -un)/com.anthropic.claudecode.plist"; do
+        if [ -e "$file" ] || [ -L "$file" ]; then echo "$name: cannot verify $file"; return 1; fi
+    done
+    for file in "$managed/managed-settings.json" "$managed/managed-settings.d/"*.json; do
+        _fence_tier "$name" "$file" managed "$folder" "$roots" || return 1
+    done
+    _fence_tier "$name" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/remote-settings.json" managed "$folder" "$roots" || return 1
+    _fence_tier "$name" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" user "$folder" "$roots" || return 1
+    p=$folder
+    while :; do
+        for file in "$p/.claude/settings.json" "$p/.claude/settings.local.json"; do
+            _fence_tier "$name" "$file" project "$folder" "$roots" || return 1
+        done
+        [ "$p" != "$root" ] || break
+        p=${p%/*}
+    done
+)
+
+# No cache roots until the attended Unity trial.
+_fence_unity_roots() { :; }
+
+# Seatbelt folds case. A name escapes _unattended_all_but only if its
+# first byte outside ! through ~ follows a prefix of a kept name.
+# Such names created after launch stay writable to Bash. The commit helper refuses them.
+_fence_check_names() {
+    perl -e '
+        use strict;
+        use warnings;
+        my ($base, @kept) = @ARGV;
+        @kept = map { lc } @kept;
+        opendir my $dir, $base or do {
+            print "cannot inspect $base: $!\n";
+            exit 1;
+        };
+        while (defined(my $name = readdir $dir)) {
+            next unless $name =~ /\A([!-~]*)[^!-~]/;
+            my $prefix = lc $1;
+            next unless grep { index($_, $prefix) == 0 } @kept;
+            print "the fence cannot stop Bash writing to $base/$name. Rename or move it, then launch again.\n";
+            exit 1;
+        }
+    ' "$@"
+}
+
+_fence_member_complement() {
+    local mode="$1" folder="$2" path
+    local -a inside=()
+    shift 2
+    for path in "$@"; do
+        case "$folder/" in "$path/"*)
+            _fence_complement "$mode" "$folder/.cs" memory plans local/job/requests
+            return $?
+        esac
+        case "$path" in "$folder"/*) inside+=("${path#"$folder"/}") ;; esac
+    done
+    _fence_complement "$mode" "$folder" "${inside[@]}"
+}
+
+# Cover each partially granted subtree separately. Never emit the bare
+# "." prefix of .cs as a deny rule for the entire member.
+_fence_complement() {
+    local mode="$1" base="$2" path name rest seen="" item
+    local -a names=() children=()
+    shift 2
+    for path in "$@"; do
+        name=${path%%/*}
+        case "$name" in ''|*[!a-zA-Z0-9._-]*) return 1 ;; esac
+        case "$seen" in *"/$name/"*) continue ;; esac
+        names+=("$name")
+        seen="$seen/$name/"
+    done
+    if [ "$mode" = check ]; then
+        [ -d "$base" ] || return 0
+        _fence_check_names "$base" "${names[@]}" || return 1
+    else
+        _unattended_all_but "$base/" "${names[@]}" | awk -v dot="$base/." '$0 != dot' || return 1
+    fi
+    for name in "${names[@]}"; do
+        children=()
+        for item in "$@"; do
+            case "$item" in
+                "$name") continue 2 ;;
+                "$name"/*) rest=${item#*/}; children+=("$rest") ;;
+            esac
+        done
+        _fence_complement "$mode" "$base/$name" "${children[@]}" || return 1
+    done
+}
+
+# Both admission and settings generation use the same physical grants.
+# Every roster entry must resolve so its session metadata can be protected.
+_fence_resolve_grants() {
+    local folder="$1" root="$2" dir="$3" writes="$4" w path entry group roster candidate
+    grants=()
+    while IFS= read -r w; do
+        path="$root/${w%/}"
+        grants+=("$path")
+    done <<< "$writes"
+    grants+=("$folder/.cs/memory" "$folder/.cs/plans" "$folder/.cs/local/job/requests")
+    while IFS= read -r path; do grants+=("$path"); done < <(_fence_unity_roots)
+    if [ -d "$root/.git/lfs" ] && [ ! -L "$root/.git/lfs" ]; then
+        grants+=("$root/.git/lfs")
+    fi
+    group=${dir##*/}
+    roster=$(_group_members "$SESSIONS_ROOT/${group%@*}") || {
+        echo "$5: cannot read roster for ${group%@*}" >&2
+        return 1
+    }
+    while IFS= read -r entry; do
+        (validate_session_name "$entry") >/dev/null 2>&1 &&
+            candidate=$(cd -P -- "$SESSIONS_ROOT/$entry" 2>/dev/null && /bin/pwd -P) &&
+            [ -d "$candidate/.cs" ] || {
+            printf '%s: cannot resolve roster entry: %s\n' "$5" "$entry" >&2
+            return 1
+        }
+    done <<< "$roster"
+}
+
+_fence_settings_json() {
+    local folder="$1" root="$2" dir="$3" session="$4" writes="$5" generation="$6"
+    local guard args deny allow entry
+    local -a grants=()
+    guard="$HOOKS_DEPLOY_DIR/fence-guard.sh"
+    [ -x "$guard" ] && [ ! -L "$guard" ] || return 1
+    _fence_resolve_grants "$folder" "$root" "$dir" "$writes" "$session" || return 1
+    allow=$(printf '%s\n' "${grants[@]}") || return 1
+    deny=$(
+        if [ -d "$root/.git/lfs" ] && [ ! -L "$root/.git/lfs" ]; then
+            _unattended_all_but "$root/.git/" lfs || exit 1
+        else
+            echo "$root/.git"
+        fi
+        printf '%s\n' "$folder/.cs/local/pre-open" "$folder/.cs/claude-config" "$folder/.claude" "${dir%/*/*/*}" "$SESSIONS_ROOT/.groups"
+        for entry in "$SESSIONS_ROOT"/*; do
+            [ -d "$entry/.cs" ] && [ ! "$entry" -ef "$folder" ] || continue
+            (cd -P -- "$entry" && printf '%s/.cs\n' "$PWD") || exit 1
+        done
+        _fence_member_complement emit "$folder" "${grants[@]}"
+    ) || return 1
+    args="$(_sq "$session") $(_sq "$folder/.cs/local/job/requests") $(_sq "$dir/claim") $(_sq "$generation") $(_sq "$folder") $(_sq "$SESSIONS_ROOT") $(_sq "$7") $(_sq "$root/.git") $(_sq "$8")"
+    local metadata
+    metadata=$(printf '%s\n' "$folder"; printf '%s\n' "$deny" | sed -n 's|/\.cs$||p') || return 1
+    # Keep canonical member bookkeeping writable. All other .cs spellings
+    # and other sessions use the coordinator's subtree rules.
+    metadata=$(_group_deny_json "$metadata") || return 1
+    jq --arg member "$folder" --arg root "$root" \
+      --arg allow "$allow" --arg deny "$deny" --arg guard "$(_sq "$guard")" --arg args "$args" '
+      def hook($match;$mode): [{matcher:$match,hooks:[{type:"command",timeout:(if $mode=="pre" then 10 else 60 end),command:($guard+" "+$mode+" "+$args)}]}];
+      def spellings:
+        reduce (explode[] | [.] | implode) as $c ([""];
+          [.[] + ($c, ($c|ascii_upcase))]) | .[];
+      ($deny | split("\n") | unique) as $paths |
+      [.permissions.deny[] | select(endswith("/"+$member+"/.cs/**)")|not)] as $cs |
+      [($member+"/."+("claude"|spellings)), ($root+"/."+("git"|spellings)),
+       ($member+"/.cs/local/pre-open"), ($member+"/.cs/claude-config")] as $protected |
+      {sandbox:{enabled:true,failIfUnavailable:true,allowUnsandboxedCommands:false,
+        filesystem:{allowWrite:($allow|split("\n")),denyWrite:$paths}},
+       permissions:{deny:([$paths[] as $p | "Edit","Write","NotebookEdit" | .+"(/"+$p+")"]
+         + $cs + [$protected[] as $p | "Edit","Write","NotebookEdit" | .+"(/"+$p+"/**)"])},
+       hooks:{PreToolUse:hook("";"pre"),PostToolUse:hook("Bash";"post"),PostToolUseFailure:hook("Bash";"failure"),Stop:hook("";"stop")}}' <<< "$metadata"
+}
+
+_fence_launch_args() {
+    local folder root dir gen writes launch nonce
+    local token="$SESSIONS_ROOT/.checkouts/.takers/$1" ref="" generation="" token_id=""
+    local taken_ref="${2:-}" record kind group job member taker
+    if [ -e "$token" ] || [ -L "$token" ]; then
+        _claim_token_read "$token" || { echo "cannot read taker token $token" >&2; return 1; }
+        taken_ref=${taken_ref:-$ref}
+    fi
+    [ -n "$taken_ref" ] || return 0
+    dir=$(_claim_dir "$taken_ref") || return 1
+    record=$(_claim_read "$dir") &&
+        IFS=$'\037' read -r kind group job member taker _ <<< "$record" &&
+        [ "$kind" = fenced ] && [ "$member" = "$1" ] && [ "$taker" = "$1" ] &&
+        ! _job_closed "$SESSIONS_ROOT/$group/.cs/local/jobs/$job" &&
+        folder=$(cd -P -- "$SESSIONS_ROOT/$1" && /bin/pwd -P) &&
+        gen=$(_claim_generation "$dir") &&
+        { [ -z "$ref" ] || { [ "$ref" = "$taken_ref" ] && [ "$generation" = "$gen" ] &&
+            [ "$token_id" = "$(_claim_identity "$folder")" ]; }; } &&
+        root=$(_claim_checkout "$dir") && writes=$(_claim_writes "$taken_ref") &&
+        [ "$(_claim_taken_field "$dir" session)" = "$1" ] &&
+        [ "$(_claim_taken_field "$dir" generation)" = "$gen" ] &&
+        launch=$(_claim_taken_field "$dir" launch) && [ -n "$launch" ] &&
+        [ ! -L "$dir/fence.json" ] && _fence_policy "$1" "$folder" "$taken_ref" &&
+        nonce=$(_claim_new_generation) && [ ! -L "$dir/fence.launch" ] &&
+        cs_write_atomic "$dir/fence.launch" echo "$nonce" &&
+        rm -f -- "$dir/fence.ready" &&
+        cs_write_atomic "$dir/fence.json" _fence_settings_json "$folder" "$root" "$dir" "$1" "$writes" "$gen" "$launch" "$nonce" ||
+        { echo "cannot prepare fence from $dir/claim" >&2; return 1; }
+    _CS_CLAUDE_ARGS+=(--settings "$dir/fence.json")
+    export CS_FENCE_TOP="$root" CS_FENCE_WRITES="$writes" CS_FENCE_CLAIM="$dir/claim" CS_FENCE_GENERATION="$gen"
+}
+
+# Separate writable index scratch from proof inputs and Git temporary files.
+_fence_commit_profile() { # physical checkout, proof directory, kind, grants...
+    perl -MCwd=realpath -e '
+        my ($root,$tmp,$kind,@entries)=@ARGV;
+        my $git="$root/.git";
+        sub quoted {
+            my $p=shift;
+            die "unsafe profile path\n" if $p !~ m{^/} || $p =~ m{//|[[:cntrl:]]|/(?:\.|\.\.)(?:/|$)};
+            my $d=$p;
+            while (!-e $d) { die if -l $d; $d =~ s{/[^/]+$}{} or die }
+            die "nonphysical profile path\n" unless realpath($d) eq $d;
+            $p =~ s/([\\"])/\\$1/g;
+            return "\"$p\"";
+        }
+        sub grant { print "  ($_[0] ",quoted($_[1]),")\n" }
+        if ($kind eq "restore") {
+            # No Git writes. Limit publication to the reviewed destinations,
+            # sibling staging files and the protected progress markers.
+            require JSON::PP;
+            open my $fh,"<","$tmp/plan" or die;
+            my $plan=JSON::PP->new->utf8->decode(do { local $/; <$fh> });
+            print "(version 1)\n(allow default)\n(deny file-write*)\n(allow file-write*\n";
+            my ($id,$first,$last)=@entries;
+            my %dirs;
+            for my $i (($first // 0)..($last // $#$plan)) {
+                my $name=$plan->[$i][0];
+                utf8::encode($name);
+                my @parts=split m{/},$name;
+                my $leaf=pop @parts;
+                my $dir=$root;
+                for (@parts) {
+                    $dir.="/$_";
+                    grant("literal",$dir) unless -d $dir || $dirs{$dir}++;
+                }
+                grant("literal","$dir/$leaf");
+                grant("literal","$dir/.restore.$id.$i");
+                grant("literal","$tmp/staging.$i");
+                grant("literal","$tmp/applying.$i");
+                grant("literal","$tmp/applied.$i");
+            }
+            print ")\n";
+            exit;
+        }
+        die unless -d $git && -d "$tmp/indexes" && -d "$tmp/private";
+        print "(version 1)\n(allow default)\n(deny file-write*)\n(allow file-write*\n";
+        grant("literal","/dev/null");
+        grant("subpath","$tmp/private");
+        grant("subpath","$git/objects");
+        grant("subpath","$git/lfs") if -d "$git/lfs";
+        if ($kind eq "scratch") {
+            grant("subpath","$tmp/indexes");
+        } elsif ($kind eq "real") {
+            for my $p (@entries) {
+                die if $p =~ m{^/|(?:^|/)\.(?:git|cs|claude)(?:/|$)}i;
+                my $tree=$p =~ s{/$}{};
+                die if !length($p);
+                grant($tree ? "subpath":"literal","$root/$p");
+            }
+            grant("subpath","$git/$_") for qw(refs logs);
+            grant("literal","$git/$_") for qw(index index.lock HEAD HEAD.lock ORIG_HEAD ORIG_HEAD.lock COMMIT_EDITMSG packed-refs packed-refs.lock AUTO_MERGE.lock);
+            my $escaped=$git;
+            $escaped =~ s/([\\.^\$|?*+(){}\[\]])/\\$1/g;
+            die if $git =~ /"/;
+            print "  (regex #\"^$escaped/next-index-[0-9]+\\.lock\$\")\n";
+        } else { die }
+        print ")\n";
+    ' -- "$@"
 }
 # The start of the command a pane of a group's window runs: env with the
 # sessions root and, when set, the claude this cs runs, around a sh that runs
@@ -22428,7 +22986,7 @@ _job_close() (  # group, id, asked outcome
         # checkout disappeared and an ordinary close could proceed.
         local no_lock=""
         [ -n "$lock" ] || no_lock=yes
-        [ -n "$pending" ] || _claim_resume_operation "${ref%%/*}" "" "$no_lock"
+        [ -n "$pending" ] || _claim_resume_operation "${ref%%/*}" "" "$no_lock" "" "$asked" "$dir"
         [ "$(_claim_generation "$dir")" = "$generation" ] && grep -Fxq "generation: $generation" "$dir/claim" \
             || error "reservation changed while closing $group/$id"
         if _job_closed "$jobdir"; then
@@ -22632,6 +23190,1133 @@ _job_close() (  # group, id, asked outcome
         done < "$tmp/outside"
     fi
 )
+# Use a single codec on both sides. A canonical re-encoding rejects duplicate
+# keys, trailing input and ambiguous JSON. No shell substitution of path bytes.
+_request_codec() {
+    local -a runner=(perl)
+    case "$1" in
+        apply|cleanup|verify) runner=(sandbox-exec -f "$8/restore${9:+.$9}.sb" perl) ;;
+    esac
+    "${runner[@]}" -Mstrict -Mwarnings -MJSON::PP -MDigest::SHA -MFcntl=:DEFAULT,:mode -MCwd=realpath -MFile::Temp=tempfile -MEncode=decode,encode,FB_CROAK -e '
+        my ($mode,$slot,$top,$launch,$gen,$seq,$action,@args)=@ARGV;
+        my $limit=1048576;
+        my $json=JSON::PP->new->utf8->canonical->max_depth(5);
+        # Do not let an earlier syscall errno become the validation exit.
+        sub reject { print STDERR $_[0]; exit 255 }
+        sub bounded {
+            my ($fh)=@_;
+            my $buf="";
+            while (1) {
+                my $n=sysread $fh,$buf,65536,length $buf;
+                die "request read failed\n" unless defined $n;
+                last unless $n;
+                die "oversized request\n" if length($buf)>$limit;
+            }
+            return $buf;
+        }
+        sub regular {
+            my ($path,$receipt_dir)=@_;
+            sysopen(my $fh,$path,O_RDONLY|O_NOFOLLOW|O_NONBLOCK) or reject("missing or linked input\n");
+            my @s=stat $fh;
+            die "invalid request file\n" unless @s && S_ISREG($s[2]) && $s[4]==$<;
+            if ($s[3]!=1) {
+                # Only a protected receipt can retain its second staging
+                # name after link succeeded and before unlink ran.
+                die "hard links are not supported\n" unless defined $receipt_dir && $s[3]==2;
+                opendir my $dh,$receipt_dir or die "cannot inspect receipt directory: $!\n";
+                my $matched=0;
+                for my $name (readdir $dh) {
+                    next unless $name =~ /\Areceipt\.tmp\.[A-Za-z0-9]{6}\z/;
+                    my @other=lstat "$receipt_dir/$name";
+                    $matched=1 if @other && $other[0]==$s[0] && $other[1]==$s[1];
+                }
+                die "unknown receipt alias\n" unless $matched || (stat $fh)[3]==1;
+            }
+            return $fh;
+        }
+        sub paths {
+            my $buf=bounded(shift);
+            reject("truncated path list\n") if length($buf) && $buf !~ /\0\z/;
+            my @p=split /\0/,$buf,-1;
+            pop @p;
+            return [map {decode("UTF-8",$_,FB_CROAK)} @p];
+        }
+        sub proof {
+            my ($root,$paths,$logical,$planned_mode,$proofs)=@_;
+            my $sha=Digest::SHA->new(256);
+            for my $p (@$paths) {
+                die "invalid relative path\n" if ref($p) || $p =~ m{(?:^|/)(?:\.{0,2}|\.git)(?:/|$)|\0}i;
+                # Filesystem arguments are bytes. Recovery names already come from Git.
+                my $bytes=utf8::is_utf8($p) ? encode("UTF-8","$p",FB_CROAK) : $p;
+                my $file="$root/$bytes";
+                my $dir=$file;
+                while ($dir ne $root) {
+                    die "linked path\n" if -l $dir && ($dir ne $file || $action ne "commit");
+                    $dir =~ s{/[^/]+\z}{} or die "invalid path ancestor\n";
+                }
+                my @observed=($json->encode($logical // $p));
+                if (-l $file) {
+                    my $target=readlink($file);
+                    die "cannot read link\n" unless defined $target;
+                    push @observed,"link",Digest::SHA::sha256($target);
+                } elsif (!-e $file) {
+                    die "cannot inspect $file: $!\n" unless $!{ENOENT};
+                    push @observed,"deleted";
+                } else {
+                    my $fh=regular($file);
+                    push @observed,$planned_mode // (stat $fh)[2],Digest::SHA->new(256)->addfile($fh)->digest;
+                }
+                # The aggregate and each plan entry attest to the same read.
+                $sha->add(@observed);
+                push @$proofs,Digest::SHA::sha256_hex(@observed) if $proofs;
+            }
+            return $sha->hexdigest;
+        }
+        my $id="$launch.$seq";
+        # A receipt carries its operation ID separately. Direct callers need
+        # it in the diagnostic. Perl otherwise exits with the last errno.
+        local $SIG{__DIE__}=sub {
+            return if $^S;
+            my $cause=shift;
+            $cause="cannot complete $mode: $!\n" if $cause =~ /^Died at -e line /;
+            print STDERR ($mode =~ /^(?:stage|apply|prepare)$/ ? "" : "$id: "),$cause;
+            exit 1;
+        };
+        die "invalid slot\n" unless $launch =~ /\A[A-Za-z0-9_-]{1,128}\z/ && $seq =~ /\A[1-9][0-9]{0,8}\z/
+            && -d $top && realpath($top) eq $top;
+        if ($mode eq "retire") {
+            # Only a missing final component is harmless. Pin each parent
+            # before looking up the next name so a link cannot hide the slot.
+            die "invalid slot\n" unless $slot =~ m{\A/} && $slot !~ m{/(?:\.{0,2})(?:/|\z)};
+            chdir "/" or die;
+            my @parts=split m{/},substr($slot,1);
+            while (@parts) {
+                my $part=shift @parts;
+                sysopen(my $dir,$part,O_RDONLY|O_NOFOLLOW|O_NONBLOCK) or do {
+                    exit 0 if !@parts && $!{ENOENT};
+                    die "invalid slot\n";
+                };
+                die "invalid slot\n" unless -d $dir && chdir $dir;
+            }
+            die "invalid slot\n" unless realpath($slot) eq $slot;
+            for my $suffix ("",".resume",".ack") {
+                unlink("$id$suffix") or $!{ENOENT} or die "cannot retire $id$suffix\n";
+            }
+            exit;
+        }
+        die "invalid slot\n" unless $mode =~ /\A(?:cleanup|verify|progress)\z/ || (-d $slot && realpath($slot) eq $slot);
+        my $dest="$slot/$id";
+        my %r=(version=>1,launch=>$launch,generation=>$gen,sequence=>0+$seq,action=>$action);
+        sub snapshot {
+            my ($ref,$oid,$verb)=@_;
+            die "invalid snapshot identity\n" unless
+                $ref =~ m{\Arefs/worktree/cs/session/[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\z} &&
+                $oid =~ /\A[0-9a-f]{40}(?:[0-9a-f]{24})?\z/ && $verb =~ /\A(?:restore|discard)\z/;
+        }
+        sub git_read {
+            open my $g,"-|","git","--no-replace-objects","--no-optional-locks","-C",$top,@_ or die;
+            local $/;
+            my $value=<$g>;
+            close $g or die "snapshot read failed\n";
+            return $value;
+        }
+        # Spool input before starting Git so neither end can block on a full pipe.
+        sub batch_input {
+            my ($dir,$bytes)=@_;
+            my ($fh)=tempfile(DIR=>$dir,UNLINK=>1);
+            print {$fh} $bytes and seek($fh,0,0) and open(STDIN,"<&",$fh)
+                or die "cannot prepare Git input: $!\n";
+        }
+        sub checkout_blobs {
+            my ($op,$names,$blobs)=@_;
+            batch_input($op,join("",map {"$_\0"} @$names));
+            my @attrs=split /\0/,git_read("check-attr","--stdin","-z","--all"),-1;
+            my %rules;
+            die "invalid checkout attributes\n" if @attrs && (pop(@attrs) ne "" || @attrs%3);
+            while (@attrs) {
+                my ($path,$attr,$value)=splice @attrs,0,3;
+                die "cannot restore $path: filter=$value\n" if $attr eq "filter" && $value ne "unset";
+                next unless $attr =~ /\A(?:text|crlf|ident|eol|working-tree-encoding)\z/;
+                die "invalid $attr for $path\n" unless $value =~ /\A[A-Za-z0-9._:+-]+\z/;
+                $rules{$path}.=" ".($value eq "set" ? $attr : $value eq "unset" ? "-$attr" : "$attr=$value");
+            }
+            # Inspect raw bytes before encoding can hide a pointer. Never parse
+            # converted batch output by object size: Git reports the raw size.
+            batch_input($op,join("",map {"$_\n"} @$blobs));
+            open my $raw,"-|","git","--no-replace-objects","-C",$top,"cat-file","--batch" or die;
+            my $pointer=0;
+            for my $oid (@$blobs) {
+                my $header=<$raw>;
+                die "cannot read snapshot blob $oid\n" unless defined $header && $header =~ /\A\Q$oid\E blob (\d+)\n\z/;
+                my $left=$1;
+                my $prefix="";
+                while ($left) {
+                    my $n=read($raw,my $chunk,$left>65536 ? 65536 : $left);
+                    die "short snapshot blob $oid\n" unless $n;
+                    $prefix.=substr($chunk,0,64-length($prefix)) if length($prefix)<64;
+                    $left-=$n;
+                }
+                die "invalid snapshot blob delimiter\n" unless getc($raw) eq "\n";
+                $pointer=1 if $prefix =~ m{\Aversion https://git-lfs\.github\.com/spec/v1\r?\n};
+            }
+            close $raw or die "snapshot batch read failed\n";
+            die "cannot restore an unresolved LFS pointer\n" if $pointer;
+
+            # Freeze effective attributes on private names. The conversion
+            # repository has no driver configuration, hooks or mutable rules
+            # from the checkout, even if a worker edits attributes after inspection.
+            my $config=git_read("-c","cs.restore=true","config","-z","--get-regexp",
+                "^(core\\.(autocrlf|eol)|cs\\.restore)\$");
+            my @settings;
+            for (split /\0/,$config) {
+                next if /^cs\.restore\n/;
+                die "invalid checkout configuration\n" unless /\A(core\.(?:autocrlf|eol))(?:\n(.*))?\z/;
+                push @settings,"-c","$1=".($2 // "true");
+            }
+            my $work=File::Temp->newdir(DIR=>$op);
+            local %ENV=(PATH=>$ENV{PATH},GIT_CONFIG_NOSYSTEM=>1,GIT_CONFIG_GLOBAL=>"/dev/null",
+                GIT_ATTR_NOSYSTEM=>1,GIT_NO_REPLACE_OBJECTS=>1,GIT_NO_LAZY_FETCH=>1);
+            my @git=("git","-C","$work","-c","core.attributesFile=/dev/null",@settings);
+            my $format=length($blobs->[0])==64 ? "sha256" : "sha1";
+            system(@git,"init","-q","--template=","--object-format=$format")==0 or die "cannot initialize restore index\n";
+            $ENV{GIT_OBJECT_DIRECTORY}="$top/.git/objects";
+            open my $attrs,">","$work/.gitattributes" or die;
+            my $index="";
+            for my $i (0..$#$names) {
+                print {$attrs} "blob.$i",($rules{$names->[$i]} // ""),"\n" or die;
+                $index.="100644 $blobs->[$i]\tblob.$i\0";
+            }
+            close $attrs or die;
+            batch_input($op,$index);
+            system(@git,"update-index","-z","--index-info")==0 or die "cannot prepare restore index\n";
+            # Git can write fallback bytes and report an encoding error
+            # even on success. Translate its private names while we still
+            # have the mapping and keep the warning across interrupted seals.
+            my $pid=open(my $messages,"-|");
+            die "cannot start checkout-index: $!\n" unless defined $pid;
+            if (!$pid) {
+                open STDERR,">&",\*STDOUT or die;
+                exec @git,"checkout-index","--all" or die;
+            }
+            my $warning="";
+            while (my $line=<$messages>) {
+                if ($line =~ s/\A(error: failed to encode \x27)blob\.(\d+)(\x27 from )/$1$names->[$2]$3/) {
+                    $warning.=substr($line,0,2048-length $warning) if length($warning)<2048;
+                }
+                print STDERR $line;
+            }
+            close $messages or die "cannot convert snapshot files\n";
+            open my $diag,">","$op/encoding" or die;
+            print {$diag} $warning or die;
+            close $diag or die;
+            for my $i (0..$#$names) {
+                rename("$work/blob.$i","$op/blob.$i") or die "cannot stage $names->[$i]: $!\n";
+            }
+        }
+        sub recovery {
+            my ($in,$dir,$member,$op)=@_;
+            my ($ref,$oid,$verb)=@$in{qw(ref oid verb)};
+            snapshot($ref,$oid,$verb);
+            local $ENV{GIT_DIR}="$top/.git";
+            local $ENV{GIT_WORK_TREE}=$top;
+            local $ENV{GIT_COMMON_DIR}="$top/.git";
+            local $ENV{GIT_INDEX_FILE}="$top/.git/index";
+            my $prefix=realpath($member);
+            die "member outside checkout\n" unless defined $prefix && $prefix =~ s{\A\Q$top\E(?:/|\z)}{};
+            $prefix.="/" if length $prefix;
+            my $descriptor=bounded(regular("$dir/claim"));
+            my @scope;
+            while ($descriptor =~ /^write: (.+)$/mg) {
+                my $p=$1; $p =~ s{/$}{};
+                die "invalid recovery grant\n" if $p =~ m{(?:^|/)(?:\.{0,2}|\.git|\.cs|\.claude)(?:/|$)}i;
+                push @scope,":(top,literal)$p";
+            }
+            die "missing recovery grants\n" unless @scope;
+            push @scope,map {":(top,literal)$prefix.cs/$_"} qw(memory plans);
+            my $scope=Digest::SHA::sha256_hex(join("",map {"$_\0"} @scope));
+            my $msg=git_read("log","-1","--format=%B",$oid);
+            die "snapshot policy changed\n" unless $msg =~ /^cs-fence: \Q$gen\E$/m && $msg =~ /^cs-scope: \Q$scope\E$/m;
+            my ($session)=$msg =~ /^cs-session: ([a-fA-F0-9-]+)$/m;
+            die "snapshot belongs to another conversation\n" unless defined $session &&
+                $ref eq "refs/worktree/cs/session/$session" &&
+                (!defined($op) || $session eq ($ENV{CS_REQUEST_SESSION} // ""));
+            my ($base)=$msg =~ /^cs-base: ([0-9a-f]{40,64})$/m;
+            die "missing snapshot base\n" unless $base && $base =~ /\A(?:[0-9a-f]{40}|[0-9a-f]{64})\z/;
+            die "snapshot moved\n" unless git_read("rev-parse","--verify",$ref) eq "$oid\n";
+            die "history changed in recovery scope\n" if length git_read("diff","--no-ext-diff","--no-textconv","--name-only",$base,"HEAD","--",@scope);
+            die "index conflict\n" if length git_read("ls-files","-u","--",@scope);
+            die "staged changes in recovery scope\n" if length git_read("diff","--cached","--no-ext-diff","--no-textconv","--name-only","HEAD","--",@scope);
+            my @items=split /\0/,git_read("diff-tree","--no-renames","--no-commit-id","-r","--raw","--no-abbrev","-z",$base,$oid,"--",@scope);
+            my (@names,@blobs,@modes);
+            while (@items) {
+                my ($raw,$name)=splice @items,0,2;
+                my ($bits,$blob,$change)=$raw =~ /^:\d+ (\d+) [0-9a-f]+ ([0-9a-f]+) ([AMD])$/;
+                die "unsupported snapshot entry\n" unless defined $change;
+                next if $change eq "D";
+                die "unsupported snapshot mode\n" unless $bits =~ /^100(?:644|755)$/;
+                die "protected path\n" if $name =~ m{(?:^|/)(?:\.git|\.claude|\.cs/(?!memory/|plans/))(?:/|$)}i;
+                push @names,$name; push @blobs,$blob; push @modes,$bits;
+            }
+            die "recovery plan too large\n" if length($json->encode(\@names))+100*@names > $limit;
+            my @proofs;
+            my $digest=proof($top,\@names,undef,undef,defined($op) ? \@proofs : undef);
+            return $digest unless defined $op;
+            die "current files changed\n" unless $digest eq $in->{digest};
+            die "no restorable files, use discard\n" if !@names && $verb eq "restore";
+            checkout_blobs($op,\@names,\@blobs) if $verb eq "restore";
+            @names=() if $verb eq "discard";
+            open my $plan,">","$op/plan" or die;
+            print {$plan} $json->encode([map {[decode("UTF-8","$names[$_]",FB_CROAK),$modes[$_],$proofs[$_]]} 0..$#names]) or die;
+            close $plan or die;
+        }
+        if ($mode eq "resume") {
+            # Wake the callback even if the worker has lost its transport copy.
+            my ($fh,$stage)=tempfile(".resume.XXXXXXXX",DIR=>$slot,UNLINK=>1);
+            close $fh or die;
+            rename($stage,"$dest.resume") or die;
+            print "queued\n";
+            exit;
+        }
+        if ($mode eq "ack" || $mode eq "check-ack") {
+            my $receipt=bounded(regular("$args[0]/$id/receipt","$args[0]/$id"));
+            die "foreign acknowledgement\n" unless $json->decode($receipt)->{operation} eq $id;
+            my $token=Digest::SHA::sha256_hex($receipt);
+            if ($mode eq "check-ack") {
+                die "invalid acknowledgement\n" unless bounded(regular("$dest.ack")) eq $token;
+            } else {
+                my ($fh,$stage)=tempfile(".ack.XXXXXXXX",DIR=>$slot,UNLINK=>1);
+                print {$fh} $token or die;
+                close $fh or die;
+                rename($stage,"$dest.ack") or die;
+                print "queued\n";
+            }
+            exit;
+        }
+        if ($mode eq "stage") {
+            my ($op,$dir,$member)=@args;
+            recovery($json->decode(bounded(regular("$op/request"))),$dir,$member,$op);
+            exit;
+        }
+        if ($mode eq "verify") {
+            my ($op,$first,$last)=@args;
+            my $plan=$json->decode(bounded(regular("$op/plan")));
+            exit 1 unless @$plan;
+            for my $i (($first || 0)..$last) {
+                exit 1 unless -f "$op/applied.$i" && !-l "$op/applied.$i" &&
+                    !-e "$op/applying.$i" && !-l "$op/applying.$i";
+                my ($name,$bits)=@{$plan->[$i]};
+                my $p=encode("UTF-8",$name,FB_CROAK);
+                exit 1 unless proof($top,[$p]) eq proof($op,["blob.$i"],$p,oct($bits));
+            }
+            exit;
+        }
+        # Each create starts with a complete intent. Only the final intent
+        # can lack an identity, and a name alone never authorizes removal.
+        sub creations {
+            my ($journal,$root,$leaf)=@_;
+            my @records;
+            my $min=$root;
+            my $log=bounded(regular($journal));
+            die "truncated restore journal\n" if length($log) && $log !~ /\n\z/;
+            for (split /\n/,$log) {
+                if (/\A(\d+) (directory|file)\z/) {
+                    my ($depth,$kind)=($1,$2);
+                    die "invalid restore intent\n" if $depth<$min || $depth>$leaf ||
+                        ($kind eq "file") != ($depth==$leaf) || (@records && @{$records[-1]}!=3);
+                    push @records,[$depth];
+                    $min=$depth+1;
+                } elsif (/\Aidentity (\d+) (\d+)\z/ && @records && @{$records[-1]}==1) {
+                    push @{$records[-1]},$1,$2;
+                } else {
+                    die "invalid restore journal\n";
+                }
+            }
+            return @records;
+        }
+        my $root_depth=scalar split m{/},substr($top,1);
+        if ($mode eq "progress") {
+            my ($op)=@args;
+            my $plan=$json->decode(bounded(regular("$op/plan")));
+            my %report=(operation=>$id,state=>"uncertain",applied=>[],remaining=>[],unverified=>[],unidentified=>[]);
+            for my $i (0..$#$plan) {
+                my $state=-e "$op/applied.$i" ? "applied" :
+                    -e "$op/applying.$i" ? "unverified" : "remaining";
+                push @{$report{$state}},$plan->[$i][0];
+                my $journal="$op/staging.$i";
+                next unless -e $journal;
+                my @parts=split m{/},$plan->[$i][0];
+                $parts[-1]=".restore.$id.$i";
+                for my $record (creations($journal,$root_depth,$root_depth+$#parts)) {
+                    next if @$record==3;
+                    push @{$report{unidentified}},join("/",@parts[0..$record->[0]-$root_depth]);
+                }
+            }
+            print $json->encode(\%report),"\n";
+            exit;
+        }
+        # A stopped child cannot run an END block. Cleanup checks each entry
+        # against its journaled device and inode. It cannot detect replacement
+        # between mkdir and opening the directory or between lstat and unlink
+        # or rmdir. Only an empty directory can be removed by rmdir.
+        sub record_create {
+            my ($log,$depth,$kind)=@_;
+            my $intent="$depth $kind\n";
+            syswrite($log,$intent)==length($intent) or die;
+        }
+        sub remember {
+            my ($log,$file)=@_;
+            my @s=stat $file;
+            die "cannot identify restore stage\n" unless @s;
+            my $record="identity $s[0] $s[1]\n";
+            syswrite($log,$record)==length($record) or die;
+        }
+        sub descend {
+            my ($parts,$name,$log,$recorded)=@_;
+            chdir "/" or die;
+            my $depth=0;
+            for my $part (@$parts) {
+                die "unsafe directory\n" if $part =~ /\A\.{0,2}\z/;
+                my $created=$log && !-e $part;
+                if ($created) {
+                    record_create($log,$depth,"directory");
+                    mkdir $part or die "cannot open restore directory: $name\n";
+                }
+                my $parent;
+                unless (sysopen($parent,$part,O_RDONLY|O_NOFOLLOW|O_NONBLOCK)) {
+                    return 0 if $!{ENOENT} && $recorded && $recorded->{$depth};
+                    die "cannot open restore directory: $name\n";
+                }
+                -d $parent && chdir $parent or die "cannot open restore directory: $name\n";
+                remember($log,$parent) if $created;
+                ++$depth;
+            }
+            return 1;
+        }
+        if ($mode eq "cleanup" || $mode eq "apply") {
+            my ($op,$first,$last)=@args;
+            $first ||= 0;
+            my $plan=$json->decode(bounded(regular("$op/plan")));
+            ENTRY: for my $i ($first..$last) {
+                my $journal="$op/staging.$i";
+                next if $mode eq "cleanup" && !-e $journal;
+                my ($name,$bits,$digest)=@{$plan->[$i]};
+                $name=encode("UTF-8",$name,FB_CROAK);
+                my @parts=split m{/},substr("$top/$name",1);
+                my $path=pop @parts;
+                my $stage=".restore.$id.$i";
+                if ($mode eq "cleanup") {
+                    my @records=creations($journal,$root_depth,scalar @parts);
+                    my %recorded=map { $_->[0] => 1 } @records;
+                    for (reverse @records) {
+                        my ($depth,$dev,$ino)=@$_;
+                        my $leaf=$depth==@parts ? $stage : $parts[$depth];
+                        descend([@parts[0..$depth-1]],$name,undef,\%recorded) or next;
+                        my @s=lstat $leaf;
+                        next if !@s && $!{ENOENT};
+                        next ENTRY if @s && !defined $dev;
+                        die "restore stage replaced: $name\n" unless @s && $dev==$s[0] && $ino==$s[1];
+                        if ($depth==@parts) { unlink $leaf or die }
+                        else { rmdir $leaf or $!{ENOTEMPTY} or die }
+                    }
+                    unlink $journal or die;
+                    next;
+                }
+                my $src=regular("$op/blob.$i");
+                # Pin each directory before descending. All worktree writes
+                # use single relative components from the pinned directory.
+                sysopen(my $log,$journal,O_CREAT|O_EXCL|O_WRONLY,0600) or die;
+                descend(\@parts,$name,$log);
+                record_create($log,scalar @parts,"file");
+                sysopen(my $fh,$stage,O_CREAT|O_EXCL|O_WRONLY,0600) or die;
+                remember($log,$fh);
+                close $log or die;
+                while (read $src,my $chunk,65536) { print {$fh} $chunk or die }
+                die unless eof $src;
+                chmod(oct($bits)&0777,$fh) or die;
+                close $fh or die;
+                # Check the entire plan, including later profiles, before
+                # the first rename. Still recheck each leaf as we reach it.
+                if (!$i) {
+                    for my $entry (@$plan) {
+                        my $p=encode("UTF-8","$entry->[0]",FB_CROAK);
+                        die "file changed before restore: $p\n" unless proof($top,[$p]) eq $entry->[2];
+                    }
+                }
+                unless (eval { proof(".",[$path],$name) eq $digest }) {
+                    my $reason=$@ || "file changed before restore";
+                    chomp $reason;
+                    die "$reason: $name\n";
+                }
+                sysopen(my $marker,"$op/applying.$i",O_CREAT|O_EXCL|O_WRONLY,0600) or die;
+                close $marker or die;
+                rename($stage,$path) or die;
+                rename("$op/applying.$i","$op/applied.$i") or die;
+                unlink $journal or die;
+            }
+            exit;
+        }
+        if ($mode eq "prepare") {
+            my $op=$args[0];
+            my $in=$json->decode(bounded(regular("$op/request")));
+            reject("content changed since submission\n") unless proof($top,$in->{paths}) eq $in->{digest};
+            my @opts=("--job",$in->{job},"-m",$in->{message},"--leave-file","$op/leave");
+            push @opts,"--accept-head" if $in->{head};
+            push @opts,"--accept-shared" if $in->{shared};
+            push @opts,("--include-dirty",$_) for @{$in->{dirty}};
+            for my $field (qw(paths leave opts)) {
+                open my $fh,">:encoding(UTF-8)","$op/$field" or die;
+                print {$fh} $_,"\0" for $field eq "opts" ? @opts : @{$in->{$field}};
+                close $fh or die;
+            }
+            exit;
+        }
+        if ($mode eq "accept") {
+            my ($journal,$job)=@args;
+            die "invalid journal\n" unless -d $journal && realpath($journal) eq $journal;
+            my $bytes=bounded(regular($dest));
+            my $op="$journal/$id";
+            {
+                my $in=eval { $json->decode($bytes) };
+                reject("invalid request JSON\n") unless ref($in) eq "HASH";
+                reject("foreign request\n") unless $in->{job} eq $job;
+                if ($in->{action} eq "recover") {
+                    @r{qw(action job ref oid verb digest)}=@$in{qw(action job ref oid verb digest)};
+                    snapshot(@r{qw(ref oid verb)});
+                    die "invalid recovery\n" unless $r{digest} =~ /\A[a-f0-9]{64}\z/ && $json->encode(\%r) eq $bytes;
+                } else {
+                $r{action}="commit";
+                for my $field (qw(paths leave dirty)) {
+                    my $list=$in->{$field};
+                    die "bad list\n" unless ref($list) eq "ARRAY";
+                    for (@$list) {
+                        die "bad path\n" if ref || !defined || m{(?:^|/)(?:\.{0,2}|\.git)(?:/|$)|\0}i;
+                    }
+                    $r{$field}=$list;
+                }
+                for my $field (qw(shared head)) {
+                    die "bad decision\n" unless JSON::PP::is_bool($in->{$field});
+                    $r{$field}=$in->{$field};
+                }
+                $r{job}=$job;
+                $r{message}=$in->{message};
+                $r{digest}=$in->{digest};
+                reject("invalid envelope\n") unless defined $r{message} && !ref($r{message}) &&
+                    $r{message} !~ /\0/ && (length($r{message}) || $r{head}) &&
+                    $r{digest} =~ /\A[a-f0-9]{64}\z/ && $json->encode(\%r) eq $bytes;
+                }
+                mkdir($op,0700) or -d $op && !-l $op or die;
+                my ($fh,$stage)=tempfile(".accept.XXXXXXXX",DIR=>$op,UNLINK=>1);
+                print {$fh} $bytes or die;
+                close $fh or die;
+                open my $owner,"<",$op or die;
+                flock($owner,2) or die;
+                if (-e "$op/request") {
+                    reject("conflicting duplicate\n") unless bounded(regular("$op/request")) eq $bytes;
+                } else {
+                    rename($stage,"$op/request") or die;
+                }
+            }
+            print "$id\n";
+            exit;
+        }
+        if ($action eq "recover") {
+            die "invalid recovery arguments\n" unless @args==6;
+            @r{qw(job verb ref oid)}=@args;
+            snapshot(@r{qw(ref oid verb)});
+            $r{digest}=recovery(\%r,@args[4,5]);
+        } else {
+        die "unsupported action\n" unless $action eq "commit";
+        @r{qw(paths leave dirty shared head message job)}=(paths(\*STDIN),[],[],JSON::PP::false,JSON::PP::false,"","");
+        while (@args) {
+            my $k=shift @args;
+            if ($k eq "--accept-head") { $r{head}=JSON::PP::true; next }
+            if ($k eq "--accept-shared") { $r{shared}=JSON::PP::true; next }
+            die "missing argument\n" unless @args;
+            my $v=shift @args;
+            if ($k eq "--leave-file") { $r{leave}=paths(regular($v)); next }
+            $v=decode("UTF-8",$v,FB_CROAK);
+            if ($k eq "--include-dirty") { push @{$r{dirty}},$v }
+            elsif ($k eq "--job") { $r{job}=$v }
+            elsif ($k eq "-m") { $r{message}=$v }
+            else { die "unknown option\n" }
+        }
+        die "incomplete commit\n" unless length($r{job}) && (length($r{message}) || $r{head});
+        $r{digest}=proof($top,$r{paths});
+        }
+        my $bytes=$json->encode(\%r);
+        die "oversized request\n" if length($bytes)>$limit;
+        my ($fh,$stage)=tempfile(".submit.XXXXXXXX",DIR=>$slot,UNLINK=>1);
+        print {$fh} $bytes or die;
+        close $fh or die;
+        # Serialize cooperating submitters without a persistent lock file.
+        open my $dir,"<",$slot or die;
+        flock($dir,2) or die;
+        reject("slot occupied\n") if -e $dest || -l $dest;
+        rename $stage,$dest or die;
+        print "queued\n";
+    ' -- "$@"
+}
+
+_request_submit() { _request_codec submit "$@"; }
+_request_accept() { _request_codec accept "$1" "$2" "$3" "$4" "$5" commit "$6" "$7"; }
+
+# All mutations here run under the checkout lock. Link a complete file
+# exactly once. A crash after linking can leave a harmless staging name.
+_request_once() {
+    local tmp rc=0
+    tmp=$(mktemp "$1.tmp.XXXXXX") || return 1
+    printf '%s\n' "$2" > "$tmp" && ln -- "$tmp" "$1" 2>/dev/null || rc=1
+    unlink "$tmp" || return 1
+    return "$rc"
+}
+
+_request_sequence() {
+    local n=1
+    [[ "$2" =~ ^[a-zA-Z0-9_-]+$ ]] || return 1
+    while [ -f "$1/$2.$n/ack" ]; do
+        [ -s "$1/$2.$n/receipt" ] && [ "$(<"$1/$2.$n/ack")" = "$2.$n" ] || return 1
+        n=$((n+1))
+    done
+    printf '%s\n' "$n"
+}
+
+_request_begin() { _request_once "$1/intent" "$2"; }
+
+# The checkout marker is authoritative. A crash before publishing the
+# journal pointer can be repaired under the same lock without running Git.
+_request_bind_active() {
+    local id dir
+    id=$(cat "$1/request-id") && [[ "$id" =~ ^[a-zA-Z0-9_-]+\.[1-9][0-9]*$ ]] || return 1
+    dir="${1%/*}/requests/$id"
+    _claim_has "$dir" request || return 1
+    if [ ! -e "$dir/intent" ]; then
+        _request_begin "$dir" "${1##*/}" || return 1
+    fi
+    [ "$(<"$dir/intent")" = "${1##*/}" ]
+}
+
+_request_status() {
+    [[ "$2" =~ ^[a-zA-Z0-9_-]+$ && "$3" =~ ^[1-9][0-9]*$ ]] || return 1
+    jq -ce --arg id "$2.$3" 'select(.operation==$id and
+        (.state=="completed" or .state=="reviewed-uncertain"))' "$1/$2.$3/receipt"
+}
+
+_request_ack() {
+    [ "$(_request_sequence "$1" "$2")" = "$3" ] && [ -s "$1/$2.$3/receipt" ] &&
+        _request_status "$@" >/dev/null && _request_once "$1/$2.$3/ack" "$2.$3"
+}
+
+_request_finish() {
+    local result
+    result=$(jq -nc --arg id "${1##*/}" --argjson rc "$2" --arg commit "$3" --arg head "$4" --arg diagnostic "${5:0:2048}" '
+        {operation:$id,state:"completed",exit:$rc,head:$head,diagnostic:$diagnostic}
+        + (if $commit=="-" then {} else {commit:$commit} end)') || return 1
+    _request_once "$1/receipt" "$result"
+}
+
+_request_review() {
+    local result
+    result=$(jq -nc --arg id "${1##*/}" --arg head "$2" --arg launch "$3" --arg peer "$4" '
+        {operation:$id,state:"reviewed-uncertain",head:$head,reviewer:$launch,reviewOperation:$peer}') || return 1
+    _request_once "$1/receipt" "$result" || [ "$(<"$1/receipt")" = "$result" ]
+}
+
+# A legacy helper may reconcile a request too. Its protected take and
+# internal operation ID identify the reviewer in that case.
+_request_review_previous() {
+    local previous="$1/$2" original reviewer peer
+    [ -f "$previous/request-id" ] || return 0
+    original=$(cat "$previous/request-id") && [[ "$original" =~ ^[a-zA-Z0-9_-]+\.[0-9]+$ ]] || return 1
+    [ "$(<"$1/requests/$original/intent")" = "$2" ] || return 1
+    reviewer=$(_claim_taken_field "${_commit_paths_claim:?}" launch) && [ -n "$reviewer" ] || return 1
+    peer="${_request_current:-}"
+    peer="${peer##*/}"
+    [ -n "$peer" ] || peer=$4
+    _request_review "$1/requests/$original" "$3" "$reviewer" "$peer"
+}
+
+# Called by completion replay, before active is cleared. The sealed Unit 5
+# record is authoritative even when a runner dies before printing anything.
+_request_project() {
+    local op="$1/$2" id rc commit head previous original diag=""
+    id=$2
+    if [ -f "$op/request-id" ]; then
+        id=$(cat "$op/request-id") && [[ "$id" =~ ^[a-zA-Z0-9_-]+\.[0-9]+$ ]] &&
+            [ "$(<"$1/requests/$id/intent")" = "$2" ] || return 1
+        read -r rc commit head < "$op/result" || return 1
+        if [ -f "$1/requests/$id/err" ]; then diag=$(head -c 2048 "$1/requests/$id/err"); fi
+        _request_finish "$1/requests/$id" "$rc" "$commit" "$head" "$diag" ||
+            _request_status "$1/requests" "${id%.*}" "${id##*.}" >/dev/null || return 1
+    fi
+    if [ -f "$op/reviewer" ]; then
+        previous=$(sed -n 's/^reviewed: //p' "$op/intent") && [[ "$previous" =~ ^[0-9a-f]{32}$ ]] &&
+            original=$(cat "$1/$previous/request-id") && [[ "$original" =~ ^[a-zA-Z0-9_-]+\.[0-9]+$ ]] &&
+            _request_review "$1/requests/$original" "$(sed -n 2p "$op/intent")" "$(<"$op/reviewer")" "$id" || return 1
+    fi
+}
+
+# Read the protected descriptor before main performs startup maintenance.
+# The worker has no authority to allocate a sequence or acknowledge results.
+_request_error() {
+    printf '%s: %s\n' "$1" "$2" >&2
+    return 1
+}
+
+_request_cli() {
+    local dir="${CS_FENCE_CLAIM%/claim}" ref launch seq journal slot top
+    ref=$(_claim_ref_of "$dir") && [ "$ref" != "${ref#*/fenced/}" ] &&
+        top=$(_claim_checkout "$dir") && [ "$top" = "${CS_FENCE_TOP:-}" ] &&
+        [ "$(_claim_generation "$dir")" = "${CS_FENCE_GENERATION:-}" ] &&
+        [ "$(_claim_taken_field "$dir" generation)" = "$CS_FENCE_GENERATION" ] &&
+        [ "$(_claim_taken_field "$dir" session)" = "${CLAUDE_SESSION_NAME:-}" ] &&
+        launch=$(_claim_taken_field "$dir" launch) && [ -n "$launch" ] ||
+        { _request_error "$1" "invalid or stale take in $dir"; return 1; }
+    journal="$SESSIONS_ROOT/.checkouts/.operations/${ref%%/*}/requests"
+    seq=$(_request_sequence "$journal" "$launch") || { _request_error "$launch" "invalid journal sequence"; return 1; }
+    local id="$launch.$seq"
+    [ -n "${CLAUDE_SESSION_DIR:-}" ] || { _request_error "$id" "missing session directory"; return 1; }
+    slot="$CLAUDE_SESSION_DIR/.cs/local/job/requests"
+    case "$1" in
+        -commit-paths) shift; _request_submit "$slot" "$top" "$launch" "$CS_FENCE_GENERATION" "$seq" commit "$@" ;;
+        -recover)
+            [ "$#" = 4 ] || { _request_error "$id" "recovery needs action, ref and object ID"; return 1; }
+            local group job
+            IFS=$'\037' read -r group job <<< "$(_claim_names "$dir/claim")"
+            _request_submit "$slot" "$top" "$launch" "$CS_FENCE_GENERATION" "$seq" recover "$group/$job" "$2" "$3" "$4" "$dir" "$CLAUDE_SESSION_DIR" ;;
+        -request-ack)
+            [ "$#" = 2 ] && [ "${2:-}" = "$id" ] ||
+                { _request_error "$id" "acknowledgement does not match ${2:-missing ID}"; return 1; }
+            [ -f "$journal/$id/receipt" ] || { _request_error "$id" "no receipt to acknowledge"; return 1; }
+            _request_codec ack "$slot" "$top" "$launch" "$CS_FENCE_GENERATION" "$seq" ack "$journal" ;;
+        -request-resume)
+            [ -f "$slot/$launch.$seq" ] || [ -f "$journal/$launch.$seq/request" ] ||
+                { _request_error "$id" "no request to resume"; return 1; }
+            _request_codec resume "$slot" "$top" "$launch" "$CS_FENCE_GENERATION" "$seq" resume ;;
+        -request-status)
+            if [ -f "$journal/$launch.$seq/receipt" ]; then
+                _request_status "$journal" "$launch" "$seq" || { _request_error "$id" "invalid receipt"; return 1; }
+            elif [ -f "$journal/$launch.$seq/intent" ] && [ -f "$journal/$launch.$seq/plan" ]; then
+                _request_codec progress "$slot" "$top" "$launch" "$CS_FENCE_GENERATION" "$seq" recover "$journal/$launch.$seq"
+            elif [ -f "$journal/$launch.$seq/request" ]; then echo pending
+            elif [ -f "$slot/$launch.$seq" ]; then echo submitted
+            elif [ -d "$journal/$id" ]; then _request_error "$id" "incomplete acceptance, missing request"; return 1
+            else echo idle; fi ;;
+        *) _request_error "$id" "unknown action $1"; return 1 ;;
+    esac || {
+        [ "$?" != 1 ] || return 1
+        _request_error "$id" "request action failed"
+    }
+}
+
+# Receipt lookup after claim retirement needs no checkout, lock or startup.
+_request_lookup() {
+    local journal found="" root="$SESSIONS_ROOT/.checkouts/.operations"
+    [[ "$1" =~ ^[a-zA-Z0-9_-]+\.[1-9][0-9]*$ ]] || return 1
+    for journal in "$root"/*/requests; do
+        [ -f "$journal/$1/receipt" ] || continue
+        [ -z "$found" ] && _claim_listable "$journal" && _claim_listable "$journal/$1" &&
+            _claim_has "$journal/$1" receipt || return 1
+        found="$journal"
+    done
+    [ -n "$found" ] && _request_status "$found" "${1%.*}" "${1##*.}"
+}
+
+# A missing delivery copy is never authority to run the helper again.
+_request_rebuild() {
+    local internal op
+    internal=$(cat "$2/intent") && [[ "$internal" =~ ^[0-9a-f]{32}$ ]] || return 1
+    op="$1/$internal"
+    _claim_has "$op" completion && _claim_has "$op" request-id &&
+        [ "$(<"$op/request-id")" = "${2##*/}" ] &&
+        _claim_completion_record "$op" | cmp -s - "$op/completion" &&
+        _request_project "$1" "$internal"
+}
+
+# Resolve the same launch on both sides of the lock wait. A close,
+# replaced repository or superseded callback must invalidate the waiter.
+_request_authority() {
+    _request_top=$(sed -n 's/^path: //p' "$_request_claim/claim") &&
+        [ "$(_claim_identity "$_request_top")" = "$key" ] &&
+        [ -d "$_request_top/.git" ] && [ ! -L "$_request_top/.git" ] &&
+        grep -Fxq "git-id: $(_claim_identity "$_request_top/.git")" "$_request_claim/claim" || return 1
+    if [ -n "${CS_REQUEST_NONCE:-}" ]; then
+        [ "$(<"$_request_claim/fence.launch")" = "$CS_REQUEST_NONCE" ] &&
+            [ "$(<"$_request_claim/fence.ready")" = "$CS_REQUEST_NONCE" ] || return 1
+    fi
+    IFS=$'\037' read -r group job <<< "$(_claim_names "$_request_claim/claim")"
+    [ "$ref" = "$key/fenced/$group@$job" ] &&
+        [ "$(_claim_taken_field "$_request_claim" session)" = "$member" ] &&
+        [ "$(_claim_taken_field "$_request_claim" launch)" = "$launch" ] &&
+        [ "$(_claim_taken_field "$_request_claim" generation)" = "$gen" ] &&
+        [ "$(_claim_generation "$_request_claim")" = "$gen" ] &&
+        _job_record "$SESSIONS_ROOT/$group" "$job" && [ "$_JOB_MEMBER" = "$member" ] &&
+        [ "$_JOB_FENCED" = yes ] && ! _job_closed "$SESSIONS_ROOT/$group/.cs/local/jobs/$job" || return 1
+    folder=$(cd -P -- "$SESSIONS_ROOT/$member" && pwd -P) || return 1
+    slot="$folder/.cs/local/job/requests"
+    while [ "$folder" != "$_request_top" ]; do
+        [ -n "$folder" ] && [ ! -e "$folder/.git" ] && [ ! -L "$folder/.git" ] || return 1
+        folder=${folder%/*}
+    done
+}
+
+_request_untouched() {
+    local marker
+    _claim_listable "$1" || return 1
+    for marker in "$1"/applying.* "$1"/applied.* "$1"/staging.*; do
+        [ ! -e "$marker" ] && [ ! -L "$marker" ] || return 1
+    done
+}
+
+_request_owns_restore() {  # request directory, claim directory
+    local op="$1" claim="$2" launch gen job
+    _claim_has "$op" request && _claim_has "$op" plan &&
+        launch=$(_claim_taken_field "$claim" launch) && [ -n "$launch" ] &&
+        gen=$(_claim_generation "$claim") && [ "$(_claim_taken_field "$claim" generation)" = "$gen" ] || return 1
+    job=${claim##*/}
+    jq -e --arg job "${job/@//}" --arg gen "$gen" --arg launch "$launch" --arg id "${op##*/}" '
+        .action=="recover" and .verb=="restore" and .generation==$gen and .job==$job and
+        .launch==$launch and (.launch+"."+(.sequence|tostring))==$id' "$op/request" >/dev/null
+}
+
+_request_reviewable_restore() {
+    local op="$1" oid
+    _claim_listable "$op" && _claim_has "$op" intent && _claim_has "$op" plan &&
+        _claim_has "$op" request && [ ! -e "$op/recovered" ] && [ ! -L "$op/recovered" ] &&
+        _request_batches "$op" >/dev/null &&
+        { _claim_has "$op" applying.0 || _claim_has "$op" applied.0 ||
+            { _claim_has "$op" staging.0 && tail -1 "$op/staging.0" | grep -Eq "^[0-9]+ (directory|file)$"; }; } &&
+        oid=$(jq -er 'select(.action=="recover" and .verb=="restore") | .oid' "$op/request") &&
+        [ "$(<"$op/intent")" = "$oid" ]
+}
+
+_request_restore_advice() {
+    local job
+    _request_reviewable_restore "$1" || return 0
+    job=$(jq -er .job "$1/request") || return 1
+    printf 'Review HEAD and the files listed by cs -request-status in the owning session before running\ncs -commit-paths --job %s --accept-head\n' "$job" >&2
+}
+
+# Reconstruct authority from the protected request and the still-live take.
+# A peer may trigger settlement, but supplies neither the paths nor the ref.
+_request_settle_intent() {
+    local store="$1" op="$2" id="${2##*/}" key="${1##*/}" claim job top member folder
+    local oid head shadow verb current
+    job=$(jq -er '.job' "$op/request") && claim=$(_claim_dir "$key/fenced/${job/\//@}") &&
+        top=$(_claim_checkout "$claim") && member=$(_claim_taken_field "$claim" session) &&
+        [ -n "$member" ] && [ -d "$top/.git" ] && [ ! -L "$top/.git" ] &&
+        cmp -s "$op/grants.descriptor" "$claim/claim" &&
+        grep -Fxq "git-id: $(_claim_identity "$top/.git")" "$claim/claim" &&
+        [ "$(_claim_taken_field "$claim" launch)" = "${id%.*}" ] &&
+        [ "$(_claim_taken_field "$claim" generation)" = "$(jq -er .generation "$op/request")" ] &&
+        oid=$(jq -er --arg id "$id" 'select(.action=="recover" and (.launch+"."+(.sequence|tostring))==$id) | .oid' "$op/request") &&
+        [ "$(<"$op/intent")" = "$oid" ] && verb=$(jq -er .verb "$op/request") &&
+        shadow=$(jq -er .ref "$op/request") || return 1
+    if _claim_has "$op" recovery-head; then
+        head=$(cat "$op/recovery-head") || return 1
+    elif [ "$verb" = discard ]; then
+        head=$(cat "$op/discard-head") || return 1
+    else
+        head=$(_claim_line_fact "${claim%/*}" head) || return 1
+    fi
+    [ -n "$head" ] || return 1
+    if [ "$verb" = restore ]; then
+        folder=$(cd -P -- "$SESSIONS_ROOT/$member" && pwd -P) || return 1
+        local transport="$folder/.cs/local/job/requests"
+        _request_check_stages "$op" "$top" "$transport" cleanup || return 1
+        if _request_untouched "$op"; then return 0; fi
+        # Leave incomplete or changed plans for the marker-gated close
+        # and manual review paths. Never replay a file write here.
+        _request_check_stages "$op" "$top" "$transport" verify || return 0
+    else
+        [ "$verb" = discard ] && _request_untouched "$op" || return 1
+    fi
+    current=$(git --git-dir="$top/.git" for-each-ref --format='%(objectname)' "$shadow" 9>&-) || return 1
+    if [ "$current" = "$oid" ]; then
+        if [ "$verb" = discard ]; then
+            _request_finish "$op" 1 - "$head" "discard interrupted before ref deletion" || return 1
+            return 0
+        fi
+        git --git-dir="$top/.git" --work-tree="$top" update-ref -d "$shadow" "$oid" 9>&- || return 1
+    fi
+    _request_once "$op/recovered" "$oid $head"
+}
+
+_request_replay_recovery() {
+    local store="$1" id op oid head
+    id=$(cat "$store/recovering") && [[ "$id" =~ ^[a-zA-Z0-9_-]+\.[1-9][0-9]*$ ]] || return 1
+    op="$store/requests/$id"
+    # A sealed effect can bypass cleanup and verification on replay.
+    if _claim_has "$op" intent && { _claim_has "$op" recovered || _claim_has "$op" receipt; }; then
+        case "$(jq -er .verb "$op/request")" in
+            restore) _request_batches "$op" >/dev/null || return 1 ;;
+            discard) ;;
+            *) return 1 ;;
+        esac
+    fi
+    if _claim_has "$op" receipt && _request_reviewable_restore "$op" &&
+        _request_status "$store/requests" "${id%.*}" "${id##*.}" |
+            jq -e '.state=="reviewed-uncertain" and .head and .applied and .unverified and .remaining' >/dev/null; then
+        unlink "$store/recovering"
+        return
+    fi
+    if _claim_has "$op" intent && _claim_has "$op" plan && _claim_has "$op" request &&
+        [ ! -e "$op/recovered" ] && [ ! -e "$op/receipt" ]; then
+        _request_settle_intent "$store" "$op" || return 1
+    fi
+    # A refusal can be durable before the runner releases the checkout.
+    if [ -f "$op/receipt" ] && _request_untouched "$op" &&
+        _request_status "$store/requests" "${id%.*}" "${id##*.}" | jq -e '.state=="completed" and .exit==1' >/dev/null; then
+        unlink "$store/recovering"
+        return
+    fi
+    if [ -n "${2:-}" ] && [ ! -e "$op/recovered" ] && [ ! -e "$op/receipt" ] &&
+        _request_untouched "$op" && _request_owns_restore "$op" "$3"; then
+        head=$(_claim_line_fact "${3%/*}" head) &&
+            _request_finish "$op" 1 - "$head" "restore cancelled before application: job $2" &&
+            unlink "$store/recovering"
+        return
+    fi
+    # The reservation precedes intent. No application or ref deletion
+    # can start before intent exists. Restage and recheck on the next run.
+    if [ ! -e "$op/intent" ] && [ ! -L "$op/intent" ] &&
+        _claim_has "$op" plan && _claim_has "$op" request &&
+        [ ! -e "$op/recovered" ] && [ ! -e "$op/receipt" ] &&
+        _request_untouched "$op"; then
+        unlink "$store/recovering"
+        return
+    fi
+    # Only the owning launch may restart a recovery with no file effects.
+    if [ "$op" = "${_request_current:-}" ] && [ ! -e "$op/recovered" ] &&
+        _claim_has "$op" intent && _claim_has "$op" plan && _claim_has "$op" request &&
+        _request_untouched "$op" && [ ! -e "$op/receipt" ]; then
+        unlink "$op/intent" && unlink "$store/recovering"
+        return
+    fi
+    _claim_has "$op" recovered && _claim_has "$op" request && _claim_has "$op" intent &&
+        read -r oid head < "$op/recovered" && [ -n "$head" ] &&
+        [ "$(<"$op/intent")" = "$oid" ] &&
+        jq -e --arg oid "$oid" --arg id "$id" '.action=="recover" and .oid==$oid and
+            (.launch+"."+(.sequence|tostring))==$id' "$op/request" >/dev/null || return 1
+    if [ ! -e "$op/receipt" ]; then
+        local diagnostic=""
+        if _claim_has "$op" encoding; then
+            diagnostic=$(head -c 2048 "$op/encoding") || return 1
+        fi
+        _request_finish "$op" 0 - "$head" "$diagnostic" || return 1
+        if [ -n "$diagnostic" ]; then printf '%s\n' "$diagnostic" >&2; fi
+    fi
+    _request_status "$store/requests" "${id%.*}" "${id##*.}" |
+        jq -e --arg head "$head" '.exit==0 and .head==$head' >/dev/null &&
+        unlink "$store/recovering"
+}
+
+_request_run() (
+    local member="${1:-}" launch="${CS_REQUEST_LAUNCH:-}" gen="${CS_FENCE_GENERATION:-}"
+    [ -n "$member" ] && [ -n "$launch" ] && [ -n "$gen" ] && [ -n "${CS_FENCE_CLAIM:-}" ] ||
+        { _request_error "${launch:-commit-requests}" "missing member, launch, generation or claim"; exit 1; }
+    local _request_claim="${CS_FENCE_CLAIM%/claim}" _request_top _request_current _request_lock
+    local ref key group job folder slot journal store seq id="$launch" active arg rc=0 head
+    local -a opts=()
+    _request_abort() { _request_error "$id" "$1"; exit 1; }
+    unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+    ref=$(_claim_ref_of "$_request_claim") && [ "$ref" != "${ref#*/fenced/}" ] || _request_abort "invalid claim reference"
+    key=${ref%%/*}
+    _request_authority || _request_abort "stale or invalid take"
+    store=$(_claim_operation_store "$key") || _request_abort "cannot resolve operation store"
+    case "$store/" in "$_request_top/"*) _request_abort "operation store inside checkout" ;; esac
+    journal="$store/requests"
+    [ -d "$journal" ] || mkdir -m 700 "$journal" 2>/dev/null || [ -d "$journal" ] || _request_abort "cannot create journal"
+    _claim_listable "$journal" && seq=$(_request_sequence "$journal" "$launch") || _request_abort "invalid journal sequence"
+    id="$launch.$seq"
+    _request_current="$journal/$id"
+    # A kill after publishing ack can leave transport names behind.
+    if [ "$seq" -gt 1 ]; then
+        _request_codec retire "$slot" "$_request_top" "$launch" "$gen" "$((seq-1))" ack || _request_abort "cannot retire acknowledged slot"
+    fi
+    # Freeze worker bytes before contention. Status remains read-only.
+    if [ "${2:-run}" != ack ] && [ ! -e "$slot/$id.ack" ]; then
+        if [ -e "$slot/$id" ] || [ -L "$slot/$id" ]; then
+            _request_accept "$slot" "$_request_top" "$launch" "$gen" "$seq" "$journal" "$group/$job" >/dev/null || _request_abort "request acceptance failed"
+        elif [ ! -f "$_request_current/request" ]; then
+            [ ! -d "$_request_current" ] || _request_abort "incomplete acceptance, missing request"
+            exit 0
+        fi
+    fi
+    _request_lock="$_request_top/.git/cs-commit-paths.lock"
+    _cs_lock "$_request_lock" 30 || { echo pending >&2; exit 1; }
+    _request_authority && [ "$_request_lock" = "$_request_top/.git/cs-commit-paths.lock" ] || _request_abort "take changed during lock wait"
+    local current
+    current=$(_request_sequence "$journal" "$launch") || _request_abort "invalid journal sequence"
+    [ "$seq" = "$current" ] || exit 0
+    if [ -f "$store/recovering" ]; then
+        _request_replay_recovery "$store" || {
+            [ "$(<"$store/recovering")" = "$id" ] || _request_abort "blocked by recovery $(cat "$store/recovering")"
+        }
+    fi
+    case "${2:-run}" in
+        ack) _request_ack "$journal" "$launch" "${3:-}" &&
+            _request_codec retire "$slot" "$_request_top" "$launch" "$gen" "$seq" ack || _request_abort "invalid acknowledgement or slot cleanup failed"
+            exit 0 ;;
+        run|resume) ;;
+        *) _request_abort "unsupported runner action" ;;
+    esac
+    if [ -e "$slot/$id.ack" ] || [ -L "$slot/$id.ack" ]; then
+        _request_codec check-ack "$slot" "$_request_top" "$launch" "$gen" "$seq" ack "$journal" &&
+            _request_ack "$journal" "$launch" "$seq" &&
+            _request_codec retire "$slot" "$_request_top" "$launch" "$gen" "$seq" ack || _request_abort "invalid acknowledgement or slot cleanup failed"
+        exit 0
+    fi
+    active=$(_claim_active_operation "$key") || _request_abort "invalid active operation"
+    if [ -n "$active" ] && [ -f "$active/request-id" ]; then
+        _request_bind_active "$active" || _request_abort "cannot bind active operation"
+    fi
+    if [ -n "$active" ] && [ -f "$active/completion" ] && [ ! -f "$active/unresolved" ]; then
+        _claim_resume_operation "$key" "" "" "" "" "$_request_claim"
+    fi
+    if [ -f "$_request_current/intent" ] && [ ! -e "$_request_current/receipt" ]; then
+        _request_rebuild "$store" "$_request_current" || :
+    fi
+    if [ -f "$_request_current/receipt" ]; then
+        _request_status "$journal" "$launch" "$seq" || _request_abort "invalid receipt"
+        exit
+    fi
+    if [ -e "$_request_current/intent" ]; then
+        if [ -f "$_request_current/plan" ]; then
+            _request_codec progress "$slot" "$_request_top" "$launch" "$gen" "$seq" recover "$_request_current" >&2
+            if jq -e '.verb=="discard"' "$_request_current/request" >/dev/null; then
+                _request_abort "cannot settle interrupted discard from its snapshot ref"
+            fi
+            _request_restore_advice "$_request_current"
+        fi
+        echo "uncertain operation $id requires review" >&2
+        exit 1
+    fi
+    printf '%s\0' "${_JOB_WRITES[@]}" > "$_request_current/grants" &&
+        _claim_matches_take "$_request_claim" "$gen" "$group" "$job" "$member" "$_request_top" "$_request_current/grants" || _request_abort "claim or grants changed"
+    if [ "$(jq -er .action "$_request_current/request")" = recover ]; then
+        [ -z "$(_claim_active_operation "$key")" ] || _request_abort "active operation prevents recovery"
+        _request_restore "$SESSIONS_ROOT/$member" 2>"$_request_current/err" || rc=1
+    elif _request_codec prepare "$slot" "$_request_top" "$launch" "$gen" "$seq" commit "$_request_current" 2>"$_request_current/err"; then
+        while IFS= read -r -d '' arg; do opts+=("$arg"); done < "$_request_current/opts"
+        run_commit_paths "${opts[@]}" < "$_request_current/paths" > "$_request_current/out" 2> "$_request_current/err" || rc=$?
+    else
+        rc=1
+    fi
+    if [ -f "$_request_current/recovered" ]; then
+        _request_replay_recovery "$store" || _request_abort "cannot replay recovery"
+    fi
+    if [ ! -f "$_request_current/receipt" ]; then
+        if { [ -e "$_request_current/intent" ] && [ ! -f "$_request_current/recovered" ]; } || [ "$rc" -gt 5 ]; then
+            cat "$_request_current/err" >&2
+            if [ -f "$_request_current/plan" ] && _request_untouched "$_request_current"; then
+                _request_abort "recovery interrupted before completion, resume this request"
+            fi
+            _request_restore_advice "$_request_current"
+            _request_abort "operation incomplete, review required"
+        fi
+        head=$(head -1 "${_request_claim%/*}/head") || head=-
+        _request_finish "$_request_current" "$rc" - "$head" "$(head -c 2048 "$_request_current/err")" || _request_abort "cannot publish receipt"
+    fi
+    _request_status "$journal" "$launch" "$seq" || _request_abort "invalid receipt"
+)
+
+# Count the generated grants, including shared missing ancestors only once.
+# Freeze the ranges before intent because those ancestors can exist on replay.
+_request_profiles() {
+    local top="$1" op="$2" id="$3" count="$4" first=0 last suffix="" profile grants
+    : > "$op/batches" || return 1
+    while [ "$first" -lt "$count" ]; do
+        last=$((first+511))
+        [ "$last" -lt "$count" ] || last=$((count-1))
+        profile="$op/restore$suffix.sb"
+        while :; do
+            _fence_commit_profile "$top" "$op" restore "$id" "$first" "$last" > "$profile" || return 1
+            grants=$(grep -c '(literal ' "$profile") || return 1
+            [ "$grants" -gt 6666 ] || break
+            [ "$first" -lt "$last" ] || return 1
+            last=$(((first+last)/2))
+        done
+        if ! sandbox-exec -f "$profile" /usr/bin/true 9>&-; then
+            echo "restore profile failed for files $first-$last of $count ($(wc -c < "$profile") bytes, $grants literal grants)" >&2
+            return 1
+        fi
+        printf '%s %s\n' "$first" "$last" >> "$op/batches" || return 1
+        first=$((last+1))
+        suffix=".$first"
+    done
+}
+
+# Validate the complete partition before any batch can change the checkout.
+_request_batches() {
+    local count
+    count=$(jq -er 'arrays | length | select(.>0)' "$1/plan") || return 1
+    perl -MFcntl=:DEFAULT -e '
+        my ($op,$count)=@ARGV;
+        my $fh;
+        sysopen($fh,"$op/batches",O_RDONLY|O_NOFOLLOW|O_NONBLOCK) && -f $fh
+            or die "missing restore batches\n";
+        my $next=0;
+        my $ranges="";
+        while (my $line=<$fh>) {
+            $line =~ /\A(0|[1-9]\d{0,5}) (0|[1-9]\d{0,5})\n\z/ &&
+                $1==$next && $2>=$next && $2<$count && $2-$next<512
+                or die "invalid restore batches\n";
+            $next=$2+1;
+            $ranges.=$line;
+        }
+        close $fh && $next==$count or die "incomplete restore batches\n";
+        print $ranges;
+    ' -- "$1" "$count"
+}
+
+_request_check_stages() {
+    local op="$1" top="$2" slot="$3" mode="$4" id="${1##*/}"
+    local first last ranges
+    ranges=$(_request_batches "$op") || return 1
+    if [ "$mode" = cleanup ]; then
+        local -a markers=("$op"/staging.*)
+        [ -e "${markers[0]:-}" ] || return 0
+    fi
+    while read -r first last; do
+        [ "$first" != 0 ] || first=""
+        _request_codec "$mode" "$slot" "$top" "${id%.*}" - "${id##*.}" recover "$op" "$first" "$last" || return 1
+    done <<< "$ranges"
+}
+
+_request_restore() {
+    local op="$_request_current" shadow oid verb recorded_head
+    recorded_head=$(head -1 "${_request_claim%/*}/head") || return 1
+    shadow=$(jq -er .ref "$op/request") && oid=$(jq -er .oid "$op/request") &&
+        verb=$(jq -er .verb "$op/request") || return 1
+    [ ! -e "$store/recovering" ] || return 1
+    _request_codec stage "$slot" "$_request_top" "$launch" "$gen" "$seq" recover "$op" "$_request_claim" "$1" 9>&- ||
+        return 1
+    local count first last ranges status
+    if [ "$verb" = restore ]; then
+        count=$(jq -er length "$op/plan") && [ "$count" -gt 0 ] &&
+            _request_profiles "$_request_top" "$op" "$id" "$count" || return 1
+    fi
+    printf '%s\n' "$recorded_head" > "$op/recovery-head" || return 1
+    _request_once "$store/recovering" "$id" && _request_begin "$op" "$oid" || return 1
+    if [ "$verb" = restore ]; then
+        ranges=$(_request_batches "$op") || return 1
+        while read -r first last; do
+            [ "$first" != 0 ] || first=""
+            status=0
+            _request_codec apply "$slot" "$_request_top" "$launch" "$gen" "$seq" recover "$op" "$first" "$last" || status=$?
+            if [ "$status" != 0 ]; then
+                _request_check_stages "$op" "$_request_top" "$slot" cleanup || return 1
+                { [ "$status" -lt 128 ] || [ "$status" -eq 255 ]; } && _request_untouched "$op" || return 1
+                _request_finish "$op" 1 - "$recorded_head" "$(head -c 2048 "$op/err")" &&
+                    _request_replay_recovery "$store"
+                return
+            fi
+            _claim_has "$op" "applied.$last" || return 1
+        done <<< "$ranges"
+    fi
+    git --git-dir="$_request_top/.git" --work-tree="$_request_top" update-ref -d "$shadow" "$oid" 9>&- &&
+        _request_once "$op/recovered" "$oid $recorded_head"
+}
 _queue_set_state() {  # atomic single-word write; "" removes the file
     local qdir="$1" val="$2"
     cs_mkdir_inside "$qdir"
@@ -28741,9 +30426,12 @@ _launch_fenced_seed() {  # session, records, token
 # asked about here.
 _launch_checkout_gate() {  # session_name, session_dir, unattended, [first, spawn token]
     local name="$1" dir="$2" unattended="${3:-}" first="${4:-}" token="${5:-}"
-    local rec rc=0 group job member taker cdir ref why top held answer=""
+    local rec rc=0 kind group job member taker cdir ref why top held answer=""
     if [ -z "$first" ]; then
         local fenced_job="${_CS_FENCED_OPEN:-}"
+        if [ -n "${_CS_FENCED_REF:-}" ]; then
+            _fence_check "$name" "$dir" "$_CS_FENCED_REF"
+        fi
         if [ -z "$fenced_job" ]; then
             fenced_job=$(_claim_fenced_job_of "$name") || {
                 [ "$?" != 1 ] || exit 1
@@ -28765,8 +30453,15 @@ _launch_checkout_gate() {  # session_name, session_dir, unattended, [first, spaw
     case "$rc" in
         0)
             if [ -n "$first" ] && [ -n "$token" ] && _launch_fenced_seed "$name" "$rec" "$token"; then
+                _fence_check "$name" "$dir" "$_CS_FENCED_REF"
                 return 0
             fi
+            while IFS=$'\037' read -r kind group job member taker cdir; do
+                if [ "$kind" = fenced ] && [ "$taker" = "$name" ]; then
+                    ref=$(_claim_ref_of "$cdir") || error "invalid claim folder: $cdir"
+                    _fence_check "$name" "$dir" "$ref"
+                fi
+            done <<< "$rec"
             _claim_refuse_fenced "$name" "$rec"
             rec=$(_claim_select "$rec" claim) || return 0
             IFS=$'\037' read -r _ group job member taker cdir <<< "$rec"
@@ -29301,6 +30996,7 @@ EOF
                     [ "$_CS_FENCED_OPEN" = "$_spawner/$_seed_job" ] && [ "$_spawn_token" = "$_seed_token" ] \
                         || error "fenced seed changed; job not taken"
                     [ "$force" != true ] || error "a forced open cannot take fenced job $_CS_FENCED_OPEN"
+                    _fence_check "$session_name" "$session_dir" "$_CS_FENCED_REF"
                     if [ "$_seed_taken" != own ]; then
                         _claim_take "$_CS_FENCED_REF" "$_spawner" "$_seed_job" spawn "$session_name" "$_CS_FENCED_GENERATION" "$_seed_token" \
                             || {
@@ -29914,6 +31610,7 @@ _claude_launch_args() {  # session_name, launch_prompt, site arguments...
     _CS_CLAUDE_ARGS=()
     _unattended_add_rails "$name"
     _group_attach_args "$name"
+    _fence_launch_args "$name" "${_CS_FENCED_REF:-}" || error "cannot prepare fenced settings for $name"
     _CS_CLAUDE_ARGS+=("$@")
     case "$prompt" in
         ''|'/color '*)
@@ -31658,6 +33355,21 @@ cmd_vet_session() {  # session directory
 }
 
 main() {
+    unset _request_current _request_lock
+    if [ "${1:-}" = -request-status ] && [ "$#" = 2 ]; then
+        _request_lookup "$2"
+        return
+    fi
+    if [ "${1:-}" = -commit-requests ]; then
+        shift
+        _request_run "$@"
+        return
+    fi
+    if [ -n "${CS_FENCE_CLAIM:-}" ]; then
+        case "${1:-}" in
+            -commit-paths|-recover|-request-status|-request-ack|-request-resume) _request_cli "$@"; return ;;
+        esac
+    fi
     # This launch's arguments as given, for the relaunch an accepted update
     # ends with: the arms below shift them away as they read them.
     local -a launch_argv=("$@")

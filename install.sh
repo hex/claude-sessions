@@ -202,6 +202,7 @@ CS_HOOK_LIBS=(
     wrap-sweep.md
     wrap-summary.md
     unattended-guard.sh
+    fence-guard.sh
     unattended-policy.md
     unattended-check.sh
 )
@@ -1737,7 +1738,7 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "a58f4fcee055822094a877d909823ad978d95881d042b769d11eb860177904a3  bin/cs"
+    "b52a3f52e0e7663a05a649fb9a509d7b662ca8b4e47940267dbad4f9caebbc56  bin/cs"
     "9029840396b3d0f71cb8cdc7ccd43c49be0df3dca20b60da9aff710b5dff889d  bin/cs-secrets"
     "4a7654c48dfd846fa5d0f278b4e06248f7b3640b0971b758fc434b44ac2ad089  bin/cs-statusline"
     "ee733f1d1f1460935fb9cf44226bf7134b382a5852a9d45eabecbce84f532637  bin/cs-subagent-statusline"
@@ -1752,13 +1753,14 @@ CS_PAYLOAD_SHA256=(
     "293b6da5250820f2247d1ba122cf4c732f0e987bc80cb8e7fe3500917d4f373f  hooks/wrap-sweep.md"
     "0d304935cf53b79ffa4fe35b1dc2eb7d64952f40f4bb632f642c494760e7ab9c  hooks/wrap-summary.md"
     "06efed15f49c97a46ebb6401fffaf39e74964d2b01427c26c5a2be853218cd3e  hooks/unattended-guard.sh"
+    "3f12a07513034976beafdb85d8cd6e6961e16883735968b3f71500c62ba9226a  hooks/fence-guard.sh"
     "b1092bad7ccb756c224d455d70565f284d04ba0a7914261a91591ee0b47d613f  hooks/unattended-policy.md"
     "96456fdef85868b4473ffd483a6ee97a4cede8bdda026d3f67ed431cdab635a3  hooks/unattended-check.sh"
-    "5fcdba00d0095db50be6c204bb4c4241be27d813c27b85ccb770835895dc367f  hooks/session-start.sh"
-    "0454a8461523ad507d90c7e78e18c8c18a21304f13ef22c3345d57963b10e5be  hooks/autosave-commits.sh"
+    "ecebe2d52389b2941fd1545f0d2d80bedf26df2cadaedd093b9c1a339d04d31a  hooks/session-start.sh"
+    "618a900db9af05434ab3461c22082cda1238fb2f10ca00e642630050d193fcba  hooks/autosave-commits.sh"
     "2a5ce4824d80d3f16dce92ef4a0c471e88822bc4b427535ac5c125eb0a8edaa5  hooks/stop-blocks.sh"
     "9eac68311449aef5ca0fcae07031bf6aac20ecc50bf81b872417ff05bbfc06f1  hooks/stop-notices.sh"
-    "2f256672f347530bc6824c8bc2e6a9f0272dd08b1839e198eff0e1b3d5a787ae  hooks/session-end.sh"
+    "5ca67d285943a589aed3e928b3b4fc9c1fec261bd0fa144d336ef6714fc6dfea  hooks/session-end.sh"
     "bf1cdbf270093f926a8cae23742f24d5b02b44322529cc33f22c7e99a0103bbd  hooks/subagent-context.sh"
     "53b16016dd6d087c3cc3db7e4acf8de6629e149e3b7f326f0731b36809574156  hooks/tool-failure-logger.sh"
     "2736fd914673827102dd9e1ec60b1c385d8cfef56bac3b8579fde953d22fdbcb  hooks/session-auto-approve.sh"

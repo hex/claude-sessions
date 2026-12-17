@@ -76,7 +76,16 @@ if ! command -v _cs_terminate_jsonl >/dev/null 2>&1; then
 fi
 # Not in a cs session, do nothing. Resolves from the env under the CLI and
 # from the opened directory under front ends that cannot export one.
+if [ -n "${CS_FENCE_TOP+x}${CS_FENCE_CLAIM+x}${CS_FENCE_WRITES+x}${CS_FENCE_GENERATION+x}" ]; then
+    _guard="$(dirname "$0")/fence-guard.sh"
+    # shellcheck source=fence-guard.sh
+    [ -r "$_guard" ] && . "$_guard" && _fence_pin || exit 0
+fi
 cs_resolve_session "$INPUT" || exit 0
+if [ -n "${CS_FENCE_TOP:-}" ]; then
+    [ "${CLAUDE_SESSION_DIR:-}" -ef "$CS_FENCE_MEMBER" ] || exit 0
+    [ "${CLAUDE_SESSION_META_DIR:-$CS_FENCE_MEMBER/.cs}" -ef "$CS_FENCE_MEMBER/.cs" ] || exit 0
+fi
 
 SESSION_DIR="${CLAUDE_SESSION_DIR:-}"
 META_DIR="${CLAUDE_SESSION_META_DIR:-$SESSION_DIR/.cs}"
@@ -140,7 +149,18 @@ cs_append_inside "$TIMELINE_FILE" jq -nc --arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ
 # Delete only the ending conversation's own autosave ref (no longer needed
 # after a clean end). A sibling conversation's ref is left untouched, so a
 # concurrent session's crash protection is never stripped by this exit.
-if git -C "$SESSION_DIR" rev-parse --git-dir >/dev/null 2>&1; then
+if [ -n "${CS_FENCE_TOP:-}" ]; then
+    # Keep a changed scope or a newer snapshot for explicit review.
+    if [[ "$SESSION_ID" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]; then
+        shadow="refs/worktree/cs/session/$SESSION_ID"
+        if snapshot=$(git -C "$SESSION_DIR" rev-parse -q --verify "$shadow^{commit}") &&
+            message=$(git -C "$SESSION_DIR" log -1 --format=%B "$snapshot") &&
+            grep -Fxq "cs-fence: $CS_FENCE_GENERATION" <<< "$message" &&
+            grep -Fxq "cs-scope: $FENCE_SCOPE" <<< "$message"; then
+            git -C "$SESSION_DIR" update-ref -d "$shadow" "$snapshot" || true
+        fi
+    fi
+elif git -C "$SESSION_DIR" rev-parse --git-dir >/dev/null 2>&1; then
     if [[ "$SESSION_ID" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]; then
         git -C "$SESSION_DIR" update-ref -d "refs/worktree/cs/session/$SESSION_ID" 2>/dev/null || true
     fi

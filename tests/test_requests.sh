@@ -1,0 +1,289 @@
+#!/usr/bin/env bash
+# ABOUTME: Request transport and protected receipt tests.
+# ABOUTME: Each fixture isolates the worker slot from runner state.
+set -euo pipefail
+SCRIPT_DIR="$(cd -- "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/test_lib.sh"
+
+setup() {
+    TEST_TMPDIR=$(make_temp_dir requests)
+    TEST_TMPDIR=$(cd -P -- "$TEST_TMPDIR" && pwd -P)
+    slot="$TEST_TMPDIR/requests"
+    journal="$TEST_TMPDIR/journal"
+    top="$TEST_TMPDIR/tree"
+    mkdir "$slot" "$journal" "$top"
+    printf 'content' > "$top/item"
+    if [ -f "$SCRIPT_DIR/../lib/54-requests.sh" ]; then
+        source "$SCRIPT_DIR/../lib/54-requests.sh"
+    fi
+}
+
+teardown() { rm -rf -- "$TEST_TMPDIR"; }
+
+_submit_example() {
+    printf 'item\0' | _request_submit "$slot" "$top" launch gen 1 commit --job studio/game -m $'one\ntwo\n' --include-dirty item --accept-shared
+}
+
+_expect_request_error() {
+    local status="$1" reason="$2" rc=0 out
+    shift 2
+    out=$("$@" 2>&1) || rc=$?
+    assert_eq "$status" "$rc" "$1 refusal exit ($out)" || return 1
+    assert_eq "$reason" "$out" "$1 refusal diagnostic" || return 1
+}
+
+test_request_slot() (
+    local out rc=0
+    out=$(_submit_example) || rc=$?
+    assert_eq queued "$out" "complete submission" || return 1
+    assert_eq 0 "$rc" "submission exit" || return 1
+    jq -e '.version==1 and .sequence==1 and .generation=="gen" and .launch=="launch"
+        and .action=="commit" and .paths==["item"] and .message=="one\ntwo\n"
+        and .dirty==["item"] and .shared and (.head|not) and .leave==[]
+        and (.digest|length)==64' "$slot/launch.1" >/dev/null || return 1
+    _expect_request_error 255 "slot occupied" _submit_example || return 1
+    printf item | _expect_request_error 255 "truncated path list" _request_submit "$slot" "$top" launch gen 2 commit --job studio/game -m m || return 1
+    assert_not_exists "$slot/launch.2" "truncated input" || return 1
+)
+
+run_test test_request_slot
+
+test_request_hard_link() (
+    ln "$top/item" "$top/alias" || return 1
+    _expect_request_error 1 "launch.1: hard links are not supported" _submit_example || return 1
+    assert_not_exists "$slot/launch.1" "no hard-linked input published" || return 1
+)
+
+run_test test_request_hard_link
+
+_accept_example() {
+    _request_accept "$slot" "$top" launch gen 1 "$journal" studio/game
+}
+
+test_request_accept() (
+    local out rc=0
+    _submit_example >/dev/null || return 1
+    out=$(_accept_example) || rc=$?
+    assert_eq launch.1 "$out" "accepted operation" || return 1
+    assert_eq 0 "$rc" "accept exit" || return 1
+    assert_eq launch.1 "$(_accept_example)" "identical duplicate" || return 1
+    cp "$slot/launch.1" "$TEST_TMPDIR/original" || return 1
+    sed 's/one/other/' "$TEST_TMPDIR/original" > "$slot/launch.1"
+    _expect_request_error 255 "conflicting duplicate" _accept_example || return 1
+    cmp "$TEST_TMPDIR/original" "$journal/launch.1/request" || return 1
+    printf '{' > "$slot/launch.1"
+    _expect_request_error 255 "invalid request JSON" _accept_example || return 1
+    unlink "$slot/launch.1" || return 1
+    ln -s "$TEST_TMPDIR/original" "$slot/launch.1" || return 1
+    _expect_request_error 255 "missing or linked input" _accept_example || return 1
+    cmp "$TEST_TMPDIR/original" "$journal/launch.1/request" || return 1
+    unlink "$slot/launch.1" && cp "$TEST_TMPDIR/original" "$slot/launch.1" || return 1
+    _expect_request_error 255 "foreign request" _request_accept "$slot" "$top" launch gen 1 "$journal" other/job || return 1
+    rc=0
+    out=$(_request_accept "$slot" "$top" launch stale 1 "$journal" studio/game 2>&1) || rc=$?
+    assert_eq "invalid envelope" "$out" "reject stale generation on regular input" || return 1
+    assert_eq 255 "$rc" "generation refusal exit" || return 1
+)
+
+run_test test_request_accept
+
+test_request_journal() (
+    local op="$journal/launch.1" out rc=0
+    _submit_example >/dev/null && _accept_example >/dev/null || return 1
+    out=$(_request_sequence "$journal" launch) || rc=$?
+    assert_eq 1 "$out" "initial protected sequence" || return 1
+    assert_eq 0 "$rc" "sequence read" || return 1
+    _request_begin "$op" abc123 || return 1
+    _expect_request_error 1 "" _request_begin "$op" other || return 1
+    _expect_request_error 1 "" _request_ack "$journal" launch 1 || return 1
+    _request_review "$op" abcdef peer peer.4 || return 1
+    out=$(_request_status "$journal" launch 1) || return 1
+    jq -e '.operation=="launch.1" and .state=="reviewed-uncertain" and .head=="abcdef"
+        and .reviewer=="peer" and .reviewOperation=="peer.4"
+        and (has("exit") or has("commit") | not)' <<< "$out" >/dev/null || return 1
+    assert_eq 1 "$(_request_sequence "$journal" launch)" "delivery retains sequence" || return 1
+    _expect_request_error 1 "" _request_ack "$journal" peer 1 || return 1
+    _expect_request_error 1 "" _request_finish "$op" 0 abcdef abcdef ok || return 1
+    _request_ack "$journal" launch 1 || return 1
+    assert_eq 2 "$(_request_sequence "$journal" launch)" "explicit acknowledgement" || return 1
+    assert_eq "$out" "$(_request_status "$journal" launch 1)" "retained receipt" || return 1
+    mkdir "$journal/launch.2" || return 1
+    _request_finish "$journal/launch.2" 1 - abcdef refused || return 1
+    assert_eq refused "$(_request_status "$journal" launch 2 | jq -r .diagnostic)" "stored refusal" || return 1
+)
+
+run_test test_request_journal
+
+test_request_cli() (
+    [ "$(/usr/bin/uname -s)" = Darwin ] && [ -x /usr/bin/sandbox-exec ] || return 0
+    export HOME="$TEST_TMPDIR/home" CS_SESSIONS_ROOT="$TEST_TMPDIR/sessions"
+    export CLAUDE_SESSION_NAME=game CLAUDE_SESSION_DIR="$top" CS_FENCE_TOP="$top"
+    export CS_FENCE_GENERATION=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+    local key dir out rc=0
+    key=$(perl -e 'my @s=stat shift or die; print "$s[0]-$s[1]"' "$top") || return 1
+    dir="$CS_SESSIONS_ROOT/.checkouts/$key/fenced/studio@game"
+    export CS_FENCE_CLAIM="$dir/claim"
+    slot="$top/.cs/local/job/requests"
+    mkdir -p "$HOME" "$dir" "$slot" || return 1
+    printf 'path: %s\nmember: game\ngeneration: %s\n' "$top" "$CS_FENCE_GENERATION" > "$dir/claim"
+    echo "$CS_FENCE_GENERATION" > "$dir/.generation"
+    printf 'session: game\ngeneration: %s\nlaunch: launch\n' "$CS_FENCE_GENERATION" > "$dir/taken"
+    printf '(version 1)(allow default)(deny file-write*)(allow file-write* (subpath "%s") (literal "/dev/null"))\n' "$slot" > "$TEST_TMPDIR/worker.sb"
+    out=$(printf 'item\0' | /usr/bin/sandbox-exec -f "$TEST_TMPDIR/worker.sb" "$BASH" "$SCRIPT_DIR/../bin/cs" -commit-paths --job studio/game -m example) || rc=$?
+    assert_eq queued "$out" "request-only CLI" || return 1
+    assert_eq 0 "$rc" "sandbox submission" || return 1
+    assert_file_exists "$slot/launch.1" "only published slot" || return 1
+    assert_not_exists "$CS_SESSIONS_ROOT/.checkouts/.operations" "no runner writes" || return 1
+)
+
+run_test test_request_cli
+
+test_request_profile() (
+    [ "$(/usr/bin/uname -s)" = Darwin ] && [ -x /usr/bin/sandbox-exec ] || return 0
+    source "$SCRIPT_DIR/../lib/54-fence.sh"
+    export HOME="$TEST_TMPDIR/home" GIT_CONFIG_NOSYSTEM=1
+    local tmp="$TEST_TMPDIR/proof" gitdir="$top/.git" rc=0 before after file
+    mkdir -p "$tmp/indexes" "$tmp/private" "$HOME" "$top/code" || return 1
+    git init -q "$top" && git -C "$top" config user.name test && git -C "$top" config user.email test@example.com || return 1
+    git -C "$top" add item && git -C "$top" commit -qm base || return 1
+    before=$(git -C "$top" rev-parse HEAD)
+    _fence_commit_profile "$top" "$tmp" real code/ > "$tmp/real.sb" || rc=$?
+    assert_eq 0 "$rc" "committer profile" || return 1
+    _fence_commit_profile "$top" "$tmp" scratch code/ > "$tmp/scratch.sb" || return 1
+    _seat() { TMPDIR="$tmp/private" /usr/bin/sandbox-exec -f "$tmp/$1.sb" "${@:2}"; }
+    for file in "$tmp/expected" "$gitdir/config" "$gitdir/hooks/probe" "$gitdir/info/probe" "$gitdir/worktrees" "$top/item"; do
+        _expect_request_error 1 "sh: $file: Operation not permitted" _seat real /bin/sh -c 'echo x >> "$1"' sh "$file" || return 1
+    done
+    _expect_request_error 1 "touch: $gitdir/index.lock: Operation not permitted" _seat scratch /usr/bin/touch "$gitdir/index.lock" || return 1
+    _seat scratch touch "$tmp/indexes/test" || return 1
+    printf '#!/bin/sh\necho ok > code/hook\n' > "$gitdir/hooks/pre-commit"
+    chmod +x "$gitdir/hooks/pre-commit"
+    echo x > "$top/code/new"
+    _seat real git -C "$top" add -N code/new && _seat real git -C "$top" commit -qm update --only -- code/new || return 1
+    assert_eq ok "$(cat "$top/code/hook")" "hook write" || return 1
+    after=$(git -C "$top" rev-parse HEAD)
+    _seat real git -C "$top" update-ref HEAD "$before" "$after" || return 1
+    assert_eq "$before" "$(git -C "$top" rev-parse HEAD)" "undo" || return 1
+    _seat real git -C "$top" update-ref refs/heads/probe "$after" && _seat real git -C "$top" update-ref refs/heads/probe "$before" "$after" || return 1
+    _expect_request_error 1 "mkdir: $gitdir/lfs: Operation not permitted" _seat real /bin/mkdir "$gitdir/lfs" || return 1
+    mkdir "$gitdir/lfs" || return 1
+    _fence_commit_profile "$top" "$tmp" real code/ > "$tmp/real.sb" || return 1
+    _seat real touch "$gitdir/lfs/test" || return 1
+)
+
+run_test test_request_profile
+
+test_request_unicode_digest() (
+    local rc=0 why
+    mv "$top" "$TEST_TMPDIR/trée" || return 1
+    top="$TEST_TMPDIR/trée"
+    _submit_example >/dev/null && _accept_example >/dev/null || return 1
+    _request_codec prepare "$slot" "$top" launch gen 1 commit "$journal/launch.1" 2>/dev/null || rc=$?
+    echo changed > "$top/item"
+    printf 'item\0' | _request_submit "$slot" "$top" launch gen 2 commit --job studio/game -m two >/dev/null || return 1
+    assert_eq 2 "$(jq -sr 'map(.digest)|unique|length' "$slot"/launch.[12])" "distinct submission digests" || return 1
+    assert_eq 0 "$rc" "unchanged Unicode checkout" || return 1
+    why=$(_request_codec prepare "$slot" "$top" launch gen 1 commit "$journal/launch.1" 2>&1) || rc=$?
+    assert_eq "content changed since submission" "$why" "Unicode checkout digest" || return 1
+    assert_eq 255 "$rc" "digest refusal" || return 1
+)
+
+run_test test_request_unicode_digest
+test_review_uses_launch_slot() (
+    source "$SCRIPT_DIR/../lib/54-commit-paths.sh"
+    local SESSIONS_ROOT="$TEST_TMPDIR" _commit_paths_top="$top" _commit_paths_claim="$TEST_TMPDIR/claim"
+    local _commit_paths_fenced=gen _commit_paths_history="$TEST_TMPDIR" _commit_paths_claim_ref=ref
+    local op="$journal/requests/launch.1"
+    mkdir -p "$op" "$SESSIONS_ROOT/game/.cs/local/job/requests"
+    echo launch.1 > "$journal/recovering"
+    _claim_taken_field() { [ "$2" = session ] && echo game; }
+    _commit_paths_same_take() { return 0; }
+    _request_codec() { echo "$2" > "$TEST_TMPDIR/seen"; return 1; }
+    _commit_paths_review_restore "$op" head branch || :
+    assert_eq "$SESSIONS_ROOT/game/.cs/local/job/requests" "$(cat "$TEST_TMPDIR/seen")" "review uses the taker slot" || return 1
+)
+run_test test_review_uses_launch_slot
+
+_resume_authority() (
+    source "$SCRIPT_DIR/../lib/54-checkouts.sh"
+    local SESSIONS_ROOT="$TEST_TMPDIR" _CS_LOCK_HELD="$top/.git/cs-commit-paths.lock"
+    local fixture="$SESSIONS_ROOT/.checkouts/.operations/key"
+    mkdir -p "$fixture"
+    echo launch.1 > "$fixture/recovering"
+    _claim_operation_store() { echo "$fixture"; }
+    _claim_active_operation() { return 0; }
+    _request_replay_recovery() { printf '%s|%s' "$2" "$3"; }
+    # A wrapper named like the close caller cannot confer its authority.
+    _job_close() {
+        asked=failed dir=ambient _claim_resume_operation key "" "" "" "" ""
+    }
+    if [ "$1" = ambient ]; then
+        assert_eq "|" "$(_job_close)" "caller locals cannot authorize cancellation" || return 1
+    else
+        assert_eq "abandoned|$top" "$(_claim_resume_operation key "" "" "" abandoned "$top")" "explicit close survives a wrapper" || return 1
+    fi
+)
+test_resume_explicit_close() { _resume_authority explicit; }
+test_resume_ambient_close() { _resume_authority ambient; }
+run_test test_resume_explicit_close
+run_test test_resume_ambient_close
+
+# Interrupt the actual cleanup after each unlink or rmdir, including
+# removal of the journal. Both subsequent settlements must be harmless.
+test_restore_cleanup_replay() (
+    local stop rc op="$journal/launch.1"
+    mkdir "$op"
+    echo '[["new/child/file","100644",""]]' > "$op/plan"
+    echo saved > "$op/blob.0"
+    cat > "$TEST_TMPDIR/Interrupt.pm" <<'PERL'
+my $left=$ENV{STOP_AFTER};
+*CORE::GLOBAL::chmod = sub { exit 143 };
+*CORE::GLOBAL::unlink = sub {
+    CORE::unlink($_[0]) or return 0;
+    exit 143 unless --$left;
+    return 1;
+};
+*CORE::GLOBAL::rmdir = sub {
+    CORE::rmdir($_[0]) or return 0;
+    exit 143 unless --$left;
+    return 1;
+};
+1;
+PERL
+    sandbox-exec() {
+        shift 3
+        if [ -n "$stop" ]; then STOP_AFTER="$stop" perl -I"$TEST_TMPDIR" -MInterrupt "$@"
+        else perl "$@"; fi
+    }
+    for stop in 1 2 3 4; do
+        rc=0
+        _request_codec apply "$slot" "$top" launch gen 1 recover "$op" "" 0 || rc=$?
+        assert_eq 143 "$rc" "stop with staging journal" || return 1
+        rc=0
+        _request_codec cleanup "$slot" "$top" launch gen 1 recover "$op" "" 0 || rc=$?
+        assert_eq 143 "$rc" "interrupt after removal $stop" || return 1
+        local boundary="$stop"
+        stop=""
+        for pass in 1 2; do
+            rc=0
+            _request_codec cleanup "$slot" "$top" launch gen 1 recover "$op" "" 0 || rc=$?
+            assert_eq 0 "$rc" "settle $pass after removal $boundary" || return 1
+        done
+        assert_not_exists "$top/new" "staging parents removed" || return 1
+        assert_not_exists "$op/staging.0" "journal retired" || return 1
+    done
+)
+run_test test_restore_cleanup_replay
+
+test_restore_deep_batch() (
+    source "$SCRIPT_DIR/../lib/54-fence.sh"
+    local rc=0
+    perl -MJSON::PP -e 'print encode_json([map { [$_<512 ? "item$_" : "d$_/".("a/" x 9)."file"] } 0..1023])' > "$journal/plan"
+    sandbox-exec() { [ "$(grep -c "(literal " "$2")" -le 6666 ]; }
+    _request_profiles "$top" "$journal" launch.1 1024 || rc=$?
+    assert_eq 0 "$rc" "later disjoint directories fit the literal limit" || return 1
+    assert_eq 1024 "$(grep -h '/applied\.' "$journal"/restore*.sb | sort -u | wc -l | tr -d ' ')" "all markers covered" || return 1
+)
+run_test test_restore_deep_batch
+
+report_results

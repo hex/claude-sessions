@@ -14,6 +14,7 @@ All notable changes to cs are documented here. Release notes are also available 
 - `/group open <member>` splits one pane for a member off the group's own tmux pane, with the same command a member's pane of `cs <group> --panes` runs.
 - Enable `CS_STOP_QUESTIONS` to have Claude ask multiple questions or direct requests for input through AskUserQuestion. A single question still passes. The check skips code, quoted examples and table rows that start with `|`, and keeps only the last 32 reminders per session.
 - Set `CS_TEST_ONLY` to run named tests in a shell suite. An unknown name fails the suite.
+- Fenced jobs now check launch policy and scope crash snapshots to declared writes, memory and plans. Worker dispatch stays disabled pending the attended checks and coordinator support.
 - Fenced commits retain receipts after close, repair interrupted fact writes and require HEAD review when a commit has no recorded result.
 - Fenced jobs now share a verified Git history, pause for review after uncertain commits and keep separate evidence when each job closes.
 - A consenting member can take a fenced job and record its snapshot. The launch stops before Claude starts until the fence is available.
@@ -61,6 +62,11 @@ All notable changes to cs are documented here. Release notes are also available 
 - Session history saves progress every 256 transcript lines during a timed refresh. The next refresh resumes at the first unfinished line.
 - Retiring a feature preserves file names byte for byte when the terminal locale cannot decode them, including memory topics and narratives in Shift-JIS and GBK locales. Stop finds staged retires under those paths, and Git hooks keep the caller’s locale.
 - On macOS 15, staged retires find worktrees under non-ASCII session paths and preserve nested memory files. SessionStart and Stop leave the hook shell’s locale unchanged.
+- A session can now finish an interrupted restore after its requests folder disappears, even if it already acknowledged an earlier request. A linked or missing parent still prevents settlement and keeps the checkout held.
+- Interrupted fenced restores now list staging files and folders whose ownership is uncertain in request status and the review receipt. Recovery leaves them in place for manual review and refuses missing or invalid batch records.
+- Fenced restores preserve edits made during Git conversion and split batches to account for missing folders. Recovery can resume interrupted cleanup and settle without the original requests folder. Reviewed receipts retain Git encoding warnings.
+- Fenced restores check every destination before replacing the first file and split large snapshots into batches. Interrupted discards and fully applied restores can now release the checkout without another callback from the original session.
+- Fenced launches now name the existing path that Bash could still write outside the grant and ask you to rename or move it before retrying.
 - A rotation suggestion now checks the current context and the conversation’s compaction history before writing a handoff. A stale suggestion stops there. Typed, pressed and forced rotations still work as before (#1392).
 - A feature whose base was typed in another case now shares its base's secrets. For old Keychain entries, `cs -secrets --session Alpha rename alpha` requires distinct paths and refuses an occupied destination. On case-insensitive volumes the names share a lock. [Move missing keys individually](docs/secrets.md#mixed-case-feature-secrets) with `list`, `get`, and `set`, and verify each copy before deleting the old entry (#1289).
 - A base can open and manage its older mixed-case features while they are live. Finish commands use the feature's stored spelling and refuse to retire the current conversation. Mail replies report an invalid stored peer once (#1289).

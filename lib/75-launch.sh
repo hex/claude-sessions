@@ -319,9 +319,12 @@ _launch_fenced_seed() {  # session, records, token
 # asked about here.
 _launch_checkout_gate() {  # session_name, session_dir, unattended, [first, spawn token]
     local name="$1" dir="$2" unattended="${3:-}" first="${4:-}" token="${5:-}"
-    local rec rc=0 group job member taker cdir ref why top held answer=""
+    local rec rc=0 kind group job member taker cdir ref why top held answer=""
     if [ -z "$first" ]; then
         local fenced_job="${_CS_FENCED_OPEN:-}"
+        if [ -n "${_CS_FENCED_REF:-}" ]; then
+            _fence_check "$name" "$dir" "$_CS_FENCED_REF"
+        fi
         if [ -z "$fenced_job" ]; then
             fenced_job=$(_claim_fenced_job_of "$name") || {
                 [ "$?" != 1 ] || exit 1
@@ -343,8 +346,15 @@ _launch_checkout_gate() {  # session_name, session_dir, unattended, [first, spaw
     case "$rc" in
         0)
             if [ -n "$first" ] && [ -n "$token" ] && _launch_fenced_seed "$name" "$rec" "$token"; then
+                _fence_check "$name" "$dir" "$_CS_FENCED_REF"
                 return 0
             fi
+            while IFS=$'\037' read -r kind group job member taker cdir; do
+                if [ "$kind" = fenced ] && [ "$taker" = "$name" ]; then
+                    ref=$(_claim_ref_of "$cdir") || error "invalid claim folder: $cdir"
+                    _fence_check "$name" "$dir" "$ref"
+                fi
+            done <<< "$rec"
             _claim_refuse_fenced "$name" "$rec"
             rec=$(_claim_select "$rec" claim) || return 0
             IFS=$'\037' read -r _ group job member taker cdir <<< "$rec"
@@ -879,6 +889,7 @@ EOF
                     [ "$_CS_FENCED_OPEN" = "$_spawner/$_seed_job" ] && [ "$_spawn_token" = "$_seed_token" ] \
                         || error "fenced seed changed; job not taken"
                     [ "$force" != true ] || error "a forced open cannot take fenced job $_CS_FENCED_OPEN"
+                    _fence_check "$session_name" "$session_dir" "$_CS_FENCED_REF"
                     if [ "$_seed_taken" != own ]; then
                         _claim_take "$_CS_FENCED_REF" "$_spawner" "$_seed_job" spawn "$session_name" "$_CS_FENCED_GENERATION" "$_seed_token" \
                             || {
@@ -1492,6 +1503,7 @@ _claude_launch_args() {  # session_name, launch_prompt, site arguments...
     _CS_CLAUDE_ARGS=()
     _unattended_add_rails "$name"
     _group_attach_args "$name"
+    _fence_launch_args "$name" "${_CS_FENCED_REF:-}" || error "cannot prepare fenced settings for $name"
     _CS_CLAUDE_ARGS+=("$@")
     case "$prompt" in
         ''|'/color '*)

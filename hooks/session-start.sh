@@ -111,7 +111,16 @@ if ! command -v _handoff_is_unconsumed >/dev/null 2>&1; then
 fi
 # Not in a cs session, do nothing. Resolves from the env under the CLI and
 # from the opened directory under front ends that cannot export one.
+if [ -n "${CS_FENCE_TOP+x}${CS_FENCE_CLAIM+x}${CS_FENCE_WRITES+x}${CS_FENCE_GENERATION+x}" ]; then
+    _guard="$(dirname "$0")/fence-guard.sh"
+    # shellcheck source=fence-guard.sh
+    [ -r "$_guard" ] && . "$_guard" && _fence_pin || exit 0
+fi
 cs_resolve_session "$INPUT" || exit 0
+if [ -n "${CS_FENCE_TOP:-}" ]; then
+    [ "${CLAUDE_SESSION_DIR:-}" -ef "$CS_FENCE_MEMBER" ] || exit 0
+    [ "${CLAUDE_SESSION_META_DIR:-$CS_FENCE_MEMBER/.cs}" -ef "$CS_FENCE_MEMBER/.cs" ] || exit 0
+fi
 
 SESSION_DIR="${CLAUDE_SESSION_DIR:-}"
 META_DIR="${CLAUDE_SESSION_META_DIR:-$SESSION_DIR/.cs}"
@@ -210,6 +219,11 @@ _crash_scan() {
     SNAPSHOT=$("${git_cmd[@]}" rev-parse --verify "$SHADOW_REF^{commit}") || return 1
     msg=$("${git_cmd[@]}" log -1 --format=%B "$SNAPSHOT") || return 1
     top=$("${git_cmd[@]}" rev-parse --show-toplevel) || return 1
+    if [[ "$msg" == *"cs-fence: "* || -n "${CS_FENCE_TOP:-}" ]]; then
+        [ -n "${CS_FENCE_TOP:-}" ] && grep -Fxq "cs-fence: $CS_FENCE_GENERATION" <<< "$msg" &&
+            grep -Fxq "cs-scope: $FENCE_SCOPE" <<< "$msg" || return 1
+        git_cmd=(git -C "$CS_FENCE_TOP")
+    fi
     CRASH_PATHS=(.)
     MEMBERS_CHECK=:
     MEMBERS_OK=1
@@ -234,7 +248,9 @@ _crash_scan() {
                 fi ;;
         esac
     done <<< "$msg"
-    if ! command -v _autosave_nested_sessions >/dev/null 2>&1 ||
+    if [ -n "${CS_FENCE_TOP:-}" ]; then
+        CRASH_PATHS=("${FENCE_PATHS[@]}")
+    elif ! command -v _autosave_nested_sessions >/dev/null 2>&1 ||
         ! command -v _autosave_members_match >/dev/null 2>&1 ||
         ! command -v _autosave_restore_paths_ok >/dev/null 2>&1; then
         MEMBERS_OK=unavailable
@@ -281,6 +297,13 @@ _crash_scan() {
 # update-ref has no pathspec: discard only the exact snapshot inspected.
 _crash_commands() {
     local git_cmd scope discard check why="" note="" restore paths_check shared="$_cs_shared"
+    if [ -n "${CS_FENCE_TOP:-}" ]; then
+        CRASH_CONTEXT="$CRASH_HEAD
+Fenced snapshot $SNAPSHOT retained for review. Queue the approved action through the trusted recovery runner.
+cs -recover restore $CRASH_REF $SNAPSHOT
+cs -recover discard $CRASH_REF $SNAPSHOT"
+        return 0
+    fi
     printf -v git_cmd 'git -C %q' "$SESSION_DIR"
     printf -v scope ' %q' "${CRASH_PATHS[@]}"
     [[ "$shared" == /* ]] || shared="$PWD/$shared"
@@ -346,6 +369,7 @@ if git -C "$SESSION_DIR" rev-parse --git-dir >/dev/null 2>&1; then
     # gone — and only that winner creates its own session ref from the sha.
     if [[ "$SESSION_ID" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]; then
         for _legacy in refs/worktree/cs/auto refs/cs/auto; do
+            [ -z "${CS_FENCE_TOP:-}" ] || break
             _lsha=$(git -C "$SESSION_DIR" rev-parse -q --verify "$_legacy" 2>/dev/null || true)
             [ -n "$_lsha" ] || continue
             if git -C "$SESSION_DIR" update-ref -d "$_legacy" "$_lsha" 2>/dev/null; then
@@ -389,6 +413,8 @@ if git -C "$SESSION_DIR" rev-parse --git-dir >/dev/null 2>&1; then
             "refs/worktree/cs/session/${CS_CLAUDE_SESSION_ID:-}") continue ;;
         esac
         _gc_meta=$(git -C "$SESSION_DIR" log -1 --format='%ct %H' "$_ref" 2>/dev/null || true)
+        [ -z "${CS_FENCE_TOP:-}" ] || continue
+        if git -C "$SESSION_DIR" log -1 --format=%B "$_ref" | grep -q '^cs-fence: '; then continue; fi
         _gc_ct=${_gc_meta%% *}
         _gc_sha=${_gc_meta#* }
         case "$_gc_ct" in ''|*[!0-9]*) _gc_ct=0 ;; esac
@@ -454,7 +480,7 @@ ${CRASH_ASK}"
                 echo "[$(date '+%Y-%m-%d %H:%M:%S')] Crash recovery: found ${CRASH_FILE_COUNT} unsaved file(s), awaiting user decision" || true
         else
             # No actual changes — just clean up the orphaned ref
-            git -C "$SESSION_DIR" update-ref -d "$SHADOW_REF" "$SNAPSHOT" 2>/dev/null || true
+            [ -n "${CS_FENCE_TOP:-}" ] || git -C "$SESSION_DIR" update-ref -d "$SHADOW_REF" "$SNAPSHOT" 2>/dev/null || true
         fi
     fi
 fi
@@ -826,13 +852,15 @@ if [ "$SOURCE" = "resume" ] && git -C "$SESSION_DIR" rev-parse --git-dir >/dev/n
     fi
 
     # Recent commits since last session
-    COMMIT_COUNT=$(git -C "$SESSION_DIR" rev-list --count --since="7 days ago" HEAD -- . 2>/dev/null || echo "0")
+    history_paths=(.)
+    if [ -n "${CS_FENCE_TOP:-}" ]; then history_paths=("${FENCE_PATHS[@]}"); fi
+    COMMIT_COUNT=$(git -C "$SESSION_DIR" rev-list --count --since="7 days ago" HEAD -- "${history_paths[@]}" 2>/dev/null || echo "0")
     if [ "$COMMIT_COUNT" -gt 0 ]; then
         # The session's repo chooses the file names, and git quotes a control
         # byte in one but not a shell metacharacter, so only a plain name is
         # listed. Each check forks, so only the first five files are checked,
         # however many the commits touched.
-        RECENT_FILES=$(git -C "$SESSION_DIR" log --since="7 days ago" --format= --name-only --relative HEAD -- . 2>/dev/null \
+        RECENT_FILES=$(git -C "$SESSION_DIR" log --since="7 days ago" --format= --name-only --relative HEAD -- "${history_paths[@]}" 2>/dev/null \
             | awk 'NF && !seen[$0]++ { print; if (++n == 5) exit }' | while IFS= read -r _recent; do
                 # Keep links skipped by the narrative digest out of this list too.
                 [ ! -L "$SESSION_DIR/$_recent" ] || continue

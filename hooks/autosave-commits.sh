@@ -57,7 +57,16 @@ fi
 # The snapshot still skips vault link targets without the library.
 CS_VAULT_LINKS="${CS_VAULT_LINKS:-memory plans claude-config private}"
 # Only run in cs sessions
+if [ -n "${CS_FENCE_TOP+x}${CS_FENCE_CLAIM+x}${CS_FENCE_WRITES+x}${CS_FENCE_GENERATION+x}" ]; then
+    _guard="$(dirname "$0")/fence-guard.sh"
+    # shellcheck source=fence-guard.sh
+    [ -r "$_guard" ] && . "$_guard" && _fence_pin || exit 0
+fi
 cs_resolve_session "" || exit 0
+if [ -n "${CS_FENCE_TOP:-}" ]; then
+    [ "${CLAUDE_SESSION_DIR:-}" -ef "$CS_FENCE_MEMBER" ] || exit 0
+    [ "${CLAUDE_SESSION_META_DIR:-$CS_FENCE_MEMBER/.cs}" -ef "$CS_FENCE_MEMBER/.cs" ] || exit 0
+fi
 
 SESSION_DIR="${CLAUDE_SESSION_DIR:-}"
 META_DIR="${CLAUDE_SESSION_META_DIR:-$SESSION_DIR/.cs}"
@@ -78,6 +87,7 @@ command -v _cs_use_direct_git >/dev/null 2>&1 && _cs_use_direct_git
 # starts in the session.
 RUN_RECORDS="${CS_SESSIONS_ROOT:-${HOME:-/nonexistent}/.claude-sessions}/.unattended/${CLAUDE_SESSION_NAME:-}"
 if [ -n "${CLAUDE_SESSION_NAME:-}" ] && [ -d "$RUN_RECORDS" ]; then
+    [ -z "${CS_FENCE_TOP:-}" ] || exit 0
     RUN_FOLDERS=$(cs_run_git_folders "$RUN_RECORDS") || exit 0
     GIT_DIR="${RUN_FOLDERS%%$'\n'*}"
     GIT_COMMON_DIR="${RUN_FOLDERS#*$'\n'}"
@@ -216,6 +226,14 @@ _autosave_pathspec() {  # physical top and session, both with trailing slash
     local metas=("$META_DIR")
     trailers=""
     resets=()
+    if [ -n "${CS_FENCE_TOP:-}" ]; then
+        paths=("${FENCE_PATHS[@]}")
+        trailers="
+cs-fence: $CS_FENCE_GENERATION
+cs-scope: $FENCE_SCOPE
+cs-session: $SESSION_UUID"
+        return 0
+    fi
     if [ "$SESSION_DIR" -ef "$top" ]; then
         paths=(':/')
         # A kept pre-scope library has no walk. Preserve its parent save,
@@ -310,21 +328,32 @@ autosave_to_shadow_ref() {
             export GIT_INDEX_FILE="$TEMP_INDEX"
             if [ -z "$base" ]; then
                 git read-tree --empty || exit 1
-            elif [ "$SESSION_DIR" -ef "$top" ]; then
+            elif [ -z "${CS_FENCE_TOP:-}" ] && [ "$SESSION_DIR" -ef "$top" ]; then
                 cp "$GIT_DIR/index" "$TEMP_INDEX" || exit 1
                 git --literal-pathspecs reset -q "$base" -- "${resets[@]}" || exit 1
             else
                 git read-tree "$base" || exit 1
             fi 2>/dev/null
             add_mode=-A
-            if [ ! "$SESSION_DIR" -ef "$top" ] && git check-ignore -q --no-index .; then
+            if [ -z "${CS_FENCE_TOP:-}" ] && [ ! "$SESSION_DIR" -ef "$top" ] && git check-ignore -q --no-index .; then
                 # -A rejects an ignored root. Update tracked paths only,
                 # leaving the base intact when there is nothing to update.
                 count=$(git ls-files -- "${paths[@]}" | wc -l) || exit 1
                 [ "$count" -gt 0 ] || exit 0
                 add_mode=-u
             fi
-            if ! git add "$add_mode" -- "${paths[@]}"; then
+            if [ -n "${CS_FENCE_TOP:-}" ]; then
+                # Expand against the base index, including deletions. An
+                # absent grant must never turn into an unscoped git add.
+                cd -- "$CS_FENCE_TOP" || exit 1
+                set -o pipefail
+                git ls-files -z --cached --others --exclude-standard -- "${paths[@]}" |
+                    xargs -0 sh -c '[ "$#" -eq 0 ] || git --literal-pathspecs add -A -- "$@"' _ || exit 1
+                # Adoption ignores .cs. Force only ignored files in the two
+                # approved bookkeeping roots, never ignored project files.
+                git ls-files -z --others --ignored --exclude-standard -- "${paths[@]:${#paths[@]}-2}" |
+                    xargs -0 sh -c '[ "$#" -eq 0 ] || git --literal-pathspecs add -f -- "$@"' _ || exit 1
+            elif ! git add "$add_mode" -- "${paths[@]}"; then
                 echo "cs: autosave skipped because git add failed. The snapshot ref was left unchanged." >&2
                 exit 1
             fi

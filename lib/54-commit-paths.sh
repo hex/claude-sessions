@@ -98,7 +98,7 @@ _commit_paths_main() {
     _commit_paths_include_dirty=()
     _commit_paths_peers=()
     _commit_paths_fenced=""
-    local _commit_paths_closed=""
+    local _commit_paths_closed="" _commit_paths_restore="" _commit_paths_settled=""
     _commit_paths_reviewed=""
     _commit_paths_operation=""
     _commit_paths_claim=""
@@ -179,8 +179,28 @@ _commit_paths_main() {
     # through the command builtin a copy of a descriptor its redirection
     # closes.
     _commit_paths_git=$(type -P git) && [ -n "$_commit_paths_git" ] || error "git is not on PATH"
+    _commit_paths_real_git=("$_commit_paths_git") _commit_paths_scratch_git=("$_commit_paths_git")
+    mkdir "$tmp/indexes" || error "cannot create index scratch"
+    if [ -n "${_request_current:-}" ]; then
+        [ -n "$_commit_paths_fenced" ] && [ "$_commit_paths_claim" = "${_request_claim:?}" ] &&
+            [ "$_commit_paths_top" = "${_request_top:?}" ] || error "request claim changed"
+        tmp=$(cd -P -- "$tmp" && pwd -P) || error "cannot resolve scratch"
+        _commit_paths_scratch="$tmp"
+        mkdir "$tmp/private" || error "cannot create Git temporary directory"
+        export TMPDIR="$tmp/private"
+        local kind
+        for kind in real scratch; do
+            _fence_commit_profile "$_commit_paths_top" "$tmp" "$kind" "${within[@]}" > "$tmp/$kind.sb" &&
+                sandbox-exec -f "$tmp/$kind.sb" /usr/bin/true 9>&- || error "committer profile unavailable"
+        done
+        _commit_paths_real_git=(sandbox-exec -f "$tmp/real.sb" "$_commit_paths_git")
+        _commit_paths_scratch_git=(sandbox-exec -f "$tmp/scratch.sb" "$_commit_paths_git")
+    fi
     git() {
-        "$_commit_paths_git" "$@" 9>&-
+        case "${GIT_INDEX_FILE:-}" in
+            "$_commit_paths_scratch"/indexes/*) "${_commit_paths_scratch_git[@]}" "$@" 9>&- ;;
+            *) "${_commit_paths_real_git[@]}" "$@" 9>&- ;;
+        esac
     }
     unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
     if [ -n "$_commit_paths_fenced" ]; then
@@ -200,8 +220,13 @@ _commit_paths_main() {
     # live in the checkout's git folder, so they never show in its status.
     index=$(_commit_paths_git_path "$top" index) || error "git cannot name the index of $top"
     lock=$(_commit_paths_lock_of "$top") || error "git cannot name a lock in $top"
-    _cs_lock "$lock" 30 \
-        || error "another cs -commit-paths holds $lock; nothing committed, try again"
+    if [ -n "${_request_current:-}" ]; then
+        [ "${_CS_LOCK_HELD:-}" = "$lock" ] && [ "${_request_lock:?}" = "$lock" ] ||
+            error "request lost checkout lock"
+    else
+        _cs_lock "$lock" 30 \
+            || error "another cs -commit-paths holds $lock; nothing committed, try again"
+    fi
     # job-close holds the same lock while it judges a job, so a call that
     # waited behind a close finds its job closed and commits nothing.
     if [ -n "$_commit_paths_claim" ] && ! _commit_paths_job_open; then
@@ -218,7 +243,7 @@ _commit_paths_main() {
         : > "$tmp/snapshot"
     elif [ -n "$_commit_paths_claim" ]; then
         if [ -n "$_commit_paths_fenced" ]; then
-            _claim_resume_operation "${_commit_paths_claim_ref%%/*}" "$accept_head" "" "$_commit_paths_history"
+            _claim_resume_operation "${_commit_paths_claim_ref%%/*}" "$accept_head" "" "$_commit_paths_history" "" "$_commit_paths_claim"
         fi
         _commit_paths_job_facts "$accept_shared" "$accept_head"
         since="$_commit_paths_job_since"
@@ -256,6 +281,16 @@ _commit_paths_main() {
         fi
     done
 
+    if [ -n "$_commit_paths_settled" ] && [ -z "$_commit_paths_reviewed" ] && [ ! -s "$tmp/named" ]; then
+        printf 'Settled recovery %s. Nothing new was committed.\n' "$_commit_paths_settled"
+        return 0
+    fi
+    if [ -n "$_commit_paths_restore" ]; then
+        [ ! -s "$tmp/named" ] || error "review the restore without naming commit paths"
+        _commit_paths_review_restore "$_commit_paths_restore" "$head" "$startref" ||
+            error "cannot record review of restore ${_commit_paths_restore##*/}"
+        return 0
+    fi
     cs_checkout_status "$top" "$tmp/before" || error "git status failed in $top"
 
     _commit_paths_paths < "$tmp/before" > "$tmp/changed"
@@ -372,9 +407,9 @@ _commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, its bran
     if [ -n "$_commit_paths_fenced" ]; then
         cmp -s "$copy" "$_commit_paths_operation/index" || error "index changed since fenced intent"
     else
-        cp -- "$index" "$tmp/expected.index" \
-            && _commit_paths_stage_named "$tmp/expected.index" "$tmp" \
-            && _commit_paths_entries "$tmp/expected.index" "$tmp/named" > "$tmp/expected" \
+        cp -- "$index" "$tmp/indexes/expected.index" \
+            && _commit_paths_stage_named "$tmp/indexes/expected.index" "$tmp" \
+            && _commit_paths_entries "$tmp/indexes/expected.index" "$tmp/named" > "$tmp/expected" \
             || error "git cannot read the named paths into a scratch index; nothing committed"
     fi
     # The branches and HEAD before any hook can run: the undo moves only
@@ -382,7 +417,7 @@ _commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, its bran
     _commit_paths_branches "$tmp/branches.before" \
         || error "git cannot list the branches of $PWD; nothing committed"
     if [ -n "$_commit_paths_fenced" ] && [ -s "$tmp/untracked" ]; then
-        cp "$copy" "$tmp/intent.index" && GIT_INDEX_FILE="$tmp/intent.index" \
+        cp "$copy" "$tmp/indexes/intent.index" && GIT_INDEX_FILE="$tmp/indexes/intent.index" \
             git --literal-pathspecs add -N --pathspec-from-file="$tmp/untracked" --pathspec-file-nul \
             || error "cannot verify intent-to-add entries; nothing committed"
     fi
@@ -423,8 +458,8 @@ _commit_paths_commit_and_prove() {  # message, tmp folder, HEAD before, its bran
     # the commit changes to other content than the scratch index holds is a
     # hook's rewrite (a formatter's), which proof 3 compares with the file.
     # An AD path has no entry in the scratch index, so it commits nothing.
-    GIT_INDEX_FILE="$tmp/committed.index" git read-tree "$sha" \
-        && _commit_paths_entries "$tmp/committed.index" "$tmp/named" > "$tmp/committed" \
+    GIT_INDEX_FILE="$tmp/indexes/committed.index" git read-tree "$sha" \
+        && _commit_paths_entries "$tmp/indexes/committed.index" "$tmp/named" > "$tmp/committed" \
         && _commit_paths_records_differ "$tmp/expected" "$tmp/committed" > "$tmp/not_as_staged" \
         && _commit_paths_minus "$tmp/named" "$tmp/in_commit" > "$tmp/unchanged" \
         && _commit_paths_both "$tmp/not_as_staged" "$tmp/unchanged" > "$tmp/missing" \
@@ -495,12 +530,12 @@ _commit_paths_align_named() (  # index, scratch, proved commit, branch
         && _commit_paths_both "$tmp/to_check" "$tmp/post-staged" > "$tmp/repair" || return 1
     [ -s "$tmp/repair" ] || return 0
     _commit_paths_entries "$index" "$tmp/repair" > "$tmp/actual-repair" \
-        && _commit_paths_entries "$tmp/expected.index" "$tmp/repair" > "$tmp/expected-repair" \
+        && _commit_paths_entries "$tmp/indexes/expected.index" "$tmp/repair" > "$tmp/expected-repair" \
         && cmp -s "$tmp/actual-repair" "$tmp/expected-repair" || return 1
-    cp "$index" "$tmp/repair.index" \
-        && GIT_INDEX_FILE="$tmp/repair.index" git --literal-pathspecs restore --staged --source="$sha" \
+    cp "$index" "$tmp/indexes/repair.index" \
+        && GIT_INDEX_FILE="$tmp/indexes/repair.index" git --literal-pathspecs restore --staged --source="$sha" \
             --pathspec-from-file="$tmp/repair" --pathspec-file-nul \
-        && cat "$tmp/repair.index" > "$index.lock" \
+        && cat "$tmp/indexes/repair.index" > "$index.lock" \
         && _commit_paths_head_is "$sha" "$4" \
         && mv -f -- "$index.lock" "$index" || return 1
     trap - EXIT
@@ -708,9 +743,9 @@ _commit_paths_checked_out_elsewhere() {  # worktrees file, ref, top
 # stderr.
 _commit_paths_print_named_lost() {  # tmp folder
     local tmp="$1"
-    if cp -- "$tmp/expected.index" "$tmp/now.index" \
-        && _commit_paths_stage_named "$tmp/now.index" "$tmp" \
-        && _commit_paths_entries "$tmp/now.index" "$tmp/named" > "$tmp/now" \
+    if cp -- "$tmp/indexes/expected.index" "$tmp/indexes/now.index" \
+        && _commit_paths_stage_named "$tmp/indexes/now.index" "$tmp" \
+        && _commit_paths_entries "$tmp/indexes/now.index" "$tmp/named" > "$tmp/now" \
         && _commit_paths_records_differ "$tmp/expected" "$tmp/now" > "$tmp/named_lost"; then
         if [ -s "$tmp/named_lost" ]; then
             printf '%s\n' "these named files no longer hold on disk what they held at the call:" >&2
@@ -861,7 +896,7 @@ _commit_paths_unproven() {  # message, sha or ""
 _commit_paths_index_known() {
     local tmp="$_commit_paths_scratch" candidate
     git ls-files -v -s -z > "$tmp/current.entries" || return 1
-    for candidate in "$1" "$tmp/expected.index" "$tmp/intent.index"; do
+    for candidate in "$1" "$tmp/indexes/expected.index" "$tmp/indexes/intent.index"; do
         [ -f "$candidate" ] || continue
         GIT_INDEX_FILE="$candidate" git ls-files -v -s -z > "$tmp/known.entries" || return 1
         if cmp -s "$tmp/known.entries" "$tmp/current.entries"; then return 0; fi
@@ -997,7 +1032,7 @@ _commit_paths_others() {  # status file, scratch prefix
     if [ -s "$pre.paths" ]; then
         # xargs runs a program, not the git function: the same git, by its
         # path, with the lock's descriptor closed here too.
-        xargs -0 "$_commit_paths_git" --literal-pathspecs ls-files -s -z -- < "$pre.paths" 9>&- || return 1
+        xargs -0 "${_commit_paths_real_git[@]}" --literal-pathspecs ls-files -s -z -- < "$pre.paths" 9>&- || return 1
     fi
     [ -s "$pre.batch" ] || return 0
     git hash-object --no-filters --stdin-paths < "$pre.batch" > "$pre.hashes" || return 1
@@ -1036,7 +1071,9 @@ _commit_paths_records_differ() {  # records, records
 # The entries of <index file> for the NUL-ended paths of <named file>, as git
 # ls-files -s -z prints them ("<mode> <blob> <stage>\t<path>").
 _commit_paths_entries() {  # index file, named file
-    GIT_INDEX_FILE="$1" xargs -0 "$_commit_paths_git" --literal-pathspecs ls-files -s -z -- < "$2" 9>&-
+    local -a reader=("${_commit_paths_real_git[@]}")
+    case "$1" in */indexes/*) reader=("${_commit_paths_scratch_git[@]}") ;; esac
+    GIT_INDEX_FILE="$1" xargs -0 "${reader[@]}" --literal-pathspecs ls-files -s -z -- < "$2" 9>&-
 }
 
 # The paths git lists as untracked in <status file>, NUL-ended.
@@ -1277,6 +1314,27 @@ _commit_paths_same_take() {
         "$_JOB_MEMBER" "$_commit_paths_top" "$_commit_paths_scratch/grants"
 }
 
+_commit_paths_review_restore() {
+    local op="$1" head="$2" branch="${3:-HEAD}" id="${1##*/}" receipt store="${1%/requests/*}"
+    local gen="$_commit_paths_fenced"
+    _commit_paths_same_take && [ "$(<"$store/recovering")" = "$id" ] || return 1
+    local session folder
+    session=$(_claim_taken_field "$_commit_paths_claim" session) && [ -n "$session" ] &&
+        folder=$(cd -P -- "$SESSIONS_ROOT/$session" && pwd -P) || return 1
+    local diagnostic=""
+    if [ -f "$op/encoding" ] && [ ! -L "$op/encoding" ]; then
+        diagnostic=$(head -c 2048 "$op/encoding") || return 1
+    fi
+    receipt=$(_request_codec progress "$folder/.cs/local/job/requests" "$_commit_paths_top" "${id%.*}" "$gen" "${id##*.}" recover "$op" |
+        jq -ce --arg head "$head" --arg diagnostic "$diagnostic" '.state="reviewed-uncertain" | .head=$head | .diagnostic=$diagnostic') || return 1
+    _commit_paths_head_is "$head" "$3" &&
+        _claim_record_head "$_commit_paths_claim_ref" "$head" "$branch" &&
+        cs_write_atomic "$_commit_paths_history/state" printf '%s\n%s\n%s\n' "$branch" "$head" "$gen" &&
+        _commit_paths_head_is "$head" "$3" && _request_once "$op/receipt" "$receipt" &&
+        _request_replay_recovery "$store" || return 1
+    printf 'Reviewed HEAD %s for restore %s. Nothing new was committed.\n' "$head" "$id"
+}
+
 # Record the operator's decision before clearing active. Repeating a
 # review after an interrupted write must not duplicate a landed commit.
 _commit_paths_review_head() {  # HEAD, symbolic ref or empty
@@ -1300,8 +1358,8 @@ _commit_paths_review_head() {  # HEAD, symbolic ref or empty
             && git diff-tree -r --no-renames --name-only -z --no-commit-id "$parent" "$1" > "$tmp/reviewed" \
             && [ -s "$tmp/reviewed" ] \
             && _commit_paths_minus "$tmp/reviewed" "$op/named" > "$tmp/extra" && [ ! -s "$tmp/extra" ] \
-            && GIT_INDEX_FILE="$tmp/review.index" git read-tree "$1" \
-            && _commit_paths_entries "$tmp/review.index" "$op/named" | cmp -s - "$op/expected"; then
+            && GIT_INDEX_FILE="$tmp/indexes/review.index" git read-tree "$1" \
+            && _commit_paths_entries "$tmp/indexes/review.index" "$op/named" | cmp -s - "$op/expected"; then
             if ! grep -Fxq "$1" "$dir/commits" 2>/dev/null; then
                 _claim_add_commit "$ref" "$1" || return 1
             fi
@@ -1317,6 +1375,11 @@ _commit_paths_review_head() {  # HEAD, symbolic ref or empty
             && cs_write_atomic "$_commit_paths_history/state" printf '%s\n%s\n%s\n' "${2:-HEAD}" "$1" "$gen" || return 1
     else
         [ -n "$_commit_paths_closed" ] && [ ! -e "$_commit_paths_history" ] && [ ! -L "$_commit_paths_history" ] || return 1
+    fi
+    if [ -f "$op/request-id" ]; then
+        local review_id
+        review_id=$(_claim_new_generation) &&
+            _request_review_previous "$store" "$_commit_paths_reviewed" "$1" "$review_id" || return 1
     fi
     _commit_paths_head_is "$1" "$2" && printf '%s\n' "$_commit_paths_reviewed" | cmp -s - "$store/active" \
         && rm -f -- "$store/active" || return 1
@@ -1338,18 +1401,27 @@ _commit_paths_intent() {  # index, branch, parent, message
         [ ! -e "$store/active" ] && [ ! -L "$store/active" ] || return 1
     fi
     id=$(_claim_new_generation) && op="$store/$id" && mkdir -m 700 -- "$op" || return 1
-    cp "$1" "$op/index" && cp "$op/index" "$tmp/expected.index" \
-        && _commit_paths_stage_named "$tmp/expected.index" "$tmp" \
-        && _commit_paths_entries "$tmp/expected.index" "$tmp/named" > "$tmp/expected" || return 1
+    cp "$1" "$op/index" && cp "$op/index" "$tmp/indexes/expected.index" \
+        && _commit_paths_stage_named "$tmp/indexes/expected.index" "$tmp" \
+        && _commit_paths_entries "$tmp/indexes/expected.index" "$tmp/named" > "$tmp/expected" || return 1
     for f in named expected before snapshot left_new grants; do
         cp "$tmp/$f" "$op/$f" || return 1
     done
+    if [ -n "${_request_current:-}" ]; then
+        printf '%s\n' "${_request_current##*/}" > "$op/request-id" || return 1
+    fi
+    if [ -n "$_commit_paths_reviewed" ] && [ -f "$store/$_commit_paths_reviewed/request-id" ]; then
+        printf '%s\n' "$(_claim_taken_field "$_commit_paths_claim" launch)" > "$op/reviewer" || return 1
+    fi
     cp "$_commit_paths_claim/claim" "$op/claim" \
         && printf '%s' "$4" > "$op/message" \
         && printf '%s\n%s\n%s\n%s\n' "$2" "$3" "$_commit_paths_claim_ref" "$_commit_paths_fenced" > "$op/intent" \
         && printf 'reviewed: %s\n' "${_commit_paths_reviewed:--}" >> "$op/intent" \
         && cs_write_atomic "$store/active" printf '%s\n' "$id" || return 1
     _commit_paths_operation="$op"
+    if [ -f "$op/request-id" ]; then
+        _request_bind_active "$op" || return 1
+    fi
 }
 
 # Called only on a known setup refusal, under the commit lock and before
@@ -1357,6 +1429,12 @@ _commit_paths_intent() {  # index, branch, parent, message
 _commit_paths_cancel_setup() {
     local active="${_commit_paths_operation%/*}/active" id="${_commit_paths_operation##*/}"
     printf '%s\n' "$id" | cmp -s - "$active" || error "cannot verify active operation $id; nothing committed"
+    # Remove only this setup's binding while the active record can
+    # still reconstruct it in case the process exits during cancellation.
+    if [ -n "${_request_current:-}" ]; then
+        printf '%s\n' "$id" | cmp -s - "$_request_current/intent" &&
+            unlink "$_request_current/intent" || error "cannot unbind cancelled operation $id; nothing committed"
+    fi
     if [ -n "$_commit_paths_reviewed" ]; then
         cs_write_atomic "$active" printf '%s\n' "$_commit_paths_reviewed" \
             || error "cannot restore reviewed operation $_commit_paths_reviewed; nothing committed"
