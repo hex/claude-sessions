@@ -4351,7 +4351,7 @@ test_stop_notices_end_inside_their_budget() {
 # other arrives.
 test_stop_notices_repeat_a_context_notice_under_the_lock() {
     require_tool perl || return $?
-    local shim="$TEST_TMPDIR/slowbin" real n uuid="11111111-1111-1111-1111-111111111111" t="$TEST_TMPDIR/empty-transcript.jsonl"
+    local shim="$TEST_TMPDIR/slowbin" real n uuid="22222222-2222-4222-8222-222222222222" t="$TEST_TMPDIR/empty-transcript.jsonl"
     real=$(command -v stat)
     mkdir -p "$shim"
     printf '#!/bin/sh\nsleep 1\nexec "%s" "$@"\n' "$real" > "$shim/stat"
@@ -4359,14 +4359,14 @@ test_stop_notices_repeat_a_context_notice_under_the_lock() {
     echo "# Session narrative" > "$CLAUDE_SESSION_META_DIR/memory/narrative.md"
     rm -f "$CLAUDE_SESSION_META_DIR/.narrative-reminder-cooldown"
     : > "$t"
-    printf '70\n' > "$CLAUDE_SESSION_META_DIR/local/context-pct"
+    printf 'rotate 240000 168000 228000 328000 400000 %s\n' "$uuid" > "$CLAUDE_SESSION_META_DIR/local/context-marks"
     printf '%s\n' "$uuid" > "$CLAUDE_SESSION_META_DIR/local/rotate-nudged"
     export CS_LEAD_PID=$$ CLAUDE_PID=$$ CLAUDE_CONFIG_DIR="$TEST_TMPDIR/no-plugins"
     ( jq -nc --arg s "$uuid" --arg t "$t" '{session_id: $s, transcript_path: $t}' | PATH="$shim:$PATH" bash "$HOOKS_DIR/stop-notices.sh" > "$TEST_TMPDIR/run1.out" ) &
     ( jq -nc --arg s "$uuid" --arg t "$t" '{session_id: $s, transcript_path: $t}' | PATH="$shim:$PATH" bash "$HOOKS_DIR/stop-notices.sh" > "$TEST_TMPDIR/run2.out" ) &
     wait
     unset CS_LEAD_PID CLAUDE_PID CLAUDE_CONFIG_DIR
-    rm -f "$CLAUDE_SESSION_META_DIR/local/context-pct"
+    rm -f "$CLAUDE_SESSION_META_DIR/local/context-marks"
     n=$(cat "$TEST_TMPDIR/run1.out" "$TEST_TMPDIR/run2.out" | grep -c 'consider rotating this conversation' || true)
     assert_eq "1" "$n" "two overlapping runs repeat the nudge once" || return 1
     assert_eq "$uuid
@@ -4432,18 +4432,18 @@ test_stop_notices_cooldown_is_taken_under_a_lock() {
 test_stop_notices_print_one_object_or_nothing_and_exit_zero() {
     echo "# Session narrative" > "$CLAUDE_SESSION_META_DIR/memory/narrative.alice.md"
     _backdate "$CLAUDE_SESSION_META_DIR/memory/narrative.alice.md"
-    local out rc n scenario
+    local out rc n scenario uuid="22222222-2222-4222-8222-222222222222"
     export CS_LEAD_PID=$$ CLAUDE_PID=$$ CLAUDE_CONFIG_DIR="$TEST_TMPDIR/no-plugins"
     for scenario in "nudge and reminder due" "warning and reminder due" "reminder only" "nothing due"; do
         rm -f "$CLAUDE_SESSION_META_DIR/.narrative-reminder-cooldown" "$CLAUDE_SESSION_META_DIR/local/rotate-nudged" "$CLAUDE_SESSION_META_DIR/local/ctx-warned"
         case "$scenario" in
-            "nudge and reminder due") printf '70\n' > "$CLAUDE_SESSION_META_DIR/local/context-pct" ;;
-            "warning and reminder due") printf '50\n' > "$CLAUDE_SESSION_META_DIR/local/context-pct" ;;
-            "reminder only") rm -f "$CLAUDE_SESSION_META_DIR/local/context-pct" ;;
-            "nothing due") rm -f "$CLAUDE_SESSION_META_DIR/local/context-pct"; touch "$CLAUDE_SESSION_META_DIR/memory/narrative.alice.md" ;;
+            "nudge and reminder due") printf 'rotate 240000 168000 228000 328000 400000 %s\n' "$uuid" > "$CLAUDE_SESSION_META_DIR/local/context-marks" ;;
+            "warning and reminder due") printf 'heads-up 180000 168000 228000 328000 400000 %s\n' "$uuid" > "$CLAUDE_SESSION_META_DIR/local/context-marks" ;;
+            "reminder only") rm -f "$CLAUDE_SESSION_META_DIR/local/context-marks" ;;
+            "nothing due") rm -f "$CLAUDE_SESSION_META_DIR/local/context-marks"; touch "$CLAUDE_SESSION_META_DIR/memory/narrative.alice.md" ;;
         esac
         rc=0
-        out=$(printf '{"session_id":"11111111-1111-1111-1111-111111111111"}\n' | bash "$HOOKS_DIR/stop-notices.sh" 2>"$TEST_TMPDIR/stderr") || rc=$?
+        out=$(printf '{"session_id":"22222222-2222-4222-8222-222222222222"}\n' | bash "$HOOKS_DIR/stop-notices.sh" 2>"$TEST_TMPDIR/stderr") || rc=$?
         assert_eq "0" "$rc" "$scenario: exit 0" || { unset CS_LEAD_PID CLAUDE_PID CLAUDE_CONFIG_DIR; return 1; }
         assert_eq "" "$(cat "$TEST_TMPDIR/stderr")" "$scenario: nothing on stderr" || { unset CS_LEAD_PID CLAUDE_PID CLAUDE_CONFIG_DIR; return 1; }
         n=$(jq -s 'length == 1 and (.[0] | type) == "object" and .[0].hookSpecificOutput.hookEventName == "Stop"' <<< "$out" 2>/dev/null || echo unparsable)

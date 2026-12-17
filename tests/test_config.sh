@@ -940,8 +940,7 @@ test_render_path_context_defaults_are_the_records() {
     local porcelain spec key file literal want
     porcelain=$("$CS_BIN" -config list --porcelain) || { echo "  FAIL: cs -config list --porcelain failed"; return 1; }
     for spec in "CS_STATUSLINE_CTX_WARN bin/cs-statusline" "CS_STATUSLINE_CTX_CRIT bin/cs-statusline" \
-        "CS_STATUSLINE_CTX_WARN bin/cs-subagent-statusline" "CS_STATUSLINE_CTX_CRIT bin/cs-subagent-statusline" \
-        "CS_ROTATE_NUDGE_CTX hooks/stop-notices.sh" "CS_CTX_WARN_CTX hooks/stop-notices.sh"; do
+        "CS_STATUSLINE_CTX_WARN bin/cs-subagent-statusline" "CS_STATUSLINE_CTX_CRIT bin/cs-subagent-statusline"; do
         key=${spec%% *}
         file=${spec#* }
         literal=$(sed -n "s/.*_num_or \"\\\${$key:-}\" \\([0-9][0-9]*\\).*/\\1/p" "$REPO/$file")
