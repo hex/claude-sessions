@@ -926,7 +926,7 @@ NUMSTAT
     [ -z "$HEAD_SHA" ] || [ -z "$LOCAL_DIR" ] || cs_write_atomic "$WATERMARK_FILE" echo "$HEAD_SHA" || true
 
     # Objective from README.md
-    OBJECTIVE=$(sed -n '/^## Objective/,/^## /{/^## Objective/d;/^## /d;/^$/d;p;}' "$META_DIR/README.md" 2>/dev/null | head -1 | sed 's/^\[.*\]$//' || true)
+    OBJECTIVE=$(sed -n '/^## Objective/,/^## /{/^## Objective/d;/^## /d;/^[[:space:]]*$/d;p;}' "$META_DIR/README.md" 2>/dev/null | head -1 | sed 's/^\[.*\]$//' || true)
     if [ -n "$OBJECTIVE" ] && [ "$OBJECTIVE" != "[Describe what you're trying to accomplish in this session]" ]; then
         DYNAMIC="${DYNAMIC}Objective: ${OBJECTIVE}${_NL}"
     fi
@@ -954,25 +954,28 @@ if [ "$IS_LEAD" = 1 ] && [ -d "$SESSIONS_ROOT" ] && [ -z "$RUN_GOING" ]; then
     SIBLINGS=""
     SIBLING_COUNT=0
     seen_siblings=""
-    # Sort sibling sessions by session.log mtime (most recent first). An
-    # encrypted session logs into .cs/private and so is never listed: its
-    # objective must not reach another session's conversation.
+    # Logs first, then sessions without logs in name order.
     while IFS= read -r log_file; do
-        sibling_dir=$(dirname "$(dirname "$(dirname "$log_file")")")
+        sibling_dir=${log_file%/.cs/*}
         [ -d "$sibling_dir/.cs" ] || continue
         sibling_name=$(basename "$sibling_dir")
-        [ "$sibling_name" = "$CLAUDE_SESSION_NAME" ] && continue
+        case "$sibling_name" in *@*|"${CLAUDE_SESSION_NAME%%@*}") continue ;; esac
+        [ ! -f "$sibling_dir/.cs/archived" ] || continue
+        if [ -L "$sibling_dir/.cs/private" ] || [ -e "$sibling_dir/.cs/private" ]; then continue; fi
         # The glob lists both .cs/local/ and .cs/logs/ logs, so a session
         # mid-migration (both present) surfaces twice — skip repeats.
         case " $seen_siblings " in *" $sibling_name "*) continue ;; esac
         seen_siblings="$seen_siblings $sibling_name"
-        sibling_obj=$(sed -n '/^## Objective/,/^## /{/^## Objective/d;/^## /d;/^$/d;p;}' "$sibling_dir/.cs/README.md" 2>/dev/null | head -1 || true)
+        sibling_obj=$(sed -n '/^## Objective/,/^## /{/^## Objective/d;/^## /d;/^[[:space:]]*$/d;p;}' "$sibling_dir/.cs/README.md" 2>/dev/null | head -1 || true)
         [ -z "$sibling_obj" ] && continue
         [[ "$sibling_obj" == "["*"]" ]] && continue
         SIBLINGS="${SIBLINGS}  ${sibling_name}: ${sibling_obj}${_NL}"
         SIBLING_COUNT=$((SIBLING_COUNT + 1))
         [ "$SIBLING_COUNT" -ge 5 ] && break
-    done < <(ls -t "$SESSIONS_ROOT"/*/.cs/local/session.log "$SESSIONS_ROOT"/*/.cs/logs/session.log 2>/dev/null || true)
+    done < <(
+        ls -t "$SESSIONS_ROOT"/*/.cs/local/session.log "$SESSIONS_ROOT"/*/.cs/logs/session.log 2>/dev/null || true
+        printf '%s\n' "$SESSIONS_ROOT"/*/.cs/README.md
+    )
     if [ -n "$SIBLINGS" ]; then
         # The send form is spelled out rather than named. Inbound mail is
         # already pushed here on every prompt by scope-prompt.sh's digest;
