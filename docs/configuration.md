@@ -220,6 +220,12 @@ export CS_HISTORY_PROMPT_DISABLE="1"
 # session's notes with Grep, rg or grep (see hooks.md).
 export CS_HISTORY_MIRROR_DISABLE="1"
 
+# Ask Claude to put two or more questions, or a direct request for an answer,
+# to you through AskUserQuestion: the lead's Stop checks the end of the final
+# reply and asks again when it finds them in prose. Off by default (see the
+# README's Questions with options row).
+export CS_STOP_QUESTIONS="1"
+
 # Opt a session out of prompt rewriting (ctrl+g in the composer; see hooks.md).
 # Separate from CS_CLARIFY_DISABLE: the questions and the rewriter are
 # independent. When set, cs leaves your $EDITOR alone entirely.
@@ -518,6 +524,7 @@ stays with its session.
 | `CS_NARRATIVE_PROMPT_DISABLE` | `1` (on) or `0` (off) | off | at your next prompt |
 | `CS_HISTORY_PROMPT_DISABLE` | `1` (on) or `0` (off) | off | at your next prompt |
 | `CS_HISTORY_MIRROR_DISABLE` | `1` (on) or `0` (off) | off | at the next search of the notes |
+| `CS_STOP_QUESTIONS` | `1` (on) or `0` (off) | off | when the next turn ends |
 | `CS_ROTATE_DISABLE` | `1` disables context notices and automatic rotation, including queue rotation. It hides the rotate key except for an armed handoff. At launch, the prompt defaults to resuming without a context warning. `0` clears the switch. | off | when the next turn ends |
 | `CS_QUEUE_MAX_FAILURES` | a whole number of 1 to 3 digits | 5 | when the next turn ends |
 | `CS_QUEUE_MAX_CTX` | a whole number of 1 to 3 digits | 85 | when the next turn ends |
