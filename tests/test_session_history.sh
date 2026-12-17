@@ -1370,6 +1370,18 @@ test_midturn_quiet_while_the_queue_runs() {
     assert_eq "$rotate_text" "$(_context_of "$out")" "empty queue, still draining" || return 1
 }
 
+# CS_ROTATE_DISABLE=1 turns the mid-turn notice off as it turns Stop's off, from
+# the environment or the session's settings file, before the status line has
+# rewritten the verdict to off.
+test_midturn_quiet_when_rotation_is_off() {
+    _notice_fixture || return 1
+    _seed_notice rotate 240000 || return 1
+    assert_eq '' "$(CS_ROTATE_DISABLE=1 "$BASH" "$MIRROR" <<< "$read_call")" "switch in the environment" || return 1
+    printf 'CS_ROTATE_DISABLE=1\n' > "$notice_dir/config" || return 1
+    assert_eq '' "$("$BASH" "$MIRROR" <<< "$read_call")" "switch in the session's settings" || return 1
+    assert_eq '' "$(find "$SESSION_DIR" -name 'ctx-notice.*')" "no claim" || return 1
+}
+
 test_midturn_silent() {
     local verdict
     _notice_fixture || return 1
@@ -1429,6 +1441,7 @@ $rotate_text"
 
 run_test test_midturn_rotate_once
 run_test test_midturn_quiet_while_the_queue_runs
+run_test test_midturn_quiet_when_rotation_is_off
 run_test test_midturn_silent
 run_test test_midturn_tiers
 run_test test_midturn_forced
