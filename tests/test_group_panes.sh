@@ -321,6 +321,26 @@ test_panes_refuse_what_is_no_group() {
     assert_not_exists "$TEST_TMPDIR/argv" "and no claude started" || return 1
 }
 
+# The function cs -shell-init prints moves the shell into the folder an open
+# in this terminal starts in, which cs -launch-dir prints. A group that opens
+# in a tmux window starts nothing here, so no folder is printed for it:
+# --panes, or CS_GROUP_PANES=all without --no-panes.
+test_launch_dir_names_a_group_only_when_it_opens_here() {
+    local out rc
+    _studio_with game || return 1
+    rc=0; out=$("$CS_BIN" -launch-dir studio --no-panes 2>/dev/null) || rc=$?
+    assert_eq "0|$CS_SESSIONS_ROOT/studio" "$rc|$out" "--no-panes opens the group here" || return 1
+    rc=0; out=$("$CS_BIN" -launch-dir studio --panes 2>/dev/null) || rc=$?
+    assert_eq "0|" "$rc|$out" "--panes opens it in a window" || return 1
+    printf 'CS_GROUP_PANES=all\n' > "$CS_SESSIONS_ROOT/studio/.cs/local/config"
+    rc=0; out=$("$CS_BIN" -launch-dir studio 2>/dev/null) || rc=$?
+    assert_eq "0|" "$rc|$out" "the setting opens it in a window" || return 1
+    rc=0; out=$("$CS_BIN" -launch-dir studio --no-panes 2>/dev/null) || rc=$?
+    assert_eq "0|$CS_SESSIONS_ROOT/studio" "$rc|$out" "--no-panes over the setting opens it here" || return 1
+    assert_not_exists "$FAKE_TMUX_DIR/log" "-launch-dir makes no tmux call" || return 1
+    assert_not_exists "$TEST_TMPDIR/argv" "and starts no claude" || return 1
+}
+
 # Real tmux on a private server, so the developer's own server is never
 # touched. TMPDIR is the test's own directory, which teardown removes: tmux
 # keeps it for the panes, and the window titles take lock files under it.
@@ -389,6 +409,7 @@ run_test test_the_setting_opens_panes_and_no_panes_keeps_the_plain_open
 run_test test_panes_inside_tmux_select_the_window
 run_test test_the_pane_commands_open_the_group_once_and_keep_a_failed_member_open_readable
 run_test test_panes_refuse_what_is_no_group
+run_test test_launch_dir_names_a_group_only_when_it_opens_here
 run_test test_panes_in_real_tmux_make_one_window_with_a_pane_per_member
 
 report_results
