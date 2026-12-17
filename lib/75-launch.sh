@@ -105,14 +105,19 @@ _resume_context_pct() {  # session_dir
     printf '%s' "$v"
 }
 
-# Where a context reading sits against the status line's own thresholds,
-# CS_STATUSLINE_CTX_WARN and CS_STATUSLINE_CTX_CRIT: crit, warn, or none, and
-# none for no reading. Each knob parses as the bar's _num_or does, one to three
-# digits or else the default, so a crit of 101 never fires here either. The
-# defaults are the config record's; test_config.sh holds the bar's own
-# literals to the same record.
-_resume_context_heat() {  # pct
-    local warn crit
+# The bound conversation's token verdict sets the default. For older
+# readings or a different conversation, use the status line's percentage
+# settings. As in the bar, a threshold above 100 disables that band.
+_resume_context_heat() {  # pct, session dir, bound conversation id
+    local warn crit verdict _c _hu _ro _fo _win sid marks="$2/.cs/local/context-marks"
+    if [ -n "$3" ] && [ -f "$marks" ] && read -r verdict _c _hu _ro _fo _win sid 2>/dev/null < "$marks" &&
+        [ "$sid" = "$3" ]; then
+        case "$verdict" in
+            rotate|forced) echo crit; return ;;
+            heads-up) echo warn; return ;;
+            ok|off) echo none; return ;;
+        esac
+    fi
     _config_fields CS_STATUSLINE_CTX_WARN
     warn=$_CF_DEFAULT
     _config_fields CS_STATUSLINE_CTX_CRIT
@@ -1056,7 +1061,7 @@ EOF
         && _transcript=$(_conversation_transcript "$session_dir" "$claude_session_id") \
         && grep -q -m1 '"type":"assistant"' "$_transcript" 2>/dev/null; then
         ctx_pct=$(_resume_context_pct "$session_dir")
-        ctx_heat=$(_resume_context_heat "$ctx_pct")
+        ctx_heat=$(_resume_context_heat "$ctx_pct" "$session_dir" "$claude_session_id")
     fi
 
     # Count secrets for this session
