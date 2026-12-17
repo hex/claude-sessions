@@ -3285,6 +3285,19 @@ test_session_start_offers_to_open_other_sessions() {
     session_start_teardown
 }
 
+test_session_start_other_sessions_switch() {
+    session_start_setup
+    local context
+    create_sibling_session alpha "Fix the login form"
+    echo CS_OTHER_SESSIONS_DISABLE=1 > "$CLAUDE_SESSION_META_DIR/local/config"
+    context=$(_routing_context resume)
+    assert_output_contains "$context" "Session State" "Keep the resume context" || return 1
+    assert_output_not_contains "$context" "Other Sessions" "The session switch hides the entire block" || return 1
+    context=$(CS_OTHER_SESSIONS_DISABLE=0 _routing_context startup)
+    assert_output_contains "$context" "Other Sessions" "Zero enables the block" || return 1
+    session_start_teardown
+}
+
 test_session_start_includes_sibling_sessions() {
     session_start_setup
 
@@ -4832,6 +4845,7 @@ run_test test_session_start_routes_only_to_active_bases
 run_test test_session_start_reads_all_objectives_once
 run_test test_session_start_frames_other_sessions_as_data
 run_test test_session_start_offers_to_open_other_sessions
+run_test test_session_start_other_sessions_switch
 run_test test_session_start_includes_sibling_sessions
 run_test test_session_start_excludes_current_session
 run_test test_session_start_sibling_block_mandates_asking

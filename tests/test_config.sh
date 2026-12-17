@@ -492,6 +492,11 @@ _porcelain_world() {
     session_cfg "$dir" 'CS_QUEUE_MAX_CTX=50' 'CS_NO_MAIL_WAKE=0' 'CS_CLARIFY_DISABLE=1' 'CS_QUEUE_MAX_FAILURES=1000'
 }
 
+test_other_sessions_switch() {
+    cs_plain -config set CS_OTHER_SESSIONS_DISABLE 1 || return 1
+    assert_eq "1" "$(cs_plain -config get CS_OTHER_SESSIONS_DISABLE)" "Other sessions disabled" || return 1
+}
+
 test_rotation_switch_round_trip() {
     cs_plain -config set CS_ROTATE_DISABLE 1 || return 1
     assert_eq "1" "$(cs_plain -config get CS_ROTATE_DISABLE)" "rotation disabled" || return 1
@@ -504,7 +509,7 @@ test_list_porcelain_equals_the_golden_record() {
     assert_eq "0" "$rc" "list --porcelain exits 0" || return 1
     assert_eq "" "$(cat "$TEST_TMPDIR/err")" "and says nothing on stderr" || return 1
     assert_eq "$(cat "$SCRIPT_DIR/fixtures/config-porcelain.txt")" "$out" "stdout is the golden record" || return 1
-    assert_eq "46" "$(printf '%s\n' "$out" | awk -F'\t' 'NF == 12' | wc -l | tr -d ' ')" "46 records of 12 fields" || return 1
+    assert_eq "47" "$(printf '%s\n' "$out" | awk -F'\t' 'NF == 12' | wc -l | tr -d ' ')" "47 records of 12 fields" || return 1
 }
 
 # A key that turns something off (*_NO_*, *_DISABLE) has an inverted edit
@@ -798,7 +803,7 @@ test_the_picker_gets_the_theme_from_a_file() {
 test_every_reader_loads_the_settings_before_its_first_read() {
     local keys f got read load bad=""
     keys=$(sed -n "/^_CS_CONFIG_SPEC=(/,/^)/s/^    '\(CS_[A-Z0-9_]*\)|.*/\1/p" "$REPO/lib/03-config.sh" | paste -sd'|' -)
-    assert_eq "46" "$(printf '%s\n' "$keys" | awk -F'|' '{ print NF }')" "the allow-list's 46 keys" || return 1
+    assert_eq "47" "$(printf '%s\n' "$keys" | awk -F'|' '{ print NF }')" "the allow-list's 47 keys" || return 1
     for f in "$REPO"/hooks/*.sh "$REPO"/bin/cs-statusline "$REPO"/bin/cs-subagent-statusline "$REPO"/bin/cs-secrets; do
         case "${f##*/}" in cs-config.sh|cs-shared.sh) continue ;; esac
         got=$(awk -v keys="$keys" '
@@ -958,6 +963,7 @@ run_test test_get_follows_the_precedence
 run_test test_a_key_that_is_not_a_name_runs_nothing
 run_test test_a_named_verb_reads_the_target_sessions_file
 run_test test_list_hides_the_value_of_a_key_no_file_keeps
+run_test test_other_sessions_switch
 run_test test_rotation_switch_round_trip
 run_test test_list_porcelain_equals_the_golden_record
 run_test test_porcelain_names_features_and_describes_each
