@@ -973,12 +973,12 @@ $(printf '%s' "$DYNAMIC" | env LC_ALL=C tr -d '\000-\010\013-\037\177')"
     fi
 fi
 
-# List other sessions only when someone can answer the question.
+# Fenced workers cannot ask the routing question or send mail to a sibling.
 # A going unattended run gets none: the block asks the user whether to hand
 # a request over, and a run may not send the cs -msg it names.
 SESSIONS_ROOT="${CS_SESSIONS_ROOT:-$HOME/.claude-sessions}"
 if [ "$IS_LEAD" = 1 ] && [ -d "$SESSIONS_ROOT" ] && [ -z "$RUN_GOING" ] \
-    && [ "${CS_OTHER_SESSIONS_DISABLE:-}" != 1 ]; then
+    && [ -z "${CS_FENCE_TOP:-}" ] && [ "${CS_OTHER_SESSIONS_DISABLE:-}" != 1 ]; then
     _NL=$'\n'
     # Take the newest log for each base. A session can have both log
     # layouts during migration. Sessions without a log follow in name order.
