@@ -951,6 +951,7 @@ _job_send() {  # id
         error "cs -group job-send: the spawn of $_JOB_MEMBER failed; job $id is not taken, and job-send $id sends it again"
     fi
     info "$_GROUP_NAME: job $id sent to $_JOB_MEMBER by spawn."
+    _job_send_address "$_JOB_MEMBER"
 }
 
 # Mails job <id> to its member as the group's task mail carrying the job
@@ -972,6 +973,19 @@ _job_send_mail() {  # job dir, id
     [ -n "$_MAIL_SENT_ID" ] || error "cs -group job-send: the mail to $_JOB_MEMBER named no id; job $2 is not sent"
     cs_append_inside "$1/sent" printf '%s\t%s\t%s\n' "$(date +%s)" mail "$_MAIL_SENT_ID" \
         || error "cs -group job-send: the mail $_MAIL_SENT_ID went to $_JOB_MEMBER, but cs cannot write $1/sent, so the job still shows as new"
+    _job_send_address "$_JOB_MEMBER"
+}
+
+# The line job-send ends a send with: <member>'s address for Claude Code's
+# SendMessage (cs_member_address), so the group's claude can point the
+# member at the job natively, or why it has none.
+_job_send_address() {  # member
+    local address
+    if address=$(cs_member_address "$1"); then
+        info "$1's address for SendMessage: $address"
+    else
+        info "$1 has no address for SendMessage, as whether it reaches a name holding '.' is not measured; cs mail reaches it"
+    fi
 }
 
 # The token of the last spawn attempt the sent file of the job in <job dir>
