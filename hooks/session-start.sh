@@ -956,10 +956,12 @@ if [ "$IS_LEAD" = 1 ] && [ -d "$SESSIONS_ROOT" ] && [ -z "$RUN_GOING" ] \
     # layouts during migration. Sessions without a log follow in name order.
     readmes=()
     seen_siblings=""
+    routing_base="$SESSIONS_ROOT/${CLAUDE_SESSION_NAME%%@*}"
     while IFS= read -r path; do
         sibling_dir=${path%/.cs/*}
         sibling_name=${sibling_dir##*/}
-        case "$sibling_name" in *@*|"${CLAUDE_SESSION_NAME%%@*}") continue ;; esac
+        case "$sibling_name" in *@*) continue ;; esac
+        if [ "$sibling_dir" -ef "$SESSION_DIR" ] || [ "$sibling_dir" -ef "$routing_base" ]; then continue; fi
         [[ "$sibling_name" != *$'\t'* ]] || continue
         case " $seen_siblings " in *" $sibling_name "*) continue ;; esac
         seen_siblings="$seen_siblings $sibling_name"
