@@ -251,8 +251,8 @@ test_rotate_skill_prunes_only_tracked_handoffs() {
 # drives itself and must not stop to ask: the skill reads that from plan's
 # forced: line (cs compares .cs/local/cs.forced and .cs/local/cs.pressed with
 # the conversation's id; test_task_archive.sh pins that), never from
-# CS_ROTATE_FORCE_CTX, a threshold that is unset by default while forcing is on
-# and that a person who rotates by hand may have set. All of it happens before
+# CS_ROTATE_DISABLE, which cannot tell whether this rotation was forced.
+# All of it happens before
 # step 9 arms the handoff, which stays the last step.
 test_rotate_skill_archives_completed_task_rows_before_arming() {
     local skill="$SCRIPT_DIR/../skills/rotate/SKILL.md" step8
@@ -269,7 +269,7 @@ test_rotate_skill_archives_completed_task_rows_before_arming() {
     assert_output_contains "$step8" 'With `forced: yes`, do not ask: skip the archive this time.' \
         "and does not stop to ask" || return 1
     assert_output_contains "$step8" 'With `forced: no`, ask' "any other /rotate asks" || return 1
-    assert_output_not_contains "$step8" 'CS_ROTATE_FORCE_CTX' "the threshold setting decides nothing here" || return 1
+    assert_output_not_contains "$step8" 'CS_ROTATE_DISABLE' "the rotation switch decides nothing here" || return 1
 }
 
 test_rotate_skill_requires_provenance_on_claims() {
@@ -785,7 +785,7 @@ test_esc_at_continue_prompt_cancels_launch() {
 # A launch at the status line's default context thresholds, with the plain
 # glyphs, whatever the shell running the suite exports.
 _launch_at_default_thresholds() {  # session, answer
-    CS_NERD_FONTS=0 CS_STATUSLINE_CTX_WARN='' CS_STATUSLINE_CTX_CRIT='' "$CS_BIN" "$1" <<< "$2" 2>&1
+    CS_NERD_FONTS=0 "$CS_BIN" "$1" <<< "$2" 2>&1
 }
 
 _crit_warning() {  # reading, [the conversation Enter starts]
@@ -797,7 +797,77 @@ _warn_warning() {  # reading
     printf '◱ The last context reading in this session was %s%%. Press n for a fresh conversation.' "$1"
 }
 
-# From the status line's warn threshold (CS_STATUSLINE_CTX_WARN, default 40)
+_resume_with_marks() {  # verdict, tokens, percent, optional other id
+    local name="rot-marks-$1" dir
+    _rot_session "$name" || return 1
+    dir="$CS_SESSIONS_ROOT/$name/.cs/local"
+    _stamp_context "$name" "$3" || return 1
+    bound=$(awk '/^claude_session_id:/ { print $2; exit }' "$dir/state") || return 1
+    [ -n "$bound" ] || return 1
+    printf '%s %s 168000 228000 328000 400000 %s\n' "$1" "$2" "${4:-$bound}" > "$dir/context-marks" || return 1
+    output=$(_launch_at_default_thresholds "$name" "") || return 1
+    assert_eq "◱ $3% context used" "$(grep -F 'context used' <<< "$output" | sed 's/.*▌ //')" "card keeps $3%" || return 1
+}
+
+test_resume_marks_rotate() {
+    local output bound new
+    _resume_with_marks rotate 240000 30 || return 1
+    assert_eq "$(_crit_warning 30)
+Continue previous conversation? [y/N] " "$(grep -A1 -F 'last context reading' <<< "$output")" "rotate defaults to fresh at 30%" || return 1
+    new=$(awk '/^claude_session_id:/ { print $2; exit }' "$CS_SESSIONS_ROOT/rot-marks-rotate/.cs/local/state") || return 1
+    [ -n "$new" ] && [ "$new" != "$bound" ] || return 1
+    assert_output_contains "$output" "--session-id $new" "Enter starts the new conversation" || return 1
+}
+
+test_resume_marks_ok() {
+    local output bound
+    _resume_with_marks ok 100000 70 || return 1
+    assert_eq "" "$(grep -F 'last context reading' <<< "$output")" "ok suppresses the 70% warning" || return 1
+    assert_eq "Continue previous conversation? [Y/n] " "$(grep -F 'Continue previous conversation?' <<< "$output")" "ok defaults to resume" || return 1
+    assert_output_contains "$output" "--resume $bound" "Enter resumes at 70%" || return 1
+}
+
+test_resume_marks_other_conversation() {
+    local output bound
+    _resume_with_marks rotate 240000 30 "$UUID_B" || return 1
+    assert_eq "" "$(grep -F 'last context reading' <<< "$output")" "another conversation's rotate mark is ignored" || return 1
+    assert_eq "Continue previous conversation? [Y/n] " "$(grep -F 'Continue previous conversation?' <<< "$output")" "30% defaults to resume" || return 1
+    assert_output_contains "$output" "--resume $bound" "Enter resumes at 30%" || return 1
+}
+
+test_resume_marks_heads_up() {
+    local output bound
+    _resume_with_marks heads-up 180000 10 || return 1
+    assert_eq "$(_warn_warning 10)
+Continue previous conversation? [Y/n] " "$(grep -A1 -F 'last context reading' <<< "$output")" "heads-up warns at 10%" || return 1
+    assert_output_contains "$output" "--resume $bound" "Enter resumes after the warning" || return 1
+}
+
+test_resume_marks_forced() {
+    local output bound
+    _resume_with_marks forced 340000 30 || return 1
+    assert_eq "$(_crit_warning 30)
+Continue previous conversation? [y/N] " "$(grep -A1 -F 'last context reading' <<< "$output")" "forced defaults to fresh at 30%" || return 1
+}
+
+test_resume_rotation_disabled() {
+    local output
+    _rot_session rot-disabled || return 1
+    _stamp_context rot-disabled 70 || return 1
+    output=$(CS_ROTATE_DISABLE=1 _launch_at_default_thresholds rot-disabled "") || return 1
+    assert_eq "" "$(grep -F 'last context reading' <<< "$output")" "disabled rotation gives no 70% warning" || return 1
+    assert_eq "Continue previous conversation? [Y/n] " "$(grep -F 'Continue previous conversation?' <<< "$output")" "disabled rotation defaults to resume" || return 1
+}
+
+test_resume_marks_off() {
+    local output bound
+    _resume_with_marks off 300000 70 || return 1
+    assert_eq "" "$(grep -F 'last context reading' <<< "$output")" "off suppresses the 70% warning" || return 1
+    assert_eq "Continue previous conversation? [Y/n] " "$(grep -F 'Continue previous conversation?' <<< "$output")" "off defaults to resume" || return 1
+    assert_output_contains "$output" "--resume $bound" "Enter resumes at 70%" || return 1
+}
+
+# From the status line's warn threshold (40)
 # up to crit, one line directly above the ask gives the reading and points at
 # n, and the ask keeps its resume default: [Y/n], with Enter, y, and every key
 # the ask does not offer resuming, r and d included, and n starting fresh. The
@@ -860,7 +930,7 @@ test_handoff_menu_at_warn_context_keeps_resume_as_the_default() {
     assert_file_contains "$dir/.cs/handoffs/2026-07-16-test.md" "^status: unconsumed$" "Enter at 47% leaves the handoff pending" || return 1
 }
 
-# From the status line's crit threshold (CS_STATUSLINE_CTX_CRIT, default 60)
+# From the status line's crit threshold (60)
 # the ask's default is a fresh conversation: one line directly above the ask
 # says so, the suffix reads [y/N], and Enter, like a key the ask does not
 # offer, starts fresh; r and d are not offered without a handoff. The figure is
@@ -927,26 +997,6 @@ test_crit_context_starts_at_the_status_lines_default_threshold() {
     assert_eq "1" "$(grep -cxF 'Continue previous conversation? [Y/n] ' <<< "$output")" "59 keeps [Y/n]" || return 1
     assert_eq "$(_warn_warning 59)" "$(grep -F 'last context reading' <<< "$output")" "59 prints the warn line" || return 1
     assert_output_contains "$output" "--resume " "Enter at 59 resumes" || return 1
-}
-
-# The threshold is the status line's knob, parsed as the bar parses it: moved
-# to 80, a 70% reading is a warn reading and keeps the resume default; 101 is
-# out of reach of any reading; a word falls back to the default 60.
-test_crit_context_follows_the_status_line_knob() {
-    _rot_session "rot-crit-knob"
-    local output
-    _stamp_context rot-crit-knob 70
-    output=$(CS_NERD_FONTS=0 CS_STATUSLINE_CTX_WARN='' CS_STATUSLINE_CTX_CRIT=80 "$CS_BIN" rot-crit-knob <<< "" 2>&1) || true
-    assert_eq "1" "$(grep -cxF 'Continue previous conversation? [Y/n] ' <<< "$output")" "a crit of 80 keeps [Y/n] at 70" || return 1
-    assert_eq "$(_warn_warning 70)" "$(grep -F 'last context reading' <<< "$output")" "a crit of 80 prints the warn line at 70" || return 1
-    assert_output_contains "$output" "--resume " "Enter under a crit of 80 resumes at 70" || return 1
-    _stamp_context rot-crit-knob 100
-    output=$(CS_NERD_FONTS=0 CS_STATUSLINE_CTX_WARN='' CS_STATUSLINE_CTX_CRIT=101 "$CS_BIN" rot-crit-knob <<< "" 2>&1) || true
-    assert_eq "1" "$(grep -cxF 'Continue previous conversation? [Y/n] ' <<< "$output")" "a crit of 101 never fires, even at 100" || return 1
-    assert_eq "$(_warn_warning 100)" "$(grep -F 'last context reading' <<< "$output")" "a crit of 101 leaves 100 a warn reading" || return 1
-    _stamp_context rot-crit-knob 70
-    output=$(CS_NERD_FONTS=0 CS_STATUSLINE_CTX_CRIT=hot "$CS_BIN" rot-crit-knob <<< "" 2>&1) || true
-    assert_eq "1" "$(grep -cxF 'Continue previous conversation? [y/N] ' <<< "$output")" "a word falls back to the default 60" || return 1
 }
 
 # With a handoff pending at crit, the fresh conversation the default starts is
@@ -1060,7 +1110,7 @@ test_spawned_launch_at_crit_context_still_resumes() {
     id=$(awk '/^claude_session_id:/ { print $2; exit }' "$dir/.cs/local/state")
     mkdir -p "$CS_SESSIONS_ROOT/.spawn"
     printf 'feedfacefeedfacefeedfacefeedface\nspawner\ndo the thing\n' > "$CS_SESSIONS_ROOT/.spawn/rot-crit-spawn.seed"
-    output=$(CS_SPAWN_TOKEN=feedfacefeedfacefeedfacefeedface CS_STATUSLINE_CTX_CRIT='' \
+    output=$(CS_SPAWN_TOKEN=feedfacefeedfacefeedfacefeedface \
         "$CS_BIN" rot-crit-spawn </dev/null 2>&1) || true
     assert_output_not_contains "$output" "last context reading" "an unattended launch warns nothing" || return 1
     assert_output_contains "$output" "--resume $id" "a spawned launch at 70% resumes" || return 1
@@ -1087,7 +1137,7 @@ test_resume_flag_at_crit_context_resumes_without_asking() {
     _pin_session_color "$dir" blue
     _stamp_context rot-resume-crit 70
     id=$(awk '/^claude_session_id:/ { print $2; exit }' "$dir/.cs/local/state")
-    output=$(CS_STATUSLINE_CTX_CRIT='' "$CS_BIN" rot-resume-crit --resume </dev/null 2>&1) || true
+    output=$("$CS_BIN" rot-resume-crit --resume </dev/null 2>&1) || true
     _assert_unattended_resume_launch "$output" "--name rot-resume-crit --resume $id /color blue"
 }
 
@@ -1097,12 +1147,12 @@ test_resume_flag_below_warn_keeps_color_and_finish() {
     _pin_session_color "$dir" blue
     _stamp_context rot-resume-low 20
     id=$(awk '/^claude_session_id:/ { print $2; exit }' "$dir/.cs/local/state")
-    output=$(CS_STATUSLINE_CTX_WARN='' "$CS_BIN" rot-resume-low --resume </dev/null 2>&1) || true
+    output=$("$CS_BIN" rot-resume-low --resume </dev/null 2>&1) || true
     _assert_unattended_resume_launch "$output" "--name rot-resume-low --resume $id /color blue" || return 1
     "$CS_BIN" rot-resume-low@fix-auth </dev/null >/dev/null 2>&1 \
         || { echo "  FAIL: could not create the feature for -finish"; return 1; }
     _stamp_context rot-resume-low 70
-    output=$(CS_STATUSLINE_CTX_CRIT='' "$CS_BIN" rot-resume-low -finish fix-auth --resume </dev/null 2>&1) || true
+    output=$("$CS_BIN" rot-resume-low -finish fix-auth --resume </dev/null 2>&1) || true
     _assert_unattended_resume_launch "$output" "--name rot-resume-low --resume $id /finish fix-auth"
 }
 
@@ -1124,7 +1174,7 @@ test_resume_flag_leaves_own_handoff_pending_and_disarms_marker() {
     id=$(awk '/^claude_session_id:/ { print $2; exit }' "$dir/.cs/local/state")
     _seed_handoff "$dir" "2026-07-16-test.md" "unconsumed" "$id"
     printf '2026-07-16-test.md\n' > "$dir/.cs/local/pending-handoff"
-    output=$(CS_STATUSLINE_CTX_CRIT='' "$CS_BIN" rot-resume-handoff --resume </dev/null 2>&1) || true
+    output=$("$CS_BIN" rot-resume-handoff --resume </dev/null 2>&1) || true
     _assert_unattended_resume_launch "$output" "--name rot-resume-handoff --resume $id /color blue" || return 1
     assert_eq "status: unconsumed" "$(grep '^status:' "$dir/.cs/handoffs/2026-07-16-test.md")" \
         "--resume leaves the handoff unconsumed" || return 1
@@ -1148,7 +1198,7 @@ test_resume_flag_from_session_directory_resumes() {
     _pin_session_color "$dir" blue
     _stamp_context rot-resume-dot 70
     id=$(awk '/^claude_session_id:/ { print $2; exit }' "$dir/.cs/local/state")
-    output=$(cd "$dir" && CS_STATUSLINE_CTX_CRIT='' "$CS_BIN" . --resume </dev/null 2>&1) || true
+    output=$(cd "$dir" && "$CS_BIN" . --resume </dev/null 2>&1) || true
     _assert_unattended_resume_launch "$output" "--name rot-resume-dot --resume $id /color blue"
 }
 
@@ -1277,7 +1327,7 @@ SCRIPT
 # and either takes the default, so each launch runs on past the card.
 _pty_launch() {  # theme, session
     ( export CS_TERM_THEME="$1" CS_NERD_FONTS=0
-      unset NO_COLOR CS_STATUSLINE_CTX_WARN CS_STATUSLINE_CTX_CRIT
+      unset NO_COLOR
       _pty_run "$CS_BIN" "$2" 2>&1 ) | tr -d '\r'
 }
 
@@ -1789,11 +1839,17 @@ run_test test_esc_at_continue_prompt_cancels_launch
 run_test test_card_paints_the_context_figure_in_the_status_lines_inks
 run_test test_enter_at_crit_context_starts_a_fresh_conversation
 run_test test_y_at_crit_context_resumes
+run_test test_resume_marks_rotate
+run_test test_resume_marks_ok
+run_test test_resume_marks_other_conversation
+run_test test_resume_marks_heads_up
+run_test test_resume_marks_forced
+run_test test_resume_marks_off
+run_test test_resume_rotation_disabled
 run_test test_warn_context_keeps_resume_as_the_default
 run_test test_handoff_menu_at_warn_context_keeps_resume_as_the_default
 run_test test_enter_at_crit_context_disarms_an_orphaned_marker
 run_test test_crit_context_starts_at_the_status_lines_default_threshold
-run_test test_crit_context_follows_the_status_line_knob
 run_test test_handoff_menu_at_crit_context_defaults_to_the_bound_conversations_handoff
 run_test test_handoff_menu_at_crit_context_leaves_another_conversations_handoff_waiting
 run_test test_spawned_launch_at_crit_context_still_resumes
@@ -2784,13 +2840,16 @@ run_test test_marker_with_a_backslash_path_is_rejected
 _delivery_line() {  # notice text
     jq -nc --arg c "$1" '{type: "attachment", attachment: {type: "async_hook_response", processId: "async_hook_1", hookName: "Stop", hookEvent: "Stop", response: {hookSpecificOutput: {hookEventName: "Stop", additionalContext: $c}}}}'
 }
-_stop_with_ctx() {  # ctx-pct-or-empty, session_id
+_seed_ctx() {  # verdict and count, session_id
     if [ -n "$1" ]; then
-        printf '%s\n' "$1" > "$CLAUDE_SESSION_META_DIR/local/context-pct"
-        printf '1700000000 %s\n' "$1" > "$CLAUDE_SESSION_META_DIR/local/context-pct.at"
+        printf '%s 168000 228000 328000 400000 %s\n' "$1" "$2" > "$CLAUDE_SESSION_META_DIR/local/context-marks"
     else
-        rm -f "$CLAUDE_SESSION_META_DIR/local/context-pct"
+        rm -f "$CLAUDE_SESSION_META_DIR/local/context-marks"
     fi
+}
+
+_stop_with_ctx() {  # verdict and count, session_id
+    _seed_ctx "$1" "$2" || return 1
     # Claude Code names the conversation's transcript in the Stop input and,
     # when it delivers a notice with the next prompt, records it there as an
     # attachment carrying the text. Modelled here, so every notice this helper
@@ -2805,77 +2864,69 @@ _stop_with_ctx() {  # ctx-pct-or-empty, session_id
 }
 
 # The two context notices stop-notices.sh hands the model, whole.
-_nudge_text() {  # reading, optional conversation and delivery number
-    printf 'Context was at %s%% when your previous turn ended, so consider rotating this conversation; this note is carried over with the request below. Tell the user in one line, then answer the request. Once it is answered, or before it if it is large enough to need the headroom, invoke the rotate skill with argument --nudge=%s.1700000000.%s to distill a handoff and arm it; the user then runs /clear to continue in a fresh conversation, without leaving Claude Code. Sent once for this conversation; if now is a bad time, simply continue.' "$1" "${2:-$UUID_A}" "${3:-1}"
+_warning_text() {  # reading, heads-up and rotate in thousands
+    local reading=$1 warning=$2 mark=$3
+    printf '%s' "Context was at ${reading}k tokens when your previous turn ended, past the comfortable-headroom mark (${warning}k); this note is carried over with the request below. Tell the user in one line, so they can steer toward a natural stopping point or plan a rotation, then answer the request; the rotate nudge follows at ${mark}k tokens. Sent once for this conversation; no other action is needed."
 }
-_warning_text() {  # reading, nudge threshold
-    printf 'Context was at %s%% when your previous turn ended, past the comfortable-headroom mark; this note is carried over with the request below. Tell the user in one line, so they can steer toward a natural stopping point or plan a rotation, then answer the request; the rotate nudge follows at %s%%. Sent once for this conversation; no other action is needed.' "$1" "$2"
+
+_assert_nudge() {  # output, uuid, delivery, tokens, mark, verdict, transcript
+    local path=${7:-$CLAUDE_SESSION_DIR/transcript-$2.jsonl} offset
+    # _stop_with_ctx appends the delivery after Stop takes the snapshot.
+    if [ -n "${7:-}" ]; then offset=$(perl -ne '$n += length if /\n$/; END { print $n || 0 }' "$path")
+    else offset=$(sed '$d' "$path" | wc -c); fi
+    local notice token epoch record expected identity reading mark pattern
+    notice=$(stop_notice_text "$1") || return 1
+    token=${notice#*--nudge=}
+    token=${token%% *}
+    pattern="^$2[.][1-9][0-9]*[.]$3$"
+    [[ $token =~ $pattern ]] || { echo "  FAIL: expected nudge token for $2 delivery $3"; return 1; }
+    epoch=${token%.*}
+    epoch=${epoch#*.}
+    record="$CLAUDE_SESSION_META_DIR/local/rotate-nudge.$token.json"
+    identity=$(perl -e 'print join ":", (stat $ARGV[0])[0,1]' "$path") || return 1
+    expected=$(jq -ncS --arg s "$2" --arg t "$path" --arg i "$identity" --argjson n "${offset}" \
+        --argjson c "$4" --argjson m "$5" --argjson e "$epoch" \
+        '{session_id:$s,transcript_path:$t,identity:$i,offset:$n,tokens:$c,mark:$m,epoch:$e}') || return 1
+    assert_eq "$expected" "$(jq -cS . "$record")" "snapshot at Stop" || return 1
+    reading=$(($4 / 1000))
+    mark=$(($5 / 1000))
+    if [ "$6" = forced ]; then
+        expected="Context was at ${reading}k tokens when your previous turn ended, past this conversation's last safe mark for a handoff (${mark}k), so consider rotating this conversation now; this note is carried over with the request below. Tell the user in one line, then invoke the rotate skill with argument --nudge=$token before any other large step, to distill a handoff and arm it; the user then runs /clear to continue in a fresh conversation, without leaving Claude Code. Sent once for this conversation."
+    else
+        expected="Context was at ${reading}k tokens when your previous turn ended, past this conversation's rotate mark (${mark}k), so consider rotating this conversation; this note is carried over with the request below. Tell the user in one line, then answer the request. Once it is answered, or before it if it is large enough to need the headroom, invoke the rotate skill with argument --nudge=$token to distill a handoff and arm it; the user then runs /clear to continue in a fresh conversation, without leaving Claude Code. Sent once for this conversation; if now is a bad time, simply continue."
+    fi
+    assert_eq "$expected" "$notice" "complete $6 notice" || return 1
 }
 
 test_nudge_fires_once_at_threshold() {
     _rot_hook_session "rot-nudge"
     local out
-    out=$(_stop_with_ctx 60 "$UUID_A") || return 1
-    assert_eq "$(_nudge_text 60)" "$(stop_notice_text "$out")" \
-        "the nudge names the reading and the rotate skill, as additionalContext" || return 1
+    out=$(_stop_with_ctx "rotate 240000" "$UUID_A") || return 1
+    _assert_nudge "$out" "$UUID_A" 1 240000 228000 rotate || return 1
+    assert_eq stop "$(< "$CLAUDE_SESSION_META_DIR/local/ctx-notice.rotate.$UUID_A")" "Stop claim" || return 1
     assert_eq "$UUID_A" "$(cat "$CLAUDE_SESSION_META_DIR/local/rotate-nudged" | tr -d '[:space:]')" \
         "cursor records the nudged conversation" || return 1
-    out=$(_stop_with_ctx 85 "$UUID_A") || return 1
+    out=$(_stop_with_ctx "rotate 310000" "$UUID_A") || return 1
     assert_eq "" "$out" "same conversation must not be nudged twice" || return 1
 }
 
 test_nudge_rearms_for_new_conversation() {
     _rot_hook_session "rot-nudge-rearm"
-    _stop_with_ctx 65 "$UUID_A" >/dev/null || return 1
+    _stop_with_ctx "rotate 245000" "$UUID_A" >/dev/null || return 1
     local out
-    out=$(_stop_with_ctx 65 "$UUID_B") || return 1
-    assert_eq "$(_nudge_text 65 "$UUID_B")" "$(stop_notice_text "$out")" "new conversation UUID re-arms the nudge" || return 1
+    out=$(_stop_with_ctx "rotate 245000" "$UUID_B") || return 1
+    _assert_nudge "$out" "$UUID_B" 1 245000 228000 rotate || return 1
 }
 
 test_nudge_silent_below_threshold_and_without_signal() {
     _rot_hook_session "rot-nudge-quiet"
     local out
-    out=$(_stop_with_ctx 59 "$UUID_A") || return 1
-    assert_eq "$(_warning_text 59 60)" "$(stop_notice_text "$out")" "59 warns and does not nudge at the default threshold" || return 1
+    out=$(_stop_with_ctx "heads-up 227000" "$UUID_A") || return 1
+    assert_eq "$(_warning_text 227 168 228)" "$(stop_notice_text "$out")" "heads-up warns without nudging" || return 1
     out=$(_stop_with_ctx "" "$UUID_A") || return 1
-    assert_eq "" "$out" "missing context-pct must never nudge" || return 1
-    out=$(_stop_with_ctx "hot" "$UUID_A") || return 1
-    assert_eq "" "$out" "non-numeric context-pct must never nudge" || return 1
-}
-
-test_nudge_threshold_override() {
-    _rot_hook_session "rot-nudge-env"
-    export CS_ROTATE_NUDGE_CTX=90
-    local out
-    out=$(_stop_with_ctx 85 "$UUID_A") || { unset CS_ROTATE_NUDGE_CTX; return 1; }
-    # 85 lands in the warning band, whose copy promises the nudge. The promise
-    # is the effective threshold or it is a lie: a literal cannot pass here.
-    assert_eq "$(_warning_text 85 90)" "$(stop_notice_text "$out")" \
-        "85 under a 90 override warns, promising the nudge at the overridden threshold" || { unset CS_ROTATE_NUDGE_CTX; return 1; }
-    out=$(_stop_with_ctx 90 "$UUID_A") || { unset CS_ROTATE_NUDGE_CTX; return 1; }
-    unset CS_ROTATE_NUDGE_CTX
-    assert_eq "$(_nudge_text 90)" "$(stop_notice_text "$out")" "90 at a 90 override nudges" || return 1
-    # A non-numeric override falls back to the default, so the fallback is only
-    # pinned by readings that straddle it: 80 would pass under any default at or
-    # below 80, including the 80 this branch replaced.
-    _rot_hook_session "rot-nudge-env2"
-    export CS_ROTATE_NUDGE_CTX=banana
-    out=$(_stop_with_ctx 60 "$UUID_B") || { unset CS_ROTATE_NUDGE_CTX; return 1; }
-    assert_eq "$(_nudge_text 60 "$UUID_B")" "$(stop_notice_text "$out")" "non-numeric override falls back to 60" || { unset CS_ROTATE_NUDGE_CTX; return 1; }
-    _rot_hook_session "rot-nudge-env3"
-    out=$(_stop_with_ctx 59 "$UUID_A") || { unset CS_ROTATE_NUDGE_CTX; return 1; }
-    unset CS_ROTATE_NUDGE_CTX
-    if grep -q "rotate skill" <<< "$out"; then
-        echo "  FAIL: 59 under the 60 fallback must not nudge"
-        return 1
-    fi
-    # Twenty digits wrap past 64 bits to a huge positive number, which would
-    # silence the nudge for good; the override must fall back instead.
-    _rot_hook_session "rot-nudge-env4"
-    export CS_ROTATE_NUDGE_CTX=99999999999999999999
-    out=$(_stop_with_ctx 60 "$UUID_B") || { unset CS_ROTATE_NUDGE_CTX; return 1; }
-    unset CS_ROTATE_NUDGE_CTX
-    assert_eq "$(_nudge_text 60 "$UUID_B")" "$(stop_notice_text "$out")" "a 64-bit-overflowing override falls back to 60" || return 1
+    assert_eq "" "$out" "missing marks must never nudge" || return 1
+    out=$(_stop_with_ctx "rotate hot" "$UUID_A") || return 1
+    assert_eq "" "$out" "non-numeric tokens must never nudge" || return 1
 }
 
 # The two Stop hooks run side by side: stop-blocks.sh drains, and
@@ -2887,13 +2938,13 @@ test_nudge_yields_to_queue_drain() {
     printf 'task one\n' > "$CLAUDE_SESSION_META_DIR/local/queue/0000000001-seed"
     printf 'armed\n' > "$CLAUDE_SESSION_META_DIR/local/queue.state"
     local out
-    out=$(_stop_with_ctx 80 "$UUID_A") || return 1
+    out=$(_stop_with_ctx "rotate 290000" "$UUID_A") || return 1
     assert_eq "" "$out" "the nudge yields to an armed queue" || return 1
     out=$(echo "{\"session_id\":\"$UUID_A\"}" | bash "$HOOKS_DIR/stop-blocks.sh") || return 1
     assert_eq "block" "$(jq -r '.decision' <<< "$out")" "the drain takes the turn" || return 1
     assert_output_contains "$(jq -r '.reason' <<< "$out")" "^cs task queue: starting a walk-away run" "queue owns the turn loop" || return 1
     assert_eq "draining" "$(tr -d '[:space:]' < "$CLAUDE_SESSION_META_DIR/local/queue.state")" "the drain started" || return 1
-    out=$(_stop_with_ctx 80 "$UUID_A") || return 1
+    out=$(_stop_with_ctx "rotate 290000" "$UUID_A") || return 1
     assert_eq "" "$out" "the nudge yields to a draining queue" || return 1
     assert_file_not_exists "$CLAUDE_SESSION_META_DIR/local/rotate-nudged" "a yielded nudge spends no cursor" || return 1
 }
@@ -2901,7 +2952,6 @@ test_nudge_yields_to_queue_drain() {
 run_test test_nudge_fires_once_at_threshold
 run_test test_nudge_rearms_for_new_conversation
 run_test test_nudge_silent_below_threshold_and_without_signal
-run_test test_nudge_threshold_override
 run_test test_nudge_yields_to_queue_drain
 
 # ============================================================================
@@ -3137,132 +3187,119 @@ run_test test_launch_grep_scoped_to_frontmatter_and_body_survives_consumption
 # Cycle 8: context warning (Stop hook, [warn, nudge) band)
 # ============================================================================
 
-# 40 rather than a comfortable interior reading: the band's lower edge is
-# inclusive, and only a case sitting exactly on it separates `-ge` from `-gt`.
 test_ctx_warning_fires_once_in_band() {
     _rot_hook_session "rot-warn"
     local out
-    out=$(_stop_with_ctx 40 "$UUID_A") || return 1
-    assert_eq "$(_warning_text 40 60)" "$(stop_notice_text "$out")" \
+    out=$(_stop_with_ctx "heads-up 180000" "$UUID_A") || return 1
+    assert_eq "$(_warning_text 180 168 228)" "$(stop_notice_text "$out")" \
         "the warning names the reading and promises the nudge at its real threshold, as additionalContext" || return 1
     assert_eq "$UUID_A" "$(cat "$CLAUDE_SESSION_META_DIR/local/ctx-warned" | tr -d '[:space:]')" \
         "cursor records the warned conversation" || return 1
-    out=$(_stop_with_ctx 40 "$UUID_A") || return 1
+    out=$(_stop_with_ctx "heads-up 180000" "$UUID_A") || return 1
     assert_eq "" "$out" "same conversation must not be warned twice" || return 1
 }
 
 test_ctx_warning_rearms_for_new_conversation() {
     _rot_hook_session "rot-warn-rearm"
-    _stop_with_ctx 55 "$UUID_A" >/dev/null || return 1
+    _stop_with_ctx "heads-up 210000" "$UUID_A" >/dev/null || return 1
     local out
-    out=$(_stop_with_ctx 55 "$UUID_B") || return 1
-    assert_eq "$(_warning_text 55 60)" "$(stop_notice_text "$out")" "new conversation UUID re-arms the warning" || return 1
+    out=$(_stop_with_ctx "heads-up 210000" "$UUID_B") || return 1
+    assert_eq "$(_warning_text 210 168 228)" "$(stop_notice_text "$out")" "new conversation UUID re-arms the warning" || return 1
 }
 
 test_ctx_warning_silent_below_band() {
     _rot_hook_session "rot-warn-low"
     local out
-    out=$(_stop_with_ctx 39 "$UUID_A") || return 1
-    assert_eq "" "$out" "39 must not warn at default threshold" || return 1
+    out=$(_stop_with_ctx "ok 150000" "$UUID_A") || return 1
+    assert_eq "" "$out" "ok stays silent" || return 1
 }
 
 test_ctx_warning_yields_to_nudge_at_high_ctx() {
     _rot_hook_session "rot-warn-high"
     local out
-    out=$(_stop_with_ctx 80 "$UUID_A") || return 1
-    assert_eq "$(_nudge_text 80)" "$(stop_notice_text "$out")" "nudge owns readings at its threshold, alone" || return 1
-    out=$(_stop_with_ctx 85 "$UUID_A") || return 1
+    out=$(_stop_with_ctx "rotate 290000" "$UUID_A") || return 1
+    _assert_nudge "$out" "$UUID_A" 1 290000 228000 rotate || return 1
+    out=$(_stop_with_ctx "rotate 310000" "$UUID_A") || return 1
     assert_eq "" "$out" "after the nudge, neither the warning nor the nudge fires" || return 1
-}
-
-test_ctx_warning_threshold_override() {
-    _rot_hook_session "rot-warn-env"
-    export CS_CTX_WARN_CTX=50
-    local out
-    out=$(_stop_with_ctx 45 "$UUID_A") || { unset CS_CTX_WARN_CTX; return 1; }
-    assert_eq "" "$out" "45 under a 50 override must not warn" || { unset CS_CTX_WARN_CTX; return 1; }
-    out=$(_stop_with_ctx 50 "$UUID_A") || { unset CS_CTX_WARN_CTX; return 1; }
-    unset CS_CTX_WARN_CTX
-    assert_eq "$(_warning_text 50 60)" "$(stop_notice_text "$out")" "50 at a 50 override warns" || return 1
-    _rot_hook_session "rot-warn-env2"
-    export CS_CTX_WARN_CTX=banana
-    out=$(_stop_with_ctx 40 "$UUID_B") || { unset CS_CTX_WARN_CTX; return 1; }
-    unset CS_CTX_WARN_CTX
-    assert_eq "$(_warning_text 40 60)" "$(stop_notice_text "$out")" "non-numeric override falls back to 40" || return 1
 }
 
 test_ctx_warning_escalates_to_nudge_same_conversation() {
     _rot_hook_session "rot-warn-escalate"
     local out
-    out=$(_stop_with_ctx 55 "$UUID_A") || return 1
-    assert_eq "$(_warning_text 55 60)" "$(stop_notice_text "$out")" "warning fires first at 55" || return 1
-    out=$(_stop_with_ctx 80 "$UUID_A") || return 1
-    assert_eq "$(_nudge_text 80)" "$(stop_notice_text "$out")" "the 80 reading belongs to the nudge alone" || return 1
+    out=$(_stop_with_ctx "heads-up 210000" "$UUID_A") || return 1
+    assert_eq "$(_warning_text 210 168 228)" "$(stop_notice_text "$out")" "heads-up first" || return 1
+    out=$(_stop_with_ctx "rotate 290000" "$UUID_A") || return 1
+    _assert_nudge "$out" "$UUID_A" 1 290000 228000 rotate || return 1
 }
 
 test_ctx_warning_band_edges() {
     _rot_hook_session "rot-warn-edges"
     local out
-    out=$(_stop_with_ctx 59 "$UUID_A") || return 1
-    assert_eq "$(_warning_text 59 60)" "$(stop_notice_text "$out")" "59 is inside the band" || return 1
+    out=$(_stop_with_ctx "heads-up 227000" "$UUID_A") || return 1
+    assert_eq "$(_warning_text 227 168 228)" "$(stop_notice_text "$out")" "heads-up selects warning" || return 1
     _rot_hook_session "rot-warn-edge60"
-    out=$(_stop_with_ctx 60 "$UUID_B") || return 1
-    assert_eq "$(_nudge_text 60 "$UUID_B")" "$(stop_notice_text "$out")" "the nudge owns exactly 60 under defaults" || return 1
-    out=$(_stop_with_ctx 60 "$UUID_B") || return 1
-    assert_eq "" "$out" "exactly the nudge threshold is outside the band even when the nudge is spent" || return 1
+    out=$(_stop_with_ctx "rotate 240000" "$UUID_B") || return 1
+    _assert_nudge "$out" "$UUID_B" 1 240000 228000 rotate || return 1
+    out=$(_stop_with_ctx "rotate 240000" "$UUID_B") || return 1
+    assert_eq "" "$out" "spent rotate never falls back to heads-up" || return 1
 }
 
 # A tmux-backed teammate is a full claude sharing this session directory: its
-# Stop passes the agent_id guard, reads the same stamped context-pct, and wrote
+# Stop passes the agent_id guard, reads the same context-marks, and wrote
 # its own UUID into the single-slot cursor, so the lead's next stop saw a
 # mismatch and warned again. Measured live: five "one-time" notices in a row
 # while ten teammates ran. Every conversation still gets its one notice; none
 # may cancel another's.
 test_ctx_warning_survives_an_interleaved_teammate() {
     _rot_hook_session "rot-warn-teammate"
-    _stop_with_ctx 55 "$UUID_A" >/dev/null || return 1
-    _stop_with_ctx 55 "$UUID_B" >/dev/null || return 1
+    _stop_with_ctx "heads-up 210000" "$UUID_A" >/dev/null || return 1
+    _stop_with_ctx "heads-up 210000" "$UUID_B" >/dev/null || return 1
     local out
-    out=$(_stop_with_ctx 55 "$UUID_A") || return 1
+    out=$(_stop_with_ctx "heads-up 210000" "$UUID_A") || return 1
     assert_eq "" "$out" "a teammate's warning must not re-arm the lead's" || return 1
-    out=$(_stop_with_ctx 85 "$UUID_A") || return 1
-    assert_eq "$(_nudge_text 85)" "$(stop_notice_text "$out")" "the nudge still fires once for A" || return 1
-    _stop_with_ctx 85 "$UUID_B" >/dev/null || return 1
-    out=$(_stop_with_ctx 85 "$UUID_A") || return 1
+    out=$(_stop_with_ctx "rotate 310000" "$UUID_A") || return 1
+    _assert_nudge "$out" "$UUID_A" 1 310000 228000 rotate || return 1
+    _stop_with_ctx "rotate 310000" "$UUID_B" >/dev/null || return 1
+    out=$(_stop_with_ctx "rotate 310000" "$UUID_A") || return 1
     assert_eq "" "$out" "a teammate's nudge must not re-arm the lead's" || return 1
 }
 
-# context-pct holds the LEAD's reading only (the status line writes it for the
+# context-marks holds the LEAD's reading only (the status line writes it for the
 # launched conversation alone), so a teammate acting on it announces someone
 # else's context as its own: a Sonnet teammate at 4% told its user "context is
 # at 60%" on 2026-09-05. Both tiers stay silent unless the firing claude is the
 # lead. The cursor fix of 2026-09-02 kept each conversation's notice separate;
 # this keeps the reading with the conversation it describes.
-_stop_with_ctx_as_teammate() {  # ctx-pct, session_id
-    printf '%s\n' "$1" > "$CLAUDE_SESSION_META_DIR/local/context-pct"
+_stop_with_ctx_as_teammate() {  # lead reading, teammate session_id
+    _seed_ctx "$1" "$UUID_A" || return 1
     echo "{\"session_id\":\"$2\"}" | CLAUDE_PID=999999 bash "$HOOKS_DIR/stop-notices.sh"
 }
 
 test_ctx_tiers_are_silent_for_a_teammate() {
     _rot_hook_session "rot-ctx-teammate"
     local out
-    out=$(_stop_with_ctx_as_teammate 59 "$UUID_B") || return 1
+    out=$(_stop_with_ctx_as_teammate "heads-up 227000" "$UUID_B") || return 1
     assert_eq "" "$out" "a teammate must not be warned with the lead's reading" || return 1
     if grep -qx "$UUID_B" "$CLAUDE_SESSION_META_DIR/local/ctx-warned" 2>/dev/null; then
         echo "  FAIL: a teammate must not spend a warning cursor on the lead's reading"
         return 1
     fi
-    out=$(_stop_with_ctx_as_teammate 85 "$UUID_B") || return 1
+    out=$(_stop_with_ctx_as_teammate "rotate 310000" "$UUID_B") || return 1
     assert_eq "" "$out" "a teammate must not be nudged to rotate on the lead's reading" || return 1
     # The lead, same directory, same reading: the notice is its.
-    out=$(_stop_with_ctx 59 "$UUID_A") || return 1
-    assert_eq "$(_warning_text 59 60)" "$(stop_notice_text "$out")" "the lead is still warned" || return 1
+    out=$(_stop_with_ctx "heads-up 227000" "$UUID_A") || return 1
+    assert_eq "$(_warning_text 227 168 228)" "$(stop_notice_text "$out")" "the lead is still warned" || return 1
 }
 
 # Forced rotation ships on. A machine that has not been told so gets one
-# notice at launch, naming the threshold and the way out; after that the marker
+# notice at launch, naming the forced mark and the way out. After that the marker
 # keeps it quiet. The notice is skipped where the forcing is off, since there is
 # nothing to announce.
+_expected_force_notice() {
+    printf '%s\n' "cs now rotates a conversation on its own once it ends a turn past its forced mark, the last point that leaves room for a handoff before compaction: it writes a handoff, then counts down 20 seconds to the /clear (press Ctrl+X 1 to go now, type anything to stop it)." \
+        "To turn that off, export CS_ROTATE_DISABLE=1. Said once per machine."
+}
+
 test_force_notice_prints_once_per_machine() {
     local home="$TEST_TMPDIR/notice-home"
     mkdir -p "$home"
@@ -3271,10 +3308,7 @@ test_force_notice_prints_once_per_machine() {
         . "'"$SCRIPT_DIR"'/../lib/01-manifests.sh"
         . "'"$SCRIPT_DIR"'/../lib/75-launch.sh"
         _rotate_force_notice; _rotate_force_notice' 2>&1) || return 1
-    assert_output_contains "$out" "80%" "the notice names the threshold" || return 1
-    assert_output_contains "$out" "CS_ROTATE_FORCE_CTX=off" "and the way out" || return 1
-    [ "$(grep -c 'CS_ROTATE_FORCE_CTX=off' <<< "$out")" = "1" ] \
-        || { echo "  FAIL: the notice printed more than once"; return 1; }
+    assert_eq "$(_expected_force_notice)" "$out" "one exact notice across two launches" || return 1
     assert_file_exists "$home/.config/cs/rotate-force-notice" "the marker records it" || return 1
 }
 
@@ -3288,7 +3322,7 @@ test_force_notice_ignores_a_relative_xdg_config_home() {
         . "'"$SCRIPT_DIR"'/../lib/01-manifests.sh"
         . "'"$SCRIPT_DIR"'/../lib/75-launch.sh"
         _rotate_force_notice' 2>&1) || return 1
-    assert_output_contains "$out" "CS_ROTATE_FORCE_CTX=off" "the first launch announces the forcing" || return 1
+    assert_eq "$(_expected_force_notice)" "$out" "the first launch announces the forcing" || return 1
     assert_file_exists "$home/.config/cs/rotate-force-notice" "the marker is under ~/.config/cs" || return 1
     assert_eq "" "$(ls "$TEST_TMPDIR/a")" "nothing is written under the folder the launch ran in" || return 1
     out=$(cd "$TEST_TMPDIR/b" && HOME="$home" XDG_CONFIG_HOME=rel/cfg CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1 bash -c '
@@ -3316,10 +3350,8 @@ test_force_notice_with_no_folder_prints_and_records_nothing() {
             out=$(cd "$TEST_TMPDIR/nf" && HOME='' XDG_CONFIG_HOME=rel/cfg CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1 bash -c "$script" 2>&1) || rc=$?
         fi
         assert_eq "0" "$rc" "HOME $how: the launch goes on" || { echo "$out"; return 1; }
-        assert_eq "$(printf '%s\n' \
-            "cs now rotates a conversation on its own once it ends a turn past 80% context: it writes a handoff, then counts down 20 seconds to the /clear (press Ctrl+X 1 to go now, type anything to stop it)." \
-            "To turn that off, export CS_ROTATE_FORCE_CTX=off; to move it, set a percentage. Said once per machine." \
-            "carried on")" "$out" "HOME $how: the notice prints and nothing else is said" || return 1
+        assert_eq "$(_expected_force_notice)
+carried on" "$out" "HOME $how: the notice prints and nothing else is said" || return 1
         assert_eq "" "$(ls "$TEST_TMPDIR/nf")" "HOME $how: nothing is written under the folder the launch ran in" || return 1
     done
 }
@@ -3328,24 +3360,12 @@ test_force_notice_is_silent_when_the_forcing_is_off() {
     local home="$TEST_TMPDIR/notice-off"
     mkdir -p "$home"
     local out
-    out=$(HOME="$home" XDG_CONFIG_HOME="$home/.config" CS_ROTATE_FORCE_CTX=off bash -c '
+    out=$(HOME="$home" XDG_CONFIG_HOME="$home/.config" CS_ROTATE_DISABLE=1 CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1 bash -c '
         . "'"$SCRIPT_DIR"'/../lib/01-manifests.sh"
         . "'"$SCRIPT_DIR"'/../lib/75-launch.sh"
         _rotate_force_notice' 2>&1) || return 1
-    [ -z "$out" ] || { echo "  FAIL: a machine with the forcing off was told about it: $out"; return 1; }
-    [ ! -f "$home/.config/cs/rotate-force-notice" ] \
-        || { echo "  FAIL: a marker was written with nothing to announce"; return 1; }
-}
-
-test_force_notice_names_an_overridden_threshold() {
-    local home="$TEST_TMPDIR/notice-override"
-    mkdir -p "$home"
-    local out
-    out=$(HOME="$home" XDG_CONFIG_HOME="$home/.config" CS_ROTATE_FORCE_CTX=55 CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1 bash -c '
-        . "'"$SCRIPT_DIR"'/../lib/01-manifests.sh"
-        . "'"$SCRIPT_DIR"'/../lib/75-launch.sh"
-        _rotate_force_notice' 2>&1) || return 1
-    assert_output_contains "$out" "55%" "the notice quotes the threshold in force" || return 1
+    assert_eq "" "$out" "rotation disabled" || return 1
+    assert_not_exists "$home/.config/cs/rotate-force-notice" "disabled rotation leaves the marker unspent" || return 1
 }
 
 # The rotate mod is a function-hooks plugin, so without the loader flag no
@@ -3368,28 +3388,6 @@ test_force_notice_is_silent_when_function_hooks_are_off() {
     [ -z "$out" ] || { echo "  FAIL: flag 0: announced a rotation the mod cannot run: $out"; return 1; }
     [ ! -f "$home/.config/cs/rotate-force-notice" ] \
         || { echo "  FAIL: the marker was spent with nothing to announce"; return 1; }
-}
-
-# Both readers of CS_ROTATE_FORCE_CTX must agree on every spelling, and the
-# mod's trims only the ends: "1 5" is a typo, so the default, not fifteen.
-test_force_threshold_trims_only_the_ends_like_the_mod() {
-    local got
-    got=$(CS_ROTATE_FORCE_CTX="1 5" bash -c '. "'"$SCRIPT_DIR"'/../lib/75-launch.sh"; _rotate_force_threshold')
-    assert_eq "80" "$got" "an inner space is a typo, read as the default" || return 1
-    got=$(CS_ROTATE_FORCE_CTX=" 55 " bash -c '. "'"$SCRIPT_DIR"'/../lib/75-launch.sh"; _rotate_force_threshold')
-    assert_eq "55" "$got" "outer whitespace is trimmed" || return 1
-    got=$(CS_ROTATE_FORCE_CTX=" off" bash -c '. "'"$SCRIPT_DIR"'/../lib/75-launch.sh"; _rotate_force_threshold')
-    assert_eq "" "$got" "off survives outer whitespace" || return 1
-}
-
-# Like the mod, a whole number past 100 is the default, not a threshold no
-# turn can reach; 100 itself is the top of the range.
-test_force_threshold_past_100_is_the_default_like_the_mod() {
-    local got
-    got=$(CS_ROTATE_FORCE_CTX="150" bash -c '. "'"$SCRIPT_DIR"'/../lib/75-launch.sh"; _rotate_force_threshold')
-    assert_eq "80" "$got" "150 reads as the default" || return 1
-    got=$(CS_ROTATE_FORCE_CTX="100" bash -c '. "'"$SCRIPT_DIR"'/../lib/75-launch.sh"; _rotate_force_threshold')
-    assert_eq "100" "$got" "100 is kept" || return 1
 }
 
 # The notice is only worth anything if a launch prints it: the unit tests above
@@ -3418,18 +3416,14 @@ run_test test_force_notice_prints_once_per_machine
 run_test test_force_notice_ignores_a_relative_xdg_config_home
 run_test test_force_notice_with_no_folder_prints_and_records_nothing
 run_test test_force_notice_is_silent_when_the_forcing_is_off
-run_test test_force_notice_names_an_overridden_threshold
 run_test test_force_notice_is_silent_when_function_hooks_are_off
-run_test test_force_threshold_trims_only_the_ends_like_the_mod
-run_test test_force_threshold_past_100_is_the_default_like_the_mod
 run_test test_launch_prints_the_force_notice_once_and_only_with_hooks_on
 run_test test_ctx_warning_fires_once_in_band
 run_test test_ctx_tiers_are_silent_for_a_teammate
 
 # A Stop whose input names a transcript, as Claude Code's does.
-_stop_with_ctx_and_transcript() {  # ctx-pct, session_id, transcript path
-    printf '1700000000 %s\n' "$1" > "$CLAUDE_SESSION_META_DIR/local/context-pct.at"
-    printf '%s\n' "$1" > "$CLAUDE_SESSION_META_DIR/local/context-pct"
+_stop_with_ctx_and_transcript() {  # verdict and count, session_id, transcript
+    _seed_ctx "$1" "$2" || return 1
     jq -nc --arg s "$2" --arg t "$3" '{session_id: $s, transcript_path: $t}' | bash "$HOOKS_DIR/stop-notices.sh"
 }
 
@@ -3441,13 +3435,13 @@ test_nudge_is_repeated_once_when_the_transcript_does_not_record_it() {
     _rot_hook_session "rot-nudge-again"
     local t="$TEST_TMPDIR/transcript-unrecorded.jsonl" out
     : > "$t"
-    out=$(_stop_with_ctx_and_transcript 70 "$UUID_A" "$t") || return 1
-    assert_eq "$(_nudge_text 70)" "$(stop_notice_text "$out")" "the first nudge goes out" || return 1
-    out=$(_stop_with_ctx_and_transcript 85 "$UUID_A" "$t") || return 1
-    assert_eq "$(_nudge_text 85 "$UUID_A" 2)" "$(stop_notice_text "$out")" "a second Stop still over the threshold repeats the nudge once" || return 1
+    out=$(_stop_with_ctx_and_transcript "rotate 260000" "$UUID_A" "$t") || return 1
+    _assert_nudge "$out" "$UUID_A" 1 260000 228000 rotate "$t" || return 1
+    out=$(_stop_with_ctx_and_transcript "rotate 310000" "$UUID_A" "$t") || return 1
+    _assert_nudge "$out" "$UUID_A" 2 310000 228000 rotate "$t" || return 1
     assert_eq "$UUID_A
 $UUID_A again" "$(cat "$CLAUDE_SESSION_META_DIR/local/rotate-nudged")" "the cursor records the repeat" || return 1
-    out=$(_stop_with_ctx_and_transcript 90 "$UUID_A" "$t") || return 1
+    out=$(_stop_with_ctx_and_transcript "rotate 320000" "$UUID_A" "$t") || return 1
     assert_eq "" "$out" "a third Stop is silent" || return 1
 }
 
@@ -3455,12 +3449,12 @@ test_nudge_is_not_repeated_once_the_transcript_records_it() {
     _rot_hook_session "rot-nudge-recorded"
     local t="$TEST_TMPDIR/transcript.jsonl" out
     : > "$t"
-    out=$(_stop_with_ctx_and_transcript 65 "$UUID_A" "$t") || return 1
-    assert_eq "$(_nudge_text 65)" "$(stop_notice_text "$out")" "the first nudge goes out" || return 1
+    out=$(_stop_with_ctx_and_transcript "rotate 245000" "$UUID_A" "$t") || return 1
+    _assert_nudge "$out" "$UUID_A" 1 245000 228000 rotate "$t" || return 1
     # Claude Code records a delivered notice in the transcript as an
     # async_hook_response attachment carrying the hook's output.
     _delivery_line "$(stop_notice_text "$out")" >> "$t"
-    out=$(_stop_with_ctx_and_transcript 85 "$UUID_A" "$t") || return 1
+    out=$(_stop_with_ctx_and_transcript "rotate 310000" "$UUID_A" "$t") || return 1
     assert_eq "" "$out" "a recorded nudge is not repeated" || return 1
     assert_eq "$UUID_A" "$(cat "$CLAUDE_SESSION_META_DIR/local/rotate-nudged")" "the cursor holds the one send" || return 1
 }
@@ -3472,12 +3466,12 @@ test_nudge_is_repeated_when_only_a_message_holds_its_words() {
     _rot_hook_session "rot-nudge-quoted"
     local t="$TEST_TMPDIR/transcript-quoted.jsonl" out
     : > "$t"
-    out=$(_stop_with_ctx_and_transcript 70 "$UUID_A" "$t") || return 1
-    assert_eq "$(_nudge_text 70)" "$(stop_notice_text "$out")" "the first nudge goes out" || return 1
+    out=$(_stop_with_ctx_and_transcript "rotate 260000" "$UUID_A" "$t") || return 1
+    _assert_nudge "$out" "$UUID_A" 1 260000 228000 rotate "$t" || return 1
     jq -nc --arg c "$(stop_notice_text "$out")" '{type: "user", message: {role: "user", content: ("you said: " + $c)}}' >> "$t"
     jq -nc --arg c "$(cat "$HOOKS_DIR/stop-notices.sh")" '{type: "user", message: {role: "user", content: [{type: "tool_result", content: $c}]}}' >> "$t"
-    out=$(_stop_with_ctx_and_transcript 85 "$UUID_A" "$t") || return 1
-    assert_eq "$(_nudge_text 85 "$UUID_A" 2)" "$(stop_notice_text "$out")" "a quoted nudge is no delivery" || return 1
+    out=$(_stop_with_ctx_and_transcript "rotate 310000" "$UUID_A" "$t") || return 1
+    _assert_nudge "$out" "$UUID_A" 2 310000 228000 rotate "$t" || return 1
     assert_eq "$UUID_A
 $UUID_A again" "$(cat "$CLAUDE_SESSION_META_DIR/local/rotate-nudged")" "the cursor records the repeat" || return 1
 }
@@ -3486,20 +3480,20 @@ test_ctx_warning_is_repeated_once_when_the_transcript_does_not_record_it() {
     _rot_hook_session "rot-warn-again"
     local t="$TEST_TMPDIR/transcript.jsonl" out
     : > "$t"
-    out=$(_stop_with_ctx_and_transcript 40 "$UUID_A" "$t") || return 1
-    assert_eq "$(_warning_text 40 60)" "$(stop_notice_text "$out")" "the first warning goes out" || return 1
-    out=$(_stop_with_ctx_and_transcript 45 "$UUID_A" "$t") || return 1
-    assert_eq "$(_warning_text 45 60)" "$(stop_notice_text "$out")" "an unrecorded warning is repeated once" || return 1
+    out=$(_stop_with_ctx_and_transcript "heads-up 180000" "$UUID_A" "$t") || return 1
+    assert_eq "$(_warning_text 180 168 228)" "$(stop_notice_text "$out")" "the first warning goes out" || return 1
+    out=$(_stop_with_ctx_and_transcript "heads-up 185000" "$UUID_A" "$t") || return 1
+    assert_eq "$(_warning_text 185 168 228)" "$(stop_notice_text "$out")" "an unrecorded warning is repeated once" || return 1
     assert_eq "$UUID_A
 $UUID_A again" "$(cat "$CLAUDE_SESSION_META_DIR/local/ctx-warned")" "the cursor records the repeat" || return 1
-    out=$(_stop_with_ctx_and_transcript 50 "$UUID_A" "$t") || return 1
+    out=$(_stop_with_ctx_and_transcript "heads-up 190000" "$UUID_A" "$t") || return 1
     assert_eq "" "$out" "a third Stop is silent" || return 1
     # A recorded first send: no repeat.
     _rot_hook_session "rot-warn-recorded"
     : > "$t"
-    out=$(_stop_with_ctx_and_transcript 40 "$UUID_B" "$t") || return 1
+    out=$(_stop_with_ctx_and_transcript "heads-up 180000" "$UUID_B" "$t") || return 1
     _delivery_line "$(stop_notice_text "$out")" >> "$t"
-    out=$(_stop_with_ctx_and_transcript 45 "$UUID_B" "$t") || return 1
+    out=$(_stop_with_ctx_and_transcript "heads-up 185000" "$UUID_B" "$t") || return 1
     assert_eq "" "$out" "a recorded warning is not repeated" || return 1
 }
 
@@ -3515,12 +3509,12 @@ test_context_cursor_order_differs_for_the_first_send_and_the_repeat() {
     local out
     printf '%s\n' "$UUID_B" > "$CLAUDE_SESSION_META_DIR/local/rotate-nudged"
     _deny_writes "$CLAUDE_SESSION_META_DIR/local/rotate-nudged" || return 77
-    out=$(_stop_with_ctx 70 "$UUID_A" 2>/dev/null) || { _allow_writes "$CLAUDE_SESSION_META_DIR/local/rotate-nudged"; return 1; }
+    out=$(_stop_with_ctx "rotate 260000" "$UUID_A" 2>/dev/null) || { _allow_writes "$CLAUDE_SESSION_META_DIR/local/rotate-nudged"; return 1; }
     _allow_writes "$CLAUDE_SESSION_META_DIR/local/rotate-nudged"
-    assert_eq "$(_nudge_text 70)" "$(stop_notice_text "$out")" "a cursor that cannot be stamped does not cost the first notice" || return 1
+    _assert_nudge "$out" "$UUID_A" 1 260000 228000 rotate || return 1
     assert_eq "$UUID_B" "$(cat "$CLAUDE_SESSION_META_DIR/local/rotate-nudged")" "the cursor is as it was" || return 1
     _deny_writes "$CLAUDE_SESSION_META_DIR/local/rotate-nudged" || return 77
-    out=$(_stop_with_ctx 70 "$UUID_B" 2>/dev/null) || { _allow_writes "$CLAUDE_SESSION_META_DIR/local/rotate-nudged"; return 1; }
+    out=$(_stop_with_ctx "rotate 260000" "$UUID_B" 2>/dev/null) || { _allow_writes "$CLAUDE_SESSION_META_DIR/local/rotate-nudged"; return 1; }
     _allow_writes "$CLAUDE_SESSION_META_DIR/local/rotate-nudged"
     assert_eq "" "$out" "a repeat whose again line cannot be written is not sent" || return 1
     assert_eq "$UUID_B" "$(cat "$CLAUDE_SESSION_META_DIR/local/rotate-nudged")" "the cursor is still as it was" || return 1
@@ -3540,52 +3534,55 @@ _gate_fixture() {
     _rot_hook_session gate || return 1
     printf 'claude_session_id: %s\n' "$UUID_A" > "$CLAUDE_SESSION_META_DIR/local/state"
     _gate_boundary "$UUID_A" > "$TEST_TMPDIR/gate.jsonl" || return 1
-    CS_ROTATE_NUDGE_CTX=70 _stop_with_ctx_and_transcript 75 "$UUID_A" "$TEST_TMPDIR/gate.jsonl"
+    local out
+    out=$(_stop_with_ctx_and_transcript "rotate 270000" "$UUID_A" "$TEST_TMPDIR/gate.jsonl") || return 1
+    _assert_nudge "$out" "$UUID_A" 1 270000 228000 rotate "$TEST_TMPDIR/gate.jsonl" || return 1
+    gate_arg=$(stop_notice_text "$out") || return 1
+    gate_arg=--nudge=${gate_arg#*--nudge=}
+    gate_arg=${gate_arg%% *}
 }
 
 test_nudge_carries_reading() {
-    local out file="$TEST_TMPDIR/gate.jsonl" record
-    _gate_fixture > "$TEST_TMPDIR/notice" || return 1
-    out=$(cat "$TEST_TMPDIR/notice")
-    assert_eq "$(_nudge_text 75)" "$(stop_notice_text "$out")" "notice identifies its reading" || return 1
-    record="$CLAUDE_SESSION_META_DIR/local/rotate-nudge.$UUID_A.1700000000.1.json"
-    assert_eq "$(jq -nc --arg s "$UUID_A" --arg t "$file" --argjson n "$(wc -c < "$file")" \
-        '{session_id:$s,transcript_path:$t,offset:$n,pct:75,mark:70,epoch:1700000000}')" \
-        "$(jq -c '{session_id,transcript_path,offset,pct,mark,epoch}' "$record")" "snapshot at Stop" || return 1
+    _gate_fixture || return 1
 }
 
 test_nudge_gate_mark() {
-    local arg="--nudge=$UUID_A.1700000000.1" pct
-    _gate_fixture >/dev/null || return 1
-    pct="$CLAUDE_SESSION_META_DIR/local/context-pct"
-    echo 69 > "$pct"
-    echo '1700000001 69' > "$pct.at"
-    _gate_expect 1 "Rotation refused. Context is 69%, below the 70% nudge mark." "$arg" || return 1
-    echo 70 > "$pct"
-    _gate_expect 2 "Rotation deferred. The context reading is inconsistent." "$arg" || return 1
-    echo '1700000002 70' > "$pct.at"
-    _gate_expect 0 "Rotation allowed. The nudge still applies." "$arg" || return 1
+    local record
+    _gate_fixture || return 1
+    _gate_expect 0 "Rotation allowed. The nudge still applies." "$gate_arg" || return 1
+    _seed_ctx "ok 227999" "$UUID_A" || return 1
+    _gate_expect 1 "Rotation refused. Context is 227k tokens, below the 228k rotate mark." "$gate_arg" || return 1
+    _seed_ctx "rotate 228000" "$UUID_A" || return 1
+    _gate_expect 0 "Rotation allowed. The nudge still applies." "$gate_arg" || return 1
+    _seed_ctx "ok 150000" "$UUID_B" || return 1
+    _gate_expect 0 "Rotation allowed. The nudge still applies." "$gate_arg" || return 1
+    _seed_ctx "" "$UUID_A" || return 1
+    _gate_expect 0 "Rotation allowed. The nudge still applies." "$gate_arg" || return 1
+    record="$CLAUDE_SESSION_META_DIR/local/rotate-nudge.${gate_arg#--nudge=}.json"
+    jq '.mark = .tokens + 1' "$record" > "$record.tmp" && mv "$record.tmp" "$record" || return 1
+    _gate_expect 2 "Rotation deferred. The nudge record is missing or invalid." "$gate_arg" || return 1
+    jq 'del(.tokens) | .pct = 75 | .mark = 70' "$record" > "$record.tmp" && mv "$record.tmp" "$record" || return 1
+    _gate_expect 2 "Rotation deferred. The nudge record is missing or invalid." "$gate_arg" || return 1
 }
 
 test_nudge_gate_boundary() {
-    local arg="--nudge=$UUID_A.1700000000.1" file="$TEST_TMPDIR/gate.jsonl"
-    _gate_fixture >/dev/null || return 1
+    local file="$TEST_TMPDIR/gate.jsonl"
+    _gate_fixture || return 1
     _gate_boundary "$UUID_B" >> "$file" || return 1
-    _gate_expect 0 "Rotation allowed. The nudge still applies." "$arg" || return 1
+    _gate_expect 0 "Rotation allowed. The nudge still applies." "$gate_arg" || return 1
     printf '%s' "$(_gate_boundary "$UUID_A")" >> "$file"
-    _gate_expect 2 "Rotation deferred. The transcript is incomplete or unreadable." "$arg" || return 1
+    _gate_expect 2 "Rotation deferred. The transcript is incomplete or unreadable." "$gate_arg" || return 1
     printf '\n' >> "$file"
-    _gate_expect 1 "Rotation refused. The conversation was compacted after the nudge." "$arg" || return 1
+    _gate_expect 1 "Rotation refused. The conversation was compacted after the nudge." "$gate_arg" || return 1
     : > "$file"
-    _gate_expect 2 "Rotation deferred. The transcript is incomplete or unreadable." "$arg" || return 1
+    _gate_expect 2 "Rotation deferred. The transcript is incomplete or unreadable." "$gate_arg" || return 1
 }
 
 test_nudge_gate_identity() {
-    local arg="--nudge=$UUID_A.1700000000.1"
-    _gate_fixture >/dev/null || return 1
-    _gate_expect 2 "Rotation deferred. The nudge record is missing or invalid." "--nudge=$UUID_A.1700000000.2" || return 1
+    _gate_fixture || return 1
+    _gate_expect 2 "Rotation deferred. The nudge record is missing or invalid." "${gate_arg%.*}.2" || return 1
     printf 'claude_session_id: %s\n' "$UUID_B" > "$CLAUDE_SESSION_META_DIR/local/state"
-    _gate_expect 2 "Rotation deferred. The nudge belongs to another conversation." "$arg" || return 1
+    _gate_expect 2 "Rotation deferred. The nudge belongs to another conversation." "$gate_arg" || return 1
 }
 
 test_nudge_gate_exemptions() {
@@ -3600,6 +3597,103 @@ test_nudge_gate_exemptions() {
     done
 }
 
+test_stop_claims_and_forced() {
+    _rot_hook_session rot-claims || return 1
+    local dir="$CLAUDE_SESSION_META_DIR/local" out t="$TEST_TMPDIR/empty.jsonl"
+    : > "$t"
+    echo stop > "$dir/ctx-notice.heads-up.$UUID_B"
+    echo mid-turn > "$dir/ctx-notice.rotate.$UUID_A"
+    out=$(_stop_with_ctx "off 240000" "$UUID_A") || return 1
+    assert_eq "" "$out" "off" || return 1
+    assert_file_not_exists "$dir/ctx-notice.heads-up.$UUID_B" "old claim removed" || return 1
+    assert_eq mid-turn "$(< "$dir/ctx-notice.rotate.$UUID_A")" "current claim kept" || return 1
+    out=$(_stop_with_ctx_and_transcript "rotate 240000" "$UUID_A" "$t") || return 1
+    assert_eq "" "$out" "lost claim" || return 1
+    assert_file_not_exists "$dir/rotate-nudged" "no cursor after lost claim" || return 1
+    echo "$UUID_A" > "$dir/rotate-nudged"
+    out=$(_stop_with_ctx_and_transcript "rotate 240000" "$UUID_A" "$t") || return 1
+    assert_eq "" "$out" "mid-turn already delivered" || return 1
+    assert_eq "$UUID_A" "$(< "$dir/rotate-nudged")" "no again" || return 1
+    echo stop > "$dir/ctx-notice.rotate.$UUID_A"
+    out=$(_stop_with_ctx_and_transcript "rotate 240000" "$UUID_A" "$t") || return 1
+    _assert_nudge "$out" "$UUID_A" 2 240000 228000 rotate "$t" || return 1
+    out=$(_stop_with_ctx_and_transcript "forced 330000" "$UUID_B" "$t") || return 1
+    _assert_nudge "$out" "$UUID_B" 1 330000 328000 forced "$t" || return 1
+}
+
+_fallback_stop() {
+    jq -nc --arg s "$UUID_B" --arg t "$TEST_TMPDIR/usage.jsonl" \
+        '{session_id:$s,transcript_path:$t}' | "$BASH" "$HOOKS_DIR/stop-notices.sh"
+}
+
+_fallback_setup() {
+    _rot_hook_session rot-fallback || return 1
+    cp "$SCRIPT_DIR/fixtures/rotation/stop-fallback-usage.jsonl" "$TEST_TMPDIR/usage.jsonl" || return 1
+    mkdir -p "$HOME/.cache/cs/rotation"
+}
+
+test_stop_fallback_window() {
+    local out cache="$HOME/.cache/cs/rotation"
+    _fallback_setup || return 1
+    echo 300000 > "$cache/last-window"
+    out=$(_fallback_stop) || return 1
+    assert_eq "$(_warning_text 168 135 195)" "$(stop_notice_text "$out")" "fallback heads-up" || return 1
+    echo 200000 > "$cache/last-window"
+    out=$(_fallback_stop) || return 1
+    _assert_nudge "$out" "$UUID_B" 1 168499 144000 forced "$TEST_TMPDIR/usage.jsonl" || return 1
+    # A learned handoff cost for the window moves every mark.
+    echo 300000 > "$cache/last-window"
+    printf '30000\nh 30000\n' > "$cache/300000"
+    out=$(_fallback_stop) || return 1
+    assert_eq "$(_warning_text 168 145 205)" "$(stop_notice_text "$out")" "fallback reads the window's handoff cost" || return 1
+}
+
+test_stop_fallback_guards() {
+    local out
+    _fallback_setup || return 1
+    out=$(_fallback_stop) || return 1
+    assert_eq "" "$out" "below quality marks" || return 1
+    _seed_ctx "rotate 240000" "$UUID_A" || return 1
+    echo 300000 > "$HOME/.cache/cs/rotation/last-window"
+    out=$(CS_ROTATE_DISABLE=1 _fallback_stop) || return 1
+    assert_eq "" "$out" "rotation disabled" || return 1
+    out=$(CLAUDE_PID=999999 _fallback_stop) || return 1
+    assert_eq "" "$out" "teammate" || return 1
+    mkdir -p "$HOME/.cache/cs/tracked" || return 1
+    touch "$HOME/.cache/cs/tracked/$CLAUDE_SESSION_NAME" || return 1
+    out=$(_fallback_stop) || return 1
+    assert_eq "" "$out" "tracked" || return 1
+    rm -f "$HOME/.cache/cs/tracked/$CLAUDE_SESSION_NAME" || return 1
+    out=$(_fallback_stop) || return 1
+    assert_eq "$(_warning_text 168 135 195)" "$(stop_notice_text "$out")" "ignore another conversation's marks" || return 1
+}
+
+# Check the intermediate values too: the notice rounds to thousands.
+test_stop_fallback_history() {
+    local history
+    _fallback_setup || return 1
+    sed -n '/^_context_history() {/,/^}/p' "$HOOKS_DIR/stop-notices.sh" > "$TEST_TMPDIR/history.sh" || return 1
+    # shellcheck source=/dev/null
+    . "$TEST_TMPDIR/history.sh" || return 1
+    # shellcheck source=/dev/null
+    . "$SCRIPT_DIR/../lib/04-context-marks.sh" || return 1
+    history=$(_context_history "$TEST_TMPDIR/usage.jsonl") || return 1
+    assert_eq "47556 105513 120932 122262 124537 128343 132325 134800 137466 140915 147383 151923 160083 163069 163952 166171 168499" "$history" "distinct message readings" || return 1
+    local -a samples
+    read -r -a samples <<< "$history" || return 1
+    cs_marks_g "${samples[@]}" || return 1
+    assert_eq 8160 "$_MARKS_G" "fixture growth" || return 1
+    history=$(_context_history "$SCRIPT_DIR/fixtures/rotation/stop-fallback-usage-long.jsonl") || return 1
+    assert_eq "359832 369191 373187 377431 380330 384503 385850 388358 391865 392950 394887 396229 399654 400616 403408 405555 408312 411768 413161 415746 417298 418144 421351 426302 427534 428414 431432 432620 435908 436929 441011" "$history" "the last 31 distinct readings of a longer tail" || return 1
+    cs_marks_compute 168499 300000 "" "$_MARKS_G" || return 1
+    assert_eq "135200 195200 236000" "$_MARKS_HEADS_UP $_MARKS_ROTATE $_MARKS_FORCED" "unrounded marks" || return 1
+}
+
+run_test test_stop_fallback_window
+run_test test_stop_fallback_guards
+run_test test_stop_fallback_history
+
+run_test test_stop_claims_and_forced
 run_test test_nudge_carries_reading
 run_test test_nudge_gate_mark
 run_test test_nudge_gate_boundary
@@ -3616,7 +3710,6 @@ run_test test_ctx_warning_survives_an_interleaved_teammate
 run_test test_ctx_warning_rearms_for_new_conversation
 run_test test_ctx_warning_silent_below_band
 run_test test_ctx_warning_yields_to_nudge_at_high_ctx
-run_test test_ctx_warning_threshold_override
 run_test test_ctx_warning_escalates_to_nudge_same_conversation
 run_test test_ctx_warning_band_edges
 
@@ -3760,10 +3853,21 @@ test_rotate_skill_arms_the_marker_only_when_cs_vets_the_session() {
     dir=$(mktemp -d "${TMPDIR:-/tmp}/rotate-arm.XXXXXX")
     mkdir -p "$dir/s/.cs/local" "$dir/e/.cs/local" "$dir/e/.cs/private" "$dir/bin"
     ln -s "$SCRIPT_DIR/../bin/cs" "$dir/bin/cs"
+    # Step 9 runs the installed handoff-cost script, as an install places it.
+    mkdir -p "$HOME/.claude/skills/rotate/scripts" || return 1
+    cp "$SCRIPT_DIR/../skills/rotate/scripts/handoff-cost.sh" "$HOME/.claude/skills/rotate/scripts/" || return 1
     (cd "$dir/s" && PATH="$dir/bin:$PATH" HANDOFF=2026-01-01-next.md bash -c "$block") \
         || { echo "  FAIL: step 9 failed in a plain session"; rm -rf "$dir"; return 1; }
     assert_eq "2026-01-01-next.md" "$(cat "$dir/s/.cs/local/pending-handoff" 2>/dev/null)" \
         "a plain session arms .cs/local" || { rm -rf "$dir"; return 1; }
+    # A cost that cannot be recorded (a held lock exits 1) leaves the arming as it is.
+    rm -f "$dir/s/.cs/local/pending-handoff"
+    printf '#!/bin/sh\necho "Handoff cost not recorded: held."\nexit 1\n' > "$HOME/.claude/skills/rotate/scripts/handoff-cost.sh" || return 1
+    (cd "$dir/s" && PATH="$dir/bin:$PATH" HANDOFF=2026-01-01-next.md bash -c "$block" > /dev/null) \
+        || { echo "  FAIL: step 9 failed when the handoff cost could not be recorded"; rm -rf "$dir"; return 1; }
+    assert_eq "2026-01-01-next.md" "$(cat "$dir/s/.cs/local/pending-handoff" 2>/dev/null)" \
+        "a cost that cannot be recorded still arms" || { rm -rf "$dir"; return 1; }
+    cp "$SCRIPT_DIR/../skills/rotate/scripts/handoff-cost.sh" "$HOME/.claude/skills/rotate/scripts/" || return 1
     (cd "$dir/e" && PATH="$dir/bin:$PATH" HANDOFF=2026-01-01-next.md bash -c "$block") \
         || { echo "  FAIL: step 9 failed in an encrypted session"; rm -rf "$dir"; return 1; }
     assert_eq "2026-01-01-next.md" "$(cat "$dir/e/.cs/private/pending-handoff" 2>/dev/null)" \
@@ -3797,5 +3901,110 @@ run_test test_encrypted_clear_rotation_keeps_the_handoff_name_out_of_the_timelin
 run_test test_locked_encrypted_session_consumes_no_handoff
 run_test test_rotate_skill_routes_an_encrypted_session_into_the_vault
 run_test test_rotate_skill_arms_the_marker_only_when_cs_vets_the_session
+
+_cost_setup() {
+    cost_dir=$TEST_TMPDIR/demo/.cs/local
+    cost_cache=$HOME/.cache/cs/rotation/400000
+    mkdir -p "$cost_dir" "${cost_cache%/*}"
+}
+
+_cost_run() {
+    CLAUDE_SESSION_META_DIR=${cost_dir%/*} "$BASH" "$SCRIPT_DIR/../skills/rotate/scripts/handoff-cost.sh" "$1"
+}
+
+_cost_pair() {  # growth, optional sid and window
+    echo "$UUID_B 200000" > "$cost_dir/rotate-start" || return 1
+    echo "ok $((200000 + $1)) 168000 228000 328000 ${3:-400000} ${2:-$UUID_B}" > "$cost_dir/context-marks"
+}
+
+test_handoff_cost_start() {
+    local out
+    _cost_setup || return 1
+    assert_eq "Handoff cost not recorded: no context reading." "$(_cost_run start)" "missing reading" || return 1
+    echo "ok 200000 168000 228000 328000 400000 $UUID_B" > "$cost_dir/context-marks" || return 1
+    _cost_run start || return 1
+    assert_eq "$UUID_B 200000" "$(< "$cost_dir/rotate-start")" "baseline" || return 1
+    echo "ok 225000 168000 228000 328000 400000 $UUID_B" > "$cost_dir/context-marks" || return 1
+    out=$(_cost_run arm) || return 1
+    assert_eq "Handoff cost recorded: 25000 tokens; H is now 40000." "$out" "first sample" || return 1
+    assert_eq $'40000\nh 25000' "$(< "$cost_cache")" "cold start" || return 1
+    assert_eq '' "$(find "$cost_dir" -name rotate-start)" "baseline consumed" || return 1
+}
+
+test_handoff_cost_estimate() {
+    local h
+    _cost_setup || return 1
+    for h in 19000 23000 34000 21000; do
+        _cost_pair "$h" || return 1
+        _cost_run arm >/dev/null || return 1
+    done
+    assert_eq 40000 "$(head -1 "$cost_cache")" "cold with four samples" || return 1
+    _cost_pair 26000 || return 1
+    _cost_run arm >/dev/null || return 1
+    assert_eq 26000 "$(head -1 "$cost_cache")" "lower p90" || return 1
+    printf '40000\nh 10000\nh 10000\nh 10000\nh 10000\n' > "$cost_cache" || return 1
+    _cost_pair 10000 || return 1
+    _cost_run arm >/dev/null || return 1
+    assert_eq 20000 "$(head -1 "$cost_cache")" "floor" || return 1
+}
+
+test_handoff_cost_retention() {
+    local i expected=38000
+    _cost_setup || return 1
+    echo 37000 > "$cost_cache" || return 1
+    for ((i=20; i<=39; i++)); do
+        echo "h ${i}000" >> "$cost_cache" || return 1
+        expected="$expected
+h $((i + 1))000"
+    done
+    _cost_pair 40000 || return 1
+    _cost_run arm >/dev/null || return 1
+    assert_eq "$expected" "$(< "$cost_cache")" "last twenty in order" || return 1
+}
+
+_cost_skip() {
+    local out
+    out=$(_cost_run arm) || return 1
+    assert_eq "Handoff cost not recorded: $1." "$out" "skip reason" || return 1
+    assert_eq unchanged "$(< "$cost_cache")" "cache preserved" || return 1
+    assert_eq '' "$(find "$cost_dir" -name rotate-start)" "skipped baseline consumed" || return 1
+}
+
+test_handoff_cost_skip() {
+    _cost_setup || return 1
+    echo unchanged > "$cost_cache" || return 1
+    _cost_pair 0 || return 1
+    _cost_skip "context did not grow" || return 1
+    _cost_pair -100 || return 1
+    _cost_skip "context did not grow" || return 1
+    _cost_pair 100 "$UUID_A" || return 1
+    _cost_skip "conversation changed" || return 1
+    _cost_pair 100 "$UUID_B" - || return 1
+    _cost_skip "unknown window" || return 1
+}
+
+test_handoff_cost_lock() {
+    local rc=0 out
+    _cost_setup || return 1
+    echo 2147483647 > "$cost_cache.lock" || return 1
+    _cost_pair 25000 || return 1
+    _cost_run arm >/dev/null || return 1
+    assert_eq $'40000\nh 25000' "$(< "$cost_cache")" "dead owner replaced" || return 1
+    assert_eq '' "$(find "${cost_cache%/*}" -name '*.lock')" "lock released" || return 1
+    echo "$$" > "$cost_cache.lock" || return 1
+    _cost_pair 26000 || return 1
+    out=$(_cost_run arm) || rc=$?
+    assert_eq 1 "$rc" "live owner blocks recording" || return 1
+    assert_eq "Handoff cost not recorded: $cost_cache.lock is held by pid $$." "$out" "owner reported" || return 1
+    assert_eq "$$" "$(< "$cost_cache.lock")" "lock preserved" || return 1
+    assert_eq $'40000\nh 25000' "$(< "$cost_cache")" "cache preserved" || return 1
+    assert_eq '' "$(find "$cost_dir" -name rotate-start)" "blocked baseline consumed" || return 1
+}
+
+run_test test_handoff_cost_start
+run_test test_handoff_cost_estimate
+run_test test_handoff_cost_retention
+run_test test_handoff_cost_skip
+run_test test_handoff_cost_lock
 
 report_results

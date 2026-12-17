@@ -1032,7 +1032,7 @@ else
     _register_cs_hooks() {
         _merge_cs_hook SessionStart       session-start.sh       30
         _merge_cs_hook PostToolUse        autosave-commits.sh    10 "Write|Edit" true
-        _merge_cs_hook PostToolUse        session-history-mirror.sh 10 "Grep|Bash"
+        _merge_cs_hook PostToolUse        session-history-mirror.sh 10 "*"
         _merge_cs_hook Stop               stop-blocks.sh         30
         _merge_cs_hook Stop               stop-notices.sh        10 "" true
         _merge_cs_hook SessionEnd         session-end.sh         30

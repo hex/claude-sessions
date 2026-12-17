@@ -152,6 +152,7 @@ CS_SKILL_FILES=(
     write-as-me/scripts/corpus-check.sh
     finish/scripts/finish.sh
     rotate/scripts/nudge.sh
+    rotate/scripts/handoff-cost.sh
     session-history/scripts/search.sh
     session-history/scripts/hook.sh
 )

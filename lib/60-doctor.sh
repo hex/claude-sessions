@@ -721,13 +721,8 @@ _doctor_check_statusline() {
     if [ -f "$settings" ]; then
         cmd=$(jq -r '.statusLine.command // ""' "$settings" 2>/dev/null) || cmd=""
     fi
-    # cs-statusline is the only writer of .cs/local/context-pct, and two gates
-    # read it: the Stop hook's rotation nudge and the queue drain's context
-    # circuit breaker. Both skip silently when the file is absent, so anything
-    # other than cs-statusline leaves them inert with nothing said. Report that
-    # as a WARN rather than a clean OK — the gates being off is the news, the
-    # statusline itself is genuinely optional.
-    local gating="context-pct is never written, so the rotation nudge and the queue context breaker stay inert"
+    # The queue breaker needs context-pct even when Stop can read the transcript.
+    local gating="context-pct is not updated for the queue breaker and Stop falls back to the transcript for rotation notices"
     if [ -z "$cmd" ]; then
         _doctor_warn "Statusline: not registered — $gating (enable with: cs -statusline enable)"
         return
@@ -936,6 +931,28 @@ _doctor_check_narrative_size() {
 # resolved its own session ID. The recorded UUID is the source of truth for
 # cs and hooks; doctor surfaces the divergence so the user can decide whether
 # to relaunch via cs or accept the drift.
+# Advice is per key even if both files and the shell mention it. The
+# caller keeps the set of keys already reported for this doctor run.
+_doctor_rotation_advice() {  # key, value
+    local value="$2"
+    case "$1" in
+        CS_ROTATE_FORCE_CTX)
+            value="${value#"${value%%[![:space:]]*}"}"
+            value="${value%"${value##*[![:space:]]}"}"
+            case "$value" in [oO][fF][fF]) ;; ''|*[!0]*) return 0 ;; esac
+            ;;
+        CS_CTX_WARN_CTX|CS_ROTATE_NUDGE_CTX)
+            case "$value" in ''|*[!0-9]*) return 0 ;; esac
+            value=${value#"${value%%[!0]*}"}
+            [ "${#value}" -gt 3 ] || [ "${value:-0}" -gt 100 ] || return 0
+            ;;
+        *) return 0 ;;
+    esac
+    case "$advised" in *" $1 "*) return 0 ;; esac
+    advised="$advised$1 "
+    _doctor_warn "config: $1=${2//[[:cntrl:]]/?} no longer turns anything off; set CS_ROTATE_DISABLE=1 to turn rotation off"
+}
+
 # cs's settings files, as the loader bin/cs ran when it started read them
 # (with this session's file when CLAUDE_SESSION_DIR names one): how many
 # settings each holds, every line the readers skip and why, and every value
@@ -943,7 +960,7 @@ _doctor_check_narrative_size() {
 # is not a cs setting: a file that holds it is a skipped line, and the
 # environment, where no file shows it, gets a line of its own.
 _doctor_check_config() {
-    local mlabel slabel row rec key scope n text why v
+    local mlabel slabel row rec key scope n text why v advised=" "
     _config_label "$_CS_CONFIG_MACHINE"
     mlabel=$_CONFIG_LABEL
     _config_label "" "$(_config_session_name)"
@@ -961,6 +978,9 @@ _doctor_check_config() {
         [ -n "$scope" ] || continue
         if [ "$scope" = M ]; then v=$mlabel; else v=$slabel; fi
         _doctor_warn "config: $v line $n: $text: $why (skipped)"
+        if [ "$why" = "not a cs setting" ]; then
+            _doctor_rotation_advice "${text%%=*}" "${text#*=}"
+        fi
     done <<< "$_CS_CONFIG_IGNORED"
     for rec in "${_CS_CONFIG_SPEC[@]}"; do
         key=${rec%%|*}
@@ -974,9 +994,12 @@ _doctor_check_config() {
             _doctor_info "config: $key=${!key//[[:cntrl:]]/?} in your environment hides ${!v} in $mlabel"
         fi
     done
-    if [ -n "${CS_SCOPE_DISABLE+x}" ]; then
-        _doctor_warn "config: CS_SCOPE_DISABLE=${CS_SCOPE_DISABLE//[[:cntrl:]]/?} in your environment is not a cs setting and does nothing; remove it where your shell sets it"
-    fi
+    for key in CS_SCOPE_DISABLE CS_CTX_WARN_CTX CS_ROTATE_NUDGE_CTX CS_ROTATE_FORCE_CTX \
+        CS_STATUSLINE_CTX_WARN CS_STATUSLINE_CTX_CRIT CS_ROTATE_BUTTON_CTX; do
+        [ -n "${!key+x}" ] || continue
+        _doctor_warn "config: $key=${!key//[[:cntrl:]]/?} in your environment is not a cs setting and does nothing; remove it where your shell sets it"
+        _doctor_rotation_advice "$key" "${!key}"
+    done
 }
 
 # Every place cs changes what the model sees, with the switch that turns
@@ -1016,8 +1039,8 @@ _doctor_check_hook_authority() {
     _doctor_authority_row "rewrite"       "prompt-rewriter"    'CS_REWRITE_DISABLE=1'           "${CS_REWRITE_DISABLE:-}" CS_REWRITE_DISABLE
     _doctor_authority_row "narrative"     "stop-notices"       '.cs/local/disabled'             ""
     _doctor_authority_row "council nudge" "stop-notices"       '.cs/local/disabled or uninstall the plugin' ""
-    _doctor_authority_row "ctx warning"   "stop-notices"       'CS_CTX_WARN_CTX=101'            ""
-    _doctor_authority_row "rotate nudge"  "stop-notices"       'CS_ROTATE_NUDGE_CTX=101'        ""
+    _doctor_authority_row "ctx warning"   "stop-notices"       'CS_ROTATE_DISABLE=1'            "${CS_ROTATE_DISABLE:-}" CS_ROTATE_DISABLE
+    _doctor_authority_row "rotate nudge"  "stop-notices"       'CS_ROTATE_DISABLE=1'            "${CS_ROTATE_DISABLE:-}" CS_ROTATE_DISABLE
     _doctor_authority_row "subagent ctx"  "subagent-context"   '.cs/local/disabled'             ""
     _doctor_authority_row "session ctx"   "session-start"      '.cs/local/disabled'             ""
     # Local instructions remain in the prompt even when session hooks are disabled.

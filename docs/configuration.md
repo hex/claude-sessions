@@ -220,6 +220,12 @@ export CS_HISTORY_PROMPT_DISABLE="1"
 # session's notes with Grep, rg or grep (see hooks.md).
 export CS_HISTORY_MIRROR_DISABLE="1"
 
+# Ask Claude to put two or more questions, or a direct request for an answer,
+# to you through AskUserQuestion: the lead's Stop checks the end of the final
+# reply and asks again when it finds them in prose. Off by default (see the
+# README's Questions with options row).
+export CS_STOP_QUESTIONS="1"
+
 # Opt a session out of prompt rewriting (ctrl+g in the composer; see hooks.md).
 # Separate from CS_CLARIFY_DISABLE: the questions and the rewriter are
 # independent. When set, cs leaves your $EDITOR alone entirely.
@@ -283,22 +289,13 @@ export CS_REWRITE_PROGRESS="screen"          # screen | native | line | static
 # rewrite to stdout, non-zero to leave the prompt untouched.
 export CS_REWRITE_CMD="/path/to/my-rewriter"
 
-# Statusline context gauge escalation thresholds (see statusline.md). Each takes
-# a plain integer of at most three digits; anything else falls back to the
-# default shown. A value above 100 is out of the gauge's reach and so switches
-# that band off, the same idiom cs -doctor uses on the Stop hook's tiers below.
-# The launch card colours its context figure at the same two marks. From the
-# warn mark a red line above the resume prompt says n starts a fresh
-# conversation, and from the crit mark the prompt defaults to one.
-export CS_STATUSLINE_CTX_WARN="40"
-export CS_STATUSLINE_CTX_CRIT="60"
-
 # Disable the subagent (agent-panel) statusline rows without unregistering
 export CS_SUBAGENT_STATUSLINE_DISABLE="1"
 
-# Context tiers in the Stop hook: one-time warning band start, rotation nudge
-export CS_CTX_WARN_CTX="40"
-export CS_ROTATE_NUDGE_CTX="60"
+# Turn off the heads-up, rotation nudge, forced rotation and queue rotation.
+# Hide the rotate key except for an armed handoff. Keep resume as the default
+# without a context warning, with or without a matching context-marks line.
+export CS_ROTATE_DISABLE="1"
 
 # Seconds, counted from its start, that the async Stop hook (stop-notices.sh)
 # waits for the other Stop hook's verdict once that verdict reads pending; a
@@ -306,12 +303,6 @@ export CS_ROTATE_NUDGE_CTX="60"
 # at the hook's 8 s budget; a non-numeric value falls back to the default
 # (see hooks.md).
 export CS_STOP_VERDICT_WAIT="7"   # this is the default
-
-# Context percentage at which the cs mod draws its rotate key (Ctrl+X 1)
-# under the prompt, or on the band above it where that row has no room
-# (default: the status line's warn band, 40).
-# The mod reads it from the launched process's environment.
-export CS_ROTATE_BUTTON_CTX="40"
 
 # The cs mod's prompt bars above the prompt (see Band settings below): a bar
 # per prompt, off by default; the prompt the band names, the newest (latest)
@@ -324,18 +315,6 @@ export CS_BAND_BARS="10"         # this is the default
 # takes at most half as many rows (see the images mod in hooks.md).
 export CS_IMAGE_COLUMNS="80"   # this is the default
 
-# Forced rotation with grace (on at 80 unless set): once a turn ends with context
-# at or past this percentage the mod runs /rotate itself, once per
-# conversation, then counts down for 20 seconds beside its key and runs the /clear
-# that continues from the handoff. Pressing Ctrl+X 1 clears at once; sending a
-# prompt stops the countdown. On at 80 unless set; `off` or `0` disables it,
-# and a value that is not a number from 1 to 100 falls back to 80 rather than off. A
-# conversation born of a /clear that already starts past it is never forced
-# (a toast says so once); one met at launch or through /resume is. While a
-# task queue runs, cs asks for the rotation itself, between two tasks, at the
-# same percentage (see CS_ROTATE_DEADLINE below).
-export CS_ROTATE_FORCE_CTX="80"
-
 # Narrative rotation: rotate when the live file passes MAX, keep about KEEP bytes
 export CS_NARRATIVE_MAX_BYTES="131072"
 export CS_NARRATIVE_KEEP_BYTES="65536"
@@ -345,10 +324,11 @@ export CS_QUEUE_MAX_FAILURES="5"
 export CS_QUEUE_MAX_CTX="85"
 export CS_QUEUE_MAX_5H="85"
 
-# Queue rotation: a queue run whose context reaches CS_ROTATE_FORCE_CTX rotates
-# the conversation between two tasks rather than stop at CS_QUEUE_MAX_CTX. This
-# is how many seconds it waits for the /clear before it goes on in the same
-# conversation. The /clear's countdown lasts 20 seconds, so a deadline that
+# The queue rotates between tasks at the forced mark in .cs/local/context-marks
+# or at 80% without a matching line. At CS_QUEUE_MAX_CTX (default 85%), the
+# queue rotates whatever the verdict. The breaker stops only a run
+# that cannot rotate. The deadline sets how long the queue waits for /clear
+# before continuing in the same conversation. The /clear's countdown lasts 20 seconds, so a deadline that
 # short ends every rotation before its /clear.
 export CS_ROTATE_DEADLINE="180"   # this is the default
 
@@ -362,10 +342,8 @@ export CS_NO_MAIL_WAKE="1"
 # interval between kick writes, repeated (up to 30 times) until the wake lands,
 # since Claude Code's file watch arms only once session start has finished; 0
 # writes once, with no retry. A non-numeric value falls back to the default.
-# The opt-out restores the previous behaviour, where the rotation waits for a
-# word from you. With it set a queue run does not rotate at
-# CS_ROTATE_FORCE_CTX, as nothing would start the fresh conversation: it
-# stops at CS_QUEUE_MAX_CTX.
+# With automatic wake disabled, you start the next turn yourself.
+# The queue cannot rotate without a wake and stops at CS_QUEUE_MAX_CTX.
 export CS_ROTATION_KICK_DELAY="2"   # this is the default
 export CS_NO_ROTATION_WAKE="1"
 
@@ -389,7 +367,7 @@ export CS_NO_TASK_TOOLS="1"
 
 # Launch without CLAUDE_CODE_ENABLE_FUNCTION_HOOKS, even when the shell
 # carries it. A cs launch exports it so the cs mod the installer deployed
-# (the Ctrl+X 1 rotate key, past 40% context by default) loads; the flag
+# (the Ctrl+X 1 rotate key, at the rotate mark or 40% without marks) loads; the flag
 # also loads any other function-hooks plugin on the machine. Without this knob
 # cs keeps a value already in the shell (0 keeps function hooks off).
 export CS_NO_FUNCTION_HOOKS="1"
@@ -536,8 +514,6 @@ stays with its session.
 | `CS_STATUSLINE_BAND` | a palette name, brand, periwinkle, session, none or r;g;b | session | at the next repaint |
 | `CS_STATUSLINE_COLS` | a column count from 1 to 9999 | measured | at the next repaint |
 | `CS_STATUSLINE_FRAME` | a whole number of 1 to 3 digits | 4 | at the next repaint |
-| `CS_STATUSLINE_CTX_WARN` | a whole number of 1 to 3 digits | 40 | at the next repaint |
-| `CS_STATUSLINE_CTX_CRIT` | a whole number of 1 to 3 digits | 60 | at the next repaint |
 | `CS_USAGE_NO_REFRESH` | `1` (on) or `0` (off) | off | at the next repaint |
 | `CS_SUBAGENT_STATUSLINE_DISABLE` | `1` (on) or `0` (off) | off | at the next repaint |
 | `CS_SCOPE_TRACE_DISABLE` | `1` (on) or `0` (off) | off | at your next prompt |
@@ -548,8 +524,8 @@ stays with its session.
 | `CS_NARRATIVE_PROMPT_DISABLE` | `1` (on) or `0` (off) | off | at your next prompt |
 | `CS_HISTORY_PROMPT_DISABLE` | `1` (on) or `0` (off) | off | at your next prompt |
 | `CS_HISTORY_MIRROR_DISABLE` | `1` (on) or `0` (off) | off | at the next search of the notes |
-| `CS_CTX_WARN_CTX` | a whole number of 1 to 3 digits | 40 | when the next turn ends |
-| `CS_ROTATE_NUDGE_CTX` | a whole number of 1 to 3 digits | 60 | when the next turn ends |
+| `CS_STOP_QUESTIONS` | `1` (on) or `0` (off) | off | when the next turn ends |
+| `CS_ROTATE_DISABLE` | `1` disables context notices and automatic rotation, including queue rotation. It hides the rotate key except for an armed handoff. At launch, the prompt defaults to resuming without a context warning. `0` clears the switch. | off | when the next turn ends |
 | `CS_QUEUE_MAX_FAILURES` | a whole number of 1 to 3 digits | 5 | when the next turn ends |
 | `CS_QUEUE_MAX_CTX` | a whole number of 1 to 3 digits | 85 | when the next turn ends |
 | `CS_QUEUE_MAX_5H` | a whole number of 1 to 3 digits | 85 | when the next turn ends |
@@ -557,8 +533,6 @@ stays with its session.
 | `CS_NO_MAIL_WAKE` | `1` (on) or `0` (off) | off | when the next turn ends |
 | `CS_NARRATIVE_MAX_BYTES` | a byte count above 0, at most 15 digits | 131072 | when the next turn ends |
 | `CS_NARRATIVE_KEEP_BYTES` | a byte count above 0, at most 15 digits | 65536 | when the next turn ends |
-| `CS_ROTATE_FORCE_CTX` | `off`, `0` or a percentage from 1 to 100 | 80 | by your next prompt |
-| `CS_ROTATE_BUTTON_CTX` | a whole number of 1 to 3 digits | the warn % | by your next prompt |
 | `CS_BAND_PROMPTS` | `1` (on) or `0` (off) | off | by your next prompt |
 | `CS_BAND_PROMPT` | `latest`, `read` | latest | by your next prompt |
 | `CS_BAND_BARS` | a whole number of 1 to 3 digits | 10 | by your next prompt |

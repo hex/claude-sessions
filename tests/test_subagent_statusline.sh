@@ -34,7 +34,7 @@ teardown() {
     fi
     unset TMUX TMUX_PANE COLORFGBG 2>/dev/null || true
     unset NO_COLOR COLORTERM TERM_PROGRAM FORCE_COLOR CS_SUBAGENT_NOW_MS \
-        CS_SUBAGENT_STATUSLINE_DISABLE CS_STATUSLINE_CTX_WARN CS_STATUSLINE_CTX_CRIT 2>/dev/null || true
+        CS_SUBAGENT_STATUSLINE_DISABLE 2>/dev/null || true
 }
 
 # Run the row renderer with $1 as stdin JSON; prints its stdout.
@@ -314,25 +314,6 @@ test_ctx_amber_band_matches_the_bar() {
     assert_output_contains "$c" "38;2;180;83;9" "42% context paints a row amber" || return 1
 }
 
-# Overrides are environment: a word must take the default rather than switch a
-# band off, and a number too wide for the shell's integers must not error.
-test_ctx_threshold_overrides_are_validated() {
-    export COLORTERM=truecolor CS_TERM_THEME=light
-    local fx out c err
-    # 55%, not a reading past crit: crit is compared first and short-circuits,
-    # so a row that is already red never compares warn at all and a broken warn
-    # would go unnoticed. A three-character word, because a long one is rejected
-    # for its width before its digits are ever looked at.
-    fx='{"columns":96,"tasks":[{"id":"t1","name":"a","description":"d","model":"claude-sonnet-5","contextWindowSize":200000,"tokenCount":110000}]}'
-    export CS_STATUSLINE_CTX_WARN=hot CS_STATUSLINE_CTX_CRIT=999999999999999999999999
-    err=$(printf '%s' "$fx" | bash "$SSL" 2>&1 >/dev/null)
-    out=$(run_ssl "$fx"); c=$(row_content "$out" "t1")
-    unset CS_STATUSLINE_CTX_WARN CS_STATUSLINE_CTX_CRIT
-    assert_eq "" "$err" "a bad override must not reach the shell's integer comparison" || return 1
-    assert_output_contains "$c" "38;2;180;83;9" "55% reads amber on the defaults the bad overrides fell back to" || return 1
-    assert_output_not_contains "$c" "38;2;215;0;21" "an oversized crit must not fall back into red at 55%" || return 1
-}
-
 test_plain_mode_has_no_escape_sequences() {
     export NO_COLOR=1
     local out c
@@ -510,7 +491,6 @@ run_test test_ctx_escalates_to_amber_then_red
 run_test test_ctx_crit_edge_matches_the_bar
 run_test test_ctx_warn_edge_is_amber_at_the_threshold
 run_test test_ctx_amber_band_matches_the_bar
-run_test test_ctx_threshold_overrides_are_validated
 run_test test_plain_mode_has_no_escape_sequences
 run_test test_narrow_columns_truncates_description_keeps_ctx
 run_test test_very_narrow_columns_drops_description_entirely

@@ -2245,6 +2245,42 @@ test_idle_wake_ignores_unlink() {
         "cs -msg moving files to cur/ fires one unlink per message and must not wake" || return 1
 }
 
+# A walk-away run owns the turn loop, so mail that lands while the queue runs
+# a task wakes nobody between drain turns. An empty queue gates nothing,
+# whatever queue.state records.
+test_idle_wake_waits_while_the_queue_runs() {
+    "$CS_BIN" -msg receiver "wake up" >/dev/null 2>&1 || return 1
+    local msg; msg=$(FIRST_MSG) || return 1
+    local q rc=0
+    q="$(RCV_META)/local"
+    mkdir -p "$q/queue" || return 1
+    printf 'write the docs\n' > "$q/queue/0000000001-seed" || return 1
+    printf 'draining\n' > "$q/queue.state" || return 1
+    filechanged "$msg" add >/dev/null 2>&1 || rc=$?
+    assert_eq "0" "$rc" "a draining queue with a task takes no wake" || return 1
+    rm "$q/queue/0000000001-seed" || return 1
+    rc=0
+    filechanged "$msg" add >/dev/null 2>&1 || rc=$?
+    assert_eq "2" "$rc" "an empty queue still draining wakes" || return 1
+}
+
+# A queue.state the hook cannot read gates nothing and adds nothing to the
+# wake: its stderr is the text the model reads.
+test_idle_wake_says_nothing_of_an_unreadable_queue_state() {
+    "$CS_BIN" -msg receiver "wake up" >/dev/null 2>&1 || return 1
+    local msg; msg=$(FIRST_MSG) || return 1
+    local q err rc=0
+    q="$(RCV_META)/local"
+    mkdir -p "$q/queue" || return 1
+    printf 'write the docs\n' > "$q/queue/0000000001-seed" || return 1
+    printf 'draining\n' > "$q/queue.state" || return 1
+    chmod 000 "$q/queue.state" || return 1
+    err=$(filechanged "$msg" add 2>&1 >/dev/null) || rc=$?
+    chmod 644 "$q/queue.state" || return 1
+    assert_eq "2" "$rc" "an unreadable state gates nothing" || return 1
+    assert_eq "Unread cross-session mail (1)" "$(printf '%s\n' "$err" | head -1 | cut -c1-29)" "the wake is the first line" || return 1
+}
+
 test_idle_wake_does_not_touch_the_attention_flag() {
     "$CS_BIN" -msg receiver "wake up" >/dev/null 2>&1 || return 1
     rm -f "$(RCV_META)/local/attention"
@@ -2407,6 +2443,8 @@ run_test test_idle_wake_exits_2_with_the_reason_on_stderr
 run_test test_idle_wake_accepts_another_spelling_of_the_same_path
 run_test test_idle_wake_ignores_files_outside_the_maildir
 run_test test_idle_wake_ignores_unlink
+run_test test_idle_wake_waits_while_the_queue_runs
+run_test test_idle_wake_says_nothing_of_an_unreadable_queue_state
 run_test test_idle_wake_does_not_touch_the_attention_flag
 run_test test_stop_wake_disabled_records_nothing
 run_test test_stop_wake_disabled_does_not_strand_text_beside_a_task

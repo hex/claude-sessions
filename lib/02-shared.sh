@@ -93,6 +93,24 @@ cs_private_dir() {  # meta_dir
     fi
 }
 
+# True when a walk-away run owns the turn loop: the queue in files_dir (the
+# session's private files, as cs_private_dir names them) holds a task and
+# queue.state reads armed or draining. An empty queue never runs, whatever
+# queue.state records, and an absent state reads idle. Whether the one asking
+# is the lead, the only one the drain serves, and whether the queue may be
+# written are the caller's to check.
+cs_queue_runs() {  # files_dir
+    local task state
+    for task in "$1"/queue/*; do
+        [ -f "$task" ] || continue
+        [ -f "$1/queue.state" ] || return 1
+        state=$(tr -d '[:space:]' 2>/dev/null < "$1/queue.state") || return 1
+        case $state in armed|draining) return 0 ;; esac
+        return 1
+    done
+    return 1
+}
+
 # The machine-local directory a hook writes in, .cs/local (an encrypted session
 # keeps it beside the vault, not in it). Fails, as cs_private_dir does, for the
 # session whose control files git tracks (CS_TRACKED_FILES_META): a hook adds,

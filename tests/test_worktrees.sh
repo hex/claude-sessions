@@ -8228,7 +8228,7 @@ test_finish_keeps_the_merge_when_enter_starts_fresh_at_crit_context() {
     printf '%s\n' '{"type":"user","message":{"role":"user","content":"hi"}}' \
         '{"type":"assistant","message":{"role":"assistant","content":"hello"}}' > "$proj/$uuid.jsonl"
     printf '70\n' > "$base_dir/.cs/local/context-pct"
-    output=$(CS_NERD_FONTS=0 CS_STATUSLINE_CTX_WARN='' CS_STATUSLINE_CTX_CRIT='' \
+    output=$(CS_NERD_FONTS=0 \
         "$CS_BIN" "myproj" -finish "fix-auth" <<< "" 2>&1 || true)
     assert_output_contains "$output" "◱ The last context reading in this session was 70%, so a fresh conversation is the default. Press y to resume." \
         "the ask is at crit, with the plain fresh default" || return 1

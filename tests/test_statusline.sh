@@ -73,8 +73,7 @@ teardown() {
     fi
     unset COLORFGBG 2>/dev/null || true
     unset CS_SESSIONS_ROOT CLAUDE_SESSION_NAME NO_COLOR COLORTERM TERM_PROGRAM \
-        FORCE_COLOR CS_STATUSLINE_DISABLE CS_STATUSLINE_SEGMENTS CS_STATUSLINE_CTX_WARN \
-        CS_STATUSLINE_CTX_CRIT CS_DISCOVERIES_MAX_SIZE COLUMNS CS_TERM_BG_RGB \
+        FORCE_COLOR CS_STATUSLINE_DISABLE CS_STATUSLINE_SEGMENTS CS_DISCOVERIES_MAX_SIZE COLUMNS CS_TERM_BG_RGB \
         CS_USAGE_DIR CS_USAGE_NO_REFRESH CS_SECURITY_BIN CLAUDE_CONFIG_DIR \
         TMUX TMUX_PANE 2>/dev/null || true
 }
@@ -839,15 +838,6 @@ test_ctx_below_crit_is_amber_not_red() {
     assert_output_not_contains "$out" "48;2;215;0;21" "ctx 59% must not use the crit fill" || return 1
 }
 
-test_ctx_warn_threshold_is_configurable() {
-    export COLORTERM=truecolor
-    export CS_STATUSLINE_CTX_WARN=20
-    local json='{"session_name":"s","workspace":{"current_dir":"/none"},"context_window":{"used_percentage":25}}'
-    local out
-    out=$(run_sl "$json")
-    assert_output_contains_f "$out" "38;2;180;83;9;1m25%" "ctx 25% should be amber when warn is 20" || return 1
-}
-
 # The amber band's lower edge is inclusive, and 40 is the only reading that
 # tells `-ge` apart from `-gt`.
 test_ctx_warn_edge_is_amber_at_the_threshold() {
@@ -890,49 +880,6 @@ test_launch_card_inks_are_the_statuslines() {
     assert_eq "48;2;$crit_light;38;2;$critink" "$(_card_ink light CRIT_FILL)" "the card's light crit capsule is the bar's" || return 1
     assert_eq "38;2;$crit_dark" "$(_card_ink dark CRIT)" "the card's dark crit ink is the bar's" || return 1
     assert_eq "48;2;$crit_dark;38;2;$critink" "$(_card_ink dark CRIT_FILL)" "the card's dark crit capsule is the bar's" || return 1
-}
-
-# A threshold override is environment, so it can be anything. Anything that is
-# not a plain integer of at most three digits takes the default, the way the
-# Stop hook's tiers do: a word must not switch a band off, and a number too wide
-# for the shell's integers must not error inside `[`.
-test_ctx_threshold_non_numeric_falls_back_to_default() {
-    export COLORTERM=truecolor
-    # A three-character word, not a long one: a long word is also too wide to be
-    # a threshold, so it would be rejected by the width rule alone and never
-    # exercise the digits rule. Short enough to pass the width rule is the only
-    # value that tells the two apart.
-    export CS_STATUSLINE_CTX_WARN=hot CS_STATUSLINE_CTX_CRIT=hot
-    local json='{"session_name":"s","workspace":{"current_dir":"/none"},"context_window":{"used_percentage":42}}'
-    local out err
-    out=$(run_sl "$json")
-    err=$(run_sl_stderr "$json")
-    assert_output_contains_f "$out" "38;2;180;83;9;1m42%" "a word override keeps the default 40 amber band" || return 1
-    assert_eq "" "$err" "a word override must not reach the shell's integer comparison" || return 1
-}
-
-test_ctx_threshold_out_of_range_falls_back_to_default() {
-    export COLORTERM=truecolor
-    local huge=999999999999999999999999
-    export CS_STATUSLINE_CTX_WARN="$huge" CS_STATUSLINE_CTX_CRIT="$huge"
-    local json='{"session_name":"s","workspace":{"current_dir":"/none"},"context_window":{"used_percentage":42}}'
-    local out err
-    out=$(run_sl "$json")
-    err=$(run_sl_stderr "$json")
-    assert_output_contains_f "$out" "38;2;180;83;9;1m42%" "an oversized override keeps the default 40 amber band" || return 1
-    assert_eq "" "$err" "an oversized override must not error inside \`[\`" || return 1
-}
-
-# Three digits, not 0-100: a threshold above any reachable reading is how a band
-# is turned off, and cs -doctor already uses that idiom on the Stop hook's tiers.
-test_ctx_threshold_above_100_disables_its_band() {
-    export COLORTERM=truecolor
-    export CS_STATUSLINE_CTX_CRIT=101
-    local json='{"session_name":"s","workspace":{"current_dir":"/none"},"context_window":{"used_percentage":100}}'
-    local out
-    out=$(run_sl "$json")
-    assert_output_contains_f "$out" "38;2;180;83;9;1m100%" "ctx 100% stays amber when crit is out of reach" || return 1
-    assert_output_not_contains "$out" "48;2;215;0;21" "a crit of 101 must switch the crit fill off, not fall back to 60" || return 1
 }
 
 test_model_neutral_not_blue() {
@@ -1751,12 +1698,8 @@ run_test test_ctx_icon_fills_with_band
 run_test test_ctx_below_warn_is_neutral
 run_test test_ctx_warn_band_still_amber
 run_test test_ctx_below_crit_is_amber_not_red
-run_test test_ctx_warn_threshold_is_configurable
 run_test test_ctx_warn_edge_is_amber_at_the_threshold
 run_test test_launch_card_inks_are_the_statuslines
-run_test test_ctx_threshold_non_numeric_falls_back_to_default
-run_test test_ctx_threshold_out_of_range_falls_back_to_default
-run_test test_ctx_threshold_above_100_disables_its_band
 run_test test_model_neutral_not_blue
 run_test test_model_is_bold_ink_no_fill
 run_test test_accent_segments_bold
@@ -6053,5 +5996,161 @@ run_test test_quiet_follows_the_iterm_profile_across_appearances
 run_test test_quiet_iterm_single_background_sets_the_theme
 run_test test_quiet_iterm_profile_stands_down
 run_test test_quiet_iterm_profile_inside_tmux_needs_an_iterm_client
+
+_marks_setup() {
+    export CLAUDE_SESSION_NAME=marks
+    sid=22222222-2222-4222-8222-222222222222
+    dir="$CS_SESSIONS_ROOT/marks/.cs/local"
+    marks="$dir/context-marks"
+    cache="$HOME/.cache/cs/rotation"
+    mkdir -p "$dir"
+}
+
+_marks_render() {  # percent usage-json
+    printf '{"session_id":"%s","context_window":{"used_percentage":%s,"current_usage":%s}}\n' "$sid" "$1" "$2" |
+        "$BASH" "$SL" >/dev/null
+}
+
+test_marks_render_usage() {
+    _marks_setup || return 1
+    _marks_render 78 '{"input_tokens":2,"cache_creation_input_tokens":8850,"cache_read_input_tokens":304361}' || return 1
+    assert_eq "rotate 313213 168000 228000 328000 400000 $sid
+steps 313213" "$(cat "$marks")" "sum all three token counts" || return 1
+    assert_eq 400000 "$(cat "$cache/last-window")" "last known window" || return 1
+    _marks_render 82 '{"input_tokens":330000}' || return 1
+    assert_eq "forced 330000 168000 228000 328000 400000 $sid
+steps 313213 330000" "$(cat "$marks")" "append a changed reading" || return 1
+}
+
+test_marks_render_steps() {
+    _marks_setup || return 1
+    printf 'ok 115000 - - - - %s\nsteps 100000 101000 103000 106000 110000 115000\n' "$sid" > "$marks"
+    _marks_render 31.9 '{"input_tokens":121000}' || return 1
+    assert_eq "ok 121000 243000 303000 328000 400000 $sid
+steps 100000 101000 103000 106000 110000 115000 121000" "$(cat "$marks")" "use measured growth" || return 1
+    printf 'ok 120000 168000 228000 328000 400000 %s\nsteps 120000\n' "$sid" > "$marks"
+    _marks_render 20 '{"input_tokens":80000}' || return 1
+    assert_eq "ok 80000 168000 228000 328000 400000 $sid
+steps 120000 80000" "$(cat "$marks")" "retain window after compaction" || return 1
+}
+
+test_marks_render_unknown() {
+    _marks_setup || return 1
+    _marks_render 25 '{"input_tokens":100000}' || return 1
+    assert_eq "ok 100000 - - - - $sid
+steps 100000" "$(cat "$marks")" "wait for reliable percentage" || return 1
+    assert_not_exists "$cache/last-window" "no known window" || return 1
+    local i middle=""
+    for ((i=2; i<=31; i++)); do middle="$middle ${i}000"; done
+    printf 'ok 31000 - - - - %s\nsteps 1000%s\n' "$sid" "$middle" > "$marks"
+    _marks_render 8 '{"input_tokens":32000}' || return 1
+    assert_eq "ok 32000 - - - - $sid
+steps$middle 32000" "$(cat "$marks")" "last 31 only" || return 1
+    printf 'ok 32000 168000 228000 328000 400000 other\nsteps 31000 32000\n' > "$marks"
+    _marks_render 8 '{"input_tokens":32000}' || return 1
+    assert_eq "ok 32000 - - - - $sid
+steps 32000" "$(cat "$marks")" "new conversation resets history" || return 1
+}
+
+test_marks_render_cache() {
+    _marks_setup || return 1
+    mkdir -p "$cache"
+    printf '30000\nh 25000\n' > "$cache/400000"
+    _marks_render 78 '{"input_tokens":313213}' || return 1
+    assert_eq "rotate 313213 178000 238000 338000 400000 $sid
+steps 313213" "$(cat "$marks")" "read learned handoff" || return 1
+    rm "$cache/400000"
+    printf 'rotate 313213 168000 228000 328000 400000 %s\nsteps 1 2 313213\n' "$sid" > "$marks"
+    ln "$marks" "$dir/original"
+    _marks_render 78 '{"input_tokens":313213}' || return 1
+    assert_eq "rotate 313213 168000 228000 328000 400000 $sid
+steps 1 2 313213" "$(cat "$marks")" "deduplicate" || return 1
+    [ "$marks" -ef "$dir/original" ] || return 1
+    CS_ROTATE_DISABLE=1 _marks_render 78 '{"input_tokens":313213}' || return 1
+    assert_eq "off 313213 168000 228000 328000 400000 $sid
+steps 1 2 313213" "$(cat "$marks")" "disable at same count" || return 1
+}
+
+# The last known window is the one whose marks line changed last: a repaint
+# with an unchanged reading leaves it alone, so two open sessions with
+# different windows do not take turns rewriting it.
+test_marks_render_last_window_follows_a_change() {
+    local big=33333333-3333-4333-8333-333333333333
+    _marks_setup || return 1
+    mkdir -p "$CS_SESSIONS_ROOT/marks-big/.cs/local" || return 1
+    _marks_render 78 '{"input_tokens":313213}' || return 1
+    CLAUDE_SESSION_NAME=marks-big sid=$big _marks_render 50 '{"input_tokens":500000}' || return 1
+    assert_eq 1000000 "$(cat "$cache/last-window")" "the other session's new reading" || return 1
+    _marks_render 78 '{"input_tokens":313213}' || return 1
+    assert_eq 1000000 "$(cat "$cache/last-window")" "an unchanged reading keeps it" || return 1
+    _marks_render 80 '{"input_tokens":320000}' || return 1
+    assert_eq 400000 "$(cat "$cache/last-window")" "a changed reading takes it" || return 1
+}
+
+test_marks_render_guards() {
+    _marks_setup || return 1
+    local usage='{"input_tokens":313213}'
+    _marks_render 78 null || return 1
+    _marks_render 78 '{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":0}' || return 1
+    sid='' _marks_render 78 "$usage" || return 1
+    sid='bad/id' _marks_render 78 "$usage" || return 1
+    printf 'claude_session_id: other\n' > "$dir/state"
+    _marks_render 78 "$usage" || return 1
+    : > "$dir/state"
+    mkdir -p "$HOME/.cache/cs/tracked"
+    : > "$HOME/.cache/cs/tracked/marks"
+    _marks_render 78 "$usage" || return 1
+    rm "$HOME/.cache/cs/tracked/marks"
+    unset CLAUDE_SESSION_NAME
+    _marks_render 78 "$usage" || return 1
+    assert_not_exists "$marks" "only a valid lead reading writes marks" || return 1
+    assert_not_exists "$cache/last-window" "ignored renders leave no window" || return 1
+}
+
+run_test test_marks_render_usage
+run_test test_marks_render_steps
+run_test test_marks_render_unknown
+run_test test_marks_render_cache
+run_test test_marks_render_last_window_follows_a_change
+run_test test_marks_render_guards
+
+_render_ctx_marks() {  # percentage, current input tokens
+    printf '{"session_id":"%s","session_name":"s","workspace":{"current_dir":"/none"},"context_window":{"used_percentage":%s,"current_usage":{"input_tokens":%s}}}' \
+        "$sid" "$1" "$2" | COLORTERM=truecolor "$BASH" "$SL"
+}
+
+test_ctx_colours_follow_marks() {
+    local out
+    _marks_setup || return 1
+    out=$(_render_ctx_marks 41 164000) || return 1
+    assert_eq "[48;2;229;229;229;38;2;125;125;125;22m41%" "$(ctx_num_run "$out" 41)" "41% stays neutral below the 42% heads-up mark" || return 1
+    assert_output_contains_f "$out" "◔ ctx" "quarter pie below heads-up" || return 1
+    out=$(_render_ctx_marks 58 232000) || return 1
+    assert_output_contains_f "$out" "[49;38;2;215;0;21m${CAPL}" "58% inverts the capsule above the 57% rotate mark" || return 1
+    assert_output_contains_f "$out" "48;2;215;0;21;38;2;255;255;255;1m◕ ctx" "crit pie and label" || return 1
+    assert_eq "[48;2;215;0;21;38;2;255;255;255;1m58%" "$(ctx_num_run "$out" 58)" "crit number" || return 1
+}
+
+test_ctx_colours_without_marks() {
+    local out
+    _marks_setup || return 1
+    out=$(_render_ctx_marks 25 100000) || return 1
+    assert_eq "[48;2;229;229;229;38;2;125;125;125;22m25%" "$(ctx_num_run "$out" 25)" "unknown window stays neutral at 25%" || return 1
+    unset CLAUDE_SESSION_NAME
+    out=$(_render_ctx_marks 45 180000) || return 1
+    assert_eq "[48;2;229;229;229;38;2;180;83;9;1m45%" "$(ctx_num_run "$out" 45)" "outside a session 45% stays amber" || return 1
+}
+
+test_ctx_colours_amber_between_marks() {
+    local out
+    _marks_setup || return 1
+    out=$(_render_ctx_marks 50 200000) || return 1
+    assert_eq "[48;2;229;229;229;38;2;180;83;9;1m50%" "$(ctx_num_run "$out" 50)" "50% is amber between the 42% heads-up and 57% rotate marks" || return 1
+    assert_output_contains_f "$out" "◑ ctx" "half pie between the marks" || return 1
+}
+
+run_test test_ctx_colours_follow_marks
+run_test test_ctx_colours_without_marks
+run_test test_ctx_colours_amber_between_marks
 
 report_results

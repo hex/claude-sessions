@@ -1,1 +1,1 @@
-{"name":"cs","version":"0.1.0","description":"cs's in-session mod: the band above the prompt, the rotate and wrap keys under it, and forced rotation past CS_ROTATE_FORCE_CTX","author":{"name":"cs"}}
+{"name":"cs","version":"0.1.0","description":"The cs mod adds a prompt band and rotate and wrap keys. It rotates the conversation at its forced mark or at 80% without a matching marks line. CS_ROTATE_DISABLE=1 turns off forced rotation.","author":{"name":"cs"}}

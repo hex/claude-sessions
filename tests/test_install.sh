@@ -3525,4 +3525,11 @@ run_test test_install_and_uninstall_refuse_a_retired_hook_that_names_no_file
 run_test test_install_and_uninstall_refuse_a_retired_skill_with_a_path
 run_test test_install_and_uninstall_refuse_a_retired_skill_that_names_no_directory
 run_test test_install_refuses_to_run_without_home
+test_midturn_matcher() {
+    assert_eq '        _merge_cs_hook PostToolUse        session-history-mirror.sh 10 "*"' \
+        "$(grep '_merge_cs_hook PostToolUse .*session-history-mirror.sh' "$INSTALL_SH")" "mirror receives all tools" || return 1
+}
+
+run_test test_midturn_matcher
+
 report_results

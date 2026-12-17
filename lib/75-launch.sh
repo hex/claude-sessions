@@ -55,40 +55,19 @@ _rotate_force_notice_file() {
     echo "$dir/rotate-force-notice"
 }
 
-# Mirrors forceThreshold() in mods/cs/hooks/register.tsx: unset is the
-# default, `off` (any case) and zero turn it off, 1 to 100 moves it, and
-# anything else, a number past 100 included, is the default rather than
-# silence. KEEP IN SYNC with that resolver. The variable carries a settings
-# file's value too: cs_config_load fills every unpinned key before the launch.
-_rotate_force_threshold() {  # -> prints the percentage, or nothing when off
-    local raw="${CS_ROTATE_FORCE_CTX-}"
-    raw="$(printf '%s' "$raw" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
-    [ -z "$raw" ] && { echo 80; return 0; }
-    case "$(printf '%s' "$raw" | tr '[:upper:]' '[:lower:]')" in
-        off) return 0 ;;
-    esac
-    case "$raw" in
-        *[!0-9]*) echo 80; return 0 ;;
-        *) [ "$((10#$raw))" -eq 0 ] && return 0
-           [ "$((10#$raw))" -gt 100 ] && { echo 80; return 0; }
-           echo "$((10#$raw))" ;;
-    esac
-}
-
 _rotate_force_notice() {
-    local pct f
+    local f
     # The mod that forces is a function-hooks plugin: without the loader flag
     # (withheld by CS_NO_FUNCTION_HOOKS, or 0 from the shell) nothing rotates,
     # so there is nothing to announce and the marker must stay unspent.
     case "${CLAUDE_CODE_ENABLE_FUNCTION_HOOKS:-}" in ''|0) return 0 ;; esac
-    pct="$(_rotate_force_threshold)"
-    [ -n "$pct" ] || return 0
+    [ "${CS_ROTATE_DISABLE:-}" != 1 ] || return 0
     # No folder for cs's records leaves f empty: the notice prints at every
     # launch, as it does when the folder cannot be written.
     if ! f=$(_rotate_force_notice_file); then f=""; fi
     [ -z "$f" ] || [ ! -f "$f" ] || return 0
-    printf '%s\n' "cs now rotates a conversation on its own once it ends a turn past ${pct}% context: it writes a handoff, then counts down 20 seconds to the /clear (press Ctrl+X 1 to go now, type anything to stop it)."
-    printf '%s\n' "To turn that off, export CS_ROTATE_FORCE_CTX=off; to move it, set a percentage. Said once per machine."
+    printf '%s\n' "cs now rotates a conversation on its own once it ends a turn past its forced mark, the last point that leaves room for a handoff before compaction: it writes a handoff, then counts down 20 seconds to the /clear (press Ctrl+X 1 to go now, type anything to stop it)."
+    printf '%s\n' "To turn that off, export CS_ROTATE_DISABLE=1. Said once per machine."
     [ -n "$f" ] || return 0
     mkdir -p "$(dirname "$f")" 2>/dev/null && { printf '%s\n' "notified" > "$f"; } 2>/dev/null || true
 }
@@ -105,20 +84,24 @@ _resume_context_pct() {  # session_dir
     printf '%s' "$v"
 }
 
-# Where a context reading sits against the status line's own thresholds,
-# CS_STATUSLINE_CTX_WARN and CS_STATUSLINE_CTX_CRIT: crit, warn, or none, and
-# none for no reading. Each knob parses as the bar's _num_or does, one to three
-# digits or else the default, so a crit of 101 never fires here either. The
-# defaults are the config record's; test_config.sh holds the bar's own
-# literals to the same record.
-_resume_context_heat() {  # pct
-    local warn crit
-    _config_fields CS_STATUSLINE_CTX_WARN
-    warn=$_CF_DEFAULT
-    _config_fields CS_STATUSLINE_CTX_CRIT
-    crit=$_CF_DEFAULT
-    case "${CS_STATUSLINE_CTX_WARN:-}" in ''|*[!0-9]*|????*) ;; *) warn="$CS_STATUSLINE_CTX_WARN" ;; esac
-    case "${CS_STATUSLINE_CTX_CRIT:-}" in ''|*[!0-9]*|????*) ;; *) crit="$CS_STATUSLINE_CTX_CRIT" ;; esac
+# The bound conversation's token verdict sets the default. For older
+# readings or a different conversation, use the gauge's 40/60 fallback.
+# CS_ROTATE_DISABLE=1 turns rotation off, and with it the warning: the ask
+# keeps its resume default.
+_resume_context_heat() {  # pct, session dir, bound conversation id
+    local warn=40 crit=60 verdict _c _hu _ro _fo _win sid marks="$2/.cs/local/context-marks"
+    if [ "${CS_ROTATE_DISABLE:-}" = 1 ]; then
+        echo none
+        return
+    fi
+    if [ -n "$3" ] && [ -f "$marks" ] && read -r verdict _c _hu _ro _fo _win sid 2>/dev/null < "$marks" &&
+        [ "$sid" = "$3" ]; then
+        case "$verdict" in
+            rotate|forced) echo crit; return ;;
+            heads-up) echo warn; return ;;
+            ok|off) echo none; return ;;
+        esac
+    fi
     if [ -z "$1" ]; then
         echo none
     elif [ "$1" -ge "$crit" ]; then
@@ -1056,7 +1039,7 @@ EOF
         && _transcript=$(_conversation_transcript "$session_dir" "$claude_session_id") \
         && grep -q -m1 '"type":"assistant"' "$_transcript" 2>/dev/null; then
         ctx_pct=$(_resume_context_pct "$session_dir")
-        ctx_heat=$(_resume_context_heat "$ctx_pct")
+        ctx_heat=$(_resume_context_heat "$ctx_pct" "$session_dir" "$claude_session_id")
     fi
 
     # Count secrets for this session

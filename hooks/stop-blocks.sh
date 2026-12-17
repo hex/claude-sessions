@@ -1386,9 +1386,8 @@ if [ "$FC_KIND" = mail ]; then
     # rewake at priority "next" lands between drain turns, shifting the pop one
     # turn late and mis-attributing a tool failure to the current task's
     # breaker. An empty queue is never gating, whatever queue.state records.
-    if [ "$(_qlen "$CS_FILES/queue")" -gt 0 ]; then
-        _fc_qstate=$(cat "$CS_FILES/queue.state" 2>/dev/null | tr -d '[:space:]' || true)
-        case "$_fc_qstate" in armed|draining) exit 0 ;; esac
+    if cs_queue_runs "$CS_FILES"; then
+        exit 0
     fi
     _mail_scan
     _mail_apply_silencers
@@ -1612,40 +1611,56 @@ _context_check() {
     echo "context $ctx $max_ctx"
 }
 
-# The context percentage a drain rotates the conversation at, in
-# ROTATION_MARK; empty when rotation is off. CS_ROTATE_FORCE_CTX as the cs
-# mod's forceThreshold reads it, so the hook and the mod cannot disagree about
-# whether rotation is on: unset is 80, off in any case and a run of zeros turn
-# it off, 1 to 100 moves it, and anything else is 80. The settings files have
-# filled the variable by here unless the environment pins it (cs-shared.sh
-# loads them as it is sourced), which is the order the mod takes them in.
-_rotation_mark() {
-    local raw="${CS_ROTATE_FORCE_CTX:-}"
-    raw="${raw#"${raw%%[![:space:]]*}"}"
-    raw="${raw%"${raw##*[![:space:]]}"}"
-    ROTATION_MARK=80
-    case "$raw" in
-        [oO][fF][fF]) ROTATION_MARK=""; return 0 ;;
-        ''|*[!0-9]*|????????????????*) return 0 ;;
-    esac
-    case "$raw" in *[!0]*) ;; *) ROTATION_MARK=""; return 0 ;; esac
-    raw=$((10#$raw))
-    if [ "$raw" -le 100 ]; then ROTATION_MARK="$raw"; fi
-}
-
-# True when this Stop may rotate the conversation at the context mark:
-# rotation on and the reading at or over the mark, a conversation id to tell
-# the fresh conversation by, this conversation not declined, and the wake
-# after /clear not turned off (CS_NO_ROTATION_WAKE, read as session-start.sh
-# reads it), without which nothing starts the fresh conversation and the drain
-# would wait behind its own rotation. Leaves the reading in CTX and the mark in
-# ROTATION_MARK.
+# A matching verdict owns the decision. Without one, use the same
+# percentage fallback as the mod. All three rotation blocks quote the
+# reading that triggered the decision, independent of the context breaker.
+# At the context breaker a run that can rotate rotates, whatever the verdict
+# and with no matching line too, so the breaker parks only a run that cannot
+# rotate: a forced mark can sit above CS_QUEUE_MAX_CTX, and a lowered breaker
+# can sit below every mark.
+# Either way rotation needs a conversation id to tell the fresh conversation
+# by, this conversation not declined, and the wake after /clear not turned
+# off (CS_NO_ROTATION_WAKE, read as session-start.sh reads it), without which
+# nothing starts the fresh conversation and the drain would wait behind its
+# own rotation.
 _rotation_allowed() {
+    local verdict c _hu rotate forced _win sid="" extra trip
+    [ "${CS_ROTATE_DISABLE:-}" != 1 ] && [ -n "$SESSION_ID" ] &&
+        [ -z "${CS_NO_ROTATION_WAKE:-}" ] && ! _rotation_declined || return 1
+    if [ -f "$LOCAL/context-marks" ] &&
+        { read -r verdict c _hu rotate forced _win sid extra 2>/dev/null < "$LOCAL/context-marks" || [ -n "$sid" ]; } &&
+        [ -z "$extra" ] && [ "$sid" = "$SESSION_ID" ] && [[ $c =~ ^[0-9]+$ ]]; then
+        case "$verdict" in
+            forced)
+                ROTATION_CONTEXT="context is at $((10#$c / 1000))k tokens"
+                if [[ $forced =~ ^[0-9]+$ ]]; then
+                    ROTATION_CONTEXT="$ROTATION_CONTEXT (forced mark $((10#$forced / 1000))k)"
+                fi
+                return 0
+                ;;
+            rotate|heads-up|ok)
+                trip=$(_context_check) || return 1
+                ROTATION_CONTEXT="context is at $((10#$c / 1000))k tokens"
+                if [ "$verdict" = rotate ] && [[ $rotate =~ ^[0-9]+$ ]]; then
+                    ROTATION_CONTEXT="$ROTATION_CONTEXT (rotate mark $((10#$rotate / 1000))k)"
+                else
+                    set -- $trip
+                    ROTATION_CONTEXT="$ROTATION_CONTEXT (context breaker $3%)"
+                fi
+                return 0
+                ;;
+            off) return 1 ;;
+        esac
+    fi
     CTX=$(_ctx_reading)
-    _rotation_mark
-    [ -n "$ROTATION_MARK" ] && [ -n "$CTX" ] && [ "$CTX" -ge "$ROTATION_MARK" ] \
-        && [ -n "$SESSION_ID" ] && ! _rotation_declined \
-        && [ -z "${CS_NO_ROTATION_WAKE:-}" ]
+    local ROTATION_MARK=80
+    if [ -n "$CTX" ] && [ "$CTX" -ge "$ROTATION_MARK" ]; then
+        ROTATION_CONTEXT="context is at $CTX% (rotation mark $ROTATION_MARK%)"
+        return 0
+    fi
+    trip=$(_context_check) || return 1
+    set -- $trip
+    ROTATION_CONTEXT="context is at $2% (context breaker $3%)"
 }
 
 # Start a rotation of this conversation and block this Stop with <reason>,
@@ -1668,7 +1683,7 @@ _rotation_begin() {  # reason
 # The block that rotates the conversation before the next task, which the
 # handoff names as the one to continue, <remaining> counting it.
 _rotation_next_reason() {  # remaining, task text
-    printf '%s' "cs task queue: context is at $CTX% (rotation mark $ROTATION_MARK%), so this conversation rotates before the next task ($1 remaining). Mark the previous native task completed. Run the rotate skill now; its handoff names this task as the one to continue, and carries the task text and the paragraphs after it as its next step. Do not start the task in this conversation.
+    printf '%s' "cs task queue: $ROTATION_CONTEXT, so this conversation rotates before the next task ($1 remaining). Mark the previous native task completed. Run the rotate skill now; its handoff names this task as the one to continue, and carries the task text and the paragraphs after it as its next step. Do not start the task in this conversation.
 
 Task:
 $(_qtask_frame "$2")
@@ -2739,7 +2754,7 @@ $RUN_MODE$SCOPE"
 # U5: the block that rotates the conversation with the item in progress
 # unfinished, which the handoff names as the one to continue.
 _run_rotation_reason() {
-    printf '%s' "cs unattended run: context is at $CTX% (rotation mark $ROTATION_MARK%), so this conversation rotates before this item is done. Run the rotate skill now; its handoff names this item as the one to continue, unfinished, says what is done of it so far, and carries the item text and the paragraphs after it as its next step. Do not go on with the item in this conversation.
+    printf '%s' "cs unattended run: $ROTATION_CONTEXT, so this conversation rotates before this item is done. Run the rotate skill now; its handoff names this item as the one to continue, unfinished, says what is done of it so far, and carries the item text and the paragraphs after it as its next step. Do not go on with the item in this conversation.
 
 Item:
 $(_qtask_frame "$(cat "$QUEUE/$QCUR" 2>/dev/null || true)")
@@ -3294,7 +3309,7 @@ $prompt"
 
 # V0r: the block that rotates the conversation while the run verifies.
 _run_verify_rotation_reason() {
-    printf '%s' "cs unattended run: context is at $CTX% (rotation mark $ROTATION_MARK%), so this conversation rotates while the run is verifying. Run the rotate skill now; its handoff says the run is verifying: every item is done and cs is checking HEAD, so the next step is to end the turn, after which cs says what comes next. Then end your turn: the conversation is cleared and the fresh one starts on the handoff, with nobody typing."
+    printf '%s' "cs unattended run: $ROTATION_CONTEXT, so this conversation rotates while the run is verifying. Run the rotate skill now; its handoff says the run is verifying: every item is done and cs is checking HEAD, so the next step is to end the turn, after which cs says what comes next. Then end your turn: the conversation is cleared and the fresh one starts on the handoff, with nobody typing."
 }
 
 # Queue gap <seq> of the failed round recorded at <when>, staged in

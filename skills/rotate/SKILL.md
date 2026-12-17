@@ -30,6 +30,8 @@ and markers alone and do not suggest `/clear`. A typed `/rotate`, a
 button press, a forced rotation and any invocation without a nudge
 argument proceed as usual. The token is never a handoff purpose.
 
+Run `bash ~/.claude/skills/rotate/scripts/handoff-cost.sh start` before writing the handoff.
+
 A rotation needs a purpose — one line describing what the next conversation
 should do. If the user did not give one, take it from the conversation: the
 work in flight and its next step. Do not stop to ask; the `cs` mod's
@@ -316,8 +318,13 @@ vault is locked: tell the user to mount it and stop.
    ```sh
    marker=.cs/local/pending-handoff
    if [ -L .cs/private ] || [ -e .cs/private ]; then marker=.cs/private/pending-handoff; fi
-   cs -vet-session . && printf '%s\n' "$HANDOFF" > "$marker"
+   cs -vet-session . && printf '%s\n' "$HANDOFF" > "$marker" &&
+       { bash ~/.claude/skills/rotate/scripts/handoff-cost.sh arm || :; }
    ```
+
+   The last line is the handoff-cost script's. Relay it only when it
+   names a lock another process holds; the command armed the marker
+   either way.
 
    The command asks cs first: while git tracks a file in `.cs/local` or
    `.cs/private`, a pull can rewrite the marker, and the SessionStart hook
@@ -362,6 +369,6 @@ vault is locked: tell the user to mount it and stop.
    to Claude Code's command queue (it accepts the TUI's own input only); the
    `cs` mod's button can, and once the marker is armed it reads
    `/clear and continue from the handoff`. The keystroke is theirs unless
-   they launched with `CS_ROTATE_FORCE_CTX`, when the mod counts twenty
+   the mod is counting down to an automatic clear. It counts twenty
    seconds down and runs the `/clear` itself — which is why the line must not
    end up buried under a summary of what you just wrote.

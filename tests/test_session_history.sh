@@ -1329,4 +1329,122 @@ run_test test_the_budget_is_one_deadline_for_the_run
 run_test test_equal_scores_rank_the_newest_line_first
 run_test test_the_ranking_reads_at_most_200_lines
 
+_notice_fixture() {
+    notice_dir=$SESSION_DIR/.cs/local
+    read_call=$(_tool_input Read '{}') || return 1
+    rotate_text="Context reached 240k tokens during this turn, past this conversation's rotate mark (228k; compaction comes near 368k), so consider rotating this conversation. Tell the user in one line, then finish the request in hand; once it is answered, or sooner if what remains needs the headroom, invoke the rotate skill with no argument to distill a handoff and arm it; the user then runs /clear to continue in a fresh conversation. Sent once for this conversation."
+}
+
+_seed_notice() {
+    echo "$1 $2 168000 228000 328000 400000 ${3:-conv-now}" > "$notice_dir/context-marks"
+}
+
+test_midturn_rotate_once() {
+    local out
+    _notice_fixture || return 1
+    _seed_notice rotate 240000 || return 1
+    out=$("$BASH" "$MIRROR" <<< "$read_call") || return 1
+    assert_eq "$rotate_text" "$(_context_of "$out")" "rotate during Read" || return 1
+    assert_eq PostToolUse "$(jq -r '.hookSpecificOutput.hookEventName' <<< "$out")" "event" || return 1
+    assert_eq mid-turn "$(< "$notice_dir/ctx-notice.rotate.conv-now")" "rotate claim" || return 1
+    assert_eq conv-now "$(< "$notice_dir/rotate-nudged")" "rotate cursor" || return 1
+    assert_eq '' "$("$BASH" "$MIRROR" <<< "$read_call")" "already claimed" || return 1
+}
+
+# A walk-away run owns the turn loop and its rotation, as on Stop: the lead's
+# call with a task queued and the queue armed or draining gets no notice and
+# takes no claim. An empty queue gates nothing, whatever queue.state records.
+test_midturn_quiet_while_the_queue_runs() {
+    local state out
+    _notice_fixture || return 1
+    _seed_notice rotate 240000 || return 1
+    mkdir -p "$notice_dir/queue" || return 1
+    echo "do the thing" > "$notice_dir/queue/001-task" || return 1
+    for state in armed draining; do
+        echo "$state" > "$notice_dir/queue.state" || return 1
+        assert_eq '' "$(CS_LEAD_PID=$$ CLAUDE_PID=$$ "$BASH" "$MIRROR" <<< "$read_call")" "queue $state" || return 1
+    done
+    assert_eq '' "$(find "$SESSION_DIR" -name 'ctx-notice.*')" "no claim while the queue runs" || return 1
+    rm "$notice_dir/queue/001-task" || return 1
+    out=$(CS_LEAD_PID=$$ CLAUDE_PID=$$ "$BASH" "$MIRROR" <<< "$read_call") || return 1
+    assert_eq "$rotate_text" "$(_context_of "$out")" "empty queue, still draining" || return 1
+}
+
+# CS_ROTATE_DISABLE=1 turns the mid-turn notice off as it turns Stop's off, from
+# the environment or the session's settings file, before the status line has
+# rewritten the verdict to off.
+test_midturn_quiet_when_rotation_is_off() {
+    _notice_fixture || return 1
+    _seed_notice rotate 240000 || return 1
+    assert_eq '' "$(CS_ROTATE_DISABLE=1 "$BASH" "$MIRROR" <<< "$read_call")" "switch in the environment" || return 1
+    printf 'CS_ROTATE_DISABLE=1\n' > "$notice_dir/config" || return 1
+    assert_eq '' "$("$BASH" "$MIRROR" <<< "$read_call")" "switch in the session's settings" || return 1
+    assert_eq '' "$(find "$SESSION_DIR" -name 'ctx-notice.*')" "no claim" || return 1
+}
+
+test_midturn_silent() {
+    local verdict
+    _notice_fixture || return 1
+    assert_eq '' "$("$BASH" "$MIRROR" <<< "$read_call")" "missing marks" || return 1
+    for verdict in ok off; do
+        _seed_notice "$verdict" 240000 || return 1
+        assert_eq '' "$("$BASH" "$MIRROR" <<< "$read_call")" "$verdict" || return 1
+    done
+    _seed_notice rotate 240000 bad/id || return 1
+    assert_eq '' "$(jq '.session_id="bad/id"' <<< "$read_call" | "$BASH" "$MIRROR")" "invalid id" || return 1
+    _seed_notice rotate 240000 || return 1
+    assert_eq '' "$(jq '.agent_id="helper"' <<< "$read_call" | "$BASH" "$MIRROR")" "agent" || return 1
+    assert_eq '' "$(jq '.session_id="other"' <<< "$read_call" | "$BASH" "$MIRROR")" "other conversation" || return 1
+    touch "$notice_dir/disabled" || return 1
+    assert_eq '' "$("$BASH" "$MIRROR" <<< "$read_call")" "disabled session" || return 1
+    assert_eq '' "$(find "$SESSION_DIR" -name 'ctx-notice.*')" "no claims" || return 1
+}
+
+test_midturn_tiers() {
+    local out
+    _notice_fixture || return 1
+    _seed_notice heads-up 180000 || return 1
+    out=$("$BASH" "$MIRROR" <<< "$read_call") || return 1
+    assert_eq "Context reached 180k tokens during this turn, past the comfortable-headroom mark for this conversation (168k; the rotate mark is 228k). Tell the user in one line at the end of the step in hand, so they can steer toward a natural stopping point or plan a rotation, then carry on. Sent once for this conversation; no other action is needed." "$(_context_of "$out")" "heads-up" || return 1
+    assert_eq conv-now "$(< "$notice_dir/ctx-warned")" "warning cursor" || return 1
+    assert_eq '' "$("$BASH" "$MIRROR" <<< "$read_call")" "heads-up once" || return 1
+    _seed_notice rotate 240000 || return 1
+    out=$(CS_HISTORY_MIRROR_DISABLE=1 "$BASH" "$MIRROR" <<< "$read_call") || return 1
+    assert_eq "$rotate_text" "$(_context_of "$out")" "rotate after heads-up with mirror off" || return 1
+}
+
+test_midturn_forced() {
+    local out
+    _notice_fixture || return 1
+    _seed_notice forced 330000 || return 1
+    out=$("$BASH" "$MIRROR" <<< "$read_call") || return 1
+    assert_eq "Context reached 330k tokens during this turn, past this conversation's last safe mark for a handoff (328k; compaction comes near 368k), so consider rotating this conversation now. Tell the user in one line, then invoke the rotate skill with no argument before any other large step, to distill a handoff and arm it; the user then runs /clear to continue in a fresh conversation. Sent once for this conversation." "$(_context_of "$out")" "forced" || return 1
+    assert_eq mid-turn "$(< "$notice_dir/ctx-notice.rotate.conv-now")" "shared rotate claim" || return 1
+}
+
+test_midturn_search() {
+    require_tool rg || return $?
+    local out expected
+    _notice_fixture || return 1
+    _release_conversations || return 1
+    _seed_notice rotate 240000 || return 1
+    expected="## Past conversations matching the same pattern (auto-searched)
+$MIRROR_NOTE
+conv-a 2026-11-02T10:00:00.000Z user: Where should the release_notes folder go?
+conv-a 2026-11-02T10:00:01.000Z assistant: Under docs/, as v2026.12.2 did with its release_notes folder.
+
+$rotate_text"
+    out=$("$BASH" "$MIRROR" <<< "$(_tool_input Grep '{"pattern":"release_notes","path":".cs"}')") || return 1
+    assert_eq 1 "$(jq -s length <<< "$out")" "one hook response" || return 1
+    assert_eq "$expected" "$(_context_of "$out")" "history before notice" || return 1
+}
+
+run_test test_midturn_rotate_once
+run_test test_midturn_quiet_while_the_queue_runs
+run_test test_midturn_quiet_when_rotation_is_off
+run_test test_midturn_silent
+run_test test_midturn_tiers
+run_test test_midturn_forced
+run_test test_midturn_search
+
 report_results
