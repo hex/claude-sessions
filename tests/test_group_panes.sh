@@ -9,9 +9,10 @@ CS_BIN="$SCRIPT_DIR/../bin/cs"
 # The path a pane command names cs by: the running cs's own folder, cd'd into.
 CS_SELF="$(cd "$SCRIPT_DIR/../bin" && pwd)/cs"
 
-# What every pane command starts with: a sh that runs the rest and, when it
-# fails, keeps the pane open on its error until Enter.
+# The group waits for Enter on failure. A member starts a shell instead.
 PANE_WRAP='sh -c '\''"$@" || { s=$?; printf "\ncs exited with status %s. Press Enter to close this pane.\n" "$s"; read -r _; exit "$s"; }'\'' cs-pane'
+
+MEMBER_WRAP='sh -c '\''"$@" || { s=$?; printf "\ncs exited with status %s. Opening a shell in the member folder.\n" "$s"; exec "${SHELL:-/bin/sh}" -i; }'\'' cs-pane'
 
 setup() {
     TEST_TMPDIR="$(make_temp_dir test_group_panes)"
@@ -134,7 +135,7 @@ _group_pane_command() {  # group
 # The command a member's pane runs: cs <member> --resume, asking nothing,
 # with the sessions root and the claude of the caller.
 _member_pane_command() {  # member
-    printf '%s' "$PANE_WRAP env CS_UNATTENDED=1 'CS_SESSIONS_ROOT=$CS_SESSIONS_ROOT' 'CLAUDE_CODE_BIN=$CLAUDE_CODE_BIN' '$CS_SELF' '$1' --resume"
+    printf '%s' "$MEMBER_WRAP env CS_UNATTENDED=1 'CS_SESSIONS_ROOT=$CS_SESSIONS_ROOT' 'CLAUDE_CODE_BIN=$CLAUDE_CODE_BIN' '$CS_SELF' '$1' --resume"
 }
 
 # The last argument of the <n>th logged call whose verb is <verb>: the
@@ -295,7 +296,7 @@ test_panes_inside_tmux_select_the_window() {
 # The commands cs gives the panes do what they say when run. The group's
 # pane opens the group there and builds no second window, even with the
 # setting on. A member's pane opens the member; when that open fails, the
-# pane says so with the status and waits for Enter.
+# pane shows the status and starts a shell in the member folder.
 test_the_pane_commands_open_the_group_once_and_keep_a_failed_member_open_readable() {
     local out rc=0 before group_command member_command
     _studio_with game || return 1
@@ -304,7 +305,6 @@ test_the_pane_commands_open_the_group_once_and_keep_a_failed_member_open_readabl
     group_command=$(_logged_command new-session 1)
     member_command=$(_logged_command split-window 1)
     assert_eq "$(_group_pane_command studio)" "$group_command" "the group's pane command, read back from the log" || return 1
-    assert_eq "$(_member_pane_command game)" "$member_command" "game's pane command, read back from the log" || return 1
     before=$(cat "$FAKE_TMUX_DIR/log")
 
     out=$(sh -c "$group_command" < /dev/null 2>&1) || { printf '%s\n' "$out"; return 1; }
@@ -313,10 +313,17 @@ test_the_pane_commands_open_the_group_once_and_keep_a_failed_member_open_readabl
 
     rm -f "$TEST_TMPDIR/argv"
     rc=0
-    out=$(FAKE_CLAUDE_EXIT=3 sh -c "$member_command" 2>&1 <<< "") || rc=$?
-    assert_eq "3" "$rc" "the pane exits with the open's status once Enter is read: $out" || return 1
-    assert_eq "cs exited with status 3. Press Enter to close this pane." "$(printf '%s\n' "$out" | tail -n 1)" \
-        "the pane keeps the failure on screen" || return 1
+    cat > "$TEST_TMPDIR/member-shell" <<'STUB'
+#!/bin/sh
+printf 'shell %s in %s\n' "$*" "$PWD"
+exit 17
+STUB
+    chmod +x "$TEST_TMPDIR/member-shell"
+    out=$(cd "$CS_SESSIONS_ROOT/game" && SHELL="$TEST_TMPDIR/member-shell" FAKE_CLAUDE_EXIT=3 sh -c "$member_command" 2>&1 < /dev/null) || rc=$?
+    assert_eq "17" "$rc" "the recovery shell controls when the member pane closes" || return 1
+    assert_eq "cs exited with status 3. Opening a shell in the member folder.
+shell -i in $CS_SESSIONS_ROOT/game" "$(printf '%s\n' "$out" | tail -n 2)" "status followed by an interactive shell in game" || return 1
+    assert_eq "$(_member_pane_command game)" "$member_command" "game's pane command, read back from the log" || return 1
     assert_eq "game" "$(grep -A1 -x -- --name "$TEST_TMPDIR/argv" | sed -n 2p)" "the member's claude started under its name" || return 1
 }
 
