@@ -6181,7 +6181,16 @@ test_ctx_colours_without_marks() {
     assert_eq "[48;2;229;229;229;38;2;180;83;9;1m45%" "$(ctx_num_run "$out" 45)" "outside a session 45% stays amber" || return 1
 }
 
+test_ctx_colours_amber_between_marks() {
+    local out
+    _marks_setup || return 1
+    out=$(_render_ctx_marks 50 200000) || return 1
+    assert_eq "[48;2;229;229;229;38;2;180;83;9;1m50%" "$(ctx_num_run "$out" 50)" "50% is amber between the 42% heads-up and 57% rotate marks" || return 1
+    assert_output_contains_f "$out" "◑ ctx" "half pie between the marks" || return 1
+}
+
 run_test test_ctx_colours_follow_marks
 run_test test_ctx_colours_without_marks
+run_test test_ctx_colours_amber_between_marks
 
 report_results

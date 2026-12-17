@@ -843,6 +843,21 @@ Continue previous conversation? [Y/n] " "$(grep -A1 -F 'last context reading' <<
     assert_output_contains "$output" "--resume $bound" "Enter resumes after the warning" || return 1
 }
 
+test_resume_marks_forced() {
+    local output bound
+    _resume_with_marks forced 340000 30 || return 1
+    assert_eq "$(_crit_warning 30)
+Continue previous conversation? [y/N] " "$(grep -A1 -F 'last context reading' <<< "$output")" "forced defaults to fresh at 30%" || return 1
+}
+
+test_resume_marks_off() {
+    local output bound
+    _resume_with_marks off 300000 70 || return 1
+    assert_eq "" "$(grep -F 'last context reading' <<< "$output")" "off suppresses the 70% warning" || return 1
+    assert_eq "Continue previous conversation? [Y/n] " "$(grep -F 'Continue previous conversation?' <<< "$output")" "off defaults to resume" || return 1
+    assert_output_contains "$output" "--resume $bound" "Enter resumes at 70%" || return 1
+}
+
 # From the status line's warn threshold (CS_STATUSLINE_CTX_WARN, default 40)
 # up to crit, one line directly above the ask gives the reading and points at
 # n, and the ask keeps its resume default: [Y/n], with Enter, y, and every key
@@ -1839,6 +1854,8 @@ run_test test_resume_marks_rotate
 run_test test_resume_marks_ok
 run_test test_resume_marks_other_conversation
 run_test test_resume_marks_heads_up
+run_test test_resume_marks_forced
+run_test test_resume_marks_off
 run_test test_warn_context_keeps_resume_as_the_default
 run_test test_handoff_menu_at_warn_context_keeps_resume_as_the_default
 run_test test_enter_at_crit_context_disarms_an_orphaned_marker
