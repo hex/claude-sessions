@@ -864,6 +864,84 @@ const fireAfter = async () => { for (const t of timers.filter(t => t.kind === 'a
 // the width its status line recorded.
 const settleTimers = async () => { for (let rounds = 0; rounds < 6 && timers.some(t => t.kind === 'after' && !t.cancelled); rounds++) await fireAfter() }
 
+const marksFile = '/work/.cs/local/context-marks'
+const marksId = '22222222-2222-4222-8222-222222222222'
+function setMarks(verdict: string, tokens: number) {
+  files[marksFile] = `${verdict} ${tokens} 168000 228000 328000 400000 ${sessionId}\nsteps ${tokens}\n`
+}
+
+test('context marks: rotate button follows the verdict at low and high percentages', async () => {
+  percent = 10
+  setMarks('rotate', 240000)
+  expect(findButton(await keys())?.props.label).toBe('rotate')
+  setMarks('forced', 330000)
+  expect(findButton(await keys())?.props.label).toBe('rotate')
+  percent = 90
+  setMarks('ok', 100000)
+  expect(await keys()).toBe(HINT_DRAWN)
+  setMarks('off', 330000)
+  expect(await keys()).toBe(HINT_DRAWN)
+})
+
+test('context marks: the button uses percent without a matching reading', async () => {
+  percent = 40
+  expect(findButton(await keys())?.props.label).toBe('rotate')
+  files[marksFile] = `ok 100000 - - - - ${marksId}\nrotate 240000 168000 228000 328000 400000 ${sessionId}\n`
+  expect(findButton(await keys())?.props.label).toBe('rotate')
+  files[marksFile] = `ok bad - - - - ${sessionId}\n`
+  expect(findButton(await keys())?.props.label).toBe('rotate')
+  files[marksFile] = `ok 100000 - - - - extra ${sessionId}\n`
+  expect(findButton(await keys())?.props.label).toBe('rotate')
+})
+
+test('context marks: forced runs once and stamps the lead', async () => {
+  percent = 10
+  setMarks('forced', 330000)
+  await turnComplete(); await turnComplete(); await fireAfter()
+  expect(ran).toEqual([{ command: 'rotate', args: '' }])
+  expect(written['/work/.cs/local/cs.forced']).toBe(sessionId + '\n')
+})
+
+test('context marks: rotate is not forced even at 95 percent', async () => {
+  percent = 95
+  setMarks('rotate', 240000)
+  await turnComplete()
+  expect(timers).toEqual([])
+  expect(written['/work/.cs/local/cs.forced']).toBeUndefined()
+})
+
+test('context marks: CS_ROTATE_DISABLE stops forced and fallback rotation', async () => {
+  envVars.CS_ROTATE_DISABLE = '1'
+  percent = 95
+  setMarks('forced', 330000)
+  await turnComplete()
+  delete files[marksFile]
+  await turnComplete()
+  expect(timers).toEqual([])
+  expect(written['/work/.cs/local/cs.forced']).toBeUndefined()
+})
+
+test('context marks: missing reading still forces at 80 percent', async () => {
+  percent = 80
+  await turnComplete(); await fireAfter()
+  expect(ran).toEqual([{ command: 'rotate', args: '' }])
+})
+
+test('context marks: a forced first turn after clear toasts once and never loops', async () => {
+  await clearRun()
+  sessionId = marksId
+  files['/work/.cs/local/state'] = `claude_session_id: ${sessionId}\n`
+  percent = 10
+  setMarks('forced', 330000)
+  await turnComplete(); await turnComplete()
+  delete files[marksFile]
+  percent = 95
+  await turnComplete()
+  expect(toasts).toEqual(['This conversation started at or above its 328k token forced mark. Automatic rotation skipped to avoid a loop.'])
+  expect(timers).toEqual([])
+  expect(written['/work/.cs/local/cs.forced']).toBeUndefined()
+})
+
 test('with CS_ROTATE_FORCE_CTX set, a turn ending past it schedules /rotate from a timer, not from the hook', async () => {
   envVars.CS_ROTATE_FORCE_CTX = '70'
   percent = 70
