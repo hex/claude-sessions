@@ -865,14 +865,24 @@ test_drain_context_marks() {
     assert_eq "$ROT_A" "$(_rot_line 1)" "fallback rotation" || return 1
 }
 
-test_drain_context_marks_no_force() {
+# Past the rotate mark a drain carries on until the context breaker would park
+# it, and there it rotates instead: a forced mark can sit above the breaker.
+test_drain_rotate_mark_rotates_at_the_breaker() {
     local out
     _rot_session marks-rotate
     _rot_drain 95 "task one" "task two" || return 1
     _queue_marks rotate 240000 "$ROT_A" || return 1
     out=$(_rot_stop "$ROT_A") || return 1
-    assert_eq "idle" "$(< "$CLAUDE_SESSION_META_DIR/local/queue.state")" "95% still trips the context breaker" || return 1
-    assert_not_exists "$CLAUDE_SESSION_META_DIR/local/rotation" "rotate alone cannot force" || return 1
+    assert_eq "cs task queue: context is at 240k tokens (rotate mark 228k)" "$(jq -r '.reason | split(", so")[0]' <<< "$out")" "rotate token block at the breaker" || return 1
+    assert_eq "draining" "$(< "$CLAUDE_SESSION_META_DIR/local/queue.state")" "a rotating drain stays draining" || return 1
+    assert_eq "$ROT_A" "$(_rot_line 1)" "rotation at the breaker" || return 1
+
+    _rot_session marks-rotate-under
+    _rot_drain 84 "task one" "task two" || return 1
+    _queue_marks rotate 240000 "$ROT_A" || return 1
+    out=$(_rot_stop "$ROT_A") || return 1
+    assert_eq "cs task queue: next task (1 remaining)" "$(jq -r '.reason | split(". Mark")[0]' <<< "$out")" "under the breaker the drain goes on" || return 1
+    assert_not_exists "$CLAUDE_SESSION_META_DIR/local/rotation" "rotate alone under the breaker does not rotate" || return 1
 
     _rot_session marks-disabled
     _rot_drain 80 "task one" "task two" || return 1
@@ -1054,7 +1064,7 @@ test_stop_without_a_conversation_id_does_not_rotate() {
 }
 
 run_test test_drain_context_marks
-run_test test_drain_context_marks_no_force
+run_test test_drain_rotate_mark_rotates_at_the_breaker
 run_test test_drain_rotates_at_the_mark
 run_test test_drain_under_the_mark_hands_out_the_next_task
 run_test test_last_task_at_the_mark_finishes_the_drain
