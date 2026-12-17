@@ -772,19 +772,6 @@ cs_claude_name() {  # session_name
     printf '%s\n' "${1//@/+}"
 }
 
-# The address Claude Code's own tools (ListAgents, SendMessage) know the
-# group member <name> by while it is open: its claude name (cs_claude_name).
-# rc 1, printing nothing, for a name holding '.': whether SendMessage reaches
-# such a name is not measured, so cs gives it no address, and cs mail, which
-# needs none, reaches it. The group's start context and job-send both ask
-# here.
-cs_member_address() {  # member
-    case "$1" in
-        *.*) return 1 ;;
-    esac
-    cs_claude_name "$1"
-}
-
 # The pid of the remote-control server serving session <name>, from its
 # .cs/local/remote.pid, when that pid runs `remote-control --name <name>`
 # (the name claude is given, cs_claude_name).

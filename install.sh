@@ -1736,12 +1736,12 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "8b419686c80b795827e2718d65f2278560a0db64473906d0b8769993dd3c01bb  bin/cs"
+    "a93d5290e0bdf0c2252b3c359b8635994bd8d53da16ef31bb36272ee8019b1c4  bin/cs"
     "9029840396b3d0f71cb8cdc7ccd43c49be0df3dca20b60da9aff710b5dff889d  bin/cs-secrets"
     "64d162b917b109efcd247df86a57bc8ec0179182532817de13ffc3ddce79da9f  bin/cs-statusline"
     "324691a50519294a125520ee96e279bb02a08b1a4c2e4804cf9347c617521044  bin/cs-subagent-statusline"
     "12d9604997a1b72088df338d259fbb475c13c3bedb0b611d91d50ebbab2914c5  hooks/cs-resolve.sh"
-    "4fd7223cddc5e6124fc63fae523618cc49da1c3a6f015597d1f940a777a62fca  hooks/cs-shared.sh"
+    "2ca0fd996556d069cbb3e1d981053130367d5bc8b154937df2c61f44e6361afb  hooks/cs-shared.sh"
     "cb179511fb3e295bbbee8c3706066e51ea4ec2025bc40db9bdbdaf7d0a076565  hooks/cs-config.sh"
     "50d63ce0995e68fddd8503700c15f9585d11938c9cd3872a883146de7707c765  hooks/cs-iterm-tab.py"
     "a211c66c4e84e38230eeec676e0a473e275438616f416254f256e9f8fcd29465  hooks/memory-index-guard.sh"
@@ -1753,7 +1753,7 @@ CS_PAYLOAD_SHA256=(
     "06efed15f49c97a46ebb6401fffaf39e74964d2b01427c26c5a2be853218cd3e  hooks/unattended-guard.sh"
     "b1092bad7ccb756c224d455d70565f284d04ba0a7914261a91591ee0b47d613f  hooks/unattended-policy.md"
     "96456fdef85868b4473ffd483a6ee97a4cede8bdda026d3f67ed431cdab635a3  hooks/unattended-check.sh"
-    "1a74cfbe1d6b8b41e778e675d6f2fd111feff6be286bc515c40ca6ea9d73e58f  hooks/session-start.sh"
+    "5911bb96f58c1555b8e4632f75e67faf8677f34cc96076030cfe600420e5977f  hooks/session-start.sh"
     "0454a8461523ad507d90c7e78e18c8c18a21304f13ef22c3345d57963b10e5be  hooks/autosave-commits.sh"
     "74dacb4bda6bf414dea4f89b6a42b73f6c4c1a368d9387bbd1640bf6a1f24cf9  hooks/stop-blocks.sh"
     "c426a424e3c01944910965c2922a19acfbabf1de4e36ec2346ebb3183474ff0f  hooks/stop-notices.sh"
@@ -1772,7 +1772,7 @@ CS_PAYLOAD_SHA256=(
     "582cfc190e91481e329e224f8b0a5bb68cb07cd6c84055502c876302478d80a3  skills/feature/SKILL.md"
     "013b16542601dae0f7c56a3e0bce99b8348c2a7a3bd1f10a28f67727e61eee5d  skills/unattended/SKILL.md"
     "e6e2fea70034c63e9602ffcdbaa2273a47d9e4d023983471a9629c68b7326b1d  skills/group/SKILL.md"
-    "9b9b22f2af4ecc5bbf73052eb8b8a109ffadc3ff2ab9d520d14a43ed551ce2af  skills/job/SKILL.md"
+    "1f9ba9b0acdbbf7fdfb98487db1392f4fd07c1d20d3c6e114b50f92a7f68a70b  skills/job/SKILL.md"
     "470bbdd41fe312195f002bd68ef833b299c0bc2eae8ccb9f6891bfaac07c58c9  skills/write-as-me/SKILL.md"
     "4f6dbff9af43bca68a8ef3db83051f2e08947b76002bd8000cbb7ab59ef1e986  skills/session-history/SKILL.md"
     "8d685eaad30fb421eb4e5dc93a081f2574f5a3315d3e874dea7f95c4421a3b49  skills/write-as-me/scripts/build-corpus.sh"

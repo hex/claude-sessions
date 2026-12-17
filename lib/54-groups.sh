@@ -976,16 +976,9 @@ _job_send_mail() {  # job dir, id
     _job_send_address "$_JOB_MEMBER"
 }
 
-# The line job-send ends a send with: <member>'s address for Claude Code's
-# SendMessage (cs_member_address), so the group's claude can point the
-# member at the job natively, or why it has none.
+# Print the name Claude Code uses for the member so the group can point it at the mail.
 _job_send_address() {  # member
-    local address
-    if address=$(cs_member_address "$1"); then
-        info "$1's address for SendMessage: $address"
-    else
-        info "$1 has no address for SendMessage, as whether it reaches a name holding '.' is not measured; cs mail reaches it"
-    fi
+    info "$1's address for SendMessage: $(cs_claude_name "$1")"
 }
 
 # The token of the last spawn attempt the sent file of the job in <job dir>

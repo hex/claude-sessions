@@ -1009,14 +1009,14 @@ fi
 # A group: a base session whose roster (.cs/local/group/members, which
 # cs -group add writes) names its members. Each member is listed with its
 # address, the name Claude Code's own tools know it by while it is open
-# (cs_member_address), or why it has none, then the rule a native message
+# (cs_claude_name), then the rule a native message
 # keeps beside cs mail. On every source, as the context is given again after
 # /clear and a compaction. The roster is read only while .cs/local is the
 # session's own (LOCAL_DIR), and a line that is not a session name, which
 # cs -group add never writes, reaches the model only as its plain name.
 GROUP_MEMBERS=""
 if [ -n "$LOCAL_DIR" ] && [[ "$CLAUDE_SESSION_NAME" != *@* ]] && [ -f "$LOCAL_DIR/group/members" ] \
-    && [ -r "$LOCAL_DIR/group/members" ] && command -v cs_member_address >/dev/null 2>&1; then
+    && [ -r "$LOCAL_DIR/group/members" ] && command -v cs_claude_name >/dev/null 2>&1; then
     while IFS= read -r _member || [ -n "$_member" ]; do
         [ -n "$_member" ] || continue
         case "$_member" in
@@ -1025,13 +1025,8 @@ if [ -n "$LOCAL_DIR" ] && [[ "$CLAUDE_SESSION_NAME" != *@* ]] && [ -f "$LOCAL_DI
 "
                 ;;
             *)
-                if _address=$(cs_member_address "$_member"); then
-                    GROUP_MEMBERS="${GROUP_MEMBERS}- $_member: address $_address
+                GROUP_MEMBERS="${GROUP_MEMBERS}- $_member: address $(cs_claude_name "$_member")
 "
-                else
-                    GROUP_MEMBERS="${GROUP_MEMBERS}- $_member: no address, as whether SendMessage reaches a name holding '.' is not measured; cs mail reaches it
-"
-                fi
                 ;;
         esac
     done < "$LOCAL_DIR/group/members"
