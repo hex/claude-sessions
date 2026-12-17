@@ -3767,6 +3767,14 @@ test_rotate_skill_arms_the_marker_only_when_cs_vets_the_session() {
         || { echo "  FAIL: step 9 failed in a plain session"; rm -rf "$dir"; return 1; }
     assert_eq "2026-01-01-next.md" "$(cat "$dir/s/.cs/local/pending-handoff" 2>/dev/null)" \
         "a plain session arms .cs/local" || { rm -rf "$dir"; return 1; }
+    # A cost that cannot be recorded (a held lock exits 1) leaves the arming as it is.
+    rm -f "$dir/s/.cs/local/pending-handoff"
+    printf '#!/bin/sh\necho "Handoff cost not recorded: held."\nexit 1\n' > "$HOME/.claude/skills/rotate/scripts/handoff-cost.sh" || return 1
+    (cd "$dir/s" && PATH="$dir/bin:$PATH" HANDOFF=2026-01-01-next.md bash -c "$block" > /dev/null) \
+        || { echo "  FAIL: step 9 failed when the handoff cost could not be recorded"; rm -rf "$dir"; return 1; }
+    assert_eq "2026-01-01-next.md" "$(cat "$dir/s/.cs/local/pending-handoff" 2>/dev/null)" \
+        "a cost that cannot be recorded still arms" || { rm -rf "$dir"; return 1; }
+    cp "$SCRIPT_DIR/../skills/rotate/scripts/handoff-cost.sh" "$HOME/.claude/skills/rotate/scripts/" || return 1
     (cd "$dir/e" && PATH="$dir/bin:$PATH" HANDOFF=2026-01-01-next.md bash -c "$block") \
         || { echo "  FAIL: step 9 failed in an encrypted session"; rm -rf "$dir"; return 1; }
     assert_eq "2026-01-01-next.md" "$(cat "$dir/e/.cs/private/pending-handoff" 2>/dev/null)" \
