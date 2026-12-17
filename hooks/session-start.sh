@@ -992,7 +992,9 @@ if [ "$IS_LEAD" = 1 ] && [ -d "$SESSIONS_ROOT" ] && [ -z "$RUN_GOING" ] \
             listed=$((listed + 1))
             [ "$listed" -lt 20 ] || break
         done < <(
-            awk '
+            # Read bytes so one malformed README cannot stop macOS awk.
+            # jq replaces invalid UTF-8 when it reads the resulting lines.
+            env LC_ALL=C awk '
                 FNR == 1 { objective = done = 0 }
                 /^## / { objective = /^## Objective/; next }
                 objective && !done && /[^[:space:]]/ {
