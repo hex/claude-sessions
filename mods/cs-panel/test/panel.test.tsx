@@ -41,11 +41,11 @@ function edited(key: string, fields: Record<number, string>, porcelain = GOLDEN)
   return porcelain.replace(line, line.split('\t').map((field, i) => fields[i + 1] ?? field).join('\t'))
 }
 
-test('the golden porcelain parses to its 51 settings in cs\'s order, cs\'s words kept and `-` read as none', () => {
+test('the golden porcelain parses to its 46 settings in cs\'s order, cs\'s words kept and `-` read as none', () => {
   const settings = settingsOf(GOLDEN)
-  expect(settings.length).toBe(51)
+  expect(settings.length).toBe(46)
   expect(settings[0]?.key).toBe('CS_STATUSLINE_DISABLE')
-  expect(settings[50]?.key).toBe('CS_NARRATIVE_KEEP_BYTES')
+  expect(settings[45]?.key).toBe('CS_NARRATIVE_KEEP_BYTES')
   expect(settings[1]).toEqual({ key: 'CS_STATUSLINE_LAYOUT', group: 'Status line', label: 'Layout', edit: 'choice', choices: ['quiet', 'band', 'capsules'],
     fallback: 'quiet', when: 'now', whenText: 'applies at the next repaint', value: 'band', source: 'machine', ignored: undefined,
     describe: 'How the status line looks: plain text, one full-width band of colour, or capsules.' })
@@ -65,7 +65,7 @@ test('a flag the shell pins to a word other than 1 parses and draws that word, a
   const pinned = edited('CS_NERD_FONTS', { 9: '0', 10: 'shell' })
   expect(pinned).not.toBe(GOLDEN)
   const settings = settingsOf(pinned)
-  expect(settings.length).toBe(51)
+  expect(settings.length).toBe(46)
   expect(settings.find(s => s.key === 'CS_NERD_FONTS')).toMatchObject({ value: '0', source: 'shell' })
   const { lines } = await drawer($, on)(viewOf({ selected: 'cs:CS_NERD_FONTS', lines: linesOf(modRowsOf(MOD_ROWS), settings, new Map(), 'Mods') }))
   expect(cardIn(lines)).toEqual(['▍ selected · Nerd Font glyphs', '▍ Shows Nerd Font icons in cs banners and session lists;…',
@@ -309,12 +309,12 @@ const COLOURS = { ink: 'text', mut: 'inactive', faint: 'subtle', soft: 'subtle',
 const VERSION = '2026.10.11'
 
 // The masthead's words and lines and the column header with its rule at the
-// dock's 58 columns: 56 settings of which the golden's five files and shell
+// dock's 58 columns: 51 settings of which the golden's five files and shell
 // override (the launch's Theme is none); the session name does not fit beside them.
-const WORDS_AT_58 = 'claude-sessions 2026.10.11 · 56 settings · 5 overrides'
+const WORDS_AT_58 = 'claude-sessions 2026.10.11 · 51 settings · 5 overrides'
 const MASTHEAD_AT_58 = boxed(58, WORDS_AT_58)
 // The masthead's words at 80 columns, the session name too.
-const WORDS_AT_80 = 'claude-sessions 2026.10.11 · 56 settings · 5 overrides · alpha'
+const WORDS_AT_80 = 'claude-sessions 2026.10.11 · 51 settings · 5 overrides · alpha'
 const HEAD_AT_58 = [`  ${'Setting'.padEnd(40)}  Value`, soft(58)]
 // The column header at 72 columns and up: the source and applies columns
 // return, the name has 26 cells and applies the rest.
@@ -340,8 +340,6 @@ const GOLDEN_AT_58 = [
   at58('Band colour', 'session'),
   at58('Width in columns', 'measured'),
   at58('Frame columns', '6'),
-  at58('Context warn %', '50%'),
-  at58('Context critical %', '60%'),
   at58('Usage refresh', '● on'),
   at58('Subagent rows', '● on'),
   '',
@@ -357,10 +355,7 @@ const GOLDEN_AT_58 = [
   at58('Search mirror', '● on'),
   '',
   group('Rotation'),
-  at58('Context warning %', '40%'),
-  at58('Rotate button from %', 'the warn %'),
-  at58('Rotation nudge %', '60%'),
-  at58('Rotate on its own past %', '80%'),
+  at58('Automatic rotation', '● on'),
   at58('Wake after /clear', '● on'),
   at58('Wake delay (s)', '2'),
   at58('Queue rotation wait (s)', '180'),
@@ -397,16 +392,16 @@ const GOLDEN_AT_58 = [
   '',
   group('Queue'),
   at58('Stops after failures', '5'),
-  at58('Stops past context %', '85%'),
+  at58('Stops past context %', '50%'),
   at58('Stops past 5h limit %', '85%'),
   '',
   group('Narrative'),
   at58('Budget (bytes)', '131072'),
   at58('Tail kept (bytes)', '65536'),
 ]
-// The lines the golden draws at 80 rows and up: 56 rows, 11 headlines and the
+// The lines the golden draws at 80 rows and up: 51 rows, 11 headlines and the
 // 10 empty lines above all but the first.
-const GOLDEN_LINES = 77
+const GOLDEN_LINES = 72
 
 test('the golden porcelain and the mod rows draw under the masthead, the search box and the column header, Mods first, each row exactly the body wide, and the first row\'s footer under a rule', async ($, on) => {
   const draw = drawer($, on)
@@ -425,13 +420,13 @@ test('the golden porcelain and the mod rows draw under the masthead, the search 
     scopeLine(),
   ])
   const rows = rowsOf(tree)
-  expect(rows.length).toBe(56)
+  expect(rows.length).toBe(51)
   expect(rows.filter(line => line.length !== 58)).toEqual([])
   // A percent setting is known by its label's `%`, not by a list of keys: a
   // percent set in a file draws its % whichever key it is.
-  const BUTTON_AT_50 = edited('CS_ROTATE_BUTTON_CTX', { 9: '50', 10: 'session' })
-  expect(settingsOf(BUTTON_AT_50).find(s => s.key === 'CS_ROTATE_BUTTON_CTX')?.value).toBe('50')
-  expect(rowsOf((await draw(viewOf({ porcelain: BUTTON_AT_50 }))).tree).map(row => row.trimEnd())).toContain(at58('Rotate button from %', '50%'))
+  const LIMIT_AT_50 = edited('CS_QUEUE_MAX_5H', { 9: '50', 10: 'session' })
+  expect(settingsOf(LIMIT_AT_50).find(s => s.key === 'CS_QUEUE_MAX_5H')?.value).toBe('50')
+  expect(rowsOf((await draw(viewOf({ porcelain: LIMIT_AT_50 }))).tree).map(row => row.trimEnd())).toContain(at58('Stops past 5h limit %', '50%'))
   // With no mod rows, the first group follows the column header's rule.
   const bare = (await draw(viewOf({ rows: [] }))).lines.map(line => line.trimEnd())
   expect([bare.slice(3, 9), cardIn(bare)]).toEqual([[...field(58), ...HEAD_AT_58, group('Status line')],
@@ -468,10 +463,10 @@ test('the footer says why Enter changes nothing on a row, and its keys\' line na
   expect(await card('mod:cs-mermaid.drawDiagrams', { rows: LOCKED })).toEqual(['▍ selected · Draw mermaid diagrams', '▍ ● on · locked · a managed setting owns it',
     '▍ cs-mermaid.drawDiagrams', hint('managed'), scopeLine()])
   expect((await draw(viewOf({ rows: LOCKED, columns: 80 }))).lines.map(line => line.trimEnd())).toContain(`  ${'Draw mermaid diagrams'.padEnd(26)}  ${'● on'.padEnd(14)}  locked`)
-  expect(await card('cs:CS_STATUSLINE_CTX_WARN', { hasSelf: false })).toEqual(['▍ selected · Context warn %', '▍ Context use at which the gauge turns to its warning…',
-    "▍ 50% · session · this session's file sets it, and this", '▍ conversation has no cs session name to write it with', '▍ CS_STATUSLINE_CTX_WARN', hint('no session name')])
-  expect(await card('cs:CS_STATUSLINE_CTX_WARN')).toEqual(['▍ selected · Context warn %', '▍ Context use at which the gauge turns to its warning', '▍ colour.',
-    '▍ 50% · session · applies at the next repaint', '▍ CS_STATUSLINE_CTX_WARN', hint(), scopeLine()])
+  expect(await card('cs:CS_QUEUE_MAX_CTX', { hasSelf: false })).toEqual(['▍ selected · Stops past context %', '▍ A queue run stops before its next task once context use…',
+    "▍ 50% · session · this session's file sets it, and this", '▍ conversation has no cs session name to write it with', '▍ CS_QUEUE_MAX_CTX', hint('no session name')])
+  expect(await card('cs:CS_QUEUE_MAX_CTX')).toEqual(['▍ selected · Stops past context %', '▍ A queue run stops before its next task once context use', '▍ reaches this.',
+    '▍ 50% · session · applies when the next turn ends', '▍ CS_QUEUE_MAX_CTX', hint(), scopeLine()])
 })
 
 // The golden with Segments set in this machine's file to its whole default.
@@ -483,8 +478,8 @@ test('the footer names the selected row, then its whole value, where it comes fr
   const card = async (selected: RowId, over: Partial<PanelView> & { porcelain?: string } = {}) => cardIn((await draw(viewOf({ selected, ...over }))).lines)
   expect(await card('cs:CS_CLARIFY_DISABLE')).toEqual(['▍ selected · Clarifying questions', '▍ Asks Claude to question an unclear request instead of', '▍ guessing; a leading ~ skips one prompt.',
     '▍ ○ off · session · applies at your next prompt', '▍ CS_CLARIFY_DISABLE', hint(), scopeLine()])
-  expect(await card('cs:CS_CTX_WARN_CTX', { columns: 24 })).toEqual(['▍ selected · Context wa…', '▍ Context use at which…', '▍ 40% · default ·', '▍ applies when the next…',
-    '▍ CS_CTX_WARN_CTX', hint('Enter change', 24), scopeLine(24)])
+  expect(await card('cs:CS_QUEUE_MAX_5H', { columns: 24 })).toEqual(['▍ selected · Stops past…', '▍ A queue run stops…', '▍ 85% · default ·', '▍ applies when the next…',
+    '▍ CS_QUEUE_MAX_5H', hint('Enter change', 24), scopeLine(24)])
   expect(await card('cs:CS_TERM_THEME')).toEqual(['▍ selected · Theme', '▍ Whether cs draws for a light or a dark terminal; unset,', '▍ cs detects it at launch.',
     '▍ dark · launch · applies at the next repaint', '▍ CS_TERM_THEME', hint(), scopeLine()])
   expect(await card('mod:cs.bandPrompt')).toEqual(['▍ selected · Band: named prompt', '▍ latest · mod · changing it reloads cs (an armed rotation',
@@ -520,10 +515,10 @@ test('the footer\'s second line is what the setting does, in ink, cut with … w
     '▍ How many prompts the band draws as bars.', '▍ 10 · mod · changing it reloads cs (an armed rotation', '▍ countdown starts over)', '▍ cs.bandBars', hint(), scopeLine()])
 })
 
-test('every row, headline, line of the masthead, the card and the field fits 24, 40, 58, 60 and 80 columns, and 56 rows in 15 lines keep the selected row drawn', async ($, on) => {
+test('every row, headline, line of the masthead, the card and the field fits 24, 40, 58, 60 and 80 columns, and 51 rows in 15 lines keep the selected row drawn', async ($, on) => {
   const draw = drawer($, on)
   const ids: RowId[] = [...modRowsOf(MOD_ROWS).map(m => `mod:${m.key}` as const), ...settingsOf(GOLDEN).map(s => `cs:${s.key}` as const)]
-  expect(ids.length).toBe(56)
+  expect(ids.length).toBe(51)
   for (const columns of [24, 40, 58, 60, 80]) {
     for (const selected of ids) {
       const { lines, label, tree } = await draw(viewOf({ columns, bodyRows: 15, selected }), selected)
@@ -550,7 +545,7 @@ test('every row, headline, line of the masthead, the card and the field fits 24,
     soft(24), '▍ selected · Layout', '▍ band · machine ·…', scopeLine(24)])
   // With no session name there is no scope line, and at 13 the keys' line stays.
   expect((await draw(viewOf({ columns: 24, bodyRows: 13, selected: 'cs:CS_STATUSLINE_LAYOUT', hasSelf: false }))).lines.slice(-1)).toEqual([hint('Enter change', 24)])
-  // 77 lines (56 rows, 11 headlines, the 10 empty lines above all but the
+  // 72 lines (51 rows, 11 headlines, the 10 empty lines above all but the
   // first) in the 11 lines of 19 the masthead, the search box and the column
   // header leave: a footer of a one-line value and a two-line description
   // takes eight and leaves the window 3, a mod row's two-line value and no
@@ -562,7 +557,7 @@ test('every row, headline, line of the masthead, the card and the field fits 24,
   expect(await at('cs:CS_STATUSLINE_LAYOUT')).toEqual([...top,
     '+6 above',
     at58('Layout', 'band', true),
-    '+49 below',
+    '+44 below',
     soft(58), '▍ selected · Layout', '▍ How the status line looks: plain text, one full-width', '▍ band of colour, or capsules.',
     '▍ band · machine · applies at the next repaint', '▍ CS_STATUSLINE_LAYOUT', hint(), scopeLine(),
   ])
@@ -570,19 +565,19 @@ test('every row, headline, line of the masthead, the card and the field fits 24,
     group('Mods'),
     at58('Band: prompt bars', '○ off', true),
     at58('Band: named prompt', 'latest'),
-    '+54 below',
+    '+49 below',
     soft(58), '▍ selected · Band: prompt bars', '▍ ○ off · mod · changing it reloads cs (an armed rotation', '▍ countdown starts over)', '▍ cs.bandPrompts', hint('Enter flip'),
     scopeLine(),
   ])
   expect(await at('cs:CS_NO_FUNCTION_HOOKS')).toEqual([...top,
-    '+50 above',
+    '+45 above',
     at58('Mods', '● on', true),
     '+5 below',
     soft(58), '▍ selected · Mods', '▍ Lets a launch load mods, the cs band and settings pane…', '▍ ● on · default · change it from a shell: cs -config set',
     '▍ CS_NO_FUNCTION_HOOKS 1 loads no mod from the next…', '▍ CS_NO_FUNCTION_HOOKS', hint('shell only'), scopeLine(),
   ])
   expect(await at('cs:CS_NARRATIVE_KEEP_BYTES')).toEqual([...top,
-    '+54 above',
+    '+49 above',
     at58('Budget (bytes)', '131072'),
     at58('Tail kept (bytes)', '65536', true),
     soft(58), '▍ selected · Tail kept (bytes)', '▍ How much of the newest narrative stays in the live file', '▍ when it rotates.',
@@ -591,9 +586,9 @@ test('every row, headline, line of the masthead, the card and the field fits 24,
   // Two lines more give the window five: the selected row, one either side,
   // and the counts, or the headline that stands for +0 above.
   expect((await at('cs:CS_STATUSLINE_DISABLE', 21)).slice(8, -8)).toEqual(['+5 above', group('Status line'), at58('Status line', '● on', true),
-    at58('Layout', 'band'), '+49 below'])
+    at58('Layout', 'band'), '+44 below'])
   expect((await at('cs:CS_STATUSLINE_LAYOUT', 21)).slice(8, -8)).toEqual(['+5 above', at58('Status line', '● on'), at58('Layout', 'band', true),
-    at58('Segments', 'logo,session,notes'), '+48 below'])
+    at58('Segments', 'logo,session,notes'), '+43 below'])
   expect(ringOf(viewOf({ columns: 58, bodyRows: 21, selected: 'cs:CS_STATUSLINE_DISABLE' })).keys)
     .toEqual(['filter', 'cs:CS_STATUSLINE_DISABLE', 'cs:CS_STATUSLINE_LAYOUT', 'reset', 'scope:session', 'scope:machine'])
   expect(ringOf(viewOf({ columns: 58, bodyRows: 19, selected: 'mod:cs.bandPrompts', hasField: false })).keys)
@@ -606,7 +601,7 @@ test('a drawing that moves the element the ring was put on sends the ring back t
   // control and the scope line's two Buttons.
   expect(short('cs:CS_STATUSLINE_LAYOUT')).toEqual({ keys: ['filter', 'cs:CS_STATUSLINE_DISABLE', 'cs:CS_STATUSLINE_LAYOUT', 'cs:CS_STATUSLINE_SEGMENTS', 'reset',
     'scope:session', 'scope:machine'], selected: 'cs:CS_STATUSLINE_LAYOUT' })
-  expect(ringOf(viewOf()).keys.length).toBe(60)
+  expect(ringOf(viewOf()).keys.length).toBe(55)
   // The field holds the first place in every drawing, so typing moves nothing.
   expect(ringBack({ key: 'filter', at: 0 }, short('cs:CS_STATUSLINE_LAYOUT', 'scope'))).toBe(undefined)
   // LAYOUT keeps the third place under DISABLE's window, which starts at the group's headline.
@@ -640,31 +635,31 @@ test('the filter keeps the rows whose label, key or group holds the text in any 
     'mod:cs-images.drawImages', 'mod:cs-images.cellHeightRatio',
     'Launch', 'cs:CS_NO_FUNCTION_HOOKS'])
   expect(shown('zzz')).toEqual([])
-  expect(shown('').length).toBe(69)
+  expect(shown('').length).toBe(64)
   expect(shown('  ')).toEqual(shown(''))
 })
 
 // The column header's line while the filter holds text: the heads, cut where
-// they leave the count no room, and how many rows the filter shows of all 56
+// they leave the count no room, and how many rows the filter shows of all 51
 // at the right edge.
 const counted = (columns: number, heads: string, count: string) => `${cut(heads, columns - count.length - 1).padEnd(columns - count.length)}${count}`
 
 test('filtered, the masthead keeps its counts, the column header says how many rows show of all of them, the window counts the rows shown, and no match says so with no footer', async ($, on) => {
   const draw = drawer($, on)
   const lines = async (filter: string, columns = 58) => (await draw(viewOf({ bodyRows: 19, filter, columns }))).lines.map(line => line.trimEnd())
-  expect(await lines('status')).toEqual([...MASTHEAD_AT_58, ...field(58, 'status'), counted(58, HEAD_AT_58[0] ?? '', '10 of 56'), soft(58),
+  expect(await lines('status')).toEqual([...MASTHEAD_AT_58, ...field(58, 'status'), counted(58, HEAD_AT_58[0] ?? '', '8 of 51'), soft(58),
     group('Status line'),
     at58('Status line', '● on', true),
-    '+9 below',
+    '+7 below',
     soft(58), '▍ selected · Status line', '▍ Draws the line under the prompt with the session,', '▍ branch, model, context and usage limits.',
     '▍ ● on · default · applies at the next repaint', '▍ CS_STATUSLINE_DISABLE', hint('Enter flip'), scopeLine(),
   ])
-  expect(await lines('zzz')).toEqual([...MASTHEAD_AT_58, ...field(58, 'zzz'), counted(58, HEAD_AT_58[0] ?? '', '0 of 56'), soft(58), 'no setting matches zzz'])
-  expect((await lines('context', 24))[6]).toBe('  Setting    Va… 4 of 56')
+  expect(await lines('zzz')).toEqual([...MASTHEAD_AT_58, ...field(58, 'zzz'), counted(58, HEAD_AT_58[0] ?? '', '0 of 51'), soft(58), 'no setting matches zzz'])
+  expect((await lines('context', 24))[6]).toBe('  Setting    Va… 1 of 51')
   const { tree } = await draw(viewOf({ filter: 'scope' }))
   const header = (((tree as Node).children ?? []) as Node[]).find(part => textOf(part).startsWith('  Setting'))
   expect((header?.children ?? []).map(run => [textOf(run), (run as Node).props?.color, (run as Node).props?.weight]))
-    .toEqual([[HEAD_AT_58[0]?.padEnd(51), COLOURS.mut, 'bold'], ['2 of 56', COLOURS.mut, undefined]])
+    .toEqual([[HEAD_AT_58[0]?.padEnd(51), COLOURS.mut, 'bold'], ['2 of 51', COLOURS.mut, undefined]])
 })
 
 // ── The look ─────────────────────────────────────────────────────────────
@@ -696,16 +691,16 @@ test('the masthead is the wordmark, cs\'s version, how many settings, how many a
   const set = (porcelain: string) => settingsOf(porcelain).filter(s => s.source === 'session' || s.source === 'machine' || s.source === 'shell').map(s => s.key)
   expect([set(THREE), set(ONE), set(NONE)]).toEqual([['CS_STATUSLINE_LAYOUT', 'CS_CLARIFY_DISABLE', 'CS_NO_MAIL_WAKE'], ['CS_STATUSLINE_LAYOUT'], []])
   for (const [porcelain, overrides] of [[THREE, '3 overrides'], [ONE, '1 override'], [NONE, '0 overrides']] as const) {
-    expect(await words({ porcelain, columns: 80 })).toBe(`claude-sessions 2026.10.11 · 56 settings · ${overrides} · alpha`)
-    expect(await words({ porcelain, columns: 58 })).toBe(`claude-sessions 2026.10.11 · 56 settings · ${overrides}`)
+    expect(await words({ porcelain, columns: 80 })).toBe(`claude-sessions 2026.10.11 · 51 settings · ${overrides} · alpha`)
+    expect(await words({ porcelain, columns: 58 })).toBe(`claude-sessions 2026.10.11 · 51 settings · ${overrides}`)
     expect(await words({ porcelain, columns: 40 })).toBe('claude-sessions 2026.10.11')
     expect(await words({ porcelain, columns: 24 })).toBe('claude-sessions')
   }
-  expect(await words({ columns: 80, hasSelf: false })).toBe('claude-sessions 2026.10.11 · 56 settings · 5 overrides')
-  expect(await words({ columns: 80, session: 'a-very-long-session-name-for-this-test' })).toBe('claude-sessions 2026.10.11 · 56 settings · 5 overrides')
+  expect(await words({ columns: 80, hasSelf: false })).toBe('claude-sessions 2026.10.11 · 51 settings · 5 overrides')
+  expect(await words({ columns: 80, session: 'a-very-long-session-name-for-this-test' })).toBe('claude-sessions 2026.10.11 · 51 settings · 5 overrides')
   expect(await words({ columns: 16 })).toBe('claude-sess…')
   // Until cs tells its version, the masthead goes on without it.
-  expect(await words({ columns: 58, version: undefined })).toBe('claude-sessions · 56 settings · 5 overrides · alpha')
+  expect(await words({ columns: 58, version: undefined })).toBe('claude-sessions · 51 settings · 5 overrides · alpha')
 })
 
 test('the masthead draws install.sh.in\'s banner on no background: its top border and left side rust, its right side and bottom border gold, the wordmark bold letter by letter from rust to gold, the counts in ink and the version, the dots and the session muted', async ($, on) => {
@@ -715,7 +710,7 @@ test('the masthead draws install.sh.in\'s banner on no background: its top borde
   const dot = [' · ', COLOURS.mut]
   expect(mastheadIn(tree)).toEqual([
     [[`╭${'─'.repeat(78)}╮`, COLOURS.rust]],
-    [['│', COLOURS.rust], [' '], ...wordmark, [' ', COLOURS.mut], ['2026.10.11', COLOURS.mut], dot, ['56 settings', COLOURS.ink], dot, ['5 overrides', COLOURS.ink],
+    [['│', COLOURS.rust], [' '], ...wordmark, [' ', COLOURS.mut], ['2026.10.11', COLOURS.mut], dot, ['51 settings', COLOURS.ink], dot, ['5 overrides', COLOURS.ink],
       dot, ['alpha', COLOURS.mut], [' '.repeat(80 - 3 - WORDS_AT_80.length)], ['│', COLOURS.gold]],
     [[`╰${'─'.repeat(78)}╯`, COLOURS.gold]],
   ])
@@ -730,7 +725,7 @@ test('with an update pending, a second line in the masthead says which cs is ava
   expect((await lines({})).slice(0, 4)).toEqual(boxed(58, WORDS_AT_58, 'cs 2026.10.12 available · run cs -update'))
   expect((await lines({ columns: 40 })).slice(0, 4)).toEqual(boxed(40, 'claude-sessions 2026.10.11', 'cs 2026.10.12 available'))
   expect((await lines({ columns: 24 })).slice(0, 4)).toEqual(boxed(24, 'claude-sessions', 'cs 2026.10.12 avail…'))
-  expect((await lines({ version: undefined })).slice(0, 4)).toEqual(boxed(58, 'claude-sessions · 56 settings · 5 overrides · alpha', 'cs 2026.10.12 available · run cs -update'))
+  expect((await lines({ version: undefined })).slice(0, 4)).toEqual(boxed(58, 'claude-sessions · 51 settings · 5 overrides · alpha', 'cs 2026.10.12 available · run cs -update'))
   const { tree } = await draw(viewOf({ update: '2026.10.12' }))
   expect(mastheadIn(tree, 4).slice(2)).toEqual([
     [['│', COLOURS.rust], [' '], ['cs ', COLOURS.mut], ['2026.10.12', COLOURS.amber], [' available', COLOURS.mut], [' · ', COLOURS.mut], ['run cs -update', COLOURS.mut],
@@ -744,7 +739,7 @@ test('with an update pending, a second line in the masthead says which cs is ava
   expect([layout.slice(4, 7), layout.length]).toEqual([field(58), 9 + GOLDEN_LINES + 8])
   // cs already at the pending version, as after an update installed from this
   // conversation, draws no update line; nothing pending draws none.
-  expect((await draw(viewOf({ version: '2026.10.12', update: '2026.10.12' }))).lines.slice(0, 3)).toEqual(boxed(58, 'claude-sessions 2026.10.12 · 56 settings · 5 overrides'))
+  expect((await draw(viewOf({ version: '2026.10.12', update: '2026.10.12' }))).lines.slice(0, 3)).toEqual(boxed(58, 'claude-sessions 2026.10.12 · 51 settings · 5 overrides'))
   expect((await draw(viewOf())).lines.slice(0, 3)).toEqual(MASTHEAD_AT_58)
 })
 
@@ -797,13 +792,14 @@ test('a toggle draws ● on, the dot in green, or ○ off, both in ink; a word t
 test('a percent row draws its number and a %, in ink at the default too; a percent whose value is no number draws as it is; no gauge is drawn', async ($, on) => {
   const draw = drawer($, on)
   const at58s = await draw(viewOf())
-  expect(at58s.lines.map(line => line.trimEnd())).toContain(at58('Context warning %', '40%'))
-  expect(runsOf(at58s.tree, 'cs:CS_CTX_WARN_CTX').slice(3)).toEqual([{ text: '40%'.padEnd(14), color: COLOURS.ink }])
-  expect(runsOf(at58s.tree, 'cs:CS_STATUSLINE_CTX_WARN').slice(3)).toEqual([{ text: '50%'.padEnd(14), color: COLOURS.ink }])
-  expect(at58s.lines.map(line => line.trimEnd())).toContain(at58('Rotate button from %', 'the warn %'))
+  expect(at58s.lines.map(line => line.trimEnd())).toContain(at58('Stops past 5h limit %', '85%'))
+  expect(runsOf(at58s.tree, 'cs:CS_QUEUE_MAX_5H').slice(3)).toEqual([{ text: '85%'.padEnd(14), color: COLOURS.ink }])
+  expect(runsOf(at58s.tree, 'cs:CS_QUEUE_MAX_CTX').slice(3)).toEqual([{ text: '50%'.padEnd(14), color: COLOURS.ink }])
+  const word = edited('CS_QUEUE_MAX_5H', { 6: 'automatic' })
+  expect((await draw(viewOf({ porcelain: word }))).lines.map(line => line.trimEnd())).toContain(at58('Stops past 5h limit %', 'automatic'))
   expect(at58s.lines.map(line => line.trimEnd())).toContain(at58('Width in columns', 'measured'))
-  expect(runsOf((await draw(viewOf({ columns: 24 }))).tree, 'cs:CS_CTX_WARN_CTX').slice(1)).toEqual([{ text: 'Context …', color: COLOURS.ink }, { text: '  ' }, { text: '40%'.padEnd(11), color: COLOURS.ink }])
-  const at80 = await draw(viewOf({ columns: 80, selected: 'cs:CS_STATUSLINE_CTX_WARN' }))
+  expect(runsOf((await draw(viewOf({ columns: 24 }))).tree, 'cs:CS_QUEUE_MAX_5H').slice(1)).toEqual([{ text: 'Stops pa…', color: COLOURS.ink }, { text: '  ' }, { text: '85%'.padEnd(11), color: COLOURS.ink }])
+  const at80 = await draw(viewOf({ columns: 80, selected: 'cs:CS_QUEUE_MAX_CTX' }))
   expect([...at58s.lines, ...at80.lines].filter(line => /[▰▱]/.test(line))).toEqual([])
 })
 
@@ -815,7 +811,7 @@ test('every value draws in ink, at its default too, and only the source says wha
   expect(runsOf(tree, 'cs:CS_STATUSLINE_COLS').slice(3)).toEqual([{ text: 'measured'.padEnd(14), color: COLOURS.ink }, ...blank])
   expect(runsOf(tree, 'cs:CS_STATUSLINE_SEGMENTS').slice(3)).toEqual([{ text: 'logo,session,…', color: COLOURS.ink }, ...blank])
   expect(runsOf(tree, 'cs:CS_STATUSLINE_LAYOUT').slice(3)).toEqual([{ text: 'band'.padEnd(14), color: COLOURS.ink }, { text: '  ' }, { text: 'machine', color: COLOURS.green }, { text: '  ' }, { text: ' '.repeat(25) }])
-  expect(runsOf(tree, 'cs:CS_STATUSLINE_CTX_WARN')[5]).toEqual({ text: 'session', color: COLOURS.teal })
+  expect(runsOf(tree, 'cs:CS_QUEUE_MAX_CTX')[5]).toEqual({ text: 'session', color: COLOURS.teal })
   expect(runsOf(tree, 'cs:CS_STATUSLINE_FRAME')[5]).toEqual({ text: 'shell  ', color: COLOURS.amber })
   expect(runsOf(tree, 'cs:CS_TERM_THEME')[5]).toEqual({ text: 'launch ', color: COLOURS.faint })
   expect(runsOf(tree, 'mod:cs.bandPrompt').slice(3)).toEqual([{ text: 'latest'.padEnd(14), color: COLOURS.ink }, { text: '  ' }, { text: 'mod    ', color: COLOURS.mut }, { text: '  ' }, { text: ' '.repeat(25) }])
@@ -843,15 +839,15 @@ test('each row is a row Box the body wide of the marker Text and one plain Butto
   expect(rowsOf(tree).filter(line => line.startsWith('▌ '))).toEqual([`▌ ${'Layout'.padEnd(40)}  ${'band'.padEnd(14)}`])
   // The rows' Buttons, the footer's reset control and its scope line's two.
   const buttons = nodesOf(tree).filter(n => n.type === 'Button')
-  expect(buttons.length).toBe(59)
+  expect(buttons.length).toBe(54)
   expect(buttons.flatMap(b => (b.children ?? []).map(c => typeof c === 'string' ? 'string' : (c as Node).type)).filter(type => type !== 'Text')).toEqual([])
   const labels = rowBoxes(tree).map(box => {
     const key = String(((box.children ?? []).find(c => (c as Node).type === 'Button') as Node).props.key)
     const label = runsOf(tree, key)[1]
     return [label?.color, label?.dimColor]
   })
-  expect(rowBoxes(tree).length).toBe(56)
-  expect(labels).toEqual(Array.from({ length: 56 }, () => [COLOURS.ink, undefined]))
+  expect(rowBoxes(tree).length).toBe(51)
+  expect(labels).toEqual(Array.from({ length: 51 }, () => [COLOURS.ink, undefined]))
   // A background under a focused element draws as a slab: no node of the pane has one.
   expect(nodesOf(tree).filter(n => n.props?.backgroundColor !== undefined).map(n => n.type)).toEqual([])
 })
@@ -860,7 +856,7 @@ test('the field is a search box right under the masthead, over the column header
   const draw = drawer($, on)
   const parts = ((await draw(viewOf({ filter: 'scope' }))).tree as Node).children as Node[]
   const at = parts.findIndex(part => (part.children ?? []).some(child => (child as Node).type === 'Input'))
-  expect([...parts.slice(at - MASTHEAD_LINES, at), parts[at + 1]].map(part => textOf(part).trimEnd())).toEqual([...MASTHEAD_AT_58, counted(58, HEAD_AT_58[0] ?? '', '2 of 56')])
+  expect([...parts.slice(at - MASTHEAD_LINES, at), parts[at + 1]].map(part => textOf(part).trimEnd())).toEqual([...MASTHEAD_AT_58, counted(58, HEAD_AT_58[0] ?? '', '2 of 51')])
   expect([parts[at]?.type, parts[at]?.props]).toEqual(['Box', { borderStyle: 'round', borderColor: COLOURS.soft, paddingX: 1, flexDirection: 'row', width: 58 }])
   const [input, ...rest] = (parts[at]?.children ?? []) as Node[]
   expect([input?.type, input?.props.key, input?.props.value, input?.props.placeholder, input?.props.autoFocus, input?.props.submitLabel, rest.length])
@@ -895,8 +891,8 @@ test('the footer sits under a soft rule the body wide, each line of the selected
   expect(await value('cs:CS_STATUSLINE_DISABLE')).toEqual([edge, ['●', COLOURS.green], [' on', COLOURS.ink], dot, ['default', COLOURS.mut], dot, ['applies at the next repaint', COLOURS.mut]])
   expect(await value('cs:CS_CLARIFY_DISABLE')).toEqual([edge, ['○ off', COLOURS.ink], dot, ['session', COLOURS.teal], dot, ['applies at your next prompt', COLOURS.mut]])
   expect(await value('cs:CS_NERD_FONTS')).toEqual([edge, ['○ off', COLOURS.ink], dot, ['default', COLOURS.mut], dot, ['applies at the next cs command', COLOURS.mut]])
-  expect(await value('cs:CS_STATUSLINE_CTX_WARN')).toEqual([edge, ['50%', COLOURS.ink], dot, ['session', COLOURS.teal], dot, ['applies at the next repaint', COLOURS.mut]])
-  expect((await value('cs:CS_CTX_WARN_CTX'))?.slice(1, 2)).toEqual([['40%', COLOURS.ink]])
+  expect(await value('cs:CS_QUEUE_MAX_CTX')).toEqual([edge, ['50%', COLOURS.ink], dot, ['session', COLOURS.teal], dot, ['applies when the next turn ends', COLOURS.mut]])
+  expect((await value('cs:CS_QUEUE_MAX_5H'))?.slice(1, 2)).toEqual([['85%', COLOURS.ink]])
   expect((await card('cs:CS_STATUSLINE_FRAME')).at(-5)?.slice(1, 4)).toEqual([['6', COLOURS.ink], dot, ['shell', COLOURS.amber]])
   expect((await card('cs:CS_STATUSLINE_FRAME')).at(-2)).toEqual(keys('shell sets it'))
   expect((await value('cs:CS_TERM_THEME'))?.slice(1, 4)).toEqual([['dark', COLOURS.ink], dot, ['launch', COLOURS.faint]])
@@ -922,7 +918,7 @@ test('the keys\' line is a row Box ending in the reset control, one plain Button
   expect((button?.children ?? []).map(c => [(c as Node).type, textOf(c), (c as Node).props.color])).toEqual([['Text', 'reset all…', COLOURS.mut]])
   expect(lines.at(-2)).toBe('  ↑↓ move · Enter flip · Esc close              reset all…')
   expect(lines.slice(6, 8)).toEqual([HEAD_AT_58[0]?.padEnd(58), soft(58)])
-  expect((await draw(viewOf({ filter: 'scope' }))).lines[6]).toBe(counted(58, HEAD_AT_58[0] ?? '', '2 of 56'))
+  expect((await draw(viewOf({ filter: 'scope' }))).lines[6]).toBe(counted(58, HEAD_AT_58[0] ?? '', '2 of 51'))
   // At 24 columns the keys give up their end to leave a cell before it.
   expect((await draw(viewOf({ columns: 24 }))).lines.at(-2)).toBe('  ↑↓ move · … reset all…')
   const hasReset = async (over: Partial<PanelView>) => nodesOf((await draw(viewOf(over))).tree).some(n => n.props?.key === 'reset')
@@ -986,7 +982,7 @@ test('a row\'s chooser draws under it, four cells in: a choice a picker of every
   expect(await under('cs:CS_TERM_THEME')).toEqual([...picked('dark', ['light', 'dark']), options('Keep')])
   // A row at a default that is none of its choices holds none in the picker.
   expect(await under('cs:CS_TERM_THEME', '', { porcelain: edited('CS_TERM_THEME', { 9: '-', 10: 'default' }) })).toEqual([...picked('none', ['light', 'dark']), options('Keep')])
-  expect(await under('cs:CS_STATUSLINE_CTX_WARN', '50')).toEqual(['    50', options('Default (40)', 'Keep 50')])
+  expect(await under('cs:CS_QUEUE_MAX_CTX', '50')).toEqual(['    50', options('Default (85)', 'Keep 50')])
   // An empty field shows the default's name.
   expect(await under('cs:CS_SCOPE_BUDGET_MS')).toEqual(['    1500', options('Default (1500)', 'Keep 1500')])
   expect(await under('cs:CS_STATUSLINE_SEGMENTS', 'logo,session,notes,mail,git,model,ctx,limits', { porcelain: SEGMENTS })).toEqual(['    logo,session,notes,mail,git,model,ctx,limits',
@@ -996,10 +992,10 @@ test('a row\'s chooser draws under it, four cells in: a choice a picker of every
   // A row Enter flips at once, a locked row and a row not selected draw no chooser.
   expect(await under('cs:CS_NERD_FONTS')).toEqual([])
   expect(await under('cs:CS_STATUSLINE_FRAME')).toEqual([])
-  expect(await under('cs:CS_STATUSLINE_CTX_WARN', '50', { hasSelf: false })).toEqual([])
+  expect(await under('cs:CS_QUEUE_MAX_CTX', '50', { hasSelf: false })).toEqual([])
   expect(chooserIn((await draw(viewOf({ selected: 'cs:CS_STATUSLINE_DISABLE', chooser: opened('cs:CS_STATUSLINE_LAYOUT') }))).lines)).toEqual([])
   // At 24 columns the Buttons wrap into what 20 cells hold and one wider is cut.
-  expect(await under('cs:CS_STATUSLINE_CTX_WARN', '50', { columns: 24 })).toEqual(['    50', options('Default (40)'), options('Keep 50')])
+  expect(await under('cs:CS_QUEUE_MAX_CTX', '50', { columns: 24 })).toEqual(['    50', options('Default (85)'), options('Keep 50')])
   expect((await under('cs:CS_STATUSLINE_SEGMENTS', 'logo', { porcelain: SEGMENTS, columns: 24 })).slice(1)).toEqual([options('Default (logo,sessi…'), options('Keep logo,session,n…')])
   // The elements: the picker a Select keyed picker with no label, each choice
   // an option by its value, the one the row holds its value; each Button plain,
@@ -1017,10 +1013,10 @@ test('a row\'s chooser draws under it, four cells in: a choice a picker of every
     [true, 'Default (quiet)', undefined, [['Default (quiet)', COLOURS.ink]]], [true, 'Keep', true, [['Keep', COLOURS.ink]]]])
   expect(runsIn(rowOf(tree, 'option:Keep'))).toEqual([['    ', undefined], ['Default (quiet)', undefined], [' · ', COLOURS.mut], ['Keep', undefined]])
   expect(elementOf(tree, 'cs:CS_STATUSLINE_LAYOUT').props.autoFocus).toBe(undefined)
-  const typed = (await draw(viewOf({ selected: 'cs:CS_STATUSLINE_CTX_WARN', chooser: opened('cs:CS_STATUSLINE_CTX_WARN', '45') }))).tree
+  const typed = (await draw(viewOf({ selected: 'cs:CS_QUEUE_MAX_CTX', chooser: opened('cs:CS_QUEUE_MAX_CTX', '45') }))).tree
   const input = elementOf(typed, 'typed')
-  expect([input.type, input.props.value, input.props.placeholder, input.props.submitLabel, input.props.autoFocus]).toEqual(['Input', '45', '40', 'set', true])
-  expect(elementOf(typed, 'option:Default (40)').props.autoFocus).toBe(undefined)
+  expect([input.type, input.props.value, input.props.placeholder, input.props.submitLabel, input.props.autoFocus]).toEqual(['Input', '45', '85', 'set', true])
+  expect(elementOf(typed, 'option:Default (85)').props.autoFocus).toBe(undefined)
   // No line of a chooser passes the body, the open picker's included, but the
   // field's: the terminal scrolls an Input's text inside it, the kit draws it whole.
   for (const columns of [24, 40, 58, 80]) {
@@ -1053,11 +1049,11 @@ test('the window counts the chooser\'s lines, a picker with the ring on it open 
   expect(await at('cs:CS_STATUSLINE_LAYOUT', 14, '',{ chooser: { ...opened('cs:CS_STATUSLINE_LAYOUT'), at: 1 } })).toEqual({
     lines: [...top, row, ...picked('band'), options('Default (quiet)', 'Keep'), soft(58), '▍ selected · Layout', '▍ band · machine · applies at the next repaint'],
     keys: ['filter', 'cs:CS_STATUSLINE_LAYOUT', ...keys] })
-  expect(await at('cs:CS_STATUSLINE_CTX_WARN', 14, '50')).toEqual({ lines: [...top, at58('Context warn %', '50%', true), '    50', options('Default (40)', 'Keep 50'),
-    soft(58), '▍ selected · Context warn %', '▍ 50% · session · applies at the next repaint'],
-    keys: ['filter', 'cs:CS_STATUSLINE_CTX_WARN', 'typed', 'option:Default (40)', 'option:Keep 50'] })
-  expect(await at('cs:CS_STATUSLINE_CTX_WARN', 12, '50')).toEqual({ lines: [...top, at58('Context warn %', '50%', true), '    50', options('Default (40)', 'Keep 50'), '+44 below'],
-    keys: ['filter', 'cs:CS_STATUSLINE_CTX_WARN', 'typed', 'option:Default (40)', 'option:Keep 50'] })
+  expect(await at('cs:CS_QUEUE_MAX_CTX', 14, '50')).toEqual({ lines: [...top, at58('Stops past context %', '50%', true), '    50', options('Default (85)', 'Keep 50'),
+    soft(58), '▍ selected · Stops past context %', '▍ 50% · session · applies when the next turn ends'],
+    keys: ['filter', 'cs:CS_QUEUE_MAX_CTX', 'typed', 'option:Default (85)', 'option:Keep 50'] })
+  expect(await at('cs:CS_QUEUE_MAX_CTX', 12, '50')).toEqual({ lines: [...top, at58('Stops past context %', '50%', true), '    50', options('Default (85)', 'Keep 50'), '+3 below'],
+    keys: ['filter', 'cs:CS_QUEUE_MAX_CTX', 'typed', 'option:Default (85)', 'option:Keep 50'] })
   // The picker draws eight options and a line for the rest: 20 rows hold the selected row and its eleven lines.
   const nine = edited('CS_REWRITE_PROVIDER', { 5: [...PROVIDERS, 'local'].join(',') })
   expect((await at('cs:CS_REWRITE_PROVIDER', 20, '', { porcelain: nine })).lines).toEqual([...top, at58('Provider', 'claude', true), ...picked('claude', PROVIDERS), '      … 1 more', options('Keep')])
@@ -1095,7 +1091,7 @@ test('the pane draws every colour but the brand\'s in a theme key, so the engine
   const draw = drawer($, on)
   const colours = async (over: Partial<PanelView> & { porcelain?: string }) => nodesOf((await draw(viewOf(over))).tree)
     .map(n => [n.props?.color, n.props?.borderColor, n.props?.backgroundColor, n.props?.weight])
-  const views: Partial<PanelView>[] = [{},{ columns: 80, selected: 'cs:CS_STATUSLINE_CTX_WARN' }, { columns: 24, filter: 'context' }]
+  const views: Partial<PanelView>[] = [{},{ columns: 80, selected: 'cs:CS_QUEUE_MAX_CTX' }, { columns: 24, filter: 'context' }]
   for (const view of views) expect(await colours({ ...view, porcelain: LIGHT }), `the view ${JSON.stringify(view)}`).toEqual(await colours(view))
   const keys = [...new Set((await colours({ columns: 80 })).flatMap(([color, border]) => [color, border]).filter(color => color !== undefined && !String(color).startsWith('rgb(')))].sort()
   expect(keys).toEqual(['inactive', 'planMode', 'subtle', 'success', 'text'])
@@ -1125,7 +1121,7 @@ function gate(): { held: Promise<void>; open: () => void } {
 // ui.open until a ui.close. Nothing answers a dialog: the pane asks in itself.
 function world(on: On, opts: { env?: Record<string, string>; answer?: (argv: readonly string[]) => Answer | Promise<Answer>; version?: Answer; rows?: ConfigRow[] } = {}) {
   const w = {
-    runs: [] as string[][], toasts: [] as string[], logs: [] as string[], opens: [] as PaneOpenArgs[], sets: [] as { key: string; value: unknown }[],
+    focuses: [] as string[], runs: [] as string[][], toasts: [] as string[], logs: [] as string[], opens: [] as PaneOpenArgs[], sets: [] as { key: string; value: unknown }[],
     rows: opts.rows ?? MOD_ROWS, rowsDeny: undefined as string | undefined,
     setDeny: undefined as string | undefined, openDeny: undefined as string | undefined, lists: 0, isOpen: false, scrolls: 0,
   }
@@ -1148,10 +1144,21 @@ function world(on: On, opts: { env?: Record<string, string>; answer?: (argv: rea
   on('ui.close', () => { w.isOpen = false; return { value: undefined } })
   // A matcher without plugin hears only the test's own plugin; the ring the
   // tests land comes from cs-panel's pane.
-  on('ui.focus', { plugin: 'cs-panel', component: 'Pane' }, () => ({}))
+  on('ui.focus', { plugin: 'cs-panel', component: 'Pane' }, ($, e) => { if (e.origin.kind === 'plugin') w.focuses.push(e.element); return {} })
   on('ui.scroll', () => { w.scrolls++; return {} })
   on('turn.complete', () => ({ text: '' }))
   return { w, clock }
+}
+
+// Older kits refuse plugin focus calls. Check each refusal there and the
+// exact destinations on engines that deliver the focus events.
+function expectFocus(w: { focuses: string[]; logs: string[] }, keys: string[]) {
+  if (w.focuses.length) {
+    expect(w.focuses).toEqual(keys)
+    expect(w.logs).toEqual([])
+  } else {
+    expect(w.logs).toEqual(keys.map(() => LOGS.failed('no implementation for ui.focus')))
+  }
 }
 
 // cs's writes: every run but the version and the listing.
@@ -1278,7 +1285,7 @@ test('an arrow, the wheel or a page key moves the selection by its rows, held to
   // The card's first line, the selected row, and the Button marked for the
   // ring with autoFocus: the selected row's. On a surface that draws the
   // field first that mark is inert (the first autoFocus drawn wins) and the
-  // ring moves by $.ui.focus, which the kit refuses, so this pins the mark only.
+  // ring moves by $.ui.focus, so this pins the mark only.
   const shown = async () => {
     const tree = await pane.drawn()
     await clock.settle()
@@ -1292,28 +1299,25 @@ test('an arrow, the wheel or a page key moves the selection by its rows, held to
   expect([await scroll(1), await shown()]).toEqual([{}, { card: '▍ selected · Band: most bars', selected: [at58('Band: most bars', '10', true)], ring: ['mod:cs.bandBars'] }])
   expect([await scroll(-1), await shown()]).toEqual([{}, prompt])
   expect([await scroll(-5), await shown()]).toEqual([{}, prompts])
-  expect(w.logs.length).toBe(4)
+  expect(w.focuses.length + w.logs.length).toBe(4)
   expect([await scroll(-1), await shown()]).toEqual([{}, prompts])
-  expect(w.logs.length).toBe(5)
+  expect(w.focuses.length + w.logs.length).toBe(5)
   expect(await scroll(5)).toEqual({})
   expect(bodyLines(await pane.drawn()).map(line => line.trimEnd())).toEqual([...MASTHEAD_AT_58, ...field(58), ...HEAD_AT_58,
     '+5 above',
     at58('Status line', '● on', true),
-    '+50 below',
+    '+45 below',
     soft(58), '▍ selected · Status line', '▍ Draws the line under the prompt with the session,', '▍ branch, model, context and usage limits.',
     '▍ ● on · default · applies at the next repaint', '▍ CS_STATUSLINE_DISABLE', hint('Enter flip'), scopeLine(),
   ])
   const last ={ card: '▍ selected · Tail kept (bytes)', selected: [at58('Tail kept (bytes)', '65536', true)], ring: ['cs:CS_NARRATIVE_KEEP_BYTES'] }
   expect([await scroll(1000), await shown()]).toEqual([{}, last])
-  expect(bodyLines(await pane.drawn()).slice(-13).map(line => line.trimEnd())).toEqual([...HEAD_AT_58, '+54 above', at58('Budget (bytes)', '131072'),
+  expect(bodyLines(await pane.drawn()).slice(-13).map(line => line.trimEnd())).toEqual([...HEAD_AT_58, '+49 above', at58('Budget (bytes)', '131072'),
     at58('Tail kept (bytes)', '65536', true), soft(58), '▍ selected · Tail kept (bytes)', '▍ How much of the newest narrative stays in the live file',
     '▍ when it rotates.', '▍ 65536 · default · applies when the next turn ends', '▍ CS_NARRATIVE_KEEP_BYTES', hint(), scopeLine()])
   expect([await scroll(1), await shown()]).toEqual([{}, last])
   expect(w.scrolls).toBe(1)
-  // The kit answers no plugin's $.ui.focus: each of the six moves sends the
-  // ring to its new row once, Up from the first row sends it to the field,
-  // and each call's refusal is logged.
-  expect(w.logs).toEqual(Array.from({ length: 7 }, () => LOGS.failed('no implementation for ui.focus')))
+  expectFocus(w, ['mod:cs.bandPrompt', 'mod:cs.bandBars', 'mod:cs.bandPrompt', 'mod:cs.bandPrompts', 'filter', 'cs:CS_STATUSLINE_DISABLE', 'cs:CS_NARRATIVE_KEEP_BYTES'])
 })
 
 const CLOSER = { name: 'closer', register(on: On) {
@@ -1391,15 +1395,15 @@ test('Enter on a choice opens a picker of every choice holding the current one, 
 test('Enter on a typed setting opens its field holding the value, the default\'s name while it is empty, then Default and Keep <value>; Enter in the field writes what it holds, this session\'s value there whatever the scope line says, any other to the file the scope line names; the field keeps its text over a redraw', async ($, on) => {
   const { w, clock } = world(on)
   const pane = await openPane($)
-  expect(await enter(pane, 'cs:CS_STATUSLINE_CTX_WARN')).toEqual(['    50', options('Default (40)', 'Keep 50')])
+  expect(await enter(pane, 'cs:CS_QUEUE_MAX_CTX')).toEqual(['    50', options('Default (85)', 'Keep 50')])
   const field = await pane.find({ key: 'typed' })
-  expect([field?.type, field?.props.value, field?.props.placeholder, field?.props.submitLabel]).toEqual(['Input', '50', '40', 'set'])
+  expect([field?.type, field?.props.value, field?.props.placeholder, field?.props.submitLabel]).toEqual(['Input', '50', '85', 'set'])
   await submit(pane, '45')
   expect(chooserIn(bodyLines(await pane.drawn()))).toEqual([])
-  await enter(pane, 'cs:CS_STATUSLINE_CTX_WARN'); await pick(pane, 'Default (40)')
-  await enter(pane, 'cs:CS_STATUSLINE_CTX_WARN'); await pick(pane, 'Keep 50')
+  await enter(pane, 'cs:CS_QUEUE_MAX_CTX'); await pick(pane, 'Default (85)')
+  await enter(pane, 'cs:CS_QUEUE_MAX_CTX'); await pick(pane, 'Keep 50')
   await pane.press({ key: 'scope:machine' })
-  await enter(pane, 'cs:CS_STATUSLINE_CTX_WARN'); await submit(pane, '46')
+  await enter(pane, 'cs:CS_QUEUE_MAX_CTX'); await submit(pane, '46')
   expect(await enter(pane, 'cs:CS_SCOPE_BUDGET_MS')).toEqual(['    1500', options('Default (1500)', 'Keep 1500')])
   expect([(await pane.find({ key: 'typed' }))?.props.value, (await pane.find({ key: 'typed' }))?.props.placeholder]).toEqual(['', '1500'])
   await submit(pane, '2000')
@@ -1407,9 +1411,9 @@ test('Enter on a typed setting opens its field holding the value, the default\'s
   await enter(pane, 'cs:CS_SCOPE_BUDGET_MS'); await submit(pane, '2000')
   await enter(pane, 'cs:CS_SCOPE_BUDGET_MS'); await pick(pane, 'Default (1500)')
   expect(writes(w)).toEqual([
-    [BIN, 'alpha', '-config', 'set', 'CS_STATUSLINE_CTX_WARN', '45'],
-    [BIN, 'alpha', '-config', 'unset', 'CS_STATUSLINE_CTX_WARN'],
-    [BIN, 'alpha', '-config', 'set', 'CS_STATUSLINE_CTX_WARN', '46'],
+    [BIN, 'alpha', '-config', 'set', 'CS_QUEUE_MAX_CTX', '45'],
+    [BIN, 'alpha', '-config', 'unset', 'CS_QUEUE_MAX_CTX'],
+    [BIN, 'alpha', '-config', 'set', 'CS_QUEUE_MAX_CTX', '46'],
     [BIN, '-config', 'set', 'CS_SCOPE_BUDGET_MS', '2000'],
     [BIN, 'alpha', '-config', 'set', 'CS_SCOPE_BUDGET_MS', '2000'],
     [BIN, '-config', 'unset', 'CS_SCOPE_BUDGET_MS'],
@@ -1446,14 +1450,14 @@ test('with no session name the pane draws no scope line, every write goes to thi
   expect(await enter(pane, 'cs:CS_STATUSLINE_LAYOUT')).toEqual([...picked('band', ['quiet', 'band', 'capsules']), options('Default (quiet)', 'Keep')])
   await choose(pane, 'capsules')
   await enter(pane, 'cs:CS_SCOPE_BUDGET_MS'); await submit(pane, '2000')
-  expect(await enter(pane, 'cs:CS_STATUSLINE_CTX_WARN')).toEqual([])
+  expect(await enter(pane, 'cs:CS_QUEUE_MAX_CTX')).toEqual([])
   expect(writes(w)).toEqual([
     [BIN, '-config', 'set', 'CS_NERD_FONTS', '0'],
     [BIN, '-config', 'set', 'CS_STATUSLINE_DISABLE', '1'],
     [BIN, '-config', 'set', 'CS_STATUSLINE_LAYOUT', 'capsules'],
     [BIN, '-config', 'set', 'CS_SCOPE_BUDGET_MS', '2000'],
   ])
-  expect(w.toasts.slice(-1)).toEqual(["Context warn %: this session's file sets it, and this conversation has no cs session name to write it with"])
+  expect(w.toasts.slice(-1)).toEqual(["Stops past context %: this session's file sets it, and this conversation has no cs session name to write it with"])
   const tree = await pane.drawn()
   expect([bodyLines(tree).filter(line => line.includes('writes to')), nodesOf(tree).filter(n => String(n.props?.key).startsWith('scope:')).length]).toEqual([[], 0])
 })
@@ -1495,7 +1499,7 @@ test('Enter on a row nothing changes toasts the card\'s why and opens and writes
 test('Keep, or a pick of the value a row holds, closes the chooser and writes nothing, says nothing and reads nothing again', async ($, on) => {
   const { w } = world(on)
   const pane = await openPane($)
-  for (const [key, label] of [['cs:CS_STATUSLINE_CTX_WARN', 'Keep 50'], ['cs:CS_CLARIFY_DISABLE', 'Keep'], ['cs:CS_STATUSLINE_LAYOUT', 'Keep'], ['mod:cs.bandBars', 'Keep 10'],
+  for (const [key, label] of [['cs:CS_QUEUE_MAX_CTX', 'Keep 50'], ['cs:CS_CLARIFY_DISABLE', 'Keep'], ['cs:CS_STATUSLINE_LAYOUT', 'Keep'], ['mod:cs.bandBars', 'Keep 10'],
     ['mod:cs.bandPrompt', 'Keep']] as const) {
     await enter(pane, key)
     await pick(pane, label)
@@ -1620,7 +1624,7 @@ test('Enter on a row whose last change still runs says so and writes nothing', a
 
 // The terminal raises no ui.scroll while the ring is on a Select: its arrows
 // move the Select's own highlight. The kit raises one wherever the ring is.
-test('with a chooser open the arrows walk its elements, held to the first and the last, and the selection stays; Enter on the row puts the ring on its first element and a choice made puts it back on the row: each move goes by $.ui.focus, which the kit refuses, so the element marked for the ring is pinned', async ($, on) => {
+test('with a chooser open the arrows walk its elements, held to the first and the last, and the selection stays; Enter on the row puts the ring on its first element and a choice made puts it back on the row: each move goes by $.ui.focus, so the element marked for the ring is pinned', async ($, on) => {
   const { w, clock } = world(on)
   const pane = await openPane($)
   const scroll = async (by: number) => {
@@ -1639,9 +1643,9 @@ test('with a chooser open the arrows walk its elements, held to the first and th
   expect(await shown()).toEqual(layout('option:Default (quiet)'))
   await scroll(5)
   expect(await shown()).toEqual(layout('option:Keep'))
-  const moved = w.logs.length
+  const moved = w.focuses.length + w.logs.length
   await scroll(1)
-  expect([await shown(), w.logs.length]).toEqual([layout('option:Keep'), moved])
+  expect([await shown(), w.focuses.length + w.logs.length]).toEqual([layout('option:Keep'), moved])
   await scroll(-10)
   expect(await shown()).toEqual(layout('picker'))
   expect(w.scrolls).toBe(0)
@@ -1655,7 +1659,7 @@ test('with a chooser open the arrows walk its elements, held to the first and th
   await scroll(-1)
   expect((await shown()).ring).toEqual(['filter', 'typed'])
   // Enter, the three moves the ring makes, the ring back on the row, Enter and two moves.
-  expect(w.logs).toEqual(Array.from({ length: 8 }, () => LOGS.failed('no implementation for ui.focus')))
+  expectFocus(w, ['picker', 'option:Default (quiet)', 'option:Keep', 'picker', 'cs:CS_STATUSLINE_LAYOUT', 'typed', 'option:Default (1500)', 'typed'])
 })
 
 test('Enter on another row opens its chooser and closes the first; the ring landing on another row or an edit of the filter closes it; a close forgets the chooser, the confirmation and the scope line\'s choice', { plugins: [CLOSER] }, async ($, on) => {
@@ -1721,13 +1725,13 @@ test('a failed or unreadable porcelain and unreadable /config rows keep the rows
   }
   const card = ['▍ selected · Band: prompt bars', '▍ ○ off · mod · changing it reloads cs (an armed rotation countdown starts over)', '▍ cs.bandPrompts', hint('Enter flip', 80),
     scopeLine(80)]
-  expect(await read({ exitCode: 1, stderr: 'warming up\nError: boom\n' })).toEqual({ above: ['cs -config list exited 1: Error: boom'], card, rows: 56 })
-  expect(await read({ stdout: 'oops\n' })).toEqual({ above: ['cs -config list gave a line the panel cannot read: oops'], card, rows: 56 })
-  expect(await read({ stdout: '' })).toEqual({ above: ['cs -config list printed no settings'], card, rows: 56 })
+  expect(await read({ exitCode: 1, stderr: 'warming up\nError: boom\n' })).toEqual({ above: ['cs -config list exited 1: Error: boom'], card, rows: 51 })
+  expect(await read({ stdout: 'oops\n' })).toEqual({ above: ['cs -config list gave a line the panel cannot read: oops'], card, rows: 51 })
+  expect(await read({ stdout: '' })).toEqual({ above: ['cs -config list printed no settings'], card, rows: 51 })
   w.rowsDeny = 'the menu is busy'
-  expect(await read({ stdout: GOLDEN })).toEqual({ above: ['the /config rows could not be read: cs-panel: $.config.list: the menu is busy'], card, rows: 56 })
+  expect(await read({ stdout: GOLDEN })).toEqual({ above: ['the /config rows could not be read: cs-panel: $.config.list: the menu is busy'], card, rows: 51 })
   w.rowsDeny = undefined
-  expect(await read({ stdout: GOLDEN })).toEqual({ above: [], card, rows: 56 })
+  expect(await read({ stdout: GOLDEN })).toEqual({ above: [], card, rows: 51 })
   const runs = w.runs.length
   await $.turn.complete({ ...DONE, agentId: 'a1' })
   await clock.settle()
@@ -1759,25 +1763,26 @@ test('typing in the field shows the rows it matches as it changes, keeps the sel
   expect(await type('scope')).toEqual({ card: '▍ selected · Prompt hook budget (ms)', rows: [trace, selected(budget)] })
   const lines = bodyLines(await pane.drawn()).map(line => line.trimEnd())
   expect([lines[1], lines.slice(3, 6), lines.slice(6, 9)]).toEqual([boxed(80, WORDS_AT_80)[1], field(80, 'scope'),
-    [counted(80, headAt(80).trimEnd(), '2 of 56'), soft(80), group('Prompts', 80)]])
+    [counted(80, headAt(80).trimEnd(), '2 of 51'), soft(80), group('Prompts', 80)]])
   expect(await type('TRACE')).toEqual({ card: '▍ selected · Scope trace', rows: [selected(trace)] })
-  expect((await type('')).rows.length).toBe(56)
+  expect((await type('')).rows.length).toBe(51)
   expect(await type('scope')).toEqual({ card: '▍ selected · Prompt hook budget (ms)', rows: [trace, selected(budget)] })
   expect([await scroll(-1), await scroll(5), await scroll(-5)])
     .toEqual(['▍ selected · Scope trace', '▍ selected · Prompt hook budget (ms)', '▍ selected · Scope trace'])
-  const logs = w.logs.length
+  const moves = w.focuses.length + w.logs.length
   expect(await scroll(-1)).toBe('▍ selected · Scope trace')
-  expect(w.logs.length).toBe(logs + 1)
+  expect(w.focuses.length + w.logs.length).toBe(moves + 1)
+  const before = moves + 1
   await focus($, 'cs:CS_SCOPE_BUDGET_MS')
   // Enter in the field: the first row shown is selected and the ring sent to
-  // it, which the kit refuses and the mod logs.
+  // it.
   expect(await type('scope', 'submit')).toEqual({ card: '▍ selected · Scope trace', rows: [selected(trace), budget] })
-  expect(w.logs.slice(logs + 1)).toEqual([LOGS.failed('no implementation for ui.focus')])
+  expectFocus({ focuses: w.focuses.slice(before), logs: w.logs.slice(before) }, ['cs:CS_SCOPE_TRACE_DISABLE'])
   // Reopened, the pane is drawn afresh.
   await $.command.run({ ...COMMAND, command: 'close-panel' })
   expect(await $.command.run(COMMAND)).toEqual({ text: REPLIES.opened })
   await pane.redraw()
-  expect([(await pane.find({ key: 'filter' }))?.props.value, rowsOf(await pane.drawn()).length]).toEqual(['', 56])
+  expect([(await pane.find({ key: 'filter' }))?.props.value, rowsOf(await pane.drawn()).length]).toEqual(['', 51])
 })
 
 test('the first porcelain failing draws the mod rows and why, with no settings rows', async ($, on) => {
@@ -1799,7 +1804,7 @@ test('the masthead draws the version cs -version prints, asked once a load when 
   }
   const words = async () => { await pane.redraw(); return bodyLines(await pane.drawn())[1] }
   const asked = () => w.runs.filter(argv => argv.join(' ') === ASK_VERSION.join(' ')).length
-  const unversioned = boxed(80, 'claude-sessions · 56 settings · 5 overrides · alpha')[1]
+  const unversioned = boxed(80, 'claude-sessions · 51 settings · 5 overrides · alpha')[1]
   expect([await words(), w.logs, asked()]).toEqual([unversioned, ['cs -version exited 1: boom'], 1])
   answers.version = { stdout: 'claude-sessions 2026.10.11\n' }
   await reopen()
@@ -1858,10 +1863,10 @@ test('on the mobile app, which draws no Input or Select, a typed setting\'s choo
   const { w } = world(on)
   expect(await $.command.run(COMMAND)).toEqual({ text: REPLIES.opened })
   const pane = await $.ui.mount({ plugin: 'cs-panel', surface: 'mobile', component: 'Pane', requestId: 'cs-panel', props: PANE_PROPS })
-  await pane.press({ key: 'cs:CS_STATUSLINE_CTX_WARN' })
-  expect([chooserIn(bodyLines(await pane.drawn())), (await pane.find({ key: 'typed' }))?.type]).toEqual([[options('Default (40)', 'Keep 50')], undefined])
-  expect(ringOf(viewOf({ hasField: false, selected: 'cs:CS_STATUSLINE_CTX_WARN', chooser: opened('cs:CS_STATUSLINE_CTX_WARN', '50') })).keys.filter(key => key.startsWith('option:') || key === 'typed'))
-    .toEqual(['option:Default (40)', 'option:Keep 50'])
+  await pane.press({ key: 'cs:CS_QUEUE_MAX_CTX' })
+  expect([chooserIn(bodyLines(await pane.drawn())), (await pane.find({ key: 'typed' }))?.type]).toEqual([[options('Default (85)', 'Keep 50')], undefined])
+  expect(ringOf(viewOf({ hasField: false, selected: 'cs:CS_QUEUE_MAX_CTX', chooser: opened('cs:CS_QUEUE_MAX_CTX', '50') })).keys.filter(key => key.startsWith('option:') || key === 'typed'))
+    .toEqual(['option:Default (85)', 'option:Keep 50'])
   await pane.press({ key: 'cs:CS_STATUSLINE_LAYOUT' })
   expect(chooserIn(bodyLines(await pane.drawn()))).toEqual([options('quiet', 'capsules', 'Default (quiet)', 'Keep')])
   expect(ringOf(viewOf({ hasField: false, selected: 'cs:CS_STATUSLINE_LAYOUT', chooser: opened('cs:CS_STATUSLINE_LAYOUT') })).keys.filter(key => key.startsWith('option:') || key === 'picker'))

@@ -481,8 +481,7 @@ archive: nothing: no completed task row below #12, the highest id" "$out" "plan 
 # /rotate on its own: the mod writes the conversation's id to
 # .cs/local/cs.forced before it runs a forced rotation, so the line is yes
 # only when that file names the conversation .cs/local/state names. A marker
-# from an earlier conversation is no, and CS_ROTATE_FORCE_CTX, a threshold the
-# person sets whether or not anything was forced, has no say either way.
+# from an earlier conversation is no, and the rotation switch says nothing about a past decision.
 test_plan_says_whether_the_cs_mod_forced_this_rotation() {
     _row 1 completed "One"
     _row 2 pending "Two"
@@ -493,13 +492,13 @@ test_plan_says_whether_the_cs_mod_forced_this_rotation() {
     printf 'uuid-earlier\n' > "$SESSION_DIR/.cs/local/cs.forced"
     out=$("$CS_BIN" -archive-tasks plan 2>&1) || { echo "  FAIL: plan failed: $out"; return 1; }
     assert_eq "forced: no" "$(printf '%s\n' "$out" | sed -n 2p)" "an earlier conversation's marker: not forced" || return 1
-    out=$(CS_ROTATE_FORCE_CTX=70 "$CS_BIN" -archive-tasks plan 2>&1) || { echo "  FAIL: plan failed: $out"; return 1; }
-    assert_eq "forced: no" "$(printf '%s\n' "$out" | sed -n 2p)" "a threshold set: still not forced" || return 1
+    out=$(CS_ROTATE_DISABLE=1 "$CS_BIN" -archive-tasks plan 2>&1) || { echo "  FAIL: plan failed: $out"; return 1; }
+    assert_eq "forced: no" "$(printf '%s\n' "$out" | sed -n 2p)" "rotation disabled: still not forced" || return 1
     printf 'uuid-now\n' > "$SESSION_DIR/.cs/local/cs.forced"
-    out=$(env -u CS_ROTATE_FORCE_CTX "$CS_BIN" -archive-tasks plan 2>&1) || { echo "  FAIL: plan failed: $out"; return 1; }
-    assert_eq "forced: yes" "$(printf '%s\n' "$out" | sed -n 2p)" "this conversation's marker, no threshold set: forced" || return 1
-    out=$(CS_ROTATE_FORCE_CTX=off "$CS_BIN" -archive-tasks plan 2>&1) || { echo "  FAIL: plan failed: $out"; return 1; }
-    assert_eq "forced: yes" "$(printf '%s\n' "$out" | sed -n 2p)" "this conversation's marker: forced whatever the threshold" || return 1
+    out=$(env -u CS_ROTATE_DISABLE "$CS_BIN" -archive-tasks plan 2>&1) || { echo "  FAIL: plan failed: $out"; return 1; }
+    assert_eq "forced: yes" "$(printf '%s\n' "$out" | sed -n 2p)" "this conversation's marker, no switch set: forced" || return 1
+    out=$(CS_ROTATE_DISABLE=1 "$CS_BIN" -archive-tasks plan 2>&1) || { echo "  FAIL: plan failed: $out"; return 1; }
+    assert_eq "forced: yes" "$(printf '%s\n' "$out" | sed -n 2p)" "this conversation's marker: forced even when disabled" || return 1
     rm "$SESSION_DIR/.cs/local/state"
     out=$("$CS_BIN" -archive-tasks plan 2>&1) || { echo "  FAIL: plan failed: $out"; return 1; }
     assert_eq "forced: no" "$(printf '%s\n' "$out" | sed -n 2p)" "no conversation id to match: not forced" || return 1

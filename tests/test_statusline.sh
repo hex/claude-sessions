@@ -73,8 +73,7 @@ teardown() {
     fi
     unset COLORFGBG 2>/dev/null || true
     unset CS_SESSIONS_ROOT CLAUDE_SESSION_NAME NO_COLOR COLORTERM TERM_PROGRAM \
-        FORCE_COLOR CS_STATUSLINE_DISABLE CS_STATUSLINE_SEGMENTS CS_STATUSLINE_CTX_WARN \
-        CS_STATUSLINE_CTX_CRIT CS_DISCOVERIES_MAX_SIZE COLUMNS CS_TERM_BG_RGB \
+        FORCE_COLOR CS_STATUSLINE_DISABLE CS_STATUSLINE_SEGMENTS CS_DISCOVERIES_MAX_SIZE COLUMNS CS_TERM_BG_RGB \
         CS_USAGE_DIR CS_USAGE_NO_REFRESH CS_SECURITY_BIN CLAUDE_CONFIG_DIR \
         TMUX TMUX_PANE 2>/dev/null || true
 }
@@ -839,15 +838,6 @@ test_ctx_below_crit_is_amber_not_red() {
     assert_output_not_contains "$out" "48;2;215;0;21" "ctx 59% must not use the crit fill" || return 1
 }
 
-test_ctx_warn_threshold_is_configurable() {
-    export COLORTERM=truecolor
-    export CS_STATUSLINE_CTX_WARN=20
-    local json='{"session_name":"s","workspace":{"current_dir":"/none"},"context_window":{"used_percentage":25}}'
-    local out
-    out=$(run_sl "$json")
-    assert_output_contains_f "$out" "38;2;180;83;9;1m25%" "ctx 25% should be amber when warn is 20" || return 1
-}
-
 # The amber band's lower edge is inclusive, and 40 is the only reading that
 # tells `-ge` apart from `-gt`.
 test_ctx_warn_edge_is_amber_at_the_threshold() {
@@ -890,49 +880,6 @@ test_launch_card_inks_are_the_statuslines() {
     assert_eq "48;2;$crit_light;38;2;$critink" "$(_card_ink light CRIT_FILL)" "the card's light crit capsule is the bar's" || return 1
     assert_eq "38;2;$crit_dark" "$(_card_ink dark CRIT)" "the card's dark crit ink is the bar's" || return 1
     assert_eq "48;2;$crit_dark;38;2;$critink" "$(_card_ink dark CRIT_FILL)" "the card's dark crit capsule is the bar's" || return 1
-}
-
-# A threshold override is environment, so it can be anything. Anything that is
-# not a plain integer of at most three digits takes the default, the way the
-# Stop hook's tiers do: a word must not switch a band off, and a number too wide
-# for the shell's integers must not error inside `[`.
-test_ctx_threshold_non_numeric_falls_back_to_default() {
-    export COLORTERM=truecolor
-    # A three-character word, not a long one: a long word is also too wide to be
-    # a threshold, so it would be rejected by the width rule alone and never
-    # exercise the digits rule. Short enough to pass the width rule is the only
-    # value that tells the two apart.
-    export CS_STATUSLINE_CTX_WARN=hot CS_STATUSLINE_CTX_CRIT=hot
-    local json='{"session_name":"s","workspace":{"current_dir":"/none"},"context_window":{"used_percentage":42}}'
-    local out err
-    out=$(run_sl "$json")
-    err=$(run_sl_stderr "$json")
-    assert_output_contains_f "$out" "38;2;180;83;9;1m42%" "a word override keeps the default 40 amber band" || return 1
-    assert_eq "" "$err" "a word override must not reach the shell's integer comparison" || return 1
-}
-
-test_ctx_threshold_out_of_range_falls_back_to_default() {
-    export COLORTERM=truecolor
-    local huge=999999999999999999999999
-    export CS_STATUSLINE_CTX_WARN="$huge" CS_STATUSLINE_CTX_CRIT="$huge"
-    local json='{"session_name":"s","workspace":{"current_dir":"/none"},"context_window":{"used_percentage":42}}'
-    local out err
-    out=$(run_sl "$json")
-    err=$(run_sl_stderr "$json")
-    assert_output_contains_f "$out" "38;2;180;83;9;1m42%" "an oversized override keeps the default 40 amber band" || return 1
-    assert_eq "" "$err" "an oversized override must not error inside \`[\`" || return 1
-}
-
-# Three digits, not 0-100: a threshold above any reachable reading is how a band
-# is turned off, and cs -doctor already uses that idiom on the Stop hook's tiers.
-test_ctx_threshold_above_100_disables_its_band() {
-    export COLORTERM=truecolor
-    export CS_STATUSLINE_CTX_CRIT=101
-    local json='{"session_name":"s","workspace":{"current_dir":"/none"},"context_window":{"used_percentage":100}}'
-    local out
-    out=$(run_sl "$json")
-    assert_output_contains_f "$out" "38;2;180;83;9;1m100%" "ctx 100% stays amber when crit is out of reach" || return 1
-    assert_output_not_contains "$out" "48;2;215;0;21" "a crit of 101 must switch the crit fill off, not fall back to 60" || return 1
 }
 
 test_model_neutral_not_blue() {
@@ -1751,12 +1698,8 @@ run_test test_ctx_icon_fills_with_band
 run_test test_ctx_below_warn_is_neutral
 run_test test_ctx_warn_band_still_amber
 run_test test_ctx_below_crit_is_amber_not_red
-run_test test_ctx_warn_threshold_is_configurable
 run_test test_ctx_warn_edge_is_amber_at_the_threshold
 run_test test_launch_card_inks_are_the_statuslines
-run_test test_ctx_threshold_non_numeric_falls_back_to_default
-run_test test_ctx_threshold_out_of_range_falls_back_to_default
-run_test test_ctx_threshold_above_100_disables_its_band
 run_test test_model_neutral_not_blue
 run_test test_model_is_bold_ink_no_fill
 run_test test_accent_segments_bold

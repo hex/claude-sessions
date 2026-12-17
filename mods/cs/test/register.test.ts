@@ -235,36 +235,9 @@ test('the default threshold is the statusline warn band', () => {
   expect(DEFAULT_PERCENT).toBe(40)
 })
 
-test('CS_STATUSLINE_CTX_WARN moves the band with the bar', async () => {
-  envVars.CS_STATUSLINE_CTX_WARN = '50'
-  percent = 49
-  expect(await keys()).toBe(HINT_DRAWN)
-  percent = 50
-  expect(findButton(await keys())).toBeDefined()
-  envVars.CS_ROTATE_BUTTON_CTX = '10'
-  percent = 10
-  expect(findButton(await keys())).toBeDefined()
-})
-
 test('below the threshold the band passes the drawn tree through untouched', async () => {
   percent = 39
   expect(await keys()).toBe(HINT_DRAWN)
-})
-
-test('CS_ROTATE_BUTTON_CTX in the process environment sets the threshold', async () => {
-  envVars.CS_ROTATE_BUTTON_CTX = '55'
-  percent = 54
-  expect(await keys()).toBe(HINT_DRAWN)
-  percent = 55
-  expect(findButton(await keys())).toBeDefined()
-})
-
-test('an unusable CS_ROTATE_BUTTON_CTX falls back to the default', async () => {
-  envVars.CS_ROTATE_BUTTON_CTX = 'soon'
-  percent = 39
-  expect(await keys()).toBe(HINT_DRAWN)
-  percent = 40
-  expect(findButton(await keys())).toBeDefined()
 })
 
 test('a quoted claude_session_id in state still names the lead', async () => {
@@ -654,7 +627,6 @@ test('pressing the clear button asks cs about the session, and a tracked control
   // the band then draws the session as unarmed (below the threshold: nothing),
   // and the same refusal at the next turn's end is not said again
   expect(await keys()).toBe(HINT_DRAWN)
-  envVars.CS_ROTATE_FORCE_CTX = '70'
   await turnComplete()
   expect(runs).toHaveLength(2)
   expect(toasts).toHaveLength(1)
@@ -665,7 +637,7 @@ test('once cs trusts the session again, the next press clears', async () => {
   runResult = tracked
   await findButton(await keys()).props.onPress()
   runResult = VETTED
-  envVars.CS_ROTATE_FORCE_CTX = '70'; percent = 80
+  percent = 80
   await turnComplete()
   expect(findButton(await keys()).props.label).toBe('/clear now')
   await findButton(await keys()).props.onPress()
@@ -673,7 +645,6 @@ test('once cs trusts the session again, the next press clears', async () => {
 })
 
 test('a turn ending with a tracked control file starts no countdown and forces no /rotate', async () => {
-  envVars.CS_ROTATE_FORCE_CTX = '70'
   arm(); percent = 80
   runResult = tracked
   await turnComplete()
@@ -690,7 +661,6 @@ test('a turn ending with a tracked control file starts no countdown and forces n
 })
 
 test('a control file git starts tracking during the count clears nothing at zero', async () => {
-  envVars.CS_ROTATE_FORCE_CTX = '70'
   arm(); percent = 80
   await band()
   await turnComplete()
@@ -701,7 +671,6 @@ test('a control file git starts tracking during the count clears nothing at zero
 })
 
 test('a zero cs refuses says so, also when the same refusal was toasted earlier in the count', async () => {
-  envVars.CS_ROTATE_FORCE_CTX = '70'
   arm(); percent = 80
   await band()
   await turnComplete()
@@ -718,7 +687,6 @@ test('a zero cs refuses says so, also when the same refusal was toasted earlier 
 })
 
 test('a press while cs is still answering, then the count reaching zero, clears once', async () => {
-  envVars.CS_ROTATE_FORCE_CTX = '70'
   arm(); percent = 80
   await keys()
   await turnComplete()
@@ -747,7 +715,7 @@ test('a press while cs is still answering, then the count reaching zero, clears 
 })
 
 test('with the forcing off, a prompt after a refusal asks cs afresh at the next press', async () => {
-  envVars.CS_ROTATE_FORCE_CTX = 'off'
+  envVars.CS_ROTATE_DISABLE = '1'
   arm(); percent = 3
   runResult = tracked
   await findButton(await keys()).props.onPress()
@@ -766,7 +734,7 @@ test('when cs cannot answer, a press clears nothing and the band says why', asyn
   expect(runs).toHaveLength(0)
   envVars.CS_BIN = '/opt/cs/bin/cs'
   runResult = new Error('spawn ENOENT')
-  envVars.CS_ROTATE_FORCE_CTX = '70'; percent = 80
+  percent = 80
   await turnComplete()
   expect(ran).toEqual([])
   expect(toasts).toEqual([
@@ -942,9 +910,8 @@ test('context marks: a forced first turn after clear toasts once and never loops
   expect(written['/work/.cs/local/cs.forced']).toBeUndefined()
 })
 
-test('with CS_ROTATE_FORCE_CTX set, a turn ending past it schedules /rotate from a timer, not from the hook', async () => {
-  envVars.CS_ROTATE_FORCE_CTX = '70'
-  percent = 70
+test('a turn ending at the fallback mark schedules /rotate from a timer, not from the hook', async () => {
+  percent = 80
   await turnComplete()
   expect(ran).toEqual([])
   expect(timers.map(t => t.kind)).toEqual(['after'])
@@ -952,7 +919,7 @@ test('with CS_ROTATE_FORCE_CTX set, a turn ending past it schedules /rotate from
   expect(ran).toEqual([{ command: 'rotate', args: '' }])
 })
 
-test('without CS_ROTATE_FORCE_CTX a turn ending past the 80% default forces a rotation', async () => {
+test('a turn ending past the 80% default forces a rotation', async () => {
   percent = 80
   await turnComplete()
   expect(timers.map(t => t.kind)).toEqual(['after'])
@@ -967,44 +934,7 @@ test('under the default a turn ending below 80% forces nothing', async () => {
   expect(ran).toEqual([])
 })
 
-test('CS_ROTATE_FORCE_CTX=off, and 0, turn the forcing off entirely', async () => {
-  for (const value of ['off', 'OFF', '0']) {
-    envVars.CS_ROTATE_FORCE_CTX = value
-    percent = 100
-    await turnComplete()
-    expect(timers).toEqual([])
-    expect(ran).toEqual([])
-  }
-})
-
-test('below the force threshold, or with an unusable value, a turn ending forces nothing', async () => {
-  envVars.CS_ROTATE_FORCE_CTX = '70'
-  percent = 69
-  await turnComplete()
-  // An unusable value is the default, not "off": a typo must not quietly
-  // disable a rotation the person is relying on. 100 is past 80, so it forces.
-  envVars.CS_ROTATE_FORCE_CTX = 'critical'
-  percent = 100
-  await turnComplete()
-  expect(timers.map(t => t.kind)).toEqual(['after'])
-})
-
-test('a whole number outside 1..100 is the default 80, not a threshold no turn can reach', async () => {
-  for (const value of ['101', '150', '999']) {
-    envVars.CS_ROTATE_FORCE_CTX = value
-    percent = 79
-    await turnComplete()
-    expect(timers).toEqual([])
-  }
-  percent = 80
-  await turnComplete()
-  expect(timers.map(t => t.kind)).toEqual(['after'])
-  await fireAfter()
-  expect(ran).toEqual([{ command: 'rotate', args: '' }])
-})
-
 test('a forced rotation runs once per conversation, and a failed /rotate is not retried', async () => {
-  envVars.CS_ROTATE_FORCE_CTX = '70'
   percent = 80
   await turnComplete()
   expect(written['/work/.cs/local/cs.forced']).toBe('uuid-lead\n')
@@ -1024,7 +954,6 @@ test('a forced rotation runs once per conversation, and a failed /rotate is not 
 })
 
 test('a subagent\'s turn, an aborted, errored or refused one, a teammate, or an unarmed non-cs directory forces nothing', async () => {
-  envVars.CS_ROTATE_FORCE_CTX = '70'
   percent = 90
   await turnComplete({ agentId: 'agent-1' })
   await turnComplete({ reason: 'aborted' })
@@ -1096,7 +1025,6 @@ test('the end of a turn leaves a press marker naming another conversation, and o
 // A marker that cannot be emptied would make a later typed /rotate read as
 // pressed, so the failure is said; the turn's end goes on to what follows it.
 test('a press marker the turn end cannot empty is said, and the turn end goes on', async () => {
-  envVars.CS_ROTATE_FORCE_CTX = '70'
   percent = 80
   files[PRESSED] = 'uuid-lead\n'
   const write = $.fs.write
@@ -1117,7 +1045,6 @@ test('a press marker the turn end cannot empty is said, and the turn end goes on
 })
 
 test('a turn ending past the force threshold with a handoff already armed runs no second /rotate', async () => {
-  envVars.CS_ROTATE_FORCE_CTX = '70'
   percent = 90
   arm()
   await turnComplete()
@@ -1142,7 +1069,6 @@ const promptSubmit = (text = 'keep going') =>
   hooks['prompt.submit']($, { text, wait: false, origin: { kind: 'composer' } }, async (e) => ({ text: e.text }))
 
 test('with the handoff armed and force on, a turn ending starts a countdown the band shows, one redraw a second', async () => {
-  envVars.CS_ROTATE_FORCE_CTX = '70'
   arm(); percent = 80
   await keys()
   await turnComplete()
@@ -1164,7 +1090,6 @@ test('with the handoff armed and force on, a turn ending starts a countdown the 
 // task nobody worked. The handoff the model arms is still counted down from
 // here: that countdown is how the hook's rotation reaches its /clear.
 test('while the queue runs its tasks, a turn ending past the mark forces no /rotate, and an armed handoff still counts down', async () => {
-  envVars.CS_ROTATE_FORCE_CTX = '70'
   percent = 90
   files['/work/.cs/local/queue/0000000001-seed'] = 'task one\n'
   for (const state of ['armed\n', 'draining\n']) {
@@ -1184,7 +1109,6 @@ test('while the queue runs its tasks, a turn ending past the mark forces no /rot
 // The hook drains only a queue that holds a task, so a state left at draining
 // over an empty queue hands the rotation to nobody: the mod forces as usual.
 test('a queue state left at draining over an empty queue does not stop the forced /rotate', async () => {
-  envVars.CS_ROTATE_FORCE_CTX = '70'
   percent = 90
   files['/work/.cs/local/queue.state'] = 'draining\n'
   await turnComplete()
@@ -1194,7 +1118,6 @@ test('a queue state left at draining over an empty queue does not stop the force
 })
 
 test('at zero the countdown runs /clear, once, and stops ticking', async () => {
-  envVars.CS_ROTATE_FORCE_CTX = '70'
   arm(); percent = 80
   await keys()
   await turnComplete()
@@ -1219,7 +1142,6 @@ const CLEAR_UNSEEN = 'the count to /clear reached zero unseen: the band above th
 const CLEAR = { command: 'clear', args: '' }
 
 test('a band another mod takes mid-turn does not stop the count: at zero /clear runs, once, and a toast then says the count ran unseen', async () => {
-  envVars.CS_ROTATE_FORCE_CTX = '70'
   arm(); percent = 80
   await band({ isWorking: true })
   await turnComplete()
@@ -1249,7 +1171,6 @@ test('a band another mod takes mid-turn does not stop the count: at zero /clear 
 })
 
 test('a band another mod takes while the count runs changes nothing either, whether it last drew idle or a command running', async () => {
-  envVars.CS_ROTATE_FORCE_CTX = '70'
   for (const last of [{}, { isWorking: true }]) {
     arm(); percent = 80; ran = []; toasts = []
     await keys()
@@ -1270,7 +1191,6 @@ test('a band another mod takes while the count runs changes nothing either, whet
 // seconds among them: once another mod has the band nothing redraws them
 // (measured: `/clear now in 16s` stood through the count and after the /clear).
 test('while another mod has the band the clear key and its count leave the row under the prompt, and come back with the band', async () => {
-  envVars.CS_ROTATE_FORCE_CTX = '70'
   arm(); percent = 80
   await keys()
   await turnComplete()
@@ -1288,7 +1208,6 @@ test('while another mod has the band the clear key and its count leave the row u
 })
 
 test('a band raised whose draw is still pending at zero is a count seen', async () => {
-  envVars.CS_ROTATE_FORCE_CTX = '70'
   arm(); percent = 80
   await keys()
   await turnComplete()
@@ -1307,7 +1226,6 @@ test('a band raised whose draw is still pending at zero is a count seen', async 
 // Under another mod's band the band says nothing of a turn, and a turn the
 // main loop's events did not announce to the mod is told by the hint alone.
 test('the hint under the prompt saying a turn runs keeps the zero from clearing under a band another mod has', async () => {
-  envVars.CS_ROTATE_FORCE_CTX = '70'
   arm(); percent = 80
   await keys()
   await turnComplete()
@@ -1339,7 +1257,6 @@ const countHiddenAtZero = async () => {
 }
 
 test('a zero with neither the band nor the hint under the prompt raised since the tick before runs no /clear, stops the count, and says so', async () => {
-  envVars.CS_ROTATE_FORCE_CTX = '70'
   const t = await countHiddenAtZero()
   expect(ran).toEqual([])
   expect(toasts).toEqual([COUNT_HIDDEN])
@@ -1347,7 +1264,6 @@ test('a zero with neither the band nor the hint under the prompt raised since th
 })
 
 test('after a zero nothing drew at, the band drawn again offers the clear key with no count, and a press clears', async () => {
-  envVars.CS_ROTATE_FORCE_CTX = '70'
   await countHiddenAtZero()
   toasts = []
   const row = await keys()
@@ -1358,7 +1274,6 @@ test('after a zero nothing drew at, the band drawn again offers the clear key wi
 })
 
 test('after a zero nothing drew at, the next turn\'s end counts again and clears at its zero', async () => {
-  envVars.CS_ROTATE_FORCE_CTX = '70'
   await countHiddenAtZero()
   toasts = []
   await keys()
@@ -1374,7 +1289,6 @@ test('after a zero nothing drew at, the next turn\'s end counts again and clears
 // its zero once another mod takes the band: nothing else tells the mod a
 // survey is up.
 test('a survey above the prompt at zero keeps the /clear from running and a toast says so, also when another mod took the band after the survey drew', async () => {
-  envVars.CS_ROTATE_FORCE_CTX = '70'
   const cases: [typeof tick, string][] = [
     [tick, '/clear did not run: a survey is waiting above the prompt'],
     [tickUnseen, '/clear did not run: a survey was waiting above the prompt when the band last drew'],
@@ -1395,7 +1309,6 @@ test('a survey above the prompt at zero keeps the /clear from running and a toas
 // What the band said of a survey is good for the count it was said in: only
 // a band raised again takes it back, and under another mod's band none is.
 test('a survey the band last drew declines one zero, not the next count\'s', async () => {
-  envVars.CS_ROTATE_FORCE_CTX = '70'
   arm(); percent = 80
   await band()
   await turnComplete()
@@ -1412,7 +1325,6 @@ test('a survey the band last drew declines one zero, not the next count\'s', asy
 })
 
 test('a survey the band drew before the count began, under a band taken since, does not stop the /clear', async () => {
-  envVars.CS_ROTATE_FORCE_CTX = '70'
   arm(); percent = 80
   await band()
   await band({ hasSurvey: true })
@@ -1431,7 +1343,6 @@ const dialog = () => hooks['ui.render:AskUserQuestion']?.($, { surface: 'termina
 const tickUnderDialog = async (n = 1) => { for (let i = 0; i < n; i++) { await tickHidden(); await dialog() } }
 
 test('a question dialog open at zero keeps the /clear from running and a toast says so; one answered before zero changes nothing', async () => {
-  envVars.CS_ROTATE_FORCE_CTX = '70'
   arm(); percent = 80
   await keys()
   await turnComplete()
@@ -1454,7 +1365,6 @@ test('a question dialog open at zero keeps the /clear from running and a toast s
 // The band is not raised while a dialog is open (measured), so a band raised
 // after a dialog says the dialog is gone.
 test('a question answered inside the count\'s last second, the band raised again after it, does not stop the /clear', async () => {
-  envVars.CS_ROTATE_FORCE_CTX = '70'
   arm(); percent = 80
   await band()
   await turnComplete()
@@ -1470,7 +1380,6 @@ test('a question answered inside the count\'s last second, the band raised again
 // 5 to 19 ms after the tick (measured): a redraw that was late by the tick
 // before can land inside them.
 test('a band raised while the zero tick reads is a count seen: the /clear runs and no toast says otherwise', async () => {
-  envVars.CS_ROTATE_FORCE_CTX = '70'
   arm(); percent = 80
   await band()
   await turnComplete()
@@ -1499,7 +1408,6 @@ test('a band raised while the zero tick reads is a count seen: the /clear runs a
 // A question that opens while the zero reads is what waits on the person,
 // whatever else drew: the zero says the question, not the band and hint unseen.
 test('a question dialog raised while the zero tick reads, nothing else raised, is said as the question', async () => {
-  envVars.CS_ROTATE_FORCE_CTX = '70'
   arm(); percent = 80
   await band()
   await turnComplete()
@@ -1526,7 +1434,6 @@ test('a question dialog raised while the zero tick reads, nothing else raised, i
 })
 
 test('a conversation that is no longer the lead at zero clears nothing and says so', async () => {
-  envVars.CS_ROTATE_FORCE_CTX = '70'
   arm(); percent = 80
   await keys()
   await turnComplete()
@@ -1538,7 +1445,6 @@ test('a conversation that is no longer the lead at zero clears nothing and says 
 })
 
 test('a prompt entering the session stops the countdown and passes through', async () => {
-  envVars.CS_ROTATE_FORCE_CTX = '70'
   arm(); percent = 80
   await keys()
   await turnComplete()
@@ -1554,7 +1460,6 @@ test('a prompt entering the session stops the countdown and passes through', asy
 })
 
 test('pressing the clear button mid-countdown stops the ticker before it clears', async () => {
-  envVars.CS_ROTATE_FORCE_CTX = '70'
   arm(); percent = 80
   await keys()
   await turnComplete()
@@ -1566,7 +1471,6 @@ test('pressing the clear button mid-countdown stops the ticker before it clears'
 })
 
 test('a countdown reaching zero while the band draws a turn running or a survey clears nothing, stops, and says which', async () => {
-  envVars.CS_ROTATE_FORCE_CTX = '70'
   arm(); percent = 80
   const cases: [BandProps, string][] = [
     [{ isWorking: true }, '/clear did not run: a turn is running'],
@@ -1586,7 +1490,6 @@ test('a countdown reaching zero while the band draws a turn running or a survey 
 })
 
 test('a countdown reaching zero re-checks the handoff: one consumed meanwhile clears nothing', async () => {
-  envVars.CS_ROTATE_FORCE_CTX = '70'
   arm(); percent = 80
   await band()
   await turnComplete()
@@ -1597,10 +1500,10 @@ test('a countdown reaching zero re-checks the handoff: one consumed meanwhile cl
 })
 
 test('with the forcing off, or outside the lead, an armed handoff starts no countdown and prompt.submit passes through', async () => {
-  envVars.CS_ROTATE_FORCE_CTX = 'off'
+  envVars.CS_ROTATE_DISABLE = '1'
   arm(); percent = 80
   await turnComplete()
-  envVars.CS_ROTATE_FORCE_CTX = '70'
+  delete envVars.CS_ROTATE_DISABLE
   sessionId = 'uuid-teammate'
   await turnComplete()
   expect(timers).toEqual([])
@@ -1609,7 +1512,6 @@ test('with the forcing off, or outside the lead, an armed handoff starts no coun
 })
 
 test('a prompt arriving while the zero tick is still checking the handoff wins: nothing clears', async () => {
-  envVars.CS_ROTATE_FORCE_CTX = '70'
   arm(); percent = 80
   await keys()
   await turnComplete()
@@ -1629,7 +1531,6 @@ test('a prompt arriving while the zero tick is still checking the handoff wins: 
 })
 
 test('a /clear run from anywhere else ends the countdown, so no timer outlives the conversation', async () => {
-  envVars.CS_ROTATE_FORCE_CTX = '70'
   arm(); percent = 80
   await keys()
   await turnComplete()
@@ -1641,7 +1542,6 @@ test('a /clear run from anywhere else ends the countdown, so no timer outlives t
 })
 
 test('a rejected /clear at zero shows a toast and clears nothing else', async () => {
-  envVars.CS_ROTATE_FORCE_CTX = '70'
   arm(); percent = 80
   await keys()
   await turnComplete()
@@ -1654,7 +1554,6 @@ test('a rejected /clear at zero shows a toast and clears nothing else', async ()
 })
 
 test('a read that throws at zero ends the count and a toast says the /clear did not run', async () => {
-  envVars.CS_ROTATE_FORCE_CTX = '70'
   arm(); percent = 80
   await keys()
   await turnComplete()
@@ -1684,7 +1583,6 @@ test('isUnconsumed follows the hook: unclosed frontmatter, or a status after it,
 })
 
 test('a tick that lands while the zero tick is still reading does not push the count negative or clear twice', async () => {
-  envVars.CS_ROTATE_FORCE_CTX = '70'
   arm(); percent = 80
   await keys()
   await turnComplete()
@@ -1700,8 +1598,7 @@ test('a tick that lands while the zero tick is still reading does not push the c
 
 test('a conversation met at load is forced whatever it started at; one born of a /clear that starts past the threshold is not, and says so once', async () => {
   // resumed (or launched) already past the line: forced, as asked
-  envVars.CS_ROTATE_FORCE_CTX = '70'
-  percent = 72
+  percent = 82
   await turnComplete()
   expect(timers.map(t => t.kind)).toEqual(['after'])
   expect(toasts).toEqual([])
@@ -1709,10 +1606,10 @@ test('a conversation met at load is forced whatever it started at; one born of a
   await clearRun()
   sessionId = 'uuid-next'
   files['/work/.cs/local/state'] = 'claude_session_id: uuid-next\n'
-  percent = 71
+  percent = 81
   await turnComplete(); await turnComplete()
   expect(timers).toHaveLength(1)
-  expect(toasts).toEqual(['CS_ROTATE_FORCE_CTX=70 is below this conversation\'s starting context (71%); not forcing a rotation'])
+  expect(toasts).toEqual(['the 80% fallback mark is below this conversation\'s starting context (81%); not forcing a rotation'])
   // a teammate past the line is not the lead: no rotation, and no toast about one
   sessionId = 'uuid-teammate'
   percent = 90
@@ -1843,13 +1740,12 @@ test('a pending session color leaves rendering and running-turn guards responsiv
 })
 
 test('a successor that starts past the threshold still gets the countdown once the person arms a handoff themselves', async () => {
-  envVars.CS_ROTATE_FORCE_CTX = '70'
   percent = 30
   await turnComplete()
   await clearRun()
   sessionId = 'uuid-next'
   files['/work/.cs/local/state'] = 'claude_session_id: uuid-next\n'
-  percent = 75
+  percent = 85
   await turnComplete()
   expect(timers).toEqual([])
   arm()
@@ -1858,30 +1754,27 @@ test('a successor that starts past the threshold still gets the countdown once t
 })
 
 test('a /clear before any turn ends still marks the next conversation as /clear-born: past the threshold it is not forced', async () => {
-  envVars.CS_ROTATE_FORCE_CTX = '70'
   await clearRun()
   sessionId = 'uuid-next'
   files['/work/.cs/local/state'] = 'claude_session_id: uuid-next\n'
-  percent = 75
+  percent = 85
   await turnComplete()
   expect(timers).toEqual([])
   expect(toasts).toHaveLength(1)
 })
 
 test('a new conversation id with no /clear seen in this process is a resume: adopted and forced as asked', async () => {
-  envVars.CS_ROTATE_FORCE_CTX = '70'
   percent = 30
   await turnComplete()
   sessionId = 'uuid-resumed'
   files['/work/.cs/local/state'] = 'claude_session_id: uuid-resumed\n'
-  percent = 72
+  percent = 82
   await turnComplete()
   expect(timers.map(t => t.kind)).toEqual(['after'])
   expect(toasts).toEqual([])
 })
 
 test('the /clear the mod runs itself marks the successor as /clear-born too, so a wake past the threshold is not forced', async () => {
-  envVars.CS_ROTATE_FORCE_CTX = '70'
   arm(); percent = 80
   await keys()
   await turnComplete()
@@ -1891,14 +1784,13 @@ test('the /clear the mod runs itself marks the successor as /clear-born too, so 
   expect(ran).toEqual([{ command: 'clear', args: '' }])
   files = { '/work/.cs/local/state': 'claude_session_id: uuid-next\n' }
   sessionId = 'uuid-next'
-  percent = 75
+  percent = 85
   await turnComplete()
   expect(timers.filter(t => t.kind === 'after' && !t.cancelled)).toEqual([])
   expect(toasts).toHaveLength(1)
 })
 
 test('a /clear whose successor never answers does not mark a later /resume as /clear-born: the band drawn in the successor consumes the birth', async () => {
-  envVars.CS_ROTATE_FORCE_CTX = '70'
   percent = 30
   await turnComplete()
   await clearRun()
@@ -1907,20 +1799,19 @@ test('a /clear whose successor never answers does not mark a later /resume as /c
   await band()
   sessionId = 'uuid-resumed'
   files['/work/.cs/local/state'] = 'claude_session_id: uuid-resumed\n'
-  percent = 72
+  percent = 82
   await turnComplete()
   expect(timers.map(t => t.kind)).toEqual(['after'])
   expect(toasts).toEqual([])
 })
 
 test('resuming a conversation that was once judged adopts it afresh: the old judgment is dropped', async () => {
-  envVars.CS_ROTATE_FORCE_CTX = '70'
   percent = 30
   await turnComplete()
   await clearRun()
   sessionId = 'uuid-judged'
   files['/work/.cs/local/state'] = 'claude_session_id: uuid-judged\n'
-  percent = 75
+  percent = 85
   await turnComplete()
   expect(timers).toEqual([])
   sessionId = 'uuid-other'
@@ -1929,14 +1820,13 @@ test('resuming a conversation that was once judged adopts it afresh: the old jud
   await turnComplete()
   sessionId = 'uuid-judged'
   files['/work/.cs/local/state'] = 'claude_session_id: uuid-judged\n'
-  percent = 75
+  percent = 85
   await turnComplete()
   expect(timers.map(t => t.kind)).toEqual(['after'])
   expect(toasts).toHaveLength(1)
 })
 
 test('a /clear the mod runs itself that is rejected leaves no birth behind: a later /resume past the threshold is forced', async () => {
-  envVars.CS_ROTATE_FORCE_CTX = '70'
   arm(); percent = 80
   await keys()
   await turnComplete()
@@ -1948,21 +1838,20 @@ test('a /clear the mod runs itself that is rejected leaves no birth behind: a la
   await fireAfter() // the redraw the count's last tick asked for, spent
   files = { '/work/.cs/local/state': 'claude_session_id: uuid-resumed\n' }
   sessionId = 'uuid-resumed'
-  percent = 72
+  percent = 82
   await turnComplete()
   expect(timers.filter(t => t.kind === 'after' && !t.cancelled)).toHaveLength(1)
   expect(toasts).toHaveLength(1)
 })
 
 test('a typed /clear that the engine refuses leaves no birth behind either', async () => {
-  envVars.CS_ROTATE_FORCE_CTX = '70'
   percent = 30
   await turnComplete()
   const e = { command: 'clear', args: '', origin: { kind: 'composer' }, presentation: { layout: 'main', columns: 80 } }
   await expect(hooks['command.run:clear']($, e, async () => { throw new Error('refused') })).rejects.toThrow('refused')
   files = { '/work/.cs/local/state': 'claude_session_id: uuid-resumed\n' }
   sessionId = 'uuid-resumed'
-  percent = 72
+  percent = 82
   await turnComplete()
   expect(timers.map(t => t.kind)).toEqual(['after'])
   expect(toasts).toEqual([])
@@ -2134,7 +2023,6 @@ const textOf = (node: any): string => (node.children ?? []).map((c: any) => type
 const HANDOFF_WITH_STEP = '---\nparent: uuid-lead\nstatus: unconsumed\n---\n\n# Next Step\n\nRun the secrets suites solo.\nTriage the store file.\n\n# Settled\n\nNothing.\n'
 const countText = (tree: any) => texts(tree).find(t => /^in \d+s$/.test(textOf(t)))
 const startGrace = async () => {
-  envVars.CS_ROTATE_FORCE_CTX = '70'
   arm(); files[HANDOFF] = HANDOFF_WITH_STEP; percent = 80
   await band()
   await turnComplete()
@@ -3733,28 +3621,11 @@ test('a launch that did not say where cs is (no CS_BIN) asks cs nothing and logs
   expect(logs).toEqual([])
 })
 
-test('the golden\'s session CS_STATUSLINE_CTX_WARN=50 moves the band from the 40% default', async () => {
-  answerSettings(PORCELAIN)
-  await sessionStart(); await settle()
-  percent = 49
-  expect(await keys()).toBe(HINT_DRAWN)
-  percent = 50
-  expect(findButton(await keys())).toBeDefined()
-})
-
-test('a settings file\'s CS_ROTATE_BUTTON_CTX moves the band alone', async () => {
-  answerSettings(porcelainWith('CS_ROTATE_BUTTON_CTX', '55', 'machine'))
-  await turn('go'); await settle()
-  percent = 54
-  expect(await keys()).toBe(HINT_DRAWN)
-  percent = 55
-  expect(findButton(await keys())).toBeDefined()
-})
-
-test('a settings file\'s CS_ROTATE_FORCE_CTX=off, read as the turn started, stops the rotation its end would force', async () => {
-  answerSettings(porcelainWith('CS_ROTATE_FORCE_CTX', 'off', 'session'))
+test('a settings file\'s CS_ROTATE_DISABLE=1, read as the turn started, stops the rotation its end would force', async () => {
+  answerSettings(porcelainWith('CS_ROTATE_DISABLE', '1', 'session'))
   await turnStart('go'); await settle()
-  percent = 100
+  setMarks('forced', 330000)
+  percent = 10
   await turnComplete()
   expect(timers).toEqual([])
   expect(ran).toEqual([])
@@ -3777,13 +3648,13 @@ test('the theme is a settings file\'s only when cs says a file set it: a launch 
 
 // A forced rotation is decided from cs's current answer, not the one before
 // it: the turn's end waits for the read it starts.
-test('a turn\'s end waits for cs\'s settings before it forces a rotation: a session FORCE_CTX=off that cs is still answering stops it', async () => {
+test('a turn\'s end waits for cs\'s settings before it forces a rotation: a session CS_ROTATE_DISABLE=1 that cs is still answering stops it', async () => {
   percent = 100
-  settingsResult = new Promise(resolve => setTimeout(() => resolve({ exitCode: 0, stdout: porcelainWith('CS_ROTATE_FORCE_CTX', 'off', 'session'), stderr: '' }), 20))
+  settingsResult = new Promise(resolve => setTimeout(() => resolve({ exitCode: 0, stdout: porcelainWith('CS_ROTATE_DISABLE', '1', 'session'), stderr: '' }), 20))
   await turnComplete()
   expect(timers).toEqual([])
   expect(ran).toEqual([])
-  settingsResult = new Promise(resolve => setTimeout(() => resolve({ exitCode: 0, stdout: porcelainWith('CS_ROTATE_FORCE_CTX'), stderr: '' }), 20))
+  settingsResult = new Promise(resolve => setTimeout(() => resolve({ exitCode: 0, stdout: porcelainWith('CS_ROTATE_DISABLE'), stderr: '' }), 20))
   await turnComplete()
   expect(timers.map(t => t.kind)).toEqual(['after'])
 })

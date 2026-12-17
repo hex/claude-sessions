@@ -765,7 +765,7 @@ test_wrap_archives_completed_task_rows() {
     assert_file_contains "$COMMANDS_DIR/wrap.md" '5\. \*\*Tasks:\*\*' "the report gains a fifth item" || return 1
     assert_file_contains "$COMMANDS_DIR/wrap.md" 'ask as step 8 does for `forced: no`, whatever the plan'"'"'s `forced:` line says' \
         "a wrap is never a forced rotation, so it asks as a manual /rotate does" || return 1
-    assert_file_not_contains "$COMMANDS_DIR/wrap.md" 'CS_ROTATE_FORCE_CTX' "the threshold setting decides nothing here" || return 1
+    assert_file_not_contains "$COMMANDS_DIR/wrap.md" 'CS_ROTATE_DISABLE' "the rotation switch decides nothing here" || return 1
 }
 
 test_summary_reads_live_narratives_not_archives() {

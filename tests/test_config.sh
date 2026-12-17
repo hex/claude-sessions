@@ -111,13 +111,13 @@ test_set_writes_a_new_machine_file() {
 # at the end; the same set again leaves the same bytes.
 test_set_keeps_every_other_line() {
     machine_cfg '# my settings' 'CS_STATUSLINE_LAYOUT=capsules' '' 'CS_FOO=1' 'export CS_CLARIFY_DISABLE=1' \
-        'CS_STATUSLINE_CTX_WARN=45' 'CS_STATUSLINE_LAYOUT=quiet'
+        'CS_QUEUE_MAX_CTX=45' 'CS_STATUSLINE_LAYOUT=quiet'
     cs_plain -config set CS_STATUSLINE_LAYOUT band > /dev/null || { echo "  FAIL: set exited non-zero"; return 1; }
     assert_eq "# my settings
 
 CS_FOO=1
 export CS_CLARIFY_DISABLE=1
-CS_STATUSLINE_CTX_WARN=45
+CS_QUEUE_MAX_CTX=45
 CS_STATUSLINE_LAYOUT=band" "$(cat "$MCFG")" "other lines kept in order, the key once at the end" || return 1
     local before
     before=$(cat "$MCFG"; printf x)
@@ -196,7 +196,7 @@ _porcelain_value() {  # key, [session name]
 test_reset_removes_every_setting_line_and_keeps_the_rest() {
     local out rc=0
     machine_cfg '# my settings' 'CS_STATUSLINE_LAYOUT=capsules' '' 'CS_FOO=1' 'export CS_CLARIFY_DISABLE=1' \
-        ' CS_STATUSLINE_CTX_WARN=45' 'CS_STATUSLINE_CTX_WARN=45' 'CS_SECRETS_PASSWORD=x' 'CS_STATUSLINE_LAYOUT=bands' \
+        ' CS_QUEUE_MAX_CTX=45' 'CS_QUEUE_MAX_CTX=45' 'CS_SECRETS_PASSWORD=x' 'CS_STATUSLINE_LAYOUT=bands' \
         'not a setting' 'CS_CLARIFY_DISABLE=1'
     assert_eq "capsules|machine" "$(_porcelain_value CS_STATUSLINE_LAYOUT)" "before the reset the file's value applies" || return 1
     out=$(cs_plain -config reset --yes) || rc=$?
@@ -205,7 +205,7 @@ test_reset_removes_every_setting_line_and_keeps_the_rest() {
 
 CS_FOO=1
 export CS_CLARIFY_DISABLE=1
- CS_STATUSLINE_CTX_WARN=45
+ CS_QUEUE_MAX_CTX=45
 CS_SECRETS_PASSWORD=x
 not a setting
 x" "$(cat "$MCFG"; printf x)" "every line of a setting went, every other line stayed as typed" || return 1
@@ -342,11 +342,11 @@ EOF2
         -config set CS_STATUSLINE_SEGMENTS logo,logo || return 1
     _refused "CS_STATUSLINE_BAND is a palette name, brand, periwinkle, session, none or r;g;b; got magenta" -config set CS_STATUSLINE_BAND magenta || return 1
     _refused "CS_STATUSLINE_COLS is a column count from 1 to 9999; got 080" -config set CS_STATUSLINE_COLS 080 || return 1
-    _refused "CS_STATUSLINE_CTX_WARN is a whole number of 1 to 3 digits; got 1000" -config set CS_STATUSLINE_CTX_WARN 1000 || return 1
+    _refused "CS_QUEUE_MAX_CTX is a whole number of 1 to 3 digits; got 1000" -config set CS_QUEUE_MAX_CTX 1000 || return 1
     _refused "CS_SCOPE_BUDGET_MS is a whole number of milliseconds of 1 to 7 digits (0 skips the past-conversations search); got 12345678" \
         -config set CS_SCOPE_BUDGET_MS 12345678 || return 1
     _refused "CS_NARRATIVE_MAX_BYTES is a byte count above 0 of at most 15 digits; got 0" -config set CS_NARRATIVE_MAX_BYTES 0 || return 1
-    _refused "CS_ROTATE_FORCE_CTX is off, 0 or a percentage from 1 to 100; got 101" -config set CS_ROTATE_FORCE_CTX 101 || return 1
+    _refused "CS_ROTATE_FORCE_CTX is not a cs setting; cs -config list names every one" -config set CS_ROTATE_FORCE_CTX 50 || return 1
     _refused "CS_REWRITE_PROVIDER is claude, claude-api, openai, openai-api, gemini, gemini-api, grok or xai; got grok-api" \
         -config set CS_REWRITE_PROVIDER grok-api || return 1
     _refused "CS_REWRITE_MODEL is a model name of letters, digits and . _ : / -, starting with a letter or digit, at most 128 characters; got -x" \
@@ -419,18 +419,18 @@ test_named_set_writes_the_session_file() {
 test_get_follows_the_precedence() {
     local dir
     dir=$(create_test_session alpha)
-    machine_cfg 'CS_STATUSLINE_CTX_WARN=45' 'CS_NO_MAIL_WAKE=1'
-    session_cfg "$dir" 'CS_STATUSLINE_CTX_WARN=50' 'CS_NO_MAIL_WAKE=0'
-    assert_eq "55" "$(CS_STATUSLINE_CTX_WARN=55 cs_plain alpha -config get CS_STATUSLINE_CTX_WARN)" "the shell wins" || return 1
-    assert_eq "50" "$(cs_plain alpha -config get CS_STATUSLINE_CTX_WARN)" "the session's file next" || return 1
-    assert_eq "50" "$(CLAUDE_SESSION_DIR="$dir" cs_plain -config get CS_STATUSLINE_CTX_WARN)" \
+    machine_cfg 'CS_QUEUE_MAX_CTX=45' 'CS_NO_MAIL_WAKE=1'
+    session_cfg "$dir" 'CS_QUEUE_MAX_CTX=50' 'CS_NO_MAIL_WAKE=0'
+    assert_eq "55" "$(CS_QUEUE_MAX_CTX=55 cs_plain alpha -config get CS_QUEUE_MAX_CTX)" "the shell wins" || return 1
+    assert_eq "50" "$(cs_plain alpha -config get CS_QUEUE_MAX_CTX)" "the session's file next" || return 1
+    assert_eq "50" "$(CLAUDE_SESSION_DIR="$dir" cs_plain -config get CS_QUEUE_MAX_CTX)" \
         "inside the session the session's file counts" || return 1
-    assert_eq "45" "$(cs_plain -config get CS_STATUSLINE_CTX_WARN)" "outside any session the machine's" || return 1
+    assert_eq "45" "$(cs_plain -config get CS_QUEUE_MAX_CTX)" "outside any session the machine's" || return 1
     assert_eq "" "$(cs_plain alpha -config get CS_NO_MAIL_WAKE)" "a session 0 reads as unset" || return 1
     assert_eq "1" "$(cs_plain -config get CS_NO_MAIL_WAKE)" "the machine's 1 stands outside it" || return 1
     rm "$MCFG"
     local out rc=0
-    out=$(cs_plain -config get CS_STATUSLINE_CTX_WARN) || rc=$?
+    out=$(cs_plain -config get CS_QUEUE_MAX_CTX) || rc=$?
     assert_eq "0|" "$rc|$out" "nothing sets it: empty, exit 0" || return 1
 }
 
@@ -487,9 +487,14 @@ test_list_hides_the_value_of_a_key_no_file_keeps() {
 _porcelain_world() {
     local dir
     dir=$(create_test_session alpha)
-    machine_cfg '# machine settings' 'CS_STATUSLINE_LAYOUT=band' 'CS_STATUSLINE_CTX_WARN=45' \
+    machine_cfg '# machine settings' 'CS_STATUSLINE_LAYOUT=band' 'CS_QUEUE_MAX_CTX=45' \
         'CS_STATUSLINE_BAND=magenta' 'CS_NO_MAIL_WAKE=1' 'CS_FOO=1'
-    session_cfg "$dir" 'CS_STATUSLINE_CTX_WARN=50' 'CS_NO_MAIL_WAKE=0' 'CS_CLARIFY_DISABLE=1' 'CS_ROTATE_FORCE_CTX=101'
+    session_cfg "$dir" 'CS_QUEUE_MAX_CTX=50' 'CS_NO_MAIL_WAKE=0' 'CS_CLARIFY_DISABLE=1' 'CS_QUEUE_MAX_FAILURES=1000'
+}
+
+test_rotation_switch_round_trip() {
+    cs_plain -config set CS_ROTATE_DISABLE 1 || return 1
+    assert_eq "1" "$(cs_plain -config get CS_ROTATE_DISABLE)" "rotation disabled" || return 1
 }
 
 test_list_porcelain_equals_the_golden_record() {
@@ -499,7 +504,7 @@ test_list_porcelain_equals_the_golden_record() {
     assert_eq "0" "$rc" "list --porcelain exits 0" || return 1
     assert_eq "" "$(cat "$TEST_TMPDIR/err")" "and says nothing on stderr" || return 1
     assert_eq "$(cat "$SCRIPT_DIR/fixtures/config-porcelain.txt")" "$out" "stdout is the golden record" || return 1
-    assert_eq "51" "$(printf '%s\n' "$out" | awk -F'\t' 'NF == 12' | wc -l | tr -d ' ')" "51 records of 12 fields" || return 1
+    assert_eq "46" "$(printf '%s\n' "$out" | awk -F'\t' 'NF == 12' | wc -l | tr -d ' ')" "46 records of 12 fields" || return 1
 }
 
 # A key that turns something off (*_NO_*, *_DISABLE) has an inverted edit
@@ -527,12 +532,12 @@ test_porcelain_names_features_and_describes_each() {
 test_list_prints_the_table_and_the_skipped_lines() {
     _porcelain_world
     local out
-    out=$(CS_STATUSLINE_CTX_WARN=60 cs_plain alpha -config list) || { echo "  FAIL: list exited non-zero: $out"; return 1; }
+    out=$(CS_QUEUE_MAX_CTX=60 cs_plain alpha -config list) || { echo "  FAIL: list exited non-zero: $out"; return 1; }
     assert_eq "Status line" "$(printf '%s\n' "$out" | sed -n 1p)" "the first group heading" || return 1
     assert_eq "  CS_STATUSLINE_LAYOUT            band          machine  now" \
         "$(printf '%s\n' "$out" | grep '^  CS_STATUSLINE_LAYOUT ')" "a machine row" || return 1
-    assert_eq "  CS_STATUSLINE_CTX_WARN          60            shell    now        (alpha/.cs/local/config has 50; your environment wins)" \
-        "$(printf '%s\n' "$out" | grep '^  CS_STATUSLINE_CTX_WARN ')" "a shell row hiding a session value" || return 1
+    assert_eq "  CS_QUEUE_MAX_CTX                60            shell    now        (alpha/.cs/local/config has 50; your environment wins)" \
+        "$(printf '%s\n' "$out" | grep '^  CS_QUEUE_MAX_CTX ')" "a shell row hiding a session value" || return 1
     assert_eq "  CS_CLARIFY_DISABLE              1             session  now" \
         "$(printf '%s\n' "$out" | grep '^  CS_CLARIFY_DISABLE ')" "a session row" || return 1
     assert_eq "  CS_STATUSLINE_BAND              session       default  now" \
@@ -541,7 +546,7 @@ test_list_prints_the_table_and_the_skipped_lines() {
   line 4: CS_STATUSLINE_BAND=magenta: not a palette name, brand, periwinkle, session, none or r;g;b
   line 6: CS_FOO=1: not a cs setting
 Ignored in alpha/.cs/local/config
-  line 4: CS_ROTATE_FORCE_CTX=101: not off, 0 or a percentage from 1 to 100" \
+  line 4: CS_QUEUE_MAX_FAILURES=1000: not a whole number of 1 to 3 digits" \
         "$(printf '%s\n' "$out" | sed -n '/^Ignored in /,$p')" "the skipped lines, file by file, at the end" || return 1
     assert_eq "Status line|Prompts|Rotation|Prompt bars|Rewriter (ctrl+g)|Terminal|Mail|Launch|Queue|Narrative|Ignored in ~/.config/cs/config|Ignored in alpha/.cs/local/config" \
         "$(printf '%s\n' "$out" | grep '^[A-Z]' | paste -sd '|' -)" "the ten groups in table order, each once, then the two files' skips" || return 1
@@ -615,7 +620,7 @@ test_a_file_theme_wins_over_the_launch_measurement() {
 # leaves the launch's light theme as it found it.
 test_the_launch_measurement_stands_without_a_file_theme() {
     local kept dark light
-    machine_cfg 'CS_STATUSLINE_CTX_WARN=40'
+    machine_cfg 'CS_QUEUE_MAX_CTX=40'
     kept=$(sl_run CS_STATUSLINE_LAYOUT=capsules CS_TERM_THEME=light CS_TERM_THEME_AUTO=1)
     light=$(sl_run CS_STATUSLINE_LAYOUT=capsules CS_TERM_THEME=light)
     dark=$(sl_run CS_STATUSLINE_LAYOUT=capsules CS_TERM_THEME=dark)
@@ -793,7 +798,7 @@ test_the_picker_gets_the_theme_from_a_file() {
 test_every_reader_loads_the_settings_before_its_first_read() {
     local keys f got read load bad=""
     keys=$(sed -n "/^_CS_CONFIG_SPEC=(/,/^)/s/^    '\(CS_[A-Z0-9_]*\)|.*/\1/p" "$REPO/lib/03-config.sh" | paste -sd'|' -)
-    assert_eq "51" "$(printf '%s\n' "$keys" | awk -F'|' '{ print NF }')" "the allow-list's 51 keys" || return 1
+    assert_eq "46" "$(printf '%s\n' "$keys" | awk -F'|' '{ print NF }')" "the allow-list's 46 keys" || return 1
     for f in "$REPO"/hooks/*.sh "$REPO"/bin/cs-statusline "$REPO"/bin/cs-subagent-statusline "$REPO"/bin/cs-secrets; do
         case "${f##*/}" in cs-config.sh|cs-shared.sh) continue ;; esac
         got=$(awk -v keys="$keys" '
@@ -820,13 +825,13 @@ test_every_reader_loads_the_settings_before_its_first_read() {
 test_doctor_names_skipped_lines_and_hidden_values() {
     local dir out
     dir=$(create_test_session alpha)
-    machine_cfg 'CS_STATUSLINE_BAND=magenta' 'CS_STATUSLINE_CTX_WARN=45' 'CS_NO_MAIL_WAKE=1'
+    machine_cfg 'CS_STATUSLINE_BAND=magenta' 'CS_QUEUE_MAX_CTX=45' 'CS_NO_MAIL_WAKE=1'
     session_cfg "$dir" 'CS_OBJECTIVE_CAPTURE_DISABLE=1'
-    out=$(CS_STATUSLINE_CTX_WARN=50 CLAUDE_SESSION_DIR="$dir" CLAUDE_SESSION_META_DIR="$dir/.cs" CLAUDE_SESSION_NAME=alpha \
+    out=$(CS_QUEUE_MAX_CTX=50 CLAUDE_SESSION_DIR="$dir" CLAUDE_SESSION_META_DIR="$dir/.cs" CLAUDE_SESSION_NAME=alpha \
         cs_plain -doctor) || true
     assert_eq "  [ OK ] config: 2 settings in ~/.config/cs/config, 1 in this session's
   [WARN] config: ~/.config/cs/config line 1: CS_STATUSLINE_BAND=magenta: not a palette name, brand, periwinkle, session, none or r;g;b (skipped)
-  [INFO] config: CS_STATUSLINE_CTX_WARN=50 in your environment hides 45 in ~/.config/cs/config" \
+  [INFO] config: CS_QUEUE_MAX_CTX=50 in your environment hides 45 in ~/.config/cs/config" \
         "$(printf '%s\n' "$out" | grep -E '^  \[[A-Z ]{4}\] config: ')" "the config rows" || return 1
     assert_eq "off objective scope-prompt off: CS_OBJECTIVE_CAPTURE_DISABLE=1 (this session's config)" \
         "$(printf '%s\n' "$out" | awk '$2 == "objective" {$1=$1; print}')" "the Authority row names the session's file" || return 1
@@ -931,25 +936,6 @@ cs-images" "$importers" "the mods that read a cs setting" || return 1
     done
 }
 
-# The status line, its subagent rows and the Stop hook decide the context
-# thresholds on paths that run every repaint or every turn, so each keeps its
-# default as a literal where cs -config, the panel and the launch's resume
-# prompt read the record. A literal that drifts from the record applies one
-# default while the panel names another.
-test_render_path_context_defaults_are_the_records() {
-    local porcelain spec key file literal want
-    porcelain=$("$CS_BIN" -config list --porcelain) || { echo "  FAIL: cs -config list --porcelain failed"; return 1; }
-    for spec in "CS_STATUSLINE_CTX_WARN bin/cs-statusline" "CS_STATUSLINE_CTX_CRIT bin/cs-statusline" \
-        "CS_STATUSLINE_CTX_WARN bin/cs-subagent-statusline" "CS_STATUSLINE_CTX_CRIT bin/cs-subagent-statusline"; do
-        key=${spec%% *}
-        file=${spec#* }
-        literal=$(sed -n "s/.*_num_or \"\\\${$key:-}\" \\([0-9][0-9]*\\).*/\\1/p" "$REPO/$file")
-        want=$(awk -F'\t' -v k="$key" '$1 == k { print $6 }' <<< "$porcelain")
-        [ -n "$want" ] || { echo "  FAIL: the record names no default for $key"; return 1; }
-        assert_eq "$want" "$literal" "$file reads $key with the record's default" || return 1
-    done
-}
-
 echo ""
 echo "cs -config tests"
 echo "================"
@@ -972,6 +958,7 @@ run_test test_get_follows_the_precedence
 run_test test_a_key_that_is_not_a_name_runs_nothing
 run_test test_a_named_verb_reads_the_target_sessions_file
 run_test test_list_hides_the_value_of_a_key_no_file_keeps
+run_test test_rotation_switch_round_trip
 run_test test_list_porcelain_equals_the_golden_record
 run_test test_porcelain_names_features_and_describes_each
 run_test test_list_prints_the_table_and_the_skipped_lines
@@ -991,6 +978,5 @@ run_test test_doctor_names_a_stale_scope_disable_where_it_is_set
 run_test test_uninstall_keeps_the_settings_file
 run_test test_build_splices_the_fragment_into_the_status_line
 run_test test_build_copies_the_mod_settings_reader_into_each_mod_that_imports_it
-run_test test_render_path_context_defaults_are_the_records
 
 report_results
