@@ -20905,15 +20905,16 @@ _fence_platform() {
         printf 'none\n'
     fi
 }
-# The start of the command a pane of a group's window runs: a sh that runs
-# the rest, then env with <marker>, the sessions root and, when set, the
-# claude this cs runs, then this cs by its absolute path. A pane whose open
+# The start of the command a pane of a group's window runs: env with the
+# sessions root and, when set, the claude this cs runs, around a sh that runs
+# env with <marker>, then this cs by its absolute path. A pane whose open
 # succeeds closes with it. When the open fails, a member's pane (marker
 # CS_UNATTENDED=1) prints the status and starts a shell in the member's
 # folder, where the split started it; the group's pane keeps the failure on
 # screen until Enter, as --remote's window does. tmux starts a pane with the
 # tmux server's environment, not this shell's, so the root and the claude
-# are named here.
+# are named here, outside the sh, where that shell has them too; the marker
+# stays inside, so a cs typed in the shell asks as any open does.
 _group_pane_prefix() {  # marker (NAME=value)
     local cmd wrapper
     if [ "$1" = CS_UNATTENDED=1 ]; then
@@ -20921,9 +20922,9 @@ _group_pane_prefix() {  # marker (NAME=value)
     else
         wrapper='"$@" || { s=$?; printf "\ncs exited with status %s. Press Enter to close this pane.\n" "$s"; read -r _; exit "$s"; }'
     fi
-    cmd="sh -c $(_sq "$wrapper") cs-pane env $1 $(_sq "CS_SESSIONS_ROOT=$SESSIONS_ROOT")"
+    cmd="env $(_sq "CS_SESSIONS_ROOT=$SESSIONS_ROOT")"
     [ -z "${CLAUDE_CODE_BIN:-}" ] || cmd="$cmd $(_sq "CLAUDE_CODE_BIN=$CLAUDE_CODE_BIN")"
-    printf '%s %s' "$cmd" "$(_sq "$(_cs_self)")"
+    printf '%s sh -c %s cs-pane env %s %s' "$cmd" "$(_sq "$wrapper")" "$1" "$(_sq "$(_cs_self)")"
 }
 
 # The command a member's pane runs: cs <member> --resume with CS_UNATTENDED=1,
@@ -20988,8 +20989,8 @@ _group_opens_panes() {  # name, flag (on, off or empty)
 # shell where the member lives; a member already open gets one line and no
 # pane, and a split tmux refuses costs that member alone. One tiled layout
 # follows the splits; a split refused for want of room is tried once more
-# after tiling (_group_split_member). Inside tmux the window is then selected. cs never sends
-# keys to a pane.
+# after tiling (_group_split_member). Inside tmux the window is then
+# selected. cs never sends keys to a pane.
 _group_open_window() {  # group
     local group="$1" pid members m folder wid reason
     pid=$(live_lock_pid "$SESSIONS_ROOT/$group/.cs")

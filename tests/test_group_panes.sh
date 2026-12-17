@@ -9,12 +9,12 @@ CS_BIN="$SCRIPT_DIR/../bin/cs"
 # The path a pane command names cs by: the running cs's own folder, cd'd into.
 CS_SELF="$(cd "$SCRIPT_DIR/../bin" && pwd)/cs"
 
-# What the group's pane command starts with: a sh that runs the rest and,
-# when it fails, keeps the pane open on its error until Enter.
+# The sh inside the group's pane command: it runs the rest and, when that
+# fails, keeps the pane open on its error until Enter.
 PANE_WRAP='sh -c '\''"$@" || { s=$?; printf "\ncs exited with status %s. Press Enter to close this pane.\n" "$s"; read -r _; exit "$s"; }'\'' cs-pane'
 
-# What a member's pane command starts with: a sh that runs the rest and,
-# when it fails, prints the status and starts a shell in the member's folder.
+# The sh inside a member's pane command: it runs the rest and, when that
+# fails, prints the status and starts a shell in the member's folder.
 MEMBER_WRAP='sh -c '\''"$@" || { s=$?; printf "\ncs exited with status %s. Opening a shell in the member folder.\n" "$s"; exec "${SHELL:-/bin/sh}" -i; }'\'' cs-pane'
 
 setup() {
@@ -134,13 +134,13 @@ _call() {  # args...
 # the group there instead of building another window, with the sessions root
 # and the claude of the caller.
 _group_pane_command() {  # group
-    printf '%s' "$PANE_WRAP env CS_PANES_WINDOW=1 'CS_SESSIONS_ROOT=$CS_SESSIONS_ROOT' 'CLAUDE_CODE_BIN=$CLAUDE_CODE_BIN' '$CS_SELF' '$1'"
+    printf '%s' "env 'CS_SESSIONS_ROOT=$CS_SESSIONS_ROOT' 'CLAUDE_CODE_BIN=$CLAUDE_CODE_BIN' $PANE_WRAP env CS_PANES_WINDOW=1 '$CS_SELF' '$1'"
 }
 
 # The command a member's pane runs: cs <member> --resume, asking nothing,
 # with the sessions root and the claude of the caller.
 _member_pane_command() {  # member
-    printf '%s' "$MEMBER_WRAP env CS_UNATTENDED=1 'CS_SESSIONS_ROOT=$CS_SESSIONS_ROOT' 'CLAUDE_CODE_BIN=$CLAUDE_CODE_BIN' '$CS_SELF' '$1' --resume"
+    printf '%s' "env 'CS_SESSIONS_ROOT=$CS_SESSIONS_ROOT' 'CLAUDE_CODE_BIN=$CLAUDE_CODE_BIN' $MEMBER_WRAP env CS_UNATTENDED=1 '$CS_SELF' '$1' --resume"
 }
 
 # The last argument of the <n>th logged call whose verb is <verb>: the
