@@ -3286,9 +3286,14 @@ test_ctx_tiers_are_silent_for_a_teammate() {
 }
 
 # Forced rotation ships on. A machine that has not been told so gets one
-# notice at launch, naming the threshold and the way out; after that the marker
+# notice at launch, naming the forced mark and the way out. After that the marker
 # keeps it quiet. The notice is skipped where the forcing is off, since there is
 # nothing to announce.
+_expected_force_notice() {
+    printf '%s\n' "cs now rotates a conversation on its own once it ends a turn past its forced mark, the last point that leaves room for a handoff before compaction: it writes a handoff, then counts down 20 seconds to the /clear (press Ctrl+X 1 to go now, type anything to stop it)." \
+        "To turn that off, export CS_ROTATE_DISABLE=1. Said once per machine."
+}
+
 test_force_notice_prints_once_per_machine() {
     local home="$TEST_TMPDIR/notice-home"
     mkdir -p "$home"
@@ -3297,10 +3302,7 @@ test_force_notice_prints_once_per_machine() {
         . "'"$SCRIPT_DIR"'/../lib/01-manifests.sh"
         . "'"$SCRIPT_DIR"'/../lib/75-launch.sh"
         _rotate_force_notice; _rotate_force_notice' 2>&1) || return 1
-    assert_output_contains "$out" "80%" "the notice names the threshold" || return 1
-    assert_output_contains "$out" "CS_ROTATE_FORCE_CTX=off" "and the way out" || return 1
-    [ "$(grep -c 'CS_ROTATE_FORCE_CTX=off' <<< "$out")" = "1" ] \
-        || { echo "  FAIL: the notice printed more than once"; return 1; }
+    assert_eq "$(_expected_force_notice)" "$out" "one exact notice across two launches" || return 1
     assert_file_exists "$home/.config/cs/rotate-force-notice" "the marker records it" || return 1
 }
 
@@ -3314,7 +3316,7 @@ test_force_notice_ignores_a_relative_xdg_config_home() {
         . "'"$SCRIPT_DIR"'/../lib/01-manifests.sh"
         . "'"$SCRIPT_DIR"'/../lib/75-launch.sh"
         _rotate_force_notice' 2>&1) || return 1
-    assert_output_contains "$out" "CS_ROTATE_FORCE_CTX=off" "the first launch announces the forcing" || return 1
+    assert_eq "$(_expected_force_notice)" "$out" "the first launch announces the forcing" || return 1
     assert_file_exists "$home/.config/cs/rotate-force-notice" "the marker is under ~/.config/cs" || return 1
     assert_eq "" "$(ls "$TEST_TMPDIR/a")" "nothing is written under the folder the launch ran in" || return 1
     out=$(cd "$TEST_TMPDIR/b" && HOME="$home" XDG_CONFIG_HOME=rel/cfg CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1 bash -c '
@@ -3342,10 +3344,8 @@ test_force_notice_with_no_folder_prints_and_records_nothing() {
             out=$(cd "$TEST_TMPDIR/nf" && HOME='' XDG_CONFIG_HOME=rel/cfg CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1 bash -c "$script" 2>&1) || rc=$?
         fi
         assert_eq "0" "$rc" "HOME $how: the launch goes on" || { echo "$out"; return 1; }
-        assert_eq "$(printf '%s\n' \
-            "cs now rotates a conversation on its own once it ends a turn past 80% context: it writes a handoff, then counts down 20 seconds to the /clear (press Ctrl+X 1 to go now, type anything to stop it)." \
-            "To turn that off, export CS_ROTATE_FORCE_CTX=off; to move it, set a percentage. Said once per machine." \
-            "carried on")" "$out" "HOME $how: the notice prints and nothing else is said" || return 1
+        assert_eq "$(_expected_force_notice)
+carried on" "$out" "HOME $how: the notice prints and nothing else is said" || return 1
         assert_eq "" "$(ls "$TEST_TMPDIR/nf")" "HOME $how: nothing is written under the folder the launch ran in" || return 1
     done
 }
@@ -3354,16 +3354,15 @@ test_force_notice_is_silent_when_the_forcing_is_off() {
     local home="$TEST_TMPDIR/notice-off"
     mkdir -p "$home"
     local out
-    out=$(HOME="$home" XDG_CONFIG_HOME="$home/.config" CS_ROTATE_FORCE_CTX=off bash -c '
+    out=$(HOME="$home" XDG_CONFIG_HOME="$home/.config" CS_ROTATE_DISABLE=1 CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1 bash -c '
         . "'"$SCRIPT_DIR"'/../lib/01-manifests.sh"
         . "'"$SCRIPT_DIR"'/../lib/75-launch.sh"
         _rotate_force_notice' 2>&1) || return 1
-    [ -z "$out" ] || { echo "  FAIL: a machine with the forcing off was told about it: $out"; return 1; }
-    [ ! -f "$home/.config/cs/rotate-force-notice" ] \
-        || { echo "  FAIL: a marker was written with nothing to announce"; return 1; }
+    assert_eq "" "$out" "rotation disabled" || return 1
+    assert_not_exists "$home/.config/cs/rotate-force-notice" "disabled rotation leaves the marker unspent" || return 1
 }
 
-test_force_notice_names_an_overridden_threshold() {
+test_force_notice_uses_marks_despite_percentage_override() {
     local home="$TEST_TMPDIR/notice-override"
     mkdir -p "$home"
     local out
@@ -3371,7 +3370,7 @@ test_force_notice_names_an_overridden_threshold() {
         . "'"$SCRIPT_DIR"'/../lib/01-manifests.sh"
         . "'"$SCRIPT_DIR"'/../lib/75-launch.sh"
         _rotate_force_notice' 2>&1) || return 1
-    assert_output_contains "$out" "55%" "the notice quotes the threshold in force" || return 1
+    assert_eq "$(_expected_force_notice)" "$out" "the fallback percentage does not set the forced mark" || return 1
 }
 
 # The rotate mod is a function-hooks plugin, so without the loader flag no
@@ -3444,7 +3443,7 @@ run_test test_force_notice_prints_once_per_machine
 run_test test_force_notice_ignores_a_relative_xdg_config_home
 run_test test_force_notice_with_no_folder_prints_and_records_nothing
 run_test test_force_notice_is_silent_when_the_forcing_is_off
-run_test test_force_notice_names_an_overridden_threshold
+run_test test_force_notice_uses_marks_despite_percentage_override
 run_test test_force_notice_is_silent_when_function_hooks_are_off
 run_test test_force_threshold_trims_only_the_ends_like_the_mod
 run_test test_force_threshold_past_100_is_the_default_like_the_mod
