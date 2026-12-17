@@ -55,9 +55,13 @@ a spawn opened never took the job, send it again.
 After the send cs prints the member's address, the name Claude Code's
 SendMessage takes for it while it runs. Mail carries the job and a native
 message only points at it; a `notify_when_idle` notice means a member's
-turn ended or it exited, never
-that its job finished. The user can run `/list-agents` to see which
-sessions are open; its output reaches the user, not you.
+turn ended or it exited, never that its job finished.
+If the member is already idle when you subscribe, the
+one notice arrives immediately and reports its previous turn. If
+SendMessage says the member is unreachable, the member is not open and
+mail alone carries the job.
+The user can run `/list-agents` to see which sessions are open; its output
+reaches the user, not you.
 
 ## /job list
 

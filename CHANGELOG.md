@@ -7,6 +7,7 @@ All notable changes to cs are documented here. Release notes are also available 
 ## Unreleased
 
 ### Features
+- When a group starts, its context lists each member's SendMessage address and explains that mail carries the job. After a send, `cs -group job-send` prints the member's address.
 - Enable `CS_STOP_QUESTIONS` to have Claude ask multiple questions or direct requests for input through AskUserQuestion. A single question still passes. The check skips code, quoted examples and table rows that start with `|`, and keeps only the last 32 reminders per session.
 - Set `CS_TEST_ONLY` to run named tests in a shell suite. An unknown name fails the suite.
 - Fenced commits retain receipts after close, repair interrupted fact writes and require HEAD review when a commit has no recorded result.

@@ -1036,7 +1036,7 @@ if [ -n "$GROUP_MEMBERS" ]; then
 
 --- Group Members ---
 This session is the group $CLAUDE_SESSION_NAME. Claude Code's own tools (ListAgents, SendMessage) know an open member by its address:
-${GROUP_MEMBERS}Mail carries a member's job (/job send); a native message (SendMessage) only points at that mail and never carries the job. notify_when_idle tells you a member's turn ended or it exited, never that its job is done: the result mail and the job record say that."
+${GROUP_MEMBERS}Mail carries a member's job (/job send); a native message (SendMessage) only points at that mail and never carries the job. notify_when_idle tells you a member's turn ended or it exited, never that its job is done: the result mail and the job record say that. If the member is already idle when you subscribe, the one notice arrives immediately and reports its previous turn. If SendMessage says the member is unreachable, the member is not open and mail alone carries the job."
 fi
 
 # Consume the rotation resolved above: flip the handoff's frontmatter to
