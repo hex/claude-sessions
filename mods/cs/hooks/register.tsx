@@ -589,7 +589,7 @@ export function register(on: On) {
       // read is waited for; the turn is over, nothing paints meanwhile.
       await readSettings($)
     }
-    if (e.reason === 'answer' && e.agentId === undefined) await forceRotation($)
+    if (e.agentId === undefined) await forceRotation($, e.reason === 'answer')
     return next(e)
   })
 
@@ -1954,7 +1954,7 @@ async function noteConversation($: EngineInterface, id: string): Promise<boolean
 // command). A rejected run is not retried; the button stays for the person.
 // While a queue runs its tasks the /rotate is the Stop hook's to ask for, and
 // only the countdown on an armed handoff runs from here.
-async function forceRotation($: EngineInterface) {
+async function forceRotation($: EngineInterface, answered: boolean) {
   if ((fileValue('CS_ROTATE_DISABLE') ?? await $.env.get("CS_ROTATE_DISABLE")) === '1') return
   if (!(await ownsRotation($))) return
   const id = await $.session.id()
@@ -1973,6 +1973,10 @@ async function forceRotation($: EngineInterface) {
       $.ui.toast(TOASTS.forceBelowStart(FORCE_DEFAULT, startPercent))
     }
   }
+  // A turn that ended without an answer (aborted, say) still judges the
+  // birth above, so a conversation that grew by working is never taken for
+  // one born past the mark; it rotates nothing.
+  if (!answered) return
   if (await handoffArmed($)) {
     if (!ticker && (await sessionVetted($, cwd))) startCountdown($)
     return

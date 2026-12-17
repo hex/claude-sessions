@@ -1614,16 +1614,17 @@ _context_check() {
 # A matching verdict owns the decision. Without one, use the same
 # percentage fallback as the mod. All three rotation blocks quote the
 # reading that triggered the decision, independent of the context breaker.
-# Past the rotate mark a drain carries on until the context breaker would
-# park it, and rotates there instead: a forced mark can sit above
-# CS_QUEUE_MAX_CTX, so waiting for it could park a run that can rotate.
+# At the context breaker a run that can rotate rotates, whatever the verdict
+# and with no matching line too, so the breaker parks only a run that cannot
+# rotate: a forced mark can sit above CS_QUEUE_MAX_CTX, and a lowered breaker
+# can sit below every mark.
 # Either way rotation needs a conversation id to tell the fresh conversation
 # by, this conversation not declined, and the wake after /clear not turned
 # off (CS_NO_ROTATION_WAKE, read as session-start.sh reads it), without which
 # nothing starts the fresh conversation and the drain would wait behind its
 # own rotation.
 _rotation_allowed() {
-    local verdict c _hu rotate forced _win sid="" extra
+    local verdict c _hu rotate forced _win sid="" extra trip
     [ "${CS_ROTATE_DISABLE:-}" != 1 ] && [ -n "$SESSION_ID" ] &&
         [ -z "${CS_NO_ROTATION_WAKE:-}" ] && ! _rotation_declined || return 1
     if [ -f "$LOCAL/context-marks" ] &&
@@ -1637,21 +1638,29 @@ _rotation_allowed() {
                 fi
                 return 0
                 ;;
-            rotate)
-                _context_check > /dev/null || return 1
+            rotate|heads-up|ok)
+                trip=$(_context_check) || return 1
                 ROTATION_CONTEXT="context is at $((10#$c / 1000))k tokens"
-                if [[ $rotate =~ ^[0-9]+$ ]]; then
+                if [ "$verdict" = rotate ] && [[ $rotate =~ ^[0-9]+$ ]]; then
                     ROTATION_CONTEXT="$ROTATION_CONTEXT (rotate mark $((10#$rotate / 1000))k)"
+                else
+                    set -- $trip
+                    ROTATION_CONTEXT="$ROTATION_CONTEXT (context breaker $3%)"
                 fi
                 return 0
                 ;;
-            ok|off|heads-up) return 1 ;;
+            off) return 1 ;;
         esac
     fi
     CTX=$(_ctx_reading)
     local ROTATION_MARK=80
-    [ -n "$CTX" ] && [ "$CTX" -ge "$ROTATION_MARK" ] || return 1
-    ROTATION_CONTEXT="context is at $CTX% (rotation mark $ROTATION_MARK%)"
+    if [ -n "$CTX" ] && [ "$CTX" -ge "$ROTATION_MARK" ]; then
+        ROTATION_CONTEXT="context is at $CTX% (rotation mark $ROTATION_MARK%)"
+        return 0
+    fi
+    trip=$(_context_check) || return 1
+    set -- $trip
+    ROTATION_CONTEXT="context is at $2% (context breaker $3%)"
 }
 
 # Start a rotation of this conversation and block this Stop with <reason>,
