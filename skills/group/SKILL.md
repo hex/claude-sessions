@@ -8,7 +8,12 @@ A group is an ordinary base session with a roster of other base sessions,
 its members. Each time the group starts, cs gives its claude every member's
 folder (`--add-dir`), so it can read them, and settings that deny Edit,
 Write and NotebookEdit under each member's `.cs`. It hands work to a member
-as a job (`/job`), never by editing the member's files on its own.
+as a job (`/job`), never by editing the member's files on its own. Its
+start context names each member's address for Claude Code's SendMessage.
+Mail carries the job and a native message only points at it; a
+`notify_when_idle` notice means a member's turn ended or it exited, never
+that its job finished. The user can run `/list-agents` to see which sessions are
+open; its output reaches the user, not you.
 
 Run every command below in this session. `cs -group` reads the group's
 name from the session it runs in.
