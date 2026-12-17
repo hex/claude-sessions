@@ -1736,7 +1736,7 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "bfedce47f03d0a977b6864f70d13fc6673e01d49014f2e0e3827fe0664d75371  bin/cs"
+    "382b8b59832b8960a3f851d63019a96429845f62f5268ab6f9edeaaf75b2d464  bin/cs"
     "9029840396b3d0f71cb8cdc7ccd43c49be0df3dca20b60da9aff710b5dff889d  bin/cs-secrets"
     "243e19530721b32b18baa4523d3add362087b5bf4e4ad78a7a5ce1c0ca4c1722  bin/cs-statusline"
     "324691a50519294a125520ee96e279bb02a08b1a4c2e4804cf9347c617521044  bin/cs-subagent-statusline"
@@ -1762,7 +1762,7 @@ CS_PAYLOAD_SHA256=(
     "53b16016dd6d087c3cc3db7e4acf8de6629e149e3b7f326f0731b36809574156  hooks/tool-failure-logger.sh"
     "2736fd914673827102dd9e1ec60b1c385d8cfef56bac3b8579fde953d22fdbcb  hooks/session-auto-approve.sh"
     "75b568f142e25a22473d0f4ad629f9e08e33454dfec7ee306532b701683e173e  hooks/scope-prompt.sh"
-    "168c8b675c33ed2b093effdf69d87ff9954608c182669960ccaf9f6e86993d19  hooks/session-history-mirror.sh"
+    "e706184147c4369091aeefd98a1c9cfe8c75a63e493045ca2597344d585cb1cb  hooks/session-history-mirror.sh"
     "9e06eaa16960dff49881234c8a479c2f8d2dd8d672283056e1591c4528e755ab  commands/checkpoint.md"
     "054454213cef99daeec0a56bc2b39496b7044e46795b0fca29be59101941e18a  commands/wrap.md"
     "08f416f3d67c183d466d02f3909c79f8cc00da9b9a396d3cafd77c438f33e898  skills/store-secret/SKILL.md"
@@ -2707,7 +2707,7 @@ else
     _register_cs_hooks() {
         _merge_cs_hook SessionStart       session-start.sh       30
         _merge_cs_hook PostToolUse        autosave-commits.sh    10 "Write|Edit" true
-        _merge_cs_hook PostToolUse        session-history-mirror.sh 10 "Grep|Bash"
+        _merge_cs_hook PostToolUse        session-history-mirror.sh 10 "*"
         _merge_cs_hook Stop               stop-blocks.sh         30
         _merge_cs_hook Stop               stop-notices.sh        10 "" true
         _merge_cs_hook SessionEnd         session-end.sh         30
