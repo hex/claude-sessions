@@ -3072,6 +3072,132 @@ test_job_send_mails_a_member_that_runs_behind_its_jobs_claim() {
     assert_eq "Error: Session game is already live" "$out" "a spawn with the job of a running member is refused as live" || return 1
 }
 
+# Runs hooks/session-start.sh for a startup of the group studio, as its
+# claude fires it, and prints what the hook printed on stdout; its stderr
+# goes to $TEST_TMPDIR/hook.err. The hook reads the clock twice for its
+# context, and a date first on PATH answers both, so the whole output is
+# fixed. CS_FRESH_REBIND, which a launch exports and which adds a block to a
+# startup, and CLAUDE_ENV_FILE, which the hook would write the session's
+# exports into, are left out of its environment.
+_studio_session_start() {
+    local session="$CS_SESSIONS_ROOT/studio" clock="$TEST_TMPDIR/clock"
+    mkdir -p "$clock" || return 1
+    printf '%s\n' '#!/bin/sh' 'case "$*" in' \
+        "    '+%Y-%m-%d %H:%M:%S %Z') echo '2026-12-17 11:32:00 UTC' ;;" \
+        "    '-u +%Y-%m-%dT%H:%M:%SZ') echo '2026-12-17T11:32:00Z' ;;" \
+        '    *) exec /bin/date "$@" ;;' 'esac' > "$clock/date" || return 1
+    chmod +x "$clock/date" || return 1
+    printf '{"session_id":"s","source":"startup","cwd":"%s","hook_event_name":"SessionStart"}\n' "$session" \
+        | env -u CS_FRESH_REBIND -u CLAUDE_ENV_FILE -u CLAUDE_PROJECT_DIR PATH="$clock:$PATH" CS_ACTOR=alice \
+            CLAUDE_SESSION_NAME=studio CLAUDE_SESSION_DIR="$session" CLAUDE_SESSION_META_DIR="$session/.cs" \
+            bash "$SCRIPT_DIR/../hooks/session-start.sh" 2> "$TEST_TMPDIR/hook.err"
+}
+
+# A group's start context lists each member with its address, the name
+# Claude Code's own tools know an open member by (cs_claude_name), and the
+# rule for a native message beside mail: mail carries the job, a native
+# message only points at it, and notify_when_idle tells of a turn that ended
+# or a member that exited, never of a job done. A member whose name holds
+# '.' gets no address and one line saying why, as whether SendMessage
+# reaches such a name is not measured (design S3-4; review-1 findings 21,
+# 23, 71). The roster is the one cs -group add writes.
+test_a_groups_start_context_names_each_members_address() {
+    local session="$CS_SESSIONS_ROOT/studio" out ctx
+    create_test_session studio > /dev/null
+    create_test_session game > /dev/null
+    create_test_session art.v2 > /dev/null
+    _in_group studio add game --consent no > /dev/null || return 1
+    _in_group studio add art.v2 --consent no > /dev/null || return 1
+    out=$(_studio_session_start) || { cat "$TEST_TMPDIR/hook.err"; return 1; }
+    ctx="You are working in a managed Claude Code session: studio
+Context loaded: 2026-12-17 11:32:00 UTC (2026-12-17T11:32:00Z)
+
+Session directory: $session
+
+Session metadata is in the .cs/ directory. The session root is your workspace.
+
+Current actor: alice (alice). Your narrative is .cs/memory/narrative.alice.md.
+.cs/memory/ is shared by multiple actors, but only narratives are partitioned: a durable memory entry naming someone else as the user was written by or for another actor and does not describe who you are talking to. Identity comes from this line and the live environment, never from a memory entry.
+
+Key files to maintain:
+- .cs/README.md: Update objective and outcome
+- .cs/memory/narrative.alice.md: append findings as you go; on resume read it in full; of a teammate narrative only the lines the resume digest names (older sections: .cs/narrative-archive/<actor>/, grep on demand)
+- Earlier conversations: for a fact only one of them holds, search them with the session-history skill
+
+Secrets: never write credentials to project files — feed the value to 'cs -secrets set <name>' on stdin via a file redirect (an argument, an echo/printf pipe or a heredoc puts it in the logged command). Pass a retrieved value to a command, never in its arguments; see CLAUDE.local.md, Secure Secrets Handling.
+
+See CLAUDE.local.md in the session directory for complete documentation protocol.
+
+--- Group Members ---
+This session is the group studio. Claude Code's own tools (ListAgents, SendMessage) know an open member by its address:
+- game: address game
+- art.v2: no address, as whether SendMessage reaches a name holding '.' is not measured; cs mail reaches it
+Mail carries a member's job (/job send); a native message (SendMessage) only points at that mail and never carries the job. notify_when_idle tells you a member's turn ended or it exited, never that its job is done: the result mail and the job record say that."
+    assert_eq "$(jq -n --arg context "$ctx" '{hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: $context, statusMessage: "Loading session..."}}')" \
+        "$out" "the whole output: the session's context, then the group's members and the rule" || return 1
+    assert_eq "" "$(cat "$TEST_TMPDIR/hook.err")" "the hook prints nothing on stderr" || return 1
+}
+
+# A roster line that is not a session name, which cs -group add never
+# writes, reaches the context only as its plain name (_cs_plain_name), with
+# no address.
+test_a_roster_line_that_is_no_session_name_gets_no_address() {
+    local out block
+    create_test_session studio > /dev/null
+    create_test_session game > /dev/null
+    _in_group studio add game --consent no > /dev/null || return 1
+    printf 'two words\n' >> "$CS_SESSIONS_ROOT/studio/.cs/local/group/members"
+    out=$(_studio_session_start) || { cat "$TEST_TMPDIR/hook.err"; return 1; }
+    block=$(printf '%s' "$out" | jq -r .hookSpecificOutput.additionalContext \
+        | awk 'done { next } /^--- Group Members ---$/ { f = 1 } f && /^$/ { done = 1; next } f')
+    assert_eq "$(printf '%s\n' '--- Group Members ---' \
+        "This session is the group studio. Claude Code's own tools (ListAgents, SendMessage) know an open member by its address:" \
+        '- game: address game' \
+        '- two_words: no address, as its name is not a session name' \
+        "Mail carries a member's job (/job send); a native message (SendMessage) only points at that mail and never carries the job. notify_when_idle tells you a member's turn ended or it exited, never that its job is done: the result mail and the job record say that.")" \
+        "$block" "the line is the plain name with no address" || return 1
+    assert_eq "" "$(cat "$TEST_TMPDIR/hook.err")" "the hook prints nothing on stderr" || return 1
+}
+
+# After a send, job-send prints the member's address for Claude Code's
+# SendMessage: below the spawn's lines when it spawned the member, and below
+# the mail's line when it sent task mail (design S3-4).
+test_job_send_prints_the_members_address_after_the_send() {
+    local id idb out doc
+    _studio_with_consenting_game || return 1
+    printf '# Brief\n\nPaint the sky.\n' > "$TEST_TMPDIR/brief.md"
+    id=$(_in_group studio job-new --member game --mode write --write art/ --brief "$TEST_TMPDIR/brief.md") || return 1
+    out=$(_in_group studio job-send "$id" 2>&1) || { printf '%s\n' "$out"; return 1; }
+    assert_eq "$(printf '%s\n' "spawned game in tmux session cs (window @0). Attach: '$CS_TMUX_BIN' attach -t cs" \
+        "studio: job $id sent to game by spawn." \
+        "game's address for SendMessage: game")" \
+        "$out" "the spawn's lines, then game's address" || return 1
+    idb=$(_in_group studio job-new --member backend --mode write --write art/ --brief "$TEST_TMPDIR/brief.md") || return 1
+    out=$(_in_group studio job-send "$idb" 2>&1) || { printf '%s\n' "$out"; return 1; }
+    doc=$(cat "$CS_SESSIONS_ROOT/backend/.cs/local/mail/new"/*.json)
+    assert_eq "$idb" "$(printf '%s' "$doc" | jq -r .job)" "the mail carries the job" || return 1
+    assert_eq "$(printf '%s\n' "sent to backend (thread $(printf '%s' "$doc" | jq -r .thread)); queued only once its user accepts it (cs -queue accept $(printf '%s' "$doc" | jq -r .id))" \
+        "backend's address for SendMessage: backend")" \
+        "$out" "the mail's line, then backend's address" || return 1
+}
+
+# A member whose name holds '.' gets no address from job-send, and the line
+# says why; its job goes by mail as any member's does (review-1 finding 23).
+test_job_send_gives_no_address_for_a_member_whose_name_holds_a_dot() {
+    local id out doc
+    create_test_session studio > /dev/null
+    create_test_session_with_git art.v2 > /dev/null
+    _in_group studio add art.v2 --consent no > /dev/null || return 1
+    printf '# Brief\n\nPaint the sky.\n' > "$TEST_TMPDIR/brief.md"
+    id=$(_in_group studio job-new --member art.v2 --mode write --write art/ --brief "$TEST_TMPDIR/brief.md") || return 1
+    out=$(_in_group studio job-send "$id" 2>&1) || { printf '%s\n' "$out"; return 1; }
+    doc=$(cat "$CS_SESSIONS_ROOT/art.v2/.cs/local/mail/new"/*.json)
+    assert_eq "$id" "$(printf '%s' "$doc" | jq -r .job)" "the mail carries the job" || return 1
+    assert_eq "$(printf '%s\n' "sent to art.v2 (thread $(printf '%s' "$doc" | jq -r .thread)); queued only once its user accepts it (cs -queue accept $(printf '%s' "$doc" | jq -r .id))" \
+        "art.v2 has no address for SendMessage, as whether it reaches a name holding '.' is not measured; cs mail reaches it")" \
+        "$out" "the mail's line, then why art.v2 has no address" || return 1
+}
+
 # cs -rm of a member that a live claim names is refused, --force or not,
 # naming the job and its claim folder, and the member's folder stays as it
 # was; a stale claim (its job folder gone) holds nothing, and the member
@@ -3522,6 +3648,10 @@ run_test test_a_group_opened_through_a_link_sends_jobs_in_its_folders_name
 run_test test_job_send_again_replaces_its_own_seed_and_a_failed_spawn_releases_its_claim
 run_test test_job_send_again_follows_a_spawn_that_failed_after_staging_its_seed
 run_test test_job_send_mails_a_member_that_runs_behind_its_jobs_claim
+run_test test_a_groups_start_context_names_each_members_address
+run_test test_a_roster_line_that_is_no_session_name_gets_no_address
+run_test test_job_send_prints_the_members_address_after_the_send
+run_test test_job_send_gives_no_address_for_a_member_whose_name_holds_a_dot
 run_test test_cs_rm_refuses_a_member_a_live_claim_names
 run_test test_cs_rm_refuses_a_member_a_claim_names_once_its_confirm_is_answered
 run_test test_cs_rm_waits_for_the_claims_lock_and_refuses_without_it
