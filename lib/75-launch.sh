@@ -55,26 +55,6 @@ _rotate_force_notice_file() {
     echo "$dir/rotate-force-notice"
 }
 
-# Mirrors forceThreshold() in mods/cs/hooks/register.tsx: unset is the
-# default, `off` (any case) and zero turn it off, 1 to 100 moves it, and
-# anything else, a number past 100 included, is the default rather than
-# silence. KEEP IN SYNC with that resolver. The variable carries a settings
-# file's value too: cs_config_load fills every unpinned key before the launch.
-_rotate_force_threshold() {  # -> prints the percentage, or nothing when off
-    local raw="${CS_ROTATE_FORCE_CTX-}"
-    raw="$(printf '%s' "$raw" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
-    [ -z "$raw" ] && { echo 80; return 0; }
-    case "$(printf '%s' "$raw" | tr '[:upper:]' '[:lower:]')" in
-        off) return 0 ;;
-    esac
-    case "$raw" in
-        *[!0-9]*) echo 80; return 0 ;;
-        *) [ "$((10#$raw))" -eq 0 ] && return 0
-           [ "$((10#$raw))" -gt 100 ] && { echo 80; return 0; }
-           echo "$((10#$raw))" ;;
-    esac
-}
-
 _rotate_force_notice() {
     local f
     # The mod that forces is a function-hooks plugin: without the loader flag
@@ -105,10 +85,9 @@ _resume_context_pct() {  # session_dir
 }
 
 # The bound conversation's token verdict sets the default. For older
-# readings or a different conversation, use the status line's percentage
-# settings. As in the bar, a threshold above 100 disables that band.
+# readings or a different conversation, use the gauge's 40/60 fallback.
 _resume_context_heat() {  # pct, session dir, bound conversation id
-    local warn crit verdict _c _hu _ro _fo _win sid marks="$2/.cs/local/context-marks"
+    local warn=40 crit=60 verdict _c _hu _ro _fo _win sid marks="$2/.cs/local/context-marks"
     if [ -n "$3" ] && [ -f "$marks" ] && read -r verdict _c _hu _ro _fo _win sid 2>/dev/null < "$marks" &&
         [ "$sid" = "$3" ]; then
         case "$verdict" in
@@ -117,12 +96,6 @@ _resume_context_heat() {  # pct, session dir, bound conversation id
             ok|off) echo none; return ;;
         esac
     fi
-    _config_fields CS_STATUSLINE_CTX_WARN
-    warn=$_CF_DEFAULT
-    _config_fields CS_STATUSLINE_CTX_CRIT
-    crit=$_CF_DEFAULT
-    case "${CS_STATUSLINE_CTX_WARN:-}" in ''|*[!0-9]*|????*) ;; *) warn="$CS_STATUSLINE_CTX_WARN" ;; esac
-    case "${CS_STATUSLINE_CTX_CRIT:-}" in ''|*[!0-9]*|????*) ;; *) crit="$CS_STATUSLINE_CTX_CRIT" ;; esac
     if [ -z "$1" ]; then
         echo none
     elif [ "$1" -ge "$crit" ]; then

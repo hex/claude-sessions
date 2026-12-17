@@ -1,9 +1,9 @@
 /* @jsxRuntime classic */
 /* @jsx h */
 /* @jsxFrag Fragment */
-// ABOUTME: cs mod: keys under the prompt, at the right of the permission notice: rotate past the threshold, wrap up, filter chat, and /clear with its countdown once a handoff is armed.
+// ABOUTME: cs mod: keys under the prompt, at the right of the permission notice: rotate at the rotate mark, wrap up, filter chat, and /clear with its countdown once a handoff is armed.
 // ABOUTME: Above the prompt a band: the key that starts a queue nothing runs, mail, the features word and the /finish gate, and the keys themselves where the footer has no safe place for them.
-// ABOUTME: A turn ending at the forced mark (fallback CS_ROTATE_FORCE_CTX) runs /rotate itself, then counts down to the /clear (session colour, amber, crit); session.start writes a heartbeat for doctor.
+// ABOUTME: A turn ending at the forced mark (80% fallback) runs /rotate itself, then counts down to the /clear (session colour, amber, crit); session.start writes a heartbeat for doctor.
 // ABOUTME: /queue adds a task to the session's walk-away queue through `cs -queue add`, at once even mid-turn; bare, it prints `cs -queue list`. /finish toasts its start and outcome and, while its gate runs, the band carries the elapsed time.
 // ABOUTME: The band carries a rail: one tick per prompt on the transcript's live branch (read after each turn), the one being read thick; a press or /cs next|prev|first|last|N scrolls the transcript to that prompt, and after `/cs ` the typeahead lists those words and the prompts a typed word matches; bare /cs goes on to the cs panel.
 import type { On, EngineInterface, RenderElement, RenderSurface } from 'claude-code'
@@ -14,8 +14,7 @@ import type { FileSetting } from './cs-config'
 declare const h: any
 declare const Fragment: any
 
-// Without matching marks, the rotate key uses CS_ROTATE_BUTTON_CTX,
-// then CS_STATUSLINE_CTX_WARN, then the status line's warn default.
+// Without matching marks, the rotate key follows the gauge's amber fallback.
 export const DEFAULT_PERCENT = 40
 
 // The count's colour ramp, in the status bar's inks. KEEP IN SYNC with _sgr in
@@ -97,10 +96,7 @@ export const PRESSED = '.cs/local/cs.pressed'
 // down before the mod runs the /clear itself. Pressing the button or sending a
 // prompt stops it.
 export const GRACE_SECONDS = 20
-// The percentage a turn must end past for the mod to rotate on its own. Above
-// the 60% nudge, so the ladder stays suggest -> offer -> force, and below where
-// Claude Code's own auto-compact lands, so a handoff is written while the
-// conversation is still whole.
+// Without matching marks, force at the queue drain's fallback percentage.
 export const FORCE_DEFAULT = 80
 // How long cs may take to say whether it trusts the session's control files
 // (`cs -vet-session`, about 0.2 s measured) before the answer counts as a no.
@@ -181,7 +177,7 @@ export const TOASTS = {
   scrollRefused: (deny: string) => deny,
   transcriptTail: () => `the transcript is over ${READ_CAP / 1024 / 1024} MiB; the rail lists the prompts of its tail`,
   forcedAtBirth: (mark: string) => `This conversation started at or above its ${mark === '-' ? '' : Math.floor(Number(mark) / 1000) + 'k token '}forced mark. Automatic rotation skipped to avoid a loop.`,
-  forceBelowStart: (force: number, startPercent: number) => `CS_ROTATE_FORCE_CTX=${force} is below this conversation's starting context (${startPercent}%); not forcing a rotation`,
+  forceBelowStart: (force: number, startPercent: number) => `the ${force}% fallback mark is below this conversation's starting context (${startPercent}%); not forcing a rotation`,
   rotateFailed: (err: string) => `/rotate did not run: ${err}`,
   clearFailed: (err: string) => `/clear did not run: ${err}`,
   nextStep: (line: string) => `next step: ${line}`,
@@ -1903,10 +1899,6 @@ export function parsePrompts(jsonl: string): Prompt[] {
   return out
 }
 
-function numberOr(raw: string | undefined, fallback: number): number {
-  return raw !== undefined && /^\d+$/.test(raw.trim()) ? Number(raw.trim()) : fallback
-}
-
 // Only the first line belongs to the verdict. The next one holds samples.
 async function contextMarks($: EngineInterface, cwd: string, id: string) {
   const path = `${cwd}/.cs/local/context-marks`
@@ -1927,22 +1919,7 @@ async function rotateDue($: EngineInterface, id: string): Promise<boolean> {
   const marks = await contextMarks($, await $.session.cwd(), id)
   if (marks) return marks.verdict === 'rotate' || marks.verdict === 'forced'
   const { percent } = (await $.session.usage()).context
-  return percent !== undefined && percent >= (await threshold($))
-}
-
-// On at FORCE_DEFAULT unless CS_ROTATE_FORCE_CTX says otherwise: `off` (any
-// case) and `0` turn the forcing off, a percentage from 1 to 100 moves it, and
-// anything else — a typo, or a number past 100 no turn can reach — is the
-// default rather than silence, because a value nobody can read must not
-// quietly disable a rotation the person is relying on. A settings file's value
-// comes first (fileSettings). `claude plugin validate` lists what a module
-// reads, and a name it does not spell is refused.
-async function forceThreshold($: EngineInterface): Promise<number | undefined> {
-  const raw = (fileValue('CS_ROTATE_FORCE_CTX') ?? await $.env.get("CS_ROTATE_FORCE_CTX"))?.trim()
-  if (raw === undefined || raw === '') return FORCE_DEFAULT
-  if (raw.toLowerCase() === 'off' || /^0+$/.test(raw)) return undefined
-  const n = /^\d+$/.test(raw) ? Number(raw) : NaN
-  return n >= 1 && n <= 100 ? n : FORCE_DEFAULT
+  return percent !== undefined && percent >= DEFAULT_PERCENT
 }
 
 // A conversation id the mod has not met yet is the current one from here on,
@@ -1982,8 +1959,6 @@ async function forceRotation($: EngineInterface) {
   const id = await $.session.id()
   const cwd = await $.session.cwd()
   const marks = await contextMarks($, cwd, id)
-  const force = marks ? undefined : await forceThreshold($)
-  if (!marks && force === undefined) return
   const percent = marks ? undefined : (await $.session.usage()).context.percent
   await noteConversation($, id)
   if (birth === id) {
@@ -1992,8 +1967,8 @@ async function forceRotation($: EngineInterface) {
     bornForced = marks?.verdict === 'forced'
     if (bornForced && marks) {
       $.ui.toast(TOASTS.forcedAtBirth(marks.forced))
-    } else if (force !== undefined && startPercent !== undefined && startPercent >= force) {
-      $.ui.toast(TOASTS.forceBelowStart(force, startPercent))
+    } else if (startPercent !== undefined && startPercent >= FORCE_DEFAULT) {
+      $.ui.toast(TOASTS.forceBelowStart(FORCE_DEFAULT, startPercent))
     }
   }
   if (await handoffArmed($)) {
@@ -2004,8 +1979,8 @@ async function forceRotation($: EngineInterface) {
   if (marks) {
     if (marks.verdict !== 'forced') return
   } else {
-    if (force === undefined || percent === undefined || percent < force) return
-    if (startPercent !== undefined && startPercent >= force) return
+    if (percent === undefined || percent < FORCE_DEFAULT) return
+    if (startPercent !== undefined && startPercent >= FORCE_DEFAULT) return
   }
   // A queue that runs its tasks rotates through cs's Stop hook, between two
   // of them: a /rotate from here would take a turn the hook counts as a
@@ -2156,7 +2131,7 @@ export function nextStepLine(text: string): string | undefined {
   return undefined
 }
 
-// The prompt-bar settings, each read as threshold() reads its own; an empty
+// The prompt-bar settings come from files or the shell. An empty
 // or unset value is its default. cs skips a file's value its check refuses,
 // so a bad value here comes from the environment, or is a bar count of 0,
 // which cs's whole-number check takes.
@@ -2167,17 +2142,6 @@ async function readBandOptions($: EngineInterface): Promise<BandOptions | { prob
   if (prompt !== 'latest' && prompt !== 'read') return { problem: `CS_BAND_PROMPT is latest or read; got ${prompt}` }
   if (!/^\d+$/.test(bars) || Number(bars) < 1) return { problem: `CS_BAND_BARS is a whole number of 1 or more; got ${bars}` }
   return { prompts: prompts === '1', prompt, bars: Number(bars) }
-}
-
-// The band's own threshold; without one it is the bar's warn band, read the way
-// the bar reads it. A settings file's value comes first (fileSettings). Each
-// variable's name is a literal: `claude plugin validate` lists what a module
-// reads, and a name it does not spell is refused.
-async function threshold($: EngineInterface): Promise<number> {
-  return numberOr(
-    fileValue('CS_ROTATE_BUTTON_CTX') ?? await $.env.get("CS_ROTATE_BUTTON_CTX"),
-    numberOr(fileValue('CS_STATUSLINE_CTX_WARN') ?? await $.env.get("CS_STATUSLINE_CTX_WARN"), DEFAULT_PERCENT),
-  )
 }
 
 // A handoff name the SessionStart hook loads: letters, digits and ._@-, at

@@ -306,7 +306,7 @@ _context_fallback() {
     # The tracked marker and the window cache live under HOME.
     [ -n "${HOME:-}" ] || return 1
     cache=$HOME/.cache/cs/rotation
-    [ "${CS_ROTATE_DISABLE:-}" != 1 ] && [ ! -e "$HOME/.cache/cs/tracked/$CLAUDE_SESSION_NAME" ] || return 1
+    [ ! -e "$HOME/.cache/cs/tracked/$CLAUDE_SESSION_NAME" ] || return 1
     [ -f "$TRANSCRIPT" ] && [ -r "$TRANSCRIPT" ] || return 1
     history=$(_context_history "$TRANSCRIPT" 2>/dev/null) || return 1
     [ -n "$history" ] || return 1
@@ -330,6 +330,7 @@ _context_fallback() {
 }
 
 _context_tier() {
+    [ "${CS_ROTATE_DISABLE:-}" != 1 ] || return 0
     local verdict c hu ro fo _win sid
     if [ ! -f "$LOCAL/context-marks" ] || ! read -r verdict c hu ro fo _win sid 2>/dev/null < "$LOCAL/context-marks" ||
         [ "$sid" != "$NUDGE_UUID" ]; then

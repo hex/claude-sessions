@@ -18,8 +18,7 @@ _task_archive_answer() {  # meta_dir
 # names the conversation .cs/local/state names; no otherwise. The mod writes
 # the conversation's id to cs.forced before it runs a forced rotation, and to
 # cs.pressed before it runs a press's /rotate, emptying cs.pressed once that
-# turn is over. CS_ROTATE_FORCE_CTX is only the threshold the mod forces at
-# (forcing is on when it is unset), so it says nothing about this rotation.
+# turn is over. The rotation switch says nothing about a past decision.
 _task_archive_forced() {  # meta_dir
     local now marker named
     now=$(_read_local_state "$1/local/state" claude_session_id)

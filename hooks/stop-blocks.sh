@@ -1612,27 +1612,6 @@ _context_check() {
     echo "context $ctx $max_ctx"
 }
 
-# The context percentage a drain rotates the conversation at, in
-# ROTATION_MARK; empty when rotation is off. CS_ROTATE_FORCE_CTX as the cs
-# mod's forceThreshold reads it, so the hook and the mod cannot disagree about
-# whether rotation is on: unset is 80, off in any case and a run of zeros turn
-# it off, 1 to 100 moves it, and anything else is 80. The settings files have
-# filled the variable by here unless the environment pins it (cs-shared.sh
-# loads them as it is sourced), which is the order the mod takes them in.
-_rotation_mark() {
-    local raw="${CS_ROTATE_FORCE_CTX:-}"
-    raw="${raw#"${raw%%[![:space:]]*}"}"
-    raw="${raw%"${raw##*[![:space:]]}"}"
-    ROTATION_MARK=80
-    case "$raw" in
-        [oO][fF][fF]) ROTATION_MARK=""; return 0 ;;
-        ''|*[!0-9]*|????????????????*) return 0 ;;
-    esac
-    case "$raw" in *[!0]*) ;; *) ROTATION_MARK=""; return 0 ;; esac
-    raw=$((10#$raw))
-    if [ "$raw" -le 100 ]; then ROTATION_MARK="$raw"; fi
-}
-
 # A matching verdict owns the decision. Without one, use the same
 # percentage fallback as the mod. All three rotation blocks quote the
 # reading that triggered the decision, independent of the context breaker.
@@ -1655,8 +1634,8 @@ _rotation_allowed() {
         esac
     fi
     CTX=$(_ctx_reading)
-    _rotation_mark
-    [ -n "$ROTATION_MARK" ] && [ -n "$CTX" ] && [ "$CTX" -ge "$ROTATION_MARK" ] || return 1
+    local ROTATION_MARK=80
+    [ -n "$CTX" ] && [ "$CTX" -ge "$ROTATION_MARK" ] || return 1
     ROTATION_CONTEXT="context is at $CTX% (rotation mark $ROTATION_MARK%)"
 }
 
