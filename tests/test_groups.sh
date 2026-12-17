@@ -3130,7 +3130,7 @@ See CLAUDE.local.md in the session directory for complete documentation protocol
 This session is the group studio. Claude Code's own tools (ListAgents, SendMessage) know an open member by its address:
 - game: address game
 - art.v2: address art.v2
-Mail carries a member's job (/job send); a native message (SendMessage) only points at that mail and never carries the job. notify_when_idle tells you a member's turn ended or it exited, never that its job is done: the result mail and the job record say that."
+Mail carries a member's job (/job send); a native message (SendMessage) only points at that mail and never carries the job. notify_when_idle tells you a member's turn ended or it exited, never that its job is done: the result mail and the job record say that. If the member is already idle when you subscribe, the one notice arrives immediately and reports its previous turn. If SendMessage says the member is unreachable, the member is not open and mail alone carries the job."
     assert_eq "$(jq -n --arg context "$ctx" '{hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: $context, statusMessage: "Loading session..."}}')" \
         "$out" "the whole output: the session's context, then the group's members and the rule" || return 1
     assert_eq "" "$(cat "$TEST_TMPDIR/hook.err")" "the hook prints nothing on stderr" || return 1
@@ -3152,7 +3152,7 @@ test_a_roster_line_that_is_no_session_name_gets_no_address() {
         "This session is the group studio. Claude Code's own tools (ListAgents, SendMessage) know an open member by its address:" \
         '- game: address game' \
         '- two_words: no address, as its name is not a session name' \
-        "Mail carries a member's job (/job send); a native message (SendMessage) only points at that mail and never carries the job. notify_when_idle tells you a member's turn ended or it exited, never that its job is done: the result mail and the job record say that.")" \
+        "Mail carries a member's job (/job send); a native message (SendMessage) only points at that mail and never carries the job. notify_when_idle tells you a member's turn ended or it exited, never that its job is done: the result mail and the job record say that. If the member is already idle when you subscribe, the one notice arrives immediately and reports its previous turn. If SendMessage says the member is unreachable, the member is not open and mail alone carries the job.")" \
         "$block" "the line is the plain name with no address" || return 1
     assert_eq "" "$(cat "$TEST_TMPDIR/hook.err")" "the hook prints nothing on stderr" || return 1
 }
