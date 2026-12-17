@@ -179,48 +179,48 @@ _CS_LOCAL_NAMES='
  rg rgb rgbs ro role root root_known root_p
  root_seen roots roster rot_id rotate rotations rounds route
  row rows rpath rule rules run runs s
- said salt salt_tmp same sample saved sb scope
- script script_dir scrub sdir sealed search_files search_globs sec
- second secret_count secret_counts secret_indicator secret_word secrets secrets_json secrets_script
- secs section sections seed seen seen_names seen_vars seg
- segments segs selected self self_bin sender sent sentence
- sep seq service service_word session session_color session_dir session_link
- session_name session_real session_reals sessions sessions_root set sets settings
- settings_file settings_lock settled sha sha7 shadow_sha shared shell
- shell_config shift should_store shown sid sig_tmp since size
- sizes skill skills_dir skip skipped slabel slrc slug
- snap snapshot snapshot_dir sorted source source_backend sources space
- span spare spawn spawn_dir spawn_kick spawner spec spelled
- spid split split_line sq src src_dev src_space src_version
- srclog srv stage staged staging stale stale_record stalls
- stamp stamped start start5 started startgone startref startw
- state state_file statements states status status_icon status_text statuses
- stayed staying stem step steps stop stops store
- store_real stored stored_names strip_name stripped stuck sub subbin
- subfolder submodules subrc suffix sum sums switched system
- sz t tab table tag tag_filter tags tail
- taken taker tampered tarball target target_backend target_dir target_files
- targets task task_branch task_count tasks text them theme
- thread through tid tier timeline timeline_branch timeline_file timeout
- timer tip tips_rc title tmp tmpdir to todo
- tok token token_id tokens toks tool tools top
- total tracked tracked_tree_is_ours trailers transcript transcripts trash_cmd trash_err
- trash_paths trashed tree tries trimmed trip trusted try
- ts tty tui_bin tui_flags tui_output typed unattended unchanged
- uncopied unpinned unpinned_files unread unreadable unresolved unruled unsigned
- untargeted until untracked untracked_count untracked_listing untrusted unusable_age up
- update_arg update_cache_dir updated upper upto url usage use_age
- used user users_copies utf8_rc uuid v v1 v2
- val value value_max valued var var_name vault vault_locked
- ver verb verdict version via via_tmux w w1
- w2 w3 w5 wait waited wakes want warn
- was weight what when where wholesale why width
- win window with_sig within witness witness_file wk woke
- word words wrap_w wrc writer writes written wt
- wt_base wt_base_dir wt_base_name wt_branch wt_common wt_count wt_dir wt_dirty
- wt_json wt_listing wt_name wt_real wt_root wt_shown wt_task wt_them
- wt_top wt_untracked x xy y y1 y2 yes
- zsh_completion_dirs zsh_dir
+ said salt salt_tmp same sample samples saved sb
+ scope script script_dir scrub sdir sealed search_files search_globs
+ sec second secret_count secret_counts secret_indicator secret_word secrets secrets_json
+ secrets_script secs section sections seed seen seen_names seen_vars
+ seg segments segs selected self self_bin sender sent
+ sentence sep seq service service_word session session_color session_dir
+ session_link session_name session_real session_reals sessions sessions_root set sets
+ settings settings_file settings_lock settled sha sha7 shadow_sha shared
+ shell shell_config shift should_store shown sid sig_tmp since
+ size sizes skill skills_dir skip skipped slabel slrc
+ slug snap snapshot snapshot_dir sorted source source_backend sources
+ space span spare spawn spawn_dir spawn_kick spawner spec
+ spelled spid split split_line sq src src_dev src_space
+ src_version srclog srv stage staged staging stale stale_record
+ stalls stamp stamped start start5 started startgone startref
+ startw state state_file statements states status status_icon status_text
+ statuses stayed staying stem step steps stop stops
+ store store_real stored stored_names strip_name stripped stuck sub
+ subbin subfolder submodules subrc suffix sum sums switched
+ system sz t tab table tag tag_filter tags
+ tail taken taker tampered tarball target target_backend target_dir
+ target_files targets task task_branch task_count tasks text them
+ theme thread through tid tier timeline timeline_branch timeline_file
+ timeout timer tip tips_rc title tmp tmpdir to
+ todo tok token token_id tokens toks tool tools
+ top total tracked tracked_tree_is_ours trailers transcript transcripts trash_cmd
+ trash_err trash_paths trashed tree tries trimmed trip trusted
+ try ts tty tui_bin tui_flags tui_output typed unattended
+ unchanged uncopied unpinned unpinned_files unread unreadable unresolved unruled
+ unsigned untargeted until untracked untracked_count untracked_listing untrusted unusable_age
+ up update_arg update_cache_dir updated upper upto url usage
+ use_age used user users_copies utf8_rc uuid v v1
+ v2 val value value_max valued var var_name vault
+ vault_locked ver verb verdict version via via_tmux w
+ w1 w2 w3 w5 wait waited wakes want
+ warn was weight what when where wholesale why
+ width win window with_sig within witness witness_file wk
+ woke word words wrap_w wrc writer writes written
+ wt wt_base wt_base_dir wt_base_name wt_branch wt_common wt_count wt_dir
+ wt_dirty wt_json wt_listing wt_name wt_real wt_root wt_shown wt_task
+ wt_them wt_top wt_untracked x xy y y1 y2
+ yes zsh_completion_dirs zsh_dir
 '
 _cs_exported=$(compgen -e)
 for _cs_name in $_cs_exported; do

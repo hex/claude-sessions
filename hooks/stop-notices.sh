@@ -135,6 +135,13 @@ _emit_notice() {  # text
     jq -nc --arg c "$1" '{hookSpecificOutput: {hookEventName: "Stop", additionalContext: $c}}'
 }
 
+# Resolution may clear a stale tracking marker. Skip the fallback for
+# this Stop if the status line could not publish a reading at entry.
+_tracked_at_entry=0
+if [ -n "${CLAUDE_SESSION_NAME:-}" ] && [ -e "$HOME/.cache/cs/tracked/$CLAUDE_SESSION_NAME" ]; then
+    _tracked_at_entry=1
+fi
+
 # Only run in cs sessions
 cs_resolve_session "" || exit 0
 
@@ -274,10 +281,57 @@ _emit_context() {  # delivery number
 # CTX_TEXT is the notice, CTX_CURSOR its cursor file, CTX_MARK the text the
 # transcript records when it was delivered.
 CTX_TEXT=""; CTX_CURSOR=""; CTX_MARK=""
+# A transcript can end mid-write. Drop its unterminated tail before
+# parsing, and count only the last message iteration on advisor calls.
+_context_history() {
+    tail -c 262144 "$1" | jq -Rrs '
+        [ split("\n")[:-1][] | select(contains("\"usage\""))
+          | fromjson? | .message? | select(.model? != "<synthetic>") | .usage? | objects
+          | if (.iterations | type == "array" and length > 0) then
+                [.iterations[] | select(.type? == "message")] | last
+            else . end
+          | ((.input_tokens // 0) + (.cache_creation_input_tokens // 0) + (.cache_read_input_tokens // 0))?
+          | numbers | select(. > 0 and . == floor)
+        ] | reduce .[] as $c ([]; if .[-1] == $c then . else . + [$c] end)
+          | .[-31:] | join(" ")
+    '
+}
+
+# Fill the caller's tier fields only when the status line has no reading
+# for this conversation. Without a known window only the quality caps apply.
+_context_fallback() {
+    local history cache=$HOME/.cache/cs/rotation window="" handoff=""
+    local -a samples
+    [ "$_tracked_at_entry" = 0 ] || return 1
+    [ "${CS_ROTATE_DISABLE:-}" != 1 ] && [ ! -e "$HOME/.cache/cs/tracked/$CLAUDE_SESSION_NAME" ] || return 1
+    [ -f "$TRANSCRIPT" ] && [ -r "$TRANSCRIPT" ] || return 1
+    history=$(_context_history "$TRANSCRIPT" 2>/dev/null) || return 1
+    [ -n "$history" ] || return 1
+    read -r -a samples <<< "$history" || return 1
+    c=${history##* }
+    command -v cs_marks_g >/dev/null && cs_marks_g "${samples[@]}" || return 1
+    if [ -f "$cache/last-window" ]; then IFS= read -r window < "$cache/last-window" || :; fi
+    if [[ $window =~ ^[0-9]+$ ]]; then
+        if [ -f "$cache/$window" ]; then IFS= read -r handoff < "$cache/$window" || :; fi
+        [[ $handoff =~ ^[0-9]+$ ]] || handoff=""
+        cs_marks_compute "$c" "$window" "$handoff" "$_MARKS_G" || return 1
+        verdict=$_MARKS_VERDICT hu=$_MARKS_HEADS_UP ro=$_MARKS_ROTATE fo=$_MARKS_FORCED
+    else
+        hu=400000 ro=600000 fo=800000
+        if (( c >= fo )); then verdict=forced
+        elif (( c >= ro )); then verdict=rotate
+        elif (( c >= hu )); then verdict=heads-up
+        else verdict=ok
+        fi
+    fi
+}
+
 _context_tier() {
     local verdict c hu ro fo _win sid
-    [ -f "$LOCAL/context-marks" ] && read -r verdict c hu ro fo _win sid < "$LOCAL/context-marks" &&
-        [ "$sid" = "$NUDGE_UUID" ] || return 0
+    if [ ! -f "$LOCAL/context-marks" ] || ! read -r verdict c hu ro fo _win sid 2>/dev/null < "$LOCAL/context-marks" ||
+        [ "$sid" != "$NUDGE_UUID" ]; then
+        _context_fallback || return 0
+    fi
     [[ $c =~ ^[0-9]+$ ]] || return 0
     case $verdict in
         heads-up)
