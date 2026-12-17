@@ -28197,8 +28197,14 @@ _resume_context_pct() {  # session_dir
 
 # The bound conversation's token verdict sets the default. For older
 # readings or a different conversation, use the gauge's 40/60 fallback.
+# CS_ROTATE_DISABLE=1 turns rotation off, and with it the warning: the ask
+# keeps its resume default.
 _resume_context_heat() {  # pct, session dir, bound conversation id
     local warn=40 crit=60 verdict _c _hu _ro _fo _win sid marks="$2/.cs/local/context-marks"
+    if [ "${CS_ROTATE_DISABLE:-}" = 1 ]; then
+        echo none
+        return
+    fi
     if [ -n "$3" ] && [ -f "$marks" ] && read -r verdict _c _hu _ro _fo _win sid 2>/dev/null < "$marks" &&
         [ "$sid" = "$3" ]; then
         case "$verdict" in

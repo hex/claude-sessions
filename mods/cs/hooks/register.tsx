@@ -1916,6 +1916,7 @@ async function contextMarks($: EngineInterface, cwd: string, id: string) {
 }
 
 async function rotateDue($: EngineInterface, id: string): Promise<boolean> {
+  if ((fileValue('CS_ROTATE_DISABLE') ?? await $.env.get("CS_ROTATE_DISABLE")) === '1') return false
   const marks = await contextMarks($, await $.session.cwd(), id)
   if (marks) return marks.verdict === 'rotate' || marks.verdict === 'forced'
   const { percent } = (await $.session.usage()).context
