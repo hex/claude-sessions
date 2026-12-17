@@ -2,15 +2,17 @@
 # ABOUTME: window of the cs tmux session, its own pane first, then a pane for each member not open;
 # ABOUTME: cs -group open <member> splits one more member pane off the group's pane.
 
-# The start of the command a pane of a group's window runs: a sh that keeps
-# a failed open on screen until Enter, as --remote's window does (a pane whose
-# open succeeds closes with it), then env with <marker>, the sessions root and,
-# when set, the claude this cs runs, then this cs by its absolute path. tmux
-# starts a pane with the tmux server's environment, not this shell's, so the
-# root and the claude are named here.
+# A successful launch closes its pane. On failure the group's pane waits
+# for Enter and a member's pane starts a shell in the split's directory.
+# Pass the caller's root and claude explicitly through the tmux server.
 _group_pane_prefix() {  # marker (NAME=value)
-    local cmd
-    cmd="sh -c $(_sq '"$@" || { s=$?; printf "\ncs exited with status %s. Press Enter to close this pane.\n" "$s"; read -r _; exit "$s"; }') cs-pane env $1 $(_sq "CS_SESSIONS_ROOT=$SESSIONS_ROOT")"
+    local cmd wrapper
+    if [ "$1" = CS_UNATTENDED=1 ]; then
+        wrapper='"$@" || { s=$?; printf "\ncs exited with status %s. Opening a shell in the member folder.\n" "$s"; exec "${SHELL:-/bin/sh}" -i; }'
+    else
+        wrapper='"$@" || { s=$?; printf "\ncs exited with status %s. Press Enter to close this pane.\n" "$s"; read -r _; exit "$s"; }'
+    fi
+    cmd="sh -c $(_sq "$wrapper") cs-pane env $1 $(_sq "CS_SESSIONS_ROOT=$SESSIONS_ROOT")"
     [ -z "${CLAUDE_CODE_BIN:-}" ] || cmd="$cmd $(_sq "CLAUDE_CODE_BIN=$CLAUDE_CODE_BIN")"
     printf '%s %s' "$cmd" "$(_sq "$(_cs_self)")"
 }
