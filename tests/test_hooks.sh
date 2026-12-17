@@ -3270,6 +3270,21 @@ test_session_start_frames_other_sessions_as_data() {
     session_start_teardown
 }
 
+test_session_start_offers_to_open_other_sessions() {
+    session_start_setup
+    local context
+    create_sibling_session alpha "Fix the login form"
+    create_sibling_session beta "Change the font"
+    echo "$$" > "$CS_SESSIONS_ROOT/alpha/.cs/session.lock"
+    echo 0 > "$CS_SESSIONS_ROOT/beta/.cs/session.lock"
+    context=$(_routing_context startup)
+    assert_output_contains "$context" "do it here, send it there, or open it there" "Offer all three choices" || return 1
+    assert_output_contains "$context" "print cs <name> for the user to run in a new terminal tab" "Print the command" || return 1
+    assert_output_contains "$context" "  alpha (already open): Fix the login form" "Mark a live lock" || return 1
+    assert_output_contains "$context" "  beta: Change the font" "Ignore a stale lock" || return 1
+    session_start_teardown
+}
+
 test_session_start_includes_sibling_sessions() {
     session_start_setup
 
@@ -4816,6 +4831,7 @@ run_test test_session_start_routes_on_every_lead_start
 run_test test_session_start_routes_only_to_active_bases
 run_test test_session_start_reads_all_objectives_once
 run_test test_session_start_frames_other_sessions_as_data
+run_test test_session_start_offers_to_open_other_sessions
 run_test test_session_start_includes_sibling_sessions
 run_test test_session_start_excludes_current_session
 run_test test_session_start_sibling_block_mandates_asking
