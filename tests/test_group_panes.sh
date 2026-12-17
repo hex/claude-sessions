@@ -59,8 +59,9 @@ PSSTUB
     # cs session exist (has-session answers yes, show-option prints its
     # @cs_managed stamp, new-session fails as a duplicate); new-session makes
     # it and prints window @1, new-window prints @2; fail-split names the
-    # split-window call, counted from 1, that fails; list-panes prints the
-    # file panes.
+    # split-window call, counted from 1, that fails; each line of
+    # no-space-splits names one that fails for want of room; list-panes prints
+    # the file panes.
     export CS_TMUX_BIN="$TEST_TMPDIR/fake-tmux"
     export FAKE_TMUX_DIR="$TEST_TMPDIR/tmux-state"
     mkdir -p "$FAKE_TMUX_DIR"
@@ -81,6 +82,7 @@ case "$1" in
         n=$(( $(cat "$d/splits" 2>/dev/null || echo 0) + 1 ))
         echo "$n" > "$d/splits"
         if [ "$n" = "$(cat "$d/fail-split" 2>/dev/null)" ]; then echo "cannot create pane" >&2; exit 1; fi
+        if grep -qx "$n" "$d/no-space-splits" 2>/dev/null; then echo "no space for new pane" >&2; exit 1; fi
         ;;
     list-panes) cat "$d/panes" 2>/dev/null ;;
 esac
@@ -210,6 +212,37 @@ test_a_failing_split_names_its_member_and_the_others_get_theirs() {
         "music is split after art's split failed" || return 1
 }
 
+# A split tmux refuses for want of room is tried once more after the window
+# is tiled; when the second try fails too, cs names the member with tmux's
+# reason and the members after it still get theirs.
+test_a_crowded_split_is_tried_again_after_tiling() {
+    local out rc=0
+    _studio_with game art || return 1
+    printf '1\n' > "$FAKE_TMUX_DIR/no-space-splits"
+    out=$("$CS_BIN" studio --panes < /dev/null 2>&1) || rc=$?
+    assert_eq "0|studio opens in tmux session cs (window @1). Attach: '$CS_TMUX_BIN' attach -t cs" "$rc|$out" \
+        "the retried split gives game its pane" || return 1
+    assert_eq "$(_call has-session -t =cs
+        _call new-session -d -s cs -n panes:studio -P -F '#{window_id}' "$(_group_pane_command studio)"
+        _call set-option -t cs @cs_managed 1
+        _call split-window -d -t @1 -c "$CS_SESSIONS_ROOT/game" "$(_member_pane_command game)"
+        _call select-layout -t @1 tiled
+        _call split-window -d -t @1 -c "$CS_SESSIONS_ROOT/game" "$(_member_pane_command game)"
+        _call split-window -d -t @1 -c "$CS_SESSIONS_ROOT/art" "$(_member_pane_command art)"
+        _call select-layout -t @1 tiled)" "$(cat "$FAKE_TMUX_DIR/log")" \
+        "game's split is tried again after tiling, then art's" || return 1
+
+    rm -f "$FAKE_TMUX_DIR/log" "$FAKE_TMUX_DIR/splits" "$FAKE_TMUX_DIR/cs-session"
+    printf '1\n2\n' > "$FAKE_TMUX_DIR/no-space-splits"
+    rc=0
+    out=$("$CS_BIN" studio --panes < /dev/null 2>&1) || rc=$?
+    assert_eq "0" "$rc" "the group's pane exists, so the open succeeds: $out" || return 1
+    assert_eq "$(printf '%s\n' "cs: no pane for game: tmux split-window failed: no space for new pane" \
+        "studio opens in tmux session cs (window @1). Attach: '$CS_TMUX_BIN' attach -t cs")" "$out" \
+        "a second refusal names game with tmux's reason" || return 1
+    assert_eq "3" "$(grep -cx split-window "$FAKE_TMUX_DIR/log")" "game twice, then art once" || return 1
+}
+
 # A group that is live is refused on the caller's terminal before any tmux
 # call: a second window would only meet the group's lock in a pane nobody
 # watches.
@@ -299,7 +332,8 @@ test_panes_inside_tmux_select_the_window() {
 # The commands cs gives the panes do what they say when run. The group's
 # pane opens the group there and builds no second window, even with the
 # setting on. A member's pane opens the member; when that open fails, the
-# pane shows the status and starts a shell in the member folder.
+# pane shows the status and starts a shell in the member folder, with the
+# caller's sessions root and claude, so a cs typed there opens the same member.
 test_the_pane_commands_open_the_group_once_and_keep_a_failed_member_open_readable() {
     local out rc=0 before group_command member_command
     _studio_with game || return 1
@@ -318,14 +352,18 @@ test_the_pane_commands_open_the_group_once_and_keep_a_failed_member_open_readabl
     rc=0
     cat > "$TEST_TMPDIR/member-shell" <<'STUB'
 #!/bin/sh
-printf 'shell %s in %s\n' "$*" "$PWD"
+printf 'shell %s in %s root=%s claude=%s unattended=%s\n' "$*" "$PWD" "${CS_SESSIONS_ROOT:-}" "${CLAUDE_CODE_BIN:-}" "${CS_UNATTENDED:-}"
 exit 17
 STUB
     chmod +x "$TEST_TMPDIR/member-shell"
-    out=$(cd "$CS_SESSIONS_ROOT/game" && SHELL="$TEST_TMPDIR/member-shell" FAKE_CLAUDE_EXIT=3 sh -c "$member_command" 2>&1 < /dev/null) || rc=$?
+    # A pane starts with the tmux server's environment, which holds neither
+    # the caller's sessions root nor its claude.
+    out=$(cd "$CS_SESSIONS_ROOT/game" && env -u CS_SESSIONS_ROOT -u CLAUDE_CODE_BIN SHELL="$TEST_TMPDIR/member-shell" FAKE_CLAUDE_EXIT=3 \
+        sh -c "$member_command" 2>&1 < /dev/null) || rc=$?
     assert_eq "17" "$rc" "the recovery shell controls when the member pane closes" || return 1
     assert_eq "cs exited with status 3. Opening a shell in the member folder.
-shell -i in $CS_SESSIONS_ROOT/game" "$(printf '%s\n' "$out" | tail -n 2)" "status followed by an interactive shell in game" || return 1
+shell -i in $CS_SESSIONS_ROOT/game root=$CS_SESSIONS_ROOT claude=$CLAUDE_CODE_BIN unattended=" "$(printf '%s\n' "$out" | tail -n 2)" \
+        "status, then an interactive shell in game with the caller's root and claude, attended" || return 1
     assert_eq "$(_member_pane_command game)" "$member_command" "game's pane command, read back from the log" || return 1
     assert_eq "game" "$(grep -A1 -x -- --name "$TEST_TMPDIR/argv" | sed -n 2p)" "the member's claude started under its name" || return 1
 }
@@ -426,6 +464,18 @@ test_group_open_splits_one_pane_beside_the_groups_pane() {
         _call select-layout -t %4 tiled)" "$(cat "$FAKE_TMUX_DIR/log")" \
         "one split off the group's own pane, then its window tiled" || return 1
     assert_not_exists "$TEST_TMPDIR/argv" "no claude started in the caller" || return 1
+
+    rm -f "$FAKE_TMUX_DIR/log"
+    printf '%s\n' "$(( $(cat "$FAKE_TMUX_DIR/splits") + 1 ))" > "$FAKE_TMUX_DIR/no-space-splits"
+    rc=0
+    out=$(_in_group studio open art 2>&1) || rc=$?
+    assert_eq "0|art opens in a pane beside studio" "$rc|$out" "a crowded split is tried again" || return 1
+    assert_eq "$(_call list-panes -a -F '#{pane_id} #{@cs_session}'
+        _call split-window -d -t %4 -c "$CS_SESSIONS_ROOT/art" "$(_member_pane_command art)"
+        _call select-layout -t %4 tiled
+        _call split-window -d -t %4 -c "$CS_SESSIONS_ROOT/art" "$(_member_pane_command art)"
+        _call select-layout -t %4 tiled)" "$(cat "$FAKE_TMUX_DIR/log")" \
+        "the window of the group's pane is tiled before the second split" || return 1
 }
 
 # cs -group open refuses, saying why, a name that is not on the roster, a
@@ -546,6 +596,7 @@ STUB
 
 run_test test_panes_open_one_window_with_a_pane_per_member_not_open
 run_test test_a_failing_split_names_its_member_and_the_others_get_theirs
+run_test test_a_crowded_split_is_tried_again_after_tiling
 run_test test_panes_refuse_a_live_group_before_any_tmux_call
 run_test test_the_setting_opens_panes_and_no_panes_keeps_the_plain_open
 run_test test_the_setting_leaves_an_open_with_its_own_flags_or_in_a_window_cs_opened_here
