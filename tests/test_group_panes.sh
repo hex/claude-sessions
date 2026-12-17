@@ -76,7 +76,7 @@ case "$1" in
     split-window)
         n=$(( $(cat "$d/splits" 2>/dev/null || echo 0) + 1 ))
         echo "$n" > "$d/splits"
-        if [ "$n" = "$(cat "$d/fail-split" 2>/dev/null)" ]; then echo "no space for new pane" >&2; exit 1; fi
+        if [ "$n" = "$(cat "$d/fail-split" 2>/dev/null)" ]; then echo "cannot create pane" >&2; exit 1; fi
         ;;
     list-panes) cat "$d/panes" 2>/dev/null ;;
 esac
@@ -193,7 +193,7 @@ test_a_failing_split_names_its_member_and_the_others_get_theirs() {
     printf '2\n' > "$FAKE_TMUX_DIR/fail-split"
     out=$("$CS_BIN" studio --panes < /dev/null 2>&1) || rc=$?
     assert_eq "0" "$rc" "the group's pane exists, so the open succeeds: $out" || return 1
-    assert_eq "$(printf '%s\n' "cs: no pane for art: tmux split-window failed" \
+    assert_eq "$(printf '%s\n' "cs: no pane for art: tmux split-window failed: cannot create pane" \
         "studio opens in tmux session cs (window @1). Attach: '$CS_TMUX_BIN' attach -t cs")" "$out" \
         "the member whose split failed is named" || return 1
     assert_eq "$(_call has-session -t =cs
@@ -432,18 +432,21 @@ trap '_pt_stop_on_signal TERM' TERM
 
 # Every claude the window started has made its mark.
 _pt_all_started() {
-    [ -e "$TEST_TMPDIR/started-studio" ] && [ -e "$TEST_TMPDIR/started-game" ] && [ -e "$TEST_TMPDIR/started-art" ]
+    local name
+    for name in studio game art music film sound; do
+        [ -e "$TEST_TMPDIR/started-$name" ] || return 1
+    done
 }
 
 # In real tmux, cs studio --panes makes one window holding the group's pane
-# and one per member, three in all: the group's own pane opens the group in
+# and one per member, six in all: the group's own pane opens the group in
 # place and builds no second window. Each claude stays up until the test has
 # counted, then the server is stopped.
 test_panes_in_real_tmux_make_one_window_with_a_pane_per_member() {
     require_tool tmux || return $?
     local out rc=0 real
     real=$(command -v tmux)
-    _studio_with game art || return 1
+    _studio_with game art music film sound || return 1
     PT_NAME="cs-test-panes-$$-$RANDOM"
     printf '#!/bin/sh\nexec %s -L %s -f /dev/null "$@"\n' "'$real'" "'$PT_NAME'" > "$TEST_TMPDIR/private-tmux"
     chmod +x "$TEST_TMPDIR/private-tmux"
@@ -461,6 +464,7 @@ STUB
         "$CS_BIN" studio --panes < /dev/null 2>&1) || rc=$?
     assert_eq "0" "$rc" "the window is built: $out" || return 1
     PT_SOCK=$(_pt display-message -p '#{socket_path}') || return 1
+    assert_eq "6" "$(_pt list-panes -s -t cs -F '#{pane_id}' | wc -l | tr -d ' ')" "one pane per member plus the group: $out" || return 1
     wait_until _pt_all_started || {
         local f started=""
         for f in "$TEST_TMPDIR"/started-*; do [ ! -e "$f" ] || started="$started ${f##*/}"; done
@@ -469,7 +473,7 @@ STUB
         return 1
     }
     assert_eq "1" "$(_pt list-windows -t cs -F '#{window_id}' | wc -l | tr -d ' ')" "one window in the cs session" || return 1
-    assert_eq "3" "$(_pt list-panes -s -t cs -F '#{pane_id}' | wc -l | tr -d ' ')" "the group's pane and one per member" || return 1
+    assert_eq "6" "$(_pt list-panes -s -t cs -F '#{pane_id}' | wc -l | tr -d ' ')" "the group's pane and one per member" || return 1
     : > "$TEST_TMPDIR/release"
     local sock="$PT_SOCK"
     _pt_stop
