@@ -286,7 +286,9 @@ export CS_REWRITE_CMD="/path/to/my-rewriter"
 # Disable the subagent (agent-panel) statusline rows without unregistering
 export CS_SUBAGENT_STATUSLINE_DISABLE="1"
 
-# Turn off the context heads-up, the rotation nudge and forced rotation.
+# Turn off the heads-up, rotation nudge, forced rotation and queue rotation.
+# Hide the rotate key except for an armed handoff. Keep resume as the default
+# without a context warning, with or without a matching context-marks line.
 export CS_ROTATE_DISABLE="1"
 
 # Seconds, counted from its start, that the async Stop hook (stop-notices.sh)
@@ -317,7 +319,8 @@ export CS_QUEUE_MAX_CTX="85"
 export CS_QUEUE_MAX_5H="85"
 
 # The queue rotates between tasks at the forced mark in .cs/local/context-marks
-# or at 80% without a matching line. CS_QUEUE_MAX_CTX still stops a run
+# or at 80% without a matching line. At CS_QUEUE_MAX_CTX (default 85%), the
+# queue also rotates on a rotate verdict. The breaker stops only a run
 # that cannot rotate. The deadline sets how long the queue waits for /clear
 # before continuing in the same conversation. The /clear's countdown lasts 20 seconds, so a deadline that
 # short ends every rotation before its /clear.
@@ -515,7 +518,7 @@ stays with its session.
 | `CS_NARRATIVE_PROMPT_DISABLE` | `1` (on) or `0` (off) | off | at your next prompt |
 | `CS_HISTORY_PROMPT_DISABLE` | `1` (on) or `0` (off) | off | at your next prompt |
 | `CS_HISTORY_MIRROR_DISABLE` | `1` (on) or `0` (off) | off | at the next search of the notes |
-| `CS_ROTATE_DISABLE` | `1` disables the heads-up, nudge and forced rotation, `0` clears the switch | off | when the next turn ends |
+| `CS_ROTATE_DISABLE` | `1` disables context notices and automatic rotation, including queue rotation. It hides the rotate key except for an armed handoff. At launch, the prompt defaults to resuming without a context warning. `0` clears the switch. | off | when the next turn ends |
 | `CS_QUEUE_MAX_FAILURES` | a whole number of 1 to 3 digits | 5 | when the next turn ends |
 | `CS_QUEUE_MAX_CTX` | a whole number of 1 to 3 digits | 85 | when the next turn ends |
 | `CS_QUEUE_MAX_5H` | a whole number of 1 to 3 digits | 85 | when the next turn ends |
