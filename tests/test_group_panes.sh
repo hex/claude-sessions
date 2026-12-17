@@ -320,6 +320,36 @@ test_the_pane_commands_open_the_group_once_and_keep_a_failed_member_open_readabl
     assert_eq "game" "$(grep -A1 -x -- --name "$TEST_TMPDIR/argv" | sed -n 2p)" "the member's claude started under its name" || return 1
 }
 
+# Exercise the real offer and exec. Only the update command and the
+# signature download are stubs, so the launch cannot install anything.
+test_group_pane_survives_an_update() {
+    local out cache="$HOME/.cache/cs" bin="$TEST_TMPDIR/update"
+    _studio_with game || return 1
+    mkdir -p "$cache" "$bin"
+    printf '%s 2026.99.3\n' "$(date +%s)" > "$cache/update-check"
+    : > "$cache/update-notes-2026.99.3"
+    : > "$cache/update-notes-full-2026.99.3"
+    printf '#!/bin/sh\ncase "$*" in *SHA256SUMS.sig*) exit 0 ;; *) exit 22 ;; esac\n' > "$bin/curl"
+    cat > "$bin/cs" << STUB
+#!/usr/bin/env bash
+if [ "\$1" = -update ]; then
+    : > "$bin/updated"
+    exit 0
+fi
+if [ -n "\${CS_UPDATE_PROMPTED:-}" ]; then
+    printf '%s\\n' "\$*" > "$bin/relaunch"
+fi
+source "$CS_BIN"
+STUB
+    chmod +x "$bin/cs" "$bin/curl"
+    out=$(CS_NO_UPDATE_CHECK='' CS_ASSUME_TTY=1 PATH="$bin:$PATH" CS_GROUP_PANES=all CS_PANES_WINDOW=1 \
+        "$bin/cs" studio <<< y 2>&1) || { echo "$out"; return 1; }
+    assert_file_exists "$bin/updated" "the pane accepted the update" || return 1
+    assert_eq "studio" "$(cat "$bin/relaunch")" "the same launch ran again" || return 1
+    assert_not_exists "$FAKE_TMUX_DIR/log" "the relaunch built no second window" || return 1
+    assert_eq "--add-dir=$CS_SESSIONS_ROOT/game" "$(sed -n 1p "$TEST_TMPDIR/argv")" "the group opened in its pane" || return 1
+}
+
 # --panes opens a group: a session with no members, a feature, --remote,
 # --no-panes and the flags of an open in this terminal are refused by name
 # before anything opens.
@@ -487,6 +517,7 @@ run_test test_the_setting_opens_panes_and_no_panes_keeps_the_plain_open
 run_test test_the_setting_leaves_an_open_with_its_own_flags_or_in_a_window_cs_opened_here
 run_test test_panes_inside_tmux_select_the_window
 run_test test_the_pane_commands_open_the_group_once_and_keep_a_failed_member_open_readable
+run_test test_group_pane_survives_an_update
 run_test test_panes_refuse_what_is_no_group
 run_test test_launch_dir_names_a_group_only_when_it_opens_here
 run_test test_group_open_splits_one_pane_beside_the_groups_pane
