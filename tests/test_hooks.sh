@@ -3427,6 +3427,17 @@ test_session_start_keeps_sessions_after_invalid_utf8() {
     session_start_teardown
 }
 
+test_session_start_strips_format_characters() {
+    session_start_setup
+    local context
+    # U+202E, U+200B, then tag letters a and b and the cancel tag.
+    create_sibling_session alpha $'Fix\342\200\256 the\342\200\213 login\363\240\201\241\363\240\201\242\363\240\201\277 form'
+    context=$(_routing_context startup) || return 1
+    assert_eq "  alpha: Fix the login form" "$(grep '^  alpha:' <<< "$context")" \
+        "Remove Unicode format characters from quoted goals" || return 1
+    session_start_teardown
+}
+
 test_session_start_includes_sibling_sessions() {
     session_start_setup
 
@@ -4982,6 +4993,7 @@ run_test test_session_start_excludes_session_aliases
 run_test test_session_start_holds_routing_during_unattended_starts
 run_test test_session_start_honors_machine_and_shell_routing_switches
 run_test test_session_start_keeps_sessions_after_invalid_utf8
+run_test test_session_start_strips_format_characters
 run_test test_session_start_includes_sibling_sessions
 run_test test_session_start_excludes_current_session
 run_test test_session_start_sibling_block_mandates_asking
