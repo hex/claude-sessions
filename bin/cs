@@ -28159,19 +28159,18 @@ _rotate_force_threshold() {  # -> prints the percentage, or nothing when off
 }
 
 _rotate_force_notice() {
-    local pct f
+    local f
     # The mod that forces is a function-hooks plugin: without the loader flag
     # (withheld by CS_NO_FUNCTION_HOOKS, or 0 from the shell) nothing rotates,
     # so there is nothing to announce and the marker must stay unspent.
     case "${CLAUDE_CODE_ENABLE_FUNCTION_HOOKS:-}" in ''|0) return 0 ;; esac
-    pct="$(_rotate_force_threshold)"
-    [ -n "$pct" ] || return 0
+    [ "${CS_ROTATE_DISABLE:-}" != 1 ] || return 0
     # No folder for cs's records leaves f empty: the notice prints at every
     # launch, as it does when the folder cannot be written.
     if ! f=$(_rotate_force_notice_file); then f=""; fi
     [ -z "$f" ] || [ ! -f "$f" ] || return 0
-    printf '%s\n' "cs now rotates a conversation on its own once it ends a turn past ${pct}% context: it writes a handoff, then counts down 20 seconds to the /clear (press Ctrl+X 1 to go now, type anything to stop it)."
-    printf '%s\n' "To turn that off, export CS_ROTATE_FORCE_CTX=off; to move it, set a percentage. Said once per machine."
+    printf '%s\n' "cs now rotates a conversation on its own once it ends a turn past its forced mark, the last point that leaves room for a handoff before compaction: it writes a handoff, then counts down 20 seconds to the /clear (press Ctrl+X 1 to go now, type anything to stop it)."
+    printf '%s\n' "To turn that off, export CS_ROTATE_DISABLE=1. Said once per machine."
     [ -n "$f" ] || return 0
     mkdir -p "$(dirname "$f")" 2>/dev/null && { printf '%s\n' "notified" > "$f"; } 2>/dev/null || true
 }
