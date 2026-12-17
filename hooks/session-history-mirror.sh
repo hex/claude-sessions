@@ -36,7 +36,7 @@ cs_resolve_session "$INPUT" || exit 0
 # Most calls have no new mark. Check the first line and claim with
 # builtins before paying for jq or loading session settings.
 _context_notice() {
-    local verdict c hu ro fo win sid mark cursor claim number dir
+    local verdict c hu ro fo win sid mark cursor claim number dir queue_files
     case ${CLAUDE_SESSION_NAME:-} in ''|.|..|*/*) return ;; esac
     dir=${CS_SESSIONS_ROOT:-$HOME/.claude-sessions}/$CLAUDE_SESSION_NAME/.cs/local
     [ -f "$dir/context-marks" ] || return
@@ -55,6 +55,14 @@ _context_notice() {
     command -v jq >/dev/null || return
     jq -e --arg sid "$sid" '(.agent_id // "") == "" and .session_id == $sid' <<< "$INPUT" >/dev/null || return
     _load_session
+    # A walk-away run handles rotation itself, so the lead's call while the
+    # queue runs gets no notice, as Stop's queue gate rules (stop-notices.sh).
+    # A queue a link carries out of the session, or one in a locked vault, is
+    # not drained and gates nothing.
+    if queue_files=$(cs_private_dir "$CLAUDE_SESSION_META_DIR") && cs_is_lead \
+        && ! _cs_refuses_write cs-queue "$queue_files/queue" && cs_queue_runs "$queue_files"; then
+        return
+    fi
     ( set -C; printf 'mid-turn\n' > "$claim" ) 2>/dev/null || return
     cs_append_inside "$CLAUDE_SESSION_META_DIR/local/$cursor" printf '%s\n' "$sid" || :
     case $verdict in

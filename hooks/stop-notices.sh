@@ -193,13 +193,8 @@ if [ -n "$_qdir" ] && command -v _cs_refuses_write >/dev/null 2>&1 \
     && _cs_refuses_write cs-queue "$_qdir/queue" 2>/dev/null; then
     _qdir=""
 fi
-if [ -n "$_qdir" ] && cs_is_lead; then
-    for _task in "$_qdir"/queue/*; do
-        [ -f "$_task" ] || continue
-        _qstate=$(cat "$_qdir/queue.state" 2>/dev/null | tr -d '[:space:]' || true)
-        case "$_qstate" in armed|draining) exit 0 ;; esac
-        break
-    done
+if [ -n "$_qdir" ] && cs_is_lead && cs_queue_runs "$_qdir"; then
+    exit 0
 fi
 
 # --- What the transcript records ----------------------------------------------

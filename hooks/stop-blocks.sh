@@ -1386,9 +1386,8 @@ if [ "$FC_KIND" = mail ]; then
     # rewake at priority "next" lands between drain turns, shifting the pop one
     # turn late and mis-attributing a tool failure to the current task's
     # breaker. An empty queue is never gating, whatever queue.state records.
-    if [ "$(_qlen "$CS_FILES/queue")" -gt 0 ]; then
-        _fc_qstate=$(cat "$CS_FILES/queue.state" 2>/dev/null | tr -d '[:space:]' || true)
-        case "$_fc_qstate" in armed|draining) exit 0 ;; esac
+    if cs_queue_runs "$CS_FILES"; then
+        exit 0
     fi
     _mail_scan
     _mail_apply_silencers
