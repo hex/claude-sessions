@@ -33,10 +33,30 @@ cs_resolve_session "$INPUT" || exit 0
     _session_loaded=1
 }
 
+# Stop's queue gate (stop-notices.sh; cs_queue_runs in lib/02-shared.sh) in
+# builtins: while a walk-away run drains, a call past a mark takes no claim, so
+# each call would otherwise pay for jq and the libraries again (measured 200 to
+# 500 ms a call, against 40 to 90 ms once claimed). The queue sits in the
+# session's private files, where cs_private_dir puts them. The library's checks
+# for a queue a link carries out of the session, a locked vault or a caller
+# that is not the lead are left out: in those rare cases the mid-turn notice
+# stays quiet too, and Stop's notice at the end of the turn still goes out.
+_queue_runs_here() {  # the session's .cs folder
+    local files=$1/local task state=""
+    [ ! -d "$1/private" ] || files=$1/private
+    for task in "$files"/queue/*; do
+        [ -f "$task" ] || continue
+        [ ! -f "$files/queue.state" ] || read -r state < "$files/queue.state" || :
+        case $state in armed|draining) return 0 ;; esac
+        return 1
+    done
+    return 1
+}
+
 # Most calls have no new mark. Check the first line and claim with
 # builtins before paying for jq or loading session settings.
 _context_notice() {
-    local verdict c hu ro fo win sid mark cursor claim number dir queue_files
+    local verdict c hu ro fo win sid mark cursor claim number dir
     case ${CLAUDE_SESSION_NAME:-} in ''|.|..|*/*) return ;; esac
     dir=${CS_SESSIONS_ROOT:-$HOME/.claude-sessions}/$CLAUDE_SESSION_NAME/.cs/local
     [ -f "$dir/context-marks" ] || return
@@ -52,17 +72,10 @@ _context_notice() {
     done
     claim=$dir/ctx-notice.$mark.$sid
     [ ! -e "$claim" ] || return
+    ! _queue_runs_here "${dir%/local}" || return
     command -v jq >/dev/null || return
     jq -e --arg sid "$sid" '(.agent_id // "") == "" and .session_id == $sid' <<< "$INPUT" >/dev/null || return
     _load_session
-    # A walk-away run handles rotation itself, so the lead's call while the
-    # queue runs gets no notice, as Stop's queue gate rules (stop-notices.sh).
-    # A queue a link carries out of the session, or one in a locked vault, is
-    # not drained and gates nothing.
-    if queue_files=$(cs_private_dir "$CLAUDE_SESSION_META_DIR") && cs_is_lead \
-        && ! _cs_refuses_write cs-queue "$queue_files/queue" && cs_queue_runs "$queue_files"; then
-        return
-    fi
     # The exclusive claim (set -C) is the guard against parallel PostToolUse
     # hooks sending the notice twice. No test drives that race, which needs a
     # timing seam the hook does not have. Accepted on review; do not re-fix.

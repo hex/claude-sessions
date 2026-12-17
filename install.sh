@@ -1737,7 +1737,7 @@ CS_KNOWN_SHA256=(
 # runs it, so a payload file that does not
 # match is not the file that was released.
 CS_PAYLOAD_SHA256=(
-    "c3f27d5719a49ebfaea966df83b5d2efa16118cc5ffee3e2057194b13e7024e8  bin/cs"
+    "ff20eb81e11874fb8f788f0c927619ad54089408d8ba6cfcc1e62d4b5bb1a16d  bin/cs"
     "9029840396b3d0f71cb8cdc7ccd43c49be0df3dca20b60da9aff710b5dff889d  bin/cs-secrets"
     "faa624cfe4e1516e3ea43afc53069577c51d160a39ac5d4f7d1b6691a3c4e46d  bin/cs-statusline"
     "ee733f1d1f1460935fb9cf44226bf7134b382a5852a9d45eabecbce84f532637  bin/cs-subagent-statusline"
@@ -1763,7 +1763,7 @@ CS_PAYLOAD_SHA256=(
     "53b16016dd6d087c3cc3db7e4acf8de6629e149e3b7f326f0731b36809574156  hooks/tool-failure-logger.sh"
     "2736fd914673827102dd9e1ec60b1c385d8cfef56bac3b8579fde953d22fdbcb  hooks/session-auto-approve.sh"
     "75b568f142e25a22473d0f4ad629f9e08e33454dfec7ee306532b701683e173e  hooks/scope-prompt.sh"
-    "7129ae154ae87e6b6a3f0a7be63abe9276b85878b8744a9b7ae5fb6032a13037  hooks/session-history-mirror.sh"
+    "4a265db18f6f324c6c48230b74c8d666a4ebbefcb8fdfed0cc019f7c9a5dc252  hooks/session-history-mirror.sh"
     "9e06eaa16960dff49881234c8a479c2f8d2dd8d672283056e1591c4528e755ab  commands/checkpoint.md"
     "054454213cef99daeec0a56bc2b39496b7044e46795b0fca29be59101941e18a  commands/wrap.md"
     "08f416f3d67c183d466d02f3909c79f8cc00da9b9a396d3cafd77c438f33e898  skills/store-secret/SKILL.md"
