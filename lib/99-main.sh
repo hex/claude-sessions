@@ -620,7 +620,7 @@ main() {
         panes_flag=off
     fi
     # Set only on the command _group_open_window gives a group's first pane,
-    # and kept from everything this run starts: that run opens the group in
+    # and passed only to an update relaunch. That run opens the group in
     # its pane instead of building another window.
     local panes_in_window="${CS_PANES_WINDOW:-}"
     unset CS_PANES_WINDOW
@@ -658,7 +658,7 @@ main() {
     # Check for updates (non-blocking), then offer one on a terminal before
     # anything below opens or claims the session.
     check_update_notify
-    offer_update_at_launch "$create_confirmed" ${launch_argv[@]+"${launch_argv[@]}"}
+    offer_update_at_launch "$create_confirmed" "$panes_in_window" ${launch_argv[@]+"${launch_argv[@]}"}
     # The window mark _cs_tmux_window sets: read by the offer above and by
     # the question before a new session is created, and kept from everything
     # this run starts.
