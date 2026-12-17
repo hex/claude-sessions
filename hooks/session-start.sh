@@ -546,8 +546,10 @@ CONTEXT_DAY=${CONTEXT_LOADED%% *}
 # A feature session has two addresses (cs_claude_name): named here so the
 # model never hands a peer the spelling SendMessage refuses.
 NAME_NOTE=""
-[[ "$CLAUDE_SESSION_NAME" != *@* ]] || NAME_NOTE="
+if [[ "$CLAUDE_SESSION_NAME" == *@* ]] && [ -z "${CS_FENCE_TOP:-}" ]; then
+    NAME_NOTE="
 Claude Code's own tools (ListAgents, SendMessage) know this session as ${CLAUDE_SESSION_NAME//@/+}; cs (cs -msg, cs -rm, the directory) takes $CLAUDE_SESSION_NAME."
+fi
 CONTEXT=$(cat << EOF
 You are working in a managed Claude Code session: $CLAUDE_SESSION_NAME$NAME_NOTE
 Context loaded: $CONTEXT_LOADED ($(date -u +%Y-%m-%dT%H:%M:%SZ))
