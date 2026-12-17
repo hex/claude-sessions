@@ -7,7 +7,6 @@ allow() { echo "Rotation allowed. $1"; exit 0; }
 refuse() { echo "Rotation refused. $1"; exit 1; }
 defer() { echo "Rotation deferred. $1"; exit 2; }
 invalid() { defer "The nudge record is missing or invalid."; }
-inconsistent() { defer "The context reading is inconsistent."; }
 unreadable() { defer "The transcript is incomplete or unreadable."; }
 
 case ${1:-} in
@@ -33,7 +32,7 @@ fields=$(jq -ers '
     select(length == 1) | .[0] |
     select((.session_id | type == "string") and
         (.epoch | integer) and (.offset | integer) and
-        (.pct | integer) and (.mark | integer) and .mark <= .pct and .pct <= 100 and
+        (.tokens | integer) and (.mark | integer) and .mark <= .tokens and
         (.identity | test("^[0-9]+:[0-9]+$")) and
         (.transcript_path | startswith("/") and (test("[[:cntrl:]]") | not))) |
     [.session_id,.epoch,.mark,.identity,.offset,.transcript_path] | join("\u001f")
@@ -42,11 +41,12 @@ IFS=$'\037' read -r session epoch mark identity offset transcript <<< "$fields"
 [ "$session" = "$id" ] || defer "The nudge belongs to another conversation."
 [ "$session.$epoch" = "${token%.*}" ] || invalid
 
-pct=$(cat "$dir/context-pct" 2>/dev/null) || inconsistent
-stamp=$(cat "$dir/context-pct.at" 2>/dev/null) || inconsistent
-[[ "$pct" =~ ^(0|[1-9][0-9]?|100)$ && "${stamp% *}" =~ ^[1-9][0-9]{0,14}$ ]] || inconsistent
-[ "$stamp" = "${stamp% *} $pct" ] && [ "${stamp% *}" -ge "$epoch" ] || inconsistent
-[ "$pct" -ge "$mark" ] || refuse "Context is $pct%, below the $mark% nudge mark."
+# A fallback nudge may have no status-line reading. Only the same
+# conversation can supersede its recorded mark before the transcript check.
+if [ -f "$dir/context-marks" ] && read -r _ current _ _ _ _ sid 2>/dev/null < "$dir/context-marks" &&
+    [ "$sid" = "$id" ] && [[ $current =~ ^[0-9]+$ ]] && (( 10#$current < mark )); then
+    refuse "Context is $((10#$current / 1000))k tokens, below the $((mark / 1000))k rotate mark."
+fi
 
 # Check and seek on one descriptor. An unterminated line is still being
 # written, even if its prefix already parses as a complete JSON object.

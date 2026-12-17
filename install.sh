@@ -1779,7 +1779,7 @@ CS_PAYLOAD_SHA256=(
     "8d685eaad30fb421eb4e5dc93a081f2574f5a3315d3e874dea7f95c4421a3b49  skills/write-as-me/scripts/build-corpus.sh"
     "a8a14c22510b49f89557b401730875996064682af719a85322215b61d046b054  skills/write-as-me/scripts/corpus-check.sh"
     "4dc82da7181c60dfe5358899b35cc70630091ce3f0e5777c026b8bae1cd95382  skills/finish/scripts/finish.sh"
-    "40674fe49ce620049895fbad7d8971b65911c8bce302a401a9552760bb5a41c9  skills/rotate/scripts/nudge.sh"
+    "ff91329324aa409b803d670114b155804b4c92fa9262d37ac2abf7a4fa22567b  skills/rotate/scripts/nudge.sh"
     "2fb75a9069d6e74efa48e4cae5e106b9540362d5cb92ac0ac6c8b956a0ea9b86  skills/rotate/scripts/handoff-cost.sh"
     "1b5d803fc09b016c5f7222b17df5c4345a40193c5682498ceb7b3ad49c6fd929  skills/session-history/scripts/search.sh"
     "99f5a7454138f61e1326996dd73ac1281733c8b577d61a58c0620d7d9c2ded59  skills/session-history/scripts/hook.sh"
